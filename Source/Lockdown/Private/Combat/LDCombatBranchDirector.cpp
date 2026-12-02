@@ -138,7 +138,7 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
         case ELDDemoEffectOp::Swap:
         {
             // A build card's swap: the caster and the first body its release strikes trade places (once per release).
-            if (!bFirstOnTarget || Ledger.RiderStruck.Num()>1 || Source.bPendingDeath || Target.bPendingDeath) { break; }
+            if (!bFirstOnTarget || Ledger.RiderStruck.Num()>1 || Ledger.bSwapped || Source.bPendingDeath || Target.bPendingDeath) { break; }
             ALDCharacter* SourceActor=nullptr;
             ALDCharacter* TargetActor=nullptr;
             FindBody({Source.Victim,Source.Identity},&SourceActor);
@@ -162,6 +162,7 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
                     *LDLog::Id(Target.Victim.EntityId));
                 break;
             }
+            Ledger.bSwapped=true;
             LDCombatControl::DiminishDisplacement(Target.Displacement,NowMs,NowMs);
             // Each body keeps its own capsule height over the other's foot.
             const FVector SourceFoot=FootOf(*SourceActor), TargetFoot=FootOf(*TargetActor);

@@ -4090,8 +4090,8 @@ bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
     const FString QUnit = LDProgression::CraftedRow(Content, 0, EMode::Unit).ToString();
     const FString WGround = LDProgression::CraftedRow(Content, 1, EMode::GroundPoint).ToString();
     const FString EFlight = LDProgression::CraftedRow(Content, 2, EMode::DirectionProjectile).ToString();
-    const FLDDemoCardDefinition* Fire = Card(TEXT("build_ground_fire"));
-    const FLDDemoCardDefinition* Puddle = Card(TEXT("build_puddle"));
+    const FLDDemoCardDefinition* Fire = Card(TEXT("build_ice"));
+    const FLDDemoCardDefinition* Puddle = Card(TEXT("build_desk_fan"));
     const FLDDemoCardDefinition* Guard = Card(TEXT("build_guard"));
     const FLDDemoCardDefinition* Mend = Card(TEXT("build_mend"));
     const FLDDemoCardDefinition* Blaze = Card(TEXT("build_blaze"));
@@ -4173,8 +4173,9 @@ bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
         LDOpponentPolicy::CardTarget(Spread, C, Spark->Id, Target) && Target.Kind == ELDCardTargetKind::Skill
         && Target.Active != FName(*QUnit));
 
-    // Idle library cards: three that no skill takes (they need a bag) are traded; two are sold in a rest, kept in the death wait.
-    const TCHAR* NeedsBag[] = {TEXT("build_rogue_works"), TEXT("build_deflector"), TEXT("build_slide_bag")};
+    // Idle library cards: three that no skill takes (they need a creation or an element) are traded; two are sold in a rest,
+    // kept in the death wait.
+    const TCHAR* NeedsBag[] = {TEXT("build_gift"), TEXT("build_long_soak"), TEXT("build_unpack")};
     FLDOpponentSelf Idle;
     Idle.Level = 5;
     Idle.CardCapacity = 9;

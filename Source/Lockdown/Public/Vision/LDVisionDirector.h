@@ -230,6 +230,12 @@ namespace LDObservation
         const TArray<FLDObservedProjectileFact>& Facts,
         TFunctionRef<ELDObservedFlightAccess(const FLDObservedProjectileFact&)> Access,
         TArray<const FLDObservedProjectileFact*>& Out, FString& Error);
+    // The visible sight-access effects whose creation cue origin (CueFromCm) SourceFootCm cannot see: their cue shows from
+    // the creation itself. A changed world is a fault.
+    LOCKDOWN_API bool HiddenCueOrigins(const FLDSightGeometry& Sight, const FVector& SourceFootCm,
+        const TArray<const FLDObservedProjectileFact*>& Visible,
+        TFunctionRef<ELDObservedFlightAccess(const FLDObservedProjectileFact&)> Access,
+        TSet<const FLDObservedProjectileFact*>& Out, FString& Error);
 }
 
 // Per-observer authorization bookkeeping. It owns opaque handles, epochs, revisions, ObservedDeath
@@ -246,7 +252,8 @@ public:
     // Visible effects: a fresh opaque handle per visibility interval, keyed by the server-only effect key.
     // Removed lists handles of effects that left sight or ended; output order is observer-local.
     bool SampleProjectiles(const TArray<const FLDObservedProjectileFact*>& Visible, TArray<FGuid>& Removed,
-        TArray<FLDObservedProjectileView>& Out, FString& Error, const FGuid& ObserverEntity = FGuid());
+        TArray<FLDObservedProjectileView>& Out, FString& Error, const FGuid& ObserverEntity = FGuid(),
+        const TSet<const FLDObservedProjectileFact*>* HiddenCueOrigins = nullptr);
     ETerminate Terminate(const FLDCombatBodyRef& Victim, const FLDMatchContext& InMatch, double OccurredAtSeconds,
         int64 OccurredAtServerMs, FLDObservedTerminationFact& Out, FString& Error);
     bool BindOrder(const FLDMoveIdentity& Order, const FGuid& Handle, uint32 ObservationEpoch, FString& Error);

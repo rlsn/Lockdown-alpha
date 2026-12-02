@@ -496,6 +496,9 @@ struct FLDCombatCueFacts
     UPROPERTY() int64 LastReactionAtMs=0;
     // The incoming element that set it off (ELDCombatElement): the reaction's ink (the pair is symmetric).
     UPROPERTY() uint8 LastReactionElement=0;
+    // The last body event without a hit (LDObservation::EBodyEvent) and when; 0 = none in this life.
+    UPROPERTY() uint8 LastEventCue=0;
+    UPROPERTY() int64 LastEventCueAtMs=0;
     // The owner's hit receipt: the last blow this life landed (LDCombatCues::ConfirmsDealt). Owner-only; it never names
     // or locates the target.
     UPROPERTY() int64 LastDealtAtMs=0;               // 0 = nothing landed in this life

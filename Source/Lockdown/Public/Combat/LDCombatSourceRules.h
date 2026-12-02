@@ -98,6 +98,12 @@ namespace LDCombatSourceRules
     LOCKDOWN_API bool CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
         const FLDDemoContentSnapshot* Content, FLDCombatActiveTerms& Terms, FString& Error);
     LOCKDOWN_API void ScaleInnateDash(FLDInnateDashTerms& Dash, const FLDCombatActiveTerms& Terms);
+    // Grows a release's area by AreaBp: its flight or line width, a cone's reach, every area and creation radius (an impact's
+    // and a trap's inner ring, a bag's body and wall). Terms.AreaBp multiplies by it.
+    LOCKDOWN_API void ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 AreaBp);
+    // home_turf (a release whose caster stands in one of its own creations): knockback and pull distance, control time,
+    // area and creation lives grow by its ratio.
+    LOCKDOWN_API void ApplyHomeTurf(FLDCombatActiveTerms& Terms);
     LOCKDOWN_API bool CastRangeCm(const FLDDemoContentSnapshot& Content, const FLDAttributeProjection& Projection,
         const FLDDemoTargetDefinition& Target, double& OutCm);
     // ControlBlocked for the entry's own action, Busy (admission only), Cooldown, MomentumShort, then ControlBlocked

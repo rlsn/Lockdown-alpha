@@ -59,4 +59,11 @@ namespace LDAudioFeel
     LOCKDOWN_API void Fall(const UObject& Body, const FVector& At);
     // The owner's confirmation of its own landed hit (the receipt), by tier, at the trims of the effects tab.
     LOCKDOWN_API void Confirm(const UObject& Context, uint8 HitFlags, float Volume);
+    // A visible bag or trap going off (the CreationBurst record): a low blast under its main element's hit (Elements in
+    // LDObservation::MainElementOf packing). bOwn: the local player's creation (2D).
+    LOCKDOWN_API void CreationBurst(const UObject& Context, bool bOwn, uint8 Elements, const FVector& At);
+    // A creation cue on a visible record (LDObservation::ECreationCue).
+    LOCKDOWN_API void CreationCue(const UObject& Context, bool bOwn, uint8 Cue, const FVector& At);
+    // A body event on a visible body (LDObservation::EBodyEvent).
+    LOCKDOWN_API void BodyEvent(const UObject& Body, bool bOwnBody, uint8 Event, const FVector& At);
 }

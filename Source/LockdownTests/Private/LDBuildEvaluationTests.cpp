@@ -43,10 +43,14 @@ bool CastRows(FAutomationTestBase& Test, const FLDDemoContentSnapshot& Catalog, 
     {
         return Row.Form == ELDCardForm::Build && LDSkillCraft::Fits(ELDDemoTargetMode::GroundPoint, Row)
             && Row.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::Zone; })
-            && Row.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::ZoneDamage; });
+            && Row.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+            {
+                const ELDDemoEffectOp Op = Effect.GetOp();
+                return Op == ELDDemoEffectOp::ZoneDamage || Op == ELDDemoEffectOp::ZoneSlow || Op == ELDDemoEffectOp::ZoneBurn;
+            });
     });
     Out.ZoneCard = Card ? Card->Id : FString();
-    return Test.TestTrue(TEXT("The catalog has a W ground row with a damaging zone card and an E projectile row"),
+    return Test.TestTrue(TEXT("The catalog has a W ground row with a harmful zone card and an E projectile row"),
         Out.Zone != TEXT("None") && Out.Bolt != TEXT("None") && !Out.ZoneCard.IsEmpty());
 }
 

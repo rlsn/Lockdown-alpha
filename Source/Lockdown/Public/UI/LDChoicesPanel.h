@@ -38,10 +38,10 @@ public:
     // The card offers (spec §6.4), each named by its id (the head or a banked batch): a pick takes the card, installed in the
     // same commit on its suggested place (LDProgression::DefaultCardTarget) when bInstall and one is free, else kept in the
     // library; a reroll redraws that batch.
-    bool PickCard(const FGuid& Offer,int32 Index,bool bInstall);
+    bool PickCard(const FGuid& Offer,int32 Index,bool bInstall,ELDDemoElement Element=ELDDemoElement::None);
     // The page's drag: the card at Index is picked and installed in the same commit on the skill in server slot Slot.
     // A build card the slot cannot take (LDHUD::CraftPreview) is refused locally with the reason it toasts.
-    bool PickCardOn(const FGuid& Offer,int32 Index,uint8 Slot);
+    bool PickCardOn(const FGuid& Offer,int32 Index,uint8 Slot,ELDDemoElement Element=ELDDemoElement::None);
     // The skill row's delivery strip: puts the crafted row Row into server slot Slot (SetDelivery), open whenever learning is.
     bool SetDelivery(uint8 Slot,FName Row);
     // The skill row's 攻击/非攻击 toggle: sets server slot Slot to 非攻击 (bNonAttack) or back (SetNonAttack), open whenever a

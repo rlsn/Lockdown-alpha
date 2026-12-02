@@ -172,7 +172,7 @@ public:
     UPROPERTY() TObjectPtr<ULDStatBar> StatBar;
     // The Workshop key: the same toggle as the 构筑 button, only while that button would accept a click or the workshop is open.
     void ToggleWorkshop();
-    // Back: closes the storage's element chooser (V05Back, after an armed preview).
+    // Back: closes the build page's open tree (V05Back, after an armed preview).
     bool CancelStorage();
     // Selects spawn candidate Index (0-based) and pans the death camera there (#331).
     bool SelectSpawnCandidate(int32 Index);

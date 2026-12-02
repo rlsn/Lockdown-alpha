@@ -174,12 +174,13 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         {
             // A crafted skill: its name, its delivery's icon and the numbers it casts with now.
             const TArray<FName> Held=LDHUD::InstalledBuildCards(*Progression,Host.Active,Content);
-            Host.Name=LDHUD::CraftedName(*Content,*Crafted,Held);
+            const TArray<ELDDemoElement> HeldElements=LDHUD::InstalledBuildElements(*Progression,Host.Active,Content);
+            Host.Name=LDHUD::CraftedName(*Content,*Crafted,Held,HeldElements);
             Host.Mode=Crafted->Target.Mode;
             const LDHUD::FComposedIcon Composed=LDHUD::ComposedIcon(Content,Progression,Host.Active);
             if(!Composed.BaseIconId.IsEmpty()){Host.IconId=Composed.BaseIconId;}
             Host.bNonAttack=LDHUD::IsNonAttack(*Progression,Host.Active);
-            const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,In.Stats,Held,Host.bNonAttack);
+            const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,In.Stats,Held,Host.bNonAttack,HeldElements);
             Host.CostP2=Craft.Numbers.MomentumCostP2;Host.CooldownMs=Craft.Numbers.CooldownMs;Host.WindupMs=Craft.Numbers.WindupMs;
             TArray<const FLDDemoCardDefinition*> Cards;
             for(const FName Card:Held){if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card)){Cards.Add(Definition);}}
@@ -245,6 +246,18 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             FOption& Option=Batch.Options.AddDefaulted_GetRef();
             Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Form=Face.Form;
             RingTarget(*Content,Build,*Progression,In.Keys,Id,Option.Target,Option.TargetHost);
+            if(Face.Form!=ELDCardForm::Build){Option.bFits=Option.TargetHost!=INDEX_NONE;continue;}
+            Option.Needs=LDHUD::CardNeeds(Content,Id);
+            const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,*Progression,Content,In.Stats,In.Keys);
+            // The suggested row when it takes the card, else the first that does; with none, the suggested (or first open)
+            // row's reason.
+            const int32 Host=Option.TargetHost;
+            const LDHUD::FCraftSlotPreview* Suggested=Preview.Slots.FindByPredicate([Host](const LDHUD::FCraftSlotPreview& Each){return int32(Each.Slot)+1==Host;});
+            const LDHUD::FCraftSlotPreview* Row=Suggested&&Suggested->Fit==LDHUD::ECraftFit::Fits?Suggested
+                :Preview.Slots.FindByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit==LDHUD::ECraftFit::Fits;});
+            if(Row){Option.bFits=true;Option.Changes=Row->Changes;continue;}
+            if(!Suggested){Suggested=Preview.Slots.FindByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit!=LDHUD::ECraftFit::Empty;});}
+            if(Suggested){Option.Miss=Suggested->Reason.IsEmpty()?LDHUD::CraftFitText(Suggested->Fit):Suggested->Reason;}
         }
     };
     if(Progression->bHasCardOffer){AddBatch(Progression->CardOffer);}

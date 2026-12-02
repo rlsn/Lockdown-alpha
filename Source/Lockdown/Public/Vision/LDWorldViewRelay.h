@@ -141,6 +141,8 @@ namespace LDObservedPresentation
         FGuid RecentHitId;
         uint8 HitFlags = 0;
         uint8 CueFlags = 0;  // LDObservation::ECueFlags
+        uint8 EventCue = 0;  // LDObservation::EBodyEvent
+        uint16 EventCueAgePlusOneMs = 0;
         TArray<FLDObservedStatus> Statuses;
     };
     // Points ascend by At. Before the first point: the first; between two: linear, yaw along the shorter arc; at or after
@@ -316,6 +318,10 @@ private:
     FRotator ShownHeading = FRotator::ZeroRotator;
     bool bNaturalEnd = false;
     void ApplyLook(const FLDObservedProjectileView& Effect);
+    // A creation cue (LDObservation::ECreationCue) newly seen on this record plays once, at its authority time.
+    void PlayCue(const FLDObservedProjectileView& Effect, double SampledAtServerSec);
+    uint8 ShownCue=0;
+    double ShownCueAtServerSec=-1;
     ELDObservedProjectileLook ShownLook=ELDObservedProjectileLook::Chalk;
     float ShownRadius=-1, ShownInnerRadius=-1, ShownAngle=-1;
     float ShownLength=-1;

@@ -54,8 +54,6 @@ namespace LDCombatElementsDirectorDetail
         Extras.RotMs=Hit.RotMs;
         return Extras;
     }
-
-    int64 Longer(int64 Ms, int64 Bp) { return Ms/10000*Bp+Ms%10000*Bp/10000; }
 }
 
 bool ALDCombatDirector::ElementTerms(FLDElementTerms& Out, FString& Error) const
@@ -211,23 +209,11 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     FLDElementTerms Terms;
     FLDKeywordTerms Keywords;
     if (!ElementTerms(Terms,Error) || !KeywordTerms(Keywords,Error)) { return false; }
-    // The applier's element cards: Y26 lengthens what it applies (copies add), Y28 raises the layer cap of its fire (copies
-    // add their raise).
+    // The applier's element cards: Y28 raises the layer cap of its fire (copies add their raise).
     if (const FLDBodyCombatState* ApplierBody=FindBody(Applier.SourceBody); ApplierBody && !ApplierBody->bPendingDeath)
     {
-        TArray<FLDPassiveEffectRef> Soaks, Caps;
-        if (!HostedOn(ApplierBody->AttributeProjection,ELDDemoEffectOp::ElementDuration,Applier.Source,Soaks,Error)
-            || !HostedOn(ApplierBody->AttributeProjection,ELDDemoEffectOp::BurnCap,Applier.Source,Caps,Error)) { return false; }
-        int64 DurationBp=10000;
-        for (const FLDPassiveEffectRef& Ref : Soaks) { DurationBp+=Ref.Effect.MultiplierBp-10000; }
-        if (DurationBp!=10000)
-        {
-            Terms.WetMs=Longer(Terms.WetMs,DurationBp);
-            Terms.ShockMs=Longer(Terms.ShockMs,DurationBp);
-            Terms.ChillMs=Longer(Terms.ChillMs,DurationBp);
-            Terms.RotMs=Longer(Terms.RotMs,DurationBp);
-            Keywords.BurnMs=Longer(Keywords.BurnMs,DurationBp);
-        }
+        TArray<FLDPassiveEffectRef> Caps;
+        if (!HostedOn(ApplierBody->AttributeProjection,ELDDemoEffectOp::BurnCap,Applier.Source,Caps,Error)) { return false; }
         const int32 BaseCap=Keywords.BurnMaxStacks;
         for (const FLDPassiveEffectRef& Ref : Caps) { Keywords.BurnMaxStacks+=FMath::Max(Ref.Effect.Count-BaseCap,0); }
     }
@@ -253,8 +239,9 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     // of every layer that still had ticks to settle (filled from the settled shares below).
     TArray<FGuid> HeldSetters;
     if (Held!=ELDCombatElement::None && Held!=ELDCombatElement::Fire) { HeldSetters.Add(Target.ElementMark.Applier.CreditOwner); }
-    // A lapsed mark is gone before anything else reads it.
-    if (Held==ELDCombatElement::None || Held==ELDCombatElement::Fire) { ClearMark(Target); }
+    // A lapsed mark is gone before anything else reads it. A live mark under fire (one element_keep held through a methane)
+    // stays until it lapses.
+    if (Target.ElementMark.Kind!=ELDCombatElement::None && NowMs>=Target.ElementMark.ExpiresAtMs) { ClearMark(Target); }
     FLDCombatBurnLayer Layer;
     Layer.SourceEntity=Applier.SourceEntity;
     Layer.SourceBody=Applier.SourceBody;
@@ -347,13 +334,31 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     const FGuid ReactionId=FGuid::NewGuid();
     // Fog settles the fire at once: the held layers' remaining ticks, or the new layers' full budget, each attributed to its
     // own applier and source as fire damage. Any other reaction consuming fire ends it unsettled.
+    // element_keep (a build card on the applying skill): what that skill applied is not consumed by the reaction.
+    const auto Keeps=[this,&Error](const FLDCombatBodyRef& By, const FLDCombatSourceRef& Via, bool& bOut)
+    {
+        bOut=false;
+        const FLDBodyCombatState* Holder=FindBody(By);
+        if (!Holder || Holder->bPendingDeath) { return true; }
+        TArray<FLDPassiveEffectRef> Refs;
+        if (!HostedOn(Holder->AttributeProjection,ELDDemoEffectOp::ElementKeep,Via,Refs,Error)) { return false; }
+        bOut=!Refs.IsEmpty();
+        return true;
+    };
     TArray<FLDBurnTickShare> FireShares;
     if (Held==ELDCombatElement::Fire)
     {
-        if (Reaction==ELDCombatReaction::Fog) { LDCombatKeywords::BurnRemainingShares(Target.Burn,Keywords,FireShares); }
+        FLDCombatBurn Spent, Kept;
+        for (const FLDCombatBurnLayer& Burning : Target.Burn.Layers)
+        {
+            bool bKeep=false;
+            if (!Keeps(Burning.SourceBody,Burning.Source,bKeep)) { return false; }
+            (bKeep ? Kept : Spent).Layers.Add(Burning);
+        }
+        if (Reaction==ELDCombatReaction::Fog) { LDCombatKeywords::BurnRemainingShares(Spent,Keywords,FireShares); }
         for (const FLDBurnTickShare& Share : FireShares) { HeldSetters.AddUnique(Share.CreditOwner); }
         for (const FLDCombatBurnLayer& Burning : Target.Burn.Layers) { HeldSetters.AddUnique(Burning.CreditOwner); }
-        Target.Burn=FLDCombatBurn();
+        Target.Burn=MoveTemp(Kept);
     }
     else if (Kind==ELDCombatElement::Fire && Reaction==ELDCombatReaction::Fog)
     {
@@ -362,7 +367,12 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
         { Error=TEXT("A reacting fire could not be budgeted with the approved burn terms."); return false; }
         LDCombatKeywords::BurnRemainingShares(Budget,Keywords,FireShares);
     }
-    if (Held!=ELDCombatElement::Fire) { ClearMark(Target); }
+    if (Held!=ELDCombatElement::Fire)
+    {
+        bool bKeep=false;
+        if (!Keeps(Target.ElementMark.Applier.SourceBody,Target.ElementMark.Applier.Source,bKeep)) { return false; }
+        if (!bKeep) { ClearMark(Target); }
+    }
     for (const FLDBurnTickShare& Share : FireShares)
     {
         FLDElementApplier FireApplier;
@@ -393,6 +403,39 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     for (const FGuid& Setter : HeldSetters) { if (Setter.IsValid()) { Main.ReactionAssistSetters.AddUnique(Setter); } }
     PendingHits.Add(Main);
     int32 Struck=1;
+    // reaction_factor (a build card on the trigger's skill): the reaction splashes RatioBp of its primary damage over the
+    // bodies and creations within RadiusCm (copies add their share; the widest radius).
+    if (const FLDBodyCombatState* TriggerBody=FindBody(Applier.SourceBody); TriggerBody && !TriggerBody->bPendingDeath)
+    {
+        TArray<FLDPassiveEffectRef> Louder;
+        if (!HostedOn(TriggerBody->AttributeProjection,ELDDemoEffectOp::ReactionFactor,Applier.Source,Louder,Error)) { return false; }
+        int64 LouderBp=0;
+        double LouderCm=0;
+        for (const FLDPassiveEffectRef& Ref : Louder)
+        {
+            LouderBp+=Ref.Effect.RatioBp;
+            LouderCm=FMath::Max(LouderCm,double(Ref.Effect.RadiusCm.Numerator)/double(FMath::Max<int64>(Ref.Effect.RadiusCm.Denominator,1)));
+        }
+        if (LouderBp>0 && LouderCm>0)
+        {
+            const FLDCombatHit Blast=SettleHit(Applier,Primary,ReactionId,LDCombatElements::ScaledP2(Main.BaseP2,LouderBp));
+            // The creations it reaches see the triggering release, so that release's own creations stay out of reach.
+            FLDCombatHit OnCreations=Blast;
+            OnCreations.EffectId=Applier.EffectId;
+            TArray<FLDCombatBodyRef> Around;
+            if (!CollectAreaTargets(Foot,LouderCm,TriggerBody,Applier.SourceEntity,Around,Error)
+                || !HitBagsInCircle(Foot,LouderCm,OnCreations,NowMs,Error)) { return false; }
+            for (const FLDCombatBodyRef& Ref : Around)
+            {
+                if (Ref==Primary) { continue; }
+                FLDCombatHit Splash=Blast;
+                Splash.HitId=FGuid::NewGuid();
+                Splash.Target=Ref;
+                PendingHits.Add(MoveTemp(Splash));
+                ++Struck;
+            }
+        }
+    }
     // The splash: the other enemies of the trigger around the primary (conduct: the wet ones, each consuming its own wet).
     if (Rule.SplashRadiusCm>0 && Rule.SplashRatioBp>0)
     {
@@ -410,7 +453,9 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
             {
                 if (ElementOfBody(*Other,NowMs)!=ELDCombatElement::Water) { continue; }
                 const FGuid OtherSetter=Other->ElementMark.Applier.CreditOwner;
-                ClearMark(*Other);
+                bool bKeep=false;
+                if (!Keeps(Other->ElementMark.Applier.SourceBody,Other->ElementMark.Applier.Source,bKeep)) { return false; }
+                if (!bKeep) { ClearMark(*Other); }
                 Splash.ReactionConsumed=ELDCombatElement::Water;
                 Splash.ReactionSetter=OtherSetter;
                 if (OtherSetter.IsValid()) { Splash.ReactionAssistSetters.Add(OtherSetter); }
@@ -448,11 +493,18 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
         FLDElementExtras Strong;
         Strong.RotCutBp=Terms.FermentHealCutBp;
         Strong.RotMs=Terms.FermentRotMs;
+        // The ferment's own strong rot takes the body's one mark: a wet that element_keep held would otherwise react again
+        // (and be dropped by the reaction lock just set), so the product lands in its place. A kept rot stays and takes the
+        // same-rot refresh, keeping its tick schedule.
+        if (Target.ElementMark.Kind==ELDCombatElement::Water) { ClearMark(Target); }
         if (!ApplyElement(Target,ELDCombatElement::Rot,Applier,0,HitId,NowMs,Error,Strong)) { return false; }
         break;
     }
     case ELDCombatReaction::Methane:
-        if (!ApplyElement(Target,ELDCombatElement::Fire,Applier,Terms.MethaneBurnStacks,HitId,NowMs,Error)) { return false; }
+        // The reaction's own fire lands directly: a rot kept by element_keep would otherwise react again (and be dropped by
+        // the reaction lock just set).
+        if (!LDCombatKeywords::ApplyBurn(Target.Burn,Layer,Terms.MethaneBurnStacks,NowMs,Keywords))
+        { Error=TEXT("A methane burn could not be applied with the approved burn terms."); return false; }
         break;
     default: break;
     }
@@ -655,6 +707,58 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
                 const double Squared=FVector::DistSquared2D(Chain.LastFootCm,Foot);
                 if (!Next || Squared<NextSquared) { Next=&Ref; NextSquared=Squared; NextFoot=Foot; }
             }
+            // The bolt also jumps to its owner's own bags and armed traps, nearer than any enemy, and sets each off.
+            FLDCombatBag* NextBag=nullptr;
+            FLDCombatGroundEffect* NextTrap=nullptr;
+            const auto Nearer=[&](const FVector& At, double Reach)
+            {
+                const double Squared=FVector::DistSquared2D(Chain.LastFootCm,At);
+                return Squared<=FMath::Square(Chain.RadiusCm+Reach) && ((!Next && !NextBag && !NextTrap) || Squared<NextSquared);
+            };
+            // Creations of another release of the owner (never the bolt's own release), in sight of the last struck point.
+            const auto Reaches=[&](const FGuid& MadeBy, const FGuid& MadeIn, const FVector& At, bool& bReach)
+            {
+                bReach=false;
+                if (!IsOwnCreationHit(Chain.Payload,MadeBy,MadeIn)) { return true; }
+                return AreaSees(Chain.LastFootCm,At,bReach,Error);
+            };
+            for (FLDCombatBag& Bag : Bags)
+            {
+                if (Bag.bEscort || Bag.HpP2<=0 || Chain.Struck.Contains(Bag.ObservedKey) || !Nearer(Bag.CentreCm,Bag.BodyRadiusCm)) { continue; }
+                bool bReach=false;
+                if (!Reaches(Bag.Payload.SourceEntity,Bag.Payload.EffectId,Bag.CentreCm,bReach)) { Error=TEXT("Chain: ")+Error; return false; }
+                if (!bReach) { continue; }
+                NextBag=&Bag; NextTrap=nullptr; NextSquared=FVector::DistSquared2D(Chain.LastFootCm,Bag.CentreCm);
+            }
+            for (FLDCombatGroundEffect& Ground : GroundEffects)
+            {
+                if (!Ground.bTrap || Ground.bTriggered || Chain.Struck.Contains(Ground.ObservedKey) || !Nearer(Ground.CentreCm,Ground.InnerRadiusCm)) { continue; }
+                bool bReach=false;
+                if (!Reaches(Ground.Payload.SourceEntity,Ground.Payload.EffectId,Ground.CentreCm,bReach)) { Error=TEXT("Chain: ")+Error; return false; }
+                if (!bReach) { continue; }
+                NextTrap=&Ground; NextBag=nullptr; NextSquared=FVector::DistSquared2D(Chain.LastFootCm,Ground.CentreCm);
+            }
+            if (NextBag || NextTrap)
+            {
+                const FGuid Key=NextBag ? NextBag->ObservedKey : NextTrap->ObservedKey;
+                // The bolt is seen jumping from its last point to the creation's record (a bag's carries on to its blast).
+                CueCreation(NextBag ? NextBag->ObservedKey : NextTrap->ObservedKey.IsValid() ? NextTrap->ObservedKey : NextTrap->Payload.EffectId,
+                    LDObservation::CueZapped,Chain.LastFootCm,NowMs);
+                Chain.ScaleBp=Chain.ScaleBp*Chain.RatioBp/10000;
+                if (NextBag) { NextBag->HpP2=0; Chain.LastFootCm=NextBag->CentreCm; }
+                else
+                {
+                    NextTrap->bTriggered=true;
+                    if (!LDMatchLifecycle::AddDurationMs(NowMs,NextTrap->FuseMs,NextTrap->ReadyAtMs,Error)) { return false; }
+                    Chain.LastFootCm=NextTrap->CentreCm;
+                }
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_CHAIN_CREATION t=%lld owner=%s bag=%d"),NowMs,*LDLog::Id(Chain.Payload.SourceEntity),NextBag ? 1 : 0);
+                Chain.Struck.Add(Key);
+                Chain.Last=FLDCombatBodyRef();
+                --Chain.Remaining;
+                if (Chain.Remaining>0 && !LDMatchLifecycle::AddDurationMs(Chain.NextAtMs,Chain.IntervalMs,Chain.NextAtMs,Error)) { return false; }
+                continue;
+            }
             FLDCombatBodyRef Back;
             if (!Next)
             {
@@ -696,6 +800,7 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
             FLDCombatHit Tick=SettleHit(Mark.Applier,{Body.Victim,Body.Identity},FGuid::NewGuid(),
                 LDCombatElements::RotTickP2(Mark.Applier.SourceAPP2,Terms));
             Tick.bPeriodic=true;
+            Tick.bDotTick=true;
             if (Tick.BaseP2>0) { PendingHits.Add(MoveTemp(Tick)); }
             if (!LDMatchLifecycle::AddDurationMs(Mark.NextTickMs,Terms.RotTickMs,Mark.NextTickMs,Error)) { return false; }
         }

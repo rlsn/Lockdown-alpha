@@ -1,6 +1,6 @@
 ---
 name: log-summarizer
-description: Condenses verbose UE5 build, Verify.ps1, RunTests.ps1, and playtest logs in Artifacts/ or Saved/Logs into actionable root-cause summaries. Use instead of reading large logs in the main session.
+description: Condenses verbose UE5 build, Verify.ps1, RunTests.ps1, and playtest logs in Artifacts/, Saved/Logs or ~/.FogPortLog into actionable root-cause summaries. Use instead of reading large logs in the main session.
 tools: Read, Grep, Glob
 model: sonnet
 maxTurns: 15

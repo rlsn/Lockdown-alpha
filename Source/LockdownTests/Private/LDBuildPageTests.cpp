@@ -1,4 +1,5 @@
 #include "UI/LDBuildRingModel.h"
+#include "Algo/AllOf.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatTypes.h"
 #include "UI/LDChoicesPanel.h"
@@ -193,6 +194,8 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("W is the slot R1 opened"),Model.Hosts[2].bFresh&&!Model.Hosts[1].bFresh);
     TestTrue(TEXT("A level-up batch is named by its level, a build-card batch by its kind"),Model.Batches[0].Source==TEXT("Lv3")&&Model.Batches[0].Kind==TEXT("牌")
         &&Model.Batches[1].Kind==TEXT("构筑牌"));
+    TestTrue(TEXT("A build option's face names the row it fits or why it does not"),Model.Batches[1].Options.Num()==3
+        &&Algo::AllOf(Model.Batches[1].Options,[](const LDBuildRing::FOption& Option){return Option.bFits!=!Option.Miss.IsEmpty()&&(Option.bFits||Option.Changes.IsEmpty());}));
     TestTrue(TEXT("Two copies of one body card install as one face of two"),Model.Hosts[0].Cards.ContainsByPredicate([](const LDBuildRing::FCard& Card){return Card.Copies==2;}));
     TestTrue(TEXT("The shop is open in a rest"),Model.bShop&&Model.bShopOpen);
     // Stash: the first batch folds and goes last; the next becomes the open one.

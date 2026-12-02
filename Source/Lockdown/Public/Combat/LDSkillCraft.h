@@ -127,9 +127,11 @@ namespace LDSkillCraft
 
     // The recipe naming a crafted skill: of the rows whose delivery is Delivery (or any) and whose every card is among
     // Installed at least its copies, the one asking the most copies in all, then a delivery-specific row over an any row,
-    // then the earlier row. Installed: the id of every build card on the skill, copies repeated. Null without a match.
+    // then the earlier row. Installed: the id of every build card on the skill, copies repeated; Elements: the element each
+    // of them was installed with, in the same order (empty: none chose one). A row naming an element counts only the copies
+    // holding it. Null without a match.
     LOCKDOWN_API const FLDDemoRecipeDefinition* MatchRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
-        ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed);
+        ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed, TConstArrayView<ELDDemoElement> Elements = {});
 
     // Folds one installed copy's level-grown effects into the host's terms:
     //   damage               base and every ratio add into the face's one package, resolved as one hit;

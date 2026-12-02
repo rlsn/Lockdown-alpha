@@ -62,8 +62,12 @@ bool ALDCombatDirector::HealBody(FLDBodyCombatState& Body, int64 AmountP2, const
     if (OutApplied) { *OutApplied=0; }
     if (OutError) { OutError->Reset(); }
     if (Body.bPendingDeath || Body.Resources.HpP2<=0 || AmountP2<=0) { return false; }
-    // Spec §8.1: a live rot cuts every new heal once, before it lands.
-    if (const ILDLifeAuthority* Mode=Authority()) { AmountP2=LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,Mode->GetAuthorityNowMs()); }
+    // Spec §8.1: a live rot cuts every new heal once, before it lands; a live received share (上头) then grows it.
+    if (const ILDLifeAuthority* Mode=Authority())
+    {
+        const int64 At=Mode->GetAuthorityNowMs();
+        AmountP2=Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,At),At);
+    }
     if (AmountP2<=0) { return false; }
     auto& Pool=Body.Resources;
     const int64 Before=Pool.HpP2;
@@ -124,8 +128,9 @@ bool ALDCombatDirector::GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, 
     const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource)
 {
     if (Body.bPendingDeath) { return true; }
-    // Spec §8.1: a live rot cuts the new shield before it enters the stack; existing shields are untouched.
-    AmountP2=LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,NowMs);
+    // Spec §8.1: a live rot cuts the new shield before it enters the stack (a live received share then grows it); existing
+    // shields are untouched.
+    AmountP2=Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,NowMs),NowMs);
     // 千层: the holder's grant never expires and keeps the total under the layered cap.
     AmountP2=LayeredShieldGrant(Body,AmountP2,NowMs,DurationMs);
     if (AmountP2<=0) { return true; }
@@ -235,7 +240,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     }
     if (Hit.SourceEntity!=Body.Victim.EntityId)
     {
-        const int64 KeepBp=DisplacementKeepBp(Body,FootOf(Target),NowMs);
+        const int64 KeepBp=DisplacementKeepBp(Body,NowMs);
         if (KeepBp<10000) { PushCm*=double(KeepBp)/10000.; }
     }
     if (Body.bOnEnemyIce)
@@ -259,16 +264,29 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     return true;
 }
 
-int64 ALDCombatDirector::DisplacementKeepBp(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const
+bool ALDCombatDirector::StandsInOwnCreation(const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs) const
+{
+    const FGuid Maker=Body.Victim.EntityId;
+    const auto Within=[&Foot](const FVector& Centre, double RadiusCm) { return FVector::DistSquared2D(Foot,Centre)<=RadiusCm*RadiusCm; };
+    return Zones.ContainsByPredicate([&](const FLDCombatZone& Zone)
+            { return Zone.SourceEntity==Maker && NowMs>=Zone.StartMs && Zone.EndMs>NowMs && Within(Zone.CentreCm,Zone.RadiusCm); })
+        || GroundEffects.ContainsByPredicate([&](const FLDCombatGroundEffect& Trap)
+            { return Trap.bTrap && Trap.Payload.SourceEntity==Maker && Trap.ExpiresAtMs>NowMs && Within(Trap.CentreCm,Trap.RadiusCm); })
+        || Bags.ContainsByPredicate([&](const FLDCombatBag& Bag)
+            { return !Bag.bEscort && Bag.HpP2>0 && Bag.Payload.SourceEntity==Maker && Bag.ExpiresAtMs>NowMs && Within(Bag.CentreCm,Bag.BlastRadiusCm); })
+        // A tape is a creation too: a body standing on its line (within a capsule's width of it).
+        || Tapes.ContainsByPredicate([&](const FLDCombatTape& Line)
+            {
+                constexpr double OnLineCm=40.;
+                return Line.SourceEntity==Maker && Line.EndMs>NowMs
+                    && FMath::PointDistToSegment(FVector(Foot.X,Foot.Y,0),FVector(Line.A.X,Line.A.Y,0),FVector(Line.B.X,Line.B.Y,0))<=OnLineCm;
+            });
+}
+
+int64 ALDCombatDirector::DisplacementKeepBp(const FLDBodyCombatState& Body, int64 NowMs) const
 {
     int64 KeepBp=FMath::Clamp<int64>(HulkingKnockbackKeepBp(Body),0,10000);
     if (Body.ResistUntilMs>NowMs) { KeepBp=KeepBp*FMath::Clamp<int64>(Body.ResistKeepBp,0,10000)/10000; }
-    for (const FLDCombatZone& Zone : Zones)
-    {
-        if (Zone.SourceEntity==Body.Victim.EntityId && Zone.SteadyKeepBp<10000 && Zone.EndMs>NowMs && NowMs>=Zone.StartMs
-            && FVector::DistSquared2D(Foot,Zone.CentreCm)<=Zone.RadiusCm*Zone.RadiusCm)
-        { KeepBp=KeepBp*FMath::Max<int64>(Zone.SteadyKeepBp,0)/10000; }
-    }
     return FMath::Max(KeepBp,DisplacementKeepFloorBp);
 }
 
@@ -297,7 +315,6 @@ int64 ALDCombatDirector::NextMechanicsDueMs(int64 NowMs) const
         if (Zone.Pulsed<Zone.Count) { Consider(Zone.StartMs+Zone.DelayMs+Zone.IntervalMs*Zone.Pulsed); }
         if (Zone.bSlow) { Consider(Zone.NextSlowAtMs); }
         if (Zone.BurnStacks>0 && Zone.NextBurnAtMs<Zone.EndMs) { Consider(Zone.NextBurnAtMs); }
-        if (Zone.NextHomeAtMs>0 && Zone.NextHomeAtMs<Zone.EndMs) { Consider(Zone.NextHomeAtMs); }
         Consider(Zone.EndMs);
     }
     for (const FLDCombatFling& Fling : Flings) { Consider(Fling.AtMs); }
@@ -308,7 +325,7 @@ int64 ALDCombatDirector::NextMechanicsDueMs(int64 NowMs) const
 
 bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
 {
-    FollowAttachedZones();
+    if (!FollowAttachedCreations(NowMs,Error)) { return false; }
     // Ground zones: damage pulses, slow checks and burn checks.
     for (int32 Index=Zones.Num()-1; Index>=0; --Index)
     {
@@ -348,8 +365,9 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
                 if (!Inside(Blown,Error)) { Error=TEXT("Zone push: ")+Error; return false; }
                 const double CosHalf=FMath::Cos(FMath::DegreesToRadians(Zone.PushAngleDeg*.5));
                 // The fan stands on the back rim of the zone facing the cast, so the body on the centre (a locked target,
-                // the landing point) is in front of it; a following self zone keeps the fan on its owner.
-                const FVector Fan=Zone.bFollow ? Zone.CentreCm : Zone.CentreCm-Zone.Facing*Zone.RadiusCm;
+                // the landing point) is in front of it; a zone riding a body keeps the fan on that body.
+                const bool bRiding=Zone.bAttach && Zone.CastLedger && Zone.CastLedger->AttachTo.Victim.EntityId.IsValid();
+                const FVector Fan=bRiding ? Zone.CentreCm : Zone.CentreCm-Zone.Facing*Zone.RadiusCm;
                 for (const FLDCombatBodyRef& Ref : Blown)
                 {
                     ALDCharacter* BlownActor=nullptr;
@@ -365,6 +383,31 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
                     const FLDCombatHit Blow=RoutePush(Zone.CastLedger.Get(),Zone.EffectId,Ref,Zone.SourceBody,Zone.CreditOwner,Zone.Source,
                         Zone.PushCm,FMath::Max<int64>(Zone.IntervalMs,50));
                     if (!ForcedPush(*BlownActor,*BlownBody,Blow,Way,false,NowMs,Error)) { Error=TEXT("Zone push: ")+Error; return false; }
+                }
+                // The breeze also blows its owner's other bags in the cone (rule 2: they slide and settle their release).
+                FLDCombatHit Breeze;
+                Breeze.SourceBody=Zone.SourceBody;
+                Breeze.SourceEntity=Zone.SourceEntity;
+                Breeze.EffectId=Zone.EffectId;
+                Breeze.Source=Zone.Source;
+                // projectile_return on the release: the blown bag comes back to the release point too.
+                if (Zone.CastLedger && Zone.CastLedger->SourcePayload)
+                {
+                    Breeze.bKnockbackReturn=Zone.CastLedger->SourcePayload->bKnockbackReturn;
+                    Breeze.KnockbackReturnCm=Zone.CastLedger->SourcePayload->KnockbackReturnCm;
+                }
+                Breeze.KnockbackCm=Zone.PushCm;
+                for (FLDCombatBag& Bag : Bags)
+                {
+                    if (Bag.SlideLeftCm>0 || !IsOwnCreationHit(Breeze,Bag.Payload.SourceEntity,Bag.Payload.EffectId)
+                        || FVector::Dist2D(Bag.CentreCm,Zone.CentreCm)>Zone.RadiusCm+Bag.BodyRadiusCm) { continue; }
+                    const FVector Way=FVector(Bag.CentreCm.X-Fan.X,Bag.CentreCm.Y-Fan.Y,0.).GetSafeNormal();
+                    if (!Way.IsNearlyZero() && FVector::DotProduct(Way,Zone.Facing)<CosHalf) { continue; }
+                    // A wall between the zone and the bag stops the breeze, as it does for bodies.
+                    bool bSees=false;
+                    if (!AreaSees(Zone.CentreCm,Bag.CentreCm,bSees,Error)) { Error=TEXT("Zone push: ")+Error; return false; }
+                    if (!bSees) { continue; }
+                    TouchOwnBag(Bag,Breeze,Way.IsNearlyZero() ? Bag.CentreCm-Zone.Facing*100. : Fan,NowMs);
                 }
             }
         }
@@ -403,7 +446,15 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
         }
         if (Zone.EndMs<=NowMs)
         {
+            // creation_burst: the ended zone throws its release's shards from its centre.
+            FLDCombatHit Ended;
+            Ended.SourceBody=Zone.SourceBody;
+            Ended.SourceEntity=Zone.SourceEntity;
+            Ended.Source=Zone.Source;
+            Ended.CastLedger=Zone.CastLedger;
+            const FVector Centre=Zone.CentreCm;
             Zones.RemoveAt(Index);
+            if (!CreationEnded(Ended,Centre,Error)) { return false; }
         }
     }
     return AdvanceLibrary(NowMs,Error);
@@ -432,6 +483,17 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     const int64 Now=Mode->GetAuthorityNowMs();
     const FLDDemoAbilityValues& Values=Terms.Values;
     if (!bLandingDelivery && !ReleaseLibrary(Body,Source,Terms,OriginFoot,TargetPoint,ReleaseDirection,EffectId,Now,Error)) { return false; }
+    // A tape is a creation of its release: it ends through the release's ledger (creation_burst).
+    for (FLDCombatTape& Laid : Tapes)
+    {
+        if (Laid.EffectId==EffectId && !Laid.CastLedger) { Laid.CastLedger=CastLedger; }
+    }
+    // link_line: the release's stake stands on its ground point, or at the caster's foot for every other delivery.
+    if (const FLDDemoEffectDefinition* Line=FindOp(Values,ELDDemoEffectOp::LinkLine); Line && !bLandingDelivery)
+    {
+        const FVector Spot=Terms.Target.Mode==ELDDemoTargetMode::GroundPoint ? FVector(TargetPoint.X,TargetPoint.Y,OriginFoot.Z) : OriginFoot;
+        if (!PlaceStake(Body,Source,*Line,Spot,EffectId,CastLedger,Now,Error)) { return false; }
+    }
     // A flight's zone waits for its landing (LandProjectile).
     if (FindOp(Values,ELDDemoEffectOp::Zone) && Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && !bLandingDelivery) { return true; }
     TArray<FLDPassiveEffectRef> Stalls;
@@ -522,10 +584,7 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             Zone.ADRatioBp=Damage->ADRatioBp;
             Zone.APRatioBp=Damage->APRatioBp;
         }
-        // zone_steady (any card of the skill): its owner resists displacement inside every zone of the release.
-        if (const FLDDemoEffectDefinition* Steady=FindOp(Values,ELDDemoEffectOp::ZoneSteady)) { Zone.SteadyKeepBp=Steady->RatioBp; }
-        // zone_follow: a self zone stands on its owner; zone_push (its own layer): every pulse blows the cone of the cast.
-        Zone.bFollow=Terms.Target.Mode==ELDDemoTargetMode::Self && FindOp(Values,ELDDemoEffectOp::ZoneFollow)!=nullptr;
+        // zone_push (its own layer): every pulse blows the cone of the cast.
         if (const FLDDemoEffectDefinition* Push=InLayer(ELDDemoEffectOp::ZonePush))
         {
             Zone.PushCm=Cm(Push->DistanceCm);
@@ -533,15 +592,16 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             const FVector Aim(ReleaseDirection.X,ReleaseDirection.Y,0.);
             Zone.Facing=Aim.IsNearlyZero() ? FVector::ForwardVector : Aim.GetSafeNormal();
         }
-        // zone_attach: the zone rides the first body the release strikes; home_yield pays while its owner stands inside.
+        // zone_attach: the zone rides the first body that touches it; a self zone is born on its owner, who touches it first.
         Zone.bAttach=CastLedger && CastLedger->Route(ELDDemoEffectOp::ZoneAttach)!=nullptr;
-        if (CastLedger && CastLedger->Route(ELDDemoEffectOp::HomeYield)) { Zone.NextHomeAtMs=Now; }
+        if (Zone.bAttach && Terms.Target.Mode==ELDDemoTargetMode::Self && !CastLedger->AttachTo.Victim.EntityId.IsValid())
+        { CastLedger->AttachTo=Zone.SourceBody; }
         // shield_store: a release whose payload waits in its shield leaves no hostile zone; the burst delivers the payload.
         if (CastLedger && CastLedger->bStored
             && (Zone.bDamage || Zone.bSlow || Zone.bWet || Zone.BurnStacks>0 || Zone.PulseBurnStacks>0 || Zone.PushCm>0)) { continue; }
         Zone.CreatedSerial=++NextAreaSerial;
-        // double_stall: the zone also stands at its caster's foot (a following or attached zone is already one of a kind).
-        if (bStall && !Zone.bFollow && !Zone.bAttach && CasterActor && FVector::Dist2D(Zone.CentreCm,FootOf(*CasterActor))>Zone.RadiusCm*.5)
+        // double_stall: the zone also stands at its caster's foot (an attached zone is already one of a kind).
+        if (bStall && !Zone.bAttach && CasterActor && FVector::Dist2D(Zone.CentreCm,FootOf(*CasterActor))>Zone.RadiusCm*.5)
         {
             FLDCombatZone AtFoot=Zone;
             AtFoot.ObservedKey=FGuid::NewGuid();

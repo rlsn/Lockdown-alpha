@@ -115,10 +115,11 @@ git lfs pull                     # 新工作区的 Content 只有 LFS 指针
 
 | 运行方式 | 日志 |
 | --- | --- |
-| 试玩打包 / `OpenPackaged.ps1` | `<解压目录>\Archive\Windows\Lockdown\Saved\Logs\Lockdown.log`（更早的为 `Lockdown-backup-<时间>.log`） |
-| `OpenStandalone.ps1` / 编辑器 | 工作区 `Saved\Logs\Lockdown.log` |
-| `RunDemo*Check.ps1` | 输出目录里的 `Host.log`、`Client1.log`… |
+| 打包版（直接启动或 `OpenPackaged.ps1`）、`OpenStandalone.ps1`、编辑器 | 用户主目录 `.FogPortLog\Lockdown-<产品版本>-<UTC 启动时间>-<进程号>.log`，每次启动一份；另有引擎自带的 `Saved\Logs\Lockdown.log` |
+| `RunDemo*Check.ps1` 等显式指定 `-abslog`、`-unattended` 或 commandlet | 只写各自输出目录里的 `Host.log`、`Client1.log`…，不进 `.FogPortLog` |
 
+- 每份日志开头的 `LD_LOG_HEADER` 记录产品版本、`release`/`dev` 构建、提交、渠道（`packaged`/`game`/`editor`）和共享日志路径；
+  每次启动时删除 `.FogPortLog` 里超过 30 天未写入的本功能日志，仍在使用的跳过并记 `LD_LOG_PRUNE_SKIPPED`。实现见 `LDLogFile.h`。
 - 时间戳是 UTC。房主日志有完整权威信息（命中、心跳、死亡原因、经验、选牌、网络质量、局末汇总）；客户端日志只有该玩家能看到的。要查“实际为什么”需要同一局房主的日志。
 - 对局中遇到怪事按 F9：本人与房主日志都记下这一刻的序号，抱怨时说“第 N 个标记附近”。
 - 整理：`python -B .\Scripts\SummarizePlaytestLog.py 房主=<房主日志> 我=<本人日志> --out Artifacts\Playtest.md`（也接受单份日志或 RunDemo 输出目录，`--check-client` 核对客户端日志没有房主专有行，`--metrics-only` 只出指标）。

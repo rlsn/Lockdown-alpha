@@ -609,12 +609,14 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
         TEXT("Kind"), TEXT("Presentation"), TEXT("FeetCm"), TEXT("Facing"), TEXT("ActionCue"), TEXT("ActionCueAgeMs"), TEXT("ActionCueImpactDelayMs"), TEXT("HitLook"), TEXT("RecentHitAgePlusOneMs"), TEXT("RecentHitId"), TEXT("HitFlags"), TEXT("ActionAbility"), TEXT("ActionCast"), TEXT("ContenderId"), TEXT("CreatureId"),
         TEXT("Level"), TEXT("MilestoneTopMask"), TEXT("Health"), TEXT("ShieldBar"), TEXT("MomentumBar"), TEXT("ActionComboStep"), TEXT("Statuses"), TEXT("Actives"),
         TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"),
-        TEXT("CueFlags"), TEXT("EmpowerReady")});
+        TEXT("CueFlags"), TEXT("EmpowerReady"), TEXT("EventCue"), TEXT("EventCueAgePlusOneMs")});
     Exact(FLDObservedHitReceipt::StaticStruct(), {TEXT("MatchGeneration"), TEXT("ObserverLife"), TEXT("Generation"),
         TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("HitId"), TEXT("OccurredAtMs"), TEXT("HitLook"), TEXT("HitFlags")});
-    // A flight names no caster, effect, source or target: only its handle, ground point, heading and look.
+    // A flight names no caster, effect, source or target: only its handle, ground point, heading and look (and, for a
+    // creation, what just happened to it and from where).
     Exact(FLDObservedProjectileView::StaticStruct(), {TEXT("Handle"), TEXT("PositionCm"), TEXT("Heading"), TEXT("Look"),
-        TEXT("RadiusCm"), TEXT("InnerRadiusCm"), TEXT("AngleDegrees"), TEXT("LengthCm"), TEXT("bOwn"), TEXT("WarningRemainingMs"), TEXT("Elements")});
+        TEXT("RadiusCm"), TEXT("InnerRadiusCm"), TEXT("AngleDegrees"), TEXT("LengthCm"), TEXT("bOwn"), TEXT("WarningRemainingMs"), TEXT("Elements"),
+        TEXT("Cue"), TEXT("CueAgePlusOneMs"), TEXT("CueFromCm")});
     Exact(FLDObservedResource::StaticStruct(), {TEXT("CurrentP2"), TEXT("MaxP2")});
     Exact(FLDObservedStatus::StaticStruct(), {TEXT("StatusId"), TEXT("Stacks"), TEXT("ExpiresAtServerMs")});
     // #112 §10, #198: the Q/W/E active ids only; no rank, cooldown or momentum field.
@@ -1248,8 +1250,10 @@ bool FLDDemoVisionActionCueTest::RunTest(const FString& Parameters)
     View.Units[1].HitLook = ELDObservedHitLook::Electric;
     View.Units[1].RecentHitAgePlusOneMs = 41;
     View.Units[1].RecentHitId = FGuid::NewGuid();
-    View.Units[1].HitFlags = LDObservation::Critical | LDObservation::ShieldAbsorbed | LDObservation::ShieldBroken;
+    View.Units[1].HitFlags = LDObservation::Critical | LDObservation::ShieldAbsorbed | LDObservation::ShieldBroken | LDObservation::Threaded;
     View.Units[0].ActionAbility = 7;
+    View.Units[0].EventCue = LDObservation::EventRebound;
+    View.Units[0].EventCueAgePlusOneMs = 31;
     FLDWorldView Read;
     TestTrue(TEXT("Cues, their ages and release timing round-trip"), Wire(View, Read) && Read.Units.Num() == 2
         && Read.Units[0].ActionCue == ELDObservedActionCue::Cast && Read.Units[0].ActionCueAgeMs == 180
@@ -1259,8 +1263,21 @@ bool FLDDemoVisionActionCueTest::RunTest(const FString& Parameters)
         && Read.Units[0].ActionAbility == 7 && Read.Units[1].ActionCue == ELDObservedActionCue::None
         && Read.Units[1].ActionCueAgeMs == 0 && Read.Units[1].HitLook == ELDObservedHitLook::Electric
         && Read.Units[1].RecentHitAgePlusOneMs == 41 && Read.Units[1].RecentHitId == View.Units[1].RecentHitId
-        && Read.Units[1].HitFlags == (LDObservation::Critical | LDObservation::ShieldAbsorbed | LDObservation::ShieldBroken));
+        && Read.Units[1].HitFlags == (LDObservation::Critical | LDObservation::ShieldAbsorbed | LDObservation::ShieldBroken | LDObservation::Threaded)
+        && Read.Units[0].EventCue == LDObservation::EventRebound && Read.Units[0].EventCueAgePlusOneMs == 31
+        && Read.Units[1].EventCue == 0 && Read.Units[1].EventCueAgePlusOneMs == 0);
     FString Error;
+    {
+        FLDObservedUnitView Event = ContenderUnit();
+        Event.EventCue = LDObservation::EventAttached;
+        Event.EventCueAgePlusOneMs = 1;
+        TestTrue(TEXT("A body event is public with its age"), LDObservation::ValidateUnit(Event, Error));
+        Event.EventCueAgePlusOneMs = 0;
+        TestFalse(TEXT("A body event needs its age"), LDObservation::ValidateUnit(Event, Error));
+        Event.EventCue = LDObservation::MaxBodyEvent + 1;
+        Event.EventCueAgePlusOneMs = 1;
+        TestFalse(TEXT("An unknown body event is refused"), LDObservation::ValidateUnit(Event, Error));
+    }
     for (const ELDObservedActionCue Cue : {ELDObservedActionCue::None, ELDObservedActionCue::Attack, ELDObservedActionCue::Cast})
     {
         FLDObservedUnitView Unit = ContenderUnit();
@@ -1413,6 +1430,32 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
             && Got.WarningRemainingMs == Sent.WarningRemainingMs && Got.PositionCm.Equals(Sent.PositionCm, PositionToleranceCm);
     }
     TestTrue(TEXT("Every flight keeps its handle, heading, look and quantized position"), bSame);
+    {
+        // A creation's cue and a bag's blast ride the record.
+        FLDWorldView Cued = ActiveFrame(7, 3, 43);
+        auto Bag = Flight(FVector(40, 60, 2));
+        Bag.Look = ELDObservedProjectileLook::Bag;
+        Bag.RadiusCm = 50.f;
+        Bag.Cue = LDObservation::CueZapped;
+        Bag.CueAgePlusOneMs = 12;
+        Bag.CueFromCm = FVector(-200, 60, 2);
+        auto Burst = Flight(FVector(80, 60, 2));
+        Burst.Look = ELDObservedProjectileLook::CreationBurst;
+        Burst.RadiusCm = 150.f;
+        Burst.Elements = 1; // fire (LDObservation::MainElementOf)
+        Cued.Projectiles = {Bag, Burst};
+        FLDWorldView CuedRead;
+        TestTrue(TEXT("A creation cue and a creation burst round-trip"), Wire(Cued, CuedRead) && CuedRead.Projectiles.Num() == 2
+            && CuedRead.Projectiles[0].Cue == LDObservation::CueZapped && CuedRead.Projectiles[0].CueAgePlusOneMs == 12
+            && FVector(CuedRead.Projectiles[0].CueFromCm).Equals(FVector(-200, 60, 2), PositionToleranceCm)
+            && CuedRead.Projectiles[1].Look == ELDObservedProjectileLook::CreationBurst && CuedRead.Projectiles[1].Cue == 0
+            && CuedRead.Projectiles[1].Elements == 1);
+        FString CueError;
+        Bag.CueAgePlusOneMs = 0;
+        TestFalse(TEXT("A creation cue needs its age"), LDObservation::ValidateProjectile(Bag, CueError));
+        Bag.Cue = 0;
+        TestFalse(TEXT("No cue carries no origin"), LDObservation::ValidateProjectile(Bag, CueError));
+    }
     for (const auto Look : {ELDObservedProjectileLook::Sock, ELDObservedProjectileLook::ChalkReturn,
         ELDObservedProjectileLook::SockReturn, ELDObservedProjectileLook::BookShadow,
         ELDObservedProjectileLook::FlyerArming, ELDObservedProjectileLook::FlyerArmed, ELDObservedProjectileLook::SpeechCone,
@@ -1542,6 +1585,28 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A new observer generation drops every flight binding"), Ledger.Bind(ELDLifePhase::Dead, 1, bReset, Error) && bReset
         && Ledger.SampleProjectiles({}, Removed, Out, Error) && Removed.IsEmpty() && Out.IsEmpty());
     TestFalse(TEXT("A dead observer authorizes no flight"), Ledger.SampleProjectiles({&A}, Removed, Out, Error));
+
+    // A creation cue's origin is judged per observer: one behind the wall shows from the creation, one in sight keeps its point.
+    FLDObservedProjectileFact Moved = Fact(FVector(-650, 50, 2));
+    Moved.Cue = LDObservation::CueMoved;
+    Moved.CueAgePlusOneMs = 1;
+    Moved.CueFromCm = FVector(300, 0, 2);
+    const FVector East(250, 0, 2);
+    TSet<const FLDObservedProjectileFact*> HiddenWest, HiddenEast;
+    TestTrue(TEXT("A cue origin behind the wall is hidden from the west observer"),
+        LDObservation::HiddenCueOrigins(Sight, West, {&Moved}, BySight, HiddenWest, Error) && HiddenWest.Contains(&Moved));
+    TestTrue(TEXT("The same origin stays in sight for the east observer"),
+        LDObservation::HiddenCueOrigins(Sight, East, {&Moved}, BySight, HiddenEast, Error) && HiddenEast.IsEmpty());
+    FLDObserverLedger WestLedger, EastLedger;
+    TestTrue(TEXT("Both cue ledgers begin alive"), WestLedger.Begin(7, Error) && WestLedger.Bind(ELDLifePhase::Alive, 1, bReset, Error)
+        && EastLedger.Begin(7, Error) && EastLedger.Bind(ELDLifePhase::Alive, 1, bReset, Error));
+    TArray<FLDObservedProjectileView> WestOut, EastOut;
+    TestTrue(TEXT("A hidden cue origin is replaced by the creation's own position"),
+        WestLedger.SampleProjectiles({&Moved}, Removed, WestOut, Error, FGuid(), &HiddenWest) && WestOut.Num() == 1
+        && WestOut[0].Cue == LDObservation::CueMoved && FVector(WestOut[0].CueFromCm).Equals(Moved.PositionCm, 1.0));
+    TestTrue(TEXT("A visible cue origin keeps its point, independent of the other observer"),
+        EastLedger.SampleProjectiles({&Moved}, Removed, EastOut, Error, FGuid(), &HiddenEast) && EastOut.Num() == 1
+        && FVector(EastOut[0].CueFromCm).Equals(Moved.CueFromCm, 1.0));
 
     // The receiver drops a concealed flight at once and every flight on a receive timeout.
     FLDObservedFrameReceiver Receiver;

@@ -686,7 +686,7 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_heavy"), true, true, true, true}, {TEXT("build_soak"), true, true, false, true},
         {TEXT("build_snare"), true, true, true, true}, {TEXT("build_spark"), true, true, true, true},
         {TEXT("build_gravity"), true, false, false, true}, {TEXT("build_wall"), true, true, false, true},
-        {TEXT("build_ground_fire"), true, true, true, true}, {TEXT("build_puddle"), true, true, true, true},
+        {TEXT("build_ice"), true, true, true, true},
         {TEXT("build_guard"), true, true, true, true}, {TEXT("build_mend"), true, true, true, true},
         {TEXT("build_leech"), true, true, true, true}, {TEXT("build_mine"), true, true, false, true},
         {TEXT("build_hook"), true, true, true, true}, {TEXT("build_drain"), true, true, true, true},
@@ -694,23 +694,21 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_rot"), true, true, true, true}, {TEXT("build_gouge"), true, true, true, true},
         {TEXT("build_breach"), true, true, true, true}, {TEXT("build_tonnage"), true, true, true, true},
         {TEXT("build_bulk"), true, true, false, true}, {TEXT("build_iron_head"), true, true, true, true},
-        {TEXT("build_run_hit"), true, true, true, true}, {TEXT("build_hot_hand"), true, true, false, true},
+        {TEXT("build_run_hit"), true, true, true, true}, {TEXT("build_hot_hand"), true, true, true, true},
         {TEXT("build_quick_brain"), true, true, true, true}, {TEXT("build_rapid_fire"), true, true, true, true},
-        {TEXT("build_swap"), false, true, true, false}, {TEXT("build_skewer"), false, true, false, false},
-        {TEXT("build_contagion"), false, true, true, false}, {TEXT("build_express"), false, true, false, false},
-        {TEXT("build_rogue_works"), true, true, true, true}, {TEXT("build_bolt"), true, true, true, true},
-        {TEXT("build_curl"), true, true, true, true}, {TEXT("build_shake"), true, true, true, true},
-        {TEXT("build_pump"), true, true, true, true}, {TEXT("build_arm_up"), true, true, true, true},
-        {TEXT("build_wise_up"), true, true, true, true}, {TEXT("build_lucky"), true, true, true, true},
-        {TEXT("build_nimble"), true, true, true, true}, {TEXT("build_brace"), true, true, true, true},
-        {TEXT("build_cannonball"), true, true, true, true}, {TEXT("build_refresh"), true, true, true, true},
+        {TEXT("build_swap"), false, true, true, false}, {TEXT("build_skewer"), true, true, true, true},
+        {TEXT("build_contagion"), false, true, true, false}, {TEXT("card_long_reach"), false, true, true, false},
+        {TEXT("build_bolt"), true, true, true, true},
+        {TEXT("build_shake"), true, true, true, true},
+        {TEXT("build_pump"), true, true, true, true},
+        {TEXT("build_refresh"), true, true, true, true},
         {TEXT("build_long_soak"), true, true, true, true}, {TEXT("build_louder_blast"), true, true, true, true},
         {TEXT("build_reaction_refund"), true, true, true, true}, {TEXT("build_bleed"), true, true, true, true},
-        {TEXT("build_soft_hard"), true, true, true, true}, {TEXT("build_skid"), true, true, true, true},
+        {TEXT("build_skid"), true, true, true, true},
         {TEXT("build_turf"), true, true, true, true}, {TEXT("build_stance"), true, true, true, true},
-        {TEXT("build_boomerang"), false, true, false, false}, {TEXT("build_bulldozer"), false, true, false, false},
-        {TEXT("build_bouncy"), false, true, false, false}, {TEXT("build_let_fly"), true, true, true, true},
-        {TEXT("build_deflector"), true, true, false, true}, {TEXT("build_double_stall"), true, true, true, true},
+        {TEXT("build_boomerang"), true, true, true, true}, {TEXT("build_bulldozer"), false, true, false, false},
+        {TEXT("build_bouncy"), true, true, true, true}, {TEXT("build_let_fly"), true, true, true, true},
+        {TEXT("build_double_stall"), true, true, true, true},
         {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true}};
     for (const FRow& Row : Rows)
     {
@@ -836,7 +834,7 @@ bool FLDSkillCraftRecipeTest::RunTest(const FString& Parameters)
         Out.Cards = MoveTemp(Cards);
         return Out;
     };
-    const FName Gravity(TEXT("build_gravity")), Fire(TEXT("build_ground_fire")), Wall(TEXT("build_wall"));
+    const FName Gravity(TEXT("build_gravity")), Fire(TEXT("build_blaze")), Wall(TEXT("build_wall"));
     const TArray<FLDDemoRecipeDefinition> Rows{
         Recipe(TEXT("recipe_black_hole"), true, ELDDemoTargetMode::Self, {{Gravity, 1}, {Fire, 1}}),
         Recipe(TEXT("recipe_hole_too"), true, ELDDemoTargetMode::Self, {{Gravity, 1}, {Fire, 1}}),
@@ -860,6 +858,25 @@ bool FLDSkillCraftRecipeTest::RunTest(const FString& Parameters)
         Name(ELDDemoTargetMode::GroundPoint, {Gravity, Fire, Gravity}), FString(TEXT("recipe_singularity")));
     TestEqual(TEXT("Extra cards do not stop a match"),
         Name(ELDDemoTargetMode::GroundPoint, {Wall, Fire, Gravity, Wall}), FString(TEXT("recipe_firewall")));
+    // A row naming an element counts only the copies installed with it (留痕: fire and water are two different cards here).
+    const FName Mark(TEXT("build_ice"));
+    const TArray<FLDDemoRecipeDefinition> Marks{
+        Recipe(TEXT("recipe_fire_and_water"), true, ELDDemoTargetMode::GroundPoint,
+            {{Mark, 1, ELDDemoElement::Fire}, {Mark, 1, ELDDemoElement::Water}}),
+        Recipe(TEXT("recipe_black_hole"), true, ELDDemoTargetMode::GroundPoint, {{Gravity, 1}, {Mark, 1, ELDDemoElement::Fire}}),
+    };
+    const auto Marked = [&Marks](TArray<FName> Installed, TArray<ELDDemoElement> Elements)
+    {
+        const FLDDemoRecipeDefinition* Match = LDSkillCraft::MatchRecipe(Marks, ELDDemoTargetMode::GroundPoint, Installed, Elements);
+        return Match ? Match->Id : FString();
+    };
+    TestEqual(TEXT("A fire copy completes the fire row"), Marked({Gravity, Mark}, {ELDDemoElement::None, ELDDemoElement::Fire}),
+        FString(TEXT("recipe_black_hole")));
+    TestEqual(TEXT("A water copy does not"), Marked({Gravity, Mark}, {ELDDemoElement::None, ELDDemoElement::Water}), FString());
+    TestEqual(TEXT("Two fire copies are not fire and water"), Marked({Mark, Mark}, {ELDDemoElement::Fire, ELDDemoElement::Fire}), FString());
+    TestEqual(TEXT("A fire and a water copy complete the two-element row"),
+        Marked({Mark, Mark}, {ELDDemoElement::Water, ELDDemoElement::Fire}), FString(TEXT("recipe_fire_and_water")));
+    TestEqual(TEXT("Without elements an element row never matches"), Marked({Gravity, Mark}, {}), FString());
     return true;
 }
 
@@ -1036,7 +1053,8 @@ bool FLDSkillCraftAtomsTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Pierce = Row(ELDDemoEffectOp::ProjectilePierce);
     Pierce.Count = 1;
     Pierce.MultiplierBp = 6000;
-    TestTrue(TEXT("Only a flight pierces"), LDSkillCraft::Fits(Flight, Card({Pierce})) && !LDSkillCraft::Fits(Unit, Card({Pierce})));
+    // Rule 1: a body the skill knocks pierces too, so the pierce fits every delivery (the card requires the flies term).
+    TestTrue(TEXT("A flight or a knocked body pierces"), LDSkillCraft::Fits(Flight, Card({Pierce})) && LDSkillCraft::Fits(Unit, Card({Pierce})));
     FLDDemoEffectDefinition Dash = Row(ELDDemoEffectOp::Dash);
     Dash.DistanceCm = {300, 1};
     Dash.DurationMs = 200;
@@ -1097,6 +1115,21 @@ bool FLDSkillCraftAtomsTest::RunTest(const FString& Parameters)
             && B->SecondaryRatioBp == 4000 && B->SecondaryDurationMs == 2000);
         TestEqual(TEXT("The bound momentum still joins the host's cost"), Values->MomentumCostP2, int64(500));
     }
+    // 上头 twice: every stat's package adds, the received share too.
+    FLDDemoEffectDefinition Top = Row(ELDDemoEffectOp::SelfBuff);
+    Top.DurationMs = 4000;
+    Top.ByStat.SetNum(5);
+    Top.ByStat[0].ReceiveBp = 3000;
+    FLDDemoStatBonus& Strength = Top.ByStat[2].Stats.AddDefaulted_GetRef();
+    Strength.Stat = ELDDemoBonusStat::ADBonusRatio;
+    Strength.Amount = 3000;
+    FLDDemoAbilityValues Twice;
+    int64 TwiceWindup = 0;
+    const FLDDemoEffectDefinition* T = nullptr;
+    TestTrue(TEXT("Two 上头 compose"), LDSkillCraft::AddCopy(Self, {Top}, Twice, TwiceWindup, Error)
+        && LDSkillCraft::AddCopy(Self, {Top}, Twice, TwiceWindup, Error) && (T = Find(Twice, ELDDemoEffectOp::SelfBuff)) != nullptr);
+    TestTrue(TEXT("Their packages add per stat"), T && T->ByStat.Num() == 5 && T->ByStat[0].ReceiveBp == 6000
+        && T->ByStat[2].Stats.Num() == 1 && T->ByStat[2].Stats[0].Amount == 6000 && T->DurationMs == 4000);
     FLDDemoAbilityValues Whole;
     int64 WholeWindup = 0;
     FLDDemoEffectDefinition Ruin = Bound;
@@ -1300,8 +1333,8 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     // 投掷 with every kind of direct damage and the damage over time that stays.
     const FName QGround(TEXT("craft_q_ground")), QDirectional(TEXT("craft_q_directional")), QTargeted(TEXT("craft_q_targeted")),
         QSelf(TEXT("craft_q_self"));
-    const std::initializer_list<FName> GroundCards = {FName(TEXT("build_blaze")), FName(TEXT("build_rot")), FName(TEXT("build_ground_fire")),
-        FName(TEXT("build_gouge")), FName(TEXT("build_bleed"))};
+    const std::initializer_list<FName> GroundCards = {FName(TEXT("build_blaze")), FName(TEXT("build_rot")), FName(TEXT("build_gouge")),
+        FName(TEXT("build_bleed"))};
     FLDCombatActiveTerms Attack, Support;
     if (!TestTrue(TEXT("The ground skill compiles both ways"), Compile(QGround, GroundCards, false, Attack)
         && Compile(QGround, GroundCards, true, Support))) { AddError(Error); return false; }
@@ -1309,7 +1342,6 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("非攻击 zeroes damage, zone damage, health-share damage and bleed"), NoDirectDamage(Support.Values));
     TestEqual(TEXT("The burn stays"), Count(Support.Values, ELDDemoEffectOp::Burn), Count(Attack.Values, ELDDemoEffectOp::Burn));
     TestNotNull(TEXT("The rot stays"), Find(Support.Values, ELDDemoEffectOp::Rot));
-    TestNotNull(TEXT("The zone's burn stays"), Find(Support.Values, ELDDemoEffectOp::ZoneBurn));
     TestNotNull(TEXT("The impact still lands"), Find(Support.Values, ELDDemoEffectOp::GroundImpact));
     TestEqual(TEXT("The cooldown never changes"), Support.Values.CooldownMs, Attack.Values.CooldownMs);
     TestEqual(TEXT("The windup never changes"), Support.WindupMs, Attack.WindupMs);
@@ -1343,8 +1375,10 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
         && SupportShield->BaseP2 == AttackShield->BaseP2 / 10000 * (10000 + P.SelfGainBp) + AttackShield->BaseP2 % 10000 * (10000 + P.SelfGainBp) / 10000);
     const FLDDemoEffectDefinition* AttackBuff = Find(Attack.Values, ELDDemoEffectOp::SelfBuff);
     const FLDDemoEffectDefinition* SupportBuff = Find(Support.Values, ELDDemoEffectOp::SelfBuff);
-    TestTrue(TEXT("自身 buffs more"), AttackBuff && SupportBuff && !AttackBuff->Stats.IsEmpty() && AttackBuff->Stats.Num() == SupportBuff->Stats.Num()
-        && SupportBuff->Stats[0].Amount > AttackBuff->Stats[0].Amount && SupportBuff->DurationMs == AttackBuff->DurationMs);
+    TestTrue(TEXT("自身 buffs more, every stat's package"), AttackBuff && SupportBuff && AttackBuff->ByStat.Num() == 5
+        && SupportBuff->ByStat.Num() == 5 && SupportBuff->DurationMs == AttackBuff->DurationMs
+        && SupportBuff->ByStat[0].ReceiveBp > AttackBuff->ByStat[0].ReceiveBp
+        && SupportBuff->ByStat[4].Stats.Num() == 2 && SupportBuff->ByStat[4].Stats[0].Amount > AttackBuff->ByStat[4].Stats[0].Amount);
 
     // The install rules read the slot.
     FLDDemoCardDefinition OnDamage;
@@ -1364,7 +1398,7 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// A passive rule on a build card (element_duration, burn_cap, reaction_factor, reaction_momentum, projectile_flight_amp,
+// A passive rule on a build card (element_keep, burn_cap, reaction_factor, reaction_momentum, projectile_flight_amp,
 // double_stall) acts for its own skill only; the passive (body) copy acts for every source of its holder.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftHostedPassiveTest, "Lockdown.Rules.SkillCraft.HostedPassive",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -1434,14 +1468,18 @@ bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
 {
     using namespace LDSkillCraftTestDetail;
     const ELDDemoTargetMode Flight = ELDDemoTargetMode::DirectionProjectile;
-    for (const ELDDemoEffectOp Op : {ELDDemoEffectOp::Flight, ELDDemoEffectOp::ProjectileReturn, ELDDemoEffectOp::WallBounce})
+    TestTrue(TEXT("A flight's shape rides a flight"), LDSkillCraft::Delivers(Flight, ELDDemoEffectOp::Flight));
+    TestFalse(TEXT("and nothing else"), LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::Flight)
+        || LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::Flight));
+    // Rule 1: a return or a wall bounce also carries a body the skill knocks, so it rides every face (the card requires flies).
+    for (const ELDDemoEffectOp Op : {ELDDemoEffectOp::ProjectileReturn, ELDDemoEffectOp::WallBounce})
     {
-        TestTrue(TEXT("A flight term rides a flight"), LDSkillCraft::Delivers(Flight, Op));
-        TestFalse(TEXT("and nothing else"), LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, Op) || LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, Op));
+        TestTrue(TEXT("A return or a wall bounce rides every face"), LDSkillCraft::Delivers(Flight, Op)
+            && LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, Op) && LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, Op)
+            && LDSkillCraft::Delivers(ELDDemoTargetMode::Self, Op));
     }
-    TestFalse(TEXT("A reflecting bag never stands on a locked body"), LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::BagReflect));
     TestTrue(TEXT("Resistance rides every face"), LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::DisplaceResist)
-        && LDSkillCraft::Delivers(ELDDemoTargetMode::Self, ELDDemoEffectOp::ZoneSteady));
+        && LDSkillCraft::Delivers(ELDDemoTargetMode::Self, ELDDemoEffectOp::HomeTurf));
     FLDDemoEffectDefinition Dozer = Row(ELDDemoEffectOp::Flight);
     Dozer.MultiplierBp = 3500;
     Dozer.RatioBp = 22000;
@@ -1453,7 +1491,7 @@ bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Resist = Row(ELDDemoEffectOp::DisplaceResist);
     Resist.RatioBp = 4000;
     Resist.DurationMs = 3000;
-    FLDDemoEffectDefinition Steady = Row(ELDDemoEffectOp::ZoneSteady);
+    FLDDemoEffectDefinition Steady = Row(ELDDemoEffectOp::HomeTurf);
     Steady.RatioBp = 5000;
     FLDDemoAbilityValues Values;
     int64 WindupMs = 0;
@@ -1469,8 +1507,8 @@ bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Wall bounces add"), Bounces && Bounces->Count == 4);
     const FLDDemoEffectDefinition* Window = Find(Values, ELDDemoEffectOp::DisplaceResist);
     TestTrue(TEXT("Resisting windows add, the share stays"), Window && Window->RatioBp == 4000 && Window->DurationMs == 6000);
-    const FLDDemoEffectDefinition* Zone = Find(Values, ELDDemoEffectOp::ZoneSteady);
-    TestTrue(TEXT("Steadying copies multiply"), Zone && Zone->RatioBp == 2500);
+    const FLDDemoEffectDefinition* Turf = Find(Values, ELDDemoEffectOp::HomeTurf);
+    TestTrue(TEXT("Home-turf copies add their growth"), Turf && Turf->RatioBp == 10000);
     return true;
 }
 
@@ -1530,8 +1568,6 @@ bool FLDSkillCraftLibraryTermsTest::RunTest(const FString& Parameters)
         && !LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::Tape));
     bGood &= TestTrue(TEXT("A fan splits a flight only"), LDSkillCraft::Delivers(Flight, ELDDemoEffectOp::ProjectileFan)
         && !LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::ProjectileFan));
-    bGood &= TestTrue(TEXT("A following zone needs its caster"), LDSkillCraft::Delivers(ELDDemoTargetMode::Self, ELDDemoEffectOp::ZoneFollow)
-        && !LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::ZoneFollow));
     FLDDemoEffectDefinition Fan = Row(ELDDemoEffectOp::ProjectileFan);
     Fan.Count = 3;
     Fan.BasicCount = 2;

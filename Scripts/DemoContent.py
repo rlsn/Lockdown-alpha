@@ -48,9 +48,9 @@ NATIVE_ENUMS = {
 # Inclusive native numbers that are never reused (#198 retires the passives, cower, attribute cards, their statuses and
 # unused ops; #287 P2 retires the components 1-63 below the cards; P4 retires the grievous status and operation and the
 # projectile zone; modular skill crafting retires the fixed actives and the operations only they used).
-RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322], [368, 368], [374, 374]],
+RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [314, 315], [322, 322], [338, 339], [341, 341], [344, 349], [356, 356], [364, 364], [368, 368], [370, 370], [374, 374], [379, 379], [384, 385], [392, 392], [398, 398], [400, 400]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
-                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [292, 292], [306, 306]]}
+                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [292, 292], [297, 297], [299, 299], [302, 302], [306, 306], [316, 317], [328, 328], [330, 330]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
 CAMP_TIERS = frozenset(("Low", "High", "Elite", "Ancient"))
 # Every operation the importer accepts: the crafted deliveries' own operations, the build cards' payloads in their active
@@ -69,10 +69,10 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            "combo_momentum", "basic_cooldown_cut", "combo_skill_hit", "combo_knockback", "combo_double",
                            "overcap_extra_hit", "basic_ap_rider", "focus_attack_speed", "skill_hit_momentum", "auto_recast",
                            "skill_damage_factor", "hp_cost", "skill_ad_rider", "skill_growth", "skill_element",
-                           "dash_contact_reset", "dash_split", "dash_phase", "dash_contact_element", "takedown_reset",
+                           "dash_contact_reset", "dash_split", "dash_phase", "takedown_reset",
                            "last_stand", "reaction_momentum", "reaction_element", "skill_crit", "lifesteal_skills",
                            "armor_to_hp", "overheal_shield", "missing_hp_attack_speed", "haste_momentum",
-                           "kill_growth", "control_growth", "idle_charge", "element_aura", "element_duration",
+                           "kill_growth", "control_growth", "idle_charge", "element_aura", "element_keep",
                            "reaction_factor", "burn_cap", "dash_ice", "ground_relocate", "double_stall", "ground_growth",
                            # Issue #292 P5 cards (spec §7).
                            "basic_projectile", "combo_sweep", "combo_cast", "speed_factor", "hit_growth", "control_amp",
@@ -86,26 +86,26 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            # Modular skill crafting: the generic passives that read the composed skill terms.
                            "delivery_amp", "effect_amp", "bag_burst", "crit_heal", "short_hp_cost", "armor_to_ad",
                            # Modular skill crafting: a build card's own cooldown refund on hit and its stat scaling.
-                           "hit_refund", "stat_scale", "flight", "projectile_return", "wall_bounce",
-                           "reflect_stance", "bag_reflect", "displace_resist", "zone_steady", "bleed",
-                           "control_guard", "control_rebound", "all_in", "slide_on", "lock_break",
+                           "hit_refund", "stat_scale", "flight", "projectile_return", "projectile_carry", "wall_bounce",
+                           "reflect_stance", "displace_resist", "home_turf", "bleed",
+                           "control_guard", "all_in", "slide_on", "lock_break",
                            # The r2 card library atoms.
-                           "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "bag_slide", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
+                           "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_mark", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
-                           "shield_store", "zone_attach", "creation_burst", "return_yield", "share_yield", "home_yield", "link_line", "tab", "blink_back"))
+                           "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back"))
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
 # The operations a card of each form may carry: a passive (body) card the holder, its basic attack and its innate D dash
 # (DASH_CARD_OPS); a build card its crafted host. The skill, dash and medal forms are retired and carry nothing.
 DASH_CARD_OPS = frozenset(("dash_contact_reset", "empower_basic", "dash_split", "dash_phase", "dash_ice", "ground_relocate",
-                           "dash_ram", "runaway_train", "dash_contact_element"))
+                           "dash_ram", "runaway_train"))
 FORM_OPS = {
     "skill": frozenset(),
     "dash": frozenset(),
     "body": DASH_CARD_OPS | frozenset(("thorns", "takedown_reset", "last_stand", "reaction_momentum", "reaction_element", "triggered_shield",
                        "knockback_impact", "skill_crit", "lifesteal_skills", "armor_to_hp", "overheal_shield",
                        "missing_hp_attack_speed", "haste_momentum", "lifesteal", "kill_growth",
-                       "control_growth", "idle_charge", "element_aura", "element_duration", "reaction_factor", "burn_cap",
-                       "double_stall", "ground_growth", "shield_burst_break", "speed_factor", "tally", "control_rebound",
+                       "control_growth", "idle_charge", "element_aura", "element_keep", "reaction_factor", "burn_cap",
+                       "double_stall", "ground_growth", "shield_burst_break", "speed_factor", "tally",
                        "breach", "combo_momentum", "basic_cooldown_cut", "combo_skill_hit", "combo_knockback", "combo_double",
                        "overcap_extra_hit", "basic_ap_rider", "focus_attack_speed", "basic_projectile", "combo_sweep",
                        "combo_cast", "hit_growth", "brain_speed", "spellblade_echo", "heavy_mallet",
@@ -128,15 +128,15 @@ BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_co
                                 "recent_cast_amp", "reaction_haste", "fuel_the_fire", "delivery_amp", "effect_amp",
                                 "takedown_reset", "hit_refund", "stat_scale",
                                 # Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
-                                "element_duration", "burn_cap", "reaction_factor", "reaction_momentum",
+                                "element_keep", "burn_cap", "reaction_factor", "reaction_momentum",
                                 "projectile_flight_amp", "double_stall",
                                 # Flight shape and paths, reflection, displacement resistance.
-                                "flight", "projectile_return", "wall_bounce", "reflect_stance", "bag_reflect",
-                                "displace_resist", "zone_steady", "bleed", "control_guard", "all_in", "slide_on",
+                                "flight", "projectile_return", "projectile_carry", "wall_bounce", "reflect_stance",
+                                "displace_resist", "home_turf", "bleed", "control_guard", "all_in", "slide_on",
                                 "lock_break", "reaction_element", "overheal_shield",
-                                "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "bag_slide", "zone_follow", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_ice", "charge",
+                                "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_mark", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
-                           "shield_store", "zone_attach", "creation_burst", "return_yield", "share_yield", "home_yield", "link_line", "tab", "blink_back"))
+                           "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back"))
 FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
 # A build card's riders ride the release's native damaging hits, so the card carries that damage itself.
 BUILD_RIDER_OPS = frozenset(("momentum_gain", "momentum_steal", "dash_back", "skill_lifesteal", "swap"))
@@ -144,7 +144,7 @@ CARD_FORMS = ("skill", "dash", "body", "medal", "build")
 # The terms a build card may require of its host (ELDSkillClause bit order); a host has one when its delivery blank or any
 # installed card provides it (LDSkillCraft::Clauses).
 SKILL_CLAUSES = ("damage", "displace", "hard_control", "slow", "element", "zone", "bag", "trap", "creation", "projectile",
-                 "shield", "self_move", "burn", "self_gain", "anchor")
+                 "shield", "self_move", "burn", "self_gain", "anchor", "flies")
 CARD_TYPES = ("trigger", "modify", "convert", "grow", "element")
 # Spec §6.3 vocabulary keys in bit order (ELDCardVocab).
 CARD_VOCAB = ("basic_hit", "combo3", "skill_hit", "skill_cast", "reaction", "element", "dash", "dash_contact",
@@ -154,6 +154,8 @@ CARD_VOCAB = ("basic_hit", "combo3", "skill_hit", "skill_cast", "reaction", "ele
 # Content element names (electric is the shock element); Y25's aura may name any.
 ELEMENTS = ("fire", "water", "electric", "chill", "rot")
 AURA_ELEMENTS = ("fire", "water", "electric", "chill", "rot")
+# The operations that act on the element the player chooses when the card goes in (choose_element).
+CHOSEN_ELEMENT_OPS = frozenset(("element_aura", "ground_mark"))
 # Effects delivered to each hit target; on Self they need self_area to name their targets.
 HOSTILE_OPS = frozenset(("damage", "slow"))
 # Elements an active attaches to the bodies it hits (#198 CONTENT_AND_BALANCE §4.4).
@@ -569,7 +571,9 @@ def validate_integer_tree(value, path):
 
 def _effect_set(effects, path):
     operations = [effect["op"] for effect in effects]
-    require(len(set(operations)) == len(operations), "DuplicateEffect", path, "repeated operation")
+    # A card may scale several terms of its host (one stat_scale row per term); every other operation appears once.
+    keys = [(effect["op"], effect["term"]) if effect["op"] == "stat_scale" else effect["op"] for effect in effects]
+    require(len(set(keys)) == len(keys), "DuplicateEffect", path, "repeated operation")
     require(set(operations) <= EFFECT_OPS, "MissingHandler", path, "unsupported effect operation")
     return frozenset(operations)
 
@@ -678,7 +682,7 @@ _CARD_MAGNITUDES = {
     "skill_damage_factor": ("ratio",), "hp_cost": ("ratio",), "skill_ad_rider": ("ad_ratio",), "skill_growth": ("ratio",),
     "dash_split": ("distance",), "last_stand": ("threshold",), "reaction_momentum": ("momentum",), "armor_to_hp": ("max_hp",),
     "missing_hp_attack_speed": ("ratio",), "haste_momentum": ("haste", "momentum"),
-    "idle_charge": ("ratio",), "element_aura": ("radius",), "reaction_factor": ("ratio",),
+    "idle_charge": ("ratio",), "element_aura": ("radius",), "reaction_factor": ("ratio", "radius"),
     "dash_ice": ("width", "duration"), "ground_growth": ("ratio", "interval"),
     "idle_ready_amp": ("ratio",), "thorns": ("ratio",), "skill_lifesteal": ("ratio",), "lifesteal": ("ratio",),
     "basic_projectile": ("distance", "speed", "radius"), "combo_sweep": ("angle", "ratio"),
@@ -699,8 +703,8 @@ _CARD_MAGNITUDES = {
     "rogue_works": ("hp_share",),
     "martial_scholar": ("ad_threshold", "momentum_steal", "skill_bonus"),
     "bag_burst": ("ratio",), "crit_heal": ("ratio",), "short_hp_cost": ("ratio",), "armor_to_ad": ("ratio",),
-    "shield_store": ("ratio", "cap", "radius"), "creation_burst": ("ratio", "radius"), "return_yield": ("ratio",),
-    "share_yield": ("ratio",), "home_yield": ("ratio",), "link_line": ("ratio",), "tab": ("duration",),
+    "shield_store": ("ratio", "cap", "radius"), "creation_burst": ("ratio", "radius"),
+    "share_yield": ("ratio",), "link_line": ("ratio", "hp", "radius", "duration"), "tab": ("duration",),
     "blink_back": ("window",),
 }
 def _validate_build_card(row, ops, zone_interval):
@@ -710,6 +714,9 @@ def _validate_build_card(row, ops, zone_interval):
     require(not ops & BUILD_RIDER_OPS or "damage" in ops, "MissingHandler", identity,
             "a build card's momentum, dash-back, lifesteal or swap rides a damaging hit it carries")
     require("pull" not in ops or "knockback" in ops, "MissingHandler", identity, "a build card's pull turns a knockback it carries")
+    # Rule 1: a flight shaper also shapes the bodies its host knocks, so it requires a host that flies.
+    require(not ops & {"projectile_return", "wall_bounce", "projectile_flight_amp", "projectile_pierce"} or "flies" in row.get("requires", ()),
+            "MissingHandler", identity, "a build card shaping flights and knocked bodies requires a host that flies")
     require(("zone" in ops) == bool(ops & ZONE_PAYLOAD_OPS), "MissingHandler", identity,
             "a build card's zone carries a payload and a zone payload its zone")
     zone = next((effect for effect in row["effects"] if effect["op"] == "zone"), None)
@@ -736,8 +743,10 @@ def _validate_build_card(row, ops, zone_interval):
         elif op == "stat_scale":
             # A scaled term the host may lack is carried by the same card, or a displacement the card requires of its host.
             displaces = "knockback" in ops or "displace" in row.get("requires", ())
-            plain = {"shield": "shield" in ops, "creation_hp": "bag" in ops or "bag" in row.get("requires", ()), "impact_damage": displaces, "knockback": displaces,
-                     "momentum": "damage" in ops, "control": bool(ops & {"stun", "slow", "knockback"})}.get(effect["term"], True)
+            flies = "flies" in row.get("requires", ())
+            plain = {"shield": "shield" in ops, "impact_damage": displaces, "knockback": displaces,
+                     "momentum": "damage" in ops, "control": bool(ops & {"stun", "slow", "knockback"}),
+                     "flight_speed": flies, "knockback_distance": flies}.get(effect["term"], True)
         elif op == "contact_trap":
             plain = "wire_distance" not in effect and "wire_base" not in effect and "wire_ap_ratio" not in effect
         require(plain, "ObjectShape", identity, "a build card's effect takes the plain form the composer merges")
@@ -785,8 +794,8 @@ def _validate_cards(data):
             build_zone_interval = _validate_build_card(row, ops, build_zone_interval)
         require(("control_amp" in ops) <= (build or row["form"] == "body" or "host_control" in row), "CardHost", identity,
                 "a control card fits a host that controls")
-        require(("choose_element" in row) == ("element_aura" in ops), "CardElementChoice", identity,
-                "an element aura names its element choices and nothing else does")
+        require(("choose_element" in row) == bool(ops & CHOSEN_ELEMENT_OPS), "CardElementChoice", identity,
+                "an element aura or an element ground names its element choices and nothing else does")
         if "choose_element" in row:
             require(len(set(row["choose_element"])) == len(row["choose_element"]), "InvalidReference", identity,
                     "element choices are distinct")
@@ -845,9 +854,9 @@ def _validate_cards(data):
             if effect["op"] == "tape":
                 require(0 < quantity(effect["slow"]) < 1 and quantity(effect["length"]) > 0, "NumericDomain", identity,
                         "a tape has a length and slows by part")
-            if effect["op"] in ("control_guard", "control_rebound"):
+            if effect["op"] == "control_guard":
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a control guard keeps part of the control")
-            if effect["op"] in ("displace_resist", "zone_steady"):
+            if effect["op"] == "displace_resist":
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a displacement resistance keeps part of the push")
             if effect["op"] == "hit_refund":
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a hit refund returns part of the cooldown")
@@ -886,8 +895,6 @@ def _validate_cards(data):
                 require("area" not in fields or quantity(effect["area"]) > 1, "NumericDomain", identity, "an area only grows")
             require(effect["op"] != "cooldown_cost" or "momentum" not in effect, "CardForm", identity,
                     "a cooldown trade takes no flat momentum cost")
-            if effect["op"] == "element_duration":
-                require(quantity(effect["multiplier"]) > 1, "NumericDomain", identity, "an element duration only grows")
             if effect["op"] in AMP_TERMS:
                 terms = [key for key in AMP_TERMS[effect["op"]] if key in effect]
                 require(terms and all(quantity(effect[key]) > 0 for key in terms), "IneffectiveEffect", identity,
@@ -926,10 +933,8 @@ def build_card_deliveries(card):
             modes &= acts
         elif op == "chain_bounce":
             modes &= {"Unit", "DirectionProjectile"}
-        elif op in ("projectile_pierce", "flight", "projectile_return", "wall_bounce"):
+        elif op in ("projectile_pierce", "flight", "projectile_carry"):
             modes &= {"DirectionProjectile"}
-        elif op in ("bag_reflect", "bag_slide"):
-            modes &= {"GroundPoint", "Self", "DirectionProjectile"}
         elif op in ("swap", "tether"):
             modes &= {"Unit", "DirectionProjectile"}
         elif op == "projectile_fan":
@@ -938,10 +943,6 @@ def build_card_deliveries(card):
             modes &= {"GroundPoint", "Self"}
         elif op in ("tape", "leap"):
             modes &= {"GroundPoint"}
-        elif op == "zone_follow":
-            modes &= {"Self"}
-        elif op == "return_yield":
-            modes &= {"DirectionProjectile"}
         elif op in ("creation_burst", "link_line"):
             modes &= {"GroundPoint", "Self", "DirectionProjectile"}
         elif op == "delivery_amp" and effect["delivery"] != "any":
@@ -951,7 +952,8 @@ def build_card_deliveries(card):
 
 def _validate_recipes(data):
     """Recipes name signature build-card combinations (LDSkillCraft::MatchRecipe): each row names its delivery (or any)
-    and the build cards a skill must hold, each at least its copies. Row order breaks specificity ties."""
+    and the build cards a skill must hold, each at least its copies (a card with element choices may name the chosen element
+    its copies must hold). Row order breaks specificity ties."""
     cards = {row["id"]: row for row in data["cards"]}
     seen = set()
     signatures = set()
@@ -961,7 +963,12 @@ def _validate_recipes(data):
                 "a recipe id starts with recipe_ and appears once")
         seen.add(identity)
         names = [entry["card"] for entry in row["cards"]]
-        require(len(set(names)) == len(names), "InvalidReference", identity, "a recipe names each card once")
+        keys = [(entry["card"], entry.get("element")) for entry in row["cards"]]
+        require(len(set(keys)) == len(keys), "InvalidReference", identity, "a recipe names each card (and element) once")
+        for entry in row["cards"]:
+            if "element" in entry:
+                require(entry["element"] in cards.get(entry["card"], {}).get("choose_element", ()), "InvalidReference",
+                        identity, f"{entry['card']} does not offer the element {entry['element']}")
         require(sum(entry["copies"] for entry in row["cards"]) >= 2, "NumericDomain", identity,
                 "a recipe names a combination of at least two copies")
         modes = set(CRAFT_MODES) if row["delivery"] == "any" else {row["delivery"]}
@@ -970,7 +977,7 @@ def _validate_recipes(data):
                     f"{name} is not a build card")
             modes &= build_card_deliveries(cards[name])
         require(bool(modes), "InvalidReference", identity, "no delivery fits every card of the recipe")
-        signature = (row["delivery"], frozenset((entry["card"], entry["copies"]) for entry in row["cards"]))
+        signature = (row["delivery"], frozenset((entry["card"], entry.get("element"), entry["copies"]) for entry in row["cards"]))
         require(signature not in signatures, "DuplicateId", identity, "an earlier recipe has the same delivery and cards")
         signatures.add(signature)
 
