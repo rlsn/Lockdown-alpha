@@ -114,8 +114,9 @@ struct FLDHUDActionSlot
     bool bMomentumShort=false;
     UPROPERTY() TObjectPtr<UTextBlock> Countdown;
     UPROPERTY() TObjectPtr<UBorder> Flash;
-    // The missing momentum over a dimmed face.
+    // The missing momentum ("差N") on its ink plate over a dimmed face.
     UPROPERTY() TObjectPtr<UTextBlock> Gap;
+    UPROPERTY() TObjectPtr<UBorder> GapChip;
     // Local presentation only (real time): the applied look, the ready flash and the last rejected press of this slot.
     int32 AppliedLook=-1;
     FString AppliedIcon;
@@ -275,7 +276,7 @@ private:
     bool bWasAutoWorkshopPhase=false;
     // The open workshop was opened by its moment, not by the player: it closes again when the moment ends.
     bool bWorkshopAutoOpened=false;
-    // The build page may open now: a rest or the own death wait (the field has no build affordance).
+    // The build page may open now: anywhere in play (the field opens it read-only).
     bool bBuildPageOpenable=false;
     // #198: the outer timeline over the capture line (LDHUD::TimelineBanner): the rest and its step, or the field segment.
     UPROPERTY() TObjectPtr<UTextBlock> TimelineText;

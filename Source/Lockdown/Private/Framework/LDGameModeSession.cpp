@@ -523,3 +523,11 @@ FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Contro
     Receipt.Detail = RejectionText(Receipt.Reason);
     return Receipt;
 }
+
+bool ALDGameMode::IsSoloPlay() const
+{
+    if (MatchPhase != ELDMatchPhase::Rest && MatchPhase != ELDMatchPhase::Development && MatchPhase != ELDMatchPhase::CaptureOpen) { return false; }
+    int32 Humans = 0;
+    for (const auto& Pair : Contenders) { if (!Pair.Value.bLeft) { ++Humans; } }
+    return Humans == 1;
+}

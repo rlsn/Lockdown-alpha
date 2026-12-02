@@ -997,20 +997,32 @@ bool LDProgression::DefaultCardTarget(const FLDDemoContentDefinitions& Content, 
     Out.Element = Definition->ChooseElements.IsEmpty() ? ELDDemoElement::None : Definition->ChooseElements[0];
     if (Out.Kind == ELDCardTargetKind::Skill)
     {
-        // The learned skill sharing the most vocabulary keys with the card; Q/W/E order on ties.
-        int32 Best = -1;
+        // The learned skill the card suits best: shared vocabulary with the skill's delivery counts double, shared vocabulary
+        // with the build cards already on it once; on a tie the skill holding fewer build cards (an open W or E is not left
+        // empty while Q fills up), then Q/W/E order.
+        int32 Best = -1, BestLoad = MAX_int32;
         for (const FLDLearnedActive& Active : Build.Actives)
         {
             const FLDDemoAbilityDefinition* Ability = ProgressionFindAbility(Content, Active.Id);
             const uint32 ActiveVocab = Ability ? Ability->VocabMask : 0u;
-            const int32 Shared = FMath::CountBits64(uint64(ActiveVocab & Definition->VocabMask));
+            uint32 HeldVocab = 0u;
+            int32 Load = 0;
+            for (const FLDCardInstance& Held : Build.Cards)
+            {
+                if (Held.Target.Kind != ELDCardTargetKind::Skill || Held.Target.Active != Active.Id) { continue; }
+                if (const FLDDemoCardDefinition* HeldCard = ProgressionFindCard(Content, Held.Id)) { HeldVocab |= HeldCard->VocabMask; }
+                ++Load;
+            }
+            const int32 Shared = 2 * FMath::CountBits64(uint64(ActiveVocab & Definition->VocabMask))
+                + FMath::CountBits64(uint64(HeldVocab & Definition->VocabMask));
             // A build card only considers the crafted skills whose delivery carries it.
             FLDCardTarget Candidate = Out;
             Candidate.Active = Active.Id;
             if (Definition->Form == ELDCardForm::Build && CardTargetReason(Content, Build, Id, Candidate) != ELDGrowthReason::None) { continue; }
-            if (Shared > Best)
+            if (Shared > Best || (Shared == Best && Load < BestLoad))
             {
                 Best = Shared;
+                BestLoad = Load;
                 Out.Active = Active.Id;
             }
         }

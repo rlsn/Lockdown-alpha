@@ -17,7 +17,7 @@ struct FLDDemoContentDefinitions;
 // The build page (构筑页, APP_SPEC §7; the approved two-wing table, issue #406 B · 双翼表格, Artifacts/Audits/LowLoadUI).
 // Open in a rest and in the death wait, it leaves the centre of the screen to the map and the own character. The left wing is
 // the build, always shown: capacity, unspent points and the respec, the five stats compactly, then one block per Q, W, E (a
-// summary: key, icon, name, delivery, 劲, 吟唱, cooldown and castability; under it the installed element cards and build cards
+// summary: key, icon, name, delivery, 劲, 前摇, cooldown and castability; under it the installed element cards and build cards
 // as icon strips, +N past what fits (hovered, it names the hidden cards); a locked slot names the rest that opens it) and 本体
 // (its passive cards). The right wing is one workspace with three tabs: 待领取 (the banked batches, each with its own reroll
 // and stash; paged when even folded they do not fit), 背包 (the library as an icon grid by group, with sell and trade three)
@@ -30,7 +30,7 @@ struct FLDDemoContentDefinitions;
 // batches' count), the "+N" that flies from the own character to the chip when points arrive and, while the ring key is
 // held, the cursor-centric five-stat marking menu (anchored where the cursor stood on open, clamped inside the viewport:
 // unspent points at the hub, five fixed stat sectors with milestone arcs (ticks at the three tiers), contextual gain callout on hover,
-// instant pass-through on release); there is no build affordance on the field.
+// instant pass-through on release); the field opens the page read-only (it browses; nothing that changes the build is sent).
 // Presentation only: a click is an intent sent through the existing command owners (the card storage for installs, the 构筑
 // tray for offers, the shop and rest services, the stat bar for points); the server decides and every refusal reads as one
 // line.
@@ -57,10 +57,14 @@ public:
         FString DashKey;
         // The ring key (held, the field's stat ring shows).
         FString StatKey;
+        // The build page's key (B): the closed chip names it where the build can change.
+        FString BuildKey;
         TArray<FLDCombatAttributeRowView> Attributes;
         // The rest's index (R0..R3) in a rest, else INDEX_NONE; the death wait.
         int32 RestIndex=INDEX_NONE;
         bool bDead=false;
+        // The field's look at the build (open outside a rest and the death wait): it browses, nothing that changes the build is sent.
+        bool bReadOnly=false;
         // The ring key is held: the field's stat ring shows.
         bool bStatRing=false;
         // The own character's place on the screen (viewport pixels; negative: unknown), where arriving points start.
@@ -81,6 +85,8 @@ public:
     TWeakObjectPtr<ULDChoicesPanel> Choices;
     // A local refusal line (the HUD's toast).
     TFunction<void(const FString&)> Notify;
+    // The closed chip's click: opens the page (the HUD's B).
+    TFunction<void()> OpenPage;
     void ApplyTextScale(float Scale);
     void AllocationApplied(const FLDBuildReceipt& Receipt);
     // The pointer's parts. Host is a row (LDHUD::EStorageColumn) or a batch's place in the shown order; Index a card, option,
@@ -389,6 +395,10 @@ private:
     FHit HitAt(FVector2D Local) const;
     void Click(const FHit& Hit,bool bRight);
     void Tell(const FString& Text) const;
+    // The chip's page key ("B 构筑") while the page is closed where the build can change; empty otherwise.
+    FString BuildKeyChip() const;
+    // A part whose click would change the build (refused on the read-only page).
+    static bool ChangesBuild(EHit Kind);
     // The hit currently drawn as hovered (the pin, else the pointer).
     FHit Focus() const {return Pinned.IsNone()?Hovered:Pinned;}
     const LDBuildRing::FCard* SelectedCard() const;
@@ -404,6 +414,8 @@ private:
         FString Delta,Extra;
         TArray<FString> Formula;
         FString Stack;
+        // What the pointer does with this part (click, drag, right click): one dim line at the foot of the hover card.
+        FString Hint;
     };
     FInfo InfoOf(const FHit& Hit) const;
     // The row preview while an option or a library card is hovered, held or dragged: its row and the install preview there.

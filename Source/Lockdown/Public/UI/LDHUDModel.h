@@ -994,7 +994,7 @@ namespace LDHUD
     };
     LOCKDOWN_API FCardFormula CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,
         const FLDDemoTargetDefinition* NonAttack=nullptr);
-    // The host terms a build card requires ("飞的"); empty for any other card or one that requires none.
+    // The host terms a build card requires ("飞行物/击飞"); empty for any other card or one that requires none.
     LOCKDOWN_API FString CardNeeds(const FLDDemoContentDefinitions* Content,FName Card);
     // A card sentence in runs for its face: an element's words in that element's ink and any element (元素, 反应) as Element,
     // an effect's by its family (damage, control, guard, movement), what it reads or changes of yours (生命上限, 移速, 劲,
@@ -1191,8 +1191,9 @@ namespace LDHUD
     // separate facts (VISION_AND_UI feedback); a cancel or a non-final phase says nothing. Empty when there is nothing to tell.
     LOCKDOWN_API FString CombatReceiptNotice(const FLDCombatActionReceipt& Receipt);
     // The same execution failure for the pressed Q/W/D slot, which already names its entry: the reason only. Empty for
-    // other entries and for anything CombatReceiptNotice would not report as a failure.
-    LOCKDOWN_API FString CombatReceiptSlotNotice(const FLDCombatActionReceipt& Receipt);
+    // other entries and for anything CombatReceiptNotice would not report as a failure. A control refusal names the own
+    // controlling status when Statuses carries one ("沉默中，无法使用").
+    LOCKDOWN_API FString CombatReceiptSlotNotice(const FLDCombatActionReceipt& Receipt,TConstArrayView<FLDCombatStatusView> Statuses={});
     // The toast line for every own receipt that arrived since the last frame, oldest first: each distinct notice once, in
     // arrival order. Receipts of another match or life tell nothing; the lost protection is told once per life revision.
     LOCKDOWN_API FString CombatReceiptsNotice(const TArray<FLDCombatActionReceipt>& Arrived,uint32 Match,uint32 Life,uint64& ToldProtectionLifeRevision);

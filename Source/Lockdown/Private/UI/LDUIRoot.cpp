@@ -1027,7 +1027,7 @@ void ULDUIRoot::TickWorld(ALDPlayerController& PC)
     if(!bInLobby){CachedRoomEndpoint.Reset();CachedRoomGeneration=0;CachedRoomPort=-1;}
     if(bInLobby){RefreshLobby(PC,*Public);}
     if(!bMenuOpen){return;}
-    SetLine(MenuPause,bPlaying?FString(TEXT("对局不会暂停")):FString());
+    SetLine(MenuPause,!bPlaying?FString():GetWorld()->IsPaused()?FString(TEXT("单人对局 · 已暂停")):FString(TEXT("对局不会暂停")));
     SetLine(MenuPhase,TEXT("对局阶段：")+MatchPhaseText(Match));
     FString Notes=PC.IntentFeedback;
     const FString Problem=LocalSettingsProblem(PC);
@@ -1140,7 +1140,9 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
     }
     else if(bCurrent)
     {
-        ReasonLine=bHost?FString(TEXT("全员到齐，可以开局")):FString(TEXT("等房主开局"));
+        // A lone Host without AI starts a practice room: nobody to fight, so it says so instead of "everyone is here".
+        const bool bAlone=GuestTotal==0&&Lobby.AICount==0;
+        ReasonLine=bHost?FString(bAlone?TEXT("没有对手 · 练习模式（可在上方加 AI）"):TEXT("全员到齐，可以开局")):FString(TEXT("等房主开局"));
         ReasonInk=LDBroadcast::White;
     }
     if(!bHost&&Mine.bReady&&bCurrent&&!Lobby.CanStart){ReasonLine=TEXT("等其他玩家准备");ReasonInk=LDBroadcast::White;}
@@ -1484,8 +1486,9 @@ void ULDUIRoot::Host()
     Draft->Endpoint.Reset();
     Draft->Notice=TEXT("正在创建房间…");
     UpdateStartControls();
-    // The engine replaces ?Name= with the online subsystem's nickname; the chosen name travels as ?LDName=.
-    UGameplayStatics::OpenLevel(this,LDDemoEntry::WorldMap,true,FString::Printf(TEXT("listen?LDName=%s"),*Name));
+    // The engine replaces ?Name= with the online subsystem's nickname; the chosen name travels as ?LDName=. A new room starts
+    // with three AI opponents (the Host changes it in the Lobby).
+    UGameplayStatics::OpenLevel(this,LDDemoEntry::WorldMap,true,FString::Printf(TEXT("listen?LDName=%s?LDOpponents=3"),*Name));
 }
 
 void ULDUIRoot::Join()

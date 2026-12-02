@@ -311,9 +311,10 @@ namespace LDProgression
     };
     LOCKDOWN_API FInstallCheck CheckInstall(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
         const FLDCardTarget& Target, uint16 Serial = 0);
-    // The place a picked card goes when the picker names none: its form's only place, or for a skill card the learned skill
-    // sharing the most vocabulary keys with it (Q/W/E order on ties); a Y25 card takes its first element. False when no legal
-    // place exists now (a skill card without a learned skill).
+    // The place a picked card goes when the picker names none: its form's only place, or for a skill card the learned skill it
+    // suits best (shared vocabulary with the delivery counts double, with the build cards already there once; ties go to the
+    // skill holding fewer build cards, then Q/W/E order); a Y25 card takes its first element. False when no legal place exists
+    // now (a skill card without a learned skill).
     LOCKDOWN_API bool DefaultCardTarget(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
         FLDCardTarget& Out);
     // Up to Size distinct cards (CardOfferSize of the offer's source), deterministic in Seed, each a legal card (a build card

@@ -31,6 +31,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
 #include "Net/UnrealNetwork.h"
 
@@ -269,6 +270,14 @@ void ALDPlayerController::SetMenuOpen(bool bOpen)
     Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
     if (bOpen && RootUI) { Mode.SetWidgetToFocus(RootUI->TakeWidget()); }
     SetInputMode(Mode);
+    // A match with a single human (the Listen Host alone with its AI) pauses while the menu or Settings is open; with other
+    // humans in the room the match runs on underneath (APP_SPEC §8).
+    if (HasAuthority() && IsLocalController() && GetWorld())
+    {
+        const auto* Authority=GetWorld()->GetAuthGameMode<ALDGameMode>();
+        const bool bPause=bOpen && Authority && Authority->IsSoloPlay();
+        if (bPause!=GetWorld()->IsPaused()) { UGameplayStatics::SetGamePaused(this,bPause); }
+    }
 }
 
 void ALDPlayerController::UpdateCameraManager(float DeltaSeconds)

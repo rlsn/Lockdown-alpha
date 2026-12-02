@@ -73,6 +73,7 @@
 #include "Styling/CoreStyle.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/World.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/NetConnection.h"
 #include "Engine/NetDriver.h"
 
@@ -885,8 +886,9 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             auto* MaxSlot=Numbers->AddChildToHorizontalBox(HealthMaxText);MaxSlot->SetVerticalAlignment(VAlign_Bottom);MaxSlot->SetPadding(FMargin(4,0,0,6));
             Numbers->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
             auto* Side=WidgetTree->ConstructWidget<UVerticalBox>();
-            HealthRegenText=Figure(TEXT(""),LDBroadcast::TypeSmall,LDBroadcast::Grey);HealthRegenText->SetJustification(ETextJustify::Right);
-            Side->AddChildToVerticalBox(HealthRegenText)->SetHorizontalAlignment(HAlign_Right);
+            // The shield and regen aside belongs to health: it says "回血", stands left and never reads as the momentum figure below it.
+            HealthRegenText=Figure(TEXT(""),LDBroadcast::TypeSmall,LDBroadcast::Grey);HealthRegenText->SetJustification(ETextJustify::Left);
+            Side->AddChildToVerticalBox(HealthRegenText)->SetHorizontalAlignment(HAlign_Left);
             auto* MomentumLine=WidgetTree->ConstructWidget<UHorizontalBox>();
             MomentumLabel=Words(LDTerms::Momentum,LDBroadcast::TypeSmall,LDBroadcast::Grey,true);
             MomentumLine->AddChildToHorizontalBox(MomentumLabel)->SetVerticalAlignment(VAlign_Center);
@@ -991,9 +993,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             UTextBlock* ChargeText=nullptr;
             Entry.ChargeChip=Chip(ChargeText,LDBroadcast::White,LDBroadcast::Ink.CopyWithNewOpacity(.9f),true);Entry.ChargeCount=ChargeText;Entry.ChargeChip->SetPadding(FMargin(4,0));
             auto* ChargeLayer=Face->AddChildToOverlay(Entry.ChargeChip);ChargeLayer->SetHorizontalAlignment(HAlign_Right);ChargeLayer->SetVerticalAlignment(VAlign_Top);ChargeLayer->SetPadding(FMargin(0,2,2,0));
-            // The missing momentum over a short face.
-            Entry.Gap=Figure(TEXT(""),LDBroadcast::TypeLabel,LDBroadcast::Orange);Entry.Gap->SetVisibility(ESlateVisibility::Collapsed);
-            auto* GapLayer=Face->AddChildToOverlay(Entry.Gap);GapLayer->SetHorizontalAlignment(HAlign_Center);GapLayer->SetVerticalAlignment(VAlign_Center);
             // The cooldown mask goes over the icon and every badge on it, so the whole face reads as cooling; only its
             // remaining time is drawn above the mask.
             Entry.Cooldown=WidgetTree->ConstructWidget<ULDPaintLayer>();
@@ -1002,6 +1001,12 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             Entry.Countdown=Figure(TEXT(""),LDBroadcast::TypeTitle+8.f,LDBroadcast::White);Entry.Countdown->SetJustification(ETextJustify::Center);
             Entry.Countdown->SetVisibility(ESlateVisibility::Collapsed);
             auto* CountdownLayer=Face->AddChildToOverlay(Entry.Countdown);CountdownLayer->SetHorizontalAlignment(HAlign_Center);CountdownLayer->SetVerticalAlignment(VAlign_Center);
+            // The missing momentum ("差N") on its own ink plate above the short mask, readable over any icon.
+            Entry.Gap=Figure(TEXT(""),LDBroadcast::TypeLabel,LDBroadcast::Orange);Entry.Gap->SetJustification(ETextJustify::Center);
+            Entry.GapChip=WidgetTree->ConstructWidget<UBorder>();Entry.GapChip->SetBrush(FSlateColorBrush(FLinearColor::White));
+            Entry.GapChip->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.92f));Entry.GapChip->SetPadding(FMargin(6,0));Entry.GapChip->SetContent(Entry.Gap);
+            Entry.GapChip->SetVisibility(ESlateVisibility::Collapsed);
+            auto* GapLayer=Face->AddChildToOverlay(Entry.GapChip);GapLayer->SetHorizontalAlignment(HAlign_Center);GapLayer->SetVerticalAlignment(VAlign_Center);
             Entry.Frame=WidgetTree->ConstructWidget<UBorder>();Entry.Frame->SetPadding(FMargin(LDBroadcast::RuleWidth));
             Entry.Frame->SetHorizontalAlignment(HAlign_Fill);Entry.Frame->SetVerticalAlignment(VAlign_Fill);Entry.Frame->SetContent(Face);
             // The ready flash covers the whole face; neither layer takes input, the button under them does.
@@ -1195,6 +1200,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         {
             auto* WorkshopSlot=Canvas->AddChildToCanvas(Workshop);WorkshopSlot->SetAnchors(FAnchors(0,0,1,1));WorkshopSlot->SetOffsets(FMargin(0));WorkshopSlot->SetZOrder(8);
             Workshop->Notify=[this](const FString& Notice){ShowToast(Notice);};
+            Workshop->OpenPage=[this](){ToggleWorkshop();};
             // The page's side scrims lie under the band, the minimap and the rest of the HUD chrome.
             WorkshopGround=CreateWidget<ULDWorkshopGround>(PC);
             if(WorkshopGround)
@@ -1316,11 +1322,10 @@ void ULDHUD::ToggleWorkshop()
     MarkReadModelDirty();
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(!PC||!PC->RootUI||!ChoicesPanel){return;}
-    // The build page opens in a rest and in the death wait; on the field only the stat ring opens (held, the ring key).
+    // The build page opens anywhere in play: a rest and the death wait change the build, the field only looks (read-only).
     const bool bOpen=ChoicesPanel->IsTrayOpen();
     const bool bReady=Workshop&&Workshop->IsVisible()&&bBuildPageOpenable;
     if(bOpen||bReady){PC->RootUI->ToggleMainPanel(ELDUIMainPanel::Choices);}
-    else if(Workshop&&Workshop->IsVisible()){ShowToast(LDHUD::GrowthReasonText(ELDGrowthReason::FieldBuild));}
 }
 void ULDHUD::HandleDevTestResult(const FLDDevTestResult& Result)
 {
@@ -1670,7 +1675,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     const bool bDeathWait=bOwnMatch&&Death.bWaiting;
     const bool bRestPhase=bOwnMatch&&Public.Phase==ELDMatchPhase::Rest;
     const bool bAutoWorkshopPhase=LDWorkshop::FullScreen(bRestPhase,Public.Timeline.Step,bDeathWait);
-    bBuildPageOpenable=bRestPhase||bDeathWait;
+    bBuildPageOpenable=Playing;
     const bool bWorkshopOpen=bShow&&ChoicesPanel&&ChoicesPanel->IsTrayOpen();
     // The build ring grows around the character: the strip, the minimap and the score bug stay in play while it is open.
     HudSetShown(Band,bShow,ESlateVisibility::Visible);
@@ -1795,18 +1800,39 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         }
     }
     {
-        // P6: the death screen's spawn choice (own owner projection only).
+        // P6: the death screen's spawn choice (own owner projection only). Each button names its key (Shift+N, the numbers
+        // alone take cards) and where the point lies from the view's centre: a screen arrow and the distance in metres.
         const LDHUD::FSpawnChoiceView Choice=bOwnMatch?LDHUD::SpawnChoice(O,bClock,NowMs):LDHUD::FSpawnChoiceView();
         if(!Choice.bVisible){bSpawnChoiceInFlight=false;}
         HudSetShown(SpawnChoicePanel,Choice.bVisible,ESlateVisibility::Visible);
+        FVector ViewFocus=FVector::ZeroVector;float ViewYaw=0.f;bool bViewFocus=false;
+        if(Choice.bVisible&&PC->PlayerCameraManager)
+        {
+            const FVector Eye=PC->PlayerCameraManager->GetCameraLocation();
+            const FRotator Look=PC->PlayerCameraManager->GetCameraRotation();
+            const FVector Ahead=Look.Vector();
+            const double GroundZ=O.Pacing.SpawnCandidateCm.IsEmpty()?0.:O.Pacing.SpawnCandidateCm[0].Z;
+            if(Ahead.Z<-.05){ViewFocus=Eye+Ahead*((GroundZ-Eye.Z)/Ahead.Z);bViewFocus=true;}
+            ViewYaw=Look.Yaw;
+        }
         for(int32 Index=0;Index<SpawnChoiceButtons.Num();++Index)
         {
             ULDCommandButton* Button=SpawnChoiceButtons[Index];
             const bool bShown=Choice.bVisible&&Index<Choice.Count;
             HudSetShown(Button,bShown,ESlateVisibility::Visible);
             if(!bShown){continue;}
+            FString Where;
+            if(bViewFocus&&O.Pacing.SpawnCandidateCm.IsValidIndex(Index))
+            {
+                const FVector Delta=O.Pacing.SpawnCandidateCm[Index]-ViewFocus;
+                const FVector Forward=FRotator(0.f,ViewYaw,0.f).Vector(),Right=FRotator(0.f,ViewYaw+90.f,0.f).Vector();
+                const float Degrees=FMath::RadiansToDegrees(FMath::Atan2(float(FVector::DotProduct(Delta,Right)),float(FVector::DotProduct(Delta,Forward))));
+                static const TCHAR* const Arrows[8]={TEXT("↑"),TEXT("↗"),TEXT("→"),TEXT("↘"),TEXT("↓"),TEXT("↙"),TEXT("←"),TEXT("↖")};
+                const int32 Sector=(FMath::RoundToInt(Degrees/45.f)%8+8)%8;
+                Where=FString::Printf(TEXT(" %s %d 米"),Arrows[Sector],FMath::RoundToInt(float(Delta.Size2D())/100.f));
+            }
             HudSetText(Cast<UTextBlock>(Button->GetContent()),
-                FString::Printf(TEXT("[%d] %s"),Index+1,*LDTerms::SpawnCandidate(Index)));
+                FString::Printf(TEXT("[%s] %s%s"),*LDTerms::SpawnChoiceKey(Index),*LDTerms::SpawnCandidate(Index),*Where));
             const FLinearColor Tint=Index==Choice.Chosen?HudPromptFill:FLinearColor::White;
             if(Button->GetBackgroundColor()!=Tint){Button->SetBackgroundColor(Tint);}
             if(Button->GetIsEnabled()==bSpawnChoiceInFlight){Button->SetIsEnabled(!bSpawnChoiceInFlight);}
@@ -2006,6 +2032,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     }
     {
         FString Aside=LDHUD::RegenText(O,OwnCombat,true);
+        if(!Aside.IsEmpty()){Aside=TEXT("回血 ")+Aside;}
         if(Health.bKnown&&ShieldPoints>0)
         {
             Aside=LDHUD::ShieldAside(ShieldPoints,OwnCombat&&OwnCombat->bHasBody?OwnCombat:nullptr)+(Aside.IsEmpty()?FString():TEXT("  ")+Aside);
@@ -2151,9 +2178,11 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         In.bShown=bOwnMatch&&Progression!=nullptr;
         In.Progression=Progression;In.Match=O.Match;In.Content=Content;In.Combat=OwnCombat;
         In.Stage=BuildStage;In.Stats=ChoiceStats;In.Keys=HudSlotKeys(*PC);
-        In.DashKey=PC->BindingLabel(TEXT("Dash"));In.StatKey=PC->BindingLabel(TEXT("Details"));
+        In.DashKey=PC->BindingLabel(TEXT("Dash"));In.StatKey=PC->BindingLabel(TEXT("Details"));In.BuildKey=PC->BindingLabel(TEXT("Workshop"));
         In.Attributes=OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>();
         In.RestIndex=bRestPhase?int32(Public.Timeline.RestIndex):INDEX_NONE;In.bDead=bDeathWait;
+        // The field opens the page to look only (PO: B in the field is read-only); a rest and the death wait change the build.
+        In.bReadOnly=!bRestPhase&&!bDeathWait;
         // Holding the ring key shows the stat ring; arriving points fly from the own character.
         In.bStatRing=bDetailsHeld;
         if(const APawn* Own=PC->GetPawn())
@@ -2272,7 +2301,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         for(const FLDCombatActionReceipt& Receipt:Arrived)
         {
             if(Receipt.Generation!=O.Match||Receipt.Life!=O.Life){continue;}
-            const FString SlotReason=LDHUD::CombatReceiptSlotNotice(Receipt);
+            const FString SlotReason=LDHUD::CombatReceiptSlotNotice(Receipt,OwnCombat?TConstArrayView<FLDCombatStatusView>(OwnCombat->Statuses):TConstArrayView<FLDCombatStatusView>());
             if(!SlotReason.IsEmpty())
             {
                 int32 MatchedSlot=INDEX_NONE;
@@ -2434,7 +2463,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         HudSetText(Entry.ChargeCount,View.Charges);HudSetShown(Entry.ChargeChip,!View.Charges.IsEmpty(),ESlateVisibility::HitTestInvisible);
         // The ready charge count changes with time alone: keep the read model live while a charge is recovering.
         bReadModelLive|=!View.Charges.IsEmpty()&&Input.ReadyAtMs>NowMs;
-        HudSetText(Entry.Gap,View.Gap);HudSetShown(Entry.Gap,!View.Gap.IsEmpty()&&!bCooling,ESlateVisibility::HitTestInvisible);
+        HudSetText(Entry.Gap,View.Gap);HudSetShown(Entry.GapChip,!View.Gap.IsEmpty()&&!bCooling,ESlateVisibility::HitTestInvisible);
         Entry.CooldownFraction=bCooling?View.CooldownFraction:0.f;
         Entry.InstallmentFraction=bCooling?View.InstallmentFraction:0.f;
         Entry.bMomentumShort=!bCooling&&(View.ExecutionBlocks&LDHUD::ActionMomentum)!=0;
@@ -2756,16 +2785,16 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             ShowToast(PC->IntentFeedback);
         }
     }
-    // Channel A: 0.9s slot/cursor reject micro-tip.
+    // Channel A: 1.4s slot/cursor reject micro-tip (fades over its last 0.3s).
     if(SlotRejectPanel&&SlotRejectSlot)
     {
         const double RejectAge=UiNow-SlotRejectAt;
-        const bool bShowReject=SlotRejectAt>0.&&RejectAge<0.9;
+        const bool bShowReject=SlotRejectAt>0.&&RejectAge<1.4;
         HudSetShown(SlotRejectPanel,bShowReject,ESlateVisibility::HitTestInvisible);
         bReadModelLive|=bShowReject;
         if(bShowReject)
         {
-            SlotRejectPanel->SetRenderOpacity(RejectAge>0.65?float(1.-(RejectAge-0.65)/0.25):1.f);
+            SlotRejectPanel->SetRenderOpacity(RejectAge>1.1?float(1.-(RejectAge-1.1)/0.3):1.f);
             const FGeometry& Area=GetCachedGeometry();
             FVector2D Pos(Area.GetLocalSize().X*.5,Area.GetLocalSize().Y-BandTop-28.);
             if(ActionSlots.IsValidIndex(SlotRejectIndex)&&ActionSlots[SlotRejectIndex].Box&&ActionSlots[SlotRejectIndex].Box->IsVisible())
@@ -2845,7 +2874,20 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(!DeathSlot->GetAlignment().Equals(DeathAlign)){DeathSlot->SetAlignment(DeathAlign);}
             if(!DeathSlot->GetPosition().Equals(DeathPos,.5f)){DeathSlot->SetPosition(DeathPos);}
         }
-        if(Workshop&&Workshop->IsOpen()){Top=8.f;}
+        if(Workshop&&Workshop->IsOpen())
+        {
+            Top=8.f;
+            // The rest's ready button may stand in that lane: the toast drops under it, never over the button.
+            if(RestActionsPanel&&RestActionsPanel->IsVisible())
+            {
+                const FGeometry& Over=RestActionsPanel->GetCachedGeometry();
+                const FGeometry& Area=GetCachedGeometry();
+                const FVector2D Min=Area.AbsoluteToLocal(Over.GetAbsolutePosition());
+                const FVector2D Max=Area.AbsoluteToLocal(Over.GetAbsolutePosition()+Over.GetAbsoluteSize());
+                const float ToastH=ToastPanel->GetDesiredSize().Y>1.f?float(ToastPanel->GetDesiredSize().Y):48.f;
+                if(Over.GetLocalSize().Y>1.f&&Min.Y<Top+ToastH&&Max.Y>Top){Top=float(Max.Y)+8.f;}
+            }
+        }
         // The opening's day plates hold the top band: the toast stands under them.
         if(!StageDaily.IsEmpty()&&DayPlates.bIsValid){Top=FMath::Max(Top,float(DayPlates.Max.Y)+8.f);}
         const FVector2D TopPos(0.f,FMath::RoundToFloat(Top));
@@ -2959,8 +3001,9 @@ bool ULDHUD::HandleContextualKeyPress(const FKey& Key,bool bAlt,bool bCtrl,bool 
         return true;
     }
 
-    // 2) Active SpawnChoice during field death wait: [1] / [2] / [3] selects spawn candidate + pans camera preview.
-    if(!bAlt&&!bCtrl&&!bShift)
+    // 2) Active SpawnChoice during field death wait: Shift + 1 / 2 / 3 selects a spawn candidate + pans camera preview. Plain
+    //    1 / 2 / 3 stay with the build page's first batch, so the two death-wait choices never share a key.
+    if(!bAlt&&!bCtrl&&bShift)
     {
         const int32 SpawnIdx=Key==EKeys::One?0:Key==EKeys::Two?1:Key==EKeys::Three?2:INDEX_NONE;
         if(SpawnIdx!=INDEX_NONE&&SelectSpawnCandidate(SpawnIdx))

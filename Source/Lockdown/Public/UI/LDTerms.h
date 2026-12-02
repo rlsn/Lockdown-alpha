@@ -37,7 +37,7 @@ inline FString MomentumShort(){return FString(Momentum)+TEXT("不足");}
 // 动作与地点
 inline constexpr TCHAR BasicAttack[]=TEXT("普攻");
 inline constexpr TCHAR Dash[]=TEXT("冲刺");
-inline constexpr TCHAR CapturePoint[]=TEXT("旗杆");
+inline constexpr TCHAR CapturePoint[]=TEXT("地盘");
 inline constexpr TCHAR CampLow[]=TEXT("小野");
 inline constexpr TCHAR CampHigh[]=TEXT("中野");
 inline constexpr TCHAR CampElite[]=TEXT("大野");
@@ -47,21 +47,21 @@ inline constexpr TCHAR Dorm[]=TEXT("躺平角");
 inline constexpr TCHAR Airdrop[]=TEXT("天降外卖");
 inline constexpr TCHAR AirdropLanded[]=TEXT("外卖到了 · 先到先得");
 inline FString AirdropExpired(){return FString(Airdrop)+TEXT("没人领，消失了");}
-inline FString AirdropOwnClaim(){return FString(TEXT("你抢到了"))+Airdrop+TEXT("！经验和一份构筑奖励到手");}
+inline FString AirdropOwnClaim(){return FString(TEXT("你抢到了"))+Airdrop+TEXT("！经验、属性点和回复到手");}
 inline FString AirdropTaken(){return FString(Airdrop)+TEXT("被人抢走了");}
 inline constexpr TCHAR Boss[]=TEXT("画饼老板");
-// 击败画饼老板的最后一击得一份构筑奖励
-inline constexpr TCHAR BossReward[]=TEXT("拿到一份构筑奖励");
+// 击败画饼老板的最后一击得经验与五维加点（APP_SPEC §2.1）
+inline constexpr TCHAR BossReward[]=TEXT("拿到经验和五维加点");
 inline FString BossAppeared(const FString& Name){return Name+TEXT(" 出现了 · 小地图金色巡逻点");}
 inline FString BossLeft(const FString& Name){return Name+TEXT(" 没人打倒，离场了");}
 inline FString BossDownSelf(const FString& Name){return FString(TEXT("你击败了"))+Name+TEXT("，")+BossReward+TEXT("！");}
 inline FString BossDownBy(const FString& Killer,const FString& Name){return Killer+TEXT(" 击败了")+Name;}
 inline FString BossDown(const FString& Name){return Name+TEXT(" 倒下了");}
-// 营地标记：每个野外段各标一个高档营地和一个精英营地，首个清掉的人领奖
-inline constexpr TCHAR CampMarkHigh[]=TEXT("高档营地标记：首个清掉的人得一份主动图纸");
-inline constexpr TCHAR CampMarkElite[]=TEXT("精英营地标记：首个清掉的人得一组牌三选一");
+// 营地标记：每个野外段各标一个高档营地和一个精英营地，首个清掉的人得属性点（APP_SPEC §2.1）
+inline constexpr TCHAR CampMarkHigh[]=TEXT("高档营地标记：首个清掉的人得属性点");
+inline constexpr TCHAR CampMarkElite[]=TEXT("精英营地标记：首个清掉的人得属性点");
 inline FString CampMarkTaken(bool bHigh){return FString(bHigh?TEXT("高档营地标记"):TEXT("精英营地标记"))+TEXT("被人领走了");}
-inline FString CampMarkOwnClaim(bool bHigh){return bHigh?FString(TEXT("你领到了高档营地标记：一份主动图纸")):FString(TEXT("你领到了精英营地标记：一组牌三选一"));}
+inline FString CampMarkOwnClaim(bool bHigh){return bHigh?FString(TEXT("你领到了高档营地标记：属性点到手")):FString(TEXT("你领到了精英营地标记：属性点到手"));}
 inline FString CampMarkExpired(){return FString(TEXT("本段营地标记没人领，失效了"));}
 inline constexpr TCHAR Leader[]=TEXT("上热搜");
 inline FString LeaderNamed(const FString& Name){return FString(Leader)+TEXT("：")+Name;}
@@ -203,11 +203,11 @@ inline const TCHAR* HowToBody(int32 Index)
 {
     static const TCHAR* const Bodies[HowToCards]={
         TEXT("右键地面移动，按住就跟着鼠标走；右键敌人或野怪就一直普攻。"),
-        TEXT("技能键加左键确认。打人、连击、躲招都回劲。"),
+        TEXT("轻点 Q/W/E 朝鼠标立即施放，按住看范围、右键取消。打人、连击和元素反应都回劲。"),
         TEXT("按 B：给 Q/W/E 选投送方式，再装构筑牌；牌越多越强，消耗也越大。"),
-        TEXT("升级加属性点、选一张牌；每段野外后回休息室逛商店、打假人试招。"),
+        TEXT("升级拿属性点（随时按住 C 加点）和牌包；每段野外后原地休息，按 B 配装、逛商店、打假人试招。"),
         TEXT("目标身上挂着一种元素时，再打上另一种就会反应。"),
-        TEXT("占住地盘产出徽记，把徽记送进投递口得分；送到的分永远算数。")};
+        TEXT("独占地盘喷漆、守满拿到徽章，送进投递口得分；先交够徽章的人赢。")};
     return Index>=0&&Index<HowToCards?Bodies[Index]:TEXT("");
 }
 inline FString PointsAdded(int64 Spent,int64 Left){return FString::Printf(TEXT("已加 %lld 点，还剩 %lld 点"),Spent,Left);}
@@ -220,8 +220,8 @@ inline constexpr TCHAR FieldRewardHighCamp[]=TEXT("高档营地标记");
 inline constexpr TCHAR FieldRewardEliteCamp[]=TEXT("精英营地标记");
 inline FString FieldRewardCards(){return FString(TEXT("一组牌三选一已就绪，打开"))+Choice+TEXT("选择");}
 
-// 阶段与旗杆（喷漆守护终局）
-// 对局流程（#198）：开局休息 R0，之后三段野外各接一次休息 R1–R3，最后一段野外开放旗杆。
+// 阶段与地盘（喷漆守护、运徽章的终局）
+// 对局流程（#198）：开局休息 R0，之后三段野外各接一次休息 R1–R3，最后一段野外开抢地盘。
 // 阶段切换前在比分条下整秒倒数；每段野外开始时，阶段标题卡下显示“开淫！”。
 inline constexpr TCHAR CountdownGo[]=TEXT("开淫！");
 inline constexpr TCHAR NotStartedYet[]=TEXT("还没开始呢，急什么");
@@ -232,7 +232,7 @@ inline constexpr TCHAR RestBuild[]=TEXT("配装");
 inline constexpr TCHAR RestReturn[]=TEXT("返回野外");
 inline FString FieldSegmentLine(int32 Segment,int32 Segments,const FString& Clock)
 {return FString::Printf(TEXT("野外 %d/%d · 下次休息 %s"),Segment,Segments,*Clock);}
-inline constexpr TCHAR FinalField[]=TEXT("最终野外 · 旗杆开放");
+inline constexpr TCHAR FinalField[]=TEXT("最终野外 · 抢地盘");
 // P6 对局节奏与地图变量（APP_SPEC §5–§7）：今日热点、营地词条、中途目标、藏起来的东西与复活选点。
 // 热点和词条在格子里只显示一个字的图标与名称，完整效果放悬停说明（数值由 LDHUD::DailyDescription 从内容参数拼出）。
 inline const TCHAR* DailyName(ELDDailyModifier Modifier)
@@ -306,28 +306,32 @@ inline constexpr TCHAR Locker[]=TEXT("快递柜");
 inline constexpr TCHAR Peddler[]=TEXT("二手贩子");
 inline constexpr TCHAR SpawnChoice[]=TEXT("选出生点");
 inline FString SpawnCandidate(int32 Index){return FString::Printf(TEXT("出生点 %d"),Index+1);}
+// 阵亡等待的出生点键：Shift+数字。纯数字 1/2/3 只领构筑页第一批的牌，两件事从不抢同一个键。
+inline FString SpawnChoiceKey(int32 Index){return FString::Printf(TEXT("Shift+%d"),Index+1);}
 
-inline constexpr TCHAR CaptureAfterLastRest[]=TEXT("旗杆在最后一次休息（R3）后开放");
+inline constexpr TCHAR CaptureAfterLastRest[]=TEXT("地盘在最后一次休息（R3）后开放");
 inline constexpr TCHAR Development[]=TEXT("猥琐发育中，别浪");
-inline constexpr TCHAR CaptureOpened[]=TEXT("旗杆开放了，冲！");
-inline constexpr TCHAR CaptureRule[]=TEXT("一个人在旗杆下喷上涂鸦，再守住它就赢");
-inline constexpr TCHAR CircleEmpty[]=TEXT("旗杆空着，没人敢上？");
-inline constexpr TCHAR CircleContested[]=TEXT("旗杆底下打成一锅粥");
-inline constexpr TCHAR Holding[]=TEXT("正在旗杆上喷漆");
+inline constexpr TCHAR CaptureOpened[]=TEXT("地盘开抢了，冲！");
+inline constexpr TCHAR CaptureRule[]=TEXT("① 独占地盘守满拿徽章 → ② 送进投递口 → ③ 先交够的人赢");
+inline constexpr TCHAR CircleEmpty[]=TEXT("地盘空着，没人敢上？");
+inline constexpr TCHAR CircleContested[]=TEXT("地盘里打成一锅粥");
+inline constexpr TCHAR Holding[]=TEXT("正在地盘上喷漆");
 inline constexpr TCHAR HoldLeft[]=TEXT("剩");
 inline FString ProgressKept(const FString& Holder){return Holder+TEXT(" 的喷漆进度先存着");}
 inline constexpr TCHAR NoProgressKept[]=TEXT("谁也没存下进度");
-inline FString GraffitiOf(const FString& Owner){return FString(TEXT("旗杆上是 "))+Owner+TEXT(" 的涂鸦");}
-inline FString GraffitiSprayed(const FString& Owner){return Owner+TEXT(" 在旗杆上喷上了涂鸦");}
+inline FString GraffitiOf(const FString& Owner){return FString(TEXT("地盘上是 "))+Owner+TEXT(" 的涂鸦");}
+inline FString GraffitiSprayed(const FString& Owner){return Owner+TEXT(" 在地盘上喷上了涂鸦");}
 inline constexpr TCHAR GuardLeft[]=TEXT("再守");
 // Turf Rush (App Spec §2.2) event lines.
 inline FString EmblemMinted(const FString& Owner,TCHAR Turf){return FString::Printf(TEXT("%s 守住 %c，拿到徽章"),*Owner,Turf);}
 inline FString EmblemPicked(const FString& Carrier){return Carrier+TEXT(" 捡起了徽章");}
 inline FString EmblemDropped(const FString& Carrier){return Carrier+TEXT(" 掉了徽章");}
 inline FString EmblemDelivered(const FString& Carrier,int32 Score,int32 Win){return FString::Printf(TEXT("%s 交付徽章 %d/%d"),*Carrier,Score,Win);}
+// One delivery from the win: everyone hears it once (the own line reads "你").
+inline FString MatchPoint(const FString& Who){return FString::Printf(TEXT("赛点！%s 再交 1 枚徽章就赢"),*Who);}
 inline constexpr TCHAR GuardPaused[]=TEXT("有人进圈，守护冻结");
 inline constexpr TCHAR GuardAway[]=TEXT("守擂者不在圈内，守护暂停");
-inline FString Besiege(const FString& Owner){return FString(TEXT("下一步：去围攻 "))+Owner+TEXT("，或者去旗杆改漆");}
+inline FString Besiege(const FString& Owner){return FString(TEXT("下一步：去围攻 "))+Owner+TEXT("，或者去地盘改漆");}
 
 // 击杀与结算
 inline constexpr TCHAR Winner[]=TEXT("淫人王");
@@ -339,7 +343,7 @@ inline FString KilledByLine(const FString& Victim,const FString& By){return Vict
 inline FString KilledBy(const FString& By){return FString(TEXT("被 "))+By+TEXT(" 淫了");}
 inline FString KillFloat(const FString& Victim){return FString(TEXT("淫了 "))+Victim+TEXT("！");}
 inline FString Crowned(const FString& WinnerName){return WinnerName+TEXT(" 交够了徽章");}
-inline constexpr TCHAR NoCapture[]=TEXT("没人守住涂鸦");
+inline constexpr TCHAR NoCapture[]=TEXT("没人交够徽章");
 inline constexpr TCHAR Scoreboard[]=TEXT("排行榜");
 inline constexpr TCHAR ResultKills[]=TEXT("淫了几个");
 inline constexpr TCHAR ResultDeaths[]=TEXT("寄了几次");
@@ -391,8 +395,8 @@ inline constexpr FCardKeyword CardKeywords[]={
     {TEXT("控制"),TEXT("处于定身、眩晕、沉默、缴械、嘲讽、击退中的任意一种。不含减速")},
     {TEXT("破防"),TEXT("每层抗性 -3，最多 5 层；新的一层刷新整组时间")},
     {TEXT("灼烧"),TEXT("每层每秒造成伤害，最多 5 层；新的一层刷新整组时间")},
-    {TEXT("护盾"),TEXT("先于生命承受伤害，到期消失；身上只有一份，新的不弱于剩余量才替换")},
-    {TEXT("吸血"),TEXT("按普攻实际造成的生命损失回复生命；多个吸血相加，最多 35%")},
+    {TEXT("护盾"),TEXT("先于生命承受伤害；不同来源的护盾各成一层叠加，各自计时，先消耗最早到期的一层")},
+    {TEXT("吸血"),TEXT("按实际扣掉的生命回复生命（不含护盾吸收）；多个吸血相加，没有上限")},
     {TEXT("冻"),TEXT("攻速和移速降低；遇烫融化，遇湿冻住")},
     {TEXT("馊"),TEXT("受到的治疗和护盾减少，并持续受到少量伤害")},
     {TEXT("水洼"),TEXT("站在上面的敌人会湿；遇麻变电场，遇冻变冰面，遇烫起雾")},

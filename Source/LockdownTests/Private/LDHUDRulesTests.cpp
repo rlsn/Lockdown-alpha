@@ -572,6 +572,12 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
     In.Public=&Picked;In.LocalSeconds=4.;Feed.Observe(In);
     TestTrue(TEXT("A pickup names the picker's seat"),Feed.Lines().ContainsByPredicate([](const LDHUD::FEventLine& Line)
         {return Line.Emblem==LDHUD::FEventLine::EEmblem::Picked&&Line.EmblemSeat==1&&!Line.bSelf;}));
+    FLDPublicMatchView Point=Picked;Point.Scores=Scores(2,2,0);
+    In.Public=&Point;In.LocalSeconds=5.;Feed.Observe(In);
+    TestEqual(TEXT("Reaching one delivery from the win calls the match point once, for that contender only"),
+        Feed.Lines().FilterByPredicate([](const LDHUD::FEventLine& Line){return Line.Text.StartsWith(TEXT("赛点"));}).Num(),1);
+    TestTrue(TEXT("The own match point reads as the own line"),Feed.Lines().ContainsByPredicate([](const LDHUD::FEventLine& Line)
+        {return Line.Text==LDTerms::MatchPoint(TEXT("你"))&&Line.bSelf;}));
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDPublicMatchTest,"Lockdown.Rules.HUDPublicMatch",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -2254,6 +2260,15 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
                 LDHUD::ControlStatusBadge(RootAndSil,uint8(ELDCombatControlBlock::Displacement)),FString(TEXT("定身")));
             TestEqual(TEXT("Silence status produces 沉默 badge for cast slots"),
                 LDHUD::ControlStatusBadge(RootAndSil,uint8(ELDCombatControlBlock::Cast)),FString(TEXT("沉默")));
+            FLDCombatActionReceipt Blocked;Blocked.Origin=ELDCombatRequestOrigin::Direct;Blocked.Entry=ELDCombatEntry::Q;
+            Blocked.Phase=ELDCombatPhase::Rejected;Blocked.Reject=ELDCombatReject::ControlBlocked;
+            TestEqual(TEXT("A control refusal of a skill names the own status that blocks casting"),
+                LDHUD::CombatReceiptSlotNotice(Blocked,RootAndSil),FString(TEXT("沉默中，无法使用")));
+            Blocked.Entry=ELDCombatEntry::Dash;
+            TestEqual(TEXT("A control refusal of the dash names the own status that blocks moving"),
+                LDHUD::CombatReceiptSlotNotice(Blocked,RootAndSil),FString(TEXT("定身中，无法使用")));
+            TestEqual(TEXT("Without a known status the refusal stays generic"),
+                LDHUD::CombatReceiptSlotNotice(Blocked),LDHUD::CombatRejectText(ELDCombatReject::ControlBlocked));
             TestEqual(TEXT("Stun outranks Silence/Root with 眩晕 badge"),
                 LDHUD::ControlStatusBadge({RootSt,SilSt,StunSt},uint8(ELDCombatControlBlock::Cast)),FString(TEXT("眩晕")));
 

@@ -73,7 +73,7 @@ namespace LDBuildRing
         int32 UnlockRest=0;
         // The slot this rest opened (新).
         bool bFresh=false;
-        // The crafted skill's 劲 cost, cooldown and windup (吟唱) now, and whether its cards fit under the momentum bar
+        // The crafted skill's 劲 cost, cooldown and windup (前摇) now, and whether its cards fit under the momentum bar
         // (LDSkillCraft::Castable).
         int64 CostP2=0;
         int64 CooldownMs=0;
@@ -112,8 +112,8 @@ namespace LDBuildRing
         // The suggested place's tag (Q, W, E or 体) and that host's index (INDEX_NONE: none takes it now).
         FString Target;
         int32 TargetHost=INDEX_NONE;
-        // A build card: the host terms it requires ("飞的"); whether any row takes it, with the changes on the suggested row
-        // (else the first that takes it), or, when none does, the suggested row's reason ("缺少飞的").
+        // A build card: the host terms it requires ("飞行物/击飞"); whether any row takes it, with the changes on the suggested row
+        // (else the first that takes it), or, when none does, the suggested row's reason ("缺少飞行物/击飞").
         FString Needs;
         bool bFits=false;
         TArray<FString> Changes;

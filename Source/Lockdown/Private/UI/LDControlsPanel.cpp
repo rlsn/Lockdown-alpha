@@ -1173,6 +1173,11 @@ void ULDControlsPanel::NativeTick(const FGeometry& Geometry,float Delta)
     const bool bPlaying=Public&&(Public->PublicMatch.Phase==ELDMatchPhase::Rest
         ||Public->PublicMatch.Phase==ELDMatchPhase::Development||Public->PublicMatch.Phase==ELDMatchPhase::CaptureOpen);
     Show(MatchNote,bPlaying,ESlateVisibility::HitTestInvisible);
+    {
+        // The solo room pauses under Settings (ALDPlayerController::SetMenuOpen); any other room runs on.
+        const FString Note=GetWorld()->IsPaused()?TEXT("单人对局已暂停"):TEXT("对局不会暂停，角色仍在场上");
+        if(MatchNote&&MatchNote->GetText().ToString()!=Note){MatchNote->SetText(FText::FromString(Note));}
+    }
     if(!PendingFocus.IsNone()&&GFrameCounter>PendingFocusFrame)
     {
         UWidget* Target=WidgetTree->FindWidget(PendingFocus);
