@@ -1,10 +1,9 @@
-"""Native Git pre-push hook (blocking non-fast-forward pushes while chaining Git LFS) and Copilot worktree lifecycle helpers."""
+"""Native Git pre-push hook (blocking non-fast-forward pushes while chaining Git LFS) and Copilot worktree setup."""
 
 import argparse
 import os
 from pathlib import Path
 import shutil
-import stat
 import subprocess
 import sys
 
@@ -15,12 +14,6 @@ for _stream in (sys.stdout, sys.stderr):
 LOCAL_CONFIG_FILES = (
     ".env",
     "Config/Local/Environment.json",
-)
-ARCHIVE_CLEAN_DIRS = (
-    "Intermediate",
-    "Binaries",
-    "DerivedDataCache",
-    "Artifacts",
 )
 LFS_MISSING_MESSAGE = (
     "\nThis repository is configured for Git LFS but 'git-lfs' was not found on your path. "
@@ -232,65 +225,6 @@ def run_session_create(
     return 0
 
 
-def _force_remove_readonly(func, path, _exc_info):
-    try:
-        os.chmod(path, stat.S_IWRITE)
-    except OSError:
-        pass
-    func(path)
-
-
-def is_linked_worktree(workspace: Path) -> bool:
-    git_entry = workspace / ".git"
-    if git_entry.is_symlink() or not git_entry.is_file():
-        return False
-    try:
-        first_line = git_entry.read_text(encoding="utf-8", errors="replace").lstrip()
-    except OSError:
-        return False
-    return first_line.startswith("gitdir:")
-
-
-def clean_archived_worktree(workspace: Path | str | None, root: Path | str | None = None) -> list[str]:
-    if workspace is None or not str(workspace).strip():
-        return []
-    ws_candidate = Path(workspace)
-    if not ws_candidate.exists() or not ws_candidate.is_dir():
-        return []
-    ws_clean = clean_win_path(ws_candidate)
-
-    if root is not None and str(root).strip():
-        root_candidate = Path(root)
-        if root_candidate.exists() and same_path(ws_clean, root_candidate):
-            return []
-        if os.path.normcase(str(ws_clean)) == os.path.normcase(str(clean_win_path(root_candidate))):
-            return []
-
-    if not is_linked_worktree(ws_clean):
-        return []
-
-    removed: list[str] = []
-    for name in ARCHIVE_CLEAN_DIRS:
-        target = ws_clean / name
-        if target.is_symlink() or (hasattr(target, "is_junction") and target.is_junction()):
-            continue
-        if target.is_dir():
-            shutil.rmtree(target, onerror=_force_remove_readonly)
-            removed.append(name)
-    return removed
-
-
-def run_session_archive(workspace: Path | None = None, root: Path | None = None) -> int:
-    ws_raw = str(workspace) if workspace is not None else os.environ.get("COPILOT_WORKSPACE_PATH", "")
-    root_raw = str(root) if root is not None else os.environ.get("COPILOT_ROOT_PATH", "")
-    removed = clean_archived_worktree(ws_raw, root_raw)
-    if removed:
-        print(f"Cleaned archived worktree directories: {', '.join(removed)}")
-    else:
-        print("Skipped worktree artifact cleanup (not an isolated linked worktree).")
-    return 0
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -309,10 +243,6 @@ def main(argv: list[str] | None = None) -> int:
     p_create.add_argument("--root", type=Path, default=None)
     p_create.add_argument("--skip-lfs", action="store_true")
 
-    p_archive = sub.add_parser("session-archive", help="Remove heavy build directories from an archived linked worktree.")
-    p_archive.add_argument("--workspace", type=Path, default=None)
-    p_archive.add_argument("--root", type=Path, default=None)
-
     args = parser.parse_args(argv)
     if args.cmd == "install":
         hook_path = install_pre_push_hook(args.repo or Path.cwd())
@@ -325,9 +255,7 @@ def main(argv: list[str] | None = None) -> int:
             args.url,
             skip_lfs=args.skip_lfs,
         )
-    if args.cmd == "session-create":
-        return run_session_create(args.workspace, args.root, skip_lfs=args.skip_lfs)
-    return run_session_archive(args.workspace, args.root)
+    return run_session_create(args.workspace, args.root, skip_lfs=args.skip_lfs)
 
 
 if __name__ == "__main__":

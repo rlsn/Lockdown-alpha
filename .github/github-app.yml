@@ -3,10 +3,6 @@ scripts:
     command: python -B ./Scripts/GitHooks.py session-create
     triggers:
       - session.create
-  - name: Clean archived worktree
-    command: python -B ./Scripts/GitHooks.py session-archive
-    triggers:
-      - session.archive
 
 automation:
   auto_issue_session: true

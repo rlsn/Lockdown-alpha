@@ -309,56 +309,13 @@ class WorktreeLifecycleTests(GitHooksRepoTestBase):
             '{"EngineRoot": "D:/CustomUE"}\n',
         )
 
-    def test_session_archive_cleans_linked_worktree_and_refuses_main_checkout(self):
-        for checkout in (self.clone, self.worktree):
-            for name in GitHooks.ARCHIVE_CLEAN_DIRS:
-                artifact = checkout / name / "Sub" / "file.bin"
-                artifact.parent.mkdir(parents=True, exist_ok=True)
-                artifact.write_bytes(b"warm-cache-bytes")
-            keep = checkout / "Source" / "Keep.cpp"
-            keep.parent.mkdir(parents=True, exist_ok=True)
-            keep.write_text("// tracked source\n", encoding="utf-8")
-
-        # 1. Refuses main checkout because .git is a directory (even if COPILOT_ROOT_PATH differs).
-        self.assertTrue((self.clone / ".git").is_dir())
-        removed_main = GitHooks.clean_archived_worktree(self.clone, self.base / "other-root")
-        self.assertEqual(removed_main, [])
-        for name in GitHooks.ARCHIVE_CLEAN_DIRS:
-            self.assertTrue((self.clone / name / "Sub" / "file.bin").is_file(), name)
-
-        # 2. Refuses any checkout whose resolved path equals COPILOT_ROOT_PATH (even if .git is a file).
-        self.assertTrue((self.worktree / ".git").is_file())
-        removed_same_root = GitHooks.clean_archived_worktree(self.worktree, self.worktree)
-        self.assertEqual(removed_same_root, [])
-        for name in GitHooks.ARCHIVE_CLEAN_DIRS:
-            self.assertTrue((self.worktree / name / "Sub" / "file.bin").is_file(), name)
-
-        # 3. Cleans an isolated linked worktree while leaving main checkout and source files untouched.
-        env = dict(os.environ)
-        env["COPILOT_ROOT_PATH"] = str(self.clone)
-        env["COPILOT_WORKSPACE_PATH"] = str(self.worktree)
-        proc = subprocess.run(
-            [sys.executable, "-B", str(GIT_HOOKS_SRC), "session-archive"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        for name in GitHooks.ARCHIVE_CLEAN_DIRS:
-            self.assertFalse((self.worktree / name).exists(), name)
-            self.assertTrue((self.clone / name / "Sub" / "file.bin").is_file(), name)
-        self.assertTrue((self.worktree / "Source" / "Keep.cpp").is_file())
-        self.assertTrue((self.worktree / ".git").is_file())
-
 
 class GitHubAppConfigContractTest(unittest.TestCase):
     def test_github_app_yml_wires_worktree_lifecycle_without_native_builds(self):
         text = GITHUB_APP_YML.read_text(encoding="utf-8")
         self.assertIn("python -B ./Scripts/GitHooks.py session-create", text)
         self.assertIn("session.create", text)
-        self.assertIn("python -B ./Scripts/GitHooks.py session-archive", text)
-        self.assertIn("session.archive", text)
+        self.assertNotIn("session.archive", text)
         self.assertIn("auto_issue_session: true", text)
         self.assertIn("remote_control: true", text)
         self.assertNotIn("BuildEditor.ps1", text)
