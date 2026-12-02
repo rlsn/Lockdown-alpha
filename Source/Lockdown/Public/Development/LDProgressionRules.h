@@ -169,7 +169,8 @@ namespace LDProgression
     // Where the match is for a build command (ALDGameMode::ReadBuildStage): Live on the field segments; Rest in a rest
     // build window; RestLocked in the return countdown, which closes only the shop and the respec; Closed otherwise
     // (results and every other phase).
-    enum class EMatchStage : uint8 { Live, Rest, RestLocked, Closed };
+    // The VFX test field permits live loadout edits without offering rest-only services.
+    enum class EMatchStage : uint8 { Live, Rest, RestLocked, Closed, VFXTestField };
 
     // The server's view of one contender when a build command commits.
     struct FBuildContext
@@ -210,7 +211,7 @@ namespace LDProgression
     LOCKDOWN_API ELDGrowthReason UnspentPoints(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int64 XP,
         int64& Out);
     // The level-1 build of a match start: Q holds its default delivery; no cards or allocated points.
-    LOCKDOWN_API FLDGrowthBuild StartBuild(const FLDDemoContentDefinitions& Content);
+    LOCKDOWN_API FLDGrowthBuild StartBuild(const FLDDemoContentDefinitions& Content, uint8 InitialSlots = 1);
     // Actives by slot and cards by serial, the order ValidateBuild requires.
     LOCKDOWN_API void NormalizeBuild(FLDGrowthBuild& Build);
     // Build has the shape this catalog allows: one point count per stat, at most one crafted delivery per unlocked slot (its

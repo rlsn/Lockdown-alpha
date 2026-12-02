@@ -268,6 +268,11 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
     Full.WitnessedEmptyCamps = {FName(TEXT("h08")), FName(TEXT("l10")), FName(TEXT("e01"))};
     for (int32 Index = 0; Index < LDObservation::MaxIncomingLocks; ++Index)
     { Full.IncomingLocks.Add({Full.Units[Index * 2].Handle, uint32(250 + Index), uint8(16 + Index)}); }
+    Full.Units[0].AuthorizedFieldMask |= LDObservation::DummyHitDamage;
+    Full.Units[0].RecentHitId = FGuid::NewGuid();
+    Full.Units[0].RecentHitAgePlusOneMs = 1;
+    Full.Units[0].HitLook = ELDObservedHitLook::Fire;
+    Full.Units[0].DummyHitDamageP2 = 6754;
     Full.Units[0].ActionCue = ELDObservedActionCue::Cast;
     Full.Units[0].ActionCueAgeMs = 40;
     Full.Units[0].ActionCueImpactDelayMs = 300;
@@ -293,6 +298,8 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
             && Read.IncomingLocks[Index].Ability == Full.IncomingLocks[Index].Ability;
     }
     TestTrue(TEXT("Incoming locks round-trip exactly"), bLocksKept);
+    TestTrue(TEXT("Only the struck test target carries the optional damage number"),
+        Read.Units[0].DummyHitDamageP2 == 6754 && Read.Units[1].DummyHitDamageP2 == 0);
     TestTrue(TEXT("Cue flags and the own prototype flags round-trip"), Read.Units[0].CueFlags == Full.Units[0].CueFlags
         && Read.Units[1].CueFlags == 0 && Read.OwnProtoFlags == Full.OwnProtoFlags);
     TestTrue(TEXT("Coverage is the exact fixed bitmap"), Read.Footprint.CurrentBits == Full.Footprint.CurrentBits
@@ -378,6 +385,8 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
         return Candidate;
     };
     TestTrue(TEXT("Baseline mutation frame encodes"), Encodes(Mutated([](FLDWorldView&) {})));
+    TestFalse(TEXT("A dummy damage number without its authorized recent hit is refused"), Encodes(Mutated([](FLDWorldView& V)
+    { V.Units[0].AuthorizedFieldMask |= LDObservation::DummyHitDamage; V.Units[0].DummyHitDamageP2=2345; })));
     TestFalse(TEXT("Unknown schema refused"), Encodes(Mutated([](FLDWorldView& V) { V.Schema = LDObservation::Schema + 1; })));
     TestFalse(TEXT("The retired schema 1 is refused"), Encodes(Mutated([](FLDWorldView& V) { V.Schema = 1; })));
     TestFalse(TEXT("The retired schema 2 is refused"), Encodes(Mutated([](FLDWorldView& V) { V.Schema = 2; })));
@@ -607,7 +616,7 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
     };
     Exact(FLDObservedUnitView::StaticStruct(), {TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("StateRevision"), TEXT("AuthorizedFieldMask"),
         TEXT("Kind"), TEXT("Presentation"), TEXT("FeetCm"), TEXT("Facing"), TEXT("ActionCue"), TEXT("ActionCueAgeMs"), TEXT("ActionCueImpactDelayMs"), TEXT("HitLook"), TEXT("RecentHitAgePlusOneMs"), TEXT("RecentHitId"), TEXT("HitFlags"), TEXT("ActionAbility"), TEXT("ActionCast"), TEXT("ContenderId"), TEXT("CreatureId"),
-        TEXT("Level"), TEXT("MilestoneTopMask"), TEXT("Health"), TEXT("ShieldBar"), TEXT("MomentumBar"), TEXT("ActionComboStep"), TEXT("Statuses"), TEXT("Actives"),
+        TEXT("Level"), TEXT("MilestoneTopMask"), TEXT("Health"), TEXT("DummyHitDamageP2"), TEXT("ShieldBar"), TEXT("MomentumBar"), TEXT("ActionComboStep"), TEXT("Statuses"), TEXT("Actives"),
         TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"),
         TEXT("CueFlags"), TEXT("EmpowerReady"), TEXT("EventCue"), TEXT("EventCueAgePlusOneMs")});
     Exact(FLDObservedHitReceipt::StaticStruct(), {TEXT("MatchGeneration"), TEXT("ObserverLife"), TEXT("Generation"),

@@ -232,6 +232,7 @@ inline constexpr TCHAR RestBuild[]=TEXT("配装");
 inline constexpr TCHAR RestReturn[]=TEXT("返回野外");
 inline FString FieldSegmentLine(int32 Segment,int32 Segments,const FString& Clock)
 {return FString::Printf(TEXT("野外 %d/%d · 下次休息 %s"),Segment,Segments,*Clock);}
+inline constexpr TCHAR VFXTestField[]=TEXT("特效测试场");
 inline constexpr TCHAR FinalField[]=TEXT("最终野外 · 旗杆开放");
 // P6 对局节奏与地图变量（APP_SPEC §5–§7）：今日热点、营地词条、中途目标、藏起来的东西与复活选点。
 // 热点和词条在格子里只显示一个字的图标与名称，完整效果放悬停说明（数值由 LDHUD::DailyDescription 从内容参数拼出）。

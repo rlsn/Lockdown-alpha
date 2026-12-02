@@ -21,6 +21,7 @@
 #include "Vision/LDWorldViewRelay.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Region/LDMapRegistry.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
 #include "Region/LDMapGeometry.h"
 #include "World/LDNativeGround.h"
 #include "Core/LDGroundQueries.h"
@@ -483,6 +484,40 @@ LDMinimap::ERegion MinimapRegionOf(ELDDemoWorldAnchorKind Kind)
 bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDDemoWorldGeometry& Geometry,const FLDDemoContentDefinitions& Approved,const FBox2D& Ground,FString& Error)
 {
     Cache.Areas.Reset();Cache.RampChevrons.Reset();Cache.Sites.Reset();Cache.Field=FBox2D(ForceInit);Cache.Rest=FBox2D(ForceInit);
+    if (World && Geometry.MapId == LDDemoEntry::VFXTestWorldId
+        && UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) == LDDemoEntry::VFXTestMap)
+    {
+        // Frame the playable test floor, excluding distant effect showcases in the same package.
+        TArray<FVector> Feet;
+        for (const FLDDemoWorldAnchor& Anchor : Geometry.Anchors)
+        {
+            if (Anchor.Kind != ELDDemoWorldAnchorKind::Spawn) { continue; }
+            FVector Foot;
+            if (!Anchor.PositionCm.ToVector(Foot, Error)) { return false; }
+            Feet.Add(Foot);
+        }
+        FBox2D Navigation(ForceInit);
+        for (const ULevel* Level : World->GetLevels())
+        {
+            if (!Level || !Level->bIsVisible) { continue; }
+            for (const AActor* Actor : Level->Actors)
+            {
+                const auto* Volume = Cast<ANavMeshBoundsVolume>(Actor);
+                if (!IsValid(Volume)) { continue; }
+                const FBox Bounds = Volume->GetComponentsBoundingBox(true);
+                if (Bounds.IsValid && Feet.ContainsByPredicate([&Bounds](const FVector& Foot) { return Bounds.IsInsideOrOn(Foot); }))
+                { Navigation += FBox2D(FVector2D(Bounds.Min), FVector2D(Bounds.Max)); }
+            }
+        }
+        Cache.Field = Ground;
+        if (Navigation.bIsValid && Ground.Intersect(Navigation))
+        {
+            Cache.Field = FBox2D(FVector2D(FMath::Max(Ground.Min.X, Navigation.Min.X), FMath::Max(Ground.Min.Y, Navigation.Min.Y)), FVector2D(FMath::Min(Ground.Max.X, Navigation.Max.X), FMath::Min(Ground.Max.Y, Navigation.Max.Y)));
+        }
+        // Only the scene artwork and live observed units are rendered here.
+        Error.Reset();
+        return true;
+    }
     if(!Approved.World.MapId.Equals(Geometry.MapId,ESearchCase::CaseSensitive))
     {Error=FString::Printf(TEXT("Approved content names map %s but the registered world is %s."),*Approved.World.MapId,*Geometry.MapId);return false;}
     auto ToCm=[&Error](const FString& Id,const FLDDemoWorldPoint& Point,FVector2D& Result)

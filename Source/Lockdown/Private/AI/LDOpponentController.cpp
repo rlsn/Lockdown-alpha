@@ -13,6 +13,7 @@
 #include "Evaluation/LDEvaluationPolicy.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
+#include "Framework/LDVFXTestGameMode.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
@@ -141,6 +142,13 @@ bool ALDOpponentController::BindRegisteredSelf(const FLDAIContenderBinding& InBi
         return false;
     }
     if (Binding == InBinding) { return true; }
+    if (const auto* Range = Cast<ALDVFXTestGameMode>(Mode); Range && Range->IsDummy(InBinding.GetContender()))
+    {
+        // The adapter receives normal life notifications. Without a policy snapshot Tick issues no decisions.
+        Binding = InBinding;
+        Error.Reset();
+        return true;
+    }
     TSharedPtr<const FLDDemoContentSnapshot> Snapshot;
     const FLDDemoWorldGeometry* Geometry = Registry ? Registry->GetGeometry() : nullptr;
     TArray<FLDOpponentPOI> Places;

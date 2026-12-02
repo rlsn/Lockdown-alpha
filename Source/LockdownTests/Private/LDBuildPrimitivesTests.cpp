@@ -4629,6 +4629,23 @@ bool FLDEmpowerThresholdAndCostTest::RunTest(const FString& Parameters)
     // A free repeat is derived: never empowered, never paying.
     if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("craft_q_directional"), ELDEmpowerProcessor::Strike, 10000, -1, true)) { return false; }
     TestTrue(TEXT("A repeat neither empowers nor pays"), F.Body(Holder).Resources.MomentumP2 == 10000 && F.Body(Holder).Empowerments == 1);
+
+    Record.bUnlimitedSkills = true;
+    Body.Resources.MomentumP2 = 0;
+    TestEqual(TEXT("An unlimited zero-momentum host admits its empowerment"),
+        FAccess::AdmitEmpower(*F.Driver, Body, ELDCombatEntry::Q, nullptr, 1000), ELDEmpowerProcessor::Strike);
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("craft_q_directional"), ELDEmpowerProcessor::Strike, 0)) { return false; }
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, TEXT("craft_q_directional"), ELDEmpowerProcessor::Strike, 100)) { return false; }
+    TestTrue(TEXT("Unlimited empowered releases spend no momentum and issue zero cooldown"),
+        Body.Empowerments == 3 && Body.EmpowerSpentP2 == P.CostP2 && Body.Resources.MomentumP2 == 100
+        && Record.Tracks[0].LastDurationMs == 0);
+    F.Driver->bEmpowerTestOverride = false;
+    if (!ReleaseOnQ(*this, F, Holder, TEXT("craft_q_directional"), 0)) { return false; }
+    TestEqual(TEXT("A standard skill can release at zero momentum"), Body.Resources.MomentumP2, int64(0));
+    Record.bUnlimitedSkills = false;
+    if (!ReleaseOnQ(*this, F, Holder, TEXT("craft_q_directional"), 10000)) { return false; }
+    TestTrue(TEXT("Disabling unlimited skills restores the authored cost and cooldown"),
+        Body.Resources.MomentumP2 == 7500 && Record.Tracks[0].LastDurationMs > 0);
     return true;
 }
 

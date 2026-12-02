@@ -133,6 +133,7 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> LobbyDevMarker;
     UPROPERTY() TObjectPtr<ULDCommandButton> ReadyButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> StartMatchButton;
+    UPROPERTY() TObjectPtr<ULDCommandButton> PracticeSwitch;
     UPROPERTY() TObjectPtr<UTextBlock> LobbyBlocker;
     UPROPERTY() TObjectPtr<UTextBlock> LobbyFeedback;
     UPROPERTY() TObjectPtr<USizeBox> MenuPage;

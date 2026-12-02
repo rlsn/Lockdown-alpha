@@ -429,15 +429,15 @@ namespace LDCapture
     inline constexpr int32 MaxScoreRows = LDMatchLifecycle::MaxContenders;
     LOCKDOWN_API bool ValidatePublicMatchView(const FLDPublicMatchView& View, FString& Error);
     LOCKDOWN_API bool ValidateResultBuild(const FLDResultBuild& Build, FString& Error);
-    LOCKDOWN_API bool ValidateResultView(const FLDResultView& View, FString& Error);
-    LOCKDOWN_API bool ValidateKillFeed(const FLDKillFeedView& View, FString& Error);
+    LOCKDOWN_API bool ValidateResultView(const FLDResultView& View, FString& Error, bool bVFXTest = false);
+    LOCKDOWN_API bool ValidateKillFeed(const FLDKillFeedView& View, FString& Error, bool bVFXTest = false);
     LOCKDOWN_API ELDLobbyProjectionResult AcceptPublicMatchView(const FLDPublicMatchView& Candidate,
         FLDPublicMatchView& Latest, FString& Error);
     LOCKDOWN_API ELDLobbyProjectionResult AcceptResultView(const FLDResultView& Candidate,
-        FLDResultView& Latest, FString& Error);
+        FLDResultView& Latest, FString& Error, bool bVFXTest = false);
     // The previous result belongs to this Lobby only when its frozen identity and generation match.
     LOCKDOWN_API const FLDResultRow* PreviousLobbyResult(const FLDResultView& Result, const FLDLobbyView& Lobby,
         const FLDLobbyMember& Member);
     LOCKDOWN_API ELDLobbyProjectionResult AcceptKillFeed(const FLDKillFeedView& Candidate,
-        FLDKillFeedView& Latest, FString& Error);
+        FLDKillFeedView& Latest, FString& Error, bool bVFXTest = false);
 }

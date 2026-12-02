@@ -95,6 +95,7 @@ namespace LDWorldFeedback
             bool bCamp=false;
             int64 HPP2=0;
             int64 MaxP2=0;
+            FGuid RecentHitId;
             double SampledAtSec=0;
             // The unit's cue (ELDObservedActionCue), its age and cast ability in that frame, so a new cast is told apart.
             uint8 Cue=0;

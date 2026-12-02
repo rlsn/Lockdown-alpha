@@ -68,6 +68,7 @@ class LOCKDOWN_API ALDGameMode : public AGameModeBase, public ILDLifeAuthority
     GENERATED_BODY()
 public:
     ALDGameMode();
+    virtual bool IsVFXTestMode() const { return false; }
     virtual void InitGame(const FString& MapName,const FString& Options,FString& ErrorMessage) override;
     virtual void StartPlay() override;
     virtual void RestartPlayer(AController* NewPlayer) override;
@@ -75,6 +76,7 @@ public:
     virtual void PreLogin(const FString& Options,const FString& Address,const FUniqueNetIdRepl& UniqueId,FString& ErrorMessage) override;
     virtual FString InitNewPlayer(APlayerController* NewPlayerController,const FUniqueNetIdRepl& UniqueId,const FString& Options,const FString& Portal=TEXT("")) override;
     virtual void PostLogin(APlayerController* NewPlayer) override;
+    virtual void HandleSeamlessTravelPlayer(AController*& Controller) override;
     virtual void Logout(AController* Exiting) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     // ---- ILDMatchAuthority ----
@@ -304,6 +306,7 @@ public:
     const FLDCaptureDevTally& DevCaptureTally() const { return CaptureReducer.DevTally(); }
 #endif
 private:
+    friend class ALDVFXTestGameMode;
 #if WITH_DEV_AUTOMATION_TESTS
     bool bDevShowdownEntryPending = false;
     bool bRuntimeDevTest = false;
@@ -414,7 +417,10 @@ private:
     TArray<FGuid> LobbyAISlots;
     FGuid PreviousLobbyResultId;
     TMap<FGuid, FGuid> PreviousLobbyAI;
-    bool AdmitRoomMember(ALDPlayerController* Controller, FString& Reason);
+    bool AdmitRoomMember(ALDPlayerController* Controller, FString& Reason, bool bFromRoomTravel = false);
+    bool BeginPracticeTravel(bool bEntering, FString& Detail);
+    bool bPracticeRoomSelected = false;
+    bool bRoomTravelPending = false;
     TMap<TWeakObjectPtr<ALDPlayerController>,FTimerHandle> PendingReconnects;
     bool AdvanceRoster(FString& Reason, bool bClearReady = true);
     void PublishLobby();

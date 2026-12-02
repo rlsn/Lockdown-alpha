@@ -1,4 +1,5 @@
 #include "Framework/LDDemoEntry.h"
+#include "Framework/LDVFXTestGameMode.h"
 #include "Core/LDLog.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentText.h"
@@ -129,6 +130,12 @@ bool LDDemoEntry::ReusesApprovedContent(bool bEditorProcess, const FLDDemoConten
     return !bEditorProcess && Verified && Verified->Get().Identity.Root == ExpectedRoot;
 }
 
+UClass* LDDemoEntry::ExpectedGameMode(const UWorld* World)
+{
+    return World && UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) == VFXTestMap
+        ? ALDVFXTestGameMode::StaticClass() : ALDGameMode::StaticClass();
+}
+
 bool LDDemoEntry::IsWorldMap(const UWorld* World)
 {
     if (!World) { return false; }
@@ -141,7 +148,8 @@ bool LDDemoEntry::IsWorldMap(const UWorld* World)
     {
         Asked = World;
         AskedPackage = Package;
-        bAnswer = UWorld::RemovePIEPrefix(Package.ToString()) == WorldMap;
+        const FString Name = UWorld::RemovePIEPrefix(Package.ToString());
+        bAnswer = Name == WorldMap || Name == VFXTestMap;
     }
     return bAnswer;
 }
@@ -158,9 +166,9 @@ bool LDDemoEntry::ValidateSelection(const FString& PackageName, const FString& O
         }
     }
     const FString CanonicalPackage = UWorld::RemovePIEPrefix(PackageName);
-    if (CanonicalPackage != FrontendMap && CanonicalPackage != WorldMap)
+    if (CanonicalPackage != FrontendMap && CanonicalPackage != WorldMap && CanonicalPackage != VFXTestMap)
     {
-        Error = TEXT("不支持的对局地图。唯一的对局世界是 L_Demo，旧地图已退役。");
+        Error = TEXT("不支持的地图。请从主菜单创建房间，再选择普通对局或特效测试。");
         return false;
     }
     if (CanonicalPackage == FrontendMap && UGameplayStatics::HasOption(Options, TEXT("listen")))

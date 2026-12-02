@@ -103,6 +103,7 @@ bool SameObservedPresentation(const FLDObservedUnitView& A, const FLDObservedUni
         && (A.EventCueAgePlusOneMs != 0) == (B.EventCueAgePlusOneMs != 0)
         && A.ContenderId == B.ContenderId && A.CreatureId == B.CreatureId && A.Level == B.Level
         && A.MilestoneTopMask == B.MilestoneTopMask
+        && A.DummyHitDamageP2 == B.DummyHitDamageP2
         && A.Health.CurrentP2 == B.Health.CurrentP2 && A.Health.MaxP2 == B.Health.MaxP2 && A.ShieldBar == B.ShieldBar
         && A.MomentumBar == B.MomentumBar && A.EmpowerReady == B.EmpowerReady
         && A.ActionComboStep == B.ActionComboStep
@@ -1428,7 +1429,7 @@ bool ALDVisionDirector::BeginMatch(const FLDMatchContext& InMatch, FString& Erro
     if (!Prepared.Build(*Registry->GetGeometry(), Registry->Revision(), SightRadius, Loaded->Get().Parameters.VisionRange, Error, GetWorld())) { return false; }
     int64 CampMembers = 0;
     FLDCampRoster CampRoster;
-    if (!LDCamp::BuildRoster(Loaded->Get(), *Registry->GetGeometry(), CampRoster, Error)) { return false; }
+    if (!Core->IsVFXTestMode() && !LDCamp::BuildRoster(Loaded->Get(), *Registry->GetGeometry(), CampRoster, Error)) { return false; }
     for (int32 Camp = 0; Camp < CampRoster.Camps.Num(); ++Camp) { CampMembers += CampRoster.SlotCount(Camp); }
     // The roaming dealer is independent of the authored camp roster.
     ++CampMembers;
@@ -1640,6 +1641,11 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
         {
             Unit.Kind = ELDObservedUnitKind::Contender;
             Unit.AuthorizedFieldMask = LDObservation::ContenderFields;
+            if (Unit.RecentHitId.IsValid() && State->LastDummyHitP2 > 0)
+            {
+                Unit.AuthorizedFieldMask |= LDObservation::DummyHitDamage;
+                Unit.DummyHitDamageP2 = State->LastDummyHitP2;
+            }
             // Combat writes the locked roster seat; validation refuses anything outside the eight seats.
             Unit.Presentation = Body->PresentationKey;
             Unit.ContenderId = Ref.Victim.EntityId;

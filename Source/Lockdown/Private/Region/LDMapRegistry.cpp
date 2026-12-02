@@ -6,6 +6,7 @@
 #include "Region/LDMapDefinition.h"
 #include "Art/LDStaticScene.h"
 #include "Framework/LDDemoEntry.h"
+#include "Framework/LDVFXTestGameMode.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Character/LDCharacter.h"
 #include "Components/CapsuleComponent.h"
@@ -318,7 +319,7 @@ bool ULDMapRegistry::ShouldCreateSubsystem(UObject* Outer) const
 {
     const auto* World = Cast<UWorld>(Outer);
     return Super::ShouldCreateSubsystem(Outer) && World && (!World->IsGameWorld()
-        || UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) == LDDemoEntry::WorldMap);
+        || LDDemoEntry::IsWorldMap(World));
 }
 
 void ULDMapRegistry::Initialize(FSubsystemCollectionBase& Collection)
@@ -332,7 +333,7 @@ void ULDMapRegistry::Initialize(FSubsystemCollectionBase& Collection)
 void ULDMapRegistry::OnWorldBeginPlay(UWorld& W)
 {
     Super::OnWorldBeginPlay(W);
-    if (UWorld::RemovePIEPrefix(W.GetOutermost()->GetName()) == LDDemoEntry::WorldMap)
+    if (LDDemoEntry::IsWorldMap(&W))
     {
         LDNativeGround::RetireLegacyCliffGuards(W);
         FString Error;
@@ -366,24 +367,26 @@ bool ULDMapRegistry::ContentCapsule(const FLDDemoContentSnapshot& Content, FColl
 
 bool ULDMapRegistry::Rebuild(FString& Error)
 {
-    Definition.Reset(); Content.Reset(); Geometry.Reset(); GroundComponent.Reset(); TerrainFloors.Reset(); Terrain = {};
+    Definition = nullptr; Content.Reset(); Geometry.Reset(); GroundComponent.Reset(); TerrainFloors.Reset(); Terrain = {};
     GroundState.Reset();
     WorldRevision = {}; Generation = 0; Bindings.Reset(); ServiceBindings.Reset();
     if (!GetWorld() || (GetWorld()->IsGameWorld()
-        && UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName()) != LDDemoEntry::WorldMap))
+        && !LDDemoEntry::IsWorldMap(GetWorld())))
     {
         Error = TEXT("Map registry is available only for the Demo world or editor asset validation.");
         return false;
     }
+    const bool bTestField = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName()) == LDDemoEntry::VFXTestMap;
     LDSceneTags::ApplyRuntimePolicy(*GetWorld());
     int32 AnchorCount = 0;
-    const ULDMapDefinition* CandidateDefinition = nullptr;
+    ULDMapDefinition* CandidateDefinition = nullptr;
     TArray<UPrimitiveComponent*> AllSupport;
-    TArray<const APlayerStart*> Starts;
+    TArray<APlayerStart*> Starts;
+    if (bTestField && !ALDVFXTestGameMode::CollectStarts(GetWorld(), Starts, Error)) { return false; }
     for (TActorIterator<AActor> It(GetWorld()); It; ++It)
     {
         if (const auto* Anchor = Cast<ALDMapAnchor>(*It)) { ++AnchorCount; CandidateDefinition = Anchor->Definition; }
-        if (const auto* Start = Cast<APlayerStart>(*It); Start && !Start->IsEditorOnly()) { Starts.Add(Start); }
+        if (auto* Start = Cast<APlayerStart>(*It); !bTestField && Start && !Start->IsEditorOnly()) { Starts.Add(Start); }
         if (*It == GetWorld()->GetDefaultBrush()) { continue; }
         TInlineComponentArray<UPrimitiveComponent*> Parts(*It);
         for (auto* Part : Parts)
@@ -396,7 +399,12 @@ bool ULDMapRegistry::Rebuild(FString& Error)
     }
     TSharedPtr<const FLDDemoContentSnapshot> CandidateContent;
     TSharedPtr<const FLDDemoWorldGeometry> CandidateGeometry;
-    if (AnchorCount != 1 || !CandidateDefinition || AllSupport.IsEmpty()
+    if (bTestField)
+    {
+        const FString Path = FString(LDDemoEntry::WorldDefinition) + TEXT(".DA_DemoWorld");
+        CandidateDefinition = LoadObject<ULDMapDefinition>(nullptr, *Path);
+    }
+    if ((!bTestField && AnchorCount != 1) || !CandidateDefinition || AllSupport.IsEmpty()
         || CandidateDefinition->GetPathName() != FString(LDDemoEntry::WorldDefinition) + TEXT(".DA_DemoWorld")
         || Starts.IsEmpty())
     {
@@ -406,7 +414,19 @@ bool ULDMapRegistry::Rebuild(FString& Error)
     if (!LDDemoEntry::LoadRuntimeContent(CandidateContent, Error)
         || !CandidateDefinition->Read(*CandidateContent, CandidateGeometry, Error)) { return false; }
     auto Current = MakeShared<FLDDemoWorldGeometry>();
-    if (!LDStaticScene::ProjectRuntimeGeometry(*GetWorld(), *CandidateGeometry, *Current, Error)) { return false; }
+    if (bTestField)
+    {
+        // Retain approved movement and vision parameters; all spatial data comes from this level.
+        *Current = *CandidateGeometry;
+        Current->MapId = LDDemoEntry::VFXTestWorldId;
+        Current->bSceneLayout = true;
+        Current->Plateaus.Reset();
+        Current->Ramps.Reset();
+        Current->Blockers.Reset();
+        Current->Anchors.Reset();
+        if (Current->Surfaces.Num() != 1) { Error = TEXT("VFX field requires a single native support surface."); return false; }
+    }
+    else if (!LDStaticScene::ProjectRuntimeGeometry(*GetWorld(), *CandidateGeometry, *Current, Error)) { return false; }
     CandidateGeometry = Current;
     LDDemoWorld::FTerrain CandidateTerrain;
     if (!CandidateTerrain.Build(*CandidateGeometry, Error)) { return false; }
@@ -425,6 +445,39 @@ bool ULDMapRegistry::Rebuild(FString& Error)
             return false;
         }
         NativeBounds += Physics->GetBodyBounds();
+    }
+    if (bTestField)
+    {
+        const auto Point = [](const FVector& Position)
+        {
+            const auto Number = [](double Cm) { return FLDDemoRational{FMath::RoundToInt64(Cm * 1000.), 1000}; };
+            return FLDDemoWorldPoint{Number(Position.X), Number(Position.Y), Number(Position.Z)};
+        };
+        FLDDemoWorldSurface& Surface = Current->Surfaces[0];
+        Surface.MinCm = Point(NativeBounds.Min);
+        Surface.MaxCm = Point(NativeBounds.Max);
+        const FCollisionQueryParams Query = LDNativeGround::Query(*GetWorld());
+        for (const APlayerStart* Start : Starts)
+        {
+            const FVector P = Start->GetActorLocation();
+            FHitResult Hit;
+            if (!LDNativeGround::Trace(*GetWorld(), Hit, P + FVector(0, 0, CandidateGround->Step),
+                FVector(P.X, P.Y, NativeBounds.Min.Z - 1.), Query))
+            { Error = TEXT("No ground beneath VFX test start ") + Start->PlayerStartTag.ToString(); return false; }
+            FLDDemoWorldAnchor& Anchor = Current->Anchors.AddDefaulted_GetRef();
+            Anchor.Id = Start->PlayerStartTag.ToString();
+            Anchor.SurfaceId = Surface.Id;
+            Anchor.PositionCm = Point(Hit.ImpactPoint);
+            // The field life ledger uses a registered circle to account for damage and deaths. It never opens here.
+            if (Start->PlayerStartTag == TEXT("VFXPlayer"))
+            {
+                FLDDemoWorldAnchor Capture = Anchor;
+                Capture.Id = CandidateContent->Get().World.CaptureId;
+                Capture.Kind = ELDDemoWorldAnchorKind::Capture;
+                Current->Anchors.Add(MoveTemp(Capture));
+            }
+        }
+        Current->Anchors.Sort([](const FLDDemoWorldAnchor& A, const FLDDemoWorldAnchor& B) { return A.Id < B.Id; });
     }
     // Separate genuine walkable terrain/floor pieces from blockers, walls, trees and unreachable elevated rooftops.
     const FName PrimarySurfaceTag = !CandidateGeometry->Surfaces.IsEmpty() ? FName(*CandidateGeometry->Surfaces[0].Id) : NAME_None;
@@ -837,7 +890,7 @@ TSharedRef<FJsonObject> ULDMapRegistry::Report() const
     auto R=MakeShared<FJsonObject>(); R->SetNumberField(TEXT("generation"),Generation);
     R->SetNumberField(TEXT("site_count"),Bindings.Num()); R->SetNumberField(TEXT("service_seats"),ServiceBindings.Num());
     R->SetBoolField(TEXT("ready"), Enabled());
-    R->SetStringField(TEXT("payload_sha256"),Definition.IsValid()?Definition->Checksum:TEXT(""));
+    R->SetStringField(TEXT("payload_sha256"),Definition?Definition->Checksum:TEXT(""));
     R->SetStringField(TEXT("scope"),TEXT("Demo static world/ground bindings; no gameplay, observation or transaction authority"));
     TArray<TSharedPtr<FJsonValue>> Points,Services;
     for(const auto& B:Bindings)

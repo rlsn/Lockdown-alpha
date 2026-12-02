@@ -23,7 +23,8 @@ bool ALDCombatDirector::ApplyEnvironmentDamage(const FLDCombatBodyRef& Ref, int6
     { Error.Reset(); return true; }
 #endif
     const int64 Before=Body->Resources.HpP2;
-    Body->Resources.HpP2=AmountP2>=Before ? 0 : Before-AmountP2;
+    Body->Resources.HpP2=Body->HealthAfterHit(Before-FMath::Min(AmountP2,Before));
+    Body->LastDummyHitP2=Body->bInfiniteDummyHealth ? AmountP2 : 0;
     ++Body->Resources.Revision;
     const FGuid HitId=FGuid::NewGuid();
     Body->Cues.LastHitAtMs=Mode->GetAuthorityNowMs();

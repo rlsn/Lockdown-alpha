@@ -1,4 +1,5 @@
 #include "Framework/LDCaptureReducer.h"
+#include "Framework/LDVFXTestGameMode.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDGameMode.h"
@@ -652,6 +653,21 @@ bool FLDCaptureProtectionTest::RunTest(const FString& Parameters)
         Probe.Close(200, false, TEXT("Protected respawn"));
         Probe.ExpectSolo(A, 0, 500, TEXT("A protected body neither sprays nor interrupts"));
     };
+
+    FCaptureReducerProbe Range{*this};
+    TestTrue(TEXT("Range capture starts"), Range.Reducer.Begin(0, 500, 5000, CaptureCooldownMs, Range.Error));
+    Range.Add(CaptureJoined(FirstB, false), TEXT("Dummy joins outside"));
+    Range.Close(0, false, TEXT("Initial dummy life"));
+    Range.Add(CaptureFact(ELDCaptureEventKind::Died, FirstB, CaptureMs(10), ELDCommitPhase::DeathsAndRewards), TEXT("Dummy dies"));
+    Range.Close(10, false, TEXT("Dummy death committed"));
+    const int64 ReturnAt = 10 + ALDVFXTestGameMode::DummyRespawnWaitMs;
+    TestEqual(TEXT("Dummy return is due exactly three seconds after death"), ReturnAt, int64(3010));
+    FLDCaptureEvent Returned = CaptureFact(ELDCaptureEventKind::Respawned, SecondB, CaptureMs(ReturnAt), ELDCommitPhase::RespawnsAndWorld, true);
+    TestFalse(TEXT("A competitive respawn still requires protection"), Range.Reducer.Enqueue(Returned, Range.Error));
+    Returned.bUnprotectedTestRespawn = true;
+    Range.Add(Returned, TEXT("A range dummy can respawn without a protection window"));
+    Range.Close(ReturnAt, false, TEXT("Unprotected respawn committed"));
+    Range.ExpectSolo(B, ReturnAt, ReturnAt + 500, TEXT("The live dummy is eligible immediately on respawn"));
 
     FCaptureReducerProbe AtDue{*this};
     Prepare(AtDue, 500);

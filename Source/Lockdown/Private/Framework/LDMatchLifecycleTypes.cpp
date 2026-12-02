@@ -83,12 +83,12 @@ ELDClockProjectionResult LDMatchLifecycle::AcceptClockView(const FLDDemoClockVie
     return ELDClockProjectionResult::Accepted;
 }
 
-ELDLobbyProjectionResult LDMatchLifecycle::AcceptLobbyView(const FLDLobbyView& Candidate, FLDLobbyView& Latest, FString& Error)
+ELDLobbyProjectionResult LDMatchLifecycle::AcceptLobbyView(const FLDLobbyView& Candidate, FLDLobbyView& Latest, FString& Error, bool bVFXTest)
 {
     Error.Reset();
     if (!Candidate.Generation || !Candidate.PublicRevision || !Candidate.RosterRevision
-        || !LDMatchLifecycle::IsKnownPhase(Candidate.Phase) || Candidate.Members.Num() > MaxContenders
-        || Candidate.AICount > MaxOpponents || Candidate.StartBlocker.Len() > 512
+        || !LDMatchLifecycle::IsKnownPhase(Candidate.Phase) || Candidate.Members.Num() > RosterLimit(bVFXTest)
+        || Candidate.AICount > (bVFXTest ? VFXDummyCount : MaxOpponents) || Candidate.StartBlocker.Len() > 512
         || (Candidate.PreviousResultId.IsValid() && Candidate.Phase != ELDMatchPhase::Lobby))
     {
         Error = TEXT("Invalid Lobby publication header.");
@@ -117,7 +117,7 @@ ELDLobbyProjectionResult LDMatchLifecycle::AcceptLobbyView(const FLDLobbyView& C
         Hosts += Member.Host ? 1 : 0;
     }
     const bool Closing = Candidate.Phase == ELDMatchPhase::Closing || Candidate.Phase == ELDMatchPhase::Faulted;
-    if (Humans > MaxContenders || AI != Candidate.AICount || Hosts > 1 || (!Closing && Humans > 0 && Hosts != 1)
+    if (Humans > (bVFXTest ? VFXMaxPlayers : MaxContenders) || AI != Candidate.AICount || Hosts > 1 || (!Closing && Humans > 0 && Hosts != 1)
         || (Candidate.CanStart && (Candidate.Phase != ELDMatchPhase::Lobby || !Humans || !AllHumansReady
             || Hosts != 1 || !Candidate.StartBlocker.IsEmpty())))
     {

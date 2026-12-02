@@ -271,7 +271,7 @@ bool ValidResultReport(const FLDResultRow& Row)
 }
 }
 
-bool LDCapture::ValidateResultView(const FLDResultView& View, FString& Error)
+bool LDCapture::ValidateResultView(const FLDResultView& View, FString& Error, bool bVFXTest)
 {
     if (!View.Generation || !View.ResultId.IsValid() || !View.ResultSerial
         || View.Reason == ELDMatchEndReason::None || uint8(View.Reason) > uint8(ELDMatchEndReason::NoChampion)
@@ -280,7 +280,7 @@ bool LDCapture::ValidateResultView(const FLDResultView& View, FString& Error)
     { return FailCaptureView(Error, TEXT("Invalid result identity, reason or winner.")); }
     if (View.StartedAtMs < 0 || View.EndedAtMs < View.StartedAtMs || View.DurationMs != View.EndedAtMs - View.StartedAtMs)
     { return FailCaptureView(Error, TEXT("Invalid result duration.")); }
-    if (View.Rows.IsEmpty() || View.Rows.Num() > CaptureResultRowsMax)
+    if (View.Rows.IsEmpty() || View.Rows.Num() > LDMatchLifecycle::RosterLimit(bVFXTest))
     { return FailCaptureView(Error, TEXT("Result rows must cover the locked roster.")); }
     TSet<FGuid> Ids;
     int32 Humans = 0;
@@ -304,8 +304,8 @@ bool LDCapture::ValidateResultView(const FLDResultView& View, FString& Error)
             WinnerListed = true;
         }
     }
-    if (!WinnerListed || Humans < 1 || Humans > LDMatchLifecycle::MaxContenders
-        || View.Rows.Num() - Humans > LDMatchLifecycle::MaxOpponents)
+    if (!WinnerListed || Humans < 1 || Humans > (bVFXTest ? LDMatchLifecycle::VFXMaxPlayers : LDMatchLifecycle::MaxContenders)
+        || View.Rows.Num() - Humans > (bVFXTest ? LDMatchLifecycle::VFXDummyCount : LDMatchLifecycle::MaxOpponents))
     { return FailCaptureView(Error, TEXT("Result winner or roster composition is inconsistent.")); }
     Error.Reset();
     return true;
@@ -322,7 +322,7 @@ const FLDResultRow* LDCapture::PreviousLobbyResult(const FLDResultView& Result, 
     return Result.Rows.FindByPredicate([&](const FLDResultRow& Row) { return Row.ContenderId == Id && Row.Kind == Member.Kind; });
 }
 
-bool LDCapture::ValidateKillFeed(const FLDKillFeedView& View, FString& Error)
+bool LDCapture::ValidateKillFeed(const FLDKillFeedView& View, FString& Error, bool bVFXTest)
 {
     if (!View.Generation || View.Notices.Num() > MaxKillNotices)
     { return FailCaptureView(Error, TEXT("Invalid kill feed header.")); }
@@ -334,7 +334,7 @@ bool LDCapture::ValidateKillFeed(const FLDKillFeedView& View, FString& Error)
             || (Notice.Cause == ELDKillCause::Contender) != Notice.Killer.IsValid() || Notice.Killer == Notice.Victim
             || (Notice.Cause != ELDKillCause::Contender && !Notice.Assisters.IsEmpty())
             || Notice.CreatureName.Len()>80
-            || Notice.Assisters.Num() > CaptureResultRowsMax - 2)
+            || Notice.Assisters.Num() > LDMatchLifecycle::RosterLimit(bVFXTest) - 2)
         { return FailCaptureView(Error, TEXT("Invalid kill notice.")); }
         for (int32 Index = 0; Index < Notice.Assisters.Num(); ++Index)
         {
@@ -345,7 +345,7 @@ bool LDCapture::ValidateKillFeed(const FLDKillFeedView& View, FString& Error)
         }
         Previous = Notice.Serial;
     }
-    if (View.Scores.Num() > MaxScoreRows) { return FailCaptureView(Error, TEXT("Too many scoreboard rows.")); }
+    if (View.Scores.Num() > LDMatchLifecycle::RosterLimit(bVFXTest)) { return FailCaptureView(Error, TEXT("Too many scoreboard rows.")); }
     for (int32 Index = 0; Index < View.Scores.Num(); ++Index)
     {
         const FGuid& Id = View.Scores[Index].ContenderId;
@@ -373,9 +373,9 @@ ELDLobbyProjectionResult LDCapture::AcceptPublicMatchView(const FLDPublicMatchVi
     return ELDLobbyProjectionResult::Accepted;
 }
 
-ELDLobbyProjectionResult LDCapture::AcceptResultView(const FLDResultView& Candidate, FLDResultView& Latest, FString& Error)
+ELDLobbyProjectionResult LDCapture::AcceptResultView(const FLDResultView& Candidate, FLDResultView& Latest, FString& Error, bool bVFXTest)
 {
-    if (!ValidateResultView(Candidate, Error)) { return ELDLobbyProjectionResult::Malformed; }
+    if (!ValidateResultView(Candidate, Error, bVFXTest)) { return ELDLobbyProjectionResult::Malformed; }
     if (Candidate.Generation < Latest.Generation
         || (Candidate.Generation == Latest.Generation && Candidate.ResultSerial <= Latest.ResultSerial))
     {
@@ -386,9 +386,9 @@ ELDLobbyProjectionResult LDCapture::AcceptResultView(const FLDResultView& Candid
     return ELDLobbyProjectionResult::Accepted;
 }
 
-ELDLobbyProjectionResult LDCapture::AcceptKillFeed(const FLDKillFeedView& Candidate, FLDKillFeedView& Latest, FString& Error)
+ELDLobbyProjectionResult LDCapture::AcceptKillFeed(const FLDKillFeedView& Candidate, FLDKillFeedView& Latest, FString& Error, bool bVFXTest)
 {
-    if (!ValidateKillFeed(Candidate, Error)) { return ELDLobbyProjectionResult::Malformed; }
+    if (!ValidateKillFeed(Candidate, Error, bVFXTest)) { return ELDLobbyProjectionResult::Malformed; }
     const uint64 CandidateLast = Candidate.Notices.IsEmpty() ? 0 : Candidate.Notices.Last().Serial;
     const uint64 LatestLast = Latest.Notices.IsEmpty() ? 0 : Latest.Notices.Last().Serial;
     if (Candidate.Generation < Latest.Generation

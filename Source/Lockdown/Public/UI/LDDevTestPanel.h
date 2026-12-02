@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "UI/LDWidgets.h"
+#include "Components/ComboBoxString.h"
 #include "Development/LDDevTestProtocol.h"
 #include "LDDevTestPanel.generated.h"
 class UBorder;
@@ -25,9 +26,17 @@ namespace LDDevPanel
     LOCKDOWN_API FString ResultLine(const FLDDevTestResult& Result);
 }
 
-// 测试模式 panel (#78): a normal main panel shown only in a DEV test session. It formats the own projections and the
-// approved catalog and sends DEV test commands through the controller's single owning-connection entry; the server
-// admits, validates and commits each one exactly like the console commands. Match-wide actions show only to the Host.
+// Use the combo's native Slate text for its selected value and popup rows.
+UCLASS()
+class ULDDevTestPicker : public UComboBoxString
+{
+    GENERATED_BODY()
+protected:
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+};
+
+// The VFX field exposes practice controls to each player. Opted-in development rooms show the full developer panel.
+// The server validates commands on the owning connection. Only the room host sees room-wide controls.
 UCLASS()
 class LOCKDOWN_API ULDDevTestPanel : public ULDPanel
 {
@@ -56,7 +65,18 @@ protected:
 private:
     UPROPERTY() TObjectPtr<UBorder> MainPanel;
     UPROPERTY() TObjectPtr<UTextBlock> StatusText;
+    UPROPERTY() TObjectPtr<UTextBlock> NoCooldownLabel;
     UPROPERTY() TObjectPtr<UTextBlock> FeedbackLine;
+    UPROPERTY() TObjectPtr<UVerticalBox> VFXSection;
+    UPROPERTY() TObjectPtr<UVerticalBox> DeveloperSection;
+    UPROPERTY() TObjectPtr<UWidget> DummyHealthButton;
+    UPROPERTY() TObjectPtr<UWidget> ReturnFromPracticeButton;
+    UPROPERTY() TObjectPtr<UTextBlock> DummyHealthState;
+    UPROPERTY() TObjectPtr<UComboBoxString> SkillPicker;
+    UPROPERTY() TObjectPtr<UComboBoxString> CardPicker;
+    void BuildVFXCatalog(const FLDDemoContentDefinitions& Content);
+    TArray<TPair<uint8,FName>> SkillOptions;
+    TArray<FName> CardOptions;
     UPROPERTY() TObjectPtr<UEditableTextBox> XPBox;
     UPROPERTY() TObjectPtr<UEditableTextBox> MomentumBox;
     UPROPERTY() TArray<TObjectPtr<UEditableTextBox>> StatBoxes;

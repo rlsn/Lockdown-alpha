@@ -13,6 +13,7 @@
 #include "Evaluation/LDEvaluationSeeds.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
+#include "Framework/LDVFXTestGameMode.h"
 #include "Framework/LDPlayerController.h"
 #include "Serialization/MemoryWriter.h"
 #include "World/LDCampDirector.h"
@@ -135,7 +136,6 @@ bool GrowthIsFault(uint16 Reason)
 bool ALDGrowthDirector::ReadDevRequestCursor(const FGuid& ContenderId,uint64& Next,uint64& Pending,FString& Error) const
 {
     Next=1;Pending=0;
-#if WITH_DEV_AUTOMATION_TESTS
     if(const FDevTestRecord* Record=DevTests.Find(ContenderId))
     {
         if(Record->Stream.GetFinalizedThrough()==MAX_uint64)
@@ -143,7 +143,6 @@ bool ALDGrowthDirector::ReadDevRequestCursor(const FGuid& ContenderId,uint64& Ne
         Next=Record->Stream.GetFinalizedThrough()+1;
         Pending=Record->Stream.PendingRequestId();
     }
-#endif
     Error.Reset();return true;
 }
 
@@ -221,6 +220,7 @@ bool ALDGrowthDirector::BeginMatch(ALDGameMode& InMode, const FLDMatchContext& I
     ResolvedLifeThrough.Reset();
     RecentRewards.Reset();
     PaidEvents.Reset();
+    DevTests.Reset();
 #if WITH_DEV_AUTOMATION_TESTS
     DevGrants.Reset();
     if (LDDevGrowthFixture::IsSwitchPresent())
@@ -685,6 +685,13 @@ bool ALDGrowthDirector::ProcessTransactions(const FLDGameplayWritePermit& Permit
         Error = TEXT("Growth transactions require the current Transactions permit.");
         return false;
     }
+    // The ordinary slot grant installs the new sources in Combat after each first body exists.
+    // The test field has no rest milestones, so make all catalog slots available here.
+    if (M->IsA<ALDVFXTestGameMode>()
+        && !M->Development->OpenRestSlots(uint8(Content->Get().Progression.ActiveSlots - 1), Permit, Error))
+    {
+        return false;
+    }
 #if WITH_DEV_AUTOMATION_TESTS
     if (!CommitDevGrants(Permit, Error))
     {
@@ -693,7 +700,6 @@ bool ALDGrowthDirector::ProcessTransactions(const FLDGameplayWritePermit& Permit
 #endif
     TArray<FLDPendingGrowthIntent> Pending;
     M->Development->CollectPending(Pending);
-#if WITH_DEV_AUTOMATION_TESTS
     for (const TPair<FGuid, FDevTestRecord>& Entry : DevTests)
     {
         if (const auto* DevPending = Entry.Value.Stream.GetPending())
@@ -704,7 +710,6 @@ bool ALDGrowthDirector::ProcessTransactions(const FLDGameplayWritePermit& Permit
             Intent.Arrival = DevPending->Arrival;
         }
     }
-#endif
     Pending.Sort([](const FLDPendingGrowthIntent& A, const FLDPendingGrowthIntent& B) { return A.Arrival < B.Arrival; });
     for (const FLDPendingGrowthIntent& Intent : Pending)
     {
@@ -717,14 +722,12 @@ bool ALDGrowthDirector::ProcessTransactions(const FLDGameplayWritePermit& Permit
                 return false;
             }
             break;
-#if WITH_DEV_AUTOMATION_TESTS
         case FLDPendingGrowthIntent::EKind::DevTest:
             if (!CommitPendingDevTest(Intent.Contender, Permit, Error))
             {
                 return false;
             }
             break;
-#endif
         }
     }
     return true;
@@ -768,14 +771,12 @@ bool ALDGrowthDirector::PublishGrowth(const FLDAuthorityBoundary& Boundary, FStr
         ++Revision;
         TArray<FLDBuildReceipt> BuildReceipts;
         M->Development->TakeFinalReceipts(Id, BuildReceipts);
-#if WITH_DEV_AUTOMATION_TESTS
         TArray<FLDDevTestReceipt> DevReceipts;
         if (FDevTestRecord* DevRecord = DevTests.Find(Id))
         {
             DevReceipts = MoveTemp(DevRecord->Unpublished);
             DevRecord->Unpublished.Reset();
         }
-#endif
         ALDPlayerController* const* OwnerController = Owners.Find(Id);
         if (!OwnerController)
         {
@@ -783,7 +784,6 @@ bool ALDGrowthDirector::PublishGrowth(const FLDAuthorityBoundary& Boundary, FStr
             continue;
         }
         M->SyncOwner(*OwnerController);
-#if WITH_DEV_AUTOMATION_TESTS
         // Final DEV receipts follow the owner refresh like the build receipts below.
         for (const FLDDevTestReceipt& DevReceipt : DevReceipts)
         {
@@ -797,7 +797,6 @@ bool ALDGrowthDirector::PublishGrowth(const FLDAuthorityBoundary& Boundary, FStr
             Result.Receipt = DevReceipt;
             (*OwnerController)->ClientDevTestResult(Result);
         }
-#endif
         for (const FLDBuildReceipt& Build : BuildReceipts)
         {
             FLDBuildReceiptQueryResult Result;
@@ -1017,12 +1016,29 @@ bool ALDGrowthDirector::CommitDevGrants(const FLDGameplayWritePermit& Permit, FS
     return true;
 }
 
+#endif
+
 FLDDevTestResult ALDGrowthDirector::QueueDevTest(const FGuid& ContenderId, const FLDDevTestCommand& Command, bool bHostConnection)
 {
-    FString Error;
-    if (!LDDevGrowthFixture::Admit(GetWorld(), Error))
+    const ALDGameMode* GameMode = Mode();
+    if (GameMode && GameMode->IsVFXTestMode())
     {
-        return LDDevTest::Refused(Command, ELDGrowthReason::NotAuthority, Error);
+        if (!LDDevTest::IsPracticeOp(Command.Op))
+        {
+            return LDDevTest::Refused(Command, ELDGrowthReason::NotAuthority, TEXT("该命令不适用于特效测试场。"));
+        }
+    }
+    else
+    {
+#if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
+        FString Error;
+        if (!LDDevGrowthFixture::Admit(GetWorld(), Error))
+        {
+            return LDDevTest::Refused(Command, ELDGrowthReason::NotAuthority, Error);
+        }
+#else
+        return LDDevTest::Refused(Command, ELDGrowthReason::NotAuthority, TEXT("该对局未开放测试功能。"));
+#endif
     }
     return AdmitDevTest(ContenderId, Command, bHostConnection);
 }
@@ -1039,7 +1055,7 @@ FLDDevTestResult ALDGrowthDirector::AdmitDevTest(const FGuid& ContenderId, const
     if (LDDevTest::IsMatchWide(Command.Op) && !bHostConnection)
     {
         return LDDevTest::Refused(Command, ELDGrowthReason::NotAuthority,
-            TEXT("Camp refreshes and an early capture opening change the match for everyone; only the Listen Host may send them."));
+            TEXT("Only the room host may change match-wide settings."));
     }
     ALDGameMode* M = Mode();
     if (!M || !M->Development || !Content)
@@ -1144,6 +1160,7 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
     {
         switch (Command.Op)
         {
+#if WITH_DEV_AUTOMATION_TESTS
         case ELDDevTestOp::GrantExperience:
         {
             FLDRewardReceipt Reward;
@@ -1189,17 +1206,36 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
                 Reason = ELDGrowthReason::DataInvalid;
             }
             break;
+#endif
+        case ELDDevTestOp::SetNoCooldown:
+            if (!M->Combat->SetUnlimitedSkills(ContenderId, Command.Amount == 1, Permit, Detail)) { Reason = ELDGrowthReason::DataInvalid; }
+            break;
+        case ELDDevTestOp::GrantTestPoints:
+            if (!M->IsA<ALDVFXTestGameMode>()) { Reason = ELDGrowthReason::NotAuthority; }
+            else if (!LDGrowthWire::IsBuildLifePhase(Life.Phase)) { Reason = ELDGrowthReason::LifePhaseChanged; }
+            else { Reason = M->Development->GrantAwardPoints(ContenderId, Command.Amount, FGuid::NewGuid(), Permit); }
+            break;
+        case ELDDevTestOp::SetDummyInfiniteHealth:
+            if (ALDVFXTestGameMode* TestMode = Cast<ALDVFXTestGameMode>(M))
+            {
+                if (!TestMode->SetDummyInfiniteHealth(Command.Amount == 1, Permit, Detail)) { Reason = ELDGrowthReason::StaleContext; }
+            }
+            else { Reason = ELDGrowthReason::NotAuthority; }
+            break;
+#if WITH_DEV_AUTOMATION_TESTS
         case ELDDevTestOp::AllocatePoints:
             // Like a build command: Alive or Dead.
             Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)
                 ? M->Development->DevAllocatePoints(ContenderId, Definition, Command.Amount, Permit, Detail)
                 : ELDGrowthReason::LifePhaseChanged;
             break;
+#endif
         case ELDDevTestOp::GrantCard:
             Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)
                 ? M->Development->DevGrantCard(ContenderId, Definition, Command.Amount, Permit, Detail)
                 : ELDGrowthReason::LifePhaseChanged;
             break;
+#if WITH_DEV_AUTOMATION_TESTS
         case ELDDevTestOp::ResetToMatchStart:
             // Like a build command: Alive or Dead; before the first life there is nothing to reset in Combat.
             Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)
@@ -1310,6 +1346,7 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
             Reason = M->Combat->DevSetAttribute(ContenderId, Command.Op == ELDDevTestOp::ClearAttributes,
                 ELDDemoBonusStat(Command.Stat), Command.Amount, Permit, Detail);
             break;
+#endif
         default:
             Reason = ELDGrowthReason::InvalidRequest;
             break;
@@ -1332,6 +1369,7 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
     return true;
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
 ELDGrowthReason ALDGrowthDirector::CommitDevReset(const FGuid& ContenderId, const FLDGameplayWritePermit& Permit, FString& Detail)
 {
     ALDGameMode* M = Mode();

@@ -373,6 +373,11 @@ LDHUD::FTimelineView LDHUD::TimelineBanner(const FLDPublicMatchView& Public,cons
     {
     case ELDMatchStage::Field:
     {
+        if(Timeline.FieldEndT<0)
+        {
+            View.Headline=LDTerms::VFXTestField;
+            return View;
+        }
         const FString Left=bClock?Clock(Timeline.FieldEndT-LDMatchTimeline::FieldNowFromView(Timeline,NowMs)):FString(TEXT("同步中"));
         View.Headline=LDTerms::FieldSegmentLine(int32(Timeline.FieldSegment)+1,int32(FLDTimelineParameters::TimedSegments),Left);
         if(Timeline.bCountdownPaused){View.Headline+=TEXT(" · 计时已暂停");}
@@ -3908,8 +3913,9 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     const FCraftDescription Craft=CraftDescription(*Content,*Ability,CraftStats,
         Build?InstalledBuildCards(*Build,Input.DefinitionId,Content):TArray<FName>(),Build&&IsNonAttack(*Build,Input.DefinitionId),
         Build?InstalledBuildElements(*Build,Input.DefinitionId,Content):TArray<ELDDemoElement>());
-    const int64 CooldownMs=Input.NextCooldownMs>0?Input.NextCooldownMs:Craft.Numbers.CooldownMs;
-    const int64 CostP2=Input.MomentumCostP2>0?Input.MomentumCostP2:Craft.Numbers.MomentumCostP2;
+    const bool bUnlimited=OwnCombat && OwnCombat->bUnlimitedSkills;
+    const int64 CooldownMs=bUnlimited || Input.NextCooldownMs>0 ? Input.NextCooldownMs : Craft.Numbers.CooldownMs;
+    const int64 CostP2=bUnlimited || Input.MomentumCostP2>0 ? Input.MomentumCostP2 : Craft.Numbers.MomentumCostP2;
     FString Head=View.Key.IsEmpty()?FString::Printf(TEXT("%s · %s"),*View.Kind,*View.State)
         :FString::Printf(TEXT("%s [%s] · %s"),*View.Kind,*View.Key,*View.State);
     Head+=FString::Printf(TEXT(" · 冷却 %.1f秒"),double(CooldownMs)/1000.);
@@ -3931,9 +3937,10 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
 
 TArray<LDHUD::FTacticalScoreRow> LDHUD::BuildTacticalScoreboard(const FLDPublicMatchView& Public,const FLDKillFeedView& Feed,
     const FLDLobbyView& Lobby,const FGuid& Self,const TMap<FGuid,FTacticalSighting>& Sightings,
-    const FLDProgressionView* OwnProgression,const FLDDemoContentDefinitions* Content,bool bClock,int64 NowMs)
+    const FLDProgressionView* OwnProgression,const FLDDemoContentDefinitions* Content,bool bClock,int64 NowMs,bool bVFXTest)
 {
     TArray<FTacticalScoreRow> Out;
+    const int32 MaxSeats=LDMatchLifecycle::RosterLimit(bVFXTest);
     if(Public.Generation==0){return Out;}
     const TArray<FScoreLine> BaseScores=Scoreboard(Feed,Public.Generation,Lobby,Self);
     const int64 GuardTargetMs=Public.Showdown.bStarted&&Public.Showdown.GuardMs>0
@@ -3951,7 +3958,7 @@ TArray<LDHUD::FTacticalScoreRow> LDHUD::BuildTacticalScoreboard(const FLDPublicM
             ||(Public.Leader.RunnerUp.IsValid()&&Public.Leader.RunnerUp==ContenderId);
 
         const FTacticalSighting* Seen=Sightings.Find(ContenderId);
-        Row.Presentation=Seen?Seen->Presentation:DefaultSeat;
+        Row.Presentation=Seen&&DefaultSeat<LDMatchLifecycle::MaxContenders?Seen->Presentation:DefaultSeat;
         if(Row.bSelf&&OwnProgression&&OwnProgression->bValid&&OwnProgression->Level>0)
         {
             Row.LevelText=FString::Printf(TEXT("Lv.%u"),uint32(OwnProgression->Level));
@@ -4013,23 +4020,23 @@ TArray<LDHUD::FTacticalScoreRow> LDHUD::BuildTacticalScoreboard(const FLDPublicM
 
     if(!BaseScores.IsEmpty())
     {
-        for(int32 Idx=0;Idx<BaseScores.Num();++Idx)
+        for(int32 Idx=0;Idx<BaseScores.Num()&&Idx<MaxSeats;++Idx)
         {
-            uint8 Seat=uint8(Idx%LDMatchLifecycle::MaxContenders);
-            for(int32 M=0;M<Lobby.Members.Num();++M)
+            uint8 Seat=uint8(Idx);
+            for(int32 M=0;M<Lobby.Members.Num()&&M<MaxSeats;++M)
             {
-                if(Lobby.Members[M].ContenderId==BaseScores[Idx].ContenderId){Seat=uint8(M%LDMatchLifecycle::MaxContenders);break;}
+                if(Lobby.Members[M].ContenderId==BaseScores[Idx].ContenderId){Seat=uint8(M);break;}
             }
             BuildRow(BaseScores[Idx].ContenderId,BaseScores[Idx].Name,BaseScores[Idx].Kills,BaseScores[Idx].Deaths,BaseScores[Idx].Assists,Seat);
         }
     }
     else
     {
-        for(int32 M=0;M<Lobby.Members.Num()&&Out.Num()<LDMatchLifecycle::MaxContenders;++M)
+        for(int32 M=0;M<Lobby.Members.Num()&&M<MaxSeats;++M)
         {
             const FLDLobbyMember& Mem=Lobby.Members[M];
             if(!Mem.ContenderId.IsValid()||Mem.Name.IsEmpty()){continue;}
-            BuildRow(Mem.ContenderId,RosterName(Lobby,Mem.ContenderId),0,0,0,uint8(M%LDMatchLifecycle::MaxContenders));
+            BuildRow(Mem.ContenderId,RosterName(Lobby,Mem.ContenderId),0,0,0,uint8(M));
         }
     }
     return Out;
@@ -4086,6 +4093,11 @@ LDHUD::FScoreBugView LDHUD::ScoreBug(const FLDPublicMatchView& Public,bool bCloc
         break;
     case ELDMatchStage::Field:
         View.bKnown=true;
+        if(Timeline.FieldEndT<0)
+        {
+            View.Label=LDTerms::VFXTestField;
+            return View;
+        }
         View.Beat=FMath::Clamp(int32(Timeline.FieldSegment)*2+1,1,ScoreBugBeats-3);
         View.Label=FString::Printf(TEXT("野外 %d/%d"),int32(Timeline.FieldSegment)+1,Segments);
         if(bClock){RemainingMs=Timeline.FieldEndT-LDMatchTimeline::FieldNowFromView(Timeline,NowMs);}
@@ -4102,10 +4114,11 @@ LDHUD::FScoreBugView LDHUD::ScoreBug(const FLDPublicMatchView& Public,bool bCloc
     return View;
 }
 TArray<LDHUD::FSeatPlateView> LDHUD::SeatPlates(const FLDLobbyView& Lobby,const FLDPublicMatchView& Public,const FLDKillFeedView& Kills,
-    const FGuid& Self,bool bClock,int64 NowMs)
+    const FGuid& Self,bool bClock,int64 NowMs,bool bVFXTest)
 {
     TArray<FSeatPlateView> Out;
-    for(int32 Seat=0;Seat<Lobby.Members.Num()&&Out.Num()<LDMatchLifecycle::MaxContenders;++Seat)
+    const int32 SeatCount=FMath::Min(Lobby.Members.Num(),LDMatchLifecycle::RosterLimit(bVFXTest));
+    for(int32 Seat=0;Seat<SeatCount;++Seat)
     {
         const FLDLobbyMember& Member=Lobby.Members[Seat];
         if(!Member.ContenderId.IsValid()){continue;}

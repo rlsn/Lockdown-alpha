@@ -398,12 +398,16 @@ struct FLDBodyCombatState
     // none. A suspended body (frozen world during a rest) takes and deals nothing.
     FGuid IsolationGroup;
     bool bSuspended=false;
+    bool bInfiniteDummyHealth=false;
+    // Damage past the shield for this body's most recent visible hit while its HP was held full.
+    int64 LastDummyHitP2=0;
     struct FResources
     {
         // Momentum lives here beside HP and the shield; its maximum is the fixed MOMENTUM.Max.
         int64 HpP2=0,MaxHpP2=0,MomentumP2=0,ShieldP2=0;
         uint64 Revision=0;
     } Resources;
+    int64 HealthAfterHit(int64 RemainingHpP2) const { return bInfiniteDummyHealth ? Resources.MaxHpP2 : RemainingHpP2; }
     FLDBasicTiming BasicTiming;
     // Effective attributes: BuildProjection plus the temporary terms below (LDAttributeProjection::ApplyTemporary).
     FLDAttributeProjection AttributeProjection;
@@ -657,6 +661,7 @@ struct FLDCombatEntityRecord
     FLDExpectedBuildVersions Installed;
     FLDAttributeProjection Projection;
     TArray<FLDCombatTrack> Tracks;
+    bool bUnlimitedSkills=false;
     uint64 SourceRevision=1;
     int64 NextAttackAtMs=0;
     uint64 DirectHighWater=0;
@@ -1163,6 +1168,9 @@ public:
     ALDCombatDirector();
     virtual void Tick(float Delta) override;
     const FLDBodyCombatState* StateFor(const ALDCharacter* Body) const;
+    bool SetUnlimitedSkills(const FGuid& Contender, bool bEnabled, const FLDGameplayWritePermit& Permit, FString& Detail);
+    static int32 ResetSkillTracks(TArray<FLDCombatTrack>& Tracks, int64 NowMs);
+    bool SetTestDummyHealth(bool bEnabled, const FLDGameplayWritePermit& Permit, FString& Detail);
     // Authority footpoint: capsule centre minus scaled half-height (same as Vision).
     static FVector FootOf(const ALDCharacter& Body);
     // D26 (#79): the current foot of every registered living contender body (no pending death), for the airdrop pickup.
@@ -1306,7 +1314,6 @@ public:
     // SetMomentum's pool part: false (nothing changed) when Points is outside 0..MaxP2/100; otherwise momentum becomes
     // Points whole points, and a change advances the revision once and clears the sub-P2 remainder. OutChanged says which.
     static bool DevSetMomentumPool(FLDBodyCombatState::FResources& Pool, int64& MicroP2, int64 Points, int64 MaxP2, bool& OutChanged);
-    static int32 DevResetTracks(TArray<FLDCombatTrack>& Tracks, int64 NowMs);
     // The DEV test layer of the installed build (FLDBuildProjectionInput::DevBonuses): bClearAll empties it, otherwise
     // Stat's term becomes Amount in its unit (0 removes it). The installed build is reprojected and installed through
     // PrepareProjected/ApplyBuildChange (resource maxima keep their ratio, a living body keeps its temporary terms)

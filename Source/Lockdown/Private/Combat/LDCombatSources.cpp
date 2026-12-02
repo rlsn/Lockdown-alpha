@@ -516,7 +516,8 @@ bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDC
         return false;
     }
     // Auto-empower: while the experiment runs a learned Q/W/E costs no momentum (only its cooldown limits it).
-    if (Source.Kind==ELDCombatSourceKind::Learned && EmpowerTerms()) { Out.Values.MomentumCostP2=0; }
+    if (Record.bUnlimitedSkills || (Source.Kind==ELDCombatSourceKind::Learned && EmpowerTerms())) { Out.Values.MomentumCostP2=0; }
+    if (Record.bUnlimitedSkills) { Out.DashMomentumCostP2=0; }
     return true;
 }
 
@@ -587,7 +588,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         { View.DamageFactorBp=FactorBp; }
         int64 Hasted=0;
         FString HasteError;
-        if (LDTactical::CooldownDurationMs(Values->CooldownMs,Body->AttributeProjection.Final.CooldownHasteP2,
+        if (!Record.bUnlimitedSkills && LDTactical::CooldownDurationMs(Values->CooldownMs,Body->AttributeProjection.Final.CooldownHasteP2,
             Content.Get().Formulas.HasteScaleP2,Hasted,HasteError))
         { View.NextCooldownMs=FMath::Max(Hasted,Content.Get().Parameters.SkillRanks.CooldownFloorMs); }
     }
@@ -618,9 +619,12 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     if (const FLDCombatTrack* Track=TrackFor(Record,Entry))
     {
         View.IssuedCooldownId=Track->IssuedCooldownId;
-        View.ReadyAtMs=Track->ReadyAtMs;
-        View.CooldownMs=Track->LastDurationMs;
-        View.InstallmentMs=Track->LastInstallmentMs;
+        if (!Record.bUnlimitedSkills)
+        {
+            View.ReadyAtMs=Track->ReadyAtMs;
+            View.CooldownMs=Track->LastDurationMs;
+            View.InstallmentMs=Track->LastInstallmentMs;
+        }
     }
     if (Body) { View.BlinkUntilMs=BlinkUntilMs(*Body,Source,NowMs); }
     const FLDDemoContentSnapshot* Content=Catalog();
@@ -1023,6 +1027,7 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
     Out.Revision=Record->ViewRevision;
     Out.AsOfMs=NowMs;
     Out.bHasBody=Body!=nullptr;
+    Out.bUnlimitedSkills=Record->bUnlimitedSkills;
     Out.SourceRevision=Record->SourceRevision;
     Out.InstalledBuildRevision=Record->Installed.BuildRevision;
     Out.bPreviewLiving=Body && !Body->bPendingDeath;
@@ -1067,8 +1072,8 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
         Out.EmpowerProcessor=uint8(EmpowerProcessorOf(*Record,Out.EmpowerHost));
         Out.bEmpowerHostChosen=Record->EmpowerHost!=ELDCombatEntry::None;
         Out.EmpowerHostSequence=Record->EmpowerHostSequence;
-        Out.EmpowerThresholdP2=Empower->ThresholdP2;
-        Out.EmpowerCostP2=Empower->CostP2;
+        Out.EmpowerThresholdP2=Record->bUnlimitedSkills ? 0 : Empower->ThresholdP2;
+        Out.EmpowerCostP2=Record->bUnlimitedSkills ? 0 : Empower->CostP2;
         if (Body)
         {
             Out.Empowerments=Body->Empowerments;

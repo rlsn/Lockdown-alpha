@@ -1561,6 +1561,23 @@ bool FLDHUDScoreBugTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A fresh public KO strikes the victim's plate"),Plates[0].bRecentKO&&!Plates[1].bRecentKO);
     Plates=LDHUD::SeatPlates(Lobby,Public,Kills,A,true,10000+int64(LDHUD::FEventFeed::LineSeconds*1000.));
     TestFalse(TEXT("The strike leaves with the feed line"),Plates[0].bRecentKO);
+    while(Lobby.Members.Num()<LDMatchLifecycle::VFXMaxContenders)
+    {
+        FLDLobbyMember& Dummy=Lobby.Members.AddDefaulted_GetRef();
+        Dummy.ContenderId=FGuid::NewGuid();Dummy.Name=TEXT("假人");Dummy.Kind=ELDContenderKind::OpponentAI;
+    }
+    TestEqual(TEXT("A regular game shows eight seat plates"),LDHUD::SeatPlates(Lobby,Public,Kills,A,false,0).Num(),LDMatchLifecycle::MaxContenders);
+    Plates=LDHUD::SeatPlates(Lobby,Public,Kills,A,false,0,true);
+    TestTrue(TEXT("Practice keeps the ninth seat plate"),Plates.Num()==9&&Plates.Last().Seat==8&&Plates.Last().ContenderId==Lobby.Members.Last().ContenderId);
+    const TMap<FGuid,LDHUD::FTacticalSighting> Sightings;
+    const auto Tactical=[&](bool bPractice){return LDHUD::BuildTacticalScoreboard(Public,Kills,Lobby,A,Sightings,nullptr,nullptr,false,0,bPractice);};
+    TestEqual(TEXT("An ordinary tactical roster keeps eight seats"),Tactical(false).Num(),LDMatchLifecycle::MaxContenders);
+    auto Rows=Tactical(true);
+    TestTrue(TEXT("Practice lists the ninth AI before scores arrive"),Rows.Num()==9&&Rows.Last().Presentation==8);
+    for(const FLDLobbyMember& Member:Lobby.Members){Kills.Scores.AddDefaulted_GetRef().ContenderId=Member.ContenderId;}
+    Kills.Scores.Last().Kills=1;
+    Rows=Tactical(true);
+    TestTrue(TEXT("The leading ninth AI keeps its roster plate when scores sort"),Rows.Num()==9&&Rows[0].Presentation==8&&Rows[0].ContenderId==Lobby.Members.Last().ContenderId);
     // A camp death names its camp; a contender kill names nobody here.
     FLDKillNotice Camp;Camp.Cause=ELDKillCause::CampHigh;
     TestEqualSensitive(TEXT("A camp death names its approved camp"),LDHUD::KillerLabel(Camp,TEXT("低"),TEXT("高"),TEXT("精"),TEXT("首")),FString(TEXT("高")));
@@ -1924,6 +1941,35 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A refused receipt names the op and its reason"),LDDevPanel::ResultLine(Result).StartsWith(FString(TEXT("加"))+LDTerms::Experience+TEXT(" 被拒绝（")));
     Result.Status=ELDAdmissionStatus::AcceptedPending;Result.bHasReceipt=false;
     TestTrue(TEXT("An admitted command waits for its commit"),LDDevPanel::ResultLine(Result).StartsWith(TEXT("已受理")));
+
+    // A closed menu can survive garbage collection before Slate first measures its two selected labels.
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("The test menu has a world"),World)){return false;}
+    ON_SCOPE_EXIT{World->DestroyWorld(false);};
+    TStrongObjectPtr<ULDDevTestPanel> Panel(NewObject<ULDDevTestPanel>(World));
+    Panel->Initialize();
+    const TSharedRef<SWidget> Menu=Panel->TakeWidget();
+    TArray<UComboBoxString*> Pickers;
+    for(const FName Name : {FName(TEXT("VFXTestSkillPicker")),FName(TEXT("VFXTestCardPicker"))})
+    {
+        auto* Picker=Cast<UComboBoxString>(Panel->GetWidgetFromName(Name));
+        if(!TestNotNull(TEXT("The production test picker exists"),Picker)){return false;}
+        Picker->AddOption(TEXT("第一项"));Picker->AddOption(TEXT("第二项"));
+        Picker->SetSelectedIndex(0);
+        Pickers.Add(Picker);
+    }
+    CollectGarbage(RF_NoFlags,true);
+    Panel->OpenPanel();
+    Menu->SlatePrepass(1.f);
+    for(UComboBoxString* Picker : Pickers)
+    {
+        const TSharedRef<SWidget> Control=Picker->TakeWidget();
+        Control->SlatePrepass(1.f);
+        TestTrue(TEXT("The selected label has a measured width after GC"),Control->GetDesiredSize().X>0.f);
+        Picker->SetSelectedIndex(1);
+        Control->SlatePrepass(1.f);
+        TestEqual(TEXT("The reopened picker can change selection"),Picker->GetSelectedOption(),FString(TEXT("第二项")));
+    }
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDIconsTest,"Lockdown.Rules.HUDIcons",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -2383,6 +2429,14 @@ bool FLDHUDLiveSkillTooltipTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The crafted tooltip names the composed skill"),!Tip.Detail.Name.IsEmpty()&&!Tip.Detail.Body.IsEmpty());
     TestEqual(TEXT("The crafted tooltip takes the server's next cooldown"),Tip.FinalCooldownMs,int64(4200));
     TestTrue(TEXT("The summary shows that cooldown to 0.1 s"),Tip.Detail.Summary.Contains(TEXT("冷却 4.2秒")));
+
+    OwnCombat.bUnlimitedSkills=true;
+    In.NextCooldownMs=0;
+    In.MomentumCostP2=0;
+    const auto UnlimitedTip=LDHUD::EvaluateLiveSkillTooltip(ActView,In,Ctx,&Build,&OwnCombat,&Content,false);
+    TestEqual(TEXT("An unlimited skill shows its zero issued cooldown"),UnlimitedTip.FinalCooldownMs,int64(0));
+    TestEqual(TEXT("An unlimited skill shows its zero cost with cards installed"),UnlimitedTip.FinalMomentumCostP2,int64(0));
+    OwnCombat.bUnlimitedSkills=false;
 
     // #328 §4.4: 6-player tactical scoreboard combines roster, leader crown, graffiti guard bar and sighted skills.
     FLDPublicMatchView Public;Public.Generation=1;Public.Phase=ELDMatchPhase::CaptureOpen;

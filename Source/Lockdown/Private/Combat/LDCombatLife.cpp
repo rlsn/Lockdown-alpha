@@ -8,6 +8,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
 #include "Framework/LDLifeAuthority.h"
+#include "Framework/LDVFXTestGameMode.h"
 #include "Engine/World.h"
 
 namespace LDCombatLifeDetail
@@ -113,6 +114,8 @@ bool ALDCombatDirector::PrepareContenderBody(ALDCharacter& Body,const FLDVictimK
     FLDBodyCombatState State;
     State.Identity=FGuid::NewGuid();
     State.Victim=Victim;
+    const auto* TestMode=Cast<ALDVFXTestGameMode>(Core());
+    State.bInfiniteDummyHealth=TestMode && TestMode->HasInfiniteDummyHealth() && TestMode->IsDummy(Victim.EntityId);
     // Every life (initial or respawn) starts with full HP at the newest maximum and momentum at MOMENTUM.Start.
     State.Resources.HpP2=State.Resources.MaxHpP2=Attributes.MaxHPP2;
     State.Resources.MomentumP2=Content->Get().Parameters.Momentum.StartP2;

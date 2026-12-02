@@ -1,4 +1,6 @@
 #include "Framework/LDGameMode.h"
+#include "Framework/LDVFXTestGameMode.h"
+#include "GameFramework/PlayerStart.h"
 #include "Core/LDLog.h"
 #include "Framework/LDGameState.h"
 #include "Framework/LDPlayerController.h"
@@ -261,7 +263,12 @@ bool ALDGameMode::ResetCombatMatch(const FLDMatchReset& Reset, FString& Error)
     DevPeaceful.Reset();
     DevInvulnerable.Reset();
     for (const auto& Pair : Contenders)
-    { if (auto* PC = Pair.Key.Get()) { PC->bDevPeaceful = false; } }
+    {
+        if (auto* PC = Pair.Key.Get())
+        {
+            PC->bDevPeaceful = false;
+        }
+    }
 #endif
     for (const auto& Pair : Contenders)
     {
@@ -408,7 +415,9 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     const FGuid Id = Fact.Key.Victim.EntityId;
     const bool bFinal = !bRestLife && Showdown.bStarted;
     const FLDGrowthBuild* DeadBuild = Development ? Development->FindBuild(Id) : nullptr;
-    const int64 WaitMs = bRestLife ? 0 : bFinal
+    const auto* TestMode = Cast<ALDVFXTestGameMode>(this);
+    const bool bTestDummy = TestMode && TestMode->IsDummy(Id);
+    const int64 WaitMs = bTestDummy ? ALDVFXTestGameMode::DummyRespawnWaitMs : bRestLife ? 0 : bFinal
         ? ShowdownRules.RespawnMs
         : FieldRespawnWaitMs(DeadBuild ? DeadBuild->Level : 1);
     if (Life->Revision == MAX_uint64 || (!bRestLife && WaitMs <= 0)
@@ -467,7 +476,7 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     Life->RespawnDurationMs = RespawnAt > 0 ? WaitMs : 0;
     if (bRestLife) { PendingPhasePlacement.Add(Fact.Key.Victim.EntityId); }
     // Spec §10.4: a field death chooses its next spot among the drawn candidates on the death screen.
-    if (!bRestLife && !bFinal && RespawnAt > 0) { OpenSpawnChoice(Id, Life->Life, Fact.OccurredAtMs); }
+    if (!TestMode && !bRestLife && !bFinal && RespawnAt > 0) { OpenSpawnChoice(Id, Life->Life, Fact.OccurredAtMs); }
     // Spec §10.4: a trending contender's death pays its killer and assisters the bounty (latched before LeaderDied clears LeaderNotice).
     if (bTrendingDeath) { BountyDeaths.Add(Fact.Key); }
     Life->Body = {};
@@ -633,12 +642,13 @@ bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife
     if (Life->PresentationSlot == MAX_uint8)
     {
         const int32 Slot = RosterOrder.IndexOfByKey(Contender);
-        if (Slot == INDEX_NONE || Slot >= ALDCharacter::ContenderPresentations)
+        if (Slot == INDEX_NONE || Slot >= LDMatchLifecycle::RosterLimit(IsVFXTestMode()))
         {
             Error = TEXT("A placed contender has no public identity slot in the locked roster.");
             return false;
         }
-        Life->PresentationSlot = uint8(Slot);
+        // There are eight authored looks. In a full test field only the final two dummies share a look.
+        Life->PresentationSlot = uint8(FMath::Min(Slot, ALDCharacter::ContenderPresentations - 1));
     }
     // A repeated request for the same life replays the original anchor instead of drawing again.
     const FLDSpawnRequestKey Request{MatchContext, Contender, ProposedLife, Life->SpawnSequence};
@@ -646,7 +656,17 @@ bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife
     Out.Contender = Contender;
     Out.Life = ProposedLife;
     Out.Controller = Controller;
-    if (Target.Kind == FLDPlacementTarget::EKind::Exact)
+    FRotator SpawnRotation = FRotator::ZeroRotator;
+    if (const auto* TestMode = Cast<ALDVFXTestGameMode>(this))
+    {
+        const APlayerStart* Start = TestMode->SpawnFor(Contender);
+        const FLDMapBinding* Site = Start ? Registry->Resolve(Start->PlayerStartTag, Registry->Generation) : nullptr;
+        if (!Site) { Error = TEXT("The contender's VFX test spawn is unavailable."); return false; }
+        SpawnRotation.Yaw = Start->GetActorRotation().Yaw;
+        if (!Registry->ReserveSpawnAt(Request, Site->Position, Site->Surface, Capsule, Permit, Out.Reservation, Error))
+        { return false; }
+    }
+    else if (Target.Kind == FLDPlacementTarget::EKind::Exact)
     {
         if (!Registry->ReserveSpawnAt(Request, Target.FootCm, Target.Surface, Capsule, Permit, Out.Reservation, Error))
         {
@@ -663,7 +683,7 @@ bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife
             return false;
         }
     }
-    const FTransform Transform(FRotator::ZeroRotator, Out.Reservation->BodyOrigin());
+    const FTransform Transform(SpawnRotation, Out.Reservation->BodyOrigin());
     auto* Body = GetWorld()->SpawnActorDeferred<ALDCharacter>(ALDCharacter::StaticClass(), Transform,
         Controller, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
     if (!Body)
@@ -804,7 +824,7 @@ bool ALDGameMode::SpawnInitialContenders(const FLDGameplayWritePermit& Permit, F
     TArray<FGuid> Order = RosterOrder;
     Order.RemoveAll([&](const FGuid& Id) { return !IsMemberPresent(Id); });
     Order.Sort();
-    if (Order.IsEmpty() || Order.Num() > LDMatchLifecycle::MaxContenders)
+    if (Order.IsEmpty() || Order.Num() > LDMatchLifecycle::RosterLimit(IsVFXTestMode()))
     {
         Error = TEXT("Initial spawn requires a bounded registered contender roster.");
         return false;
@@ -835,15 +855,17 @@ bool ALDGameMode::SpawnInitialContenders(const FLDGameplayWritePermit& Permit, F
     }
     // The match opens with the rest R0 on the city map: every first life stands at a planned, spread field spawn.
     TMap<FGuid, FLDLegalGround> Spots;
-    if (!PlanStandSpots(0, Order, Spots, Error)) { return false; }
+    if (!IsVFXTestMode() && !PlanStandSpots(0, Order, Spots, Error)) { return false; }
     for (const auto& Id : Order)
     {
         auto& Entry = Prepared.Emplace_GetRef();
-        const FLDLegalGround& Spot = Spots.FindChecked(Id);
         FLDPlacementTarget RestTarget;
-        RestTarget.Kind = FLDPlacementTarget::EKind::Exact;
-        RestTarget.FootCm = Spot.FootCm;
-        RestTarget.Surface = Spot.SurfaceId;
+        if (const FLDLegalGround* Spot = Spots.Find(Id))
+        {
+            RestTarget.Kind = FLDPlacementTarget::EKind::Exact;
+            RestTarget.FootCm = Spot->FootCm;
+            RestTarget.Surface = Spot->SurfaceId;
+        }
         if (!PlaceContenderBody(Id, 1, Permit, Entry.Placed, Error, RestTarget)) { return false; }
         const FLDVictimKey Victim{ELDVictimKind::Contender, Id, 1};
         if (!Combat->PrepareContenderBody(*Entry.Placed.Body.Get(), Victim, Permit, Entry.CombatState, Error)) { return false; }
@@ -886,14 +908,30 @@ bool ALDGameMode::SpawnInitialContenders(const FLDGameplayWritePermit& Permit, F
         const FLDLifeRecord& Life = Lives.FindChecked(Entry.Placed.Contender);
         const FLDCombatBodyRef Body = Life.Body;
         const uint64 Revision = Life.Revision;
-        RestLives.Add(Entry.Placed.Contender);
-        if (!Combat->SetRestIsolation(Body, true, Permit, Error))
+        if (IsVFXTestMode())
+        {
+            FLDCaptureEligibilityEvent Joined;
+            Joined.Body = Body;
+            Joined.Change = ELDCaptureEligibilityChange::Joined;
+            Joined.InitialFootCm = Life.MotionLastFoot;
+            Joined.InitialSupport.Grounded = Life.MotionGrounded;
+            Joined.InitialSupport.Floor = Life.MotionFloor;
+            if (!FLDCaptureEventTime::FromMs(AuthorityNowMs, Joined.Time, Error) || !PublishEligibility(Permit, Joined, Error))
+            { return false; }
+        }
+        else
+        {
+            RestLives.Add(Entry.Placed.Contender);
+        }
+        if (!IsVFXTestMode() && !Combat->SetRestIsolation(Body, true, Permit, Error))
         {
             FaultAuthority(Error);
             return false;
         }
         NotifyLife(Body, ELDLifeChange::Joined, Revision, AuthorityNowMs);
     }
+    // At a direct field start these Joined facts precede the first Motion boundary.
+    if (IsVFXTestMode()) { return CaptureReducer.CloseBoundary(AuthorityNowMs, Error); }
     // The camps populate the world after every contender stands; a refusal aborts this start explicitly.
     if (!Camps)
     {
@@ -944,6 +982,7 @@ bool ALDGameMode::RespawnDueContenders(const FLDGameplayWritePermit& Permit, FSt
     {
         return false;
     }
+    const auto* TestMode = Cast<ALDVFXTestGameMode>(this);
     for (const FGuid& Id : Due)
     {
         const auto& Life = Lives.FindChecked(Id);
@@ -991,7 +1030,9 @@ bool ALDGameMode::RespawnDueContenders(const FLDGameplayWritePermit& Permit, FSt
             }
             continue;
         }
-        if (!CommitPlacedLife(Placed, MoveTemp(CombatState), ProtectedUntil, Permit, Error)
+        // A returned practice target is ready for the very next hit.
+        const int64 ProtectionEnd = TestMode && TestMode->IsDummy(Id) ? 0 : ProtectedUntil;
+        if (!CommitPlacedLife(Placed, MoveTemp(CombatState), ProtectionEnd, Permit, Error)
             || !ActivatePlacedBody(Placed, Permit, Error))
         {
             return false;
@@ -1011,7 +1052,7 @@ bool ALDGameMode::RespawnDueContenders(const FLDGameplayWritePermit& Permit, FSt
         }
         NotifyLife(Committed.Body, ELDLifeChange::Respawned, Committed.Revision, AuthorityNowMs);
         UE_LOG(LogLDMatch, Display, TEXT("LD_RETURN_RECEIPT contender=%s life=%u protected_until_ms=%lld"),
-            *Id.ToString(), NewLife, ProtectedUntil);
+            *Id.ToString(), NewLife, ProtectionEnd);
     }
     Error.Reset();
     return true;

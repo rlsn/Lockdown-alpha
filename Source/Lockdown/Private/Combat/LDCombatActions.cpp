@@ -1015,7 +1015,7 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     if (!Track) { Error=TEXT("A held active source has no persistent cooldown track."); return false; }
     FLDActiveGateInput Gate;
     Gate.NowMs=Now;
-    Gate.ReadyAtMs=Track->ReadyAtMs;
+    Gate.ReadyAtMs=Record.bUnlimitedSkills ? Now : Track->ReadyAtMs;
     if (Source.Kind!=ELDCombatSourceKind::Innate)
     {
         if (!SkillChargesOf(*Body,Source,*ValuesDef,Gate.Charges,Error)) { return false; }
@@ -1364,7 +1364,9 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
     if (Action.bEmpowered && Body.Victim.Kind==ELDVictimKind::Contender)
     {
         const FLDDemoEmpowerParameters* EmpowerP=EmpowerTerms();
-        const bool bApplied=EmpowerP && (Action.bEmpowerPrepaid || LDAutoEmpower::CanPay(*EmpowerP,Body.Resources.MomentumP2));
+        const FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId);
+        const bool bApplied=EmpowerP && (Action.bEmpowerPrepaid || (Record && Record->bUnlimitedSkills)
+            || LDAutoEmpower::CanPay(*EmpowerP,Body.Resources.MomentumP2));
         EmpowerSerial=PayEmpower(Body,Action,bApplied,Now);
         if (!EmpowerSerial)
         { ComboStep=LDMomentum::NextComboStep(Body.ComboStep,Body.ComboStartMs,Action.StartedAtMs,Content->Get().Parameters.Combo.ResetMs); }
@@ -1576,7 +1578,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // Auto-empower: an action admitted as empowered releases empowered while the bar still holds the cost (else normally).
     const FLDDemoEmpowerParameters* EmpowerP=EmpowerTerms();
     const bool bEmpowerAsked=Action.bEmpowered && !Action.bAutoRecast;
-    const bool bEmpowered=bEmpowerAsked && EmpowerP && LDAutoEmpower::CanPay(*EmpowerP,Body.Resources.MomentumP2);
+    const bool bEmpowered=bEmpowerAsked && EmpowerP && (Record->bUnlimitedSkills || LDAutoEmpower::CanPay(*EmpowerP,Body.Resources.MomentumP2));
     if (bEmpowered && !ApplyEmpowerTerms(Body,*Record,Ability,Action.EmpowerProcessor,Terms,Error)) { return false; }
     // home_turf: released from inside one of the caster's own creations, the skill grows.
     if (StandsInOwnCreation(Body,FootOf(Actor),Now)) { LDCombatSourceRules::ApplyHomeTurf(Terms); }
@@ -1646,7 +1648,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const int64 CraftHealthP2=CraftBound ? LDSkillCraft::ShareP2(Body.Resources.MaxHpP2,CraftBound->RatioBp) : 0;
     if (CraftHealthP2>0 && Body.Resources.HpP2<=CraftHealthP2+HealthCostP2+ShortHealthP2)
     { Reject=ELDCombatReject::HealthShort; return true; }
-    Gate.ReadyAtMs=bRecast ? Now : Track->ReadyAtMs;
+    Gate.ReadyAtMs=(bRecast || Record->bUnlimitedSkills) ? Now : Track->ReadyAtMs;
     if (!bInnate)
     {
         if (!SkillChargesOf(Body,Source,*ValuesDef,Gate.Charges,Error)) { return false; }
@@ -1698,7 +1700,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             {
                 const int64 MissP2=FMath::Min(FMath::Max<int64>(Body.Resources.MomentumP2,0),(Gate.MomentumCostP2+1)/2);
                 if (MissP2>0) { GrantMomentum(Body,-MissP2,ELDMomentumBook::Spent); }
-                Track->ReadyAtMs=FMath::Max(Track->ReadyAtMs,Now+LockMissCooldownMs);
+                if (!Record->bUnlimitedSkills) { Track->ReadyAtMs=FMath::Max(Track->ReadyAtMs,Now+LockMissCooldownMs); }
                 ++Body.StateRevision;
                 MarkViewChanged(Body.Victim.EntityId);
                 UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_LOCK_MISS t=%lld src=%s active=%s paid=%s"),Now,*LDLog::Id(Body.Victim.EntityId),
@@ -1799,7 +1801,13 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     // One charge spent: a single-charge track is ready (ReadyAt <= now) here, so this is now + duration; a charged track
     // with a recovery running queues this charge after it.
-    if (!LDCombatSourceRules::SpendCharge(Track->ReadyAtMs,Now,DurationMs,ReadyAt))
+    if (Record->bUnlimitedSkills)
+    {
+        ReadyAt=Now;
+        DurationMs=0;
+        InstallmentExtraMs=0;
+    }
+    else if (!LDCombatSourceRules::SpendCharge(Track->ReadyAtMs,Now,DurationMs,ReadyAt))
     { Error=TEXT("A release's cooldown end overflows the match clock."); return false; }
     // The release's locked damage factors (K09/K12/K16/K17), read from the track's real ReadyAt before this release issues
     // the next one (K16's wait restarts after it).
