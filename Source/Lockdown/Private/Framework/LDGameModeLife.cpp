@@ -682,6 +682,10 @@ bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife
         ReleasePlacedBody(Out);
         return false;
     }
+    auto* Movement = Body->GetCharacterMovement();
+    // PostInitializeComponents otherwise starts walking before we can check the reserved spawn transform.
+    const bool bRunWithoutController = Movement->bRunPhysicsWithNoController;
+    Movement->bRunPhysicsWithNoController = false;
     Body->FinishSpawning(Transform);
     if (!IsValid(Body))
     {
@@ -689,7 +693,7 @@ bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife
         ReleasePlacedBody(Out);
         return false;
     }
-    auto* Movement = Body->GetCharacterMovement();
+    Movement->bRunPhysicsWithNoController = bRunWithoutController;
     Movement->SetComponentTickEnabled(false);
     const FVector BeforeWalking = Body->GetActorLocation();
     Movement->SetMovementMode(MOVE_Walking);
@@ -703,9 +707,10 @@ bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife
         || Movement->CurrentFloor.HitResult.GetComponent() != Out.Reservation->Ground().Floor.Get()
         || !FVector2D(Delta).IsNearlyZero(.000001) || !(FMath::Abs(Delta.Z) <= UCharacterMovementComponent::MAX_FLOOR_DIST))
     {
-        Error = FString::Printf(TEXT("Prepared body does not occupy its registered support: walkable=%d floor=%s expected_floor=%s delta=(%.9f,%.9f,%.9f)."),
-            Movement->CurrentFloor.IsWalkableFloor() ? 1 : 0, *GetNameSafe(Movement->CurrentFloor.HitResult.GetComponent()),
-            *GetNameSafe(Out.Reservation->Ground().Floor.Get()), Delta.X, Delta.Y, Delta.Z);
+        Error = FString::Printf(TEXT("Prepared body does not occupy its registered support: contender=%s life=%u walkable=%d penetrating=%d floor=%s expected_floor=%s reserved=%s before_walking=%s delta=(%.9f,%.9f,%.9f)."),
+            *LDLog::Id(Contender), ProposedLife, Movement->CurrentFloor.IsWalkableFloor(), Movement->CurrentFloor.HitResult.bStartPenetrating,
+            *GetPathNameSafe(Movement->CurrentFloor.HitResult.GetComponent()), *GetPathNameSafe(Out.Reservation->Ground().Floor.Get()),
+            *Out.Reservation->BodyOrigin().ToString(), *BeforeWalking.ToString(), Delta.X, Delta.Y, Delta.Z);
         ReleasePlacedBody(Out);
         return false;
     }

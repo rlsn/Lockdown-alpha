@@ -3979,9 +3979,10 @@ bool LDTestRunSwapMotionRebase(FAutomationTestBase& Test, bool bLeap)
         // the following ones; every next step's native batch then starts from the arc's foot.
         FString LeapErr;
         const FVector From = Move->GetActorFeetLocation();
+        constexpr int64 StepMs = 30, ArcDurationMs = 300;
         const auto ArcStep = [&](bool bStart, ELDCommitReject& Motion)
         {
-            EndMs += 30;
+            EndMs += StepMs;
             World->Tick(LEVELTICK_TimeOnly, .035f);
             const ELDCommitReject Begun = Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, EndMs);
             if (Begun != ELDCommitReject::None)
@@ -3999,20 +4000,27 @@ bool LDTestRunSwapMotionRebase(FAutomationTestBase& Test, bool bLeap)
                 && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Effects, [&](const FLDGameplayWritePermit&)
                     {
                         const int64 Now = Mode->GetAuthorityNowMs();
-                        return (!bStart || FLDBuildPrimitivesAccess::StartLeap(*Driver, State, *Body, From + FVector(400., 0., 0.), 300, Now,
+                        return (!bStart || FLDBuildPrimitivesAccess::StartLeap(*Driver, State, *Body, From + FVector(400., 0., 0.), ArcDurationMs, Now,
                             LeapErr)) && FLDBuildPrimitivesAccess::AdvanceLibrary(*Driver, Now, LeapErr);
                     }, StepErr)
                 && Mode->FinishAuthorityStep(*Driver, StepErr);
         };
         ELDCommitReject Motion = ELDCommitReject::GeometryUnavailable;
         bGood &= Test.TestTrue(TEXT("The leap starts in a step: ") + StepErr + LeapErr, ArcStep(true, Motion) && Motion == ELDCommitReject::None);
-        for (int32 Index = 0; Index < 3; ++Index)
+        for (int32 Index = 0; Index < ArcDurationMs / StepMs; ++Index)
         {
             Motion = ELDCommitReject::GeometryUnavailable;
-            bGood &= Test.TestTrue(FString::Printf(TEXT("Mid-arc step %d commits from the arc's foot with no rebase of its own: "), Index)
+            bGood &= Test.TestTrue(FString::Printf(TEXT("Leap step %d commits from the arc's foot with no rebase of its own: "), Index)
                 + StepErr + LeapErr, ArcStep(false, Motion) && Motion == ELDCommitReject::None);
         }
         bGood &= Test.TestTrue(TEXT("The arc moved the body"), FVector::Dist2D(Move->GetActorFeetLocation(), From) > 10.);
+        bGood &= Test.TestTrue(TEXT("Landing rebases the recorded foot and support after entering walking"),
+            Move->IsMovingOnGround() && Mode->Lives[Ref.Victim.EntityId].MotionGrounded
+            && Mode->Lives[Ref.Victim.EntityId].MotionLastFoot.Equals(Move->GetActorFeetLocation(), .000001));
+        Motion = ELDCommitReject::GeometryUnavailable;
+        const bool bRanAfterLanding = ArcStep(false, Motion);
+        bGood &= Test.TestTrue(TEXT("The first step after landing commits without another rebase: ") + StepErr + LeapErr,
+            bRanAfterLanding && Motion == ELDCommitReject::None);
         return bGood;
     }
     Body->SetActorLocation(Body->GetActorLocation() + FVector(300., 0., 0.), false, nullptr, ETeleportType::TeleportPhysics);
