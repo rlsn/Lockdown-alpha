@@ -234,9 +234,28 @@ struct FLDBuildPrimitivesAccess
     static bool FlightCrash(ALDCombatDirector& Driver, const FLDCombatKnockbackImpact& Impact, const FLDCombatBodyRef& Target,
         double FlownCm, FString& Error)
     { return Driver.QueueFlightCrash(Impact, Target, FlownCm, Error); }
-    static void FlightTouchesOwnBags(ALDCombatDirector& Driver, FLDCombatProjectile& Flight, const FVector& From, const FVector& To,
+    static bool FlightTouchesOwnBags(ALDCombatDirector& Driver, FLDCombatProjectile& Flight, const FVector& From, const FVector& To,
         int64 NowMs)
-    { Driver.TouchOwnBagsOnSegment(Flight, From, To, NowMs); }
+    {
+        FString Error;
+        return Driver.TouchOwnBagsOnSegment(Flight, From, To, NowMs, Error);
+    }
+    static void BindMotion(ALDGameMode& Mode, const FLDCombatBodyRef& Body, ALDCharacter& Actor)
+    {
+        auto& Life = Mode.Lives.FindOrAdd(Body.Victim.EntityId);
+        Life.Kind = Body.Victim.Kind;
+        Life.Phase = ELDLifePhase::Alive;
+        Life.Life = Body.Victim.Life;
+        Life.Body = Body;
+        Life.Actor = &Actor;
+        Life.MotionBody = Body;
+        Life.MotionStreamId = FGuid::NewGuid();
+    }
+    static bool BagRiders(ALDCombatDirector& Driver, FLDCombatBag& Bag, const FLDCombatHit& Hit, int64 NowMs, FString& Error)
+    { return Driver.OwnBagRiders(Bag, Hit, NowMs, Error); }
+    static bool StartChain(ALDCombatDirector& Driver, const FLDCombatHit& Payload, const FLDCombatBodyRef& First, const FVector& FirstFoot,
+        const FLDDemoEffectDefinition& Bounce, int64 NowMs, FString& Error)
+    { return Driver.StartChain(Payload, First, FirstFoot, Bounce, NowMs, Error); }
     // #198 H combat event correctness: the real release, delivery and Effects entries.
     static bool BuildPayload(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FLDCombatActiveTerms& Terms, const FVector& Foot, FLDCombatHit& Out, FString& Error)
@@ -4061,7 +4080,26 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU14Test, "Lockdown.Rules.Combat.Card
 bool FLDCardRuleU14Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_fuel_the_fire"), ELDDemoEffectOp::FuelTheFire, ELDCardTargetKind::Skill});
+    return RunCardRule(*this, {TEXT("card_fuel_the_fire"), ELDDemoEffectOp::FuelTheFire, ELDCardTargetKind::Skill},
+        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+        {
+            // No burn needed: a host hit settles the target's bleed too.
+            const FLDCombatBodyRef Struck = F.AddBody();
+            F.Place(Holder, 0, 0);
+            F.Place(Struck, 300, 0);
+            FLDBodyCombatState::FStaggerBleed& Bleed = F.Body(Struck).StaggerBleeds.AddDefaulted_GetRef();
+            Bleed.RemainingP2 = 24000;
+            Bleed.TicksLeft = 4;
+            Bleed.IntervalMs = 500;
+            FLDCombatHit Hit = FFixture::Hit(Holder, Struck, 1000);
+            Hit.Source.Kind = ELDCombatSourceKind::Learned;
+            Hit.Source.DefinitionId = FName(CardHost);
+            Hit.bDirectAbilityDamage = true;
+            FString Error;
+            if (!TestTrue(TEXT("U14: the host skill hits: ") + Error, F.Apply(Hit, Error))) { return false; }
+            return TestTrue(TEXT("U14: a host hit settles the bleed on its target"),
+                FAccess::PendingHits(*F.Driver).ContainsByPredicate([&Struck](const FLDCombatHit& Row) { return Row.bStatusSettle && Row.Target == Struck; }));
+        });
 }
 
 
@@ -5578,6 +5616,99 @@ bool FLDCombatLibraryBulldozerCarryTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// Own creations as targets: a release reaching its owner's bag before any body swaps places with it and ties it; a chain
+// jumps to the nearer own bag and sets it off; demolish sets off own traps at once; a pull gathers an own trap, armed.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryCreationTargetsTest, "Lockdown.Rules.Combat.Library.CreationTargets",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryCreationTargetsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody(), Enemy = F.AddBody();
+    F.Place(Caster, 0, 0);
+    F.Place(Enemy, 0, 1500);
+    // A swap continues the caster's motion stream from its new foot.
+    FAccess::BindMotion(*F.Mode, Caster, F.Actor(Caster));
+    TArray<FLDCombatBag>& Bags = FAccess::Bags(*F.Driver);
+    const auto AddBag = [&](const FVector& At)
+    {
+        FLDCombatBag& Bag = Bags.AddDefaulted_GetRef();
+        Bag.Payload = FFixture::Hit(Caster, Caster, 1000);
+        Bag.Payload.EffectId = FGuid::NewGuid();
+        Bag.Payload.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+        Bag.ObservedKey = FGuid::NewGuid();
+        Bag.CentreCm = At;
+        Bag.BodyRadiusCm = 50;
+        Bag.BlastRadiusCm = 150;
+        Bag.HpP2 = 10000;
+        Bag.ExpiresAtMs = 30000;
+    };
+    const FVector Start = F.Foot(Caster);
+    AddBag(Start + FVector(400, 0, 0));
+    const TSharedPtr<FLDCombatCastLedger> Ledger = MakeShared<FLDCombatCastLedger>();
+    Ledger->Riders.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::Swap);
+    FLDCombatHit Hit = FFixture::Hit(Caster, Enemy, 1000);
+    Hit.EffectId = FGuid::NewGuid();
+    Hit.CastLedger = Ledger;
+    Hit.TetherMs = 2500;
+    Hit.TetherLengthCm = 450;
+    Hit.TetherBreakCm = 900;
+    FString Error;
+    if (!TestTrue(TEXT("The release reaches its own bag: ") + Error, FAccess::BagRiders(*F.Driver, Bags[0], Hit, 1000, Error))) { return false; }
+    bool bGood = TestTrue(TEXT("swap: the caster and its bag trade places"), FVector::Dist2D(F.Foot(Caster), Start + FVector(400, 0, 0)) < 1.
+        && FVector::Dist2D(Bags[0].CentreCm, Start) < 1. && Ledger->bSwapped);
+    bGood &= TestTrue(TEXT("tether: the release ties the bag"), Ledger->bTethered && FAccess::Tethers(*F.Driver).Num() == 1
+        && FAccess::Tethers(*F.Driver)[0].BagKey == Bags[0].ObservedKey);
+
+    // chain_bounce: an own bag nearer than any enemy takes the jump and goes off.
+    Bags.Reset();
+    FAccess::Tethers(*F.Driver).Reset();
+    AddBag(Start + FVector(0, 300, 0));
+    FLDDemoEffectDefinition Bounce;
+    Bounce.Opcode = uint16(ELDDemoEffectOp::ChainBounce);
+    Bounce.Count = 1;
+    Bounce.IntervalMs = 100;
+    Bounce.RatioBp = 8000;
+    Bounce.RadiusCm = {450, 1};
+    FLDCombatHit Bolt = FFixture::Hit(Caster, Caster, 1000);
+    Bolt.EffectId = FGuid::NewGuid();
+    if (!TestTrue(TEXT("The chain starts: ") + Error, FAccess::StartChain(*F.Driver, Bolt, Caster, Start, Bounce, 1000, Error)
+        && FAccess::AdvanceElements(*F.Driver, 1100, Error))) { return false; }
+    bGood &= TestTrue(TEXT("chain_bounce: the bolt jumps to the own bag and sets it off"), Bags[0].HpP2 == 0
+        && !FAccess::PendingHits(*F.Driver).ContainsByPredicate([&Enemy](const FLDCombatHit& Row) { return Row.Target == Enemy; }));
+
+    // demolish and pull on own traps.
+    TArray<FLDCombatGroundEffect>& Ground = FAccess::Ground(*F.Driver);
+    const auto AddTrap = [&](const FVector& At)
+    {
+        FLDCombatGroundEffect& Trap = Ground.AddDefaulted_GetRef();
+        Trap.Payload = FFixture::Hit(Caster, Caster, 1000);
+        Trap.Payload.EffectId = FGuid::NewGuid();
+        Trap.CentreCm = At;
+        Trap.RadiusCm = 200;
+        Trap.InnerRadiusCm = 80;
+        Trap.bTrap = true;
+        Trap.FuseMs = 500;
+        Trap.ExpiresAtMs = 30000;
+    };
+    AddTrap(Start + FVector(300, 0, 0));
+    FLDCombatHit Pull = FFixture::Hit(Caster, Enemy, 0);
+    Pull.EffectId = FGuid::NewGuid();
+    Pull.KnockbackCm = 180;
+    Pull.bKnockbackPull = true;
+    Pull.KnockbackStopCm = 60;
+    FAccess::HitBags(*F.Driver, Start, 400, Pull, 2000);
+    bGood &= TestTrue(TEXT("pull: the own trap is gathered and stays armed"), !Ground[0].bTriggered
+        && FMath::IsNearlyEqual(FVector::Dist2D(Ground[0].CentreCm, Start), 120., 1.));
+    FLDCombatHit Wreck = FFixture::Hit(Caster, Enemy, 1000);
+    Wreck.EffectId = FGuid::NewGuid();
+    Wreck.DemolishBp = 40000;
+    FAccess::HitBags(*F.Driver, Start, 400, Wreck, 2000);
+    bGood &= TestTrue(TEXT("demolish: the own trap goes off at once"), Ground[0].bTriggered && Ground[0].ReadyAtMs == 2000);
+    return bGood;
+}
+
 // 拉帮结派 (link_line): the release leaves a stake (its life and time); the stake links to each other live creation of its
 // owner, never another's; a newer stake of the skill replaces it, and a stake leaves without a blast.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryStakeLinesTest, "Lockdown.Rules.Combat.Library.StakeLines",
@@ -5941,6 +6072,8 @@ struct FRun
     FLDCombatBodyRef Caster, Target;
     int64 NowMs = 100000;
     int32 Releases = 0, ExpectedRefusals = 0;
+    // Optional: sets up the caster's state right before the release.
+    TFunction<void()> Prime;
     TArray<FString> Failures;
     // Install refusals the rules require (Exclusive, MissingTerms, Uncastable, Full), by reason.
     TMap<FString, int32> InstallRefusals;
@@ -6183,6 +6316,7 @@ struct FRun
         const int64 HpBefore = Body.Resources.HpP2;
         const FLDCombatAction Action = ActionFor(Blank, Handle, Epoch, uint64(Releases + ExpectedRefusals + 1));
         Body.Action = Action;
+        if (Prime) { Prime(); }
         const FSelf CasterBefore = SelfOf(Caster), TargetBefore = SelfOf(Target);
         ELDCombatReject Reject = ELDCombatReject::None;
         FString Error;
@@ -6497,6 +6631,33 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("shield_store: the shield holds the payload"), bStored);
         bGood &= TestTrue(TEXT("shield_store: which is not delivered at release"), bHeld);
         bGood &= TestTrue(TEXT("shield_store: a broken shield bursts it on the target"), bBurst);
+    }
+    // shield_store on a skill that gives no shield: the payload goes into the shield the caster already holds.
+    {
+        bool bStored = false, bHeld = false, bBurst = false;
+        Run.Prime = [&]()
+        {
+            FString Error;
+            if (!FAccess::GrantShield(*F.Driver, F.Body(Run.Caster), 50000, Run.NowMs, Error)) { AddError(TEXT("shield_store: the shield faults: ") + Error); }
+        };
+        Cast(TEXT("craft_q_targeted"), {TEXT("build_shield_store")}, [&](int32 Step)
+        {
+            FLDBodyCombatState& Holder = F.Body(Run.Caster);
+            if (Step == -1)
+            {
+                bStored = Holder.Branch.ShieldBranches.ContainsByPredicate([](const FLDCombatBranchState::FShieldBranch& Row) { return Row.Stored.IsValid(); });
+                bHeld = !Run.HitsTarget();
+            }
+            if (Step == 0)
+            {
+                FString Error;
+                bBurst = F.Apply(FFixture::Hit(Run.Target, Run.Caster, Holder.Resources.ShieldP2 * 4 + 100000), Error) && Derived(Run.Target);
+            }
+        });
+        Run.Prime = nullptr;
+        bGood &= TestTrue(TEXT("shield_store: another source's shield holds the payload"), bStored);
+        bGood &= TestTrue(TEXT("shield_store: which is not delivered at release"), bHeld);
+        bGood &= TestTrue(TEXT("shield_store: breaking it bursts the payload"), bBurst);
     }
     // The self yields: deferred at release, paid by their own rule (a hit on a body, standing in the zone).
     struct FYieldCase { const TCHAR* Key; TArray<const TCHAR*> Value; };

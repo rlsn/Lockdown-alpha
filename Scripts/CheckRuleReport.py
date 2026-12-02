@@ -262,6 +262,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.Combat.Library.BoomerangHome",
         "Lockdown.Rules.Combat.Library.BulldozerCarry",
         "Lockdown.Rules.Combat.Library.StakeLines",
+        "Lockdown.Rules.Combat.Library.CreationTargets",
         "Lockdown.Rules.Combat.Library.LouderReaction",
         "Lockdown.Rules.Combat.Library.KeptElement",
         "Lockdown.Rules.Combat.Library.MoveSpeedAndCrit",

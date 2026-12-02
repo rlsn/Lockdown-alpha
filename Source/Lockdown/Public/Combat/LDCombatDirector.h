@@ -65,6 +65,8 @@ struct FLDCombatCastLedger
     // tally_double: the bodies this release already marked; tether: the release already tied its first body.
     TArray<FGuid> TallyStruck;
     bool bTethered=false;
+    // swap: the release already traded places (with a body or one of its owner's bags).
+    bool bSwapped=false;
     int64 PaidMomentumP2=0;
     // The momentum the release's card and payload grants may still return (LDSkillCraft::RefundRoom): at most its compiled
     // cost in all (GrantCastRefund), so no skill and passive set gains net momentum from its own release.
@@ -707,6 +709,10 @@ struct FLDCombatHit
     // push_rebound: a wall turns the push back along its normal at KnockbackReboundBp, KnockbackRebounds more times.
     int64 KnockbackBodyStunMs=0, KnockbackTransferBp=0, KnockbackReboundBp=0;
     int32 KnockbackRebounds=0;
+    // projectile_pierce on a pushing skill: the knocked body passes through KnockbackPierce more bodies it runs into, each
+    // settled by the release's payload at KnockbackPierceBp.
+    int32 KnockbackPierce=0;
+    int64 KnockbackPierceBp=0;
     // demolish: bags take DemolishBp of this hit; the release's area ends enemy traps and zones.
     int64 DemolishBp=0;
     // tether: the first body the release strikes is tied to its caster (FLDCombatTether).
@@ -801,6 +807,7 @@ struct FLDCombatHit
     // The rot this hit applies when it differs from COMBAT.Rot* (S21 A1's cut and duration, N3 B1's longer rot); 0 = approved.
     int64 RotCutBp=0, RotMs=0;
     bool bBurnTick=false;            // a burn tick: no crit, no on-hit, never a Q/W hit for passives
+    bool bDotTick=false;             // a bleed or rot tick: damage over time like a burn tick (OnBurnDealtCards)
     int64 AttackSlowBp=0, AttackSlowMs=0;
     // Delivery scaling is separate from the additive damage bonus pool (impact outer ring, for example).
     int64 DeliveryScaleBp=10000;
@@ -910,6 +917,8 @@ struct FLDCombatBag
     bool bEscort=false;
     // link_line: a stake stands in place, leaves without a blast and ends every link line of its skill (LinkSegments).
     bool bStake=false;
+    // ground_relocate: moved to its owner's dash end once already (never again).
+    bool bRelocated=false;
     double FollowCm=0;
     double FollowAngleDeg=0;
 };
@@ -1058,6 +1067,8 @@ struct FLDCombatTape
     FLDCombatSourceRef Source;
     FVector A=FVector::ZeroVector, B=FVector::ZeroVector;
     int64 EndMs=0, StunMs=0, SlowBp=0, SlowMs=0;
+    // The release's ledger: the tape counts as one of its creations (creation_burst when it ends, link lines).
+    TSharedPtr<FLDCombatCastLedger> CastLedger;
     TMap<FGuid,FVector> LastFoot;
     TArray<FGuid> Tripped;
 };
@@ -1078,6 +1089,9 @@ struct FLDCombatTether
 {
     FGuid EffectId;
     FLDCombatBodyRef Caster, Target;
+    // A tie to one of the caster's own bags (its ObservedKey) instead of Target: past LengthCm the bag slides back toward
+    // the caster (rule 2: settling on the bodies it runs into); the caster is not dragged.
+    FGuid BagKey;
     int64 EndMs=0, NextPullMs=0;
     double LengthCm=0, BreakCm=0;
     // The release's ledger: a drag carries the source skill's push riders (SourcePayload).
@@ -1896,10 +1910,13 @@ private:
     // hit knocks it out). From is where the hit comes from.
     bool IsOwnCreationHit(const FLDCombatHit& Payload, const FGuid& CreationOwner, const FGuid& CreationEffect) const;
     void TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, const FVector& From, int64 NowMs);
+    // A release whose native hit reaches its owner's bag before any body gives the bag its first-contact riders: a tether
+    // ties the bag, a swap trades the caster's place with it.
+    bool OwnBagRiders(FLDCombatBag& Bag, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
     // Rule 2 for traps: another damaging or pushing release of the owner reaching its own armed trap sets it off.
     bool TouchOwnTraps(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error);
-    // A flight passing its owner's bags on From -> To touches each once (TouchOwnBag), without stopping.
-    void TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const FVector& From, const FVector& To, int64 NowMs);
+    // A flight passing its owner's bags on From -> To touches each once (TouchOwnBag, OwnBagRiders), without stopping.
+    bool TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const FVector& From, const FVector& To, int64 NowMs, FString& Error);
     static int64 RawBagDamageP2(const FLDCombatHit& Hit);
     bool ResolveDashContacts(int64 NowMs, FString& Error);
     bool OnDashContact(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, ELDVictimKind TargetKind, int64 NowMs, FString& Error,

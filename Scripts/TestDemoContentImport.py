@@ -970,7 +970,7 @@ class DemoContentImport(unittest.TestCase):
                 self.add_craft_rows(data)
                 row = next(row for row in data["cards"] if row["id"] == "build_blaze")
                 row["effects"] = deepcopy(effects)
-                if {effect["op"] for effect in effects} & {"projectile_return", "wall_bounce", "projectile_flight_amp"}:
+                if {effect["op"] for effect in effects} & {"projectile_return", "wall_bounce", "projectile_flight_amp", "projectile_pierce"}:
                     row["requires"] = ["flies"]
                 next(row for row in data["display"] if row["id"] == "build_blaze")["description_text"] = "TEST ONLY 合成说明"
             return change

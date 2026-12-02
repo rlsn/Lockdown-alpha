@@ -506,6 +506,19 @@ void ALDCombatDirector::FollowAttachedCreations()
         Claim(*Trap.Payload.CastLedger,Trap.CentreCm,Trap.InnerRadiusCm);
         if (const ALDCharacter* On=Rider(*Trap.Payload.CastLedger)) { Trap.CentreCm=FootOf(*On); }
     }
+    // A tape rides with its middle on its rider's feet.
+    for (FLDCombatTape& Line : Tapes)
+    {
+        if (!Attaching(Line.CastLedger)) { continue; }
+        const FVector Middle=(Line.A+Line.B)*.5;
+        Claim(*Line.CastLedger,Middle,0.);
+        if (const ALDCharacter* On=Rider(*Line.CastLedger))
+        {
+            const FVector Shift=FootOf(*On)-Middle;
+            Line.A+=Shift;
+            Line.B+=Shift;
+        }
+    }
     // A bag rides beside its rider, touching it on the side it stood; a wall between two bags stretches with them.
     bool bMoved=false;
     for (FLDCombatBag& Bag : Bags)
@@ -556,6 +569,22 @@ bool ALDCombatDirector::BlinkSpot(const FLDBodyCombatState& Body, const FGuid& E
     for (const FLDCombatZone& Zone : Zones)
     {
         if (Zone.EffectId==EffectId && Zone.SourceEntity==Body.Victim.EntityId) { Consider(Zone.CentreCm,0.); }
+    }
+    // A flight of the release still in the air, and a body its push is still carrying.
+    for (const FLDCombatProjectile& Flight : Projectiles)
+    {
+        if (Flight.EffectId!=EffectId || Flight.SourceEntity!=Body.Victim.EntityId) { continue; }
+        const FVector Heading=Flight.Direction.GetSafeNormal2D();
+        Consider(FVector(Flight.OriginCm.X+Heading.X*Flight.TravelledCm,Flight.OriginCm.Y+Heading.Y*Flight.TravelledCm,Flight.OriginCm.Z),
+            BlinkStandOffCm);
+    }
+    for (const auto& Pair : Bodies)
+    {
+        const ALDCharacter* Knocked=Pair.Key.Get();
+        if (!Knocked || Pair.Value.bPendingDeath || &Pair.Value==&Body
+            || !Pair.Value.Knockbacks.ContainsByPredicate([&](const FLDCombatRoot& Row)
+            { return Row.EffectId==EffectId && Row.SourceEntity==Body.Victim.EntityId; })) { continue; }
+        Consider(FootOf(*Knocked),Knocked->GetCapsuleComponent()->GetScaledCapsuleRadius()+BlinkStandOffCm);
     }
     if (!Spot.IsSet()) { return false; }
     OutSpot=Spot.GetValue();

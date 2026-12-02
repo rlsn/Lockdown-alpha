@@ -2673,7 +2673,7 @@ bool BuildShape(const FLDDemoCardDefinition& Card, const FOpMask& Mask, FCheck& 
         | OpBit(ELDDemoEffectOp::ZoneBurn) | OpBit(ELDDemoEffectOp::ZoneWet) | OpBit(ELDDemoEffectOp::ZonePush);
     // Rule 1: a flight shaper that also shapes knocked bodies names the flies term, so its host has a flight or a push.
     const FOpMask FlightShapers = OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce)
-        | OpBit(ELDDemoEffectOp::ProjectileFlightAmp);
+        | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::ProjectilePierce);
     if (!Check.Require(!(Mask & Riders).Any() || Has(ELDDemoEffectOp::Damage), Path,
             TEXT("a build card's momentum, dash-back, lifesteal or swap rides a damaging hit it carries"))
         || !Check.Require(!(Mask & FlightShapers).Any() || (Card.RequiresMask & (1u << uint32(ELDSkillClause::Flies))) != 0, Path,

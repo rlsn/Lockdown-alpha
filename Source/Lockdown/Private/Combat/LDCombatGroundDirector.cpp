@@ -1,5 +1,6 @@
 #include "Combat/LDCombatDirector.h"
 #include "LDPropHits.h"
+#include "Combat/LDCombatBagBlocker.h"
 #include "Core/LDLog.h"
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDTacticalRules.h"
@@ -374,11 +375,27 @@ bool ALDCombatDirector::RelocateNewestGround(const FLDBodyCombatState& GroundOwn
             && Row.CreatedSerial>Newest)
         { Newest=Row.CreatedSerial; Trap=&Row; Ground=nullptr; Zone=nullptr; }
     }
-    const TCHAR* What=Ground ? TEXT("ground") : Zone ? TEXT("zone") : Trap ? TEXT("trap") : nullptr;
+    // Bags and link_line stakes count too.
+    FLDCombatBag* Placed=nullptr;
+    for (FLDCombatBag& Row : Bags)
+    {
+        if (!Row.bEscort && Row.HpP2>0 && Row.Payload.SourceEntity==GroundOwner.Victim.EntityId && !Row.bRelocated
+            && Row.CreatedSerial>Newest)
+        { Newest=Row.CreatedSerial; Placed=&Row; Ground=nullptr; Zone=nullptr; Trap=nullptr; }
+    }
+    const TCHAR* What=Ground ? TEXT("ground") : Zone ? TEXT("zone") : Trap ? TEXT("trap") : Placed ? TEXT("bag") : nullptr;
     if (!What) { return true; }
     if (Ground) { Ground->CentreCm=Foot; Ground->bRelocated=true; ++Ground->Version; }
     if (Zone) { Zone->CentreCm=Foot; Zone->bRelocated=true; }
     if (Trap) { Trap->CentreCm=Foot; Trap->bRelocated=true; }
+    if (Placed)
+    {
+        Placed->CentreCm=FVector(Foot.X,Foot.Y,Placed->CentreCm.Z);
+        Placed->SlideLeftCm=0;
+        Placed->bRelocated=true;
+        if (ALDCombatBagBlocker* Blocker=Cast<ALDCombatBagBlocker>(Placed->Blocker.Get()))
+        { Blocker->Shape(Placed->CentreCm,FVector2D(1,0),Placed->BodyRadiusCm,Placed->BodyRadiusCm,ALDCombatBagBlocker::HeightCm); }
+    }
     UE_LOG(LogLDCombat,Log,TEXT("LD_GROUND_RELOCATE t=%lld owner=%s what=%s to=%s"),NowMs,*LDLog::Id(GroundOwner.Victim.EntityId),What,
         *Foot.ToString());
     Error.Reset();

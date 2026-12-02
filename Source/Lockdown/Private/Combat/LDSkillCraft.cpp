@@ -168,11 +168,11 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
     // to pass through.
     case ELDDemoEffectOp::ChainBounce:
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
-    // A flight's shape, pierce and carry need a flight. Its return and its wall bounces also carry a body the skill knocks (rule 1:
+    // A flight's shape and carry need a flight. Its pierce, return and wall bounces also carry a body the skill knocks (rule 1:
     // the card requires the flies term, so the host has one or the other).
-    case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileCarry:
+    case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileCarry:
         return Mode==ELDDemoTargetMode::DirectionProjectile;
-    case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
+    case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
         return true;
     // A tether ties the one body a unit or a flight strikes first; a fan splits a flight.
     case ELDDemoEffectOp::Tether:
@@ -257,7 +257,9 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
         case ELDDemoEffectOp::Wet: case ELDDemoEffectOp::Electrify: case ELDDemoEffectOp::Chill:
         case ELDDemoEffectOp::Rot: case ELDDemoEffectOp::ZoneWet:
             Out|=Bit(ELDSkillClause::Element); break;
-        case ELDDemoEffectOp::Zone: Out|=Bit(ELDSkillClause::Zone)|Bit(ELDSkillClause::Anchor); break;
+        case ELDDemoEffectOp::Zone: Out|=Bit(ELDSkillClause::Zone)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
+        // A tape and a link_line stake are creations too (creation_burst when they end).
+        case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::LinkLine: Out|=Bit(ELDSkillClause::Creation); break;
         case ELDDemoEffectOp::Bag: Out|=Bit(ELDSkillClause::Bag)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
         case ELDDemoEffectOp::ContactTrap:
             Out|=Bit(ELDSkillClause::Trap)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
@@ -269,6 +271,8 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
     }
     // A flight of its own or a body it knocks: both fly (rule 1).
     if (Out & (Bit(ELDSkillClause::Projectile)|Bit(ELDSkillClause::Displace))) { Out|=Bit(ELDSkillClause::Flies); }
+    // Somewhere to go back to (blink_back): what the release leaves, or what it sends flying.
+    if (Out & Bit(ELDSkillClause::Flies)) { Out|=Bit(ELDSkillClause::Anchor); }
     return Out;
 }
 

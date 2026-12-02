@@ -3621,9 +3621,6 @@
       "form": "build",
       "id": "card_fuel_the_fire",
       "native_id": 303,
-      "requires": [
-        "burn"
-      ],
       "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
@@ -4860,6 +4857,9 @@
       "form": "build",
       "id": "build_skewer",
       "native_id": 336,
+      "requires": [
+        "flies"
+      ],
       "stat": "stat_agility",
       "type": "modify",
       "vocab": [
@@ -5680,9 +5680,6 @@
       "form": "build",
       "id": "build_burn_guard",
       "native_id": 373,
-      "requires": [
-        "burn"
-      ],
       "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
@@ -6336,9 +6333,6 @@
       "form": "build",
       "id": "build_shield_store",
       "native_id": 395,
-      "requires": [
-        "shield"
-      ],
       "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
@@ -6365,7 +6359,7 @@
       "id": "build_gift",
       "native_id": 396,
       "requires": [
-        "anchor"
+        "creation"
       ],
       "stat": "stat_brains",
       "type": "modify",
@@ -6628,7 +6622,7 @@
     },
     {
       "description_key": "build_ball_kick.description",
-      "description_text": "被推的人撞到什么，都疼、都晕。",
+      "description_text": "飞的东西撞到什么，两边都疼、都晕。",
       "icon_id": "icon_build_ball_kick",
       "id": "build_ball_kick",
       "name_key": "build_ball_kick.name",
@@ -6727,7 +6721,7 @@
     },
     {
       "description_key": "build_burn_guard.description",
-      "description_text": "你挂的灼烧每跳一次，给你一点护盾。",
+      "description_text": "你挂的持续伤害每跳一次，给你一点护盾。",
       "icon_id": "icon_build_burn_guard",
       "id": "build_burn_guard",
       "name_key": "build_burn_guard.name",
@@ -6754,7 +6748,7 @@
     },
     {
       "description_key": "build_demolish.description",
-      "description_text": "拆掉敌人的书包、陷阱和区域。",
+      "description_text": "命中的摆件立刻引爆，不管是谁的。",
       "icon_id": "icon_build_demolish",
       "id": "build_demolish",
       "name_key": "build_demolish.name",
@@ -6862,7 +6856,7 @@
     },
     {
       "description_key": "build_gravity.description",
-      "description_text": "把周围的人吸向落点。",
+      "description_text": "把周围的一切吸向落点。",
       "icon_id": "icon_build_gravity",
       "id": "build_gravity",
       "name_key": "build_gravity.name",
@@ -6889,7 +6883,7 @@
     },
     {
       "description_key": "build_hit_back.description",
-      "description_text": "释放瞬间，把碰到你的飞行物弹回去。",
+      "description_text": "释放瞬间，把碰到你的东西弹回去。",
       "icon_id": "icon_build_hit_back",
       "id": "build_hit_back",
       "name_key": "build_hit_back.name",
@@ -6943,7 +6937,7 @@
     },
     {
       "description_key": "build_leash.description",
-      "description_text": "和命中的第一个人拴在一起。",
+      "description_text": "和命中的第一个东西拴在一起。",
       "icon_id": "icon_build_leash",
       "id": "build_leash",
       "name_key": "build_leash.name",
@@ -7006,7 +7000,7 @@
     },
     {
       "description_key": "build_on_my_way.description",
-      "description_text": "再按一次，闪到这个技能留下的东西那里。",
+      "description_text": "再按一次，闪到这个技能打出去的东西那里。",
       "icon_id": "icon_build_on_my_way",
       "id": "build_on_my_way",
       "name_key": "build_on_my_way.name",
@@ -7105,7 +7099,7 @@
     },
     {
       "description_key": "build_shield_store.description",
-      "description_text": "这个技能的效果存进它给的护盾，护盾破掉时炸开。",
+      "description_text": "护盾破掉时，炸开这个技能的效果。",
       "icon_id": "icon_build_shield_store",
       "id": "build_shield_store",
       "name_key": "build_shield_store.name",
@@ -7168,7 +7162,7 @@
     },
     {
       "description_key": "build_swap.description",
-      "description_text": "和命中的第一个人换位置。",
+      "description_text": "和命中的第一个东西换位置。",
       "icon_id": "icon_build_swap",
       "id": "build_swap",
       "name_key": "build_swap.name",
@@ -7195,7 +7189,7 @@
     },
     {
       "description_key": "build_tape.description",
-      "description_text": "拉一条封条，过线的人被绊住。",
+      "description_text": "拉一条线，谁过线谁吃这个技能的效果。",
       "icon_id": "icon_build_tape",
       "id": "build_tape",
       "name_key": "build_tape.name",
@@ -7222,7 +7216,7 @@
     },
     {
       "description_key": "build_unpack.description",
-      "description_text": "书包或陷阱消失时，再放一次这个技能的效果。",
+      "description_text": "摆件消失时，再放一次这个技能的效果。",
       "icon_id": "icon_build_unpack",
       "id": "build_unpack",
       "name_key": "build_unpack.name",
@@ -7357,7 +7351,7 @@
     },
     {
       "description_key": "card_fuel_the_fire.description",
-      "description_text": "命中满层灼烧或挂馊的人，立刻结算他身上的持续伤害。",
+      "description_text": "命中时立刻结算目标身上全部持续伤害。",
       "icon_id": "icon_card_fuel_the_fire",
       "id": "card_fuel_the_fire",
       "name_key": "card_fuel_the_fire.name",
@@ -7456,7 +7450,7 @@
     },
     {
       "description_key": "card_move_turf.description",
-      "description_text": "冲刺结束时，把最近的地面、区域或陷阱挪到脚下。",
+      "description_text": "冲刺结束时，把最近的摆件带到脚下。",
       "icon_id": "icon_card_move_turf",
       "id": "card_move_turf",
       "name_key": "card_move_turf.name",

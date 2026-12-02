@@ -377,6 +377,21 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
                         Zone.PushCm,FMath::Max<int64>(Zone.IntervalMs,50));
                     if (!ForcedPush(*BlownActor,*BlownBody,Blow,Way,false,NowMs,Error)) { Error=TEXT("Zone push: ")+Error; return false; }
                 }
+                // The breeze also blows its owner's other bags in the cone (rule 2: they slide and settle their release).
+                FLDCombatHit Breeze;
+                Breeze.SourceBody=Zone.SourceBody;
+                Breeze.SourceEntity=Zone.SourceEntity;
+                Breeze.EffectId=Zone.EffectId;
+                Breeze.Source=Zone.Source;
+                Breeze.KnockbackCm=Zone.PushCm;
+                for (FLDCombatBag& Bag : Bags)
+                {
+                    if (Bag.SlideLeftCm>0 || !IsOwnCreationHit(Breeze,Bag.Payload.SourceEntity,Bag.Payload.EffectId)
+                        || FVector::Dist2D(Bag.CentreCm,Zone.CentreCm)>Zone.RadiusCm+Bag.BodyRadiusCm) { continue; }
+                    const FVector Way=FVector(Bag.CentreCm.X-Fan.X,Bag.CentreCm.Y-Fan.Y,0.).GetSafeNormal();
+                    if (!Way.IsNearlyZero() && FVector::DotProduct(Way,Zone.Facing)<CosHalf) { continue; }
+                    TouchOwnBag(Bag,Breeze,Way.IsNearlyZero() ? Bag.CentreCm-Zone.Facing*100. : Fan,NowMs);
+                }
             }
         }
         while (Zone.bSlow && Zone.NextSlowAtMs>0 && Zone.NextSlowAtMs<=NowMs && Zone.NextSlowAtMs<Zone.EndMs)
@@ -414,7 +429,15 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
         }
         if (Zone.EndMs<=NowMs)
         {
+            // creation_burst: the ended zone throws its release's shards from its centre.
+            FLDCombatHit Ended;
+            Ended.SourceBody=Zone.SourceBody;
+            Ended.SourceEntity=Zone.SourceEntity;
+            Ended.Source=Zone.Source;
+            Ended.CastLedger=Zone.CastLedger;
+            const FVector Centre=Zone.CentreCm;
             Zones.RemoveAt(Index);
+            if (!CreationEnded(Ended,Centre,Error)) { return false; }
         }
     }
     return AdvanceLibrary(NowMs,Error);
@@ -443,6 +466,11 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     const int64 Now=Mode->GetAuthorityNowMs();
     const FLDDemoAbilityValues& Values=Terms.Values;
     if (!bLandingDelivery && !ReleaseLibrary(Body,Source,Terms,OriginFoot,TargetPoint,ReleaseDirection,EffectId,Now,Error)) { return false; }
+    // A tape is a creation of its release: it ends through the release's ledger (creation_burst).
+    for (FLDCombatTape& Laid : Tapes)
+    {
+        if (Laid.EffectId==EffectId && !Laid.CastLedger) { Laid.CastLedger=CastLedger; }
+    }
     // link_line: the release's stake stands on its ground point, or at the caster's foot for every other delivery.
     if (const FLDDemoEffectDefinition* Line=FindOp(Values,ELDDemoEffectOp::LinkLine); Line && !bLandingDelivery)
     {

@@ -715,7 +715,7 @@ def _validate_build_card(row, ops, zone_interval):
             "a build card's momentum, dash-back, lifesteal or swap rides a damaging hit it carries")
     require("pull" not in ops or "knockback" in ops, "MissingHandler", identity, "a build card's pull turns a knockback it carries")
     # Rule 1: a flight shaper also shapes the bodies its host knocks, so it requires a host that flies.
-    require(not ops & {"projectile_return", "wall_bounce", "projectile_flight_amp"} or "flies" in row.get("requires", ()),
+    require(not ops & {"projectile_return", "wall_bounce", "projectile_flight_amp", "projectile_pierce"} or "flies" in row.get("requires", ()),
             "MissingHandler", identity, "a build card shaping flights and knocked bodies requires a host that flies")
     require(("zone" in ops) == bool(ops & ZONE_PAYLOAD_OPS), "MissingHandler", identity,
             "a build card's zone carries a payload and a zone payload its zone")

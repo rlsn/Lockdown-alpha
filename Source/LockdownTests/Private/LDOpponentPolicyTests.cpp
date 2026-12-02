@@ -4172,9 +4172,9 @@ bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
         LDOpponentPolicy::CardTarget(Spread, C, Spark->Id, Target) && Target.Kind == ELDCardTargetKind::Skill
         && Target.Active != FName(*QUnit));
 
-    // Idle library cards: three that no skill takes (they need a creation or an anchor) are traded; two are sold in a rest,
+    // Idle library cards: three that no skill takes (they need a creation or an element) are traded; two are sold in a rest,
     // kept in the death wait.
-    const TCHAR* NeedsBag[] = {TEXT("build_gift"), TEXT("build_on_my_way"), TEXT("build_unpack")};
+    const TCHAR* NeedsBag[] = {TEXT("build_gift"), TEXT("build_long_soak"), TEXT("build_unpack")};
     FLDOpponentSelf Idle;
     Idle.Level = 5;
     Idle.CardCapacity = 9;

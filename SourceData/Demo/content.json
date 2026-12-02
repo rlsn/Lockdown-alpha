@@ -2785,9 +2785,6 @@
             "value": 0.1
           }
         }
-      ],
-      "requires": [
-        "burn"
       ]
     },
     {
@@ -3907,6 +3904,9 @@
             "value": 10
           }
         }
+      ],
+      "requires": [
+        "flies"
       ]
     },
     {
@@ -4650,9 +4650,6 @@
             "value": 4
           }
         }
-      ],
-      "requires": [
-        "burn"
       ]
     },
     {
@@ -5241,9 +5238,6 @@
           }
         }
       ],
-      "requires": [
-        "shield"
-      ],
       "exclusive": "payload_route"
     },
     {
@@ -5268,7 +5262,7 @@
         }
       ],
       "requires": [
-        "anchor"
+        "creation"
       ]
     },
     {
@@ -7545,7 +7539,7 @@
       "name_key": "card_move_turf.name",
       "name_text": "挪地盘",
       "description_key": "card_move_turf.description",
-      "description_text": "冲刺结束时，把最近的地面、区域或陷阱挪到脚下。",
+      "description_text": "冲刺结束时，把最近的摆件带到脚下。",
       "icon_id": "icon_card_move_turf"
     },
     {
@@ -7644,7 +7638,7 @@
       "name_key": "card_fuel_the_fire.name",
       "name_text": "火上浇油",
       "description_key": "card_fuel_the_fire.description",
-      "description_text": "命中满层灼烧或挂馊的人，立刻结算他身上的持续伤害。",
+      "description_text": "命中时立刻结算目标身上全部持续伤害。",
       "icon_id": "icon_card_fuel_the_fire"
     },
     {
@@ -7707,7 +7701,7 @@
       "name_key": "build_gravity.name",
       "name_text": "引力",
       "description_key": "build_gravity.description",
-      "description_text": "把周围的人吸向落点。",
+      "description_text": "把周围的一切吸向落点。",
       "icon_id": "icon_build_gravity"
     },
     {
@@ -7887,7 +7881,7 @@
       "name_key": "build_swap.name",
       "name_text": "乾坤大挪移",
       "description_key": "build_swap.description",
-      "description_text": "和命中的第一个人换位置。",
+      "description_text": "和命中的第一个东西换位置。",
       "icon_id": "icon_build_swap"
     },
     {
@@ -8067,7 +8061,7 @@
       "name_key": "build_hit_back.name",
       "name_text": "打回去",
       "description_key": "build_hit_back.description",
-      "description_text": "释放瞬间，把碰到你的飞行物弹回去。",
+      "description_text": "释放瞬间，把碰到你的东西弹回去。",
       "icon_id": "icon_build_hit_back"
     },
     {
@@ -8112,7 +8106,7 @@
       "name_key": "build_burn_guard.name",
       "name_text": "烤火取暖",
       "description_key": "build_burn_guard.description",
-      "description_text": "你挂的灼烧每跳一次，给你一点护盾。",
+      "description_text": "你挂的持续伤害每跳一次，给你一点护盾。",
       "icon_id": "icon_build_burn_guard"
     },
     {
@@ -8139,7 +8133,7 @@
       "name_key": "build_ball_kick.name",
       "name_text": "拿你当球踢",
       "description_key": "build_ball_kick.description",
-      "description_text": "被推的人撞到什么，都疼、都晕。",
+      "description_text": "飞的东西撞到什么，两边都疼、都晕。",
       "icon_id": "icon_build_ball_kick"
     },
     {
@@ -8157,7 +8151,7 @@
       "name_key": "build_leash.name",
       "name_text": "拴狗绳",
       "description_key": "build_leash.description",
-      "description_text": "和命中的第一个人拴在一起。",
+      "description_text": "和命中的第一个东西拴在一起。",
       "icon_id": "icon_build_leash"
     },
     {
@@ -8184,7 +8178,7 @@
       "name_key": "build_tape.name",
       "name_text": "警戒封条",
       "description_key": "build_tape.description",
-      "description_text": "拉一条封条，过线的人被绊住。",
+      "description_text": "拉一条线，谁过线谁吃这个技能的效果。",
       "icon_id": "icon_build_tape"
     },
     {
@@ -8193,7 +8187,7 @@
       "name_key": "build_demolish.name",
       "name_text": "拆迁队",
       "description_key": "build_demolish.description",
-      "description_text": "拆掉敌人的书包、陷阱和区域。",
+      "description_text": "命中的摆件立刻引爆，不管是谁的。",
       "icon_id": "icon_build_demolish"
     },
     {
@@ -8265,7 +8259,7 @@
       "name_key": "build_shield_store.name",
       "name_text": "存着别浪费",
       "description_key": "build_shield_store.description",
-      "description_text": "这个技能的效果存进它给的护盾，护盾破掉时炸开。",
+      "description_text": "护盾破掉时，炸开这个技能的效果。",
       "icon_id": "icon_build_shield_store"
     },
     {
@@ -8283,7 +8277,7 @@
       "name_key": "build_unpack.name",
       "name_text": "拆开还有",
       "description_key": "build_unpack.description",
-      "description_text": "书包或陷阱消失时，再放一次这个技能的效果。",
+      "description_text": "摆件消失时，再放一次这个技能的效果。",
       "icon_id": "icon_build_unpack"
     },
     {
@@ -8319,7 +8313,7 @@
       "name_key": "build_on_my_way.name",
       "name_text": "说到就到",
       "description_key": "build_on_my_way.description",
-      "description_text": "再按一次，闪到这个技能留下的东西那里。",
+      "description_text": "再按一次，闪到这个技能打出去的东西那里。",
       "icon_id": "icon_build_on_my_way"
     },
     {

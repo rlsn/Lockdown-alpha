@@ -2279,6 +2279,27 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     if (!ArmBranchRelease(Body,Source,Terms,CastLedger,Error)) { return false; }
     if (EmpowerSerial>0 && !EmpowerAfterRelease(Body,Action.EmpowerProcessor,Source,EffectId,CastLedger,Now,Error)) { return false; }
+    // shield_store: a release that granted no shield of its own stores into the caster's longest live layer that holds
+    // nothing yet, whatever gave it.
+    if (bHostile && !CastLedger->bStored && CastLedger->Route(ELDDemoEffectOp::ShieldStore))
+    {
+        FGuid HeldId;
+        int64 HeldUntil=Now;
+        for (const FLDBodyCombatState::FShieldLayer& Layer : Body.ShieldLayers)
+        {
+            if (Layer.AmountP2<=0 || Layer.ExpiresAtMs<=HeldUntil) { continue; }
+            const bool bTaken=Body.Branch.ShieldBranches.ContainsByPredicate([&Layer](const FLDCombatBranchState::FShieldBranch& Row)
+            { return Row.EffectId==Layer.EffectId && Row.Stored; });
+            if (bTaken) { continue; }
+            HeldId=Layer.EffectId;
+            HeldUntil=Layer.ExpiresAtMs;
+        }
+        if (HeldId.IsValid())
+        {
+            StoreInShield(Body,HeldId,CastLedger);
+            CastLedger->bStored=true;
+        }
+    }
     if (bHostile)
     {
         // One hit payload per target, snapshotted at release; a skill's own delivery takes it, or the standard one does.
@@ -2385,6 +2406,11 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     {
         Template.KnockbackReboundBp=Rebound->RatioBp;
         Template.KnockbackRebounds=Rebound->Count;
+    }
+    if (const FLDDemoEffectDefinition* Pierce=LDCA::FindEffect(Values,ELDDemoEffectOp::ProjectilePierce))
+    {
+        Template.KnockbackPierce=Pierce->Count;
+        Template.KnockbackPierceBp=Pierce->MultiplierBp;
     }
     if (const FLDDemoEffectDefinition* Demolish=LDCA::FindEffect(Values,ELDDemoEffectOp::Demolish)) { Template.DemolishBp=Demolish->MultiplierBp; }
     if (const FLDDemoEffectDefinition* Tie=LDCA::FindEffect(Values,ELDDemoEffectOp::Tether))

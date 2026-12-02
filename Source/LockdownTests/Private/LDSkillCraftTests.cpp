@@ -696,7 +696,7 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_bulk"), true, true, false, true}, {TEXT("build_iron_head"), true, true, true, true},
         {TEXT("build_run_hit"), true, true, true, true}, {TEXT("build_hot_hand"), true, true, true, true},
         {TEXT("build_quick_brain"), true, true, true, true}, {TEXT("build_rapid_fire"), true, true, true, true},
-        {TEXT("build_swap"), false, true, true, false}, {TEXT("build_skewer"), false, true, false, false},
+        {TEXT("build_swap"), false, true, true, false}, {TEXT("build_skewer"), true, true, true, true},
         {TEXT("build_contagion"), false, true, true, false}, {TEXT("card_long_reach"), false, true, true, false},
         {TEXT("build_bolt"), true, true, true, true},
         {TEXT("build_shake"), true, true, true, true},
@@ -1053,7 +1053,8 @@ bool FLDSkillCraftAtomsTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Pierce = Row(ELDDemoEffectOp::ProjectilePierce);
     Pierce.Count = 1;
     Pierce.MultiplierBp = 6000;
-    TestTrue(TEXT("Only a flight pierces"), LDSkillCraft::Fits(Flight, Card({Pierce})) && !LDSkillCraft::Fits(Unit, Card({Pierce})));
+    // Rule 1: a body the skill knocks pierces too, so the pierce fits every delivery (the card requires the flies term).
+    TestTrue(TEXT("A flight or a knocked body pierces"), LDSkillCraft::Fits(Flight, Card({Pierce})) && LDSkillCraft::Fits(Unit, Card({Pierce})));
     FLDDemoEffectDefinition Dash = Row(ELDDemoEffectOp::Dash);
     Dash.DistanceCm = {300, 1};
     Dash.DurationMs = 200;

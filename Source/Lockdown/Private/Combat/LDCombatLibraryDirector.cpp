@@ -16,6 +16,10 @@ namespace LDCombatLibraryDetail
 {
     double Cm(const FLDDemoRational& Value) { return Value.Denominator>0 ? double(Value.Numerator)/Value.Denominator : 0.; }
 
+    // reflect_stance: how far beyond the holder's capsule an incoming knocked body or sliding bag is turned (about one step's
+    // travel of a fast push, so it turns before the capsules meet).
+    constexpr double StanceReachCm=40.;
+
     // Whether the 2D segments P-Q and A-B cross.
     bool Crosses(const FVector& P, const FVector& Q, const FVector& A, const FVector& B)
     {
@@ -117,7 +121,19 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
     for (int32 Index=Tapes.Num()-1; Index>=0; --Index)
     {
         FLDCombatTape& Line=Tapes[Index];
-        if (Line.EndMs<=NowMs) { Tapes.RemoveAt(Index); continue; }
+        if (Line.EndMs<=NowMs)
+        {
+            // creation_burst: the ended tape throws its release's shards from its middle.
+            FLDCombatHit Ended;
+            Ended.SourceBody=Line.SourceBody;
+            Ended.SourceEntity=Line.SourceEntity;
+            Ended.Source=Line.Source;
+            Ended.CastLedger=Line.CastLedger;
+            const FVector Middle=(Line.A+Line.B)*.5;
+            Tapes.RemoveAt(Index);
+            if (!CreationEnded(Ended,Middle,Error)) { return false; }
+            continue;
+        }
         const FLDBodyCombatState* Layer=FindBody(Line.SourceBody);
         TArray<FLDCombatBodyRef> Near;
         if (!CollectAreaTargets((Line.A+Line.B)*.5,FVector::Dist2D(Line.A,Line.B)*.5+300.,Layer,Line.SourceEntity,Near,Error))
@@ -136,6 +152,8 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
                 Trip.SlowBp=Line.SlowBp;
                 Trip.SlowDurationMs=Line.SlowMs;
                 PendingHits.Add(MoveTemp(Trip));
+                // The body that crossed takes the release's payload too (source inheritance, once per body).
+                if (Line.CastLedger) { QueueDerived(Line.CastLedger,ELDDemoEffectOp::Tape,Ref,10000,Foot); }
                 UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TAPE_TRIP t=%lld owner=%s victim=%s"),NowMs,*LDLog::Id(Line.SourceEntity),
                     *LDLog::Id(Ref.Victim.EntityId));
             }
@@ -150,6 +168,30 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         ALDCharacter* CasterActor=nullptr;
         ALDCharacter* TargetActor=nullptr;
         FLDBodyCombatState* Caster=FindBody(Tie.Caster,&CasterActor);
+        if (Tie.BagKey.IsValid())
+        {
+            // A tied bag: past the length it slides back toward the caster (rule 2), the caster stays.
+            FLDCombatBag* Tied=Bags.FindByPredicate([&Tie](const FLDCombatBag& Row) { return Row.ObservedKey==Tie.BagKey; });
+            const bool bHeld=Tied && Tied->HpP2>0 && Caster && CasterActor && !Caster->bPendingDeath;
+            const FVector CasterFoot=bHeld ? FootOf(*CasterActor) : FVector::ZeroVector;
+            const double Apart=bHeld ? FVector::Dist2D(CasterFoot,Tied->CentreCm) : 0.;
+            if (!bHeld || Tie.EndMs<=NowMs || Apart>Tie.BreakCm || !Caster->Stuns.IsEmpty() || !Caster->Knockbacks.IsEmpty())
+            {
+                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TETHER_END t=%lld caster=%s bag=1"),NowMs,*LDLog::Id(Tie.Caster.Victim.EntityId));
+                Tethers.RemoveAt(Index);
+                continue;
+            }
+            if (Apart<=Tie.LengthCm || NowMs<Tie.NextPullMs || Tied->SlideLeftCm>0) { continue; }
+            Tie.NextPullMs=NowMs+TetherPullMs;
+            FLDCombatHit Pull;
+            Pull.SourceBody=Tie.Caster;
+            Pull.SourceEntity=Tie.Caster.Victim.EntityId;
+            Pull.Source=Tie.CastLedger ? Tie.CastLedger->Exit : FLDCombatSourceRef();
+            Pull.KnockbackCm=Apart-Tie.LengthCm;
+            Pull.bKnockbackPull=true;
+            TouchOwnBag(*Tied,Pull,CasterFoot,NowMs);
+            continue;
+        }
         FLDBodyCombatState* Tied=FindBody(Tie.Target,&TargetActor);
         const bool bAlive=Caster && Tied && CasterActor && TargetActor && !Caster->bPendingDeath && !Tied->bPendingDeath;
         const double Apart=bAlive ? FVector::Dist2D(FootOf(*CasterActor),FootOf(*TargetActor)) : 0.;
@@ -209,6 +251,39 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             Leaps.RemoveAt(Index);
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_LEAP_LAND t=%lld body=%s at=%s"),NowMs,*LDLog::Id(Arc.Body.Victim.EntityId),
                 *Arc.To.ToCompactString());
+        }
+    }
+    // reflect_stance: in its window a knocked body or a sliding bag about to run into the holder is turned back off it.
+    for (const auto& Stance : Bodies)
+    {
+        const ALDCharacter* StanceActor=Stance.Key.Get();
+        if (!StanceActor || Stance.Value.bPendingDeath || Stance.Value.ReflectUntilMs<=NowMs) { continue; }
+        const FVector At=FootOf(*StanceActor);
+        const double Own=StanceActor->GetCapsuleComponent()->GetScaledCapsuleRadius()+StanceReachCm;
+        for (const auto& Pair : Bodies)
+        {
+            ALDCharacter* Knocked=Pair.Key.Get();
+            if (!Knocked || Knocked==StanceActor || Pair.Value.bPendingDeath) { continue; }
+            auto* Move=Cast<ULDCharacterMovementComponent>(Knocked->GetCharacterMovement());
+            FVector Velocity;
+            double Seconds=0;
+            if (!Move || !Move->KnockbackLeft(Velocity,Seconds)) { continue; }
+            const FVector Face=FVector(FootOf(*Knocked)-At).GetSafeNormal2D();
+            if (Face.IsNearlyZero() || FVector::Dist2D(FootOf(*Knocked),At)>Own+Knocked->GetCapsuleComponent()->GetScaledCapsuleRadius()
+                || FVector::DotProduct(Velocity,Face)>=0) { continue; }
+            const FVector Out=(Velocity-2.*FVector::DotProduct(Velocity,Face)*Face).GetSafeNormal2D();
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_STANCE_REBOUND t=%lld holder=%s body=%s"),NowMs,*LDLog::Id(Stance.Value.Victim.EntityId),
+                *LDLog::Id(Pair.Value.Victim.EntityId));
+            if (!Move->StartDemoDash(Out,Velocity.Size2D()*Seconds,Seconds,Error,true)) { return false; }
+        }
+        for (FLDCombatBag& Slid : Bags)
+        {
+            const FVector Face=FVector(Slid.CentreCm-At).GetSafeNormal2D();
+            if (Slid.SlideLeftCm<=0 || Face.IsNearlyZero() || FVector::Dist2D(Slid.CentreCm,At)>Own+Slid.BodyRadiusCm
+                || FVector::DotProduct(Slid.SlideDir,Face)>=0) { continue; }
+            Slid.SlideDir=(Slid.SlideDir-2.*FVector::DotProduct(Slid.SlideDir,Face)*Face).GetSafeNormal2D();
+            Slid.SlidePushed.Reset();
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_STANCE_REBOUND t=%lld holder=%s bag=1"),NowMs,*LDLog::Id(Stance.Value.Victim.EntityId));
         }
     }
     // Bags: an escort follows behind its owner; a sliding bag moves on, stopped by static geometry, pushing who it meets.
@@ -337,9 +412,10 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
     const double LeftShare=FMath::Clamp(double(Impact.EndMs-NowMs)/double(FMath::Max<int64>(Impact.EndMs-Impact.StartMs,1)),0.,1.);
     const double LeftCm=Impact.PushCm*LeftShare;
     const FVector Way=FVector(Impact.Direction.X,Impact.Direction.Y,0.).GetSafeNormal();
-    const auto HandOn=[&](ALDCharacter& To, FLDBodyCombatState& ToBody, const FVector& Along, double Distance, int32 Rebounds)
+    const auto HandOn=[&](ALDCharacter& To, FLDBodyCombatState& ToBody, const FVector& Along, double Distance, int32 Rebounds, int32 Pierces)
     {
         FLDCombatHit Hand=Push;
+        Hand.KnockbackPierce=Pierces;
         Hand.HitId=FGuid::NewGuid();
         Hand.Target={ToBody.Victim,ToBody.Identity};
         // Rule 1: a rebound keeps the body's flight going (its distance, its return home); a body run into starts its own.
@@ -364,6 +440,22 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
         FLDBodyCombatState* Other=Seen ? FindBody({Seen->Victim,Seen->Identity},&OtherActor) : nullptr;
         if (!Other || !OtherActor || Other==&Body || Other->bPendingDeath || IsIsolated(Push.SourceEntity,*Other)
             || Other->Victim.EntityId==Push.SourceEntity) { return true; }
+        // projectile_pierce: the knocked body passes through the body it ran into, which takes the release's payload, and flies on.
+        if (Push.KnockbackPierce>0 && LeftCm>10.)
+        {
+            if (Push.CastLedger) { QueueDerived(Push.CastLedger,ELDDemoEffectOp::ProjectilePierce,{Other->Victim,Other->Identity},
+                Push.KnockbackPierceBp>0 ? Push.KnockbackPierceBp : 10000,FootOf(*OtherActor)); }
+            const double Gap=Actor.GetCapsuleComponent()->GetScaledCapsuleRadius()+OtherActor->GetCapsuleComponent()->GetScaledCapsuleRadius()+5.;
+            FVector Past=FootOf(*OtherActor)+Way*Gap+(Actor.GetActorLocation()-FootOf(Actor));
+            FRotator Facing=Actor.GetActorRotation();
+            UWorld* World=GetWorld();
+            if (!World || !World->FindTeleportSpot(&Actor,Past,Facing)) { return true; }
+            Actor.SetActorLocation(Past,false,nullptr,ETeleportType::TeleportPhysics);
+            if (ALDGameMode* Mode=Core(); Mode && !Mode->RebaseBodyMotion({Body.Victim,Body.Identity},NowMs,ELDCommitPhase::Effects,Error)) { return false; }
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_PIERCE t=%lld body=%s through=%s left=%d"),NowMs,*LDLog::Id(Body.Victim.EntityId),
+                *LDLog::Id(Other->Victim.EntityId),Push.KnockbackPierce-1);
+            return HandOn(Actor,Body,Way,FMath::Max(LeftCm-Gap,0.),Push.KnockbackRebounds,Push.KnockbackPierce-1);
+        }
         // push_crash: both are stunned; the body run into takes the impact damage too.
         if (Push.KnockbackBodyStunMs>0)
         {
@@ -388,7 +480,7 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
             Other->TransferredEffectId=Push.EffectId;
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_TRANSFER t=%lld from=%s to=%s cm=%.0f"),NowMs,*LDLog::Id(Body.Victim.EntityId),
                 *LDLog::Id(Other->Victim.EntityId),LeftCm*Push.KnockbackTransferBp/10000.);
-            if (!HandOn(*OtherActor,*Other,Way,LeftCm*Push.KnockbackTransferBp/10000.,Push.KnockbackRebounds)) { return false; }
+            if (!HandOn(*OtherActor,*Other,Way,LeftCm*Push.KnockbackTransferBp/10000.,Push.KnockbackRebounds,Push.KnockbackPierce)) { return false; }
         }
         return true;
     }
@@ -406,7 +498,7 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
         const FVector Out=(Way-2.*FVector::DotProduct(Way,Normal)*Normal).GetSafeNormal2D();
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_REBOUND t=%lld body=%s cm=%.0f left=%d"),NowMs,*LDLog::Id(Body.Victim.EntityId),
             Distance,Push.KnockbackRebounds-1);
-        return HandOn(Actor,Body,Out.IsNearlyZero() ? -Way : Out,Distance,Push.KnockbackRebounds-1);
+        return HandOn(Actor,Body,Out.IsNearlyZero() ? -Way : Out,Distance,Push.KnockbackRebounds-1,Push.KnockbackPierce);
     }
     return true;
 }
@@ -546,8 +638,25 @@ void ALDCombatDirector::DemolishInCircle(const FVector& Centre, double RadiusCm,
     });
     const int32 Ended=Zones.RemoveAll([&](const FLDCombatZone& Row)
     { return Row.SourceEntity!=Payload.SourceEntity && FVector::Dist2D(Row.CentreCm,Centre)<=RadiusCm+Row.RadiusCm; });
-    if (Traps>0 || Ended>0)
+    // Its owner's own bags and armed traps (of other releases) go off at once and settle their own payloads.
+    int32 Own=0;
+    for (FLDCombatBag& Bag : Bags)
     {
-        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_DEMOLISH t=%lld by=%s traps=%d zones=%d"),NowMs,*LDLog::Id(Payload.SourceEntity),Traps,Ended);
+        if (Bag.bEscort || Bag.HpP2<=0 || !IsOwnCreationHit(Payload,Bag.Payload.SourceEntity,Bag.Payload.EffectId)
+            || FVector::Dist2D(Bag.CentreCm,Centre)>RadiusCm+Bag.BodyRadiusCm) { continue; }
+        Bag.HpP2=0;
+        ++Own;
+    }
+    for (FLDCombatGroundEffect& Ground : GroundEffects)
+    {
+        if (!Ground.bTrap || !IsOwnCreationHit(Payload,Ground.Payload.SourceEntity,Ground.Payload.EffectId)
+            || (Ground.bTriggered && Ground.ReadyAtMs<=NowMs) || FVector::Dist2D(Ground.CentreCm,Centre)>RadiusCm+Ground.InnerRadiusCm) { continue; }
+        Ground.bTriggered=true;
+        Ground.ReadyAtMs=NowMs;
+        ++Own;
+    }
+    if (Traps>0 || Ended>0 || Own>0)
+    {
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_DEMOLISH t=%lld by=%s traps=%d zones=%d own=%d"),NowMs,*LDLog::Id(Payload.SourceEntity),Traps,Ended,Own);
     }
 }

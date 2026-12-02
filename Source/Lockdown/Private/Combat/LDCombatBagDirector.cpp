@@ -191,8 +191,9 @@ bool ALDCombatDirector::HitBagsInCircle(const FVector& Centre, double RadiusCm, 
         bool bSees = false;
         if (!AreaSees(Centre, Bag.CentreCm, bSees, Error)) { return false; }
         if (!bSees) { continue; }
-        if (bEnemy) { DamageBag(Bag, Payload, NowMs); }
-        else { TouchOwnBag(Bag, Payload, Centre, NowMs); }
+        if (bEnemy) { DamageBag(Bag, Payload, NowMs); continue; }
+        if (!OwnBagRiders(Bag, Payload, NowMs, Error)) { return false; }
+        TouchOwnBag(Bag, Payload, Centre, NowMs);
     }
     if (!TouchOwnTraps(Centre, RadiusCm, Payload, NowMs, Error)) { return false; }
     // demolish: the area also ends the enemy traps and zones it reaches.
@@ -214,8 +215,9 @@ bool ALDCombatDirector::HitBagsInCone(const FVector& Origin, const FVector& Dire
         bool bSees = false;
         if (!AreaSees(Origin, Bag.CentreCm, bSees, Error)) { return false; }
         if (!bSees) { continue; }
-        if (bEnemy) { DamageBag(Bag, Payload, NowMs); }
-        else { TouchOwnBag(Bag, Payload, Origin, NowMs); }
+        if (bEnemy) { DamageBag(Bag, Payload, NowMs); continue; }
+        if (!OwnBagRiders(Bag, Payload, NowMs, Error)) { return false; }
+        TouchOwnBag(Bag, Payload, Origin, NowMs);
     }
     return true;
 }
@@ -273,6 +275,15 @@ bool ALDCombatDirector::TouchOwnTraps(const FVector& Centre, double RadiusCm, co
     {
         if (!Ground.bTrap || Ground.bTriggered || !IsOwnCreationHit(Payload, Ground.Payload.SourceEntity, Ground.Payload.EffectId)
             || FVector::Dist2D(Ground.CentreCm, Centre) > RadiusCm + Ground.InnerRadiusCm) { continue; }
+        // A pull gathers the trap toward its centre (stopping short as a body would) and leaves it armed.
+        if (Payload.KnockbackCm > 0 && Payload.bKnockbackPull)
+        {
+            const FVector Toward(Centre.X - Ground.CentreCm.X, Centre.Y - Ground.CentreCm.Y, 0.);
+            const double Distance = FMath::Min(Payload.KnockbackCm, FMath::Max(Toward.Size2D() - Payload.KnockbackStopCm, 0.));
+            if (Distance > 1.) { Ground.CentreCm += Toward.GetSafeNormal2D() * Distance; }
+            UE_LOG(LogLDCombat, Log, TEXT("LD_COMBAT_TRAP_OWN_PULL t=%lld owner=%s cm=%.0f"), NowMs, *LDLog::Id(Ground.Payload.SourceEntity), Distance);
+            continue;
+        }
         Ground.bTriggered = true;
         if (!LDMatchLifecycle::AddDurationMs(NowMs, Ground.FuseMs, Ground.ReadyAtMs, Error)) { return false; }
         UE_LOG(LogLDCombat, Log, TEXT("LD_COMBAT_TRAP_OWN_SETOFF t=%lld owner=%s via=%s blast_at=%lld"), NowMs,
@@ -281,7 +292,36 @@ bool ALDCombatDirector::TouchOwnTraps(const FVector& Centre, double RadiusCm, co
     return true;
 }
 
-void ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const FVector& From, const FVector& To, int64 NowMs)
+bool ALDCombatDirector::OwnBagRiders(FLDCombatBag& Bag, const FLDCombatHit& Hit, int64 NowMs, FString& Error)
+{
+    FLDCombatCastLedger* Ledger = Hit.CastLedger.Get();
+    if (!Ledger || Hit.bDerived || Bag.bEscort || Bag.HpP2 <= 0 || !Ledger->RiderStruck.IsEmpty()) { return true; }
+    // tether: the release's first contact ties the bag (one tie per caster).
+    if (Hit.TetherMs > 0 && !Ledger->bTethered)
+    {
+        Ledger->bTethered = true;
+        StartTether(Hit, NowMs);
+        Tethers.Last().BagKey = Bag.ObservedKey;
+    }
+    // swap: the caster and the bag trade places.
+    const bool bSwaps = Ledger->Riders.ContainsByPredicate([](const FLDDemoEffectDefinition& Row) { return Row.GetOp() == ELDDemoEffectOp::Swap; });
+    ALDCharacter* Caster = nullptr;
+    FLDBodyCombatState* Holder = FindBody(Hit.SourceBody, &Caster);
+    if (!bSwaps || Ledger->bSwapped || !Holder || !Caster || Holder->bPendingDeath) { return true; }
+    Ledger->bSwapped = true;
+    const FVector Foot = FootOf(*Caster);
+    const FVector To(Bag.CentreCm.X, Bag.CentreCm.Y, Foot.Z);
+    Caster->SetActorLocation(To + (Caster->GetActorLocation() - Foot), false, nullptr, ETeleportType::TeleportPhysics);
+    if (ALDGameMode* Mode = Core(); Mode && !Mode->RebaseBodyMotion(Hit.SourceBody, NowMs, ELDCommitPhase::Effects, Error)) { return false; }
+    Bag.CentreCm = FVector(Foot.X, Foot.Y, Bag.CentreCm.Z);
+    Bag.SlideLeftCm = 0;
+    if (ALDCombatBagBlocker* Blocker = Cast<ALDCombatBagBlocker>(Bag.Blocker.Get()))
+    { Blocker->Shape(Bag.CentreCm, FVector2D(1, 0), Bag.BodyRadiusCm, Bag.BodyRadiusCm, ALDCombatBagBlocker::HeightCm); }
+    UE_LOG(LogLDCombat, Log, TEXT("LD_COMBAT_SWAP_BAG t=%lld src=%s"), NowMs, *LDLog::Id(Hit.SourceEntity));
+    return true;
+}
+
+bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const FVector& From, const FVector& To, int64 NowMs, FString& Error)
 {
     const FVector2D A(From.X, From.Y), B(To.X, To.Y);
     const FVector2D D = B - A;
@@ -304,8 +344,10 @@ void ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
             const double Left = Flight.RangeCm - Flight.TravelledCm - FVector2D::Distance(A, A + D * T);
             if (Left > 10.) { Touch.KnockbackCm = FMath::Max(Touch.KnockbackCm, Left); Touch.bKnockbackPull = false; }
         }
+        if (!OwnBagRiders(Bag, Touch, NowMs, Error)) { return false; }
         TouchOwnBag(Bag, Touch, Heading.IsNearlyZero() ? From : Bag.CentreCm - Heading * 100., NowMs);
     }
+    return true;
 }
 
 int32 ALDCombatDirector::FirstBagOnSegment(const FGuid& Source, const FVector& From, const FVector& To, double RadiusCm,

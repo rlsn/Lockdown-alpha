@@ -1349,7 +1349,8 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
     if (bNative)
     {
         if (!SkillHit(Hit.Source) || !BrainMomentum()) { return false; }
-        // #345 card_fuel_the_fire: hitting a max-burn or rotten target settles settle_duration of active DoT without consuming stacks.
+        // #345 card_fuel_the_fire: a hit settles settle_duration of every damage over time on its target (burn, rot, bleed)
+        // without consuming any of it.
         if (ChainAllows(Hit,TEXT("fuel_the_fire")))
         {
             TArray<FLDPassiveEffectRef> Fuels;
@@ -1359,30 +1360,27 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                 FLDKeywordTerms KwTerms;
                 FLDElementTerms ElTerms;
                 if (!KeywordTerms(KwTerms,Error) || !ElementTerms(ElTerms,Error)) { return false; }
-                int32 MaxBurnCap=KwTerms.BurnMaxStacks;
-                TArray<FLDPassiveEffectRef> Caps;
-                if (!HostedOn(Source->AttributeProjection,ELDDemoEffectOp::BurnCap,Hit.Source,Caps,Error)) { return false; }
-                for (const FLDPassiveEffectRef& CapRef : Caps) { MaxBurnCap+=FMath::Max(CapRef.Effect.Count-KwTerms.BurnMaxStacks,0); }
-                const bool bFullBurn=LDCombatKeywords::BurnActive(Target.Burn,NowMs) && Target.Burn.Layers.Num()>=MaxBurnCap;
-                const bool bRotten=Target.ElementMark.Kind==ELDCombatElement::Rot && Target.ElementMark.ExpiresAtMs>NowMs;
-                if (bFullBurn || bRotten)
                 {
                     int64 SettleMs=0;
                     for (const FLDPassiveEffectRef& Ref : Fuels) { SettleMs+=Ref.Effect.DurationMs; }
                     int64 SettleP2=0;
-                    if (bFullBurn)
+                    for (const FLDCombatBurnLayer& Layer : Target.Burn.Layers)
                     {
-                        for (const FLDCombatBurnLayer& Layer : Target.Burn.Layers)
-                        {
-                            if (Layer.ExpiresAtMs<=NowMs || LDCombatKeywords::BurnLayerTicksLeft(Layer,KwTerms)<=0) { continue; }
-                            const int64 PerSecP2=LDCombatKeywords::BurnLayerPerSecondP2(Layer.Level,Layer.SourceAPP2,KwTerms);
-                            SettleP2+=PerSecP2*SettleMs/1000;
-                        }
+                        if (Layer.ExpiresAtMs<=NowMs || LDCombatKeywords::BurnLayerTicksLeft(Layer,KwTerms)<=0) { continue; }
+                        const int64 PerSecP2=LDCombatKeywords::BurnLayerPerSecondP2(Layer.Level,Layer.SourceAPP2,KwTerms);
+                        SettleP2+=PerSecP2*SettleMs/1000;
                     }
-                    if (bRotten)
+                    if (Target.ElementMark.Kind==ELDCombatElement::Rot && Target.ElementMark.ExpiresAtMs>NowMs)
                     {
                         const int64 RotPerSecP2=ElTerms.RotPerSecP2+Share(Target.ElementMark.Applier.SourceAPP2,ElTerms.RotAPRatioPerSecBp);
                         SettleP2+=RotPerSecP2*SettleMs/1000;
+                    }
+                    // A bleed's rate is what it still holds over the ticks it has left, at most what it holds.
+                    for (const FLDBodyCombatState::FStaggerBleed& Bleed : Target.StaggerBleeds)
+                    {
+                        const int64 LeftMs=int64(Bleed.TicksLeft)*FMath::Max<int64>(Bleed.IntervalMs,1);
+                        if (Bleed.RemainingP2<=0 || LeftMs<=0) { continue; }
+                        SettleP2+=FMath::Min(Bleed.RemainingP2,Bleed.RemainingP2*FMath::Min(SettleMs,LeftMs)/LeftMs);
                     }
                     if (SettleP2>0)
                     {
@@ -2055,7 +2053,7 @@ bool ALDCombatDirector::OnBurnDealtCards(FLDBodyCombatState& Source, int64 BurnD
     int64 NowMs, FString& Error)
 {
     if (BurnDamageP2<=0 || Source.bPendingDeath) { return true; }
-    // A build card's burn guard answers its own skill's burns only.
+    // A build card's burn guard answers its own skill's damage over time only (burn, bleed and rot ticks).
     TArray<FLDPassiveEffectRef> Guards;
     if (!HostedOn(Source.AttributeProjection,ELDDemoEffectOp::OverhealShield,BurnSource,Guards,Error)) { return false; }
     Guards.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.Effect.RatioBp<=0; });
@@ -2239,7 +2237,7 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     TArray<FLDPassiveEffectRef> Flights;
     if (!HostedOn(Holder->AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Hit.KnockbackSource,Flights,Error)) { return false; }
     const bool bLibrary=Hit.KnockbackBodyStunMs>0 || Hit.KnockbackTransferBp>0 || Hit.KnockbackRebounds>0 || Hit.bKnockbackReturn
-        || !Flights.IsEmpty();
+        || Hit.KnockbackPierce>0 || !Flights.IsEmpty();
     if (Impacts.IsEmpty() && Trains.IsEmpty() && Hit.KnockbackWallStunMs<=0 && Hit.KnockbackImpactP2<=0 && !bLibrary) { return true; }
     FLDCombatKnockbackImpact& Impact=Body.PendingImpact.Emplace();
     Impact.WallStunMs=Hit.KnockbackWallStunMs;
@@ -2354,6 +2352,18 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
             if (Block.IsSet())
             {
                 const ALDCharacter* Blocker=Cast<ALDCharacter>(Block->Blocker.Get());
+                // push_crash: a body knocked into its pusher's own bag crashes as into a wall and sets the bag off.
+                if (!Block->bBody && Impact.Push && Impact.Push->KnockbackBodyStunMs>0 && Block->Blocker.IsValid())
+                {
+                    for (FLDCombatBag& Bag : Bags)
+                    {
+                        if (Bag.Blocker!=Block->Blocker || Bag.HpP2<=0 || Bag.bEscort
+                            || Bag.Payload.SourceEntity!=Impact.Holder.Victim.EntityId) { continue; }
+                        Bag.HpP2=0;
+                        UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_CRASH_SETOFF t=%lld owner=%s body=%s"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
+                            *LDLog::Id(Body.Victim.EntityId));
+                    }
+                }
                 if (Impact.bCardImpact && !ResolveKnockbackImpact(Body,Impact,Block->bBody,Blocker,NowMs,Error)) { return false; }
                 if (Impact.bLibrary && !AnswerPushBlock(Body,*Actor,Impact,Block->bBody,Blocker,NowMs,Error)) { return false; }
                 if (Impact.bLibrary && !QueueFlightCrash(Impact,SelfRef,FlownCm,Error)) { return false; }
