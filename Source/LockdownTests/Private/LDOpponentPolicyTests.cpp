@@ -2774,18 +2774,19 @@ bool RunRestRoam(FAutomationTestBase& Test)
     InFlight.bBuildChangeInFlight = true;
     auto Early = Base;
     Early.Self.OpeningPickAtMs = Early.Public.NowMs + 1;
-    auto Locked = Base;
-    Locked.Public.Timeline.Step = ELDRestStep::Return;
+    auto Returning = Base;
+    Returning.Public.Timeline.Step = ELDRestStep::Return;
     auto DeadBody = Base;
     DeadBody.Self.Phase = ELDLifePhase::Dead;
     bGood &= Test.TestTrue(TEXT("A channel is never cut"), Decide(Channel).Body.Kind == EBody::None)
         && Test.TestTrue(TEXT("A build in flight holds the walk"), Decide(InFlight).Body.Kind == EBody::None)
         && Test.TestTrue(TEXT("Before the drawn moment nothing"), Decide(Early).Body.Kind == EBody::None)
-        && Test.TestTrue(TEXT("The return countdown never walks"), Decide(Locked).Body.Kind == EBody::None)
+        && Test.TestTrue(TEXT("The return countdown still allows walking toward a camp"), Decide(Returning).Body.Kind == EBody::MoveGround)
         && Test.TestTrue(TEXT("A dead body never walks"), Decide(DeadBody).Body.Kind == EBody::None);
-    Locked.Order.Kind = ELDOpponentOrderKind::MoveGround;
-    Locked.Order.Status = ELDOpponentOrderStatus::Active;
-    bGood &= Test.TestTrue(TEXT("A walk still running when the window closes stops"), Decide(Locked).Body.Kind == EBody::Stop);
+    Returning.Order.Kind = ELDOpponentOrderKind::MoveGround;
+    Returning.Order.Status = ELDOpponentOrderStatus::Active;
+    Returning.Order.POI = Decide(Base).Body.POI;
+    bGood &= Test.TestTrue(TEXT("The return countdown keeps an active walk"), Decide(Returning).Body.Kind == EBody::Keep);
     return bGood;
 }
 }

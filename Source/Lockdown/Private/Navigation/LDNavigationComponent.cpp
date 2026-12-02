@@ -853,7 +853,7 @@ void ULDNavigationComponent::TickComponent(float Delta, ELevelTick TickType, FAc
     const ALDWorldViewRelay* Relay=PC->LocalView();
     const FLDObservedFrameRead Read=Relay?Relay->ReadObservedFrame():FLDObservedFrameRead();
     if (FollowKind==ELDSpatialOrderKind::MoveGround && Public && Public->PublicMatch.Generation==PC->OwnerState.Match
-        && LDMatchTimeline::IsRestBuildOpen(Public->PublicMatch.Timeline) && Points.IsValidIndex(PointIndex)
+        && Public->PublicMatch.Timeline.Stage==ELDMatchStage::Rest && Points.IsValidIndex(PointIndex)
         && Read.Frame && Read.Status==ELDObservedViewStatus::Current
         && Read.Frame->MatchGeneration==PC->OwnerState.Match && Read.Frame->ObserverLife==PC->OwnerState.Life)
     { Input=AvoidObservedRestBodies(*Body,Points[PointIndex],Input,*Read.Frame,PC->OwnerState.ContenderId); }

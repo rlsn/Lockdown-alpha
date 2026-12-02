@@ -88,8 +88,6 @@ public:
     // ---- #198 rest phases and field clock (Framework/LDGameModeRest.cpp) ----
     // A rest of the current match is running (any step); the world (camps, Boss, airdrop, leader) is frozen.
     bool IsRestPhase(const FLDMatchContext& Context) const;
-    // The rest return countdown: every input (orders, attacks, casts, dash) is locked.
-    virtual bool IsInputLocked(const FLDMatchContext& Context, const FGuid& Contender = FGuid()) const override;
     // Build-command stage for the growth domain: Live in the field, Rest in the open rest steps (build/training and the
     // payout), RestLocked in every other rest step, Closed otherwise.
     LDProgression::EMatchStage ReadBuildStage(const FLDMatchContext& Match) const;

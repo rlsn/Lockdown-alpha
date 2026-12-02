@@ -66,11 +66,6 @@ bool ALDGameMode::IsRestPhase(const FLDMatchContext& Context) const
     return IsGameplayWriteOpen(Context) && MatchPhase == ELDMatchPhase::Rest;
 }
 
-bool ALDGameMode::IsInputLocked(const FLDMatchContext& Context, const FGuid& Contender) const
-{
-    return IsRestPhase(Context) && Timeline.GetStep() == ELDRestStep::Return;
-}
-
 LDProgression::EMatchStage ALDGameMode::ReadBuildStage(const FLDMatchContext& Match) const
 {
     if (!IsGameplayWriteOpen(Match) || !Timeline.IsActive()) { return LDProgression::EMatchStage::Closed; }
@@ -225,14 +220,6 @@ bool ALDGameMode::PrepareEntry(const FLDGameplayWritePermit& Permit, bool& bBodi
     const int64 AtMs = Permit.GetBoundary().AtMs;
     if (!Timeline.IsEntryDue(AtMs))
     {
-        // Movement is locked during the return countdown: the next timed segment's camps reset a few per frame now, clear
-        // of the standing rest bodies, so the entry does not retire and stand every camp body in one frame.
-        const uint8 Segment = Timeline.GetRestIndex();
-        if (Timeline.GetStep() == ELDRestStep::Return && !bFieldReturnStarted && Camps && Segment > 0
-            && Segment < FLDTimelineParameters::TimedSegments && !Camps->PrepareFieldSegmentAhead(Segment, Permit, Error))
-        {
-            return false;
-        }
         Error.Reset();
         return true;
     }

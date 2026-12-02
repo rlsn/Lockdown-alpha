@@ -10,8 +10,6 @@ class ILDMatchAuthority
 public:
     virtual const FLDMatchContext& GetMatchContext() const = 0;
     virtual bool IsGameplayWriteOpen(const FLDMatchContext& Context) const = 0;
-    // The rest return countdown locks every input. Contender: the acting contender.
-    virtual bool IsInputLocked(const FLDMatchContext& Context, const FGuid& Contender = FGuid()) const = 0;
     virtual bool IsShowdown() const = 0;
     virtual const FLDAuthorityStep& GetAuthorityStep() const = 0;
     virtual double GetAuthorityNowSeconds() const = 0;

@@ -91,7 +91,7 @@ enum class ELDOrderFailure : uint8
     QueueFull,
     // A CastUnit's skill could not be cast (not ready, refused by Combat); its Combat receipt carries the reason.
     CastRefused,
-    // #198: the rest return countdown locks every order (approved: 锁构筑与输入).
+    // Phase rejection code retained for order receipt serialization.
     NotStarted
 };
 
