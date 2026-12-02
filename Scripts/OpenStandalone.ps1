@@ -17,7 +17,7 @@ $dev = if ($DevTest) { '-LDDevGrowthFixture' } else { '' }
 # -DevContentReload: each new match plays the demo_content.json last written by SyncDemoContentData.py, without
 # rebuilding C++ (-LDDevContentReload). Only those numbers reload; the room plays only the Host and AI.
 if ($DevContentReload) { $dev += ' -LDDevContentReload' }
-$arguments = '"{0}" {1} -game {3} {4} -nosplash -DisablePlugins=AllToolsets,ModelContextProtocol -abslog="{2}"' -f (Join-Path (Get-LDProjectRoot) 'Lockdown.uproject'), $world, (Join-Path $output 'Standalone.log'), $window, $dev
+$arguments = '"{0}" {1} -game {3} {4} -nosplash -DisablePlugins=AllToolsets,ModelContextProtocol -DisablePython -abslog="{2}"' -f (Join-Path (Get-LDProjectRoot) 'Lockdown.uproject'), $world, (Join-Path $output 'Standalone.log'), $window, $dev
 # This command requests a visible interactive game. Editor Python toolsets cannot
 # initialize in a -game world; the normal editor retains its MCP plugins.
 Start-Process -FilePath (Join-Path $engine 'Engine/Binaries/Win64/UnrealEditor.exe') -ArgumentList $arguments -WindowStyle Normal

@@ -33,7 +33,7 @@ $user=Join-Path $output 'User'
 New-Item -ItemType Directory -Path $user | Out-Null
 $world=(Get-LDDemoMaps)[1]+'?listen'
 $log=Join-Path $output 'Art.log'
-$arguments='"{0}" {1} -game -windowed -RenderOffScreen -ForceRes -ResX={2} -ResY={3} -nop4 -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -UserDir="{4}" -LDDemoArtCapture -LDDemoArtCaptureOutput="{5}" -abslog="{6}" -LDDemoCombatVfxCapture -LDDemoVfxProof={7} -LDDemoVfxProofLabel=feel -LDAudioEventLog -LDRecordGame="{8}"' -f $project,$world,$Width,$Height,$user,$output,$log,$(if($Scenario -eq 'reel'){'feel,reel'}else{'feel'}),$game
+$arguments='"{0}" {1} -game -windowed -RenderOffScreen -ForceRes -ResX={2} -ResY={3} -nop4 -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -DisablePython -UserDir="{4}" -LDDemoArtCapture -LDDemoArtCaptureOutput="{5}" -abslog="{6}" -LDDemoCombatVfxCapture -LDDemoVfxProof={7} -LDDemoVfxProofLabel=feel -LDAudioEventLog -LDRecordGame="{8}"' -f $project,$world,$Width,$Height,$user,$output,$log,$(if($Scenario -eq 'reel'){'feel,reel'}else{'feel'}),$game
 $process=Start-Process -FilePath $binary -ArgumentList $arguments -WindowStyle Hidden -PassThru
 try {
     if(-not $process.WaitForExit($TimeoutSeconds*1000)){throw "Feel capture timed out: $output"}

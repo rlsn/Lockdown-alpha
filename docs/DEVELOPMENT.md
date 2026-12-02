@@ -40,6 +40,21 @@ git lfs pull                     # 新工作区的 Content 只有 LFS 指针
 - 引擎查找顺序：`-EngineRoot` → 环境变量 `LD_UE_ROOT` → `.env` → 忽略的 `Config/Local/Environment.json` → 项目引擎关联。`.env` 只读这一个键的字面量，变化会使本地验证缓存失效。
 - 修改反射类前先关闭编辑器。`BuildGame.ps1` 只用于里程碑检查。
 - 仓库的 `unreal-mcp`（`.mcp.json`）由编辑器插件在 `127.0.0.1:8000` 提供，只在 `OpenEditor.ps1` 打开的编辑器运行时可连；它改的是那个编辑器打开的工作区。
+- 无头编辑器 Python 用于临时的地图与资产排查或批量处理，不需要重编 C++。`PythonScriptPlugin` 和 `EditorScriptingUtilities` 只在 Editor 目标启用，不进打包版。
+  脚本放在会话目录或 `Artifacts`，不进仓库；已经打开编辑器时优先用 `unreal-mcp`。
+  真实移动、寻路和联网权威的回归门禁仍然写 C++ 规则测试。
+
+  ```powershell
+  . .\Scripts\Common.ps1; $ue = Join-Path (Resolve-LDEngine) 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+  & $ue "$PWD\Lockdown.uproject" -run=pythonscript -script="<脚本绝对路径>" -unattended -nullrhi   # 读写资产、加载地图、查导航
+  & $ue "$PWD\Lockdown.uproject" -unattended -nullrhi -ExecCmds="py <脚本>" `
+      -ini:Engine:[/Script/EngineSettings.GameMapsSettings]:EditorStartupMap=/Engine/Maps/Entry `
+      -ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocolEngine.ModelContextProtocolSettings]:bAutoStartServer=False   # 需要射线或重叠检测
+  ```
+
+  commandlet 不 tick 世界，射线和重叠检测都会返回空。需要这类检测时改用 `-ExecCmds="py ..."` 启动编辑器：
+  先用 `unreal.register_slate_post_tick_callback` 等到探测点能打到碰撞再扫描，结束时调用 `unreal.SystemLibrary.quit_editor()`。
+  自动化和 `-game` 启动都带 `-DisablePython`，跳过约 3 秒的 Python 初始化。
 
 ## 验证
 

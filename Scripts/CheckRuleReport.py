@@ -183,6 +183,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoMotionProbe.DashIntoDemoMap",
         "Lockdown.Rules.DemoMotionProbe.RampRouteWalk",
         "Lockdown.Rules.DemoMotionProbe.DashPastCorners",
+        "Lockdown.Rules.DemoMotionProbe.NavHeightFollowsGround",
         "Lockdown.Rules.DemoSpawn.UnbiasedSample",
         "Lockdown.Rules.DemoAttributeProjection.ApprovedLevels",
         "Lockdown.Rules.DemoAttributeProjection.StatPoints",

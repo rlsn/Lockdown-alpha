@@ -92,6 +92,7 @@ AI 多局遥测（诊断用，非门禁）：`.\Scripts\RunDemoOpponentCheck.ps1
 - `Common.ps1` 设 `UE-ZenLimitProcessLifetime=false`：本机 `zenserver.exe` 在脚本结束后继续留在后台，下次启动直接连上；需要时可手动结束。
 - `DemoEntry.ps1` 给编辑器版游戏进程加 `-AssetRegistryCacheRootFolder=<工作区>\Intermediate`，否则每次新的 `-UserDir` 都会重读全部资产。
 - `RunTests.ps1` 显式启用 `GameFeatures`（`-DisablePlugins=AllToolsets` 会连带关掉它而触发引擎断言），并以空地图启动编辑器。
+- 自动化、场景、采集和 `-game` 启动都带 `-DisablePython`。项目启用的插件用 `-DisablePlugins` 关不掉，Python 也会经 `ModelContextProtocol` 的 `ToolsetRegistry` 依赖被加载；这个开关能跳过 Python 初始化和插件的 `init_unreal.py`。
 
 ## 多人共用一台机器
 

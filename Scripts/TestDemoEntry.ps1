@@ -100,7 +100,7 @@ try {
                 '-nullrhi -UserDir="{0}" -abslog="{1}"' -f $user, $log
             }
             $prefix = if ($packaged) { '' } else { '"C:\Project With Spaces\Lockdown.uproject" ' }
-            $editor = if ($packaged) { '' } else { '-game -DisablePlugins=AllToolsets,ModelContextProtocol,Fab ' }
+            $editor = if ($packaged) { '' } else { '-game -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -DisablePython ' }
             $expected = $prefix + '"127.0.0.1:1234?Name=Owner" ' + $editor +
                 ('-nullrhi -UserDir="{0}" -abslog="{1}"' -f (Join-Path $fixture "$role-User"), (Join-Path $fixture "$role.log"))
             Assert-Case ($launches[-1].Arguments -ceq $expected -and (Test-Path -LiteralPath (Join-Path $fixture "$role-User"))) "Harness preserves launch quoting and role paths (packaged=$packaged)"

@@ -25,7 +25,7 @@
   },
   "plugins": {
     "runtime": ["EnhancedInput"],
-    "editor": ["ModelingToolsEditorMode", "ModelContextProtocol", "AllToolsets"]
+    "editor": ["ModelingToolsEditorMode", "ModelContextProtocol", "AllToolsets", "PythonScriptPlugin", "EditorScriptingUtilities"]
   },
   "dedicatedServer": "Conditional: installed engine; source-build lane not validated"
 }
