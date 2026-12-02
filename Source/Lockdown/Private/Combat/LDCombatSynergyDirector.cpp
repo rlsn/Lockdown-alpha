@@ -127,6 +127,7 @@ bool ALDCombatDirector::AdvanceStaggerBleeds(int64 NowMs, FString& Error)
                 TickHit.BaseP2 = TickP2;
                 TickHit.bStatusSettle = true;
                 TickHit.bPeriodic = true;
+                TickHit.bDotTick = true;
                 TickHit.bSilent = true;
                 PendingHits.Add(MoveTemp(TickHit));
             }

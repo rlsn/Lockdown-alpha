@@ -1,5 +1,6 @@
 #include "Vision/LDWorldViewRelay.h"
 #include "Audio/LDAudioSubsystem.h"
+#include "Audio/LDAudioFeel.h"
 #include "UI/LDBroadcastStyle.h"
 #include "World/LDRecoveryOrbMarker.h"
 #include "Art/LDArtSubsystem.h"
@@ -84,7 +85,7 @@ bool IsObservedArea(ELDObservedProjectileLook Look)
         || Look==ELDObservedProjectileLook::AreaFire || Look==ELDObservedProjectileLook::AreaWater
         || Look==ELDObservedProjectileLook::AreaElectric || Look==ELDObservedProjectileLook::AreaChill
         || Look==ELDObservedProjectileLook::AreaRot || Look==ELDObservedProjectileLook::SlipperDrop
-        || Look==ELDObservedProjectileLook::ShardBurst;
+        || Look==ELDObservedProjectileLook::ShardBurst || Look==ELDObservedProjectileLook::CreationBurst;
 }
 
 FLinearColor ObservedEffectColor(ELDObservedProjectileLook Look)
@@ -99,6 +100,7 @@ FLinearColor ObservedEffectColor(ELDObservedProjectileLook Look)
     case ELDObservedProjectileLook::SlipperDrop: return FLinearColor(.25f,.95f,1.f);
     case ELDObservedProjectileLook::CordonTape: return FLinearColor(1.f,.84f,.08f);
     case ELDObservedProjectileLook::ShardBurst: return FLinearColor(.2f,.92f,1.f);
+    case ELDObservedProjectileLook::CreationBurst: return FLinearColor(.95f,.55f,.2f);
     case ELDObservedProjectileLook::AreaMagic: return FLinearColor(.65f,.2f,1.f);
     case ELDObservedProjectileLook::AreaFire: return FLinearColor(1.f,.18f,.015f);
     case ELDObservedProjectileLook::AreaWater: return FLinearColor(.02f,.62f,1.f);
@@ -525,6 +527,8 @@ void ALDObservedEntityProxy::Apply(const FLDObservedUnitView& Unit, double Visua
     Shown.RecentHitId = Unit.RecentHitId;
     Shown.HitFlags = Unit.HitFlags;
     Shown.CueFlags = Unit.CueFlags;
+    Shown.EventCue = Unit.EventCue;
+    Shown.EventCueAgePlusOneMs = Unit.EventCueAgePlusOneMs;
     Shown.Statuses = Unit.Statuses;
     // A presentation clock that stalls keeps only a bounded queue: the oldest samples are dropped first.
     while (Points.Num() > LDObservedPresentation::HistorySamples) { Points.RemoveAt(0); Facts.RemoveAt(0); }
@@ -569,6 +573,12 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
             const double ReactionAge = double(Reached.RecentReactionAgePlusOneMs - 1) / 1000.0;
             Body->SetReaction(Reached.RecentReaction, Reached.RecentReactionElement,
                 float(ReactionAge + FMath::Max(0.0, AtServerSec - Points[Pose.Reached].At)), Points[Pose.Reached].At - ReactionAge);
+        }
+        if (Reached.EventCueAgePlusOneMs)
+        {
+            const double EventAge = double(Reached.EventCueAgePlusOneMs - 1) / 1000.0;
+            Body->SetBodyEvent(Reached.EventCue, float(EventAge + FMath::Max(0.0, AtServerSec - Points[Pose.Reached].At)),
+                Points[Pose.Reached].At - EventAge);
         }
         if (Reached.RecentHitAgePlusOneMs)
         { Body->SetHitReaction(LDObservedPresentation::HitAgeSeconds(Reached.RecentHitAgePlusOneMs,
@@ -1026,7 +1036,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     const bool bDesigned=LDSliceVfx::EffectSystemOf(uint8(Effect.Look),DesignedInk)!=LDSliceVfx::ESystem::Count;
     const bool bBodyless=(bDesigned&&!bFlight) || Effect.Look==ELook::FistWind || Effect.Look==ELook::SpeechCone || Effect.Look==ELook::ConeWarning
         || Effect.Look==ELook::LineWarning || Effect.Look==ELook::Road
-        || Effect.Look==ELook::ShardBurst;
+        || Effect.Look==ELook::ShardBurst || Effect.Look==ELook::CreationBurst;
     Chalk->SetVisibility(!bBodyless);
     // The accent is a trap's marking while its paper is missing.
     Accent->SetVisibility((Effect.Look==ELook::FlyerArming || Effect.Look==ELook::FlyerArmed) && !Flyer);
@@ -1087,15 +1097,16 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
     Point.At = SampledAtServerSec;
     Point.Location = FVector(Projectile.PositionCm) + FVector(0, 0, bFlight ? 100 : 4);
     Point.Yaw = float(Projectile.Heading) / 65536.f * 360.f;
+    bool bAppear = false;
     if (!bPlaced || ObservedHandle != Projectile.Handle)
     {
         Points.Reset();
         SetActorLocationAndRotation(Point.Location, FRotator(0, Point.Yaw, 0));
         bPlaced = true;
-        // A new effect on this proxy builds its look afresh.
+        // A new effect on this proxy builds its look afresh; its appear burst plays once that look (radius, ink) is known.
         ShownRadius = -1;
         ShownLook = Projectile.Look;
-        PlayBurst(false);
+        bAppear = true;
         if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Lockdown/Generated/Materials/M_Character.M_Character")))
         {
             EffectTint = UMaterialInstanceDynamic::Create(Material, this);
@@ -1114,6 +1125,9 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
     if (ShownRadius<0 || ShownLook!=Projectile.Look || ShownRadius!=Projectile.RadiusCm
         || ShownInnerRadius!=Projectile.InnerRadiusCm || ShownAngle!=Projectile.AngleDegrees
         || ShownLength!=Projectile.LengthCm || bShownOwn!=Projectile.bOwn || ShownElements!=Projectile.Elements) { ApplyLook(Projectile); }
+    if (bAppear) { PlayBurst(false); }
+    if (ObservedHandle != Projectile.Handle) { ShownCue=0; ShownCueAtServerSec=-1; }
+    PlayCue(Projectile, SampledAtServerSec);
     ObservedHandle = Projectile.Handle;
     EndedAt = -1;
     Point.bSnap = Points.IsEmpty();
@@ -1196,6 +1210,23 @@ void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
         case ELDObservedProjectileLook::ShardBurst:
             if (!bEnd) { Impacts->PlayFree(LDSliceVfx::ESystem::ShardBurst,Floor,Chest,FLinearColor::White,FMath::Max(ShownRadius,80.f),1.2f,Look); }
             return;
+        case ELDObservedProjectileLook::CreationBurst:
+            // A bag or a trap going off: its element's own hit at the blast's radius, a plain one in dust.
+            if (!bEnd)
+            {
+                const uint8 Main=LDObservation::MainElementOf(ShownElements);
+                const float Radius=FMath::Max(ShownRadius,80.f);
+                const LDSliceVfx::ESystem Hit=Main==uint8(ELDCombatElement::Fire) ? LDSliceVfx::ESystem::FireHit
+                    : Main==uint8(ELDCombatElement::Water) ? LDSliceVfx::ESystem::WaterHit
+                    : Main==uint8(ELDCombatElement::Chill) ? LDSliceVfx::ESystem::ChillHit
+                    : Main==uint8(ELDCombatElement::Rot) ? LDSliceVfx::ESystem::RotHit : LDSliceVfx::ESystem::Count;
+                if (Hit!=LDSliceVfx::ESystem::Count) { Impacts->PlayFree(Hit,Floor,Chest,LDSliceVfx::ElementInk(Main),Radius,.8f,Look); }
+                else if (Main==uint8(ELDCombatElement::Shock)) { Impacts->PlayPack(LDSliceVfx::EPack::LightningHit,Floor+FVector(0,0,40),.6f); }
+                else { Impacts->PlayFree(LDSliceVfx::ESystem::AreaPlain,Floor,Floor,FLinearColor(.95f,.55f,.2f),Radius,.5f,Look); }
+                Impacts->PlayPack(LDSliceVfx::EPack::DustRing,Floor+FVector(0,0,4),FMath::Clamp(Radius/300.f,.4f,.9f));
+                LDAudioFeel::CreationBurst(*this,bShownOwn,ShownElements,Floor+FVector(0,0,40));
+            }
+            return;
         case ELDObservedProjectileLook::BookShadow:
             if (bEnd) { Impacts->PlayPack(LDSliceVfx::EPack::DustRing,Floor+FVector(0,0,4),.55f); }
             return;
@@ -1222,6 +1253,47 @@ void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
     const LDHitVfx::FBurst Burst=LDHitVfx::BurstOf(Kind,Tint,Impacts->LocalEffectScale());
     if (bEnd) { Impacts->Kit(GetActorLocation(),Burst); }
     else { Impacts->Kit(GetActorLocation(),Burst,*this); }
+}
+
+void ALDObservedProjectileProxy::PlayCue(const FLDObservedProjectileView& Effect, double SampledAtServerSec)
+{
+    if (Effect.Cue==0 || Effect.CueAgePlusOneMs==0) { return; }
+    // Identity is the authority time of the cue: the same cue in later samples is the one already shown.
+    const double At=SampledAtServerSec-double(Effect.CueAgePlusOneMs-1)/1000.;
+    if (ShownCue==Effect.Cue && FMath::Abs(At-ShownCueAtServerSec)<.002) { return; }
+    ShownCue=Effect.Cue;
+    ShownCueAtServerSec=At;
+    ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
+    if (!Impacts || IsHidden()) { return; }
+    const FVector Here=Impacts->FloorUnder(FVector(Effect.PositionCm)+FVector(0,0,40));
+    const FVector From=Impacts->FloorUnder(FVector(Effect.CueFromCm)+FVector(0,0,40));
+    const float Radius=FMath::Max(Effect.RadiusCm,40.f);
+    LDSliceVfx::FLook Look;
+    Look.EffectScale=Impacts->LocalEffectScale();
+    Look.bFocus=Effect.bOwn;
+    switch (Effect.Cue)
+    {
+    case LDObservation::CueMoved:
+        // Dust where it left, a wake along the way; a creation that is already there (a swap, a relocation) lands too.
+        Impacts->PlayPack(LDSliceVfx::EPack::DustRing,From+FVector(0,0,4),.4f);
+        if (FVector::Dist2D(From,Here)>20.) { Impacts->PlayFree(LDSliceVfx::ESystem::DashWake,From,Here,FLinearColor(.9f,.85f,.75f),Radius,.5f,Look); }
+        if (FVector::Dist2D(From,Here)>=100.)
+        { Impacts->PlayFree(LDSliceVfx::ESystem::SwapArrive,Here,Here+FVector(0,0,60),FLinearColor(.85f,.9f,1.f),Radius,.6f,Look); }
+        break;
+    case LDObservation::CueRebound:
+        Impacts->PlayFree(LDSliceVfx::ESystem::BraceBurst,Here,Here+FVector(0,0,50),FLinearColor(.45f,.95f,1.f),Radius,.5f,Look);
+        break;
+    case LDObservation::CueAttached:
+        Impacts->PlayFree(LDSliceVfx::ESystem::OwnMark,Here,Here,ShownColor,Radius,.6f,Look);
+        break;
+    case LDObservation::CueZapped:
+        // The bounce reaches it as it reaches a body (the approved chain), from the bolt's previous point.
+        Impacts->PlayFree(LDSliceVfx::ESystem::Chain,From+FVector(0,0,60),Here+FVector(0,0,30),
+            LDSliceVfx::ElementInk(uint8(ELDCombatElement::Shock)),Effect.bOwn ? 56.f : 45.f,.26f,Look);
+        break;
+    default: return;
+    }
+    LDAudioFeel::CreationCue(*this,Effect.bOwn,Effect.Cue,Here+FVector(0,0,40));
 }
 
 void ALDObservedProjectileProxy::EndPlay(const EEndPlayReason::Type Reason)

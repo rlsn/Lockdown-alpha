@@ -21,7 +21,7 @@ ELDDemoElement WorkshopEffectElement(const FLDDemoEffectDefinition& Effect)
     case ELDDemoEffectOp::Electrify: return ELDDemoElement::Electric;
     case ELDDemoEffectOp::Chill: return ELDDemoElement::Chill;
     case ELDDemoEffectOp::Rot: return ELDDemoElement::Rot;
-    case ELDDemoEffectOp::BasicElement: case ELDDemoEffectOp::SkillElement: case ELDDemoEffectOp::DashContactElement:
+    case ELDDemoEffectOp::BasicElement: case ELDDemoEffectOp::SkillElement:
         return Effect.Element;
     default: return ELDDemoElement::None;
     }

@@ -262,6 +262,8 @@ namespace LDCombatElements
     LOCKDOWN_API const TCHAR* GroundName(ELDGroundStateKind Kind);
     // The combat element a content element names (content "electric" is shock).
     LOCKDOWN_API ELDCombatElement FromDemo(ELDDemoElement Element);
+    // The ground state an element leaves (None for no element).
+    LOCKDOWN_API ELDGroundStateKind GroundForElement(ELDCombatElement Element);
     // The bit of Element in a hit's native element mask (FLDCombatHit::NativeElements).
     constexpr uint8 Bit(ELDCombatElement Element) { return uint8(1u << uint8(Element)); }
 }

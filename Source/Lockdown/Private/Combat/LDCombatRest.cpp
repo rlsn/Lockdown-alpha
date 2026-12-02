@@ -116,6 +116,7 @@ int32 ALDCombatDirector::CancelAllForPhase(const FLDGameplayWritePermit& Permit)
     ContactMotion.Reset();
     PendingContacts.Reset();
     ShardBursts.Reset();
+    CreationCues.Reset();
     RemoveBags([](const FLDCombatBag&) { return true; });
     for (auto& Pair : Bodies)
     {

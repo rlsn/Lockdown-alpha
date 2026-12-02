@@ -80,8 +80,8 @@ struct FLDBuildPrimitivesAccess
     static TArray<FLDCombatZone>& Zones(ALDCombatDirector& Driver) { return Driver.Zones; }
     static bool Reflect(ALDCombatDirector& Driver, FLDCombatProjectile& Flight, const FLDBodyCombatState& By, const FVector& At, int64 NowMs)
     { return Driver.ReflectFlight(Flight, By, At, NowMs); }
-    static int64 DisplacementKeep(ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FVector& Foot, int64 NowMs)
-    { return Driver.DisplacementKeepBp(Body, Foot, NowMs); }
+    static int64 DisplacementKeep(ALDCombatDirector& Driver, const FLDBodyCombatState& Body, int64 NowMs)
+    { return Driver.DisplacementKeepBp(Body, NowMs); }
     static bool Takedown(ALDCombatDirector& Driver, const FGuid& Entity, bool bKill, const FLDBodyCombatState& Victim, int64 WindowMs,
         int64 NowMs, FString& Error)
     { return Driver.OnCardTakedown(Entity, bKill, Victim, WindowMs, NowMs, Error); }
@@ -144,7 +144,14 @@ struct FLDBuildPrimitivesAccess
     static TArray<FLDCombatBag>& Bags(ALDCombatDirector& Driver) { return Driver.Bags; }
     // The r2 card library's runtime pieces.
     static TArray<FLDCombatTape>& Tapes(ALDCombatDirector& Driver) { return Driver.Tapes; }
+    static bool ReleaseLibrary(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
+        const FLDCombatActiveTerms& Terms, const FVector& Origin, const FVector& Point, FString& Error)
+    { return Driver.ReleaseLibrary(Body, Source, Terms, Origin, Point, (Point-Origin).GetSafeNormal2D(), FGuid::NewGuid(), 0, Error); }
     static TArray<FLDCombatTether>& Tethers(ALDCombatDirector& Driver) { return Driver.Tethers; }
+    static bool PlaceStake(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
+        const FLDDemoEffectDefinition& Line, const FVector& At, const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 NowMs, FString& Error)
+    { return Driver.PlaceStake(Body, Source, Line, At, FGuid::NewGuid(), Ledger, NowMs, Error); }
+    static void LinkSegments(const ALDCombatDirector& Driver, TArray<FLDCombatLinkSegment>& Out) { Driver.LinkSegments(Out); }
     static bool AdvanceLibrary(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceLibrary(NowMs, Error); }
     static bool OwnerCardStacks(ALDCombatDirector& Driver, const FLDCombatEntityRecord& Record, const FLDBodyCombatState* Body,
         const FLDAttributeProjection& Projection, int64 NowMs, TArray<FLDCombatCardStackView>& Out)
@@ -223,6 +230,32 @@ struct FLDBuildPrimitivesAccess
     static bool Impact(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatKnockbackImpact& Impact, bool bBody,
         const ALDCharacter* Blocker, int64 NowMs, FString& Error)
     { return Driver.ResolveKnockbackImpact(Body, Impact, bBody, Blocker, NowMs, Error); }
+    // The three-noun world rules: a knocked body's flight, own hits on own creations.
+    static bool FlightCrash(ALDCombatDirector& Driver, const FLDCombatKnockbackImpact& Impact, const FLDCombatBodyRef& Target,
+        double FlownCm, FString& Error)
+    { return Driver.QueueFlightCrash(Impact, Target, FlownCm, Error); }
+    static bool FlightTouchesOwnBags(ALDCombatDirector& Driver, FLDCombatProjectile& Flight, const FVector& From, const FVector& To,
+        int64 NowMs)
+    {
+        FString Error;
+        return Driver.TouchOwnBagsOnSegment(Flight, From, To, NowMs, Error);
+    }
+    static void BindMotion(ALDGameMode& Mode, const FLDCombatBodyRef& Body, ALDCharacter& Actor)
+    {
+        auto& Life = Mode.Lives.FindOrAdd(Body.Victim.EntityId);
+        Life.Kind = Body.Victim.Kind;
+        Life.Phase = ELDLifePhase::Alive;
+        Life.Life = Body.Victim.Life;
+        Life.Body = Body;
+        Life.Actor = &Actor;
+        Life.MotionBody = Body;
+        Life.MotionStreamId = FGuid::NewGuid();
+    }
+    static bool BagRiders(ALDCombatDirector& Driver, FLDCombatBag& Bag, const FLDCombatHit& Hit, int64 NowMs, FString& Error)
+    { return Driver.OwnBagRiders(Bag, Hit, NowMs, Error); }
+    static bool StartChain(ALDCombatDirector& Driver, const FLDCombatHit& Payload, const FLDCombatBodyRef& First, const FVector& FirstFoot,
+        const FLDDemoEffectDefinition& Bounce, int64 NowMs, FString& Error)
+    { return Driver.StartChain(Payload, First, FirstFoot, Bounce, NowMs, Error); }
     // #198 H combat event correctness: the real release, delivery and Effects entries.
     static bool BuildPayload(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FLDCombatActiveTerms& Terms, const FVector& Foot, FLDCombatHit& Out, FString& Error)
@@ -329,7 +362,7 @@ struct FLDBuildPrimitivesAccess
         }
         Driver.PendingHits.Reset(); Driver.Projectiles.Reset(); Driver.Zones.Reset(); Driver.ContactMotion.Reset();
         Driver.Bags.Reset(); Driver.Tapes.Reset(); Driver.Tethers.Reset(); Driver.Leaps.Reset(); Driver.GroundEffects.Reset();
-        Driver.ShardBursts.Reset(); Driver.AutoRecasts.Reset(); Driver.Fogs.Reset(); Driver.Chains.Reset();
+        Driver.ShardBursts.Reset(); Driver.CreationCues.Reset(); Driver.AutoRecasts.Reset(); Driver.Fogs.Reset(); Driver.Chains.Reset();
         Driver.GroundStates.Reset(); Driver.ReactionFacts.Reset(); Driver.PendingDeaths.Reset(); Driver.PendingContacts.Reset();
         Driver.MonsterStrikes.Reset();
     }
@@ -337,8 +370,15 @@ struct FLDBuildPrimitivesAccess
     static int32 Placed(const ALDCombatDirector& Driver)
     {
         return Driver.Projectiles.Num() + Driver.Zones.Num() + Driver.Bags.Num() + Driver.Tapes.Num() + Driver.Tethers.Num()
-            + Driver.Leaps.Num() + Driver.GroundEffects.Num() + Driver.GroundStates.Num() + Driver.Fogs.Num() + Driver.ShardBursts.Num();
+            + Driver.Leaps.Num() + Driver.GroundEffects.Num() + Driver.GroundStates.Num() + Driver.Fogs.Num()
+            + Driver.ShardBursts.FilterByPredicate([](const ALDCombatDirector::FLDCombatShardBurst& Burst) { return !Burst.bCreation; }).Num();
     }
+    // The public cues of creations (LDObservation::ECreationCue) and the blasts shown for bags and traps.
+    static auto& CreationCues(ALDCombatDirector& Driver) { return Driver.CreationCues; }
+    static int32 CreationBursts(const ALDCombatDirector& Driver)
+    { return Driver.ShardBursts.FilterByPredicate([](const ALDCombatDirector::FLDCombatShardBurst& Burst) { return Burst.bCreation; }).Num(); }
+    static bool ObservedProjectiles(const ALDCombatDirector& Driver, TArray<FLDObservedProjectileFact>& Out, FString& Error)
+    { return Driver.ReadObservedProjectiles(Out, Error); }
     static void ObservedStatuses(const ALDCombatDirector& Driver, const ALDCharacter& Actor, const FLDBodyCombatState& Body, int64 NowMs,
         TArray<FLDObservedStatus>& Out)
     {
@@ -3025,12 +3065,17 @@ bool FLDCardRuleD10Test::RunTest(const FString& Parameters)
     return RunCardRule(*this, {TEXT("card_ice_trail"), ELDDemoEffectOp::DashIce, ELDCardTargetKind::Body},
         [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
         {
+            // No skill element yet: no band.
+            F.Body(Holder).SpellbladeElement = ELDCombatElement::None;
             if (!CompleteDash(*this, F, Holder)) { return false; }
             const TArray<FLDGroundState>& Live = FAccess::GroundStates(*F.Driver);
-            return TestTrue(TEXT("Each copy leaves a 160 cm wide, 5 s ice band along the path"), Live.Num() == Copies
+            if (!TestEqual(TEXT("A dash before any skill element leaves no band"), Live.Num(), 0)) { return false; }
+            F.Body(Holder).SpellbladeElement = ELDCombatElement::Fire;
+            if (!CompleteDash(*this, F, Holder)) { return false; }
+            return TestTrue(TEXT("Each copy leaves a 160 cm wide, 5 s band of the latest element's ground along the path"), Live.Num() == Copies
                 && Algo::AllOf(Live, [&](const FLDGroundState& Row)
                 {
-                    return Row.Kind == ELDGroundStateKind::Ice && FMath::IsNearlyEqual(Row.RadiusCm, 80.) && FMath::IsNearlyEqual(Row.HalfLengthCm, 200.)
+                    return Row.Kind == ELDGroundStateKind::Fire && FMath::IsNearlyEqual(Row.RadiusCm, 80.) && FMath::IsNearlyEqual(Row.HalfLengthCm, 200.)
                         && Row.ExpiresAtMs - Row.StartMs == 5000 && Row.Owner.SourceEntity == Holder.Victim.EntityId;
                 }));
         });
@@ -3067,6 +3112,7 @@ bool FLDCardD10D11OrderTest::RunTest(const FString& Parameters)
     FString Error;
     const FVector Placed(2000, 0, 0);
     FAccess::SpawnGround(*F.Driver, ELDGroundStateKind::Puddle, ApplierOf(F, Holder), Placed, 1000, Error);
+    F.Body(Holder).SpellbladeElement = ELDCombatElement::Chill;
     if (!CompleteDash(*this, F, Holder)) { return false; }
     const TArray<FLDGroundState>& Live = FAccess::GroundStates(*F.Driver);
     bool bGood = TestFalse(TEXT("The ground placed before the dash moved away"),
@@ -4041,7 +4087,26 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU14Test, "Lockdown.Rules.Combat.Card
 bool FLDCardRuleU14Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_fuel_the_fire"), ELDDemoEffectOp::FuelTheFire, ELDCardTargetKind::Skill});
+    return RunCardRule(*this, {TEXT("card_fuel_the_fire"), ELDDemoEffectOp::FuelTheFire, ELDCardTargetKind::Skill},
+        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+        {
+            // No burn needed: a host hit settles the target's bleed too.
+            const FLDCombatBodyRef Struck = F.AddBody();
+            F.Place(Holder, 0, 0);
+            F.Place(Struck, 300, 0);
+            FLDBodyCombatState::FStaggerBleed& Bleed = F.Body(Struck).StaggerBleeds.AddDefaulted_GetRef();
+            Bleed.RemainingP2 = 24000;
+            Bleed.TicksLeft = 4;
+            Bleed.IntervalMs = 500;
+            FLDCombatHit Hit = FFixture::Hit(Holder, Struck, 1000);
+            Hit.Source.Kind = ELDCombatSourceKind::Learned;
+            Hit.Source.DefinitionId = FName(CardHost);
+            Hit.bDirectAbilityDamage = true;
+            FString Error;
+            if (!TestTrue(TEXT("U14: the host skill hits: ") + Error, F.Apply(Hit, Error))) { return false; }
+            return TestTrue(TEXT("U14: a host hit settles the bleed on its target"),
+                FAccess::PendingHits(*F.Driver).ContainsByPredicate([&Struck](const FLDCombatHit& Row) { return Row.bStatusSettle && Row.Target == Struck; }));
+        });
 }
 
 
@@ -4963,7 +5028,7 @@ bool FLDCraftDamagePackageTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// One reflection mechanism (reflect_stance, bag_reflect): the flight becomes the reflector's (kills, assists, recap), keeps
+// One reflection mechanism (reflect_stance, a board): the flight becomes the reflector's (kills, assists, recap), keeps
 // 70% of its payload per reflection, may strike its first caster, takes no refund ledger, and turns at most twice.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatReflectFlightTest, "Lockdown.Rules.Combat.Flight.Reflect",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -4999,8 +5064,8 @@ bool FLDCombatReflectFlightTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// Displacement resistance: size, a resisting window and the caster's own steadying zones multiply what another body's push
-// or pull keeps, never below a quarter (never immunity).
+// Displacement resistance: size and a resisting window multiply what another body's push or pull keeps, never below a
+// quarter (never immunity).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatDisplacementResistTest, "Lockdown.Rules.Combat.Control.DisplacementResist",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCombatDisplacementResistTest::RunTest(const FString& Parameters)
@@ -5010,23 +5075,11 @@ bool FLDCombatDisplacementResistTest::RunTest(const FString& Parameters)
     if (!F.Init(*this)) { return false; }
     const FLDCombatBodyRef Holder = F.AddBody();
     FLDBodyCombatState& Body = F.Body(Holder);
-    const FVector Foot(0, 0, 0);
-    bool bGood = TestEqual(TEXT("No resistance keeps the whole push"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 1000), int64(10000));
+    bool bGood = TestEqual(TEXT("No resistance keeps the whole push"), FAccess::DisplacementKeep(*F.Driver, Body, 1000), int64(10000));
     Body.ResistKeepBp = 4000;
     Body.ResistUntilMs = 4000;
-    bGood &= TestEqual(TEXT("A resisting window keeps its share"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 1000), int64(4000));
-    bGood &= TestEqual(TEXT("until it ends"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 4000), int64(10000));
-    FLDCombatZone& Zone = FAccess::Zones(*F.Driver).AddDefaulted_GetRef();
-    Zone.SourceEntity = Holder.Victim.EntityId;
-    Zone.CentreCm = FVector(100, 0, 0);
-    Zone.RadiusCm = 200;
-    Zone.StartMs = 0;
-    Zone.EndMs = 5000;
-    Zone.SteadyKeepBp = 5000;
-    bGood &= TestEqual(TEXT("Its own steadying zone halves it"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 4500), int64(5000));
-    bGood &= TestEqual(TEXT("not outside the zone"), FAccess::DisplacementKeep(*F.Driver, Body, FVector(500, 0, 0), 4500), int64(10000));
-    bGood &= TestEqual(TEXT("Together they never keep less than a quarter"), FAccess::DisplacementKeep(*F.Driver, Body, Foot, 1000), int64(2500));
-    FAccess::Zones(*F.Driver).Reset();
+    bGood &= TestEqual(TEXT("A resisting window keeps its share"), FAccess::DisplacementKeep(*F.Driver, Body, 1000), int64(4000));
+    bGood &= TestEqual(TEXT("until it ends"), FAccess::DisplacementKeep(*F.Driver, Body, 4000), int64(10000));
     return bGood;
 }
 
@@ -5201,6 +5254,7 @@ bool FLDCombatLibraryTapeTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The crossing settles: ") + Error, Step(1100))) { return false; }
     bGood &= TestFalse(TEXT("Crossing the tape stuns"), F.Body(Walker).Stuns.IsEmpty());
     bGood &= TestFalse(TEXT("and slows"), F.Body(Walker).Slows.IsEmpty());
+    bGood &= TestTrue(TEXT("The trip shows as a threaded hit"), (F.Body(Walker).Cues.LastHitFlags & LDObservation::Threaded) != 0);
     F.Body(Walker).Stuns.Reset();
     F.Place(Walker, 0, 0);
     if (!TestTrue(TEXT("The return settles: ") + Error, Step(1200))) { return false; }
@@ -5235,6 +5289,724 @@ bool FLDCombatLibraryTetherTest::RunTest(const FString& Parameters)
     F.Place(Target, 1200, 0);
     if (!TestTrue(TEXT("The break settles: ") + Error, FAccess::AdvanceLibrary(*F.Driver, 1200, Error))) { return false; }
     bGood &= TestEqual(TEXT("Past its break length the tie is cut"), Ties.Num(), 0);
+    return bGood;
+}
+
+// Rule 2 and 3: another release of a bag's owner pushes it (the sliding bag settles its own release on each body it meets,
+// once) or sets it off; it sets off the owner's armed traps; a flight touches each own bag once. The release that made a
+// creation never touches it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryOwnCreationsTest, "Lockdown.Rules.Combat.Library.OwnCreations",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryOwnCreationsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody(), Walker = F.AddBody();
+    F.Place(Owner, 0, 0);
+    F.Place(Walker, 450, 0);
+    FLDCombatHit Made = FFixture::Hit(Owner, Walker, 1000);
+    Made.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+    FLDCombatBag& Bag = FAccess::Bags(*F.Driver).AddDefaulted_GetRef();
+    Bag.Payload = Made;
+    Bag.ObservedKey = FGuid::NewGuid();
+    Bag.CentreCm = F.Foot(Owner) + FVector(200, 0, 0);
+    Bag.BodyRadiusCm = 50;
+    Bag.BlastRadiusCm = 150;
+    Bag.HpP2 = 10000;
+    Bag.ExpiresAtMs = 20000;
+    FLDCombatHit Push = FFixture::Hit(Owner, Walker, 0);
+    Push.KnockbackCm = 400;
+    FLDCombatHit SameRelease = Push;
+    SameRelease.EffectId = Made.EffectId;
+    FAccess::HitBags(*F.Driver, F.Foot(Owner), 400, SameRelease, 1000);
+    bool bGood = TestTrue(TEXT("The release that made the bag never moves it"), FAccess::Bags(*F.Driver)[0].SlideLeftCm == 0);
+    FAccess::HitBags(*F.Driver, F.Foot(Owner), 400, Push, 1000);
+    bGood &= TestTrue(TEXT("Another release's push slides the own bag away from it"),
+        FAccess::Bags(*F.Driver)[0].SlideLeftCm == 400 && FAccess::Bags(*F.Driver)[0].bSlideSettles
+        && FAccess::Bags(*F.Driver)[0].SlideDir.Equals(FVector(1, 0, 0), 1e-3));
+    FString Error;
+    const int64 Full = F.Body(Walker).Resources.HpP2;
+    int64 AfterFirst = -1;
+    for (int64 NowMs = 1100; NowMs <= 5000; NowMs += 100)
+    {
+        F.Now(NowMs);
+        if (!TestTrue(TEXT("The slide advances: ") + Error, FAccess::AdvanceLibrary(*F.Driver, NowMs, Error) && F.Flush(Error))) { return false; }
+        if (AfterFirst < 0 && F.Body(Walker).Resources.HpP2 < Full) { AfterFirst = F.Body(Walker).Resources.HpP2; }
+    }
+    bGood &= TestTrue(TEXT("The sliding bag settles its release on the body it runs into"), AfterFirst >= 0 && AfterFirst < Full);
+    bGood &= TestEqual(TEXT("once per slide"), F.Body(Walker).Resources.HpP2, AfterFirst);
+    bGood &= TestTrue(TEXT("The owner is never its target"), F.Body(Owner).Resources.HpP2 == F.Body(Owner).Resources.MaxHpP2);
+
+    // A flight of another release touches the bag once: the first touch slides it, the second pass of the same flight does not.
+    FLDCombatBag& Still = FAccess::Bags(*F.Driver)[0];
+    Still.SlideLeftCm = 0;
+    Still.bSlideSettles = false;
+    FLDCombatProjectile Flight;
+    Flight.Payload = Push;
+    Flight.RadiusCm = 30;
+    const FVector Lane = Still.CentreCm;
+    FAccess::FlightTouchesOwnBags(*F.Driver, Flight, Lane - FVector(300, 0, 0), Lane + FVector(300, 0, 0), 5000);
+    bGood &= TestTrue(TEXT("A flight of the owner's other release pushes its own bag"), Still.SlideLeftCm > 0);
+    Still.SlideLeftCm = 0;
+    FAccess::FlightTouchesOwnBags(*F.Driver, Flight, Lane - FVector(300, 0, 0), Lane + FVector(300, 0, 0), 5100);
+    bGood &= TestTrue(TEXT("and touches it once"), Still.SlideLeftCm == 0);
+
+    // A damaging hit of another release sets the bag off and the owner's armed trap with it.
+    FLDCombatGroundEffect& Trap = FAccess::Ground(*F.Driver).AddDefaulted_GetRef();
+    Trap.Payload = Made;
+    Trap.bTrap = true;
+    Trap.CentreCm = Still.CentreCm + FVector(0, 120, 0);
+    Trap.InnerRadiusCm = 100;
+    Trap.RadiusCm = 200;
+    Trap.FuseMs = 300;
+    Trap.ExpiresAtMs = 20000;
+    FLDCombatHit SameBlast = FFixture::Hit(Owner, Walker, 800);
+    SameBlast.EffectId = Made.EffectId;
+    FAccess::HitBags(*F.Driver, Still.CentreCm, 300, SameBlast, 5200);
+    bGood &= TestTrue(TEXT("The making release's blast leaves its own bag and trap"), Still.HpP2 > 0 && !FAccess::Ground(*F.Driver)[0].bTriggered);
+    FAccess::HitBags(*F.Driver, Still.CentreCm, 300, FFixture::Hit(Owner, Walker, 800), 5200);
+    bGood &= TestEqual(TEXT("Another damaging release sets the own bag off"), FAccess::Bags(*F.Driver)[0].HpP2, int64(0));
+    bGood &= TestTrue(TEXT("and sets the own trap off on its fuse"), FAccess::Ground(*F.Driver)[0].bTriggered
+        && FAccess::Ground(*F.Driver)[0].ReadyAtMs == 5200 + 300);
+    return bGood;
+}
+
+// 上头 (self_buff by_stat): the package of the holder's top stat, the earlier stat on a tie; the 体格 package grows new
+// heals and shields while it lasts.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryTopStatBuffTest, "Lockdown.Rules.Combat.Library.TopStatBuff",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryTopStatBuffTest::RunTest(const FString& Parameters)
+{
+    FLDDemoEffectDefinition Buff;
+    Buff.Opcode = uint16(ELDDemoEffectOp::SelfBuff);
+    Buff.DurationMs = 4000;
+    Buff.ByStat.SetNum(int32(ELDMilestoneStat::Count));
+    Buff.ByStat[int32(ELDMilestoneStat::Physique)].ReceiveBp = 3000;
+    FLDBodyCombatState Body;
+    LDMilestones::FStatPoints& Points = Body.AttributeProjection.StatPoints;
+    Points.Points[int32(ELDMilestoneStat::Strength)] = 6;
+    Points.Points[int32(ELDMilestoneStat::Agility)] = 9;
+    bool bGood = TestTrue(TEXT("The top stat's package"), SelfBuffPackage(Body, Buff) == &Buff.ByStat[int32(ELDMilestoneStat::Agility)]);
+    Points.Points[int32(ELDMilestoneStat::Physique)] = 9;
+    bGood &= TestTrue(TEXT("the earlier stat on a tie"), SelfBuffPackage(Body, Buff) == &Buff.ByStat[int32(ELDMilestoneStat::Physique)]);
+    FLDDemoEffectDefinition Plain = Buff;
+    Plain.ByStat.Reset();
+    bGood &= TestTrue(TEXT("A buff without packages has none"), SelfBuffPackage(Body, Plain) == nullptr);
+    Body.Branch.ReceiveBp = 3000;
+    Body.Branch.ReceiveUntilMs = 5000;
+    bGood &= TestEqual(TEXT("A live received share grows a new heal or shield"), Body.Branch.ReceivedP2(10000, 4000), int64(13000));
+    bGood &= TestEqual(TEXT("and ends with its time"), Body.Branch.ReceivedP2(10000, 5000), int64(10000));
+    return bGood;
+}
+
+// 地头蛇 (home_turf): released from inside its caster's own creation, the skill pushes further, controls longer and grows its
+// area; elsewhere it is unchanged.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryHomeTurfTest, "Lockdown.Rules.Combat.Library.HomeTurf",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryHomeTurfTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FLDCombatActiveTerms Terms;
+    Terms.Target.Mode = ELDDemoTargetMode::GroundPoint;
+    const auto Add = [&Terms](ELDDemoEffectOp Op) -> FLDDemoEffectDefinition&
+    {
+        FLDDemoEffectDefinition& Effect = Terms.Values.Effects.AddDefaulted_GetRef();
+        Effect.Opcode = uint16(Op);
+        return Effect;
+    };
+    Add(ELDDemoEffectOp::Knockback).DistanceCm = {300, 1};
+    Add(ELDDemoEffectOp::Stun).DurationMs = 1000;
+    Add(ELDDemoEffectOp::GroundImpact).RadiusCm = {200, 1};
+    Add(ELDDemoEffectOp::HomeTurf).RatioBp = 5000;
+    LDCombatSourceRules::ApplyHomeTurf(Terms);
+    const FLDDemoEffectDefinition* Push = FindEffect(Terms.Values, ELDDemoEffectOp::Knockback);
+    const FLDDemoEffectDefinition* Stun = FindEffect(Terms.Values, ELDDemoEffectOp::Stun);
+    const FLDDemoEffectDefinition* Impact = FindEffect(Terms.Values, ELDDemoEffectOp::GroundImpact);
+    const auto Cm = [](const FLDDemoRational& V) { return double(V.Numerator) / double(FMath::Max<int64>(V.Denominator, 1)); };
+    bool bGood = TestTrue(TEXT("The push goes half as far again"), Push && FMath::IsNearlyEqual(Cm(Push->DistanceCm), 450.));
+    bGood &= TestTrue(TEXT("the control lasts half as long again"), Stun && Stun->DurationMs == 1500);
+    bGood &= TestTrue(TEXT("the area grows by half"), Impact && FMath::IsNearlyEqual(Cm(Impact->RadiusCm), 300.) && Terms.AreaBp == 15000);
+    FLDCombatActiveTerms Plain;
+    Plain.Values.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::Stun);
+    Plain.Values.Effects[0].DurationMs = 1000;
+    LDCombatSourceRules::ApplyHomeTurf(Plain);
+    bGood &= TestEqual(TEXT("A skill without the card is unchanged"), Plain.Values.Effects[0].DurationMs, int64(1000));
+    return bGood;
+}
+
+// 膀大腰圆: a skill's area grows its creations too (the bag's body and blast).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryAreaGrowsCreationsTest, "Lockdown.Rules.Combat.Library.AreaGrowsCreations",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryAreaGrowsCreationsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    const TCHAR* Host = TEXT("craft_q_ground");
+    const auto BagOf = [this, Host](bool bBulk, FLDDemoEffectDefinition& Out)
+    {
+        FFixture F;
+        if (!F.Init(*this)) { return false; }
+        const FLDCombatBodyRef Caster = F.AddBody();
+        TArray<FCard> Cards = {{TEXT("build_wall"), ELDCardTargetKind::Skill, FName(Host)}};
+        if (bBulk) { Cards.Add({TEXT("build_bulk"), ELDCardTargetKind::Skill, FName(Host)}); }
+        FLDCombatActiveTerms Terms;
+        FString Error;
+        if (!InstallCards(*this, F, Caster, 6, Cards) || !ActiveTerms(*this, F, Host, Terms)) { return false; }
+        if (!TestTrue(TEXT("The host compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Caster).AttributeProjection,
+            SourceOf(ELDCombatSourceKind::Learned, Host), Terms, Error))) { return false; }
+        const FLDDemoEffectDefinition* Bag = Terms.Values.Effects.FindByPredicate(
+            [](const FLDDemoEffectDefinition& E) { return E.GetOp() == ELDDemoEffectOp::Bag; });
+        if (!TestNotNull(TEXT("The wall makes a bag"), Bag)) { return false; }
+        Out = *Bag;
+        return true;
+    };
+    FLDDemoEffectDefinition Plain, Grown;
+    if (!BagOf(false, Plain) || !BagOf(true, Grown)) { return false; }
+    const auto Cm = [](const FLDDemoRational& V) { return double(V.Numerator) / double(FMath::Max<int64>(V.Denominator, 1)); };
+    return TestTrue(TEXT("A larger area grows the bag's body"), Cm(Grown.DistanceCm) >= Cm(Plain.DistanceCm) * 1.05 - 1e-6)
+        && TestTrue(TEXT("and its blast"), Cm(Grown.RadiusCm) >= Cm(Plain.RadiusCm) * 1.05 - 1e-6);
+}
+
+// 留痕 (ground_mark): each copy lays the ground of the element it went in with, at that ground's own radius and life; copies
+// of one element add its life, and a skill's fire and water grounds both stay.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryGroundMarkTest, "Lockdown.Rules.Combat.Library.GroundMark",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryGroundMarkTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody();
+    F.Place(Caster, 0, 0);
+    const TCHAR* Host = TEXT("craft_q_ground");
+    const FName On(Host);
+    if (!InstallCards(*this, F, Caster, 6, {{TEXT("build_ice"), ELDCardTargetKind::Skill, On, ELDDemoElement::Fire},
+        {TEXT("build_ice"), ELDCardTargetKind::Skill, On, ELDDemoElement::Fire},
+        {TEXT("build_ice"), ELDCardTargetKind::Skill, On, ELDDemoElement::Water}})) { return false; }
+    FLDCombatActiveTerms Terms;
+    FString Error;
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    if (!ActiveTerms(*this, F, Host, Terms) || !TestTrue(TEXT("The host compiles: ") + Error,
+        FAccess::Compile(*F.Driver, F.Body(Caster).AttributeProjection, Source, Terms, Error))) { return false; }
+    const auto Mark = [&Terms](ELDDemoElement Element)
+    {
+        return Terms.Values.Effects.FindByPredicate([Element](const FLDDemoEffectDefinition& E)
+        { return E.GetOp() == ELDDemoEffectOp::GroundMark && E.Element == Element; });
+    };
+    const FLDDemoEffectDefinition* Fire = Mark(ELDDemoElement::Fire);
+    const FLDDemoEffectDefinition* Water = Mark(ELDDemoElement::Water);
+    bool bGood = TestTrue(TEXT("One row per chosen element: two fire copies, one water"), Fire && Fire->Count == 2 && Water && Water->Count == 1);
+    if (!bGood) { return false; }
+    if (!TestTrue(TEXT("The release lays its grounds: ") + Error, FAccess::ReleaseLibrary(*F.Driver, F.Body(Caster), Source, Terms,
+        F.Foot(Caster), F.Foot(Caster) + FVector(400, 0, 0), Error))) { return false; }
+    const FLDDemoGroundParameters& G = F.Catalog->Get().Parameters.Ground;
+    const auto Laid = [&F](ELDGroundStateKind Kind)
+    {
+        return FAccess::GroundStates(*F.Driver).FindByPredicate([Kind](const FLDGroundState& Each) { return Each.Kind == Kind; });
+    };
+    const FLDGroundState* FireGround = Laid(ELDGroundStateKind::Fire);
+    const FLDGroundState* Puddle = Laid(ELDGroundStateKind::Puddle);
+    bGood &= TestTrue(TEXT("Fire lays a fire ground for twice its life"), FireGround && FireGround->ExpiresAtMs - FireGround->StartMs == G.FireMs * 2);
+    bGood &= TestTrue(TEXT("Water lays a puddle for its own life, beside the fire"), Puddle && Puddle->ExpiresAtMs - Puddle->StartMs == G.PuddleMs);
+    bGood &= TestFalse(TEXT("No ice without a chill copy"), Laid(ELDGroundStateKind::Ice) != nullptr);
+    return bGood;
+}
+
+// 回旋镖 (projectile_return): a knocked body flies back to the release point, and an own bag the push slides slides back
+// there once its slide ends.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryBoomerangHomeTest, "Lockdown.Rules.Combat.Library.BoomerangHome",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryBoomerangHomeTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody(), Target = F.AddBody();
+    F.Place(Caster, 0, 0);
+    F.Place(Target, 300, 0);
+    const TCHAR* Host = TEXT("craft_q_directional");
+    FLDCombatActiveTerms Terms;
+    if (!ActiveTerms(*this, F, Host, Terms)) { return false; }
+    FLDDemoEffectDefinition& Push = Terms.Values.Effects.AddDefaulted_GetRef();
+    Push.Opcode = uint16(ELDDemoEffectOp::Knockback);
+    Push.DistanceCm = {300, 1};
+    Push.DurationMs = 300;
+    Terms.Values.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::ProjectileReturn);
+    FLDCombatHit Payload;
+    FString Error;
+    if (!TestTrue(TEXT("The release builds: ") + Error, FAccess::BuildPayload(*F.Driver, F.Body(Caster),
+        SourceOf(ELDCombatSourceKind::Learned, Host), Terms, F.Foot(Caster), Payload, Error))) { return false; }
+    bool bGood = TestTrue(TEXT("A knocked body comes back to the release point"),
+        Payload.bKnockbackReturn && Payload.KnockbackReturnCm.Equals(F.Foot(Caster)));
+    // A carrying flight has no push of its own until contact: the return still rides its payload.
+    {
+        FLDCombatActiveTerms Carried;
+        if (!ActiveTerms(*this, F, Host, Carried)) { return false; }
+        Carried.Values.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::ProjectileCarry);
+        Carried.Values.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::ProjectileReturn);
+        FLDCombatHit CarryPayload;
+        if (!TestTrue(TEXT("The carrying release builds: ") + Error, FAccess::BuildPayload(*F.Driver, F.Body(Caster),
+            SourceOf(ELDCombatSourceKind::Learned, Host), Carried, F.Foot(Caster), CarryPayload, Error))) { return false; }
+        bGood &= TestTrue(TEXT("A carried body comes back too"), CarryPayload.bKnockbackReturn && CarryPayload.KnockbackReturnCm.Equals(F.Foot(Caster)));
+    }
+
+    FLDCombatBag& Bag = FAccess::Bags(*F.Driver).AddDefaulted_GetRef();
+    Bag.Payload = FFixture::Hit(Caster, Target, 1000);
+    Bag.Payload.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+    Bag.ObservedKey = FGuid::NewGuid();
+    Bag.CentreCm = F.Foot(Caster) + FVector(200, 0, 0);
+    Bag.BodyRadiusCm = 50;
+    Bag.BlastRadiusCm = 150;
+    Bag.HpP2 = 10000;
+    Bag.ExpiresAtMs = 30000;
+    const FVector Home = F.Foot(Caster) + FVector(0, 300, 0);
+    FLDCombatHit Shove = FFixture::Hit(Caster, Target, 0);
+    Shove.KnockbackCm = 400;
+    Shove.bKnockbackReturn = true;
+    Shove.KnockbackReturnCm = Home;
+    FAccess::HitBags(*F.Driver, F.Foot(Caster), 400, Shove, 1000);
+    bGood &= TestTrue(TEXT("The push slides the own bag and keeps its way home"),
+        FAccess::Bags(*F.Driver)[0].SlideLeftCm == 400 && FAccess::Bags(*F.Driver)[0].SlideHomeCm.Equals(Home));
+    for (int64 NowMs = 1100; NowMs <= 12000; NowMs += 100)
+    {
+        F.Now(NowMs);
+        if (!TestTrue(TEXT("The slide advances: ") + Error, FAccess::AdvanceLibrary(*F.Driver, NowMs, Error) && F.Flush(Error))) { return false; }
+    }
+    const FLDCombatBag& Back = FAccess::Bags(*F.Driver)[0];
+    bGood &= TestTrue(TEXT("and slides back to the release point once"), FVector::Dist2D(Back.CentreCm, Home) < 1.
+        && Back.SlideLeftCm <= 0 && Back.SlideHomeCm.IsZero());
+    return bGood;
+}
+
+// 推土机 (projectile_carry): the flight goes on through the bodies it strikes, each taking the full package and pushed along
+// the flight for the reach it has left; an own bag it touches slides the same way.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryBulldozerCarryTest, "Lockdown.Rules.Combat.Library.BulldozerCarry",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryBulldozerCarryTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody(), Near = F.AddBody(), Far = F.AddBody();
+    F.Place(Caster, 0, 0);
+    F.Place(Near, 200, 0);
+    F.Place(Far, 400, 0);
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
+    FLDCombatBag& Bag = FAccess::Bags(*F.Driver).AddDefaulted_GetRef();
+    Bag.Payload = FFixture::Hit(Caster, Caster, 1000);
+    Bag.Payload.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+    Bag.ObservedKey = FGuid::NewGuid();
+    Bag.CentreCm = F.Foot(Caster) + FVector(600, 0, 0);
+    Bag.BodyRadiusCm = 50;
+    Bag.BlastRadiusCm = 150;
+    Bag.HpP2 = 10000;
+    Bag.ExpiresAtMs = 30000;
+    FLDCombatProjectile Flight;
+    Flight.EffectId = FGuid::NewGuid();
+    Flight.FlightId = FGuid::NewGuid();
+    Flight.SourceBody = Caster;
+    Flight.SourceEntity = Caster.Victim.EntityId;
+    Flight.CreditOwner = Caster.Victim.EntityId;
+    Flight.Source = Source;
+    Flight.Payload = FFixture::Hit(Caster, Near, 1000);
+    Flight.Payload.EffectId = Flight.EffectId;
+    Flight.Payload.Source = Source;
+    Flight.OriginCm = F.Foot(Caster);
+    Flight.Direction = FVector(1, 0, 0);
+    Flight.SpeedCmPerSec = 1000;
+    Flight.RangeCm = 800;
+    Flight.RadiusCm = 50;
+    Flight.AdvancedThroughMs = 1000;
+    Flight.bCarry = true;
+    FAccess::Projectiles(*F.Driver).Add(Flight);
+    if (!Fly(*this, F, 1800)) { return false; }
+    const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+    const FLDCombatHit* First = Pending.FindByPredicate([&Near](const FLDCombatHit& Hit) { return Hit.Target == Near; });
+    const FLDCombatHit* Second = Pending.FindByPredicate([&Far](const FLDCombatHit& Hit) { return Hit.Target == Far; });
+    bool bGood = TestTrue(TEXT("The flight strikes both bodies on its way"), First && Second);
+    if (!bGood) { return false; }
+    bGood &= TestTrue(TEXT("each at the full package"), First->DeliveryScaleBp == Flight.Payload.DeliveryScaleBp
+        && Second->DeliveryScaleBp == Flight.Payload.DeliveryScaleBp);
+    bGood &= TestTrue(TEXT("each pushed along the flight for the reach it has left"), First->KnockbackCm > Second->KnockbackCm
+        && Second->KnockbackCm > 300 && First->KnockbackCm < 800 && First->bKnockbackFromAnchor && !First->bKnockbackPull
+        && FMath::IsNearlyEqual(First->KnockbackAnchorCm.Y, F.Foot(Near).Y, 1.));
+    bGood &= TestTrue(TEXT("The own bag slides along with the flight"), FMath::IsNearlyEqual(FAccess::Bags(*F.Driver)[0].SlideLeftCm, 200., 1.)
+        && FAccess::Bags(*F.Driver)[0].SlideDir.Equals(FVector(1, 0, 0), 1e-3) && FAccess::Bags(*F.Driver)[0].HpP2 > 0);
+    return bGood;
+}
+
+// Own creations as targets: a release reaching its owner's bag before any body swaps places with it and ties it; a chain
+// jumps to the nearer own bag and sets it off; demolish sets off own traps at once; a pull gathers an own trap, armed.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryCreationTargetsTest, "Lockdown.Rules.Combat.Library.CreationTargets",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryCreationTargetsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody(), Enemy = F.AddBody();
+    F.Place(Caster, 0, 0);
+    F.Place(Enemy, 0, 1500);
+    // A swap continues the caster's motion stream from its new foot.
+    FAccess::BindMotion(*F.Mode, Caster, F.Actor(Caster));
+    TArray<FLDCombatBag>& Bags = FAccess::Bags(*F.Driver);
+    const auto AddBag = [&](const FVector& At)
+    {
+        FLDCombatBag& Bag = Bags.AddDefaulted_GetRef();
+        Bag.Payload = FFixture::Hit(Caster, Caster, 1000);
+        Bag.Payload.EffectId = FGuid::NewGuid();
+        Bag.Payload.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+        Bag.ObservedKey = FGuid::NewGuid();
+        Bag.CentreCm = At;
+        Bag.BodyRadiusCm = 50;
+        Bag.BlastRadiusCm = 150;
+        Bag.HpP2 = 10000;
+        Bag.ExpiresAtMs = 30000;
+    };
+    const FVector Start = F.Foot(Caster);
+    AddBag(Start + FVector(400, 0, 0));
+    const TSharedPtr<FLDCombatCastLedger> Ledger = MakeShared<FLDCombatCastLedger>();
+    Ledger->Riders.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::Swap);
+    FLDCombatHit Hit = FFixture::Hit(Caster, Enemy, 1000);
+    Hit.EffectId = FGuid::NewGuid();
+    Hit.CastLedger = Ledger;
+    Hit.TetherMs = 2500;
+    Hit.TetherLengthCm = 450;
+    Hit.TetherBreakCm = 900;
+    FString Error;
+    if (!TestTrue(TEXT("The release reaches its own bag: ") + Error, FAccess::BagRiders(*F.Driver, Bags[0], Hit, 1000, Error))) { return false; }
+    bool bGood = TestTrue(TEXT("swap: the caster and its bag trade places"), FVector::Dist2D(F.Foot(Caster), Start + FVector(400, 0, 0)) < 1.
+        && FVector::Dist2D(Bags[0].CentreCm, Start) < 1. && Ledger->bSwapped);
+    bGood &= TestTrue(TEXT("tether: the release ties the bag"), Ledger->bTethered && FAccess::Tethers(*F.Driver).Num() == 1
+        && FAccess::Tethers(*F.Driver)[0].BagKey == Bags[0].ObservedKey);
+    {
+        const auto* Moved = FAccess::CreationCues(*F.Driver).Find(Bags[0].ObservedKey);
+        bGood &= TestTrue(TEXT("cue: the swapped bag's record shows a move from where it stood"), Moved
+            && Moved->Cue == LDObservation::CueMoved && FVector::Dist2D(Moved->FromCm, Start + FVector(400, 0, 0)) < 1.);
+        TArray<FLDObservedProjectileFact> Facts;
+        FAccess::SetNow(*F.Mode, 1050);
+        bGood &= TestTrue(TEXT("cue: the bag's public record carries it: ") + Error, FAccess::ObservedProjectiles(*F.Driver, Facts, Error)
+            && Facts.ContainsByPredicate([&Bags](const FLDObservedProjectileFact& Fact)
+            { return Fact.Key == Bags[0].ObservedKey && Fact.Cue == LDObservation::CueMoved && Fact.CueAgePlusOneMs >= 1; }));
+    }
+
+    // chain_bounce: an own bag nearer than any enemy takes the jump and goes off.
+    F.Place(Caster, 0, 0);
+    Bags.Reset();
+    FAccess::Tethers(*F.Driver).Reset();
+    AddBag(Start + FVector(0, 300, 0));
+    FLDDemoEffectDefinition Bounce;
+    Bounce.Opcode = uint16(ELDDemoEffectOp::ChainBounce);
+    Bounce.Count = 1;
+    Bounce.IntervalMs = 100;
+    Bounce.RatioBp = 8000;
+    Bounce.RadiusCm = {450, 1};
+    FLDCombatHit Bolt = FFixture::Hit(Caster, Caster, 1000);
+    Bolt.EffectId = FGuid::NewGuid();
+    if (!TestTrue(TEXT("The chain starts: ") + Error, FAccess::StartChain(*F.Driver, Bolt, Caster, Start, Bounce, 1000, Error)
+        && FAccess::AdvanceElements(*F.Driver, 1100, Error))) { return false; }
+    bGood &= TestTrue(TEXT("chain_bounce: the bolt jumps to the own bag and sets it off"), Bags[0].HpP2 == 0
+        && !FAccess::PendingHits(*F.Driver).ContainsByPredicate([&Enemy](const FLDCombatHit& Row) { return Row.Target == Enemy; }));
+    {
+        const FGuid BagKey = Bags[0].ObservedKey;
+        const auto* Zapped = FAccess::CreationCues(*F.Driver).Find(BagKey);
+        bGood &= TestTrue(FString::Printf(TEXT("cue: the bag's record shows the bounce from the bolt's last point (cue %d from %s, start %s)"),
+            Zapped ? int32(Zapped->Cue) : -1, Zapped ? *Zapped->FromCm.ToCompactString() : TEXT("-"), *Start.ToCompactString()),
+            Zapped && Zapped->Cue == LDObservation::CueZapped && FVector::Dist2D(Zapped->FromCm, Start) < 1.);
+        if (!TestTrue(TEXT("The bag blows: ") + Error, FAccess::AdvanceBags(*F.Driver, 1100, Error))) { return false; }
+        TArray<FLDObservedProjectileFact> Facts;
+        FAccess::SetNow(*F.Mode, 1150);
+        bGood &= TestTrue(TEXT("cue: the blast is a public CreationBurst carrying the bounce: ") + Error,
+            FAccess::CreationBursts(*F.Driver) == 1 && FAccess::ObservedProjectiles(*F.Driver, Facts, Error)
+            && Facts.ContainsByPredicate([](const FLDObservedProjectileFact& Fact)
+            { return Fact.Look == ELDObservedProjectileLook::CreationBurst && Fact.Cue == LDObservation::CueZapped; }));
+    }
+
+    // demolish and pull on own traps.
+    TArray<FLDCombatGroundEffect>& Ground = FAccess::Ground(*F.Driver);
+    const auto AddTrap = [&](const FVector& At)
+    {
+        FLDCombatGroundEffect& Trap = Ground.AddDefaulted_GetRef();
+        Trap.Payload = FFixture::Hit(Caster, Caster, 1000);
+        Trap.Payload.EffectId = FGuid::NewGuid();
+        Trap.CentreCm = At;
+        Trap.RadiusCm = 200;
+        Trap.InnerRadiusCm = 80;
+        Trap.bTrap = true;
+        Trap.FuseMs = 500;
+        Trap.ExpiresAtMs = 30000;
+    };
+    AddTrap(Start + FVector(300, 0, 0));
+    FLDCombatHit Pull = FFixture::Hit(Caster, Enemy, 0);
+    Pull.EffectId = FGuid::NewGuid();
+    Pull.KnockbackCm = 180;
+    Pull.bKnockbackPull = true;
+    Pull.KnockbackStopCm = 60;
+    FAccess::HitBags(*F.Driver, Start, 400, Pull, 2000);
+    bGood &= TestTrue(TEXT("pull: the own trap is gathered and stays armed"), !Ground[0].bTriggered
+        && FMath::IsNearlyEqual(FVector::Dist2D(Ground[0].CentreCm, Start), 120., 1.));
+    FLDCombatHit Wreck = FFixture::Hit(Caster, Enemy, 1000);
+    Wreck.EffectId = FGuid::NewGuid();
+    Wreck.DemolishBp = 40000;
+    FAccess::HitBags(*F.Driver, Start, 400, Wreck, 2000);
+    bGood &= TestTrue(TEXT("demolish: the own trap goes off at once"), Ground[0].bTriggered && Ground[0].ReadyAtMs == 2000);
+    return bGood;
+}
+
+// 拉帮结派 (link_line): the release leaves a stake (its life and time); the stake links to each other live creation of its
+// owner, never another's; a newer stake of the skill replaces it, and a stake leaves without a blast.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryStakeLinesTest, "Lockdown.Rules.Combat.Library.StakeLines",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryStakeLinesTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody(), Other = F.AddBody();
+    F.Place(Owner, 0, 0);
+    F.Place(Other, 0, 900);
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+    const TSharedPtr<FLDCombatCastLedger> Ledger = MakeShared<FLDCombatCastLedger>();
+    FLDDemoEffectDefinition& Line = Ledger->Routes.AddDefaulted_GetRef();
+    Line.Opcode = uint16(ELDDemoEffectOp::LinkLine);
+    Line.RatioBp = 6000;
+    Line.BaseP2 = 12000;
+    Line.RadiusCm = {60, 1};
+    Line.DurationMs = 5000;
+    FString Error;
+    const FVector Post = F.Foot(Owner) + FVector(300, 0, 0);
+    if (!TestTrue(TEXT("The stake stands: ") + Error, FAccess::PlaceStake(*F.Driver, F.Body(Owner), Source, Line, Post, Ledger, 1000, Error)))
+    { return false; }
+    TArray<FLDCombatBag>& Bags = FAccess::Bags(*F.Driver);
+    bool bGood = TestTrue(TEXT("with its life and time"), Bags.Num() == 1 && Bags[0].bStake && Bags[0].HpP2 == 12000
+        && Bags[0].ExpiresAtMs == 6000);
+    const uint64 StakeSerial = Bags[0].CreatedSerial;
+    const auto AddBag = [&Bags](const FLDCombatBodyRef& By, const FVector& At, uint64 Serial)
+    {
+        FLDCombatBag& Bag = Bags.AddDefaulted_GetRef();
+        Bag.Payload = FFixture::Hit(By, By, 1000);
+        Bag.Payload.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_w_ground"));
+        Bag.ObservedKey = FGuid::NewGuid();
+        Bag.CentreCm = At;
+        Bag.BodyRadiusCm = 50;
+        Bag.BlastRadiusCm = 150;
+        Bag.HpP2 = 1000;
+        Bag.ExpiresAtMs = 30000;
+        Bag.CreatedSerial = Serial;
+    };
+    AddBag(Owner, Post + FVector(0, 400, 0), StakeSerial + 100);
+    AddBag(Other, Post + FVector(0, -400, 0), StakeSerial + 101);
+    TArray<FLDCombatLinkSegment> Links;
+    FAccess::LinkSegments(*F.Driver, Links);
+    bGood &= TestTrue(TEXT("The stake links to its owner's creation only"), Links.Num() == 1 && Links[0].A.Equals(Post)
+        && Links[0].B.Equals(Post + FVector(0, 400, 0)) && Links[0].Ledger == Ledger);
+    if (!TestTrue(TEXT("A newer stake stands: ") + Error, FAccess::PlaceStake(*F.Driver, F.Body(Owner), Source, Line,
+        Post + FVector(100, 0, 0), Ledger, 2000, Error))) { return false; }
+    bGood &= TestEqual(TEXT("and replaces the old one"), Bags.FilterByPredicate([](const FLDCombatBag& Bag) { return Bag.bStake; }).Num(), 1);
+    for (FLDCombatBag& Bag : Bags) { if (Bag.bStake) { Bag.ExpiresAtMs = 2500; } }
+    FAccess::PendingHits(*F.Driver).Reset();
+    F.Now(2500);
+    if (!TestTrue(TEXT("The stake ends: ") + Error, FAccess::AdvanceBags(*F.Driver, 2500, Error))) { return false; }
+    bGood &= TestTrue(TEXT("without a blast"), !Bags.ContainsByPredicate([](const FLDCombatBag& Bag) { return Bag.bStake; })
+        && FAccess::PendingHits(*F.Driver).IsEmpty());
+    return bGood;
+}
+
+// 炸得更响 (reaction_factor): a reaction its host triggers splashes its share of the primary damage over the bodies within
+// its radius.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryLouderReactionTest, "Lockdown.Rules.Combat.Library.LouderReaction",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryLouderReactionTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    // The splash reads the bodies around the primary (an area query of the sight world).
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody(), Target = F.AddBody(), Near = F.AddBody(), Far = F.AddBody();
+    F.Place(Caster, 0, 0);
+    F.Place(Target, 300, 0);
+    F.Place(Near, 300, 150);
+    F.Place(Far, 300, 700);
+    const TCHAR* Host = TEXT("craft_q_ground");
+    if (!InstallCards(*this, F, Caster, 6, {{TEXT("build_louder_blast"), ELDCardTargetKind::Skill, FName(Host)}})) { return false; }
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    FString Error;
+    if (!TestTrue(TEXT("Water lands: ") + Error, FAccess::ApplyReactionElement(*F.Driver, F.Body(Target), ELDCombatElement::Water,
+        Caster, Source, 1000, Error))) { return false; }
+    FAccess::PendingHits(*F.Driver).Reset();
+    if (!TestTrue(TEXT("Chill freezes it: ") + Error, FAccess::ApplyReactionElement(*F.Driver, F.Body(Target), ELDCombatElement::Chill,
+        Caster, Source, 1100, Error))) { return false; }
+    const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+    const FLDCombatHit* Main = Pending.FindByPredicate([&Target](const FLDCombatHit& Hit)
+    { return Hit.Target == Target && Hit.ReactionKind == ELDCombatReaction::Freeze; });
+    const FLDCombatHit* Splash = Pending.FindByPredicate([&Near](const FLDCombatHit& Hit) { return Hit.Target == Near; });
+    bool bGood = TestTrue(TEXT("The reaction strikes its primary and splashes the body beside it"), Main && Splash);
+    if (!bGood) { return false; }
+    // build_louder_blast: 60% within 200 cm.
+    bGood &= TestEqual(TEXT("at 60% of the primary damage"), Splash->BaseP2, LDCombatElements::ScaledP2(Main->BaseP2, 6000));
+    bGood &= TestFalse(TEXT("never past its radius or on the trigger"), Pending.ContainsByPredicate([&Far, &Caster](const FLDCombatHit& Hit)
+    { return Hit.Target == Far || Hit.Target == Caster; }));
+    return bGood;
+}
+
+// 腌入味 (element_keep): an element its host applied stays on the body through the reaction it takes part in; another
+// skill's element is consumed.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryKeptElementTest, "Lockdown.Rules.Combat.Library.KeptElement",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryKeptElementTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody(), Kept = F.AddBody(), Spent = F.AddBody();
+    F.Place(Caster, 0, 0);
+    F.Place(Kept, 300, 0);
+    F.Place(Spent, 300, 900);
+    const TCHAR* Host = TEXT("craft_q_ground");
+    if (!InstallCards(*this, F, Caster, 6, {{TEXT("build_long_soak"), ELDCardTargetKind::Skill, FName(Host)}})) { return false; }
+    const FLDCombatSourceRef Soaked = SourceOf(ELDCombatSourceKind::Learned, Host);
+    const FLDCombatSourceRef Plain = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_directional"));
+    FString Error;
+    const auto Apply = [&](const FLDCombatBodyRef& On, ELDCombatElement Element, const FLDCombatSourceRef& Via, int64 NowMs)
+    { return FAccess::ApplyReactionElement(*F.Driver, F.Body(On), Element, Caster, Via, NowMs, Error); };
+    if (!TestTrue(TEXT("The elements land: ") + Error, Apply(Kept, ELDCombatElement::Water, Soaked, 1000)
+        && Apply(Spent, ELDCombatElement::Water, Plain, 1000) && Apply(Kept, ELDCombatElement::Chill, Plain, 1100)
+        && Apply(Spent, ELDCombatElement::Chill, Plain, 1100))) { return false; }
+    const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+    bool bGood = TestTrue(TEXT("Both bodies freeze"), Pending.ContainsByPredicate([&Kept](const FLDCombatHit& Hit)
+        { return Hit.Target == Kept && Hit.ReactionKind == ELDCombatReaction::Freeze; })
+        && Pending.ContainsByPredicate([&Spent](const FLDCombatHit& Hit)
+        { return Hit.Target == Spent && Hit.ReactionKind == ELDCombatReaction::Freeze; }));
+    bGood &= TestTrue(TEXT("The host's water stays through the reaction"), F.Body(Kept).ElementMark.Kind == ELDCombatElement::Water);
+    bGood &= TestTrue(TEXT("Another skill's water is consumed"), F.Body(Spent).ElementMark.Kind == ELDCombatElement::None);
+    // A kept rot through a methane stays under the methane's fire, and a later fire hit leaves it until it lapses.
+    const FLDCombatBodyRef Rotted = F.AddBody();
+    F.Place(Rotted, -300, 0);
+    if (!TestTrue(TEXT("Rot, then fire, then fire again land: ") + Error, Apply(Rotted, ELDCombatElement::Rot, Soaked, 1000)
+        && Apply(Rotted, ELDCombatElement::Fire, Plain, 1100))) { return false; }
+    bGood &= TestTrue(TEXT("The rot reacts as methane"), Pending.ContainsByPredicate([&Rotted](const FLDCombatHit& Hit)
+        { return Hit.Target == Rotted && Hit.ReactionKind == ELDCombatReaction::Methane; }));
+    bGood &= TestTrue(TEXT("The kept rot stays through the methane"), F.Body(Rotted).ElementMark.Kind == ELDCombatElement::Rot);
+    if (!TestTrue(TEXT("A later fire lands: ") + Error, Apply(Rotted, ELDCombatElement::Fire, Plain, 1200))) { return false; }
+    bGood &= TestTrue(TEXT("A later fire leaves the live kept rot"), F.Body(Rotted).ElementMark.Kind == ELDCombatElement::Rot);
+    return bGood;
+}
+
+// 助跑 and 手感火热 (stat_scale flight_speed, knockback_distance, crit): the flight adds the caster's move speed, a push 15%
+// of it in cm, and the release's native hits crit at the caster's crit chance.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryMoveSpeedAndCritTest, "Lockdown.Rules.Combat.Library.MoveSpeedAndCrit",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryMoveSpeedAndCritTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody();
+    F.Place(Caster, 0, 0);
+    const TCHAR* Host = TEXT("craft_q_directional");
+    if (!InstallCards(*this, F, Caster, 6, {{TEXT("build_run_hit"), ELDCardTargetKind::Skill, FName(Host)},
+        {TEXT("build_hot_hand"), ELDCardTargetKind::Skill, FName(Host)}})) { return false; }
+    F.Body(Caster).AttributeProjection.Final.CritChanceBp = 2500;
+    const FLDProjectedAttributes& Final = F.Body(Caster).AttributeProjection.Final;
+    FLDCombatActiveTerms Terms;
+    if (!ActiveTerms(*this, F, Host, Terms)) { return false; }
+    const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    const double BaseSpeed = Cm(Terms.Target.ProjectileSpeedCmPerSec);
+    FLDDemoEffectDefinition& Push = Terms.Values.Effects.AddDefaulted_GetRef();
+    Push.Opcode = uint16(ELDDemoEffectOp::Knockback);
+    Push.DistanceCm = {300, 1};
+    Push.DurationMs = 300;
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    FString Error;
+    if (!TestTrue(TEXT("The host compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Caster).AttributeProjection, Source, Terms, Error)))
+    { return false; }
+    const double Move = Cm(Final.MoveSpeedCmPerSec);
+    bool bGood = TestTrue(TEXT("The caster moves"), Move > 0);
+    bGood &= TestTrue(TEXT("The flight adds the caster's move speed"),
+        FMath::IsNearlyEqual(Cm(Terms.Target.ProjectileSpeedCmPerSec), BaseSpeed + Move, .02));
+    const FLDDemoEffectDefinition* Knock = FindEffect(Terms.Values, ELDDemoEffectOp::Knockback);
+    bGood &= TestTrue(TEXT("The push adds 15% of the move speed in cm"), Knock && FMath::IsNearlyEqual(Cm(Knock->DistanceCm), 300. + Move * .15, .02));
+    bGood &= TestEqual(TEXT("The release crits at the caster's crit chance"), Terms.SkillCritChanceBp, int64(2500));
+    FLDCombatHit Payload;
+    if (!TestTrue(TEXT("The release builds: ") + Error, FAccess::BuildPayload(*F.Driver, F.Body(Caster), Source, Terms, F.Foot(Caster),
+        Payload, Error))) { return false; }
+    bGood &= TestEqual(TEXT("and its hits carry it"), Payload.SkillCritChanceBp, int64(2500));
+    return bGood;
+}
+
+// Rule 1: push_crash, impact_magic and the knockback's own impact add up (never replace each other); projectile_return makes
+// the push come home and the watch keeps the push's flight; projectile_flight_amp turns a knocked body's flight into a crash
+// of the skill's own damage package at the amp's share.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryKnockedFlightTest, "Lockdown.Rules.Combat.Library.KnockedFlight",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryKnockedFlightTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Caster = F.AddBody(), Target = F.AddBody();
+    F.Place(Caster, 0, 0);
+    F.Place(Target, 300, 0);
+    const TCHAR* Host = TEXT("craft_q_directional");
+    if (!InstallCards(*this, F, Caster, 6, {{TEXT("build_let_fly"), ELDCardTargetKind::Skill, FName(Host)}})) { return false; }
+    FLDCombatActiveTerms Terms;
+    if (!ActiveTerms(*this, F, Host, Terms)) { return false; }
+    const auto Add = [&Terms](ELDDemoEffectOp Op) -> FLDDemoEffectDefinition&
+    {
+        FLDDemoEffectDefinition& Effect = Terms.Values.Effects.AddDefaulted_GetRef();
+        Effect.Opcode = uint16(Op);
+        return Effect;
+    };
+    FLDDemoEffectDefinition& Push = Add(ELDDemoEffectOp::Knockback);
+    Push.DistanceCm = {300, 1};
+    Push.DurationMs = 300;
+    Push.ExtraDurationMs = 400;
+    Push.BaseP2 = 500;
+    FLDDemoEffectDefinition& Crash = Add(ELDDemoEffectOp::PushCrash);
+    Crash.BaseP2 = 700;
+    Crash.DurationMs = 100;
+    Crash.SecondaryDurationMs = 200;
+    Add(ELDDemoEffectOp::ProjectileReturn);
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    FLDCombatHit Payload;
+    FString Error;
+    if (!TestTrue(TEXT("The release builds: ") + Error, FAccess::BuildPayload(*F.Driver, F.Body(Caster), Source, Terms, F.Foot(Caster),
+        Payload, Error))) { return false; }
+    bool bGood = TestEqual(TEXT("push_crash's impact and the knockback's own impact add up"), Payload.KnockbackImpactP2, int64(700 + 500));
+    bGood &= TestEqual(TEXT("the longer wall stun stands"), Payload.KnockbackWallStunMs, int64(400));
+    bGood &= TestEqual(TEXT("push_crash's body stun stands"), Payload.KnockbackBodyStunMs, int64(100));
+    bGood &= TestTrue(TEXT("projectile_return brings the knocked body home"), Payload.bKnockbackReturn);
+
+    FLDCombatHit Pushed = Payload;
+    Pushed.HitId = FGuid::NewGuid();
+    Pushed.Target = Target;
+    Pushed.KnockbackFlownCm = 250;
+    if (!TestTrue(TEXT("The push is watched: ") + Error, FAccess::Watch(*F.Driver, F.Actor(Target), F.Body(Target), Pushed, 1000, Error)))
+    { return false; }
+    const TOptional<FLDCombatKnockbackImpact>& Watched = F.Body(Target).PendingImpact;
+    bGood &= TestTrue(TEXT("The watch keeps the push and the distance already flown"), Watched.IsSet() && Watched->bLibrary
+        && Watched->Push.IsValid() && Watched->PriorFlownCm == 250 && Watched->PushCm == 300);
+
+    FLDCombatKnockbackImpact Flight;
+    Flight.EffectId = FGuid::NewGuid();
+    Flight.Holder = Caster;
+    Flight.CreditOwner = Caster.Victim.EntityId;
+    Flight.PushSource = Source;
+    FLDCombatHit Package = FFixture::Hit(Caster, Target, 2000);
+    Flight.Push = MakeShared<const FLDCombatHit>(Package);
+    TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+    Pending.Reset();
+    bGood &= TestTrue(TEXT("A short flight crashes for nothing: ") + Error, FAccess::FlightCrash(*F.Driver, Flight, Target, 50, Error)
+        && Pending.IsEmpty());
+    bGood &= TestTrue(TEXT("A long flight crashes: ") + Error, FAccess::FlightCrash(*F.Driver, Flight, Target, 500, Error) && Pending.Num() == 1);
+    if (Pending.Num() == 1)
+    {
+        // build_let_fly: +6% each 100 cm, at most +60%.
+        bGood &= TestTrue(TEXT("with the skill's package at the amp's share"), Pending[0].Target == Target && Pending[0].BaseP2 == 2000
+            && Pending[0].PackageScaleBp == 3000 && Pending[0].bAddedDamage && Pending[0].FlightDistanceCm == 0);
+        const int64 Before = F.Body(Target).Resources.HpP2;
+        bGood &= TestTrue(TEXT("The crash settles: ") + Error, F.Flush(Error) && F.Body(Target).Resources.HpP2 < Before);
+    }
     return bGood;
 }
 
@@ -5281,17 +6053,17 @@ int32 CopyGroup(const FLDDemoEffectDefinition& Effect)
     case EOp::AllIn: return 28;
     case EOp::SlideOn: return 29;
     case EOp::LockBreak: return 30;
-    case EOp::ImpactMagic: case EOp::ZoneFollow: case EOp::TallyDouble: case EOp::PushCrash:
+    case EOp::ImpactMagic: case EOp::TallyDouble: case EOp::PushCrash:
     case EOp::PushTransfer: case EOp::PushRebound: case EOp::Tether: case EOp::ProjectileFan: case EOp::ZonePush: case EOp::Tape:
-    case EOp::BagSlide: case EOp::Demolish: case EOp::EscortBag: case EOp::Leap: case EOp::Flop: case EOp::LowHpAmp:
-    case EOp::GroundIce: case EOp::Charge:
-    case EOp::ShieldStore: case EOp::ZoneAttach: case EOp::CreationBurst: case EOp::ReturnYield: case EOp::ShareYield:
-    case EOp::HomeYield: case EOp::LinkLine: case EOp::Tab: case EOp::BlinkBack:
+    case EOp::Demolish: case EOp::EscortBag: case EOp::Leap: case EOp::Flop: case EOp::LowHpAmp:
+    case EOp::GroundMark: case EOp::Charge:
+    case EOp::ShieldStore: case EOp::ZoneAttach: case EOp::CreationBurst: case EOp::ShareYield:
+    case EOp::LinkLine: case EOp::Tab: case EOp::BlinkBack:
         return 31;
     case EOp::Bleed: return 32;
     case EOp::ReflectStance: return 33;
     case EOp::DisplaceResist: return 34;
-    case EOp::ZoneSteady: return 35;
+    case EOp::HomeTurf: return 35;
     default: return LDSkillCraft::IsPayloadOp(Effect.GetOp()) ? 36 : -1;
     }
 }
@@ -5306,10 +6078,11 @@ void ReleaseBranches(ELDDemoEffectOp Op, TArray<int32>& Out)
     case EOp::Leap: Out.AddUnique(102); break;
     case EOp::Swap: Out.AddUnique(103); break;
     case EOp::Bag: Out.AddUnique(104); Out.AddUnique(106); break;
-    case EOp::BagReflect: case EOp::BagSlide: case EOp::EscortBag: Out.AddUnique(104); break;
+    case EOp::EscortBag: Out.AddUnique(104); break;
     case EOp::ContactTrap: Out.AddUnique(105); Out.AddUnique(106); break;
     case EOp::ImpactMagic: case EOp::Demolish: Out.AddUnique(106); break;
     case EOp::Flight: case EOp::ProjectilePierce: case EOp::ProjectileReturn: case EOp::WallBounce: case EOp::ProjectileFan:
+    case EOp::ProjectileCarry:
         Out.AddUnique(107); break;
     case EOp::Damage: Out.AddUnique(108); break;
     default: break;
@@ -5356,6 +6129,8 @@ struct FRun
     double CasterYaw = 0.;
     FVector SelfPointer = FVector::ZeroVector;
     int32 Releases = 0, ExpectedRefusals = 0;
+    // Optional: sets up the caster's state right before the release.
+    TFunction<void()> Prime;
     TArray<FString> Failures;
     // Install refusals the rules require (Exclusive, MissingTerms, Uncastable, Full), by reason.
     TMap<FString, int32> InstallRefusals;
@@ -5381,6 +6156,8 @@ struct FRun
         FLDCardTarget On;
         On.Kind = ELDCardTargetKind::Skill;
         On.Active = FName(*Blank.Id);
+        // A card that offers elements goes in with its first one, as the AI's default place does.
+        On.Element = Card.ChooseElements.IsEmpty() ? ELDDemoElement::None : Card.ChooseElements[0];
         const LDProgression::FInstallCheck Check = LDProgression::CheckInstall(Defs, Build, Owned.Id, On, Owned.Serial);
         if (Check.Fit == LDProgression::EInstallFit::Fits) { Owned.Target = On; }
         else { Build.Cards.Pop(); --Build.NextCardSerial; }
@@ -5572,6 +6349,7 @@ struct FRun
             Installed.Serial = ++Serial;
             Installed.TargetKind = ELDCardTargetKind::Skill;
             Installed.Active = FName(*Blank.Id);
+            Installed.Element = Card->ChooseElements.IsEmpty() ? ELDDemoElement::None : Card->ChooseElements[0];
         }
         const FLDAttributeProjectionResult Projected = LDAttributeProjection::Project(Values, *F.Catalog);
         if (!Projected.IsSuccess())
@@ -5599,6 +6377,7 @@ struct FRun
         const int64 HpBefore = Body.Resources.HpP2;
         const FLDCombatAction Action = ActionFor(Blank, Handle, Epoch, uint64(Releases + ExpectedRefusals + 1));
         Body.Action = Action;
+        if (Prime) { Prime(); }
         const FSelf CasterBefore = SelfOf(Caster), TargetBefore = SelfOf(Target);
         ELDCombatReject Reject = ELDCombatReject::None;
         FString Error;
@@ -5960,12 +6739,37 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("shield_store: which is not delivered at release"), bHeld);
         bGood &= TestTrue(TEXT("shield_store: a broken shield bursts it on the target"), bBurst);
     }
-    // The self yields: deferred at release, paid by their own rule (a hit on a body, a flight's end, standing in the zone).
+    // shield_store on a skill that gives no shield: the payload goes into the shield the caster already holds.
+    {
+        bool bStored = false, bHeld = false, bBurst = false;
+        Run.Prime = [&]()
+        {
+            FString Error;
+            if (!FAccess::GrantShield(*F.Driver, F.Body(Run.Caster), 50000, Run.NowMs, Error)) { AddError(TEXT("shield_store: the shield faults: ") + Error); }
+        };
+        Cast(TEXT("craft_q_targeted"), {TEXT("build_shield_store")}, [&](int32 Step)
+        {
+            FLDBodyCombatState& Holder = F.Body(Run.Caster);
+            if (Step == -1)
+            {
+                bStored = Holder.Branch.ShieldBranches.ContainsByPredicate([](const FLDCombatBranchState::FShieldBranch& Row) { return Row.Stored.IsValid(); });
+                bHeld = !Run.HitsTarget();
+            }
+            if (Step == 0)
+            {
+                FString Error;
+                bBurst = F.Apply(FFixture::Hit(Run.Target, Run.Caster, Holder.Resources.ShieldP2 * 4 + 100000), Error) && Derived(Run.Target);
+            }
+        });
+        Run.Prime = nullptr;
+        bGood &= TestTrue(TEXT("shield_store: another source's shield holds the payload"), bStored);
+        bGood &= TestTrue(TEXT("shield_store: which is not delivered at release"), bHeld);
+        bGood &= TestTrue(TEXT("shield_store: breaking it bursts the payload"), bBurst);
+    }
+    // The self yields: deferred at release, paid by their own rule (a hit on a body, standing in the zone).
     struct FYieldCase { const TCHAR* Key; TArray<const TCHAR*> Value; };
     const FYieldCase YieldCases[] = {
-        {TEXT("craft_q_ground"), {TEXT("build_guard"), TEXT("build_share")}},
-        {TEXT("craft_q_directional"), {TEXT("build_guard"), TEXT("build_errand")}},
-        {TEXT("craft_q_self"), {TEXT("build_ground_fire"), TEXT("build_guard"), TEXT("build_home")}}};
+        {TEXT("craft_q_ground"), {TEXT("build_guard"), TEXT("build_share")}}};
     for (const FYieldCase& Yield : YieldCases)
     {
         bool bDeferred = false;
@@ -5979,14 +6783,17 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(Name + TEXT(": the release's shield waits"), bDeferred);
         bGood &= TestTrue(Name + TEXT(": and is paid by its rule"), Shield > 0);
     }
-    // Creations that double, link and burst (no preset build): a bag beside the impact and one behind the caster, a line between
-    // them that a crossing body pays, and each bag's end throwing the release's shards.
+    // Creations that double, link and burst (no preset build): a bag beside the impact and one behind the caster, the gang's
+    // stake on the point with a line to each that a crossing body pays, and each bag's end throwing the release's shards.
     {
-        int32 Placed = 0;
+        int32 Placed = 0, Stakes = 0;
         bool bLinked = false, bBurst = false, bShown = false;
         Cast(TEXT("craft_q_ground"), {TEXT("build_wall"), TEXT("build_double_stall"), TEXT("build_gang"), TEXT("build_unpack")}, [&](int32 Step)
         {
-            if (Step == -1) { Placed = FAccess::Bags(*F.Driver).Num(); }
+            if (Step == -1)
+            {
+                for (const FLDCombatBag& Bag : FAccess::Bags(*F.Driver)) { ++(Bag.bStake ? Stakes : Placed); }
+            }
             if (Step == 0) { F.Place(Run.Target, 120, -160); }
             if (Step == 1) { F.Place(Run.Target, 120, 160); }
             if (Step == 2)
@@ -6001,14 +6808,15 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
             if (Step == 4) { bBurst = Derived(Run.Target); }
         });
         bGood &= TestEqual(TEXT("double_stall: the release leaves its bag at the point and at the caster"), Placed, 2);
-        bGood &= TestTrue(TEXT("link_line: a body crossing the line between them pays the payload"), bLinked);
+        bGood &= TestEqual(TEXT("link_line: the release leaves one stake"), Stakes, 1);
+        bGood &= TestTrue(TEXT("link_line: a body crossing a line from the stake pays the payload"), bLinked);
         bGood &= TestTrue(TEXT("link_line: the line is published to observers"), bShown);
         bGood &= TestTrue(TEXT("creation_burst: the ended bags throw the release's shards"), bBurst);
     }
-    // zone_attach on a burning zone: it rides the first body the release struck.
+    // zone_attach on a zone: it rides the first body the release struck.
     {
         bool bRides = false;
-        Cast(TEXT("craft_q_ground"), {TEXT("build_ground_fire"), TEXT("build_gift")}, [&](int32 Step)
+        Cast(TEXT("craft_q_ground"), {TEXT("build_desk_fan"), TEXT("build_gift")}, [&](int32 Step)
         {
             if (Step == 2) { F.Place(Run.Target, 500, 300); }
             if (Step == 3)
@@ -6018,6 +6826,61 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
             }
         });
         bGood &= TestTrue(TEXT("zone_attach: the zone follows its struck body"), bRides);
+    }
+    // 反弹板 (escort_bag): the board behind the caster turns enemy flights back.
+    {
+        bool bBoard = false;
+        Cast(TEXT("craft_q_self"), {TEXT("build_escort")}, [&](int32 Step)
+        {
+            if (Step == -1)
+            {
+                bBoard = FAccess::Bags(*F.Driver).ContainsByPredicate([](const FLDCombatBag& Bag) { return Bag.bEscort && Bag.bReflect; });
+            }
+        });
+        bGood &= TestTrue(TEXT("escort_bag: the release leaves a reflecting board"), bBoard);
+    }
+    // zone_attach on a self zone: its caster stands in it first, so it rides the caster.
+    {
+        bool bOnCaster = false;
+        Cast(TEXT("craft_q_self"), {TEXT("build_desk_fan"), TEXT("build_gift")}, [&](int32 Step)
+        {
+            if (Step == 2) { F.Place(Run.Caster, -400, 0); }
+            if (Step == 3)
+            {
+                bOnCaster = FAccess::Zones(*F.Driver).ContainsByPredicate([&](const FLDCombatZone& Zone)
+                { return Zone.bAttach && FVector::Dist2D(Zone.CentreCm, F.Foot(Run.Caster)) < 1.; });
+            }
+        });
+        bGood &= TestTrue(TEXT("zone_attach: a self zone rides its caster"), bOnCaster);
+    }
+    // zone_attach on a bag no hit claimed: the first body that walks up to it carries it beside itself.
+    {
+        bool bCarried = false;
+        FString Seen;
+        Cast(TEXT("craft_q_ground"), {TEXT("build_wall"), TEXT("build_gift")}, [&](int32 Step)
+        {
+            if (Step == -1)
+            {
+                for (FLDCombatBag& Bag : FAccess::Bags(*F.Driver))
+                { if (Bag.Payload.CastLedger.IsValid()) { Bag.Payload.CastLedger->AttachTo = FLDCombatBodyRef(); } }
+            }
+            if (Step == 0 && FAccess::Bags(*F.Driver).Num() > 0)
+            {
+                // Place is relative to the caster's start (placed at 0, 0).
+                const FLDCombatBag& Bag = FAccess::Bags(*F.Driver)[0];
+                const FVector At = Bag.CentreCm - F.Foot(Run.Caster);
+                F.Place(Run.Target, At.X + Bag.BodyRadiusCm, At.Y);
+            }
+            if (Step == 1) { F.Place(Run.Target, 900, 900); }
+            if (Step == 2)
+            {
+                const TArray<FLDCombatBag>& Live = FAccess::Bags(*F.Driver);
+                bCarried = Live.Num() > 0 && FVector::Dist2D(Live[0].CentreCm, F.Foot(Run.Target)) < Live[0].BodyRadiusCm + 100.;
+                Seen = Live.Num() == 0 ? FString(TEXT("no bag")) : FString::Printf(TEXT("bag at %s, target at %s"),
+                    *Live[0].CentreCm.ToCompactString(), *F.Foot(Run.Target).ToCompactString());
+            }
+        });
+        bGood &= TestTrue(TEXT("zone_attach: a bag rides beside the first body that touches it: ") + Seen, bCarried);
     }
     // Slingshot: a pull card on a pushing skill pulls by its own distance, then flings by the push along the press's aim (here
     // toward the locked target) even though the caster faces elsewhere.

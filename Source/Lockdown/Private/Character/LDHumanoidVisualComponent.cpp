@@ -874,6 +874,17 @@ void ULDHumanoidVisualComponent::SetReaction(uint8 Reaction, uint8 Element, floa
     bPendingReaction = true;
 }
 
+void ULDHumanoidVisualComponent::SetBodyEvent(uint8 Event, float AgeSeconds, double AtServerSec)
+{
+    if (Event == 0 || !FMath::IsFinite(AgeSeconds) || AgeSeconds < 0.f || AgeSeconds >= .3f || FallAt >= 0
+        || !FMath::IsFinite(AtServerSec)) { return; }
+    if (ShownEvent == Event && FMath::Abs(AtServerSec - EventAtServerSec) < .002) { return; }
+    ShownEvent = Event;
+    EventAtServerSec = AtServerSec;
+    EventOnset = Clock - AgeSeconds;
+    bPendingEvent = true;
+}
+
 void ULDHumanoidVisualComponent::SetConfirm(float AgeSeconds, float StopSeconds, float SparkScale)
 {
     if (!FMath::IsFinite(AgeSeconds) || AgeSeconds < 0.f || FallAt >= 0) { return; }
@@ -1248,6 +1259,12 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                     Impacts->Play(LDSliceVfx::ESystem::SwapArrive, *this, Impacts->FloorUnder(At), At, FLinearColor(.85f, .9f, 1.f), 60.f, 1.f,
                         Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, false, bOwnBody), Age);
                 }
+                if (bImpactOn && Age < .3f && (Impact.Flags & LDObservation::Threaded))
+                {
+                    // Crossed a tape or a line: a short band round the feet where it caught.
+                    Impacts->Play(LDSliceVfx::ESystem::RingBand, *this, Impacts->FloorUnder(At), Impacts->FloorUnder(At), FLinearColor(1.f, .84f, .08f),
+                        70.f, .45f, Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, false, bOwnBody), Age);
+                }
                 if (bImpactOn && Age < .3f && (Impact.Flags & LDObservation::ShieldBroken))
                 {
                     Impacts->Play(LDSliceVfx::ESystem::ShardBurst, *this, Impacts->FloorUnder(At), At, FLinearColor::White, 120.f, 1.f,
@@ -1312,6 +1329,22 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
             }
         }
         bPendingReaction = false;
+        if (bPendingEvent && CanShowImpact())
+        {
+            // A body event: turned back by a stance (the brace's burst), or a release stuck to it (the grab's hit).
+            const FVector Chest = Space.TransformPosition(FVector(0, 0, -HalfHeight + .6f * HeightCm));
+            LDAudioFeel::BodyEvent(*this, bOwnBody, ShownEvent, Chest);
+            const LDHitFeel::FTuning Feel = LDHitFeel::Read();
+            const LDSliceVfx::ESystem EventSystem = ShownEvent == LDObservation::EventRebound ? LDSliceVfx::ESystem::BraceBurst
+                : ShownEvent == LDObservation::EventAttached ? LDSliceVfx::ESystem::GrabHit : LDSliceVfx::ESystem::Count;
+            if (Feel.ImpactScale > 0.f && Feel.ImpactSeconds > 0.f && EventSystem != LDSliceVfx::ESystem::Count)
+            {
+                Impacts->Play(EventSystem, *this, Impacts->FloorUnder(Space.TransformPosition(Feet)), Chest,
+                    ShownEvent == LDObservation::EventRebound ? FLinearColor(.45f, .95f, 1.f) : FLinearColor::White, .5f * HeightCm, .6f,
+                    Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, false, bOwnBody), float(Clock - EventOnset));
+            }
+        }
+        bPendingEvent = false;
     }
 
 

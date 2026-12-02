@@ -560,6 +560,7 @@ namespace LDHUD
     // Typed parameters of approved content (CONTENT 12.5): prose comes from the display table, numbers only from the
     // immutable snapshot fields, formatted here without recomputing any battle formula.
     LOCKDOWN_API FString StatLine(const FLDDemoStatBonus& Stat);
+    // Empty for an op with no line of its own (its card's sentence states it); never an id or a placeholder.
     LOCKDOWN_API FString EffectLine(const FLDDemoEffectDefinition& Effect);
     LOCKDOWN_API FString TargetLine(const FLDDemoTargetDefinition& Target);
     // The momentum cost and cooldown line of an active's value set.
@@ -850,6 +851,9 @@ namespace LDHUD
     LOCKDOWN_API const FLDDemoAbilityDefinition* CraftedAbility(const FLDDemoContentDefinitions* Content,FName Active);
     // The build cards installed on Active in the own view, one definition id per copy, in serial order.
     LOCKDOWN_API TArray<FName> InstalledBuildCards(const FLDProgressionView& Progression,FName Active,const FLDDemoContentDefinitions* Content);
+    // The element each of InstalledBuildCards was installed with, in the same order (None for a card without a choice).
+    LOCKDOWN_API TArray<ELDDemoElement> InstalledBuildElements(const FLDProgressionView& Progression,FName Active,
+        const FLDDemoContentDefinitions* Content);
     // Whether Active sits in a slot of the own view set to 非攻击.
     LOCKDOWN_API bool IsNonAttack(const FLDProgressionView& Progression,FName Active);
     // A crafted skill's release terms for an owner at Level: the blank grown like its card text (G(L), rank 1), each card's
@@ -913,7 +917,8 @@ namespace LDHUD
         int64 BagHPP2=0;
         int64 TrapMs=0;
         double TrapRadiusCm=0.;
-        // Payload this view has no number for (a newer op): its generic effect line (LDHUD::EffectLine), never dropped.
+        // Payload this view has no number for: its generic effect line (LDHUD::EffectLine). An op with no line of its own is
+        // left out; the card's sentence states it.
         TArray<FString> Other;
     };
     // The generated description of a crafted skill: Delivery is its target line; Lines are at most four plain lines (the hit
@@ -935,13 +940,14 @@ namespace LDHUD
     };
     // bNonAttack: the slot is set to 非攻击 (CraftTerms); the target line says so and no damage line shows.
     LOCKDOWN_API FCraftDescription CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
-        const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack=false);
+        const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack=false,TConstArrayView<ELDDemoElement> Elements={});
     // A crafted skill's shown name: its delivery's name and its main build card's ("投掷·烈焰"); the main card is the one with
     // the most copies installed, ties to the lowest card native id; no build card leaves the delivery's name. Cards are
     // definition ids, one per copy (InstalledBuildCards); an empty list (another contender's skill) names the delivery only.
-    // A named recipe the cards complete (LDSkillCraft::MatchRecipe) names it instead. The one place a crafted skill is named.
+    // A named recipe the cards complete (LDSkillCraft::MatchRecipe, Elements: InstalledBuildElements) names it instead. The one
+    // place a crafted skill is named.
     LOCKDOWN_API FString CraftedName(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
-        TConstArrayView<FName> Cards);
+        TConstArrayView<FName> Cards,TConstArrayView<ELDDemoElement> Elements={});
     // The own cast's public look (LDCastLook::Compose) from the own build, as Combat publishes it to observers; empty for a
     // skill that is no crafted skill or whose terms do not compose.
     // A Q/W/E skill's icon composed from existing icons: the base (a named recipe's, else the delivery's or a fixed skill's
@@ -976,6 +982,21 @@ namespace LDHUD
     // A build card's clause line: the host terms its own effects provide and the ones it requires ("提供 伤害、区域 · 需要 元素");
     // empty for any other card or one with neither.
     LOCKDOWN_API FString CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card);
+    // The host terms a build card requires ("飞的"); empty for any other card or one that requires none.
+    LOCKDOWN_API FString CardNeeds(const FLDDemoContentDefinitions* Content,FName Card);
+    // A card sentence in runs for its face: an element's words in that element's ink and any element (元素, 反应) as Element,
+    // an effect's by its family (damage, control, guard, movement), what it reads or changes of yours (生命上限, 移速, 劲,
+    // 冷却, 范围, 更远, 刷新 …) as stats, the placed and flying things (书包, 陷阱, 飞行物 …) as things; a glossary keyword
+    // (LDTerms::CardKeywords) is flagged so the face can mark it as explained on hover. Plain runs fill the rest.
+    enum class ECardInk : uint8 { Plain, Fire, Water, Shock, Chill, Rot, Element, Damage, Control, Guard, Move, Stat, Thing };
+    struct FCardRun
+    {
+        FString Text;
+        ECardInk Ink=ECardInk::Plain;
+        bool bTerm=false;
+        bool bKeyword=false;
+    };
+    LOCKDOWN_API TArray<FCardRun> CardRuns(const FString& Text);
     struct FCraftSlotPreview
     {
         uint8 Slot=0;
@@ -1003,9 +1024,10 @@ namespace LDHUD
         // empty slots and the capacity are left out.
         LOCKDOWN_API TArray<FString> Lines() const;
     };
-    // Card: a definition id or a card key.
+    // Card: a definition id or a card key. Element: the element picked for a choose_element card; None checks the card's first
+    // legal element (the install rule refuses such a card without one).
     LOCKDOWN_API FCraftPreview CraftPreview(FName Card,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,
-        const FCardStats& Stats,const FSlotKeys& Keys);
+        const FCardStats& Stats,const FSlotKeys& Keys,ELDDemoElement Element=ELDDemoElement::None);
     // The element chip of a slot: the main element of its installed build cards (0 for none).
     LOCKDOWN_API uint8 SlotElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // Delivery picker (SetDelivery): the four deliveries a Q/W/E slot may hold, in the order 投掷, 方向, 锁定, 自身.

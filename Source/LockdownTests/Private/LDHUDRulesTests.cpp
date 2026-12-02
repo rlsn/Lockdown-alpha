@@ -784,7 +784,17 @@ bool FLDHUDContentParametersTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Daze;Daze.Opcode=uint8(ELDDemoEffectOp::Stun);Daze.DurationMs=1300;
     TestEqualSensitive(TEXT("Control duration is shown in seconds"),LDHUD::EffectLine(Daze),FString(LDTerms::Stun)+TEXT(" 1.3s"));
     FLDDemoEffectDefinition Unknown;Unknown.Opcode=200;
-    TestEqualSensitive(TEXT("An unknown effect is reported, never described"),LDHUD::EffectLine(Unknown),FString(TEXT("未知效果 #200")));
+    TestTrue(TEXT("An op with no line of its own shows no id or placeholder"),LDHUD::EffectLine(Unknown).IsEmpty());
+    const TArray<LDHUD::FCardRun> Runs=LDHUD::CardRuns(TEXT("留下一片冰面，书包被打破时减速。"));
+    TestTrue(TEXT("A card sentence splits into plain runs and inked terms, the longest word first"),Runs.Num()==7
+        &&Runs[0].Text==TEXT("留下一片")&&!Runs[0].bTerm
+        &&Runs[1].Text==TEXT("冰面")&&Runs[1].Ink==LDHUD::ECardInk::Chill&&Runs[1].bKeyword
+        &&Runs[3].Text==TEXT("书包")&&Runs[3].Ink==LDHUD::ECardInk::Thing&&!Runs[3].bKeyword
+        &&Runs[5].Text==TEXT("减速")&&Runs[5].Ink==LDHUD::ECardInk::Control&&Runs[5].bKeyword
+        &&Runs[6].Text==TEXT("。"));
+    const TArray<LDHUD::FCardRun> Scaled=LDHUD::CardRuns(TEXT("伤害随你的生命上限。"));
+    TestTrue(TEXT("Both what a card does and what it reads of yours are inked"),Scaled.Num()==4
+        &&Scaled[0].Ink==LDHUD::ECardInk::Damage&&Scaled[2].Text==TEXT("生命上限")&&Scaled[2].Ink==LDHUD::ECardInk::Stat);
     FLDDemoAbilityValues Cost;Cost.MomentumCostP2=4500;Cost.CooldownMs=6400;Cost.Effects.Add(Damage);
     TestEqualSensitive(TEXT("An active's cost line carries momentum and cooldown"),LDHUD::CostLine(Cost),FString(LDTerms::Momentum)+TEXT(" 45 · 冷却 6.4s"));
     FLDDemoContentDefinitions Content;FLDDemoAbilityDefinition Bolt;Bolt.Id=TEXT("hud_rules_fixture_bolt");
@@ -2439,7 +2449,7 @@ bool FLDHUDCastLookTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("No accent without a main element"),LDObservation::IsElementsByte(uint8(1<<4)));
     // Every effect operation with a world look adds exactly its module; the numbers-only ones add none.
     const struct {ELDDemoEffectOp Op;uint16 Module;} Modules[]={
-        {ELDDemoEffectOp::Swap,LDCastLook::Swap},{ELDDemoEffectOp::ReflectStance,LDCastLook::Reflect},{ELDDemoEffectOp::BagReflect,LDCastLook::Reflect},
+        {ELDDemoEffectOp::Swap,LDCastLook::Swap},{ELDDemoEffectOp::ReflectStance,LDCastLook::Reflect},
         {ELDDemoEffectOp::ChainBounce,LDCastLook::Bounce},{ELDDemoEffectOp::WallBounce,LDCastLook::Bounce},{ELDDemoEffectOp::ProjectileReturn,LDCastLook::Return},
         {ELDDemoEffectOp::ProjectilePierce,LDCastLook::Pierce},{ELDDemoEffectOp::Flight,LDCastLook::Pierce},{ELDDemoEffectOp::Dash,LDCastLook::Dash},
         {ELDDemoEffectOp::DashBack,LDCastLook::Dash},{ELDDemoEffectOp::SelfBuff,LDCastLook::Buff},{ELDDemoEffectOp::Cleanse,LDCastLook::Buff},

@@ -98,6 +98,9 @@ public:
     // AtServerSec on the authority clock: a fresh one flashes its cross and ring and bursts the element's particles once.
     // An old one, or the same reaction at the same authority time seen again, shows nothing.
     void SetReaction(uint8 Reaction, uint8 Element, float AgeSeconds, double AtServerSec);
+    // A body event without a hit (LDObservation::EBodyEvent: turned back by a stance, claimed by an attaching release), once
+    // per authority time, as a reaction.
+    void SetBodyEvent(uint8 Event, float AgeSeconds, double AtServerSec);
     void PlayAppear();
     // Plays the death clip, then sinks and shrinks away; markers and actions stop. IsFallen once it has vanished.
     void PlayFall();
@@ -198,6 +201,9 @@ private:
     double ReactionOnset = -1, ReactionAtServerSec = -1;
     uint8 ShownReaction = 0, PendingReactionElement = 0;
     bool bPendingReaction = false, bGhostWarmed = false;
+    double EventOnset = -1, EventAtServerSec = -1;
+    uint8 ShownEvent = 0;
+    bool bPendingEvent = false;
     uint8 Cue = 0;
     ELDObservedHitLook HitLook = ELDObservedHitLook::None;
     uint8 HitFlags = 0;

@@ -76,7 +76,7 @@ bool ULDChoicesPanel::CardOfferCommand(ELDBuildCommandKind Kind,const FGuid& Off
     Out.Kind=Kind;Out.OfferId=Shown->OfferId;Out.OfferRevision=Shown->OfferRevision;
     return true;
 }
-bool ULDChoicesPanel::PickCard(const FGuid& Offer,int32 Index,bool bInstall)
+bool ULDChoicesPanel::PickCard(const FGuid& Offer,int32 Index,bool bInstall,ELDDemoElement Element)
 {
     FLDBuildCommand Command;
     if(!CardOfferCommand(ELDBuildCommandKind::PickCard,Offer,Command)){return false;}
@@ -89,13 +89,14 @@ bool ULDChoicesPanel::PickCard(const FGuid& Offer,int32 Index,bool bInstall)
     if(bInstall&&LatestContent&&!LDHUD::WorkshopFull(Latest,LatestContent)
         &&LDProgression::DefaultCardTarget(*LatestContent,LDProgression::BuildFromView(*LatestContent,Latest),Id,Target))
     {
-        Command.bInstallIfPossible=true;Command.CardTarget=Target.Kind;Command.Element=Target.Element;
+        Command.bInstallIfPossible=true;Command.CardTarget=Target.Kind;
+        Command.Element=Element!=ELDDemoElement::None?Element:Target.Element;
         if(!Target.Active.IsNone()&&!FLDDefinitionWire::Encode(Target.Active,Command.TargetDefinition)){Tell(TEXT("没有提交：技能标识无效。"));return false;}
     }
     LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return Send(Command);
 }
-bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex)
+bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex,ELDDemoElement Element)
 {
     FLDBuildCommand Command;
     if(!CardOfferCommand(ELDBuildCommandKind::PickCard,Offer,Command)){return false;}
@@ -106,12 +107,12 @@ bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex)
     if(Active.IsNone()){Tell(TEXT("没有提交：这个技能槽还没有技能。"));return false;}
     if(LatestContent)
     {
-        const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,Latest,LatestContent,LDHUD::FCardStats(),SlotKeys);
+        const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,Latest,LatestContent,LDHUD::FCardStats(),SlotKeys,Element);
         const LDHUD::FCraftSlotPreview* Row=Preview.Slots.FindByPredicate([SlotIndex](const LDHUD::FCraftSlotPreview& Each){return Each.Slot==SlotIndex;});
         if(Preview.bBuild&&Row&&Row->Fit!=LDHUD::ECraftFit::Fits){Tell(TEXT("没有提交：")+Row->Reason);return false;}
     }
     if(!FLDDefinitionWire::Encode(Id,Command.Option)){Tell(TEXT("没有提交：这张牌的标识无效。"));return false;}
-    Command.bInstallIfPossible=true;Command.CardTarget=ELDCardTargetKind::Skill;
+    Command.bInstallIfPossible=true;Command.CardTarget=ELDCardTargetKind::Skill;Command.Element=Element;
     if(!FLDDefinitionWire::Encode(Active,Command.TargetDefinition)){Tell(TEXT("没有提交：技能标识无效。"));return false;}
     LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return Send(Command);

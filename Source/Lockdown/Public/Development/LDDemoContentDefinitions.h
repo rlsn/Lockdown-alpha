@@ -787,12 +787,15 @@ enum class ELDDemoTargetMode : uint8 { Self, Unit, DirectionProjectile, Directio
 
 // stat_scale: the caster stat a build card scales its host by (content order) and the term it grows.
 enum class ELDSkillScaleStat : uint8 { MaxHP, Resist, MoveSpeed, AD, AP, CritChance, CooldownHaste, AttackSpeed, Count };
-enum class ELDSkillScaleTerm : uint8 { Damage, Shield, CreationHP, ImpactDamage, Momentum, Area, Control, Knockback, Count };
+enum class ELDSkillScaleTerm : uint8 { Damage, Shield, ImpactDamage, Momentum, Area, Control, Knockback, FlightSpeed, KnockbackDistance, Crit,
+    Count };
 // The host terms a build card may require (content "requires", SKILL_CLAUSES order): damage, a push or pull, a hard control
 // (stun), a slow, an element, a zone, a bag, a trap, a creation (bag or trap), a flight, a shield, a move of the caster,
 // a burn (fire layers), a self gain (shield, heal or self buff) and an anchor (a bag, trap or zone left on the field).
+// Flies: the skill sends something flying, a flight of its own or a body it knocks (the three-noun rule 1).
 enum class ELDSkillClause : uint8 { Damage, Displace, HardControl, Slow, Element, Zone, Bag, Trap, Creation, Projectile, Shield,
-    SelfMove, Burn, SelfGain, Anchor, Count };
+    SelfMove, Burn, SelfGain, Anchor, Flies, Count };
+static_assert(uint8(ELDSkillClause::Count) <= 16, "skill clauses fit a uint16 mask");
 
 // When a triggered effect fires: cooldown_refund on a landed primary basic (BasicHit), triggered_shield on an ability hit
 // (AbilityHit) or when the holder took positive damage (Damaged).
@@ -901,6 +904,16 @@ struct FLDDemoStatBonus
     UPROPERTY() FLDDemoRational Cm;
 };
 
+// One stat's package of a self_buff by_stat: timed stats and a share by which heals and shields received grow meanwhile.
+USTRUCT()
+struct FLDDemoStatPackage
+{
+    GENERATED_BODY()
+
+    UPROPERTY() TArray<FLDDemoStatBonus> Stats;
+    UPROPERTY() int64 ReceiveBp = 0;
+};
+
 USTRUCT()
 struct FLDDemoTargetDefinition
 {
@@ -983,6 +996,9 @@ struct FLDDemoEffectDefinition
     // stat_scale: ELDSkillScaleStat and ELDSkillScaleTerm; the ratio is RatioBp.
     UPROPERTY() uint8 ScaleStat = 0;
     UPROPERTY() uint8 ScaleTerm = 0;
+    // self_buff by_stat: one package per point-bought stat in ELDMilestoneStat order (empty, or all five); the release
+    // gives the package of the stat its holder has the most points in (the earlier stat on a tie).
+    UPROPERTY() TArray<FLDDemoStatPackage> ByStat;
     // #198 F workshop field use (content.json key -> field): damage_ratio MultiplierBp (a damage multiplier of the target's
     // package), ratio RatioBp (a geometry/time multiplier or a share), cooldown_ratio SecondaryRatioBp, cost_ratio CostRatioBp,
     // angle AngleDegrees, range_cap and radius RadiusCm, distance DistanceCm, stun_duration/root_duration SecondaryDurationMs,
@@ -1144,10 +1160,13 @@ struct FLDDemoRecipeCard
     GENERATED_BODY()
 
     FLDDemoRecipeCard() = default;
-    FLDDemoRecipeCard(FName InCard, int32 InCopies) : Card(InCard), Copies(InCopies) {}
+    FLDDemoRecipeCard(FName InCard, int32 InCopies, ELDDemoElement InElement = ELDDemoElement::None)
+        : Card(InCard), Copies(InCopies), Element(InElement) {}
 
     UPROPERTY() FName Card;
     UPROPERTY() int32 Copies = 1;
+    // A card with element choices: the element its copies hold (None: any copy counts).
+    UPROPERTY() ELDDemoElement Element = ELDDemoElement::None;
 };
 
 // A recipe names a crafted skill that holds a signature combination of build cards (LDSkillCraft::MatchRecipe); its name

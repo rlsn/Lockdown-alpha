@@ -23,13 +23,12 @@ FString ULDComponentStorage::ComponentName(FName Component) const
 void ULDComponentStorage::Present(const FLDProgressionView* View,uint32 Match,LDProgression::EMatchStage Stage,ELDLifePhase LifePhase,
     const FLDDemoContentDefinitions* Content,bool bShown)
 {
-    // Another match's answers never reach this one: its request, move and chooser end with it.
-    if(Match!=LatestMatch){PendingRequest=0;Follow=FFollowUp();CloseChooser();SeenComponents.Reset();}
+    // Another match's answers never reach this one: its request and move end with it.
+    if(Match!=LatestMatch){PendingRequest=0;Follow=FFollowUp();SeenComponents.Reset();}
     LatestMatch=Match;
     Latest=View?*View:FLDProgressionView();
     Gate=LDHUD::BuildGate(Stage,LifePhase);
     LatestContent=Content;
-    if(!bShown||!Latest.bValid){CloseChooser();}
     LatestModel=LDHUD::CardStorage(Latest,Content,&SeenComponents);
     {
         // A newly received card plays its cue; a new match only takes its first view as the baseline.
@@ -70,12 +69,6 @@ void ULDComponentStorage::MarkSeen(FName Component)
     SeenComponents.Add(Component);
     LatestModel=LDHUD::CardStorage(Latest,LatestContent,&SeenComponents);
 }
-bool ULDComponentStorage::CancelInteraction()
-{
-    const bool bHad=Chooser.bOpen;
-    CloseChooser();
-    return bHad;
-}
 FString ULDComponentStorage::PlaceName(LDHUD::EStorageColumn Column,FName Host) const
 {
     if(!Host.IsNone()){return ComponentName(Host);}
@@ -108,7 +101,7 @@ bool ULDComponentStorage::GiveUp(ELDBuildCommandKind Kind,const TArray<FName>& C
     }
     return Send(Command);
 }
-bool ULDComponentStorage::DropOn(FName Component,LDHUD::EStorageColumn Column,FName Host)
+bool ULDComponentStorage::DropOn(FName Component,LDHUD::EStorageColumn Column,FName Host,ELDDemoElement Element)
 {
     const FLDCardInstanceView* Owned=LDHUD::FindCard(Latest,Component);
     if(!Owned){return false;}
@@ -150,25 +143,14 @@ bool ULDComponentStorage::DropOn(FName Component,LDHUD::EStorageColumn Column,FN
             +(Why.IsEmpty()?FString():TEXT("：")+Why));}
         return false;
     }
-    // Y25 asks for its element, unless there is only one.
-    if(Drop->Elements.Num()>1){OpenChooser(Component,*Drop);return true;}
-    return Commit(Component,*Drop,Drop->Elements.Num()==1?Drop->Elements[0]:ELDDemoElement::None);
-}
-void ULDComponentStorage::OpenChooser(FName Component,const LDHUD::FCardDrop& Drop)
-{
-    Chooser.bOpen=true;Chooser.Component=Component;Chooser.Drop=Drop;
-}
-void ULDComponentStorage::CloseChooser()
-{
-    Chooser=FChooser();
-}
-bool ULDComponentStorage::ChooseOption(int32 Index)
-{
-    if(!Chooser.bOpen){return false;}
-    const FName Component=Chooser.Component;const LDHUD::FCardDrop Drop=Chooser.Drop;
-    if(!Drop.Elements.IsValidIndex(Index)){return false;}
-    CloseChooser();
-    return Commit(Component,Drop,Drop.Elements[Index]);
+    // A card that offers elements goes in with one of them (the build page asks first); a single choice needs no asking.
+    if(Drop->Elements.Num()==1&&Element==ELDDemoElement::None){Element=Drop->Elements[0];}
+    if(Drop->Elements.IsEmpty()?Element!=ELDDemoElement::None:!Drop->Elements.Contains(Element))
+    {
+        if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：先选一种元素。"));}
+        return false;
+    }
+    return Commit(Component,*Drop,Element);
 }
 bool ULDComponentStorage::Commit(FName Component,const LDHUD::FCardDrop& Drop,ELDDemoElement Element)
 {

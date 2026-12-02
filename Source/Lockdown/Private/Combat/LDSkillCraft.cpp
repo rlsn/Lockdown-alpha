@@ -124,18 +124,18 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Swap: case ELDDemoEffectOp::Cleanse:
     case ELDDemoEffectOp::HpDamage:
     case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
-    case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::BagReflect: case ELDDemoEffectOp::DisplaceResist:
-    case ELDDemoEffectOp::ZoneSteady: case ELDDemoEffectOp::Bleed: case ELDDemoEffectOp::ControlGuard:
+    case ELDDemoEffectOp::ProjectileCarry: case ELDDemoEffectOp::ReflectStance: case ELDDemoEffectOp::DisplaceResist:
+    case ELDDemoEffectOp::HomeTurf: case ELDDemoEffectOp::Bleed: case ELDDemoEffectOp::ControlGuard:
     case ELDDemoEffectOp::AllIn: case ELDDemoEffectOp::SlideOn: case ELDDemoEffectOp::LockBreak:
     case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
     case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
     case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
-    case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide: case ELDDemoEffectOp::ZoneFollow:
+    case ELDDemoEffectOp::Tape:
     case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
-    case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
+    case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundMark:
     case ELDDemoEffectOp::Charge:
     case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
-    case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+    case ELDDemoEffectOp::ShareYield:
     case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
         return true;
     default:
@@ -168,28 +168,23 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
     // to pass through.
     case ELDDemoEffectOp::ChainBounce:
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
-    // A flight's shape, its return and its wall bounces need a flight.
-    case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileReturn:
-    case ELDDemoEffectOp::WallBounce:
+    // A flight's shape and carry need a flight. Its pierce, return and wall bounces also carry a body the skill knocks (rule 1:
+    // the card requires the flies term, so the host has one or the other).
+    case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileCarry:
         return Mode==ELDDemoTargetMode::DirectionProjectile;
-    // A reflecting or sliding bag stands where a bag does.
-    case ELDDemoEffectOp::BagReflect: case ELDDemoEffectOp::BagSlide:
-        return Mode!=ELDDemoTargetMode::Unit;
+    case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
+        return true;
     // A tether ties the one body a unit or a flight strikes first; a fan splits a flight.
     case ELDDemoEffectOp::Tether:
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
     case ELDDemoEffectOp::ProjectileFan:
         return Mode==ELDDemoTargetMode::DirectionProjectile;
-    // A fan blows from a placed or carried zone; a tape and a leap need the ground point; a following zone needs its caster.
+    // A fan blows from a placed or carried zone; a tape and a leap need the ground point.
     case ELDDemoEffectOp::ZonePush:
         return Mode==ELDDemoTargetMode::GroundPoint || Mode==ELDDemoTargetMode::Self;
     case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::Leap:
         return Mode==ELDDemoTargetMode::GroundPoint;
-    case ELDDemoEffectOp::ZoneFollow:
-        return Mode==ELDDemoTargetMode::Self;
-    // A returning flight's yields need a flight; a creation's burst and link stand where creations do.
-    case ELDDemoEffectOp::ReturnYield:
-        return Mode==ELDDemoTargetMode::DirectionProjectile;
+    // A creation's burst and link stand where creations do.
     case ELDDemoEffectOp::CreationBurst: case ELDDemoEffectOp::LinkLine:
         return Mode!=ELDDemoTargetMode::Unit;
     // A swap trades places with the one body a unit or a flight strikes first; an area has no single body.
@@ -262,7 +257,10 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
         case ELDDemoEffectOp::Wet: case ELDDemoEffectOp::Electrify: case ELDDemoEffectOp::Chill:
         case ELDDemoEffectOp::Rot: case ELDDemoEffectOp::ZoneWet:
             Out|=Bit(ELDSkillClause::Element); break;
-        case ELDDemoEffectOp::Zone: Out|=Bit(ELDSkillClause::Zone)|Bit(ELDSkillClause::Anchor); break;
+        case ELDDemoEffectOp::Zone: Out|=Bit(ELDSkillClause::Zone)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
+        // A tape and a link_line stake are creations too (creation_burst when they end); a stake is a bag to blink back to.
+        case ELDDemoEffectOp::Tape: Out|=Bit(ELDSkillClause::Creation); break;
+        case ELDDemoEffectOp::LinkLine: Out|=Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
         case ELDDemoEffectOp::Bag: Out|=Bit(ELDSkillClause::Bag)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
         case ELDDemoEffectOp::ContactTrap:
             Out|=Bit(ELDSkillClause::Trap)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor); break;
@@ -272,6 +270,10 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
         default: break;
         }
     }
+    // A flight of its own or a body it knocks: both fly (rule 1).
+    if (Out & (Bit(ELDSkillClause::Projectile)|Bit(ELDSkillClause::Displace))) { Out|=Bit(ELDSkillClause::Flies); }
+    // Somewhere to go back to (blink_back): what the release leaves, or what it sends flying.
+    if (Out & Bit(ELDSkillClause::Flies)) { Out|=Bit(ELDSkillClause::Anchor); }
     return Out;
 }
 
@@ -378,6 +380,15 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
                 Stat.Amount=Grow(Stat.Amount,Terms.BuffBp);
                 GrowCm(Stat.Cm,Terms.BuffBp);
             }
+            for (FLDDemoStatPackage& Package : Effect.ByStat)
+            {
+                Package.ReceiveBp=Grow(Package.ReceiveBp,Terms.BuffBp);
+                for (FLDDemoStatBonus& Stat : Package.Stats)
+                {
+                    Stat.Amount=Grow(Stat.Amount,Terms.BuffBp);
+                    GrowCm(Stat.Cm,Terms.BuffBp);
+                }
+            }
             break;
         default: break;
         }
@@ -447,7 +458,7 @@ int64 LDSkillCraft::RefundRoom(int64 CapP2, int64 RefundedP2, int64 AmountP2)
 }
 
 const FLDDemoRecipeDefinition* LDSkillCraft::MatchRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
-    ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed)
+    ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed, TConstArrayView<ELDDemoElement> Elements)
 {
     const FLDDemoRecipeDefinition* Best=nullptr;
     int32 BestCopies=0;
@@ -459,7 +470,11 @@ const FLDDemoRecipeDefinition* LDSkillCraft::MatchRecipe(TConstArrayView<FLDDemo
         for (const FLDDemoRecipeCard& Card : Recipe.Cards)
         {
             int32 Held=0;
-            for (const FName& Id : Installed) { Held+=Id==Card.Card ? 1 : 0; }
+            for (int32 Index=0; Index<Installed.Num(); ++Index)
+            {
+                const ELDDemoElement Chosen=Elements.IsValidIndex(Index) ? Elements[Index] : ELDDemoElement::None;
+                Held+=Installed[Index]==Card.Card && (Card.Element==ELDDemoElement::None || Card.Element==Chosen) ? 1 : 0;
+            }
             bHeld&=Held>=Card.Copies;
             Copies+=Card.Copies;
         }
@@ -608,6 +623,25 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             }
             continue;
         }
+        if (Op==ELDDemoEffectOp::GroundMark)
+        {
+            // One row per chosen element: copies holding the same element add that ground's life once each (Count).
+            if (FLDDemoEffectDefinition* Same=Values.Effects.FindByPredicate([&Effect](const FLDDemoEffectDefinition& Row)
+                { return Row.GetOp()==ELDDemoEffectOp::GroundMark && Row.Element==Effect.Element; }))
+            {
+                if (!AddCount(Same->Count,1))
+                {
+                    Error=TEXT("A build card's ground overflows its host.");
+                    return false;
+                }
+            }
+            else
+            {
+                FLDDemoEffectDefinition& Row=Values.Effects.Add_GetRef(Effect);
+                Row.Count=1;
+            }
+            continue;
+        }
         bool bAdded=false;
         // A zone row joins its own card's ground layer.
         const bool bZone=IsZoneOp(Op);
@@ -682,7 +716,23 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 if (!Held) { Into.Stats.Add(Stat); }
                 else if (!AddInto(Held->Amount,Stat.Amount) || (Stat.Cm.Denominator>0 && !AddCm(Held->Cm,Stat.Cm))) { bFits=false; }
             }
-            if (Effect.Stats.IsEmpty()) { bFits=bFits && AddInto(Into.SecondaryDurationMs,Effect.DurationMs); }
+            // Per-stat packages add per stat and per bonus (上头 twice is the same choice, twice as strong).
+            if (Into.ByStat.IsEmpty()) { Into.ByStat=Effect.ByStat; }
+            else if (!Effect.ByStat.IsEmpty())
+            {
+                for (int32 Index=0;Index<Into.ByStat.Num() && Index<Effect.ByStat.Num();++Index)
+                {
+                    FLDDemoStatPackage& Held=Into.ByStat[Index];
+                    bFits=bFits && AddInto(Held.ReceiveBp,Effect.ByStat[Index].ReceiveBp);
+                    for (const FLDDemoStatBonus& Stat : Effect.ByStat[Index].Stats)
+                    {
+                        FLDDemoStatBonus* Same=Held.Stats.FindByPredicate([&Stat](const FLDDemoStatBonus& Row) { return Row.Stat==Stat.Stat; });
+                        if (!Same) { Held.Stats.Add(Stat); }
+                        else if (!AddInto(Same->Amount,Stat.Amount) || (Stat.Cm.Denominator>0 && !AddCm(Same->Cm,Stat.Cm))) { bFits=false; }
+                    }
+                }
+            }
+            if (Effect.Stats.IsEmpty() && Effect.ByStat.IsEmpty()) { bFits=bFits && AddInto(Into.SecondaryDurationMs,Effect.DurationMs); }
             else { Into.ExtraDurationMs=FMath::Max(Into.ExtraDurationMs,Effect.DurationMs); }
             Into.DurationMs=FMath::Max(Into.SecondaryDurationMs,Into.ExtraDurationMs);
             break;
@@ -768,15 +818,15 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         case ELDDemoEffectOp::LockBreak:
             Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
             break;
-        case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::ZoneFollow:
+        case ELDDemoEffectOp::ImpactMagic:
         case ELDDemoEffectOp::TallyDouble: case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer:
         case ELDDemoEffectOp::PushRebound: case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan:
-        case ELDDemoEffectOp::ZonePush: case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide:
+        case ELDDemoEffectOp::ZonePush: case ELDDemoEffectOp::Tape:
         case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
-        case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
+        case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp:
         case ELDDemoEffectOp::Charge:
         case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
-        case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+        case ELDDemoEffectOp::ShareYield:
         case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
             // The first copy is the card's own row; further copies merge by the op's stacking rule.
             if (bAdded)
@@ -815,9 +865,6 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 // Copies lengthen the tape.
                 bFits=AddCm(Into.DistanceCm,Effect.DistanceCm);
                 break;
-            case ELDDemoEffectOp::BagSlide:
-                bFits=AddCm(Into.DistanceCm,Effect.DistanceCm) && MaxCm(Into.ExtraDistanceCm,Effect.ExtraDistanceCm);
-                break;
             case ELDDemoEffectOp::Demolish:
                 // Copies add their extra multiplier.
                 bFits=AddInto(Into.MultiplierBp,Effect.MultiplierBp-10000);
@@ -836,9 +883,6 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             case ELDDemoEffectOp::ImpactMagic:
                 bFits=AddInto(Into.APRatioBp,Effect.APRatioBp);
                 break;
-            case ELDDemoEffectOp::GroundIce:
-                bFits=AddInto(Into.DurationMs,Effect.DurationMs) && MaxCm(Into.RadiusCm,Effect.RadiusCm);
-                break;
             case ELDDemoEffectOp::Leap: case ELDDemoEffectOp::Tether:
                 Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
                 break;
@@ -846,8 +890,8 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 // Copies add their shards.
                 bFits=AddCount(Into.Count,Effect.Count);
                 break;
-            case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield:
-            case ELDDemoEffectOp::HomeYield: case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab:
+            case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ShareYield:
+            case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab:
                 // Copies add their share (the cap of a stored burst too).
                 bFits=AddInto(Into.RatioBp,Effect.RatioBp) && AddInto(Into.MultiplierBp,Effect.MultiplierBp)
                     && AddInto(Into.SecondaryRatioBp,Effect.SecondaryRatioBp);
@@ -856,7 +900,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 bFits=AddInto(Into.DurationMs,Effect.DurationMs);
                 break;
             default:
-                // dual_damage, zone_follow, zone_attach, charge (its exclusive key keeps it to one copy): present once.
+                // dual_damage, zone_attach, charge (its exclusive key keeps it to one copy): present once.
                 break;
             }
             break;
@@ -873,9 +917,9 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             Into.RatioBp=bAdded ? Effect.RatioBp : FMath::Min(Into.RatioBp,Effect.RatioBp);
             bFits=AddInto(Into.DurationMs,Effect.DurationMs);
             break;
-        case ELDDemoEffectOp::ZoneSteady:
-            // Copies multiply what is kept (the release floors the product, ALDCombatDirector::DisplacementKeepBp).
-            Into.RatioBp=bAdded ? Effect.RatioBp : FMath::Max<int64>(1,Into.RatioBp*Effect.RatioBp/10000);
+        case ELDDemoEffectOp::HomeTurf:
+            // Copies add their growth.
+            bFits=AddInto(Into.RatioBp,Effect.RatioBp);
             break;
         default:
             // wet, electrify, chill, zone_wet, dispel_slow, cleanse, swap: present once.
@@ -917,11 +961,14 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
         Grown.Reserve(Card->Effects.Num());
         for (const FLDDemoEffectDefinition& Authored : Card->Effects)
         {
-            if (Factor<=0 || !LDSkillGrowth::GrowEffect(Authored,Factor,Grown.AddDefaulted_GetRef()))
+            FLDDemoEffectDefinition& Each=Grown.AddDefaulted_GetRef();
+            if (Factor<=0 || !LDSkillGrowth::GrowEffect(Authored,Factor,Each))
             {
                 Error=FString::Printf(TEXT("Installed card %s does not grow for level %u."),*Term.CardId.ToString(),uint32(Term.Level));
                 return false;
             }
+            // ground_mark leaves the element this copy was installed with.
+            if (Each.GetOp()==ELDDemoEffectOp::GroundMark) { Each.Element=Term.Element; }
         }
         if (!AddCopy(Mode,Grown,Values,WindupMs,Error,Card->NativeId))
         {

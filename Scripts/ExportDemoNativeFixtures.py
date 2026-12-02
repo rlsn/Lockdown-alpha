@@ -144,6 +144,8 @@ TRIGGERS = ("None", "BasicHit", "AbilityHit", "Damaged", "DashComplete", "Attack
 ELEMENTS = ("none", "fire", "water", "electric", "chill", "rot", "gust")
 CARD_FORMS = ("", "skill", "dash", "body", "medal", "build")
 CARD_TYPES = ("trigger", "modify", "convert", "grow", "element")
+# ELDMilestoneStat order: a self_buff's by_stat packages.
+MILESTONE_STATS = ("stat_physique", "stat_thick_skin", "stat_strength", "stat_brains", "stat_agility")
 
 
 def effect(value):
@@ -158,7 +160,12 @@ def effect(value):
         "LimitP2": 0, "Element": 0, "AngleDegrees": rational(), "CostRatioBp": 0,
         "ExtraDurationMs": 0, "ExtraDistanceCm": rational(),
         "bCenterOnly": False, "bReverse": False, "bAsDash": False, "bAlwaysCrit": False, "DeliveryMask": 0, "ScaleStat": 0, "ScaleTerm": 0,
+        "ByStat": [],
     }
+    if "by_stat" in value:
+        result["ByStat"] = [{"Stats": stats(value["by_stat"][stat].get("stats", {})),
+                             "ReceiveBp": scalar(value["by_stat"][stat]["receive"]) if "receive" in value["by_stat"][stat] else 0}
+                            for stat in MILESTONE_STATS]
     for source, dest in (
         ("base", "BaseP2"), ("ad_ratio", "ADRatioBp"), ("ap_ratio", "APRatioBp"), ("max_hp_ratio", "MaxHPRatioBp"),
         ("resist_ratio", "ResistRatioBp"), ("monster_multiplier", "CostRatioBp"),
@@ -230,8 +237,6 @@ def card_terms(value, result):
     elif op == "overcap_extra_hit":
         result["ExtraDistanceCm"] = rational(value["threshold"])
         result["StepRate"] = rational(value["step"])
-    elif op == "element_duration":
-        result["MultiplierBp"] = scalar(value["multiplier"])
     elif op == "delivery_amp":
         result["DeliveryMask"] = 255 if value["delivery"] == "any" else 1 << TARGETS.index(value["delivery"])
         for source, dest in (("area_ratio", "RatioBp"), ("range_ratio", "SecondaryRatioBp"), ("speed_ratio", "MultiplierBp"),
@@ -243,7 +248,8 @@ def card_terms(value, result):
             result[dest] = scalar(value[source]) if source in value else 0
     elif op == "stat_scale":
         result["ScaleStat"] = ["MaxHP", "Resist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste", "AttackSpeed"].index(value["stat"])
-        result["ScaleTerm"] = ["damage", "shield", "creation_hp", "impact_damage", "momentum", "area", "control", "knockback"].index(value["term"])
+        result["ScaleTerm"] = ["damage", "shield", "impact_damage", "momentum", "area", "control", "knockback",
+                                "flight_speed", "knockback_distance", "crit"].index(value["term"])
     elif op == "craft_cost":
         result["DelayMs"] = scalar(value["windup"]) if "windup" in value else 0
         result["RatioBp"] = scalar(value["hp"]) if "hp" in value else 0
@@ -312,10 +318,6 @@ def card_terms(value, result):
                 result[dest] = scalar(value[source])
     elif op == "all_in":
         result["MultiplierBp"] = scalar(value["max_ratio"])
-    elif op == "control_rebound":
-        result["DurationMs"] = scalar(value["window"])
-        result["IntervalMs"] = scalar(value["cooldown"])
-        result["AmountMs"] = 0
     elif op == "push_crash":
         result["DurationMs"] = scalar(value["body_stun"])
         result["SecondaryDurationMs"] = scalar(value["wall_stun"])
@@ -331,8 +333,6 @@ def card_terms(value, result):
         result["RatioBp"] = scalar(value["slow"])
         result["SecondaryRatioBp"] = 0
         result["ExtraDurationMs"] = scalar(value["slow_duration"])
-    elif op == "bag_slide":
-        result["ExtraDistanceCm"] = rational(value["push"])
     elif op == "shield_store":
         result["MultiplierBp"] = scalar(value["cap"])
     elif op == "share_yield":
@@ -345,6 +345,8 @@ def card_terms(value, result):
     elif op == "escort_bag":
         result["BaseP2"] = scalar(value["hp"])
         result["DistanceCm"] = rational(value["offset"])
+    elif op == "link_line":
+        result["BaseP2"] = scalar(value["hp"])
     elif op == "lock_break":
         result["DurationMs"] = scalar(value["unlockable"])
     elif op == "flop":
@@ -774,7 +776,8 @@ def expected_projection(compilation):
         "Recipes": [{
             "Id": row["id"], "bAnyDelivery": row["delivery"] == "any",
             "Delivery": 0 if row["delivery"] == "any" else TARGETS.index(row["delivery"]),
-            "Cards": [{"Card": entry["card"], "Copies": entry["copies"]} for entry in row["cards"]],
+            "Cards": [{"Card": entry["card"], "Copies": entry["copies"],
+                       "Element": ELEMENTS.index(entry["element"]) if "element" in entry else 0} for entry in row["cards"]],
         } for row in data["recipes"]],
         "Monsters": [], "Camps": [{"AnchorId": row["anchor_id"], "MonsterId": row["monster_id"]} for row in data["camps"]["placements"]],
         "Progression": {dest: data["progression"][source] for source, dest in (

@@ -303,12 +303,12 @@ public:
         // An option dragged onto the W row.
         FShot& Drag=Plan.AddDefaulted_GetRef();Drag.Name=TEXT("Page_Rest_Drag_1920x1080_100.png");
         Drag.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ExpandBatch(W.View().Batches.Num()-1,false);W.PinDrag(0,0,2);};
-        // The W skill's detail (a click on its block) with one delivery hovered.
+        // The W skill's detail (a click on its block) with its delivery tree open and one delivery hovered.
         FShot& Detail=Plan.AddDefaulted_GetRef();Detail.Name=TEXT("Page_Rest_Detail_1920x1080_100.png");
         Detail.Setup=[](ALDPlayerController&,ULDWorkshop& W)
         {
             W.PinDrag(INDEX_NONE,INDEX_NONE,INDEX_NONE);
-            W.ProbeClick(EHit::Row,2,INDEX_NONE);W.PinHover(EHit::Delivery,2,1);
+            W.ProbeClick(EHit::Row,2,INDEX_NONE);W.ProbeClick(EHit::Deliveries,2,INDEX_NONE);W.PinHover(EHit::Choice,2,1);
         };
         // The shop tab with an item hovered.
         FShot& Shop=Plan.AddDefaulted_GetRef();Shop.Name=TEXT("Page_Rest_Shop_1920x1080_100.png");

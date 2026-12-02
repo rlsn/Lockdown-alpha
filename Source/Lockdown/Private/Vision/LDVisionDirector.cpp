@@ -99,7 +99,8 @@ bool SameObservedPresentation(const FLDObservedUnitView& A, const FLDObservedUni
         && A.ActionCue == B.ActionCue && A.ActionAbility == B.ActionAbility && A.ActionCast == B.ActionCast
         && A.HitLook == B.HitLook && A.HitFlags == B.HitFlags
         && (A.RecentHitAgePlusOneMs != 0) == (B.RecentHitAgePlusOneMs != 0) && A.RecentReaction == B.RecentReaction
-        && A.RecentHitId == B.RecentHitId && A.CueFlags == B.CueFlags
+        && A.RecentHitId == B.RecentHitId && A.CueFlags == B.CueFlags && A.EventCue == B.EventCue
+        && (A.EventCueAgePlusOneMs != 0) == (B.EventCueAgePlusOneMs != 0)
         && A.ContenderId == B.ContenderId && A.CreatureId == B.CreatureId && A.Level == B.Level
         && A.MilestoneTopMask == B.MilestoneTopMask
         && A.Health.CurrentP2 == B.Health.CurrentP2 && A.Health.MaxP2 == B.Health.MaxP2 && A.ShieldBar == B.ShieldBar
@@ -1137,6 +1138,9 @@ bool FLDObserverLedger::SampleProjectiles(const TArray<const FLDObservedProjecti
         View.bOwn=ObserverEntity.IsValid()&&Fact->SourceEntity==ObserverEntity;
         View.WarningRemainingMs = Fact->WarningRemainingMs;
         View.Elements = Fact->Elements;
+        View.Cue = Fact->Cue;
+        View.CueAgePlusOneMs = Fact->Cue != 0 ? Fact->CueAgePlusOneMs : 0;
+        View.CueFromCm = Fact->Cue != 0 ? Fact->CueFromCm : FVector::ZeroVector;
         if (!LDObservation::ValidateProjectile(View, Error)) { return false; }
     }
     for (int32 Index = 0; Index < ProjectileBindings.Num();)
@@ -1594,6 +1598,10 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
         Unit.RecentReactionAgePlusOneMs = bReaction ? uint16(NowMs - Facts.LastReactionAtMs + 1) : 0;
         Unit.RecentReactionElement = bReaction ? Facts.LastReactionElement : 0;
         Unit.CueFlags = Facts.CueFlags;
+        const bool bEvent = Facts.EventCue != 0 && Facts.EventCueAtMs > 0 && Facts.EventCueAtMs <= NowMs
+            && NowMs - Facts.EventCueAtMs < LDObservation::RecentHitWindowMs;
+        Unit.EventCue = bEvent ? Facts.EventCue : 0;
+        Unit.EventCueAgePlusOneMs = bEvent ? uint16(NowMs - Facts.EventCueAtMs + 1) : 0;
         Unit.ActionCueAgeMs = Facts.ActionCue == ELDObservedActionCue::None ? 0 : uint16(FMath::Min<int64>(NowMs - Facts.ActionCueAtMs, MAX_uint16));
         if (Facts.ActionCue != ELDObservedActionCue::None)
         {

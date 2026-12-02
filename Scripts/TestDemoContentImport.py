@@ -970,6 +970,8 @@ class DemoContentImport(unittest.TestCase):
                 self.add_craft_rows(data)
                 row = next(row for row in data["cards"] if row["id"] == "build_blaze")
                 row["effects"] = deepcopy(effects)
+                if {effect["op"] for effect in effects} & {"projectile_return", "wall_bounce", "projectile_flight_amp", "projectile_pierce"}:
+                    row["requires"] = ["flies"]
                 next(row for row in data["display"] if row["id"] == "build_blaze")["description_text"] = "TEST ONLY 合成说明"
             return change
 
@@ -994,7 +996,7 @@ class DemoContentImport(unittest.TestCase):
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
                          [1, 291])
         self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"DirectionProjectile"})
-        # Flight shape, return and wall bounces ride a flight; resistance and reflection ride any face.
+        # Flight shape rides a flight (return and wall bounces also carry a knocked body); resistance and reflection ride any face.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
         self.edit(build([damage, {"op": "flight", "speed_ratio": r(0.35), "radius_ratio": r(2.2)}, {"op": "projectile_return"},
                          {"op": "wall_bounce", "count": 2}, {"op": "displace_resist", "ratio": r(0.4), "duration": sec(3)},
@@ -1028,9 +1030,9 @@ class DemoContentImport(unittest.TestCase):
         self.edit(build([damage, {"op": "push_rebound", "ratio": r(0.6), "count": 1},
                          {"op": "demolish", "ratio": r(4)}, {"op": "flop", "duration": sec(1), "momentum": {"unit": "momentum", "value": 15},
                                                              "stun": sec(0.6), "reach": cm(600)},
-                         {"op": "low_hp_amp", "ratio": r(0.06)}, {"op": "ground_ice", "radius": cm(200), "duration": sec(4)}]))
+                         {"op": "low_hp_amp", "ratio": r(0.06)}]))
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
-                         [1, 311, 318, 321, 322, 323])
+                         [1, 311, 318, 321, 322])
         # A timed self buff may carry stats; host terms and an exclusive key on a build card.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
 
@@ -1055,7 +1057,6 @@ class DemoContentImport(unittest.TestCase):
             ([{"op": "hp_damage", "limit": {"unit": "points", "value": 100}}], "IneffectiveEffect"),
             ([{"op": "hit_refund", "ratio": r(1)}], "NumericDomain"),
             ([{"op": "flight", "speed_ratio": r(1)}], "NumericDomain"),
-            ([{"op": "zone_steady", "ratio": r(1)}], "NumericDomain"),
             ([{"op": "all_in", "max_ratio": r(1)}], "NumericDomain"),
             ([{"op": "demolish", "ratio": r(1)}], "NumericDomain"),
             ([{"op": "push_transfer", "ratio": r(1.5)}], "SchemaVariant"),

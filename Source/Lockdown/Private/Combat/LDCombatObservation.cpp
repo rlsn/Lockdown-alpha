@@ -41,6 +41,42 @@ namespace
         }
         return Packed;
     }
+    // A bag's or a trap's blast stays a public record this long.
+    constexpr int64 CreationBurstMs=400;
+}
+
+void ALDCombatDirector::CueCreation(const FGuid& Key, uint8 Cue, const FVector& FromCm, int64 NowMs)
+{
+    if (!Key.IsValid() || Cue==0 || Cue>LDObservation::MaxCreationCue) { return; }
+    // A move that keeps going (a fan's blow, a tether's tug) restarts its cue only once the last one has shown.
+    if (const FLDCombatCreationCue* Live=CreationCues.Find(Key); Live && Live->Cue==Cue && Cue==LDObservation::CueMoved
+        && NowMs-Live->AtMs<LDObservation::RecentHitWindowMs) { return; }
+    CreationCues.Add(Key,{Cue,NowMs,FromCm});
+    // Forget cues past their window (the map stays as small as the creations that just changed).
+    for (auto It=CreationCues.CreateIterator(); It; ++It)
+    { if (NowMs-It.Value().AtMs>=LDObservation::RecentHitWindowMs) { It.RemoveCurrent(); } }
+}
+
+void ALDCombatDirector::CueBody(FLDBodyCombatState& Body, uint8 Event, int64 NowMs)
+{
+    if (Event==0 || Event>LDObservation::MaxBodyEvent || Body.bPendingDeath) { return; }
+    Body.Cues.LastEventCue=Event;
+    Body.Cues.LastEventCueAtMs=NowMs;
+    MarkViewChanged(Body.Victim.EntityId);
+}
+
+void ALDCombatDirector::BurstCreation(const FGuid& CreationKey, const FLDCombatHit& Payload, const FVector& At, double RadiusCm, int64 NowMs)
+{
+    FLDCombatShardBurst& Burst=ShardBursts.AddDefaulted_GetRef();
+    Burst.Id=FGuid::NewGuid();
+    if (const FLDCombatCreationCue* Last=CreationCues.Find(CreationKey); Last && NowMs-Last->AtMs<LDObservation::RecentHitWindowMs)
+    { CreationCues.Add(Burst.Id,*Last); }
+    Burst.OwnerEntity=Payload.SourceEntity;
+    Burst.FootCm=At;
+    Burst.RadiusCm=RadiusCm;
+    Burst.ExpiresAtMs=NowMs+CreationBurstMs;
+    Burst.bCreation=true;
+    Burst.Elements=ElementsOfHit(Payload);
 }
 
 FLDCombatCueFacts ALDCombatDirector::CueFactsOf(const FLDBodyCombatState& Body)
@@ -80,6 +116,8 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
     InOut.LastReactionAtMs=0;
     InOut.LastReactionElement=0;
     InOut.CueFlags=0;
+    InOut.EventCue=0;
+    InOut.EventCueAtMs=0;
     const FLDBodyCombatState* State=StateFor(&Body);
     if (!State || State->bPendingDeath) { return true; }
     const LDCombatCues::FCue Cue=LDCombatCues::Select(CueFactsOf(*State),NowMs);
@@ -175,6 +213,12 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
         InOut.LastReaction=State->Cues.LastReaction;
         InOut.LastReactionAtMs=State->Cues.LastReactionAtMs;
         InOut.LastReactionElement=State->Cues.LastReactionElement;
+    }
+    if (State->Cues.LastEventCue!=0 && State->Cues.LastEventCueAtMs>0 && NowMs>=State->Cues.LastEventCueAtMs
+        && NowMs-State->Cues.LastEventCueAtMs<LDObservation::RecentHitWindowMs)
+    {
+        InOut.EventCue=State->Cues.LastEventCue;
+        InOut.EventCueAtMs=State->Cues.LastEventCueAtMs;
     }
     return true;
 }
@@ -405,7 +449,7 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
     TArray<FLDCombatLinkSegment> Links;
     LinkSegments(Links);
     for (const FLDCombatLinkSegment& Link : Links) { AddLine(Link.Key,Link.Owner.Victim.EntityId,Link.A,Link.B); }
-    // Shield shard bursts.
+    // Shield shard bursts, and bags and traps going off.
     for (const FLDCombatShardBurst& Burst : ShardBursts)
     {
         if (Burst.ExpiresAtMs<=NowMs) { continue; }
@@ -414,8 +458,18 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.SourceEntity=Burst.OwnerEntity;
         Fact.PositionCm=Burst.FootCm;
         Fact.Heading=FVector2D(1,0);
-        Fact.Look=ELDObservedProjectileLook::ShardBurst;
+        Fact.Look=Burst.bCreation ? ELDObservedProjectileLook::CreationBurst : ELDObservedProjectileLook::ShardBurst;
         Fact.RadiusCm=float(FMath::Max(Burst.RadiusCm,80.));
+        Fact.Elements=Burst.Elements;
+    }
+    // What just happened to a creation rides its own record.
+    for (FLDObservedProjectileFact& Fact : Out)
+    {
+        const FLDCombatCreationCue* Cue=CreationCues.Find(Fact.Key);
+        if (!Cue || Cue->AtMs>NowMs || NowMs-Cue->AtMs>=LDObservation::RecentHitWindowMs) { continue; }
+        Fact.Cue=Cue->Cue;
+        Fact.CueAgePlusOneMs=uint16(NowMs-Cue->AtMs+1);
+        Fact.CueFromCm=Cue->FromCm;
     }
     Error.Reset();
     return true;

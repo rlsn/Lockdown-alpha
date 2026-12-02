@@ -74,6 +74,15 @@ namespace LDCA
     { if (!Direction.ContainsNaN() && !Direction.IsNearlyZero()) { Actor.SetFacing(Direction.Rotation().Yaw); } }
 }
 
+const FLDDemoStatPackage* SelfBuffPackage(const FLDBodyCombatState& Body, const FLDDemoEffectDefinition& Buff)
+{
+    if (Buff.ByStat.Num()!=int32(ELDMilestoneStat::Count)) { return nullptr; }
+    const LDMilestones::FStatPoints& Points=Body.AttributeProjection.StatPoints;
+    int32 Top=0;
+    for (int32 Index=1;Index<Buff.ByStat.Num();++Index) { if (Points.Points[Index]>Points.Points[Top]) { Top=Index; } }
+    return &Buff.ByStat[Top];
+}
+
 FLDCombatEntityRecord* ALDCombatDirector::FindRecord(const FGuid& Entity) { return Records.Find(Entity); }
 const FLDCombatEntityRecord* ALDCombatDirector::FindRecord(const FGuid& Entity) const { return Records.Find(Entity); }
 
@@ -1569,6 +1578,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const bool bEmpowerAsked=Action.bEmpowered && !Action.bAutoRecast;
     const bool bEmpowered=bEmpowerAsked && EmpowerP && LDAutoEmpower::CanPay(*EmpowerP,Body.Resources.MomentumP2);
     if (bEmpowered && !ApplyEmpowerTerms(Body,*Record,Ability,Action.EmpowerProcessor,Terms,Error)) { return false; }
+    // home_turf: released from inside one of the caster's own creations, the skill grows.
+    if (StandsInOwnCreation(Body,FootOf(Actor),Now)) { LDCombatSourceRules::ApplyHomeTurf(Terms); }
     // A08: a combo cast releases its whole effect at its share (damage and shields by ShareBp = 0.45, hard-control durations
     // by 0.50 per #330 §5.2.6); K06: a repeat releases at its share of the damage.
     if (Action.bAutoRecast && Action.bWholeEffectShare)
@@ -1944,7 +1955,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         switch (Effect.GetOp())
         {
         case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
-        case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+        case ELDDemoEffectOp::ShareYield:
         case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
             CastLedger->Routes.Add(Effect);
             break;
@@ -2032,12 +2043,11 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         }
         case ELDDemoEffectOp::Dash:
         {
-            // The innate D dash. Dash cards that read a contact of this dash (D01 reset, D02 cuts, D06 phase strikes, D12 shock).
-            TArray<FLDPassiveEffectRef> Resets, Hastes, Phases, Shocks, Trains;
+            // The innate D dash. Dash cards that read a contact of this dash (D01 reset, D02 cuts, D06 phase strikes).
+            TArray<FLDPassiveEffectRef> Resets, Hastes, Phases, Trains;
             if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashContactReset,Source,Resets,Error)
                 || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HitHasteOther,Source,Hastes,Error)
                 || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashPhase,Source,Phases,Error)
-                || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashContactElement,Source,Shocks,Error)
                 || !CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::RunawayTrain,Trains,Error))
             { return false; }
             double Distance=LDCA::ToDouble(bInnate ? Innate.DistanceCm : Effect.DistanceCm);
@@ -2090,7 +2100,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             Voluntary.StartFootCm=ReleaseFoot;
             Voluntary.EndMs=Body.DashUntilMs;
             Voluntary.bClampedStop=bClampedZeroStop;
-            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Shocks.IsEmpty() || !Trains.IsEmpty();
+            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Trains.IsEmpty();
             if (bCards || bEmpowerMove)
             {
                 Body.DashContact=MakeShared<FLDCombatDashContact>();
@@ -2142,12 +2152,21 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 { return false; }
                 ++Body.StateRevision;
             }
-            if (!Effect.Stats.IsEmpty())
+            const FLDDemoStatPackage* Package=SelfBuffPackage(Body,Effect);
+            if (Package && Package->ReceiveBp>0)
+            {
+                const bool bLive=Body.Branch.ReceiveUntilMs>Now;
+                Body.Branch.ReceiveBp=bLive ? FMath::Max(Body.Branch.ReceiveBp,Package->ReceiveBp) : Package->ReceiveBp;
+                if (!LDMatchLifecycle::AddDurationMs(Now,Effect.DurationMs,Body.Branch.ReceiveUntilMs,Error)) { return false; }
+                ++Body.StateRevision;
+            }
+            if (!Effect.Stats.IsEmpty() || (Package && !Package->Stats.IsEmpty()))
             {
                 FLDCombatTimedBonus Bonus;
                 Bonus.EffectId=FGuid::NewGuid();
                 Bonus.SourceDefinition=Source.DefinitionId;
                 Bonus.Stats=Effect.Stats;
+                if (Package) { Bonus.Stats.Append(Package->Stats); }
                 if (!LDMatchLifecycle::AddDurationMs(Now,Effect.DurationMs,Bonus.ExpiresAtMs,Error)) { return false; }
                 LDTactical::ApplyTimedBonus(Body.TimedBonuses,Bonus);
                 bTimedBonus=true;
@@ -2196,17 +2215,17 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
         case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
         case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
-        case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::BagSlide: case ELDDemoEffectOp::ZoneFollow:
-        case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundIce:
+        case ELDDemoEffectOp::Tape:
+        case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundMark:
         case ELDDemoEffectOp::Charge:
         case ELDDemoEffectOp::Flight:
         case ELDDemoEffectOp::ProjectileReturn:
+        case ELDDemoEffectOp::ProjectileCarry:
         case ELDDemoEffectOp::WallBounce:
-        case ELDDemoEffectOp::BagReflect:
-        case ELDDemoEffectOp::ZoneSteady:
+        case ELDDemoEffectOp::HomeTurf:
         // Re-routing atoms: read by the carriers they re-route (zones, creations, flights, shields, hits, the recast key).
         case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
-        case ELDDemoEffectOp::ReturnYield: case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::HomeYield:
+        case ELDDemoEffectOp::ShareYield:
         case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
             break;
         case ELDDemoEffectOp::ReflectStance:
@@ -2259,6 +2278,27 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     if (!ArmBranchRelease(Body,Source,Terms,CastLedger,Error)) { return false; }
     if (EmpowerSerial>0 && !EmpowerAfterRelease(Body,Action.EmpowerProcessor,Source,EffectId,CastLedger,Now,Error)) { return false; }
+    // shield_store: a release that granted no shield of its own stores into the caster's longest live layer that holds
+    // nothing yet, whatever gave it.
+    if (bHostile && !CastLedger->bStored && CastLedger->Route(ELDDemoEffectOp::ShieldStore))
+    {
+        FGuid HeldId;
+        int64 HeldUntil=Now;
+        for (const FLDBodyCombatState::FShieldLayer& Layer : Body.ShieldLayers)
+        {
+            if (Layer.AmountP2<=0 || Layer.ExpiresAtMs<=HeldUntil) { continue; }
+            const bool bTaken=Body.Branch.ShieldBranches.ContainsByPredicate([&Layer](const FLDCombatBranchState::FShieldBranch& Row)
+            { return Row.EffectId==Layer.EffectId && Row.Stored; });
+            if (bTaken) { continue; }
+            HeldId=Layer.EffectId;
+            HeldUntil=Layer.ExpiresAtMs;
+        }
+        if (HeldId.IsValid())
+        {
+            StoreInShield(Body,HeldId,CastLedger);
+            CastLedger->bStored=true;
+        }
+    }
     if (bHostile)
     {
         // One hit payload per target, snapshotted at release; a skill's own delivery takes it, or the standard one does.
@@ -2375,6 +2415,11 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
         Template.KnockbackReboundBp=Rebound->RatioBp;
         Template.KnockbackRebounds=Rebound->Count;
     }
+    if (const FLDDemoEffectDefinition* Pierce=LDCA::FindEffect(Values,ELDDemoEffectOp::ProjectilePierce))
+    {
+        Template.KnockbackPierce=Pierce->Count;
+        Template.KnockbackPierceBp=Pierce->MultiplierBp;
+    }
     if (const FLDDemoEffectDefinition* Demolish=LDCA::FindEffect(Values,ELDDemoEffectOp::Demolish)) { Template.DemolishBp=Demolish->MultiplierBp; }
     if (const FLDDemoEffectDefinition* Tie=LDCA::FindEffect(Values,ELDDemoEffectOp::Tether))
     {
@@ -2383,6 +2428,7 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
         Template.TetherBreakCm=LDCA::ToDouble(Tie->RadiusCm);
     }
     Template.bTallyDouble=LDCA::FindEffect(Values,ELDDemoEffectOp::TallyDouble)!=nullptr;
+    Template.SkillCritChanceBp=Terms.SkillCritChanceBp;
     if (const FLDDemoEffectDefinition* Bleed=LDCA::FindEffect(Values,ELDDemoEffectOp::Bleed); Bleed && (Bleed->BaseP2>0 || Bleed->ADRatioBp>0))
     {
         Template.BleedBaseP2=Bleed->BaseP2;
@@ -2427,11 +2473,16 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     FillMechanicsTemplate(Values,ReleaseFoot,Template);
     // Y08 reads the push of this exit; its wall stun rides on it.
     if (Template.KnockbackCm>0) { Template.KnockbackSource=Source; }
+    // The knockback's own wall stun and impact join what push_crash and impact_magic already set above (never replace them).
     if (const FLDDemoEffectDefinition* Push=LDCA::FindEffect(Values,ELDDemoEffectOp::Knockback))
     {
-        Template.KnockbackWallStunMs=Push->ExtraDurationMs;
-        Template.KnockbackImpactP2=Push->BaseP2;
+        Template.KnockbackWallStunMs=FMath::Max(Template.KnockbackWallStunMs,Push->ExtraDurationMs);
+        Template.KnockbackImpactP2+=Push->BaseP2;
     }
+    // Rule 1: a body this release knocks flies as its flights do; projectile_return pulls it (and an own bag it slides) back
+    // to the release point once its push ends. Kept without a push of its own: a carrying flight (Carry) adds its push at contact.
+    Template.bKnockbackReturn=LDCA::FindEffect(Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
+    if (Template.bKnockbackReturn) { Template.KnockbackReturnCm=ReleaseFoot; }
     if (Template.KnockbackCm>0 && Terms.PullTerms.IsSet())
     {
         // M20: toward the caster's current foot (the release foot if the caster is gone), clamped short of it. A build card's
@@ -2508,9 +2559,8 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
             Projectile.RadiusCm*=double(Shape->RatioBp)/10000.;
             Projectile.RangeCm*=double(Shape->SecondaryRatioBp)/10000.;
         }
-        // return_yield flies back to bring its yields home.
-        Projectile.bReturn=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr
-            || LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ReturnYield)!=nullptr;
+        Projectile.bReturn=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
+        Projectile.bCarry=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileCarry)!=nullptr;
         if (const FLDDemoEffectDefinition* Walls=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::WallBounce)) { Projectile.WallBounces=Walls->Count; }
         Projectile.Payload=Template;
         // A crafted flight leaves its zone, bag or trap where it stops, and bounces from its first struck body.

@@ -42,11 +42,10 @@ bool CastRows(FAutomationTestBase& Test, const FLDDemoContentSnapshot& Catalog, 
     const FLDDemoCardDefinition* Card = Catalog.Get().Cards.FindByPredicate([](const FLDDemoCardDefinition& Row)
     {
         return Row.Form == ELDCardForm::Build && LDSkillCraft::Fits(ELDDemoTargetMode::GroundPoint, Row)
-            && Row.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::Zone; })
-            && Row.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::ZoneDamage; });
+            && Row.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::Zone; });
     });
     Out.ZoneCard = Card ? Card->Id : FString();
-    return Test.TestTrue(TEXT("The catalog has a W ground row with a damaging zone card and an E projectile row"),
+    return Test.TestTrue(TEXT("The catalog has a W ground row with a zone card and an E projectile row"),
         Out.Zone != TEXT("None") && Out.Bolt != TEXT("None") && !Out.ZoneCard.IsEmpty());
 }
 
