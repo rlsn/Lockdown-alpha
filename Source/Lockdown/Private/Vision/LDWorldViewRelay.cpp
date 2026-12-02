@@ -1287,9 +1287,14 @@ void ALDObservedProjectileProxy::PlayCue(const FLDObservedProjectileView& Effect
         Impacts->PlayFree(LDSliceVfx::ESystem::OwnMark,Here,Here,ShownColor,Radius,.6f,Look);
         break;
     case LDObservation::CueZapped:
-        // The bounce reaches it as it reaches a body (the approved chain), from the bolt's previous point.
-        Impacts->PlayFree(LDSliceVfx::ESystem::Chain,From+FVector(0,0,60),Here+FVector(0,0,30),
-            LDSliceVfx::ElementInk(uint8(ELDCombatElement::Shock)),Effect.bOwn ? 56.f : 45.f,.26f,Look);
+        // The bounce reaches it as it reaches a body (the approved chain), from the bolt's previous point; a point out of
+        // this observer's sight comes as the creation itself, and the strike shows there alone.
+        if (FVector::Dist2D(From,Here)>20.)
+        {
+            Impacts->PlayFree(LDSliceVfx::ESystem::Chain,From+FVector(0,0,60),Here+FVector(0,0,30),
+                LDSliceVfx::ElementInk(uint8(ELDCombatElement::Shock)),Effect.bOwn ? 56.f : 45.f,.26f,Look);
+        }
+        else { Impacts->PlayPack(LDSliceVfx::EPack::LightningHit,Here+FVector(0,0,30),.45f); }
         break;
     default: return;
     }

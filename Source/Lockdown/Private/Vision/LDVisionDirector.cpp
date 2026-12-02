@@ -1096,7 +1096,8 @@ bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, 
 }
 
 bool FLDObserverLedger::SampleProjectiles(const TArray<const FLDObservedProjectileFact*>& Visible, TArray<FGuid>& Removed,
-    TArray<FLDObservedProjectileView>& Out, FString& Error, const FGuid& ObserverEntity)
+    TArray<FLDObservedProjectileView>& Out, FString& Error, const FGuid& ObserverEntity,
+    const TSet<const FLDObservedProjectileFact*>* HiddenCueOrigins)
 {
     Removed.Reset();
     Out.Reset();
@@ -1140,7 +1141,8 @@ bool FLDObserverLedger::SampleProjectiles(const TArray<const FLDObservedProjecti
         View.Elements = Fact->Elements;
         View.Cue = Fact->Cue;
         View.CueAgePlusOneMs = Fact->Cue != 0 ? Fact->CueAgePlusOneMs : 0;
-        View.CueFromCm = Fact->Cue != 0 ? Fact->CueFromCm : FVector::ZeroVector;
+        View.CueFromCm = Fact->Cue == 0 ? FVector::ZeroVector
+            : HiddenCueOrigins && HiddenCueOrigins->Contains(Fact) ? Fact->PositionCm : Fact->CueFromCm;
         if (!LDObservation::ValidateProjectile(View, Error)) { return false; }
     }
     for (int32 Index = 0; Index < ProjectileBindings.Num();)
@@ -1206,6 +1208,22 @@ bool LDObservation::SelectVisibleProjectiles(const FLDSightGeometry& Sight, cons
     { return A.Key < B.Key; });
     for (int32 Index = 0; Index < InSight.Num() && Index < MaxProjectiles; ++Index) { Out.Add(InSight[Index].Value); }
     Error.Reset();
+    return true;
+}
+
+bool LDObservation::HiddenCueOrigins(const FLDSightGeometry& Sight, const FVector& SourceFootCm,
+    const TArray<const FLDObservedProjectileFact*>& Visible,
+    TFunctionRef<ELDObservedFlightAccess(const FLDObservedProjectileFact&)> Access,
+    TSet<const FLDObservedProjectileFact*>& Out, FString& Error)
+{
+    Out.Reset();
+    for (const FLDObservedProjectileFact* Fact : Visible)
+    {
+        if (!Fact || Fact->Cue == 0 || Access(*Fact) != ELDObservedFlightAccess::Sight) { continue; }
+        const ELDSightResult Origin = Sight.Trace(SourceFootCm, Fact->CueFromCm);
+        if (Origin == ELDSightResult::StaleWorld) { Error = TEXT("StaleWorld: a creation cue's origin has no current world."); return false; }
+        if (Origin != ELDSightResult::Visible) { Out.Add(Fact); }
+    }
     return true;
 }
 
@@ -1731,9 +1749,13 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
     {
         return false;
     }
+    // A creation cue's origin (where a move or a chain bounce came from) is a point of its own: shown only when this observer
+    // sees it too, else the cue shows from the creation itself.
+    TSet<const FLDObservedProjectileFact*> HiddenOrigins;
+    if (!LDObservation::HiddenCueOrigins(Sight, Foot, VisibleFlights, FlightAccess, HiddenOrigins, Error)) { return false; }
     TArray<FGuid> RemovedFlights;
     TArray<FLDObservedProjectileView> Projectiles;
-    if (!Observer.Ledger.SampleProjectiles(VisibleFlights, RemovedFlights, Projectiles, Error,Observer.ContenderId)) { return false; }
+    if (!Observer.Ledger.SampleProjectiles(VisibleFlights, RemovedFlights, Projectiles, Error, Observer.ContenderId, &HiddenOrigins)) { return false; }
     if (RemovedFlights.Num() > 0)
     {
         Removed.Append(RemovedFlights);

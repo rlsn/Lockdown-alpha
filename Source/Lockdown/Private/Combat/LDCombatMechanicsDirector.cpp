@@ -273,7 +273,14 @@ bool ALDCombatDirector::StandsInOwnCreation(const FLDBodyCombatState& Body, cons
         || GroundEffects.ContainsByPredicate([&](const FLDCombatGroundEffect& Trap)
             { return Trap.bTrap && Trap.Payload.SourceEntity==Maker && Trap.ExpiresAtMs>NowMs && Within(Trap.CentreCm,Trap.RadiusCm); })
         || Bags.ContainsByPredicate([&](const FLDCombatBag& Bag)
-            { return !Bag.bEscort && Bag.HpP2>0 && Bag.Payload.SourceEntity==Maker && Bag.ExpiresAtMs>NowMs && Within(Bag.CentreCm,Bag.BlastRadiusCm); });
+            { return !Bag.bEscort && Bag.HpP2>0 && Bag.Payload.SourceEntity==Maker && Bag.ExpiresAtMs>NowMs && Within(Bag.CentreCm,Bag.BlastRadiusCm); })
+        // A tape is a creation too: a body standing on its line (within a capsule's width of it).
+        || Tapes.ContainsByPredicate([&](const FLDCombatTape& Line)
+            {
+                constexpr double OnLineCm=40.;
+                return Line.SourceEntity==Maker && Line.EndMs>NowMs
+                    && FMath::PointDistToSegment(FVector(Foot.X,Foot.Y,0),FVector(Line.A.X,Line.A.Y,0),FVector(Line.B.X,Line.B.Y,0))<=OnLineCm;
+            });
 }
 
 int64 ALDCombatDirector::DisplacementKeepBp(const FLDBodyCombatState& Body, int64 NowMs) const
@@ -383,6 +390,12 @@ bool ALDCombatDirector::AdvanceMechanics(int64 NowMs, FString& Error)
                 Breeze.SourceEntity=Zone.SourceEntity;
                 Breeze.EffectId=Zone.EffectId;
                 Breeze.Source=Zone.Source;
+                // projectile_return on the release: the blown bag comes back to the release point too.
+                if (Zone.CastLedger && Zone.CastLedger->SourcePayload)
+                {
+                    Breeze.bKnockbackReturn=Zone.CastLedger->SourcePayload->bKnockbackReturn;
+                    Breeze.KnockbackReturnCm=Zone.CastLedger->SourcePayload->KnockbackReturnCm;
+                }
                 Breeze.KnockbackCm=Zone.PushCm;
                 for (FLDCombatBag& Bag : Bags)
                 {

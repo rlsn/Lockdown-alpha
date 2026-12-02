@@ -5710,9 +5710,9 @@ bool FLDCombatLibraryCreationTargetsTest::RunTest(const FString& Parameters)
     {
         const FGuid BagKey = Bags[0].ObservedKey;
         const auto* Zapped = FAccess::CreationCues(*F.Driver).Find(BagKey);
-        bGood &= TestTrue(FString::Printf(TEXT("cue: the bag's record shows the bounce from the bolt's last point (cue %d from %s, start %s)"),
-            Zapped ? int32(Zapped->Cue) : -1, Zapped ? *Zapped->FromCm.ToCompactString() : TEXT("-"), *Start.ToCompactString()),
-            Zapped && Zapped->Cue == LDObservation::CueZapped && FVector::Dist2D(Zapped->FromCm, Start) < 1.);
+        // The bolt starts on the caster, who stands on the swapped bag's old spot.
+        bGood &= TestTrue(TEXT("cue: the bag's record shows the bounce from the bolt's last point"), Zapped
+            && Zapped->Cue == LDObservation::CueZapped && FVector::Dist2D(Zapped->FromCm, F.Foot(Caster)) < 1.);
         if (!TestTrue(TEXT("The bag blows: ") + Error, FAccess::AdvanceBags(*F.Driver, 1100, Error))) { return false; }
         TArray<FLDObservedProjectileFact> Facts;
         FAccess::SetNow(*F.Mode, 1150);
@@ -5889,6 +5889,14 @@ bool FLDCombatLibraryKeptElementTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("The kept rot stays through the methane"), F.Body(Rotted).ElementMark.Kind == ELDCombatElement::Rot);
     if (!TestTrue(TEXT("A later fire lands: ") + Error, Apply(Rotted, ELDCombatElement::Fire, Plain, 1200))) { return false; }
     bGood &= TestTrue(TEXT("A later fire leaves the live kept rot"), F.Body(Rotted).ElementMark.Kind == ELDCombatElement::Rot);
+    // A kept wet that ferments: the ferment's own strong rot lands in the mark's place (it is not dropped by the lock).
+    const FLDCombatBodyRef Fermented = F.AddBody();
+    F.Place(Fermented, -300, 600);
+    if (!TestTrue(TEXT("Wet, then rot land: ") + Error, Apply(Fermented, ELDCombatElement::Water, Soaked, 1000)
+        && Apply(Fermented, ELDCombatElement::Rot, Plain, 1100))) { return false; }
+    bGood &= TestTrue(TEXT("The kept wet ferments into the strong rot"), Pending.ContainsByPredicate([&Fermented](const FLDCombatHit& Hit)
+        { return Hit.Target == Fermented && Hit.ReactionKind == ELDCombatReaction::Ferment; })
+        && F.Body(Fermented).ElementMark.Kind == ELDCombatElement::Rot && F.Body(Fermented).ElementMark.HealCutBp > 0);
     return bGood;
 }
 
