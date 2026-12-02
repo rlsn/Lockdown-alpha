@@ -169,10 +169,20 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
     Ar << Unit.Handle << Unit.ObservationEpoch << Unit.StateRevision << Unit.AuthorizedFieldMask << Kind << Unit.Presentation;
     bool bFeet = true;
     Unit.FeetCm.NetSerialize(Ar, Map, bFeet);
+    // The high bit of the event byte announces the independent cleanse age, without growing ordinary samples.
+    constexpr uint8 HasCleanse = 0x80;
+    static_assert(LDObservation::MaxBodyEvent < HasCleanse);
+    uint8 EventByte = Unit.EventCue | (Unit.RecentCleanseAgePlusOneMs ? HasCleanse : 0);
     Ar << Unit.Facing << Cue << Unit.ActionCueAgeMs << Unit.ActionCueImpactDelayMs << HitLook
         << Unit.RecentHitAgePlusOneMs << Unit.RecentHitId << Unit.HitFlags << Unit.ActionAbility << Unit.ActionComboStep
-        << Unit.RecentReaction << Unit.RecentReactionAgePlusOneMs << Unit.RecentReactionElement << Unit.CueFlags << Unit.EventCue;
+        << Unit.RecentReaction << Unit.RecentReactionAgePlusOneMs << Unit.RecentReactionElement << Unit.CueFlags << EventByte;
+    if (Ar.IsLoading()) { Unit.EventCue = EventByte & ~HasCleanse; }
     if (Unit.EventCue != 0) { Ar << Unit.EventCueAgePlusOneMs; }
+    if (EventByte & HasCleanse)
+    {
+        Ar << Unit.RecentCleanseAgePlusOneMs;
+        if (!Unit.RecentCleanseAgePlusOneMs) { return false; }
+    }
     if (Unit.ActionAbility != 0)
     {
         Ar << Unit.ActionCast.Delivery << Unit.ActionCast.Elements << Unit.ActionCast.Ops << Unit.ActionCast.Threat << Unit.ActionCast.Tier
@@ -395,7 +405,7 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
         || ((Unit.CueFlags & ProtoAgencyGuard) != 0 && !Contender))
     { return FailObservation(Error, TEXT("A commit tell needs a cue and a prototype guard a contender.")); }
     if (Unit.EventCue > MaxBodyEvent || (Unit.EventCue != 0) != (Unit.EventCueAgePlusOneMs != 0)
-        || Unit.EventCueAgePlusOneMs > RecentHitWindowMs)
+        || Unit.EventCueAgePlusOneMs > RecentHitWindowMs || Unit.RecentCleanseAgePlusOneMs > RecentHitWindowMs)
     { return FailObservation(Error, TEXT("An observed body event needs a known kind and its recent age.")); }
     if (!Contender && Unit.Kind != ELDObservedUnitKind::CampMember) { return FailObservation(Error, TEXT("Unknown observed unit kind.")); }
     const uint32 Mask = Unit.AuthorizedFieldMask;

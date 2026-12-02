@@ -499,6 +499,7 @@ struct FLDCombatCueFacts
     // The last body event without a hit (LDObservation::EBodyEvent) and when; 0 = none in this life.
     UPROPERTY() uint8 LastEventCue=0;
     UPROPERTY() int64 LastEventCueAtMs=0;
+    UPROPERTY() int64 LastCleanseAtMs=-1;   // Successful dispel on this body life, independent of other events.
     // The owner's hit receipt: the last blow this life landed (LDCombatCues::ConfirmsDealt). Owner-only; it never names
     // or locates the target.
     UPROPERTY() int64 LastDealtAtMs=0;               // 0 = nothing landed in this life

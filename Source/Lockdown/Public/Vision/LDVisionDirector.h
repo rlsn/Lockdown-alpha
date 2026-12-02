@@ -72,6 +72,7 @@ struct FLDObservedTarget
     FLDCombatBodyRef Body;
     FVector FootCm = FVector::ZeroVector;
     FLDObservedUnitView Presented; // authorized fields; Handle/Epoch/StateRevision are observer-local
+    int64 CleanseAtMs = -1; // authority only, used to scope the event to a visibility interval
 };
 
 // Runtime sight uses native scene collision; data/import fixtures can build the approved polygon model.
@@ -278,6 +279,10 @@ private:
         uint32 Epoch = 0;
         uint32 StateRevision = 0;
         FLDObservedUnitView LastPresented;
+        int64 CleanseBeforeSightMs = -1;
+        int64 LastVisibleCleanseMs = -1;
+        int64 VisibleCleanse(const FLDObservedTarget& Target) const
+        { return Target.CleanseAtMs == CleanseBeforeSightMs ? -1 : Target.CleanseAtMs; }
     };
     struct FOrderPin
     {
