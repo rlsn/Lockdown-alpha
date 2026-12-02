@@ -4065,37 +4065,6 @@
       ]
     },
     {
-      "id": "build_rogue_works",
-      "form": "build",
-      "stat": "stat_physique",
-      "type": "modify",
-      "vocab": [
-        "ground",
-        "max_hp"
-      ],
-      "effects": [
-        {
-          "op": "stat_scale",
-          "stat": "MaxHP",
-          "term": "creation_hp",
-          "ratio": {
-            "unit": "ratio",
-            "value": 0.25
-          }
-        },
-        {
-          "op": "craft_cost",
-          "momentum": {
-            "unit": "momentum",
-            "value": 4
-          }
-        }
-      ],
-      "requires": [
-        "bag"
-      ]
-    },
-    {
       "id": "build_bolt",
       "form": "build",
       "stat": "stat_agility",
@@ -8076,7 +8045,7 @@
       "name_key": "build_bulk.name",
       "name_text": "膀大腰圆",
       "description_key": "build_bulk.description",
-      "description_text": "范围随你的生命上限。",
+      "description_text": "范围和摆件大小随你的生命上限。",
       "icon_id": "icon_build_bulk"
     },
     {
@@ -8150,15 +8119,6 @@
       "description_key": "build_contagion.description",
       "description_text": "撞到一个，跳向下一个。",
       "icon_id": "icon_build_contagion"
-    },
-    {
-      "id": "build_rogue_works",
-      "namespace": "DemoContent",
-      "name_key": "build_rogue_works.name",
-      "name_text": "违章工事",
-      "description_key": "build_rogue_works.description",
-      "description_text": "书包耐久随你的生命上限。",
-      "icon_id": "icon_build_rogue_works"
     },
     {
       "id": "build_bolt",

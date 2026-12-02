@@ -698,7 +698,7 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_quick_brain"), true, true, true, true}, {TEXT("build_rapid_fire"), true, true, true, true},
         {TEXT("build_swap"), false, true, true, false}, {TEXT("build_skewer"), false, true, false, false},
         {TEXT("build_contagion"), false, true, true, false}, {TEXT("card_long_reach"), false, true, true, false},
-        {TEXT("build_rogue_works"), true, true, true, true}, {TEXT("build_bolt"), true, true, true, true},
+        {TEXT("build_bolt"), true, true, true, true},
         {TEXT("build_shake"), true, true, true, true},
         {TEXT("build_pump"), true, true, true, true},
         {TEXT("build_refresh"), true, true, true, true},

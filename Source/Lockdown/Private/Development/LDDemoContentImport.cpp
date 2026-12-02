@@ -103,7 +103,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_swap", ELDDemoCardId, BuildSwap),
     DEMO_ID("cards", "build_skewer", ELDDemoCardId, BuildSkewer),
     DEMO_ID("cards", "build_contagion", ELDDemoCardId, BuildContagion),
-    DEMO_ID("cards", "build_rogue_works", ELDDemoCardId, BuildRogueWorks),
     DEMO_ID("cards", "build_bolt", ELDDemoCardId, BuildBolt),
     DEMO_ID("cards", "build_shake", ELDDemoCardId, BuildShake),
     DEMO_ID("cards", "build_pump", ELDDemoCardId, BuildPump),
@@ -393,7 +392,7 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredStatuses[] = {{7, 8}, {11, 11}, {15, 19}, {21, 24}, {28, 29}, {33, 33}};
     static const FRetiredRange RetiredCards[] = {{0, 199}, {201, 202}, {205, 205}, {207, 211}, {213, 218}, {220, 223},
         {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274}, {276, 279},
-        {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}, {338, 338}, {341, 341}, {344, 349}, {356, 356},
+        {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}, {338, 339}, {341, 341}, {344, 349}, {356, 356},
         {368, 368}, {370, 370}, {374, 374}, {379, 379}, {384, 384}, {392, 392}, {398, 398}};
     static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {302, 302}, {306, 306}, {316, 316}, {328, 328}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
@@ -1986,7 +1985,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         // A build card scales one term of its host by one caster stat (ELDSkillScaleStat, ELDSkillScaleTerm).
         static const TCHAR* const StatNames[] = {TEXT("MaxHP"), TEXT("Resist"), TEXT("MoveSpeed"), TEXT("AD"),
             TEXT("AP"), TEXT("CritChance"), TEXT("CooldownHaste"), TEXT("AttackSpeed")};
-        static const TCHAR* const TermNames[] = {TEXT("damage"), TEXT("shield"), TEXT("creation_hp"), TEXT("impact_damage"),
+        static const TCHAR* const TermNames[] = {TEXT("damage"), TEXT("shield"), TEXT("impact_damage"),
             TEXT("momentum"), TEXT("area"), TEXT("control"), TEXT("knockback")};
         static_assert(UE_ARRAY_COUNT(StatNames) == int32(ELDSkillScaleStat::Count) && UE_ARRAY_COUNT(TermNames) == int32(ELDSkillScaleTerm::Count));
         FString Stat, Term;
@@ -2713,14 +2712,11 @@ bool BuildShape(const FLDDemoCardDefinition& Card, const FOpMask& Mask, FCheck& 
             bPlain = Effect.ExtraDurationMs == 0;
             break;
         case ELDDemoEffectOp::StatScale:
-            // A scaled term the host may lack is carried by the same card (its shield, bag, knockback, damage or control), or a
-            // displacement or bag the card requires of its host.
+            // A scaled term the host may lack is carried by the same card (its shield, knockback, damage or control), or a
+            // displacement the card requires of its host.
             switch (ELDSkillScaleTerm(Effect.ScaleTerm))
             {
             case ELDSkillScaleTerm::Shield: bPlain = Has(ELDDemoEffectOp::Shield); break;
-            case ELDSkillScaleTerm::CreationHP:
-                bPlain = Has(ELDDemoEffectOp::Bag) || (Card.RequiresMask & (1u << uint32(ELDSkillClause::Bag))) != 0;
-                break;
             case ELDSkillScaleTerm::ImpactDamage: case ELDSkillScaleTerm::Knockback:
                 bPlain = Has(ELDDemoEffectOp::Knockback) || (Card.RequiresMask & (1u << uint32(ELDSkillClause::Displace))) != 0;
                 break;

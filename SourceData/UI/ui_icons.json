@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "folder": "Icons",
-  "provenance": "Lockdown UI icon set: 140 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons.",
+  "provenance": "Lockdown UI icon set: 139 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons.",
   "icons": [
     {
       "id": "icon_active_bail_out",
@@ -1098,12 +1098,6 @@
     {
       "id": "icon_build_contagion",
       "sha256": "79d47a067f5327173898ba2e15cf3eeb4693d69d951315e0889b9b94b02dc534",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_build_rogue_works",
-      "sha256": "1cc56c81b1fe6b4322eda8226d741f74b01537b272eb56c10ef71e18fdeec6c1",
       "width": 128,
       "height": 128
     },

@@ -48,7 +48,7 @@ NATIVE_ENUMS = {
 # Inclusive native numbers that are never reused (#198 retires the passives, cower, attribute cards, their statuses and
 # unused ops; #287 P2 retires the components 1-63 below the cards; P4 retires the grievous status and operation and the
 # projectile zone; modular skill crafting retires the fixed actives and the operations only they used).
-RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322], [338, 338], [341, 341], [344, 349], [356, 356], [368, 368], [370, 370], [374, 374], [379, 379], [384, 384], [392, 392], [398, 398]],
+RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322], [338, 339], [341, 341], [344, 349], [356, 356], [368, 368], [370, 370], [374, 374], [379, 379], [384, 384], [392, 392], [398, 398]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
                   "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [292, 292], [302, 302], [306, 306], [316, 316], [328, 328]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
@@ -739,7 +739,7 @@ def _validate_build_card(row, ops, zone_interval):
         elif op == "stat_scale":
             # A scaled term the host may lack is carried by the same card, or a displacement the card requires of its host.
             displaces = "knockback" in ops or "displace" in row.get("requires", ())
-            plain = {"shield": "shield" in ops, "creation_hp": "bag" in ops or "bag" in row.get("requires", ()), "impact_damage": displaces, "knockback": displaces,
+            plain = {"shield": "shield" in ops, "impact_damage": displaces, "knockback": displaces,
                      "momentum": "damage" in ops, "control": bool(ops & {"stun", "slow", "knockback"})}.get(effect["term"], True)
         elif op == "contact_trap":
             plain = "wire_distance" not in effect and "wire_base" not in effect and "wire_ap_ratio" not in effect

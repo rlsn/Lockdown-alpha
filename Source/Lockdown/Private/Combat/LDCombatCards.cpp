@@ -298,7 +298,6 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
             {
             case ELDSkillScaleTerm::Damage: if (!bNonAttack) { AddTo(ELDDemoEffectOp::Damage,false); } break;
             case ELDSkillScaleTerm::Shield: AddTo(ELDDemoEffectOp::Shield,false); break;
-            case ELDSkillScaleTerm::CreationHP: AddTo(ELDDemoEffectOp::Bag,false); break;
             // The knockback's BaseP2 is the damage its pushed body takes when the push is stopped (WatchKnockbackImpact).
             case ELDSkillScaleTerm::ImpactDamage: AddTo(ELDDemoEffectOp::Knockback,false); break;
             // Momentum per native hit, a momentum_gain rider (the release's refund cap applies).
@@ -373,12 +372,18 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         {
             const ELDDemoEffectOp Op=Effect.GetOp();
             const bool bArea=Op==ELDDemoEffectOp::SelfArea || Op==ELDDemoEffectOp::Zone || Op==ELDDemoEffectOp::GroundImpact
-                || Op==ELDDemoEffectOp::ContactTrap;
+                || Op==ELDDemoEffectOp::ContactTrap || Op==ELDDemoEffectOp::Bag;
             if (!bArea) { continue; }
             if (Effect.RadiusCm.Numerator>0) { Effect.RadiusCm=ScaleRational(Effect.RadiusCm,AreaBp); }
             // An impact's inner ring and a trap's trigger ring grow with it.
             if ((Op==ELDDemoEffectOp::GroundImpact || Op==ELDDemoEffectOp::ContactTrap) && Effect.DistanceCm.Numerator>0)
             { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
+            // A creation grows with its area: the bag's body and the wall between two bags.
+            if (Op==ELDDemoEffectOp::Bag)
+            {
+                if (Effect.DistanceCm.Numerator>0) { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
+                if (Effect.ExtraDistanceCm.Numerator>0) { Effect.ExtraDistanceCm=ScaleRational(Effect.ExtraDistanceCm,AreaBp); }
+            }
         }
     }
     if (RangeBp>0 && (Terms.Target.Mode==ELDDemoTargetMode::Unit || Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile))

@@ -5040,40 +5040,6 @@
     {
       "effects": [
         {
-          "op": "stat_scale",
-          "opcode": 291,
-          "ratio": {
-            "bp": 2500,
-            "unit": "ratio"
-          },
-          "stat": "MaxHP",
-          "term": "creation_hp"
-        },
-        {
-          "momentum": {
-            "p2": 400,
-            "unit": "momentum"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "form": "build",
-      "id": "build_rogue_works",
-      "native_id": 339,
-      "requires": [
-        "bag"
-      ],
-      "stat": "stat_physique",
-      "type": "modify",
-      "vocab": [
-        "ground",
-        "max_hp"
-      ]
-    },
-    {
-      "effects": [
-        {
           "distance": {
             "denominator": 1,
             "numerator": 350,
@@ -6956,7 +6922,7 @@
     },
     {
       "description_key": "build_bulk.description",
-      "description_text": "范围随你的生命上限。",
+      "description_text": "范围和摆件大小随你的生命上限。",
       "icon_id": "icon_build_bulk",
       "id": "build_bulk",
       "name_key": "build_bulk.name",
@@ -7357,15 +7323,6 @@
       "id": "build_refresh",
       "name_key": "build_refresh.name",
       "name_text": "再给我来一下",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "build_rogue_works.description",
-      "description_text": "书包耐久随你的生命上限。",
-      "icon_id": "icon_build_rogue_works",
-      "id": "build_rogue_works",
-      "name_key": "build_rogue_works.name",
-      "name_text": "违章工事",
       "namespace": "DemoContent"
     },
     {

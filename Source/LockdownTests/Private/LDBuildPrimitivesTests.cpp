@@ -5359,6 +5359,38 @@ bool FLDCombatLibraryTopStatBuffTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// 膀大腰圆: a skill's area grows its creations too (the bag's body and blast).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryAreaGrowsCreationsTest, "Lockdown.Rules.Combat.Library.AreaGrowsCreations",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryAreaGrowsCreationsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    const TCHAR* Host = TEXT("craft_q_ground");
+    const auto BagOf = [this, Host](bool bBulk, FLDDemoEffectDefinition& Out)
+    {
+        FFixture F;
+        if (!F.Init(*this)) { return false; }
+        const FLDCombatBodyRef Caster = F.AddBody();
+        TArray<FCard> Cards = {{TEXT("build_wall"), ELDCardTargetKind::Skill, FName(Host)}};
+        if (bBulk) { Cards.Add({TEXT("build_bulk"), ELDCardTargetKind::Skill, FName(Host)}); }
+        FLDCombatActiveTerms Terms;
+        FString Error;
+        if (!InstallCards(*this, F, Caster, 6, Cards) || !ActiveTerms(*this, F, Host, Terms)) { return false; }
+        if (!TestTrue(TEXT("The host compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Caster).AttributeProjection,
+            SourceOf(ELDCombatSourceKind::Learned, Host), Terms, Error))) { return false; }
+        const FLDDemoEffectDefinition* Bag = Terms.Values.Effects.FindByPredicate(
+            [](const FLDDemoEffectDefinition& E) { return E.GetOp() == ELDDemoEffectOp::Bag; });
+        if (!TestNotNull(TEXT("The wall makes a bag"), Bag)) { return false; }
+        Out = *Bag;
+        return true;
+    };
+    FLDDemoEffectDefinition Plain, Grown;
+    if (!BagOf(false, Plain) || !BagOf(true, Grown)) { return false; }
+    const auto Cm = [](const FLDDemoRational& V) { return double(V.Numerator) / double(FMath::Max<int64>(V.Denominator, 1)); };
+    return TestTrue(TEXT("A larger area grows the bag's body"), Cm(Grown.DistanceCm) >= Cm(Plain.DistanceCm) * 1.05 - 1e-6)
+        && TestTrue(TEXT("and its blast"), Cm(Grown.RadiusCm) >= Cm(Plain.RadiusCm) * 1.05 - 1e-6);
+}
+
 // Rule 1: push_crash, impact_magic and the knockback's own impact add up (never replace each other); projectile_return makes
 // the push come home and the watch keeps the push's flight; projectile_flight_amp turns a knocked body's flight into a crash
 // of the skill's own damage package at the amp's share.

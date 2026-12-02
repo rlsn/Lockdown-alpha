@@ -250,7 +250,7 @@ def card_terms(value, result):
             result[dest] = scalar(value[source]) if source in value else 0
     elif op == "stat_scale":
         result["ScaleStat"] = ["MaxHP", "Resist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste", "AttackSpeed"].index(value["stat"])
-        result["ScaleTerm"] = ["damage", "shield", "creation_hp", "impact_damage", "momentum", "area", "control", "knockback"].index(value["term"])
+        result["ScaleTerm"] = ["damage", "shield", "impact_damage", "momentum", "area", "control", "knockback"].index(value["term"])
     elif op == "craft_cost":
         result["DelayMs"] = scalar(value["windup"]) if "windup" in value else 0
         result["RatioBp"] = scalar(value["hp"]) if "hp" in value else 0

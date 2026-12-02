@@ -787,7 +787,7 @@ enum class ELDDemoTargetMode : uint8 { Self, Unit, DirectionProjectile, Directio
 
 // stat_scale: the caster stat a build card scales its host by (content order) and the term it grows.
 enum class ELDSkillScaleStat : uint8 { MaxHP, Resist, MoveSpeed, AD, AP, CritChance, CooldownHaste, AttackSpeed, Count };
-enum class ELDSkillScaleTerm : uint8 { Damage, Shield, CreationHP, ImpactDamage, Momentum, Area, Control, Knockback, Count };
+enum class ELDSkillScaleTerm : uint8 { Damage, Shield, ImpactDamage, Momentum, Area, Control, Knockback, Count };
 // The host terms a build card may require (content "requires", SKILL_CLAUSES order): damage, a push or pull, a hard control
 // (stun), a slow, an element, a zone, a bag, a trap, a creation (bag or trap), a flight, a shield, a move of the caster,
 // a burn (fire layers), a self gain (shield, heal or self buff) and an anchor (a bag, trap or zone left on the field).

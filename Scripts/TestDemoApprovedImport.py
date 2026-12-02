@@ -84,7 +84,6 @@ BUILD_FRAMES = {
     "build_swap": ("乾坤大挪移", "build", "modify"),
     "build_skewer": ("糖葫芦", "build", "modify"),
     "build_contagion": ("传染", "build", "modify"),
-    "build_rogue_works": ("违章工事", "build", "modify"),
     "build_bolt": ("开溜", "build", "modify"),
     "build_shake": ("抖一抖", "build", "modify"),
     "build_pump": ("上头", "build", "modify"),
