@@ -26,8 +26,6 @@
   所以检测与离开接触的第一段扫掠用比身体薄 `DetourContactSkinCm` 的胶囊，之后各段经过道具时须容下身体全宽；被两侧夹住时先后退再绕。站在导航网格外时沿检查通过的短路线回到同层网格。
 - 野怪（`ALDCampDirector::AdvanceMemberMotion`）沿路线行走时绕开前方的其他野怪（`AvoidVisibleBodies`，只读野怪自己），
   追击时目标点被别的身体占住、自己已贴到它们（`BlockedAtHeldGoal`）就停下，阻挡不变不重新规划；停滞时先试一次 `TryBlockerDetour` 再放弃；被推到道具、台阶等非地形支撑上时像玩家一样先找回地形（`FindTerrainExit`）再规划。
-- 原地不动的野怪每个权威步照常提交一份运动批次（冲刺命中读它的站位）：零输入且静止检查（`TryAdvanceStationaryMovement`：动态重叠、位置与静态支撑未变）通过时，
-  不开原生捕获，直接提交与捕获结果相同的零记录批次（`MakeStationaryMotionBatch`）；检查不通过时在移动前改走完整捕获。不休眠，也不跳过任何一步。
 - 地面行走到达半径为 `GoalAcceptanceCm`（12 cm），停在点击点上而不是差一个身位。
 
 ## 位移

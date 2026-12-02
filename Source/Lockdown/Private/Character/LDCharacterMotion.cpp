@@ -242,39 +242,6 @@ bool ULDCharacterMovementComponent::FinishNativeMotionCapture(TSharedPtr<const F
     return true;
 }
 
-#if WITH_DEV_AUTOMATION_TESTS
-bool ULDCharacterMovementComponent::bDisableLightStationaryCommit=false;
-#endif
-
-bool ULDCharacterMovementComponent::MakeStationaryMotionBatch(const FLDAuthorityStep& Step, const FLDCombatBodyRef& Body,
-    const FGuid& Stream, const FLDWorldRevision& World, TSharedPtr<const FLDNativeMotionBatch>& Out, FString& Error) const
-{
-    Out.Reset();
-    const double Seconds=Step.EndServerSeconds-Step.StartServerSeconds;
-    // BeginNativeMotionCapture's admission, unchanged.
-    if (NativeCapture || !UpdatedComponent || !Step.Match.IsValid() || !Step.StepSerial || !Body.IsValid()
-        || !Stream.IsValid() || !World.IsValid() || !FMath::IsFinite(Seconds) || Seconds<=0
-        || !FMath::IsFinite(Step.StartServerSeconds) || Step.StartServerSeconds<0 || Seconds>MAX_flt)
-    {
-        Error=TEXT("Native capture requires a unique current body, world and finite step.");
-        return false;
-    }
-    const auto Support=SupportOf(*this);
-    if (Support.Grounded && !Support.Floor.IsValid())
-    { Error=TEXT("Native grounded support has no actual floor component."); return false; }
-    auto Batch=MakeShared<FLDNativeMotionBatch>();
-    Batch->Step=Step;
-    Batch->Body=Body;
-    Batch->StreamId=Stream;
-    Batch->World=World;
-    Batch->PreviousSequence=Batch->ThroughSequence=NativeRecordSequence;
-    Batch->StartFootCm=Batch->EndFootCm=GetActorFeetLocation();
-    Batch->InitialSupport=Batch->FinalSupport=Support;
-    Out=MoveTemp(Batch);
-    Error.Reset();
-    return true;
-}
-
 bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delta, const FQuat& Rotation,
     bool Sweep, FHitResult* Hit, ETeleportType Teleport)
 {

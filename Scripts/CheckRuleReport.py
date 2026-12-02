@@ -88,7 +88,6 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoCamp.Growth",
         "Lockdown.Rules.DemoCamp.Species",
         "Lockdown.Rules.DemoCamp.TierOpening",
-        "Lockdown.Rules.DemoCamp.StationaryCommitParity",
         "Lockdown.Rules.FieldEcology.AnnouncedPlacement",
         "Lockdown.Rules.FieldEcology.JointDeployment",
         "Lockdown.Rules.FieldEcology.RecoveryEligibility",

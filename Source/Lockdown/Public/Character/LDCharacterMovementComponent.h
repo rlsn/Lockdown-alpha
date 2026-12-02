@@ -191,12 +191,6 @@ public:
     uint64 AuthorityIntegrationCount=0, RejectedAuthorityMoves=0, NetworkBookkeepingMoves=0, SuppressedNetworkSimulationMoves=0;
     uint64 AuthorityStationarySteps=0;
     double AuthorityIntegratedSeconds=0;
-#if WITH_DEV_AUTOMATION_TESTS
-    // Every zero-input camp step then takes the whole native capture (the light stationary commit's parity reference).
-    static bool bDisableLightStationaryCommit;
-    // Stationary steps this body committed without the capture shell.
-    uint64 LightStationaryCommits=0;
-#endif
 protected:
     bool TryAdvanceStationaryMovement(float DeltaSeconds);
     // The dash root motion itself (no authority or Demo-world gate): a planar override force covering DistanceCm in
@@ -227,9 +221,6 @@ private:
     bool BeginNativeMotionCapture(const FLDAuthorityStep& Step, const FLDCombatBodyRef& Body,
         const FGuid& Stream, const FLDWorldRevision& World, FString& Error);
     bool FinishNativeMotionCapture(TSharedPtr<const FLDNativeMotionBatch>& Out, FString& Error);
-    // The batch of a stationary step: what a capture around it records, no record, the current foot and support at both ends.
-    bool MakeStationaryMotionBatch(const FLDAuthorityStep& Step, const FLDCombatBodyRef& Body, const FGuid& Stream,
-        const FLDWorldRevision& World, TSharedPtr<const FLDNativeMotionBatch>& Out, FString& Error) const;
     void CaptureNativeSupport() const;
     bool bAuthorityMovementRunning=false;
     bool bStationaryAuthorityInput=false;
