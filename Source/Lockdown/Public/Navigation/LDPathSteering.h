@@ -16,6 +16,8 @@ namespace LDPathSteering
     constexpr double ElevationCornerDeltaZCm=15.;
     constexpr double ElevationWaypointToleranceCm=28.;
     constexpr double ElevationCornerMaxVerticalDiffCm=35.;
+    // How much thinner than the body the detour's sweeps are (TryBlockerDetour): a body pressed into another starts inside it.
+    constexpr double DetourContactSkinCm=2.;
 
     // True when an intermediate corner Path[Index] (Index < Path.Num() - 1) has been reached/passed.
     // Approaching or leaving an elevation change (>15 cm) or standing on a sloped floor (<0.999 normal Z) requires

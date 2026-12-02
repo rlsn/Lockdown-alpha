@@ -121,6 +121,10 @@ private:
         bool bActive = false;
         double BestProgress = 0;
         double LastProgressSeconds = 0;
+        // A stalled walk tries one short detour round what blocks it before it gives up (LDPathSteering::TryBlockerDetour).
+        bool bDetoured = false;
+        // A chase ends beside the crowd that already holds its target's spot (LDPathSteering::BlockedAtHeldGoal).
+        bool bChase = false;
     };
     struct FMemberRead
     {

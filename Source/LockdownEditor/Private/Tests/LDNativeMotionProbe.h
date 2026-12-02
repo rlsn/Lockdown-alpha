@@ -33,6 +33,8 @@ public:
     void TraceFalling(const FVector& InVelocity, const FVector& InAcceleration, float Seconds);
     void TraceFlying(const FVector& InVelocity, const FVector& InAcceleration, float Seconds);
     bool TraceStationary(const FVector& Input=FVector::ZeroVector);
+    // One native walking step driven by a steering input, as the authority's ControlledCharacterMove does (no capture).
+    void SteerWalking(const FVector& Input, float Seconds);
     virtual void PerformMovement(float DeltaSeconds) override;
     void TraceUnrecordedMove();
     // Applies the production dash root motion and integrates it in fixed native steps outside any capture scope.

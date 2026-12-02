@@ -5352,6 +5352,9 @@ struct FRun
     int32 Capacity = 0;
     FLDCombatBodyRef Caster, Target;
     int64 NowMs = 100000;
+    // The caster's facing after placement, and the pointer heading a self release was pressed with (zero: none).
+    double CasterYaw = 0.;
+    FVector SelfPointer = FVector::ZeroVector;
     int32 Releases = 0, ExpectedRefusals = 0;
     TArray<FString> Failures;
     // Install refusals the rules require (Exclusive, MissingTerms, Uncastable, Full), by reason.
@@ -5442,6 +5445,7 @@ struct FRun
         }
         F.Place(Caster, 0, 0);
         F.Place(Target, 150, 0);
+        F.Actor(Caster).SetFacing(float(CasterYaw));
         for (const FLDCombatBodyRef& Ref : {Caster, Target})
         {
             UCharacterMovementComponent* Move = F.Actor(Ref).GetCharacterMovement();
@@ -5477,6 +5481,9 @@ struct FRun
         case ELDDemoTargetMode::Self:
             Action.Target.Kind = ELDCombatTargetKind::Self;
             Action.TargetBody = Caster;
+            // The pointer heading admission keeps for a self release that moves its caster (SelfReleaseAim).
+            Action.Target.Direction = SelfPointer;
+            Action.Direction = SelfPointer;
             break;
         case ELDDemoTargetMode::Unit:
             Action.Target.Kind = ELDCombatTargetKind::Unit;
@@ -5818,6 +5825,52 @@ bool FLDSkillCraftReleaseMatrixTest::RunTest(const FString& Parameters)
     return Run.Failures.IsEmpty() && TestTrue(TEXT("Every delivery released"), Run.Releases > 0);
 }
 
+// A self skill's dash card heads along the pointer heading the skill was pressed with, never along the facing a walk left the
+// caster with: a backward card dashes straight away from the pointer, a forward one toward it; without a heading (an AI or a
+// pointer over no ground) the facing stands.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftSelfDashPointerTest, "Lockdown.Rules.SkillCraft.SelfDashPointer",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillCraftSelfDashPointerTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    using namespace LDBuildPrimitivesTests::ReleaseMatrix;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDDemoContentDefinitions& Defs = F.Catalog->Get();
+    FRun Run(F, Defs);
+    Run.Controller = F.World->SpawnActor<ALDPlayerController>();
+    Run.Level = uint8(FMath::Clamp(Defs.Progression.MaxLevel, 1, int32(MAX_uint8)));
+    Run.Capacity = LDProgression::CardCapacity(Defs.Parameters, Run.Level);
+    const FLDDemoAbilityDefinition* Self = nullptr;
+    FString Error;
+    if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller)
+        || !TestTrue(TEXT("The self delivery"), F.Catalog->FindAbility(TEXT("craft_q_self"), Self, Error) && Self)) { return false; }
+    // The caster faces +Y, as a walk that way left it.
+    Run.CasterYaw = 90.;
+    struct FCase { const TCHAR* Card; FVector Pointer; FVector Way; const TCHAR* Rule; };
+    const FCase Cases[] = {
+        {TEXT("build_vanish"), FVector(1, 0, 0), FVector(-1, 0, 0), TEXT("a backward card dashes straight away from the pointer")},
+        {TEXT("build_bolt"), FVector(-1, 0, 0), FVector(-1, 0, 0), TEXT("a forward card dashes toward the pointer")},
+        {TEXT("build_vanish"), FVector::ZeroVector, FVector(0, -1, 0), TEXT("without a pointer heading the facing stands")}};
+    bool bGood = true;
+    for (const FCase& Case : Cases)
+    {
+        const FLDDemoCardDefinition* Card = Defs.Cards.FindByPredicate([&Case](const FLDDemoCardDefinition& Row) { return Row.Id == Case.Card; });
+        FLDGrowthBuild Build = Run.StartFor(*Self);
+        if (!TestNotNull(FString(TEXT("Card ")) + Case.Card, Card)
+            || !TestTrue(FString(Case.Card) + TEXT(" installs on craft_q_self"), Run.Install(Build, *Self, *Card).Fit == LDProgression::EInstallFit::Fits))
+        { return false; }
+        Run.SelfPointer = Case.Pointer;
+        FVector Push = FVector::ZeroVector;
+        const int32 FailuresBefore = Run.Failures.Num();
+        Run.Release(*Self, {Card}, TEXT("self dash"), ELDCombatReject::None, [&](int32 Step)
+        { if (Step == -1) { PushOf(F, Run.Caster, Push); } });
+        for (int32 Index = FailuresBefore; Index < Run.Failures.Num(); ++Index) { AddError(Run.Failures[Index]); bGood = false; }
+        bGood &= TestTrue(FString::Printf(TEXT("%s (%s, dashed %s)"), Case.Rule, Case.Card, *Push.ToCompactString()),
+            Push.Size2D() > 1. && FVector::DotProduct(Push.GetSafeNormal2D(), Case.Way) > .99);
+    }
+    return bGood;
+}
 // ---- The re-routing cards through the real release (docs/systems/COMBAT_AND_GROWTH.md#改道与派生结算): each card's own rule, and
 // combinations no preset build names (two linked creations per release that burst when they end, a fire zone riding its
 // victim, a pull card on a push skill flinging its victim, a blink back to the release's bag).
@@ -5966,9 +6019,11 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         });
         bGood &= TestTrue(TEXT("zone_attach: the zone follows its struck body"), bRides);
     }
-    // Slingshot: a pull card on a pushing skill pulls by its own distance, then flings by the push.
+    // Slingshot: a pull card on a pushing skill pulls by its own distance, then flings by the push along the press's aim (here
+    // toward the locked target) even though the caster faces elsewhere.
     {
-        bool bSplit = false, bQueued = false, bFlung = false;
+        bool bSplit = false, bQueued = false, bFlung = false, bAimed = false;
+        Run.CasterYaw = 90.;
         Cast(TEXT("craft_q_targeted"), {TEXT("build_heavy"), TEXT("build_hook")}, [&](int32 Step)
         {
             if (Step == -1)
@@ -5982,12 +6037,15 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
                 FString Error;
                 if (!F.Flush(Error)) { AddError(TEXT("slingshot: the pull faults: ") + Error); }
                 bQueued = FAccess::Flings(*F.Driver).Num() == 1;
+                bAimed = bQueued && FVector::DotProduct(FAccess::Flings(*F.Driver)[0].Push.FlingHeading, FVector(1, 0, 0)) > .99;
             }
             if (Step == 6) { bFlung = FAccess::Flings(*F.Driver).IsEmpty(); }
         });
+        Run.CasterYaw = 0.;
         bGood &= TestTrue(TEXT("slingshot: the pull keeps the push apart"), bSplit);
         bGood &= TestTrue(TEXT("slingshot: the pulled body waits for its fling"), bQueued);
         bGood &= TestTrue(TEXT("slingshot: and is flung"), bFlung);
+        bGood &= TestTrue(TEXT("slingshot: along the press's aim, not the caster's facing"), bAimed);
     }
     // blink_back: the release opens its window; the cooling key dashes the caster to the release's bag.
     {

@@ -755,8 +755,11 @@ struct FLDCombatHit
     // M20: the knockback pulls toward its origin instead and stops KnockbackStopCm (centre to centre) short of it.
     bool bKnockbackPull=false;
     double KnockbackStopCm=0;
-    // Slingshot (a pull card on a skill that also pushes): after the pull the body is flung FlingCm along its caster's facing.
+    // Slingshot (a pull card on a skill that also pushes): after the pull the body is flung FlingCm along FlingHeading, the
+    // release's aim as the caster pressed it (the pointer's heading; toward the clicked point or target for a ground or locked
+    // skill), or the caster's facing at release when the press carried none.
     double FlingCm=0;
+    FVector FlingHeading=FVector::ZeroVector;
     // Reaction damage: its reaction, the element it consumed on this target (None: an Overload splash consumed nothing here)
     // and the credit owner of whoever applied that element, named only when exactly one applier held it (the death recap's
     // rule chain, LDDamageRecap). ReactionAssistSetters are every applier of that consumed element: the assist prompt

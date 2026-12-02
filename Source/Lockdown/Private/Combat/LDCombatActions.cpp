@@ -260,7 +260,9 @@ FLDCombatActionReceipt ALDCombatDirector::SubmitAction(const FLDCombatCaller& Ca
     {
     case ELDCombatTargetKind::Missing:
     case ELDCombatTargetKind::Self:
-        Shape&=!Camp && !Request.Target.Observed.IsValid() && !Request.Target.ObservationEpoch && !Request.Target.ServerBody.IsValid();
+        // A self skill may carry the pointer's heading (a dash card on it heads there); none is zero.
+        Shape&=!Camp && !Request.Target.Observed.IsValid() && !Request.Target.ObservationEpoch && !Request.Target.ServerBody.IsValid()
+            && (FVector(Request.Target.Direction).IsZero() || LDCA::ValidDirection(Request.Target.Direction));
         break;
     case ELDCombatTargetKind::Unit:
         Shape&=Camp ? Request.Target.ServerBody.IsValid() && !Request.Target.Observed.IsValid()
@@ -1076,6 +1078,9 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     case ELDDemoTargetMode::Self:
         Action.Target.Kind=ELDCombatTargetKind::Self;
         Action.TargetBody=SelfRef;
+        // A self skill that moves its caster aims with the pointer heading it was pressed with (the body turns to it on
+        // acceptance); without one it keeps the facing at its release.
+        Action.Direction=LDCombatSourceRules::SelfReleaseAim(*ValuesDef,Request.Target.Direction);
         break;
     case ELDDemoTargetMode::Unit:
     {
@@ -1702,10 +1707,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     auto* Movement=Cast<ULDCharacterMovementComponent>(Actor.GetCharacterMovement());
     const auto* DashEffect=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Dash);
-    // A ground, locked or self delivery has no aim of its own: its dash card heads for the point, the target or the facing.
+    // A ground, locked or self delivery has no aim of its own: its dash card heads for the point, the target, the pointer
+    // heading it was pressed with or the facing; a backward card dashes straight away from that heading.
     const FVector DashHeading=DashEffect ? LDCombatSourceRules::CraftDashHeading(Action.Direction,TargetDef.Mode,FootOf(Actor),
         FVector(Action.TargetPoint),TargetFoot,Actor.GetActorForwardVector()) : FVector::ZeroVector;
-    if (DashEffect && (!Movement || !Movement->CanStartDash(DashHeading,LDCA::DashProbeCm)))
+    const FVector DashWay=DashEffect && !bInnate && DashEffect->bReverse ? -DashHeading : DashHeading;
+    if (DashEffect && (!Movement || !Movement->CanStartDash(DashWay,LDCA::DashProbeCm)))
     { Reject=ELDCombatReject::Blocked; return true; }
     FLDCombatAction DeliveryAction=Action;
     if (DashEffect) { DeliveryAction.Direction=DashHeading; }
@@ -2266,6 +2273,15 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         // One hit payload per target, snapshotted at release; a skill's own delivery takes it, or the standard one does.
         FLDCombatHit Template;
         if (!BuildReleasePayload(Body,Source,Terms,ReleaseFoot,EffectId,Action.Token,CastLedger,Template,Error)) { return false; }
+        // Slingshot: the fling heads where the press aimed (a self skill's raw pointer heading included), not where the
+        // caster happens to face once the pull ends.
+        if (Template.FlingCm>0)
+        {
+            const FVector PressAim=!Action.Direction.IsNearlyZero() ? FVector(Action.Direction)
+                : TargetDef.Mode==ELDDemoTargetMode::Self ? LDCombatSourceRules::PlanarHeading(Action.Target.Direction) : FVector::ZeroVector;
+            Template.FlingHeading=LDCombatSourceRules::CraftDashHeading(PressAim,TargetDef.Mode,ReleaseFoot,FVector(Action.TargetPoint),
+                TargetFoot,Actor.GetActorForwardVector());
+        }
         // Source inheritance: every carrier the release leaves settles from this payload (QueueDerived).
         {
             FLDCombatHit Inherited=Template;

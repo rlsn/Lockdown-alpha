@@ -23,6 +23,8 @@
 #include "Framework/LDDemoEntry.h"
 #include "Misc/PackageName.h"
 #include "Region/LDMapRegistry.h"
+#include "World/LDSpawnPlacement.h"
+#include "Development/LDDemoContentCatalog.h"
 #include "UObject/UObjectIterator.h"
 
 ALDNativeMotionProbeCharacter::ALDNativeMotionProbeCharacter(const FObjectInitializer& Initializer)
@@ -145,6 +147,13 @@ bool ULDNativeMotionProbeMovement::TraceStationary(const FVector& Input)
     ControlledCharacterMove(Input,.05f);
     EndIsolatedNativeMotionProbe(Captured,CaptureError);
     return SkippedStationary;
+}
+
+void ULDNativeMotionProbeMovement::SteerWalking(const FVector& Input, float Seconds)
+{
+    Acceleration=ScaleInputAcceleration(ConstrainInputAcceleration(Input));
+    AnalogInputModifier=ComputeAnalogInputModifier();
+    PerformMovement(Seconds);
 }
 
 void ULDNativeMotionProbeMovement::MoveAlongFloor(const FVector& InVelocity, float DeltaSeconds, FStepDownResult* OutStepDownResult)
@@ -387,6 +396,57 @@ namespace
         if (!Test.TestTrue(TEXT("Native CMC has real walkable support"),Movement->PrepareGround())) { return nullptr; }
         return Movement;
     }
+
+    // The saved Demo map with its registry bound (native collision and navigation), and its colliding meshes copied as they
+    // are into a game physics world where the native movement runs; the registry and navigation stay the saved map's.
+    struct FDemoMapWorld
+    {
+        UWorld* Editor=nullptr;
+        ULDMapRegistry* Registry=nullptr;
+        FBox2D Area=FBox2D(ForceInit);
+        TUniquePtr<FNativeWorld> Game;
+
+        bool Load(FAutomationTestBase& Test)
+        {
+            Editor=UEditorLoadingAndSavingUtils::LoadMap(
+                FPackageName::LongPackageNameToFilename(LDDemoEntry::WorldMap,FPackageName::GetMapPackageExtension()));
+            if (!Test.TestNotNull(TEXT("Saved Demo world"),Editor)) { return false; }
+            FlushAsyncLoading();
+            FAssetCompilingManager::Get().FinishAllCompilation();
+            Registry=Editor->GetSubsystem<ULDMapRegistry>();
+            FString Error;
+            if (!Test.TestNotNull(TEXT("Registry"),Registry)
+                || !Test.TestTrue(TEXT("Native world binding: ")+Error,Registry->Rebuild(Error))) { return false; }
+            for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
+            {
+                if (It->GetWorld()==Editor && Registry->IsTerrainFloor(*It))
+                { Area+=FVector2D(It->Bounds.GetBox().Min); Area+=FVector2D(It->Bounds.GetBox().Max); }
+            }
+            if (!Test.TestTrue(TEXT("The Demo map has terrain floors"),Area.bIsValid)) { return false; }
+            Game=MakeUnique<FNativeWorld>();
+            if (!Test.TestNotNull(TEXT("Native physics world"),Game->World)) { return false; }
+            for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+            {
+                if (It->GetWorld()!=Editor || !It->GetStaticMesh() || !It->IsQueryCollisionEnabled()) { continue; }
+                auto* Actor=Game->World->SpawnActor<AActor>();
+                auto* Mesh=NewObject<UStaticMeshComponent>(Actor);
+                Actor->SetRootComponent(Mesh);
+                Actor->AddInstanceComponent(Mesh);
+                Mesh->SetStaticMesh(It->GetStaticMesh());
+                Mesh->SetMobility(EComponentMobility::Static);
+                Mesh->SetWorldTransform(It->GetComponentTransform());
+                Mesh->SetCollisionProfileName(It->GetCollisionProfileName());
+                Mesh->SetCollisionEnabled(It->GetCollisionEnabled());
+                Mesh->SetCollisionObjectType(It->GetCollisionObjectType());
+                Mesh->SetCollisionResponseToChannels(It->GetCollisionResponseToChannels());
+                Mesh->CanCharacterStepUpOn=It->CanCharacterStepUpOn;
+                Mesh->SetWalkableSlopeOverride(It->GetWalkableSlopeOverride());
+                Mesh->SetCanEverAffectNavigation(false);
+                Mesh->RegisterComponentWithWorld(Game->World);
+            }
+            return true;
+        }
+    };
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDNativeStationaryProbe, "Lockdown.Rules.DemoMotionProbe.Stationary",
@@ -993,44 +1053,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDNativeDemoMapDashProbe, "Lockdown.Rules.Demo
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDNativeDemoMapDashProbe::RunTest(const FString& Parameters)
 {
-    UWorld* Editor=UEditorLoadingAndSavingUtils::LoadMap(
-        FPackageName::LongPackageNameToFilename(LDDemoEntry::WorldMap,FPackageName::GetMapPackageExtension()));
-    if (!TestNotNull(TEXT("Saved Demo world"),Editor)) { return false; }
-    FlushAsyncLoading();
-    FAssetCompilingManager::Get().FinishAllCompilation();
-    auto* Registry=Editor->GetSubsystem<ULDMapRegistry>();
+    FDemoMapWorld Map;
+    if (!Map.Load(*this)) { return false; }
+    auto* Registry=Map.Registry;
+    const FBox2D Area=Map.Area;
+    FNativeWorld& Game=*Map.Game;
     FString Error;
-    if (!TestNotNull(TEXT("Registry"),Registry) || !TestTrue(TEXT("Native world binding: ")+Error,Registry->Rebuild(Error))) { return false; }
-    FBox2D Area(ForceInit);
-    for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
-    {
-        if (It->GetWorld()==Editor && Registry->IsTerrainFloor(*It))
-        { Area+=FVector2D(It->Bounds.GetBox().Min); Area+=FVector2D(It->Bounds.GetBox().Max); }
-    }
-    if (!TestTrue(TEXT("The Demo map has terrain floors"),Area.bIsValid)) { return false; }
-    // The map's colliding meshes, copied as they are into a game physics world where the native movement runs (the
-    // registry and navigation stay the saved map's).
-    FNativeWorld Game;
-    if (!TestNotNull(TEXT("Native physics world"),Game.World)) { return false; }
-    for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
-    {
-        if (It->GetWorld()!=Editor || !It->GetStaticMesh() || !It->IsQueryCollisionEnabled()) { continue; }
-        auto* Actor=Game.World->SpawnActor<AActor>();
-        auto* Mesh=NewObject<UStaticMeshComponent>(Actor);
-        Actor->SetRootComponent(Mesh);
-        Actor->AddInstanceComponent(Mesh);
-        Mesh->SetStaticMesh(It->GetStaticMesh());
-        Mesh->SetMobility(EComponentMobility::Static);
-        Mesh->SetWorldTransform(It->GetComponentTransform());
-        Mesh->SetCollisionProfileName(It->GetCollisionProfileName());
-        Mesh->SetCollisionEnabled(It->GetCollisionEnabled());
-        Mesh->SetCollisionObjectType(It->GetCollisionObjectType());
-        Mesh->SetCollisionResponseToChannels(It->GetCollisionResponseToChannels());
-        Mesh->CanCharacterStepUpOn=It->CanCharacterStepUpOn;
-        Mesh->SetWalkableSlopeOverride(It->GetWalkableSlopeOverride());
-        Mesh->SetCanEverAffectNavigation(false);
-        Mesh->RegisterComponentWithWorld(Game.World);
-    }
     UWorld* World=Game.World;
     auto* Body=Game.Body(FVector(Area.GetCenter(),5000.));
     if (!TestNotNull(TEXT("Probe body"),Body)) { return false; }
@@ -1073,12 +1101,21 @@ bool FLDNativeDemoMapDashProbe::RunTest(const FString& Parameters)
                     {
                         const FVector D=Heading.RotateAngleAxis(Skew,FVector::UpVector);
                         const double Cm=bPush?180.:450., Sec=bPush?.16:.18;
-                        double Landed=0;
-                        if (!ULDCharacterMovementComponent::LandedDashDistance(*Registry,Start-FVector(0,0,Half),D,Cm,Capsule,Landed,Error,bPush))
-                        { return TestTrue(TEXT("Landing query: ")+Error,false); }
+                        // A dash lands where the production plan puts it (a grazed corner turns it); a push keeps its line.
+                        FVector Landing=FVector::ZeroVector;
+                        if (bPush)
+                        {
+                            double Landed=0;
+                            if (!ULDCharacterMovementComponent::LandedDashDistance(*Registry,Start-FVector(0,0,Half),D,Cm,Capsule,Landed,Error,true))
+                            { return TestTrue(TEXT("Landing query: ")+Error,false); }
+                            Landing=D*Landed;
+                        }
+                        else if (!ULDCharacterMovementComponent::PlanDashLanding(*Registry,Start-FVector(0,0,Half),D,Cm,Capsule,Landing,Error))
+                        { return TestTrue(TEXT("Dash landing: ")+Error,false); }
+                        const double Landed=Landing.Size2D();
                         if (Landed<1. || !Place(Start)) { continue; }
                         ++Pushes;
-                        if (!Move->TraceDash(D,Landed,Sec*Landed/Cm,1.f/60.f,FMath::CeilToInt(Sec*60.)+2,Error))
+                        if (!Move->TraceDash(Landing.GetSafeNormal2D(),Landed,Sec*Landed/Cm,1.f/60.f,FMath::CeilToInt(Sec*60.)+2,Error))
                         { return TestTrue(TEXT("Dash root motion: ")+Error,false); }
                         const FVector End=Move->UpdatedComponent->GetComponentLocation();
                         Overlapping+=Penetrating(End)?1:0;
@@ -1105,5 +1142,207 @@ bool FLDNativeDemoMapDashProbe::RunTest(const FString& Parameters)
     AddInfo(FString::Printf(TEXT("Demo map displacements: %d from %d wall-side points, %d stuck, %d resting over 2 cm into a mesh"),
         Pushes,Points,Stuck,Overlapping));
     return TestTrue(TEXT("Enough wall-side displacements were tried"),Pushes>5000) && TestEqual(TEXT("No displacement leaves the body stuck"),Stuck,0);
+}
+// Slope routes on the saved Demo map: for every scene ramp, routes planned from below it to above it and back down (each
+// end straight ahead of the ramp or off to either side) and walked by the native movement with the production steering
+// arrive without ever turning the body back toward a corner it has already passed.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDNativeDemoRampWalkProbe, "Lockdown.Rules.DemoMotionProbe.RampRouteWalk",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDNativeDemoRampWalkProbe::RunTest(const FString& Parameters)
+{
+    FDemoMapWorld Map;
+    if (!Map.Load(*this)) { return false; }
+    FString Error;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    FCollisionShape Capsule;
+    if (!TestTrue(TEXT("Runtime content: ")+Error,LDDemoEntry::LoadRuntimeContent(Content,Error))
+        || !TestTrue(TEXT("Approved capsule: ")+Error,ULDMapRegistry::ContentCapsule(*Content,Capsule,Error))) { return false; }
+    const auto& SpeedValue=Content->Get().Parameters.MoveSpeedCmPerSec.Base;
+    const double Speed=double(SpeedValue.Numerator)/double(SpeedValue.Denominator);
+    // Slopes: sloped walkable ground on a 400 cm grid, one sample per 800 cm, each with its uphill direction.
+    struct FSlope { FVector2D Point, Up; };
+    TArray<FSlope> Ramps;
+    for (double X=Map.Area.Min.X; X<=Map.Area.Max.X; X+=400.)
+    {
+        for (double Y=Map.Area.Min.Y; Y<=Map.Area.Max.Y; Y+=400.)
+        {
+            FVector Ground,Normal;
+            if (!Map.Registry->ResolveWalkableGround(FVector2D(X,Y),Ground,&Normal) || Normal.Z>.99
+                || Normal.Z<GetDefault<ALDCharacter>()->GetCharacterMovement()->GetWalkableFloorZ()) { continue; }
+            const FVector2D Point(X,Y);
+            if (Ramps.ContainsByPredicate([&](const FSlope& Other) { return FVector2D::Distance(Other.Point,Point)<800.; })) { continue; }
+            Ramps.Add({Point,-FVector2D(Normal.X,Normal.Y).GetSafeNormal()});
+        }
+    }
+    if (!TestTrue(TEXT("The Demo map has slopes"),!Ramps.IsEmpty())) { return false; }
+    auto* Body=Map.Game->Body(FVector(Map.Area.GetCenter(),5000.));
+    if (!TestNotNull(TEXT("Probe body"),Body)) { return false; }
+    Body->GetCapsuleComponent()->SetCapsuleSize(Capsule.GetCapsuleRadius(),Capsule.GetCapsuleHalfHeight());
+    auto* Move=CastChecked<ULDNativeMotionProbeMovement>(Body->GetCharacterMovement());
+    const auto* Defaults=GetDefault<ALDCharacter>()->GetCharacterMovement();
+    Move->MaxWalkSpeed=float(Speed);
+    Move->MaxAcceleration=Defaults->MaxAcceleration;
+    Move->BrakingDecelerationWalking=Defaults->BrakingDecelerationWalking;
+    Move->GroundFriction=Defaults->GroundFriction;
+    Move->MaxStepHeight=Defaults->MaxStepHeight;
+    Move->bMaintainHorizontalGroundVelocity=Defaults->bMaintainHorizontalGroundVelocity;
+    Move->MaxSimulationTimeStep=Defaults->MaxSimulationTimeStep;
+    Move->bCanWalkOffLedges=false;
+    Move->SetWalkableFloorAngle(Defaults->GetWalkableFloorAngle());
+    const FName Surface(*Map.Registry->GetGeometry()->Surfaces[0].Id);
+    const auto Legal=[&](const FVector2D& Point, FLDLegalGround& Out)
+    {
+        FVector Ground;
+        ELDWorldQueryFailure Failure=ELDWorldQueryFailure::None;
+        FString Ignored;
+        return Map.Registry->ResolveWalkableGround(Point,Ground)
+            && Map.Registry->QueryGround(Map.Registry->Revision(),Ground,Capsule,Surface,Out,Failure,Ignored);
+    };
+    constexpr float Tick=1.f/60.f;
+    int32 Routes=0,TurnedBack=0,Unarrived=0;
+    for (const FSlope& Ramp : Ramps)
+    {
+        const FVector2D Up=Ramp.Up;
+        const FVector2D Side(-Up.Y,Up.X);
+        TArray<FVector2D> Below,Above;
+        for (const double Offset : {0.,-300.,300.})
+        {
+            Below.Add(Ramp.Point-Up*450.+Side*Offset);
+            Above.Add(Ramp.Point+Up*450.+Side*Offset);
+        }
+        for (const bool bClimb : {true,false})
+        {
+            for (const FVector2D& From : bClimb?Below:Above)
+            {
+                for (const FVector2D& To : bClimb?Above:Below)
+                {
+                    FLDLegalGround Start,Goal,Planned;
+                    FLDCompletePath Path;
+                    ELDWorldQueryFailure Failure=ELDWorldQueryFailure::None;
+                    if (!Legal(From,Start) || !Legal(To,Goal) || FMath::Abs(Goal.FootCm.Z-Start.FootCm.Z)<100.
+                        || !LDPathSteering::PlanRoute(*Map.Registry,Start,Goal.SurfaceCm,Surface,LDPathSteering::EGoal::Ground,
+                            Capsule,Path,Planned,Failure,Error)) { Error.Reset(); continue; }
+                    Move->StopDemoDash();
+                    Body->SetActorLocation(LDSpawnPlacement::StandingOrigin(Start),false,nullptr,ETeleportType::TeleportPhysics);
+                    if (!Move->PrepareGround()) { continue; }
+                    ++Routes;
+                    TArray<FVector> Points=Path.Points;
+                    int32 Index=Points.Num()>1?1:0;
+                    bool bArrived=false,bTurned=false;
+                    const int32 Ticks=FMath::CeilToInt((Path.LengthCm/Speed*2.+3.)/Tick);
+                    for (int32 Step=0; Step<Ticks && !bArrived; ++Step)
+                    {
+                        bArrived=LDPathSteering::AtGoal(*Body,Points.Last(),40.);
+                        if (bArrived) { break; }
+                        const int32 Before=Index;
+                        const FVector Input=LDPathSteering::Steering(Points,Index,*Body);
+                        const FVector Velocity=FVector(Move->Velocity.X,Move->Velocity.Y,0);
+                        if (!bTurned && Velocity.Size()>Speed*.5 && FVector::DotProduct(Input.GetSafeNormal2D(),Velocity.GetSafeNormal())<-.5)
+                        {
+                            bTurned=true;
+                            if (++TurnedBack<=12)
+                            {
+                                const FVector Foot=Body->GetNavAgentLocation();
+                                AddError(FString::Printf(TEXT("Turned back: %s slope %s up %s; foot %s floorZ %.3f corner %d/%d (was %d) %s prev %s next %s"),
+                                    bClimb?TEXT("climbing"):TEXT("descending"),*Ramp.Point.ToString(),*Ramp.Up.ToString(),
+                                    *Foot.ToCompactString(),Move->CurrentFloor.HitResult.ImpactNormal.Z,Index,Points.Num(),Before,
+                                    *Points[Index].ToCompactString(),Index>0?*Points[Index-1].ToCompactString():TEXT("-"),
+                                    Index+1<Points.Num()?*Points[Index+1].ToCompactString():TEXT("-")));
+                            }
+                        }
+                        Move->SteerWalking(Input,Tick);
+                    }
+                    if (!bArrived && ++Unarrived<=12)
+                    {
+                        AddError(FString::Printf(TEXT("Not arrived: %s from %s to %s, stopped at %s on corner %d/%d %s"),
+                            bClimb?TEXT("climbing"):TEXT("descending"),*Start.FootCm.ToCompactString(),*Points.Last().ToCompactString(),
+                            *Body->GetNavAgentLocation().ToCompactString(),Index,Points.Num(),*Points[Index].ToCompactString()));
+                    }
+                }
+            }
+        }
+    }
+    AddInfo(FString::Printf(TEXT("Demo ramp routes: %d walked over %d ramps, %d turned back, %d not arrived"),Routes,Ramps.Num(),
+        TurnedBack,Unarrived));
+    return TestTrue(TEXT("Enough ramp routes were walked"),Routes>=Ramps.Num()) && TestEqual(TEXT("No route turns back"),TurnedBack,0)
+        && TestEqual(TEXT("Every route arrives"),Unarrived,0);
+}
+// Dashes that graze a corner on the saved Demo map: from a 300 cm grid of legal ground, sixteen headings each, whenever a
+// walking capsule along a dash's straight landing meets static geometry its centre line passes, the planned landing turns
+// past the corner, and the native movement over the map's own collision ends the dash on it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDNativeDemoDashCornerProbe, "Lockdown.Rules.DemoMotionProbe.DashPastCorners",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDNativeDemoDashCornerProbe::RunTest(const FString& Parameters)
+{
+    FDemoMapWorld Map;
+    if (!Map.Load(*this)) { return false; }
+    FString Error;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    FCollisionShape Capsule;
+    if (!TestTrue(TEXT("Runtime content: ")+Error,LDDemoEntry::LoadRuntimeContent(Content,Error))
+        || !TestTrue(TEXT("Approved capsule: ")+Error,ULDMapRegistry::ContentCapsule(*Content,Capsule,Error))) { return false; }
+    UWorld* World=Map.Game->World;
+    auto* Body=Map.Game->Body(FVector(Map.Area.GetCenter(),5000.));
+    if (!TestNotNull(TEXT("Probe body"),Body)) { return false; }
+    Body->GetCapsuleComponent()->SetCapsuleSize(Capsule.GetCapsuleRadius(),Capsule.GetCapsuleHalfHeight());
+    auto* Move=CastChecked<ULDNativeMotionProbeMovement>(Body->GetCharacterMovement());
+    Move->SetWalkableFloorAngle(GetDefault<ALDCharacter>()->GetCharacterMovement()->GetWalkableFloorAngle());
+    const double Half=Capsule.GetCapsuleHalfHeight();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(LDMapDashCornerProbe),false,Body);
+    constexpr double Cm=450., Sec=.18;
+    // The native end of a dash from Start to the planar offset Landing, or false when it could not run.
+    const auto Dash=[&](const FVector& Start, const FVector& Landing, FVector& End)
+    {
+        Move->StopDemoDash();
+        Body->SetActorLocation(Start,false,nullptr,ETeleportType::TeleportPhysics);
+        if (!Move->PrepareGround()) { return false; }
+        const double Landed=Landing.Size2D();
+        if (!Move->TraceDash(Landing.GetSafeNormal2D(),Landed,Sec*Landed/Cm,1.f/60.f,FMath::CeilToInt(Sec*60.)+2,Error)) { return false; }
+        End=Move->GetActorFeetLocation();
+        return true;
+    };
+    int32 Turns=0,Reached=0,StraightCaught=0,Worse=0;
+    for (double X=Map.Area.Min.X; X<=Map.Area.Max.X; X+=300.)
+    {
+        for (double Y=Map.Area.Min.Y; Y<=Map.Area.Max.Y; Y+=300.)
+        {
+            FVector Surface;
+            FHitResult Rest;
+            if (!Map.Registry->ResolveWalkableGround(FVector2D(X,Y),Surface)
+                || !World->SweepSingleByChannel(Rest,Surface+FVector(0,0,Half+250.),Surface+FVector(0,0,Half-30.),FQuat::Identity,
+                    ECC_Pawn,Capsule,Query) || Rest.bStartPenetrating || Rest.ImpactNormal.Z<.64) { continue; }
+            const FVector Start=Rest.Location+FVector(0,0,.5);
+            const FVector Foot=Start-FVector(0,0,Half);
+            for (int32 Dir=0; Dir<16; ++Dir)
+            {
+                const FVector D=FRotator(0,Dir*22.5,0).Vector();
+                FHitResult Wall;
+                if (!World->SweepSingleByChannel(Wall,Start,Start+D*Cm,FQuat::Identity,ECC_Pawn,Capsule,Query) || Wall.ImpactNormal.Z>.6) { continue; }
+                FVector Landing;
+                if (!ULDCharacterMovementComponent::PlanDashLanding(*Map.Registry,Foot,D,Cm,Capsule,Landing,Error))
+                { return TestTrue(TEXT("Dash landing: ")+Error,false); }
+                if (Landing.IsNearlyZero() || FVector::DotProduct(Landing.GetSafeNormal2D(),D)>.99999) { continue; }
+                ++Turns;
+                FVector End,StraightEnd;
+                // The same dash along the aim, as it ran before the turn.
+                const FVector Straight=D*Landing.Size2D();
+                if (!Dash(Start,Landing,End) || !Dash(Start,Straight,StraightEnd)) { return TestTrue(TEXT("Dash root motion: ")+Error,false); }
+                const double Miss=FVector::Dist2D(End,Foot+Landing), StraightMiss=FVector::Dist2D(StraightEnd,Foot+Straight);
+                Reached+=Miss<=10.?1:0;
+                StraightCaught+=StraightMiss>30.?1:0;
+                if (Miss>StraightMiss+10. && ++Worse<=10)
+                {
+                    AddInfo(FString::Printf(TEXT("A turned dash missed its landing by %.1f cm, the aimed one by %.1f: from %s heading %.1f landing %s ended %s"),
+                        Miss,StraightMiss,*Foot.ToCompactString(),Dir*22.5,*Landing.ToCompactString(),*(End-Foot).ToCompactString()));
+                }
+            }
+        }
+    }
+    AddInfo(FString::Printf(TEXT("Demo corner turns: %d planned, %d reached their landing; the aimed dash caught on %d of them; %d ran worse"),
+        Turns,Reached,StraightCaught,Worse));
+    // The turn is planned from scene queries, not a rerun of the native walk: a ledge the walk stops at can still catch one.
+    return TestTrue(TEXT("The map has grazed corners"),Turns>=20)
+        && TestTrue(TEXT("Nine in ten turned dashes reach their landing"),Reached*10>=Turns*9)
+        && TestTrue(TEXT("At most one turned dash in a hundred runs worse than the aimed one"),Worse*100<=Turns);
 }
 #endif

@@ -125,7 +125,11 @@ namespace LDPathSteering
         const FVector Forward = ToWaypoint.GetSafeNormal2D();
         const FVector Left(-Forward.Y, Forward.X, 0.);
         const FVector Height(0., 0., Capsule->GetScaledCapsuleHalfHeight());
-        const FCollisionShape Shape = Capsule->GetCollisionShape();
+        // The native movement leaves a body pressed into another one a fraction of a centimetre deep, so the full capsule
+        // starts every sweep inside it: the sweeps use a capsule a contact skin thinner, which sees that body ahead of it and
+        // lets a leg leading away from it pass.
+        const FCollisionShape Shape = FCollisionShape::MakeCapsule(float(FMath::Max(1., Radius - DetourContactSkinCm)),
+            float(FMath::Max(1., Capsule->GetScaledCapsuleHalfHeight() - DetourContactSkinCm)));
         FCollisionQueryParams Query = LDNativeGround::Query(*World);
         Query.AddIgnoredActor(&Body);
 
@@ -145,10 +149,15 @@ namespace LDPathSteering
         const double Past = Other ? 2. * (Radius + Other->GetScaledCapsuleRadius()) + Radius : Radius * 4.;
         const double Advance = FMath::Min(Distance, Blocker.Distance + Past);
         const FVector Rejoin = Foot + Forward * Advance;
-        const auto Clear = [&](const FVector& Start, const FVector& End)
+        // The departure leg starts in contact and takes the thinner capsule. Past props, which never give way, every later leg
+        // must fit the body's whole width (keeping the same lift off the floor, which the floor traces below follow); other
+        // bodies are pressed against as on the departure leg.
+        const FCollisionShape Whole = FCollisionShape::MakeCapsule(float(Radius), Shape.GetCapsuleHalfHeight());
+        const auto Clear = [&](const FVector& Start, const FVector& End, bool bDeparture)
         {
             FHitResult Hit;
-            if (LDNativeGround::Sweep(*World, Hit, Start + Height, End + Height, Shape, Query) || BodySweep(Hit, Start, End)) { return false; }
+            if (LDNativeGround::Sweep(*World, Hit, Start + Height, End + Height, bDeparture ? Shape : Whole, Query)
+                || BodySweep(Hit, Start, End)) { return false; }
             const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector::Dist2D(Start, End) / Radius));
             for (int32 Step = 1; Step <= Steps; ++Step)
             {
@@ -159,15 +168,17 @@ namespace LDPathSteering
             return true;
         };
 
-        // Try short, swept paths on either side of the prop. The original route resumes beyond it.
+        // Try short, swept paths on either side of the prop. The original route resumes beyond it. A body wedged between two
+        // blockers first backs off them.
+        for (const double Back : {.25, 2.})
         for (const double Width : {1.5, 2.5, 3.5})
         {
             for (const double Side : {-1., 1.})
             {
                 const FVector Offset = Left * (Side * Radius * Width);
-                const FVector Entry = Foot + Offset - Forward * (Radius * .25);
+                const FVector Entry = Foot + Offset - Forward * (Radius * Back);
                 const FVector Exit = Rejoin + Offset;
-                if (Clear(Foot, Entry) && Clear(Entry, Exit) && Clear(Exit, Rejoin))
+                if (Clear(Foot, Entry, true) && Clear(Entry, Exit, false) && Clear(Exit, Rejoin, false))
                 {
                     const FVector Detour[] = {Foot, Entry, Exit, Rejoin};
                     Path.Insert(Detour, UE_ARRAY_COUNT(Detour), Index);
