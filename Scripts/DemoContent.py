@@ -48,9 +48,9 @@ NATIVE_ENUMS = {
 # Inclusive native numbers that are never reused (#198 retires the passives, cower, attribute cards, their statuses and
 # unused ops; #287 P2 retires the components 1-63 below the cards; P4 retires the grievous status and operation and the
 # projectile zone; modular skill crafting retires the fixed actives and the operations only they used).
-RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322], [338, 338], [341, 341], [344, 349], [356, 356], [368, 368], [370, 370], [374, 374], [379, 379], [384, 384], [398, 398]],
+RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [322, 322], [338, 338], [341, 341], [344, 349], [356, 356], [368, 368], [370, 370], [374, 374], [379, 379], [384, 384], [392, 392], [398, 398]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
-                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [292, 292], [302, 302], [306, 306], [316, 316], [328, 328]]}
+                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [292, 292], [302, 302], [306, 306], [316, 316], [328, 328]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
 CAMP_TIERS = frozenset(("Low", "High", "Elite", "Ancient"))
 # Every operation the importer accepts: the crafted deliveries' own operations, the build cards' payloads in their active
@@ -69,7 +69,7 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            "combo_momentum", "basic_cooldown_cut", "combo_skill_hit", "combo_knockback", "combo_double",
                            "overcap_extra_hit", "basic_ap_rider", "focus_attack_speed", "skill_hit_momentum", "auto_recast",
                            "skill_damage_factor", "hp_cost", "skill_ad_rider", "skill_growth", "skill_element",
-                           "dash_contact_reset", "dash_split", "dash_phase", "dash_contact_element", "takedown_reset",
+                           "dash_contact_reset", "dash_split", "dash_phase", "takedown_reset",
                            "last_stand", "reaction_momentum", "reaction_element", "skill_crit", "lifesteal_skills",
                            "armor_to_hp", "overheal_shield", "missing_hp_attack_speed", "haste_momentum",
                            "kill_growth", "control_growth", "idle_charge", "element_aura", "element_duration",
@@ -97,7 +97,7 @@ EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
 # The operations a card of each form may carry: a passive (body) card the holder, its basic attack and its innate D dash
 # (DASH_CARD_OPS); a build card its crafted host. The skill, dash and medal forms are retired and carry nothing.
 DASH_CARD_OPS = frozenset(("dash_contact_reset", "empower_basic", "dash_split", "dash_phase", "dash_ice", "ground_relocate",
-                           "dash_ram", "runaway_train", "dash_contact_element"))
+                           "dash_ram", "runaway_train"))
 FORM_OPS = {
     "skill": frozenset(),
     "dash": frozenset(),

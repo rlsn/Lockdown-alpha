@@ -3032,12 +3032,17 @@ bool FLDCardRuleD10Test::RunTest(const FString& Parameters)
     return RunCardRule(*this, {TEXT("card_ice_trail"), ELDDemoEffectOp::DashIce, ELDCardTargetKind::Body},
         [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
         {
+            // No skill element yet: no band.
+            F.Body(Holder).SpellbladeElement = ELDCombatElement::None;
             if (!CompleteDash(*this, F, Holder)) { return false; }
             const TArray<FLDGroundState>& Live = FAccess::GroundStates(*F.Driver);
-            return TestTrue(TEXT("Each copy leaves a 160 cm wide, 5 s ice band along the path"), Live.Num() == Copies
+            if (!TestEqual(TEXT("A dash before any skill element leaves no band"), Live.Num(), 0)) { return false; }
+            F.Body(Holder).SpellbladeElement = ELDCombatElement::Fire;
+            if (!CompleteDash(*this, F, Holder)) { return false; }
+            return TestTrue(TEXT("Each copy leaves a 160 cm wide, 5 s band of the latest element's ground along the path"), Live.Num() == Copies
                 && Algo::AllOf(Live, [&](const FLDGroundState& Row)
                 {
-                    return Row.Kind == ELDGroundStateKind::Ice && FMath::IsNearlyEqual(Row.RadiusCm, 80.) && FMath::IsNearlyEqual(Row.HalfLengthCm, 200.)
+                    return Row.Kind == ELDGroundStateKind::Fire && FMath::IsNearlyEqual(Row.RadiusCm, 80.) && FMath::IsNearlyEqual(Row.HalfLengthCm, 200.)
                         && Row.ExpiresAtMs - Row.StartMs == 5000 && Row.Owner.SourceEntity == Holder.Victim.EntityId;
                 }));
         });
@@ -3074,6 +3079,7 @@ bool FLDCardD10D11OrderTest::RunTest(const FString& Parameters)
     FString Error;
     const FVector Placed(2000, 0, 0);
     FAccess::SpawnGround(*F.Driver, ELDGroundStateKind::Puddle, ApplierOf(F, Holder), Placed, 1000, Error);
+    F.Body(Holder).SpellbladeElement = ELDCombatElement::Chill;
     if (!CompleteDash(*this, F, Holder)) { return false; }
     const TArray<FLDGroundState>& Live = FAccess::GroundStates(*F.Driver);
     bool bGood = TestFalse(TEXT("The ground placed before the dash moved away"),

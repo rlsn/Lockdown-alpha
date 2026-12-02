@@ -143,7 +143,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_vanish", ELDDemoCardId, BuildVanish),
     DEMO_ID("cards", "build_flop", ELDDemoCardId, BuildFlop),
     DEMO_ID("cards", "build_desperado", ELDDemoCardId, BuildDesperado),
-    DEMO_ID("cards", "card_smear", ELDDemoCardId, CardSmear),
     DEMO_ID("cards", "card_pin_amp", ELDDemoCardId, CardPinAmp),
     DEMO_ID("cards", "build_charge", ELDDemoCardId, BuildCharge),
     DEMO_ID("cards", "build_shield_store", ELDDemoCardId, BuildShieldStore),
@@ -246,7 +245,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "dash_contact_reset", ELDDemoEffectOp, DashContactReset),
     DEMO_ID("effect_ops", "dash_split", ELDDemoEffectOp, DashSplit),
     DEMO_ID("effect_ops", "dash_phase", ELDDemoEffectOp, DashPhase),
-    DEMO_ID("effect_ops", "dash_contact_element", ELDDemoEffectOp, DashContactElement),
     DEMO_ID("effect_ops", "takedown_reset", ELDDemoEffectOp, TakedownReset),
     DEMO_ID("effect_ops", "last_stand", ELDDemoEffectOp, LastStand),
     DEMO_ID("effect_ops", "reaction_momentum", ELDDemoEffectOp, ReactionMomentum),
@@ -396,8 +394,8 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredCards[] = {{0, 199}, {201, 202}, {205, 205}, {207, 211}, {213, 218}, {220, 223},
         {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274}, {276, 279},
         {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {322, 322}, {338, 338}, {341, 341}, {344, 349}, {356, 356},
-        {368, 368}, {370, 370}, {374, 374}, {379, 379}, {384, 384}, {398, 398}};
-    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {302, 302}, {306, 306}, {316, 316}, {328, 328}};
+        {368, 368}, {370, 370}, {374, 374}, {379, 379}, {384, 384}, {392, 392}, {398, 398}};
+    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {302, 302}, {306, 306}, {316, 316}, {328, 328}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
         {TEXT("stats"), RetiredStats}, {TEXT("cards"), RetiredCards}, {TEXT("statuses"), RetiredStatuses},
@@ -1425,7 +1423,7 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::SkillAdRider) | OpBit(ELDDemoEffectOp::SkillGrowth) |
     OpBit(ELDDemoEffectOp::SkillElement) | OpBit(ELDDemoEffectOp::DashContactReset) |
     OpBit(ELDDemoEffectOp::DashSplit) | OpBit(ELDDemoEffectOp::DashPhase) |
-    OpBit(ELDDemoEffectOp::DashContactElement) | OpBit(ELDDemoEffectOp::TakedownReset) |
+    OpBit(ELDDemoEffectOp::TakedownReset) |
     OpBit(ELDDemoEffectOp::LastStand) | OpBit(ELDDemoEffectOp::ReactionMomentum) |
     OpBit(ELDDemoEffectOp::ReactionElement) | OpBit(ELDDemoEffectOp::SkillCrit) |
     OpBit(ELDDemoEffectOp::LifestealSkills) | OpBit(ELDDemoEffectOp::ArmorToHp) |
@@ -1500,7 +1498,7 @@ constexpr FOpMask FormOps[] = {
     FOpMask(),
     OpBit(ELDDemoEffectOp::DashContactReset) | OpBit(ELDDemoEffectOp::EmpowerBasic) | OpBit(ELDDemoEffectOp::DashSplit) |
     OpBit(ELDDemoEffectOp::DashPhase) | OpBit(ELDDemoEffectOp::DashIce) | OpBit(ELDDemoEffectOp::GroundRelocate) |
-    OpBit(ELDDemoEffectOp::DashRam) | OpBit(ELDDemoEffectOp::RunawayTrain) | OpBit(ELDDemoEffectOp::DashContactElement) |
+    OpBit(ELDDemoEffectOp::DashRam) | OpBit(ELDDemoEffectOp::RunawayTrain) |
     OpBit(ELDDemoEffectOp::ControlAmp) |
     OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::LastStand) |
     OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ReactionElement) |
@@ -2291,14 +2289,11 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
         break;
     case ELDDemoEffectOp::SkillElement:
-    case ELDDemoEffectOp::DashContactElement:
     {
         FString Element;
-        // A dash shock may name "recent": the element of the holder's latest skill (no element of its own).
         if (!F.Text(TEXT("element"), Element)
-            || !Check.Require((Out.GetOp() == ELDDemoEffectOp::DashContactElement && Element == TEXT("recent"))
-                || ElementField(Element, Out.Element), Path + TEXT(".element"), TEXT("unknown element"))
-            || (Out.GetOp() == ELDDemoEffectOp::SkillElement && !IntInto(F, TEXT("stacks"), Out.Count, 1, 10)))
+            || !Check.Require(ElementField(Element, Out.Element), Path + TEXT(".element"), TEXT("unknown element"))
+            || !IntInto(F, TEXT("stacks"), Out.Count, 1, 10))
         { return false; }
         break;
     }

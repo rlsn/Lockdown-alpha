@@ -2042,12 +2042,11 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         }
         case ELDDemoEffectOp::Dash:
         {
-            // The innate D dash. Dash cards that read a contact of this dash (D01 reset, D02 cuts, D06 phase strikes, D12 shock).
-            TArray<FLDPassiveEffectRef> Resets, Hastes, Phases, Shocks, Trains;
+            // The innate D dash. Dash cards that read a contact of this dash (D01 reset, D02 cuts, D06 phase strikes).
+            TArray<FLDPassiveEffectRef> Resets, Hastes, Phases, Trains;
             if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashContactReset,Source,Resets,Error)
                 || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HitHasteOther,Source,Hastes,Error)
                 || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashPhase,Source,Phases,Error)
-                || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashContactElement,Source,Shocks,Error)
                 || !CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::RunawayTrain,Trains,Error))
             { return false; }
             double Distance=LDCA::ToDouble(bInnate ? Innate.DistanceCm : Effect.DistanceCm);
@@ -2100,7 +2099,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             Voluntary.StartFootCm=ReleaseFoot;
             Voluntary.EndMs=Body.DashUntilMs;
             Voluntary.bClampedStop=bClampedZeroStop;
-            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Shocks.IsEmpty() || !Trains.IsEmpty();
+            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Trains.IsEmpty();
             if (bCards || bEmpowerMove)
             {
                 Body.DashContact=MakeShared<FLDCombatDashContact>();

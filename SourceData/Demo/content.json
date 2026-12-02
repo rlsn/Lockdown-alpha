@@ -5353,22 +5353,6 @@
       ]
     },
     {
-      "id": "card_smear",
-      "form": "body",
-      "stat": "stat_agility",
-      "type": "element",
-      "vocab": [
-        "dash_contact",
-        "element"
-      ],
-      "effects": [
-        {
-          "op": "dash_contact_element",
-          "element": "recent"
-        }
-      ]
-    },
-    {
       "id": "card_pin_amp",
       "form": "body",
       "stat": "stat_brains",
@@ -7775,9 +7759,9 @@
       "id": "card_ice_trail",
       "namespace": "DemoContent",
       "name_key": "card_ice_trail.name",
-      "name_text": "一路结冰",
+      "name_text": "一路留痕",
       "description_key": "card_ice_trail.description",
-      "description_text": "冲刺路径留下冰面。",
+      "description_text": "冲刺路径留下你最近用过的元素地面。",
       "icon_id": "icon_card_ice_trail"
     },
     {
@@ -8526,15 +8510,6 @@
       "description_key": "build_desperado.description",
       "description_text": "你血越少，这个技能越狠。",
       "icon_id": "icon_build_desperado"
-    },
-    {
-      "id": "card_smear",
-      "namespace": "DemoContent",
-      "name_key": "card_smear.name",
-      "name_text": "蹭一身",
-      "description_key": "card_smear.description",
-      "description_text": "冲刺撞到的人挂上你最近用过的元素。",
-      "icon_id": "icon_card_smear"
     },
     {
       "id": "card_pin_amp",

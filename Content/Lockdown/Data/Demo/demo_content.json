@@ -6466,24 +6466,6 @@
     {
       "effects": [
         {
-          "element": "recent",
-          "op": "dash_contact_element",
-          "opcode": 214
-        }
-      ],
-      "form": "body",
-      "id": "card_smear",
-      "native_id": 392,
-      "stat": "stat_agility",
-      "type": "element",
-      "vocab": [
-        "dash_contact",
-        "element"
-      ]
-    },
-    {
-      "effects": [
-        {
           "duration": {
             "ms": 3000,
             "unit": "ms"
@@ -7730,11 +7712,11 @@
     },
     {
       "description_key": "card_ice_trail.description",
-      "description_text": "冲刺路径留下冰面。",
+      "description_text": "冲刺路径留下你最近用过的元素地面。",
       "icon_id": "icon_card_ice_trail",
       "id": "card_ice_trail",
       "name_key": "card_ice_trail.name",
-      "name_text": "一路结冰",
+      "name_text": "一路留痕",
       "namespace": "DemoContent"
     },
     {
@@ -7852,15 +7834,6 @@
       "id": "card_skate_blade",
       "name_key": "card_skate_blade.name",
       "name_text": "溜冰场",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "card_smear.description",
-      "description_text": "冲刺撞到的人挂上你最近用过的元素。",
-      "icon_id": "icon_card_smear",
-      "id": "card_smear",
-      "name_key": "card_smear.name",
-      "name_text": "蹭一身",
       "namespace": "DemoContent"
     },
     {

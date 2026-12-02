@@ -57,20 +57,19 @@ bool ALDCombatDirector::IsAggressiveEntry(const FLDCombatBodyRef& Ref, ELDCombat
     if (Entry != ELDCombatEntry::Dash) { return true; }
     const auto* Body=FindBody(Ref);
     if (!Body) { return false; }
-    // D06 and D12: a D that strikes or shocks on contact is an offensive entry.
-    TArray<FLDPassiveEffectRef> Phases, Shocks;
+    // D06: a D that strikes on contact is an offensive entry.
+    TArray<FLDPassiveEffectRef> Phases;
     FString Error;
     FLDCombatSourceRef Innate;
     Innate.Kind=ELDCombatSourceKind::Innate;
     Innate.DefinitionId=LDCombatSourceRules::InnateDashId();
-    if (!CardsOn(Body->AttributeProjection, ELDDemoEffectOp::DashPhase, Innate, Phases, Error)
-        || !CardsOn(Body->AttributeProjection, ELDDemoEffectOp::DashContactElement, Innate, Shocks, Error))
+    if (!CardsOn(Body->AttributeProjection, ELDDemoEffectOp::DashPhase, Innate, Phases, Error))
     {
         UE_LOG(LogLDCombat, Error, TEXT("LD_COMBAT_TRIGGER_UNRESOLVED body=%s op=dash_contact error=%s"),
             *LDLog::Id(Ref.Victim.EntityId), *Error);
         return true;
     }
-    return !Phases.IsEmpty() || !Shocks.IsEmpty();
+    return !Phases.IsEmpty();
 }
 
 void ALDCombatDirector::CaptureSkillMotion(TSharedPtr<const FLDNativeMotionBatch> Batch)
@@ -364,7 +363,7 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
             --Dash.NativeHitsRemaining;
         }
         if (Body->Victim.Kind==ELDVictimKind::CampMember) { continue; }
-        // D06: a phasing dash strikes every body it passes with a basic (no combo step); D12 shocks it.
+        // D06: a phasing dash strikes every body it passes with a basic (no combo step).
         if (Dash.bPhase)
         {
             FLDCombatHit Strike;
@@ -372,26 +371,7 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
             PendingHits.Add(MoveTemp(Strike));
             LedgerCardTriggered(*Body, FName(TEXT("card_pass_through")));
         }
-        TArray<FLDPassiveEffectRef> Shocks;
-        if (!CardsOn(Body->AttributeProjection, ELDDemoEffectOp::DashContactElement, Dash.Source, Shocks, Error)) { return false; }
         FLDBodyCombatState* Struck=FindBody(Contact.Target);
-        for (const FLDPassiveEffectRef& Shock : Shocks)
-        {
-            if (!Struck || Struck->bPendingDeath) { break; }
-            FLDElementApplier Applier;
-            Applier.SourceEntity=Body->Victim.EntityId;
-            Applier.SourceBody=Dash.Body;
-            Applier.CreditOwner=Body->Victim.Kind==ELDVictimKind::Contender ? Body->Victim.EntityId : FGuid();
-            Applier.Source=Shock.Source;
-            Applier.Level=GrowthLevelOf(*Body);
-            Applier.SourceAPP2=FMath::Max<int64>(Body->AttributeProjection.Final.APP2, 0);
-            // An element-less shock carries the element of the holder's latest skill (SpellbladeElement), if any.
-            const ELDCombatElement Kind=Shock.Effect.Element==ELDDemoElement::None ? Body->SpellbladeElement
-                : LDCombatElements::FromDemo(Shock.Effect.Element);
-            if (Kind==ELDCombatElement::None) { continue; }
-            if (!ApplyElement(*Struck, Kind, Applier, Kind==ELDCombatElement::Fire ? 1 : 0, FGuid::NewGuid(), NowMs, Error)) { return false; }
-            LedgerCardTriggered(*Body, Shock.Key);
-        }
         // D07: the D dash rams the body it touches.
         if (Struck && !Struck->bPendingDeath && !DashRamHit(*Body, Dash, Contact.Target, Error)) { return false; }
         // D02: the hosted dash's first real contact cuts the holder's skills (once per action).

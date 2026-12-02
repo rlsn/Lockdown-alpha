@@ -54,7 +54,6 @@ enum class ELDDemoCardId : uint16
     BuildVanish=389,
     BuildFlop=390,
     BuildDesperado=391,
-    CardSmear=392,
     CardPinAmp=393,
     BuildCharge=394, BuildShieldStore=395, BuildGift=396, BuildUnpack=397, BuildShare=399,
     BuildHome=400, BuildGang=401, BuildTab=402, BuildOnMyWay=403
@@ -88,7 +87,7 @@ enum class ELDDemoEffectOp : uint16
     ComboMomentum=196, BasicCooldownCut=197, ComboSkillHit=198, ComboKnockback=199, ComboDouble=200,
     OvercapExtraHit=201, BasicApRider=202, FocusAttackSpeed=203, SkillHitMomentum=204, AutoRecast=205,
     SkillDamageFactor=206, HpCost=207, SkillAdRider=208, SkillGrowth=209, SkillElement=210, DashContactReset=211,
-    DashSplit=212, DashPhase=213, DashContactElement=214, TakedownReset=215, LastStand=216, ReactionMomentum=217,
+    DashSplit=212, DashPhase=213, TakedownReset=215, LastStand=216, ReactionMomentum=217,
     ReactionElement=218, SkillCrit=219, LifestealSkills=220, ArmorToHp=221, OverhealShield=222, MissingHpAttackSpeed=223,
     HasteMomentum=224, KillGrowth=226, ControlGrowth=227, IdleCharge=228, ElementAura=229,
     ElementDuration=230, ReactionFactor=231, BurnCap=232,

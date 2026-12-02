@@ -747,7 +747,6 @@
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "dash_contact_reset"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "distance", "duration"], "properties": {"op": {"const": "dash_split"}, "distance": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "dash_phase"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "element"], "properties": {"op": {"const": "dash_contact_element"}, "element": {"enum": ["fire", "water", "electric", "chill", "rot", "recent"]}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "takedown_reset"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "threshold", "duration"], "properties": {"op": {"const": "last_stand"}, "threshold": {"$ref": "#/$defs/probability"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "momentum"], "properties": {"op": {"const": "reaction_momentum"}, "momentum": {"$ref": "#/$defs/momentum"}}},

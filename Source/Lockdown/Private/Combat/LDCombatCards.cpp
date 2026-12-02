@@ -1011,7 +1011,7 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         const ALDCharacter* Actor=Pair.Key.Get();
         // A dash that went nowhere (blocked at once) is no completed dash.
         if (!Actor || Body.bPendingDeath || !LDCombatControl::DashCompleted(Dash,NowMs,FootOf(*Actor))) { continue; }
-        // D10: the hosted D leaves an ice band along its path; D11: it moves the holder's newest ground state, zone or trap.
+        // D10: the hosted D leaves a band of its latest skill element's ground along its path; D11: it moves the holder's newest ground state, zone or trap.
         TArray<FLDPassiveEffectRef> Trails, Movers;
         if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashIce,Dash.Source,Trails,Error)
             || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::GroundRelocate,Dash.Source,Movers,Error)) { return false; }
@@ -1024,6 +1024,9 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         }
         // Y12: every copy keeps a trail one more of its lifetimes, so that many more bands stand at once.
         TArray<FLDPassiveEffectRef> Stalls;
+        // No skill element yet leaves no band.
+        const ELDGroundStateKind TrailKind=LDCombatElements::GroundForElement(Body.SpellbladeElement);
+        if (TrailKind==ELDGroundStateKind::None) { Trails.Reset(); }
         if (!Trails.IsEmpty() && !CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::DoubleStall,Stalls,Error)) { return false; }
         for (const FLDPassiveEffectRef& Trail : Trails)
         {
@@ -1036,7 +1039,7 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
             TrailOwner.Level=GrowthLevelOf(Body);
             TrailOwner.SourceAPP2=FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0);
             const double Width=double(Trail.Effect.RadiusCm.Numerator)/double(FMath::Max<int64>(Trail.Effect.RadiusCm.Denominator,1));
-            if (!SpawnGround(ELDGroundStateKind::Ice,TrailOwner,(Dash.StartFootCm+EndFoot)*.5,NowMs,Error,Width*.5,Trail.Effect.DurationMs*(1+Stalls.Num()),
+            if (!SpawnGround(TrailKind,TrailOwner,(Dash.StartFootCm+EndFoot)*.5,NowMs,Error,Width*.5,Trail.Effect.DurationMs*(1+Stalls.Num()),
                 FVector2D(Path.X,Path.Y),Path.Size()*.5)) { return false; }
             LedgerCardTriggered(Body,Trail.Key);
         }
