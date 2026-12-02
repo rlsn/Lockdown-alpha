@@ -99,7 +99,12 @@ void LDBroadcastPaint::SeatPlate(const LDUIPaint::FContext& P,int32 Layer,const 
     const FBox2D Inner(Box.Min+FVector2D(Rim,Rim),Box.Max-FVector2D(Rim,Rim));
     if(Inner.Max.X<=Inner.Min.X||Inner.Max.Y<=Inner.Min.Y){return;}
     FillSlab(P,Layer+1,Inner,FLinearColor(Ink.R*.62f,Ink.G*.62f,Ink.B*.62f,1.f));
-    if(UTexture2D* Avatar=SeatAvatar(Seat)){P.PicturePolygon(Layer+1,Slab(Inner),Inner,Avatar);}
+    if(UTexture2D* Avatar=SeatAvatar(Seat))
+    {
+        // Cover the slanted slab's own bounds, so its leaning corners still sample inside the picture.
+        const TArray<FVector2D> Clip=Slab(Inner);
+        P.PicturePolygon(Layer+1,Clip,FBox2D(Clip),Avatar);
+    }
 }
 UTexture2D* LDBroadcastPaint::SeatAvatar(int32 Seat)
 {

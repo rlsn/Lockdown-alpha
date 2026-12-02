@@ -674,7 +674,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     FLDObservedUnitView Inspected;
     const bool bHasInspected=PC->ReadInspected(Inspected);
     // The level badge left of a bar: a dark hexagon on a rim in the seat ink with the level in white ("?" while unknown);
-    // returns its left edge.
+    // returns its left edge. It is centred on the bar block (BarTop, BarH), so it reaches LevelRadius above and below that
+    // centre: layout and the text rows over it use those edges.
     const float LevelRadius=FMath::RoundToFloat(BadgeRim*.56f);
     const FSlateFontInfo LevelFigureFont=LDBroadcastPaint::FigureFont(LevelRadius*1.1f);
     auto DrawLevelBadge=[&](float BarLeft,float BarTop,float BarH,int32 Seat,uint8 Level)
@@ -735,7 +736,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
 
             const ALDCharacter* OwnCharacter=Cast<ALDCharacter>(OwnBody);
             float ReachLeft=BarLeft-2.f,ReachRight=BarLeft+ContenderBarWidth+2.f;
-            float ReachTop=BarTop-2.f;
+            float ReachTop=BarTop-2.f,ReachBottom=OwnBottom;
             if(OwnCharacter)
             {
                 int32 Seat=LDHUD::SeatOf(Public->DemoLobby,Own.ContenderId);
@@ -744,7 +745,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const uint8 OwnLevel=OwnProgression&&OwnProgression->bValid?OwnProgression->Level:0;
                 const float PlateLeft=DrawLevelBadge(BarLeft,BarTop,TotalInnerH,Seat,OwnLevel);
                 ReachLeft=FMath::Min(ReachLeft,PlateLeft);
-                ReachTop=FMath::Min(ReachTop,BarTop-3.f);
+                ReachTop=FMath::Min(ReachTop,FMath::Min(BarTop-3.f,BarTop+TotalInnerH*.5f-LevelRadius-1.f));
+                ReachBottom=FMath::Max(ReachBottom,BarTop+TotalInnerH*.5f+LevelRadius);
             }
             float BestCCFrac=0.f;FString BestCCName;
             TArray<TPair<FString,FLinearColor>,TInlineAllocator<4>> OwnElems;
@@ -831,7 +833,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 Line(OwnNotice,StatusFont,LDHUDStyle::TextSecondary,OwnX,NoticeBottom);
                 ReachTop=NoticeBottom;ReachLeft=FMath::Min(ReachLeft,OwnX-NoticeHalf);ReachRight=FMath::Max(ReachRight,OwnX+NoticeHalf);
             }
-            Placed.Add(FSlateRect(ReachLeft,ReachTop,ReachRight,OwnBottom));
+            Placed.Add(FSlateRect(ReachLeft,ReachTop,ReachRight,ReachBottom));
         }
     }
     else if(IsValid(NoticeBody)&&Projector.Project(NoticeBody->PresentedLocation()+FVector(0,0,OwnBarsHeadroomCm),OwnScreen))
@@ -905,6 +907,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         TArray<TPair<FString,FLinearColor>,TInlineAllocator<4>> ElemDiscs;
         LDWorldLabels::FBarTrailState TrailSnapshot;
         float CentreX=0.f,Bottom=0.f,LeftReach=0.f,RightReach=0.f,TextWidth=0.f,Height=0.f,Row=0.f;
+        float Below=0.f;  // how far the level badge reaches under Bottom
         bool bPublicService=false;
         // The current target (inspected) or the unit under the pointer: its name shows and a contender's bar turns live red.
         bool bFocused=false;
@@ -987,7 +990,12 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             if(bContender&&FontMeasure->Measure(Entry.Label.Name,ContenderFont).X>ContenderNameMax)
             {
                 FString& Name=Entry.Label.Name;
-                while(Name.Len()>1&&FontMeasure->Measure(Name+TEXT("…"),ContenderFont).X>ContenderNameMax){Name.LeftChopInline(1);}
+                while(Name.Len()>1&&FontMeasure->Measure(Name+TEXT("…"),ContenderFont).X>ContenderNameMax)
+                {
+                    // One whole character at a time: a surrogate pair leaves together.
+                    Name.LeftChopInline(1);
+                    if(Name.Len()>1&&StringConv::IsHighSurrogate(uint32(Name[Name.Len()-1]))){Name.LeftChopInline(1);}
+                }
                 Name+=TEXT("…");
             }
             const LDWorldLabels::FLabel& Label=Entry.Label;
@@ -1021,10 +1029,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             {
                 const FVector2f Dim=WorldBarDimensions(Label);
                 const float BarRimW=Dim.X+3.f;
-                const float TotalBarH=Dim.Y+(Entry.bHasMomentum?ContenderMomentumHeight+1.f:0.f)+3.f;
+                const float TotalInnerH=Dim.Y+(Entry.bHasMomentum?ContenderMomentumHeight+1.f:0.f);
+                const float TotalBarH=TotalInnerH+3.f;
                 const bool bBadge=Label.bContender;
                 const float ExtraTop=(Entry.CCFrac>0.f?WorldCCBarHeight+14.f:0.f)+(!Entry.ElemDiscs.IsEmpty()?WorldElemDiscSide+3.f:0.f);
-                Entry.Row=FMath::Max(TotalBarH,bBadge?LevelRadius*2.f:0.f)+ExtraTop;
+                // The badge is centred on the bar block, whose bottom rim sits on Bottom: its top and bottom edges around it.
+                Entry.Row=FMath::Max(TotalBarH,bBadge?TotalInnerH*.5f+1.5f+LevelRadius+1.f:0.f)+ExtraTop;
+                Entry.Below=bBadge?FMath::Max(0.f,LevelRadius-TotalInnerH*.5f-1.5f):0.f;
                 Entry.LeftReach=BarRimW*.5f+(bBadge?WorldBadgeGap+BadgeRim:0.f);
                 Entry.RightReach=BarRimW*.5f;
                 if(!Entry.Pickpocket.IsEmpty()){Entry.RightReach+=FontMeasure->Measure(Entry.Pickpocket,TinyBoldFont).X+12.f;}
@@ -1063,13 +1074,14 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         const auto OnChrome=[&](float AtBottom)
         {
             for(const FSlateRect& Other:HudReserved)
-            {if(Left-4.f<Other.Right&&Right+4.f>Other.Left&&AtBottom-Entry.Height-4.f<Other.Bottom&&AtBottom>Other.Top){return true;}}
+            {if(Left-4.f<Other.Right&&Right+4.f>Other.Left&&AtBottom-Entry.Height-4.f<Other.Bottom&&AtBottom+Entry.Below>Other.Top){return true;}}
             // The open build ring wins too: a label that would sit on a ring part (band, host, card, table) is not drawn,
             // sampled at the label's corners and centre.
             if(Ring&&Ring->IsOpen())
             {
                 const float Top=AtBottom-Entry.Height;
-                const FVector2D Samples[]={{Left,Top},{Right,Top},{Left,AtBottom},{Right,AtBottom},{(Left+Right)*.5f,(Top+AtBottom)*.5f}};
+                const float Foot=AtBottom+Entry.Below;
+                const FVector2D Samples[]={{Left,Top},{Right,Top},{Left,Foot},{Right,Foot},{(Left+Right)*.5f,(Top+Foot)*.5f}};
                 for(const FVector2D& Sample:Samples){if(Ring->IsHit(G.LocalToAbsolute(Sample))){return true;}}
             }
             return false;
@@ -1080,7 +1092,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             bMoved=false;
             for(const FSlateRect& Other:Placed)
             {
-                if(Left<Other.Right&&Right>Other.Left&&Bottom-Entry.Height<Other.Bottom&&Bottom>Other.Top){Bottom=Other.Top-2.f;bMoved=true;}
+                if(Left<Other.Right&&Right>Other.Left&&Bottom-Entry.Height<Other.Bottom&&Bottom+Entry.Below>Other.Top){Bottom=Other.Top-2.f-Entry.Below;bMoved=true;}
             }
         }
         if(Entry.bPublicService&&Bottom<Entry.Height)
@@ -1099,7 +1111,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         }
         if(OnChrome(Bottom)){continue;}
         if(Bottom<Entry.Height){continue;}
-        Placed.Add(FSlateRect(Left,Bottom-Entry.Height,Right,Bottom));
+        Placed.Add(FSlateRect(Left,Bottom-Entry.Height,Right,Bottom+Entry.Below));
         const LDWorldLabels::FLabel& Label=Entry.Label;
         const float CentreX=Entry.CentreX;
         if(Label.bHealth)
@@ -1130,7 +1142,11 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
 
             float UpperY=BarTop-2.f;
             // A training dummy is nobody's seat: it keeps its name and bar only.
-            if(Label.bContender){DrawLevelBadge(BarLeft,BarTop,TotalInnerH,Label.Presentation,Label.Level);UpperY=FMath::Min(UpperY,BarTop-3.f);}
+            if(Label.bContender)
+            {
+                DrawLevelBadge(BarLeft,BarTop,TotalInnerH,Label.Presentation,Label.Level);
+                UpperY=FMath::Min(UpperY,FMath::Min(BarTop-3.f,BarTop+TotalInnerH*.5f-LevelRadius-1.f));
+            }
             if(!Entry.ElemDiscs.IsEmpty())
             {
                 float ElemRight=BarLeft+Dim.X;
