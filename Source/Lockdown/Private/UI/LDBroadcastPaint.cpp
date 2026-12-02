@@ -1,6 +1,10 @@
 #include "UI/LDBroadcastPaint.h"
+#include "Core/LDLog.h"
 #include "UI/LDBroadcastStyle.h"
+#include "UI/LDUIBackgrounds.h"
 #include "UI/LDUIFonts.h"
+#include "Engine/Texture2D.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/DrawElements.h"
@@ -79,15 +83,36 @@ FBox2D LDBroadcastPaint::Text(const LDUIPaint::FContext& P,int32 Layer,const FSt
     }
     return FBox2D(TopLeft,TopLeft+Size);
 }
-void LDBroadcastPaint::SeatPlate(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Box,int32 Seat,float TextScale,float FigurePx)
+void LDBroadcastPaint::SeatPlate(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Box,int32 Seat)
 {
-    const bool bKnown=Seat>=0&&Seat<=255;
-    const FLinearColor Ink=bKnown?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Raised;
-    const FLinearColor Figure=bKnown?LDBroadcast::SeatFigure(uint8(Seat)):LDBroadcast::White;
-    FillSlab(P,Layer,Box,Ink);
+    const bool bKnown=Seat>=0&&Seat<8;
     const float Height=float(Box.Max.Y-Box.Min.Y);
-    const float Px=FigurePx>0.f?FigurePx:Height*.82f;
-    Text(P,Layer+1,bKnown?FString::FromInt(Seat+1):FString(TEXT("?")),FigureFont(Px,TextScale),Box.GetCenter()+FVector2D(0.,Height*.02),Figure,FVector2D(.5,.5));
+    if(!bKnown)
+    {
+        FillSlab(P,Layer,Box,LDBroadcast::Raised);
+        Text(P,Layer+1,TEXT("?"),FigureFont(Height*.82f),Box.GetCenter(),LDBroadcast::White,FVector2D(.5,.5));
+        return;
+    }
+    const FLinearColor Ink=LDBroadcast::SeatInk(uint8(Seat));
+    FillSlab(P,Layer,Box,Ink);
+    const float Rim=FMath::Max(1.5f,FMath::RoundToFloat(Height*.08f));
+    const FBox2D Inner(Box.Min+FVector2D(Rim,Rim),Box.Max-FVector2D(Rim,Rim));
+    if(Inner.Max.X<=Inner.Min.X||Inner.Max.Y<=Inner.Min.Y){return;}
+    FillSlab(P,Layer+1,Inner,FLinearColor(Ink.R*.62f,Ink.G*.62f,Ink.B*.62f,1.f));
+    if(UTexture2D* Avatar=SeatAvatar(Seat)){P.PicturePolygon(Layer+1,Slab(Inner),Inner,Avatar);}
+}
+UTexture2D* LDBroadcastPaint::SeatAvatar(int32 Seat)
+{
+    if(Seat<0||Seat>=8){return nullptr;}
+    static TStrongObjectPtr<UTexture2D> Loaded[8];
+    static bool bTried[8]={};
+    if(!bTried[Seat])
+    {
+        bTried[Seat]=true;
+        Loaded[Seat].Reset(LoadObject<UTexture2D>(nullptr,*LDUIBackgrounds::AvatarAsset(Seat)));
+        if(!Loaded[Seat]){UE_LOG(LogLDUI,Error,TEXT("LD_UI_BACKGROUND_MISSING %s is not imported; run ImportDemoArt.ps1 -Mode ImportUI."),*LDUIBackgrounds::AvatarAsset(Seat));}
+    }
+    return Loaded[Seat].Get();
 }
 float LDBroadcastPaint::BarX(const FBox2D& Box,float Fraction)
 {

@@ -8,10 +8,10 @@ struct FLDCombatOwnerView;
 struct FLDDemoContentDefinitions;
 class FLDDemoContentSnapshot;
 
-// Overhead labels of currently visible units (APP_SPEC 8). A contender reads its public roster name and a camp member
-// its approved display name, tinted by its tier (white, blue, violet, gold; the Boss red) with a bar frame of the same
-// colour. Under the name sits a compact health bar (a contender's level badge, in its identity tint,
-// left of it) and above the name the unit's public statuses as icon squares (their picture, or the name's first character,
+// Overhead labels of currently visible units (APP_SPEC 7). A contender always shows its public roster name in its seat
+// ink, and a camp member its approved display name (only while targeted or under the pointer; the Boss and the dealer
+// always), tinted by its tier (white, blue, violet, gold; the Boss red) with a bar frame of the same colour. Under the
+// name sits a compact health bar (a contender's level badge, a hexagon rimmed in its seat ink, left of it) and above the name the unit's public statuses as icon squares (their picture, or the name's first character,
 // with a green or red rim), so no state relies on colour alone. A hard control draws its remaining time as a white bar
 // under the health bar.
 namespace LDWorldLabels

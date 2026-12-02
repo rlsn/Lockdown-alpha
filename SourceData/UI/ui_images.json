@@ -99,6 +99,78 @@
       "height": 816,
       "purpose": "Lobby seat card 8: portrait of the hooper in pose 8, jersey in seat 8's ink",
       "provenance": "Rendered in-game from the project's own hooper model and clips (rest-room capture by Scripts/CaptureUICoverage.ps1, LDUICoverageProbe Ref_Seat shots), cut out and jersey-painted by Scripts/MakeLobbySeats.py. No third-party art."
+    },
+    {
+      "id": "seat_avatar_1",
+      "path": "seat_avatar_1.png",
+      "sha256": "b00c769c179bca7269760546e279d784beceb2a6b9cfecc16b5673f7b5b49072",
+      "width": 128,
+      "height": 128,
+      "purpose": "Seat 1's avatar: head and jersey of its lobby portrait, shown wherever the HUD names the seat",
+      "provenance": "Cut from SourceData/UI/lobby_seat_1.png by Scripts/MakeLobbySeats.py. No third-party art."
+    },
+    {
+      "id": "seat_avatar_2",
+      "path": "seat_avatar_2.png",
+      "sha256": "912f5ec6d036acde544abb1d9822a0880910ed5878650f317b0055186524f9f1",
+      "width": 128,
+      "height": 128,
+      "purpose": "Seat 2's avatar: head and jersey of its lobby portrait, shown wherever the HUD names the seat",
+      "provenance": "Cut from SourceData/UI/lobby_seat_2.png by Scripts/MakeLobbySeats.py. No third-party art."
+    },
+    {
+      "id": "seat_avatar_3",
+      "path": "seat_avatar_3.png",
+      "sha256": "bea9057739ed57b200858eb166e98b3d6c2c3dc5620de92d965c7301727e5883",
+      "width": 128,
+      "height": 128,
+      "purpose": "Seat 3's avatar: head and jersey of its lobby portrait, shown wherever the HUD names the seat",
+      "provenance": "Cut from SourceData/UI/lobby_seat_3.png by Scripts/MakeLobbySeats.py. No third-party art."
+    },
+    {
+      "id": "seat_avatar_4",
+      "path": "seat_avatar_4.png",
+      "sha256": "56f720d0670c2903297738edcf174719ccb8d0140cf76ffd57d393ab33bc0fd7",
+      "width": 128,
+      "height": 128,
+      "purpose": "Seat 4's avatar: head and jersey of its lobby portrait, shown wherever the HUD names the seat",
+      "provenance": "Cut from SourceData/UI/lobby_seat_4.png by Scripts/MakeLobbySeats.py. No third-party art."
+    },
+    {
+      "id": "seat_avatar_5",
+      "path": "seat_avatar_5.png",
+      "sha256": "f40f6585b1fcc08056c0471d7e828cb90be77b4600e9c61e216c60024a8e1ee1",
+      "width": 128,
+      "height": 128,
+      "purpose": "Seat 5's avatar: head and jersey of its lobby portrait, shown wherever the HUD names the seat",
+      "provenance": "Cut from SourceData/UI/lobby_seat_5.png by Scripts/MakeLobbySeats.py. No third-party art."
+    },
+    {
+      "id": "seat_avatar_6",
+      "path": "seat_avatar_6.png",
+      "sha256": "bad0b3a65508344fe39c02176832e7a45424ccf0929ad24738621a82d5461881",
+      "width": 128,
+      "height": 128,
+      "purpose": "Seat 6's avatar: head and jersey of its lobby portrait, shown wherever the HUD names the seat",
+      "provenance": "Cut from SourceData/UI/lobby_seat_6.png by Scripts/MakeLobbySeats.py. No third-party art."
+    },
+    {
+      "id": "seat_avatar_7",
+      "path": "seat_avatar_7.png",
+      "sha256": "2dfcd4f1401de8d9a64a0654f45db96d195f797c338a20690112c97fed3b0422",
+      "width": 128,
+      "height": 128,
+      "purpose": "Seat 7's avatar: head and jersey of its lobby portrait, shown wherever the HUD names the seat",
+      "provenance": "Cut from SourceData/UI/lobby_seat_7.png by Scripts/MakeLobbySeats.py. No third-party art."
+    },
+    {
+      "id": "seat_avatar_8",
+      "path": "seat_avatar_8.png",
+      "sha256": "a31ef11fc08d53bf05d288f39bfc3776b35405c0d0b2ddc178bed4ff94b173fc",
+      "width": 128,
+      "height": 128,
+      "purpose": "Seat 8's avatar: head and jersey of its lobby portrait, shown wherever the HUD names the seat",
+      "provenance": "Cut from SourceData/UI/lobby_seat_8.png by Scripts/MakeLobbySeats.py. No third-party art."
     }
   ]
 }

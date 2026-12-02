@@ -303,6 +303,11 @@ void LDUIPaint::InnerHalo(FSlateWindowElementList& Elements,int32 Layer,const FG
 
 void LDUIPaint::Picture(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,UTexture2D* Texture,const FLinearColor& Tint)
 {
+    PicturePolygon(Elements,Layer,Geometry,Ring(Shape,Box,Radius),Box,Texture,Tint);
+}
+
+void LDUIPaint::PicturePolygon(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,const TArray<FVector2D>& Points,const FBox2D& Box,UTexture2D* Texture,const FLinearColor& Tint)
+{
     if(!Texture||Tint.A<=0.f){return;}
     const FVector2D Size=Box.GetSize();
     if(Size.X<=0.||Size.Y<=0.){return;}
@@ -312,7 +317,7 @@ void LDUIPaint::Picture(FSlateWindowElementList& Elements,int32 Layer,const FGeo
     FVector2D Span(1,1);
     if(Aspect>BoxAspect){Span.X=BoxAspect/Aspect;}else{Span.Y=Aspect/BoxAspect;}
     const FVector2D Start=(FVector2D(1,1)-Span)*.5;
-    PaintFan(Elements,Layer,Geometry,Ring(Shape,Box,Radius),[&](FVector2D){return Tint;},
+    PaintFan(Elements,Layer,Geometry,Points,[&](FVector2D){return Tint;},
         [&](FVector2D At){const FVector2D Unit=(At-Box.Min)/Size;return Start+Unit*Span;},PaintHandle(Texture));
 }
 

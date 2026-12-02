@@ -1203,7 +1203,6 @@ void ULDUIRoot::RebuildRoster(const ALDGameState& Public,const FGuid& Self)
                 LDBroadcastPaint::Block(Paint,Paint.Layer,Box,LDBroadcast::Panel.CopyWithNewOpacity(.45f));
                 Paint.DashedEdge(Paint.Layer+1,LDUIPaint::EShape::Rounded,LDUIPaint::Grow(Box,-8.f),0.f,LDBroadcast::Mute,2.f,8.f,6.f);
             }),HAlign_Fill,VAlign_Fill);
-            Layer(Words(FString::FromInt(Seat+1),110.f,LDBroadcast::Mute,LDUIFonts::ERole::Figure),HAlign_Left,VAlign_Top,FMargin(16,4,0,0));
             Layer(Words(TEXT("空位"),24.f,LDBroadcast::Mute,LDUIFonts::ERole::Strong),HAlign_Center,VAlign_Center);
             continue;
         }
@@ -1228,7 +1227,6 @@ void ULDUIRoot::RebuildRoster(const ALDGameState& Public,const FGuid& Self)
             LDBroadcastPaint::Block(Paint,Paint.Layer+1,FBox2D(Box.Min,FVector2D(Box.Max.X,Box.Min.Y+6.)),Ink);
             if(bMine){LDBroadcastPaint::Frame(Paint,Paint.Layer+3,Box,LDBroadcast::Orange,4.f);}
         }),HAlign_Fill,VAlign_Fill);
-        Layer(Words(FString::FromInt(Seat+1),110.f,Ink,LDUIFonts::ERole::Figure),HAlign_Left,VAlign_Top,FMargin(14,2,0,0));
         if(Member->Host||!bHuman)
         {
             const bool bHostTag=Member->Host;

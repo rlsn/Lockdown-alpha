@@ -85,6 +85,7 @@ const FLinearColor WorldHealFlashInk=FLinearColor(FColor(0x86,0xEF,0xAC));
 // C-12: the own body is locked by a unit skill in its windup.
 const FLinearColor WorldIncomingLockInk=FLinearColor(1.f,.2f,.12f);
 const FLinearColor WorldCCBarFill=FLinearColor(FColor(0xF8,0xFA,0xFC));
+const FLinearColor WorldLevelBadgeFill=FLinearColor(FColor(0x16,0x18,0x1E));
 
 bool WorldIsHardCC(uint8 StatusId,const TCHAR*& OutShortName)
 {
@@ -432,6 +433,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     const FSlateFontInfo LevelFont=WorldLabelFont(TEXT("Bold"),LDHUDStyle::TypeCaption,TextScale,1);
     const FSlateFontInfo TinyBoldFont=WorldLabelFont(TEXT("Bold"),LDHUDStyle::TypeTiny,TextScale,1);
     const float BadgeSide=FMath::RoundToFloat(WorldBadgeSide*TextScale),BadgeRim=BadgeSide+3.f;
+    const float ContenderNameMax=FMath::RoundToFloat(140.f*TextScale);
     const TSharedRef<FSlateFontMeasure> FontMeasure=Renderer->GetFontMeasureService();
     const FSlateBrush* White=FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
     const FLDDemoContentDefinitions* Content=DisplayContent?&DisplayContent->Get():nullptr;
@@ -667,21 +669,35 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     };
     FGuid HoveredHandle;uint32 HoveredEpoch=0;
     const bool bHasHovered=PC->Navigation&&PC->Navigation->ReadHovered(HoveredHandle,HoveredEpoch);
-    // On air, a contender's overhead label is its seat plate and bar; its name shows only while it is the current target or
-    // under the pointer.
+    // On air, a contender's overhead label is its level badge, its bar and, always over the bar, its name in its seat ink
+    // (the own body has no name). A camp member's name shows only while it is the current target or under the pointer.
     FLDObservedUnitView Inspected;
     const bool bHasInspected=PC->ReadInspected(Inspected);
-    // The seat plate left of a bar (seat ink, jersey number), as tall as the bar block plus a little; returns its left edge.
-    auto DrawSeatPlate=[&](float BarLeft,float BarTop,float BarH,int32 Seat)
+    // The level badge left of a bar: a dark hexagon on a rim in the seat ink with the level in white ("?" while unknown);
+    // returns its left edge.
+    const float LevelRadius=FMath::RoundToFloat(BadgeRim*.56f);
+    const FSlateFontInfo LevelFigureFont=LDBroadcastPaint::FigureFont(LevelRadius*1.1f);
+    auto DrawLevelBadge=[&](float BarLeft,float BarTop,float BarH,int32 Seat,uint8 Level)
     {
-        const float H=FMath::RoundToFloat(FMath::Max(BarH+8.f,18.f*TextScale)),W=FMath::RoundToFloat(H*1.15f);
-        const float Right=BarLeft-3.f;
-        const FBox2D Plate(FVector2D(Right-W,BarTop+BarH*.5f-H*.5f),FVector2D(Right,BarTop+BarH*.5f+H*.5f));
-        LDBroadcastPaint::SeatPlate(LDUIPaint::FContext(E,Base+2,G),Base+2,Plate,Seat,1.f,H*.9f);
-        return float(Plate.Min.X)-LDBroadcastPaint::Lean(H)*.5f;
+        const float HalfW=LevelRadius*.866f;
+        const FVector2D Centre(BarLeft-3.f-HalfW,BarTop+BarH*.5f);
+        const auto Hex=[&Centre](float Radius)
+        {
+            TArray<FVector2D> Points;
+            for(int32 Corner=0;Corner<6;++Corner)
+            {const double Angle=FMath::DegreesToRadians(30.+60.*Corner);Points.Add(Centre+FVector2D(FMath::Cos(Angle),FMath::Sin(Angle))*Radius);}
+            return Points;
+        };
+        LDUIPaint::Polygon(E,Base+2,G,Hex(LevelRadius),LDUIPaint::FFill::Solid(Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Raised));
+        LDUIPaint::Polygon(E,Base+3,G,Hex(LevelRadius-3.f),LDUIPaint::FFill::Solid(WorldLevelBadgeFill));
+        const FString Figure=Level>0?FString::FromInt(Level):FString(TEXT("?"));
+        const FVector2f Extent=FontMeasure->Measure(Figure,LevelFigureFont);
+        FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Extent,FSlateLayoutTransform(FVector2f(Centre)-Extent*.5f)),Figure,LevelFigureFont,
+            ESlateDrawEffect::None,FLinearColor::White);
+        return float(Centre.X)-HalfW;
     };
 
-    // Own body segmented LoL bar (108x12 + 108x4 momentum + 22x22 hex level badge).
+    // Own body segmented LoL bar (108x12 + 108x4 momentum + hex level badge).
     if(OwnTrailMatch!=Own.Match||OwnTrailLife!=Own.Life)
     {
         OwnTrail=LDWorldLabels::FBarTrailState();
@@ -724,7 +740,9 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             {
                 int32 Seat=LDHUD::SeatOf(Public->DemoLobby,Own.ContenderId);
                 if(Seat==INDEX_NONE){Seat=OwnCharacter->PresentationKey;}
-                const float PlateLeft=DrawSeatPlate(BarLeft,BarTop,TotalInnerH,Seat);
+                const FLDProgressionView* OwnProgression=PC->ReadOwnProgression();
+                const uint8 OwnLevel=OwnProgression&&OwnProgression->bValid?OwnProgression->Level:0;
+                const float PlateLeft=DrawLevelBadge(BarLeft,BarTop,TotalInnerH,Seat,OwnLevel);
                 ReachLeft=FMath::Min(ReachLeft,PlateLeft);
                 ReachTop=FMath::Min(ReachTop,BarTop-3.f);
             }
@@ -964,7 +982,14 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             Entry.bFocused=(bHasHovered&&Unit.Handle==HoveredHandle&&Unit.ObservationEpoch==HoveredEpoch)||(bHasInspected&&Unit.Handle==Inspected.Handle);
             // A camp member keeps its tier in its bar's size and accent; the Boss keeps its name.
             const bool bBossLabel=Entry.Label.CampTier==int8(ELDDemoCampTier::Boss)||Entry.Label.CreatureId==uint8(ELDDemoMonsterId::MonsterDean);
-            if(!Entry.bFocused&&!bBossLabel&&!Unit.bPeddler){Entry.Label.Name.Reset();}
+            if(!bContender&&!Entry.bFocused&&!bBossLabel&&!Unit.bPeddler){Entry.Label.Name.Reset();}
+            // A contender's name stays within its bar block: a longer one ends in "…".
+            if(bContender&&FontMeasure->Measure(Entry.Label.Name,ContenderFont).X>ContenderNameMax)
+            {
+                FString& Name=Entry.Label.Name;
+                while(Name.Len()>1&&FontMeasure->Measure(Name+TEXT("…"),ContenderFont).X>ContenderNameMax){Name.LeftChopInline(1);}
+                Name+=TEXT("…");
+            }
             const LDWorldLabels::FLabel& Label=Entry.Label;
             {
                 const FVector UnitFeet=Centre-FVector(0.,0.,88.);
@@ -999,7 +1024,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const float TotalBarH=Dim.Y+(Entry.bHasMomentum?ContenderMomentumHeight+1.f:0.f)+3.f;
                 const bool bBadge=Label.bContender;
                 const float ExtraTop=(Entry.CCFrac>0.f?WorldCCBarHeight+14.f:0.f)+(!Entry.ElemDiscs.IsEmpty()?WorldElemDiscSide+3.f:0.f);
-                Entry.Row=FMath::Max(TotalBarH,bBadge?BadgeRim:0.f)+ExtraTop;
+                Entry.Row=FMath::Max(TotalBarH,bBadge?LevelRadius*2.f:0.f)+ExtraTop;
                 Entry.LeftReach=BarRimW*.5f+(bBadge?WorldBadgeGap+BadgeRim:0.f);
                 Entry.RightReach=BarRimW*.5f;
                 if(!Entry.Pickpocket.IsEmpty()){Entry.RightReach+=FontMeasure->Measure(Entry.Pickpocket,TinyBoldFont).X+12.f;}
@@ -1105,7 +1130,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
 
             float UpperY=BarTop-2.f;
             // A training dummy is nobody's seat: it keeps its name and bar only.
-            if(Label.bContender){DrawSeatPlate(BarLeft,BarTop,TotalInnerH,Label.Presentation);UpperY=FMath::Min(UpperY,BarTop-3.f);}
+            if(Label.bContender){DrawLevelBadge(BarLeft,BarTop,TotalInnerH,Label.Presentation,Label.Level);UpperY=FMath::Min(UpperY,BarTop-3.f);}
             if(!Entry.ElemDiscs.IsEmpty())
             {
                 float ElemRight=BarLeft+Dim.X;
@@ -1136,7 +1161,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         }
         if(!Label.Name.IsEmpty())
         {
-            const FLinearColor Ink=Label.bContender?WorldLabelContenderInk:Label.CampTier>=0?LDHUDStyle::CampTierInk(uint8(Label.CampTier)):WorldLabelCampInk;
+            const FLinearColor Ink=Label.bContender?(Label.Presentation<8?LDBroadcast::SeatInk(Label.Presentation):WorldLabelContenderInk)
+                :Label.CampTier>=0?LDHUDStyle::CampTierInk(uint8(Label.CampTier)):WorldLabelCampInk;
             Line(Label.Name,Label.bContender?ContenderFont:CampFont,Ink,CentreX,Bottom);
         }
         if(!Label.StatusParts.IsEmpty())
