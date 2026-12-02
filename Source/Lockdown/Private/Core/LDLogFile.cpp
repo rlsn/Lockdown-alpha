@@ -78,9 +78,19 @@ void LDLogFile::Start()
         const FString Name = FileName(Product, FDateTime::UtcNow(), FPlatformProcess::GetCurrentProcessId());
         if (Files.MakeDirectory(*Directory, true))
         {
-            Path = FPaths::Combine(Directory, Name);
-            LDLogFileDetail::Device = MakeUnique<FOutputDeviceFile>(*Path, true, false, false);
-            GLog->AddOutputDevice(LDLogFileDetail::Device.Get());
+            const FString Wanted = FPaths::Combine(Directory, Name);
+            LDLogFileDetail::Device = MakeUnique<FOutputDeviceFile>(*Wanted, true, false, false);
+            if (LDLogFileDetail::Device->IsOpened())
+            {
+                Path = LDLogFileDetail::Device->GetFilename();
+                GLog->AddOutputDevice(LDLogFileDetail::Device.Get());
+            }
+            else
+            {
+                LDLogFileDetail::Device->TearDown();
+                LDLogFileDetail::Device.Reset();
+                UE_LOG(LogLDMatch, Warning, TEXT("LD_LOG_FILE_FAILED file=%s"), *LDLog::Quote(Wanted));
+            }
 
             TArray<FEntry> Entries;
             Files.IterateDirectoryStat(*Directory, [&Entries](const TCHAR* Found, const FFileStatData& Stat)

@@ -119,6 +119,7 @@ bool FLDPlaytestLogPerfWindowTest::RunTest(const FString& Parameters)
         && FMath::IsNearlyEqual(Window.FPS,60.,.01));
     LDHUD::FFrameDiagnostics Hud;
     for (int32 Frame=0; Frame<29; ++Frame) { Hud.AddFrame(1./60); }
+    TestTrue(TEXT("The HUD keeps its half-second window and counts no hitches"),Hud.AddFrame(.2) && Hud.Hitches==0 && Hud.Frames==30);
     return true;
 }
 
