@@ -980,10 +980,11 @@ namespace LDHUD
     LOCKDOWN_API FString CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card);
     // The host terms a build card requires ("飞的"); empty for any other card or one that requires none.
     LOCKDOWN_API FString CardNeeds(const FLDDemoContentDefinitions* Content,FName Card);
-    // A card sentence in runs for its face: an element's words in that element's ink, an effect's by its family (damage,
-    // control, guard), the placed and flying things (书包, 陷阱, 飞行物 …) as things; a glossary keyword
+    // A card sentence in runs for its face: an element's words in that element's ink and any element (元素, 反应) as Element,
+    // an effect's by its family (damage, control, guard, movement), what it reads or changes of yours (生命上限, 移速, 劲,
+    // 冷却, 范围, 更远, 刷新 …) as stats, the placed and flying things (书包, 陷阱, 飞行物 …) as things; a glossary keyword
     // (LDTerms::CardKeywords) is flagged so the face can mark it as explained on hover. Plain runs fill the rest.
-    enum class ECardInk : uint8 { Plain, Fire, Water, Shock, Chill, Rot, Damage, Control, Guard, Thing };
+    enum class ECardInk : uint8 { Plain, Fire, Water, Shock, Chill, Rot, Element, Damage, Control, Guard, Move, Stat, Thing };
     struct FCardRun
     {
         FString Text;

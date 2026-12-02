@@ -792,6 +792,9 @@ bool FLDHUDContentParametersTest::RunTest(const FString& Parameters)
         &&Runs[3].Text==TEXT("书包")&&Runs[3].Ink==LDHUD::ECardInk::Thing&&!Runs[3].bKeyword
         &&Runs[5].Text==TEXT("减速")&&Runs[5].Ink==LDHUD::ECardInk::Control&&Runs[5].bKeyword
         &&Runs[6].Text==TEXT("。"));
+    const TArray<LDHUD::FCardRun> Scaled=LDHUD::CardRuns(TEXT("伤害随你的生命上限。"));
+    TestTrue(TEXT("Both what a card does and what it reads of yours are inked"),Scaled.Num()==4
+        &&Scaled[0].Ink==LDHUD::ECardInk::Damage&&Scaled[2].Text==TEXT("生命上限")&&Scaled[2].Ink==LDHUD::ECardInk::Stat);
     FLDDemoAbilityValues Cost;Cost.MomentumCostP2=4500;Cost.CooldownMs=6400;Cost.Effects.Add(Damage);
     TestEqualSensitive(TEXT("An active's cost line carries momentum and cooldown"),LDHUD::CostLine(Cost),FString(LDTerms::Momentum)+TEXT(" 45 · 冷却 6.4s"));
     FLDDemoContentDefinitions Content;FLDDemoAbilityDefinition Bolt;Bolt.Id=TEXT("hud_rules_fixture_bolt");

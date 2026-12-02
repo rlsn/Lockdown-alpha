@@ -318,15 +318,17 @@ FLinearColor CardInk(LDHUD::ECardInk Ink)
     case LDHUD::ECardInk::Rot: return LDBroadcast::Rot;
     case LDHUD::ECardInk::Damage: return FLinearColor(FColor(0xFF,0x5C,0x7A));
     case LDHUD::ECardInk::Control: return FLinearColor(FColor(0xB4,0x8C,0xFF));
-    case LDHUD::ECardInk::Guard: return FLinearColor(FColor(0x5C,0xE0,0xA0));
+    case LDHUD::ECardInk::Guard: return FLinearColor(FColor(0x6B,0xE3,0x8A));
+    case LDHUD::ECardInk::Move: return FLinearColor(FColor(0x48,0xE0,0xE0));
+    case LDHUD::ECardInk::Stat: return FLinearColor(FColor(0xFF,0xB8,0x70));
     default: return Glass::Ice;
     }
 }
 // One line of a card sentence, run by run: a thing sits on a soft chip; a glossary keyword is underlined (hover explains it).
-void PaintCardLine(FPainter& P,const FString& Line,FVector2D At,const FSlateFontInfo& Font,float U)
+void PaintCardLine(FPainter& P,const TArray<LDHUD::FCardRun>& Runs,FVector2D At,const FSlateFontInfo& Font,float U)
 {
     float X=float(At.X);
-    for(const LDHUD::FCardRun& Run:LDHUD::CardRuns(Line))
+    for(const LDHUD::FCardRun& Run:Runs)
     {
         const FVector2D Size=LDRingPaint::Measure(Run.Text,Font);
         const FLinearColor Ink=CardInk(Run.Ink);
@@ -336,7 +338,18 @@ void PaintCardLine(FPainter& P,const FString& Line,FVector2D At,const FSlateFont
             X+=3.f*U;
             P.Fill(RoundRect(FBox2D(FVector2D(X-3.f*U,At.Y+1.f*U),FVector2D(X+Size.X+3.f*U,At.Y+Size.Y-1.f*U)),4.f*U),Glass::Ice.CopyWithNewOpacity(.16f));
         }
-        P.Text(Run.Text,FVector2D(X,At.Y),Font,Ink);
+        if(Run.Ink==LDHUD::ECardInk::Element)
+        {
+            // Any element: each glyph in the next element's colour.
+            static const FLinearColor Cycle[]={LDBroadcast::Fire,LDBroadcast::Water,LDBroadcast::Shock,LDBroadcast::Chill,LDBroadcast::Rot};
+            float GX=X;
+            for(int32 Glyph=0;Glyph<Run.Text.Len();++Glyph)
+            {
+                const FString One=Run.Text.Mid(Glyph,1);
+                GX+=float(P.Text(One,FVector2D(GX,At.Y),Font,Cycle[Glyph%UE_ARRAY_COUNT(Cycle)]).X);
+            }
+        }
+        else{P.Text(Run.Text,FVector2D(X,At.Y),Font,Ink);}
         if(Run.bKeyword)
         {
             const float Y=float(At.Y+Size.Y)-1.f*U;
@@ -344,6 +357,42 @@ void PaintCardLine(FPainter& P,const FString& Line,FVector2D At,const FSlateFont
         }
         X+=float(Size.X)+(bThing?3.f*U:0.f);
     }
+}
+// A card sentence on at most MaxLines lines of Width: it breaks between glyphs of plain text and around whole terms, so a
+// term keeps its ink; closing punctuation never opens a line; what does not fit ends the last line with an ellipsis.
+void PaintCardSentence(FPainter& P,const FString& Text,FVector2D At,const FSlateFontInfo& Font,float Width,int32 MaxLines,float LineH,float U)
+{
+    struct FUnit{LDHUD::FCardRun Run;float W;};
+    TArray<FUnit> Units;
+    for(const LDHUD::FCardRun& Run:LDHUD::CardRuns(Text))
+    {
+        if(Run.bTerm){Units.Add({Run,float(LDRingPaint::Measure(Run.Text,Font).X)+(Run.Ink==LDHUD::ECardInk::Thing?6.f*U:0.f)});continue;}
+        for(int32 Glyph=0;Glyph<Run.Text.Len();++Glyph)
+        {
+            LDHUD::FCardRun One;One.Text=Run.Text.Mid(Glyph,1);
+            Units.Add({One,float(LDRingPaint::Measure(One.Text,Font).X)});
+        }
+    }
+    TArray<TArray<LDHUD::FCardRun>> Lines;Lines.AddDefaulted();
+    float LineW=0.f;
+    for(const FUnit& Unit:Units)
+    {
+        const bool bClosing=!Unit.Run.bTerm&&FString(TEXT("，。、；：！？）」…")).Contains(Unit.Run.Text);
+        if(LineW+Unit.W>Width&&!Lines.Last().IsEmpty()&&!bClosing)
+        {
+            if(Lines.Num()>=MaxLines)
+            {
+                LDHUD::FCardRun Ellipsis;Ellipsis.Text=TEXT("…");Lines.Last().Add(Ellipsis);
+                break;
+            }
+            Lines.AddDefaulted();LineW=0.f;
+        }
+        TArray<LDHUD::FCardRun>& Line=Lines.Last();
+        if(!Unit.Run.bTerm&&!Line.IsEmpty()&&!Line.Last().bTerm){Line.Last().Text+=Unit.Run.Text;}
+        else{Line.Add(Unit.Run);}
+        LineW+=Unit.W;
+    }
+    for(int32 Index=0;Index<Lines.Num();++Index){PaintCardLine(P,Lines[Index],At+FVector2D(0.,LineH*Index),Font,U);}
 }
 // The small painted marks: a fold triangle (open points down), a check and a cross.
 void PaintFold(FPainter& P,FVector2D Centre,float Size,bool bOpen,const FLinearColor& Color)
@@ -2577,11 +2626,7 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                     const float NameX=X0+50.f*U;
                     P.Text(OneLine(Option.Name,Face(EFace::Heavy,20.f,F),NameR-NameX),FVector2D(NameX,Y0+30.f*U),Face(EFace::Heavy,20.f,F),Glass::Ice,FVector2D(0.,.5));
                     float Y=Y0+58.f*U;
-                    // Thing chips pad their word; the wrap leaves them room.
-                    for(const FString& Line:LDRingPaint::Wrap(Option.Text,Face(EFace::Bold,17.f,F),X1-X0-12.f*U,2))
-                    {
-                        PaintCardLine(P,Line,FVector2D(X0,Y),Face(EFace::Bold,17.f,F),U);Y+=24.f*F;
-                    }
+                    PaintCardSentence(P,Option.Text,FVector2D(X0,Y),Face(EFace::Bold,17.f,F),X1-X0,2,24.f*F,U);
                     const float FootY=float(Box.Max.Y)-34.f*U,FY=FootY+17.f*U;
                     P.Stroke({FVector2D(X0,FootY),FVector2D(X1,FootY)},1.f*U,Glass::Ice.CopyWithNewOpacity(.22f));
                     // The cost: its label dim, its step in figures, at the right.
