@@ -1400,11 +1400,13 @@ bool FLDNativeDemoNavHeightProbe::RunTest(const FString& Parameters)
             const double Gap=Layer.Z-Foot.SurfaceCm.Z;
             if (FMath::Abs(Gap)>Step)
             {
-                // Any static support between them (a roof, a deck, the foot's own ground) gives the layer another owner.
+                // Another floor between them (a roof or deck above, a deck the foot stands on over a lower street) gives the
+                // layer another owner. A layer sunk inside the foot's own support starts the upward trace inside it: not a floor.
                 FHitResult Between;
-                const bool bOtherFloor=Gap>0
+                const bool bOtherFloor=(Gap>0
                     ? LDNativeGround::Trace(*Map.Editor,Between,Layer+FVector(0,0,1),Foot.SurfaceCm+FVector(0,0,Step),Query)
-                    : LDNativeGround::Trace(*Map.Editor,Between,Foot.SurfaceCm-FVector(0,0,Step),Layer-FVector(0,0,1),Query);
+                    : LDNativeGround::Trace(*Map.Editor,Between,Layer+FVector(0,0,1),Foot.SurfaceCm-FVector(0,0,Step),Query))
+                    && !Between.bStartPenetrating;
                 if (bOtherFloor) { continue; }
             }
             ++Covered;
