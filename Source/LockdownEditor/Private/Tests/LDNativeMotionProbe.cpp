@@ -1408,11 +1408,13 @@ bool FLDNativeDemoNavHeightProbe::RunTest(const FString& Parameters)
                     : LDNativeGround::Trace(*Map.Editor,Between,Layer+FVector(0,0,1),Foot.SurfaceCm-FVector(0,0,Step),Query))
                     && !Between.bStartPenetrating;
                 if (bOtherFloor) { continue; }
-                // A thin deck over a street can leave the entire upward trace in open air.
-                // Count the lower polygon against its own floor when the capsule could stand there.
-                FLDLegalGround LowerFoot;
-                if (Gap < -Step && Map.Registry->QueryGround(Map.Registry->Revision(),Layer,Capsule,Surface,LowerFoot,Failure,Ignored)
-                    && FMath::Abs(LowerFoot.SurfaceCm.Z-Layer.Z)<=Step && Foot.SurfaceCm.Z-LowerFoot.SurfaceCm.Z>Step)
+                // The upward trace can stay in open air between a lower street and a thin deck.
+                // A polygon supported by a different walkable component belongs to that lower floor.
+                FHitResult LowerSupport;
+                if (Gap < -Step && LDNativeGround::Trace(*Map.Editor,LowerSupport,Layer+FVector(0,0,Step),Layer-FVector(0,0,Step),Query)
+                    && !LowerSupport.bStartPenetrating && LowerSupport.GetComponent()!=Foot.Floor.Get()
+                    && GetDefault<ALDCharacter>()->GetCharacterMovement()->IsWalkable(LowerSupport)
+                    && Foot.SurfaceCm.Z-LowerSupport.ImpactPoint.Z>Step)
                 { continue; }
             }
             ++Covered;
