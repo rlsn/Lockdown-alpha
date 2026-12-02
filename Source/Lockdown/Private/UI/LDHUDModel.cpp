@@ -1547,7 +1547,8 @@ FString LDHUD::EffectLine(const FLDDemoEffectDefinition& Effect)
         return TEXT("受到伤害时（内置冷却 ")+HudSeconds(Effect.IntervalMs)+TEXT("）获得")
             +LDTerms::Shield+TEXT(" ")+HudScaling(Effect)+TEXT("，持续 ")+HudSeconds(Effect.DurationMs);
     case ELDDemoEffectOp::DispelSlow: return FString(TEXT("解除自身全部"))+LDTerms::Slow;
-    default: return FString::Printf(TEXT("未知效果 #%d"),Effect.Opcode);
+    // An op with no line of its own: the card's sentence states it.
+    default: return FString();
     }
 }
 FString LDHUD::TargetLine(const FLDDemoTargetDefinition& Target)
@@ -2690,8 +2691,13 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
         case ELDDemoEffectOp::SelfArea: Out.RadiusCm=HudCm(Effect.RadiusCm)*double(Terms.AreaBp)/10000.;break;
         case ELDDemoEffectOp::GroundImpact:
             Out.RadiusCm=HudCm(Effect.RadiusCm)*double(Terms.AreaBp)/10000.;Out.ImpactDelayMs=Effect.DelayMs;break;
-        // The element ops are counted above; anything else keeps its generic line.
-        default: if(HudCraftElement(Op)==ELDDemoElement::None){Out.Other.AddUnique(LDHUD::EffectLine(Effect));}break;
+        // The element ops are counted above; anything else keeps its generic line when it has one.
+        default:
+            if(HudCraftElement(Op)==ELDDemoElement::None)
+            {
+                if(FString Line=LDHUD::EffectLine(Effect);!Line.IsEmpty()){Out.Other.AddUnique(MoveTemp(Line));}
+            }
+            break;
         }
     }
     Out.Elements.Sort([](ELDDemoElement A,ELDDemoElement B){return uint8(A)<uint8(B);});
@@ -3019,6 +3025,57 @@ FString LDHUD::CardNeeds(const FLDDemoContentDefinitions* Content,FName Card)
 {
     const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
     return Definition&&Definition->Form==ELDCardForm::Build?HudClauseNames(Definition->RequiresMask):FString();
+}
+TArray<LDHUD::FCardRun> LDHUD::CardRuns(const FString& Text)
+{
+    struct FEntry{FString Word;ECardInk Ink;bool bKeyword;};
+    // The longest word wins where two start at one place (冰面 over 冰, 眩晕 over 晕).
+    static const TArray<FEntry> Entries=[]
+    {
+        struct FWords{ECardInk Ink;TArray<const TCHAR*> Words;};
+        const FWords Table[]={
+            {ECardInk::Fire,{TEXT("灼烧"),TEXT("火场"),TEXT("烫")}},
+            {ECardInk::Water,{TEXT("弄湿"),TEXT("水洼"),TEXT("湿")}},
+            {ECardInk::Shock,{TEXT("带电"),TEXT("电场"),TEXT("麻")}},
+            {ECardInk::Chill,{TEXT("寒冷"),TEXT("冰面"),TEXT("冰"),TEXT("冻")}},
+            {ECardInk::Rot,{TEXT("馊"),TEXT("毒雾")}},
+            {ECardInk::Damage,{TEXT("伤害"),TEXT("暴击"),TEXT("流血"),TEXT("削抗性"),TEXT("破防"),TEXT("炸开"),TEXT("疼")}},
+            {ECardInk::Control,{TEXT("减速"),TEXT("眩晕"),TEXT("定身"),TEXT("沉默"),TEXT("缴械"),TEXT("嘲讽"),TEXT("击退"),TEXT("控制"),
+                TEXT("打飞"),TEXT("撞飞"),TEXT("击飞"),TEXT("拉过来"),TEXT("吸向"),TEXT("绊住"),TEXT("换位置"),TEXT("拴在一起"),
+                TEXT("控住"),TEXT("推不动"),TEXT("倒地")}},
+            {ECardInk::Guard,{TEXT("护盾"),TEXT("回血"),TEXT("吸血"),TEXT("治疗")}},
+            {ECardInk::Thing,{TEXT("飞行物"),TEXT("书包"),TEXT("陷阱"),TEXT("摆件"),TEXT("区域"),TEXT("墙"),TEXT("雷"),TEXT("挡板"),
+                TEXT("封条"),TEXT("风扇")}},
+        };
+        TArray<FEntry> Out;
+        for(const FWords& Row:Table){for(const TCHAR* Word:Row.Words){Out.Add({Word,Row.Ink,false});}}
+        for(const LDTerms::FCardKeyword& Keyword:LDTerms::CardKeywords)
+        {
+            if(FEntry* Known=Out.FindByPredicate([&Keyword](const FEntry& Each){return Each.Word==Keyword.Name;})){Known->bKeyword=true;}
+            else{Out.Add({Keyword.Name,ECardInk::Plain,true});}
+        }
+        Out.StableSort([](const FEntry& A,const FEntry& B){return A.Word.Len()>B.Word.Len();});
+        return Out;
+    }();
+    TArray<FCardRun> Out;
+    for(int32 At=0;At<Text.Len();)
+    {
+        const FEntry* Hit=Entries.FindByPredicate([&Text,At](const FEntry& Each)
+        {
+            return At+Each.Word.Len()<=Text.Len()&&FCString::Strncmp(*Text+At,*Each.Word,Each.Word.Len())==0;
+        });
+        if(Hit)
+        {
+            FCardRun& Run=Out.AddDefaulted_GetRef();
+            Run.Text=Hit->Word;Run.Ink=Hit->Ink;Run.bTerm=true;Run.bKeyword=Hit->bKeyword;
+            At+=Hit->Word.Len();
+            continue;
+        }
+        if(Out.IsEmpty()||Out.Last().bTerm){Out.AddDefaulted();}
+        Out.Last().Text.AppendChar(Text[At]);
+        ++At;
+    }
+    return Out;
 }
 FString LDHUD::InstallFitReason(const LDProgression::FInstallCheck& Check,const FLDDemoContentDefinitions& Content,int32 Installed,int32 Capacity)
 {

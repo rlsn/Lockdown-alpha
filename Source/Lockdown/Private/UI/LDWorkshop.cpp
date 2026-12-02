@@ -306,6 +306,45 @@ bool IsCost(const FString& Change)
 {
     return Change.StartsWith(TEXT("劲耗"))||Change.StartsWith(LDTerms::WorkshopCooldown)||Change.StartsWith(TEXT("前摇 +"));
 }
+// A card sentence's ink by run (LDHUD::CardRuns): an element in its HUD colour, an effect by its family.
+FLinearColor CardInk(LDHUD::ECardInk Ink)
+{
+    switch(Ink)
+    {
+    case LDHUD::ECardInk::Fire: return LDBroadcast::Fire;
+    case LDHUD::ECardInk::Water: return LDBroadcast::Water;
+    case LDHUD::ECardInk::Shock: return LDBroadcast::Shock;
+    case LDHUD::ECardInk::Chill: return LDBroadcast::Chill;
+    case LDHUD::ECardInk::Rot: return LDBroadcast::Rot;
+    case LDHUD::ECardInk::Damage: return FLinearColor(FColor(0xFF,0x5C,0x7A));
+    case LDHUD::ECardInk::Control: return FLinearColor(FColor(0xB4,0x8C,0xFF));
+    case LDHUD::ECardInk::Guard: return FLinearColor(FColor(0x5C,0xE0,0xA0));
+    default: return Glass::Ice;
+    }
+}
+// One line of a card sentence, run by run: a thing sits on a soft chip; a glossary keyword is underlined (hover explains it).
+void PaintCardLine(FPainter& P,const FString& Line,FVector2D At,const FSlateFontInfo& Font,float U)
+{
+    float X=float(At.X);
+    for(const LDHUD::FCardRun& Run:LDHUD::CardRuns(Line))
+    {
+        const FVector2D Size=LDRingPaint::Measure(Run.Text,Font);
+        const FLinearColor Ink=CardInk(Run.Ink);
+        const bool bThing=Run.Ink==LDHUD::ECardInk::Thing;
+        if(bThing)
+        {
+            X+=3.f*U;
+            P.Fill(RoundRect(FBox2D(FVector2D(X-3.f*U,At.Y+1.f*U),FVector2D(X+Size.X+3.f*U,At.Y+Size.Y-1.f*U)),4.f*U),Glass::Ice.CopyWithNewOpacity(.16f));
+        }
+        P.Text(Run.Text,FVector2D(X,At.Y),Font,Ink);
+        if(Run.bKeyword)
+        {
+            const float Y=float(At.Y+Size.Y)-1.f*U;
+            P.Stroke({FVector2D(X,Y),FVector2D(X+Size.X,Y)},1.5f*U,Ink.CopyWithNewOpacity(.55f));
+        }
+        X+=float(Size.X)+(bThing?3.f*U:0.f);
+    }
+}
 // The small painted marks: a fold triangle (open points down), a check and a cross.
 void PaintFold(FPainter& P,FVector2D Centre,float Size,bool bOpen,const FLinearColor& Color)
 {
@@ -1458,6 +1497,7 @@ uint8 ULDWorkshop::HeldTargets(FName& OutDefinition) const
         bNew=Ring.Hand.ContainsByPredicate([this](const FCard& Card){return Card.Key==Selected;});
     }
     else if(const FOption* Option=OptionOf(DraggedOption)){Form=Option->Form;OutDefinition=Option->Id;bNew=true;}
+    else if(const FOption* Hover=Focus().Kind==EHit::Option?OptionOf(Focus()):nullptr){Form=Hover->Form;OutDefinition=Hover->Id;bNew=true;}
     if(Form==ELDCardForm::Count){return 0;}
     if(HostFormOf(Form)!=ELDCardForm::Skill){return 1u<<0;}
     // A build card not yet installed lights only the rows its preview admits; an installed one moving keeps its capacity.
@@ -2233,8 +2273,13 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
     const FRowPreview Preview=PreviewOf();
     const bool bAdds=Preview.Slot&&Preview.Slot->Fit==LDHUD::ECraftFit::Fits;
     FName HeldDefinition;
-    const uint8 Targets=bDragging||!Selected.IsNone()?HeldTargets(HeldDefinition):0;
     const bool bHolding=bDragging||!Selected.IsNone();
+    // A hovered option lights the rows that take it: they rise in turn, then breathe while it stays hovered.
+    const bool bOffered=!bHolding&&Shown0.Kind==EHit::Option;
+    if(bOffered&&!(OfferedLit==Shown0)){OfferedLit=Shown0;OfferedLitAt=Now;}
+    const uint8 Targets=bHolding||bOffered?HeldTargets(HeldDefinition):0;
+    const float Breath=.5f+.5f*FMath::Sin(float(Now)*UE_TWO_PI*1.1f);
+    int32 RiseOrder=0;
     // 构筑 n/cap and its ticks (ice installed, ember the previewed one); the figure pulses when a confirmed card lands.
     {
         const float Y=(HeadTop+20.f)*U;
@@ -2268,8 +2313,16 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
         const bool bDetail=IsOpen()&&Tab==ETab::Detail&&DetailHost==HostIndex;
         const float Saved=P.Opacity;
         if(bRefuses){P.Opacity*=.35f;}
+        const bool bOffers=bOffered&&(Targets&(1u<<HostIndex))!=0;
+        const float Rise=bOffers?FMath::InterpEaseOut(0.f,1.f,FMath::Clamp(float((Now-OfferedLitAt-.06*RiseOrder++)/.22),0.f,1.f),2.f):0.f;
         // A legal target while holding a card stands out; the skill whose detail shows keeps an ice tick on its inner edge.
-        Glass::Panel(P,Row,U,bHot?1.f:bTakes?.7f:bPointed?.45f:0.f);
+        Glass::Panel(P,Row,U,bHot?1.f:bTakes?.7f:bOffers?Rise*(.5f+.3f*Breath):bPointed?.45f:0.f);
+        if(bOffers)
+        {
+            // The ice bar on the edge that faces the cards grows from the middle.
+            const float Half=float(Row.GetSize().Y)*.5f*Rise-8.f*U,Mid=float(Row.GetCenter().Y);
+            if(Half>0.f){P.Fill(RectOf(FBox2D(FVector2D(Row.Max.X-4.f*U,Mid-Half),FVector2D(Row.Max.X,Mid+Half))),Glass::Ice.CopyWithNewOpacity(.6f+.35f*Breath));}
+        }
         if(bDetail){P.Fill(RectOf(FBox2D(FVector2D(Row.Max.X-3.f*U,Row.Min.Y+10.f*U),FVector2D(Row.Max.X,Row.Max.Y-10.f*U))),Glass::Ice);}
         const FBox2D KeyBox(Row.Min+FVector2D(6.f,6.f)*U,FVector2D(Row.Min.X+(6.f+KeyCap)*U,Row.Max.Y-6.f*U));
         PaintKeyCap(P,KeyBox,bSkill?Host.Key:FString(TEXT("体")),!bSkill,bLocked,U,F);
@@ -2508,8 +2561,8 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                 if(bOpen)
                 {
                     // An open batch: the left rule; the icon, the name and the number key (the batch 1/2/3 take); the card's one
-                    // sentence in bold; the foot with where it goes (the row's key and what it hooks onto there, or why it does
-                    // not fit) and the cost it adds on that row.
+                    // sentence in bold, its elements and effects in their inks; the foot with what it needs (or why nothing
+                    // takes it) and the cost it adds.
                     const FBox2D& Box=Each.Box;
                     Glass::Panel(P,Box,U,bHot?1.f:0.f,8.f);
                     P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Min.Y+8.f*U),FVector2D(Box.Min.X+3.f*U,Box.Max.Y-8.f*U))),Glass::Ice);
@@ -2524,9 +2577,10 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                     const float NameX=X0+50.f*U;
                     P.Text(OneLine(Option.Name,Face(EFace::Heavy,20.f,F),NameR-NameX),FVector2D(NameX,Y0+30.f*U),Face(EFace::Heavy,20.f,F),Glass::Ice,FVector2D(0.,.5));
                     float Y=Y0+58.f*U;
-                    for(const FString& Line:LDRingPaint::Wrap(Option.Text,Face(EFace::Bold,17.f,F),X1-X0,2))
+                    // Thing chips pad their word; the wrap leaves them room.
+                    for(const FString& Line:LDRingPaint::Wrap(Option.Text,Face(EFace::Bold,17.f,F),X1-X0-12.f*U,2))
                     {
-                        P.Text(Line,FVector2D(X0,Y),Face(EFace::Bold,17.f,F),Glass::Ice);Y+=24.f*F;
+                        PaintCardLine(P,Line,FVector2D(X0,Y),Face(EFace::Bold,17.f,F),U);Y+=24.f*F;
                     }
                     const float FootY=float(Box.Max.Y)-34.f*U,FY=FootY+17.f*U;
                     P.Stroke({FVector2D(X0,FootY),FVector2D(X1,FootY)},1.f*U,Glass::Ice.CopyWithNewOpacity(.22f));
@@ -2542,24 +2596,17 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                         if(!Label.IsEmpty()){Right-=float(P.Text(Label,FVector2D(Right,FY),Face(EFace::Regular,14.f,F),Glass::Ice.CopyWithNewOpacity(.55f),FVector2D(1.,.5)).X)+10.f*U;}
                         break;
                     }
-                    float X=X0;
-                    if(Option.bFits&&!Option.Target.IsEmpty())
+                    // Where it goes is the player's call (hovering lights the rows that take it); the foot says only what the
+                    // card needs of its skill, or, when no row takes it, why.
+                    if(Option.bFits&&!Option.Needs.IsEmpty())
                     {
-                        const FSlateFontInfo KeyFont=Face(EFace::Figure,20.f,F);
-                        const float KW=FMath::Max(24.f*U,WidthOf(Option.Target,KeyFont)+12.f*U);
-                        P.Fill(RectOf(BoxAt(FVector2D(X,FY-12.f*U),FVector2D(KW,24.f*U))),Glass::Ice);
-                        P.Text(Option.Target,FVector2D(X+KW*.5f,FY),KeyFont,FLinearColor(FColor(0x0A,0x0B,0x0D)),FVector2D(.5,.5));
-                        X+=KW+8.f*U;
-                        if(!Option.Needs.IsEmpty())
-                        {
-                            const FSlateFontInfo NeedFont=Face(EFace::Bold,14.f,F);
-                            P.Text(OneLine(TEXT("接上 ")+Option.Needs,NeedFont,Right-X),FVector2D(X,FY),NeedFont,Glass::Mist,FVector2D(0.,.5));
-                        }
+                        const FSlateFontInfo NeedFont=Face(EFace::Bold,14.f,F);
+                        P.Text(OneLine(TEXT("需要 ")+Option.Needs,NeedFont,Right-X0),FVector2D(X0,FY),NeedFont,Glass::Mist,FVector2D(0.,.5));
                     }
-                    else if(!Option.Miss.IsEmpty())
+                    else if(!Option.bFits&&!Option.Miss.IsEmpty())
                     {
                         const FSlateFontInfo MissFont=Face(EFace::Bold,15.f,F);
-                        P.Text(OneLine(Option.Miss,MissFont,Right-X),FVector2D(X,FY),MissFont,Glass::Ember,FVector2D(0.,.5));
+                        P.Text(OneLine(Option.Miss,MissFont,Right-X0),FVector2D(X0,FY),MissFont,Glass::Ember,FVector2D(0.,.5));
                     }
                 }
                 else

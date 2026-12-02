@@ -230,6 +230,9 @@ private:
     FLayout Layout;
     FHit Hovered;
     FHit Pinned;
+    // The option whose rows the left wing lights, and when it began (the rows rise from then).
+    mutable FHit OfferedLit;
+    mutable double OfferedLitAt=-1.;
     bool bPinnedRing=false;
     FVector2D PinnedRingOrigin=FVector2D(-1.,-1.);
     // Cursor-centric marking menu state: anchored where the cursor stood on open, animated without blocking input.

@@ -560,6 +560,7 @@ namespace LDHUD
     // Typed parameters of approved content (CONTENT 12.5): prose comes from the display table, numbers only from the
     // immutable snapshot fields, formatted here without recomputing any battle formula.
     LOCKDOWN_API FString StatLine(const FLDDemoStatBonus& Stat);
+    // Empty for an op with no line of its own (its card's sentence states it); never an id or a placeholder.
     LOCKDOWN_API FString EffectLine(const FLDDemoEffectDefinition& Effect);
     LOCKDOWN_API FString TargetLine(const FLDDemoTargetDefinition& Target);
     // The momentum cost and cooldown line of an active's value set.
@@ -913,7 +914,8 @@ namespace LDHUD
         int64 BagHPP2=0;
         int64 TrapMs=0;
         double TrapRadiusCm=0.;
-        // Payload this view has no number for (a newer op): its generic effect line (LDHUD::EffectLine), never dropped.
+        // Payload this view has no number for: its generic effect line (LDHUD::EffectLine). An op with no line of its own is
+        // left out; the card's sentence states it.
         TArray<FString> Other;
     };
     // The generated description of a crafted skill: Delivery is its target line; Lines are at most four plain lines (the hit
@@ -978,6 +980,18 @@ namespace LDHUD
     LOCKDOWN_API FString CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card);
     // The host terms a build card requires ("飞的"); empty for any other card or one that requires none.
     LOCKDOWN_API FString CardNeeds(const FLDDemoContentDefinitions* Content,FName Card);
+    // A card sentence in runs for its face: an element's words in that element's ink, an effect's by its family (damage,
+    // control, guard), the placed and flying things (书包, 陷阱, 飞行物 …) as things; a glossary keyword
+    // (LDTerms::CardKeywords) is flagged so the face can mark it as explained on hover. Plain runs fill the rest.
+    enum class ECardInk : uint8 { Plain, Fire, Water, Shock, Chill, Rot, Damage, Control, Guard, Thing };
+    struct FCardRun
+    {
+        FString Text;
+        ECardInk Ink=ECardInk::Plain;
+        bool bTerm=false;
+        bool bKeyword=false;
+    };
+    LOCKDOWN_API TArray<FCardRun> CardRuns(const FString& Text);
     struct FCraftSlotPreview
     {
         uint8 Slot=0;

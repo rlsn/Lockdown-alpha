@@ -784,7 +784,14 @@ bool FLDHUDContentParametersTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Daze;Daze.Opcode=uint8(ELDDemoEffectOp::Stun);Daze.DurationMs=1300;
     TestEqualSensitive(TEXT("Control duration is shown in seconds"),LDHUD::EffectLine(Daze),FString(LDTerms::Stun)+TEXT(" 1.3s"));
     FLDDemoEffectDefinition Unknown;Unknown.Opcode=200;
-    TestEqualSensitive(TEXT("An unknown effect is reported, never described"),LDHUD::EffectLine(Unknown),FString(TEXT("未知效果 #200")));
+    TestTrue(TEXT("An op with no line of its own shows no id or placeholder"),LDHUD::EffectLine(Unknown).IsEmpty());
+    const TArray<LDHUD::FCardRun> Runs=LDHUD::CardRuns(TEXT("留下一片冰面，书包被打破时减速。"));
+    TestTrue(TEXT("A card sentence splits into plain runs and inked terms, the longest word first"),Runs.Num()==7
+        &&Runs[0].Text==TEXT("留下一片")&&!Runs[0].bTerm
+        &&Runs[1].Text==TEXT("冰面")&&Runs[1].Ink==LDHUD::ECardInk::Chill&&Runs[1].bKeyword
+        &&Runs[3].Text==TEXT("书包")&&Runs[3].Ink==LDHUD::ECardInk::Thing&&!Runs[3].bKeyword
+        &&Runs[5].Text==TEXT("减速")&&Runs[5].Ink==LDHUD::ECardInk::Control&&Runs[5].bKeyword
+        &&Runs[6].Text==TEXT("。"));
     FLDDemoAbilityValues Cost;Cost.MomentumCostP2=4500;Cost.CooldownMs=6400;Cost.Effects.Add(Damage);
     TestEqualSensitive(TEXT("An active's cost line carries momentum and cooldown"),LDHUD::CostLine(Cost),FString(LDTerms::Momentum)+TEXT(" 45 · 冷却 6.4s"));
     FLDDemoContentDefinitions Content;FLDDemoAbilityDefinition Bolt;Bolt.Id=TEXT("hud_rules_fixture_bolt");

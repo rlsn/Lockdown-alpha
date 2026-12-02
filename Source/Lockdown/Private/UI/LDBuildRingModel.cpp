@@ -248,13 +248,15 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             if(Face.Form!=ELDCardForm::Build){Option.bFits=Option.TargetHost!=INDEX_NONE;continue;}
             Option.Needs=LDHUD::CardNeeds(Content,Id);
             const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,*Progression,Content,In.Stats,In.Keys);
+            // The suggested row when it takes the card, else the first that does; with none, the suggested (or first open)
+            // row's reason.
             const int32 Host=Option.TargetHost;
-            const LDHUD::FCraftSlotPreview* Row=Preview.Slots.FindByPredicate([Host](const LDHUD::FCraftSlotPreview& Each){return int32(Each.Slot)+1==Host;});
-            if(!Row){Row=Preview.Slots.FindByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit!=LDHUD::ECraftFit::Empty;});}
-            if(!Row){continue;}
-            Option.bFits=Row->Fit==LDHUD::ECraftFit::Fits;
-            if(Option.bFits){Option.Changes=Row->Changes;}
-            else{Option.Miss=FString::Printf(TEXT("%s %s"),*Row->Key,Row->Reason.IsEmpty()?*LDHUD::CraftFitText(Row->Fit):*Row->Reason);}
+            const LDHUD::FCraftSlotPreview* Suggested=Preview.Slots.FindByPredicate([Host](const LDHUD::FCraftSlotPreview& Each){return int32(Each.Slot)+1==Host;});
+            const LDHUD::FCraftSlotPreview* Row=Suggested&&Suggested->Fit==LDHUD::ECraftFit::Fits?Suggested
+                :Preview.Slots.FindByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit==LDHUD::ECraftFit::Fits;});
+            if(Row){Option.bFits=true;Option.Changes=Row->Changes;continue;}
+            if(!Suggested){Suggested=Preview.Slots.FindByPredicate([](const LDHUD::FCraftSlotPreview& Each){return Each.Fit!=LDHUD::ECraftFit::Empty;});}
+            if(Suggested){Option.Miss=Suggested->Reason.IsEmpty()?LDHUD::CraftFitText(Suggested->Fit):Suggested->Reason;}
         }
     };
     if(Progression->bHasCardOffer){AddBatch(Progression->CardOffer);}
