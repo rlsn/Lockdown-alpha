@@ -680,6 +680,17 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
         {UVerticalBoxSlot* RowSlot=Column->AddChildToVerticalBox(Button);RowSlot->SetHorizontalAlignment(HAlign_Left);RowSlot->SetPadding(FMargin(0,0,0,Below));};
         Stack(StyleRow(MakeButton(TEXT("继续"),TEXT("Resume"),[this](){Resume();}),true),10);
         Stack(StyleRow(MakeButton(TEXT("设置"),TEXT("MatchSettings"),[this](){ToggleMainPanel(ELDUIMainPanel::Settings);}),false),4);
+        ArtPerformanceButton=MakeButton(TEXT("美术性能检测：关"),TEXT("MatchArtPerformance"),[this]()
+        {
+            auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+            if (!PC || !PC->HUDUI) { return; }
+            const bool bEnabled=PC->HUDUI->ToggleArtPerformance();
+            SetLine(ArtPerformanceCaption,
+                bEnabled?TEXT("美术性能检测：开"):TEXT("美术性能检测：关"));
+        });
+        ArtPerformanceCaption=CastChecked<UTextBlock>(ArtPerformanceButton->GetContent());
+        ArtPerformanceButton->SetToolTipText(FText::FromString(TEXT("DP 和面数读取本机 RHI，每帧可包含阴影等多遍绘制，编辑器中为进程总量。面数是图元估算。粒子数按视野内近期渲染的 Niagara 系统统计，GPU 粒子读数有延迟。")));
+        Stack(StyleRow(ArtPerformanceButton,false),4);
         Stack(StyleRow(MakeButton(TEXT("离开房间"),TEXT("LeaveMatch"),[this](){OpenConfirm(ELDRootConfirm::LeaveRoom);}),false),0);
         MenuFeedback=Label(FString(),16,LDBroadcast::Grey);
         Column->AddChildToVerticalBox(MenuFeedback)->SetPadding(FMargin(0,18,0,0));
@@ -1027,6 +1038,7 @@ void ULDUIRoot::TickWorld(ALDPlayerController& PC)
     if(!bInLobby){CachedRoomEndpoint.Reset();CachedRoomGeneration=0;CachedRoomPort=-1;}
     if(bInLobby){RefreshLobby(PC,*Public);}
     if(!bMenuOpen){return;}
+    ArtPerformanceButton->SetIsEnabled(PC.HUDUI && !PC.HUDUI->IsFrozenForTeardown());
     SetLine(MenuPause,bPlaying?FString(TEXT("对局不会暂停")):FString());
     SetLine(MenuPhase,TEXT("对局阶段：")+MatchPhaseText(Match));
     FString Notes=PC.IntentFeedback;

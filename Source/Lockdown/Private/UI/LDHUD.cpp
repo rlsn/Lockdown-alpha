@@ -1,4 +1,5 @@
 #include "UI/LDHUD.h"
+#include "UI/LDArtPerformance.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Core/LDLog.h"
 #include "UI/LDHUDModel.h"
@@ -432,6 +433,10 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         DiagnosticsText->SetJustification(ETextJustify::Right);
         DiagnosticsPanel=Panel(DiagnosticsText,false);
         DiagnosticsPanel->SetVisibility(ESlateVisibility::Collapsed);
+        ArtPerformanceText=LDWidgets::Text(WidgetTree,TEXT(""),LDHUDStyle::TypeSmall,TEXT("ArtPerformanceText"));
+        ArtPerformanceText->SetJustification(ETextJustify::Right);
+        ArtPerformancePanel=Panel(ArtPerformanceText,false);
+        ArtPerformancePanel->SetVisibility(ESlateVisibility::Collapsed);
         NetSpikeText=LDWidgets::Text(WidgetTree,TEXT(""),LDHUDStyle::TypeCaption,TEXT("HUDNetSpikeText"));
         NetSpikeText->SetAutoWrapText(false);
         NetSpikeText->SetJustification(ETextJustify::Right);
@@ -834,6 +839,8 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         EventFeedPanel=WidgetTree->ConstructWidget<UBorder>();EventFeedPanel->SetBrush(FSlateNoResource());EventFeedPanel->SetPadding(FMargin(0));
         EventFeedPanel->SetContent(EventFeedSpot);EventFeedPanel->SetVisibility(ESlateVisibility::Collapsed);
         auto* TopRight=WidgetTree->ConstructWidget<UVerticalBox>();TopRight->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        auto* ArtSlot=TopRight->AddChildToVerticalBox(ArtPerformancePanel);
+        ArtSlot->SetHorizontalAlignment(HAlign_Right);ArtSlot->SetPadding(FMargin(0,0,0,6));
         TopRight->AddChildToVerticalBox(EventFeedPanel)->SetHorizontalAlignment(HAlign_Right);
         TopRight->AddChildToVerticalBox(DevMarkerText)->SetHorizontalAlignment(HAlign_Right);
         TopRight->AddChildToVerticalBox(NetSpikePanel)->SetHorizontalAlignment(HAlign_Right);
@@ -1412,6 +1419,19 @@ void ULDHUD::FreezeForWorldTeardown()
     SetVisibility(ESlateVisibility::Collapsed);
 }
 
+bool ULDHUD::ToggleArtPerformance()
+{
+    if (!ArtPerformancePanel || bFrozenForTeardown) { return false; }
+    const bool bEnabled=!ArtPerformancePanel->IsVisible();
+    HudSetShown(ArtPerformancePanel,bEnabled,ESlateVisibility::HitTestInvisible);
+    if (bEnabled)
+    {
+        NextArtSampleAt=FPlatformTime::Seconds()+LDArtPerformance::SampleIntervalSeconds;
+        HudSetText(ArtPerformanceText,LDArtPerformance::ReadText(GetOwningLocalPlayer()));
+    }
+    return bEnabled;
+}
+
 void ULDHUD::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
 {
     Super::NativeTick(Geometry,DeltaSeconds);
@@ -1424,6 +1444,11 @@ void ULDHUD::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if (!PC || !DiagnosticsPanel) { return; }
     const double Now=FPlatformTime::Seconds();
+    if (ArtPerformancePanel && ArtPerformancePanel->IsVisible() && Now>=NextArtSampleAt)
+    {
+        NextArtSampleAt=Now+LDArtPerformance::SampleIntervalSeconds;
+        HudSetText(ArtPerformanceText,LDArtPerformance::ReadText(PC->GetLocalPlayer()));
+    }
     // #337 §3.3: automatic compact yellow network spike warning on remote clients (RTT >= 180 ms, Loss >= 5%, or Corrections >= 3/s for >= 2s; hides after 5s calm).
     if (NetSpikePanel)
     {
