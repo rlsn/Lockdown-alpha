@@ -79,8 +79,8 @@ const FLinearColor WorldEnemyHPColorblind=FLinearColor(FColor(0xF9,0x73,0x16));
 const FLinearColor WorldCampHPFill=FLinearColor(FColor(0xB8,0x3B,0x3B));
 const FLinearColor WorldBossFrameInk=FLinearColor(FColor(0xD9,0x77,0x06));
 const FLinearColor WorldMomentumFill=FLinearColor(FColor(0xF5,0x9E,0x0B));
-const FLinearColor WorldShieldFill=FLinearColor(FColor(0xE2,0xE8,0xF0));
-const FLinearColor WorldShieldRim=FLinearColor(FColor(0x7D,0xD3,0xFC));
+const FLinearColor WorldShieldFill=FLinearColor(FColor(0x00,0xC7,0xFF));
+const FLinearColor WorldShieldRim=FLinearColor(FColor(0x00,0xC7,0xFF));
 const FLinearColor WorldHealFlashInk=FLinearColor(FColor(0x86,0xEF,0xAC));
 // C-12: the own body is locked by a unit skill in its windup.
 const FLinearColor WorldIncomingLockInk=FLinearColor(1.f,.2f,.12f);
@@ -499,11 +499,9 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         if(ShieldFrac>.002f)
         {
             const float SX=X0+BarW*HPFrac,SW=BarW*ShieldFrac;
-            Box(3,FVector2f(SX,BarTop),FVector2f(SW,BarH),WorldShieldRim);
-            if(SW>2.f&&BarH>2.f)
-            {
-                Box(3,FVector2f(SX+1.f,BarTop+1.f),FVector2f(SW-2.f,BarH-2.f),WorldShieldFill);
-            }
+            Box(3,FVector2f(SX,BarTop),FVector2f(SW,BarH),WorldShieldFill);
+            // A dark cut where health ends, so the shield never reads as more health.
+            if(HPFrac>.002f){Box(4,FVector2f(SX-1.f,BarTop),FVector2f(2.f,BarH),WorldOuterRim);}
         }
         TArray<LDWorldLabels::FBarTick> Ticks;
         LDWorldLabels::BuildHealthTicks(MaxHPP2,SafeCur,SafeShield,BarW,Ticks);

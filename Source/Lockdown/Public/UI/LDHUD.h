@@ -455,16 +455,10 @@ private:
     // Which of the eight beats of the match the title card names (R0, field 1, R1, field 2, R2, field 3, R3, final field).
     int32 StageWipeBeat=0;
     void PaintMoments(const LDUIPaint::FContext& P) const;
-    // The corner's five stat icons in design order, each with 0-3 milestone pips (gold when held).
-    void PaintMilestoneCorner(const LDUIPaint::FContext& P) const;
-    // The corner's box in the HUD's local space of Size (world labels give way to it like to the other HUD blocks).
-    FBox2D MilestoneCornerBox(const FVector2D& Size) const;
-    FBox2D MilestoneCornerCell(const FVector2D& Size,int32 Index) const;
     // DEV capture only (probes): a fixed age for the moments' clock (<0 releases it); the moments themselves still come
     // only from real events.
     float MomentFreezeAge=-1.f;
     TWeakObjectPtr<UWidget> ProbeHoverOver;
-    int32 ProbeMilestoneIndex=INDEX_NONE;
 public:
     void FreezeMoments(float Age){MomentFreezeAge=Age;}
     // DEV capture only (probes, WITH_DEV_AUTOMATION_TESTS; inert otherwise): the widget of the action band the pointer is
@@ -474,12 +468,6 @@ public:
     {
 #if WITH_DEV_AUTOMATION_TESTS
         ProbeHoverOver=Over;MarkReadModelDirty();
-#endif
-    }
-    void ProbeHoverMilestone(int32 Index)
-    {
-#if WITH_DEV_AUTOMATION_TESTS
-        ProbeMilestoneIndex=Index;MarkReadModelDirty();
 #endif
     }
     // When the last own-kill moment began (local seconds), <0 before the first.
@@ -567,15 +555,12 @@ private:
     void ShowToast(const FString& Text);
     uint32 SeenCombatReceipt=0;
     uint64 ToldProtectionLifeRevision=0;
-    // Stat milestones: the tiers the unlock line last spoke of (per match) and the corner pips drawn now.
+    // Stat milestones: the tiers the unlock line last spoke of (per match).
     FLDMilestoneTiers ToldMilestones;
     uint32 ToldMilestoneMatch=0;
-    FLDMilestoneTiers CornerMilestones;
-    bool bCornerMilestones=false;
     // The milestone notice counts already told this match (游斗, 接盘, 掏兜).
     LDHUD::FMilestoneNoticeCounts ToldNotices;
     uint32 ToldNoticeMatch=0;
-    TArray<FString> CornerIconIds;
     // D10/#198: the growth panel opens by itself for a new offer or new points; a refused open is retried for a short
     // while (the root may still be leaving the lobby) unless the player's own panel or captured input ends the chance.
     LDHUD::FGrowthAutoOpen GrowthAutoOpen;

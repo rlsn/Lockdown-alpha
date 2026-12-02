@@ -135,7 +135,16 @@ void LDBroadcastPaint::Bar(const LDUIPaint::FContext& P,int32 Layer,const FBox2D
     Run(0.f,1.f,In.Track,Layer);
     if(In.Trail>In.Fraction){Run(In.Fraction,In.Trail,LDBroadcast::White.CopyWithNewOpacity(.85f),Layer+1);}
     Run(0.f,In.Fraction,In.Fill,Layer+2);
-    if(In.Shield>0.f){Run(In.Fraction,In.Fraction+In.Shield,In.ShieldInk,Layer+2);}
+    if(In.Shield>0.f)
+    {
+        Run(In.Fraction,In.Fraction+In.Shield,In.ShieldInk,Layer+2);
+        // A dark cut where health ends and the shield begins, so the two never read as one run.
+        if(In.Fraction>.002f&&In.Fraction<.998f)
+        {
+            const float X=BarX(Box,In.Fraction);
+            P.Line(Layer+3,FVector2D(X,Box.Min.Y),FVector2D(X,Box.Max.Y),LDBroadcast::Ink,2.f);
+        }
+    }
     if(In.Segment>.01f)
     {
         // Cuts in the track colour: the bar reads as countable blocks of health.
