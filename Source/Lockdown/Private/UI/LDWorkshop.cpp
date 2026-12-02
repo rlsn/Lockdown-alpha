@@ -2156,18 +2156,29 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         else if(!Target.IsEmpty()){Out.Target=Target;}
         // A cost clause of the sentence (windup, cooldown, 劲) is written once, in red: dropped when the preview states the
         // costs, else moved from the gains to the costs (a shop card or one no row takes still reads its cost as a cost).
+        // A mixed sentence ("冷却更短，更贵") is judged per comma part: a part naming a cost that goes down is a gain.
         const auto IsCostClause=[](const FString& Gain)
         {
-            return Gain.StartsWith(TEXT("前摇"))||Gain.StartsWith(TEXT("冷却"))||Gain.StartsWith(TEXT("消耗"))||Gain.StartsWith(TEXT("劲耗"));
+            const bool bCostTerm=Gain.StartsWith(TEXT("前摇"))||Gain.StartsWith(TEXT("冷却"))||Gain.StartsWith(TEXT("消耗"))||Gain.StartsWith(TEXT("劲耗"));
+            const bool bLower=Gain.Contains(TEXT("短"))||Gain.Contains(TEXT("少"))||Gain.Contains(TEXT("减"))||Gain.Contains(TEXT("低"))||Gain.Contains(TEXT("降"));
+            return bCostTerm&&!bLower;
         };
-        if(Row&&Row->Fit==LDHUD::ECraftFit::Fits&&!Out.Costs.IsEmpty()){Out.Gains.RemoveAll(IsCostClause);}
-        else
+        const bool bCostsStated=Row&&Row->Fit==LDHUD::ECraftFit::Fits&&!Out.Costs.IsEmpty();
+        TArray<FString> Kept;
+        for(const FString& Gain:Out.Gains)
         {
-            for(int32 Index=0;Index<Out.Gains.Num();)
+            TArray<FString> Bits;Gain.ParseIntoArray(Bits,TEXT("，"),true);
+            TArray<FString> Stay;
+            for(FString& Bit:Bits)
             {
-                if(IsCostClause(Out.Gains[Index])){Out.Costs.Add(Out.Gains[Index]);Out.Gains.RemoveAt(Index);}else{++Index;}
+                Bit.TrimStartAndEndInline();
+                if(!IsCostClause(Bit)){Stay.Add(Bit);}
+                else if(!bCostsStated){Out.Costs.Add(Bit);}
             }
+            if(Stay.Num()==Bits.Num()){Kept.Add(Gain);}
+            else if(!Stay.IsEmpty()){Kept.Add(FString::Join(Stay,TEXT("，")));}
         }
+        Out.Gains=MoveTemp(Kept);
     };
     switch(Hit.Kind)
     {

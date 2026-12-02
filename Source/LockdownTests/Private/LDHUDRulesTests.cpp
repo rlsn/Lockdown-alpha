@@ -581,9 +581,16 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The match point is not the own seat at the same score without an emblem"),PointLine&&!PointLine->bSelf);
     const LDHUD::FTurfBarView PointBar=LDHUD::TurfBar(Point,Self,SeatOf,true,2000);
     TestTrue(TEXT("The turf bar shows the match-point carrier beside the own score with its plate lit"),
-        PointBar.MatchPointSeat==1&&PointBar.LeaderSeat==1&&PointBar.LeaderScore==2);
+        PointBar.MatchPointSeats==TArray<int32>{1}&&PointBar.LeaderSeat==1&&PointBar.LeaderScore==2);
+    // A second carrier reaching match point while the first still holds is told too, and both plates glow.
+    FLDPublicMatchView Two=Point;Two.Scores=Scores(2,2,2);
+    FLDEmblemView& Second=Two.Emblems.AddDefaulted_GetRef();Second.Serial=6;Second.SourceTurf=0;Second.Carrier=Third;
+    In.Public=&Two;In.LocalSeconds=6.;Feed.Observe(In);
+    TestEqual(TEXT("Each carrier at match point is called once"),
+        Feed.Lines().FilterByPredicate([](const LDHUD::FEventLine& Line){return Line.Text.StartsWith(TEXT("赛点"));}).Num(),2);
+    TestEqual(TEXT("Both match-point plates glow"),LDHUD::TurfBar(Two,Self,SeatOf,true,2000).MatchPointSeats.Num(),2);
     FLDPublicMatchView Empty=Fallen;Empty.Scores=Scores(2,2,0);
-    TestFalse(TEXT("One delivery from the win without an emblem in hand is no match point"),LDHUD::MatchPointCarrier(Empty).IsValid());
+    TestTrue(TEXT("One delivery from the win without an emblem in hand is no match point"),LDHUD::MatchPointCarriers(Empty).IsEmpty());
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDPublicMatchTest,"Lockdown.Rules.HUDPublicMatch",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)

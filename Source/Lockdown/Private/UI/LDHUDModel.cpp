@@ -687,8 +687,9 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                 }
             }
             // Match point: told once each time someone one delivery from the win takes an emblem in hand.
-            if(const FGuid Point=MatchPointCarrier(Public);Point.IsValid()&&Point!=MatchPointWas)
-            {Add(LDTerms::MatchPoint(Who(Point)),In.Self.IsValid()&&Point==In.Self);}
+            // Each carrier is told once when he reaches match point with an emblem in hand, however many there are.
+            for(const FGuid& Point:MatchPointCarriers(Public))
+            {if(!MatchPointWas.Contains(Point)){Add(LDTerms::MatchPoint(Who(Point)),In.Self.IsValid()&&Point==In.Self);}}
         }
         bPrimed=true;Phase=Public.Phase;AirdropSerial=Public.Airdrop.Serial;AirdropPhase=Public.Airdrop.Phase;BossPhase=Public.Boss.Phase;
         MarkerSegment=Public.Markers.IsEmpty()?0:Public.Markers[0].Segment;MarkerPhases[0]=MarkerPhases[1]=ELDFieldMarkerPhase::None;
@@ -698,7 +699,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             else if(Marker.Kind==ELDFieldMarkerKind::Elite){MarkerPhases[1]=Marker.Phase;}
         }
         Leader=Public.Leader.Leader;RunnerUp=Public.Leader.RunnerUp;GraffitiOwner=Public.GraffitiOwner;GuardKeptMs=Public.GuardKeptMs;GuardDueAtMs=Public.GuardDueAtMs;
-        EmblemCarriers.Reset();TurfScores.Reset();MatchPointWas=MatchPointCarrier(Public);
+        EmblemCarriers.Reset();TurfScores.Reset();MatchPointWas=TSet<FGuid>(MatchPointCarriers(Public));
         for(const FLDEmblemView& Emblem:Public.Emblems){EmblemCarriers.Add(Emblem.Serial,Emblem.Carrier);}
         for(const FLDTurfScoreView& Row:Public.Scores){TurfScores.Add(Row.Contender,Row.Score);}
     }
@@ -898,17 +899,18 @@ LDHUD::FCircleView LDHUD::TurfCircle(const FLDPublicMatchView& Public,const FGui
     View.Line=View.Head+TEXT(" · ")+View.Owner+(View.Aside.IsEmpty()?FString():FString(TEXT(" · "))+View.Aside);
     return View;
 }
-FGuid LDHUD::MatchPointCarrier(const FLDPublicMatchView& Public)
+TArray<FGuid> LDHUD::MatchPointCarriers(const FLDPublicMatchView& Public)
 {
+    TArray<FGuid> Carriers;
     const FLDShowdownView& Final=Public.Showdown;
-    if(!Final.bStarted||Public.Phase!=ELDMatchPhase::CaptureOpen||Final.WinScore<=1){return FGuid();}
+    if(!Final.bStarted||Public.Phase!=ELDMatchPhase::CaptureOpen||Final.WinScore<=1){return Carriers;}
     for(const FLDEmblemView& Emblem:Public.Emblems)
     {
         if(!Emblem.Carrier.IsValid()){continue;}
         const FLDTurfScoreView* Row=Public.Scores.FindByPredicate([&Emblem](const FLDTurfScoreView& Each){return Each.Contender==Emblem.Carrier;});
-        if(Row&&Row->Score==Final.WinScore-1){return Emblem.Carrier;}
+        if(Row&&Row->Score==Final.WinScore-1){Carriers.AddUnique(Emblem.Carrier);}
     }
-    return FGuid();
+    return Carriers;
 }
 LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<int32(const FGuid&)> SeatOf,bool bClock,int64 NowMs)
 {
@@ -924,10 +926,12 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
         if(Row.Score>View.LeaderScore){View.LeaderScore=Row.Score;View.LeaderSeat=SeatOf(Row.Contender);}
     }
     // A rival at match point with an emblem in hand is the one shown beside the own score, whoever else ties the lead.
-    if(const FGuid Carrier=MatchPointCarrier(Public);Carrier.IsValid())
+    bool bRivalShown=false;
+    for(const FGuid& Carrier:MatchPointCarriers(Public))
     {
-        View.MatchPointSeat=SeatOf(Carrier);
-        if(Carrier!=Self){View.LeaderSeat=View.MatchPointSeat;View.LeaderScore=Final.WinScore-1;}
+        const int32 Seat=SeatOf(Carrier);
+        View.MatchPointSeats.Add(Seat);
+        if(Carrier!=Self&&!bRivalShown){bRivalShown=true;View.LeaderSeat=Seat;View.LeaderScore=Final.WinScore-1;}
     }
     const auto Fraction=[](double Done,double Whole){return Whole>0.?float(FMath::Clamp(Done/Whole,0.,1.)):-1.f;};
     for(const FLDTurfView& Turf:Public.Turfs)

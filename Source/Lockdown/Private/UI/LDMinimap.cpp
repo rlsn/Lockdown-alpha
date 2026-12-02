@@ -1264,7 +1264,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         if(Turf.Owner.IsValid()){Disc(6,Spot(Turf.CentreCm),12.f,Ink);Disc(7,Spot(Turf.CentreCm),9.f,ULDHumanoidVisualComponent::ContenderTint(Turf.OwnerPresentation));}
                     }
                     // Match point: someone one delivery from the win carries an emblem now, so every gate pulses gold.
-                    const bool bMatchPoint=LDHUD::MatchPointCarrier(Match).IsValid();
+                    const bool bMatchPoint=!LDHUD::MatchPointCarriers(Match).IsEmpty();
                     const float GatePulse=float(FMath::Fmod(FPlatformTime::Seconds()*1.2,1.));
                     for(const FLDDeliveryGateView& Gate:Match.Gates)
                     {

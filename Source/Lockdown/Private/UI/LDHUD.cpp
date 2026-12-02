@@ -2261,7 +2261,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         // spawn choice); the respawn folds it. Entering a rest's build window opens it too.
         const bool bFieldDead=bDeathWait&&!bRestPhase;
         // It opens by itself only while a card batch waits to be claimed; otherwise the death plate keeps its 构筑 button.
-        if(bFieldDead&&!bWorkshopSeenDead){bDeathAutoOpenArmed=true;}
+        // A page already open at the death spends the chance, so closing it is never undone by a later batch.
+        if(bFieldDead&&!bWorkshopSeenDead){bDeathAutoOpenArmed=!ChoicesPanel->IsPanelOpen();}
         if(!bFieldDead){bDeathAutoOpenArmed=false;}
         const bool bPendingBatch=Progression&&(Progression->bHasCardOffer||!Progression->BankedOffers.IsEmpty());
         if(bFieldDead&&bDeathAutoOpenArmed&&bPendingBatch&&!ChoicesPanel->IsPanelOpen())
@@ -3736,7 +3737,7 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             const FBox2D Plate(FVector2D(X,Mid-PlateH*.5f),FVector2D(X+PlateW,Mid+PlateH*.5f));
             LDBroadcastPaint::SeatPlate(P,P.Layer+7,Plate,Seat);
             // Match point: the carrier one delivery from the win glows gold.
-            if(Seat==V.MatchPointSeat)
+            if(Seat!=INDEX_NONE&&V.MatchPointSeats.Contains(Seat))
             {
                 const float Glow=.55f+.45f*float(FMath::Abs(FMath::Sin(FPlatformTime::Seconds()*4.)));
                 LDBroadcastPaint::Frame(P,P.Layer+8,FBox2D(Plate.Min-FVector2D(3.,3.),Plate.Max+FVector2D(3.,3.)),LDBroadcast::Gold.CopyWithNewOpacity(Glow),3.f);

@@ -422,11 +422,11 @@ namespace LDHUD
         float OwnProgress=-1.f;
         // The own progress is a channel a hard control breaks (a spray or the delivery; not a guard).
         bool bOwnChannel=false;
-        // Match point: the seat one delivery from the win that carries an emblem now (its plate glows gold); INDEX_NONE when none.
-        int32 MatchPointSeat=INDEX_NONE;
+        // Match point: the seats one delivery from the win that carry an emblem now (their plates glow gold).
+        TArray<int32> MatchPointSeats;
     };
-    // The contender one delivery from the win who carries an emblem now (public scores and carriers); invalid when none.
-    LOCKDOWN_API FGuid MatchPointCarrier(const FLDPublicMatchView& Public);
+    // Every contender one delivery from the win who carries an emblem now (public scores and carriers), in emblem order.
+    LOCKDOWN_API TArray<FGuid> MatchPointCarriers(const FLDPublicMatchView& Public);
     LOCKDOWN_API FTurfBarView TurfBar(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<int32(const FGuid&)> SeatOf,bool bClock,int64 NowMs);
 
     // The band's four slots: the Q/W/E actives and the D dash.
@@ -1338,7 +1338,7 @@ namespace LDHUD
         // Turf Rush as last observed: each emblem's carrier (invalid on the ground) and every delivered score.
         TMap<uint64,FGuid> EmblemCarriers;
         TMap<FGuid,int32> TurfScores;
-        FGuid MatchPointWas;
+        TSet<FGuid> MatchPointWas;
         // The guard as last observed: frozen progress, or a running guard (GuardDueAtMs set).
         int64 GuardKeptMs=0;
         int64 GuardDueAtMs=0;
