@@ -77,7 +77,9 @@ public:
     uint64 ObservedRestRevision=1;
     int32 RestServiceStage=0;
     FLDCombatBodyRef OriginalBody;
-    FLDMoveIdentity OldOrder, AcceptedOrder;
+    FLDMoveIdentity OldOrder, AcceptedOrder, CountdownOrder;
+    bool bCountdownMoveAccepted=false, bCountdownMoved=false;
+    FVector CountdownMoveStart=FVector::ZeroVector;
     FVector StartPosition=FVector::ZeroVector;
     FVector ArrivalGoal=FVector::ZeroVector;
     // The field-spawn anchor near the capture ground this role is relocated to before the owned walks, and when.
@@ -645,6 +647,25 @@ public:
                 bReadyWindowObserved=true;
                 Check(Line.StepStartedAtMs<ReadyBuildEndMs,TEXT("All three real owners end the rest build before its scheduled end"));
             }
+            if (bEarlyRestReady && Role==TEXT("Client1") && Public->PublicMatch.Phase==ELDMatchPhase::Rest
+                && Line.Step==ELDRestStep::Return && Body && Nav && PC->OwnerState.bActive)
+            {
+                if (!CountdownOrder.Order)
+                {
+                    if (PC->RootUI) { PC->RootUI->CloseTopPanel(); }
+                    if (PC->CanWorldCommand())
+                    {
+                        CountdownMoveStart=Body->GetNavAgentLocation();
+                        Nav->NavigateGround(Goal->Position,Goal->Surface);
+                        CountdownOrder=Nav->LocalIdentity();
+                    }
+                }
+                const FLDOrderReceipt& Receipt=Nav->LatestReceipt();
+                bCountdownMoveAccepted |= CountdownOrder.Order!=0 && Receipt.Identity==CountdownOrder
+                    && (Receipt.Status==ELDOrderStatus::Activated || Receipt.Status==ELDOrderStatus::Progress
+                        || Receipt.Status==ELDOrderStatus::Completed);
+                bCountdownMoved |= bCountdownMoveAccepted && FVector::DistSquared2D(CountdownMoveStart,Body->GetNavAgentLocation())>FMath::Square(50.);
+            }
             if (!Body || !Movement || !PC->OwnerState.BodyRef.IsValid() || !PC->OwnerState.bActive
                 || Public->PublicMatch.Generation!=PC->OwnerState.Match || Public->PublicMatch.Phase!=ELDMatchPhase::Development
                 || PC->OwnerState.Life<2 || !Movement->CurrentFloor.IsWalkableFloor()
@@ -678,6 +699,11 @@ public:
                 Check(bRestPresentationSeen,TEXT("This owning connection stood in its rest on the map"));
                 Check(bRestReadySent && bRestReadyProjected,TEXT("This owning connection submitted ready and received its owner projection"));
                 if (Role==TEXT("Host")) { Check(bReadyWindowObserved,TEXT("The host observed the build ending early")); }
+                if (Role==TEXT("Client1"))
+                {
+                    Check(bCountdownMoveAccepted && bCountdownMoved,
+                        TEXT("The remote owner starts an accepted ground order and moves during the return countdown"));
+                }
             }
             Check(DisplayNowMs==Public->DemoClock.NowMs && Public->DemoClock.Generation==PC->OwnerState.Match,
                 TEXT("Owner display time reads the matching completed Core clock without local extrapolation"));

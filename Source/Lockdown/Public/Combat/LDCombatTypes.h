@@ -137,7 +137,7 @@ enum class ELDCombatReject : uint8
     Cancelled, StaleSource, SourceUnavailable, Busy, Cooldown, AttackNotReady,
     MomentumShort, ControlBlocked, TargetUnavailable, InvalidDirection, OutOfRange, Blocked, Dead,
     MatchClosed, AuthorityDataUnavailable, CapacityUnavailable,
-    // #198: the rest return countdown locks every attack, ability and dash.
+    // Phase rejection code retained for combat receipt serialization.
     NotStarted,
     // K12: the release costs health the body cannot pay and live.
     HealthShort

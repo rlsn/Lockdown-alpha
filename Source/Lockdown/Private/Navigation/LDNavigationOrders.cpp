@@ -235,14 +235,6 @@ FLDOrderReceipt ULDNavigationComponent::SubmitSpatial(const FLDOrderCaller& Call
     }
     if (Request.Identity.Order<=Book.Received.Order || Request.Identity.Epoch<Book.Received.Epoch)
     { return Reply(Request,ELDOrderStatus::Rejected,ELDOrderFailure::StaleOrder,false); }
-    // #198: the rest return countdown locks every order. The identity is spent and its refusal kept, so a replay in the
-    // field answers the same refusal instead of starting late.
-    if (AuthorityMode()->IsInputLocked(Caller.Match,Caller.Body.Victim.EntityId))
-    {
-        Book.Received=Request.Identity;
-        AddRecord(Request,false);
-        return Reply(Request,ELDOrderStatus::Rejected,ELDOrderFailure::NotStarted,true);
-    }
     if (!Request.bQueue && Cast)
     {
         // A cast whose skill could not start anyway (cooldown, momentum, control, empty slot) is refused here (2026-11-07
@@ -341,7 +333,6 @@ FLDCombatActionReceipt ULDNavigationComponent::QueueAction(const FLDOrderCaller&
     if (!Request.DirectSequence || !LDCombatPreInput::IsDirectEntry(Request.Entry) || (AimCm && AimCm->ContainsNaN()))
     { return Refuse(ELDCombatReject::InvalidRequest); }
     auto* Mode=AuthorityMode();
-    if (Mode->IsInputLocked(Caller.Match,Caller.Body.Victim.EntityId)) { return Refuse(ELDCombatReject::NotStarted); }
     auto* PC=Controller();
     FLDCombatCaller CombatCaller;
     FString Error;
@@ -1753,7 +1744,7 @@ FVector ULDNavigationComponent::AuthoritySteering(const ALDCharacter& Body)
     ALDGameMode* Mode=AuthorityMode();
     ALDPlayerController* PC=Controller();
     if (Order.Request.Kind!=ELDSpatialOrderKind::MoveGround || !Mode || !PC || !Mode->Vision
-        || !Mode->GetTimeline().IsRestBuildOpen()
+        || !Mode->IsRestPhase(Order.Match)
         || !Mode->IsInRestSpace(Order.Body.Victim.EntityId) || !Order.Points.IsValidIndex(Order.PointIndex))
     { return Preferred; }
     FLDWorldView View;

@@ -459,10 +459,12 @@ private:
     void PaintMilestoneCorner(const LDUIPaint::FContext& P) const;
     // The corner's box in the HUD's local space of Size (world labels give way to it like to the other HUD blocks).
     FBox2D MilestoneCornerBox(const FVector2D& Size) const;
+    FBox2D MilestoneCornerCell(const FVector2D& Size,int32 Index) const;
     // DEV capture only (probes): a fixed age for the moments' clock (<0 releases it); the moments themselves still come
     // only from real events.
     float MomentFreezeAge=-1.f;
     TWeakObjectPtr<UWidget> ProbeHoverOver;
+    int32 ProbeMilestoneIndex=INDEX_NONE;
 public:
     void FreezeMoments(float Age){MomentFreezeAge=Age;}
     // DEV capture only (probes, WITH_DEV_AUTOMATION_TESTS; inert otherwise): the widget of the action band the pointer is
@@ -472,6 +474,12 @@ public:
     {
 #if WITH_DEV_AUTOMATION_TESTS
         ProbeHoverOver=Over;MarkReadModelDirty();
+#endif
+    }
+    void ProbeHoverMilestone(int32 Index)
+    {
+#if WITH_DEV_AUTOMATION_TESTS
+        ProbeMilestoneIndex=Index;MarkReadModelDirty();
 #endif
     }
     // When the last own-kill moment began (local seconds), <0 before the first.

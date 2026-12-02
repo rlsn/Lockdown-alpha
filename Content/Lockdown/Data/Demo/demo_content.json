@@ -9407,7 +9407,7 @@
       "unit": "ratio"
     },
     "REST.BuildSec": {
-      "ms": 87000,
+      "ms": 177000,
       "unit": "ms"
     },
     "REST.EntryReadyTimeoutSec": {

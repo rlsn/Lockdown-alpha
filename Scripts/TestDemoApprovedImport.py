@@ -329,8 +329,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("SHOWDOWN.UnlockDelaySec", "ms", "10"), ("SHOWDOWN.DurationSec", "ms", "300"),
             ("TURF.CooldownSec", "ms", "12"), ("TURF.DeliverSec", "ms", "1.5"), ("TURF.DropKeepSec", "ms", "15"),
             ("TURF.RespawnSec", "ms", "8"), ("TURF.DeliveryRadiusCm", "cm", "250"), ("TURF.PickupRadiusCm", "cm", "150"),
-            # APP_SPEC §2.1: the rest build windows (R0 60 s, R1-R3 90 s with the 3 s return).
-            ("REST.OpeningBuildSec", "ms", "57"), ("REST.BuildSec", "ms", "87"),
+            # APP_SPEC §2.1: the rest build windows (R0 60 s, R1-R3 180 s with the 3 s return).
+            ("REST.OpeningBuildSec", "ms", "57"), ("REST.BuildSec", "ms", "177"),
             ("REST.ReturnSec", "ms", "3"),
             ("REST.EntryReadyTimeoutSec", "ms", "30"),
             # The rest PK (R1 and R2): sign-up inside the build step, then draw+betting, ready, fight, and settlement+payout.
