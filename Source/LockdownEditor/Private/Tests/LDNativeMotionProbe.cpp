@@ -1,6 +1,8 @@
 #include "Tests/LDNativeMotionProbe.h"
 #include "Character/LDCharacter.h"
 #include "Navigation/LDPathSteering.h"
+#include "NavigationSystem.h"
+#include "NavMesh/RecastNavMesh.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -24,6 +26,7 @@
 #include "Misc/PackageName.h"
 #include "Region/LDMapRegistry.h"
 #include "World/LDSpawnPlacement.h"
+#include "World/LDNativeGround.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "UObject/UObjectIterator.h"
 
@@ -1344,5 +1347,77 @@ bool FLDNativeDemoDashCornerProbe::RunTest(const FString& Parameters)
     return TestTrue(TEXT("The map has grazed corners"),Turns>=20)
         && TestTrue(TEXT("Nine in ten turned dashes reach their landing"),Reached*10>=Turns*9)
         && TestTrue(TEXT("At most one turned dash in a hundred runs worse than the aimed one"),Worse*100<=Turns);
+}
+// The saved Demo navigation follows the walking surface: on a 200 cm grid of legal ground, the navigation layer at the same XY
+// as each foot is within one native step of it, so a body standing there can start and end a route (QueryCompletePath joins
+// a route endpoint to its foot only within a step). With the engine's 6 m detail sampling the navmesh floated or sank up to
+// ~1.8 m over uneven ground and a body standing there could not plan any move.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDNativeDemoNavHeightProbe, "Lockdown.Rules.DemoMotionProbe.NavHeightFollowsGround",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDNativeDemoNavHeightProbe::RunTest(const FString& Parameters)
+{
+    FDemoMapWorld Map;
+    if (!Map.Load(*this)) { return false; }
+    FString Error;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    FCollisionShape Capsule;
+    if (!TestTrue(TEXT("Runtime content: ")+Error,LDDemoEntry::LoadRuntimeContent(Content,Error))
+        || !TestTrue(TEXT("Approved capsule: ")+Error,ULDMapRegistry::ContentCapsule(*Content,Capsule,Error))) { return false; }
+    auto* Nav=FNavigationSystem::GetCurrent<UNavigationSystemV1>(Map.Editor);
+    const auto* Recast=Nav?Cast<ARecastNavMesh>(Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate)):nullptr;
+    if (!TestNotNull(TEXT("Saved Demo navigation"),Recast)) { return false; }
+    const double Step=GetDefault<ALDCharacter>()->GetCharacterMovement()->MaxStepHeight;
+    // Search well past any plausible drift so a badly floating or sunken layer is measured, not taken as no navigation.
+    // A layer belongs to this foot only when no other walkable floor lies between them.
+    const double Reach=Capsule.GetCapsuleHalfHeight()*8.;
+    const FCollisionQueryParams Query=LDNativeGround::Query(*Map.Editor);
+    const FName Surface(*Map.Registry->GetGeometry()->Surfaces[0].Id);
+    int32 Feet=0,Covered=0,Off=0;
+    double Worst=0.;
+    for (double X=Map.Area.Min.X; X<=Map.Area.Max.X; X+=200.)
+    {
+        for (double Y=Map.Area.Min.Y; Y<=Map.Area.Max.Y; Y+=200.)
+        {
+            FVector Ground;
+            FLDLegalGround Foot;
+            ELDWorldQueryFailure Failure=ELDWorldQueryFailure::None;
+            FString Ignored;
+            if (!Map.Registry->ResolveWalkableGround(FVector2D(X,Y),Ground,nullptr,false)
+                || !Map.Registry->QueryGround(Map.Registry->Revision(),Ground,Capsule,Surface,Foot,Failure,Ignored)) { continue; }
+            ++Feet;
+            TArray<FNavLocation> Layers;
+            if (!Recast->ProjectPointMulti(Foot.SurfaceCm,Layers,FVector(.01,.01,Reach),Foot.SurfaceCm.Z-Reach,Foot.SurfaceCm.Z+Reach))
+            { continue; }
+            const FNavLocation* Nearest=nullptr;
+            for (const FNavLocation& Layer : Layers)
+            {
+                if (FVector::DistSquared2D(Layer.Location,Foot.SurfaceCm)<=UE_KINDA_SMALL_NUMBER
+                    && (!Nearest || FMath::Abs(Layer.Location.Z-Foot.SurfaceCm.Z)<FMath::Abs(Nearest->Location.Z-Foot.SurfaceCm.Z)))
+                { Nearest=&Layer; }
+            }
+            if (!Nearest) { continue; }
+            const FVector Layer=Nearest->Location;
+            const double Gap=Layer.Z-Foot.SurfaceCm.Z;
+            if (FMath::Abs(Gap)>Step)
+            {
+                // Another floor between them (a roof or deck above, a deck the foot stands on over a lower street) gives the
+                // layer another owner. A layer sunk inside the foot's own support starts the upward trace inside it: not a floor.
+                FHitResult Between;
+                const bool bOtherFloor=(Gap>0
+                    ? LDNativeGround::Trace(*Map.Editor,Between,Layer+FVector(0,0,1),Foot.SurfaceCm+FVector(0,0,Step),Query)
+                    : LDNativeGround::Trace(*Map.Editor,Between,Layer+FVector(0,0,1),Foot.SurfaceCm-FVector(0,0,Step),Query))
+                    && !Between.bStartPenetrating;
+                if (bOtherFloor) { continue; }
+            }
+            ++Covered;
+            Worst=FMath::Max(Worst,FMath::Abs(Gap));
+            if (FMath::Abs(Gap)>Step && ++Off<=12)
+            { AddError(FString::Printf(TEXT("Navigation %.1f cm off the foot %s"),Gap,*Foot.SurfaceCm.ToCompactString())); }
+        }
+    }
+    AddInfo(FString::Printf(TEXT("Demo navigation height: %d legal feet, %d under navigation, %d beyond a step, worst %.1f cm"),
+        Feet,Covered,Off,Worst));
+    return TestTrue(TEXT("Most legal ground is under navigation"),Covered*2>Feet)
+        && TestEqual(TEXT("Navigation stays within a step of every legal foot"),Off,0);
 }
 #endif

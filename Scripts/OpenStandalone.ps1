@@ -16,7 +16,7 @@ $dev = if ($DevTest) { '-LDDevGrowthFixture' } else { '' }
 # -DevContentReload: each new match plays the demo_content.json last written by SyncDemoContentData.py, without
 # rebuilding C++ (-LDDevContentReload). Only those numbers reload; the room plays only the Host and AI.
 if ($DevContentReload) { $dev += ' -LDDevContentReload' }
-$arguments = '"{0}" {1} -game {2} {3} -nosplash -DisablePlugins=AllToolsets,ModelContextProtocol' -f (Join-Path (Get-LDProjectRoot) 'Lockdown.uproject'), $world, $window, $dev
+$arguments = '"{0}" {1} -game {2} {3} -nosplash -DisablePlugins=AllToolsets,ModelContextProtocol -DisablePython' -f (Join-Path (Get-LDProjectRoot) 'Lockdown.uproject'), $world, $window, $dev
 # This command requests a visible interactive game. Editor Python toolsets cannot
 # initialize in a -game world; the normal editor retains its MCP plugins. No -abslog: the game writes the shared log in
 # ~/.FogPortLog (docs/DEVELOPMENT.md, playtest troubleshooting).

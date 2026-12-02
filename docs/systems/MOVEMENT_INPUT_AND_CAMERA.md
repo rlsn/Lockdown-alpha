@@ -17,7 +17,11 @@
 - 方向、直线、扇形与地面落点技能取光标下的真实可行走地面（`AimPoint` → `ULDMapRegistry::TraceGround`，跳过墙、屋顶与植被），取不到时才与施法者脚底平面求交。
 - 订单绑定 `(Generation, ContenderId, Life, Sequence)`；单位目标失视野超过宽限立即终止追击，不暴露隐藏坐标。
 - 坡道拐点（`LDPathSteering::ShouldAdvanceCorner`）：有高差或站在斜面时，必须水平与垂直误差都够小才推进下一拐点，防止坡顶切角卡在挡墙上；身体高于拐点时不限垂直误差。
-  路线的中间拐点由 `ULDMapRegistry::QueryCompletePath` 从高出一个台阶处向下放到该处地形表面（一个身高内，不会被抬上路线上方的雨棚或屋顶）：Recast 给的多边形高度在陡坡旁可偏离一米，拐点悬空时身体永远判不到达而绕回去找它。
+  路线的中间拐点由 `ULDMapRegistry::QueryCompletePath` 从高出一个台阶处向下放到该处地形表面（一个身高内，不会被抬上路线上方的雨棚或屋顶）：Recast 拐点的高度取自多边形，不等于地形表面，拐点悬空时身体永远判不到达而绕回去找它。
+- 导航数据类是 `ALDRecastNavMesh`，格子和瓦片参数在 `Config/DefaultEngine.ini` 的同名节。引擎默认每 6 m 才采样一次多边形内部高度，起伏地面上网格会浮起或下沉近两米；
+  而 `QueryCompletePath` 只在一个台阶高度内把路线端点接到脚下，所以这里改为每两个格子采样一次，误差不超过一个格子高度。
+  `Lockdown.Rules.DemoMotionProbe.NavHeightFollowsGround` 检查地图里保存的导航在每个合法站点的一个台阶以内。
+  地图里其他类的导航数据会在加载时被引擎替换，改了这个类或它的参数之后要运行 `BakeNavigation` 并保存地图。
 - 静态道具或身体堵路时可在碰撞与地面检查通过后短程绕行（`TryBlockerDetour`）；身体被原生移动压进另一个身体一点点是常态，
   所以检测与离开接触的第一段扫掠用比身体薄 `DetourContactSkinCm` 的胶囊，之后各段经过道具时须容下身体全宽；被两侧夹住时先后退再绕。站在导航网格外时沿检查通过的短路线回到同层网格。
 - 野怪（`ALDCampDirector::AdvanceMemberMotion`）沿路线行走时绕开前方的其他野怪（`AvoidVisibleBodies`，只读野怪自己），

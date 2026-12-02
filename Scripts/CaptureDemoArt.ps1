@@ -14,7 +14,7 @@ $output=New-LDArtifactDirectory ($(if($VfxProof){'DemoVfxProof-'+$ProofLabel+'-'
 $user=Join-Path $output 'User'
 New-Item -ItemType Directory -Path $user | Out-Null
 $world=(Get-LDDemoMaps)[1]+'?listen'
-$arguments='"{0}" {1} -game -windowed -RenderOffScreen -ForceRes -ResX={2} -ResY={3} -nosound -nop4 -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -UserDir="{4}" -LDDemoArtCapture -LDDemoArtCaptureOutput="{5}" -abslog="{6}"' -f $project,$world,$Width,$Height,$user,$output,(Join-Path $output 'Art.log')
+$arguments='"{0}" {1} -game -windowed -RenderOffScreen -ForceRes -ResX={2} -ResY={3} -nosound -nop4 -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -DisablePython -UserDir="{4}" -LDDemoArtCapture -LDDemoArtCaptureOutput="{5}" -abslog="{6}"' -f $project,$world,$Width,$Height,$user,$output,(Join-Path $output 'Art.log')
 if($CombatVfx){$arguments+=' -LDDemoCombatVfxCapture'}
 if($CastOnly){$arguments+=' -LDDemoCastVfxCapture'}
 if($VfxProof){$arguments+=' -LDDemoVfxProof='+$VfxProof+' -LDDemoVfxProofLabel='+$ProofLabel}

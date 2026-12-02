@@ -10,7 +10,7 @@ $user=Join-Path $output 'User'
 New-Item -ItemType Directory -Path $user | Out-Null
 $map=if($LobbyOnly){'/Game/Lockdown/Generated/Maps/L_Demo?listen?LDName=LobbySettings'}else{'/Game/Lockdown/Generated/Maps/L_Frontend'}
 $probe=if($MotionOnly){'-LDDemoLobbyMotionProbe'}elseif($LobbyOnly){'-LDDemoLobbyUIProbe'}else{'-LDDemoFrontendUIProbe'}
-$arguments='"{0}" "{4}" -game -nop4 -nosound -windowed -RenderOffScreen -ResX=1280 -ResY=720 -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -UserDir="{1}" {5} -LDDemoFrontendUIOutput="{2}" -abslog="{3}"' -f (Join-Path (Get-LDProjectRoot) 'Lockdown.uproject'),$user,$output,(Join-Path $output 'Frontend.log'),$map,$probe
+$arguments='"{0}" "{4}" -game -nop4 -nosound -windowed -RenderOffScreen -ResX=1280 -ResY=720 -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -DisablePython -UserDir="{1}" {5} -LDDemoFrontendUIOutput="{2}" -abslog="{3}"' -f (Join-Path (Get-LDProjectRoot) 'Lockdown.uproject'),$user,$output,(Join-Path $output 'Frontend.log'),$map,$probe
 $process=Start-Process -FilePath (Join-Path $engine 'Engine\Binaries\Win64\UnrealEditor.exe') -ArgumentList $arguments -WindowStyle Hidden -PassThru
 if(-not $process.WaitForExit($TimeoutSeconds*1000)){Stop-Process -Id $process.Id;throw "Rendered frontend check timed out: $output"}
 $reportPath=Join-Path $output 'FrontendSettings.json'

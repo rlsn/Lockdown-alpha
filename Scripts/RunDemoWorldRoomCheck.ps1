@@ -25,7 +25,7 @@ function Start-Role {
     $user = Join-Path $output "$Role-User"
     New-Item -ItemType Directory -Path $user | Out-Null
     $portArgument = if ($Role -eq 'Host') { "-port=$port" } else { '' }
-    $arguments = '"{0}" "{1}" -game -unattended -nop4 -nosound -nullrhi -multihome=127.0.0.1 {2} -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -UserDir="{3}" -LDDemoWorldRoomProbe -LDDemoWorldRoomRole={4} -LDDemoWorldRoomTimeout={5} -LDDemoWorldRoomOutput="{6}" -abslog="{7}"' -f $project,$Url,$portArgument,$user,$Role,$TimeoutSeconds,$output,(Join-Path $output "$Role.log")
+    $arguments = '"{0}" "{1}" -game -unattended -nop4 -nosound -nullrhi -multihome=127.0.0.1 {2} -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -DisablePython -UserDir="{3}" -LDDemoWorldRoomProbe -LDDemoWorldRoomRole={4} -LDDemoWorldRoomTimeout={5} -LDDemoWorldRoomOutput="{6}" -abslog="{7}"' -f $project,$Url,$portArgument,$user,$Role,$TimeoutSeconds,$output,(Join-Path $output "$Role.log")
     $processes.Add((Start-Process -FilePath $binary -ArgumentList $arguments -WindowStyle Hidden -PassThru))
 }
 

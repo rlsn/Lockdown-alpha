@@ -1,4 +1,5 @@
 #include "Navigation/LDDemoNavigationSystem.h"
+#include "Navigation/LDRecastNavMesh.h"
 #include "World/LDSceneTags.h"
 #include "Core/LDLog.h"
 
@@ -24,6 +25,8 @@ void ULDDemoNavigationSystem::Configure(const UNavigationSystemConfig& Config)
     Agent.AgentRadius = Capsule.GetCapsuleRadius();
     Agent.AgentHeight = Capsule.GetCapsuleHalfHeight() * 2;
     Agent.bCanJump = false;
+    Agent.SetNavDataClass(ALDRecastNavMesh::StaticClass());
+    Agent.SetPreferredNavData(ALDRecastNavMesh::StaticClass());
     // Base configuration reapplies CDO agents. Replace the instance list before registration.
     Super::Configure(Config);
     SupportedAgents = {Agent};

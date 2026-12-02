@@ -12,7 +12,7 @@ $cases = @(
 foreach ($case in $cases) {
     $reportPath = Join-Path $output "$($case.Name).json"
     $logPath = Join-Path $output "$($case.Name).log"
-    $arguments = '"{0}" "{1}" -game -unattended -nop4 -nosound -nullrhi -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -LDDemoEntryProbe -LDDemoEntryProbeOutput="{2}" -abslog="{3}"' -f (Join-Path (Get-LDProjectRoot) 'Lockdown.uproject'),$case.URL,$reportPath,$logPath
+    $arguments = '"{0}" "{1}" -game -unattended -nop4 -nosound -nullrhi -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -DisablePython -LDDemoEntryProbe -LDDemoEntryProbeOutput="{2}" -abslog="{3}"' -f (Join-Path (Get-LDProjectRoot) 'Lockdown.uproject'),$case.URL,$reportPath,$logPath
     $process = Start-Process -FilePath (Join-Path $engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe') -ArgumentList $arguments -WindowStyle Hidden -PassThru
     if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
         Stop-Process -Id $process.Id
