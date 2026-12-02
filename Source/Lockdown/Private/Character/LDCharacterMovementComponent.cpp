@@ -335,6 +335,16 @@ bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, doub
     const auto* Geometry=Registry ? Registry->GetGeometry() : nullptr;
     if (!Registry || !Registry->Enabled() || !Geometry || Geometry->Surfaces.IsEmpty())
     { return ApplyDashRootMotion(Direction,DistanceCm,DurationSeconds,Error); }
+    if (!bKnockback)
+    {
+        FVector End;
+        if (!PlanDashLanding(*Registry,GetActorFeetLocation(),Direction,DistanceCm,Capsule->GetCollisionShape(),End,Error))
+        { return false; }
+        // No legal ground along the way: the body stays where it is.
+        const double LandedCm=End.Size2D();
+        if (LandedCm<1.) { Error.Reset(); return true; }
+        return ApplyDashRootMotion(End.GetSafeNormal2D(),LandedCm,DurationSeconds*LandedCm/DistanceCm,Error);
+    }
     double LandedCm=0;
     TWeakObjectPtr<AActor> Wall;
     if (!LandedDashDistance(*Registry,GetActorFeetLocation(),Direction,DistanceCm,Capsule->GetCollisionShape(),LandedCm,Error,
@@ -346,11 +356,11 @@ bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, doub
         ClampedBlock->Blocker=Wall;
         ClampedBlock->Direction=FVector(Direction.X,Direction.Y,0).GetSafeNormal();
     }
-    // No legal ground along the way: the body stays where it is (a dash or push into ground it could never walk from). A push
+    // No legal ground along the way: the body stays where it is (a push into ground it could never walk from). A push
     // still replaces a dash in progress; ClampedBlock settles once it has stopped.
     if (LandedCm<1.)
     {
-        if (bKnockback) { StopDemoDash(); }
+        StopDemoDash();
         Error.Reset();
         return true;
     }
@@ -386,6 +396,96 @@ bool ULDCharacterMovementComponent::LandedDashDistance(const ULDMapRegistry& Reg
     TOptional<FVector> Landed;
     if (!LDGroundLanding::Resolve(Registry,Foot,Foot+Planar*DistanceCm,DistanceCm,Capsule,Landed,Error)) { return false; }
     OutCm=Landed?FMath::Min(DistanceCm,FVector::Dist2D(Foot,*Landed)):0.;
+    return true;
+}
+
+bool ULDCharacterMovementComponent::FindDashBlock(const ULDMapRegistry& Registry, const FVector& FromFoot, const FVector& To,
+    const FCollisionShape& Capsule, FHitResult& OutHit, bool bLedgeSides)
+{
+    const auto* Walk=GetDefault<ALDCharacter>()->GetCharacterMovement();
+    const double Step=Walk->MaxStepHeight, Half=Capsule.GetCapsuleHalfHeight(), Radius=Capsule.GetCapsuleRadius();
+    const double WalkableZ=Walk->GetWalkableFloorZ();
+    // The capsule above the step height: what the walk steps over is no block.
+    const FCollisionShape Upper=FCollisionShape::MakeCapsule(float(Radius),float(FMath::Max(Radius,Half-Step*.5)));
+    const FVector Lift(0,0,Step+Upper.GetCapsuleHalfHeight());
+    const auto& Scene=Registry.GetTerrain();
+    const int32 Steps=FMath::Max(1,FMath::CeilToInt(FVector::Dist2D(FromFoot,To)/LDGroundLanding::StepCm));
+    FVector Previous=FromFoot;
+    for (int32 Index=1; Index<=Steps; ++Index)
+    {
+        FVector Point(FMath::Lerp(FVector2D(FromFoot),FVector2D(To),double(Index)/Steps),Previous.Z);
+        if (Scene.SweepScene(Previous+Lift,Point+Lift,Upper,OutHit) && OutHit.bBlockingHit && OutHit.ImpactNormal.Z<WalkableZ)
+        { return true; }
+        // The support the walk stands on next: within a step up, and no more than a step down (a deeper drop is a ledge).
+        FHitResult Support;
+        if (!Scene.TraceScene(Point+FVector(0,0,Step),Point-FVector(0,0,Step+1.),Support) || Support.bStartPenetrating
+            || Support.ImpactNormal.Z<WalkableZ)
+        {
+            OutHit=FHitResult(Previous+Lift,Point+Lift);
+            OutHit.bBlockingHit=true;
+            OutHit.ImpactPoint=OutHit.Location=Point;
+            OutHit.ImpactNormal=OutHit.Normal=FVector(Previous.X-Point.X,Previous.Y-Point.Y,0).GetSafeNormal();
+            return true;
+        }
+        Point.Z=Support.ImpactPoint.Z;
+        // A capsule side over a drop deeper than a step: the walk edges along a ledge it may stop at.
+        if (bLedgeSides)
+        {
+            const FVector Side=FVector(Previous.Y-Point.Y,Point.X-Previous.X,0).GetSafeNormal()*Radius;
+            for (const FVector& Beside : {Point+Side,Point-Side})
+            {
+                FHitResult Edge;
+                if (!Scene.TraceScene(Beside+FVector(0,0,Step),Beside-FVector(0,0,Step+1.),Edge))
+                {
+                    OutHit=FHitResult(Previous+Lift,Point+Lift);
+                    OutHit.bBlockingHit=true;
+                    OutHit.ImpactPoint=OutHit.Location=Beside;
+                    return true;
+                }
+            }
+        }
+        Previous=Point;
+    }
+    return false;
+}
+
+bool ULDCharacterMovementComponent::PlanDashLanding(const ULDMapRegistry& Registry, const FVector& Foot, const FVector& Direction,
+    double DistanceCm, const FCollisionShape& Capsule, FVector& OutEnd, FString& Error)
+{
+    OutEnd=FVector::ZeroVector;
+    double LandedCm=0;
+    if (!LandedDashDistance(Registry,Foot,Direction,DistanceCm,Capsule,LandedCm,Error)) { return false; }
+    if (LandedCm<1.) { return true; }
+    const FVector Aim=FVector(Direction.X,Direction.Y,0).GetSafeNormal();
+    OutEnd=Aim*LandedCm;
+    FHitResult Block;
+    if (!FindDashBlock(Registry,Foot,Foot+OutEnd,Capsule,Block)) { return true; }
+    // Only a corner the capsule grazes turns the dash: a wall its centre line meets too (head-on or oblique) keeps the aim,
+    // and the dash slides along it. The centre line follows the ground and steps over the same low things as the capsule.
+    FHitResult CentreBlock;
+    const FCollisionShape CentreLine=FCollisionShape::MakeCapsule(1.f,Capsule.GetCapsuleHalfHeight());
+    if (Block.bStartPenetrating || FindDashBlock(Registry,Foot,Foot+OutEnd,CentreLine,CentreBlock)) { return true; }
+    // Turn away from the side the contact lies on.
+    const FVector Contact=Block.ImpactPoint-Foot;
+    const double Side=FVector::DotProduct(Contact,FVector(-Aim.Y,Aim.X,0));
+    const double Along=FVector::DotProduct(Contact,Aim);
+    if (FMath::Abs(Side)<1. || Along<=0.) { return true; }
+    const double Radius=Capsule.GetCapsuleRadius();
+    constexpr int32 Clearances=5;
+    for (int32 Index=1; Index<=Clearances; ++Index)
+    {
+        const double Degrees=FMath::RadiansToDegrees(FMath::Atan2(Radius*Index/Clearances,Along));
+        if (Degrees>DashSlipDegrees) { break; }
+        const FVector End=Aim.RotateAngleAxis(Side>0?-Degrees:Degrees,FVector::UpVector)*LandedCm;
+        FHitResult Unused;
+        if (FindDashBlock(Registry,Foot,Foot+End,Capsule,Unused,true)) { continue; }
+        TOptional<FVector> Landing;
+        if (!LDGroundLanding::Resolve(Registry,Foot,Foot+End,LandedCm,Capsule,Landing,Error)) { return false; }
+        if (!Landing || FVector::Dist2D(*Landing,Foot+End)>1.) { continue; }
+        OutEnd=End;
+        break;
+    }
+    Error.Reset();
     return true;
 }
 

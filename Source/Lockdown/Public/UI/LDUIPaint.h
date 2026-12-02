@@ -61,6 +61,9 @@ namespace LDUIPaint
     // Texture covering the shape (cropped to cover, like object-fit: cover), clipped to it.
     LOCKDOWN_API void Picture(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,
         UTexture2D* Texture,const FLinearColor& Tint=FLinearColor::White);
+    // Texture covering Box (as Picture), clipped to the convex Points instead of a shape.
+    LOCKDOWN_API void PicturePolygon(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,const TArray<FVector2D>& Points,
+        const FBox2D& Box,UTexture2D* Texture,const FLinearColor& Tint=FLinearColor::White);
     // A dashed outline along the shape.
     LOCKDOWN_API void DashedEdge(FSlateWindowElementList& Elements,int32 Layer,const FGeometry& Geometry,EShape Shape,const FBox2D& Box,float Radius,
         const FLinearColor& Color,float Width=2.f,float Dash=6.f,float Gap=5.f);
@@ -117,6 +120,8 @@ namespace LDUIPaint
         {LDUIPaint::Shape(Elements,At,Geometry,Form,Box,Radius,Fill,Opacity*Alpha);}
         void Polygon(int32 At,const TArray<FVector2D>& Points,const FFill& Fill,float Alpha=1.f) const
         {LDUIPaint::Polygon(Elements,At,Geometry,Points,Fill,Opacity*Alpha);}
+        void PicturePolygon(int32 At,const TArray<FVector2D>& Points,const FBox2D& Box,UTexture2D* Texture,const FLinearColor& Tint=FLinearColor::White) const
+        {LDUIPaint::PicturePolygon(Elements,At,Geometry,Points,Box,Texture,Fade(Tint));}
         void Edge(int32 At,EShape Form,const FBox2D& Box,float Radius,const FLinearColor& Color,float Width) const
         {LDUIPaint::Edge(Elements,At,Geometry,Form,Box,Radius,Fade(Color),Width);}
         void Halo(int32 At,EShape Form,const FBox2D& Box,float Radius,const FLinearColor& Color,float Reach,FVector2D Offset=FVector2D::ZeroVector) const

@@ -383,7 +383,7 @@ bool ALDCombatDirector::OnRouteHit(const FLDCombatHit& Hit, FLDBodyCombatState& 
 bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
 {
     using namespace LDCombatRouteDetail;
-    // Slingshot: a pulled body is flung on along its caster's facing, with the release's push answers.
+    // Slingshot: a pulled body is flung on along the release's press aim (its caster's facing when it carried none).
     for (int32 Index=Flings.Num()-1; Index>=0; --Index)
     {
         if (Flings[Index].AtMs>NowMs) { continue; }
@@ -399,7 +399,8 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
         const FLDCombatHit Push=RoutePush(Pulled.CastLedger.Get(),Pulled.EffectId,Fling.Body,Pulled.SourceBody,Pulled.CreditOwner,
             Pulled.KnockbackSource,Pulled.FlingCm,FlingMs);
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SLINGSHOT t=%lld victim=%s cm=%.0f"),NowMs,*LDLog::Id(Fling.Body.Victim.EntityId),Pulled.FlingCm);
-        if (!ForcedPush(*FlungActor,*Flung,Push,CasterActor->GetActorForwardVector(),false,NowMs,Error))
+        const FVector FlingWay=Pulled.FlingHeading.IsNearlyZero() ? CasterActor->GetActorForwardVector() : Pulled.FlingHeading;
+        if (!ForcedPush(*FlungActor,*Flung,Push,FlingWay,false,NowMs,Error))
         { Error=TEXT("Slingshot: ")+Error; return false; }
     }
     // link_line: a body whose foot crossed a live segment since the last step pays the release's payload.

@@ -17,15 +17,26 @@
 - 方向、直线、扇形与地面落点技能取光标下的真实可行走地面（`AimPoint` → `ULDMapRegistry::TraceGround`，跳过墙、屋顶与植被），取不到时才与施法者脚底平面求交。
 - 订单绑定 `(Generation, ContenderId, Life, Sequence)`；单位目标失视野超过宽限立即终止追击，不暴露隐藏坐标。
 - 坡道拐点（`LDPathSteering::ShouldAdvanceCorner`）：有高差或站在斜面时，必须水平与垂直误差都够小才推进下一拐点，防止坡顶切角卡在挡墙上；身体高于拐点时不限垂直误差。
-- 静态道具堵路时可在碰撞与地面检查通过后短程绕行；站在导航网格外时沿检查通过的短路线回到同层网格。
+  路线的中间拐点由 `ULDMapRegistry::QueryCompletePath` 从高出一个台阶处向下放到该处地形表面（一个身高内，不会被抬上路线上方的雨棚或屋顶）：Recast 给的多边形高度在陡坡旁可偏离一米，拐点悬空时身体永远判不到达而绕回去找它。
+- 静态道具或身体堵路时可在碰撞与地面检查通过后短程绕行（`TryBlockerDetour`）；身体被原生移动压进另一个身体一点点是常态，
+  所以检测与离开接触的第一段扫掠用比身体薄 `DetourContactSkinCm` 的胶囊，之后各段经过道具时须容下身体全宽；被两侧夹住时先后退再绕。站在导航网格外时沿检查通过的短路线回到同层网格。
+- 野怪（`ALDCampDirector::AdvanceMemberMotion`）沿路线行走时绕开前方的其他野怪（`AvoidVisibleBodies`，只读野怪自己），
+  追击时目标点被别的身体占住、自己已贴到它们（`BlockedAtHeldGoal`）就停下，阻挡不变不重新规划；停滞时先试一次 `TryBlockerDetour` 再放弃；被推到道具、台阶等非地形支撑上时像玩家一样先找回地形（`FindTerrainExit`）再规划。
+- 地面行走到达半径为 `GoalAcceptanceCm`（12 cm），停在点击点上而不是差一个身位。
 
 ## 位移
 
 - 主动冲刺用复制根运动 `FLDRootMotionSource_EaseOutDash`；击退用线性常力。
 - **落点截断**（`StartDemoDash`）：冲刺与技能位移按 `LDGroundLanding::Resolve` 截到“合法地面且有完整步行路线回到起点”的最远处；
   击退与拉拽改用 `ResolvePush`，逐段采样只走到第一个非法样点之前，避免把人推进模型后寻路拒绝一切移动。被静态几何截停时按一次真实撞墙结算。
+- **擦角转向**（`PlanDashLanding`）：主动位移的直线上，行走胶囊（`FindDashBlock`，台阶高度以下不算）擦到中心线能通过的拐角时，
+  朝离开拐角的方向最多转 `DashSlipDegrees`，让胶囊绕过拐角至多一个半径，距离不变，新直线须畅通、不贴着台阶以上的落差、落点合法；
+  否则保持原方向，撞上后沿墙滑行。根运动每帧只走一段直线、先快后慢的冲刺首帧就走完一大段，所以只转向不拐弯。
 - 贴脸截断（`ClampInnateDashDistance`）：D 冲刺方向锥内有钉住的目标时停在普攻舒适距离；已在距离内时跳过零距离根运动但照常结算冲刺触发。
 - 冲刺途中下达的订单（含暂态 `InvalidGround` / `NoCompletePath`）保留到落地帧重规划。
+- **位移牌的方向**（`LDCombatSourceRules::CraftDashHeading`）：方向技能沿瞄准方向，地面与锁定技能朝落点或目标；对自身释放的技能取按下时光标的方向
+  （`ALDPlayerController::PointerHeading`，只有会位移施法者的技能保留，见 `SelfReleaseAim`），接受时转身朝它，后撤牌朝它的反方向冲，
+  不受移动中朝向影响；没有光标方向（AI、光标下无地面）时才用朝向。
 
 ## 镜头与光标
 

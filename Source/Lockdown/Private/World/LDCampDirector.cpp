@@ -19,6 +19,7 @@
 #include "Navigation/LDPathSteering.h"
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
+#include "Components/CapsuleComponent.h"
 #include "Vision/LDViewTypes.h"
 #include "Vision/LDVisionDirector.h"
 
@@ -548,9 +549,9 @@ bool ALDCampDirector::PlanPath(const FMemberRead& Self, FName SurfaceId, const F
 {
     auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
     FCollisionShape Capsule;
-    if (!Registry || !Self.bGrounded || !ULDMapRegistry::ContentCapsule(*Content, Capsule, Error))
+    if (!Registry || !ULDMapRegistry::ContentCapsule(*Content, Capsule, Error))
     {
-        if (Error.IsEmpty()) { Error = TEXT("NotGrounded: a camp member plans only from its registered support."); }
+        if (Error.IsEmpty()) { Error = TEXT("A camp member plans only in the registered world."); }
         return false;
     }
     FLDLegalGround BodyGround, From, GoalGround, To;
@@ -559,12 +560,34 @@ bool ALDCampDirector::PlanPath(const FMemberRead& Self, FName SurfaceId, const F
     // Contacts can leave a body inside Recast's agent margin. Both the member and a chased body plan from their
     // nearest navmesh point within one capsule radius (LDPathSteering::PlanStart); a goal already on the navmesh,
     // such as a member home, is returned unchanged.
-    if (!Registry->QueryGround(Registry->Revision(), Self.FootCm, Capsule, SurfaceId, BodyGround, Failure, Error)
-        || !LDPathSteering::PlanStart(*Registry, BodyGround, Capsule, From, Failure, Error)
-        || !Registry->QueryGround(Registry->Revision(), Goal, Capsule, SurfaceId, GoalGround, Failure, Error)
-        || !LDPathSteering::PlanStart(*Registry, GoalGround, Capsule, To, Failure, Error)
-        || !Registry->QueryCompletePath(Registry->Revision(), From, To, Capsule, Path, Failure, Error))
+    const auto Route = [&](const FLDLegalGround& Start)
     {
+        return Registry->QueryGround(Registry->Revision(), Goal, Capsule, SurfaceId, GoalGround, Failure, Error)
+            && LDPathSteering::PlanStart(*Registry, GoalGround, Capsule, To, Failure, Error)
+            && Registry->QueryCompletePath(Registry->Revision(), Start, To, Capsule, Path, Failure, Error);
+    };
+    bool bPlanned = Self.bGrounded
+        && Registry->QueryGround(Registry->Revision(), Self.FootCm, Capsule, SurfaceId, BodyGround, Failure, Error)
+        && LDPathSteering::PlanStart(*Registry, BodyGround, Capsule, From, Failure, Error) && Route(From);
+    // A push or a fight can leave a member standing on a prop, a ledge or a box top off the walking surface. As a contender
+    // does (ULDNavigationComponent::PlanFromBody), it walks a short swept way back onto the terrain and plans from there.
+    if (!bPlanned && Failure != ELDWorldQueryFailure::StaleWorld && Failure != ELDWorldQueryFailure::MissingWorld
+        && Failure != ELDWorldQueryFailure::MissingNavigation && Self.Body
+        && LDPathSteering::FindTerrainExit(*Registry, *Self.Body, Goal, SurfaceId, From) && Route(From))
+    {
+        if (!Path.Points[0].Equals(From.SurfaceCm, .01)) { Path.Points.Insert(From.SurfaceCm, 0); }
+        Path.Points.Insert(Self.FootCm, 0);
+        bPlanned = true;
+    }
+    if (!bPlanned)
+    {
+        if (!Self.bGrounded && Error.IsEmpty())
+        {
+            const UCharacterMovementComponent* Move = Self.Body ? Self.Body->GetCharacterMovement() : nullptr;
+            Error = FString::Printf(TEXT("NotGrounded: a camp member off its registered support found no way back onto it; foot=%s mode=%d floor=%s walkable=%d."),
+                *Self.FootCm.ToString(), Move ? int32(Move->MovementMode.GetValue()) : -1,
+                Move ? *GetNameSafe(Move->CurrentFloor.HitResult.GetActor()) : TEXT("-"), Move && Move->CurrentFloor.IsWalkableFloor());
+        }
         return false;
     }
     Out.Points = MoveTemp(Path.Points);
@@ -602,11 +625,31 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
         return false;
     }
     FMotion& Track = Motion.FindOrAdd(Ref.Victim.EntityId);
-    const FVector Input = Track.bActive ? LDPathSteering::Steering(Track.Points, Track.Index, *Body) : FVector::ZeroVector;
+    FVector Input = Track.bActive ? LDPathSteering::Steering(Track.Points, Track.Index, *Body) : FVector::ZeroVector;
+    // The route runs through other monsters (navigation does not go round bodies): a member chasing behind another, or
+    // returning past its camp mates, steps round the nearest one ahead instead of pushing into it until its walk stalls.
+    if (!Input.IsNearlyZero() && Track.Points.IsValidIndex(Track.Index))
+    {
+        const FVector Foot = Body->GetNavAgentLocation();
+        const double Radius = Body->GetCapsuleComponent()->GetScaledCapsuleRadius();
+        TArray<LDPathSteering::FBodyDisc, TInlineAllocator<8>> Mates;
+        for (const TPair<FGuid, TWeakObjectPtr<ALDCampMemberCharacter>>& Pair : Bodies)
+        {
+            const ALDCampMemberCharacter* Other = Pair.Value.Get();
+            if (!Other || Other == Body || Other->IsPendingKillPending()) { continue; }
+            const FVector OtherFoot = Other->GetNavAgentLocation();
+            const double OtherRadius = Other->GetCapsuleComponent()->GetScaledCapsuleRadius();
+            if (FMath::Abs(OtherFoot.Z - Foot.Z) > Body->GetCharacterMovement()->MaxStepHeight
+                || FVector::DistSquared2D(OtherFoot, Foot) > FMath::Square((Radius + OtherRadius + LDPathSteering::WaypointToleranceCm) * 3.))
+            { continue; }
+            Mates.Add({FVector2D(OtherFoot.X, OtherFoot.Y), OtherRadius});
+        }
+        if (!Mates.IsEmpty()) { Input = LDPathSteering::AvoidVisibleBodies(Foot, Track.Points[Track.Index], Input, Radius, Mates); }
+    }
     auto* Movement = CastChecked<ULDCharacterMovementComponent>(Body->GetCharacterMovement());
     if (!Movement->AdvanceAuthorityMovement(Step, Ref, Input, Permit, Error)) { return false; }
     if (!Track.bActive) { return true; }
-    if (LDPathSteering::AtGoal(*Body, Track.Goal, CampGoalToleranceCm))
+    if (LDPathSteering::AtGoal(*Body, Track.Goal, CampGoalToleranceCm) || (Track.bChase && LDPathSteering::BlockedAtHeldGoal(*Body, Track.Goal)))
     {
         StopMotion(Ref.Victim.EntityId);
         return true;
@@ -620,7 +663,27 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
     }
     if (Step.EndServerSeconds - Track.LastProgressSeconds >= CampStallSeconds)
     {
-        UE_LOG(LogLDWorld, Warning, TEXT("LD_CAMP_PATH_STALLED member=%s goal=%s"), *Ref.Victim.EntityId.ToString(), *Track.Goal.ToString());
+        if (!Track.bDetoured && LDPathSteering::TryBlockerDetour(Track.Points, Track.Index, *Body))
+        {
+            Track.bDetoured = true;
+            Track.BestProgress = LDPathSteering::AlongPath(Track.Points, Body->GetNavAgentLocation());
+            Track.LastProgressSeconds = Step.EndServerSeconds;
+            return true;
+        }
+        // What stops it: the first blocking thing a capsule sweep finds toward its next point.
+        FHitResult Obstacle;
+        if (Track.Points.IsValidIndex(Track.Index))
+        {
+            const FVector Ahead = (Track.Points[Track.Index] - Body->GetNavAgentLocation()).GetSafeNormal2D()
+                * Body->GetCapsuleComponent()->GetScaledCapsuleRadius() * 2.;
+            const FCollisionQueryParams Query(SCENE_QUERY_STAT(LDCampStall), false, Body);
+            GetWorld()->SweepSingleByChannel(Obstacle, Body->GetActorLocation(), Body->GetActorLocation() + Ahead, FQuat::Identity,
+                ECC_Pawn, Body->GetCapsuleComponent()->GetCollisionShape(), Query);
+        }
+        UE_LOG(LogLDWorld, Warning, TEXT("LD_CAMP_PATH_STALLED member=%s foot=%s goal=%s next=%s point=%d/%d detoured=%d obstacle=%s normal=%s"),
+            *Ref.Victim.EntityId.ToString(), *Body->GetNavAgentLocation().ToString(), *Track.Goal.ToString(),
+            Track.Points.IsValidIndex(Track.Index) ? *Track.Points[Track.Index].ToString() : TEXT("missing"), Track.Index, Track.Points.Num(),
+            Track.bDetoured ? 1 : 0, *GetNameSafe(Obstacle.GetActor()), *Obstacle.ImpactNormal.ToCompactString());
         StopMotion(Ref.Victim.EntityId);
     }
     return true;
@@ -755,12 +818,19 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
                     DeadEnd(TEXT("no_progress"));
                     break;
                 }
+                // A chase held up by the group at its goal stays stopped until the group or the goal moves (AdvanceMemberMotion).
+                if (!bReturn && Self.Body && LDPathSteering::BlockedAtHeldGoal(*Self.Body, Goal))
+                {
+                    StopMotion(Entity);
+                    break;
+                }
                 if (Track.bActive && FVector::DistSquared2D(Track.Goal, Goal) <= FMath::Square(CampReplanShiftCm)) { break; }
                 if (bReturn && !Watch->MayPlan(Now)) { break; }
                 FMotion Planned;
                 FString PlanError;
                 if (PlanPath(Self, Spec.SurfaceId, Goal, Now, Planned, PlanError))
                 {
+                    Planned.bChase = !bReturn;
                     Track = MoveTemp(Planned);
                     if (bReturn) { Watch->PlanAccepted(); }
                     break;

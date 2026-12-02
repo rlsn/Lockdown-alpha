@@ -160,7 +160,8 @@ private:
     static constexpr double OrderQueryIntervalSeconds=.1;
     static constexpr double OrderNoProgressSeconds=2.;
     static constexpr double GoalShiftCm=50.;
-    static constexpr double GoalAcceptanceCm=40.;
+    // A ground walk stops on the clicked point (within a waypoint tolerance), not a body width short of it.
+    static constexpr double GoalAcceptanceCm=12.;
     static constexpr int32 MaxOrderRecords=16;
     // A CastUnit casts this far inside the skill's reach, so the target's next step does not take it out of range.
     static constexpr double CastMarginCm=10.;
@@ -444,7 +445,7 @@ private:
     int32 PointIndex=0;
     FVector ActiveGoal=FVector::ZeroVector;
     FVector CameraCentre=FVector::ZeroVector;
-    float AcceptanceRadius=40,ActiveAcceptance=40;
+    float AcceptanceRadius=float(GoalAcceptanceCm),ActiveAcceptance=float(GoalAcceptanceCm);
     double LastHeartbeatSent=-1000,LastProgress=0,BestProgress=0,LocalSentAt=0;
     TWeakObjectPtr<ALDCharacter> LastPawn;
     TSharedPtr<const FLDDemoContentSnapshot> Content;

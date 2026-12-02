@@ -1,10 +1,12 @@
-"""Builds the Lobby seat portraits (SourceData/UI/lobby_seat_1..8.png) from the UI coverage capture.
+"""Builds the Lobby seat portraits (SourceData/UI/lobby_seat_1..8.png) from the UI coverage capture, and the seat avatars
+(SourceData/UI/seat_avatar_1..8.png: head and jersey cut from each portrait) that stand for a player wherever the HUD names a seat.
 
 Input: a CaptureUICoverage.ps1 match run, whose Ref_Seat<N>_1080_100.png shots show the host's blue seat-1 hooper of the
 opening rest held in pose N, from above, on the plain rest-room floor. Each seat's jersey is painted in its seat ink. The floor (bright, unsaturated, connected to the image
 border) and its soft shadow are keyed out; the body is cropped to the card's portrait frame and written as RGBA PNG.
 The manifest SourceData/UI/ui_images.json gets each file's size and SHA-256 (the images are then imported by
 ImportDemoArt.ps1 -Mode ImportUI). Usage: python Scripts/MakeLobbySeats.py <capture folder>
+(portraits, then avatars) or python Scripts/MakeLobbySeats.py --avatars (avatars from the current portraits).
 """
 import hashlib
 import json
@@ -23,6 +25,10 @@ OUT_SIZE = (544, 816)
 # Seat inks (LDBroadcast::SeatInk). Every shot is the blue seat-1 body: its jersey hue is swapped for the seat's ink,
 # shading kept.
 INKS = ["6896F6", "F6B368", "72F67C", "D172F6", "F6EA68", "68EEF6", "F66DBD", "F3F3F6"]
+# Head centre of pose N in its 544x816 portrait. A raised arm can top the head (pose 3), so the centre is per pose.
+HEADS = [(220, 88), (276, 88), (132, 180), (228, 100), (264, 100), (272, 112), (256, 100), (272, 100)]
+AVATAR_CUT = 280               # the square cut around the head, in portrait pixels; the head sits in its upper part
+AVATAR_SIZE = 128
 
 
 def key(image):
@@ -108,7 +114,36 @@ def main(folder):
     manifest["images"] = images
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     print("wrote 8 seat portraits")
+    avatars()
+
+
+def avatars():
+    manifest_path = UI / "ui_images.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    images = [row for row in manifest["images"] if not row["id"].startswith("seat_avatar_")]
+    for seat in range(1, 9):
+        portrait = Image.open(UI / f"lobby_seat_{seat}.png").convert("RGBA")
+        hx, hy = HEADS[seat - 1]
+        x0, y0 = hx - AVATAR_CUT // 2, hy - AVATAR_CUT * 2 // 5
+        room = Image.new("RGBA", (portrait.width + 2 * AVATAR_CUT, portrait.height + 2 * AVATAR_CUT), (0, 0, 0, 0))
+        room.paste(portrait, (AVATAR_CUT, AVATAR_CUT))
+        avatar = room.crop((x0 + AVATAR_CUT, y0 + AVATAR_CUT, x0 + 2 * AVATAR_CUT, y0 + 2 * AVATAR_CUT))
+        name = f"seat_avatar_{seat}.png"
+        avatar.resize((AVATAR_SIZE, AVATAR_SIZE), Image.LANCZOS).save(UI / name, optimize=True)
+        images.append({
+            "id": f"seat_avatar_{seat}", "path": name,
+            "sha256": hashlib.sha256((UI / name).read_bytes()).hexdigest(),
+            "width": AVATAR_SIZE, "height": AVATAR_SIZE,
+            "purpose": f"Seat {seat}'s avatar: head and jersey of its lobby portrait, shown wherever the HUD names the seat",
+            "provenance": f"Cut from SourceData/UI/lobby_seat_{seat}.png by Scripts/MakeLobbySeats.py. No third-party art.",
+        })
+    manifest["images"] = images
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    print("wrote 8 seat avatars")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    if sys.argv[1:] == ["--avatars"]:
+        avatars()
+    else:
+        main(sys.argv[1])

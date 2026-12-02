@@ -34,6 +34,10 @@
   牌的分组是 `LDBuildRing::ECardGroup`（元素看卡型，其余看 `Form`）；牌库的勾选只在本页，卖出与三换一经 `ULDComponentStorage::SellCards` / `TradeCards` 提交。
   关闭时（野外）画点数徽章（本人 `UnspentPoints` 上涨时从本人角色屏幕投影起飞入动效）；按住 `Details` 键（默认 `C`）时以开启瞬间的光标位置为锚点（边缘自动内收防出屏）展开五向加点快捷菜单，
   扇区命中带中心死区与扇区间防误触缝隙（`RingStatAt`），点击经 `ULDStatBar::Allocate` 提交，服务器回执到达 `AllocationApplied` 时驱动点数跳变与进度弧推进（弧到三档门槛为满，`LDBuildRingModel::FView::TierPoints` 三个刻度）；松开按键当帧立即释放命中，收束残影不阻塞世界点击。
+- **席位身份**：HUD 各处的席位牌都经 `LDBroadcastPaint::SeatPlate` 画成席位色框里的头像（`LDUIBackgrounds::AvatarAsset`，
+  由 `Scripts/MakeLobbySeats.py --avatars` 从席位立绘裁出，经 `ImportDemoArt.ps1 -Mode ImportUI` 导入）；小地图标记太小，只画席位色。
+  头顶标签（`LDWorldLabels`）只给本帧 `FLDWorldView` 里的单位画：选手左侧是 `DrawLevelBadge` 的等级六边形，名字常驻并按血条块宽度截断，
+  野怪名字仍只在悬停或选中时显示。
 - **属性里程碑的显示**：档名与那一句规则只由 `LDHUD::MilestoneName` / `MilestoneRule` 给出（数字读 `MILESTONE.*`），点数一律用 `LDHUD::OwnMilestonePoints`（已分配点 + 已装牌）。
   加点悬停与预览读 `LDHUD::StatHoverPreview`（进度、将解锁、将失去）；构筑页的洗点、卸牌与右键退回会失去档位时由 `ULDWorkshop::ConfirmLoss` 要求几秒内再点一次。
   解锁提示与左下角五维档位点由 `ULDHUD` 从本人投影的档位变化得出（`MilestoneUnlockNotices`）；对手名牌只读 `FLDObservedUnitView::MilestoneTopMask`（三档）。

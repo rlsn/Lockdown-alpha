@@ -749,7 +749,8 @@ ELDSightResult FLDSightGeometry::Trace(const FVector& SourceFootCm, const FVecto
     return TracePrepared(From, To, SourceSupport, TargetSupport, FixedRangeCm);
 }
 
-ELDSightResult FLDSightGeometry::TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm) const
+ELDSightResult FLDSightGeometry::TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm, const AActor* TargetActor,
+    bool bFlightEnds) const
 {
     if (!IsValid()) { return ELDSightResult::StaleWorld; }
     if (!InBounds(SourceFootCm) || !InBounds(TargetFootCm)) { return ELDSightResult::InvalidPoint; }
@@ -775,10 +776,19 @@ ELDSightResult FLDSightGeometry::TraceReach(const FVector& SourceFootCm, const F
                 NativeTerrainQuery) && Floor.ImpactNormal.Z > .5) { return Floor.ImpactPoint.Z; }
             return Fallback;
         };
+        // A flight's ends (bFlightEnds) keep its launch height, so up a slope or past a platform's edge they are inside the
+        // terrain: they take the walkable ground sampled from above, so even a single short step follows the terrain.
+        // A body's or an area's own ground is kept (a body may stand under a roof).
+        if (bFlightEnds)
+        {
+            From.Z = GroundAt(FVector2D(From), From.Z);
+            To.Z = GroundAt(FVector2D(To), To.Z);
+        }
         // The local prop filter only excludes terrain near the source cell; a longer line takes the whole map's filter.
         const bool bLocal = FVector::DistSquared2D(From, To) <= FMath::Square(MaximumRadius());
         if (bLocal) { PrepareNativeScope(FVector2D(From)); }
         FCollisionQueryParams Query = bLocal ? LocalPropQuery : NativePropQuery;
+        if (TargetActor) { Query.AddIgnoredActor(TargetActor); }
         const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector::Dist2D(From, To) / ReachSampleCm));
         FVector Previous = From + FVector(0, 0, SampleHeightCm);
         for (int32 Step = 1; Step <= Steps; ++Step)
@@ -2143,10 +2153,11 @@ ELDSightResult ALDVisionDirector::TraceSight(const FVector& SourceFootCm, const 
     return Sight.Trace(SourceFootCm, TargetFootCm);
 }
 
-ELDSightResult ALDVisionDirector::TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm, const FLDWorldRevision& Expected) const
+ELDSightResult ALDVisionDirector::TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm, const FLDWorldRevision& Expected,
+    const AActor* TargetActor, bool bFlightEnds) const
 {
     if (!Sight.IsValid() || Expected != Sight.Revision()) { return ELDSightResult::StaleWorld; }
-    return Sight.TraceReach(SourceFootCm, TargetFootCm);
+    return Sight.TraceReach(SourceFootCm, TargetFootCm, TargetActor, bFlightEnds);
 }
 
 double ALDVisionDirector::SightGroundZ(const FVector& FootCm) const

@@ -230,7 +230,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         LDBroadcastPaint::Frame(P,L+2,Where,bHot?LDBroadcast::White:LDBroadcast::White.CopyWithNewOpacity(.28f),(bHot?3.f:2.f)*S);
         if(Item.Kind!=EItem::None){ItemRects.Add(TPair<FBox2D,FItem>(Design,Item));}
     };
-    const auto Plate=[&](int32 L,float X,float Y,float H,int32 Seat){LDBroadcastPaint::SeatPlate(P,L,Box(X,Y,X+H*1.15f,Y+H),Seat,S,H*.9f);};
+    const auto Plate=[&](int32 L,float X,float Y,float H,int32 Seat){LDBroadcastPaint::SeatPlate(P,L,Box(X,Y,X+H*1.15f,Y+H),Seat);};
     const FSeat* Own=Self!=INDEX_NONE?&Seats[Self]:nullptr;
 
     // ---- header: LIVE FINAL, the verdict with the winner's plate, the match's length ----------------------------------
@@ -253,12 +253,16 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             const float Y0=460.f+Step*15.f;
             LDBroadcastPaint::Block(P,Layer+3,Box(72.f,Y0,542.f,Y0+15.f),LDBroadcast::Raised.CopyWithNewOpacity(float(Step+1)/12.f));
         }
-        Text(Layer+4,FString::FromInt(Own->Seat+1),Figure(150.f),At(96.f,200.f),LDBroadcast::SeatInk(uint8(Own->Seat)));
         const int32 GuardRank=RankOf([](const FSeat& Seat){return Seat.GuardSeconds;},Self);
         const bool bChampion=Own->bWinner;
         const FString Standing=bChampion?FString(TEXT("冠军")):Own->GuardSeconds>0.?FString::Printf(TEXT("守旗第 %d"),GuardRank):FString(TEXT("没守到旗"));
         Text(Layer+4,Standing,Label(bChampion?88.f:72.f),At(96.f,560.f),bChampion?LDBroadcast::Gold:LDBroadcast::White);
-        Text(Layer+4,Own->Name,Label(28.f),At(98.f,624.f),LDBroadcast::White);
+        // The own name in the seat ink, shrunk to fit the card.
+        {
+            const FSlateFontInfo Big=Label(36.f);
+            const float Room=430.f*S,NameW=float(LDBroadcastPaint::Measure(Own->Name,Big).X);
+            Text(Layer+4,Own->Name,NameW>Room?Label(36.f*Room/NameW):Big,At(98.f,626.f),LDBroadcast::SeatInk(uint8(Own->Seat)));
+        }
         // The three figures and their ranks among every seat.
         const struct{const TCHAR* Name;FString Value;int32 Rank;} Figures[3]={
             {TEXT("守旗秒数"),FString::Printf(TEXT("%.1f"),Own->GuardSeconds),Own->GuardSeconds>0.?GuardRank:0},
@@ -333,7 +337,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             PickX-=40.f;
             const bool bOn=Other&&Seats[Index].Id==Other->Id;
             const FBox2D Where(FVector2D(PickX,136.f),FVector2D(PickX+34.f,166.f));
-            LDBroadcastPaint::SeatPlate(bOn?P:P.WithOpacity(.38f),Layer+2,Box(PickX,136.f,PickX+34.f,166.f),Seats[Index].Seat,S,26.f);
+            LDBroadcastPaint::SeatPlate(bOn?P:P.WithOpacity(.38f),Layer+2,Box(PickX,136.f,PickX+34.f,166.f),Seats[Index].Seat);
             if(bOn){LDBroadcastPaint::Frame(P,Layer+3,Box(PickX-3.f,133.f,PickX+37.f,169.f),LDBroadcast::White,2.f*S);}
             PickRects.Add({Where,Seats[Index].Id});
         }

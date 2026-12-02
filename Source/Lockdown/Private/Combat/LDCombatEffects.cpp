@@ -58,7 +58,7 @@ namespace LDCombatEffectsDetail
     ESegmentSight TraceSegment(const ALDVisionDirector& Vision, const FLDWorldRevision& WorldRevision,
         const FVector& From, const FVector& To)
     {
-        switch (Vision.TraceReach(From,To,WorldRevision))
+        switch (Vision.TraceReach(From,To,WorldRevision,nullptr,true))
         {
         case ELDSightResult::Visible: return ESegmentSight::Clear;
         case ELDSightResult::Blocked:
@@ -778,6 +778,16 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
     }
     const FLDWorldRevision WorldRevision=Registry->Revision();
     const int64 NowMs=Mode->GetAuthorityNowMs();
+    // Skill flights ignore heights: where one lands and what it meets are on the walkable ground under it, never at its launch
+    // height (a flight thrown from low ground may stop on a platform).
+    const auto OnGround=[Registry](const FVector& At)
+    {
+        FVector Surface;
+        return Registry->ResolveWalkableGround(FVector2D(At),Surface,nullptr,false) ? FVector(At.X,At.Y,Surface.Z) : At;
+    };
+    double EyeCm=100.;
+    if (const auto* Geometry=Registry->GetGeometry(); Geometry && Geometry->SightSampleHeightCm.Denominator>0)
+    { EyeCm=double(Geometry->SightSampleHeightCm.Numerator)/double(Geometry->SightSampleHeightCm.Denominator); }
     TArray<LDCombatEffectsDetail::FProjectileTarget> Targets;
     Targets.Reserve(Bodies.Num());
     for (const auto& Pair : Bodies)
@@ -851,7 +861,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             }
             double PropAt = 1.;
             ALDBreakableProp* Prop=ALDBreakableProp::FirstOnSegment(*GetWorld(), SegmentFrom, Stop,
-                Projectile.RadiusCm, PropAt, false, &Projectile.PropsStruck);
+                Projectile.RadiusCm, PropAt, false, &Projectile.PropsStruck, true);
             if (Prop && (Struck==INDEX_NONE || PropAt<=StruckAt))
             {
                 Projectile.PropsStruck.Add(Prop);
@@ -859,6 +869,8 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 if (LDPropHits::CanDamage(Projectile.Payload)) { Prop->AcceptDamage(Projectile.FlightId); }
                 if (!bStops) { continue; }
                 EndAt=FMath::Lerp(SegmentFrom,Stop,PropAt);
+                // A flight stopped by a prop leaves what it carries beside the prop, on the ground there.
+                Projectile.LandingCm=OnGround(EndAt);
                 bEnded=true;
                 break;
             }
@@ -929,7 +941,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 && !StartChain(Contact,Targets[Struck].Body,Targets[Struck].FootCm,*Projectile.Bounce,NowMs,Error)) { return false; }
             Projectile.Struck.Add(Targets[Struck].Body.Victim.EntityId);
             const FVector At=FMath::Lerp(SegmentFrom,Stop,StruckAt);
-            Projectile.LandingCm=At;
+            Projectile.LandingCm=OnGround(At);
             if (Projectile.bCarry)
             {
                 SegmentFrom=At;
@@ -967,7 +979,9 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             FVector Normal=-In;
             FHitResult Wall;
             const FCollisionQueryParams Query(SCENE_QUERY_STAT(LDFlightWall),false);
-            if (GetWorld()->LineTraceSingleByChannel(Wall,Stop-In*20.,Stop+In*60.,ECC_WorldStatic,Query)
+            // The wall that stopped the flight stood at eye height over the ground there (TraceReach), not at its launch height.
+            const FVector Probe=OnGround(Stop)+FVector(0,0,EyeCm);
+            if (GetWorld()->LineTraceSingleByChannel(Wall,Probe-In*20.,Probe+In*60.,ECC_WorldStatic,Query)
                 && !FVector(Wall.ImpactNormal.X,Wall.ImpactNormal.Y,0.).IsNearlyZero())
             { Normal=FVector(Wall.ImpactNormal.X,Wall.ImpactNormal.Y,0.).GetSafeNormal(); }
             const FVector Out=(In-2.*FVector::DotProduct(In,Normal)*Normal).GetSafeNormal2D();
@@ -1005,7 +1019,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 continue;
             }
         }
-        if (BagStruck!=INDEX_NONE || ClearFraction<1 || bReachesRange) { Projectile.LandingCm=Stop; }
+        if (BagStruck!=INDEX_NONE || ClearFraction<1 || bReachesRange) { Projectile.LandingCm=OnGround(Stop); }
         if (BagStruck!=INDEX_NONE)
         {
             const FLDCombatProjectile FinishedCopy=Projectiles[Index];

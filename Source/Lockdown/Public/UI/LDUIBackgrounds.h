@@ -19,4 +19,10 @@ namespace LDUIBackgrounds
     inline FString SeatPackage(int32 Seat){return Seat>=0&&Seat<8?FString::Printf(TEXT("/Game/Lockdown/Art/UI/T_LobbySeat%d"),Seat+1):FString();}
     inline FString SeatAsset(int32 Seat)
     {return Seat>=0&&Seat<8?FString::Printf(TEXT("/Game/Lockdown/Art/UI/T_LobbySeat%d.T_LobbySeat%d"),Seat+1,Seat+1):FString();}
+    // A player's avatar wherever the HUD names a seat (LDBroadcastPaint::SeatPlate): head and jersey cut from that seat's
+    // portrait by Scripts/MakeLobbySeats.py (seat_avatar_1 .. seat_avatar_8). Seat is 0-based; empty outside 0..7.
+    inline FString AvatarId(int32 Seat){return Seat>=0&&Seat<8?FString::Printf(TEXT("seat_avatar_%d"),Seat+1):FString();}
+    inline FString AvatarPackage(int32 Seat){return Seat>=0&&Seat<8?FString::Printf(TEXT("/Game/Lockdown/Art/UI/T_SeatAvatar%d"),Seat+1):FString();}
+    inline FString AvatarAsset(int32 Seat)
+    {return Seat>=0&&Seat<8?FString::Printf(TEXT("/Game/Lockdown/Art/UI/T_SeatAvatar%d.T_SeatAvatar%d"),Seat+1,Seat+1):FString();}
 }

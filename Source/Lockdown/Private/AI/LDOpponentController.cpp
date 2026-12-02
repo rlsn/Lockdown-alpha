@@ -861,6 +861,7 @@ bool ALDOpponentController::RouteAroundGrounds(const FLDOpponentDecisionFrame& F
     if (!Registry || !Registry->Enabled() || !ULDMapRegistry::ContentCapsule(*Content, Capsule, Error)) { return false; }
     const double Walker = Capsule.GetCapsuleRadius();
     const int64 CostBp = Content->Get().Parameters.AI.EnemyGroundPathCostBp;
+    FString LastWhy;
     const auto Path = [&](const FVector& A, const FVector& B, FLDCompletePath& Result)
     {
         FLDLegalGround From, To;
@@ -869,8 +870,7 @@ bool ALDOpponentController::RouteAroundGrounds(const FLDOpponentDecisionFrame& F
         To.FootCm = B;
         From.SurfaceId = To.SurfaceId = Request.SurfaceHint;
         ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
-        FString Why;
-        return Registry->QueryCompletePath(Registry->Revision(), From, To, Capsule, Result, Failure, Why);
+        return Registry->QueryCompletePath(Registry->Revision(), From, To, Capsule, Result, Failure, LastWhy);
     };
     const auto Blocked = [&](const TArray<FVector>& Points, FVector& Along)
     { return LDOpponentPolicy::BlockingBody(Points, Bodies, Walker, LDOpponentPolicy::BodyLookaheadCm, Along); };
@@ -897,7 +897,8 @@ bool ALDOpponentController::RouteAroundGrounds(const FLDOpponentDecisionFrame& F
     {
         FLDCompletePath First, Second;
         FVector Unused;
-        if (!Path(FootCm, FVector(Waypoint.X, Waypoint.Y, FootCm.Z), First)) { ++NoLeg; continue; }
+        // A body detour stands at the body's own level (a ground detour at the walker's), not the walker's when they differ.
+        if (!Path(FootCm, Waypoint, First)) { ++NoLeg; continue; }
         if (Blocked(First.Points, Unused) != INDEX_NONE) { ++LegBlocked; continue; }
         // The leg's legal end ground: the registry appends it when navigation moved the end sideways, otherwise its last
         // point is the navigation end, EndProjectionCm above or below it (EndProjectionCm is an offset, not a position).
@@ -916,9 +917,9 @@ bool ALDOpponentController::RouteAroundGrounds(const FLDOpponentDecisionFrame& F
     if (Blocker != INDEX_NONE && !bDetour)
     {
         if (OutWalling) { *OutWalling = BodyUnits[Blocker]; }
-        UE_LOG(LogLDAI, Display, TEXT("LD_AI_BODY_BLOCKED contender=%s foot=%s body=%s goal=%s detours=%d no_leg=%d leg_blocked=%d no_final=%d"),
+        UE_LOG(LogLDAI, Display, TEXT("LD_AI_BODY_BLOCKED contender=%s foot=%s body=%s goal=%s detours=%d no_leg=%d leg_blocked=%d no_final=%d last=%s"),
             *Binding.GetContender().ToString(), *LDLog::Cm(FootCm), *LDLog::Cm(Bodies[Blocker].CentreCm), *LDLog::Cm(Request.GroundCm),
-            Detours.Num(), NoLeg, LegBlocked, NoFinal);
+            Detours.Num(), NoLeg, LegBlocked, NoFinal, *LastWhy);
     }
     return bDetour;
 }
