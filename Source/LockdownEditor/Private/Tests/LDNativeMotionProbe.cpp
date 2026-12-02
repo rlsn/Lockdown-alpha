@@ -26,6 +26,7 @@
 #include "Misc/PackageName.h"
 #include "Region/LDMapRegistry.h"
 #include "World/LDSpawnPlacement.h"
+#include "World/LDNativeGround.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "UObject/UObjectIterator.h"
 
@@ -1369,6 +1370,7 @@ bool FLDNativeDemoNavHeightProbe::RunTest(const FString& Parameters)
     // Search well past any plausible drift so a badly floating or sunken layer is measured, not taken as no navigation.
     // A layer belongs to this foot only when no other walkable floor lies between them.
     const double Reach=Capsule.GetCapsuleHalfHeight()*8.;
+    const FCollisionQueryParams Query=LDNativeGround::Query(*Map.Editor);
     const FName Surface(*Map.Registry->GetGeometry()->Surfaces[0].Id);
     int32 Feet=0,Covered=0,Off=0;
     double Worst=0.;
@@ -1398,10 +1400,11 @@ bool FLDNativeDemoNavHeightProbe::RunTest(const FString& Parameters)
             const double Gap=Layer.Z-Foot.SurfaceCm.Z;
             if (FMath::Abs(Gap)>Step)
             {
+                // Any static support between them (a roof, a deck, the foot's own ground) gives the layer another owner.
                 FHitResult Between;
                 const bool bOtherFloor=Gap>0
-                    ? Map.Registry->TraceGround(Layer+FVector(0,0,1),Foot.SurfaceCm+FVector(0,0,Step),Between)
-                    : Map.Registry->TraceGround(Foot.SurfaceCm-FVector(0,0,Step),Layer-FVector(0,0,1),Between);
+                    ? LDNativeGround::Trace(*Map.Editor,Between,Layer+FVector(0,0,1),Foot.SurfaceCm+FVector(0,0,Step),Query)
+                    : LDNativeGround::Trace(*Map.Editor,Between,Foot.SurfaceCm-FVector(0,0,Step),Layer-FVector(0,0,1),Query);
                 if (bOtherFloor) { continue; }
             }
             ++Covered;
