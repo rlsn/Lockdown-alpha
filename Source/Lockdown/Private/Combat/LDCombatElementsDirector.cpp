@@ -494,8 +494,9 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
         Strong.RotCutBp=Terms.FermentHealCutBp;
         Strong.RotMs=Terms.FermentRotMs;
         // The ferment's own strong rot takes the body's one mark: a wet that element_keep held would otherwise react again
-        // (and be dropped by the reaction lock just set), so the product lands in its place.
-        if (Target.ElementMark.Kind!=ELDCombatElement::None) { ClearMark(Target); }
+        // (and be dropped by the reaction lock just set), so the product lands in its place. A kept rot stays and takes the
+        // same-rot refresh, keeping its tick schedule.
+        if (Target.ElementMark.Kind==ELDCombatElement::Water) { ClearMark(Target); }
         if (!ApplyElement(Target,ELDCombatElement::Rot,Applier,0,HitId,NowMs,Error,Strong)) { return false; }
         break;
     }

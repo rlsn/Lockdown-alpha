@@ -158,8 +158,9 @@ bool ALDCombatDirector::StockpileOverflow(FLDBodyCombatState& Body, int64 Overfl
     }
     int64 Unused=MAX_int64-NowMs;
     // As a new layer (GrantShieldTo): the rot cut, then a live received share, then the layered cap.
-    const int64 Topped=LayeredShieldGrant(Body,Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(AddP2,Body.ElementMark,NowMs),NowMs),
-        NowMs,Unused);
+    // The received share may amplify past the stockpile's room, so the layer's own cap applies last.
+    const int64 Topped=FMath::Min(CapP2-Layer->AmountP2,LayeredShieldGrant(Body,
+        Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(AddP2,Body.ElementMark,NowMs),NowMs),NowMs,Unused));
     if (Topped<=0) { return true; }
     Layer->AmountP2+=Topped;
     Body.Resources.ShieldP2+=Topped;
