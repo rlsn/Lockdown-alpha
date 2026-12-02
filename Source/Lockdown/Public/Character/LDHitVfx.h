@@ -116,6 +116,8 @@ namespace LDSliceVfx
     // A visible flight's or placed area's own looping system (ELDObservedProjectileLook): Start where it is, End a metre
     // ahead along its heading, Width its radius. OutTint its ink. ESystem::Count for a look without one yet.
     LOCKDOWN_API ESystem EffectSystemOf(uint8 ProjectileLook, FLinearColor& OutTint);
+    // Point-in-time events on a visible character. Each binding may play several Niagara systems.
+    enum class EBodyEvent : uint8 { LevelUp, Cleanse, Overload, ShieldBreak, Critical, Count };
     // Third-party systems (Content/ThirdParty/CCBY, docs/systems/THIRD_PARTY_ASSETS.md) a project effect plays as one of its
     // layers, as shipped apart from its scale and exposed parameters: a ring of dust puffs with debris thrown out over the
     // floor, a compact fire blast with its smoke, and a crackle of lightning.

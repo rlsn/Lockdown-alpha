@@ -1053,7 +1053,8 @@ bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, 
         if (!LDObservation::ValidateUnit(Probe, Error)) { return false; }
         const FBinding* Existing = Bindings.FindByPredicate([Target](const FBinding& Binding) { return Binding.Body == Target->Body; });
         if (!Existing) { ++Opening; }
-        else if (Existing->StateRevision == MAX_uint32 && !SameObservedPresentation(Existing->LastPresented, Target->Presented))
+        else if (Existing->StateRevision == MAX_uint32 && (!SameObservedPresentation(Existing->LastPresented, Target->Presented)
+            || Existing->LastVisibleCleanseMs != Existing->VisibleCleanse(*Target)))
         {
             Error = TEXT("Observed state revision exhausted.");
             return false;
@@ -1082,12 +1083,17 @@ bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, 
             Fresh.Handle = FGuid::NewGuid();
             Fresh.StateRevision = 1;
             Fresh.LastPresented = Target->Presented;
+            // An event already in progress on first sight belongs to the previous visibility interval.
+            if (Target->Presented.RecentCleanseAgePlusOneMs > 1) { Fresh.CleanseBeforeSightMs = Target->CleanseAtMs; }
+            Fresh.LastVisibleCleanseMs = Fresh.VisibleCleanse(*Target);
             Opened.Add(Bindings.Add(MoveTemp(Fresh)));
         }
-        else if (!SameObservedPresentation(Bindings[Index].LastPresented, Target->Presented))
+        else if (!SameObservedPresentation(Bindings[Index].LastPresented, Target->Presented)
+            || Bindings[Index].LastVisibleCleanseMs != Bindings[Index].VisibleCleanse(*Target))
         {
             ++Bindings[Index].StateRevision;
             Bindings[Index].LastPresented = Target->Presented;
+            Bindings[Index].LastVisibleCleanseMs = Bindings[Index].VisibleCleanse(*Target);
         }
     }
     // Intervals opened together take epochs in random handle order, never in canonical body order.
@@ -1100,6 +1106,7 @@ bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, 
         Unit.Handle = Binding->Handle;
         Unit.ObservationEpoch = Binding->Epoch;
         Unit.StateRevision = Binding->StateRevision;
+        if (Binding->LastVisibleCleanseMs < 0) { Unit.RecentCleanseAgePlusOneMs = 0; }
         if (Unit.RecentHitId.IsValid())
         {
             Unit.RecentHitId = LDObservation::ScopedHitId(Unit.Handle, Unit.RecentHitId);
@@ -1648,6 +1655,8 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
             && NowMs - Facts.EventCueAtMs < LDObservation::RecentHitWindowMs;
         Unit.EventCue = bEvent ? Facts.EventCue : 0;
         Unit.EventCueAgePlusOneMs = bEvent ? uint16(NowMs - Facts.EventCueAtMs + 1) : 0;
+        Unit.RecentCleanseAgePlusOneMs = Facts.LastCleanseAtMs >= 0 ? uint16(NowMs - Facts.LastCleanseAtMs + 1) : 0;
+        Target.CleanseAtMs = Facts.LastCleanseAtMs;
         Unit.ActionCueAgeMs = Facts.ActionCue == ELDObservedActionCue::None ? 0 : uint16(FMath::Min<int64>(NowMs - Facts.ActionCueAtMs, MAX_uint16));
         if (Facts.ActionCue != ELDObservedActionCue::None)
         {

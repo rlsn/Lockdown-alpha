@@ -311,6 +311,13 @@ void ULDHumanoidVisualComponent::SetElementStates(const TArray<FLDObservedStatus
     GuardOn[10] |= Has(ELDDemoStatusId::CampEnraged);
 }
 
+void ULDHumanoidVisualComponent::SetLevel(uint8 Level)
+{
+    if (Level == 0) { bLevelUp = false; }
+    else if (ShownLevel > 0 && Level > ShownLevel) { bLevelUp = true; }
+    ShownLevel = Level;
+}
+
 void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
 {
     static constexpr LDSliceVfx::ESystem Systems[ElementStates] = {LDSliceVfx::ESystem::BurnState, LDSliceVfx::ESystem::WetState,
@@ -393,17 +400,14 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         GuardEffects[Index] = Impacts->ShowLoop(*Pivot, GuardEffects[Index], Guards[Index], Feet, Head, FLinearColor::White, .17f * HeightCm,
             Guard, 1.e4f, bOwnBody);
     }
-    // A level gained: one second of the level-up on the body, following it.
-    if (bLevelUp) { bLevelUp = false; LevelUntil = bShow ? Clock + 1. : -1.; }
-    if (bShow && Clock < LevelUntil)
+    if (bLevelUp)
     {
-        LevelEffect = Impacts->ShowLoop(*Pivot, LevelEffect, LDSliceVfx::ESystem::LevelUp, Feet, Head, FLinearColor::White, .17f * HeightCm,
-            2.2f * FMath::Clamp(EffectScale, .45f, 1.f), 1.f, bOwnBody);
-    }
-    else if (LevelEffect)
-    {
-        if (IsValid(LevelEffect)) { LevelEffect->DestroyComponent(); }
-        LevelEffect = nullptr;
+        bLevelUp = false;
+        if (bShow)
+        {
+            const FVector Foot = GetComponentLocation() - FVector::UpVector * HalfHeight;
+            Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::LevelUp, Impacts->FloorUnder(Foot));
+        }
     }
 }
 
@@ -878,6 +882,14 @@ void ULDHumanoidVisualComponent::SetBodyEvent(uint8 Event, float AgeSeconds, dou
 {
     if (Event == 0 || !FMath::IsFinite(AgeSeconds) || AgeSeconds < 0.f || AgeSeconds >= .3f || FallAt >= 0
         || !FMath::IsFinite(AtServerSec)) { return; }
+    if (Event == LDObservation::EventCleansed)
+    {
+        const int64 AtMs = FMath::RoundToInt64(AtServerSec * 1000.);
+        if (AtMs <= LastCleanseShownMs) { return; }
+        LastCleanseShownMs = AtMs;
+        bPendingCleanse = true;
+        return;
+    }
     if (ShownEvent == Event && FMath::Abs(AtServerSec - EventAtServerSec) < .002) { return; }
     ShownEvent = Event;
     EventAtServerSec = AtServerSec;
@@ -1267,13 +1279,11 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 }
                 if (bImpactOn && Age < .3f && (Impact.Flags & LDObservation::ShieldBroken))
                 {
-                    Impacts->Play(LDSliceVfx::ESystem::ShardBurst, *this, Impacts->FloorUnder(At), At, FLinearColor::White, 120.f, 1.f,
-                        Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, false, bOwnBody), Age);
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::ShieldBreak, GetComponentLocation());
                 }
                 if (bImpactOn && Age < .3f && (Impact.Flags & LDObservation::Critical))
                 {
-                    Impacts->Play(LDSliceVfx::ESystem::CritBurst, *this, Impacts->FloorUnder(At), At, FLinearColor::White, 60.f, .6f,
-                        Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, false, bOwnBody), Age);
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Critical, GetComponentLocation());
                 }
                 // The struck body's impact sound at the hit's own time; the own body's hurt sounds from the owner tracker.
                 if (Age < .25f && !bOwnBody)
@@ -1302,6 +1312,10 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                     Impacts->FieldPulse(*this, Space.TransformPosition(Feet), Impacts->ConductRadiusCm(),
                         Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, bMine, bOwnBody || bMine), float(Clock - ReactionOnset));
                 }
+                else if (ShownReaction == uint8(ELDCombatReaction::Overload))
+                {
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Overload, GetComponentLocation());
+                }
                 else if (const LDSliceVfx::ESystem Own = LDSliceVfx::ReactionSystemOf(ShownReaction); Own != LDSliceVfx::ESystem::Count)
                 {
                     // A reaction with its own event: at the approved radius of its splash or zone (a freeze: round the feet,
@@ -1329,6 +1343,11 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
             }
         }
         bPendingReaction = false;
+        if (bPendingCleanse && CanShowImpact())
+        {
+            Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Cleanse, GetComponentLocation());
+        }
+        bPendingCleanse = false;
         if (bPendingEvent && CanShowImpact())
         {
             // A body event: turned back by a stance (the brace's burst), or a release stuck to it (the grab's hit).

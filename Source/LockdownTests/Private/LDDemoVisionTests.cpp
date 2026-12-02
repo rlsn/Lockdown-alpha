@@ -618,7 +618,7 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
         TEXT("Kind"), TEXT("Presentation"), TEXT("FeetCm"), TEXT("Facing"), TEXT("ActionCue"), TEXT("ActionCueAgeMs"), TEXT("ActionCueImpactDelayMs"), TEXT("HitLook"), TEXT("RecentHitAgePlusOneMs"), TEXT("RecentHitId"), TEXT("HitFlags"), TEXT("ActionAbility"), TEXT("ActionCast"), TEXT("ContenderId"), TEXT("CreatureId"),
         TEXT("Level"), TEXT("MilestoneTopMask"), TEXT("Health"), TEXT("DummyHitDamageP2"), TEXT("ShieldBar"), TEXT("MomentumBar"), TEXT("ActionComboStep"), TEXT("Statuses"), TEXT("Actives"),
         TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"),
-        TEXT("CueFlags"), TEXT("EmpowerReady"), TEXT("EventCue"), TEXT("EventCueAgePlusOneMs")});
+        TEXT("CueFlags"), TEXT("EmpowerReady"), TEXT("EventCue"), TEXT("EventCueAgePlusOneMs"), TEXT("RecentCleanseAgePlusOneMs")});
     Exact(FLDObservedHitReceipt::StaticStruct(), {TEXT("MatchGeneration"), TEXT("ObserverLife"), TEXT("Generation"),
         TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("HitId"), TEXT("OccurredAtMs"), TEXT("HitLook"), TEXT("HitFlags")});
     // A flight names no caster, effect, source or target: only its handle, ground point, heading and look (and, for a
@@ -871,11 +871,27 @@ bool FLDDemoVisionHandlesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Reappearance never reuses the hidden interval"), Ledger.Sample({&One}, Removed, Units, Error)
         && Units[0].Handle != FirstHandle && Units[0].ObservationEpoch > FirstEpoch && Units[0].RecentHitId != FirstScopedHit);
     const FGuid SecondHandle = Units[0].Handle;
+    One.CleanseAtMs = 1200;
+    One.Presented.RecentCleanseAgePlusOneMs = 39;
+    TestTrue(TEXT("A visible cleanse is sent to a current observation interval"), Ledger.Sample({&One}, Removed, Units, Error)
+        && Units[0].RecentCleanseAgePlusOneMs == 39);
+    const uint32 CleanseRevision = Units[0].StateRevision;
+    One.Presented.RecentCleanseAgePlusOneMs = 49;
+    TestTrue(TEXT("Resampling one cleanse keeps its revision"), Ledger.Sample({&One}, Removed, Units, Error)
+        && Units[0].StateRevision == CleanseRevision);
+    One.CleanseAtMs = 1249;
+    One.Presented.RecentCleanseAgePlusOneMs = 1;
+    TestTrue(TEXT("A new cleanse while the first is still recent advances the revision"),
+        Ledger.Sample({&One}, Removed, Units, Error) && Units[0].StateRevision == CleanseRevision + 1);
     FLDObservedTarget Reborn = One;
     Reborn.Body.Victim.Life = 2;
     Reborn.Body.BodyIdentity = FGuid::NewGuid();
+    Reborn.Presented.RecentCleanseAgePlusOneMs = 25;
     TestTrue(TEXT("A target's new life is a new interval"), Ledger.Sample({&Reborn}, Removed, Units, Error)
-        && Removed.Contains(SecondHandle) && Units[0].Handle != SecondHandle);
+        && Removed.Contains(SecondHandle) && Units[0].Handle != SecondHandle && Units[0].RecentCleanseAgePlusOneMs == 0);
+    Reborn.Presented.RecentCleanseAgePlusOneMs = 55;
+    TestTrue(TEXT("An event predating this visibility interval stays concealed on the next frame"),
+        Ledger.Sample({&Reborn}, Removed, Units, Error) && Units[0].RecentCleanseAgePlusOneMs == 0);
     uint32 Before = 0, After = 0;
     TestTrue(TEXT("Revisions are strictly increasing"), Ledger.AllocateRevision(Before, Error) && Ledger.AllocateRevision(After, Error) && After == Before + 1);
     TestTrue(TEXT("Observer death rotates and clears"), Ledger.Bind(ELDLifePhase::Dead, 1, bReset, Error) && bReset && Ledger.Generation() == 3
@@ -1263,6 +1279,7 @@ bool FLDDemoVisionActionCueTest::RunTest(const FString& Parameters)
     View.Units[0].ActionAbility = 7;
     View.Units[0].EventCue = LDObservation::EventRebound;
     View.Units[0].EventCueAgePlusOneMs = 31;
+    View.Units[0].RecentCleanseAgePlusOneMs = 21;
     FLDWorldView Read;
     TestTrue(TEXT("Cues, their ages and release timing round-trip"), Wire(View, Read) && Read.Units.Num() == 2
         && Read.Units[0].ActionCue == ELDObservedActionCue::Cast && Read.Units[0].ActionCueAgeMs == 180
@@ -1274,6 +1291,7 @@ bool FLDDemoVisionActionCueTest::RunTest(const FString& Parameters)
         && Read.Units[1].RecentHitAgePlusOneMs == 41 && Read.Units[1].RecentHitId == View.Units[1].RecentHitId
         && Read.Units[1].HitFlags == (LDObservation::Critical | LDObservation::ShieldAbsorbed | LDObservation::ShieldBroken | LDObservation::Threaded)
         && Read.Units[0].EventCue == LDObservation::EventRebound && Read.Units[0].EventCueAgePlusOneMs == 31
+        && Read.Units[0].RecentCleanseAgePlusOneMs == 21 && Read.Units[1].RecentCleanseAgePlusOneMs == 0
         && Read.Units[1].EventCue == 0 && Read.Units[1].EventCueAgePlusOneMs == 0);
     FString Error;
     {
@@ -1281,6 +1299,9 @@ bool FLDDemoVisionActionCueTest::RunTest(const FString& Parameters)
         Event.EventCue = LDObservation::EventAttached;
         Event.EventCueAgePlusOneMs = 1;
         TestTrue(TEXT("A body event is public with its age"), LDObservation::ValidateUnit(Event, Error));
+        Event.RecentCleanseAgePlusOneMs = LDObservation::RecentHitWindowMs + 1;
+        TestFalse(TEXT("A stale cleanse is rejected"), LDObservation::ValidateUnit(Event, Error));
+        Event.RecentCleanseAgePlusOneMs = 0;
         Event.EventCueAgePlusOneMs = 0;
         TestFalse(TEXT("A body event needs its age"), LDObservation::ValidateUnit(Event, Error));
         Event.EventCue = LDObservation::MaxBodyEvent + 1;

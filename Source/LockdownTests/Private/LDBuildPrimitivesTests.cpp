@@ -1266,6 +1266,59 @@ bool FLDBuildEmpowerChargesTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildCleansePresentationTest, "Lockdown.Rules.DemoBuildPrimitives.CleansePresentation",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDBuildCleansePresentationTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Source = F.AddBody(), Target = F.AddBody();
+    FLDBodyCombatState& Body = F.Body(Target);
+    FAccess::SetMatch(*F.Mode);
+    FLDDemoAbilityValues Cleanse, SlowOnly;
+    Cleanse.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::Cleanse);
+    SlowOnly.Effects.AddDefaulted_GetRef().Opcode = uint16(ELDDemoEffectOp::DispelSlow);
+
+    Body.Roots.Add({FGuid::NewGuid(), Source.Victim.EntityId, 1000});
+    F.Now(1000);
+    FAccess::ApplyCleanses(*F.Driver, Body, Cleanse, 1000);
+    TestEqual(TEXT("Removing an expired root produces no event"), Body.Cues.LastCleanseAtMs, int64(-1));
+    FAccess::ApplyCleanses(*F.Driver, Body, Cleanse, 1000);
+    TestEqual(TEXT("An empty cleanse produces no event"), Body.Cues.LastCleanseAtMs, int64(-1));
+
+    Body.Roots.Add({FGuid::NewGuid(), Source.Victim.EntityId, 2500});
+    Body.Cues.LastEventCue = LDObservation::EventAttached;
+    Body.Cues.LastEventCueAtMs = 1000;
+    F.Now(1001);
+    FAccess::ApplyCleanses(*F.Driver, Body, Cleanse, 1001);
+    FLDObservedPublicFacts Seen;
+    FString Error;
+    TestTrue(TEXT("The affected, visible body carries cleanse alongside an independent body event"),
+        F.Driver->AppendObservedAction(F.Actor(Target), 1002, Seen, Error)
+        && Body.Roots.IsEmpty() && Seen.LastCleanseAtMs == 1001 && Seen.EventCue == LDObservation::EventAttached);
+    TestTrue(TEXT("The body which originally applied the root has no cleanse event"),
+        F.Driver->AppendObservedAction(F.Actor(Source), 1002, Seen, Error) && Seen.LastCleanseAtMs == -1);
+    FLDCombatCaller Caller;
+    Caller.Match = F.Mode->GetMatchContext();
+    Caller.EntityId = Target.Victim.EntityId;
+    FLDCombatOwnerView Own;
+    TestTrue(TEXT("The affected owner gets the same authoritative event"), F.Driver->BuildOwnerView(Caller, Own)
+        && Own.Cues.LastCleanseAtMs == 1001);
+    FAccess::ApplyCleanses(*F.Driver, Body, Cleanse, 1010);
+    TestEqual(TEXT("A second empty cast cannot replay the event"), Body.Cues.LastCleanseAtMs, int64(1001));
+    TestTrue(TEXT("An old cleanse leaves the observation window"),
+        F.Driver->AppendObservedAction(F.Actor(Target), 1001 + LDObservation::RecentHitWindowMs, Seen, Error)
+        && Seen.LastCleanseAtMs == -1);
+
+    Body.Slows.Add({FGuid::NewGuid(), Source.Victim.EntityId, 3000, 2200});
+    F.Now(1800);
+    TestTrue(TEXT("Successful slow-only dispel also records a fresh event on its beneficiary"),
+        FAccess::ApplyCleanses(*F.Driver, Body, SlowOnly, 1800) && Body.Slows.IsEmpty()
+        && Body.Cues.LastCleanseAtMs == 1800);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildFullDebuffObservationTest, "Lockdown.Rules.DemoBuildPrimitives.FullDebuffObservation",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

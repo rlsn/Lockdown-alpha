@@ -506,6 +506,7 @@ void ALDObservedEntityProxy::Apply(const FLDObservedUnitView& Unit, double Visua
         Points.Reset();
         Facts.Reset();
         ShownAt = -1;
+        Body->SetLevel(0);
         SetActorLocationAndRotation(Point.Location, FRotator(0, Point.Yaw, 0));
         bPlaced = true;
     }
@@ -529,11 +530,11 @@ void ALDObservedEntityProxy::Apply(const FLDObservedUnitView& Unit, double Visua
     Shown.CueFlags = Unit.CueFlags;
     Shown.EventCue = Unit.EventCue;
     Shown.EventCueAgePlusOneMs = Unit.EventCueAgePlusOneMs;
+    Shown.RecentCleanseAgePlusOneMs = Unit.RecentCleanseAgePlusOneMs;
     Shown.Statuses = Unit.Statuses;
     // A presentation clock that stalls keeps only a bounded queue: the oldest samples are dropped first.
     while (Points.Num() > LDObservedPresentation::HistorySamples) { Points.RemoveAt(0); Facts.RemoveAt(0); }
     // A level seen to rise on a body that stays in sight plays its level-up; a body first seen shows none.
-    if (ObservedHandle != Unit.Handle) { Body->SetLevel(0); }
     if (Unit.AuthorizedFieldMask & LDObservation::Level) { Body->SetLevel(Unit.Level); }
     ObservedHandle = Unit.Handle;
     ObservedEpoch = Unit.ObservationEpoch;
@@ -573,6 +574,12 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
             const double ReactionAge = double(Reached.RecentReactionAgePlusOneMs - 1) / 1000.0;
             Body->SetReaction(Reached.RecentReaction, Reached.RecentReactionElement,
                 float(ReactionAge + FMath::Max(0.0, AtServerSec - Points[Pose.Reached].At)), Points[Pose.Reached].At - ReactionAge);
+        }
+        if (Reached.RecentCleanseAgePlusOneMs)
+        {
+            const double CleanseAge = double(Reached.RecentCleanseAgePlusOneMs - 1) / 1000.0;
+            Body->SetBodyEvent(LDObservation::EventCleansed, float(CleanseAge + FMath::Max(0.0, AtServerSec - Points[Pose.Reached].At)),
+                Points[Pose.Reached].At - CleanseAge);
         }
         if (Reached.EventCueAgePlusOneMs)
         {

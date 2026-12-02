@@ -87,7 +87,7 @@ public:
     // projection): its slash shape and, on the third, the finisher's hit tier. 0 shows the first stage's shape.
     void SetComboStep(uint8 Step) { ComboStep = Step; }
     // The body's level as its viewer knows it (0 unknown): a rise while it is shown plays the level-up (UpdateStates).
-    void SetLevel(uint8 Level) { if (ShownLevel > 0 && Level > ShownLevel) { bLevelUp = true; } ShownLevel = Level; }
+    void SetLevel(uint8 Level);
     // The local player's own body: its strikes show at full size with the ball orange; every other body's are smaller,
     // fainter and white (LDSliceVfx::FLook).
     void SetOwnBody(bool bOwn) { bOwnBody = bOwn; }
@@ -153,10 +153,8 @@ private:
     bool GuardOn[GuardStates] = {};
     UPROPERTY() TObjectPtr<UNiagaraComponent> GuardEffects[GuardStates];
     UPROPERTY() TObjectPtr<UNiagaraComponent> DashTrail;
-    UPROPERTY() TObjectPtr<UNiagaraComponent> LevelEffect;
     uint8 ShownLevel = 0;
     bool bLevelUp = false;
-    double LevelUntil = -1;
     // Built by the constructor from the fixed part specs; never saved, so a map saved with another part list cannot
     // restore entries for subobjects that no longer exist.
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Parts;
@@ -204,6 +202,8 @@ private:
     double EventOnset = -1, EventAtServerSec = -1;
     uint8 ShownEvent = 0;
     bool bPendingEvent = false;
+    int64 LastCleanseShownMs = -1;
+    bool bPendingCleanse = false;
     uint8 Cue = 0;
     ELDObservedHitLook HitLook = ELDObservedHitLook::None;
     uint8 HitFlags = 0;

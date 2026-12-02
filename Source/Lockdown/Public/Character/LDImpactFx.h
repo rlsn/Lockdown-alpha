@@ -11,6 +11,7 @@
 
 class ULDHumanoidVisualComponent;
 class ULDCombatVfxCatalog;
+class UPrimaryAssetLabel;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UMaterialInterface;
@@ -145,6 +146,8 @@ public:
     // A generated system bound to nothing (a fall's knockout plays out after the body is gone), stopped after Seconds.
     UNiagaraComponent* PlayFree(LDSliceVfx::ESystem System, const FVector& Start, const FVector& End, const FLinearColor& Tint, float Width,
         float Seconds, const LDSliceVfx::FLook& Look);
+    // The event's editable Niagara layers all start at the same world-space point in this frame.
+    void PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At);
     // A third-party pack system at At, scaled; it plays out and frees itself. Loaded on first use: a missing pack is logged
     // once and the layer is skipped (the game runs without it). Scale follows the local effect strength.
     UNiagaraComponent* PlayPack(LDSliceVfx::EPack Pack, const FVector& At, float Scale, const FRotator& Rotation = FRotator::ZeroRotator);
@@ -295,6 +298,7 @@ private:
     void Configure(UStaticMeshComponent& Mesh, uint8 Kind);
     void PlaceLayer(FLiveLayer& Live, float Brightness);
     UPROPERTY() TObjectPtr<ULDCombatVfxCatalog> Catalog;
+    UPROPERTY() TObjectPtr<UPrimaryAssetLabel> BodyEventLabels[int32(LDSliceVfx::EBodyEvent::Count)];
     UPROPERTY() TObjectPtr<AActor> LayerHost;
     UPROPERTY() TObjectPtr<UStaticMesh> PlaneMesh;
     UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;

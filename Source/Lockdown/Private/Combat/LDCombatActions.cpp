@@ -2619,27 +2619,37 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
 
 bool ALDCombatDirector::ApplyCleanses(FLDBodyCombatState& Body, const FLDDemoAbilityValues& Values, int64 NowMs)
 {
-    bool bSlowsChanged=false;
+    const auto PriorRevision=Body.StateRevision;
+    bool bSlowsChanged=false, bCleansed=false;
     for (const auto& Effect : Values.Effects)
     {
         if (Effect.GetOp()==ELDDemoEffectOp::DispelSlow && LDTactical::DispelSlows(Body.Slows,NowMs)>0)
         {
             ++Body.StateRevision;
             bSlowsChanged=true;
+            bCleansed=true;
         }
         else if (Effect.GetOp()==ELDDemoEffectOp::Cleanse)
         {
             // A build card's cleanse, inside the approved control set: freezes (roots), slows, attack slows and the damage over
             // time on the caster (burn layers, a rot mark, build card bleeds).
+            // Cleanup may also discard already-expired records. Only a still-effective debuff counts for presentation.
+            bCleansed |= LDTactical::HasActiveRoot(Body.Roots,NowMs) || LDCombatKeywords::BurnActive(Body.Burn,NowMs)
+                || Body.StaggerBleeds.ContainsByPredicate([](const FLDBodyCombatState::FStaggerBleed& Bleed)
+                    { return Bleed.TicksLeft>0 && Bleed.RemainingP2>0; })
+                || (Body.ElementMark.Kind==ELDCombatElement::Rot && Body.ElementMark.ExpiresAtMs>NowMs);
             int32 Held=LDTactical::DispelRoots(Body.Roots)+Body.Burn.Layers.Num()+Body.StaggerBleeds.Num();
             Body.StaggerBleeds.Reset();
             Body.Burn.Layers.Reset();
             if (Body.ElementMark.Kind==ELDCombatElement::Rot) { Body.ElementMark=FLDCombatElementMark(); ++Held; }
             const int32 Slowed=LDTactical::DispelSlows(Body.Slows,NowMs)+LDTactical::DispelSlows(Body.AttackSlows,NowMs);
-            if (Held+Slowed>0) { ++Body.StateRevision; MarkViewChanged(Body.Victim.EntityId); }
-            bSlowsChanged=bSlowsChanged || Slowed>0;
+            if (Held+Slowed>0) { ++Body.StateRevision; }
+            bSlowsChanged |= Slowed>0;
+            bCleansed |= Slowed>0;
         }
     }
+    if (bCleansed && !Body.bPendingDeath) { Body.Cues.LastCleanseAtMs=NowMs; }
+    if (Body.StateRevision!=PriorRevision) { MarkViewChanged(Body.Victim.EntityId); }
     return bSlowsChanged;
 }
 
