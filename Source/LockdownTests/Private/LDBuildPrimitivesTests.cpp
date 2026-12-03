@@ -192,6 +192,7 @@ struct FLDBuildPrimitivesAccess
     { return Driver.FirstBagOnSegment(Source, From, To, 10., At, EffectId); }
     static FVector BagFace(const FLDCombatBag& Bag, const FVector& At, const FVector& Way) { return ALDCombatDirector::BagFaceNormal(Bag, At, Way); }
     static double BagGap(const FLDCombatBag& Bag, const FVector& At) { return ALDCombatDirector::BagGap2D(Bag, At); }
+    static FVector BagPoint(const FLDCombatBag& Bag, const FVector& At) { return ALDCombatDirector::BagNearest(Bag, At); }
     static bool KickBag(ALDCombatDirector& Driver, FLDCombatBag& Bag, const FVector& Foot, int64 NowMs, FString& Error)
     { return Driver.KickOwnBag(Bag, Foot, NowMs, Error); }
     static void GroundFactors(const ALDCombatDirector& Driver, const FLDBodyCombatState& Source, const FLDBodyCombatState& Target,
@@ -6076,6 +6077,316 @@ bool FLDCombatLibraryWallKickAnswersTest::RunTest(const FString& Parameters)
             bGood &= TestTrue(TEXT("ball_kick: the wall stops where it struck, hurt"), Bags.Num() == 1 && Bags[0].SlideLeftCm <= 0. && Bags[0].HpP2 < Hp);
         }
         else { bGood &= TestTrue(TEXT("bowling: the body flies on along the slide"), bOn); }
+    }
+    return bGood;
+}
+
+// The 13 wall / tape / push / element / creation cards in combination: each case states what the card text implies and checks
+// the authority does it. Cases tagged OBSERVE have no settled rule; they only record what happens.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryComboMatrixTest, "Lockdown.Rules.Combat.Library.ComboMatrix",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryComboMatrixTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    struct FCombo
+    {
+        FFixture F;
+        FLDCombatBodyRef Owner, Enemy;
+        FLDCombatSourceRef Source;
+        FLDCombatActiveTerms Terms;
+        FLDCombatHit Payload;
+        FString Error;
+    };
+    const TCHAR* Host = TEXT("craft_q_ground");
+    const auto Setup = [this, Host](FCombo& C, const TArray<const TCHAR*>& Ids, double EnemyX, double EnemyY = 0.)
+    {
+        if (!C.F.Init(*this, true)) { C.Error = TEXT("the fixture"); return false; }
+        C.Owner = C.F.AddBody();
+        C.Enemy = C.F.AddBody();
+        C.F.Place(C.Owner, 0, 0);
+        C.F.Place(C.Enemy, EnemyX, EnemyY);
+        C.Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+        TArray<FCard> Cards;
+        for (const TCHAR* Id : Ids) { Cards.Add({Id, ELDCardTargetKind::Skill, FName(Host)}); }
+        if (!InstallCards(*this, C.F, C.Owner, 6, Cards) || !ActiveTerms(*this, C.F, Host, C.Terms)
+            || !FAccess::Compile(*C.F.Driver, C.F.Body(C.Owner).AttributeProjection, C.Source, C.Terms, C.Error)
+            || !FAccess::BuildPayload(*C.F.Driver, C.F.Body(C.Owner), C.Source, C.Terms, C.F.Foot(C.Owner), C.Payload, C.Error))
+        { C.Error = TEXT("install/compile: ") + C.Error; return false; }
+        // As a release does: every carrier settles from the release's payload (QueueDerived), and the re-routing atoms
+        // (gift, unpack, gang…) sit on its ledger.
+        if (C.Payload.CastLedger.IsValid())
+        {
+            FLDCombatHit Inherited = C.Payload;
+            Inherited.CastLedger.Reset();
+            C.Payload.CastLedger->SourcePayload = MakeShared<const FLDCombatHit>(MoveTemp(Inherited));
+            for (const FLDDemoEffectDefinition& Effect : C.Terms.Values.Effects)
+            {
+                switch (Effect.GetOp())
+                {
+                case ELDDemoEffectOp::ShieldStore: case ELDDemoEffectOp::ZoneAttach: case ELDDemoEffectOp::CreationBurst:
+                case ELDDemoEffectOp::ShareYield: case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::Tab: case ELDDemoEffectOp::BlinkBack:
+                    C.Payload.CastLedger->Routes.Add(Effect);
+                    break;
+                default:
+                    break;
+                }
+            }
+        }
+        return true;
+    };
+    const auto Raise = [](FCombo& C, const FVector& Offset, int64 NowMs)
+    {
+        C.F.Now(NowMs);
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Source = C.Source;
+        Action.TargetPoint = C.F.Foot(C.Owner) + Offset;
+        bool bHandled = false;
+        return FAccess::Delivery(*C.F.Driver, C.F.Body(C.Owner), C.Terms.Values, C.Terms.Target, Action, C.Payload, NowMs, bHandled, C.Error);
+    };
+    const auto WallOf = [](FCombo& C) -> FLDCombatBag*
+    { return FAccess::Bags(*C.F.Driver).FindByPredicate([](const FLDCombatBag& Bag) { return !Bag.bStake && Bag.HalfLengthCm > 0; }); };
+    const auto Advance = [](FCombo& C, int64 From, int64 To)
+    {
+        for (int64 At = From; At <= To; At += 50)
+        {
+            C.F.Now(At);
+            // The authority step's order: mechanics (zone_attach follows its rider) before the library (slides, tapes, routes).
+            if (!FAccess::AdvanceMechanics(*C.F.Driver, At, C.Error) || !FAccess::AdvanceLibrary(*C.F.Driver, At, C.Error)) { return false; }
+        }
+        return true;
+    };
+    const auto OnEnemy = [](FCombo& C)
+    { return FAccess::PendingHits(*C.F.Driver).FilterByPredicate([&C](const FLDCombatHit& Hit) { return Hit.Target == C.Enemy; }); };
+    // Another release of the same owner (rule: own hits on own creations), struck at Centre.
+    const auto OwnHit = [](FCombo& C, const FVector& Centre, double RadiusCm, int64 NowMs)
+    {
+        FLDCombatHit Own = C.Payload;
+        Own.HitId = FGuid::NewGuid();
+        Own.EffectId = FGuid::NewGuid();
+        C.F.Now(NowMs);
+        FAccess::HitBags(*C.F.Driver, Centre, RadiusCm, Own, NowMs);
+    };
+    bool bGood = true;
+    const auto Report = [this, &bGood](const TCHAR* Name, bool bPass, const FString& Detail, bool bObserve = false)
+    {
+        UE_LOG(LogTemp, Display, TEXT("LD_COMBO_CASE %s %s %s"), bObserve ? TEXT("OBSERVE") : bPass ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
+        if (!bObserve) { bGood &= TestTrue(FString(Name) + TEXT(": ") + Detail, bPass); }
+    };
+    double PlainHalf = 0.;
+
+    // 1. 筑墙+烈焰, kicked into an enemy: the wall carries the release's fire onto whom it runs into.
+    {
+        FCombo C;
+        if (!Setup(C, {TEXT("build_wall"), TEXT("build_blaze")}, 560) || !Raise(C, FVector(300, 0, 0), 1000) || !WallOf(C))
+        { Report(TEXT("wall+blaze kicked into enemy"), false, TEXT("setup: ") + C.Error); }
+        else
+        {
+            PlainHalf = WallOf(C)->HalfLengthCm;
+            FLDCombatBag& Wall = *WallOf(C);
+            const bool bKick = FAccess::KickBag(*C.F.Driver, Wall, Wall.CentreCm - FVector(150, 0, 0), 2000, C.Error) && Advance(C, 2050, 2600);
+            const TArray<FLDCombatHit> Hits = OnEnemy(C);
+            const bool bFire = Hits.ContainsByPredicate([](const FLDCombatHit& Hit) { return Hit.BurnStacks > 0 || Hit.CardBurnStacks > 0; });
+            Report(TEXT("wall+blaze kicked into enemy"), bKick && bFire, FString::Printf(TEXT("hits=%d burning=%d %s"), Hits.Num(), bFire, *C.Error));
+        }
+    }
+    // 2. 筑墙+泼水, kicked into an enemy: it wets whom it runs into; 3. and 泼水's larger area lengthens the wall.
+    {
+        FCombo C;
+        if (!Setup(C, {TEXT("build_wall"), TEXT("build_soak")}, 560) || !Raise(C, FVector(300, 0, 0), 1000) || !WallOf(C))
+        { Report(TEXT("wall+soak kicked into enemy"), false, TEXT("setup: ") + C.Error); }
+        else
+        {
+            const double Half = WallOf(C)->HalfLengthCm;
+            Report(TEXT("wall+soak is longer (area 1.15)"), PlainHalf > 0. && Half > PlainHalf * 1.05,
+                FString::Printf(TEXT("half=%.0f plain=%.0f"), Half, PlainHalf));
+            FLDCombatBag& Wall = *WallOf(C);
+            const bool bKick = FAccess::KickBag(*C.F.Driver, Wall, Wall.CentreCm - FVector(150, 0, 0), 2000, C.Error) && Advance(C, 2050, 2600);
+            const TArray<FLDCombatHit> Hits = OnEnemy(C);
+            const bool bWet = Hits.ContainsByPredicate([](const FLDCombatHit& Hit) { return Hit.CarriesElement(ELDCombatElement::Water); });
+            Report(TEXT("wall+soak kicked into enemy"), bKick && bWet, FString::Printf(TEXT("hits=%d wet=%d %s"), Hits.Num(), bWet, *C.Error));
+        }
+    }
+    // 4. 筑墙+拿你当球踢+拆开还有: a wall worn out by its crash ends, and its end releases the effect again on the bodies around.
+    {
+        FCombo C;
+        if (!Setup(C, {TEXT("build_wall"), TEXT("build_ball_kick"), TEXT("build_unpack")}, 560) || !Raise(C, FVector(300, 0, 0), 1000) || !WallOf(C))
+        { Report(TEXT("ball_kick breaks the wall, unpack bursts"), false, TEXT("setup: ") + C.Error); }
+        else
+        {
+            FLDCombatBag& Wall = *WallOf(C);
+            Wall.HpP2 = 1;
+            const bool bKick = FAccess::KickBag(*C.F.Driver, Wall, Wall.CentreCm - FVector(150, 0, 0), 2000, C.Error) && Advance(C, 2050, 2600);
+            FAccess::PendingHits(*C.F.Driver).Reset();
+            C.F.Now(2650);
+            const bool bEnd = bKick && FAccess::AdvanceBags(*C.F.Driver, 2650, C.Error);
+            const bool bGone = !WallOf(C);
+            const bool bBurst = OnEnemy(C).ContainsByPredicate([](const FLDCombatHit& Hit) { return Hit.bDerived; });
+            Report(TEXT("ball_kick breaks the wall, unpack bursts"), bEnd && bGone && bBurst,
+                FString::Printf(TEXT("wall_gone=%d burst_on_enemy=%d %s"), bGone, bBurst, *C.Error));
+        }
+    }
+    // 5. 筑墙+重击+拿你当球踢: the owner's next push slides its wall into the enemy, who is stunned; the wall stops there.
+    {
+        FCombo C;
+        if (!Setup(C, {TEXT("build_wall"), TEXT("build_heavy"), TEXT("build_ball_kick")}, 520) || !Raise(C, FVector(300, 0, 0), 1000) || !WallOf(C))
+        { Report(TEXT("heavy slides own wall into enemy, ball_kick"), false, TEXT("setup: ") + C.Error); }
+        else
+        {
+            const FVector Raised = WallOf(C)->CentreCm;
+            FAccess::PendingHits(*C.F.Driver).Reset();
+            OwnHit(C, Raised - FVector(100, 0, 0), 150, 2000);
+            const bool bSlid = WallOf(C) && WallOf(C)->SlideLeftCm > 0;
+            const bool bRan = Advance(C, 2050, 2600);
+            const FLDCombatBag* Wall = WallOf(C);
+            const bool bStun = OnEnemy(C).ContainsByPredicate([](const FLDCombatHit& Hit) { return Hit.StunDurationMs > 0; });
+            const bool bStopped = Wall && Wall->SlideLeftCm <= 0 && FVector::Dist2D(Wall->CentreCm, Raised) < 250.;
+            Report(TEXT("heavy slides own wall into enemy, ball_kick"), bSlid && bRan && bStun && bStopped,
+                FString::Printf(TEXT("slid=%d stun=%d stopped=%d moved=%.0f %s"), bSlid, bStun, bStopped,
+                    Wall ? FVector::Dist2D(Wall->CentreCm, Raised) : -1., *C.Error));
+        }
+    }
+    // 6. 筑墙+拆迁队: the owner's next hit on its sliding wall sets it off at once.
+    {
+        FCombo C;
+        if (!Setup(C, {TEXT("build_wall"), TEXT("build_demolish")}, 1500) || !Raise(C, FVector(300, 0, 0), 1000) || !WallOf(C))
+        { Report(TEXT("demolish sets off own sliding wall"), false, TEXT("setup: ") + C.Error); }
+        else
+        {
+            FLDCombatBag& Wall = *WallOf(C);
+            const bool bKick = FAccess::KickBag(*C.F.Driver, Wall, Wall.CentreCm - FVector(150, 0, 0), 2000, C.Error) && Advance(C, 2050, 2100);
+            const bool bSliding = WallOf(C) && WallOf(C)->SlideLeftCm > 0;
+            if (WallOf(C)) { OwnHit(C, WallOf(C)->CentreCm, 100, 2120); }
+            const bool bOff = WallOf(C) && WallOf(C)->HpP2 <= 0;
+            Report(TEXT("demolish sets off own sliding wall"), bKick && bSliding && bOff,
+                FString::Printf(TEXT("sliding=%d set_off=%d %s"), bSliding, bOff, *C.Error));
+        }
+    }
+    // 7. 筑墙+送你个礼物: the wall sticks to the first body touching it and rides beside it; 8. kicking it then (OBSERVE);
+    // 9. with 拆迁队, the owner's next hit sets the riding wall off.
+    for (const bool bDemolish : {false, true})
+    {
+        FCombo C;
+        TArray<const TCHAR*> Ids = {TEXT("build_wall"), TEXT("build_gift")};
+        if (bDemolish) { Ids.Add(TEXT("build_demolish")); }
+        const TCHAR* Name = bDemolish ? TEXT("demolish sets off a gift wall riding an enemy") : TEXT("gift wall rides the enemy touching it");
+        if (!Setup(C, Ids, 900) || !Raise(C, FVector(300, 0, 0), 1000) || !WallOf(C)) { Report(Name, false, TEXT("setup: ") + C.Error); continue; }
+        const double Touch = WallOf(C)->BodyRadiusCm + C.F.Actor(C.Enemy).GetCapsuleComponent()->GetScaledCapsuleRadius();
+        const FVector Wall0 = WallOf(C)->CentreCm;
+        C.F.Place(C.Enemy, Wall0.X - C.F.Foot(C.Owner).X + Touch, 0);
+        bool bRan = Advance(C, 1100, 1300);
+        const FGuid Rider = C.Payload.CastLedger.IsValid() ? C.Payload.CastLedger->AttachTo.Victim.EntityId : FGuid();
+        C.F.Place(C.Enemy, Wall0.X - C.F.Foot(C.Owner).X + Touch + 300, 300);
+        bRan &= Advance(C, 1350, 1500);
+        const FLDCombatBag* Wall = WallOf(C);
+        const bool bRides = Rider == C.Enemy.Victim.EntityId && Wall && FAccess::BagGap(*Wall, C.F.Foot(C.Enemy)) < Touch + 5.;
+        if (!bDemolish)
+        {
+            Report(Name, bRan && bRides, FString::Printf(TEXT("attached=%d gap=%.0f %s"), Rider == C.Enemy.Victim.EntityId,
+                Wall ? FAccess::BagGap(*Wall, C.F.Foot(C.Enemy)) : -1., *C.Error));
+            if (Wall)
+            {
+                FAccess::PendingHits(*C.F.Driver).Reset();
+                FLDCombatBag& Riding = *WallOf(C);
+                const FVector Before = Riding.CentreCm;
+                FAccess::KickBag(*C.F.Driver, Riding, Riding.CentreCm - FVector(150, 0, 0), 1600, C.Error);
+                Advance(C, 1650, 2200);
+                const int32 Hits = OnEnemy(C).Num();
+                Report(TEXT("kicking a gift wall riding an enemy"), true, FString::Printf(TEXT("wall moved %.0f, still beside rider gap=%.0f, hits on rider=%d"),
+                    WallOf(C) ? FVector::Dist2D(WallOf(C)->CentreCm, Before) : -1., WallOf(C) ? FAccess::BagGap(*WallOf(C), C.F.Foot(C.Enemy)) : -1., Hits), true);
+            }
+        }
+        else
+        {
+            if (Wall) { OwnHit(C, FAccess::BagPoint(*Wall, C.F.Foot(C.Enemy)), 80, 1600); }
+            const bool bOff = WallOf(C) && WallOf(C)->HpP2 <= 0;
+            Report(Name, bRan && bRides && bOff, FString::Printf(TEXT("rides=%d set_off=%d %s"), bRides, bOff, *C.Error));
+        }
+    }
+    // 10. 筑墙+拉帮结派+重击: the owner's push slides the stake; its lines run from where it is now.
+    {
+        FCombo C;
+        if (!Setup(C, {TEXT("build_wall"), TEXT("build_gang"), TEXT("build_heavy")}, 1500, 600) || !Raise(C, FVector(300, 0, 0), 1000))
+        { Report(TEXT("pushed stake keeps its lines"), false, TEXT("setup: ") + C.Error); }
+        else
+        {
+            // The release's stake stands on its ground point (ReleaseMechanics); here a later release's stake 400 cm off the
+            // wall, which is how a stake links to a wall of an earlier release (a release's own stake and wall share a point).
+            if (const FLDDemoEffectDefinition* Line = FindEffect(C.Terms.Values, ELDDemoEffectOp::LinkLine))
+            {
+                TSharedPtr<FLDCombatCastLedger> Later = MakeShared<FLDCombatCastLedger>(*C.Payload.CastLedger);
+                FAccess::PlaceStake(*C.F.Driver, C.F.Body(C.Owner), C.Source, *Line, C.F.Foot(C.Owner) + FVector(300, 400, 0), Later, 1500, C.Error);
+            }
+            const FLDCombatBag* Stake = FAccess::Bags(*C.F.Driver).FindByPredicate([](const FLDCombatBag& Bag) { return Bag.bStake; });
+            TArray<FLDCombatLinkSegment> Before;
+            FAccess::LinkSegments(*C.F.Driver, Before);
+            UE_LOG(LogTemp, Display, TEXT("LD_COMBO_CASE OBSERVE stake links before the push: %d"), Before.Num());
+            if (!Stake) { Report(TEXT("pushed stake keeps its lines"), false, TEXT("no stake")); }
+            else
+            {
+                const FVector Placed = Stake->CentreCm;
+                OwnHit(C, Placed - FVector(0, -100, 0), 90, 2000);
+                const bool bRan = Advance(C, 2050, 2600);
+                Stake = FAccess::Bags(*C.F.Driver).FindByPredicate([](const FLDCombatBag& Bag) { return Bag.bStake; });
+                TArray<FLDCombatLinkSegment> Links;
+                FAccess::LinkSegments(*C.F.Driver, Links);
+                const bool bMoved = Stake && FVector::Dist2D(Stake->CentreCm, Placed) > 50.;
+                const bool bFollows = Stake && !Links.IsEmpty() && Links.ContainsByPredicate([Stake](const FLDCombatLinkSegment& Link)
+                { return FVector::Dist2D(Link.A, Stake->CentreCm) < 1. || FVector::Dist2D(Link.B, Stake->CentreCm) < 1.; });
+                Report(TEXT("pushed stake keeps its lines"), bRan && bMoved && bFollows,
+                    FString::Printf(TEXT("stake_moved=%.0f links=%d follow=%d %s"), Stake ? FVector::Dist2D(Stake->CentreCm, Placed) : -1., Links.Num(),
+                        bFollows, *C.Error));
+            }
+        }
+    }
+    // 11. 警戒封条+重击: an enemy crossing the tape takes the release's hit, its push included.
+    {
+        FCombo C;
+        if (!Setup(C, {TEXT("build_tape"), TEXT("build_heavy")}, 600)) { Report(TEXT("tape trip carries heavy's push"), false, TEXT("setup: ") + C.Error); }
+        else
+        {
+            FLDCombatTape& Line = FAccess::Tapes(*C.F.Driver).AddDefaulted_GetRef();
+            Line.EffectId = C.Payload.EffectId;
+            Line.SourceBody = C.Owner;
+            Line.SourceEntity = Line.CreditOwner = C.Owner.Victim.EntityId;
+            Line.Source = C.Source;
+            Line.CastLedger = C.Payload.CastLedger;
+            Line.A = C.F.Foot(C.Enemy) + FVector(-250, 300, 0);
+            Line.B = C.F.Foot(C.Enemy) + FVector(250, 300, 0);
+            Line.EndMs = 10000;
+            Line.StunMs = 400;
+            Line.SlowBp = 3000;
+            Line.SlowMs = 1500;
+            bool bRan = Advance(C, 1000, 1000);
+            C.F.Place(C.Enemy, 600, 600);
+            bRan &= Advance(C, 1100, 1100);
+            const bool bPush = OnEnemy(C).ContainsByPredicate([](const FLDCombatHit& Hit) { return Hit.KnockbackCm > 0.; });
+            const bool bStun = !C.F.Body(C.Enemy).Stuns.IsEmpty() || OnEnemy(C).ContainsByPredicate([](const FLDCombatHit& Hit) { return Hit.StunDurationMs > 0; });
+            Report(TEXT("tape trip carries heavy's push"), bRan && bPush && bStun, FString::Printf(TEXT("push=%d stun=%d %s"), bPush, bStun, *C.Error));
+        }
+    }
+    // 12. 筑墙+弹弹乐+重击: the owner's push slides its bouncy wall into another standing wall and it bounces back.
+    {
+        FCombo C;
+        if (!Setup(C, {TEXT("build_wall"), TEXT("build_bouncy"), TEXT("build_heavy")}, 1500, 900) || !Raise(C, FVector(300, 0, 0), 1000)
+            || !Raise(C, FVector(450, 0, 0), 1100) || FAccess::Bags(*C.F.Driver).Num() < 2)
+        { Report(TEXT("heavy slides bouncy wall off another wall"), false, TEXT("setup: ") + C.Error); }
+        else
+        {
+            FLDCombatBag& First = FAccess::Bags(*C.F.Driver)[0];
+            const FVector Raised = First.CentreCm;
+            OwnHit(C, Raised - FVector(100, 0, 0), 120, 2000);
+            double Reached = Raised.X;
+            bool bRan = true;
+            for (int64 At = 2050; At <= 3000 && bRan; At += 50)
+            {
+                bRan = Advance(C, At, At);
+                Reached = FMath::Max(Reached, FAccess::Bags(*C.F.Driver)[0].CentreCm.X);
+            }
+            const double End = FAccess::Bags(*C.F.Driver)[0].CentreCm.X;
+            Report(TEXT("heavy slides bouncy wall off another wall"), bRan && Reached > Raised.X + 50. && End < Reached - 30.,
+                FString::Printf(TEXT("reached=%.0f end=%.0f start=%.0f %s"), Reached, End, Raised.X, *C.Error));
+        }
     }
     return bGood;
 }

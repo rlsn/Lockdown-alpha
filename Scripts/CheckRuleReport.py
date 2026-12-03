@@ -266,6 +266,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.Combat.Library.WallGround",
         "Lockdown.Rules.Combat.Library.WallBounce",
         "Lockdown.Rules.Combat.Library.WallKickAnswers",
+        "Lockdown.Rules.Combat.Library.ComboMatrix",
         "Lockdown.Rules.Combat.Library.WallSlideSurvey",
         "Lockdown.Rules.Combat.Library.KnockedFlight",
         "Lockdown.Rules.Combat.Library.TopStatBuff",
