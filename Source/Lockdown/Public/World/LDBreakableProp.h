@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Subsystems/WorldSubsystem.h"
 #include "LDBreakableProp.generated.h"
 
 class UBoxComponent;
@@ -31,6 +32,8 @@ class LOCKDOWN_API ALDBreakableProp : public AActor
 public:
     ALDBreakableProp();
     virtual void BeginPlay() override;
+    virtual void PostRegisterAllComponents() override;
+    virtual void PostUnregisterAllComponents() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
@@ -88,4 +91,27 @@ private:
     void StartBurst();
     void UpdateDebris(double Age);
     void ClearDebris();
+};
+
+// The breakable props of one world, kept as they register, so per-step segment and point queries skip the actor iterator.
+// A world that renders also loads the break effects in the background when it begins play, so a first break never loads
+// them on the spot.
+UCLASS()
+class LOCKDOWN_API ULDBreakablePropSet : public UWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    virtual void OnWorldBeginPlay(UWorld& World) override;
+    virtual void Deinitialize() override;
+    // A prop that registers or leaves (a level streaming in or out) also changes the live sight blockers.
+    void Add(ALDBreakableProp& Prop) { Props.AddUnique(&Prop); ++SightChanges; }
+    void Remove(ALDBreakableProp& Prop) { Props.Remove(&Prop); ++SightChanges; }
+    const TArray<TWeakObjectPtr<ALDBreakableProp>>& Get() const { return Props; }
+    // Counts the times a prop started or stopped blocking sight (broken, restored), so a sight scan in progress can tell.
+    void NoteSightChange() { ++SightChanges; }
+    uint32 SightSerial() const { return SightChanges; }
+private:
+    TArray<TWeakObjectPtr<ALDBreakableProp>> Props;
+    uint32 SightChanges = 0;
+    TSharedPtr<struct FStreamableHandle> EffectLoad;
 };

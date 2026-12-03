@@ -702,6 +702,21 @@ namespace LDOpponentPolicy
     // OutAway is the unit way out (sideways from a line or cone, outward from a disc).
     LOCKDOWN_API bool WarningCovers(const FLDOpponentWarning& Warning, const FVector& FootCm, FVector* OutAway = nullptr);
 #if WITH_DEV_AUTOMATION_TESTS
+    // Decide and DecideFollowUpBuild reuse EffectiveActive, BuildCardGain and SwapHostGain results within the one call, keyed by
+    // every build input each reads. While alive this turns the reuse off on the calling thread (the parity tests' reference).
+    struct LOCKDOWN_API FScopedScoreMemoOff
+    {
+        FScopedScoreMemoOff();
+        ~FScopedScoreMemoOff();
+        FScopedScoreMemoOff(const FScopedScoreMemoOff&) = delete;
+        FScopedScoreMemoOff& operator=(const FScopedScoreMemoOff&) = delete;
+    private:
+        bool bWasDisabled = false;
+    };
+    // The results reused so far on the calling thread.
+    LOCKDOWN_API uint64 ScoreMemoHits();
+#endif
+#if WITH_DEV_AUTOMATION_TESTS
     // DEV build evaluation (docs/systems/BUILD_EVALUATION.md): the production engagement of one visible unit exactly as
     // Decide engages it (activation order §6.3, dash chase, then the basic attack, with the same failure memory). A fixed
     // evaluation strategy chooses only whom to engage; how to fight stays this policy's. None when the frame cannot

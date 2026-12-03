@@ -35,12 +35,20 @@ namespace LDOpponentFrame
     LOCKDOWN_API void ReadRecoveryOrbs(const FLDWorldView& View, FName Surface, TArray<FLDOpponentPOI>& InOut);
     // Spec §13: the public ground states in sight; those whose owner seat is not OwnSeat are an enemy's.
     LOCKDOWN_API void ReadGrounds(const FLDWorldView& View, uint8 OwnSeat, TArray<FLDOpponentGround>& Out);
+    // The own projected attributes of an earlier read with exactly its projection inputs (LDAttributeProjection::Project is
+    // pure over them and the catalog), so a decision whose build did not change reuses them.
+    struct FOwnProjectionCache
+    {
+        const FLDDemoContentSnapshot* Catalog = nullptr;
+        TOptional<FLDAttributeBuildValues> Values;
+        FLDProjectedAttributes Final;
+    };
     // Own actives, blueprints, stat points, the current active offer and queued opportunities, and (#198 B) the owned
     // components (with their placement) and opening base pick; derived attributes come from the shared pure projection over
     // the allocated points and installed components.
     // CardGrowth is the grow cards' match growth the own Combat view publishes (Y19-Y21), part of the derived attributes.
     LOCKDOWN_API bool ReadOwnBuild(const FLDProgressionView& Progression, const TArray<FLDDemoStatBonus>& CardGrowth,
-        const FLDDemoContentSnapshot& Catalog, FLDOpponentSelf& Out, FString& Error);
+        const FLDDemoContentSnapshot& Catalog, FLDOpponentSelf& Out, FString& Error, FOwnProjectionCache* Cache = nullptr);
     // Own resources, basic readiness, Root, the build safe window and active-source readiness exactly as Combat reports them.
     LOCKDOWN_API bool ReadOwnCombat(const FLDCombatOwnerView& Combat, int64 NowMs, FLDOpponentSelf& Out, FString& Error);
     LOCKDOWN_API ELDOpponentOrderStatus OrderStatus(ELDOrderStatus Status);

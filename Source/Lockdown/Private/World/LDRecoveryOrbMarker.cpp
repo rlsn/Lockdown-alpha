@@ -10,10 +10,14 @@ ALDRecoveryOrbMarker::ALDRecoveryOrbMarker()
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Presentation")));
 }
 
+FSoftObjectPath ALDRecoveryOrbMarker::PresentationPath()
+{
+    return FSoftObjectPath(TEXT("/Game/Lockdown/Art/Pickups/BP_HealthPack.BP_HealthPack_C"));
+}
+
 TSubclassOf<ALDRecoveryOrbMarker> ALDRecoveryOrbMarker::PresentationClass()
 {
-    const TSoftClassPtr<ALDRecoveryOrbMarker> Class(
-        FSoftObjectPath(TEXT("/Game/Lockdown/Art/Pickups/BP_HealthPack.BP_HealthPack_C")));
+    const TSoftClassPtr<ALDRecoveryOrbMarker> Class(PresentationPath());
     return Class.LoadSynchronous();
 }
 

@@ -126,6 +126,14 @@ public:
     // A zero deadline runs the whole scan. A yielded scan retains its exact source and next column.
     bool ContinueCoverage(FCoverageScan& Scan, double DeadlineSeconds = 0.) const;
     void Coverage(const FVector& SourceFootCm, TArray<uint8>& OutBits) const;
+    // Samples coverage columns no scan has reached yet, in index order, until DeadlineSeconds; their answers are those a
+    // scan would sample on reaching them.
+    void PrefillCoverage(double DeadlineSeconds) const;
+    bool CoveragePrefilled() const { return PrefillCursor >= CoverageGround.Num(); }
+    // The live sight blockers' change count (ULDBreakablePropSet::SightSerial): a scan in progress that sees it change
+    // starts over, so it never mixes shadows from before and after a prop broke.
+    uint32 BlockerSerial() const { return SightBlockers; }
+    void SetBlockerSerial(uint32 Serial) { SightBlockers = Serial; }
     // #198 session D: marks every coverage cell whose centre lies within the disk (a spectator's arena permission).
     void AddDisk(const FVector& CentreCm, double DiskRadiusCm, TArray<uint8>& InOutBits) const;
 private:
@@ -155,6 +163,8 @@ private:
     };
     mutable TArray<TArray<FGroundSample>> CoverageGround;
     mutable TBitArray<> CachedCoverageColumns;
+    mutable int32 PrefillCursor = 0;
+    uint32 SightBlockers = 0;
     // Standing bodies ask for the same foot every authority step; the support under a foot is fixed for one Build.
     mutable TMap<FVector, FGroundSample> FootGround;
     FBox2D CoverageWorldBounds{ForceInit};
@@ -189,6 +199,17 @@ private:
     mutable FIntPoint NativeScopeCell;
     mutable FCollisionQueryParams LocalTerrainQuery,LocalPropQuery;
     mutable TMap<TPair<FObjectKey,FObjectKey>,FCollisionQueryParams> NativeTerrainQueries;
+    // Scopes of other source cells, most recent last: observers in different places switch back to theirs instead of
+    // rebuilding them. A scope depends only on its cell and this Build's excluded parts.
+    struct FNativeScope
+    {
+        FIntPoint Cell;
+        FCollisionQueryParams Terrain, Prop;
+        TArray<TWeakObjectPtr<UPrimitiveComponent>> TerrainExcluded;
+        TMap<TPair<FObjectKey,FObjectKey>,FCollisionQueryParams> TerrainQueries, PropQueries;
+    };
+    static constexpr int32 KeptNativeScopes = 8;
+    mutable TArray<FNativeScope> NativeScopes;
     FLDVisionSupport SupportSurfaces;
     mutable FQueryDiagnostics Diagnostics;
 };
@@ -203,16 +224,29 @@ public:
     // Movement rescans one sample may run across all observers: a push that moves every body at once (the typhoon) spreads
     // its rescans over the next samples instead of one frame. First samples and new worlds are never deferred.
     static constexpr int32 MovingRescansPerSample = 2;
-    // Returns whether coverage was recomputed. Non-published/non-relay samples get a codec-valid zero bitmap. A due movement
+    // Returns whether new coverage was completed. Non-published/non-relay samples get a codec-valid zero bitmap. A due movement
     // rescan spends one of MoveBudget (when given); with none left it keeps the previous bits until a later sample.
+    // A first sample, a reset or a new world has no bits to keep and scans to the end at once. With bSliced a movement
+    // rescan only starts here: it keeps the previous bits while Advance runs it within the frame's shared budget.
     bool Sample(const FLDSightGeometry& Sight, const FVector& Foot, double NowSeconds, bool bPublish, bool bHasRelay, TArray<uint8>& OutBits,
-        int32* MoveBudget = nullptr);
+        int32* MoveBudget = nullptr, bool bSliced = false);
+    // Continues an unfinished scan until DeadlineSeconds (at least one slice); true when it completed now.
+    bool Advance(const FLDSightGeometry& Sight, double NowSeconds, double DeadlineSeconds);
+    bool IsScanning() const { return bScanning; }
     void Reset() { *this = FLDObserverCoverage(); }
 private:
+    // Starts a scan from Foot; false when it completed at once (a foot outside the map: no coverage).
+    bool Begin(const FLDSightGeometry& Sight, const FVector& Foot, double NowSeconds);
+    void Complete(const FLDSightGeometry& Sight, double NowSeconds);
     FLDWorldRevision World;
     FVector SourceFeet = FVector::ZeroVector;
     double NextMoveRefreshAt = 0;
     TArray<uint8> Bits;
+    FLDSightGeometry::FCoverageScan Pending;
+    FVector PendingFeet = FVector::ZeroVector;
+    FLDWorldRevision PendingWorld;
+    uint32 PendingBlockers = 0;
+    bool bScanning = false;
 };
 
 // How one observer may see one skill-effect projection: the permissions its source's group gives bodies (#198 R15).
@@ -350,6 +384,14 @@ public:
     static constexpr int64 SamplePeriodMs = 50;
     // Movement coverage rescans left in the current sample (FLDObserverCoverage::MovingRescansPerSample at its start).
     int32 CoverageMoveBudget = 0;
+    // Movement rescans of all observers share this much time a frame, taken in turn from the observer after the last one
+    // served; an unfinished rescan keeps the previous bits and goes on the next frame (the client draws its own fog meanwhile).
+    static constexpr double CoverageScanBudgetSeconds = .002;
+    // A rest samples the field's coverage columns ahead within this much time a frame.
+    static constexpr double CoveragePrefillBudgetSeconds = .001;
+    int32 CoverageScanCursor = 0;
+    // -LDCoverageWire: measure what the coverage bitmap costs on the wire (PERF-13 decision data); off otherwise.
+    bool bMeasureCoverageWire = false;
     static constexpr int64 PublishPeriodMs = 50;
 private:
     // Combat rule tests give an isolated world the registered sight of the approved geometry.
@@ -368,6 +410,10 @@ private:
         TMap<FGuid, FSeen> LastSeen;
         uint8 EmptyCampSegment = MAX_uint8;
         TSet<FName> WitnessedEmptyCamps;
+        // PERF-13 measurement only: the coverage bytes each sent frame carried, and what the change against the
+        // previously sent bitmap would have taken instead.
+        TArray<uint8> LastSentBits;
+        uint64 CoverageSends = 0, CoverageUnchanged = 0, CoverageFullBytes = 0, CoverageDeltaBytes = 0;
     };
     ALDGameMode* AuthorityMode() const;
     FObserver* FindObserver(const ALDPlayerController& Caller);
@@ -384,6 +430,8 @@ private:
     bool SampleObserver(FObserver& Observer, const TArray<FLDObservedTarget>& Targets,
         const TArray<FLDObservedProjectileFact>& Flights, const TArray<FLDObservedGroundFact>& Grounds, bool bPublish, FString& Error);
     static FVector FootOf(const ALDCharacter& Body);
+    void NoteCoverageWire(FObserver& Observer);
+    void ReportCoverageWire(const FObserver& Observer) const;
     TArray<FObserver> Observers;
     FLDMatchContext ActiveMatch;
     FLDSightGeometry Sight;

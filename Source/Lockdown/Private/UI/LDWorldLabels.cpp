@@ -24,7 +24,6 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
-#include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateRenderer.h"
@@ -435,7 +434,6 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     const FSlateFontInfo TinyBoldFont=WorldLabelFont(TEXT("Bold"),LDHUDStyle::TypeTiny,TextScale,1);
     const float BadgeSide=FMath::RoundToFloat(WorldBadgeSide*TextScale),BadgeRim=BadgeSide+3.f;
     const float ContenderNameMax=FMath::RoundToFloat(140.f*TextScale);
-    const TSharedRef<FSlateFontMeasure> FontMeasure=Renderer->GetFontMeasureService();
     const FSlateBrush* White=FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
     const FLDDemoContentDefinitions* Content=DisplayContent?&DisplayContent->Get():nullptr;
     // 补刀: for a holder of the strength first tier (the own tiers only), a camp member's bar turns gold below the share of
@@ -551,7 +549,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     };
     auto Line=[&](const FString& Text,const FSlateFontInfo& Font,const FLinearColor& Ink,float CentreX,float& Bottom)
     {
-        const FVector2f Extent=FontMeasure->Measure(Text,Font);const FVector2f At(RowLeft(CentreX,Extent.X),Bottom-Extent.Y);
+        const FVector2f Extent=LDRingPaint::MeasureKept(Text,Font);const FVector2f At(RowLeft(CentreX,Extent.X),Bottom-Extent.Y);
         FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Extent,FSlateLayoutTransform(At)),Text,Font,ESlateDrawEffect::None,Ink);
         Bottom=At.Y;
     };
@@ -691,7 +689,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         LDUIPaint::Polygon(E,Base+2,G,Hex(LevelRadius),LDUIPaint::FFill::Solid(Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Raised));
         LDUIPaint::Polygon(E,Base+3,G,Hex(LevelRadius-3.f),LDUIPaint::FFill::Solid(WorldLevelBadgeFill));
         const FString Figure=Level>0?FString::FromInt(Level):FString(TEXT("?"));
-        const FVector2f Extent=FontMeasure->Measure(Figure,LevelFigureFont);
+        const FVector2f Extent=LDRingPaint::MeasureKept(Figure,LevelFigureFont);
         FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Extent,FSlateLayoutTransform(FVector2f(Centre)-Extent*.5f)),Figure,LevelFigureFont,
             ESlateDrawEffect::None,FLinearColor::White);
         return float(Centre.X)-HalfW;
@@ -773,7 +771,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     const FVector2f CPos(ElemRight-WorldElemDiscSide*.5f,ElemCy);
                     Disc(2,CPos,WorldElemDiscSide+2.f,WorldOuterRim);
                     Disc(3,CPos,WorldElemDiscSide,OwnElems[EI].Value);
-                    const FVector2f GE=FontMeasure->Measure(OwnElems[EI].Key,TinyBoldFont);
+                    const FVector2f GE=LDRingPaint::MeasureKept(OwnElems[EI].Key,TinyBoldFont);
                     FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(GE,FSlateLayoutTransform(CPos-GE*.5f)),OwnElems[EI].Key,TinyBoldFont,ESlateDrawEffect::None,WorldOuterRim);
                     ElemRight-=WorldElemDiscSide+WorldElemDiscGap;
                 }
@@ -785,7 +783,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 Box(2,FVector2f(BarLeft-1.f,CCTop-1.f),FVector2f(ContenderBarWidth+2.f,WorldCCBarHeight+2.f),WorldOuterRim);
                 Box(3,FVector2f(BarLeft,CCTop),FVector2f(ContenderBarWidth*BestCCFrac,WorldCCBarHeight),WorldCCBarFill);
                 float CCNameBottom=CCTop-1.f;
-                const FVector2f CCE=FontMeasure->Measure(BestCCName,TinyBoldFont);
+                const FVector2f CCE=LDRingPaint::MeasureKept(BestCCName,TinyBoldFont);
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(CCE,FSlateLayoutTransform(FVector2f(BarLeft,CCNameBottom-CCE.Y))),BestCCName,TinyBoldFont,ESlateDrawEffect::None,WorldCCBarFill);
                 ReachTop=CCNameBottom-CCE.Y;
             }
@@ -806,13 +804,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     {FSlateDrawElement::MakeBox(E,Base+3,G.ToPaintGeometry(FVector2f(Side,Side),FSlateLayoutTransform(At)),Picture,ESlateDrawEffect::None,FLinearColor::White);}
                     else
                     {
-                        const FVector2f GlyphExtent=FontMeasure->Measure(Mark.Glyph,LevelFont);
+                        const FVector2f GlyphExtent=LDRingPaint::MeasureKept(Mark.Glyph,LevelFont);
                         const FVector2f GlyphAt(At.X+Side*.5f-GlyphExtent.X*.5f,At.Y+Side*.5f-GlyphExtent.Y*.5f);
                         FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(GlyphExtent,FSlateLayoutTransform(GlyphAt)),Mark.Glyph,LevelFont,ESlateDrawEffect::None,Edge);
                     }
                     if(Mark.Stacks>1)
                     {
-                        const FString StackText=FString::FromInt(Mark.Stacks);const FVector2f StackExtent=FontMeasure->Measure(StackText,TinyBoldFont);
+                        const FString StackText=FString::FromInt(Mark.Stacks);const FVector2f StackExtent=LDRingPaint::MeasureKept(StackText,TinyBoldFont);
                         const FVector2f StackAt(At.X+Side-StackExtent.X+1.f,At.Y+Side-StackExtent.Y+1.f);
                         FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(StackExtent,FSlateLayoutTransform(StackAt)),StackText,TinyBoldFont,ESlateDrawEffect::None,FLinearColor::White);
                     }
@@ -827,7 +825,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             }
             else if(!OwnNotice.IsEmpty())
             {
-                const float NoticeHalf=FontMeasure->Measure(OwnNotice,StatusFont).X*.5f;
+                const float NoticeHalf=LDRingPaint::MeasureKept(OwnNotice,StatusFont).X*.5f;
                 float NoticeBottom=ReachTop-WorldRowGap;
                 Line(OwnNotice,StatusFont,LDHUDStyle::TextSecondary,OwnX,NoticeBottom);
                 ReachTop=NoticeBottom;ReachLeft=FMath::Min(ReachLeft,OwnX-NoticeHalf);ReachRight=FMath::Max(ReachRight,OwnX+NoticeHalf);
@@ -840,7 +838,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         const float OwnX=float(OwnScreen.X)*ToLocalX,OwnBottom=float(OwnScreen.Y)*ToLocalY;
         if(!Culled(OwnX,OwnBottom))
         {
-            const float NoticeHalf=FontMeasure->Measure(OwnNotice,StatusFont).X*.5f;
+            const float NoticeHalf=LDRingPaint::MeasureKept(OwnNotice,StatusFont).X*.5f;
             float NoticeTop=OwnBottom;
             Line(OwnNotice,StatusFont,LDHUDStyle::TextSecondary,OwnX,NoticeTop);
             Placed.Add(FSlateRect(OwnX-NoticeHalf,NoticeTop,OwnX+NoticeHalf,OwnBottom));
@@ -925,7 +923,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             FPending Entry;Entry.Label.Name=Name;Entry.bPublicService=true;
             Entry.CentreX=float(Screen.X)*ToLocalX;Entry.Bottom=float(Screen.Y)*ToLocalY;
             if(Culled(Entry.CentreX,Entry.Bottom)){return;}
-            const FVector2f Extent=FontMeasure->Measure(Name,CampFont);
+            const FVector2f Extent=LDRingPaint::MeasureKept(Name,CampFont);
             Entry.TextWidth=Extent.X;Entry.Height=Extent.Y;
             Pending.Add(MoveTemp(Entry));
         };
@@ -986,10 +984,10 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const bool bBossLabel=Entry.Label.CampTier==int8(ELDDemoCampTier::Boss)||Entry.Label.CreatureId==uint8(ELDDemoMonsterId::MonsterDean);
             if(!bContender&&!Entry.bFocused&&!bBossLabel&&!Unit.bPeddler){Entry.Label.Name.Reset();}
             // A contender's name stays within its bar block: a longer one ends in "…".
-            if(bContender&&FontMeasure->Measure(Entry.Label.Name,ContenderFont).X>ContenderNameMax)
+            if(bContender&&LDRingPaint::MeasureKept(Entry.Label.Name,ContenderFont).X>ContenderNameMax)
             {
                 FString& Name=Entry.Label.Name;
-                while(Name.Len()>1&&FontMeasure->Measure(Name+TEXT("…"),ContenderFont).X>ContenderNameMax)
+                while(Name.Len()>1&&LDRingPaint::MeasureKept(Name+TEXT("…"),ContenderFont).X>ContenderNameMax)
                 {
                     // One whole character at a time: a surrogate pair leaves together.
                     Name.LeftChopInline(1);
@@ -1037,12 +1035,12 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 Entry.Below=bBadge?FMath::Max(0.f,LevelRadius-TotalInnerH*.5f-1.5f):0.f;
                 Entry.LeftReach=BarRimW*.5f+(bBadge?WorldBadgeGap+BadgeRim:0.f);
                 Entry.RightReach=BarRimW*.5f;
-                if(!Entry.Pickpocket.IsEmpty()){Entry.RightReach+=FontMeasure->Measure(Entry.Pickpocket,TinyBoldFont).X+12.f;}
+                if(!Entry.Pickpocket.IsEmpty()){Entry.RightReach+=LDRingPaint::MeasureKept(Entry.Pickpocket,TinyBoldFont).X+12.f;}
             }
             float Lines=0.f;
             if(!Label.Name.IsEmpty())
             {
-                const FVector2f Name=FontMeasure->Measure(Label.Name,Label.bContender?ContenderFont:CampFont);
+                const FVector2f Name=LDRingPaint::MeasureKept(Label.Name,Label.bContender?ContenderFont:CampFont);
                 Entry.TextWidth=FMath::Max(Entry.TextWidth,Name.X);Lines+=Name.Y;
             }
             if(!Label.StatusParts.IsEmpty())
@@ -1132,7 +1130,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 (bBoss||Label.CampTier>=0)?&TierAccent:bTargetFrame?&TargetFrame:nullptr,Entry.bEmpowerReady);
             if(!Entry.Pickpocket.IsEmpty())
             {
-                const FVector2f PE=FontMeasure->Measure(Entry.Pickpocket,TinyBoldFont);
+                const FVector2f PE=LDRingPaint::MeasureKept(Entry.Pickpocket,TinyBoldFont);
                 const FVector2f At(BarLeft+Dim.X+8.f,BarTop+TotalInnerH*.5f-PE.Y*.5f);
                 Box(1,At-FVector2f(3.f,1.f),PE+FVector2f(6.f,2.f),WorldOuterRim);
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(PE,FSlateLayoutTransform(At)),Entry.Pickpocket,TinyBoldFont,
@@ -1155,7 +1153,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     const FVector2f CPos(ElemRight-WorldElemDiscSide*.5f,ElemCy);
                     Disc(2,CPos,WorldElemDiscSide+2.f,WorldOuterRim);
                     Disc(3,CPos,WorldElemDiscSide,Entry.ElemDiscs[EI].Value);
-                    const FVector2f GE=FontMeasure->Measure(Entry.ElemDiscs[EI].Key,TinyBoldFont);
+                    const FVector2f GE=LDRingPaint::MeasureKept(Entry.ElemDiscs[EI].Key,TinyBoldFont);
                     FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(GE,FSlateLayoutTransform(CPos-GE*.5f)),
                         Entry.ElemDiscs[EI].Key,TinyBoldFont,ESlateDrawEffect::None,WorldOuterRim);
                     ElemRight-=WorldElemDiscSide+WorldElemDiscGap;
@@ -1167,7 +1165,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const float CCTop=UpperY-WorldCCBarHeight-1.f;
                 Box(2,FVector2f(BarLeft-1.f,CCTop-1.f),FVector2f(Dim.X+2.f,WorldCCBarHeight+2.f),WorldOuterRim);
                 Box(3,FVector2f(BarLeft,CCTop),FVector2f(Dim.X*Entry.CCFrac,WorldCCBarHeight),WorldCCBarFill);
-                const FVector2f CCE=FontMeasure->Measure(Entry.CCName,TinyBoldFont);
+                const FVector2f CCE=LDRingPaint::MeasureKept(Entry.CCName,TinyBoldFont);
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(CCE,FSlateLayoutTransform(FVector2f(BarLeft,CCTop-CCE.Y-1.f))),
                     Entry.CCName,TinyBoldFont,ESlateDrawEffect::None,WorldCCBarFill);
                 UpperY=CCTop-CCE.Y-2.f;
@@ -1217,13 +1215,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 {FSlateDrawElement::MakeBox(E,Base+3,G.ToPaintGeometry(FVector2f(Side,Side),FSlateLayoutTransform(At)),Picture,ESlateDrawEffect::None,FLinearColor::White);}
                 else
                 {
-                    const FVector2f GlyphExtent=FontMeasure->Measure(Part.Glyph,StatusFont);
+                    const FVector2f GlyphExtent=LDRingPaint::MeasureKept(Part.Glyph,StatusFont);
                     const FVector2f GlyphAt(At.X+Side*.5f-GlyphExtent.X*.5f,At.Y+Side*.5f-GlyphExtent.Y*.5f);
                     FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(GlyphExtent,FSlateLayoutTransform(GlyphAt)),Part.Glyph,StatusFont,ESlateDrawEffect::None,WorldStatusInk(Part.StatusId));
                 }
                 if(Part.Stacks>1)
                 {
-                    const FString StackText=FString::FromInt(Part.Stacks);const FVector2f StackExtent=FontMeasure->Measure(StackText,TinyBoldFont);
+                    const FString StackText=FString::FromInt(Part.Stacks);const FVector2f StackExtent=LDRingPaint::MeasureKept(StackText,TinyBoldFont);
                     const FVector2f StackAt(At.X+Side-StackExtent.X+1.f,At.Y+Side-StackExtent.Y+1.f);
                     FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(StackExtent,FSlateLayoutTransform(StackAt)),StackText,TinyBoldFont,ESlateDrawEffect::None,FLinearColor::White);
                 }
@@ -1268,7 +1266,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     ESlateDrawEffect::None,LDBroadcast::Orange,true,4.f);
                 const FString Far=FString::Printf(TEXT("%.0f m"),FVector::Dist2D(OwnAt,SiteCm)/100.);
                 const FString Seconds=LeftMs>0?FString::Printf(TEXT("%lld"),(LeftMs+999)/1000):FString();
-                const FVector2f FarExt=FontMeasure->Measure(Far,FigureFont),SecExt=FontMeasure->Measure(Seconds,FigureFont),GlyphExt=FontMeasure->Measure(Glyph,GlyphFont);
+                const FVector2f FarExt=LDRingPaint::MeasureKept(Far,FigureFont),SecExt=LDRingPaint::MeasureKept(Seconds,FigureFont),GlyphExt=LDRingPaint::MeasureKept(Glyph,GlyphFont);
                 const float Side=FMath::RoundToFloat(32.f*TextScale);
                 const float W=Side+10.f+(Seconds.IsEmpty()?0.f:SecExt.X+12.f)+FarExt.X+12.f;
                 // The chip sits inward of the arrow.
@@ -1303,7 +1301,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const float X=float(Screen.X)*ToLocalX,Y=float(Screen.Y)*ToLocalY;
                 if(Culled(X,Y)){return;}
                 const FString Seconds=LeftMs>0?FString::Printf(TEXT("%lld"),(LeftMs+999)/1000):FString();
-                const FVector2f NameExt=FontMeasure->Measure(Name,NameFont),GlyphExt=FontMeasure->Measure(Glyph,GlyphFont),SecondsExt=FontMeasure->Measure(Seconds,FigureFont);
+                const FVector2f NameExt=LDRingPaint::MeasureKept(Name,NameFont),GlyphExt=LDRingPaint::MeasureKept(Glyph,GlyphFont),SecondsExt=LDRingPaint::MeasureKept(Seconds,FigureFont);
                 const float W=Side+10.f+NameExt.X+(Seconds.IsEmpty()?0.f:12.f+SecondsExt.X)+12.f;
                 const FVector2f At(FMath::RoundToFloat(X-W*.5f),FMath::RoundToFloat(Y-Side));
                 // 画地: the own zone counts on this circle, so its plate is ruled in the own seat ink.
@@ -1414,7 +1412,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                         FSlateDrawElement::MakeLines(E,Base+4,G.ToPaintGeometry(),{FVector2f(Spot+FVector2D(-Radius*.6,Radius*.6)),FVector2f(Spot+FVector2D(Radius*.6,-Radius*.6))},
                             ESlateDrawEffect::None,LDBroadcast::LiveRed,true,3.f);
                         const FString Seconds=FString::Printf(TEXT("%lld"),FMath::Max<int64>(0,(Emblem.ExpireAtMs-NowMs+999)/1000));
-                        const FVector2f Ext=FontMeasure->Measure(Seconds,FigureFont);
+                        const FVector2f Ext=LDRingPaint::MeasureKept(Seconds,FigureFont);
                         FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Ext,FSlateLayoutTransform(FVector2f(float(Spot.X)+Radius+6.f,float(Spot.Y)-Ext.Y*.5f))),Seconds,FigureFont,
                             ESlateDrawEffect::None,LDBroadcast::Gold);
                     }

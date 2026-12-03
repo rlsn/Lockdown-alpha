@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AI/LDOpponentFrame.h"
+#include "AI/LDOpponentController.h"
 #include "AI/LDOpponentRequests.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDSkillCraft.h"
@@ -1261,6 +1262,24 @@ bool RunProjections(FAutomationTestBase& Test)
             == Expected.Value->Final.AttackSpeed.Numerator * Self.Attributes.AttackSpeed.Denominator
         && Self.BuildRevision == 9 && Self.Level == 3 && Self.UnspentPoints == 4
         && Self.Actives.Num() == 1 && Self.Actives[0].Slot == 0 && Self.StatPoints.Num() == C.Get().Stats.Num());
+    {
+        // A read reuses the projection of the previous one only while every projection input is unchanged.
+        LDOpponentFrame::FOwnProjectionCache Cache;
+        FLDOpponentSelf First, Again, Grown, Fed;
+        auto More = Progression;
+        for (auto& Row : More.StatPoints) { if (Row.StatId == TEXT("stat_strength")) { Row.Points = 3; } }
+        const auto Stronger = LDAttributeProjection::Project(FLDAttributeBuildValues(3, {FLDStatPointsValue(TEXT("stat_strength"), 3)}), C);
+        FLDDemoStatBonus Health;
+        Health.Stat = ELDDemoBonusStat::MaxHPFlat;
+        Health.Amount = 5000;
+        bGood &= Test.TestTrue(TEXT("A repeated read reuses its projection and a changed build projects again: ") + Error,
+            Stronger.IsSuccess() && LDOpponentFrame::ReadOwnBuild(Progression, {}, C, First, Error, &Cache)
+            && LDOpponentFrame::ReadOwnBuild(Progression, {}, C, Again, Error, &Cache)
+            && Again.Attributes.ADP2 == First.Attributes.ADP2 && Again.Attributes.MaxHPP2 == First.Attributes.MaxHPP2
+            && LDOpponentFrame::ReadOwnBuild(More, {}, C, Grown, Error, &Cache) && Grown.Attributes.ADP2 == Stronger.Value->Final.ADP2
+            && Grown.Attributes.ADP2 != First.Attributes.ADP2
+            && LDOpponentFrame::ReadOwnBuild(More, {Health}, C, Fed, Error, &Cache) && Fed.Attributes.MaxHPP2 > Grown.Attributes.MaxHPP2);
+    }
     auto Unpublished = Progression;
     Unpublished.bValid = false;
     bGood &= Test.TestFalse(TEXT("An unpublished progression view is refused"), LDOpponentFrame::ReadOwnBuild(Unpublished, TArray<FLDDemoStatBonus>(), C, Self, Error));
@@ -4242,6 +4261,259 @@ bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
         && Command.Kind == ELDBuildCommandKind::SetNonAttack && Command.Slot == 0 && Command.bNonAttack);
     Toggle.Slot = 1;
     bGood &= TestFalse(TEXT("A slot the view does not hold is refused"), LDOpponentRequests::BuildCommand(Toggle, Progression, C, 13, Command, Error));
+    // A combo_cast body card names the learned skill it releases (LDProgression::CardTargetReason), so its pick carries it.
+    const FLDDemoCardDefinition* Combo = Content.Cards.FindByPredicate([](const FLDDemoCardDefinition& Row) { return LDSkillCraft::PicksSkill(Row); });
+    if (!TestNotNull(TEXT("The catalog holds a body card that releases a skill"), Combo)) { return false; }
+    FLDOpponentSelf Caster = Idle;
+    FLDCardTarget ComboTarget;
+    bGood &= TestTrue(TEXT("Its place is the body, naming the learned skill"), LDOpponentPolicy::CardTarget(Caster, C, Combo->Id, ComboTarget)
+        && ComboTarget.Kind == ELDCardTargetKind::Body && ComboTarget.Active == FName(*QUnit));
+    Progression.bHasCardOffer = true;
+    Progression.CardOffer.OfferId = FGuid(0xC0, 0, 0, 1);
+    Progression.CardOffer.OfferRevision = 1;
+    Progression.CardOffer.Options = {FName(*Combo->Id)};
+    FLDOpponentBuildIntent Pick;
+    Pick.Kind = ELDOpponentBuildKind::PickCard;
+    Pick.OfferId = Progression.CardOffer.OfferId;
+    Pick.OfferRevision = 1;
+    Pick.Option = Combo->Id;
+    Pick.CardTarget = ComboTarget.Kind;
+    Pick.TargetId = ComboTarget.Active.ToString();
+    FName SentSkill;
+    bGood &= TestTrue(TEXT("The pick of a combo_cast card carries its body place and named skill: ") + Error,
+        LDOpponentRequests::BuildCommand(Pick, Progression, C, 14, Command, Error) && Command.Kind == ELDBuildCommandKind::PickCard
+        && Command.CardTarget == ELDCardTargetKind::Body && Command.bInstallIfPossible
+        && Command.TargetDefinition.Decode(SentSkill) && SentSkill == FName(*QUnit));
+    Pick.TargetId.Reset();
+    bGood &= TestFalse(TEXT("without the skill it names it is refused"), LDOpponentRequests::BuildCommand(Pick, Progression, C, 15, Command, Error));
+    return bGood;
+}
+
+namespace LDOpponentScoreMemoTests
+{
+namespace
+{
+FString Exact(const FVector& V) { return FString::Printf(TEXT("(%.17g,%.17g,%.17g)"), V.X, V.Y, V.Z); }
+
+FString DescribeKey(const FLDOpponentRetryKey& Key)
+{
+    return FString::Printf(TEXT("%d/%s/%s/%d"), int32(Key.Category), *Key.POI.ToString(), *Key.Target.ToString(), int32(Key.Slot));
+}
+
+FString Describe(const FLDOpponentDecision& D)
+{
+    FString Out = FString::Printf(TEXT("mode=%d reason=%d body=%d/%s/%s/%u/%d/%d/%s/%s/%s/%s build=%d/%s/%llu/%s/%d/%d/%d/%d/%s/%d/%s"),
+        int32(D.Mode), int32(D.Reason), int32(D.Body.Kind), *D.Body.POI.ToString(), *D.Body.Handle.ToString(), D.Body.Epoch,
+        int32(D.Body.Source), int32(D.Body.TargetMode), *Exact(D.Body.Direction), *Exact(D.Body.Point), *D.Body.Surface.ToString(),
+        *DescribeKey(D.Body.Key), int32(D.Build.Kind), *D.Build.OfferId.ToString(), D.Build.OfferRevision, *D.Build.Option,
+        int32(D.Build.Slot), int32(D.Build.bNonAttack), int32(D.Build.CardSerial), int32(D.Build.CardTarget), *D.Build.TargetId,
+        int32(D.Build.Element), *DescribeKey(D.Build.Key));
+    for (const uint8 Count : D.Build.PointCounts) { Out += FString::Printf(TEXT(" p%d"), int32(Count)); }
+    for (const uint16 Serial : D.Build.Serials) { Out += FString::Printf(TEXT(" s%d"), int32(Serial)); }
+    return Out;
+}
+
+FString Describe(const FLDOpponentPolicyState& S, const FLDOpponentRetryKey& Probe, uint64 Print, int64 NowMs)
+{
+    FString Out = FString::Printf(TEXT("gen=%u life=%u mode=%d rec=%d retreat=%s boss=%d pickup=%s hold=%lld refused=%d/%s visit=%s/%lld explore=%s ")
+        TEXT("target=%s/%u/%lld failures=%d can=%d goal=%s/%d turf=%s swap=%d"), S.Generation, S.Life, int32(S.Mode), int32(S.bRecovering),
+        *S.RetreatPOI.ToString(), int32(S.bEscapingBoss), *S.PickupPOI.ToString(), S.EmpowerHoldSinceMs, int32(S.bHasRefusedWalk),
+        *DescribeKey(S.LastRefusedWalk), *S.VisitPOI.ToString(), S.VisitEngagedAtMs, *S.ExplorePOI.ToString(), *S.TargetHandle.ToString(),
+        S.TargetEpoch, S.TargetEngagedAtMs, S.Failures.Num(), int32(S.Failures.CanAttempt(Probe, Print, NowMs)), *S.BreakoutGoal.ToString(),
+        int32(S.bBreakoutDrawn), *Exact(S.TurfWalkCm), int32(S.DeliverySwapRest));
+    for (const FLDOpponentVisit& Visit : S.Visits) { Out += FString::Printf(TEXT(" v%s@%lld"), *Visit.POI.ToString(), Visit.VisitedAtMs); }
+    return Out;
+}
+}
+}
+
+// PERF-03: one Decide reuses EffectiveActive, BuildCardGain and SwapHostGain results keyed by every build input they read.
+// Over varied rest and dead-waiting builds, a run of decisions (each failure taught back) gives the same decisions and the
+// same policy state with the reuse on and off, and the reuse is really taken.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentScoreMemoTest, "Lockdown.Rules.DemoOpponentPolicy.ScoreMemoParity",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentScoreMemoTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using namespace LDOpponentScoreMemoTests;
+    using EMode = ELDDemoTargetMode;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    const FLDDemoContentDefinitions& Content = C.Get();
+    const FString Hosts[] = {LDProgression::CraftedRow(Content, 0, EMode::Unit).ToString(),
+        LDProgression::CraftedRow(Content, 1, EMode::GroundPoint).ToString(), LDProgression::CraftedRow(Content, 2, EMode::DirectionProjectile).ToString()};
+    const EMode HostModes[] = {EMode::Unit, EMode::GroundPoint, EMode::DirectionProjectile};
+    TArray<const FLDDemoCardDefinition*> Builds, Passives;
+    for (const FLDDemoCardDefinition& Row : Content.Cards) { (Row.Form == ELDCardForm::Build ? Builds : Passives).Add(&Row); }
+    if (!TestTrue(TEXT("The catalog holds the crafted rows, build cards and passives"), !Hosts[0].IsEmpty() && !Hosts[1].IsEmpty()
+        && !Hosts[2].IsEmpty() && Builds.Num() >= 8 && Passives.Num() >= 4)) { return false; }
+
+    TArray<FLDOpponentDecisionFrame> Frames;
+    for (int32 Variant = 0; Variant < 8; ++Variant)
+    {
+        FLDOpponentDecisionFrame Frame;
+        if (!BaseFrame(*this, C, Frame)) { return false; }
+        const bool bDead = Variant % 4 == 3;
+        if (bDead) { Frame.Self.Phase = ELDLifePhase::Dead; }
+        else
+        {
+            Frame.Public.Phase = ELDMatchPhase::Rest;
+            Frame.Public.Timeline.Stage = ELDMatchStage::Rest;
+            Frame.Public.Timeline.Step = ELDRestStep::Build;
+            Frame.Public.Timeline.RestIndex = 1 + Variant % 2;
+        }
+        FLDOpponentSelf& Self = Frame.Self;
+        Self.StatPoints = StatRows(C, {});
+        Self.Level = uint8(5 + Variant);
+        Self.Actives = {Active(*Hosts[0], 0), Active(*Hosts[1], 1), Active(*Hosts[2], 2)};
+        Self.Actives[Variant % 3].bNonAttack = Variant >= 4;
+        Self.CardCapacity = 3 + Variant % 3;
+        uint16 Serial = 1;
+        int32 Installed = 0;
+        for (int32 Index = 0; Index < Builds.Num() && Installed < Self.CardCapacity; ++Index)
+        {
+            const FLDDemoCardDefinition& Card = *Builds[(Variant * 5 + Index * 3) % Builds.Num()];
+            const int32 Host = (Variant + Index) % 3;
+            if (!LDSkillCraft::Fits(HostModes[Host], Card)) { continue; }
+            Self.Cards.Add(InstalledOn(Serial++, Card.Id, Hosts[Host]));
+            ++Installed;
+        }
+        for (int32 Index = 0; Index < 3; ++Index) { Self.Cards.Add(Stored(Serial++, Builds[(Variant * 7 + Index * 5 + 1) % Builds.Num()]->Id)); }
+        for (int32 Index = 0; Index < 2; ++Index) { Self.Cards.Add(Stored(Serial++, Passives[(Variant * 3 + Index) % Passives.Num()]->Id)); }
+        FLDOpponentCardOffer Offer;
+        Offer.OfferId = FGuid(0x0FF, 0, 0, uint32(Variant + 1));
+        Offer.OfferRevision = uint64(Variant + 1);
+        Offer.Options = {Builds[(Variant * 11 + 2) % Builds.Num()]->Id, Builds[(Variant * 11 + 7) % Builds.Num()]->Id,
+            Passives[(Variant + 2) % Passives.Num()]->Id};
+        if (Variant % 2 == 0) { Self.CardOffer = Offer; }
+        const FLDDemoShopParameters& Shop = Content.Parameters.Shop;
+        Self.Shop.bStocked = !bDead;
+        Self.Shop.Revision = 2;
+        Self.Shop.SkillPointPrice = Shop.SkillPointPrice;
+        Self.Shop.SkillPointsMax = Shop.SkillPointMaxPerMatch;
+        Self.Shop.Slots = {{ELDShopItemKind::Card, FName(*Builds[(Variant + 4) % Builds.Num()]->Id), Shop.CardPrice, false},
+            {ELDShopItemKind::Card, FName(*Passives[(Variant + 1) % Passives.Num()]->Id), Shop.CardPrice, false}};
+        Self.UnspentPoints = Variant % 3 == 0 ? 0 : Shop.CardPrice + Variant;
+        Frame.Public.Roster = {Self.ContenderId};
+        Frames.Add(MoveTemp(Frame));
+    }
+
+    const auto Sequence = [&C](const FLDOpponentDecisionFrame& Start, bool bMemo, int32& OutBuilds)
+    {
+        TOptional<LDOpponentPolicy::FScopedScoreMemoOff> Off;
+        if (!bMemo) { Off.Emplace(); }
+        FLDOpponentDecisionFrame Frame = Start;
+        FLDOpponentPolicyState State;
+        TArray<FString> Out;
+        for (int32 Step = 0; Step < 6; ++Step)
+        {
+            const FLDOpponentDecision Decision = LDOpponentPolicy::Decide(Frame, C, State);
+            OutBuilds += Decision.Build.Kind != ELDOpponentBuildKind::None ? 1 : 0;
+            const uint64 Print = LDOpponentPolicy::Fingerprint(ELDOpponentFailure::Build, Frame.Self);
+            Out.Add(Describe(Decision) + TEXT(" | ") + Describe(State, Decision.Build.Key, Print, Frame.Public.NowMs));
+            // Teach the build step back as failed, so the next decision weighs the next step of the order.
+            if (Decision.Build.Kind != ELDOpponentBuildKind::None)
+            {
+                LDOpponentPolicy::RecordOutcome(State, Decision.Build.Key, ELDOpponentOutcome::Failed, Frame.Self, Frame.Public.NowMs,
+                    C.Get().Parameters.AI);
+            }
+            Frame.Public.NowMs += C.Get().Parameters.AI.DecisionIntervalMs;
+        }
+        return Out;
+    };
+    bool bGood = true;
+    int32 MemoBuilds = 0, PlainBuilds = 0;
+    const uint64 HitsBefore = LDOpponentPolicy::ScoreMemoHits();
+    for (int32 Index = 0; Index < Frames.Num(); ++Index)
+    {
+        const TArray<FString> Memo = Sequence(Frames[Index], true, MemoBuilds);
+        const TArray<FString> Plain = Sequence(Frames[Index], false, PlainBuilds);
+        for (int32 Step = 0; Step < Memo.Num(); ++Step)
+        {
+            if (Memo[Step].Equals(Plain[Step], ESearchCase::CaseSensitive)) { continue; }
+            bGood = false;
+            AddError(FString::Printf(TEXT("Variant %d decision %d differs\n memo:  %s\n plain: %s"), Index, Step, *Memo[Step], *Plain[Step]));
+            break;
+        }
+    }
+    bGood &= TestTrue(FString::Printf(TEXT("The sweep makes build decisions (%d)"), MemoBuilds), MemoBuilds > 0 && MemoBuilds == PlainBuilds);
+    bGood &= TestTrue(TEXT("The decisions reuse scored builds"), LDOpponentPolicy::ScoreMemoHits() > HitsBefore);
+    return bGood;
+}
+
+// The seven adapters' decision clocks: each first scheduled decision falls its roster slot's share of an interval after the
+// start, so no authority step carries two scheduled decisions and every scheduled interval is the approved one to within a
+// 60 Hz step. The opening's joins add no decision; a later life change shared by all (an urge) adds one each without moving a
+// phase; a slow step that passes several due times decides once and the clocks return to their own phases.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentDecisionStaggerTest, "Lockdown.Rules.DemoOpponentPolicy.DecisionStagger",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentDecisionStaggerTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const int64 Interval = Catalog->Get().Parameters.AI.DecisionIntervalMs;
+    constexpr int32 Slots = 7;
+    constexpr int64 StartMs = 1000;
+    constexpr int32 UrgeTick = 250, SlowTick = 500;
+    // The slow step lands past every clock's next due time.
+    const int64 SlowMs = Interval * 2 + 50;
+    const auto TickMs = [&](int32 Tick) { return StartMs + int64(Tick) * 1000 / 60 + (Tick >= SlowTick ? SlowMs : 0); };
+    TArray<FLDOpponentDecisionClock> Clocks;
+    Clocks.SetNum(Slots);
+    for (int32 Slot = 0; Slot < Slots; ++Slot)
+    {
+        Clocks[Slot].Start(StartMs, Slot, Slots, Interval);
+        // The opening's Joined notice reaches every adapter before its first step.
+        Clocks[Slot].Urge();
+    }
+    TArray<int64> LastScheduled;
+    LastScheduled.Init(-1, Slots);
+    bool bGood = TestTrue(TEXT("Each slot starts its own share of an interval later"),
+        Clocks[0].NextAtMs() == StartMs && Clocks[Slots - 1].NextAtMs() == StartMs + Interval * (Slots - 1) / Slots);
+    int32 MostOnOneTick = 0, Urged = 0, Scheduled = 0, OnSlowTick = 0;
+    int64 ShortestGap = MAX_int64, LongestGap = 0;
+    for (int32 Tick = 0; Tick <= 900; ++Tick)
+    {
+        const int64 Now = TickMs(Tick);
+        if (Tick == UrgeTick)
+        {
+            for (FLDOpponentDecisionClock& Clock : Clocks)
+            {
+                const int64 Phase = Clock.NextAtMs();
+                Clock.Urge();
+                bGood &= TestEqual(TEXT("An urge leaves the scheduled time"), Clock.NextAtMs(), Phase);
+            }
+        }
+        int32 OnTick = 0;
+        for (int32 Slot = 0; Slot < Slots; ++Slot)
+        {
+            const bool bDue = Now >= Clocks[Slot].NextAtMs();
+            if (!Clocks[Slot].Take(Now)) { continue; }
+            if (!bDue) { ++Urged; continue; }
+            bGood &= TestTrue(TEXT("A taken clock is next due after now"), Clocks[Slot].NextAtMs() > Now);
+            ++OnTick;
+            ++Scheduled;
+            if (LastScheduled[Slot] >= 0 && Tick != SlowTick)
+            {
+                ShortestGap = FMath::Min(ShortestGap, Now - LastScheduled[Slot]);
+                LongestGap = FMath::Max(LongestGap, Now - LastScheduled[Slot]);
+            }
+            // The first decision after the slow step comes back to its phase, sooner than an interval.
+            LastScheduled[Slot] = Tick == SlowTick ? -1 : Now;
+        }
+        if (Tick == SlowTick) { OnSlowTick = OnTick; continue; }
+        MostOnOneTick = FMath::Max(MostOnOneTick, OnTick);
+    }
+    bGood &= TestTrue(FString::Printf(TEXT("Every adapter decided on its schedule (%d)"), Scheduled), Scheduled > Slots * 50);
+    bGood &= TestEqual(TEXT("The slow step decides once for every clock it passed"), OnSlowTick, Slots);
+    bGood &= TestEqual(TEXT("Before and after the slow step no authority step carries two scheduled decisions"), MostOnOneTick, 1);
+    bGood &= TestTrue(FString::Printf(TEXT("Every scheduled interval is the approved one to within a step (%lld-%lld ms)"), ShortestGap, LongestGap),
+        ShortestGap > Interval - 17 && LongestGap < Interval + 17);
+    bGood &= TestEqual(TEXT("Only the later shared life change adds a decision, one to every adapter"), Urged, Slots);
     return bGood;
 }
 
