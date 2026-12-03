@@ -8,12 +8,13 @@ class UBorder;
 class UEditableTextBox;
 class UTextBlock;
 class UVerticalBox;
+class UWrapBox;
 struct FLDCombatOwnerView;
 struct FLDDemoContentDefinitions;
 struct FLDProgressionView;
 
-// Pure formatting of the DEV test panel (#78): rows from the approved runtime catalog and the own projections only.
-// Nothing here decides a result; every action is one DEV test command the authority admits or refuses.
+// Pure formatting and filtering of the DEV test menu (#78): rows from the approved runtime catalog and the own projections
+// only. Nothing here decides a result; every gameplay action is one DEV test command the authority admits or refuses.
 namespace LDDevPanel
 {
     // Level, XP and unspent points; an unprojected view reads as syncing, never as 0.
@@ -24,6 +25,19 @@ namespace LDDevPanel
     LOCKDOWN_API FString AttributeLine(const FLDCombatOwnerView* Combat,uint8 Attribute);
     // The authority's answer in one line: admission refusal, applied, or refused with its reason.
     LOCKDOWN_API FString ResultLine(const FLDDevTestResult& Result);
+
+    // Where a menu row works. The server admits only practice commands on the VFX test field and the full set in an
+    // opted-in development room, so the menu shows exactly the rows the room can execute.
+    enum class EScope : uint8
+    {
+        Practice,  // both rooms
+        Developer, // development room only
+        Field,     // VFX test field only
+        Local,     // this client only; sends no command
+    };
+    LOCKDOWN_API bool Shows(EScope Scope,bool bHostOnly,bool bTestField,bool bHost);
+    // Every whitespace-separated term of Query occurs in Text, ignoring case. An empty query matches nothing.
+    LOCKDOWN_API bool Matches(const FString& Query,const FString& Text);
 }
 
 // Use the combo's native Slate text for its selected value and popup rows.
@@ -35,8 +49,9 @@ protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
 };
 
-// The VFX field exposes practice controls to each player. Opted-in development rooms show the full developer panel.
-// The server validates commands on the owning connection. Only the room host sees room-wide controls.
+// The test menu docked on the right (Ctrl+Enter): search, the live test switches, favourites, one tab per area and the
+// last result with repeat. One menu serves the VFX test field and development rooms; LDDevPanel::Shows hides what the
+// room cannot run. The server validates commands on the owning connection. Only the room host sees room-wide controls.
 UCLASS()
 class LOCKDOWN_API ULDDevTestPanel : public ULDPanel
 {
@@ -45,15 +60,17 @@ public:
     // The controller's SubmitDevTest: the request id, or 0 with the local refusal reason.
     TFunction<uint64(ELDDevTestOp,int64,ELDGrowthReason&,FName,uint8,uint8)> Submit;
     // Called on every HUD refresh with the own projections (nullptr when not projected) and the approved catalog.
-    void Present(const FLDProgressionView* Progression,const FLDCombatOwnerView* Combat,const FLDDemoContentDefinitions* Content,bool bHost);
+    void Present(const FLDProgressionView* Progression,const FLDCombatOwnerView* Combat,const FLDDemoContentDefinitions* Content,bool bInHost);
     void HandleResult(const FLDDevTestResult& Result);
-    // Sends one command and shows the local answer; the panel's buttons and automation both use it.
+    // Sends one command and shows the local answer; the menu's buttons and automation both use it.
     bool Send(ELDDevTestOp Op,int64 Amount=0,FName Definition=NAME_None,uint8 SlotIndex=0,uint8 Stat=0);
     // The first daily modifier picked for SetDailyPreset (0: none yet).
     int32 DailyPick=0;
     // Reads an amount or a stat value field and sends it; a malformed entry is refused locally and sends nothing.
     bool SendAmount(ELDDevTestOp Op,const FString& Text);
     bool SendStat(int32 FieldIndex,const FString& Text);
+    // Runs the last action again with the values its fields hold now (Ctrl+R).
+    void RepeatLast();
     const FString& FeedbackText() const {return Feedback;}
     virtual bool IsPanelOpen() const override {return bOpen;}
     virtual void OpenPanel() override;
@@ -63,36 +80,92 @@ protected:
     virtual UWidget* FocusScope() const override;
     virtual UWidget* HitArea() const override;
 private:
+    enum class ETab : uint8 { Self, Build, World, Match, Local, Feel, Count };
+    struct FRow
+    {
+        TWeakObjectPtr<UWidget> Widget;
+        ETab Tab=ETab::Self;
+        LDDevPanel::EScope Scope=LDDevPanel::EScope::Practice;
+        bool bHostOnly=false;
+        bool bHeading=false;
+        FString Search;
+    };
+    struct FAction
+    {
+        FString Label;
+        TFunction<void()> Run;
+        LDDevPanel::EScope Scope=LDDevPanel::EScope::Practice;
+        bool bHostOnly=false;
+    };
+    struct FChip
+    {
+        TWeakObjectPtr<ULDCommandButton> Button;
+        LDDevPanel::EScope Scope=LDDevPanel::EScope::Practice;
+        bool bHostOnly=false;
+    };
+
     UPROPERTY() TObjectPtr<UBorder> MainPanel;
+    UPROPERTY() TObjectPtr<UTextBlock> RoomText;
     UPROPERTY() TObjectPtr<UTextBlock> StatusText;
-    UPROPERTY() TObjectPtr<UTextBlock> NoCooldownLabel;
     UPROPERTY() TObjectPtr<UTextBlock> FeedbackLine;
-    UPROPERTY() TObjectPtr<UVerticalBox> VFXSection;
-    UPROPERTY() TObjectPtr<UVerticalBox> DeveloperSection;
-    UPROPERTY() TObjectPtr<UWidget> DummyHealthButton;
-    UPROPERTY() TObjectPtr<UWidget> ReturnFromPracticeButton;
-    UPROPERTY() TObjectPtr<UTextBlock> DummyHealthState;
+    UPROPERTY() TObjectPtr<ULDCommandButton> RepeatButton;
+    UPROPERTY() TObjectPtr<UEditableTextBox> SearchBox;
+    UPROPERTY() TObjectPtr<UWrapBox> ChipBox;
+    UPROPERTY() TObjectPtr<UWrapBox> FavoriteBox;
+    UPROPERTY() TObjectPtr<UVerticalBox> RowList;
+    UPROPERTY() TObjectPtr<UVerticalBox> CardResults;
+    UPROPERTY() TObjectPtr<UTextBlock> EmptySearch;
+    UPROPERTY() TObjectPtr<UTextBlock> DailyPickText;
+    UPROPERTY() TObjectPtr<UTextBlock> CardCountText;
+    UPROPERTY() TObjectPtr<UTextBlock> NetEmulationText;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> TabButtons;
     UPROPERTY() TObjectPtr<UComboBoxString> SkillPicker;
     UPROPERTY() TObjectPtr<UComboBoxString> CardPicker;
-    void BuildVFXCatalog(const FLDDemoContentDefinitions& Content);
-    TArray<TPair<uint8,FName>> SkillOptions;
-    TArray<FName> CardOptions;
     UPROPERTY() TObjectPtr<UEditableTextBox> XPBox;
     UPROPERTY() TObjectPtr<UEditableTextBox> MomentumBox;
+    UPROPERTY() TObjectPtr<UEditableTextBox> PointsBox;
     UPROPERTY() TArray<TObjectPtr<UEditableTextBox>> StatBoxes;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> StatLines;
     // The hit-feel tunables (LDHitFeel::Fields): local client console variables, not DEV test commands.
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> FeelValues;
-    void PresentFeel();
     UPROPERTY() TObjectPtr<UVerticalBox> PointList;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> PointNames;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> PointHeld;
-    UPROPERTY() TObjectPtr<UWidget> HostSection;
+    UFUNCTION() void HandleSearch(const FText& Text);
+
+    TArray<FRow> Rows;
+    TArray<FChip> Chips;
+    TMap<FName,FAction> Actions;
+    TArray<FName> Favorites;
+    TArray<TPair<uint8,FName>> SkillOptions;
+    TArray<FName> CardOptions;
+    TArray<FString> CardSearch;
     TArray<FName> ShownStats;
-    int64 ShownUnspent=0;
-    bool bCatalogBuilt=false;
+    FString LastLabel;
+    TFunction<void()> LastRun;
+    FString Query;
     FString Feedback;
+    ETab Tab=ETab::Self;
+    int64 ShownUnspent=0;
+    int32 CardCount=1;
+    int32 NetPreset=0;
+    bool bCatalogBuilt=false;
+    bool bTestField=false;
+    bool bHost=false;
+    bool bScopeKnown=false;
     bool bOpen=false;
+
     void BuildCatalog(const FLDDemoContentDefinitions& Content);
+    void PresentFeel();
+    void ShowFeedback(const FString& Text,const FLinearColor& Color);
     void ShowFeedback(const FString& Text);
+    // Runs a named action and remembers it for repeat; Ctrl+click toggles the action's favourite instead.
+    void RunAction(FName Id);
+    void Remember(const FString& Label,TFunction<void()> Run);
+    void ToggleFavorite(FName Id);
+    void RebuildFavorites();
+    void RebuildCardResults();
+    void SelectTab(ETab Next);
+    void ApplyVisibility();
+    void SetNetEmulation(int32 Preset);
 };
