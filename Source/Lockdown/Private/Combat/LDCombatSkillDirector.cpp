@@ -254,7 +254,7 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
             { Hit.bKnockbackFromAnchor=true; Hit.KnockbackAnchorCm=Fired.CentreCm; }
             PendingHits.Add(MoveTemp(Hit));
         }
-        if (!HitBagsInCircle(Fired.CentreCm, Fired.RadiusCm, Fired.Payload, NowMs, Error)) { return false; }
+        if (!HitBagsInCircle(Fired.CentreCm, Fired.RadiusCm, Fired.Payload, NowMs, Error, &Index)) { return false; }
         LDPropHits::Circle(*GetWorld(), Fired.CentreCm, Fired.RadiusCm, Fired.Payload,
             Fired.InnerRadiusCm, Fired.bTrap || Fired.OuterRatioBp>0);
         if (Fired.bTrap)
@@ -263,8 +263,6 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
                 Fired.RadiusCm, NowMs);
         }
         if (Fired.bTrap && !CreationEnded(Fired.Payload, Fired.CentreCm, Error)) { return false; }
-        // Rows removed below this one shift already settled rows down; revisiting those is a no-op this step.
-        Index=FMath::Min(Index, GroundEffects.Num());
     }
     return ResolveDashContacts(NowMs, Error);
 }

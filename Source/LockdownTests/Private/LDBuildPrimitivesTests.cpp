@@ -5874,6 +5874,35 @@ bool FLDCombatLibraryCreationTargetsTest::RunTest(const FString& Parameters)
         FAccess::AdvanceSkillContent(*F.Driver, 3000, Error));
     bGood &= TestTrue(TEXT("and leaves only the untouched later blast"), Ground.Num() == 1
         && Ground[0].Payload.EffectId == LaterId);
+
+    for (const bool bRemoveEnemy : {false, true})
+    {
+        Ground.Reset();
+        const int64 NowMs = bRemoveEnemy ? 6000 : 5000;
+        if (bRemoveEnemy)
+        {
+            AddTrap(Far);
+            Ground.Last().Payload = FFixture::Hit(Enemy, Enemy, 1000);
+            Ground.Last().ReadyAtMs = NowMs + 500;
+        }
+        FLDCombatGroundEffect& DemolishingBlast = Ground.AddDefaulted_GetRef();
+        DemolishingBlast.Payload = Wreck;
+        DemolishingBlast.CentreCm = Far;
+        DemolishingBlast.RadiusCm = DemolishingBlast.InnerRadiusCm = 200;
+        DemolishingBlast.ReadyAtMs = NowMs;
+        AddTrap(Far);
+        const FGuid OwnId = Ground.Last().Payload.EffectId;
+        Ground.Last().ReadyAtMs = NowMs + 500;
+
+        F.Now(NowMs);
+        if (!TestTrue(TEXT("The demolishing blast settles"), FAccess::AdvanceSkillContent(*F.Driver, NowMs, Error))) { return false; }
+        bGood &= TestTrue(bRemoveEnemy ? TEXT("With enemy removal, the already-visited own trap waits")
+                                      : TEXT("Without enemy removal, the already-visited own trap waits"),
+            Ground.Num() == 1 && Ground[0].Payload.EffectId == OwnId && Ground[0].bTriggered && Ground[0].ReadyAtMs == NowMs);
+        F.Now(NowMs + 1);
+        bGood &= TestTrue(TEXT("The own trap settles on the next step"),
+            FAccess::AdvanceSkillContent(*F.Driver, NowMs + 1, Error) && Ground.IsEmpty());
+    }
     return bGood;
 }
 
