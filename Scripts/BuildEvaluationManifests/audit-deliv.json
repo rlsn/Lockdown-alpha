@@ -1,0 +1,594 @@
+{
+  "schema": "build_evaluation.manifest",
+  "schema_version": 2,
+  "experiment": {
+    "id": "audit-delivery-probe",
+    "hypothesis": "L9 Q-only duel: the same four cards on each delivery, and the refund loop without brains tier 2 and on a dodgeable delivery."
+  },
+  "adapter": {
+    "module": "BuildEvaluationLockdown",
+    "id": "lockdown-demo"
+  },
+  "scenario": {
+    "kind": "duel_site",
+    "parameters": {
+      "site": "capture",
+      "duel_timeout_ms": 90000,
+      "supply_xp": {
+        "subject": 1490,
+        "opponent": 1490
+      }
+    }
+  },
+  "sample_class": "diagnostic",
+  "assumptions": [
+    "Both sides get 1490 XP (L9) by the DEV supply; only Q is open (R0).",
+    "Opponent: no cards, strength 14 / agility 13."
+  ],
+  "design": {
+    "kind": "paired_arms",
+    "reference": "mirror",
+    "arms": [
+      {
+        "id": "mirror",
+        "plan": {
+          "subject": {
+            "level_cards": [],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_strength": 3
+                }
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_strength": 11,
+                  "stat_agility": 13
+                }
+              }
+            ]
+          },
+          "opponent": {
+            "level_cards": [],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_strength": 3
+                }
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_strength": 11,
+                  "stat_agility": 13
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "heavy4_targeted",
+        "plan": {
+          "subject": {
+            "level_cards": [
+              "build_heavy",
+              "build_heavy",
+              "build_heavy",
+              "build_heavy"
+            ],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_strength": 3
+                }
+              },
+              {
+                "step": "deliver",
+                "at": "opening_rest",
+                "delivery": "craft_q_directional",
+                "slot": "Q"
+              },
+              {
+                "step": "deliver",
+                "at": "opening_rest",
+                "delivery": "craft_q_targeted",
+                "slot": "Q"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_targeted"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_targeted"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_targeted"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_targeted"
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_strength": 24
+                }
+              }
+            ]
+          },
+          "opponent": {
+            "level_cards": [],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_strength": 3
+                }
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_strength": 11,
+                  "stat_agility": 13
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "heavy4_directional",
+        "plan": {
+          "subject": {
+            "level_cards": [
+              "build_heavy",
+              "build_heavy",
+              "build_heavy",
+              "build_heavy"
+            ],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_strength": 3
+                }
+              },
+              {
+                "step": "deliver",
+                "at": "opening_rest",
+                "delivery": "craft_q_directional",
+                "slot": "Q"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_directional"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_directional"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_directional"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_directional"
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_strength": 24
+                }
+              }
+            ]
+          },
+          "opponent": {
+            "level_cards": [],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_strength": 3
+                }
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_strength": 11,
+                  "stat_agility": 13
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "heavy4_ground",
+        "plan": {
+          "subject": {
+            "level_cards": [
+              "build_heavy",
+              "build_heavy",
+              "build_heavy",
+              "build_heavy"
+            ],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_strength": 3
+                }
+              },
+              {
+                "step": "deliver",
+                "at": "opening_rest",
+                "delivery": "craft_q_ground",
+                "slot": "Q"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_ground"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_ground"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_ground"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_ground"
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_strength": 24
+                }
+              }
+            ]
+          },
+          "opponent": {
+            "level_cards": [],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_strength": 3
+                }
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_strength": 11,
+                  "stat_agility": 13
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "heavy4_self",
+        "plan": {
+          "subject": {
+            "level_cards": [
+              "build_heavy",
+              "build_heavy",
+              "build_heavy",
+              "build_heavy"
+            ],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_strength": 3
+                }
+              },
+              {
+                "step": "deliver",
+                "at": "opening_rest",
+                "delivery": "craft_q_self",
+                "slot": "Q"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_self"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_self"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_self"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_heavy",
+                "target": "craft_q_self"
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_strength": 24
+                }
+              }
+            ]
+          },
+          "opponent": {
+            "level_cards": [],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_strength": 3
+                }
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_strength": 11,
+                  "stat_agility": 13
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "loop_str_no_t2",
+        "plan": {
+          "subject": {
+            "level_cards": [
+              "build_refresh",
+              "build_drain",
+              "build_quick_brain",
+              "build_drain"
+            ],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_strength": 3
+                }
+              },
+              {
+                "step": "deliver",
+                "at": "opening_rest",
+                "delivery": "craft_q_directional",
+                "slot": "Q"
+              },
+              {
+                "step": "deliver",
+                "at": "opening_rest",
+                "delivery": "craft_q_targeted",
+                "slot": "Q"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_refresh",
+                "target": "craft_q_targeted"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_drain",
+                "target": "craft_q_targeted"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_quick_brain",
+                "target": "craft_q_targeted"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_drain",
+                "target": "craft_q_targeted"
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_strength": 24
+                }
+              }
+            ]
+          },
+          "opponent": {
+            "level_cards": [],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_strength": 3
+                }
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_strength": 11,
+                  "stat_agility": 13
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "loop_directional",
+        "plan": {
+          "subject": {
+            "level_cards": [
+              "build_refresh",
+              "build_drain",
+              "build_quick_brain",
+              "build_drain"
+            ],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_brains": 3
+                }
+              },
+              {
+                "step": "deliver",
+                "at": "opening_rest",
+                "delivery": "craft_q_directional",
+                "slot": "Q"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_refresh",
+                "target": "craft_q_directional"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_drain",
+                "target": "craft_q_directional"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_quick_brain",
+                "target": "craft_q_directional"
+              },
+              {
+                "step": "install",
+                "at": "opening_rest",
+                "card": "build_drain",
+                "target": "craft_q_directional"
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_brains": 24
+                }
+              }
+            ]
+          },
+          "opponent": {
+            "level_cards": [],
+            "build": [
+              {
+                "step": "allocate_points",
+                "at": "opening_rest",
+                "points": {
+                  "stat_strength": 3
+                }
+              },
+              {
+                "step": "allocate_points",
+                "at": "field",
+                "points": {
+                  "stat_strength": 11,
+                  "stat_agility": 13
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "blocks": {
+    "root_seed": "20261203",
+    "splits": {
+      "search": 0,
+      "confirm": 4
+    },
+    "sides": 2
+  },
+  "metrics": {
+    "primary": "engage_to_kill_ms",
+    "secondary": [
+      "subject_casts",
+      "opponent_casts",
+      "decision_time_ms",
+      "damage_dealt_hp",
+      "damage_taken_hp",
+      "duel_score"
+    ],
+    "material_difference": null
+  },
+  "budget": {
+    "class": "standard",
+    "case_wall_timeout_s": 180,
+    "max_case_events": 200000,
+    "max_run_disk_bytes": 2147483648,
+    "max_root_disk_bytes": 6442450944,
+    "max_cases": 56,
+    "run_wall_timeout_s": 3600
+  }
+}
