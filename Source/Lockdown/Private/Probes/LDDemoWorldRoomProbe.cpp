@@ -475,7 +475,7 @@ struct FPracticeRoomProbe
     bool bIsolationChecked = false, bResult = false;
     bool bSawOwnBlood = false, bSawTargetBlood = false, bDeathPairScreenshotRequested = false;
     int64 IncomingBefore = 0, OutgoingBefore = 0;
-    double FirstAttackAt = -1.;
+    double FirstAttackAt = -1., AllDeathDecalsAt = -1.;
 
     bool IsHost() const { return Role == TEXT("Host"); }
     bool IsCaster() const { return Role == TEXT("Client1"); }
@@ -641,6 +641,8 @@ struct FPracticeRoomProbe
                 Report->SetNumberField(TEXT("same_death_separation_cm"), SameDistance);
                 if (IsHost())
                 {
+                    if (AllDeathDecalsAt < 0.) { AllDeathDecalsAt = World->GetTimeSeconds(); }
+                    if (World->GetTimeSeconds() - AllDeathDecalsAt < 1.3) { return true; }
                     const FString Shot = FPaths::Combine(Output, TEXT("ConcurrentDeathDecals.png"));
                     if (!FPaths::FileExists(Shot))
                     {
