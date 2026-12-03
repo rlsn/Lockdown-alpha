@@ -51,6 +51,23 @@ struct FLDCardInstance
     bool IsInstalled() const { return Target.Kind != ELDCardTargetKind::None; }
 };
 
+// Spec §3.13 undo: the one step the next Undo command can revert, recorded by the commit of a ShopBuy of a shelf card or a
+// SellCard and cleared by every other build command. Life and ShopStocks bind it to the life and the shop stock it was made
+// in; Points is the price paid (ShopBuy) or the points received (SellCard).
+struct FLDBuildUndo
+{
+    ELDBuildCommandKind Kind = ELDBuildCommandKind::None;
+    uint32 Life = 0;
+    uint32 ShopStocks = 0;
+    int64 Points = 0;
+    // ShopBuy: the card received, its shelf slot and the shop revision the purchase left.
+    uint16 BoughtSerial = 0;
+    uint8 ShopSlot = 0;
+    uint64 ShopRevision = 0;
+    // SellCard: the cards given up, as they were.
+    TArray<FLDCardInstance> Sold;
+};
+
 struct LOCKDOWN_API FLDGrowthBuild
 {
     uint8 Level = 1;
@@ -71,6 +88,7 @@ struct LOCKDOWN_API FLDGrowthBuild
     // Spec §3.13: build-card offers bought in the rest shop (at most SHOP.SkillPointMaxPerMatch per match).
     int32 BoughtBuildCards = 0;
     uint64 Revision = 1;
+    FLDBuildUndo Undo;
 
     const FLDLearnedActive* FindActive(FName Id) const;
     // Index into Actives of the active in Slot, or INDEX_NONE.
@@ -314,9 +332,10 @@ namespace LDProgression
     };
     LOCKDOWN_API FInstallCheck CheckInstall(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
         const FLDCardTarget& Target, uint16 Serial = 0);
-    // The place a picked card goes when the picker names none: its form's only place, or for a skill card the learned skill
-    // sharing the most vocabulary keys with it (Q/W/E order on ties); a Y25 card takes its first element. False when no legal
-    // place exists now (a skill card without a learned skill).
+    // The place a picked card goes when the picker names none: its form's only place, or for a skill card the learned skill it
+    // suits best (shared vocabulary with the delivery counts double, with the build cards already there once; ties go to the
+    // skill holding fewer build cards, then Q/W/E order); a Y25 card takes its first element. False when no legal place exists
+    // now (a skill card without a learned skill).
     LOCKDOWN_API bool DefaultCardTarget(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
         FLDCardTarget& Out);
     // Up to Size distinct cards (CardOfferSize of the offer's source), deterministic in Seed, each a legal card (a build card
@@ -384,6 +403,14 @@ namespace LDProgression
     // InvalidRequest (none or a repeat), NotOwned, AlreadyInstalled.
     LOCKDOWN_API ELDGrowthReason ApplySellCard(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         const TArray<uint16>& Serials, const FBuildContext& Context, FLDGrowthBuild& Out);
+    // Undo (spec §3.13): reverts Current.Undo while it holds the life Life and the shop stock it was made in and the reverted
+    // command's own gate still admits it. A shelf card bought leaves the library (still uninstalled), its price returns and its
+    // slot is for sale again (that shop revision only); cards sold come back with their serials and the points they paid leave
+    // the unspent ones. A build-card offer bought and a trade are never recorded, so never reverted.
+    // NothingToUndo, NotOwned, AlreadyInstalled, NotEnoughPoints (the sale's points are spent), the reverted kind's gate.
+    LOCKDOWN_API ELDGrowthReason ApplyUndo(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+        const FLDProgressionState& Progression, uint32 Life, const FBuildContext& Context, FLDGrowthBuild& Out,
+        FLDProgressionState& OutProgression);
     // TradeCards: CardTradeCount distinct library cards leave the build and one BuildCard offer is queued.
     // InvalidRequest (wrong count or a repeat), NotOwned, AlreadyInstalled.
     LOCKDOWN_API ELDGrowthReason ApplyTradeCards(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,

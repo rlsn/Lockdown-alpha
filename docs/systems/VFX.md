@@ -14,6 +14,8 @@
 
 角色战斗事件的绑定放在 `/Game/Lockdown/Art/VFX/Niagara/Effects` 下的 `特效_角色升级`、`特效_净化`、`特效_过载`、`特效_破盾`、`特效_暴击`。每个资产的 Explicit Assets 列表直接引用原始 Niagara System，并将其纳入烘焙。升级从角色脚底播放，其余从目标胶囊中心播放。同一列表中的所有层在同一帧、同一位置启动。
 
+回归暴击和过载时，用开发编辑器打开 `/Game/测试关卡?listen` 并传入 `-game -RenderOffScreen -LDPracticeHitVfxProbe -LDPracticeHitVfxOutput="<工程目录>/Artifacts/PracticeHitVfx"`。该场景通过测试菜单使用的正式指令装配火雷 Q，攻击实际假人，并将命中回执、Niagara 实例的中心坐标、帧号和截图保存到指定目录。
+
 ## 1. 美术方向（用户批准）
 
 - 风格化半写实：与 3D 人物、自然光和场景材质协调，不像贴在三维世界上的二维图案。`NS_LDColaBlast`（冰可乐摇一摇的释放）是最接近目标的范例。

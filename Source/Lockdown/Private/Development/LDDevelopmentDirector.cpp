@@ -102,6 +102,9 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
         return bNoOffer && bNoActive && bNoCard && !Command.Serials.IsEmpty();
     case ELDBuildCommandKind::TradeCards:
         return bNoOffer && bNoActive && bNoCard && Command.Serials.Num() == LDProgression::CardTradeCount;
+    // Undo names nothing: it reverts the recorded step.
+    case ELDBuildCommandKind::Undo:
+        return bNoOffer && bNoActive && bNoCard;
     default:
         return false;
     }
@@ -479,6 +482,26 @@ FLDProgressionView ALDDevelopmentDirector::ReadProgression(const FGuid& Contende
     View.Shop.SkillPointsBought = Build.BoughtBuildCards;
     View.Shop.SkillPointsMax = ShopTerms.SkillPointMaxPerMatch;
     View.FieldRewards = Progression.FieldRewards;
+    // The undo button shows only while the server would admit the revert right now.
+    LDProgression::FBuildContext UndoContext;
+    uint32 UndoLife = 0;
+    if (Build.Undo.Kind != ELDBuildCommandKind::None && ReadBuildContext(ContenderId, UndoContext, UndoLife))
+    {
+        FLDGrowthBuild Reverted;
+        FLDProgressionState RevertedProgression;
+        if (LDProgression::ApplyUndo(Definitions, Build, Progression, UndoLife, UndoContext, Reverted, RevertedProgression)
+            == ELDGrowthReason::None)
+        {
+            View.UndoKind = Build.Undo.Kind;
+            View.UndoPoints = Build.Undo.Points;
+            if (const FLDCardInstance* Bought = Build.FindCard(Build.Undo.BoughtSerial);
+                Bought && Build.Undo.Kind == ELDBuildCommandKind::ShopBuy)
+            {
+                View.UndoCards.Add(Bought->Id);
+            }
+            for (const FLDCardInstance& Sold : Build.Undo.Sold) { View.UndoCards.Add(Sold.Id); }
+        }
+    }
     return View;
 }
 
@@ -846,8 +869,47 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         bProgressionChanged = true;
         break;
     }
+    case ELDBuildCommandKind::Undo:
+    {
+        const ELDGrowthReason UndoReason = LDProgression::ApplyUndo(Definitions, Build, Progression, Life, Context, NewBuild,
+            NewProgression);
+        if (UndoReason != ELDGrowthReason::None)
+        {
+            return Reject(UndoReason);
+        }
+        bProgressionChanged = true;
+        break;
+    }
     default:
         return Reject(ELDGrowthReason::InvalidRequest);
+    }
+    // Spec §3.13 undo: a shelf card bought or cards sold stay revertible until the next build command.
+    if (Command.Kind == ELDBuildCommandKind::ShopBuy && Command.Slot != FLDBuildCommand::ShopSkillPointSlot)
+    {
+        NewBuild.Undo = FLDBuildUndo();
+        NewBuild.Undo.Kind = ELDBuildCommandKind::ShopBuy;
+        NewBuild.Undo.Life = Life;
+        NewBuild.Undo.ShopStocks = NewProgression.Shop.Stocks;
+        NewBuild.Undo.Points = Shopped.PointsPaid;
+        NewBuild.Undo.BoughtSerial = Shopped.CardSerial;
+        NewBuild.Undo.ShopSlot = Command.Slot;
+        NewBuild.Undo.ShopRevision = NewProgression.Shop.Revision;
+    }
+    else if (Command.Kind == ELDBuildCommandKind::SellCard)
+    {
+        NewBuild.Undo = FLDBuildUndo();
+        NewBuild.Undo.Kind = ELDBuildCommandKind::SellCard;
+        NewBuild.Undo.Life = Life;
+        NewBuild.Undo.ShopStocks = Progression.Shop.Stocks;
+        NewBuild.Undo.Points = NewBuild.AwardedPoints - Build.AwardedPoints;
+        for (const uint16 Serial : Command.Serials)
+        {
+            if (const FLDCardInstance* Sold = Build.FindCard(Serial)) { NewBuild.Undo.Sold.Add(*Sold); }
+        }
+    }
+    else if (Command.Kind != ELDBuildCommandKind::Undo)
+    {
+        NewBuild.Undo = FLDBuildUndo();
     }
 
     const ELDGrowthReason InstallReason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression),
@@ -947,7 +1009,8 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     Report.Refunded+=Receipt.PointsRefunded;
     const int64 Spent=Record->Build.ShopSpentPoints-ShopSpentBefore;
     if(Command.Kind==ELDBuildCommandKind::ShopRefresh){Report.RefreshedShop+=Spent;}
-    if(Command.Kind==ELDBuildCommandKind::ShopBuy){Report.BoughtCards+=Spent;}
+    // An undone purchase leaves the report as if it had not happened.
+    if(Command.Kind==ELDBuildCommandKind::ShopBuy||(Command.Kind==ELDBuildCommandKind::Undo&&Spent<0)){Report.BoughtCards+=Spent;}
 
     Record->Builds.Finalize(Receipt);
     Record->Unpublished.Add(Receipt);

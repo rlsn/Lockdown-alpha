@@ -7628,7 +7628,7 @@
     },
     {
       "description_key": "craft_e_self.description",
-      "description_text": "以自身为中心，对 [self_area.radius] 厘米内的敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 适应伤害。",
       "icon_id": "icon_craft_e_self",
       "id": "craft_e_self",
       "name_key": "craft_e_self.name",
@@ -7664,7 +7664,7 @@
     },
     {
       "description_key": "craft_q_self.description",
-      "description_text": "以自身为中心，对 [self_area.radius] 厘米内的敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 适应伤害。",
       "icon_id": "icon_craft_q_self",
       "id": "craft_q_self",
       "name_key": "craft_q_self.name",
@@ -7700,7 +7700,7 @@
     },
     {
       "description_key": "craft_w_self.description",
-      "description_text": "以自身为中心，对 [self_area.radius] 厘米内的敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 适应伤害。",
       "icon_id": "icon_craft_w_self",
       "id": "craft_w_self",
       "name_key": "craft_w_self.name",

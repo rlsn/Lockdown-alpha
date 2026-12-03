@@ -277,6 +277,33 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     FLDCardTarget Default;
     TestTrue(TEXT("A build card's default host is a learned crafted skill"),
         LDProgression::DefaultCardTarget(Definitions, Build, Snare, Default) && (Default.Active == Ground || Default.Active == Bolt));
+
+    // An equal fit spreads the cards: the skill holding fewer build cards takes the next one, so W is not left empty while
+    // Q fills up. Any build card that fits both blanks equally and any other card sharing none of its words show it.
+    const FLDDemoAbilityDefinition* BoltHost = nullptr;
+    if (!TestTrue(TEXT("The catalog holds the projectile blank"), Content->FindAbilityByName(Bolt, BoltHost, Error) && BoltHost)) { return false; }
+    const auto Words = [](uint32 Mask) { return FMath::CountBits64(uint64(Mask)); };
+    const FLDDemoCardDefinition* Even = nullptr;
+    for (const FLDDemoCardDefinition& Card : Definitions.Cards)
+    {
+        if (Card.Form == ELDCardForm::Build && Reason(FName(*Card.Id), Ground) == 0 && Reason(FName(*Card.Id), Bolt) == 0
+            && Words(Host->VocabMask & Card.VocabMask) == Words(BoltHost->VocabMask & Card.VocabMask)) { Even = &Card; break; }
+    }
+    const FLDDemoCardDefinition* Plain = nullptr;
+    for (const FLDDemoCardDefinition& Card : Definitions.Cards)
+    {
+        if (Even && &Card != Even && Card.Form == ELDCardForm::Build && Reason(FName(*Card.Id), Ground) == 0
+            && (Card.VocabMask & Even->VocabMask) == 0) { Plain = &Card; break; }
+    }
+    if (!TestTrue(TEXT("The catalog has a build card fitting both blanks equally and one sharing none of its words"), Even && Plain)) { return false; }
+    FLDCardTarget Spread;
+    TestTrue(TEXT("On an equal fit with nothing installed the first learned skill takes the card"),
+        LDProgression::DefaultCardTarget(Definitions, Build, FName(*Even->Id), Spread) && Spread.Active == Ground);
+    FLDGrowthBuild Loaded = Build;
+    FLDCardInstance& Held = Loaded.Cards.AddDefaulted_GetRef();
+    Held.Serial = 1; Held.Id = FName(*Plain->Id); Held.Target.Kind = ELDCardTargetKind::Skill; Held.Target.Active = Ground;
+    TestTrue(TEXT("With a card already on the first skill an equal fit goes to the emptier one"),
+        LDProgression::DefaultCardTarget(Definitions, Loaded, FName(*Even->Id), Spread) && Spread.Active == Bolt);
     return true;
 }
 

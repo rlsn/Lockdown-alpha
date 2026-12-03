@@ -439,6 +439,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoCombat.RegenRates",
         "Lockdown.Rules.HUDPublicMatch",
         "Lockdown.Rules.HUDTurfBar",
+        "Lockdown.Rules.HUDRulesReference",
         "Lockdown.Rules.HUDCircleColumns",
         "Lockdown.Rules.HUDMatchTimer",
         "Lockdown.Rules.HUDObservationBoundary",

@@ -487,6 +487,18 @@ bool FLDDemoSessionTest::RunTest(const FString& Parameters)
     SoloStart.Command = ELDSessionCommand::StartMatch;
     TestTrue(TEXT("Solo Host passes readiness gate without clicking Ready (#337)"),
         SoloRoom->ProcessSessionCommand(SoloHost, SoloStart).Reason != ELDSessionReject::NotAllReady);
+
+    // The menu pauses a match with one human; opponent AI never count as a second one, a departed human no longer counts.
+    TArray<FLDContenderRecord> SoloRoster;
+    SoloRoster.AddDefaulted();
+    for (int32 Index = 0; Index < 3; ++Index) { SoloRoster.AddDefaulted_GetRef().Kind = ELDContenderKind::OpponentAI; }
+    TestTrue(TEXT("One human with three AI pauses in the field"), ALDGameMode::SoloPlay(ELDMatchPhase::Development, SoloRoster));
+    TestTrue(TEXT("One human with three AI pauses in a rest"), ALDGameMode::SoloPlay(ELDMatchPhase::Rest, SoloRoster));
+    TestFalse(TEXT("The Lobby is not a match to pause"), ALDGameMode::SoloPlay(ELDMatchPhase::Lobby, SoloRoster));
+    FLDContenderRecord& Second = SoloRoster.AddDefaulted_GetRef();
+    TestFalse(TEXT("A second human keeps the match running"), ALDGameMode::SoloPlay(ELDMatchPhase::Development, SoloRoster));
+    Second.bLeft = true;
+    TestTrue(TEXT("Once the second human has left, the menu pauses again"), ALDGameMode::SoloPlay(ELDMatchPhase::CaptureOpen, SoloRoster));
     return true;
 }
 

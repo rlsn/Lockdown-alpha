@@ -473,6 +473,7 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::SetNonAttack:
     case ELDBuildCommandKind::SellCard:
     case ELDBuildCommandKind::TradeCards:
+    case ELDBuildCommandKind::Undo:
         break;
     default:
         return ELDGrowthReason::InvalidRequest;
@@ -506,6 +507,9 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::Respec:
         return Context.Stage == EMatchStage::RestLocked ? ELDGrowthReason::BuildLocked
             : !bRest ? ELDGrowthReason::NotRestWindow : bDead ? ELDGrowthReason::Dead : ELDGrowthReason::None;
+    // An undo keeps the gate of the command it reverts (ApplyUndo).
+    case ELDBuildCommandKind::Undo:
+        return ELDGrowthReason::None;
     default:
         return ELDGrowthReason::InvalidRequest;
     }
@@ -998,20 +1002,32 @@ bool LDProgression::DefaultCardTarget(const FLDDemoContentDefinitions& Content, 
     Out.Element = Definition->ChooseElements.IsEmpty() ? ELDDemoElement::None : Definition->ChooseElements[0];
     if (Out.Kind == ELDCardTargetKind::Skill)
     {
-        // The learned skill sharing the most vocabulary keys with the card; Q/W/E order on ties.
-        int32 Best = -1;
+        // The learned skill the card suits best: shared vocabulary with the skill's delivery counts double, shared vocabulary
+        // with the build cards already on it once; on a tie the skill holding fewer build cards (an open W or E is not left
+        // empty while Q fills up), then Q/W/E order.
+        int32 Best = -1, BestLoad = MAX_int32;
         for (const FLDLearnedActive& Active : Build.Actives)
         {
             const FLDDemoAbilityDefinition* Ability = ProgressionFindAbility(Content, Active.Id);
             const uint32 ActiveVocab = Ability ? Ability->VocabMask : 0u;
-            const int32 Shared = FMath::CountBits64(uint64(ActiveVocab & Definition->VocabMask));
+            uint32 HeldVocab = 0u;
+            int32 Load = 0;
+            for (const FLDCardInstance& Held : Build.Cards)
+            {
+                if (Held.Target.Kind != ELDCardTargetKind::Skill || Held.Target.Active != Active.Id) { continue; }
+                if (const FLDDemoCardDefinition* HeldCard = ProgressionFindCard(Content, Held.Id)) { HeldVocab |= HeldCard->VocabMask; }
+                ++Load;
+            }
+            const int32 Shared = 2 * FMath::CountBits64(uint64(ActiveVocab & Definition->VocabMask))
+                + FMath::CountBits64(uint64(HeldVocab & Definition->VocabMask));
             // A build card only considers the crafted skills whose delivery carries it.
             FLDCardTarget Candidate = Out;
             Candidate.Active = Active.Id;
             if (Definition->Form == ELDCardForm::Build && CardTargetReason(Content, Build, Id, Candidate) != ELDGrowthReason::None) { continue; }
-            if (Shared > Best)
+            if (Shared > Best || (Shared == Best && Load < BestLoad))
             {
                 Best = Shared;
+                BestLoad = Load;
                 Out.Active = Active.Id;
             }
         }
@@ -1510,9 +1526,13 @@ ELDGrowthReason LDProgression::ApplyInstallCard(const FLDDemoContentDefinitions&
     {
         return ELDGrowthReason::NotOwned;
     }
+    // An installed card named again moves to Target in this one commit (never with a replacement); its old host keeps only the
+    // cards still legal without it.
+    const FLDCardTarget From = Card->Target;
     if (Card->IsInstalled())
     {
-        return ELDGrowthReason::AlreadyInstalled;
+        if (Replacing != 0 || From == Target) { return ELDGrowthReason::AlreadyInstalled; }
+        Out.FindCard(Serial)->Target = FLDCardTarget();
     }
     if (Replacing != 0)
     {
@@ -1534,6 +1554,10 @@ ELDGrowthReason LDProgression::ApplyInstallCard(const FLDDemoContentDefinitions&
         return Check.Reason;
     }
     Out.FindCard(Serial)->Target = Target;
+    if (From.Kind == ELDCardTargetKind::Skill && From.Active != (Target.Kind == ELDCardTargetKind::Skill ? Target.Active : NAME_None))
+    {
+        ProgressionReclaimDependents(Content, Out, From.Active, OutUninstalled);
+    }
     return ELDGrowthReason::None;
 }
 
@@ -1598,6 +1622,58 @@ ELDGrowthReason LDProgression::ApplySellCard(const FLDDemoContentDefinitions& Co
         Out = Current;
         return Reason;
     }
+    return ELDGrowthReason::None;
+}
+
+ELDGrowthReason LDProgression::ApplyUndo(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
+    const FLDProgressionState& Progression, uint32 Life, const FBuildContext& Context, FLDGrowthBuild& Out,
+    FLDProgressionState& OutProgression)
+{
+    Out = Current;
+    OutProgression = Progression;
+    if (const ELDGrowthReason Reason = ValidateBuild(Content, Current); Reason != ELDGrowthReason::None) { return Reason; }
+    if (const ELDGrowthReason Reason = CommandGate(ELDBuildCommandKind::Undo, Context); Reason != ELDGrowthReason::None) { return Reason; }
+    const FLDBuildUndo& Undo = Current.Undo;
+    if ((Undo.Kind != ELDBuildCommandKind::ShopBuy && Undo.Kind != ELDBuildCommandKind::SellCard) || Undo.Life != Life
+        || Undo.ShopStocks != Progression.Shop.Stocks || Undo.Points <= 0)
+    {
+        return ELDGrowthReason::NothingToUndo;
+    }
+    if (const ELDGrowthReason Reason = CommandGate(Undo.Kind, Context); Reason != ELDGrowthReason::None) { return Reason; }
+    if (Undo.Kind == ELDBuildCommandKind::ShopBuy)
+    {
+        const FLDShopState& Shop = Progression.Shop;
+        if (!Shop.bStocked || Shop.Revision != Undo.ShopRevision || !Shop.Slots.IsValidIndex(Undo.ShopSlot) || !Shop.Slots[Undo.ShopSlot].bSold)
+        {
+            return ELDGrowthReason::NothingToUndo;
+        }
+        const FLDCardInstance* Card = Current.FindCard(Undo.BoughtSerial);
+        if (!Card) { return ELDGrowthReason::NotOwned; }
+        if (Card->IsInstalled()) { return ELDGrowthReason::AlreadyInstalled; }
+        if (Current.ShopSpentPoints < Undo.Points) { return ELDGrowthReason::DataInvalid; }
+        Out.Cards.RemoveAll([&Undo](const FLDCardInstance& Row) { return Row.Serial == Undo.BoughtSerial; });
+        Out.ShopSpentPoints -= Undo.Points;
+        OutProgression.Shop.Slots[Undo.ShopSlot].bSold = false;
+        ++OutProgression.Shop.Revision;
+    }
+    else
+    {
+        int64 Unspent = 0;
+        if (const ELDGrowthReason Reason = UnspentPoints(Content, Current, Progression.CumulativeXP, Unspent); Reason != ELDGrowthReason::None)
+        {
+            return Reason;
+        }
+        if (Unspent < Undo.Points) { return ELDGrowthReason::NotEnoughPoints; }
+        if (Current.AwardedPoints < Undo.Points || Undo.Sold.IsEmpty()) { return ELDGrowthReason::DataInvalid; }
+        for (const FLDCardInstance& Card : Undo.Sold)
+        {
+            if (Card.Serial == 0 || Card.IsInstalled() || Current.FindCard(Card.Serial)) { return ELDGrowthReason::DataInvalid; }
+            Out.Cards.Add(Card);
+        }
+        Out.Cards.Sort([](const FLDCardInstance& A, const FLDCardInstance& B) { return A.Serial < B.Serial; });
+        Out.AwardedPoints -= Undo.Points;
+    }
+    Out.Undo = FLDBuildUndo();
     return ELDGrowthReason::None;
 }
 

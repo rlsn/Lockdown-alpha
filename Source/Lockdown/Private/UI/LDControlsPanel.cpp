@@ -456,7 +456,7 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
             Distance->AddChildToHorizontalBox(ZoomBox)->SetVerticalAlignment(VAlign_Center);
             Distance->AddChildToHorizontalBox(MakeButton(Tree,TEXT("采用推荐镜头"),[this](){ChangePreference([](auto& S){S.UseRecommendedCameraZoom();});},
                 TEXT("UseRecommendedCameraZoom"),ActionSize))->SetVerticalAlignment(VAlign_Center);
-            AddRow(Tree,Content,TEXT("镜头距离"),FString::Printf(TEXT("推荐 %.0f 厘米，只修改距离；对局中用鼠标滚轮随时缩放。"),LDCamera::DefaultArmLength),Distance);
+            AddRow(Tree,Content,TEXT("镜头距离"),FString::Printf(TEXT("推荐 %.1f 米，只修改距离；对局中用鼠标滚轮随时缩放。"),LDCamera::DefaultArmLength/100.f),Distance);
             AddRow(Tree,Content,TEXT("边缘平移"),TEXT("鼠标移到屏幕边缘时平移镜头。"),
                 Switch(Tree,TEXT("ToggleEdgePan"),[this](){ChangePreference([](auto& S){S.bEdgePan=!S.bEdgePan;});}));
             FollowNote=AddRow(Tree,Content,TEXT("开局镜头跟随"),TEXT(""),
@@ -622,7 +622,7 @@ void ULDControlsPanel::PopulatePreferences()
     SetSwitch(WidgetTree,TEXT("ToggleColorblind"),Applied.bColorblindMode);
     for(int32 Bus=0;Bus<int32(ELDAudioBus::Count);++Bus)
     {BusValues[Bus]->SetText(FText::FromString(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(100*Applied.BusVolume(ELDAudioBus(Bus))))));}
-    ZoomValue->SetText(FText::FromString(FString::Printf(TEXT("%.0f 厘米"),Applied.Zoom)));
+    ZoomValue->SetText(FText::FromString(FString::Printf(TEXT("%.1f 米"),Applied.Zoom/100.f)));
     Find(WidgetTree,TEXT("UseRecommendedCameraZoom"))->SetIsEnabled(Applied.Zoom!=LDCamera::DefaultArmLength);
     SetNote(FollowNote,FString::Printf(TEXT("进入对局时镜头跟随自己的角色；对局中按 %s 随时切换。"),*Applied.Label(TEXT("Follow"))),LDHUDStyle::TextSecondary);
     const float Pan=Applied.GetCameraPanCmPerSec();
@@ -786,8 +786,8 @@ void ULDControlsPanel::AskReset()
     case ECategory::Controls:
         Scope=FString::Printf(TEXT("全部按键恢复为默认键，快速施法 %s，施法后自动攻击 %s。"),OnOff(Defaults->bQuickCast),OnOff(Defaults->bAutoAttackAfterCast));break;
     case ECategory::Camera:
-        Scope=FString::Printf(TEXT("镜头距离 %.0f 厘米、边缘平移 %s、开局镜头跟随 %s、镜头平移速度 %.0f cm/s。"),
-            Defaults->Zoom,OnOff(Defaults->bEdgePan),OnOff(Defaults->bStartFollowing),Defaults->CameraPanCmPerSec);break;
+        Scope=FString::Printf(TEXT("镜头距离 %.1f 米、边缘平移 %s、开局镜头跟随 %s、镜头平移速度 %.1f 米/秒。"),
+            Defaults->Zoom/100.f,OnOff(Defaults->bEdgePan),OnOff(Defaults->bStartFollowing),Defaults->CameraPanCmPerSec/100.f);break;
     case ECategory::Interface:
         Scope=FString::Printf(TEXT("战斗特效降低 %s、镜头震动 %s、色盲友好血条 %s、文字大小 %.0f%%、小地图朝向 %s、网络诊断 %s、FPS 显示 %s。"),
             OnOff(Defaults->bReduceCombatEffects),OnOff(Defaults->bCameraShake),OnOff(Defaults->bColorblindMode),100*Defaults->TextScale,
@@ -1173,6 +1173,11 @@ void ULDControlsPanel::NativeTick(const FGeometry& Geometry,float Delta)
     const bool bPlaying=Public&&(Public->PublicMatch.Phase==ELDMatchPhase::Rest
         ||Public->PublicMatch.Phase==ELDMatchPhase::Development||Public->PublicMatch.Phase==ELDMatchPhase::CaptureOpen);
     Show(MatchNote,bPlaying,ESlateVisibility::HitTestInvisible);
+    {
+        // The solo room pauses under Settings (ALDPlayerController::SetMenuOpen); any other room runs on.
+        const FString Note=GetWorld()->IsPaused()?TEXT("单人对局已暂停"):TEXT("对局不会暂停，角色仍在场上");
+        if(MatchNote&&MatchNote->GetText().ToString()!=Note){MatchNote->SetText(FText::FromString(Note));}
+    }
     if(!PendingFocus.IsNone()&&GFrameCounter>PendingFocusFrame)
     {
         UWidget* Target=WidgetTree->FindWidget(PendingFocus);

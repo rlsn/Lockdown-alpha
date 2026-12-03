@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Framework/LDMatchLifecycleTypes.h"
+#include "Combat/LDCombatTypes.h"
 #include "Framework/LDMatchTimeline.h"
 #include "Framework/LDShowdownSettings.h"
 #include "Character/LDNativeMotionTypes.h"
@@ -360,6 +361,10 @@ struct FLDKillNotice
     // Contender cause with a rewarded killer only: the assisters of this death, sorted (public like the killer).
     UPROPERTY() TArray<FGuid> Assisters;
     UPROPERTY() FString CreatureName;
+    // Contender cause only: the killer's fatal source when it is his basic attack, dash or an active skill (the cast every
+    // witness saw; never a build card), and the reaction (ELDCombatReaction, 0 none) the fatal hit set off.
+    UPROPERTY() FLDCombatSourceRef Source;
+    UPROPERTY() uint8 Reaction = 0;
 };
 
 // One contender's kills, deaths and assists so far, for the hold-Tab scoreboard. Public like the kill notices that move it.
@@ -418,6 +423,9 @@ struct FLDCaptureEligibilityEvent
     // The locked fact's assisters (FLDCommittedDeath::Assisters); empty without a Contender cause.
     TArray<FGuid> Assisters;
     FString CreatureName;
+    // Contender cause only (FLDKillNotice::Source and Reaction).
+    FLDCombatSourceRef KillSource;
+    uint8 KillReaction = 0;
 };
 
 namespace LDCapture

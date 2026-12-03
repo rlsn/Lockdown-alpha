@@ -2,7 +2,7 @@
 param([string]$EngineRoot,[switch]$DevContentReload)
 . (Join-Path $PSScriptRoot 'Common.ps1')
 $engine = Resolve-LDEngine $EngineRoot
-Assert-LDEditorModules
+& (Join-Path $PSScriptRoot 'BuildEditor.ps1') -EngineRoot $engine
 Set-LDPlatformValidation Validate
 # Invoking OpenEditor requests an interactive editor window.
 # -DevContentReload: every new PIE match plays the demo_content.json last written by SyncDemoContentData.py, without

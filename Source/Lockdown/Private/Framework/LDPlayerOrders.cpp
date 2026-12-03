@@ -229,6 +229,7 @@ void ALDPlayerController::ExecuteQuickCastAim(ELDCombatEntry Entry)
             ClearQuickCastHold(Entry);
             ArmedCancelEntry=Entry;
             ++ArmedCancelSerial;
+            ++NoTargetSerial;
             SyncArmedEntryFromQuickCastHolds();
             PostIntentNotice(TEXT("指针附近没有目标"));
         }

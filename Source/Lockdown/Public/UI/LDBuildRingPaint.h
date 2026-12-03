@@ -59,4 +59,7 @@ namespace LDRingPaint
     LOCKDOWN_API FVector2D Polar(FVector2D Centre,float Radius,float Degrees);
     LOCKDOWN_API bool Inside(const TArray<FVector2D>& Convex,FVector2D Point);
     LOCKDOWN_API FLinearColor Mix(const FLinearColor& A,const FLinearColor& B,float T);
+    // The one monochrome vector glyph of each of the five stats (by stat id; FallbackIndex 0..4 for an unknown id), centred
+    // at Centre and spanning Size x Size. Every screen that shows a stat (build page, card corners, nameplates) draws it.
+    LOCKDOWN_API void StatGlyph(FPainter& P,FName StatId,int32 FallbackIndex,FVector2D Centre,float Size,const FLinearColor& Color);
 }
