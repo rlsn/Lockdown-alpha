@@ -3018,6 +3018,12 @@ LDHUD::FRecipeHint LDHUD::RecipeOneAway(const FLDDemoContentDefinitions& Content
             Copies+=Row.Copies;
         }
         if(Missing!=1||Shared<1||!Short||Copies<=BestCopies){continue;}
+        // Promise only what the matcher would really name once that copy is added (an earlier, equally specific row wins ties).
+        TArray<FName> With(Cards.GetData(),Cards.Num());With.Add(Short->Card);
+        TArray<ELDDemoElement> WithElements;
+        for(int32 Index=0;Index<Cards.Num();++Index){WithElements.Add(Elements.IsValidIndex(Index)?Elements[Index]:ELDDemoElement::None);}
+        WithElements.Add(Short->Element);
+        if(LDSkillCraft::MatchRecipe(Content.Recipes,Delivery,With,WithElements)!=&Recipe){continue;}
         BestCopies=Copies;
         Hint.Recipe=FName(*Recipe.Id);Hint.Card=Short->Card;Hint.Element=Short->Element;
     }

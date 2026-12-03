@@ -2143,15 +2143,26 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         // The card completes a recipe on its target skill: said once, after the stack line.
         if(Content&&Ring.Hosts.IsValidIndex(TargetHost)&&Ring.Hosts[TargetHost].Form==ELDCardForm::Skill)
         {
-            TArray<FName> Held;
-            for(const FCard& Each:Ring.Hosts[TargetHost].Cards){for(int32 Copy=0;Copy<Each.Copies;++Copy){Held.Add(Each.Definition);}}
-            const FLDDemoRecipeDefinition* Before=LDSkillCraft::MatchRecipe(Content->Recipes,Ring.Hosts[TargetHost].Mode,Held);
-            Held.Add(Definition);
-            const FLDDemoRecipeDefinition* After=LDSkillCraft::MatchRecipe(Content->Recipes,Ring.Hosts[TargetHost].Mode,Held);
-            if(After&&After!=Before)
+            // The installed copies with the element each holds (the own view), then the card with each element it could take.
+            const FHost& Host=Ring.Hosts[TargetHost];
+            TArray<FName> Held=View0.bValid?LDHUD::InstalledBuildCards(View0,Host.Active,Content):TArray<FName>();
+            TArray<ELDDemoElement> HeldElements=View0.bValid?LDHUD::InstalledBuildElements(View0,Host.Active,Content):TArray<ELDDemoElement>();
+            HeldElements.SetNum(Held.Num());
+            const FLDDemoRecipeDefinition* Before=LDSkillCraft::MatchRecipe(Content->Recipes,Host.Mode,Held,HeldElements);
+            const FLDDemoCardDefinition* Picked=LDHUD::CardDefinitionOf(Content,Definition);
+            TArray<ELDDemoElement> Choices;
+            if(Picked){for(const ELDDemoElement Choice:Picked->ChooseElements){Choices.Add(Choice);}}
+            if(Choices.IsEmpty()){Choices.Add(ELDDemoElement::None);}
+            Held.Add(Definition);HeldElements.Add(ELDDemoElement::None);
+            for(const ELDDemoElement Choice:Choices)
             {
-                const FString Made=FString::Printf(TEXT("凑成「%s」"),*LDHUD::ContentName(Content,After->Id));
+                HeldElements.Last()=Choice;
+                const FLDDemoRecipeDefinition* After=LDSkillCraft::MatchRecipe(Content->Recipes,Host.Mode,Held,HeldElements);
+                if(!After||After==Before){continue;}
+                FString Made=FString::Printf(TEXT("凑成「%s」"),*LDHUD::ContentName(Content,After->Id));
+                if(Choice!=ELDDemoElement::None){Made=FString(TEXT("选"))+LDHUD::ElementName(Choice)+TEXT(" ")+Made;}
                 Out.Stack=Out.Stack.IsEmpty()?Made:Out.Stack+TEXT(" · ")+Made;
+                break;
             }
         }
         const LDHUD::FCraftSlotPreview* Row=PreviewOn(Definition,TargetHost);

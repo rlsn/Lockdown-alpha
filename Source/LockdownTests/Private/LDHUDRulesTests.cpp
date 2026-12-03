@@ -2630,6 +2630,15 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     TestTrue(TEXT("One copy short names the recipe and the card"),Hint.Recipe==FName(TEXT("test_recipe_inferno"))&&Hint.Card==Fire);
     TestFalse(TEXT("A completed recipe is no hint"),LDHUD::RecipeOneAway(WithRecipe,Blank.Target.Mode,{Fire,Fire}).IsValid());
     TestFalse(TEXT("No shared card is no hint"),LDHUD::RecipeOneAway(WithRecipe,Blank.Target.Mode,{}).IsValid());
+    // A recipe the matcher would not name is never promised: the held cards complete an earlier row already, and the one
+    // copy a later row of the same size lacks would still leave the earlier row named.
+    FLDDemoContentDefinitions Shadowed=Content;
+    const FName Other(TEXT("test_build_other")),Third(TEXT("test_build_third"));
+    FLDDemoRecipeDefinition& Earlier=Shadowed.Recipes.AddDefaulted_GetRef();
+    Earlier.Id=TEXT("test_recipe_earlier");Earlier.Cards={FLDDemoRecipeCard(Other,2),FLDDemoRecipeCard(Fire,1)};
+    FLDDemoRecipeDefinition& Later=Shadowed.Recipes.AddDefaulted_GetRef();
+    Later.Id=TEXT("test_recipe_later");Later.Cards={FLDDemoRecipeCard(Third,2),FLDDemoRecipeCard(Fire,1)};
+    TestFalse(TEXT("A shadowed recipe is no hint"),LDHUD::RecipeOneAway(Shadowed,Blank.Target.Mode,{Other,Other,Fire,Third}).IsValid());
     return true;
 }
 
