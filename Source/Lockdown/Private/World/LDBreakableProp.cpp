@@ -35,6 +35,13 @@ UNiagaraComponent* BreakEffect(UWorld& World, const TCHAR* Path, const FVector& 
     return nullptr;
 }
 
+const TArray<TWeakObjectPtr<ALDBreakableProp>>& PropsOf(UWorld& World)
+{
+    static const TArray<TWeakObjectPtr<ALDBreakableProp>> None;
+    const auto* Set = World.GetSubsystem<ULDBreakablePropSet>();
+    return Set ? Set->Get() : None;
+}
+
 UStaticMeshComponent* CosmeticMesh(AActor& Owner, UStaticMesh& Mesh)
 {
     auto* Part = NewObject<UStaticMeshComponent>(&Owner);
@@ -96,6 +103,18 @@ void ALDBreakableProp::BeginPlay()
 {
     Super::BeginPlay();
     OnRep_State();
+}
+
+void ALDBreakableProp::PostRegisterAllComponents()
+{
+    Super::PostRegisterAllComponents();
+    if (auto* Set = GetWorld() ? GetWorld()->GetSubsystem<ULDBreakablePropSet>() : nullptr) { Set->Add(*this); }
+}
+
+void ALDBreakableProp::PostUnregisterAllComponents()
+{
+    if (auto* Set = GetWorld() ? GetWorld()->GetSubsystem<ULDBreakablePropSet>() : nullptr) { Set->Remove(*this); }
+    Super::PostUnregisterAllComponents();
 }
 
 void ALDBreakableProp::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -182,10 +201,12 @@ ALDBreakableProp* ALDBreakableProp::FindAt(UWorld& World, const FVector& Point)
 {
     ALDBreakableProp* Best = nullptr;
     double Distance = 2.; // Both wire forms round the authored mesh centre by less than one centimetre.
-    for (TActorIterator<ALDBreakableProp> It(&World); It; ++It)
+    for (const TWeakObjectPtr<ALDBreakableProp>& Weak : PropsOf(World))
     {
+        ALDBreakableProp* It = Weak.Get();
+        if (!It) { continue; }
         const double Delta = FVector::Dist(It->AttackPoint(), Point);
-        if (!It->IsBroken() && Delta < Distance) { Best = *It; Distance = Delta; }
+        if (!It->IsBroken() && Delta < Distance) { Best = It; Distance = Delta; }
     }
     return Best;
 }
@@ -195,9 +216,10 @@ ALDBreakableProp* ALDBreakableProp::FirstOnSegment(UWorld& World, const FVector&
 {
     Fraction = 1.;
     ALDBreakableProp* Best = nullptr;
-    for (TActorIterator<ALDBreakableProp> It(&World); It; ++It)
+    for (const TWeakObjectPtr<ALDBreakableProp>& Weak : PropsOf(World))
     {
-        if (It->IsBroken() || (Ignore && Ignore->Contains(*It))) { continue; }
+        ALDBreakableProp* It = Weak.Get();
+        if (!It || It->IsBroken() || (Ignore && Ignore->Contains(It))) { continue; }
         FBox Box = It->Bounds().ExpandBy(Padding);
         if (bPlanar && !bTraceHeight)
         {
@@ -210,7 +232,7 @@ ALDBreakableProp* ALDBreakableProp::FirstOnSegment(UWorld& World, const FVector&
             Box.Max.Z += 35.;
         }
         double Entry = 0.;
-        if (SegmentBox(Start, End, Box, Entry) && (!Best || Entry < Fraction)) { Best = *It; Fraction = Entry; }
+        if (SegmentBox(Start, End, Box, Entry) && (!Best || Entry < Fraction)) { Best = It; Fraction = Entry; }
     }
     return Best;
 }

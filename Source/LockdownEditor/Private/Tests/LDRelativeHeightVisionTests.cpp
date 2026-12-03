@@ -454,6 +454,14 @@ bool FLDLazyCoverageParity::RunTest(const FString& Parameters)
         && Lazy.Build(Geometry,{TEXT("lazy_sight"),1,1},{1400,1},Range,Error,World,&Terrain,true));
     bGood = bGood && Compare(TEXT("Bridge scene"), Eager, Lazy, {FVector(900,0,300), FVector(900,0,0), FVector(0,0,0),
         FVector(-700,300,0), FVector(1500,-400,0)});
+    // A rest's prefill samples the same columns a scan would.
+    FLDSightGeometry Prefilled;
+    bGood = bGood && TestTrue(TEXT("The prefilled bridge scene binds: ") + Error,
+        Prefilled.Build(Geometry,{TEXT("lazy_sight"),1,1},{1400,1},Range,Error,World,&Terrain,true));
+    int32 Slices = 0;
+    while (bGood && !Prefilled.CoveragePrefilled() && Slices < 1000000) { Prefilled.PrefillCoverage(FPlatformTime::Seconds() - 1.); ++Slices; }
+    bGood = bGood && TestTrue(FString::Printf(TEXT("The prefill completes in slices (%d)"), Slices), Prefilled.CoveragePrefilled() && Slices > 1)
+        && Compare(TEXT("Prefilled bridge scene"), Eager, Prefilled, {FVector(900,0,300), FVector(900,0,0), FVector(-700,300,0)});
     UEditorLoadingAndSavingUtils::NewBlankMap(false);
     return bGood;
 }

@@ -1142,6 +1142,20 @@ bool FLDDemoVisionCoveragePublicationTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Publication and AI-frame coverage selection never changes the unit fields"),
         Wire(View, Read) && Read.Units.Num() == 2 && Read.Units[0].Handle == View.Units[0].Handle
         && Read.Units[1].Handle == View.Units[1].Handle && Read.Footprint.CurrentBits == Actual);
+    // A scan out of time keeps the previous bits (none yet: a dark frame) and completes over later frames, bit for bit.
+    FLDObserverCoverage Sliced;
+    const double Spent = FPlatformTime::Seconds() - 1.;
+    TestFalse(TEXT("A first scan out of time publishes nothing yet"), Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, Spent));
+    TestTrue(TEXT("and its frame stays dark and codec-valid"), Sliced.IsScanning() && DarkValidFrame());
+    int32 Frames = 1;
+    while (Sliced.IsScanning() && Frames < 100000) { Sliced.Advance(Sight, Now, Spent); ++Frames; }
+    TestTrue(FString::Printf(TEXT("It completes over later frames (%d)"), Frames), !Sliced.IsScanning() && Frames > 2);
+    Sight.Coverage(East, Expected);
+    TestFalse(TEXT("The completed coverage is then published as is"), Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, Spent));
+    TestTrue(TEXT("and matches an unsliced scan"), Actual == Expected);
+    TestFalse(TEXT("A move rescan out of time keeps the previous bits"),
+        Sliced.Sample(Sight, West, Now + Hold, true, true, Actual, nullptr, Spent));
+    TestTrue(TEXT("unchanged while it scans"), Sliced.IsScanning() && Actual == Expected);
     return true;
 }
 

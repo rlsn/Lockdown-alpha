@@ -274,6 +274,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.Combat.Library.MoveSpeedAndCrit",
         "Lockdown.Rules.Combat.Library.GroundMark",
         "Lockdown.Rules.Combat.CraftDamagePackage",
+        "Lockdown.Rules.Combat.CardOpIndexParity",
         "Lockdown.Rules.DemoControl.TauntRestore",
         "Lockdown.Rules.DemoCombatEvaluation.Damage",
         "Lockdown.Rules.DemoCombatEvaluation.DamageDomains",

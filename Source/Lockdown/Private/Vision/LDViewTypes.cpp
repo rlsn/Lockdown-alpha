@@ -7,6 +7,29 @@
 #include "Serialization/BitReader.h"
 #include "Serialization/BitWriter.h"
 
+namespace LDObservation::Detail
+{
+void CoverageRuns(TConstArrayView<uint8> Bits, TArray<uint8>& Runs)
+{
+    Runs.Reset();
+    for (int32 Start = 0; Start < Bits.Num();)
+    {
+        int32 End = Start + 1;
+        while (End < Bits.Num() && End - Start < 256 && Bits[End] == Bits[Start]) { ++End; }
+        Runs.Add(uint8(End - Start - 1));
+        Runs.Add(Bits[Start]);
+        Start = End;
+    }
+}
+}
+
+int32 LDObservation::CoverageWireBytes(TConstArrayView<uint8> Bits)
+{
+    TArray<uint8> Runs;
+    Detail::CoverageRuns(Bits, Runs);
+    return FMath::Min(Runs.Num(), Bits.Num());
+}
+
 namespace
 {
 constexpr double MaxObservedCoordinateCm = 1000000.0;
@@ -304,14 +327,7 @@ bool SerializeObservedCoverage(FArchive& Ar, TArray<uint8>& Bits)
     if (Ar.IsSaving())
     {
         if (Bits.Num() != LDObservation::CoverageBytes) { return false; }
-        for (int32 Start = 0; Start < Bits.Num();)
-        {
-            int32 End = Start + 1;
-            while (End < Bits.Num() && End - Start < 256 && Bits[End] == Bits[Start]) { ++End; }
-            Runs.Add(uint8(End - Start - 1));
-            Runs.Add(Bits[Start]);
-            Start = End;
-        }
+        LDObservation::Detail::CoverageRuns(Bits, Runs);
         // Zero selects raw bytes; incompressible masks never grow beyond the original bitmap plus this header.
         if (Runs.Num() < Bits.Num()) { EncodedBytes = uint16(Runs.Num()); }
     }

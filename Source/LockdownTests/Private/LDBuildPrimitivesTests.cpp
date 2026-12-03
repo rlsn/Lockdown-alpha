@@ -7019,4 +7019,55 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// PERF-04: a projection indexes the effect operations its cards carry, so a card-effect read of an operation none of them
+// carries returns at once. Over the library's full builds every operation reads exactly what a card-by-card read gives.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardOpIndexParityTest, "Lockdown.Rules.Combat.CardOpIndexParity",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardOpIndexParityTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog->Get();
+    bool bGood = true;
+    int32 Builds = 0, Carried = 0, Skipped = 0;
+    for (const FLDBreakoutPreset& Preset : LDBreakoutPresets::All())
+    {
+        FLDGrowthBuild Build;
+        int64 XP = 0;
+        FString Error;
+        if (!TestTrue(FString::Printf(TEXT("%s builds: %s"), Preset.Id, *Error), LDBreakoutPresets::Build(Content, Preset, Build, XP, Error))) { return false; }
+        const FLDAttributeProjectionResult Projected = LDCombatSourceRules::ProjectBuildInput(
+            LDProgression::CombatProjectionInput(&Content, Build), *Catalog);
+        if (!TestTrue(FString::Printf(TEXT("%s projects"), Preset.Id), Projected.IsSuccess() && Projected.Value->bCardOpsIndexed)) { return false; }
+        ++Builds;
+        const FLDAttributeProjection& Indexed = Projected.Value.GetValue();
+        FLDAttributeProjection ByCard = Indexed;
+        ByCard.bCardOpsIndexed = false;
+        for (int32 Op = 0; Op < FLDAttributeProjection::CardOpWords * 64; ++Op)
+        {
+            TArray<FLDPassiveEffectRef> Fast, Slow;
+            FString FastError, SlowError;
+            const bool bFast = LDCombatSourceRules::CollectCardEffects(Indexed, ELDDemoEffectOp(Op), Catalog.Get(), Fast, FastError);
+            const bool bSlow = LDCombatSourceRules::CollectCardEffects(ByCard, ELDDemoEffectOp(Op), Catalog.Get(), Slow, SlowError);
+            bool bSame = bFast == bSlow && FastError == SlowError && Fast.Num() == Slow.Num();
+            for (int32 Index = 0; bSame && Index < Fast.Num(); ++Index)
+            {
+                const FLDPassiveEffectRef& A = Fast[Index];
+                const FLDPassiveEffectRef& B = Slow[Index];
+                bSame = A.Key == B.Key && A.Serial == B.Serial && A.Source == B.Source && A.TargetKind == B.TargetKind
+                    && A.Active == B.Active && A.Element == B.Element
+                    && FLDDemoEffectDefinition::StaticStruct()->CompareScriptStruct(&A.Effect, &B.Effect, PPF_None);
+            }
+            if (!bSame)
+            {
+                bGood = false;
+                AddError(FString::Printf(TEXT("%s: operation %d reads differently"), Preset.Id, Op));
+            }
+            Carried += Slow.IsEmpty() ? 0 : 1;
+            Skipped += Indexed.MayCarryCardOp(uint16(Op)) ? 0 : 1;
+        }
+    }
+    return TestTrue(FString::Printf(TEXT("The sweep reads carried operations and skips the rest (%d builds, %d carried, %d skipped)"),
+        Builds, Carried, Skipped), bGood && Builds > 0 && Carried > 0 && Skipped > 0);
+}
 #endif

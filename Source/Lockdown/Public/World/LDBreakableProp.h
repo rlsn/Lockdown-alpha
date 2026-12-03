@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Subsystems/WorldSubsystem.h"
 #include "LDBreakableProp.generated.h"
 
 class UBoxComponent;
@@ -31,6 +32,8 @@ class LOCKDOWN_API ALDBreakableProp : public AActor
 public:
     ALDBreakableProp();
     virtual void BeginPlay() override;
+    virtual void PostRegisterAllComponents() override;
+    virtual void PostUnregisterAllComponents() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
@@ -88,4 +91,17 @@ private:
     void StartBurst();
     void UpdateDebris(double Age);
     void ClearDebris();
+};
+
+// The breakable props of one world, kept as they register, so per-step segment and point queries skip the actor iterator.
+UCLASS()
+class LOCKDOWN_API ULDBreakablePropSet : public UWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    void Add(ALDBreakableProp& Prop) { Props.AddUnique(&Prop); }
+    void Remove(ALDBreakableProp& Prop) { Props.Remove(&Prop); }
+    const TArray<TWeakObjectPtr<ALDBreakableProp>>& Get() const { return Props; }
+private:
+    TArray<TWeakObjectPtr<ALDBreakableProp>> Props;
 };
