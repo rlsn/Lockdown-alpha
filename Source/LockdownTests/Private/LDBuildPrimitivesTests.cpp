@@ -6014,6 +6014,72 @@ bool FLDCombatLibraryWallBounceTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// A kicked wall is a flying thing: with 人肉保龄球 the body it runs into flies on along the slide; with 拿你当球踢 both sides hurt
+// and are stunned — the body takes the stun and the impact, the wall stops where it struck and takes the impact itself.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryWallKickAnswersTest, "Lockdown.Rules.Combat.Library.WallKickAnswers",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryWallKickAnswersTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    bool bGood = true;
+    for (const TCHAR* Answer : {TEXT("build_bowling"), TEXT("build_ball_kick")})
+    {
+        const bool bCrash = FString(Answer) == TEXT("build_ball_kick");
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Owner = F.AddBody(), Enemy = F.AddBody();
+        F.Place(Owner, 0, 0);
+        F.Place(Enemy, 560, 0);
+        const TCHAR* Host = TEXT("craft_q_ground");
+        const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+        FLDCombatActiveTerms Terms;
+        FString Error;
+        if (!InstallCards(*this, F, Owner, 6, {{TEXT("build_wall"), ELDCardTargetKind::Skill, FName(Host)}, {Answer, ELDCardTargetKind::Skill, FName(Host)}})
+            || !ActiveTerms(*this, F, Host, Terms)
+            || !TestTrue(FString(Answer) + TEXT(": the host compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Owner).AttributeProjection, Source, Terms, Error)))
+        { return false; }
+        FLDCombatHit Payload;
+        if (!TestTrue(FString(Answer) + TEXT(": the release builds: ") + Error,
+            FAccess::BuildPayload(*F.Driver, F.Body(Owner), Source, Terms, F.Foot(Owner), Payload, Error))) { return false; }
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Source = Source;
+        Action.TargetPoint = F.Foot(Owner) + FVector(300, 0, 0);
+        bool bHandled = false;
+        F.Now(1000);
+        TArray<FLDCombatBag>& Bags = FAccess::Bags(*F.Driver);
+        if (!TestTrue(FString(Answer) + TEXT(": the wall is raised: ") + Error,
+            FAccess::Delivery(*F.Driver, F.Body(Owner), Terms.Values, Terms.Target, Action, Payload, 1000, bHandled, Error)) || Bags.Num() != 1)
+        { return false; }
+        const int64 Hp = Bags[0].HpP2;
+        if (!TestTrue(FString(Answer) + TEXT(": the kick lands: ") + Error, FAccess::KickBag(*F.Driver, Bags[0], Bags[0].CentreCm - FVector(150, 0, 0), 2000, Error)))
+        { return false; }
+        TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+        Pending.Reset();
+        bool bMet = false, bOn = false, bStunned = false;
+        for (int64 At = 2050; At <= 2600 && !bMet; At += 50)
+        {
+            F.Now(At);
+            if (!TestTrue(FString(Answer) + TEXT(": the slide advances: ") + Error, FAccess::AdvanceLibrary(*F.Driver, At, Error))) { return false; }
+            for (const FLDCombatHit& Hit : Pending)
+            {
+                if (Hit.Target != Enemy) { continue; }
+                bMet = true;
+                bOn |= Hit.KnockbackCm > 10. && !Hit.bKnockbackPull && FVector::DotProduct(F.Foot(Enemy) - Hit.KnockbackAnchorCm, FVector(1, 0, 0)) > 0.;
+                bStunned |= Hit.StunDurationMs > 0;
+            }
+        }
+        bGood &= TestTrue(FString(Answer) + TEXT(": the kicked wall runs into the body"), bMet);
+        if (bCrash)
+        {
+            bGood &= TestTrue(TEXT("ball_kick: the body is stunned"), bStunned);
+            bGood &= TestTrue(TEXT("ball_kick: the wall stops where it struck, hurt"), Bags.Num() == 1 && Bags[0].SlideLeftCm <= 0. && Bags[0].HpP2 < Hp);
+        }
+        else { bGood &= TestTrue(TEXT("bowling: the body flies on along the slide"), bOn); }
+    }
+    return bGood;
+}
+
 // 筑墙 kicked across the whole Demo world: at every walkable spot, a wall raised two ways and kicked both ways is never caught
 // where it stands on geometry it only touches (beside it, behind it, under its end) while the lane right ahead is clear.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryWallSlideSurveyTest, "Lockdown.Rules.Combat.Library.WallSlideSurvey",

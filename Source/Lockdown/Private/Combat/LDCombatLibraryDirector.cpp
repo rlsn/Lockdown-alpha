@@ -510,11 +510,45 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
                 FLDCombatHit Settle=Bag.Payload;
                 Settle.HitId=FGuid::NewGuid();
                 Settle.Target=Ref;
+                // A sliding creation is a flying thing too (rule 1): push_transfer sends the body it runs into on along the slide
+                // with that share of what the slide has left, as a knocked body hands its push on.
+                const double OnCm=Settle.KnockbackTransferBp>0 ? Bag.SlideLeftCm*double(Settle.KnockbackTransferBp)/10000. : 0.;
+                if (OnCm>10.)
+                {
+                    Settle.KnockbackCm=FMath::Max(Settle.KnockbackCm,OnCm);
+                    Settle.KnockbackMs=FMath::Max<int64>(Settle.KnockbackMs,FMath::Max<int64>(1,int64(OnCm/BagSlideCmPerSec*1000.)));
+                    Settle.bKnockbackPull=false;
+                    if (Settle.KnockbackSource.Kind==ELDCombatSourceKind::None) { Settle.KnockbackSource=Settle.Source; }
+                    UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_TRANSFER t=%lld owner=%s target=%s cm=%.0f"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
+                        *LDLog::Id(Ref.Victim.EntityId),OnCm);
+                }
                 if (Settle.KnockbackCm>0 && (!Settle.bKnockbackPull || Settle.bKnockbackFromAnchor))
                 { Settle.bKnockbackFromAnchor=true; Settle.KnockbackAnchorCm=BagNearest(Bag,FootOf(*MetActor))-Bag.SlideDir*Bag.BodyRadiusCm; }
                 PendingHits.Add(MoveTemp(Settle));
                 UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_SETTLE t=%lld owner=%s target=%s"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
                     *LDLog::Id(Ref.Victim.EntityId));
+                // push_crash: both sides hurt and are stunned — the body takes the stun and the impact, the creation stops where it
+                // struck and takes the impact itself (a creation worn out by it goes off).
+                if (Bag.Payload.KnockbackBodyStunMs>0)
+                {
+                    FLDCombatHit Stun=Bare(FGuid::NewGuid(),Ref,Bag.Payload.SourceBody,Bag.Payload.CreditOwner,Bag.Payload.Source);
+                    Stun.StunDurationMs=Bag.Payload.KnockbackBodyStunMs;
+                    PendingHits.Add(MoveTemp(Stun));
+                    if (Bag.Payload.KnockbackImpactP2>0)
+                    {
+                        FLDCombatHit Crash=Bare(FGuid::NewGuid(),Ref,Bag.Payload.SourceBody,Bag.Payload.CreditOwner,Bag.Payload.Source);
+                        Crash.BaseP2=Bag.Payload.KnockbackImpactP2;
+                        Crash.bAddedDamage=true;
+                        PendingHits.Add(MoveTemp(Crash));
+                        Bag.HpP2-=FMath::Min(Bag.Payload.KnockbackImpactP2,Bag.HpP2);
+                    }
+                    Bag.SlideLeftCm=0;
+                    Bag.SlideHomeCm=FVector::ZeroVector;
+                    UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_CRASH t=%lld owner=%s target=%s stun_ms=%lld impact=%lld hp=%lld"),NowMs,
+                        *LDLog::Id(Bag.Payload.SourceEntity),*LDLog::Id(Ref.Victim.EntityId),Bag.Payload.KnockbackBodyStunMs,
+                        Bag.Payload.KnockbackImpactP2,Bag.HpP2);
+                    break;
+                }
             }
         }
     }

@@ -556,7 +556,8 @@ bool ALDCombatDirector::FollowAttachedCreations(int64 NowMs, FString& Error)
     for (FLDCombatBag& Bag : Bags)
     {
         if (Bag.bEscort || !Attaching(Bag.Payload.CastLedger)) { continue; }
-        if (!ClaimBy(*Bag.Payload.CastLedger,Bag.BodyRadiusCm,[&Bag](const FVector& Foot){ return BagNearest(Bag,Foot); })) { return false; }
+        // Touching it counts: a body pressed against a wall stands at its surface, give or take the movement's skin.
+        if (!ClaimBy(*Bag.Payload.CastLedger,Bag.BodyRadiusCm+2.,[&Bag](const FVector& Foot){ return BagNearest(Bag,Foot); })) { return false; }
         const ALDCharacter* On=Rider(*Bag.Payload.CastLedger);
         if (!On) { continue; }
         Stuck(*Bag.Payload.CastLedger,Bag.ObservedKey,Bag.CentreCm);
