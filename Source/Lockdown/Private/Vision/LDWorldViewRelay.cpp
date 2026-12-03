@@ -2145,7 +2145,8 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
                 FFadeableProp& Prop = FadeableProps.AddDefaulted_GetRef();
                 Prop.Primitive = Primitive;
                 FadeableKnown.Add(FObjectKey(Primitive));
-                bFadeGridDirty = true;
+                // A new prop takes the next index, so it joins the grid as it is; only removals renumber it.
+                if (!bFadeGridDirty) { AddToFadeGrid(FadeableProps.Num() - 1); }
             }
         });
     }
@@ -2319,17 +2320,22 @@ void ALDWorldViewRelay::RebuildFadeGrid()
     for (int32 Index = 0; Index < FadeableProps.Num(); ++Index)
     {
         const FFadeableProp& Prop = FadeableProps[Index];
-        const UPrimitiveComponent* Primitive = Prop.Primitive.Get();
-        if (!Primitive) { continue; }
         if (Prop.Fade > 0.f || Prop.InstancesFaded > 0) { FadeActive.Add(Index); }
-        // A movable prop's bounds may change: it is visited every frame, as every prop was.
-        if (Primitive->Mobility == EComponentMobility::Movable) { FadeMovable.Add(Index); continue; }
-        const FBox Box = Primitive->Bounds.GetBox();
-        for (int32 Y = FMath::FloorToInt32(Box.Min.Y / FadeGridCellCm); Y <= FMath::FloorToInt32(Box.Max.Y / FadeGridCellCm); ++Y)
-        {
-            for (int32 X = FMath::FloorToInt32(Box.Min.X / FadeGridCellCm); X <= FMath::FloorToInt32(Box.Max.X / FadeGridCellCm); ++X)
-            { FadeGrid.FindOrAdd(FIntPoint(X, Y)).Add(Index); }
-        }
+        AddToFadeGrid(Index);
     }
     bFadeGridDirty = false;
+}
+
+void ALDWorldViewRelay::AddToFadeGrid(int32 Index)
+{
+    const UPrimitiveComponent* Primitive = FadeableProps[Index].Primitive.Get();
+    if (!Primitive) { return; }
+    // A movable prop's bounds may change: it is visited every frame, as every prop was.
+    if (Primitive->Mobility == EComponentMobility::Movable) { FadeMovable.Add(Index); return; }
+    const FBox Box = Primitive->Bounds.GetBox();
+    for (int32 Y = FMath::FloorToInt32(Box.Min.Y / FadeGridCellCm); Y <= FMath::FloorToInt32(Box.Max.Y / FadeGridCellCm); ++Y)
+    {
+        for (int32 X = FMath::FloorToInt32(Box.Min.X / FadeGridCellCm); X <= FMath::FloorToInt32(Box.Max.X / FadeGridCellCm); ++X)
+        { FadeGrid.FindOrAdd(FIntPoint(X, Y)).Add(Index); }
+    }
 }

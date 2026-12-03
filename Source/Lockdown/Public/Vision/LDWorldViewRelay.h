@@ -478,6 +478,7 @@ private:
     TArray<int32> FadeActive;
     bool bFadeGridDirty = true;
     void RebuildFadeGrid();
+    void AddToFadeGrid(int32 Index);
     FLinearColor FadeWindow = FLinearColor::Transparent;
     double FadeablesScannedAt = -1;
     LDPropFade::FSweep FadeSweep;

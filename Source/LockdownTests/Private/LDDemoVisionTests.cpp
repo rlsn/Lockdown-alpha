@@ -1160,6 +1160,14 @@ bool FLDDemoVisionCoveragePublicationTest::RunTest(const FString& Parameters)
     Sight.Coverage(West, Expected);
     TestFalse(TEXT("The completed coverage is then published as is"), Sliced.Sample(Sight, West, Now, true, true, Actual, nullptr, true));
     TestTrue(TEXT("and matches an unsliced scan"), Actual == Expected);
+    // The refresh period counts from the accepted rescan: one whose slices outlast it lets the next move start at once.
+    Now += Hold;
+    Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true);
+    for (int32 Slice = 0; Sliced.IsScanning() && Slice < 100000; ++Slice) { Sliced.Advance(Sight, Now + Hold * 2, Spent); }
+    Now += Hold;
+    Sliced.Sample(Sight, West, Now, true, true, Actual, nullptr, true);
+    TestTrue(TEXT("A rescan that outlasted the refresh period lets the next move start at once"), Sliced.IsScanning());
+    for (int32 Slice = 0; Sliced.IsScanning() && Slice < 100000; ++Slice) { Sliced.Advance(Sight, Now, Spent); }
     // A prop that breaks (or comes back) between slices starts the scan over: what remains is a whole scan's slices.
     Now += Hold;
     Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true);

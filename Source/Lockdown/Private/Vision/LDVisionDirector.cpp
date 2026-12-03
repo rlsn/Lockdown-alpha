@@ -424,6 +424,10 @@ void FLDSightGeometry::PrepareNativeScope(const FVector2D& From) const
 {
     const FIntPoint Cell(FMath::FloorToInt32(From.X/GridCellCm),FMath::FloorToInt32(From.Y/GridCellCm));
     if(bHasNativeScope&&Cell==NativeScopeCell){return;}
+    // The wanted cell is taken out of the kept scopes before the current one is kept, so a full set never evicts it.
+    FNativeScope Wanted;
+    const int32 Found=NativeScopes.IndexOfByPredicate([&Cell](const FNativeScope& Scope){return Scope.Cell==Cell;});
+    if(Found!=INDEX_NONE){Wanted=MoveTemp(NativeScopes[Found]);NativeScopes.RemoveAt(Found);}
     if(bHasNativeScope)
     {
         FNativeScope& Kept=NativeScopes.AddDefaulted_GetRef();
@@ -432,14 +436,12 @@ void FLDSightGeometry::PrepareNativeScope(const FVector2D& From) const
         Kept.TerrainQueries=MoveTemp(NativeTerrainQueries);Kept.PropQueries=MoveTemp(NativePropQueries);
         if(NativeScopes.Num()>KeptNativeScopes){NativeScopes.RemoveAt(0);}
     }
-    if(const int32 Found=NativeScopes.IndexOfByPredicate([&Cell](const FNativeScope& Scope){return Scope.Cell==Cell;});Found!=INDEX_NONE)
+    if(Found!=INDEX_NONE)
     {
-        FNativeScope& Back=NativeScopes[Found];
         NativeScopeCell=Cell;bHasNativeScope=true;
-        LocalTerrainQuery=MoveTemp(Back.Terrain);LocalPropQuery=MoveTemp(Back.Prop);
-        LocalTerrainExcludedParts=MoveTemp(Back.TerrainExcluded);
-        NativeTerrainQueries=MoveTemp(Back.TerrainQueries);NativePropQueries=MoveTemp(Back.PropQueries);
-        NativeScopes.RemoveAt(Found);
+        LocalTerrainQuery=MoveTemp(Wanted.Terrain);LocalPropQuery=MoveTemp(Wanted.Prop);
+        LocalTerrainExcludedParts=MoveTemp(Wanted.TerrainExcluded);
+        NativeTerrainQueries=MoveTemp(Wanted.TerrainQueries);NativePropQueries=MoveTemp(Wanted.PropQueries);
         return;
     }
     const double Started=FPlatformTime::Seconds();++Diagnostics.Scopes;
@@ -989,6 +991,7 @@ bool FLDObserverCoverage::Sample(const FLDSightGeometry& Sight, const FVector& F
     if (Bits.Num() != LDObservation::CoverageBytes || World != Sight.Revision())
     {
         // No bits of this life and world to keep while a scan runs: a fresh one scans to the end now.
+        NextMoveRefreshAt = NowSeconds + MovingRefreshSeconds;
         if (Begin(Sight, Foot, NowSeconds)) { Advance(Sight, NowSeconds, 0.); }
         OutBits = Bits;
         return true;
@@ -999,6 +1002,8 @@ bool FLDObserverCoverage::Sample(const FLDSightGeometry& Sight, const FVector& F
         if (*MoveBudget <= 0) { bRecompute = false; }
         else { --*MoveBudget; }
     }
+    // The refresh period counts from the accepted rescan, however long its slices take.
+    if (bRecompute) { NextMoveRefreshAt = NowSeconds + MovingRefreshSeconds; }
     const bool bCompleted = bRecompute && (!Begin(Sight, Foot, NowSeconds) || (!bSliced && Advance(Sight, NowSeconds, 0.)));
     OutBits = Bits;
     return bCompleted;
@@ -1032,7 +1037,6 @@ void FLDObserverCoverage::Complete(const FLDSightGeometry& Sight, double NowSeco
     Pending = FLDSightGeometry::FCoverageScan();
     SourceFeet = PendingFeet;
     World = PendingWorld;
-    NextMoveRefreshAt = NowSeconds + MovingRefreshSeconds;
     bScanning = false;
 }
 
@@ -2020,7 +2024,9 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
     if (bPublish && Relay)
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionObserverSend);
-        if (bMeasureCoverageWire) { NoteCoverageWire(Observer); }
+        // Only a remote connection carries the frame over the wire; the Listen Host's own view never leaves the process.
+        const ALDPlayerController* Viewer = Observer.Controller.Get();
+        if (bMeasureCoverageWire && Viewer && !Viewer->IsLocalController()) { NoteCoverageWire(Observer); }
         Relay->ClientFullView(Observer.Latest);
     }
     return true;

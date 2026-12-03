@@ -103,8 +103,9 @@ class LOCKDOWN_API ULDBreakablePropSet : public UWorldSubsystem
 public:
     virtual void OnWorldBeginPlay(UWorld& World) override;
     virtual void Deinitialize() override;
-    void Add(ALDBreakableProp& Prop) { Props.AddUnique(&Prop); }
-    void Remove(ALDBreakableProp& Prop) { Props.Remove(&Prop); }
+    // A prop that registers or leaves (a level streaming in or out) also changes the live sight blockers.
+    void Add(ALDBreakableProp& Prop) { Props.AddUnique(&Prop); ++SightChanges; }
+    void Remove(ALDBreakableProp& Prop) { Props.Remove(&Prop); ++SightChanges; }
     const TArray<TWeakObjectPtr<ALDBreakableProp>>& Get() const { return Props; }
     // Counts the times a prop started or stopped blocking sight (broken, restored), so a sight scan in progress can tell.
     void NoteSightChange() { ++SightChanges; }
