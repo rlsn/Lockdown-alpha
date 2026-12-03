@@ -2,6 +2,14 @@
 #include "Core/LDLog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Combat/LDCombatElements.h"
+#include "Character/LDCharacter.h"
+#include "Components/CapsuleComponent.h"
+#include "Navigation/LDNavigationComponent.h"
+#include "Vision/LDWorldViewRelay.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "UObject/UObjectIterator.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDVFXTestGameMode.h"
@@ -50,6 +58,244 @@ bool Save(const TSharedRef<FJsonObject>& Report, const FString& File)
         && FFileHelper::SaveStringToFile(Json, *Temporary, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
         && IFileManager::Get().Move(*File, *Temporary, true, true);
 }
+
+// Real practice-map attacks. The only fixtures are build choices available in the practice menu.
+struct FPracticeHitVfxProbe
+{
+    TWeakObjectPtr<ALDPlayerController> Controller;
+    TSharedRef<FJsonObject> Report = MakeShared<FJsonObject>();
+    FString Output, Step = TEXT("awaiting practice field");
+    FGuid TargetId;
+    double Deadline = 0, NextOrder = 0;
+    bool bPrepared = false, bBasicDone = false, bSent = false, bObserved = false, bOwnerHit = false;
+    uint64 Frames[3] = {};
+    int64 BaselineDealt = 0;
+
+    bool End(bool bPassed)
+    {
+        Report->SetStringField(TEXT("last_step"), Step);
+        Report->SetStringField(TEXT("dummy"), TargetId.ToString(EGuidFormats::Digits));
+        Report->SetBoolField(TEXT("passed"), bPassed);
+        const bool bSaved = Save(Report, FPaths::Combine(Output, TEXT("PracticeHitVfx.json")));
+        UE_LOG(LogLDTest, Display, TEXT("LD_PRACTICE_HIT_VFX passed=%d saved=%d step=%s"), bPassed, bSaved, *Step);
+        FPlatformMisc::RequestExitWithStatus(false, bPassed && bSaved ? 0 : 2);
+        return false;
+    }
+
+    bool Prepare(ALDPlayerController& PC, ALDVFXTestGameMode& Mode, const FLDProgressionView& View)
+    {
+        ELDGrowthReason Reason = ELDGrowthReason::None;
+        if (!Mode.HasInfiniteDummyHealth())
+        {
+            Step = TEXT("set dummy infinite health");
+            PC.SubmitDevTest(ELDDevTestOp::SetDummyInfiniteHealth, 1, Reason);
+            return false;
+        }
+        FLDBuildCommand Cmd;
+        Cmd.CatalogDigest = View.CatalogDigest;
+        Cmd.ExpectedBuildRevision = View.BuildRevision;
+        const int32 Strength = View.StatPoints.IndexOfByPredicate([](const FLDStatPointsView& S){ return S.StatId == TEXT("stat_strength"); });
+        if (Strength == INDEX_NONE) { Step = TEXT("waiting for strength projection"); return false; }
+        const int32 Needed = 100 - View.StatPoints[Strength].Points;
+        if (Needed > View.UnspentPoints)
+        {
+            Step = TEXT("grant practice points");
+            PC.SubmitDevTest(ELDDevTestOp::GrantTestPoints, Needed - View.UnspentPoints, Reason);
+            return false;
+        }
+        if (Needed > 0)
+        {
+            Step = TEXT("allocate strength for basic critical hits");
+            Cmd.Kind = ELDBuildCommandKind::AllocatePoints;
+            Cmd.PointCounts.SetNumZeroed(View.StatPoints.Num());
+            Cmd.PointCounts[Strength] = uint8(Needed);
+            PC.SubmitBuild(Cmd, Reason);
+            return false;
+        }
+        const FName Q = TEXT("craft_q_targeted");
+        if (!View.Actives.ContainsByPredicate([&](const FLDActiveSlotView& A){ return A.Slot == 0 && A.DefinitionId == Q; }))
+        {
+            Step = TEXT("set targeted Q");
+            Cmd.Kind = ELDBuildCommandKind::SetDelivery;
+            Cmd.Slot = 0;
+            FLDDefinitionWire::Encode(Q, Cmd.Option);
+            PC.SubmitBuild(Cmd, Reason);
+            return false;
+        }
+        for (FName Id : {FName(TEXT("build_blaze")), FName(TEXT("build_spark"))})
+        {
+            const auto* Card = View.Cards.FindByPredicate([&](const FLDCardInstanceView& C){ return C.DefinitionId == Id; });
+            if (!Card)
+            {
+                Step = TEXT("grant ") + Id.ToString();
+                PC.SubmitDevTest(ELDDevTestOp::GrantCard, 1, Reason, Id);
+                return false;
+            }
+            if (Card->Target.Kind != ELDCardTargetKind::Skill || Card->Target.Active != Q)
+            {
+                Step = TEXT("install ") + Id.ToString();
+                Cmd.Kind = ELDBuildCommandKind::InstallCard;
+                Cmd.CardSerial = Card->Serial;
+                Cmd.CardTarget = ELDCardTargetKind::Skill;
+                FLDDefinitionWire::Encode(Q, Cmd.TargetDefinition);
+                PC.SubmitBuild(Cmd, Reason);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void Capture(UWorld& World, const FVector& Centre)
+    {
+        static const FString Systems[] = {
+            TEXT("/Game/StrikeVFX/FX/FX_RefractStrike1"),
+            TEXT("/Game/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_005"),
+            TEXT("/Game/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_009")
+        };
+        for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+        {
+            if (It->GetWorld() != &World || !It->IsRegistered() || !It->IsActive() || !It->GetAsset()) { continue; }
+            for (int32 I = bBasicDone ? 1 : 0; I < (bBasicDone ? 3 : 1); ++I)
+            {
+                if (Frames[I] || It->GetAsset()->GetPackage()->GetName() != Systems[I]) { continue; }
+                const double Distance = FVector::Dist(It->GetComponentLocation(), Centre);
+                const FString Asset = FPaths::GetCleanFilename(Systems[I]);
+                Report->SetNumberField(Asset + TEXT("_distance_cm"), Distance);
+                if (Distance > 1.) { continue; }
+                Frames[I] = GFrameCounter;
+                Report->SetStringField(Asset + TEXT("_system"), Systems[I]);
+                Report->SetStringField(Asset + TEXT("_location"), It->GetComponentLocation().ToString());
+                Report->SetStringField(Asset + TEXT("_capsule_centre"), Centre.ToString());
+                Report->SetNumberField(Asset + TEXT("_frame"), Frames[I]);
+            }
+        }
+    }
+
+    bool Tick()
+    {
+        const double Now = FPlatformTime::Seconds();
+        if (Now >= Deadline) { return End(false); }
+        auto* PC = Controller.Get();
+        UWorld* World = PC ? PC->GetWorld() : nullptr;
+        auto* Mode = World ? World->GetAuthGameMode<ALDVFXTestGameMode>() : nullptr;
+        if (!Mode || !PC->GetPawn() || !PC->Navigation || !PC->CanWorldCommand()) { return true; }
+        if (!bPrepared)
+        {
+            const auto* View = PC->ReadOwnProgression();
+            if (View && Now >= NextOrder)
+            {
+                NextOrder = Now + .5;
+                bPrepared = Prepare(*PC, *Mode, *View);
+                if (bPrepared) { Report->SetStringField(TEXT("attacker"), PC->OwnerState.ContenderId.ToString(EGuidFormats::Digits)); }
+            }
+            return true;
+        }
+
+        const auto* Relay = PC->LocalView();
+        if (!Relay) { return true; }
+        const auto Read = Relay->ReadObservedFrame();
+        if (Read.Status != ELDObservedViewStatus::Current || !Read.Frame) { return true; }
+        const FVector Here = PC->GetPawn()->GetActorLocation();
+        const FLDObservedUnitView* Target = nullptr;
+        for (const auto& U : Read.Frame->Units)
+        {
+            if (!Mode->IsDummy(U.ContenderId) || (TargetId.IsValid() && TargetId != U.ContenderId)) { continue; }
+            if (!Target || FVector::DistSquared2D(Here, U.FeetCm) < FVector::DistSquared2D(Here, Target->FeetCm)) { Target = &U; }
+        }
+        if (!Target)
+        {
+            Step = TEXT("approach authored dummies for visibility");
+            if (!TargetId.IsValid() && Now >= NextOrder)
+            {
+                TArray<APlayerStart*> Starts;
+                FString Error;
+                if (Mode->CollectStarts(World, Starts, Error))
+                {
+                    APlayerStart* Closest = Starts[LDMatchLifecycle::VFXMaxPlayers];
+                    for (int32 I = LDMatchLifecycle::VFXMaxPlayers + 1; I < Starts.Num(); ++I)
+                    {
+                        if (FVector::DistSquared2D(Here, Starts[I]->GetActorLocation()) < FVector::DistSquared2D(Here, Closest->GetActorLocation())) { Closest = Starts[I]; }
+                    }
+                    PC->Navigation->Navigate(Closest->GetActorLocation());
+                }
+                NextOrder = Now + 2.;
+            }
+            return true;
+        }
+        TargetId = Target->ContenderId;
+        FLDContenderLifeRead Life;
+        ALDCharacter* Body = nullptr;
+        FString Error;
+        if (!Mode->ReadContenderLife(Mode->GetMatchContext(), TargetId, Life, Error)) { return true; }
+        Mode->ResolveBody(Mode->GetMatchContext(), Life.Body, Body);
+        if (!Body || !Body->GetCapsuleComponent()) { return true; }
+        const FVector Centre = Body->GetCapsuleComponent()->GetComponentLocation();
+
+        if (bSent)
+        {
+            Capture(*World, Centre);
+            if (!bBasicDone)
+            {
+                bOwnerHit |= PC->CombatView.Cues.LastDealtAtMs > BaselineDealt && (PC->CombatView.Cues.LastDealtFlags & LDObservation::Critical) != 0;
+                bObserved |= Target->RecentHitAgePlusOneMs && Target->RecentHitId.IsValid() && (Target->HitFlags & LDObservation::Critical) != 0;
+                Report->SetBoolField(TEXT("basic_owner_critical"), bOwnerHit);
+                Report->SetBoolField(TEXT("basic_observer_critical"), bObserved);
+                if (bOwnerHit && bObserved && Frames[0])
+                {
+                    FScreenshotRequest::RequestScreenshot(FPaths::Combine(Output, TEXT("BasicCritical.png")), false, false);
+                    PC->StopCombatAndOrders();
+                    bBasicDone = true;
+                    bSent = bObserved = false;
+                    NextOrder = Now + .75;
+                    return true;
+                }
+            }
+            else
+            {
+                bObserved |= Target->RecentReactionAgePlusOneMs && Target->RecentReaction == uint8(ELDCombatReaction::Overload);
+                Report->SetBoolField(TEXT("q_observer_overload"), bObserved);
+                if (bObserved && Frames[1] && Frames[2])
+                {
+                    if (Frames[1] != Frames[2]) { Step = TEXT("overload components first observed on different frames"); return End(false); }
+                    const FString Shot = FPaths::Combine(Output, TEXT("Overload.png"));
+                    if (!Report->HasField(TEXT("overload_screenshot")))
+                    {
+                        FScreenshotRequest::RequestScreenshot(Shot, false, false);
+                        Report->SetStringField(TEXT("overload_screenshot"), Shot);
+                        PC->StopCombatAndOrders();
+                    }
+                    if (FPaths::FileExists(Shot) && FPaths::FileExists(FPaths::Combine(Output, TEXT("BasicCritical.png"))))
+                    { Step = TEXT("real basic critical and crafted overload verified"); return End(true); }
+                    return true;
+                }
+            }
+        }
+        if (Now >= NextOrder)
+        {
+            if (!bBasicDone)
+            {
+                Step = TEXT("basic attack - waiting for owner, observed critical and strike VFX");
+                if (!bSent) { BaselineDealt = PC->CombatView.Cues.LastDealtAtMs; }
+                PC->Navigation->AttackUnit(Target->Handle, Target->ObservationEpoch);
+            }
+            else
+            {
+                Step = TEXT("targeted fire + shock Q - waiting for observed overload and both explosions");
+                FLDCombatTarget Aim;
+                Aim.Kind = ELDCombatTargetKind::Unit;
+                Aim.Observed = Target->Handle;
+                Aim.ObservationEpoch = Target->ObservationEpoch;
+                const FVector Feet = Target->FeetCm;
+                PC->ActivateCombatEntry(ELDCombatEntry::Q, &Aim, &Feet);
+                ELDCombatEntry Armed;
+                if (PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::Q) { PC->ConfirmArmedEntry(Aim, &Feet); }
+            }
+            bSent = true;
+            NextOrder = Now + 3.;
+        }
+        return true;
+    }
+};
 
 // This scenario survives the two controller replacements by finding the current owner's controller each tick.
 struct FPracticeRoomProbe
@@ -423,6 +669,23 @@ bool TickRoom(const TSharedRef<FRoomProbe>& Probe)
 
 void LDDemoTests::StartWorldRoomProbe(ALDPlayerController& Controller)
 {
+    if (FParse::Param(FCommandLine::Get(), TEXT("LDPracticeHitVfxProbe")))
+    {
+        if (!Controller.IsLocalController() || !Controller.GetLocalPlayer() || !ALDVFXTestGameMode::IsTestWorld(Controller.GetWorld())) { return; }
+        auto Hit = MakeShared<FPracticeHitVfxProbe>();
+        if (!FParse::Value(FCommandLine::Get(), TEXT("LDPracticeHitVfxOutput="), Hit->Output)
+            || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Hit->Output), FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts")))
+            || !IFileManager::Get().MakeDirectory(*Hit->Output, true))
+        {
+            UE_LOG(LogLDTest, Error, TEXT("LD_PRACTICE_HIT_VFX requires a project Artifacts output directory."));
+            FPlatformMisc::RequestExitWithStatus(false, 2);
+            return;
+        }
+        Hit->Controller = &Controller;
+        Hit->Deadline = FPlatformTime::Seconds() + 120.;
+        FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Hit](float){ return Hit->Tick(); }));
+        return;
+    }
     const bool bPractice = FParse::Param(FCommandLine::Get(), TEXT("LDPracticeRoomProbe"));
     if ((!bPractice && !FParse::Param(FCommandLine::Get(), TEXT("LDDemoWorldRoomProbe"))) || !Controller.IsLocalController()
         || UWorld::RemovePIEPrefix(Controller.GetWorld()->GetOutermost()->GetName()) != LDDemoEntry::WorldMap) { return; }
