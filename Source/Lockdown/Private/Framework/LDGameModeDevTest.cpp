@@ -36,6 +36,7 @@ bool ALDGameMode::DevSetInvulnerable(const FGuid& Contender, bool bEnabled, cons
     { Error = TEXT("生命不减需要当前参赛者与有效对局"); return false; }
     if (bEnabled) { DevInvulnerable.Add(Contender); }
     else { DevInvulnerable.Remove(Contender); }
+    if (auto* PC = FindContenderController(Contender)) { PC->bDevInvulnerable = bEnabled; PC->ForceNetUpdate(); }
     Error = bEnabled ? TEXT("生命不减已开启") : TEXT("生命不减已关闭");
     return true;
 }

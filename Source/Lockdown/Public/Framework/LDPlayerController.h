@@ -139,6 +139,8 @@ public:
     void ToggleDevFreeCamera();
     bool ToggleDevTestMenu();
     UPROPERTY(Replicated) bool bDevPeaceful = false;
+    // The own DEV invulnerability as the authority committed it, so the test menu shows the real switch state.
+    UPROPERTY(Replicated) bool bDevInvulnerable = false;
     void TickDevTestInput(float Delta);
     bool IsDevFreeCameraActive() const;
     UFUNCTION(Server,Reliable) void ServerEnableDevTest(uint32 Generation);
@@ -310,7 +312,7 @@ private:
     UPROPERTY() TObjectPtr<ACameraActor> DevFreeCamera;
     TOptional<double> DevCameraGroundZ;
     uint32 DevCameraMatch = 0, DevCameraLife = 0;
-    bool bDevMenuChordDown = false, bDevTeleportKeyDown = false, bDevMenuPending = false;
+    bool bDevMenuChordDown = false, bDevRepeatChordDown = false, bDevTeleportKeyDown = false, bDevMenuPending = false;
     uint64 DevTeleportRequest = 0;
     void EndDevFreeCamera();
 #if WITH_DEV_AUTOMATION_TESTS

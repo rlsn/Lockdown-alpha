@@ -107,8 +107,10 @@ git lfs pull                     # 新工作区的 Content 只有 LFS 指针
 **DEV 测试模式**：房主用 `OpenStandalone.ps1 -DevTest`（打包版 `OpenPackaged.ps1 -DevTest`，即 `-LDDevGrowthFixture`）开房，或开发构建里房主按 `Ctrl+回车` 开启；
 全员可见“测试模式”标记。面板与 `ld.Dev.*` 控制台命令（注册在 `LDPlayerDevTest.cpp`）只把输入换成 DEV 命令，结果由服务器在 Transactions 阶段按真实规则提交；
 改变整局的命令只接受房主，其他人回 `NotAuthority`；没有开关的房主、Shipping 构建、旧局或旧生命的请求明确拒绝。测试会话的结果是夹具证据，不能当无作弊整局的验收。
+测试菜单（`LDDevTestPanel`）停靠在右侧：顶部搜索跨全部分类（含卡名与 id），开关条显示服务器已提交的状态，Ctrl+点击按钮加入收藏，
+Ctrl+R 重复上一条；“本机”页的调试显示与网络模拟只作用于本进程。同一菜单也用于特效测试场，只显示该场接受的练习命令。
 
-**自由构筑**：开测试模式后按 `` ` `` 打开控制台，`ld.Dev.Cards [关键字]` 按 id 或名字查牌，`ld.Dev.Card <id> [份数]` 把牌直接放进牌库，
+**自由构筑**：在测试菜单搜索卡名直接放入牌库，或按 `` ` `` 打开控制台，`ld.Dev.Cards [关键字]` 按 id 或名字查牌，`ld.Dev.Card <id> [份数]` 把牌直接放进牌库，
 `ld.Dev.XP 5340` 升满级拿满容量；阵亡或休息时在构筑页装牌（`ld.Dev.Reset` 回开局）。
 
 ## 试玩问题排查
