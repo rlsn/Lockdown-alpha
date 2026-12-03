@@ -4245,4 +4245,90 @@ bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// The movement mechanics a crafted skill carries: a tether keeps a rival beyond attack reach, a dash back answers a rival closing
+// in on a protecting body, and a swap leaves the rival in an enemy ground or takes him into the caster's own. Q holds a plain
+// damaging skill of the same delivery, so each case shows the mechanic skill chosen over it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentMovementMechanicsTest, "Lockdown.Rules.DemoOpponentPolicy.MovementMechanics",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentMovementMechanicsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EBody = ELDOpponentBodyKind;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    Base.Self.Level = 1;
+    Base.Self.CardCapacity = 6;
+    const FLDDemoAbilityDefinition* PlainQ = CraftedHost(C, {ELDDemoTargetMode::Unit}, 0);
+    const FLDDemoAbilityDefinition* MechanicW = CraftedHost(C, {ELDDemoTargetMode::Unit}, 1);
+    if (!TestTrue(TEXT("The catalog has targeted deliveries on Q and W"), PlainQ && MechanicW)) { return false; }
+    const auto Pick = [&](const FLDDemoCardDefinition& Card, TArray<FLDOpponentUnit> Units, bool bLow, TArray<FLDOpponentGround> Grounds)
+    {
+        auto Frame = Base;
+        Frame.Self.Actives = {Active(*PlainQ->Id, 0), Active(*MechanicW->Id, 1)};
+        Frame.Self.Cards = {InstalledOn(1, Card.Id, MechanicW->Id)};
+        Frame.Self.Sources = {ReadySource(ELDOpponentSourceSlot::Q, PlainQ->Id), ReadySource(ELDOpponentSourceSlot::W, MechanicW->Id)};
+        if (bLow) { Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 5; }
+        Frame.Units = MoveTemp(Units);
+        Frame.Grounds = MoveTemp(Grounds);
+        FLDOpponentPolicyState State;
+        const FLDOpponentBodyIntent Body = LDOpponentPolicy::EngageUnit(Frame, C, State, Frame.Units[0]);
+        return Body.Kind == EBody::Activate ? Body.Source : ELDOpponentSourceSlot::Dash;
+    };
+    const auto Ground = [](bool bEnemy)
+    {
+        FLDOpponentGround Out;
+        Out.Kind = 1;
+        Out.View.Shape = ELDObservedGroundShape::Circle;
+        Out.View.CentreCm = FVector::ZeroVector;
+        Out.View.RadiusCm = 150.f;
+        Out.bEnemy = bEnemy;
+        return Out;
+    };
+    FLDOpponentSelf Probe = Base.Self;
+    Probe.Actives = {Active(*MechanicW->Id, 1)};
+    const double Range = RangeOf(Probe, Probe.Actives[0], C);
+    const double Attack = double(Base.Self.Attributes.AttackRangeCm.Numerator) / double(Base.Self.Attributes.AttackRangeCm.Denominator);
+    const double Near = FMath::Min(Attack, Range) * .8;
+    bool bGood = true;
+    const auto CardWith = [&](ELDDemoEffectOp Op) { return FittingBuildCard(C, *MechanicW, [Op](const FLDDemoCardDefinition& Row) { return HasOp(Row, Op); }); };
+
+    if (const FLDDemoCardDefinition* Leash = CardWith(ELDDemoEffectOp::Tether); Leash && Range > Attack + 20.)
+    {
+        bGood &= TestTrue(TEXT("A tether goes on a rival beyond attack reach"),
+            Pick(*Leash, {Unit(2, ELDOpponentUnitKind::Contender, .5 * (Attack + Range), 0)}, false, {}) == ELDOpponentSourceSlot::W);
+        bGood &= TestTrue(TEXT("Within attack reach the plain skill goes first"),
+            Pick(*Leash, {Unit(2, ELDOpponentUnitKind::Contender, Near, 0)}, false, {}) == ELDOpponentSourceSlot::Q);
+    }
+    else { AddWarning(TEXT("No tether card fits a targeted delivery with reach beyond attack range.")); }
+
+    if (const FLDDemoCardDefinition* Recoil = CardWith(ELDDemoEffectOp::DashBack))
+    {
+        bGood &= TestTrue(TEXT("A protecting body hits and dashes back from a rival closing in"),
+            Pick(*Recoil, {Unit(2, ELDOpponentUnitKind::Contender, Near, 0)}, true, {}) == ELDOpponentSourceSlot::W);
+        bGood &= TestTrue(TEXT("At full health the dash back waits"),
+            Pick(*Recoil, {Unit(2, ELDOpponentUnitKind::Contender, Near, 0)}, false, {}) == ELDOpponentSourceSlot::Q);
+    }
+    else { AddWarning(TEXT("No dash-back card fits a targeted delivery.")); }
+
+    if (const FLDDemoCardDefinition* Swap = CardWith(ELDDemoEffectOp::Swap))
+    {
+        const double Out = FMath::Max(Near, 200.);
+        if (Out <= Range)
+        {
+            bGood &= TestTrue(TEXT("A swap leaves the rival in the enemy ground the caster stands in"),
+                Pick(*Swap, {Unit(2, ELDOpponentUnitKind::Contender, Out, 0)}, false, {Ground(true)}) == ELDOpponentSourceSlot::W);
+            bGood &= TestTrue(TEXT("A swap takes the rival into the caster's own ground"),
+                Pick(*Swap, {Unit(2, ELDOpponentUnitKind::Contender, Out, 0)}, false, {Ground(false)}) == ELDOpponentSourceSlot::W);
+            bGood &= TestTrue(TEXT("Without a ground to trade the plain skill goes first"),
+                Pick(*Swap, {Unit(2, ELDOpponentUnitKind::Contender, Out, 0)}, false, {}) == ELDOpponentSourceSlot::Q);
+        }
+    }
+    else { AddWarning(TEXT("No swap card fits a targeted delivery.")); }
+    return bGood;
+}
+
 #endif

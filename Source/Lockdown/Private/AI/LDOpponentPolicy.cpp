@@ -129,6 +129,11 @@ struct FSourceShape
     // telegraph is about to land; an escape (a lock break) when the body must protect itself.
     bool bCounter = false;
     bool bEscape = false;
+    // Movement mechanics: a swap trades places with the body it hits; a tether leashes it to the caster; a dash back carries
+    // the caster away from where it aimed after the release.
+    bool bSwap = false;
+    bool bTether = false;
+    bool bRetreat = false;
 };
 
 void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& Out)
@@ -168,6 +173,9 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
         case ELDDemoEffectOp::ReflectStance:
         case ELDDemoEffectOp::DisplaceResist: Out.bCounter = true; break;
         case ELDDemoEffectOp::LockBreak: Out.bEscape = true; break;
+        case ELDDemoEffectOp::Swap: Out.bSwap = true; break;
+        case ELDDemoEffectOp::Tether: Out.bTether = true; break;
+        case ELDDemoEffectOp::DashBack: Out.bRetreat = true; break;
         case ELDDemoEffectOp::Cleanse: Out.bDispelRoot = true; break;
         case ELDDemoEffectOp::Stun: Out.bStun = true; break;
         case ELDDemoEffectOp::Shield: Out.bShield = true; break;
@@ -678,6 +686,15 @@ bool IncomingBurst(const FContext& C)
 // §6.3 fixed order: self-protection, mobility, control, damage; basic attacks stay with the order. With OutCloseInCm, a
 // ready damaging cast the target stands just beyond (inside basic-attack reach, outside the cast's) reports the gap to step
 // in to instead of being skipped.
+FLDGroundState GroundShape(const FLDObservedGroundState& View);
+
+// Whether Foot stands inside a public ground in sight: an enemy one (bEnemy) or one no enemy owns.
+bool InGround(const FContext& C, const FVector& Foot, bool bEnemy)
+{
+    return C.Frame.Grounds.ContainsByPredicate([&](const FLDOpponentGround& Ground)
+        { return Ground.bEnemy == bEnemy && LDCombatElements::GroundContains(GroundShape(Ground.View), Foot); });
+}
+
 TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActivationNeed& Need, double* OutCloseInCm = nullptr)
 {
     if (C.Self.bChanneling) { return {}; }
@@ -783,8 +800,13 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                 const bool bCounterNow = Shape.bCounter && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
                     && (IncomingBurst(C) || C.Distance(Need.Target->FootCm) <= C.AttackRangeCm);
                 const bool bEscapeNow = Shape.bEscape && Need.bProtect && Need.Target && C.Distance(Need.Target->FootCm) <= C.AttackRangeCm;
+                // A dash back hits the rival closing in and carries the caster away from him; a swap out of an enemy ground
+                // leaves the rival standing in it.
+                const bool bContender = Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender;
+                const bool bRetreatNow = Shape.bRetreat && Need.bProtect && bContender && C.Distance(Need.Target->FootCm) <= C.AttackRangeCm;
+                const bool bSwapOut = Shape.bSwap && bContender && InGround(C, C.Self.FootCm, true) && !InGround(C, Need.Target->FootCm, true);
                 if (!bUse && Shape.bCrafted && (((Shape.bShield || Shape.bHeal) && Need.bProtect) || (Shape.bShield && IncomingBurst(C))
-                    || bCounterNow || bEscapeNow || (Shape.bDispelRoot && Need.bCleanseRoot)))
+                    || bCounterNow || bEscapeNow || bRetreatNow || bSwapOut || (Shape.bDispelRoot && Need.bCleanseRoot)))
                 {
                     if (Shape.Mode == ELDDemoTargetMode::Self) { bUse = true; }
                     else if (bTargetInRange && Shape.Mode == ELDDemoTargetMode::Unit)
@@ -856,9 +878,13 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             {
                 // Control goes first: a root; a stun or knockback on a sole sprayer (both reset his progress); a stun or slow
                 // on a rival contender that stands beyond basic-attack reach (it keeps a fleeing body in the fight).
-                const bool bControl = Shape.bRoot || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback || (Shape.bPull && Shape.bCrafted)))
-                    || (Need.bAllowDamage && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
-                        && (Shape.bStun || Shape.bSlow) && C.Distance(Need.Target->FootCm) > C.AttackRangeCm);
+                // A crafted swap takes a sole sprayer off his turf, and puts a rival into the caster's own ground; a tether keeps
+                // a fleeing rival in reach like a slow.
+                const bool bRival = Need.bAllowDamage && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender;
+                const bool bControl = Shape.bRoot
+                    || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback || ((Shape.bPull || Shape.bSwap) && Shape.bCrafted)))
+                    || (bRival && (Shape.bStun || Shape.bSlow || (Shape.bTether && Shape.bCrafted)) && C.Distance(Need.Target->FootCm) > C.AttackRangeCm)
+                    || (bRival && Shape.bSwap && Shape.bCrafted && InGround(C, C.Self.FootCm, false) && !InGround(C, Need.Target->FootCm, false));
                 if ((Tier == 2 ? bControl : Shape.bDamage && Need.bAllowDamage) && bTargetInRange)
                 {
                     if (Shape.Mode == ELDDemoTargetMode::Unit)
