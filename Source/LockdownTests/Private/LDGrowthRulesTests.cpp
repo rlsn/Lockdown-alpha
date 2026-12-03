@@ -204,7 +204,7 @@ bool GrowthTestRunWire(FAutomationTestBase& Test)
         ELDBuildCommandKind::FinalMod, ELDBuildCommandKind::RankUpSkill, ELDBuildCommandKind::PickCard, ELDBuildCommandKind::SkipCards,
         ELDBuildCommandKind::RerollCards, ELDBuildCommandKind::InstallCard, ELDBuildCommandKind::UninstallCard,
         ELDBuildCommandKind::SellBlueprint, ELDBuildCommandKind::SetDelivery, ELDBuildCommandKind::SellCard,
-        ELDBuildCommandKind::TradeCards, ELDBuildCommandKind::SetNonAttack})
+        ELDBuildCommandKind::TradeCards, ELDBuildCommandKind::SetNonAttack, ELDBuildCommandKind::Undo})
     {
         bGood &= Test.TestTrue(FString::Printf(TEXT("Build kind %u is known"), uint32(Kind)), LDGrowthWire::IsKnownBuildKind(Kind));
     }
@@ -216,8 +216,8 @@ bool GrowthTestRunWire(FAutomationTestBase& Test)
         bGood &= Test.TestTrue(FString::Printf(TEXT("Build kind %u is retired"), uint32(Kind)), LDGrowthWire::IsRetiredBuildKind(Kind));
     }
     bGood &= Test.TestFalse(TEXT("A live kind is not retired"), LDGrowthWire::IsRetiredBuildKind(ELDBuildCommandKind::SetDelivery));
-    // 10-13, 24 and 25 are the retired component commands, 20 the retired skill merchant; 36-39 are the shop's, 40 is SetDelivery, 41-42 sell and trade cards, 43 SetNonAttack, 44 is unused.
-    for (const uint8 Unknown : {uint8(0), uint8(4), uint8(9), uint8(10), uint8(13), uint8(20), uint8(24), uint8(25), uint8(44), uint8(255)})
+    // 10-13, 24 and 25 are the retired component commands, 20 the retired skill merchant; 36-39 are the shop's, 40 is SetDelivery, 41-42 sell and trade cards, 43 SetNonAttack, 44 Undo, 45 is unused.
+    for (const uint8 Unknown : {uint8(0), uint8(4), uint8(9), uint8(10), uint8(13), uint8(20), uint8(24), uint8(25), uint8(45), uint8(255)})
     {
         bGood &= Test.TestFalse(FString::Printf(TEXT("Build kind %u is refused"), uint32(Unknown)),
             LDGrowthWire::IsKnownBuildKind(static_cast<ELDBuildCommandKind>(Unknown)));
@@ -831,7 +831,7 @@ bool GrowthTestRunPrivacy(FAutomationTestBase& Test)
          TEXT("ProgressionRevision"), TEXT("BuildRevision"), TEXT("CombatInstalledRevision"), TEXT("UnspentPoints"), TEXT("ShopSpentPoints"),
          TEXT("StatPoints"), TEXT("Actives"), TEXT("Cards"), TEXT("CardCapacity"),
          TEXT("QueuedCardOffers"), TEXT("bHasCardOffer"), TEXT("CardOffer"), TEXT("BankedOffers"), TEXT("CardRerolls"), TEXT("CatalogDigest"),
-         TEXT("Shop"), TEXT("FieldRewards")});
+         TEXT("Shop"), TEXT("FieldRewards"), TEXT("UndoKind"), TEXT("UndoCards"), TEXT("UndoPoints")});
     bGood &= GrowthTestExactFields(Test, FLDShopView::StaticStruct(), {TEXT("bStocked"), TEXT("Revision"), TEXT("Slots"),
         TEXT("RefreshPrice"), TEXT("SkillPointPrice"), TEXT("SkillPointsBought"), TEXT("SkillPointsMax")});
     bGood &= GrowthTestExactFields(Test, FLDShopSlotView::StaticStruct(), {TEXT("Kind"), TEXT("DefinitionId"), TEXT("Price"), TEXT("bSold")});
@@ -2088,9 +2088,10 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     FLDRewardReceipt Receipt;
     if (!Settle(Assisted, Receipt)) { return false; }
     TestTrue(TEXT("The assisted kill is granted once"), Receipt.Outcome == ELDRewardOutcome::Granted && Receipt.Recipient == Killer);
-    TestTrue(TEXT("Killer receives 100% XP + 1 PvP offer; each assister receives 50% XP + 1 stat point"),
+    TestTrue(TEXT("Killer receives 100% XP + 1 stat point and no offer; each assister receives 50% XP + 1 stat point"),
         XP(Killer) == KillerXP && XP(A1) == AssistXP && XP(A2) == AssistXP && XP(Victim) == 0
-        && Development->FindProgression(Killer)->PvPKillsInSegment[0] == 1
+        && Development->FindProgression(Killer)->PvPKillsInSegment[0] == 1 && Development->FindBuild(Killer)->AwardedPoints == 1
+        && !Development->FindProgression(Killer)->CardQueue.Contains(ELDCardOfferSource::PvPKill)
         && Development->FindBuild(A1)->AwardedPoints == 1 && Development->FindBuild(A2)->AwardedPoints == 1);
     TestTrue(TEXT("The receipt lists both assisters with their parts in fact order"),
         Receipt.Assists.Num() == 2 && Receipt.Assists[0].Recipient == A1 && Receipt.Assists[1].Recipient == A2
@@ -2427,6 +2428,33 @@ bool FLDGrowthCardsInstallCheckTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("A copy past the bar is uncastable"), Check.Fit == LDProgression::EInstallFit::Uncastable
             && Check.CostP2 > Content.Parameters.Momentum.MaxP2 && Check.Reason == ELDGrowthReason::InvalidTarget);
     }
+    {
+        // An installed card moves to another skill in one commit; naming its own place again, or a move with a replacement, is refused.
+        // W holds the same delivery as Q, so any card Q takes W takes too.
+        FLDGrowthBuild TwoSlots = Start;
+        if (!TwoSlots.Actives.ContainsByPredicate([](const FLDLearnedActive& Active) { return Active.Slot == 1; }))
+        {
+            FLDLearnedActive& Added = TwoSlots.Actives.AddDefaulted_GetRef();
+            Added.Id = LDProgression::CraftedRow(Content, 1, Mode);Added.Slot = 1;
+            TwoSlots.SlotCount = FMath::Max<uint8>(TwoSlots.SlotCount, 2);
+        }
+        const FLDLearnedActive* W = TwoSlots.Actives.FindByPredicate([](const FLDLearnedActive& Active) { return Active.Slot == 1; });
+        const FLDDemoCardDefinition* Both = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row)
+            { return Fits(Row) && !Lacks(Row) && Row.RequiresMask == 0; });
+        if (TestNotNull(TEXT("W holds a crafted row"), W) && !W->Id.IsNone() && TestNotNull(TEXT("A build card both Q and W take"), Both))
+        {
+            FLDCardTarget OnW;OnW.Kind = ELDCardTargetKind::Skill;OnW.Active = W->Id;
+            FLDGrowthBuild Placed;LDProgression::FInstallCheck Check;
+            bGood &= TestEqual(TEXT("It goes on Q"), Try(TwoSlots, FName(*Both->Id), Check, Placed), ELDGrowthReason::None);
+            const uint16 Serial = Placed.Cards.Last().Serial;
+            FLDGrowthBuild Moved;
+            bGood &= TestEqual(TEXT("Moving it to W is one commit"),
+                LDProgression::ApplyInstallCard(Content, Placed, Serial, OnW, Live(), Moved), ELDGrowthReason::None);
+            bGood &= TestTrue(TEXT("It sits on W afterwards"), Moved.FindCard(Serial) && Moved.FindCard(Serial)->Target == OnW);
+            bGood &= TestEqual(TEXT("Its own place again is no move"),
+                LDProgression::ApplyInstallCard(Content, Placed, Serial, OnQ, Live(), Moved), ELDGrowthReason::AlreadyInstalled);
+        }
+    }
     return bGood;
 }
 
@@ -2742,6 +2770,30 @@ bool FLDGrowthCardsSellTradeTest::RunTest(const FString& Parameters)
         LDProgression::ApplySellCard(Content, Installed, {2, 3}, Live(), Sold), ELDGrowthReason::None);
     bGood &= TestTrue(TEXT("They leave the build for one awarded point each"), !Sold.FindCard(2) && !Sold.FindCard(3)
         && Sold.AwardedPoints == Installed.AwardedPoints + 2 * LDProgression::CardSellPoints);
+    {
+        // Spec §3.13 undo: the sale the commit recorded brings the cards back and takes its points again.
+        FLDGrowthBuild Recorded = Sold;
+        Recorded.Undo.Kind = ELDBuildCommandKind::SellCard;
+        Recorded.Undo.Life = 1;
+        Recorded.Undo.Points = 2 * LDProgression::CardSellPoints;
+        Recorded.Undo.Sold = {*Installed.FindCard(2), *Installed.FindCard(3)};
+        const FLDProgressionState NoShop;
+        FLDGrowthBuild Back;
+        FLDProgressionState BackProgression;
+        bGood &= GrowthTestReason(*this, TEXT("Undoing the sale"),
+            LDProgression::ApplyUndo(Content, Recorded, NoShop, 1, Live(), Back, BackProgression), ELDGrowthReason::None);
+        bGood &= TestTrue(TEXT("The cards come back with their serials and the points leave"), Back.FindCard(2) && Back.FindCard(3)
+            && !Back.FindCard(2)->IsInstalled() && Back.Cards.Num() == Installed.Cards.Num() && Back.AwardedPoints == Installed.AwardedPoints
+            && Back.Undo.Kind == ELDBuildCommandKind::None);
+        bGood &= GrowthTestReason(*this, TEXT("Not by a living field contender"),
+            LDProgression::ApplyUndo(Content, Recorded, NoShop, 1, Alive, Back, BackProgression), ELDGrowthReason::FieldBuild);
+        FLDGrowthBuild Spent = Recorded;
+        int64 Free = 0;
+        LDProgression::UnspentPoints(Content, Recorded, 0, Free);
+        Spent.StatPoints[0] += int32(Free);
+        bGood &= GrowthTestReason(*this, TEXT("Not once the sale's points are spent"),
+            LDProgression::ApplyUndo(Content, Spent, NoShop, 1, Live(), Back, BackProgression), ELDGrowthReason::NotEnoughPoints);
+    }
 
     const FLDProgressionState Empty;
     FLDGrowthBuild Traded;
@@ -2772,9 +2824,12 @@ bool FLDDevBreakoutPresetsTest::RunTest(const FString& Parameters)
     // The card library's fully available builds (issue #402 §5), each a valid max-level build that Combat projects with every
     // card installed, and each an AI goal.
     const TArray<FLDBreakoutPreset>& All = LDBreakoutPresets::All();
-    bool bGood = TestEqual(TEXT("Three samples"), All.Num(), 3)
-        && TestTrue(TEXT("The blood bull, the foreman and the boxer are AI goals"), FString(All[0].Id) == TEXT("breakout_blood_bull")
-            && FString(All[1].Id) == TEXT("breakout_foreman") && FString(All[2].Id) == TEXT("breakout_boxer")
+    static const TCHAR* const Expected[] = {TEXT("breakout_blood_bull"), TEXT("breakout_foreman"), TEXT("breakout_boxer"),
+        TEXT("breakout_brain_engine"), TEXT("breakout_reactor"), TEXT("breakout_trapper"), TEXT("breakout_skirmisher"),
+        TEXT("breakout_counter"), TEXT("breakout_bowler")};
+    bool bGood = TestEqual(TEXT("Nine samples"), All.Num(), int32(UE_ARRAY_COUNT(Expected)))
+        && TestTrue(TEXT("The samples in library order are AI goals"), All.Num() == int32(UE_ARRAY_COUNT(Expected))
+            && Algo::AllOf(TArray<int32>{0, 1, 2, 3, 4, 5, 6, 7, 8}, [&All](int32 Index) { return FString(All[Index].Id) == Expected[Index]; })
             && Algo::AllOf(All, [](const FLDBreakoutPreset& Preset) { return Preset.bAIGoal; }));
     TSet<FString> Ids;
     for (const FLDBreakoutPreset& Preset : All)
@@ -3036,6 +3091,69 @@ bool FLDGrowthDeliveryNonAttackTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("The damage-requiring card installs again"),
         LDProgression::CheckInstall(Content, Back, Brain, OnQ, Serials[1]).Fit == LDProgression::EInstallFit::Fits);
     return bGood;
+}
+
+// Each mid-match rest grants its two build-card offers under the world permit the timeline enters the rest with.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthRestOffersTest, "Lockdown.Rules.Growth.RestOffers",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDGrowthRestOffersTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!GrowthTestReadFixture(*this, Catalog)) { return false; }
+    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    if (!TestNotNull(TEXT("Isolated rest world"), World)) { return false; }
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
+    auto* Mode = World->SpawnActor<ALDGameMode>();
+    auto* GameState = World->SpawnActor<ALDGameState>();
+    auto* Driver = World->SpawnActor<ALDCombatDirector>();
+    auto* Growth = World->SpawnActor<ALDGrowthDirector>();
+    auto* Development = World->SpawnActor<ALDDevelopmentDirector>();
+    if (!Mode || !GameState || !Driver || !Growth || !Development) { AddError(TEXT("Fixture actors failed to spawn")); return false; }
+    Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
+    Mode->GameState = GameState;
+    World->CopyGameState(Mode, GameState);
+    Mode->MatchContext = {6, FGuid::NewGuid()};
+    Mode->MatchPhase = ELDMatchPhase::Development;
+    Mode->Combat = Driver;
+    Mode->Growth = Growth;
+    Mode->Development = Development;
+    Mode->DemoContent = Catalog;
+    Mode->AuthorityStep = {Mode->MatchContext, 1, 0, 0};
+    const FGuid A(0xB7, 0, 0, 0x10), B(0xB7, 0, 0, 0x20);
+    const TArray<FGuid> Roster = {A, B};
+    for (const FGuid& Id : Roster)
+    {
+        auto& Life = Mode->Lives.Add(Id);
+        Life.Kind = ELDVictimKind::Contender;
+        Life.Phase = ELDLifePhase::Unspawned;
+        Life.Life = 1;
+        Life.Revision = 2;
+    }
+    FString Error;
+    Growth->Match = Mode->MatchContext;
+    Growth->Roster = Roster;
+    Growth->Content = Catalog;
+    if (!TestTrue(TEXT("Growth opens for the roster"), Development->BeginMatch(Mode->MatchContext, Roster, Catalog, Error)))
+    { AddError(Error); return false; }
+    World->Tick(LEVELTICK_TimeOnly, .025f);
+    const FLDProgressionState Before = *Development->FindProgression(A);
+    const bool Ran = Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, 1) == ELDCommitReject::None
+        && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [](const auto&) { return true; }, Error)
+        && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::RespawnsAndWorld,
+            [&](const FLDGameplayWritePermit& Permit) { return Development->GrantRestOffers(Permit, Error); }, Error)
+        && Mode->FinishAuthorityStep(*Driver, Error);
+    if (!TestTrue(TEXT("The rest offers commit under the rest's world permit"), Ran)) { AddError(Error); return false; }
+    const FLDProgressionState& After = *Development->FindProgression(A);
+    TArray<ELDCardOfferSource> Sources(After.CardQueue);
+    if (After.CardOffer.IsSet()) { Sources.Add(After.CardOffer->Source); }
+    for (const FLDCardOfferState& Banked : After.BankedOffers) { Sources.Add(Banked.Source); }
+    TestTrue(TEXT("Each contender earns one rest and one mechanism offer"), After.CardOffersEarned == Before.CardOffersEarned + 2
+        && Sources.Contains(ELDCardOfferSource::Rest) && Sources.Contains(ELDCardOfferSource::RestMechanism)
+        && After.Revision > Before.Revision && Development->FindProgression(B)->CardOffersEarned == Before.CardOffersEarned + 2);
+    return true;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -178,6 +178,8 @@ public:
         FHitResult& Hit, ETeleportType Teleport=ETeleportType::None) override;
     virtual bool ResolvePenetrationImpl(const FVector& Adjustment, const FHitResult& Hit, const FQuat& Rotation) override;
     virtual void AdjustFloorHeight() override;
+    // A body riding a moving base (another body under its feet) follows it outside the timed step: an adjustment.
+    virtual void UpdateBasedMovement(float DeltaSeconds) override;
     virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
     virtual void FindFloor(const FVector& CapsuleLocation, FFindFloorResult& OutFloorResult,
         bool UseCachedLocation, const FHitResult* DownwardSweepResult=nullptr) const override;

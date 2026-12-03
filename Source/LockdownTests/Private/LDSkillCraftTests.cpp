@@ -277,6 +277,33 @@ bool FLDSkillCraftCatalogTest::RunTest(const FString& Parameters)
     FLDCardTarget Default;
     TestTrue(TEXT("A build card's default host is a learned crafted skill"),
         LDProgression::DefaultCardTarget(Definitions, Build, Snare, Default) && (Default.Active == Ground || Default.Active == Bolt));
+
+    // An equal fit spreads the cards: the skill holding fewer build cards takes the next one, so W is not left empty while
+    // Q fills up. Any build card that fits both blanks equally and any other card sharing none of its words show it.
+    const FLDDemoAbilityDefinition* BoltHost = nullptr;
+    if (!TestTrue(TEXT("The catalog holds the projectile blank"), Content->FindAbilityByName(Bolt, BoltHost, Error) && BoltHost)) { return false; }
+    const auto Words = [](uint32 Mask) { return FMath::CountBits64(uint64(Mask)); };
+    const FLDDemoCardDefinition* Even = nullptr;
+    for (const FLDDemoCardDefinition& Card : Definitions.Cards)
+    {
+        if (Card.Form == ELDCardForm::Build && Reason(FName(*Card.Id), Ground) == 0 && Reason(FName(*Card.Id), Bolt) == 0
+            && Words(Host->VocabMask & Card.VocabMask) == Words(BoltHost->VocabMask & Card.VocabMask)) { Even = &Card; break; }
+    }
+    const FLDDemoCardDefinition* Plain = nullptr;
+    for (const FLDDemoCardDefinition& Card : Definitions.Cards)
+    {
+        if (Even && &Card != Even && Card.Form == ELDCardForm::Build && Reason(FName(*Card.Id), Ground) == 0
+            && (Card.VocabMask & Even->VocabMask) == 0) { Plain = &Card; break; }
+    }
+    if (!TestTrue(TEXT("The catalog has a build card fitting both blanks equally and one sharing none of its words"), Even && Plain)) { return false; }
+    FLDCardTarget Spread;
+    TestTrue(TEXT("On an equal fit with nothing installed the first learned skill takes the card"),
+        LDProgression::DefaultCardTarget(Definitions, Build, FName(*Even->Id), Spread) && Spread.Active == Ground);
+    FLDGrowthBuild Loaded = Build;
+    FLDCardInstance& Held = Loaded.Cards.AddDefaulted_GetRef();
+    Held.Serial = 1; Held.Id = FName(*Plain->Id); Held.Target.Kind = ELDCardTargetKind::Skill; Held.Target.Active = Ground;
+    TestTrue(TEXT("With a card already on the first skill an equal fit goes to the emptier one"),
+        LDProgression::DefaultCardTarget(Definitions, Loaded, FName(*Even->Id), Spread) && Spread.Active == Bolt);
     return true;
 }
 
@@ -650,7 +677,7 @@ bool FLDSkillCraftLibraryFitsTest::RunTest(const FString& Parameters)
         {EOp::Zone, true, true, true, true}, {EOp::ZoneDamage, true, true, true, true}, {EOp::ZoneSlow, true, true, true, true},
         {EOp::ZoneBurn, true, true, true, true}, {EOp::ZoneWet, true, true, true, true},
         {EOp::Bag, true, true, false, true}, {EOp::ContactTrap, true, true, false, true},
-        {EOp::ChainBounce, false, true, true, false}};
+        {EOp::ChainBounce, false, true, true, false}, {EOp::Demolish, true, true, false, true}};
     for (const FRow& Row : Rows)
     {
         const FString Name = FString::Printf(TEXT("op %d"), int32(Row.Op));
@@ -708,7 +735,7 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_turf"), true, true, true, true}, {TEXT("build_stance"), true, true, true, true},
         {TEXT("build_boomerang"), true, true, true, true}, {TEXT("build_bulldozer"), false, true, false, false},
         {TEXT("build_bouncy"), true, true, true, true}, {TEXT("build_let_fly"), true, true, true, true},
-        {TEXT("build_double_stall"), true, true, true, true},
+        {TEXT("build_double_stall"), true, true, true, true}, {TEXT("build_demolish"), true, true, false, true},
         {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true}};
     for (const FRow& Row : Rows)
     {
@@ -1261,6 +1288,13 @@ bool FLDSkillCraftRequiresTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Two cards of a key are not"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Other}, Offending));
     TestEqual(TEXT("the newer one is named"), Offending, 1);
     TestFalse(TEXT("A card of its own key is one per skill"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Pay}, Offending));
+    // double_stall keeps one more of whatever the skill leaves on the field: a ground mark counts as well as a creation.
+    const FLDDemoCardDefinition Stall = MakeCard({Row(ELDDemoEffectOp::DoubleStall)}, Bit(ELDSkillClause::Zone), NAME_None);
+    const FLDDemoCardDefinition Mark = MakeCard({Row(ELDDemoEffectOp::GroundMark)}, 0, NAME_None);
+    const FLDDemoCardDefinition Sack = MakeCard({Row(ELDDemoEffectOp::Bag)}, 0, NAME_None);
+    TestFalse(TEXT("A field keeper needs something left on the field"), LDSkillCraft::Legal(Ground, Face, {&Stall}, Offending));
+    TestTrue(TEXT("A ground mark is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Mark, &Stall}, Offending));
+    TestTrue(TEXT("A creation is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Sack, &Stall}, Offending));
     return true;
 }
 

@@ -47,6 +47,9 @@ public:
     const LDDemoWorld::FTerrain& GetTerrain() const { return Terrain; }
     // Whether a native floor is one of the registered terrain pieces (ground, plateau or ramp).
     bool IsTerrainFloor(const UPrimitiveComponent* Floor) const;
+    // Whether a native floor stands for a registered support: the same piece, or another supporting piece of the one terrain
+    // surface (coplanar overlapping pieces let the native floor search pick either at a seam).
+    bool IsRegisteredSupport(const UPrimitiveComponent* Actual, const UPrimitiveComponent* Registered) const;
     bool TraceGround(const FVector& Start, const FVector& End, FHitResult& Hit) const;
     // Resolves the walkable floor surface under Point (ignoring blockers, walls, trees and unreachable rooftops).
     bool ResolveWalkableGround(const FVector2D& Point, FVector& OutSurface, FVector* OutNormal = nullptr, bool bAllowBoundsFallback = true) const;

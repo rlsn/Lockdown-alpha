@@ -11,6 +11,7 @@
 #include "Development/LDProgressionRules.h"
 #include "Development/LDBreakoutPresets.h"
 #include "Vision/LDVisionDirector.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 // Unity builds merge translation units: every file-scope helper lives in this module-unique namespace.
 namespace LDOpponentPolicy::Detail
@@ -125,6 +126,17 @@ struct FSourceShape
     bool bZone = false;
     bool bObstacle = false;
     bool bTrap = false;
+    // Timed answers: a counter (flop, reflect stance, a brace against displacement) is spent as a rival closes in or a
+    // telegraph is about to land; an escape (a lock break) when the body must protect itself.
+    bool bCounter = false;
+    bool bEscape = false;
+    // Movement mechanics: a swap trades places with the body it hits; a tether leashes it to the caster; a dash back carries
+    // the caster away from where it aimed after the release.
+    bool bSwap = false;
+    bool bTether = false;
+    bool bRetreat = false;
+    // A dash card turned backward (it dashes against the aim).
+    bool bDashAway = false;
 };
 
 void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& Out)
@@ -160,12 +172,21 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
             Out.bPullCentre |= Effect.bCenterOnly;
             break;
         case ELDDemoEffectOp::EmpowerBasic: Out.bEmpowerBasic = true; break;
+        case ELDDemoEffectOp::Flop:
+        case ELDDemoEffectOp::ReflectStance:
+        case ELDDemoEffectOp::DisplaceResist: Out.bCounter = true; break;
+        case ELDDemoEffectOp::LockBreak: Out.bEscape = true; break;
+        case ELDDemoEffectOp::Swap: Out.bSwap = true; break;
+        case ELDDemoEffectOp::Tether: Out.bTether = true; break;
+        case ELDDemoEffectOp::DashBack: Out.bRetreat = true; break;
+        case ELDDemoEffectOp::Cleanse: Out.bDispelRoot = true; break;
         case ELDDemoEffectOp::Stun: Out.bStun = true; break;
         case ELDDemoEffectOp::Shield: Out.bShield = true; break;
         case ELDDemoEffectOp::Knockback: Out.bKnockback = true; break;
         case ELDDemoEffectOp::Slow: Out.bSlow = true; break;
         case ELDDemoEffectOp::Dash:
             Out.bDash = true;
+            Out.bDashAway |= Effect.bReverse;
             Out.RangeCm = FMath::Max(Out.RangeCm, ToDouble(Effect.DistanceCm));
             break;
         default: break;
@@ -669,6 +690,15 @@ bool IncomingBurst(const FContext& C)
 // §6.3 fixed order: self-protection, mobility, control, damage; basic attacks stay with the order. With OutCloseInCm, a
 // ready damaging cast the target stands just beyond (inside basic-attack reach, outside the cast's) reports the gap to step
 // in to instead of being skipped.
+FLDGroundState GroundShape(const FLDObservedGroundState& View);
+
+// Whether Foot stands inside a public ground in sight: an enemy one (bEnemy) or one no enemy owns.
+bool InGround(const FContext& C, const FVector& Foot, bool bEnemy)
+{
+    return C.Frame.Grounds.ContainsByPredicate([&](const FLDOpponentGround& Ground)
+        { return Ground.bEnemy == bEnemy && LDCombatElements::GroundContains(GroundShape(Ground.View), Foot); });
+}
+
 TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActivationNeed& Need, double* OutCloseInCm = nullptr)
 {
     if (C.Self.bChanneling) { return {}; }
@@ -740,6 +770,34 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
         Ordered.Remove(Host.GetValue());
         Ordered.Insert(Host.GetValue(), 0);
     }
+    // blink_back: a protecting body with a rival contender within attack reach presses an open window's key again and dashes
+    // back to what that release left. The press is aimed like the cast (the authority turns it into the blink).
+    if (Need.bProtect && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
+        && C.Distance(Need.Target->FootCm) <= C.AttackRangeCm)
+    {
+        for (const ELDOpponentSourceSlot Slot : Fixed)
+        {
+            const auto* Source = C.Self.Sources.FindByPredicate([Slot](const FLDOpponentSource& S) { return S.Slot == Slot; });
+            FSourceShape Shape;
+            if (!Source || !Source->bBlinkBack || !ResolveSource(*Source, C.Self, C.Catalog, Shape)) { continue; }
+            FLDOpponentBodyIntent Body;
+            Body.Kind = EBody::Activate;
+            Body.Source = Slot;
+            Body.TargetMode = Shape.Mode;
+            Body.Key.Category = ELDOpponentFailure::Activation;
+            Body.Key.Slot = uint8(Slot);
+            Body.Key.Target = Need.Target->Handle;
+            const FVector Toward = (Need.Target->FootCm - C.Self.FootCm).GetSafeNormal2D();
+            if (Shape.Mode == ELDDemoTargetMode::Unit) { Body.Handle = Need.Target->Handle; Body.Epoch = Need.Target->Epoch; }
+            else if (Shape.Mode == ELDDemoTargetMode::GroundPoint) { Body.Point = Need.Target->FootCm; }
+            else if (Shape.Mode != ELDDemoTargetMode::Self)
+            {
+                if (Toward.IsNearlyZero()) { continue; }
+                Body.Direction = Toward;
+            }
+            if (C.CanAttempt(Body.Key)) { return Body; }
+        }
+    }
     for (int32 Tier = 0; Tier < 5; ++Tier)
     {
         for (const ELDOpponentSourceSlot Slot : (Tier == 3 ? TConstArrayView<ELDOpponentSourceSlot>(Ordered) : TConstArrayView<ELDOpponentSourceSlot>(Fixed)))
@@ -763,14 +821,35 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             switch (Tier)
             {
             case 0:
+            {
                 bUse = Shape.Mode == ELDDemoTargetMode::Self
                     && ((Shape.bShield && Need.bProtect) || (Shape.bDispelRoot && Need.bCleanseRoot));
                 // A crafted shield or heal lands on the caster at the release, whatever the delivery: it is spent on
                 // defence (low health under threat; a shield also against a telegraph about to land), never just because
                 // it is ready. A delivery that needs a target is released at the threat it protects against.
-                if (!bUse && Shape.bCrafted && (((Shape.bShield || Shape.bHeal) && Need.bProtect) || (Shape.bShield && IncomingBurst(C))))
+                // A crafted counter answers a rival contender closing in or a telegraph about to land; an escape and a cleanse
+                // answer the same need as a shield.
+                const bool bCounterNow = Shape.bCounter && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
+                    && (IncomingBurst(C) || C.Distance(Need.Target->FootCm) <= C.AttackRangeCm);
+                const bool bEscapeNow = Shape.bEscape && Need.bProtect && Need.Target && C.Distance(Need.Target->FootCm) <= C.AttackRangeCm;
+                // A dash back hits the rival closing in and carries the caster away from him; a swap out of an enemy ground
+                // leaves the rival standing in it.
+                const bool bContender = Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender;
+                const bool bRetreatNow = Shape.bRetreat && Need.bProtect && bContender && C.Distance(Need.Target->FootCm) <= C.AttackRangeCm;
+                const bool bSwapOut = Shape.bSwap && bContender && InGround(C, C.Self.FootCm, true) && !InGround(C, Need.Target->FootCm, true);
+                if (!bUse && Shape.bCrafted && (((Shape.bShield || Shape.bHeal) && Need.bProtect) || (Shape.bShield && IncomingBurst(C))
+                    || bCounterNow || bEscapeNow || bRetreatNow || bSwapOut || (Shape.bDispelRoot && Need.bCleanseRoot)))
                 {
-                    if (Shape.Mode == ELDDemoTargetMode::Self) { bUse = true; }
+                    if (Shape.Mode == ELDDemoTargetMode::Self)
+                    {
+                        bUse = true;
+                        // A defensive self dash carries the caster away from the threat: a backward card aims at it.
+                        if (Shape.bDash && Need.Target)
+                        {
+                            const FVector Toward = (Need.Target->FootCm - C.Self.FootCm).GetSafeNormal2D();
+                            Body.Direction = Shape.bDashAway ? Toward : -Toward;
+                        }
+                    }
                     else if (bTargetInRange && Shape.Mode == ELDDemoTargetMode::Unit)
                     {
                         bUse = true;
@@ -799,6 +878,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                     Key.Target = Need.Target->Handle;
                 }
                 break;
+            }
             case 1:
                 if (Shape.Mode == ELDDemoTargetMode::DirectionDash && Shape.bDash)
                 {
@@ -839,9 +919,13 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             {
                 // Control goes first: a root; a stun or knockback on a sole sprayer (both reset his progress); a stun or slow
                 // on a rival contender that stands beyond basic-attack reach (it keeps a fleeing body in the fight).
-                const bool bControl = Shape.bRoot || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback || (Shape.bPull && Shape.bCrafted)))
-                    || (Need.bAllowDamage && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
-                        && (Shape.bStun || Shape.bSlow) && C.Distance(Need.Target->FootCm) > C.AttackRangeCm);
+                // A crafted swap takes a sole sprayer off his turf, and puts a rival into the caster's own ground; a tether keeps
+                // a fleeing rival in reach like a slow.
+                const bool bRival = Need.bAllowDamage && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender;
+                const bool bControl = Shape.bRoot
+                    || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback || ((Shape.bPull || Shape.bSwap) && Shape.bCrafted)))
+                    || (bRival && (Shape.bStun || Shape.bSlow || (Shape.bTether && Shape.bCrafted)) && C.Distance(Need.Target->FootCm) > C.AttackRangeCm)
+                    || (bRival && Shape.bSwap && Shape.bCrafted && InGround(C, C.Self.FootCm, false) && !InGround(C, Need.Target->FootCm, false));
                 if ((Tier == 2 ? bControl : Shape.bDamage && Need.bAllowDamage) && bTargetInRange)
                 {
                     if (Shape.Mode == ELDDemoTargetMode::Unit)
@@ -1622,6 +1706,7 @@ FLDOpponentRetryKey BuildKey(ELDOpponentBuildKind Kind)
 bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog, FLDOpponentPolicyState& State,
     FLDOpponentBuildIntent& Out)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_DecideBuild);
     const FLDOpponentSelf& Self = Frame.Self;
     if (Frame.bBuildChangeInFlight) { return false; }
     const int64 Now = Frame.Public.NowMs;
@@ -2147,6 +2232,195 @@ void FLDOpponentRetryLedger::RecordSuccess(const FLDOpponentRetryKey& Key)
     Entries.RemoveAll([&Key](const FEntry& Entry) { return Entry.Key == Key; });
 }
 
+namespace
+{
+// One Decide reuses EffectiveActive, BuildCardGain and SwapHostGain results: the build cards a decision weighs are scored
+// against the same few builds many times. A result is keyed by every build input its function reads and compared exactly
+// on a hash hit; the cache lives only for that call.
+namespace ScoreMemo
+{
+enum class EKind : uint8 { Active, CardGain, SwapGain };
+
+// The build one scoring call reads: the level, the Q/W/E skills (the compiled one alone for an active), the owned cards
+// (only the installed ones for an active), the scored card and the copy left out.
+struct FView
+{
+    EKind Kind = EKind::Active;
+    const FLDDemoContentSnapshot* Catalog = nullptr;
+    uint8 Level = 0;
+    TConstArrayView<FLDOpponentActive> Actives;
+    TConstArrayView<FLDOpponentCard> Cards;
+    bool bInstalledOnly = false;
+    const FString* Subject = nullptr;
+    uint16 IgnoreSerial = 0;
+};
+
+struct FKey
+{
+    EKind Kind = EKind::Active;
+    const FLDDemoContentSnapshot* Catalog = nullptr;
+    uint8 Level = 0;
+    TArray<FLDOpponentActive> Actives;
+    TArray<FLDOpponentCard> Cards;
+    FString Subject;
+    uint16 IgnoreSerial = 0;
+};
+
+bool SameString(const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); }
+
+bool SameActive(const FLDOpponentActive& A, const FLDOpponentActive& B)
+{
+    return A.Slot == B.Slot && A.bNonAttack == B.bNonAttack && SameString(A.DefinitionId, B.DefinitionId);
+}
+
+bool SameCard(const FLDOpponentCard& A, const FLDOpponentCard& B)
+{
+    return A.Serial == B.Serial && A.TargetKind == B.TargetKind && A.Element == B.Element
+        && SameString(A.DefinitionId, B.DefinitionId) && SameString(A.TargetActive, B.TargetActive);
+}
+
+bool Counts(const FView& View, const FLDOpponentCard& Card) { return !View.bInstalledOnly || Card.IsInstalled(); }
+
+uint32 Hash(const FView& View)
+{
+    uint32 Out = HashCombineFast(uint32(View.Kind), PointerHash(View.Catalog));
+    Out = HashCombineFast(Out, uint32(View.Level) | (uint32(View.IgnoreSerial) << 8));
+    if (View.Subject) { Out = HashCombineFast(Out, FCrc::StrCrc32(**View.Subject)); }
+    for (const FLDOpponentActive& Active : View.Actives)
+    {
+        Out = HashCombineFast(Out, HashCombineFast(FCrc::StrCrc32(*Active.DefinitionId),
+            uint32(Active.Slot) | (uint32(Active.bNonAttack) << 8)));
+    }
+    for (const FLDOpponentCard& Card : View.Cards)
+    {
+        if (!Counts(View, Card)) { continue; }
+        Out = HashCombineFast(Out, uint32(Card.Serial) | (uint32(Card.TargetKind) << 16) | (uint32(Card.Element) << 24));
+        Out = HashCombineFast(Out, HashCombineFast(FCrc::StrCrc32(*Card.DefinitionId), FCrc::StrCrc32(*Card.TargetActive)));
+    }
+    return Out;
+}
+
+bool Matches(const FKey& Key, const FView& View)
+{
+    if (Key.Kind != View.Kind || Key.Catalog != View.Catalog || Key.Level != View.Level || Key.IgnoreSerial != View.IgnoreSerial
+        || Key.Actives.Num() != View.Actives.Num() || !SameString(Key.Subject, View.Subject ? *View.Subject : FString()))
+    { return false; }
+    for (int32 Index = 0; Index < Key.Actives.Num(); ++Index)
+    {
+        if (!SameActive(Key.Actives[Index], View.Actives[Index])) { return false; }
+    }
+    int32 Matched = 0;
+    for (const FLDOpponentCard& Card : View.Cards)
+    {
+        if (!Counts(View, Card)) { continue; }
+        if (Matched >= Key.Cards.Num() || !SameCard(Key.Cards[Matched], Card)) { return false; }
+        ++Matched;
+    }
+    return Matched == Key.Cards.Num();
+}
+
+FKey MakeKey(const FView& View)
+{
+    FKey Key;
+    Key.Kind = View.Kind;
+    Key.Catalog = View.Catalog;
+    Key.Level = View.Level;
+    Key.Actives = TArray<FLDOpponentActive>(View.Actives);
+    for (const FLDOpponentCard& Card : View.Cards) { if (Counts(View, Card)) { Key.Cards.Add(Card); } }
+    if (View.Subject) { Key.Subject = *View.Subject; }
+    Key.IgnoreSerial = View.IgnoreSerial;
+    return Key;
+}
+
+// EffectiveActive's whole result: its return, Out and Error exactly as the computation left them (Error untouched or written).
+struct FActiveResult
+{
+    bool bOk = false;
+    FLDOpponentActiveTerms Terms;
+    bool bErrorWritten = false;
+    FString Error;
+};
+
+struct FCardGainResult
+{
+    bool bOk = false;
+    FLDCardTarget Host;
+    double Score = 0;
+};
+
+template <typename TResult>
+struct TStore
+{
+    struct FEntry
+    {
+        FKey Key;
+        TResult Result;
+    };
+    TArray<FEntry> Entries;
+    TMultiMap<uint32, int32> ByHash;
+
+    const TResult* Find(uint32 KeyHash, const FView& View) const
+    {
+        for (auto It = ByHash.CreateConstKeyIterator(KeyHash); It; ++It)
+        {
+            if (Matches(Entries[It.Value()].Key, View)) { return &Entries[It.Value()].Result; }
+        }
+        return nullptr;
+    }
+    void Add(uint32 KeyHash, const FView& View, TResult Result) { ByHash.Add(KeyHash, Entries.Add({MakeKey(View), MoveTemp(Result)})); }
+};
+
+struct FMemo
+{
+    TStore<FActiveResult> Actives;
+    TStore<FCardGainResult> CardGains;
+    TStore<double> SwapGains;
+    uint64 Hits = 0;
+};
+
+thread_local FMemo* Current = nullptr;
+#if WITH_DEV_AUTOMATION_TESTS
+thread_local bool bDisabled = false;
+thread_local uint64 TotalHits = 0;
+#endif
+
+// The memo of one Decide (or follow-up build); a nested one shares the outer call's.
+class FScope
+{
+public:
+    FScope()
+    {
+#if WITH_DEV_AUTOMATION_TESTS
+        if (bDisabled) { return; }
+#endif
+        if (!Current)
+        {
+            Owned.Emplace();
+            Current = Owned.GetPtrOrNull();
+        }
+    }
+    ~FScope()
+    {
+        if (!Owned.IsSet()) { return; }
+#if WITH_DEV_AUTOMATION_TESTS
+        TotalHits += Owned->Hits;
+#endif
+        Current = nullptr;
+    }
+    FScope(const FScope&) = delete;
+    FScope& operator=(const FScope&) = delete;
+private:
+    TOptional<FMemo> Owned;
+};
+}
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+LDOpponentPolicy::FScopedScoreMemoOff::FScopedScoreMemoOff() : bWasDisabled(ScoreMemo::bDisabled) { ScoreMemo::bDisabled = true; }
+LDOpponentPolicy::FScopedScoreMemoOff::~FScopedScoreMemoOff() { ScoreMemo::bDisabled = bWasDisabled; }
+uint64 LDOpponentPolicy::ScoreMemoHits() { return ScoreMemo::TotalHits; }
+#endif
+
 namespace LDOpponentPolicy
 {
 int64 RetaliationHits(int64 RetaliateFromMs, int64 DeathMs, int64 IntervalMs, int64 WindupMs)
@@ -2249,7 +2523,7 @@ FLDOpponentUsage AbilityUsage(const FLDDemoAbilityDefinition& Ability)
     return Usage;
 }
 
-bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Active, const FLDDemoContentSnapshot& Catalog,
+static bool ComputeEffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Active, const FLDDemoContentSnapshot& Catalog,
     FLDOpponentActiveTerms& Out, FString& Error)
 {
     Out = FLDOpponentActiveTerms();
@@ -2314,6 +2588,39 @@ bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Activ
         }
     }
     return true;
+}
+
+bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Active, const FLDDemoContentSnapshot& Catalog,
+    FLDOpponentActiveTerms& Out, FString& Error)
+{
+    ScoreMemo::FMemo* Memo = ScoreMemo::Current;
+    if (!Memo) { return ComputeEffectiveActive(Self, Active, Catalog, Out, Error); }
+    ScoreMemo::FView View;
+    View.Kind = ScoreMemo::EKind::Active;
+    View.Catalog = &Catalog;
+    View.Level = Self.Level;
+    View.Actives = MakeArrayView(&Active, 1);
+    View.Cards = Self.Cards;
+    View.bInstalledOnly = true;
+    const uint32 KeyHash = ScoreMemo::Hash(View);
+    if (const ScoreMemo::FActiveResult* Hit = Memo->Actives.Find(KeyHash, View))
+    {
+        ++Memo->Hits;
+        Out = Hit->Terms;
+        if (Hit->bErrorWritten) { Error = Hit->Error; }
+        return Hit->bOk;
+    }
+    // A sentinel tells an Error the computation never wrote from one it wrote, whatever the caller passed in.
+    static const FString Unwritten(TEXT("<ld-score-memo-unwritten>"));
+    ScoreMemo::FActiveResult Result;
+    Result.Error = Unwritten;
+    Result.bOk = ComputeEffectiveActive(Self, Active, Catalog, Result.Terms, Result.Error);
+    Result.bErrorWritten = !ScoreMemo::SameString(Result.Error, Unwritten);
+    Out = Result.Terms;
+    if (Result.bErrorWritten) { Error = Result.Error; }
+    const bool bOk = Result.bOk;
+    Memo->Actives.Add(KeyHash, View, MoveTemp(Result));
+    return bOk;
 }
 
 bool AllocatePoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, TArray<uint8>& Out, FString& Error, FName Goal)
@@ -2521,8 +2828,8 @@ bool Strengthens(const FLDDemoEffectDefinition& Before, const FLDDemoEffectDefin
 }
 }
 
-bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card, FLDCardTarget& OutHost,
-    double& OutScore, uint16 IgnoreSerial)
+static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card,
+    FLDCardTarget& OutHost, double& OutScore, uint16 IgnoreSerial)
 {
     OutHost = FLDCardTarget();
     OutScore = 0;
@@ -2605,7 +2912,36 @@ bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
     return bFound;
 }
 
-double SwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card)
+bool BuildCardGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card, FLDCardTarget& OutHost,
+    double& OutScore, uint16 IgnoreSerial)
+{
+    ScoreMemo::FMemo* Memo = ScoreMemo::Current;
+    if (!Memo) { return ComputeBuildCardGain(Self, Catalog, Card, OutHost, OutScore, IgnoreSerial); }
+    ScoreMemo::FView View;
+    View.Kind = ScoreMemo::EKind::CardGain;
+    View.Catalog = &Catalog;
+    View.Level = Self.Level;
+    View.Actives = Self.Actives;
+    View.Cards = Self.Cards;
+    View.Subject = &Card;
+    View.IgnoreSerial = IgnoreSerial;
+    const uint32 KeyHash = ScoreMemo::Hash(View);
+    if (const ScoreMemo::FCardGainResult* Hit = Memo->CardGains.Find(KeyHash, View))
+    {
+        ++Memo->Hits;
+        OutHost = Hit->Host;
+        OutScore = Hit->Score;
+        return Hit->bOk;
+    }
+    ScoreMemo::FCardGainResult Result;
+    Result.bOk = ComputeBuildCardGain(Self, Catalog, Card, Result.Host, Result.Score, IgnoreSerial);
+    OutHost = Result.Host;
+    OutScore = Result.Score;
+    Memo->CardGains.Add(KeyHash, View, Result);
+    return Result.bOk;
+}
+
+static double ComputeSwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card)
 {
     const FLDDemoContentDefinitions& Content = Catalog.Get();
     const FLDDemoCardDefinition* Definition = Content.Cards.FindByPredicate([&Card](const FLDDemoCardDefinition& Row) { return Row.Id == Card; });
@@ -2645,6 +2981,28 @@ double SwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
         }
     }
     return Best;
+}
+
+double SwapHostGain(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, const FString& Card)
+{
+    ScoreMemo::FMemo* Memo = ScoreMemo::Current;
+    if (!Memo) { return ComputeSwapHostGain(Self, Catalog, Card); }
+    ScoreMemo::FView View;
+    View.Kind = ScoreMemo::EKind::SwapGain;
+    View.Catalog = &Catalog;
+    View.Level = Self.Level;
+    View.Actives = Self.Actives;
+    View.Cards = Self.Cards;
+    View.Subject = &Card;
+    const uint32 KeyHash = ScoreMemo::Hash(View);
+    if (const double* Hit = Memo->SwapGains.Find(KeyHash, View))
+    {
+        ++Memo->Hits;
+        return *Hit;
+    }
+    const double Gain = ComputeSwapHostGain(Self, Catalog, Card);
+    Memo->SwapGains.Add(KeyHash, View, Gain);
+    return Gain;
 }
 
 bool HasCraftedDeliveries(const FLDDemoContentSnapshot& Catalog)
@@ -2711,6 +3069,7 @@ double DeliveryScore(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& 
 bool SelectDelivery(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, bool bAllowFill, bool bAllowSwap, uint8& OutSlot,
     FString& OutRow)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_SelectDelivery);
     OutSlot = 0;
     OutRow.Reset();
     const FLDDemoContentDefinitions& Content = Catalog.Get();
@@ -3174,6 +3533,7 @@ bool SelectCardInstall(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot
 
 bool SelectCardSwap(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, uint16& OutSerial)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_SelectCardSwap);
     if (Self.CardCapacity <= 0 || InstalledCards(Self, Catalog) < Self.CardCapacity) { return false; }
     double Lowest = TNumericLimits<double>::Max();
     for (const FLDOpponentCard& Owned : Self.Cards)
@@ -3200,6 +3560,7 @@ bool SelectCardSwap(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
 
 TArray<uint16> IdleCards(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_IdleCards);
     TArray<uint16> Out;
     const FLDDemoContentDefinitions& Content = Catalog.Get();
     for (const FLDOpponentCard& Owned : Self.Cards)
@@ -3262,6 +3623,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     FLDOpponentPolicyState& State)
 {
     using namespace Detail;
+    const ScoreMemo::FScope Memo;
     const auto& Self = Frame.Self;
     if (State.Generation != Frame.Generation)
     {
@@ -3656,6 +4018,7 @@ void RecordWalkAdmission(FLDOpponentPolicyState& State, const FLDOpponentRetryKe
 bool DecideFollowUpBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,
     FLDOpponentPolicyState& State, FLDOpponentBuildIntent& Out)
 {
+    const ScoreMemo::FScope Memo;
     return Detail::DecideBuild(Frame, Catalog, State, Out);
 }
 

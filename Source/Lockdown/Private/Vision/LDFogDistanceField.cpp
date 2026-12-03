@@ -1,5 +1,6 @@
 #include "Vision/LDFogDistanceField.h"
 #include "Vision/LDViewTypes.h"
+#include "Misc/ScopeLock.h"
 
 namespace LDFogDistanceFieldPrivate
 {
@@ -130,4 +131,41 @@ FIntRect LDFogDistanceField::Blend(const TArray<float>& Target, TArray<float>& S
         }
     }
     return Moving.Min.X < Moving.Max.X ? Moving : FIntRect();
+}
+
+LDFogDistanceField::FUploadBuffers::~FUploadBuffers()
+{
+    for (const FBuffer& Buffer : Free) { delete[] Buffer.Pixels; }
+}
+
+uint8* LDFogDistanceField::FUploadBuffers::Take(int32 Bytes)
+{
+    check(Bytes > 0 && Bytes <= LDObservation::CoverageCells * 4);
+    {
+        FScopeLock Guard(&Lock);
+        for (int32 Index = 0; Index < Free.Num(); ++Index)
+        {
+            if (Free[Index].Bytes != Bytes) { continue; }
+            uint8* Pixels = Free[Index].Pixels;
+            Free.RemoveAt(Index, 1, EAllowShrinking::No);
+            FreeBytes -= Bytes;
+            return Pixels;
+        }
+    }
+    return new uint8[Bytes];
+}
+
+void LDFogDistanceField::FUploadBuffers::Give(uint8* Pixels, int32 Bytes)
+{
+    check(Pixels && Bytes > 0 && Bytes <= LDObservation::CoverageCells * 4);
+    FScopeLock Guard(&Lock);
+    while (!Free.IsEmpty() && (Free.Num() >= 8 || FreeBytes + Bytes > LDObservation::CoverageCells * 4))
+    {
+        const FBuffer Oldest = Free[0];
+        Free.RemoveAt(0, 1, EAllowShrinking::No);
+        FreeBytes -= Oldest.Bytes;
+        delete[] Oldest.Pixels;
+    }
+    Free.Add({Pixels, Bytes});
+    FreeBytes += Bytes;
 }

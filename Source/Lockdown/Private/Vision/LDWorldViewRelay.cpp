@@ -10,6 +10,8 @@
 #include "Combat/LDCombatElements.h"
 #include "Vision/LDFogDistanceField.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Misc/App.h"
 #include "Core/LDLog.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDModelPicking.h"
@@ -824,6 +826,24 @@ void ALDObservedGroundProxy::EndPlay(const EEndPlayReason::Type Reason)
     Super::EndPlay(Reason);
 }
 
+void ALDObservedGroundProxy::Park()
+{
+    if (ULDAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr) { Audio->StopGroundLoop(*this); }
+    if (ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr) { Impacts->ClearForActor(*this); }
+    if (IsValid(Particles)) { Particles->DeactivateImmediate(); }
+    SetActorHiddenInGame(true);
+    Rim->ClearInstances();
+    RimPoints.Reset();
+    ShownOutline = -1;
+    bShown = false;
+    ParticleScale = -1.f;
+}
+
+void ALDObservedGroundProxy::Wake()
+{
+    SetActorHiddenInGame(false);
+}
+
 void ALDObservedGroundProxy::Present(double AtServerSec)
 {
     // The reduced-effects setting changed: rebuild the particles at the new density.
@@ -888,6 +908,11 @@ ALDObservedProjectileProxy::ALDObservedProjectileProxy()
     Trail = CreateDefaultSubobject<ULDFlightTrailComponent>(TEXT("Trail"));
     Trail->SetupAttachment(RootComponent);
     Trail->SetRelativeLocation(FVector(-25, 0, 0));
+    Shape = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("ObservedShape"));
+    Shape->SetupAttachment(RootComponent);
+    Shape->SetStaticMesh(Box.Object);
+    Shape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Shape->SetCanEverAffectNavigation(false);
 }
 
 void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effect)
@@ -973,28 +998,10 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
         // The tape hangs from the tops of its posts.
         if (Tape) { Chalk->SetRelativeLocation(FVector(0,0,66)); }
     }
-    for (const auto& Segment : ShapeLines) { Segment->SetVisibility(false); }
-    int32 Used=0;
+    Shape->ClearInstances();
     const auto Piece=[&](const FVector& At,const FRotator& Turn,const FVector& Scale)
     {
-        UStaticMeshComponent* Segment=nullptr;
-        if (Used==ShapeLines.Num())
-        {
-            Segment=NewObject<UStaticMeshComponent>(this);
-            Segment->SetStaticMesh(BoxMesh);
-            Segment->SetupAttachment(RootComponent);
-            Segment->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            Segment->SetCanEverAffectNavigation(false);
-            if (EffectTint) { Segment->SetMaterial(0,EffectTint); }
-            Segment->RegisterComponent();
-            ShapeLines.Add(Segment);
-        }
-        else { Segment=ShapeLines[Used]; }
-        ++Used;
-        Segment->SetRelativeLocation(At);
-        Segment->SetRelativeRotation(Turn);
-        Segment->SetRelativeScale3D(Scale);
-        Segment->SetVisibility(true);
+        Shape->AddInstance(FTransform(Turn,At,Scale));
     };
     const auto Line=[&](const FVector& A,const FVector& B)
     {
@@ -1114,17 +1121,22 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
         ShownRadius = -1;
         ShownLook = Projectile.Look;
         bAppear = true;
-        if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Lockdown/Generated/Materials/M_Character.M_Character")))
+        // Its inks are made once and serve every effect a pooled proxy shows (ApplyLook sets their colours).
+        if (!EffectTint)
         {
-            EffectTint = UMaterialInstanceDynamic::Create(Material, this);
-            Chalk->SetMaterial(0, EffectTint);
-            AccentTint = UMaterialInstanceDynamic::Create(Material, this);
-            AccentTint->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.95f,.95f,.9f));
-            Accent->SetMaterial(0,AccentTint);
-            BodyTint = UMaterialInstanceDynamic::Create(Material, this);
-            TrimTint = UMaterialInstanceDynamic::Create(Material, this);
+            if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Lockdown/Generated/Materials/M_Character.M_Character")))
+            {
+                EffectTint = UMaterialInstanceDynamic::Create(Material, this);
+                Chalk->SetMaterial(0, EffectTint);
+                Shape->SetMaterial(0, EffectTint);
+                AccentTint = UMaterialInstanceDynamic::Create(Material, this);
+                AccentTint->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.95f,.95f,.9f));
+                Accent->SetMaterial(0,AccentTint);
+                BodyTint = UMaterialInstanceDynamic::Create(Material, this);
+                TrimTint = UMaterialInstanceDynamic::Create(Material, this);
+            }
+            else { ensureMsgf(false, TEXT("Character material missing; rerun asset bootstrap")); }
         }
-        else { ensureMsgf(false, TEXT("Character material missing; rerun asset bootstrap")); }
     }
     else if (!Points.IsEmpty() && SampledAtServerSec <= Points.Last().At) { return; }
     WarningAtServerSec=Projectile.WarningRemainingMs>0
@@ -1315,6 +1327,34 @@ void ALDObservedProjectileProxy::EndPlay(const EEndPlayReason::Type Reason)
     Super::EndPlay(Reason);
 }
 
+void ALDObservedProjectileProxy::Park()
+{
+    // As EndPlay: its launch or landing burst leaves with it.
+    if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr) { Impacts->ClearForActor(*this); }
+    if (IsValid(Particles)) { Particles->DeactivateImmediate(); }
+    SetActorHiddenInGame(true);
+    Chalk->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Shape->ClearInstances();
+    Trail->Restart(false);
+    Points.Reset();
+    bPlaced=false;
+    ObservedHandle.Invalidate();
+    EndedAt=-1;
+    bNaturalEnd=false;
+    ShownCue=0;
+    ShownCueAtServerSec=-1;
+    WarningAtServerSec=-1;
+    ShownRadius=-1;
+    ParticleScale=-1.f;
+}
+
+void ALDObservedProjectileProxy::Wake(const FVector& At)
+{
+    SetActorLocation(At);
+    SetActorHiddenInGame(false);
+    Trail->Restart(true);
+}
+
 bool ALDObservedProjectileProxy::LastPath(FVector& Last, FVector& Next) const
 {
     if (Points.IsEmpty()) { return false; }
@@ -1376,6 +1416,10 @@ void ALDWorldViewRelay::EndPlay(const EEndPlayReason::Type Reason)
     ProjectileProxies.Empty();
     for (auto& Pair : GroundProxies) { if (IsValid(Pair.Value)) { Pair.Value->Destroy(); } }
     GroundProxies.Empty();
+    for (ALDObservedProjectileProxy* Idle : IdleProjectileProxies) { if (IsValid(Idle)) { Idle->Destroy(); } }
+    IdleProjectileProxies.Empty();
+    for (ALDObservedGroundProxy* Idle : IdleGroundProxies) { if (IsValid(Idle)) { Idle->Destroy(); } }
+    IdleGroundProxies.Empty();
     for (auto& Pair : RecoveryOrbProxies) { if (IsValid(Pair.Value)) { Pair.Value->Destroy(); } }
     RecoveryOrbProxies.Empty();
     if (IsValid(OwnMarker)) { OwnMarker->Destroy(); }
@@ -1629,13 +1673,7 @@ void ALDWorldViewRelay::SyncProxies()
         {
             Flying.Add(Projectile.Handle);
             TObjectPtr<ALDObservedProjectileProxy>& Proxy = ProjectileProxies.FindOrAdd(Projectile.Handle);
-            if (!IsValid(Proxy))
-            {
-                FActorSpawnParameters Params;
-                Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-                Proxy = GetWorld()->SpawnActor<ALDObservedProjectileProxy>(ALDObservedProjectileProxy::StaticClass(),
-                    FTransform(FVector(Projectile.PositionCm)), Params);
-            }
+            if (!IsValid(Proxy)) { Proxy = TakeProjectileProxy(FVector(Projectile.PositionCm)); }
             if (IsValid(Proxy)) { Proxy->Apply(Projectile, Snapshot.Frame->SampledAtServerSec); }
         }
     }
@@ -1647,20 +1685,14 @@ void ALDWorldViewRelay::SyncProxies()
         {
             Grounds.Add(Ground.Id);
             TObjectPtr<ALDObservedGroundProxy>& Proxy = GroundProxies.FindOrAdd(Ground.Id);
-            if (!IsValid(Proxy))
-            {
-                FActorSpawnParameters Params;
-                Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-                Proxy = GetWorld()->SpawnActor<ALDObservedGroundProxy>(ALDObservedGroundProxy::StaticClass(),
-                    FTransform(Ground.CentreCm), Params);
-            }
+            if (!IsValid(Proxy)) { Proxy = TakeGroundProxy(Ground.CentreCm); }
             if (IsValid(Proxy)) { Proxy->Apply(Ground, Snapshot.Frame->SampledAtServerSec); }
         }
     }
     for (auto It = GroundProxies.CreateIterator(); It; ++It)
     {
         if (Grounds.Contains(It.Key())) { continue; }
-        if (IsValid(It.Value())) { It.Value()->Destroy(); }
+        ParkGroundProxy(It.Value());
         It.RemoveCurrent();
     }
     TSet<uint64> Orbs;
@@ -1722,9 +1754,49 @@ void ALDWorldViewRelay::SyncProxies()
             It.Value()->End(Local,bSeen);
             continue;
         }
-        if (IsValid(It.Value())) { It.Value()->Destroy(); }
+        ParkProjectileProxy(It.Value());
         It.RemoveCurrent();
     }
+}
+
+ALDObservedProjectileProxy* ALDWorldViewRelay::TakeProjectileProxy(const FVector& At)
+{
+    while (!IdleProjectileProxies.IsEmpty())
+    {
+        ALDObservedProjectileProxy* Idle = IdleProjectileProxies.Pop(EAllowShrinking::No);
+        if (IsValid(Idle)) { Idle->Wake(At); return Idle; }
+    }
+    FActorSpawnParameters Params;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    return GetWorld()->SpawnActor<ALDObservedProjectileProxy>(ALDObservedProjectileProxy::StaticClass(), FTransform(At), Params);
+}
+
+void ALDWorldViewRelay::ParkProjectileProxy(ALDObservedProjectileProxy* Proxy)
+{
+    if (!IsValid(Proxy)) { return; }
+    if (IdleProjectileProxies.Num() >= IdleProxyCap) { Proxy->Destroy(); return; }
+    Proxy->Park();
+    IdleProjectileProxies.Add(Proxy);
+}
+
+ALDObservedGroundProxy* ALDWorldViewRelay::TakeGroundProxy(const FVector& At)
+{
+    while (!IdleGroundProxies.IsEmpty())
+    {
+        ALDObservedGroundProxy* Idle = IdleGroundProxies.Pop(EAllowShrinking::No);
+        if (IsValid(Idle)) { Idle->Wake(); return Idle; }
+    }
+    FActorSpawnParameters Params;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    return GetWorld()->SpawnActor<ALDObservedGroundProxy>(ALDObservedGroundProxy::StaticClass(), FTransform(At), Params);
+}
+
+void ALDWorldViewRelay::ParkGroundProxy(ALDObservedGroundProxy* Proxy)
+{
+    if (!IsValid(Proxy)) { return; }
+    if (IdleGroundProxies.Num() >= IdleProxyCap) { Proxy->Destroy(); return; }
+    Proxy->Park();
+    IdleGroundProxies.Add(Proxy);
 }
 
 bool ALDWorldViewRelay::CoversAuthoredPoint(const FVector& Point) const
@@ -1752,7 +1824,7 @@ void ALDWorldViewRelay::PresentProxies(float Delta)
         if (IsValid(Flight)) { Flight->Present(At); }
         if (IsValid(Flight) && !Flight->IsFinished(At, Local)) { continue; }
         // A naturally finished effect ends with its burst (a flight's hit, a dropped book's landing).
-        if (IsValid(Flight)) { Flight->PlayBurst(true); Flight->Destroy(); }
+        if (IsValid(Flight)) { Flight->PlayBurst(true); ParkProjectileProxy(Flight); }
         It.RemoveCurrent();
     }
     // Decoration under the mixed-fight budget, nearest the view first (LDImpactFx::DecorShown).
@@ -1963,11 +2035,13 @@ void ALDWorldViewRelay::BlendFog(float Delta)
     // only the rectangle still in motion is recomputed and uploaded, never the whole map-sized texture.
     const FIntRect Region = FogBlendRegion;
     if (Region.Area() <= 0) { bFogBlending = false; return; }
-    uint8* Pixels = new uint8[SIZE_T(Region.Area()) * 4];
+    if (!FogUploads) { FogUploads = MakeShared<LDFogDistanceField::FUploadBuffers, ESPMode::ThreadSafe>(); }
+    const int32 Bytes = Region.Area() * 4;
+    uint8* Pixels = FogUploads->Take(Bytes);
     FogBlendRegion = LDFogDistanceField::Blend(FogTarget, FogShown, Region, Alpha, Pixels);
     FogTexture->UpdateTextureRegions(0, 1,
         new FUpdateTextureRegion2D(Region.Min.X, Region.Min.Y, 0, 0, Region.Width(), Region.Height()), Region.Width() * 4, 4, Pixels,
-        [](uint8* Data, const FUpdateTextureRegion2D* Regions) { delete[] Data; delete Regions; });
+        [Uploads = FogUploads, Bytes](uint8* Data, const FUpdateTextureRegion2D* Regions) { Uploads->Give(Data, Bytes); delete Regions; });
     bFogBlending = FogBlendRegion.Area() > 0;
 }
 
@@ -2021,6 +2095,8 @@ void ALDWorldViewRelay::Tick(float Delta)
 void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, float Delta)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDPropFade);
+    // A world that never draws (a headless host's own viewer) has nothing to fade.
+    if (!FApp::CanEverRender()) { return; }
     UWorld* World = GetWorld();
     const double Now = FPlatformTime::Seconds();
     auto SupportsFade = [](const UMaterialInterface* Material)
@@ -2032,11 +2108,18 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
     if (FadeablesScannedAt < 0 || Now - FadeablesScannedAt > LDPropFade::SweepSeconds)
     {
         FadeablesScannedAt = Now;
+        const int32 Known = FadeableProps.Num();
         FadeableProps.RemoveAll([World](const FFadeableProp& Prop)
         {
             const UPrimitiveComponent* Primitive = Prop.Primitive.Get();
             return !Primitive || Primitive->GetWorld() != World;
         });
+        if (FadeableProps.Num() != Known)
+        {
+            bFadeGridDirty = true;
+            FadeableKnown.Reset();
+            for (const FFadeableProp& Prop : FadeableProps) { FadeableKnown.Add(FObjectKey(Prop.Primitive.Get())); }
+        }
     }
     // Rebuilt tagged scene components are found by walking the level actors a slice per frame: a whole sweep takes
     // about SweepSeconds and never lands in one frame. Only the first sweep runs at once, so the list is complete
@@ -2058,8 +2141,14 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
             const bool bOccluderSize = Extent.Z >= 140. && FMath::Min(Extent.X, Extent.Y) >= 55.;
             if ((bTagged || bOccluderSize)
                 && Primitive->GetMaterials().ContainsByPredicate(SupportsFade)
-                && !FadeableProps.ContainsByPredicate([Primitive](const FFadeableProp& Prop) { return Prop.Primitive.Get() == Primitive; }))
-            { FFadeableProp& Prop = FadeableProps.AddDefaulted_GetRef(); Prop.Primitive = Primitive; }
+                && !FadeableKnown.Contains(FObjectKey(Primitive)))
+            {
+                FFadeableProp& Prop = FadeableProps.AddDefaulted_GetRef();
+                Prop.Primitive = Primitive;
+                FadeableKnown.Add(FObjectKey(Primitive));
+                // A new prop takes the next index, so it joins the grid as it is; only removals renumber it.
+                if (!bFadeGridDirty) { AddToFadeGrid(FadeableProps.Num() - 1); }
+            }
         });
     }
     if (FadeableProps.IsEmpty()) { return; }
@@ -2120,11 +2209,11 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
             Prop.Materials.Add(Dynamic);
         }
     };
-    for (FFadeableProp& Prop : FadeableProps)
+    const auto FadeOne = [&](FFadeableProp& Prop)
     {
         UPrimitiveComponent* Primitive = Prop.Primitive.Get();
         const AActor* Actor = Primitive ? Primitive->GetOwner() : nullptr;
-        if (!Actor || Actor->IsHidden() || Primitive->bHiddenInGame || !Primitive->IsVisible()) { continue; }
+        if (!Actor || Actor->IsHidden() || Primitive->bHiddenInGame || !Primitive->IsVisible()) { return; }
         if (!Prop.bResolved)
         {
             // Fading is an opt-in material effect. Imported opaque materials keep their authored visibility and shadow.
@@ -2154,10 +2243,10 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
                     *Primitive->GetPathName());
             }
         }
-        if (!Prop.bParameter) { continue; }
+        if (!Prop.bParameter) { return; }
         if (Prop.bPerInstance)
         {
-            if (Prop.InstancesFaded == 0 && (!Reach.IsValid || !Reach.Intersect(Prop.InstanceUnion))) { continue; }
+            if (Prop.InstancesFaded == 0 && (!Reach.IsValid || !Reach.Intersect(Prop.InstanceUnion))) { return; }
             auto* Instanced = Cast<UInstancedStaticMeshComponent>(Primitive);
             if (Prop.InstancesFaded > 0) { EnsureMaterials(Prop, *Primitive); }
             bool bChanged = false;
@@ -2171,18 +2260,83 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
                 Prop.InstanceFades[Index] = Next;
                 bChanged |= Instanced->SetCustomDataValue(Index, 0, Next, false);
             }
-            if (bChanged) { Instanced->MarkRenderStateDirty(); }
-            continue;
+            // SetCustomDataValue already sends the changed instances to the renderer; a hierarchical component keeps the
+            // whole refresh it always had.
+            if (bChanged && Instanced->IsA<UHierarchicalInstancedStaticMeshComponent>()) { Instanced->MarkRenderStateDirty(); }
+            return;
         }
         const bool bOccluding = Hides(Primitive->Bounds.GetBox());
         const float Next = LDPropFade::Step(Prop.Fade, bOccluding, Delta);
         if (Next > 0.f) { EnsureMaterials(Prop, *Primitive); }
-        if (Next == Prop.Fade) { continue; }
+        if (Next == Prop.Fade) { return; }
         Prop.Fade = Next;
         for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Material : Prop.Materials)
         {
             if (UMaterialInstanceDynamic* Dynamic = Material.Get())
             { Dynamic->SetScalarParameterValue(LDPropFade::Parameter, Prop.Fade); }
         }
+    };
+    // Only props the reach touches can start to fade; faded ones go on until they are clear again. Any other prop would
+    // step from unfaded to unfaded and change nothing.
+    if (bFadeGridDirty) { RebuildFadeGrid(); }
+    TArray<int32, TInlineAllocator<64>> Visit;
+    TBitArray<> Marked(false, FadeableProps.Num());
+    const auto Mark = [&](int32 Index) { if (FadeableProps.IsValidIndex(Index) && !Marked[Index]) { Marked[Index] = true; Visit.Add(Index); } };
+    for (const int32 Index : FadeActive) { Mark(Index); }
+    for (const int32 Index : FadeMovable) { Mark(Index); }
+    if (Reach.IsValid)
+    {
+        const int32 X0 = FMath::FloorToInt32(Reach.Min.X / FadeGridCellCm), X1 = FMath::FloorToInt32(Reach.Max.X / FadeGridCellCm);
+        const int32 Y0 = FMath::FloorToInt32(Reach.Min.Y / FadeGridCellCm), Y1 = FMath::FloorToInt32(Reach.Max.Y / FadeGridCellCm);
+        if (int64(X1 - X0 + 1) * int64(Y1 - Y0 + 1) > FadeGrid.Num())
+        {
+            for (const auto& Cell : FadeGrid)
+            {
+                if (Cell.Key.X < X0 || Cell.Key.X > X1 || Cell.Key.Y < Y0 || Cell.Key.Y > Y1) { continue; }
+                for (const int32 Index : Cell.Value) { Mark(Index); }
+            }
+        }
+        else
+        {
+            for (int32 Y = Y0; Y <= Y1; ++Y) { for (int32 X = X0; X <= X1; ++X)
+            {
+                if (const TArray<int32>* Cell = FadeGrid.Find(FIntPoint(X, Y))) { for (const int32 Index : *Cell) { Mark(Index); } }
+            } }
+        }
+    }
+    FadeActive.Reset();
+    for (const int32 Index : Visit)
+    {
+        FFadeableProp& Prop = FadeableProps[Index];
+        FadeOne(Prop);
+        if (Prop.Fade > 0.f || Prop.InstancesFaded > 0) { FadeActive.Add(Index); }
+    }
+}
+
+void ALDWorldViewRelay::RebuildFadeGrid()
+{
+    FadeGrid.Reset();
+    FadeMovable.Reset();
+    FadeActive.Reset();
+    for (int32 Index = 0; Index < FadeableProps.Num(); ++Index)
+    {
+        const FFadeableProp& Prop = FadeableProps[Index];
+        if (Prop.Fade > 0.f || Prop.InstancesFaded > 0) { FadeActive.Add(Index); }
+        AddToFadeGrid(Index);
+    }
+    bFadeGridDirty = false;
+}
+
+void ALDWorldViewRelay::AddToFadeGrid(int32 Index)
+{
+    const UPrimitiveComponent* Primitive = FadeableProps[Index].Primitive.Get();
+    if (!Primitive) { return; }
+    // A movable prop's bounds may change: it is visited every frame, as every prop was.
+    if (Primitive->Mobility == EComponentMobility::Movable) { FadeMovable.Add(Index); return; }
+    const FBox Box = Primitive->Bounds.GetBox();
+    for (int32 Y = FMath::FloorToInt32(Box.Min.Y / FadeGridCellCm); Y <= FMath::FloorToInt32(Box.Max.Y / FadeGridCellCm); ++Y)
+    {
+        for (int32 X = FMath::FloorToInt32(Box.Min.X / FadeGridCellCm); X <= FMath::FloorToInt32(Box.Max.X / FadeGridCellCm); ++X)
+        { FadeGrid.FindOrAdd(FIntPoint(X, Y)).Add(Index); }
     }
 }

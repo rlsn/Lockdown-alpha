@@ -500,6 +500,9 @@ struct FLDOwnerState
 namespace LDObservation
 {
     LOCKDOWN_API bool DecodeCoverageRuns(TConstArrayView<uint8> Runs, TArray<uint8>& Bits);
+    // The bytes a coverage bitmap of CoverageBytes takes on the wire after its two-byte header: its runs, or the raw bitmap
+    // when the runs would not be shorter. With Prior (same size) it measures the change Bits ^ Prior instead. Allocates nothing.
+    LOCKDOWN_API int32 CoverageWireBytes(TConstArrayView<uint8> Bits, TConstArrayView<uint8> Prior = {});
     // Shared by NetSerialize and by local Listen Host delivery, which bypasses network serialization.
     LOCKDOWN_API bool ValidateUnit(const FLDObservedUnitView& Unit, FString& Error);
     LOCKDOWN_API bool ValidateProjectile(const FLDObservedProjectileView& Projectile, FString& Error);

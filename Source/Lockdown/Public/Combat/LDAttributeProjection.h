@@ -152,6 +152,15 @@ struct FLDAttributeProjection
     FLDDemoRational AttackSpeedCap;
     // Every installed card, sorted by serial.
     TArray<FLDInstalledCardTerm> InstalledCards;
+    // The effect operations InstalledCards carry, filled by LDAttributeProjection::Project (bCardOpsIndexed); a card-effect
+    // read of an operation none carries returns at once. A projection assembled by hand is read card by card.
+    static constexpr int32 CardOpWords = 8;
+    uint64 CardOps[CardOpWords] = {};
+    bool bCardOpsIndexed = false;
+    bool MayCarryCardOp(uint16 Op) const
+    {
+        return !bCardOpsIndexed || Op >= CardOpWords * 64 || (CardOps[Op / 64] & (uint64(1) << (Op % 64))) != 0;
+    }
     // The learned skills set to 非攻击 (LDSkillCraft::Compose applies ApplyNonAttack to them).
     TArray<FName> NonAttackActives;
 };

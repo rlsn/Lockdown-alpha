@@ -102,6 +102,9 @@ bool DevelopmentBuildShapeValid(const FLDBuildCommand& Command, int32 StatCount)
         return bNoOffer && bNoActive && bNoCard && !Command.Serials.IsEmpty();
     case ELDBuildCommandKind::TradeCards:
         return bNoOffer && bNoActive && bNoCard && Command.Serials.Num() == LDProgression::CardTradeCount;
+    // Undo names nothing: it reverts the recorded step.
+    case ELDBuildCommandKind::Undo:
+        return bNoOffer && bNoActive && bNoCard;
     default:
         return false;
     }
@@ -479,6 +482,26 @@ FLDProgressionView ALDDevelopmentDirector::ReadProgression(const FGuid& Contende
     View.Shop.SkillPointsBought = Build.BoughtBuildCards;
     View.Shop.SkillPointsMax = ShopTerms.SkillPointMaxPerMatch;
     View.FieldRewards = Progression.FieldRewards;
+    // The undo button shows only while the server would admit the revert right now.
+    LDProgression::FBuildContext UndoContext;
+    uint32 UndoLife = 0;
+    if (Build.Undo.Kind != ELDBuildCommandKind::None && ReadBuildContext(ContenderId, UndoContext, UndoLife))
+    {
+        FLDGrowthBuild Reverted;
+        FLDProgressionState RevertedProgression;
+        if (LDProgression::ApplyUndo(Definitions, Build, Progression, UndoLife, UndoContext, Reverted, RevertedProgression)
+            == ELDGrowthReason::None)
+        {
+            View.UndoKind = Build.Undo.Kind;
+            View.UndoPoints = Build.Undo.Points;
+            if (const FLDCardInstance* Bought = Build.FindCard(Build.Undo.BoughtSerial);
+                Bought && Build.Undo.Kind == ELDBuildCommandKind::ShopBuy)
+            {
+                View.UndoCards.Add(Bought->Id);
+            }
+            for (const FLDCardInstance& Sold : Build.Undo.Sold) { View.UndoCards.Add(Sold.Id); }
+        }
+    }
     return View;
 }
 
@@ -846,8 +869,47 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
         bProgressionChanged = true;
         break;
     }
+    case ELDBuildCommandKind::Undo:
+    {
+        const ELDGrowthReason UndoReason = LDProgression::ApplyUndo(Definitions, Build, Progression, Life, Context, NewBuild,
+            NewProgression);
+        if (UndoReason != ELDGrowthReason::None)
+        {
+            return Reject(UndoReason);
+        }
+        bProgressionChanged = true;
+        break;
+    }
     default:
         return Reject(ELDGrowthReason::InvalidRequest);
+    }
+    // Spec §3.13 undo: a shelf card bought or cards sold stay revertible until the next build command.
+    if (Command.Kind == ELDBuildCommandKind::ShopBuy && Command.Slot != FLDBuildCommand::ShopSkillPointSlot)
+    {
+        NewBuild.Undo = FLDBuildUndo();
+        NewBuild.Undo.Kind = ELDBuildCommandKind::ShopBuy;
+        NewBuild.Undo.Life = Life;
+        NewBuild.Undo.ShopStocks = NewProgression.Shop.Stocks;
+        NewBuild.Undo.Points = Shopped.PointsPaid;
+        NewBuild.Undo.BoughtSerial = Shopped.CardSerial;
+        NewBuild.Undo.ShopSlot = Command.Slot;
+        NewBuild.Undo.ShopRevision = NewProgression.Shop.Revision;
+    }
+    else if (Command.Kind == ELDBuildCommandKind::SellCard)
+    {
+        NewBuild.Undo = FLDBuildUndo();
+        NewBuild.Undo.Kind = ELDBuildCommandKind::SellCard;
+        NewBuild.Undo.Life = Life;
+        NewBuild.Undo.ShopStocks = Progression.Shop.Stocks;
+        NewBuild.Undo.Points = NewBuild.AwardedPoints - Build.AwardedPoints;
+        for (const uint16 Serial : Command.Serials)
+        {
+            if (const FLDCardInstance* Sold = Build.FindCard(Serial)) { NewBuild.Undo.Sold.Add(*Sold); }
+        }
+    }
+    else if (Command.Kind != ELDBuildCommandKind::Undo)
+    {
+        NewBuild.Undo = FLDBuildUndo();
     }
 
     const ELDGrowthReason InstallReason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression),
@@ -947,7 +1009,8 @@ FLDBuildReceipt ALDDevelopmentDirector::CommitPendingBuild(const FGuid& Contende
     Report.Refunded+=Receipt.PointsRefunded;
     const int64 Spent=Record->Build.ShopSpentPoints-ShopSpentBefore;
     if(Command.Kind==ELDBuildCommandKind::ShopRefresh){Report.RefreshedShop+=Spent;}
-    if(Command.Kind==ELDBuildCommandKind::ShopBuy){Report.BoughtCards+=Spent;}
+    // An undone purchase leaves the report as if it had not happened.
+    if(Command.Kind==ELDBuildCommandKind::ShopBuy||(Command.Kind==ELDBuildCommandKind::Undo&&Spent<0)){Report.BoughtCards+=Spent;}
 
     Record->Builds.Finalize(Receipt);
     Record->Unpublished.Add(Receipt);
@@ -1057,6 +1120,52 @@ bool ALDDevelopmentDirector::GrantRestRerolls(const FLDGameplayWritePermit& Perm
         GameMode->Growth->MarkDirty(Pair.Key);
         UE_LOG(LogLDGrowth, Log, TEXT("LD_CARD_REROLLS t=%lld contender=%s granted=%d left=%d"), GameMode->GetAuthorityNowMs(),
             *LDLog::Id(Pair.Key), Grant, LDProgression::CardRerollsLeft(Progression));
+    }
+    return true;
+}
+
+bool ALDDevelopmentDirector::GrantRestOffers(const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    // Like the rest rerolls: the timeline enters a rest under its world permit, so only the progression changes here (no
+    // build install, which belongs to the Transactions phase).
+    ALDGameMode* GameMode = Mode();
+    if (!GameMode || !GameMode->Growth || !Content.IsValid() || Permit.GetBoundary().Match != Match
+        || GameMode->ValidateWritePermit(Permit, Permit.GetPhase()) != ELDCommitReject::None)
+    {
+        Error = TEXT("rest offers need a world permit and the growth domain");
+        return false;
+    }
+    constexpr int32 Offers = LDProgression::RestBuildOffers + LDProgression::RestMechanismOffers;
+    for (TPair<FGuid, FRecord>& Pair : Records)
+    {
+        const FLDProgressionState& Progression = Pair.Value.Progression;
+        if (Progression.Revision == MAX_uint64 || int32(Progression.CardOffersEarned) + Offers > int32(MAX_uint16))
+        {
+            Error = FString::Printf(TEXT("rest offers of %s overflow"), *LDLog::Id(Pair.Key));
+            return false;
+        }
+    }
+    for (TPair<FGuid, FRecord>& Pair : Records)
+    {
+        FLDProgressionState& Progression = Pair.Value.Progression;
+        uint16 First = 0, Last = 0, MechanismFirst = 0, MechanismLast = 0;
+        const ELDGrowthReason Reason = LDProgression::QueueCardOffers(Progression, ELDCardOfferSource::Rest, LDProgression::RestBuildOffers,
+            First, Last);
+        const ELDGrowthReason MechanismReason = Reason == ELDGrowthReason::None
+            ? LDProgression::QueueCardOffers(Progression, ELDCardOfferSource::RestMechanism, LDProgression::RestMechanismOffers,
+                MechanismFirst, MechanismLast)
+            : Reason;
+        if (MechanismReason != ELDGrowthReason::None)
+        {
+            Error = FString::Printf(TEXT("The rest offers to %s were refused: %s."), *LDLog::Id(Pair.Key),
+                LDGrowthWire::ReasonName(MechanismReason));
+            return false;
+        }
+        ++Progression.Revision;
+        DrawCardHead(Pair.Key, Pair.Value);
+        GameMode->Growth->MarkDirty(Pair.Key);
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_REST_OFFERS t=%lld contender=%s offers=%u-%u"), GameMode->GetAuthorityNowMs(),
+            *LDLog::Id(Pair.Key), uint32(First), uint32(MechanismLast));
     }
     return true;
 }

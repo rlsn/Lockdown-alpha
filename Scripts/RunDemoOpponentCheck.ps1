@@ -74,7 +74,7 @@ function Start-OpponentRole {
         if ($UIOnly) { $arguments += ' -LDDemoOpponentUIOnly' }
         if ($LogCmds) { $arguments += " -LogCmds=""$LogCmds""" }
         if ($ExtraArguments -and $Role -in 'Host','Telemetry') { $arguments += " $ExtraArguments" }
-        if ($Trace -and $Role -in 'Host','Telemetry') { $arguments += ' -trace=cpu,frame,bookmark -statnamedevents -tracefile="{0}"' -f (Join-Path $output 'HostMatch.utrace') }
+        if ($Trace -and $Role -in 'Host','Telemetry') { $arguments += ' -trace=cpu,frame,bookmark,counters -statnamedevents -tracefile="{0}"' -f (Join-Path $output 'HostMatch.utrace') }
         $arguments
     }
 }

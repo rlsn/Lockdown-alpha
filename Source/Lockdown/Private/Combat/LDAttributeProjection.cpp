@@ -707,7 +707,13 @@ private:
             Term.Active = Installed.Active;
             Term.Element = Installed.Element;
             Term.Level = Build.Level;
+            for (const FLDDemoEffectDefinition& Effect : Cards[Index].Definition->Effects)
+            {
+                if (Effect.Opcode < FLDAttributeProjection::CardOpWords * 64)
+                { Out.CardOps[Effect.Opcode / 64] |= uint64(1) << (Effect.Opcode % 64); }
+            }
         }
+        Out.bCardOpsIndexed = true;
         Out.NonAttackActives = Build.NonAttackActives;
         return true;
     }

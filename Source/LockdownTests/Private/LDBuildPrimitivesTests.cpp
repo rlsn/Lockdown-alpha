@@ -3119,11 +3119,11 @@ bool FLDCardRuleD10Test::RunTest(const FString& Parameters)
         [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
         {
             // No skill element yet: no band.
-            F.Body(Holder).SpellbladeElement = ELDCombatElement::None;
+            F.Body(Holder).TrailElement = ELDCombatElement::None;
             if (!CompleteDash(*this, F, Holder)) { return false; }
             const TArray<FLDGroundState>& Live = FAccess::GroundStates(*F.Driver);
             if (!TestEqual(TEXT("A dash before any skill element leaves no band"), Live.Num(), 0)) { return false; }
-            F.Body(Holder).SpellbladeElement = ELDCombatElement::Fire;
+            F.Body(Holder).TrailElement = ELDCombatElement::Fire;
             if (!CompleteDash(*this, F, Holder)) { return false; }
             return TestTrue(TEXT("Each copy leaves a 160 cm wide, 5 s band of the latest element's ground along the path"), Live.Num() == Copies
                 && Algo::AllOf(Live, [&](const FLDGroundState& Row)
@@ -3165,7 +3165,7 @@ bool FLDCardD10D11OrderTest::RunTest(const FString& Parameters)
     FString Error;
     const FVector Placed(2000, 0, 0);
     FAccess::SpawnGround(*F.Driver, ELDGroundStateKind::Puddle, ApplierOf(F, Holder), Placed, 1000, Error);
-    F.Body(Holder).SpellbladeElement = ELDCombatElement::Chill;
+    F.Body(Holder).TrailElement = ELDCombatElement::Chill;
     if (!CompleteDash(*this, F, Holder)) { return false; }
     const TArray<FLDGroundState>& Live = FAccess::GroundStates(*F.Driver);
     bool bGood = TestFalse(TEXT("The ground placed before the dash moved away"),
@@ -4595,6 +4595,48 @@ bool EmpoweredTerms(FAutomationTestBase& Test, FFixture& F, const TCHAR* Active,
 }
 }
 
+// D10 from a real release: the element a learned skill's element card applies becomes the trail's element without
+// spellblade_echo, and two marks of different elements give the same element in either card order.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardD10ReleaseTest, "Lockdown.Rules.Combat.Cards.D10Release",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardD10ReleaseTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    const auto Mark = [](ELDDemoElement Element)
+    {
+        FLDDemoEffectDefinition Effect;
+        Effect.Opcode = uint16(ELDDemoEffectOp::GroundMark);
+        Effect.Element = Element;
+        return Effect;
+    };
+    FLDDemoAbilityValues FireFirst, WaterFirst, ChillWithWater;
+    FireFirst.Effects = {Mark(ELDDemoElement::Fire), Mark(ELDDemoElement::Water)};
+    WaterFirst.Effects = {Mark(ELDDemoElement::Water), Mark(ELDDemoElement::Fire)};
+    FLDDemoEffectDefinition Chill;
+    Chill.Opcode = uint16(ELDDemoEffectOp::Chill);
+    ChillWithWater.Effects = {Chill, Mark(ELDDemoElement::Water)};
+    bool bGood = TestTrue(TEXT("Fire and water marks give fire in either card order"),
+        LDCombatSourceRules::ReleaseElement(FireFirst) == ELDCombatElement::Fire
+        && LDCombatSourceRules::ReleaseElement(WaterFirst) == ELDCombatElement::Fire);
+    bGood &= TestTrue(TEXT("A water mark ranks before an applied chill"), LDCombatSourceRules::ReleaseElement(ChillWithWater) == ELDCombatElement::Water);
+    bGood &= TestTrue(TEXT("No element: none"), LDCombatSourceRules::ReleaseElement(FLDDemoAbilityValues()) == ELDCombatElement::None);
+
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody();
+    F.Place(Holder, 0, 0);
+    const TCHAR* Host = TEXT("craft_q_directional");
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_ice_trail"), ELDCardTargetKind::Body},
+        {TEXT("build_blaze"), ELDCardTargetKind::Skill, FName(Host)}})) { return false; }
+    F.Body(Holder).TrailElement = ELDCombatElement::None;
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, Host, ELDEmpowerProcessor::None, 10000)) { return false; }
+    bGood &= TestTrue(TEXT("Releasing a skill with a burn card records fire"), F.Body(Holder).TrailElement == ELDCombatElement::Fire);
+    if (!CompleteDash(*this, F, Holder)) { return false; }
+    bGood &= TestTrue(TEXT("The next dash leaves a fire band without spellblade_echo"),
+        FAccess::GroundStates(*F.Driver).ContainsByPredicate([](const FLDGroundState& Row) { return Row.Kind == ELDGroundStateKind::Fire; }));
+    return bGood;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerProcessorsTest, "Lockdown.Rules.Combat.Empower.Processors",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -5839,6 +5881,70 @@ bool FLDCombatLibraryCreationTargetsTest::RunTest(const FString& Parameters)
     Wreck.DemolishBp = 40000;
     FAccess::HitBags(*F.Driver, Start, 400, Wreck, 2000);
     bGood &= TestTrue(TEXT("demolish: the own trap goes off at once"), Ground[0].bTriggered && Ground[0].ReadyAtMs == 2000);
+
+    // A settling blast that demolishes an enemy trap listed before it ends that trap and itself, and nothing else.
+    Ground.Reset();
+    Bags.Reset();
+    FAccess::PendingHits(*F.Driver).Reset();
+    const FVector Far = Start + FVector(0, -900, 0);
+    FLDCombatGroundEffect& Foe = Ground.AddDefaulted_GetRef();
+    Foe.Payload = FFixture::Hit(Enemy, Enemy, 1000);
+    Foe.Payload.EffectId = FGuid::NewGuid();
+    Foe.CentreCm = Far;
+    Foe.RadiusCm = 200;
+    Foe.InnerRadiusCm = 80;
+    Foe.bTrap = true;
+    Foe.FuseMs = 500;
+    Foe.ExpiresAtMs = 30000;
+    FLDCombatGroundEffect& Blast = Ground.AddDefaulted_GetRef();
+    Blast.Payload = Wreck;
+    Blast.CentreCm = Far + FVector(100, 0, 0);
+    Blast.RadiusCm = Blast.InnerRadiusCm = 200;
+    Blast.OuterRatioBp = 10000;
+    Blast.ReadyAtMs = 3000;
+    Blast.ExpiresAtMs = 3000;
+    FLDCombatGroundEffect& Later = Ground.AddDefaulted_GetRef();
+    Later.Payload = FFixture::Hit(Caster, Caster, 1000);
+    Later.Payload.EffectId = FGuid::NewGuid();
+    Later.CentreCm = Start + FVector(0, 900, 0);
+    Later.RadiusCm = 200;
+    Later.ReadyAtMs = 4000;
+    Later.ExpiresAtMs = 4000;
+    const FGuid LaterId = Later.Payload.EffectId;
+    F.Now(3000);
+    bGood &= TestTrue(TEXT("demolish from a settling blast: the step completes: ") + Error,
+        FAccess::AdvanceSkillContent(*F.Driver, 3000, Error));
+    bGood &= TestTrue(TEXT("and leaves only the untouched later blast"), Ground.Num() == 1
+        && Ground[0].Payload.EffectId == LaterId);
+
+    for (const bool bRemoveEnemy : {false, true})
+    {
+        Ground.Reset();
+        const int64 NowMs = bRemoveEnemy ? 6000 : 5000;
+        if (bRemoveEnemy)
+        {
+            AddTrap(Far);
+            Ground.Last().Payload = FFixture::Hit(Enemy, Enemy, 1000);
+            Ground.Last().ReadyAtMs = NowMs + 500;
+        }
+        FLDCombatGroundEffect& DemolishingBlast = Ground.AddDefaulted_GetRef();
+        DemolishingBlast.Payload = Wreck;
+        DemolishingBlast.CentreCm = Far;
+        DemolishingBlast.RadiusCm = DemolishingBlast.InnerRadiusCm = 200;
+        DemolishingBlast.ReadyAtMs = NowMs;
+        AddTrap(Far);
+        const FGuid OwnId = Ground.Last().Payload.EffectId;
+        Ground.Last().ReadyAtMs = NowMs + 500;
+
+        F.Now(NowMs);
+        if (!TestTrue(TEXT("The demolishing blast settles"), FAccess::AdvanceSkillContent(*F.Driver, NowMs, Error))) { return false; }
+        bGood &= TestTrue(bRemoveEnemy ? TEXT("With enemy removal, the already-visited own trap waits")
+                                      : TEXT("Without enemy removal, the already-visited own trap waits"),
+            Ground.Num() == 1 && Ground[0].Payload.EffectId == OwnId && Ground[0].bTriggered && Ground[0].ReadyAtMs == NowMs);
+        F.Now(NowMs + 1);
+        bGood &= TestTrue(TEXT("The own trap settles on the next step"),
+            FAccess::AdvanceSkillContent(*F.Driver, NowMs + 1, Error) && Ground.IsEmpty());
+    }
     return bGood;
 }
 
@@ -7030,4 +7136,55 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// PERF-04: a projection indexes the effect operations its cards carry, so a card-effect read of an operation none of them
+// carries returns at once. Over the library's full builds every operation reads exactly what a card-by-card read gives.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardOpIndexParityTest, "Lockdown.Rules.Combat.CardOpIndexParity",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardOpIndexParityTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog->Get();
+    bool bGood = true;
+    int32 Builds = 0, Carried = 0, Skipped = 0;
+    for (const FLDBreakoutPreset& Preset : LDBreakoutPresets::All())
+    {
+        FLDGrowthBuild Build;
+        int64 XP = 0;
+        FString Error;
+        if (!TestTrue(FString::Printf(TEXT("%s builds: %s"), Preset.Id, *Error), LDBreakoutPresets::Build(Content, Preset, Build, XP, Error))) { return false; }
+        const FLDAttributeProjectionResult Projected = LDCombatSourceRules::ProjectBuildInput(
+            LDProgression::CombatProjectionInput(&Content, Build), *Catalog);
+        if (!TestTrue(FString::Printf(TEXT("%s projects"), Preset.Id), Projected.IsSuccess() && Projected.Value->bCardOpsIndexed)) { return false; }
+        ++Builds;
+        const FLDAttributeProjection& Indexed = Projected.Value.GetValue();
+        FLDAttributeProjection ByCard = Indexed;
+        ByCard.bCardOpsIndexed = false;
+        for (int32 Op = 0; Op < FLDAttributeProjection::CardOpWords * 64; ++Op)
+        {
+            TArray<FLDPassiveEffectRef> Fast, Slow;
+            FString FastError, SlowError;
+            const bool bFast = LDCombatSourceRules::CollectCardEffects(Indexed, ELDDemoEffectOp(Op), Catalog.Get(), Fast, FastError);
+            const bool bSlow = LDCombatSourceRules::CollectCardEffects(ByCard, ELDDemoEffectOp(Op), Catalog.Get(), Slow, SlowError);
+            bool bSame = bFast == bSlow && FastError == SlowError && Fast.Num() == Slow.Num();
+            for (int32 Index = 0; bSame && Index < Fast.Num(); ++Index)
+            {
+                const FLDPassiveEffectRef& A = Fast[Index];
+                const FLDPassiveEffectRef& B = Slow[Index];
+                bSame = A.Key == B.Key && A.Serial == B.Serial && A.Source == B.Source && A.TargetKind == B.TargetKind
+                    && A.Active == B.Active && A.Element == B.Element
+                    && FLDDemoEffectDefinition::StaticStruct()->CompareScriptStruct(&A.Effect, &B.Effect, PPF_None);
+            }
+            if (!bSame)
+            {
+                bGood = false;
+                AddError(FString::Printf(TEXT("%s: operation %d reads differently"), Preset.Id, Op));
+            }
+            Carried += Slow.IsEmpty() ? 0 : 1;
+            Skipped += Indexed.MayCarryCardOp(uint16(Op)) ? 0 : 1;
+        }
+    }
+    return TestTrue(FString::Printf(TEXT("The sweep reads carried operations and skips the rest (%d builds, %d carried, %d skipped)"),
+        Builds, Carried, Skipped), bGood && Builds > 0 && Carried > 0 && Skipped > 0);
+}
 #endif

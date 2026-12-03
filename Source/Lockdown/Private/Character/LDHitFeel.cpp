@@ -121,9 +121,9 @@ FString LDHitFeel::Current(int32 Index)
     switch (HitFeelFields[Index].Unit)
     {
     case EUnit::Ms: return FString::Printf(TEXT("%.0f 毫秒"), Shown);
-    case EUnit::Cm: return FString::Printf(TEXT("%.0f 厘米"), Shown);
+    case EUnit::Cm: return FString::Printf(TEXT("%.2f 米"), Shown / 100.f);
     case EUnit::Count: return FString::Printf(TEXT("%.0f 个"), Shown);
-    case EUnit::Speed: return FString::Printf(TEXT("%.0f cm/s"), Shown);
+    case EUnit::Speed: return FString::Printf(TEXT("%.1f 米/秒"), Shown / 100.f);
     case EUnit::Switch: return Shown >= .5f ? TEXT("开") : TEXT("关");
     default: return FString::Printf(TEXT("%.2g×"), Shown);
     }

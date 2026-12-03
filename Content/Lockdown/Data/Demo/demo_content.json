@@ -13,11 +13,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 9000,
+            "bp": 10000,
             "unit": "ratio"
           },
           "base": {
-            "p2": 9000,
+            "p2": 10000,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -65,7 +65,7 @@
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 5000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_e",
@@ -117,7 +117,7 @@
       "hit_type": "area",
       "id": "craft_e_ground",
       "momentum_cost": {
-        "p2": 3000,
+        "p2": 2500,
         "unit": "momentum"
       },
       "native_id": 145,
@@ -179,7 +179,7 @@
       "hit_type": "area",
       "id": "craft_e_self",
       "momentum_cost": {
-        "p2": 3000,
+        "p2": 2500,
         "unit": "momentum"
       },
       "native_id": 148,
@@ -190,13 +190,13 @@
         "area"
       ],
       "windup": {
-        "ms": 200,
+        "ms": 150,
         "unit": "ms"
       }
     },
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 6000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_e",
@@ -207,11 +207,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 10000,
+            "bp": 7500,
             "unit": "ratio"
           },
           "base": {
-            "p2": 9900,
+            "p2": 7500,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -226,7 +226,7 @@
       "hit_type": "targeted",
       "id": "craft_e_targeted",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 3000,
         "unit": "momentum"
       },
       "native_id": 147,
@@ -259,11 +259,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 9000,
+            "bp": 10000,
             "unit": "ratio"
           },
           "base": {
-            "p2": 9000,
+            "p2": 10000,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -311,7 +311,7 @@
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 5000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_q",
@@ -363,7 +363,7 @@
       "hit_type": "area",
       "id": "craft_q_ground",
       "momentum_cost": {
-        "p2": 3000,
+        "p2": 2500,
         "unit": "momentum"
       },
       "native_id": 137,
@@ -425,7 +425,7 @@
       "hit_type": "area",
       "id": "craft_q_self",
       "momentum_cost": {
-        "p2": 3000,
+        "p2": 2500,
         "unit": "momentum"
       },
       "native_id": 140,
@@ -436,13 +436,13 @@
         "area"
       ],
       "windup": {
-        "ms": 200,
+        "ms": 150,
         "unit": "ms"
       }
     },
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 6000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_q",
@@ -453,11 +453,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 10000,
+            "bp": 7500,
             "unit": "ratio"
           },
           "base": {
-            "p2": 9900,
+            "p2": 7500,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -472,7 +472,7 @@
       "hit_type": "targeted",
       "id": "craft_q_targeted",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 3000,
         "unit": "momentum"
       },
       "native_id": 139,
@@ -505,11 +505,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 9000,
+            "bp": 10000,
             "unit": "ratio"
           },
           "base": {
-            "p2": 9000,
+            "p2": 10000,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -557,7 +557,7 @@
     },
     {
       "cooldown": {
-        "ms": 6000,
+        "ms": 5000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_w",
@@ -609,7 +609,7 @@
       "hit_type": "area",
       "id": "craft_w_ground",
       "momentum_cost": {
-        "p2": 3000,
+        "p2": 2500,
         "unit": "momentum"
       },
       "native_id": 141,
@@ -671,7 +671,7 @@
       "hit_type": "area",
       "id": "craft_w_self",
       "momentum_cost": {
-        "p2": 3000,
+        "p2": 2500,
         "unit": "momentum"
       },
       "native_id": 144,
@@ -682,13 +682,13 @@
         "area"
       ],
       "windup": {
-        "ms": 200,
+        "ms": 150,
         "unit": "ms"
       }
     },
     {
       "cooldown": {
-        "ms": 5000,
+        "ms": 6000,
         "unit": "ms"
       },
       "cooldown_family": "cd_craft_w",
@@ -699,11 +699,11 @@
             "unit": "ratio"
           },
           "ap_ratio": {
-            "bp": 10000,
+            "bp": 7500,
             "unit": "ratio"
           },
           "base": {
-            "p2": 9900,
+            "p2": 7500,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -718,7 +718,7 @@
       "hit_type": "targeted",
       "id": "craft_w_targeted",
       "momentum_cost": {
-        "p2": 2500,
+        "p2": 3000,
         "unit": "momentum"
       },
       "native_id": 143,
@@ -4693,6 +4693,9 @@
       "form": "build",
       "id": "build_hot_hand",
       "native_id": 332,
+      "requires": [
+        "damage"
+      ],
       "stat": "stat_strength",
       "type": "convert",
       "vocab": [
@@ -5517,6 +5520,9 @@
       "form": "build",
       "id": "build_double_stall",
       "native_id": 365,
+      "requires": [
+        "zone"
+      ],
       "stat": "stat_brains",
       "type": "modify",
       "vocab": [
@@ -7622,7 +7628,7 @@
     },
     {
       "description_key": "craft_e_self.description",
-      "description_text": "以自身为中心，对 [self_area.radius] 厘米内的敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 适应伤害。",
       "icon_id": "icon_craft_e_self",
       "id": "craft_e_self",
       "name_key": "craft_e_self.name",
@@ -7658,7 +7664,7 @@
     },
     {
       "description_key": "craft_q_self.description",
-      "description_text": "以自身为中心，对 [self_area.radius] 厘米内的敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 适应伤害。",
       "icon_id": "icon_craft_q_self",
       "id": "craft_q_self",
       "name_key": "craft_q_self.name",
@@ -7694,7 +7700,7 @@
     },
     {
       "description_key": "craft_w_self.description",
-      "description_text": "以自身为中心，对 [self_area.radius] 厘米内的敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 适应伤害。",
       "icon_id": "icon_craft_w_self",
       "id": "craft_w_self",
       "name_key": "craft_w_self.name",

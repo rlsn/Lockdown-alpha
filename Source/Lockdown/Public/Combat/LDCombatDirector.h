@@ -588,6 +588,8 @@ struct FLDBodyCombatState
     int32 SpellbladeCharges=0;
     int64 SpellbladeUntilMs=0;
     ELDCombatElement SpellbladeElement=ELDCombatElement::None;
+    // The most recent element a learned skill of this body released (card_ice_trail's dash trail).
+    ELDCombatElement TrailElement=ELDCombatElement::None;
     FLDCombatSourceRef SpellbladeHost;
     int64 StillSinceMs=0;
     FVector LastStillFootCm=FVector::ZeroVector;
@@ -1620,7 +1622,8 @@ private:
     // zone_attach: moves every attached zone under its rider before the zones settle this step.
     bool FollowAttachedCreations(int64 NowMs, FString& Error);
     void LinkSegments(TArray<FLDCombatLinkSegment>& Out) const;
-    void DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs);
+    void DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs,
+        int32* InOutUnvisitedGroundCount);
     // A crafted flight stopped at Flight.LandingCm: its zone, bag and trap are placed there for their owner.
     bool LandProjectile(const FLDCombatProjectile& Flight, int64 NowMs, FString& Error);
     // True while LandProjectile places a flight's creations (StartSkillDelivery and ReleaseMechanics place them at the
@@ -1911,7 +1914,8 @@ private:
     double HulkingAreaScaleOf(const FLDBodyCombatState& Body, int64 AppliedAreaBp = 10000) const;
     int64 HulkingKnockbackKeepBp(const FLDBodyCombatState& Body) const;
     // Enemy bags an area reaches and sees from its anchor (the world sight bodies need, CollectAreaTargets) take its raw amount.
-    bool HitBagsInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error);
+    bool HitBagsInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error,
+        int32* InOutUnvisitedGroundCount = nullptr);
     bool HitBagsInCone(const FVector& Origin, const FVector& Direction, double RangeCm, double AngleDegrees,
         const FLDCombatHit& Payload, int64 NowMs, FString& Error);
     // Whether the world lets an area at Anchor reach Point (false: blocked or out of sight range); a fault fails.

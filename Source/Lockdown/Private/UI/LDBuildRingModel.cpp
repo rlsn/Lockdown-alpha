@@ -111,6 +111,7 @@ FString LDBuildRing::BatchSource(const FLDCardOfferView& Offer)
     case ELDCardOfferSource::LevelUp: case ELDCardOfferSource::BuildCard: case ELDCardOfferSource::ElementCard:
         return Offer.Level>0?FString::Printf(TEXT("Lv%d"),int32(Offer.Level)):FString(TEXT("升级"));
     case ELDCardOfferSource::Opening: return TEXT("开局");
+    case ELDCardOfferSource::Rest: case ELDCardOfferSource::RestMechanism: return TEXT("休息");
     case ELDCardOfferSource::PvPKill: case ELDCardOfferSource::Bounty: case ELDCardOfferSource::LeaderBounty: return TEXT("击杀");
     case ELDCardOfferSource::BossKill: case ELDCardOfferSource::BossBuildCard: return TEXT("Boss");
     case ELDCardOfferSource::Locker: return TEXT("外卖柜");
@@ -124,7 +125,8 @@ FString LDBuildRing::BatchKind(ELDCardOfferSource Source)
 {
     switch(Source)
     {
-    case ELDCardOfferSource::BuildCard: case ELDCardOfferSource::BossBuildCard: case ELDCardOfferSource::ElementCard: return TEXT("构筑牌");
+    case ELDCardOfferSource::BuildCard: case ELDCardOfferSource::BossBuildCard: case ELDCardOfferSource::ElementCard:
+    case ELDCardOfferSource::Rest: case ELDCardOfferSource::RestMechanism: return TEXT("构筑牌");
     default: return TEXT("牌");
     }
 }
@@ -181,6 +183,13 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             if(!Composed.BaseIconId.IsEmpty()){Host.IconId=Composed.BaseIconId;}
             Host.bNonAttack=LDHUD::IsNonAttack(*Progression,Host.Active);
             const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,In.Stats,Held,Host.bNonAttack,HeldElements);
+            Host.Behavior=LDHUD::CraftBehavior(*Content,*Crafted,In.Stats,Held,Host.bNonAttack,HeldElements);
+            if(const LDHUD::FRecipeHint Hint=LDHUD::RecipeOneAway(*Content,Host.Mode,Held,HeldElements);Hint.IsValid())
+            {
+                FString Card=LDHUD::ContentName(Content,Hint.Card.ToString());
+                if(Hint.Element!=ELDDemoElement::None){Card+=TEXT("（")+LDHUD::ElementName(Hint.Element)+TEXT("）");}
+                Host.RecipeHint=FString::Printf(TEXT("再 1 张 %s → 「%s」"),*Card,*LDHUD::ContentName(Content,Hint.Recipe.ToString()));
+            }
             Host.CostP2=Craft.Numbers.MomentumCostP2;Host.CooldownMs=Craft.Numbers.CooldownMs;Host.WindupMs=Craft.Numbers.WindupMs;
             TArray<const FLDDemoCardDefinition*> Cards;
             for(const FName Card:Held){if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card)){Cards.Add(Definition);}}

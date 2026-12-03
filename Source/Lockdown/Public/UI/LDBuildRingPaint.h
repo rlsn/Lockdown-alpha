@@ -51,6 +51,9 @@ namespace LDRingPaint
     };
 
     LOCKDOWN_API FVector2D Measure(const FString& Value,const FSlateFontInfo& Font);
+    // FSlateFontMeasure::Measure at scale 1 (an empty text measures the face's line height), kept per text and face because
+    // painting asks for the same texts every frame. Slate must be up.
+    LOCKDOWN_API FVector2f MeasureKept(const FString& Value,const FSlateFontInfo& Font);
     // Greedy line breaking for CJK and Latin text inside Width; at most MaxLines, the last one ellipsised.
     LOCKDOWN_API TArray<FString> Wrap(const FString& Value,const FSlateFontInfo& Font,float Width,int32 MaxLines);
     // Outline builders (local units).
@@ -59,4 +62,7 @@ namespace LDRingPaint
     LOCKDOWN_API FVector2D Polar(FVector2D Centre,float Radius,float Degrees);
     LOCKDOWN_API bool Inside(const TArray<FVector2D>& Convex,FVector2D Point);
     LOCKDOWN_API FLinearColor Mix(const FLinearColor& A,const FLinearColor& B,float T);
+    // The one monochrome vector glyph of each of the five stats (by stat id; FallbackIndex 0..4 for an unknown id), centred
+    // at Centre and spanning Size x Size. Every screen that shows a stat (build page, card corners, nameplates) draws it.
+    LOCKDOWN_API void StatGlyph(FPainter& P,FName StatId,int32 FallbackIndex,FVector2D Centre,float Size,const FLinearColor& Color);
 }

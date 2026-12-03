@@ -16,6 +16,7 @@
 #include "Framework/LDGameMode.h"
 #include "Framework/LDMatchProviders.h"
 #include "Misc/ScopeExit.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Navigation/LDPathSteering.h"
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
@@ -612,7 +613,12 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
         if (!Mates.IsEmpty()) { Input = LDPathSteering::AvoidVisibleBodies(Foot, Track.Points[Track.Index], Input, Radius, Mates); }
     }
     auto* Movement = CastChecked<ULDCharacterMovementComponent>(Body->GetCharacterMovement());
-    if (!Movement->AdvanceAuthorityMovement(Step, Ref, Input, Permit, Error)) { return false; }
+    if (Input.IsZero())
+    {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_IdleCampMember);
+        if (!Movement->AdvanceAuthorityMovement(Step, Ref, Input, Permit, Error)) { return false; }
+    }
+    else if (!Movement->AdvanceAuthorityMovement(Step, Ref, Input, Permit, Error)) { return false; }
     if (!Track.bActive) { return true; }
     if (LDPathSteering::AtGoal(*Body, Track.Goal, CampGoalToleranceCm) || (Track.bChase && LDPathSteering::BlockedAtHeldGoal(*Body, Track.Goal)))
     {
@@ -1527,7 +1533,9 @@ bool ALDCampDirector::CreateBody(const FLDLegalGround& Ground, const FLDDemoMons
     Movement->SetMovementMode(MOVE_Walking);
     Movement->FindFloor(Body->GetActorLocation(), Movement->CurrentFloor, false, nullptr);
     Movement->SetBaseFromFloor(Movement->CurrentFloor);
-    if (!Movement->CurrentFloor.IsWalkableFloor() || Movement->CurrentFloor.HitResult.GetComponent() != Ground.Floor.Get()
+    const ULDMapRegistry* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
+    if (!Movement->CurrentFloor.IsWalkableFloor() || !Registry
+        || !Registry->IsRegisteredSupport(Movement->CurrentFloor.HitResult.GetComponent(), Ground.Floor.Get())
         || !Body->GetActorLocation().Equals(Origin, .000001))
     {
         Error = FString::Printf(TEXT("Prepared body does not occupy its registered placement: %s walkable=%d floor=%s expected=%s location=%s origin=%s deltaXY=%.9f deltaZ=%.9f floorDist=%.9f penetrating=%d."),

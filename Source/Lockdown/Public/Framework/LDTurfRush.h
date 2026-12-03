@@ -19,6 +19,8 @@ struct FLDTurfRushParams
     int64 DeliverMs = 0;
     int64 DropKeepMs = 0;
     double PickupRadiusCm = 0;
+    // -LDProtoDeliveryContest: another eligible contender inside the same gate pauses a delivery channel.
+    bool bContestPauses = false;
     bool IsValid() const { return WinScore > 0 && DeliverMs > 0 && DropKeepMs > 0 && PickupRadiusCm > 0; }
 };
 
@@ -154,5 +156,6 @@ private:
     TMap<FGuid, FLDTurfScore> Scores;
     TMap<FGuid, FLDTurfDelivery> Deliveries;
     uint64 NextSerial = 0;
+    int64 LastStepAtMs = -1;
     bool bActive = false;
 };

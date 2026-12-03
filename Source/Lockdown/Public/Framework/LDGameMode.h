@@ -87,6 +87,9 @@ public:
     bool ParkDisconnectedMember(ALDPlayerController& Controller, FString& Error);
     bool ResumeRoomMember(ALDPlayerController& Controller, const FGuid& Ticket, FString& Error);
     void LeaveRoomMember(ALDPlayerController& Controller);
+    // A match is being played (rest, field or final field) with exactly one human still in the room: its menu may pause it.
+    bool IsSoloPlay() const;
+    static bool SoloPlay(ELDMatchPhase Phase, TConstArrayView<FLDContenderRecord> Records);
     // ---- #198 rest phases and field clock (Framework/LDGameModeRest.cpp) ----
     // A rest of the current match is running (any step); the world (camps, Boss, airdrop, leader) is frozen.
     bool IsRestPhase(const FLDMatchContext& Context) const;
@@ -332,6 +335,7 @@ private:
     friend class FLDDemoDevTestCommandsTest;
     friend class FLDDemoAssistSettlementTest;
     friend class FLDDemoGrowthBuildCommandsTest;
+    friend class FLDGrowthRestOffersTest;
     friend struct FLDBuildPrimitivesAccess;
     friend class FLDRestPhaseTest;
     friend class FLDRestCampTrainingTest;
@@ -415,6 +419,8 @@ private:
     FString EntryCatalogDigest;
     TArray<FGuid> RosterOrder;
     TArray<FGuid> LobbyAISlots;
+    // The frontend's "创建房间" asks for its default opponents (?LDOpponents=); they join the room once its Host is admitted.
+    uint8 HostDefaultOpponents = 0;
     FGuid PreviousLobbyResultId;
     TMap<FGuid, FGuid> PreviousLobbyAI;
     bool AdmitRoomMember(ALDPlayerController* Controller, FString& Reason, bool bFromRoomTravel = false);

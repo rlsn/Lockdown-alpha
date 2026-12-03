@@ -594,3 +594,19 @@ FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Contro
     Receipt.Detail = RejectionText(Receipt.Reason);
     return Receipt;
 }
+
+bool ALDGameMode::IsSoloPlay() const
+{
+    TArray<FLDContenderRecord> Records;
+    for (const auto& Pair : Contenders) { Records.Add(Pair.Value); }
+    return SoloPlay(MatchPhase, Records);
+}
+
+bool ALDGameMode::SoloPlay(ELDMatchPhase Phase, TConstArrayView<FLDContenderRecord> Records)
+{
+    if (Phase != ELDMatchPhase::Rest && Phase != ELDMatchPhase::Development && Phase != ELDMatchPhase::CaptureOpen) { return false; }
+    // Opponent AI are contenders too: only the humans still in the room decide whether the menu may pause the match.
+    int32 Humans = 0;
+    for (const FLDContenderRecord& Record : Records) { if (Record.Kind == ELDContenderKind::Human && !Record.bLeft) { ++Humans; } }
+    return Humans == 1;
+}

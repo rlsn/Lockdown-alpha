@@ -181,7 +181,8 @@ bool ALDCombatDirector::AreaSees(const FVector& Anchor, const FVector& Point, bo
     return true;
 }
 
-bool ALDCombatDirector::HitBagsInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error)
+bool ALDCombatDirector::HitBagsInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error,
+    int32* InOutUnvisitedGroundCount)
 {
     for (FLDCombatBag& Bag : Bags)
     {
@@ -197,7 +198,7 @@ bool ALDCombatDirector::HitBagsInCircle(const FVector& Centre, double RadiusCm, 
     }
     if (!TouchOwnTraps(Centre, RadiusCm, Payload, NowMs, Error)) { return false; }
     // demolish: the area also ends the enemy traps and zones it reaches.
-    if (Payload.DemolishBp > 0) { DemolishInCircle(Centre, RadiusCm, Payload, NowMs); }
+    if (Payload.DemolishBp > 0) { DemolishInCircle(Centre, RadiusCm, Payload, NowMs, InOutUnvisitedGroundCount); }
     return true;
 }
 
@@ -256,7 +257,8 @@ void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, 
         Bag.SlideLeftCm = Distance;
         Bag.SlidePushed.Reset();
         Bag.MovedAtMs = NowMs;
-        Bag.bSlideSettles = true;
+        // A link_line stake carries no blast payload (it never explodes either): it slides but settles nothing.
+        Bag.bSlideSettles = !Bag.bStake;
         Bag.SlideHomeCm = Hit.bKnockbackReturn ? Hit.KnockbackReturnCm : FVector::ZeroVector;
         UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_OWN_SLIDE t=%lld owner=%s via=%s cm=%.0f pull=%d"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity),
             *LDLog::Source(Hit.Source), Distance, Hit.bKnockbackPull ? 1 : 0);

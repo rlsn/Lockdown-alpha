@@ -7,8 +7,14 @@
 
 - 参战身体对隐藏观察者关闭引擎网络相关性；客户端从不持有视野外敌人或野怪的实时坐标、血量与状态。
 - 服务器按 `VISION.*` 为每个观察者算可见集合，只向本人连接下发授权帧 `FLDWorldView`。帧里的覆盖位图 `CurrentBits` 只用于显示，不授权单位或弹道。
-  覆盖重扫有节流与每次采样的总次数上限（`FLDObserverCoverage`），首次采样、换命与世界版本变化立即重扫。
-- 所有世界表现（回复球、造物、地面状态、飞行物）都经 `FLDWorldView` 裁剪后渲染，离开视野、拾取或到期立即销毁。Relay 在世界关停时用 `IsShuttingDown()` 拦截迟到 RPC。
+  覆盖重扫有节流与每次采样的总次数上限（`FLDObserverCoverage`），首次采样、换命与世界版本变化立即开始重扫。
+  移动引起的重扫按每帧时间预算分片（`ALDVisionDirector::CoverageScanBudgetSeconds`，所有观察者轮流共用），未扫完前沿用上一张位图；
+  首次采样、换命与世界版本变化没有可沿用的位图，当场扫完。扫完的结果与一次扫完逐位相同；世界版本在扫描中途变化时丢弃这次结果，
+  可破坏物在扫描中途碎掉或复原（`ULDBreakablePropSet::SightSerial`）时从头重扫。
+  覆盖用的地形列（含桥下、屋顶下的各层支撑）在第一次被扫到时才采样并缓存到本局结束（`CacheCoverageGround`），开局不预采整张图；
+  休息期每帧在 `CoveragePrefillBudgetSeconds` 内按列序预采尚未缓存的列，结果与按需采样相同。
+- 所有世界表现（回复球、造物、地面状态、飞行物）都经 `FLDWorldView` 裁剪后渲染，离开视野、拾取或到期立即移除。
+  造物/飞行物与地面状态代理移除时由 Relay 收回空闲池（隐藏、清掉特效与碰撞，复用时从新效果的首个样本开始），其余直接销毁。Relay 在世界关停时用 `IsShuttingDown()` 拦截迟到 RPC。
 - **锁定提示**：单位技能在前摇中锁定某人时，只有被锁定者本人的帧带 `IncomingLocks`，且施法者已在该帧 `Units` 中才下发；施法者不可见就不提示。
 - 可见单位的 `CueFlags` 只带公开位；声音同样只来自视野授权的代理，不泄露迷雾内动作。
 - 本机迷雾（`LDFogDistanceField` / `MI_FogMist`）用自己的脚点与关卡碰撞计算，只做显示；单位、选中与弹道权限只看服务器帧。
@@ -24,6 +30,7 @@
 - **构筑页**（`ULDWorkshop`，读模型 `LDBuildRing::Build`，绘制 `LDRingPaint`）：铺满 HUD 并叠在操作条上，只在指针下有部件或手里拿着牌时接收指针，其余位置点击穿透到世界。
   推荐位置是 `LDProgression::DefaultCardTarget`；预览与装不上的原因取 `LDHUD::CraftPreview` / `InstallFitReason`，与服务器同一条 `CheckInstall`。
   暂存、折叠、分页与页签（`ShowTab`；自动切换只在 `Present` 里按上面的规则发生）只是本页显示，不发命令；领取与重抽经 `ULDChoicesPanel` 指名批次。
+  野外存活时 HUD 以 `FInput::bReadOnly` 打开本页：`ULDWorkshop::ChangesBuild` 列出的部件点击只提示、不拖动，浏览与加点照常；服务器的 `FieldBuild` 闸门不变。
   行下的树（`ULDWorkshop::FTree`，命中 `Choice`）只有一棵：技能行的技能图标（命中 `Deliveries`）展开 `LDHUD::DeliveryPicker` 的选项，点一枝经 `SetDelivery`；
   投送树的最后一枝是攻击/非攻击开关（命中 `Toggle`），点一下经 `SetNonAttack` 切换，悬停说明取 `LDHUD::NonAttackToggle`
   （去掉直接伤害、劲耗比例、本卡面补偿与会退回的牌），技能行在非攻击时加「非攻击」标签，技能说明按 `CraftDescription` 的非攻击结果显示。

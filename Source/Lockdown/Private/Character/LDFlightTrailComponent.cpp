@@ -88,6 +88,16 @@ void ULDFlightTrailComponent::SetReturning(bool bReturn)
     }
 }
 
+void ULDFlightTrailComponent::Restart(bool bRun)
+{
+    bHasLast = false;
+    SpeedCmPerSec = 0;
+    Shown = 0;
+    ShownLengthCm = 0;
+    for (UStaticMeshComponent* Puff : Puffs) { Puff->SetHiddenInGame(true); }
+    SetComponentTickEnabled(bRun);
+}
+
 void ULDFlightTrailComponent::TickComponent(float Delta, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
     using namespace LDFlightTrailDetail;

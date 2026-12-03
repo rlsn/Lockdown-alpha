@@ -221,20 +221,28 @@ public:
                         TEXT("The radial menu has one drafted point alongside its submitted points"));
                 };
                 FShot& Rows720=Plan.AddDefaulted_GetRef();Rows720.Name=TEXT("Page_Field_Stats_1280x720.png");Rows720.Width=1280;Rows720.Height=720;
-                FShot& Closed=Plan.AddDefaulted_GetRef();Closed.Name=TEXT("Page_Field_NoOpen_1920x1080.png");
-                // The Workshop key on the field opens nothing (a toast says why).
+                FShot& Closed=Plan.AddDefaulted_GetRef();Closed.Name=TEXT("Page_Field_ReadOnly_1920x1080.png");
+                // The Workshop key on the field opens the page read-only: an option hovered shows its look-only line.
                 Closed.Setup=[](ALDPlayerController& Owner,ULDWorkshop& Page)
                 {
                     Page.FinishStatAllocation(false);
-                    Page.PinRing(false);Page.PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
+                    Page.PinRing(false);
                     if(Owner.HUDUI){Owner.HUDUI->ToggleWorkshop();}
+                    Page.PinHover(ULDWorkshop::EHit::Option,0,0);
                 };
             }
             return true;
         }
         case 6:
             if(RunPlan(*PC,Now)){return true;}
-            Check(!(Tray(*PC)&&Tray(*PC)->IsTrayOpen()),TEXT("The Workshop key opens no build page on the field"));
+            Check(Tray(*PC)&&Tray(*PC)->IsTrayOpen(),TEXT("The Workshop key opens the build page read-only on the field"));
+            if(ULDWorkshop* Page=Ring(*PC))
+            {
+                Page->ProbeClick(EHit::Option,0,0);
+                Check(!(Tray(*PC)&&Tray(*PC)->HasPendingRequest()),TEXT("A click on an option of the read-only page sends nothing"));
+                Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
+            }
+            if(PC->HUDUI&&Tray(*PC)&&Tray(*PC)->IsTrayOpen()){PC->HUDUI->ToggleWorkshop();}
             if(!Error.IsEmpty()){return Finish();}
             Resize(*PC,1920,1080);
             Stage=7;Step=0;At=Now;return true;
@@ -288,6 +296,20 @@ public:
             return true;
         case 10:
             if(RunPlan(*PC,Now)){return true;}
+            // The room has one human: its menu pauses the match, closing it resumes (APP_SPEC §8).
+            Open(*PC,false);
+            Stage=11;Step=0;Shot=0;Due=Now+.5;
+            Plan.Reset();
+            {
+                FShot& Menu=Plan.AddDefaulted_GetRef();Menu.Name=TEXT("Menu_SoloPaused_1920x1080.png");
+                Menu.Setup=[](ALDPlayerController& Owner,ULDWorkshop&){if(Owner.RootUI&&!Owner.RootUI->IsMenuOpen()){Owner.RootUI->ToggleMenu();}};
+            }
+            return true;
+        case 11:
+            if(RunPlan(*PC,Now)){return true;}
+            Check(World->IsPaused(),TEXT("The menu of a one-human room pauses the match"));
+            if(PC->RootUI&&PC->RootUI->IsMenuOpen()){PC->RootUI->ToggleMenu();}
+            Check(!World->IsPaused(),TEXT("Closing the menu resumes the match"));
             return Finish();
         default: return Finish();
         }

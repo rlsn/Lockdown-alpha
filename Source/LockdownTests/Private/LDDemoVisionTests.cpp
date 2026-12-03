@@ -1142,6 +1142,47 @@ bool FLDDemoVisionCoveragePublicationTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Publication and AI-frame coverage selection never changes the unit fields"),
         Wire(View, Read) && Read.Units.Num() == 2 && Read.Units[0].Handle == View.Units[0].Handle
         && Read.Units[1].Handle == View.Units[1].Handle && Read.Footprint.CurrentBits == Actual);
+    // Slicing: a fresh scan has no bits to keep and completes at once; a movement rescan only starts at its sample and keeps
+    // the previous bits while Advance runs it a slice at a time, completing bit for bit.
+    FLDObserverCoverage Sliced;
+    const double Spent = FPlatformTime::Seconds() - 1.;
+    TestTrue(TEXT("A sliced first sample still completes at once"),
+        Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true) && !Sliced.IsScanning());
+    Sight.Coverage(East, Expected);
+    TestTrue(TEXT("and publishes its coverage, never a dark frame"), Actual == Expected);
+    const TArray<uint8> EastBits = Expected;
+    Now += Hold;
+    TestFalse(TEXT("A sliced movement rescan only starts at its sample"), Sliced.Sample(Sight, West, Now, true, true, Actual, nullptr, true));
+    TestTrue(TEXT("and keeps the previous bits while it scans"), Sliced.IsScanning() && Actual == EastBits);
+    int32 Frames = 0;
+    while (Sliced.IsScanning() && Frames < 100000) { Sliced.Advance(Sight, Now, Spent); ++Frames; }
+    TestTrue(FString::Printf(TEXT("It completes over later frames (%d)"), Frames), !Sliced.IsScanning() && Frames > 2);
+    Sight.Coverage(West, Expected);
+    TestFalse(TEXT("The completed coverage is then published as is"), Sliced.Sample(Sight, West, Now, true, true, Actual, nullptr, true));
+    TestTrue(TEXT("and matches an unsliced scan"), Actual == Expected);
+    // The refresh period counts from the accepted rescan: one whose slices outlast it lets the next move start at once.
+    Now += Hold;
+    Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true);
+    for (int32 Slice = 0; Sliced.IsScanning() && Slice < 100000; ++Slice) { Sliced.Advance(Sight, Now + Hold * 2, Spent); }
+    Now += Hold;
+    Sliced.Sample(Sight, West, Now, true, true, Actual, nullptr, true);
+    TestTrue(TEXT("A rescan that outlasted the refresh period lets the next move start at once"), Sliced.IsScanning());
+    for (int32 Slice = 0; Sliced.IsScanning() && Slice < 100000; ++Slice) { Sliced.Advance(Sight, Now, Spent); }
+    // A prop that breaks (or comes back) between slices starts the scan over: what remains is a whole scan's slices.
+    Now += Hold;
+    Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true);
+    for (int32 Slice = 0; Slice < 3; ++Slice) { Sliced.Advance(Sight, Now, Spent); }
+    Sight.SetBlockerSerial(Sight.BlockerSerial() + 1);
+    int32 After = 0;
+    while (Sliced.IsScanning() && After < 100000) { Sliced.Advance(Sight, Now, Spent); ++After; }
+    FLDObserverCoverage Reference;
+    Reference.Sample(Sight, West, Now, true, true, Actual, nullptr, true);
+    Reference.Sample(Sight, East, Now + Hold, true, true, Actual, nullptr, true);
+    int32 WholeScan = 0;
+    while (Reference.IsScanning() && WholeScan < 100000) { Reference.Advance(Sight, Now, Spent); ++WholeScan; }
+    TestEqual(TEXT("A sight-blocker change mid-scan starts it over"), After, WholeScan);
+    Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true);
+    TestTrue(TEXT("and it completes as an unsliced scan would"), Actual == EastBits);
     return true;
 }
 
@@ -2131,5 +2172,61 @@ bool FLDDemoVisionDelayedHistoryTest::RunTest(const FString& Parameters)
         Flight->IsFinished(Behind, 20.0 + P::MaxDelaySeconds));
     TestTrue(TEXT("It finishes once the clock passes its last sample"), Flight->IsFinished(Newest, 20.0 + P::MaxDelaySeconds));
     TestTrue(TEXT("A stalled clock ends it after the bounded local wait"), Flight->IsFinished(Behind, 20.0 + P::FlightEndSeconds));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionPooledProxyTest, "Lockdown.Rules.DemoVision.PooledProxy",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoVisionPooledProxyTest::RunTest(const FString& Parameters)
+{
+    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    if (!TestNotNull(TEXT("Pooled proxy fixture world"), World)) { return false; }
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    // A parked flight keeps nothing of its last effect; woken for another, it starts from that effect's first sample.
+    auto* Flight = World->SpawnActor<ALDObservedProjectileProxy>();
+    if (!TestNotNull(TEXT("Flight proxy"), Flight)) { return false; }
+    FLDObservedProjectileView View;
+    View.Handle = FGuid::NewGuid();
+    View.Look = ELDObservedProjectileLook::Chalk;
+    View.RadiusCm = 20.f;
+    View.PositionCm = FVector(0, 0, 0);
+    Flight->Apply(View, 10.0);
+    View.PositionCm = FVector(100, 0, 0);
+    Flight->Apply(View, 10.05);
+    Flight->End(20.0);
+    Flight->Park();
+    FVector Last, Next;
+    TestTrue(TEXT("A parked flight is hidden"), Flight->IsHidden());
+    TestFalse(TEXT("A parked flight keeps no path"), Flight->LastPath(Last, Next));
+    TestEqual(TEXT("A parked flight's trail shows no puff"), Flight->GetTrail()->ShownPuffs(), 0);
+    Flight->Wake(FVector(5000, 0, 0));
+    TestFalse(TEXT("A woken flight shows"), Flight->IsHidden());
+    View.Handle = FGuid::NewGuid();
+    View.PositionCm = FVector(5000, 0, 0);
+    Flight->Apply(View, 30.0);
+    TestTrue(TEXT("The new effect's path starts at its own first sample"),
+        Flight->LastPath(Last, Next) && Last.Equals(FVector(5000, 0, 100)) && Next.Equals(Last));
+    TestFalse(TEXT("The earlier effect's end does not carry over"), Flight->IsFinished(30.0, 100.0));
+    // A parked ground state stops showing its outline; woken for another state, it draws that state's.
+    auto* Ground = World->SpawnActor<ALDObservedGroundProxy>();
+    if (!TestNotNull(TEXT("Ground proxy"), Ground)) { return false; }
+    FLDObservedGroundState State;
+    State.Id = 1;
+    State.RadiusCm = 200.f;
+    State.TotalMs = 1000;
+    State.RemainingMs = 1000;
+    Ground->Apply(State, 10.0);
+    const int32 Full = Ground->OutlineShown();
+    TestTrue(TEXT("A ground state draws its outline"), Full > 0);
+    Ground->Park();
+    TestTrue(TEXT("A parked ground state is hidden"), Ground->IsHidden());
+    TestEqual(TEXT("A parked ground state draws no outline"), Ground->OutlineShown(), -1);
+    Ground->Wake();
+    State.RemainingMs = 500;
+    Ground->Apply(State, 30.0);
+    TestFalse(TEXT("A woken ground state shows"), Ground->IsHidden());
+    TestEqual(TEXT("It draws the new state's remaining outline"), Ground->OutlineShown(), Full / 2);
     return true;
 }

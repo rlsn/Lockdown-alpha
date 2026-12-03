@@ -34,6 +34,56 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
             {TEXT("card_heavy_mallet"), ET::Body}, {TEXT("card_punch_heal"), ET::Body}},
         TEXT("stat_strength"), 26});
     Out.Last().Allocation = {{TEXT("stat_agility"), 13}, {TEXT("stat_physique"), 6}, {TEXT("stat_thick_skin"), 3}};
+    // 连发 L16: Q targeted 再给我来一下 with two 夺劲 and 脑子转得快; W directional 电弧 and 传染; E self 碰瓷护身 and 回春; passives 人头刷新 and 透支.
+    Out.Add({TEXT("breakout_brain_engine"), TEXT("连发"),
+        {{TEXT("craft_q_targeted")}, {TEXT("craft_w_directional")}, {TEXT("craft_e_self")}},
+        {{TEXT("build_refresh"), ET::Skill, 0}, {TEXT("build_drain"), ET::Skill, 0}, {TEXT("build_drain"), ET::Skill, 0},
+            {TEXT("build_quick_brain"), ET::Skill, 0}, {TEXT("build_spark"), ET::Skill, 1}, {TEXT("build_contagion"), ET::Skill, 1},
+            {TEXT("build_guard"), ET::Skill, 2}, {TEXT("build_mend"), ET::Skill, 2}, {TEXT("card_takedown"), ET::Body},
+            {TEXT("card_overdraw"), ET::Body}},
+        TEXT("stat_brains"), 26});
+    Out.Last().Allocation = {{TEXT("stat_physique"), 13}, {TEXT("stat_agility"), 6}, {TEXT("stat_thick_skin"), 3}};
+    // 反应堆 L16: Q ground 泼水, 炸得更响 and 炸了回本; W directional 电弧, 腌入味 and 糖葫芦; E targeted 烈焰 and 火上浇油; passive 咒刃回响.
+    Out.Add({TEXT("breakout_reactor"), TEXT("反应堆"),
+        {{TEXT("craft_q_ground")}, {TEXT("craft_w_directional")}, {TEXT("craft_e_targeted")}},
+        {{TEXT("build_soak"), ET::Skill, 0}, {TEXT("build_louder_blast"), ET::Skill, 0}, {TEXT("build_reaction_refund"), ET::Skill, 0},
+            {TEXT("build_spark"), ET::Skill, 1}, {TEXT("build_long_soak"), ET::Skill, 1}, {TEXT("build_skewer"), ET::Skill, 1},
+            {TEXT("build_blaze"), ET::Skill, 2}, {TEXT("card_fuel_the_fire"), ET::Skill, 2}, {TEXT("card_spellblade_echo"), ET::Body}},
+        TEXT("stat_brains"), 26});
+    Out.Last().Allocation = {{TEXT("stat_physique"), 13}, {TEXT("stat_thick_skin"), 6}, {TEXT("stat_agility"), 3}};
+    // 陷阱师 L16: Q ground 地雷, 送你个礼物 and 拆开还有; W self 电风扇 and 引力; E directional 钩索 and 人肉保龄球; passives 挪地盘 and 皮糙肉厚.
+    Out.Add({TEXT("breakout_trapper"), TEXT("陷阱师"),
+        {{TEXT("craft_q_ground")}, {TEXT("craft_w_self")}, {TEXT("craft_e_directional")}},
+        {{TEXT("build_mine"), ET::Skill, 0}, {TEXT("build_gift"), ET::Skill, 0}, {TEXT("build_unpack"), ET::Skill, 0},
+            {TEXT("build_desk_fan"), ET::Skill, 1}, {TEXT("build_gravity"), ET::Skill, 1}, {TEXT("build_hook"), ET::Skill, 2},
+            {TEXT("build_bowling"), ET::Skill, 2}, {TEXT("card_move_turf"), ET::Body}, {TEXT("card_thick_hide"), ET::Body}},
+        TEXT("stat_brains"), 26});
+    Out.Last().Allocation = {{TEXT("stat_physique"), 13}, {TEXT("stat_thick_skin"), 6}, {TEXT("stat_agility"), 3}};
+    // 游击手 L16: Q directional 开溜, 后撤 and 回旋镖; W ground 空降 and 重击; E targeted 金蝉脱壳 and 绊索; passives 两段冲刺 and 撞着就刷新.
+    Out.Add({TEXT("breakout_skirmisher"), TEXT("游击手"),
+        {{TEXT("craft_q_directional")}, {TEXT("craft_w_ground")}, {TEXT("craft_e_targeted")}},
+        {{TEXT("build_bolt"), ET::Skill, 0}, {TEXT("build_recoil"), ET::Skill, 0}, {TEXT("build_boomerang"), ET::Skill, 0},
+            {TEXT("build_leap"), ET::Skill, 1}, {TEXT("build_heavy"), ET::Skill, 1}, {TEXT("build_vanish"), ET::Skill, 2},
+            {TEXT("build_snare"), ET::Skill, 2}, {TEXT("card_double_dash"), ET::Body}, {TEXT("card_bump_reset"), ET::Body}},
+        TEXT("stat_agility"), 26});
+    Out.Last().Allocation = {{TEXT("stat_strength"), 13}, {TEXT("stat_physique"), 6}, {TEXT("stat_thick_skin"), 3}};
+    // 铁壁 L16: Q self two 碰瓷护身 and 存着别浪费; W self 打回去 and 扎马步; E targeted 碰瓷 and 钩索; passives 皮糙肉厚 and 死扛.
+    Out.Add({TEXT("breakout_counter"), TEXT("铁壁"),
+        {{TEXT("craft_q_self")}, {TEXT("craft_w_self")}, {TEXT("craft_e_targeted")}},
+        {{TEXT("build_guard"), ET::Skill, 0}, {TEXT("build_guard"), ET::Skill, 0}, {TEXT("build_shield_store"), ET::Skill, 0},
+            {TEXT("build_hit_back"), ET::Skill, 1}, {TEXT("build_stance"), ET::Skill, 1}, {TEXT("build_flop"), ET::Skill, 2},
+            {TEXT("build_hook"), ET::Skill, 2}, {TEXT("card_thick_hide"), ET::Body}, {TEXT("card_hang_on"), ET::Body}},
+        TEXT("stat_thick_skin"), 26});
+    Out.Last().Allocation = {{TEXT("stat_physique"), 13}, {TEXT("stat_strength"), 6}, {TEXT("stat_agility"), 3}};
+    // 保龄球 L16: Q directional 重击, 人肉保龄球, 拿你当球踢 and 让子弹飞; W self 引力 and 隔山打牛; E targeted 钩索 and 刹不住车; passives 闷头撞到底 and 第三拳滚蛋.
+    Out.Add({TEXT("breakout_bowler"), TEXT("保龄球"),
+        {{TEXT("craft_q_directional")}, {TEXT("craft_w_self")}, {TEXT("craft_e_targeted")}},
+        {{TEXT("build_heavy"), ET::Skill, 0}, {TEXT("build_bowling"), ET::Skill, 0}, {TEXT("build_ball_kick"), ET::Skill, 0},
+            {TEXT("build_let_fly"), ET::Skill, 0}, {TEXT("build_gravity"), ET::Skill, 1}, {TEXT("build_ap_push"), ET::Skill, 1},
+            {TEXT("build_hook"), ET::Skill, 2}, {TEXT("build_skid"), ET::Skill, 2}, {TEXT("card_head_down"), ET::Body},
+            {TEXT("card_third_shove"), ET::Body}},
+        TEXT("stat_strength"), 26});
+    Out.Last().Allocation = {{TEXT("stat_brains"), 13}, {TEXT("stat_physique"), 6}, {TEXT("stat_agility"), 3}};
     return Out;
 }
 }

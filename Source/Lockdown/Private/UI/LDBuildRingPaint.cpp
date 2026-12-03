@@ -80,6 +80,27 @@ struct FRingWrapKey
     friend uint32 GetTypeHash(const FRingWrapKey& Key){return HashCombine(HashCombine(GetTypeHash(Key.Value),GetTypeHash(Key.Font)),HashCombine(GetTypeHash(Key.Width),GetTypeHash(Key.MaxLines)));}
 };
 constexpr int32 RingWrapMemory=512;
+// What a measured text depends on: the same text in the same face measures the same. FRingText looks a key up without
+// copying the text.
+struct FRingText
+{
+    const FString& Value;
+    const FSlateFontInfo& Font;
+};
+uint32 RingTextHash(const FString& Value,const FSlateFontInfo& Font){return HashCombine(GetTypeHash(Value),GetTypeHash(Font));}
+struct FRingMeasureKey
+{
+    FString Value;
+    FSlateFontInfo Font;
+    bool operator==(const FRingText& Other) const{return Value.Equals(Other.Value,ESearchCase::CaseSensitive)&&Font==Other.Font;}
+    bool operator==(const FRingMeasureKey& Other) const{return *this==FRingText{Other.Value,Other.Font};}
+    friend uint32 GetTypeHash(const FRingMeasureKey& Key){return RingTextHash(Key.Value,Key.Font);}
+};
+constexpr int32 RingMeasureMemory=2048;
+FVector2f RingMeasureNow(const FString& Value,const FSlateFontInfo& Font)
+{
+    return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Value,Font,1.f);
+}
 }
 
 FLinearColor LDRingPaint::Mix(const FLinearColor& A,const FLinearColor& B,float T)
@@ -119,8 +140,19 @@ bool LDRingPaint::Inside(const TArray<FVector2D>& Convex,FVector2D Point)
 FVector2D LDRingPaint::Measure(const FString& Value,const FSlateFontInfo& Font)
 {
     if(Value.IsEmpty()||!FSlateApplication::IsInitialized()){return FVector2D::ZeroVector;}
-    const TSharedRef<FSlateFontMeasure> Service=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-    return FVector2D(Service->Measure(Value,Font,1.f));
+    return FVector2D(MeasureKept(Value,Font));
+}
+FVector2f LDRingPaint::MeasureKept(const FString& Value,const FSlateFontInfo& Font)
+{
+    if(!IsInGameThread()){return RingMeasureNow(Value,Font);}
+    // All dropped when the memory fills.
+    static TMap<FRingMeasureKey,FVector2f> Memory;
+    const uint32 Hash=RingTextHash(Value,Font);
+    if(const FVector2f* Known=Memory.FindByHash(Hash,FRingText{Value,Font})){return *Known;}
+    const FVector2f Size=RingMeasureNow(Value,Font);
+    if(Memory.Num()>=RingMeasureMemory){Memory.Reset();}
+    Memory.AddByHash(Hash,FRingMeasureKey{Value,Font},Size);
+    return Size;
 }
 TArray<FString> LDRingPaint::Wrap(const FString& Value,const FSlateFontInfo& Font,float Width,int32 MaxLines)
 {
@@ -129,6 +161,8 @@ TArray<FString> LDRingPaint::Wrap(const FString& Value,const FSlateFontInfo& Fon
     static TMap<FRingWrapKey,TArray<FString>> Memory;
     FRingWrapKey Key{Value,Font,Width,MaxLines};
     if(const TArray<FString>* Known=Memory.Find(Key)){return *Known;}
+    // The partial lines are measured once each: they would only crowd the kept measures.
+    const auto MeasureOnce=[&Font](const FString& Text){return Text.IsEmpty()||!FSlateApplication::IsInitialized()?FVector2f::ZeroVector:RingMeasureNow(Text,Font);};
     TArray<FString> Lines;
     FString Line;
     const auto IsWide=[](TCHAR C){return C>=0x2E80;};
@@ -141,7 +175,7 @@ TArray<FString> LDRingPaint::Wrap(const FString& Value,const FSlateFontInfo& Fon
         else{while(Index<Value.Len()&&!IsWide(Value[Index])&&Value[Index]!=TEXT('\n')){const TCHAR C=Value[Index++];Token.AppendChar(C);if(C==TEXT(' ')){break;}}}
         if(Token==TEXT("\n")){Lines.Add(Line);Line.Reset();continue;}
         const FString Next=Line+Token;
-        if(!Line.IsEmpty()&&Measure(Next,Font).X>Width)
+        if(!Line.IsEmpty()&&MeasureOnce(Next).X>Width)
         {
             // Closing punctuation never starts a line.
             const bool bClosing=Token.Len()==1&&FString(TEXT("，。、；：！？）」』%")).Contains(Token);
@@ -155,7 +189,7 @@ TArray<FString> LDRingPaint::Wrap(const FString& Value,const FSlateFontInfo& Fon
     {
         Lines.SetNum(MaxLines);
         FString& Last=Lines.Last();
-        while(!Last.IsEmpty()&&Measure(Last+TEXT("…"),Font).X>Width){Last.LeftChopInline(1);}
+        while(!Last.IsEmpty()&&MeasureOnce(Last+TEXT("…")).X>Width){Last.LeftChopInline(1);}
         Last+=TEXT("…");
     }
     if(Memory.Num()>=RingWrapMemory){Memory.Reset();}
@@ -328,4 +362,84 @@ FVector2D LDRingPaint::FPainter::Text(const FString& Value,FVector2D At,const FS
     FSlateDrawElement::MakeText(Elements,Next(),Geometry.ToPaintGeometry(FVector2f(Size),FSlateLayoutTransform(FVector2f(TopLeft))),Value,Font,
         ESlateDrawEffect::None,Fade(Color));
     return Size;
+}
+
+namespace
+{
+void AppendCubic(TArray<FVector2D>& Out,FVector2D P0,FVector2D P1,FVector2D P2,FVector2D P3,int32 Steps=8)
+{
+    if(Out.IsEmpty()){Out.Add(P0);}
+    for(int32 Step=1;Step<=Steps;++Step)
+    {
+        const float T=float(Step)/float(Steps);
+        const float U=1.f-T;
+        Out.Add(P0*(U*U*U)+P1*(3.f*U*U*T)+P2*(3.f*U*T*T)+P3*(T*T*T));
+    }
+}
+}
+
+void LDRingPaint::StatGlyph(FPainter& P,FName StatId,int32 FallbackIndex,FVector2D Centre,float Size,const FLinearColor& Color)
+{
+    const float S=Size/24.f;
+    const float W=FMath::Max(1.5f,2.1f*S);
+    const auto At=[&](float X,float Y){return Centre+FVector2D(X*S,Y*S);};
+    const int32 Kind=StatId==TEXT("stat_physique")?0
+        :StatId==TEXT("stat_thick_skin")?1
+        :StatId==TEXT("stat_strength")?2
+        :StatId==TEXT("stat_brains")?3
+        :StatId==TEXT("stat_agility")?4:FMath::Clamp(FallbackIndex,0,4);
+    switch(Kind)
+    {
+    case 0: // 体格: crisp vitality heart
+    {
+        TArray<FVector2D> Heart;
+        AppendCubic(Heart,At(0.f,9.2f),At(-2.8f,6.8f),At(-10.6f,2.2f),At(-10.6f,-3.0f),7);
+        AppendCubic(Heart,At(-10.6f,-3.0f),At(-10.6f,-8.2f),At(-3.6f,-9.8f),At(0.f,-4.2f),7);
+        AppendCubic(Heart,At(0.f,-4.2f),At(3.6f,-9.8f),At(10.6f,-8.2f),At(10.6f,-3.0f),7);
+        AppendCubic(Heart,At(10.6f,-3.0f),At(10.6f,2.2f),At(2.8f,6.8f),At(0.f,9.2f),7);
+        Heart.Pop(EAllowShrinking::No);
+        P.Stroke(Heart,W,Color,true);
+        break;
+    }
+    case 1: // 脸皮: bastion shield with vertical spine
+    {
+        TArray<FVector2D> Shield;
+        Shield.Add(At(0.f,-10.4f));
+        Shield.Add(At(9.4f,-6.6f));
+        Shield.Add(At(9.4f,-.4f));
+        AppendCubic(Shield,At(9.4f,-.4f),At(9.4f,5.2f),At(4.8f,8.8f),At(0.f,10.8f),6);
+        AppendCubic(Shield,At(0.f,10.8f),At(-4.8f,8.8f),At(-9.4f,5.2f),At(-9.4f,-.4f),6);
+        Shield.Add(At(-9.4f,-6.6f));
+        P.Stroke(Shield,W,Color,true);
+        P.Stroke({At(0.f,-5.4f),At(0.f,5.6f)},W*.9f,Color,false);
+        break;
+    }
+    case 2: // 力道: diagonal strike blade
+    {
+        P.Stroke({At(-5.2f,2.0f),At(5.8f,-9.0f),At(10.2f,-10.2f),At(9.0f,-5.8f),At(-2.0f,5.2f)},W,Color,false);
+        P.Stroke({At(-7.6f,-.2f),At(.2f,7.6f)},W,Color,false);
+        P.Stroke({At(-3.6f,3.6f),At(-9.6f,9.6f)},W,Color,false);
+        break;
+    }
+    case 3: // 脑力: symmetric neural crest
+    {
+        TArray<FVector2D> Brain;
+        AppendCubic(Brain,At(0.f,-7.6f),At(-5.8f,-11.0f),At(-10.4f,-6.8f),At(-9.2f,-2.2f),6);
+        AppendCubic(Brain,At(-9.2f,-2.2f),At(-12.2f,1.2f),At(-10.2f,7.4f),At(-5.4f,8.6f),6);
+        AppendCubic(Brain,At(-5.4f,8.6f),At(-2.8f,9.8f),At(-1.0f,8.8f),At(0.f,7.4f),4);
+        AppendCubic(Brain,At(0.f,7.4f),At(1.0f,8.8f),At(2.8f,9.8f),At(5.4f,8.6f),4);
+        AppendCubic(Brain,At(5.4f,8.6f),At(10.2f,7.4f),At(12.2f,1.2f),At(9.2f,-2.2f),6);
+        AppendCubic(Brain,At(9.2f,-2.2f),At(10.4f,-6.8f),At(5.8f,-11.0f),At(0.f,-7.6f),6);
+        Brain.Pop(EAllowShrinking::No);
+        P.Stroke(Brain,W*.95f,Color,true);
+        P.Stroke({At(0.f,-7.4f),At(0.f,7.4f)},W*.85f,Color,false);
+        P.Stroke({At(-8.2f,-2.0f),At(-3.2f,.8f)},W*.85f,Color,false);
+        P.Stroke({At(8.2f,-2.0f),At(3.2f,.8f)},W*.85f,Color,false);
+        break;
+    }
+    default: // 身手: twin kinetic chevrons
+        P.Stroke({At(-9.4f,-7.2f),At(-1.4f,0.f),At(-9.4f,7.2f)},W,Color,false);
+        P.Stroke({At(-.2f,-7.2f),At(7.8f,0.f),At(-.2f,7.2f)},W,Color,false);
+        break;
+    }
 }

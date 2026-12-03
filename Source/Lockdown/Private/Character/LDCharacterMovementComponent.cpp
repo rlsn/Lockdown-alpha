@@ -259,9 +259,12 @@ bool ULDCharacterMovementComponent::TryAdvanceStationaryMovement(float DeltaSeco
     Query.MobilityType=EQueryMobilityType::Dynamic;
     FCollisionResponseParams Response;
     UpdatedPrimitive->InitSweepCollisionParams(Query,Response);
-    if (GetWorld()->OverlapBlockingTestByChannel(LastUpdateLocation,LastUpdateRotation,
-        UpdatedPrimitive->GetCollisionObjectType(),UpdatedPrimitive->GetCollisionShape(),Query,Response))
-    { return false; }
+    {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_StationaryOverlap);
+        if (GetWorld()->OverlapBlockingTestByChannel(LastUpdateLocation,LastUpdateRotation,
+            UpdatedPrimitive->GetCollisionObjectType(),UpdatedPrimitive->GetCollisionShape(),Query,Response))
+        { return false; }
+    }
     // ControlledCharacterMove already processed jump/input. Stable static support needs no physics or floor sweep.
     bTeleportedSinceLastUpdate=false;
     CharacterOwner->ClearJumpInput(DeltaSeconds);
