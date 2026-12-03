@@ -589,6 +589,9 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Each carrier at match point is called once"),
         Feed.Lines().FilterByPredicate([](const LDHUD::FEventLine& Line){return Line.Text.StartsWith(TEXT("赛点"));}).Num(),2);
     TestEqual(TEXT("Both match-point plates glow"),LDHUD::TurfBar(Two,Self,SeatOf,true,2000).MatchPointSeats.Num(),2);
+    FLDPublicMatchView Locked=Public;for(FLDTurfView& Turf:Locked.Turfs){Turf.CircleState=ELDCircleState::NotOpen;}
+    TestTrue(TEXT("Every turf still locked is the opening: the three steps show"),LDHUD::TurfBar(Locked,Self,SeatOf,true,2000).bOpening);
+    TestFalse(TEXT("An open turf ends the opening"),LDHUD::TurfBar(Public,Self,SeatOf,true,2000).bOpening);
     FLDPublicMatchView Empty=Fallen;Empty.Scores=Scores(2,2,0);
     TestTrue(TEXT("One delivery from the win without an emblem in hand is no match point"),LDHUD::MatchPointCarriers(Empty).IsEmpty());
     return true;
@@ -2614,6 +2617,38 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
         TestEqual(TEXT("The fitting slot shows its change"),Lines[0],FString(TEXT("Q：伤害 45 → 75")));
         TestEqual(TEXT("Refusals share their reason"),Lines[1],FString(TEXT("W E："))+LDHUD::CraftFitText(LDHUD::ECraftFit::Fixed));
     }
+    // The behaviour chain: no card says nothing; the fire card names its delivery and its burn, without a number.
+    TestTrue(TEXT("A bare blank has no behaviour line"),LDHUD::CraftBehavior(Content,Blank,Stats,{}).IsEmpty());
+    const FString Behavior=LDHUD::CraftBehavior(Content,Blank,Stats,{Fire});
+    TestTrue(TEXT("The behaviour chains the delivery to the burn"),Behavior.Contains(TEXT(" → "))&&Behavior.Contains(LDTerms::Burn)
+        &&!Behavior.Contains(TEXT("4")));
+    // One copy short of a recipe names it and the missing card; the full recipe hints nothing.
+    FLDDemoContentDefinitions WithRecipe=Content;
+    FLDDemoRecipeDefinition& Recipe=WithRecipe.Recipes.AddDefaulted_GetRef();
+    Recipe.Id=TEXT("test_recipe_inferno");Recipe.Cards={FLDDemoRecipeCard(Fire,2)};
+    const LDHUD::FRecipeHint Hint=LDHUD::RecipeOneAway(WithRecipe,Blank.Target.Mode,{Fire});
+    TestTrue(TEXT("One copy short names the recipe and the card"),Hint.Recipe==FName(TEXT("test_recipe_inferno"))&&Hint.Card==Fire);
+    TestFalse(TEXT("A completed recipe is no hint"),LDHUD::RecipeOneAway(WithRecipe,Blank.Target.Mode,{Fire,Fire}).IsValid());
+    TestFalse(TEXT("No shared card is no hint"),LDHUD::RecipeOneAway(WithRecipe,Blank.Target.Mode,{}).IsValid());
+    return true;
+}
+
+// The in-match rule reference: every tab has lines; reactions and milestones read the terms and content.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDRulesReferenceTest,"Lockdown.Rules.HUDRulesReference",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDRulesReferenceTest::RunTest(const FString&)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Snapshot;FString Error;
+    if(!TestTrue(TEXT("Approved runtime content loads"),LDDemoEntry::LoadRuntimeContent(Snapshot,Error)&&Snapshot.IsValid())){return false;}
+    for(int32 Tab=0;Tab<int32(LDHUD::ERulesTab::Count);++Tab)
+    {
+        TestFalse(FString::Printf(TEXT("Tab %d has a name and lines"),Tab),LDHUD::RulesTabName(LDHUD::ERulesTab(Tab)).IsEmpty()
+            ||LDHUD::RulesPage(LDHUD::ERulesTab(Tab),&Snapshot->Get()).IsEmpty());
+    }
+    const TArray<FString> Reactions=LDHUD::RulesPage(LDHUD::ERulesTab::Reactions,&Snapshot->Get());
+    TestTrue(TEXT("Every reaction is listed by its name"),Reactions.Num()==10&&Reactions[0].StartsWith(LDTerms::ReactionFog));
+    TestEqual(TEXT("Fifteen milestone tiers"),LDHUD::RulesPage(LDHUD::ERulesTab::Stats,&Snapshot->Get()).Num(),15);
+    TestTrue(TEXT("The menu opens on the current phase's tab"),LDHUD::RulesTabFor(ELDMatchPhase::Rest,false)==LDHUD::ERulesTab::Build
+        &&LDHUD::RulesTabFor(ELDMatchPhase::CaptureOpen,true)==LDHUD::ERulesTab::Final);
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCastLookTest,"Lockdown.Rules.HUDCastLook",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)

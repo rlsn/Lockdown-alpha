@@ -1256,9 +1256,13 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         for(int32 Step=0;Step<=Steps;++Step){const double Angle=UE_DOUBLE_TWO_PI*Step/Steps;Ring.Add(Spot(Centre+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*RadiusCm));}
                         return Ring;
                     };
+                    // The opening (every turf still locked): the turfs and gates pulse so the map shows where the final is fought.
+                    const bool bOpening=!Match.Turfs.IsEmpty()&&!Match.Turfs.ContainsByPredicate([](const FLDTurfView& Turf){return Turf.CircleState!=ELDCircleState::NotOpen;});
+                    const float OpenPulse=float(FMath::Fmod(FPlatformTime::Seconds()*1.,1.));
                     for(const FLDTurfView& Turf:Match.Turfs)
                     {
                         Lines(5,Circle(Turf.CentreCm,Turf.RadiusCm,32),ALDCaptureMarker::ColorFor(Turf.CircleState),3.f);
+                        if(bOpening){Lines(6,Circle(Turf.CentreCm,Turf.RadiusCm*(1.f+.8f*OpenPulse),32),FLinearColor(1.f,1.f,1.f,.8f*(1.f-OpenPulse)),2.f);}
                         // 画地: the own zone contests this turf, so its edge is doubled in the own seat ink (for the own map only).
                         if((Own.Pacing.ZoneContestMask&(1u<<Turf.Index))!=0){Lines(6,Circle(Turf.CentreCm,Turf.RadiusCm,32),OwnZoneInk,1.5f);}
                         if(Turf.Owner.IsValid()){Disc(6,Spot(Turf.CentreCm),12.f,Ink);Disc(7,Spot(Turf.CentreCm),9.f,ULDHumanoidVisualComponent::ContenderTint(Turf.OwnerPresentation));}
@@ -1269,6 +1273,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     for(const FLDDeliveryGateView& Gate:Match.Gates)
                     {
                         FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),Circle(Gate.CentreCm,Gate.RadiusCm,24),ESlateDrawEffect::None,FLinearColor(.95f,.95f,.95f,.95f),2.f,4.f);
+                        if(bOpening){Lines(6,Circle(Gate.CentreCm,Gate.RadiusCm*(1.f+.9f*OpenPulse),24),FLinearColor(1.f,.80f,.20f,.8f*(1.f-OpenPulse)),2.f);}
                         if(bMatchPoint)
                         {
                             Lines(6,Circle(Gate.CentreCm,Gate.RadiusCm,24),FLinearColor(1.f,.80f,.20f,.95f),3.f);

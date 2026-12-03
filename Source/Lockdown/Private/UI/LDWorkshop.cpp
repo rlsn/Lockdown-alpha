@@ -4,6 +4,7 @@
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDCombatTypes.h"
+#include "Combat/LDSkillCraft.h"
 #include "Components/CanvasPanel.h"
 #include "Core/LDLog.h"
 #include "Development/LDDemoContentDefinitions.h"
@@ -2139,6 +2140,20 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Definition,Latest.Stats,Copies,NonAttackOf(TargetHost));
         Out.Formula=Formula.Lines;
         if(Copies>1){Out.Stack=FString::Printf(TEXT("装上后叠加 ×%d"),Copies)+(Formula.Lines.IsEmpty()?FString():FString(TEXT("：上面的数值已按份数相加")));}
+        // The card completes a recipe on its target skill: said once, after the stack line.
+        if(Content&&Ring.Hosts.IsValidIndex(TargetHost)&&Ring.Hosts[TargetHost].Form==ELDCardForm::Skill)
+        {
+            TArray<FName> Held;
+            for(const FCard& Each:Ring.Hosts[TargetHost].Cards){for(int32 Copy=0;Copy<Each.Copies;++Copy){Held.Add(Each.Definition);}}
+            const FLDDemoRecipeDefinition* Before=LDSkillCraft::MatchRecipe(Content->Recipes,Ring.Hosts[TargetHost].Mode,Held);
+            Held.Add(Definition);
+            const FLDDemoRecipeDefinition* After=LDSkillCraft::MatchRecipe(Content->Recipes,Ring.Hosts[TargetHost].Mode,Held);
+            if(After&&After!=Before)
+            {
+                const FString Made=FString::Printf(TEXT("凑成「%s」"),*LDHUD::ContentName(Content,After->Id));
+                Out.Stack=Out.Stack.IsEmpty()?Made:Out.Stack+TEXT(" · ")+Made;
+            }
+        }
         const LDHUD::FCraftSlotPreview* Row=PreviewOn(Definition,TargetHost);
         if(Row&&Row->Fit==LDHUD::ECraftFit::Fits)
         {
@@ -2657,6 +2672,26 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
                 const FBox2D Chip(FVector2D(ChipX,Row.Min.Y+36.f*U),FVector2D(ChipX+WidthOf(LDTerms::NonAttack,Font)+14.f*U,Row.Min.Y+56.f*U));
                 Glass::Rim(P,Chip,U,1.f,Glass::Ember.CopyWithNewOpacity(.5f),10.f);
                 P.Text(LDTerms::NonAttack,Chip.GetCenter(),Font,Glass::Ember,FVector2D(.5,.5));
+                ChipX=float(Chip.Max.X)+6.f*U;
+            }
+            // After the chips: the recipe one card away (gold, a dashed rim) or else what the skill does now; a previewed
+            // card's change takes the line's right end, so the line stops short of it.
+            if(!Change&&(!Host.RecipeHint.IsEmpty()||!Host.Behavior.IsEmpty()))
+            {
+                const bool bRecipe=!Host.RecipeHint.IsEmpty();
+                const FSlateFontInfo Font=Face(bRecipe?EFace::Bold:EFace::Regular,14.f,F);
+                const float X=ChipX+(ChipX>NX?4.f:0.f)*U,Room=float(Row.Max.X)-14.f*U-X;
+                if(Room>40.f*U)
+                {
+                    const FString Line=OneLine(bRecipe?FString(TEXT("◆ "))+Host.RecipeHint:Host.Behavior,Font,Room-(bRecipe?12.f:0.f)*U);
+                    if(bRecipe)
+                    {
+                        const FBox2D Chip(FVector2D(X,Row.Min.Y+36.f*U),FVector2D(X+WidthOf(Line,Font)+12.f*U,Row.Min.Y+56.f*U));
+                        P.Dashed(RectOf(Chip),1.f*U,4.f*U,3.f*U,LDBroadcast::Gold.CopyWithNewOpacity(.8f),true);
+                        P.Text(Line,Chip.GetCenter(),Font,LDBroadcast::Gold,FVector2D(.5,.5));
+                    }
+                    else{P.Text(Line,FVector2D(X,Row.Min.Y+46.f*U),Font,Glass::Mist,FVector2D(0.,.5));}
+                }
             }
             // The previewed card's other change (伤害 +12, 前摇 +0.15s), under the numbers.
             if(Change)

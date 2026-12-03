@@ -916,7 +916,10 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
 {
     FTurfBarView View;
     const FLDShowdownView& Final=Public.Showdown;
-    if(!Final.bStarted||Public.Phase!=ELDMatchPhase::CaptureOpen){return View;}
+    // The final's opening (started, every turf still locked) shows the bar too, with its three steps.
+    const bool bLocked=Final.bStarted&&!Public.Turfs.IsEmpty()
+        &&!Public.Turfs.ContainsByPredicate([](const FLDTurfView& Turf){return Turf.CircleState!=ELDCircleState::NotOpen;});
+    if(!Final.bStarted||(Public.Phase!=ELDMatchPhase::CaptureOpen&&!bLocked)){return View;}
     View.bShown=true;
     View.WinScore=Final.WinScore;
     View.SelfSeat=Self.IsValid()?SeatOf(Self):INDEX_NONE;
@@ -926,6 +929,7 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
         if(Row.Score>View.LeaderScore){View.LeaderScore=Row.Score;View.LeaderSeat=SeatOf(Row.Contender);}
     }
     // A rival at match point with an emblem in hand is the one shown beside the own score, whoever else ties the lead.
+    View.bOpening=bLocked;
     bool bRivalShown=false;
     for(const FGuid& Carrier:MatchPointCarriers(Public))
     {
@@ -2959,6 +2963,66 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
         Stats.ResistP2);
     return LDCastLook::Compose(Terms.Target,Terms.Values,Terms.AreaBp,Definitions,Threat);
 }
+FString LDHUD::CraftBehavior(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
+    const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack,TConstArrayView<ELDDemoElement> Elements)
+{
+    if(Cards.IsEmpty()){return FString();}
+    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack);
+    if(!Terms.bValid){return FString();}
+    const FCraftNumbers N=HudCraftNumbers(Terms,Stats);
+    TArray<FString> Riders;
+    for(const ELDDemoElement Element:N.Elements){Riders.Add(ElementName(Element));}
+    if(N.Burn>0){Riders.Add(LDTerms::Burn);}
+    if(N.Breach>0){Riders.Add(LDTerms::Breach);}
+    if(N.SlowMs>0){Riders.Add(LDTerms::Slow);}
+    if(N.StunMs>0){Riders.Add(LDTerms::Stun);}
+    if(N.PullCm>0.){Riders.Add(N.bPullCenter?TEXT("拉向中心"):TEXT("拉近"));}
+    else if(N.KnockbackCm>0.){Riders.Add(LDTerms::WorkshopKnockback);}
+    if(N.MomentumStealP2>0){Riders.Add(FString(TEXT("夺"))+LDTerms::Momentum);}
+    TArray<FString> Made;
+    if(N.DashBackCm>0.){Made.Add(TEXT("后撤"));}
+    if(N.ShieldP2>0){Made.Add(LDTerms::Shield);}
+    if(N.HealP2>0){Made.Add(TEXT("治疗"));}
+    if(N.ZoneMs>0){Made.Add(TEXT("区域"));}
+    if(N.BagMs>0){Made.Add(TEXT("摆件墙"));}
+    if(N.TrapMs>0){Made.Add(TEXT("陷阱"));}
+    TArray<FString> Chain;
+    const FString Head=DeliveryName(Delivery.Target.Mode);
+    if(!Head.IsEmpty()){Chain.Add(Head);}
+    if(!Riders.IsEmpty()){Chain.Add(FString::Join(Riders,TEXT("·")));}
+    if(!Made.IsEmpty()){Chain.Add(FString::Join(Made,TEXT("·")));}
+    return Chain.Num()<2?FString():FString::Join(Chain,TEXT(" → "));
+}
+LDHUD::FRecipeHint LDHUD::RecipeOneAway(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Delivery,TConstArrayView<FName> Cards,
+    TConstArrayView<ELDDemoElement> Elements)
+{
+    FRecipeHint Hint;
+    if(Cards.IsEmpty()){return Hint;}
+    const FLDDemoRecipeDefinition* Now=LDSkillCraft::MatchRecipe(Content.Recipes,Delivery,Cards,Elements);
+    int32 BestCopies=0;
+    for(const FLDDemoRecipeDefinition& Recipe:Content.Recipes)
+    {
+        if((!Recipe.bAnyDelivery&&Recipe.Delivery!=Delivery)||&Recipe==Now){continue;}
+        int32 Missing=0,Shared=0,Copies=0;
+        const FLDDemoRecipeCard* Short=nullptr;
+        for(const FLDDemoRecipeCard& Row:Recipe.Cards)
+        {
+            int32 Held=0;
+            for(int32 Index=0;Index<Cards.Num();++Index)
+            {
+                const ELDDemoElement Chosen=Elements.IsValidIndex(Index)?Elements[Index]:ELDDemoElement::None;
+                Held+=Cards[Index]==Row.Card&&(Row.Element==ELDDemoElement::None||Row.Element==Chosen)?1:0;
+            }
+            Shared+=FMath::Min(Held,Row.Copies);
+            if(Held<Row.Copies){Missing+=Row.Copies-Held;Short=&Row;}
+            Copies+=Row.Copies;
+        }
+        if(Missing!=1||Shared<1||!Short||Copies<=BestCopies){continue;}
+        BestCopies=Copies;
+        Hint.Recipe=FName(*Recipe.Id);Hint.Card=Short->Card;Hint.Element=Short->Element;
+    }
+    return Hint;
+}
 LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
     const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack,TConstArrayView<ELDDemoElement> Elements)
 {
@@ -3515,6 +3579,67 @@ TArray<FLDFieldRewardView> LDHUD::FFieldRewardWatch::Observe(const FLDProgressio
     TArray<FLDFieldRewardView> Out=NewFieldRewards(*Progression,Known);
     Known=Progression->FieldRewards.Num();
     return Out;
+}
+FString LDHUD::RulesTabName(ERulesTab Tab)
+{
+    switch(Tab)
+    {
+    case ERulesTab::Flow: return TEXT("流程");
+    case ERulesTab::Build: return TEXT("构筑");
+    case ERulesTab::Reactions: return TEXT("元素反应");
+    case ERulesTab::Stats: return TEXT("五维档位");
+    case ERulesTab::Final: return TEXT("终局");
+    default: return FString();
+    }
+}
+LDHUD::ERulesTab LDHUD::RulesTabFor(ELDMatchPhase Phase,bool bFinal)
+{
+    if(bFinal){return ERulesTab::Final;}
+    return Phase==ELDMatchPhase::Rest?ERulesTab::Build:ERulesTab::Flow;
+}
+TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* Content)
+{
+    TArray<FString> Lines;
+    switch(Tab)
+    {
+    case ERulesTab::Flow:
+        Lines={TEXT("野外 ×3 → 每段后休息 R1–R3 → 终局抢地盘。"),TEXT("野外：打野怪、抢空投与迷你旗升级，三选一牌包攒着等休息或阵亡时领。"),
+            TEXT("阵亡：等待后从几个出生点选一处复活，等待中可以构筑。"),TEXT("休息：装牌、换投送、逛商店、洗点；全员准备后提前结束。")};
+        break;
+    case ERulesTab::Build:
+        Lines={TEXT("每个 Q/W/E 选一种投送（投掷 / 方向 / 锁定 / 自身），构筑牌装在技能上，被动牌装在本体。"),
+            TEXT("所有已装牌共用一个容量，每升一级 +1；每张牌给它那一维 +1 点。"),
+            TEXT("点一张牌装到推荐位置，拖到别的技能换位置，右键只收进背包。"),
+            TEXT("闲置牌可以卖点数或三张换一包构筑牌；商店买牌与卖牌在下一步操作前可撤回。")};
+        break;
+    case ERulesTab::Reactions:
+        for(int32 Index=1;Index<UE_ARRAY_COUNT(LDTerms::ReactionNames);++Index)
+        {
+            const FString Name=LDTerms::ReactionNames[Index];
+            if(!Name.IsEmpty()){Lines.Add(Name+TEXT("：")+LDTerms::ReactionRules[Index]);}
+        }
+        break;
+    case ERulesTab::Stats:
+        if(!Content){Lines.Add(TEXT("内容数据同步中"));break;}
+        for(int32 Stat=0;Stat<LDMilestones::StatCount;++Stat)
+        {
+            for(int32 Tier=1;Tier<=LDMilestones::TopTier;++Tier)
+            {
+                const FString Rule=MilestoneRule(Content->Parameters,ELDMilestoneStat(Stat),Tier);
+                if(!Rule.IsEmpty()){Lines.Add(MilestoneName(ELDMilestoneStat(Stat),Tier)+TEXT("：")+Rule);}
+            }
+        }
+        break;
+    case ERulesTab::Final:
+        Lines={TEXT("站圈喷漆：圈里只有你一人（没带徽章）时推进，喷成就归你。"),TEXT("守住拿徽章：独自守满时长得到一枚徽章，地盘随后冷却。"),
+            TEXT("送到投递口：带着徽章在投递口站满读条 +1 分；死亡、离圈或硬控会打断，徽章掉在原地。"),
+            TEXT("先交满的人赢；时间到时徽章最多者赢。带徽章的人位置会定时公开。")};
+        if(Content&&Content->Parameters.TurfWinScore>0)
+        {Lines.Last()=FString::Printf(TEXT("先交满 %lld 枚的人赢；时间到时徽章最多者赢。带徽章的人位置会定时公开。"),Content->Parameters.TurfWinScore);}
+        break;
+    default: break;
+    }
+    return Lines;
 }
 LDHUD::FAttributeRowView LDHUD::AttributeRow(const FLDCombatAttributeRowView& Row)
 {

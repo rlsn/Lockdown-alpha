@@ -5,16 +5,6 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "Engine/World.h"
 
-namespace
-{
-// A move whose uninstall is applied but never shows in the own view gives up and says where the component is.
-constexpr double StorageMoveTimeout=5.;
-}
-
-double ULDComponentStorage::UiNow() const
-{
-    return GetWorld()?GetWorld()->GetRealTimeSeconds():0.;
-}
 FString ULDComponentStorage::ComponentName(FName Component) const
 {
     return LDHUD::ContentName(LatestContent,LDHUD::CardDefinition(Component).ToString());
@@ -24,7 +14,7 @@ void ULDComponentStorage::Present(const FLDProgressionView* View,uint32 Match,LD
     const FLDDemoContentDefinitions* Content,bool bShown)
 {
     // Another match's answers never reach this one: its request and move end with it.
-    if(Match!=LatestMatch){PendingRequest=0;Follow=FFollowUp();SeenComponents.Reset();}
+    if(Match!=LatestMatch){PendingRequest=0;SeenComponents.Reset();}
     LatestMatch=Match;
     Latest=View?*View:FLDProgressionView();
     Gate=LDHUD::BuildGate(Stage,LifePhase);
@@ -42,20 +32,6 @@ void ULDComponentStorage::Present(const FLDProgressionView* View,uint32 Match,LD
             }
         }
         if(Latest.bValid){KnownOwned=MoveTemp(Owned);KnownMatch=Match;}
-    }
-    // A move's install half follows once the own view shows its uninstall; a view that never does gives up.
-    if(Follow.State==EFollow::AwaitView&&!PendingRequest)
-    {
-        if(Latest.BuildRevision>=Follow.AfterRevision)
-        {
-            const FLDBuildCommand Install=Follow.Install;Follow=FFollowUp();
-            Send(Install);
-        }
-        else if(UiNow()-Follow.Since>StorageMoveTimeout)
-        {
-            if(Notify){Notify(FString::Printf(TEXT("%s：没有移动完，%s 在牌库里"),LDTerms::Storage,*ComponentName(Follow.Component)));}
-            Follow=FFollowUp();
-        }
     }
 }
 void ULDComponentStorage::MarkSeen(FName Component)
@@ -82,7 +58,7 @@ bool ULDComponentStorage::DropInStorage(FName Component)
 {
     const FLDCardInstanceView* Owned=LDHUD::FindCard(Latest,Component);
     if(!Owned||!Owned->IsInstalled()){return false;}
-    if(PendingRequest||Follow.State!=EFollow::None){if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：上一个请求仍在处理中。"));}return false;}
+    if(PendingRequest){if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：上一个请求仍在处理中。"));}return false;}
     FLDBuildCommand Command;Command.Kind=ELDBuildCommandKind::UninstallCard;Command.CardSerial=Owned->Serial;
     return Send(Command);
 }
@@ -90,7 +66,7 @@ bool ULDComponentStorage::SellCards(const TArray<FName>& Components){return Give
 bool ULDComponentStorage::TradeCards(const TArray<FName>& Components){return GiveUp(ELDBuildCommandKind::TradeCards,Components);}
 bool ULDComponentStorage::GiveUp(ELDBuildCommandKind Kind,const TArray<FName>& Components)
 {
-    if(PendingRequest||Follow.State!=EFollow::None){if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：上一个请求仍在处理中。"));}return false;}
+    if(PendingRequest){if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：上一个请求仍在处理中。"));}return false;}
     if(!Gate.bCanInstall){if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：")+Gate.InstallBlocked);}return false;}
     FLDBuildCommand Command;Command.Kind=Kind;
     for(const FName Component:Components)
@@ -105,7 +81,7 @@ bool ULDComponentStorage::DropOn(FName Component,LDHUD::EStorageColumn Column,FN
 {
     const FLDCardInstanceView* Owned=LDHUD::FindCard(Latest,Component);
     if(!Owned){return false;}
-    if(PendingRequest||Follow.State!=EFollow::None){if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：上一个请求仍在处理中。"));}return false;}
+    if(PendingRequest){if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：上一个请求仍在处理中。"));}return false;}
     if(!Gate.bCanInstall){if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：")+Gate.InstallBlocked);}return false;}
     // Put where it already sits: nothing to do.
     if(Owned->IsInstalled()&&(Host.IsNone()||Host==Component)&&LatestModel.Columns.IsValidIndex(int32(Column)))
@@ -173,19 +149,15 @@ bool ULDComponentStorage::Commit(FName Component,const LDHUD::FCardDrop& Drop,EL
         return C.IsInstalled() && C.DefinitionId==Owned->DefinitionId && C.Target.Kind==Drop.Kind
             && (Drop.Kind!=ELDCardTargetKind::Skill || C.Target.Active==Drop.TargetId);
     });
-    if(!Owned->IsInstalled()){return Send(Install);}
-    // A move: uninstall first, then install once the view shows the uninstall.
-    FLDBuildCommand Uninstall;Uninstall.Kind=ELDBuildCommandKind::UninstallCard;Uninstall.CardSerial=Owned->Serial;
-    Follow.State=EFollow::AwaitUninstall;Follow.Component=Component;Follow.Install=Install;
-    return Send(Uninstall);
+    // An installed card moves in the same one commit (LDProgression::ApplyInstallCard).
+    return Send(Install);
 }
 bool ULDComponentStorage::Send(FLDBuildCommand Command)
 {
     if(!SubmitBuild)
     {
         UE_LOG(LogLDUI,Error,TEXT("LD_STORAGE_SUBMIT_UNAVAILABLE The growth build entry is not connected to the card storage."));
-        Follow=FFollowUp();
-        if(Notify){Notify(TEXT("成长入口不可用，本次没有提交。"));}
+                if(Notify){Notify(TEXT("成长入口不可用，本次没有提交。"));}
         return false;
     }
     Command.ExpectedBuildRevision=Latest.BuildRevision;Command.CatalogDigest=Latest.CatalogDigest;
@@ -197,8 +169,7 @@ bool ULDComponentStorage::Send(FLDBuildCommand Command)
     if(!Request)
     {
         if(PendingRequest==Expected){PendingRequest=0;}
-        Follow=FFollowUp();
-        const FString Why=LDHUD::GrowthReasonText(Reason);
+                const FString Why=LDHUD::GrowthReasonText(Reason);
         if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：没有提交：")+(Why.IsEmpty()?FString(TEXT("原因未知")):Why));}
         return false;
     }
@@ -217,20 +188,7 @@ void ULDComponentStorage::FinishRequest(const FString& Text,bool bRefused)
 void ULDComponentStorage::ShowFinal(const FLDBuildReceipt& Receipt)
 {
     const bool bApplied=Receipt.Header.Outcome==ELDReceiptOutcome::Applied;
-    if(Follow.State==EFollow::AwaitUninstall&&Receipt.Kind==ELDBuildCommandKind::UninstallCard)
-    {
-        // The move's first half: its install waits for the own view to carry this build revision.
-        if(bApplied)
-        {
-            Follow.State=EFollow::AwaitView;
-            Follow.AfterRevision=Receipt.Header.Revisions.bHasBuild?Receipt.Header.Revisions.BuildRevision:Latest.BuildRevision+1;
-            Follow.Since=UiNow();
-            FinishRequest(FString());
-            return;
-        }
-        Follow=FFollowUp();
-    }
-    FinishRequest(LDHUD::BuildReceiptText(Receipt,LatestContent),!bApplied);
+     FinishRequest(LDHUD::BuildReceiptText(Receipt,LatestContent),!bApplied);
 }
 // The pending entry clears exactly when the controller releases its in-flight request (like the growth panel's).
 void ULDComponentStorage::HandleSubmit(const FLDSubmitResult& Result)
@@ -242,12 +200,11 @@ void ULDComponentStorage::HandleSubmit(const FLDSubmitResult& Result)
     case ELDAdmissionStatus::AcceptedPending: return;
     case ELDAdmissionStatus::AdmissionRejected:
         if(Result.bSequenceReserved){return;}
-        Follow=FFollowUp();
-        FinishRequest(TEXT("没有受理：")+LDHUD::GrowthReasonText(LDGrowthWire::Reason(Result.Reason)),true);
+                FinishRequest(TEXT("没有受理：")+LDHUD::GrowthReasonText(LDGrowthWire::Reason(Result.Reason)),true);
         return;
     case ELDAdmissionStatus::Final:
         if(Result.bHasBuildReceipt){ShowFinal(Result.BuildReceipt);return;}
-        Follow=FFollowUp();FinishRequest(TEXT("请求已结束，请以当前状态为准。"));
+FinishRequest(TEXT("请求已结束，请以当前状态为准。"));
         return;
     default:
         if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：无法识别服务器的答复，请以当前状态为准。"));}
@@ -263,9 +220,9 @@ void ULDComponentStorage::HandleReceipt(const FLDBuildReceiptQueryResult& Result
     case ELDReceiptLookup::Pending: return;
     case ELDReceiptLookup::Final:
         if(Result.bHasReceipt){ShowFinal(Result.Receipt);return;}
-        Follow=FFollowUp();FinishRequest(TEXT("回执缺少结果，请以当前状态为准。"));
+FinishRequest(TEXT("回执缺少结果，请以当前状态为准。"));
         return;
-    case ELDReceiptLookup::ReceiptExpired: Follow=FFollowUp();FinishRequest(TEXT("回执已过期，请以当前状态为准。"));return;
+    case ELDReceiptLookup::ReceiptExpired: FinishRequest(TEXT("回执已过期，请以当前状态为准。"));return;
     case ELDReceiptLookup::NotFound:
         if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：服务器没有找到这次请求，请以当前状态为准。"));}
         return;

@@ -424,6 +424,9 @@ namespace LDHUD
         bool bOwnChannel=false;
         // Match point: the seats one delivery from the win that carry an emblem now (their plates glow gold).
         TArray<int32> MatchPointSeats;
+        // The final's opening: every turf is still locked, so the three steps (spray, guard for an emblem, deliver) show
+        // under the bar and the map's turfs and gates pulse.
+        bool bOpening=false;
     };
     // Every contender one delivery from the win who carries an emblem now (public scores and carriers), in emblem order.
     LOCKDOWN_API TArray<FGuid> MatchPointCarriers(const FLDPublicMatchView& Public);
@@ -649,6 +652,12 @@ namespace LDHUD
     LOCKDOWN_API FString MilestoneName(ELDMilestoneStat Stat,int32 Tier);
     // That tier's one sentence.
     LOCKDOWN_API FString MilestoneRule(const FLDDemoContentParameters& Parameters,ELDMilestoneStat Stat,int32 Tier);
+    // The in-match menu's rule reference (APP_SPEC §7): one page per tab, each a few short lines; reactions and milestone
+    // tiers read the content and terms, never a written number. OpenOn picks the tab of the current phase.
+    enum class ERulesTab : uint8 { Flow, Build, Reactions, Stats, Final, Count };
+    LOCKDOWN_API FString RulesTabName(ERulesTab Tab);
+    LOCKDOWN_API ERulesTab RulesTabFor(ELDMatchPhase Phase,bool bFinal);
+    LOCKDOWN_API TArray<FString> RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* Content);
     // "【回本】【接盘】": the tiers held at Before and not at After (bGains false), or the reverse (bGains true); empty when none.
     LOCKDOWN_API FString MilestoneShift(const FLDDemoMilestoneParameters& Parameters,const LDMilestones::FStatPoints& Before,
         const LDMilestones::FStatPoints& After,bool bGains);
@@ -943,6 +952,21 @@ namespace LDHUD
         // The lines, then the installed cards (or that none is installed).
         LOCKDOWN_API FString Body() const;
     };
+    // What the crafted skill does once cast, as a short chain without numbers ("方向 → 湿 · 减速 · 击退 → 区域"): its delivery,
+    // what rides on the hit, what the release leaves or gives the caster. Empty with no build card installed.
+    LOCKDOWN_API FString CraftBehavior(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
+        const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack=false,TConstArrayView<ELDDemoElement> Elements={});
+    // A recipe the skill is exactly one card copy short of (LDSkillCraft::MatchRecipe would name it with that copy), sharing at
+    // least one installed card: the recipe and the card (with the element its copy must hold). Invalid when none is.
+    struct FRecipeHint
+    {
+        FName Recipe;
+        FName Card;
+        ELDDemoElement Element=ELDDemoElement::None;
+        bool IsValid() const {return !Recipe.IsNone();}
+    };
+    LOCKDOWN_API FRecipeHint RecipeOneAway(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Delivery,TConstArrayView<FName> Cards,
+        TConstArrayView<ELDDemoElement> Elements={});
     // bNonAttack: the slot is set to 非攻击 (CraftTerms); the target line says so and no damage line shows.
     LOCKDOWN_API FCraftDescription CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
         const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack=false,TConstArrayView<ELDDemoElement> Elements={});

@@ -2427,6 +2427,33 @@ bool FLDGrowthCardsInstallCheckTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("A copy past the bar is uncastable"), Check.Fit == LDProgression::EInstallFit::Uncastable
             && Check.CostP2 > Content.Parameters.Momentum.MaxP2 && Check.Reason == ELDGrowthReason::InvalidTarget);
     }
+    {
+        // An installed card moves to another skill in one commit; naming its own place again, or a move with a replacement, is refused.
+        // W holds the same delivery as Q, so any card Q takes W takes too.
+        FLDGrowthBuild TwoSlots = Start;
+        if (!TwoSlots.Actives.ContainsByPredicate([](const FLDLearnedActive& Active) { return Active.Slot == 1; }))
+        {
+            FLDLearnedActive& Added = TwoSlots.Actives.AddDefaulted_GetRef();
+            Added.Id = LDProgression::CraftedRow(Content, 1, Mode);Added.Slot = 1;
+            TwoSlots.SlotCount = FMath::Max<uint8>(TwoSlots.SlotCount, 2);
+        }
+        const FLDLearnedActive* W = TwoSlots.Actives.FindByPredicate([](const FLDLearnedActive& Active) { return Active.Slot == 1; });
+        const FLDDemoCardDefinition* Both = Content.Cards.FindByPredicate([&](const FLDDemoCardDefinition& Row)
+            { return Fits(Row) && !Lacks(Row) && Row.RequiresMask == 0; });
+        if (TestNotNull(TEXT("W holds a crafted row"), W) && !W->Id.IsNone() && TestNotNull(TEXT("A build card both Q and W take"), Both))
+        {
+            FLDCardTarget OnW;OnW.Kind = ELDCardTargetKind::Skill;OnW.Active = W->Id;
+            FLDGrowthBuild Placed;LDProgression::FInstallCheck Check;
+            bGood &= TestEqual(TEXT("It goes on Q"), Try(TwoSlots, FName(*Both->Id), Check, Placed), ELDGrowthReason::None);
+            const uint16 Serial = Placed.Cards.Last().Serial;
+            FLDGrowthBuild Moved;
+            bGood &= TestEqual(TEXT("Moving it to W is one commit"),
+                LDProgression::ApplyInstallCard(Content, Placed, Serial, OnW, Live(), Moved), ELDGrowthReason::None);
+            bGood &= TestTrue(TEXT("It sits on W afterwards"), Moved.FindCard(Serial) && Moved.FindCard(Serial)->Target == OnW);
+            bGood &= TestEqual(TEXT("Its own place again is no move"),
+                LDProgression::ApplyInstallCard(Content, Placed, Serial, OnQ, Live(), Moved), ELDGrowthReason::AlreadyInstalled);
+        }
+    }
     return bGood;
 }
 

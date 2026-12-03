@@ -1517,9 +1517,13 @@ ELDGrowthReason LDProgression::ApplyInstallCard(const FLDDemoContentDefinitions&
     {
         return ELDGrowthReason::NotOwned;
     }
+    // An installed card named again moves to Target in this one commit (never with a replacement); its old host keeps only the
+    // cards still legal without it.
+    const FLDCardTarget From = Card->Target;
     if (Card->IsInstalled())
     {
-        return ELDGrowthReason::AlreadyInstalled;
+        if (Replacing != 0 || From == Target) { return ELDGrowthReason::AlreadyInstalled; }
+        Out.FindCard(Serial)->Target = FLDCardTarget();
     }
     if (Replacing != 0)
     {
@@ -1541,6 +1545,10 @@ ELDGrowthReason LDProgression::ApplyInstallCard(const FLDDemoContentDefinitions&
         return Check.Reason;
     }
     Out.FindCard(Serial)->Target = Target;
+    if (From.Kind == ELDCardTargetKind::Skill && From.Active != (Target.Kind == ELDCardTargetKind::Skill ? Target.Active : NAME_None))
+    {
+        ProgressionReclaimDependents(Content, Out, From.Active, OutUninstalled);
+    }
     return ELDGrowthReason::None;
 }
 

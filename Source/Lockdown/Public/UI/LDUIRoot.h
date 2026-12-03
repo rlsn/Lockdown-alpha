@@ -155,6 +155,14 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> MenuPhase;
     UPROPERTY() TObjectPtr<UTextBlock> MenuPause;
     UPROPERTY() TObjectPtr<UTextBlock> MenuFeedback;
+    // The in-match menu's rule reference (LDHUD::RulesPage): a panel right of the menu strip, its tabs and its lines.
+    UPROPERTY() TObjectPtr<USizeBox> RulesPanel;
+    UPROPERTY() TObjectPtr<UVerticalBox> RulesRows;
+    UPROPERTY() TObjectPtr<UTextBlock> RulesTitle;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> RulesTabCaptions;
+    int32 RulesTab = 0;
+    void ToggleRules();
+    void ShowRulesTab(int32 Tab);
     UPROPERTY() TObjectPtr<ULDCommandButton> ArtPerformanceButton;
     UPROPERTY() TObjectPtr<UTextBlock> ArtPerformanceCaption;
     UPROPERTY() TObjectPtr<UBorder> ConfirmLayer;

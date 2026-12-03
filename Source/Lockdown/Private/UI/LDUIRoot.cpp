@@ -701,9 +701,52 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
         ArtPerformanceCaption=CastChecked<UTextBlock>(ArtPerformanceButton->GetContent());
         ArtPerformanceButton->SetToolTipText(FText::FromString(TEXT("DP 和面数读取本机 RHI，每帧可包含阴影等多遍绘制，编辑器中为进程总量。面数是图元估算。粒子数按视野内近期渲染的 Niagara 系统统计，GPU 粒子读数有延迟。")));
         Stack(StyleRow(ArtPerformanceButton,false),4);
+        Stack(StyleRow(MakeButton(TEXT("规则速查"),TEXT("MatchRules"),[this](){ToggleRules();}),false),4);
         Stack(StyleRow(MakeButton(TEXT("离开房间"),TEXT("LeaveMatch"),[this](){OpenConfirm(ELDRootConfirm::LeaveRoom);}),false),0);
         MenuFeedback=Label(FString(),16,LDBroadcast::Grey);
         Column->AddChildToVerticalBox(MenuFeedback)->SetPadding(FMargin(0,18,0,0));
+    }
+    // The rule reference: an ink slab right of the menu strip (the match stays visible around it), its tabs as on-air blocks
+    // (the open one orange) and the page's lines, read from the content.
+    {
+        RulesPanel=WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),TEXT("RulesPanel"));
+        RulesPanel->SetWidthOverride(760.f);
+        UCanvasPanelSlot* RulesSlot=Canvas.AddChildToCanvas(RulesPanel);
+        RulesSlot->SetAnchors(FAnchors(0,.5f));RulesSlot->SetAlignment(FVector2D(0,.5f));RulesSlot->SetAutoSize(true);
+        RulesSlot->SetPosition(FVector2D(620,0));RulesSlot->SetZOrder(6);
+        RulesPanel->SetVisibility(ESlateVisibility::Collapsed);
+        auto* Body=WidgetTree->ConstructWidget<UVerticalBox>();
+        RulesPanel->SetContent(Painted(WidgetTree,Body,FMargin(28,22,28,24),[](const LDUIPaint::FContext& Paint)
+        {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,FBox2D(FVector2D::ZeroVector,FVector2D(Paint.Geometry.GetLocalSize())),LDBroadcast::Ink.CopyWithNewOpacity(.94f));}));
+        RulesTitle=LDWidgets::Text(WidgetTree,TEXT("规则速查"),Scaled(30),NAME_None,LDUIFonts::ERole::Title);
+        RulesTitle->SetColorAndOpacity(LDBroadcast::White);
+        Body->AddChildToVerticalBox(RulesTitle)->SetPadding(FMargin(0,0,0,12));
+        auto* Tabs=WidgetTree->ConstructWidget<UHorizontalBox>();
+        for(int32 Tab=0;Tab<int32(LDHUD::ERulesTab::Count);++Tab)
+        {
+            ULDCommandButton* Button=MakeButton(LDHUD::RulesTabName(LDHUD::ERulesTab(Tab)),FName(*FString::Printf(TEXT("RulesTab%d"),Tab)),[this,Tab](){ShowRulesTab(Tab);},16);
+            UTextBlock* Caption=Cast<UTextBlock>(Button->GetContent());
+            FButtonStyle Style=Button->GetStyle();
+            Style.Normal=FSlateColorBrush(FLinearColor::Transparent);Style.Hovered=Style.Normal;Style.Pressed=Style.Normal;Style.Disabled=Style.Normal;
+            Style.NormalPadding=Style.PressedPadding=FMargin(0);Button->SetStyle(Style);
+            if(Caption)
+            {
+                Caption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Strong,Scaled(16)));
+                Caption->RemoveFromParent();
+                TWeakObjectPtr<ULDCommandButton> Weak(Button);
+                RulesTabCaptions.Add(Caption);
+                Button->SetContent(Painted(WidgetTree,Caption,FMargin(16,5,16,5),[this,Weak,Tab](const LDUIPaint::FContext& Paint)
+                {
+                    const FBox2D Box(FVector2D::ZeroVector,FVector2D(Paint.Geometry.GetLocalSize()));
+                    const bool bOpen=RulesTab==Tab,bHot=Weak.IsValid()&&Weak->IsHovered();
+                    LDBroadcastPaint::FillSlab(Paint,Paint.Layer,Box,bOpen?LDBroadcast::Orange:bHot?LDBroadcast::Raised:LDBroadcast::Panel);
+                }));
+            }
+            Tabs->AddChildToHorizontalBox(Button)->SetPadding(FMargin(0,0,6,0));
+        }
+        Body->AddChildToVerticalBox(Tabs)->SetPadding(FMargin(0,0,0,14));
+        RulesRows=WidgetTree->ConstructWidget<UVerticalBox>();
+        Body->AddChildToVerticalBox(RulesRows);
     }
 }
 
@@ -1018,7 +1061,7 @@ void ULDUIRoot::TickWorld(ALDPlayerController& PC)
         CloseConfirm();
         bInLobby=bLobbyNow;
         bRosterBuilt=false;
-        if(bInLobby&&bMenuOpen){bMenuOpen=false;MenuPage->SetVisibility(ESlateVisibility::Collapsed);}
+        if(bInLobby&&bMenuOpen){bMenuOpen=false;MenuPage->SetVisibility(ESlateVisibility::Collapsed);if(RulesPanel){RulesPanel->SetVisibility(ESlateVisibility::Collapsed);}}
         LobbyPage->SetVisibility(bInLobby?ESlateVisibility::Visible:ESlateVisibility::Collapsed);
         if(LobbyBackground){LobbyBackground->SetVisibility(bInLobby?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);}
         if(!bSettings){PC.SetMenuOpen(bInLobby);}
@@ -1364,6 +1407,14 @@ void ULDUIRoot::OpenCodex()
         UTextBlock* Row=Label(FString::Printf(TEXT("%s    %s"),*LDHUD::ChainKeyText(Content,Steps),*LDTerms::ChainLongest(Entry.LongestSteps)),
             LDHUDStyle::TypeText,LDBroadcast::White);
         CodexRows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0,3));
+    }
+    if(Entries.IsEmpty())
+    {
+        // The empty codex shows what a chain looks like, greyed, and when one is recorded.
+        CodexRows->AddChildToVerticalBox(Label(TEXT("还没有发现连锁"),LDHUDStyle::TypeLead,LDBroadcast::White))->SetPadding(FMargin(0,6));
+        CodexRows->AddChildToVerticalBox(Label(FString::Printf(TEXT("%s → %s → ？"),LDTerms::ElementWater,LDTerms::ElementElectric),
+            LDHUDStyle::TypeLead,LDBroadcast::Grey))->SetPadding(FMargin(0,4));
+        CodexRows->AddChildToVerticalBox(Label(TEXT("一次攻击接连触发两种以上反应，就会记在这里"),LDHUDStyle::TypeText,LDBroadcast::Grey))->SetPadding(FMargin(0,4));
     }
     bCodexOpen=true;
     FrontendPage->SetVisibility(ESlateVisibility::Collapsed);
@@ -1867,9 +1918,49 @@ void ULDUIRoot::OpenMenu()
     PC->SetMenuOpen(true);
 }
 
+void ULDUIRoot::ToggleRules()
+{
+    if(!RulesPanel){return;}
+    if(RulesPanel->IsVisible()){RulesPanel->SetVisibility(ESlateVisibility::Collapsed);return;}
+    const FLDPublicMatchView* Match=CurrentMatch(GetWorld()->GetGameState<ALDGameState>());
+    const bool bFinal=Match&&Match->Showdown.bStarted;
+    ShowRulesTab(int32(LDHUD::RulesTabFor(Match?Match->Phase:ELDMatchPhase::Lobby,bFinal)));
+    RulesPanel->SetVisibility(ESlateVisibility::Visible);
+}
+
+void ULDUIRoot::ShowRulesTab(int32 Tab)
+{
+    if(!RulesRows){return;}
+    RulesTab=FMath::Clamp(Tab,0,int32(LDHUD::ERulesTab::Count)-1);
+    for(int32 Index=0;Index<RulesTabCaptions.Num();++Index)
+    {if(RulesTabCaptions[Index]){RulesTabCaptions[Index]->SetColorAndOpacity(Index==RulesTab?LDBroadcast::Ink:LDBroadcast::White);}}
+    RulesRows->ClearChildren();
+    // A long page (the reactions, the fifteen milestone tiers) uses a smaller line so every tab stays on one screen.
+    const TArray<FString> Lines=LDHUD::RulesPage(LDHUD::ERulesTab(RulesTab),ResultDefinitions());
+    const int32 Size=Lines.Num()>8?14:17;
+    for(const FString& Line:Lines)
+    {
+        int32 Split=INDEX_NONE;
+        UTextBlock* Row=Label(Line,Size,LDBroadcast::White);
+        Row->SetAutoWrapText(true);
+        // "名称：规则" pages lead with the name in gold.
+        if(Line.FindChar(TEXT('：'),Split)&&Split<8)
+        {
+            auto* Pair=WidgetTree->ConstructWidget<UHorizontalBox>();
+            UTextBlock* Name=Label(Line.Left(Split),Size,LDBroadcast::Gold);Name->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Strong,Scaled(Size)));
+            Pair->AddChildToHorizontalBox(Name)->SetPadding(FMargin(0,0,10,0));
+            Row->SetText(FText::FromString(Line.Mid(Split+1)));Row->SetColorAndOpacity(LDBroadcast::Grey);
+            Pair->AddChildToHorizontalBox(Row)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+            RulesRows->AddChildToVerticalBox(Pair)->SetPadding(FMargin(0,2));
+        }
+        else{RulesRows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0,4));}
+    }
+}
+
 void ULDUIRoot::CloseMenu()
 {
     if(!MenuPage){return;}
+    if(RulesPanel){RulesPanel->SetVisibility(ESlateVisibility::Collapsed);}
     if(Confirm==ELDRootConfirm::LeaveRoom){CloseConfirm();}
     bMenuOpen=false;
     MenuPage->SetVisibility(ESlateVisibility::Collapsed);
@@ -1963,7 +2054,7 @@ void ULDUIRoot::DismissMenu()
         return;
     }
     if(Confirm==ELDRootConfirm::LeaveRoom){CloseConfirm();}
-    if(bMenuOpen&&MenuPage){bMenuOpen=false;MenuPage->SetVisibility(ESlateVisibility::Collapsed);}
+    if(bMenuOpen&&MenuPage){bMenuOpen=false;MenuPage->SetVisibility(ESlateVisibility::Collapsed);if(RulesPanel){RulesPanel->SetVisibility(ESlateVisibility::Collapsed);}}
 }
 
 FReply ULDUIRoot::NativeOnKeyDown(const FGeometry& Geometry,const FKeyEvent& Event)

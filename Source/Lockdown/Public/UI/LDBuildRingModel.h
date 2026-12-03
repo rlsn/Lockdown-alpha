@@ -83,6 +83,10 @@ namespace LDBuildRing
         bool bNonAttack=false;
         TArray<FCard> Cards;
         ELDCardForm Form=ELDCardForm::Body;
+        // A crafted skill: what it does now (LDHUD::CraftBehavior) and the recipe one card away (LDHUD::RecipeOneAway), as
+        // "再 1 张 引力 → 「黑洞」"; each empty when there is none.
+        FString Behavior;
+        FString RecipeHint;
     };
     struct FStat
     {

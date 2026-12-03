@@ -3801,6 +3801,34 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
                 if(V.Dropped>0){if(V.Carried>0){X+=Gap;}Count(DroppedCount,true);}
             }
         }
+        if(V.bOpening)
+        {
+            // The opening's three steps under the bar, icon first: a turf ring, the emblem, a delivery gate, then the win.
+            const FSlateFontInfo StepFont=LDBroadcastPaint::LabelFont(18.f,true);
+            const FString Steps[]={TEXT("站圈喷漆"),TEXT("守住拿徽章"),TEXT("送到投递口")};
+            const FString Win=FString::Printf(TEXT("%d 分赢"),FMath::Max(V.WinScore,1));
+            const float Icon=18.f,StepGap=10.f,ArrowW=18.f;
+            float GuideW=Pad*2.f+float(LDBroadcastPaint::Measure(Win,StepFont).X)+StepGap;
+            for(const FString& Step:Steps){GuideW+=Icon+6.f+float(LDBroadcastPaint::Measure(Step,StepFont).X)+ArrowW+StepGap;}
+            const float GY=Y0+H+6.f,GH=34.f,GMid=GY+GH*.5f;
+            float GX=FMath::RoundToFloat(float(Size.X)*.5f-GuideW*.5f);
+            LDBroadcastPaint::FillSlab(P,P.Layer+6,FBox2D(FVector2D(GX,GY),FVector2D(GX+GuideW,GY+GH)),LDBroadcast::Ink.CopyWithNewOpacity(.9f));
+            GX+=Pad;
+            for(int32 Index=0;Index<3;++Index)
+            {
+                const FVector2D C(GX+Icon*.5f,GMid);
+                if(Index==0){P.Arc(P.Layer+7,C,Icon*.42f,1.f,LDBroadcast::White,2.5f);}
+                else if(Index==1){Diamond(C,Icon*.5f,LDBroadcast::Gold,true,P.Layer+7);}
+                else{LDBroadcastPaint::Frame(P,P.Layer+7,FBox2D(C-FVector2D(Icon*.4f,Icon*.4f),C+FVector2D(Icon*.4f,Icon*.4f)),LDBroadcast::Gold,2.5f);}
+                GX+=Icon+6.f;
+                GX+=float(LDBroadcastPaint::Text(P,P.Layer+7,Steps[Index],StepFont,FVector2D(GX,GMid),LDBroadcast::White,FVector2D(0.,.5)).GetSize().X);
+                GX+=StepGap*.5f;
+                const FVector2D A(GX+ArrowW*.5f,GMid);const float R=5.f;
+                P.Polygon(P.Layer+7,{A+FVector2D(-R*.7f,-R),A+FVector2D(R*.9f,0.),A+FVector2D(-R*.7f,R)},LDUIPaint::FFill::Solid(LDBroadcast::Orange));
+                GX+=ArrowW+StepGap*.5f;
+            }
+            LDBroadcastPaint::Text(P,P.Layer+7,Win,StepFont,FVector2D(GX,GMid),LDBroadcast::Grey,FVector2D(0.,.5));
+        }
         if(V.OwnProgress>=0.f)
         {
             const FBox2D Track(FVector2D(X0+18.f,Y0+H-7.f),FVector2D(X0+W-18.f,Y0+H-3.f));
