@@ -5839,6 +5839,41 @@ bool FLDCombatLibraryCreationTargetsTest::RunTest(const FString& Parameters)
     Wreck.DemolishBp = 40000;
     FAccess::HitBags(*F.Driver, Start, 400, Wreck, 2000);
     bGood &= TestTrue(TEXT("demolish: the own trap goes off at once"), Ground[0].bTriggered && Ground[0].ReadyAtMs == 2000);
+
+    // A settling blast that demolishes an enemy trap listed before it ends that trap and itself, and nothing else.
+    Ground.Reset();
+    Bags.Reset();
+    FAccess::PendingHits(*F.Driver).Reset();
+    const FVector Far = Start + FVector(0, -900, 0);
+    FLDCombatGroundEffect& Foe = Ground.AddDefaulted_GetRef();
+    Foe.Payload = FFixture::Hit(Enemy, Enemy, 1000);
+    Foe.Payload.EffectId = FGuid::NewGuid();
+    Foe.CentreCm = Far;
+    Foe.RadiusCm = 200;
+    Foe.InnerRadiusCm = 80;
+    Foe.bTrap = true;
+    Foe.FuseMs = 500;
+    Foe.ExpiresAtMs = 30000;
+    FLDCombatGroundEffect& Blast = Ground.AddDefaulted_GetRef();
+    Blast.Payload = Wreck;
+    Blast.CentreCm = Far + FVector(100, 0, 0);
+    Blast.RadiusCm = Blast.InnerRadiusCm = 200;
+    Blast.OuterRatioBp = 10000;
+    Blast.ReadyAtMs = 3000;
+    Blast.ExpiresAtMs = 3000;
+    FLDCombatGroundEffect& Later = Ground.AddDefaulted_GetRef();
+    Later.Payload = FFixture::Hit(Caster, Caster, 1000);
+    Later.Payload.EffectId = FGuid::NewGuid();
+    Later.CentreCm = Start + FVector(0, 900, 0);
+    Later.RadiusCm = 200;
+    Later.ReadyAtMs = 4000;
+    Later.ExpiresAtMs = 4000;
+    const FGuid LaterId = Later.Payload.EffectId;
+    F.Now(3000);
+    bGood &= TestTrue(TEXT("demolish from a settling blast: the step completes: ") + Error,
+        FAccess::AdvanceSkillContent(*F.Driver, 3000, Error));
+    bGood &= TestTrue(TEXT("and leaves only the untouched later blast"), Ground.Num() == 1
+        && Ground[0].Payload.EffectId == LaterId);
     return bGood;
 }
 
