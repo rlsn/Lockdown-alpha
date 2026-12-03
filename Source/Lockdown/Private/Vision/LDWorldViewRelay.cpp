@@ -10,6 +10,8 @@
 #include "Combat/LDCombatElements.h"
 #include "Vision/LDFogDistanceField.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Misc/App.h"
 #include "Core/LDLog.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDModelPicking.h"
@@ -2091,6 +2093,8 @@ void ALDWorldViewRelay::Tick(float Delta)
 void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, float Delta)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDPropFade);
+    // A world that never draws (a headless host's own viewer) has nothing to fade.
+    if (!FApp::CanEverRender()) { return; }
     UWorld* World = GetWorld();
     const double Now = FPlatformTime::Seconds();
     auto SupportsFade = [](const UMaterialInterface* Material)
@@ -2102,11 +2106,18 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
     if (FadeablesScannedAt < 0 || Now - FadeablesScannedAt > LDPropFade::SweepSeconds)
     {
         FadeablesScannedAt = Now;
+        const int32 Known = FadeableProps.Num();
         FadeableProps.RemoveAll([World](const FFadeableProp& Prop)
         {
             const UPrimitiveComponent* Primitive = Prop.Primitive.Get();
             return !Primitive || Primitive->GetWorld() != World;
         });
+        if (FadeableProps.Num() != Known)
+        {
+            bFadeGridDirty = true;
+            FadeableKnown.Reset();
+            for (const FFadeableProp& Prop : FadeableProps) { FadeableKnown.Add(FObjectKey(Prop.Primitive.Get())); }
+        }
     }
     // Rebuilt tagged scene components are found by walking the level actors a slice per frame: a whole sweep takes
     // about SweepSeconds and never lands in one frame. Only the first sweep runs at once, so the list is complete
@@ -2128,8 +2139,13 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
             const bool bOccluderSize = Extent.Z >= 140. && FMath::Min(Extent.X, Extent.Y) >= 55.;
             if ((bTagged || bOccluderSize)
                 && Primitive->GetMaterials().ContainsByPredicate(SupportsFade)
-                && !FadeableProps.ContainsByPredicate([Primitive](const FFadeableProp& Prop) { return Prop.Primitive.Get() == Primitive; }))
-            { FFadeableProp& Prop = FadeableProps.AddDefaulted_GetRef(); Prop.Primitive = Primitive; }
+                && !FadeableKnown.Contains(FObjectKey(Primitive)))
+            {
+                FFadeableProp& Prop = FadeableProps.AddDefaulted_GetRef();
+                Prop.Primitive = Primitive;
+                FadeableKnown.Add(FObjectKey(Primitive));
+                bFadeGridDirty = true;
+            }
         });
     }
     if (FadeableProps.IsEmpty()) { return; }
@@ -2190,11 +2206,11 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
             Prop.Materials.Add(Dynamic);
         }
     };
-    for (FFadeableProp& Prop : FadeableProps)
+    const auto FadeOne = [&](FFadeableProp& Prop)
     {
         UPrimitiveComponent* Primitive = Prop.Primitive.Get();
         const AActor* Actor = Primitive ? Primitive->GetOwner() : nullptr;
-        if (!Actor || Actor->IsHidden() || Primitive->bHiddenInGame || !Primitive->IsVisible()) { continue; }
+        if (!Actor || Actor->IsHidden() || Primitive->bHiddenInGame || !Primitive->IsVisible()) { return; }
         if (!Prop.bResolved)
         {
             // Fading is an opt-in material effect. Imported opaque materials keep their authored visibility and shadow.
@@ -2224,10 +2240,10 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
                     *Primitive->GetPathName());
             }
         }
-        if (!Prop.bParameter) { continue; }
+        if (!Prop.bParameter) { return; }
         if (Prop.bPerInstance)
         {
-            if (Prop.InstancesFaded == 0 && (!Reach.IsValid || !Reach.Intersect(Prop.InstanceUnion))) { continue; }
+            if (Prop.InstancesFaded == 0 && (!Reach.IsValid || !Reach.Intersect(Prop.InstanceUnion))) { return; }
             auto* Instanced = Cast<UInstancedStaticMeshComponent>(Primitive);
             if (Prop.InstancesFaded > 0) { EnsureMaterials(Prop, *Primitive); }
             bool bChanged = false;
@@ -2241,18 +2257,78 @@ void ALDWorldViewRelay::FadeOccludingProps(const ALDPlayerController& Owning, fl
                 Prop.InstanceFades[Index] = Next;
                 bChanged |= Instanced->SetCustomDataValue(Index, 0, Next, false);
             }
-            if (bChanged) { Instanced->MarkRenderStateDirty(); }
-            continue;
+            // SetCustomDataValue already sends the changed instances to the renderer; a hierarchical component keeps the
+            // whole refresh it always had.
+            if (bChanged && Instanced->IsA<UHierarchicalInstancedStaticMeshComponent>()) { Instanced->MarkRenderStateDirty(); }
+            return;
         }
         const bool bOccluding = Hides(Primitive->Bounds.GetBox());
         const float Next = LDPropFade::Step(Prop.Fade, bOccluding, Delta);
         if (Next > 0.f) { EnsureMaterials(Prop, *Primitive); }
-        if (Next == Prop.Fade) { continue; }
+        if (Next == Prop.Fade) { return; }
         Prop.Fade = Next;
         for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Material : Prop.Materials)
         {
             if (UMaterialInstanceDynamic* Dynamic = Material.Get())
             { Dynamic->SetScalarParameterValue(LDPropFade::Parameter, Prop.Fade); }
         }
+    };
+    // Only props the reach touches can start to fade; faded ones go on until they are clear again. Any other prop would
+    // step from unfaded to unfaded and change nothing.
+    if (bFadeGridDirty) { RebuildFadeGrid(); }
+    TArray<int32, TInlineAllocator<64>> Visit;
+    TBitArray<> Marked(false, FadeableProps.Num());
+    const auto Mark = [&](int32 Index) { if (FadeableProps.IsValidIndex(Index) && !Marked[Index]) { Marked[Index] = true; Visit.Add(Index); } };
+    for (const int32 Index : FadeActive) { Mark(Index); }
+    for (const int32 Index : FadeMovable) { Mark(Index); }
+    if (Reach.IsValid)
+    {
+        const int32 X0 = FMath::FloorToInt32(Reach.Min.X / FadeGridCellCm), X1 = FMath::FloorToInt32(Reach.Max.X / FadeGridCellCm);
+        const int32 Y0 = FMath::FloorToInt32(Reach.Min.Y / FadeGridCellCm), Y1 = FMath::FloorToInt32(Reach.Max.Y / FadeGridCellCm);
+        if (int64(X1 - X0 + 1) * int64(Y1 - Y0 + 1) > FadeGrid.Num())
+        {
+            for (const auto& Cell : FadeGrid)
+            {
+                if (Cell.Key.X < X0 || Cell.Key.X > X1 || Cell.Key.Y < Y0 || Cell.Key.Y > Y1) { continue; }
+                for (const int32 Index : Cell.Value) { Mark(Index); }
+            }
+        }
+        else
+        {
+            for (int32 Y = Y0; Y <= Y1; ++Y) { for (int32 X = X0; X <= X1; ++X)
+            {
+                if (const TArray<int32>* Cell = FadeGrid.Find(FIntPoint(X, Y))) { for (const int32 Index : *Cell) { Mark(Index); } }
+            } }
+        }
     }
+    FadeActive.Reset();
+    for (const int32 Index : Visit)
+    {
+        FFadeableProp& Prop = FadeableProps[Index];
+        FadeOne(Prop);
+        if (Prop.Fade > 0.f || Prop.InstancesFaded > 0) { FadeActive.Add(Index); }
+    }
+}
+
+void ALDWorldViewRelay::RebuildFadeGrid()
+{
+    FadeGrid.Reset();
+    FadeMovable.Reset();
+    FadeActive.Reset();
+    for (int32 Index = 0; Index < FadeableProps.Num(); ++Index)
+    {
+        const FFadeableProp& Prop = FadeableProps[Index];
+        const UPrimitiveComponent* Primitive = Prop.Primitive.Get();
+        if (!Primitive) { continue; }
+        if (Prop.Fade > 0.f || Prop.InstancesFaded > 0) { FadeActive.Add(Index); }
+        // A movable prop's bounds may change: it is visited every frame, as every prop was.
+        if (Primitive->Mobility == EComponentMobility::Movable) { FadeMovable.Add(Index); continue; }
+        const FBox Box = Primitive->Bounds.GetBox();
+        for (int32 Y = FMath::FloorToInt32(Box.Min.Y / FadeGridCellCm); Y <= FMath::FloorToInt32(Box.Max.Y / FadeGridCellCm); ++Y)
+        {
+            for (int32 X = FMath::FloorToInt32(Box.Min.X / FadeGridCellCm); X <= FMath::FloorToInt32(Box.Max.X / FadeGridCellCm); ++X)
+            { FadeGrid.FindOrAdd(FIntPoint(X, Y)).Add(Index); }
+        }
+    }
+    bFadeGridDirty = false;
 }

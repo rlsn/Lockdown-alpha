@@ -3,6 +3,7 @@
 #include "GameFramework/Actor.h"
 #include "World/LDWorldQueryTypes.h"
 #include "Vision/LDViewTypes.h"
+#include "UObject/ObjectKey.h"
 #include "LDWorldViewRelay.generated.h"
 class ULDHumanoidVisualComponent;
 class ULDFlightTrailComponent;
@@ -466,6 +467,16 @@ private:
         bool bParameter = false;
     };
     TArray<FFadeableProp> FadeableProps;
+    // The primitives already in FadeableProps, so the sweep finds a known one without a list scan.
+    TSet<FObjectKey> FadeableKnown;
+    // Props by the map cells their (fixed) bounds cover; movable ones in FadeMovable. A frame visits only the props in the
+    // cells its reach touches, the movable ones and those still faded (FadeActive): every other prop would stay unfaded.
+    static constexpr double FadeGridCellCm = 2000.;
+    TMap<FIntPoint, TArray<int32>> FadeGrid;
+    TArray<int32> FadeMovable;
+    TArray<int32> FadeActive;
+    bool bFadeGridDirty = true;
+    void RebuildFadeGrid();
     FLinearColor FadeWindow = FLinearColor::Transparent;
     double FadeablesScannedAt = -1;
     LDPropFade::FSweep FadeSweep;
