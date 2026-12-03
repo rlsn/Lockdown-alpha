@@ -11,6 +11,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
 #include "Framework/LDDemoEntry.h"
+#include "World/LDRecoveryOrbMarker.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Engine.h"
@@ -85,6 +86,8 @@ void ULDImpactFxSubsystem::OnWorldBeginPlay(UWorld& World)
             Paths.AddUnique(LDImpactFxDetail::BodyEventLabelPath(Name));
         }
         for (int32 Pack = 0; Pack < int32(LDSliceVfx::EPack::Count); ++Pack) { Paths.Add(FSoftObjectPath(LDSliceVfx::EditablePackPath(LDSliceVfx::EPack(Pack)))); }
+        // The health pack's presentation (ALDRecoveryOrbMarker::PresentationClass), so the first pack in sight does not load it.
+        Paths.Add(ALDRecoveryOrbMarker::PresentationPath());
     }
     LoadHandle = Streamable.RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate::CreateWeakLambda(this, [this]() { FinishLoad(); }),
         FStreamableManager::AsyncLoadHighPriority);
@@ -166,6 +169,7 @@ void ULDImpactFxSubsystem::Deinitialize()
     LayerHost = nullptr;
     Slots.Reset();
     SlotKinds.Reset();
+    SlotPaints.Reset();
     FreeSlots.Reset();
     BurstSystem = nullptr;
     ZoneSystem = nullptr;
@@ -485,13 +489,18 @@ bool ULDImpactFxSubsystem::LoadLayerAssets()
     return true;
 }
 
-void ULDImpactFxSubsystem::Configure(UStaticMeshComponent& Mesh, uint8 Kind)
+void ULDImpactFxSubsystem::Configure(int32 Slot, uint8 Kind)
 {
+    UStaticMeshComponent& Mesh = *Slots[Slot];
     UStaticMesh* Shape = Kind == SlotPlane ? PlaneMesh.Get() : Kind == SlotShell ? SphereMesh.Get() : Kind == SlotQuad ? SliceQuad.Get()
         : SlashMeshes.IsValidIndex(Kind - SlotSlash) ? SlashMeshes[Kind - SlotSlash].Get() : nullptr;
-    UMaterialInterface* Paint = Kind == SlotPlane ? LayerMaterial.Get() : Kind == SlotShell ? ShellMaterial.Get() : SliceMaterial.Get();
+    const int32 Family = Kind == SlotPlane ? 0 : Kind == SlotShell ? 1 : 2;
+    UMaterialInterface* Paint = Family == 0 ? LayerMaterial.Get() : Family == 1 ? ShellMaterial.Get() : SliceMaterial.Get();
     Mesh.SetStaticMesh(Shape);
-    Mesh.CreateDynamicMaterialInstance(0, Paint);
+    if (SlotPaints.Num() < (Slot + 1) * PaintFamilies) { SlotPaints.SetNum((Slot + 1) * PaintFamilies); }
+    TObjectPtr<UMaterialInstanceDynamic>& Kept = SlotPaints[Slot * PaintFamilies + Family];
+    if (Kept && Kept->Parent == Paint) { Mesh.SetMaterial(0, Kept); }
+    else { Kept = Mesh.CreateDynamicMaterialInstance(0, Paint); }
 }
 
 int32 ULDImpactFxSubsystem::TakeSlot(uint8 Kind)
@@ -514,7 +523,7 @@ int32 ULDImpactFxSubsystem::TakeSlot(uint8 Kind)
     {
         const int32 Slot = FreeSlots[Other];
         FreeSlots.RemoveAtSwap(Other, EAllowShrinking::No);
-        Configure(*Slots[Slot], Kind);
+        Configure(Slot, Kind);
         SlotKinds[Slot] = Kind;
         return Slot;
     }
@@ -530,9 +539,10 @@ int32 ULDImpactFxSubsystem::TakeSlot(uint8 Kind)
     Mesh->SetUsingAbsoluteScale(true);
     Mesh->SetHiddenInGame(true);
     Mesh->RegisterComponent();
-    Configure(*Mesh, Kind);
+    const int32 Slot = Slots.Add(Mesh);
     SlotKinds.Add(Kind);
-    return Slots.Add(Mesh);
+    Configure(Slot, Kind);
+    return Slot;
 }
 
 void ULDImpactFxSubsystem::Layers(const ULDHumanoidVisualComponent* Source, const FVector& Chest, const FVector& Feet,

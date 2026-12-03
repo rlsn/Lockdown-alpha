@@ -636,13 +636,25 @@ bool ALDCombatDirector::PlaceStake(FLDBodyCombatState& Body, const FLDCombatSour
     return true;
 }
 
-void ALDCombatDirector::DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs)
+void ALDCombatDirector::DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs,
+    int32* InOutUnvisitedGroundCount)
 {
-    const int32 Traps=GroundEffects.RemoveAll([&](const FLDCombatGroundEffect& Row)
+    const auto ShouldRemoveTrap=[&](const FLDCombatGroundEffect& Row)
     {
         return Row.bTrap && !Row.bTriggered && Row.Payload.SourceEntity!=Payload.SourceEntity
             && FVector::Dist2D(Row.CentreCm,Centre)<=RadiusCm+Row.InnerRadiusCm;
-    });
+    };
+    // Keep the reverse traversal's unvisited prefix aligned through stable compaction.
+    if (InOutUnvisitedGroundCount)
+    {
+        int32 RemovedFromPrefix=0;
+        for (int32 Index=0; Index<*InOutUnvisitedGroundCount; ++Index)
+        {
+            if (ShouldRemoveTrap(GroundEffects[Index])) { ++RemovedFromPrefix; }
+        }
+        *InOutUnvisitedGroundCount-=RemovedFromPrefix;
+    }
+    const int32 Traps=GroundEffects.RemoveAll(ShouldRemoveTrap);
     const int32 Ended=Zones.RemoveAll([&](const FLDCombatZone& Row)
     { return Row.SourceEntity!=Payload.SourceEntity && FVector::Dist2D(Row.CentreCm,Centre)<=RadiusCm+Row.RadiusCm; });
     // Its owner's own bags and armed traps (of other releases) go off at once and settle their own payloads.

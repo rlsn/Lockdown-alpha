@@ -80,6 +80,27 @@ struct FRingWrapKey
     friend uint32 GetTypeHash(const FRingWrapKey& Key){return HashCombine(HashCombine(GetTypeHash(Key.Value),GetTypeHash(Key.Font)),HashCombine(GetTypeHash(Key.Width),GetTypeHash(Key.MaxLines)));}
 };
 constexpr int32 RingWrapMemory=512;
+// What a measured text depends on: the same text in the same face measures the same. FRingText looks a key up without
+// copying the text.
+struct FRingText
+{
+    const FString& Value;
+    const FSlateFontInfo& Font;
+};
+uint32 RingTextHash(const FString& Value,const FSlateFontInfo& Font){return HashCombine(GetTypeHash(Value),GetTypeHash(Font));}
+struct FRingMeasureKey
+{
+    FString Value;
+    FSlateFontInfo Font;
+    bool operator==(const FRingText& Other) const{return Value.Equals(Other.Value,ESearchCase::CaseSensitive)&&Font==Other.Font;}
+    bool operator==(const FRingMeasureKey& Other) const{return *this==FRingText{Other.Value,Other.Font};}
+    friend uint32 GetTypeHash(const FRingMeasureKey& Key){return RingTextHash(Key.Value,Key.Font);}
+};
+constexpr int32 RingMeasureMemory=2048;
+FVector2f RingMeasureNow(const FString& Value,const FSlateFontInfo& Font)
+{
+    return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Value,Font,1.f);
+}
 }
 
 FLinearColor LDRingPaint::Mix(const FLinearColor& A,const FLinearColor& B,float T)
@@ -119,8 +140,19 @@ bool LDRingPaint::Inside(const TArray<FVector2D>& Convex,FVector2D Point)
 FVector2D LDRingPaint::Measure(const FString& Value,const FSlateFontInfo& Font)
 {
     if(Value.IsEmpty()||!FSlateApplication::IsInitialized()){return FVector2D::ZeroVector;}
-    const TSharedRef<FSlateFontMeasure> Service=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-    return FVector2D(Service->Measure(Value,Font,1.f));
+    return FVector2D(MeasureKept(Value,Font));
+}
+FVector2f LDRingPaint::MeasureKept(const FString& Value,const FSlateFontInfo& Font)
+{
+    if(!IsInGameThread()){return RingMeasureNow(Value,Font);}
+    // All dropped when the memory fills.
+    static TMap<FRingMeasureKey,FVector2f> Memory;
+    const uint32 Hash=RingTextHash(Value,Font);
+    if(const FVector2f* Known=Memory.FindByHash(Hash,FRingText{Value,Font})){return *Known;}
+    const FVector2f Size=RingMeasureNow(Value,Font);
+    if(Memory.Num()>=RingMeasureMemory){Memory.Reset();}
+    Memory.AddByHash(Hash,FRingMeasureKey{Value,Font},Size);
+    return Size;
 }
 TArray<FString> LDRingPaint::Wrap(const FString& Value,const FSlateFontInfo& Font,float Width,int32 MaxLines)
 {
@@ -129,6 +161,8 @@ TArray<FString> LDRingPaint::Wrap(const FString& Value,const FSlateFontInfo& Fon
     static TMap<FRingWrapKey,TArray<FString>> Memory;
     FRingWrapKey Key{Value,Font,Width,MaxLines};
     if(const TArray<FString>* Known=Memory.Find(Key)){return *Known;}
+    // The partial lines are measured once each: they would only crowd the kept measures.
+    const auto MeasureOnce=[&Font](const FString& Text){return Text.IsEmpty()||!FSlateApplication::IsInitialized()?FVector2f::ZeroVector:RingMeasureNow(Text,Font);};
     TArray<FString> Lines;
     FString Line;
     const auto IsWide=[](TCHAR C){return C>=0x2E80;};
@@ -141,7 +175,7 @@ TArray<FString> LDRingPaint::Wrap(const FString& Value,const FSlateFontInfo& Fon
         else{while(Index<Value.Len()&&!IsWide(Value[Index])&&Value[Index]!=TEXT('\n')){const TCHAR C=Value[Index++];Token.AppendChar(C);if(C==TEXT(' ')){break;}}}
         if(Token==TEXT("\n")){Lines.Add(Line);Line.Reset();continue;}
         const FString Next=Line+Token;
-        if(!Line.IsEmpty()&&Measure(Next,Font).X>Width)
+        if(!Line.IsEmpty()&&MeasureOnce(Next).X>Width)
         {
             // Closing punctuation never starts a line.
             const bool bClosing=Token.Len()==1&&FString(TEXT("，。、；：！？）」』%")).Contains(Token);
@@ -155,7 +189,7 @@ TArray<FString> LDRingPaint::Wrap(const FString& Value,const FSlateFontInfo& Fon
     {
         Lines.SetNum(MaxLines);
         FString& Last=Lines.Last();
-        while(!Last.IsEmpty()&&Measure(Last+TEXT("…"),Font).X>Width){Last.LeftChopInline(1);}
+        while(!Last.IsEmpty()&&MeasureOnce(Last+TEXT("…")).X>Width){Last.LeftChopInline(1);}
         Last+=TEXT("…");
     }
     if(Memory.Num()>=RingWrapMemory){Memory.Reset();}

@@ -64,6 +64,24 @@ bool FLDFogDistanceFieldTest::RunTest(const FString&)
     TestTrue(TEXT("The confined blend ends on the target"), Part == Target);
     TestTrue(TEXT("Both blends leave the same field"), Whole == Part);
     TestTrue(TEXT("Both blends leave the same texture"), WholeTexture == PartTexture);
+    LDFogDistanceField::FUploadBuffers Uploads;
+    uint8* Small = Uploads.Take(4);
+    uint8* Large = Uploads.Take(Cells * 4);
+    Small[0] = 17;
+    Large[Cells * 4 - 1] = 42;
+    Uploads.Give(Small, 4);
+    uint8* Reused = Uploads.Take(4);
+    TestTrue(TEXT("A completed upload can reuse a matching buffer"), Reused == Small && Reused[0] == 17);
+    TestEqual(TEXT("An in-flight upload retains its own pixels"), Large[Cells * 4 - 1], uint8(42));
+    Uploads.Give(Reused, 4);
+    Uploads.Give(Large, Cells * 4);
+    uint8* Partial = Uploads.Take(12);
+    Uploads.Give(Partial, 12);
+    TestTrue(TEXT("A partial upload replaces the cached full-field buffer"),
+        Uploads.Free.Num() == 1 && Uploads.FreeBytes == 12 && Uploads.Free[0].Pixels == Partial);
+    uint8* PartialAgain = Uploads.Take(12);
+    TestTrue(TEXT("A subsequent partial upload reuses its buffer"), PartialAgain == Partial);
+    Uploads.Give(PartialAgain, 12);
     return true;
 }
 #endif

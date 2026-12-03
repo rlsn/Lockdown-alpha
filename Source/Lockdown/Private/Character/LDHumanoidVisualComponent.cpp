@@ -54,6 +54,8 @@ namespace LDHumanoidVisualDetail
         {TEXT("Burst"), Sphere, {.1,.1,.1}},
     };
     const FLinearColor BurstColour(1.f,.95f,.7f);
+    // A worn state that ends is cut at once and kept for its next onset (ShowLoop re-activates it), not destroyed.
+    void Rest(UNiagaraComponent* Effect) { if (IsValid(Effect) && Effect->IsActive()) { Effect->DeactivateImmediate(); } }
     // Emissive over the whole body through the art materials' Flash: a typed hit flashes, then white; an appear glows.
     const FLinearColor FlashWhite(1.f,1.f,1.f), AppearGlow(1.f,.92f,.6f);
     FLinearColor HitColour(ELDObservedHitLook Look)
@@ -336,8 +338,7 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         const bool bOn = bShow && StateStacks[Index] > 0;
         if (!bOn)
         {
-            if (IsValid(StateEffects[Index])) { StateEffects[Index]->DestroyComponent(); }
-            StateEffects[Index] = nullptr;
+            LDHumanoidVisualDetail::Rest(StateEffects[Index]);
             continue;
         }
         // Stacks raise the strength (others' bodies a little dimmer); the radius follows the body's height.
@@ -393,8 +394,7 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
     {
         if (!bShow || !bWorn[Index])
         {
-            if (IsValid(GuardEffects[Index])) { GuardEffects[Index]->DestroyComponent(); }
-            GuardEffects[Index] = nullptr;
+            LDHumanoidVisualDetail::Rest(GuardEffects[Index]);
             continue;
         }
         GuardEffects[Index] = Impacts->ShowLoop(*Pivot, GuardEffects[Index], Guards[Index], Feet, Head, FLinearColor::White, .17f * HeightCm,
@@ -496,8 +496,7 @@ void ULDHumanoidVisualComponent::UpdateDash(const FVector& Velocity, bool bFalli
         && LDHitVfx::IsDashing(float(Velocity.Size2D()), bKnockback, bFalling);
     if (!bNow)
     {
-        if (IsValid(DashTrail)) { DashTrail->DestroyComponent(); }
-        DashTrail = nullptr;
+        LDHumanoidVisualDetail::Rest(DashTrail);
         bDashing = false;
         return;
     }

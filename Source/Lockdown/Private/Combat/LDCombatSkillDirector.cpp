@@ -233,38 +233,39 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
                 *LDLog::Id(Ground.Payload.SourceEntity),Ground.ReadyAtMs);
             if (Ground.ReadyAtMs > NowMs) { continue; }
         }
-        if (!CollectAreaTargets(Ground.CentreCm, Ground.RadiusCm, Holder, Ground.Payload.SourceEntity, Targets, Error)) { return false; }
+        // Settle from a row taken out of the list: its area may demolish other traps (DemolishInCircle) and shift the rows.
+        const FLDCombatGroundEffect Fired=MoveTemp(Ground);
+        GroundEffects.RemoveAt(Index);
+        if (!CollectAreaTargets(Fired.CentreCm, Fired.RadiusCm, Holder, Fired.Payload.SourceEntity, Targets, Error)) { return false; }
         for (const auto& Ref : Targets)
         {
             ALDCharacter* Target=nullptr;
             if (!FindBody(Ref, &Target) || !Target) { continue; }
-            auto Hit=Ground.Payload;
+            auto Hit=Fired.Payload;
             Hit.HitId=FGuid::NewGuid();
             Hit.Target=Ref;
-            if (!Ground.bTrap && FVector::Dist2D(Ground.CentreCm, FootOf(*Target)) > Ground.InnerRadiusCm)
+            if (!Fired.bTrap && FVector::Dist2D(Fired.CentreCm, FootOf(*Target)) > Fired.InnerRadiusCm)
             {
-                Hit.DeliveryScaleBp=Hit.DeliveryScaleBp/10000*Ground.OuterRatioBp+Hit.DeliveryScaleBp%10000*Ground.OuterRatioBp/10000;
+                Hit.DeliveryScaleBp=Hit.DeliveryScaleBp/10000*Fired.OuterRatioBp+Hit.DeliveryScaleBp%10000*Fired.OuterRatioBp/10000;
                 Hit.RootDurationMs=0;
             }
             // A blast pushes away from its own point; a centre pull (an anchored pull) gathers toward it.
             if (Hit.KnockbackCm > 0 && (!Hit.bKnockbackPull || Hit.bKnockbackFromAnchor))
-            { Hit.bKnockbackFromAnchor=true; Hit.KnockbackAnchorCm=Ground.CentreCm; }
+            { Hit.bKnockbackFromAnchor=true; Hit.KnockbackAnchorCm=Fired.CentreCm; }
             PendingHits.Add(MoveTemp(Hit));
         }
-        if (!HitBagsInCircle(Ground.CentreCm, Ground.RadiusCm, Ground.Payload, NowMs, Error)) { return false; }
-        LDPropHits::Circle(*GetWorld(), Ground.CentreCm, Ground.RadiusCm, Ground.Payload,
-            Ground.InnerRadiusCm, Ground.bTrap || Ground.OuterRatioBp>0);
-        if (Ground.bTrap)
+        if (!HitBagsInCircle(Fired.CentreCm, Fired.RadiusCm, Fired.Payload, NowMs, Error, &Index)) { return false; }
+        LDPropHits::Circle(*GetWorld(), Fired.CentreCm, Fired.RadiusCm, Fired.Payload,
+            Fired.InnerRadiusCm, Fired.bTrap || Fired.OuterRatioBp>0);
+        if (Fired.bTrap)
         {
-            BurstCreation(Ground.ObservedKey.IsValid() ? Ground.ObservedKey : Ground.Payload.EffectId, Ground.Payload, Ground.CentreCm,
-                Ground.RadiusCm, NowMs);
+            BurstCreation(Fired.ObservedKey.IsValid() ? Fired.ObservedKey : Fired.Payload.EffectId, Fired.Payload, Fired.CentreCm,
+                Fired.RadiusCm, NowMs);
         }
-        if (Ground.bTrap && !CreationEnded(Ground.Payload, Ground.CentreCm, Error)) { return false; }
-        GroundEffects.RemoveAt(Index);
+        if (Fired.bTrap && !CreationEnded(Fired.Payload, Fired.CentreCm, Error)) { return false; }
     }
     return ResolveDashContacts(NowMs, Error);
 }
-
 bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
 {
     using namespace LDCombatSkillDetail;

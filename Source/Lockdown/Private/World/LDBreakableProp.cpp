@@ -3,8 +3,11 @@
 #include "Character/LDHitVfx.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Framework/LDDemoEntry.h"
 #include "Framework/LDPlayerController.h"
 #include "GameFramework/GameStateBase.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -23,9 +26,16 @@ constexpr double DebrisSeconds = 20.;
 constexpr double FadeSeconds = .65;
 constexpr double SpraySeconds = 5.;
 
+const TCHAR* const DustEffect = TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_破坏物_烟尘.NS_破坏物_烟尘");
+const TCHAR* const SparkEffect = TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_汽车_破坏电火花.NS_汽车_破坏电火花");
+const TCHAR* const BlastEffect = TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_汽车_破坏爆炸.NS_汽车_破坏爆炸");
+const TCHAR* const JetEffect = TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_消防栓_喷水柱.NS_消防栓_喷水柱");
+const TCHAR* const PuddleEffect = TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_消防栓_破坏水渍.NS_消防栓_破坏水渍");
+
 UNiagaraComponent* BreakEffect(UWorld& World, const TCHAR* Path, const FVector& Position, float Scale = 1.f, bool bAutoDestroy = true)
 {
     if (!FApp::CanEverRender()) { return nullptr; }
+    // Loaded in the background at world start (ULDBreakablePropSet); this resolves at once unless that load is unfinished.
     const TSoftObjectPtr<UNiagaraSystem> System{FSoftObjectPath(Path)};
     if (UNiagaraSystem* Asset = System.LoadSynchronous())
     {
@@ -33,6 +43,13 @@ UNiagaraComponent* BreakEffect(UWorld& World, const TCHAR* Path, const FVector& 
             FVector(Scale), bAutoDestroy, bAutoDestroy, ENCPoolMethod::None, bAutoDestroy);
     }
     return nullptr;
+}
+
+const TArray<TWeakObjectPtr<ALDBreakableProp>>& PropsOf(UWorld& World)
+{
+    static const TArray<TWeakObjectPtr<ALDBreakableProp>> None;
+    const auto* Set = World.GetSubsystem<ULDBreakablePropSet>();
+    return Set ? Set->Get() : None;
 }
 
 UStaticMeshComponent* CosmeticMesh(AActor& Owner, UStaticMesh& Mesh)
@@ -98,6 +115,36 @@ void ALDBreakableProp::BeginPlay()
     OnRep_State();
 }
 
+void ALDBreakableProp::PostRegisterAllComponents()
+{
+    Super::PostRegisterAllComponents();
+    if (auto* Set = GetWorld() ? GetWorld()->GetSubsystem<ULDBreakablePropSet>() : nullptr) { Set->Add(*this); }
+}
+
+void ALDBreakableProp::PostUnregisterAllComponents()
+{
+    if (auto* Set = GetWorld() ? GetWorld()->GetSubsystem<ULDBreakablePropSet>() : nullptr) { Set->Remove(*this); }
+    Super::PostUnregisterAllComponents();
+}
+
+void ULDBreakablePropSet::OnWorldBeginPlay(UWorld& World)
+{
+    Super::OnWorldBeginPlay(World);
+    if (!FApp::CanEverRender() || !World.IsGameWorld() || !UAssetManager::IsInitialized()
+        || UWorld::RemovePIEPrefix(World.GetOutermost()->GetName()) == LDDemoEntry::FrontendMap) { return; }
+    TArray<FSoftObjectPath> Paths;
+    for (const TCHAR* Path : {DustEffect, SparkEffect, BlastEffect, JetEffect, PuddleEffect}) { Paths.Emplace(Path); }
+    EffectLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate(),
+        FStreamableManager::DefaultAsyncLoadPriority);
+}
+
+void ULDBreakablePropSet::Deinitialize()
+{
+    if (EffectLoad.IsValid()) { EffectLoad->CancelHandle(); }
+    EffectLoad.Reset();
+    Super::Deinitialize();
+}
+
 void ALDBreakableProp::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -139,10 +186,20 @@ bool ALDBreakableProp::StopsShots() const
 
 void ALDBreakableProp::ConfigureCollision()
 {
+    const auto BlocksSight = [this]()
+    {
+        return Solid->GetCollisionEnabled() != ECollisionEnabled::NoCollision
+            && Solid->GetCollisionResponseToChannel(ECC_GameTraceChannel2) == ECR_Block;
+    };
+    const bool bBlockedSight = BlocksSight();
     const bool bSolid = StopsShots() && !IsBroken();
     Solid->SetCollisionEnabled(bSolid ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
     Solid->SetCollisionResponseToChannel(ECC_GameTraceChannel2,
         bSolid && bBlocksSight && !LDSceneTags::NoViewBlock(*Solid) ? ECR_Block : ECR_Ignore);
+    if (BlocksSight() != bBlockedSight)
+    {
+        if (auto* Set = GetWorld() ? GetWorld()->GetSubsystem<ULDBreakablePropSet>() : nullptr) { Set->NoteSightChange(); }
+    }
 }
 
 void ALDBreakableProp::OnRep_State()
@@ -182,10 +239,12 @@ ALDBreakableProp* ALDBreakableProp::FindAt(UWorld& World, const FVector& Point)
 {
     ALDBreakableProp* Best = nullptr;
     double Distance = 2.; // Both wire forms round the authored mesh centre by less than one centimetre.
-    for (TActorIterator<ALDBreakableProp> It(&World); It; ++It)
+    for (const TWeakObjectPtr<ALDBreakableProp>& Weak : PropsOf(World))
     {
+        ALDBreakableProp* It = Weak.Get();
+        if (!It) { continue; }
         const double Delta = FVector::Dist(It->AttackPoint(), Point);
-        if (!It->IsBroken() && Delta < Distance) { Best = *It; Distance = Delta; }
+        if (!It->IsBroken() && Delta < Distance) { Best = It; Distance = Delta; }
     }
     return Best;
 }
@@ -195,9 +254,10 @@ ALDBreakableProp* ALDBreakableProp::FirstOnSegment(UWorld& World, const FVector&
 {
     Fraction = 1.;
     ALDBreakableProp* Best = nullptr;
-    for (TActorIterator<ALDBreakableProp> It(&World); It; ++It)
+    for (const TWeakObjectPtr<ALDBreakableProp>& Weak : PropsOf(World))
     {
-        if (It->IsBroken() || (Ignore && Ignore->Contains(*It))) { continue; }
+        ALDBreakableProp* It = Weak.Get();
+        if (!It || It->IsBroken() || (Ignore && Ignore->Contains(It))) { continue; }
         FBox Box = It->Bounds().ExpandBy(Padding);
         if (bPlanar && !bTraceHeight)
         {
@@ -210,7 +270,7 @@ ALDBreakableProp* ALDBreakableProp::FirstOnSegment(UWorld& World, const FVector&
             Box.Max.Z += 35.;
         }
         double Entry = 0.;
-        if (SegmentBox(Start, End, Box, Entry) && (!Best || Entry < Fraction)) { Best = *It; Fraction = Entry; }
+        if (SegmentBox(Start, End, Box, Entry) && (!Best || Entry < Fraction)) { Best = It; Fraction = Entry; }
     }
     return Best;
 }
@@ -264,11 +324,11 @@ void ALDBreakableProp::StartBurst()
     UWorld& World = *GetWorld();
     const FVector Foot = NearestSide(GetActorLocation());
     const float Scale = FMath::Clamp(float(Bounds().GetExtent().Size2D() / 120.), .4f, 1.4f);
-    BreakEffect(World, TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_破坏物_烟尘.NS_破坏物_烟尘"), Foot, Scale);
+    BreakEffect(World, DustEffect, Foot, Scale);
     if (Finish == ELDBreakableFinish::Vehicle)
     {
-        BreakEffect(World, TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_汽车_破坏电火花.NS_汽车_破坏电火花"), AttackPoint());
-        BreakEffect(World, TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_汽车_破坏爆炸.NS_汽车_破坏爆炸"), Foot, Scale);
+        BreakEffect(World, SparkEffect, AttackPoint());
+        BreakEffect(World, BlastEffect, Foot, Scale);
     }
 }
 
@@ -306,12 +366,12 @@ void ALDBreakableProp::MakeDebris(double Age)
     if (Age < SpraySeconds)
     {
         const FVector Nozzle = AttackPoint() + FVector(0, 0, 22);
-        WaterJet = BreakEffect(*GetWorld(), TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_消防栓_喷水柱.NS_消防栓_喷水柱"),
+        WaterJet = BreakEffect(*GetWorld(), JetEffect,
             Nozzle, .55f, false);
         if (WaterJet) { WaterJet->Activate(true); }
     }
     const FVector Wet = FVector(Origin.X, Origin.Y, Whole.Min.Z + 2.);
-    Puddle = BreakEffect(*GetWorld(), TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_消防栓_破坏水渍.NS_消防栓_破坏水渍"),
+    Puddle = BreakEffect(*GetWorld(), PuddleEffect,
         Wet, 1.f, false);
     if (Puddle)
     {
