@@ -5521,7 +5521,7 @@
       "id": "build_double_stall",
       "native_id": 365,
       "requires": [
-        "creation"
+        "zone"
       ],
       "stat": "stat_brains",
       "type": "modify",
