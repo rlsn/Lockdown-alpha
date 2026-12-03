@@ -4,11 +4,16 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Combat/LDCombatElements.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDPlayerDeathFx.h"
 #include "Components/CapsuleComponent.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "NiagaraComponent.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraEmitterInstance.h"
 #include "NiagaraSystem.h"
+#include "NiagaraSystemInstance.h"
+#include "NiagaraSystemInstanceController.h"
 #include "UObject/UObjectIterator.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
@@ -37,6 +42,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonReader.h"
 
 namespace
 {
@@ -59,6 +65,34 @@ bool Save(const TSharedRef<FJsonObject>& Report, const FString& File)
         && IFileManager::Get().Move(*File, *Temporary, true, true);
 }
 
+struct FDeathParticleCounts
+{
+    int32 BloodDrops = INDEX_NONE;
+    int32 Smoke = INDEX_NONE;
+    int32 Decals = INDEX_NONE;
+};
+
+FDeathParticleCounts ReadDeathParticles(UNiagaraComponent& Fx)
+{
+    FDeathParticleCounts Counts;
+    const auto Niagara = Fx.GetSystemInstanceController();
+    if (!Niagara || !Niagara->GetSystemInstance_Unsafe()) { return Counts; }
+    Niagara->WaitForConcurrentTickAndFinalize();
+    const auto* Instance = Niagara->GetSystemInstance_Unsafe();
+    if (!Instance || !Fx.GetAsset()) { return Counts; }
+    const auto Emitters = Instance->GetEmitters();
+    const auto& Handles = Fx.GetAsset()->GetEmitterHandles();
+    for (int32 I = 0; I < FMath::Min(Emitters.Num(), Handles.Num()); ++I)
+    {
+        const FName Emitter = Handles[I].GetName();
+        const int32 Count = Emitters[I]->GetTotalSpawnedParticles();
+        if (Emitter == TEXT("Blood_Drop_Ground_Main")) { Counts.BloodDrops = Count; }
+        else if (Emitter == TEXT("smoke001")) { Counts.Smoke = Count; }
+        else if (Emitter == TEXT("Blood_Decal")) { Counts.Decals = Count; }
+    }
+    return Counts;
+}
+
 // Real practice-map attacks. The only fixtures are build choices available in the practice menu.
 struct FPracticeHitVfxProbe
 {
@@ -68,7 +102,14 @@ struct FPracticeHitVfxProbe
     FGuid TargetId;
     double Deadline = 0, NextOrder = 0;
     bool bPrepared = false, bBasicDone = false, bSent = false, bObserved = false, bOwnerHit = false;
-    uint64 Frames[3] = {};
+    // Critical, both overload layers, and the basic-attack blood burst.
+    uint64 Frames[4] = {};
+    bool bOverloadDone = false, bDeathSeen = false;
+    FVector TargetFeet = FVector::ZeroVector;
+    TWeakObjectPtr<ALDPlayerDeathFx> DeathActor;
+    double DeathObservedAt = 0.;
+    int32 DeathDropCount = INDEX_NONE, DeathSmokeCount = INDEX_NONE, DeathDecalCount = 0;
+    double FirstDeathDecalAt = -1.;
     int64 BaselineDealt = 0;
 
     bool End(bool bPassed)
@@ -150,18 +191,20 @@ struct FPracticeHitVfxProbe
         static const FString Systems[] = {
             TEXT("/Game/StrikeVFX/FX/FX_RefractStrike1"),
             TEXT("/Game/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_005"),
-            TEXT("/Game/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_009")
+            TEXT("/Game/NiagaraExplosion01/Niagaras/Air/N_ExplosionAir_009"),
+            TEXT("/Game/SuperVFXPack/NiagaraSystem/飞血1")
         };
         for (TObjectIterator<UNiagaraComponent> It; It; ++It)
         {
             if (It->GetWorld() != &World || !It->IsRegistered() || !It->IsActive() || !It->GetAsset()) { continue; }
-            for (int32 I = bBasicDone ? 1 : 0; I < (bBasicDone ? 3 : 1); ++I)
+            for (int32 I = 0; I < UE_ARRAY_COUNT(Systems); ++I)
             {
-                if (Frames[I] || It->GetAsset()->GetPackage()->GetName() != Systems[I]) { continue; }
+                const bool bBlood = I == 3;
+                if (bBasicDone != (I == 1 || I == 2) || Frames[I] || It->GetAsset()->GetPackage()->GetName() != Systems[I]) { continue; }
                 const double Distance = FVector::Dist(It->GetComponentLocation(), Centre);
                 const FString Asset = FPaths::GetCleanFilename(Systems[I]);
                 Report->SetNumberField(Asset + TEXT("_distance_cm"), Distance);
-                if (Distance > 1.) { continue; }
+                if (bBlood ? (Distance <= 1. || Distance > 150.) : Distance > 1.) { continue; }
                 Frames[I] = GFrameCounter;
                 Report->SetStringField(Asset + TEXT("_system"), Systems[I]);
                 Report->SetStringField(Asset + TEXT("_location"), It->GetComponentLocation().ToString());
@@ -169,6 +212,87 @@ struct FPracticeHitVfxProbe
                 Report->SetNumberField(Asset + TEXT("_frame"), Frames[I]);
             }
         }
+    }
+
+    bool CheckDeath(ALDPlayerController& PC, ALDVFXTestGameMode& Mode)
+    {
+        UWorld* World = PC.GetWorld();
+        const double Now = World->GetTimeSeconds();
+        if (!bDeathSeen)
+        {
+            for (TActorIterator<ALDPlayerDeathFx> It(PC.GetWorld()); It; ++It)
+            {
+                if (FVector::DistSquared(It->GetActorLocation(), TargetFeet) > FMath::Square(70.)) { continue; }
+                const auto* Fx = Cast<UNiagaraComponent>(It->GetRootComponent());
+                if (!Fx || !Fx->IsActive() || !Fx->GetAsset()) { continue; }
+                const FString Asset = Fx->GetAsset()->GetPackage()->GetName();
+                Report->SetStringField(TEXT("death_system"), Asset);
+                Report->SetStringField(TEXT("death_location"), Fx->GetComponentLocation().ToString());
+                if (Asset != TEXT("/Game/Gunsmith_VFX_Pack/VFX/Global_Gun_VFX/NS_Blood_Hit1"))
+                { Step = TEXT("unexpected player death effect"); return End(false); }
+                FLDContenderLifeRead Life;
+                FString Error;
+                if (!Mode.ReadContenderLife(Mode.GetMatchContext(), TargetId, Life, Error) || Life.Phase != ELDLifePhase::Dead)
+                { Step = TEXT("death effect did not follow committed dummy death"); return End(false); }
+                bDeathSeen = true;
+                DeathActor = *It;
+                DeathObservedAt = Now;
+                PC.StopCombatAndOrders();
+                break;
+            }
+        }
+        if (!bDeathSeen) { return true; }
+        const double Elapsed = Now - DeathObservedAt;
+        for (TActorIterator<ALDPlayerDeathFx> It(World); It; ++It)
+        {
+            if (*It != DeathActor.Get() && FVector::DistSquared(It->GetActorLocation(), TargetFeet) <= FMath::Square(70.))
+            { Step = TEXT("more than one death effect actor for the committed death"); return End(false); }
+        }
+        const FString Shot = FPaths::Combine(Output, TEXT("DeathBlood.png"));
+        if (Elapsed >= .12 && !Report->HasField(TEXT("death_screenshot")))
+        {
+            FScreenshotRequest::RequestScreenshot(Shot, false, false);
+            Report->SetStringField(TEXT("death_screenshot"), Shot);
+        }
+        if (Elapsed >= .25)
+        {
+            if (auto* Actor = DeathActor.Get())
+            {
+                auto* Fx = CastChecked<UNiagaraComponent>(Actor->GetRootComponent());
+                const FDeathParticleCounts Counts = ReadDeathParticles(*Fx);
+                if (Counts.Decals > 1)
+                { Step = TEXT("one death spawned multiple ground decals"); return End(false); }
+                if (Counts.Decals > DeathDecalCount)
+                {
+                    FirstDeathDecalAt = Elapsed;
+                    DeathDecalCount = Counts.Decals;
+                }
+                if (DeathDropCount == INDEX_NONE) { DeathDropCount = Counts.BloodDrops; }
+                if (DeathSmokeCount == INDEX_NONE) { DeathSmokeCount = Counts.Smoke; }
+                if (Counts.BloodDrops > DeathDropCount || Counts.Smoke > DeathSmokeCount)
+                { Step = TEXT("death emitter spawned a second burst"); return End(false); }
+            }
+        }
+        const FString DecalShot = FPaths::Combine(Output, TEXT("DeathDecal.png"));
+        if (FirstDeathDecalAt >= 0. && Elapsed >= FirstDeathDecalAt + .25
+            && !Report->HasField(TEXT("death_decal_screenshot")))
+        {
+            FScreenshotRequest::RequestScreenshot(DecalShot, false, false);
+            Report->SetStringField(TEXT("death_decal_screenshot"), DecalShot);
+        }
+        // Watch through the original burst loop boundaries and the longest source-particle lifetime.
+        if (Elapsed < 8.5 || !FPaths::FileExists(Shot) || (DeathDecalCount > 0 && !FPaths::FileExists(DecalShot))) { return true; }
+        Report->SetNumberField(TEXT("death_observed_seconds"), Elapsed);
+        Report->SetNumberField(TEXT("death_blood_drop_particles"), DeathDropCount);
+        Report->SetNumberField(TEXT("death_smoke_particles"), DeathSmokeCount);
+        Report->SetNumberField(TEXT("death_decal_particles"), DeathDecalCount);
+        Report->SetNumberField(TEXT("death_first_decal_seconds"), FirstDeathDecalAt);
+        if (DeathDecalCount <= 0)
+        { Step = TEXT("death particles did not spawn any decals"); return End(false); }
+        if (DeathDropCount <= 0 || DeathSmokeCount <= 0)
+        { Step = TEXT("initial death bursts were not detected"); return End(false); }
+        Step = TEXT("victim blood, no basic swing trail, crafted overload and one death burst verified");
+        return End(true);
     }
 
     bool Tick()
@@ -189,6 +313,12 @@ struct FPracticeHitVfxProbe
                 if (bPrepared) { Report->SetStringField(TEXT("attacker"), PC->OwnerState.ContenderId.ToString(EGuidFormats::Digits)); }
             }
             return true;
+        }
+
+        if (bOverloadDone)
+        {
+            if (!CheckDeath(*PC, *Mode)) { return false; }
+            if (bDeathSeen) { return true; }
         }
 
         const auto* Relay = PC->LocalView();
@@ -223,6 +353,22 @@ struct FPracticeHitVfxProbe
             return true;
         }
         TargetId = Target->ContenderId;
+        TargetFeet = Target->FeetCm;
+        if (bOverloadDone)
+        {
+            Step = TEXT("wait for the selected dummy to die from basic attacks");
+            if (Now >= NextOrder)
+            {
+                if (Mode->HasInfiniteDummyHealth())
+                {
+                    ELDGrowthReason Reason = ELDGrowthReason::None;
+                    PC->SubmitDevTest(ELDDevTestOp::SetDummyInfiniteHealth, 0, Reason);
+                }
+                else { PC->Navigation->AttackUnit(Target->Handle, Target->ObservationEpoch); }
+                NextOrder = Now + 1.;
+            }
+            return true;
+        }
         FLDContenderLifeRead Life;
         ALDCharacter* Body = nullptr;
         FString Error;
@@ -236,11 +382,21 @@ struct FPracticeHitVfxProbe
             Capture(*World, Centre);
             if (!bBasicDone)
             {
+                for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+                {
+                    if (It->GetWorld() != World || !It->IsRegistered() || !It->IsActive() || !It->GetAsset()) { continue; }
+                    const FString Asset = It->GetAsset()->GetName();
+                    if (Asset.StartsWith(TEXT("NS_LDSwing")) || Asset.StartsWith(TEXT("NS_LDTell")))
+                    { Step = TEXT("basic attack spawned an attacker trail or windup arc"); return End(false); }
+                }
+                Report->SetBoolField(TEXT("basic_trail_absent"), true);
                 bOwnerHit |= PC->CombatView.Cues.LastDealtAtMs > BaselineDealt && (PC->CombatView.Cues.LastDealtFlags & LDObservation::Critical) != 0;
                 bObserved |= Target->RecentHitAgePlusOneMs && Target->RecentHitId.IsValid() && (Target->HitFlags & LDObservation::Critical) != 0;
                 Report->SetBoolField(TEXT("basic_owner_critical"), bOwnerHit);
                 Report->SetBoolField(TEXT("basic_observer_critical"), bObserved);
-                if (bOwnerHit && bObserved && Frames[0])
+                const bool bBasicWound = (Target->HitFlags & LDObservation::BasicWound) != 0;
+                Report->SetBoolField(TEXT("basic_observer_wound"), bBasicWound);
+                if (bOwnerHit && bObserved && bBasicWound && Frames[0] && Frames[3])
                 {
                     FScreenshotRequest::RequestScreenshot(FPaths::Combine(Output, TEXT("BasicCritical.png")), false, false);
                     PC->StopCombatAndOrders();
@@ -256,6 +412,7 @@ struct FPracticeHitVfxProbe
                 Report->SetBoolField(TEXT("q_observer_overload"), bObserved);
                 if (bObserved && Frames[1] && Frames[2])
                 {
+                    if (Target->HitFlags & LDObservation::BasicWound) { Step = TEXT("crafted Q was marked as a basic wound"); return End(false); }
                     if (Frames[1] != Frames[2]) { Step = TEXT("overload components first observed on different frames"); return End(false); }
                     const FString Shot = FPaths::Combine(Output, TEXT("Overload.png"));
                     if (!Report->HasField(TEXT("overload_screenshot")))
@@ -265,7 +422,11 @@ struct FPracticeHitVfxProbe
                         PC->StopCombatAndOrders();
                     }
                     if (FPaths::FileExists(Shot) && FPaths::FileExists(FPaths::Combine(Output, TEXT("BasicCritical.png"))))
-                    { Step = TEXT("real basic critical and crafted overload verified"); return End(true); }
+                    {
+                        bOverloadDone = true;
+                        NextOrder = Now;
+                        return true;
+                    }
                     return true;
                 }
             }
@@ -312,6 +473,9 @@ struct FPracticeRoomProbe
     bool bScreenshotRequested = false;
     bool bMenuChecked = false, bFieldChecked = false, bPointsRequested = false, bReadyFile = false;
     bool bIsolationChecked = false, bResult = false;
+    bool bSawOwnBlood = false, bSawTargetBlood = false, bDeathPairScreenshotRequested = false;
+    int64 IncomingBefore = 0, OutgoingBefore = 0;
+    double FirstAttackAt = -1.;
 
     bool IsHost() const { return Role == TEXT("Host"); }
     bool IsCaster() const { return Role == TEXT("Client1"); }
@@ -349,6 +513,147 @@ struct FPracticeRoomProbe
             UE_LOG(LogLDTest, Error, TEXT("LD_PRACTICE_ROOM_PROBE role=%s failed: %s"), *Role, *Detail);
             FPlatformMisc::RequestExitWithStatus(false, 2);
             return false;
+        }
+        return true;
+    }
+    bool CheckConcurrentVfx(ALDPlayerController& PC, const FLDLobbyView& Lobby, double Now)
+    {
+        UWorld* World = PC.GetWorld();
+        TArray<FGuid> Humans;
+        for (const auto& Member : Lobby.Members)
+        {
+            if (Member.Kind == ELDContenderKind::Human) { Humans.Add(Member.ContenderId); }
+        }
+        Humans.Sort();
+        const int32 Local = Humans.IndexOfByKey(PC.OwnerState.ContenderId);
+        if (Humans.Num() != 3 || Local == INDEX_NONE) { return End(false, TEXT("Concurrent VFX requires three distinct owners.")); }
+        const FString Site = File(TEXT("VfxSite"));
+        if (IsHost() && !FPaths::FileExists(Site))
+        {
+            const FVector Centre = PC.GetPawn()->GetActorLocation() - FVector(0, 0, 90);
+            auto Note = MakeShared<FJsonObject>();
+            Note->SetStringField(TEXT("foot"), Centre.ToString());
+            if (!Save(Note, Site)) { return End(false, TEXT("Could not publish the combat staging point.")); }
+        }
+        if (!Exists(Role + TEXT("-VfxPositioned")))
+        {
+            FString Text;
+            TSharedPtr<FJsonObject> Note;
+            if (!FFileHelper::LoadFileToString(Text, *Site) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Note))
+            { return true; }
+            FVector Centre;
+            FString Foot;
+            if (!Note->TryGetStringField(TEXT("foot"), Foot) || !Centre.InitFromString(Foot))
+            { return End(false, TEXT("Invalid combat staging point.")); }
+            const FVector Offset[] = {{0, 0, 0}, {190, 0, 0}, {85, 165, 0}};
+            const FVector Destination = Centre + Offset[Local];
+            if (FVector::Dist2D(PC.GetPawn()->GetActorLocation(), Destination) > 60.)
+            {
+                if (PC.Navigation && PC.CanWorldCommand() && CanSend(Now)) { PC.Navigation->Navigate(Destination); }
+                return true;
+            }
+            PC.StopCombatAndOrders();
+            Mark(TEXT("VfxPositioned"));
+        }
+        if (!All(TEXT("VfxPositioned"))) { return true; }
+        if (!Exists(Role + TEXT("-MutualVfx")))
+        {
+            const auto* View = PC.LocalView();
+            if (!View || !PC.Navigation || !PC.CanWorldCommand()) { return true; }
+            const auto Read = View->ReadObservedFrame();
+            if (Read.Status != ELDObservedViewStatus::Current || !Read.Frame) { return true; }
+            const FGuid TargetId = Humans[(Local + 1) % Humans.Num()];
+            const auto* Target = Read.Frame->Units.FindByPredicate([&](const auto& U) { return U.ContenderId == TargetId; });
+            if (!Target) { return true; }
+            if (FirstAttackAt < 0.)
+            {
+                IncomingBefore = PC.CombatView.Cues.LastHitAtMs;
+                OutgoingBefore = PC.CombatView.Cues.LastDealtAtMs;
+                FirstAttackAt = Now;
+                Mark(TEXT("VfxArmed"));
+            }
+            if (!All(TEXT("VfxArmed"))) { return true; }
+            const bool bIncoming = PC.CombatView.Cues.LastHitAtMs > IncomingBefore
+                && (PC.CombatView.Cues.LastHitFlags & LDObservation::BasicWound);
+            const bool bOutgoing = PC.CombatView.Cues.LastDealtAtMs > OutgoingBefore;
+            for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+            {
+                if (It->GetWorld() != World || !It->IsActive() || !It->GetAsset() || It->GetAsset()->GetName() != TEXT("飞血1"))
+                { continue; }
+                const FVector At = It->GetComponentLocation();
+                const double OwnDistance = FVector::Dist2D(At, PC.GetPawn()->GetActorLocation());
+                const double TargetDistance = FVector::Dist2D(At, Target->FeetCm);
+                bSawOwnBlood |= OwnDistance < 80. && OwnDistance < TargetDistance;
+                bSawTargetBlood |= TargetDistance < 80. && TargetDistance < OwnDistance;
+            }
+            if (bIncoming && bOutgoing && bSawOwnBlood && bSawTargetBlood)
+            {
+                PC.StopCombatAndOrders();
+                Report->SetBoolField(TEXT("mutual_basic_blood"), true);
+                Mark(TEXT("MutualVfx"));
+                return true;
+            }
+            if (CanSend(Now)) { PC.Navigation->AttackUnit(Target->Handle, Target->ObservationEpoch); }
+            return true;
+        }
+        if (!All(TEXT("MutualVfx"))) { return true; }
+        if (IsHost() && !Exists(TEXT("Host-DeathPairSent")))
+        {
+            auto* GS = World->GetGameState<ALDGameState>();
+            auto* Body = Cast<ALDCharacter>(PC.GetPawn());
+            if (!GS || !Body) { return End(false, TEXT("No host body for the simultaneous presentation fixture.")); }
+            const FVector Foot = Body->GetActorLocation() - FVector(0, 0, Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+            // Two nearby deaths and two at identical coordinates, through the real RPC in one authority frame.
+            const FVector Close = Foot - FVector(145, 0, 0);
+            const FVector Same = Foot + FVector(145, 0, 0);
+            GS->MulticastPlayerDeathFx(Close - FVector(24, 0, 0), FVector::UpVector, FVector::ForwardVector);
+            GS->MulticastPlayerDeathFx(Close + FVector(24, 0, 0), FVector::UpVector, -FVector::ForwardVector);
+            GS->MulticastPlayerDeathFx(Same, FVector::UpVector, FVector::ForwardVector);
+            GS->MulticastPlayerDeathFx(Same, FVector::UpVector, FVector::ForwardVector);
+            Mark(TEXT("DeathPairSent"));
+        }
+        if (!Exists(TEXT("Host-DeathPairSent"))) { return true; }
+        if (!Exists(Role + TEXT("-ConcurrentVfx")))
+        {
+            TArray<FVector, TInlineAllocator<4>> Positions;
+            int32 Decals = 0;
+            for (TActorIterator<ALDPlayerDeathFx> It(World); It; ++It)
+            {
+                auto* Fx = Cast<UNiagaraComponent>(It->GetRootComponent());
+                if (!Fx || !Fx->IsActive() || !Fx->GetAsset() || Fx->GetAsset()->GetName() != TEXT("NS_Blood_Hit1")) { continue; }
+                Positions.Add(Fx->GetComponentLocation());
+                const int32 Particles = ReadDeathParticles(*Fx).Decals;
+                if (Particles > 1) { return End(false, TEXT("A single death spawned more than one decal.")); }
+                if (Particles == 1) { ++Decals; }
+            }
+            if (Positions.Num() > 4) { return End(false, TEXT("Death cues created more than four effects.")); }
+            if (Positions.Num() == 4 && Decals == 4)
+            {
+                Positions.Sort([](const FVector& A, const FVector& B) { return A.X < B.X; });
+                const double CloseDistance = FVector::Dist(Positions[0], Positions[1]);
+                const double SameDistance = FVector::Dist(Positions[2], Positions[3]);
+                if (!FMath::IsNearlyEqual(CloseDistance, 48., 2.) || SameDistance > 1.
+                    || FVector::Dist(Positions[1], Positions[2]) < 250.)
+                { return End(false, TEXT("Concurrent death effects did not preserve both pairs of world positions.")); }
+                Report->SetNumberField(TEXT("concurrent_death_fx"), Positions.Num());
+                Report->SetNumberField(TEXT("concurrent_death_decals"), Decals);
+                Report->SetNumberField(TEXT("close_death_separation_cm"), CloseDistance);
+                Report->SetNumberField(TEXT("same_death_separation_cm"), SameDistance);
+                if (IsHost())
+                {
+                    const FString Shot = FPaths::Combine(Output, TEXT("ConcurrentDeathDecals.png"));
+                    if (!FPaths::FileExists(Shot))
+                    {
+                        if (!bDeathPairScreenshotRequested)
+                        {
+                            FScreenshotRequest::RequestScreenshot(Shot, false, false);
+                            bDeathPairScreenshotRequested = true;
+                        }
+                        return true;
+                    }
+                }
+                Mark(TEXT("ConcurrentVfx"));
+            }
         }
         return true;
     }
@@ -543,7 +848,13 @@ struct FPracticeRoomProbe
             Mark(TEXT("Isolated")); bIsolationChecked = bFieldChecked = true;
         }
         if (bFieldChecked) { Mark(TEXT("FieldChecked")); }
-        if (IsHost() && All(TEXT("FieldChecked")) && CanSend(Now)) { PC->ReturnFromPractice(); }
+        if (!All(TEXT("FieldChecked"))) { return true; }
+        if (FParse::Param(FCommandLine::Get(), TEXT("LDPracticeConcurrentVfx")))
+        {
+            if (!CheckConcurrentVfx(*PC, Lobby, Now)) { return false; }
+            if (!All(TEXT("ConcurrentVfx"))) { return true; }
+        }
+        if (IsHost() && CanSend(Now)) { PC->ReturnFromPractice(); }
         return true;
     }
 };

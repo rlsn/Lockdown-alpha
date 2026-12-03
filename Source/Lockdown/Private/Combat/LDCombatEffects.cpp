@@ -518,6 +518,10 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             Body->Cues.LastHitFlags=LDCombatCues::ClassifyImpact(bCritical,ShieldBeforeP2,Damage);
             if (bShieldBroken) { Body->Cues.LastHitFlags|=LDObservation::ShieldBroken; }
             if (Hit.bThreaded) { Body->Cues.LastHitFlags|=LDObservation::Threaded; }
+            if (Body->Victim.Kind==ELDVictimKind::Contender && Hit.Source.Kind==ELDCombatSourceKind::Basic
+                && Hit.HitClass==ELDCombatHitClass::BasicPrimary && Damage.HPLostP2>0
+                && LDCombatCues::ConfirmsDealt(Hit,Damage.DamageP2) && !Hit.bAddedDamage && !Hit.bDerived)
+            { Body->Cues.LastHitFlags|=LDObservation::BasicWound; }
         }
         MarkViewChanged(Body->Victim.EntityId);
         if (Source && LDCombatCues::ConfirmsDealt(Hit,Damage.DamageP2))
