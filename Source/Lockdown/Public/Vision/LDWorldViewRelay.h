@@ -344,6 +344,8 @@ private:
     float LaidYaw=0.f;
     float TapePitch=0.f;
     UPROPERTY() TArray<TObjectPtr<class UNiagaraComponent>> ElementLoops;
+    // The relay's last decoration verdict (ShowDecor), applied to loops laid after it.
+    bool bDecorShown=true;
     // The local body this wall or bag appeared on: it walks out through it, then collides again.
     TWeakObjectPtr<class ACharacter> Ghost;
     bool bCollides=false;

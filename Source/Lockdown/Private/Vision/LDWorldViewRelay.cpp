@@ -1178,6 +1178,8 @@ void ALDObservedProjectileProxy::LayElements(const TArray<FVector>& Feet, double
         const uint8 Element=Held[Index%Held.Num()];
         ElementLoops[Index]=Impacts->ShowLoop(*RootComponent,ElementLoops[Index],LDProjectileProxyDetail::ElementStateSystem(Element),
             Feet[Index],Feet[Index]+FVector(0,0,TopCm),LDSliceVfx::ElementInk(Element),WidthCm,Strength,1.e4f,bShownOwn);
+        // A loop laid while the relay's budget holds the decoration back stays hidden until ShowDecor lets it in.
+        if (IsValid(ElementLoops[Index]) && ElementLoops[Index]->IsVisible()!=bDecorShown) { ElementLoops[Index]->SetVisibility(bDecorShown); }
     }
 }
 
@@ -1379,12 +1381,19 @@ bool ALDObservedProjectileProxy::HasDecor(uint8& OutLook, bool& bOutFlight) cons
     OutLook = uint8(ShownLook);
     bOutFlight = IsObservedFlight(ShownLook);
     FLinearColor Ink;
-    return IsValid(Particles) && (bOutFlight || LDSliceVfx::EffectSystemOf(uint8(ShownLook), Ink) != LDSliceVfx::ESystem::Count);
+    // A wall's or tape's element loops are its interior decoration too.
+    return (IsValid(Particles) && (bOutFlight || LDSliceVfx::EffectSystemOf(uint8(ShownLook), Ink) != LDSliceVfx::ESystem::Count))
+        || !ElementLoops.IsEmpty();
 }
 
 void ALDObservedProjectileProxy::ShowDecor(bool bShow)
 {
+    bDecorShown = bShow;
     if (IsValid(Particles) && Particles->IsVisible() != bShow) { Particles->SetVisibility(bShow); }
+    for (UNiagaraComponent* Loop : ElementLoops)
+    {
+        if (IsValid(Loop) && Loop->IsVisible() != bShow) { Loop->SetVisibility(bShow); }
+    }
 }
 
 void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
@@ -1517,6 +1526,7 @@ void ALDObservedProjectileProxy::Park()
     ReleaseGhost();
     for (UNiagaraComponent* Loop : ElementLoops) { if (IsValid(Loop)) { Loop->DestroyComponent(); } }
     ElementLoops.Reset();
+    bDecorShown=true;
     LaidAt=FVector(TNumericLimits<double>::Max());
     Shape->ClearInstances();
     Trail->Restart(false);
