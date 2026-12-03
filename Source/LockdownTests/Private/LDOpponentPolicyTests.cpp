@@ -4279,9 +4279,11 @@ bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
     Pick.Option = Combo->Id;
     Pick.CardTarget = ComboTarget.Kind;
     Pick.TargetId = ComboTarget.Active.ToString();
+    FName SentSkill;
     bGood &= TestTrue(TEXT("The pick of a combo_cast card carries its body place and named skill: ") + Error,
         LDOpponentRequests::BuildCommand(Pick, Progression, C, 14, Command, Error) && Command.Kind == ELDBuildCommandKind::PickCard
-        && Command.CardTarget == ELDCardTargetKind::Body);
+        && Command.CardTarget == ELDCardTargetKind::Body && Command.bInstallIfPossible
+        && Command.TargetDefinition.Decode(SentSkill) && SentSkill == FName(*QUnit));
     Pick.TargetId.Reset();
     bGood &= TestFalse(TEXT("without the skill it names it is refused"), LDOpponentRequests::BuildCommand(Pick, Progression, C, 15, Command, Error));
     return bGood;
@@ -4442,8 +4444,9 @@ bool FLDDemoOpponentScoreMemoTest::RunTest(const FString& Parameters)
 }
 
 // The seven adapters' decision clocks: each first scheduled decision falls its roster slot's share of an interval after the
-// start, so no authority step carries two scheduled decisions, every scheduled interval stays the approved one (a 60 Hz step
-// rounds it up by less than a step), and a life change shared by all (an urge) adds one decision each without moving a phase.
+// start, so no authority step carries two scheduled decisions and every scheduled interval is the approved one to within a
+// 60 Hz step. The opening's joins add no decision; a later life change shared by all (an urge) adds one each without moving a
+// phase; a slow step that passes several due times decides once and the clocks return to their own phases.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentDecisionStaggerTest, "Lockdown.Rules.DemoOpponentPolicy.DecisionStagger",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -4455,16 +4458,23 @@ bool FLDDemoOpponentDecisionStaggerTest::RunTest(const FString& Parameters)
     const int64 Interval = Catalog->Get().Parameters.AI.DecisionIntervalMs;
     constexpr int32 Slots = 7;
     constexpr int64 StartMs = 1000;
-    const auto TickMs = [](int32 Tick) { return StartMs + int64(Tick) * 1000 / 60; };
-    constexpr int32 UrgeTick = 250;
+    constexpr int32 UrgeTick = 250, SlowTick = 500;
+    // The slow step lands past every clock's next due time.
+    const int64 SlowMs = Interval * 2 + 50;
+    const auto TickMs = [&](int32 Tick) { return StartMs + int64(Tick) * 1000 / 60 + (Tick >= SlowTick ? SlowMs : 0); };
     TArray<FLDOpponentDecisionClock> Clocks;
     Clocks.SetNum(Slots);
-    for (int32 Slot = 0; Slot < Slots; ++Slot) { Clocks[Slot].Start(StartMs, Slot, Slots, Interval); }
+    for (int32 Slot = 0; Slot < Slots; ++Slot)
+    {
+        Clocks[Slot].Start(StartMs, Slot, Slots, Interval);
+        // The opening's Joined notice reaches every adapter before its first step.
+        Clocks[Slot].Urge();
+    }
     TArray<int64> LastScheduled;
     LastScheduled.Init(-1, Slots);
     bool bGood = TestTrue(TEXT("Each slot starts its own share of an interval later"),
         Clocks[0].NextAtMs() == StartMs && Clocks[Slots - 1].NextAtMs() == StartMs + Interval * (Slots - 1) / Slots);
-    int32 MostOnOneTick = 0, Urged = 0, Scheduled = 0;
+    int32 MostOnOneTick = 0, Urged = 0, Scheduled = 0, OnSlowTick = 0;
     int64 ShortestGap = MAX_int64, LongestGap = 0;
     for (int32 Tick = 0; Tick <= 900; ++Tick)
     {
@@ -4484,22 +4494,26 @@ bool FLDDemoOpponentDecisionStaggerTest::RunTest(const FString& Parameters)
             const bool bDue = Now >= Clocks[Slot].NextAtMs();
             if (!Clocks[Slot].Take(Now)) { continue; }
             if (!bDue) { ++Urged; continue; }
+            bGood &= TestTrue(TEXT("A taken clock is next due after now"), Clocks[Slot].NextAtMs() > Now);
             ++OnTick;
             ++Scheduled;
-            if (LastScheduled[Slot] >= 0)
+            if (LastScheduled[Slot] >= 0 && Tick != SlowTick)
             {
                 ShortestGap = FMath::Min(ShortestGap, Now - LastScheduled[Slot]);
                 LongestGap = FMath::Max(LongestGap, Now - LastScheduled[Slot]);
             }
-            LastScheduled[Slot] = Now;
+            // The first decision after the slow step comes back to its phase, sooner than an interval.
+            LastScheduled[Slot] = Tick == SlowTick ? -1 : Now;
         }
+        if (Tick == SlowTick) { OnSlowTick = OnTick; continue; }
         MostOnOneTick = FMath::Max(MostOnOneTick, OnTick);
     }
     bGood &= TestTrue(FString::Printf(TEXT("Every adapter decided on its schedule (%d)"), Scheduled), Scheduled > Slots * 50);
-    bGood &= TestEqual(TEXT("No authority step carries two scheduled decisions"), MostOnOneTick, 1);
-    bGood &= TestTrue(FString::Printf(TEXT("Every scheduled interval is the approved one rounded to a step (%lld-%lld ms)"), ShortestGap, LongestGap),
-        ShortestGap >= Interval && LongestGap < Interval + 17);
-    bGood &= TestEqual(TEXT("The shared life change adds one decision to every adapter"), Urged, Slots);
+    bGood &= TestEqual(TEXT("The slow step decides once for every clock it passed"), OnSlowTick, Slots);
+    bGood &= TestEqual(TEXT("Before and after the slow step no authority step carries two scheduled decisions"), MostOnOneTick, 1);
+    bGood &= TestTrue(FString::Printf(TEXT("Every scheduled interval is the approved one to within a step (%lld-%lld ms)"), ShortestGap, LongestGap),
+        ShortestGap > Interval - 17 && LongestGap < Interval + 17);
+    bGood &= TestEqual(TEXT("Only the later shared life change adds a decision, one to every adapter"), Urged, Slots);
     return bGood;
 }
 

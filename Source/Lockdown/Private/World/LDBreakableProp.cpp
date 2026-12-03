@@ -184,10 +184,20 @@ bool ALDBreakableProp::StopsShots() const
 
 void ALDBreakableProp::ConfigureCollision()
 {
+    const auto BlocksSight = [this]()
+    {
+        return Solid->GetCollisionEnabled() != ECollisionEnabled::NoCollision
+            && Solid->GetCollisionResponseToChannel(ECC_GameTraceChannel2) == ECR_Block;
+    };
+    const bool bBlockedSight = BlocksSight();
     const bool bSolid = StopsShots() && !IsBroken();
     Solid->SetCollisionEnabled(bSolid ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
     Solid->SetCollisionResponseToChannel(ECC_GameTraceChannel2,
         bSolid && bBlocksSight && !LDSceneTags::NoViewBlock(*Solid) ? ECR_Block : ECR_Ignore);
+    if (BlocksSight() != bBlockedSight)
+    {
+        if (auto* Set = GetWorld() ? GetWorld()->GetSubsystem<ULDBreakablePropSet>() : nullptr) { Set->NoteSightChange(); }
+    }
 }
 
 void ALDBreakableProp::OnRep_State()

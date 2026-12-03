@@ -14,12 +14,15 @@
 #include "Region/LDMapRegistry.h"
 #include "Region/LDMapGeometry.h"
 #include "World/LDCampDirector.h"
+#include "World/LDBreakableProp.h"
 #include "World/LDFieldEcology.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "Engine/Brush.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Core/LDTrace.h"
@@ -955,7 +958,7 @@ void FLDSightGeometry::AddDisk(const FVector& CentreCm, double DiskRadiusCm, TAr
 }
 
 bool FLDObserverCoverage::Sample(const FLDSightGeometry& Sight, const FVector& Foot, double NowSeconds, bool bPublish, bool bHasRelay, TArray<uint8>& OutBits,
-    int32* MoveBudget, double DeadlineSeconds)
+    int32* MoveBudget, bool bSliced)
 {
     if (!bPublish || !bHasRelay)
     {
@@ -964,30 +967,41 @@ bool FLDObserverCoverage::Sample(const FLDSightGeometry& Sight, const FVector& F
     }
     // A scan of a world that is no longer current never completes.
     if (bScanning && PendingWorld != Sight.Revision()) { bScanning = false; }
-    const bool bFresh = Bits.Num() != LDObservation::CoverageBytes || World != Sight.Revision();
-    bool bRecompute = !bScanning && (bFresh || (SourceFeet != Foot && NowSeconds >= NextMoveRefreshAt));
-    if (bRecompute && !bFresh && MoveBudget)
+    if (Bits.Num() != LDObservation::CoverageBytes || World != Sight.Revision())
+    {
+        // No bits of this life and world to keep while a scan runs: a fresh one scans to the end now.
+        if (Begin(Sight, Foot, NowSeconds)) { Advance(Sight, NowSeconds, 0.); }
+        OutBits = Bits;
+        return true;
+    }
+    bool bRecompute = !bScanning && SourceFeet != Foot && NowSeconds >= NextMoveRefreshAt;
+    if (bRecompute && MoveBudget)
     {
         if (*MoveBudget <= 0) { bRecompute = false; }
         else { --*MoveBudget; }
     }
-    if (bRecompute)
-    {
-        bScanning = true;
-        PendingFeet = Foot;
-        PendingWorld = Sight.Revision();
-        if (!Sight.BeginCoverage(Foot, Pending)) { Complete(Sight, NowSeconds); }
-    }
-    const bool bCompleted = bScanning && Advance(Sight, NowSeconds, DeadlineSeconds);
-    if (Bits.Num() == LDObservation::CoverageBytes && World == Sight.Revision()) { OutBits = Bits; }
-    else { OutBits.Init(0, LDObservation::CoverageBytes); }
-    return bCompleted || (bRecompute && !bScanning);
+    const bool bCompleted = bRecompute && (!Begin(Sight, Foot, NowSeconds) || (!bSliced && Advance(Sight, NowSeconds, 0.)));
+    OutBits = Bits;
+    return bCompleted;
+}
+
+bool FLDObserverCoverage::Begin(const FLDSightGeometry& Sight, const FVector& Foot, double NowSeconds)
+{
+    bScanning = true;
+    PendingFeet = Foot;
+    PendingWorld = Sight.Revision();
+    PendingBlockers = Sight.BlockerSerial();
+    if (Sight.BeginCoverage(Foot, Pending)) { return true; }
+    Complete(Sight, NowSeconds);
+    return false;
 }
 
 bool FLDObserverCoverage::Advance(const FLDSightGeometry& Sight, double NowSeconds, double DeadlineSeconds)
 {
     if (!bScanning) { return false; }
     if (PendingWorld != Sight.Revision()) { bScanning = false; return false; }
+    // A prop that broke or came back mid-scan: the columns already scanned saw the old blockers, so it starts over.
+    if (PendingBlockers != Sight.BlockerSerial() && !Begin(Sight, PendingFeet, NowSeconds)) { return true; }
     if (!Sight.ContinueCoverage(Pending, DeadlineSeconds)) { return false; }
     Complete(Sight, NowSeconds);
     return true;
@@ -1483,6 +1497,7 @@ bool ALDVisionDirector::BeginMatch(const FLDMatchContext& InMatch, FString& Erro
         Error = TEXT("Observation requires the registered Demo world geometry.");
         return false;
     }
+    bMeasureCoverageWire = FParse::Param(FCommandLine::Get(), TEXT("LDCoverageWire"));
     TSharedPtr<const FLDDemoContentSnapshot> Loaded;
     if (!LDDemoEntry::LoadRuntimeContent(Loaded, Error) || !Loaded)
     {
@@ -1875,7 +1890,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
         {
             TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionObserverCoverage);
             Observer.Coverage.Sample(Sight, Foot, View.SampledAtServerSec, bPublish, Relay != nullptr, View.Footprint.CurrentBits,
-                &CoverageMoveBudget, CoverageScanDeadline);
+                &CoverageMoveBudget, true);
         }
         View.Units = MoveTemp(Units);
         View.Projectiles = MoveTemp(Projectiles);
@@ -1986,7 +2001,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
     if (bPublish && Relay)
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionObserverSend);
-        NoteCoverageWire(Observer);
+        if (bMeasureCoverageWire) { NoteCoverageWire(Observer); }
         Relay->ClientFullView(Observer.Latest);
     }
     return true;
@@ -1997,16 +2012,9 @@ void ALDVisionDirector::NoteCoverageWire(FObserver& Observer)
     const TArray<uint8>& Bits = Observer.Latest.Footprint.CurrentBits;
     if (Bits.Num() != LDObservation::CoverageBytes) { return; }
     const int32 Full = LDObservation::CoverageWireBytes(Bits);
-    int32 Delta = Full;
-    bool bUnchanged = false;
-    if (Observer.LastSentBits.Num() == Bits.Num())
-    {
-        TArray<uint8> Change;
-        Change.SetNumUninitialized(Bits.Num());
-        for (int32 Index = 0; Index < Bits.Num(); ++Index) { Change[Index] = Bits[Index] ^ Observer.LastSentBits[Index]; }
-        bUnchanged = !Change.ContainsByPredicate([](uint8 Byte) { return Byte != 0; });
-        Delta = LDObservation::CoverageWireBytes(Change);
-    }
+    const bool bPrior = Observer.LastSentBits.Num() == Bits.Num();
+    const int32 Delta = bPrior ? LDObservation::CoverageWireBytes(Bits, Observer.LastSentBits) : Full;
+    const bool bUnchanged = bPrior && Bits == Observer.LastSentBits;
     Observer.LastSentBits = Bits;
     ++Observer.CoverageSends;
     Observer.CoverageUnchanged += bUnchanged ? 1 : 0;
@@ -2039,15 +2047,19 @@ bool ALDVisionDirector::PublishAuthority(const FLDMatchContext& InMatch, FString
         return false;
     }
     const int64 NowMs = Core->GetAuthorityNowMs();
-    // Coverage scans run under a per-frame time budget: an unfinished one continues every frame, not only at samples.
+    if (const auto* Props = GetWorld()->GetSubsystem<ULDBreakablePropSet>()) { Sight.SetBlockerSerial(Props->SightSerial()); }
+    // Movement rescans run under a per-frame time budget shared in turn: a slice starts only while the budget lasts, from
+    // the observer after the last one served, so the overrun is one slice whatever the number of observers.
     const double ScanDeadline = FPlatformTime::Seconds() + CoverageScanBudgetSeconds;
-    for (FObserver& Observer : Observers)
+    for (int32 Step = 0; Step < Observers.Num(); ++Step)
     {
-        if (Observer.Coverage.IsScanning())
-        {
-            TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionCoverageAdvance);
-            Observer.Coverage.Advance(Sight, Core->GetAuthorityNowSeconds(), ScanDeadline);
-        }
+        const int32 Index = (CoverageScanCursor + Step) % Observers.Num();
+        FObserver& Observer = Observers[Index];
+        if (!Observer.Coverage.IsScanning()) { continue; }
+        if (FPlatformTime::Seconds() >= ScanDeadline) { break; }
+        CoverageScanCursor = Index + 1;
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionCoverageAdvance);
+        Observer.Coverage.Advance(Sight, Core->GetAuthorityNowSeconds(), ScanDeadline);
     }
     // A rest leaves the field idle: its columns are sampled ahead of the next field segment, a little each frame.
     if (Core->IsRestPhase(ActiveMatch) && !Sight.CoveragePrefilled())
@@ -2078,7 +2090,6 @@ bool ALDVisionDirector::PublishAuthority(const FLDMatchContext& InMatch, FString
         return false;
     }
     CoverageMoveBudget = FLDObserverCoverage::MovingRescansPerSample;
-    CoverageScanDeadline = ScanDeadline;
     for (FObserver& Observer : Observers)
     {
         if (!SampleObserver(Observer, Targets, Flights, Grounds, bPublish, Error)) { return false; }

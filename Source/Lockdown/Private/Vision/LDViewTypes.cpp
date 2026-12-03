@@ -23,11 +23,21 @@ void CoverageRuns(TConstArrayView<uint8> Bits, TArray<uint8>& Runs)
 }
 }
 
-int32 LDObservation::CoverageWireBytes(TConstArrayView<uint8> Bits)
+int32 LDObservation::CoverageWireBytes(TConstArrayView<uint8> Bits, TConstArrayView<uint8> Prior)
 {
-    TArray<uint8> Runs;
-    Detail::CoverageRuns(Bits, Runs);
-    return FMath::Min(Runs.Num(), Bits.Num());
+    // The run count Detail::CoverageRuns would emit (two bytes a run), over the bytes or their change against Prior.
+    const bool bChange = Prior.Num() == Bits.Num();
+    const auto At = [&](int32 Index) { return uint8(Bits[Index] ^ (bChange ? Prior[Index] : 0)); };
+    int32 Runs = 0;
+    for (int32 Start = 0; Start < Bits.Num();)
+    {
+        int32 End = Start + 1;
+        const uint8 Value = At(Start);
+        while (End < Bits.Num() && End - Start < 256 && At(End) == Value) { ++End; }
+        ++Runs;
+        Start = End;
+    }
+    return FMath::Min(Runs * 2, Bits.Num());
 }
 
 namespace

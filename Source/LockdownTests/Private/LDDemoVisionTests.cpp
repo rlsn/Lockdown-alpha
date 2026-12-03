@@ -1142,20 +1142,39 @@ bool FLDDemoVisionCoveragePublicationTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Publication and AI-frame coverage selection never changes the unit fields"),
         Wire(View, Read) && Read.Units.Num() == 2 && Read.Units[0].Handle == View.Units[0].Handle
         && Read.Units[1].Handle == View.Units[1].Handle && Read.Footprint.CurrentBits == Actual);
-    // A scan out of time keeps the previous bits (none yet: a dark frame) and completes over later frames, bit for bit.
+    // Slicing: a fresh scan has no bits to keep and completes at once; a movement rescan only starts at its sample and keeps
+    // the previous bits while Advance runs it a slice at a time, completing bit for bit.
     FLDObserverCoverage Sliced;
     const double Spent = FPlatformTime::Seconds() - 1.;
-    TestFalse(TEXT("A first scan out of time publishes nothing yet"), Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, Spent));
-    TestTrue(TEXT("and its frame stays dark and codec-valid"), Sliced.IsScanning() && DarkValidFrame());
-    int32 Frames = 1;
+    TestTrue(TEXT("A sliced first sample still completes at once"),
+        Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true) && !Sliced.IsScanning());
+    Sight.Coverage(East, Expected);
+    TestTrue(TEXT("and publishes its coverage, never a dark frame"), Actual == Expected);
+    const TArray<uint8> EastBits = Expected;
+    Now += Hold;
+    TestFalse(TEXT("A sliced movement rescan only starts at its sample"), Sliced.Sample(Sight, West, Now, true, true, Actual, nullptr, true));
+    TestTrue(TEXT("and keeps the previous bits while it scans"), Sliced.IsScanning() && Actual == EastBits);
+    int32 Frames = 0;
     while (Sliced.IsScanning() && Frames < 100000) { Sliced.Advance(Sight, Now, Spent); ++Frames; }
     TestTrue(FString::Printf(TEXT("It completes over later frames (%d)"), Frames), !Sliced.IsScanning() && Frames > 2);
-    Sight.Coverage(East, Expected);
-    TestFalse(TEXT("The completed coverage is then published as is"), Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, Spent));
+    Sight.Coverage(West, Expected);
+    TestFalse(TEXT("The completed coverage is then published as is"), Sliced.Sample(Sight, West, Now, true, true, Actual, nullptr, true));
     TestTrue(TEXT("and matches an unsliced scan"), Actual == Expected);
-    TestFalse(TEXT("A move rescan out of time keeps the previous bits"),
-        Sliced.Sample(Sight, West, Now + Hold, true, true, Actual, nullptr, Spent));
-    TestTrue(TEXT("unchanged while it scans"), Sliced.IsScanning() && Actual == Expected);
+    // A prop that breaks (or comes back) between slices starts the scan over: what remains is a whole scan's slices.
+    Now += Hold;
+    Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true);
+    for (int32 Slice = 0; Slice < 3; ++Slice) { Sliced.Advance(Sight, Now, Spent); }
+    Sight.SetBlockerSerial(Sight.BlockerSerial() + 1);
+    int32 After = 0;
+    while (Sliced.IsScanning() && After < 100000) { Sliced.Advance(Sight, Now, Spent); ++After; }
+    FLDObserverCoverage Reference;
+    Reference.Sample(Sight, West, Now, true, true, Actual, nullptr, true);
+    Reference.Sample(Sight, East, Now + Hold, true, true, Actual, nullptr, true);
+    int32 WholeScan = 0;
+    while (Reference.IsScanning() && WholeScan < 100000) { Reference.Advance(Sight, Now, Spent); ++WholeScan; }
+    TestEqual(TEXT("A sight-blocker change mid-scan starts it over"), After, WholeScan);
+    Sliced.Sample(Sight, East, Now, true, true, Actual, nullptr, true);
+    TestTrue(TEXT("and it completes as an unsliced scan would"), Actual == EastBits);
     return true;
 }
 

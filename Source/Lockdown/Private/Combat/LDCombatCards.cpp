@@ -105,8 +105,9 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
 {
     Out.Reset();
     Error.Reset();
-    if (Projection.InstalledCards.IsEmpty() || !Projection.MayCarryCardOp(uint16(Op))) { return true; }
+    if (Projection.InstalledCards.IsEmpty()) { return true; }
     if (!Content) { Error=TEXT("Card effects require the approved Demo content."); return false; }
+    if (!Projection.MayCarryCardOp(uint16(Op))) { return true; }
     const FLDDemoContentParameters& Parameters=Content->Get().Parameters;
     for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
     {

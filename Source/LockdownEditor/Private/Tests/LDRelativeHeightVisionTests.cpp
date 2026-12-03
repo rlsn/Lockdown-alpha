@@ -454,6 +454,20 @@ bool FLDLazyCoverageParity::RunTest(const FString& Parameters)
         && Lazy.Build(Geometry,{TEXT("lazy_sight"),1,1},{1400,1},Range,Error,World,&Terrain,true));
     bGood = bGood && Compare(TEXT("Bridge scene"), Eager, Lazy, {FVector(900,0,300), FVector(900,0,0), FVector(0,0,0),
         FVector(-700,300,0), FVector(1500,-400,0)});
+    // On and under the deck share their columns: each also starts from an empty cache of its own.
+    for (const FVector& Foot : {FVector(900,0,300), FVector(900,0,0)})
+    {
+        FLDSightGeometry Cold;
+        bGood = bGood && TestTrue(TEXT("A cold bridge sight binds: ") + Error,
+            Cold.Build(Geometry,{TEXT("lazy_sight"),1,1},{1400,1},Range,Error,World,&Terrain,true));
+        TArray<uint8> ColdBits, EagerBits;
+        Cold.Coverage(Foot, ColdBits);
+        Eager.Coverage(Foot, EagerBits);
+        int32 Cells = 0;
+        for (const uint8 Byte : ColdBits) { Cells += FPlatformMath::CountBits(Byte); }
+        bGood &= TestTrue(FString::Printf(TEXT("A cold first scan from %s covers ground (%d cells) bit for bit"), *Foot.ToString(), Cells),
+            Cells > 0 && ColdBits == EagerBits);
+    }
     // A rest's prefill samples the same columns a scan would.
     FLDSightGeometry Prefilled;
     bGood = bGood && TestTrue(TEXT("The prefilled bridge scene binds: ") + Error,

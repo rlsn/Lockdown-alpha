@@ -136,6 +136,7 @@ void FLDOpponentDecisionClock::Start(int64 NowMs, int32 Slot, int32 SlotCount, i
     const int64 Phase = SlotCount > 0 ? IntervalMs * FMath::Clamp(Slot, 0, SlotCount - 1) / SlotCount : 0;
     NextScheduledMs = NowMs + Phase;
     bUrged = false;
+    bFirstTaken = false;
 }
 
 bool FLDOpponentDecisionClock::Take(int64 NowMs)
@@ -143,7 +144,12 @@ bool FLDOpponentDecisionClock::Take(int64 NowMs)
     const bool bScheduled = NowMs >= NextScheduledMs;
     if (!bScheduled && !bUrged) { return false; }
     bUrged = false;
-    if (bScheduled) { NextScheduledMs = NowMs + IntervalMs; }
+    if (bScheduled)
+    {
+        bFirstTaken = true;
+        // The next due time keeps this clock's phase, even after a slow step passed several of them (one decision now).
+        NextScheduledMs += IntervalMs * ((NowMs - NextScheduledMs) / IntervalMs + 1);
+    }
     return true;
 }
 

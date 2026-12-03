@@ -106,7 +106,11 @@ public:
     void Add(ALDBreakableProp& Prop) { Props.AddUnique(&Prop); }
     void Remove(ALDBreakableProp& Prop) { Props.Remove(&Prop); }
     const TArray<TWeakObjectPtr<ALDBreakableProp>>& Get() const { return Props; }
+    // Counts the times a prop started or stopped blocking sight (broken, restored), so a sight scan in progress can tell.
+    void NoteSightChange() { ++SightChanges; }
+    uint32 SightSerial() const { return SightChanges; }
 private:
     TArray<TWeakObjectPtr<ALDBreakableProp>> Props;
+    uint32 SightChanges = 0;
     TSharedPtr<struct FStreamableHandle> EffectLoad;
 };

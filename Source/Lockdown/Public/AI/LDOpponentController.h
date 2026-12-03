@@ -66,7 +66,9 @@ struct FLDOpponentRequestTally
 struct LOCKDOWN_API FLDOpponentDecisionClock
 {
     void Start(int64 NowMs, int32 Slot, int32 SlotCount, int64 InIntervalMs);
-    void Urge() { bUrged = true; }
+    // A life change decides at once. Before the first scheduled decision there is nothing to hurry: that decision reads the
+    // newest life, and the opening's joins would otherwise put every adapter on the first step.
+    void Urge() { bUrged = bFirstTaken; }
     // True when a decision is due at NowMs; it then counts as taken.
     bool Take(int64 NowMs);
     int64 NextAtMs() const { return NextScheduledMs; }
@@ -74,6 +76,7 @@ private:
     int64 NextScheduledMs = 0;
     int64 IntervalMs = 0;
     bool bUrged = false;
+    bool bFirstTaken = false;
 };
 
 // Server-only opponent adapter (docs/systems/OPPONENT_AI.md §3). It has no local player, connection, input or
