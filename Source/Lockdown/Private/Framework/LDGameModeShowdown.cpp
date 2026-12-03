@@ -58,11 +58,14 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
     Rush.DeliverMs = Settings.DeliverMs;
     Rush.DropKeepMs = Settings.DropKeepMs;
     Rush.PickupRadiusCm = Settings.PickupRadiusCm;
+    const FLDProtoSettings& Proto = LDProto::Settings();
+    Rush.bContestPauses = Proto.bDeliveryContest;
     const FLDDemoContentParameters& ContentParams = DemoContent->Get().Parameters;
     CaptureCircle = Circles[0];
     ++CaptureCircleSerial;
     CaptureReducer.SetShowdownRatchets(ContentParams.ShowdownSprayRatchetMs, ContentParams.ShowdownGuardRatchetMs);
     if (!TurfRush.Begin(Rush, Gates, Error)) { return false; }
+    CaptureReducer.SetMintPrototype(Proto.bMintReset, Proto.TurfDormantMs);
     ExtraTurfs.Reset();
     for (int32 Index = 1; Index < Circles.Num(); ++Index)
     {

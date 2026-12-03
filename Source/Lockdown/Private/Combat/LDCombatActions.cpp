@@ -1901,7 +1901,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         Body.RecentCasts.Emplace(Source.DefinitionId,Now);
         // card_martial_scholar: casting a skill consumes any pending scholar skill bonus.
         Body.ScholarSkillUntilMs=0;
-        // card_spellblade_echo: casting a learned skill arms Spellblade charges and snapshots the skill's own element, else that of an element card on it.
+        // The release's element (ReleaseElement, independent of card order): element-card skills feed card_ice_trail and
+        // spellblade_echo.
+        const ELDCombatElement Elem=LDCombatSourceRules::ReleaseElement(*ValuesDef);
+        // card_ice_trail: the dash trail follows the most recent element a skill of this body used.
+        if (Elem!=ELDCombatElement::None) { Body.TrailElement=Elem; }
+        // card_spellblade_echo: casting a learned skill arms Spellblade charges with this release's element.
         TArray<FLDPassiveEffectRef> Echoes;
         if (!CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::SpellbladeEcho,Echoes,Error)) { return false; }
         if (!Echoes.IsEmpty())
@@ -1909,25 +1914,6 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             Body.SpellbladeCharges=Echoes[0].Effect.Count;
             if (!LDMatchLifecycle::AddDurationMs(Now,Echoes[0].Effect.DurationMs,Body.SpellbladeUntilMs,Error)) { return false; }
             Body.SpellbladeHost=Source;
-            ELDCombatElement Elem=ELDCombatElement::None;
-            if (Ability)
-            {
-                switch (Ability->Element)
-                {
-                case ELDDemoSkillElement::Fire: Elem=ELDCombatElement::Fire; break;
-                case ELDDemoSkillElement::Water: Elem=ELDCombatElement::Water; break;
-                case ELDDemoSkillElement::Shock: Elem=ELDCombatElement::Shock; break;
-                case ELDDemoSkillElement::Chill: Elem=ELDCombatElement::Chill; break;
-                case ELDDemoSkillElement::Rot: Elem=ELDCombatElement::Rot; break;
-                default: break;
-                }
-            }
-            if (Elem==ELDCombatElement::None)
-            {
-                TArray<FLDPassiveEffectRef> Elements;
-                if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillElement,Source,Elements,Error)) { return false; }
-                if (!Elements.IsEmpty()) { Elem=LDCombatElements::FromDemo(Elements[0].Effect.Element); }
-            }
             Body.SpellbladeElement=Elem;
         }
     }
@@ -1950,7 +1936,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     LedgerEffectReleased(Body,EffectId,bInnate ? ELDBlueprintFact::Count : ELDBlueprintFact::AbilityCasts);
     auto CastLedger=MakeShared<FLDCombatCastLedger>();
     CastLedger->PaidMomentumP2=PaidP2;
-    CastLedger->RefundCapP2=bInnate ? Terms.DashMomentumCostP2 : ValuesDef->MomentumCostP2;
+    // A free auto recast paid no momentum, so its riders refund none (it still steals from the target).
+    CastLedger->RefundCapP2=Action.bAutoRecast ? 0 : bInnate ? Terms.DashMomentumCostP2 : ValuesDef->MomentumCostP2;
     CastLedger->Factors=MoveTemp(ReleaseFactorsNow);
     CastLedger->bAutoRecast=Action.bAutoRecast;
     CastLedger->EmpowerSerial=EmpowerSerial;

@@ -54,8 +54,9 @@ bool ALDCombatDirector::ArmBranchRelease(const FLDBodyCombatState& Body, const F
 {
     if (!CastLedger) { Error=TEXT("A release's riders need its cast ledger."); return false; }
     // hit_refund (build cards on this skill): copies and cards add their shares, at most 95% of the remaining cooldown.
+    // A free auto recast pays nothing, so it refunds no cooldown either (the release it repeats already did).
     TArray<FLDPassiveEffectRef> Refunds;
-    if (Source.Kind==ELDCombatSourceKind::Learned
+    if (Source.Kind==ELDCombatSourceKind::Learned && !CastLedger->bAutoRecast
         && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HitRefund,Source,Refunds,Error)) { return false; }
     for (const FLDPassiveEffectRef& Ref : Refunds) { CastLedger->HitRefundBp+=Ref.Effect.RatioBp; }
     CastLedger->HitRefundBp=FMath::Min<int64>(CastLedger->HitRefundBp,9500);
@@ -84,9 +85,11 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
         {
             FLDCombatTrack* Track=Record->Tracks.FindByPredicate([&Hit](const FLDCombatTrack& Row)
             { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Hit.Source.DefinitionId; });
-            if (Track && Track->ReadyAtMs>NowMs)
+            // 分期's shortfall surcharge is a paid cost, not cooldown: only the cooldown before it is refundable.
+            const int64 Refundable=Track ? Track->ReadyAtMs-NowMs-FMath::Max<int64>(Track->LastInstallmentMs,0) : 0;
+            if (Track && Refundable>0)
             {
-                Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Share(Track->ReadyAtMs-NowMs,Ledger.HitRefundBp));
+                Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Share(Refundable,Ledger.HitRefundBp));
                 MarkViewChanged(Source.Victim.EntityId);
             }
         }

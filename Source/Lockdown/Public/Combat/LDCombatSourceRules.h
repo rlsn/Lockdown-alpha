@@ -5,6 +5,7 @@
 #include "Combat/LDCombatEvaluationTypes.h"
 
 enum class ELDDemoTargetMode : uint8;
+enum class ELDCombatElement : uint8;
 
 struct FLDDemoAbilityValues;
 
@@ -104,6 +105,9 @@ namespace LDCombatSourceRules
     // home_turf (a release whose caster stands in one of its own creations): knockback and pull distance, control time,
     // area and creation lives grow by its ratio.
     LOCKDOWN_API void ApplyHomeTurf(FLDCombatActiveTerms& Terms);
+    // A release's element: the first of fire, water, shock, chill and rot that its compiled payload applies (burn, wet,
+    // electrify, chill, rot) or any of its element ground marks leaves; None without either. Card order never matters.
+    LOCKDOWN_API ELDCombatElement ReleaseElement(const FLDDemoAbilityValues& Values);
     LOCKDOWN_API bool CastRangeCm(const FLDDemoContentSnapshot& Content, const FLDAttributeProjection& Projection,
         const FLDDemoTargetDefinition& Target, double& OutCm);
     // ControlBlocked for the entry's own action, Busy (admission only), Cooldown, MomentumShort, then ControlBlocked

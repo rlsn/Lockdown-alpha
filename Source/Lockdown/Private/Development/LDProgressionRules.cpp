@@ -1110,7 +1110,7 @@ namespace
 {
 // The cards a draw takes: passive and build cards, only build cards, or only element build cards (each with a host, as every
 // draw requires). The retired skill, dash and medal forms are never drawn.
-enum class EProgressionDrawPool : uint8 { Any, Build, ElementBuild };
+enum class EProgressionDrawPool : uint8 { Any, Build, ElementBuild, MechanismBuild };
 
 bool ProgressionInPool(const FLDDemoCardDefinition& Card, EProgressionDrawPool Pool)
 {
@@ -1119,6 +1119,12 @@ bool ProgressionInPool(const FLDDemoCardDefinition& Card, EProgressionDrawPool P
     case EProgressionDrawPool::Any: return Card.Form == ELDCardForm::Body || Card.Form == ELDCardForm::Build;
     case EProgressionDrawPool::Build: return Card.Form == ELDCardForm::Build;
     case EProgressionDrawPool::ElementBuild: return Card.Form == ELDCardForm::Build && Card.Type == ELDCardType::Element;
+    case EProgressionDrawPool::MechanismBuild:
+    {
+        constexpr uint32 Mechanics = (1u << uint8(ELDSkillClause::Displace)) | (1u << uint8(ELDSkillClause::Creation))
+            | (1u << uint8(ELDSkillClause::Element)) | (1u << uint8(ELDSkillClause::SelfGain));
+        return Card.Form == ELDCardForm::Build && (LDSkillCraft::Clauses(ELDDemoTargetMode::Self, Card.Effects) & Mechanics) != 0;
+    }
     }
     return false;
 }
@@ -1253,14 +1259,17 @@ ELDGrowthReason LDProgression::DrawCardOfferForSource(const FLDDemoContentDefini
 {
     Out.Reset();
     if (Source == ELDCardOfferSource::BuildCard || Source == ELDCardOfferSource::BossBuildCard
-        || Source == ELDCardOfferSource::ElementCard)
+        || Source == ELDCardOfferSource::ElementCard || Source == ELDCardOfferSource::Rest
+        || Source == ELDCardOfferSource::RestMechanism)
     {
         // Fewer options when fewer build cards have a host; an element drop falls back to any build card, then every offer to
         // the ordinary draw, so it is never empty.
         const int32 Size = CardOfferSize(Content.Parameters, Source);
-        for (const EProgressionDrawPool Kind : {EProgressionDrawPool::ElementBuild, EProgressionDrawPool::Build, EProgressionDrawPool::Any})
+        for (const EProgressionDrawPool Kind : {EProgressionDrawPool::ElementBuild, EProgressionDrawPool::MechanismBuild,
+            EProgressionDrawPool::Build, EProgressionDrawPool::Any})
         {
             if (Kind == EProgressionDrawPool::ElementBuild && Source != ELDCardOfferSource::ElementCard) { continue; }
+            if (Kind == EProgressionDrawPool::MechanismBuild && Source != ELDCardOfferSource::RestMechanism) { continue; }
             if (const ELDGrowthReason Reason = ProgressionDrawCardsWeighted(Content, Build, Size, Seed, Out, Kind);
                 Reason != ELDGrowthReason::None || !Out.IsEmpty())
             {

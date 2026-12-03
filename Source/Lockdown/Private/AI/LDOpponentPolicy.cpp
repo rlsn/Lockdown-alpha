@@ -126,6 +126,17 @@ struct FSourceShape
     bool bZone = false;
     bool bObstacle = false;
     bool bTrap = false;
+    // Timed answers: a counter (flop, reflect stance, a brace against displacement) is spent as a rival closes in or a
+    // telegraph is about to land; an escape (a lock break) when the body must protect itself.
+    bool bCounter = false;
+    bool bEscape = false;
+    // Movement mechanics: a swap trades places with the body it hits; a tether leashes it to the caster; a dash back carries
+    // the caster away from where it aimed after the release.
+    bool bSwap = false;
+    bool bTether = false;
+    bool bRetreat = false;
+    // A dash card turned backward (it dashes against the aim).
+    bool bDashAway = false;
 };
 
 void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& Out)
@@ -161,12 +172,21 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
             Out.bPullCentre |= Effect.bCenterOnly;
             break;
         case ELDDemoEffectOp::EmpowerBasic: Out.bEmpowerBasic = true; break;
+        case ELDDemoEffectOp::Flop:
+        case ELDDemoEffectOp::ReflectStance:
+        case ELDDemoEffectOp::DisplaceResist: Out.bCounter = true; break;
+        case ELDDemoEffectOp::LockBreak: Out.bEscape = true; break;
+        case ELDDemoEffectOp::Swap: Out.bSwap = true; break;
+        case ELDDemoEffectOp::Tether: Out.bTether = true; break;
+        case ELDDemoEffectOp::DashBack: Out.bRetreat = true; break;
+        case ELDDemoEffectOp::Cleanse: Out.bDispelRoot = true; break;
         case ELDDemoEffectOp::Stun: Out.bStun = true; break;
         case ELDDemoEffectOp::Shield: Out.bShield = true; break;
         case ELDDemoEffectOp::Knockback: Out.bKnockback = true; break;
         case ELDDemoEffectOp::Slow: Out.bSlow = true; break;
         case ELDDemoEffectOp::Dash:
             Out.bDash = true;
+            Out.bDashAway |= Effect.bReverse;
             Out.RangeCm = FMath::Max(Out.RangeCm, ToDouble(Effect.DistanceCm));
             break;
         default: break;
@@ -670,6 +690,15 @@ bool IncomingBurst(const FContext& C)
 // §6.3 fixed order: self-protection, mobility, control, damage; basic attacks stay with the order. With OutCloseInCm, a
 // ready damaging cast the target stands just beyond (inside basic-attack reach, outside the cast's) reports the gap to step
 // in to instead of being skipped.
+FLDGroundState GroundShape(const FLDObservedGroundState& View);
+
+// Whether Foot stands inside a public ground in sight: an enemy one (bEnemy) or one no enemy owns.
+bool InGround(const FContext& C, const FVector& Foot, bool bEnemy)
+{
+    return C.Frame.Grounds.ContainsByPredicate([&](const FLDOpponentGround& Ground)
+        { return Ground.bEnemy == bEnemy && LDCombatElements::GroundContains(GroundShape(Ground.View), Foot); });
+}
+
 TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActivationNeed& Need, double* OutCloseInCm = nullptr)
 {
     if (C.Self.bChanneling) { return {}; }
@@ -741,6 +770,34 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
         Ordered.Remove(Host.GetValue());
         Ordered.Insert(Host.GetValue(), 0);
     }
+    // blink_back: a protecting body with a rival contender within attack reach presses an open window's key again and dashes
+    // back to what that release left. The press is aimed like the cast (the authority turns it into the blink).
+    if (Need.bProtect && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
+        && C.Distance(Need.Target->FootCm) <= C.AttackRangeCm)
+    {
+        for (const ELDOpponentSourceSlot Slot : Fixed)
+        {
+            const auto* Source = C.Self.Sources.FindByPredicate([Slot](const FLDOpponentSource& S) { return S.Slot == Slot; });
+            FSourceShape Shape;
+            if (!Source || !Source->bBlinkBack || !ResolveSource(*Source, C.Self, C.Catalog, Shape)) { continue; }
+            FLDOpponentBodyIntent Body;
+            Body.Kind = EBody::Activate;
+            Body.Source = Slot;
+            Body.TargetMode = Shape.Mode;
+            Body.Key.Category = ELDOpponentFailure::Activation;
+            Body.Key.Slot = uint8(Slot);
+            Body.Key.Target = Need.Target->Handle;
+            const FVector Toward = (Need.Target->FootCm - C.Self.FootCm).GetSafeNormal2D();
+            if (Shape.Mode == ELDDemoTargetMode::Unit) { Body.Handle = Need.Target->Handle; Body.Epoch = Need.Target->Epoch; }
+            else if (Shape.Mode == ELDDemoTargetMode::GroundPoint) { Body.Point = Need.Target->FootCm; }
+            else if (Shape.Mode != ELDDemoTargetMode::Self)
+            {
+                if (Toward.IsNearlyZero()) { continue; }
+                Body.Direction = Toward;
+            }
+            if (C.CanAttempt(Body.Key)) { return Body; }
+        }
+    }
     for (int32 Tier = 0; Tier < 5; ++Tier)
     {
         for (const ELDOpponentSourceSlot Slot : (Tier == 3 ? TConstArrayView<ELDOpponentSourceSlot>(Ordered) : TConstArrayView<ELDOpponentSourceSlot>(Fixed)))
@@ -764,14 +821,35 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             switch (Tier)
             {
             case 0:
+            {
                 bUse = Shape.Mode == ELDDemoTargetMode::Self
                     && ((Shape.bShield && Need.bProtect) || (Shape.bDispelRoot && Need.bCleanseRoot));
                 // A crafted shield or heal lands on the caster at the release, whatever the delivery: it is spent on
                 // defence (low health under threat; a shield also against a telegraph about to land), never just because
                 // it is ready. A delivery that needs a target is released at the threat it protects against.
-                if (!bUse && Shape.bCrafted && (((Shape.bShield || Shape.bHeal) && Need.bProtect) || (Shape.bShield && IncomingBurst(C))))
+                // A crafted counter answers a rival contender closing in or a telegraph about to land; an escape and a cleanse
+                // answer the same need as a shield.
+                const bool bCounterNow = Shape.bCounter && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
+                    && (IncomingBurst(C) || C.Distance(Need.Target->FootCm) <= C.AttackRangeCm);
+                const bool bEscapeNow = Shape.bEscape && Need.bProtect && Need.Target && C.Distance(Need.Target->FootCm) <= C.AttackRangeCm;
+                // A dash back hits the rival closing in and carries the caster away from him; a swap out of an enemy ground
+                // leaves the rival standing in it.
+                const bool bContender = Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender;
+                const bool bRetreatNow = Shape.bRetreat && Need.bProtect && bContender && C.Distance(Need.Target->FootCm) <= C.AttackRangeCm;
+                const bool bSwapOut = Shape.bSwap && bContender && InGround(C, C.Self.FootCm, true) && !InGround(C, Need.Target->FootCm, true);
+                if (!bUse && Shape.bCrafted && (((Shape.bShield || Shape.bHeal) && Need.bProtect) || (Shape.bShield && IncomingBurst(C))
+                    || bCounterNow || bEscapeNow || bRetreatNow || bSwapOut || (Shape.bDispelRoot && Need.bCleanseRoot)))
                 {
-                    if (Shape.Mode == ELDDemoTargetMode::Self) { bUse = true; }
+                    if (Shape.Mode == ELDDemoTargetMode::Self)
+                    {
+                        bUse = true;
+                        // A defensive self dash carries the caster away from the threat: a backward card aims at it.
+                        if (Shape.bDash && Need.Target)
+                        {
+                            const FVector Toward = (Need.Target->FootCm - C.Self.FootCm).GetSafeNormal2D();
+                            Body.Direction = Shape.bDashAway ? Toward : -Toward;
+                        }
+                    }
                     else if (bTargetInRange && Shape.Mode == ELDDemoTargetMode::Unit)
                     {
                         bUse = true;
@@ -800,6 +878,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                     Key.Target = Need.Target->Handle;
                 }
                 break;
+            }
             case 1:
                 if (Shape.Mode == ELDDemoTargetMode::DirectionDash && Shape.bDash)
                 {
@@ -840,9 +919,13 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             {
                 // Control goes first: a root; a stun or knockback on a sole sprayer (both reset his progress); a stun or slow
                 // on a rival contender that stands beyond basic-attack reach (it keeps a fleeing body in the fight).
-                const bool bControl = Shape.bRoot || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback || (Shape.bPull && Shape.bCrafted)))
-                    || (Need.bAllowDamage && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
-                        && (Shape.bStun || Shape.bSlow) && C.Distance(Need.Target->FootCm) > C.AttackRangeCm);
+                // A crafted swap takes a sole sprayer off his turf, and puts a rival into the caster's own ground; a tether keeps
+                // a fleeing rival in reach like a slow.
+                const bool bRival = Need.bAllowDamage && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender;
+                const bool bControl = Shape.bRoot
+                    || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback || ((Shape.bPull || Shape.bSwap) && Shape.bCrafted)))
+                    || (bRival && (Shape.bStun || Shape.bSlow || (Shape.bTether && Shape.bCrafted)) && C.Distance(Need.Target->FootCm) > C.AttackRangeCm)
+                    || (bRival && Shape.bSwap && Shape.bCrafted && InGround(C, C.Self.FootCm, false) && !InGround(C, Need.Target->FootCm, false));
                 if ((Tier == 2 ? bControl : Shape.bDamage && Need.bAllowDamage) && bTargetInRange)
                 {
                     if (Shape.Mode == ELDDemoTargetMode::Unit)

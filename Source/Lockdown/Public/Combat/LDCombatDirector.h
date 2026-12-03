@@ -588,6 +588,8 @@ struct FLDBodyCombatState
     int32 SpellbladeCharges=0;
     int64 SpellbladeUntilMs=0;
     ELDCombatElement SpellbladeElement=ELDCombatElement::None;
+    // The most recent element a learned skill of this body released (card_ice_trail's dash trail).
+    ELDCombatElement TrailElement=ELDCombatElement::None;
     FLDCombatSourceRef SpellbladeHost;
     int64 StillSinceMs=0;
     FVector LastStillFootCm=FVector::ZeroVector;

@@ -3119,11 +3119,11 @@ bool FLDCardRuleD10Test::RunTest(const FString& Parameters)
         [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
         {
             // No skill element yet: no band.
-            F.Body(Holder).SpellbladeElement = ELDCombatElement::None;
+            F.Body(Holder).TrailElement = ELDCombatElement::None;
             if (!CompleteDash(*this, F, Holder)) { return false; }
             const TArray<FLDGroundState>& Live = FAccess::GroundStates(*F.Driver);
             if (!TestEqual(TEXT("A dash before any skill element leaves no band"), Live.Num(), 0)) { return false; }
-            F.Body(Holder).SpellbladeElement = ELDCombatElement::Fire;
+            F.Body(Holder).TrailElement = ELDCombatElement::Fire;
             if (!CompleteDash(*this, F, Holder)) { return false; }
             return TestTrue(TEXT("Each copy leaves a 160 cm wide, 5 s band of the latest element's ground along the path"), Live.Num() == Copies
                 && Algo::AllOf(Live, [&](const FLDGroundState& Row)
@@ -3165,7 +3165,7 @@ bool FLDCardD10D11OrderTest::RunTest(const FString& Parameters)
     FString Error;
     const FVector Placed(2000, 0, 0);
     FAccess::SpawnGround(*F.Driver, ELDGroundStateKind::Puddle, ApplierOf(F, Holder), Placed, 1000, Error);
-    F.Body(Holder).SpellbladeElement = ELDCombatElement::Chill;
+    F.Body(Holder).TrailElement = ELDCombatElement::Chill;
     if (!CompleteDash(*this, F, Holder)) { return false; }
     const TArray<FLDGroundState>& Live = FAccess::GroundStates(*F.Driver);
     bool bGood = TestFalse(TEXT("The ground placed before the dash moved away"),
@@ -4593,6 +4593,48 @@ bool EmpoweredTerms(FAutomationTestBase& Test, FFixture& F, const TCHAR* Active,
     Apply(F.Catalog->Get().Parameters.Empower, Empowered);
     return true;
 }
+}
+
+// D10 from a real release: the element a learned skill's element card applies becomes the trail's element without
+// spellblade_echo, and two marks of different elements give the same element in either card order.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardD10ReleaseTest, "Lockdown.Rules.Combat.Cards.D10Release",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardD10ReleaseTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    const auto Mark = [](ELDDemoElement Element)
+    {
+        FLDDemoEffectDefinition Effect;
+        Effect.Opcode = uint16(ELDDemoEffectOp::GroundMark);
+        Effect.Element = Element;
+        return Effect;
+    };
+    FLDDemoAbilityValues FireFirst, WaterFirst, ChillWithWater;
+    FireFirst.Effects = {Mark(ELDDemoElement::Fire), Mark(ELDDemoElement::Water)};
+    WaterFirst.Effects = {Mark(ELDDemoElement::Water), Mark(ELDDemoElement::Fire)};
+    FLDDemoEffectDefinition Chill;
+    Chill.Opcode = uint16(ELDDemoEffectOp::Chill);
+    ChillWithWater.Effects = {Chill, Mark(ELDDemoElement::Water)};
+    bool bGood = TestTrue(TEXT("Fire and water marks give fire in either card order"),
+        LDCombatSourceRules::ReleaseElement(FireFirst) == ELDCombatElement::Fire
+        && LDCombatSourceRules::ReleaseElement(WaterFirst) == ELDCombatElement::Fire);
+    bGood &= TestTrue(TEXT("A water mark ranks before an applied chill"), LDCombatSourceRules::ReleaseElement(ChillWithWater) == ELDCombatElement::Water);
+    bGood &= TestTrue(TEXT("No element: none"), LDCombatSourceRules::ReleaseElement(FLDDemoAbilityValues()) == ELDCombatElement::None);
+
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody();
+    F.Place(Holder, 0, 0);
+    const TCHAR* Host = TEXT("craft_q_directional");
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_ice_trail"), ELDCardTargetKind::Body},
+        {TEXT("build_blaze"), ELDCardTargetKind::Skill, FName(Host)}})) { return false; }
+    F.Body(Holder).TrailElement = ELDCombatElement::None;
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, Host, ELDEmpowerProcessor::None, 10000)) { return false; }
+    bGood &= TestTrue(TEXT("Releasing a skill with a burn card records fire"), F.Body(Holder).TrailElement == ELDCombatElement::Fire);
+    if (!CompleteDash(*this, F, Holder)) { return false; }
+    bGood &= TestTrue(TEXT("The next dash leaves a fire band without spellblade_echo"),
+        FAccess::GroundStates(*F.Driver).ContainsByPredicate([](const FLDGroundState& Row) { return Row.Kind == ELDGroundStateKind::Fire; }));
+    return bGood;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerProcessorsTest, "Lockdown.Rules.Combat.Empower.Processors",

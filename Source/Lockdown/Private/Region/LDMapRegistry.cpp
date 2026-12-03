@@ -988,6 +988,12 @@ bool ULDMapRegistry::IsTerrainFloor(const UPrimitiveComponent* Floor) const
     return Floor && TerrainFloors.ContainsByPredicate([Floor](const auto& Piece) { return Piece.Get() == Floor; });
 }
 
+bool ULDMapRegistry::IsRegisteredSupport(const UPrimitiveComponent* Actual, const UPrimitiveComponent* Registered) const
+{
+    if (!Actual || !Registered) { return false; }
+    return Actual == Registered || (IsTerrainFloor(Actual) && IsTerrainFloor(Registered) && LDNativeGround::IsSupport(*Actual));
+}
+
 bool ULDMapRegistry::TraceGround(const FVector& Start, const FVector& End, FHitResult& Hit) const
 {
     const UWorld* World = GetWorld();
