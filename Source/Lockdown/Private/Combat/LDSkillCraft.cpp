@@ -187,6 +187,9 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
     // A creation's burst and link stand where creations do.
     case ELDDemoEffectOp::CreationBurst: case ELDDemoEffectOp::LinkLine:
         return Mode!=ELDDemoTargetMode::Unit;
+    // A demolition sets off the creations around where the release lands; a locked release lands on a body only.
+    case ELDDemoEffectOp::Demolish:
+        return Mode!=ELDDemoTargetMode::Unit;
     // A swap trades places with the one body a unit or a flight strikes first; an area has no single body.
     case ELDDemoEffectOp::Swap:
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;

@@ -4693,6 +4693,9 @@
       "form": "build",
       "id": "build_hot_hand",
       "native_id": 332,
+      "requires": [
+        "damage"
+      ],
       "stat": "stat_strength",
       "type": "convert",
       "vocab": [
@@ -5517,6 +5520,9 @@
       "form": "build",
       "id": "build_double_stall",
       "native_id": 365,
+      "requires": [
+        "creation"
+      ],
       "stat": "stat_brains",
       "type": "modify",
       "vocab": [

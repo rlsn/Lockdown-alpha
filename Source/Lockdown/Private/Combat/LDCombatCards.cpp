@@ -1052,8 +1052,8 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         }
         // Y12: every copy keeps a trail one more of its lifetimes, so that many more bands stand at once.
         TArray<FLDPassiveEffectRef> Stalls;
-        // No skill element yet leaves no band.
-        const ELDGroundStateKind TrailKind=LDCombatElements::GroundForElement(Body.SpellbladeElement);
+        // No skill element used yet leaves no band.
+        const ELDGroundStateKind TrailKind=LDCombatElements::GroundForElement(Body.TrailElement);
         if (TrailKind==ELDGroundStateKind::None) { Trails.Reset(); }
         if (!Trails.IsEmpty() && !CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::DoubleStall,Stalls,Error)) { return false; }
         for (const FLDPassiveEffectRef& Trail : Trails)

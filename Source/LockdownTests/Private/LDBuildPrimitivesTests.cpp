@@ -3119,11 +3119,11 @@ bool FLDCardRuleD10Test::RunTest(const FString& Parameters)
         [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
         {
             // No skill element yet: no band.
-            F.Body(Holder).SpellbladeElement = ELDCombatElement::None;
+            F.Body(Holder).TrailElement = ELDCombatElement::None;
             if (!CompleteDash(*this, F, Holder)) { return false; }
             const TArray<FLDGroundState>& Live = FAccess::GroundStates(*F.Driver);
             if (!TestEqual(TEXT("A dash before any skill element leaves no band"), Live.Num(), 0)) { return false; }
-            F.Body(Holder).SpellbladeElement = ELDCombatElement::Fire;
+            F.Body(Holder).TrailElement = ELDCombatElement::Fire;
             if (!CompleteDash(*this, F, Holder)) { return false; }
             return TestTrue(TEXT("Each copy leaves a 160 cm wide, 5 s band of the latest element's ground along the path"), Live.Num() == Copies
                 && Algo::AllOf(Live, [&](const FLDGroundState& Row)
@@ -3165,7 +3165,7 @@ bool FLDCardD10D11OrderTest::RunTest(const FString& Parameters)
     FString Error;
     const FVector Placed(2000, 0, 0);
     FAccess::SpawnGround(*F.Driver, ELDGroundStateKind::Puddle, ApplierOf(F, Holder), Placed, 1000, Error);
-    F.Body(Holder).SpellbladeElement = ELDCombatElement::Chill;
+    F.Body(Holder).TrailElement = ELDCombatElement::Chill;
     if (!CompleteDash(*this, F, Holder)) { return false; }
     const TArray<FLDGroundState>& Live = FAccess::GroundStates(*F.Driver);
     bool bGood = TestFalse(TEXT("The ground placed before the dash moved away"),

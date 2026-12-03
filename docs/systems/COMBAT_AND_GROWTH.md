@@ -28,6 +28,7 @@
 4. **元素**：一次命中先挂灼烧层，再按湿、麻、冻、馊的固定顺序结算（`ApplyElements`），与装牌顺序无关。
 5. **护栏（技术，非玩法）**：一个权威步的命中数与排队命中有上限（`TechHitsPerStep`、`TechPendingHitsCap`），超出记 `LD_CHAIN_GUARD`；连锁有深度与单步上限。
    免费自动重放不给回劲、减冷却或返劲，切断自我放大循环。
+   命中返还冷却（`hit_refund`）只返还冷却本身，不返还分期折成的那段冷却（`FLDCombatTrack::LastInstallmentMs`）；自动重放不武装返还，回劲上限为 0。
 
 ## 白板技能合成
 
@@ -51,6 +52,8 @@
   体格一包的 `receive` 让持续期内新得的治疗与护盾按比例增加（在馊的削减之后）。同一技能两张时各维逐项相加。
 - **只作用于宿主**：构筑牌上的 `delivery_amp`、`effect_amp`、`element_keep`、`burn_cap`、`reaction_factor`、`reaction_momentum`、`projectile_flight_amp`、`double_stall`
   只作用于宿主技能（`HostedOn`）；身体牌上的通用放大作用于全部 Q/W/E，且不认能力 id。放大各份相加，每份每项至多 +100%，不触发事件，没有循环。
+- **释放的元素**：一次释放按灼烧、湿、麻、冻、馊的顺序取编译后载荷里的第一个元素，没有就取留痕的元素；它给咒刃回响的普攻，
+  也记为本人最近用过的元素（`TrailElement`），一路留痕的冲刺轨迹用它。
 - **单次释放回劲上限**：一次释放的牌与载荷回劲合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`）；基础命中得劲不计入。
 - **白板技能只有 1 格充能**（`SkillCharges`），冷却中装牌不会多出一次释放。
 - **配方命名**：`LDSkillCraft::MatchRecipe` 取总份数最多的匹配行，同分时指定投送的行优先于 `any`，再按行序；导入器拒绝非构筑牌、少于 2 份、无投送能装下或与前一行重复的配方。

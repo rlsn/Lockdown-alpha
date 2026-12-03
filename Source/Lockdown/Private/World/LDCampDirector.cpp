@@ -1527,7 +1527,9 @@ bool ALDCampDirector::CreateBody(const FLDLegalGround& Ground, const FLDDemoMons
     Movement->SetMovementMode(MOVE_Walking);
     Movement->FindFloor(Body->GetActorLocation(), Movement->CurrentFloor, false, nullptr);
     Movement->SetBaseFromFloor(Movement->CurrentFloor);
-    if (!Movement->CurrentFloor.IsWalkableFloor() || Movement->CurrentFloor.HitResult.GetComponent() != Ground.Floor.Get()
+    const ULDMapRegistry* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
+    if (!Movement->CurrentFloor.IsWalkableFloor() || !Registry
+        || !Registry->IsRegisteredSupport(Movement->CurrentFloor.HitResult.GetComponent(), Ground.Floor.Get())
         || !Body->GetActorLocation().Equals(Origin, .000001))
     {
         Error = FString::Printf(TEXT("Prepared body does not occupy its registered placement: %s walkable=%d floor=%s expected=%s location=%s origin=%s deltaXY=%.9f deltaZ=%.9f floorDist=%.9f penetrating=%d."),

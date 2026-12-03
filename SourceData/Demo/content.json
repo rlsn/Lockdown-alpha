@@ -3755,6 +3755,9 @@
             "value": 6
           }
         }
+      ],
+      "requires": [
+        "damage"
       ]
     },
     {
@@ -4502,6 +4505,9 @@
             "value": 1.5
           }
         }
+      ],
+      "requires": [
+        "creation"
       ]
     },
     {

@@ -125,6 +125,10 @@ struct FSourceShape
     bool bZone = false;
     bool bObstacle = false;
     bool bTrap = false;
+    // Timed answers: a counter (flop, reflect stance, a brace against displacement) is spent as a rival closes in or a
+    // telegraph is about to land; an escape (a lock break) when the body must protect itself.
+    bool bCounter = false;
+    bool bEscape = false;
 };
 
 void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& Out)
@@ -160,6 +164,11 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
             Out.bPullCentre |= Effect.bCenterOnly;
             break;
         case ELDDemoEffectOp::EmpowerBasic: Out.bEmpowerBasic = true; break;
+        case ELDDemoEffectOp::Flop:
+        case ELDDemoEffectOp::ReflectStance:
+        case ELDDemoEffectOp::DisplaceResist: Out.bCounter = true; break;
+        case ELDDemoEffectOp::LockBreak: Out.bEscape = true; break;
+        case ELDDemoEffectOp::Cleanse: Out.bDispelRoot = true; break;
         case ELDDemoEffectOp::Stun: Out.bStun = true; break;
         case ELDDemoEffectOp::Shield: Out.bShield = true; break;
         case ELDDemoEffectOp::Knockback: Out.bKnockback = true; break;
@@ -763,12 +772,19 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             switch (Tier)
             {
             case 0:
+            {
                 bUse = Shape.Mode == ELDDemoTargetMode::Self
                     && ((Shape.bShield && Need.bProtect) || (Shape.bDispelRoot && Need.bCleanseRoot));
                 // A crafted shield or heal lands on the caster at the release, whatever the delivery: it is spent on
                 // defence (low health under threat; a shield also against a telegraph about to land), never just because
                 // it is ready. A delivery that needs a target is released at the threat it protects against.
-                if (!bUse && Shape.bCrafted && (((Shape.bShield || Shape.bHeal) && Need.bProtect) || (Shape.bShield && IncomingBurst(C))))
+                // A crafted counter answers a rival contender closing in or a telegraph about to land; an escape and a cleanse
+                // answer the same need as a shield.
+                const bool bCounterNow = Shape.bCounter && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
+                    && (IncomingBurst(C) || C.Distance(Need.Target->FootCm) <= C.AttackRangeCm);
+                const bool bEscapeNow = Shape.bEscape && Need.bProtect && Need.Target && C.Distance(Need.Target->FootCm) <= C.AttackRangeCm;
+                if (!bUse && Shape.bCrafted && (((Shape.bShield || Shape.bHeal) && Need.bProtect) || (Shape.bShield && IncomingBurst(C))
+                    || bCounterNow || bEscapeNow || (Shape.bDispelRoot && Need.bCleanseRoot)))
                 {
                     if (Shape.Mode == ELDDemoTargetMode::Self) { bUse = true; }
                     else if (bTargetInRange && Shape.Mode == ELDDemoTargetMode::Unit)
@@ -799,6 +815,7 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                     Key.Target = Need.Target->Handle;
                 }
                 break;
+            }
             case 1:
                 if (Shape.Mode == ELDDemoTargetMode::DirectionDash && Shape.bDash)
                 {

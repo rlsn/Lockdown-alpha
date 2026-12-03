@@ -650,7 +650,7 @@ bool FLDSkillCraftLibraryFitsTest::RunTest(const FString& Parameters)
         {EOp::Zone, true, true, true, true}, {EOp::ZoneDamage, true, true, true, true}, {EOp::ZoneSlow, true, true, true, true},
         {EOp::ZoneBurn, true, true, true, true}, {EOp::ZoneWet, true, true, true, true},
         {EOp::Bag, true, true, false, true}, {EOp::ContactTrap, true, true, false, true},
-        {EOp::ChainBounce, false, true, true, false}};
+        {EOp::ChainBounce, false, true, true, false}, {EOp::Demolish, true, true, false, true}};
     for (const FRow& Row : Rows)
     {
         const FString Name = FString::Printf(TEXT("op %d"), int32(Row.Op));
@@ -708,7 +708,7 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_turf"), true, true, true, true}, {TEXT("build_stance"), true, true, true, true},
         {TEXT("build_boomerang"), true, true, true, true}, {TEXT("build_bulldozer"), false, true, false, false},
         {TEXT("build_bouncy"), true, true, true, true}, {TEXT("build_let_fly"), true, true, true, true},
-        {TEXT("build_double_stall"), true, true, true, true},
+        {TEXT("build_double_stall"), true, true, true, true}, {TEXT("build_demolish"), true, true, false, true},
         {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true}};
     for (const FRow& Row : Rows)
     {
