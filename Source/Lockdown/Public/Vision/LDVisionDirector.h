@@ -199,6 +199,17 @@ private:
     mutable FIntPoint NativeScopeCell;
     mutable FCollisionQueryParams LocalTerrainQuery,LocalPropQuery;
     mutable TMap<TPair<FObjectKey,FObjectKey>,FCollisionQueryParams> NativeTerrainQueries;
+    // Scopes of other source cells, most recent last: observers in different places switch back to theirs instead of
+    // rebuilding them. A scope depends only on its cell and this Build's excluded parts.
+    struct FNativeScope
+    {
+        FIntPoint Cell;
+        FCollisionQueryParams Terrain, Prop;
+        TArray<TWeakObjectPtr<UPrimitiveComponent>> TerrainExcluded;
+        TMap<TPair<FObjectKey,FObjectKey>,FCollisionQueryParams> TerrainQueries, PropQueries;
+    };
+    static constexpr int32 KeptNativeScopes = 8;
+    mutable TArray<FNativeScope> NativeScopes;
     FLDVisionSupport SupportSurfaces;
     mutable FQueryDiagnostics Diagnostics;
 };

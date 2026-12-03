@@ -295,7 +295,7 @@ private:
     // Slot kinds: a hit layer plane, a shield shell sphere, a slice quad, then one per slash mesh.
     enum ESlotKind : uint8 { SlotPlane, SlotShell, SlotQuad, SlotSlash };
     int32 TakeSlot(uint8 Kind);
-    void Configure(UStaticMeshComponent& Mesh, uint8 Kind);
+    void Configure(int32 Slot, uint8 Kind);
     void PlaceLayer(FLiveLayer& Live, float Brightness);
     UPROPERTY() TObjectPtr<ULDCombatVfxCatalog> Catalog;
     UPROPERTY() TObjectPtr<UPrimaryAssetLabel> BodyEventLabels[int32(LDSliceVfx::EBodyEvent::Count)];
@@ -309,6 +309,10 @@ private:
     // Pooled layer components; a slot is free while no live layer uses it.
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Slots;
     TArray<uint8> SlotKinds;
+    // Each slot's paint per material family (hit layer, shell, slice), made the first time the slot takes that family and
+    // kept when it is re-meshed: every use writes all of its parameters, as a same-kind reuse always has.
+    static constexpr int32 PaintFamilies = 3;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> SlotPaints;
     TArray<int32> FreeSlots;
     TArray<FLiveLayer> LiveLayers;
     UPROPERTY() TObjectPtr<UMaterialInterface> GhostMaterial;

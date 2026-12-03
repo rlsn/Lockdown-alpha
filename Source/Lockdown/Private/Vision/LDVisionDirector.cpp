@@ -246,6 +246,7 @@ bool FLDSightGeometry::Build(const FLDDemoWorldGeometry& Geometry, const FLDWorl
     NativeTerrainParts.Reset();
     NativePropQueries.Reset();
     NativeTerrainQueries.Reset();NativeTerrainExcludedParts.Reset();NativePropExcludedParts.Reset();
+    NativeScopes.Reset();bHasNativeScope=false;
     SampleHeightCm = SampleHeight;
     if (NativeScene)
     {
@@ -423,6 +424,24 @@ void FLDSightGeometry::PrepareNativeScope(const FVector2D& From) const
 {
     const FIntPoint Cell(FMath::FloorToInt32(From.X/GridCellCm),FMath::FloorToInt32(From.Y/GridCellCm));
     if(bHasNativeScope&&Cell==NativeScopeCell){return;}
+    if(bHasNativeScope)
+    {
+        FNativeScope& Kept=NativeScopes.AddDefaulted_GetRef();
+        Kept.Cell=NativeScopeCell;Kept.Terrain=MoveTemp(LocalTerrainQuery);Kept.Prop=MoveTemp(LocalPropQuery);
+        Kept.TerrainExcluded=MoveTemp(LocalTerrainExcludedParts);
+        Kept.TerrainQueries=MoveTemp(NativeTerrainQueries);Kept.PropQueries=MoveTemp(NativePropQueries);
+        if(NativeScopes.Num()>KeptNativeScopes){NativeScopes.RemoveAt(0);}
+    }
+    if(const int32 Found=NativeScopes.IndexOfByPredicate([&Cell](const FNativeScope& Scope){return Scope.Cell==Cell;});Found!=INDEX_NONE)
+    {
+        FNativeScope& Back=NativeScopes[Found];
+        NativeScopeCell=Cell;bHasNativeScope=true;
+        LocalTerrainQuery=MoveTemp(Back.Terrain);LocalPropQuery=MoveTemp(Back.Prop);
+        LocalTerrainExcludedParts=MoveTemp(Back.TerrainExcluded);
+        NativeTerrainQueries=MoveTemp(Back.TerrainQueries);NativePropQueries=MoveTemp(Back.PropQueries);
+        NativeScopes.RemoveAt(Found);
+        return;
+    }
     const double Started=FPlatformTime::Seconds();++Diagnostics.Scopes;
     NativeScopeCell=Cell;bHasNativeScope=true;
     const double Reach=MaximumRadius()+SightSurfaceOffsetCm;
