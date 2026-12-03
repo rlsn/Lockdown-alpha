@@ -146,7 +146,11 @@ struct FLDBuildPrimitivesAccess
     static TArray<FLDCombatTape>& Tapes(ALDCombatDirector& Driver) { return Driver.Tapes; }
     static bool ReleaseLibrary(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FLDCombatActiveTerms& Terms, const FVector& Origin, const FVector& Point, FString& Error)
-    { return Driver.ReleaseLibrary(Body, Source, Terms, Origin, Point, (Point-Origin).GetSafeNormal2D(), FGuid::NewGuid(), 0, Error); }
+    {
+        // A ground release carries no facing (LDCombatActions admits a ground point with a zero direction).
+        const FVector Direction = Terms.Target.Mode == ELDDemoTargetMode::GroundPoint ? FVector::ZeroVector : (Point-Origin).GetSafeNormal2D();
+        return Driver.ReleaseLibrary(Body, Source, Terms, Origin, Point, Direction, FGuid::NewGuid(), 0, Error);
+    }
     static TArray<FLDCombatTether>& Tethers(ALDCombatDirector& Driver) { return Driver.Tethers; }
     static bool PlaceStake(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FLDDemoEffectDefinition& Line, const FVector& At, const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 NowMs, FString& Error)
@@ -5348,6 +5352,25 @@ bool FLDCombatLibraryTapeTest::RunTest(const FString& Parameters)
     F.Place(Walker, 0, 0);
     if (!TestTrue(TEXT("The return settles: ") + Error, Step(1200))) { return false; }
     bGood &= TestTrue(TEXT("Each body trips a tape once"), F.Body(Walker).Stuns.IsEmpty());
+    // A released tape lies square to the throw from the caster's foot to the ground point, whichever way that is.
+    FAccess::Tapes(*F.Driver).Reset();
+    const TCHAR* Host = TEXT("craft_q_ground");
+    FLDCombatActiveTerms Terms;
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    if (!InstallCards(*this, F, Owner, 6, {{TEXT("build_tape"), ELDCardTargetKind::Skill, FName(Host)}}) || !ActiveTerms(*this, F, Host, Terms)
+        || !TestTrue(TEXT("The host compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Owner).AttributeProjection, Source, Terms, Error)))
+    { return false; }
+    for (const FVector& Throw : {FVector(0, 1, 0), FVector(1, 0, 0), FVector(1, 1, 0).GetSafeNormal2D()})
+    {
+        FAccess::Tapes(*F.Driver).Reset();
+        const FVector Point = F.Foot(Owner) + Throw * 400;
+        if (!TestTrue(TEXT("The release lays its tape: ") + Error, FAccess::ReleaseLibrary(*F.Driver, F.Body(Owner), Source, Terms,
+            F.Foot(Owner), Point, Error)) || !TestEqual(TEXT("One tape"), FAccess::Tapes(*F.Driver).Num(), 1)) { return false; }
+        const FLDCombatTape& Laid = FAccess::Tapes(*F.Driver)[0];
+        const FVector Along = (Laid.B - Laid.A).GetSafeNormal2D();
+        bGood &= TestTrue(FString::Printf(TEXT("The tape lies across a throw along %s"), *Throw.ToCompactString()),
+            FMath::Abs(FVector::DotProduct(Along, Throw)) < 1e-3 && FVector::Dist2D((Laid.A + Laid.B) * .5, Point) < 1.);
+    }
     return bGood;
 }
 

@@ -90,10 +90,15 @@ bool ALDCombatDirector::ReleaseLibrary(FLDBodyCombatState& Body, const FLDCombat
             if (!SpawnGround(Kind,Applier,Centre,NowMs,Error,Radius,Life)) { return false; }
         }
     }
-    // tape: a line across the landing point, square to the throw.
+    // tape: a line across the landing point, square to the throw. A ground release carries no facing, so the throw runs from
+    // the caster's foot to the landing point (its facing when it throws at its own feet).
     if (const FLDDemoEffectDefinition* Line=Find(ELDDemoEffectOp::Tape); Line && Terms.Target.Mode==ELDDemoTargetMode::GroundPoint)
     {
-        const FVector Square=Aim.IsNearlyZero() ? FVector::RightVector : FVector(-Aim.Y,Aim.X,0.);
+        FVector Throw=FVector(TargetPoint.X-OriginFoot.X,TargetPoint.Y-OriginFoot.Y,0.).GetSafeNormal2D();
+        if (Throw.IsNearlyZero()) { Throw=Aim; }
+        if (const ALDCharacter* Thrower=ActorOf(Body); Throw.IsNearlyZero() && Thrower) { Throw=Thrower->GetActorForwardVector().GetSafeNormal2D(); }
+        if (Throw.IsNearlyZero()) { Error=TEXT("A tape has no throw to lie across."); return false; }
+        const FVector Square(-Throw.Y,Throw.X,0.);
         const FVector Centre(TargetPoint.X,TargetPoint.Y,OriginFoot.Z);
         const double Half=Cm(Line->DistanceCm)*.5;
         FLDCombatTape& Laid=Tapes.AddDefaulted_GetRef();
