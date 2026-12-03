@@ -1611,6 +1611,14 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
             // A timed component must not be recycled before its stop callback.
             UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, FRotator::ZeroRotator,
                 FVector(.6f + .4f * Strength), true, true, LoopSeconds > 0.f ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease, false);
+            if (Effect && Event == LDSliceVfx::EBodyEvent::Critical)
+            {
+                // Both world-space meshes and local-space sprites expand about the same hit point.
+                constexpr float CriticalScale = 1.2f;
+                Effect->SetCustomPrimitiveDataVector4(0, FVector4(At, CriticalScale - 1.f));
+                Effect->SetBoundsScale(CriticalScale);
+                Effect->SetTranslucentSortPriority(MAX_int16);
+            }
             if (Effect && LoopSeconds > 0.f)
             {
                 FTimerHandle StopEmission;
