@@ -1,3 +1,4 @@
+#include "Combat/LDProtoFlags.h"
 #include "Framework/LDCaptureReducer.h"
 #include "Framework/LDTurfRush.h"
 #include "Misc/AutomationTest.h"
@@ -216,6 +217,56 @@ bool FLDTurfDeliveryTest::RunTest(const FString& Parameters)
         Rules.Step(At + 1500, {TurfSample(A, FVector(0, 0, 0), 0)}, Events, Reached, Error);
     }
     TestTrue(TEXT("The third delivery reaches the winning score"), Rules.GetScore(A) == 3 && Reached.Num() == 1 && Reached[0] == A);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDTurfPrototypesTest, "Lockdown.Rules.TurfRush.Prototypes",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDTurfPrototypesTest::RunTest(const FString& Parameters)
+{
+    FLDProtoSettings Proto;
+    FString ProtoError;
+    TestTrue(TEXT("The showdown switches parse"), LDProto::Parse(TEXT("-LDProtoMintReset -LDProtoTurfDormancy=30 -LDProtoDeliveryContest"),
+        Proto, ProtoError) && Proto.bMintReset && Proto.TurfDormantMs == 30000 && Proto.bDeliveryContest && Proto.Any());
+    TestTrue(TEXT("Without a switch no showdown prototype runs"), LDProto::Parse(TEXT(""), Proto, ProtoError) && !Proto.Any());
+    // -LDProtoMintReset and -LDProtoTurfDormancy: the minted turf forgets its owner and stays dormant for the prototype span.
+    FTurfProbe Probe{*this};
+    const FGuid A = FGuid::NewGuid();
+    const FLDCombatBodyRef BodyA = TurfBody(A, 1);
+    TestTrue(TEXT("Begin"), Probe.Begin(0));
+    Probe.Reducer.SetMintPrototype(true, 30000);
+    Probe.Join(BodyA, true);
+    Probe.Close(0, TEXT("Open"));
+    Probe.Close(2000, TEXT("Spray"));
+    TArray<FLDCaptureMint> Mints = Probe.Close(8000, TEXT("Full guard"));
+    TestTrue(TEXT("The mint still pays the owner"), Mints.Num() == 1 && Mints[0].Owner == A);
+    TestTrue(TEXT("The minted turf has no owner and cools for the dormant span"), !Probe.Reducer.GetGraffitiOwner().IsValid()
+        && Probe.Reducer.GetCoolUntilMs() == 38000);
+    Probe.Carry(BodyA, 9000, false);
+    Probe.Close(38000, TEXT("Reopen"));
+    TestTrue(TEXT("The reopened turf must be sprayed again"), Probe.Reducer.GetState() == ELDCircleState::Solo
+        && Probe.Reducer.GetDueAtMs() == 40000);
+    // -LDProtoDeliveryContest: a rival inside the gate holds the channel still.
+    FLDTurfRush Rules;
+    FString Error;
+    FLDTurfRushParams Params;
+    Params.WinScore = 3;
+    Params.DeliverMs = 1500;
+    Params.DropKeepMs = 15000;
+    Params.PickupRadiusCm = 150;
+    Params.bContestPauses = true;
+    TestTrue(TEXT("Turf Rush begins"), Rules.Begin(Params, {{TEXT("delivery_0"), FVector2D(0, 0), 250}}, Error));
+    const FGuid C = FGuid::NewGuid(), R = FGuid::NewGuid();
+    TArray<FLDTurfEvent> Events;
+    TArray<FGuid> Reached;
+    Rules.Mint(C, 0, FVector(0, 0, 0), 1000, Events);
+    Rules.Step(1000, {TurfSample(C, FVector(0, 0, 0), 0), TurfSample(R, FVector(2000, 0, 0), 1)}, Events, Reached, Error);
+    TestTrue(TEXT("The channel starts"), Rules.GetDeliveries().Contains(C) && Rules.GetDeliveries()[C].DueAtMs == 2500);
+    Rules.Step(2000, {TurfSample(C, FVector(0, 0, 0), 0), TurfSample(R, FVector(100, 0, 0), 1)}, Events, Reached, Error);
+    TestTrue(TEXT("A rival in the gate pauses it"), Rules.GetDeliveries()[C].DueAtMs == 3500 && Rules.GetScore(C) == 0);
+    Rules.Step(2500, {TurfSample(C, FVector(0, 0, 0), 0), TurfSample(R, FVector(2000, 0, 0), 1)}, Events, Reached, Error);
+    Rules.Step(3500, {TurfSample(C, FVector(0, 0, 0), 0), TurfSample(R, FVector(2000, 0, 0), 1)}, Events, Reached, Error);
+    TestTrue(TEXT("Uncontested, it lands at the paused due instant"), Rules.GetScore(C) == 1);
     return true;
 }
 

@@ -2088,9 +2088,10 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     FLDRewardReceipt Receipt;
     if (!Settle(Assisted, Receipt)) { return false; }
     TestTrue(TEXT("The assisted kill is granted once"), Receipt.Outcome == ELDRewardOutcome::Granted && Receipt.Recipient == Killer);
-    TestTrue(TEXT("Killer receives 100% XP + 1 PvP offer; each assister receives 50% XP + 1 stat point"),
+    TestTrue(TEXT("Killer receives 100% XP + 1 stat point and no offer; each assister receives 50% XP + 1 stat point"),
         XP(Killer) == KillerXP && XP(A1) == AssistXP && XP(A2) == AssistXP && XP(Victim) == 0
-        && Development->FindProgression(Killer)->PvPKillsInSegment[0] == 1
+        && Development->FindProgression(Killer)->PvPKillsInSegment[0] == 1 && Development->FindBuild(Killer)->AwardedPoints == 1
+        && !Development->FindProgression(Killer)->CardQueue.Contains(ELDCardOfferSource::PvPKill)
         && Development->FindBuild(A1)->AwardedPoints == 1 && Development->FindBuild(A2)->AwardedPoints == 1);
     TestTrue(TEXT("The receipt lists both assisters with their parts in fact order"),
         Receipt.Assists.Num() == 2 && Receipt.Assists[0].Recipient == A1 && Receipt.Assists[1].Recipient == A2

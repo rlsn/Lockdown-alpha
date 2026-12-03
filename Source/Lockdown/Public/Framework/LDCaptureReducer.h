@@ -76,6 +76,12 @@ public:
     void Reset();
     // The progress floors: a spray or guard past a floor never falls back below it (App Spec §2.2).
     void SetShowdownRatchets(const TArray<int64>& InSprayCheckpointsMs, const TArray<int64>& InGuardCheckpointsMs);
+    // Showdown prototypes (LDProto): a mint clears the owner (bResetOwner), and a positive DormantMs replaces the cooldown.
+    void SetMintPrototype(bool bResetOwner, int64 DormantMs)
+    {
+        bMintResetsOwner = bResetOwner;
+        if (DormantMs > 0) { MintCooldown = DormantMs; }
+    }
     // Before the opening: a turf beside Main with the same roster, ratchets and cooldown (anyone sprays).
     bool BeginSibling(const FLDCaptureReducer& Main, FString& Error);
     // Mints reduced since the last call, in instant order.
@@ -198,6 +204,7 @@ private:
     TMap<FGuid, int64> GuardFloors;
     void KeepGuardFloor(const FGuid& ContenderId, int64 ProgressMs);
     int64 MintCooldown = 0;
+    bool bMintResetsOwner = false;
     int64 CoolUntil = 0;
     TArray<FLDCaptureMint> Mints;
 #if WITH_DEV_AUTOMATION_TESTS

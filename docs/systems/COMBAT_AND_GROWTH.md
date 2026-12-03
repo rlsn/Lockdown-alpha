@@ -134,3 +134,6 @@
 - **急眼了**（`-LDProtoAgency`）：按控制类型加权记录失去操作权的时长，滑动窗口内达到阈值即触发守护期（期间新硬控不生效）；
   变体 `-LDProtoAgencyCut=Immediate|NextControl`；参数见 `LDProtoFlags`。日志 `LD_PROTO_AGENCY`；守护期头顶显示开发用文字。
   判据探针：`.\Scripts\RunAgencyProbe.ps1`（`Lockdown.Probe.AgencyCriteria`）。
+- **终局单地盘循环**（三个开关可单独或组合启用，规则测试 `Lockdown.Rules.TurfRush.Prototypes`）：
+  `-LDProtoMintReset` 产章后地盘清空归属，冷却结束须重新喷涂；`-LDProtoTurfDormancy=<秒>` 产章后地盘休眠这么久（替代批准的冷却），迫使轮转到别的地盘；
+  `-LDProtoDeliveryContest` 投递门内有其他可拾取的参赛者时投递读条暂停。

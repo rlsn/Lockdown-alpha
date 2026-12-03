@@ -1061,6 +1061,46 @@ bool ALDDevelopmentDirector::GrantRestRerolls(const FLDGameplayWritePermit& Perm
     return true;
 }
 
+bool ALDDevelopmentDirector::GrantRestOffers(const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    ALDGameMode* GameMode = Mode();
+    if (!GameMode || !GameMode->Growth || !Content.IsValid() || Permit.GetBoundary().Match != Match
+        || GameMode->ValidateWritePermit(Permit, Permit.GetPhase()) != ELDCommitReject::None)
+    {
+        Error = TEXT("rest offers need a world permit and the growth domain");
+        return false;
+    }
+    for (TPair<FGuid, FRecord>& Pair : Records)
+    {
+        FRecord& Record = Pair.Value;
+        FLDGrowthBuild NewBuild = Record.Build;
+        FLDProgressionState NewProgression = Record.Progression;
+        uint16 First = 0, Last = 0, MechanismLast = 0;
+        ELDGrowthReason Reason = LDProgression::QueueCardOffers(NewProgression, ELDCardOfferSource::Rest,
+            LDProgression::RestBuildOffers, First, Last);
+        uint16 MechanismFirst = 0;
+        if (Reason == ELDGrowthReason::None)
+        {
+            Reason = LDProgression::QueueCardOffers(NewProgression, ELDCardOfferSource::RestMechanism,
+                LDProgression::RestMechanismOffers, MechanismFirst, MechanismLast);
+        }
+        if (Reason == ELDGrowthReason::None)
+        {
+            Reason = InstallBuild(Pair.Key, Record, MoveTemp(NewBuild), MoveTemp(NewProgression), true, Permit);
+        }
+        if (Reason != ELDGrowthReason::None)
+        {
+            Error = FString::Printf(TEXT("The rest offers to %s were refused: %s."), *LDLog::Id(Pair.Key), LDGrowthWire::ReasonName(Reason));
+            return false;
+        }
+        DrawCardHead(Pair.Key, Record);
+        GameMode->Growth->MarkDirty(Pair.Key);
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_REST_OFFERS t=%lld contender=%s offers=%u-%u"), GameMode->GetAuthorityNowMs(),
+            *LDLog::Id(Pair.Key), uint32(First), uint32(MechanismLast));
+    }
+    return true;
+}
+
 bool ALDDevelopmentDirector::OpenRestSlots(uint8 RestIndex, const FLDGameplayWritePermit& Permit, FString& Error)
 {
     ALDGameMode* GameMode = Mode();

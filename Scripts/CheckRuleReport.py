@@ -120,6 +120,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.TurfRush.CarrierContests",
         "Lockdown.Rules.TurfRush.Delivery",
         "Lockdown.Rules.TurfRush.DropAndPickup",
+        "Lockdown.Rules.TurfRush.Prototypes",
         "Lockdown.Rules.TurfRush.MilestoneKnock",
         "Lockdown.Rules.TurfRush.GhostMarker",
         "Lockdown.Rules.TurfRush.Judgement",

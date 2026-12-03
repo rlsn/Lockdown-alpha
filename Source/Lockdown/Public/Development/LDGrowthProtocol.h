@@ -76,7 +76,10 @@ enum class ELDCardOfferSource : uint8
     BuildCard = 15,
     // An element drop (ELEMENT.*DropChance): a build-card offer of element cards only, any build card
     // when no element card has a host, an ordinary offer when no build card has.
-    ElementCard = 16
+    ElementCard = 16,
+    // Each mid-match rest: a build-card offer (Rest) and one drawn from the build cards that produce a base mechanic
+    // (displace, creation, element or self gain; RestMechanism), each falling back like BuildCard.
+    Rest = 17, RestMechanism = 18
 };
 
 // What a field reward's build part gave: a card offer queued for the recipient (only the bounty kill), attribute points
