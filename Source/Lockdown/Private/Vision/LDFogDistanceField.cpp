@@ -135,20 +135,34 @@ FIntRect LDFogDistanceField::Blend(const TArray<float>& Target, TArray<float>& S
 
 LDFogDistanceField::FUploadBuffers::~FUploadBuffers()
 {
-    for (uint8* Pixels : Free) { delete[] Pixels; }
+    for (const FBuffer& Buffer : Free) { delete[] Buffer.Pixels; }
 }
 
-uint8* LDFogDistanceField::FUploadBuffers::Take()
+uint8* LDFogDistanceField::FUploadBuffers::Take(int32 Bytes)
 {
+    check(Bytes > 0 && Bytes <= LDObservation::CoverageCells * 4);
     {
         FScopeLock Guard(&Lock);
-        if (!Free.IsEmpty()) { return Free.Pop(EAllowShrinking::No); }
+        for (int32 Index = 0; Index < Free.Num(); ++Index)
+        {
+            if (Free[Index].Bytes != Bytes) { continue; }
+            uint8* Pixels = Free[Index].Pixels;
+            Free.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+            FreeBytes -= Bytes;
+            return Pixels;
+        }
     }
-    return new uint8[SIZE_T(LDObservation::CoverageCells) * 4];
+    return new uint8[Bytes];
 }
 
-void LDFogDistanceField::FUploadBuffers::Give(uint8* Pixels)
+void LDFogDistanceField::FUploadBuffers::Give(uint8* Pixels, int32 Bytes)
 {
+    check(Pixels && Bytes > 0 && Bytes <= LDObservation::CoverageCells * 4);
     FScopeLock Guard(&Lock);
-    Free.Add(Pixels);
+    if (Free.Num() < 8 && FreeBytes + Bytes <= LDObservation::CoverageCells * 4)
+    {
+        Free.Add({Pixels, Bytes});
+        FreeBytes += Bytes;
+    }
+    else { delete[] Pixels; }
 }

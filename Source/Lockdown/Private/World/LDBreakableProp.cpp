@@ -7,6 +7,7 @@
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Framework/LDDemoEntry.h"
 #include "Framework/LDPlayerController.h"
 #include "GameFramework/GameStateBase.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -129,7 +130,8 @@ void ALDBreakableProp::PostUnregisterAllComponents()
 void ULDBreakablePropSet::OnWorldBeginPlay(UWorld& World)
 {
     Super::OnWorldBeginPlay(World);
-    if (!FApp::CanEverRender() || !World.IsGameWorld() || !UAssetManager::IsInitialized()) { return; }
+    if (!FApp::CanEverRender() || !World.IsGameWorld() || !UAssetManager::IsInitialized()
+        || UWorld::RemovePIEPrefix(World.GetOutermost()->GetName()) == LDDemoEntry::FrontendMap) { return; }
     TArray<FSoftObjectPath> Paths;
     for (const TCHAR* Path : {DustEffect, SparkEffect, BlastEffect, JetEffect, PuddleEffect}) { Paths.Emplace(Path); }
     EffectLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate(),

@@ -2036,11 +2036,12 @@ void ALDWorldViewRelay::BlendFog(float Delta)
     const FIntRect Region = FogBlendRegion;
     if (Region.Area() <= 0) { bFogBlending = false; return; }
     if (!FogUploads) { FogUploads = MakeShared<LDFogDistanceField::FUploadBuffers, ESPMode::ThreadSafe>(); }
-    uint8* Pixels = FogUploads->Take();
+    const int32 Bytes = Region.Area() * 4;
+    uint8* Pixels = FogUploads->Take(Bytes);
     FogBlendRegion = LDFogDistanceField::Blend(FogTarget, FogShown, Region, Alpha, Pixels);
     FogTexture->UpdateTextureRegions(0, 1,
         new FUpdateTextureRegion2D(Region.Min.X, Region.Min.Y, 0, 0, Region.Width(), Region.Height()), Region.Width() * 4, 4, Pixels,
-        [Uploads = FogUploads](uint8* Data, const FUpdateTextureRegion2D* Regions) { Uploads->Give(Data); delete Regions; });
+        [Uploads = FogUploads, Bytes](uint8* Data, const FUpdateTextureRegion2D* Regions) { Uploads->Give(Data, Bytes); delete Regions; });
     bFogBlending = FogBlendRegion.Area() > 0;
 }
 
