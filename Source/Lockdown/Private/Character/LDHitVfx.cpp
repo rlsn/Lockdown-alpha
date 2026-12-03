@@ -227,7 +227,7 @@ namespace LDSliceVfxDetail
 bool LDSliceVfx::ShowsHit(ELDObservedHitLook Look, uint8 HitFlags)
 {
     return (Look == ELDObservedHitLook::None || Look == ELDObservedHitLook::Water || Look == ELDObservedHitLook::Electric || Look == ELDObservedHitLook::Fire)
-        && (HitFlags & LDObservation::HitFlagsMask) == 0;
+        && (HitFlags & (LDObservation::HitFlagsMask & ~LDObservation::BasicWound)) == 0;
 }
 
 LDSliceVfx::FState LDSliceVfx::Evaluate(const FLayer& Layer, float AgeSeconds)
