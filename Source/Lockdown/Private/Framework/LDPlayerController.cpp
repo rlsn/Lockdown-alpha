@@ -205,7 +205,6 @@ void ALDPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ALDPlayerController,OwnerState);
     DOREPLIFETIME(ALDPlayerController,bDevPeaceful);
-    DOREPLIFETIME(ALDPlayerController,bDevInvulnerable);
     DOREPLIFETIME_CONDITION(ALDPlayerController,CombatView,COND_OwnerOnly);
 }
 

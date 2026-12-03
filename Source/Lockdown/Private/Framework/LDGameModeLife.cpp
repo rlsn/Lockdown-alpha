@@ -268,7 +268,6 @@ bool ALDGameMode::ResetCombatMatch(const FLDMatchReset& Reset, FString& Error)
         if (auto* PC = Pair.Key.Get())
         {
             PC->bDevPeaceful = false;
-            PC->bDevInvulnerable = false;
         }
     }
 #endif

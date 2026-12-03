@@ -18,7 +18,6 @@
 #include "Region/LDMapRegistry.h"
 #include "UI/LDUIRoot.h"
 #include "UI/LDHUD.h"
-#include "UI/LDDevTestPanel.h"
 #include "UI/LDControlsPanel.h"
 
 uint64 ALDPlayerController::SubmitDevTest(ELDDevTestOp Op, int64 Amount, ELDGrowthReason& OutLocalReason, FName Definition,
@@ -169,17 +168,9 @@ void ALDPlayerController::ToggleDevFreeCamera()
 void ALDPlayerController::TickDevTestInput(float Delta)
 {
     if (!GetLocalPlayer() || IsFrontend()) { return; }
-    const bool Control = IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl);
-    const bool Chord = IsInputKeyDown(EKeys::Enter) && Control;
+    const bool Chord = IsInputKeyDown(EKeys::Enter) && (IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl));
     if (Chord && !bDevMenuChordDown) { ToggleDevTestMenu(); }
     bDevMenuChordDown = Chord;
-    // Ctrl+R repeats the open test menu's last action (its own command path, so the authority still decides).
-    const bool Repeat = IsInputKeyDown(EKeys::R) && Control;
-    if (Repeat && !bDevRepeatChordDown && HUDUI && HUDUI->DevTestPanel && HUDUI->DevTestPanel->IsPanelOpen())
-    {
-        HUDUI->DevTestPanel->RepeatLast();
-    }
-    bDevRepeatChordDown = Repeat;
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
     const auto* State = GetWorld()->GetGameState<ALDGameState>();
     if (bDevMenuPending && State && State->DemoLobby.DevTestSession && RootUI)
