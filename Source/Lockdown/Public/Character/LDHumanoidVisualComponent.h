@@ -91,6 +91,8 @@ public:
     // The local player's own body: its strikes show at full size with the ball orange; every other body's are smaller,
     // fainter and white (LDSliceVfx::FLook).
     void SetOwnBody(bool bOwn) { bOwnBody = bOwn; }
+    // A camp member's body: its knockout, aggro and walk home sound as a camp's (MobDeath, MobAggro, MobReset).
+    void SetCampBody(bool bCamp) { bCampBody = bCamp; }
     bool IsOwnBody() const { return bOwnBody; }
     // The roster seat whose palette the body wears (MAX_uint8 for none).
     uint8 PaletteSlot() const { return LookSlot; }
@@ -189,6 +191,11 @@ private:
     FLDObservedCastView HitCast;
     // The element states already sounded (their onset sting plays once per start).
     bool StateSounded[5] = {false, false, false, false, false};
+    // Hard control (root, stun) and a camp member's enraged and returning statuses as last set, and whether each start
+    // already sounded (ControlApplied, MobAggro, MobReset once per start, as the element states).
+    bool bHardControl = false, bCampEnraged = false, bCampReturning = false;
+    bool bControlSounded = false, bEnragedSounded = false, bReturningSounded = false;
+    bool bCampBody = false;
     // When the body's element state next pulses its rim shell (one state at a time; UpdateStates).
     double StateShellAt = -1;
     TWeakObjectPtr<class UAudioComponent> ChargeSound;

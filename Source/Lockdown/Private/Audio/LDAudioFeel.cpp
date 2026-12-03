@@ -103,15 +103,26 @@ void LDAudioFeel::Impact(const UObject& BodyContext, ELDObservedHitLook Look, ui
     const bool bOutcome = (HitFlags & (LDObservation::Parried | LDObservation::ShieldBroken | LDObservation::ShieldAbsorbed)) != 0;
     const ELDSkillVoice Hit = Look == ELDObservedHitLook::None || Look == ELDObservedHitLook::Magic ? VoiceOf(Cast).Hit : ELDSkillVoice::None;
     if (Hit != ELDSkillVoice::None && !bOutcome && Audio->PlaySkillHit(Hit, At, OtherGain * ((HitFlags & LDObservation::Critical) ? 1.25f : 1.f))) { return; }
-    const ELDAudioCue Cue = (HitFlags & LDObservation::Parried) ? ELDAudioCue::SelfParry
+    Audio->PlayAt(ImpactCue(Look, HitFlags, bFinisher, VoiceOf(Cast).Element), At, OtherGain * ((HitFlags & LDObservation::Critical) ? 1.25f : 1.f));
+}
+
+ELDAudioCue LDAudioFeel::ImpactCue(ELDObservedHitLook Look, uint8 HitFlags, bool bFinisher, ELDSkillVoice Element)
+{
+    return (HitFlags & LDObservation::Parried) ? ELDAudioCue::SelfParry
         : (HitFlags & LDObservation::ShieldBroken) ? ELDAudioCue::SelfShieldBreak
         : (HitFlags & LDObservation::ShieldAbsorbed) ? ELDAudioCue::SelfShieldHit
         : Look == ELDObservedHitLook::Electric ? ELDAudioCue::HitElectric
         : Look == ELDObservedHitLook::Fire ? ELDAudioCue::HitFire
         : Look == ELDObservedHitLook::Water ? ELDAudioCue::HitWater
+        : Look == ELDObservedHitLook::Magic && Element == ELDSkillVoice::Chill ? ELDAudioCue::HitChill
+        : Look == ELDObservedHitLook::Magic && Element == ELDSkillVoice::Rot ? ELDAudioCue::HitRot
         : Look == ELDObservedHitLook::Magic ? ELDAudioCue::HitMagic
         : bFinisher ? ELDAudioCue::HitFinisher : ELDAudioCue::HitBasic;
-    Audio->PlayAt(Cue, At, OtherGain * ((HitFlags & LDObservation::Critical) ? 1.25f : 1.f));
+}
+
+void LDAudioFeel::BodyCue(const UObject& BodyContext, bool bOwnBody, ELDAudioCue Cue, const FVector& At)
+{
+    if (ULDAudioSubsystem* Audio = AudioOf(BodyContext)) { Body(*Audio, Cue, bOwnBody, At); }
 }
 
 void LDAudioFeel::Reaction(const UObject& BodyContext, bool bOwnBody, uint8 Reaction, const FVector& At)
@@ -132,10 +143,10 @@ void LDAudioFeel::StateOnset(const UObject& BodyContext, bool bOwnBody, int32 In
     if (ULDAudioSubsystem* Audio = AudioOf(BodyContext)) { Body(*Audio, Cues[Index], bOwnBody, At, bOwnBody ? 1.f : OtherStateGain / OtherGain); }
 }
 
-void LDAudioFeel::Fall(const UObject& BodyContext, const FVector& At)
+void LDAudioFeel::Fall(const UObject& BodyContext, const FVector& At, bool bCamp)
 {
     // A knockout is a high-value event for everyone who sees it, so it plays at the threat level, not as a plain blow.
-    if (ULDAudioSubsystem* Audio = AudioOf(BodyContext)) { Audio->PlayAt(ELDAudioCue::BodyFall, At, OtherDangerGain); }
+    if (ULDAudioSubsystem* Audio = AudioOf(BodyContext)) { Audio->PlayAt(bCamp ? ELDAudioCue::MobDeath : ELDAudioCue::BodyFall, At, OtherDangerGain); }
 }
 
 void LDAudioFeel::Confirm(const UObject& Context, uint8 HitFlags, float Volume)
@@ -158,7 +169,7 @@ void LDAudioFeel::CreationBurst(const UObject& Context, bool bOwn, uint8 Element
     ULDAudioSubsystem* Audio = AudioOf(Context);
     if (!Audio) { return; }
     // A creation stands somewhere in the world, so even the own one sounds where it is. The blast is the low, long finisher;
-    // its element's hit names what went off (chill and rot have no hit of their own and take the magic one).
+    // its element's hit names what went off.
     const float Gain = bOwn ? 1.f : OtherDangerGain;
     Audio->PlayAt(ELDAudioCue::HitFinisher, At, Gain);
     const ELDAudioCue Layer = [Elements]
@@ -168,8 +179,8 @@ void LDAudioFeel::CreationBurst(const UObject& Context, bool bOwn, uint8 Element
         case ELDCombatElement::Fire: return ELDAudioCue::HitFire;
         case ELDCombatElement::Water: return ELDAudioCue::HitWater;
         case ELDCombatElement::Shock: return ELDAudioCue::HitElectric;
-        case ELDCombatElement::Chill:
-        case ELDCombatElement::Rot: return ELDAudioCue::HitMagic;
+        case ELDCombatElement::Chill: return ELDAudioCue::HitChill;
+        case ELDCombatElement::Rot: return ELDAudioCue::HitRot;
         default: return ELDAudioCue::None;
         }
     }();

@@ -541,6 +541,7 @@ void ALDObservedEntityProxy::Apply(const FLDObservedUnitView& Unit, double Visua
     ObservedHandle = Unit.Handle;
     ObservedEpoch = Unit.ObservationEpoch;
     const bool bCamp = Unit.Kind == ELDObservedUnitKind::CampMember;
+    Body->SetCampBody(bCamp);
     // Contenders wear their stable roster-slot tint; camp NPCs have their own look and never a contender colour.
     const uint16 NextLook = bCamp ? uint16(0x100 | Unit.CreatureId) : uint16(Unit.Presentation);
     if (Look != NextLook)
@@ -782,6 +783,8 @@ void ALDObservedGroundProxy::Apply(const FLDObservedGroundState& Ground, double 
     { Audio->StartGroundLoop(*this, Ground.Kind, GetActorLocation()); }
     if (bFresh)
     {
+        if (ULDAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr)
+        { Audio->PlayAt(LDAudio::GroundEdgeCue(Ground.Kind, true), GetActorLocation(), LDAudioFeel::OtherStateGain); }
         LDHitVfx::EBurst Kind;
         FLinearColor Tint;
         ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
@@ -824,6 +827,14 @@ void ALDObservedGroundProxy::EndPlay(const EEndPlayReason::Type Reason)
     if (ULDAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr) { Audio->StopGroundLoop(*this); }
     if (ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr) { Impacts->ClearForActor(*this); }
     Super::EndPlay(Reason);
+}
+
+void ALDObservedGroundProxy::SoundExpiry()
+{
+    // Its last sample had it about to run out: it expired in sight. A state walked out of sight leaves silently.
+    ULDAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr;
+    if (Audio && bShown && Shown.RemainingMs <= ExpiryWindowMs)
+    { Audio->PlayAt(LDAudio::GroundEdgeCue(Shown.Kind, false), GetActorLocation(), LDAudioFeel::OtherStateGain); }
 }
 
 void ALDObservedGroundProxy::Park()
@@ -1794,6 +1805,7 @@ ALDObservedGroundProxy* ALDWorldViewRelay::TakeGroundProxy(const FVector& At)
 void ALDWorldViewRelay::ParkGroundProxy(ALDObservedGroundProxy* Proxy)
 {
     if (!IsValid(Proxy)) { return; }
+    Proxy->SoundExpiry();
     if (IdleGroundProxies.Num() >= IdleProxyCap) { Proxy->Destroy(); return; }
     Proxy->Park();
     IdleGroundProxies.Add(Proxy);

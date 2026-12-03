@@ -575,6 +575,8 @@ private:
     uint64 ToldProtectionLifeRevision=0;
     // Stat milestones: the tiers the unlock line last spoke of (per match).
     FLDMilestoneTiers ToldMilestones;
+    // Whether the hold-Tab scoreboard was shown when its cue last sounded.
+    bool bScoreboardSounded=false;
     uint32 ToldMilestoneMatch=0;
     // The milestone notice counts already told this match (游斗, 接盘, 掏兜).
     LDHUD::FMilestoneNoticeCounts ToldNotices;

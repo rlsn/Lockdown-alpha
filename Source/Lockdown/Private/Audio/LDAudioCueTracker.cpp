@@ -1,5 +1,6 @@
 #include "Audio/LDAudioCueTracker.h"
 #include "Vision/LDViewTypes.h"
+#include "Development/LDDemoContentIds.h"
 
 void LDAudio::AddUnique(TArray<ELDAudioCue>& Out, ELDAudioCue Cue)
 {
@@ -12,78 +13,27 @@ void FLDAudioCueTracker::Observe(const FLDAudioFrame& Frame, TArray<ELDAudioCue>
     ObserveOwn(Frame, Out);
 }
 
+void FLDAudioCueTracker::CaptureCue(const FLDAudioFrame& Frame, ELDAudioCue Cue, TArray<ELDAudioCue>& Out)
+{
+    if (Frame.LocalSeconds - LastCaptureCueAt < CaptureRepeatSeconds) { return; }
+    LDAudio::AddUnique(Out, Cue);
+    LastCaptureCueAt = Frame.LocalSeconds;
+}
+
 void FLDAudioCueTracker::ObservePublic(const FLDAudioFrame& Frame, TArray<ELDAudioCue>& Out)
 {
     const FLDPublicMatchView* Public = Frame.Public;
     if (!Public || Public->Generation == 0) { return; }
-    const bool bOpen = Public->Phase == ELDMatchPhase::CaptureOpen || Public->CircleState != ELDCircleState::NotOpen;
-    if (Public->Generation != PublicGeneration)
+    // A match seen for the first time only primes: transitions before this sample are never replayed.
+    if (Public->Generation == PublicGeneration)
     {
-        // A match seen for the first time only primes: transitions before this sample are never replayed.
-        PublicGeneration = Public->Generation;
-        // A match first sampled anywhere past its opening rest has already started.
-        bFieldSeen = !(Public->Phase == ELDMatchPhase::Lobby || Public->Phase == ELDMatchPhase::Starting
-            || (Public->Phase == ELDMatchPhase::Rest && Public->Timeline.RestIndex == 0));
-        bOpenSeen = bOpen;
-        CircleEpoch = Public->CaptureEpoch;
-        GraffitiSeen = Public->GraffitiOwner;
+        ObserveFlow(*Public, Out);
+        ObserveFieldEvents(Frame, *Public, Out);
+        ObserveTurfRush(Frame, *Public, Out);
     }
-    else
-    {
-        // The match's first field segment starting after the opening rest is the match start; later segments, and a
-        // match first sampled already in the field, stay silent.
-        if (!bFieldSeen && Public->Phase == ELDMatchPhase::Development && Public->Timeline.FieldSegment == 0)
-        {
-            bFieldSeen = true;
-            LDAudio::AddUnique(Out, ELDAudioCue::MatchStart);
-        }
-        // At most one capture cue per sample; the opening outranks a simultaneous first occupier.
-        bool bCaptureCue = false;
-        if (bOpen && !bOpenSeen)
-        {
-            bOpenSeen = true;
-            LDAudio::AddUnique(Out, ELDAudioCue::CaptureOpened);
-            bCaptureCue = true;
-        }
-        if (Public->CaptureEpoch != CircleEpoch)
-        {
-            // Every public circle change advances the epoch, so one epoch is one event.
-            CircleEpoch = Public->CaptureEpoch;
-            const bool bRunning = Public->Phase == ELDMatchPhase::CaptureOpen;
-            // A freshly sprayed graffiti is the flagpole's fanfare (the opening cue) and outranks the zone change.
-            const bool bSprayed = Public->GraffitiOwner.IsValid() && Public->GraffitiOwner != GraffitiSeen;
-            const ELDAudioCue Circle = !bRunning ? ELDAudioCue::None
-                : bSprayed ? ELDAudioCue::CaptureOpened
-                : Public->CircleState == ELDCircleState::Solo ? ELDAudioCue::CaptureStarted
-                : Public->CircleState == ELDCircleState::Contested ? ELDAudioCue::CaptureContested : ELDAudioCue::None;
-            if (Circle != ELDAudioCue::None && !bCaptureCue && (bSprayed || Frame.LocalSeconds - LastCaptureCueAt >= CaptureRepeatSeconds))
-            {
-                LDAudio::AddUnique(Out, Circle);
-                bCaptureCue = true;
-            }
-        }
-        GraffitiSeen = Public->GraffitiOwner;
-        if (bCaptureCue) { LastCaptureCueAt = Frame.LocalSeconds; }
-    }
-
-    if (ShowdownGeneration != Public->Generation || !Public->Showdown.bStarted || !Frame.bClock)
-    {
-        ShowdownGeneration = Public->Generation;
-        ShowdownSeenAtMs = Public->Showdown.bStarted && Frame.bClock ? Frame.NowMs : -1;
-    }
-    else if (ShowdownSeenAtMs < 0) { ShowdownSeenAtMs = Frame.NowMs; }
-    else if (Frame.NowMs >= ShowdownSeenAtMs)
-    {
-        if (Public->Phase == ELDMatchPhase::Development || Public->Phase == ELDMatchPhase::CaptureOpen)
-        {
-            for (const int64 At : {Public->Showdown.EndsAtMs - 10000})
-            {
-                if (ShowdownSeenAtMs < At && Frame.NowMs >= At)
-                { LDAudio::AddUnique(Out, ELDAudioCue::CaptureContested); }
-            }
-        }
-        ShowdownSeenAtMs = Frame.NowMs;
-    }
+    PublicGeneration = Public->Generation;
+    Remember(*Public);
+    ObserveClock(Frame, *Public, Out);
 
     const FLDKillFeedView* Feed = Frame.KillFeed;
     if (Feed && Feed->Generation != 0 && Feed->Generation == Public->Generation)
@@ -91,6 +41,8 @@ void FLDAudioCueTracker::ObservePublic(const FLDAudioFrame& Frame, TArray<ELDAud
         if (Feed->Generation != KillGeneration) { KillGeneration = Feed->Generation; KillSerial = 0; }
         uint64 Newest = KillSerial;
         bool bFresh = false;
+        bool bAssist = false;
+        bool bBounty = false;
         for (const FLDKillNotice& Notice : Feed->Notices)
         {
             if (Notice.Serial <= KillSerial) { continue; }
@@ -99,9 +51,15 @@ void FLDAudioCueTracker::ObservePublic(const FLDAudioFrame& Frame, TArray<ELDAud
             const bool bCurrent = !Frame.bClock || Frame.NowMs - Notice.OccurredAtMs <= KillNoticeFreshMs;
             const bool bOwnDeath = Frame.Self.IsValid() && Notice.Victim == Frame.Self;
             bFresh |= bCurrent && !bOwnDeath;
+            bAssist |= bCurrent && !bOwnDeath && Frame.Self.IsValid() && Notice.Assisters.Contains(Frame.Self);
+            // The hot-search leader taken down by a contender claims its bounty (the kill feed's 终结悬赏 line).
+            bBounty |= bCurrent && Notice.Cause == ELDKillCause::Contender && Notice.Killer.IsValid()
+                && Notice.CreatureName == TEXT("leader_bounty");
         }
         KillSerial = Newest;
         if (bFresh) { LDAudio::AddUnique(Out, ELDAudioCue::KillNotice); }
+        if (bAssist) { LDAudio::AddUnique(Out, ELDAudioCue::SelfAssist); }
+        if (bBounty) { LDAudio::AddUnique(Out, ELDAudioCue::BountyClaim); }
     }
 
     const FLDResultView* Result = Frame.Result;
@@ -116,6 +74,191 @@ void FLDAudioCueTracker::ObservePublic(const FLDAudioFrame& Frame, TArray<ELDAud
         LDAudio::AddUnique(Out, !bHasWinner ? ELDAudioCue::MatchEndedNoWinner
             : Result->Winner == Frame.Self ? ELDAudioCue::MatchVictory : ELDAudioCue::MatchDefeat);
     }
+}
+
+void FLDAudioCueTracker::ObserveFlow(const FLDPublicMatchView& Public, TArray<ELDAudioCue>& Out) const
+{
+    const FLDTimelineView& Now = Public.Timeline;
+    const FLDTimelineView& Was = TimelineSeen;
+    if (Now.Stage == ELDMatchStage::Rest && (Was.Stage != ELDMatchStage::Rest || Was.RestIndex != Now.RestIndex))
+    {
+        LDAudio::AddUnique(Out, ELDAudioCue::RestStart);
+    }
+    // The first field segment starting is the match start; later segments and the final field have their own cue.
+    if (Now.Stage == ELDMatchStage::Field && (Was.Stage != ELDMatchStage::Field || Was.FieldSegment != Now.FieldSegment))
+    {
+        LDAudio::AddUnique(Out, Now.FieldSegment == 0 ? ELDAudioCue::MatchStart : ELDAudioCue::FieldStart);
+    }
+    if (Now.Stage == ELDMatchStage::FinalField && Was.Stage != ELDMatchStage::FinalField)
+    {
+        LDAudio::AddUnique(Out, ELDAudioCue::FieldStart);
+    }
+}
+
+void FLDAudioCueTracker::ObserveFieldEvents(const FLDAudioFrame& Frame, const FLDPublicMatchView& Public, TArray<ELDAudioCue>& Out)
+{
+    // The airdrop: a new serial is a new announcement; later phases of the same drop sound once each.
+    const FLDAirdropView& Drop = Public.Airdrop;
+    if (Drop.Serial != 0)
+    {
+        const bool bNew = Drop.Serial != AirdropSeen.Serial;
+        if (bNew || Drop.Phase != AirdropSeen.Phase)
+        {
+            if (Drop.Phase == ELDAirdropPhase::Announced && bNew) { LDAudio::AddUnique(Out, ELDAudioCue::AirdropAnnounce); }
+            else if (Drop.Phase == ELDAirdropPhase::Landed) { LDAudio::AddUnique(Out, ELDAudioCue::AirdropLand); }
+            else if (Drop.Phase == ELDAirdropPhase::Claimed) { LDAudio::AddUnique(Out, ELDAudioCue::AirdropClaim); }
+        }
+    }
+
+    // Camp markers by segment and camp: a newly revealed marker and the first clear of a revealed one.
+    for (const FLDFieldMarkerView& Marker : Public.Markers)
+    {
+        const FLDFieldMarkerView* Was = MarkersSeen.FindByPredicate([&Marker](const FLDFieldMarkerView& Seen)
+            { return Seen.Segment == Marker.Segment && Seen.CampId == Marker.CampId; });
+        if (Marker.Phase == ELDFieldMarkerPhase::Revealed && (!Was || Was->Phase != ELDFieldMarkerPhase::Revealed))
+        { LDAudio::AddUnique(Out, ELDAudioCue::CampMarked); }
+        else if (Marker.Phase == ELDFieldMarkerPhase::Claimed && Was && Was->Phase == ELDFieldMarkerPhase::Revealed)
+        { LDAudio::AddUnique(Out, ELDAudioCue::CampFirstClear); }
+    }
+
+    // The mid-field objective (mini flag or arena): opening, a new sole sprayer, a contest and the win.
+    const FLDObjectiveView& Objective = Public.Objective;
+    if (Objective.Serial != 0)
+    {
+        const bool bSame = Objective.Serial == ObjectiveSeen.Serial;
+        const bool bWasOpen = bSame && ObjectiveSeen.Phase == ELDObjectivePhase::Open;
+        if (Objective.Phase == ELDObjectivePhase::Open && !bWasOpen) { LDAudio::AddUnique(Out, ELDAudioCue::CaptureOpened); }
+        else if (Objective.Phase == ELDObjectivePhase::Won && (!bSame || ObjectiveSeen.Phase != ELDObjectivePhase::Won))
+        { LDAudio::AddUnique(Out, ELDAudioCue::CaptureDone); }
+        else if (Objective.Phase == ELDObjectivePhase::Open)
+        {
+            if (Objective.bContested && !ObjectiveSeen.bContested) { CaptureCue(Frame, ELDAudioCue::CaptureContested, Out); }
+            else if (!Objective.bContested && Objective.Sprayer.IsValid() && Objective.Sprayer != ObjectiveSeen.Sprayer)
+            { CaptureCue(Frame, ELDAudioCue::CaptureStarted, Out); }
+        }
+    }
+
+    // A delivery locker that was being held and is gone was opened (an unheld one that leaves simply expired).
+    for (const FLDLockerView& Was : LockersSeen)
+    {
+        if (Was.bChanneling && !Public.Lockers.ContainsByPredicate([&Was](const FLDLockerView& Now) { return Now.AnchorId == Was.AnchorId; }))
+        { LDAudio::AddUnique(Out, ELDAudioCue::LockerOpen); }
+    }
+
+    // 上热搜: a newly named leader; the player hears his own naming apart from another's.
+    const FGuid& Leader = Public.Leader.Leader;
+    if (Leader.IsValid() && Leader != LeaderSeen)
+    {
+        LDAudio::AddUnique(Out, Frame.Self.IsValid() && Leader == Frame.Self ? ELDAudioCue::HotSearchSelf : ELDAudioCue::HotSearchNew);
+    }
+
+    // 画饼老板: appearing, killed, leaving.
+    if (Public.Boss.Phase != BossSeen)
+    {
+        if (Public.Boss.Phase == ELDBossPhase::Alive) { LDAudio::AddUnique(Out, ELDAudioCue::BossAppear); }
+        else if (Public.Boss.Phase == ELDBossPhase::Down) { LDAudio::AddUnique(Out, ELDAudioCue::BossDown); }
+        else if (Public.Boss.Phase == ELDBossPhase::Left) { LDAudio::AddUnique(Out, ELDAudioCue::BossLeave); }
+    }
+}
+
+void FLDAudioCueTracker::ObserveTurfRush(const FLDAudioFrame& Frame, const FLDPublicMatchView& Public, TArray<ELDAudioCue>& Out)
+{
+    const auto IsOpen = [](const FLDTurfView& Turf) { return Turf.CircleState != ELDCircleState::NotOpen; };
+    if (Public.Turfs.ContainsByPredicate(IsOpen) && !TurfsSeen.ContainsByPredicate(IsOpen)) { LDAudio::AddUnique(Out, ELDAudioCue::TurfUnlock); }
+    for (const FLDTurfView& Turf : Public.Turfs)
+    {
+        const FLDTurfView* Was = TurfsSeen.FindByPredicate([&Turf](const FLDTurfView& Seen) { return Seen.Index == Turf.Index; });
+        if (!Was) { continue; }
+        if (Turf.Owner.IsValid() && Turf.Owner != Was->Owner) { LDAudio::AddUnique(Out, ELDAudioCue::TurfCaptured); }
+        else if (Turf.CircleState == ELDCircleState::Contested && Was->CircleState != ELDCircleState::Contested)
+        { CaptureCue(Frame, ELDAudioCue::CaptureContested, Out); }
+        else if (Turf.CircleState == ELDCircleState::Solo && Turf.Occupier.IsValid()
+            && (Was->CircleState != ELDCircleState::Solo || Was->Occupier != Turf.Occupier))
+        { CaptureCue(Frame, ELDAudioCue::CaptureStarted, Out); }
+    }
+
+    // An emblem reaching a carrier who is one delivery from the win is the match point; any other is a mint or a pickup.
+    const auto ScoreOf = [&Public](const FGuid& Contender)
+    {
+        const FLDTurfScoreView* Row = Public.Scores.FindByPredicate([&Contender](const FLDTurfScoreView& S) { return S.Contender == Contender; });
+        return Row ? Row->Score : 0;
+    };
+    const auto Reached = [&](const FGuid& Carrier, ELDAudioCue Otherwise)
+    {
+        const int32 Win = Public.Showdown.WinScore;
+        LDAudio::AddUnique(Out, Win > 0 && ScoreOf(Carrier) + 1 >= Win ? ELDAudioCue::MatchPoint : Otherwise);
+    };
+    for (const FLDEmblemView& Emblem : Public.Emblems)
+    {
+        const FLDEmblemView* Was = EmblemsSeen.FindByPredicate([&Emblem](const FLDEmblemView& Seen) { return Seen.Serial == Emblem.Serial; });
+        if (!Was)
+        {
+            // A turf mints its emblem straight into its guard's hand.
+            if (Emblem.Carrier.IsValid()) { Reached(Emblem.Carrier, ELDAudioCue::BadgeProduced); }
+            else { LDAudio::AddUnique(Out, ELDAudioCue::BadgeProduced); }
+            continue;
+        }
+        if (Emblem.Carrier.IsValid() && Emblem.Carrier != Was->Carrier) { Reached(Emblem.Carrier, ELDAudioCue::BadgePickup); }
+        else if (!Emblem.Carrier.IsValid() && Was->Carrier.IsValid()) { LDAudio::AddUnique(Out, ELDAudioCue::BadgeDrop); }
+        else if (Emblem.Carrier.IsValid())
+        {
+            if (Emblem.DeliverDueAtMs > 0 && Was->DeliverDueAtMs == 0) { LDAudio::AddUnique(Out, ELDAudioCue::DeliverStart); }
+            else if (Emblem.DeliverDueAtMs == 0 && Was->DeliverDueAtMs > 0) { LDAudio::AddUnique(Out, ELDAudioCue::DeliverBreak); }
+        }
+    }
+    for (const FLDTurfScoreView& Row : Public.Scores)
+    {
+        const FLDTurfScoreView* Was = ScoresSeen.FindByPredicate([&Row](const FLDTurfScoreView& S) { return S.Contender == Row.Contender; });
+        // Only a rise over a score already seen: the score rows arriving with the final field are not deliveries.
+        if (Was && Row.Score > Was->Score) { LDAudio::AddUnique(Out, ELDAudioCue::Delivered); }
+    }
+}
+
+void FLDAudioCueTracker::ObserveClock(const FLDAudioFrame& Frame, const FLDPublicMatchView& Public, TArray<ELDAudioCue>& Out)
+{
+    // Clock warnings sound when the shared clock crosses their instant between two samples of the same match, so a
+    // first sample never replays one and they do not depend on replication changes.
+    if (ClockGeneration != Public.Generation || !Frame.bClock || ClockSeenAtMs < 0)
+    {
+        ClockGeneration = Public.Generation;
+        ClockSeenAtMs = Frame.bClock ? Frame.NowMs : -1;
+        return;
+    }
+    const auto Crossed = [this, &Frame](int64 At) { return ClockSeenAtMs < At && Frame.NowMs >= At; };
+    const FLDTimelineView& Timeline = Public.Timeline;
+    if (Public.Phase == ELDMatchPhase::Development && Timeline.Stage == ELDMatchStage::Field
+        && Timeline.StepEndsAtMs > 0 && Timeline.StepEndsAtMs < MAX_int64 && Crossed(Timeline.StepEndsAtMs - EndingWarnMs))
+    { LDAudio::AddUnique(Out, ELDAudioCue::FieldEnding); }
+    if (Public.Phase == ELDMatchPhase::CaptureOpen && Public.Showdown.bStarted && Crossed(Public.Showdown.EndsAtMs - EndingWarnMs))
+    { LDAudio::AddUnique(Out, ELDAudioCue::FieldEnding); }
+    if (Timeline.Stage == ELDMatchStage::Rest && Timeline.Step == ELDRestStep::Return && !Timeline.bCountdownPaused)
+    {
+        for (int32 Second = 1; Second <= CountdownTicks; ++Second)
+        {
+            if (Crossed(Timeline.StepEndsAtMs - Second * 1000)) { LDAudio::AddUnique(Out, ELDAudioCue::CountdownTick); }
+        }
+    }
+    ClockSeenAtMs = FMath::Max(ClockSeenAtMs, Frame.NowMs);
+}
+
+void FLDAudioCueTracker::Remember(const FLDPublicMatchView& Public)
+{
+    TimelineSeen = Public.Timeline;
+    AirdropSeen = Public.Airdrop;
+    MarkersSeen = Public.Markers;
+    ObjectiveSeen = Public.Objective;
+    LockersSeen = Public.Lockers;
+    LeaderSeen = Public.Leader.Leader;
+    BossSeen = Public.Boss.Phase;
+    TurfsSeen = Public.Turfs;
+    EmblemsSeen = Public.Emblems;
+    ScoresSeen = Public.Scores;
+}
+
+bool FLDAudioCueTracker::IsProtected(const FLDCombatOwnerView& Combat)
+{
+    return Combat.Statuses.ContainsByPredicate([](const FLDCombatStatusView& Status)
+    { return Status.StatusId == uint8(ELDDemoStatusId::RespawnProtection); });
 }
 
 void FLDAudioCueTracker::ObserveOwn(const FLDAudioFrame& Frame, TArray<ELDAudioCue>& Out)
@@ -150,6 +293,7 @@ void FLDAudioCueTracker::ObserveOwn(const FLDAudioFrame& Frame, TArray<ELDAudioC
             HitMaxHPP2 = Combat->MaxHPP2;
             HitSeenAtMs = Combat->Cues.LastHitAtMs;
             PickupSeenAtMs = Combat->Cues.LastPickupAtMs;
+            bProtectedSeen = IsProtected(*Combat);
         }
         else if (Combat->Revision > HitRevision)
         {
@@ -159,10 +303,18 @@ void FLDAudioCueTracker::ObserveOwn(const FLDAudioFrame& Frame, TArray<ELDAudioC
             {
                 if (Facts.LastPickupAtMs <= Combat->AsOfMs && Frame.OwnLifePhase == ELDLifePhase::Alive && Combat->HPP2 > 0)
                 {
-                    LDAudio::AddUnique(Out, ELDAudioCue::SelfPickup);
+                    // A health pack (a flat heal) stamps its receipt with the pickup's time; any other pickup is a recovery orb.
+                    LDAudio::AddUnique(Out, Facts.LastRecoveryPackAtMs == Facts.LastPickupAtMs ? ELDAudioCue::PickupPack : ELDAudioCue::SelfPickup);
                 }
                 PickupSeenAtMs = Facts.LastPickupAtMs;
             }
+            // The respawn protection ending while alive, by running out or by the player's own first attack.
+            const bool bProtected = IsProtected(*Combat);
+            if (bProtectedSeen && !bProtected && Frame.OwnLifePhase == ELDLifePhase::Alive && Combat->HPP2 > 0)
+            {
+                LDAudio::AddUnique(Out, ELDAudioCue::ProtectionEnd);
+            }
+            bProtectedSeen = bProtected;
             // Lost points with an unchanged or larger maximum: a smaller maximum only clamps.
             // A lethal hit is left to the death cue.
             const bool bLost = Combat->HPP2 < HitHPP2 && Combat->MaxHPP2 >= HitMaxHPP2 && Combat->HPP2 > 0;
@@ -206,11 +358,22 @@ void FLDAudioCueTracker::ObserveOwn(const FLDAudioFrame& Frame, TArray<ELDAudioC
         {
             GrowthMatch = Growth->Generation;
             GrowthLevel = Growth->Level;
+            GrowthSlots = Growth->Actives.Num();
+            GrowthRewards = Growth->FieldRewards.Num();
         }
         else
         {
             if (Growth->Level > GrowthLevel) { LDAudio::AddUnique(Out, ELDAudioCue::LevelUp); }
             GrowthLevel = FMath::Max(GrowthLevel, Growth->Level);
+            // Every open Q/W/E slot holds a delivery, so one more listed is a slot opening.
+            if (Growth->Actives.Num() > GrowthSlots) { LDAudio::AddUnique(Out, ELDAudioCue::UISlotUnlock); }
+            GrowthSlots = FMath::Max(GrowthSlots, Growth->Actives.Num());
+            // The peddler has no public use event: the own claimed offer is its reward row.
+            for (int32 Index = FMath::Max(0, GrowthRewards); Index < Growth->FieldRewards.Num(); ++Index)
+            {
+                if (Growth->FieldRewards[Index].Event == FName(TEXT("peddler"))) { LDAudio::AddUnique(Out, ELDAudioCue::VendorUse); }
+            }
+            GrowthRewards = Growth->FieldRewards.Num();
         }
     }
 }

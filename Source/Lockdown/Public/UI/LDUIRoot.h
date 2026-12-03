@@ -184,6 +184,11 @@ private:
     bool bRosterBuilt = false;
     bool bSeenHost = false;
     uint32 SeenLobbyGeneration = 0;
+    // The lobby the join, leave and ready sounds last compared with (RefreshLobby).
+    uint32 SoundLobbyGeneration = 0;
+    TArray<FGuid> SoundLobbyMembers;
+    bool bSoundLobbyOwner = false;
+    bool bSoundLobbyReady = false;
     uint64 SeenLobbyRoster = 0;
     uint64 SeenLobbyPublic = 0;
     FGuid SeenSelf;

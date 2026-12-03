@@ -264,6 +264,8 @@ private:
     uint64 RingAckRevision=0;
     uint32 RingStateMatch=0;
     TArray<uint8> RingKnownTiers;
+    // Whether the ring was active when its open or close cue last sounded.
+    bool bRingSounded=false;
     bool bRingPointsSeeded=false;
     double RingHubConfirmAt=-1.;
     double LastRingHoverCueAt=-1.;

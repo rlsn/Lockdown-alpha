@@ -14,7 +14,7 @@ namespace
         nullptr, nullptr, TEXT("LevelUp"), TEXT("SelfDeath"), TEXT("SelfRespawn"),
         TEXT("UIClick"), TEXT("SelfShieldHit"), nullptr, nullptr, nullptr, TEXT("SelfShieldBreak"),
         TEXT("SelfDash"), TEXT("UIHover"), TEXT("UIPickup"), TEXT("UIInstall"), TEXT("UIReject"), TEXT("UIWorkshopOpen"),
-        TEXT("UIWorkshopClose"), TEXT("UIOfferDeal"), TEXT("UIChoose"), TEXT("UIGain"), TEXT("UIAddPoint"), TEXT("UIHoldCharge"),
+        TEXT("UIWorkshopClose"), TEXT("UIOfferDeal"), TEXT("UIChoose"), TEXT("UIGain"), TEXT("UIAddPoint"), nullptr,
         nullptr, TEXT("SelfDealtImpact"), TEXT("SelfDealtAccent"),
         nullptr, TEXT("SelfParry"), TEXT("SelfPickup"), TEXT("UIMedalFuse"),
         TEXT("SwingLight"), TEXT("SwingFinisher"), TEXT("HitBasic"), TEXT("HitFinisher"), TEXT("HitElectric"), TEXT("HitFire"),
@@ -22,7 +22,21 @@ namespace
         TEXT("ReactionFog"), TEXT("ReactionConduct"), TEXT("ReactionOverload"), TEXT("ReactionMelt"), TEXT("ReactionMethane"),
         TEXT("ReactionFreeze"), TEXT("ReactionFerment"), TEXT("ReactionShatter"), TEXT("ReactionCorrode"), TEXT("ReactionFrostbite"),
         TEXT("StateBurn"), TEXT("StateWet"), TEXT("StateShock"), TEXT("StateChill"), TEXT("StateRot"), TEXT("MatchStart"), TEXT("BodyFall"),
-        TEXT("GroundPuddle"), TEXT("GroundIce"), TEXT("GroundFire"), TEXT("GroundMiasma"), TEXT("GroundField")
+        TEXT("GroundPuddle"), TEXT("GroundIce"), TEXT("GroundFire"), TEXT("GroundMiasma"), TEXT("GroundField"),
+        TEXT("FieldStart"), TEXT("FieldEnding"), TEXT("RestStart"), TEXT("CountdownTick"), TEXT("AirdropAnnounce"), TEXT("AirdropLand"),
+        TEXT("AirdropClaim"), TEXT("CampMarked"), TEXT("CampFirstClear"), TEXT("CaptureDone"), TEXT("LockerOpen"), TEXT("HotSearchNew"),
+        TEXT("HotSearchSelf"), TEXT("BossAppear"), TEXT("BossDown"), TEXT("BossLeave"),
+        TEXT("TurfUnlock"), TEXT("TurfCaptured"), TEXT("BadgeProduced"), TEXT("BadgePickup"), TEXT("BadgeDrop"), TEXT("DeliverStart"),
+        TEXT("DeliverBreak"), TEXT("Delivered"), TEXT("MatchPoint"), TEXT("SelfAssist"),
+        TEXT("MilestoneTier1"), TEXT("MilestoneTier2"), TEXT("MilestoneTier3"), TEXT("MilestoneLost"),
+        TEXT("UIStash"), TEXT("UISell"), TEXT("UITradeIn"), TEXT("UIBuy"), TEXT("UIShopRefresh"), TEXT("UIUndo"), TEXT("UIWash"),
+        TEXT("UISwapCard"), TEXT("UIToggleAttack"), TEXT("UIRadialOpen"), TEXT("UIRadialClose"), TEXT("UITab"), TEXT("UIReady"),
+        TEXT("UIScoreboard"), TEXT("UIMenuOpen"), TEXT("UILobbyJoin"), TEXT("UILobbyLeave"),
+        TEXT("HitChill"), TEXT("HitRot"), TEXT("DashOther"), TEXT("ControlApplied"), TEXT("ShieldGain"), TEXT("HealBurst"),
+        TEXT("ProtectionEnd"), TEXT("UISlotReady"), TEXT("GroundPuddleStart"), TEXT("GroundPuddleStop"), TEXT("GroundIceStart"), TEXT("GroundIceStop"),
+        TEXT("GroundFireStart"), TEXT("GroundFireStop"), TEXT("GroundMiasmaStart"), TEXT("GroundMiasmaStop"), TEXT("GroundFieldStart"), TEXT("GroundFieldStop"),
+        TEXT("UIPointGain"), TEXT("UISlotUnlock"), TEXT("VendorUse"), TEXT("BountyClaim"), TEXT("MobAggro"), TEXT("MobDeath"),
+        TEXT("MobReset"), TEXT("PickupPack"), TEXT("MilestoneTakeover"), TEXT("MilestonePickKnock"), TEXT("MilestoneShieldBreak"), TEXT("UINetDrop")
     };
     static_assert(UE_ARRAY_COUNT(AudioCueIds) == int32(ELDAudioCue::Count), "Every cue number needs exactly one stable id or a retired hole.");
 
@@ -123,10 +137,21 @@ bool LDAudio::CueLoops(ELDAudioCue Cue)
     return Cue >= ELDAudioCue::GroundPuddle && Cue <= ELDAudioCue::GroundField;
 }
 
+bool LDAudio::CuePitchJitters(ELDAudioCue Cue)
+{
+    return Cue == ELDAudioCue::UIHover || Cue == ELDAudioCue::UIClick || Cue == ELDAudioCue::UITab || Cue == ELDAudioCue::UIChoose
+        || Cue == ELDAudioCue::UIInstall || Cue == ELDAudioCue::UIGain || Cue == ELDAudioCue::UISlotReady || Cue == ELDAudioCue::UIPointGain;
+}
+
 ELDAudioCue LDAudio::GroundLoopCue(uint8 Kind)
 {
     // ELDGroundStateKind: 1 Puddle, 2 Ice, 3 Fire, 4 Miasma, 5 Field.
     return Kind >= 1 && Kind <= 5 ? ELDAudioCue(uint8(ELDAudioCue::GroundPuddle) + Kind - 1) : ELDAudioCue::None;
+}
+
+ELDAudioCue LDAudio::GroundEdgeCue(uint8 Kind, bool bStart)
+{
+    return Kind >= 1 && Kind <= 5 ? ELDAudioCue(uint8(ELDAudioCue::GroundPuddleStart) + 2 * (Kind - 1) + (bStart ? 0 : 1)) : ELDAudioCue::None;
 }
 
 bool LDAudio::IsPlayableCue(ELDAudioCue Cue)

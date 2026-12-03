@@ -93,7 +93,6 @@ bool ULDChoicesPanel::PickCard(const FGuid& Offer,int32 Index,bool bInstall,ELDD
         Command.Element=Element!=ELDDemoElement::None?Element:Target.Element;
         if(!Target.Active.IsNone()&&!FLDDefinitionWire::Encode(Target.Active,Command.TargetDefinition)){Tell(TEXT("没有提交：技能标识无效。"));return false;}
     }
-    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return Send(Command);
 }
 bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex,ELDDemoElement Element)
@@ -114,7 +113,6 @@ bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex,
     if(!FLDDefinitionWire::Encode(Id,Command.Option)){Tell(TEXT("没有提交：这张牌的标识无效。"));return false;}
     Command.bInstallIfPossible=true;Command.CardTarget=ELDCardTargetKind::Skill;Command.Element=Element;
     if(!FLDDefinitionWire::Encode(Active,Command.TargetDefinition)){Tell(TEXT("没有提交：技能标识无效。"));return false;}
-    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return Send(Command);
 }
 bool ULDChoicesPanel::SetDelivery(uint8 SlotIndex,FName Row)
@@ -126,7 +124,6 @@ bool ULDChoicesPanel::SetDelivery(uint8 SlotIndex,FName Row)
     FLDBuildCommand Command;
     Command.Kind=ELDBuildCommandKind::SetDelivery;Command.Slot=SlotIndex;
     if(!FLDDefinitionWire::Encode(Row,Command.Option)){Tell(TEXT("没有提交：投送方式的标识无效。"));return false;}
-    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return Send(Command);
 }
 bool ULDChoicesPanel::SetNonAttack(uint8 SlotIndex,bool bNonAttack)
@@ -137,7 +134,6 @@ bool ULDChoicesPanel::SetNonAttack(uint8 SlotIndex,bool bNonAttack)
     if(LDHUD::IsNonAttack(Latest,LDHUD::ActiveInSlot(Latest,SlotIndex))==bNonAttack){return false;}
     FLDBuildCommand Command;
     Command.Kind=ELDBuildCommandKind::SetNonAttack;Command.Slot=SlotIndex;Command.bNonAttack=bNonAttack;
-    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return Send(Command);
 }
 bool ULDChoicesPanel::RerollCards(const FGuid& Offer)
@@ -183,7 +179,6 @@ bool ULDChoicesPanel::BuyShopSlot(int32 Index)
     if(Row.bSold){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::ShopSoldOut));return false;}
     if(Latest.UnspentPoints<Row.Price){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::NotEnoughPoints));return false;}
     Command.Slot=uint8(Index);
-    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return Send(Command);
 }
 bool ULDChoicesPanel::BuyShopSkillPoint()
@@ -221,7 +216,6 @@ bool ULDChoicesPanel::UndoLast()
     if(Latest.UndoKind==ELDBuildCommandKind::None){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::NothingToUndo));return false;}
     FLDBuildCommand Command;
     Command.Kind=ELDBuildCommandKind::Undo;
-    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return Send(Command);
 }
 bool ULDChoicesPanel::Send(FLDBuildCommand Command)
@@ -256,8 +250,8 @@ void ULDChoicesPanel::FinishRequest()
 void ULDChoicesPanel::ShowFinal(const FLDBuildReceipt& Receipt)
 {
     ResultLine=LDHUD::BuildReceiptText(Receipt,LatestContent,SlotKeys);
-    // A refusal gets its cue.
-    if(Receipt.Header.Outcome!=ELDReceiptOutcome::Applied){LDWidgets::PlayCue(this,ELDAudioCue::UIReject);}
+    // A refusal gets its cue; an applied command sounds its own now that the server confirmed it.
+    LDWidgets::PlayCue(this,Receipt.Header.Outcome!=ELDReceiptOutcome::Applied?ELDAudioCue::UIReject:LDHUD::BuildAppliedCue(Receipt.Kind));
 }
 // The pending entry clears exactly when the controller releases its in-flight request: a final submit answer, an
 // unreserved rejection, or a final/expired receipt. Other answers only explain the wait.

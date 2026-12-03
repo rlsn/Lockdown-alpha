@@ -377,11 +377,7 @@ def ui_add_point(n):  # a short rise with a spark
     return finish(mix((0, ui("toggle", n + 1, 4, 0.15), 0), (0.01, band(fab("MagicCast_Buff1", n, 4, 0.25, 0.15), lo=2500), -9)), -19)
 
 
-def ui_hold_charge(n):  # holding to confirm: a rising charge
-    return finish(mix((0, fab("MagicRiser_Charge1", n, 3, 0.9, 0.2), 0), (0, ui("maximize", n + 1, 9, 0.4), -8)), -21)
-
-
-def ui_medal_fuse(n):  # two element stones clinking together and fusing with a shimmer
+def ui_medal_fuse(n):  # two copies of a card stacking: two metal clinks and a shimmer
     return finish(mix((0, kenney(IMPACT, "impactMetal_light_", n, 5, 0.12), 0), (0.09, kenney(IMPACT, "impactMetal_light_", n + 2, 5, 0.12), -2),
                       (0.12, band(fab("MagicFade_Appear1", n, 3, 0.45, 0.25), lo=1500), -6)), -18)
 
@@ -464,7 +460,7 @@ SOUNDS = {"hit_basic": hit_basic, "hit_finisher": hit_finisher, "hit_electric": 
           "react_ferment": react_ferment, "react_corrode": react_corrode, "react_frostbite": react_frostbite,
           "ui_pickup": ui_pickup, "ui_install": ui_install, "ui_reject": ui_reject, "ui_workshop_open": ui_workshop_open,
           "ui_workshop_close": ui_workshop_close, "ui_offer_deal": ui_offer_deal, "ui_gain": ui_gain,
-          "ui_add_point": ui_add_point, "ui_hold_charge": ui_hold_charge,
+          "ui_add_point": ui_add_point,
           "ui_medal_fuse": ui_medal_fuse,
           "ground_puddle": (ground_puddle, 1), "ground_ice": (ground_ice, 1), "ground_fire": (ground_fire, 1),
           "ground_miasma": (ground_miasma, 1), "ground_field": (ground_field, 1)}

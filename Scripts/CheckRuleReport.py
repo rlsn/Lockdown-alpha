@@ -59,6 +59,8 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.AudioFeelSync",
         "Lockdown.Rules.ActionMotionFamilies",
         "Lockdown.Rules.AudioCuePublic",
+        "Lockdown.Rules.AudioCueMatchEvents",
+        "Lockdown.Rules.AudioCueWorldMoments",
         "Lockdown.Rules.BuildEvaluation.Horizon",
         "Lockdown.Rules.BuildEvaluation.Input",
         "Lockdown.Rules.BuildEvaluation.OperationGates",

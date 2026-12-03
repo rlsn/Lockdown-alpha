@@ -176,19 +176,19 @@ bool ULDComponentStorage::Send(FLDBuildCommand Command)
     if(Answers==Before){PendingRequest=Request;}
     return true;
 }
-void ULDComponentStorage::FinishRequest(const FString& Text,bool bRefused)
+void ULDComponentStorage::FinishRequest(const FString& Text,bool bRefused,ELDBuildCommandKind Kind)
 {
     PendingRequest=0;
     const bool bStacked=bPendingCopyStack;
     bPendingCopyStack=false;
     if(bRefused){LDWidgets::PlayCue(this,ELDAudioCue::UIReject);}
-    else if(!Text.IsEmpty()){LDWidgets::PlayCue(this,bStacked?ELDAudioCue::UIMedalFuse:ELDAudioCue::UIInstall);}
+    else if(!Text.IsEmpty()){LDWidgets::PlayCue(this,bStacked?ELDAudioCue::UIMedalFuse:LDHUD::BuildAppliedCue(Kind));}
     if(!Text.IsEmpty()&&Notify){Notify(FString(LDTerms::Storage)+TEXT("：")+Text);}
 }
 void ULDComponentStorage::ShowFinal(const FLDBuildReceipt& Receipt)
 {
     const bool bApplied=Receipt.Header.Outcome==ELDReceiptOutcome::Applied;
-     FinishRequest(LDHUD::BuildReceiptText(Receipt,LatestContent),!bApplied);
+    FinishRequest(LDHUD::BuildReceiptText(Receipt,LatestContent),!bApplied,Receipt.Kind);
 }
 // The pending entry clears exactly when the controller releases its in-flight request (like the growth panel's).
 void ULDComponentStorage::HandleSubmit(const FLDSubmitResult& Result)

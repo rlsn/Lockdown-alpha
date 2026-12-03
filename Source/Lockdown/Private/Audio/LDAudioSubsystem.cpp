@@ -270,6 +270,7 @@ bool ULDAudioSubsystem::Play(ELDAudioCue Cue, float VolumeMultiplier, float Pitc
     const bool bInterface = ULDAudioCatalog::BusOf(Cue) == ELDAudioBus::UI;
     // The shield break reuses the punch body, pitched up so it reads as a brittle shell rather than flesh.
     if (Cue == ELDAudioCue::SelfShieldBreak) { Pitch *= 1.35f; }
+    if (LDAudio::CuePitchJitters(Cue)) { Pitch *= 1.f + TakeRandom.FRandRange(-LDAudio::CuePitchJitter, LDAudio::CuePitchJitter); }
     return Emit(LDAudio::CueId(Cue), Take, false, FVector::ZeroVector, VolumeMultiplier, Pitch, bInterface);
 }
 

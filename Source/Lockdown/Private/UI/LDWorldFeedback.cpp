@@ -23,6 +23,9 @@ static_assert(LDWorldFeedback::UnitHoldMaxSeconds>LDObservedPresentation::MaxDel
 #include "Framework/LDCaptureTypes.h"
 #include "Framework/LDGameState.h"
 #include "Framework/LDPlayerController.h"
+#include "Audio/LDAudioFeel.h"
+#include "Audio/LDAudioSubsystem.h"
+#include "UI/LDWidgets.h"
 #include "Vision/LDViewTypes.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Components/CapsuleComponent.h"
@@ -264,6 +267,11 @@ void LDWorldFeedback::FTracker::ObserveUnits(const FSample& Sample,TArray<FEvent
     }
     Units=MoveTemp(Seen);
     bFrame=true;FrameGeneration=Frame->Generation;FrameRevision=Frame->Revision;
+}
+
+ELDAudioCue LDWorldFeedback::CueOf(EKind Kind)
+{
+    return Kind==EKind::Heal||Kind==EKind::UnitHeal?ELDAudioCue::HealBurst:Kind==EKind::ShieldGain?ELDAudioCue::ShieldGain:ELDAudioCue::None;
 }
 
 // #198: stat points earned so far are the unspent ones plus every point already allocated.
@@ -573,7 +581,7 @@ void ULDWorldFeedback::NativeTick(const FGeometry& Geometry,float Delta)
     Tracker.Observe(Sample,Events);
     for(const LDWorldFeedback::FEvent& Event:Events)
     {
-        if(Event.bOwn){Present(Event,Now);continue;}
+        if(Event.bOwn){Present(Event,Now);LDWidgets::PlayCue(this,LDWorldFeedback::CueOf(Event.Kind));continue;}
         LDWorldFeedback::FHeldNumber& Waiting=Held.AddDefaulted_GetRef();Waiting.Event=Event;Waiting.QueuedAt=Now;
     }
     while(Held.Num()>WorldFeedbackMaxFloaters){Held.RemoveAt(0);}
@@ -587,7 +595,14 @@ void ULDWorldFeedback::NativeTick(const FGeometry& Geometry,float Delta)
         const bool bPresented=Frame&&Relay->ReadPresentedLocation(Waiting.Event.Handle,Waiting.Event.Epoch,Presented);
         const LDWorldFeedback::EUnitHold Hold=LDWorldFeedback::UnitHold(bPresented,bPresentationClock,PresentationAt,Waiting.Event.SampledAtServerSec,Now-Waiting.QueuedAt);
         if(Hold==LDWorldFeedback::EUnitHold::Hold){++Index;continue;}
-        if(Hold==LDWorldFeedback::EUnitHold::Release){Present(Waiting.Event,Now);}
+        if(Hold==LDWorldFeedback::EUnitHold::Release)
+        {
+            Present(Waiting.Event,Now);
+            // A visible unit's heal sounds where the number rises, with its delayed pose.
+            const ELDAudioCue Cue=LDWorldFeedback::CueOf(Waiting.Event.Kind);
+            ULDAudioSubsystem* Audio=Cue!=ELDAudioCue::None&&bPresented&&GetGameInstance()?GetGameInstance()->GetSubsystem<ULDAudioSubsystem>():nullptr;
+            if(Audio){Audio->PlayAt(Cue,Presented,LDAudioFeel::OtherGain);}
+        }
         Held.RemoveAt(Index);
     }
     // A unit's numbers vanish with its presentation (no LastSeen); every other line ends with its own local timeline.

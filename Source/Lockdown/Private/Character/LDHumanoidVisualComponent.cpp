@@ -311,6 +311,9 @@ void ULDHumanoidVisualComponent::SetElementStates(const TArray<FLDObservedStatus
     // A camp member on guard braces as a contender does; enraged, it flares as a taunt does.
     GuardOn[1] |= Has(ELDDemoStatusId::CampGuarding);
     GuardOn[10] |= Has(ELDDemoStatusId::CampEnraged);
+    bHardControl = Has(ELDDemoStatusId::Root) || Has(ELDDemoStatusId::Stun);
+    bCampEnraged = Has(ELDDemoStatusId::CampEnraged);
+    bCampReturning = Has(ELDDemoStatusId::CampReturning);
 }
 
 void ULDHumanoidVisualComponent::SetLevel(uint8 Level)
@@ -335,6 +338,19 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         const bool bStarted = StateStacks[Index] > 0 && !bFalling;
         if (bStarted && !StateSounded[Index] && CanShowImpact()) { LDAudioFeel::StateOnset(*this, bOwnBody, Index, Pivot->GetComponentLocation()); }
         StateSounded[Index] = bStarted;
+        if (Index == 0)
+        {
+            // A hard control and a camp member's aggro and walk home sting once per start, on the same terms.
+            const FVector At = Pivot->GetComponentLocation();
+            const auto Edge = [this, bFalling, &At](bool bOn, bool& bSounded, ELDAudioCue Cue)
+            {
+                if (bOn && !bFalling && !bSounded && CanShowImpact()) { LDAudioFeel::BodyCue(*this, bOwnBody, Cue, At); }
+                bSounded = bOn && !bFalling;
+            };
+            Edge(bHardControl, bControlSounded, ELDAudioCue::ControlApplied);
+            Edge(bCampBody && bCampEnraged, bEnragedSounded, ELDAudioCue::MobAggro);
+            Edge(bCampBody && bCampReturning, bReturningSounded, ELDAudioCue::MobReset);
+        }
         const bool bOn = bShow && StateStacks[Index] > 0;
         if (!bOn)
         {
@@ -518,6 +534,8 @@ void ULDHumanoidVisualComponent::UpdateDash(const FVector& Velocity, bool bFalli
     if (!bDashing)
     {
         bDashing = true;
+        // Another body's dash sounds at its launch; the own dash sounds from its receipt (SelfDash).
+        if (!bOwnBody) { LDAudioFeel::BodyCue(*this, false, ELDAudioCue::DashOther, Floor); }
         // The launch kicks a low ring of dust off the floor where the body stood.
         Impacts->PlayPack(LDSliceVfx::EPack::DustRing, Floor - FVector(0, 0, 6.f), .35f);
     }
@@ -1053,7 +1071,7 @@ bool ULDHumanoidVisualComponent::ShowSliceImpact(const FPendingImpact& Impact, c
 void ULDHumanoidVisualComponent::PlayFall()
 {
     // A visible other body's knockout sounds with its dust ring; the own death sounds from the owner tracker.
-    if (FallAt < 0 && !bOwnBody && CanShowImpact() && Pivot) { LDAudioFeel::Fall(*this, Pivot->GetComponentLocation()); }
+    if (FallAt < 0 && !bOwnBody && CanShowImpact() && Pivot) { LDAudioFeel::Fall(*this, Pivot->GetComponentLocation(), bCampBody); }
     ClearImpacts();
     // A visible fall knocks a ring of dust out over the floor and leaves a scuff; it plays out on its own while the body sinks.
     UWorld* World = GetWorld();

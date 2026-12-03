@@ -6,6 +6,8 @@
 #include "Character/LDHitFeel.h"
 #include "Audio/LDAudioTypes.h"
 #include "Audio/LDMusicSelection.h"
+#include "UI/LDHUDModel.h"
+#include "UI/LDWorldFeedback.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
 #include "Framework/LDCaptureTypes.h"
@@ -33,31 +35,29 @@ bool FLDAudioCuePublicTest::RunTest(const FString& Parameters)
 {
     FLDAudioCueTracker Tracker;
     const FGuid Self=FGuid::NewGuid(),Other=FGuid::NewGuid();
-    FLDPublicMatchView Public;Public.Generation=7;Public.Phase=ELDMatchPhase::Development;Public.CircleState=ELDCircleState::NotOpen;Public.CaptureEpoch=1;
+    FLDPublicMatchView Public;Public.Generation=7;Public.Phase=ELDMatchPhase::Development;Public.Timeline.Stage=ELDMatchStage::Field;
     FLDKillFeedView Feed;Feed.Generation=7;
     FLDResultView Result;
     FLDAudioFrame Frame;Frame.Public=&Public;Frame.KillFeed=&Feed;Frame.Result=&Result;Frame.Self=Self;Frame.bClock=true;Frame.NowMs=100000;Frame.LocalSeconds=10;
     TestTrue(TEXT("The first sample of a match only primes"),AudioSample(Tracker,Frame).IsEmpty());
 
-    Public.Phase=ELDMatchPhase::CaptureOpen;Public.CircleState=ELDCircleState::Empty;Public.CaptureEpoch=2;Frame.LocalSeconds=11;
-    TestTrue(TEXT("Opening the circle sounds once"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureOpened}));
+    // The mid-field mini flag: announced (silent), opened, sprayed, contested, won.
+    Public.Objective.Serial=1;Public.Objective.Kind=ELDObjectiveKind::MiniFlag;Public.Objective.Phase=ELDObjectivePhase::Announced;Frame.LocalSeconds=10.5;
+    TestTrue(TEXT("An announced objective has no cue of its own"),AudioSample(Tracker,Frame).IsEmpty());
+    Public.Objective.Phase=ELDObjectivePhase::Open;Frame.LocalSeconds=11;
+    TestTrue(TEXT("Opening the mini flag sounds once"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureOpened}));
     TestTrue(TEXT("The same public state never repeats a cue"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.CircleState=ELDCircleState::Solo;Public.Occupier=Other;Public.CaptureEpoch=3;Frame.LocalSeconds=12.5;
-    TestTrue(TEXT("A new occupier sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureStarted}));
-    Public.CircleState=ELDCircleState::Contested;Public.Occupier.Invalidate();Public.CaptureEpoch=4;Frame.LocalSeconds=14;
+    Public.Objective.Sprayer=Other;Frame.LocalSeconds=12.5;
+    TestTrue(TEXT("A new sole sprayer sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureStarted}));
+    Public.Objective.bContested=true;Frame.LocalSeconds=14;
     TestTrue(TEXT("A contest sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureContested}));
-    Public.CircleState=ELDCircleState::Solo;Public.Occupier=Self;Public.CaptureEpoch=5;Frame.LocalSeconds=14.4;
+    Public.Objective.bContested=false;Public.Objective.Sprayer=Self;Frame.LocalSeconds=14.4;
     TestTrue(TEXT("A flap inside the repeat limit stays silent"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.LocalSeconds=20;
-    TestTrue(TEXT("A limited epoch is not replayed later"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.CircleState=ELDCircleState::Empty;Public.Occupier.Invalidate();Public.CaptureEpoch=6;Frame.LocalSeconds=22;
-    TestTrue(TEXT("An emptied circle has no cue"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.CircleState=ELDCircleState::Guarded;Public.GraffitiOwner=Other;Public.CaptureEpoch=7;Frame.LocalSeconds=22.2;
-    TestTrue(TEXT("A freshly sprayed graffiti sounds the flagpole fanfare even inside the repeat limit"),
-        AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureOpened}));
-    Public.CircleState=ELDCircleState::Empty;Public.CaptureEpoch=8;Frame.LocalSeconds=24;
-    TestTrue(TEXT("The same graffiti does not sound again"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.GraffitiOwner.Invalidate();
+    TestTrue(TEXT("A limited change is not replayed later"),AudioSample(Tracker,Frame).IsEmpty());
+    Public.Objective.Phase=ELDObjectivePhase::Won;Public.Objective.Winner=Self;Frame.LocalSeconds=20.2;
+    TestTrue(TEXT("Winning the mini flag sounds even inside the repeat limit"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureDone}));
+    TestTrue(TEXT("The same win does not sound again"),AudioSample(Tracker,Frame).IsEmpty());
 
     FLDKillNotice Notice;Notice.Serial=1;Notice.Victim=Other;Notice.Killer=Self;Notice.Cause=ELDKillCause::Contender;Notice.OccurredAtMs=Frame.NowMs-500;
     Feed.Notices={Notice};
@@ -70,16 +70,19 @@ bool FLDAudioCuePublicTest::RunTest(const FString& Parameters)
     FLDKillNotice Camp=Notice;Camp.Serial=4;Camp.Killer.Invalidate();Camp.Cause=ELDKillCause::CampHigh;
     FLDKillNotice Second=Notice;Second.Serial=5;Feed.Notices.Add(Camp);Feed.Notices.Add(Second);
     TestTrue(TEXT("Several fresh notices in one sample are one cue"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::KillNotice}));
+    FLDKillNotice Assist=Notice;Assist.Serial=6;Assist.Killer=Other;Assist.Victim=FGuid::NewGuid();Assist.Assisters={Self};Feed.Notices.Add(Assist);
+    TestTrue(TEXT("A notice naming the player as an assister adds the own assist"),
+        AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::KillNotice,ELDAudioCue::SelfAssist}));
     FLDKillFeedView OldFeed=Feed;OldFeed.Generation=6;FLDKillNotice Late=Notice;Late.Serial=9;OldFeed.Notices={Late};Frame.KillFeed=&OldFeed;
     TestTrue(TEXT("A feed of another match never sounds"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.KillFeed=&Feed;
 
-    Public.Phase=ELDMatchPhase::Results;Public.ResultId=FGuid::NewGuid();Public.CaptureEpoch=9;
+    Public.Phase=ELDMatchPhase::Results;Public.ResultId=FGuid::NewGuid();
     Result.Generation=7;Result.ResultId=Public.ResultId;Result.ResultSerial=1;Result.Reason=ELDMatchEndReason::ScoreReached;Result.Winner=Self;Result.EndedAtMs=Frame.NowMs;
     TestTrue(TEXT("The own capture win sounds victory once"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::MatchVictory}));
     TestTrue(TEXT("The frozen result does not repeat"),AudioSample(Tracker,Frame).IsEmpty());
 
-    Public.Generation=8;Public.Phase=ELDMatchPhase::Development;Public.ResultId.Invalidate();Public.CircleState=ELDCircleState::NotOpen;Public.CaptureEpoch=1;
+    Public.Generation=8;Public.Phase=ELDMatchPhase::Development;Public.ResultId.Invalidate();
     TestTrue(TEXT("A new match primes again"),AudioSample(Tracker,Frame).IsEmpty());
     Public.Phase=ELDMatchPhase::Results;Public.ResultId=FGuid::NewGuid();Result.Generation=8;Result.ResultId=Public.ResultId;Result.Winner=Other;
     Frame.Self.Invalidate();
@@ -97,14 +100,14 @@ bool FLDAudioCuePublicTest::RunTest(const FString& Parameters)
     FLDResultView Mismatch=Result;Mismatch.ResultId=FGuid::NewGuid();Frame.Result=&Mismatch;
     TestTrue(TEXT("A result that is not the public match result never sounds"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.KillFeed=nullptr;Frame.Result=nullptr;
-    Public.Generation=11;Public.Phase=ELDMatchPhase::CaptureOpen;Public.CircleState=ELDCircleState::Empty;
+    Public.Generation=11;Public.Phase=ELDMatchPhase::CaptureOpen;Public.Timeline.Stage=ELDMatchStage::FinalField;
     Public.Showdown.bStarted=true;Public.Showdown.EndsAtMs=240000;
     Frame.NowMs=119999;
     TestTrue(TEXT("A first final sample never replays old warnings"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.NowMs=150000;
     TestTrue(TEXT("The middle of the final field has no clock warning"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.NowMs=230000;
-    TestTrue(TEXT("The final ten seconds warn independently of replication changes"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureContested}));
+    TestTrue(TEXT("The final ten seconds warn independently of replication changes"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::FieldEnding}));
     Public.Phase=ELDMatchPhase::Results;Frame.NowMs=240000;
     TestTrue(TEXT("An ended match never replays objective warnings"),AudioSample(Tracker,Frame).IsEmpty());
     return true;
@@ -242,7 +245,8 @@ bool FLDAudioFeelSyncTest::RunTest(const FString& Parameters)
             Windup-PreRoll>LDHitFeel::SwingHoldFraction*Windup);
     }
     TestTrue(TEXT("Only the interface cues use the UI bus"),ULDAudioCatalog::BusOf(ELDAudioCue::UIClick)==ELDAudioBus::UI
-        &&ULDAudioCatalog::BusOf(ELDAudioCue::UIHoldCharge)==ELDAudioBus::UI&&ULDAudioCatalog::BusOf(ELDAudioCue::HitBasic)==ELDAudioBus::Sfx
+        &&ULDAudioCatalog::BusOf(ELDAudioCue::UIAddPoint)==ELDAudioBus::UI&&ULDAudioCatalog::BusOf(ELDAudioCue::UILobbyJoin)==ELDAudioBus::UI
+        &&ULDAudioCatalog::BusOf(ELDAudioCue::MilestoneTier1)==ELDAudioBus::Sfx&&ULDAudioCatalog::BusOf(ELDAudioCue::HitBasic)==ELDAudioBus::Sfx
         &&ULDAudioCatalog::BusOf(ELDAudioCue::MatchVictory)==ELDAudioBus::Sfx&&ULDAudioCatalog::BusOf(ELDAudioCue::KillNotice)==ELDAudioBus::Sfx);
     for(int32 Bus=0;Bus<LDAudio::BusCount;++Bus)
     {
@@ -254,20 +258,20 @@ bool FLDAudioFeelSyncTest::RunTest(const FString& Parameters)
 
     // The match start: only the first field segment after the opening rest, never replayed for a late joiner.
     {
-        FLDPublicMatchView Public;Public.Generation=3;Public.Phase=ELDMatchPhase::Rest;Public.Timeline.RestIndex=0;
+        FLDPublicMatchView Public;Public.Generation=3;Public.Phase=ELDMatchPhase::Rest;Public.Timeline.Stage=ELDMatchStage::Rest;Public.Timeline.RestIndex=0;
         FLDAudioFrame Frame;Frame.Public=&Public;
         FLDAudioCueTracker Tracker;
         TestTrue(TEXT("The opening rest primes silently"),AudioSample(Tracker,Frame).IsEmpty());
-        Public.Phase=ELDMatchPhase::Development;Public.Timeline.FieldSegment=0;
+        Public.Phase=ELDMatchPhase::Development;Public.Timeline.Stage=ELDMatchStage::Field;Public.Timeline.FieldSegment=0;
         TestTrue(TEXT("The first field segment starts the match"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::MatchStart}));
         TestTrue(TEXT("The same segment never repeats it"),AudioSample(Tracker,Frame).IsEmpty());
-        Public.Phase=ELDMatchPhase::Rest;Public.Timeline.RestIndex=1;AudioSample(Tracker,Frame);
-        Public.Phase=ELDMatchPhase::Development;Public.Timeline.FieldSegment=1;
-        TestTrue(TEXT("A later field segment is not a match start"),AudioSample(Tracker,Frame).IsEmpty());
-        FLDAudioCueTracker Late;Public.Phase=ELDMatchPhase::Rest;Public.Timeline.RestIndex=2;
+        Public.Phase=ELDMatchPhase::Rest;Public.Timeline.Stage=ELDMatchStage::Rest;Public.Timeline.RestIndex=1;AudioSample(Tracker,Frame);
+        Public.Phase=ELDMatchPhase::Development;Public.Timeline.Stage=ELDMatchStage::Field;Public.Timeline.FieldSegment=1;
+        TestTrue(TEXT("A later field segment is not a match start"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::FieldStart}));
+        FLDAudioCueTracker Late;Public.Phase=ELDMatchPhase::Rest;Public.Timeline.Stage=ELDMatchStage::Rest;Public.Timeline.RestIndex=2;
         TestTrue(TEXT("A late joiner primes in a mid-match rest"),AudioSample(Late,Frame).IsEmpty());
-        Public.Phase=ELDMatchPhase::Development;Public.Timeline.FieldSegment=2;
-        TestTrue(TEXT("A late joiner never hears a match start"),AudioSample(Late,Frame).IsEmpty());
+        Public.Phase=ELDMatchPhase::Development;Public.Timeline.Stage=ELDMatchStage::Field;Public.Timeline.FieldSegment=2;
+        TestTrue(TEXT("A late joiner hears the segment start, never a match start"),AudioIs(AudioSample(Late,Frame),{ELDAudioCue::FieldStart}));
     }
     return true;
 }
@@ -337,12 +341,204 @@ bool FLDActionMotionFamiliesTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDAudioCueMatchEventsTest,"Lockdown.Rules.AudioCueMatchEvents",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
+{
+    FLDAudioCueTracker Tracker;
+    const FGuid Self=FGuid::NewGuid(),Other=FGuid::NewGuid();
+    FLDPublicMatchView Public;Public.Generation=3;Public.Phase=ELDMatchPhase::Rest;
+    Public.Timeline.Stage=ELDMatchStage::Rest;Public.Timeline.RestIndex=0;Public.Timeline.Step=ELDRestStep::Build;
+    FLDAudioFrame Frame;Frame.Public=&Public;Frame.Self=Self;Frame.bClock=true;Frame.NowMs=10000;Frame.LocalSeconds=1;
+    const auto Is=[&](std::initializer_list<ELDAudioCue> Expected){return AudioIs(AudioSample(Tracker,Frame),Expected);};
+    const auto Silent=[&](){return AudioSample(Tracker,Frame).IsEmpty();};
+    TestTrue(TEXT("The first sample of a match only primes"),Silent());
+
+    // The return countdown ticks on each of its last whole seconds; a paused countdown stays silent.
+    Public.Timeline.Step=ELDRestStep::Return;Public.Timeline.StepEndsAtMs=15000;Frame.NowMs=11000;
+    TestTrue(TEXT("The return step itself has no cue"),Silent());
+    Frame.NowMs=12000;TestTrue(TEXT("Three seconds left ticks"),Is({ELDAudioCue::CountdownTick}));
+    Frame.NowMs=12500;TestTrue(TEXT("Between ticks is silent"),Silent());
+    Public.Timeline.bCountdownPaused=true;Frame.NowMs=13200;TestTrue(TEXT("A paused countdown does not tick"),Silent());
+    Public.Timeline.bCountdownPaused=false;Frame.NowMs=14000;TestTrue(TEXT("The last second ticks"),Is({ELDAudioCue::CountdownTick}));
+
+    // The first field segment is the match start; a segment warns before it ends.
+    Public.Phase=ELDMatchPhase::Development;Public.Timeline.Stage=ELDMatchStage::Field;Public.Timeline.FieldSegment=0;
+    Public.Timeline.Step=ELDRestStep::None;Public.Timeline.StepEndsAtMs=200000;Frame.NowMs=15000;
+    TestTrue(TEXT("The first segment starting is the match start"),Is({ELDAudioCue::MatchStart}));
+    Frame.NowMs=189999;TestTrue(TEXT("The middle of a segment is silent"),Silent());
+    Frame.NowMs=190000;TestTrue(TEXT("A segment warns before it ends"),Is({ELDAudioCue::FieldEnding}));
+
+    // Field events, each once.
+    Public.Airdrop.Serial=1;Public.Airdrop.Phase=ELDAirdropPhase::Announced;
+    FLDFieldMarkerView Marker;Marker.Segment=1;Marker.CampId=TEXT("camp_a");Marker.Phase=ELDFieldMarkerPhase::Revealed;Public.Markers={Marker};
+    TestTrue(TEXT("An announced drop and a revealed marker sound together"),Is({ELDAudioCue::AirdropAnnounce,ELDAudioCue::CampMarked}));
+    TestTrue(TEXT("Field events do not repeat"),Silent());
+    Public.Airdrop.Phase=ELDAirdropPhase::Landed;TestTrue(TEXT("The drop landing sounds"),Is({ELDAudioCue::AirdropLand}));
+    Public.Airdrop.Phase=ELDAirdropPhase::Claimed;Public.Markers[0].Phase=ELDFieldMarkerPhase::Claimed;
+    TestTrue(TEXT("A claimed drop and a first clear sound"),Is({ELDAudioCue::AirdropClaim,ELDAudioCue::CampFirstClear}));
+    Public.Markers[0].Phase=ELDFieldMarkerPhase::Expired;Public.Airdrop.Phase=ELDAirdropPhase::Expired;
+    TestTrue(TEXT("Expiry is silent"),Silent());
+    FLDLockerView Locker;Locker.AnchorId=TEXT("locker_a");Public.Lockers={Locker};
+    TestTrue(TEXT("A locker appearing has no cue"),Silent());
+    Public.Lockers.Empty();TestTrue(TEXT("An unheld locker leaving simply expired"),Silent());
+    Public.Lockers={Locker};AudioSample(Tracker,Frame);
+    Public.Lockers[0].bChanneling=true;TestTrue(TEXT("Holding a locker has no cue"),Silent());
+    Public.Lockers.Empty();TestTrue(TEXT("A held locker that is gone was opened"),Is({ELDAudioCue::LockerOpen}));
+    Public.Leader.Leader=Other;TestTrue(TEXT("Another contender named on hot search"),Is({ELDAudioCue::HotSearchNew}));
+    TestTrue(TEXT("The same leader refreshed is silent"),Silent());
+    Public.Leader.Leader=Self;TestTrue(TEXT("The own naming on hot search has its own cue"),Is({ELDAudioCue::HotSearchSelf}));
+    Public.Boss.Phase=ELDBossPhase::Pending;TestTrue(TEXT("A pending boss is silent"),Silent());
+    Public.Boss.Phase=ELDBossPhase::Alive;TestTrue(TEXT("The boss appearing sounds"),Is({ELDAudioCue::BossAppear}));
+    Public.Boss.Phase=ELDBossPhase::Down;TestTrue(TEXT("The boss killed sounds"),Is({ELDAudioCue::BossDown}));
+
+    // A rest and the next segment.
+    Public.Phase=ELDMatchPhase::Rest;Public.Timeline.Stage=ELDMatchStage::Rest;Public.Timeline.RestIndex=1;Public.Timeline.Step=ELDRestStep::Build;
+    TestTrue(TEXT("A rest starting sounds"),Is({ELDAudioCue::RestStart}));
+    Public.Phase=ELDMatchPhase::Development;Public.Timeline.Stage=ELDMatchStage::Field;Public.Timeline.FieldSegment=1;Public.Timeline.Step=ELDRestStep::None;
+    TestTrue(TEXT("A later segment has its own start"),Is({ELDAudioCue::FieldStart}));
+
+    // Turf Rush.
+    Public.Phase=ELDMatchPhase::CaptureOpen;Public.Timeline.Stage=ELDMatchStage::FinalField;Public.Timeline.FieldSegment=3;
+    Public.Showdown.bStarted=true;Public.Showdown.WinScore=3;Public.Showdown.EndsAtMs=900000;
+    FLDTurfView Turf;Turf.Index=0;FLDTurfView Turf2;Turf2.Index=1;Public.Turfs={Turf,Turf2};
+    FLDTurfScoreView Mine;Mine.Contender=Self;Mine.Score=1;FLDTurfScoreView Theirs;Theirs.Contender=Other;Theirs.Score=2;Public.Scores={Mine,Theirs};
+    TestTrue(TEXT("Entering the final field sounds its start"),Is({ELDAudioCue::FieldStart}));
+    Public.Turfs[0].CircleState=ELDCircleState::Empty;Public.Turfs[1].CircleState=ELDCircleState::Empty;
+    TestTrue(TEXT("The turfs unlocking sound once"),Is({ELDAudioCue::TurfUnlock}));
+    Frame.LocalSeconds=30;Public.Turfs[0].CircleState=ELDCircleState::Solo;Public.Turfs[0].Occupier=Self;
+    TestTrue(TEXT("A sole sprayer on a turf sounds the spray start"),Is({ELDAudioCue::CaptureStarted}));
+    Frame.LocalSeconds=32;Public.Turfs[1].CircleState=ELDCircleState::Contested;
+    TestTrue(TEXT("A contested turf sounds"),Is({ELDAudioCue::CaptureContested}));
+    Public.Turfs[0].CircleState=ELDCircleState::Guarded;Public.Turfs[0].Occupier.Invalidate();Public.Turfs[0].Owner=Self;
+    TestTrue(TEXT("A turf changing owner sounds"),Is({ELDAudioCue::TurfCaptured}));
+    FLDEmblemView Emblem;Emblem.Serial=1;Emblem.Carrier=Self;Public.Emblems={Emblem};Public.Turfs[0].CircleState=ELDCircleState::Cooling;
+    TestTrue(TEXT("An emblem minted into its guard's hand sounds"),Is({ELDAudioCue::BadgeProduced}));
+    Public.Emblems[0].DeliverDueAtMs=500000;TestTrue(TEXT("A delivery read starting sounds"),Is({ELDAudioCue::DeliverStart}));
+    Public.Emblems[0].DeliverDueAtMs=0;TestTrue(TEXT("A broken delivery read sounds"),Is({ELDAudioCue::DeliverBreak}));
+    Public.Emblems[0].Carrier.Invalidate();TestTrue(TEXT("A dropped emblem sounds"),Is({ELDAudioCue::BadgeDrop}));
+    Public.Emblems[0].Carrier=Self;TestTrue(TEXT("An ordinary pickup sounds"),Is({ELDAudioCue::BadgePickup}));
+    Public.Emblems[0].Carrier.Invalidate();AudioSample(Tracker,Frame);
+    Public.Emblems[0].Carrier=Other;TestTrue(TEXT("A pickup one delivery from the win is the match point"),Is({ELDAudioCue::MatchPoint}));
+    Public.Emblems.Empty();Public.Scores[1].Score=3;
+    TestTrue(TEXT("A delivered point sounds"),Is({ELDAudioCue::Delivered}));
+
+    // A new match primes again: its first sample never replays the old one's events.
+    Public.Generation=4;Public.Scores.Empty();Public.Turfs.Empty();
+    TestTrue(TEXT("A new match primes again"),Silent());
+
+    // The applied build commands and the milestone changes.
+    TestTrue(TEXT("A shop buy sounds after its receipt"),LDHUD::BuildAppliedCue(ELDBuildCommandKind::ShopBuy)==ELDAudioCue::UIBuy);
+    TestTrue(TEXT("Allocation and reroll leave their sound to the ring and the new offer"),
+        LDHUD::BuildAppliedCue(ELDBuildCommandKind::AllocatePoints)==ELDAudioCue::None&&LDHUD::BuildAppliedCue(ELDBuildCommandKind::RerollCards)==ELDAudioCue::None);
+    for(const ELDBuildCommandKind Kind:{ELDBuildCommandKind::PickCard,ELDBuildCommandKind::InstallCard,ELDBuildCommandKind::UninstallCard,
+        ELDBuildCommandKind::SellCard,ELDBuildCommandKind::TradeCards,ELDBuildCommandKind::ShopRefresh,ELDBuildCommandKind::Undo,
+        ELDBuildCommandKind::Respec,ELDBuildCommandKind::SetDelivery,ELDBuildCommandKind::SetNonAttack})
+    {
+        TestTrue(TEXT("Every applied card, shop and rest command has an interface cue"),
+            LDHUD::BuildAppliedCue(Kind)!=ELDAudioCue::None&&ULDAudioCatalog::BusOf(LDHUD::BuildAppliedCue(Kind))==ELDAudioBus::UI);
+    }
+    FLDMilestoneTiers NoTier,Gained;Gained.Tiers[0]=1;Gained.Tiers[2]=2;
+    TestTrue(TEXT("The highest newly opened tier sounds"),LDHUD::MilestoneCue(NoTier,Gained)==ELDAudioCue::MilestoneTier2);
+    TestTrue(TEXT("A closed tier sounds the loss"),LDHUD::MilestoneCue(Gained,NoTier)==ELDAudioCue::MilestoneLost);
+    FLDMilestoneTiers Mixed=Gained;Mixed.Tiers[0]=0;Mixed.Tiers[1]=3;
+    TestTrue(TEXT("A tier gained outranks one lost in the same change"),LDHUD::MilestoneCue(Gained,Mixed)==ELDAudioCue::MilestoneTier3);
+    TestTrue(TEXT("No tier change, no cue"),LDHUD::MilestoneCue(Gained,Gained)==ELDAudioCue::None);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDAudioCueWorldMomentsTest,"Lockdown.Rules.AudioCueWorldMoments",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDAudioCueWorldMomentsTest::RunTest(const FString& Parameters)
+{
+    // A magic hit names chill and rot by its matched cast's element; an element look or an outcome keeps its own cue.
+    TestTrue(TEXT("A chill cast's magic hit is the chill hit"),
+        LDAudioFeel::ImpactCue(ELDObservedHitLook::Magic,0,false,ELDSkillVoice::Chill)==ELDAudioCue::HitChill);
+    TestTrue(TEXT("A rot cast's magic hit is the rot hit"),
+        LDAudioFeel::ImpactCue(ELDObservedHitLook::Magic,0,false,ELDSkillVoice::Rot)==ELDAudioCue::HitRot);
+    TestTrue(TEXT("A magic hit without a matched element stays magic"),
+        LDAudioFeel::ImpactCue(ELDObservedHitLook::Magic,0,false,ELDSkillVoice::None)==ELDAudioCue::HitMagic);
+    TestTrue(TEXT("An outcome outranks the element"),
+        LDAudioFeel::ImpactCue(ELDObservedHitLook::Magic,LDObservation::Parried,false,ELDSkillVoice::Chill)==ELDAudioCue::SelfParry);
+    TestTrue(TEXT("A plain finisher keeps its cue"),LDAudioFeel::ImpactCue(ELDObservedHitLook::None,0,true,ELDSkillVoice::Chill)==ELDAudioCue::HitFinisher);
+
+    // Ground states: each kind has its own start and end, other kinds none.
+    for(uint8 Kind=1;Kind<=5;++Kind)
+    {
+        TestTrue(TEXT("Every ground kind has a playable start and end"),
+            LDAudio::IsPlayableCue(LDAudio::GroundEdgeCue(Kind,true))&&LDAudio::IsPlayableCue(LDAudio::GroundEdgeCue(Kind,false))
+            &&LDAudio::GroundEdgeCue(Kind,true)!=LDAudio::GroundEdgeCue(Kind,false));
+    }
+    TestTrue(TEXT("Fire starts and stops as fire"),LDAudio::GroundEdgeCue(3,true)==ELDAudioCue::GroundFireStart&&LDAudio::GroundEdgeCue(3,false)==ELDAudioCue::GroundFireStop);
+    TestTrue(TEXT("No ground kind, no edge"),LDAudio::GroundEdgeCue(0,true)==ELDAudioCue::None&&LDAudio::GroundEdgeCue(6,false)==ELDAudioCue::None);
+
+    // Feedback numbers: heals (own or a visible unit's) and the own shield gained; damage has its own hit sounds.
+    using EKind=LDWorldFeedback::EKind;
+    TestTrue(TEXT("An own heal and a unit heal sound the heal"),
+        LDWorldFeedback::CueOf(EKind::Heal)==ELDAudioCue::HealBurst&&LDWorldFeedback::CueOf(EKind::UnitHeal)==ELDAudioCue::HealBurst);
+    TestTrue(TEXT("An own shield gained sounds"),LDWorldFeedback::CueOf(EKind::ShieldGain)==ELDAudioCue::ShieldGain);
+    TestTrue(TEXT("Damage numbers add no sound"),LDWorldFeedback::CueOf(EKind::DamageTaken)==ELDAudioCue::None&&LDWorldFeedback::CueOf(EKind::UnitDamage)==ELDAudioCue::None);
+
+    // The Turf Rush notices: a takeover and a knock the player made sound; the player's own emblem knocked off is the public drop.
+    LDHUD::FMilestoneNoticeCounts Before,After;
+    After.Takeovers=1;
+    TestTrue(TEXT("A takeover sounds"),LDHUD::MilestoneNoticeCue(Before,After)==ELDAudioCue::MilestoneTakeover);
+    After=Before;After.Knocked=1;
+    TestTrue(TEXT("Knocking an emblem off sounds"),LDHUD::MilestoneNoticeCue(Before,After)==ELDAudioCue::MilestonePickKnock);
+    After=Before;After.KnockedOff=1;After.LeashHeld=1;
+    TestTrue(TEXT("Other notices add no cue"),LDHUD::MilestoneNoticeCue(Before,After)==ELDAudioCue::None);
+
+    // Own moments from the owner projection: the pickup kind, the protection ending, a slot opening and a peddler deal.
+    FLDAudioCueTracker Tracker;
+    FLDCombatStatusView Protection;Protection.StatusId=uint8(ELDDemoStatusId::RespawnProtection);Protection.ExpiresAtMs=3000;
+    FLDCombatOwnerView Combat;Combat.Generation=4;Combat.Life=1;Combat.bHasBody=true;Combat.Revision=1;Combat.HPP2=Combat.MaxHPP2=50000;
+    Combat.Statuses={Protection};Combat.AsOfMs=1000;
+    FLDProgressionView Growth;Growth.bValid=true;Growth.Generation=4;Growth.Life=1;Growth.Level=1;
+    FLDActiveSlotView Slot;Slot.Slot=0;Growth.Actives={Slot};
+    FLDAudioFrame Frame;Frame.Self=FGuid::NewGuid();Frame.OwnMatch=4;Frame.OwnLife=1;Frame.OwnLifePhase=ELDLifePhase::Alive;
+    Frame.OwnCombat=&Combat;Frame.OwnProgression=&Growth;Frame.LocalSeconds=1;
+    TestTrue(TEXT("The first sample primes, protection and the open slot included"),AudioSample(Tracker,Frame).IsEmpty());
+    Combat.Revision=2;Combat.Statuses.Reset();Combat.AsOfMs=3000;
+    TestTrue(TEXT("The protection ending sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::ProtectionEnd}));
+    Combat.Revision=3;Combat.AsOfMs=3100;
+    TestTrue(TEXT("An unprotected body stays silent"),AudioSample(Tracker,Frame).IsEmpty());
+    Combat.Revision=4;Combat.AsOfMs=4000;Combat.Cues.LastPickupAtMs=4000;Combat.Cues.LastRecoveryPackAtMs=4000;
+    TestTrue(TEXT("A health pack has its own pickup"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::PickupPack}));
+    Combat.Revision=5;Combat.AsOfMs=5000;Combat.Cues.LastPickupAtMs=5000;
+    TestTrue(TEXT("Any other pickup is the orb pickup"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::SelfPickup}));
+    FLDActiveSlotView Second;Second.Slot=1;Growth.Actives.Add(Second);
+    TestTrue(TEXT("A slot opening sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::UISlotUnlock}));
+    Growth.Actives.RemoveAt(1);AudioSample(Tracker,Frame);Growth.Actives.Add(Second);
+    TestTrue(TEXT("A slot listed again is not a new one"),AudioSample(Tracker,Frame).IsEmpty());
+    FLDFieldRewardView Airdrop;Airdrop.Event=FName(TEXT("airdrop"));Growth.FieldRewards.Add(Airdrop);
+    TestTrue(TEXT("Other field rewards have their event's own sound"),AudioSample(Tracker,Frame).IsEmpty());
+    FLDFieldRewardView Peddler;Peddler.Event=FName(TEXT("peddler"));Growth.FieldRewards.Add(Peddler);
+    TestTrue(TEXT("A peddler deal sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::VendorUse}));
+    TestTrue(TEXT("A seen deal does not repeat"),AudioSample(Tracker,Frame).IsEmpty());
+
+    // The hot-search bounty is claimed from the public kill feed, for every viewer.
+    FLDAudioCueTracker Public;
+    FLDPublicMatchView View;View.Generation=8;View.Phase=ELDMatchPhase::Development;
+    FLDKillFeedView Feed;Feed.Generation=8;
+    FLDAudioFrame Room;Room.Public=&View;Room.KillFeed=&Feed;Room.Self=FGuid::NewGuid();Room.bClock=true;Room.NowMs=50000;Room.LocalSeconds=1;
+    AudioSample(Public,Room);
+    FLDKillNotice Bounty;Bounty.Serial=1;Bounty.Victim=FGuid::NewGuid();Bounty.Killer=FGuid::NewGuid();Bounty.Cause=ELDKillCause::Contender;
+    Bounty.CreatureName=TEXT("leader_bounty");Bounty.OccurredAtMs=49800;Feed.Notices.Add(Bounty);
+    TestTrue(TEXT("A claimed bounty sounds over the kill"),AudioIs(AudioSample(Public,Room),{ELDAudioCue::KillNotice,ELDAudioCue::BountyClaim}));
+    FLDKillNotice Plain=Bounty;Plain.Serial=2;Plain.CreatureName.Reset();Feed.Notices.Add(Plain);
+    TestTrue(TEXT("An ordinary kill is no bounty"),AudioIs(AudioSample(Public,Room),{ELDAudioCue::KillNotice}));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDAudioCatalogTest,"Lockdown.Rules.AudioCatalog",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDAudioCatalogTest::RunTest(const FString& Parameters)
 {
     TestEqual(TEXT("Existing cue numbering stays stable"),uint8(ELDAudioCue::SelfShieldHit),uint8(16));
     TestEqual(TEXT("The body sound cues are appended"),uint8(ELDAudioCue::SwingLight),uint8(40));
     TestEqual(TEXT("The level-up cue keeps its number past the retired shop trade cues"),uint8(ELDAudioCue::LevelUp),uint8(12));
+    TestEqual(TEXT("The #86 cues are appended after the ground loops"),uint8(ELDAudioCue::FieldStart),uint8(74));
+    TestEqual(TEXT("The #86 body and world cues follow the build page cues"),uint8(ELDAudioCue::HitChill),uint8(121));
+    TestFalse(TEXT("The retired hold-to-confirm number is not playable"),LDAudio::IsPlayableCue(ELDAudioCue(32)));
+    TestTrue(TEXT("Only the quick interface cues jitter their pitch"),LDAudio::CuePitchJitters(ELDAudioCue::UIHover)&&LDAudio::CuePitchJitters(ELDAudioCue::UITab)
+        &&!LDAudio::CuePitchJitters(ELDAudioCue::UIReject)&&!LDAudio::CuePitchJitters(ELDAudioCue::KillNotice)&&!LDAudio::CuePitchJitters(ELDAudioCue::MatchPoint));
     TestTrue(TEXT("Retired cue numbers are not playable"),!LDAudio::IsPlayableCue(ELDAudioCue(10))&&!LDAudio::IsPlayableCue(ELDAudioCue(11))
         &&!LDAudio::IsPlayableCue(ELDAudioCue(18))&&!LDAudio::IsPlayableCue(ELDAudioCue(19))
         &&!LDAudio::IsPlayableCue(ELDAudioCue(9))&&!LDAudio::IsPlayableCue(ELDAudioCue(17)));

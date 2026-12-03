@@ -32,9 +32,9 @@ enum class ELDAudioCue : uint8
     SelfDash,
     // The pointer entering a command button (UIClick plays when it is pressed).
     UIHover,
-    // Build workshop moments (APP_SPEC §7 构筑): a component picked up, installed (after its receipt) or refused, the
-    // workshop opening and closing, the offer cards dealt, an active chosen (after its receipt), a component received, a
-    // point added and a hold confirm charging. 33 (the final mod locked) is retired.
+    // Build page moments (APP_SPEC §7 构筑页): a card dragged up, installed (after its receipt) or refused, the page
+    // opening and closing, the offer cards dealt, a choice made, a card received and a point added.
+    // 32 (the hold-to-confirm charge) and 33 (the final mod locked) are retired.
     UIPickup,
     UIInstall,
     UIReject,
@@ -44,7 +44,6 @@ enum class ELDAudioCue : uint8
     UIChoose,
     UIGain,
     UIAddPoint,
-    UIHoldCharge,
     // Two local layers of the owner's confirmed hit, not the sound of the owner's body being hit.
     SelfDealtImpact = 34,
     SelfDealtAccent,
@@ -96,6 +95,107 @@ enum class ELDAudioCue : uint8
     GroundFire,
     GroundMiasma,
     GroundField,
+    // #86 room-public match events (FLDAudioCueTracker, public view only): a later field segment or the final field
+    // starting, a timed segment or the final field entering its last seconds, a rest starting and the return countdown's
+    // last seconds; the airdrop announced, landed and claimed; a camp marker revealed and first cleared; a mini flag or
+    // arena won; a delivery locker opened; the hot-search leader named (another contender or the player); the boss
+    // appearing, killed and leaving.
+    FieldStart = 74,
+    FieldEnding,
+    RestStart,
+    CountdownTick,
+    AirdropAnnounce,
+    AirdropLand,
+    AirdropClaim,
+    CampMarked,
+    CampFirstClear,
+    CaptureDone,
+    LockerOpen,
+    HotSearchNew,
+    HotSearchSelf,
+    BossAppear,
+    BossDown,
+    BossLeave,
+    // Turf Rush (APP_SPEC §2.2), public view only: the first turf unlocking, a turf changing owner, an emblem minted,
+    // picked up, dropped, a delivery read starting and broken, a point delivered, and a pickup that puts its carrier one
+    // delivery from the win (赛点).
+    TurfUnlock,
+    TurfCaptured,
+    BadgeProduced,
+    BadgePickup,
+    BadgeDrop,
+    DeliverStart,
+    DeliverBreak,
+    Delivered,
+    MatchPoint,
+    // The player named as an assister in a public kill notice.
+    SelfAssist,
+    // The own stat milestones (APP_SPEC §4): a tier 1, 2 or 3 opening (the highest newly opened tier sounds) and a tier lost.
+    MilestoneTier1,
+    MilestoneTier2,
+    MilestoneTier3,
+    MilestoneLost,
+    // Build page and menu moments: card stash (local), sell, trade, shop buy and refresh, undo, respec, a delivery
+    // card face swapped, the attack toggle (each after its receipt); the hold-C ring opening and closing, a page tab,
+    // the rest or lobby ready confirmed, the hold-Tab scoreboard, the in-match menu and a lobby member joining or leaving.
+    UIStash,
+    UISell,
+    UITradeIn,
+    UIBuy,
+    UIShopRefresh,
+    UIUndo,
+    UIWash,
+    UISwapCard,
+    UIToggleAttack,
+    UIRadialOpen,
+    UIRadialClose,
+    UITab,
+    UIReady,
+    UIScoreboard,
+    UIMenuOpen,
+    UILobbyJoin,
+    UILobbyLeave,
+    // #86 body and world moments: a visible chill or rot hit (its matched cast's element), another body's dash, a hard
+    // control (root, stun) starting on a visible body, an own shield gained and a heal (own, or a visible unit's), the own
+    // respawn protection ending and a cooled skill slot ready again.
+    HitChill = 121,
+    HitRot,
+    DashOther,
+    ControlApplied,
+    ShieldGain,
+    HealBurst,
+    ProtectionEnd,
+    UISlotReady,
+    // A visible ground state (ELDGroundStateKind Puddle..Field) freshly laid, and one that ran out while shown.
+    GroundPuddleStart,
+    GroundPuddleStop,
+    GroundIceStart,
+    GroundIceStop,
+    GroundFireStart,
+    GroundFireStop,
+    GroundMiasmaStart,
+    GroundMiasmaStop,
+    GroundFieldStart,
+    GroundFieldStop,
+    // Growth and field moments: the workshop's +N point fly-in, a Q/W/E slot opening, the own peddler offer claimed and a
+    // hot-search bounty claimed (public kill notice).
+    UIPointGain,
+    UISlotUnlock,
+    VendorUse,
+    BountyClaim,
+    // A visible camp member enraged (aggro), knocked out and walking back to its post.
+    MobAggro,
+    MobDeath,
+    MobReset,
+    // The own pickup of a health pack (a flat heal); SelfPickup is every other world pickup (a camp's recovery orb).
+    PickupPack,
+    // Own Turf Rush milestone notices: 接盘 (a takeover), 掏兜 (an emblem knocked off by the player) and the channel's
+    // hold shield broken.
+    MilestoneTakeover,
+    MilestonePickKnock,
+    MilestoneShieldBreak,
+    // Another seat leaving the match or dropping its connection.
+    UINetDrop,
     Count UMETA(Hidden)
 };
 
@@ -166,9 +266,15 @@ namespace LDAudio
     LOCKDOWN_API bool CueLoops(ELDAudioCue Cue);
     // The loop of a ground state kind (ELDGroundStateKind), None for a kind without one.
     LOCKDOWN_API ELDAudioCue GroundLoopCue(uint8 Kind);
+    // The one-shot of a ground state (ELDGroundStateKind) freshly laid (bStart) or run out; None for another kind.
+    LOCKDOWN_API ELDAudioCue GroundEdgeCue(uint8 Kind, bool bStart);
+    // Interface cues that can repeat quickly (hover, click, tab, card choose, install, gain) keep their single take and vary
+    // only their pitch by up to CuePitchJitter either way, so a repeat never reads as a different signal.
+    inline constexpr float CuePitchJitter = 0.025f;
+    LOCKDOWN_API bool CuePitchJitters(ELDAudioCue Cue);
 
     // Retired numbers below Count, which are not cues.
-    inline constexpr int32 RetiredCueCount = 8;
+    inline constexpr int32 RetiredCueCount = 9;
     // Playable cues: every number between None and Count except the retired ones.
     inline constexpr int32 CueCount = int32(ELDAudioCue::Count) - 1 - RetiredCueCount;
     LOCKDOWN_API bool IsPlayableCue(ELDAudioCue Cue);
