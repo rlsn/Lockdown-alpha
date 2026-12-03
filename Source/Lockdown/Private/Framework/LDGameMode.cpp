@@ -374,6 +374,7 @@ void ALDGameMode::SyncOwner(ALDPlayerController* PC)
         PC->OwnerState=*State;
 #if WITH_DEV_AUTOMATION_TESTS
         PC->bDevPeaceful=IsDevPeaceful(State->ContenderId);
+        PC->bDevInvulnerable=IsDevInvulnerable(State->ContenderId);
 #endif
         if (PC->IsLocalController()) { PC->OnRep_OwnerState(); }
         PC->ForceNetUpdate();

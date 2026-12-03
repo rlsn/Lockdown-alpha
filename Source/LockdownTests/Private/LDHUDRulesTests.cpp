@@ -1964,6 +1964,22 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
     Result.Status=ELDAdmissionStatus::AcceptedPending;Result.bHasReceipt=false;
     TestTrue(TEXT("An admitted command waits for its commit"),LDDevPanel::ResultLine(Result).StartsWith(TEXT("已受理")));
 
+    // One menu for both rooms: a row shows only where the server admits it, and room-wide rows only for the host.
+    using LDDevPanel::EScope;
+    TestTrue(TEXT("Practice rows show on the test field"),LDDevPanel::Shows(EScope::Practice,false,true,false));
+    TestTrue(TEXT("Practice rows show in a development room"),LDDevPanel::Shows(EScope::Practice,false,false,false));
+    TestFalse(TEXT("Developer rows hide on the test field"),LDDevPanel::Shows(EScope::Developer,false,true,true));
+    TestTrue(TEXT("Developer rows show in a development room"),LDDevPanel::Shows(EScope::Developer,false,false,false));
+    TestFalse(TEXT("Field rows hide in a development room"),LDDevPanel::Shows(EScope::Field,false,false,true));
+    TestTrue(TEXT("Local rows show everywhere"),LDDevPanel::Shows(EScope::Local,false,true,false)&&LDDevPanel::Shows(EScope::Local,false,false,false));
+    TestFalse(TEXT("Host rows hide from a guest"),LDDevPanel::Shows(EScope::Developer,true,false,false));
+    TestTrue(TEXT("Host rows show to the host"),LDDevPanel::Shows(EScope::Developer,true,false,true));
+    // Search: every term, any case, anywhere in the row's text; an empty query matches nothing.
+    TestTrue(TEXT("A Chinese term matches"),LDDevPanel::Matches(TEXT("冷却"),TEXT("回满 重置冷却 重置到开局")));
+    TestTrue(TEXT("Terms ignore case and order"),LDDevPanel::Matches(TEXT("DEV.xp 经验"),TEXT("给经验 ld.Dev.XP")));
+    TestFalse(TEXT("Every term must match"),LDDevPanel::Matches(TEXT("冷却 结算"),TEXT("重置冷却")));
+    TestFalse(TEXT("An empty query matches nothing"),LDDevPanel::Matches(TEXT("  "),TEXT("重置冷却")));
+
     // A closed menu can survive garbage collection before Slate first measures its two selected labels.
     UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
     if(!TestNotNull(TEXT("The test menu has a world"),World)){return false;}
