@@ -486,7 +486,7 @@ FAutoConsoleCommandWithWorldArgsAndOutputDevice GLDDevTestGround(
             int64 Kind = 0;
             if (Args.Num() != 1 || !LDDevTest::ParseAmount(Args[0], Kind) || Kind < 1 || Kind > 5)
             {
-                Ar.Log(TEXT("LD_DEV_TEST_REFUSED usage: ld.Dev.Ground <1..6>"));
+                Ar.Log(TEXT("LD_DEV_TEST_REFUSED usage: ld.Dev.Ground <1..5>"));
                 return;
             }
             DevTestSend(World, ELDDevTestOp::SpawnGroundState, Kind, Ar);

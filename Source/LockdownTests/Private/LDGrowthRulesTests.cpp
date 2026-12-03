@@ -1200,7 +1200,8 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
     {
         const ELDDevTestOp Op = static_cast<ELDDevTestOp>(Raw);
         const bool bExpected = Op == ELDDevTestOp::GrantTestPoints || Op == ELDDevTestOp::GrantCard
-            || Op == ELDDevTestOp::SetNoCooldown || Op == ELDDevTestOp::SetDummyInfiniteHealth;
+            || Op == ELDDevTestOp::SetNoCooldown || Op == ELDDevTestOp::SetDummyInfiniteHealth || Op == ELDDevTestOp::SetSkill
+            || Op == ELDDevTestOp::InstallCard || Op == ELDDevTestOp::ClearCards;
         TestEqual(FString::Printf(TEXT("Packaged practice permission for opcode %u"), uint32(Raw)), LDDevTest::IsPracticeOp(Op), bExpected);
     }
     TestTrue(TEXT("Only the room host can change practice dummy health"), LDDevTest::IsMatchWide(ELDDevTestOp::SetDummyInfiniteHealth));
@@ -1240,6 +1241,43 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
             LDDevTest::ValidateShape(Command(1, 1, 1, static_cast<ELDDevTestOp>(Retired), 5)), ELDGrowthReason::InvalidRequest);
         TestFalse(FString::Printf(TEXT("Retired op %u is no known op"), uint32(Retired)), LDDevTest::IsKnownOp(static_cast<ELDDevTestOp>(Retired)));
     }
+    // Free build and body controls (#ops 33..41): their amount, slot and definition domains.
+    GrowthTestReason(*this, TEXT("SetSkill names a delivery and a Q/W/E slot"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::SetSkill, TEXT("skill_a"), 0, 2)), ELDGrowthReason::None);
+    GrowthTestReason(*this, TEXT("SetSkill refuses a slot past E"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::SetSkill, TEXT("skill_a"), 0, 3)), ELDGrowthReason::InvalidRequest);
+    GrowthTestReason(*this, TEXT("SetSkill needs a definition"),
+        LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::SetSkill, 0)), ELDGrowthReason::InvalidRequest);
+    GrowthTestReason(*this, TEXT("InstallCard reaches the body with an element"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), int64(ELDDemoElement::Rot), 4)), ELDGrowthReason::None);
+    GrowthTestReason(*this, TEXT("InstallCard refuses a place past the body"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), 0, 5)), ELDGrowthReason::InvalidRequest);
+    GrowthTestReason(*this, TEXT("InstallCard refuses an unknown element"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), int64(ELDDemoElement::Rot) + 1, 0)), ELDGrowthReason::NumericDomain);
+    for (const int64 Count : {int64(0), int64(4)})
+    {
+        GrowthTestReason(*this, TEXT("UnlockSlots takes 1..3"),
+            LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::UnlockSlots, Count)), ELDGrowthReason::NumericDomain);
+    }
+    for (const int64 Percent : {int64(0), int64(101)})
+    {
+        GrowthTestReason(*this, TEXT("SetHealthPercent takes 1..100"),
+            LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::SetHealthPercent, Percent)), ELDGrowthReason::NumericDomain);
+    }
+    GrowthTestReason(*this, TEXT("SetHealthPercent accepts 1"),
+        LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::SetHealthPercent, 1)), ELDGrowthReason::None);
+    GrowthTestReason(*this, TEXT("ApplyElement refuses None"),
+        LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::ApplyElement, 0)), ELDGrowthReason::NumericDomain);
+    GrowthTestReason(*this, TEXT("ApplyElement accepts rot"),
+        LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::ApplyElement, int64(ELDCombatElement::Rot))), ELDGrowthReason::None);
+    for (const auto Op : {ELDDevTestOp::ClearCards, ELDDevTestOp::KillSelf, ELDDevTestOp::Revive, ELDDevTestOp::ClearGroundStates})
+    {
+        GrowthTestReason(*this, TEXT("Plain controls take no amount"), LDDevTest::ValidateShape(Command(1, 1, 1, Op, 1)), ELDGrowthReason::NumericDomain);
+        GrowthTestReason(*this, TEXT("Plain controls are a valid shape"), LDDevTest::ValidateShape(Command(1, 1, 1, Op, 0)), ELDGrowthReason::None);
+    }
+    TestTrue(TEXT("Clearing ground states is host-only; dying and reviving are owner-only"),
+        LDDevTest::IsMatchWide(ELDDevTestOp::ClearGroundStates) && !LDDevTest::IsMatchWide(ELDDevTestOp::KillSelf)
+        && !LDDevTest::IsMatchWide(ELDDevTestOp::Revive));
     GrowthTestReason(*this, TEXT("A zero grant is refused"),
         LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::GrantExperience, 0)), ELDGrowthReason::NumericDomain);
     GrowthTestReason(*this, TEXT("A negative grant is refused"),

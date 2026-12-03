@@ -1901,6 +1901,198 @@ ELDGrowthReason ALDDevelopmentDirector::DevGrantCard(const FGuid& ContenderId, F
     return Reason;
 }
 
+namespace
+{
+// The context a DEV free-build command checks the build rules under: the contender's real life phase and stage, with
+// the field build lock and the rest lock lifted (a closed match stays closed).
+LDProgression::FBuildContext DevelopmentFreeBuildContext(LDProgression::FBuildContext Context)
+{
+    if (Context.Stage == LDProgression::EMatchStage::Live || Context.Stage == LDProgression::EMatchStage::RestLocked)
+    {
+        Context.Stage = LDProgression::EMatchStage::Rest;
+    }
+    return Context;
+}
+}
+
+ELDGrowthReason ALDDevelopmentDirector::DevSetSkill(const FGuid& ContenderId, uint8 Slot, FName Delivery,
+    const FLDGameplayWritePermit& Permit, FString& Detail)
+{
+    Detail.Reset();
+    FRecord* Record = Records.Find(ContenderId);
+    LDProgression::FBuildContext Context;
+    uint32 Life = 0;
+    if (!Record || !Content.IsValid() || !ReadBuildContext(ContenderId, Context, Life))
+    {
+        Detail = TEXT("The contender has no growth record in this match.");
+        return ELDGrowthReason::NotContender;
+    }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    FLDGrowthBuild Opened = Record->Build;
+    // A locked slot opens first (with its default delivery), as a rest would open it.
+    if (Slot >= LDProgression::UnlockedSlots(Definitions, Opened))
+    {
+        Opened.SlotCount = uint8(FMath::Min<int32>(Slot + 1, Definitions.Progression.ActiveSlots));
+        if (const ELDGrowthReason Reason = LDProgression::OpenSlots(Definitions, Opened); Reason != ELDGrowthReason::None)
+        {
+            Detail = TEXT("The slot has no default delivery to open with.");
+            return Reason;
+        }
+    }
+    FLDGrowthBuild NewBuild = Opened;
+    const int32 Held = Opened.ActiveInSlot(Slot);
+    if (Held == INDEX_NONE || Opened.Actives[Held].Id != Delivery)
+    {
+        FName Replaced;
+        TArray<uint16> Reclaimed;
+        const ELDGrowthReason Reason = LDProgression::ApplySetDelivery(Definitions, Opened, Slot, Delivery,
+            DevelopmentFreeBuildContext(Context), NewBuild, Replaced, Reclaimed);
+        if (Reason != ELDGrowthReason::None)
+        {
+            Detail = FString::Printf(TEXT("%s cannot go into slot %u (%s)"), *Delivery.ToString(), uint32(Slot), LDGrowthWire::ReasonName(Reason));
+            return Reason;
+        }
+        Detail = Reclaimed.IsEmpty() ? FString::Printf(TEXT("%s in slot %u"), *Delivery.ToString(), uint32(Slot))
+            : FString::Printf(TEXT("%s in slot %u, %d cards back to the library"), *Delivery.ToString(), uint32(Slot), Reclaimed.Num());
+    }
+    else if (Opened.SlotCount == Record->Build.SlotCount)
+    {
+        Detail = FString::Printf(TEXT("%s is already in slot %u"), *Delivery.ToString(), uint32(Slot));
+        return ELDGrowthReason::None;
+    }
+    FLDProgressionState NewProgression = Record->Progression;
+    const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
+    if (Reason == ELDGrowthReason::None)
+    {
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_DEV_SET_SKILL contender=%s slot=%u delivery=%s"), *LDLog::Id(ContenderId), uint32(Slot),
+            *Delivery.ToString());
+    }
+    return Reason;
+}
+
+ELDGrowthReason ALDDevelopmentDirector::DevInstallCard(const FGuid& ContenderId, FName CardId, uint8 Place, ELDDemoElement Element,
+    const FLDGameplayWritePermit& Permit, FString& Detail)
+{
+    Detail.Reset();
+    FRecord* Record = Records.Find(ContenderId);
+    LDProgression::FBuildContext Context;
+    uint32 Life = 0;
+    if (!Record || !Content.IsValid() || !ReadBuildContext(ContenderId, Context, Life))
+    {
+        Detail = TEXT("The contender has no growth record in this match.");
+        return ELDGrowthReason::NotContender;
+    }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const FLDDemoCardDefinition* Card = nullptr;
+    if (!Content->FindCardByName(CardId, Card, Detail) || !Card)
+    {
+        return ELDGrowthReason::InvalidOption;
+    }
+    FLDCardTarget Target;
+    if (Place <= 2)
+    {
+        const int32 Index = Record->Build.ActiveInSlot(Place);
+        if (Index == INDEX_NONE)
+        {
+            Detail = FString::Printf(TEXT("Slot %u holds no skill; equip one first."), uint32(Place));
+            return ELDGrowthReason::InvalidTarget;
+        }
+        Target.Kind = ELDCardTargetKind::Skill;
+        Target.Active = Record->Build.Actives[Index].Id;
+    }
+    else
+    {
+        Target.Kind = Place == 3 ? ELDCardTargetKind::Dash : ELDCardTargetKind::Body;
+    }
+    if (!Card->ChooseElements.IsEmpty())
+    {
+        Target.Element = Element == ELDDemoElement::None ? Card->ChooseElements[0] : Element;
+    }
+    else if (Element != ELDDemoElement::None)
+    {
+        Detail = TEXT("This card offers no element choice.");
+        return ELDGrowthReason::InvalidTarget;
+    }
+    FLDGrowthBuild Received = Record->Build;
+    uint16 Serial = 0;
+    if (const ELDGrowthReason Reason = LDProgression::ReceiveCard(Definitions, Received, CardId, 0, Serial); Reason != ELDGrowthReason::None)
+    {
+        Detail = TEXT("The card could not enter the library.");
+        return Reason;
+    }
+    FLDGrowthBuild NewBuild;
+    const ELDGrowthReason Reason = LDProgression::ApplyInstallCard(Definitions, Received, Serial, Target,
+        DevelopmentFreeBuildContext(Context), NewBuild);
+    if (Reason != ELDGrowthReason::None)
+    {
+        Detail = FString::Printf(TEXT("%s cannot be installed there (%s)"), *CardId.ToString(), LDGrowthWire::ReasonName(Reason));
+        return Reason;
+    }
+    FLDProgressionState NewProgression = Record->Progression;
+    const ELDGrowthReason Installed = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
+    if (Installed == ELDGrowthReason::None)
+    {
+        Detail = FString::Printf(TEXT("%s installed"), *CardId.ToString());
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_DEV_INSTALL_CARD contender=%s card=%s place=%u"), *LDLog::Id(ContenderId),
+            *CardId.ToString(), uint32(Place));
+    }
+    return Installed;
+}
+
+ELDGrowthReason ALDDevelopmentDirector::DevUnlockSlots(const FGuid& ContenderId, uint8 Count, const FLDGameplayWritePermit& Permit,
+    FString& Detail)
+{
+    Detail.Reset();
+    FRecord* Record = Records.Find(ContenderId);
+    if (!Record || !Content.IsValid())
+    {
+        Detail = TEXT("The contender has no growth record in this match.");
+        return ELDGrowthReason::NotContender;
+    }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const uint8 Wanted = uint8(FMath::Min<int32>(Count, Definitions.Progression.ActiveSlots));
+    if (Wanted <= Record->Build.SlotCount)
+    {
+        Detail = FString::Printf(TEXT("%u slots are already open"), uint32(Record->Build.SlotCount));
+        return ELDGrowthReason::None;
+    }
+    FLDGrowthBuild NewBuild = Record->Build;
+    NewBuild.SlotCount = Wanted;
+    if (const ELDGrowthReason Reason = LDProgression::OpenSlots(Definitions, NewBuild); Reason != ELDGrowthReason::None)
+    {
+        Detail = TEXT("A slot has no default delivery to open with.");
+        return Reason;
+    }
+    FLDProgressionState NewProgression = Record->Progression;
+    const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
+    if (Reason == ELDGrowthReason::None) { Detail = FString::Printf(TEXT("%u slots open"), uint32(Wanted)); }
+    return Reason;
+}
+
+ELDGrowthReason ALDDevelopmentDirector::DevClearCards(const FGuid& ContenderId, const FLDGameplayWritePermit& Permit, FString& Detail)
+{
+    Detail.Reset();
+    FRecord* Record = Records.Find(ContenderId);
+    if (!Record || !Content.IsValid())
+    {
+        Detail = TEXT("The contender has no growth record in this match.");
+        return ELDGrowthReason::NotContender;
+    }
+    const int32 Owned = Record->Build.Cards.Num();
+    if (Owned == 0)
+    {
+        Detail = TEXT("No cards to clear");
+        return ELDGrowthReason::None;
+    }
+    FLDGrowthBuild NewBuild = Record->Build;
+    // Serials keep rising (NextCardSerial stays), so no later command names a cleared card.
+    NewBuild.Cards.Reset();
+    FLDProgressionState NewProgression = Record->Progression;
+    const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
+    if (Reason == ELDGrowthReason::None) { Detail = FString::Printf(TEXT("%d cards cleared"), Owned); }
+    return Reason;
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 FLDPrepareGrowthResult ALDDevelopmentDirector::DevPrepareReset(const FGuid& ContenderId) const
 {

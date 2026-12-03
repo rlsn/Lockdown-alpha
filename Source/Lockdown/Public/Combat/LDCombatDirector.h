@@ -1307,6 +1307,16 @@ public:
     bool DevSetMomentum(const FGuid& Contender, int64 Points, const FLDGameplayWritePermit& Permit, FString& Detail);
     // DEV: one ownerless ground state of Kind (ELDGroundStateKind) at the contender's living foot.
     bool DevSpawnGround(const FGuid& Contender, uint8 Kind, const FLDGameplayWritePermit& Permit, FString& Detail);
+    // DEV: the living body dies now through the ordinary death lock (zero HP, credited to nobody, no reward); the death
+    // settles in the next DeathsAndRewards phase like any locked death.
+    bool DevKill(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Detail);
+    // DEV: the living body's HP to Percent (1..100) of its maximum, at least 1 P2.
+    bool DevSetHealthPercent(const FGuid& Contender, int64 Percent, const FLDGameplayWritePermit& Permit, FString& Detail);
+    // DEV: Element (ELDCombatElement 1..5) on the living body from nobody. False when the body holds an element it would
+    // react with: reaction damage settles only in the Effects phase, so a DEV command never starts one.
+    bool DevApplyElement(const FGuid& Contender, uint8 Element, const FLDGameplayWritePermit& Permit, FString& Detail);
+    // DEV, match-wide: every ground state ends now.
+    bool DevClearGround(const FLDGameplayWritePermit& Permit, FString& Detail);
     // Every cooldown track of the contender (learned, held or forgotten, and the innate dash) ready at the permit
     // boundary; tracks keep their identity. False with Detail when the permit or the contender record is missing.
     bool DevResetCooldowns(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Detail);

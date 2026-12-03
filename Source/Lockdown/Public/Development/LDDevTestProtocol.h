@@ -72,6 +72,28 @@ enum class ELDDevTestOp : uint8
     GrantTestPoints = 30,
     SetDummyInfiniteHealth = 31,
     SetNoCooldown = 32,
+    // Free building (practice: the VFX test field too). These skip the field build lock and the rest-only window but keep
+    // every legality rule of the build (the slot's own deliveries, card targets, terms and the workshop capacity).
+    // Definition = a crafted delivery of slot Slot (0..2): that delivery into the slot, which opens first when locked.
+    SetSkill = 33,
+    // Definition = a card id; Slot 0..2 = the skill in that slot, 3 = the dash, 4 = the body; Amount = the chosen element
+    // (ELDDemoElement) for a card that offers a choice, 0 for its first: one new copy installed there.
+    InstallCard = 34,
+    // Amount 1..3: the open Q/W/E slots raised to that many (never lowered), each new slot with its default delivery.
+    UnlockSlots = 35,
+    // Nothing named: every owned card (library and installed) leaves the build.
+    ClearCards = 36,
+    // Self state (development rooms). Nothing named: the caller's living body dies now, credited to nobody.
+    KillSelf = 37,
+    // Nothing named, in a field segment: the caller's dead life respawns at the next boundary.
+    Revive = 38,
+    // Amount 1..100: the living body's HP to that percent of its maximum (at least 1 P2).
+    SetHealthPercent = 39,
+    // Amount = an ELDCombatElement (1..5) on the caller's living body from nobody. Refused when it would react with the
+    // element the body holds: reaction damage only settles in the Effects phase.
+    ApplyElement = 40,
+    // Match-wide, Listen Host connection only, nothing named: every ground state of the match ends now.
+    ClearGroundStates = 41,
 };
 
 USTRUCT()
