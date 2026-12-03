@@ -2051,9 +2051,10 @@ bool ALDVisionDirector::PublishAuthority(const FLDMatchContext& InMatch, FString
     // Movement rescans run under a per-frame time budget shared in turn: a slice starts only while the budget lasts, from
     // the observer after the last one served, so the overrun is one slice whatever the number of observers.
     const double ScanDeadline = FPlatformTime::Seconds() + CoverageScanBudgetSeconds;
+    const int32 FirstServed = CoverageScanCursor;
     for (int32 Step = 0; Step < Observers.Num(); ++Step)
     {
-        const int32 Index = (CoverageScanCursor + Step) % Observers.Num();
+        const int32 Index = (FirstServed + Step) % Observers.Num();
         FObserver& Observer = Observers[Index];
         if (!Observer.Coverage.IsScanning()) { continue; }
         if (FPlatformTime::Seconds() >= ScanDeadline) { break; }
