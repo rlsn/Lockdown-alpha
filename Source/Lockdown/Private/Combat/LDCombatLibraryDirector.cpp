@@ -380,11 +380,13 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         bool bBlocked=false;
         if (Bag.HalfLengthCm>0)
         {
-            const int32 Count=LDCreationGround::SegmentsFor(Bag.HalfLengthCm);
+            // The same segments as its blocker (ShapeBagBlocker): its ends' half thickness and the 4 cm overlap included.
+            const double Reach=Bag.HalfLengthCm+Bag.BodyRadiusCm;
+            const int32 Count=LDCreationGround::SegmentsFor(Reach);
             TArray<FVector> From, Ahead;
-            LDCreationGround::LineFeet(*World,Bag.CentreCm,FVector2D(Bag.Along),Bag.HalfLengthCm,Count,From);
-            LDCreationGround::LineFeet(*World,To,FVector2D(Bag.Along),Bag.HalfLengthCm,Count,Ahead);
-            const FCollisionShape Piece=FCollisionShape::MakeBox(FVector(Bag.HalfLengthCm/Count,Skin,FMath::Min(Skin,10.)));
+            LDCreationGround::LineFeet(*World,Bag.CentreCm,FVector2D(Bag.Along),Reach,Count,From);
+            LDCreationGround::LineFeet(*World,To,FVector2D(Bag.Along),Reach,Count,Ahead);
+            const FCollisionShape Piece=FCollisionShape::MakeBox(FVector(Reach/Count+(Count>1 ? 4. : 0.),Skin,FMath::Min(Skin,10.)));
             const FQuat Turn=FRotationMatrix::MakeFromX(Bag.Along).ToQuat();
             float First=2.f;
             for (int32 Index=0; Index<From.Num() && Index<Ahead.Num(); ++Index)

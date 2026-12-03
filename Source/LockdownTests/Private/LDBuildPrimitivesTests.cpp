@@ -5877,12 +5877,12 @@ bool FLDCombatLibraryWallGroundTest::RunTest(const FString& Parameters)
     // Kicked up or down a slope, a wall slides over the ground under it: not into the rise, not above the fall. The lane it
     // slides along is a smooth slope with no prop in it (a cluttered ramp would rightly stop it).
     const double LaneHalf = Wall.ExtraDistanceCm.Denominator > 0
-        ? double(Wall.ExtraDistanceCm.Numerator) / Wall.ExtraDistanceCm.Denominator * .5 + 30. : 260.;
+        ? double(Wall.ExtraDistanceCm.Numerator) / Wall.ExtraDistanceCm.Denominator * .5 + 60. : 280.;
     const FCollisionShape Probe = FCollisionShape::MakeBox(FVector(20., 20., 8.));
     const auto ClearLane = [&](const FVector& Mid, const FVector& Way)
     {
         const FVector Side(-Way.Y, Way.X, 0.);
-        for (double Off = -LaneHalf; Off <= LaneHalf; Off += 65.)
+        for (double Off = -LaneHalf; Off <= LaneHalf + 1.; Off += LaneHalf / 4.)
         {
             double LastZ = TNumericLimits<double>::Max();
             for (double Ahead = 0.; Ahead <= 450.; Ahead += 50.)
