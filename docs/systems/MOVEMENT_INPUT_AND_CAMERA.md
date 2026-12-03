@@ -15,6 +15,9 @@
 ## 瞄准与寻路
 
 - 方向、直线、扇形与地面落点技能取光标下的真实可行走地面（`AimPoint` → `ULDMapRegistry::TraceGround`，跳过墙、屋顶与植被），取不到时才与施法者脚底平面求交。
+- 放封条或墙的地面技能可拖动放线（`LineAimLengthCm`、`PinLineAnchor`）：普通施法左键按下定中点、松开发射，快速施法按键时定中点、松键发射；
+  拖动不足 `LineDragDeadzoneCm` 时请求不带方向，HUD 按将铺下的线预览（规则见[战斗与成长](COMBAT_AND_GROWTH.md#墙封条弹弹乐与踢球)）。
+- 右键自己的墙下 `KickBag` 订单（`OwnBagUnderPointer` 拾取自己墙代理的阻挡盒），身体走进普攻距离踢一脚后订单完成。
 - 订单绑定 `(Generation, ContenderId, Life, Sequence)`；单位目标失视野超过宽限立即终止追击，不暴露隐藏坐标。
 - 坡道拐点（`LDPathSteering::ShouldAdvanceCorner`）：有高差或站在斜面时，必须水平与垂直误差都够小才推进下一拐点，防止坡顶切角卡在挡墙上；身体高于拐点时不限垂直误差。
   路线的中间拐点由 `ULDMapRegistry::QueryCompletePath` 从高出一个台阶处向下放到该处地形表面（一个身高内，不会被抬上路线上方的雨棚或屋顶）：Recast 拐点的高度取自多边形，不等于地形表面，拐点悬空时身体永远判不到达而绕回去找它。

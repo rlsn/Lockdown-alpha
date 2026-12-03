@@ -110,7 +110,7 @@
         "COMBAT.MeltRatio", "COMBAT.MethaneRatio", "COMBAT.MethaneBurnStacks", "COMBAT.MethaneRadiusCm",
         "COMBAT.FreezeRootSec", "COMBAT.FermentRotSec", "COMBAT.FermentHealCut",
         "COMBAT.ShatterSkillDamage", "COMBAT.ShatterSec", "COMBAT.CorrodeBreachStacks",
-        "COMBAT.CorrodeBreachSec", "COMBAT.FrostbiteAttackSlow", "COMBAT.FrostbiteSec",
+        "COMBAT.CorrodeBreachSec", "COMBAT.FrostbiteAttackSlow", "COMBAT.FrostbiteSec", "COMBAT.BagKickCm",
         "GROUND.PuddleRadiusCm", "GROUND.PuddleSec",
         "GROUND.PuddleTickSec", "GROUND.IceRadiusCm", "GROUND.IceSec", "GROUND.IceAccelScale",
         "GROUND.IceDisplacementScale", "GROUND.FireRadiusCm", "GROUND.FireSec", "GROUND.FireTickSec",
@@ -349,6 +349,7 @@
        
         "COMBAT.FrostbiteAttackSlow": {"$ref": "#/$defs/probability"},
         "COMBAT.FrostbiteSec": {"$ref": "#/$defs/positive_sec"},
+        "COMBAT.BagKickCm": {"$ref": "#/$defs/cm"},
        
        
         "GROUND.PuddleRadiusCm": {"$ref": "#/$defs/cm"},
@@ -655,7 +656,7 @@
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "zone_wet"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "rot"}, "ratio": {"$ref": "#/$defs/probability"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "chill"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "duration", "count", "hp_base", "hp_per_level", "radius", "size"], "properties": {"op": {"const": "bag"}, "duration": {"$ref": "#/$defs/positive_sec"}, "count": {"type": "integer", "minimum": 1, "maximum": 2}, "hp_base": {"$ref": "#/$defs/hp"}, "hp_per_level": {"$ref": "#/$defs/hp"}, "hp_ratio": {"$ref": "#/$defs/probability"}, "radius": {"$ref": "#/$defs/cm"}, "size": {"$ref": "#/$defs/cm"}, "wall_width": {"$ref": "#/$defs/cm"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "duration", "count", "hp_base", "hp_per_level", "radius", "size"], "properties": {"op": {"const": "bag"}, "duration": {"$ref": "#/$defs/positive_sec"}, "count": {"type": "integer", "minimum": 1, "maximum": 2}, "hp_base": {"$ref": "#/$defs/hp"}, "hp_per_level": {"$ref": "#/$defs/hp"}, "hp_ratio": {"$ref": "#/$defs/probability"}, "radius": {"$ref": "#/$defs/cm"}, "size": {"$ref": "#/$defs/cm"}, "length": {"$ref": "#/$defs/cm"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "width", "duration"], "properties": {"op": {"const": "dash_ice"}, "width": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "ground_relocate"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "double_stall"}}},
@@ -718,7 +719,6 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "count"], "properties": {"op": {"const": "push_rebound"}, "ratio": {"$ref": "#/$defs/probability"}, "count": {"type": "integer", "minimum": 1, "maximum": 4}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "duration", "length", "break"], "properties": {"op": {"const": "tether"}, "duration": {"$ref": "#/$defs/positive_sec"}, "length": {"$ref": "#/$defs/cm"}, "break": {"$ref": "#/$defs/cm"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "count", "extra", "angle"], "properties": {"op": {"const": "projectile_fan"}, "count": {"type": "integer", "minimum": 2, "maximum": 9}, "extra": {"type": "integer", "minimum": 1, "maximum": 4}, "angle": {"$ref": "#/$defs/angle"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "distance", "angle"], "properties": {"op": {"const": "zone_push"}, "distance": {"$ref": "#/$defs/cm"}, "angle": {"$ref": "#/$defs/angle"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "length", "duration", "stun", "slow", "slow_duration"], "properties": {"op": {"const": "tape"}, "length": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}, "stun": {"$ref": "#/$defs/positive_sec"}, "slow": {"$ref": "#/$defs/probability"}, "slow_duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "demolish"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "hp", "radius", "offset", "duration"], "properties": {"op": {"const": "escort_bag"}, "hp": {"$ref": "#/$defs/hp"}, "radius": {"$ref": "#/$defs/cm"}, "offset": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}}},

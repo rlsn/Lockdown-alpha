@@ -4208,6 +4208,24 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                     :Preview;
                 RangeRing(End-FVector(0,0,4.f),EndpointRadiiCm[RIdx],RingTint,bInnerSweetSpot?2.4f:2.0f);
             }
+            // A dragged ground skill (tape, wall): the line it lays, centred where the press pinned it (or the aim point),
+            // along the drag; a short drag lays it square to the throw.
+            if(bPoint&&bArmedEntry)
+            {
+                const double LineCm=PC->LineAimLengthCm(Armed);
+                if(LineCm>0.)
+                {
+                    FVector Anchor;
+                    const bool bPinned=PC->ReadLineAnchor(Anchor);
+                    const FVector Centre=bPinned?FVector(Anchor.X,Anchor.Y,End.Z):End;
+                    const FVector Drag(AimWorldPoint.X-Centre.X,AimWorldPoint.Y-Centre.Y,0.);
+                    const FVector Throw=FVector(Centre.X-AuthorityFeet.X,Centre.Y-AuthorityFeet.Y,0.).GetSafeNormal2D();
+                    const FVector Along=bPinned&&Drag.Size2D()>=40.?Drag.GetSafeNormal2D()
+                        :(Throw.IsNearlyZero()?FVector(-Dir.Y,Dir.X,0.):FVector(-Throw.Y,Throw.X,0.));
+                    DrawWorldSegment(Centre-Along*LineCm*.5,Centre+Along*LineCm*.5,Preview,4.f);
+                    if(bPinned){DrawWorldSegment(Centre,FVector(AimWorldPoint.X,AimWorldPoint.Y,Centre.Z),Preview.CopyWithNewOpacity(Preview.A*.4f),1.4f);}
+                }
+            }
         }
     }
 }

@@ -275,6 +275,8 @@ void ALDPlayerController::V05Pressed(FName Action)
             { UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT dropped action=Select reason=over-ui armed=%u"),uint32(ArmedEntry)); }
             return;
         }
+        // A dragged ground skill armed by its key: the left press pins its line, the left release lays it (V05Released).
+        if (!bAttackMoveArmed && ArmedEntry!=ELDCombatEntry::None && !IsQuickCastHolding(ArmedEntry) && PinLineAnchor(ArmedEntry)) { return; }
         if (ConfirmArmedCombat()) { return; }
         FGuid Handle;
         uint32 ObservationEpoch=0;
@@ -314,6 +316,11 @@ void ALDPlayerController::V05Pressed(FName Action)
 void ALDPlayerController::V05Released(FName Action)
 {
     if (Action==TEXT("Recenter")) { Navigation->Recenter(false); }
+    else if (Action==TEXT("Select"))
+    {
+        FVector Anchor;
+        if (ReadLineAnchor(Anchor) && !IsQuickCastHolding(ArmedEntry) && CanWorldCommand()) { ConfirmArmedCombat(); }
+    }
     else if (Action==TEXT("Skill1")) { ReleaseSkill(SkillAtKey[0]); }
     else if (Action==TEXT("Skill2")) { ReleaseSkill(SkillAtKey[1]); }
     else if (Action==TEXT("SkillE")) { ReleaseSkill(SkillAtKey[2]); }

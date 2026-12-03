@@ -1,5 +1,6 @@
 #include "Character/LDCharacterMovementComponent.h"
 #include "Character/LDCharacter.h"
+#include "Combat/LDCombatBagBlocker.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/LDLog.h"
 #include "Engine/World.h"
@@ -274,7 +275,8 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
         const UPrimitiveComponent* Blocking=Hit->GetComponent();
         AActor* Blocker=Hit->GetActor();
         const bool bBody=Cast<ALDCharacter>(Blocker)!=nullptr;
-        const bool bStatic=Blocking && Blocking->Mobility==EComponentMobility::Static;
+        // A bag's blocker (a wall) stops a push as static geometry does.
+        const bool bStatic=(Blocking && Blocking->Mobility==EComponentMobility::Static) || Cast<ALDCombatBagBlocker>(Blocker)!=nullptr;
         // Only a surface facing the push stops it; a grazing contact lets the native movement slide on.
         if (!Heading.IsNearlyZero() && (bBody || bStatic)
             && FVector::DotProduct(FVector(Hit->Normal.X,Hit->Normal.Y,0).GetSafeNormal(),Heading)<=-.1)

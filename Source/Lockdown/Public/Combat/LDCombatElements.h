@@ -50,7 +50,7 @@ struct LOCKDOWN_API FLDElementTerms
     int64 RotPerSecP2 = 0;
     int64 RotAPRatioPerSecBp = 0;
     int64 RotTickMs = 0;
-    // The short shove of a fan blow or a typhoon (COMBAT.PushSec).
+    // The short shove of a typhoon (COMBAT.PushSec).
     int64 PushMs = 0;
     int64 ReactionBaseP2 = 0;
     int64 ReactionPerLevelP2 = 0;

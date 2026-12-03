@@ -261,6 +261,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.Combat.Library.Tape",
         "Lockdown.Rules.Combat.Library.Tether",
         "Lockdown.Rules.Combat.Library.OwnCreations",
+        "Lockdown.Rules.Combat.Library.LineWall",
         "Lockdown.Rules.Combat.Library.KnockedFlight",
         "Lockdown.Rules.Combat.Library.TopStatBuff",
         "Lockdown.Rules.Combat.Library.AreaGrowsCreations",

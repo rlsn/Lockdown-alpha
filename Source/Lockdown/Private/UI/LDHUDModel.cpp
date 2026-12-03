@@ -3293,7 +3293,7 @@ TArray<LDHUD::FCardRun> LDHUD::CardRuns(const FString& Text)
                 TEXT("更短"),TEXT("更贵"),TEXT("更久"),TEXT("更强"),TEXT("变强"),TEXT("越强"),TEXT("刷新"),TEXT("再放一次"),TEXT("两段"),
                 TEXT("翻倍"),TEXT("一个变三个"),TEXT("横扫"),TEXT("所有人"),TEXT("放出")}},
             {ECardInk::Thing,{TEXT("飞行物"),TEXT("陷阱"),TEXT("摆件"),TEXT("区域"),TEXT("墙"),TEXT("雷"),TEXT("挡板"),
-                TEXT("封条"),TEXT("风扇")}},
+                TEXT("封条")}},
         };
         TArray<FEntry> Out;
         for(const FWords& Row:Table){for(const TCHAR* Word:Row.Words){Out.Add({Word,Row.Ink,false});}}

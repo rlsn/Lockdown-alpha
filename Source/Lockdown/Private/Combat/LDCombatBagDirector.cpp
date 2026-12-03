@@ -41,7 +41,7 @@ bool ALDCombatDirector::BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Sourc
 }
 
 bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
-    const FVector& Centre, int64 NowMs, FString& Error, bool bStake)
+    const FVector& Centre, int64 NowMs, FString& Error, bool bStake, const FVector& Along)
 {
     UWorld* World = GetWorld();
     if (!World) { Error = TEXT("A bag needs the authority world."); return false; }
@@ -52,7 +52,9 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
     Bag.CentreCm = Centre;
     Bag.BodyRadiusCm = Cm(Effect.DistanceCm);
     Bag.BlastRadiusCm = Cm(Effect.RadiusCm);
-    Bag.WallHalfWidthCm = Cm(Effect.ExtraDistanceCm) * .5;
+    Bag.HalfLengthCm = Cm(Effect.ExtraDistanceCm) * .5;
+    Bag.Along = FVector(Along.X, Along.Y, 0.).GetSafeNormal();
+    if (Bag.Along.IsNearlyZero()) { Bag.Along = FVector(1, 0, 0); }
     Bag.CreatedSerial = ++NextAreaSerial;
     Bag.bStake = bStake;
     // Life: base + per level above the first, at the caster's level now; a dynamite bag (B) keeps RatioBp of it.
@@ -93,34 +95,57 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
     Params.ObjectFlags |= RF_Transient;
     ALDCombatBagBlocker* Blocker = World->SpawnActor<ALDCombatBagBlocker>(Params);
     if (!Blocker) { Error = TEXT("The bag's blocker could not be spawned."); return false; }
-    Blocker->Shape(Centre, FVector2D(1, 0), Bag.BodyRadiusCm, Bag.BodyRadiusCm, ALDCombatBagBlocker::HeightCm);
     Bag.Blocker = Blocker;
-    // A1: a wall to the newest other live bag of the same skill, as long as both stand.
-    if (Bag.WallHalfWidthCm > 0)
-    {
-        const FLDCombatBag* Partner = nullptr;
-        for (const FLDCombatBag& Other : Bags)
-        {
-            if (Other.Payload.SourceEntity == Body.Victim.EntityId && Other.Payload.Source == Payload.Source
-                && (!Partner || Other.CreatedSerial > Partner->CreatedSerial)) { Partner = &Other; }
-        }
-        if (Partner && FVector::Dist2D(Partner->CentreCm, Centre) > Partner->BodyRadiusCm + Bag.BodyRadiusCm)
-        {
-            const FVector Span = Centre - Partner->CentreCm;
-            ALDCombatBagBlocker* Wall = World->SpawnActor<ALDCombatBagBlocker>(Params);
-            if (!Wall) { Blocker->Destroy(); Error = TEXT("The bag wall's blocker could not be spawned."); return false; }
-            Wall->Shape((Partner->CentreCm + Centre) * .5, FVector2D(Span.X, Span.Y), Span.Size2D() * .5, Bag.WallHalfWidthCm,
-                ALDCombatBagBlocker::HeightCm);
-            Bag.WallTo = Partner->ObservedKey;
-            Bag.WallKey = FGuid::NewGuid();
-            Bag.WallBlocker = Wall;
-        }
-    }
-    UE_LOG(LogLDCombat, Log, TEXT("LD_BAG t=%lld owner=%s via=%s centre=%s hp=%lld blast=%.0f until=%lld wall=%d"), NowMs,
+    ShapeBagBlocker(Bag);
+    UE_LOG(LogLDCombat, Log, TEXT("LD_BAG t=%lld owner=%s via=%s centre=%s hp=%lld blast=%.0f until=%lld length=%.0f along=%s bouncy=%d"), NowMs,
         *LDLog::Id(Body.Victim.EntityId), *LDLog::Source(Payload.Source), *Centre.ToCompactString(), Bag.HpP2, Bag.BlastRadiusCm,
-        Bag.ExpiresAtMs, Bag.WallKey.IsValid() ? 1 : 0);
+        Bag.ExpiresAtMs, Bag.HalfLengthCm * 2., *Bag.Along.ToCompactString(), Bag.bBouncy ? 1 : 0);
     Bags.Add(MoveTemp(Bag));
     return true;
+}
+
+void ALDCombatDirector::ShapeBagBlocker(const FLDCombatBag& Bag)
+{
+    if (ALDCombatBagBlocker* Blocker = Cast<ALDCombatBagBlocker>(Bag.Blocker.Get()))
+    {
+        Blocker->Shape(Bag.CentreCm, FVector2D(Bag.Along.X, Bag.Along.Y), Bag.HalfLengthCm + Bag.BodyRadiusCm, Bag.BodyRadiusCm,
+            ALDCombatBagBlocker::HeightCm);
+    }
+}
+
+FVector ALDCombatDirector::BagNearest(const FLDCombatBag& Bag, const FVector& Point)
+{
+    if (Bag.HalfLengthCm <= 0) { return Bag.CentreCm; }
+    const double Along = FMath::Clamp(FVector::DotProduct(FVector(Point.X - Bag.CentreCm.X, Point.Y - Bag.CentreCm.Y, 0.), Bag.Along),
+        -Bag.HalfLengthCm, Bag.HalfLengthCm);
+    return Bag.CentreCm + Bag.Along * Along;
+}
+
+double ALDCombatDirector::BagGap2D(const FLDCombatBag& Bag, const FVector& Point)
+{
+    return FMath::Max(FVector::Dist2D(BagNearest(Bag, Point), Point) - Bag.BodyRadiusCm, 0.);
+}
+
+double ALDCombatDirector::BagGapToSegment(const FLDCombatBag& Bag, const FVector& From, const FVector& To, double& OutFraction)
+{
+    const FVector A(From.X, From.Y, 0.), B(To.X, To.Y, 0.);
+    const FVector C(Bag.CentreCm.X, Bag.CentreCm.Y, 0.);
+    FVector OnSegment, OnBag;
+    FMath::SegmentDistToSegmentSafe(A, B, C - Bag.Along * Bag.HalfLengthCm, C + Bag.Along * Bag.HalfLengthCm, OnSegment, OnBag);
+    const double Length = FVector::Dist(A, B);
+    OutFraction = Length > KINDA_SMALL_NUMBER ? FMath::Clamp(FVector::Dist(A, OnSegment) / Length, 0., 1.) : 0.;
+    return FMath::Max(FVector::Dist(OnSegment, OnBag) - Bag.BodyRadiusCm, 0.);
+}
+
+FVector ALDCombatDirector::BagFaceNormal(const FLDCombatBag& Bag, const FVector& Point, const FVector& Way)
+{
+    const FVector Off(Point.X - BagNearest(Bag, Point).X, Point.Y - BagNearest(Bag, Point).Y, 0.);
+    if (!Off.IsNearlyZero(1.)) { return Off.GetSafeNormal(); }
+    // A mover already on the body line turns off the face it came from.
+    const FVector Side(-Bag.Along.Y, Bag.Along.X, 0.);
+    const FVector In(Way.X, Way.Y, 0.);
+    if (Bag.HalfLengthCm <= 0 || In.IsNearlyZero()) { return -In.GetSafeNormal(); }
+    return FVector::DotProduct(In, Side) > 0 ? -Side : Side;
 }
 
 void ALDCombatDirector::RemoveBag(int32 Index)
@@ -128,17 +153,7 @@ void ALDCombatDirector::RemoveBag(int32 Index)
     if (!Bags.IsValidIndex(Index)) { return; }
     const FGuid Key = Bags[Index].ObservedKey;
     if (AActor* Blocker = Bags[Index].Blocker.Get()) { Blocker->Destroy(); }
-    if (AActor* Wall = Bags[Index].WallBlocker.Get()) { Wall->Destroy(); }
     Bags.RemoveAt(Index);
-    // A wall needs both of its bags.
-    for (FLDCombatBag& Other : Bags)
-    {
-        if (Other.WallTo != Key) { continue; }
-        if (AActor* Wall = Other.WallBlocker.Get()) { Wall->Destroy(); }
-        Other.WallBlocker.Reset();
-        Other.WallTo.Invalidate();
-        Other.WallKey.Invalidate();
-    }
 }
 
 void ALDCombatDirector::RemoveBags(TFunctionRef<bool(const FLDCombatBag&)> Which)
@@ -188,9 +203,10 @@ bool ALDCombatDirector::HitBagsInCircle(const FVector& Centre, double RadiusCm, 
     {
         const bool bEnemy = BagIsEnemyOf(Bag, Payload.SourceEntity);
         const bool bOwn = IsOwnCreationHit(Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId);
-        if ((!bEnemy && !bOwn) || FVector::Dist2D(Bag.CentreCm, Centre) > RadiusCm + Bag.BodyRadiusCm) { continue; }
+        const FVector Near = BagNearest(Bag, Centre);
+        if ((!bEnemy && !bOwn) || FVector::Dist2D(Near, Centre) > RadiusCm + Bag.BodyRadiusCm) { continue; }
         bool bSees = false;
-        if (!AreaSees(Centre, Bag.CentreCm, bSees, Error)) { return false; }
+        if (!AreaSees(Centre, Near, bSees, Error)) { return false; }
         if (!bSees) { continue; }
         if (bEnemy) { DamageBag(Bag, Payload, NowMs); continue; }
         if (!OwnBagRiders(Bag, Payload, NowMs, Error)) { return false; }
@@ -206,15 +222,30 @@ bool ALDCombatDirector::HitBagsInCone(const FVector& Origin, const FVector& Dire
     const FLDCombatHit& Payload, int64 NowMs, FString& Error)
 {
     const double CosHalf = FMath::Cos(FMath::DegreesToRadians(AngleDegrees * .5));
+    const FVector Facing = Direction.GetSafeNormal2D();
     for (FLDCombatBag& Bag : Bags)
     {
-        const FVector Offset(Bag.CentreCm.X - Origin.X, Bag.CentreCm.Y - Origin.Y, 0);
         const bool bEnemy = BagIsEnemyOf(Bag, Payload.SourceEntity);
         const bool bOwn = IsOwnCreationHit(Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId);
-        if ((!bEnemy && !bOwn) || Offset.Size() > RangeCm + Bag.BodyRadiusCm) { continue; }
-        if (!Offset.IsNearlyZero() && FVector::DotProduct(Direction.GetSafeNormal2D(), Offset.GetSafeNormal()) < CosHalf) { continue; }
+        if (!bEnemy && !bOwn) { continue; }
+        // The cone reaches the bag where any point of its body line (sampled along a wall) lies in range and angle.
+        const auto Inside = [&](const FVector& Point)
+        {
+            const FVector Offset(Point.X - Origin.X, Point.Y - Origin.Y, 0);
+            return Offset.Size() <= RangeCm + Bag.BodyRadiusCm
+                && (Offset.IsNearlyZero() || FVector::DotProduct(Facing, Offset.GetSafeNormal()) >= CosHalf);
+        };
+        FVector Near = BagNearest(Bag, Origin);
+        bool bReached = Inside(Near);
+        const int32 Samples = Bag.HalfLengthCm > 0 ? FMath::CeilToInt32(Bag.HalfLengthCm * 2. / 40.) : 0;
+        for (int32 Sample = 0; !bReached && Sample <= Samples; ++Sample)
+        {
+            const FVector Point = Bag.CentreCm + Bag.Along * (-Bag.HalfLengthCm + Bag.HalfLengthCm * 2. * Sample / FMath::Max(Samples, 1));
+            if (Inside(Point)) { Near = Point; bReached = true; }
+        }
+        if (!bReached) { continue; }
         bool bSees = false;
-        if (!AreaSees(Origin, Bag.CentreCm, bSees, Error)) { return false; }
+        if (!AreaSees(Origin, Near, bSees, Error)) { return false; }
         if (!bSees) { continue; }
         if (bEnemy) { DamageBag(Bag, Payload, NowMs); continue; }
         if (!OwnBagRiders(Bag, Payload, NowMs, Error)) { return false; }
@@ -258,6 +289,7 @@ void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, 
         Bag.SlidePushed.Reset();
         Bag.MovedAtMs = NowMs;
         Bag.bSlideSettles = true;
+        Bag.SlideBouncesLeft = Bag.SlideBounces;
         Bag.SlideHomeCm = Hit.bKnockbackReturn ? Hit.KnockbackReturnCm : FVector::ZeroVector;
         UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_OWN_SLIDE t=%lld owner=%s via=%s cm=%.0f pull=%d"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity),
             *LDLog::Source(Hit.Source), Distance, Hit.bKnockbackPull ? 1 : 0);
@@ -326,10 +358,57 @@ bool ALDCombatDirector::OwnBagRiders(FLDCombatBag& Bag, const FLDCombatHit& Hit,
     CueCreation(Bag.ObservedKey, LDObservation::CueMoved, Bag.CentreCm, NowMs);
     Bag.CentreCm = FVector(Foot.X, Foot.Y, Bag.CentreCm.Z);
     Bag.SlideLeftCm = 0;
-    if (ALDCombatBagBlocker* Blocker = Cast<ALDCombatBagBlocker>(Bag.Blocker.Get()))
-    { Blocker->Shape(Bag.CentreCm, FVector2D(1, 0), Bag.BodyRadiusCm, Bag.BodyRadiusCm, ALDCombatBagBlocker::HeightCm); }
-    ReshapeBagWalls();
+    ShapeBagBlocker(Bag);
     UE_LOG(LogLDCombat, Log, TEXT("LD_COMBAT_SWAP_BAG t=%lld src=%s"), NowMs, *LDLog::Id(Hit.SourceEntity));
+    return true;
+}
+
+bool ALDCombatDirector::FindOwnBag(const FGuid& OwnerEntity, const FVector& Point, double ReachCm, FGuid& OutKey) const
+{
+    double Best = TNumericLimits<double>::Max();
+    for (const FLDCombatBag& Bag : Bags)
+    {
+        if (Bag.bEscort || Bag.bStake || Bag.HpP2 <= 0 || Bag.Payload.SourceEntity != OwnerEntity) { continue; }
+        const double Gap = BagGap2D(Bag, Point);
+        if (Gap <= ReachCm && Gap < Best) { Best = Gap; OutKey = Bag.ObservedKey; }
+    }
+    return Best <= ReachCm;
+}
+
+bool ALDCombatDirector::OwnBagNearest(const FGuid& OwnerEntity, const FGuid& Key, const FVector& From, FVector& OutNearest) const
+{
+    const FLDCombatBag* Bag = Bags.FindByPredicate([&Key](const FLDCombatBag& Each) { return Each.ObservedKey == Key; });
+    if (!Bag || Bag->HpP2 <= 0 || Bag->Payload.SourceEntity != OwnerEntity) { return false; }
+    const FVector Line = BagNearest(*Bag, From);
+    const FVector Off(From.X - Line.X, From.Y - Line.Y, 0.);
+    OutNearest = Line + (Off.IsNearlyZero() ? FVector::ZeroVector : Off.GetSafeNormal() * Bag->BodyRadiusCm);
+    return true;
+}
+
+bool ALDCombatDirector::KickOwnBag(FLDCombatBag& Bag, const FVector& KickerFoot, int64 NowMs, FString& Error)
+{
+    const FLDDemoContentSnapshot* Content = Catalog();
+    if (!Content) { Error = TEXT("A kick needs the content catalog."); return false; }
+    const FLDDemoRational& Kick = Content->Get().Parameters.BagKickCm;
+    const double Distance = Kick.Denominator > 0 ? double(Kick.Numerator) / double(Kick.Denominator) : 0.;
+    FVector Away(Bag.CentreCm.X - KickerFoot.X, Bag.CentreCm.Y - KickerFoot.Y, 0.);
+    // A wall kicked from its side goes off square to its line, away from the kicker.
+    if (Bag.HalfLengthCm > 0)
+    {
+        const FVector Side(-Bag.Along.Y, Bag.Along.X, 0.);
+        Away = Side * (FVector::DotProduct(Away, Side) >= 0 ? 1. : -1.);
+    }
+    if (Away.IsNearlyZero() || Distance <= 1.) { return true; }
+    CueCreation(Bag.ObservedKey, LDObservation::CueMoved, Bag.CentreCm, NowMs);
+    Bag.SlideDir = Away.GetSafeNormal2D();
+    Bag.SlideLeftCm = Distance;
+    Bag.SlidePushed.Reset();
+    Bag.MovedAtMs = NowMs;
+    Bag.bSlideSettles = true;
+    Bag.SlideBouncesLeft = Bag.SlideBounces;
+    Bag.SlideHomeCm = FVector::ZeroVector;
+    UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_KICK t=%lld owner=%s cm=%.0f dir=%s"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity), Distance,
+        *Bag.SlideDir.ToCompactString());
     return true;
 }
 
@@ -362,7 +441,7 @@ bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
         double T = 0;
         if (Bag.HpP2 <= 0 || Bag.bEscort || Flight.OwnBagsTouched.Contains(Bag.ObservedKey)
             || !IsOwnCreationHit(Flight.Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId)
-            || !Approach(Bag.CentreCm, Bag.BodyRadiusCm, T)) { continue; }
+            || BagGapToSegment(Bag, From, To, T) > Flight.RadiusCm) { continue; }
         Met.Add({T, Index, INDEX_NONE});
     }
     for (int32 Index = 0; Index < GroundEffects.Num(); ++Index)
@@ -423,31 +502,38 @@ bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
 }
 
 int32 ALDCombatDirector::FirstBagOnSegment(const FGuid& Source, const FVector& From, const FVector& To, double RadiusCm,
-    double& OutFraction) const
+    double& OutFraction, const FGuid& EffectId) const
 {
     int32 First = INDEX_NONE;
     OutFraction = 1;
-    const FVector2D A(From.X, From.Y), B(To.X, To.Y);
-    const FVector2D D = B - A;
-    const double Length2 = D.SizeSquared();
+    const FVector Way(To.X - From.X, To.Y - From.Y, 0.);
     for (int32 Index = 0; Index < Bags.Num(); ++Index)
     {
         const FLDCombatBag& Bag = Bags[Index];
-        if (Bag.HpP2 <= 0 || !BagIsEnemyOf(Bag, Source)) { continue; }
-        // The first contact of a circle of RadiusCm moving A -> B with the bag's circle.
-        const FVector2D C(Bag.CentreCm.X, Bag.CentreCm.Y);
+        // An enemy bag stops the flight; a bouncy one of any other release (its owner's too) turns it.
+        const bool bOwnBouncy = EffectId.IsValid() && Bag.bBouncy && Bag.Payload.SourceEntity == Source && Bag.Payload.EffectId != EffectId;
+        if (Bag.HpP2 <= 0 || (!BagIsEnemyOf(Bag, Source) && !bOwnBouncy)) { continue; }
         const double Reach = RadiusCm + Bag.BodyRadiusCm;
-        const FVector2D F = A - C;
+        const auto GapAt = [&](double T) { return FVector::Dist2D(BagNearest(Bag, From + Way * T), From + Way * T); };
         double Entry = 0;
-        if (F.SizeSquared() <= Reach * Reach) { Entry = 0; }
+        if (GapAt(0) <= Reach)
+        {
+            // A flight already touching it and heading away (just turned off it) passes.
+            if (FVector::DotProduct(Way, From - BagNearest(Bag, From)) >= 0) { continue; }
+        }
         else
         {
-            if (Length2 <= 0) { continue; }
-            const double b = 2 * FVector2D::DotProduct(F, D), c = F.SizeSquared() - Reach * Reach;
-            const double Disc = b * b - 4 * Length2 * c;
-            if (Disc < 0) { continue; }
-            Entry = (-b - FMath::Sqrt(Disc)) / (2 * Length2);
-            if (Entry < 0 || Entry > 1) { continue; }
+            double Closest = 0;
+            BagGapToSegment(Bag, From, To, Closest);
+            if (GapAt(Closest) > Reach) { continue; }
+            // The gap shrinks monotonically up to the closest approach: the first touch lies between.
+            double Low = 0, High = Closest;
+            for (int32 Step = 0; Step < 24; ++Step)
+            {
+                const double Mid = (Low + High) * .5;
+                (GapAt(Mid) <= Reach ? High : Low) = Mid;
+            }
+            Entry = High;
         }
         if (First == INDEX_NONE || Entry < OutFraction)
         {

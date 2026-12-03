@@ -831,7 +831,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         // N4: the first enemy bag on the way stops the flight before any body behind it.
         double BagFraction=1;
         const FVector Clear=FMath::Lerp(From,To,ClearFraction);
-        const int32 BagStruck=FirstBagOnSegment(Projectile.SourceEntity,From,Clear,Projectile.RadiusCm,BagFraction);
+        const int32 BagStruck=FirstBagOnSegment(Projectile.SourceEntity,From,Clear,Projectile.RadiusCm,BagFraction,Projectile.EffectId);
         const FVector Stop=BagStruck!=INDEX_NONE ? FMath::Lerp(From,Clear,BagFraction) : Clear;
         // M14: a pierced body does not end the flight; the search goes on past it in the same step.
         FVector SegmentFrom=From;
@@ -976,6 +976,35 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         {
             const FLDBodyCombatState* BagOwner=FindBody(Bags[BagStruck].Payload.SourceBody);
             if (BagOwner && ReflectFlight(Projectile,*BagOwner,Stop,NowMs)) { Projectile.AdvancedThroughMs=NowMs; continue; }
+        }
+        // wall_bounce on a bag: the flight turns off the face it struck, whoever threw it, for the reach it has left.
+        if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && Bags[BagStruck].bBouncy && Bags[BagStruck].HpP2>0)
+        {
+            const FVector In(Heading.X,Heading.Y,0.);
+            const FVector Normal=BagFaceNormal(Bags[BagStruck],Stop,In);
+            const FVector Out=(In-2.*FVector::DotProduct(In,Normal)*Normal).GetSafeNormal2D();
+            const double Flown=FVector::Dist2D(From,Stop);
+            const double Left=FMath::Max(0.,Projectile.RangeCm-Projectile.TravelledCm-Flown);
+            CueCreation(Bags[BagStruck].ObservedKey,LDObservation::CueRebound,Stop,NowMs);
+            UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_FLIGHT_REBOUND t=%lld owner=%s flight=%s"),NowMs,*LDLog::Id(Bags[BagStruck].Payload.SourceEntity),
+                *LDLog::Id(Projectile.SourceEntity));
+            if (Left>0 && !Out.IsNearlyZero())
+            {
+                Projectile.PriorTravelCm+=Projectile.TravelledCm+Flown;
+                Projectile.OriginCm=FVector(Stop.X,Stop.Y,Origin.Z);
+                Projectile.Direction=Out;
+                Projectile.TravelledCm=0;
+                Projectile.RangeCm=Left;
+                Projectile.AdvancedThroughMs=NowMs;
+                continue;
+            }
+        }
+        // Its owner's own bouncy bag that this flight just set off no longer stands: the flight flies on through.
+        if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && !BagIsEnemyOf(Bags[BagStruck],Projectile.SourceEntity))
+        {
+            Projectile.TravelledCm+=FVector::Dist2D(From,Stop);
+            Projectile.AdvancedThroughMs=NowMs;
+            continue;
         }
         // wall_bounce: blocking geometry mirrors the flight on the wall (its normal from a world trace; straight back when
         // the trace finds none) for the reach it has left.

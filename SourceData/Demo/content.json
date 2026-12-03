@@ -1139,6 +1139,10 @@
       "unit": "s",
       "value": 4
     },
+    "COMBAT.BagKickCm": {
+      "unit": "cm",
+      "value": 400
+    },
     "GROUND.PuddleRadiusCm": {
       "unit": "cm",
       "value": 180
@@ -3104,7 +3108,7 @@
           "op": "bag",
           "duration": {
             "unit": "s",
-            "value": 5
+            "value": 6
           },
           "count": 1,
           "hp_base": {
@@ -3117,11 +3121,15 @@
           },
           "radius": {
             "unit": "cm",
-            "value": 160
+            "value": 220
           },
           "size": {
             "unit": "cm",
-            "value": 60
+            "value": 30
+          },
+          "length": {
+            "unit": "cm",
+            "value": 440
           }
         },
         {
@@ -4441,9 +4449,6 @@
             "value": 6
           }
         }
-      ],
-      "requires": [
-        "flies"
       ]
     },
     {
@@ -4847,56 +4852,6 @@
           "cooldown": {
             "unit": "s",
             "value": 1
-          }
-        }
-      ]
-    },
-    {
-      "id": "build_desk_fan",
-      "form": "build",
-      "stat": "stat_brains",
-      "type": "modify",
-      "vocab": [
-        "ground",
-        "knockback"
-      ],
-      "effects": [
-        {
-          "op": "zone",
-          "radius": {
-            "unit": "cm",
-            "value": 450
-          },
-          "duration": {
-            "unit": "s",
-            "value": 4
-          },
-          "interval": {
-            "unit": "s",
-            "value": 0.5
-          },
-          "delay": {
-            "unit": "s",
-            "value": 0
-          },
-          "count": 8
-        },
-        {
-          "op": "zone_push",
-          "distance": {
-            "unit": "cm",
-            "value": 120
-          },
-          "angle": {
-            "unit": "degrees",
-            "value": 90
-          }
-        },
-        {
-          "op": "craft_cost",
-          "cooldown": {
-            "unit": "s",
-            "value": 2.5
           }
         }
       ]
@@ -7710,7 +7665,7 @@
       "name_key": "build_wall.name",
       "name_text": "筑墙",
       "description_key": "build_wall.description",
-      "description_text": "留下一堵墙，被打破时炸开这个技能的效果。",
+      "description_text": "拉一堵挡路的墙，被打破时炸开这个技能的效果。",
       "icon_id": "icon_build_wall"
     },
     {
@@ -8034,7 +7989,7 @@
       "name_key": "build_bouncy.name",
       "name_text": "弹弹乐",
       "description_key": "build_bouncy.description",
-      "description_text": "撞墙反弹。",
+      "description_text": "飞出去、滑出去的撞墙就弹，撞上你的墙也被弹开。",
       "icon_id": "icon_build_bouncy"
     },
     {
@@ -8162,15 +8117,6 @@
       "description_key": "build_fan_shot.description",
       "description_text": "一个变三个，扇形散开。",
       "icon_id": "icon_build_fan_shot"
-    },
-    {
-      "id": "build_desk_fan",
-      "namespace": "DemoContent",
-      "name_key": "build_desk_fan.name",
-      "name_text": "电风扇",
-      "description_key": "build_desk_fan.description",
-      "description_text": "放一台风扇，一直往前吹。",
-      "icon_id": "icon_build_desk_fan"
     },
     {
       "id": "build_tape",

@@ -296,6 +296,9 @@ public:
     // (a flight's hit, a dropped book), which plays out on its own.
     void PlayBurst(bool bEnd);
     FGuid ObservedHandle;
+    // Its owner's own wall (a basic attack on it kicks it, ULDNavigationComponent::OwnBagUnderPointer). An escort board and a
+    // link stake show the point Bag look and are never kicked.
+    bool IsOwnBag() const { return bShownOwn && ShownLook==ELDObservedProjectileLook::BagWall; }
     const ULDFlightTrailComponent* GetTrail() const { return Trail; }
     // Its decoration under the relay's budget (LDImpactFx::DecorShown): a flight's wake and dust, an area's interior. False
     // without any (its body, outline and warning always show).

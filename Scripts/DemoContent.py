@@ -48,9 +48,9 @@ NATIVE_ENUMS = {
 # Inclusive native numbers that are never reused (#198 retires the passives, cower, attribute cards, their statuses and
 # unused ops; #287 P2 retires the components 1-63 below the cards; P4 retires the grievous status and operation and the
 # projectile zone; modular skill crafting retires the fixed actives and the operations only they used).
-RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [314, 315], [322, 322], [338, 339], [341, 341], [344, 349], [356, 356], [364, 364], [368, 368], [370, 370], [374, 374], [379, 379], [384, 385], [392, 392], [398, 398], [400, 400]],
+RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [314, 315], [322, 322], [338, 339], [341, 341], [344, 349], [356, 356], [364, 364], [368, 368], [370, 370], [374, 374], [379, 379], [382, 382], [384, 385], [392, 392], [398, 398], [400, 400]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
-                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [292, 292], [297, 297], [299, 299], [302, 302], [306, 306], [316, 317], [328, 328], [330, 330]]}
+                  "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 129], [131, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [292, 292], [297, 297], [299, 299], [302, 302], [306, 306], [314, 314], [316, 317], [328, 328], [330, 330]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
 CAMP_TIERS = frozenset(("Low", "High", "Elite", "Ancient"))
 # Every operation the importer accepts: the crafted deliveries' own operations, the build cards' payloads in their active
@@ -90,7 +90,7 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            "reflect_stance", "displace_resist", "home_turf", "bleed",
                            "control_guard", "all_in", "slide_on", "lock_break",
                            # The r2 card library atoms.
-                           "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_mark", "charge",
+                           "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_mark", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
                            "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back"))
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
@@ -134,7 +134,7 @@ BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_co
                                 "flight", "projectile_return", "projectile_carry", "wall_bounce", "reflect_stance",
                                 "displace_resist", "home_turf", "bleed", "control_guard", "all_in", "slide_on",
                                 "lock_break", "reaction_element", "overheal_shield",
-                                "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "zone_push", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_mark", "charge",
+                                "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_mark", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
                            "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back"))
 FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
@@ -163,7 +163,7 @@ ELEMENT_OPS = frozenset(("wet", "electrify", "chill", "rot"))
 # Effects a self area delivers to the bodies it names.
 AREA_HIT_OPS = frozenset((*HOSTILE_OPS, "stun", "knockback", "breach", "burn", *ELEMENT_OPS))
 # The payloads that give a zone a reason to exist.
-ZONE_PAYLOAD_OPS = frozenset(("zone_slow", "zone_damage", "zone_burn", "zone_wet", "zone_push"))
+ZONE_PAYLOAD_OPS = frozenset(("zone_slow", "zone_damage", "zone_burn", "zone_wet"))
 # Temporary and conditional bonuses never change resource maxima, so no current-resource conversion is needed.
 # Every bonus stat name; a card placeholder may read one stat of its effect.
 STAT_FIELDS = frozenset(("ADFlat", "APFlat", "MaxHPFlat", "ResistFlat", "CooldownHasteFlat",
@@ -714,8 +714,9 @@ def _validate_build_card(row, ops, zone_interval):
     require(not ops & BUILD_RIDER_OPS or "damage" in ops, "MissingHandler", identity,
             "a build card's momentum, dash-back, lifesteal or swap rides a damaging hit it carries")
     require("pull" not in ops or "knockback" in ops, "MissingHandler", identity, "a build card's pull turns a knockback it carries")
-    # Rule 1: a flight shaper also shapes the bodies its host knocks, so it requires a host that flies.
-    require(not ops & {"projectile_return", "wall_bounce", "projectile_flight_amp", "projectile_pierce"} or "flies" in row.get("requires", ()),
+    # Rule 1: a flight shaper also shapes the bodies its host knocks, so it requires a host that flies (wall_bounce also turns
+    # the host's bags and walls, so it fits any host).
+    require(not ops & {"projectile_return", "projectile_flight_amp", "projectile_pierce"} or "flies" in row.get("requires", ()),
             "MissingHandler", identity, "a build card shaping flights and knocked bodies requires a host that flies")
     require(("zone" in ops) == bool(ops & ZONE_PAYLOAD_OPS), "MissingHandler", identity,
             "a build card's zone carries a payload and a zone payload its zone")
@@ -939,8 +940,6 @@ def build_card_deliveries(card):
             modes &= {"Unit", "DirectionProjectile"}
         elif op == "projectile_fan":
             modes &= {"DirectionProjectile"}
-        elif op == "zone_push":
-            modes &= {"GroundPoint", "Self"}
         elif op in ("tape", "leap"):
             modes &= {"GroundPoint"}
         elif op in ("creation_burst", "link_line"):
@@ -1227,6 +1226,7 @@ def validate_numbers(data):
                 "COMBAT.MethaneRadiusCm", "GROUND.PuddleRadiusCm", "GROUND.IceRadiusCm", "GROUND.FireRadiusCm",
                 "GROUND.MiasmaRadiusCm", "GROUND.FieldRadiusCm"):
         require(p(key) > 0, "InvalidGeometry", key, "element and ground-state distances must be positive")
+    require(p("COMBAT.BagKickCm") > 0, "InvalidGeometry", "COMBAT.BagKickCm", "a kicked bag slides a positive distance")
     for key in ("COMBAT.WetSlow", "COMBAT.ConductSlow", "COMBAT.ChillAttackSlow", "COMBAT.ChillMoveSlow", "COMBAT.RotHealCut",
                 "COMBAT.FermentHealCut", "COMBAT.FrostbiteAttackSlow", "GROUND.IceAccelScale"):
         require(0 < p(key) < 1, "NumericDomain", key, "a slow or cut must be strictly between zero and one")

@@ -116,13 +116,35 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     if (Bag)
     {
         FVector Centre=bSelf && !bLandingDelivery ? Behind : Point;
-        if (Impact && (!bSelf || bLandingDelivery)) { Centre+=Aim*Cm(Impact->RadiusCm); }
+        // A wall lies along a dragged release's line, centred on the dragged point; else square to its throw (the caster's
+        // foot to a ground point) or aim.
+        FVector Along=Payload.CastLedger.IsValid() ? Payload.CastLedger->LineAlong : FVector::ZeroVector;
+        const bool bDragged=!Along.IsNearlyZero();
+        if (Impact && !bDragged && (!bSelf || bLandingDelivery)) { Centre+=Aim*Cm(Impact->RadiusCm); }
+        if (!bDragged)
+        {
+            const FVector Throw=Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery
+                ? FVector(Point.X-SelfFoot.X,Point.Y-SelfFoot.Y,0.).GetSafeNormal2D() : FVector::ZeroVector;
+            const FVector Facing=Throw.IsNearlyZero() ? Aim : Throw;
+            Along=FVector(-Facing.Y,Facing.X,0.);
+        }
+        const FLDDemoEffectDefinition* Bounce=Op(Values, ELDDemoEffectOp::WallBounce);
+        const FLDDemoEffectDefinition* Rebound=Op(Values, ELDDemoEffectOp::PushRebound);
         TArray<FVector> Spots{Centre};
         if (bStall) { Spots.Add(bSelf ? Front : Behind); }
         for (const FVector& Spot : Spots)
         {
             // PlaceBag appends the new bag (after dropping the oldest at the cap) or fails.
-            if (!PlaceBag(Body, Payload, *Bag, Spot, NowMs, Error)) { return false; }
+            if (!PlaceBag(Body, Payload, *Bag, Spot, NowMs, Error, false, Along)) { return false; }
+            // wall_bounce: its slides turn off walls, and it turns the knocked bodies and flights that strike it.
+            if (Bounce)
+            {
+                FLDCombatBag& Placed=Bags.Last();
+                Placed.bBouncy=true;
+                Placed.SlideBounces=FMath::Max(Bounce->Count,0);
+                Placed.ReboundBp=Rebound ? Rebound->RatioBp : 10000;
+                Placed.Rebounds=Rebound ? FMath::Max(Rebound->Count,1) : 1;
+            }
         }
         bHandled=!bSelf;
         // A crafted skill may carry a trap or an impact beside its bag.

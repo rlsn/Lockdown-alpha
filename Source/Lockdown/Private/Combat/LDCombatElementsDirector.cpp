@@ -724,11 +724,12 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
             };
             for (FLDCombatBag& Bag : Bags)
             {
-                if (Bag.bEscort || Bag.HpP2<=0 || Chain.Struck.Contains(Bag.ObservedKey) || !Nearer(Bag.CentreCm,Bag.BodyRadiusCm)) { continue; }
+                const FVector Near=BagNearest(Bag,Chain.LastFootCm);
+                if (Bag.bEscort || Bag.HpP2<=0 || Chain.Struck.Contains(Bag.ObservedKey) || !Nearer(Near,Bag.BodyRadiusCm)) { continue; }
                 bool bReach=false;
-                if (!Reaches(Bag.Payload.SourceEntity,Bag.Payload.EffectId,Bag.CentreCm,bReach)) { Error=TEXT("Chain: ")+Error; return false; }
+                if (!Reaches(Bag.Payload.SourceEntity,Bag.Payload.EffectId,Near,bReach)) { Error=TEXT("Chain: ")+Error; return false; }
                 if (!bReach) { continue; }
-                NextBag=&Bag; NextTrap=nullptr; NextSquared=FVector::DistSquared2D(Chain.LastFootCm,Bag.CentreCm);
+                NextBag=&Bag; NextTrap=nullptr; NextSquared=FVector::DistSquared2D(Chain.LastFootCm,Near);
             }
             for (FLDCombatGroundEffect& Ground : GroundEffects)
             {

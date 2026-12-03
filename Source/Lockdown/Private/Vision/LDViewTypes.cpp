@@ -530,7 +530,7 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
     if (!IsFiniteObservedPoint(Projectile.PositionCm)) { return FailObservation(Error, TEXT("An observed projectile position is outside the finite world range.")); }
     if (!FMath::IsFinite(Projectile.LengthCm) || Projectile.LengthCm<0
         || (Projectile.Look!=ELDObservedProjectileLook::Road && Projectile.Look!=ELDObservedProjectileLook::LineWarning
-            && Projectile.Look!=ELDObservedProjectileLook::Wind && Projectile.Look!=ELDObservedProjectileLook::BagWall
+            && Projectile.Look!=ELDObservedProjectileLook::BagWall
             && Projectile.Look!=ELDObservedProjectileLook::CordonTape
             && Projectile.LengthCm!=0)
         || !FMath::IsFinite(Projectile.RadiusCm) || !FMath::IsFinite(Projectile.InnerRadiusCm)
@@ -557,7 +557,6 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
         {return FailObservation(Error,TEXT("A bag needs its body radius, without a landing warning."));}
         break;
     case ELDObservedProjectileLook::Road:
-    case ELDObservedProjectileLook::Wind:
     case ELDObservedProjectileLook::BagWall:
     case ELDObservedProjectileLook::CordonTape:
         if(Projectile.LengthCm<=0 || Projectile.RadiusCm<=0 || Projectile.InnerRadiusCm!=0

@@ -1489,8 +1489,8 @@ namespace
                 else if (Look == TEXT("flights"))
                 {
                     // Visible flights and placed skill areas on their real proxies. Three flights leave three bodies and fly
-                    // straight at 900 cm/s for a second (chalk, the takeout, a fist wind); then six areas stand on the stage
-                    // (plain, magic, fire, water, electric and the fan's wind).
+                    // straight at 900 cm/s for a second (chalk, the takeout, a fist wind); then five areas stand on the stage
+                    // (plain, magic, fire, water and electric).
                     UWorld* const FlightWorld = &Target;
                     const TSharedRef<TArray<TWeakObjectPtr<ALDObservedProjectileProxy>>> Proxies = MakeShared<TArray<TWeakObjectPtr<ALDObservedProjectileProxy>>>();
                     const TSharedRef<TArray<FLDObservedProjectileView>> Views = MakeShared<TArray<FLDObservedProjectileView>>();
@@ -1543,7 +1543,7 @@ namespace
                     ChainJobs.Add({Look, TEXT("flights-three"), Flying, nullptr, ClearProxies, false, .4f, 0.f, 30});
                     ChainJobs.Add({Look, TEXT("flights-areas"), {{0.f, Place(V1, ELDObservedProjectileLook::AreaPlain, 170.f, 0.f, 0.)}, {0.f, Place(V2, ELDObservedProjectileLook::AreaMagic, 170.f, 0.f, 0.)},
                         {0.f, Place(V3, ELDObservedProjectileLook::AreaFire, 170.f, 0.f, 0.)}, {0.f, Place(A2, ELDObservedProjectileLook::AreaWater, 170.f, 0.f, 0.)},
-                        {0.f, Place(A3, ELDObservedProjectileLook::AreaElectric, 170.f, 0.f, 0.)}, {0.f, Place(A, ELDObservedProjectileLook::Wind, 220.f, 30.f, 0.)}},
+                        {0.f, Place(A3, ELDObservedProjectileLook::AreaElectric, 170.f, 0.f, 0.)}},
                         nullptr, ClearProxies, false, .9f, .5f, 30});
                     // Placed props and one-shots on their real proxies: two bags and the wall between them, a dropped slipper,
                     // a cordon tape, a shard burst, a brick falling (landing at 0.7 s)

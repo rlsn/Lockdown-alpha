@@ -3971,7 +3971,7 @@
         {
           "count": 1,
           "duration": {
-            "ms": 5000,
+            "ms": 6000,
             "unit": "ms"
           },
           "hp_base": {
@@ -3982,16 +3982,21 @@
             "p2": 2000,
             "unit": "hp"
           },
+          "length": {
+            "denominator": 1,
+            "numerator": 440,
+            "unit": "cm"
+          },
           "op": "bag",
           "opcode": 242,
           "radius": {
             "denominator": 1,
-            "numerator": 160,
+            "numerator": 220,
             "unit": "cm"
           },
           "size": {
             "denominator": 1,
-            "numerator": 60,
+            "numerator": 30,
             "unit": "cm"
           }
         },
@@ -5448,9 +5453,6 @@
       "form": "build",
       "id": "build_bouncy",
       "native_id": 362,
-      "requires": [
-        "flies"
-      ],
       "stat": "stat_agility",
       "type": "modify",
       "vocab": [
@@ -5906,63 +5908,6 @@
       "type": "modify",
       "vocab": [
         "skill_hit"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "count": 8,
-          "delay": {
-            "ms": 0,
-            "unit": "ms"
-          },
-          "duration": {
-            "ms": 4000,
-            "unit": "ms"
-          },
-          "interval": {
-            "ms": 500,
-            "unit": "ms"
-          },
-          "op": "zone",
-          "opcode": 50,
-          "radius": {
-            "denominator": 1,
-            "numerator": 450,
-            "unit": "cm"
-          }
-        },
-        {
-          "angle": {
-            "denominator": 1,
-            "numerator": 90,
-            "unit": "degrees"
-          },
-          "distance": {
-            "denominator": 1,
-            "numerator": 120,
-            "unit": "cm"
-          },
-          "op": "zone_push",
-          "opcode": 314
-        },
-        {
-          "cooldown": {
-            "ms": 2500,
-            "unit": "ms"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "form": "build",
-      "id": "build_desk_fan",
-      "native_id": 382,
-      "stat": "stat_brains",
-      "type": "modify",
-      "vocab": [
-        "ground",
-        "knockback"
       ]
     },
     {
@@ -6676,7 +6621,7 @@
     },
     {
       "description_key": "build_bouncy.description",
-      "description_text": "撞墙反弹。",
+      "description_text": "飞出去、滑出去的撞墙就弹，撞上你的墙也被弹开。",
       "icon_id": "icon_build_bouncy",
       "id": "build_bouncy",
       "name_key": "build_bouncy.name",
@@ -6753,15 +6698,6 @@
       "id": "build_demolish",
       "name_key": "build_demolish.name",
       "name_text": "拆迁队",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "build_desk_fan.description",
-      "description_text": "放一台风扇，一直往前吹。",
-      "icon_id": "icon_build_desk_fan",
-      "id": "build_desk_fan",
-      "name_key": "build_desk_fan.name",
-      "name_text": "电风扇",
       "namespace": "DemoContent"
     },
     {
@@ -7234,7 +7170,7 @@
     },
     {
       "description_key": "build_wall.description",
-      "description_text": "留下一堵墙，被打破时炸开这个技能的效果。",
+      "description_text": "拉一堵挡路的墙，被打破时炸开这个技能的效果。",
       "icon_id": "icon_build_wall",
       "id": "build_wall",
       "name_key": "build_wall.name",
@@ -8563,6 +8499,11 @@
     "CHAIN.MaxDepth": 16,
     "CHAIN.MaxEffectsPerStep": 256,
     "CHAIN.MinKeySteps": 3,
+    "COMBAT.BagKickCm": {
+      "denominator": 1,
+      "numerator": 400,
+      "unit": "cm"
+    },
     "COMBAT.BreachMaxStacks": 5,
     "COMBAT.BreachPerStack": {
       "p2": 300,

@@ -111,7 +111,6 @@ FLinearColor ObservedEffectColor(ELDObservedProjectileLook Look)
     case ELDObservedProjectileLook::AreaRot: return FLinearColor(.55f,.75f,.2f);
     case ELDObservedProjectileLook::AreaPlain: return FLinearColor(.95f,.48f,.12f);
     case ELDObservedProjectileLook::Road: return FLinearColor(1.f,.68f,.08f);
-    case ELDObservedProjectileLook::Wind: return FLinearColor(.72f,.78f,.82f);
     case ELDObservedProjectileLook::Bag:
     case ELDObservedProjectileLook::BagWall: return FLinearColor(.5f,.32f,.14f);
     case ELDObservedProjectileLook::ConeWarning:
@@ -924,7 +923,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     const bool bArea=IsObservedArea(Effect.Look);
     const bool bForwardLine=Effect.Look==ELook::LineWarning;
     const bool bCordon=Effect.Look==ELook::CordonTape;
-    const bool bRoad=Effect.Look==ELook::Road || Effect.Look==ELook::LineWarning || Effect.Look==ELook::Wind || bCordon;
+    const bool bRoad=Effect.Look==ELook::Road || Effect.Look==ELook::LineWarning || bCordon;
     const bool bBag=Effect.Look==ELook::Bag;
     const bool bWall=Effect.Look==ELook::BagWall;
     const FLinearColor Color=Effect.bOwn ? FMath::Lerp(ObservedEffectColor(Effect.Look),FLinearColor(.08f,.85f,.6f),.5f)
@@ -1008,9 +1007,9 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
         const FVector Delta=B-A;
         Piece((A+B)*.5,Delta.Rotation(),FVector(Delta.Size()/100.,.04,.02));
     };
-    // N4: a bag or a bag wall blocks bodies with a box like the server's blocker (owner prediction agrees with the
-    // authority while the obstacle is seen); every other look never collides. The box itself is not drawn: a bag shows
-    // its backpack, a wall the two straps pulled tight between its bags.
+    // N4: a bag or a wall blocks bodies with a box like the server's blocker (owner prediction agrees with the authority
+    // while the obstacle is seen); every other look never collides. A bag shows its backpack over the hidden box; a wall
+    // shows the box itself, strapped along its length.
     Chalk->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Accent->SetStaticMesh(BoxMesh);
     Accent->SetMaterial(0,BagBody&&BodyTint ? BodyTint.Get() : AccentTint.Get());
@@ -1027,7 +1026,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
         Chalk->SetCollisionResponseToAllChannels(ECR_Ignore);
         Chalk->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block);
         Chalk->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-        Chalk->SetVisibility(bBag && !BagBody);
+        Chalk->SetVisibility(bWall || (bBag && !BagBody));
         Accent->SetVisibility(BagBody!=nullptr);
         if (BagBody)
         {
@@ -1044,7 +1043,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
         Trail->SetVisibility(false,true);
         return;
     }
-    // A look whose designed system is its whole picture (an area's floor, the fan's wind, the fist wind's front, a
+    // A look whose designed system is its whole picture (an area's floor, the fist wind's front, a
     // speech cone's voice, the armour's shards) draws no shape of its own; its outline below stays.
     FLinearColor DesignedInk;
     const bool bDesigned=LDSliceVfx::EffectSystemOf(uint8(Effect.Look),DesignedInk)!=LDSliceVfx::ESystem::Count;
@@ -1167,7 +1166,7 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
     }
     const LDObservedPresentation::FPose Pose = LDObservedPresentation::Sample(Points, AtServerSec);
     SetActorLocationAndRotation(Pose.Location, FRotator(0, Pose.Yaw, 0));
-    // A directional zone (a cone, the sweeping fan's wind) blows along the presented heading as it turns.
+    // A directional zone (a cone) points along the presented heading as it turns.
     ShownHeading=FRotator(0, Pose.Yaw, 0);
     // A look with its own designed system follows the proxy (the flight's body, or the area's centre).
     if (const ULDImpactFxSubsystem* Follow=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr; Follow && IsValid(Particles))

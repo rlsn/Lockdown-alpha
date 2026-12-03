@@ -145,11 +145,12 @@ struct FLDBuildPrimitivesAccess
     // The r2 card library's runtime pieces.
     static TArray<FLDCombatTape>& Tapes(ALDCombatDirector& Driver) { return Driver.Tapes; }
     static bool ReleaseLibrary(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
-        const FLDCombatActiveTerms& Terms, const FVector& Origin, const FVector& Point, FString& Error)
+        const FLDCombatActiveTerms& Terms, const FVector& Origin, const FVector& Point, FString& Error,
+        const FVector& LineAlong = FVector::ZeroVector)
     {
         // A ground release carries no facing (LDCombatActions admits a ground point with a zero direction).
         const FVector Direction = Terms.Target.Mode == ELDDemoTargetMode::GroundPoint ? FVector::ZeroVector : (Point-Origin).GetSafeNormal2D();
-        return Driver.ReleaseLibrary(Body, Source, Terms, Origin, Point, Direction, FGuid::NewGuid(), 0, Error);
+        return Driver.ReleaseLibrary(Body, Source, Terms, Origin, Point, Direction, FGuid::NewGuid(), 0, Error, LineAlong);
     }
     static TArray<FLDCombatTether>& Tethers(ALDCombatDirector& Driver) { return Driver.Tethers; }
     static bool PlaceStake(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
@@ -180,8 +181,13 @@ struct FLDBuildPrimitivesAccess
     static bool AdvanceBags(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceBags(NowMs, Error); }
     static void HitBags(ALDCombatDirector& Driver, const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs)
     { FString Error; Driver.HitBagsInCircle(Centre, RadiusCm, Payload, NowMs, Error); }
-    static int32 BagOnSegment(const ALDCombatDirector& Driver, const FGuid& Source, const FVector& From, const FVector& To, double& At)
-    { return Driver.FirstBagOnSegment(Source, From, To, 10., At); }
+    static int32 BagOnSegment(const ALDCombatDirector& Driver, const FGuid& Source, const FVector& From, const FVector& To, double& At,
+        const FGuid& EffectId = FGuid())
+    { return Driver.FirstBagOnSegment(Source, From, To, 10., At, EffectId); }
+    static FVector BagFace(const FLDCombatBag& Bag, const FVector& At, const FVector& Way) { return ALDCombatDirector::BagFaceNormal(Bag, At, Way); }
+    static double BagGap(const FLDCombatBag& Bag, const FVector& At) { return ALDCombatDirector::BagGap2D(Bag, At); }
+    static bool KickBag(ALDCombatDirector& Driver, FLDCombatBag& Bag, const FVector& Foot, int64 NowMs, FString& Error)
+    { return Driver.KickOwnBag(Bag, Foot, NowMs, Error); }
     static void GroundFactors(const ALDCombatDirector& Driver, const FLDBodyCombatState& Source, const FLDBodyCombatState& Target,
         TArray<FLDDamageFactor>& Out) { Driver.GroundFactors(Source, Target, Out); }
     static TArray<FLDCombatReactionFact>& Reactions(ALDCombatDirector& Driver) { return Driver.ReactionFacts; }
@@ -358,11 +364,10 @@ struct FLDBuildPrimitivesAccess
     // Retires a registered body and everything the world still holds from earlier releases (one world, many casts).
     static void ClearWorld(ALDCombatDirector& Driver)
     {
-        // A bag stands as a native blocker (and a wall to its partner) until it is removed.
+        // A bag stands as a native blocker until it is removed.
         for (const FLDCombatBag& Bag : Driver.Bags)
         {
             if (AActor* Blocker = Bag.Blocker.Get()) { Blocker->Destroy(); }
-            if (AActor* Wall = Bag.WallBlocker.Get()) { Wall->Destroy(); }
         }
         Driver.PendingHits.Reset(); Driver.Projectiles.Reset(); Driver.Zones.Reset(); Driver.ContactMotion.Reset();
         Driver.Bags.Reset(); Driver.Tapes.Reset(); Driver.Tethers.Reset(); Driver.Leaps.Reset(); Driver.GroundEffects.Reset();
@@ -5371,6 +5376,17 @@ bool FLDCombatLibraryTapeTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(FString::Printf(TEXT("The tape lies across a throw along %s"), *Throw.ToCompactString()),
             FMath::Abs(FVector::DotProduct(Along, Throw)) < 1e-3 && FVector::Dist2D((Laid.A + Laid.B) * .5, Point) < 1.);
     }
+    // A dragged release lays it along its drag instead, whichever way it was thrown.
+    FAccess::Tapes(*F.Driver).Reset();
+    const FVector Drag = FVector(1, 1, 0).GetSafeNormal2D();
+    if (!TestTrue(TEXT("The dragged release lays its tape: ") + Error, FAccess::ReleaseLibrary(*F.Driver, F.Body(Owner), Source, Terms,
+        F.Foot(Owner), F.Foot(Owner) + FVector(0, 400, 0), Error, Drag)) || !TestEqual(TEXT("One dragged tape"), FAccess::Tapes(*F.Driver).Num(), 1))
+    { return false; }
+    {
+        const FLDCombatTape& Laid = FAccess::Tapes(*F.Driver)[0];
+        bGood &= TestTrue(TEXT("A dragged tape lies along its drag"),
+            FMath::Abs(FVector::DotProduct((Laid.B - Laid.A).GetSafeNormal2D(), Drag)) > 1. - 1e-3);
+    }
     return bGood;
 }
 
@@ -5577,6 +5593,66 @@ bool FLDCombatLibraryAreaGrowsCreationsTest::RunTest(const FString& Parameters)
     const auto Cm = [](const FLDDemoRational& V) { return double(V.Numerator) / double(FMath::Max<int64>(V.Denominator, 1)); };
     return TestTrue(TEXT("A larger area grows the bag's body"), Cm(Grown.DistanceCm) >= Cm(Plain.DistanceCm) * 1.05 - 1e-6)
         && TestTrue(TEXT("and its blast"), Cm(Grown.RadiusCm) >= Cm(Plain.RadiusCm) * 1.05 - 1e-6);
+}
+
+// 筑墙 / 弹弹乐 / 踢球: a wall is a bag along a line (areas and flights reach it along its length); a bouncy wall turns its
+// owner's other flights off its face; a basic kick slides a wall square to its line, away from the kicker.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryLineWallTest, "Lockdown.Rules.Combat.Library.LineWall",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryLineWallTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody(), Enemy = F.AddBody();
+    F.Place(Owner, 0, -300);
+    F.Place(Enemy, 0, -900);
+    FLDCombatBag& Made = FAccess::Bags(*F.Driver).AddDefaulted_GetRef();
+    Made.Payload = FFixture::Hit(Owner, Enemy, 1000);
+    Made.Payload.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+    Made.ObservedKey = FGuid::NewGuid();
+    Made.CentreCm = F.Foot(Owner) + FVector(0, 300, 0);
+    Made.Along = FVector(1, 0, 0);
+    Made.HalfLengthCm = 220;
+    Made.BodyRadiusCm = 30;
+    Made.BlastRadiusCm = 220;
+    Made.HpP2 = 100000;
+    Made.ExpiresAtMs = 20000;
+    const FVector Centre = Made.CentreCm;
+    const auto Wall = [&F]() -> FLDCombatBag& { return FAccess::Bags(*F.Driver)[0]; };
+    // An enemy blast beside its end reaches it, far from its centre.
+    FAccess::HitBags(*F.Driver, Centre + FVector(200, 80, 0), 60, FFixture::Hit(Enemy, Owner, 500), 1000);
+    bool bGood = TestTrue(TEXT("An enemy blast beside a wall's end wears it down"), Wall().HpP2 < 100000);
+    // An enemy flight crossing near its end stops on its face.
+    double At = 1;
+    bGood &= TestEqual(TEXT("An enemy flight across its end meets the wall"),
+        FAccess::BagOnSegment(*F.Driver, Enemy.Victim.EntityId, Centre + FVector(200, -300, 0), Centre + FVector(200, 300, 0), At), 0);
+    bGood &= TestTrue(TEXT("on its face"), FMath::IsNearlyEqual(At, (300. - 40.) / 600., 1e-3));
+    bGood &= TestEqual(TEXT("A flight past its end misses it"),
+        FAccess::BagOnSegment(*F.Driver, Enemy.Victim.EntityId, Centre + FVector(300, -300, 0), Centre + FVector(300, 300, 0), At), INDEX_NONE);
+    // A plain own wall lets its owner's flights through; a bouncy one turns its owner's other releases, not its maker.
+    const FGuid Other = FGuid::NewGuid();
+    bGood &= TestEqual(TEXT("A plain own wall lets its owner's flight pass"),
+        FAccess::BagOnSegment(*F.Driver, Owner.Victim.EntityId, Centre - FVector(0, 300, 0), Centre + FVector(0, 300, 0), At, Other), INDEX_NONE);
+    Wall().bBouncy = true;
+    bGood &= TestEqual(TEXT("A bouncy own wall turns its owner's other flight"),
+        FAccess::BagOnSegment(*F.Driver, Owner.Victim.EntityId, Centre - FVector(0, 300, 0), Centre + FVector(0, 300, 0), At, Other), 0);
+    bGood &= TestEqual(TEXT("but never the release that made it"), FAccess::BagOnSegment(*F.Driver, Owner.Victim.EntityId,
+        Centre - FVector(0, 300, 0), Centre + FVector(0, 300, 0), At, Wall().Payload.EffectId), INDEX_NONE);
+    bGood &= TestEqual(TEXT("A flight leaving its face is not turned again"), FAccess::BagOnSegment(*F.Driver, Owner.Victim.EntityId,
+        Centre - FVector(0, 35, 0), Centre - FVector(0, 300, 0), At, Other), INDEX_NONE);
+    bGood &= TestTrue(TEXT("The face it turns off faces the flight"),
+        FAccess::BagFace(Wall(), Centre + FVector(100, -60, 0), FVector(0, 1, 0)).Equals(FVector(0, -1, 0), 1e-3));
+    // A kick from below slides it square to its line, away from the kicker, with its bounces.
+    Wall().SlideBounces = 2;
+    FString Error;
+    if (!TestTrue(TEXT("The kick lands: ") + Error, FAccess::KickBag(*F.Driver, Wall(), F.Foot(Owner) + FVector(150, 0, 0), 2000, Error)))
+    { return false; }
+    const double KickCm = double(F.Catalog->Get().Parameters.BagKickCm.Numerator) / double(F.Catalog->Get().Parameters.BagKickCm.Denominator);
+    bGood &= TestTrue(TEXT("A kicked wall slides square to its line, away from the kicker"), Wall().SlideDir.Equals(FVector(0, 1, 0), 1e-3));
+    bGood &= TestTrue(TEXT("as far as a kick sends it, settling on whom it meets, bouncing"),
+        FMath::IsNearlyEqual(Wall().SlideLeftCm, KickCm) && Wall().bSlideSettles && Wall().SlideBouncesLeft == 2);
+    return bGood;
 }
 
 // 留痕 (ground_mark): each copy lays the ground of the element it went in with, at that ground's own radius and life; copies
@@ -6238,7 +6314,7 @@ int32 CopyGroup(const FLDDemoEffectDefinition& Effect)
     case EOp::SlideOn: return 29;
     case EOp::LockBreak: return 30;
     case EOp::ImpactMagic: case EOp::TallyDouble: case EOp::PushCrash:
-    case EOp::PushTransfer: case EOp::PushRebound: case EOp::Tether: case EOp::ProjectileFan: case EOp::ZonePush: case EOp::Tape:
+    case EOp::PushTransfer: case EOp::PushRebound: case EOp::Tether: case EOp::ProjectileFan: case EOp::Tape:
     case EOp::Demolish: case EOp::EscortBag: case EOp::Leap: case EOp::Flop: case EOp::LowHpAmp:
     case EOp::GroundMark: case EOp::Charge:
     case EOp::ShieldStore: case EOp::ZoneAttach: case EOp::CreationBurst: case EOp::ShareYield:
@@ -7000,7 +7076,7 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
     // zone_attach on a zone: it rides the first body the release struck.
     {
         bool bRides = false;
-        Cast(TEXT("craft_q_ground"), {TEXT("build_desk_fan"), TEXT("build_gift")}, [&](int32 Step)
+        Cast(TEXT("craft_q_ground"), {TEXT("build_gravity"), TEXT("build_gift")}, [&](int32 Step)
         {
             if (Step == 2) { F.Place(Run.Target, 500, 300); }
             if (Step == 3)
@@ -7026,7 +7102,7 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
     // zone_attach on a self zone: its caster stands in it first, so it rides the caster.
     {
         bool bOnCaster = false;
-        Cast(TEXT("craft_q_self"), {TEXT("build_desk_fan"), TEXT("build_gift")}, [&](int32 Step)
+        Cast(TEXT("craft_q_self"), {TEXT("build_gravity"), TEXT("build_gift")}, [&](int32 Step)
         {
             if (Step == 2) { F.Place(Run.Caster, -400, 0); }
             if (Step == 3)
@@ -7059,7 +7135,7 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
             if (Step == 2)
             {
                 const TArray<FLDCombatBag>& Live = FAccess::Bags(*F.Driver);
-                bCarried = Live.Num() > 0 && FVector::Dist2D(Live[0].CentreCm, F.Foot(Run.Target)) < Live[0].BodyRadiusCm + 100.;
+                bCarried = Live.Num() > 0 && FAccess::BagGap(Live[0], F.Foot(Run.Target)) < 100.;
                 Seen = Live.Num() == 0 ? FString(TEXT("no bag")) : FString::Printf(TEXT("bag at %s, target at %s"),
                     *Live[0].CentreCm.ToCompactString(), *F.Foot(Run.Target).ToCompactString());
             }

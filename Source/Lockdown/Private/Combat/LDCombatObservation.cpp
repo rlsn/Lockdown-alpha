@@ -48,7 +48,7 @@ namespace
 void ALDCombatDirector::CueCreation(const FGuid& Key, uint8 Cue, const FVector& FromCm, int64 NowMs)
 {
     if (!Key.IsValid() || Cue==0 || Cue>LDObservation::MaxCreationCue) { return; }
-    // A move that keeps going (a fan's blow, a tether's tug) restarts its cue only once the last one has shown.
+    // A move that keeps going (a tether's tug) restarts its cue only once the last one has shown.
     if (const FLDCombatCreationCue* Live=CreationCues.Find(Key); Live && Live->Cue==Cue && Cue==LDObservation::CueMoved
         && NowMs-Live->AtMs<LDObservation::RecentHitWindowMs) { return; }
     CreationCues.Add(Key,{Cue,NowMs,FromCm});
@@ -410,28 +410,23 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.WarningRemainingMs=FirstPulseAtMs>NowMs
             ? uint32(FMath::Min<int64>(FirstPulseAtMs-NowMs,MAX_uint32)) : 0;
     }
-    // N4: a bag and the wall to its partner are public obstacles.
+    // N4: a bag is a public obstacle; a wall (a bag with length) shows along its line.
     for (const FLDCombatBag& Bag : Bags)
     {
         FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
         Fact.Key=Bag.ObservedKey;
         Fact.SourceEntity=Bag.Payload.SourceEntity;
         Fact.PositionCm=Bag.CentreCm;
+        Fact.RadiusCm=float(Bag.BodyRadiusCm);
+        if (Bag.HalfLengthCm>0)
+        {
+            Fact.Heading=FVector2D(Bag.Along.X,Bag.Along.Y).GetSafeNormal();
+            Fact.Look=ELDObservedProjectileLook::BagWall;
+            Fact.LengthCm=float((Bag.HalfLengthCm+Bag.BodyRadiusCm)*2.);
+            continue;
+        }
         Fact.Heading=FVector2D(1,0);
         Fact.Look=ELDObservedProjectileLook::Bag;
-        Fact.RadiusCm=float(Bag.BodyRadiusCm);
-        if (!Bag.WallKey.IsValid()) { continue; }
-        const FLDCombatBag* Partner=Bags.FindByPredicate([&Bag](const FLDCombatBag& Other) { return Other.ObservedKey==Bag.WallTo; });
-        if (!Partner) { continue; }
-        const FVector Span=Bag.CentreCm-Partner->CentreCm;
-        FLDObservedProjectileFact& Wall=Out.AddDefaulted_GetRef();
-        Wall.Key=Bag.WallKey;
-        Wall.SourceEntity=Bag.Payload.SourceEntity;
-        Wall.PositionCm=(Bag.CentreCm+Partner->CentreCm)*.5;
-        Wall.Heading=FVector2D(Span.X,Span.Y).GetSafeNormal();
-        Wall.Look=ELDObservedProjectileLook::BagWall;
-        Wall.LengthCm=float(Span.Size2D());
-        Wall.RadiusCm=float(Bag.WallHalfWidthCm);
     }
     // Tapes and link lines are public lines a crossing body trips.
     const auto AddLine=[&Out](const FGuid& Key, const FGuid& LineOwner, const FVector& A, const FVector& B)

@@ -369,7 +369,7 @@ def element_terms(value, result):
         result["LimitP2"] = scalar(value["hp_per_level"])
         result["RatioBp"] = scalar(value["hp_ratio"]) if "hp_ratio" in value else 0
         result["DistanceCm"] = rational(value["size"])
-        result["ExtraDistanceCm"] = rational(value["wall_width"]) if "wall_width" in value else rational()
+        result["ExtraDistanceCm"] = rational(value["length"]) if "length" in value else rational()
 def branch_terms(value, result):
     """Skill branch fields (issue #287 spec §5.1), into the slots the native importer reads them into."""
     op = value.get("op")
@@ -498,6 +498,7 @@ def parameter_projection(parameters):
         ("LEADER.CircleRadiusCm", "LeaderCircleRadiusCm"), ("LEADER.CircleMaxOffsetCm", "LeaderCircleMaxOffsetCm"),
         ("COMBAT.FogRadiusCm", "FogRadiusCm"),
         ("COMBAT.ConductRadiusCm", "ConductRadiusCm"), ("COMBAT.OverloadRadiusCm", "OverloadRadiusCm"),
+        ("COMBAT.BagKickCm", "BagKickCm"),
         ("CAMP.ClearOrbRadiusCm", "CampClearOrbRadiusCm"),
         ("FIELD.SpawnSeparationCm", "FieldSpawnSeparationCm"),
         ("FIELD.SpawnCaptureDistanceCm", "FieldSpawnCaptureDistanceCm"),

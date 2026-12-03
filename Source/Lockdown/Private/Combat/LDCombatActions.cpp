@@ -458,7 +458,7 @@ namespace LDCA
 
 FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& Caller, const FLDCombatRequestKey& Key,
     const FLDCombatBodyRef& Target, const FGuid& Observed, uint32 ObservationEpoch, const FLDGameplayWritePermit& Permit,
-    ALDBreakableProp* Breakable)
+    ALDBreakableProp* Breakable, const FGuid& KickBag)
 {
     FLDCombatActionReceipt Receipt;
     Receipt.Generation=Key.Generation;
@@ -485,14 +485,21 @@ FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& 
     if (Now<Record->NextAttackAtMs) { return Refuse(ELDCombatReject::AttackNotReady); }
     ALDCharacter* TargetActor=nullptr;
     const auto* TargetBody=FindBody(Target,&TargetActor);
-    if (Breakable ? Breakable->IsBroken() || Breakable->GetWorld()!=GetWorld()
+    const FVector Foot=FootOf(*Actor);
+    // A kick: its own standing bag, at the point of it nearest the kicker.
+    FVector KickAt=FVector::ZeroVector;
+    if (KickBag.IsValid())
+    {
+        if (!OwnBagNearest(Caller.EntityId,KickBag,Foot,KickAt)) { return Refuse(ELDCombatReject::TargetUnavailable); }
+    }
+    else if (Breakable ? Breakable->IsBroken() || Breakable->GetWorld()!=GetWorld()
         : !TargetBody || !TargetActor || TargetBody->bPendingDeath || Target.Victim.EntityId==Caller.EntityId)
     { return Refuse(ELDCombatReject::TargetUnavailable); }
-    const FVector Foot=FootOf(*Actor), TargetFoot=Breakable ? Breakable->NearestSide(Foot) : FootOf(*TargetActor);
+    const FVector TargetFoot=KickBag.IsValid() ? KickAt : Breakable ? Breakable->NearestSide(Foot) : FootOf(*TargetActor);
     if (FVector::Dist2D(Foot,TargetFoot)>LDCA::ToDouble(Body->AttributeProjection.Final.AttackRangeCm))
     { return Refuse(ELDCombatReject::OutOfRange); }
     bool bFault=false;
-    if (!(Breakable ? Breakable->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault)))
+    if (!KickBag.IsValid() && !(Breakable ? Breakable->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault)))
     {
         if (bFault) { Mode->FaultAuthority(TEXT("Basic attack sight failed on a registered body.")); return Refuse(ELDCombatReject::AuthorityDataUnavailable); }
         return Refuse(ELDCombatReject::Blocked);
@@ -526,6 +533,11 @@ FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& 
     {
         Action.Breakable=Breakable;
         Action.BreakableSerial=Breakable->BreakSerial();
+        Action.TargetPoint=TargetFoot;
+    }
+    if (KickBag.IsValid())
+    {
+        Action.KickBag=KickBag;
         Action.TargetPoint=TargetFoot;
     }
     Action.StartedAtMs=Now;
@@ -1112,9 +1124,10 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
         break;
     }
     case ELDDemoTargetMode::GroundPoint:
-        // A ground point: the release clamps a point beyond the authored reach toward it; it carries no facing.
+        // A ground point: the release clamps a point beyond the authored reach toward it; it carries no facing. A dragged
+        // release (tape, wall) may carry the planar line its creations lie along (Target.Direction; zero: none).
         if (Request.Target.Kind!=ELDCombatTargetKind::Point || !LDCA::ValidPoint(Request.Target.Point)
-            || !FVector(Request.Target.Direction).IsZero())
+            || (!FVector(Request.Target.Direction).IsZero() && !LDCA::ValidDirection(Request.Target.Direction)))
         { return Refuse(ELDCombatReject::InvalidDirection); }
         Action.TargetPoint=Request.Target.Point;
         break;
@@ -1275,6 +1288,21 @@ bool ALDCombatDirector::ReleaseBasic(ALDCharacter& Actor, FLDBodyCombatState& Bo
         if(IsActionBlocked(Body,ELDCombatControlAction::Basic)||IsActionBlocked(Body,ELDCombatControlAction::Cast)||IsActionBlocked(Body,ELDCombatControlAction::Skill))
         {Outcome=ELDCombatReject::ControlBlocked;FinishAction(Body,Outcome,false);return true;}
         return ReleaseMonsterSkill(Actor,Body,Action,Outcome,Error);
+    }
+    // A kick: the swing sends its owner's bag off if it still stands; a basic on a bag deals no damage.
+    if (Action.KickBag.IsValid())
+    {
+        FLDCombatBag* Bag=Bags.FindByPredicate([&Action](const FLDCombatBag& Each) { return Each.ObservedKey==Action.KickBag; });
+        if (IsActionBlocked(Body,ELDCombatControlAction::Basic)) { Outcome=ELDCombatReject::ControlBlocked; }
+        else if (!Bag || Bag->HpP2<=0 || Bag->Payload.SourceEntity!=Body.Victim.EntityId) { Outcome=ELDCombatReject::TargetUnavailable; }
+        else
+        {
+            if (!KickOwnBag(*Bag,FootOf(Actor),Mode->GetAuthorityNowMs(),Error)) { return false; }
+            Body.ComboStep=Action.ComboStep;
+            Body.ComboStartMs=Action.StartedAtMs;
+        }
+        FinishAction(Body,Outcome,Outcome==ELDCombatReject::None);
+        return true;
     }
     if (!Action.Breakable.IsExplicitlyNull())
     {
@@ -1957,6 +1985,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const FLDCombatBodyRef SelfRef{Body.Victim,Body.Identity};
     CastLedger->Caster=SelfRef;
     CastLedger->Exit=Source;
+    if (TargetDef.Mode==ELDDemoTargetMode::GroundPoint) { CastLedger->LineAlong=FVector(Action.Target.Direction).GetSafeNormal2D(); }
     // The re-routing atoms read by the carriers they re-route (and, for the self yields, by the self effects below).
     for (const auto& Effect : ValuesDef->Effects)
     {
@@ -2222,7 +2251,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         case ELDDemoEffectOp::SlideOn:
         case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
         case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
-        case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
+        case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan:
         case ELDDemoEffectOp::Tape:
         case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundMark:
         case ELDDemoEffectOp::Charge:

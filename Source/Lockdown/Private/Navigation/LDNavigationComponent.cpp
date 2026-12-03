@@ -70,6 +70,7 @@ namespace LDNavigationDetail
         {
         case ELDSpatialOrderKind::AttackUnit: return TEXT("攻击请求已发送");
         case ELDSpatialOrderKind::AttackProp: return TEXT("攻击场景道具");
+        case ELDSpatialOrderKind::KickBag: return TEXT("踢书包");
         case ELDSpatialOrderKind::AttackMove: return TEXT("攻击移动已发送");
         case ELDSpatialOrderKind::CastUnit:
         case ELDSpatialOrderKind::CastPoint: return TEXT("施法请求已发送");
@@ -86,6 +87,7 @@ namespace LDNavigationDetail
         {
         case ELDSpatialOrderKind::AttackUnit: return TEXT("追击目标");
         case ELDSpatialOrderKind::AttackProp: return TEXT("攻击场景道具");
+        case ELDSpatialOrderKind::KickBag: return TEXT("踢书包");
         case ELDSpatialOrderKind::AttackMove: return TEXT("攻击移动中");
         default: return TEXT("移动中");
         }
@@ -898,6 +900,18 @@ void ULDNavigationComponent::ClickMove(bool bQueue)
     FGuid Observed;
     uint32 ObservationEpoch=0;
     if (PC->ObservedUnderPointer(Observed,ObservationEpoch)) { AttackUnit(Observed,ObservationEpoch,bQueue); return; }
+    FVector BagPoint;
+    if (OwnBagUnderPointer(BagPoint))
+    {
+        FLDSpatialOrderRequest Request;
+        Request.Kind = ELDSpatialOrderKind::KickBag;
+        Request.GroundCm = BagPoint;
+        Request.bQueue = bQueue;
+        bHeldMove = false;
+        ClearHeldCast();
+        SendOrder(Request, LDNavigationDetail::PendingText(Request.Kind));
+        return;
+    }
     if (const ALDBreakableProp* Prop = BreakableUnderPointer())
     {
         FLDSpatialOrderRequest Request;
@@ -968,6 +982,27 @@ bool ULDNavigationComponent::GroundUnderPointer(FHitResult& Out) const
     const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     return PC && Registry && PointerPosition(At) && PC->DeprojectScreenPositionToWorld(At.X, At.Y, Origin, Direction)
         && Registry->TraceGround(Origin, Origin + Direction * 100000., Out);
+}
+
+bool ULDNavigationComponent::OwnBagUnderPointer(FVector& OutPoint) const
+{
+    const auto* PC = Controller();
+    FVector2D Cursor;
+    FVector Start, Direction;
+    if (!PC || !GetWorld() || !PointerPosition(Cursor) || !PC->DeprojectScreenPositionToWorld(Cursor.X, Cursor.Y, Start, Direction))
+    { return false; }
+    // A seen bag's proxy carries the server blocker's box (WorldDynamic, LDWorldViewRelay ApplyLook).
+    TArray<FHitResult> Hits;
+    GetWorld()->LineTraceMultiByObjectType(Hits, Start, Start + Direction * 100000., FCollisionObjectQueryParams(ECC_WorldDynamic),
+        FCollisionQueryParams(SCENE_QUERY_STAT(LDOwnBagPick), false));
+    for (const FHitResult& Hit : Hits)
+    {
+        const auto* Proxy = Cast<ALDObservedProjectileProxy>(Hit.GetActor());
+        if (!Proxy || !Proxy->IsOwnBag()) { continue; }
+        OutPoint = FVector(Hit.ImpactPoint.X, Hit.ImpactPoint.Y, Proxy->GetActorLocation().Z);
+        return true;
+    }
+    return false;
 }
 
 ALDBreakableProp* ULDNavigationComponent::BreakableUnderPointer() const

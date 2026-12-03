@@ -59,7 +59,8 @@
 - **锁定落空**：锁定卡面的目标在前摇结束时超出距离余量或断开视线，释放落空，只付一半劲耗并进入短冷却。
 - **书写约束**（`DemoContent._validate_build_card` 与原生 `BuildShape` 一致）：构筑牌的控制只有减速与眩晕；拉近必须带 `knockback`；区域与区域载荷同时出现，从生效起每跳直到结束；
   宿主可能没有的条款（护盾、书包、击退、伤害、控制）必须由同一张牌自带。“飞的”（`flies`：技能带弹道或位移）只能由宿主提供，
-  `projectile_return`、`wall_bounce`、`projectile_flight_amp`、`projectile_pierce` 的牌必须 `requires` 它，`stat_scale` 的 `flight_speed`、`knockback_distance` 项也一样。
+  `projectile_return`、`projectile_flight_amp`、`projectile_pierce` 的牌必须 `requires` 它，`stat_scale` 的 `flight_speed`、`knockback_distance` 项也一样；
+  `wall_bounce` 同时作用于宿主的书包和墙，任何宿主都能装。
   `creation`（摆件）条款由书包、陷阱、区域、封条和连线桩提供；`anchor`（可冲回）由摆件或“飞的”提供。
 - **按属性改宿主**（`stat_scale`，一张牌每项至多一行）：`flight_speed` 把属性×比例加到弹速上（在 `flight` 的倍率之前），`knockback_distance` 加到击退距离上（cm），
   `crit` 让该技能的原生直接命中按属性×比例的暴击率暴击，倍率用现有暴击倍率（与 Y09 同时存在时取大，不叠加）。
@@ -68,7 +69,7 @@
 
 ## 自己的命中与自己的摆件
 
-卡牌按三类名词互动：飞的（弹道、被打飞的身体、被推走的摆件）、摆的（书包、陷阱、区域、胶带、风扇）、身上的（元素、护盾、生命、劲）。
+卡牌按三类名词互动：飞的（弹道、被打飞的身体、被推走的摆件）、摆的（书包、陷阱、区域、胶带）、身上的（元素、护盾、生命、劲）。
 下面三条世界规则让同一类名词上的牌天然互通，不靠组合专用逻辑。
 
 - **被打飞的身体也是飞的**：推人技能上的 `projectile_flight_amp` 与 `projectile_return` 观察被推身体的飞行（`WatchKnockbackImpact`）。
@@ -82,18 +83,31 @@
   （`TouchOwnBag`），有伤害的命中把它引爆；命中自己的已布陷阱时触发它，拉的命中把陷阱拉近而不触发；弹道沿实际经过的路径按先后碰到自己的书包和已布陷阱，每次飞行各只碰一次（`TouchOwnBagsOnSegment`）。
   造出摆件的那次释放永远碰不到它；护送书包不受影响。
 - **摆件也是命中对象**：释放先碰到自己的书包、还没碰到身体时，`swap` 与书包换位，`tether` 拴住书包（超出绳长时书包滑回施法者，`OwnBagRiders`）。
-  风扇吹锥形内自己的书包；`chain_bounce` 也跳向更近的自己的书包和已布陷阱并引爆它；`push_crash` 的被推身体撞上推人者的书包时按撞墙结算并引爆书包；
+  `chain_bounce` 也跳向更近的自己的书包和已布陷阱并引爆它；`push_crash` 的被推身体撞上推人者的书包时按撞墙结算并引爆书包；
   `demolish` 让范围内自己的书包与陷阱立即引爆（陷阱不等引信）；`ground_relocate` 也认书包与连线桩。
   区域、封条到期时与书包、陷阱一样触发 `creation_burst`；身体越过封条时还结算这次释放的载荷（每个身体一次）。
 - **摆件碰到身体就结算出身技能**：被自己推走的书包沿途碰到的每个合法身体各结算一次书包的载荷，推力从书包背后指向身体（`AdvanceLibrary`，`LD_BAG_SLIDE_SETTLE`）。
 - 推撞相关的撞击伤害与撞墙眩晕在释放载荷里相加或取大，`push_crash`、`impact_magic` 与击退自带的撞击互不覆盖（`BuildReleasePayload`）。
 
+## 墙、封条、弹弹乐与踢球
+
+- **墙**：带 `length` 的书包是一堵墙（`FLDCombatBag::HalfLengthCm`、`Along`，`size` 是半厚）。它的阻挡体沿墙铺满，身体过不去；
+  区域、锥形、弹道、电链、拆迁、贴附和冲回都按墙线上离自己最近的点结算（`BagNearest`、`BagGapToSegment`），爆炸仍以中点为圆心。
+  被击飞的身体撞墙按撞墙结算（撞墙眩晕、`push_crash`、`push_rebound`），书包的阻挡体与静态几何一样拦下推力（`MoveUpdatedComponentImpl`）。
+- **拖动放线**：地面技能的封条和墙可以拖动放置。按下处定中点，拖到的方向就是线的方向（请求的 `Target.Direction`，
+  落进 `FLDCombatCastLedger::LineAlong`）；不拖或拖得太短时，线垂直于施法者脚下到落点的方向。其他投送的墙垂直于瞄准方向。
+  封条可穿过，过线的身体吃效果；墙挡路，被打破时炸开技能效果。
+- **弹弹乐**（`wall_bounce`、`push_rebound`）：技能的弹道撞墙反弹；技能放下的书包被推、被踢后滑动撞到静态几何时反弹（同样次数）；
+  这个技能放下的墙把撞上来的被击飞身体（按它的 `push_rebound`）和弹道（不分敌我，造出它的那次释放除外）沿墙面弹开，被弹开的弹道不伤墙。
+- **踢球**：右键自己的墙，走到普攻距离后一拳踢出（`KickBag` 移动指令、`KickOwnBag`；随身挡板和连线桩不可踢）。书包沿离开踢球者的方向滑出 `COMBAT.BagKickCm`，墙垂直于墙线滑出，
+  滑动中碰到的身体按“摆件碰到身体就结算出身技能”结算；平 A 踢书包不造成伤害。
+
 ## 改道与派生结算
 
 入口在 `LDCombatRouteDirector.cpp`。改道牌不写组合专用逻辑，只改释放载荷的去向。
 
-- **来源继承**：释放时把载荷模板存进 `FLDCombatCastLedger::SourcePayload`。区域、风扇、牵绳、书包、陷阱、连线、存盾、赊账都从这份模板结算（`QueueDerived`），
-  伤害按 `DeliveryScaleBp` 缩放。强制位移（风扇、牵绳拖拽、弹弓甩出）走 `ForcedPush`：会读翻滚、位移保留和冰面，并带上源技能的推人效果
+- **来源继承**：释放时把载荷模板存进 `FLDCombatCastLedger::SourcePayload`。区域、牵绳、书包、陷阱、连线、存盾、赊账都从这份模板结算（`QueueDerived`），
+  伤害按 `DeliveryScaleBp` 缩放。强制位移（牵绳拖拽、弹弓甩出）走 `ForcedPush`：会读翻滚、位移保留和冰面，并带上源技能的推人效果
   （`slide_on`、`push_crash`、`push_transfer`、`push_rebound`、撞击伤害、撞墙眩晕）。它是移动，不是控制。
 - **防递归**：派生命中 `bDerived` 不算原生直接命中，不再触发派生结算、命中附带效果、返还或得劲。同一次释放、同一种触发对同一个身体只结算一次（`TakeDerived`）。
 - **组合顺序**：

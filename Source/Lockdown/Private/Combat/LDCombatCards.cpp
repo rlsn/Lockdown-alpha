@@ -206,7 +206,7 @@ void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 Ar
         // An impact's inner ring and a trap's trigger ring grow with it.
         if ((Op==ELDDemoEffectOp::GroundImpact || Op==ELDDemoEffectOp::ContactTrap) && Effect.DistanceCm.Numerator>0)
         { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
-        // A creation grows with its area: the bag's body and the wall between two bags.
+        // A creation grows with its area: the bag's body and its length as a wall.
         if (Op==ELDDemoEffectOp::Bag)
         {
             if (Effect.DistanceCm.Numerator>0) { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
@@ -525,7 +525,7 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
         Out.Add({FName(TEXT("monster_multiplier")),Hit.MonsterMultiplierBp-10000});
     }
     // Shatter (shock + chill): the next damaging native skill hit on this life within its window takes more, then the
-    // shatter is spent. Zero-damage blows (fans, pushes), riders, reflections, settles and ticks neither take nor spend it.
+    // shatter is spent. Zero-damage blows (pushes), riders, reflections, settles and ticks neither take nor spend it.
     const bool bDamaging=Hit.BaseP2>0 || Hit.ADRatioBp>0 || Hit.APRatioBp>0 || Hit.MaxHPRatioBp>0;
     if (Target.ShatterUntilMs>NowMs && Target.ShatterBp>0 && IsNativeDirectHit(Hit) && bDamaging && !Hit.bPeriodic)
     {
@@ -2237,8 +2237,10 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     // Rule 1: a projectile_flight_amp or projectile_return on the pushing skill watches the flight of the body too.
     TArray<FLDPassiveEffectRef> Flights;
     if (!HostedOn(Holder->AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Hit.KnockbackSource,Flights,Error)) { return false; }
+    // A bouncy wall standing anywhere turns any push that runs into it (AnswerPushBlock), so the push is watched.
     const bool bLibrary=Hit.KnockbackBodyStunMs>0 || Hit.KnockbackTransferBp>0 || Hit.KnockbackRebounds>0 || Hit.bKnockbackReturn
-        || Hit.KnockbackPierce>0 || !Flights.IsEmpty();
+        || Hit.KnockbackPierce>0 || !Flights.IsEmpty()
+        || Bags.ContainsByPredicate([](const FLDCombatBag& Bag) { return Bag.bBouncy && Bag.HpP2>0; });
     if (Impacts.IsEmpty() && Trains.IsEmpty() && Hit.KnockbackWallStunMs<=0 && Hit.KnockbackImpactP2<=0 && !bLibrary) { return true; }
     FLDCombatKnockbackImpact& Impact=Body.PendingImpact.Emplace();
     Impact.WallStunMs=Hit.KnockbackWallStunMs;
@@ -2366,7 +2368,9 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                     }
                 }
                 if (Impact.bCardImpact && !ResolveKnockbackImpact(Body,Impact,Block->bBody,Blocker,NowMs,Error)) { return false; }
-                if (Impact.bLibrary && !AnswerPushBlock(Body,*Actor,Impact,Block->bBody,Blocker,NowMs,Error)) { return false; }
+                const FLDCombatBag* WallBag=Block->bBody ? nullptr : Bags.FindByPredicate([&Block](const FLDCombatBag& Bag)
+                    { return Bag.HpP2>0 && Bag.Blocker.IsValid() && Bag.Blocker==Block->Blocker; });
+                if (Impact.bLibrary && !AnswerPushBlock(Body,*Actor,Impact,Block->bBody,Blocker,NowMs,Error,WallBag)) { return false; }
                 if (Impact.bLibrary && !QueueFlightCrash(Impact,SelfRef,FlownCm,Error)) { return false; }
                 if (!Block->bBody)
                 {

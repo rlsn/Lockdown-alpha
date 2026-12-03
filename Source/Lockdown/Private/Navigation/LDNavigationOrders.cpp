@@ -24,6 +24,9 @@ ALDGameMode* ULDNavigationComponent::AuthorityMode() const
 // Authority order book: one current order per contender body, Navigation is its only writer.
 namespace LDNavOrdersDetail
 {
+    // A kick order picks its own bag within this of the clicked point (the client clicks the bag's seen box).
+    constexpr double KickPickCm=80.;
+
     ELDOrderFailure FromWorld(ELDWorldQueryFailure Failure)
     {
         switch (Failure)
@@ -1243,6 +1246,30 @@ bool ULDNavigationComponent::AdmitOrder(ALDGameMode& Mode, ALDCharacter& Body, c
             { Failure=LDNavOrdersDetail::FromWorld(WorldFailure); return false; }
         }
     }
+    else if (Request.Kind==ELDSpatialOrderKind::KickBag)
+    {
+        // Its own bag nearest the clicked point; the body walks into basic reach of it and kicks it.
+        const FVector Foot=ALDCombatDirector::FootOf(Body);
+        FLDCombatBodyRead Read;
+        FVector Near;
+        if (!Mode.Combat || !Mode.Combat->ReadCombatBody(Order.Body,Read)
+            || !Mode.Combat->FindOwnBag(Order.Body.Victim.EntityId,Request.GroundCm,LDNavOrdersDetail::KickPickCm,Order.KickBag)
+            || !Mode.Combat->OwnBagNearest(Order.Body.Victim.EntityId,Order.KickBag,Foot,Near))
+        { Failure=ELDOrderFailure::TargetUnavailable; return false; }
+        Order.Destination=Near;
+        Order.TargetFoot=Near;
+        Order.RangeCm=Read.AttackRangeCm;
+        Order.Acceptance=float(LDPathSteering::WaypointToleranceCm);
+        Order.Goal=Foot;
+        Order.bEngaged=FVector::Dist2D(Foot,Near)<=Order.RangeCm;
+        if (!Order.bEngaged)
+        {
+            Order.Surface=GroundSurfaceHint();
+            const FVector WalkTo=Near+(Foot-Near).GetSafeNormal2D()*(Body.GetCapsuleComponent()->GetScaledCapsuleRadius()+32.);
+            if (!Plan(WalkTo,Order.Surface,LDPathSteering::EGoal::Body,Order.Points,Order.Goal,WorldFailure,Detail))
+            { Failure=LDNavOrdersDetail::FromWorld(WorldFailure); return false; }
+        }
+    }
     else if (Request.Kind==ELDSpatialOrderKind::AttackUnit || Request.Kind==ELDSpatialOrderKind::CastUnit)
     {
         auto* PC=Controller();
@@ -1310,6 +1337,43 @@ bool ULDNavigationComponent::AdvanceActive(ALDGameMode& Mode, ALDCharacter& Body
     const ELDSpatialOrderKind Kind=ActiveOrder->Request.Kind;
     if (Kind==ELDSpatialOrderKind::MoveGround) { return true; }
     if (Kind==ELDSpatialOrderKind::CastPoint) { return AdvanceCastPoint(Mode,Body,Permit,Error); }
+    if (Kind==ELDSpatialOrderKind::KickBag)
+    {
+        auto& Order=ActiveOrder.GetValue();
+        const FVector Foot=ALDCombatDirector::FootOf(Body);
+        FVector Near;
+        FLDCombatBodyRead Read;
+        if (!Mode.Combat || !Mode.Combat->OwnBagNearest(Order.Body.Victim.EntityId,Order.KickBag,Foot,Near))
+        { EndActive(ELDOrderStatus::Completed,ELDOrderFailure::None,true); return true; }
+        if (!Mode.Combat->ReadCombatBody(Order.Body,Read))
+        { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NotOwner,true); return true; }
+        Order.TargetFoot=Near;
+        Order.bEngaged=FVector::Dist2D(Foot,Near)<=Read.AttackRangeCm;
+        if (!Order.bEngaged)
+        {
+            if (LDPathSteering::AtGoal(Body,Order.Goal,Order.Acceptance))
+            { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NoCompletePath,true); }
+            return true;
+        }
+        if (!Read.bBasicAttackReady) { return true; }
+        FLDCombatCaller Caller;
+        FString Detail;
+        if (!PC || !Mode.Combat->ResolveControllerCaller(*PC,Caller,Detail) || Caller.EntityId!=Order.Body.Victim.EntityId)
+        { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NotOwner,true); return true; }
+        if (Order.AttackCycle==MAX_uint64)
+        { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::SequenceExhausted,true); return true; }
+        FLDCombatRequestKey Key;
+        Key.Origin=ELDCombatRequestOrigin::Nav;
+        Key.Generation=Order.Match.Generation;
+        Key.Entity=Caller.EntityId;
+        Key.Life=Order.Body.Victim.Life;
+        Key.Move=Order.Request.Identity;
+        Key.AttackCycle=++Order.AttackCycle;
+        // One kick ends the order once its swing is accepted.
+        if (Mode.Combat->StartNavAttack(Caller,Key,{},FGuid(),0,Permit,nullptr,Order.KickBag).Phase==ELDCombatPhase::Accepted)
+        { EndActive(ELDOrderStatus::Completed,ELDOrderFailure::None,true); }
+        return true;
+    }
     if (Kind==ELDSpatialOrderKind::AttackProp)
     {
         auto& Order=ActiveOrder.GetValue();
