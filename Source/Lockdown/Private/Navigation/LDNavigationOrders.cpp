@@ -1358,25 +1358,34 @@ bool ULDNavigationComponent::AdvanceActive(ALDGameMode& Mode, ALDCharacter& Body
         if (!Mode.Combat->OwnBagNearest(Order.Body.Victim.EntityId,Order.KickBag,Foot,Near))
         { EndActive(ELDOrderStatus::Completed,ELDOrderFailure::None,true); return true; }
         Order.TargetFoot=Near;
-        Order.bEngaged=FVector::Dist2D(Foot,Near)<=Read.AttackRangeCm;
+        const bool bMoved=FVector::Dist2D(Near,Order.Destination)>LDNavOrdersDetail::KickReplanCm;
+        const bool bArrived=LDPathSteering::AtGoal(Body,Order.Goal,Order.Acceptance);
+        const auto WalkUp=[&](double StandoffCm)
+        {
+            const FVector WalkTo=Near+(Foot-Near).GetSafeNormal2D()*(Body.GetCapsuleComponent()->GetScaledCapsuleRadius()+StandoffCm);
+            ELDWorldQueryFailure WorldFailure=ELDWorldQueryFailure::None;
+            FString Detail;
+            if (!Plan(WalkTo,Order.Surface,LDPathSteering::EGoal::Body,Order.Points,Order.Goal,WorldFailure,Detail)) { return false; }
+            Order.Destination=Near;
+            Order.PointIndex=Order.Points.Num()>1?1:0;
+            Order.BestProgress=LDPathSteering::AlongPath(Order.Points,Body.GetNavAgentLocation());
+            Order.LastProgress=Mode.GetAuthorityNowSeconds();
+            return true;
+        };
+        // A wall that slid or rides a body is walked to afresh, even while closing in on it.
+        if (bMoved) { Order.bCloseIn=false; }
+        // A kick refused for cover walks up to the wall once (bCloseIn) and tries again only on arriving there.
+        Order.bEngaged=FVector::Dist2D(Foot,Near)<=Read.AttackRangeCm && (!Order.bCloseIn || bArrived);
         if (!Order.bEngaged)
         {
-            // A wall that slid or rides a body is walked to where it is now; a route that ends short of it is planned again
-            // from here (the walk only fails when that plan does).
-            const bool bMoved=FVector::Dist2D(Near,Order.Destination)>LDNavOrdersDetail::KickReplanCm;
-            if (bMoved || LDPathSteering::AtGoal(Body,Order.Goal,Order.Acceptance))
+            if (Order.bCloseIn && !bArrived) { return true; }
+            Order.bCloseIn=false;
+            // A route that ends short of the wall is planned again from here (the walk only fails when that plan does).
+            if (bMoved || bArrived)
             {
-                const FVector WalkTo=Near+(Foot-Near).GetSafeNormal2D()*(Body.GetCapsuleComponent()->GetScaledCapsuleRadius()+32.);
-                ELDWorldQueryFailure WorldFailure=ELDWorldQueryFailure::None;
-                FString Detail;
                 const bool bStuck=!bMoved && Order.bReplanned;
-                if (bStuck || !Plan(WalkTo,Order.Surface,LDPathSteering::EGoal::Body,Order.Points,Order.Goal,WorldFailure,Detail))
-                { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NoCompletePath,true); return true; }
-                Order.Destination=Near;
+                if (bStuck || !WalkUp(32.)) { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NoCompletePath,true); return true; }
                 Order.bReplanned=!bMoved;
-                Order.PointIndex=Order.Points.Num()>1?1:0;
-                Order.BestProgress=LDPathSteering::AlongPath(Order.Points,Body.GetNavAgentLocation());
-                Order.LastProgress=Mode.GetAuthorityNowSeconds();
             }
             return true;
         }
@@ -1394,7 +1403,16 @@ bool ULDNavigationComponent::AdvanceActive(ALDGameMode& Mode, ALDCharacter& Body
         Key.Life=Order.Body.Victim.Life;
         Key.Move=Order.Request.Identity;
         Key.AttackCycle=++Order.AttackCycle;
-        Order.bKicked=Mode.Combat->StartNavAttack(Caller,Key,{},FGuid(),0,Permit,nullptr,Order.KickBag).Phase==ELDCombatPhase::Accepted;
+        const FLDCombatActionReceipt Kick=Mode.Combat->StartNavAttack(Caller,Key,{},FGuid(),0,Permit,nullptr,Order.KickBag);
+        Order.bKicked=Kick.Phase==ELDCombatPhase::Accepted;
+        if (Kick.Phase==ELDCombatPhase::Rejected && Kick.Reject==ELDCombatReject::Blocked)
+        {
+            // Cover between the body and the wall: walk right up to it once; still covered there, the kick cannot happen.
+            if (Order.bCloseIn || !WalkUp(8.)) { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::PathBlocked,true); return true; }
+            Order.bCloseIn=true;
+            Order.bReplanned=false;
+            Order.bEngaged=false;
+        }
         return true;
     }
     if (Kind==ELDSpatialOrderKind::AttackProp)

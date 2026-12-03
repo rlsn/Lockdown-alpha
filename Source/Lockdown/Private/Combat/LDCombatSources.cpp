@@ -579,10 +579,13 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     {
         const auto Cm=[](const FLDDemoRational& Value) { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; };
         // A wall's blocker runs its length plus its half thickness at each end (ShapeBagBlocker).
-        const double Line=Effect.GetOp()==ELDDemoEffectOp::Tape ? Cm(Effect.DistanceCm)
-            : Effect.GetOp()==ELDDemoEffectOp::Bag && Effect.ExtraDistanceCm.Numerator>0 ? Cm(Effect.ExtraDistanceCm)+Cm(Effect.DistanceCm)*2.
-            : 0.;
-        View.LineLengthCm=FMath::Max(View.LineLengthCm,int32(FMath::RoundToDouble(Line)));
+        if (Effect.GetOp()==ELDDemoEffectOp::Tape)
+        { View.TapeLengthCm=FMath::Max(View.TapeLengthCm,int32(FMath::RoundToDouble(Cm(Effect.DistanceCm)))); }
+        else if (Effect.GetOp()==ELDDemoEffectOp::Bag && Effect.ExtraDistanceCm.Numerator>0)
+        {
+            View.WallLengthCm=FMath::Max(View.WallLengthCm,
+                int32(FMath::RoundToDouble(Cm(Effect.ExtraDistanceCm)+Cm(Effect.DistanceCm)*2.)));
+        }
     }
     // The owner's card text reads what this release would do now: its damage factors and its hasted cooldown.
     if (Source.Kind==ELDCombatSourceKind::Learned && Body && Catalog())

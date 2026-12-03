@@ -499,7 +499,8 @@ FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& 
     if (FVector::Dist2D(Foot,TargetFoot)>LDCA::ToDouble(Body->AttributeProjection.Final.AttackRangeCm))
     { return Refuse(ELDCombatReject::OutOfRange); }
     bool bFault=false;
-    if (!KickBag.IsValid() && !(Breakable ? Breakable->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault)))
+    // A kick needs the same clear sight of the wall's nearest point as a basic attack of a body (an own wall shows through cover).
+    if (!(Breakable ? Breakable->HasClearAttack(Foot) : LDCA::ClearSight(*Mode,*GetWorld(),Foot,TargetFoot,bFault)))
     {
         if (bFault) { Mode->FaultAuthority(TEXT("Basic attack sight failed on a registered body.")); return Refuse(ELDCombatReject::AuthorityDataUnavailable); }
         return Refuse(ELDCombatReject::Blocked);

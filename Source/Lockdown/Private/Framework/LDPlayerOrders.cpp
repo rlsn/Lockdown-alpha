@@ -570,12 +570,22 @@ bool ALDPlayerController::LoadRuntimeContent()
     return RuntimeContent.IsValid();
 }
 
-double ALDPlayerController::LineAimLengthCm(ELDCombatEntry Entry, bool bDragged) const
+double ALDPlayerController::LineAimLengthCm(ELDCombatEntry Entry) const
 {
+    double Wall=0., Tape=0.;
+    if (ReadLineLengths(Entry,Wall,Tape) != ELDDemoTargetMode::GroundPoint) { return 0.; }
+    return FMath::Max(Wall,Tape);
+}
+
+ELDDemoTargetMode ALDPlayerController::ReadLineLengths(ELDCombatEntry Entry, double& OutWallCm, double& OutTapeCm) const
+{
+    OutWallCm=OutTapeCm=0.;
     const bool bCurrentView=CombatView.Generation==OwnerState.Match && CombatView.Life==OwnerState.Life;
     const FLDCombatEntryView* View=bCurrentView?LDPlayerOrdersDetail::FindEntry(CombatView,Entry):nullptr;
-    if (!View || View->DefinitionId.IsNone() || (bDragged && ELDDemoTargetMode(View->TargetMode)!=ELDDemoTargetMode::GroundPoint)) { return 0.; }
-    return double(View->LineLengthCm);
+    if (!View || View->DefinitionId.IsNone()) { return ELDDemoTargetMode::Self; }
+    OutWallCm=double(View->WallLengthCm);
+    OutTapeCm=double(View->TapeLengthCm);
+    return ELDDemoTargetMode(View->TargetMode);
 }
 
 bool ALDPlayerController::ReadLineAnchor(FVector& OutAnchor) const

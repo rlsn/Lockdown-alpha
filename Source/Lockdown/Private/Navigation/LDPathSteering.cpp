@@ -163,8 +163,10 @@ namespace LDPathSteering
         if (Prints.IsEmpty()) { return false; }
         const FVector Foot = Body.GetNavAgentLocation(), Goal = Path[Index];
         const double Radius = Capsule->GetScaledCapsuleRadius();
-        // The first creation the walk to the waypoint runs into, on this level.
+        // The first creation the walk to the waypoint runs into, on this level; every creation of this level the body is not
+        // inside and the waypoint is not on bounds the detour's legs too.
         const FLDCreationFootprint* Hit = nullptr;
+        TArray<const FLDCreationFootprint*, TInlineAllocator<8>> Near;
         double First = 2.;
         for (const FLDCreationFootprint& Print : Prints)
         {
@@ -172,8 +174,10 @@ namespace LDPathSteering
             const auto Plan = [&](const FVector& At) { const FVector2D Off = FVector2D(At) - C; return FVector2D(FVector2D::DotProduct(Off, U), FVector2D::DotProduct(Off, N)); };
             double T = 0.;
             if (Print.Holds(Foot, Radius) || Print.Holds(Goal, Radius)
-                || (FMath::Abs(Print.Centre.Z - Foot.Z) > 300. && FMath::Abs(Print.Centre.Z - Goal.Z) > 300.)
-                || !CreationRoute::Enters(Plan(Foot), Plan(Goal), Print.HalfLengthCm + Radius, Print.HalfWidthCm + Radius, T) || T >= First)
+                || (FMath::Abs(Print.Centre.Z - Foot.Z) > 300. && FMath::Abs(Print.Centre.Z - Goal.Z) > 300.))
+            { continue; }
+            Near.Add(&Print);
+            if (!CreationRoute::Enters(Plan(Foot), Plan(Goal), Print.HalfLengthCm + Radius, Print.HalfWidthCm + Radius, T) || T >= First)
             { continue; }
             First = T;
             Hit = &Print;
@@ -184,8 +188,23 @@ namespace LDPathSteering
         const auto Plan = [&](const FVector& At) { const FVector2D Off = FVector2D(At) - C; return FVector2D(FVector2D::DotProduct(Off, U), FVector2D::DotProduct(Off, N)); };
         const auto Corner = [&](double End, double Side)
         { return FVector2D(End * (Long + CreationClearanceCm), Side * (Wide + CreationClearanceCm)); };
+        const auto World2D = [&](const FVector2D& Local) { return C + U * Local.X + N * Local.Y; };
+        // A leg (in Hit's plan frame) that runs into no other creation either.
+        const auto ClearOfOthers = [&](const FVector2D& A, const FVector2D& B)
+        {
+            const FVector2D WA = World2D(A), WB = World2D(B);
+            for (const FLDCreationFootprint* Other : Near)
+            {
+                if (Other == Hit) { continue; }
+                const FVector2D OU = Other->Along, ON(-OU.Y, OU.X), OC(Other->Centre);
+                const auto Local = [&](const FVector2D& P) { const FVector2D Off = P - OC; return FVector2D(FVector2D::DotProduct(Off, OU), FVector2D::DotProduct(Off, ON)); };
+                double T = 0.;
+                if (CreationRoute::Enters(Local(WA), Local(WB), Other->HalfLengthCm + Radius, Other->HalfWidthCm + Radius, T)) { return false; }
+            }
+            return true;
+        };
         // Round one end, round one end to the far side, or along one side past both ends: every candidate whose legs all
-        // stay clear of the creation, shortest first.
+        // stay clear of the creation (and of every other near it), shortest first.
         struct FRoute { TArray<FVector2D, TInlineAllocator<2>> Corners; double Length = 0.; };
         TArray<FRoute, TInlineAllocator<12>> Routes;
         const FVector2D From = Plan(Foot), To = Plan(Goal);
@@ -205,7 +224,7 @@ namespace LDPathSteering
                     for (int32 Leg = 0; Leg <= Route.Corners.Num() && bClear; ++Leg)
                     {
                         const FVector2D Next = Leg < Route.Corners.Num() ? Route.Corners[Leg] : To;
-                        bClear = !CreationRoute::Enters(Last, Next, Long, Wide, Ignored);
+                        bClear = !CreationRoute::Enters(Last, Next, Long, Wide, Ignored) && ClearOfOthers(Last, Next);
                         Route.Length += FVector2D::Distance(Last, Next);
                         Last = Next;
                     }

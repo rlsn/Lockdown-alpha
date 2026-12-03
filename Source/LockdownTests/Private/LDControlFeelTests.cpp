@@ -699,7 +699,7 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
             if (Each.Entry == ELDCombatEntry::Q || Each.Entry == ELDCombatEntry::W)
             {
                 Each.TargetMode = uint8(ELDDemoTargetMode::GroundPoint);
-                Each.LineLengthCm = 500;
+                Each.WallLengthCm = 500;
             }
         }
         FVector PinQ, PinW, Pin;

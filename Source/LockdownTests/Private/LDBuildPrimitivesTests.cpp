@@ -5799,6 +5799,34 @@ bool FLDCombatLibraryWallGroundTest::RunTest(const FString& Parameters)
     }
     bGood &= TestTrue(TEXT("every leg of it clear of the wall's body"), bClear);
 
+    // A second wall just past the nearer end closes that way round: the detour takes the far end, clear of both walls.
+    {
+        FLDCombatHit Payload = FFixture::Hit(Owner, Owner, 1000);
+        Payload.Source = Source;
+        const FLDDemoEffectDefinition Effect = *FindEffect(Terms.Values, ELDDemoEffectOp::Bag);
+        const FVector WallCentre = Blocker->Footprint().Centre;
+        const FVector Beside = WallCentre - FVector(Print.HalfLengthCm * 2. + 40., 0., 0.);
+        if (!TestTrue(TEXT("A wall is raised beside the nearer end: ") + Error,
+            FAccess::PlaceWall(*F.Driver, F.Body(Owner), Payload, Effect, Beside, FVector(1, 0, 0), 3100, Error)) || Bags.Num() != 2)
+        { return false; }
+        const ALDCombatBagBlocker* Other = Cast<ALDCombatBagBlocker>(Bags.Last().Blocker.Get());
+        if (!TestNotNull(TEXT("The second wall has its blocker"), Other)) { return false; }
+        TArray<FVector> Round = {Start, Goal};
+        bGood &= TestTrue(TEXT("The walk is routed round the pair"), LDPathSteering::RouteAroundCreations(Round, 1, F.Actor(Walker)) && Round.Num() > 2);
+        bool bBoth = true;
+        FVector From = Start;
+        for (int32 Index = 1; Index < Round.Num(); ++Index)
+        {
+            for (int32 Step = 0; Step <= 20; ++Step)
+            {
+                const FVector At = FMath::Lerp(From, Round[Index], Step / 20.);
+                bBoth &= !Print.Holds(At, Radius - 1.) && !Other->Footprint().Holds(At, Radius - 1.);
+            }
+            From = Round[Index];
+        }
+        bGood &= TestTrue(TEXT("every leg clear of both walls, round the far end"), bBoth && Round[2].X > WallCentre.X);
+    }
+
     // On a slope each segment stands on the ground under it.
     const ULDMapRegistry* Registry = F.World->GetSubsystem<ULDMapRegistry>();
     FVector Min = FVector::ZeroVector, Max = FVector::ZeroVector;
@@ -5845,6 +5873,68 @@ bool FLDCombatLibraryWallGroundTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("A wall on a slope stands in segments"), Segments > 1);
     bGood &= TestTrue(TEXT("each on the ground under it"), bOnGround);
     bGood &= TestTrue(TEXT("following the slope's rise"), Highest - Lowest > 60.);
+
+    // Kicked up or down a slope, a wall slides over the ground under it: not into the rise, not above the fall. The lane it
+    // slides along is a smooth slope with no prop in it (a cluttered ramp would rightly stop it).
+    const double LaneHalf = Wall.ExtraDistanceCm.Denominator > 0
+        ? double(Wall.ExtraDistanceCm.Numerator) / Wall.ExtraDistanceCm.Denominator * .5 + 30. : 260.;
+    const FCollisionShape Probe = FCollisionShape::MakeBox(FVector(20., 20., 8.));
+    const auto ClearLane = [&](const FVector& Mid, const FVector& Way)
+    {
+        const FVector Side(-Way.Y, Way.X, 0.);
+        for (double Off = -LaneHalf; Off <= LaneHalf; Off += 65.)
+        {
+            double LastZ = TNumericLimits<double>::Max();
+            for (double Ahead = 0.; Ahead <= 450.; Ahead += 50.)
+            {
+                FVector Ground;
+                const FVector Seed(Mid + Way * Ahead + Side * Off);
+                if (!LDCreationGround::GroundNear(*F.World, LastZ == TNumericLimits<double>::Max() ? Seed : FVector(Seed.X, Seed.Y, LastZ), Ground)
+                    || (LastZ != TNumericLimits<double>::Max() && FMath::Abs(Ground.Z - LastZ) > 35.)
+                    || F.World->OverlapAnyTestByObjectType(Ground + FVector(0, 0, 60.), FQuat::Identity,
+                        FCollisionObjectQueryParams(ECC_WorldStatic), Probe))
+                { return false; }
+                LastZ = Ground.Z;
+            }
+        }
+        return true;
+    };
+    FVector Lane = FVector::ZeroVector, Uphill = FVector::ZeroVector;
+    for (double X = Min.X + 400.; X <= Max.X - 400. && Lane.IsZero(); X += 200.)
+    {
+        for (double Y = Min.Y + 400.; Y <= Max.Y - 400. && Lane.IsZero(); Y += 200.)
+        {
+            FVector Mid, Far;
+            if (!Registry->ResolveWalkableGround(FVector2D(X, Y), Mid, nullptr, false)) { continue; }
+            for (const FVector& Way : {FVector(1, 0, 0), FVector(-1, 0, 0), FVector(0, 1, 0), FVector(0, -1, 0)})
+            {
+                if (LDCreationGround::GroundNear(*F.World, Mid + Way * 400. + FVector(0, 0, 100.), Far) && Far.Z - Mid.Z > 60.
+                    && ClearLane(Mid, Way))
+                { Lane = Mid; Uphill = Way; break; }
+            }
+        }
+    }
+    if (!TestFalse(TEXT("The Demo world has a clear walkable slope to kick up"), Lane.IsZero())) { return false; }
+    FAccess::ClearBags(*F.Driver);
+    if (!TestTrue(TEXT("A wall is raised across the slope: ") + Error,
+        FAccess::PlaceWall(*F.Driver, F.Body(Owner), Payload, Wall, Lane, FVector(-Uphill.Y, Uphill.X, 0.), 5000, Error)) || Bags.IsEmpty())
+    { return false; }
+    const FVector Raised = Bags[0].CentreCm;
+    if (!TestTrue(TEXT("The wall is kicked up the slope: ") + Error, FAccess::KickBag(*F.Driver, Bags[0], Raised - Uphill * 150., 5000, Error)))
+    { return false; }
+    for (int64 At = 5050; At <= 6000 && !Bags.IsEmpty(); At += 50)
+    {
+        F.Now(At);
+        if (!TestTrue(TEXT("The slide advances: ") + Error, FAccess::AdvanceLibrary(*F.Driver, At, Error) && F.Flush(Error))) { return false; }
+    }
+    if (!TestFalse(TEXT("The kicked wall still stands"), Bags.IsEmpty())) { return false; }
+    FVector Under;
+    const bool bUnder = LDCreationGround::GroundNear(*F.World, Bags[0].CentreCm, Under);
+    const FString Where = FString::Printf(TEXT(" (slid %.0f cm from %s to %s, ground %.0f)"), FVector::Dist2D(Bags[0].CentreCm, Raised),
+        *Raised.ToCompactString(), *Bags[0].CentreCm.ToCompactString(), Under.Z);
+    bGood &= TestTrue(TEXT("It slid its whole kick up the slope") + Where, FVector::Dist2D(Bags[0].CentreCm, Raised) > 350.);
+    bGood &= TestTrue(TEXT("and stands on the ground where it stopped, above where it was raised") + Where,
+        bUnder && FMath::Abs(Bags[0].CentreCm.Z - Under.Z) < 25. && Bags[0].CentreCm.Z > Raised.Z + 40.);
     return bGood;
 }
 

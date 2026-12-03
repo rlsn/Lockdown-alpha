@@ -365,19 +365,45 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         if (Step<=0) { continue; }
         const FVector Lift(0,0,ALDCombatBagBlocker::HeightCm*.5);
         FVector To=Bag.CentreCm+Bag.SlideDir*Step;
+        // A wall slides over the ground under it as it was raised on it, up and down a ramp (a drop or a step past what the
+        // slide climbs keeps its height, and a ledge in its way still stops it).
+        if (FVector Ground; Bag.HalfLengthCm>0 && LDCreationGround::GroundNear(*World,To,Ground)
+            && FMath::Abs(Ground.Z-Bag.CentreCm.Z)<=Step+Lift.Z*.5)
+        { To.Z=Ground.Z; }
         FHitResult Wall;
         FCollisionQueryParams Query(SCENE_QUERY_STAT(LDBagSlide),false);
         // Geometry it already touches (a wall's end in a fence) does not hold it: only what it runs into stops it.
         Query.bFindInitialOverlaps=false;
-        // The bag's body (a wall: its whole length, turned along it, kept thin and clear of sloping ground) sweeps against
-        // static geometry.
+        // The bag's body sweeps against static geometry, kept thin; a wall sweeps segment by segment, each from the ground under
+        // it to the ground under it a step on, so a slope along or across its line holds it only where it rises into a ledge.
         const double Skin=FMath::Max(Bag.BodyRadiusCm-5.,5.);
-        const FCollisionShape Shape=Bag.HalfLengthCm>0 ? FCollisionShape::MakeBox(FVector(Bag.HalfLengthCm+Skin,Skin,FMath::Min(Skin,10.)))
-            : FCollisionShape::MakeSphere(Skin);
-        const FQuat Turn=Bag.HalfLengthCm>0 ? FRotationMatrix::MakeFromX(Bag.Along).ToQuat() : FQuat::Identity;
-        if (World->SweepSingleByObjectType(Wall,Bag.CentreCm+Lift,To+Lift,Turn,FCollisionObjectQueryParams(ECC_WorldStatic),Shape,Query))
+        bool bBlocked=false;
+        if (Bag.HalfLengthCm>0)
         {
+            const int32 Count=LDCreationGround::SegmentsFor(Bag.HalfLengthCm);
+            TArray<FVector> From, Ahead;
+            LDCreationGround::LineFeet(*World,Bag.CentreCm,FVector2D(Bag.Along),Bag.HalfLengthCm,Count,From);
+            LDCreationGround::LineFeet(*World,To,FVector2D(Bag.Along),Bag.HalfLengthCm,Count,Ahead);
+            const FCollisionShape Piece=FCollisionShape::MakeBox(FVector(Bag.HalfLengthCm/Count,Skin,FMath::Min(Skin,10.)));
+            const FQuat Turn=FRotationMatrix::MakeFromX(Bag.Along).ToQuat();
+            float First=2.f;
+            for (int32 Index=0; Index<From.Num() && Index<Ahead.Num(); ++Index)
+            {
+                FHitResult Hit;
+                if (World->SweepSingleByObjectType(Hit,From[Index]+Lift,Ahead[Index]+Lift,Turn,FCollisionObjectQueryParams(ECC_WorldStatic),
+                    Piece,Query) && Hit.Time<First)
+                { First=Hit.Time; Wall=Hit; bBlocked=true; }
+            }
+            if (bBlocked) { To=FMath::Lerp(Bag.CentreCm,To,double(First)); }
+        }
+        else if (World->SweepSingleByObjectType(Wall,Bag.CentreCm+Lift,To+Lift,FQuat::Identity,FCollisionObjectQueryParams(ECC_WorldStatic),
+            FCollisionShape::MakeSphere(Skin),Query))
+        {
+            bBlocked=true;
             To=FVector(Wall.Location.X,Wall.Location.Y,Bag.CentreCm.Z);
+        }
+        if (bBlocked)
+        {
             const FVector Normal(Wall.ImpactNormal.X,Wall.ImpactNormal.Y,0.);
             // wall_bounce: a bouncy bag turns off the wall for the slide it has left.
             if (Bag.SlideBouncesLeft>0 && !Normal.IsNearlyZero())

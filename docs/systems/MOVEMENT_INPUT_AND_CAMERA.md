@@ -17,8 +17,10 @@
 - 方向、直线、扇形与地面落点技能取光标下的真实可行走地面（`AimPoint` → `ULDMapRegistry::TraceGround`，跳过墙、屋顶与植被），取不到时才与施法者脚底平面求交。
 - 放封条或墙的地面技能可拖动放线（`LineAimLengthCm`、`PinLineAnchor`）：普通施法左键按下定中点、松开发射，快速施法按键时定中点、松键发射；
   Q/W/E 各自记住自己的按下点，同时按住几个也互不覆盖。拖动不足 `LineDragDeadzoneCm` 时请求不带方向，墙与封条仍立在按下处。
-  线长取服务器视图 `FLDCombatEntryView::LineLengthCm`（已含叠加与范围缩放），HUD 沿将铺下的地面预览；带封条的方向技能从脚下沿瞄准方向预览（规则见[战斗与成长](COMBAT_AND_GROWTH.md#墙封条弹弹乐与踢球)）。
+  线长取服务器视图 `FLDCombatEntryView::WallLengthCm`/`TapeLengthCm`（已含叠加与范围缩放），HUD 沿将铺下的地面预览，按下点超出施法范围时预览与服务器一样收进范围；
+  方向技能的封条从脚下沿瞄准方向预览，墙横在飞行落点（规则见[战斗与成长](COMBAT_AND_GROWTH.md#墙封条弹弹乐与踢球)）。
 - 右键自己的墙下 `KickBag` 订单（`OwnBagUnderPointer` 按指针射线在墙半高处落进墙的平面范围拾取，不依赖代理碰撞）。墙滑走后按它的新位置重新走过去；
+  踢和普攻一样要看得见墙上最近点：被掩体挡住时贴墙再走一次，仍挡住则以 `PathBlocked` 结束。
   挥出的那一脚在出手前随订单一起可被 S 或新订单撤回，出手后订单完成。
 - 订单绑定 `(Generation, ContenderId, Life, Sequence)`；单位目标失视野超过宽限立即终止追击，不暴露隐藏坐标。
 - 坡道拐点（`LDPathSteering::ShouldAdvanceCorner`）：有高差或站在斜面时，必须水平与垂直误差都够小才推进下一拐点，防止坡顶切角卡在挡墙上；身体高于拐点时不限垂直误差。
@@ -30,8 +32,8 @@
 - 静态道具或身体堵路时可在碰撞与地面检查通过后短程绕行（`TryBlockerDetour`）；身体被原生移动压进另一个身体一点点是常态，
   所以检测与离开接触的第一段扫掠用比身体薄 `DetourContactSkinCm` 的胶囊，之后各段经过道具时须容下身体全宽；被两侧夹住时先后退再绕。站在导航网格外时沿检查通过的短路线回到同层网格。
 - 书包与墙不在导航网格里：每个转向步都检查去下一路点的直线（`RouteAroundCreations`，玩家、预测与野怪共用），撞上就在它前面插入绕过较近一端
-  （或沿一侧绕过两端）的拐点，拐点离阻挡体 `CreationClearanceCm`、落在可走地面上并通过静态几何扫掠。服务器读 `ALDCombatBagBlocker`，远端客户端读自己会碰撞的墙代理；
-  站在里面或路点就在它旁边时不绕。
+  （或沿一侧绕过两端）的拐点，拐点离阻挡体 `CreationClearanceCm`、落在可走地面上并通过静态几何扫掠，每段（含最后一个拐点到路点）都不穿过附近其他书包与墙。
+  服务器读 `ALDCombatBagBlocker`，远端客户端读自己会碰撞的墙代理；站在里面或路点就在它旁边时不绕。
 - 野怪（`ALDCampDirector::AdvanceMemberMotion`）沿路线行走时绕开前方的其他野怪（`AvoidVisibleBodies`，只读野怪自己），
   追击时目标点被别的身体占住、自己已贴到它们（`BlockedAtHeldGoal`）就停下，阻挡不变不重新规划；停滞时先试一次 `TryBlockerDetour` 再放弃；被推到道具、台阶等非地形支撑上时像玩家一样先找回地形（`FindTerrainExit`）再规划。
 - 地面行走到达半径为 `GoalAcceptanceCm`（12 cm），停在点击点上而不是差一个身位。

@@ -211,9 +211,11 @@ public:
     // the cursor's; ConfirmArmedCombat resolves the cursor aim and ends here. False when no entry was armed. AimCm is
     // the ground point a direction aim points at: a Shift confirmation queues it and the server re-aims from there.
     bool ConfirmArmedEntry(const FLDCombatTarget& Aim, const FVector* AimCm=nullptr);
-    // A skill laying a tape or a wall: the length of the line it lays as it would release now (FLDCombatEntryView::
-    // LineLengthCm), 0 for any other entry. bDragged: only a ground-point skill, whose line its press pins and drags.
-    double LineAimLengthCm(ELDCombatEntry Entry, bool bDragged=true) const;
+    // A ground-point skill laying a wall or a tape: the longer line it lays as it would release now, which its press pins and
+    // drags (FLDCombatEntryView::WallLengthCm/TapeLengthCm); 0 for any other entry.
+    double LineAimLengthCm(ELDCombatEntry Entry) const;
+    // Any held entry's wall and tape lengths (0 without one) and its target mode (Self for an empty or stale slot).
+    ELDDemoTargetMode ReadLineLengths(ELDCombatEntry Entry, double& OutWallCm, double& OutTapeCm) const;
     // While a dragged release is held: the ground point it is pinned to (its centre); the pointer sets its line.
     bool ReadLineAnchor(FVector& OutAnchor) const;
     // Shift held (either side): the world command being issued joins the server's shift queue instead of replacing

@@ -4234,8 +4234,15 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                 {
                     FVector Anchor;
                     const bool bPinned=PC->ReadLineAnchor(Anchor);
-                    const FVector Centre=bPinned?Anchor:FVector(End.X,End.Y,AimWorldPoint.Z);
-                    const FVector Drag(AimWorldPoint.X-Centre.X,AimWorldPoint.Y-Centre.Y,0.);
+                    // The release lands its pin within cast range as the server clamps it; the drag still runs from the pin.
+                    FVector Centre=FVector(End.X,End.Y,AimWorldPoint.Z);
+                    if(bPinned)
+                    {
+                        const FVector Reach=FVector(Anchor.X-AuthorityFeet.X,Anchor.Y-AuthorityFeet.Y,0.)
+                            .GetClampedToMaxSize(RangeCm>0.f?double(RangeCm):TNumericLimits<double>::Max());
+                        Centre=FVector(AuthorityFeet.X+Reach.X,AuthorityFeet.Y+Reach.Y,Anchor.Z);
+                    }
+                    const FVector Drag(AimWorldPoint.X-(bPinned?Anchor.X:Centre.X),AimWorldPoint.Y-(bPinned?Anchor.Y:Centre.Y),0.);
                     const FVector Throw=FVector(Centre.X-AuthorityFeet.X,Centre.Y-AuthorityFeet.Y,0.).GetSafeNormal2D();
                     const FVector Along=bPinned&&Drag.Size2D()>=40.?Drag.GetSafeNormal2D()
                         :(Throw.IsNearlyZero()?FVector(-Dir.Y,Dir.X,0.):FVector(-Throw.Y,Throw.X,0.));
@@ -4245,8 +4252,11 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             }
             else if(bArmedEntry&&Source&&ELDDemoTargetMode(Source->TargetMode)==ELDDemoTargetMode::DirectionProjectile)
             {
-                const double LineCm=PC->LineAimLengthCm(Armed,false);
-                if(LineCm>0.){GroundLine(AuthorityFeet+Dir*LineCm*.5,Dir,LineCm);}
+                // A flight's tape runs along its aim from the feet; its wall stands square to the aim where the flight lands.
+                double WallCm=0.,TapeCm=0.;
+                PC->ReadLineLengths(Armed,WallCm,TapeCm);
+                if(TapeCm>0.){GroundLine(AuthorityFeet+Dir*TapeCm*.5,Dir,TapeCm);}
+                if(WallCm>0.){GroundLine(FVector(End.X,End.Y,AuthorityFeet.Z),FVector(-Dir.Y,Dir.X,0.),WallCm);}
             }
         }
     }
