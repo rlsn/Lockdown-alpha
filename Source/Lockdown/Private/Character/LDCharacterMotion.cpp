@@ -302,7 +302,12 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
     const bool Adjustment=Capture.AdjustmentDepth>0 || ArtificialStepMove;
     const bool Timed=!Adjustment && ((Capture.SafeDepth>0 && (Capture.Walking || Capture.Falling)) || StepMove==2);
     if (!Timed && !Adjustment && Moved)
-    { Capture.Fail(TEXT("Native movement has no witnessed time-bearing or adjustment scope.")); return Result; }
+    {
+        Capture.Fail(*FString::Printf(TEXT("Native movement has no witnessed time-bearing or adjustment scope. body=%s from=%s to=%s mode=%d step=%d safe=%d adjust=%d walking=%d falling=%d step_move=%d root_motion=%d"),
+            *GetNameSafe(GetOwner()),*From.ToString(),*To.ToString(),int32(MovementMode.GetValue()),Capture.StepDepth,Capture.SafeDepth,
+            Capture.AdjustmentDepth,Capture.Walking?1:0,Capture.Falling?1:0,StepMove,HasAnimRootMotion()||CurrentRootMotion.HasActiveRootMotionSources()?1:0));
+        return Result;
+    }
     const double Begin=Capture.Cursor;
     if (Timed)
     {
@@ -350,6 +355,13 @@ void ULDCharacterMovementComponent::AdjustFloorHeight()
     if (!NativeCapture) { Super::AdjustFloorHeight(); return; }
     TGuardValue<int32> Scope(NativeCapture->AdjustmentDepth,NativeCapture->AdjustmentDepth+1);
     Super::AdjustFloorHeight();
+}
+
+void ULDCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
+{
+    if (!NativeCapture) { Super::UpdateBasedMovement(DeltaSeconds); return; }
+    TGuardValue<int32> Scope(NativeCapture->AdjustmentDepth,NativeCapture->AdjustmentDepth+1);
+    Super::UpdateBasedMovement(DeltaSeconds);
 }
 
 void ULDCharacterMovementComponent::MoveAlongFloor(const FVector& InVelocity, float DeltaSeconds, FStepDownResult* OutStepDownResult)

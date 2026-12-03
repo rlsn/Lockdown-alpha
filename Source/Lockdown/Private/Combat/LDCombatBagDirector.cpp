@@ -256,7 +256,8 @@ void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, 
         Bag.SlideLeftCm = Distance;
         Bag.SlidePushed.Reset();
         Bag.MovedAtMs = NowMs;
-        Bag.bSlideSettles = true;
+        // A link_line stake carries no blast payload (it never explodes either): it slides but settles nothing.
+        Bag.bSlideSettles = !Bag.bStake;
         Bag.SlideHomeCm = Hit.bKnockbackReturn ? Hit.KnockbackReturnCm : FVector::ZeroVector;
         UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_OWN_SLIDE t=%lld owner=%s via=%s cm=%.0f pull=%d"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity),
             *LDLog::Source(Hit.Source), Distance, Hit.bKnockbackPull ? 1 : 0);
