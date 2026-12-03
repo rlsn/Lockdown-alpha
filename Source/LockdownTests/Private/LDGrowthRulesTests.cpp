@@ -3093,4 +3093,67 @@ bool FLDGrowthDeliveryNonAttackTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// Each mid-match rest grants its two build-card offers under the world permit the timeline enters the rest with.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthRestOffersTest, "Lockdown.Rules.Growth.RestOffers",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDGrowthRestOffersTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!GrowthTestReadFixture(*this, Catalog)) { return false; }
+    const auto Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).CreateFXSystem(false);
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+    if (!TestNotNull(TEXT("Isolated rest world"), World)) { return false; }
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); GEngine->DestroyWorldContext(World); };
+    auto* Mode = World->SpawnActor<ALDGameMode>();
+    auto* GameState = World->SpawnActor<ALDGameState>();
+    auto* Driver = World->SpawnActor<ALDCombatDirector>();
+    auto* Growth = World->SpawnActor<ALDGrowthDirector>();
+    auto* Development = World->SpawnActor<ALDDevelopmentDirector>();
+    if (!Mode || !GameState || !Driver || !Growth || !Development) { AddError(TEXT("Fixture actors failed to spawn")); return false; }
+    Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
+    Mode->GameState = GameState;
+    World->CopyGameState(Mode, GameState);
+    Mode->MatchContext = {6, FGuid::NewGuid()};
+    Mode->MatchPhase = ELDMatchPhase::Development;
+    Mode->Combat = Driver;
+    Mode->Growth = Growth;
+    Mode->Development = Development;
+    Mode->DemoContent = Catalog;
+    Mode->AuthorityStep = {Mode->MatchContext, 1, 0, 0};
+    const FGuid A(0xB7, 0, 0, 0x10), B(0xB7, 0, 0, 0x20);
+    const TArray<FGuid> Roster = {A, B};
+    for (const FGuid& Id : Roster)
+    {
+        auto& Life = Mode->Lives.Add(Id);
+        Life.Kind = ELDVictimKind::Contender;
+        Life.Phase = ELDLifePhase::Unspawned;
+        Life.Life = 1;
+        Life.Revision = 2;
+    }
+    FString Error;
+    Growth->Match = Mode->MatchContext;
+    Growth->Roster = Roster;
+    Growth->Content = Catalog;
+    if (!TestTrue(TEXT("Growth opens for the roster"), Development->BeginMatch(Mode->MatchContext, Roster, Catalog, Error)))
+    { AddError(Error); return false; }
+    World->Tick(LEVELTICK_TimeOnly, .025f);
+    const FLDProgressionState Before = *Development->FindProgression(A);
+    const bool Ran = Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, 1) == ELDCommitReject::None
+        && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [](const auto&) { return true; }, Error)
+        && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::RespawnsAndWorld,
+            [&](const FLDGameplayWritePermit& Permit) { return Development->GrantRestOffers(Permit, Error); }, Error)
+        && Mode->FinishAuthorityStep(*Driver, Error);
+    if (!TestTrue(TEXT("The rest offers commit under the rest's world permit"), Ran)) { AddError(Error); return false; }
+    const FLDProgressionState& After = *Development->FindProgression(A);
+    TArray<ELDCardOfferSource> Sources(After.CardQueue);
+    if (After.CardOffer.IsSet()) { Sources.Add(After.CardOffer->Source); }
+    for (const FLDCardOfferState& Banked : After.BankedOffers) { Sources.Add(Banked.Source); }
+    TestTrue(TEXT("Each contender earns one rest and one mechanism offer"), After.CardOffersEarned == Before.CardOffersEarned + 2
+        && Sources.Contains(ELDCardOfferSource::Rest) && Sources.Contains(ELDCardOfferSource::RestMechanism)
+        && After.Revision > Before.Revision && Development->FindProgression(B)->CardOffersEarned == Before.CardOffersEarned + 2);
+    return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

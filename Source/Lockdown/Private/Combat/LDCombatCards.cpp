@@ -214,6 +214,23 @@ void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 Ar
     }
 }
 
+ELDCombatElement LDCombatSourceRules::ReleaseElement(const FLDDemoAbilityValues& Values)
+{
+    static constexpr TPair<ELDDemoEffectOp, ELDCombatElement> Order[] = {{ELDDemoEffectOp::Burn, ELDCombatElement::Fire},
+        {ELDDemoEffectOp::Wet, ELDCombatElement::Water}, {ELDDemoEffectOp::Electrify, ELDCombatElement::Shock},
+        {ELDDemoEffectOp::Chill, ELDCombatElement::Chill}, {ELDDemoEffectOp::Rot, ELDCombatElement::Rot}};
+    for (const TPair<ELDDemoEffectOp, ELDCombatElement>& Row : Order)
+    {
+        const bool bApplied = Values.Effects.ContainsByPredicate([&Row](const FLDDemoEffectDefinition& Effect)
+        {
+            return Effect.GetOp() == Row.Key
+                || (Effect.GetOp() == ELDDemoEffectOp::GroundMark && LDCombatElements::FromDemo(Effect.Element) == Row.Value);
+        });
+        if (bApplied) { return Row.Value; }
+    }
+    return ELDCombatElement::None;
+}
+
 void LDCombatSourceRules::ApplyHomeTurf(FLDCombatActiveTerms& Terms)
 {
     const FLDDemoEffectDefinition* Turf=Terms.Values.Effects.FindByPredicate(

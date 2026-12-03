@@ -1901,19 +1901,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         Body.RecentCasts.Emplace(Source.DefinitionId,Now);
         // card_martial_scholar: casting a skill consumes any pending scholar skill bonus.
         Body.ScholarSkillUntilMs=0;
-        // The release's element: the first element its compiled payload applies in the fixed element order (burn, wet, shock,
-        // chill, rot), else the element ground it marks. Element-card skills therefore feed card_ice_trail and spellblade_echo.
-        ELDCombatElement Elem=ELDCombatElement::None;
-        for (const ELDDemoEffectOp Op : {ELDDemoEffectOp::Burn,ELDDemoEffectOp::Wet,ELDDemoEffectOp::Electrify,ELDDemoEffectOp::Chill,ELDDemoEffectOp::Rot})
-        {
-            if (Elem!=ELDCombatElement::None || !LDCA::FindEffect(*ValuesDef,Op)) { continue; }
-            Elem=Op==ELDDemoEffectOp::Burn ? ELDCombatElement::Fire : Op==ELDDemoEffectOp::Wet ? ELDCombatElement::Water
-                : Op==ELDDemoEffectOp::Electrify ? ELDCombatElement::Shock : Op==ELDDemoEffectOp::Chill ? ELDCombatElement::Chill : ELDCombatElement::Rot;
-        }
-        if (Elem==ELDCombatElement::None)
-        {
-            if (const FLDDemoEffectDefinition* Mark=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::GroundMark)) { Elem=LDCombatElements::FromDemo(Mark->Element); }
-        }
+        // The release's element (ReleaseElement, independent of card order): element-card skills feed card_ice_trail and
+        // spellblade_echo.
+        const ELDCombatElement Elem=LDCombatSourceRules::ReleaseElement(*ValuesDef);
         // card_ice_trail: the dash trail follows the most recent element a skill of this body used.
         if (Elem!=ELDCombatElement::None) { Body.TrailElement=Elem; }
         // card_spellblade_echo: casting a learned skill arms Spellblade charges with this release's element.

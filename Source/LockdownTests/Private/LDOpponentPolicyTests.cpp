@@ -4351,6 +4351,39 @@ bool FLDDemoOpponentMovementMechanicsTest::RunTest(const FString& Parameters)
         && Back.Source == ELDOpponentSourceSlot::W && Back.Handle == FGuid(0xD0, 0, 0, 2));
     const FLDOpponentBodyIntent Stay = Blink(false);
     bGood &= TestFalse(TEXT("At full health the window is left open"), Stay.Kind == EBody::Activate && Stay.Source == ELDOpponentSourceSlot::W);
+
+    // A backward escape dash on a self delivery aims at the chaser, so the dash carries the caster away from him.
+    if (const FLDDemoAbilityDefinition* SelfW = CraftedHost(C, {ELDDemoTargetMode::Self}, 1))
+    {
+        const FLDDemoCardDefinition* Vanish = FittingBuildCard(C, *SelfW, [](const FLDDemoCardDefinition& Row)
+        {
+            if (!HasOp(Row, ELDDemoEffectOp::LockBreak)) { return false; }
+            for (const auto& Effect : Row.Effects) { if (Effect.GetOp() == ELDDemoEffectOp::Dash && Effect.bReverse) { return true; } }
+            return false;
+        });
+        if (Vanish)
+        {
+            auto Frame = Base;
+            Frame.Self.Actives = {Active(*PlainQ->Id, 0), Active(*SelfW->Id, 1)};
+            Frame.Self.Cards = {InstalledOn(1, Vanish->Id, SelfW->Id)};
+            FLDOpponentSource Cooling = ReadySource(ELDOpponentSourceSlot::Q, PlainQ->Id);
+            Cooling.bReady = false;
+            Frame.Self.Sources = {Cooling, ReadySource(ELDOpponentSourceSlot::W, SelfW->Id)};
+            Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 5;
+            Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, Near, 0)};
+            FLDOpponentPolicyState State;
+            const FLDOpponentBodyIntent Flee = LDOpponentPolicy::EngageUnit(Frame, C, State, Frame.Units[0]);
+            const FVector Toward = (Frame.Units[0].FootCm - Frame.Self.FootCm).GetSafeNormal2D();
+            bGood &= TestTrue(TEXT("A protecting body casts its backward escape dash aimed at the chaser"), Flee.Kind == EBody::Activate
+                && Flee.Source == ELDOpponentSourceSlot::W && FVector::DotProduct(Flee.Direction.GetSafeNormal2D(), Toward) > .99);
+            FLDCombatActionRequest Request;
+            FString Error;
+            bGood &= TestTrue(TEXT("The self request carries that heading"), LDOpponentRequests::BuildAction(Flee, 1, 1, 1, 0, Request, Error)
+                && FVector::DotProduct(FVector(Request.Target.Direction), Toward) > .99);
+        }
+        else { AddWarning(TEXT("No backward escape card fits a self delivery.")); }
+    }
+    else { AddWarning(TEXT("The catalog has no self delivery on W.")); }
     return bGood;
 }
 

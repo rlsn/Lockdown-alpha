@@ -141,6 +141,8 @@ bool BuildAction(const FLDOpponentBodyIntent& Intent, uint32 Generation, uint32 
     {
     case ELDDemoTargetMode::Self:
         Out.Target.Kind = ELDCombatTargetKind::Self;
+        // Like the player's press, a self cast may carry a heading: a dash card on it heads there (or straight away).
+        Out.Target.Direction = FVector(Intent.Direction.X, Intent.Direction.Y, 0).GetSafeNormal();
         break;
     case ELDDemoTargetMode::Unit:
         if (!Intent.Handle.IsValid() || Intent.Epoch == 0)

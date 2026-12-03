@@ -134,6 +134,8 @@ struct FSourceShape
     bool bSwap = false;
     bool bTether = false;
     bool bRetreat = false;
+    // A dash card turned backward (it dashes against the aim).
+    bool bDashAway = false;
 };
 
 void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& Out)
@@ -183,6 +185,7 @@ void ReadEffects(const TArray<FLDDemoEffectDefinition>& Effects, FSourceShape& O
         case ELDDemoEffectOp::Slow: Out.bSlow = true; break;
         case ELDDemoEffectOp::Dash:
             Out.bDash = true;
+            Out.bDashAway |= Effect.bReverse;
             Out.RangeCm = FMath::Max(Out.RangeCm, ToDouble(Effect.DistanceCm));
             break;
         default: break;
@@ -836,7 +839,16 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                 if (!bUse && Shape.bCrafted && (((Shape.bShield || Shape.bHeal) && Need.bProtect) || (Shape.bShield && IncomingBurst(C))
                     || bCounterNow || bEscapeNow || bRetreatNow || bSwapOut || (Shape.bDispelRoot && Need.bCleanseRoot)))
                 {
-                    if (Shape.Mode == ELDDemoTargetMode::Self) { bUse = true; }
+                    if (Shape.Mode == ELDDemoTargetMode::Self)
+                    {
+                        bUse = true;
+                        // A defensive self dash carries the caster away from the threat: a backward card aims at it.
+                        if (Shape.bDash && Need.Target)
+                        {
+                            const FVector Toward = (Need.Target->FootCm - C.Self.FootCm).GetSafeNormal2D();
+                            Body.Direction = Shape.bDashAway ? Toward : -Toward;
+                        }
+                    }
                     else if (bTargetInRange && Shape.Mode == ELDDemoTargetMode::Unit)
                     {
                         bUse = true;
