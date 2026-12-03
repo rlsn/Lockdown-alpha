@@ -258,6 +258,9 @@ namespace LDPathSteering
         const FVector Height(0., 0., Capsule->GetScaledCapsuleHalfHeight());
         const FCollisionShape Shape = FCollisionShape::MakeCapsule(float(FMath::Max(1., Radius - DetourContactSkinCm)),
             float(FMath::Max(1., Capsule->GetScaledCapsuleHalfHeight() - DetourContactSkinCm)));
+        // A leg may rise as steeply as the body walks (its walkable floor angle) or by a step.
+        const double WalkableZ = FMath::Max(double(Move->GetWalkableFloorZ()), .01);
+        const double MaxRise = FMath::Sqrt(FMath::Max(0., 1. - WalkableZ * WalkableZ)) / WalkableZ;
         for (const FRoute& Route : Routes)
         {
             TArray<FVector, TInlineAllocator<2>> Points;
@@ -281,14 +284,14 @@ namespace LDPathSteering
                 const FVector2D Flat = C + U * Local.X + N * Local.Y;
                 FVector Ground;
                 if (!LDCreationGround::GroundNear(*World, FVector(Flat, FMath::Lerp(Foot.Z, Goal.Z, .5)), Ground)
-                    || FMath::Abs(Ground.Z - Last.Z) > FMath::Max(Move->MaxStepHeight, FVector::Dist2D(Ground, Last) * .7)
+                    || FMath::Abs(Ground.Z - Last.Z) > FMath::Max(Move->MaxStepHeight, FVector::Dist2D(Ground, Last) * MaxRise)
                     || !LegClear(Last, Ground))
                 { bGood = false; break; }
                 Points.Add(Ground);
                 Last = Ground;
             }
             // The last corner must reach the waypoint too, or the other end of the creation is tried.
-            if (!bGood || FMath::Abs(Goal.Z - Last.Z) > FMath::Max(Move->MaxStepHeight, FVector::Dist2D(Goal, Last) * .7)
+            if (!bGood || FMath::Abs(Goal.Z - Last.Z) > FMath::Max(Move->MaxStepHeight, FVector::Dist2D(Goal, Last) * MaxRise)
                 || !LegClear(Last, Goal))
             { continue; }
             // From where the body stands, so the first corner is approached (not passed) along its own leg.

@@ -403,6 +403,8 @@ bool ALDCombatDirector::RelocateNewestGround(const FLDBodyCombatState& GroundOwn
         Placed->SlideLeftCm=0;
         Placed->bRelocated=true;
         ShapeBagBlocker(*Placed);
+        // It lands on its owner's dash end: the bodies it now covers walk out of it, as on placement.
+        GhostBodiesInBag(*Placed);
     }
     UE_LOG(LogLDCombat,Log,TEXT("LD_GROUND_RELOCATE t=%lld owner=%s what=%s to=%s"),NowMs,*LDLog::Id(GroundOwner.Victim.EntityId),What,
         *Foot.ToString());

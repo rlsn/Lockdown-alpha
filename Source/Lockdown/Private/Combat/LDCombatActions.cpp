@@ -547,14 +547,14 @@ FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& 
     // The combo advances from the last released basic; a windup cancelled before release never advances it.
     Action.ComboStep=LDMomentum::NextComboStep(Body->ComboStep,Body->ComboStartMs,Now,Parameters.Combo.ResetMs);
     // Auto-empower: a pending punch a fist skill paid for, else the basic host's own punch on a bar holding the threshold;
-    // an empowered punch lands as a third step.
-    if (Body->bEmpowerPunchPending && EmpowerTerms())
+    // an empowered punch lands as a third step. A kick lands no punch (ReleaseBasic), so it leaves both for the next swing.
+    if (!KickBag.IsValid() && Body->bEmpowerPunchPending && EmpowerTerms())
     {
         Body->bEmpowerPunchPending=false;
         Action.bEmpowered=Action.bEmpowerPrepaid=true;
         Action.EmpowerProcessor=ELDEmpowerProcessor::Fist;
     }
-    else
+    else if (!KickBag.IsValid())
     {
         Action.EmpowerProcessor=AdmitEmpower(*Body,*Record,ELDCombatEntry::Basic,&Target,Now);
         Action.bEmpowered=Action.EmpowerProcessor!=ELDEmpowerProcessor::None;
@@ -1294,8 +1294,19 @@ bool ALDCombatDirector::ReleaseBasic(ALDCharacter& Actor, FLDBodyCombatState& Bo
     if (Action.KickBag.IsValid())
     {
         FLDCombatBag* Bag=Bags.FindByPredicate([&Action](const FLDCombatBag& Each) { return Each.ObservedKey==Action.KickBag; });
+        // The release re-checks clear sight of the wall's nearest point, as a basic on a body or a prop does: the wall may
+        // have slid, or its kicker been pushed, behind cover during the windup.
+        FVector KickAt=FVector::ZeroVector;
+        bool bSight=false, bFault=false;
+        if (Bag && Bag->HpP2>0 && Bag->Payload.SourceEntity==Body.Victim.EntityId
+            && OwnBagNearest(Body.Victim.EntityId,Action.KickBag,FootOf(Actor),KickAt))
+        {
+            bSight=LDCA::ClearSight(*Mode,*GetWorld(),FootOf(Actor),KickAt,bFault);
+            if (bFault) { Error=TEXT("Kick release sight failed on an own wall."); return false; }
+        }
         if (IsActionBlocked(Body,ELDCombatControlAction::Basic)) { Outcome=ELDCombatReject::ControlBlocked; }
         else if (!Bag || Bag->HpP2<=0 || Bag->Payload.SourceEntity!=Body.Victim.EntityId) { Outcome=ELDCombatReject::TargetUnavailable; }
+        else if (!bSight) { Outcome=ELDCombatReject::Blocked; }
         else
         {
             if (!KickOwnBag(*Bag,FootOf(Actor),Mode->GetAuthorityNowMs(),Error)) { return false; }

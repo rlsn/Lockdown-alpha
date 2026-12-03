@@ -5744,7 +5744,8 @@ bool FLDCombatLibraryWallGroundTest::RunTest(const FString& Parameters)
     const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
     FLDCombatActiveTerms Terms;
     FString Error;
-    if (!InstallCards(*this, F, Owner, 6, {{TEXT("build_wall"), ELDCardTargetKind::Skill, FName(Host)}}) || !ActiveTerms(*this, F, Host, Terms)
+    if (!InstallCards(*this, F, Owner, 6, {{TEXT("build_wall"), ELDCardTargetKind::Skill, FName(Host)}, {TEXT("card_move_turf"), ELDCardTargetKind::Body}})
+        || !ActiveTerms(*this, F, Host, Terms)
         || !TestTrue(TEXT("The wall host compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Owner).AttributeProjection, Source, Terms, Error)))
     { return false; }
     const auto Release = [&](const FVector& Point, int64 NowMs)
@@ -5778,6 +5779,11 @@ bool FLDCombatLibraryWallGroundTest::RunTest(const FString& Parameters)
     F.Place(Owner, 0, -500);
     if (!TestTrue(TEXT("The bags advance: ") + Error, FAccess::AdvanceBags(*F.Driver, 2100, Error))) { return false; }
     bGood &= TestFalse(TEXT("and is held by it again once it stands clear"), Capsule->GetMoveIgnoreActors().Contains(OnCaster));
+    // Moved onto its caster's dash end (card_move_turf), the wall lets that body walk out too.
+    F.Now(2200);
+    if (!CompleteDash(*this, F, Owner)) { return false; }
+    bGood &= TestTrue(TEXT("The newest wall moves to the dash end"), FVector::Dist2D(Bags.Last().CentreCm, F.Foot(Owner)) < 1.);
+    bGood &= TestTrue(TEXT("and its caster under it walks out through it"), Capsule->GetMoveIgnoreActors().Contains(OnCaster));
 
     // A walk that runs into a wall goes round its nearer end, every leg clear of it.
     FAccess::ClearBags(*F.Driver);
