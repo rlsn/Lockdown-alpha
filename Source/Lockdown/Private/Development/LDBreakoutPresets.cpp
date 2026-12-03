@@ -51,11 +51,11 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
             {TEXT("build_blaze"), ET::Skill, 2}, {TEXT("card_fuel_the_fire"), ET::Skill, 2}, {TEXT("card_spellblade_echo"), ET::Body}},
         TEXT("stat_brains"), 26});
     Out.Last().Allocation = {{TEXT("stat_physique"), 13}, {TEXT("stat_thick_skin"), 6}, {TEXT("stat_agility"), 3}};
-    // 陷阱师 L16: Q ground 地雷, 送你个礼物 and 拆开还有; W self 电风扇 and 引力; E directional 钩索 and 人肉保龄球; passives 挪地盘 and 皮糙肉厚.
+    // 陷阱师 L16: Q ground 地雷, 送你个礼物 and 拆开还有; W self 引力; E directional 钩索 and 人肉保龄球; passives 挪地盘 and 皮糙肉厚.
     Out.Add({TEXT("breakout_trapper"), TEXT("陷阱师"),
         {{TEXT("craft_q_ground")}, {TEXT("craft_w_self")}, {TEXT("craft_e_directional")}},
         {{TEXT("build_mine"), ET::Skill, 0}, {TEXT("build_gift"), ET::Skill, 0}, {TEXT("build_unpack"), ET::Skill, 0},
-            {TEXT("build_desk_fan"), ET::Skill, 1}, {TEXT("build_gravity"), ET::Skill, 1}, {TEXT("build_hook"), ET::Skill, 2},
+            {TEXT("build_gravity"), ET::Skill, 1}, {TEXT("build_hook"), ET::Skill, 2},
             {TEXT("build_bowling"), ET::Skill, 2}, {TEXT("card_move_turf"), ET::Body}, {TEXT("card_thick_hide"), ET::Body}},
         TEXT("stat_brains"), 26});
     Out.Last().Allocation = {{TEXT("stat_physique"), 13}, {TEXT("stat_thick_skin"), 6}, {TEXT("stat_agility"), 3}};

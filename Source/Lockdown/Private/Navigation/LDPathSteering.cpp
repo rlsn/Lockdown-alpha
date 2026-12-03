@@ -224,27 +224,35 @@ namespace LDPathSteering
         {
             TArray<FVector, TInlineAllocator<2>> Points;
             FVector Last = Foot;
+            // A leg is good when the thinned body sweeps through it and the floor holds under it all the way.
+            const auto LegClear = [&](const FVector& From, const FVector& To)
+            {
+                FHitResult Blocked;
+                if (LDNativeGround::Sweep(*World, Blocked, From + Height, To + Height, Shape, Query)) { return false; }
+                const int32 Steps = FMath::Clamp(FMath::CeilToInt(FVector::Dist2D(From, To) / Radius), 1, 8);
+                for (int32 Step = 1; Step <= Steps && Registry; ++Step)
+                {
+                    FHitResult Support;
+                    if (!TraceLocalFloor(*Registry, FMath::Lerp(From, To, double(Step) / Steps), Move->MaxStepHeight * 2., Support)) { return false; }
+                }
+                return true;
+            };
             bool bGood = true;
             for (const FVector2D& Local : Route.Corners)
             {
                 const FVector2D Flat = C + U * Local.X + N * Local.Y;
                 FVector Ground;
                 if (!LDCreationGround::GroundNear(*World, FVector(Flat, FMath::Lerp(Foot.Z, Goal.Z, .5)), Ground)
-                    || FMath::Abs(Ground.Z - Last.Z) > FMath::Max(Move->MaxStepHeight, FVector::Dist2D(Ground, Last) * .7))
+                    || FMath::Abs(Ground.Z - Last.Z) > FMath::Max(Move->MaxStepHeight, FVector::Dist2D(Ground, Last) * .7)
+                    || !LegClear(Last, Ground))
                 { bGood = false; break; }
-                FHitResult Blocked;
-                if (LDNativeGround::Sweep(*World, Blocked, Last + Height, Ground + Height, Shape, Query)) { bGood = false; break; }
-                const int32 Steps = FMath::Clamp(FMath::CeilToInt(FVector::Dist2D(Last, Ground) / Radius), 1, 8);
-                for (int32 Step = 1; Step <= Steps && bGood && Registry; ++Step)
-                {
-                    FHitResult Support;
-                    bGood = TraceLocalFloor(*Registry, FMath::Lerp(Last, Ground, double(Step) / Steps), Move->MaxStepHeight * 2., Support);
-                }
-                if (!bGood) { break; }
                 Points.Add(Ground);
                 Last = Ground;
             }
-            if (!bGood) { continue; }
+            // The last corner must reach the waypoint too, or the other end of the creation is tried.
+            if (!bGood || FMath::Abs(Goal.Z - Last.Z) > FMath::Max(Move->MaxStepHeight, FVector::Dist2D(Goal, Last) * .7)
+                || !LegClear(Last, Goal))
+            { continue; }
             // From where the body stands, so the first corner is approached (not passed) along its own leg.
             Points.Insert(Foot, 0);
             Path.Insert(Points.GetData(), Points.Num(), Index);

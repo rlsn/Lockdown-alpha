@@ -2246,19 +2246,11 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     auto* Movement=Cast<ULDCharacterMovementComponent>(Target.GetCharacterMovement());
     const FLDBodyCombatState* Holder=FindBody(Hit.SourceBody);
     if (!Movement || !Holder || Holder->bPendingDeath || Hit.KnockbackSource.Kind==ELDCombatSourceKind::None) { return true; }
-    // Y08 answers every knockback its holder causes (and card_runaway_train watches wall impacts too).
-    TArray<FLDPassiveEffectRef> Impacts, Trains;
-    if (!CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::KnockbackImpact,Impacts,Error)
-        || !CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::RunawayTrain,Trains,Error))
-    { return false; }
-    // Rule 1: a projectile_flight_amp or projectile_return on the pushing skill watches the flight of the body too.
-    TArray<FLDPassiveEffectRef> Flights;
-    if (!HostedOn(Holder->AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Hit.KnockbackSource,Flights,Error)) { return false; }
-    // A bouncy wall standing anywhere turns any push that runs into it (AnswerPushBlock), so the push is watched.
-    const bool bLibrary=Hit.KnockbackBodyStunMs>0 || Hit.KnockbackTransferBp>0 || Hit.KnockbackRebounds>0 || Hit.bKnockbackReturn
-        || Hit.KnockbackPierce>0 || !Flights.IsEmpty()
-        || Bags.ContainsByPredicate([](const FLDCombatBag& Bag) { return Bag.bBouncy && Bag.HpP2>0; });
-    if (Impacts.IsEmpty() && Trains.IsEmpty() && Hit.KnockbackWallStunMs<=0 && Hit.KnockbackImpactP2<=0 && !bLibrary) { return true; }
+    // Y08 answers every knockback its holder causes.
+    TArray<FLDPassiveEffectRef> Impacts;
+    if (!CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::KnockbackImpact,Impacts,Error)) { return false; }
+    // Every push is watched: card_runaway_train, a branch wall stun, the library push answers and a bouncy wall (including one raised
+    // while the body is already flying) all read its first real block; a block with nothing to answer ends the watch and changes nothing.
     FLDCombatKnockbackImpact& Impact=Body.PendingImpact.Emplace();
     Impact.WallStunMs=Hit.KnockbackWallStunMs;
     Impact.ImpactP2=Hit.KnockbackImpactP2;
@@ -2271,11 +2263,11 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     Impact.PushSource=Hit.KnockbackSource;
     Impact.HolderADP2=Holder->AttributeProjection.Final.ADP2;
     Impact.HolderAPP2=Holder->AttributeProjection.Final.APP2;
-    Impact.bLibrary=bLibrary;
+    Impact.bLibrary=true;
     Impact.StartMs=NowMs;
     Impact.PushCm=Hit.KnockbackCm;
     Impact.PriorFlownCm=Hit.KnockbackFlownCm;
-    if (bLibrary) { Impact.Push=MakeShared<const FLDCombatHit>(Hit); }
+    Impact.Push=MakeShared<const FLDCombatHit>(Hit);
     if (!LDMatchLifecycle::AddDurationMs(NowMs,Hit.KnockbackMs,Impact.EndMs,Error)) { return false; }
     Movement->WatchKnockbackBlock();
     return true;
