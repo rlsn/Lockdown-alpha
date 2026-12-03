@@ -53,6 +53,10 @@ public:
     bool BuyShopSlot(int32 Index);
     bool BuyShopSkillPoint();
     bool RefreshShopShelf();
+    // Spec §3.13 undo: reverts the last shelf purchase or card sale the view offers (FLDProgressionView::UndoKind).
+    bool UndoLast();
+    // The undo the HUD button offers now: the step's kind (None: no button) and its label.
+    ELDBuildCommandKind UndoOffered(FString& OutLabel) const;
     virtual bool IsPanelOpen() const override {return bOpen;}
     // The 构筑 panel (the open build ring) is open.
     bool IsTrayOpen() const {return bOpen;}

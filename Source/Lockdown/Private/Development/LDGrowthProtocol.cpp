@@ -117,6 +117,7 @@ bool LDGrowthWire::IsKnownBuildKind(ELDBuildCommandKind Kind)
     case ELDBuildCommandKind::SellCard:
     case ELDBuildCommandKind::TradeCards:
     case ELDBuildCommandKind::SetNonAttack:
+    case ELDBuildCommandKind::Undo:
         return true;
     case ELDBuildCommandKind::None:
         break;
@@ -237,6 +238,7 @@ const TCHAR* LDGrowthWire::ReasonName(ELDGrowthReason Reason)
     case ELDGrowthReason::ShopStale: return TEXT("ShopStale");
     case ELDGrowthReason::BuildCardLimit: return TEXT("BuildCardLimit");
     case ELDGrowthReason::NoShop: return TEXT("NoShop");
+    case ELDGrowthReason::NothingToUndo: return TEXT("NothingToUndo");
     case ELDGrowthReason::SlotLocked: return TEXT("SlotLocked");
     case ELDGrowthReason::SkillWindingUp: return TEXT("SkillWindingUp");
     case ELDGrowthReason::CommandRetired: return TEXT("CommandRetired");

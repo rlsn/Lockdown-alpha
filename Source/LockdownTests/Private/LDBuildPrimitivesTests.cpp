@@ -3624,7 +3624,18 @@ bool FLDMilestoneLayersTest::RunTest(const FString& Parameters)
     // Only damage takes them off, and nothing grows them back.
     Body.AttributeProjection.Final.ResistP2 = 0;
     F.Now(1000 + 3600000);
-    if (!TestTrue(TEXT("The hit lands: ") + Error, F.Apply(FFixture::Hit(Hitter, Holder, CapP2 + 20000), Error))) { return false; }
+    if (!F.Apply(FFixture::Hit(Hitter, Holder, 100), Error)) { AddError(Error); return false; }
+    bGood &= TestEqual(TEXT("Absorption without a broken layer has no break cue"), Body.Cues.LastHitFlags,
+        uint8(LDObservation::ShieldAbsorbed));
+    if (!F.Apply(FFixture::Hit(Hitter, Holder, CapP2 * 3 / 4), Error)) { AddError(Error); return false; }
+    bGood &= TestTrue(TEXT("An absorbed hit breaking one of two layers leaves the holder's HP intact"),
+        Body.ShieldLayers.Num() == 1 && Body.Resources.ShieldP2 > 0 && Body.Resources.HpP2 == 200000);
+    FLDObservedPublicFacts Observed;
+    bGood &= TestTrue(TEXT("The owner and observers see the layer break while the shield bar is still positive"),
+        F.Driver->AppendObservedAction(F.Actor(Holder), 1000 + 3600000, Observed, Error)
+        && Body.Cues.LastHitFlags == (LDObservation::ShieldAbsorbed | LDObservation::ShieldBroken)
+        && Observed.HitFlags == Body.Cues.LastHitFlags);
+    if (!TestTrue(TEXT("The hit lands: ") + Error, F.Apply(FFixture::Hit(Hitter, Holder, Body.Resources.ShieldP2 + 20000), Error))) { return false; }
     bGood &= TestTrue(TEXT("A hit breaks them"), Body.Resources.ShieldP2 == 0 && Body.ShieldLayers.IsEmpty()
         && Body.Resources.HpP2 == 200000 - 20000);
     FAccess::ExpireShields(Body, 1000 + 7200000);

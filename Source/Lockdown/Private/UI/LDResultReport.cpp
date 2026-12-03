@@ -253,9 +253,16 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             const float Y0=460.f+Step*15.f;
             LDBroadcastPaint::Block(P,Layer+3,Box(72.f,Y0,542.f,Y0+15.f),LDBroadcast::Raised.CopyWithNewOpacity(float(Step+1)/12.f));
         }
-        const int32 GuardRank=RankOf([](const FSeat& Seat){return Seat.GuardSeconds;},Self);
+        // The standing is the match's own order: delivered emblems decide, the guard time only separates equal scores; the
+        // authoritative winner is always first (a timeout tie goes to whoever reached the score first).
         const bool bChampion=Own->bWinner;
-        const FString Standing=bChampion?FString(TEXT("冠军")):Own->GuardSeconds>0.?FString::Printf(TEXT("守旗第 %d"),GuardRank):FString(TEXT("没守到旗"));
+        int32 Place=1;
+        for(const FSeat& Other:Seats)
+        {
+            if(bChampion||&Other==Own){continue;}
+            if(Other.bWinner||Other.TurfScore>Own->TurfScore||(Other.TurfScore==Own->TurfScore&&Other.GuardSeconds>Own->GuardSeconds)){++Place;}
+        }
+        const FString Standing=bChampion?FString(TEXT("冠军")):FString::Printf(TEXT("第 %d 名"),Place);
         Text(Layer+4,Standing,Label(bChampion?88.f:72.f),At(96.f,560.f),bChampion?LDBroadcast::Gold:LDBroadcast::White);
         // The own name in the seat ink, shrunk to fit the card.
         {
@@ -265,7 +272,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         }
         // The three figures and their ranks among every seat.
         const struct{const TCHAR* Name;FString Value;int32 Rank;} Figures[3]={
-            {TEXT("守旗秒数"),FString::Printf(TEXT("%.1f"),Own->GuardSeconds),Own->GuardSeconds>0.?GuardRank:0},
+            {TEXT("交付徽章"),FString::FromInt(Own->TurfScore),Own->TurfScore>0?Place:0},
             {TEXT("对选手伤害"),Own->bCombat?Whole(Own->Damage):FString(TEXT("—")),Own->Damage>0.?RankOf([](const FSeat& Seat){return Seat.Damage;},Self):0},
             {TEXT("击杀/阵亡/助攻"),FString::Printf(TEXT("%lld/%lld/%lld"),Own->Kills,Own->Deaths,Own->Assists),
                 Own->Kills+Own->Assists>0?RankOf([](const FSeat& Seat){return double(Seat.Kills+Seat.Assists);},Self):0}};
@@ -294,7 +301,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     // ---- middle: four rankings, every seat (lighter than the own card) ---------------------------------------------------
     {
         const struct{const TCHAR* Name;TFunction<double(const FSeat&)> Value;bool bTenths;} Charts[4]={
-            {TEXT("守旗秒数"),[](const FSeat& Seat){return Seat.GuardSeconds;},true},
+            {TEXT("交付徽章"),[](const FSeat& Seat){return double(Seat.TurfScore);},false},
             {TEXT("对选手伤害"),[](const FSeat& Seat){return Seat.Damage;},false},
             {TEXT("承伤"),[](const FSeat& Seat){return Seat.Taken;},false},
             {TEXT("击杀 + 助攻"),[](const FSeat& Seat){return double(Seat.Kills+Seat.Assists);},false}};

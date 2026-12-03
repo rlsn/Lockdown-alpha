@@ -27,8 +27,10 @@ namespace LDWorldLabels
             FString Glyph;       // the name's first character
             bool bPositive=true; // the rim: green helps its bearer, red hurts
             uint8 Stacks=1;
-            // A contender's held milestone top tier (its stat's picture on a gold rim), shown after the statuses.
+            // A contender's held milestone top tier (its stat's vector glyph, LDRingPaint::StatGlyph, on a gold rim), shown
+            // after the statuses; StatId names the stat.
             bool bMilestone=false;
+            FName StatId;
         };
         FString Name;          // empty when the public roster does not list the contender: never invented
         FString Status;        // public statuses as on the target card, without its prefix; empty when there are none

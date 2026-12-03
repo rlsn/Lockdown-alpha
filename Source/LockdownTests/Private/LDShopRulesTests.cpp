@@ -147,6 +147,37 @@ bool FLDGrowthShopBuyTest::RunTest(const FString& Parameters)
         && Unspent(Content, Out, OutProgression) == Points - ExpectedCardPrice && Out.ShopSpentPoints == ExpectedCardPrice
         && OutProgression.Shop.Slots[CardSlot].bSold && OutProgression.Shop.Revision == Rich.Shop.Revision + 1 && Outcome.PointsPaid == ExpectedCardPrice);
     {
+        // Spec §3.13 undo: the purchase the commit recorded reverts once, in the same life and stock, in the shop's own window.
+        FLDGrowthBuild Recorded = Out;
+        Recorded.Undo.Kind = ELDBuildCommandKind::ShopBuy;
+        Recorded.Undo.Life = 1;
+        Recorded.Undo.ShopStocks = OutProgression.Shop.Stocks;
+        Recorded.Undo.Points = Outcome.PointsPaid;
+        Recorded.Undo.BoughtSerial = Outcome.CardSerial;
+        Recorded.Undo.ShopSlot = CardSlot;
+        Recorded.Undo.ShopRevision = OutProgression.Shop.Revision;
+        FLDGrowthBuild Reverted;
+        FLDProgressionState RevertedProgression;
+        bGood &= Reason(*this, TEXT("Undoing the purchase"), LDProgression::ApplyUndo(Content, Recorded, OutProgression, 1, Rest, Reverted,
+            RevertedProgression), ELDGrowthReason::None);
+        bGood &= TestTrue(TEXT("The card leaves, its price returns and its slot is for sale again"), Reverted.Cards.IsEmpty()
+            && Reverted.ShopSpentPoints == 0 && Unspent(Content, Reverted, RevertedProgression) == Points
+            && !RevertedProgression.Shop.Slots[CardSlot].bSold && RevertedProgression.Shop.Revision == OutProgression.Shop.Revision + 1
+            && Reverted.Undo.Kind == ELDBuildCommandKind::None);
+        FLDGrowthBuild Again;
+        FLDProgressionState AgainProgression;
+        bGood &= Reason(*this, TEXT("One step only"), LDProgression::ApplyUndo(Content, Reverted, RevertedProgression, 1, Rest, Again,
+            AgainProgression), ELDGrowthReason::NothingToUndo);
+        bGood &= Reason(*this, TEXT("Not in another life"), LDProgression::ApplyUndo(Content, Recorded, OutProgression, 2, Rest, Again,
+            AgainProgression), ELDGrowthReason::NothingToUndo);
+        bGood &= Reason(*this, TEXT("Not once the rest's shop window closed"), LDProgression::ApplyUndo(Content, Recorded, OutProgression, 1,
+            Context(EStage::Live), Again, AgainProgression), ELDGrowthReason::NotRestWindow);
+        FLDProgressionState Restocked = OutProgression;
+        ++Restocked.Shop.Stocks;
+        bGood &= Reason(*this, TEXT("Not after a restock"), LDProgression::ApplyUndo(Content, Recorded, Restocked, 1, Rest, Again,
+            AgainProgression), ELDGrowthReason::NothingToUndo);
+    }
+    {
         // Spec §3.13: a respec never returns what the shop took.
         FLDGrowthBuild Allocated = Out, Respecced;
         Allocated.StatPoints[0] = 5;

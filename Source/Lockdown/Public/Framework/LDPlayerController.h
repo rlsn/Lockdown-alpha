@@ -186,6 +186,8 @@ public:
     // HUD flashes that slot once per cancel.
     uint32 GetArmedCancelSerial() const { return ArmedCancelSerial; }
     ELDCombatEntry GetArmedCancelEntry() const { return ArmedCancelEntry; }
+    // Counts quick casts dropped because no target stood near the pointer (the cancelled entry is GetArmedCancelEntry).
+    uint32 GetNoTargetSerial() const { return NoTargetSerial; }
     // #97 local slot order (dragging a HUD slot onto another swaps them): SkillAtKey[i] is the combat entry the i-th skill
     // key (Skill1, Skill2, SkillE) and HUD skill slot fire and show. Local presentation and key routing only, like a key
     // binding: the server still sees entries Q/W/E. Each match starts in the default order.
@@ -338,6 +340,7 @@ private:
     ELDCombatEntry ArmedEntry=ELDCombatEntry::None;
     ELDCombatEntry ArmedCancelEntry=ELDCombatEntry::None;
     uint32 ArmedCancelSerial=0;
+    uint32 NoTargetSerial=0;
     bool bAttackMoveArmed=false;
     struct FQuickCastSlotHold
     {
