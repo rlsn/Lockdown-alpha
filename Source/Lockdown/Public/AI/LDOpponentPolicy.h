@@ -76,6 +76,9 @@ struct FLDOpponentSource
     int32 RangeCm = 0;
     // The momentum its release would take now, as the own combat view reports it (a crafted skill's build cards included).
     int64 MomentumCostP2 = 0;
+    // blink_back: the skill cools down, yet the own view keeps its key pressable because its release's window is open; a
+    // press dashes back to what that release left.
+    bool bBlinkBack = false;
 };
 
 // A Q/W/E skill as the own build makes it (LDOpponentPolicy::EffectiveActive): the delivery blank's target, windup, element and

@@ -4247,7 +4247,8 @@ bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
 
 // The movement mechanics a crafted skill carries: a tether keeps a rival beyond attack reach, a dash back answers a rival closing
 // in on a protecting body, and a swap leaves the rival in an enemy ground or takes him into the caster's own. Q holds a plain
-// damaging skill of the same delivery, so each case shows the mechanic skill chosen over it.
+// damaging skill of the same delivery, so each case shows the mechanic skill chosen over it. A cooling skill whose blink-back
+// window is open is pressed again to dash back.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentMovementMechanicsTest, "Lockdown.Rules.DemoOpponentPolicy.MovementMechanics",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -4328,6 +4329,28 @@ bool FLDDemoOpponentMovementMechanicsTest::RunTest(const FString& Parameters)
         }
     }
     else { AddWarning(TEXT("No swap card fits a targeted delivery.")); }
+
+    // blink_back: W cools down with its window open; a protecting body presses it again when a rival closes in.
+    const auto Blink = [&](bool bLow)
+    {
+        auto Frame = Base;
+        Frame.Self.Actives = {Active(*PlainQ->Id, 0), Active(*MechanicW->Id, 1)};
+        FLDOpponentSource Open = ReadySource(ELDOpponentSourceSlot::W, MechanicW->Id);
+        Open.bReady = false;
+        Open.bBlinkBack = true;
+        FLDOpponentSource Cooling = ReadySource(ELDOpponentSourceSlot::Q, PlainQ->Id);
+        Cooling.bReady = false;
+        Frame.Self.Sources = {Cooling, Open};
+        if (bLow) { Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 5; }
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, Near, 0)};
+        FLDOpponentPolicyState State;
+        return LDOpponentPolicy::EngageUnit(Frame, C, State, Frame.Units[0]);
+    };
+    const FLDOpponentBodyIntent Back = Blink(true);
+    bGood &= TestTrue(TEXT("A protecting body presses the open blink-back window at the rival"), Back.Kind == EBody::Activate
+        && Back.Source == ELDOpponentSourceSlot::W && Back.Handle == FGuid(0xD0, 0, 0, 2));
+    const FLDOpponentBodyIntent Stay = Blink(false);
+    bGood &= TestFalse(TEXT("At full health the window is left open"), Stay.Kind == EBody::Activate && Stay.Source == ELDOpponentSourceSlot::W);
     return bGood;
 }
 

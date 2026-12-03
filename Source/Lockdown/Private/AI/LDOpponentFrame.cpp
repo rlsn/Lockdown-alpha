@@ -382,9 +382,12 @@ bool ReadOwnCombat(const FLDCombatOwnerView& Combat, int64 NowMs, FLDOpponentSel
         Source.Slot = Slot;
         Source.DefinitionId = CanonicalId(Entry.DefinitionId);
         // Ready while a charge is (a single-charge skill: at its track end).
-        Source.bReady = Entry.Unavailable == ELDCombatReject::None
-            && LDCombatSourceRules::ChargesReady(Entry.ReadyAtMs, NowMs, Entry.Charges, Entry.CooldownMs) > 0
-            && !(Entry.SourceKind == ELDCombatSourceKind::Learned && SilencedUntilMs > NowMs);
+        const bool bCharged = LDCombatSourceRules::ChargesReady(Entry.ReadyAtMs, NowMs, Entry.Charges, Entry.CooldownMs) > 0;
+        const bool bSilenced = Entry.SourceKind == ELDCombatSourceKind::Learned && SilencedUntilMs > NowMs;
+        Source.bReady = Entry.Unavailable == ELDCombatReject::None && bCharged && !bSilenced;
+        // The view keeps a cooling learned skill pressable only inside its blink_back window.
+        Source.bBlinkBack = Entry.SourceKind == ELDCombatSourceKind::Learned && Entry.Unavailable == ELDCombatReject::None
+            && !bCharged && !bSilenced;
         Source.RangeCm = Entry.RangeCm;
         Source.MomentumCostP2 = Entry.MomentumCostP2;
         Out.Sources.Add(MoveTemp(Source));

@@ -766,6 +766,34 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
         Ordered.Remove(Host.GetValue());
         Ordered.Insert(Host.GetValue(), 0);
     }
+    // blink_back: a protecting body with a rival contender within attack reach presses an open window's key again and dashes
+    // back to what that release left. The press is aimed like the cast (the authority turns it into the blink).
+    if (Need.bProtect && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender
+        && C.Distance(Need.Target->FootCm) <= C.AttackRangeCm)
+    {
+        for (const ELDOpponentSourceSlot Slot : Fixed)
+        {
+            const auto* Source = C.Self.Sources.FindByPredicate([Slot](const FLDOpponentSource& S) { return S.Slot == Slot; });
+            FSourceShape Shape;
+            if (!Source || !Source->bBlinkBack || !ResolveSource(*Source, C.Self, C.Catalog, Shape)) { continue; }
+            FLDOpponentBodyIntent Body;
+            Body.Kind = EBody::Activate;
+            Body.Source = Slot;
+            Body.TargetMode = Shape.Mode;
+            Body.Key.Category = ELDOpponentFailure::Activation;
+            Body.Key.Slot = uint8(Slot);
+            Body.Key.Target = Need.Target->Handle;
+            const FVector Toward = (Need.Target->FootCm - C.Self.FootCm).GetSafeNormal2D();
+            if (Shape.Mode == ELDDemoTargetMode::Unit) { Body.Handle = Need.Target->Handle; Body.Epoch = Need.Target->Epoch; }
+            else if (Shape.Mode == ELDDemoTargetMode::GroundPoint) { Body.Point = Need.Target->FootCm; }
+            else if (Shape.Mode != ELDDemoTargetMode::Self)
+            {
+                if (Toward.IsNearlyZero()) { continue; }
+                Body.Direction = Toward;
+            }
+            if (C.CanAttempt(Body.Key)) { return Body; }
+        }
+    }
     for (int32 Tier = 0; Tier < 5; ++Tier)
     {
         for (const ELDOpponentSourceSlot Slot : (Tier == 3 ? TConstArrayView<ELDOpponentSourceSlot>(Ordered) : TConstArrayView<ELDOpponentSourceSlot>(Fixed)))
