@@ -1220,7 +1220,7 @@ void ALDObservedProjectileProxy::LayLine()
             { Shape->AddInstance(FTransform(FRotator::ZeroRotator,Local+FVector(0,0,Strap),FVector(Part/100.,(Thick+3.)/100.,.04))); }
         }
         TArray<FVector> Slots;
-        LDCreationGround::LineFeet(*World,Foot,Along,Half,FMath::Clamp(FMath::RoundToInt32(ShownLength/160.),1,5),Slots);
+        LDCreationGround::LineFeet(*World,Foot,Along,Half,FMath::Clamp(FMath::RoundToInt32(ShownLength/100.),1,8),Slots);
         LayElements(Slots,Height-10.,ShownRadius+8.f);
     }
     else
@@ -1248,7 +1248,7 @@ void ALDObservedProjectileProxy::LayLine()
         Chalk->SetRelativeScale3D(bTapeProp ? FVector(Span.Size()/100.,1.,1.) : FVector(Span.Size()/100.,.03,.12));
         Chalk->SetRelativeRotation(FRotator(TapePitch,0,0));
         TArray<FVector> Slots;
-        const int32 Count=FMath::Clamp(FMath::RoundToInt32(ShownLength/200.),1,4);
+        const int32 Count=FMath::Clamp(FMath::RoundToInt32(ShownLength/150.),1,5);
         for (int32 Index=0; Index<Count; ++Index)
         {
             FVector At=FMath::Lerp(A,B,(Index+.5)/Count);

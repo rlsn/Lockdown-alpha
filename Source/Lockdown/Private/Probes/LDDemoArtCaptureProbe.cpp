@@ -1545,13 +1545,13 @@ namespace
                         {0.f, Place(V3, ELDObservedProjectileLook::AreaFire, 170.f, 0.f, 0.)}, {0.f, Place(A2, ELDObservedProjectileLook::AreaWater, 170.f, 0.f, 0.)},
                         {0.f, Place(A3, ELDObservedProjectileLook::AreaElectric, 170.f, 0.f, 0.)}},
                         nullptr, ClearProxies, false, .9f, .5f, 30});
-                    // Placed props and one-shots on their real proxies: two bags and the wall between them, a dropped slipper,
-                    // a cordon tape, a shard burst, a brick falling (landing at 0.7 s)
+                    // Placed props and one-shots on their real proxies: two bags and a fire wall between them, a dropped slipper,
+                    // a wet cordon tape, a shard burst, a brick falling (landing at 0.7 s)
                     // and an armed trap.
                     const auto Put = [FlightWorld, Proxies, Views](TWeakObjectPtr<ULDHumanoidVisualComponent> At, ELDObservedProjectileLook ProxyLook, float Radius, float TowardDegrees,
-                        double Ahead, float FaceDegrees, float Length, uint32 WarningMs)
+                        double Ahead, float FaceDegrees, float Length, uint32 WarningMs, uint8 Elements = 0)
                     {
-                        return [FlightWorld, Proxies, Views, At, ProxyLook, Radius, TowardDegrees, Ahead, FaceDegrees, Length, WarningMs]()
+                        return [FlightWorld, Proxies, Views, At, ProxyLook, Radius, TowardDegrees, Ahead, FaceDegrees, Length, WarningMs, Elements]()
                         {
                             const ULDHumanoidVisualComponent* Body = At.Get();
                             if (!Body) { return; }
@@ -1565,6 +1565,7 @@ namespace
                             View.RadiusCm = Radius;
                             View.LengthCm = Length;
                             View.WarningRemainingMs = WarningMs;
+                            View.Elements = Elements;
                             View.AngleDegrees = 70.f;
                             View.Heading = uint16(FMath::Fmod(FaceDegrees + 360.f, 360.f) / 360.f * 65536.f);
                             View.PositionCm = Body->GetOwner()->GetActorLocation() - FVector(0, 0, 90) + FRotator(0, TowardDegrees, 0).Vector() * Ahead;
@@ -1589,8 +1590,8 @@ namespace
                         };
                     };
                     TArray<FSeqStep> Props{{0.f, Put(V1, ELDObservedProjectileLook::Bag, 50.f, 60.f, 220., 0.f, 0.f, 0)}, {0.f, Put(V1, ELDObservedProjectileLook::Bag, 50.f, -60.f, 220., 0.f, 0.f, 0)},
-                        {0.f, Put(V1, ELDObservedProjectileLook::BagWall, 25.f, 0.f, 110., 90.f, 280.f, 0)}, {0.f, Put(V2, ELDObservedProjectileLook::SlipperDrop, 45.f, 180.f, 150., 0.f, 0.f, 0)},
-                        {0.f, Put(V3, ELDObservedProjectileLook::CordonTape, 30.f, 180.f, 170., 90.f, 500.f, 0)},
+                        {0.f, Put(V1, ELDObservedProjectileLook::BagWall, 30.f, 0.f, 110., 90.f, 500.f, 0, uint8(ELDCombatElement::Fire))}, {0.f, Put(V2, ELDObservedProjectileLook::SlipperDrop, 45.f, 180.f, 150., 0.f, 0.f, 0)},
+                        {0.f, Put(V3, ELDObservedProjectileLook::CordonTape, 30.f, 180.f, 170., 90.f, 500.f, 0, uint8(ELDCombatElement::Water))},
                         {0.f, Put(A3, ELDObservedProjectileLook::ShardBurst, 250.f, 0.f, 0., 0.f, 0.f, 0)}, {0.f, Put(A, ELDObservedProjectileLook::BookShadow, 200.f, 180.f, 260., 0.f, 0.f, 700)},
                         {0.f, Put(A, ELDObservedProjectileLook::FlyerArmed, 180.f, 90.f, 260., 0.f, 0.f, 0)}};
                     for (int32 Frame = 1; Frame <= 40; ++Frame)
