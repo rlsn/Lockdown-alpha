@@ -516,6 +516,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             Body->LastDummyHitP2=Body->bInfiniteDummyHealth ? Damage.DamageP2-Damage.ShieldAbsorbedP2 : 0;
             Body->Cues.LastHitLook=uint8(LDCombatCues::ClassifyHit(Hit));
             Body->Cues.LastHitFlags=LDCombatCues::ClassifyImpact(bCritical,ShieldBeforeP2,Damage);
+            if (bShieldBroken) { Body->Cues.LastHitFlags|=LDObservation::ShieldBroken; }
             if (Hit.bThreaded) { Body->Cues.LastHitFlags|=LDObservation::Threaded; }
         }
         MarkViewChanged(Body->Victim.EntityId);

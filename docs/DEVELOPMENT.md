@@ -34,7 +34,7 @@ git lfs pull                     # 新工作区的 Content 只有 LFS 指针
 .\Scripts\Preflight.ps1
 .\Scripts\BuildEditor.ps1        # 编辑器、规则测试与 -game 都只需要它
 .\Scripts\OpenStandalone.ps1     # 前端；-HostRoom 直接以房主进入 L_Demo
-.\Scripts\OpenEditor.ps1
+.\Scripts\OpenEditor.ps1        # 对当前工作区做增量构建，成功后再打开编辑器
 ```
 
 - 引擎查找顺序：`-EngineRoot` → 环境变量 `LD_UE_ROOT` → `.env` → 忽略的 `Config/Local/Environment.json` → 项目引擎关联。`.env` 只读这一个键的字面量，变化会使本地验证缓存失效。
