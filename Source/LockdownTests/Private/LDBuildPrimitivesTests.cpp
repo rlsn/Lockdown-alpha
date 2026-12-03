@@ -5827,6 +5827,20 @@ bool FLDCombatLibraryWallGroundTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("every leg clear of both walls, round the far end"), bBoth && Round[2].X > WallCentre.X);
     }
 
+    // A body pressed against a wall, chasing a target pressed against its far side, still goes round it.
+    {
+        const FLDCreationFootprint& Lone = Blocker->Footprint();
+        const FVector Origin = Start - FVector(0, -400, 0);
+        const FVector Across(-Lone.Along.Y, Lone.Along.X, 0.);
+        const double Touch = Lone.HalfWidthCm + Radius - 3.;
+        const FVector Near = Lone.Centre - Across * Touch, Far = Lone.Centre + Across * Touch;
+        F.Place(Walker, Near.X - Origin.X, Near.Y - Origin.Y);
+        TArray<FVector> Pressed = {F.Foot(Walker), FVector(Far.X, Far.Y, F.Foot(Walker).Z)};
+        bool bOut = LDPathSteering::RouteAroundCreations(Pressed, 1, F.Actor(Walker)) && Pressed.Num() > 2;
+        for (int32 Index = 2; bOut && Index < Pressed.Num() - 1; ++Index) { bOut &= !Lone.Holds(Pressed[Index], Radius - 1.); }
+        bGood &= TestTrue(TEXT("A body pressed against a wall chasing past it is routed round, its corners clear of it"), bOut);
+    }
+
     // On a slope each segment stands on the ground under it.
     const ULDMapRegistry* Registry = F.World->GetSubsystem<ULDMapRegistry>();
     FVector Min = FVector::ZeroVector, Max = FVector::ZeroVector;
@@ -5935,6 +5949,103 @@ bool FLDCombatLibraryWallGroundTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("It slid its whole kick up the slope") + Where, FVector::Dist2D(Bags[0].CentreCm, Raised) > 350.);
     bGood &= TestTrue(TEXT("and stands on the ground where it stopped, above where it was raised") + Where,
         bUnder && FMath::Abs(Bags[0].CentreCm.Z - Under.Z) < 25. && Bags[0].CentreCm.Z > Raised.Z + 40.);
+    return bGood;
+}
+
+// 筑墙 kicked across the whole Demo world: at every walkable spot, a wall raised two ways and kicked both ways is never caught
+// where it stands on geometry it only touches (beside it, behind it, under its end) while the lane right ahead is clear.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryWallSlideSurveyTest, "Lockdown.Rules.Combat.Library.WallSlideSurvey",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryWallSlideSurveyTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody();
+    F.Place(Owner, 0, 0);
+    const TCHAR* Host = TEXT("craft_q_ground");
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    FLDCombatActiveTerms Terms;
+    FString Error;
+    if (!InstallCards(*this, F, Owner, 6, {{TEXT("build_wall"), ELDCardTargetKind::Skill, FName(Host)}}) || !ActiveTerms(*this, F, Host, Terms)
+        || !TestTrue(TEXT("The wall host compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Owner).AttributeProjection, Source, Terms, Error)))
+    { return false; }
+    const FLDDemoEffectDefinition Wall = *FindEffect(Terms.Values, ELDDemoEffectOp::Bag);
+    FLDCombatHit Payload = FFixture::Hit(Owner, Owner, 1000);
+    Payload.Source = Source;
+    TArray<FLDCombatBag>& Bags = FAccess::Bags(*F.Driver);
+    const ULDMapRegistry* Registry = F.World->GetSubsystem<ULDMapRegistry>();
+    FVector Min = FVector::ZeroVector, Max = FVector::ZeroVector;
+    if (!TestTrue(TEXT("The Demo world has its bounds"), Registry && Registry->GetGeometry()
+        && Registry->GetGeometry()->Surfaces[0].MinCm.ToVector(Min, Error) && Registry->GetGeometry()->Surfaces[0].MaxCm.ToVector(Max, Error)))
+    { return false; }
+    const double KickCm = double(F.Catalog->Get().Parameters.BagKickCm.Numerator) / double(F.Catalog->Get().Parameters.BagKickCm.Denominator);
+    // How far the lane really runs: a probe from 30 to 100 cm over the ground under each part of the wall meets static geometry,
+    // or the ground steps more than a ledge between two samples.
+    const FCollisionShape Probe = FCollisionShape::MakeBox(FVector(10., 10., 35.));
+    const auto LaneCm = [&](const FVector& Centre, const FVector& Along, const FVector& Way, double Half)
+    {
+        double Open = KickCm;
+        for (double Off = -Half; Off <= Half + 1.; Off += Half / 4.)
+        {
+            double LastZ = Centre.Z;
+            for (double Ahead = 25.; Ahead <= Open; Ahead += 25.)
+            {
+                FVector Ground;
+                const FVector Seed = Centre + Along * Off + Way * Ahead;
+                if (!LDCreationGround::GroundNear(*F.World, FVector(Seed.X, Seed.Y, LastZ), Ground) || FMath::Abs(Ground.Z - LastZ) > 35.
+                    || F.World->OverlapAnyTestByObjectType(Ground + FVector(0, 0, 65.), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), Probe))
+                { Open = FMath::Min(Open, Ahead - 25.); break; }
+                LastZ = Ground.Z;
+            }
+        }
+        return Open;
+    };
+    int32 Kicks = 0, Full = 0, Short = 0, Stuck = 0;
+    int64 Now = 10000;
+    for (double X = Min.X + 300.; X <= Max.X - 300.; X += 900.)
+    {
+        for (double Y = Min.Y + 300.; Y <= Max.Y - 300.; Y += 900.)
+        {
+            FVector Site;
+            if (!Registry->ResolveWalkableGround(FVector2D(X, Y), Site, nullptr, false)) { continue; }
+            for (const FVector& Along : {FVector(1, 0, 0), FVector(0, 1, 0)})
+            {
+                for (const double Side : {1., -1.})
+                {
+                    FAccess::ClearBags(*F.Driver);
+                    Now += 3000;
+                    F.Now(Now);
+                    if (!FAccess::PlaceWall(*F.Driver, F.Body(Owner), Payload, Wall, Site, Along, Now, Error) || Bags.IsEmpty())
+                    { Error.Reset(); continue; }
+                    FLDCombatBag& Kicked = Bags.Last();
+                    const FVector Raised = Kicked.CentreCm;
+                    const FVector Way = FVector(-Along.Y, Along.X, 0.) * Side;
+                    if (!FAccess::KickBag(*F.Driver, Kicked, Raised - Way * 150., Now, Error)) { return TestTrue(TEXT("The kick lands: ") + Error, false); }
+                    for (int32 Tick = 1; Tick <= 30 && !Bags.IsEmpty() && Bags.Last().SlideLeftCm > 0; ++Tick)
+                    {
+                        F.Now(Now + Tick * 50);
+                        if (!FAccess::AdvanceLibrary(*F.Driver, Now + Tick * 50, Error) || !F.Flush(Error))
+                        { return TestTrue(TEXT("The slide advances: ") + Error, false); }
+                    }
+                    Now += 1600;
+                    if (Bags.IsEmpty()) { continue; }
+                    const double Slid = FVector::Dist2D(Bags.Last().CentreCm, Raised);
+                    const double Open = LaneCm(Raised, Along, Way, Kicked.HalfLengthCm + Kicked.BodyRadiusCm);
+                    ++Kicks;
+                    if (Slid >= KickCm - 5.) { ++Full; continue; }
+                    // A wall that does not move while the lane right ahead of it is clear is caught on what it only touches.
+                    const bool bStuck = Slid < 5. && Open >= 50.;
+                    if (bStuck) { ++Stuck; } else { ++Short; }
+                    UE_LOG(LogTemp, Display, TEXT("LD_SURVEY_WALL_KICK site=%s along=%s way=%s slid=%.0f lane=%.0f %s"), *Raised.ToCompactString(),
+                        *Along.ToCompactString(), *Way.ToCompactString(), Slid, Open, bStuck ? TEXT("STUCK") : TEXT("blocked"));
+                }
+            }
+        }
+    }
+    UE_LOG(LogTemp, Display, TEXT("LD_SURVEY_WALL_SUMMARY kicks=%d full=%d blocked=%d stuck=%d"), Kicks, Full, Short, Stuck);
+    bool bGood = TestTrue(TEXT("The survey kicked walls across the world"), Kicks > 40);
+    bGood &= TestEqual(TEXT("No kicked wall stays caught on what it only touches"), Stuck, 0);
     return bGood;
 }
 

@@ -567,6 +567,8 @@ bool ALDCombatDirector::FollowAttachedCreations(int64 NowMs, FString& Error)
         if (Side.IsNearlyZero()) { Side=-On->GetActorForwardVector().GetSafeNormal2D(); }
         Bag.CentreCm=Foot+(Bag.CentreCm-Line)+Side*(Bag.BodyRadiusCm+On->GetCapsuleComponent()->GetScaledCapsuleRadius());
         ShapeBagBlocker(Bag);
+        // Its rider (and whoever it is carried onto) is not held by it.
+        GhostBodiesInBag(Bag);
     }
     return true;
 }

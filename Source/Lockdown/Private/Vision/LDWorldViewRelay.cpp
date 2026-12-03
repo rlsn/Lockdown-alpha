@@ -1190,7 +1190,6 @@ void ALDObservedProjectileProxy::LayLine()
     const bool bBag=ShownLook==ELDObservedProjectileLook::Bag;
     UWorld* World=GetWorld();
     if ((!bWall && !bCordon && !bBag) || !World) { return; }
-    const bool bFirst=LaidAt.X==TNumericLimits<double>::Max();
     LaidAt=GetActorLocation();
     LaidYaw=GetActorRotation().Yaw;
     const FTransform Space=GetActorTransform();
@@ -1259,12 +1258,13 @@ void ALDObservedProjectileProxy::LayLine()
         }
         LayElements(Slots,70.,16.f);
     }
-    // A body this obstacle appears on walks out of it, then collides with it again (as the authority's blocker lets it).
-    if (bFirst && bCollides && (bWall || bBag))
+    // A body this obstacle appears, slides or rides on walks out of it, then collides with it again (as the authority's blocker
+    // lets it).
+    if (bCollides && (bWall || bBag) && !Ghost.IsValid())
     {
         FLDCreationFootprint Print;
         ACharacter* Local=LDProjectileProxyDetail::LocalBody(*World);
-        if (Local && ReadFootprint(Print) && Print.Holds(LDProjectileProxyDetail::FootOf(*Local),Local->GetCapsuleComponent()->GetScaledCapsuleRadius()))
+        if (Local && ReadFootprint(Print) && Print.Holds(LDProjectileProxyDetail::FootOf(*Local),Local->GetCapsuleComponent()->GetScaledCapsuleRadius()+1.))
         {
             Local->GetCapsuleComponent()->IgnoreActorWhenMoving(this,true);
             Ghost=Local;

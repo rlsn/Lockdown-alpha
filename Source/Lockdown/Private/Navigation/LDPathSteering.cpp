@@ -137,6 +137,14 @@ namespace LDPathSteering
             return true;
         }
 
+        // A point just inside a creation's box (a body pressed against it, a waypoint beside it) put on the box's nearest face.
+        FVector2D Outside(const FVector2D& P, double Long, double Wide)
+        {
+            const double ByX = Long - FMath::Abs(P.X), ByY = Wide - FMath::Abs(P.Y);
+            if (ByX <= 0. || ByY <= 0.) { return P; }
+            return ByY <= ByX ? FVector2D(P.X, (P.Y >= 0. ? 1. : -1.) * (Wide + 1.)) : FVector2D((P.X >= 0. ? 1. : -1.) * (Long + 1.), P.Y);
+        }
+
         void Collect(UWorld& World, TArray<FLDCreationFootprint>& Out)
         {
             for (TActorIterator<ALDCombatBagBlocker> It(&World); It; ++It)
@@ -164,7 +172,10 @@ namespace LDPathSteering
         const FVector Foot = Body.GetNavAgentLocation(), Goal = Path[Index];
         const double Radius = Capsule->GetScaledCapsuleRadius();
         // The first creation the walk to the waypoint runs into, on this level; every creation of this level the body is not
-        // inside and the waypoint is not on bounds the detour's legs too.
+        // inside and the waypoint is not on bounds the detour's legs too. A body pressed against a creation or a waypoint
+        // beside one (a target standing behind a wall) counts from the face it is at: only being inside it (a wall raised on
+        // the body, which walks out of it) leaves it out.
+        const double Deep = Radius * .5;
         const FLDCreationFootprint* Hit = nullptr;
         TArray<const FLDCreationFootprint*, TInlineAllocator<8>> Near;
         double First = 2.;
@@ -172,12 +183,14 @@ namespace LDPathSteering
         {
             const FVector2D U = Print.Along, N(-U.Y, U.X), C(Print.Centre);
             const auto Plan = [&](const FVector& At) { const FVector2D Off = FVector2D(At) - C; return FVector2D(FVector2D::DotProduct(Off, U), FVector2D::DotProduct(Off, N)); };
+            const double Long = Print.HalfLengthCm + Radius, Wide = Print.HalfWidthCm + Radius;
             double T = 0.;
-            if (Print.Holds(Foot, Radius) || Print.Holds(Goal, Radius)
+            if (Print.Holds(Foot, Deep) || Print.Holds(Goal, Deep)
                 || (FMath::Abs(Print.Centre.Z - Foot.Z) > 300. && FMath::Abs(Print.Centre.Z - Goal.Z) > 300.))
             { continue; }
             Near.Add(&Print);
-            if (!CreationRoute::Enters(Plan(Foot), Plan(Goal), Print.HalfLengthCm + Radius, Print.HalfWidthCm + Radius, T) || T >= First)
+            if (!CreationRoute::Enters(CreationRoute::Outside(Plan(Foot), Long, Wide), CreationRoute::Outside(Plan(Goal), Long, Wide), Long, Wide, T)
+                || T >= First)
             { continue; }
             First = T;
             Hit = &Print;
@@ -189,8 +202,9 @@ namespace LDPathSteering
         const auto Corner = [&](double End, double Side)
         { return FVector2D(End * (Long + CreationClearanceCm), Side * (Wide + CreationClearanceCm)); };
         const auto World2D = [&](const FVector2D& Local) { return C + U * Local.X + N * Local.Y; };
-        // A leg (in Hit's plan frame) that runs into no other creation either.
-        const auto ClearOfOthers = [&](const FVector2D& A, const FVector2D& B)
+        // A leg (in Hit's plan frame) that runs into no other creation either; the body's start and the waypoint count from the
+        // face of one they press against, as for Hit.
+        const auto ClearOfOthers = [&](const FVector2D& A, const FVector2D& B, bool bAIsFoot, bool bBIsGoal)
         {
             const FVector2D WA = World2D(A), WB = World2D(B);
             for (const FLDCreationFootprint* Other : Near)
@@ -198,8 +212,12 @@ namespace LDPathSteering
                 if (Other == Hit) { continue; }
                 const FVector2D OU = Other->Along, ON(-OU.Y, OU.X), OC(Other->Centre);
                 const auto Local = [&](const FVector2D& P) { const FVector2D Off = P - OC; return FVector2D(FVector2D::DotProduct(Off, OU), FVector2D::DotProduct(Off, ON)); };
+                const double OLong = Other->HalfLengthCm + Radius, OWide = Other->HalfWidthCm + Radius;
+                FVector2D LA = Local(WA), LB = Local(WB);
+                if (bAIsFoot) { LA = CreationRoute::Outside(LA, OLong, OWide); }
+                if (bBIsGoal) { LB = CreationRoute::Outside(LB, OLong, OWide); }
                 double T = 0.;
-                if (CreationRoute::Enters(Local(WA), Local(WB), Other->HalfLengthCm + Radius, Other->HalfWidthCm + Radius, T)) { return false; }
+                if (CreationRoute::Enters(LA, LB, OLong, OWide, T)) { return false; }
             }
             return true;
         };
@@ -207,7 +225,7 @@ namespace LDPathSteering
         // stay clear of the creation (and of every other near it), shortest first.
         struct FRoute { TArray<FVector2D, TInlineAllocator<2>> Corners; double Length = 0.; };
         TArray<FRoute, TInlineAllocator<12>> Routes;
-        const FVector2D From = Plan(Foot), To = Plan(Goal);
+        const FVector2D From = CreationRoute::Outside(Plan(Foot), Long, Wide), To = CreationRoute::Outside(Plan(Goal), Long, Wide);
         for (const double End : {-1., 1.})
         {
             for (const double Side : {-1., 1.})
@@ -224,7 +242,8 @@ namespace LDPathSteering
                     for (int32 Leg = 0; Leg <= Route.Corners.Num() && bClear; ++Leg)
                     {
                         const FVector2D Next = Leg < Route.Corners.Num() ? Route.Corners[Leg] : To;
-                        bClear = !CreationRoute::Enters(Last, Next, Long, Wide, Ignored) && ClearOfOthers(Last, Next);
+                        bClear = !CreationRoute::Enters(Last, Next, Long, Wide, Ignored)
+                            && ClearOfOthers(Last, Next, Leg == 0, Leg == Route.Corners.Num());
                         Route.Length += FVector2D::Distance(Last, Next);
                         Last = Next;
                     }

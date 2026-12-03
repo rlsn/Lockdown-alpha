@@ -105,23 +105,29 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
     if (!Blocker) { Error = TEXT("The bag's blocker could not be spawned."); return false; }
     Bag.Blocker = Blocker;
     ShapeBagBlocker(Bag);
-    // A body it lands on is not trapped inside it: the blocker lets that body walk out, then holds it like any other.
-    if (Blocker->GetActorEnableCollision())
-    {
-        for (const auto& Pair : Bodies)
-        {
-            ALDCharacter* Standing = Pair.Key.Get();
-            if (!Standing || !Blocker->Footprint().Holds(FootOf(*Standing), Standing->GetCapsuleComponent()->GetScaledCapsuleRadius()))
-            { continue; }
-            Standing->GetCapsuleComponent()->IgnoreActorWhenMoving(Blocker, true);
-            Bag.Ghosts.Add(Standing);
-        }
-    }
+    GhostBodiesInBag(Bag);
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG t=%lld owner=%s via=%s centre=%s hp=%lld blast=%.0f until=%lld length=%.0f along=%s bouncy=%d"), NowMs,
         *LDLog::Id(Body.Victim.EntityId), *LDLog::Source(Payload.Source), *Centre.ToCompactString(), Bag.HpP2, Bag.BlastRadiusCm,
         Bag.ExpiresAtMs, Bag.HalfLengthCm * 2., *Bag.Along.ToCompactString(), Bag.bBouncy ? 1 : 0);
     Bags.Add(MoveTemp(Bag));
     return true;
+}
+
+void ALDCombatDirector::GhostBodiesInBag(FLDCombatBag& Bag)
+{
+    // A body the bag lands, slides or rides on is not trapped inside it: the blocker lets that body walk out, then holds it like
+    // any other (ReleaseBagGhosts).
+    ALDCombatBagBlocker* Blocker = Cast<ALDCombatBagBlocker>(Bag.Blocker.Get());
+    if (!Blocker || !Blocker->GetActorEnableCollision()) { return; }
+    for (const auto& Pair : Bodies)
+    {
+        ALDCharacter* Standing = Pair.Key.Get();
+        if (!Standing || Bag.Ghosts.Contains(Standing)
+            || !Blocker->Footprint().Holds(FootOf(*Standing), Standing->GetCapsuleComponent()->GetScaledCapsuleRadius() + 1.))
+        { continue; }
+        Standing->GetCapsuleComponent()->IgnoreActorWhenMoving(Blocker, true);
+        Bag.Ghosts.Add(Standing);
+    }
 }
 
 void ALDCombatDirector::ShapeBagBlocker(const FLDCombatBag& Bag)

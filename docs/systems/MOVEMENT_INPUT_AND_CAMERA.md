@@ -33,7 +33,7 @@
   所以检测与离开接触的第一段扫掠用比身体薄 `DetourContactSkinCm` 的胶囊，之后各段经过道具时须容下身体全宽；被两侧夹住时先后退再绕。站在导航网格外时沿检查通过的短路线回到同层网格。
 - 书包与墙不在导航网格里：每个转向步都检查去下一路点的直线（`RouteAroundCreations`，玩家、预测与野怪共用），撞上就在它前面插入绕过较近一端
   （或沿一侧绕过两端）的拐点，拐点离阻挡体 `CreationClearanceCm`、落在可走地面上并通过静态几何扫掠，每段（含最后一个拐点到路点）都不穿过附近其他书包与墙。
-  服务器读 `ALDCombatBagBlocker`，远端客户端读自己会碰撞的墙代理；站在里面或路点就在它旁边时不绕。
+  服务器读 `ALDCombatBagBlocker`，远端客户端读自己会碰撞的墙代理；身体贴着墙、或路点贴在墙另一侧（追墙后的人）时从所贴的面起算照样绕，只有站在墙里（墙落在身上、正在走出）时不绕。
 - 野怪（`ALDCampDirector::AdvanceMemberMotion`）沿路线行走时绕开前方的其他野怪（`AvoidVisibleBodies`，只读野怪自己），
   追击时目标点被别的身体占住、自己已贴到它们（`BlockedAtHeldGoal`）就停下，阻挡不变不重新规划；停滞时先试一次 `TryBlockerDetour` 再放弃；被推到道具、台阶等非地形支撑上时像玩家一样先找回地形（`FindTerrainExit`）再规划。
 - 地面行走到达半径为 `GoalAcceptanceCm`（12 cm），停在点击点上而不是差一个身位。

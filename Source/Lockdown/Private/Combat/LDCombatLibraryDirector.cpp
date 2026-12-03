@@ -372,8 +372,23 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         { To.Z=Ground.Z; }
         FHitResult Wall;
         FCollisionQueryParams Query(SCENE_QUERY_STAT(LDBagSlide),false);
-        // Geometry it already touches (a wall's end in a fence) does not hold it: only what it runs into stops it.
         Query.bFindInitialOverlaps=false;
+        // Only a face the slide runs into stops it: geometry it already touches or presses into, grazes along its side or
+        // leaves behind (a wall's end against a fence, a lamp beside it) does not hold it.
+        const FVector SlideWay=Bag.SlideDir.GetSafeNormal2D();
+        const auto FirstFacing=[&](const FVector& Start, const FVector& End, const FQuat& Rotation, const FCollisionShape& Shape, FHitResult& Out)
+        {
+            TArray<FHitResult> Hits;
+            World->SweepMultiByObjectType(Hits,Start,End,Rotation,FCollisionObjectQueryParams(ECC_WorldStatic),Shape,Query);
+            for (const FHitResult& Each : Hits)
+            {
+                if (Each.bStartPenetrating
+                    || FVector::DotProduct(FVector(Each.ImpactNormal.X,Each.ImpactNormal.Y,0.).GetSafeNormal(),SlideWay)>-.3) { continue; }
+                Out=Each;
+                return true;
+            }
+            return false;
+        };
         // The bag's body sweeps against static geometry, kept thin; a wall sweeps segment by segment, each from the ground under
         // it to the ground under it a step on, so a slope along or across its line holds it only where it rises into a ledge.
         const double Skin=FMath::Max(Bag.BodyRadiusCm-5.,5.);
@@ -392,14 +407,12 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             for (int32 Index=0; Index<From.Num() && Index<Ahead.Num(); ++Index)
             {
                 FHitResult Hit;
-                if (World->SweepSingleByObjectType(Hit,From[Index]+Lift,Ahead[Index]+Lift,Turn,FCollisionObjectQueryParams(ECC_WorldStatic),
-                    Piece,Query) && Hit.Time<First)
+                if (FirstFacing(From[Index]+Lift,Ahead[Index]+Lift,Turn,Piece,Hit) && Hit.Time<First)
                 { First=Hit.Time; Wall=Hit; bBlocked=true; }
             }
             if (bBlocked) { To=FMath::Lerp(Bag.CentreCm,To,double(First)); }
         }
-        else if (World->SweepSingleByObjectType(Wall,Bag.CentreCm+Lift,To+Lift,FQuat::Identity,FCollisionObjectQueryParams(ECC_WorldStatic),
-            FCollisionShape::MakeSphere(Skin),Query))
+        else if (FirstFacing(Bag.CentreCm+Lift,To+Lift,FQuat::Identity,FCollisionShape::MakeSphere(Skin),Wall))
         {
             bBlocked=true;
             To=FVector(Wall.Location.X,Wall.Location.Y,Bag.CentreCm.Z);
@@ -417,10 +430,16 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
                 Bag.SlideDir=(In-2.*FVector::DotProduct(In,Face)*Face).GetSafeNormal2D();
                 Bag.SlidePushed.Reset();
                 CueCreation(Bag.ObservedKey,LDObservation::CueRebound,To,NowMs);
-                UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_REBOUND t=%lld owner=%s left=%.0f"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
-                    Bag.SlideLeftCm);
+                UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_REBOUND t=%lld owner=%s left=%.0f at=%s on=%s"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
+                    Bag.SlideLeftCm,*To.ToCompactString(),*GetNameSafe(Wall.GetActor()));
             }
-            else { Bag.SlideLeftCm=0; }
+            else
+            {
+                UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_STOP t=%lld owner=%s left=%.0f at=%s on=%s normal=%s"),NowMs,
+                    *LDLog::Id(Bag.Payload.SourceEntity),Bag.SlideLeftCm-FVector::Dist2D(Bag.CentreCm,To),*To.ToCompactString(),
+                    *GetNameSafe(Wall.GetActor()),*Normal.ToCompactString());
+                Bag.SlideLeftCm=0;
+            }
         }
         else { Bag.SlideLeftCm-=Step; }
         Bag.CentreCm=To;
@@ -437,6 +456,7 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             }
         }
         ShapeBagBlocker(Bag);
+        GhostBodiesInBag(Bag);
         // Rule 3: a bag its owner's own hit slid settles its release on each legal body it runs into, once per slide, pushed
         // away from the bag as its blast would.
         if (Bag.bSlideSettles)

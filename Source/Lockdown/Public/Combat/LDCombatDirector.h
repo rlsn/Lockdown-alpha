@@ -1950,7 +1950,9 @@ private:
     bool OwnBagRiders(FLDCombatBag& Bag, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
     // Re-fits a bag's blocker to where it stands now (its centre, Along and length); called after any bag moves.
     static void ShapeBagBlocker(const FLDCombatBag& Bag);
-    // Lets go of the bodies a bag was placed on once they stand clear of it (bAll: every one, the bag is leaving).
+    // Lets every body the bag's blocker now stands on walk out of it, after it lands, slides or rides.
+    void GhostBodiesInBag(FLDCombatBag& Bag);
+    // Lets go of the bodies a bag stood on once they stand clear of it (bAll: every one, the bag is leaving).
     static void ReleaseBagGhosts(FLDCombatBag& Bag, bool bAll);
     // The point of a bag's body line (its centre for a block) nearest Point, and the gap from Point to its surface.
     static FVector BagNearest(const FLDCombatBag& Bag, const FVector& Point);
