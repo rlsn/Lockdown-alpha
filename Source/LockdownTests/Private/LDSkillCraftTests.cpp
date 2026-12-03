@@ -677,7 +677,7 @@ bool FLDSkillCraftLibraryFitsTest::RunTest(const FString& Parameters)
         {EOp::Zone, true, true, true, true}, {EOp::ZoneDamage, true, true, true, true}, {EOp::ZoneSlow, true, true, true, true},
         {EOp::ZoneBurn, true, true, true, true}, {EOp::ZoneWet, true, true, true, true},
         {EOp::Bag, true, true, false, true}, {EOp::ContactTrap, true, true, false, true},
-        {EOp::ChainBounce, false, true, true, false}};
+        {EOp::ChainBounce, false, true, true, false}, {EOp::Demolish, true, true, false, true}};
     for (const FRow& Row : Rows)
     {
         const FString Name = FString::Printf(TEXT("op %d"), int32(Row.Op));
@@ -735,7 +735,7 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_turf"), true, true, true, true}, {TEXT("build_stance"), true, true, true, true},
         {TEXT("build_boomerang"), true, true, true, true}, {TEXT("build_bulldozer"), false, true, false, false},
         {TEXT("build_bouncy"), true, true, true, true}, {TEXT("build_let_fly"), true, true, true, true},
-        {TEXT("build_double_stall"), true, true, true, true},
+        {TEXT("build_double_stall"), true, true, true, true}, {TEXT("build_demolish"), true, true, false, true},
         {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true}};
     for (const FRow& Row : Rows)
     {
@@ -1288,6 +1288,13 @@ bool FLDSkillCraftRequiresTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Two cards of a key are not"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Other}, Offending));
     TestEqual(TEXT("the newer one is named"), Offending, 1);
     TestFalse(TEXT("A card of its own key is one per skill"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Pay}, Offending));
+    // double_stall keeps one more of whatever the skill leaves on the field: a ground mark counts as well as a creation.
+    const FLDDemoCardDefinition Stall = MakeCard({Row(ELDDemoEffectOp::DoubleStall)}, Bit(ELDSkillClause::Zone), NAME_None);
+    const FLDDemoCardDefinition Mark = MakeCard({Row(ELDDemoEffectOp::GroundMark)}, 0, NAME_None);
+    const FLDDemoCardDefinition Sack = MakeCard({Row(ELDDemoEffectOp::Bag)}, 0, NAME_None);
+    TestFalse(TEXT("A field keeper needs something left on the field"), LDSkillCraft::Legal(Ground, Face, {&Stall}, Offending));
+    TestTrue(TEXT("A ground mark is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Mark, &Stall}, Offending));
+    TestTrue(TEXT("A creation is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Sack, &Stall}, Offending));
     return true;
 }
 

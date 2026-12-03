@@ -414,6 +414,9 @@ struct FLDCombatEntryView
     UPROPERTY() FName DefinitionId;                  // None = empty slot
     UPROPERTY() uint8 TargetMode=0;                  // ELDDemoTargetMode
     UPROPERTY() int32 RangeCm=0;
+    // The line a skill laying a tape or a wall lays as it would release now (its area included): the tape's length, the
+    // wall's whole length; 0 for any other skill. Its HUD preview and drag (ALDPlayerController::LineAimLengthCm).
+    UPROPERTY() int32 LineLengthCm=0;
     UPROPERTY() int64 MomentumCostP2=0;
     // A learned Q/W/E as it would release now: the product of its card damage factors (K09/K12/K16/K17/K18 and an armed
     // K05; 10000 = none) and the cooldown its next release would issue after haste and cards (0 when unknown).

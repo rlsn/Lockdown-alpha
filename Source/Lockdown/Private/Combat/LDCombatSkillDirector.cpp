@@ -112,15 +112,16 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Payload.Source, Stalls, Error)) { return false; }
     const bool bStall=!Stalls.IsEmpty();
     const FVector Front=SelfFoot+Aim*SelfBagBehindCm;
-    // N4: the bag stands at the target point; beside a ground impact it stands just past the blast, so the impact still lands.
+    // N4: the bag stands at the target point.
     if (Bag)
     {
         FVector Centre=bSelf && !bLandingDelivery ? Behind : Point;
-        // A wall lies along a dragged release's line, centred on the dragged point; else square to its throw (the caster's
-        // foot to a ground point) or aim.
+        // A wall lies along a dragged release's line, else square to its throw (the caster's foot to a ground point) or aim.
+        // A ground release's wall stands where it was aimed, dragged or not (the HUD previews it there); only a landing
+        // flight's bag steps past its impact so the impact still lands.
         FVector Along=Payload.CastLedger.IsValid() ? Payload.CastLedger->LineAlong : FVector::ZeroVector;
         const bool bDragged=!Along.IsNearlyZero();
-        if (Impact && !bDragged && (!bSelf || bLandingDelivery)) { Centre+=Aim*Cm(Impact->RadiusCm); }
+        if (Impact && bLandingDelivery) { Centre+=Aim*Cm(Impact->RadiusCm); }
         if (!bDragged)
         {
             const FVector Throw=Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery

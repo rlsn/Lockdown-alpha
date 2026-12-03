@@ -111,6 +111,7 @@ FString LDBuildRing::BatchSource(const FLDCardOfferView& Offer)
     case ELDCardOfferSource::LevelUp: case ELDCardOfferSource::BuildCard: case ELDCardOfferSource::ElementCard:
         return Offer.Level>0?FString::Printf(TEXT("Lv%d"),int32(Offer.Level)):FString(TEXT("升级"));
     case ELDCardOfferSource::Opening: return TEXT("开局");
+    case ELDCardOfferSource::Rest: case ELDCardOfferSource::RestMechanism: return TEXT("休息");
     case ELDCardOfferSource::PvPKill: case ELDCardOfferSource::Bounty: case ELDCardOfferSource::LeaderBounty: return TEXT("击杀");
     case ELDCardOfferSource::BossKill: case ELDCardOfferSource::BossBuildCard: return TEXT("Boss");
     case ELDCardOfferSource::Locker: return TEXT("外卖柜");
@@ -124,7 +125,8 @@ FString LDBuildRing::BatchKind(ELDCardOfferSource Source)
 {
     switch(Source)
     {
-    case ELDCardOfferSource::BuildCard: case ELDCardOfferSource::BossBuildCard: case ELDCardOfferSource::ElementCard: return TEXT("构筑牌");
+    case ELDCardOfferSource::BuildCard: case ELDCardOfferSource::BossBuildCard: case ELDCardOfferSource::ElementCard:
+    case ELDCardOfferSource::Rest: case ELDCardOfferSource::RestMechanism: return TEXT("构筑牌");
     default: return TEXT("牌");
     }
 }

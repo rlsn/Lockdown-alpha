@@ -148,8 +148,8 @@ RECIPE_NAMES = {
     "recipe_fired_up": "杀红眼",
     "recipe_blood_bull": "放血枪"}
 # Each delivery's frame (target mode, range cm or None, windup s, momentum cost, cooldown s); every slot holds the same four.
-CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 30, 6), "directional": ("DirectionProjectile", 800, r(".2"), 25, 5),
-                "targeted": ("Unit", 420, r(".15"), 25, 5), "self": ("Self", None, r(".2"), 30, 6)}
+CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 25, 5), "directional": ("DirectionProjectile", 800, r(".2"), 25, 5),
+                "targeted": ("Unit", 420, r(".15"), 30, 6), "self": ("Self", None, r(".15"), 25, 6)}
 
 
 def skill_damage(base, ratio):
@@ -160,8 +160,8 @@ def skill_damage(base, ratio):
 CRAFT_EFFECTS = {
     "ground": [("ground_impact", {"delay": r(".35"), "inner_radius": 220, "outer_ratio": r(".6"), "radius": 220}),
                skill_damage(81, ".9")],
-    "directional": [skill_damage(90, ".9")],
-    "targeted": [skill_damage(99, "1")],
+    "directional": [skill_damage(100, "1")],
+    "targeted": [skill_damage(75, ".75")],
     "self": [("self_area", {"radius": 300}), skill_damage(81, ".9")],
 }
 # #198 five point-bought stats: native id and the bonuses of one point.

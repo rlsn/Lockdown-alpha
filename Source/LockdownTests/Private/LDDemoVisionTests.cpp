@@ -1739,6 +1739,19 @@ bool FLDDemoVisionEffectAccessTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("Selection follows each effect's access and sight, nearest first"),
         LDObservation::SelectVisibleProjectiles(Sight, West, Facts, Access, Visible, Error) && Visible.Num() == 2
         && Visible[0] == &Facts[3] && Visible[1] == &Facts[2]);
+    // The observer's own effects are always its to see; a lying wall or tape is seen by either end.
+    const FLDObservedProjectileFact Mine = Fact(FVector(9000, 0, 2));
+    bGood &= TestTrue(TEXT("An own effect out of sight is still shown to its owner"), LDObservation::SelectVisibleProjectiles(Sight, West,
+        TArray<FLDObservedProjectileFact>{Mine}, [](const FLDObservedProjectileFact&) { return EAccess::Own; }, Visible, Error) && Visible.Num() == 1);
+    FLDObservedProjectileFact Lying = Fact(FVector(300, 0, 2));
+    Lying.Look = ELDObservedProjectileLook::BagWall;
+    Lying.LengthCm = 1900;
+    Lying.RadiusCm = 30;
+    const auto BySight = [](const FLDObservedProjectileFact&) { return EAccess::Sight; };
+    bGood &= TestTrue(TEXT("A wall whose middle is behind cover is seen by its end in sight"),
+        Sight.Trace(West, Lying.PositionCm) != ELDSightResult::Visible
+        && LDObservation::SelectVisibleProjectiles(Sight, West, TArray<FLDObservedProjectileFact>{Lying}, BySight, Visible, Error)
+        && Visible.Num() == 1);
     return bGood;
 }
 

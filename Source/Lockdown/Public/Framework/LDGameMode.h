@@ -335,6 +335,7 @@ private:
     friend class FLDDemoDevTestCommandsTest;
     friend class FLDDemoAssistSettlementTest;
     friend class FLDDemoGrowthBuildCommandsTest;
+    friend class FLDGrowthRestOffersTest;
     friend struct FLDBuildPrimitivesAccess;
     friend class FLDRestPhaseTest;
     friend class FLDRestCampTrainingTest;

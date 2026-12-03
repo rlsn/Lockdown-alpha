@@ -215,6 +215,23 @@ void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 Ar
     }
 }
 
+ELDCombatElement LDCombatSourceRules::ReleaseElement(const FLDDemoAbilityValues& Values)
+{
+    static constexpr TPair<ELDDemoEffectOp, ELDCombatElement> Order[] = {{ELDDemoEffectOp::Burn, ELDCombatElement::Fire},
+        {ELDDemoEffectOp::Wet, ELDCombatElement::Water}, {ELDDemoEffectOp::Electrify, ELDCombatElement::Shock},
+        {ELDDemoEffectOp::Chill, ELDCombatElement::Chill}, {ELDDemoEffectOp::Rot, ELDCombatElement::Rot}};
+    for (const TPair<ELDDemoEffectOp, ELDCombatElement>& Row : Order)
+    {
+        const bool bApplied = Values.Effects.ContainsByPredicate([&Row](const FLDDemoEffectDefinition& Effect)
+        {
+            return Effect.GetOp() == Row.Key
+                || (Effect.GetOp() == ELDDemoEffectOp::GroundMark && LDCombatElements::FromDemo(Effect.Element) == Row.Value);
+        });
+        if (bApplied) { return Row.Value; }
+    }
+    return ELDCombatElement::None;
+}
+
 void LDCombatSourceRules::ApplyHomeTurf(FLDCombatActiveTerms& Terms)
 {
     const FLDDemoEffectDefinition* Turf=Terms.Values.Effects.FindByPredicate(
@@ -1053,8 +1070,8 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         }
         // Y12: every copy keeps a trail one more of its lifetimes, so that many more bands stand at once.
         TArray<FLDPassiveEffectRef> Stalls;
-        // No skill element yet leaves no band.
-        const ELDGroundStateKind TrailKind=LDCombatElements::GroundForElement(Body.SpellbladeElement);
+        // No skill element used yet leaves no band.
+        const ELDGroundStateKind TrailKind=LDCombatElements::GroundForElement(Body.TrailElement);
         if (TrailKind==ELDGroundStateKind::None) { Trails.Reset(); }
         if (!Trails.IsEmpty() && !CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::DoubleStall,Stalls,Error)) { return false; }
         for (const FLDPassiveEffectRef& Trail : Trails)

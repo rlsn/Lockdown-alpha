@@ -590,6 +590,8 @@ struct FLDBodyCombatState
     int32 SpellbladeCharges=0;
     int64 SpellbladeUntilMs=0;
     ELDCombatElement SpellbladeElement=ELDCombatElement::None;
+    // The most recent element a learned skill of this body released (card_ice_trail's dash trail).
+    ELDCombatElement TrailElement=ELDCombatElement::None;
     FLDCombatSourceRef SpellbladeHost;
     int64 StillSinceMs=0;
     FVector LastStillFootCm=FVector::ZeroVector;
@@ -941,6 +943,8 @@ struct FLDCombatBag
     bool bRelocated=false;
     double FollowCm=0;
     double FollowAngleDeg=0;
+    // The bodies it was placed on: they walk out of it (its blocker ignores them) until they stand clear of it.
+    TArray<TWeakObjectPtr<ALDCharacter>> Ghosts;
 };
 
 // #198 F: what a delayed ground blast is: a ground impact's landing or a trap's detonation.
@@ -1946,6 +1950,8 @@ private:
     bool OwnBagRiders(FLDCombatBag& Bag, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
     // Re-fits a bag's blocker to where it stands now (its centre, Along and length); called after any bag moves.
     static void ShapeBagBlocker(const FLDCombatBag& Bag);
+    // Lets go of the bodies a bag was placed on once they stand clear of it (bAll: every one, the bag is leaving).
+    static void ReleaseBagGhosts(FLDCombatBag& Bag, bool bAll);
     // The point of a bag's body line (its centre for a block) nearest Point, and the gap from Point to its surface.
     static FVector BagNearest(const FLDCombatBag& Bag, const FVector& Point);
     static double BagGap2D(const FLDCombatBag& Bag, const FVector& Point);

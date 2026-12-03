@@ -1329,11 +1329,11 @@
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 30
+        "value": 25
       },
       "cooldown": {
         "unit": "s",
-        "value": 6
+        "value": 5
       },
       "effects": [
         {
@@ -1413,7 +1413,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 90
+            "value": 100
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1421,7 +1421,7 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0.9
+            "value": 1.0
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1448,18 +1448,18 @@
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 25
+        "value": 30
       },
       "cooldown": {
         "unit": "s",
-        "value": 5
+        "value": 6
       },
       "effects": [
         {
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 99
+            "value": 75
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1467,7 +1467,7 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 1.0
+            "value": 0.75
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1486,11 +1486,11 @@
       },
       "windup": {
         "unit": "s",
-        "value": 0.2
+        "value": 0.15
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 30
+        "value": 25
       },
       "cooldown": {
         "unit": "s",
@@ -1543,11 +1543,11 @@
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 30
+        "value": 25
       },
       "cooldown": {
         "unit": "s",
-        "value": 6
+        "value": 5
       },
       "effects": [
         {
@@ -1627,7 +1627,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 90
+            "value": 100
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1635,7 +1635,7 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0.9
+            "value": 1.0
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1662,18 +1662,18 @@
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 25
+        "value": 30
       },
       "cooldown": {
         "unit": "s",
-        "value": 5
+        "value": 6
       },
       "effects": [
         {
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 99
+            "value": 75
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1681,7 +1681,7 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 1.0
+            "value": 0.75
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1700,11 +1700,11 @@
       },
       "windup": {
         "unit": "s",
-        "value": 0.2
+        "value": 0.15
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 30
+        "value": 25
       },
       "cooldown": {
         "unit": "s",
@@ -1757,11 +1757,11 @@
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 30
+        "value": 25
       },
       "cooldown": {
         "unit": "s",
-        "value": 6
+        "value": 5
       },
       "effects": [
         {
@@ -1841,7 +1841,7 @@
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 90
+            "value": 100
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1849,7 +1849,7 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0.9
+            "value": 1.0
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1876,18 +1876,18 @@
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 25
+        "value": 30
       },
       "cooldown": {
         "unit": "s",
-        "value": 5
+        "value": 6
       },
       "effects": [
         {
           "op": "damage",
           "base": {
             "unit": "points",
-            "value": 99
+            "value": 75
           },
           "ad_ratio": {
             "unit": "ratio",
@@ -1895,7 +1895,7 @@
           },
           "ap_ratio": {
             "unit": "ratio",
-            "value": 1.0
+            "value": 0.75
           },
           "max_hp_ratio": {
             "unit": "ratio",
@@ -1914,11 +1914,11 @@
       },
       "windup": {
         "unit": "s",
-        "value": 0.2
+        "value": 0.15
       },
       "momentum_cost": {
         "unit": "momentum",
-        "value": 30
+        "value": 25
       },
       "cooldown": {
         "unit": "s",
@@ -3763,6 +3763,9 @@
             "value": 6
           }
         }
+      ],
+      "requires": [
+        "damage"
       ]
     },
     {
@@ -4507,6 +4510,9 @@
             "value": 1.5
           }
         }
+      ],
+      "requires": [
+        "zone"
       ]
     },
     {
@@ -7665,7 +7671,7 @@
       "name_key": "build_wall.name",
       "name_text": "筑墙",
       "description_key": "build_wall.description",
-      "description_text": "拉一堵挡路的墙，被打破时炸开这个技能的效果。",
+      "description_text": "立一堵挡路的墙：按下定中心，拖动定方向。可以同时立好几堵；到时间或被打破时炸开这个技能的效果。右键自己的墙，用普攻把它踢出去。",
       "icon_id": "icon_build_wall"
     },
     {
@@ -8124,7 +8130,7 @@
       "name_key": "build_tape.name",
       "name_text": "警戒封条",
       "description_key": "build_tape.description",
-      "description_text": "拉一条线，谁过线谁吃这个技能的效果。",
+      "description_text": "拉一条警戒线：投掷技能按下定中心、拖动定方向，方向技能从脚下沿瞄准方向拉出。敌人跨过线时被绊住（短暂眩晕并减速），同时吃一次这个技能的命中，伤害和元素都算；每条线对每个人只触发一次。",
       "icon_id": "icon_build_tape"
     },
     {

@@ -410,7 +410,8 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.WarningRemainingMs=FirstPulseAtMs>NowMs
             ? uint32(FMath::Min<int64>(FirstPulseAtMs-NowMs,MAX_uint32)) : 0;
     }
-    // N4: a bag is a public obstacle; a wall (a bag with length) shows along its line.
+    // N4: a bag is a public obstacle; a wall (a bag with length) shows along its line. Both carry their release's elements
+    // (a fire wall burns along its length).
     for (const FLDCombatBag& Bag : Bags)
     {
         FLDObservedProjectileFact& Fact=Out.AddDefaulted_GetRef();
@@ -418,6 +419,7 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.SourceEntity=Bag.Payload.SourceEntity;
         Fact.PositionCm=Bag.CentreCm;
         Fact.RadiusCm=float(Bag.BodyRadiusCm);
+        Fact.Elements=Bag.bEscort || Bag.bStake ? 0 : ElementsOfHit(Bag.Payload);
         if (Bag.HalfLengthCm>0)
         {
             Fact.Heading=FVector2D(Bag.Along.X,Bag.Along.Y).GetSafeNormal();
@@ -428,8 +430,8 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.Heading=FVector2D(1,0);
         Fact.Look=ELDObservedProjectileLook::Bag;
     }
-    // Tapes and link lines are public lines a crossing body trips.
-    const auto AddLine=[&Out](const FGuid& Key, const FGuid& LineOwner, const FVector& A, const FVector& B)
+    // Tapes and link lines are public lines a crossing body trips; a tape carries its release's elements.
+    const auto AddLine=[&Out](const FGuid& Key, const FGuid& LineOwner, const FVector& A, const FVector& B, uint8 Elements)
     {
         const FVector Span=B-A;
         FLDObservedProjectileFact& Line=Out.AddDefaulted_GetRef();
@@ -440,14 +442,17 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Line.Look=ELDObservedProjectileLook::CordonTape;
         Line.LengthCm=float(Span.Size2D());
         Line.RadiusCm=TripLineHalfWidthCm;
+        Line.Elements=Elements;
     };
     for (const FLDCombatTape& Tape : Tapes)
     {
-        if (Tape.EndMs>NowMs && FVector::Dist2D(Tape.A,Tape.B)>=1.) { AddLine(Tape.EffectId,Tape.SourceEntity,Tape.A,Tape.B); }
+        if (Tape.EndMs<=NowMs || FVector::Dist2D(Tape.A,Tape.B)<1.) { continue; }
+        const uint8 Elements=Tape.CastLedger && Tape.CastLedger->SourcePayload ? ElementsOfHit(*Tape.CastLedger->SourcePayload) : 0;
+        AddLine(Tape.EffectId,Tape.SourceEntity,Tape.A,Tape.B,Elements);
     }
     TArray<FLDCombatLinkSegment> Links;
     LinkSegments(Links);
-    for (const FLDCombatLinkSegment& Link : Links) { AddLine(Link.Key,Link.Owner.Victim.EntityId,Link.A,Link.B); }
+    for (const FLDCombatLinkSegment& Link : Links) { AddLine(Link.Key,Link.Owner.Victim.EntityId,Link.A,Link.B,0); }
     // Shield shard bursts, and bags and traps going off.
     for (const FLDCombatShardBurst& Burst : ShardBursts)
     {

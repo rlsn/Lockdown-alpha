@@ -84,7 +84,7 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
   没有公开事件的效果不能凭空表现；新增事件要改网络协议。
 - **造物互动**：书包或陷阱引爆是一条短命的 `CreationBurst` 记录（带元素）；自己的造物被挪动、弹回、粘附、被电链跳到时，记录带 `Cue` 与起点 `CueFromCm`；
   身体被架势弹回或被附着认领是单位的 `EventCue`；穿过胶带或连线吃到的命中带 `Threaded` 标志。表现全部复用现有系统与声音，映射在 `ALDObservedProjectileProxy::PlayCue`、
-  `ULDHumanoidVisualComponent::SetBodyEvent` 与 `LDAudioFeel::CreationCue`。
+  `ULDHumanoidVisualComponent::SetBodyEvent` 与 `LDAudioFeel::CreationCue`。墙、书包与封条的记录带所属释放的元素，代理沿线在地面上循环播放身体元素状态的同一套系统（`LayElements`）。
 - **参赛者阵亡**：死亡提交时移除角色并向所有在局客户端广播一次地面位置、法线和飞溅方向。本地立即运行可编辑的 `NS_玩家阵亡_血爆`，由当前视野控制整套系统的渲染。视野外的系统继续按资产时序运行，视野抵达时显示仍存续的血迹。
 - **白板技能按公开组合分层表现**（`LDCastLook`）：服务器把投送、元素、威胁标记、威胁档与范围随施法提示公开（`FLDObservedCastView`），效果模块到释放时刻才公开（`LDCastLook::PublicAt`）；
   本人按自己的构筑合成同一份。表现只按它取，不按牌、配方或技能 id，没有按组合单独做的资产；大小取合成后的几何。

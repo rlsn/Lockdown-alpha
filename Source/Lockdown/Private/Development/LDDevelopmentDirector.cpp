@@ -1124,6 +1124,52 @@ bool ALDDevelopmentDirector::GrantRestRerolls(const FLDGameplayWritePermit& Perm
     return true;
 }
 
+bool ALDDevelopmentDirector::GrantRestOffers(const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    // Like the rest rerolls: the timeline enters a rest under its world permit, so only the progression changes here (no
+    // build install, which belongs to the Transactions phase).
+    ALDGameMode* GameMode = Mode();
+    if (!GameMode || !GameMode->Growth || !Content.IsValid() || Permit.GetBoundary().Match != Match
+        || GameMode->ValidateWritePermit(Permit, Permit.GetPhase()) != ELDCommitReject::None)
+    {
+        Error = TEXT("rest offers need a world permit and the growth domain");
+        return false;
+    }
+    constexpr int32 Offers = LDProgression::RestBuildOffers + LDProgression::RestMechanismOffers;
+    for (TPair<FGuid, FRecord>& Pair : Records)
+    {
+        const FLDProgressionState& Progression = Pair.Value.Progression;
+        if (Progression.Revision == MAX_uint64 || int32(Progression.CardOffersEarned) + Offers > int32(MAX_uint16))
+        {
+            Error = FString::Printf(TEXT("rest offers of %s overflow"), *LDLog::Id(Pair.Key));
+            return false;
+        }
+    }
+    for (TPair<FGuid, FRecord>& Pair : Records)
+    {
+        FLDProgressionState& Progression = Pair.Value.Progression;
+        uint16 First = 0, Last = 0, MechanismFirst = 0, MechanismLast = 0;
+        const ELDGrowthReason Reason = LDProgression::QueueCardOffers(Progression, ELDCardOfferSource::Rest, LDProgression::RestBuildOffers,
+            First, Last);
+        const ELDGrowthReason MechanismReason = Reason == ELDGrowthReason::None
+            ? LDProgression::QueueCardOffers(Progression, ELDCardOfferSource::RestMechanism, LDProgression::RestMechanismOffers,
+                MechanismFirst, MechanismLast)
+            : Reason;
+        if (MechanismReason != ELDGrowthReason::None)
+        {
+            Error = FString::Printf(TEXT("The rest offers to %s were refused: %s."), *LDLog::Id(Pair.Key),
+                LDGrowthWire::ReasonName(MechanismReason));
+            return false;
+        }
+        ++Progression.Revision;
+        DrawCardHead(Pair.Key, Pair.Value);
+        GameMode->Growth->MarkDirty(Pair.Key);
+        UE_LOG(LogLDGrowth, Log, TEXT("LD_REST_OFFERS t=%lld contender=%s offers=%u-%u"), GameMode->GetAuthorityNowMs(),
+            *LDLog::Id(Pair.Key), uint32(First), uint32(MechanismLast));
+    }
+    return true;
+}
+
 bool ALDDevelopmentDirector::OpenRestSlots(uint8 RestIndex, const FLDGameplayWritePermit& Permit, FString& Error)
 {
     ALDGameMode* GameMode = Mode();

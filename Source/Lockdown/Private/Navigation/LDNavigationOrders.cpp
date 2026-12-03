@@ -26,6 +26,8 @@ namespace LDNavOrdersDetail
 {
     // A kick order picks its own bag within this of the clicked point (the client clicks the bag's seen box).
     constexpr double KickPickCm=80.;
+    // A kicked-at wall that moved this far from where the walk was planned to is walked to again.
+    constexpr double KickReplanCm=40.;
 
     ELDOrderFailure FromWorld(ELDWorldQueryFailure Failure)
     {
@@ -913,7 +915,8 @@ void ULDNavigationComponent::ReleaseOrderLinks(const FActiveOrder& Order, bool b
 {
     auto* Mode=AuthorityMode();
     if (!Mode) { return; }
-    if (Order.Request.IsAggressive() && Mode->Combat)
+    // A kick's unreleased swing is withdrawn with its order like an attack's (it is no aggressive intent of its own).
+    if ((Order.Request.IsAggressive() || Order.Request.Kind==ELDSpatialOrderKind::KickBag) && Mode->Combat)
     { Mode->Combat->CancelNavAttack(Order.Body.Victim.EntityId,Order.Request.Identity,KeptSwingTarget); }
     if (!Order.bPinned || !bReleasePin) { return; }
     FString Error;
@@ -1343,16 +1346,38 @@ bool ULDNavigationComponent::AdvanceActive(ALDGameMode& Mode, ALDCharacter& Body
         const FVector Foot=ALDCombatDirector::FootOf(Body);
         FVector Near;
         FLDCombatBodyRead Read;
-        if (!Mode.Combat || !Mode.Combat->OwnBagNearest(Order.Body.Victim.EntityId,Order.KickBag,Foot,Near))
-        { EndActive(ELDOrderStatus::Completed,ELDOrderFailure::None,true); return true; }
-        if (!Mode.Combat->ReadCombatBody(Order.Body,Read))
+        if (!Mode.Combat || !Mode.Combat->ReadCombatBody(Order.Body,Read))
         { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NotOwner,true); return true; }
+        // The accepted kick holds the order through its windup: it completes once the swing releases (or stops on its own).
+        if (Order.bKicked)
+        {
+            if (!Read.bActionInProgress || Mode.GetAuthorityNowMs()>=Read.ActionReleaseAtMs)
+            { EndActive(ELDOrderStatus::Completed,ELDOrderFailure::None,true); }
+            return true;
+        }
+        if (!Mode.Combat->OwnBagNearest(Order.Body.Victim.EntityId,Order.KickBag,Foot,Near))
+        { EndActive(ELDOrderStatus::Completed,ELDOrderFailure::None,true); return true; }
         Order.TargetFoot=Near;
         Order.bEngaged=FVector::Dist2D(Foot,Near)<=Read.AttackRangeCm;
         if (!Order.bEngaged)
         {
-            if (LDPathSteering::AtGoal(Body,Order.Goal,Order.Acceptance))
-            { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NoCompletePath,true); }
+            // A wall that slid or rides a body is walked to where it is now; a route that ends short of it is planned again
+            // from here (the walk only fails when that plan does).
+            const bool bMoved=FVector::Dist2D(Near,Order.Destination)>LDNavOrdersDetail::KickReplanCm;
+            if (bMoved || LDPathSteering::AtGoal(Body,Order.Goal,Order.Acceptance))
+            {
+                const FVector WalkTo=Near+(Foot-Near).GetSafeNormal2D()*(Body.GetCapsuleComponent()->GetScaledCapsuleRadius()+32.);
+                ELDWorldQueryFailure WorldFailure=ELDWorldQueryFailure::None;
+                FString Detail;
+                const bool bStuck=!bMoved && Order.bReplanned;
+                if (bStuck || !Plan(WalkTo,Order.Surface,LDPathSteering::EGoal::Body,Order.Points,Order.Goal,WorldFailure,Detail))
+                { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NoCompletePath,true); return true; }
+                Order.Destination=Near;
+                Order.bReplanned=!bMoved;
+                Order.PointIndex=Order.Points.Num()>1?1:0;
+                Order.BestProgress=LDPathSteering::AlongPath(Order.Points,Body.GetNavAgentLocation());
+                Order.LastProgress=Mode.GetAuthorityNowSeconds();
+            }
             return true;
         }
         if (!Read.bBasicAttackReady) { return true; }
@@ -1369,9 +1394,7 @@ bool ULDNavigationComponent::AdvanceActive(ALDGameMode& Mode, ALDCharacter& Body
         Key.Life=Order.Body.Victim.Life;
         Key.Move=Order.Request.Identity;
         Key.AttackCycle=++Order.AttackCycle;
-        // One kick ends the order once its swing is accepted.
-        if (Mode.Combat->StartNavAttack(Caller,Key,{},FGuid(),0,Permit,nullptr,Order.KickBag).Phase==ELDCombatPhase::Accepted)
-        { EndActive(ELDOrderStatus::Completed,ELDOrderFailure::None,true); }
+        Order.bKicked=Mode.Combat->StartNavAttack(Caller,Key,{},FGuid(),0,Permit,nullptr,Order.KickBag).Phase==ELDCombatPhase::Accepted;
         return true;
     }
     if (Kind==ELDSpatialOrderKind::AttackProp)
@@ -1804,6 +1827,7 @@ FVector ULDNavigationComponent::AuthoritySteering(const ALDCharacter& Body)
     else if (Order.Request.Kind==ELDSpatialOrderKind::CastPoint
         && FVector::DistSquared2D(Foot,Order.Destination)<=FMath::Square(Order.RangeCm))
     { return FVector::ZeroVector; }
+    LDPathSteering::RouteAroundCreations(Order.Points,Order.PointIndex,Body);
     const FVector Preferred=LDPathSteering::Steering(Order.Points,Order.PointIndex,Body);
     ALDGameMode* Mode=AuthorityMode();
     ALDPlayerController* PC=Controller();

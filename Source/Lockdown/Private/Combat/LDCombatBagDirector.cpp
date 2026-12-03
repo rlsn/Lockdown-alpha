@@ -4,6 +4,7 @@
 #include "Combat/LDCombatElements.h"
 #include "Core/LDLog.h"
 #include "Character/LDCharacter.h"
+#include "Components/CapsuleComponent.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Engine/World.h"
 #include "Framework/LDGameMode.h"
@@ -78,18 +79,25 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
         if (Error.IsEmpty()) { Error = TEXT("A bag needs a body, a blast and a life."); }
         return false;
     }
-    // One skill keeps Count live bags (A: two), Y12 one more per copy; the oldest goes quietly.
+    // One skill keeps Count live bags (A: two), Y12 one more per copy; the oldest goes quietly. Walls are not counted: every
+    // wall stands for its own life, so a skill raises as many as its cooldown allows.
     int32 Allowed = FMath::Max(Effect.Count, 1);
     TArray<FLDPassiveEffectRef> Stalls;
     if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Payload.Source, Stalls, Error)) { return false; }
     Allowed += Stalls.Num();
     TArray<int32> Owned;
-    for (int32 Index = 0; Index < Bags.Num(); ++Index)
+    for (int32 Index = 0; Index < Bags.Num() && Bag.HalfLengthCm <= 0; ++Index)
     {
         if (Bags[Index].Payload.SourceEntity == Body.Victim.EntityId && Bags[Index].Payload.Source == Payload.Source
-            && Bags[Index].bStake == bStake) { Owned.Add(Index); }
+            && Bags[Index].bStake == bStake && Bags[Index].HalfLengthCm <= 0) { Owned.Add(Index); }
     }
     for (int32 Drop = Owned.Num() - Allowed; Drop >= 0; --Drop) { RemoveBag(Owned[Drop]); }
+    // A wall stands on the walkable ground under its middle (the requested height may be the caster's, a clamped point's).
+    if (Bag.HalfLengthCm > 0)
+    {
+        FVector Ground;
+        if (LDCreationGround::GroundNear(*World, Bag.CentreCm, Ground)) { Bag.CentreCm.Z = Ground.Z; }
+    }
     FActorSpawnParameters Params;
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     Params.ObjectFlags |= RF_Transient;
@@ -97,6 +105,18 @@ bool ALDCombatDirector::PlaceBag(FLDBodyCombatState& Body, const FLDCombatHit& P
     if (!Blocker) { Error = TEXT("The bag's blocker could not be spawned."); return false; }
     Bag.Blocker = Blocker;
     ShapeBagBlocker(Bag);
+    // A body it lands on is not trapped inside it: the blocker lets that body walk out, then holds it like any other.
+    if (Blocker->GetActorEnableCollision())
+    {
+        for (const auto& Pair : Bodies)
+        {
+            ALDCharacter* Standing = Pair.Key.Get();
+            if (!Standing || !Blocker->Footprint().Holds(FootOf(*Standing), Standing->GetCapsuleComponent()->GetScaledCapsuleRadius()))
+            { continue; }
+            Standing->GetCapsuleComponent()->IgnoreActorWhenMoving(Blocker, true);
+            Bag.Ghosts.Add(Standing);
+        }
+    }
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG t=%lld owner=%s via=%s centre=%s hp=%lld blast=%.0f until=%lld length=%.0f along=%s bouncy=%d"), NowMs,
         *LDLog::Id(Body.Victim.EntityId), *LDLog::Source(Payload.Source), *Centre.ToCompactString(), Bag.HpP2, Bag.BlastRadiusCm,
         Bag.ExpiresAtMs, Bag.HalfLengthCm * 2., *Bag.Along.ToCompactString(), Bag.bBouncy ? 1 : 0);
@@ -109,7 +129,21 @@ void ALDCombatDirector::ShapeBagBlocker(const FLDCombatBag& Bag)
     if (ALDCombatBagBlocker* Blocker = Cast<ALDCombatBagBlocker>(Bag.Blocker.Get()))
     {
         Blocker->Shape(Bag.CentreCm, FVector2D(Bag.Along.X, Bag.Along.Y), Bag.HalfLengthCm + Bag.BodyRadiusCm, Bag.BodyRadiusCm,
-            ALDCombatBagBlocker::HeightCm);
+            ALDCombatBagBlocker::HeightCm, Bag.HalfLengthCm > 0);
+    }
+}
+
+void ALDCombatDirector::ReleaseBagGhosts(FLDCombatBag& Bag, bool bAll)
+{
+    const ALDCombatBagBlocker* Blocker = Cast<ALDCombatBagBlocker>(Bag.Blocker.Get());
+    for (int32 Index = Bag.Ghosts.Num() - 1; Index >= 0; --Index)
+    {
+        ALDCharacter* Ghost = Bag.Ghosts[Index].Get();
+        // Clear once its capsule no longer touches the footprint (a hair of margin, so it cannot snag on the edge it left by).
+        if (Ghost && Blocker && !bAll && Blocker->Footprint().Holds(FootOf(*Ghost), Ghost->GetCapsuleComponent()->GetScaledCapsuleRadius() + 2.))
+        { continue; }
+        if (Ghost && Bag.Blocker.IsValid()) { Ghost->GetCapsuleComponent()->IgnoreActorWhenMoving(Bag.Blocker.Get(), false); }
+        Bag.Ghosts.RemoveAt(Index);
     }
 }
 
@@ -151,7 +185,7 @@ FVector ALDCombatDirector::BagFaceNormal(const FLDCombatBag& Bag, const FVector&
 void ALDCombatDirector::RemoveBag(int32 Index)
 {
     if (!Bags.IsValidIndex(Index)) { return; }
-    const FGuid Key = Bags[Index].ObservedKey;
+    ReleaseBagGhosts(Bags[Index], true);
     if (AActor* Blocker = Bags[Index].Blocker.Get()) { Blocker->Destroy(); }
     Bags.RemoveAt(Index);
 }
@@ -288,7 +322,8 @@ void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, 
         Bag.SlideLeftCm = Distance;
         Bag.SlidePushed.Reset();
         Bag.MovedAtMs = NowMs;
-        Bag.bSlideSettles = true;
+        // A link_line stake carries no blast payload (it never explodes either): it slides but settles nothing.
+        Bag.bSlideSettles = !Bag.bStake;
         Bag.SlideBouncesLeft = Bag.SlideBounces;
         Bag.SlideHomeCm = Hit.bKnockbackReturn ? Hit.KnockbackReturnCm : FVector::ZeroVector;
         UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_OWN_SLIDE t=%lld owner=%s via=%s cm=%.0f pull=%d"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity),
@@ -439,7 +474,8 @@ bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
     {
         const FLDCombatBag& Bag = Bags[Index];
         double T = 0;
-        if (Bag.HpP2 <= 0 || Bag.bEscort || Flight.OwnBagsTouched.Contains(Bag.ObservedKey)
+        // A bouncy wall turns its owner's other flights instead (FirstBagOnSegment); the touch never reaches it first.
+        if (Bag.HpP2 <= 0 || Bag.bEscort || Bag.bBouncy || Flight.OwnBagsTouched.Contains(Bag.ObservedKey)
             || !IsOwnCreationHit(Flight.Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId)
             || BagGapToSegment(Bag, From, To, T) > Flight.RadiusCm) { continue; }
         Met.Add({T, Index, INDEX_NONE});
@@ -546,6 +582,8 @@ int32 ALDCombatDirector::FirstBagOnSegment(const FGuid& Source, const FVector& F
 
 bool ALDCombatDirector::AdvanceBags(int64 NowMs, FString& Error)
 {
+    // A body a bag was placed on is held again once it stands clear.
+    for (FLDCombatBag& Standing : Bags) { ReleaseBagGhosts(Standing, false); }
     for (int32 Index = 0; Index < Bags.Num();)
     {
         const FLDCombatBag& Bag = Bags[Index];

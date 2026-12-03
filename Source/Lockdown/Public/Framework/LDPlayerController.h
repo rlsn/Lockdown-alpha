@@ -211,8 +211,9 @@ public:
     // the cursor's; ConfirmArmedCombat resolves the cursor aim and ends here. False when no entry was armed. AimCm is
     // the ground point a direction aim points at: a Shift confirmation queues it and the server re-aims from there.
     bool ConfirmArmedEntry(const FLDCombatTarget& Aim, const FVector* AimCm=nullptr);
-    // A dragged ground skill (one laying a tape or a wall): the length of its line, 0 for any other entry.
-    double LineAimLengthCm(ELDCombatEntry Entry) const;
+    // A skill laying a tape or a wall: the length of the line it lays as it would release now (FLDCombatEntryView::
+    // LineLengthCm), 0 for any other entry. bDragged: only a ground-point skill, whose line its press pins and drags.
+    double LineAimLengthCm(ELDCombatEntry Entry, bool bDragged=true) const;
     // While a dragged release is held: the ground point it is pinned to (its centre); the pointer sets its line.
     bool ReadLineAnchor(FVector& OutAnchor) const;
     // Shift held (either side): the world command being issued joins the server's shift queue instead of replacing
@@ -366,14 +367,15 @@ private:
     double QuickCastClockSeconds() const;
     void ExecuteQuickCastAim(ELDCombatEntry Entry);
     // The approved Demo content of this process (vector-aim lookup), loaded on first use.
-    mutable TSharedPtr<const FLDDemoContentSnapshot> RuntimeContent;
-    mutable bool bRuntimeContentTried=false;
-    bool LoadRuntimeContent() const;
-    // A dragged ground release: pinned where its press began (a left press on an armed entry, or a QuickCast key press);
-    // its release lays the line from there toward the pointer.
-    TOptional<FVector> LineAnchorCm;
-    ELDCombatEntry LineAnchorEntry=ELDCombatEntry::None;
+    TSharedPtr<const FLDDemoContentSnapshot> RuntimeContent;
+    bool bRuntimeContentTried=false;
+    bool LoadRuntimeContent();
+    // A dragged ground release, per Q/W/E slot (QuickCastSlotIndex): pinned where its press began (a left press on an armed
+    // entry, or a QuickCast key press); its release lays the line from there toward the pointer. Overlapping holds keep
+    // their own pins.
+    TOptional<FVector> LineAnchors[3];
     bool PinLineAnchor(ELDCombatEntry Entry);
+    void ClearLineAnchor(ELDCombatEntry Entry);
     // Below this drag the line lies square to the throw instead (the server's default).
     static constexpr double LineDragDeadzoneCm=40.;
     // A skill key press activates at once; an aimed QuickCast press waits for its release (PressSkill).

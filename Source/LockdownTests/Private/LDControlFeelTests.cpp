@@ -691,6 +691,32 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
         PC->QuickCastTestClockSec = 90.50;
         PC->ReleaseSkill(ELDCombatEntry::E);
         TestEqual(TEXT("Its release sends nothing more"), PC->NextDirectSequence, SeqBeforeSelf + 1);
+
+        // (h) Overlapping dragged ground skills (a tape, a wall) keep their own pins: Q pinned at one point, W at another;
+        // releasing W leaves Q armed on its own pin, and Q's release lays its line from there.
+        for (FLDCombatEntryView& Each : PC->CombatView.Entries)
+        {
+            if (Each.Entry == ELDCombatEntry::Q || Each.Entry == ELDCombatEntry::W)
+            {
+                Each.TargetMode = uint8(ELDDemoTargetMode::GroundPoint);
+                Each.LineLengthCm = 500;
+            }
+        }
+        FVector PinQ, PinW, Pin;
+        PC->QuickCastTestClockSec = 100.00;
+        PC->PressSkill(ELDCombatEntry::Q);
+        const bool bPinnedQ = PC->ReadLineAnchor(PinQ);
+        PC->Navigation->DevSetAimRay(TPair<FVector, FVector>(FVector(0., -800., 1200.), FVector(-0.4, 0.8, -0.5).GetSafeNormal()));
+        PC->QuickCastTestClockSec = 100.05;
+        PC->PressSkill(ELDCombatEntry::W);
+        const bool bPinnedW = PC->ReadLineAnchor(PinW);
+        TestTrue(TEXT("Each dragged hold pins where its own key went down"), bPinnedQ && bPinnedW && !PinQ.Equals(PinW, 10.));
+        PC->QuickCastTestClockSec = 100.08;
+        PC->ReleaseSkill(ELDCombatEntry::W);
+        TestTrue(TEXT("Releasing W leaves Q armed on its own pin"), PC->ReadArmedCombatEntry(Armed) && Armed == ELDCombatEntry::Q
+            && PC->ReadLineAnchor(Pin) && Pin.Equals(PinQ, .01));
+        PC->ReleaseSkill(ELDCombatEntry::Q);
+        TestFalse(TEXT("Q's release lays its line and leaves no pin"), PC->ReadLineAnchor(Pin));
     }
 
     // DASH-02: Issuing MoveGround or AttackUnit while IsDashing() retains the order across the dash and pursues/attacks upon completion.

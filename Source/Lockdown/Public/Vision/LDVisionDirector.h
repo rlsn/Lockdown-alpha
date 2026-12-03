@@ -250,8 +250,9 @@ private:
 };
 
 // How one observer may see one skill-effect projection: the permissions its source's group gives bodies (#198 R15).
-// Hidden: another isolation group (the rest space, the frozen world). Sight: a sight line from the observer's foot.
-enum class ELDObservedFlightAccess : uint8 { Hidden, Sight };
+// Hidden: another isolation group (the rest space, the frozen world). Sight: a sight line from the observer's foot (a lying
+// wall or tape: to its middle or either end). Own: the observer's own effect, always seen (as its own ground states are).
+enum class ELDObservedFlightAccess : uint8 { Hidden, Sight, Own };
 
 namespace LDObservation
 {

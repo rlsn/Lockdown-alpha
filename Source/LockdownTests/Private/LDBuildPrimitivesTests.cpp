@@ -44,6 +44,8 @@
 #include "Engine/World.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Combat/LDCombatBagBlocker.h"
+#include "Navigation/LDPathSteering.h"
 #include "Framework/LDGameState.h"
 #include "Framework/LDMatchProviders.h"
 #include "Misc/AutomationTest.h"
@@ -178,6 +180,10 @@ struct FLDBuildPrimitivesAccess
     static bool AdvanceSynergyStates(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceSynergyStates(NowMs, Error); }
     static bool PlaceBag(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
         const FVector& Centre, int64 NowMs, FString& Error) { return Driver.PlaceBag(Body, Payload, Effect, Centre, NowMs, Error); }
+    static bool PlaceWall(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatHit& Payload, const FLDDemoEffectDefinition& Effect,
+        const FVector& Centre, const FVector& Along, int64 NowMs, FString& Error)
+    { return Driver.PlaceBag(Body, Payload, Effect, Centre, NowMs, Error, false, Along); }
+    static void ClearBags(ALDCombatDirector& Driver) { Driver.RemoveBags([](const FLDCombatBag&) { return true; }); }
     static bool AdvanceBags(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceBags(NowMs, Error); }
     static void HitBags(ALDCombatDirector& Driver, const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs)
     { FString Error; Driver.HitBagsInCircle(Centre, RadiusCm, Payload, NowMs, Error); }
@@ -3128,11 +3134,11 @@ bool FLDCardRuleD10Test::RunTest(const FString& Parameters)
         [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
         {
             // No skill element yet: no band.
-            F.Body(Holder).SpellbladeElement = ELDCombatElement::None;
+            F.Body(Holder).TrailElement = ELDCombatElement::None;
             if (!CompleteDash(*this, F, Holder)) { return false; }
             const TArray<FLDGroundState>& Live = FAccess::GroundStates(*F.Driver);
             if (!TestEqual(TEXT("A dash before any skill element leaves no band"), Live.Num(), 0)) { return false; }
-            F.Body(Holder).SpellbladeElement = ELDCombatElement::Fire;
+            F.Body(Holder).TrailElement = ELDCombatElement::Fire;
             if (!CompleteDash(*this, F, Holder)) { return false; }
             return TestTrue(TEXT("Each copy leaves a 160 cm wide, 5 s band of the latest element's ground along the path"), Live.Num() == Copies
                 && Algo::AllOf(Live, [&](const FLDGroundState& Row)
@@ -3174,7 +3180,7 @@ bool FLDCardD10D11OrderTest::RunTest(const FString& Parameters)
     FString Error;
     const FVector Placed(2000, 0, 0);
     FAccess::SpawnGround(*F.Driver, ELDGroundStateKind::Puddle, ApplierOf(F, Holder), Placed, 1000, Error);
-    F.Body(Holder).SpellbladeElement = ELDCombatElement::Chill;
+    F.Body(Holder).TrailElement = ELDCombatElement::Chill;
     if (!CompleteDash(*this, F, Holder)) { return false; }
     const TArray<FLDGroundState>& Live = FAccess::GroundStates(*F.Driver);
     bool bGood = TestFalse(TEXT("The ground placed before the dash moved away"),
@@ -4604,6 +4610,48 @@ bool EmpoweredTerms(FAutomationTestBase& Test, FFixture& F, const TCHAR* Active,
 }
 }
 
+// D10 from a real release: the element a learned skill's element card applies becomes the trail's element without
+// spellblade_echo, and two marks of different elements give the same element in either card order.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardD10ReleaseTest, "Lockdown.Rules.Combat.Cards.D10Release",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardD10ReleaseTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    const auto Mark = [](ELDDemoElement Element)
+    {
+        FLDDemoEffectDefinition Effect;
+        Effect.Opcode = uint16(ELDDemoEffectOp::GroundMark);
+        Effect.Element = Element;
+        return Effect;
+    };
+    FLDDemoAbilityValues FireFirst, WaterFirst, ChillWithWater;
+    FireFirst.Effects = {Mark(ELDDemoElement::Fire), Mark(ELDDemoElement::Water)};
+    WaterFirst.Effects = {Mark(ELDDemoElement::Water), Mark(ELDDemoElement::Fire)};
+    FLDDemoEffectDefinition Chill;
+    Chill.Opcode = uint16(ELDDemoEffectOp::Chill);
+    ChillWithWater.Effects = {Chill, Mark(ELDDemoElement::Water)};
+    bool bGood = TestTrue(TEXT("Fire and water marks give fire in either card order"),
+        LDCombatSourceRules::ReleaseElement(FireFirst) == ELDCombatElement::Fire
+        && LDCombatSourceRules::ReleaseElement(WaterFirst) == ELDCombatElement::Fire);
+    bGood &= TestTrue(TEXT("A water mark ranks before an applied chill"), LDCombatSourceRules::ReleaseElement(ChillWithWater) == ELDCombatElement::Water);
+    bGood &= TestTrue(TEXT("No element: none"), LDCombatSourceRules::ReleaseElement(FLDDemoAbilityValues()) == ELDCombatElement::None);
+
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody();
+    F.Place(Holder, 0, 0);
+    const TCHAR* Host = TEXT("craft_q_directional");
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("card_ice_trail"), ELDCardTargetKind::Body},
+        {TEXT("build_blaze"), ELDCardTargetKind::Skill, FName(Host)}})) { return false; }
+    F.Body(Holder).TrailElement = ELDCombatElement::None;
+    if (!ReleaseEmpoweredOnQ(*this, F, Holder, Host, ELDEmpowerProcessor::None, 10000)) { return false; }
+    bGood &= TestTrue(TEXT("Releasing a skill with a burn card records fire"), F.Body(Holder).TrailElement == ELDCombatElement::Fire);
+    if (!CompleteDash(*this, F, Holder)) { return false; }
+    bGood &= TestTrue(TEXT("The next dash leaves a fire band without spellblade_echo"),
+        FAccess::GroundStates(*F.Driver).ContainsByPredicate([](const FLDGroundState& Row) { return Row.Kind == ELDGroundStateKind::Fire; }));
+    return bGood;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerProcessorsTest, "Lockdown.Rules.Combat.Empower.Processors",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -5387,6 +5435,29 @@ bool FLDCombatLibraryTapeTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("A dragged tape lies along its drag"),
             FMath::Abs(FVector::DotProduct((Laid.B - Laid.A).GetSafeNormal2D(), Drag)) > 1. - 1e-3);
     }
+    // A flight lays its tape along its aim, from the caster's foot out to the tape's length.
+    FAccess::Tapes(*F.Driver).Reset();
+    const TCHAR* Flight = TEXT("craft_q_directional");
+    const FLDCombatBodyRef Thrower = F.AddBody();
+    F.Place(Thrower, -900, 600);
+    FLDCombatActiveTerms Aimed;
+    const FLDCombatSourceRef FlightSource = SourceOf(ELDCombatSourceKind::Learned, Flight);
+    if (!InstallCards(*this, F, Thrower, 6, {{TEXT("build_tape"), ELDCardTargetKind::Skill, FName(Flight)}}) || !ActiveTerms(*this, F, Flight, Aimed)
+        || !TestTrue(TEXT("The flight compiles with its tape: ") + Error,
+            FAccess::Compile(*F.Driver, F.Body(Thrower).AttributeProjection, FlightSource, Aimed, Error)))
+    { return false; }
+    const FLDDemoEffectDefinition* TapeRow = FindEffect(Aimed.Values, ELDDemoEffectOp::Tape);
+    if (!TestNotNull(TEXT("A flight takes the tape"), TapeRow)) { return false; }
+    const FVector Aim = FVector(1, 1, 0).GetSafeNormal2D();
+    if (!TestTrue(TEXT("The flight lays its tape: ") + Error, FAccess::ReleaseLibrary(*F.Driver, F.Body(Thrower), FlightSource, Aimed,
+        F.Foot(Thrower), F.Foot(Thrower) + Aim * 900, Error)) || !TestEqual(TEXT("One flight tape"), FAccess::Tapes(*F.Driver).Num(), 1))
+    { return false; }
+    {
+        const FLDCombatTape& Laid = FAccess::Tapes(*F.Driver)[0];
+        const double Length = double(TapeRow->DistanceCm.Numerator) / double(TapeRow->DistanceCm.Denominator);
+        bGood &= TestTrue(TEXT("A flight's tape runs from the caster's foot along its aim, as long as the tape"),
+            FVector::Dist2D(Laid.A, F.Foot(Thrower)) < 1. && FVector::Dist2D(Laid.B, F.Foot(Thrower) + Aim * Length) < 1.);
+    }
     return bGood;
 }
 
@@ -5652,6 +5723,128 @@ bool FLDCombatLibraryLineWallTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("A kicked wall slides square to its line, away from the kicker"), Wall().SlideDir.Equals(FVector(0, 1, 0), 1e-3));
     bGood &= TestTrue(TEXT("as far as a kick sends it, settling on whom it meets, bouncing"),
         FMath::IsNearlyEqual(Wall().SlideLeftCm, KickCm) && Wall().bSlideSettles && Wall().SlideBouncesLeft == 2);
+    return bGood;
+}
+
+// 筑墙 in the Demo world: a tapped ground release stands its wall where it was aimed; walls of one skill stand together; a
+// body it lands on walks out of it; a walk that runs into a wall goes round it; a wall on a slope stands on the ground
+// under each of its segments.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryWallGroundTest, "Lockdown.Rules.Combat.Library.WallGround",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryWallGroundTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody(), Walker = F.AddBody();
+    F.Place(Owner, 0, 0);
+    F.Place(Walker, -400, -400);
+    const TCHAR* Host = TEXT("craft_q_ground");
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    FLDCombatActiveTerms Terms;
+    FString Error;
+    if (!InstallCards(*this, F, Owner, 6, {{TEXT("build_wall"), ELDCardTargetKind::Skill, FName(Host)}}) || !ActiveTerms(*this, F, Host, Terms)
+        || !TestTrue(TEXT("The wall host compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Owner).AttributeProjection, Source, Terms, Error)))
+    { return false; }
+    const auto Release = [&](const FVector& Point, int64 NowMs)
+    {
+        F.Now(NowMs);
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Source = Source;
+        Action.TargetPoint = Point;
+        FLDCombatHit Hit = FFixture::Hit(Owner, Owner, 1000);
+        Hit.Source = Source;
+        Hit.CastLedger = MakeShared<FLDCombatCastLedger>();
+        bool bHandled = false;
+        return FAccess::Delivery(*F.Driver, F.Body(Owner), Terms.Values, Terms.Target, Action, Hit, NowMs, bHandled, Error);
+    };
+    TArray<FLDCombatBag>& Bags = FAccess::Bags(*F.Driver);
+    const FVector First = F.Foot(Owner) + FVector(300, 0, 0);
+    if (!TestTrue(TEXT("A tapped wall is raised: ") + Error, Release(First, 1000)) || !TestEqual(TEXT("One wall"), Bags.Num(), 1)) { return false; }
+    bool bGood = TestTrue(TEXT("A tapped wall stands where it was aimed, not past its impact"), FVector::Dist2D(Bags[0].CentreCm, First) < 1.);
+    bGood &= TestTrue(TEXT("square to the throw"), FMath::Abs(Bags[0].Along.X) < 1e-3);
+    const FVector Second = F.Foot(Owner) + FVector(0, 300, 0);
+    if (!TestTrue(TEXT("A second wall is raised: ") + Error, Release(Second, 1500))) { return false; }
+    bGood &= TestEqual(TEXT("Walls of one skill stand together, each for its own life"), Bags.Num(), 2);
+
+    // Raised on its own caster, the wall lets that body walk out, then holds it like any other.
+    if (!TestTrue(TEXT("A wall is raised on its caster: ") + Error, Release(F.Foot(Owner), 2000)) || !TestEqual(TEXT("Three walls"), Bags.Num(), 3))
+    { return false; }
+    AActor* OnCaster = Bags.Last().Blocker.Get();
+    UCapsuleComponent* Capsule = F.Actor(Owner).GetCapsuleComponent();
+    bGood &= TestTrue(TEXT("The caster under it walks out through it"), OnCaster && Capsule->GetMoveIgnoreActors().Contains(OnCaster));
+    F.Place(Owner, 0, -500);
+    if (!TestTrue(TEXT("The bags advance: ") + Error, FAccess::AdvanceBags(*F.Driver, 2100, Error))) { return false; }
+    bGood &= TestFalse(TEXT("and is held by it again once it stands clear"), Capsule->GetMoveIgnoreActors().Contains(OnCaster));
+
+    // A walk that runs into a wall goes round its nearer end, every leg clear of it.
+    FAccess::ClearBags(*F.Driver);
+    F.Place(Walker, 0, -400);
+    const FVector Start = F.Foot(Walker), Goal = Start + FVector(0, 800, 0);
+    const FVector Middle = Start + FVector(0, 400, 0);
+    if (!TestTrue(TEXT("A wall is raised across the walk: ") + Error, Release(Middle + FVector(60, 0, 0), 3000)) || Bags.IsEmpty()) { return false; }
+    const ALDCombatBagBlocker* Blocker = Cast<ALDCombatBagBlocker>(Bags[0].Blocker.Get());
+    if (!TestNotNull(TEXT("The wall has its blocker"), Blocker)) { return false; }
+    TArray<FVector> Path = {Start, Goal};
+    bGood &= TestTrue(TEXT("The walk is routed round the wall"), LDPathSteering::RouteAroundCreations(Path, 1, F.Actor(Walker)) && Path.Num() > 2);
+    const FLDCreationFootprint& Print = Blocker->Footprint();
+    const double Radius = Capsule->GetScaledCapsuleRadius();
+    bool bClear = true;
+    FVector Last = Start;
+    for (int32 Index = 1; Index < Path.Num(); ++Index)
+    {
+        for (int32 Step = 0; Step <= 20; ++Step) { bClear &= !Print.Holds(FMath::Lerp(Last, Path[Index], Step / 20.), Radius - 1.); }
+        Last = Path[Index];
+    }
+    bGood &= TestTrue(TEXT("every leg of it clear of the wall's body"), bClear);
+
+    // On a slope each segment stands on the ground under it.
+    const ULDMapRegistry* Registry = F.World->GetSubsystem<ULDMapRegistry>();
+    FVector Min = FVector::ZeroVector, Max = FVector::ZeroVector;
+    if (!TestTrue(TEXT("The Demo world has its bounds"), Registry && Registry->GetGeometry()
+        && Registry->GetGeometry()->Surfaces[0].MinCm.ToVector(Min, Error) && Registry->GetGeometry()->Surfaces[0].MaxCm.ToVector(Max, Error)))
+    { return false; }
+    FVector Slope = FVector::ZeroVector, Across = FVector::ZeroVector;
+    for (double X = Min.X + 400.; X <= Max.X - 400. && Slope.IsZero(); X += 200.)
+    {
+        for (double Y = Min.Y + 400.; Y <= Max.Y - 400. && Slope.IsZero(); Y += 200.)
+        {
+            FVector Mid, A, B;
+            if (!Registry->ResolveWalkableGround(FVector2D(X, Y), Mid, nullptr, false)) { continue; }
+            for (const FVector& Way : {FVector(1, 0, 0), FVector(0, 1, 0)})
+            {
+                if (LDCreationGround::GroundNear(*F.World, Mid - Way * 250., A) && LDCreationGround::GroundNear(*F.World, Mid + Way * 250., B)
+                    && FMath::Abs(B.Z - A.Z) > 80. && FMath::Abs(B.Z - A.Z) < 250.)
+                { Slope = Mid; Across = Way; break; }
+            }
+        }
+    }
+    if (!TestFalse(TEXT("The Demo world has a walkable slope"), Slope.IsZero())) { return false; }
+    FAccess::ClearBags(*F.Driver);
+    FLDDemoEffectDefinition Wall = *FindEffect(Terms.Values, ELDDemoEffectOp::Bag);
+    FLDCombatHit Payload = FFixture::Hit(Owner, Owner, 1000);
+    Payload.Source = Source;
+    if (!TestTrue(TEXT("A wall is raised on the slope: ") + Error,
+        FAccess::PlaceWall(*F.Driver, F.Body(Owner), Payload, Wall, Slope, Across, 4000, Error)) || Bags.IsEmpty()) { return false; }
+    int32 Segments = 0;
+    double Lowest = TNumericLimits<double>::Max(), Highest = -TNumericLimits<double>::Max();
+    bool bOnGround = true;
+    TInlineComponentArray<UBoxComponent*> Parts(Bags[0].Blocker.Get());
+    for (const UBoxComponent* Part : Parts)
+    {
+        const FVector Centre = Part->GetComponentLocation();
+        const double Bottom = Centre.Z - Part->GetScaledBoxExtent().Z;
+        FVector Ground;
+        bOnGround &= LDCreationGround::GroundNear(*F.World, FVector(Centre.X, Centre.Y, Bottom), Ground)
+            && FMath::IsNearlyEqual(Bottom, Ground.Z - ALDCombatBagBlocker::SinkCm, 30.);
+        Lowest = FMath::Min(Lowest, Bottom);
+        Highest = FMath::Max(Highest, Bottom);
+        ++Segments;
+    }
+    bGood &= TestTrue(TEXT("A wall on a slope stands in segments"), Segments > 1);
+    bGood &= TestTrue(TEXT("each on the ground under it"), bOnGround);
+    bGood &= TestTrue(TEXT("following the slope's rise"), Highest - Lowest > 60.);
     return bGood;
 }
 

@@ -91,30 +91,54 @@ bool ALDCombatDirector::ReleaseLibrary(FLDBodyCombatState& Body, const FLDCombat
             if (!SpawnGround(Kind,Applier,Centre,NowMs,Error,Radius,Life)) { return false; }
         }
     }
-    // tape: a line across the landing point: along a dragged release's line, else square to the throw. A ground release
-    // carries no facing, so the throw runs from the caster's foot to the landing point (its facing when it throws at its
-    // own feet).
-    if (const FLDDemoEffectDefinition* Line=Find(ELDDemoEffectOp::Tape); Line && Terms.Target.Mode==ELDDemoTargetMode::GroundPoint)
+    // tape: a ground release lays it across the landing point: along a dragged release's line, else square to the throw (a
+    // ground release carries no facing, so the throw runs from the caster's foot to the landing point; its facing when it
+    // throws at its own feet). A flight lays it along its aim from the caster's foot.
+    const ELDDemoTargetMode TapeMode=Terms.Target.Mode;
+    if (const FLDDemoEffectDefinition* Line=Find(ELDDemoEffectOp::Tape);
+        Line && (TapeMode==ELDDemoTargetMode::GroundPoint || TapeMode==ELDDemoTargetMode::DirectionProjectile))
     {
-        FVector Square=FVector(LineAlong.X,LineAlong.Y,0.).GetSafeNormal();
-        if (Square.IsNearlyZero())
+        const double Length=Cm(Line->DistanceCm);
+        const ALDCharacter* Thrower=ActorOf(Body);
+        FVector A, B;
+        if (TapeMode==ELDDemoTargetMode::DirectionProjectile)
         {
-            FVector Throw=FVector(TargetPoint.X-OriginFoot.X,TargetPoint.Y-OriginFoot.Y,0.).GetSafeNormal2D();
-            if (Throw.IsNearlyZero()) { Throw=Aim; }
-            if (const ALDCharacter* Thrower=ActorOf(Body); Throw.IsNearlyZero() && Thrower) { Throw=Thrower->GetActorForwardVector().GetSafeNormal2D(); }
-            if (Throw.IsNearlyZero()) { Error=TEXT("A tape has no throw to lie across."); return false; }
-            Square=FVector(-Throw.Y,Throw.X,0.);
+            FVector Way=Aim;
+            if (Way.IsNearlyZero() && Thrower) { Way=Thrower->GetActorForwardVector().GetSafeNormal2D(); }
+            if (Way.IsNearlyZero()) { Error=TEXT("A tape has no aim to lie along."); return false; }
+            A=OriginFoot;
+            B=OriginFoot+Way*Length;
         }
-        const FVector Centre(TargetPoint.X,TargetPoint.Y,OriginFoot.Z);
-        const double Half=Cm(Line->DistanceCm)*.5;
+        else
+        {
+            FVector Square=FVector(LineAlong.X,LineAlong.Y,0.).GetSafeNormal();
+            if (Square.IsNearlyZero())
+            {
+                FVector Throw=FVector(TargetPoint.X-OriginFoot.X,TargetPoint.Y-OriginFoot.Y,0.).GetSafeNormal2D();
+                if (Throw.IsNearlyZero()) { Throw=Aim; }
+                if (Throw.IsNearlyZero() && Thrower) { Throw=Thrower->GetActorForwardVector().GetSafeNormal2D(); }
+                if (Throw.IsNearlyZero()) { Error=TEXT("A tape has no throw to lie across."); return false; }
+                Square=FVector(-Throw.Y,Throw.X,0.);
+            }
+            const FVector Centre(TargetPoint.X,TargetPoint.Y,OriginFoot.Z);
+            A=Centre-Square*Length*.5;
+            B=Centre+Square*Length*.5;
+        }
+        // Its two posts stand on the ground under them (a crossing is judged in plan; the posts are what everyone sees).
+        if (const UWorld* World=GetWorld())
+        {
+            FVector Ground;
+            if (LDCreationGround::GroundNear(*World,A,Ground)) { A.Z=Ground.Z; }
+            if (LDCreationGround::GroundNear(*World,B,Ground)) { B.Z=Ground.Z; }
+        }
         FLDCombatTape& Laid=Tapes.AddDefaulted_GetRef();
         Laid.EffectId=EffectId;
         Laid.SourceBody={Body.Victim,Body.Identity};
         Laid.SourceEntity=Body.Victim.EntityId;
         Laid.CreditOwner=Credit;
         Laid.Source=Source;
-        Laid.A=Centre-Square*Half;
-        Laid.B=Centre+Square*Half;
+        Laid.A=A;
+        Laid.B=B;
         Laid.EndMs=NowMs+Line->DurationMs;
         Laid.StunMs=Line->SecondaryDurationMs;
         Laid.SlowBp=Line->RatioBp;
@@ -624,6 +648,8 @@ bool ALDCombatDirector::PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombat
     Payload.SourceEntity=Body.Victim.EntityId;
     Payload.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
     Payload.Source=Source;
+    // Every hit a creation's payload ever issues is classified (the board itself settles nothing).
+    Payload.HitClass=ELDCombatHitClass::Ability;
     FLDDemoEffectDefinition Shape;
     Shape.Opcode=static_cast<uint16>(ELDDemoEffectOp::Bag);
     Shape.DistanceCm=Escort.RadiusCm;
@@ -662,6 +688,8 @@ bool ALDCombatDirector::PlaceStake(FLDBodyCombatState& Body, const FLDCombatSour
     Payload.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
     Payload.Source=Source;
     Payload.CastLedger=CastLedger;
+    // Every hit a creation's payload ever issues is classified (a stake itself settles nothing).
+    Payload.HitClass=ELDCombatHitClass::Ability;
     FLDDemoEffectDefinition Shape;
     Shape.Opcode=static_cast<uint16>(ELDDemoEffectOp::Bag);
     Shape.DistanceCm=Line.RadiusCm;

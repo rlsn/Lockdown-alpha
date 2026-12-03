@@ -591,6 +591,7 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
         return false;
     }
     FMotion& Track = Motion.FindOrAdd(Ref.Victim.EntityId);
+    if (Track.bActive) { LDPathSteering::RouteAroundCreations(Track.Points, Track.Index, *Body); }
     FVector Input = Track.bActive ? LDPathSteering::Steering(Track.Points, Track.Index, *Body) : FVector::ZeroVector;
     // The route runs through other monsters (navigation does not go round bodies): a member chasing behind another, or
     // returning past its camp mates, steps round the nearest one ahead instead of pushing into it until its walk stalls.
@@ -1533,7 +1534,9 @@ bool ALDCampDirector::CreateBody(const FLDLegalGround& Ground, const FLDDemoMons
     Movement->SetMovementMode(MOVE_Walking);
     Movement->FindFloor(Body->GetActorLocation(), Movement->CurrentFloor, false, nullptr);
     Movement->SetBaseFromFloor(Movement->CurrentFloor);
-    if (!Movement->CurrentFloor.IsWalkableFloor() || Movement->CurrentFloor.HitResult.GetComponent() != Ground.Floor.Get()
+    const ULDMapRegistry* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
+    if (!Movement->CurrentFloor.IsWalkableFloor() || !Registry
+        || !Registry->IsRegisteredSupport(Movement->CurrentFloor.HitResult.GetComponent(), Ground.Floor.Get())
         || !Body->GetActorLocation().Equals(Origin, .000001))
     {
         Error = FString::Printf(TEXT("Prepared body does not occupy its registered placement: %s walkable=%d floor=%s expected=%s location=%s origin=%s deltaXY=%.9f deltaZ=%.9f floorDist=%.9f penetrating=%d."),

@@ -28,6 +28,8 @@
 #include "UI/LDHUD.h"
 #include "UI/LDMinimap.h"
 #include "Vision/LDWorldViewRelay.h"
+#include "Combat/LDCombatBagBlocker.h"
+#include "EngineUtils.h"
 
 namespace LDNavigationDetail
 {
@@ -850,6 +852,7 @@ void ULDNavigationComponent::TickComponent(float Delta, ELevelTick TickType, FAc
     if (!bFollowing || !Body || PC->HasAuthority()) { return; }
     if (Body->GetCharacterMovement()->HasRootMotionSources()) { LastProgress=Now; return; }
     if (LDPathSteering::AtGoal(*Body,Destination,AcceptanceRadius)) { bFollowing=false; LDPathSteering::HaltLocomotion(Body); return; }
+    LDPathSteering::RouteAroundCreations(Points,PointIndex,*Body);
     FVector Input=LDPathSteering::Steering(Points,PointIndex,*Body);
     const ALDGameState* Public=GetWorld()->GetGameState<ALDGameState>();
     const ALDWorldViewRelay* Relay=PC->LocalView();
@@ -991,18 +994,20 @@ bool ULDNavigationComponent::OwnBagUnderPointer(FVector& OutPoint) const
     FVector Start, Direction;
     if (!PC || !GetWorld() || !PointerPosition(Cursor) || !PC->DeprojectScreenPositionToWorld(Cursor.X, Cursor.Y, Start, Direction))
     { return false; }
-    // A seen bag's proxy carries the server blocker's box (WorldDynamic, LDWorldViewRelay ApplyLook).
-    TArray<FHitResult> Hits;
-    GetWorld()->LineTraceMultiByObjectType(Hits, Start, Start + Direction * 100000., FCollisionObjectQueryParams(ECC_WorldDynamic),
-        FCollisionQueryParams(SCENE_QUERY_STAT(LDOwnBagPick), false));
-    for (const FHitResult& Hit : Hits)
+    // A seen own wall is picked where the pointer's ray crosses its middle height inside its plan (with a little slack), the
+    // nearest one along the ray first; its proxy need not collide (the authority's own view leaves that to its blockers).
+    double Best = TNumericLimits<double>::Max();
+    for (TActorIterator<ALDObservedProjectileProxy> It(GetWorld()); It; ++It)
     {
-        const auto* Proxy = Cast<ALDObservedProjectileProxy>(Hit.GetActor());
-        if (!Proxy || !Proxy->IsOwnBag()) { continue; }
-        OutPoint = FVector(Hit.ImpactPoint.X, Hit.ImpactPoint.Y, Proxy->GetActorLocation().Z);
-        return true;
+        FLDCreationFootprint Print;
+        if (!It->IsOwnBag() || !It->ReadFootprint(Print) || FMath::IsNearlyZero(Direction.Z)) { continue; }
+        const double Distance = (Print.Centre.Z + ALDCombatBagBlocker::HeightCm * .5 - Start.Z) / Direction.Z;
+        const FVector At = Start + Direction * Distance;
+        if (Distance <= 0. || Distance >= Best || !Print.Holds(At, 25.)) { continue; }
+        Best = Distance;
+        OutPoint = FVector(At.X, At.Y, Print.Centre.Z);
     }
-    return false;
+    return Best < TNumericLimits<double>::Max();
 }
 
 ALDBreakableProp* ULDNavigationComponent::BreakableUnderPointer() const

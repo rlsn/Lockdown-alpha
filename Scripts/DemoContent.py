@@ -940,7 +940,11 @@ def build_card_deliveries(card):
             modes &= {"Unit", "DirectionProjectile"}
         elif op == "projectile_fan":
             modes &= {"DirectionProjectile"}
-        elif op in ("tape", "leap"):
+        elif op == "demolish":
+            modes &= {"GroundPoint", "Self", "DirectionProjectile"}
+        elif op == "tape":
+            modes &= {"GroundPoint", "DirectionProjectile"}
+        elif op == "leap":
             modes &= {"GroundPoint"}
         elif op in ("creation_burst", "link_line"):
             modes &= {"GroundPoint", "Self", "DirectionProjectile"}

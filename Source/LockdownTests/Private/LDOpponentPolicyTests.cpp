@@ -4517,4 +4517,146 @@ bool FLDDemoOpponentDecisionStaggerTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// The movement mechanics a crafted skill carries: a tether keeps a rival beyond attack reach, a dash back answers a rival closing
+// in on a protecting body, and a swap leaves the rival in an enemy ground or takes him into the caster's own. Q holds a plain
+// damaging skill of the same delivery, so each case shows the mechanic skill chosen over it. A cooling skill whose blink-back
+// window is open is pressed again to dash back.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentMovementMechanicsTest, "Lockdown.Rules.DemoOpponentPolicy.MovementMechanics",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentMovementMechanicsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDOpponentPolicyTests;
+    using EBody = ELDOpponentBodyKind;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(*this, Catalog)) { return false; }
+    const FLDDemoContentSnapshot& C = *Catalog;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(*this, C, Base)) { return false; }
+    Base.Self.Level = 1;
+    Base.Self.CardCapacity = 6;
+    const FLDDemoAbilityDefinition* PlainQ = CraftedHost(C, {ELDDemoTargetMode::Unit}, 0);
+    const FLDDemoAbilityDefinition* MechanicW = CraftedHost(C, {ELDDemoTargetMode::Unit}, 1);
+    if (!TestTrue(TEXT("The catalog has targeted deliveries on Q and W"), PlainQ && MechanicW)) { return false; }
+    const auto Pick = [&](const FLDDemoCardDefinition& Card, TArray<FLDOpponentUnit> Units, bool bLow, TArray<FLDOpponentGround> Grounds)
+    {
+        auto Frame = Base;
+        Frame.Self.Actives = {Active(*PlainQ->Id, 0), Active(*MechanicW->Id, 1)};
+        Frame.Self.Cards = {InstalledOn(1, Card.Id, MechanicW->Id)};
+        Frame.Self.Sources = {ReadySource(ELDOpponentSourceSlot::Q, PlainQ->Id), ReadySource(ELDOpponentSourceSlot::W, MechanicW->Id)};
+        if (bLow) { Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 5; }
+        Frame.Units = MoveTemp(Units);
+        Frame.Grounds = MoveTemp(Grounds);
+        FLDOpponentPolicyState State;
+        const FLDOpponentBodyIntent Body = LDOpponentPolicy::EngageUnit(Frame, C, State, Frame.Units[0]);
+        return Body.Kind == EBody::Activate ? Body.Source : ELDOpponentSourceSlot::Dash;
+    };
+    const auto Ground = [](bool bEnemy)
+    {
+        FLDOpponentGround Out;
+        Out.Kind = 1;
+        Out.View.Shape = ELDObservedGroundShape::Circle;
+        Out.View.CentreCm = FVector::ZeroVector;
+        Out.View.RadiusCm = 150.f;
+        Out.bEnemy = bEnemy;
+        return Out;
+    };
+    FLDOpponentSelf Probe = Base.Self;
+    Probe.Actives = {Active(*MechanicW->Id, 1)};
+    const double Range = RangeOf(Probe, Probe.Actives[0], C);
+    const double Attack = double(Base.Self.Attributes.AttackRangeCm.Numerator) / double(Base.Self.Attributes.AttackRangeCm.Denominator);
+    const double Near = FMath::Min(Attack, Range) * .8;
+    bool bGood = true;
+    const auto CardWith = [&](ELDDemoEffectOp Op) { return FittingBuildCard(C, *MechanicW, [Op](const FLDDemoCardDefinition& Row) { return HasOp(Row, Op); }); };
+
+    if (const FLDDemoCardDefinition* Leash = CardWith(ELDDemoEffectOp::Tether); Leash && Range > Attack + 20.)
+    {
+        bGood &= TestTrue(TEXT("A tether goes on a rival beyond attack reach"),
+            Pick(*Leash, {Unit(2, ELDOpponentUnitKind::Contender, .5 * (Attack + Range), 0)}, false, {}) == ELDOpponentSourceSlot::W);
+        bGood &= TestTrue(TEXT("Within attack reach the plain skill goes first"),
+            Pick(*Leash, {Unit(2, ELDOpponentUnitKind::Contender, Near, 0)}, false, {}) == ELDOpponentSourceSlot::Q);
+    }
+    else { AddWarning(TEXT("No tether card fits a targeted delivery with reach beyond attack range.")); }
+
+    if (const FLDDemoCardDefinition* Recoil = CardWith(ELDDemoEffectOp::DashBack))
+    {
+        bGood &= TestTrue(TEXT("A protecting body hits and dashes back from a rival closing in"),
+            Pick(*Recoil, {Unit(2, ELDOpponentUnitKind::Contender, Near, 0)}, true, {}) == ELDOpponentSourceSlot::W);
+        bGood &= TestTrue(TEXT("At full health the dash back waits"),
+            Pick(*Recoil, {Unit(2, ELDOpponentUnitKind::Contender, Near, 0)}, false, {}) == ELDOpponentSourceSlot::Q);
+    }
+    else { AddWarning(TEXT("No dash-back card fits a targeted delivery.")); }
+
+    if (const FLDDemoCardDefinition* Swap = CardWith(ELDDemoEffectOp::Swap))
+    {
+        const double Out = FMath::Max(Near, 200.);
+        if (Out <= Range)
+        {
+            bGood &= TestTrue(TEXT("A swap leaves the rival in the enemy ground the caster stands in"),
+                Pick(*Swap, {Unit(2, ELDOpponentUnitKind::Contender, Out, 0)}, false, {Ground(true)}) == ELDOpponentSourceSlot::W);
+            bGood &= TestTrue(TEXT("A swap takes the rival into the caster's own ground"),
+                Pick(*Swap, {Unit(2, ELDOpponentUnitKind::Contender, Out, 0)}, false, {Ground(false)}) == ELDOpponentSourceSlot::W);
+            bGood &= TestTrue(TEXT("Without a ground to trade the plain skill goes first"),
+                Pick(*Swap, {Unit(2, ELDOpponentUnitKind::Contender, Out, 0)}, false, {}) == ELDOpponentSourceSlot::Q);
+        }
+    }
+    else { AddWarning(TEXT("No swap card fits a targeted delivery.")); }
+
+    // blink_back: W cools down with its window open; a protecting body presses it again when a rival closes in.
+    const auto Blink = [&](bool bLow)
+    {
+        auto Frame = Base;
+        Frame.Self.Actives = {Active(*PlainQ->Id, 0), Active(*MechanicW->Id, 1)};
+        FLDOpponentSource Open = ReadySource(ELDOpponentSourceSlot::W, MechanicW->Id);
+        Open.bReady = false;
+        Open.bBlinkBack = true;
+        FLDOpponentSource Cooling = ReadySource(ELDOpponentSourceSlot::Q, PlainQ->Id);
+        Cooling.bReady = false;
+        Frame.Self.Sources = {Cooling, Open};
+        if (bLow) { Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 5; }
+        Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, Near, 0)};
+        FLDOpponentPolicyState State;
+        return LDOpponentPolicy::EngageUnit(Frame, C, State, Frame.Units[0]);
+    };
+    const FLDOpponentBodyIntent Back = Blink(true);
+    bGood &= TestTrue(TEXT("A protecting body presses the open blink-back window at the rival"), Back.Kind == EBody::Activate
+        && Back.Source == ELDOpponentSourceSlot::W && Back.Handle == FGuid(0xD0, 0, 0, 2));
+    const FLDOpponentBodyIntent Stay = Blink(false);
+    bGood &= TestFalse(TEXT("At full health the window is left open"), Stay.Kind == EBody::Activate && Stay.Source == ELDOpponentSourceSlot::W);
+
+    // A backward escape dash on a self delivery aims at the chaser, so the dash carries the caster away from him.
+    if (const FLDDemoAbilityDefinition* SelfW = CraftedHost(C, {ELDDemoTargetMode::Self}, 1))
+    {
+        const FLDDemoCardDefinition* Vanish = FittingBuildCard(C, *SelfW, [](const FLDDemoCardDefinition& Row)
+        {
+            if (!HasOp(Row, ELDDemoEffectOp::LockBreak)) { return false; }
+            for (const auto& Effect : Row.Effects) { if (Effect.GetOp() == ELDDemoEffectOp::Dash && Effect.bReverse) { return true; } }
+            return false;
+        });
+        if (Vanish)
+        {
+            auto Frame = Base;
+            Frame.Self.Actives = {Active(*PlainQ->Id, 0), Active(*SelfW->Id, 1)};
+            Frame.Self.Cards = {InstalledOn(1, Vanish->Id, SelfW->Id)};
+            FLDOpponentSource Cooling = ReadySource(ELDOpponentSourceSlot::Q, PlainQ->Id);
+            Cooling.bReady = false;
+            Frame.Self.Sources = {Cooling, ReadySource(ELDOpponentSourceSlot::W, SelfW->Id)};
+            Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 5;
+            Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, Near, 0)};
+            FLDOpponentPolicyState State;
+            const FLDOpponentBodyIntent Flee = LDOpponentPolicy::EngageUnit(Frame, C, State, Frame.Units[0]);
+            const FVector Toward = (Frame.Units[0].FootCm - Frame.Self.FootCm).GetSafeNormal2D();
+            bGood &= TestTrue(TEXT("A protecting body casts its backward escape dash aimed at the chaser"), Flee.Kind == EBody::Activate
+                && Flee.Source == ELDOpponentSourceSlot::W && FVector::DotProduct(Flee.Direction.GetSafeNormal2D(), Toward) > .99);
+            FLDCombatActionRequest Request;
+            FString Error;
+            bGood &= TestTrue(TEXT("The self request carries that heading"), LDOpponentRequests::BuildAction(Flee, 1, 1, 1, 0, Request, Error)
+                && FVector::DotProduct(FVector(Request.Target.Direction), Toward) > .99);
+        }
+        else { AddWarning(TEXT("No backward escape card fits a self delivery.")); }
+    }
+    else { AddWarning(TEXT("The catalog has no self delivery on W.")); }
+    return bGood;
+}
+
 #endif

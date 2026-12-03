@@ -171,6 +171,13 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
             FLDTurfEvent& Started = Out.Add_GetRef({ELDTurfEventKind::DeliveryStarted, Body.Contender, Row->Serial, Row->SourceTurf, Body.FootCm, AtMs});
             Started.Gate = Gate->Id;
         }
+        else if (Params.bContestPauses && LastStepAtMs >= 0 && AtMs > LastStepAtMs
+            && Bodies.ContainsByPredicate([&](const FLDTurfBodySample& Other)
+                { return Other.Contender != Body.Contender && Eligible(Other) && Gate->Contains(Other.FootCm); }))
+        {
+            // A contested channel holds still: the time since the last boundary does not count toward the delivery.
+            Channel->DueAtMs += AtMs - LastStepAtMs;
+        }
         if (Channel->DueAtMs > AtMs) { continue; }
         FLDTurfScore& Score = Scores.FindOrAdd(Body.Contender);
         if (Score.Score == MAX_int32)
@@ -187,6 +194,7 @@ bool FLDTurfRush::Step(int64 AtMs, const TArray<FLDTurfBodySample>& Bodies, TArr
         Deliveries.Remove(Body.Contender);
         if (Score.Score >= Params.WinScore) { Reached.Add(Body.Contender); }
     }
+    LastStepAtMs = AtMs;
     Error.Reset();
     return true;
 }

@@ -5,6 +5,7 @@
 #include "Algo/AllOf.h"
 #include "Algo/Compare.h"
 #include "Combat/LDChainRules.h"
+#include "Combat/LDSkillCraft.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDGrowthProtocol.h"
 #include "Misc/AutomationTest.h"
@@ -323,11 +324,18 @@ bool FLDGrowthElementDropsTest::RunTest(const FString& Parameters)
         return Card ? Card->Type : ELDCardType::Count;
     };
     // Offers and shelves hold passive and build cards only; an element drop shows element build cards, the Boss five build cards.
-    bool bOfferForms = true, bShelfForms = true, bElement = true, bBoss = true;
+    bool bOfferForms = true, bShelfForms = true, bElement = true, bBoss = true, bMechanism = true, bRest = true;
+    constexpr uint32 Mechanics = (1u << uint8(ELDSkillClause::Displace)) | (1u << uint8(ELDSkillClause::Creation))
+        | (1u << uint8(ELDSkillClause::Element)) | (1u << uint8(ELDSkillClause::SelfGain));
+    const auto IsMechanism = [&Content, &Mechanics](FName Id)
+    {
+        const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Id; });
+        return Card && Card->Form == ELDCardForm::Build && (LDSkillCraft::Clauses(ELDDemoTargetMode::Self, Card->Effects) & Mechanics) != 0;
+    };
     const int32 Size = LDProgression::CardOfferSize(Content.Parameters, ELDCardOfferSource::ElementCard);
     for (uint32 Seed = 1; Seed <= 300; ++Seed)
     {
-        TArray<FName> Offer, Element, Boss;
+        TArray<FName> Offer, Element, Boss, Mechanism, Rest;
         LDProgression::DrawCardOffer(Content, Of, 3, LDProgression::ShopSeed(Secret, Contender, Seed), Offer);
         for (const FName& Card : Offer) { bOfferForms &= FormOf(Card) == ELDCardForm::Body || FormOf(Card) == ELDCardForm::Build; }
         TArray<FLDShopSlot> Shelf;
@@ -341,11 +349,17 @@ bool FLDGrowthElementDropsTest::RunTest(const FString& Parameters)
             && Element.Num() == Size && Algo::AllOf(Element, [&](FName Id) { return FormOf(Id) == ELDCardForm::Build && TypeOf(Id) == ELDCardType::Element; });
         bBoss &= LDProgression::DrawCardOfferForSource(Content, Of, ELDCardOfferSource::BossBuildCard, Seed, Boss) == ELDGrowthReason::None
             && Boss.Num() == 5 && TSet<FName>(Boss).Num() == 5 && Algo::AllOf(Boss, [&](FName Id) { return FormOf(Id) == ELDCardForm::Build; });
+        bMechanism &= LDProgression::DrawCardOfferForSource(Content, Of, ELDCardOfferSource::RestMechanism, Seed, Mechanism) == ELDGrowthReason::None
+            && Mechanism.Num() == Size && Algo::AllOf(Mechanism, IsMechanism);
+        bRest &= LDProgression::DrawCardOfferForSource(Content, Of, ELDCardOfferSource::Rest, Seed, Rest) == ELDGrowthReason::None
+            && Rest.Num() == Size && Algo::AllOf(Rest, [&](FName Id) { return FormOf(Id) == ELDCardForm::Build; });
     }
     bGood &= TestTrue(TEXT("Card offers hold passive and build cards only"), bOfferForms);
     bGood &= TestTrue(TEXT("Shelves sell passive and build cards only"), bShelfForms);
     bGood &= TestTrue(TEXT("An element drop offers element build cards"), bElement);
     bGood &= TestTrue(TEXT("The Boss offers five distinct build cards"), bBoss);
+    bGood &= TestTrue(TEXT("A rest's mechanism offer shows build cards that displace, create, add an element or gain"), bMechanism);
+    bGood &= TestTrue(TEXT("A rest's build offer shows build cards"), bRest);
     // A chance of 0 never drops; 10000 always does; the same seed decides the same way.
     bGood &= TestFalse(TEXT("A zero chance drops nothing"), LDProgression::ElementDropHits(7, 0));
     bGood &= TestTrue(TEXT("A certain chance drops"), LDProgression::ElementDropHits(7, 10000));

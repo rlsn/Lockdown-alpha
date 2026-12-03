@@ -8,6 +8,7 @@
 #include "UI/LDRecapChain.h"
 #include "UI/LDChainCodex.h"
 #include "Combat/LDChainRules.h"
+#include "Combat/LDCombatBagBlocker.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDBroadcastPaint.h"
@@ -4209,7 +4210,23 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                 RangeRing(End-FVector(0,0,4.f),EndpointRadiiCm[RIdx],RingTint,bInnerSweetSpot?2.4f:2.0f);
             }
             // A dragged ground skill (tape, wall): the line it lays, centred where the press pinned it (or the aim point),
-            // along the drag; a short drag lays it square to the throw.
+            // along the drag; a short drag lays it square to the throw. A flight's tape runs along its aim from the feet. Both
+            // lie on the ground they will stand on.
+            const auto GroundLine=[&](const FVector& Centre,const FVector& Along,double LengthCm)
+            {
+                const UWorld* LineWorld=GetWorld();
+                const double Half=LengthCm*.5;
+                const int32 Count=LDCreationGround::SegmentsFor(Half);
+                TArray<FVector> Feet;
+                if (LineWorld) { LDCreationGround::LineFeet(*LineWorld,Centre,FVector2D(Along),Half,Count,Feet); }
+                else { Feet.Add(Centre); }
+                TArray<FVector,TInlineAllocator<26>> Points;
+                Points.Add(FVector(Centre.X,Centre.Y,Feet[0].Z)-Along*Half);
+                Points.Append(Feet);
+                Points.Add(FVector(Centre.X,Centre.Y,Feet.Last().Z)+Along*Half);
+                for(int32 Index=1;Index<Points.Num();++Index)
+                {DrawWorldSegment(Points[Index-1]+FVector(0,0,4.f),Points[Index]+FVector(0,0,4.f),Preview,4.f);}
+            };
             if(bPoint&&bArmedEntry)
             {
                 const double LineCm=PC->LineAimLengthCm(Armed);
@@ -4217,14 +4234,19 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                 {
                     FVector Anchor;
                     const bool bPinned=PC->ReadLineAnchor(Anchor);
-                    const FVector Centre=bPinned?FVector(Anchor.X,Anchor.Y,End.Z):End;
+                    const FVector Centre=bPinned?Anchor:FVector(End.X,End.Y,AimWorldPoint.Z);
                     const FVector Drag(AimWorldPoint.X-Centre.X,AimWorldPoint.Y-Centre.Y,0.);
                     const FVector Throw=FVector(Centre.X-AuthorityFeet.X,Centre.Y-AuthorityFeet.Y,0.).GetSafeNormal2D();
                     const FVector Along=bPinned&&Drag.Size2D()>=40.?Drag.GetSafeNormal2D()
                         :(Throw.IsNearlyZero()?FVector(-Dir.Y,Dir.X,0.):FVector(-Throw.Y,Throw.X,0.));
-                    DrawWorldSegment(Centre-Along*LineCm*.5,Centre+Along*LineCm*.5,Preview,4.f);
-                    if(bPinned){DrawWorldSegment(Centre,FVector(AimWorldPoint.X,AimWorldPoint.Y,Centre.Z),Preview.CopyWithNewOpacity(Preview.A*.4f),1.4f);}
+                    GroundLine(Centre,Along,LineCm);
+                    if(bPinned){DrawWorldSegment(Centre+FVector(0,0,4.f),FVector(AimWorldPoint.X,AimWorldPoint.Y,AimWorldPoint.Z+4.f),Preview.CopyWithNewOpacity(Preview.A*.4f),1.4f);}
                 }
+            }
+            else if(bArmedEntry&&Source&&ELDDemoTargetMode(Source->TargetMode)==ELDDemoTargetMode::DirectionProjectile)
+            {
+                const double LineCm=PC->LineAimLengthCm(Armed,false);
+                if(LineCm>0.){GroundLine(AuthorityFeet+Dir*LineCm*.5,Dir,LineCm);}
             }
         }
     }

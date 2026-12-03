@@ -137,6 +137,7 @@ bool ALDPlayerController::CancelPreviewedQuickCastHolds()
         }
         const ELDCombatEntry Entry=SlotEntries[Index];
         QuickCastHolds[Index]={};
+        LineAnchors[Index].Reset();
         UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT armed-cancelled entry=%u"),uint32(Entry));
         ArmedCancelEntry=Entry;
         ++ArmedCancelSerial;
@@ -265,8 +266,7 @@ bool ALDPlayerController::ClearArmedAim()
     const bool bWasArmed=bAttackMoveArmed || ArmedEntry!=ELDCombatEntry::None || HasAnyQuickCastHold();
     bAttackMoveArmed=false;
     ArmedEntry=ELDCombatEntry::None;
-    LineAnchorCm.Reset();
-    LineAnchorEntry=ELDCombatEntry::None;
+    for (TOptional<FVector>& Anchor : LineAnchors) { Anchor.Reset(); }
     ClearAllQuickCastHolds();
     return bWasArmed;
 }
@@ -367,8 +367,7 @@ bool ALDPlayerController::ConfirmArmedCombat()
             Aim.Point=Anchor;
             const FVector Drag(AimWorldPoint.X-Anchor.X,AimWorldPoint.Y-Anchor.Y,0.);
             if (bAimed && Drag.Size2D()>=LineDragDeadzoneCm) { Aim.Direction=Drag.GetSafeNormal2D(); }
-            LineAnchorCm.Reset();
-            LineAnchorEntry=ELDCombatEntry::None;
+            ClearLineAnchor(ArmedEntry);
         }
         else if (bAimed)
         {
@@ -560,7 +559,7 @@ bool ALDPlayerController::NextCombatRequest(ELDCombatEntry Entry, const FLDComba
     return true;
 }
 
-bool ALDPlayerController::LoadRuntimeContent() const
+bool ALDPlayerController::LoadRuntimeContent()
 {
     if (!bRuntimeContentTried)
     {
@@ -571,54 +570,37 @@ bool ALDPlayerController::LoadRuntimeContent() const
     return RuntimeContent.IsValid();
 }
 
-double ALDPlayerController::LineAimLengthCm(ELDCombatEntry Entry) const
+double ALDPlayerController::LineAimLengthCm(ELDCombatEntry Entry, bool bDragged) const
 {
     const bool bCurrentView=CombatView.Generation==OwnerState.Match && CombatView.Life==OwnerState.Life;
     const FLDCombatEntryView* View=bCurrentView?LDPlayerOrdersDetail::FindEntry(CombatView,Entry):nullptr;
-    if (!View || View->DefinitionId.IsNone() || ELDDemoTargetMode(View->TargetMode)!=ELDDemoTargetMode::GroundPoint || !LoadRuntimeContent())
-    { return 0.; }
-    const FLDDemoContentDefinitions& Content=RuntimeContent->Get();
-    const auto Cm=[](const FLDDemoRational& Value) { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; };
-    double Length=0.;
-    const auto Read=[&](const TArray<FLDDemoEffectDefinition>& Effects)
-    {
-        for (const FLDDemoEffectDefinition& Effect : Effects)
-        {
-            if (Effect.GetOp()==ELDDemoEffectOp::Tape) { Length=FMath::Max(Length,Cm(Effect.DistanceCm)); }
-            else if (Effect.GetOp()==ELDDemoEffectOp::Bag) { Length=FMath::Max(Length,Cm(Effect.ExtraDistanceCm)); }
-        }
-    };
-    if (const FLDDemoAbilityDefinition* Ability=Content.Abilities.FindByPredicate([View](const FLDDemoAbilityDefinition& Row)
-        { return Row.Id==View->DefinitionId.ToString(); }))
-    { Read(Ability->Values.Effects); }
-    for (const FLDCardInstanceView& Installed : OwnerState.Growth.Progression.Cards)
-    {
-        if (!Installed.IsInstalled() || Installed.Target.Kind!=ELDCardTargetKind::Skill || Installed.Target.Active!=View->DefinitionId) { continue; }
-        if (const FLDDemoCardDefinition* Card=Content.Cards.FindByPredicate([&Installed](const FLDDemoCardDefinition& Row)
-            { return FName(*Row.Id)==Installed.DefinitionId; }))
-        { Read(Card->Effects); }
-    }
-    return Length;
+    if (!View || View->DefinitionId.IsNone() || (bDragged && ELDDemoTargetMode(View->TargetMode)!=ELDDemoTargetMode::GroundPoint)) { return 0.; }
+    return double(View->LineLengthCm);
 }
 
 bool ALDPlayerController::ReadLineAnchor(FVector& OutAnchor) const
 {
-    if (!LineAnchorCm.IsSet() || LineAnchorEntry!=ArmedEntry) { return false; }
-    OutAnchor=LineAnchorCm.GetValue();
+    const int32 Slot=QuickCastSlotIndex(ArmedEntry);
+    if (Slot==INDEX_NONE || !LineAnchors[Slot].IsSet()) { return false; }
+    OutAnchor=LineAnchors[Slot].GetValue();
     return true;
+}
+
+void ALDPlayerController::ClearLineAnchor(ELDCombatEntry Entry)
+{
+    if (const int32 Slot=QuickCastSlotIndex(Entry); Slot!=INDEX_NONE) { LineAnchors[Slot].Reset(); }
 }
 
 bool ALDPlayerController::PinLineAnchor(ELDCombatEntry Entry)
 {
-    LineAnchorCm.Reset();
-    LineAnchorEntry=ELDCombatEntry::None;
+    ClearLineAnchor(Entry);
+    const int32 Slot=QuickCastSlotIndex(Entry);
     const auto* Body=Cast<ALDCharacter>(GetPawn());
     FVector Point=FVector::ZeroVector;
-    if (!Body || !Navigation || LineAimLengthCm(Entry)<=0.
+    if (Slot==INDEX_NONE || !Body || !Navigation || LineAimLengthCm(Entry)<=0.
         || !Navigation->AimPoint(Body->GetActorLocation().Z-Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight(),Point))
     { return false; }
-    LineAnchorCm=Point;
-    LineAnchorEntry=Entry;
+    LineAnchors[Slot]=Point;
     return true;
 }
 
