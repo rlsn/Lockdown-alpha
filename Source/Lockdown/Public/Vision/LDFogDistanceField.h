@@ -2,6 +2,10 @@
 #include "CoreMinimal.h"
 #include "HAL/CriticalSection.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+class FLDFogDistanceFieldTest;
+#endif
+
 // Presentation only: reconstructs the received coverage bitmap. Never authorizes units or performs sight queries.
 namespace LDFogDistanceField
 {
@@ -21,6 +25,9 @@ namespace LDFogDistanceField
         uint8* Take(int32 Bytes);
         void Give(uint8* Pixels, int32 Bytes);
     private:
+#if WITH_DEV_AUTOMATION_TESTS
+        friend class ::FLDFogDistanceFieldTest;
+#endif
         struct FBuffer { uint8* Pixels; int32 Bytes; };
         FCriticalSection Lock;
         TArray<FBuffer> Free;

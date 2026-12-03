@@ -75,6 +75,13 @@ bool FLDFogDistanceFieldTest::RunTest(const FString&)
     TestEqual(TEXT("An in-flight upload retains its own pixels"), Large[Cells * 4 - 1], uint8(42));
     Uploads.Give(Reused, 4);
     Uploads.Give(Large, Cells * 4);
+    uint8* Partial = Uploads.Take(12);
+    Uploads.Give(Partial, 12);
+    TestTrue(TEXT("A partial upload replaces the cached full-field buffer"),
+        Uploads.Free.Num() == 1 && Uploads.FreeBytes == 12 && Uploads.Free[0].Pixels == Partial);
+    uint8* PartialAgain = Uploads.Take(12);
+    TestTrue(TEXT("A subsequent partial upload reuses its buffer"), PartialAgain == Partial);
+    Uploads.Give(PartialAgain, 12);
     return true;
 }
 #endif

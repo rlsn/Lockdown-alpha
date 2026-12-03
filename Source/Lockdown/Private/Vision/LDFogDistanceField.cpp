@@ -147,7 +147,7 @@ uint8* LDFogDistanceField::FUploadBuffers::Take(int32 Bytes)
         {
             if (Free[Index].Bytes != Bytes) { continue; }
             uint8* Pixels = Free[Index].Pixels;
-            Free.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+            Free.RemoveAt(Index, 1, EAllowShrinking::No);
             FreeBytes -= Bytes;
             return Pixels;
         }
@@ -159,10 +159,13 @@ void LDFogDistanceField::FUploadBuffers::Give(uint8* Pixels, int32 Bytes)
 {
     check(Pixels && Bytes > 0 && Bytes <= LDObservation::CoverageCells * 4);
     FScopeLock Guard(&Lock);
-    if (Free.Num() < 8 && FreeBytes + Bytes <= LDObservation::CoverageCells * 4)
+    while (!Free.IsEmpty() && (Free.Num() >= 8 || FreeBytes + Bytes > LDObservation::CoverageCells * 4))
     {
-        Free.Add({Pixels, Bytes});
-        FreeBytes += Bytes;
+        const FBuffer Oldest = Free[0];
+        Free.RemoveAt(0, 1, EAllowShrinking::No);
+        FreeBytes -= Oldest.Bytes;
+        delete[] Oldest.Pixels;
     }
-    else { delete[] Pixels; }
+    Free.Add({Pixels, Bytes});
+    FreeBytes += Bytes;
 }
