@@ -167,6 +167,12 @@ FString ALDGameMode::InitNewPlayer(APlayerController* NewPlayerController,const 
     ChangeName(NewPlayerController,Name,false);
     if(UGameplayStatics::ParseOption(Options,TEXT("LDReconnect"))==TEXT("1"))
     {PendingReconnects.Add(CastChecked<ALDPlayerController>(NewPlayerController));}
+    // Only the Host's own local login (the frontend's room creation) carries the default opponents.
+    if(NewPlayerController&&NewPlayerController->IsLocalController()&&Contenders.IsEmpty()&&MatchPhase==ELDMatchPhase::Lobby)
+    {
+        const FString Opponents=UGameplayStatics::ParseOption(Options,TEXT("LDOpponents"));
+        HostDefaultOpponents=uint8(FMath::Clamp(FCString::Atoi(*Opponents),0,LDMatchLifecycle::MaxContenders-1));
+    }
     return Error;
 }
 
@@ -195,6 +201,13 @@ void ALDGameMode::PostLogin(APlayerController* NewPlayer)
         return;
     }
     Super::PostLogin(NewPlayer);
+    if(HostDefaultOpponents>0&&Contenders.Num()==1&&LobbyAISlots.IsEmpty()&&MatchPhase==ELDMatchPhase::Lobby)
+    {
+        FString Detail;
+        if(AdvanceRoster(Detail,false)){while(LobbyAISlots.Num()<HostDefaultOpponents){LobbyAISlots.Add(FGuid::NewGuid());}}
+        else{UE_LOG(LogLDMatch,Warning,TEXT("LD_DEMO_DEFAULT_OPPONENTS_SKIPPED %s"),*Detail);}
+    }
+    HostDefaultOpponents=0;
     PublishLobby();
 }
 

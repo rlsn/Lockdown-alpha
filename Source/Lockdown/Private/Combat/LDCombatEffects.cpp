@@ -1404,6 +1404,7 @@ bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& B
     Death.FatalEffectId=Hit.EffectId;
     Death.CreditOwner=Hit.CreditOwner;
     Death.ReleasedSource=Hit.Source;
+    Death.FatalReaction=uint8(Hit.ReactionKind);
     Death.SourceBodyAtRelease=Hit.SourceBody;
     Death.Cause=ELDDeathCause::Damage;
     FLDRewardBasis& Basis=Death.RewardBasis;

@@ -20,7 +20,7 @@ public:
     // Called on every HUD refresh. bShown: the gameplay HUD is shown for the own match (a hidden HUD closes the chooser).
     void Present(const FLDProgressionView* View,uint32 Match,LDProgression::EMatchStage Stage,ELDLifePhase LifePhase,
         const FLDDemoContentDefinitions* Content,bool bShown);
-    bool HasPendingRequest() const {return PendingRequest!=0||Follow.State!=EFollow::None;}
+    bool HasPendingRequest() const {return PendingRequest!=0;}
     void HandleSubmit(const FLDSubmitResult& Result);
     void HandleReceipt(const FLDBuildReceiptQueryResult& Result);
     TFunction<uint64(const FLDBuildCommand&,ELDGrowthReason&)> SubmitBuild;
@@ -37,16 +37,6 @@ public:
     void MarkSeen(FName Component);
     const LDHUD::FStorageView& Model() const {return LatestModel;}
 private:
-    enum class EFollow : uint8 { None, AwaitUninstall, AwaitView };
-    // A move's install half, sent once the uninstall is applied and the own view carries its build revision.
-    struct FFollowUp
-    {
-        EFollow State=EFollow::None;
-        FName Component;
-        FLDBuildCommand Install;
-        uint64 AfterRevision=0;
-        double Since=0;
-    };
     FLDProgressionView Latest;
     LDHUD::FStorageView LatestModel;
     LDHUD::FBuildGateView Gate;
@@ -58,11 +48,9 @@ private:
     TSet<FName> SeenComponents;
     // The install in flight stacks a copy onto one already in place (it plays the stacking cue, UIMedalFuse).
     bool bPendingCopyStack=false;
-    FFollowUp Follow;
     uint64 PendingRequest=0;
     uint32 Answers=0;
 
-    double UiNow() const;
     FString ComponentName(FName Component) const;
     FString PlaceName(LDHUD::EStorageColumn Column,FName Host) const;
     bool Commit(FName Component,const LDHUD::FCardDrop& Drop,ELDDemoElement Element);

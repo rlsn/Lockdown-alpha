@@ -8719,7 +8719,7 @@
       "name_key": "craft_q_self.name",
       "name_text": "自身·Q",
       "description_key": "craft_q_self.description",
-      "description_text": "以自身为中心，对 [self_area.radius] 厘米内的敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 适应伤害。",
       "icon_id": "icon_craft_q_self"
     },
     {
@@ -8755,7 +8755,7 @@
       "name_key": "craft_w_self.name",
       "name_text": "自身·W",
       "description_key": "craft_w_self.description",
-      "description_text": "以自身为中心，对 [self_area.radius] 厘米内的敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 适应伤害。",
       "icon_id": "icon_craft_w_self"
     },
     {
@@ -8791,7 +8791,7 @@
       "name_key": "craft_e_self.name",
       "name_text": "自身·E",
       "description_key": "craft_e_self.description",
-      "description_text": "以自身为中心，对 [self_area.radius] 厘米内的敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 适应伤害。",
       "icon_id": "icon_craft_e_self"
     },
     {"id": "recipe_event_horizon", "namespace": "DemoContent", "name_key": "recipe_event_horizon.name", "name_text": "奇点", "description_key": "recipe_event_horizon.description", "description_text": "两份引力与火留痕合成的技能。", "icon_id": "icon_recipe_event_horizon"},

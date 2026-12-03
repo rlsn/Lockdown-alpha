@@ -203,6 +203,27 @@ bool ULDChoicesPanel::RefreshShopShelf()
     if(Latest.UnspentPoints<Latest.Shop.RefreshPrice){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::NotEnoughPoints));return false;}
     return Send(Command);
 }
+ELDBuildCommandKind ULDChoicesPanel::UndoOffered(FString& OutLabel) const
+{
+    OutLabel.Reset();
+    if(!Usable()||Latest.UndoKind==ELDBuildCommandKind::None){return ELDBuildCommandKind::None;}
+    const FString First=Latest.UndoCards.IsEmpty()?FString():LDHUD::ContentName(LatestContent,Latest.UndoCards[0].ToString());
+    if(Latest.UndoKind==ELDBuildCommandKind::ShopBuy)
+    {OutLabel=FString::Printf(TEXT("↶ 撤回购买「%s」 +%lld"),*First,Latest.UndoPoints);}
+    else if(Latest.UndoCards.Num()==1){OutLabel=FString::Printf(TEXT("↶ 撤回出售「%s」 −%lld"),*First,Latest.UndoPoints);}
+    else{OutLabel=FString::Printf(TEXT("↶ 撤回出售 %d 张 −%lld"),Latest.UndoCards.Num(),Latest.UndoPoints);}
+    return Latest.UndoKind;
+}
+bool ULDChoicesPanel::UndoLast()
+{
+    if(!Usable()){return false;}
+    if(PendingRequest){Tell(TEXT("上一个请求仍在处理中。"));return false;}
+    if(Latest.UndoKind==ELDBuildCommandKind::None){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::NothingToUndo));return false;}
+    FLDBuildCommand Command;
+    Command.Kind=ELDBuildCommandKind::Undo;
+    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+    return Send(Command);
+}
 bool ULDChoicesPanel::Send(FLDBuildCommand Command)
 {
     if(!SubmitBuild)

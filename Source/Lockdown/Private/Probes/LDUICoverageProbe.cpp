@@ -797,9 +797,16 @@ public:
                 if(Once(Now,0)){Key(PC,PC.BindingKey(TEXT("Scoreboard")),false);if(PC.RootUI&&!PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}}
                 return Settled(Now,.8);
             }});
+        // The menu's rule reference, opened on the current phase's tab.
+        Pages.Add({TEXT("Match_MenuRules"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){Click(PC.RootUI,TEXT("MatchRules"));}
+                return Settled(Now,.8);
+            }});
         Pages.Add({TEXT("Match_MenuPressed"),[this](ALDPlayerController& PC,double Now)
             {
-                if(Once(Now,0)){LDSlateProbeInput::Pointer(FindButton(PC.RootUI,TEXT("LeaveMatch")),EKeys::LeftMouseButton,true,false);}
+                if(Once(Now,2)){Click(PC.RootUI,TEXT("MatchRules"));}
+                if(Once(Now,0,.3)){LDSlateProbeInput::Pointer(FindButton(PC.RootUI,TEXT("LeaveMatch")),EKeys::LeftMouseButton,true,false);}
                 return Settled(Now,.6);
             },10.,false});
         Pages.Add({TEXT("Match_MenuLeave"),[this](ALDPlayerController& PC,double Now)
@@ -815,6 +822,21 @@ public:
                 if(PC.RootUI&&!PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}
                 return Click(PC.RootUI,TEXT("MatchSettings"));
             });
+        // The final's opening while every turf is still locked: the three steps under the turf bar.
+        Pages.Add({TEXT("Match_FinalOpening"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)&&PC.RootUI){PC.RootUI->CloseTopModal();PC.RootUI->CloseTopPanel();if(PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}}
+                if(Once(Now,9)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);}
+                if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,10,1.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
+                if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,11,40.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
+                // The shot is taken while every turf is still locked (the opening's steps show only then).
+                const FLDPublicMatchView* View=Match(PC);
+                const bool bLocked=View&&View->Showdown.bStarted&&!View->Turfs.IsEmpty()
+                    &&!View->Turfs.ContainsByPredicate([](const FLDTurfView& Turf){return Turf.CircleState!=ELDCircleState::NotOpen;});
+                if(!bLocked){HeldAt=-1.;return false;}
+                if(HeldAt<0.){HeldAt=Now;}
+                return Now-HeldAt>=.4;
+            },120.});
         Pages.Add({TEXT("Match_Final"),[this](ALDPlayerController& PC,double Now)
             {
                 if(Once(Now,0)&&PC.RootUI){PC.RootUI->CloseTopModal();PC.RootUI->CloseTopPanel();if(PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}}

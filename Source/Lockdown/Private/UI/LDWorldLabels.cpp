@@ -33,6 +33,7 @@
 #include "UI/LDBroadcastPaint.h"
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDUIIcons.h"
+#include "UI/LDBuildRingPaint.h"
 #include "Engine/Texture2D.h"
 
 namespace
@@ -206,7 +207,7 @@ LDWorldLabels::FLabel LDWorldLabels::Build(const FLDObservedUnitView& Unit,const
             if((Unit.MilestoneTopMask&(1u<<Index))==0){continue;}
             const FString Name=LDHUD::MilestoneName(ELDMilestoneStat(Index),LDMilestones::TopTier);
             LDWorldLabels::FLabel::FStatusPart& Shown=Label.StatusParts.Add_GetRef({Name,0});
-            Shown.IconId=LDHUD::ContentIconId(Content,LDMilestones::StatIdOf(ELDMilestoneStat(Index)));
+            Shown.StatId=FName(*FString(LDMilestones::StatIdOf(ELDMilestoneStat(Index))));
             Shown.Glyph=LDHUD::IconGlyph(Name);
             Shown.bMilestone=true;
         }
@@ -1207,7 +1208,12 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                         Picture=&Brush;
                     }
                 }
-                if(Picture)
+                if(!Part.StatId.IsNone())
+                {
+                    LDRingPaint::FPainter Painter(E,G,Base+3);
+                    LDRingPaint::StatGlyph(Painter,Part.StatId,0,FVector2D(At.X+Side*.5f,At.Y+Side*.5f),Side*.82f,LDBroadcast::Gold);
+                }
+                else if(Picture)
                 {FSlateDrawElement::MakeBox(E,Base+3,G.ToPaintGeometry(FVector2f(Side,Side),FSlateLayoutTransform(At)),Picture,ESlateDrawEffect::None,FLinearColor::White);}
                 else
                 {

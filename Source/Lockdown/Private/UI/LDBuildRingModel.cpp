@@ -181,6 +181,13 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             if(!Composed.BaseIconId.IsEmpty()){Host.IconId=Composed.BaseIconId;}
             Host.bNonAttack=LDHUD::IsNonAttack(*Progression,Host.Active);
             const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,In.Stats,Held,Host.bNonAttack,HeldElements);
+            Host.Behavior=LDHUD::CraftBehavior(*Content,*Crafted,In.Stats,Held,Host.bNonAttack,HeldElements);
+            if(const LDHUD::FRecipeHint Hint=LDHUD::RecipeOneAway(*Content,Host.Mode,Held,HeldElements);Hint.IsValid())
+            {
+                FString Card=LDHUD::ContentName(Content,Hint.Card.ToString());
+                if(Hint.Element!=ELDDemoElement::None){Card+=TEXT("（")+LDHUD::ElementName(Hint.Element)+TEXT("）");}
+                Host.RecipeHint=FString::Printf(TEXT("再 1 张 %s → 「%s」"),*Card,*LDHUD::ContentName(Content,Hint.Recipe.ToString()));
+            }
             Host.CostP2=Craft.Numbers.MomentumCostP2;Host.CooldownMs=Craft.Numbers.CooldownMs;Host.WindupMs=Craft.Numbers.WindupMs;
             TArray<const FLDDemoCardDefinition*> Cards;
             for(const FName Card:Held){if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card)){Cards.Add(Definition);}}

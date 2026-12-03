@@ -49,7 +49,9 @@ enum class ELDBuildCommandKind : uint8
     // build-card offer.
     SellCard = 41, TradeCards = 42,
     // Set Slot 0..2 to 非攻击 (bNonAttack) or back to 攻击 (LDProgression::ApplySetNonAttack).
-    SetNonAttack = 43
+    SetNonAttack = 43,
+    // Revert the last ShopBuy of a shelf card or the last SellCard (LDProgression::ApplyUndo); names nothing.
+    Undo = 44
 };
 
 // What one rest shop slot holds (spec §3.13). 1 (a skill) is retired.
@@ -145,6 +147,9 @@ enum class ELDGrowthReason : uint16
     // BuildCardLimit (the match's bought build-card offers are all taken), NoShop (no shelf stocked yet: the opening rest has
     // none). 200 (the vouchers), 205 and 206 (the pick ticket), 207 (the card sale) and 208 (the medal limit) are retired.
     ShopSoldOut = 201, ShopStale = 202, BuildCardLimit = 203, NoShop = 204,
+    // NothingToUndo: no shelf purchase or sale can be reverted any more (another build command, a new life or a restock came
+    // after it, or there was none).
+    NothingToUndo = 209,
     // Skill crafting (allocated 210-219): SlotLocked (SetDelivery into an empty slot the level has not unlocked yet,
     // LDProgression::UnlockedSlots); SkillWindingUp (the change would alter the skill whose release is winding up: its entry or
     // the cards on it, ALDCombatDirector::BuildChangeTouchesWindup); CommandRetired (a command of the retired fixed actives:
@@ -374,6 +379,11 @@ struct LOCKDOWN_API FLDProgressionView
     UPROPERTY() FLDShopView Shop;
     // #198 G: every field reward received, oldest first.
     UPROPERTY() TArray<FLDFieldRewardView> FieldRewards;
+    // The step an Undo command would revert now (ShopBuy or SellCard; None when nothing can be): the cards it bought or sold
+    // and the stat points that go back (the price) or leave again (the sale).
+    UPROPERTY() ELDBuildCommandKind UndoKind = ELDBuildCommandKind::None;
+    UPROPERTY() TArray<FName> UndoCards;
+    UPROPERTY() int64 UndoPoints = 0;
 };
 
 USTRUCT()
