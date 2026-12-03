@@ -1,5 +1,6 @@
 #include "Vision/LDFogDistanceField.h"
 #include "Vision/LDViewTypes.h"
+#include "Misc/ScopeLock.h"
 
 namespace LDFogDistanceFieldPrivate
 {
@@ -130,4 +131,24 @@ FIntRect LDFogDistanceField::Blend(const TArray<float>& Target, TArray<float>& S
         }
     }
     return Moving.Min.X < Moving.Max.X ? Moving : FIntRect();
+}
+
+LDFogDistanceField::FUploadBuffers::~FUploadBuffers()
+{
+    for (uint8* Pixels : Free) { delete[] Pixels; }
+}
+
+uint8* LDFogDistanceField::FUploadBuffers::Take()
+{
+    {
+        FScopeLock Guard(&Lock);
+        if (!Free.IsEmpty()) { return Free.Pop(EAllowShrinking::No); }
+    }
+    return new uint8[SIZE_T(LDObservation::CoverageCells) * 4];
+}
+
+void LDFogDistanceField::FUploadBuffers::Give(uint8* Pixels)
+{
+    FScopeLock Guard(&Lock);
+    Free.Add(Pixels);
 }

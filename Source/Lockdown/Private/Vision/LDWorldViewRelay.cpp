@@ -2035,11 +2035,12 @@ void ALDWorldViewRelay::BlendFog(float Delta)
     // only the rectangle still in motion is recomputed and uploaded, never the whole map-sized texture.
     const FIntRect Region = FogBlendRegion;
     if (Region.Area() <= 0) { bFogBlending = false; return; }
-    uint8* Pixels = new uint8[SIZE_T(Region.Area()) * 4];
+    if (!FogUploads) { FogUploads = MakeShared<LDFogDistanceField::FUploadBuffers, ESPMode::ThreadSafe>(); }
+    uint8* Pixels = FogUploads->Take();
     FogBlendRegion = LDFogDistanceField::Blend(FogTarget, FogShown, Region, Alpha, Pixels);
     FogTexture->UpdateTextureRegions(0, 1,
         new FUpdateTextureRegion2D(Region.Min.X, Region.Min.Y, 0, 0, Region.Width(), Region.Height()), Region.Width() * 4, 4, Pixels,
-        [](uint8* Data, const FUpdateTextureRegion2D* Regions) { delete[] Data; delete Regions; });
+        [Uploads = FogUploads](uint8* Data, const FUpdateTextureRegion2D* Regions) { Uploads->Give(Data); delete Regions; });
     bFogBlending = FogBlendRegion.Area() > 0;
 }
 

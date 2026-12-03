@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "HAL/CriticalSection.h"
 
 // Presentation only: reconstructs the received coverage bitmap. Never authorizes units or performs sight queries.
 namespace LDFogDistanceField
@@ -12,4 +13,16 @@ namespace LDFogDistanceField
     // keeps the pixel it was last given. Writes Region's BGRA pixels row by row (pitch Region.Width() * 4) and returns the
     // rectangle of the cells still short of their target, empty when the blend has settled.
     LOCKDOWN_API FIntRect Blend(const TArray<float>& Target, TArray<float>& Shown, const FIntRect& Region, float Alpha, uint8* OutPixels);
+    // Pixel buffers of the whole field's size for region uploads. A buffer goes to the render thread with its upload and comes
+    // back once the upload has read it, so a blend never writes into pixels still waiting to be uploaded.
+    class FUploadBuffers
+    {
+    public:
+        ~FUploadBuffers();
+        uint8* Take();
+        void Give(uint8* Pixels);
+    private:
+        FCriticalSection Lock;
+        TArray<uint8*> Free;
+    };
 }

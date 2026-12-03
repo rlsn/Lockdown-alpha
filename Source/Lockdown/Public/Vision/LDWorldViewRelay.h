@@ -17,6 +17,7 @@ class UTexture2D;
 class UMaterialInstanceDynamic;
 class FLDDemoContentSnapshot;
 struct FLDLocalGroundFog;
+namespace LDFogDistanceField { class FUploadBuffers; }
 
 enum class ELDObservedViewStatus : uint8 { Unavailable, Current, Stale };
 enum class ELDObservedClearReason : uint8
@@ -503,6 +504,7 @@ private:
     TArray<float> FogShown;
     // The cells whose shown value is still short of its target: the only ones a blend step recomputes and uploads.
     FIntRect FogBlendRegion;
+    TSharedPtr<LDFogDistanceField::FUploadBuffers, ESPMode::ThreadSafe> FogUploads;
     bool bFogBlending = false;
     bool bClock = false;
     double ClockOffset = 0;
