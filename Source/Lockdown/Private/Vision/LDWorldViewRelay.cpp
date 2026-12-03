@@ -824,6 +824,24 @@ void ALDObservedGroundProxy::EndPlay(const EEndPlayReason::Type Reason)
     Super::EndPlay(Reason);
 }
 
+void ALDObservedGroundProxy::Park()
+{
+    if (ULDAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr) { Audio->StopGroundLoop(*this); }
+    if (ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr) { Impacts->ClearForActor(*this); }
+    if (IsValid(Particles)) { Particles->DeactivateImmediate(); }
+    SetActorHiddenInGame(true);
+    Rim->ClearInstances();
+    RimPoints.Reset();
+    ShownOutline = -1;
+    bShown = false;
+    ParticleScale = -1.f;
+}
+
+void ALDObservedGroundProxy::Wake()
+{
+    SetActorHiddenInGame(false);
+}
+
 void ALDObservedGroundProxy::Present(double AtServerSec)
 {
     // The reduced-effects setting changed: rebuild the particles at the new density.
@@ -888,6 +906,11 @@ ALDObservedProjectileProxy::ALDObservedProjectileProxy()
     Trail = CreateDefaultSubobject<ULDFlightTrailComponent>(TEXT("Trail"));
     Trail->SetupAttachment(RootComponent);
     Trail->SetRelativeLocation(FVector(-25, 0, 0));
+    Shape = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("ObservedShape"));
+    Shape->SetupAttachment(RootComponent);
+    Shape->SetStaticMesh(Box.Object);
+    Shape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Shape->SetCanEverAffectNavigation(false);
 }
 
 void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effect)
@@ -973,28 +996,10 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
         // The tape hangs from the tops of its posts.
         if (Tape) { Chalk->SetRelativeLocation(FVector(0,0,66)); }
     }
-    for (const auto& Segment : ShapeLines) { Segment->SetVisibility(false); }
-    int32 Used=0;
+    Shape->ClearInstances();
     const auto Piece=[&](const FVector& At,const FRotator& Turn,const FVector& Scale)
     {
-        UStaticMeshComponent* Segment=nullptr;
-        if (Used==ShapeLines.Num())
-        {
-            Segment=NewObject<UStaticMeshComponent>(this);
-            Segment->SetStaticMesh(BoxMesh);
-            Segment->SetupAttachment(RootComponent);
-            Segment->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            Segment->SetCanEverAffectNavigation(false);
-            if (EffectTint) { Segment->SetMaterial(0,EffectTint); }
-            Segment->RegisterComponent();
-            ShapeLines.Add(Segment);
-        }
-        else { Segment=ShapeLines[Used]; }
-        ++Used;
-        Segment->SetRelativeLocation(At);
-        Segment->SetRelativeRotation(Turn);
-        Segment->SetRelativeScale3D(Scale);
-        Segment->SetVisibility(true);
+        Shape->AddInstance(FTransform(Turn,At,Scale));
     };
     const auto Line=[&](const FVector& A,const FVector& B)
     {
@@ -1114,17 +1119,22 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
         ShownRadius = -1;
         ShownLook = Projectile.Look;
         bAppear = true;
-        if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Lockdown/Generated/Materials/M_Character.M_Character")))
+        // Its inks are made once and serve every effect a pooled proxy shows (ApplyLook sets their colours).
+        if (!EffectTint)
         {
-            EffectTint = UMaterialInstanceDynamic::Create(Material, this);
-            Chalk->SetMaterial(0, EffectTint);
-            AccentTint = UMaterialInstanceDynamic::Create(Material, this);
-            AccentTint->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.95f,.95f,.9f));
-            Accent->SetMaterial(0,AccentTint);
-            BodyTint = UMaterialInstanceDynamic::Create(Material, this);
-            TrimTint = UMaterialInstanceDynamic::Create(Material, this);
+            if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Lockdown/Generated/Materials/M_Character.M_Character")))
+            {
+                EffectTint = UMaterialInstanceDynamic::Create(Material, this);
+                Chalk->SetMaterial(0, EffectTint);
+                Shape->SetMaterial(0, EffectTint);
+                AccentTint = UMaterialInstanceDynamic::Create(Material, this);
+                AccentTint->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.95f,.95f,.9f));
+                Accent->SetMaterial(0,AccentTint);
+                BodyTint = UMaterialInstanceDynamic::Create(Material, this);
+                TrimTint = UMaterialInstanceDynamic::Create(Material, this);
+            }
+            else { ensureMsgf(false, TEXT("Character material missing; rerun asset bootstrap")); }
         }
-        else { ensureMsgf(false, TEXT("Character material missing; rerun asset bootstrap")); }
     }
     else if (!Points.IsEmpty() && SampledAtServerSec <= Points.Last().At) { return; }
     WarningAtServerSec=Projectile.WarningRemainingMs>0
@@ -1315,6 +1325,34 @@ void ALDObservedProjectileProxy::EndPlay(const EEndPlayReason::Type Reason)
     Super::EndPlay(Reason);
 }
 
+void ALDObservedProjectileProxy::Park()
+{
+    // As EndPlay: its launch or landing burst leaves with it.
+    if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr) { Impacts->ClearForActor(*this); }
+    if (IsValid(Particles)) { Particles->DeactivateImmediate(); }
+    SetActorHiddenInGame(true);
+    Chalk->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Shape->ClearInstances();
+    Trail->Restart(false);
+    Points.Reset();
+    bPlaced=false;
+    ObservedHandle.Invalidate();
+    EndedAt=-1;
+    bNaturalEnd=false;
+    ShownCue=0;
+    ShownCueAtServerSec=-1;
+    WarningAtServerSec=-1;
+    ShownRadius=-1;
+    ParticleScale=-1.f;
+}
+
+void ALDObservedProjectileProxy::Wake(const FVector& At)
+{
+    SetActorLocation(At);
+    SetActorHiddenInGame(false);
+    Trail->Restart(true);
+}
+
 bool ALDObservedProjectileProxy::LastPath(FVector& Last, FVector& Next) const
 {
     if (Points.IsEmpty()) { return false; }
@@ -1376,6 +1414,10 @@ void ALDWorldViewRelay::EndPlay(const EEndPlayReason::Type Reason)
     ProjectileProxies.Empty();
     for (auto& Pair : GroundProxies) { if (IsValid(Pair.Value)) { Pair.Value->Destroy(); } }
     GroundProxies.Empty();
+    for (ALDObservedProjectileProxy* Idle : IdleProjectileProxies) { if (IsValid(Idle)) { Idle->Destroy(); } }
+    IdleProjectileProxies.Empty();
+    for (ALDObservedGroundProxy* Idle : IdleGroundProxies) { if (IsValid(Idle)) { Idle->Destroy(); } }
+    IdleGroundProxies.Empty();
     for (auto& Pair : RecoveryOrbProxies) { if (IsValid(Pair.Value)) { Pair.Value->Destroy(); } }
     RecoveryOrbProxies.Empty();
     if (IsValid(OwnMarker)) { OwnMarker->Destroy(); }
@@ -1629,13 +1671,7 @@ void ALDWorldViewRelay::SyncProxies()
         {
             Flying.Add(Projectile.Handle);
             TObjectPtr<ALDObservedProjectileProxy>& Proxy = ProjectileProxies.FindOrAdd(Projectile.Handle);
-            if (!IsValid(Proxy))
-            {
-                FActorSpawnParameters Params;
-                Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-                Proxy = GetWorld()->SpawnActor<ALDObservedProjectileProxy>(ALDObservedProjectileProxy::StaticClass(),
-                    FTransform(FVector(Projectile.PositionCm)), Params);
-            }
+            if (!IsValid(Proxy)) { Proxy = TakeProjectileProxy(FVector(Projectile.PositionCm)); }
             if (IsValid(Proxy)) { Proxy->Apply(Projectile, Snapshot.Frame->SampledAtServerSec); }
         }
     }
@@ -1647,20 +1683,14 @@ void ALDWorldViewRelay::SyncProxies()
         {
             Grounds.Add(Ground.Id);
             TObjectPtr<ALDObservedGroundProxy>& Proxy = GroundProxies.FindOrAdd(Ground.Id);
-            if (!IsValid(Proxy))
-            {
-                FActorSpawnParameters Params;
-                Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-                Proxy = GetWorld()->SpawnActor<ALDObservedGroundProxy>(ALDObservedGroundProxy::StaticClass(),
-                    FTransform(Ground.CentreCm), Params);
-            }
+            if (!IsValid(Proxy)) { Proxy = TakeGroundProxy(Ground.CentreCm); }
             if (IsValid(Proxy)) { Proxy->Apply(Ground, Snapshot.Frame->SampledAtServerSec); }
         }
     }
     for (auto It = GroundProxies.CreateIterator(); It; ++It)
     {
         if (Grounds.Contains(It.Key())) { continue; }
-        if (IsValid(It.Value())) { It.Value()->Destroy(); }
+        ParkGroundProxy(It.Value());
         It.RemoveCurrent();
     }
     TSet<uint64> Orbs;
@@ -1722,9 +1752,49 @@ void ALDWorldViewRelay::SyncProxies()
             It.Value()->End(Local,bSeen);
             continue;
         }
-        if (IsValid(It.Value())) { It.Value()->Destroy(); }
+        ParkProjectileProxy(It.Value());
         It.RemoveCurrent();
     }
+}
+
+ALDObservedProjectileProxy* ALDWorldViewRelay::TakeProjectileProxy(const FVector& At)
+{
+    while (!IdleProjectileProxies.IsEmpty())
+    {
+        ALDObservedProjectileProxy* Idle = IdleProjectileProxies.Pop(EAllowShrinking::No);
+        if (IsValid(Idle)) { Idle->Wake(At); return Idle; }
+    }
+    FActorSpawnParameters Params;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    return GetWorld()->SpawnActor<ALDObservedProjectileProxy>(ALDObservedProjectileProxy::StaticClass(), FTransform(At), Params);
+}
+
+void ALDWorldViewRelay::ParkProjectileProxy(ALDObservedProjectileProxy* Proxy)
+{
+    if (!IsValid(Proxy)) { return; }
+    if (IdleProjectileProxies.Num() >= IdleProxyCap) { Proxy->Destroy(); return; }
+    Proxy->Park();
+    IdleProjectileProxies.Add(Proxy);
+}
+
+ALDObservedGroundProxy* ALDWorldViewRelay::TakeGroundProxy(const FVector& At)
+{
+    while (!IdleGroundProxies.IsEmpty())
+    {
+        ALDObservedGroundProxy* Idle = IdleGroundProxies.Pop(EAllowShrinking::No);
+        if (IsValid(Idle)) { Idle->Wake(); return Idle; }
+    }
+    FActorSpawnParameters Params;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    return GetWorld()->SpawnActor<ALDObservedGroundProxy>(ALDObservedGroundProxy::StaticClass(), FTransform(At), Params);
+}
+
+void ALDWorldViewRelay::ParkGroundProxy(ALDObservedGroundProxy* Proxy)
+{
+    if (!IsValid(Proxy)) { return; }
+    if (IdleGroundProxies.Num() >= IdleProxyCap) { Proxy->Destroy(); return; }
+    Proxy->Park();
+    IdleGroundProxies.Add(Proxy);
 }
 
 bool ALDWorldViewRelay::CoversAuthoredPoint(const FVector& Point) const
@@ -1752,7 +1822,7 @@ void ALDWorldViewRelay::PresentProxies(float Delta)
         if (IsValid(Flight)) { Flight->Present(At); }
         if (IsValid(Flight) && !Flight->IsFinished(At, Local)) { continue; }
         // A naturally finished effect ends with its burst (a flight's hit, a dropped book's landing).
-        if (IsValid(Flight)) { Flight->PlayBurst(true); Flight->Destroy(); }
+        if (IsValid(Flight)) { Flight->PlayBurst(true); ParkProjectileProxy(Flight); }
         It.RemoveCurrent();
     }
     // Decoration under the mixed-fight budget, nearest the view first (LDImpactFx::DecorShown).

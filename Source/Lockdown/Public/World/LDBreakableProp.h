@@ -94,14 +94,19 @@ private:
 };
 
 // The breakable props of one world, kept as they register, so per-step segment and point queries skip the actor iterator.
+// A world that renders also loads the break effects in the background when it begins play, so a first break never loads
+// them on the spot.
 UCLASS()
 class LOCKDOWN_API ULDBreakablePropSet : public UWorldSubsystem
 {
     GENERATED_BODY()
 public:
+    virtual void OnWorldBeginPlay(UWorld& World) override;
+    virtual void Deinitialize() override;
     void Add(ALDBreakableProp& Prop) { Props.AddUnique(&Prop); }
     void Remove(ALDBreakableProp& Prop) { Props.Remove(&Prop); }
     const TArray<TWeakObjectPtr<ALDBreakableProp>>& Get() const { return Props; }
 private:
     TArray<TWeakObjectPtr<ALDBreakableProp>> Props;
+    TSharedPtr<struct FStreamableHandle> EffectLoad;
 };

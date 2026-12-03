@@ -401,6 +401,7 @@ REQUIRED_TESTS = frozenset(
         "Lockdown.Rules.DemoVision.Presentation",
         "Lockdown.Rules.DemoVision.AdaptiveTiming",
         "Lockdown.Rules.DemoVision.DelayedHistory",
+        "Lockdown.Rules.DemoVision.PooledProxy",
         "Lockdown.Rules.DemoVision.PropFade",
         "Lockdown.Rules.DemoVision.FlightTrail",
         "Lockdown.Rules.DemoVision.OpponentActives",
