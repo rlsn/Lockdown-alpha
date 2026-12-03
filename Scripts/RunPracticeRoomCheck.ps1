@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$EngineRoot, [string]$PackageRoot, [ValidateRange(30,300)][int]$TimeoutSeconds=300, [switch]$CaptureHost)
+param([string]$EngineRoot, [string]$PackageRoot, [ValidateRange(30,300)][int]$TimeoutSeconds=300, [switch]$CaptureHost, [switch]$ConcurrentVfx)
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'DemoEntry.ps1')
 $output = New-LDArtifactDirectory $(if ($PackageRoot) { 'PracticeRoom-Packaged' } else { 'PracticeRoom-Editor' })
@@ -12,6 +12,8 @@ function Start-PracticeRole([string]$Role, [string]$Url) {
     Start-LDDemoRole -Harness $harness -Role $Role -Url $Url -Arguments {
         param($user, $log)
         $render = if ($CaptureHost -and $Role -eq 'Host') { '-windowed -RenderOffscreen -ForceRes -d3d12 -ResX=1600 -ResY=900 -LDPracticeCapture' } else { '-nullrhi' }
+        if ($ConcurrentVfx -and -not ($CaptureHost -and $Role -eq 'Host')) { $render = '-windowed -RenderOffScreen -ForceRes -ResX=1280 -ResY=720' }
+        if ($ConcurrentVfx) { $render += ' -LDPracticeConcurrentVfx -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -DisablePython' }
         $portOption = if ($Role -eq 'Host') { "-port=$($harness.Port)" } else { '' }
         '-unattended -nop4 -nosound -NoSplash -multihome=127.0.0.1 -ExecCmds="t.MaxFPS 40" {0} {1} -UserDir="{2}" -LDPracticeRoomProbe -LDDemoWorldRoomRole={3} -LDDemoWorldRoomTimeout={4} -LDDemoWorldRoomOutput="{5}" -abslog="{6}"' -f $render,$portOption,$user,$Role,$TimeoutSeconds,$launch.ProbeOutput,$log
     }
@@ -29,6 +31,9 @@ try {
         $r = Read-LDDemoReport -Harness $harness -Name "$role.json"
         if (!$r.passed -or $r.role -ne $role -or $r.field_ids.Count -ne 9 -or
             ($launch.Packaged -and !$r.cooked_ordinary_menu_blocked)) { throw "Practice verification failed on $role. Evidence $output" }
+        if ($ConcurrentVfx -and (!$r.mutual_basic_blood -or $r.concurrent_death_fx -ne 4 -or $r.concurrent_death_decals -ne 4)) {
+            throw "Concurrent combat VFX verification failed on $role. Evidence $output"
+        }
         $r
     }
     $baseline = $reports[0]

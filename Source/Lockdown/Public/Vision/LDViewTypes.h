@@ -45,9 +45,9 @@ namespace LDObservation
     // A visible reaction's name floats over its target while its cue is this young (spec §12).
     constexpr uint16 RecentReactionWindowMs = 1000;
     // Swapped: the hit traded the struck body's place with its caster's (a swap module). Threaded: the hit came from the body
-    // crossing a tape or a link line. 8 is the owner receipt's LDCombatCues::DealtLethal; 32 is a hole.
-    enum EHitFlags : uint8 { Critical = 1, ShieldAbsorbed = 2, ShieldBroken = 4, Threaded = 16, Parried = 64, Swapped = 128 };
-    constexpr uint8 HitFlagsMask = Critical | ShieldAbsorbed | ShieldBroken | Threaded | Parried | Swapped;
+    // crossing a tape or a link line. 8 is the owner receipt's LDCombatCues::DealtLethal.
+    enum EHitFlags : uint8 { Critical = 1, ShieldAbsorbed = 2, ShieldBroken = 4, Threaded = 16, BasicWound = 32, Parried = 64, Swapped = 128 };
+    constexpr uint8 HitFlagsMask = Critical | ShieldAbsorbed | ShieldBroken | Threaded | BasicWound | Parried | Swapped;
     // FLDObservedProjectileView::Cue, what just happened to an own creation (a bag, a trap, a tape, a zone): moved by a pull, a
     // swap, a tether or a relocation (CueFromCm where it was); turned back by a reflect stance; stuck to a body; struck by
     // a chain bounce (CueFromCm the bounce's previous point). Each shows for RecentHitWindowMs.
