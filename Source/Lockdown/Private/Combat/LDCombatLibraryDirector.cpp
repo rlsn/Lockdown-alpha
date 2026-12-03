@@ -392,7 +392,10 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         // The bag's body sweeps against static geometry, kept thin; a wall sweeps segment by segment, each from the ground under
         // it to the ground under it a step on, so a slope along or across its line holds it only where it rises into a ledge.
         const double Skin=FMath::Max(Bag.BodyRadiusCm-5.,5.);
-        bool bBlocked=false;
+        const FVector Full=To;
+        double HitT=2.;
+        FVector HitFace=FVector::ZeroVector;
+        FString HitOn;
         if (Bag.HalfLengthCm>0)
         {
             // The same segments as its blocker (ShapeBagBlocker): its ends' half thickness and the 4 cm overlap included.
@@ -403,23 +406,57 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             LDCreationGround::LineFeet(*World,To,FVector2D(Bag.Along),Reach,Count,Ahead);
             const FCollisionShape Piece=FCollisionShape::MakeBox(FVector(Reach/Count+(Count>1 ? 4. : 0.),Skin,FMath::Min(Skin,10.)));
             const FQuat Turn=FRotationMatrix::MakeFromX(Bag.Along).ToQuat();
-            float First=2.f;
             for (int32 Index=0; Index<From.Num() && Index<Ahead.Num(); ++Index)
             {
                 FHitResult Hit;
-                if (FirstFacing(From[Index]+Lift,Ahead[Index]+Lift,Turn,Piece,Hit) && Hit.Time<First)
-                { First=Hit.Time; Wall=Hit; bBlocked=true; }
+                if (FirstFacing(From[Index]+Lift,Ahead[Index]+Lift,Turn,Piece,Hit) && Hit.Time<HitT)
+                { HitT=Hit.Time; HitFace=Hit.ImpactNormal; HitOn=GetNameSafe(Hit.GetActor()); }
             }
-            if (bBlocked) { To=FMath::Lerp(Bag.CentreCm,To,double(First)); }
         }
         else if (FirstFacing(Bag.CentreCm+Lift,To+Lift,FQuat::Identity,FCollisionShape::MakeSphere(Skin),Wall))
+        { HitT=Wall.Time; HitFace=Wall.ImpactNormal; HitOn=GetNameSafe(Wall.GetActor()); }
+        // Another standing wall or bag (not static geometry) is run into as the map is, the first point of the step where the
+        // slide closes on its body from outside it or presses further into it; one it leaves or slides along does not hold it.
+        const auto Line=[](const FLDCombatBag& Of, const FVector& Centre, FVector& A, FVector& B)
         {
-            bBlocked=true;
-            To=FVector(Wall.Location.X,Wall.Location.Y,Bag.CentreCm.Z);
+            const FVector Half=Of.HalfLengthCm>0 ? FVector(Of.Along.X,Of.Along.Y,0.).GetSafeNormal()*Of.HalfLengthCm : FVector::ZeroVector;
+            A=FVector(Centre.X,Centre.Y,0.)-Half;
+            B=FVector(Centre.X,Centre.Y,0.)+Half;
+        };
+        const int32 Samples=FMath::Clamp(FMath::CeilToInt32(Step/5.),2,40);
+        for (const FLDCombatBag& Other : Bags)
+        {
+            if (&Other==&Bag || Other.HpP2<=0 || !Other.Blocker.IsValid() || FMath::Abs(Other.CentreCm.Z-Bag.CentreCm.Z)>200.) { continue; }
+            FVector OA, OB;
+            Line(Other,Other.CentreCm,OA,OB);
+            const double Touch=Bag.BodyRadiusCm+Other.BodyRadiusCm;
+            const auto Gap=[&](double T, FVector& Face)
+            {
+                FVector A, B, P, Q;
+                Line(Bag,FMath::Lerp(Bag.CentreCm,Full,T),A,B);
+                FMath::SegmentDistToSegmentSafe(A,B,OA,OB,P,Q);
+                Face=(P-Q).GetSafeNormal2D();
+                return FVector::Dist2D(P,Q);
+            };
+            FVector Face;
+            const double Start=Gap(0.,Face);
+            for (int32 Sample=1; Sample<=Samples; ++Sample)
+            {
+                const double T=double(Sample)/Samples;
+                if (T>=HitT) { break; }
+                const double Now=Gap(T,Face);
+                if (Now>=Touch || Now>=Start-.5) { continue; }
+                HitT=double(Sample-1)/Samples;
+                HitFace=Face.IsNearlyZero() ? -SlideWay : Face;
+                HitOn=GetNameSafe(Other.Blocker.Get());
+                break;
+            }
         }
+        const bool bBlocked=HitT<=1.;
+        if (bBlocked) { To=FMath::Lerp(Bag.CentreCm,Full,HitT); }
         if (bBlocked)
         {
-            const FVector Normal(Wall.ImpactNormal.X,Wall.ImpactNormal.Y,0.);
+            const FVector Normal(HitFace.X,HitFace.Y,0.);
             // wall_bounce: a bouncy bag turns off the wall for the slide it has left.
             if (Bag.SlideBouncesLeft>0 && !Normal.IsNearlyZero())
             {
@@ -431,13 +468,13 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
                 Bag.SlidePushed.Reset();
                 CueCreation(Bag.ObservedKey,LDObservation::CueRebound,To,NowMs);
                 UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_REBOUND t=%lld owner=%s left=%.0f at=%s on=%s"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
-                    Bag.SlideLeftCm,*To.ToCompactString(),*GetNameSafe(Wall.GetActor()));
+                    Bag.SlideLeftCm,*To.ToCompactString(),*HitOn);
             }
             else
             {
                 UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_STOP t=%lld owner=%s left=%.0f at=%s on=%s normal=%s"),NowMs,
                     *LDLog::Id(Bag.Payload.SourceEntity),Bag.SlideLeftCm-FVector::Dist2D(Bag.CentreCm,To),*To.ToCompactString(),
-                    *GetNameSafe(Wall.GetActor()),*Normal.ToCompactString());
+                    *HitOn,*Normal.ToCompactString());
                 Bag.SlideLeftCm=0;
             }
         }
