@@ -12,7 +12,10 @@ struct LOCKDOWN_API FLDCreationFootprint
     FVector Centre = FVector::ZeroVector;
     FVector2D Along = FVector2D(1, 0);
     double HalfLengthCm = 0, HalfWidthCm = 0;
-    // Whether a foot lies within MarginCm of the box in plan, on its level (a wall on a slope included).
+    // A ground-following wall's segment foot heights end to end (LDCreationGround::LineFeet); empty for a box on one foot.
+    TArray<double> FeetZ;
+    // Whether a foot lies within MarginCm of the box in plan, on its level: the level of the segment it stands by for a
+    // wall on a slope (FeetZ), else of the centre.
     bool Holds(const FVector& Foot, double MarginCm) const;
 };
 

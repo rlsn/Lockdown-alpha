@@ -6000,6 +6000,20 @@ bool FLDCombatLibraryWallGroundTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("and stands on the ground where it stopped, above where it was raised") + Where,
         bUnder && FMath::Abs(Bags[0].CentreCm.Z - Under.Z) < 25. && Bags[0].CentreCm.Z > Raised.Z + 40.);
 
+    // A long wall up a steep slope holds a foot by the level of the segment it stands by, not of the wall's middle: its far
+    // segment stands 685 cm up (a 600 cm half length up 50 degrees), and a foot that high at the middle is on another level.
+    {
+        FLDCreationFootprint Steep;
+        Steep.Centre = FVector(0, 0, 0);
+        Steep.HalfLengthCm = 600.;
+        Steep.HalfWidthCm = 15.;
+        const int32 Count = LDCreationGround::SegmentsFor(Steep.HalfLengthCm);
+        for (int32 Index = 0; Index < Count; ++Index)
+        { Steep.FeetZ.Add((-Steep.HalfLengthCm + Steep.HalfLengthCm * 2. / Count * (Index + .5)) * FMath::Tan(FMath::DegreesToRadians(50.))); }
+        bGood &= TestTrue(TEXT("A long wall up a steep slope holds a foot by its far segment"), Steep.Holds(FVector(575., 0., Steep.FeetZ.Last()), 25.));
+        bGood &= TestFalse(TEXT("and not one that high at its middle"), Steep.Holds(FVector(0., 0., Steep.FeetZ.Last()), 25.));
+    }
+
     // A kicked wall never passes through what it runs into: it carries a body on ahead for the slide it has left and pushes
     // another wall on; it passes over the map's see-through clutter (NoViewBlock), while a solid prop stops it.
     const auto Slide = [&](int64 From, int64 To)

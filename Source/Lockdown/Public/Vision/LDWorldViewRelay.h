@@ -342,6 +342,8 @@ private:
     void ReleaseGhost();
     FVector LaidAt=FVector(TNumericLimits<double>::Max());
     float LaidYaw=0.f;
+    // A laid wall's segment foot heights (ReadFootprint hands them on while it stands where it was laid).
+    TArray<double> LaidFeetZ;
     float TapePitch=0.f;
     UPROPERTY() TArray<TObjectPtr<class UNiagaraComponent>> ElementLoops;
     // The relay's last decoration verdict (ShowDecor), applied to loops laid after it.

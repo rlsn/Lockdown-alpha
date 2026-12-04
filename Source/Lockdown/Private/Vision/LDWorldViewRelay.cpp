@@ -1145,6 +1145,7 @@ bool ALDObservedProjectileProxy::ReadFootprint(FLDCreationFootprint& Out) const
     Out.Along=FVector2D(FMath::Cos(Yaw),FMath::Sin(Yaw));
     Out.HalfLengthCm=bWall ? ShownLength*.5 : ShownRadius;
     Out.HalfWidthCm=ShownRadius;
+    if (bWall && FVector::Dist(LaidAt,GetActorLocation())<1.) { Out.FeetZ=LaidFeetZ; }
     return true;
 }
 
@@ -1210,6 +1211,8 @@ void ALDObservedProjectileProxy::LayLine()
         const int32 Count=LDCreationGround::SegmentsFor(Half);
         TArray<FVector> Feet;
         LDCreationGround::LineFeet(*World,Foot,Along,Half,Count,Feet);
+        LaidFeetZ.Reset();
+        for (const FVector& Each : Feet) { LaidFeetZ.Add(Each.Z); }
         const double Part=Half*2./Count+8., Sink=ALDCombatBagBlocker::SinkCm, Thick=ShownRadius*2.;
         Shape->ClearInstances();
         for (const FVector& Each : Feet)

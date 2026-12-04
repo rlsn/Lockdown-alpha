@@ -24,9 +24,14 @@ bool FLDCreationFootprint::Holds(const FVector& Foot, double MarginCm) const
 {
     const FVector2D Off(Foot.X - Centre.X, Foot.Y - Centre.Y);
     const FVector2D Across(-Along.Y, Along.X);
-    return FMath::Abs(FVector2D::DotProduct(Off, Along)) <= HalfLengthCm + MarginCm
-        && FMath::Abs(FVector2D::DotProduct(Off, Across)) <= HalfWidthCm + MarginCm
-        && FMath::Abs(Foot.Z - Centre.Z) <= LDCombatBagBlockerDetail::GroundDownCm + HalfLengthCm * .6;
+    const double AlongCm = FVector2D::DotProduct(Off, Along);
+    if (FMath::Abs(AlongCm) > HalfLengthCm + MarginCm || FMath::Abs(FVector2D::DotProduct(Off, Across)) > HalfWidthCm + MarginCm) { return false; }
+    if (FeetZ.Num() > 0)
+    {
+        const int32 Index = FMath::Clamp(FMath::FloorToInt32((AlongCm + HalfLengthCm) / (HalfLengthCm * 2.) * FeetZ.Num()), 0, FeetZ.Num() - 1);
+        return FMath::Abs(Foot.Z - FeetZ[Index]) <= LDCombatBagBlockerDetail::GroundDownCm;
+    }
+    return FMath::Abs(Foot.Z - Centre.Z) <= LDCombatBagBlockerDetail::GroundDownCm + HalfLengthCm * .6;
 }
 
 int32 LDCreationGround::SegmentsFor(double HalfLengthCm)
@@ -88,6 +93,8 @@ void ALDCombatBagBlocker::Shape(const FVector& Foot, const FVector2D& Heading, d
         LDCreationGround::LineFeet(*World, Foot, Along, Print.HalfLengthCm, LDCreationGround::SegmentsFor(Print.HalfLengthCm), Feet);
     }
     else { Feet.Add(Foot); }
+    Print.FeetZ.Reset();
+    if (bFollowGround) { for (const FVector& Each : Feet) { Print.FeetZ.Add(Each.Z); } }
     const double Sink = bFollowGround ? SinkCm : 0.;
     // Neighbouring segments overlap a little, so a body never slips between two of them on a slope.
     const double Half = Print.HalfLengthCm / Feet.Num() + (Feet.Num() > 1 ? 4. : 0.);
