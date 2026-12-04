@@ -5999,11 +5999,95 @@ bool FLDCombatLibraryWallGroundTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("It slid its whole kick up the slope") + Where, FVector::Dist2D(Bags[0].CentreCm, Raised) > 350.);
     bGood &= TestTrue(TEXT("and stands on the ground where it stopped, above where it was raised") + Where,
         bUnder && FMath::Abs(Bags[0].CentreCm.Z - Under.Z) < 25. && Bags[0].CentreCm.Z > Raised.Z + 40.);
+
+    // A kicked wall never passes through what it runs into: it carries a body on ahead for the slide it has left and pushes
+    // another wall on; it passes over the map's see-through clutter (NoViewBlock), while a solid prop stops it.
+    const auto Slide = [&](int64 From, int64 To)
+    {
+        for (int64 At = From; At <= To; At += 50)
+        {
+            F.Now(At);
+            if (!FAccess::AdvanceLibrary(*F.Driver, At, Error)) { return false; }
+        }
+        return true;
+    };
+    {
+        // The walker takes the approved capsule, standing on the floor as a spawned contender does, so a push can move it.
+        if (!TestTrue(TEXT("The walker takes the approved capsule: ") + Error, F.Actor(Walker).ConfigureDemoMovement(*F.Catalog, Error)))
+        { return false; }
+        F.Place(Owner, 0, 0);
+        F.Place(Walker, 360, 0);
+        {
+            UCharacterMovementComponent* WalkerFloor = F.Actor(Walker).GetCharacterMovement();
+            WalkerFloor->SetComponentTickEnabled(false);
+            WalkerFloor->FindFloor(F.Actor(Walker).GetActorLocation(), WalkerFloor->CurrentFloor, false);
+            WalkerFloor->SetMovementMode(MOVE_Walking);
+            WalkerFloor->SetBaseFromFloor(WalkerFloor->CurrentFloor);
+        }
+        FAccess::ClearBags(*F.Driver);
+        const FVector Foot = F.Foot(Owner);
+        if (!TestTrue(TEXT("A wall is raised before the walker: ") + Error, Release(Foot + FVector(200, 0, 0), 10000)) || Bags.Num() != 1
+            || !TestTrue(TEXT("It is kicked at the walker: ") + Error, FAccess::KickBag(*F.Driver, Bags[0], Bags[0].CentreCm - FVector(150, 0, 0), 10000, Error)))
+        { return false; }
+        bool bCarried = false;
+        for (int64 At = 10050; At <= 10600 && !bCarried; At += 50)
+        {
+            F.Now(At);
+            if (!TestTrue(TEXT("The slide advances: ") + Error, FAccess::AdvanceLibrary(*F.Driver, At, Error))) { return false; }
+            bCarried = Bags.Num() == 1 && Bags[0].SlideCarried.Contains(Walker.Victim.EntityId);
+        }
+        FVector Velocity;
+        double Seconds = 0;
+        auto* WalkerMove = Cast<ULDCharacterMovementComponent>(F.Actor(Walker).GetCharacterMovement());
+        bGood &= TestTrue(TEXT("The kicked wall runs into the walker and carries it on ahead"), bCarried && WalkerMove
+            && WalkerMove->KnockbackLeft(Velocity, Seconds) && FVector::DotProduct(Velocity.GetSafeNormal2D(), FVector(1, 0, 0)) > .9);
+        bGood &= TestTrue(TEXT("its slide goes on behind the walker, which it never lets through"), Bags.Num() == 1 && Bags[0].SlideLeftCm > 0.
+            && !Bags[0].Ghosts.Contains(TWeakObjectPtr<ALDCharacter>(&F.Actor(Walker))));
+        F.Place(Walker, -400, -400);
+    }
+    {
+        FAccess::ClearBags(*F.Driver);
+        const FVector Foot = F.Foot(Owner);
+        if (!TestTrue(TEXT("Two walls are raised in a row: ") + Error, Release(Foot + FVector(150, 0, 0), 11000) && Release(Foot + FVector(330, 0, 0), 11100))
+            || Bags.Num() != 2)
+        { return false; }
+        const double Before = Bags[1].CentreCm.X;
+        if (!TestTrue(TEXT("The near wall is kicked at the far one: ") + Error,
+            FAccess::KickBag(*F.Driver, Bags[0], Bags[0].CentreCm - FVector(150, 0, 0), 11200, Error)) || !Slide(11250, 12500))
+        { return TestTrue(TEXT("The slide advances: ") + Error, false); }
+        const FString Seen = FString::Printf(TEXT(" (near %.0f, far %.0f from %.0f)"), Bags[0].CentreCm.X, Bags[1].CentreCm.X, Before);
+        bGood &= TestTrue(TEXT("A kicked wall pushes the wall it runs into on, never through it") + Seen, Bags.Num() == 2
+            && Bags[1].CentreCm.X > Before + 100. && Bags[0].CentreCm.X < Bags[1].CentreCm.X - Bags[0].BodyRadiusCm - Bags[1].BodyRadiusCm + 10.);
+    }
+    for (const bool bSeeThrough : {true, false})
+    {
+        FAccess::ClearBags(*F.Driver);
+        const FVector Foot = F.Foot(Owner);
+        AActor* Prop = F.World->SpawnActor<AActor>();
+        UBoxComponent* Box = Prop ? NewObject<UBoxComponent>(Prop) : nullptr;
+        if (!TestNotNull(TEXT("A prop stands in the lane"), Box)) { return false; }
+        Box->SetBoxExtent(FVector(20., 20., 60.));
+        Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+        Box->SetCollisionObjectType(ECC_WorldStatic);
+        Box->SetCollisionResponseToAllChannels(ECR_Block);
+        if (bSeeThrough) { Box->ComponentTags.Add(TEXT("NoViewBlock")); }
+        Prop->SetRootComponent(Box);
+        Box->RegisterComponent();
+        Prop->SetActorLocation(Foot + FVector(400., 0., 60.));
+        const int64 KickAt = bSeeThrough ? 13000 : 15000;
+        if (!TestTrue(TEXT("A wall is raised before the prop: ") + Error, Release(Foot + FVector(200, 0, 0), KickAt)) || Bags.Num() != 1
+            || !FAccess::KickBag(*F.Driver, Bags[0], Bags[0].CentreCm - FVector(150, 0, 0), KickAt, Error) || !Slide(KickAt + 50, KickAt + 1000))
+        { return TestTrue(TEXT("The kick slides: ") + Error, false); }
+        const double Ended = Bags[0].CentreCm.X - Foot.X;
+        if (bSeeThrough) { bGood &= TestTrue(FString::Printf(TEXT("It slides over see-through clutter (ended %.0f cm out)"), Ended), Ended > 450.); }
+        else { bGood &= TestTrue(FString::Printf(TEXT("A solid prop in its way stops it (ended %.0f cm out)"), Ended), Ended < 380.); }
+        Prop->Destroy();
+    }
     return bGood;
 }
 
-// 弹弹乐 on 筑墙: a kicked bouncy wall turns off another standing wall and slides back; a plain one stops at it. Neither passes
-// through it.
+// 弹弹乐 on 筑墙: a kicked bouncy wall turns off another standing wall and slides back; a plain one pushes it on for the slide it
+// has left. Neither passes through it.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryWallBounceTest, "Lockdown.Rules.Combat.Library.WallBounce",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCombatLibraryWallBounceTest::RunTest(const FString& Parameters)
@@ -6056,10 +6140,15 @@ bool FLDCombatLibraryWallBounceTest::RunTest(const FString& Parameters)
             Reached = FMath::Max(Reached, Bags[0].CentreCm.X);
         }
         if (!TestEqual(Kind + TEXT(": both walls still stand"), Bags.Num(), 2)) { return false; }
-        const FString Seen = FString::Printf(TEXT(" (reached %.0f, ended %.0f, the other's face %.0f)"), Reached, Bags[0].CentreCm.X, Far);
-        bGood &= TestTrue(Kind + TEXT(": the kicked wall meets the other and never passes through it") + Seen, Reached > Far - 40. && Reached <= Far + 10.);
+        const double FarNow = Bags[1].CentreCm.X - Bags[1].BodyRadiusCm - Bags[0].BodyRadiusCm;
+        const FString Seen = FString::Printf(TEXT(" (reached %.0f, ended %.0f, the other's face %.0f, now %.0f)"), Reached, Bags[0].CentreCm.X, Far, FarNow);
+        bGood &= TestTrue(Kind + TEXT(": the kicked wall meets the other and never passes through it") + Seen, Reached > Far - 40. && Reached <= FarNow + 10.);
         if (bBouncy) { bGood &= TestTrue(TEXT("bouncy: it turns off the other wall and slides back") + Seen, Bags[0].CentreCm.X < Reached - 30.); }
-        else { bGood &= TestTrue(TEXT("plain: it stops at the other wall") + Seen, Bags[0].CentreCm.X >= Reached - 1.); }
+        else
+        {
+            bGood &= TestTrue(TEXT("plain: it pushes the other wall on for the slide it had left") + Seen,
+                FarNow > Far + 20. && Bags[1].SlideLeftCm <= 0. && Bags[0].CentreCm.X >= Reached - 1.);
+        }
     }
     return bGood;
 }
@@ -6926,8 +7015,8 @@ bool FLDCombatLibraryBulldozerCarryTest::RunTest(const FString& Parameters)
         FMath::IsNearlyEqual(Pushed.SlideLeftCm, 300., 80.) && Pushed.SlideDir.Equals(FVector(1, 0, 0), 1e-3) && Pushed.HpP2 == 10000
         && !Pushed.bSlideSettles);
 
-    // An enemy board stops or turns a carrying flight back and an enemy bouncy wall turns it; neither is carried, and the
-    // enemy wall behind, which the flight never reaches, stays put.
+    // An enemy board stops or turns a carrying flight back, and the enemy wall behind it, which the flight never reaches, stays
+    // put; an enemy bouncy wall is carried along like any other wall (推着路上的一切走).
     for (const bool bBouncy : {false, true})
     {
         FFixture G;
@@ -6965,11 +7054,48 @@ bool FLDCombatLibraryBulldozerCarryTest::RunTest(const FString& Parameters)
         FAccess::Projectiles(*G.Driver).Add(Carry);
         if (!Fly(*this, G, 1800)) { return false; }
         const TArray<FLDCombatBag>& Left = FAccess::Bags(*G.Driver);
-        const TCHAR* Name = bBouncy ? TEXT("An enemy bouncy wall") : TEXT("An enemy board");
-        bGood &= TestFalse(FString(Name) + TEXT(" turns a carrying flight before the body behind it"),
+        if (bBouncy)
+        {
+            bGood &= TestTrue(TEXT("An enemy bouncy wall is carried along by a carrying flight, and so is the wall behind it"),
+                Left.Num() == 2 && Left[0].SlideLeftCm > 0. && Left[0].SlideDir.Equals(FVector(1, 0, 0), 1e-3) && Left[1].SlideLeftCm > 0.);
+            continue;
+        }
+        bGood &= TestFalse(TEXT("An enemy board turns a carrying flight before the body behind it"),
             FAccess::PendingHits(*G.Driver).ContainsByPredicate([&Beyond](const FLDCombatHit& Hit) { return Hit.Target == Beyond; }));
-        bGood &= TestTrue(FString(Name) + TEXT(" is not carried, nor the enemy wall past it"), Left.Num() == 2
+        bGood &= TestTrue(TEXT("An enemy board is not carried, nor the enemy wall past it"), Left.Num() == 2
             && Left[0].SlideLeftCm == 0. && Left[0].CentreCm.Equals(FrontAt, .01) && Left[1].SlideLeftCm == 0. && Left[1].CentreCm.Equals(WallAt, .01));
+    }
+    // Its owner's own bouncy wall is carried along by its own carrying flight too (it turns only an ordinary flight).
+    {
+        FFixture G;
+        if (!G.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Thrower = G.AddBody();
+        G.Place(Thrower, 0, 0);
+        FLDCombatBag& Own = FAccess::Bags(*G.Driver).AddDefaulted_GetRef();
+        Own.Payload = FFixture::Hit(Thrower, Thrower, 1000);
+        Own.Payload.EffectId = FGuid::NewGuid();
+        Own.Payload.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+        Own.ObservedKey = FGuid::NewGuid();
+        Own.CentreCm = G.Foot(Thrower) + FVector(300, 0, 0);
+        Own.BodyRadiusCm = 30;
+        Own.BlastRadiusCm = 150;
+        Own.HpP2 = 10000;
+        Own.ExpiresAtMs = 30000;
+        Own.bBouncy = true;
+        Own.SlideBounces = 1;
+        FLDCombatProjectile Carry = Flight;
+        Carry.Payload = FFixture::Hit(Thrower, Thrower, 1000);
+        Carry.Payload.Source = Source;
+        Carry.EffectId = Carry.Payload.EffectId = FGuid::NewGuid();
+        Carry.FlightId = FGuid::NewGuid();
+        Carry.SourceBody = Thrower;
+        Carry.SourceEntity = Carry.CreditOwner = Thrower.Victim.EntityId;
+        Carry.OriginCm = G.Foot(Thrower);
+        FAccess::Projectiles(*G.Driver).Add(Carry);
+        if (!Fly(*this, G, 1800)) { return false; }
+        const FLDCombatBag& OwnPushed = FAccess::Bags(*G.Driver)[0];
+        bGood &= TestTrue(TEXT("推土机 carries its owner's own bouncy wall instead of bouncing off it"),
+            OwnPushed.SlideLeftCm > 0. && OwnPushed.SlideDir.Equals(FVector(1, 0, 0), 1e-3));
     }
     return bGood;
 }

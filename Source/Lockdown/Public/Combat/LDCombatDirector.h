@@ -940,10 +940,13 @@ struct FLDCombatBag
     // that runs into it is turned back for the rest of its push.
     bool bReflect=false;
     // Rule 2: its owner's own push slides the bag along SlideDir (SlideLeftCm still to go) at BagSlideCmPerSec, stopped by
-    // static geometry; rule 3: it settles its release on each body it runs into (SlidePushed: once per slide).
+    // the map's walls (never its see-through clutter); rule 3: it settles its release on each body it runs into (SlidePushed:
+    // once per slide). It never passes through a body or another bag: it carries each one it runs into along for the slide
+    // it has left (SlideCarried: once per slide), and stops against one that does not move on.
     double SlideLeftCm=0;
     FVector SlideDir=FVector::ZeroVector;
     TArray<FGuid> SlidePushed;
+    TArray<FGuid> SlideCarried;
     bool bSlideSettles=false;
     // projectile_return: when the slide ends the bag slides once more to SlideHomeCm (the release point), settling again.
     FVector SlideHomeCm=FVector::ZeroVector;
@@ -1969,7 +1972,7 @@ private:
     bool AreaSees(const FVector& Anchor, const FVector& Point, bool& bSees, FString& Error) const;
     // The first live bag a flight of RadiusCm meets on From -> To (its fraction in OutFraction), or INDEX_NONE: an enemy bag,
     // or a bouncy bag of another of its owner's releases (EffectId: the flight's release). bCarried: a carrying flight pushes
-    // ordinary enemy bags along instead, so only an enemy board (escort, reflecting) or bouncy wall counts among them.
+    // every wall and bag along instead (bouncy ones too), so only an enemy board (escort, reflecting) counts.
     int32 FirstBagOnSegment(const FGuid& Source, const FVector& From, const FVector& To, double RadiusCm, double& OutFraction,
         const FGuid& EffectId=FGuid(), bool bCarried=false) const;
     bool BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Source) const;

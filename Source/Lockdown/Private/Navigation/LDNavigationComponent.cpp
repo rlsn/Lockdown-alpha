@@ -995,17 +995,29 @@ bool ULDNavigationComponent::OwnBagUnderPointer(FVector& OutPoint) const
     if (!PC || !GetWorld() || !PointerPosition(Cursor) || !PC->DeprojectScreenPositionToWorld(Cursor.X, Cursor.Y, Start, Direction))
     { return false; }
     // A seen own wall is picked where the pointer's ray crosses its middle height inside its plan (with a little slack), the
-    // nearest one along the ray first; its proxy need not collide (the authority's own view leaves that to its blockers).
+    // nearest one along the ray first; its proxy need not collide (the authority's own view leaves that to its blockers). A wall
+    // follows the ground in segments (LDCreationGround::LineFeet, as its blocker does), so each segment is tried at its own
+    // middle height and only inside its own slice of the wall.
     double Best = TNumericLimits<double>::Max();
     for (TActorIterator<ALDObservedProjectileProxy> It(GetWorld()); It; ++It)
     {
         FLDCreationFootprint Print;
         if (!It->IsOwnBag() || !It->ReadFootprint(Print) || FMath::IsNearlyZero(Direction.Z)) { continue; }
-        const double Distance = (Print.Centre.Z + ALDCombatBagBlocker::HeightCm * .5 - Start.Z) / Direction.Z;
-        const FVector At = Start + Direction * Distance;
-        if (Distance <= 0. || Distance >= Best || !Print.Holds(At, 25.)) { continue; }
-        Best = Distance;
-        OutPoint = FVector(At.X, At.Y, Print.Centre.Z);
+        const int32 Count = Print.HalfLengthCm > Print.HalfWidthCm ? LDCreationGround::SegmentsFor(Print.HalfLengthCm) : 1;
+        TArray<FVector> Feet;
+        if (Count > 1) { LDCreationGround::LineFeet(*GetWorld(), Print.Centre, Print.Along, Print.HalfLengthCm, Count, Feet); }
+        else { Feet = {Print.Centre}; }
+        const double Part = Print.HalfLengthCm * 2. / Count;
+        for (int32 Index = 0; Index < Feet.Num(); ++Index)
+        {
+            const double Distance = (Feet[Index].Z + ALDCombatBagBlocker::HeightCm * .5 - Start.Z) / Direction.Z;
+            const FVector At = Start + Direction * Distance;
+            const double AlongAt = FVector2D::DotProduct(FVector2D(At.X - Print.Centre.X, At.Y - Print.Centre.Y), Print.Along);
+            if (Distance <= 0. || Distance >= Best || (Count > 1 && FMath::Abs(AlongAt - (-Print.HalfLengthCm + Part * (Index + .5))) > Part * .5 + 25.)
+                || !Print.Holds(FVector(At.X, At.Y, Feet[Index].Z), 25.)) { continue; }
+            Best = Distance;
+            OutPoint = FVector(At.X, At.Y, Feet[Index].Z);
+        }
     }
     return Best < TNumericLimits<double>::Max();
 }

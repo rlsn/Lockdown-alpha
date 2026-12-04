@@ -3532,8 +3532,16 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
             Option.Back.Add(Option.Keep[Offending]);
             Option.Keep.RemoveAt(Offending);
         }
-        // Past the momentum bar the last movers go back first.
-        while(!Option.Keep.IsEmpty()&&CostP2>Content->Parameters.Momentum.MaxP2)
+        // Then, as the server's cost pass does (ApplySetDelivery), the last movers go back first until the skill is both under
+        // the momentum bar and legal (a card whose term the one sent back provided goes back too).
+        const auto KeptLegal=[&]()
+        {
+            TArray<const FLDDemoCardDefinition*> Kept;
+            for(const FName Card:Option.Keep){Kept.Add(CardDefinitionOf(Content,Card));}
+            int32 Offending=INDEX_NONE;
+            return LDSkillCraft::Legal(Mode,Ability->Values,Kept,Offending,bNonAttack);
+        };
+        while(!Option.Keep.IsEmpty()&&(CostP2>Content->Parameters.Momentum.MaxP2||!KeptLegal()))
         {
             const FName Last=Option.Keep.Pop();
             if(const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Last)){CostP2-=LDSkillCraft::MomentumCostP2(*Definition);}

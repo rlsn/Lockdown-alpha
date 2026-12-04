@@ -251,7 +251,11 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     }
     if (!Movement->StartDemoDash(Direction,PushCm,double(PushMs)/1000.,Error,true))
     { Error=TEXT("Knockback: ")+Error; return false; }
-    if (!WatchKnockbackImpact(Target,Body,Hit,Direction,NowMs,Error)) { return false; }
+    // The watch covers the whole motion (a slide_on tail too, as ForcedPush's does), so a wall struck late still answers it.
+    FLDCombatHit Watched=Hit;
+    Watched.KnockbackCm=PushCm;
+    Watched.KnockbackMs=PushMs;
+    if (!WatchKnockbackImpact(Target,Body,Watched,Direction,NowMs,Error)) { return false; }
     // Slingshot: once the pull ends, the body is flung on (AdvanceRoutes).
     if (Hit.bKnockbackPull && Hit.FlingCm>0)
     {
@@ -443,7 +447,9 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         const bool bBeside=FindOp(Values,ELDDemoEffectOp::Bag) || FindOp(Values,ELDDemoEffectOp::ContactTrap)
             || FindOp(Values,ELDDemoEffectOp::Zone) || FindOp(Values,ELDDemoEffectOp::Tape);
         const bool bAtPoint=!bBeside && (Terms.Target.Mode==ELDDemoTargetMode::GroundPoint || Terms.Target.Mode==ELDDemoTargetMode::Unit);
-        const FVector Spot=bAtPoint ? FVector(TargetPoint.X,TargetPoint.Y,OriginFoot.Z) : OriginFoot;
+        // A locked target's feet keep their own height (it may stand above or below its caster).
+        const double SpotZ=Terms.Target.Mode==ELDDemoTargetMode::Unit ? TargetPoint.Z : OriginFoot.Z;
+        const FVector Spot=bAtPoint ? FVector(TargetPoint.X,TargetPoint.Y,SpotZ) : OriginFoot;
         if (!PlaceStake(Body,Source,*Line,Spot,EffectId,CastLedger,Now,Error)) { return false; }
     }
     // A flight's zone waits for its landing (LandProjectile).

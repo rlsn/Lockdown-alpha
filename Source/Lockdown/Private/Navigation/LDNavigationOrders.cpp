@@ -1264,10 +1264,11 @@ bool ULDNavigationComponent::AdmitOrder(ALDGameMode& Mode, ALDCharacter& Body, c
         Order.RangeCm=Read.AttackRangeCm;
         Order.Acceptance=float(LDPathSteering::WaypointToleranceCm);
         Order.Goal=Foot;
+        // A kick admitted in reach may still replan (cover, a wall that slid away), so it keeps its surface either way.
+        Order.Surface=GroundSurfaceHint();
         Order.bEngaged=FVector::Dist2D(Foot,Near)<=Order.RangeCm;
         if (!Order.bEngaged)
         {
-            Order.Surface=GroundSurfaceHint();
             const FVector WalkTo=Near+(Foot-Near).GetSafeNormal2D()*(Body.GetCapsuleComponent()->GetScaledCapsuleRadius()+32.);
             if (!Plan(WalkTo,Order.Surface,LDPathSteering::EGoal::Body,Order.Points,Order.Goal,WorldFailure,Detail))
             { Failure=LDNavOrdersDetail::FromWorld(WorldFailure); return false; }

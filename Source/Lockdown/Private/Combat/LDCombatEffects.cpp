@@ -833,8 +833,8 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         double ClearFraction=1;
         if (Step>0 && !LDCombatEffectsDetail::ClearPrefix(*Mode->GetVisionAuthority(),WorldRevision,From,To,ClearFraction,Error)) { return false; }
         // N4: the first enemy bag on the way stops the flight before any body behind it. A carrying flight (推土机) pushes
-        // the ordinary enemy bags and walls it reaches along with it instead (CarryEnemyBags, up to each next contact); a
-        // reflecting board still stops or turns it and a bouncy wall still turns it.
+        // every wall and bag it reaches along with it instead, bouncy ones included (CarryEnemyBags, up to each next contact);
+        // only a reflecting board still stops or turns it.
         double BagFraction=1;
         const FVector Clear=FMath::Lerp(From,To,ClearFraction);
         const int32 BagStruck=FirstBagOnSegment(Projectile.SourceEntity,From,Clear,Projectile.RadiusCm,BagFraction,Projectile.EffectId,
@@ -846,7 +846,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             for (FLDCombatBag& Bag : Bags)
             {
                 double T=0;
-                if (Bag.HpP2<=0 || Bag.bEscort || Bag.bReflect || Bag.bBouncy || !BagIsEnemyOf(Bag,Projectile.SourceEntity)
+                if (Bag.HpP2<=0 || Bag.bEscort || Bag.bReflect || !BagIsEnemyOf(Bag,Projectile.SourceEntity)
                     || Projectile.OwnBagsTouched.Contains(Bag.ObservedKey)
                     || BagGapToSegment(Bag,SegmentStart,SegmentEnd,T)>Projectile.RadiusCm) { continue; }
                 Projectile.OwnBagsTouched.Add(Bag.ObservedKey);
@@ -856,7 +856,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
                 Bag.SlideDir=FVector(Heading.X,Heading.Y,0.);
                 Bag.SlideLeftCm=Left;
                 Bag.SlideFlownCm=0;
-                Bag.SlidePushed.Reset();
+                Bag.SlidePushed.Reset(); Bag.SlideCarried.Reset();
                 Bag.MovedAtMs=NowMs;
                 Bag.bSlideSettles=false;
                 Bag.SlideBouncesLeft=Bag.SlideBounces;

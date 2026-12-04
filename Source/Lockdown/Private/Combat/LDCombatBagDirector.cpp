@@ -122,7 +122,8 @@ void ALDCombatDirector::GhostBodiesInBag(FLDCombatBag& Bag)
     for (const auto& Pair : Bodies)
     {
         ALDCharacter* Standing = Pair.Key.Get();
-        if (!Standing || Bag.Ghosts.Contains(Standing)
+        // A body its slide carries stays held by it (it is pushed on ahead, never walked through).
+        if (!Standing || Bag.Ghosts.Contains(Standing) || Bag.SlideCarried.Contains(Pair.Value.Victim.EntityId)
             || !Blocker->Footprint().Holds(FootOf(*Standing), Standing->GetCapsuleComponent()->GetScaledCapsuleRadius() + 1.))
         { continue; }
         Standing->GetCapsuleComponent()->IgnoreActorWhenMoving(Blocker, true);
@@ -330,7 +331,7 @@ void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, 
         // slide_on on the bag's own release (rule B): it slides on past the push.
         Bag.SlideLeftCm = Distance + FMath::Max(Bag.Payload.KnockbackSlideCm, 0.);
         Bag.SlideFlownCm = 0;
-        Bag.SlidePushed.Reset();
+        Bag.SlidePushed.Reset(); Bag.SlideCarried.Reset();
         Bag.MovedAtMs = NowMs;
         // A link_line stake carries no blast payload (it never explodes either): it slides but settles nothing.
         Bag.bSlideSettles = !Bag.bStake;
@@ -458,7 +459,7 @@ bool ALDCombatDirector::KickOwnBag(FLDCombatBag& Bag, const FVector& KickerFoot,
     Bag.SlideDir = Away.GetSafeNormal2D();
     Bag.SlideLeftCm = Distance;
     Bag.SlideFlownCm = 0;
-    Bag.SlidePushed.Reset();
+    Bag.SlidePushed.Reset(); Bag.SlideCarried.Reset();
     Bag.MovedAtMs = NowMs;
     Bag.bSlideSettles = true;
     Bag.SlideBouncesLeft = Bag.SlideBounces;
@@ -495,8 +496,9 @@ bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
     {
         const FLDCombatBag& Bag = Bags[Index];
         double T = 0;
-        // A bouncy wall turns its owner's other flights instead (FirstBagOnSegment); the touch never reaches it first.
-        if (Bag.HpP2 <= 0 || Bag.bEscort || Bag.bBouncy || Flight.OwnBagsTouched.Contains(Bag.ObservedKey)
+        // A bouncy wall turns its owner's other flights instead (FirstBagOnSegment); the touch never reaches it first. A carrying
+        // flight pushes it like any other wall.
+        if (Bag.HpP2 <= 0 || Bag.bEscort || (Bag.bBouncy && !Flight.bCarry) || Flight.OwnBagsTouched.Contains(Bag.ObservedKey)
             || !IsOwnCreationHit(Flight.Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId)
             || BagGapToSegment(Bag, From, To, T) > Flight.RadiusCm) { continue; }
         Met.Add({T, Index, INDEX_NONE});
@@ -567,9 +569,11 @@ int32 ALDCombatDirector::FirstBagOnSegment(const FGuid& Source, const FVector& F
     for (int32 Index = 0; Index < Bags.Num(); ++Index)
     {
         const FLDCombatBag& Bag = Bags[Index];
-        // An enemy bag stops the flight; a bouncy one of any other release (its owner's too) turns it.
-        const bool bOwnBouncy = EffectId.IsValid() && Bag.bBouncy && Bag.Payload.SourceEntity == Source && Bag.Payload.EffectId != EffectId;
-        const bool bEnemy = BagIsEnemyOf(Bag, Source) && (!bCarried || Bag.bEscort || Bag.bReflect || Bag.bBouncy);
+        // An enemy bag stops the flight; a bouncy one of any other release (its owner's too) turns it. A carrying flight pushes
+        // every wall it reaches, bouncy or not, so only an enemy board (escort, reflecting) stops or turns it.
+        const bool bOwnBouncy = !bCarried && EffectId.IsValid() && Bag.bBouncy && Bag.Payload.SourceEntity == Source
+            && Bag.Payload.EffectId != EffectId;
+        const bool bEnemy = BagIsEnemyOf(Bag, Source) && (!bCarried || Bag.bEscort || Bag.bReflect);
         if (Bag.HpP2 <= 0 || (!bEnemy && !bOwnBouncy)) { continue; }
         const double Reach = RadiusCm + Bag.BodyRadiusCm;
         const auto GapAt = [&](double T) { return FVector::Dist2D(BagNearest(Bag, From + Way * T), From + Way * T); };
