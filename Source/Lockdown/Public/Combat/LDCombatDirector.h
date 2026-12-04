@@ -1710,6 +1710,9 @@ private:
         const FGuid& SourceEntity, TArray<FLDCombatBodyRef>& Out, FString& Error, const FVector& HalfLine=FVector::ZeroVector) const;
     // The point of the line Anchor +- HalfLine (planar, at the anchor's height) nearest Point.
     static FVector NearestOnLine(const FVector& Anchor, const FVector& HalfLine, const FVector& Point);
+    // The same point kept inside the sight bounds: the part of a wall's line past the world's edge reaches nothing, so an
+    // area anchored on it reaches from the last point of the line still inside (the anchor's side).
+    FVector ReachableOnLine(const FVector& Anchor, const FVector& HalfLine, const FVector& Point) const;
     // The single assist contribution entry (LDAssist): CreditOwner, another contender, just hurt this contender life with
     // positive damage (shield-absorbed part included) or applied any control or debuff to it. Every damage, control and
     // debuff path calls it once per committed contact; camp bodies and unowned or self contacts are ignored.

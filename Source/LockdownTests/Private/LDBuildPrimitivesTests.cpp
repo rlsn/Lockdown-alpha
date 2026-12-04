@@ -8413,6 +8413,23 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("tab: the caster's basic settles it"), bQueued);
         bGood &= TestTrue(TEXT("tab: with the stun it withheld"), bStunned);
         bGood &= TestTrue(TEXT("tab: and the damage"), bPaid);
+        // A skill crit is rolled before the tab takes the hit, so the tab settles it critical.
+        TSharedPtr<FLDCombatCastLedger> Ledger = MakeShared<FLDCombatCastLedger>();
+        FLDDemoEffectDefinition& TabRoute = Ledger->Routes.AddDefaulted_GetRef();
+        TabRoute.Opcode = uint16(ELDDemoEffectOp::Tab);
+        TabRoute.DurationMs = 4000;
+        TabRoute.RatioBp = 5000;
+        FLDCombatHit Sure = FFixture::Hit(Run.Caster, Run.Target, 1000);
+        Sure.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_targeted"));
+        Sure.bDirectAbilityDamage = true;
+        Sure.SkillCritChanceBp = 10000;
+        Sure.CastLedger = Ledger;
+        FLDBodyCombatState& Owed = F.Body(Run.Target);
+        Owed.Tabs.Reset();
+        FString CritError;
+        bGood &= TestTrue(TEXT("tab: a sure crit lands: ") + CritError, F.Apply(Sure, CritError));
+        bGood &= TestTrue(TEXT("tab: the deferred hit keeps its crit"), Owed.Tabs.Num() == 1 && Owed.Tabs[0].Withheld.IsValid()
+            && Owed.Tabs[0].Withheld->bCritical);
     }
     // shield_store: the payload goes into the shield; breaking the shield bursts it on the bodies around.
     {

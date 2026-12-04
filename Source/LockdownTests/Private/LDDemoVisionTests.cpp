@@ -1514,13 +1514,21 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
         Burst.Look = ELDObservedProjectileLook::CreationBurst;
         Burst.RadiusCm = 150.f;
         Burst.Elements = 1; // fire (LDObservation::MainElementOf)
-        Cued.Projectiles = {Bag, Burst};
+        // A wall's blast lies along its line.
+        auto WallBurst = Flight(FVector(120, 60, 2), 16384);
+        WallBurst.Look = ELDObservedProjectileLook::CreationBurst;
+        WallBurst.RadiusCm = 220.f;
+        WallBurst.LengthCm = 880.f;
+        Cued.Projectiles = {Bag, Burst, WallBurst};
         FLDWorldView CuedRead;
-        TestTrue(TEXT("A creation cue and a creation burst round-trip"), Wire(Cued, CuedRead) && CuedRead.Projectiles.Num() == 2
+        TestTrue(TEXT("A creation cue and a creation burst round-trip"), Wire(Cued, CuedRead) && CuedRead.Projectiles.Num() == 3
             && CuedRead.Projectiles[0].Cue == LDObservation::CueZapped && CuedRead.Projectiles[0].CueAgePlusOneMs == 12
             && FVector(CuedRead.Projectiles[0].CueFromCm).Equals(FVector(-200, 60, 2), PositionToleranceCm)
             && CuedRead.Projectiles[1].Look == ELDObservedProjectileLook::CreationBurst && CuedRead.Projectiles[1].Cue == 0
             && CuedRead.Projectiles[1].Elements == 1);
+        TestTrue(TEXT("A wall's blast round-trips with its line"), CuedRead.Projectiles.Num() == 3
+            && CuedRead.Projectiles[2].Look == ELDObservedProjectileLook::CreationBurst
+            && FMath::IsNearlyEqual(CuedRead.Projectiles[2].LengthCm, 880.f, 1.f) && CuedRead.Projectiles[2].Heading == 16384);
         FString CueError;
         Bag.CueAgePlusOneMs = 0;
         TestFalse(TEXT("A creation cue needs its age"), LDObservation::ValidateProjectile(Bag, CueError));

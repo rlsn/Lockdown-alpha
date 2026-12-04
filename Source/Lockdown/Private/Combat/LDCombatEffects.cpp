@@ -196,7 +196,19 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         if (!TryFlop(*Body,Hit,NowMs,bVoided,Error)) { return false; }
         if (bVoided) { return true; }
     }
-    // tab: a release's hit that runs a tab deals only its damage; the rest waits on the body for its caster's next basic.
+    // A primary basic crits (its whole package), sampled once at its release; a skill hit crits only through Y09 or its own
+    // stat_scale crit card, which let a native skill hit sample its own (once per HitId), before a tab defers it whole.
+    if (!Hit.bCritical && Source && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId)
+    {
+        TArray<FLDPassiveEffectRef> Crits;
+        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::SkillCrit,Crits,Error)) { return false; }
+        int64 ChanceBp=!Crits.IsEmpty() ? Source->AttributeProjection.Final.CritChanceBp : 0;
+        for (const FLDPassiveEffectRef& Ref : Crits) { ChanceBp+=Ref.Effect.RatioBp; }
+        // Both read the same crit chance: the card never counts it twice.
+        ChanceBp=FMath::Max(ChanceBp,Hit.SkillCritChanceBp);
+        Hit.bCritical=ChanceBp>0 && CritRandom.RandRange(0,9999)<ChanceBp;
+    }
+    // tab: a release's first hit on a body goes on its tab whole (its crit too); its caster's next basic there settles it.
     // The release's snapshot decides, so a flight whose caster died still withholds.
     if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && Hit.CastLedger
         && Hit.CastLedger->Route(ELDDemoEffectOp::Tab)) { WithholdTab(Hit,*Body,NowMs); }
@@ -220,18 +232,6 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     const FLDProjectedAttributes& Defence=Body->AttributeProjection.Final;
     FLDKeywordTerms Keywords;
     if (!KeywordTerms(Keywords,Error)) { return false; }
-    // A primary basic crits (its whole package), sampled once at its release; a skill hit crits only through Y09 or its own
-    // stat_scale crit card, which let a native skill hit sample its own (once per HitId).
-    if (!Hit.bCritical && Source && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId)
-    {
-        TArray<FLDPassiveEffectRef> Crits;
-        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::SkillCrit,Crits,Error)) { return false; }
-        int64 ChanceBp=!Crits.IsEmpty() ? Source->AttributeProjection.Final.CritChanceBp : 0;
-        for (const FLDPassiveEffectRef& Ref : Crits) { ChanceBp+=Ref.Effect.RatioBp; }
-        // Both read the same crit chance: the card never counts it twice.
-        ChanceBp=FMath::Max(ChanceBp,Hit.SkillCritChanceBp);
-        Hit.bCritical=ChanceBp>0 && CritRandom.RandRange(0,9999)<ChanceBp;
-    }
     // hp_damage: a share of this body's own health joins the package (capped on a body that is not a contender).
     if (Hit.TargetMaxHPRatioBp>0 || Hit.TargetHPRatioBp>0)
     {
@@ -1175,7 +1175,7 @@ bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusC
             || (State.Victim.Kind==ELDVictimKind::Contender && Mode->IsContenderProtected(State.Victim.EntityId)))
         { continue; }
         const FVector OtherFoot=FootOf(*Other);
-        if (FVector::DistSquared2D(NearestOnLine(Anchor,HalfLine,OtherFoot),OtherFoot)>ReachSquared) { continue; }
+        if (FVector::DistSquared2D(ReachableOnLine(Anchor,HalfLine,OtherFoot),OtherFoot)>ReachSquared) { continue; }
         LDCombatEffectsDetail::FAreaCandidate& Candidate=InReach.AddDefaulted_GetRef();
         Candidate.Body={State.Victim,State.Identity};
         Candidate.FootCm=OtherFoot;
@@ -1184,8 +1184,9 @@ bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusC
     { return Left.Body.Victim.EntityId<Right.Body.Victim.EntityId; });
     for (const LDCombatEffectsDetail::FAreaCandidate& Candidate : InReach)
     {
-        // An area reaches across heights; only walls between its anchor and the body keep it out.
-        const ELDSightResult Sight=Mode->GetVisionAuthority()->TraceReach(NearestOnLine(Anchor,HalfLine,Candidate.FootCm),Candidate.FootCm,
+        // An area reaches across heights; only walls between its anchor and the body keep it out (a wall's blast reaches from
+        // the part of its line inside the world).
+        const ELDSightResult Sight=Mode->GetVisionAuthority()->TraceReach(ReachableOnLine(Anchor,HalfLine,Candidate.FootCm),Candidate.FootCm,
             Registry->Revision());
         if (Sight==ELDSightResult::Visible) { Out.Add(Candidate.Body); }
         else if (Sight!=ELDSightResult::Blocked && Sight!=ELDSightResult::OutOfRange)
@@ -1205,6 +1206,22 @@ FVector ALDCombatDirector::NearestOnLine(const FVector& Anchor, const FVector& H
     const FVector Way=Half/Length;
     const double Along=FMath::Clamp(FVector::DotProduct(FVector(Point.X-Anchor.X,Point.Y-Anchor.Y,0.),Way),-Length,Length);
     return Anchor+Way*Along;
+}
+
+FVector ALDCombatDirector::ReachableOnLine(const FVector& Anchor, const FVector& HalfLine, const FVector& Point) const
+{
+    const FVector On=NearestOnLine(Anchor,HalfLine,Point);
+    const ILDLifeAuthority* Mode=Authority();
+    const ALDVisionDirector* Vision=Mode ? Mode->GetVisionAuthority() : nullptr;
+    if (!Vision || On.Equals(Anchor) || Vision->InSightBounds(On) || !Vision->InSightBounds(Anchor)) { return On; }
+    // The bounds are convex: the line's part inside them is one stretch through the anchor; walk back to its edge.
+    FVector In=Anchor, Out=On;
+    for (int32 Step=0; Step<24; ++Step)
+    {
+        const FVector Mid=(In+Out)*.5;
+        if (Vision->InSightBounds(Mid)) { In=Mid; } else { Out=Mid; }
+    }
+    return In;
 }
 
 bool ALDCombatDirector::RecordAssistContribution(FLDBodyCombatState& Victim, const FGuid& CreditOwner, int64 NowMs)

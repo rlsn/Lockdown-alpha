@@ -248,15 +248,15 @@ bool ALDCombatDirector::HitBagsInCircle(const FVector& Centre, double RadiusCm, 
         const bool bEnemy = BagIsEnemyOf(Bag, Payload.SourceEntity);
         const bool bOwn = IsOwnCreationHit(Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId);
         if (!bEnemy && !bOwn) { continue; }
-        // The closest points of the area's anchor (a point, or a wall's line) and the bag's body line.
+        // The closest points of the area's anchor (a point, or the part of a wall's line inside the world) and the bag's body line.
         FVector From = Centre, Near = BagNearest(Bag, Centre);
         if (!Half.IsNearlyZero())
         {
             const FVector Flat(Centre.X, Centre.Y, 0.), Mid(Bag.CentreCm.X, Bag.CentreCm.Y, 0.);
             const FVector Body = FVector(Bag.Along.X, Bag.Along.Y, 0.) * FMath::Max(Bag.HalfLengthCm, 0.);
             FMath::SegmentDistToSegmentSafe(Flat - Half, Flat + Half, Mid - Body, Mid + Body, From, Near);
-            From.Z = Centre.Z;
-            Near.Z = Bag.CentreCm.Z;
+            From = ReachableOnLine(Centre, HalfLine, From);
+            Near = BagNearest(Bag, From);
         }
         if (FVector::Dist2D(Near, From) > RadiusCm + Bag.BodyRadiusCm) { continue; }
         bool bSees = false;
@@ -366,8 +366,8 @@ bool ALDCombatDirector::TouchOwnTraps(const FVector& Centre, double RadiusCm, co
     if (Payload.KnockbackCm <= 0 && RawBagDamageP2(Payload) <= 0) { return true; }
     for (FLDCombatGroundEffect& Ground : GroundEffects)
     {
-        // A wall's blast reaches the trap from the point of its line nearest it.
-        const FVector From = NearestOnLine(Centre, HalfLine, Ground.CentreCm);
+        // A wall's blast reaches the trap from the point of its line nearest it, inside the world.
+        const FVector From = ReachableOnLine(Centre, HalfLine, Ground.CentreCm);
         if (!Ground.bTrap || Ground.bTriggered || !IsOwnCreationHit(Payload, Ground.Payload.SourceEntity, Ground.Payload.EffectId)
             || FVector::Dist2D(Ground.CentreCm, From) > RadiusCm + Ground.InnerRadiusCm) { continue; }
         // As for a bag, a wall between the area and the trap keeps it out of reach.
