@@ -68,11 +68,6 @@ namespace LDSkillCraftDetail
         return CostP2/10000*Bp+(CostP2%10000*Bp+9999)/10000;
     }
 
-    bool HasOp(TConstArrayView<FLDDemoEffectDefinition> Effects, ELDDemoEffectOp Op)
-    {
-        return Effects.ContainsByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==Op; });
-    }
-
     bool IsCasterDelivery(ELDDemoTargetMode Mode)
     {
         return Mode==ELDDemoTargetMode::Self || Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile
@@ -311,22 +306,23 @@ uint8 LDSkillCraft::Carriers(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
     return Out;
 }
 
-uint8 LDSkillCraft::CarriedBy(const FLDDemoEffectDefinition& Effect, bool bHostPierces)
+uint8 LDSkillCraft::CarriedBy(const FLDDemoEffectDefinition& Effect)
 {
     constexpr uint8 Flight=uint8(ELDSkillCarrier::Flight), Knock=uint8(ELDSkillCarrier::Knock), Bag=uint8(ELDSkillCarrier::Bag),
         Dash=uint8(ELDSkillCarrier::Dash), Leap=uint8(ELDSkillCarrier::Leap), Recoil=uint8(ELDSkillCarrier::Recoil);
     switch (Effect.GetOp())
     {
-    // A flight, a knocked body or a kicked bag turns back at its end; a dash or a leap travels back to where it started.
-    case ELDDemoEffectOp::ProjectileReturn: return Flight|Knock|Bag|Dash|Leap;
+    // A flight, a knocked body or a kicked bag turns back at its end; a dash, a leap or a recoil travels back to where it started.
+    case ELDDemoEffectOp::ProjectileReturn: return Flight|Knock|Bag|Dash|Leap|Recoil;
     // Each goes on through the bodies it meets (a dash strikes each body it passes; a kicked bag already slides through them).
     case ELDDemoEffectOp::ProjectilePierce: return Flight|Knock|Dash;
-    // What it strikes, by the distance it travelled: a dash strikes only when it pierces; a leap strikes where it lands.
-    case ELDDemoEffectOp::ProjectileFlightAmp: return Flight|Knock|Bag|Leap|(bHostPierces ? Dash : 0);
+    // What it strikes, by the distance it travelled: a dash crashes into the first body it meets (each one it passes with
+    // 糖葫芦); a leap strikes where it lands.
+    case ELDDemoEffectOp::ProjectileFlightAmp: return Flight|Knock|Bag|Dash|Leap;
     case ELDDemoEffectOp::StatScale:
         switch (ELDSkillScaleTerm(Effect.ScaleTerm))
         {
-        // A recoil strikes nothing and has nowhere to come back to: it only goes faster.
+        // A recoil strikes nothing: it goes faster (and comes back with 回旋镖).
         case ELDSkillScaleTerm::FlightSpeed: return Flight|Bag|Dash|Leap|Recoil;
         case ELDSkillScaleTerm::KnockbackDistance: return Knock;
         default: return 0;
@@ -418,17 +414,14 @@ uint16 LDSkillCraft::Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues&
     // A flies card needs something on the skill that each of its effects can ride, one of them at least (the rest stay inert,
     // rule A); a locked hit itself passes through its target (rule D).
     uint8 Carried=Carriers(Mode,Blank.Effects);
-    bool bPierces=LDSkillCraftDetail::HasOp(Blank.Effects,ELDDemoEffectOp::ProjectilePierce);
     for (const FLDDemoCardDefinition* Other : Cards)
     {
-        if (!Other) { continue; }
-        Carried|=Carriers(Mode,Other->Effects);
-        bPierces|=LDSkillCraftDetail::HasOp(Other->Effects,ELDDemoEffectOp::ProjectilePierce);
+        if (Other) { Carried|=Carriers(Mode,Other->Effects); }
     }
     bool bGated=false, bRides=false;
     for (const FLDDemoEffectDefinition& Effect : Card.Effects)
     {
-        const uint8 On=CarriedBy(Effect,bPierces);
+        const uint8 On=CarriedBy(Effect);
         if (On==0) { continue; }
         bGated=true;
         bRides|=(On & Carried)!=0 || (Mode==ELDDemoTargetMode::Unit && Effect.GetOp()==ELDDemoEffectOp::ProjectilePierce);
@@ -1080,8 +1073,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             bFits=AddInto(Into.DurationMs,Effect.DurationMs);
             break;
         case ELDDemoEffectOp::DisplaceResist:
-            // The strongest resistance; windows add.
-            Into.RatioBp=bAdded ? Effect.RatioBp : FMath::Min(Into.RatioBp,Effect.RatioBp);
+            // Windows add.
             bFits=AddInto(Into.DurationMs,Effect.DurationMs);
             break;
         case ELDDemoEffectOp::HomeTurf:

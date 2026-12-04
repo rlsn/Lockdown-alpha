@@ -4323,10 +4323,6 @@
       "effects": [
         {
           "op": "displace_resist",
-          "ratio": {
-            "unit": "ratio",
-            "value": 0.4
-          },
           "duration": {
             "unit": "s",
             "value": 3

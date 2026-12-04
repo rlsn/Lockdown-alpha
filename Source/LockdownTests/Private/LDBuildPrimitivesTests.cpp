@@ -84,6 +84,12 @@ struct FLDBuildPrimitivesAccess
     { return Driver.ReflectFlight(Flight, By, At, NowMs); }
     static int64 DisplacementKeep(ALDCombatDirector& Driver, const FLDBodyCombatState& Body, int64 NowMs)
     { return Driver.DisplacementKeepBp(Body, NowMs); }
+    static bool Knockback(ALDCombatDirector& Driver, ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Hit, int64 NowMs,
+        FString& Error)
+    { bool bApplied = false; return Driver.ApplyKnockback(Target, Body, Hit, NowMs, bApplied, Error); }
+    static bool ForcedPush(ALDCombatDirector& Driver, ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Push,
+        const FVector& Way, int64 NowMs, FString& Error)
+    { return Driver.ForcedPush(Target, Body, Push, Way, false, NowMs, Error); }
     static bool Takedown(ALDCombatDirector& Driver, const FGuid& Entity, bool bKill, const FLDBodyCombatState& Victim, int64 WindowMs,
         int64 NowMs, FString& Error)
     { return Driver.OnCardTakedown(Entity, bKill, Victim, WindowMs, NowMs, Error); }
@@ -5233,8 +5239,8 @@ bool FLDCombatReflectFlightTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// Displacement resistance: size and a resisting window multiply what another body's push or pull keeps, never below a
-// quarter (never immunity).
+// Displacement resistance: size keeps a share of another body's push or pull, never below a quarter; 扎马步's window keeps
+// none of it (the body cannot be moved).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatDisplacementResistTest, "Lockdown.Rules.Combat.Control.DisplacementResist",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCombatDisplacementResistTest::RunTest(const FString& Parameters)
@@ -5242,13 +5248,29 @@ bool FLDCombatDisplacementResistTest::RunTest(const FString& Parameters)
     using namespace LDBuildPrimitivesTests;
     FFixture F;
     if (!F.Init(*this)) { return false; }
-    const FLDCombatBodyRef Holder = F.AddBody();
+    const FLDCombatBodyRef Holder = F.AddBody(), Pusher = F.AddBody();
     FLDBodyCombatState& Body = F.Body(Holder);
     bool bGood = TestEqual(TEXT("No resistance keeps the whole push"), FAccess::DisplacementKeep(*F.Driver, Body, 1000), int64(10000));
-    Body.ResistKeepBp = 4000;
     Body.ResistUntilMs = 4000;
-    bGood &= TestEqual(TEXT("A resisting window keeps its share"), FAccess::DisplacementKeep(*F.Driver, Body, 1000), int64(4000));
+    bGood &= TestEqual(TEXT("扎马步 keeps none of it"), FAccess::DisplacementKeep(*F.Driver, Body, 1000), int64(0));
     bGood &= TestEqual(TEXT("until it ends"), FAccess::DisplacementKeep(*F.Driver, Body, 4000), int64(10000));
+    // A push and a forced push in the window leave the body where it stands, uninterrupted.
+    F.Place(Holder, 0, 0);
+    F.Place(Pusher, -200, 0);
+    F.Now(1000);
+    const FVector Before = F.Foot(Holder);
+    FLDCombatHit Push = FFixture::Hit(Pusher, Holder, 0);
+    Push.KnockbackCm = 300;
+    Push.KnockbackMs = 300;
+    FString Error;
+    FVector Velocity;
+    double Seconds = 0;
+    auto* Move = Cast<ULDCharacterMovementComponent>(F.Actor(Holder).GetCharacterMovement());
+    bGood &= TestTrue(TEXT("A knockback lands: ") + Error, FAccess::Knockback(*F.Driver, F.Actor(Holder), Body, Push, 1000, Error));
+    bGood &= TestTrue(TEXT("and 扎马步 does not move"), Move && !Move->KnockbackLeft(Velocity, Seconds) && Body.Knockbacks.IsEmpty()
+        && FVector::Dist2D(F.Foot(Holder), Before) < 1.);
+    bGood &= TestTrue(TEXT("A forced push lands: ") + Error, FAccess::ForcedPush(*F.Driver, F.Actor(Holder), Body, Push, FVector(1, 0, 0), 1000, Error));
+    bGood &= TestTrue(TEXT("and does not move it either"), Move && !Move->KnockbackLeft(Velocity, Seconds));
     return bGood;
 }
 
@@ -5480,6 +5502,36 @@ bool FLDCombatLibraryTapeTest::RunTest(const FString& Parameters)
         const double Length = double(TapeRow->DistanceCm.Numerator) / double(TapeRow->DistanceCm.Denominator);
         bGood &= TestTrue(TEXT("A flight's tape runs from the caster's foot along its aim, as long as the tape"),
             FVector::Dist2D(Laid.A, F.Foot(Thrower)) < 1. && FVector::Dist2D(Laid.B, F.Foot(Thrower) + Aim * Length) < 1.);
+    }
+    // 再给我来一下: a body tripping the skill's tape is the skill hitting someone, so its hit_refund pays (once per release).
+    {
+        FAccess::Tapes(*F.Driver).Reset();
+        FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Owner.Victim.EntityId);
+        FLDCombatTrack& Track = Record.Tracks.AddDefaulted_GetRef();
+        Track.Kind = ELDCombatSourceKind::Learned;
+        Track.DefinitionId = FName(TEXT("craft_q_ground"));
+        Track.ReadyAtMs = 12000;
+        TSharedPtr<FLDCombatCastLedger> Ledger = MakeShared<FLDCombatCastLedger>();
+        FLDCombatHit Payload = FFixture::Hit(Owner, Walker, 500);
+        Payload.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+        Payload.bDirectAbilityDamage = true;
+        Ledger->SourcePayload = MakeShared<const FLDCombatHit>(Payload);
+        Ledger->HitRefundBp = 5000;
+        FLDCombatTape& Refunding = FAccess::Tapes(*F.Driver).AddDefaulted_GetRef();
+        Refunding.EffectId = FGuid::NewGuid();
+        Refunding.SourceBody = Owner;
+        Refunding.SourceEntity = Refunding.CreditOwner = Owner.Victim.EntityId;
+        Refunding.Source = Payload.Source;
+        Refunding.CastLedger = Ledger;
+        F.Place(Walker, 0, 0);
+        Refunding.A = F.Foot(Walker) + FVector(-250, 300, 0);
+        Refunding.B = F.Foot(Walker) + FVector(250, 300, 0);
+        Refunding.EndMs = 20000;
+        if (!TestTrue(TEXT("The refunding tape watches: ") + Error, Step(2000))) { return false; }
+        F.Place(Walker, 0, 600);
+        if (!TestTrue(TEXT("The refunding crossing settles: ") + Error, Step(2100))) { return false; }
+        bGood &= TestTrue(FString::Printf(TEXT("A tape trip refunds half the cooldown left (ready at %lld)"), Track.ReadyAtMs),
+            Ledger->bHitRefunded && Track.ReadyAtMs == 2100 + (12000 - 2100) / 2);
     }
     return bGood;
 }
@@ -5746,6 +5798,32 @@ bool FLDCombatLibraryLineWallTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("A kicked wall slides square to its line, away from the kicker"), Wall().SlideDir.Equals(FVector(0, 1, 0), 1e-3));
     bGood &= TestTrue(TEXT("as far as a kick sends it, settling on whom it meets, bouncing"),
         FMath::IsNearlyEqual(Wall().SlideLeftCm, KickCm) && Wall().bSlideSettles && Wall().SlideBouncesLeft == 2);
+    // A wall blows from its whole line: a body beside its far end, out of the blast's reach of its middle, is caught too, and
+    // pushed away from the end it stood by.
+    {
+        FAccess::Bags(*F.Driver).Reset();
+        FAccess::PendingHits(*F.Driver).Reset();
+        FLDCombatBag& Blowing = FAccess::Bags(*F.Driver).AddDefaulted_GetRef();
+        Blowing.Payload = FFixture::Hit(Owner, Enemy, 1000);
+        Blowing.Payload.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+        Blowing.Payload.KnockbackCm = 200;
+        Blowing.Payload.KnockbackMs = 200;
+        Blowing.ObservedKey = FGuid::NewGuid();
+        Blowing.CentreCm = F.Foot(Owner) + FVector(0, 600, 0);
+        Blowing.Along = FVector(1, 0, 0);
+        Blowing.HalfLengthCm = 400;
+        Blowing.BodyRadiusCm = 30;
+        Blowing.BlastRadiusCm = 220;
+        Blowing.HpP2 = 0;
+        F.Place(Enemy, 380, 450);
+        const FVector Beside = F.Foot(Enemy);
+        if (!TestTrue(TEXT("The wall blows: ") + Error, FAccess::AdvanceBags(*F.Driver, 3000, Error))) { return false; }
+        const FLDCombatHit* Caught = FAccess::PendingHits(*F.Driver).FindByPredicate([&Enemy](const FLDCombatHit& Row) { return Row.Target == Enemy; });
+        bGood &= TestTrue(FString::Printf(TEXT("A wall's blast reaches a body by its far end (%.0f cm from its middle)"),
+            FVector::Dist2D(Beside, Blowing.CentreCm)), Caught != nullptr);
+        bGood &= TestTrue(TEXT("and pushes it off the wall's line, not away from its middle"), Caught && Caught->bKnockbackFromAnchor
+            && FVector::Dist2D(Caught->KnockbackAnchorCm, F.Foot(Owner) + FVector(380, 600, 0)) < 1.);
+    }
     return bGood;
 }
 
@@ -7200,6 +7278,20 @@ bool FLDCombatLibraryCreationTargetsTest::RunTest(const FString& Parameters)
             && Facts.ContainsByPredicate([](const FLDObservedProjectileFact& Fact)
             { return Fact.Look == ELDObservedProjectileLook::CreationBurst && Fact.Cue == LDObservation::CueZapped; }));
     }
+    // chain_bounce: an own wall is reached at the point of its line nearest the bolt (its middle out of reach) and set off too.
+    Bags.Reset();
+    FAccess::PendingHits(*F.Driver).Reset();
+    AddBag(Start + FVector(450, 300, 0));
+    Bags[0].HalfLengthCm = 400;
+    Bags[0].Along = FVector(1, 0, 0);
+    {
+        FLDCombatHit WallBolt = FFixture::Hit(Caster, Caster, 1000);
+        WallBolt.EffectId = FGuid::NewGuid();
+        if (!TestTrue(TEXT("The chain at a wall starts: ") + Error, FAccess::StartChain(*F.Driver, WallBolt, Caster, Start, Bounce, 3000, Error)
+            && FAccess::AdvanceElements(*F.Driver, 3100, Error))) { return false; }
+        bGood &= TestTrue(TEXT("chain_bounce: the bolt jumps to the own wall by its nearest point and sets it off"), Bags[0].HpP2 == 0);
+        Bags.Reset();
+    }
 
     // demolish and pull on own traps.
     TArray<FLDCombatGroundEffect>& Ground = FAccess::Ground(*F.Driver);
@@ -8199,6 +8291,49 @@ bool FLDSkillCraftSelfDashPointerTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(FString::Printf(TEXT("%s (%s, dashed %s)"), Case.Rule, Case.Card, *Push.ToCompactString()),
             Push.Size2D() > 1. && FVector::DotProduct(Push.GetSafeNormal2D(), Case.Way) > .99);
     }
+    // 回旋镖 on 后撤: the recoil off the first body the release strikes comes back to where it started (it is no dash: it arms
+    // no dash card). 让子弹飞 on a dash without 糖葫芦 arms it to crash into the first body it meets with the release's payload.
+    {
+        const auto CardOf = [&Defs](const TCHAR* Id) { return Defs.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }); };
+        const FLDDemoCardDefinition* Recoil = CardOf(TEXT("build_recoil"));
+        const FLDDemoCardDefinition* Boomerang = CardOf(TEXT("build_boomerang"));
+        const FLDDemoCardDefinition* Bolt = CardOf(TEXT("build_bolt"));
+        const FLDDemoCardDefinition* LetFly = CardOf(TEXT("build_let_fly"));
+        if (!TestTrue(TEXT("The move cards exist"), Recoil && Boomerang && Bolt && LetFly)) { return false; }
+        Run.SelfPointer = FVector(1, 0, 0);
+        bool bBack = false, bCrash = false;
+        {
+            FLDGrowthBuild Build = Run.StartFor(*Self);
+            if (!TestTrue(TEXT("后撤 and 回旋镖 install"), Run.Install(Build, *Self, *Recoil).Fit == LDProgression::EInstallFit::Fits
+                && Run.Install(Build, *Self, *Boomerang).Fit == LDProgression::EInstallFit::Fits)) { return false; }
+            const int32 FailuresBefore = Run.Failures.Num();
+            Run.Release(*Self, {Recoil, Boomerang}, TEXT("recoil return"), ELDCombatReject::None, [&](int32 Step)
+            {
+                if (Step != -1) { return; }
+                FString StepError;
+                if (!FAccess::ApplyPendingHits(*F.Driver, F.Mode->GetAuthorityNowMs(), StepError)) { AddError(TEXT("recoil: ") + StepError); return; }
+                const TOptional<FLDCombatVoluntaryDash>& Back = F.Body(Run.Caster).VoluntaryDash;
+                bBack = Back.IsSet() && Back->ReturnMs > 0 && !Back->bDashTriggers;
+            });
+            for (int32 Index = FailuresBefore; Index < Run.Failures.Num(); ++Index) { AddError(Run.Failures[Index]); bGood = false; }
+        }
+        {
+            FLDGrowthBuild Build = Run.StartFor(*Self);
+            if (!TestTrue(TEXT("冲刺 and 让子弹飞 install"), Run.Install(Build, *Self, *Bolt).Fit == LDProgression::EInstallFit::Fits
+                && Run.Install(Build, *Self, *LetFly).Fit == LDProgression::EInstallFit::Fits)) { return false; }
+            const int32 FailuresBefore = Run.Failures.Num();
+            Run.Release(*Self, {Bolt, LetFly}, TEXT("crash dash"), ELDCombatReject::None, [&](int32 Step)
+            {
+                if (Step != -1) { return; }
+                const TSharedPtr<FLDCombatDashContact>& Contact = F.Body(Run.Caster).DashContact;
+                bCrash = Contact.IsValid() && Contact->bCrash && Contact->NativeHit.IsSet() && Contact->NativeHitsRemaining == 1
+                    && Contact->TravelCm > 0.;
+            });
+            for (int32 Index = FailuresBefore; Index < Run.Failures.Num(); ++Index) { AddError(Run.Failures[Index]); bGood = false; }
+        }
+        bGood &= TestTrue(TEXT("回旋镖 on 后撤: the recoil comes back to where it started, arming no dash card"), bBack);
+        bGood &= TestTrue(TEXT("让子弹飞 on a dash: it crashes into the first body it meets with the payload, as far as it dashed"), bCrash);
+    }
     return bGood;
 }
 // ---- The re-routing cards through the real release (docs/systems/COMBAT_AND_GROWTH.md#改道与派生结算): each card's own rule, and
@@ -8245,29 +8380,39 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         for (int32 Index = FailuresBefore; Index < Run.Failures.Num(); ++Index) { AddError(Run.Failures[Index]); bGood = false; }
     };
 
-    // tab: the hit deals only its damage; its stun waits on the body until the caster's next primary basic there.
+    // tab: the release's hit goes on the body's tab whole (damage too); the caster's next primary basic there settles it.
     {
-        bool bTabbed = false, bHeld = false, bQueued = false, bStunned = false;
+        bool bTabbed = false, bHeld = false, bQueued = false, bStunned = false, bNoDamageYet = false, bPaid = false;
+        int64 HpBefore = 0, HpAfterBasic = 0;
         Cast(TEXT("craft_q_targeted"), {TEXT("build_snare"), TEXT("build_tab")}, [&](int32 Step)
         {
             FLDBodyCombatState& Struck = F.Body(Run.Target);
+            if (Step == -1) { HpBefore = Struck.Resources.HpP2; }
             if (Step == 1)
             {
                 bTabbed = Struck.Tabs.Num() == 1;
                 bHeld = Struck.Stuns.IsEmpty();
+                bNoDamageYet = Struck.Resources.HpP2 == HpBefore;
                 FLDCombatHit Basic = FFixture::Hit(Run.Caster, Run.Target, 100);
                 Basic.HitClass = ELDCombatHitClass::BasicPrimary;
                 Basic.Source = SourceOf(ELDCombatSourceKind::Basic, TEXT(""));
                 FString Error;
                 if (!F.Apply(Basic, Error)) { AddError(TEXT("tab: the basic faults: ") + Error); }
+                HpAfterBasic = Struck.Resources.HpP2;
                 bQueued = Struck.Tabs.IsEmpty() && Derived(Run.Target);
             }
-            if (Step == 2) { bStunned = !Struck.Stuns.IsEmpty(); }
+            if (Step == 2)
+            {
+                bStunned = !Struck.Stuns.IsEmpty();
+                bPaid = Struck.Resources.HpP2 < HpAfterBasic;
+            }
         });
         bGood &= TestTrue(TEXT("tab: the release's hit leaves its tab"), bTabbed);
         bGood &= TestTrue(TEXT("tab: and withholds its stun"), bHeld);
+        bGood &= TestTrue(TEXT("tab: and its damage"), bNoDamageYet);
         bGood &= TestTrue(TEXT("tab: the caster's basic settles it"), bQueued);
         bGood &= TestTrue(TEXT("tab: with the stun it withheld"), bStunned);
+        bGood &= TestTrue(TEXT("tab: and the damage"), bPaid);
     }
     // shield_store: the payload goes into the shield; breaking the shield bursts it on the bodies around.
     {

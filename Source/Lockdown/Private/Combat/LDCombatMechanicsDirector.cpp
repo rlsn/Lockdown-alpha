@@ -189,6 +189,13 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     FLDDisplacementChain Displacement=Body.Displacement;
     if (Hit.SourceEntity!=Body.Victim.EntityId)
     {
+        // 扎马步: a body that cannot be moved takes no push or pull at all (no interruption either).
+        if (DisplacementKeepBp(Body,NowMs)<=0)
+        {
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_STANCE t=%lld body=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
+                Body.ResistUntilMs);
+            return true;
+        }
         const int64 KeepBp=LDCombatControl::DiminishDisplacement(Displacement,NowMs,NowMs+FMath::Max<int64>(Hit.KnockbackMs,0),
             Hit.CastLedger);
         if (KeepBp<=0)
@@ -229,8 +236,8 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     // A push is blocked by bodies as well as static geometry (#198 F: C02 reads its first real block).
     // Spec §8.3: a body on an enemy's ice slides GROUND.IceDisplacementScale as far.
     double PushCm=Hit.KnockbackCm;
-    // Displacement resistance (size, a resisting window, a steadying zone): another body's pushes and pulls travel the kept
-    // share, never below DisplacementKeepFloorBp.
+    // Displacement resistance (size, a steadying zone): another body's pushes and pulls travel the kept share, never below
+    // DisplacementKeepFloorBp (扎马步 refused them above).
     // slide_on: the body slides on along the push after it (at the push's speed, kept like the push).
     int64 PushMs=Hit.KnockbackMs;
     if (Hit.KnockbackSlideCm>0 && Hit.KnockbackCm>0)
@@ -276,7 +283,7 @@ bool ALDCombatDirector::StandsInOwnCreation(const FLDBodyCombatState& Body, cons
         || GroundEffects.ContainsByPredicate([&](const FLDCombatGroundEffect& Trap)
             { return Trap.bTrap && Trap.Payload.SourceEntity==Maker && Trap.ExpiresAtMs>NowMs && Within(Trap.CentreCm,Trap.RadiusCm); })
         || Bags.ContainsByPredicate([&](const FLDCombatBag& Bag)
-            { return !Bag.bEscort && Bag.HpP2>0 && Bag.Payload.SourceEntity==Maker && Bag.ExpiresAtMs>NowMs && Within(Bag.CentreCm,Bag.BlastRadiusCm); })
+            { return !Bag.bEscort && Bag.HpP2>0 && Bag.Payload.SourceEntity==Maker && Bag.ExpiresAtMs>NowMs && Within(BagNearest(Bag,Foot),Bag.BlastRadiusCm); })
         // A tape is a creation too: a body standing on its line (within a capsule's width of it).
         || Tapes.ContainsByPredicate([&](const FLDCombatTape& Line)
             {
@@ -288,9 +295,9 @@ bool ALDCombatDirector::StandsInOwnCreation(const FLDBodyCombatState& Body, cons
 
 int64 ALDCombatDirector::DisplacementKeepBp(const FLDBodyCombatState& Body, int64 NowMs) const
 {
-    int64 KeepBp=FMath::Clamp<int64>(HulkingKnockbackKeepBp(Body),0,10000);
-    if (Body.ResistUntilMs>NowMs) { KeepBp=KeepBp*FMath::Clamp<int64>(Body.ResistKeepBp,0,10000)/10000; }
-    return FMath::Max(KeepBp,DisplacementKeepFloorBp);
+    // 扎马步: inside its window nothing another body does moves this body.
+    if (Body.ResistUntilMs>NowMs) { return 0; }
+    return FMath::Max(FMath::Clamp<int64>(HulkingKnockbackKeepBp(Body),0,10000),DisplacementKeepFloorBp);
 }
 
 bool ALDCombatDirector::ExpireMechanics(FLDBodyCombatState& Body, int64 NowMs)

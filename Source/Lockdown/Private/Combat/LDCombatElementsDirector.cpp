@@ -707,9 +707,10 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
                 const double Squared=FVector::DistSquared2D(Chain.LastFootCm,Foot);
                 if (!Next || Squared<NextSquared) { Next=&Ref; NextSquared=Squared; NextFoot=Foot; }
             }
-            // The bolt also jumps to its owner's own bags and armed traps, nearer than any enemy, and sets each off.
+            // The bolt also jumps to its owner's own bags, walls and armed traps, nearer than any enemy, and sets each off.
             FLDCombatBag* NextBag=nullptr;
             FLDCombatGroundEffect* NextTrap=nullptr;
+            FVector NextBagAt=FVector::ZeroVector;
             const auto Nearer=[&](const FVector& At, double Reach)
             {
                 const double Squared=FVector::DistSquared2D(Chain.LastFootCm,At);
@@ -724,13 +725,13 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
             };
             for (FLDCombatBag& Bag : Bags)
             {
+                // A wall is reached at the point of its line nearest the bolt, and set off like a bag.
                 const FVector Near=BagNearest(Bag,Chain.LastFootCm);
-                // A wall is set off only by its time, an enemy or a demolition (TouchOwnBag).
-                if (Bag.bEscort || Bag.HpP2<=0 || Bag.HalfLengthCm>0 || Chain.Struck.Contains(Bag.ObservedKey) || !Nearer(Near,Bag.BodyRadiusCm)) { continue; }
+                if (Bag.bEscort || Bag.HpP2<=0 || Chain.Struck.Contains(Bag.ObservedKey) || !Nearer(Near,Bag.BodyRadiusCm)) { continue; }
                 bool bReach=false;
                 if (!Reaches(Bag.Payload.SourceEntity,Bag.Payload.EffectId,Near,bReach)) { Error=TEXT("Chain: ")+Error; return false; }
                 if (!bReach) { continue; }
-                NextBag=&Bag; NextTrap=nullptr; NextSquared=FVector::DistSquared2D(Chain.LastFootCm,Near);
+                NextBag=&Bag; NextTrap=nullptr; NextSquared=FVector::DistSquared2D(Chain.LastFootCm,Near); NextBagAt=Near;
             }
             for (FLDCombatGroundEffect& Ground : GroundEffects)
             {
@@ -747,7 +748,8 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
                 CueCreation(NextBag ? NextBag->ObservedKey : NextTrap->ObservedKey.IsValid() ? NextTrap->ObservedKey : NextTrap->Payload.EffectId,
                     LDObservation::CueZapped,Chain.LastFootCm,NowMs);
                 Chain.ScaleBp=Chain.ScaleBp*Chain.RatioBp/10000;
-                if (NextBag) { NextBag->HpP2=0; Chain.LastFootCm=NextBag->CentreCm; }
+                // It goes on from where it struck: a bag's centre, the point of a wall it reached.
+                if (NextBag) { NextBag->HpP2=0; Chain.LastFootCm=NextBagAt; }
                 else
                 {
                     NextTrap->bTriggered=true;

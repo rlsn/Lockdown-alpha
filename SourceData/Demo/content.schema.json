@@ -735,7 +735,7 @@
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "projectile_carry"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "count"], "properties": {"op": {"const": "wall_bounce"}, "count": {"type": "integer", "minimum": 1, "maximum": 8}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "duration"], "properties": {"op": {"const": "reflect_stance"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "duration"], "properties": {"op": {"const": "displace_resist"}, "ratio": {"$ref": "#/$defs/probability"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "duration"], "properties": {"op": {"const": "displace_resist"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "home_turf"}, "ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "hit_refund"}, "ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "stat", "term", "ratio"], "properties": {"op": {"const": "stat_scale"}, "stat": {"enum": ["MaxHP", "Resist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste", "AttackSpeed"]}, "term": {"enum": ["damage", "shield", "impact_damage", "momentum", "area", "control", "knockback", "flight_speed", "knockback_distance", "crit"]}, "ratio": {"$ref": "#/$defs/probability"}}},

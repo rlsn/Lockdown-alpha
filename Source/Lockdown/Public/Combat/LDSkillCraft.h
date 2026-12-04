@@ -77,11 +77,11 @@ namespace LDSkillCraft
     // knocks or pulls, the bags its owner kicks, its caster's dash, leap or recoil. Any of them gives the flies term.
     LOCKDOWN_API uint8 Carriers(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects);
 
-    // The carriers a flies card's effect acts on (0: the effect needs none): a return on all but a recoil; a pierce on a flight,
-    // a knocked body or a dash; the flight amp on a flight, a knocked body, a kicked bag, a leap's landing, or a dash that
-    // pierces (bHostPierces); the flight speed scale on a flight, a bag, a dash, a leap or a recoil; the push distance scale on
-    // a knock.
-    LOCKDOWN_API uint8 CarriedBy(const FLDDemoEffectDefinition& Effect, bool bHostPierces);
+    // The carriers a flies card's effect acts on (0: the effect needs none): a return on every one; a pierce on a flight, a
+    // knocked body or a dash; the flight amp on a flight, a knocked body, a kicked bag, a dash (on the body it crashes into) or
+    // a leap's landing; the flight speed scale on a flight, a bag, a dash, a leap or a recoil; the push distance scale on a
+    // knock.
+    LOCKDOWN_API uint8 CarriedBy(const FLDDemoEffectDefinition& Effect);
 
     // 非攻击 (a Q/W/E slot's toggle, FLDLearnedActive::bNonAttack) on composed Values: every direct damage is zeroed (the
     // base and ratios of damage, zone_damage, hp_damage and bleed; the hits still land with every other effect, elements,

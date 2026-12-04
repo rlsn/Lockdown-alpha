@@ -33,6 +33,25 @@ inline void Circle(UWorld& World, const FVector& Origin, double Radius, const FL
     { return FVector::DistSquared2D(Origin, Near) <= RadiusSquared; });
 }
 
+// A wall's blast: everything within Radius of the line Origin +- HalfLine, each prop measured from and in clear sight of
+// the point of the line nearest it.
+inline void AlongLine(UWorld& World, const FVector& Origin, const FVector& HalfLine, double Radius, const FLDCombatHit& Hit)
+{
+    if (!CanDamage(Hit) || Radius <= 0.) { return; }
+    const FVector Half(HalfLine.X, HalfLine.Y, 0.);
+    const FGuid Beat = FGuid::NewGuid();
+    for (TActorIterator<ALDBreakableProp> It(&World); It; ++It)
+    {
+        if (It->IsBroken()) { continue; }
+        const FVector Prop = It->GetActorLocation();
+        const FVector Flat(Origin.X, Origin.Y, 0.);
+        const FVector OnLine = FMath::ClosestPointOnSegment(FVector(Prop.X, Prop.Y, 0.), Flat - Half, Flat + Half) + FVector(0, 0, Origin.Z);
+        const FVector Near = It->NearestSide(OnLine);
+        if (FMath::Abs(Near.Z - OnLine.Z) <= 180. && FVector::DistSquared2D(OnLine, Near) <= FMath::Square(Radius) && It->HasClearAttack(OnLine))
+        { It->AcceptDamage(Beat); }
+    }
+}
+
 inline void Cone(UWorld& World, const FVector& Origin, const FVector& Direction, double Radius, double CosAngle, const FLDCombatHit& Hit)
 {
     if (!CanDamage(Hit) || Radius <= 0.) { return; }

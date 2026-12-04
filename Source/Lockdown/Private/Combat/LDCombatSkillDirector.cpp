@@ -8,6 +8,7 @@
 #include "Core/LDLog.h"
 #include "Combat/LDTacticalRules.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDCharacterMovementComponent.h"
 #include "Character/LDNativeMotionTypes.h"
 #include "Components/CapsuleComponent.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -439,6 +440,8 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
         auto& Dash=*Contact.Dash;
         auto* Body=FindBody(Dash.Body);
         if (!Body || Body->bPendingDeath || Dash.Struck.Contains(Contact.Target)) { continue; }
+        // A crash dash stopped at its first body: the bodies past it were never reached.
+        if (Dash.bCrash && Dash.NativeHit.IsSet() && Dash.NativeHitsRemaining<=0) { continue; }
         // Auto-empower (rule E3): an empowered dash settles at most EMPOWER.DashContactCap contacts; the rest are no contact.
         if (Dash.bEmpowered)
         {
@@ -461,6 +464,9 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
             }
             PendingHits.Add(MoveTemp(Hit));
             --Dash.NativeHitsRemaining;
+            // 让子弹飞 without 糖葫芦: the dash crashed into this body and stops against it (it completes here, so its return
+            // and dash-end cards run from where it stopped).
+            if (Dash.bCrash) { StopCrashDash(*Body,Dash,NowMs); }
         }
         if (Body->Victim.Kind==ELDVictimKind::CampMember) { continue; }
         // D06: a phasing dash strikes every body it passes with a basic (no combo step).
@@ -502,6 +508,18 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
     }
     ContactMotion.Reset();
     return true;
+}
+
+void ALDCombatDirector::StopCrashDash(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, int64 NowMs)
+{
+    ALDCharacter* Actor=nullptr;
+    FindBody(Dash.Body,&Actor);
+    if (auto* Movement=Actor ? Cast<ULDCharacterMovementComponent>(Actor->GetCharacterMovement()) : nullptr) { Movement->StopDemoDash(); }
+    Dash.EndMs=FMath::Min(Dash.EndMs,NowMs);
+    Body.DashUntilMs=FMath::Min(Body.DashUntilMs,NowMs);
+    if (Body.VoluntaryDash.IsSet() && Body.VoluntaryDash->EffectId==Dash.EffectId)
+    { Body.VoluntaryDash->EndMs=FMath::Min(Body.VoluntaryDash->EndMs,NowMs); }
+    UE_LOG(LogLDCombat,Log,TEXT("LD_DASH_CRASH t=%lld src=%s effect=%s"),NowMs,*LDLog::Id(Body.Victim.EntityId),*LDLog::Id(Dash.EffectId));
 }
 
 bool ALDCombatDirector::OnDashContact(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, ELDVictimKind TargetKind, int64 NowMs, FString& Error,

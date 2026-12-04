@@ -627,6 +627,9 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         // Skill branch riders of the release on each of its native direct hits.
         if (!bProtected && bNativeDirect && Hit.CastLedger && (!Hit.CastLedger->Riders.IsEmpty() || Hit.CastLedger->HitRefundBp>0)
             && !ApplyBranchRiders(Hit,*Source,*Body,NowMs,Error)) { return false; }
+        // hit_refund: one of the release's creations reaching someone is the skill hitting them too.
+        if (!bProtected && Hit.bCreationContact && Hit.bDirectAbilityDamage && Hit.SourceEntity!=Body->Victim.EntityId)
+        { RefundReleaseCooldown(Hit,*Source,NowMs); }
     }
     if (!bProtected && !OnBranchHitTaken(Hit,*Body,Damage.DamageP2,BrokenLayerIds,NowMs,Error)) { return false; }
     // The re-routing cards on this committed hit (zone_attach, share_yield).
@@ -1149,13 +1152,14 @@ bool ALDCombatDirector::ReflectFlight(FLDCombatProjectile& Flight, const FLDBody
 }
 
 bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusCm, const FLDBodyCombatState* Excluded,
-    const FGuid& SourceEntity, TArray<FLDCombatBodyRef>& Out, FString& Error) const
+    const FGuid& SourceEntity, TArray<FLDCombatBodyRef>& Out, FString& Error, const FVector& HalfLine) const
 {
     Out.Reset();
     const ILDLifeAuthority* Mode=Authority();
     const UWorld* CurrentWorld=GetWorld();
     const ULDMapRegistry* Registry=CurrentWorld ? CurrentWorld->GetSubsystem<ULDMapRegistry>() : nullptr;
-    if (!Mode || !Mode->GetVisionAuthority() || !Registry || !FMath::IsFinite(RadiusCm) || RadiusCm<0 || Anchor.ContainsNaN())
+    if (!Mode || !Mode->GetVisionAuthority() || !Registry || !FMath::IsFinite(RadiusCm) || RadiusCm<0 || Anchor.ContainsNaN()
+        || HalfLine.ContainsNaN())
     {
         Error=TEXT("An area query requires the observation owner, the registered world and a valid radius.");
         return false;
@@ -1171,7 +1175,7 @@ bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusC
             || (State.Victim.Kind==ELDVictimKind::Contender && Mode->IsContenderProtected(State.Victim.EntityId)))
         { continue; }
         const FVector OtherFoot=FootOf(*Other);
-        if (FVector::DistSquared2D(Anchor,OtherFoot)>ReachSquared) { continue; }
+        if (FVector::DistSquared2D(NearestOnLine(Anchor,HalfLine,OtherFoot),OtherFoot)>ReachSquared) { continue; }
         LDCombatEffectsDetail::FAreaCandidate& Candidate=InReach.AddDefaulted_GetRef();
         Candidate.Body={State.Victim,State.Identity};
         Candidate.FootCm=OtherFoot;
@@ -1181,7 +1185,8 @@ bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusC
     for (const LDCombatEffectsDetail::FAreaCandidate& Candidate : InReach)
     {
         // An area reaches across heights; only walls between its anchor and the body keep it out.
-        const ELDSightResult Sight=Mode->GetVisionAuthority()->TraceReach(Anchor,Candidate.FootCm,Registry->Revision());
+        const ELDSightResult Sight=Mode->GetVisionAuthority()->TraceReach(NearestOnLine(Anchor,HalfLine,Candidate.FootCm),Candidate.FootCm,
+            Registry->Revision());
         if (Sight==ELDSightResult::Visible) { Out.Add(Candidate.Body); }
         else if (Sight!=ELDSightResult::Blocked && Sight!=ELDSightResult::OutOfRange)
         {
@@ -1190,6 +1195,16 @@ bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusC
         }
     }
     return true;
+}
+
+FVector ALDCombatDirector::NearestOnLine(const FVector& Anchor, const FVector& HalfLine, const FVector& Point)
+{
+    const FVector Half(HalfLine.X,HalfLine.Y,0.);
+    const double Length=Half.Size();
+    if (Length<=KINDA_SMALL_NUMBER) { return Anchor; }
+    const FVector Way=Half/Length;
+    const double Along=FMath::Clamp(FVector::DotProduct(FVector(Point.X-Anchor.X,Point.Y-Anchor.Y,0.),Way),-Length,Length);
+    return Anchor+Way*Along;
 }
 
 bool ALDCombatDirector::RecordAssistContribution(FLDBodyCombatState& Victim, const FGuid& CreditOwner, int64 NowMs)

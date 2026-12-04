@@ -82,7 +82,7 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
 
 - **特效只能挂在客户端能看到的权威事件上**：`FLDObservedUnitView` 的动作提示、命中外观与标志、状态、反应，`FLDObservedProjectileView`，`FLDObservedGroundState`，阵亡通知。
   没有公开事件的效果不能凭空表现；新增事件要改网络协议。
-- **造物互动**：书包或陷阱引爆是一条短命的 `CreationBurst` 记录（带元素）；自己的造物被挪动、弹回、粘附、被电链跳到时，记录带 `Cue` 与起点 `CueFromCm`；
+- **造物互动**：书包或陷阱引爆是一条短命的 `CreationBurst` 记录（带元素；墙的还带墙线方向与长度，代理沿墙线分几处播放同一爆炸）；自己的造物被挪动、弹回、粘附、被电链跳到时，记录带 `Cue` 与起点 `CueFromCm`；
   身体被架势弹回或被附着认领是单位的 `EventCue`；穿过胶带或连线吃到的命中带 `Threaded` 标志。表现全部复用现有系统与声音，映射在 `ALDObservedProjectileProxy::PlayCue`、
   `ULDHumanoidVisualComponent::SetBodyEvent` 与 `LDAudioFeel::CreationCue`。墙、书包与封条的记录带所属释放的元素，代理沿线在地面上循环播放身体元素状态的同一套系统（`LayElements`），这些循环与区域内部装饰一样计入 `LDImpactFx::DecorShown` 的预算。
 - **参赛者阵亡**：死亡提交时移除角色并向所有在局客户端广播一次地面位置、法线和飞溅方向。本地通过 `特效_玩家阵亡` 运行 `NS_Blood_Hit1`，每个死亡实例在自己的地面落点生成一枚深度遮挡的血迹。当前视野控制整套系统的渲染，视野外的系统继续按资产时序运行，视野抵达时显示仍存续的血迹。

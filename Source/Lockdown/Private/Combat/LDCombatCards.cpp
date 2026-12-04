@@ -1076,6 +1076,8 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         TArray<FLDPassiveEffectRef> Trails, Movers;
         if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashIce,Dash.Source,Trails,Error)
             || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::GroundRelocate,Dash.Source,Movers,Error)) { return false; }
+        // A 后撤 that only comes back (no dash) arms no dash card.
+        if (!Dash.bDashTriggers) { Trails.Reset(); Movers.Reset(); }
         const FVector EndFoot=FootOf(*Actor);
         // D11 moves what was placed before this dash, never the band D10 lays along it (both read the same completion).
         if (!Movers.IsEmpty())
@@ -1106,7 +1108,7 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         }
         // D03: the hosted D's completion arms one package per copy (a newer one replaces that copy's unused package).
         TArray<FLDPassiveEffectRef> Held;
-        if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::EmpowerBasic,Dash.Source,Held,Error)) { return false; }
+        if (Dash.bDashTriggers && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::EmpowerBasic,Dash.Source,Held,Error)) { return false; }
         bool bArmed=false;
         for (const FLDPassiveEffectRef& Ref : Held)
         {

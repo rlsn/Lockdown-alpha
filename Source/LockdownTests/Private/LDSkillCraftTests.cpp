@@ -1524,7 +1524,6 @@ bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Walls = Row(ELDDemoEffectOp::WallBounce);
     Walls.Count = 2;
     FLDDemoEffectDefinition Resist = Row(ELDDemoEffectOp::DisplaceResist);
-    Resist.RatioBp = 4000;
     Resist.DurationMs = 3000;
     FLDDemoEffectDefinition Steady = Row(ELDDemoEffectOp::HomeTurf);
     Steady.RatioBp = 5000;
@@ -1541,7 +1540,7 @@ bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
     const FLDDemoEffectDefinition* Bounces = Find(Values, ELDDemoEffectOp::WallBounce);
     TestTrue(TEXT("Wall bounces add"), Bounces && Bounces->Count == 4);
     const FLDDemoEffectDefinition* Window = Find(Values, ELDDemoEffectOp::DisplaceResist);
-    TestTrue(TEXT("Resisting windows add, the share stays"), Window && Window->RatioBp == 4000 && Window->DurationMs == 6000);
+    TestTrue(TEXT("Unmovable windows add"), Window && Window->DurationMs == 6000);
     const FLDDemoEffectDefinition* Turf = Find(Values, ELDDemoEffectOp::HomeTurf);
     TestTrue(TEXT("Home-turf copies add their growth"), Turf && Turf->RatioBp == 10000);
     return true;
@@ -1707,18 +1706,19 @@ bool FLDSkillCraftCommonSenseTest::RunTest(const FString& Parameters)
         Legal(EMode::GroundPoint, {TEXT("build_wall"), TEXT("build_skewer")}));
     bGood &= TestTrue(TEXT("A dash comes back with 回旋镖 and goes faster with 助跑"),
         Legal(EMode::Self, {TEXT("build_bolt"), TEXT("build_boomerang"), TEXT("build_run_hit")}));
-    bGood &= TestFalse(TEXT("A dash that strikes nobody has nothing for 让子弹飞"), Legal(EMode::Self, {TEXT("build_bolt"), TEXT("build_let_fly")}));
+    bGood &= TestTrue(TEXT("A dash crashes into the body it meets harder the farther it went"),
+        Legal(EMode::Self, {TEXT("build_bolt"), TEXT("build_let_fly")}));
     bGood &= TestTrue(TEXT("A piercing dash strikes harder the farther it went"),
         Legal(EMode::Self, {TEXT("build_bolt"), TEXT("build_skewer"), TEXT("build_let_fly")}));
     bGood &= TestTrue(TEXT("A leap lands harder the farther it went"), Legal(EMode::GroundPoint, {TEXT("build_leap"), TEXT("build_let_fly")}));
     bGood &= TestFalse(TEXT("A dash leaves nothing to blink back to"), Legal(EMode::Self, {TEXT("build_bolt"), TEXT("build_on_my_way")}));
-    TArray<const FLDDemoCardDefinition*> Missing{Cards[TEXT("build_bolt")], Cards[TEXT("build_let_fly")]};
+    TArray<const FLDDemoCardDefinition*> Missing{Cards[TEXT("build_recoil")], Cards[TEXT("build_let_fly")]};
     bGood &= TestEqual(TEXT("The refusal names the flight it misses"),
         LDSkillCraft::Missing(EMode::Self, Blanks[EMode::Self]->Values, Missing, *Cards[TEXT("build_let_fly")]),
         uint16(1u << uint8(ELDSkillClause::Flies)));
-    // A recoil travels: it only goes faster (it strikes nothing and has nowhere to come back to).
+    // A recoil travels: it goes faster and comes back (it strikes nothing).
     bGood &= TestTrue(TEXT("后撤 goes faster with 助跑"), Legal(EMode::Self, {TEXT("build_recoil"), TEXT("build_run_hit")}));
-    bGood &= TestFalse(TEXT("后撤 does not come back with 回旋镖"), Legal(EMode::Self, {TEXT("build_recoil"), TEXT("build_boomerang")}));
+    bGood &= TestTrue(TEXT("后撤 comes back with 回旋镖"), Legal(EMode::Self, {TEXT("build_recoil"), TEXT("build_boomerang")}));
     bGood &= TestFalse(TEXT("后撤 strikes nobody for 让子弹飞"), Legal(EMode::Self, {TEXT("build_recoil"), TEXT("build_let_fly")}));
     // A term that needs what the skill does not carry yet waits for it: a locked skill's area for a creation under its target,
     // a self skill's reach and speed for a move of its caster's own.

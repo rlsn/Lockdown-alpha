@@ -44,6 +44,7 @@ bool ALDCombatDirector::QueueDerived(const TSharedPtr<FLDCombatCastLedger>& Ledg
     Hit.HitId=FGuid::NewGuid();
     Hit.Target=Target;
     Hit.bDerived=true;
+    Hit.bCreationContact=Kind==ELDDemoEffectOp::Tape || Kind==ELDDemoEffectOp::LinkLine || Kind==ELDDemoEffectOp::CreationBurst;
     Hit.ChainDepth=uint8(FMath::Min<int32>(int32(Hit.ChainDepth)+1,255));
     // A share stays a delivery share; a scale above the whole payload (a stored shield's burst) multiplies the package.
     if (ScaleBp<=10000) { Hit.DeliveryScaleBp=Share(Hit.DeliveryScaleBp,ScaleBp); }
@@ -116,6 +117,8 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
         if (!GroundTerms(Ground,Error)) { return false; }
         PushCm*=double(Ground.IceDisplacementScaleBp)/10000.;
     }
+    // 扎马步 (DisplacementKeepBp 0): the push does not move it.
+    if (PushCm<=1.) { return true; }
     FString MoveError;
     if (!Move->StartDemoDash(Along,PushCm,double(PushMs)/1000.,MoveError,true))
     {
@@ -283,12 +286,14 @@ void ALDCombatDirector::WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Targe
     using namespace LDCombatRouteDetail;
     const FLDDemoEffectDefinition* Tab=Hit.CastLedger ? Hit.CastLedger->Route(ELDDemoEffectOp::Tab) : nullptr;
     if (!Tab) { return; }
-    // The release's first hit on each body leaves its tab: the whole payload, its damage at the tab's share.
-    if (Hit.CastLedger->TakeDerived(uint16(ELDDemoEffectOp::Tab),Target.Victim.EntityId))
+    // The release's first hit on each body goes on its tab whole, damage included, and the tab's share on top of it (paid
+    // later, paid with interest); the hit itself deals nothing now.
+    const bool bRecorded=Hit.CastLedger->TakeDerived(uint16(ELDDemoEffectOp::Tab),Target.Victim.EntityId);
+    if (bRecorded)
     {
         FLDCombatHit Withheld=Hit;
         Withheld.bDerived=true;
-        Withheld.DeliveryScaleBp=Share(Hit.DeliveryScaleBp,Tab->RatioBp);
+        Withheld.PackageScaleBp=FMath::Min<int64>(Share(Hit.PackageScaleBp,10000+Tab->RatioBp),100000);
         Withheld.TetherMs=0;
         Withheld.bTallyDouble=false;
         Withheld.bKnockbackFromAnchor=false;
@@ -297,8 +302,15 @@ void ALDCombatDirector::WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Targe
         ++Target.StateRevision;
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TAB t=%lld src=%s victim=%s until=%lld"),NowMs,*LDLog::Id(Hit.SourceEntity),
             *LDLog::Id(Target.Victim.EntityId),NowMs+Tab->DurationMs);
+        Hit.BaseP2=0;
+        Hit.ADRatioBp=0;
+        Hit.APRatioBp=0;
+        Hit.MaxHPRatioBp=0;
+        Hit.TargetMaxHPRatioBp=0;
+        Hit.TargetHPRatioBp=0;
+        Hit.ImpactMagicP2=0;
     }
-    // The hit itself deals only its damage.
+    // The release's other hits on the body deal only their damage (its controls and effects are already on the tab).
     Hit.SlowBp=0;
     Hit.SlowDurationMs=0;
     Hit.StunDurationMs=0;

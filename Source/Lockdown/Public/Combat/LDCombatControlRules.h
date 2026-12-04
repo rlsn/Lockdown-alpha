@@ -146,6 +146,8 @@ struct FLDCombatVoluntaryDash
     bool bClampedStop = false;
     // projectile_return on the dash's release (rule B): once it completes, the caster dashes back to StartFootCm in ReturnMs.
     int64 ReturnMs = 0;
+    // A 后撤 that is no dash (dash_back without as_dash) still comes back with 回旋镖, but arms no dash card on completing.
+    bool bDashTriggers = true;
 };
 
 namespace LDCombatControl

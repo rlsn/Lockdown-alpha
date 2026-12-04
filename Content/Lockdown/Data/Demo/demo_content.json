@@ -5312,11 +5312,7 @@
             "unit": "ms"
           },
           "op": "displace_resist",
-          "opcode": 298,
-          "ratio": {
-            "bp": 4000,
-            "unit": "ratio"
-          }
+          "opcode": 298
         },
         {
           "cut": {

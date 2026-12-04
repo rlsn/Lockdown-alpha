@@ -65,7 +65,8 @@ void ALDCombatDirector::CueBody(FLDBodyCombatState& Body, uint8 Event, int64 Now
     MarkViewChanged(Body.Victim.EntityId);
 }
 
-void ALDCombatDirector::BurstCreation(const FGuid& CreationKey, const FLDCombatHit& Payload, const FVector& At, double RadiusCm, int64 NowMs)
+void ALDCombatDirector::BurstCreation(const FGuid& CreationKey, const FLDCombatHit& Payload, const FVector& At, double RadiusCm, int64 NowMs,
+    const FVector& HalfLine)
 {
     FLDCombatShardBurst& Burst=ShardBursts.AddDefaulted_GetRef();
     Burst.Id=FGuid::NewGuid();
@@ -74,6 +75,7 @@ void ALDCombatDirector::BurstCreation(const FGuid& CreationKey, const FLDCombatH
     Burst.OwnerEntity=Payload.SourceEntity;
     Burst.FootCm=At;
     Burst.RadiusCm=RadiusCm;
+    Burst.HalfLine=FVector(HalfLine.X,HalfLine.Y,0.);
     Burst.ExpiresAtMs=NowMs+CreationBurstMs;
     Burst.bCreation=true;
     Burst.Elements=ElementsOfHit(Payload);
@@ -461,7 +463,9 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         Fact.Key=Burst.Id;
         Fact.SourceEntity=Burst.OwnerEntity;
         Fact.PositionCm=Burst.FootCm;
-        Fact.Heading=FVector2D(1,0);
+        // A wall's blast lies along its line (the proxy shows it there).
+        Fact.Heading=Burst.HalfLine.IsNearlyZero() ? FVector2D(1,0) : FVector2D(Burst.HalfLine.X,Burst.HalfLine.Y).GetSafeNormal();
+        Fact.LengthCm=float(Burst.HalfLine.Size2D()*2.);
         Fact.Look=Burst.bCreation ? ELDObservedProjectileLook::CreationBurst : ELDObservedProjectileLook::ShardBurst;
         Fact.RadiusCm=float(FMath::Max(Burst.RadiusCm,80.));
         Fact.Elements=Burst.Elements;

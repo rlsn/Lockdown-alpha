@@ -857,8 +857,6 @@ def _validate_cards(data):
                         "a tape has a length and slows by part")
             if effect["op"] == "control_guard":
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a control guard keeps part of the control")
-            if effect["op"] == "displace_resist":
-                require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a displacement resistance keeps part of the push")
             if effect["op"] == "hit_refund":
                 require(0 < quantity(effect["ratio"]) < 1, "NumericDomain", identity, "a hit refund returns part of the cooldown")
             if effect["op"] == "empower_basic":

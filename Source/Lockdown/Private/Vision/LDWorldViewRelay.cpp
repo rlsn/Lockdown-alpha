@@ -1418,7 +1418,8 @@ void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
             if (!bEnd) { Impacts->PlayFree(LDSliceVfx::ESystem::ShardBurst,Floor,Chest,FLinearColor::White,FMath::Max(ShownRadius,80.f),1.2f,Look); }
             return;
         case ELDObservedProjectileLook::CreationBurst:
-            // A bag or a trap going off: its element's own hit at the blast's radius, a plain one in dust.
+            // A bag or a trap going off: its element's own hit at the blast's radius, a plain one in dust. A wall blows along its
+            // line: the same blast at points spread over it.
             if (!bEnd)
             {
                 const uint8 Main=LDObservation::MainElementOf(ShownElements);
@@ -1427,10 +1428,17 @@ void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
                     : Main==uint8(ELDCombatElement::Water) ? LDSliceVfx::ESystem::WaterHit
                     : Main==uint8(ELDCombatElement::Chill) ? LDSliceVfx::ESystem::ChillHit
                     : Main==uint8(ELDCombatElement::Rot) ? LDSliceVfx::ESystem::RotHit : LDSliceVfx::ESystem::Count;
-                if (Hit!=LDSliceVfx::ESystem::Count) { Impacts->PlayFree(Hit,Floor,Chest,LDSliceVfx::ElementInk(Main),Radius,.8f,Look); }
-                else if (Main==uint8(ELDCombatElement::Shock)) { Impacts->PlayPack(LDSliceVfx::EPack::LightningHit,Floor+FVector(0,0,40),.6f); }
-                else { Impacts->PlayFree(LDSliceVfx::ESystem::AreaPlain,Floor,Floor,FLinearColor(.95f,.55f,.2f),Radius,.5f,Look); }
-                Impacts->PlayPack(LDSliceVfx::EPack::DustRing,Floor+FVector(0,0,4),FMath::Clamp(Radius/300.f,.4f,.9f));
+                const FVector Way=ShownHeading.Vector().GetSafeNormal2D();
+                const int32 Spots=ShownLength>1.f ? FMath::Clamp(FMath::CeilToInt32(ShownLength/Radius)+1,2,5) : 1;
+                for (int32 Index=0; Index<Spots; ++Index)
+                {
+                    const double Along=Spots>1 ? (double(Index)/double(Spots-1)-.5)*double(ShownLength) : 0.;
+                    const FVector At=Spots>1 ? Impacts->FloorUnder(GetActorLocation()+Way*Along) : Floor;
+                    if (Hit!=LDSliceVfx::ESystem::Count) { Impacts->PlayFree(Hit,At,At+FVector(0,0,95),LDSliceVfx::ElementInk(Main),Radius,.8f,Look); }
+                    else if (Main==uint8(ELDCombatElement::Shock)) { Impacts->PlayPack(LDSliceVfx::EPack::LightningHit,At+FVector(0,0,40),.6f); }
+                    else { Impacts->PlayFree(LDSliceVfx::ESystem::AreaPlain,At,At,FLinearColor(.95f,.55f,.2f),Radius,.5f,Look); }
+                    Impacts->PlayPack(LDSliceVfx::EPack::DustRing,At+FVector(0,0,4),FMath::Clamp(Radius/300.f,.4f,.9f));
+                }
                 LDAudioFeel::CreationBurst(*this,bShownOwn,ShownElements,Floor+FVector(0,0,40));
             }
             return;

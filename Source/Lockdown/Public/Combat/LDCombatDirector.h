@@ -80,6 +80,8 @@ struct FLDCombatCastLedger
     // hit_refund: the share of its own remaining cooldown the release returns on its first native hit (once).
     int64 HitRefundBp=0;
     bool bHitRefunded=false;
+    // projectile_return on the release: its 后撤 (dash_back) comes back to where it started.
+    bool bRecoilReturns=false;
     // Auto-empower: the caster's serial of an empowered release (0 = none); its hits never give their caster momentum.
     int32 EmpowerSerial=0;
     // Source inheritance: the release's payload template (BuildReleasePayload). Every carrier the release leaves behind (zone,
@@ -441,8 +443,8 @@ struct FLDBodyCombatState
     FLDHardControlBudget ControlBudget;
     // reflect_stance: enemy flights reaching this body before ReflectUntilMs turn back as its own (ReflectFlight).
     int64 ReflectUntilMs=0;
-    // displace_resist: until ResistUntilMs this body keeps ResistKeepBp of the forced displacement it takes.
-    int64 ResistKeepBp=10000, ResistUntilMs=0;
+    // displace_resist (扎马步): until ResistUntilMs another body's forced displacement does not move this body.
+    int64 ResistUntilMs=0;
     // control_guard: from GuardFromMs until GuardUntilMs this body keeps GuardKeepBp of the hard controls other bodies land
     // on it (the next GuardLeft of them; every one while GuardLeft is negative).
     int64 GuardKeepBp=10000, GuardFromMs=0, GuardUntilMs=0;
@@ -865,6 +867,9 @@ struct FLDCombatHit
     // A settle derived from the release's payload by a carrier it left (a tether, link line, stored shield, tab, creation
     // burst): never a native direct hit, so it starts no derived settle, rider, refund or momentum of its own.
     bool bDerived=false;
+    // A derived settle by one of the release's creations reaching a body (a tape, a link line, a creation burst): the skill
+    // hit someone, so its hit_refund still pays (RefundReleaseCooldown).
+    bool bCreationContact=false;
     // The body took it crossing a tape or a link line (its public LDObservation::Threaded hit flag).
     bool bThreaded=false;
     bool CarriesElement(ELDCombatElement Element) const
@@ -903,8 +908,10 @@ struct FLDCombatDashContact
     bool bEmpowered=false;
     // projectile_pierce on the dash's release (rule B): NativeHit is the release's payload, struck on each body the dash passes
     // (NativeHitsRemaining of them); TravelCm is the dash's length, so each hit knows how far the dash had flown
-    // (projectile_flight_amp).
+    // (projectile_flight_amp). bCrash (让子弹飞 without 糖葫芦): the dash crashes into the first body it meets with the payload
+    // and stops there.
     double TravelCm=0;
+    bool bCrash=false;
 };
 
 struct FLDCombatContactMotion
@@ -1672,7 +1679,7 @@ private:
     bool FollowAttachedCreations(int64 NowMs, FString& Error);
     void LinkSegments(TArray<FLDCombatLinkSegment>& Out) const;
     void DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs,
-        int32* InOutUnvisitedGroundCount);
+        int32* InOutUnvisitedGroundCount, const FVector& HalfLine=FVector::ZeroVector);
     // A crafted flight stopped at Flight.LandingCm: its zone, bag and trap are placed there for their owner.
     bool LandProjectile(const FLDCombatProjectile& Flight, int64 NowMs, FString& Error);
     // True while LandProjectile places a flight's creations (StartSkillDelivery and ReleaseMechanics place them at the
@@ -1697,9 +1704,12 @@ private:
 
     bool LockDeath(ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDCombatHit& Hit, FString& Error);
     // Every live body other than the source within RadiusCm (planar foot distance) of Anchor with clear sight from it,
-    // excluding protected contenders and Excluded; sorted by entity. Shared by every area delivery.
+    // excluding protected contenders and Excluded; sorted by entity. Shared by every area delivery. HalfLine (a wall's blast):
+    // the anchor is the line Anchor +- HalfLine, each body measured from and seen from its nearest point on it.
     bool CollectAreaTargets(const FVector& Anchor, double RadiusCm, const FLDBodyCombatState* Excluded,
-        const FGuid& SourceEntity, TArray<FLDCombatBodyRef>& Out, FString& Error) const;
+        const FGuid& SourceEntity, TArray<FLDCombatBodyRef>& Out, FString& Error, const FVector& HalfLine=FVector::ZeroVector) const;
+    // The point of the line Anchor +- HalfLine (planar, at the anchor's height) nearest Point.
+    static FVector NearestOnLine(const FVector& Anchor, const FVector& HalfLine, const FVector& Point);
     // The single assist contribution entry (LDAssist): CreditOwner, another contender, just hurt this contender life with
     // positive damage (shield-absorbed part included) or applied any control or debuff to it. Every damage, control and
     // debuff path calls it once per committed contact; camp bodies and unowned or self contacts are ignored.
@@ -1964,8 +1974,9 @@ private:
     double HulkingAreaScaleOf(const FLDBodyCombatState& Body, int64 AppliedAreaBp = 10000) const;
     int64 HulkingKnockbackKeepBp(const FLDBodyCombatState& Body) const;
     // Enemy bags an area reaches and sees from its anchor (the world sight bodies need, CollectAreaTargets) take its raw amount.
+    // HalfLine: a wall's blast reaches from its whole line (CollectAreaTargets).
     bool HitBagsInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error,
-        int32* InOutUnvisitedGroundCount = nullptr);
+        int32* InOutUnvisitedGroundCount = nullptr, const FVector& HalfLine = FVector::ZeroVector);
     bool HitBagsInCone(const FVector& Origin, const FVector& Direction, double RangeCm, double AngleDegrees,
         const FLDCombatHit& Payload, int64 NowMs, FString& Error);
     // Whether the world lets an area at Anchor reach Point (false: blocked or out of sight range); a fault fails.
@@ -1998,11 +2009,14 @@ private:
     // The planar normal of a bag's face that a mover at Point heading Way strikes (away from the bag).
     static FVector BagFaceNormal(const FLDCombatBag& Bag, const FVector& Point, const FVector& Way);
     // Rule 2 for traps: another damaging or pushing release of the owner reaching its own armed trap sets it off.
-    bool TouchOwnTraps(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error);
+    bool TouchOwnTraps(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error,
+        const FVector& HalfLine=FVector::ZeroVector);
     // A flight passing its owner's bags on From -> To touches each once (TouchOwnBag, OwnBagRiders), without stopping.
     bool TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const FVector& From, const FVector& To, int64 NowMs, FString& Error);
     static int64 RawBagDamageP2(const FLDCombatHit& Hit);
     bool ResolveDashContacts(int64 NowMs, FString& Error);
+    // 让子弹飞 on a dash without 糖葫芦: the dash that crashed into a body stops there and completes now.
+    void StopCrashDash(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, int64 NowMs);
     bool OnDashContact(FLDBodyCombatState& Body, FLDCombatDashContact& Dash, ELDVictimKind TargetKind, int64 NowMs, FString& Error,
         const FGuid& TargetEntity=FGuid());
     TSet<FGuid> WaveAfterExemptedChains;
@@ -2085,6 +2099,9 @@ private:
         const TSharedPtr<FLDCombatCastLedger>& CastLedger, FString& Error);
     bool ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombatState& Source, FLDBodyCombatState& Target, int64 NowMs,
         FString& Error);
+    // hit_refund: the release's first hit on someone (a native one, or one of its creations': a tape, link line or creation
+    // burst) returns its share of the skill's remaining cooldown, once per release.
+    void RefundReleaseCooldown(const FLDCombatHit& Hit, FLDBodyCombatState& Source, int64 NowMs);
     // Shield-layer bursts of a committed hit on Target: every empowered layer this hit emptied (BrokenLayers, their EffectIds)
     // bursts once, by its own terms.
     bool OnBranchHitTaken(const FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 DamageP2, const TArray<FGuid>& BrokenLayers,
@@ -2199,6 +2216,8 @@ private:
         FGuid OwnerEntity;
         FVector FootCm=FVector::ZeroVector;
         double RadiusCm=260;
+        // A wall's blast: half its line from FootCm (zero for a point).
+        FVector HalfLine=FVector::ZeroVector;
         int64 ExpiresAtMs=0;
         // A bag or a trap going off (the CreationBurst look), with its release's elements.
         bool bCreation=false;
@@ -2212,8 +2231,10 @@ private:
     void CueCreation(const FGuid& Key, uint8 Cue, const FVector& FromCm, int64 NowMs);
     // A body event without a hit (LDObservation::EBodyEvent) on the body's public cue.
     void CueBody(FLDBodyCombatState& Body, uint8 Event, int64 NowMs);
-    // A bag's or a trap's blast, shown for a moment at its point; a cue its record just had (a chain bounce) carries on to it.
-    void BurstCreation(const FGuid& CreationKey, const FLDCombatHit& Payload, const FVector& At, double RadiusCm, int64 NowMs);
+    // A bag's or a trap's blast, shown for a moment at its point (a wall's along its line, HalfLine); a cue its record just
+    // had (a chain bounce) carries on to it.
+    void BurstCreation(const FGuid& CreationKey, const FLDCombatHit& Payload, const FVector& At, double RadiusCm, int64 NowMs,
+        const FVector& HalfLine=FVector::ZeroVector);
     TArray<FLDMonsterStrike> MonsterStrikes;
     // Creation order of zones and traps.
     uint64 NextAreaSerial=0;

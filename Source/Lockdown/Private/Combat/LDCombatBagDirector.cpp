@@ -240,24 +240,35 @@ bool ALDCombatDirector::AreaSees(const FVector& Anchor, const FVector& Point, bo
 }
 
 bool ALDCombatDirector::HitBagsInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error,
-    int32* InOutUnvisitedGroundCount)
+    int32* InOutUnvisitedGroundCount, const FVector& HalfLine)
 {
+    const FVector Half(HalfLine.X, HalfLine.Y, 0.);
     for (FLDCombatBag& Bag : Bags)
     {
         const bool bEnemy = BagIsEnemyOf(Bag, Payload.SourceEntity);
         const bool bOwn = IsOwnCreationHit(Payload, Bag.Payload.SourceEntity, Bag.Payload.EffectId);
-        const FVector Near = BagNearest(Bag, Centre);
-        if ((!bEnemy && !bOwn) || FVector::Dist2D(Near, Centre) > RadiusCm + Bag.BodyRadiusCm) { continue; }
+        if (!bEnemy && !bOwn) { continue; }
+        // The closest points of the area's anchor (a point, or a wall's line) and the bag's body line.
+        FVector From = Centre, Near = BagNearest(Bag, Centre);
+        if (!Half.IsNearlyZero())
+        {
+            const FVector Flat(Centre.X, Centre.Y, 0.), Mid(Bag.CentreCm.X, Bag.CentreCm.Y, 0.);
+            const FVector Body = FVector(Bag.Along.X, Bag.Along.Y, 0.) * FMath::Max(Bag.HalfLengthCm, 0.);
+            FMath::SegmentDistToSegmentSafe(Flat - Half, Flat + Half, Mid - Body, Mid + Body, From, Near);
+            From.Z = Centre.Z;
+            Near.Z = Bag.CentreCm.Z;
+        }
+        if (FVector::Dist2D(Near, From) > RadiusCm + Bag.BodyRadiusCm) { continue; }
         bool bSees = false;
-        if (!AreaSees(Centre, Near, bSees, Error)) { return false; }
+        if (!AreaSees(From, Near, bSees, Error)) { return false; }
         if (!bSees) { continue; }
         if (bEnemy) { DamageBag(Bag, Payload, NowMs); continue; }
         if (!OwnBagRiders(Bag, Payload, NowMs, Error)) { return false; }
-        TouchOwnBag(Bag, Payload, Centre, NowMs);
+        TouchOwnBag(Bag, Payload, From, NowMs);
     }
-    if (!TouchOwnTraps(Centre, RadiusCm, Payload, NowMs, Error)) { return false; }
+    if (!TouchOwnTraps(Centre, RadiusCm, Payload, NowMs, Error, HalfLine)) { return false; }
     // demolish: the area also ends the enemy traps and zones it reaches.
-    if (Payload.DemolishBp > 0) { DemolishInCircle(Centre, RadiusCm, Payload, NowMs, InOutUnvisitedGroundCount); }
+    if (Payload.DemolishBp > 0) { DemolishInCircle(Centre, RadiusCm, Payload, NowMs, InOutUnvisitedGroundCount, HalfLine); }
     return true;
 }
 
@@ -342,28 +353,31 @@ void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, 
         return;
     }
     // A damaging hit sets a bag off: it is knocked out and blows on the next bag pass (AdvanceBags). A wall is set off only by
-    // its time, an enemy breaking it or a demolition: its owner's other hits leave it standing.
+    // its time, an enemy breaking it, a demolition or its owner's chain bolt: its owner's other hits leave it standing.
     if (RawBagDamageP2(Hit) <= 0 || Bag.HalfLengthCm > 0) { return; }
     Bag.HpP2 = 0;
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_OWN_SETOFF t=%lld owner=%s via=%s"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity),
         *LDLog::Source(Hit.Source));
 }
 
-bool ALDCombatDirector::TouchOwnTraps(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error)
+bool ALDCombatDirector::TouchOwnTraps(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs, FString& Error,
+    const FVector& HalfLine)
 {
     if (Payload.KnockbackCm <= 0 && RawBagDamageP2(Payload) <= 0) { return true; }
     for (FLDCombatGroundEffect& Ground : GroundEffects)
     {
+        // A wall's blast reaches the trap from the point of its line nearest it.
+        const FVector From = NearestOnLine(Centre, HalfLine, Ground.CentreCm);
         if (!Ground.bTrap || Ground.bTriggered || !IsOwnCreationHit(Payload, Ground.Payload.SourceEntity, Ground.Payload.EffectId)
-            || FVector::Dist2D(Ground.CentreCm, Centre) > RadiusCm + Ground.InnerRadiusCm) { continue; }
+            || FVector::Dist2D(Ground.CentreCm, From) > RadiusCm + Ground.InnerRadiusCm) { continue; }
         // As for a bag, a wall between the area and the trap keeps it out of reach.
         bool bSees = false;
-        if (!AreaSees(Centre, Ground.CentreCm, bSees, Error)) { return false; }
+        if (!AreaSees(From, Ground.CentreCm, bSees, Error)) { return false; }
         if (!bSees) { continue; }
         // A pull gathers the trap toward its centre (stopping short as a body would) and leaves it armed.
         if (Payload.KnockbackCm > 0 && Payload.bKnockbackPull)
         {
-            const FVector Toward(Centre.X - Ground.CentreCm.X, Centre.Y - Ground.CentreCm.Y, 0.);
+            const FVector Toward(From.X - Ground.CentreCm.X, From.Y - Ground.CentreCm.Y, 0.);
             const double Distance = FMath::Min(Payload.KnockbackCm, FMath::Max(Toward.Size2D() - Payload.KnockbackStopCm, 0.));
             if (Distance > 1.)
             {
@@ -639,22 +653,32 @@ bool ALDCombatDirector::AdvanceBags(int64 NowMs, FString& Error)
 
 bool ALDCombatDirector::ExplodeBag(const FLDCombatBag& Bag, int64 NowMs, FString& Error)
 {
+    // A wall blows from its whole line: every body, creation and prop within its blast radius of the line's nearest point.
+    const FVector HalfLine = Bag.HalfLengthCm > 0 ? FVector(Bag.Along.X, Bag.Along.Y, 0.).GetSafeNormal() * Bag.HalfLengthCm : FVector::ZeroVector;
     TArray<FLDCombatBodyRef> Targets;
-    if (!CollectAreaTargets(Bag.CentreCm, Bag.BlastRadiusCm, FindBody(Bag.Payload.SourceBody), Bag.Payload.SourceEntity, Targets, Error))
+    if (!CollectAreaTargets(Bag.CentreCm, Bag.BlastRadiusCm, FindBody(Bag.Payload.SourceBody), Bag.Payload.SourceEntity, Targets, Error,
+        HalfLine))
     { return false; }
     for (const FLDCombatBodyRef& Ref : Targets)
     {
         FLDCombatHit Hit = Bag.Payload;
         Hit.HitId = FGuid::NewGuid();
         Hit.Target = Ref;
-        // The blast pushes away from the bag (B1); a centre pull (an anchored pull) gathers toward it.
+        // The blast pushes away from the bag (B1), a wall's from the point of its line nearest the body; a centre pull (an
+        // anchored pull) gathers toward it.
         if (Hit.KnockbackCm > 0 && (!Hit.bKnockbackPull || Hit.bKnockbackFromAnchor))
-        { Hit.bKnockbackFromAnchor = true; Hit.KnockbackAnchorCm = Bag.CentreCm; }
+        {
+            ALDCharacter* Struck = nullptr;
+            FindBody(Ref, &Struck);
+            Hit.bKnockbackFromAnchor = true;
+            Hit.KnockbackAnchorCm = Struck ? NearestOnLine(Bag.CentreCm, HalfLine, FootOf(*Struck)) : Bag.CentreCm;
+        }
         PendingHits.Add(MoveTemp(Hit));
     }
-    if (!HitBagsInCircle(Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload, NowMs, Error)) { return false; }
-    LDPropHits::Circle(*GetWorld(), Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload);
-    BurstCreation(Bag.ObservedKey, Bag.Payload, Bag.CentreCm, Bag.BlastRadiusCm, NowMs);
+    if (!HitBagsInCircle(Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload, NowMs, Error, nullptr, HalfLine)) { return false; }
+    if (HalfLine.IsNearlyZero()) { LDPropHits::Circle(*GetWorld(), Bag.CentreCm, Bag.BlastRadiusCm, Bag.Payload); }
+    else { LDPropHits::AlongLine(*GetWorld(), Bag.CentreCm, HalfLine, Bag.BlastRadiusCm, Bag.Payload); }
+    BurstCreation(Bag.ObservedKey, Bag.Payload, Bag.CentreCm, Bag.BlastRadiusCm, NowMs, HalfLine);
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_BLAST t=%lld owner=%s via=%s centre=%s knocked_out=%d targets=%d"), NowMs,
         *LDLog::Id(Bag.Payload.SourceEntity), *LDLog::Source(Bag.Payload.Source), *Bag.CentreCm.ToCompactString(), Bag.HpP2 <= 0 ? 1 : 0,
         Targets.Num());

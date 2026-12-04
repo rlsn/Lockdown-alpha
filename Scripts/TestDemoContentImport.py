@@ -1000,7 +1000,7 @@ class DemoContentImport(unittest.TestCase):
         # Flight shape rides a flight (return and wall bounces also carry a knocked body); resistance and reflection ride any face.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
         self.edit(build([damage, {"op": "flight", "speed_ratio": r(0.35), "radius_ratio": r(2.2)}, {"op": "projectile_return"},
-                         {"op": "wall_bounce", "count": 2}, {"op": "displace_resist", "ratio": r(0.4), "duration": sec(3)},
+                         {"op": "wall_bounce", "count": 2}, {"op": "displace_resist", "duration": sec(3)},
                          {"op": "reflect_stance", "duration": sec(0.8)}]))
         catalog = demo.compile_content(self.root).catalog
         self.assertEqual([effect["opcode"] for effect in catalog.definition("build_blaze")["effects"]], [1, 293, 294, 295, 298, 296])

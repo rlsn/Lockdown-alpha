@@ -2168,10 +2168,14 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             // projectile_return (rule B): a skill's dash comes back along itself once it ends.
             if (!bInnate && LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ProjectileReturn)) { Voluntary.ReturnMs=DashDurationMs; }
             // projectile_pierce (rule B): a skill's dash strikes the release's payload on each body it passes (its payload is
-            // set once the release builds it, below).
+            // set once the release builds it, below); 让子弹飞 without it crashes into the first body it meets and stops there.
             const bool bPierceDash=!bInnate && LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ProjectilePierce)!=nullptr;
+            TArray<FLDPassiveEffectRef> FlightAmps;
+            if (!bInnate && !bPierceDash && !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Source,FlightAmps,Error))
+            { return false; }
+            const bool bCrashDash=!FlightAmps.IsEmpty();
             const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Trains.IsEmpty();
-            if (bCards || bEmpowerMove || bPierceDash)
+            if (bCards || bEmpowerMove || bPierceDash || bCrashDash)
             {
                 Body.DashContact=MakeShared<FLDCombatDashContact>();
                 Body.DashContact->EffectId=EffectId;
@@ -2180,12 +2184,13 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 Body.DashContact->StartMs=Now;
                 Body.DashContact->EndMs=Body.DashUntilMs;
                 Body.DashContact->PaidMomentumP2=PaidP2;
-                Body.DashContact->bCanDamage=bPierceDash;
+                Body.DashContact->bCanDamage=bPierceDash || bCrashDash;
+                Body.DashContact->bCrash=bCrashDash;
                 Body.DashContact->bPhase=!Phases.IsEmpty();
                 Body.DashContact->bReset=!Resets.IsEmpty();
                 Body.DashContact->Direction=DeliveryAction.Direction;
                 Body.DashContact->bEmpowered=bEmpowerMove;
-                Body.DashContact->TravelCm=bPierceDash ? Distance : 0.;
+                Body.DashContact->TravelCm=bPierceDash || bCrashDash ? Distance : 0.;
             }
             break;
         }
@@ -2346,9 +2351,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             ++Body.StateRevision;
             break;
         case ELDDemoEffectOp::DisplaceResist:
-            // The caster keeps RatioBp of the forced displacement it takes (DisplacementKeepBp); a stronger resistance or a
-            // longer window wins.
-            Body.ResistKeepBp=Body.ResistUntilMs>Now ? FMath::Min(Body.ResistKeepBp,Effect.RatioBp) : Effect.RatioBp;
+            // Nobody else moves the caster in the window (DisplacementKeepBp); a longer window wins.
             Body.ResistUntilMs=FMath::Max(Body.ResistUntilMs,Now+Effect.DurationMs);
             ++Body.StateRevision;
             break;
@@ -2394,10 +2397,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             if (Leapt.IsSet()) { Template.FlightDistanceCm=FVector::Dist2D(ReleaseFoot,*Leapt); }
         }
         if (const FLDDemoEffectDefinition* Pierce=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ProjectilePierce);
-            Pierce && !bInnate && Body.DashContact.IsValid() && Body.DashContact->EffectId==EffectId && Body.DashContact->bCanDamage)
+            !bInnate && Body.DashContact.IsValid() && Body.DashContact->EffectId==EffectId && Body.DashContact->bCanDamage)
         {
             Body.DashContact->NativeHit=Template;
-            Body.DashContact->NativeHitsRemaining=FMath::Max(Pierce->Count,1);
+            Body.DashContact->NativeHitsRemaining=Pierce ? FMath::Max(Pierce->Count,1) : 1;
         }
         // Slingshot: the fling heads where the press aimed (a self skill's raw pointer heading included), not where the
         // caster happens to face once the pull ends.

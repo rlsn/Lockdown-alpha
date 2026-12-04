@@ -964,32 +964,41 @@ bool ALDCombatDirector::PlaceStake(FLDBodyCombatState& Body, const FLDCombatSour
 }
 
 void ALDCombatDirector::DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs,
-    int32* InOutUnvisitedGroundCount)
+    int32* InOutUnvisitedGroundCount, const FVector& HalfLine)
 {
     // Nothing leaves GroundEffects: the reverse traversal's unvisited prefix stays aligned.
     (void)InOutUnvisitedGroundCount;
     // Every creation it reaches goes off at once, whoever made it (never one of this same release): a bag or wall and an armed
     // trap blow with their own owner's payload (a trap without waiting for its fuse); another owner's zone, which has no blast,
-    // ends.
+    // ends. A wall's blast reaches from its whole line (HalfLine).
     const auto Reached=[&](const FGuid& MadeIn) { return Payload.EffectId.IsValid() && MadeIn!=Payload.EffectId; };
+    const auto Gap=[&](const FVector& At) { return FVector::Dist2D(NearestOnLine(Centre,HalfLine,At),At); };
+    const FVector Half(HalfLine.X,HalfLine.Y,0.), Flat(Centre.X,Centre.Y,0.);
     int32 Bagged=0, Traps=0;
     for (FLDCombatBag& Bag : Bags)
     {
-        if (Bag.bEscort || Bag.HpP2<=0 || !Reached(Bag.Payload.EffectId)
-            || FVector::Dist2D(BagNearest(Bag,Centre),Centre)>RadiusCm+Bag.BodyRadiusCm) { continue; }
+        if (Bag.bEscort || Bag.HpP2<=0 || !Reached(Bag.Payload.EffectId)) { continue; }
+        FVector From=Centre, Near=BagNearest(Bag,Centre);
+        if (!Half.IsNearlyZero())
+        {
+            const FVector Mid(Bag.CentreCm.X,Bag.CentreCm.Y,0.);
+            const FVector Body=FVector(Bag.Along.X,Bag.Along.Y,0.)*FMath::Max(Bag.HalfLengthCm,0.);
+            FMath::SegmentDistToSegmentSafe(Flat-Half,Flat+Half,Mid-Body,Mid+Body,From,Near);
+        }
+        if (FVector::Dist2D(Near,From)>RadiusCm+Bag.BodyRadiusCm) { continue; }
         Bag.HpP2=0;
         ++Bagged;
     }
     for (FLDCombatGroundEffect& Ground : GroundEffects)
     {
         if (!Ground.bTrap || !Reached(Ground.Payload.EffectId) || (Ground.bTriggered && Ground.ReadyAtMs<=NowMs)
-            || FVector::Dist2D(Ground.CentreCm,Centre)>RadiusCm+Ground.InnerRadiusCm) { continue; }
+            || Gap(Ground.CentreCm)>RadiusCm+Ground.InnerRadiusCm) { continue; }
         Ground.bTriggered=true;
         Ground.ReadyAtMs=NowMs;
         ++Traps;
     }
     const int32 Ended=Zones.RemoveAll([&](const FLDCombatZone& Row)
-    { return Row.SourceEntity!=Payload.SourceEntity && FVector::Dist2D(Row.CentreCm,Centre)<=RadiusCm+Row.RadiusCm; });
+    { return Row.SourceEntity!=Payload.SourceEntity && Gap(Row.CentreCm)<=RadiusCm+Row.RadiusCm; });
     if (Bagged>0 || Traps>0 || Ended>0)
     {
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_DEMOLISH t=%lld by=%s bags=%d traps=%d zones=%d"),NowMs,*LDLog::Id(Payload.SourceEntity),
