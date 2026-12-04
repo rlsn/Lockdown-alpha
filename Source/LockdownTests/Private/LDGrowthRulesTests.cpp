@@ -1180,6 +1180,34 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
         FString Error;
         TestTrue(TEXT("A captured opening build compiles without authority mutation"),
             LDResearch::Shape(Recipe) && LDResearch::Compile(Catalog->Get(), Recipe, 40, Compiled, Error) == ELDGrowthReason::None);
+        FLDGrowthBuild DependencyBuild = Initial;
+        DependencyBuild.Actives[0].Id = TEXT("craft_q_ground");
+        uint16 Dependent = 0, Provider = 0;
+        const auto& Content = Catalog->Get();
+        const LDProgression::FBuildContext Context{LDProgression::EMatchStage::Rest, ELDLifePhase::Alive};
+        const FLDCardTarget Target{ELDCardTargetKind::Skill, DependencyBuild.Actives[0].Id, ELDDemoElement::None};
+        if (!TestTrue(TEXT("Receive the dependent before its provider"),
+            LDProgression::ReceiveCard(Content, DependencyBuild, TEXT("build_double_stall"), 0, Dependent) == ELDGrowthReason::None
+            && LDProgression::ReceiveCard(Content, DependencyBuild, TEXT("build_gravity"), 0, Provider) == ELDGrowthReason::None))
+        { return false; }
+        FLDGrowthBuild Installed;
+        if (!TestTrue(TEXT("The provider and then the dependent form a legal build"),
+            LDProgression::ApplyInstallCard(Content, DependencyBuild, Provider, Target, Context, Installed) == ELDGrowthReason::None))
+        { return false; }
+        DependencyBuild = MoveTemp(Installed);
+        if (!TestTrue(TEXT("Install the previously acquired dependent"),
+            LDProgression::ApplyInstallCard(Content, DependencyBuild, Dependent, Target, Context, Installed) == ELDGrowthReason::None))
+        { return false; }
+        const auto DependencyRecipe = LDResearch::Capture(Installed, State);
+        TestTrue(TEXT("A captured legal build compiles despite reverse acquisition order"),
+            LDResearch::Compile(Content, DependencyRecipe, 60, Compiled, Error) == ELDGrowthReason::None
+            && LDResearch::SameBuild(DependencyRecipe, LDResearch::Capture(Compiled, State)));
+        auto MissingProvider = DependencyRecipe;
+        MissingProvider.Cards.RemoveAt(1);
+        const uint16 BeforeMissing = Compiled.NextCardSerial;
+        TestTrue(TEXT("An unresolved dependency is refused without replacing the output"),
+            LDResearch::Compile(Content, MissingProvider, 70, Compiled, Error) != ELDGrowthReason::None
+            && Compiled.NextCardSerial == BeforeMissing);
         auto Bad = Recipe;
         Bad.Actives[0].DefinitionId = TEXT("unknown_delivery");
         const uint16 Before = Compiled.NextCardSerial;

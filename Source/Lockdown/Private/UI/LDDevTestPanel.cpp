@@ -80,6 +80,10 @@ FString LDDevPanel::AttributeLine(const FLDCombatOwnerView* Combat,uint8 Attribu
     const auto View=LDHUD::AttributeRow(*Row);
     return View.Breakdown.IsEmpty()?TEXT("当前 ")+View.Final:FString::Printf(TEXT("当前 %s（%s）"),*View.Final,*View.Breakdown);
 }
+FString LDDevPanel::CooldownRemaining(int64 ReadyAtMs,bool bClock,int64 NowMs)
+{
+    return bClock?FString::Printf(TEXT("%.2fs"),FMath::Max<int64>(0,ReadyAtMs-NowMs)/1000.):FString(TEXT("同步中"));
+}
 FString LDDevPanel::ResultLine(const FLDDevTestResult& R)
 {
     if(R.Status==ELDAdmissionStatus::AdmissionRejected)
@@ -136,6 +140,27 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     };
     auto Note=[&](UVerticalBox* Parent,const FString& Value)
     {Parent->AddChildToVerticalBox(Text(Value,14,true))->SetPadding(FMargin(0,4,0,8));};
+    auto FeelControls=[&](UVerticalBox* Parent,bool bPractice)
+    {
+        Heading(Parent,TEXT("本机打击感 · 不写入游戏数值"));
+        auto* Pick=Picker();Pick->Rename(bPractice?TEXT("PracticeFeelPicker"):TEXT("ResearchFeelPicker"),WidgetTree);
+        for(const auto& F:LDHitFeel::Fields()){Pick->AddOption(FString(F.Section)+TEXT(" · ")+F.Label);}
+        Pick->SetSelectedIndex(0);Parent->AddChildToVerticalBox(Pick);
+        auto* Line=Row(Parent);auto* Value=Text(TEXT(""));Line->AddChildToHorizontalBox(Value)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        if(bPractice){PracticeFeelPicker=Pick;PracticeFeelValue=Value;}else{FeelPicker=Pick;FeelValue=Value;}
+        Button(Line,TEXT("−"),[this,Pick](){LDHitFeel::Step(Pick->GetSelectedIndex(),-1);PresentFeel();},
+            bPractice?FName(TEXT("PracticeFeelDecrease")):NAME_None);
+        Button(Line,TEXT("+"),[this,Pick](){LDHitFeel::Step(Pick->GetSelectedIndex(),1);PresentFeel();},
+            bPractice?FName(TEXT("PracticeFeelIncrease")):NAME_None);
+        Line=Row(Parent);
+        Button(Line,TEXT("恢复打击感初值"),[this](){LDHitFeel::ResetAll();PresentFeel();},bPractice?FName(TEXT("PracticeFeelReset")):NAME_None);
+        Button(Line,TEXT("复制调参"),[]()
+        {
+            FString Out;const auto Fields=LDHitFeel::Fields();
+            for(int32 I=0;I<Fields.Num();++I){Out+=FString::Printf(TEXT("%s = %.4g\n"),Fields[I].ConsoleName,LDHitFeel::Value(I));}
+            FPlatformApplicationMisc::ClipboardCopy(*Out);
+        },bPractice?FName(TEXT("PracticeFeelCopy")):NAME_None);
+    };
 
     auto* Root=WidgetTree->ConstructWidget<UVerticalBox>();
     auto* Top=Row(Root);
@@ -152,7 +177,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     ReturnFromPracticeButton=Button(Quick,TEXT("全员返回大厅"),[this]()
     {if(auto* PC=Cast<ALDPlayerController>(GetOwningPlayer())){PC->ReturnFromPractice();}},TEXT("VFXTestReturnToLobby"));
 
-    VFXSection=WidgetTree->ConstructWidget<UVerticalBox>();Root->AddChildToVerticalBox(VFXSection);
+    VFXSection=WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(),TEXT("VFXPracticeSection"));Root->AddChildToVerticalBox(VFXSection);
     Heading(VFXSection,TEXT("特效测试场 · 练习控制"));
     {
         auto* Line=Row(VFXSection);auto* Points=Field(TEXT("1"),TEXT("VFXTestPointAmount"));Line->AddChildToHorizontalBox(Points);
@@ -189,6 +214,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Line=Row(VFXSection);DummyHealthState=Text(TEXT("假人生命"));Line->AddChildToHorizontalBox(DummyHealthState);
         DummyHealthButton=Button(Line,TEXT("切换无限生命"),[this]()
         {if(const auto* S=GetWorld()->GetGameState<ALDGameState>()){Send(ELDDevTestOp::SetDummyInfiniteHealth,S->DemoLobby.bVFXDummyInfiniteHealth?0:1);}},TEXT("VFXTestToggleDummyHealth"));
+        FeelControls(VFXSection,true);
     }
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
@@ -272,21 +298,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Button(Line,TEXT("清除全部"),[this](){Send(ELDDevTestOp::ClearAttributes);});
         AttributeDetails=Text(TEXT("同步中"),14,true);R->AddChildToVerticalBox(AttributeDetails);
         Note(R,TEXT("输入 0 移除该项；百分比和厘米按所选字段的单位输入。"));
-        Heading(R,TEXT("本机打击感 · 不写入游戏数值"));
-        FeelPicker=Picker();
-        for(const auto& F:LDHitFeel::Fields()){FeelPicker->AddOption(FString(F.Section)+TEXT(" · ")+F.Label);}
-        FeelPicker->SetSelectedIndex(0);R->AddChildToVerticalBox(FeelPicker);
-        Line=Row(R);FeelValue=Text(TEXT(""));Line->AddChildToHorizontalBox(FeelValue)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        Button(Line,TEXT("−"),[this](){LDHitFeel::Step(FeelPicker->GetSelectedIndex(),-1);PresentFeel();});
-        Button(Line,TEXT("+"),[this](){LDHitFeel::Step(FeelPicker->GetSelectedIndex(),1);PresentFeel();});
-        Line=Row(R);
-        Button(Line,TEXT("恢复打击感初值"),[this](){LDHitFeel::ResetAll();PresentFeel();});
-        Button(Line,TEXT("复制调参"),[]()
-        {
-            FString Out;const auto Fields=LDHitFeel::Fields();
-            for(int32 I=0;I<Fields.Num();++I){Out+=FString::Printf(TEXT("%s = %.4g\n"),Fields[I].ConsoleName,LDHitFeel::Value(I));}
-            FPlatformApplicationMisc::ClipboardCopy(*Out);
-        });
+        FeelControls(R,false);
         Note(R,TEXT("停止前摇后再应用构筑；已释放的投射物和持续效果不会被构筑切换取消。"));
     }
     {
@@ -538,6 +550,7 @@ void ULDDevTestPanel::BuildCatalog(const FLDDemoContentDefinitions& Content)
 void ULDDevTestPanel::PresentFeel()
 {
     if(FeelPicker&&LDHitFeel::Fields().IsValidIndex(FeelPicker->GetSelectedIndex())){SetText(FeelValue,LDHitFeel::Current(FeelPicker->GetSelectedIndex()));}
+    if(PracticeFeelPicker&&LDHitFeel::Fields().IsValidIndex(PracticeFeelPicker->GetSelectedIndex())){SetText(PracticeFeelValue,LDHitFeel::Current(PracticeFeelPicker->GetSelectedIndex()));}
 }
 void ULDDevTestPanel::Present(const FLDProgressionView* P,const FLDCombatOwnerView* C,const FLDDemoContentDefinitions* Content,bool Host)
 {
@@ -554,9 +567,9 @@ void ULDDevTestPanel::Present(const FLDProgressionView* P,const FLDCombatOwnerVi
     if(State){SetText(DummyHealthState,State->DemoLobby.bVFXDummyInfiniteHealth?TEXT("假人无限生命：开"):TEXT("假人无限生命：关"));}
     const bool NewMatch=P&&P->bValid&&P->Generation!=ShownMatch;
     if(NewMatch){ShownMatch=P->Generation;LastAction={};}
+    PresentFeel();
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
     for(const auto& W:HostControls){W->SetIsEnabled(Host);}
-    PresentFeel();
     if(NewMatch)
     {
         LatestSample={};Baseline={};TrialA={};TrialB={};bReading=false;SampleRequest=0;
@@ -564,12 +577,13 @@ void ULDDevTestPanel::Present(const FLDProgressionView* P,const FLDCombatOwnerVi
     }
     if(C&&C->bHasBody)
     {
+        int64 NowMs=0;const bool bClock=PC&&PC->ReadDemoAuthorityTimeMs(NowMs);
         FString Value=FString::Printf(TEXT("生命 %.2f / %.2f    护盾 %.2f\n劲 %.2f / %.2f    移速 %.0f cm/s\n"),
             C->HPP2/100.,C->MaxHPP2/100.,C->ShieldP2/100.,C->MomentumP2/100.,C->MaxMomentumP2/100.,C->MoveSpeedCmPerSec);
         for(const auto& E:C->Entries)
         {
-            Value+=FString::Printf(TEXT("%s  冷却 %.2fs  劲 %.2f  距离 %dcm\n"),
-                *LDHUD::ContentName(Content,E.DefinitionId.ToString()),FMath::Max<int64>(0,E.ReadyAtMs-C->AsOfMs)/1000.,E.MomentumCostP2/100.,E.RangeCm);
+            Value+=FString::Printf(TEXT("%s  冷却 %s  劲 %.2f  距离 %dcm\n"),
+                *LDHUD::ContentName(Content,E.DefinitionId.ToString()),*LDDevPanel::CooldownRemaining(E.ReadyAtMs,bClock,NowMs),E.MomentumCostP2/100.,E.RangeCm);
         }
         Value+=FString::Printf(TEXT("状态 %d 项 · 行动阶段 %u · 和平 %s"),C->Statuses.Num(),uint32(C->ActionPhase),PC&&PC->bDevPeaceful?TEXT("开"):TEXT("关"));
         SetText(CombatDetails,Value);

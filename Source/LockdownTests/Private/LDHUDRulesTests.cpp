@@ -28,6 +28,7 @@
 #include "Character/LDCastLook.h"
 #include "Audio/LDAudioFeel.h"
 #include "Character/LDActionMotion.h"
+#include "Character/LDHitFeel.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDTacticalRules.h"
@@ -1969,6 +1970,11 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
     AD.Base.Numerator=50;AD.Dev.Numerator=12;AD.Final.Numerator=62;Combat.Attributes.Add(AD);
     const FString ADLine=LDDevPanel::AttributeLine(&Combat,uint8(ELDProjectedAttribute::AD));
     TestTrue(TEXT("The committed final value shows with the test layer among its sources"),ADLine.StartsWith(TEXT("当前 62"))&&ADLine.Contains(TEXT("测试")));
+    TestTrue(TEXT("Cooldown counts down with the authority clock and clamps at zero"),
+        LDDevPanel::CooldownRemaining(3000,true,1500)==TEXT("1.50s")
+        &&LDDevPanel::CooldownRemaining(3000,true,3500)==TEXT("0.00s"));
+    TestEqualSensitive(TEXT("An unavailable authority clock is not mistaken for a cooldown"),
+        LDDevPanel::CooldownRemaining(3000,false,0),FString(TEXT("同步中")));
 
     // The authority's answer, never a guessed success.
     FLDDevTestResult Result;Result.Status=ELDAdmissionStatus::AdmissionRejected;Result.Reason=uint16(ELDGrowthReason::NotAuthority);
@@ -1994,6 +2000,21 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
     Panel->RepeatLast();
     TestEqual(TEXT("Repeat resubmits the same authority intent through the ordinary command path"),Repeated,2);
     Panel->Submit={};
+    auto* PracticeSection=Cast<UPanelWidget>(Panel->GetWidgetFromName(TEXT("VFXPracticeSection")));
+    auto* PracticePicker=Cast<UComboBoxString>(Panel->GetWidgetFromName(TEXT("PracticeFeelPicker")));
+    auto* Increase=Cast<ULDCommandButton>(Panel->GetWidgetFromName(TEXT("PracticeFeelIncrease")));
+    auto* Decrease=Cast<ULDCommandButton>(Panel->GetWidgetFromName(TEXT("PracticeFeelDecrease")));
+    TestTrue(TEXT("Practice hit-feel controls remain in the practice section"),
+        PracticeSection&&PracticePicker&&PracticeSection->HasChild(PracticePicker)&&Increase&&Decrease
+        &&Panel->GetWidgetFromName(TEXT("PracticeFeelReset"))&&Panel->GetWidgetFromName(TEXT("PracticeFeelCopy")));
+    if(Increase&&Decrease)
+    {
+        const float BeforeFeel=LDHitFeel::Value(0);
+        Increase->OnClicked.Broadcast();
+        TestTrue(TEXT("The practice button changes local hit feel"),LDHitFeel::Value(0)>BeforeFeel);
+        Decrease->OnClicked.Broadcast();
+        TestTrue(TEXT("The original local hit feel can be restored"),FMath::IsNearlyEqual(LDHitFeel::Value(0),BeforeFeel));
+    }
     TArray<UWidget*> WorkbenchWidgets;Panel->WidgetTree->GetAllWidgets(WorkbenchWidgets);
     TestFalse(TEXT("The workbench does not hide tools in a scrolling button list"),
         WorkbenchWidgets.ContainsByPredicate([](const UWidget* W){return W->IsA<UScrollBox>();}));

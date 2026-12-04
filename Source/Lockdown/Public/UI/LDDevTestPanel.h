@@ -23,6 +23,7 @@ namespace LDDevPanel
     LOCKDOWN_API FString StatLabel(const LDDevTest::FStatField& Field);
     // The committed final value with its sources (the test layer included) from the owner projection only.
     LOCKDOWN_API FString AttributeLine(const FLDCombatOwnerView* Combat,uint8 Attribute);
+    LOCKDOWN_API FString CooldownRemaining(int64 ReadyAtMs,bool bClock,int64 NowMs);
     // The authority's answer in one line: admission refusal, applied, or refused with its reason.
     LOCKDOWN_API FString ResultLine(const FLDDevTestResult& Result);
 }
@@ -86,6 +87,8 @@ private:
     // The hit-feel tunables (LDHitFeel::Fields): local client console variables, not DEV test commands.
     UPROPERTY() TObjectPtr<UComboBoxString> FeelPicker;
     UPROPERTY() TObjectPtr<UTextBlock> FeelValue;
+    UPROPERTY() TObjectPtr<UComboBoxString> PracticeFeelPicker;
+    UPROPERTY() TObjectPtr<UTextBlock> PracticeFeelValue;
     void PresentFeel();
     bool bCatalogBuilt=false;
     FString Feedback;

@@ -101,20 +101,40 @@ ELDGrowthReason LDResearch::Compile(const FLDDemoContentDefinitions& Content, co
     for (const auto& Active : Recipe.Actives) { Build.Actives.Add({Active.DefinitionId, Active.Slot, Active.bNonAttack}); }
     ELDGrowthReason Reason = LDProgression::ValidateBuild(Content, Build);
     if (Reason != ELDGrowthReason::None) { Error = LDGrowthWire::ReasonName(Reason); return Reason; }
-    const LDProgression::FBuildContext Context{LDProgression::EMatchStage::Rest, ELDLifePhase::Alive};
+    TArray<uint16> Serials;
     for (const auto& Card : Recipe.Cards)
     {
         uint16 Serial = 0;
         Reason = LDProgression::ReceiveCard(Content, Build, Card.DefinitionId, 0, Serial);
-        if (Reason == ELDGrowthReason::None && Card.IsInstalled())
-        {
-            FLDCardTarget Target{Card.Target.Kind, Card.Target.Active, Card.Target.Element};
-            FLDGrowthBuild Installed;
-            Reason = LDProgression::ApplyInstallCard(Content, Build, Serial, Target, Context, Installed);
-            if (Reason == ELDGrowthReason::None) { Build = MoveTemp(Installed); }
-        }
         if (Reason != ELDGrowthReason::None)
         { Error = Card.DefinitionId.ToString() + TEXT(": ") + LDGrowthWire::ReasonName(Reason); return Reason; }
+        Serials.Add(Serial);
+    }
+    const LDProgression::FBuildContext Context{LDProgression::EMatchStage::Rest, ELDLifePhase::Alive};
+    TArray<int32> Pending;
+    for (int32 I = 0; I < Recipe.Cards.Num(); ++I)
+    { if (Recipe.Cards[I].IsInstalled()) { Pending.Add(I); } }
+    while (!Pending.IsEmpty())
+    {
+        bool bProgress = false;
+        int32 FailedIndex = INDEX_NONE;
+        for (int32 I = 0; I < Pending.Num();)
+        {
+            const int32 Index = Pending[I];
+            const auto& Card = Recipe.Cards[Index];
+            const FLDCardTarget Target{Card.Target.Kind, Card.Target.Active, Card.Target.Element};
+            FLDGrowthBuild Installed;
+            Reason = LDProgression::ApplyInstallCard(Content, Build, Serials[Index], Target, Context, Installed);
+            if (Reason == ELDGrowthReason::None)
+            {
+                Build = MoveTemp(Installed);
+                Pending.RemoveAt(I);
+                bProgress = true;
+            }
+            else { FailedIndex = Index; ++I; }
+        }
+        if (!bProgress)
+        { Error = Recipe.Cards[FailedIndex].DefinitionId.ToString() + TEXT(": ") + LDGrowthWire::ReasonName(Reason); return Reason; }
     }
     int64 Unspent = 0;
     Reason = LDProgression::UnspentPoints(Content, Build, Recipe.XP, Unspent);
