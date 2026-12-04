@@ -3139,7 +3139,7 @@ bool CardLean(const FLDDemoCardDefinition& Card, ELDDemoTargetMode& OutMode)
     {
         switch (Effect.GetOp())
         {
-        case EOp::Zone: case EOp::ZoneDamage: case EOp::ZoneSlow: case EOp::ZoneBurn: case EOp::ZoneWet: case EOp::ZonePush:
+        case EOp::Zone: case EOp::ZoneDamage: case EOp::ZoneSlow: case EOp::ZoneBurn: case EOp::ZoneWet:
         case EOp::Bag: case EOp::ContactTrap: case EOp::GroundMark:
             ++Votes[0]; break;
         case EOp::Flight: case EOp::ProjectilePierce: case EOp::ProjectileReturn: case EOp::WallBounce: case EOp::ProjectileFan:
@@ -3178,7 +3178,7 @@ bool IsSupportCard(const FLDDemoCardDefinition& Card)
             return false;
         case EOp::Shield: case EOp::Heal: case EOp::SelfBuff: case EOp::Dash: case EOp::DashBack: case EOp::DispelSlow:
         case EOp::Cleanse: case EOp::Stun: case EOp::Slow: case EOp::Pull: case EOp::Knockback: case EOp::Swap: case EOp::Tether:
-        case EOp::Wet: case EOp::Chill: case EOp::Electrify: case EOp::Zone: case EOp::ZoneSlow: case EOp::ZoneWet: case EOp::ZonePush:
+        case EOp::Wet: case EOp::Chill: case EOp::Electrify: case EOp::Zone: case EOp::ZoneSlow: case EOp::ZoneWet:
         case EOp::Bag: case EOp::ContactTrap:
             bHelps = true;
             break;

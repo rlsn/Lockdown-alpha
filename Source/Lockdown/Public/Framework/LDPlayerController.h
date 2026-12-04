@@ -139,6 +139,8 @@ public:
     void ToggleDevFreeCamera();
     bool ToggleDevTestMenu();
     UPROPERTY(Replicated) bool bDevPeaceful = false;
+    // The own DEV invulnerability as the authority committed it, so the test menu shows the real switch state.
+    UPROPERTY(Replicated) bool bDevInvulnerable = false;
     void TickDevTestInput(float Delta);
     bool IsDevFreeCameraActive() const;
     UFUNCTION(Server,Reliable) void ServerEnableDevTest(uint32 Generation);
@@ -211,6 +213,16 @@ public:
     // the cursor's; ConfirmArmedCombat resolves the cursor aim and ends here. False when no entry was armed. AimCm is
     // the ground point a direction aim points at: a Shift confirmation queues it and the server re-aims from there.
     bool ConfirmArmedEntry(const FLDCombatTarget& Aim, const FVector* AimCm=nullptr);
+    // A ground-point skill laying a wall or a tape: the longer line it lays as it would release now, which its press pins and
+    // drags (FLDCombatEntryView::WallLengthCm/TapeLengthCm); 0 for any other entry.
+    double LineAimLengthCm(ELDCombatEntry Entry) const;
+    // Any held entry's wall and tape lengths (0 without one) and its target mode (Self for an empty or stale slot).
+    ELDDemoTargetMode ReadLineLengths(ELDCombatEntry Entry, double& OutWallCm, double& OutTapeCm) const;
+    // While a dragged release is held: the ground point it is pinned to (its centre); the pointer sets its line.
+    bool ReadLineAnchor(FVector& OutAnchor) const;
+    // While a dragged locked release is held: the observed feet of the body it pinned, where its line stands (the anchor
+    // stays the press point the drag is measured from). False without a pinned body in the current observed frame.
+    bool ReadLineUnitFeet(FVector& OutFeet) const;
     // Shift held (either side): the world command being issued joins the server's shift queue instead of replacing
     // the current order (ULDNavigationComponent, 2026-11-06 user decision). Fixed modifier, never a rebindable action.
     bool IsQueueModifierDown() const;
@@ -303,7 +315,7 @@ private:
     UPROPERTY() TObjectPtr<ACameraActor> DevFreeCamera;
     TOptional<double> DevCameraGroundZ;
     uint32 DevCameraMatch = 0, DevCameraLife = 0;
-    bool bDevMenuChordDown = false, bDevTeleportKeyDown = false, bDevMenuPending = false;
+    bool bDevMenuChordDown = false, bDevRepeatChordDown = false, bDevTeleportKeyDown = false, bDevMenuPending = false;
     uint64 DevTeleportRequest = 0;
     void EndDevFreeCamera();
 #if WITH_DEV_AUTOMATION_TESTS
@@ -365,6 +377,16 @@ private:
     TSharedPtr<const FLDDemoContentSnapshot> RuntimeContent;
     bool bRuntimeContentTried=false;
     bool LoadRuntimeContent();
+    // A dragged ground or locked release, per Q/W/E slot (QuickCastSlotIndex): pinned where its press began (a left press on
+    // an armed entry, or a QuickCast key press); its release lays the line from there toward the pointer. A locked release also
+    // pins the body under the press (LineUnits), which it keeps as its target. Overlapping holds keep their own pins.
+    TOptional<FVector> LineAnchors[3];
+    struct FLineUnit { FGuid Handle; uint32 Epoch=0; };
+    TOptional<FLineUnit> LineUnits[3];
+    bool PinLineAnchor(ELDCombatEntry Entry);
+    void ClearLineAnchor(ELDCombatEntry Entry);
+    // Below this drag the line lies square to the throw instead (the server's default).
+    static constexpr double LineDragDeadzoneCm=40.;
     // A skill key press activates at once; an aimed QuickCast press waits for its release (PressSkill).
     void PressSkill(ELDCombatEntry Entry);
     void ReleaseSkill(ELDCombatEntry Entry);

@@ -3,6 +3,7 @@
 #include "Combat/LDChainRules.h"
 #include "Combat/LDDamageRecap.h"
 #include "Combat/LDCombatElements.h"
+#include "Combat/LDSkillCraft.h"
 #include "UI/LDBlueprintPanel.h"
 #include "Development/LDDemoCardText.h"
 #include "UI/LDTerms.h"
@@ -1130,6 +1131,21 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const FString Text=Line(LDHUD::CardFormula(&Content,FName(*BurnCard->Id),L1,2),TEXT("灼烧每层每秒 "));
         TestTrue(TEXT("Two burn copies lay twice the layers: ")+Text,Text.Contains(FString::Printf(TEXT("· %d 层"),2*Burn.Count)));
     }
+    // Rule A: a build card's term its host has no use for is named as inert there (泼水's larger area on a locked skill that leaves
+    // nothing under its target; 站远点照样抽你's reach and speed on a self skill whose caster does not move).
+    const ELDDemoTargetMode Locked=ELDDemoTargetMode::Unit,Thrown=ELDDemoTargetMode::GroundPoint,Self=ELDDemoTargetMode::Self;
+    const uint8 Bare=0,Area=uint8(ELDSkillHost::Area),Moves=uint8(ELDSkillHost::SelfMove);
+    TestEqual(TEXT("泼水 on a bare locked skill: its larger area is inert"),
+        LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Locked,Bare).Inert,FString(TEXT("范围更大")));
+    TestTrue(TEXT("泼水 on a locked skill that leaves a wall: every part acts"),
+        LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Locked,Area).Inert.IsEmpty());
+    TestTrue(TEXT("泼水 on a thrown skill: every part acts"),LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Thrown,Bare).Inert.IsEmpty());
+    TestEqual(TEXT("站远点照样抽你 on a thrown skill: only its speed is inert"),
+        LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Thrown,Bare).Inert,FString(TEXT("更快")));
+    TestEqual(TEXT("站远点照样抽你 on a self skill without a move: both are inert"),
+        LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Self,Bare).Inert,FString(TEXT("更远、更快")));
+    TestTrue(TEXT("站远点照样抽你 on a self skill that dashes: every part acts"),
+        LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Self,Moves).Inert.IsEmpty());
     return true;
 }
 
@@ -1963,6 +1979,72 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A refused receipt names the op and its reason"),LDDevPanel::ResultLine(Result).StartsWith(FString(TEXT("加"))+LDTerms::Experience+TEXT(" 被拒绝（")));
     Result.Status=ELDAdmissionStatus::AcceptedPending;Result.bHasReceipt=false;
     TestTrue(TEXT("An admitted command waits for its commit"),LDDevPanel::ResultLine(Result).StartsWith(TEXT("已受理")));
+
+    // One menu for both rooms: a row shows only where the server admits it, and room-wide rows only for the host.
+    using LDDevPanel::EScope;
+    TestTrue(TEXT("Practice rows show on the test field"),LDDevPanel::Shows(EScope::Practice,false,true,false));
+    TestTrue(TEXT("Practice rows show in a development room"),LDDevPanel::Shows(EScope::Practice,false,false,false));
+    TestFalse(TEXT("Developer rows hide on the test field"),LDDevPanel::Shows(EScope::Developer,false,true,true));
+    TestTrue(TEXT("Developer rows show in a development room"),LDDevPanel::Shows(EScope::Developer,false,false,false));
+    TestFalse(TEXT("Field rows hide in a development room"),LDDevPanel::Shows(EScope::Field,false,false,true));
+    TestTrue(TEXT("Local rows show everywhere"),LDDevPanel::Shows(EScope::Local,false,true,false)&&LDDevPanel::Shows(EScope::Local,false,false,false));
+    TestFalse(TEXT("Host rows hide from a guest"),LDDevPanel::Shows(EScope::Developer,true,false,false));
+    TestTrue(TEXT("Host rows show to the host"),LDDevPanel::Shows(EScope::Developer,true,false,true));
+    // Search: every term, any case, anywhere in the row's text; an empty query matches nothing.
+    TestTrue(TEXT("A Chinese term matches"),LDDevPanel::Matches(TEXT("冷却"),TEXT("回满 重置冷却 重置到开局")));
+    TestTrue(TEXT("Terms ignore case and order"),LDDevPanel::Matches(TEXT("DEV.xp 经验"),TEXT("给经验 ld.Dev.XP")));
+    TestFalse(TEXT("Every term must match"),LDDevPanel::Matches(TEXT("冷却 结算"),TEXT("重置冷却")));
+    TestFalse(TEXT("An empty query matches nothing"),LDDevPanel::Matches(TEXT("  "),TEXT("重置冷却")));
+    // Set level: the XP to the target level's threshold, only upwards and within the table.
+    {
+        const int64 Thresholds[]={0,100,250,450};
+        int64 XP=0;
+        TestTrue(TEXT("Level 3 from 120 XP needs the rest of its threshold"),LDDevPanel::LevelXPNeeded(Thresholds,120,3,XP)&&XP==130);
+        TestFalse(TEXT("A level already reached is no grant"),LDDevPanel::LevelXPNeeded(Thresholds,120,2,XP));
+        TestFalse(TEXT("A level past the table is refused"),LDDevPanel::LevelXPNeeded(Thresholds,0,5,XP));
+        TestFalse(TEXT("Level 0 is refused"),LDDevPanel::LevelXPNeeded(Thresholds,0,0,XP));
+    }
+    // A saved build: actives by slot, installed cards by place (a skill card follows its skill's slot), the rest as library.
+    {
+        FLDProgressionView View;
+        View.bValid=true;View.CumulativeXP=450;View.UnspentPoints=2;
+        FLDActiveSlotView Active;Active.DefinitionId=TEXT("skill_b");Active.Slot=1;Active.bNonAttack=true;View.Actives.Add(Active);
+        auto AddCard=[&View](const TCHAR* Id,ELDCardTargetKind Kind,const TCHAR* On,ELDDemoElement Element)
+        {
+            FLDCardInstanceView Card;Card.DefinitionId=Id;Card.Target.Kind=Kind;Card.Target.Active=On?FName(On):NAME_None;Card.Target.Element=Element;
+            View.Cards.Add(Card);
+        };
+        AddCard(TEXT("card_skill"),ELDCardTargetKind::Skill,TEXT("skill_b"),ELDDemoElement::Water);
+        AddCard(TEXT("card_dash"),ELDCardTargetKind::Dash,nullptr,ELDDemoElement::None);
+        AddCard(TEXT("card_body"),ELDCardTargetKind::Body,TEXT("skill_b"),ELDDemoElement::Rot);
+        AddCard(TEXT("card_free"),ELDCardTargetKind::None,nullptr,ELDDemoElement::None);
+        FLDStatPointsView Points;Points.StatId=TEXT("stat_a");Points.Points=3;View.StatPoints.Add(Points);
+        Points.StatId=TEXT("stat_b");Points.Points=0;View.StatPoints.Add(Points);
+        // 3 allocated + 2 unspent against 4 earned: one awarded point to replay.
+        const LDDevPanel::FSavedBuild Saved=LDDevPanel::CaptureBuild(View,4);
+        LDDevPanel::FSavedBuild Loaded;
+        const FString Text=LDDevPanel::EncodeBuild(Saved);
+        TestTrue(TEXT("A saved build decodes"),LDDevPanel::DecodeBuild(Text,Loaded));
+        TestEqual(TEXT("XP survives the save"),Loaded.XP,int64(450));
+        TestEqual(TEXT("Points beyond the level's survive the save"),Loaded.ExtraPoints,int64(1));
+        TestTrue(TEXT("The skill keeps its slot and attack mode"),Loaded.Skills.Num()==1&&Loaded.Skills[0].Slot==1
+            &&Loaded.Skills[0].Id==FName(TEXT("skill_b"))&&Loaded.Skills[0].bNonAttack);
+        TestTrue(TEXT("Installed cards keep place and element"),Loaded.Installed.Num()==3
+            &&Loaded.Installed[0].Place==1&&Loaded.Installed[0].Element==uint8(ELDDemoElement::Water)
+            &&Loaded.Installed[1].Place==3&&Loaded.Installed[1].Pick==0&&Loaded.Installed[2].Place==4
+            &&Loaded.Installed[2].Element==uint8(ELDDemoElement::Rot)&&Loaded.Installed[2].Pick==2);
+        TestTrue(TEXT("An uninstalled card stays in the library"),Loaded.Library.Num()==1&&Loaded.Library[0]==FName(TEXT("card_free")));
+        TestTrue(TEXT("Only allocated stat points are saved"),Loaded.Stats.Num()==1&&Loaded.Stats[0].Value==3);
+        LDDevPanel::FSavedBuild Empty;
+        TestTrue(TEXT("An empty build round-trips"),LDDevPanel::DecodeBuild(LDDevPanel::EncodeBuild(Empty),Loaded)&&Loaded.Skills.IsEmpty()&&Loaded.XP==0);
+        TestFalse(TEXT("A slot past E is refused"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=0;s=3:skill_a:0;c=;l=;p="),Loaded));
+        TestFalse(TEXT("An unknown element is refused"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=0;s=;c=card:0:9:0;l=;p="),Loaded));
+        View.UnspentPoints=0;
+        TestEqual(TEXT("Shop spending beyond awards saves as negative points"),LDDevPanel::CaptureBuild(View,5).ExtraPoints,int64(-2));
+        TestTrue(TEXT("Negative points decode"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=-2;s=;c=;l=;p="),Loaded)&&Loaded.ExtraPoints==-2);
+        TestFalse(TEXT("A pick past E is refused"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=0;s=;c=card:4:0:4;l=;p="),Loaded));
+        TestFalse(TEXT("A truncated save is refused"),LDDevPanel::DecodeBuild(TEXT("xp=10;s="),Loaded));
+    }
 
     // A closed menu can survive garbage collection before Slate first measures its two selected labels.
     UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
@@ -2943,7 +3025,7 @@ bool FLDCastLookPreReleaseTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDDeliveryPickerTest,"Lockdown.Rules.HUDDeliveryPicker",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
 {
-    // Q's four crafted rows, a hit card that every delivery carries and a centre-pull card only ground and self carry.
+    // Q's four crafted rows, a hit card that every delivery carries and a demolition card a locked release cannot carry.
     FLDDemoContentDefinitions Content;
     Content.Parameters.Momentum.MaxP2=10000;
     const struct {const TCHAR* Id;ELDDemoAbilityId Native;ELDDemoTargetMode Mode;int64 CostP2;} Rows[]={
@@ -2962,13 +3044,12 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
         FLDDemoEffectDefinition Cost=HudCraftEffect(ELDDemoEffectOp::CraftCost);Cost.BaseP2=500;
         Fire.Effects={Hit,Cost};
     }
-    FLDDemoCardDefinition Zone;Zone.Id=TEXT("test_build_zone");Zone.Form=ELDCardForm::Build;
+    FLDDemoCardDefinition Wrecker;Wrecker.Id=TEXT("test_build_wreck");Wrecker.Form=ELDCardForm::Build;
     {
-        FLDDemoEffectDefinition Well=HudCraftEffect(ELDDemoEffectOp::Pull);Well.DistanceCm.Numerator=200;Well.RadiusCm.Numerator=200;
-        Well.DurationMs=250;Well.bCenterOnly=true;
-        Zone.Effects={Well};
+        FLDDemoEffectDefinition Wreck=HudCraftEffect(ELDDemoEffectOp::Demolish);Wreck.RadiusCm.Numerator=200;
+        Wrecker.Effects={Wreck};
     }
-    Content.Cards={Fire,Zone};
+    Content.Cards={Fire,Wrecker};
     FLDProgressionView View;View.bValid=true;View.Level=1;
     FLDActiveSlotView Q;Q.DefinitionId=TEXT("craft_q_ground");Q.Slot=0;
     View.Actives={Q};
@@ -2977,7 +3058,7 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
         FLDCardInstanceView& Row=View.Cards.AddDefaulted_GetRef();Row.Serial=Serial;Row.DefinitionId=Card;
         Row.Target.Kind=ELDCardTargetKind::Skill;Row.Target.Active=TEXT("craft_q_ground");
     };
-    Install(1,TEXT("test_build_fire"));Install(2,TEXT("test_build_zone"));Install(3,TEXT("test_build_fire"));
+    Install(1,TEXT("test_build_fire"));Install(2,TEXT("test_build_wreck"));Install(3,TEXT("test_build_fire"));
     LDHUD::FSlotKeys Keys;Keys.Keys[0]=TEXT("Q");Keys.Keys[1]=TEXT("W");Keys.Keys[2]=TEXT("E");
     const LDHUD::FDeliveryPicker Picker=LDHUD::DeliveryPicker(View,&Content,0,Keys);
     TestTrue(TEXT("A crafted slot shows the four deliveries"),Picker.bShown&&!Picker.bLocked&&Picker.Options.Num()==4);
@@ -2988,13 +3069,13 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
             &&Picker.Options[3].Mode==ELDDemoTargetMode::Self);
         TestTrue(TEXT("The held delivery is marked and keeps every card"),Picker.Options[0].bCurrent&&Picker.Options[0].Keep.Num()==3
             &&Picker.Options[0].Line(&Content)==TEXT("当前"));
-        TestTrue(TEXT("Self carries the centre pull too"),Picker.Options[3].Keep.Num()==3&&Picker.Options[3].Back.IsEmpty());
-        TestTrue(TEXT("Targeted cannot carry the centre pull"),Picker.Options[2].Keep.Num()==2&&Picker.Options[2].Back.Num()==1
-            &&Picker.Options[2].Back[0]==FName(TEXT("test_build_zone")));
+        TestTrue(TEXT("Self carries the demolition too"),Picker.Options[3].Keep.Num()==3&&Picker.Options[3].Back.IsEmpty());
+        TestTrue(TEXT("Targeted cannot carry the demolition"),Picker.Options[2].Keep.Num()==2&&Picker.Options[2].Back.Num()==1
+            &&Picker.Options[2].Back[0]==FName(TEXT("test_build_wreck")));
         // 9200 + 500 + 500 passes the 10000 bar: the last mover goes back first.
         const LDHUD::FDeliveryOption& Directional=Picker.Options[1];
-        TestTrue(TEXT("Past the momentum bar the last mover goes back"),Directional.Keep.Num()==1&&Directional.Back.Num()==2
-            &&Directional.Back[0]==FName(TEXT("test_build_fire"))&&Directional.Back[1]==FName(TEXT("test_build_zone")));
+        TestTrue(TEXT("Past the momentum bar the last mover goes back"),Directional.Keep.Num()==2&&Directional.Back.Num()==1
+            &&Directional.Back[0]==FName(TEXT("test_build_fire")));
     }
     // Before R2 the empty E is locked: it shows the rest that opens it.
     const LDHUD::FDeliveryPicker Locked=LDHUD::DeliveryPicker(View,&Content,2,Keys);

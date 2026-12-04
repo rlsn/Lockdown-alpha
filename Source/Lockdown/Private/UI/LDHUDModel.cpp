@@ -3170,11 +3170,12 @@ namespace
     // One name per ELDSkillClause bit of Mask, joined with 、.
     FString HudClauseNames(uint32 Mask)
     {
-        // Player words for each clause: SelfGain is any shield, heal or buff; Anchor any place the skill lands (a zone, a trap,
-        // a bag, a line or where a flier lands); Flies a projectile or a knock that sends someone flying.
+        // Player words for each clause: SelfGain is any shield, heal or buff; Anchor something the skill sends out to blink to (a
+        // creation, a flight or a body it knocks); Flies anything it sends travelling (a flight, a knock, a kicked wall, a dash or
+        // a leap).
         static const TCHAR* const Terms[]={TEXT("伤害"),TEXT("位移"),TEXT("硬控"),TEXT("减速"),TEXT("元素"),TEXT("区域"),TEXT("摆件"),
             TEXT("陷阱"),TEXT("造物"),TEXT("投射物"),TEXT("护盾"),TEXT("自身位移"),
-            TEXT("灼烧"),TEXT("回血/护盾/增益"),TEXT("落点"),TEXT("飞行物/击飞")};
+            TEXT("灼烧"),TEXT("回血/护盾/增益"),TEXT("打出去的东西"),TEXT("飞出去的东西")};
         static_assert(UE_ARRAY_COUNT(Terms)==int32(ELDSkillClause::Count),"One name per ELDSkillClause");
         TArray<FString> Names;
         for(int32 Bit=0;Bit<int32(ELDSkillClause::Count);++Bit){if(Mask&(1u<<Bit)){Names.Add(Terms[Bit]);}}
@@ -3193,11 +3194,41 @@ FString LDHUD::CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card
     if(!Needs.IsEmpty()){Parts.Add(TEXT("需要 ")+Needs);}
     return FString::Join(Parts,TEXT(" · "));
 }
-LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,const FLDDemoTargetDefinition* NonAttack)
+LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,
+    const FLDDemoTargetDefinition* NonAttack,const ELDDemoTargetMode* HostMode,uint8 HostShape)
 {
     FCardFormula Out;
     const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
     if(!Definition){return Out;}
+    // Rule A: the build card's terms its host has no use for, in the card's own words.
+    if(HostMode&&Definition->Form==ELDCardForm::Build)
+    {
+        const ELDDemoTargetMode Mode=*HostMode;
+        const bool bSelf=Mode==ELDDemoTargetMode::Self;
+        const bool bArea=LDSkillCraft::AreaActs(Mode,HostShape),bReach=LDSkillCraft::ReachActs(Mode,HostShape);
+        TArray<FString> Inert;
+        for(const FLDDemoEffectDefinition& Effect:Definition->Effects)
+        {
+            switch(Effect.GetOp())
+            {
+            case ELDDemoEffectOp::Reshape:
+                if(Effect.MultiplierBp>10000&&!bArea){Inert.AddUnique(TEXT("范围更大"));}
+                if((Effect.RatioBp>0&&!bReach)||(Effect.SecondaryRatioBp>0&&bSelf)){Inert.AddUnique(TEXT("更远"));}
+                break;
+            case ELDDemoEffectOp::DeliveryAmp:
+                if((Effect.DeliveryMask&(1u<<uint8(Mode)))==0){Inert.AddUnique(TEXT("这种投送的加成"));break;}
+                if(Effect.RatioBp>0&&!bArea){Inert.AddUnique(TEXT("范围更大"));}
+                if(Effect.SecondaryRatioBp>0&&!bReach){Inert.AddUnique(TEXT("更远"));}
+                if(Effect.MultiplierBp>0&&!LDSkillCraft::SpeedActs(Mode,HostShape)){Inert.AddUnique(TEXT("更快"));}
+                break;
+            case ELDDemoEffectOp::StatScale:
+                if(!LDSkillCraft::EffectActs(Mode,Effect,HostShape)){Inert.AddUnique(TEXT("范围变大"));}
+                break;
+            default: break;
+            }
+        }
+        Out.Inert=FString::Join(Inert,TEXT("、"));
+    }
     FLDDemoAbilityValues Values;Values.Effects=Definition->Effects;
     FLDDemoAbilityValues Grown;
     if(!LDSkillGrowth::GrowValues(Values,Content->Parameters.SkillGrowthPerLevelBp,Stats.Level,Grown)){return Out;}
@@ -3327,7 +3358,7 @@ TArray<LDHUD::FCardRun> LDHUD::CardRuns(const FString& Text)
                 TEXT("更短"),TEXT("更贵"),TEXT("更久"),TEXT("更强"),TEXT("变强"),TEXT("越强"),TEXT("刷新"),TEXT("再放一次"),TEXT("两段"),
                 TEXT("翻倍"),TEXT("一个变三个"),TEXT("横扫"),TEXT("所有人"),TEXT("放出")}},
             {ECardInk::Thing,{TEXT("飞行物"),TEXT("陷阱"),TEXT("摆件"),TEXT("区域"),TEXT("墙"),TEXT("雷"),TEXT("挡板"),
-                TEXT("封条"),TEXT("风扇")}},
+                TEXT("封条")}},
         };
         TArray<FEntry> Out;
         for(const FWords& Row:Table){for(const TCHAR* Word:Row.Words){Out.Add({Word,Row.Ink,false});}}
@@ -3506,6 +3537,8 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
         return Out;
     }
     const TArray<FName> Installed=InstalledBuildCards(Progression,Current,Content);
+    const FLDActiveSlotView* HeldSlot=Progression.Actives.FindByPredicate([Slot](const FLDActiveSlotView& Row){return Row.Slot==Slot;});
+    const bool bNonAttack=HeldSlot&&HeldSlot->bNonAttack;
     for(const ELDDemoTargetMode Mode:{ELDDemoTargetMode::GroundPoint,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::Unit,ELDDemoTargetMode::Self})
     {
         const FName Row=LDProgression::CraftedRow(*Content,Slot,Mode);
@@ -3522,8 +3555,27 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
             if(Definition&&LDSkillCraft::Fits(Mode,*Definition)){Option.Keep.Add(Card);CostP2+=LDSkillCraft::MomentumCostP2(*Definition);}
             else{Option.Back.Add(Card);}
         }
-        // Past the momentum bar the last movers go back first.
-        while(!Option.Keep.IsEmpty()&&CostP2>Content->Parameters.Momentum.MaxP2)
+        // A kept card that misses a term there goes back next, the offender first (the server's ProgressionReclaimDependents).
+        for(;;)
+        {
+            TArray<const FLDDemoCardDefinition*> Kept;
+            for(const FName Card:Option.Keep){Kept.Add(CardDefinitionOf(Content,Card));}
+            int32 Offending=INDEX_NONE;
+            if(LDSkillCraft::Legal(Mode,Ability->Values,Kept,Offending,bNonAttack)||!Option.Keep.IsValidIndex(Offending)){break;}
+            if(Kept[Offending]){CostP2-=LDSkillCraft::MomentumCostP2(*Kept[Offending]);}
+            Option.Back.Add(Option.Keep[Offending]);
+            Option.Keep.RemoveAt(Offending);
+        }
+        // Then, as the server's cost pass does (ApplySetDelivery), the last movers go back first until the skill is both under
+        // the momentum bar and legal (a card whose term the one sent back provided goes back too).
+        const auto KeptLegal=[&]()
+        {
+            TArray<const FLDDemoCardDefinition*> Kept;
+            for(const FName Card:Option.Keep){Kept.Add(CardDefinitionOf(Content,Card));}
+            int32 Offending=INDEX_NONE;
+            return LDSkillCraft::Legal(Mode,Ability->Values,Kept,Offending,bNonAttack);
+        };
+        while(!Option.Keep.IsEmpty()&&(CostP2>Content->Parameters.Momentum.MaxP2||!KeptLegal()))
         {
             const FName Last=Option.Keep.Pop();
             if(const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Last)){CostP2-=LDSkillCraft::MomentumCostP2(*Definition);}

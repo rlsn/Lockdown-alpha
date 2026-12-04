@@ -1200,7 +1200,8 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
     {
         const ELDDevTestOp Op = static_cast<ELDDevTestOp>(Raw);
         const bool bExpected = Op == ELDDevTestOp::GrantTestPoints || Op == ELDDevTestOp::GrantCard
-            || Op == ELDDevTestOp::SetNoCooldown || Op == ELDDevTestOp::SetDummyInfiniteHealth;
+            || Op == ELDDevTestOp::SetNoCooldown || Op == ELDDevTestOp::SetDummyInfiniteHealth || Op == ELDDevTestOp::SetSkill
+            || Op == ELDDevTestOp::InstallCard || Op == ELDDevTestOp::ClearCards;
         TestEqual(FString::Printf(TEXT("Packaged practice permission for opcode %u"), uint32(Raw)), LDDevTest::IsPracticeOp(Op), bExpected);
     }
     TestTrue(TEXT("Only the room host can change practice dummy health"), LDDevTest::IsMatchWide(ELDDevTestOp::SetDummyInfiniteHealth));
@@ -1240,6 +1241,55 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
             LDDevTest::ValidateShape(Command(1, 1, 1, static_cast<ELDDevTestOp>(Retired), 5)), ELDGrowthReason::InvalidRequest);
         TestFalse(FString::Printf(TEXT("Retired op %u is no known op"), uint32(Retired)), LDDevTest::IsKnownOp(static_cast<ELDDevTestOp>(Retired)));
     }
+    // Free build and body controls (#ops 33..41): their amount, slot and definition domains.
+    GrowthTestReason(*this, TEXT("SetSkill names a delivery and a Q/W/E slot"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::SetSkill, TEXT("skill_a"), 0, 2)), ELDGrowthReason::None);
+    GrowthTestReason(*this, TEXT("SetSkill refuses a slot past E"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::SetSkill, TEXT("skill_a"), 0, 3)), ELDGrowthReason::InvalidRequest);
+    GrowthTestReason(*this, TEXT("SetSkill needs a definition"),
+        LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::SetSkill, 0)), ELDGrowthReason::InvalidRequest);
+    GrowthTestReason(*this, TEXT("InstallCard reaches the body with an element"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), int64(ELDDemoElement::Rot), 4)), ELDGrowthReason::None);
+    GrowthTestReason(*this, TEXT("InstallCard refuses a place past the body"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), 0, 5)), ELDGrowthReason::InvalidRequest);
+    GrowthTestReason(*this, TEXT("GrantTestPoints spends with a negative amount"),
+        LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::GrantTestPoints, -3)), ELDGrowthReason::None);
+    GrowthTestReason(*this, TEXT("GrantTestPoints refuses zero"),
+        LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::GrantTestPoints, 0)), ELDGrowthReason::NumericDomain);
+    GrowthTestReason(*this, TEXT("SetSkill sets 非攻击 with amount 2"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::SetSkill, TEXT("skill_a"), 2, 0)), ELDGrowthReason::None);
+    GrowthTestReason(*this, TEXT("SetSkill refuses an unknown mode"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::SetSkill, TEXT("skill_a"), 3, 0)), ELDGrowthReason::NumericDomain);
+    GrowthTestReason(*this, TEXT("InstallCard carries the skill a body card picks"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), int64(ELDDemoElement::Fire) + 8 * 3, 4)), ELDGrowthReason::None);
+    GrowthTestReason(*this, TEXT("InstallCard refuses a pick past E"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), 8 * 4, 4)), ELDGrowthReason::NumericDomain);
+    GrowthTestReason(*this, TEXT("InstallCard refuses an unknown element"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), int64(ELDDemoElement::Rot) + 1, 0)), ELDGrowthReason::NumericDomain);
+    for (const int64 Count : {int64(0), int64(4)})
+    {
+        GrowthTestReason(*this, TEXT("UnlockSlots takes 1..3"),
+            LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::UnlockSlots, Count)), ELDGrowthReason::NumericDomain);
+    }
+    for (const int64 Percent : {int64(0), int64(101)})
+    {
+        GrowthTestReason(*this, TEXT("SetHealthPercent takes 1..100"),
+            LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::SetHealthPercent, Percent)), ELDGrowthReason::NumericDomain);
+    }
+    GrowthTestReason(*this, TEXT("SetHealthPercent accepts 1"),
+        LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::SetHealthPercent, 1)), ELDGrowthReason::None);
+    GrowthTestReason(*this, TEXT("ApplyElement refuses None"),
+        LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::ApplyElement, 0)), ELDGrowthReason::NumericDomain);
+    GrowthTestReason(*this, TEXT("ApplyElement accepts rot"),
+        LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::ApplyElement, int64(ELDCombatElement::Rot))), ELDGrowthReason::None);
+    for (const auto Op : {ELDDevTestOp::ClearCards, ELDDevTestOp::KillSelf, ELDDevTestOp::Revive, ELDDevTestOp::ClearGroundStates})
+    {
+        GrowthTestReason(*this, TEXT("Plain controls take no amount"), LDDevTest::ValidateShape(Command(1, 1, 1, Op, 1)), ELDGrowthReason::NumericDomain);
+        GrowthTestReason(*this, TEXT("Plain controls are a valid shape"), LDDevTest::ValidateShape(Command(1, 1, 1, Op, 0)), ELDGrowthReason::None);
+    }
+    TestTrue(TEXT("Clearing ground states is host-only; dying and reviving are owner-only"),
+        LDDevTest::IsMatchWide(ELDDevTestOp::ClearGroundStates) && !LDDevTest::IsMatchWide(ELDDevTestOp::KillSelf)
+        && !LDDevTest::IsMatchWide(ELDDevTestOp::Revive));
     GrowthTestReason(*this, TEXT("A zero grant is refused"),
         LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::GrantExperience, 0)), ELDGrowthReason::NumericDomain);
     GrowthTestReason(*this, TEXT("A negative grant is refused"),
@@ -2488,7 +2538,7 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
     }
     bGood &= TestTrue(FString::Printf(TEXT("Each card's draw weight is its vocabulary weight alone (%d of %d wrong, %d sharing)"),
         Wrong, Checked, SharedCards), Vocab != 0 && VocabBp > 10000 && SharedCards > 0 && Checked > SharedCards && Wrong == 0);
-    // A build whose only skill is the targeted delivery never draws a build card that delivery cannot carry (a bag).
+    // A build whose only skill is the targeted delivery never draws a build card that delivery cannot carry (a fan).
     {
         // Q's default is the single-target delivery.
         FLDGrowthBuild SingleTarget = LDProgression::StartBuild(Content);
@@ -2497,7 +2547,7 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
         {
             TArray<FName> Filtered;
             LDProgression::DrawCardOffer(Content, SingleTarget, 3, Seed, Filtered);
-            bDrewAreaCard |= Filtered.Contains(FName(TEXT("build_wall")));
+            bDrewAreaCard |= Filtered.Contains(FName(TEXT("build_fan_shot")));
         }
         bGood &= TestFalse(TEXT("Build cards no learned skill can carry are zero-weighted out of level-up offers"), bDrewAreaCard);
     }
@@ -2821,16 +2871,20 @@ bool FLDDevBreakoutPresetsTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
     const FLDDemoContentDefinitions& Content = Catalog->Get();
-    // The card library's fully available builds (issue #402 §5), each a valid max-level build that Combat projects with every
-    // card installed, and each an AI goal.
+    // The card library's fully available builds (issue #402 §5), each an AI goal, then the DEV build styles, none an AI goal;
+    // each a valid max-level build that Combat projects with every card installed.
     const TArray<FLDBreakoutPreset>& All = LDBreakoutPresets::All();
     static const TCHAR* const Expected[] = {TEXT("breakout_blood_bull"), TEXT("breakout_foreman"), TEXT("breakout_boxer"),
         TEXT("breakout_brain_engine"), TEXT("breakout_reactor"), TEXT("breakout_trapper"), TEXT("breakout_skirmisher"),
-        TEXT("breakout_counter"), TEXT("breakout_bowler")};
-    bool bGood = TestEqual(TEXT("Nine samples"), All.Num(), int32(UE_ARRAY_COUNT(Expected)))
-        && TestTrue(TEXT("The samples in library order are AI goals"), All.Num() == int32(UE_ARRAY_COUNT(Expected))
-            && Algo::AllOf(TArray<int32>{0, 1, 2, 3, 4, 5, 6, 7, 8}, [&All](int32 Index) { return FString(All[Index].Id) == Expected[Index]; })
-            && Algo::AllOf(All, [](const FLDBreakoutPreset& Preset) { return Preset.bAIGoal; }));
+        TEXT("breakout_counter"), TEXT("breakout_bowler"), TEXT("breakout_wall_kicker"), TEXT("breakout_tape_layer"),
+        TEXT("breakout_lock_maker"), TEXT("breakout_charger"), TEXT("breakout_wrecker")};
+    constexpr int32 Goals = 9;
+    bool bGood = TestEqual(TEXT("Nine samples and five build styles"), All.Num(), int32(UE_ARRAY_COUNT(Expected)));
+    for (int32 Index = 0; bGood && Index < All.Num(); ++Index)
+    {
+        bGood &= TestTrue(FString::Printf(TEXT("%s in order, an AI goal only among the samples"), Expected[Index]),
+            FString(All[Index].Id) == Expected[Index] && All[Index].bAIGoal == (Index < Goals));
+    }
     TSet<FString> Ids;
     for (const FLDBreakoutPreset& Preset : All)
     {

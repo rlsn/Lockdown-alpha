@@ -28,6 +28,8 @@
 #include "UI/LDHUD.h"
 #include "UI/LDMinimap.h"
 #include "Vision/LDWorldViewRelay.h"
+#include "Combat/LDCombatBagBlocker.h"
+#include "EngineUtils.h"
 
 namespace LDNavigationDetail
 {
@@ -70,6 +72,7 @@ namespace LDNavigationDetail
         {
         case ELDSpatialOrderKind::AttackUnit: return TEXT("攻击请求已发送");
         case ELDSpatialOrderKind::AttackProp: return TEXT("攻击场景道具");
+        case ELDSpatialOrderKind::KickBag: return TEXT("踢书包");
         case ELDSpatialOrderKind::AttackMove: return TEXT("攻击移动已发送");
         case ELDSpatialOrderKind::CastUnit:
         case ELDSpatialOrderKind::CastPoint: return TEXT("施法请求已发送");
@@ -86,6 +89,7 @@ namespace LDNavigationDetail
         {
         case ELDSpatialOrderKind::AttackUnit: return TEXT("追击目标");
         case ELDSpatialOrderKind::AttackProp: return TEXT("攻击场景道具");
+        case ELDSpatialOrderKind::KickBag: return TEXT("踢书包");
         case ELDSpatialOrderKind::AttackMove: return TEXT("攻击移动中");
         default: return TEXT("移动中");
         }
@@ -848,6 +852,7 @@ void ULDNavigationComponent::TickComponent(float Delta, ELevelTick TickType, FAc
     if (!bFollowing || !Body || PC->HasAuthority()) { return; }
     if (Body->GetCharacterMovement()->HasRootMotionSources()) { LastProgress=Now; return; }
     if (LDPathSteering::AtGoal(*Body,Destination,AcceptanceRadius)) { bFollowing=false; LDPathSteering::HaltLocomotion(Body); return; }
+    LDPathSteering::RouteAroundCreations(Points,PointIndex,*Body);
     FVector Input=LDPathSteering::Steering(Points,PointIndex,*Body);
     const ALDGameState* Public=GetWorld()->GetGameState<ALDGameState>();
     const ALDWorldViewRelay* Relay=PC->LocalView();
@@ -898,6 +903,18 @@ void ULDNavigationComponent::ClickMove(bool bQueue)
     FGuid Observed;
     uint32 ObservationEpoch=0;
     if (PC->ObservedUnderPointer(Observed,ObservationEpoch)) { AttackUnit(Observed,ObservationEpoch,bQueue); return; }
+    FVector BagPoint;
+    if (OwnBagUnderPointer(BagPoint))
+    {
+        FLDSpatialOrderRequest Request;
+        Request.Kind = ELDSpatialOrderKind::KickBag;
+        Request.GroundCm = BagPoint;
+        Request.bQueue = bQueue;
+        bHeldMove = false;
+        ClearHeldCast();
+        SendOrder(Request, LDNavigationDetail::PendingText(Request.Kind));
+        return;
+    }
     if (const ALDBreakableProp* Prop = BreakableUnderPointer())
     {
         FLDSpatialOrderRequest Request;
@@ -968,6 +985,41 @@ bool ULDNavigationComponent::GroundUnderPointer(FHitResult& Out) const
     const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     return PC && Registry && PointerPosition(At) && PC->DeprojectScreenPositionToWorld(At.X, At.Y, Origin, Direction)
         && Registry->TraceGround(Origin, Origin + Direction * 100000., Out);
+}
+
+bool ULDNavigationComponent::OwnBagUnderPointer(FVector& OutPoint) const
+{
+    const auto* PC = Controller();
+    FVector2D Cursor;
+    FVector Start, Direction;
+    if (!PC || !GetWorld() || !PointerPosition(Cursor) || !PC->DeprojectScreenPositionToWorld(Cursor.X, Cursor.Y, Start, Direction))
+    { return false; }
+    // A seen own wall is picked where the pointer's ray crosses its middle height inside its plan (with a little slack), the
+    // nearest one along the ray first; its proxy need not collide (the authority's own view leaves that to its blockers). A wall
+    // follows the ground in segments (LDCreationGround::LineFeet, as its blocker does), so each segment is tried at its own
+    // middle height and only inside its own slice of the wall.
+    double Best = TNumericLimits<double>::Max();
+    for (TActorIterator<ALDObservedProjectileProxy> It(GetWorld()); It; ++It)
+    {
+        FLDCreationFootprint Print;
+        if (!It->IsOwnBag() || !It->ReadFootprint(Print) || FMath::IsNearlyZero(Direction.Z)) { continue; }
+        const int32 Count = Print.HalfLengthCm > Print.HalfWidthCm ? LDCreationGround::SegmentsFor(Print.HalfLengthCm) : 1;
+        TArray<FVector> Feet;
+        if (Count > 1) { LDCreationGround::LineFeet(*GetWorld(), Print.Centre, Print.Along, Print.HalfLengthCm, Count, Feet); }
+        else { Feet = {Print.Centre}; }
+        const double Part = Print.HalfLengthCm * 2. / Count;
+        for (int32 Index = 0; Index < Feet.Num(); ++Index)
+        {
+            const double Distance = (Feet[Index].Z + ALDCombatBagBlocker::HeightCm * .5 - Start.Z) / Direction.Z;
+            const FVector At = Start + Direction * Distance;
+            const double AlongAt = FVector2D::DotProduct(FVector2D(At.X - Print.Centre.X, At.Y - Print.Centre.Y), Print.Along);
+            if (Distance <= 0. || Distance >= Best || (Count > 1 && FMath::Abs(AlongAt - (-Print.HalfLengthCm + Part * (Index + .5))) > Part * .5 + 25.)
+                || !Print.Holds(FVector(At.X, At.Y, Feet[Index].Z), 25.)) { continue; }
+            Best = Distance;
+            OutPoint = FVector(At.X, At.Y, Feet[Index].Z);
+        }
+    }
+    return Best < TNumericLimits<double>::Max();
 }
 
 ALDBreakableProp* ULDNavigationComponent::BreakableUnderPointer() const

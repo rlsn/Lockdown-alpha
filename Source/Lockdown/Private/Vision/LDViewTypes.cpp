@@ -528,10 +528,12 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
 {
     if (!Projectile.Handle.IsValid()) { return FailObservation(Error, TEXT("An observed projectile requires an opaque handle.")); }
     if (!IsFiniteObservedPoint(Projectile.PositionCm)) { return FailObservation(Error, TEXT("An observed projectile position is outside the finite world range.")); }
+    // A road, line warning, wall or tape lies along its length; a wall's blast (CreationBurst) along its line.
     if (!FMath::IsFinite(Projectile.LengthCm) || Projectile.LengthCm<0
         || (Projectile.Look!=ELDObservedProjectileLook::Road && Projectile.Look!=ELDObservedProjectileLook::LineWarning
-            && Projectile.Look!=ELDObservedProjectileLook::Wind && Projectile.Look!=ELDObservedProjectileLook::BagWall
+            && Projectile.Look!=ELDObservedProjectileLook::BagWall
             && Projectile.Look!=ELDObservedProjectileLook::CordonTape
+            && Projectile.Look!=ELDObservedProjectileLook::CreationBurst
             && Projectile.LengthCm!=0)
         || !FMath::IsFinite(Projectile.RadiusCm) || !FMath::IsFinite(Projectile.InnerRadiusCm)
         || !FMath::IsFinite(Projectile.AngleDegrees) || Projectile.RadiusCm < 0 || Projectile.RadiusCm > MaxObservedCoordinateCm
@@ -557,7 +559,6 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
         {return FailObservation(Error,TEXT("A bag needs its body radius, without a landing warning."));}
         break;
     case ELDObservedProjectileLook::Road:
-    case ELDObservedProjectileLook::Wind:
     case ELDObservedProjectileLook::BagWall:
     case ELDObservedProjectileLook::CordonTape:
         if(Projectile.LengthCm<=0 || Projectile.RadiusCm<=0 || Projectile.InnerRadiusCm!=0

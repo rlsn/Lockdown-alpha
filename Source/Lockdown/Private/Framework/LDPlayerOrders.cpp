@@ -137,6 +137,8 @@ bool ALDPlayerController::CancelPreviewedQuickCastHolds()
         }
         const ELDCombatEntry Entry=SlotEntries[Index];
         QuickCastHolds[Index]={};
+        LineAnchors[Index].Reset();
+        LineUnits[Index].Reset();
         UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT armed-cancelled entry=%u"),uint32(Entry));
         ArmedCancelEntry=Entry;
         ++ArmedCancelSerial;
@@ -212,6 +214,12 @@ void ALDPlayerController::ExecuteQuickCastAim(ELDCombatEntry Entry)
     ArmedEntry=Entry;
     if (Mode==ELDDemoTargetMode::Unit)
     {
+        // A locked wall or tape whose press pinned a body keeps that body and its drag (ConfirmArmedCombat); others snap.
+        if (const int32 Slot=QuickCastSlotIndex(Entry); Slot!=INDEX_NONE && LineUnits[Slot].IsSet())
+        {
+            ConfirmArmedCombat();
+            return;
+        }
         FLDCombatTarget Aim;
         if (ObservedNearPointer(LDModelPicking::QuickCastSnapPx,Aim.Observed,Aim.ObservationEpoch))
         {
@@ -265,6 +273,8 @@ bool ALDPlayerController::ClearArmedAim()
     const bool bWasArmed=bAttackMoveArmed || ArmedEntry!=ELDCombatEntry::None || HasAnyQuickCastHold();
     bAttackMoveArmed=false;
     ArmedEntry=ELDCombatEntry::None;
+    for (TOptional<FVector>& Anchor : LineAnchors) { Anchor.Reset(); }
+    for (TOptional<FLineUnit>& Unit : LineUnits) { Unit.Reset(); }
     ClearAllQuickCastHolds();
     return bWasArmed;
 }
@@ -316,7 +326,24 @@ bool ALDPlayerController::ConfirmArmedCombat()
     {
         FGuid Handle;
         uint32 Epoch=0;
-        if (ObservedUnderPointer(Handle,Epoch))
+        // A dragged locked wall or tape keeps the body its press pinned; the drag from there to the pointer is its line.
+        FVector Anchor=FVector::ZeroVector;
+        const int32 Slot=QuickCastSlotIndex(ArmedEntry);
+        if (Slot!=INDEX_NONE && LineUnits[Slot].IsSet() && ReadLineAnchor(Anchor))
+        {
+            Aim.Kind=ELDCombatTargetKind::Unit;
+            Aim.Observed=LineUnits[Slot]->Handle;
+            Aim.ObservationEpoch=LineUnits[Slot]->Epoch;
+            const auto* Body=Cast<ALDCharacter>(GetPawn());
+            FVector Pointer=FVector::ZeroVector;
+            if (Body && Navigation && Navigation->AimPoint(Body->GetActorLocation().Z-Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight(),Pointer))
+            {
+                const FVector Drag(Pointer.X-Anchor.X,Pointer.Y-Anchor.Y,0.);
+                if (Drag.Size2D()>=LineDragDeadzoneCm) { Aim.Direction=Drag.GetSafeNormal2D(); }
+            }
+            ClearLineAnchor(ArmedEntry);
+        }
+        else if (ObservedUnderPointer(Handle,Epoch))
         {
             Aim.Kind=ELDCombatTargetKind::Unit;
             Aim.Observed=Handle;
@@ -355,8 +382,19 @@ bool ALDPlayerController::ConfirmArmedCombat()
         // the ground under the pointer.
         const auto* Body=Cast<ALDCharacter>(GetPawn());
         FVector AimWorldPoint=FVector::ZeroVector;
-        if (Body && Navigation && Navigation->AimPoint(
-            Body->GetActorLocation().Z-Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight(),AimWorldPoint))
+        const bool bAimed=Body && Navigation && Navigation->AimPoint(
+            Body->GetActorLocation().Z-Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight(),AimWorldPoint);
+        // A dragged release lands where its press pinned it; the drag from there to the pointer is the line it lays along.
+        FVector Anchor=FVector::ZeroVector;
+        if (ReadLineAnchor(Anchor))
+        {
+            Aim.Kind=ELDCombatTargetKind::Point;
+            Aim.Point=Anchor;
+            const FVector Drag(AimWorldPoint.X-Anchor.X,AimWorldPoint.Y-Anchor.Y,0.);
+            if (bAimed && Drag.Size2D()>=LineDragDeadzoneCm) { Aim.Direction=Drag.GetSafeNormal2D(); }
+            ClearLineAnchor(ArmedEntry);
+        }
+        else if (bAimed)
         {
             Aim.Kind=ELDCombatTargetKind::Point;
             Aim.Point=AimWorldPoint;
@@ -557,6 +595,59 @@ bool ALDPlayerController::LoadRuntimeContent()
     return RuntimeContent.IsValid();
 }
 
+double ALDPlayerController::LineAimLengthCm(ELDCombatEntry Entry) const
+{
+    double Wall=0., Tape=0.;
+    const ELDDemoTargetMode Mode=ReadLineLengths(Entry,Wall,Tape);
+    if (Mode!=ELDDemoTargetMode::GroundPoint && Mode!=ELDDemoTargetMode::Unit) { return 0.; }
+    return FMath::Max(Wall,Tape);
+}
+
+ELDDemoTargetMode ALDPlayerController::ReadLineLengths(ELDCombatEntry Entry, double& OutWallCm, double& OutTapeCm) const
+{
+    OutWallCm=OutTapeCm=0.;
+    const bool bCurrentView=CombatView.Generation==OwnerState.Match && CombatView.Life==OwnerState.Life;
+    const FLDCombatEntryView* View=bCurrentView?LDPlayerOrdersDetail::FindEntry(CombatView,Entry):nullptr;
+    if (!View || View->DefinitionId.IsNone()) { return ELDDemoTargetMode::Self; }
+    OutWallCm=double(View->WallLengthCm);
+    OutTapeCm=double(View->TapeLengthCm);
+    return ELDDemoTargetMode(View->TargetMode);
+}
+
+bool ALDPlayerController::ReadLineAnchor(FVector& OutAnchor) const
+{
+    const int32 Slot=QuickCastSlotIndex(ArmedEntry);
+    if (Slot==INDEX_NONE || !LineAnchors[Slot].IsSet()) { return false; }
+    OutAnchor=LineAnchors[Slot].GetValue();
+    return true;
+}
+
+void ALDPlayerController::ClearLineAnchor(ELDCombatEntry Entry)
+{
+    if (const int32 Slot=QuickCastSlotIndex(Entry); Slot!=INDEX_NONE) { LineAnchors[Slot].Reset(); LineUnits[Slot].Reset(); }
+}
+
+bool ALDPlayerController::PinLineAnchor(ELDCombatEntry Entry)
+{
+    ClearLineAnchor(Entry);
+    const int32 Slot=QuickCastSlotIndex(Entry);
+    const auto* Body=Cast<ALDCharacter>(GetPawn());
+    FVector Point=FVector::ZeroVector;
+    if (Slot==INDEX_NONE || !Body || !Navigation || LineAimLengthCm(Entry)<=0.
+        || !Navigation->AimPoint(Body->GetActorLocation().Z-Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight(),Point))
+    { return false; }
+    // A locked wall or tape pins the body under the press (none: the press confirms as an ordinary lock).
+    double Wall=0., Tape=0.;
+    if (ReadLineLengths(Entry,Wall,Tape)==ELDDemoTargetMode::Unit)
+    {
+        FLineUnit Unit;
+        if (!ObservedUnderPointer(Unit.Handle,Unit.Epoch)) { return false; }
+        LineUnits[Slot]=Unit;
+    }
+    LineAnchors[Slot]=Point;
+    return true;
+}
+
 void ALDPlayerController::PressSkill(ELDCombatEntry Entry)
 {
     if (!IsLocalController() || !LDCombatPreInput::IsDirectEntry(Entry) || !CanWorldCommand()) { return; }
@@ -577,6 +668,8 @@ void ALDPlayerController::PressSkill(ELDCombatEntry Entry)
         ArmedEntry=Entry;
         QuickCastHolds[HoldSlot].bHolding=true;
         QuickCastHolds[HoldSlot].PressSec=QuickCastClockSeconds();
+        // A dragged ground skill pins its line where the key went down; the pointer's drag sets the line until release.
+        PinLineAnchor(Entry);
         return;
     }
     ActivateCombatEntry(Entry);

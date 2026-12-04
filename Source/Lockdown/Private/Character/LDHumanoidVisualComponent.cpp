@@ -53,6 +53,71 @@ namespace LDHumanoidVisualDetail
     {
         {TEXT("Burst"), Sphere, {.1,.1,.1}},
     };
+    bool SampleBloodVertex(USkeletalMeshComponent& Mesh, FVector& OutLocation)
+    {
+        const USkeletalMesh* Asset = Mesh.GetSkeletalMeshAsset();
+        const FSkeletalMeshRenderData* RenderData = Mesh.GetSkeletalMeshRenderData();
+        const int32 LODIndex = Mesh.GetPredictedLODLevel();
+        if (!Asset || !RenderData || !RenderData->LODRenderData.IsValidIndex(LODIndex)) { return false; }
+
+        const FSkeletalMeshLODRenderData& LOD = RenderData->LODRenderData[LODIndex];
+        FSkinWeightVertexBuffer* Weights = Mesh.GetSkinWeightBuffer(LODIndex);
+        const int32 VertexCount = LOD.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
+        if (VertexCount == 0 || !LOD.StaticVertexBuffers.PositionVertexBuffer.GetAllowCPUAccess()
+            || !Weights || !Weights->GetNeedsCPUAccess() || Weights->GetNumVertices() != uint32(VertexCount)) { return false; }
+
+        const FReferenceSkeleton& Skeleton = Asset->GetRefSkeleton();
+        const int32 Head = Skeleton.FindBoneIndex(TEXT("head"));
+        TBitArray<> BodyBones(false, Skeleton.GetNum());
+        for (int32 Bone = 0; Bone < Skeleton.GetNum(); ++Bone)
+        {
+            const FString Name = Skeleton.GetBoneName(Bone).ToString();
+            BodyBones[Bone] = Bone == Head || (Head != INDEX_NONE && Skeleton.BoneIsChildOf(Bone, Head))
+                || Name == TEXT("pelvis") || Name.StartsWith(TEXT("spine")) || Name.StartsWith(TEXT("neck"))
+                || Name.StartsWith(TEXT("clavicle_"));
+        }
+        const auto IsBodyVertex = [&](int32 Vertex)
+        {
+            int32 SectionIndex, SectionVertex;
+            LOD.GetSectionFromVertexIndex(Vertex, SectionIndex, SectionVertex);
+            if (!LOD.RenderSections.IsValidIndex(SectionIndex)) { return false; }
+            const FSkelMeshRenderSection& Section = LOD.RenderSections[SectionIndex];
+            if (Section.bDisabled || !Mesh.IsMaterialSectionShown(Section.MaterialIndex, LODIndex)) { return false; }
+
+            uint32 BodyWeight = 0, TotalWeight = 0;
+            for (uint32 Influence = 0; Influence < Weights->GetMaxBoneInfluences(); ++Influence)
+            {
+                const uint16 Weight = Weights->GetBoneWeight(Vertex, Influence);
+                TotalWeight += Weight;
+                const int32 LocalBone = Weights->GetBoneIndex(Vertex, Influence);
+                if (Weight && Section.BoneMap.IsValidIndex(LocalBone) && BodyBones[Section.BoneMap[LocalBone]])
+                { BodyWeight += Weight; }
+            }
+            return 2 * BodyWeight > TotalWeight;
+        };
+
+        // Rejection sampling gives each eligible render vertex the same chance. Fall back to a reservoir
+        // for meshes with few torso or head vertices, and skin just the chosen vertex in the current pose.
+        int32 Selected = INDEX_NONE;
+        for (int32 Attempt = 0; Attempt < 32 && Selected == INDEX_NONE; ++Attempt)
+        {
+            const int32 Vertex = FMath::RandHelper(VertexCount);
+            if (IsBodyVertex(Vertex)) { Selected = Vertex; }
+        }
+        if (Selected == INDEX_NONE)
+        {
+            int32 Eligible = 0;
+            for (int32 Vertex = 0; Vertex < VertexCount; ++Vertex)
+            {
+                if (IsBodyVertex(Vertex) && FMath::RandHelper(++Eligible) == 0) { Selected = Vertex; }
+            }
+        }
+        if (Selected == INDEX_NONE) { return false; }
+        const FVector3f Position = USkinnedMeshComponent::GetSkinnedVertexPosition(&Mesh, Selected, LOD, *Weights);
+        OutLocation = Mesh.GetComponentTransform().TransformPosition(FVector(Position));
+        return !OutLocation.ContainsNaN();
+    }
+
     const FLinearColor BurstColour(1.f,.95f,.7f);
     // A worn state that ends is cut at once and kept for its next onset (ShowLoop re-activates it), not destroyed.
     void Rest(UNiagaraComponent* Effect) { if (IsValid(Effect) && Effect->IsActive()) { Effect->DeactivateImmediate(); } }
@@ -234,42 +299,32 @@ void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
         TelegraphOnset = ActionOnset;
         // A new windup ends the releases of the cast before it (repeated casts never stack their bursts).
         Impacts->EndReleases(*this);
-        // Anticipation of what is coming, from the windup's start to its release (a swing's arc on the floor, the hose's
-        // band, the zap's charge at the hand); a windup first seen after its release shows none.
-        if (Age < ActionImpactSeconds)
+        // A skill windup first seen after release shows no telegraph.
+        if (bSkill && Mesh && Age < ActionImpactSeconds)
         {
             const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Telegraph, bOwnBody, bOwnBody);
-            if (bAttack)
+            // Each layer supplies its own geometry and ink. Danger information is independent of tuning.
+            const FVector Floor = Impacts->FloorUnder(Feet);
+            const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
+            const FVector Hand = Mesh->GetSocketLocation(Art->HandBone);
+            const float Reach = float(ShownCast.ReachCm);
+            for (const LDSliceVfx::FCastLayer& Layer : LDSliceVfx::CastLayers(ShownCast, LDSliceVfx::ECastPhase::Telegraph, bOwnBody))
             {
-                Impacts->SwingTell(*this, Step, Feet, Facing, ActionImpactSeconds, Look, Age);
-                bTelegraphShown = true;
-            }
-            else if (Mesh)
-            {
-                // A cast's windup: the layers its public look composes (LDSliceVfx::CastLayers), at its composed geometry
-                // (danger information: never scaled by tuning) in the ink each layer names.
-                const FVector Floor = Impacts->FloorUnder(Feet);
-                const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
-                const FVector Hand = Mesh->GetSocketLocation(Art->HandBone);
-                const float Reach = float(ShownCast.ReachCm);
-                for (const LDSliceVfx::FCastLayer& Layer : LDSliceVfx::CastLayers(ShownCast, LDSliceVfx::ECastPhase::Telegraph, bOwnBody))
-                {
-                    if (Layer.bAlong && Ahead.IsNearlyZero()) { continue; }
-                    const FVector Start = Layer.Anchor == LDSliceVfx::ECastAnchor::Hand ? Hand : Floor;
-                    const FVector End = Layer.bAlong ? Floor + Ahead * Reach : Layer.bAim ? Floor + Ahead * 40.f : Start;
-                    LDSliceVfx::FLook Lit = Look;
-                    Lit.Glow *= Layer.Glow;
-                    bTelegraphShown |= Impacts->Play(Layer.System, *this, Start, End, LDSliceVfx::CastInkOf(Layer.Ink, ShownCast, Look),
-                        Layer.bSized ? Layer.Width * Look.Size : Layer.Width, ActionImpactSeconds, Lit, Age, true,
-                        LDImpactFx::EBudget::Telegraph, Layer.bDecor) != nullptr;
-                }
+                if (Layer.bAlong && Ahead.IsNearlyZero()) { continue; }
+                const FVector Start = Layer.Anchor == LDSliceVfx::ECastAnchor::Hand ? Hand : Floor;
+                const FVector End = Layer.bAlong ? Floor + Ahead * Reach : Layer.bAim ? Floor + Ahead * 40.f : Start;
+                LDSliceVfx::FLook Lit = Look;
+                Lit.Glow *= Layer.Glow;
+                bTelegraphShown |= Impacts->Play(Layer.System, *this, Start, End, LDSliceVfx::CastInkOf(Layer.Ink, ShownCast, Look),
+                    Layer.bSized ? Layer.Width * Look.Size : Layer.Width, ActionImpactSeconds, Lit, Age, true,
+                    LDImpactFx::EBudget::Telegraph, Layer.bDecor) != nullptr;
             }
         }
     }
     // C-09 commit tell (minimal, until the visual team's own): a committing windup adds a wide hot ring at the feet over its
     // usual telegraph, from when the tell is first seen to its release (a heavy cast's ring is one of its own layers).
     const bool bHeavyCast = bSkill && LDCastLook::TierOf(ShownCast) == LDCastLook::ETier::Heavy;
-    if (bCommitTell && !bHeavyCast && CommitTellOnset != ActionOnset && Age < ActionImpactSeconds)
+    if (bSkill && bCommitTell && !bHeavyCast && CommitTellOnset != ActionOnset && Age < ActionImpactSeconds)
     {
         CommitTellOnset = ActionOnset;
         const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Telegraph, bOwnBody, bOwnBody);
@@ -277,7 +332,7 @@ void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
         bTelegraphShown |= Impacts->Play(LDSliceVfx::ESystem::CastBrace, *this, Floor, Floor, FLinearColor(1.f, .38f, .04f), 150.f,
             ActionImpactSeconds, Look, Age, true) != nullptr;
     }
-    // Release of a basic swing at its authoritative impact time: the slash at the chest (skills release in UpdateRelease).
+    // Record the basic strike so the victim's impact can still resolve its direction and combo stage.
     if (bAttack && SwingReleasedOnset != ActionOnset && Age >= ActionImpactSeconds)
     {
         SwingReleasedOnset = ActionOnset;
@@ -286,8 +341,6 @@ void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
         if (Late < .2f)
         {
             const FVector Centre = Space.TransformPosition(FVector(0, 0, .55f * HeightCm - HalfHeight));
-            // An empowered basic (the own body knows it) swings as wide as the finisher, whatever its combo step.
-            Impacts->Swing(*this, GuardOn[2] ? uint8(3) : Step, Centre, Facing, Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Swing, bOwnBody, bOwnBody), Late);
             Impacts->NoteStrike(*this, Step >= 3 ? LDSliceVfx::EStrike::Finisher : LDSliceVfx::EStrike::Basic, Centre, Facing, bOwnBody);
         }
     }
@@ -989,14 +1042,23 @@ bool ULDHumanoidVisualComponent::ShowSliceImpact(const FPendingImpact& Impact, c
     const float Age = float(Clock - Impact.Onset);
     // The visible strike this hit belongs to gives its tier, direction and owner; with none in sight the hit shows the
     // tier its look implies, struck from the front.
-    const ULDImpactFxSubsystem::FStrikeMatch Match = Impacts->MatchHit(*this, Chest, Impact.Look, Age);
+    const bool bBasicWound = (Impact.Flags & LDObservation::BasicWound) != 0;
+    const ULDImpactFxSubsystem::FStrikeMatch Match = Impacts->MatchHit(*this, Chest, Impact.Look, Age, bBasicWound);
     HitCast = Match.Cast;
     const LDSliceVfx::EStrike Strike = Match.Strike != LDSliceVfx::EStrike::None ? Match.Strike
+        : bBasicWound ? LDSliceVfx::EStrike::Basic
         : Impact.Look == ELDObservedHitLook::Water ? LDSliceVfx::EStrike::Hose
         : Impact.Look == ELDObservedHitLook::Electric ? LDSliceVfx::EStrike::Zap : LDSliceVfx::EStrike::Basic;
     const FVector Dir = !Match.Dir.IsNearlyZero() ? Match.Dir : (GetOwner() ? -GetOwner()->GetActorForwardVector() : FVector::ForwardVector);
     if (Match.bOwn) { OwnStrikeAt = Clock; }
     const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, Match.bOwn, bOwnBody || Match.bOwn);
+    FVector BloodAt;
+    const LDHitFeel::FTuning Feel = LDHitFeel::Read();
+    const bool bShowBlood = bBasicWound && Age < .3f
+        && Feel.ImpactScale > 0.f && Feel.ImpactSeconds > 0.f && Mesh
+        && LDHumanoidVisualDetail::SampleBloodVertex(*Mesh, BloodAt);
+    if (bShowBlood) { Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::BasicWound, BloodAt); }
+
     // A fire hit (a fire skill, a burn tick, a fire floor) is the Niagara FireHit whatever struck it.
     if (Impact.Look == ELDObservedHitLook::Fire)
     {
@@ -1025,7 +1087,7 @@ bool ULDHumanoidVisualComponent::ShowSliceImpact(const FPendingImpact& Impact, c
     if (Visual == LDSliceVfx::EStrike::Basic || Visual == LDSliceVfx::EStrike::Finisher)
     {
         const bool bFinisher = Visual == LDSliceVfx::EStrike::Finisher;
-        Impacts->Hit(*this, Chest - Dir * 100.f, Chest, bFinisher, Look, Age);
+        if (!bShowBlood) { Impacts->Hit(*this, Chest - Dir * 100.f, Chest, bFinisher, Look, Age); }
         if (Look.bFocus && Mesh && Age < .1f && Look.EffectScale > 0.f)
         {
             LDHitVfx::FGhosts Rim;
@@ -1240,13 +1302,13 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     UpdateDash(Velocity, bFalling, EffectScale);
     UpdateSound();
 
-    // The release spark follows the striking or casting hand.
+    // The release spark follows the casting hand.
     const FTransform& Space = Pivot->GetComponentTransform();
-    const FVector Hand = Space.InverseTransformPosition(Mesh->GetSocketLocation(Art->HandBone));
-    const bool bBurst = Shown.Burst > .02f;
+    const bool bBurst = ShownAction() == LDBodyMotion::EAction::Cast && Shown.Burst > .02f;
     Parts[Burst]->SetHiddenInGame(!bBurst);
     if (bBurst)
     {
+        const FVector Hand = Space.InverseTransformPosition(Mesh->GetSocketLocation(Art->HandBone));
         Parts[Burst]->SetRelativeLocation(Hand + FVector(8.f + 22.f * Confirm, 0, 0));
         Parts[Burst]->SetRelativeScale3D(FVector(.16f * Shown.Burst));
     }

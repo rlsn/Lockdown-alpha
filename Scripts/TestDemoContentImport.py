@@ -995,11 +995,12 @@ class DemoContentImport(unittest.TestCase):
         self.edit(build([damage, {"op": "stat_scale", "stat": "AP", "term": "momentum", "ratio": r(0.01)}]))
         self.assertEqual([effect["opcode"] for effect in demo.compile_content(self.root).catalog.definition("build_blaze")["effects"]],
                          [1, 291])
-        self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), {"DirectionProjectile"})
+        # Rule A: the delivery_amp naming one delivery is inert elsewhere, and the card's other atoms act on every delivery.
+        self.assertEqual(demo.build_card_deliveries(catalog.definition("build_blaze")), set(demo.CRAFT_MODES))
         # Flight shape rides a flight (return and wall bounces also carry a knocked body); resistance and reflection ride any face.
         (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
         self.edit(build([damage, {"op": "flight", "speed_ratio": r(0.35), "radius_ratio": r(2.2)}, {"op": "projectile_return"},
-                         {"op": "wall_bounce", "count": 2}, {"op": "displace_resist", "ratio": r(0.4), "duration": sec(3)},
+                         {"op": "wall_bounce", "count": 2}, {"op": "displace_resist", "duration": sec(3)},
                          {"op": "reflect_stance", "duration": sec(0.8)}]))
         catalog = demo.compile_content(self.root).catalog
         self.assertEqual([effect["opcode"] for effect in catalog.definition("build_blaze")["effects"]], [1, 293, 294, 295, 298, 296])

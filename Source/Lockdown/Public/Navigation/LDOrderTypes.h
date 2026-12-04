@@ -22,9 +22,9 @@ struct FLDMoveIdentity
 // The one current spatial order of a body. Attack kinds and the cast kinds are aggressive intents. CastUnit approaches a
 // visible unit until a unit-target Q/W is in reach, CastPoint walks toward GroundCm until a ground-point or projectile
 // Q/W reaches it; both then cast (2026-11-06 decisions) and carry that Direct request beside the order
-// (ULDNavigationComponent::SubmitCast).
+// (ULDNavigationComponent::SubmitCast). KickBag walks into basic reach of its own bag nearest GroundCm and kicks it.
 UENUM()
-enum class ELDSpatialOrderKind : uint8 { MoveGround, AttackUnit, AttackMove, CastUnit, CastPoint, AttackProp };
+enum class ELDSpatialOrderKind : uint8 { MoveGround, AttackUnit, AttackMove, CastUnit, CastPoint, AttackProp, KickBag };
 
 // Exactly one target arm is meaningful for each kind; the others must stay at their defaults.
 USTRUCT()
@@ -53,6 +53,7 @@ struct FLDSpatialOrderRequest
         case ELDSpatialOrderKind::CastPoint:
             return !Observed.IsValid() && !ObservationEpoch;
         case ELDSpatialOrderKind::AttackProp:
+        case ELDSpatialOrderKind::KickBag:
             return SurfaceHint.IsNone() && !Observed.IsValid() && !ObservationEpoch;
         case ELDSpatialOrderKind::AttackUnit:
         case ELDSpatialOrderKind::CastUnit:

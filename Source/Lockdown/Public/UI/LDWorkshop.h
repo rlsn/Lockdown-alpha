@@ -417,6 +417,8 @@ private:
         FString Delta,Extra;
         TArray<FString> Formula;
         FString Stack;
+        // Rule A: the parts of the card that do nothing on this skill (LDHUD::FCardFormula::Inert), one dim line.
+        FString Inert;
         // What the pointer does with this part (click, drag, right click): one dim line at the foot of the hover card.
         FString Hint;
     };

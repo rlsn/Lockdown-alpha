@@ -12,7 +12,7 @@
 namespace LDObservation
 {
     // 19: N4 bags and the wall between two bags are public obstacles (Bag, BagWall looks).
-    // 18: a frame carries the public ground states in sight (16 bytes each on the wire); the Wind look shows a fan's blow.
+    // 18: a frame carries the public ground states in sight (16 bytes each on the wire).
     // 17: a contender carries a quantized momentum bar and its overdrive charge; an Attack cue carries its combo step.
     // 16 adds the observer-local identity of a visible hit and owner hit receipts; the Hit reaction cue is retired.
     // 13 distinguishes visible return flights without carrying their caster or build.
@@ -45,11 +45,11 @@ namespace LDObservation
     // A visible reaction's name floats over its target while its cue is this young (spec §12).
     constexpr uint16 RecentReactionWindowMs = 1000;
     // Swapped: the hit traded the struck body's place with its caster's (a swap module). Threaded: the hit came from the body
-    // crossing a tape or a link line. 8 is the owner receipt's LDCombatCues::DealtLethal; 32 is a hole.
-    enum EHitFlags : uint8 { Critical = 1, ShieldAbsorbed = 2, ShieldBroken = 4, Threaded = 16, Parried = 64, Swapped = 128 };
-    constexpr uint8 HitFlagsMask = Critical | ShieldAbsorbed | ShieldBroken | Threaded | Parried | Swapped;
+    // crossing a tape or a link line. 8 is the owner receipt's LDCombatCues::DealtLethal.
+    enum EHitFlags : uint8 { Critical = 1, ShieldAbsorbed = 2, ShieldBroken = 4, Threaded = 16, BasicWound = 32, Parried = 64, Swapped = 128 };
+    constexpr uint8 HitFlagsMask = Critical | ShieldAbsorbed | ShieldBroken | Threaded | BasicWound | Parried | Swapped;
     // FLDObservedProjectileView::Cue, what just happened to an own creation (a bag, a trap, a tape, a zone): moved by a pull, a
-    // swap, a tether, a relocation or a fan (CueFromCm where it was); turned back by a reflect stance; stuck to a body; struck by
+    // swap, a tether or a relocation (CueFromCm where it was); turned back by a reflect stance; stuck to a body; struck by
     // a chain bounce (CueFromCm the bounce's previous point). Each shows for RecentHitWindowMs.
     enum ECreationCue : uint8 { CueMoved = 1, CueRebound = 2, CueAttached = 3, CueZapped = 4 };
     constexpr uint8 MaxCreationCue = CueZapped;
@@ -117,7 +117,8 @@ UENUM() enum class ELDObservedProjectileLook : uint8
 {
     Chalk = 1, Sock = 2, BookShadow = 3, FlyerArming = 4, FlyerArmed = 5, SpeechCone = 6,
     AreaPlain = 7, AreaMagic = 8, AreaFire = 9, AreaWater = 10, AreaElectric = 11,
-    ChalkReturn = 12, SockReturn = 13, Road = 14, ConeWarning = 15, LineWarning = 16, Wind = 17,
+    // 17 is retired.
+    ChalkReturn = 12, SockReturn = 13, Road = 14, ConeWarning = 15, LineWarning = 16,
     // N4: a school bag (RadiusCm = its body) and the wall between two bags (LengthCm, RadiusCm = half width).
     Bag = 18, BagWall = 19,
     // #345: piercing fist-wind wave, collectible slipper drop, elastic cordon tape and shield shard burst (23 is retired).

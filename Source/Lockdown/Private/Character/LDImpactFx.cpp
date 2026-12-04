@@ -39,7 +39,7 @@ namespace LDImpactFxDetail
     constexpr float MaxWaitSeconds = .5f;
     // Each runtime label owns all Niagara layers of one event and cooks their authored dependencies.
     const TCHAR* const BodyEventNames[] = {
-        TEXT("特效_角色升级"), TEXT("特效_净化"), TEXT("特效_过载"), TEXT("特效_破盾"), TEXT("特效_暴击")
+        TEXT("特效_角色升级"), TEXT("特效_净化"), TEXT("特效_过载"), TEXT("特效_破盾"), TEXT("特效_暴击"), TEXT("特效_普攻受击")
     };
     static_assert(UE_ARRAY_COUNT(BodyEventNames) == int32(LDSliceVfx::EBodyEvent::Count));
 
@@ -814,8 +814,7 @@ UNiagaraComponent* ULDImpactFxSubsystem::ShowEffect(USceneComponent& Owner, UNia
             if (IsValid(Existing)) { Existing->DestroyComponent(); }
             return nullptr;
         }
-        const bool bArea = Designed != LDSliceVfx::ESystem::FlightChalk && Designed != LDSliceVfx::ESystem::FlightSock && Designed != LDSliceVfx::ESystem::FlightFist
-            && Designed != LDSliceVfx::ESystem::WindZone;
+        const bool bArea = Designed != LDSliceVfx::ESystem::FlightChalk && Designed != LDSliceVfx::ESystem::FlightSock && Designed != LDSliceVfx::ESystem::FlightFist;
         const FVector At = bArea ? FloorUnder(Owner.GetComponentLocation()) : Owner.GetComponentLocation();
         return ShowLoop(Owner, Existing, Designed, At, At + Heading.Vector() * 100., Ink, FMath::Max(RadiusCm, 40.f), 2.2f * FMath::Clamp(Thin, .45f, 1.f), 1.e4f, true);
     }
@@ -1227,7 +1226,7 @@ void ULDImpactFxSubsystem::NoteStrike(const ULDHumanoidVisualComponent& Source, 
 }
 
 ULDImpactFxSubsystem::FStrikeMatch ULDImpactFxSubsystem::MatchHit(const ULDHumanoidVisualComponent& Victim, const FVector& Chest,
-    ELDObservedHitLook Look, float HitAgeSeconds)
+    ELDObservedHitLook Look, float HitAgeSeconds, bool bBasicWound)
 {
     using LDSliceVfx::EStrike;
     FStrikeMatch Out;
@@ -1239,11 +1238,13 @@ ULDImpactFxSubsystem::FStrikeMatch ULDImpactFxSubsystem::MatchHit(const ULDHuman
     {
         const FStrike& Strike = Strikes[Index];
         if (Strike.Source.Get() == &Victim || !Strike.Source.IsValid()) { continue; }
-        const bool bFits = Look == ELDObservedHitLook::Water ? Strike.Strike == EStrike::Hose
+        const bool bBasicStrike = Strike.Strike == EStrike::Basic || Strike.Strike == EStrike::Finisher;
+        // An authoritative basic wound cannot belong to a nearby player's skill release.
+        const bool bFits = bBasicWound ? bBasicStrike
+            : Look == ELDObservedHitLook::Water ? Strike.Strike == EStrike::Hose
             : Look == ELDObservedHitLook::Electric ? Strike.Strike == EStrike::Zap
             : Look == ELDObservedHitLook::Magic || Look == ELDObservedHitLook::Fire ? Strike.Strike == EStrike::Skill
-            : Look == ELDObservedHitLook::None && (Strike.Strike == EStrike::Basic || Strike.Strike == EStrike::Finisher
-                || (Strike.Strike == EStrike::Skill && Strike.Cast.Tier != 0));
+            : Look == ELDObservedHitLook::None && (bBasicStrike || (Strike.Strike == EStrike::Skill && Strike.Cast.Tier != 0));
         if (!bFits) { continue; }
         const double Gap = HitAt - Strike.At;
         // A chain's later links land one interval after another (chain_bounce.interval) from the last body struck.

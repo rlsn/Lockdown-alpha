@@ -45,7 +45,6 @@ enum class ELDDemoCardId : uint16
     BuildBowling=378,
     BuildLeash=380,
     BuildFanShot=381,
-    BuildDeskFan=382,
     BuildTape=383,
     BuildDemolish=386,
     BuildEscort=387,
@@ -71,7 +70,8 @@ enum class ELDDemoStatusId : uint8 { Root=1, Shield=2, CampReturning=3, RespawnP
 // (263..278), the build card cost (279), the build card heal (280), the generic passives (281..286) and the build card atoms (92, 153, 177, 287..291).
 // Dash (8) is the innate D dash's move. Retired operation identities must never be reused (native_ids.json retired_ranges): 3..6, 9..11, 13, 15..20, 23, 25..30,
 // 32..36, 38..39, 41..49, 51, 53, 55..69, 72..76, 78, 80, 82..89, 93, 95..96, 100, 102, 104, 120..129, 131..137,
-// 139..145, 147..152, 154..155, 159..163, 165..171, 174..175, 178..183, 185..195, 225, 235..237, 252, 254, 256..262, 269, 274..275, 292, 306.
+// 139..145, 147..152, 154..155, 159..163, 165..171, 174..175, 178..183, 185..195, 214, 225, 235..237, 252, 254, 256..262, 269, 274..275,
+// 292, 297, 299, 302, 306, 314, 316..317, 328, 330.
 enum class ELDDemoEffectOp : uint16
 {
     Damage=1, Shield=2, Lifesteal=7, Dash=8, Slow=12, SelfArea=14,
@@ -103,7 +103,7 @@ enum class ELDDemoEffectOp : uint16
     Flight=293, ProjectileReturn=294, WallBounce=295, ReflectStance=296, DisplaceResist=298, Bleed=300,
     ControlGuard=301, AllIn=303, SlideOn=304, LockBreak=305,
     ImpactMagic=307, TallyDouble=308, PushCrash=309, PushTransfer=310, PushRebound=311,
-    Tether=312, ProjectileFan=313, ZonePush=314, Tape=315,
+    Tether=312, ProjectileFan=313, Tape=315,
     Demolish=318, EscortBag=319, Leap=320, Flop=321, LowHpAmp=322, GroundMark=323, Charge=324,
     ShieldStore=325, ZoneAttach=326, CreationBurst=327, ShareYield=329, LinkLine=331,
     Tab=332, BlinkBack=333, HomeTurf=334, ProjectileCarry=335

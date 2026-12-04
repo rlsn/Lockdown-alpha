@@ -3971,7 +3971,7 @@
         {
           "count": 1,
           "duration": {
-            "ms": 5000,
+            "ms": 6000,
             "unit": "ms"
           },
           "hp_base": {
@@ -3982,16 +3982,21 @@
             "p2": 2000,
             "unit": "hp"
           },
+          "length": {
+            "denominator": 1,
+            "numerator": 440,
+            "unit": "cm"
+          },
           "op": "bag",
           "opcode": 242,
           "radius": {
             "denominator": 1,
-            "numerator": 160,
+            "numerator": 220,
             "unit": "cm"
           },
           "size": {
             "denominator": 1,
-            "numerator": 60,
+            "numerator": 30,
             "unit": "cm"
           }
         },
@@ -5307,11 +5312,7 @@
             "unit": "ms"
           },
           "op": "displace_resist",
-          "opcode": 298,
-          "ratio": {
-            "bp": 4000,
-            "unit": "ratio"
-          }
+          "opcode": 298
         },
         {
           "cut": {
@@ -5451,9 +5452,6 @@
       "form": "build",
       "id": "build_bouncy",
       "native_id": 362,
-      "requires": [
-        "flies"
-      ],
       "stat": "stat_agility",
       "type": "modify",
       "vocab": [
@@ -5912,63 +5910,6 @@
       "type": "modify",
       "vocab": [
         "skill_hit"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "count": 8,
-          "delay": {
-            "ms": 0,
-            "unit": "ms"
-          },
-          "duration": {
-            "ms": 4000,
-            "unit": "ms"
-          },
-          "interval": {
-            "ms": 500,
-            "unit": "ms"
-          },
-          "op": "zone",
-          "opcode": 50,
-          "radius": {
-            "denominator": 1,
-            "numerator": 450,
-            "unit": "cm"
-          }
-        },
-        {
-          "angle": {
-            "denominator": 1,
-            "numerator": 90,
-            "unit": "degrees"
-          },
-          "distance": {
-            "denominator": 1,
-            "numerator": 120,
-            "unit": "cm"
-          },
-          "op": "zone_push",
-          "opcode": 314
-        },
-        {
-          "cooldown": {
-            "ms": 2500,
-            "unit": "ms"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "form": "build",
-      "id": "build_desk_fan",
-      "native_id": 382,
-      "stat": "stat_brains",
-      "type": "modify",
-      "vocab": [
-        "ground",
-        "knockback"
       ]
     },
     {
@@ -6682,7 +6623,7 @@
     },
     {
       "description_key": "build_bouncy.description",
-      "description_text": "撞墙反弹。",
+      "description_text": "飞出去、滑出去的撞墙就弹，撞上你的墙也被弹开。",
       "icon_id": "icon_build_bouncy",
       "id": "build_bouncy",
       "name_key": "build_bouncy.name",
@@ -6759,15 +6700,6 @@
       "id": "build_demolish",
       "name_key": "build_demolish.name",
       "name_text": "拆迁队",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "build_desk_fan.description",
-      "description_text": "放一台风扇，一直往前吹。",
-      "icon_id": "icon_build_desk_fan",
-      "id": "build_desk_fan",
-      "name_key": "build_desk_fan.name",
-      "name_text": "电风扇",
       "namespace": "DemoContent"
     },
     {
@@ -6934,7 +6866,7 @@
     },
     {
       "description_key": "build_leap.description",
-      "description_text": "跳到落点。",
+      "description_text": "跳到落点；锁定技能跳到目标身边。",
       "icon_id": "icon_build_leap",
       "id": "build_leap",
       "name_key": "build_leap.name",
@@ -6961,7 +6893,7 @@
     },
     {
       "description_key": "build_let_fly.description",
-      "description_text": "飞得越远，撞得越疼。",
+      "description_text": "飞得越远，撞得越疼；冲出去、跳出去、被踢出去的墙也算。",
       "icon_id": "icon_build_let_fly",
       "id": "build_let_fly",
       "name_key": "build_let_fly.name",
@@ -7195,7 +7127,7 @@
     },
     {
       "description_key": "build_tape.description",
-      "description_text": "拉一条线，谁过线谁吃这个技能的效果。",
+      "description_text": "拉一条警戒线：投掷和锁定技能按下定中心（锁定技能在目标脚下）、拖动定方向，方向技能从脚下沿瞄准方向拉出。敌人跨过线时被绊住（短暂眩晕并减速），同时吃一次这个技能的命中，伤害和元素都算；每条线对每个人只触发一次。",
       "icon_id": "icon_build_tape",
       "id": "build_tape",
       "name_key": "build_tape.name",
@@ -7240,7 +7172,7 @@
     },
     {
       "description_key": "build_wall.description",
-      "description_text": "留下一堵墙，被打破时炸开这个技能的效果。",
+      "description_text": "立一堵挡路的墙：按下定中心，拖动定方向。可以同时立好几堵；到时间或被打破时炸开这个技能的效果。右键自己的墙，用普攻把它踢出去。",
       "icon_id": "icon_build_wall",
       "id": "build_wall",
       "name_key": "build_wall.name",
@@ -8024,7 +7956,7 @@
     },
     {
       "description_key": "recipe_live_skewer.description",
-      "description_text": "糖葫芦与电弧合成的方向技能。",
+      "description_text": "糖葫芦与电弧合成的技能。",
       "icon_id": "icon_recipe_live_skewer",
       "id": "recipe_live_skewer",
       "name_key": "recipe_live_skewer.name",
@@ -8569,6 +8501,11 @@
     "CHAIN.MaxDepth": 16,
     "CHAIN.MaxEffectsPerStep": 256,
     "CHAIN.MinKeySteps": 3,
+    "COMBAT.BagKickCm": {
+      "denominator": 1,
+      "numerator": 400,
+      "unit": "cm"
+    },
     "COMBAT.BreachMaxStacks": 5,
     "COMBAT.BreachPerStack": {
       "p2": 300,
@@ -10182,7 +10119,7 @@
           "copies": 1
         }
       ],
-      "delivery": "DirectionProjectile",
+      "delivery": "any",
       "id": "recipe_live_skewer"
     },
     {
