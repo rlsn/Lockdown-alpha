@@ -4,6 +4,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Combat/LDCombatElements.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDHitFeel.h"
 #include "Character/LDPlayerDeathFx.h"
 #include "Components/CapsuleComponent.h"
 #include "Navigation/LDNavigationComponent.h"
@@ -23,6 +24,7 @@
 #include "HAL/PlatformProperties.h"
 #include "UI/LDChoicesPanel.h"
 #include "UI/LDHUD.h"
+#include "UI/LDDevTestPanel.h"
 #include "UI/LDUIRoot.h"
 #include "UnrealClient.h"
 #include "Framework/LDPlayerController.h"
@@ -758,6 +760,21 @@ struct FPracticeRoomProbe
                 { return End(false, TEXT("Owner could not open the test panel.")); }
                 MenuOpenedAt = Now;
             }
+            if (Now - MenuOpenedAt < .2) { return true; }
+            auto* Panel = PC->HUDUI ? PC->HUDUI->DevTestPanel.Get() : nullptr;
+            auto* Practice = Panel ? Panel->GetWidgetFromName(TEXT("VFXPracticeSection")) : nullptr;
+            auto* Picker = Panel ? Cast<UComboBoxString>(Panel->GetWidgetFromName(TEXT("PracticeFeelPicker"))) : nullptr;
+            auto* Increase = Panel ? Cast<ULDCommandButton>(Panel->GetWidgetFromName(TEXT("PracticeFeelIncrease"))) : nullptr;
+            auto* Decrease = Panel ? Cast<ULDCommandButton>(Panel->GetWidgetFromName(TEXT("PracticeFeelDecrease"))) : nullptr;
+            if (!Practice || !Practice->IsVisible() || !Picker || !Picker->IsVisible() || !Increase || !Decrease
+                || !Panel->GetWidgetFromName(TEXT("PracticeFeelReset")) || !Panel->GetWidgetFromName(TEXT("PracticeFeelCopy")))
+            { return End(false, TEXT("Practice hit-feel controls are missing or hidden.")); }
+            const float BeforeFeel = LDHitFeel::Value(Picker->GetSelectedIndex());
+            Increase->OnClicked.Broadcast();
+            const bool bIncreased = LDHitFeel::Value(Picker->GetSelectedIndex()) > BeforeFeel;
+            Decrease->OnClicked.Broadcast();
+            if (!bIncreased || !FMath::IsNearlyEqual(LDHitFeel::Value(Picker->GetSelectedIndex()), BeforeFeel))
+            { return End(false, TEXT("Practice hit-feel adjustment did not apply and restore.")); }
             if (IsHost() && FParse::Param(FCommandLine::Get(), TEXT("LDPracticeCapture")))
             {
                 const FString Shot = FPaths::Combine(Output, TEXT("PracticeMenu.png"));

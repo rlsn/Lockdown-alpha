@@ -47,6 +47,7 @@ if($TraceFoot){$hostExtra+=' -ExecCmds="ld.Motion.TraceRecordedFoot 1"'}
 if($RecordGame){$hostExtra+=(' -LDRecordGame="{0}" -LDRecordGameWidth=1600' -f $RecordGame)}
 if($Part -in 'Match','All'){$runs+=[pscustomobject]@{Name='Match';Url='/Game/Lockdown/Generated/Maps/L_Demo?listen?LDName=UICoverage';Extra=$hostExtra}}
 $failed=@()
+$research=($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Research*'}).Count -eq 0)
 foreach($run in $runs){
     $log=Join-Path $output "$($run.Name).log"
     $user=Join-Path $output "User-$($run.Name)"
@@ -65,6 +66,7 @@ foreach($run in $runs){
             $clientUser=Join-Path $output 'User-Client'
             New-Item -ItemType Directory -Path $clientUser | Out-Null
             $clientArgs='-unattended -nop4 -nosound -windowed -multihome=127.0.0.1 '+$render+'-ForceRes -ResX=1920 -ResY=1080 -UserDir="{0}" -LDUICoverageProbe -LDUICoverageClient'+$(if($AllSizes -and -not $RecordGame){' -LDUICoverageAllSizes'}else{''})+' -LDUICoverageOutput="{1}" -abslog="{2}"' -f $clientUser,$launch.ProbeOutput,(Join-Path $output 'Client.log')
+            if($research){$clientArgs+=' -LDUICoverageResearch'}
             $client=Start-Process -FilePath $launch.Binary -ArgumentList (Format-LDGameArguments -Launch $launch -Url $guestUrl -Arguments $clientArgs) -WindowStyle Hidden -PassThru
         }
         # A host that was refused its map or hit a fault never reaches a page: stop on the log line instead of waiting.
@@ -84,6 +86,14 @@ foreach($run in $runs){
     if(-not (Test-Path -LiteralPath $report)){$failed+="$($run.Name): no report";continue}
     $r=Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     if(-not $r.passed){$failed+="$($run.Name): $($r.error)"}
+    if($research -and $run.Name -eq 'Match'){
+        $clientReport=Join-Path $output 'UICoverage-Client.json'
+        if(-not (Test-Path -LiteralPath $clientReport)){$failed+='Research guest: no report'}
+        else{
+            $guest=Get-Content -LiteralPath $clientReport -Raw | ConvertFrom-Json
+            if(-not $guest.passed -or @($guest.missed).Count){$failed+="Research guest: $($guest.error); missed: $(@($guest.missed) -join ', ')"}
+        }
+    }
     $errors=@(Select-String -LiteralPath $log -Pattern 'Fatal error|Assertion failed|LD_DEMO_AUTHORITY_FAULT')
     if($errors.Count){$failed+="$($run.Name): $($errors[0].Line)"}
     Write-Host "$($run.Name): $(@($r.screenshots).Count) shots; missed: $(@($r.missed) -join ', ')"

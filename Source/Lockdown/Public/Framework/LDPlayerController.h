@@ -135,7 +135,8 @@ public:
     // Returns the request ID, or zero on local refusal. The server applies this room's test permissions and
     // sends admission and committed results back to the owning player through OnDevTestResult.
     uint64 SubmitDevTest(ELDDevTestOp Op, int64 Amount, ELDGrowthReason& OutLocalReason, FName Definition = NAME_None,
-        uint8 Slot = 0, uint8 Stat = 0, FVector CameraPosition = FVector::ZeroVector);
+        uint8 Slot = 0, uint8 Stat = 0, FVector CameraPosition = FVector::ZeroVector,
+        const FLDResearchBuild& ResearchBuild = FLDResearchBuild(), FGuid ResearchTarget = FGuid());
     void ToggleDevFreeCamera();
     bool ToggleDevTestMenu();
     UPROPERTY(Replicated) bool bDevPeaceful = false;

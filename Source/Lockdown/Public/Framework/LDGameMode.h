@@ -299,6 +299,10 @@ public:
     // A dead field life waiting for its respawn timer respawns at the next boundary.
     bool DevRevive(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Error);
     bool DevTeleport(const FGuid& Contender, const FVector& CameraPosition, const FLDGameplayWritePermit& Permit, FString& Error);
+    FGuid DevResearchAI(const FGuid& Target) const;
+    bool DevControlResearchAI(const FGuid& Target, bool bPaused, const FLDGameplayWritePermit& Permit, FString& Error);
+    bool DevResearchSpeed(int64 Percent, const FLDGameplayWritePermit& Permit, FString& Error);
+    void DevRestoreResearchSpeed();
 #endif
     // A body moved outside its native motion (a teleport such as a swap): its life's motion stream continues from the new
     // foot and support, and a contender's capture presence is judged again there. A failure is an authority fault.
@@ -315,6 +319,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     bool bDevShowdownEntryPending = false;
     bool bRuntimeDevTest = false;
+    TOptional<float> ResearchOriginalSpeed;
     TSet<FGuid> DevPeaceful;
     TSet<FGuid> DevInvulnerable;
 #endif

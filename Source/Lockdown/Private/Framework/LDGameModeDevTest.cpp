@@ -11,6 +11,54 @@
 #include "Region/LDMapRegistry.h"
 #include "World/LDNativeGround.h"
 #include "Engine/World.h"
+#include "AI/LDOpponentController.h"
+#include "GameFramework/WorldSettings.h"
+
+FGuid ALDGameMode::DevResearchAI(const FGuid& Target) const
+{
+    const FLDLobbyView Lobby = ReadLobby();
+    if (!LDDevTest::IsResearchAI(Lobby, Target)) { return {}; }
+    ALDPlayerController* Controller = FindContenderController(Target);
+    return Cast<ALDOpponentController>(Controller) ? Target : FGuid();
+}
+
+bool ALDGameMode::DevControlResearchAI(const FGuid& Target, bool bPaused, const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    const FGuid Id = DevResearchAI(Target);
+    auto* AI = Cast<ALDOpponentController>(FindContenderController(Id));
+    if (!AI || ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None)
+    { Error = TEXT("该席位不是本局 AI；只能控制开局已注册的对手。"); return false; }
+    if (!AI->SetResearchPaused(bPaused, Error)) { return false; }
+    Error = bPaused ? TEXT("AI 已停止订单与决策；已释放效果继续结算。") : TEXT("AI 已恢复原有策略（固定假人不运行策略）。");
+    return true;
+}
+
+bool ALDGameMode::DevResearchSpeed(int64 Percent, const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None
+        || (Percent != 25 && Percent != 50 && Percent != 100 && Percent != 200))
+    { Error = TEXT("模拟速度只支持 0.25、0.5、1、2 倍。"); return false; }
+    const float Previous = GetWorldSettings()->TimeDilation, Requested = float(Percent) / 100.f;
+    const float Applied = GetWorldSettings()->SetTimeDilation(Requested);
+    if (!FMath::IsNearlyEqual(Applied, Requested))
+    {
+        GetWorldSettings()->SetTimeDilation(Previous);
+        Error = TEXT("关卡的时间倍率范围不允许该速度，保留原速度。");
+        return false;
+    }
+    if (!ResearchOriginalSpeed) { ResearchOriginalSpeed = Previous; }
+    Error = FString::Printf(TEXT("模拟速度 %.2f 倍；不是阶段跳时。"), double(Percent) / 100.);
+    return true;
+}
+
+void ALDGameMode::DevRestoreResearchSpeed()
+{
+    if (ResearchOriginalSpeed && GetWorldSettings())
+    {
+        GetWorldSettings()->SetTimeDilation(*ResearchOriginalSpeed);
+        ResearchOriginalSpeed.Reset();
+    }
+}
 
 void ALDGameMode::EnableRuntimeDevTest()
 {

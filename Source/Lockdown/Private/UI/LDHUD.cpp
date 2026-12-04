@@ -1691,7 +1691,8 @@ LDHUD::FReadModelKey ULDHUD::ReadModelKey(ALDPlayerController& PC,const ALDGameS
         const bool bPlaying=Public.Generation!=0&&Public.Generation==PC.OwnerState.Match
             &&(Public.Phase==ELDMatchPhase::Rest||Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen);
         const bool bCovered=(PC.ControlsUI&&PC.ControlsUI->IsOpen())||(PC.RootUI&&PC.RootUI->IsMenuOpen());
-        Key.Clock=LDHUD::ReadModelClock(GetWorld()->GetRealTimeSeconds(),bPlaying&&!bCovered);
+        Key.Clock=LDHUD::ReadModelClock(GetWorld()->GetRealTimeSeconds(),
+            bPlaying&&(!bCovered||(DevTestPanel&&DevTestPanel->IsPanelOpen())));
     }
     return Key;
 }
