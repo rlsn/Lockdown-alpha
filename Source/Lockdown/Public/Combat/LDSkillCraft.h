@@ -20,6 +20,15 @@ struct FLDSkillPassiveTerms
     int64 AreaBp=0, ReachBp=0, FlightBp=0, LifeBp=0, PushBp=0, HoldBp=0, RestoreBp=0, ZoneBp=0, BuffBp=0;
 };
 
+// What a release sends travelling (LDSkillCraft::Carriers): the flies term's carriers. Recoil: the caster's own bounce off the
+// body its hit strikes (dash_back), which only goes faster.
+enum class ELDSkillCarrier : uint8 { Flight=1, Knock=2, Bag=4, Dash=8, Leap=16, Recoil=32 };
+
+// What a skill's payload gives the modifier terms that need it (rule A, LDSkillCraft::HostShape): Area, a creation whose area can
+// grow under a locked target (a zone, a bag or wall, a trap); SelfMove, its caster's own move (a dash, a recoil) that a self
+// release's reach lengthens and its speed hastens. Any: whatever the delivery could carry (LDSkillCraft::Fits).
+enum class ELDSkillHost : uint8 { Area=1, SelfMove=2, Any=0xFF };
+
 namespace LDSkillCraft
 {
     // The payload operations a build card adds to its host's release (the rest of a build card is a workshop modifier such
@@ -40,12 +49,39 @@ namespace LDSkillCraft
     LOCKDOWN_API bool DeliversEffect(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect);
 
     // Whether a reshape modifier changes a host of this delivery in at least one of its terms (area, cast range, far bonus,
-    // control time).
-    LOCKDOWN_API bool ReshapeActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect);
+    // control time), given what the host carries (Host: ELDSkillHost bits; Any for what the delivery could ever carry).
+    LOCKDOWN_API bool ReshapeActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect, uint8 Host=uint8(ELDSkillHost::Any));
 
-    // Whether every payload operation of Card can be delivered by a host of this delivery, and each reshape acts on it. A
-    // card that does not fit is refused before it is installed; it is never installed to do nothing.
+    // Where each modifier term acts (rule A): the area on every delivery but a locked hit, and on a locked skill that leaves a
+    // creation under its target (Area); the reach on every delivery but a self area, and on a self skill whose caster moves
+    // (SelfMove: the move goes farther); the speed on a flight, and on a self skill whose caster moves (the move goes faster).
+    LOCKDOWN_API bool AreaActs(ELDDemoTargetMode Mode, uint8 Host=uint8(ELDSkillHost::Any));
+    LOCKDOWN_API bool ReachActs(ELDDemoTargetMode Mode, uint8 Host=uint8(ELDSkillHost::Any));
+    LOCKDOWN_API bool SpeedActs(ELDDemoTargetMode Mode, uint8 Host=uint8(ELDSkillHost::Any));
+
+    // The ELDSkillHost bits these effects give a skill (OR the blank's and every installed card's).
+    LOCKDOWN_API uint8 HostShape(TConstArrayView<FLDDemoEffectDefinition> Effects);
+
+    // Whether every payload operation of Card can be delivered by a host of this delivery, and at least one of its effects
+    // acts on what such a host could carry (rule A: a modifier term the delivery has no use for stays inert and greyed on the
+    // card, EffectActs). A card that does not fit is refused before it is installed; one whose terms act only on what the skill
+    // does not carry yet waits for it (Missing); it is never installed to do nothing.
     LOCKDOWN_API bool Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Card);
+
+    // Whether one effect of a build card changes a host of this delivery carrying Host (ELDSkillHost bits): a payload it
+    // delivers, a reshape or delivery_amp term that acts on it (ReshapeActs, AreaActs, ReachActs, SpeedActs), a stat_scale term
+    // it has, any other modifier (an hp_cost pays the skill in health); never its craft_cost.
+    LOCKDOWN_API bool EffectActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect, uint8 Host=uint8(ELDSkillHost::Any));
+
+    // What a release of this delivery with these effects sends travelling (ELDSkillCarrier bits): its own flight, the bodies it
+    // knocks or pulls, the bags its owner kicks, its caster's dash, leap or recoil. Any of them gives the flies term.
+    LOCKDOWN_API uint8 Carriers(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects);
+
+    // The carriers a flies card's effect acts on (0: the effect needs none): a return on every one; a pierce on a flight, a
+    // knocked body or a dash; the flight amp on a flight, a knocked body, a kicked bag, a dash (on the body it crashes into) or
+    // a leap's landing; the flight speed scale on a flight, a bag, a dash, a leap or a recoil; the push distance scale on a
+    // knock.
+    LOCKDOWN_API uint8 CarriedBy(const FLDDemoEffectDefinition& Effect);
 
     // 非攻击 (a Q/W/E slot's toggle, FLDLearnedActive::bNonAttack) on composed Values: every direct damage is zeroed (the
     // base and ratios of damage, zone_damage, hp_damage and bleed; the hits still land with every other effect, elements,
@@ -70,11 +106,17 @@ namespace LDSkillCraft
     LOCKDOWN_API uint16 Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, bool bNonAttack=false);
 
-    // Whether this card set is legal on a skill of Blank (Mode): every card's required terms are provided by the blank or
-    // some card on it (itself included; Provided with bNonAttack), and no two cards share an exclusive key. OutCard: the
-    // newest (last) offending card's index in Cards, INDEX_NONE when legal.
+    // Whether this card set is legal on a skill of Blank (Mode): no card misses a term (Missing), and no two cards share an
+    // exclusive key. OutCard: the newest (last) offending card's index in Cards, INDEX_NONE when legal.
     LOCKDOWN_API bool Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard, bool bNonAttack=false);
+
+    // The required terms Card (one of Cards) misses on a skill of Blank (Mode) with Cards on it: those Provided (bNonAttack)
+    // lacks; flies when none of its flight effects has a carrier on the skill (CarriedBy; a locked hit carries a pierce); and,
+    // when none of its effects acts on what the skill carries (rule A, EffectActs with HostShape), the zone term a locked
+    // skill's area needs (a creation under its target) or the self-move term a self skill's reach and speed need.
+    LOCKDOWN_API uint16 Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
+        TConstArrayView<const FLDDemoCardDefinition*> Cards, const FLDDemoCardDefinition& Card, bool bNonAttack=false);
 
     // The flat momentum the copy's craft_cost adds to its host (0 without one).
     LOCKDOWN_API int64 MomentumCostP2(const FLDDemoCardDefinition& Card);
@@ -101,11 +143,16 @@ namespace LDSkillCraft
     LOCKDOWN_API bool AddPassive(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect, FLDSkillPassiveTerms& Terms);
 
     // Applies Terms (all but AreaBp, which CompileCardActive adds to the reshape area) to a learned release: cast range with
-    // a unit, a flight or a ground point, flight speed with a flight; a zone's life (with whole extra pulses at its own
-    // interval), a bag's and a trap's; knockback and pull distances; stun, slow and zone slow durations; every shield and
-    // heal coefficient, every self_buff stat amount. Each term is x(1 + delta).
+    // a unit, a flight or a ground point, flight speed with a flight, the caster's dash and recoil with a self release
+    // (StretchSelfMoves); a zone's life (with whole extra pulses at its own interval), a bag's and a trap's; knockback and pull
+    // distances; stun, slow and zone slow durations; every shield and heal coefficient, every self_buff stat amount. Each term
+    // is x(1 + delta).
     LOCKDOWN_API void ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTargetDefinition& Target, FLDDemoAbilityValues& Values,
         TOptional<FLDDemoEffectDefinition>& PullTerms);
+
+    // A self release's reach and speed on its caster's own moves (dash, dash_back): FartherBp lengthens each move at its speed
+    // (distance and time x(1 + delta)), FasterBp shortens its time (/ (1 + delta), at least 1 ms).
+    LOCKDOWN_API void StretchSelfMoves(FLDDemoAbilityValues& Values, int64 FartherBp, int64 FasterBp);
 
     // short_hp_cost: a cost the bar holds only part of is paid with the whole bar and the shortfall in health, at
     // HPBpPerMomentum of max HP per momentum (hp_cost's rate); a bar that covers the cost pays it all and no health.

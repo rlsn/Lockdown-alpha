@@ -118,12 +118,6 @@
       "height": 128
     },
     {
-      "id": "icon_active_desk_fan",
-      "sha256": "35f89f203610d6b1eaac79e01172b6903fb3468670e3229912eae4c18842be24",
-      "width": 128,
-      "height": 128
-    },
-    {
       "id": "icon_active_stale_takeout",
       "sha256": "42e8c1fd15a35516f958de59a2bd3742a5fae30b64141d8f93206f1783aaf189",
       "width": 128,
@@ -1248,12 +1242,6 @@
     {
       "id": "icon_build_fan_shot",
       "sha256": "6373a9e415ffa2b179860fa201f492874985080fc551dffa9f7127e637197bc7",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_build_desk_fan",
-      "sha256": "5e8e09ccbb92c3e199dff8d4a109e6414d77e515cc5b4c9e1cddc1a5f5a3a8c6",
       "width": 128,
       "height": 128
     },

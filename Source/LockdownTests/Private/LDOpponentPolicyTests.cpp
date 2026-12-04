@@ -4110,13 +4110,13 @@ bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
     const FString WGround = LDProgression::CraftedRow(Content, 1, EMode::GroundPoint).ToString();
     const FString EFlight = LDProgression::CraftedRow(Content, 2, EMode::DirectionProjectile).ToString();
     const FLDDemoCardDefinition* Fire = Card(TEXT("build_ice"));
-    const FLDDemoCardDefinition* Puddle = Card(TEXT("build_desk_fan"));
+    const FLDDemoCardDefinition* Gravity = Card(TEXT("build_gravity"));
     const FLDDemoCardDefinition* Guard = Card(TEXT("build_guard"));
     const FLDDemoCardDefinition* Mend = Card(TEXT("build_mend"));
     const FLDDemoCardDefinition* Blaze = Card(TEXT("build_blaze"));
     const FLDDemoCardDefinition* Spark = Card(TEXT("build_spark"));
     if (!TestTrue(TEXT("The approved catalog holds the deliveries and cards"), !QUnit.IsEmpty() && !WGround.IsEmpty() && !EFlight.IsEmpty()
-        && Fire && Puddle && Guard && Mend && Blaze && Spark)) { return false; }
+        && Fire && Gravity && Guard && Mend && Blaze && Spark)) { return false; }
 
     // The leans and the support cards.
     EMode Lean = EMode::DirectionCone;
@@ -4130,7 +4130,7 @@ bool FLDDemoOpponentBuildDepthTest::RunTest(const FString& Parameters)
     Self.Level = 5;
     Self.CardCapacity = 9;
     Self.Actives = {Active(*QUnit, 0), Active(*WGround, 1), Active(*EFlight, 2)};
-    Self.Cards = {InstalledOn(1, Fire->Id, QUnit), InstalledOn(2, Puddle->Id, QUnit)};
+    Self.Cards = {InstalledOn(1, Fire->Id, QUnit), InstalledOn(2, Gravity->Id, QUnit)};
     uint8 Slot = 0xFF;
     FString Row;
     bGood &= TestTrue(TEXT("Two zone cards move Q to 投掷"), LDOpponentPolicy::SelectDelivery(Self, C, false, true, Slot, Row)

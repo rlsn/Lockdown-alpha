@@ -57,6 +57,8 @@ public:
     // The ground under the pointer on the world-click channel.
     bool GroundUnderPointer(FHitResult& Out) const;
     class ALDBreakableProp* BreakableUnderPointer() const;
+    // Its own bag or wall under the pointer (the point the pointer meets it at); a right click there kicks it.
+    bool OwnBagUnderPointer(FVector& OutPoint) const;
     // Skill aim: the walkable ground under the cursor (ULDMapRegistry::TraceGround passes walls, roofs and foliage); without
     // one, the cursor ray meets Z = FallbackPlaneZ (e.g. CasterFeet.Z).
     bool AimPoint(double FallbackPlaneZ, FVector& OutWorldPoint) const;
@@ -199,6 +201,10 @@ private:
         FGuid Target;
         TWeakObjectPtr<class ALDBreakableProp> Prop;
         uint32 PropSerial=0;
+        // KickBag: the observed key of its owner's bag the order walks up to and kicks; bKicked once its swing is accepted
+        // (the order lasts until the swing releases, so a stop or a new order still withdraws it).
+        FGuid KickBag;
+        bool bKicked=false;
         uint32 TargetEpoch=0;
         uint32 HeartbeatSequence=0;
         uint64 AttackCycle=0;

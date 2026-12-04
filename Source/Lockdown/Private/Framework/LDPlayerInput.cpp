@@ -275,6 +275,8 @@ void ALDPlayerController::V05Pressed(FName Action)
             { UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT dropped action=Select reason=over-ui armed=%u"),uint32(ArmedEntry)); }
             return;
         }
+        // A dragged ground skill armed by its key: the left press pins its line, the left release lays it (V05Released).
+        if (!bAttackMoveArmed && ArmedEntry!=ELDCombatEntry::None && !IsQuickCastHolding(ArmedEntry) && PinLineAnchor(ArmedEntry)) { return; }
         if (ConfirmArmedCombat()) { return; }
         FGuid Handle;
         uint32 ObservationEpoch=0;
@@ -314,6 +316,11 @@ void ALDPlayerController::V05Pressed(FName Action)
 void ALDPlayerController::V05Released(FName Action)
 {
     if (Action==TEXT("Recenter")) { Navigation->Recenter(false); }
+    else if (Action==TEXT("Select"))
+    {
+        FVector Anchor;
+        if (ReadLineAnchor(Anchor) && !IsQuickCastHolding(ArmedEntry) && CanWorldCommand()) { ConfirmArmedCombat(); }
+    }
     else if (Action==TEXT("Skill1")) { ReleaseSkill(SkillAtKey[0]); }
     else if (Action==TEXT("Skill2")) { ReleaseSkill(SkillAtKey[1]); }
     else if (Action==TEXT("SkillE")) { ReleaseSkill(SkillAtKey[2]); }
@@ -419,4 +426,18 @@ bool ALDPlayerController::ReadInspected(FLDObservedUnitView& Out) const
     return Read.Frame && Read.Status==ELDObservedViewStatus::Current
         && Read.Frame->MatchGeneration==OwnerState.Match && Read.Frame->ObserverLife==OwnerState.Life
         && Relay->ReadUnit(Inspected,InspectedEpoch,Out);
+}
+
+bool ALDPlayerController::ReadLineUnitFeet(FVector& OutFeet) const
+{
+    const int32 Slot=QuickCastSlotIndex(ArmedEntry);
+    const auto* Relay=LocalView();
+    if (Slot==INDEX_NONE || !LineUnits[Slot].IsSet() || !Relay) { return false; }
+    const auto Read=Relay->ReadObservedFrame();
+    FLDObservedUnitView Unit;
+    if (!Read.Frame || Read.Status!=ELDObservedViewStatus::Current || Read.Frame->MatchGeneration!=OwnerState.Match
+        || Read.Frame->ObserverLife!=OwnerState.Life || !Relay->ReadUnit(LineUnits[Slot]->Handle,LineUnits[Slot]->Epoch,Unit))
+    { return false; }
+    OutFeet=Unit.FeetCm;
+    return true;
 }

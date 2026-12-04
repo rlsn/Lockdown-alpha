@@ -206,7 +206,7 @@ void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 Ar
         // An impact's inner ring and a trap's trigger ring grow with it.
         if ((Op==ELDDemoEffectOp::GroundImpact || Op==ELDDemoEffectOp::ContactTrap) && Effect.DistanceCm.Numerator>0)
         { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
-        // A creation grows with its area: the bag's body and the wall between two bags.
+        // A creation grows with its area: the bag's body and its length as a wall.
         if (Op==ELDDemoEffectOp::Bag)
         {
             if (Effect.DistanceCm.Numerator>0) { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
@@ -366,6 +366,8 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
             case ELDSkillScaleTerm::Knockback:
             {
                 const int64 PushBp=10000+LDSkillCraft::ScaleDeltaBp(StatP2,Ref.Effect.RatioBp);
+                // The kick of the bags this release leaves grows as a push would (rule B).
+                Terms.TravelPushDeltaBp+=PushBp-10000;
                 for (FLDDemoEffectDefinition& Effect : Values.Effects)
                 {
                     if (Effect.GetOp()==ELDDemoEffectOp::Knockback && Effect.DistanceCm.Numerator>0)
@@ -375,11 +377,21 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
                 { Terms.PullTerms->DistanceCm=ScaleRational(Terms.PullTerms->DistanceCm,PushBp); }
                 break;
             }
-            // Flat cm (cm/s) of the stat: the flight's speed before its shape factors, and the push distance of a knocked body.
+            // Flat cm (cm/s) of the stat: the flight's speed before its shape factors, and the push distance of a knocked body; what
+            // else the release sends travelling (its caster's dash, leap or recoil, its kicked bags) goes as much faster (rule B).
             case ELDSkillScaleTerm::FlightSpeed:
             {
                 FLDDemoRational& Speed=Terms.Target.ProjectileSpeedCmPerSec;
                 if (AmountP2>0 && Speed.Denominator>0) { Speed=Reduce(Speed.Numerator*100+AmountP2*Speed.Denominator,Speed.Denominator*100); }
+                if (AmountP2>0) { Terms.TravelSpeedBonusCmPerSec+=double(AmountP2)/100.; }
+                for (FLDDemoEffectDefinition& Effect : Values.Effects)
+                {
+                    if (Effect.GetOp()!=ELDDemoEffectOp::DashBack || AmountP2<=0 || Effect.DurationMs<=0
+                        || Effect.DistanceCm.Numerator<=0 || Effect.DistanceCm.Denominator<=0) { continue; }
+                    const double Distance=double(Effect.DistanceCm.Numerator)/double(Effect.DistanceCm.Denominator);
+                    const double Faster=Distance*1000./double(Effect.DurationMs)+double(AmountP2)/100.;
+                    Effect.DurationMs=FMath::Max<int64>(1,FMath::RoundToInt64(Distance*1000./Faster));
+                }
                 break;
             }
             case ELDSkillScaleTerm::KnockbackDistance:
@@ -434,10 +446,13 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         }
     }
     if (AreaDeltaBp>0) { ScaleReleaseArea(Terms,10000+AreaDeltaBp); }
-    if (RangeBp>0 && (Terms.Target.Mode==ELDDemoTargetMode::Unit || Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile))
+    if (RangeBp>0 && (Terms.Target.Mode==ELDDemoTargetMode::Unit || Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile
+        || Terms.Target.Mode==ELDDemoTargetMode::GroundPoint))
     {
         Terms.Target.RangeCm=ScaleRational(Terms.Target.RangeCm,10000+RangeBp);
     }
+    // A self release reaches with its caster's own moves (its dash, its recoil).
+    else if (RangeBp>0 && Terms.Target.Mode==ELDDemoTargetMode::Self) { LDSkillCraft::StretchSelfMoves(Values,RangeBp,0); }
     if (ControlBp>0)
     {
         for (FLDDemoEffectDefinition& Effect : Values.Effects)
@@ -542,7 +557,7 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
         Out.Add({FName(TEXT("monster_multiplier")),Hit.MonsterMultiplierBp-10000});
     }
     // Shatter (shock + chill): the next damaging native skill hit on this life within its window takes more, then the
-    // shatter is spent. Zero-damage blows (fans, pushes), riders, reflections, settles and ticks neither take nor spend it.
+    // shatter is spent. Zero-damage blows (pushes), riders, reflections, settles and ticks neither take nor spend it.
     const bool bDamaging=Hit.BaseP2>0 || Hit.ADRatioBp>0 || Hit.APRatioBp>0 || Hit.MaxHPRatioBp>0;
     if (Target.ShatterUntilMs>NowMs && Target.ShatterBp>0 && IsNativeDirectHit(Hit) && bDamaging && !Hit.bPeriodic)
     {
@@ -1061,6 +1076,8 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         TArray<FLDPassiveEffectRef> Trails, Movers;
         if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashIce,Dash.Source,Trails,Error)
             || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::GroundRelocate,Dash.Source,Movers,Error)) { return false; }
+        // A 后撤 that only comes back (no dash) arms no dash card.
+        if (!Dash.bDashTriggers) { Trails.Reset(); Movers.Reset(); }
         const FVector EndFoot=FootOf(*Actor);
         // D11 moves what was placed before this dash, never the band D10 lays along it (both read the same completion).
         if (!Movers.IsEmpty())
@@ -1091,7 +1108,7 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         }
         // D03: the hosted D's completion arms one package per copy (a newer one replaces that copy's unused package).
         TArray<FLDPassiveEffectRef> Held;
-        if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::EmpowerBasic,Dash.Source,Held,Error)) { return false; }
+        if (Dash.bDashTriggers && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::EmpowerBasic,Dash.Source,Held,Error)) { return false; }
         bool bArmed=false;
         for (const FLDPassiveEffectRef& Ref : Held)
         {
@@ -1108,6 +1125,17 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         {
             ++Body.StateRevision;
             MarkViewChanged(Body.Victim.EntityId);
+        }
+        // projectile_return on a dash (rule B): the caster travels back along it to where it started, as long as it took.
+        const FVector Back(Dash.StartFootCm.X-EndFoot.X,Dash.StartFootCm.Y-EndFoot.Y,0.);
+        auto* Mover=Pair.Key.Get() ? Cast<ULDCharacterMovementComponent>(Pair.Key.Get()->GetCharacterMovement()) : nullptr;
+        if (Dash.ReturnMs>0 && Back.Size2D()>1. && Mover && !IsActionBlocked(Body,ELDCombatControlAction::Displacement))
+        {
+            if (!Mover->StartDemoDash(Back.GetSafeNormal2D(),Back.Size2D(),double(Dash.ReturnMs)/1000.,Error)) { return false; }
+            if (!LDMatchLifecycle::AddDurationMs(NowMs,Dash.ReturnMs,Body.DashUntilMs,Error)) { return false; }
+            ++Body.StateRevision;
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_DASH_RETURN t=%lld body=%s to=%s"),NowMs,*LDLog::Id(Body.Victim.EntityId),
+                *Dash.StartFootCm.ToCompactString());
         }
     }
     return true;
@@ -2246,17 +2274,11 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     auto* Movement=Cast<ULDCharacterMovementComponent>(Target.GetCharacterMovement());
     const FLDBodyCombatState* Holder=FindBody(Hit.SourceBody);
     if (!Movement || !Holder || Holder->bPendingDeath || Hit.KnockbackSource.Kind==ELDCombatSourceKind::None) { return true; }
-    // Y08 answers every knockback its holder causes (and card_runaway_train watches wall impacts too).
-    TArray<FLDPassiveEffectRef> Impacts, Trains;
-    if (!CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::KnockbackImpact,Impacts,Error)
-        || !CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::RunawayTrain,Trains,Error))
-    { return false; }
-    // Rule 1: a projectile_flight_amp or projectile_return on the pushing skill watches the flight of the body too.
-    TArray<FLDPassiveEffectRef> Flights;
-    if (!HostedOn(Holder->AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Hit.KnockbackSource,Flights,Error)) { return false; }
-    const bool bLibrary=Hit.KnockbackBodyStunMs>0 || Hit.KnockbackTransferBp>0 || Hit.KnockbackRebounds>0 || Hit.bKnockbackReturn
-        || Hit.KnockbackPierce>0 || !Flights.IsEmpty();
-    if (Impacts.IsEmpty() && Trains.IsEmpty() && Hit.KnockbackWallStunMs<=0 && Hit.KnockbackImpactP2<=0 && !bLibrary) { return true; }
+    // Y08 answers every knockback its holder causes.
+    TArray<FLDPassiveEffectRef> Impacts;
+    if (!CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::KnockbackImpact,Impacts,Error)) { return false; }
+    // Every push is watched: card_runaway_train, a branch wall stun, the library push answers and a bouncy wall (including one raised
+    // while the body is already flying) all read its first real block; a block with nothing to answer ends the watch and changes nothing.
     FLDCombatKnockbackImpact& Impact=Body.PendingImpact.Emplace();
     Impact.WallStunMs=Hit.KnockbackWallStunMs;
     Impact.ImpactP2=Hit.KnockbackImpactP2;
@@ -2269,11 +2291,11 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     Impact.PushSource=Hit.KnockbackSource;
     Impact.HolderADP2=Holder->AttributeProjection.Final.ADP2;
     Impact.HolderAPP2=Holder->AttributeProjection.Final.APP2;
-    Impact.bLibrary=bLibrary;
+    Impact.bLibrary=true;
     Impact.StartMs=NowMs;
     Impact.PushCm=Hit.KnockbackCm;
     Impact.PriorFlownCm=Hit.KnockbackFlownCm;
-    if (bLibrary) { Impact.Push=MakeShared<const FLDCombatHit>(Hit); }
+    Impact.Push=MakeShared<const FLDCombatHit>(Hit);
     if (!LDMatchLifecycle::AddDurationMs(NowMs,Hit.KnockbackMs,Impact.EndMs,Error)) { return false; }
     Movement->WatchKnockbackBlock();
     return true;
@@ -2375,7 +2397,7 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                 {
                     for (FLDCombatBag& Bag : Bags)
                     {
-                        if (Bag.Blocker!=Block->Blocker || Bag.HpP2<=0 || Bag.bEscort
+                        if (Bag.Blocker!=Block->Blocker || Bag.HpP2<=0 || Bag.bEscort || Bag.HalfLengthCm>0
                             || Bag.Payload.SourceEntity!=Impact.Holder.Victim.EntityId) { continue; }
                         Bag.HpP2=0;
                         UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_CRASH_SETOFF t=%lld owner=%s body=%s"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
@@ -2383,7 +2405,9 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                     }
                 }
                 if (Impact.bCardImpact && !ResolveKnockbackImpact(Body,Impact,Block->bBody,Blocker,NowMs,Error)) { return false; }
-                if (Impact.bLibrary && !AnswerPushBlock(Body,*Actor,Impact,Block->bBody,Blocker,NowMs,Error)) { return false; }
+                const FLDCombatBag* WallBag=Block->bBody ? nullptr : Bags.FindByPredicate([&Block](const FLDCombatBag& Bag)
+                    { return Bag.HpP2>0 && Bag.Blocker.IsValid() && Bag.Blocker==Block->Blocker; });
+                if (Impact.bLibrary && !AnswerPushBlock(Body,*Actor,Impact,Block->bBody,Blocker,NowMs,Error,WallBag)) { return false; }
                 if (Impact.bLibrary && !QueueFlightCrash(Impact,SelfRef,FlownCm,Error)) { return false; }
                 if (!Block->bBody)
                 {

@@ -45,7 +45,7 @@ namespace LDAutoEmpower
     LOCKDOWN_API const TCHAR* ProcessorName(ELDEmpowerProcessor Processor);
 
     // The processor of a host: the basic is a fist, D a move; a learned active by what it does (an empowered-basic or frenzy
-    // skill is a fist, a dash a move, a self shield, parry, brace or taunt a guard, a placed zone, trap, fan, bag or cordon a
+    // skill is a fist, a dash a move, a self shield, parry, brace or taunt a guard, a placed zone, trap, bag or cordon a
     // ward, anything else a strike). Target and Values are the active's release terms (null for the basic and D).
     LOCKDOWN_API ELDEmpowerProcessor ProcessorOf(ELDCombatEntry Entry, const FLDDemoTargetDefinition* Target,
         const FLDDemoAbilityValues* Values);

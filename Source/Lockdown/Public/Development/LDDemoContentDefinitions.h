@@ -317,7 +317,7 @@ struct FLDDemoComboParameters
 // Issue #287 spec §3.10 and §8.1-§8.2 element and reaction terms beyond the #198 water/fire ones (COMBAT.*): shock (every
 // ShockEveryNthHit-th direct hit on the holder strikes ShockRatio x R on it and on the applier's other enemies within
 // ShockSplashRadiusCm), chill (attack and move slow), rot (heal and shield cut, damage every RotTickMs), the short shove of a
-// fan blow or a typhoon (PushMs) and the reactions' ratios of R, stacks, durations and distances.
+// typhoon (PushMs) and the reactions' ratios of R, stacks, durations and distances.
 USTRUCT()
 struct FLDDemoElementParameters
 {
@@ -658,6 +658,8 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 ConductSlowMs = 0;
     UPROPERTY() FLDDemoRational OverloadRadiusCm;
     UPROPERTY() int64 OverloadBreachStacks = 0;
+    // A basic attack on its owner's own bag kicks it this far away from the kicker (LDCombatBagDirector KickOwnBag).
+    UPROPERTY() FLDDemoRational BagKickCm;
     UPROPERTY() int64 XPBaseToNext = 0;
     UPROPERTY() int64 XPIncreasePerLevel = 0;
     UPROPERTY() int64 XPSteepFromLevel = 5;

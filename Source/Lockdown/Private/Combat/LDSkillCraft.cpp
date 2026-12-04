@@ -129,7 +129,7 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
     case ELDDemoEffectOp::AllIn: case ELDDemoEffectOp::SlideOn: case ELDDemoEffectOp::LockBreak:
     case ELDDemoEffectOp::ImpactMagic: case ELDDemoEffectOp::TallyDouble:
     case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer: case ELDDemoEffectOp::PushRebound:
-    case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan: case ELDDemoEffectOp::ZonePush:
+    case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan:
     case ELDDemoEffectOp::Tape:
     case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
     case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp: case ELDDemoEffectOp::GroundMark:
@@ -148,9 +148,8 @@ bool LDSkillCraft::IsPayloadOp(ELDDemoEffectOp Op)
 //   - every delivery hands the one hit payload to the bodies it reaches (a unit, a flight's contacts, a ground impact or
 //     creation, a self area), so the per-hit riders and the pull toward the caster ride all four;
 //   - shields, heals and cleanses land on the caster at release, whatever the delivery;
-//   - a zone stands on the landed ground point, or around the caster's release foot for a self delivery; a unit or a flight
-//     has no point to leave it on;
-//   - a bag or trap stands on a ground point only.
+//   - a creation (zone, bag, trap, tape, stake) stands on the landed ground point, around the caster for a self delivery,
+//     under a locked target's feet or where a flight stops.
 bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
 {
     if (!IsPayloadOp(Op) || !LDSkillCraftDetail::IsCasterDelivery(Mode)) { return false; }
@@ -160,34 +159,35 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
     case ELDDemoEffectOp::Zone: case ELDDemoEffectOp::ZoneDamage: case ELDDemoEffectOp::ZoneSlow: case ELDDemoEffectOp::ZoneBurn:
     case ELDDemoEffectOp::ZoneWet:
         return true;
-    // A bag or trap stands on the ground point, at a self caster or where a flight stops; never on a locked body (it would
-    // always land).
+    // A bag or trap stands on the ground point, at a self caster, under a locked target or where a flight stops.
     case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap:
-        return Mode!=ELDDemoTargetMode::Unit;
+        return true;
     // A chain starts from the unit a targeted release strikes or the first body a flight strikes; only a flight has bodies
     // to pass through.
     case ELDDemoEffectOp::ChainBounce:
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
-    // A flight's shape and carry need a flight. Its pierce, return and wall bounces also carry a body the skill knocks (rule 1:
-    // the card requires the flies term, so the host has one or the other).
+    // A flight's shape and carry need a flight. Its pierce, return and wall bounces also carry what else the skill sends
+    // travelling (rule 1: the card requires the flies term; Legal checks the carrier), and a locked hit pierces its target.
     case ELDDemoEffectOp::Flight: case ELDDemoEffectOp::ProjectileCarry:
         return Mode==ELDDemoTargetMode::DirectionProjectile;
     case ELDDemoEffectOp::ProjectilePierce: case ELDDemoEffectOp::ProjectileReturn: case ELDDemoEffectOp::WallBounce:
         return true;
-    // A tether ties the one body a unit or a flight strikes first; a fan splits a flight.
+    // A tether ties the one body a unit or a flight strikes first.
     case ELDDemoEffectOp::Tether:
         return Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile;
+    // A fan splits a flight, or a ground impact into three landings around the throw.
     case ELDDemoEffectOp::ProjectileFan:
-        return Mode==ELDDemoTargetMode::DirectionProjectile;
-    // A fan blows from a placed or carried zone; a tape and a leap need the ground point.
-    case ELDDemoEffectOp::ZonePush:
-        return Mode==ELDDemoTargetMode::GroundPoint || Mode==ELDDemoTargetMode::Self;
-    case ELDDemoEffectOp::Tape: case ELDDemoEffectOp::Leap:
-        return Mode==ELDDemoTargetMode::GroundPoint;
+        return Mode==ELDDemoTargetMode::DirectionProjectile || Mode==ELDDemoTargetMode::GroundPoint;
+    // A tape lies across a ground point or a locked target's feet, or along a flight's aim from the caster's foot.
+    case ELDDemoEffectOp::Tape:
+        return Mode==ELDDemoTargetMode::GroundPoint || Mode==ELDDemoTargetMode::DirectionProjectile || Mode==ELDDemoTargetMode::Unit;
+    // A leap needs somewhere to land: the ground point, or beside a locked target.
+    case ELDDemoEffectOp::Leap:
+        return Mode==ELDDemoTargetMode::GroundPoint || Mode==ELDDemoTargetMode::Unit;
     // A creation's burst and link stand where creations do.
     case ELDDemoEffectOp::CreationBurst: case ELDDemoEffectOp::LinkLine:
-        return Mode!=ELDDemoTargetMode::Unit;
-    // A demolition sets off the creations around where the release lands; a locked release lands on a body only.
+        return true;
+    // A demolition sets off the creations its release strikes; a locked release strikes a body only.
     case ELDDemoEffectOp::Demolish:
         return Mode!=ELDDemoTargetMode::Unit;
     // A swap trades places with the one body a unit or a flight strikes first; an area has no single body.
@@ -200,27 +200,73 @@ bool LDSkillCraft::Delivers(ELDDemoTargetMode Mode, ELDDemoEffectOp Op)
 
 bool LDSkillCraft::DeliversEffect(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect)
 {
-    if (!Delivers(Mode,Effect.GetOp())) { return false; }
-    // A pull toward the centre gathers on the ground impact, creation or self area it lands with; a unit hit or a flight
-    // has no centre (its anchor would be the caster's release foot).
-    if (Effect.GetOp()==ELDDemoEffectOp::Pull && Effect.bCenterOnly)
+    // A pull toward the centre gathers on the ground impact or self area, the locked target's feet or where a flight stops.
+    return Delivers(Mode,Effect.GetOp());
+}
+
+bool LDSkillCraft::AreaActs(ELDDemoTargetMode Mode, uint8 Host)
+{
+    return Mode!=ELDDemoTargetMode::Unit || (Host & uint8(ELDSkillHost::Area))!=0;
+}
+
+bool LDSkillCraft::ReachActs(ELDDemoTargetMode Mode, uint8 Host)
+{
+    return Mode!=ELDDemoTargetMode::Self || (Host & uint8(ELDSkillHost::SelfMove))!=0;
+}
+
+bool LDSkillCraft::SpeedActs(ELDDemoTargetMode Mode, uint8 Host)
+{
+    return Mode==ELDDemoTargetMode::DirectionProjectile || (Mode==ELDDemoTargetMode::Self && (Host & uint8(ELDSkillHost::SelfMove))!=0);
+}
+
+uint8 LDSkillCraft::HostShape(TConstArrayView<FLDDemoEffectDefinition> Effects)
+{
+    uint8 Out=0;
+    for (const FLDDemoEffectDefinition& Effect : Effects)
     {
-        return Mode==ELDDemoTargetMode::GroundPoint || Mode==ELDDemoTargetMode::Self;
+        switch (Effect.GetOp())
+        {
+        // What ScaleReleaseArea grows under a locked target.
+        case ELDDemoEffectOp::Zone: case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap: Out|=uint8(ELDSkillHost::Area); break;
+        case ELDDemoEffectOp::Dash: case ELDDemoEffectOp::DashBack: Out|=uint8(ELDSkillHost::SelfMove); break;
+        default: break;
+        }
     }
-    return true;
+    return Out;
+}
+
+bool LDSkillCraft::EffectActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect, uint8 Host)
+{
+    if (!LDSkillCraftDetail::IsCasterDelivery(Mode)) { return false; }
+    switch (Effect.GetOp())
+    {
+    case ELDDemoEffectOp::CraftCost: return false;
+    case ELDDemoEffectOp::Reshape: return ReshapeActs(Mode,Effect,Host);
+    case ELDDemoEffectOp::DeliveryAmp:
+        // AddPassive and ApplyPassives: the area, the reach and the speed where they act; the creation life whatever the host
+        // leaves.
+        return (Effect.DeliveryMask & (1u << uint8(Mode)))!=0
+            && ((Effect.RatioBp>0 && AreaActs(Mode,Host)) || (Effect.SecondaryRatioBp>0 && ReachActs(Mode,Host))
+                || (Effect.MultiplierBp>0 && SpeedActs(Mode,Host)) || Effect.CostRatioBp>0);
+    case ELDDemoEffectOp::StatScale:
+        return Effect.ScaleTerm!=uint8(ELDSkillScaleTerm::Area) || AreaActs(Mode,Host);
+    default:
+        return !IsPayloadOp(Effect.GetOp()) || DeliversEffect(Mode,Effect);
+    }
 }
 
 bool LDSkillCraft::Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Card)
 {
     if (Card.Form!=ELDCardForm::Build) { return false; }
+    // Rule A: a card fits a delivery that delivers every payload it carries and that one of its effects acts on; a modifier
+    // term the delivery has no use for (a unit hit's area, a self area's reach, a ground point's flight speed) stays inert.
+    bool bActs=false;
     for (const FLDDemoEffectDefinition& Effect : Card.Effects)
     {
         if (IsPayloadOp(Effect.GetOp()) && !DeliversEffect(Mode,Effect)) { return false; }
-        if (Effect.GetOp()==ELDDemoEffectOp::Reshape && !ReshapeActs(Mode,Effect)) { return false; }
-        // A build card's delivery_amp shapes only its own host, so it must name that delivery (or any).
-        if (Effect.GetOp()==ELDDemoEffectOp::DeliveryAmp && (Effect.DeliveryMask & (1u << uint8(Mode)))==0) { return false; }
+        bActs|=EffectActs(Mode,Effect);
     }
-    return true;
+    return bActs;
 }
 
 bool LDSkillCraft::PicksSkill(const FLDDemoCardDefinition& Card)
@@ -229,17 +275,60 @@ bool LDSkillCraft::PicksSkill(const FLDDemoCardDefinition& Card)
     { return Effect.GetOp()==ELDDemoEffectOp::ComboCast; });
 }
 
-// What CompileCardActive and the far bonus (AppendDamageFactors) do with a reshape on each delivery: the area grows a
-// flight's radius, a ground impact or a self area, never a unit hit; the cast range grows a unit's or a flight's reach; the
-// far bonus needs a direct hit away from the caster, which a self area centred on the caster is not; the control time grows
-// any control the host's cards give it.
-bool LDSkillCraft::ReshapeActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect)
+// What CompileCardActive and the far bonus (AppendDamageFactors) do with a reshape on each delivery: the area grows a flight's
+// radius, a ground impact, a self area or the creations a locked skill leaves, never a bare unit hit; the cast range grows a
+// unit's, a flight's or a ground point's reach and a self release's own moves; the far bonus needs a direct hit away from the
+// caster, which a self area centred on the caster is not; the control time grows any control the host's cards give it.
+bool LDSkillCraft::ReshapeActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect, uint8 Host)
 {
     if (Effect.GetOp()!=ELDDemoEffectOp::Reshape || !LDSkillCraftDetail::IsCasterDelivery(Mode)) { return false; }
-    const bool bArea=Effect.MultiplierBp>10000 && Mode!=ELDDemoTargetMode::Unit;
-    const bool bRange=Effect.RatioBp>0 && (Mode==ELDDemoTargetMode::Unit || Mode==ELDDemoTargetMode::DirectionProjectile);
+    const bool bArea=Effect.MultiplierBp>10000 && AreaActs(Mode,Host);
+    const bool bRange=Effect.RatioBp>0 && ReachActs(Mode,Host);
     const bool bFar=Effect.SecondaryRatioBp>0 && Mode!=ELDDemoTargetMode::Self;
     return bArea || bRange || bFar || Effect.CostRatioBp>0;
+}
+
+uint8 LDSkillCraft::Carriers(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects)
+{
+    uint8 Out=Mode==ELDDemoTargetMode::DirectionProjectile ? uint8(ELDSkillCarrier::Flight) : 0;
+    for (const FLDDemoEffectDefinition& Effect : Effects)
+    {
+        switch (Effect.GetOp())
+        {
+        case ELDDemoEffectOp::Knockback: case ELDDemoEffectOp::Pull: Out|=uint8(ELDSkillCarrier::Knock); break;
+        case ELDDemoEffectOp::Bag: Out|=uint8(ELDSkillCarrier::Bag); break;
+        case ELDDemoEffectOp::Dash: Out|=uint8(ELDSkillCarrier::Dash); break;
+        case ELDDemoEffectOp::DashBack: Out|=uint8(ELDSkillCarrier::Recoil); break;
+        case ELDDemoEffectOp::Leap: Out|=uint8(ELDSkillCarrier::Leap); break;
+        default: break;
+        }
+    }
+    return Out;
+}
+
+uint8 LDSkillCraft::CarriedBy(const FLDDemoEffectDefinition& Effect)
+{
+    constexpr uint8 Flight=uint8(ELDSkillCarrier::Flight), Knock=uint8(ELDSkillCarrier::Knock), Bag=uint8(ELDSkillCarrier::Bag),
+        Dash=uint8(ELDSkillCarrier::Dash), Leap=uint8(ELDSkillCarrier::Leap), Recoil=uint8(ELDSkillCarrier::Recoil);
+    switch (Effect.GetOp())
+    {
+    // A flight, a knocked body or a kicked bag turns back at its end; a dash, a leap or a recoil travels back to where it started.
+    case ELDDemoEffectOp::ProjectileReturn: return Flight|Knock|Bag|Dash|Leap|Recoil;
+    // Each goes on through the bodies it meets (a dash strikes each body it passes; a kicked bag already slides through them).
+    case ELDDemoEffectOp::ProjectilePierce: return Flight|Knock|Dash;
+    // What it strikes, by the distance it travelled: a dash crashes into the first body it meets (each one it passes with
+    // 糖葫芦); a leap strikes where it lands.
+    case ELDDemoEffectOp::ProjectileFlightAmp: return Flight|Knock|Bag|Dash|Leap;
+    case ELDDemoEffectOp::StatScale:
+        switch (ELDSkillScaleTerm(Effect.ScaleTerm))
+        {
+        // A recoil strikes nothing: it goes faster (and comes back with 回旋镖).
+        case ELDSkillScaleTerm::FlightSpeed: return Flight|Bag|Dash|Leap|Recoil;
+        case ELDSkillScaleTerm::KnockbackDistance: return Knock;
+        default: return 0;
+        }
+    default: return 0;
+    }
 }
 
 uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects)
@@ -265,8 +354,11 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
         // Every creation, and a ground mark, leaves something on the field (zone: double_stall keeps one more of it).
         case ELDDemoEffectOp::Tape: Out|=Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Zone); break;
         case ELDDemoEffectOp::LinkLine: Out|=Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor)|Bit(ELDSkillClause::Zone); break;
+        // A bag its owner kicks slides off: it is pushed, and it flies (rule B).
         case ELDDemoEffectOp::Bag:
-            Out|=Bit(ELDSkillClause::Bag)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor)|Bit(ELDSkillClause::Zone); break;
+            Out|=Bit(ELDSkillClause::Bag)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor)|Bit(ELDSkillClause::Zone)
+                |Bit(ELDSkillClause::Displace);
+            break;
         case ELDDemoEffectOp::ContactTrap:
             Out|=Bit(ELDSkillClause::Trap)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor)|Bit(ELDSkillClause::Zone); break;
         case ELDDemoEffectOp::GroundMark: Out|=Bit(ELDSkillClause::Zone); break;
@@ -276,10 +368,11 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
         default: break;
         }
     }
-    // A flight of its own or a body it knocks: both fly (rule 1).
-    if (Out & (Bit(ELDSkillClause::Projectile)|Bit(ELDSkillClause::Displace))) { Out|=Bit(ELDSkillClause::Flies); }
-    // Somewhere to go back to (blink_back): what the release leaves, or what it sends flying.
-    if (Out & Bit(ELDSkillClause::Flies)) { Out|=Bit(ELDSkillClause::Anchor); }
+    // Somewhere to go back to (blink_back): what the release leaves, or what it sends off (its flight, a body it knocks); a
+    // dash or a leap carries only its caster.
+    if (Out & (Bit(ELDSkillClause::Projectile)|Bit(ELDSkillClause::Displace))) { Out|=Bit(ELDSkillClause::Anchor); }
+    // Rule 1 and B: what travels flies (a flight, a knocked body, a kicked bag, the caster's dash, leap or recoil).
+    if (Carriers(Mode,Effects)!=0) { Out|=Bit(ELDSkillClause::Flies); }
     return Out;
 }
 
@@ -296,11 +389,52 @@ uint16 LDSkillCraft::Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues
     return Out;
 }
 
+uint16 LDSkillCraft::Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, const FLDDemoCardDefinition& Card, bool bNonAttack)
+{
+    constexpr uint16 Flies=uint16(1u<<uint8(ELDSkillClause::Flies));
+    uint16 Out=Card.RequiresMask & ~Provided(Mode,Blank,Cards,bNonAttack);
+    // Rule A on this skill: a card whose terms act only on what the skill does not carry yet (a locked skill's area without a
+    // creation under its target, a self skill's reach and speed without a move of its caster's own) waits for it.
+    if (Card.Form==ELDCardForm::Build)
+    {
+        uint8 Host=HostShape(Blank.Effects);
+        for (const FLDDemoCardDefinition* Other : Cards) { if (Other) { Host|=HostShape(Other->Effects); } }
+        bool bActs=false, bWithArea=false, bWithMove=false;
+        for (const FLDDemoEffectDefinition& Effect : Card.Effects)
+        {
+            bActs|=EffectActs(Mode,Effect,Host);
+            bWithArea|=EffectActs(Mode,Effect,Host|uint8(ELDSkillHost::Area));
+            bWithMove|=EffectActs(Mode,Effect,Host|uint8(ELDSkillHost::SelfMove));
+        }
+        if (!bActs && bWithArea) { Out|=uint16(1u<<uint8(ELDSkillClause::Zone)); }
+        if (!bActs && bWithMove) { Out|=uint16(1u<<uint8(ELDSkillClause::SelfMove)); }
+    }
+    if ((Card.RequiresMask & Flies)==0) { return Out; }
+    // A flies card needs something on the skill that each of its effects can ride, one of them at least (the rest stay inert,
+    // rule A); a locked hit itself passes through its target (rule D).
+    uint8 Carried=Carriers(Mode,Blank.Effects);
+    for (const FLDDemoCardDefinition* Other : Cards)
+    {
+        if (Other) { Carried|=Carriers(Mode,Other->Effects); }
+    }
+    bool bGated=false, bRides=false;
+    for (const FLDDemoEffectDefinition& Effect : Card.Effects)
+    {
+        const uint8 On=CarriedBy(Effect);
+        if (On==0) { continue; }
+        bGated=true;
+        bRides|=(On & Carried)!=0 || (Mode==ELDDemoTargetMode::Unit && Effect.GetOp()==ELDDemoEffectOp::ProjectilePierce);
+    }
+    if (bGated && bRides) { Out&=~Flies; }
+    else if (bGated) { Out|=Flies; }
+    return Out;
+}
+
 bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
     TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard, bool bNonAttack)
 {
     OutCard=INDEX_NONE;
-    const uint16 Provided=LDSkillCraft::Provided(Mode,Blank,Cards,bNonAttack);
     TSet<FName> Keys;
     for (int32 Index=0; Index<Cards.Num(); ++Index)
     {
@@ -308,7 +442,7 @@ bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Bla
         if (!Card) { OutCard=Index; continue; }
         bool bDuplicate=false;
         if (!Card->ExclusiveKey.IsNone()) { Keys.Add(Card->ExclusiveKey,&bDuplicate); }
-        if (bDuplicate || (Card->RequiresMask & ~Provided)!=0) { OutCard=Index; }
+        if (bDuplicate || Missing(Mode,Blank,Cards,*Card,bNonAttack)!=0) { OutCard=Index; }
     }
     return OutCard==INDEX_NONE;
 }
@@ -357,6 +491,8 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
         || Target.Mode==ELDDemoTargetMode::GroundPoint)
     { GrowCm(Target.RangeCm,Terms.ReachBp); }
     if (Target.Mode==ELDDemoTargetMode::DirectionProjectile) { GrowCm(Target.ProjectileSpeedCmPerSec,Terms.FlightBp); }
+    // A self release reaches with its caster's own moves: they go farther and faster.
+    if (Target.Mode==ELDDemoTargetMode::Self) { StretchSelfMoves(Values,Terms.ReachBp,Terms.FlightBp); }
     // A creation lives longer; a zone keeps its pulse spacing, so the added time holds whole extra pulses.
     const auto Lengthen=[&Grow](FLDDemoEffectDefinition& Effect, int64 Bp)
     {
@@ -401,6 +537,22 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
     }
     // The pull turns the knockback, so it travels the longer distance too.
     if (PullTerms.IsSet()) { GrowCm(PullTerms->DistanceCm,Terms.PushBp); }
+}
+
+void LDSkillCraft::StretchSelfMoves(FLDDemoAbilityValues& Values, int64 FartherBp, int64 FasterBp)
+{
+    for (FLDDemoEffectDefinition& Effect : Values.Effects)
+    {
+        if (Effect.GetOp()!=ELDDemoEffectOp::Dash && Effect.GetOp()!=ELDDemoEffectOp::DashBack) { continue; }
+        if (FartherBp>0 && Effect.DistanceCm.Numerator>0 && Effect.DistanceCm.Denominator>0)
+        {
+            Effect.DistanceCm.Numerator*=10000+FartherBp;
+            Effect.DistanceCm.Denominator*=10000;
+            if (Effect.DurationMs>0)
+            { Effect.DurationMs=Effect.DurationMs/10000*(10000+FartherBp)+Effect.DurationMs%10000*(10000+FartherBp)/10000; }
+        }
+        if (FasterBp>0 && Effect.DurationMs>0) { Effect.DurationMs=FMath::Max<int64>(1,Effect.DurationMs*10000/(10000+FasterBp)); }
+    }
 }
 
 void LDSkillCraft::SplitShortfall(int64 CostP2, int64 BarP2, int64 HPBpPerMomentum, int64 MaxHpP2, int64& OutMomentumP2,
@@ -567,20 +719,25 @@ bool LDSkillCraft::Composes(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& 
 bool LDSkillCraft::IsZoneOp(ELDDemoEffectOp Op)
 {
     return Op==ELDDemoEffectOp::Zone || Op==ELDDemoEffectOp::ZoneDamage || Op==ELDDemoEffectOp::ZoneSlow
-        || Op==ELDDemoEffectOp::ZoneBurn || Op==ELDDemoEffectOp::ZoneWet || Op==ELDDemoEffectOp::ZonePush;
+        || Op==ELDDemoEffectOp::ZoneBurn || Op==ELDDemoEffectOp::ZoneWet;
 }
 
 bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects, FLDDemoAbilityValues& Values,
     int64& WindupMs, FString& Error, uint16 Layer)
 {
     using namespace LDSkillCraftDetail;
-    // Every payload of the copy must be deliverable before any of it is folded in: a refused card leaves the skill alone.
+    // Every payload of the copy must be deliverable before any of it is folded in: a refused card leaves the skill alone. A
+    // modifier term the delivery has no use for stays inert (Fits, rule A), but a copy none of whose effects acts is refused.
+    bool bActs=false;
+    for (const FLDDemoEffectDefinition& Effect : Effects) { bActs|=EffectActs(Mode,Effect); }
+    if (!bActs)
+    {
+        Error=FString::Printf(TEXT("A build card does nothing on its host's delivery %d."),int32(Mode));
+        return false;
+    }
     for (const FLDDemoEffectDefinition& Effect : Effects)
     {
-        // The same rule as Fits: a payload the delivery carries, a reshape that acts on it, a delivery_amp naming it.
-        if ((IsPayloadOp(Effect.GetOp()) && !DeliversEffect(Mode,Effect))
-            || (Effect.GetOp()==ELDDemoEffectOp::Reshape && !ReshapeActs(Mode,Effect))
-            || (Effect.GetOp()==ELDDemoEffectOp::DeliveryAmp && (Effect.DeliveryMask & (1u << uint8(Mode)))==0))
+        if (IsPayloadOp(Effect.GetOp()) && !DeliversEffect(Mode,Effect))
         {
             Error=FString::Printf(TEXT("A build card carries effect %d its host's delivery %d cannot deliver."),int32(Effect.GetOp()),int32(Mode));
             return false;
@@ -827,7 +984,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
         case ELDDemoEffectOp::ImpactMagic:
         case ELDDemoEffectOp::TallyDouble: case ELDDemoEffectOp::PushCrash: case ELDDemoEffectOp::PushTransfer:
         case ELDDemoEffectOp::PushRebound: case ELDDemoEffectOp::Tether: case ELDDemoEffectOp::ProjectileFan:
-        case ELDDemoEffectOp::ZonePush: case ELDDemoEffectOp::Tape:
+        case ELDDemoEffectOp::Tape:
         case ELDDemoEffectOp::Demolish: case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::Leap:
         case ELDDemoEffectOp::Flop: case ELDDemoEffectOp::LowHpAmp:
         case ELDDemoEffectOp::Charge:
@@ -863,9 +1020,6 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             case ELDDemoEffectOp::ProjectileFan:
                 // Every further copy adds its extra flights.
                 bFits=AddCount(Into.Count,Effect.BasicCount);
-                break;
-            case ELDDemoEffectOp::ZonePush:
-                bFits=AddCm(Into.DistanceCm,Effect.DistanceCm) && MaxCm(Into.AngleDegrees,Effect.AngleDegrees);
                 break;
             case ELDDemoEffectOp::Tape:
                 // Copies lengthen the tape.
@@ -919,8 +1073,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             bFits=AddInto(Into.DurationMs,Effect.DurationMs);
             break;
         case ELDDemoEffectOp::DisplaceResist:
-            // The strongest resistance; windows add.
-            Into.RatioBp=bAdded ? Effect.RatioBp : FMath::Min(Into.RatioBp,Effect.RatioBp);
+            // Windows add.
             bFits=AddInto(Into.DurationMs,Effect.DurationMs);
             break;
         case ELDDemoEffectOp::HomeTurf:

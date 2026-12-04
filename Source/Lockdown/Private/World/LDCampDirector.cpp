@@ -591,6 +591,7 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
         return false;
     }
     FMotion& Track = Motion.FindOrAdd(Ref.Victim.EntityId);
+    if (Track.bActive) { LDPathSteering::RouteAroundCreations(Track.Points, Track.Index, *Body); }
     FVector Input = Track.bActive ? LDPathSteering::Steering(Track.Points, Track.Index, *Body) : FVector::ZeroVector;
     // The route runs through other monsters (navigation does not go round bodies): a member chasing behind another, or
     // returning past its camp mates, steps round the nearest one ahead instead of pushing into it until its walk stalls.

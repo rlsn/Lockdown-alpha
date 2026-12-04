@@ -63,8 +63,28 @@ bool ALDCombatDirector::ArmBranchRelease(const FLDBodyCombatState& Body, const F
     for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
     {
         if (LDCombatBranchDetail::IsRider(Effect.GetOp())) { CastLedger->Riders.Add(Effect); }
+        if (Effect.GetOp()==ELDDemoEffectOp::ProjectileReturn) { CastLedger->bRecoilReturns=true; }
     }
     return true;
+}
+
+void ALDCombatDirector::RefundReleaseCooldown(const FLDCombatHit& Hit, FLDBodyCombatState& Source, int64 NowMs)
+{
+    using namespace LDCombatBranchDetail;
+    FLDCombatCastLedger* Ledger=Hit.CastLedger.Get();
+    // Once per release, so a refund never refunds again.
+    if (!Ledger || Ledger->HitRefundBp<=0 || Ledger->bHitRefunded || Hit.Source.Kind!=ELDCombatSourceKind::Learned || Source.bPendingDeath) { return; }
+    Ledger->bHitRefunded=true;
+    FLDCombatEntityRecord* Record=FindRecord(Source.Victim.EntityId);
+    FLDCombatTrack* Track=Record ? Record->Tracks.FindByPredicate([&Hit](const FLDCombatTrack& Row)
+    { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Hit.Source.DefinitionId; }) : nullptr;
+    // 分期's shortfall surcharge is a paid cost, not cooldown: only the cooldown before it is refundable.
+    const int64 Refundable=Track ? Track->ReadyAtMs-NowMs-FMath::Max<int64>(Track->LastInstallmentMs,0) : 0;
+    if (!Track || Refundable<=0) { return; }
+    Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Share(Refundable,Ledger->HitRefundBp));
+    MarkViewChanged(Source.Victim.EntityId);
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_HIT_REFUND t=%lld src=%s via=%s creation=%d ready=%lld"),NowMs,*LDLog::Id(Source.Victim.EntityId),
+        *LDLog::Source(Hit.Source),Hit.bCreationContact ? 1 : 0,Track->ReadyAtMs);
 }
 
 bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombatState& Source, FLDBodyCombatState& Target,
@@ -76,24 +96,7 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
     // Once-per-target riders reach each body on its first native hit of the release.
     const bool bFirstOnTarget=!Ledger.RiderStruck.Contains(TargetRef);
     if (bFirstOnTarget) { Ledger.RiderStruck.Add(TargetRef); }
-    // hit_refund: the release's first native hit returns its share of the skill's remaining cooldown (once per release, so
-    // a refund never refunds again).
-    if (Ledger.HitRefundBp>0 && !Ledger.bHitRefunded && Hit.Source.Kind==ELDCombatSourceKind::Learned && !Source.bPendingDeath)
-    {
-        Ledger.bHitRefunded=true;
-        if (FLDCombatEntityRecord* Record=FindRecord(Source.Victim.EntityId))
-        {
-            FLDCombatTrack* Track=Record->Tracks.FindByPredicate([&Hit](const FLDCombatTrack& Row)
-            { return Row.Kind==ELDCombatSourceKind::Learned && Row.DefinitionId==Hit.Source.DefinitionId; });
-            // 分期's shortfall surcharge is a paid cost, not cooldown: only the cooldown before it is refundable.
-            const int64 Refundable=Track ? Track->ReadyAtMs-NowMs-FMath::Max<int64>(Track->LastInstallmentMs,0) : 0;
-            if (Track && Refundable>0)
-            {
-                Track->ReadyAtMs=LDCombatSourceRules::ReduceReadyAt(Track->ReadyAtMs,NowMs,Share(Refundable,Ledger.HitRefundBp));
-                MarkViewChanged(Source.Victim.EntityId);
-            }
-        }
-    }
+    RefundReleaseCooldown(Hit,Source,NowMs);
     for (const FLDDemoEffectDefinition& Effect : Ledger.Riders)
     {
         switch (Effect.GetOp())
@@ -127,14 +130,16 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
             if (Away.IsNearlyZero() || !Movement->CanStartDash(Away,50.)) { break; }
             if (!Movement->StartDemoDash(Away,Cm(Effect.DistanceCm),double(Effect.DurationMs)/1000.,Error)) { return false; }
             if (!LDMatchLifecycle::AddDurationMs(NowMs,Effect.DurationMs,Source.DashUntilMs,Error)) { return false; }
-            if (Effect.bAsDash)
+            // It counts as a voluntary dash (dash triggers); with 回旋镖 it comes back to where it started (ResolveDashCompletions).
+            if (Effect.bAsDash || Ledger.bRecoilReturns)
             {
-                // It counts as a voluntary dash (dash triggers).
                 FLDCombatVoluntaryDash& Voluntary=Source.VoluntaryDash.Emplace();
                 Voluntary.EffectId=Hit.EffectId;
                 Voluntary.Source=Hit.Source;
                 Voluntary.StartFootCm=FootOf(*SourceActor);
                 Voluntary.EndMs=Source.DashUntilMs;
+                Voluntary.ReturnMs=Ledger.bRecoilReturns ? Effect.DurationMs : 0;
+                Voluntary.bDashTriggers=Effect.bAsDash;
             }
             break;
         }
@@ -148,8 +153,8 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
             FindBody(TargetRef,&TargetActor);
             if (!SourceActor || !TargetActor || SourceActor==TargetActor) { break; }
             // A swap is a forced displacement of its victim: it counts toward the victim's diminishing (never shortening it),
-            // and a steady victim makes the whole swap fail, returning half of the skill's remaining cooldown.
-            if (NowMs<Target.Displacement.SteadyUntilMs)
+            // and a steady or unmovable (扎马步) victim makes the whole swap fail, returning half of the skill's remaining cooldown.
+            if (NowMs<Target.Displacement.SteadyUntilMs || DisplacementKeepBp(Target,NowMs)<=0)
             {
                 if (FLDCombatEntityRecord* Record=Hit.Source.Kind==ELDCombatSourceKind::Learned ? FindRecord(Source.Victim.EntityId) : nullptr)
                 {

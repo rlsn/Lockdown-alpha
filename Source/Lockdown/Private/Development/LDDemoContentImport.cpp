@@ -130,7 +130,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_bowling", ELDDemoCardId, BuildBowling),
     DEMO_ID("cards", "build_leash", ELDDemoCardId, BuildLeash),
     DEMO_ID("cards", "build_fan_shot", ELDDemoCardId, BuildFanShot),
-    DEMO_ID("cards", "build_desk_fan", ELDDemoCardId, BuildDeskFan),
     DEMO_ID("cards", "build_tape", ELDDemoCardId, BuildTape),
     DEMO_ID("cards", "build_demolish", ELDDemoCardId, BuildDemolish),
     DEMO_ID("cards", "build_escort", ELDDemoCardId, BuildEscort),
@@ -317,7 +316,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "push_rebound", ELDDemoEffectOp, PushRebound),
     DEMO_ID("effect_ops", "tether", ELDDemoEffectOp, Tether),
     DEMO_ID("effect_ops", "projectile_fan", ELDDemoEffectOp, ProjectileFan),
-    DEMO_ID("effect_ops", "zone_push", ELDDemoEffectOp, ZonePush),
     DEMO_ID("effect_ops", "tape", ELDDemoEffectOp, Tape),
     DEMO_ID("effect_ops", "demolish", ELDDemoEffectOp, Demolish),
     DEMO_ID("effect_ops", "escort_bag", ELDDemoEffectOp, EscortBag),
@@ -386,8 +384,8 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredCards[] = {{0, 199}, {201, 202}, {205, 205}, {207, 211}, {213, 218}, {220, 223},
         {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274}, {276, 279},
         {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {314, 315}, {322, 322}, {338, 339}, {341, 341}, {344, 349}, {356, 356},
-        {364, 364}, {368, 368}, {370, 370}, {374, 374}, {379, 379}, {384, 385}, {392, 392}, {398, 398}, {400, 400}};
-    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {297, 297}, {299, 299}, {302, 302}, {306, 306}, {316, 317}, {328, 328}, {330, 330}};
+        {364, 364}, {368, 368}, {370, 370}, {374, 374}, {379, 379}, {382, 382}, {384, 385}, {392, 392}, {398, 398}, {400, 400}};
+    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {297, 297}, {299, 299}, {302, 302}, {306, 306}, {314, 314}, {316, 317}, {328, 328}, {330, 330}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
         {TEXT("stats"), RetiredStats}, {TEXT("cards"), RetiredCards}, {TEXT("statuses"), RetiredStatuses},
@@ -943,6 +941,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("LEADER.CircleRadiusCm"), &P.LeaderCircleRadiusCm}, {TEXT("LEADER.CircleMaxOffsetCm"), &P.LeaderCircleMaxOffsetCm},
         {TEXT("COMBAT.FogRadiusCm"), &P.FogRadiusCm},
         {TEXT("COMBAT.ConductRadiusCm"), &P.ConductRadiusCm}, {TEXT("COMBAT.OverloadRadiusCm"), &P.OverloadRadiusCm},
+        {TEXT("COMBAT.BagKickCm"), &P.BagKickCm},
         {TEXT("CAMP.ClearOrbRadiusCm"), &P.CampClearOrbRadiusCm},
         {TEXT("FIELD.SpawnSeparationCm"), &P.FieldSpawnSeparationCm},
         {TEXT("FIELD.SpawnCaptureDistanceCm"), &P.FieldSpawnCaptureDistanceCm},
@@ -1058,7 +1057,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         || !Check.Require(P.OverloadBreachStacks <= P.BreachMaxStacks && P.FogIntervalMs <= P.FogMs
             && P.FogRadiusCm.Numerator > 0 && P.ConductRadiusCm.Numerator > 0
             && P.OverloadRadiusCm.Numerator > 0, F.Path,
-            TEXT("element reactions need positive radii, overload stacks within the breach cap and fog pulses inside the fog")))
+            TEXT("element reactions need positive radii, overload stacks within the breach cap and fog pulses inside the fog"))
+        || !Check.Require(P.BagKickCm.Numerator > 0, F.Path, TEXT("a kicked bag slides a positive distance")))
     {
         return false;
     }
@@ -1449,7 +1449,7 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::AllIn) |
     OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak) |
     // r2 card library atoms.
-    OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundMark) | OpBit(ELDDemoEffectOp::Charge) |
+    OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundMark) | OpBit(ELDDemoEffectOp::Charge) |
     // Re-routing atoms.
     OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack);
 // Y06 shares S13 A1's shield_burst_break.
@@ -1479,7 +1479,7 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::ReactionElement) | OpBit(ELDDemoEffectOp::OverhealShield)
     | OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash)
     | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan)
-    | OpBit(ELDDemoEffectOp::ZonePush) | OpBit(ELDDemoEffectOp::Tape)
+    | OpBit(ELDDemoEffectOp::Tape)
     | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop)
     | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundMark) | OpBit(ELDDemoEffectOp::Charge)
     // Re-routing atoms: derived carriers settle the source skill payload.
@@ -1840,7 +1840,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         break;
     case ELDDemoEffectOp::Bag:
         // N4: life (BaseP2 + LimitP2 per level, times RatioBp when set), body radius (DistanceCm), blast radius (RadiusCm),
-        // the live count (Count) and the wall between two bags (ExtraDistanceCm, 0 = none).
+        // the live count (Count) and its length as a wall (ExtraDistanceCm, 0 = a block).
         if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
             || !IntInto(F, TEXT("count"), Out.Count, 1, 2)
             || !F.Fixed(TEXT("hp_base"), TEXT("hp"), TEXT("p2"), Out.BaseP2, 1)
@@ -1848,7 +1848,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !OptionalFixed(F, TEXT("hp_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
             || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
             || !F.Fraction(TEXT("size"), TEXT("cm"), Out.DistanceCm, true)
-            || (F.Has(TEXT("wall_width")) && !F.Fraction(TEXT("wall_width"), TEXT("cm"), Out.ExtraDistanceCm, true))
+            || (F.Has(TEXT("length")) && !F.Fraction(TEXT("length"), TEXT("cm"), Out.ExtraDistanceCm, true))
             || !Check.Require(Out.RadiusCm.Numerator > 0 && Out.DistanceCm.Numerator > 0, Path, TEXT("a bag has a body and a blast")))
         { return false; }
         break;
@@ -2095,12 +2095,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !IntInto(F, TEXT("extra"), Out.BasicCount, 1, 4)
             || !F.Fraction(TEXT("angle"), TEXT("degrees"), Out.AngleDegrees, true)) { return false; }
         break;
-    case ELDDemoEffectOp::ZonePush:
-        // Every pulse of the zone pushes the enemies inside its AngleDegrees cone (around the cast direction) DistanceCm out.
-        if (!F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
-            || !F.Fraction(TEXT("angle"), TEXT("degrees"), Out.AngleDegrees, true)
-            || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a zone push needs a distance"))) { return false; }
-        break;
     case ELDDemoEffectOp::Tape:
         // A DistanceCm tape across the landing point for DurationMs: an enemy that crosses it is stunned SecondaryDurationMs
         // and slowed RatioBp for ExtraDurationMs, once per tape.
@@ -2193,9 +2187,8 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
         break;
     case ELDDemoEffectOp::DisplaceResist:
-        // The caster keeps RatioBp of the forced displacement it takes for DurationMs after the release.
-        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
-            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
+        // Another body's forced displacement does not move the caster for DurationMs after the release (扎马步).
+        if (!F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
         break;
     case ELDDemoEffectOp::HomeTurf:
         // Released while its caster stands in one of its own creations, the skill's knockback, control, area and creation
@@ -2670,9 +2663,10 @@ bool BuildShape(const FLDDemoCardDefinition& Card, const FOpMask& Mask, FCheck& 
     const FOpMask Riders = OpBit(ELDDemoEffectOp::MomentumGain) | OpBit(ELDDemoEffectOp::MomentumSteal)
         | OpBit(ELDDemoEffectOp::DashBack) | OpBit(ELDDemoEffectOp::SkillLifesteal) | OpBit(ELDDemoEffectOp::Swap);
     const FOpMask ZonePayloads = OpBit(ELDDemoEffectOp::ZoneDamage) | OpBit(ELDDemoEffectOp::ZoneSlow)
-        | OpBit(ELDDemoEffectOp::ZoneBurn) | OpBit(ELDDemoEffectOp::ZoneWet) | OpBit(ELDDemoEffectOp::ZonePush);
-    // Rule 1: a flight shaper that also shapes knocked bodies names the flies term, so its host has a flight or a push.
-    const FOpMask FlightShapers = OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce)
+        | OpBit(ELDDemoEffectOp::ZoneBurn) | OpBit(ELDDemoEffectOp::ZoneWet);
+    // Rule 1: a flight shaper that also shapes knocked bodies names the flies term, so its host has a flight or a push
+    // (wall_bounce also turns the host's bags and walls, so it fits any host).
+    const FOpMask FlightShapers = OpBit(ELDDemoEffectOp::ProjectileReturn)
         | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::ProjectilePierce);
     if (!Check.Require(!(Mask & Riders).Any() || Has(ELDDemoEffectOp::Damage), Path,
             TEXT("a build card's momentum, dash-back, lifesteal or swap rides a damaging hit it carries"))

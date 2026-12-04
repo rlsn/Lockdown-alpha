@@ -42,5 +42,6 @@
 - **休息发牌**（`GrantRestOffers`，每次中途休息与重抽同时发放）：每位参赛者排一组 `Rest`（任意构筑牌）与一组 `RestMechanism`（只抽产出位移、造物、元素或自身增益条款的构筑牌）三选一，不足少给，再退到任意构筑牌、普通牌组。
 - **野外事件奖励**（`PayFieldReward` / `CommitOwedFieldReward`）按 `(EventKind, Serial)` 幂等记账，都给属性点（悬赏击杀仍排一组牌）；暂态锁定时进入待付队列由权威步重试，终局冻结后停止。
 - **DEV 质变预设**（`LDBreakoutPresets`）与 **DEV 发牌**（`ELDDevTestOp::GrantCard`，直接放入牌库）只在 DEV 测试会话开放，供手感验证。
+  预设里的流派（`bAIGoal` 为假）只供测试菜单一键配出地形与构筑规则的满级构筑，不进 AI 的质变目标。
 - **DEV 自由构筑**（`SetSkill`、`InstallCard`、`UnlockSlots`、`ClearCards`）复用 `ApplySetDelivery`、`ReceiveCard`、`ApplyInstallCard` 与 `OpenSlots`，
   只把场内锁与技能槽锁视为已解除，经 `InstallBuild` 提交；卡与技能是否合法仍由同一套规则判断。

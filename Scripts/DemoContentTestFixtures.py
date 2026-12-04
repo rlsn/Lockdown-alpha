@@ -153,6 +153,7 @@ def content_fixture():
         ("COMBAT.CorrodeBreachSec", "s", 5),
         ("COMBAT.FrostbiteAttackSlow", "ratio", 0.25),
         ("COMBAT.FrostbiteSec", "s", 2.5),
+        ("COMBAT.BagKickCm", "cm", 400),
         ("GROUND.PuddleRadiusCm", "cm", 150),
         ("GROUND.PuddleSec", "s", 5),
         ("GROUND.PuddleTickSec", "s", 0.25),
