@@ -182,6 +182,9 @@ public:
         const FLDGameplayWritePermit& Permit, FString& Detail);
     ELDGrowthReason DevUnlockSlots(const FGuid& ContenderId, uint8 Count, const FLDGameplayWritePermit& Permit, FString& Detail);
     ELDGrowthReason DevClearCards(const FGuid& ContenderId, const FLDGameplayWritePermit& Permit, FString& Detail);
+    // A saved build's points spent beyond the level's (shop spending above its awards): Points come off the unspent pool as
+    // shop spending. NotEnoughPoints when fewer are unspent.
+    ELDGrowthReason DevSpendPoints(const FGuid& ContenderId, int64 Points, const FLDGameplayWritePermit& Permit, FString& Detail);
 
 private:
     friend class FLDDemoGrowthBuildCommandsTest;

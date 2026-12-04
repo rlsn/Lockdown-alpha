@@ -1211,8 +1211,10 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
             if (!M->Combat->SetUnlimitedSkills(ContenderId, Command.Amount == 1, Permit, Detail)) { Reason = ELDGrowthReason::DataInvalid; }
             break;
         case ELDDevTestOp::GrantTestPoints:
-            // Admitted only in a DEV test room (the VFX test field or an opted-in development room); a saved build replays its points.
+            // Admitted only in a DEV test room (the VFX test field or an opted-in development room); a saved build replays its
+            // net points beyond the level's: awarded when positive, spent when negative.
             if (!LDGrowthWire::IsBuildLifePhase(Life.Phase)) { Reason = ELDGrowthReason::LifePhaseChanged; }
+            else if (Command.Amount < 0) { Reason = M->Development->DevSpendPoints(ContenderId, -Command.Amount, Permit, Detail); }
             else { Reason = M->Development->GrantAwardPoints(ContenderId, Command.Amount, FGuid::NewGuid(), Permit); }
             break;
         case ELDDevTestOp::SetDummyInfiniteHealth:

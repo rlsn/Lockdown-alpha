@@ -1252,6 +1252,10 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
         LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), int64(ELDDemoElement::Rot), 4)), ELDGrowthReason::None);
     GrowthTestReason(*this, TEXT("InstallCard refuses a place past the body"),
         LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), 0, 5)), ELDGrowthReason::InvalidRequest);
+    GrowthTestReason(*this, TEXT("GrantTestPoints spends with a negative amount"),
+        LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::GrantTestPoints, -3)), ELDGrowthReason::None);
+    GrowthTestReason(*this, TEXT("GrantTestPoints refuses zero"),
+        LDDevTest::ValidateShape(Command(1, 1, 1, ELDDevTestOp::GrantTestPoints, 0)), ELDGrowthReason::NumericDomain);
     GrowthTestReason(*this, TEXT("SetSkill sets 非攻击 with amount 2"),
         LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::SetSkill, TEXT("skill_a"), 2, 0)), ELDGrowthReason::None);
     GrowthTestReason(*this, TEXT("SetSkill refuses an unknown mode"),

@@ -141,7 +141,7 @@ LDDevPanel::FSavedBuild LDDevPanel::CaptureBuild(const FLDProgressionView& View,
     Build.XP=View.CumulativeXP;
     int64 Allocated=0;
     for(const FLDStatPointsView& Stat:View.StatPoints){Allocated+=FMath::Max(0,Stat.Points);}
-    Build.ExtraPoints=FMath::Max<int64>(0,View.UnspentPoints+Allocated-EarnedPoints);
+    Build.ExtraPoints=View.UnspentPoints+Allocated-EarnedPoints;
     auto SlotOf=[&View](FName Active)
     {
         const FLDActiveSlotView* On=View.Actives.FindByPredicate([Active](const FLDActiveSlotView& A){return A.DefinitionId==Active;});
@@ -198,7 +198,7 @@ bool LDDevPanel::DecodeBuild(const FString& Text,FSavedBuild& Out)
     };
     auto Int=[](const FString& Part,int64 Min,int64 Max,int64& Value)
     {
-        return Part.IsNumeric()&&LexTryParseString(Value,*Part)&&Value>=Min&&Value<=Max;
+        return !Part.IsEmpty()&&Part.IsNumeric()&&LexTryParseString(Value,*Part)&&Value>=Min&&Value<=Max;
     };
     TArray<FString> Fields;
     Text.ParseIntoArray(Fields,TEXT(";"),false);
@@ -209,7 +209,7 @@ bool LDDevPanel::DecodeBuild(const FString& Text,FSavedBuild& Out)
         if(!Fields[Index].StartsWith(Keys[Index],ESearchCase::CaseSensitive)){return false;}
         Fields[Index].RightChopInline(FCString::Strlen(Keys[Index]));
     }
-    if(!Int(Fields[0],0,MAX_int64,Out.XP)||!Int(Fields[1],0,MAX_int64,Out.ExtraPoints)){return false;}
+    if(!Int(Fields[0],0,MAX_int64,Out.XP)||!Int(Fields[1],MIN_int64+1,MAX_int64,Out.ExtraPoints)){return false;}
     TArray<FString> Items,Parts;
     Fields[2].ParseIntoArray(Items,TEXT(","));
     for(const FString& Item:Items)
@@ -399,7 +399,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         // A named action: runs through RunAction (repeat, favourites); the widget name is its stable id.
         auto Action=[&](UHorizontalBox* Line,FName Id,const FString& Caption,TFunction<void()> Callback)
         {
-            FAction Entry;Entry.Label=Caption;Entry.Run=MoveTemp(Callback);Entry.Scope=CurScope;Entry.bHostOnly=bCurHost;
+            FAction Entry;Entry.Label=Caption;Entry.Run=MoveTemp(Callback);Entry.Scope=CurScope;Entry.bHostOnly=bCurHost;Entry.Available=Rows.Last().Available;
             Actions.Add(Id,MoveTemp(Entry));
             return AddButton(Line,Caption,[this,Id](){RunAction(Id);},Id);
         };
@@ -449,7 +449,14 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         }
         {
             UHorizontalBox* Line=Row(TEXT("立即复活 复活 revive respawn"));
-            Gate([this](){return ShownView.bValid&&ShownView.LifePhase==ELDLifePhase::Dead;});
+            // A field death waiting for its timer; a stage change retires bodies as Dead without one.
+            Gate([this,Stage]()
+            {
+                const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+                const FLDTimelineView* T=Stage();
+                return PC&&PC->OwnerState.LifePhase==ELDLifePhase::Dead&&PC->OwnerState.RespawnAtMs>0
+                    &&T&&(T->Stage==ELDMatchStage::Field||T->Stage==ELDMatchStage::FinalField);
+            });
             Action(Line,TEXT("DevTestRevive"),LDDevTest::OpLabel(ELDDevTestOp::Revive),[this](){Send(ELDDevTestOp::Revive);});
         }
         {
@@ -866,7 +873,15 @@ void ULDDevTestPanel::RunAction(FName Id)
         ToggleFavorite(Id);
         return;
     }
-    TFunction<void()> Callback=Found->Run;
+    // Repeat runs the action by id, so it meets the same availability check later.
+    TFunction<void()> Callback=[this,Id]()
+    {
+        const FAction* Action=Actions.Find(Id);
+        if(!Action){return;}
+        if(Action->Available&&!Action->Available()){ShowFeedback(FString::Printf(TEXT("%s：当前阶段不可用"),*Action->Label),DevPanelWarning);return;}
+        TFunction<void()> Run=Action->Run;
+        Run();
+    };
     Remember(Found->Label,Callback);
     Callback();
 }
@@ -914,7 +929,7 @@ void ULDDevTestPanel::RebuildFavorites()
     for(const FName& Id:Favorites)
     {
         const FAction* Found=Actions.Find(Id);
-        if(!Found||!LDDevPanel::Shows(Found->Scope,Found->bHostOnly,bTestField,bHost)){continue;}
+        if(!Found||!LDDevPanel::Shows(Found->Scope,Found->bHostOnly,bTestField,bHost)||(Found->Available&&!Found->Available())){continue;}
         ULDCommandButton* Pin=LDWidgets::Button(WidgetTree,Found->Label,[this,Id](){RunAction(Id);},false,FName(*(TEXT("DevTestFav_")+Id.ToString())));
         ScaleNewText(Cast<UTextBlock>(Pin->GetContent()));
         FavoriteBox->AddChildToWrapBox(Pin);
@@ -1244,8 +1259,8 @@ void ULDDevTestPanel::LoadBuild(int32 Index)
     auto Add=[this](TFunction<bool()> Run,bool bRetry=false){FLoadStep Step;Step.Run=MoveTemp(Run);Step.bRetry=bRetry;LoadSteps.Add(MoveTemp(Step));};
     Add([this](){return Send(ELDDevTestOp::ResetToMatchStart);});
     if(Build.XP>0){Add([this,XP=Build.XP](){return Send(ELDDevTestOp::GrantExperience,XP);});}
-    // Awarded points beyond the level's (a reset clears them) before the allocations that spend them.
-    if(Build.ExtraPoints>0){Add([this,Points=Build.ExtraPoints](){return Send(ELDDevTestOp::GrantTestPoints,Points);});}
+    // The net points beyond the level's (a reset clears awards and shop spending) before the allocations.
+    if(Build.ExtraPoints!=0){Add([this,Points=Build.ExtraPoints](){return Send(ELDDevTestOp::GrantTestPoints,Points);});}
     for(const auto& Skill:Build.Skills){Add([this,Skill](){return Send(ELDDevTestOp::SetSkill,Skill.bNonAttack?2:1,Skill.Id,Skill.Slot);});}
     for(const auto& Card:Build.Installed)
     {

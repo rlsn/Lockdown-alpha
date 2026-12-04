@@ -68,7 +68,7 @@ enum class ELDDevTestOp : uint8
     DecideMatch = 28,
     // Definition = a build or passive card id, Amount 1..20: that many copies into the caller's library (uninstalled).
     GrantCard = 29,
-    // VFX test map only. Points go to the owner; dummy health is a host setting.
+    // DEV test rooms. Amount > 0 awards the owner that many points, < 0 spends them; dummy health is a host setting.
     GrantTestPoints = 30,
     SetDummyInfiniteHealth = 31,
     SetNoCooldown = 32,

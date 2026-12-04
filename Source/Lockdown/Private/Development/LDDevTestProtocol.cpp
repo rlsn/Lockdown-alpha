@@ -126,8 +126,11 @@ ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
     case ELDDevTestOp::AllocatePoints:
     case ELDDevTestOp::AdvanceCountdown:
     case ELDDevTestOp::GrantCard:
-    case ELDDevTestOp::GrantTestPoints:
         bAmountValid = Command.Amount > 0;
+        break;
+    // Positive awards points; negative spends them (a saved build's shop spending beyond its awards).
+    case ELDDevTestOp::GrantTestPoints:
+        bAmountValid = Command.Amount != 0 && Command.Amount != MIN_int64;
         break;
     // SetAttribute and SetMomentum take any amount from 0; the commit checks momentum against MOMENTUM.Max.
     case ELDDevTestOp::SetAttribute:

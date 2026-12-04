@@ -41,7 +41,7 @@ namespace LDDevPanel
     // The XP a grant needs to reach Level from CumulativeXP (false: unknown level or not above the current one).
     LOCKDOWN_API bool LevelXPNeeded(TConstArrayView<int64> Thresholds,int64 CumulativeXP,int32 Level,int64& OutXP);
 
-    // An own build saved locally to replay later: XP, the points beyond what that XP earns (awards less shop spending),
+    // An own build saved locally to replay later: XP, the signed points beyond what that XP earns (awards less shop spending),
     // the skill and attack mode in each slot, installed cards with their place (0..2 skill slot, 3 dash, 4 body), element
     // and picked skill (0 none, 1..3 Q/W/E), the library and the allocated stat points.
     struct FSavedBuild
@@ -120,6 +120,8 @@ private:
         TFunction<void()> Run;
         LDDevPanel::EScope Scope=LDDevPanel::EScope::Practice;
         bool bHostOnly=false;
+        // Its row's Available: favourites and repeat check it like the row does.
+        TFunction<bool()> Available;
     };
     struct FChip
     {

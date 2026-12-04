@@ -2023,6 +2023,9 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("An empty build round-trips"),LDDevPanel::DecodeBuild(LDDevPanel::EncodeBuild(Empty),Loaded)&&Loaded.Skills.IsEmpty()&&Loaded.XP==0);
         TestFalse(TEXT("A slot past E is refused"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=0;s=3:skill_a:0;c=;l=;p="),Loaded));
         TestFalse(TEXT("An unknown element is refused"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=0;s=;c=card:0:9:0;l=;p="),Loaded));
+        View.UnspentPoints=0;
+        TestEqual(TEXT("Shop spending beyond awards saves as negative points"),LDDevPanel::CaptureBuild(View,5).ExtraPoints,int64(-2));
+        TestTrue(TEXT("Negative points decode"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=-2;s=;c=;l=;p="),Loaded)&&Loaded.ExtraPoints==-2);
         TestFalse(TEXT("A pick past E is refused"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=0;s=;c=card:4:0:4;l=;p="),Loaded));
         TestFalse(TEXT("A truncated save is refused"),LDDevPanel::DecodeBuild(TEXT("xp=10;s="),Loaded));
     }

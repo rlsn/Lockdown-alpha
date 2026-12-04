@@ -2137,6 +2137,36 @@ ELDGrowthReason ALDDevelopmentDirector::DevClearCards(const FGuid& ContenderId, 
     return Reason;
 }
 
+ELDGrowthReason ALDDevelopmentDirector::DevSpendPoints(const FGuid& ContenderId, int64 Points, const FLDGameplayWritePermit& Permit,
+    FString& Detail)
+{
+    Detail.Reset();
+    FRecord* Record = Records.Find(ContenderId);
+    if (!Record || !Content.IsValid())
+    {
+        Detail = TEXT("The contender has no growth record in this match.");
+        return ELDGrowthReason::NotContender;
+    }
+    if (Points < 1 || Record->Build.ShopSpentPoints > MAX_int64 - Points) { return ELDGrowthReason::NumericDomain; }
+    int64 Unspent = 0;
+    if (const ELDGrowthReason Reason = LDProgression::UnspentPoints(Content->Get(), Record->Build, Record->Progression.CumulativeXP, Unspent);
+        Reason != ELDGrowthReason::None)
+    {
+        return Reason;
+    }
+    if (Unspent < Points)
+    {
+        Detail = FString::Printf(TEXT("%lld unspent, %lld asked"), Unspent, Points);
+        return ELDGrowthReason::NotEnoughPoints;
+    }
+    FLDGrowthBuild NewBuild = Record->Build;
+    NewBuild.ShopSpentPoints += Points;
+    FLDProgressionState NewProgression = Record->Progression;
+    const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
+    if (Reason == ELDGrowthReason::None) { Detail = FString::Printf(TEXT("%lld points spent"), Points); }
+    return Reason;
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 FLDPrepareGrowthResult ALDDevelopmentDirector::DevPrepareReset(const FGuid& ContenderId) const
 {
