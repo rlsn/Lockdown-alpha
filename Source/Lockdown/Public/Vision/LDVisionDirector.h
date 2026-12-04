@@ -369,6 +369,8 @@ public:
         uint32 ObservationEpoch, const FLDGameplayWritePermit& Permit, FString& Error);
     bool ReleaseObservedOrder(const ALDPlayerController& Caller, const FLDMoveIdentity& Order, FString& Error);
     ELDSightResult TraceSight(const FVector& SourceFootCm, const FVector& TargetFootCm, const FLDWorldRevision& Expected) const;
+    // Whether a foot point lies inside the world sight covers; TraceReach reports any other point as InvalidPoint.
+    bool InSightBounds(const FVector& FootCm) const { return Sight.InBounds(FootCm); }
     // Whether a skill reaches from SourceFootCm to TargetFootCm: walls only, never heights (FLDSightGeometry::TraceReach).
     ELDSightResult TraceReach(const FVector& SourceFootCm, const FVector& TargetFootCm, const FLDWorldRevision& Expected,
         const AActor* TargetActor = nullptr, bool bFlightEnds = false) const;

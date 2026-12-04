@@ -427,3 +427,17 @@ bool ALDPlayerController::ReadInspected(FLDObservedUnitView& Out) const
         && Read.Frame->MatchGeneration==OwnerState.Match && Read.Frame->ObserverLife==OwnerState.Life
         && Relay->ReadUnit(Inspected,InspectedEpoch,Out);
 }
+
+bool ALDPlayerController::ReadLineUnitFeet(FVector& OutFeet) const
+{
+    const int32 Slot=QuickCastSlotIndex(ArmedEntry);
+    const auto* Relay=LocalView();
+    if (Slot==INDEX_NONE || !LineUnits[Slot].IsSet() || !Relay) { return false; }
+    const auto Read=Relay->ReadObservedFrame();
+    FLDObservedUnitView Unit;
+    if (!Read.Frame || Read.Status!=ELDObservedViewStatus::Current || Read.Frame->MatchGeneration!=OwnerState.Match
+        || Read.Frame->ObserverLife!=OwnerState.Life || !Relay->ReadUnit(LineUnits[Slot]->Handle,LineUnits[Slot]->Epoch,Unit))
+    { return false; }
+    OutFeet=Unit.FeetCm;
+    return true;
+}

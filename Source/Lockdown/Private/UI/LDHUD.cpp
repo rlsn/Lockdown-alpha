@@ -4259,18 +4259,21 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                 if(WallCm>0.){GroundLine(FVector(End.X,End.Y,AuthorityFeet.Z),FVector(-Dir.Y,Dir.X,0.),WallCm);}
             }
         }
-        // A locked wall or tape pinned on a body: its line stands at the pin, along the drag (square to the lock without one).
+        // A locked wall or tape pinned on a body: its line stands at that body's feet, along the drag from the press point
+        // (square to the lock without one).
         FVector Pin=FVector::ZeroVector;
         if(bUnitTarget&&bArmedEntry&&PC->ReadLineAnchor(Pin)&&PC->Navigation&&PC->Navigation->AimPoint(AuthorityFeet.Z,AimWorldPoint))
         {
+            FVector Centre=Pin;
+            PC->ReadLineUnitFeet(Centre);
             const double LineCm=PC->LineAimLengthCm(Armed);
             const FVector Drag(AimWorldPoint.X-Pin.X,AimWorldPoint.Y-Pin.Y,0.);
-            const FVector Throw=FVector(Pin.X-AuthorityFeet.X,Pin.Y-AuthorityFeet.Y,0.).GetSafeNormal2D();
+            const FVector Throw=FVector(Centre.X-AuthorityFeet.X,Centre.Y-AuthorityFeet.Y,0.).GetSafeNormal2D();
             const FVector Along=Drag.Size2D()>=40.?Drag.GetSafeNormal2D():FVector(-Throw.Y,Throw.X,0.);
             if(LineCm>0.&&!Along.IsNearlyZero())
             {
                 const FVector Half=Along*LineCm*.5;
-                DrawWorldSegment(Pin-Half+FVector(0,0,4.f),Pin+Half+FVector(0,0,4.f),Preview,4.f);
+                DrawWorldSegment(Centre-Half+FVector(0,0,4.f),Centre+Half+FVector(0,0,4.f),Preview,4.f);
                 DrawWorldSegment(Pin+FVector(0,0,4.f),FVector(AimWorldPoint.X,AimWorldPoint.Y,AimWorldPoint.Z+4.f),Preview.CopyWithNewOpacity(Preview.A*.4f),1.4f);
             }
         }

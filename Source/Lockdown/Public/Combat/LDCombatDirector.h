@@ -1958,7 +1958,7 @@ private:
     bool AreaSees(const FVector& Anchor, const FVector& Point, bool& bSees, FString& Error) const;
     // The first live bag a flight of RadiusCm meets on From -> To (its fraction in OutFraction), or INDEX_NONE: an enemy bag,
     // or a bouncy bag of another of its owner's releases (EffectId: the flight's release). bCarried: a carrying flight pushes
-    // ordinary enemy bags along instead, so only an enemy board (escort, reflecting) counts among them.
+    // ordinary enemy bags along instead, so only an enemy board (escort, reflecting) or bouncy wall counts among them.
     int32 FirstBagOnSegment(const FGuid& Source, const FVector& From, const FVector& To, double RadiusCm, double& OutFraction,
         const FGuid& EffectId=FGuid(), bool bCarried=false) const;
     bool BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Source) const;

@@ -220,6 +220,9 @@ public:
     ELDDemoTargetMode ReadLineLengths(ELDCombatEntry Entry, double& OutWallCm, double& OutTapeCm) const;
     // While a dragged release is held: the ground point it is pinned to (its centre); the pointer sets its line.
     bool ReadLineAnchor(FVector& OutAnchor) const;
+    // While a dragged locked release is held: the observed feet of the body it pinned, where its line stands (the anchor
+    // stays the press point the drag is measured from). False without a pinned body in the current observed frame.
+    bool ReadLineUnitFeet(FVector& OutFeet) const;
     // Shift held (either side): the world command being issued joins the server's shift queue instead of replacing
     // the current order (ULDNavigationComponent, 2026-11-06 user decision). Fixed modifier, never a rebindable action.
     bool IsQueueModifierDown() const;
