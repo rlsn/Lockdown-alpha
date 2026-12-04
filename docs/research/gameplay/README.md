@@ -10,6 +10,7 @@
 
 | 内容 | 位置 |
 | --- | --- |
+| v0.15.0 白板技能基线的游戏性审计（核心循环、构筑、平衡、终局、路线图；机器人整局与对决实测） | [GAMEPLAY_AUDIT.md](GAMEPLAY_AUDIT.md) |
 | v0.14.2 基线研究（构筑矩阵、交互图谱、经济、战斗与终局、外部标杆、实验工坊、重构提案） | 本目录 `*.md`；数据 `data/` 由 `Scripts\GameplayResearchLab.py` 生成（测试 `Scripts\TestGameplayResearchLab.py`） |
 | 威胁语法、技能审查、控制链研究与模型脚本 | `reconstruction/batch-01/research/S3/` |
 | 干净基线与 empower off/on 评估清单 | `reconstruction/batch-01/research/S5/` |

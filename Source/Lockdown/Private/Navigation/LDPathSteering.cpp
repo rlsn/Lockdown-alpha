@@ -13,6 +13,8 @@
 #include "Engine/World.h"
 #include "World/LDNativeGround.h"
 #include "World/LDSpawnPlacement.h"
+#include "Combat/LDCombatBagBlocker.h"
+#include "Vision/LDWorldViewRelay.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace LDPathSteering
@@ -109,8 +111,200 @@ namespace LDPathSteering
         return Delta.GetSafeNormal2D()*Scale;
     }
 
+    namespace CreationRoute
+    {
+        // The parameter at which segment A-B enters the box of half extents (Long, Wide) in the creation's own plan frame.
+        bool Enters(const FVector2D& A, const FVector2D& B, double Long, double Wide, double& OutT)
+        {
+            double Enter = 0., Leave = 1.;
+            const FVector2D D = B - A;
+            const double Lo[2] = {-Long, -Wide}, Hi[2] = {Long, Wide};
+            for (int32 Axis = 0; Axis < 2; ++Axis)
+            {
+                const double From = Axis == 0 ? A.X : A.Y, Step = Axis == 0 ? D.X : D.Y;
+                if (FMath::Abs(Step) < UE_SMALL_NUMBER)
+                {
+                    if (From <= Lo[Axis] || From >= Hi[Axis]) { return false; }
+                    continue;
+                }
+                double T0 = (Lo[Axis] - From) / Step, T1 = (Hi[Axis] - From) / Step;
+                if (T0 > T1) { Swap(T0, T1); }
+                Enter = FMath::Max(Enter, T0);
+                Leave = FMath::Min(Leave, T1);
+                if (Enter >= Leave) { return false; }
+            }
+            OutT = Enter;
+            return true;
+        }
+
+        // A point just inside a creation's box (a body pressed against it, a waypoint beside it) put on the box's nearest face.
+        FVector2D Outside(const FVector2D& P, double Long, double Wide)
+        {
+            const double ByX = Long - FMath::Abs(P.X), ByY = Wide - FMath::Abs(P.Y);
+            if (ByX <= 0. || ByY <= 0.) { return P; }
+            return ByY <= ByX ? FVector2D(P.X, (P.Y >= 0. ? 1. : -1.) * (Wide + 1.)) : FVector2D((P.X >= 0. ? 1. : -1.) * (Long + 1.), P.Y);
+        }
+
+        void Collect(UWorld& World, TArray<FLDCreationFootprint>& Out)
+        {
+            for (TActorIterator<ALDCombatBagBlocker> It(&World); It; ++It)
+            {
+                if (It->GetActorEnableCollision()) { Out.Add(It->Footprint()); }
+            }
+            for (TActorIterator<ALDObservedProjectileProxy> It(&World); It; ++It)
+            {
+                FLDCreationFootprint Print;
+                if (It->CollidesLocally() && It->ReadFootprint(Print)) { Out.Add(Print); }
+            }
+        }
+    }
+
+    bool RouteAroundCreations(TArray<FVector>& Path, int32 Index, const ACharacter& Body)
+    {
+        UWorld* World = Body.GetWorld();
+        const auto* Capsule = Body.GetCapsuleComponent();
+        const auto* Move = Body.GetCharacterMovement();
+        const auto* Registry = World ? World->GetSubsystem<ULDMapRegistry>() : nullptr;
+        if (!Path.IsValidIndex(Index) || !World || !Capsule || !Move) { return false; }
+        TArray<FLDCreationFootprint> Prints;
+        CreationRoute::Collect(*World, Prints);
+        if (Prints.IsEmpty()) { return false; }
+        const FVector Foot = Body.GetNavAgentLocation(), Goal = Path[Index];
+        const double Radius = Capsule->GetScaledCapsuleRadius();
+        // The first creation the walk to the waypoint runs into, on this level; every creation of this level the body is not
+        // inside and the waypoint is not on bounds the detour's legs too. A body pressed against a creation or a waypoint
+        // beside one (a target standing behind a wall) counts from the face it is at: only being inside it (a wall raised on
+        // the body, which walks out of it) leaves it out.
+        const double Deep = Radius * .5;
+        const FLDCreationFootprint* Hit = nullptr;
+        TArray<const FLDCreationFootprint*, TInlineAllocator<8>> Near;
+        double First = 2.;
+        for (const FLDCreationFootprint& Print : Prints)
+        {
+            const FVector2D U = Print.Along, N(-U.Y, U.X), C(Print.Centre);
+            const auto Plan = [&](const FVector& At) { const FVector2D Off = FVector2D(At) - C; return FVector2D(FVector2D::DotProduct(Off, U), FVector2D::DotProduct(Off, N)); };
+            const double Long = Print.HalfLengthCm + Radius, Wide = Print.HalfWidthCm + Radius;
+            double T = 0.;
+            if (Print.Holds(Foot, Deep) || Print.Holds(Goal, Deep)
+                || (FMath::Abs(Print.Centre.Z - Foot.Z) > 300. && FMath::Abs(Print.Centre.Z - Goal.Z) > 300.))
+            { continue; }
+            Near.Add(&Print);
+            if (!CreationRoute::Enters(CreationRoute::Outside(Plan(Foot), Long, Wide), CreationRoute::Outside(Plan(Goal), Long, Wide), Long, Wide, T)
+                || T >= First)
+            { continue; }
+            First = T;
+            Hit = &Print;
+        }
+        if (!Hit) { return false; }
+        const FVector2D U = Hit->Along, N(-U.Y, U.X), C(Hit->Centre);
+        const double Long = Hit->HalfLengthCm + Radius, Wide = Hit->HalfWidthCm + Radius;
+        const auto Plan = [&](const FVector& At) { const FVector2D Off = FVector2D(At) - C; return FVector2D(FVector2D::DotProduct(Off, U), FVector2D::DotProduct(Off, N)); };
+        const auto Corner = [&](double End, double Side)
+        { return FVector2D(End * (Long + CreationClearanceCm), Side * (Wide + CreationClearanceCm)); };
+        const auto World2D = [&](const FVector2D& Local) { return C + U * Local.X + N * Local.Y; };
+        // A leg (in Hit's plan frame) that runs into no other creation either; the body's start and the waypoint count from the
+        // face of one they press against, as for Hit.
+        const auto ClearOfOthers = [&](const FVector2D& A, const FVector2D& B, bool bAIsFoot, bool bBIsGoal)
+        {
+            const FVector2D WA = World2D(A), WB = World2D(B);
+            for (const FLDCreationFootprint* Other : Near)
+            {
+                if (Other == Hit) { continue; }
+                const FVector2D OU = Other->Along, ON(-OU.Y, OU.X), OC(Other->Centre);
+                const auto Local = [&](const FVector2D& P) { const FVector2D Off = P - OC; return FVector2D(FVector2D::DotProduct(Off, OU), FVector2D::DotProduct(Off, ON)); };
+                const double OLong = Other->HalfLengthCm + Radius, OWide = Other->HalfWidthCm + Radius;
+                FVector2D LA = Local(WA), LB = Local(WB);
+                if (bAIsFoot) { LA = CreationRoute::Outside(LA, OLong, OWide); }
+                if (bBIsGoal) { LB = CreationRoute::Outside(LB, OLong, OWide); }
+                double T = 0.;
+                if (CreationRoute::Enters(LA, LB, OLong, OWide, T)) { return false; }
+            }
+            return true;
+        };
+        // Round one end, round one end to the far side, or along one side past both ends: every candidate whose legs all
+        // stay clear of the creation (and of every other near it), shortest first.
+        struct FRoute { TArray<FVector2D, TInlineAllocator<2>> Corners; double Length = 0.; };
+        TArray<FRoute, TInlineAllocator<12>> Routes;
+        const FVector2D From = CreationRoute::Outside(Plan(Foot), Long, Wide), To = CreationRoute::Outside(Plan(Goal), Long, Wide);
+        for (const double End : {-1., 1.})
+        {
+            for (const double Side : {-1., 1.})
+            {
+                for (int32 Kind = 0; Kind < 3; ++Kind)
+                {
+                    FRoute Route;
+                    Route.Corners.Add(Corner(End, Side));
+                    if (Kind == 1) { Route.Corners.Add(Corner(End, -Side)); }
+                    if (Kind == 2) { Route.Corners.Add(Corner(-End, Side)); }
+                    FVector2D Last = From;
+                    bool bClear = true;
+                    double Ignored = 0.;
+                    for (int32 Leg = 0; Leg <= Route.Corners.Num() && bClear; ++Leg)
+                    {
+                        const FVector2D Next = Leg < Route.Corners.Num() ? Route.Corners[Leg] : To;
+                        bClear = !CreationRoute::Enters(Last, Next, Long, Wide, Ignored)
+                            && ClearOfOthers(Last, Next, Leg == 0, Leg == Route.Corners.Num());
+                        Route.Length += FVector2D::Distance(Last, Next);
+                        Last = Next;
+                    }
+                    if (bClear) { Routes.Add(MoveTemp(Route)); }
+                }
+            }
+        }
+        Routes.Sort([](const FRoute& Left, const FRoute& Right) { return Left.Length < Right.Length; });
+        // The full body width, kept off the floor as the detour's sweeps are; a corner needs walkable ground of its own.
+        FCollisionQueryParams Query = LDNativeGround::Query(*World);
+        Query.AddIgnoredActor(&Body);
+        const FVector Height(0., 0., Capsule->GetScaledCapsuleHalfHeight());
+        const FCollisionShape Shape = FCollisionShape::MakeCapsule(float(FMath::Max(1., Radius - DetourContactSkinCm)),
+            float(FMath::Max(1., Capsule->GetScaledCapsuleHalfHeight() - DetourContactSkinCm)));
+        // A leg may rise as steeply as the body walks (its walkable floor angle) or by a step.
+        const double WalkableZ = FMath::Max(double(Move->GetWalkableFloorZ()), .01);
+        const double MaxRise = FMath::Sqrt(FMath::Max(0., 1. - WalkableZ * WalkableZ)) / WalkableZ;
+        for (const FRoute& Route : Routes)
+        {
+            TArray<FVector, TInlineAllocator<2>> Points;
+            FVector Last = Foot;
+            // A leg is good when the thinned body sweeps through it and the floor holds under it all the way.
+            const auto LegClear = [&](const FVector& From, const FVector& To)
+            {
+                FHitResult Blocked;
+                if (LDNativeGround::Sweep(*World, Blocked, From + Height, To + Height, Shape, Query)) { return false; }
+                const int32 Steps = FMath::Clamp(FMath::CeilToInt(FVector::Dist2D(From, To) / Radius), 1, 8);
+                for (int32 Step = 1; Step <= Steps && Registry; ++Step)
+                {
+                    FHitResult Support;
+                    if (!TraceLocalFloor(*Registry, FMath::Lerp(From, To, double(Step) / Steps), Move->MaxStepHeight * 2., Support)) { return false; }
+                }
+                return true;
+            };
+            bool bGood = true;
+            for (const FVector2D& Local : Route.Corners)
+            {
+                const FVector2D Flat = C + U * Local.X + N * Local.Y;
+                FVector Ground;
+                if (!LDCreationGround::GroundNear(*World, FVector(Flat, FMath::Lerp(Foot.Z, Goal.Z, .5)), Ground)
+                    || FMath::Abs(Ground.Z - Last.Z) > FMath::Max(Move->MaxStepHeight, FVector::Dist2D(Ground, Last) * MaxRise)
+                    || !LegClear(Last, Ground))
+                { bGood = false; break; }
+                Points.Add(Ground);
+                Last = Ground;
+            }
+            // The last corner must reach the waypoint too, or the other end of the creation is tried.
+            if (!bGood || FMath::Abs(Goal.Z - Last.Z) > FMath::Max(Move->MaxStepHeight, FVector::Dist2D(Goal, Last) * MaxRise)
+                || !LegClear(Last, Goal))
+            { continue; }
+            // From where the body stands, so the first corner is approached (not passed) along its own leg.
+            Points.Insert(Foot, 0);
+            Path.Insert(Points.GetData(), Points.Num(), Index);
+            return true;
+        }
+        return false;
+    }
+
     bool TryBlockerDetour(TArray<FVector>& Path, int32& Index, const ACharacter& Body)
     {
+        if (RouteAroundCreations(Path, Index, Body)) { return true; }
         const UWorld* World = Body.GetWorld();
         const auto* Registry = World ? World->GetSubsystem<ULDMapRegistry>() : nullptr;
         const auto* Move = Body.GetCharacterMovement();

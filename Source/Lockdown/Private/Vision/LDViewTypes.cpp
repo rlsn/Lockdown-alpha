@@ -7,6 +7,39 @@
 #include "Serialization/BitReader.h"
 #include "Serialization/BitWriter.h"
 
+namespace LDObservation::Detail
+{
+void CoverageRuns(TConstArrayView<uint8> Bits, TArray<uint8>& Runs)
+{
+    Runs.Reset();
+    for (int32 Start = 0; Start < Bits.Num();)
+    {
+        int32 End = Start + 1;
+        while (End < Bits.Num() && End - Start < 256 && Bits[End] == Bits[Start]) { ++End; }
+        Runs.Add(uint8(End - Start - 1));
+        Runs.Add(Bits[Start]);
+        Start = End;
+    }
+}
+}
+
+int32 LDObservation::CoverageWireBytes(TConstArrayView<uint8> Bits, TConstArrayView<uint8> Prior)
+{
+    // The run count Detail::CoverageRuns would emit (two bytes a run), over the bytes or their change against Prior.
+    const bool bChange = Prior.Num() == Bits.Num();
+    const auto At = [&](int32 Index) { return uint8(Bits[Index] ^ (bChange ? Prior[Index] : 0)); };
+    int32 Runs = 0;
+    for (int32 Start = 0; Start < Bits.Num();)
+    {
+        int32 End = Start + 1;
+        const uint8 Value = At(Start);
+        while (End < Bits.Num() && End - Start < 256 && At(End) == Value) { ++End; }
+        ++Runs;
+        Start = End;
+    }
+    return FMath::Min(Runs * 2, Bits.Num());
+}
+
 namespace
 {
 constexpr double MaxObservedCoordinateCm = 1000000.0;
@@ -304,14 +337,7 @@ bool SerializeObservedCoverage(FArchive& Ar, TArray<uint8>& Bits)
     if (Ar.IsSaving())
     {
         if (Bits.Num() != LDObservation::CoverageBytes) { return false; }
-        for (int32 Start = 0; Start < Bits.Num();)
-        {
-            int32 End = Start + 1;
-            while (End < Bits.Num() && End - Start < 256 && Bits[End] == Bits[Start]) { ++End; }
-            Runs.Add(uint8(End - Start - 1));
-            Runs.Add(Bits[Start]);
-            Start = End;
-        }
+        LDObservation::Detail::CoverageRuns(Bits, Runs);
         // Zero selects raw bytes; incompressible masks never grow beyond the original bitmap plus this header.
         if (Runs.Num() < Bits.Num()) { EncodedBytes = uint16(Runs.Num()); }
     }
@@ -502,10 +528,12 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
 {
     if (!Projectile.Handle.IsValid()) { return FailObservation(Error, TEXT("An observed projectile requires an opaque handle.")); }
     if (!IsFiniteObservedPoint(Projectile.PositionCm)) { return FailObservation(Error, TEXT("An observed projectile position is outside the finite world range.")); }
+    // A road, line warning, wall or tape lies along its length; a wall's blast (CreationBurst) along its line.
     if (!FMath::IsFinite(Projectile.LengthCm) || Projectile.LengthCm<0
         || (Projectile.Look!=ELDObservedProjectileLook::Road && Projectile.Look!=ELDObservedProjectileLook::LineWarning
-            && Projectile.Look!=ELDObservedProjectileLook::Wind && Projectile.Look!=ELDObservedProjectileLook::BagWall
+            && Projectile.Look!=ELDObservedProjectileLook::BagWall
             && Projectile.Look!=ELDObservedProjectileLook::CordonTape
+            && Projectile.Look!=ELDObservedProjectileLook::CreationBurst
             && Projectile.LengthCm!=0)
         || !FMath::IsFinite(Projectile.RadiusCm) || !FMath::IsFinite(Projectile.InnerRadiusCm)
         || !FMath::IsFinite(Projectile.AngleDegrees) || Projectile.RadiusCm < 0 || Projectile.RadiusCm > MaxObservedCoordinateCm
@@ -531,7 +559,6 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
         {return FailObservation(Error,TEXT("A bag needs its body radius, without a landing warning."));}
         break;
     case ELDObservedProjectileLook::Road:
-    case ELDObservedProjectileLook::Wind:
     case ELDObservedProjectileLook::BagWall:
     case ELDObservedProjectileLook::CordonTape:
         if(Projectile.LengthCm<=0 || Projectile.RadiusCm<=0 || Projectile.InnerRadiusCm!=0

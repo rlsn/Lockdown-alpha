@@ -14,14 +14,24 @@
 #include "Region/LDMapRegistry.h"
 #include "Region/LDMapGeometry.h"
 #include "World/LDCampDirector.h"
+#include "World/LDBreakableProp.h"
 #include "World/LDFieldEcology.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "Engine/Brush.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CountersTrace.h"
 #include "Core/LDTrace.h"
+
+// Coverage columns are filled one by one inside scans; these running totals attribute that work without a scope per column.
+TRACE_DECLARE_INT_COUNTER(LDVisionCoverageFills, TEXT("LDVision/CoverageFills"));
+TRACE_DECLARE_FLOAT_COUNTER(LDVisionCoverageFillMs, TEXT("LDVision/CoverageFillMs"));
+TRACE_DECLARE_INT_COUNTER(LDVisionCoverageWireFull, TEXT("LDVision/CoverageWireFullBytes"));
+TRACE_DECLARE_INT_COUNTER(LDVisionCoverageWireDelta, TEXT("LDVision/CoverageWireDeltaBytes"));
 
 THIRD_PARTY_INCLUDES_START
 #include <openssl/sha.h>
@@ -236,6 +246,7 @@ bool FLDSightGeometry::Build(const FLDDemoWorldGeometry& Geometry, const FLDWorl
     NativeTerrainParts.Reset();
     NativePropQueries.Reset();
     NativeTerrainQueries.Reset();NativeTerrainExcludedParts.Reset();NativePropExcludedParts.Reset();
+    NativeScopes.Reset();bHasNativeScope=false;
     SampleHeightCm = SampleHeight;
     if (NativeScene)
     {
@@ -295,6 +306,7 @@ void FLDSightGeometry::CellRange(const FVector2D& Low, const FVector2D& High, in
 
 void FLDSightGeometry::BuildGrid(bool bLazyCoverage)
 {
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDVision_BuildGrid);
     GridWidth = FMath::Max(1, FMath::CeilToInt32((Max.X - Min.X) / GridCellCm));
     GridHeight = FMath::Max(1, FMath::CeilToInt32((Max.Y - Min.Y) / GridCellCm));
     CellPolygons.Empty(); CellPolygons.SetNum(GridWidth * GridHeight);
@@ -325,8 +337,10 @@ void FLDSightGeometry::BuildGrid(bool bLazyCoverage)
     CachedCoverageColumns.Init(false, CoverageGround.Num());
     if (!bLazyCoverage)
     {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDVision_CoverageFill);
         for (int32 Index = 0; Index < CoverageGround.Num(); ++Index)
         { CacheCoverageGround(Index, CellCentre(Index)); }
+        PrefillCursor = CoverageGround.Num();
     }
 }
 
@@ -410,6 +424,26 @@ void FLDSightGeometry::PrepareNativeScope(const FVector2D& From) const
 {
     const FIntPoint Cell(FMath::FloorToInt32(From.X/GridCellCm),FMath::FloorToInt32(From.Y/GridCellCm));
     if(bHasNativeScope&&Cell==NativeScopeCell){return;}
+    // The wanted cell is taken out of the kept scopes before the current one is kept, so a full set never evicts it.
+    FNativeScope Wanted;
+    const int32 Found=NativeScopes.IndexOfByPredicate([&Cell](const FNativeScope& Scope){return Scope.Cell==Cell;});
+    if(Found!=INDEX_NONE){Wanted=MoveTemp(NativeScopes[Found]);NativeScopes.RemoveAt(Found);}
+    if(bHasNativeScope)
+    {
+        FNativeScope& Kept=NativeScopes.AddDefaulted_GetRef();
+        Kept.Cell=NativeScopeCell;Kept.Terrain=MoveTemp(LocalTerrainQuery);Kept.Prop=MoveTemp(LocalPropQuery);
+        Kept.TerrainExcluded=MoveTemp(LocalTerrainExcludedParts);
+        Kept.TerrainQueries=MoveTemp(NativeTerrainQueries);Kept.PropQueries=MoveTemp(NativePropQueries);
+        if(NativeScopes.Num()>KeptNativeScopes){NativeScopes.RemoveAt(0);}
+    }
+    if(Found!=INDEX_NONE)
+    {
+        NativeScopeCell=Cell;bHasNativeScope=true;
+        LocalTerrainQuery=MoveTemp(Wanted.Terrain);LocalPropQuery=MoveTemp(Wanted.Prop);
+        LocalTerrainExcludedParts=MoveTemp(Wanted.TerrainExcluded);
+        NativeTerrainQueries=MoveTemp(Wanted.TerrainQueries);NativePropQueries=MoveTemp(Wanted.PropQueries);
+        return;
+    }
     const double Started=FPlatformTime::Seconds();++Diagnostics.Scopes;
     NativeScopeCell=Cell;bHasNativeScope=true;
     const double Reach=MaximumRadius()+SightSurfaceOffsetCm;
@@ -789,8 +823,10 @@ ELDSightResult FLDSightGeometry::TraceReach(const FVector& SourceFootCm, const F
         // The local prop filter only excludes terrain near the source cell; a longer line takes the whole map's filter.
         const bool bLocal = FVector::DistSquared2D(From, To) <= FMath::Square(MaximumRadius());
         if (bLocal) { PrepareNativeScope(FVector2D(From)); }
-        FCollisionQueryParams Query = bLocal ? LocalPropQuery : NativePropQuery;
-        if (TargetActor) { Query.AddIgnoredActor(TargetActor); }
+        // The shared filter is read in place; only a line that must ignore more (the struck actor, a crossed floor) copies it.
+        const FCollisionQueryParams& Shared = bLocal ? LocalPropQuery : NativePropQuery;
+        TOptional<FCollisionQueryParams> Own;
+        if (TargetActor) { Own.Emplace(Shared); Own->AddIgnoredActor(TargetActor); }
         const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector::Dist2D(From, To) / ReachSampleCm));
         FVector Previous = From + FVector(0, 0, SampleHeightCm);
         for (int32 Step = 1; Step <= Steps; ++Step)
@@ -800,12 +836,14 @@ ELDSightResult FLDSightGeometry::TraceReach(const FVector& SourceFootCm, const F
             const FVector Next = Step == Steps ? To + FVector(0, 0, SampleHeightCm)
                 : FVector(At, GroundAt(At, FMath::Lerp(From.Z, To.Z, T)) + SampleHeightCm);
             FHitResult Hit;
-            for (int32 Retry = 0; Retry < 16 && Native->LineTraceSingleByChannel(Hit, Previous, Next, ECC_GameTraceChannel2, Query); ++Retry)
+            for (int32 Retry = 0; Retry < 16
+                && Native->LineTraceSingleByChannel(Hit, Previous, Next, ECC_GameTraceChannel2, Own.IsSet() ? *Own : Shared); ++Retry)
             {
                 UPrimitiveComponent* Part = Hit.GetComponent();
                 if (!IsGround(Part) && Part != SourceSupport.GetComponent() && Part != TargetSupport.GetComponent())
                 { return ELDSightResult::Blocked; }
-                Query.AddIgnoredComponent(Part);
+                if (!Own.IsSet()) { Own.Emplace(Shared); }
+                Own->AddIgnoredComponent(Part);
             }
             Previous = Next;
         }
@@ -874,7 +912,16 @@ bool FLDSightGeometry::ContinueCoverage(FCoverageScan& Scan, double DeadlineSeco
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionCoverage);
     const double ReachSquared = FMath::Square(MaximumRadius());
-    int32 Visited = 0;
+    int32 Visited = 0, Fills = 0;
+    uint64 FillCycles = 0;
+    ON_SCOPE_EXIT
+    {
+        if (Fills > 0)
+        {
+            TRACE_COUNTER_ADD(LDVisionCoverageFills, Fills);
+            TRACE_COUNTER_ADD(LDVisionCoverageFillMs, FPlatformTime::ToMilliseconds64(FillCycles));
+        }
+    };
     while (Scan.Next.Y < Scan.Region.Max.Y)
     {
         if (DeadlineSeconds > 0. && Visited > 0 && (Visited % 16) == 0
@@ -885,7 +932,13 @@ bool FLDSightGeometry::ContinueCoverage(FCoverageScan& Scan, double DeadlineSeco
         { Scan.Next.X = Scan.Region.Min.X; ++Scan.Next.Y; }
         const FVector2D Centre = CellCentre(Index);
         if (FVector2D::DistSquared(FVector2D(Scan.Ground), Centre) > ReachSquared) { continue; }
-        if (!CachedCoverageColumns[Index]) { CacheCoverageGround(Index, Centre); }
+        if (!CachedCoverageColumns[Index])
+        {
+            const uint64 FillStart = FPlatformTime::Cycles64();
+            CacheCoverageGround(Index, Centre);
+            FillCycles += FPlatformTime::Cycles64() - FillStart;
+            ++Fills;
+        }
         for (const auto& Target : CoverageGround[Index])
         {
             if (TracePrepared(Scan.Ground, Target.Foot, Scan.Support, Target.Support) == ELDSightResult::Visible)
@@ -903,6 +956,18 @@ void FLDSightGeometry::Coverage(const FVector& SourceFootCm, TArray<uint8>& OutB
     OutBits = MoveTemp(Scan.Bits);
 }
 
+void FLDSightGeometry::PrefillCoverage(double DeadlineSeconds) const
+{
+    int32 Fills = 0;
+    while (PrefillCursor < CoverageGround.Num())
+    {
+        const int32 Index = PrefillCursor++;
+        if (CachedCoverageColumns[Index]) { continue; }
+        CacheCoverageGround(Index, CellCentre(Index));
+        if ((++Fills % 8) == 0 && FPlatformTime::Seconds() >= DeadlineSeconds) { break; }
+    }
+}
+
 void FLDSightGeometry::AddDisk(const FVector& CentreCm, double DiskRadiusCm, TArray<uint8>& InOutBits) const
 {
     if (!IsValid() || InOutBits.Num() != LDObservation::CoverageBytes || !FMath::IsFinite(DiskRadiusCm) || DiskRadiusCm <= 0) { return; }
@@ -914,29 +979,65 @@ void FLDSightGeometry::AddDisk(const FVector& CentreCm, double DiskRadiusCm, TAr
 }
 
 bool FLDObserverCoverage::Sample(const FLDSightGeometry& Sight, const FVector& Foot, double NowSeconds, bool bPublish, bool bHasRelay, TArray<uint8>& OutBits,
-    int32* MoveBudget)
+    int32* MoveBudget, bool bSliced)
 {
     if (!bPublish || !bHasRelay)
     {
         OutBits.Init(0, LDObservation::CoverageBytes);
         return false;
     }
-    const bool bFresh = Bits.Num() != LDObservation::CoverageBytes || World != Sight.Revision();
-    bool bRecompute = bFresh || (SourceFeet != Foot && NowSeconds >= NextMoveRefreshAt);
-    if (bRecompute && !bFresh && MoveBudget)
+    // A scan of a world that is no longer current never completes.
+    if (bScanning && PendingWorld != Sight.Revision()) { bScanning = false; }
+    if (Bits.Num() != LDObservation::CoverageBytes || World != Sight.Revision())
+    {
+        // No bits of this life and world to keep while a scan runs: a fresh one scans to the end now.
+        NextMoveRefreshAt = NowSeconds + MovingRefreshSeconds;
+        if (Begin(Sight, Foot, NowSeconds)) { Advance(Sight, NowSeconds, 0.); }
+        OutBits = Bits;
+        return true;
+    }
+    bool bRecompute = !bScanning && SourceFeet != Foot && NowSeconds >= NextMoveRefreshAt;
+    if (bRecompute && MoveBudget)
     {
         if (*MoveBudget <= 0) { bRecompute = false; }
         else { --*MoveBudget; }
     }
-    if (bRecompute)
-    {
-        Sight.Coverage(Foot, Bits);
-        SourceFeet = Foot;
-        World = Sight.Revision();
-        NextMoveRefreshAt = NowSeconds + MovingRefreshSeconds;
-    }
+    // The refresh period counts from the accepted rescan, however long its slices take.
+    if (bRecompute) { NextMoveRefreshAt = NowSeconds + MovingRefreshSeconds; }
+    const bool bCompleted = bRecompute && (!Begin(Sight, Foot, NowSeconds) || (!bSliced && Advance(Sight, NowSeconds, 0.)));
     OutBits = Bits;
-    return bRecompute;
+    return bCompleted;
+}
+
+bool FLDObserverCoverage::Begin(const FLDSightGeometry& Sight, const FVector& Foot, double NowSeconds)
+{
+    bScanning = true;
+    PendingFeet = Foot;
+    PendingWorld = Sight.Revision();
+    PendingBlockers = Sight.BlockerSerial();
+    if (Sight.BeginCoverage(Foot, Pending)) { return true; }
+    Complete(Sight, NowSeconds);
+    return false;
+}
+
+bool FLDObserverCoverage::Advance(const FLDSightGeometry& Sight, double NowSeconds, double DeadlineSeconds)
+{
+    if (!bScanning) { return false; }
+    if (PendingWorld != Sight.Revision()) { bScanning = false; return false; }
+    // A prop that broke or came back mid-scan: the columns already scanned saw the old blockers, so it starts over.
+    if (PendingBlockers != Sight.BlockerSerial() && !Begin(Sight, PendingFeet, NowSeconds)) { return true; }
+    if (!Sight.ContinueCoverage(Pending, DeadlineSeconds)) { return false; }
+    Complete(Sight, NowSeconds);
+    return true;
+}
+
+void FLDObserverCoverage::Complete(const FLDSightGeometry& Sight, double NowSeconds)
+{
+    Bits = MoveTemp(Pending.Bits);
+    Pending = FLDSightGeometry::FCoverageScan();
+    SourceFeet = PendingFeet;
+    World = PendingWorld;
+    bScanning = false;
 }
 
 bool FLDObserverLedger::Begin(uint32 InMatchGeneration, FString& Error)
@@ -1207,8 +1308,22 @@ bool LDObservation::SelectVisibleProjectiles(const FLDSightGeometry& Sight, cons
             Error = TEXT("A Combat flight has no key or no finite position.");
             return false;
         }
-        bool bVisible = false;
-        if (Access(Fact) == ELDObservedFlightAccess::Sight && !Seen(SourceFootCm, Fact, bVisible)) { return false; }
+        const ELDObservedFlightAccess Rule = Access(Fact);
+        bool bVisible = Rule == ELDObservedFlightAccess::Own;
+        if (Rule == ELDObservedFlightAccess::Sight && !Seen(SourceFootCm, Fact, bVisible)) { return false; }
+        // A wall or a tape lying on the ground is seen wherever either of its ends is (its middle may sit past a crest).
+        const bool bLying = Fact.Look == ELDObservedProjectileLook::BagWall || Fact.Look == ELDObservedProjectileLook::CordonTape;
+        if (Rule == ELDObservedFlightAccess::Sight && !bVisible && bLying && Fact.LengthCm > 0)
+        {
+            const FVector Half = FVector(Fact.Heading.X, Fact.Heading.Y, 0.).GetSafeNormal() * (Fact.LengthCm * .5);
+            for (const FVector& End : {Fact.PositionCm - Half, Fact.PositionCm + Half})
+            {
+                FLDObservedProjectileFact AtEnd = Fact;
+                AtEnd.PositionCm = End;
+                if (!Seen(SourceFootCm, AtEnd, bVisible)) { return false; }
+                if (bVisible) { break; }
+            }
+        }
         if (bVisible)
         { InSight.Emplace(FVector2D::DistSquared(FVector2D(SourceFootCm.X, SourceFootCm.Y), FVector2D(Fact.PositionCm.X, Fact.PositionCm.Y)), &Fact); }
     }
@@ -1419,6 +1534,7 @@ bool ALDVisionDirector::BeginMatch(const FLDMatchContext& InMatch, FString& Erro
         Error = TEXT("Observation requires the registered Demo world geometry.");
         return false;
     }
+    bMeasureCoverageWire = FParse::Param(FCommandLine::Get(), TEXT("LDCoverageWire"));
     TSharedPtr<const FLDDemoContentSnapshot> Loaded;
     if (!LDDemoEntry::LoadRuntimeContent(Loaded, Error) || !Loaded)
     {
@@ -1433,7 +1549,9 @@ bool ALDVisionDirector::BeginMatch(const FLDMatchContext& InMatch, FString& Erro
         SightRadius.Numerator *= 10000 - Loaded->Get().Parameters.Daily.BlackoutVisionCutBp;
         SightRadius.Denominator *= 10000;
     }
-    if (!Prepared.Build(*Registry->GetGeometry(), Registry->Revision(), SightRadius, Loaded->Get().Parameters.VisionRange, Error, GetWorld())) { return false; }
+    // Coverage columns are sampled on their first scan (CacheCoverageGround), not all at once while the match starts.
+    if (!Prepared.Build(*Registry->GetGeometry(), Registry->Revision(), SightRadius, Loaded->Get().Parameters.VisionRange, Error, GetWorld(),
+        nullptr, true)) { return false; }
     int64 CampMembers = 0;
     FLDCampRoster CampRoster;
     if (!Core->IsVFXTestMode() && !LDCamp::BuildRoster(Loaded->Get(), *Registry->GetGeometry(), CampRoster, Error)) { return false; }
@@ -1465,11 +1583,15 @@ void ALDVisionDirector::EndMatch()
     const bool bWorldAlive = GetWorld() && !GetWorld()->bIsTearingDown;
     for (FObserver& Observer : Observers)
     {
+        ReportCoverageWire(Observer);
         if (auto* Relay = Observer.Relay.Get(); Relay && bWorldAlive) { Relay->Destroy(); }
     }
     Observers.Reset();
     Content.Reset();
-    Sight = FLDSightGeometry();
+    {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDVision_SightRelease);
+        Sight = FLDSightGeometry();
+    }
     ActiveMatch = FLDMatchContext();
     bSampled = false;
     bActive = false;
@@ -1516,6 +1638,7 @@ void ALDVisionDirector::UnregisterObserver(const FGuid& ContenderId)
     for (int32 Index = Observers.Num() - 1; Index >= 0; --Index)
     {
         if (Observers[Index].ContenderId != ContenderId) { continue; }
+        ReportCoverageWire(Observers[Index]);
         if (auto* Relay = Observers[Index].Relay.Get()) { Relay->Destroy(); }
         Observers.RemoveAt(Index);
     }
@@ -1757,7 +1880,10 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
         if (!Combat) { return ELDObservedFlightAccess::Sight; }
         FGuid Group;
         const bool bSourceActs = Combat->ActingGroup(Fact.SourceEntity, Group);
-        return LDObservation::ClassifyFlight(bSourceActs, Group, bObserverGroup, ObserverGroup);
+        const ELDObservedFlightAccess Rule = LDObservation::ClassifyFlight(bSourceActs, Group, bObserverGroup, ObserverGroup);
+        // The observer's own effects (its walls, tapes, bags and flights) are always its to see, like its own ground states.
+        return Rule == ELDObservedFlightAccess::Sight && Fact.SourceEntity.IsValid() && Fact.SourceEntity == Observer.ContenderId
+            ? ELDObservedFlightAccess::Own : Rule;
     };
     TArray<const FLDObservedProjectileFact*> VisibleFlights;
     if (bAlive && !LDObservation::SelectVisibleProjectiles(Sight, Foot, Flights, FlightAccess, VisibleFlights, Error))
@@ -1803,7 +1929,8 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
         View.Footprint.RadiusCm = float(Sight.MaximumRadius());
         {
             TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionObserverCoverage);
-            Observer.Coverage.Sample(Sight, Foot, View.SampledAtServerSec, bPublish, Relay != nullptr, View.Footprint.CurrentBits, &CoverageMoveBudget);
+            Observer.Coverage.Sample(Sight, Foot, View.SampledAtServerSec, bPublish, Relay != nullptr, View.Footprint.CurrentBits,
+                &CoverageMoveBudget, true);
         }
         View.Units = MoveTemp(Units);
         View.Projectiles = MoveTemp(Projectiles);
@@ -1914,9 +2041,37 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
     if (bPublish && Relay)
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionObserverSend);
+        // Only a remote connection carries the frame over the wire; the Listen Host's own view never leaves the process.
+        const ALDPlayerController* Viewer = Observer.Controller.Get();
+        if (bMeasureCoverageWire && Viewer && !Viewer->IsLocalController()) { NoteCoverageWire(Observer); }
         Relay->ClientFullView(Observer.Latest);
     }
     return true;
+}
+
+void ALDVisionDirector::NoteCoverageWire(FObserver& Observer)
+{
+    const TArray<uint8>& Bits = Observer.Latest.Footprint.CurrentBits;
+    if (Bits.Num() != LDObservation::CoverageBytes) { return; }
+    const int32 Full = LDObservation::CoverageWireBytes(Bits);
+    const bool bPrior = Observer.LastSentBits.Num() == Bits.Num();
+    const int32 Delta = bPrior ? LDObservation::CoverageWireBytes(Bits, Observer.LastSentBits) : Full;
+    const bool bUnchanged = bPrior && Bits == Observer.LastSentBits;
+    Observer.LastSentBits = Bits;
+    ++Observer.CoverageSends;
+    Observer.CoverageUnchanged += bUnchanged ? 1 : 0;
+    Observer.CoverageFullBytes += uint64(Full);
+    Observer.CoverageDeltaBytes += uint64(Delta);
+    TRACE_COUNTER_ADD(LDVisionCoverageWireFull, Full);
+    TRACE_COUNTER_ADD(LDVisionCoverageWireDelta, Delta);
+}
+
+void ALDVisionDirector::ReportCoverageWire(const FObserver& Observer) const
+{
+    if (Observer.CoverageSends == 0) { return; }
+    UE_LOG(LogLDNet, Display, TEXT("LD_VISION_COVERAGE_WIRE contender=%s sends=%llu unchanged=%llu full_bytes=%llu delta_bytes=%llu"),
+        *LDLog::Id(Observer.ContenderId), Observer.CoverageSends, Observer.CoverageUnchanged, Observer.CoverageFullBytes,
+        Observer.CoverageDeltaBytes);
 }
 
 bool ALDVisionDirector::PublishAuthority(const FLDMatchContext& InMatch, FString& Error)
@@ -1934,6 +2089,27 @@ bool ALDVisionDirector::PublishAuthority(const FLDMatchContext& InMatch, FString
         return false;
     }
     const int64 NowMs = Core->GetAuthorityNowMs();
+    if (const auto* Props = GetWorld()->GetSubsystem<ULDBreakablePropSet>()) { Sight.SetBlockerSerial(Props->SightSerial()); }
+    // Movement rescans run under a per-frame time budget shared in turn: a slice starts only while the budget lasts, from
+    // the observer after the last one served, so the overrun is one slice whatever the number of observers.
+    const double ScanDeadline = FPlatformTime::Seconds() + CoverageScanBudgetSeconds;
+    const int32 FirstServed = CoverageScanCursor;
+    for (int32 Step = 0; Step < Observers.Num(); ++Step)
+    {
+        const int32 Index = (FirstServed + Step) % Observers.Num();
+        FObserver& Observer = Observers[Index];
+        if (!Observer.Coverage.IsScanning()) { continue; }
+        if (FPlatformTime::Seconds() >= ScanDeadline) { break; }
+        CoverageScanCursor = Index + 1;
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionCoverageAdvance);
+        Observer.Coverage.Advance(Sight, Core->GetAuthorityNowSeconds(), ScanDeadline);
+    }
+    // A rest leaves the field idle: its columns are sampled ahead of the next field segment, a little each frame.
+    if (Core->IsRestPhase(ActiveMatch) && !Sight.CoveragePrefilled())
+    {
+        TRACE_CPUPROFILER_EVENT_SCOPE(LDVision_CoveragePrefill);
+        Sight.PrefillCoverage(FPlatformTime::Seconds() + CoveragePrefillBudgetSeconds);
+    }
     if (bSampled && NowMs < NextSampleMs) { Error.Reset(); return true; }
     const bool bPublish = !bSampled || NowMs >= NextPublishMs;
     NextSampleMs = LDObservation::NextSampleDue(NowMs, NextSampleMs, SamplePeriodMs, bSampled);

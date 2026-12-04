@@ -99,6 +99,7 @@ bool FLDCaptureReducer::BeginSibling(const FLDCaptureReducer& Main, FString& Err
         return false;
     }
     if (!Begin(Main.OpenAt, Main.Spray, Main.Guard, Main.MintCooldown, Error)) { return false; }
+    bMintResetsOwner = Main.bMintResetsOwner;
     for (const auto& Pair : Main.Committed)
     {
         FMember Member = Pair.Value;
@@ -515,6 +516,12 @@ bool FLDCaptureReducer::CompleteMint(FString& Error)
     ++Epoch;
     Mints.Add({Owner, At});
     if (FMember* Member = Reduced.Find(Owner)) { Member->bCarrying = true; }
+    // -LDProtoMintReset: the turf forgets its owner, so it reopens empty and must be sprayed again.
+    if (bMintResetsOwner)
+    {
+        Owner.Invalidate();
+        Cause = ELDGraffitiCause::None;
+    }
     State = ELDCircleState::Cooling;
     Occupier.Invalidate();
     SoloSince = 0;

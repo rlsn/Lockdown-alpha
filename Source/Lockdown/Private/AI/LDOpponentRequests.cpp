@@ -1,5 +1,6 @@
 #include "AI/LDOpponentRequests.h"
 #include "Combat/LDCombatTypes.h"
+#include "Combat/LDSkillCraft.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDGrowthProtocol.h"
 #include "Development/LDDemoContentIds.h"
@@ -141,6 +142,8 @@ bool BuildAction(const FLDOpponentBodyIntent& Intent, uint32 Generation, uint32 
     {
     case ELDDemoTargetMode::Self:
         Out.Target.Kind = ELDCombatTargetKind::Self;
+        // Like the player's press, a self cast may carry a heading: a dash card on it heads there (or straight away).
+        Out.Target.Direction = FVector(Intent.Direction.X, Intent.Direction.Y, 0).GetSafeNormal();
         break;
     case ELDDemoTargetMode::Unit:
         if (!Intent.Handle.IsValid() || Intent.Epoch == 0)
@@ -258,8 +261,16 @@ bool BuildCommand(const FLDOpponentBuildIntent& Intent, const FLDProgressionView
         Out.CardTarget = Intent.CardTarget;
         Out.Element = Intent.Element;
         const bool bSkill = Intent.CardTarget == ELDCardTargetKind::Skill;
-        if (bSkill == Intent.TargetId.IsEmpty()
-            || (bSkill && (!Progression.Actives.ContainsByPredicate([&Intent](const FLDActiveSlotView& Active) { return Active.DefinitionId == FName(*Intent.TargetId); })
+        // A body card that releases one skill (combo_cast) names that learned skill too (LDProgression::CardTargetReason).
+        const FLDCardInstanceView* Owned = Progression.Cards.FindByPredicate([&Intent](const FLDCardInstanceView& Card)
+            { return Card.Serial == Intent.CardSerial; });
+        const FName CardId = Intent.Kind == ELDOpponentBuildKind::PickCard ? FName(*Intent.Option) : Owned ? Owned->DefinitionId : NAME_None;
+        const FLDDemoCardDefinition* Definition = nullptr;
+        FString Unfound;
+        const bool bNamesSkill = bSkill || (Intent.CardTarget == ELDCardTargetKind::Body && !CardId.IsNone()
+            && Catalog.FindCardByName(CardId, Definition, Unfound) && Definition && LDSkillCraft::PicksSkill(*Definition));
+        if (bNamesSkill == Intent.TargetId.IsEmpty()
+            || (bNamesSkill && (!Progression.Actives.ContainsByPredicate([&Intent](const FLDActiveSlotView& Active) { return Active.DefinitionId == FName(*Intent.TargetId); })
                 || !FLDDefinitionWire::Encode(FName(*Intent.TargetId), Out.TargetDefinition))))
         {
             Out = FLDBuildCommand();
@@ -281,7 +292,6 @@ bool BuildCommand(const FLDOpponentBuildIntent& Intent, const FLDProgressionView
             Out.bInstallIfPossible = Intent.CardTarget != ELDCardTargetKind::None;
             break;
         }
-        const FLDCardInstanceView* Owned = Progression.Cards.FindByPredicate([&Intent](const FLDCardInstanceView& Card) { return Card.Serial == Intent.CardSerial; });
         if (!Owned || Owned->IsInstalled() || Intent.CardTarget == ELDCardTargetKind::None)
         {
             Out = FLDBuildCommand();

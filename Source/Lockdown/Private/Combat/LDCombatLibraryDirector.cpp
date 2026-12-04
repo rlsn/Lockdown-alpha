@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDLifeAuthority.h"
+#include "World/LDSceneTags.h"
 
 // The r2 card library's runtime pieces: tapes, tethers, leaps, sliding and escort bags, following zones, flop, demolition and
 // the answers of a stopped push (crash, transfer, rebound). Rules: docs/systems/COMBAT_AND_GROWTH.md#白板技能合成.
@@ -46,7 +47,8 @@ namespace LDCombatLibraryDetail
 }
 
 bool ALDCombatDirector::ReleaseLibrary(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDCombatActiveTerms& Terms,
-    const FVector& OriginFoot, const FVector& TargetPoint, const FVector& Direction, const FGuid& EffectId, int64 NowMs, FString& Error)
+    const FVector& OriginFoot, const FVector& TargetPoint, const FVector& Direction, const FGuid& EffectId, int64 NowMs, FString& Error,
+    const FVector& LineAlong)
 {
     using namespace LDCombatLibraryDetail;
     const FLDDemoAbilityValues& Values=Terms.Values;
@@ -90,20 +92,55 @@ bool ALDCombatDirector::ReleaseLibrary(FLDBodyCombatState& Body, const FLDCombat
             if (!SpawnGround(Kind,Applier,Centre,NowMs,Error,Radius,Life)) { return false; }
         }
     }
-    // tape: a line across the landing point, square to the throw.
-    if (const FLDDemoEffectDefinition* Line=Find(ELDDemoEffectOp::Tape); Line && Terms.Target.Mode==ELDDemoTargetMode::GroundPoint)
+    // tape: a ground release lays it across the landing point, a locked release across its target's feet: along a dragged
+    // release's line, else square to the throw (a ground release carries no facing, so the throw runs from the caster's foot
+    // to the landing point; its facing when it throws at its own feet). A flight lays it along its aim from the caster's foot.
+    const ELDDemoTargetMode TapeMode=Terms.Target.Mode;
+    if (const FLDDemoEffectDefinition* Line=Find(ELDDemoEffectOp::Tape);
+        Line && (TapeMode==ELDDemoTargetMode::GroundPoint || TapeMode==ELDDemoTargetMode::DirectionProjectile
+            || TapeMode==ELDDemoTargetMode::Unit))
     {
-        const FVector Square=Aim.IsNearlyZero() ? FVector::RightVector : FVector(-Aim.Y,Aim.X,0.);
-        const FVector Centre(TargetPoint.X,TargetPoint.Y,OriginFoot.Z);
-        const double Half=Cm(Line->DistanceCm)*.5;
+        const double Length=Cm(Line->DistanceCm);
+        const ALDCharacter* Thrower=ActorOf(Body);
+        FVector A, B;
+        if (TapeMode==ELDDemoTargetMode::DirectionProjectile)
+        {
+            FVector Way=Aim;
+            if (Way.IsNearlyZero() && Thrower) { Way=Thrower->GetActorForwardVector().GetSafeNormal2D(); }
+            if (Way.IsNearlyZero()) { Error=TEXT("A tape has no aim to lie along."); return false; }
+            A=OriginFoot;
+            B=OriginFoot+Way*Length;
+        }
+        else
+        {
+            FVector Square=FVector(LineAlong.X,LineAlong.Y,0.).GetSafeNormal();
+            if (Square.IsNearlyZero())
+            {
+                FVector Throw=FVector(TargetPoint.X-OriginFoot.X,TargetPoint.Y-OriginFoot.Y,0.).GetSafeNormal2D();
+                if (Throw.IsNearlyZero()) { Throw=Aim; }
+                if (Throw.IsNearlyZero() && Thrower) { Throw=Thrower->GetActorForwardVector().GetSafeNormal2D(); }
+                if (Throw.IsNearlyZero()) { Error=TEXT("A tape has no throw to lie across."); return false; }
+                Square=FVector(-Throw.Y,Throw.X,0.);
+            }
+            const FVector Centre(TargetPoint.X,TargetPoint.Y,OriginFoot.Z);
+            A=Centre-Square*Length*.5;
+            B=Centre+Square*Length*.5;
+        }
+        // Its two posts stand on the ground under them (a crossing is judged in plan; the posts are what everyone sees).
+        if (const UWorld* World=GetWorld())
+        {
+            FVector Ground;
+            if (LDCreationGround::GroundNear(*World,A,Ground)) { A.Z=Ground.Z; }
+            if (LDCreationGround::GroundNear(*World,B,Ground)) { B.Z=Ground.Z; }
+        }
         FLDCombatTape& Laid=Tapes.AddDefaulted_GetRef();
         Laid.EffectId=EffectId;
         Laid.SourceBody={Body.Victim,Body.Identity};
         Laid.SourceEntity=Body.Victim.EntityId;
         Laid.CreditOwner=Credit;
         Laid.Source=Source;
-        Laid.A=Centre-Square*Half;
-        Laid.B=Centre+Square*Half;
+        Laid.A=A;
+        Laid.B=B;
         Laid.EndMs=NowMs+Line->DurationMs;
         Laid.StunMs=Line->SecondaryDurationMs;
         Laid.SlowBp=Line->RatioBp;
@@ -254,6 +291,12 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             Leaps.RemoveAt(Index);
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_LEAP_LAND t=%lld body=%s at=%s"),NowMs,*LDLog::Id(Arc.Body.Victim.EntityId),
                 *Arc.To.ToCompactString());
+            // projectile_return (rule B): it arcs back to where it took off (once).
+            if (Arc.ReturnMs>0 && FVector::Dist2D(Arc.From,Arc.To)>1.)
+            {
+                FLDBodyCombatState* Back=FindBody(Arc.Body);
+                if (Back && !Back->bPendingDeath && !StartLeap(*Back,*JumperActor,Arc.From,Arc.ReturnMs,NowMs,Error)) { return false; }
+            }
         }
     }
     // reflect_stance: in its window a knocked body or a sliding bag about to run into the holder is turned back off it.
@@ -282,11 +325,12 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         }
         for (FLDCombatBag& Slid : Bags)
         {
-            const FVector Face=FVector(Slid.CentreCm-At).GetSafeNormal2D();
-            if (Slid.SlideLeftCm<=0 || Face.IsNearlyZero() || FVector::Dist2D(Slid.CentreCm,At)>Own+Slid.BodyRadiusCm
+            const FVector Near=BagNearest(Slid,At);
+            const FVector Face=FVector(Near-At).GetSafeNormal2D();
+            if (Slid.SlideLeftCm<=0 || Face.IsNearlyZero() || FVector::Dist2D(Near,At)>Own+Slid.BodyRadiusCm
                 || FVector::DotProduct(Slid.SlideDir,Face)>=0) { continue; }
             Slid.SlideDir=(Slid.SlideDir-2.*FVector::DotProduct(Slid.SlideDir,Face)*Face).GetSafeNormal2D();
-            Slid.SlidePushed.Reset();
+            Slid.SlidePushed.Reset(); Slid.SlideCarried.Reset();
             CueCreation(Slid.ObservedKey,LDObservation::CueRebound,Slid.CentreCm,NowMs);
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_STANCE_REBOUND t=%lld holder=%s bag=1"),NowMs,*LDLog::Id(Stance.Value.Victim.EntityId));
         }
@@ -302,7 +346,7 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             const FLDBodyCombatState* KeeperBody=FindBody(Bag.Payload.SourceBody,&Keeper);
             if (!KeeperBody || !Keeper || KeeperBody->bPendingDeath) { Bag.ExpiresAtMs=FMath::Min(Bag.ExpiresAtMs,NowMs); continue; }
             Bag.CentreCm=FootOf(*Keeper)-Keeper->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(Bag.FollowAngleDeg,FVector::UpVector)*Bag.FollowCm;
-            if (Blocker) { Blocker->Shape(Bag.CentreCm,FVector2D(1,0),Bag.BodyRadiusCm,Bag.BodyRadiusCm,ALDCombatBagBlocker::HeightCm); }
+            ShapeBagBlocker(Bag);
             // A board turns a knocked body that runs into it back off its face for the rest of its push.
             for (auto& Pair : Bodies)
             {
@@ -324,20 +368,240 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             continue;
         }
         if (Bag.SlideLeftCm<=0 || !World) { continue; }
-        const double Step=FMath::Min(Bag.SlideLeftCm,BagSlideCmPerSec*double(FMath::Max<int64>(NowMs-Bag.MovedAtMs,0))/1000.);
+        // stat_scale flight_speed on its release (rule B): it slides that much faster.
+        const double SlideSpeed=BagSlideCmPerSec+FMath::Max(Bag.Payload.TravelSpeedBonusCmPerSec,0.);
+        const double Step=FMath::Min(Bag.SlideLeftCm,SlideSpeed*double(FMath::Max<int64>(NowMs-Bag.MovedAtMs,0))/1000.);
         Bag.MovedAtMs=NowMs;
         if (Step<=0) { continue; }
         const FVector Lift(0,0,ALDCombatBagBlocker::HeightCm*.5);
         FVector To=Bag.CentreCm+Bag.SlideDir*Step;
+        // A wall slides over the ground under it as it was raised on it, up and down a ramp (a drop or a step past what the
+        // slide climbs keeps its height, and a ledge in its way still stops it).
+        if (FVector Ground; Bag.HalfLengthCm>0 && LDCreationGround::GroundNear(*World,To,Ground)
+            && FMath::Abs(Ground.Z-Bag.CentreCm.Z)<=Step+Lift.Z*.5)
+        { To.Z=Ground.Z; }
         FHitResult Wall;
         FCollisionQueryParams Query(SCENE_QUERY_STAT(LDBagSlide),false);
-        if (World->SweepSingleByObjectType(Wall,Bag.CentreCm+Lift,To+Lift,FQuat::Identity,FCollisionObjectQueryParams(ECC_WorldStatic),
-            FCollisionShape::MakeSphere(FMath::Max(Bag.BodyRadiusCm-5.,5.)),Query))
+        Query.bFindInitialOverlaps=false;
+        // Only a face the slide runs into stops it: geometry it already touches or presses into, grazes along its side or
+        // leaves behind (a wall's end against a fence, a lamp beside it) does not hold it, and neither does the map's
+        // see-through clutter (benches, lamps, trees, planters: NoViewBlock), which the slide passes over; its walls do.
+        const FVector SlideWay=Bag.SlideDir.GetSafeNormal2D();
+        const auto FirstFacing=[&](const FVector& Start, const FVector& End, const FQuat& Rotation, const FCollisionShape& Shape, FHitResult& Out)
         {
-            To=FVector(Wall.Location.X,Wall.Location.Y,Bag.CentreCm.Z);
-            Bag.SlideLeftCm=0;
+            TArray<FHitResult> Hits;
+            World->SweepMultiByObjectType(Hits,Start,End,Rotation,FCollisionObjectQueryParams(ECC_WorldStatic),Shape,Query);
+            for (const FHitResult& Each : Hits)
+            {
+                if (Each.bStartPenetrating
+                    || FVector::DotProduct(FVector(Each.ImpactNormal.X,Each.ImpactNormal.Y,0.).GetSafeNormal(),SlideWay)>-.3) { continue; }
+                if (const UPrimitiveComponent* Part=Each.GetComponent(); Part && LDSceneTags::NoViewBlock(*Part)) { continue; }
+                Out=Each;
+                return true;
+            }
+            return false;
+        };
+        // The bag's body sweeps against static geometry, kept thin; a wall sweeps segment by segment, each from the ground under
+        // it to the ground under it a step on, so a slope along or across its line holds it only where it rises into a ledge.
+        const double Skin=FMath::Max(Bag.BodyRadiusCm-5.,5.);
+        const FVector Full=To;
+        double HitT=2.;
+        FVector HitFace=FVector::ZeroVector;
+        FString HitOn;
+        if (Bag.HalfLengthCm>0)
+        {
+            // The same segments as its blocker (ShapeBagBlocker): its ends' half thickness and the 4 cm overlap included.
+            const double Reach=Bag.HalfLengthCm+Bag.BodyRadiusCm;
+            const int32 Count=LDCreationGround::SegmentsFor(Reach);
+            TArray<FVector> From, Ahead;
+            LDCreationGround::LineFeet(*World,Bag.CentreCm,FVector2D(Bag.Along),Reach,Count,From);
+            LDCreationGround::LineFeet(*World,To,FVector2D(Bag.Along),Reach,Count,Ahead);
+            const FCollisionShape Piece=FCollisionShape::MakeBox(FVector(Reach/Count+(Count>1 ? 4. : 0.),Skin,FMath::Min(Skin,10.)));
+            const FQuat Turn=FRotationMatrix::MakeFromX(Bag.Along).ToQuat();
+            for (int32 Index=0; Index<From.Num() && Index<Ahead.Num(); ++Index)
+            {
+                FHitResult Hit;
+                if (FirstFacing(From[Index]+Lift,Ahead[Index]+Lift,Turn,Piece,Hit) && Hit.Time<HitT)
+                { HitT=Hit.Time; HitFace=Hit.ImpactNormal; HitOn=GetNameSafe(Hit.GetActor()); }
+            }
         }
-        else { Bag.SlideLeftCm-=Step; }
+        else if (FirstFacing(Bag.CentreCm+Lift,To+Lift,FQuat::Identity,FCollisionShape::MakeSphere(Skin),Wall))
+        { HitT=Wall.Time; HitFace=Wall.ImpactNormal; HitOn=GetNameSafe(Wall.GetActor()); }
+        // Another standing wall or bag (not static geometry) is run into as the map is, the first point of the step where the
+        // slide closes on its body from outside it or presses further into it; one it leaves or slides along does not hold it.
+        const auto Line=[](const FLDCombatBag& Of, const FVector& Centre, FVector& A, FVector& B)
+        {
+            const FVector Half=Of.HalfLengthCm>0 ? FVector(Of.Along.X,Of.Along.Y,0.).GetSafeNormal()*Of.HalfLengthCm : FVector::ZeroVector;
+            A=FVector(Centre.X,Centre.Y,0.)-Half;
+            B=FVector(Centre.X,Centre.Y,0.)+Half;
+        };
+        const int32 Samples=FMath::Clamp(FMath::CeilToInt32(Step/5.),2,40);
+        int32 StruckBag=INDEX_NONE;
+        for (int32 OtherIndex=0; OtherIndex<Bags.Num(); ++OtherIndex)
+        {
+            const FLDCombatBag& Other=Bags[OtherIndex];
+            if (&Other==&Bag || Other.HpP2<=0 || !Other.Blocker.IsValid() || FMath::Abs(Other.CentreCm.Z-Bag.CentreCm.Z)>200.) { continue; }
+            FVector OA, OB;
+            Line(Other,Other.CentreCm,OA,OB);
+            const double Touch=Bag.BodyRadiusCm+Other.BodyRadiusCm;
+            const auto Gap=[&](double T, FVector& Face)
+            {
+                FVector A, B, P, Q;
+                Line(Bag,FMath::Lerp(Bag.CentreCm,Full,T),A,B);
+                FMath::SegmentDistToSegmentSafe(A,B,OA,OB,P,Q);
+                Face=(P-Q).GetSafeNormal2D();
+                return FVector::Dist2D(P,Q);
+            };
+            FVector Face;
+            const double Start=Gap(0.,Face);
+            for (int32 Sample=1; Sample<=Samples; ++Sample)
+            {
+                const double T=double(Sample)/Samples;
+                if (T>=HitT) { break; }
+                const double Now=Gap(T,Face);
+                if (Now>=Touch || Now>=Start-.5) { continue; }
+                HitT=double(Sample-1)/Samples;
+                HitFace=Face.IsNearlyZero() ? -SlideWay : Face;
+                HitOn=GetNameSafe(Other.Blocker.Get());
+                StruckBag=OtherIndex;
+                break;
+            }
+        }
+        // A body ahead of the slide is met the same way, the first point of the step where the slide closes on its capsule. A
+        // body it stands on walks out of it (Ghosts), and a body out of its owner's reach (isolated, protected) is passed.
+        ALDCharacter* StruckActor=nullptr;
+        FLDBodyCombatState* StruckState=nullptr;
+        {
+            const ILDLifeAuthority* Core=Authority();
+            for (auto& Pair : Bodies)
+            {
+                ALDCharacter* Met=Pair.Key.Get();
+                FLDBodyCombatState& State=Pair.Value;
+                if (!Met || State.bPendingDeath || Bag.Ghosts.Contains(Met) || IsIsolated(Bag.Payload.SourceEntity,State)
+                    || (Core && State.Victim.Kind==ELDVictimKind::Contender && Core->IsContenderProtected(State.Victim.EntityId)))
+                { continue; }
+                const FVector Foot=FootOf(*Met);
+                if (FMath::Abs(Foot.Z-Bag.CentreCm.Z)>200.) { continue; }
+                // A body it already carries this slide that is still moving on ahead is left to its push.
+                const bool bCarried=Bag.SlideCarried.Contains(State.Victim.EntityId);
+                auto* MetMove=Cast<ULDCharacterMovementComponent>(Met->GetCharacterMovement());
+                FVector Velocity;
+                double Seconds=0;
+                if (bCarried && MetMove && MetMove->KnockbackLeft(Velocity,Seconds)) { continue; }
+                const double Touch=Bag.BodyRadiusCm+Met->GetCapsuleComponent()->GetScaledCapsuleRadius();
+                const auto Gap=[&](double T)
+                {
+                    FVector A, B;
+                    Line(Bag,FMath::Lerp(Bag.CentreCm,Full,T),A,B);
+                    const FVector Flat(Foot.X,Foot.Y,0.);
+                    return FVector::Dist2D(FMath::ClosestPointOnSegment(Flat,A,B),Flat);
+                };
+                {
+                    FVector A, B;
+                    Line(Bag,Bag.CentreCm,A,B);
+                    const FVector Flat(Foot.X,Foot.Y,0.);
+                    if (FVector::DotProduct(Flat-FMath::ClosestPointOnSegment(Flat,A,B),SlideWay)<=0.) { continue; }
+                }
+                const double Start=Gap(0.);
+                for (int32 Sample=1; Sample<=Samples; ++Sample)
+                {
+                    const double T=double(Sample)/Samples;
+                    if (T>=HitT) { break; }
+                    const double Now=Gap(T);
+                    if (Now>=Touch || Now>=Start-.5) { continue; }
+                    HitT=double(Sample-1)/Samples;
+                    HitFace=-SlideWay;
+                    HitOn=GetNameSafe(Met);
+                    StruckBag=INDEX_NONE;
+                    StruckActor=Met;
+                    StruckState=&State;
+                    break;
+                }
+            }
+        }
+        // What the slide runs into: a body or another bag it can carry is carried along for the slide it has left (the slide
+        // goes on behind it); one that does not move on, a board, a stake or a bag riding someone stops it as the map's walls do;
+        // a bouncy bag is turned off, or turns the slide (wall_bounce).
+        bool bCarries=false, bAgainstBody=false, bOffBouncy=false;
+        const double LeftAtContact=FMath::Max(Bag.SlideLeftCm-Step*FMath::Clamp(HitT,0.,1.),0.);
+        if (StruckActor && StruckState)
+        {
+            bAgainstBody=true;
+            const FGuid Met=StruckState->Victim.EntityId;
+            // push_crash: the body takes the stun and the slide stops where it struck (its settle below).
+            const bool bCrash=Bag.bSlideSettles && Bag.Payload.KnockbackBodyStunMs>0 && Met!=Bag.Payload.SourceEntity;
+            if (!bCrash && !Bag.SlideCarried.Contains(Met) && LeftAtContact>1.)
+            {
+                Bag.SlideCarried.Add(Met);
+                FLDCombatHit Shove=LDCombatLibraryDetail::Bare(FGuid::NewGuid(),{StruckState->Victim,StruckState->Identity},Bag.Payload.SourceBody,
+                    Bag.Payload.CreditOwner,Bag.Payload.Source);
+                Shove.KnockbackCm=LeftAtContact;
+                Shove.KnockbackMs=FMath::Max<int64>(1,int64(LeftAtContact/SlideSpeed*1000.));
+                Shove.KnockbackSource=Bag.Payload.Source;
+                if (!ForcedPush(*StruckActor,*StruckState,Shove,SlideWay,false,NowMs,Error)) { return false; }
+                FVector Velocity;
+                double Seconds=0;
+                auto* StruckMove=Cast<ULDCharacterMovementComponent>(StruckActor->GetCharacterMovement());
+                bCarries=StruckMove && StruckMove->KnockbackLeft(Velocity,Seconds);
+                UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_CARRY t=%lld owner=%s body=%s cm=%.0f moved=%d"),NowMs,
+                    *LDLog::Id(Bag.Payload.SourceEntity),*LDLog::Id(Met),LeftAtContact,bCarries ? 1 : 0);
+            }
+        }
+        else if (Bags.IsValidIndex(StruckBag))
+        {
+            FLDCombatBag& Other=Bags[StruckBag];
+            bOffBouncy=Other.bBouncy;
+            // One it already shoves this slide is followed while it slides on ahead, and stops it once it has stopped.
+            if (Bag.SlideCarried.Contains(Other.ObservedKey)) { bCarries=!bOffBouncy && Other.SlideLeftCm>0; }
+            else if (!bOffBouncy && Bag.SlideBouncesLeft<=0 && !Other.bEscort && !Other.bStake && !BagRidesOther(Other) && LeftAtContact>1.)
+            {
+                Bag.SlideCarried.Add(Other.ObservedKey);
+                CueCreation(Other.ObservedKey,LDObservation::CueMoved,Other.CentreCm,NowMs);
+                Other.SlideDir=SlideWay;
+                Other.SlideLeftCm=FMath::Max(Other.SlideLeftCm,LeftAtContact);
+                Other.SlideFlownCm=0;
+                Other.SlidePushed.Reset();
+                Other.SlideCarried.Reset();
+                Other.MovedAtMs=NowMs;
+                // It settles its own release only when the same owner's kick carries it on.
+                Other.bSlideSettles=Bag.bSlideSettles && Other.Payload.SourceEntity==Bag.Payload.SourceEntity;
+                Other.SlideBouncesLeft=Other.SlideBounces;
+                Other.SlideHomeCm=FVector::ZeroVector;
+                bCarries=true;
+                UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_SHOVE t=%lld owner=%s struck=%s cm=%.0f"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
+                    *LDLog::Id(Other.Payload.SourceEntity),LeftAtContact);
+            }
+        }
+        const bool bBlocked=HitT<=1. && !bCarries;
+        if (HitT<=1.) { To=FMath::Lerp(Bag.CentreCm,Full,HitT); }
+        if (bCarries) { Bag.SlideLeftCm=FMath::Max(Bag.SlideLeftCm-FVector::Dist2D(Bag.CentreCm,To),0.); }
+        if (bBlocked)
+        {
+            const FVector Normal(HitFace.X,HitFace.Y,0.);
+            // wall_bounce: a bouncy bag turns off the wall for the slide it has left, and any slide turns off a bouncy bag; a body
+            // that does not move on just stops it.
+            if (!bAgainstBody && (Bag.SlideBouncesLeft>0 || bOffBouncy) && !Normal.IsNearlyZero())
+            {
+                if (!bOffBouncy) { --Bag.SlideBouncesLeft; }
+                Bag.SlideLeftCm=FMath::Max(Bag.SlideLeftCm-FVector::Dist2D(Bag.CentreCm,To),0.);
+                const FVector In=Bag.SlideDir;
+                const FVector Face=Normal.GetSafeNormal();
+                Bag.SlideDir=(In-2.*FVector::DotProduct(In,Face)*Face).GetSafeNormal2D();
+                Bag.SlidePushed.Reset(); Bag.SlideCarried.Reset();
+                CueCreation(Bag.ObservedKey,LDObservation::CueRebound,To,NowMs);
+                UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_REBOUND t=%lld owner=%s left=%.0f at=%s on=%s"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
+                    Bag.SlideLeftCm,*To.ToCompactString(),*HitOn);
+            }
+            else
+            {
+                UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_STOP t=%lld owner=%s left=%.0f at=%s on=%s normal=%s"),NowMs,
+                    *LDLog::Id(Bag.Payload.SourceEntity),Bag.SlideLeftCm-FVector::Dist2D(Bag.CentreCm,To),*To.ToCompactString(),
+                    *HitOn,*Normal.ToCompactString());
+                Bag.SlideLeftCm=0;
+            }
+        }
+        else if (!bCarries) { Bag.SlideLeftCm-=Step; }
+        Bag.SlideFlownCm+=FVector::Dist2D(Bag.CentreCm,To);
         Bag.CentreCm=To;
         // projectile_return: a finished slide turns home to the release point once, settling on the bodies it meets again.
         if (Bag.SlideLeftCm<=0 && !Bag.SlideHomeCm.IsZero())
@@ -348,34 +612,86 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             {
                 Bag.SlideDir=Home.GetSafeNormal2D();
                 Bag.SlideLeftCm=Home.Size2D();
-                Bag.SlidePushed.Reset();
+                Bag.SlidePushed.Reset(); Bag.SlideCarried.Reset();
             }
         }
-        if (Blocker) { Blocker->Shape(Bag.CentreCm,FVector2D(1,0),Bag.BodyRadiusCm,Bag.BodyRadiusCm,ALDCombatBagBlocker::HeightCm); }
+        ShapeBagBlocker(Bag);
+        GhostBodiesInBag(Bag);
         // Rule 3: a bag its owner's own hit slid settles its release on each legal body it runs into, once per slide, pushed
         // away from the bag as its blast would.
         if (Bag.bSlideSettles)
         {
             TArray<FLDCombatBodyRef> Met;
-            if (!CollectAreaTargets(Bag.CentreCm,Bag.BodyRadiusCm+40.,FindBody(Bag.Payload.SourceBody),Bag.Payload.SourceEntity,Met,Error))
+            if (!CollectAreaTargets(Bag.CentreCm,Bag.HalfLengthCm+Bag.BodyRadiusCm+40.,FindBody(Bag.Payload.SourceBody),Bag.Payload.SourceEntity,Met,Error))
             { return false; }
             for (const FLDCombatBodyRef& Ref : Met)
             {
-                if (Bag.SlidePushed.Contains(Ref.Victim.EntityId)) { continue; }
+                ALDCharacter* MetActor=nullptr;
+                if (Bag.SlidePushed.Contains(Ref.Victim.EntityId) || !FindBody(Ref,&MetActor) || !MetActor
+                    || BagGap2D(Bag,FootOf(*MetActor))>40.+MetActor->GetCapsuleComponent()->GetScaledCapsuleRadius()) { continue; }
                 Bag.SlidePushed.Add(Ref.Victim.EntityId);
                 FLDCombatHit Settle=Bag.Payload;
                 Settle.HitId=FGuid::NewGuid();
                 Settle.Target=Ref;
+                // Rule B: a slide strikes as hard as it has flown (projectile_flight_amp).
+                Settle.FlightDistanceCm=Bag.SlideFlownCm;
+                // impact_magic (rule B): the body it runs into takes the impact too (push_crash below adds its own).
+                if (Bag.Payload.ImpactMagicP2>0 && Bag.Payload.KnockbackBodyStunMs<=0)
+                {
+                    FLDCombatHit Impact=Bare(FGuid::NewGuid(),Ref,Bag.Payload.SourceBody,Bag.Payload.CreditOwner,Bag.Payload.Source);
+                    Impact.BaseP2=Bag.Payload.ImpactMagicP2;
+                    Impact.bAddedDamage=true;
+                    PendingHits.Add(MoveTemp(Impact));
+                }
+                // A sliding creation is a flying thing too (rule 1): push_transfer sends the body it runs into on along the slide
+                // with that share of what the slide has left, as a knocked body hands its push on.
+                const double OnCm=Settle.KnockbackTransferBp>0 ? Bag.SlideLeftCm*double(Settle.KnockbackTransferBp)/10000. : 0.;
+                if (OnCm>10.)
+                {
+                    Settle.KnockbackCm=FMath::Max(Settle.KnockbackCm,OnCm);
+                    Settle.KnockbackMs=FMath::Max<int64>(Settle.KnockbackMs,FMath::Max<int64>(1,int64(OnCm/BagSlideCmPerSec*1000.)));
+                    Settle.bKnockbackPull=false;
+                    if (Settle.KnockbackSource.Kind==ELDCombatSourceKind::None) { Settle.KnockbackSource=Settle.Source; }
+                    UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_TRANSFER t=%lld owner=%s target=%s cm=%.0f"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
+                        *LDLog::Id(Ref.Victim.EntityId),OnCm);
+                }
+                // A body the slide carries is pushed at least as far as the slide still goes (this push replaces the carry).
+                if (Settle.KnockbackCm>0 && !Settle.bKnockbackPull && Bag.SlideCarried.Contains(Ref.Victim.EntityId)
+                    && Bag.SlideLeftCm>Settle.KnockbackCm)
+                {
+                    Settle.KnockbackMs=FMath::Max<int64>(Settle.KnockbackMs,FMath::Max<int64>(1,int64(Bag.SlideLeftCm/SlideSpeed*1000.)));
+                    Settle.KnockbackCm=Bag.SlideLeftCm;
+                }
                 if (Settle.KnockbackCm>0 && (!Settle.bKnockbackPull || Settle.bKnockbackFromAnchor))
-                { Settle.bKnockbackFromAnchor=true; Settle.KnockbackAnchorCm=Bag.CentreCm-Bag.SlideDir*Bag.BodyRadiusCm; }
+                { Settle.bKnockbackFromAnchor=true; Settle.KnockbackAnchorCm=BagNearest(Bag,FootOf(*MetActor))-Bag.SlideDir*Bag.BodyRadiusCm; }
                 PendingHits.Add(MoveTemp(Settle));
                 UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_SETTLE t=%lld owner=%s target=%s"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
                     *LDLog::Id(Ref.Victim.EntityId));
+                // push_crash: both sides hurt and are stunned — the body takes the stun and the impact, the creation stops where it
+                // struck and takes the impact itself (a creation worn out by it goes off).
+                if (Bag.Payload.KnockbackBodyStunMs>0)
+                {
+                    FLDCombatHit Stun=Bare(FGuid::NewGuid(),Ref,Bag.Payload.SourceBody,Bag.Payload.CreditOwner,Bag.Payload.Source);
+                    Stun.StunDurationMs=Bag.Payload.KnockbackBodyStunMs;
+                    PendingHits.Add(MoveTemp(Stun));
+                    if (Bag.Payload.KnockbackImpactP2>0)
+                    {
+                        FLDCombatHit Crash=Bare(FGuid::NewGuid(),Ref,Bag.Payload.SourceBody,Bag.Payload.CreditOwner,Bag.Payload.Source);
+                        Crash.BaseP2=Bag.Payload.KnockbackImpactP2;
+                        Crash.bAddedDamage=true;
+                        PendingHits.Add(MoveTemp(Crash));
+                        Bag.HpP2-=FMath::Min(Bag.Payload.KnockbackImpactP2,Bag.HpP2);
+                    }
+                    Bag.SlideLeftCm=0;
+                    Bag.SlideHomeCm=FVector::ZeroVector;
+                    UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_SLIDE_CRASH t=%lld owner=%s target=%s stun_ms=%lld impact=%lld hp=%lld"),NowMs,
+                        *LDLog::Id(Bag.Payload.SourceEntity),*LDLog::Id(Ref.Victim.EntityId),Bag.Payload.KnockbackBodyStunMs,
+                        Bag.Payload.KnockbackImpactP2,Bag.HpP2);
+                    break;
+                }
             }
         }
     }
-    // A slid bag drags the wall to its partner with it.
-    ReshapeBagWalls();
     return AdvanceRoutes(NowMs,Error);
 }
 
@@ -411,7 +727,7 @@ bool ALDCombatDirector::TryFlop(FLDBodyCombatState& Body, const FLDCombatHit& Hi
 }
 
 bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact, bool bBody,
-    const ALDCharacter* Blocker, int64 NowMs, FString& Error)
+    const ALDCharacter* Blocker, int64 NowMs, FString& Error, const FLDCombatBag* WallBag)
 {
     using namespace LDCombatLibraryDetail;
     if (!Impact.Push) { return true; }
@@ -419,6 +735,12 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
     const double LeftShare=FMath::Clamp(double(Impact.EndMs-NowMs)/double(FMath::Max<int64>(Impact.EndMs-Impact.StartMs,1)),0.,1.);
     const double LeftCm=Impact.PushCm*LeftShare;
     const FVector Way=FVector(Impact.Direction.X,Impact.Direction.Y,0.).GetSafeNormal();
+    // A bouncy wall turns the push with its own terms when the push carries none; its face gives the normal.
+    const bool bWallTurns=WallBag && WallBag->bBouncy && WallBag->Rebounds>0 && WallBag->ReboundBp>0;
+    const FVector WallNormal=WallBag ? BagFaceNormal(*WallBag,FootOf(Actor),Way) : FVector::ZeroVector;
+    const FGuid WallOwner=WallBag ? WallBag->Payload.SourceEntity : FGuid();
+    const int32 Rebounds=Push.KnockbackRebounds>0 && Push.KnockbackReboundBp>0 ? Push.KnockbackRebounds : bWallTurns ? WallBag->Rebounds : 0;
+    const int64 ReboundBp=Push.KnockbackRebounds>0 && Push.KnockbackReboundBp>0 ? Push.KnockbackReboundBp : bWallTurns ? WallBag->ReboundBp : 0;
     const auto HandOn=[&](ALDCharacter& To, FLDBodyCombatState& ToBody, const FVector& Along, double Distance, int32 Rebounds, int32 Pierces)
     {
         FLDCombatHit Hand=Push;
@@ -491,21 +813,21 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
         }
         return true;
     }
-    // push_rebound: the wall turns the push back along its normal.
-    if (Push.KnockbackRebounds>0 && Push.KnockbackReboundBp>0 && !Way.IsNearlyZero())
+    // push_rebound (or a bouncy wall): the wall turns the push back along its normal.
+    if (Rebounds>0 && ReboundBp>0 && !Way.IsNearlyZero())
     {
-        const double Distance=FMath::Max(LeftCm,Impact.PushCm*.25)*Push.KnockbackReboundBp/10000.;
+        const double Distance=FMath::Max(LeftCm,Impact.PushCm*.25)*ReboundBp/10000.;
         if (Distance<=10.) { return true; }
-        FVector Normal=-Way;
+        FVector Normal=WallNormal.IsNearlyZero() ? -Way : WallNormal;
         FHitResult Hit;
         const FVector Foot=FootOf(Actor)+FVector(0,0,50.);
-        if (GetWorld() && GetWorld()->LineTraceSingleByChannel(Hit,Foot-Way*30.,Foot+Way*120.,ECC_WorldStatic,
+        if (WallNormal.IsNearlyZero() && GetWorld() && GetWorld()->LineTraceSingleByChannel(Hit,Foot-Way*30.,Foot+Way*120.,ECC_WorldStatic,
             FCollisionQueryParams(SCENE_QUERY_STAT(LDPushRebound),false)) && !FVector(Hit.ImpactNormal.X,Hit.ImpactNormal.Y,0.).IsNearlyZero())
         { Normal=FVector(Hit.ImpactNormal.X,Hit.ImpactNormal.Y,0.).GetSafeNormal(); }
         const FVector Out=(Way-2.*FVector::DotProduct(Way,Normal)*Normal).GetSafeNormal2D();
-        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_REBOUND t=%lld body=%s cm=%.0f left=%d"),NowMs,*LDLog::Id(Body.Victim.EntityId),
-            Distance,Push.KnockbackRebounds-1);
-        return HandOn(Actor,Body,Out.IsNearlyZero() ? -Way : Out,Distance,Push.KnockbackRebounds-1,Push.KnockbackPierce);
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_REBOUND t=%lld body=%s cm=%.0f left=%d wall=%s"),NowMs,*LDLog::Id(Body.Victim.EntityId),
+            Distance,Rebounds-1,WallBag ? *LDLog::Id(WallOwner) : TEXT("-"));
+        return HandOn(Actor,Body,Out.IsNearlyZero() ? -Way : Out,Distance,Rebounds-1,Push.KnockbackPierce);
     }
     return true;
 }
@@ -554,7 +876,7 @@ bool ALDCombatDirector::StartTether(const FLDCombatHit& Hit, int64 NowMs)
 }
 
 bool ALDCombatDirector::StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs,
-    FString& Error)
+    FString& Error, int64 ReturnMs)
 {
     auto* Move=Cast<ULDCharacterMovementComponent>(Actor.GetCharacterMovement());
     if (!Move) { Error=TEXT("A leap requires the Demo character movement."); return false; }
@@ -568,6 +890,7 @@ bool ALDCombatDirector::StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor,
     Arc.To=To;
     Arc.StartMs=NowMs;
     Arc.EndMs=NowMs+FMath::Max<int64>(DurationMs,1);
+    Arc.ReturnMs=ReturnMs;
     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_LEAP t=%lld body=%s to=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
         *To.ToCompactString(),Arc.EndMs);
     return true;
@@ -585,6 +908,8 @@ bool ALDCombatDirector::PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombat
     Payload.SourceEntity=Body.Victim.EntityId;
     Payload.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
     Payload.Source=Source;
+    // Every hit a creation's payload ever issues is classified (the board itself settles nothing).
+    Payload.HitClass=ELDCombatHitClass::Ability;
     FLDDemoEffectDefinition Shape;
     Shape.Opcode=static_cast<uint16>(ELDDemoEffectOp::Bag);
     Shape.DistanceCm=Escort.RadiusCm;
@@ -623,6 +948,8 @@ bool ALDCombatDirector::PlaceStake(FLDBodyCombatState& Body, const FLDCombatSour
     Payload.CreditOwner=Body.Victim.Kind==ELDVictimKind::Contender ? Body.Victim.EntityId : FGuid();
     Payload.Source=Source;
     Payload.CastLedger=CastLedger;
+    // Every hit a creation's payload ever issues is classified (a stake itself settles nothing).
+    Payload.HitClass=ELDCombatHitClass::Ability;
     FLDDemoEffectDefinition Shape;
     Shape.Opcode=static_cast<uint16>(ELDDemoEffectOp::Bag);
     Shape.DistanceCm=Line.RadiusCm;
@@ -636,34 +963,45 @@ bool ALDCombatDirector::PlaceStake(FLDBodyCombatState& Body, const FLDCombatSour
     return true;
 }
 
-void ALDCombatDirector::DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs)
+void ALDCombatDirector::DemolishInCircle(const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs,
+    int32* InOutUnvisitedGroundCount, const FVector& HalfLine)
 {
-    const int32 Traps=GroundEffects.RemoveAll([&](const FLDCombatGroundEffect& Row)
-    {
-        return Row.bTrap && !Row.bTriggered && Row.Payload.SourceEntity!=Payload.SourceEntity
-            && FVector::Dist2D(Row.CentreCm,Centre)<=RadiusCm+Row.InnerRadiusCm;
-    });
-    const int32 Ended=Zones.RemoveAll([&](const FLDCombatZone& Row)
-    { return Row.SourceEntity!=Payload.SourceEntity && FVector::Dist2D(Row.CentreCm,Centre)<=RadiusCm+Row.RadiusCm; });
-    // Its owner's own bags and armed traps (of other releases) go off at once and settle their own payloads.
-    int32 Own=0;
+    // Nothing leaves GroundEffects: the reverse traversal's unvisited prefix stays aligned.
+    (void)InOutUnvisitedGroundCount;
+    // Every creation it reaches goes off at once, whoever made it (never one of this same release): a bag or wall and an armed
+    // trap blow with their own owner's payload (a trap without waiting for its fuse); another owner's zone, which has no blast,
+    // ends. A wall's blast reaches from its whole line (HalfLine).
+    const auto Reached=[&](const FGuid& MadeIn) { return Payload.EffectId.IsValid() && MadeIn!=Payload.EffectId; };
+    const auto Gap=[&](const FVector& At) { return FVector::Dist2D(NearestOnLine(Centre,HalfLine,At),At); };
+    const FVector Half(HalfLine.X,HalfLine.Y,0.), Flat(Centre.X,Centre.Y,0.);
+    int32 Bagged=0, Traps=0;
     for (FLDCombatBag& Bag : Bags)
     {
-        if (Bag.bEscort || Bag.HpP2<=0 || !IsOwnCreationHit(Payload,Bag.Payload.SourceEntity,Bag.Payload.EffectId)
-            || FVector::Dist2D(Bag.CentreCm,Centre)>RadiusCm+Bag.BodyRadiusCm) { continue; }
+        if (Bag.bEscort || Bag.HpP2<=0 || !Reached(Bag.Payload.EffectId)) { continue; }
+        FVector From=Centre, Near=BagNearest(Bag,Centre);
+        if (!Half.IsNearlyZero())
+        {
+            const FVector Mid(Bag.CentreCm.X,Bag.CentreCm.Y,0.);
+            const FVector Body=FVector(Bag.Along.X,Bag.Along.Y,0.)*FMath::Max(Bag.HalfLengthCm,0.);
+            FMath::SegmentDistToSegmentSafe(Flat-Half,Flat+Half,Mid-Body,Mid+Body,From,Near);
+        }
+        if (FVector::Dist2D(Near,From)>RadiusCm+Bag.BodyRadiusCm) { continue; }
         Bag.HpP2=0;
-        ++Own;
+        ++Bagged;
     }
     for (FLDCombatGroundEffect& Ground : GroundEffects)
     {
-        if (!Ground.bTrap || !IsOwnCreationHit(Payload,Ground.Payload.SourceEntity,Ground.Payload.EffectId)
-            || (Ground.bTriggered && Ground.ReadyAtMs<=NowMs) || FVector::Dist2D(Ground.CentreCm,Centre)>RadiusCm+Ground.InnerRadiusCm) { continue; }
+        if (!Ground.bTrap || !Reached(Ground.Payload.EffectId) || (Ground.bTriggered && Ground.ReadyAtMs<=NowMs)
+            || Gap(Ground.CentreCm)>RadiusCm+Ground.InnerRadiusCm) { continue; }
         Ground.bTriggered=true;
         Ground.ReadyAtMs=NowMs;
-        ++Own;
+        ++Traps;
     }
-    if (Traps>0 || Ended>0 || Own>0)
+    const int32 Ended=Zones.RemoveAll([&](const FLDCombatZone& Row)
+    { return Row.SourceEntity!=Payload.SourceEntity && Gap(Row.CentreCm)<=RadiusCm+Row.RadiusCm; });
+    if (Bagged>0 || Traps>0 || Ended>0)
     {
-        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_DEMOLISH t=%lld by=%s traps=%d zones=%d own=%d"),NowMs,*LDLog::Id(Payload.SourceEntity),Traps,Ended,Own);
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_DEMOLISH t=%lld by=%s bags=%d traps=%d zones=%d"),NowMs,*LDLog::Id(Payload.SourceEntity),
+            Bagged,Traps,Ended);
     }
 }

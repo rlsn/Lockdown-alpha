@@ -55,6 +55,7 @@ public:
     // Reads an amount or a stat value field and sends it; a malformed entry is refused locally and sends nothing.
     bool SendAmount(ELDDevTestOp Op,const FString& Text);
     bool SendStat(int32 FieldIndex,const FString& Text);
+    void RepeatLast();
     void ShowPage(int32 Index);
     const FString& FeedbackText() const {return Feedback;}
     virtual bool IsPanelOpen() const override {return bOpen;}
@@ -112,6 +113,7 @@ private:
     UPROPERTY() TObjectPtr<UComboBoxString> SlotCountPicker;
     UPROPERTY() TObjectPtr<UComboBoxString> TargetPicker;
     UPROPERTY() TObjectPtr<UComboBoxString> ElementPicker;
+    UPROPERTY() TObjectPtr<UComboBoxString> CardSkillPicker;
     UPROPERTY() TObjectPtr<UComboBoxString> PresetPicker;
     UPROPERTY() TObjectPtr<UComboBoxString> AIPicker;
     UPROPERTY() TObjectPtr<UComboBoxString> SitePicker;
@@ -141,6 +143,7 @@ private:
     uint32 ShownMatch=0;
     double NextSampleAt=0;
     const FLDDemoContentDefinitions* Catalog=nullptr;
+    TFunction<void()> LastAction;
     void RefreshDraft();
     bool ReadDraft();
     void FilterCards();

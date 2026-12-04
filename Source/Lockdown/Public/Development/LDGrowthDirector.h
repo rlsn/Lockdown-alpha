@@ -83,6 +83,7 @@ private:
     friend class FLDDemoDevTestCommandsTest;
     friend class FLDDemoAssistSettlementTest;
     friend class FLDDemoGrowthBuildCommandsTest;
+    friend class FLDGrowthRestOffersTest;
     void RecordReward(const FLDRewardReceipt& Receipt);
     // One recipient's part of a composite reward; #198 G: a map event's share may carry its build part.
     struct FRewardShare

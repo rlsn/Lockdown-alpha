@@ -4,6 +4,7 @@
 #include "Framework/LDPacingTypes.h"
 #include "Combat/LDAttributeProjection.h"
 #include "UI/LDTerms.h"
+#include "Combat/LDCombatElements.h"
 
 bool FLDDevTestCommand::SameTerms(const FLDDevTestCommand& Other) const
 {
@@ -46,6 +47,15 @@ bool LDDevTest::IsKnownOp(ELDDevTestOp Op)
     case ELDDevTestOp::SetResearchAIPaused:
     case ELDDevTestOp::SetResearchSpeed:
     case ELDDevTestOp::BringResearchAI:
+    case ELDDevTestOp::SetSkill:
+    case ELDDevTestOp::InstallCard:
+    case ELDDevTestOp::UnlockSlots:
+    case ELDDevTestOp::ClearCards:
+    case ELDDevTestOp::KillSelf:
+    case ELDDevTestOp::Revive:
+    case ELDDevTestOp::SetHealthPercent:
+    case ELDDevTestOp::ApplyElement:
+    case ELDDevTestOp::ClearGroundStates:
         return true;
     default:
         return false;
@@ -85,6 +95,15 @@ const TCHAR* LDDevTest::OpName(ELDDevTestOp Op)
     case ELDDevTestOp::SetResearchAIPaused: return TEXT("SetResearchAIPaused");
     case ELDDevTestOp::SetResearchSpeed: return TEXT("SetResearchSpeed");
     case ELDDevTestOp::BringResearchAI: return TEXT("BringResearchAI");
+    case ELDDevTestOp::SetSkill: return TEXT("SetSkill");
+    case ELDDevTestOp::InstallCard: return TEXT("InstallCard");
+    case ELDDevTestOp::UnlockSlots: return TEXT("UnlockSlots");
+    case ELDDevTestOp::ClearCards: return TEXT("ClearCards");
+    case ELDDevTestOp::KillSelf: return TEXT("KillSelf");
+    case ELDDevTestOp::Revive: return TEXT("Revive");
+    case ELDDevTestOp::SetHealthPercent: return TEXT("SetHealthPercent");
+    case ELDDevTestOp::ApplyElement: return TEXT("ApplyElement");
+    case ELDDevTestOp::ClearGroundStates: return TEXT("ClearGroundStates");
     default: return TEXT("Unknown");
     }
 }
@@ -92,7 +111,8 @@ const TCHAR* LDDevTest::OpName(ELDDevTestOp Op)
 bool LDDevTest::IsPracticeOp(ELDDevTestOp Op)
 {
     return Op == ELDDevTestOp::GrantTestPoints || Op == ELDDevTestOp::GrantCard
-        || Op == ELDDevTestOp::SetNoCooldown || Op == ELDDevTestOp::SetDummyInfiniteHealth;
+        || Op == ELDDevTestOp::SetNoCooldown || Op == ELDDevTestOp::SetDummyInfiniteHealth
+        || Op == ELDDevTestOp::SetSkill || Op == ELDDevTestOp::InstallCard || Op == ELDDevTestOp::ClearCards;
 }
 
 bool LDDevTest::IsMatchWide(ELDDevTestOp Op)
@@ -100,7 +120,8 @@ bool LDDevTest::IsMatchWide(ELDDevTestOp Op)
     return Op == ELDDevTestOp::RefreshCamps || Op == ELDDevTestOp::OpenCapture || Op == ELDDevTestOp::SkipPreparation
         || Op == ELDDevTestOp::SetDailyPreset || Op == ELDDevTestOp::SetDummyInfiniteHealth
         || Op == ELDDevTestOp::SetCountdownPaused || Op == ELDDevTestOp::AdvanceCountdown || Op == ELDDevTestOp::DecideMatch
-        || Op == ELDDevTestOp::SetResearchAIPaused || Op == ELDDevTestOp::SetResearchSpeed || Op == ELDDevTestOp::BringResearchAI;
+        || Op == ELDDevTestOp::SetResearchAIPaused || Op == ELDDevTestOp::SetResearchSpeed || Op == ELDDevTestOp::BringResearchAI
+        || Op == ELDDevTestOp::ClearGroundStates;
 }
 
 ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
@@ -127,16 +148,58 @@ ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
             : Command.Amount == 0 ? ELDGrowthReason::None : ELDGrowthReason::NumericDomain;
     }
     if (Command.ResearchSeat || !LDResearch::Shape(Command.ResearchBuild, true)) { return ELDGrowthReason::InvalidRequest; }
-    const bool bPositive = Command.Op == ELDDevTestOp::GrantExperience || Command.Op == ELDDevTestOp::AllocatePoints
-        || Command.Op == ELDDevTestOp::AdvanceCountdown || Command.Op == ELDDevTestOp::GrantCard || Command.Op == ELDDevTestOp::GrantTestPoints;
     const bool bSetAttribute = Command.Op == ELDDevTestOp::SetAttribute;
+    bool bAmountValid = Command.Amount == 0;
+    switch (Command.Op)
+    {
+    case ELDDevTestOp::GrantExperience:
+    case ELDDevTestOp::AllocatePoints:
+    case ELDDevTestOp::AdvanceCountdown:
+    case ELDDevTestOp::GrantCard:
+        bAmountValid = Command.Amount > 0;
+        break;
+    // Positive awards points; negative spends them (a saved build's shop spending beyond its awards).
+    case ELDDevTestOp::GrantTestPoints:
+        bAmountValid = Command.Amount != 0 && Command.Amount != MIN_int64;
+        break;
     // SetAttribute and SetMomentum take any amount from 0; the commit checks momentum against MOMENTUM.Max.
-    const bool bFromZero = bSetAttribute || Command.Op == ELDDevTestOp::SetMomentum;
-    if (bPositive ? Command.Amount <= 0 : (bFromZero ? Command.Amount < 0
-        : (Command.Op == ELDDevTestOp::SetPeaceful || Command.Op == ELDDevTestOp::SetInvulnerable || Command.Op == ELDDevTestOp::SetCountdownPaused
-            || Command.Op == ELDDevTestOp::SetDummyInfiniteHealth || Command.Op == ELDDevTestOp::SetNoCooldown) ? (Command.Amount < 0 || Command.Amount > 1)
-        : Command.Op == ELDDevTestOp::SpawnGroundState ? (Command.Amount < 1 || Command.Amount > 5)
-        : Command.Op == ELDDevTestOp::SetDailyPreset ? !LDDevTest::DecodeDailyPreset(Command.Amount, nullptr) : Command.Amount != 0))
+    case ELDDevTestOp::SetAttribute:
+    case ELDDevTestOp::SetMomentum:
+        bAmountValid = Command.Amount >= 0;
+        break;
+    case ELDDevTestOp::SetPeaceful:
+    case ELDDevTestOp::SetInvulnerable:
+    case ELDDevTestOp::SetCountdownPaused:
+    case ELDDevTestOp::SetDummyInfiniteHealth:
+    case ELDDevTestOp::SetNoCooldown:
+        bAmountValid = Command.Amount == 0 || Command.Amount == 1;
+        break;
+    case ELDDevTestOp::SpawnGroundState:
+        bAmountValid = Command.Amount >= 1 && Command.Amount < LDGroundStateKindCount;
+        break;
+    case ELDDevTestOp::SetDailyPreset:
+        bAmountValid = LDDevTest::DecodeDailyPreset(Command.Amount, nullptr);
+        break;
+    case ELDDevTestOp::SetSkill:
+        bAmountValid = Command.Amount >= 0 && Command.Amount <= 2;
+        break;
+    case ELDDevTestOp::InstallCard:
+        // Element (low three bits, 0..Rot) plus 8 x the skill pick (0 default, 1..3 Q/W/E).
+        bAmountValid = Command.Amount >= 0 && Command.Amount % 8 <= int64(ELDDemoElement::Rot) && Command.Amount / 8 <= 3;
+        break;
+    case ELDDevTestOp::UnlockSlots:
+        bAmountValid = Command.Amount >= 1 && Command.Amount <= 3;
+        break;
+    case ELDDevTestOp::SetHealthPercent:
+        bAmountValid = Command.Amount >= 1 && Command.Amount <= 100;
+        break;
+    case ELDDevTestOp::ApplyElement:
+        bAmountValid = Command.Amount >= 1 && Command.Amount < LDCombatElementCount;
+        break;
+    default:
+        break;
+    }
+    if (!bAmountValid)
     {
         return ELDGrowthReason::NumericDomain;
     }
@@ -146,13 +209,15 @@ ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
         return ELDGrowthReason::InvalidRequest;
     }
     const bool bNamesDefinition = Command.Op == ELDDevTestOp::AllocatePoints || Command.Op == ELDDevTestOp::ApplyBreakoutPreset
-        || Command.Op == ELDDevTestOp::GrantCard;
+        || Command.Op == ELDDevTestOp::GrantCard || Command.Op == ELDDevTestOp::SetSkill || Command.Op == ELDDevTestOp::InstallCard;
     FName Decoded;
     if (bNamesDefinition ? !Command.Definition.Decode(Decoded) : !(Command.Definition == FLDDefinitionWire()))
     {
         return ELDGrowthReason::InvalidRequest;
     }
-    if (Command.Slot != 0)
+    // SetSkill names a Q/W/E slot; InstallCard also the dash (3) and the body (4).
+    const uint8 MaxSlot = Command.Op == ELDDevTestOp::SetSkill ? 2 : Command.Op == ELDDevTestOp::InstallCard ? 4 : 0;
+    if (Command.Slot > MaxSlot)
     {
         return ELDGrowthReason::InvalidRequest;
     }
@@ -276,6 +341,15 @@ const TCHAR* LDDevTest::OpLabel(ELDDevTestOp Op)
     case ELDDevTestOp::SetResearchAIPaused: return TEXT("AI 决策");
     case ELDDevTestOp::SetResearchSpeed: return TEXT("模拟速度");
     case ELDDevTestOp::BringResearchAI: return TEXT("召回测试对手");
+    case ELDDevTestOp::SetSkill: return TEXT("装备技能");
+    case ELDDevTestOp::InstallCard: return TEXT("装上卡牌");
+    case ELDDevTestOp::UnlockSlots: return TEXT("解锁技能槽");
+    case ELDDevTestOp::ClearCards: return TEXT("清空卡牌");
+    case ELDDevTestOp::KillSelf: return TEXT("立即阵亡");
+    case ELDDevTestOp::Revive: return TEXT("立即复活");
+    case ELDDevTestOp::SetHealthPercent: { static const FString Label=FString(TEXT("设置"))+LDTerms::Health; return *Label; }
+    case ELDDevTestOp::ApplyElement: return TEXT("给自己上元素");
+    case ELDDevTestOp::ClearGroundStates: return TEXT("清除地面状态");
     default: return TEXT("未知操作");
     }
 }

@@ -51,6 +51,9 @@ namespace LDRingPaint
     };
 
     LOCKDOWN_API FVector2D Measure(const FString& Value,const FSlateFontInfo& Font);
+    // FSlateFontMeasure::Measure at scale 1 (an empty text measures the face's line height), kept per text and face because
+    // painting asks for the same texts every frame. Slate must be up.
+    LOCKDOWN_API FVector2f MeasureKept(const FString& Value,const FSlateFontInfo& Font);
     // Greedy line breaking for CJK and Latin text inside Width; at most MaxLines, the last one ellipsised.
     LOCKDOWN_API TArray<FString> Wrap(const FString& Value,const FSlateFontInfo& Font,float Width,int32 MaxLines);
     // Outline builders (local units).

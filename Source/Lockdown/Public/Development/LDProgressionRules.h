@@ -155,7 +155,6 @@ struct FLDProgressionState
     TArray<FLDFieldRewardView> FieldRewards;
     // Spec §3.13 the rest shop.
     FLDShopState Shop;
-    // Issue #330 §6.1: PvP kill card offers granted per field segment (cap 2 per segment; overflow grants +2 stat points).
     // Contender kills rewarded in each field segment: the first PvPKillOffers pay a card offer, the next
     // PvPKillPoints pay one stat point each, later ones pay neither.
     uint8 PvPKillsInSegment[4] = {};
@@ -163,10 +162,13 @@ struct FLDProgressionState
 
 namespace LDProgression
 {
-    // App Spec §4.1: per field segment, the first two contender kills each pay a card offer and the next three one stat
-    // point each.
-    inline constexpr uint8 PvPKillOffers = 2;
-    inline constexpr uint8 PvPKillPoints = 3;
+    // App Spec §4.1: per field segment, the first five contender kills pay one stat point each (no card offer, so a lead
+    // in kills does not also widen the card supply).
+    inline constexpr uint8 PvPKillOffers = 0;
+    inline constexpr uint8 PvPKillPoints = 5;
+    // App Spec §6.4: each mid-match rest queues RestBuildOffers Rest offers and RestMechanismOffers RestMechanism offers.
+    inline constexpr int32 RestBuildOffers = 1;
+    inline constexpr int32 RestMechanismOffers = 1;
     // The outlet for unused cards: a library card sells for CardSellPoints stat points; CardTradeCount of them trade for
     // one build-card offer.
     inline constexpr int64 CardSellPoints = 1;

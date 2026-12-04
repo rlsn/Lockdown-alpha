@@ -36,6 +36,8 @@ public:
     virtual void OnRegister() override;
     virtual void TickComponent(float Delta, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
     void SetReturning(bool bReturn);
+    // Forgets the host's motion and hides every puff; a parked host's trail stops ticking until it runs again.
+    void Restart(bool bRun);
     // Puffs drawn on the last tick and the trail's length from its origin to the far edge of the last one.
     int32 ShownPuffs() const { return Shown; }
     float LengthCm() const { return ShownLengthCm; }

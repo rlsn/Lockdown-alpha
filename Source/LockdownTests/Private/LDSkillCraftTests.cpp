@@ -624,10 +624,11 @@ bool FLDSkillCraftLibraryMergeTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Both copies pay their momentum"), A.MomentumCostP2, int64(5400));
     FLDDemoAbilityValues Unit = Blank(ELDDemoEffectOp::Damage);
     int64 UnitWindup = 0;
-    TestFalse(TEXT("A unit hit has no centre to pull toward"),
+    // Rule A: a locked hit gathers on its target's feet.
+    TestTrue(TEXT("A unit hit pulls toward its target"),
         LDSkillCraft::AddCopy(ELDDemoTargetMode::Unit, Gravity(), Unit, UnitWindup, Error));
-    TestEqual(TEXT("The refused pull leaves the skill alone"), Unit.Effects.Num(), Blank(ELDDemoEffectOp::Damage).Effects.Num());
-    TestEqual(TEXT("The refused pull pays nothing"), Unit.MomentumCostP2, int64(3000));
+    TestTrue(TEXT("and keeps its centre pull"), Find(Unit, ELDDemoEffectOp::Pull) && Find(Unit, ELDDemoEffectOp::Pull)->bCenterOnly);
+    Unit = Blank(ELDDemoEffectOp::Damage);
     TArray<FLDDemoEffectDefinition> Hook = Gravity();
     Hook[1].bCenterOnly = false;
     TestTrue(TEXT("A pull toward the caster rides a unit hit"),
@@ -654,7 +655,7 @@ bool FLDSkillCraftLibraryMergeTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("One live bag"), int32(Find(A, ELDDemoEffectOp::Bag)->Count), 1);
     FLDDemoAbilityValues Bolt = Blank(ELDDemoEffectOp::Damage);
     int64 BoltWindup = 0;
-    TestFalse(TEXT("A locked release never builds on its target"), LDSkillCraft::AddCopy(ELDDemoTargetMode::Unit, Bag(), Bolt, BoltWindup, Error));
+    TestTrue(TEXT("A locked release builds at its target's feet"), LDSkillCraft::AddCopy(ELDDemoTargetMode::Unit, Bag(), Bolt, BoltWindup, Error));
     TestTrue(TEXT("A flight builds where it stops"), LDSkillCraft::AddCopy(ELDDemoTargetMode::DirectionProjectile, Bag(), Bolt, BoltWindup, Error));
     TestTrue(TEXT("A self blank traps at its caster"), LDSkillCraft::AddCopy(Self, Trap(), Bolt, BoltWindup, Error));
     return true;
@@ -676,8 +677,8 @@ bool FLDSkillCraftLibraryFitsTest::RunTest(const FString& Parameters)
         {EOp::DispelSlow, true, true, true, true},
         {EOp::Zone, true, true, true, true}, {EOp::ZoneDamage, true, true, true, true}, {EOp::ZoneSlow, true, true, true, true},
         {EOp::ZoneBurn, true, true, true, true}, {EOp::ZoneWet, true, true, true, true},
-        {EOp::Bag, true, true, false, true}, {EOp::ContactTrap, true, true, false, true},
-        {EOp::ChainBounce, false, true, true, false}};
+        {EOp::Bag, true, true, true, true}, {EOp::ContactTrap, true, true, true, true},
+        {EOp::ChainBounce, false, true, true, false}, {EOp::Demolish, true, true, false, true}};
     for (const FRow& Row : Rows)
     {
         const FString Name = FString::Printf(TEXT("op %d"), int32(Row.Op));
@@ -691,8 +692,8 @@ bool FLDSkillCraftLibraryFitsTest::RunTest(const FString& Parameters)
     Centre.bCenterOnly = true;
     TestTrue(TEXT("A centre pull lands with a ground impact"), LDSkillCraft::DeliversEffect(EMode::GroundPoint, Centre));
     TestTrue(TEXT("A centre pull lands with a self area"), LDSkillCraft::DeliversEffect(EMode::Self, Centre));
-    TestFalse(TEXT("A flight has no centre"), LDSkillCraft::DeliversEffect(EMode::DirectionProjectile, Centre));
-    TestFalse(TEXT("A unit hit has no centre"), LDSkillCraft::DeliversEffect(EMode::Unit, Centre));
+    TestTrue(TEXT("A flight gathers on what it strikes"), LDSkillCraft::DeliversEffect(EMode::DirectionProjectile, Centre));
+    TestTrue(TEXT("A unit hit gathers on its target"), LDSkillCraft::DeliversEffect(EMode::Unit, Centre));
     return true;
 }
 
@@ -710,21 +711,21 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
     struct FRow { const TCHAR* Id; bool bGround, bFlight, bUnit, bSelf; };
     const FRow Rows[] = {
         {TEXT("build_blaze"), true, true, true, true}, {TEXT("build_frost"), true, true, true, true},
-        {TEXT("build_heavy"), true, true, true, true}, {TEXT("build_soak"), true, true, false, true},
+        {TEXT("build_heavy"), true, true, true, true}, {TEXT("build_soak"), true, true, true, true},
         {TEXT("build_snare"), true, true, true, true}, {TEXT("build_spark"), true, true, true, true},
-        {TEXT("build_gravity"), true, false, false, true}, {TEXT("build_wall"), true, true, false, true},
+        {TEXT("build_gravity"), true, true, true, true}, {TEXT("build_wall"), true, true, true, true},
         {TEXT("build_ice"), true, true, true, true},
         {TEXT("build_guard"), true, true, true, true}, {TEXT("build_mend"), true, true, true, true},
-        {TEXT("build_leech"), true, true, true, true}, {TEXT("build_mine"), true, true, false, true},
+        {TEXT("build_leech"), true, true, true, true}, {TEXT("build_mine"), true, true, true, true},
         {TEXT("build_hook"), true, true, true, true}, {TEXT("build_drain"), true, true, true, true},
         {TEXT("build_blood_pact"), true, true, true, true}, {TEXT("build_recoil"), true, true, true, true},
         {TEXT("build_rot"), true, true, true, true}, {TEXT("build_gouge"), true, true, true, true},
         {TEXT("build_breach"), true, true, true, true}, {TEXT("build_tonnage"), true, true, true, true},
-        {TEXT("build_bulk"), true, true, false, true}, {TEXT("build_iron_head"), true, true, true, true},
+        {TEXT("build_bulk"), true, true, true, true}, {TEXT("build_iron_head"), true, true, true, true},
         {TEXT("build_run_hit"), true, true, true, true}, {TEXT("build_hot_hand"), true, true, true, true},
         {TEXT("build_quick_brain"), true, true, true, true}, {TEXT("build_rapid_fire"), true, true, true, true},
         {TEXT("build_swap"), false, true, true, false}, {TEXT("build_skewer"), true, true, true, true},
-        {TEXT("build_contagion"), false, true, true, false}, {TEXT("card_long_reach"), false, true, true, false},
+        {TEXT("build_contagion"), false, true, true, false}, {TEXT("card_long_reach"), true, true, true, true},
         {TEXT("build_bolt"), true, true, true, true},
         {TEXT("build_shake"), true, true, true, true},
         {TEXT("build_pump"), true, true, true, true},
@@ -735,7 +736,7 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_turf"), true, true, true, true}, {TEXT("build_stance"), true, true, true, true},
         {TEXT("build_boomerang"), true, true, true, true}, {TEXT("build_bulldozer"), false, true, false, false},
         {TEXT("build_bouncy"), true, true, true, true}, {TEXT("build_let_fly"), true, true, true, true},
-        {TEXT("build_double_stall"), true, true, true, true},
+        {TEXT("build_double_stall"), true, true, true, true}, {TEXT("build_demolish"), true, true, false, true},
         {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true}};
     for (const FRow& Row : Rows)
     {
@@ -1288,6 +1289,13 @@ bool FLDSkillCraftRequiresTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Two cards of a key are not"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Other}, Offending));
     TestEqual(TEXT("the newer one is named"), Offending, 1);
     TestFalse(TEXT("A card of its own key is one per skill"), LDSkillCraft::Legal(Ground, Face, {&Pay, &Pay}, Offending));
+    // double_stall keeps one more of whatever the skill leaves on the field: a ground mark counts as well as a creation.
+    const FLDDemoCardDefinition Stall = MakeCard({Row(ELDDemoEffectOp::DoubleStall)}, Bit(ELDSkillClause::Zone), NAME_None);
+    const FLDDemoCardDefinition Mark = MakeCard({Row(ELDDemoEffectOp::GroundMark)}, 0, NAME_None);
+    const FLDDemoCardDefinition Sack = MakeCard({Row(ELDDemoEffectOp::Bag)}, 0, NAME_None);
+    TestFalse(TEXT("A field keeper needs something left on the field"), LDSkillCraft::Legal(Ground, Face, {&Stall}, Offending));
+    TestTrue(TEXT("A ground mark is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Mark, &Stall}, Offending));
+    TestTrue(TEXT("A creation is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Sack, &Stall}, Offending));
     return true;
 }
 
@@ -1516,7 +1524,6 @@ bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Walls = Row(ELDDemoEffectOp::WallBounce);
     Walls.Count = 2;
     FLDDemoEffectDefinition Resist = Row(ELDDemoEffectOp::DisplaceResist);
-    Resist.RatioBp = 4000;
     Resist.DurationMs = 3000;
     FLDDemoEffectDefinition Steady = Row(ELDDemoEffectOp::HomeTurf);
     Steady.RatioBp = 5000;
@@ -1533,7 +1540,7 @@ bool FLDSkillCraftFlightTermsTest::RunTest(const FString& Parameters)
     const FLDDemoEffectDefinition* Bounces = Find(Values, ELDDemoEffectOp::WallBounce);
     TestTrue(TEXT("Wall bounces add"), Bounces && Bounces->Count == 4);
     const FLDDemoEffectDefinition* Window = Find(Values, ELDDemoEffectOp::DisplaceResist);
-    TestTrue(TEXT("Resisting windows add, the share stays"), Window && Window->RatioBp == 4000 && Window->DurationMs == 6000);
+    TestTrue(TEXT("Unmovable windows add"), Window && Window->DurationMs == 6000);
     const FLDDemoEffectDefinition* Turf = Find(Values, ELDDemoEffectOp::HomeTurf);
     TestTrue(TEXT("Home-turf copies add their growth"), Turf && Turf->RatioBp == 10000);
     return true;
@@ -1591,10 +1598,12 @@ bool FLDSkillCraftLibraryTermsTest::RunTest(const FString& Parameters)
 {
     using namespace LDSkillCraftTestDetail;
     const ELDDemoTargetMode Flight = ELDDemoTargetMode::DirectionProjectile;
-    bool bGood = TestTrue(TEXT("A tape needs a ground point"), LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::Tape)
-        && !LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::Tape));
-    bGood &= TestTrue(TEXT("A fan splits a flight only"), LDSkillCraft::Delivers(Flight, ELDDemoEffectOp::ProjectileFan)
-        && !LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::ProjectileFan));
+    bool bGood = TestTrue(TEXT("A tape lies on a ground point, a locked target or a flight's aim"),
+        LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::Tape)
+        && LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::Tape) && !LDSkillCraft::Delivers(ELDDemoTargetMode::Self, ELDDemoEffectOp::Tape));
+    bGood &= TestTrue(TEXT("A fan splits a flight or a ground impact"), LDSkillCraft::Delivers(Flight, ELDDemoEffectOp::ProjectileFan)
+        && LDSkillCraft::Delivers(ELDDemoTargetMode::GroundPoint, ELDDemoEffectOp::ProjectileFan)
+        && !LDSkillCraft::Delivers(ELDDemoTargetMode::Unit, ELDDemoEffectOp::ProjectileFan));
     FLDDemoEffectDefinition Fan = Row(ELDDemoEffectOp::ProjectileFan);
     Fan.Count = 3;
     Fan.BasicCount = 2;
@@ -1629,6 +1638,119 @@ bool FLDSkillCraftLibraryTermsTest::RunTest(const FString& Parameters)
     const FLDDemoEffectDefinition* Escorts = Find(Values, ELDDemoEffectOp::EscortBag);
     bGood &= TestTrue(TEXT("Each escort copy brings its own bag and adds its time"), Escorts && Escorts->Count == 2 && Escorts->DurationMs == 8000);
 
+    return bGood;
+}
+
+// The common-sense install rules (A-E): a card fits where its main effect acts (its inert terms only grey out), a locked skill
+// carries creations, a dash, a leap or a kicked wall is something that travels, and each flight card needs something on the
+// skill its effect can ride.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftCommonSenseTest, "Lockdown.Rules.SkillCraft.CommonSense",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftCommonSenseTest::RunTest(const FString& Parameters)
+{
+    using EMode = ELDDemoTargetMode;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    FString Error;
+    TMap<FString, const FLDDemoCardDefinition*> Cards;
+    for (const TCHAR* Id : {TEXT("build_soak"), TEXT("build_gravity"), TEXT("card_long_reach"), TEXT("card_crowd_hit"), TEXT("build_wall"),
+        TEXT("build_mine"), TEXT("build_tape"), TEXT("build_gang"), TEXT("build_demolish"), TEXT("build_fan_shot"), TEXT("build_leap"),
+        TEXT("build_ball_kick"), TEXT("build_skid"), TEXT("build_skewer"), TEXT("build_spark"), TEXT("build_bolt"), TEXT("build_boomerang"),
+        TEXT("build_let_fly"), TEXT("build_on_my_way"), TEXT("build_run_hit"), TEXT("build_gift"), TEXT("build_blood_pact"), TEXT("build_recoil")})
+    {
+        const FLDDemoCardDefinition* Card = nullptr;
+        if (!TestTrue(FString(Id) + TEXT(" is an approved card"), Content->FindCardByName(FName(Id), Card, Error) && Card)) { return false; }
+        Cards.Add(Id, Card);
+    }
+    TMap<EMode, const FLDDemoAbilityDefinition*> Blanks;
+    for (const TPair<EMode, const TCHAR*> Pair : {TPair<EMode, const TCHAR*>(EMode::GroundPoint, TEXT("craft_q_ground")),
+        TPair<EMode, const TCHAR*>(EMode::DirectionProjectile, TEXT("craft_q_directional")), TPair<EMode, const TCHAR*>(EMode::Unit, TEXT("craft_q_targeted")),
+        TPair<EMode, const TCHAR*>(EMode::Self, TEXT("craft_q_self"))})
+    {
+        const FLDDemoAbilityDefinition* Blank = nullptr;
+        if (!TestTrue(FString(Pair.Value) + TEXT(" is a blank"), Content->FindAbilityByName(FName(Pair.Value), Blank, Error) && Blank)) { return false; }
+        Blanks.Add(Pair.Key, Blank);
+    }
+    const auto Fits = [&](EMode Mode, const TCHAR* Id) { return LDSkillCraft::Fits(Mode, *Cards[Id]); };
+    const auto Legal = [&](EMode Mode, std::initializer_list<const TCHAR*> Ids)
+    {
+        TArray<const FLDDemoCardDefinition*> Set;
+        for (const TCHAR* Id : Ids) { Set.Add(Cards[Id]); }
+        int32 Offending = INDEX_NONE;
+        return LDSkillCraft::Legal(Mode, Blanks[Mode]->Values, Set, Offending);
+    };
+    bool bGood = true;
+    // A: the main effect decides, the inert term greys out.
+    bGood &= TestTrue(TEXT("泼水 wets a locked target"), Fits(EMode::Unit, TEXT("build_soak")));
+    bGood &= TestTrue(TEXT("引力 gathers where a flight strikes and on a locked target"),
+        Fits(EMode::DirectionProjectile, TEXT("build_gravity")) && Fits(EMode::Unit, TEXT("build_gravity")));
+    bGood &= TestTrue(TEXT("站远点照样抽你 throws farther, and on a self skill moves its caster farther"),
+        Fits(EMode::GroundPoint, TEXT("card_long_reach")) && Fits(EMode::Self, TEXT("card_long_reach")));
+    bGood &= TestTrue(TEXT("一群人一起挨 grows what a locked skill leaves under its target"), Fits(EMode::Unit, TEXT("card_crowd_hit")));
+    bGood &= TestTrue(TEXT("血契 pays any skill in health"), Fits(EMode::Unit, TEXT("build_blood_pact")) && Fits(EMode::Self, TEXT("build_blood_pact")));
+    // C: a locked skill leaves its creations at its target's feet; a demolition still needs creations it strikes.
+    bGood &= TestTrue(TEXT("A wall, a mine, a tape and a stake stand at a locked target"), Fits(EMode::Unit, TEXT("build_wall"))
+        && Fits(EMode::Unit, TEXT("build_mine")) && Fits(EMode::Unit, TEXT("build_tape")) && Fits(EMode::Unit, TEXT("build_gang")));
+    bGood &= TestFalse(TEXT("A tape has no line on a self area"), Fits(EMode::Self, TEXT("build_tape")));
+    bGood &= TestFalse(TEXT("拆迁队 on a locked hit strikes no creation"), Fits(EMode::Unit, TEXT("build_demolish")));
+    bGood &= TestTrue(TEXT("送你个礼物 rides a locked wall"), Legal(EMode::Unit, {TEXT("build_wall"), TEXT("build_gift")}));
+    // D: a fan lands three times on the ground, a leap lands beside a locked target.
+    bGood &= TestTrue(TEXT("天女散花 fans a throw"), Fits(EMode::GroundPoint, TEXT("build_fan_shot")) && !Fits(EMode::Unit, TEXT("build_fan_shot")));
+    bGood &= TestTrue(TEXT("空降 leaps to a locked target"), Fits(EMode::Unit, TEXT("build_leap")) && !Fits(EMode::DirectionProjectile, TEXT("build_leap")));
+    bGood &= TestTrue(TEXT("糖葫芦 pierces through a locked target"), Legal(EMode::Unit, {TEXT("build_skewer")}));
+    // B: what travels flies, and each flight card needs something its effect can ride.
+    bGood &= TestTrue(TEXT("A kicked wall answers 拿你当球踢 and 刹不住车 alone"),
+        Legal(EMode::GroundPoint, {TEXT("build_wall"), TEXT("build_ball_kick"), TEXT("build_skid")}));
+    bGood &= TestFalse(TEXT("A kicked wall already slides through bodies: 糖葫芦 has nothing to do on it"),
+        Legal(EMode::GroundPoint, {TEXT("build_wall"), TEXT("build_skewer")}));
+    bGood &= TestTrue(TEXT("A dash comes back with 回旋镖 and goes faster with 助跑"),
+        Legal(EMode::Self, {TEXT("build_bolt"), TEXT("build_boomerang"), TEXT("build_run_hit")}));
+    bGood &= TestTrue(TEXT("A dash crashes into the body it meets harder the farther it went"),
+        Legal(EMode::Self, {TEXT("build_bolt"), TEXT("build_let_fly")}));
+    bGood &= TestTrue(TEXT("A piercing dash strikes harder the farther it went"),
+        Legal(EMode::Self, {TEXT("build_bolt"), TEXT("build_skewer"), TEXT("build_let_fly")}));
+    bGood &= TestTrue(TEXT("A leap lands harder the farther it went"), Legal(EMode::GroundPoint, {TEXT("build_leap"), TEXT("build_let_fly")}));
+    bGood &= TestFalse(TEXT("A dash leaves nothing to blink back to"), Legal(EMode::Self, {TEXT("build_bolt"), TEXT("build_on_my_way")}));
+    TArray<const FLDDemoCardDefinition*> Missing{Cards[TEXT("build_recoil")], Cards[TEXT("build_let_fly")]};
+    bGood &= TestEqual(TEXT("The refusal names the flight it misses"),
+        LDSkillCraft::Missing(EMode::Self, Blanks[EMode::Self]->Values, Missing, *Cards[TEXT("build_let_fly")]),
+        uint16(1u << uint8(ELDSkillClause::Flies)));
+    // A recoil travels: it goes faster and comes back (it strikes nothing).
+    bGood &= TestTrue(TEXT("后撤 goes faster with 助跑"), Legal(EMode::Self, {TEXT("build_recoil"), TEXT("build_run_hit")}));
+    bGood &= TestTrue(TEXT("后撤 comes back with 回旋镖"), Legal(EMode::Self, {TEXT("build_recoil"), TEXT("build_boomerang")}));
+    bGood &= TestFalse(TEXT("后撤 strikes nobody for 让子弹飞"), Legal(EMode::Self, {TEXT("build_recoil"), TEXT("build_let_fly")}));
+    // A term that needs what the skill does not carry yet waits for it: a locked skill's area for a creation under its target,
+    // a self skill's reach and speed for a move of its caster's own.
+    const auto MissingOn = [&](EMode Mode, std::initializer_list<const TCHAR*> Ids)
+    {
+        TArray<const FLDDemoCardDefinition*> Set;
+        for (const TCHAR* Id : Ids) { Set.Add(Cards[Id]); }
+        return LDSkillCraft::Missing(Mode, Blanks[Mode]->Values, Set, *Set.Last());
+    };
+    bGood &= TestEqual(TEXT("一群人一起挨 on a bare locked skill waits for an area"), MissingOn(EMode::Unit, {TEXT("card_crowd_hit")}),
+        uint16(1u << uint8(ELDSkillClause::Zone)));
+    bGood &= TestTrue(TEXT("一群人一起挨 grows a locked wall"), Legal(EMode::Unit, {TEXT("build_wall"), TEXT("card_crowd_hit")}));
+    bGood &= TestEqual(TEXT("站远点照样抽你 on a self skill without a move waits for one"), MissingOn(EMode::Self, {TEXT("card_long_reach")}),
+        uint16(1u << uint8(ELDSkillClause::SelfMove)));
+    bGood &= TestTrue(TEXT("站远点照样抽你 takes a self dash or a recoil farther"), Legal(EMode::Self, {TEXT("build_bolt"), TEXT("card_long_reach")})
+        && Legal(EMode::Self, {TEXT("build_recoil"), TEXT("card_long_reach")}));
+    {
+        FLDDemoAbilityValues Moves;
+        FLDDemoEffectDefinition& Dash = Moves.Effects.AddDefaulted_GetRef();
+        Dash.Opcode = uint16(ELDDemoEffectOp::Dash);
+        Dash.DistanceCm = {350, 1};
+        Dash.DurationMs = 200;
+        LDSkillCraft::StretchSelfMoves(Moves, 3000, 6000);
+        const FLDDemoEffectDefinition& Out = Moves.Effects[0];
+        bGood &= TestTrue(TEXT("+30% reach: the dash goes 30% farther at its speed, then +60% speed shortens its time"),
+            Out.DistanceCm.Denominator > 0 && FMath::IsNearlyEqual(double(Out.DistanceCm.Numerator) / Out.DistanceCm.Denominator, 455., 1e-6)
+            && Out.DurationMs == 260 * 10000 / 16000);
+    }
+    // E: 串串电 forms wherever its cards fit.
+    const TArray<FName> Skewer{FName(TEXT("build_skewer")), FName(TEXT("build_spark"))};
+    const FLDDemoRecipeDefinition* Match = LDSkillCraft::MatchRecipe(Content->Get().Recipes, EMode::Unit, Skewer);
+    bGood &= TestTrue(TEXT("串串电 forms on a locked skill"), Match && Match->Id == TEXT("recipe_live_skewer"));
     return bGood;
 }
 

@@ -12,6 +12,7 @@ class LOCKDOWN_API ALDRecoveryOrbMarker : public AActor
 public:
     ALDRecoveryOrbMarker();
     static TSubclassOf<ALDRecoveryOrbMarker> PresentationClass();
+    static FSoftObjectPath PresentationPath();
     bool Build(const FVector& CenterCm, uint64 InSerial, uint32 InGeneration, FString& Error);
     uint64 GetSerial() const { return Serial; }
     uint32 GetGeneration() const { return Generation; }

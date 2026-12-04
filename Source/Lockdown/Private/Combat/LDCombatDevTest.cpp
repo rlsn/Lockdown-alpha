@@ -53,6 +53,91 @@ bool ALDCombatDirector::DevSpawnGround(const FGuid& Contender, uint8 Kind, const
     return true;
 }
 
+bool ALDCombatDirector::DevKill(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Detail)
+{
+    Detail.Reset();
+    if (!CombatDevPermitValid(Core(), Permit, Detail)) { return false; }
+    ALDCharacter* Actor = nullptr;
+    const FLDCombatEntityRecord* Record = FindRecord(Contender);
+    FLDBodyCombatState* Body = Record && Record->Kind == ELDVictimKind::Contender ? FindEntityBody(Contender, &Actor) : nullptr;
+    if (!Body || Body->bPendingDeath || !Actor)
+    {
+        Detail = TEXT("The contender has no living combat body to kill.");
+        return false;
+    }
+    DevKills.Add(Contender);
+    Detail = TEXT("dies at the next boundary");
+    return true;
+}
+
+bool ALDCombatDirector::DevSetHealthPercent(const FGuid& Contender, int64 Percent, const FLDGameplayWritePermit& Permit, FString& Detail)
+{
+    Detail.Reset();
+    if (!CombatDevPermitValid(Core(), Permit, Detail)) { return false; }
+    const FLDCombatEntityRecord* Record = FindRecord(Contender);
+    FLDBodyCombatState* Body = Record && Record->Kind == ELDVictimKind::Contender ? FindEntityBody(Contender) : nullptr;
+    if (!Body || Body->bPendingDeath || Percent < 1 || Percent > 100)
+    {
+        Detail = TEXT("Setting HP needs a living body and a percent 1..100.");
+        return false;
+    }
+    const int64 Before = Body->Resources.HpP2;
+    const int64 Target = FMath::Max<int64>(1, Body->Resources.MaxHpP2 * Percent / 100);
+    if (Body->Resources.HpP2 != Target)
+    {
+        Body->Resources.HpP2 = Target;
+        Body->HpRegenMicroP2 = 0;
+        ++Body->Resources.Revision;
+        MarkViewChanged(Contender);
+    }
+    Detail = FString::Printf(TEXT("hp %lld->%lld P2"), Before, Target);
+    return true;
+}
+
+bool ALDCombatDirector::DevApplyElement(const FGuid& Contender, uint8 Element, const FLDGameplayWritePermit& Permit, FString& Detail)
+{
+    Detail.Reset();
+    if (!CombatDevPermitValid(Core(), Permit, Detail)) { return false; }
+    const FLDCombatEntityRecord* Record = FindRecord(Contender);
+    FLDBodyCombatState* Body = Record && Record->Kind == ELDVictimKind::Contender ? FindEntityBody(Contender) : nullptr;
+    const ILDLifeAuthority* Mode = Authority();
+    if (!Body || Body->bPendingDeath || !Mode || Element < 1 || Element >= LDCombatElementCount)
+    {
+        Detail = TEXT("An element needs a living body and an element 1..5.");
+        return false;
+    }
+    const ELDCombatElement Kind = static_cast<ELDCombatElement>(Element);
+    const int64 NowMs = Mode->GetAuthorityNowMs();
+    const ELDCombatElement Held = ElementOfBody(*Body, NowMs);
+    if (Held != ELDCombatElement::None && Held != Kind)
+    {
+        Detail = FString::Printf(TEXT("The body holds %s; a different element would react, which a DEV command never starts."),
+            LDCombatElements::ElementName(Held));
+        return false;
+    }
+    FLDElementApplier Nobody;
+    Nobody.Level = 1;
+    FString Error;
+    if (!ApplyElement(*Body, Kind, Nobody, 1, FGuid::NewGuid(), NowMs, Error))
+    {
+        Detail = Error;
+        return false;
+    }
+    MarkViewChanged(Contender);
+    Detail = FString::Printf(TEXT("%s applied"), LDCombatElements::ElementName(Kind));
+    return true;
+}
+
+bool ALDCombatDirector::DevClearGround(const FLDGameplayWritePermit& Permit, FString& Detail)
+{
+    Detail.Reset();
+    if (!CombatDevPermitValid(Core(), Permit, Detail)) { return false; }
+    const int32 Count = GroundStates.Num();
+    GroundStates.Reset();
+    Detail = FString::Printf(TEXT("%d ground states cleared"), Count);
+    return true;
+}
+
 bool ALDCombatDirector::DevRefillResources(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Detail)
 {
     Detail.Reset();

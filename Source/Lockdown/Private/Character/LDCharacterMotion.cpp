@@ -1,5 +1,6 @@
 #include "Character/LDCharacterMovementComponent.h"
 #include "Character/LDCharacter.h"
+#include "Combat/LDCombatBagBlocker.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/LDLog.h"
 #include "Engine/World.h"
@@ -274,7 +275,8 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
         const UPrimitiveComponent* Blocking=Hit->GetComponent();
         AActor* Blocker=Hit->GetActor();
         const bool bBody=Cast<ALDCharacter>(Blocker)!=nullptr;
-        const bool bStatic=Blocking && Blocking->Mobility==EComponentMobility::Static;
+        // A bag's blocker (a wall) stops a push as static geometry does.
+        const bool bStatic=(Blocking && Blocking->Mobility==EComponentMobility::Static) || Cast<ALDCombatBagBlocker>(Blocker)!=nullptr;
         // Only a surface facing the push stops it; a grazing contact lets the native movement slide on.
         if (!Heading.IsNearlyZero() && (bBody || bStatic)
             && FVector::DotProduct(FVector(Hit->Normal.X,Hit->Normal.Y,0).GetSafeNormal(),Heading)<=-.1)
@@ -302,7 +304,12 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
     const bool Adjustment=Capture.AdjustmentDepth>0 || ArtificialStepMove;
     const bool Timed=!Adjustment && ((Capture.SafeDepth>0 && (Capture.Walking || Capture.Falling)) || StepMove==2);
     if (!Timed && !Adjustment && Moved)
-    { Capture.Fail(TEXT("Native movement has no witnessed time-bearing or adjustment scope.")); return Result; }
+    {
+        Capture.Fail(*FString::Printf(TEXT("Native movement has no witnessed time-bearing or adjustment scope. body=%s from=%s to=%s mode=%d step=%d safe=%d adjust=%d walking=%d falling=%d step_move=%d root_motion=%d"),
+            *GetNameSafe(GetOwner()),*From.ToString(),*To.ToString(),int32(MovementMode.GetValue()),Capture.StepDepth,Capture.SafeDepth,
+            Capture.AdjustmentDepth,Capture.Walking?1:0,Capture.Falling?1:0,StepMove,HasAnimRootMotion()||CurrentRootMotion.HasActiveRootMotionSources()?1:0));
+        return Result;
+    }
     const double Begin=Capture.Cursor;
     if (Timed)
     {
@@ -350,6 +357,13 @@ void ULDCharacterMovementComponent::AdjustFloorHeight()
     if (!NativeCapture) { Super::AdjustFloorHeight(); return; }
     TGuardValue<int32> Scope(NativeCapture->AdjustmentDepth,NativeCapture->AdjustmentDepth+1);
     Super::AdjustFloorHeight();
+}
+
+void ULDCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
+{
+    if (!NativeCapture) { Super::UpdateBasedMovement(DeltaSeconds); return; }
+    TGuardValue<int32> Scope(NativeCapture->AdjustmentDepth,NativeCapture->AdjustmentDepth+1);
+    Super::UpdateBasedMovement(DeltaSeconds);
 }
 
 void ULDCharacterMovementComponent::MoveAlongFloor(const FVector& InVelocity, float DeltaSeconds, FStepDownResult* OutStepDownResult)

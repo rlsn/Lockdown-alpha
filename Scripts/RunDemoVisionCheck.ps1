@@ -3,7 +3,9 @@ param([string]$EngineRoot, [string]$PackageRoot, [ValidateRange(120,600)][int]$T
     # The Host's rendered main view; the HUD and screenshots are reviewed at both supported sizes.
     [ValidateSet('720p','1080p')][string]$Resolution='720p',
     [ValidatePattern('^-Pkt(Lag|LagVariance|Loss|Dup|Order)=\d+( -Pkt(Lag|LagVariance|Loss|Dup|Order)=\d+)*$')][string]$NetEmulation,
-    [switch]$RenderClient1, [switch]$ReactionOnly, [switch]$IceOnly, [switch]$NoScreenshots)
+    [switch]$RenderClient1, [switch]$ReactionOnly, [switch]$IceOnly, [switch]$NoScreenshots,
+    # The Host logs what each observer's coverage bitmap costs on the wire (LD_VISION_COVERAGE_WIRE).
+    [switch]$CoverageWire)
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'DemoEntry.ps1')
 if (($ReactionOnly -or $IceOnly) -and $RenderClient1) { throw 'ReactionOnly and IceOnly are headless; omit RenderClient1.' }
@@ -47,6 +49,7 @@ function Start-VisionRole {
         if ($ReactionOnly) { $arguments += ' -LDDemoVisionReactionOnly' }
         if ($IceOnly) { $arguments += ' -LDDemoVisionIceOnly' }
         if ($NoScreenshots) { $arguments += ' -LDDemoVisionNoScreenshots' }
+        if ($CoverageWire) { $arguments += ' -LDCoverageWire' }
         $arguments
     }
 }

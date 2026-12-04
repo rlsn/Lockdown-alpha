@@ -296,6 +296,8 @@ public:
     TOptional<FGuid> DevDecidedWinner;
     bool DevSetPeaceful(const FGuid& Contender, bool bEnabled, const FLDGameplayWritePermit& Permit, FString& Error);
     bool DevSkipPreparation(const FLDGameplayWritePermit& Permit, FString& Error);
+    // A dead field life waiting for its respawn timer respawns at the next boundary.
+    bool DevRevive(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Error);
     bool DevTeleport(const FGuid& Contender, const FVector& CameraPosition, const FLDGameplayWritePermit& Permit, FString& Error);
     FGuid DevResearchAI(uint8 Seat) const;
     bool DevControlResearchAI(uint8 Seat, bool bPaused, const FLDGameplayWritePermit& Permit, FString& Error);
@@ -340,6 +342,7 @@ private:
     friend class FLDDemoDevTestCommandsTest;
     friend class FLDDemoAssistSettlementTest;
     friend class FLDDemoGrowthBuildCommandsTest;
+    friend class FLDGrowthRestOffersTest;
     friend struct FLDBuildPrimitivesAccess;
     friend class FLDRestPhaseTest;
     friend class FLDRestCampTrainingTest;

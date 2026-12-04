@@ -78,6 +78,7 @@ bool ALDGameMode::DevSetInvulnerable(const FGuid& Contender, bool bEnabled, cons
     { Error = TEXT("生命不减需要当前参赛者与有效对局"); return false; }
     if (bEnabled) { DevInvulnerable.Add(Contender); }
     else { DevInvulnerable.Remove(Contender); }
+    if (auto* PC = FindContenderController(Contender)) { PC->bDevInvulnerable = bEnabled; PC->ForceNetUpdate(); }
     Error = bEnabled ? TEXT("生命不减已开启") : TEXT("生命不减已关闭");
     return true;
 }
@@ -135,6 +136,24 @@ bool ALDGameMode::DevDecideMatch(const FGuid& Contender, const FLDGameplayWriteP
     { Error = TEXT("只能在野外阶段直接结算"); return false; }
     DevDecidedWinner = Contender;
     Error = TEXT("本边界锁定结果");
+    return true;
+}
+
+bool ALDGameMode::DevRevive(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    FLDLifeRecord* Life = Lives.Find(Contender);
+    if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None || !FindContender(Contender) || !Life)
+    { Error = TEXT("复活需要当前参赛者与有效对局"); return false; }
+    if (Life->Phase != ELDLifePhase::Dead || Life->RespawnAtMs <= 0 || !IsFieldRunning()
+        || RestLives.Contains(Contender) || PendingPhasePlacement.Contains(Contender))
+    { Error = TEXT("只有野外阵亡、正在等待复活的角色可以立即复活"); return false; }
+    if (Life->RespawnAtMs > AuthorityNowMs)
+    {
+        Life->RespawnAtMs = AuthorityNowMs;
+        ++Life->Revision;
+        bPublicMatchDirty = true;
+    }
+    Error = TEXT("下一刻复活");
     return true;
 }
 

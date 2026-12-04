@@ -1104,7 +1104,7 @@ class WorkshopEvidenceTest(AdapterCase):
                       "a planned build sends nothing else")
 
     def test_terminal_cards_must_be_where_the_plan_put_them(self):
-        extra_card = workshop_cards() + [card("build_desk_fan", 5)]
+        extra_card = workshop_cards() + [card("build_tape", 5)]
         self.assertIn("PresetNotApplied: the subject ends with cards", self.workshop(workshop_result(cards=extra_card))["reason"])
         moved = workshop_cards()
         moved[0] = card("build_blaze", 1, True, "Skill", "craft_q_directional")

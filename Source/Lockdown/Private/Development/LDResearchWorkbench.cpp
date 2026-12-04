@@ -46,11 +46,9 @@ bool LDResearch::Shape(const FLDResearchBuild& Recipe, bool bEmpty)
         if (!FLDDefinitionWire::Encode(Card.DefinitionId, Wire) || Card.Serial || Card.OfferOrdinal
             || uint8(Card.Target.Kind) == 1 || uint8(Card.Target.Kind) > uint8(ELDCardTargetKind::Body)
             || uint8(Card.Target.Element) > uint8(ELDDemoElement::Rot)) { return false; }
-        if (Card.Target.Kind == ELDCardTargetKind::Skill)
-        {
-            if (!FLDDefinitionWire::Encode(Card.Target.Active, Wire)) { return false; }
-        }
-        else if (!Card.Target.Active.IsNone()) { return false; }
+        if (Card.Target.Kind == ELDCardTargetKind::Skill && Card.Target.Active.IsNone()) { return false; }
+        if (!Card.Target.Active.IsNone()
+            && (Card.Target.Kind == ELDCardTargetKind::None || !FLDDefinitionWire::Encode(Card.Target.Active, Wire))) { return false; }
         if (Card.Target.Kind == ELDCardTargetKind::None && Card.Target.Element != ELDDemoElement::None) { return false; }
     }
     return true;

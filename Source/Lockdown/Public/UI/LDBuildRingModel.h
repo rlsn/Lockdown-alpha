@@ -116,8 +116,8 @@ namespace LDBuildRing
         // The suggested place's tag (Q, W, E or 体) and that host's index (INDEX_NONE: none takes it now).
         FString Target;
         int32 TargetHost=INDEX_NONE;
-        // A build card: the host terms it requires ("飞行物/击飞"); whether any row takes it, with the changes on the suggested row
-        // (else the first that takes it), or, when none does, the suggested row's reason ("缺少飞行物/击飞").
+        // A build card: the host terms it requires ("飞出去的东西"); whether any row takes it, with the changes on the suggested row
+        // (else the first that takes it), or, when none does, the suggested row's reason ("缺少飞出去的东西").
         FString Needs;
         bool bFits=false;
         TArray<FString> Changes;

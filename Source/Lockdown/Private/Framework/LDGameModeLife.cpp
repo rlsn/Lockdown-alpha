@@ -270,6 +270,7 @@ bool ALDGameMode::ResetCombatMatch(const FLDMatchReset& Reset, FString& Error)
         if (auto* PC = Pair.Key.Get())
         {
             PC->bDevPeaceful = false;
+            PC->bDevInvulnerable = false;
         }
     }
 #endif
@@ -731,7 +732,7 @@ bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife
     // Construction must still start at the reservation and walking must keep its XY and support.
     if (!BeforeWalking.Equals(Out.Reservation->BodyOrigin(), .000001)
         || !Movement->CurrentFloor.IsWalkableFloor() || Movement->CurrentFloor.HitResult.bStartPenetrating
-        || Movement->CurrentFloor.HitResult.GetComponent() != Out.Reservation->Ground().Floor.Get()
+        || !Registry->IsRegisteredSupport(Movement->CurrentFloor.HitResult.GetComponent(), Out.Reservation->Ground().Floor.Get())
         || !FVector2D(Delta).IsNearlyZero(.000001) || !(FMath::Abs(Delta.Z) <= UCharacterMovementComponent::MAX_FLOOR_DIST))
     {
         Error = FString::Printf(TEXT("Prepared body does not occupy its registered support: contender=%s life=%u walkable=%d penetrating=%d floor=%s expected_floor=%s reserved=%s before_walking=%s delta=(%.9f,%.9f,%.9f)."),

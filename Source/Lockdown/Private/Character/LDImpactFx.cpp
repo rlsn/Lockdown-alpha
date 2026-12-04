@@ -11,6 +11,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
 #include "Framework/LDDemoEntry.h"
+#include "World/LDRecoveryOrbMarker.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Engine.h"
@@ -38,7 +39,7 @@ namespace LDImpactFxDetail
     constexpr float MaxWaitSeconds = .5f;
     // Each runtime label owns all Niagara layers of one event and cooks their authored dependencies.
     const TCHAR* const BodyEventNames[] = {
-        TEXT("特效_角色升级"), TEXT("特效_净化"), TEXT("特效_过载"), TEXT("特效_破盾"), TEXT("特效_暴击")
+        TEXT("特效_角色升级"), TEXT("特效_净化"), TEXT("特效_过载"), TEXT("特效_破盾"), TEXT("特效_暴击"), TEXT("特效_普攻受击")
     };
     static_assert(UE_ARRAY_COUNT(BodyEventNames) == int32(LDSliceVfx::EBodyEvent::Count));
 
@@ -85,6 +86,8 @@ void ULDImpactFxSubsystem::OnWorldBeginPlay(UWorld& World)
             Paths.AddUnique(LDImpactFxDetail::BodyEventLabelPath(Name));
         }
         for (int32 Pack = 0; Pack < int32(LDSliceVfx::EPack::Count); ++Pack) { Paths.Add(FSoftObjectPath(LDSliceVfx::EditablePackPath(LDSliceVfx::EPack(Pack)))); }
+        // The health pack's presentation (ALDRecoveryOrbMarker::PresentationClass), so the first pack in sight does not load it.
+        Paths.Add(ALDRecoveryOrbMarker::PresentationPath());
     }
     LoadHandle = Streamable.RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate::CreateWeakLambda(this, [this]() { FinishLoad(); }),
         FStreamableManager::AsyncLoadHighPriority);
@@ -166,6 +169,7 @@ void ULDImpactFxSubsystem::Deinitialize()
     LayerHost = nullptr;
     Slots.Reset();
     SlotKinds.Reset();
+    SlotPaints.Reset();
     FreeSlots.Reset();
     BurstSystem = nullptr;
     ZoneSystem = nullptr;
@@ -485,13 +489,18 @@ bool ULDImpactFxSubsystem::LoadLayerAssets()
     return true;
 }
 
-void ULDImpactFxSubsystem::Configure(UStaticMeshComponent& Mesh, uint8 Kind)
+void ULDImpactFxSubsystem::Configure(int32 Slot, uint8 Kind)
 {
+    UStaticMeshComponent& Mesh = *Slots[Slot];
     UStaticMesh* Shape = Kind == SlotPlane ? PlaneMesh.Get() : Kind == SlotShell ? SphereMesh.Get() : Kind == SlotQuad ? SliceQuad.Get()
         : SlashMeshes.IsValidIndex(Kind - SlotSlash) ? SlashMeshes[Kind - SlotSlash].Get() : nullptr;
-    UMaterialInterface* Paint = Kind == SlotPlane ? LayerMaterial.Get() : Kind == SlotShell ? ShellMaterial.Get() : SliceMaterial.Get();
+    const int32 Family = Kind == SlotPlane ? 0 : Kind == SlotShell ? 1 : 2;
+    UMaterialInterface* Paint = Family == 0 ? LayerMaterial.Get() : Family == 1 ? ShellMaterial.Get() : SliceMaterial.Get();
     Mesh.SetStaticMesh(Shape);
-    Mesh.CreateDynamicMaterialInstance(0, Paint);
+    if (SlotPaints.Num() < (Slot + 1) * PaintFamilies) { SlotPaints.SetNum((Slot + 1) * PaintFamilies); }
+    TObjectPtr<UMaterialInstanceDynamic>& Kept = SlotPaints[Slot * PaintFamilies + Family];
+    if (Kept && Kept->Parent == Paint) { Mesh.SetMaterial(0, Kept); }
+    else { Kept = Mesh.CreateDynamicMaterialInstance(0, Paint); }
 }
 
 int32 ULDImpactFxSubsystem::TakeSlot(uint8 Kind)
@@ -514,7 +523,7 @@ int32 ULDImpactFxSubsystem::TakeSlot(uint8 Kind)
     {
         const int32 Slot = FreeSlots[Other];
         FreeSlots.RemoveAtSwap(Other, EAllowShrinking::No);
-        Configure(*Slots[Slot], Kind);
+        Configure(Slot, Kind);
         SlotKinds[Slot] = Kind;
         return Slot;
     }
@@ -530,9 +539,10 @@ int32 ULDImpactFxSubsystem::TakeSlot(uint8 Kind)
     Mesh->SetUsingAbsoluteScale(true);
     Mesh->SetHiddenInGame(true);
     Mesh->RegisterComponent();
-    Configure(*Mesh, Kind);
+    const int32 Slot = Slots.Add(Mesh);
     SlotKinds.Add(Kind);
-    return Slots.Add(Mesh);
+    Configure(Slot, Kind);
+    return Slot;
 }
 
 void ULDImpactFxSubsystem::Layers(const ULDHumanoidVisualComponent* Source, const FVector& Chest, const FVector& Feet,
@@ -804,8 +814,7 @@ UNiagaraComponent* ULDImpactFxSubsystem::ShowEffect(USceneComponent& Owner, UNia
             if (IsValid(Existing)) { Existing->DestroyComponent(); }
             return nullptr;
         }
-        const bool bArea = Designed != LDSliceVfx::ESystem::FlightChalk && Designed != LDSliceVfx::ESystem::FlightSock && Designed != LDSliceVfx::ESystem::FlightFist
-            && Designed != LDSliceVfx::ESystem::WindZone;
+        const bool bArea = Designed != LDSliceVfx::ESystem::FlightChalk && Designed != LDSliceVfx::ESystem::FlightSock && Designed != LDSliceVfx::ESystem::FlightFist;
         const FVector At = bArea ? FloorUnder(Owner.GetComponentLocation()) : Owner.GetComponentLocation();
         return ShowLoop(Owner, Existing, Designed, At, At + Heading.Vector() * 100., Ink, FMath::Max(RadiusCm, 40.f), 2.2f * FMath::Clamp(Thin, .45f, 1.f), 1.e4f, true);
     }
@@ -1217,7 +1226,7 @@ void ULDImpactFxSubsystem::NoteStrike(const ULDHumanoidVisualComponent& Source, 
 }
 
 ULDImpactFxSubsystem::FStrikeMatch ULDImpactFxSubsystem::MatchHit(const ULDHumanoidVisualComponent& Victim, const FVector& Chest,
-    ELDObservedHitLook Look, float HitAgeSeconds)
+    ELDObservedHitLook Look, float HitAgeSeconds, bool bBasicWound)
 {
     using LDSliceVfx::EStrike;
     FStrikeMatch Out;
@@ -1229,11 +1238,13 @@ ULDImpactFxSubsystem::FStrikeMatch ULDImpactFxSubsystem::MatchHit(const ULDHuman
     {
         const FStrike& Strike = Strikes[Index];
         if (Strike.Source.Get() == &Victim || !Strike.Source.IsValid()) { continue; }
-        const bool bFits = Look == ELDObservedHitLook::Water ? Strike.Strike == EStrike::Hose
+        const bool bBasicStrike = Strike.Strike == EStrike::Basic || Strike.Strike == EStrike::Finisher;
+        // An authoritative basic wound cannot belong to a nearby player's skill release.
+        const bool bFits = bBasicWound ? bBasicStrike
+            : Look == ELDObservedHitLook::Water ? Strike.Strike == EStrike::Hose
             : Look == ELDObservedHitLook::Electric ? Strike.Strike == EStrike::Zap
             : Look == ELDObservedHitLook::Magic || Look == ELDObservedHitLook::Fire ? Strike.Strike == EStrike::Skill
-            : Look == ELDObservedHitLook::None && (Strike.Strike == EStrike::Basic || Strike.Strike == EStrike::Finisher
-                || (Strike.Strike == EStrike::Skill && Strike.Cast.Tier != 0));
+            : Look == ELDObservedHitLook::None && (bBasicStrike || (Strike.Strike == EStrike::Skill && Strike.Cast.Tier != 0));
         if (!bFits) { continue; }
         const double Gap = HitAt - Strike.At;
         // A chain's later links land one interval after another (chain_bounce.interval) from the last body struck.

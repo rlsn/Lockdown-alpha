@@ -2258,7 +2258,6 @@ namespace
     // The fall of a body (User.Start the floor under it, User.End its chest): a single bright jolt at the chest and a
     // soft dark scuff left where it fell that fades over two seconds. The dust of the fall is the pack's ring, played by
     // the runtime beside it; it reads the same for any body.
-    const FPalette DustPalette{FLinearColor(.7f, .66f, .6f), FLinearColor(.48f, .44f, .39f), FLinearColor(.22f, .2f, .18f), 1.f, 1.f};
     const FPalette ScuffPalette{FLinearColor(.2f, .18f, .16f), FLinearColor(.1f, .09f, .08f), FLinearColor(0.f, 0.f, 0.f), 1.f, 1.f};
 
     FSystemParts KnockoutParts(UMaterial& Material, UMaterial& Top, FString& Error)
@@ -4450,37 +4449,6 @@ namespace
         return Flight;
     }
 
-    // The desk fan's wind: air driven one way across its reach. Long soft streaks of moving air sliding along the heading
-    // inside the zone, a few specks of dust carried with them; nothing at the edge.
-    FSystemParts WindZoneParts(UMaterial& Material, UMaterial& Top, FString& Error)
-    {
-        UMaterialInstanceConstant* Air = ChainPaint(TEXT("MI_LDWind_Air"), Material, SliceTexture(LDSliceVfx::ETex::ChainASparkStreak), nullptr, 0.f, MistPalette, 1.f, 0.f, Error);
-        UMaterialInstanceConstant* Mote = ChainPaint(TEXT("MI_LDWind_Mote"), Top, SliceTexture(LDSliceVfx::ETex::ChainASparkStreak), nullptr, 0.f, DustPalette, 1.f, 0.f, Error);
-        FSystemParts Zone;
-        Zone.System = LDSliceVfx::ESystem::WindZone;
-        if (!Air || !Mote) { return Zone; }
-        const auto Stream = [&](const TCHAR* Name, UMaterialInstanceConstant* Paint, const TCHAR* Count, float Rate, float Salt, const TCHAR* Size, float Alpha)
-        {
-            FPart& Part = Zone.Parts.AddDefaulted_GetRef();
-            Part.Name = Name;
-            Part.Kind = FPart::Sprite;
-            Part.Count = Count;
-            Part.Lifetime = TEXT("User.Duration");
-            Part.Paint = Paint;
-            Part.Align = ENiagaraSpriteAlignment::VelocityAligned;
-            const FString T = Cycle(Rate, Salt);
-            Part.Set(TEXT("Particles.Velocity"), FString::Printf(TEXT("%s * 500.0"), FlyDir))
-                .Set(TEXT("Particles.Position"), FString::Printf(TEXT("User.Start + %s * User.Width * (%s * 2.0 - 1.0) * 0.9 + %s * User.Width * (%s * 2.0 - 1.0) * 0.8 + float3(0.0, 0.0, 30.0 + 90.0 * %s)"),
-                    FlyDir, *T, FlySide, *Random(Salt + 1.f), *Random(Salt + 2.f)))
-                .Set(TEXT("Particles.SpriteSize"), Size)
-                .Set(TEXT("Particles.SpriteRotation"), Quarter)
-                .Set(TEXT("Particles.Color"), FString::Printf(TEXT("float4(1.0, 1.0, 1.0, %.2f * sin(%s * 3.1416))"), Alpha, *T));
-        };
-        Stream(TEXT("Air"), Air, TEXT("int(lerp(9.0, 14.0, User.Focus) + 0.5)"), 1.3f, 1251.f, TEXT("float2(170.0, 14.0)"), .5f);
-        Stream(TEXT("Motes"), Mote, TEXT("int(lerp(5.0, 8.0, User.Focus) + 0.5)"), 1.7f, 1261.f, TEXT("float2(30.0, 6.0)"), .8f);
-        return Zone;
-    }
-
     // A placed skill area with no element of its own (or a monster's marked circle): a faint tinted wash over its floor
     // with the soft round edge, a thin boundary line (range information stays a line), and motes drifting up inside it.
     FSystemParts AreaPlainParts(UMaterial& Material, UMaterial& Top, FString& Error)
@@ -5484,7 +5452,6 @@ bool LDDemoVfxNiagara::Build(FString& Error)
         [&]() { return FlightChalkParts(*Chain, *Top, Error); },
         [&]() { return FlightSockParts(*Chain, *Top, Error); },
         [&]() { return FlightFistParts(*Chain, Error); },
-        [&]() { return WindZoneParts(*Chain, *Top, Error); },
         [&]() { return AreaPlainParts(*Chain, *Top, Error); },
         [&]() { return ShardBurstParts(*Chain, *Top, Error); },
         [&]() { return RootStateParts(*Chain, *Top, Error); },

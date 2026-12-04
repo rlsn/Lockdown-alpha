@@ -7,8 +7,15 @@
 
 - 参战身体对隐藏观察者关闭引擎网络相关性；客户端从不持有视野外敌人或野怪的实时坐标、血量与状态。
 - 服务器按 `VISION.*` 为每个观察者算可见集合，只向本人连接下发授权帧 `FLDWorldView`。帧里的覆盖位图 `CurrentBits` 只用于显示，不授权单位或弹道。
-  覆盖重扫有节流与每次采样的总次数上限（`FLDObserverCoverage`），首次采样、换命与世界版本变化立即重扫。
-- 所有世界表现（回复球、造物、地面状态、飞行物）都经 `FLDWorldView` 裁剪后渲染，离开视野、拾取或到期立即销毁。Relay 在世界关停时用 `IsShuttingDown()` 拦截迟到 RPC。
+  覆盖重扫有节流与每次采样的总次数上限（`FLDObserverCoverage`），首次采样、换命与世界版本变化立即开始重扫。
+  移动引起的重扫按每帧时间预算分片（`ALDVisionDirector::CoverageScanBudgetSeconds`，所有观察者轮流共用），未扫完前沿用上一张位图；
+  首次采样、换命与世界版本变化没有可沿用的位图，当场扫完。扫完的结果与一次扫完逐位相同；世界版本在扫描中途变化时丢弃这次结果，
+  可破坏物在扫描中途碎掉或复原（`ULDBreakablePropSet::SightSerial`）时从头重扫。
+  覆盖用的地形列（含桥下、屋顶下的各层支撑）在第一次被扫到时才采样并缓存到本局结束（`CacheCoverageGround`），开局不预采整张图；
+  休息期每帧在 `CoveragePrefillBudgetSeconds` 内按列序预采尚未缓存的列，结果与按需采样相同。
+- 所有世界表现（回复球、造物、地面状态、飞行物）都经 `FLDWorldView` 裁剪后渲染，离开视野、拾取或到期立即移除。
+  观察者自己的造物与飞行物（`ELDObservedFlightAccess::Own`）与自己的地面状态一样总可见；躺在地上的墙与封条看到中点或任一端即可见。
+  造物/飞行物与地面状态代理移除时由 Relay 收回空闲池（隐藏、清掉特效与碰撞，复用时从新效果的首个样本开始），其余直接销毁。Relay 在世界关停时用 `IsShuttingDown()` 拦截迟到 RPC。
 - **锁定提示**：单位技能在前摇中锁定某人时，只有被锁定者本人的帧带 `IncomingLocks`，且施法者已在该帧 `Units` 中才下发；施法者不可见就不提示。
 - 可见单位的 `CueFlags` 只带公开位；声音同样只来自视野授权的代理，不泄露迷雾内动作。
 - 本机迷雾（`LDFogDistanceField` / `MI_FogMist`）用自己的脚点与关卡碰撞计算，只做显示；单位、选中与弹道权限只看服务器帧。
@@ -29,7 +36,8 @@
   投送树的最后一枝是攻击/非攻击开关（命中 `Toggle`），点一下经 `SetNonAttack` 切换，悬停说明取 `LDHUD::NonAttackToggle`
   （去掉直接伤害、劲耗比例、本卡面补偿与会退回的牌），技能行在非攻击时加「非攻击」标签，技能说明按 `CraftDescription` 的非攻击结果显示。
   带 `choose_element` 的牌落到行上先展开元素树，点一枝才发 `PickCardOn` / `PickCard` 或 `ULDComponentStorage::DropOn`（带所选元素），点树外或返回键（`ULDHUD::CancelStorage`）只收起。
-  牌的悬停卡在收益与代价下写 `LDHUD::CardFormula` 的实时公式（按 `CardStatsOf` 的当前属性与等级成长；落在非攻击技能上时按 `ApplyNonAttack` 去掉伤害）和叠加行；拖到技能图标上的牌按落到该行处理；「+N」的悬停卡列出没放下的牌，点击按 `StripFrom` 翻页（只是本页显示）。
+  牌的悬停卡在收益与代价下写 `LDHUD::CardFormula` 的实时公式（按 `CardStatsOf` 的当前属性与等级成长；落在非攻击技能上时按 `ApplyNonAttack` 去掉伤害）和叠加行；
+  构筑牌落在某个技能上时，这个技能用不上的部分（如锁定技能没留下区域、墙或陷阱时的「范围更大」）用暗色写成「在这个技能上不生效：…」（`FCardFormula::Inert`）；拖到技能图标上的牌按落到该行处理；「+N」的悬停卡列出没放下的牌，点击按 `StripFrom` 翻页（只是本页显示）。
   布局由 `ComputeLayout` 按 1080 设计像素算出，`LayoutProblems()` 报告出屏、重叠与遮挡。面板材质与 `C` 菜单同一套烟色玻璃（`Glass::Panel` / `Pill`）。
   动效只移动绘制、不移动命中框：两翼打开时从各自边缘滑入、关闭时滑回（滑回期间部件不接收指针），页签内容短促滑入淡入；
   确认后的变化由 `TrackChanges` 比对上次模型得出（技能数字、构筑数、点数、新出现或多了一份的牌），预览与确认分开画。

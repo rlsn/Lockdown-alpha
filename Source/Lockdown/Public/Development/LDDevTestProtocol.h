@@ -69,15 +69,39 @@ enum class ELDDevTestOp : uint8
     DecideMatch = 28,
     // Definition = a build or passive card id, Amount 1..20: that many copies into the caller's library (uninstalled).
     GrantCard = 29,
-    // VFX test map only. Points go to the owner; dummy health is a host setting.
+    // DEV test rooms. Amount > 0 awards the owner that many points, < 0 spends them; dummy health is a host setting.
     GrantTestPoints = 30,
     SetDummyInfiniteHealth = 31,
     SetNoCooldown = 32,
-    ApplyResearchBuild = 33,
-    ReadResearch = 34,
-    SetResearchAIPaused = 35,
-    SetResearchSpeed = 36,
-    BringResearchAI = 37,
+    // Free building (practice: the VFX test field too). These skip the field build lock and the rest-only window but keep
+    // every legality rule of the build (the slot's own deliveries, card targets, terms and the workshop capacity).
+    // Definition = a crafted delivery of slot Slot (0..2): that delivery into the slot, which opens first when locked;
+    // Amount 0 keeps the slot's 攻击/非攻击 toggle, 1 sets 攻击, 2 sets 非攻击.
+    SetSkill = 33,
+    // Definition = a card id; Slot 0..2 = the skill in that slot, 3 = the dash, 4 = the body; Amount = the chosen element
+    // (ELDDemoElement) for a card that offers a choice, 0 for its first, plus 8 x the skill a dash or body card picks
+    // (0 its default pick, 1..3 Q/W/E): one new copy installed there.
+    InstallCard = 34,
+    // Amount 1..3: the open Q/W/E slots raised to that many (never lowered), each new slot with its default delivery.
+    UnlockSlots = 35,
+    // Nothing named: every owned card (library and installed) leaves the build.
+    ClearCards = 36,
+    // Self state (development rooms). Nothing named: the caller's living body dies now, credited to nobody.
+    KillSelf = 37,
+    // Nothing named, in a field segment: the caller's dead life respawns at the next boundary.
+    Revive = 38,
+    // Amount 1..100: the living body's HP to that percent of its maximum (at least 1 P2).
+    SetHealthPercent = 39,
+    // Amount = an ELDCombatElement (1..5) on the caller's living body from nobody. Refused when it would react with the
+    // element the body holds: reaction damage only settles in the Effects phase.
+    ApplyElement = 40,
+    // Match-wide, Listen Host connection only, nothing named: every ground state of the match ends now.
+    ClearGroundStates = 41,
+    ApplyResearchBuild = 42,
+    ReadResearch = 43,
+    SetResearchAIPaused = 44,
+    SetResearchSpeed = 45,
+    BringResearchAI = 46,
 };
 
 USTRUCT()

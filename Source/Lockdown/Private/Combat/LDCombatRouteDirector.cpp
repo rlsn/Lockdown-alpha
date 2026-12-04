@@ -9,7 +9,7 @@
 #include "Framework/LDMatchLifecycleTypes.h"
 
 // Source inheritance and the re-routing cards (docs/systems/COMBAT_AND_GROWTH.md#改道与派生结算). Every carrier a release
-// leaves behind (zone, fan, tether, bag, trap, link line, stored shield, tab) settles from the release's own payload
+// leaves behind (zone, tether, bag, trap, link line, stored shield, tab) settles from the release's own payload
 // (FLDCombatCastLedger::SourcePayload) through QueueDerived: once per release, trigger and body, never native, so a derived
 // settle starts no further derived settle, rider, refund or momentum.
 
@@ -44,6 +44,7 @@ bool ALDCombatDirector::QueueDerived(const TSharedPtr<FLDCombatCastLedger>& Ledg
     Hit.HitId=FGuid::NewGuid();
     Hit.Target=Target;
     Hit.bDerived=true;
+    Hit.bCreationContact=Kind==ELDDemoEffectOp::Tape || Kind==ELDDemoEffectOp::LinkLine || Kind==ELDDemoEffectOp::CreationBurst;
     Hit.ChainDepth=uint8(FMath::Min<int32>(int32(Hit.ChainDepth)+1,255));
     // A share stays a delivery share; a scale above the whole payload (a stored shield's burst) multiplies the package.
     if (ScaleBp<=10000) { Hit.DeliveryScaleBp=Share(Hit.DeliveryScaleBp,ScaleBp); }
@@ -116,6 +117,8 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
         if (!GroundTerms(Ground,Error)) { return false; }
         PushCm*=double(Ground.IceDisplacementScaleBp)/10000.;
     }
+    // 扎马步 (DisplacementKeepBp 0): the push does not move it.
+    if (PushCm<=1.) { return true; }
     FString MoveError;
     if (!Move->StartDemoDash(Along,PushCm,double(PushMs)/1000.,MoveError,true))
     {
@@ -283,12 +286,14 @@ void ALDCombatDirector::WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Targe
     using namespace LDCombatRouteDetail;
     const FLDDemoEffectDefinition* Tab=Hit.CastLedger ? Hit.CastLedger->Route(ELDDemoEffectOp::Tab) : nullptr;
     if (!Tab) { return; }
-    // The release's first hit on each body leaves its tab: the whole payload, its damage at the tab's share.
-    if (Hit.CastLedger->TakeDerived(uint16(ELDDemoEffectOp::Tab),Target.Victim.EntityId))
+    // The release's first hit on each body goes on its tab whole, damage included, and the tab's share on top of it (paid
+    // later, paid with interest); the hit itself deals nothing now.
+    const bool bRecorded=Hit.CastLedger->TakeDerived(uint16(ELDDemoEffectOp::Tab),Target.Victim.EntityId);
+    if (bRecorded)
     {
         FLDCombatHit Withheld=Hit;
         Withheld.bDerived=true;
-        Withheld.DeliveryScaleBp=Share(Hit.DeliveryScaleBp,Tab->RatioBp);
+        Withheld.PackageScaleBp=FMath::Min<int64>(Share(Hit.PackageScaleBp,10000+Tab->RatioBp),100000);
         Withheld.TetherMs=0;
         Withheld.bTallyDouble=false;
         Withheld.bKnockbackFromAnchor=false;
@@ -297,8 +302,15 @@ void ALDCombatDirector::WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Targe
         ++Target.StateRevision;
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TAB t=%lld src=%s victim=%s until=%lld"),NowMs,*LDLog::Id(Hit.SourceEntity),
             *LDLog::Id(Target.Victim.EntityId),NowMs+Tab->DurationMs);
+        Hit.BaseP2=0;
+        Hit.ADRatioBp=0;
+        Hit.APRatioBp=0;
+        Hit.MaxHPRatioBp=0;
+        Hit.TargetMaxHPRatioBp=0;
+        Hit.TargetHPRatioBp=0;
+        Hit.ImpactMagicP2=0;
     }
-    // The hit itself deals only its damage.
+    // The release's other hits on the body deal only their damage (its controls and effects are already on the tab).
     Hit.SlowBp=0;
     Hit.SlowDurationMs=0;
     Hit.StunDurationMs=0;
@@ -518,9 +530,6 @@ bool ALDCombatDirector::FollowAttachedCreations(int64 NowMs, FString& Error)
         if (!On) { continue; }
         Stuck(*Zone.CastLedger,Zone.ObservedKey.IsValid() ? Zone.ObservedKey : Zone.EffectId,Zone.CentreCm);
         Zone.CentreCm=FootOf(*On);
-        // A fan on a body blows where that body faces.
-        const FVector Forward=On->GetActorForwardVector().GetSafeNormal2D();
-        if (Zone.PushCm>0 && !Forward.IsNearlyZero()) { Zone.Facing=Forward; }
     }
     // A trap rides under its rider's feet until it goes off.
     for (FLDCombatGroundEffect& Trap : GroundEffects)
@@ -555,38 +564,26 @@ bool ALDCombatDirector::FollowAttachedCreations(int64 NowMs, FString& Error)
             Line.B+=Shift;
         }
     }
-    // A bag rides beside its rider, touching it on the side it stood; a wall between two bags stretches with them.
-    bool bMoved=false;
+    // A bag rides beside its rider, touching it on the side it stood.
     for (FLDCombatBag& Bag : Bags)
     {
         if (Bag.bEscort || !Attaching(Bag.Payload.CastLedger)) { continue; }
-        if (!Claim(*Bag.Payload.CastLedger,Bag.CentreCm,Bag.BodyRadiusCm)) { return false; }
+        // Touching it counts: a body pressed against a wall stands at its surface, give or take the movement's skin.
+        if (!ClaimBy(*Bag.Payload.CastLedger,Bag.BodyRadiusCm+2.,[&Bag](const FVector& Foot){ return BagNearest(Bag,Foot); })) { return false; }
         const ALDCharacter* On=Rider(*Bag.Payload.CastLedger);
         if (!On) { continue; }
         Stuck(*Bag.Payload.CastLedger,Bag.ObservedKey,Bag.CentreCm);
         const FVector Foot=FootOf(*On);
-        FVector Side=FVector(Bag.CentreCm.X-Foot.X,Bag.CentreCm.Y-Foot.Y,0).GetSafeNormal();
+        // A wall rides with its body line beside the rider (its centre keeps its offset along the line).
+        const FVector Line=BagNearest(Bag,Foot);
+        FVector Side=FVector(Line.X-Foot.X,Line.Y-Foot.Y,0).GetSafeNormal();
         if (Side.IsNearlyZero()) { Side=-On->GetActorForwardVector().GetSafeNormal2D(); }
-        Bag.CentreCm=Foot+Side*(Bag.BodyRadiusCm+On->GetCapsuleComponent()->GetScaledCapsuleRadius());
-        if (ALDCombatBagBlocker* Blocker=Cast<ALDCombatBagBlocker>(Bag.Blocker.Get()))
-        { Blocker->Shape(Bag.CentreCm,FVector2D(1,0),Bag.BodyRadiusCm,Bag.BodyRadiusCm,ALDCombatBagBlocker::HeightCm); }
-        bMoved=true;
+        Bag.CentreCm=Foot+(Bag.CentreCm-Line)+Side*(Bag.BodyRadiusCm+On->GetCapsuleComponent()->GetScaledCapsuleRadius());
+        ShapeBagBlocker(Bag);
+        // Its rider (and whoever it is carried onto) is not held by it.
+        GhostBodiesInBag(Bag);
     }
-    if (bMoved) { ReshapeBagWalls(); }
     return true;
-}
-
-void ALDCombatDirector::ReshapeBagWalls()
-{
-    // Every wall between two bags stretches between where its bags stand now (after a slide, a swap, a relocation, a ride).
-    for (const FLDCombatBag& Bag : Bags)
-    {
-        ALDCombatBagBlocker* Wall=Cast<ALDCombatBagBlocker>(Bag.WallBlocker.Get());
-        const FLDCombatBag* Partner=Wall ? Bags.FindByPredicate([&Bag](const FLDCombatBag& Other) { return Other.ObservedKey==Bag.WallTo; }) : nullptr;
-        if (!Partner) { continue; }
-        const FVector Span=Bag.CentreCm-Partner->CentreCm;
-        Wall->Shape((Partner->CentreCm+Bag.CentreCm)*.5,FVector2D(Span.X,Span.Y),Span.Size2D()*.5,Bag.WallHalfWidthCm,ALDCombatBagBlocker::HeightCm);
-    }
 }
 
 bool ALDCombatDirector::BlinkSpot(const FLDBodyCombatState& Body, const FGuid& EffectId, const FVector& Foot, FVector& OutSpot,
@@ -602,7 +599,7 @@ bool ALDCombatDirector::BlinkSpot(const FLDBodyCombatState& Body, const FGuid& E
     for (const FLDCombatBag& Bag : Bags)
     {
         if (!Bag.bEscort && Bag.Payload.EffectId==EffectId && Bag.Payload.SourceEntity==Body.Victim.EntityId)
-        { Consider(Bag.CentreCm,Bag.BodyRadiusCm+BlinkStandOffCm); }
+        { Consider(BagNearest(Bag,Foot),Bag.BodyRadiusCm+BlinkStandOffCm); }
     }
     for (const FLDCombatGroundEffect& Ground : GroundEffects)
     {

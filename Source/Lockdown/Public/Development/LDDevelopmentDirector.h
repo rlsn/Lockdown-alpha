@@ -130,6 +130,8 @@ public:
     ELDGrowthReason GrantAwardPoints(const FGuid& ContenderId, int64 Points, const FGuid& AwardId, const FLDGameplayWritePermit& Permit);
     // Spec §6.4: every mid-match rest adds CARDS.RerollsPerRest card rerolls to every contender (either world permit).
     bool GrantRestRerolls(const FLDGameplayWritePermit& Permit, FString& Error);
+    // Each mid-match rest: every contender's Rest and RestMechanism offers (LDProgression::Rest*Offers) join its card queue.
+    bool GrantRestOffers(const FLDGameplayWritePermit& Permit, FString& Error);
     // Transactions in rest RestIndex: every build holds at least RestIndex + 1 open skill slots (R0 Q, R1 W, R2 E), each
     // with its default delivery. A slot whose skill is winding up opens at the next boundary.
     bool OpenRestSlots(uint8 RestIndex, const FLDGameplayWritePermit& Permit, FString& Error);
@@ -171,6 +173,20 @@ public:
     // DEV free build: Count copies of a build or passive card into the library, committed like a build command.
     ELDGrowthReason DevGrantCard(const FGuid& ContenderId, FName CardId, int64 Count, const FLDGameplayWritePermit& Permit,
         FString& Detail);
+    // DEV free building (LDDevTestProtocol.h SetSkill, InstallCard, UnlockSlots, ClearCards), committed like a build command
+    // in any running stage and life phase that admits building: the field build lock and the rest-only window are lifted,
+    // every legality rule of the build stays. None when installed; otherwise nothing changed.
+    // Mode: 0 keeps the slot's 攻击/非攻击 toggle, 1 sets 攻击, 2 sets 非攻击.
+    ELDGrowthReason DevSetSkill(const FGuid& ContenderId, uint8 Slot, FName Delivery, uint8 Mode, const FLDGameplayWritePermit& Permit,
+        FString& Detail);
+    // Pick: for a dash or body card that picks a skill, 0 = its default pick, 1..3 = the skill in Q/W/E.
+    ELDGrowthReason DevInstallCard(const FGuid& ContenderId, FName CardId, uint8 Place, ELDDemoElement Element, uint8 Pick,
+        const FLDGameplayWritePermit& Permit, FString& Detail);
+    ELDGrowthReason DevUnlockSlots(const FGuid& ContenderId, uint8 Count, const FLDGameplayWritePermit& Permit, FString& Detail);
+    ELDGrowthReason DevClearCards(const FGuid& ContenderId, const FLDGameplayWritePermit& Permit, FString& Detail);
+    // A saved build's points spent beyond the level's (shop spending above its awards): Points come off the unspent pool as
+    // shop spending. NotEnoughPoints when fewer are unspent.
+    ELDGrowthReason DevSpendPoints(const FGuid& ContenderId, int64 Points, const FLDGameplayWritePermit& Permit, FString& Detail);
 
 private:
     friend class FLDDemoGrowthBuildCommandsTest;

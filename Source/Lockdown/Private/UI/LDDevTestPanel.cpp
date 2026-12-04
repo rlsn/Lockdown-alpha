@@ -156,11 +156,14 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Button(Line,TEXT("给予属性点"),[this,Points](){SendAmount(ELDDevTestOp::GrantTestPoints,Points->GetText().ToString());},TEXT("VFXTestGrantPoints"));
         SkillPicker=Picker();SkillPicker->Rename(TEXT("VFXTestSkillPicker"),WidgetTree);
         Line->AddChildToHorizontalBox(SkillPicker)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        Button(Line,TEXT("装备技能"),[this]()
+        auto* AttackMode=Picker();
+        for(const TCHAR* T:{TEXT("保留模式"),TEXT("攻击"),TEXT("非攻击")}){AttackMode->AddOption(T);}
+        AttackMode->SetSelectedIndex(0);Line->AddChildToHorizontalBox(AttackMode);
+        Button(Line,TEXT("装备技能"),[this,AttackMode]()
         {
-            const int32 I=SkillPicker->GetSelectedIndex();auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
-            if(!SkillOptions.IsValidIndex(I)||!PC||!PC->HUDUI||!PC->HUDUI->ChoicesPanel){ShowFeedback(TEXT("技能或构筑通道未就绪。"));return;}
-            if(!PC->HUDUI->ChoicesPanel->SetDelivery(SkillOptions[I].Key,SkillOptions[I].Value)){ShowFeedback(TEXT("技能更换未发送，请等待当前请求。"));}
+            const int32 I=SkillPicker->GetSelectedIndex();
+            if(!SkillOptions.IsValidIndex(I)){ShowFeedback(TEXT("先选择技能。"));return;}
+            Send(ELDDevTestOp::SetSkill,AttackMode->GetSelectedIndex(),SkillOptions[I].Value,SkillOptions[I].Key);
         },TEXT("VFXTestEquipSkill"));
         Line=Row(VFXSection);CardPicker=Picker();CardPicker->Rename(TEXT("VFXTestCardPicker"),WidgetTree);
         Line->AddChildToHorizontalBox(CardPicker)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -168,6 +171,18 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         {const int32 I=CardPicker->GetSelectedIndex();if(CardOptions.IsValidIndex(I)){Send(ELDDevTestOp::GrantCard,1,CardOptions[I]);}},TEXT("VFXTestGrantCard"));
         Button(Line,TEXT("打开构筑页"),[this]()
         {if(auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());PC&&PC->HUDUI){PC->HUDUI->ToggleWorkshop();}},TEXT("VFXTestOpenBuild"));
+        Line=Row(VFXSection);auto* Place=Picker();auto* Element=Picker();auto* PickSkill=Picker();
+        for(const TCHAR* T:{TEXT("Q"),TEXT("W"),TEXT("E"),TEXT("冲刺"),TEXT("身体")}){Place->AddOption(T);}
+        for(const TCHAR* T:{TEXT("默认元素"),TEXT("火"),TEXT("水"),TEXT("电"),TEXT("冰"),TEXT("腐")}){Element->AddOption(T);}
+        for(const TCHAR* T:{TEXT("默认技能"),TEXT("选 Q"),TEXT("选 W"),TEXT("选 E")}){PickSkill->AddOption(T);}
+        for(auto* W:{Place,Element,PickSkill}){W->SetSelectedIndex(0);Line->AddChildToHorizontalBox(W);}
+        Button(Line,TEXT("直接装卡"),[this,Place,Element,PickSkill]()
+        {
+            const int32 I=CardPicker->GetSelectedIndex();
+            if(!CardOptions.IsValidIndex(I)){ShowFeedback(TEXT("先选择卡牌。"));return;}
+            Send(ELDDevTestOp::InstallCard,Element->GetSelectedIndex()+8*PickSkill->GetSelectedIndex(),CardOptions[I],uint8(Place->GetSelectedIndex()));
+        },TEXT("VFXTestInstallCard"));
+        Button(Line,TEXT("清空卡牌"),[this](){Send(ELDDevTestOp::ClearCards);},TEXT("VFXTestClearCards"));
         Line=Row(VFXSection);DummyHealthState=Text(TEXT("假人生命"));Line->AddChildToHorizontalBox(DummyHealthState);
         DummyHealthButton=Button(Line,TEXT("切换无限生命"),[this]()
         {if(const auto* S=GetWorld()->GetGameState<ALDGameState>()){Send(ELDDevTestOp::SetDummyInfiniteHealth,S->DemoLobby.bVFXDummyInfiniteHealth?0:1);}},TEXT("VFXTestToggleDummyHealth"));
@@ -206,6 +221,15 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Button(Line,TEXT("和平：关"),[this](){Send(ELDDevTestOp::SetPeaceful,0);});
         Button(Line,TEXT("生命不减：开"),[this](){Send(ELDDevTestOp::SetInvulnerable,1);});
         Button(Line,TEXT("生命不减：关"),[this](){Send(ELDDevTestOp::SetInvulnerable,0);});
+        Line=Row(L);
+        Button(Line,TEXT("立即阵亡"),[this](){Send(ELDDevTestOp::KillSelf);});
+        Button(Line,TEXT("立即复活"),[this](){Send(ELDDevTestOp::Revive);});
+        Button(Line,TEXT("生命 25%"),[this](){Send(ELDDevTestOp::SetHealthPercent,25);});
+        Button(Line,TEXT("生命 100%"),[this](){Send(ELDDevTestOp::SetHealthPercent,100);});
+        Line=Row(L);auto* SelfElement=Picker();
+        for(const TCHAR* T:{TEXT("火"),TEXT("水"),TEXT("电"),TEXT("冰"),TEXT("腐")}){SelfElement->AddOption(T);}
+        SelfElement->SetSelectedIndex(0);Line->AddChildToHorizontalBox(SelfElement);
+        Button(Line,TEXT("给本人附着"),[this,SelfElement](){Send(ELDDevTestOp::ApplyElement,SelfElement->GetSelectedIndex()+1);});
         Heading(L,TEXT("脚下地面状态"));
         const TCHAR* Ground[]={TEXT("水洼"),TEXT("冰面"),TEXT("火场"),TEXT("毒雾"),TEXT("电场")};
         for(int32 I=0;I<UE_ARRAY_COUNT(Ground);++I)
@@ -213,6 +237,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
             if(I%3==0){Line=Row(L);}
             Button(Line,Ground[I],[this,I](){Send(ELDDevTestOp::SpawnGroundState,I+1);},FName(*FString::Printf(TEXT("DevTestGround%d"),I+1)));
         }
+        HostControls.Add(Button(Line,TEXT("清除全部地面"),[this](){Send(ELDDevTestOp::ClearGroundStates);}));
         Heading(L,TEXT("一键质变样板 · 会替换本人构筑"));
         int32 I=0;
         for(const auto& P:LDBreakoutPresets::All())
@@ -296,9 +321,13 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         for(const TCHAR* T:{TEXT("无元素选择"),TEXT("火"),TEXT("水"),TEXT("电"),TEXT("冰"),TEXT("腐")}){ElementPicker->AddOption(T);}
         ElementPicker->SetSelectedIndex(0);Line->AddChildToHorizontalBox(ElementPicker);
         Button(Line,TEXT("加入草稿"),[this](){AddDraftCard();},TEXT("ResearchAddCard"));
+        Line=Row(R);Line->AddChildToHorizontalBox(Text(TEXT("卡牌所选技能")));
+        CardSkillPicker=Picker();
+        for(const TCHAR* T:{TEXT("未指定"),TEXT("Q"),TEXT("W"),TEXT("E")}){CardSkillPicker->AddOption(T);}
+        CardSkillPicker->SetSelectedIndex(0);Line->AddChildToHorizontalBox(CardSkillPicker);
         for(int32 I=0;I<6;++I)
         {
-            Line=Row(R);DraftCardRows.Add(Line);auto* Label=Text(TEXT(""),14,true);DraftCardLabels.Add(Label);
+            Line=Row(R);DraftCardRows.Add(Line);auto* Label=Text(TEXT(""),14);DraftCardLabels.Add(Label);
             Line->AddChildToHorizontalBox(Label)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
             Button(Line,TEXT("移除"),[this,I]()
             {if(ReadDraft()&&Draft.Cards.IsValidIndex(CardPage*6+I)){Draft.Cards.RemoveAt(CardPage*6+I);RefreshDraft();}});
@@ -397,6 +426,24 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Heading(R,TEXT("A / B 区间比较"));
         ComparisonDetails=Text(TEXT("先设起点，再记录 A；重新设起点后记录 B。"),15,true);R->AddChildToVerticalBox(ComparisonDetails);
         Line=Row(R);Button(Line,TEXT("复制 CSV 数据"),[this](){ExportTelemetry();},TEXT("ResearchExport"));
+        Heading(R,TEXT("本机诊断 · 不改变其他连接"));
+        Line=Row(R);
+        Button(Line,TEXT("帧率"),[this](){if(auto* PC=GetOwningPlayer()){PC->ConsoleCommand(TEXT("stat fps"));}});
+        Button(Line,TEXT("帧耗时"),[this](){if(auto* PC=GetOwningPlayer()){PC->ConsoleCommand(TEXT("stat unit"));}});
+        Line=Row(R);auto* Network=Picker();
+        for(const TCHAR* T:{TEXT("正常网络"),TEXT("延迟 100ms"),TEXT("200ms ＋ 丢包 5%")}){Network->AddOption(T);}
+        Network->SetSelectedIndex(0);Line->AddChildToHorizontalBox(Network);
+        Button(Line,TEXT("应用到本机"),[this,Network]()
+        {
+            auto* PC=GetOwningPlayer();
+            if(!PC){ShowFeedback(TEXT("本机控制器未就绪。"));return;}
+            const int32 Pick=Network->GetSelectedIndex();
+            const int32 Lag[]={0,100,200},Loss[]={0,0,5};
+            if(Pick<0||Pick>2){ShowFeedback(TEXT("先选择网络模拟参数。"));return;}
+            PC->ConsoleCommand(FString::Printf(TEXT("NetEmulation.PktLag %d"),Lag[Pick]));
+            PC->ConsoleCommand(FString::Printf(TEXT("NetEmulation.PktLoss %d"),Loss[Pick]));
+            ShowFeedback(TEXT("已向本进程应用网络模拟：")+Network->GetSelectedOption());
+        });
         Note(R,TEXT("A/B 保留测量起点的构筑与区间计数；跨局清除。混合构筑区间明确标注，不把差异自动解释成因果或平衡结论。"));
     }
     ShowPage(0);
@@ -491,7 +538,7 @@ void ULDDevTestPanel::Present(const FLDProgressionView* P,const FLDCombatOwnerVi
     if(P&&P->bValid&&P->Generation!=ShownMatch)
     {
         ShownMatch=P->Generation;LatestSample={};Baseline={};TrialA={};TrialB={};bReading=false;SampleRequest=0;
-        bCaptureDraft=false;bSampleBaseline=false;CaptureTrial=0;PresentTelemetry();
+        bCaptureDraft=false;bSampleBaseline=false;CaptureTrial=0;LastAction={};PresentTelemetry();
     }
     if(C&&C->bHasBody)
     {
@@ -538,7 +585,13 @@ bool ULDDevTestPanel::Send(ELDDevTestOp Op,int64 Amount,FName Definition,uint8 S
     ELDGrowthReason Reason=ELDGrowthReason::None;
     if(!Submit(Op,Amount,Reason,Definition,SlotIndex,Stat))
     {ShowFeedback(FString::Printf(TEXT("%s 没有发送（%s）"),LDDevTest::OpLabel(Op),LDGrowthWire::ReasonName(Reason)));return false;}
+    LastAction=[this,Op,Amount,Definition,SlotIndex,Stat](){Send(Op,Amount,Definition,SlotIndex,Stat);};
     return true;
+}
+void ULDDevTestPanel::RepeatLast()
+{
+    const auto Action=LastAction;
+    if(Action){Action();}else{ShowFeedback(TEXT("本局还没有可重复的权威命令。"));}
 }
 bool ULDDevTestPanel::SendAmount(ELDDevTestOp Op,const FString& Text)
 {
@@ -561,6 +614,7 @@ bool ULDDevTestPanel::ResearchCommand(ELDDevTestOp Op,int64 Amount,uint8 Seat,co
     ShowFeedback(FString::Printf(TEXT("%s 已发送"),LDDevTest::OpLabel(Op)));
     if(!PC->SubmitDevTest(Op,Amount,Reason,NAME_None,0,0,FVector::ZeroVector,Recipe,Seat))
     {ShowFeedback(FString::Printf(TEXT("请求未发送（%s），等待当前回执后重试。"),LDGrowthWire::ReasonName(Reason)));return false;}
+    LastAction=[this,Op,Amount,Seat,Recipe](){ResearchCommand(Op,Amount,Seat,Recipe);};
     return true;
 #else
     ShowFeedback(TEXT("发行版本不支持研究命令。"));return false;
@@ -617,7 +671,12 @@ void ULDDevTestPanel::RefreshDraft()
         if(Card.Target.Kind==ELDCardTargetKind::Body){Target=TEXT("本体");}
         if(Card.Target.Kind==ELDCardTargetKind::Dash){Target=TEXT("D");}
         if(Card.Target.Kind==ELDCardTargetKind::Skill){Target=LDHUD::ContentName(Catalog,Card.Target.Active.ToString());}
-        SetText(DraftCardLabels[I],FString::Printf(TEXT("%d · %s\n%s · 元素 %u"),Index+1,*LDHUD::ContentName(Catalog,Card.DefinitionId.ToString()),*Target,uint32(Card.Target.Element)));
+        const TCHAR* Elements[]={TEXT("—"),TEXT("火"),TEXT("水"),TEXT("电"),TEXT("冰"),TEXT("腐")};
+        const FString Pick=Card.Target.Kind!=ELDCardTargetKind::Skill&&!Card.Target.Active.IsNone()
+            ?TEXT(" → ")+LDHUD::ContentName(Catalog,Card.Target.Active.ToString()):FString();
+        const FString Label=FString::Printf(TEXT("%d · %s · %s%s · %s"),Index+1,*LDHUD::ContentName(Catalog,Card.DefinitionId.ToString()),
+            *Target,*Pick,Elements[uint8(Card.Target.Element)]);
+        SetText(DraftCardLabels[I],Label);DraftCardLabels[I]->SetToolTipText(FText::FromString(Label+TEXT("\n")+Card.DefinitionId.ToString()));
     }
     SetText(CardPageLabel,FString::Printf(TEXT(" %d / %d · %d 张 "),CardPage+1,FMath::Max(1,(Draft.Cards.Num()+5)/6),Draft.Cards.Num()));
     FLDGrowthBuild Preview;FString Error;const auto Reason=LDResearch::Compile(*Catalog,Draft,1,Preview,Error);
@@ -652,6 +711,15 @@ void ULDDevTestPanel::AddDraftCard()
     {
         if(!Draft.Actives.IsValidIndex(Target-3)){ShowFeedback(TEXT("先开放目标技能槽。"));return;}
         Card.Target.Kind=ELDCardTargetKind::Skill;Card.Target.Active=Draft.Actives[Target-3].DefinitionId;
+    }
+    if(Target==1||Target==2)
+    {
+        const int32 Pick=CardSkillPicker->GetSelectedIndex()-1;
+        if(Pick>=0)
+        {
+            if(!Draft.Actives.IsValidIndex(Pick)){ShowFeedback(TEXT("先开放卡牌所选技能槽。"));return;}
+            Card.Target.Active=Draft.Actives[Pick].DefinitionId;
+        }
     }
     Card.Target.Element=ELDDemoElement(FMath::Max(0,ElementPicker->GetSelectedIndex()));
     Draft.Cards.Add(Card);CardPage=(Draft.Cards.Num()-1)/6;RefreshDraft();

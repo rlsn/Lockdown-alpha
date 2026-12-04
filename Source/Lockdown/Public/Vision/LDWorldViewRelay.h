@@ -3,6 +3,7 @@
 #include "GameFramework/Actor.h"
 #include "World/LDWorldQueryTypes.h"
 #include "Vision/LDViewTypes.h"
+#include "UObject/ObjectKey.h"
 #include "LDWorldViewRelay.generated.h"
 class ULDHumanoidVisualComponent;
 class ULDFlightTrailComponent;
@@ -16,6 +17,8 @@ class UTexture2D;
 class UMaterialInstanceDynamic;
 class FLDDemoContentSnapshot;
 struct FLDLocalGroundFog;
+struct FLDCreationFootprint;
+namespace LDFogDistanceField { class FUploadBuffers; }
 
 enum class ELDObservedViewStatus : uint8 { Unavailable, Current, Stale };
 enum class ELDObservedClearReason : uint8
@@ -268,7 +271,8 @@ private:
     uint8 TintSlot = MAX_uint8;
 };
 
-// Client-only presentation of one visible skill effect. It never collides and is never a target. Flights finish their
+// Client-only presentation of one visible skill effect. Only a bag or a wall collides, and only on a remote client (its
+// prediction meets what the authority's blocker holds); nothing is a target. Flights finish their
 // last authorized samples on the presentation clock (bounded by EndSeconds); areas disappear with their authorized
 // frame. A stale, reset or foreign view removes it at once.
 UCLASS()
@@ -294,11 +298,22 @@ public:
     // (a flight's hit, a dropped book), which plays out on its own.
     void PlayBurst(bool bEnd);
     FGuid ObservedHandle;
+    // Its owner's own wall (a basic attack on it kicks it, ULDNavigationComponent::OwnBagUnderPointer). An escort board and a
+    // link stake show the point Bag look and are never kicked.
+    bool IsOwnBag() const { return bShownOwn && ShownLook==ELDObservedProjectileLook::BagWall; }
+    // A bag's or a wall's plan (false for every other look): the pointer picks an own wall in it, and a remote client whose
+    // prediction collides with it (CollidesLocally) walks round it (LDPathSteering::RouteAroundCreations).
+    bool ReadFootprint(FLDCreationFootprint& Out) const;
+    bool CollidesLocally() const { return bCollides; }
     const ULDFlightTrailComponent* GetTrail() const { return Trail; }
     // Its decoration under the relay's budget (LDImpactFx::DecorShown): a flight's wake and dust, an area's interior. False
     // without any (its body, outline and warning always show).
     bool HasDecor(uint8& OutLook, bool& bOutFlight) const;
     void ShowDecor(bool bShow);
+    // The relay's idle pool: Park hides it and drops everything of its last effect (bursts, particles, collision, path);
+    // Wake shows it again at At, ready for a new effect's first Apply.
+    void Park();
+    void Wake(const FVector& At);
 private:
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Chalk;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Accent;
@@ -310,7 +325,8 @@ private:
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BodyTint;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> TrimTint;
     FLinearColor TrimColor=FLinearColor::Black;
-    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> ShapeLines;
+    // The outline and straps: one box instance per segment, in EffectTint.
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Shape;
     UPROPERTY() TObjectPtr<ULDFlightTrailComponent> Trail;
     // The look's particles (LDHitVfx::TrailOf / ZoneOf), rebuilt with the look.
     UPROPERTY() TObjectPtr<class UNiagaraComponent> Particles;
@@ -319,6 +335,22 @@ private:
     FRotator ShownHeading = FRotator::ZeroRotator;
     bool bNaturalEnd = false;
     void ApplyLook(const FLDObservedProjectileView& Effect);
+    // A wall's segments (body, straps and collision) and a tape's posts, each on the walkable ground under it, and the
+    // elements it carries burning, dripping or crackling along it; again whenever it moves.
+    void LayLine();
+    void LayElements(const TArray<FVector>& Feet, double TopCm, float WidthCm);
+    void ReleaseGhost();
+    FVector LaidAt=FVector(TNumericLimits<double>::Max());
+    float LaidYaw=0.f;
+    // A laid wall's segment foot heights (ReadFootprint hands them on while it stands where it was laid).
+    TArray<double> LaidFeetZ;
+    float TapePitch=0.f;
+    UPROPERTY() TArray<TObjectPtr<class UNiagaraComponent>> ElementLoops;
+    // The relay's last decoration verdict (ShowDecor), applied to loops laid after it.
+    bool bDecorShown=true;
+    // The local body this wall or bag appeared on: it walks out through it, then collides again.
+    TWeakObjectPtr<class ACharacter> Ghost;
+    bool bCollides=false;
     // A creation cue (LDObservation::ECreationCue) newly seen on this record plays once, at its authority time.
     void PlayCue(const FLDObservedProjectileView& Effect, double SampledAtServerSec);
     uint8 ShownCue=0;
@@ -352,6 +384,9 @@ public:
     int32 OutlineShown() const { return ShownOutline; }
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     const class UNiagaraComponent* GetParticles() const { return Particles; }
+    // The relay's idle pool, as for ALDObservedProjectileProxy: Park hides and silences it; Wake shows it again.
+    void Park();
+    void Wake();
 private:
     // The kind's looping particles (LDHitVfx::GroundZoneOf) where it has no designed effect, rebuilt with the shape or the
     // effect scale.
@@ -422,6 +457,13 @@ private:
     bool EnsureCatalog(FString& Error);
     bool ExpectedWorld(FLDWorldRevision& Out) const;
     void SyncProxies();
+    // Projectile and ground proxies leave sight often: the relay parks finished ones and wakes them for the next effect
+    // instead of spawning and destroying actors (and their components and materials) each time.
+    static constexpr int32 IdleProxyCap = 32;
+    ALDObservedProjectileProxy* TakeProjectileProxy(const FVector& At);
+    void ParkProjectileProxy(ALDObservedProjectileProxy* Proxy);
+    ALDObservedGroundProxy* TakeGroundProxy(const FVector& At);
+    void ParkGroundProxy(ALDObservedGroundProxy* Proxy);
     // Marks this viewer's own living body with a local ring; hides it while dead or bodiless.
     void TrackOwnBody(const ALDPlayerController& Owning);
     void AttachFog();
@@ -451,6 +493,17 @@ private:
         bool bParameter = false;
     };
     TArray<FFadeableProp> FadeableProps;
+    // The primitives already in FadeableProps, so the sweep finds a known one without a list scan.
+    TSet<FObjectKey> FadeableKnown;
+    // Props by the map cells their (fixed) bounds cover; movable ones in FadeMovable. A frame visits only the props in the
+    // cells its reach touches, the movable ones and those still faded (FadeActive): every other prop would stay unfaded.
+    static constexpr double FadeGridCellCm = 2000.;
+    TMap<FIntPoint, TArray<int32>> FadeGrid;
+    TArray<int32> FadeMovable;
+    TArray<int32> FadeActive;
+    bool bFadeGridDirty = true;
+    void RebuildFadeGrid();
+    void AddToFadeGrid(int32 Index);
     FLinearColor FadeWindow = FLinearColor::Transparent;
     double FadeablesScannedAt = -1;
     LDPropFade::FSweep FadeSweep;
@@ -462,6 +515,8 @@ private:
     UPROPERTY() TMap<FGuid,TObjectPtr<ALDObservedProjectileProxy>> ProjectileProxies;
     // Public ground states of the current frame, by their observed id.
     UPROPERTY() TMap<uint8,TObjectPtr<ALDObservedGroundProxy>> GroundProxies;
+    UPROPERTY() TArray<TObjectPtr<ALDObservedProjectileProxy>> IdleProjectileProxies;
+    UPROPERTY() TArray<TObjectPtr<ALDObservedGroundProxy>> IdleGroundProxies;
     // Sight-authorized camp-clear recovery orbs of the current frame, by their serial.
     UPROPERTY() TMap<uint64,TObjectPtr<ALDRecoveryOrbMarker>> RecoveryOrbProxies;
     UPROPERTY() TObjectPtr<ALDOwnBodyMarker> OwnMarker;
@@ -475,6 +530,7 @@ private:
     TArray<float> FogShown;
     // The cells whose shown value is still short of its target: the only ones a blend step recomputes and uploads.
     FIntRect FogBlendRegion;
+    TSharedPtr<LDFogDistanceField::FUploadBuffers, ESPMode::ThreadSafe> FogUploads;
     bool bFogBlending = false;
     bool bClock = false;
     double ClockOffset = 0;
