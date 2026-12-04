@@ -16,7 +16,8 @@
 `-SkipCook` 只换 exe 和随 exe 暂存的载荷文件，改过的资产与生成资产不会进包；改了这些时用 `-Iterate`，发布与验收用全量 cook。
 包内不带用不上的引擎附件：`Lockdown.uproject` 关闭默认启用的 `NNEDenoiser`（连带它拉进的 ONNX Runtime、
 DirectML 与降噪模型），并把一批游戏不用的默认引擎插件（媒体播放、Metasound、Paper2D、LiveLink、消息总线等）限定为只在编辑器加载；
-脚本删去 UAT 按 Development 配置一律放入、但 D3D12 包从不加载的 Vulkan 校验层。
+脚本删去 UAT 按 Development 配置一律放入、但 D3D12 包从不加载的 Vulkan 校验层，以及只在 `-d3ddebug` 时加载的 `d3d12SDKLayers.dll`；
+GPU 崩溃转储用的 Aftermath 与写调用栈用的 `dbghelp.dll` 保留。`DefaultGame.ini` 把 Development 包的 Oodle 压缩等级设为 7（与发行包相同）。
 资产开始引用其中某个插件（名称表出现它的 `/Script/<模块>`）时，把它从限定列表里移除。
 `OpenPackaged.ps1` 拒绝没有对应 manifest、包含旧 map set 或可执行文件摘要不符的包。
 打包完成不代表运行、联机或新 Demo 验收已经通过。

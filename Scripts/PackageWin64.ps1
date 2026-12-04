@@ -30,6 +30,10 @@ $package=Resolve-LDPackage $archive
 # cooks only D3D shader formats, so the package never loads them.
 $vulkanLayers=Join-Path $package.Root 'Engine/Binaries/ThirdParty/Vulkan'
 if (Test-Path -LiteralPath $vulkanLayers) { Remove-Item -LiteralPath $vulkanLayers -Recurse -Force }
+# The D3D12 debug layer loads only with -d3ddebug, which playtests never pass. D3D12Core.dll (the Agility SDK runtime)
+# beside it stays; GPU crash dumps (Aftermath) and minidump call stacks (dbghelp) stay too.
+$d3dDebugLayer=Join-Path $package.Root 'Lockdown/Binaries/Win64/D3D12/x64/d3d12SDKLayers.dll'
+if (Test-Path -LiteralPath $d3dDebugLayer) { Remove-Item -LiteralPath $d3dDebugLayer -Force }
 $root=Get-LDProjectRoot
 $payload=@(Get-ChildItem -LiteralPath $package.Root -Recurse -File | Where-Object {$_.Extension -in '.exe','.pak','.utoc','.ucas' -or $_.Name -eq 'AssetRegistry.bin'} | ForEach-Object {[pscustomobject]@{path=[IO.Path]::GetRelativePath($package.Root,$_.FullName);bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}})
 $sources=@(Get-ChildItem -LiteralPath (Join-Path $root 'Source'),(Join-Path $root 'Config'),(Join-Path $root 'SourceData') -Recurse -File | Where-Object {$_.FullName -notlike '*\Config\Local\*'} | ForEach-Object {[pscustomobject]@{path=[IO.Path]::GetRelativePath($root,$_.FullName);sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}})
