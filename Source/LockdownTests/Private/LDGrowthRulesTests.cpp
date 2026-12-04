@@ -1223,6 +1223,21 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Recipes are transport bounded"), LDResearch::Shape(Bad));
         FLDDevTestCommand Apply; Apply.RequestId = 1; Apply.Op = ELDDevTestOp::ApplyResearchBuild; Apply.ResearchBuild = Recipe;
         TestTrue(TEXT("Research commands admit a typed recipe"), LDDevTest::ValidateShape(Apply) == ELDGrowthReason::None);
+        const FGuid Human(1, 0, 0, 1), FirstAI(1, 0, 0, 2), SecondAI(1, 0, 0, 3);
+        FLDLobbyView Lobby;
+        auto& HumanMember = Lobby.Members.AddDefaulted_GetRef(); HumanMember.ContenderId = Human;
+        auto& FirstMember = Lobby.Members.AddDefaulted_GetRef(); FirstMember.ContenderId = FirstAI; FirstMember.Kind = ELDContenderKind::OpponentAI;
+        auto& SecondMember = Lobby.Members.AddDefaulted_GetRef(); SecondMember.ContenderId = SecondAI; SecondMember.Kind = ELDContenderKind::OpponentAI;
+        Apply.ResearchTarget = FirstAI;
+        auto OtherTarget = Apply; OtherTarget.ResearchTarget = SecondAI;
+        TestFalse(TEXT("Request identity includes the selected AI"), Apply.SameTerms(OtherTarget));
+        Lobby.Members.RemoveAt(0);
+        TestTrue(TEXT("Removing a human cannot retarget an AI command"),
+            LDDevTest::IsResearchAI(Lobby, Apply.ResearchTarget) && Lobby.Members[0].ContenderId == FirstAI);
+        Lobby.Members.RemoveAt(0);
+        TestFalse(TEXT("A departed AI cannot silently resolve to the next roster member"), LDDevTest::IsResearchAI(Lobby, Apply.ResearchTarget));
+        TestFalse(TEXT("A human or empty identity is not an AI"), LDDevTest::IsResearchAI(Lobby, Human) || LDDevTest::IsResearchAI(Lobby, FGuid()));
+        Apply.ResearchTarget = FGuid();
         auto Changed = Apply; Changed.ResearchBuild.Points[0]++;
         TestFalse(TEXT("Request replay compares the full recipe"), Apply.SameTerms(Changed));
         Changed = Apply; Changed.Op = ELDDevTestOp::RefillResources;
@@ -2061,10 +2076,10 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
 
     FLDDevTestCommand Research = Command(Gen, 1, 28, ELDDevTestOp::ApplyResearchBuild, 0);
     Research.ResearchBuild = LDResearch::Capture(*Development->FindBuild(Tester), *Development->FindProgression(Tester));
-    Research.ResearchSeat = 1;
-    Status(TEXT("A guest cannot target another roster seat"), Growth->AdmitDevTest(Tester, Research, false),
+    Research.ResearchTarget = FGuid(1, 2, 3, 4);
+    Status(TEXT("A guest cannot target another contender"), Growth->AdmitDevTest(Tester, Research, false),
         ELDAdmissionStatus::AdmissionRejected, ELDGrowthReason::NotAuthority);
-    Research.ResearchSeat = 0;
+    Research.ResearchTarget = FGuid();
     Research.ResearchBuild.ExtraPoints += 7;
     if (!Commit(TEXT("A research recipe uses the ordinary atomic install"), Research, ELDGrowthReason::None)) { return false; }
     const uint64 ResearchRevision = Development->FindBuild(Tester)->Revision;
@@ -2087,10 +2102,18 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
         && Sample->Research.Match == Gen && Sample->Research.BuildRevision == ResearchRevision
         && Sample->Research.Facts.Num() == int32(ELDBlueprintFact::Count)
         && LDResearch::SameBuild(Sample->Research.Build, Research.ResearchBuild));
+    auto MissingAI = Research; MissingAI.RequestId = 31; MissingAI.ResearchTarget = FGuid(1, 2, 3, 4);
+    Status(TEXT("A host may submit an AI target"), Growth->AdmitDevTest(Tester, MissingAI, true),
+        ELDAdmissionStatus::AcceptedPending, ELDGrowthReason::None);
+    if (!RunTransactions()) { return false; }
+    const auto* MissingReceipt = LastReceipt(Tester);
+    TestTrue(TEXT("A missing AI identity is rejected at commit"), MissingReceipt && MissingReceipt->Header.RequestId == 31
+        && LDGrowthWire::Reason(MissingReceipt->Header.Reason) == ELDGrowthReason::InvalidTarget);
+    TestEqual(TEXT("A missing AI never changes the owner's build"), Development->FindBuild(Tester)->Revision, ResearchRevision);
 
     // A closed match opens no new request, while a replay still answers.
     Mode->MatchPhase = ELDMatchPhase::Results;
-    Status(TEXT("A new request after the match closed"), Growth->AdmitDevTest(Tester, Command(Gen, 1, 31, ELDDevTestOp::GrantExperience, 5)),
+    Status(TEXT("A new request after the match closed"), Growth->AdmitDevTest(Tester, Command(Gen, 1, 32, ELDDevTestOp::GrantExperience, 5)),
         ELDAdmissionStatus::AdmissionRejected, ELDGrowthReason::MatchClosed);
     Status(TEXT("A replay after the match closed"), Growth->AdmitDevTest(Tester, FirstGrant), ELDAdmissionStatus::Final,
         ELDGrowthReason::None);

@@ -136,7 +136,7 @@ public:
     // sends admission and committed results back to the owning player through OnDevTestResult.
     uint64 SubmitDevTest(ELDDevTestOp Op, int64 Amount, ELDGrowthReason& OutLocalReason, FName Definition = NAME_None,
         uint8 Slot = 0, uint8 Stat = 0, FVector CameraPosition = FVector::ZeroVector,
-        const FLDResearchBuild& ResearchBuild = FLDResearchBuild(), uint8 ResearchSeat = 0);
+        const FLDResearchBuild& ResearchBuild = FLDResearchBuild(), FGuid ResearchTarget = FGuid());
     void ToggleDevFreeCamera();
     bool ToggleDevTestMenu();
     UPROPERTY(Replicated) bool bDevPeaceful = false;

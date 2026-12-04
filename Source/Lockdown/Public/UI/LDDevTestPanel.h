@@ -24,6 +24,7 @@ namespace LDDevPanel
     // The committed final value with its sources (the test layer included) from the owner projection only.
     LOCKDOWN_API FString AttributeLine(const FLDCombatOwnerView* Combat,uint8 Attribute);
     LOCKDOWN_API FString CooldownRemaining(int64 ReadyAtMs,bool bClock,int64 NowMs);
+    LOCKDOWN_API bool CaptureDraft(const FLDResearchBuild& Sample,FLDResearchBuild& Draft,FString& Error);
     // The authority's answer in one line: admission refusal, applied, or refused with its reason.
     LOCKDOWN_API FString ResultLine(const FLDDevTestResult& Result);
 }
@@ -128,7 +129,7 @@ private:
     UPROPERTY() TArray<TObjectPtr<UWidget>> HostControls;
     UPROPERTY() TArray<TObjectPtr<UWidget>> FullControls;
     TArray<TArray<FName>> DeliveryIds;
-    TArray<int32> AISeats;
+    TArray<FGuid> AIIds;
     FString RosterKey;
     TArray<FVector> Sites;
     TArray<FName> FilteredCards;
@@ -156,8 +157,8 @@ private:
     void PresentTelemetry();
     void Preset(bool bSave);
     void Teleport(const FVector& Position);
-    bool ResearchCommand(ELDDevTestOp Op,int64 Amount=0,uint8 Seat=0,const FLDResearchBuild& Recipe=FLDResearchBuild());
-    int32 SelectedAI() const;
+    bool ResearchCommand(ELDDevTestOp Op,int64 Amount=0,FGuid Target=FGuid(),const FLDResearchBuild& Recipe=FLDResearchBuild());
+    FGuid SelectedAI() const;
     void RefreshSources();
     void ExportTelemetry();
 };

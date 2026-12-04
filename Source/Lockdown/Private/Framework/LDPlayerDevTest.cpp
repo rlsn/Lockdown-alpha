@@ -22,7 +22,7 @@
 #include "UI/LDControlsPanel.h"
 
 uint64 ALDPlayerController::SubmitDevTest(ELDDevTestOp Op, int64 Amount, ELDGrowthReason& OutLocalReason, FName Definition,
-    uint8 Slot, uint8 Stat, FVector CameraPosition, const FLDResearchBuild& ResearchBuild, uint8 ResearchSeat)
+    uint8 Slot, uint8 Stat, FVector CameraPosition, const FLDResearchBuild& ResearchBuild, FGuid ResearchTarget)
 {
     FLDDevTestCommand Command;
     Command.Op = Op;
@@ -31,7 +31,7 @@ uint64 ALDPlayerController::SubmitDevTest(ELDDevTestOp Op, int64 Amount, ELDGrow
     Command.Stat = Stat;
     Command.CameraPosition = CameraPosition;
     Command.ResearchBuild = ResearchBuild;
-    Command.ResearchSeat = ResearchSeat;
+    Command.ResearchTarget = ResearchTarget;
     if (!Definition.IsNone() && !FLDDefinitionWire::Encode(Definition, Command.Definition))
     {
         OutLocalReason = ELDGrowthReason::InvalidRequest;

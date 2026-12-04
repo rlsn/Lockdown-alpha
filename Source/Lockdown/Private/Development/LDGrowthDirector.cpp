@@ -1052,7 +1052,7 @@ FLDDevTestResult ALDGrowthDirector::AdmitDevTest(const FGuid& ContenderId, const
             TEXT("Op %u with amount %lld is not a DEV test command: grants need a positive amount, the other ops none."),
             uint32(Command.Op), Command.Amount));
     }
-    if ((LDDevTest::IsMatchWide(Command.Op) || Command.ResearchSeat != 0) && !bHostConnection)
+    if ((LDDevTest::IsMatchWide(Command.Op) || Command.ResearchTarget.IsValid()) && !bHostConnection)
     {
         return LDDevTest::Refused(Command, ELDGrowthReason::NotAuthority,
             TEXT("Only the room host may change match-wide settings."));
@@ -1163,9 +1163,10 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
 #if WITH_DEV_AUTOMATION_TESTS
         case ELDDevTestOp::ApplyResearchBuild:
         {
-            const FGuid Target = Command.ResearchSeat ? M->DevResearchAI(Command.ResearchSeat) : ContenderId;
+            const FGuid Target = Command.ResearchTarget.IsValid() ? M->DevResearchAI(Command.ResearchTarget) : ContenderId;
             FLDContenderLifeRead TargetLife;
-            if (!Target.IsValid() || !M->ReadContenderLife(Match, Target, TargetLife, Detail)
+            if (!Target.IsValid()) { Reason = ELDGrowthReason::InvalidTarget; Detail = TEXT("所选 AI 已不在本局。"); break; }
+            if (!M->ReadContenderLife(Match, Target, TargetLife, Detail)
                 || !LDGrowthWire::IsBuildLifePhase(TargetLife.Phase)) { Reason = ELDGrowthReason::LifePhaseChanged; break; }
             Reason = M->Development->DevApplyResearchBuild(Target, Command.ResearchBuild, Permit, Detail);
             if (Reason == ELDGrowthReason::None) { MarkDirty(Target); }
@@ -1196,16 +1197,17 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
             break;
         }
         case ELDDevTestOp::SetResearchAIPaused:
-            if (!M->DevControlResearchAI(Command.ResearchSeat, Command.Amount != 0, Permit, Detail)) { Reason = ELDGrowthReason::InvalidTarget; }
+            if (!M->DevControlResearchAI(Command.ResearchTarget, Command.Amount != 0, Permit, Detail)) { Reason = ELDGrowthReason::InvalidTarget; }
             break;
         case ELDDevTestOp::SetResearchSpeed:
             if (!M->DevResearchSpeed(Command.Amount, Permit, Detail)) { Reason = ELDGrowthReason::NumericDomain; }
             break;
         case ELDDevTestOp::BringResearchAI:
         {
-            const FGuid Target = M->DevResearchAI(Command.ResearchSeat);
+            const FGuid Target = M->DevResearchAI(Command.ResearchTarget);
             FLDCombatBodyRef OwnBody; FVector Foot;
-            if (!Target.IsValid() || !M->ReadLivingBody(ContenderId, OwnBody, Foot)
+            if (!Target.IsValid()) { Reason = ELDGrowthReason::InvalidTarget; Detail = TEXT("所选 AI 已不在本局。"); break; }
+            if (!M->ReadLivingBody(ContenderId, OwnBody, Foot)
                 || !M->DevTeleport(Target, Foot + FVector(250, 0, 150), Permit, Detail)) { Reason = ELDGrowthReason::InvalidTarget; }
             break;
         }

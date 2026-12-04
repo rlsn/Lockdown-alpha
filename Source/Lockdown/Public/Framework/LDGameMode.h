@@ -299,8 +299,8 @@ public:
     // A dead field life waiting for its respawn timer respawns at the next boundary.
     bool DevRevive(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Error);
     bool DevTeleport(const FGuid& Contender, const FVector& CameraPosition, const FLDGameplayWritePermit& Permit, FString& Error);
-    FGuid DevResearchAI(uint8 Seat) const;
-    bool DevControlResearchAI(uint8 Seat, bool bPaused, const FLDGameplayWritePermit& Permit, FString& Error);
+    FGuid DevResearchAI(const FGuid& Target) const;
+    bool DevControlResearchAI(const FGuid& Target, bool bPaused, const FLDGameplayWritePermit& Permit, FString& Error);
     bool DevResearchSpeed(int64 Percent, const FLDGameplayWritePermit& Permit, FString& Error);
     void DevRestoreResearchSpeed();
 #endif

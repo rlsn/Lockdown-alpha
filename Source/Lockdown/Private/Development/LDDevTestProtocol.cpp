@@ -10,7 +10,7 @@ bool FLDDevTestCommand::SameTerms(const FLDDevTestCommand& Other) const
 {
     return Generation == Other.Generation && Life == Other.Life && RequestId == Other.RequestId && Op == Other.Op
         && Amount == Other.Amount && Definition == Other.Definition && Slot == Other.Slot && Stat == Other.Stat
-        && CameraPosition == Other.CameraPosition && ResearchSeat == Other.ResearchSeat
+        && CameraPosition == Other.CameraPosition && ResearchTarget == Other.ResearchTarget
         && LDResearch::SameBuild(ResearchBuild, Other.ResearchBuild);
 }
 
@@ -124,6 +124,12 @@ bool LDDevTest::IsMatchWide(ELDDevTestOp Op)
         || Op == ELDDevTestOp::ClearGroundStates;
 }
 
+bool LDDevTest::IsResearchAI(const FLDLobbyView& Lobby, const FGuid& Target)
+{
+    return Target.IsValid() && Lobby.Members.ContainsByPredicate([&Target](const FLDLobbyMember& Member)
+    { return Member.ContenderId == Target && Member.Kind == ELDContenderKind::OpponentAI; });
+}
+
 ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
 {
     if (Command.RequestId == 0 || !IsKnownOp(Command.Op))
@@ -135,8 +141,8 @@ ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
         const bool bApply = Command.Op == ELDDevTestOp::ApplyResearchBuild;
         const bool bAI = Command.Op == ELDDevTestOp::SetResearchAIPaused || Command.Op == ELDDevTestOp::BringResearchAI;
         if (Command.Stat || Command.Slot || !(Command.Definition == FLDDefinitionWire())
-            || Command.CameraPosition != FVector::ZeroVector || Command.ResearchSeat > 8
-            || (!bApply && !bAI && Command.ResearchSeat) || (bAI && !Command.ResearchSeat)
+            || Command.CameraPosition != FVector::ZeroVector
+            || (!bApply && !bAI && Command.ResearchTarget.IsValid()) || (bAI && !Command.ResearchTarget.IsValid())
             || !LDResearch::Shape(Command.ResearchBuild, !bApply)) { return ELDGrowthReason::InvalidRequest; }
         if (Command.Op == ELDDevTestOp::SetResearchSpeed)
         {
@@ -147,7 +153,7 @@ ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
             ? ELDGrowthReason::None : ELDGrowthReason::NumericDomain)
             : Command.Amount == 0 ? ELDGrowthReason::None : ELDGrowthReason::NumericDomain;
     }
-    if (Command.ResearchSeat || !LDResearch::Shape(Command.ResearchBuild, true)) { return ELDGrowthReason::InvalidRequest; }
+    if (Command.ResearchTarget.IsValid() || !LDResearch::Shape(Command.ResearchBuild, true)) { return ELDGrowthReason::InvalidRequest; }
     const bool bSetAttribute = Command.Op == ELDDevTestOp::SetAttribute;
     bool bAmountValid = Command.Amount == 0;
     switch (Command.Op)

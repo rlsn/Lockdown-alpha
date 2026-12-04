@@ -84,6 +84,17 @@ FString LDDevPanel::CooldownRemaining(int64 ReadyAtMs,bool bClock,int64 NowMs)
 {
     return bClock?FString::Printf(TEXT("%.2fs"),FMath::Max<int64>(0,ReadyAtMs-NowMs)/1000.):FString(TEXT("同步中"));
 }
+bool LDDevPanel::CaptureDraft(const FLDResearchBuild& Sample,FLDResearchBuild& Draft,FString& Error)
+{
+    if(!LDResearch::Shape(Sample))
+    {
+        Error=Sample.Cards.Num()>LDResearch::MaxCards
+            ?TEXT("本人牌库超过 128 张，无法载入草稿；原草稿未改变。")
+            :TEXT("本人构筑不符合草稿格式；原草稿未改变。");
+        return false;
+    }
+    Draft=Sample;Error.Reset();return true;
+}
 FString LDDevPanel::ResultLine(const FLDDevTestResult& R)
 {
     if(R.Status==ELDAdmissionStatus::AdmissionRejected)
@@ -344,10 +355,10 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Button(Line,TEXT("筛选"),[this](){FilterCards();});
         // The practice picker keeps its stable identity; a separate picker edits the research recipe.
         auto* ResearchCards=Picker();ResearchCards->Rename(TEXT("ResearchCardPicker"),WidgetTree);R->AddChildToVerticalBox(ResearchCards);
-        Line=Row(R);TargetPicker=Picker();
+        Line=Row(R);TargetPicker=Picker();TargetPicker->Rename(TEXT("ResearchCardTarget"),WidgetTree);
         for(const TCHAR* T:{TEXT("仅入库"),TEXT("本体"),TEXT("D 位移"),TEXT("Q"),TEXT("W"),TEXT("E")}){TargetPicker->AddOption(T);}
         TargetPicker->SetSelectedIndex(0);Line->AddChildToHorizontalBox(TargetPicker);
-        ElementPicker=Picker();
+        ElementPicker=Picker();ElementPicker->Rename(TEXT("ResearchCardElement"),WidgetTree);
         for(const TCHAR* T:{TEXT("无元素选择"),TEXT("火"),TEXT("水"),TEXT("电"),TEXT("冰"),TEXT("腐")}){ElementPicker->AddOption(T);}
         ElementPicker->SetSelectedIndex(0);Line->AddChildToHorizontalBox(ElementPicker);
         Button(Line,TEXT("加入草稿"),[this](){AddDraftCard();},TEXT("ResearchAddCard"));
@@ -360,11 +371,12 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
             Line=Row(R);DraftCardRows.Add(Line);auto* Label=Text(TEXT(""),14);Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);DraftCardLabels.Add(Label);
             Line->AddChildToHorizontalBox(Label)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
             Button(Line,TEXT("移除"),[this,I]()
-            {if(ReadDraft()&&Draft.Cards.IsValidIndex(CardPage*ResearchCardsPerPage+I)){Draft.Cards.RemoveAt(CardPage*ResearchCardsPerPage+I);RefreshDraft();}});
+            {if(ReadDraft()&&Draft.Cards.IsValidIndex(CardPage*ResearchCardsPerPage+I)){Draft.Cards.RemoveAt(CardPage*ResearchCardsPerPage+I);RefreshDraft();}},
+                FName(*FString::Printf(TEXT("ResearchRemoveCard%d"),I)));
         }
         Line=Row(R);
         Button(Line,TEXT("上一页"),[this](){if(ReadDraft()){CardPage=FMath::Max(0,CardPage-1);RefreshDraft();}});
-        CardPageLabel=Text(TEXT(""));Line->AddChildToHorizontalBox(CardPageLabel);
+        CardPageLabel=Text(TEXT(""));CardPageLabel->Rename(TEXT("ResearchCardPage"),WidgetTree);Line->AddChildToHorizontalBox(CardPageLabel);
         Button(Line,TEXT("下一页"),[this](){if(ReadDraft()){CardPage=FMath::Min(CardPage+1,FMath::Max(0,(Draft.Cards.Num()-1)/ResearchCardsPerPage));RefreshDraft();}});
         DraftDetails=Text(TEXT(""),14,true);R->AddChildToVerticalBox(DraftDetails);
         Note(R,TEXT("保留原有技能、卡牌兼容、容量与点数规则。无效组合整体拒绝，不会部分安装。"));
@@ -429,10 +441,10 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     {
         auto* L=Left[4];auto* R=Right[4];Heading(L,TEXT("本局已注册 AI"));
         AIPicker=Picker();L->AddChildToVerticalBox(AIPicker);auto* Line=Row(L);
-        HostControls.Add(Button(Line,TEXT("暂停决策与订单"),[this](){ResearchCommand(ELDDevTestOp::SetResearchAIPaused,1,uint8(SelectedAI()));},TEXT("ResearchPauseAI")));
-        HostControls.Add(Button(Line,TEXT("恢复策略"),[this](){ResearchCommand(ELDDevTestOp::SetResearchAIPaused,0,uint8(SelectedAI()));},TEXT("ResearchResumeAI")));
+        HostControls.Add(Button(Line,TEXT("暂停决策与订单"),[this](){ResearchCommand(ELDDevTestOp::SetResearchAIPaused,1,SelectedAI());},TEXT("ResearchPauseAI")));
+        HostControls.Add(Button(Line,TEXT("恢复策略"),[this](){ResearchCommand(ELDDevTestOp::SetResearchAIPaused,0,SelectedAI());},TEXT("ResearchResumeAI")));
         Line=Row(L);
-        HostControls.Add(Button(Line,TEXT("召到本人附近"),[this](){ResearchCommand(ELDDevTestOp::BringResearchAI,0,uint8(SelectedAI()));},TEXT("ResearchBringAI")));
+        HostControls.Add(Button(Line,TEXT("召到本人附近"),[this](){ResearchCommand(ELDDevTestOp::BringResearchAI,0,SelectedAI());},TEXT("ResearchBringAI")));
         HostControls.Add(Button(Line,TEXT("应用构筑页草稿"),[this](){ApplyDraft(true);},TEXT("ResearchApplyAI")));
         Note(L,TEXT("席位来自公开名单，服务器再次验证 AI 身份与房主权限。暂停停止决策、移动和前摇，不撤销已释放效果。"));
         Heading(R,TEXT("受控对手实验"));
@@ -600,14 +612,17 @@ void ULDDevTestPanel::Present(const FLDProgressionView* P,const FLDCombatOwnerVi
         for(const auto& Member:State->DemoLobby.Members){Key+=Member.ContenderId.ToString()+Member.Name;}
         if(AIPicker&&Key!=RosterKey)
         {
-            RosterKey=Key;AIPicker->ClearOptions();AISeats.Reset();
+            const bool First=RosterKey.IsEmpty();const FGuid Previous=SelectedAI();
+            RosterKey=Key;AIPicker->ClearOptions();AIIds.Reset();
             for(int32 I=0;I<State->DemoLobby.Members.Num();++I)
             {
                 const auto& M=State->DemoLobby.Members[I];
-                if(M.Kind==ELDContenderKind::OpponentAI){AIPicker->AddOption(FString::Printf(TEXT("席位 %d · %s"),I+1,*M.Name));AISeats.Add(I+1);}
+                if(M.Kind==ELDContenderKind::OpponentAI){AIPicker->AddOption(FString::Printf(TEXT("席位 %d · %s"),I+1,*M.Name));AIIds.Add(M.ContenderId);}
             }
-            if(AISeats.IsEmpty()){AIPicker->AddOption(TEXT("本局没有 AI，请在大厅配置"));}
-            AIPicker->SetSelectedIndex(0);
+            if(AIIds.IsEmpty()){AIPicker->AddOption(TEXT("本局没有 AI，请在大厅配置"));AIPicker->SetSelectedIndex(0);}
+            else if(First){AIPicker->SetSelectedIndex(0);}
+            else if(const int32 I=AIIds.IndexOfByKey(Previous);I!=INDEX_NONE){AIPicker->SetSelectedIndex(I);}
+            else{AIPicker->ClearSelection();}
         }
     }
     SetText(BookmarkDetails,bHasBookmark?FString::Printf(TEXT("地点书签  X %.0f · Y %.0f · Z %.0f"),Bookmark.X,Bookmark.Y,Bookmark.Z):TEXT("尚未记忆地点"));
@@ -640,25 +655,25 @@ bool ULDDevTestPanel::SendStat(int32 I,const FString& Text)
     int64 N=0;if(!LDDevTest::ParseScaled(Text,Fields[I].Decimals,N)){ShowFeedback(TEXT("属性值无效，按字段单位输入非负数。"));return false;}
     return Send(ELDDevTestOp::SetAttribute,N,NAME_None,0,Fields[I].Stat);
 }
-bool ULDDevTestPanel::ResearchCommand(ELDDevTestOp Op,int64 Amount,uint8 Seat,const FLDResearchBuild& Recipe)
+bool ULDDevTestPanel::ResearchCommand(ELDDevTestOp Op,int64 Amount,FGuid Target,const FLDResearchBuild& Recipe)
 {
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(!PC){ShowFeedback(TEXT("本人控制器未就绪。"));return false;}
-    if((Op==ELDDevTestOp::SetResearchAIPaused||Op==ELDDevTestOp::BringResearchAI)&&!Seat){ShowFeedback(TEXT("先选择本局 AI。"));return false;}
+    if((Op==ELDDevTestOp::SetResearchAIPaused||Op==ELDDevTestOp::BringResearchAI)&&!Target.IsValid()){ShowFeedback(TEXT("先选择本局 AI。"));return false;}
     ELDGrowthReason Reason=ELDGrowthReason::None;
     ShowFeedback(FString::Printf(TEXT("%s 已发送"),LDDevTest::OpLabel(Op)));
-    if(!PC->SubmitDevTest(Op,Amount,Reason,NAME_None,0,0,FVector::ZeroVector,Recipe,Seat))
+    if(!PC->SubmitDevTest(Op,Amount,Reason,NAME_None,0,0,FVector::ZeroVector,Recipe,Target))
     {ShowFeedback(FString::Printf(TEXT("请求未发送（%s），等待当前回执后重试。"),LDGrowthWire::ReasonName(Reason)));return false;}
-    LastAction=[this,Op,Amount,Seat,Recipe](){ResearchCommand(Op,Amount,Seat,Recipe);};
+    LastAction=[this,Op,Amount,Target,Recipe](){ResearchCommand(Op,Amount,Target,Recipe);};
     return true;
 #else
     ShowFeedback(TEXT("发行版本不支持研究命令。"));return false;
 #endif
 }
-int32 ULDDevTestPanel::SelectedAI() const
+FGuid ULDDevTestPanel::SelectedAI() const
 {
-    const int32 I=AIPicker?AIPicker->GetSelectedIndex():INDEX_NONE;return AISeats.IsValidIndex(I)?AISeats[I]:0;
+    const int32 I=AIPicker?AIPicker->GetSelectedIndex():INDEX_NONE;return AIIds.IsValidIndex(I)?AIIds[I]:FGuid();
 }
 bool ULDDevTestPanel::ReadDraft()
 {
@@ -757,15 +772,16 @@ void ULDDevTestPanel::AddDraftCard()
             Card.Target.Active=Draft.Actives[Pick].DefinitionId;
         }
     }
-    Card.Target.Element=ELDDemoElement(FMath::Max(0,ElementPicker->GetSelectedIndex()));
+    if(Card.Target.Kind!=ELDCardTargetKind::None)
+    {Card.Target.Element=ELDDemoElement(FMath::Max(0,ElementPicker->GetSelectedIndex()));}
     Draft.Cards.Add(Card);CardPage=(Draft.Cards.Num()-1)/ResearchCardsPerPage;RefreshDraft();
 }
 void ULDDevTestPanel::ApplyDraft(bool AI)
 {
     if(!ReadDraft()){return;}FLDGrowthBuild Checked;FString Error;
     if(LDResearch::Compile(*Catalog,Draft,1,Checked,Error)!=ELDGrowthReason::None){ShowFeedback(TEXT("未发送：")+Error);return;}
-    const int32 Seat=AI?SelectedAI():0;if(AI&&!Seat){ShowFeedback(TEXT("先在 AI 页选择本局对手。"));return;}
-    ResearchCommand(ELDDevTestOp::ApplyResearchBuild,0,uint8(Seat),Draft);
+    const FGuid Target=AI?SelectedAI():FGuid();if(AI&&!Target.IsValid()){ShowFeedback(TEXT("先在 AI 页选择本局对手。"));return;}
+    ResearchCommand(ELDDevTestOp::ApplyResearchBuild,0,Target,Draft);
 }
 void ULDDevTestPanel::Teleport(const FVector& Position)
 {
@@ -824,7 +840,12 @@ void ULDDevTestPanel::HandleResult(const FLDDevTestResult& R)
         {
             LatestSample=R.Receipt.Research;
             if(Baseline.Match!=LatestSample.Match){Baseline=LatestSample;}
-            if(bCaptureDraft){Draft=LatestSample.Build;CardPage=0;RefreshDraft();}
+            if(bCaptureDraft)
+            {
+                FString Error;
+                if(LDDevPanel::CaptureDraft(LatestSample.Build,Draft,Error)){CardPage=0;RefreshDraft();}
+                else{ShowFeedback(Error);}
+            }
             if(bSampleBaseline){Baseline=LatestSample;SourcePage=0;}
             if(CaptureTrial&&LatestSample.AtMs>Baseline.AtMs)
             {

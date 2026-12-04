@@ -14,18 +14,17 @@
 #include "AI/LDOpponentController.h"
 #include "GameFramework/WorldSettings.h"
 
-FGuid ALDGameMode::DevResearchAI(uint8 Seat) const
+FGuid ALDGameMode::DevResearchAI(const FGuid& Target) const
 {
     const FLDLobbyView Lobby = ReadLobby();
-    if (Seat == 0 || !Lobby.Members.IsValidIndex(int32(Seat) - 1)) { return {}; }
-    const FGuid Id = Lobby.Members[int32(Seat) - 1].ContenderId;
-    ALDPlayerController* Controller = FindContenderController(Id);
-    return Cast<ALDOpponentController>(Controller) ? Id : FGuid();
+    if (!LDDevTest::IsResearchAI(Lobby, Target)) { return {}; }
+    ALDPlayerController* Controller = FindContenderController(Target);
+    return Cast<ALDOpponentController>(Controller) ? Target : FGuid();
 }
 
-bool ALDGameMode::DevControlResearchAI(uint8 Seat, bool bPaused, const FLDGameplayWritePermit& Permit, FString& Error)
+bool ALDGameMode::DevControlResearchAI(const FGuid& Target, bool bPaused, const FLDGameplayWritePermit& Permit, FString& Error)
 {
-    const FGuid Id = DevResearchAI(Seat);
+    const FGuid Id = DevResearchAI(Target);
     auto* AI = Cast<ALDOpponentController>(FindContenderController(Id));
     if (!AI || ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None)
     { Error = TEXT("该席位不是本局 AI；只能控制开局已注册的对手。"); return false; }

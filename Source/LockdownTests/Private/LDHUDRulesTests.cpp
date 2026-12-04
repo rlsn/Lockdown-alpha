@@ -2015,6 +2015,33 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
         Decrease->OnClicked.Broadcast();
         TestTrue(TEXT("The original local hit feel can be restored"),FMath::IsNearlyEqual(LDHitFeel::Value(0),BeforeFeel));
     }
+    TSharedPtr<const FLDDemoContentSnapshot> Snapshot;
+    if(!LDTestApprovedFixture::Read(*this,Snapshot)){return false;}
+    FName ApprovedTable;
+    if(!HudRegisterApprovedNames(*this,Snapshot->Get(),ApprovedTable)){return false;}
+    ON_SCOPE_EXIT{if(!ApprovedTable.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(ApprovedTable);}};
+    const FLDResearchBuild Original=LDResearch::Capture(LDProgression::StartBuild(Snapshot->Get()),FLDProgressionState());
+    FLDResearchBuild Draft=Original,TooMany=Original;
+    TooMany.Cards.SetNum(LDResearch::MaxCards+1);
+    FString DraftError;
+    TestTrue(TEXT("An oversized sampled library leaves the existing draft intact and reports why"),
+        !LDDevPanel::CaptureDraft(TooMany,Draft,DraftError)&&LDResearch::SameBuild(Draft,Original)&&!DraftError.IsEmpty());
+    TestTrue(TEXT("A valid sampled build replaces the draft"),
+        LDDevPanel::CaptureDraft(Original,Draft,DraftError)&&LDResearch::SameBuild(Draft,Original)&&DraftError.IsEmpty());
+    Panel->Present(nullptr,nullptr,&Snapshot->Get(),false);
+    auto* CardTarget=Cast<UComboBoxString>(Panel->GetWidgetFromName(TEXT("ResearchCardTarget")));
+    auto* CardElement=Cast<UComboBoxString>(Panel->GetWidgetFromName(TEXT("ResearchCardElement")));
+    auto* AddCard=Cast<ULDCommandButton>(Panel->GetWidgetFromName(TEXT("ResearchAddCard")));
+    auto* RemoveCard=Cast<ULDCommandButton>(Panel->GetWidgetFromName(TEXT("ResearchRemoveCard0")));
+    auto* CardPage=Cast<UTextBlock>(Panel->GetWidgetFromName(TEXT("ResearchCardPage")));
+    if(TestTrue(TEXT("The library editing controls exist"),CardTarget&&CardElement&&AddCard&&RemoveCard&&CardPage))
+    {
+        CardTarget->SetSelectedIndex(0);CardElement->SetSelectedIndex(1);
+        AddCard->OnClicked.Broadcast();
+        TestTrue(TEXT("Adding to the library with an element selected keeps an editable card"),CardPage->GetText().ToString().Contains(TEXT("1 张")));
+        RemoveCard->OnClicked.Broadcast();
+        TestTrue(TEXT("The library card can be removed without discarding the draft"),CardPage->GetText().ToString().Contains(TEXT("0 张")));
+    }
     TArray<UWidget*> WorkbenchWidgets;Panel->WidgetTree->GetAllWidgets(WorkbenchWidgets);
     TestFalse(TEXT("The workbench does not hide tools in a scrolling button list"),
         WorkbenchWidgets.ContainsByPredicate([](const UWidget* W){return W->IsA<UScrollBox>();}));
@@ -2030,7 +2057,7 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
         auto* Picker=Cast<UComboBoxString>(Panel->GetWidgetFromName(Name));
         if(!TestNotNull(TEXT("The production test picker exists"),Picker)){return false;}
         Picker->AddOption(TEXT("第一项"));Picker->AddOption(TEXT("第二项"));
-        Picker->SetSelectedIndex(0);
+        Picker->SetSelectedOption(TEXT("第一项"));
         Pickers.Add(Picker);
     }
     CollectGarbage(RF_NoFlags,true);
@@ -2041,7 +2068,7 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
         const TSharedRef<SWidget> Control=Picker->TakeWidget();
         Control->SlatePrepass(1.f);
         TestTrue(TEXT("The selected label has a measured width after GC"),Control->GetDesiredSize().X>0.f);
-        Picker->SetSelectedIndex(1);
+        Picker->SetSelectedOption(TEXT("第二项"));
         Control->SlatePrepass(1.f);
         TestEqual(TEXT("The reopened picker can change selection"),Picker->GetSelectedOption(),FString(TEXT("第二项")));
     }

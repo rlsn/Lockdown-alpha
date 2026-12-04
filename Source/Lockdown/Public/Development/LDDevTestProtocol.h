@@ -120,8 +120,8 @@ struct LOCKDOWN_API FLDDevTestCommand
     UPROPERTY() uint8 Stat = 0;
     // TeleportToCamera only: requested camera position; authority resolves native support and capsule clearance.
     UPROPERTY() FVector CameraPosition = FVector::ZeroVector;
-    // Research operations only: 0 = owner, 1..8 = the public roster seat of an AI (host only).
-    UPROPERTY() uint8 ResearchSeat = 0;
+    // Research operations only: an empty ID targets the owner; an AI's stable public contender ID requires the host.
+    UPROPERTY() FGuid ResearchTarget;
     UPROPERTY() FLDResearchBuild ResearchBuild;
 
     bool SameTerms(const FLDDevTestCommand& Other) const;
@@ -183,6 +183,7 @@ namespace LDDevTest
     LOCKDOWN_API bool IsPracticeOp(ELDDevTestOp Op);
     // RefreshCamps, OpenCapture and SkipPreparation change the match; only the Listen Host may send them.
     LOCKDOWN_API bool IsMatchWide(ELDDevTestOp Op);
+    LOCKDOWN_API bool IsResearchAI(const FLDLobbyView& Lobby, const FGuid& Target);
     // SetDailyPreset's Amount: 0 (the ordinary draw, Out empty) or two different daily modifier ids; false when malformed.
     LOCKDOWN_API bool DecodeDailyPreset(int64 Amount, TArray<ELDDailyModifier>* Out);
     LOCKDOWN_API const TCHAR* OpName(ELDDevTestOp Op);
