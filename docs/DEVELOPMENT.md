@@ -78,7 +78,7 @@ git lfs pull                     # 新工作区的 Content 只有 LFS 指针
 
 - 它比较工作区（含未提交与未跟踪文件）与 `origin/main` 的合并基点；局部选择是静态分析，CI 完整门禁兜底，局部通过不等于完整验收。
   超过本地上限的计划会标为交 CI，不自动跑全量。通过记录在忽略的 `Artifacts/Verification`；换了外部引擎或 SDK 后用 `-Force`。
-- 规则测试的门禁是 PR 的 CI；本地只在新增或改了规则测试时用全名 `-Filter`，不按领域前缀成组跑。新增原生测试登记到 `CheckRuleReport.py` 并在 PR 写明测试名。
+- 规则测试的门禁是 PR 的 CI；本地只在新增或改了规则测试时用全名 `-Filter`，不按领域前缀成组跑。新增原生测试不需要登记，在 PR 写明测试名。
 - Python 测试失败看输出末尾 `Log:`，修复后 `python -B .\Scripts\RunPythonTests.py --failed` 只重跑失败项。
 - 合并冲突涉及生成文件（`Content/Lockdown/Data`、生成资产、`*Contract.h`）时沿 Sync 入口重新生成，不手工拼接。
 - 场景、渲染运行、打包与帧率测量的选择与成本见[验证手册](systems/VERIFICATION.md)。新 worktree 不继承 `Binaries` / `Intermediate`，首次构建要几分钟；改广泛包含的头文件会重编大部分合并块，头文件改动尽量攒在一批。

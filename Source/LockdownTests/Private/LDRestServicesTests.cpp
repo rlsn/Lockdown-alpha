@@ -84,6 +84,7 @@ const TCHAR* RestTestKindName(ELDBuildCommandKind Kind)
     case ELDBuildCommandKind::SellCard: return TEXT("SellCard");
     case ELDBuildCommandKind::TradeCards: return TEXT("TradeCards");
     case ELDBuildCommandKind::SetNonAttack: return TEXT("SetNonAttack");
+    case ELDBuildCommandKind::Undo: return TEXT("Undo");
     default: return TEXT("Unknown");
     }
 }
@@ -146,14 +147,14 @@ bool RestTestRunGates(FAutomationTestBase& Test)
         bGood &= RestTestReason(Test, FString::Printf(TEXT("Retired command kind %u is refused as retired"), uint32(Retired)),
             LDProgression::CommandGate(Retired, Rest), EReason::CommandRetired);
     }
-    for (const uint8 Unknown : {uint8(4), uint8(19), uint8(20), uint8(38), uint8(39), uint8(44), uint8(255)})
+    for (const uint8 Unknown : {uint8(4), uint8(19), uint8(20), uint8(38), uint8(39), uint8(45), uint8(255)})
     {
         bGood &= RestTestReason(Test, FString::Printf(TEXT("Command kind %u is refused, not mapped to a neighbour"), uint32(Unknown)),
             LDProgression::CommandGate(static_cast<EKind>(Unknown), Rest), EReason::InvalidRequest);
     }
 
     const TPair<EKind, uint8> KindNumbers[] = {{EKind::Respec, 21}, {EKind::ShopBuy, 36}, {EKind::ShopRefresh, 37},
-        {EKind::SetDelivery, 40}, {EKind::SellCard, 41}, {EKind::TradeCards, 42}, {EKind::SetNonAttack, 43}};
+        {EKind::SetDelivery, 40}, {EKind::SellCard, 41}, {EKind::TradeCards, 42}, {EKind::SetNonAttack, 43}, {EKind::Undo, 44}};
     for (const TPair<EKind, uint8>& Row : KindNumbers)
     {
         bGood &= Test.TestEqual(FString::Printf(TEXT("%s travels as %u"), RestTestKindName(Row.Key), uint32(Row.Value)),
@@ -161,7 +162,8 @@ bool RestTestRunGates(FAutomationTestBase& Test)
     }
     const TPair<EReason, uint16> ReasonNumbers[] = {{EReason::BuildLocked, 70}, {EReason::NothingToRespec, 73},
         {EReason::NotRestWindow, 75}, {EReason::CommandRetired, 212},
-        {EReason::ShopSoldOut, 201}, {EReason::ShopStale, 202}, {EReason::BuildCardLimit, 203}, {EReason::NoShop, 204}};
+        {EReason::ShopSoldOut, 201}, {EReason::ShopStale, 202}, {EReason::BuildCardLimit, 203}, {EReason::NoShop, 204},
+        {EReason::NothingToUndo, 209}};
     for (const TPair<EReason, uint16>& Row : ReasonNumbers)
     {
         const FString Name = LDGrowthWire::ReasonName(Row.Key);
@@ -169,8 +171,9 @@ bool RestTestRunGates(FAutomationTestBase& Test)
             LDGrowthWire::Raw(Row.Key) == Row.Value && Name != TEXT("Unknown")
             && Name == LDGrowthWire::ReasonName(LDGrowthWire::Reason(Row.Value)));
     }
-    // 71 (the retired skill merchant's pool reason), 77 and the fixed actives' 48, 72, 74 and 182 carry no name.
-    for (const uint16 Unassigned : {uint16(48), uint16(71), uint16(72), uint16(74), uint16(77), uint16(182), uint16(209)})
+    // 71 (the retired skill merchant's pool reason), 77, the fixed actives' 48, 72, 74 and 182, and 208 (the retired medal
+    // limit) carry no name.
+    for (const uint16 Unassigned : {uint16(48), uint16(71), uint16(72), uint16(74), uint16(77), uint16(182), uint16(208)})
     {
         bGood &= Test.TestEqual(FString::Printf(TEXT("Unassigned growth reason %u has no name"), uint32(Unassigned)),
             FString(LDGrowthWire::ReasonName(LDGrowthWire::Reason(Unassigned))), FString(TEXT("Unknown")));
