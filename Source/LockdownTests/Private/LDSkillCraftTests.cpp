@@ -721,11 +721,11 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_blood_pact"), true, true, true, true}, {TEXT("build_recoil"), true, true, true, true},
         {TEXT("build_rot"), true, true, true, true}, {TEXT("build_gouge"), true, true, true, true},
         {TEXT("build_breach"), true, true, true, true}, {TEXT("build_tonnage"), true, true, true, true},
-        {TEXT("build_bulk"), true, true, false, true}, {TEXT("build_iron_head"), true, true, true, true},
+        {TEXT("build_bulk"), true, true, true, true}, {TEXT("build_iron_head"), true, true, true, true},
         {TEXT("build_run_hit"), true, true, true, true}, {TEXT("build_hot_hand"), true, true, true, true},
         {TEXT("build_quick_brain"), true, true, true, true}, {TEXT("build_rapid_fire"), true, true, true, true},
         {TEXT("build_swap"), false, true, true, false}, {TEXT("build_skewer"), true, true, true, true},
-        {TEXT("build_contagion"), false, true, true, false}, {TEXT("card_long_reach"), true, true, true, false},
+        {TEXT("build_contagion"), false, true, true, false}, {TEXT("card_long_reach"), true, true, true, true},
         {TEXT("build_bolt"), true, true, true, true},
         {TEXT("build_shake"), true, true, true, true},
         {TEXT("build_pump"), true, true, true, true},
@@ -1658,7 +1658,7 @@ bool FLDSkillCraftCommonSenseTest::RunTest(const FString& Parameters)
     for (const TCHAR* Id : {TEXT("build_soak"), TEXT("build_gravity"), TEXT("card_long_reach"), TEXT("card_crowd_hit"), TEXT("build_wall"),
         TEXT("build_mine"), TEXT("build_tape"), TEXT("build_gang"), TEXT("build_demolish"), TEXT("build_fan_shot"), TEXT("build_leap"),
         TEXT("build_ball_kick"), TEXT("build_skid"), TEXT("build_skewer"), TEXT("build_spark"), TEXT("build_bolt"), TEXT("build_boomerang"),
-        TEXT("build_let_fly"), TEXT("build_on_my_way"), TEXT("build_run_hit"), TEXT("build_gift"), TEXT("build_blood_pact")})
+        TEXT("build_let_fly"), TEXT("build_on_my_way"), TEXT("build_run_hit"), TEXT("build_gift"), TEXT("build_blood_pact"), TEXT("build_recoil")})
     {
         const FLDDemoCardDefinition* Card = nullptr;
         if (!TestTrue(FString(Id) + TEXT(" is an approved card"), Content->FindCardByName(FName(Id), Card, Error) && Card)) { return false; }
@@ -1686,9 +1686,9 @@ bool FLDSkillCraftCommonSenseTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("泼水 wets a locked target"), Fits(EMode::Unit, TEXT("build_soak")));
     bGood &= TestTrue(TEXT("引力 gathers where a flight strikes and on a locked target"),
         Fits(EMode::DirectionProjectile, TEXT("build_gravity")) && Fits(EMode::Unit, TEXT("build_gravity")));
-    bGood &= TestTrue(TEXT("站远点照样抽你 throws farther, but a self area has no reach"),
-        Fits(EMode::GroundPoint, TEXT("card_long_reach")) && !Fits(EMode::Self, TEXT("card_long_reach")));
-    bGood &= TestFalse(TEXT("一群人一起挨 has nothing to grow on a locked hit"), Fits(EMode::Unit, TEXT("card_crowd_hit")));
+    bGood &= TestTrue(TEXT("站远点照样抽你 throws farther, and on a self skill moves its caster farther"),
+        Fits(EMode::GroundPoint, TEXT("card_long_reach")) && Fits(EMode::Self, TEXT("card_long_reach")));
+    bGood &= TestTrue(TEXT("一群人一起挨 grows what a locked skill leaves under its target"), Fits(EMode::Unit, TEXT("card_crowd_hit")));
     bGood &= TestTrue(TEXT("血契 pays any skill in health"), Fits(EMode::Unit, TEXT("build_blood_pact")) && Fits(EMode::Self, TEXT("build_blood_pact")));
     // C: a locked skill leaves its creations at its target's feet; a demolition still needs creations it strikes.
     bGood &= TestTrue(TEXT("A wall, a mine, a tape and a stake stand at a locked target"), Fits(EMode::Unit, TEXT("build_wall"))
@@ -1716,6 +1716,37 @@ bool FLDSkillCraftCommonSenseTest::RunTest(const FString& Parameters)
     bGood &= TestEqual(TEXT("The refusal names the flight it misses"),
         LDSkillCraft::Missing(EMode::Self, Blanks[EMode::Self]->Values, Missing, *Cards[TEXT("build_let_fly")]),
         uint16(1u << uint8(ELDSkillClause::Flies)));
+    // A recoil travels: it only goes faster (it strikes nothing and has nowhere to come back to).
+    bGood &= TestTrue(TEXT("后撤 goes faster with 助跑"), Legal(EMode::Self, {TEXT("build_recoil"), TEXT("build_run_hit")}));
+    bGood &= TestFalse(TEXT("后撤 does not come back with 回旋镖"), Legal(EMode::Self, {TEXT("build_recoil"), TEXT("build_boomerang")}));
+    bGood &= TestFalse(TEXT("后撤 strikes nobody for 让子弹飞"), Legal(EMode::Self, {TEXT("build_recoil"), TEXT("build_let_fly")}));
+    // A term that needs what the skill does not carry yet waits for it: a locked skill's area for a creation under its target,
+    // a self skill's reach and speed for a move of its caster's own.
+    const auto MissingOn = [&](EMode Mode, std::initializer_list<const TCHAR*> Ids)
+    {
+        TArray<const FLDDemoCardDefinition*> Set;
+        for (const TCHAR* Id : Ids) { Set.Add(Cards[Id]); }
+        return LDSkillCraft::Missing(Mode, Blanks[Mode]->Values, Set, *Set.Last());
+    };
+    bGood &= TestEqual(TEXT("一群人一起挨 on a bare locked skill waits for an area"), MissingOn(EMode::Unit, {TEXT("card_crowd_hit")}),
+        uint16(1u << uint8(ELDSkillClause::Zone)));
+    bGood &= TestTrue(TEXT("一群人一起挨 grows a locked wall"), Legal(EMode::Unit, {TEXT("build_wall"), TEXT("card_crowd_hit")}));
+    bGood &= TestEqual(TEXT("站远点照样抽你 on a self skill without a move waits for one"), MissingOn(EMode::Self, {TEXT("card_long_reach")}),
+        uint16(1u << uint8(ELDSkillClause::SelfMove)));
+    bGood &= TestTrue(TEXT("站远点照样抽你 takes a self dash or a recoil farther"), Legal(EMode::Self, {TEXT("build_bolt"), TEXT("card_long_reach")})
+        && Legal(EMode::Self, {TEXT("build_recoil"), TEXT("card_long_reach")}));
+    {
+        FLDDemoAbilityValues Moves;
+        FLDDemoEffectDefinition& Dash = Moves.Effects.AddDefaulted_GetRef();
+        Dash.Opcode = uint16(ELDDemoEffectOp::Dash);
+        Dash.DistanceCm = {350, 1};
+        Dash.DurationMs = 200;
+        LDSkillCraft::StretchSelfMoves(Moves, 3000, 6000);
+        const FLDDemoEffectDefinition& Out = Moves.Effects[0];
+        bGood &= TestTrue(TEXT("+30% reach: the dash goes 30% farther at its speed, then +60% speed shortens its time"),
+            Out.DistanceCm.Denominator > 0 && FMath::IsNearlyEqual(double(Out.DistanceCm.Numerator) / Out.DistanceCm.Denominator, 455., 1e-6)
+            && Out.DurationMs == 260 * 10000 / 16000);
+    }
     // E: 串串电 forms wherever its cards fit.
     const TArray<FName> Skewer{FName(TEXT("build_skewer")), FName(TEXT("build_spark"))};
     const FLDDemoRecipeDefinition* Match = LDSkillCraft::MatchRecipe(Content->Get().Recipes, EMode::Unit, Skewer);

@@ -6308,6 +6308,34 @@ bool FLDCombatLibraryCommonSenseBuildsTest::RunTest(const FString& Parameters)
         const FLDCombatBag* Stake = FAccess::Bags(*B.F.Driver).FindByPredicate([](const FLDCombatBag& Bag) { return Bag.bStake; });
         bGood &= TestTrue(TEXT("The stake stands at its caster"), Stake && FVector::Dist2D(Stake->CentreCm, B.F.Foot(B.Owner)) < 1.);
     }
+    // 站远点照样抽你 on a self skill takes its caster's own dash and recoil 30% farther at their speed, then 60% faster; 助跑
+    // hurries a recoil as it hurries a dash.
+    {
+        const auto Move = [&](const TArray<const TCHAR*>& Ids, ELDDemoEffectOp Op, double& OutCm, int64& OutMs)
+        {
+            FBuild B;
+            if (!Setup(B, TEXT("craft_q_self"), Ids, 400)) { return false; }
+            const FLDDemoEffectDefinition* Effect = FindEffect(B.Terms.Values, Op);
+            if (!TestTrue(TEXT("The self skill moves its caster"), Effect && Effect->DistanceCm.Denominator > 0 && Effect->DurationMs > 0)) { return false; }
+            OutCm = double(Effect->DistanceCm.Numerator) / Effect->DistanceCm.Denominator;
+            OutMs = Effect->DurationMs;
+            return true;
+        };
+        double DashCm = 0, FarDashCm = 0, RecoilCm = 0, FarRecoilCm = 0, HurriedCm = 0;
+        int64 DashMs = 0, FarDashMs = 0, RecoilMs = 0, FarRecoilMs = 0, HurriedMs = 0;
+        if (!Move({TEXT("build_bolt")}, ELDDemoEffectOp::Dash, DashCm, DashMs)
+            || !Move({TEXT("build_bolt"), TEXT("card_long_reach")}, ELDDemoEffectOp::Dash, FarDashCm, FarDashMs)
+            || !Move({TEXT("build_recoil")}, ELDDemoEffectOp::DashBack, RecoilCm, RecoilMs)
+            || !Move({TEXT("build_recoil"), TEXT("card_long_reach")}, ELDDemoEffectOp::DashBack, FarRecoilCm, FarRecoilMs)
+            || !Move({TEXT("build_recoil"), TEXT("build_run_hit")}, ELDDemoEffectOp::DashBack, HurriedCm, HurriedMs))
+        { return false; }
+        bGood &= TestTrue(TEXT("站远点照样抽你: the self dash goes 30% farther and 60% faster"),
+            FMath::IsNearlyEqual(FarDashCm, DashCm * 1.3, .5) && FMath::Abs(double(FarDashMs) - double(DashMs) * 1.3 / 1.6) <= 1.);
+        bGood &= TestTrue(TEXT("站远点照样抽你: so does the recoil"),
+            FMath::IsNearlyEqual(FarRecoilCm, RecoilCm * 1.3, .5) && FMath::Abs(double(FarRecoilMs) - double(RecoilMs) * 1.3 / 1.6) <= 1.);
+        bGood &= TestTrue(TEXT("助跑: the recoil covers the same distance in less time"),
+            FMath::IsNearlyEqual(HurriedCm, RecoilCm, .01) && HurriedMs < RecoilMs);
+    }
     return bGood;
 }
 

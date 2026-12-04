@@ -753,6 +753,9 @@ ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions&
     OutReplaced = Current.Actives[Index].Id;
     Out.Actives[Index].Id = Delivery;
     ProgressionTransferOrReclaimAttachments(Content, Out, OutReplaced, Delivery, OutReclaimed);
+    // A moved card that misses a term the new delivery's skill lacks (a locked skill's area without a creation under its
+    // target) goes back first, so the cost pass below never returns a card in its place.
+    ProgressionReclaimDependents(Content, Out, Delivery, &OutReclaimed);
     // Like an install, a move never leaves a skill that cannot be released (ProgressionCraftedCastable): the newest moved
     // build cards go back to the library until it fits, then the newest other moved cards (a cost ratio).
     TArray<int32> Moved;

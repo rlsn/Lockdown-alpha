@@ -2126,6 +2126,21 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Ring.Hosts[HostIndex].Active);
         return Crafted?TOptional<ELDDemoTargetMode>(Crafted->Target.Mode):TOptional<ELDDemoTargetMode>();
     };
+    // What the host's blank and its build cards (with Adding, a card about to go on) carry for rule A (LDSkillCraft::HostShape).
+    const auto HostShapeOf=[&](int32 HostIndex,FName Adding)->uint8
+    {
+        if(!Content||!Ring.Hosts.IsValidIndex(HostIndex)||Ring.Hosts[HostIndex].Form!=ELDCardForm::Skill){return uint8(ELDSkillHost::Any);}
+        const FHost& Host=Ring.Hosts[HostIndex];
+        const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Host.Active);
+        uint8 Shape=Crafted?LDSkillCraft::HostShape(Crafted->Values.Effects):0;
+        TArray<FName> Held=View0.bValid?LDHUD::InstalledBuildCards(View0,Host.Active,Content):TArray<FName>();
+        if(!Adding.IsNone()){Held.Add(Adding);}
+        for(const FName Card:Held)
+        {
+            if(const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(Content,Card)){Shape|=LDSkillCraft::HostShape(Definition->Effects);}
+        }
+        return Shape;
+    };
     // A card: its sentence's parts as gain lines, the costs it adds on its suggested row, the row and the changed numbers.
     const auto CardInfo=[&](FName Definition,int32 TargetHost,const FString& Target)
     {
@@ -2147,7 +2162,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         }
         const TOptional<ELDDemoTargetMode> HostMode=HostModeOf(TargetHost);
         const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Definition,Latest.Stats,Copies,NonAttackOf(TargetHost),
-            HostMode.IsSet()?&HostMode.GetValue():nullptr);
+            HostMode.IsSet()?&HostMode.GetValue():nullptr,HostShapeOf(TargetHost,Definition));
         Out.Formula=Formula.Lines;
         Out.Inert=Formula.Inert;
         if(Copies>1){Out.Stack=FString::Printf(TEXT("装上后叠加 ×%d"),Copies)+(Formula.Lines.IsEmpty()?FString():FString(TEXT("：上面的数值已按份数相加")));}
@@ -2247,7 +2262,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             if(LiveOf(Card,Badge,Line)){Out.Extra=Line;}
             const TOptional<ELDDemoTargetMode> HostMode=HostModeOf(Hit.Host);
             const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Card.Definition,Latest.Stats,Card.Copies,NonAttackOf(Hit.Host),
-                HostMode.IsSet()?&HostMode.GetValue():nullptr);
+                HostMode.IsSet()?&HostMode.GetValue():nullptr,HostShapeOf(Hit.Host,NAME_None));
             Out.Formula=Formula.Lines;Out.Stack=Formula.Stack;Out.Inert=Formula.Inert;
             Out.Hint=TEXT("点击：退回背包 · 拖到别的技能换位");
         }

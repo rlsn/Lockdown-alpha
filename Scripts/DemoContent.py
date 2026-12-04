@@ -909,21 +909,22 @@ def _validate_cards(data):
 
 
 # The crafted deliveries a build card fits (LDSkillCraft::Fits): every payload it carries must reach the delivery, and one of
-# its effects must act on it (rule A: a modifier term the delivery has no use for stays inert, EffectActs). Payload limits: a
-# chain, a swap or a tether needs a unit or a flight; a flight's shape and carry a flight; a fan a flight or a ground point; a
-# tape a ground point, a unit or a flight; a leap a ground point or a unit; a demolition anything but a unit; every other payload
-# (zones, bags, traps, centre pulls, stakes, bursts, pierces) rides any delivery. A reshape acts where one of its terms does
-# (LDSkillCraft::ReshapeActs): the area on every delivery but a unit hit, the cast range and the far bonus on every delivery but a
-# self area, the control time anywhere; a delivery_amp on the deliveries it names where a term acts (area not on a unit, range
-# not on a self area, speed on a flight, duration anywhere); a stat_scale area not on a unit; a craft_cost acts nowhere.
+# its effects must act on what such a skill could carry (rule A: a modifier term the delivery has no use for stays inert,
+# EffectActs; one that needs what the skill does not carry yet waits for it, Missing). Payload limits: a chain, a swap or a
+# tether needs a unit or a flight; a flight's shape and carry a flight; a fan a flight or a ground point; a tape a ground point,
+# a unit or a flight; a leap a ground point or a unit; a demolition anything but a unit; every other payload (zones, bags,
+# traps, centre pulls, stakes, bursts, pierces) rides any delivery. A reshape acts where one of its terms does
+# (LDSkillCraft::ReshapeActs): the area anywhere (a locked skill's creations under its target), the cast range anywhere (a self
+# skill's own dash or recoil), the far bonus on every delivery but a self area, the control time anywhere; a delivery_amp on the
+# deliveries it names where a term acts (area and range anywhere, speed on a flight or a self skill's own move, duration
+# anywhere); a stat_scale area anywhere; a craft_cost acts nowhere.
 CRAFT_MODES = ("GroundPoint", "DirectionProjectile", "Unit", "Self")
-_NOT_UNIT = frozenset(CRAFT_MODES) - {"Unit"}
 _NOT_SELF = frozenset(CRAFT_MODES) - {"Self"}
 _PAYLOAD_MODES = {
     "chain_bounce": {"Unit", "DirectionProjectile"}, "swap": {"Unit", "DirectionProjectile"},
     "tether": {"Unit", "DirectionProjectile"}, "flight": {"DirectionProjectile"}, "projectile_carry": {"DirectionProjectile"},
     "projectile_fan": {"DirectionProjectile", "GroundPoint"}, "tape": {"GroundPoint", "DirectionProjectile", "Unit"},
-    "leap": {"GroundPoint", "Unit"}, "demolish": _NOT_UNIT,
+    "leap": {"GroundPoint", "Unit"}, "demolish": frozenset(CRAFT_MODES) - {"Unit"},
 }
 
 
@@ -936,26 +937,18 @@ def build_card_deliveries(card):
         if op == "craft_cost":
             continue
         if op == "reshape":
-            if "area" in effect:
-                acts |= _NOT_UNIT
-            if "range" in effect or "far" in effect:
-                acts |= _NOT_SELF
-            if "control" in effect:
+            if "area" in effect or "range" in effect or "control" in effect:
                 acts |= set(CRAFT_MODES)
+            if "far" in effect:
+                acts |= _NOT_SELF
         elif op == "delivery_amp":
             named = set(CRAFT_MODES) if effect["delivery"] == "any" else {effect["delivery"]}
             terms = set()
-            if "area_ratio" in effect:
-                terms |= _NOT_UNIT
-            if "range_ratio" in effect:
-                terms |= _NOT_SELF
-            if "speed_ratio" in effect:
-                terms |= {"DirectionProjectile"}
-            if "duration_ratio" in effect:
+            if "area_ratio" in effect or "range_ratio" in effect or "duration_ratio" in effect:
                 terms |= set(CRAFT_MODES)
+            if "speed_ratio" in effect:
+                terms |= {"DirectionProjectile", "Self"}
             acts |= named & terms
-        elif op == "stat_scale" and effect.get("term") == "area":
-            acts |= _NOT_UNIT
         else:
             acts |= set(CRAFT_MODES)
     return modes & acts

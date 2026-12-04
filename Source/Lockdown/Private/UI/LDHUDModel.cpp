@@ -3161,33 +3161,34 @@ FString LDHUD::CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card
     return FString::Join(Parts,TEXT(" · "));
 }
 LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,
-    const FLDDemoTargetDefinition* NonAttack,const ELDDemoTargetMode* HostMode)
+    const FLDDemoTargetDefinition* NonAttack,const ELDDemoTargetMode* HostMode,uint8 HostShape)
 {
     FCardFormula Out;
     const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
     if(!Definition){return Out;}
-    // Rule A: the build card's terms its host's delivery has no use for, in the card's own words.
+    // Rule A: the build card's terms its host has no use for, in the card's own words.
     if(HostMode&&Definition->Form==ELDCardForm::Build)
     {
         const ELDDemoTargetMode Mode=*HostMode;
-        const bool bUnit=Mode==ELDDemoTargetMode::Unit,bSelf=Mode==ELDDemoTargetMode::Self,bFlight=Mode==ELDDemoTargetMode::DirectionProjectile;
+        const bool bSelf=Mode==ELDDemoTargetMode::Self;
+        const bool bArea=LDSkillCraft::AreaActs(Mode,HostShape),bReach=LDSkillCraft::ReachActs(Mode,HostShape);
         TArray<FString> Inert;
         for(const FLDDemoEffectDefinition& Effect:Definition->Effects)
         {
             switch(Effect.GetOp())
             {
             case ELDDemoEffectOp::Reshape:
-                if(Effect.MultiplierBp>10000&&bUnit){Inert.AddUnique(TEXT("范围更大"));}
-                if((Effect.RatioBp>0||Effect.SecondaryRatioBp>0)&&bSelf){Inert.AddUnique(TEXT("更远"));}
+                if(Effect.MultiplierBp>10000&&!bArea){Inert.AddUnique(TEXT("范围更大"));}
+                if((Effect.RatioBp>0&&!bReach)||(Effect.SecondaryRatioBp>0&&bSelf)){Inert.AddUnique(TEXT("更远"));}
                 break;
             case ELDDemoEffectOp::DeliveryAmp:
                 if((Effect.DeliveryMask&(1u<<uint8(Mode)))==0){Inert.AddUnique(TEXT("这种投送的加成"));break;}
-                if(Effect.RatioBp>0&&bUnit){Inert.AddUnique(TEXT("范围更大"));}
-                if(Effect.SecondaryRatioBp>0&&bSelf){Inert.AddUnique(TEXT("更远"));}
-                if(Effect.MultiplierBp>0&&!bFlight){Inert.AddUnique(TEXT("更快"));}
+                if(Effect.RatioBp>0&&!bArea){Inert.AddUnique(TEXT("范围更大"));}
+                if(Effect.SecondaryRatioBp>0&&!bReach){Inert.AddUnique(TEXT("更远"));}
+                if(Effect.MultiplierBp>0&&!LDSkillCraft::SpeedActs(Mode,HostShape)){Inert.AddUnique(TEXT("更快"));}
                 break;
             case ELDDemoEffectOp::StatScale:
-                if(!LDSkillCraft::EffectActs(Mode,Effect)){Inert.AddUnique(TEXT("范围变大"));}
+                if(!LDSkillCraft::EffectActs(Mode,Effect,HostShape)){Inert.AddUnique(TEXT("范围变大"));}
                 break;
             default: break;
             }
@@ -3502,6 +3503,8 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
         return Out;
     }
     const TArray<FName> Installed=InstalledBuildCards(Progression,Current,Content);
+    const FLDActiveSlotView* HeldSlot=Progression.Actives.FindByPredicate([Slot](const FLDActiveSlotView& Row){return Row.Slot==Slot;});
+    const bool bNonAttack=HeldSlot&&HeldSlot->bNonAttack;
     for(const ELDDemoTargetMode Mode:{ELDDemoTargetMode::GroundPoint,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::Unit,ELDDemoTargetMode::Self})
     {
         const FName Row=LDProgression::CraftedRow(*Content,Slot,Mode);
@@ -3517,6 +3520,17 @@ LDHUD::FDeliveryPicker LDHUD::DeliveryPicker(const FLDProgressionView& Progressi
             const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
             if(Definition&&LDSkillCraft::Fits(Mode,*Definition)){Option.Keep.Add(Card);CostP2+=LDSkillCraft::MomentumCostP2(*Definition);}
             else{Option.Back.Add(Card);}
+        }
+        // A kept card that misses a term there goes back next, the offender first (the server's ProgressionReclaimDependents).
+        for(;;)
+        {
+            TArray<const FLDDemoCardDefinition*> Kept;
+            for(const FName Card:Option.Keep){Kept.Add(CardDefinitionOf(Content,Card));}
+            int32 Offending=INDEX_NONE;
+            if(LDSkillCraft::Legal(Mode,Ability->Values,Kept,Offending,bNonAttack)||!Option.Keep.IsValidIndex(Offending)){break;}
+            if(Kept[Offending]){CostP2-=LDSkillCraft::MomentumCostP2(*Kept[Offending]);}
+            Option.Back.Add(Option.Keep[Offending]);
+            Option.Keep.RemoveAt(Offending);
         }
         // Past the momentum bar the last movers go back first.
         while(!Option.Keep.IsEmpty()&&CostP2>Content->Parameters.Momentum.MaxP2)

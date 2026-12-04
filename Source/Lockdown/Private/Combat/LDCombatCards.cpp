@@ -378,12 +378,20 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
                 break;
             }
             // Flat cm (cm/s) of the stat: the flight's speed before its shape factors, and the push distance of a knocked body; what
-            // else the release sends travelling (its caster's dash or leap, its kicked bags) goes as much faster (rule B).
+            // else the release sends travelling (its caster's dash, leap or recoil, its kicked bags) goes as much faster (rule B).
             case ELDSkillScaleTerm::FlightSpeed:
             {
                 FLDDemoRational& Speed=Terms.Target.ProjectileSpeedCmPerSec;
                 if (AmountP2>0 && Speed.Denominator>0) { Speed=Reduce(Speed.Numerator*100+AmountP2*Speed.Denominator,Speed.Denominator*100); }
                 if (AmountP2>0) { Terms.TravelSpeedBonusCmPerSec+=double(AmountP2)/100.; }
+                for (FLDDemoEffectDefinition& Effect : Values.Effects)
+                {
+                    if (Effect.GetOp()!=ELDDemoEffectOp::DashBack || AmountP2<=0 || Effect.DurationMs<=0
+                        || Effect.DistanceCm.Numerator<=0 || Effect.DistanceCm.Denominator<=0) { continue; }
+                    const double Distance=double(Effect.DistanceCm.Numerator)/double(Effect.DistanceCm.Denominator);
+                    const double Faster=Distance*1000./double(Effect.DurationMs)+double(AmountP2)/100.;
+                    Effect.DurationMs=FMath::Max<int64>(1,FMath::RoundToInt64(Distance*1000./Faster));
+                }
                 break;
             }
             case ELDSkillScaleTerm::KnockbackDistance:
@@ -443,6 +451,8 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
     {
         Terms.Target.RangeCm=ScaleRational(Terms.Target.RangeCm,10000+RangeBp);
     }
+    // A self release reaches with its caster's own moves (its dash, its recoil).
+    else if (RangeBp>0 && Terms.Target.Mode==ELDDemoTargetMode::Self) { LDSkillCraft::StretchSelfMoves(Values,RangeBp,0); }
     if (ControlBp>0)
     {
         for (FLDDemoEffectDefinition& Effect : Values.Effects)

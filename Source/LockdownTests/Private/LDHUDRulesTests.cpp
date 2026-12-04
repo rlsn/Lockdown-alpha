@@ -3,6 +3,7 @@
 #include "Combat/LDChainRules.h"
 #include "Combat/LDDamageRecap.h"
 #include "Combat/LDCombatElements.h"
+#include "Combat/LDSkillCraft.h"
 #include "UI/LDBlueprintPanel.h"
 #include "Development/LDDemoCardText.h"
 #include "UI/LDTerms.h"
@@ -1130,13 +1131,21 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const FString Text=Line(LDHUD::CardFormula(&Content,FName(*BurnCard->Id),L1,2),TEXT("灼烧每层每秒 "));
         TestTrue(TEXT("Two burn copies lay twice the layers: ")+Text,Text.Contains(FString::Printf(TEXT("· %d 层"),2*Burn.Count)));
     }
-    // Rule A: a build card's term its host has no use for is named as inert there (泼水's larger area on a locked skill).
-    const ELDDemoTargetMode Locked=ELDDemoTargetMode::Unit,Thrown=ELDDemoTargetMode::GroundPoint;
-    TestEqual(TEXT("泼水 on a locked skill: its larger area is inert"),LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Locked).Inert,
-        FString(TEXT("范围更大")));
-    TestTrue(TEXT("泼水 on a thrown skill: every part acts"),LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Thrown).Inert.IsEmpty());
+    // Rule A: a build card's term its host has no use for is named as inert there (泼水's larger area on a locked skill that leaves
+    // nothing under its target; 站远点照样抽你's reach and speed on a self skill whose caster does not move).
+    const ELDDemoTargetMode Locked=ELDDemoTargetMode::Unit,Thrown=ELDDemoTargetMode::GroundPoint,Self=ELDDemoTargetMode::Self;
+    const uint8 Bare=0,Area=uint8(ELDSkillHost::Area),Moves=uint8(ELDSkillHost::SelfMove);
+    TestEqual(TEXT("泼水 on a bare locked skill: its larger area is inert"),
+        LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Locked,Bare).Inert,FString(TEXT("范围更大")));
+    TestTrue(TEXT("泼水 on a locked skill that leaves a wall: every part acts"),
+        LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Locked,Area).Inert.IsEmpty());
+    TestTrue(TEXT("泼水 on a thrown skill: every part acts"),LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Thrown,Bare).Inert.IsEmpty());
     TestEqual(TEXT("站远点照样抽你 on a thrown skill: only its speed is inert"),
-        LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Thrown).Inert,FString(TEXT("更快")));
+        LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Thrown,Bare).Inert,FString(TEXT("更快")));
+    TestEqual(TEXT("站远点照样抽你 on a self skill without a move: both are inert"),
+        LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Self,Bare).Inert,FString(TEXT("更远、更快")));
+    TestTrue(TEXT("站远点照样抽你 on a self skill that dashes: every part acts"),
+        LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Self,Moves).Inert.IsEmpty());
     return true;
 }
 
