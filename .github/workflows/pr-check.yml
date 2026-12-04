@@ -5,7 +5,7 @@
 #   read changed (SourceData, generated data, fixture exporter, importer source, runner or build configuration).
 #   Documentation-only PRs run CheckDocs.py in scope and skip both test jobs.
 # - python (GitHub-hosted Windows): the Scripts Python tests, for every non-documentation PR. Needs no Unreal and no LFS content. They
-#   also check that the native registrations equal CheckRuleReport.REQUIRED_TESTS, which a narrowed native run relies on.
+#   also check that CheckRuleReport.REQUIRED_TESTS is every native registration, each registered once.
 # - native (the maintainer's self-hosted runner, only when scope says native and the branch is in this repository):
 #   incremental BuildEditor.ps1 and RunTests.ps1 (AGENTS: every PR passes BuildEditor.ps1 plus rule tests). It runs
 #   only while that runner is switched on (Scripts/CIRunner.ps1); a queued job waits up to 24 hours. The runner's

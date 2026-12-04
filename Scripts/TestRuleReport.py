@@ -1,10 +1,11 @@
 import copy
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
 from CheckRuleReport import (IMPORT_TESTS, MAX_FILTER_CHARS, REQUIRED_TESTS, automation_filter, check_registrations,
-                             check_report, fixture_profile, select_tests)
+                             check_report, fixture_profile, registered_tests, select_tests)
 
 
 class RuleReportTests(unittest.TestCase):
@@ -100,19 +101,21 @@ class RuleReportTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check_report(report)
 
-    def test_required_set_matches_current_native_registrations(self):
-        root = Path(__file__).resolve().parents[1]
-        registrations = []
-        for source in (root / "Source").rglob("*.cpp"):
-            registrations.extend(
-                re.findall(
-                    r'IMPLEMENT_\w+_AUTOMATION_TEST\s*\(\s*\w+\s*,\s*'
-                    r'"(Lockdown\.Rules\.[^"]+)"',
-                    source.read_text(encoding="utf-8-sig"),
-                )
-            )
-        self.assertEqual(len(registrations), len(set(registrations)))
-        self.assertSetEqual(set(registrations), set(REQUIRED_TESTS))
+    def test_required_set_is_what_the_source_registers(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root, "Source", "Mod", "Private")
+            source.mkdir(parents=True)
+            (source / "A.cpp").write_text(
+                'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FA, "Lockdown.Rules.New.One", Flags)\n'
+                'IMPLEMENT_COMPLEX_AUTOMATION_TEST(FB, "Lockdown.Rules.New.Two", Flags)\n'
+                'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FC, "Lockdown.Probe.NotARule", Flags)\n', encoding="utf-8")
+            self.assertEqual(registered_tests(root), ["Lockdown.Rules.New.One", "Lockdown.Rules.New.Two"])
+            check_registrations(root)
+            (source / "B.cpp").write_text(
+                'IMPLEMENT_SIMPLE_AUTOMATION_TEST(FD, "Lockdown.Rules.New.One", Flags)\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Lockdown.Rules.New.One"):
+                check_registrations(root)
+        self.assertEqual(REQUIRED_TESTS, frozenset(registered_tests()))
         check_registrations()
 
 
