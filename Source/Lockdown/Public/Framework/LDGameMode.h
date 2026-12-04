@@ -296,6 +296,8 @@ public:
     TOptional<FGuid> DevDecidedWinner;
     bool DevSetPeaceful(const FGuid& Contender, bool bEnabled, const FLDGameplayWritePermit& Permit, FString& Error);
     bool DevSkipPreparation(const FLDGameplayWritePermit& Permit, FString& Error);
+    // A dead field life waiting for its respawn timer respawns at the next boundary.
+    bool DevRevive(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Error);
     bool DevTeleport(const FGuid& Contender, const FVector& CameraPosition, const FLDGameplayWritePermit& Permit, FString& Error);
 #endif
     // A body moved outside its native motion (a teleport such as a swap): its life's motion stream continues from the new

@@ -97,6 +97,24 @@ bool ALDGameMode::DevDecideMatch(const FGuid& Contender, const FLDGameplayWriteP
     return true;
 }
 
+bool ALDGameMode::DevRevive(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    FLDLifeRecord* Life = Lives.Find(Contender);
+    if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None || !FindContender(Contender) || !Life)
+    { Error = TEXT("复活需要当前参赛者与有效对局"); return false; }
+    if (Life->Phase != ELDLifePhase::Dead || Life->RespawnAtMs <= 0 || !IsFieldRunning()
+        || RestLives.Contains(Contender) || PendingPhasePlacement.Contains(Contender))
+    { Error = TEXT("只有野外阵亡、正在等待复活的角色可以立即复活"); return false; }
+    if (Life->RespawnAtMs > AuthorityNowMs)
+    {
+        Life->RespawnAtMs = AuthorityNowMs;
+        ++Life->Revision;
+        bPublicMatchDirty = true;
+    }
+    Error = TEXT("下一刻复活");
+    return true;
+}
+
 bool ALDGameMode::DevSkipPreparation(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None)

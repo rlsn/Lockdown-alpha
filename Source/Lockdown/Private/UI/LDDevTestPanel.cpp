@@ -6,10 +6,10 @@
 #include "Framework/LDGameState.h"
 #include "Development/LDProgressionRules.h"
 #include "UI/LDHUD.h"
-#include "UI/LDChoicesPanel.h"
 #include "Engine/World.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDTerms.h"
+#include "Combat/LDCombatElements.h"
 #include "Combat/LDCombatTypes.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDGrowthProtocol.h"
@@ -28,6 +28,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Algo/Count.h"
 #include "Styling/CoreStyle.h"
 #include "Brushes/SlateColorBrush.h"
 #include "UI/LDBroadcastStyle.h"
@@ -122,6 +123,124 @@ bool LDDevPanel::Matches(const FString& InQuery,const FString& Text)
     for(const FString& Term:Terms)
     {
         if(!Text.Contains(Term,ESearchCase::IgnoreCase)){return false;}
+    }
+    return true;
+}
+
+bool LDDevPanel::LevelXPNeeded(TConstArrayView<int64> Thresholds,int64 CumulativeXP,int32 Level,int64& OutXP)
+{
+    OutXP=0;
+    if(Level<1||Level>Thresholds.Num()){return false;}
+    OutXP=Thresholds[Level-1]-CumulativeXP;
+    return OutXP>0;
+}
+
+LDDevPanel::FSavedBuild LDDevPanel::CaptureBuild(const FLDProgressionView& View,int64 EarnedPoints)
+{
+    FSavedBuild Build;
+    Build.XP=View.CumulativeXP;
+    int64 Allocated=0;
+    for(const FLDStatPointsView& Stat:View.StatPoints){Allocated+=FMath::Max(0,Stat.Points);}
+    Build.ExtraPoints=View.UnspentPoints+Allocated-EarnedPoints;
+    auto SlotOf=[&View](FName Active)
+    {
+        const FLDActiveSlotView* On=View.Actives.FindByPredicate([Active](const FLDActiveSlotView& A){return A.DefinitionId==Active;});
+        return On&&On->Slot<=2?int32(On->Slot):INDEX_NONE;
+    };
+    for(const FLDActiveSlotView& Active:View.Actives)
+    {
+        if(Active.DefinitionId.IsNone()||Active.Slot>2){continue;}
+        FSavedBuild::FSkill Skill;Skill.Slot=Active.Slot;Skill.Id=Active.DefinitionId;Skill.bNonAttack=Active.bNonAttack;
+        Build.Skills.Add(Skill);
+    }
+    for(const FLDCardInstanceView& Card:View.Cards)
+    {
+        int32 Place=INDEX_NONE;
+        switch(Card.Target.Kind)
+        {
+        case ELDCardTargetKind::Skill: Place=SlotOf(Card.Target.Active); break;
+        case ELDCardTargetKind::Dash: Place=3; break;
+        case ELDCardTargetKind::Body: Place=4; break;
+        default: break;
+        }
+        if(Place==INDEX_NONE){Build.Library.Add(Card.DefinitionId);continue;}
+        FSavedBuild::FCard Installed;Installed.Id=Card.DefinitionId;Installed.Place=uint8(Place);Installed.Element=uint8(Card.Target.Element);
+        // A dash or body card that picks a skill keeps its pick.
+        if(Place>=3&&!Card.Target.Active.IsNone()){Installed.Pick=uint8(SlotOf(Card.Target.Active)+1);}
+        Build.Installed.Add(Installed);
+    }
+    for(const FLDStatPointsView& Stat:View.StatPoints)
+    {
+        if(Stat.Points>0){Build.Stats.Emplace(Stat.StatId,Stat.Points);}
+    }
+    return Build;
+}
+
+FString LDDevPanel::EncodeBuild(const FSavedBuild& Build)
+{
+    TArray<FString> Skills,Installed,Library,Stats;
+    for(const auto& Skill:Build.Skills){Skills.Add(FString::Printf(TEXT("%d:%s:%d"),int32(Skill.Slot),*Skill.Id.ToString(),Skill.bNonAttack?1:0));}
+    for(const auto& Card:Build.Installed){Installed.Add(FString::Printf(TEXT("%s:%d:%d:%d"),*Card.Id.ToString(),int32(Card.Place),int32(Card.Element),int32(Card.Pick)));}
+    for(const FName& Card:Build.Library){Library.Add(Card.ToString());}
+    for(const auto& Stat:Build.Stats){Stats.Add(FString::Printf(TEXT("%s:%d"),*Stat.Key.ToString(),Stat.Value));}
+    return FString::Printf(TEXT("xp=%lld;a=%lld;s=%s;c=%s;l=%s;p=%s"),Build.XP,Build.ExtraPoints,*FString::Join(Skills,TEXT(",")),
+        *FString::Join(Installed,TEXT(",")),*FString::Join(Library,TEXT(",")),*FString::Join(Stats,TEXT(",")));
+}
+
+bool LDDevPanel::DecodeBuild(const FString& Text,FSavedBuild& Out)
+{
+    Out=FSavedBuild();
+    auto Id=[](const FString& Part,FName& Name)
+    {
+        if(Part.IsEmpty()||Part.Contains(TEXT(" "))){return false;}
+        Name=FName(*Part);
+        return true;
+    };
+    auto Int=[](const FString& Part,int64 Min,int64 Max,int64& Value)
+    {
+        return !Part.IsEmpty()&&Part.IsNumeric()&&LexTryParseString(Value,*Part)&&Value>=Min&&Value<=Max;
+    };
+    TArray<FString> Fields;
+    Text.ParseIntoArray(Fields,TEXT(";"),false);
+    static const TCHAR* const Keys[]={TEXT("xp="),TEXT("a="),TEXT("s="),TEXT("c="),TEXT("l="),TEXT("p=")};
+    if(Fields.Num()!=UE_ARRAY_COUNT(Keys)){return false;}
+    for(int32 Index=0;Index<UE_ARRAY_COUNT(Keys);++Index)
+    {
+        if(!Fields[Index].StartsWith(Keys[Index],ESearchCase::CaseSensitive)){return false;}
+        Fields[Index].RightChopInline(FCString::Strlen(Keys[Index]));
+    }
+    if(!Int(Fields[0],0,MAX_int64,Out.XP)||!Int(Fields[1],MIN_int64+1,MAX_int64,Out.ExtraPoints)){return false;}
+    TArray<FString> Items,Parts;
+    Fields[2].ParseIntoArray(Items,TEXT(","));
+    for(const FString& Item:Items)
+    {
+        int64 Slot=0,Mode=0;FSavedBuild::FSkill Skill;
+        if(Item.ParseIntoArray(Parts,TEXT(":"),false)!=3||!Int(Parts[0],0,2,Slot)||!Id(Parts[1],Skill.Id)||!Int(Parts[2],0,1,Mode)){return false;}
+        Skill.Slot=uint8(Slot);Skill.bNonAttack=Mode==1;
+        Out.Skills.Add(Skill);
+    }
+    Fields[3].ParseIntoArray(Items,TEXT(","));
+    for(const FString& Item:Items)
+    {
+        int64 Place=0,Element=0,Pick=0;FSavedBuild::FCard Card;
+        if(Item.ParseIntoArray(Parts,TEXT(":"),false)!=4||!Id(Parts[0],Card.Id)||!Int(Parts[1],0,4,Place)
+            ||!Int(Parts[2],0,int64(ELDDemoElement::Rot),Element)||!Int(Parts[3],0,3,Pick)){return false;}
+        Card.Place=uint8(Place);Card.Element=uint8(Element);Card.Pick=uint8(Pick);
+        Out.Installed.Add(Card);
+    }
+    Fields[4].ParseIntoArray(Items,TEXT(","));
+    for(const FString& Item:Items)
+    {
+        FName Name;
+        if(!Id(Item,Name)){return false;}
+        Out.Library.Add(Name);
+    }
+    Fields[5].ParseIntoArray(Items,TEXT(","));
+    for(const FString& Item:Items)
+    {
+        int64 Points=0;FName Name;
+        if(Item.ParseIntoArray(Parts,TEXT(":"),false)!=2||!Id(Parts[0],Name)||!Int(Parts[1],1,MAX_int32,Points)){return false;}
+        Out.Stats.Emplace(Name,int32(Points));
     }
     return true;
 }
@@ -280,13 +399,21 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         // A named action: runs through RunAction (repeat, favourites); the widget name is its stable id.
         auto Action=[&](UHorizontalBox* Line,FName Id,const FString& Caption,TFunction<void()> Callback)
         {
-            FAction Entry;Entry.Label=Caption;Entry.Run=MoveTemp(Callback);Entry.Scope=CurScope;Entry.bHostOnly=bCurHost;
+            FAction Entry;Entry.Label=Caption;Entry.Run=MoveTemp(Callback);Entry.Scope=CurScope;Entry.bHostOnly=bCurHost;Entry.Available=Rows.Last().Available;
             Actions.Add(Id,MoveTemp(Entry));
             return AddButton(Line,Caption,[this,Id](){RunAction(Id);},Id);
         };
         auto Spacer=[&](UHorizontalBox* Line)
         {
             Line->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USizeBox>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        };
+        // The last added row shows only while When holds (re-read on every present).
+        auto Gate=[&](TFunction<bool()> When){Rows.Last().Available=MoveTemp(When);};
+        auto IsAlive=[this](){return ShownView.bValid&&ShownView.LifePhase==ELDLifePhase::Alive;};
+        auto Stage=[this]()->const FLDTimelineView*
+        {
+            const auto* State=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
+            return State?&State->PublicMatch.Timeline:nullptr;
         };
 
         // ---- 自己
@@ -314,6 +441,38 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
             Action(Line,TEXT("DevTestRefill"),LDDevTest::OpLabel(ELDDevTestOp::RefillResources),[this](){Send(ELDDevTestOp::RefillResources);});
             Action(Line,TEXT("DevTestCooldowns"),TEXT("重置冷却"),[this](){Send(ELDDevTestOp::ResetCooldowns);});
             Action(Line,TEXT("DevTestReset"),TEXT("重置到开局"),[this](){Send(ELDDevTestOp::ResetToMatchStart);});
+        }
+        Heading(ETab::Self,LDDevPanel::EScope::Developer,false,TEXT("生死与状态"));
+        {
+            UHorizontalBox* Line=Row(TEXT("立即阵亡 自杀 死亡 kill die"));Gate(IsAlive);
+            Action(Line,TEXT("DevTestKillSelf"),LDDevTest::OpLabel(ELDDevTestOp::KillSelf),[this](){Send(ELDDevTestOp::KillSelf);});
+        }
+        {
+            UHorizontalBox* Line=Row(TEXT("立即复活 复活 revive respawn"));
+            // A field death waiting for its timer; a stage change retires bodies as Dead without one.
+            Gate([this,Stage]()
+            {
+                const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+                const FLDTimelineView* T=Stage();
+                return PC&&PC->OwnerState.LifePhase==ELDLifePhase::Dead&&PC->OwnerState.RespawnAtMs>0
+                    &&T&&(T->Stage==ELDMatchStage::Field||T->Stage==ELDMatchStage::FinalField);
+            });
+            Action(Line,TEXT("DevTestRevive"),LDDevTest::OpLabel(ELDDevTestOp::Revive),[this](){Send(ELDDevTestOp::Revive);});
+        }
+        {
+            UHorizontalBox* Line=Row(FString(TEXT("设置生命 百分比 残血 hp health "))+LDTerms::Health);Gate(IsAlive);
+            const auto Health=MakeBox(TEXT("1-100 %"),TEXT("DevTestHealthAmount"),110);HealthBox=Health.Key;
+            Line->AddChildToHorizontalBox(Health.Value)->SetPadding(FMargin(0,0,6,0));
+            Action(Line,TEXT("DevTestHealth"),LDDevTest::OpLabel(ELDDevTestOp::SetHealthPercent),[this](){SendAmount(ELDDevTestOp::SetHealthPercent,HealthBox->GetText().ToString());});
+        }
+        {
+            // ELDCombatElement 1..5; a different held element would react, which the server refuses.
+            static const TCHAR* const Elements[]={TEXT("火"),TEXT("水"),TEXT("电"),TEXT("冰"),TEXT("腐")};
+            UHorizontalBox* Line=Row(TEXT("给自己上元素 元素 状态 火 水 电 冰 腐 element"));Gate(IsAlive);
+            for(int32 Kind=1;Kind<=5;++Kind)
+            {
+                Action(Line,FName(*FString::Printf(TEXT("DevTestElement%d"),Kind)),FString(TEXT("元素 · "))+Elements[Kind-1],[this,Kind](){Send(ELDDevTestOp::ApplyElement,Kind);});
+            }
         }
         Heading(ETab::Self,LDDevPanel::EScope::Developer,false,TEXT("测试属性（叠加在构筑之上，0 去掉该项）"));
         StatBoxes.Reset();StatLines.Reset();
@@ -349,16 +508,11 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
             SkillPicker=MakePicker(TEXT("VFXTestSkillPicker"));
             Line->AddChildToHorizontalBox(SkillPicker)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
             Line->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USizeBox>())->SetPadding(FMargin(3,0));
+            // Any time, into its own slot; a locked slot opens first.
             Action(Line,TEXT("VFXTestEquipSkill"),TEXT("装备技能"),[this]()
             {
                 const int32 Index=SkillPicker->GetSelectedIndex();
-                ALDPlayerController* PC=Cast<ALDPlayerController>(GetOwningPlayer());
-                if(!SkillOptions.IsValidIndex(Index)||!PC||!PC->HUDUI||!PC->HUDUI->ChoicesPanel){return;}
-                const auto& Skill=SkillOptions[Index];
-                if(!PC->HUDUI->ChoicesPanel->SetDelivery(Skill.Key,Skill.Value))
-                {
-                    ShowFeedback(TEXT("技能未更换，请检查当前技能与请求状态。"),DevPanelWarning);
-                }
+                if(SkillOptions.IsValidIndex(Index)){Send(ELDDevTestOp::SetSkill,0,SkillOptions[Index].Value,SkillOptions[Index].Key);}
             });
         }
         {
@@ -384,6 +538,34 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
                 if(auto* PC=Cast<ALDPlayerController>(GetOwningPlayer()); PC&&PC->HUDUI){PC->HUDUI->ToggleWorkshop();}
             });
         }
+        {
+            UHorizontalBox* Line=Row(TEXT("装卡 装上卡牌 元素 install card element"));
+            ElementPicker=MakePicker(TEXT("DevTestElementPicker"));
+            static const TCHAR* const Choices[]={TEXT("元素：卡的第一选择"),TEXT("火"),TEXT("水"),TEXT("电"),TEXT("冰"),TEXT("腐")};
+            for(const TCHAR* Choice:Choices){ElementPicker->AddOption(Choice);}
+            ElementPicker->SetSelectedIndex(0);
+            Line->AddChildToHorizontalBox(ElementPicker)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        }
+        {
+            // The picked card straight onto a place: 0..2 the skill slots, 3 the dash, 4 the body.
+            static const TCHAR* const Places[]={TEXT("Q"),TEXT("W"),TEXT("E"),TEXT("冲刺"),TEXT("身体")};
+            UHorizontalBox* Line=Row(TEXT("装卡 装上卡牌 装到 Q W E 冲刺 身体 install card"));
+            Line->AddChildToHorizontalBox(MakeText(TEXT("装到"),LDHUDStyle::TypeCaption,DevPanelHeading,false))->SetVerticalAlignment(VAlign_Center);
+            Line->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USizeBox>())->SetPadding(FMargin(3,0));
+            for(int32 Place=0;Place<5;++Place)
+            {
+                Action(Line,FName(*FString::Printf(TEXT("DevTestInstall%d"),Place)),FString(TEXT("装到 "))+Places[Place],[this,Place]()
+                {
+                    const int32 Index=CardPicker->GetSelectedIndex();
+                    const int32 Element=FMath::Max(0,ElementPicker->GetSelectedIndex());
+                    if(CardOptions.IsValidIndex(Index)){Send(ELDDevTestOp::InstallCard,Element,CardOptions[Index],uint8(Place));}
+                });
+            }
+        }
+        {
+            UHorizontalBox* Line=Row(TEXT("清空卡牌 清卡 牌库 clear cards"));
+            Action(Line,TEXT("DevTestClearCards"),LDDevTest::OpLabel(ELDDevTestOp::ClearCards),[this](){Send(ELDDevTestOp::ClearCards);});
+        }
         Heading(ETab::Build,LDDevPanel::EScope::Field,false,TEXT("属性点"));
         {
             UHorizontalBox* Line=Row(TEXT("给予属性点 加点 points"));
@@ -391,6 +573,26 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
             Line->AddChildToHorizontalBox(Points.Value)->SetPadding(FMargin(0,0,6,0));
             Action(Line,TEXT("VFXTestGrantPoints"),TEXT("给予属性点"),[this](){SendAmount(ELDDevTestOp::GrantTestPoints,PointsBox->GetText().ToString());});
         }
+        Heading(ETab::Build,LDDevPanel::EScope::Developer,false,TEXT("等级与技能槽"));
+        {
+            UHorizontalBox* Line=Row(TEXT("设置等级 升级 等级 level"));
+            const auto Level=MakeBox(TEXT("目标等级"),TEXT("DevTestLevelAmount"),110);LevelBox=Level.Key;
+            Line->AddChildToHorizontalBox(Level.Value)->SetPadding(FMargin(0,0,6,0));
+            Action(Line,TEXT("DevTestLevel"),TEXT("升到该级"),[this](){SetLevel(LevelBox->GetText().ToString());});
+            Action(Line,TEXT("DevTestUnlockSlots"),TEXT("解锁全部技能槽"),[this](){Send(ELDDevTestOp::UnlockSlots,FMath::Clamp(ActiveSlots,1,3));});
+        }
+        Heading(ETab::Build,LDDevPanel::EScope::Developer,false,TEXT("构筑存档（存在本机，读取会先重置到开局）"));
+        SavedBuildTexts.Reset();
+        for(int32 Index=0;Index<3;++Index)
+        {
+            UHorizontalBox* Line=Row(FString::Printf(TEXT("构筑存档 保存 读取 存档%d save load build"),Index+1));
+            UTextBlock* Summary=MakeText(TEXT(""),LDHUDStyle::TypeBody,DevPanelSecondary,false);
+            UHorizontalBoxSlot* SummarySlot=Line->AddChildToHorizontalBox(Summary);SummarySlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));SummarySlot->SetVerticalAlignment(VAlign_Center);
+            SavedBuildTexts.Add(Summary);
+            Action(Line,FName(*FString::Printf(TEXT("DevTestSaveBuild%d"),Index)),FString::Printf(TEXT("保存到存档 %d"),Index+1),[this,Index](){SaveBuild(Index);});
+            Action(Line,FName(*FString::Printf(TEXT("DevTestLoadBuild%d"),Index)),FString::Printf(TEXT("读取存档 %d"),Index+1),[this,Index](){LoadBuild(Index);});
+        }
+        RefreshSavedBuilds();
         Heading(ETab::Build,LDDevPanel::EScope::Developer,false,TEXT("五维加点（用自己的未分配点数，不需要安全窗）"));
         PointList=WidgetTree->ConstructWidget<UVerticalBox>();
         AddRow(PointList,TEXT("五维 加点 分配 ld.Dev.Points"));
@@ -422,28 +624,50 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         // Spec §12: an ownerless ground state at the own foot (it acts on everyone, the own body included).
         Heading(ETab::World,LDDevPanel::EScope::Developer,false,TEXT("地面状态（脚下生成，无主，对所有人生效）"));
         {
-            static const TCHAR* const Names[]={TEXT("水洼"),TEXT("冰面"),TEXT("火场"),TEXT("毒雾"),TEXT("电场"),TEXT("风雪区")};
+            // ELDGroundStateKind 1..5.
+            static const TCHAR* const Names[]={TEXT("水洼"),TEXT("冰面"),TEXT("火场"),TEXT("毒雾"),TEXT("电场")};
+            static_assert(UE_ARRAY_COUNT(Names)==LDGroundStateKindCount-1);
             UHorizontalBox* Line=nullptr;
-            for(int32 Kind=1;Kind<=6;++Kind)
+            for(int32 Kind=1;Kind<LDGroundStateKindCount;++Kind)
             {
-                if(Kind%3==1){Line=Row(TEXT("地面状态 ground ld.Dev.Ground"));}
+                if(Kind%3==1){Line=Row(TEXT("地面状态 ground ld.Dev.Ground"));Gate(IsAlive);}
                 Rows.Last().Search+=FString(TEXT(" "))+Names[Kind-1];
                 Action(Line,FName(*FString::Printf(TEXT("DevTestGround%d"),Kind)),FString(TEXT("地面 · "))+Names[Kind-1],[this,Kind](){Send(ELDDevTestOp::SpawnGroundState,Kind);});
             }
         }
 
+        Heading(ETab::World,LDDevPanel::EScope::Developer,true,TEXT("清理（只限房主）"));
+        {
+            UHorizontalBox* Line=Row(TEXT("清除地面状态 清地面 clear ground"));
+            Action(Line,TEXT("DevTestClearGround"),LDDevTest::OpLabel(ELDDevTestOp::ClearGroundStates),[this](){Send(ELDDevTestOp::ClearGroundStates);});
+        }
+
         // ---- 整局（只限房主）
         Heading(ETab::Match,LDDevPanel::EScope::Developer,true,TEXT("阶段与结算（只限房主）"));
+        // Each stage control shows only in the stage its server check accepts.
         {
-            UHorizontalBox* Line=Row(TEXT("跳过准备 提前开圈 刷新营地 skip open capture camps ld.Dev.OpenCapture ld.Dev.RefreshCamps"));
+            UHorizontalBox* Line=Row(TEXT("跳过准备 skip preparation"));
+            Gate([Stage](){const FLDTimelineView* T=Stage();return T&&T->Stage==ELDMatchStage::Rest&&T->RestIndex==0&&T->Step==ELDRestStep::Build&&!T->bCountdownPaused;});
             Action(Line,TEXT("DevTestSkipPreparation"),TEXT("跳过准备"),[this](){Send(ELDDevTestOp::SkipPreparation);});
-            Action(Line,TEXT("DevTestOpenCapture"),TEXT("提前开圈"),[this](){Send(ELDDevTestOp::OpenCapture);});
-            Action(Line,TEXT("DevTestRefreshCamps"),TEXT("刷新已清空营地"),[this](){Send(ELDDevTestOp::RefreshCamps);});
         }
         {
-            UHorizontalBox* Line=Row(TEXT("跳到阶段末 倒计时 直接结算 advance countdown decide result"));
+            UHorizontalBox* Line=Row(TEXT("提前开圈 open capture ld.Dev.OpenCapture"));
+            Gate([Stage](){const FLDTimelineView* T=Stage();return T&&T->Stage==ELDMatchStage::Field;});
+            Action(Line,TEXT("DevTestOpenCapture"),TEXT("提前开圈"),[this](){Send(ELDDevTestOp::OpenCapture);});
+        }
+        {
+            UHorizontalBox* Line=Row(TEXT("跳到阶段末 倒计时 advance countdown"));
+            Gate([Stage](){const FLDTimelineView* T=Stage();return T&&T->Stage!=ELDMatchStage::None&&!T->bCountdownPaused;});
             Action(Line,TEXT("DevTestAdvanceCountdown"),TEXT("跳到阶段末"),[this](){Send(ELDDevTestOp::AdvanceCountdown,3600);});
+        }
+        {
+            UHorizontalBox* Line=Row(TEXT("直接结算 decide result"));
+            Gate([Stage](){const FLDTimelineView* T=Stage();return T&&(T->Stage==ELDMatchStage::Field||T->Stage==ELDMatchStage::FinalField);});
             Action(Line,TEXT("DevTestDecideMatch"),TEXT("直接结算"),[this](){Send(ELDDevTestOp::DecideMatch,0);});
+        }
+        {
+            UHorizontalBox* Line=Row(TEXT("刷新营地 camps ld.Dev.RefreshCamps"));
+            Action(Line,TEXT("DevTestRefreshCamps"),TEXT("刷新已清空营地"),[this](){Send(ELDDevTestOp::RefreshCamps);});
         }
         // P6 spec §11.1: the next match's two daily modifiers (pick the first, then the second), or the ordinary draw.
         Heading(ETab::Match,LDDevPanel::EScope::Developer,true,TEXT("下一局热点（选两个）"));
@@ -621,7 +845,7 @@ void ULDDevTestPanel::ApplyVisibility()
     int32 Matched=0;
     for(const FRow& Entry:Rows)
     {
-        const bool bAllowed=LDDevPanel::Shows(Entry.Scope,Entry.bHostOnly,bTestField,bHost);
+        const bool bAllowed=LDDevPanel::Shows(Entry.Scope,Entry.bHostOnly,bTestField,bHost)&&(!Entry.Available||Entry.Available());
         const bool bShow=bAllowed&&(bSearching?!Entry.bHeading&&LDDevPanel::Matches(Query,Entry.Search):Entry.Tab==Tab);
         Matched+=bShow&&bSearching;
         DevPanelShow(Entry.Widget.Get(),bShow,ESlateVisibility::SelfHitTestInvisible);
@@ -649,7 +873,15 @@ void ULDDevTestPanel::RunAction(FName Id)
         ToggleFavorite(Id);
         return;
     }
-    TFunction<void()> Callback=Found->Run;
+    // Repeat runs the action by id, so it meets the same availability check later.
+    TFunction<void()> Callback=[this,Id]()
+    {
+        const FAction* Action=Actions.Find(Id);
+        if(!Action){return;}
+        if(Action->Available&&!Action->Available()){ShowFeedback(FString::Printf(TEXT("%s：当前阶段不可用"),*Action->Label),DevPanelWarning);return;}
+        TFunction<void()> Run=Action->Run;
+        Run();
+    };
     Remember(Found->Label,Callback);
     Callback();
 }
@@ -697,7 +929,7 @@ void ULDDevTestPanel::RebuildFavorites()
     for(const FName& Id:Favorites)
     {
         const FAction* Found=Actions.Find(Id);
-        if(!Found||!LDDevPanel::Shows(Found->Scope,Found->bHostOnly,bTestField,bHost)){continue;}
+        if(!Found||!LDDevPanel::Shows(Found->Scope,Found->bHostOnly,bTestField,bHost)||(Found->Available&&!Found->Available())){continue;}
         ULDCommandButton* Pin=LDWidgets::Button(WidgetTree,Found->Label,[this,Id](){RunAction(Id);},false,FName(*(TEXT("DevTestFav_")+Id.ToString())));
         ScaleNewText(Cast<UTextBlock>(Pin->GetContent()));
         FavoriteBox->AddChildToWrapBox(Pin);
@@ -763,6 +995,8 @@ void ULDDevTestPanel::BuildCatalog(const FLDDemoContentDefinitions& Content)
     // later presents refresh the texts in place and every stable button name keeps naming one widget.
     if(bCatalogBuilt||!PointList){return;}
     bCatalogBuilt=true;
+    XPThresholds=Content.Progression.XPThresholds;
+    ActiveSlots=Content.Progression.ActiveSlots;
     auto MakeText=[this](const FString& Value,int32 FontSize,const FLinearColor& TextColor)
     {
         UTextBlock* Label=LDWidgets::Text(WidgetTree,Value,FontSize);Label->SetColorAndOpacity(TextColor);ScaleNewText(Label);return Label;
@@ -835,6 +1069,39 @@ void ULDDevTestPanel::Present(const FLDProgressionView* Progression,const FLDCom
         ApplyVisibility();
     }
     if(Content){BuildCatalog(*Content);}
+    ShownContent=Content;
+    if(!Progression){ShownView=FLDProgressionView();}
+    else if(Progression->bValid!=ShownView.bValid||Progression->Generation!=ShownView.Generation||Progression->Life!=ShownView.Life
+        ||Progression->LifePhase!=ShownView.LifePhase||Progression->ProgressionRevision!=ShownView.ProgressionRevision
+        ||Progression->BuildRevision!=ShownView.BuildRevision||Progression->CumulativeXP!=ShownView.CumulativeXP
+        ||Progression->UnspentPoints!=ShownView.UnspentPoints)
+    {
+        ShownView=*Progression;
+    }
+    if(const uint64 Mask=ComputeAvailable(); Mask!=AvailableMask){AvailableMask=Mask;ApplyVisibility();}
+    if((LoadSent>0||bLoadStepDue)&&(!ShownView.bValid||ShownView.Generation!=LoadGeneration||ShownView.Life!=LoadLife))
+    {
+        StopLoad(TEXT("对局或生命已变化"));
+    }
+    if(bLoadStepDue&&!LoadSteps.IsEmpty())
+    {
+        bLoadStepDue=false;
+        LoadCurrent=LoadSteps[0];
+        LoadSteps.RemoveAt(0);
+        ++LoadSent;
+        LastRequest=0;
+        bLoadSending=true;
+        const bool bSent=LoadCurrent.Run();
+        bLoadSending=false;
+        TArray<FLDDevTestResult> Early=MoveTemp(LoadEarly);
+        LoadEarly.Reset();
+        if(!bSent){StopLoad(TEXT("命令没有发送"));}
+        else
+        {
+            LoadRequest=LastRequest;
+            for(const FLDDevTestResult& Answer:Early){HandleResult(Answer);}
+        }
+    }
     PresentFeel();
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     const auto* State=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
@@ -887,7 +1154,9 @@ bool ULDDevTestPanel::Send(ELDDevTestOp Op,int64 Amount,FName Definition,uint8 S
     // A Listen Host answers inside Submit, so "sent" is shown first and the authority's answer replaces it.
     ShowFeedback(FString::Printf(TEXT("%s 已发送"),LDDevTest::OpLabel(Op)));
     ELDGrowthReason Reason=ELDGrowthReason::None;
-    if(Submit(Op,Amount,Reason,Definition,SlotIndex,Stat)==0)
+    const uint64 Request=Submit(Op,Amount,Reason,Definition,SlotIndex,Stat);
+    LastRequest=Request;
+    if(Request==0)
     {
         ShowFeedback(FString::Printf(TEXT("%s 没有发送（%s）"),LDDevTest::OpLabel(Op),LDGrowthWire::ReasonName(Reason)),DevPanelWarning);
         return false;
@@ -926,4 +1195,139 @@ void ULDDevTestPanel::HandleResult(const FLDDevTestResult& Result)
     const bool bRefused=Result.Status==ELDAdmissionStatus::AdmissionRejected
         ||(Result.Status==ELDAdmissionStatus::Final&&Result.bHasReceipt&&!bApplied);
     ShowFeedback(LDDevPanel::ResultLine(Result),bApplied?DevPanelApplied:bRefused?DevPanelWarning:DevPanelSecondary);
+    if(bLoadSending){LoadEarly.Add(Result);return;}
+    // Only the replay's own request, in its final or refused state, moves the replay.
+    if(LoadSent==0||LoadRequest==0||Result.RequestId!=LoadRequest||(!bApplied&&!bRefused)){return;}
+    LoadRequest=0;
+    if(bRefused)
+    {
+        // An install may wait for a card later in the list; stop once every waiting install was refused in a row.
+        const int32 Waiting=1+Algo::CountIf(LoadSteps,[](const FLoadStep& Step){return Step.bRetry;});
+        if(!LoadCurrent.bRetry||LoadDeferred>=Waiting){StopLoad(LDDevPanel::ResultLine(Result));return;}
+        ++LoadDeferred;
+        LoadSteps.Add(LoadCurrent);
+        bLoadStepDue=true;
+        return;
+    }
+    if(!bApplied){return;}
+    LoadDeferred=0;
+    if(LoadSteps.IsEmpty())
+    {
+        ShowFeedback(FString::Printf(TEXT("构筑已读取（%d 步）"),LoadSent),DevPanelApplied);
+        LoadSent=0;
+        return;
+    }
+    ShowFeedback(FString::Printf(TEXT("读取构筑 %d/%d"),LoadSent,LoadSent+LoadSteps.Num()),DevPanelSecondary);
+    bLoadStepDue=true;
+}
+
+uint64 ULDDevTestPanel::ComputeAvailable() const
+{
+    uint64 Mask=0;
+    int32 Bit=0;
+    for(const FRow& Entry:Rows)
+    {
+        if(!Entry.Available){continue;}
+        if(Bit<64&&Entry.Available()){Mask|=uint64(1)<<Bit;}
+        ++Bit;
+    }
+    return Mask;
+}
+
+void ULDDevTestPanel::SetLevel(const FString& Text)
+{
+    int64 Level=0;
+    if(!LDDevTest::ParseAmount(Text,Level)){ShowFeedback(TEXT("设置等级：请输入目标等级"),DevPanelWarning);return;}
+    if(!ShownView.bValid){ShowFeedback(TEXT("设置等级：等级同步中"),DevPanelWarning);return;}
+    int64 XP=0;
+    if(!LDDevPanel::LevelXPNeeded(XPThresholds,ShownView.CumulativeXP,int32(FMath::Min<int64>(Level,MAX_int32)),XP))
+    {
+        ShowFeedback(FString::Printf(TEXT("设置等级：只能升到当前等级以上、最高 %d 级（降级先重置到开局）"),XPThresholds.Num()),DevPanelWarning);
+        return;
+    }
+    Send(ELDDevTestOp::GrantExperience,XP);
+}
+
+void ULDDevTestPanel::SaveBuild(int32 Index)
+{
+    if(!ShownView.bValid){ShowFeedback(TEXT("保存构筑：构筑同步中"),DevPanelWarning);return;}
+    if(!GConfig){ShowFeedback(TEXT("保存构筑：本机配置不可用"),DevPanelWarning);return;}
+    int64 Earned=0;
+    if(!ShownContent||LDProgression::EarnedPoints(*ShownContent,ShownView.Level,ShownView.CumulativeXP,Earned)!=ELDGrowthReason::None)
+    {
+        ShowFeedback(TEXT("保存构筑：无法计算等级点数"),DevPanelWarning);
+        return;
+    }
+    GConfig->SetString(DevPanelConfigSection,*FString::Printf(TEXT("Build%d"),Index),*LDDevPanel::EncodeBuild(LDDevPanel::CaptureBuild(ShownView,Earned)),GGameIni);
+    GConfig->Flush(false,GGameIni);
+    RefreshSavedBuilds();
+    ShowFeedback(FString::Printf(TEXT("构筑已保存到存档 %d"),Index+1),DevPanelApplied);
+}
+
+void ULDDevTestPanel::LoadBuild(int32 Index)
+{
+    if(LoadSent>0||!LoadSteps.IsEmpty()){ShowFeedback(TEXT("读取构筑：上一次读取还没完成"),DevPanelWarning);return;}
+    if(!ShownView.bValid){ShowFeedback(TEXT("读取构筑：构筑同步中"),DevPanelWarning);return;}
+    FString Saved;
+    LDDevPanel::FSavedBuild Build;
+    if(!GConfig||!GConfig->GetString(DevPanelConfigSection,*FString::Printf(TEXT("Build%d"),Index),Saved,GGameIni)||Saved.IsEmpty())
+    {
+        ShowFeedback(FString::Printf(TEXT("存档 %d 是空的"),Index+1),DevPanelWarning);
+        return;
+    }
+    if(!LDDevPanel::DecodeBuild(Saved,Build)){ShowFeedback(FString::Printf(TEXT("存档 %d 无法读取，请重新保存"),Index+1),DevPanelWarning);return;}
+    // Reset first, then the same commands a tester would click, one applied result at a time.
+    auto Add=[this](TFunction<bool()> Run,bool bRetry=false){FLoadStep Step;Step.Run=MoveTemp(Run);Step.bRetry=bRetry;LoadSteps.Add(MoveTemp(Step));};
+    Add([this](){return Send(ELDDevTestOp::ResetToMatchStart);});
+    if(Build.XP>0){Add([this,XP=Build.XP](){return Send(ELDDevTestOp::GrantExperience,XP);});}
+    // The net points beyond the level's (a reset clears awards and shop spending) before the allocations.
+    if(Build.ExtraPoints!=0){Add([this,Points=Build.ExtraPoints](){return Send(ELDDevTestOp::GrantTestPoints,Points);});}
+    for(const auto& Skill:Build.Skills){Add([this,Skill](){return Send(ELDDevTestOp::SetSkill,Skill.bNonAttack?2:1,Skill.Id,Skill.Slot);});}
+    for(const auto& Card:Build.Installed)
+    {
+        Add([this,Card](){return Send(ELDDevTestOp::InstallCard,int64(Card.Element)+8*int64(Card.Pick),Card.Id,Card.Place);},true);
+    }
+    TMap<FName,int32> Library;
+    for(const FName& Card:Build.Library){++Library.FindOrAdd(Card);}
+    for(const auto& Card:Library)
+    {
+        // DevGrantCard takes at most 20 copies a command.
+        for(int32 Left=Card.Value;Left>0;Left-=20){Add([this,Id=Card.Key,Copies=FMath::Min(20,Left)](){return Send(ELDDevTestOp::GrantCard,Copies,Id);});}
+    }
+    for(const auto& Stat:Build.Stats){Add([this,Stat](){return Send(ELDDevTestOp::AllocatePoints,Stat.Value,Stat.Key);});}
+    LoadSent=0;
+    LoadDeferred=0;
+    LoadRequest=0;
+    LoadGeneration=ShownView.Generation;
+    LoadLife=ShownView.Life;
+    bLoadStepDue=true;
+    ShowFeedback(FString::Printf(TEXT("读取存档 %d：共 %d 步"),Index+1,LoadSteps.Num()),DevPanelSecondary);
+}
+
+void ULDDevTestPanel::StopLoad(const FString& Why)
+{
+    const int32 Total=LoadSent+LoadSteps.Num();
+    ShowFeedback(FString::Printf(TEXT("读取构筑停在第 %d/%d 步：%s"),LoadSent,Total,*Why),DevPanelWarning);
+    LoadSteps.Reset();
+    LoadSent=0;
+    LoadDeferred=0;
+    LoadRequest=0;
+    bLoadStepDue=false;
+}
+
+void ULDDevTestPanel::RefreshSavedBuilds()
+{
+    for(int32 Index=0;Index<SavedBuildTexts.Num();++Index)
+    {
+        FString Saved;
+        LDDevPanel::FSavedBuild Build;
+        FString Line=FString::Printf(TEXT("存档 %d · 空"),Index+1);
+        if(GConfig&&GConfig->GetString(DevPanelConfigSection,*FString::Printf(TEXT("Build%d"),Index),Saved,GGameIni)&&!Saved.IsEmpty())
+        {
+            Line=LDDevPanel::DecodeBuild(Saved,Build)
+                ?FString::Printf(TEXT("存档 %d · %s %lld · 技能 %d · 卡 %d"),Index+1,LDTerms::Experience,Build.XP,Build.Skills.Num(),Build.Installed.Num()+Build.Library.Num())
+                :FString::Printf(TEXT("存档 %d · 无法读取"),Index+1);
+        }
+        DevPanelSetText(SavedBuildTexts[Index].Get(),Line);
+    }
 }

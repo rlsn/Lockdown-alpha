@@ -38,6 +38,28 @@ namespace LDDevPanel
     LOCKDOWN_API bool Shows(EScope Scope,bool bHostOnly,bool bTestField,bool bHost);
     // Every whitespace-separated term of Query occurs in Text, ignoring case. An empty query matches nothing.
     LOCKDOWN_API bool Matches(const FString& Query,const FString& Text);
+    // The XP a grant needs to reach Level from CumulativeXP (false: unknown level or not above the current one).
+    LOCKDOWN_API bool LevelXPNeeded(TConstArrayView<int64> Thresholds,int64 CumulativeXP,int32 Level,int64& OutXP);
+
+    // An own build saved locally to replay later: XP, the signed points beyond what that XP earns (awards less shop spending),
+    // the skill and attack mode in each slot, installed cards with their place (0..2 skill slot, 3 dash, 4 body), element
+    // and picked skill (0 none, 1..3 Q/W/E), the library and the allocated stat points.
+    struct FSavedBuild
+    {
+        struct FSkill { uint8 Slot=0; FName Id; bool bNonAttack=false; };
+        struct FCard { FName Id; uint8 Place=0; uint8 Element=0; uint8 Pick=0; };
+        int64 XP=0;
+        int64 ExtraPoints=0;
+        TArray<FSkill> Skills;
+        TArray<FCard> Installed;
+        TArray<FName> Library;
+        TArray<TPair<FName,int32>> Stats;
+    };
+    // EarnedPoints: what the view's level and XP earn (LDProgression::EarnedPoints).
+    LOCKDOWN_API FSavedBuild CaptureBuild(const FLDProgressionView& View,int64 EarnedPoints);
+    LOCKDOWN_API FString EncodeBuild(const FSavedBuild& Build);
+    // False on any malformed field; Out is then unspecified.
+    LOCKDOWN_API bool DecodeBuild(const FString& Text,FSavedBuild& Out);
 }
 
 // Use the combo's native Slate text for its selected value and popup rows.
@@ -89,6 +111,8 @@ private:
         bool bHostOnly=false;
         bool bHeading=false;
         FString Search;
+        // Unset: always usable. Otherwise the row shows only while the room's stage or the own life allows it.
+        TFunction<bool()> Available;
     };
     struct FAction
     {
@@ -96,6 +120,8 @@ private:
         TFunction<void()> Run;
         LDDevPanel::EScope Scope=LDDevPanel::EScope::Practice;
         bool bHostOnly=false;
+        // Its row's Available: favourites and repeat check it like the row does.
+        TFunction<bool()> Available;
     };
     struct FChip
     {
@@ -121,6 +147,10 @@ private:
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> TabButtons;
     UPROPERTY() TObjectPtr<UComboBoxString> SkillPicker;
     UPROPERTY() TObjectPtr<UComboBoxString> CardPicker;
+    UPROPERTY() TObjectPtr<UComboBoxString> ElementPicker;
+    UPROPERTY() TObjectPtr<UEditableTextBox> LevelBox;
+    UPROPERTY() TObjectPtr<UEditableTextBox> HealthBox;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> SavedBuildTexts;
     UPROPERTY() TObjectPtr<UEditableTextBox> XPBox;
     UPROPERTY() TObjectPtr<UEditableTextBox> MomentumBox;
     UPROPERTY() TObjectPtr<UEditableTextBox> PointsBox;
@@ -141,6 +171,28 @@ private:
     TArray<FName> CardOptions;
     TArray<FString> CardSearch;
     TArray<FName> ShownStats;
+    TArray<int64> XPThresholds;
+    int32 ActiveSlots=0;
+    // The own projection last presented (bValid false until projected); save reads it.
+    FLDProgressionView ShownView;
+    // A saved build replays as one command at a time; each applied result lets Present send the next. A refused install
+    // goes to the back (another card may first have to provide its term) until a whole pass makes no progress.
+    struct FLoadStep { TFunction<bool()> Run; bool bRetry=false; };
+    TArray<FLoadStep> LoadSteps;
+    FLoadStep LoadCurrent;
+    const FLDDemoContentDefinitions* ShownContent=nullptr;
+    int32 LoadSent=0;
+    int32 LoadDeferred=0;
+    // The replay answers only to its own request and stops when the match or the life it started in changes.
+    uint64 LoadRequest=0;
+    uint32 LoadGeneration=0;
+    uint32 LoadLife=0;
+    uint64 LastRequest=0;
+    // A Listen Host can answer inside Submit, before the step knows its request id: those answers wait here.
+    TArray<FLDDevTestResult> LoadEarly;
+    bool bLoadSending=false;
+    bool bLoadStepDue=false;
+    uint64 AvailableMask=0;
     FString LastLabel;
     TFunction<void()> LastRun;
     FString Query;
@@ -168,4 +220,10 @@ private:
     void SelectTab(ETab Next);
     void ApplyVisibility();
     void SetNetEmulation(int32 Preset);
+    uint64 ComputeAvailable() const;
+    void SetLevel(const FString& Text);
+    void SaveBuild(int32 Index);
+    void LoadBuild(int32 Index);
+    void StopLoad(const FString& Why);
+    void RefreshSavedBuilds();
 };
