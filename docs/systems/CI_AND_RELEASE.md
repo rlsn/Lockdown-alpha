@@ -3,14 +3,21 @@
 ## 打包与产物
 
 ```powershell
-.\Scripts\PackageWin64.ps1
+.\Scripts\PackageWin64.ps1                 # 全量 cook
+.\Scripts\PackageWin64.ps1 -Iterate        # 只重 cook 本工作区上次 cook 后改过的包
+.\Scripts\PackageWin64.ps1 -SkipCook       # 只改了 C++：重编 exe，沿用上次 cook 的内容
 .\Scripts\OpenPackaged.ps1 -PackageRoot '<本次 Archive 目录>'
 ```
 
 打包脚本先检查 Demo 源/载荷/contract，再验证 Bootstrap，将前端、Demo 对局与特效测试关卡一起烹饪进 Win64 包。
-成功输出记录独立的 Demo entry contract、产品版本、源输入与包文件摘要。
+成功输出记录独立的 Demo entry contract、产品版本、cook 方式（`full`/`iterate`/`skip`）、源输入与包文件摘要。
+编译并行度默认交给 UBT（每物理核一个动作，按空闲内存收紧），`-MaxParallelActions` 只在需要压低时传。
+`-Iterate`、`-SkipCook` 复用本工作区 `Saved/Cooked` 里上一次的 cook，工作区还没有时直接失败；
+`-SkipCook` 只换 exe 和随 exe 暂存的载荷文件，改过的资产与生成资产不会进包；改了这些时用 `-Iterate`，发布与验收用全量 cook。
 包内不带用不上的引擎附件：`Lockdown.uproject` 关闭默认启用的 `NNEDenoiser`（连带它拉进的 ONNX Runtime、
-DirectML 与降噪模型），脚本删去 UAT 按 Development 配置一律放入、但 D3D12 包从不加载的 Vulkan 校验层。
+DirectML 与降噪模型），并把一批游戏不用的默认引擎插件（媒体播放、Metasound、Paper2D、LiveLink、消息总线等）限定为只在编辑器加载；
+脚本删去 UAT 按 Development 配置一律放入、但 D3D12 包从不加载的 Vulkan 校验层。
+资产开始引用其中某个插件（名称表出现它的 `/Script/<模块>`）时，把它从限定列表里移除。
 `OpenPackaged.ps1` 拒绝没有对应 manifest、包含旧 map set 或可执行文件摘要不符的包。
 打包完成不代表运行、联机或新 Demo 验收已经通过。
 

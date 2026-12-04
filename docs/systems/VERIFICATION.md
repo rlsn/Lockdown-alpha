@@ -29,7 +29,7 @@
 | 指令、回执、视图同步等真实拥有连接行为 | 对应的 `RunDemo*Check.ps1` 最小场景 | GrowthLink 约 1 分钟，Combat 约 4 分钟，Core、Camp、Vision 3–6 分钟，Capture 约 11 分钟 | 改到该行为的一批，一次 |
 | 满房真实连接 | `RunDemoOpponentCheck.ps1`（实时整局） | 约 15 分钟 | 只在集成 |
 | 帧率 | `RunPerfBudget.ps1 -Match -PackageRoot <打包目录>` | 约 1.5 分钟，另加打包 | 只在集成 |
-| 打包 | `PackageWin64.ps1` | 约 25 分钟 | 只在集成 |
+| 打包 | `PackageWin64.ps1`（只改 C++ 用 `-SkipCook`，改了少量资产用 `-Iterate`） | 本机热工作区全量约 2–3 分钟，`-Iterate` 约 1.5 分钟，`-SkipCook` 约 1 分钟；新工作区首次约 6 分钟 | 只在集成 |
 
 ### 成长的四层验证
 
