@@ -39,8 +39,15 @@ bool ALDGameMode::DevResearchSpeed(int64 Percent, const FLDGameplayWritePermit& 
     if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None
         || (Percent != 25 && Percent != 50 && Percent != 100 && Percent != 200))
     { Error = TEXT("模拟速度只支持 0.25、0.5、1、2 倍。"); return false; }
-    if (!ResearchOriginalSpeed) { ResearchOriginalSpeed = GetWorldSettings()->TimeDilation; }
-    GetWorldSettings()->SetTimeDilation(float(Percent) / 100.f);
+    const float Previous = GetWorldSettings()->TimeDilation, Requested = float(Percent) / 100.f;
+    const float Applied = GetWorldSettings()->SetTimeDilation(Requested);
+    if (!FMath::IsNearlyEqual(Applied, Requested))
+    {
+        GetWorldSettings()->SetTimeDilation(Previous);
+        Error = TEXT("关卡的时间倍率范围不允许该速度，保留原速度。");
+        return false;
+    }
+    if (!ResearchOriginalSpeed) { ResearchOriginalSpeed = Previous; }
     Error = FString::Printf(TEXT("模拟速度 %.2f 倍；不是阶段跳时。"), double(Percent) / 100.);
     return true;
 }

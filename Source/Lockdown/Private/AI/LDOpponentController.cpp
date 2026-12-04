@@ -436,7 +436,7 @@ bool ALDOpponentController::SetResearchPaused(bool bPaused, FString& Error)
         ForgetBodyWork();
     }
     bResearchPaused = bPaused;
-    NextDecisionAtMs = 0;
+    DecisionClock.Urge();
     Error.Reset();
     return true;
 }

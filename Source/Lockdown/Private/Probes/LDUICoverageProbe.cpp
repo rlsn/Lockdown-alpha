@@ -10,6 +10,8 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "AI/LDOpponentController.h"
 #include "Components/ComboBoxString.h"
+#include "Components/PanelWidget.h"
+#include "Components/WidgetSwitcher.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
 #include "Framework/LDGameState.h"
@@ -156,6 +158,35 @@ public:
             TEXT("Loading restores the saved draft through the real control"));
         if(IFileManager::Get().FileExists(*Path))
         {Check(IFileManager::Get().Delete(*Path),TEXT("Only the probe-created preset file is removed"));}
+    }
+    void CheckResearchLayout(ULDDevTestPanel& Panel,const FString& Name)
+    {
+        const auto* Switcher=Cast<UWidgetSwitcher>(Panel.GetWidgetFromName(TEXT("ResearchPages")));
+        const auto* Columns=Switcher?Cast<UPanelWidget>(Switcher->GetActiveWidget()):nullptr;
+        const UWidget* Area=Panel.GetWidgetFromName(TEXT("ResearchPageArea"));
+        if(!Columns||!Area){Check(false,TEXT("The research layout has an active page"));return;}
+        const auto& PageGeometry=Area->GetCachedGeometry();
+        const FVector2D PageMin=PageGeometry.LocalToAbsolute(FVector2D::ZeroVector);
+        const FVector2D PageMax=PageGeometry.LocalToAbsolute(PageGeometry.GetLocalSize());
+        TArray<FString> Outside;
+        for(int32 I=0;I<Columns->GetChildrenCount();++I)
+        {
+            UWidget* Column=Columns->GetChildAt(I);const auto& CG=Column->GetCachedGeometry();
+            const FVector2D A=CG.LocalToAbsolute(FVector2D::ZeroVector),B=CG.LocalToAbsolute(CG.GetLocalSize());
+            const FVector2D Min(FMath::Max(PageMin.X,A.X)-1.,FMath::Max(PageMin.Y,A.Y)-1.);
+            const FVector2D Max(FMath::Min(PageMax.X,B.X)+1.,FMath::Min(PageMax.Y,B.Y)+1.);
+            TFunction<void(UWidget*)> Visit=[&](UWidget* Widget)
+            {
+                if(!Widget||!Widget->IsVisible()){return;}
+                const auto& G=Widget->GetCachedGeometry();
+                const FVector2D Start=G.LocalToAbsolute(FVector2D::ZeroVector),End=G.LocalToAbsolute(G.GetLocalSize());
+                if(Start.X<Min.X||Start.Y<Min.Y||End.X>Max.X||End.Y>Max.Y){Outside.AddUnique(Widget->GetName());}
+                if(auto* Container=Cast<UPanelWidget>(Widget))
+                {for(int32 C=0;C<Container->GetChildrenCount();++C){Visit(Container->GetChildAt(C));}}
+            };
+            Visit(Column);
+        }
+        Check(Outside.IsEmpty(),TEXT("Research page contents fit both their column and page: ")+Name,FString::Join(Outside,TEXT(", ")));
     }
     bool Dev(ALDPlayerController& PC,ELDDevTestOp Op,int64 Amount,FName Definition=NAME_None)
     {
@@ -1178,6 +1209,8 @@ public:
             Due=FMath::Max(Due,Now+.6);Step=3;return true;
         }
         if(Now<Due){return true;}
+        if(!bCapturing&&Current.Name.StartsWith(TEXT("Match_Research"))&&PC->HUDUI&&PC->HUDUI->DevTestPanel)
+        {CheckResearchLayout(*PC->HUDUI->DevTestPanel,Current.Name+TEXT("_")+Next.Tag);}
         if(Capture(FString::Printf(TEXT("%s_%s.png"),*Current.Name,Next.Tag))){return true;}
         ++Combo;Step=2;
         return true;

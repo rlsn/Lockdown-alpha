@@ -31,15 +31,17 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Misc/Paths.h"
+#include "Framework/Application/SlateApplication.h"
 
 namespace
 {
 const FLinearColor Bright(.92f,.95f,.97f), Secondary(.73f,.81f,.86f), Accent(1.f,.82f,.4f);
+constexpr int32 ResearchCardsPerPage=4;
 void SetText(UTextBlock* Label,const FString& Value)
 {
     if(Label&&Label->GetText().ToString()!=Value){Label->SetText(FText::FromString(Value));}
 }
-void Show(UWidget* Widget,bool bShow)
+void ResearchShow(UWidget* Widget,bool bShow)
 {
     if(Widget){Widget->SetVisibility(bShow?ESlateVisibility::Visible:ESlateVisibility::Collapsed);}
 }
@@ -102,11 +104,12 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     };
     auto Row=[this](UVerticalBox* Parent)
     {
-        auto* W=WidgetTree->ConstructWidget<UHorizontalBox>();Parent->AddChildToVerticalBox(W)->SetPadding(FMargin(0,0,0,7));return W;
+        auto* W=WidgetTree->ConstructWidget<UHorizontalBox>();Parent->AddChildToVerticalBox(W)->SetPadding(FMargin(0,0,0,5));return W;
     };
     auto Button=[this](UHorizontalBox* Parent,const FString& Label,TFunction<void()> Action,FName Name=NAME_None)
     {
         auto* W=LDWidgets::Button(WidgetTree,Label,MoveTemp(Action),false,Name);
+        auto Style=W->GetStyle();Style.NormalPadding=FMargin(12,6);Style.PressedPadding=Style.NormalPadding;W->SetStyle(Style);
         auto* S=Parent->AddChildToHorizontalBox(W);S->SetPadding(FMargin(0,0,8,0));S->SetVerticalAlignment(VAlign_Center);return W;
     };
     auto Picker=[this]()
@@ -129,7 +132,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     };
     auto Heading=[&](UVerticalBox* Parent,const FString& Value)
     {
-        auto* W=Text(Value,19);W->SetColorAndOpacity(Accent);Parent->AddChildToVerticalBox(W)->SetPadding(FMargin(0,8,0,10));
+        auto* W=Text(Value,17);W->SetColorAndOpacity(Accent);Parent->AddChildToVerticalBox(W)->SetPadding(FMargin(0,6,0,6));
     };
     auto Note=[&](UVerticalBox* Parent,const FString& Value)
     {Parent->AddChildToVerticalBox(Text(Value,14,true))->SetPadding(FMargin(0,4,0,8));};
@@ -191,6 +194,26 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
     FullControls.Add(Button(Quick,TEXT("补满资源"),[this](){Send(ELDDevTestOp::RefillResources);},TEXT("DevTestRefill")));
     FullControls.Add(Button(Quick,TEXT("重置冷却"),[this](){Send(ELDDevTestOp::ResetCooldowns);},TEXT("DevTestCooldowns")));
+    FullControls.Add(Button(Quick,TEXT("停止当前动作"),[this]()
+    {
+        if(auto* PC=Cast<ALDPlayerController>(GetOwningPlayer()))
+        {
+            FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Cleared);
+            PC->StopCombatAndOrders();ShowFeedback(TEXT("已发送停止意图；已释放效果继续结算。"));
+        }
+    },TEXT("ResearchStopAction")));
+    auto* Breakouts=Picker();Breakouts->Rename(TEXT("ResearchBreakoutPicker"),WidgetTree);
+    for(const auto& P:LDBreakoutPresets::All()){Breakouts->AddOption(P.Label);}
+    Breakouts->SetSelectedIndex(0);Quick->AddChildToHorizontalBox(Breakouts)->SetPadding(FMargin(8,0));
+    FullControls.Add(Breakouts);
+    auto* ApplyBreakout=Button(Quick,TEXT("替换为样板"),[this,Breakouts]()
+    {
+        const auto Presets=LDBreakoutPresets::All();const int32 I=Breakouts->GetSelectedIndex();
+        if(Presets.IsValidIndex(I)){Send(ELDDevTestOp::ApplyBreakoutPreset,0,FName(Presets[I].Id));}
+        else{ShowFeedback(TEXT("先选择质变样板。"));}
+    },TEXT("ResearchApplyBreakout"));
+    ApplyBreakout->SetToolTipText(FText::FromString(TEXT("用所选质变样板替换本人构筑；原子草稿仍在构筑页。")));
+    FullControls.Add(ApplyBreakout);
     auto* Research=WidgetTree->ConstructWidget<UVerticalBox>();ResearchBody=Research;Root->AddChildToVerticalBox(Research);
     auto* Nav=Row(Research);
     const TCHAR* Names[]={TEXT("战斗"),TEXT("构筑"),TEXT("场景"),TEXT("节奏"),TEXT("AI 对手"),TEXT("遥测")};
@@ -200,8 +223,10 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Tabs.Add(Tab);
     }
     PageTitle=Text(TEXT(""));PageTitle->SetColorAndOpacity(Accent);Research->AddChildToVerticalBox(PageTitle)->SetPadding(FMargin(0,0,0,8));
-    Pages=WidgetTree->ConstructWidget<UWidgetSwitcher>();
-    auto* PageSize=WidgetTree->ConstructWidget<USizeBox>();PageSize->SetHeightOverride(580);PageSize->SetContent(Pages);Research->AddChildToVerticalBox(PageSize);
+    Pages=WidgetTree->ConstructWidget<UWidgetSwitcher>(UWidgetSwitcher::StaticClass(),TEXT("ResearchPages"));
+    auto* PageSize=WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),TEXT("ResearchPageArea"));
+    PageSize->SetHeightOverride(580);PageSize->SetClipping(EWidgetClipping::ClipToBounds);
+    PageSize->SetContent(Pages);Research->AddChildToVerticalBox(PageSize);
     TArray<UVerticalBox*> Left,Right;
     for(int32 I=0;I<6;++I)
     {
@@ -215,7 +240,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     }
     {
         auto* L=Left[0];auto* R=Right[0];Heading(L,TEXT("本人战斗状态"));
-        CombatDetails=Text(TEXT("等待本人战斗投影"),16,true);L->AddChildToVerticalBox(CombatDetails);
+        CombatDetails=Text(TEXT("等待本人战斗投影"),15);CombatDetails->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);L->AddChildToVerticalBox(CombatDetails);
         auto* Line=Row(L);
         Button(Line,TEXT("和平：开"),[this](){Send(ELDDevTestOp::SetPeaceful,1);});
         Button(Line,TEXT("和平：关"),[this](){Send(ELDDevTestOp::SetPeaceful,0);});
@@ -238,13 +263,6 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
             Button(Line,Ground[I],[this,I](){Send(ELDDevTestOp::SpawnGroundState,I+1);},FName(*FString::Printf(TEXT("DevTestGround%d"),I+1)));
         }
         HostControls.Add(Button(Line,TEXT("清除全部地面"),[this](){Send(ELDDevTestOp::ClearGroundStates);}));
-        Heading(L,TEXT("一键质变样板 · 会替换本人构筑"));
-        int32 I=0;
-        for(const auto& P:LDBreakoutPresets::All())
-        {
-            if(I++%2==0){Line=Row(L);}
-            const FName Id(P.Id);Button(Line,P.Label,[this,Id](){Send(ELDDevTestOp::ApplyBreakoutPreset,0,Id);});
-        }
         Heading(R,TEXT("测试属性 · 在构筑之上叠加"));
         AttributePicker=Picker();
         for(const auto& F:LDDevTest::StatFields()){AttributePicker->AddOption(LDDevPanel::StatLabel(F));}
@@ -325,17 +343,17 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         CardSkillPicker=Picker();
         for(const TCHAR* T:{TEXT("未指定"),TEXT("Q"),TEXT("W"),TEXT("E")}){CardSkillPicker->AddOption(T);}
         CardSkillPicker->SetSelectedIndex(0);Line->AddChildToHorizontalBox(CardSkillPicker);
-        for(int32 I=0;I<6;++I)
+        for(int32 I=0;I<ResearchCardsPerPage;++I)
         {
-            Line=Row(R);DraftCardRows.Add(Line);auto* Label=Text(TEXT(""),14);DraftCardLabels.Add(Label);
+            Line=Row(R);DraftCardRows.Add(Line);auto* Label=Text(TEXT(""),14);Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);DraftCardLabels.Add(Label);
             Line->AddChildToHorizontalBox(Label)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
             Button(Line,TEXT("移除"),[this,I]()
-            {if(ReadDraft()&&Draft.Cards.IsValidIndex(CardPage*6+I)){Draft.Cards.RemoveAt(CardPage*6+I);RefreshDraft();}});
+            {if(ReadDraft()&&Draft.Cards.IsValidIndex(CardPage*ResearchCardsPerPage+I)){Draft.Cards.RemoveAt(CardPage*ResearchCardsPerPage+I);RefreshDraft();}});
         }
         Line=Row(R);
         Button(Line,TEXT("上一页"),[this](){if(ReadDraft()){CardPage=FMath::Max(0,CardPage-1);RefreshDraft();}});
         CardPageLabel=Text(TEXT(""));Line->AddChildToHorizontalBox(CardPageLabel);
-        Button(Line,TEXT("下一页"),[this](){if(ReadDraft()){CardPage=FMath::Min(CardPage+1,FMath::Max(0,(Draft.Cards.Num()-1)/6));RefreshDraft();}});
+        Button(Line,TEXT("下一页"),[this](){if(ReadDraft()){CardPage=FMath::Min(CardPage+1,FMath::Max(0,(Draft.Cards.Num()-1)/ResearchCardsPerPage));RefreshDraft();}});
         DraftDetails=Text(TEXT(""),14,true);R->AddChildToVerticalBox(DraftDetails);
         Note(R,TEXT("保留原有技能、卡牌兼容、容量与点数规则。无效组合整体拒绝，不会部分安装。"));
     }
@@ -362,7 +380,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     }
     {
         auto* L=Left[3];auto* R=Right[3];Heading(L,TEXT("等级、经验与阶段"));
-        PacingDetails=Text(TEXT("等待公开对局时钟"),16,true);L->AddChildToVerticalBox(PacingDetails);
+        PacingDetails=Text(TEXT("等待公开对局时钟"),15,true);L->AddChildToVerticalBox(PacingDetails);
         auto* Line=Row(L);XPBox=Field(TEXT("1"),TEXT("DevTestXPAmount"));Line->AddChildToHorizontalBox(XPBox);
         Button(Line,TEXT("给予经验"),[this](){SendAmount(ELDDevTestOp::GrantExperience,XPBox->GetText().ToString());},TEXT("DevTestXP"));
         Line=Row(L);MomentumBox=Field(TEXT("0"),TEXT("DevTestMomentumAmount"));Line->AddChildToHorizontalBox(MomentumBox);
@@ -416,8 +434,9 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Button(Line,TEXT("设为测量起点"),[this](){Sample(false,1);},TEXT("ResearchBaseline"));
         Button(Line,TEXT("记录 A"),[this](){Sample(false,2);},TEXT("ResearchTrialA"));
         Button(Line,TEXT("记录 B"),[this](){Sample(false,3);},TEXT("ResearchTrialB"));
-        TelemetryDetails=Text(TEXT("等待权威样本"),15,true);L->AddChildToVerticalBox(TelemetryDetails);
-        Note(L,TEXT("复用正式 Combat ledger：不计休息训练与隔离组。DPS 按真实模拟时间，包含所选区间内的等待；切换构筑不会清除已释放效果。"));
+        TelemetryDetails=Text(TEXT("等待权威样本"),14);TelemetryDetails->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+        TelemetryDetails->SetToolTipText(FText::FromString(TEXT("复用正式 Combat ledger：不计休息训练与隔离组。DPS 按真实模拟时间，包含所选区间内的等待；切换构筑不会清除已释放效果。")));
+        L->AddChildToVerticalBox(TelemetryDetails);
         Heading(R,TEXT("伤害来源 · 本次测量区间"));
         SourceDetails=Text(TEXT("尚无伤害"),15,true);R->AddChildToVerticalBox(SourceDetails);
         Line=Row(R);Button(Line,TEXT("上一页"),[this](){SourcePage=FMath::Max(0,SourcePage-1);RefreshSources();});
@@ -523,22 +542,24 @@ void ULDDevTestPanel::Present(const FLDProgressionView* P,const FLDCombatOwnerVi
 {
     if(!MainPanel){return;}Catalog=Content;if(Content){BuildCatalog(*Content);}
     const bool Practice=ALDVFXTestGameMode::IsTestWorld(GetWorld());
-    Show(VFXSection,Practice);Show(ResearchBody,!Practice);
-    for(const auto& W:FullControls){Show(W,!Practice);}
+    ResearchShow(VFXSection,Practice);ResearchShow(ResearchBody,!Practice);
+    for(const auto& W:FullControls){ResearchShow(W,!Practice);}
     if(DummyHealthButton){DummyHealthButton->SetIsEnabled(Host);}
-    Show(ReturnFromPracticeButton,Practice&&Host);
+    ResearchShow(ReturnFromPracticeButton,Practice&&Host);
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     SetText(StatusText,LDDevPanel::StatusLine(P));
     SetText(NoCooldownLabel,C&&C->bUnlimitedSkills?TEXT("无限技能：开"):TEXT("无限技能：关"));
     const auto* State=GetWorld()->GetGameState<ALDGameState>();
     if(State){SetText(DummyHealthState,State->DemoLobby.bVFXDummyInfiniteHealth?TEXT("假人无限生命：开"):TEXT("假人无限生命：关"));}
+    const bool NewMatch=P&&P->bValid&&P->Generation!=ShownMatch;
+    if(NewMatch){ShownMatch=P->Generation;LastAction={};}
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
     for(const auto& W:HostControls){W->SetIsEnabled(Host);}
     PresentFeel();
-    if(P&&P->bValid&&P->Generation!=ShownMatch)
+    if(NewMatch)
     {
-        ShownMatch=P->Generation;LatestSample={};Baseline={};TrialA={};TrialB={};bReading=false;SampleRequest=0;
-        bCaptureDraft=false;bSampleBaseline=false;CaptureTrial=0;LastAction={};PresentTelemetry();
+        LatestSample={};Baseline={};TrialA={};TrialB={};bReading=false;SampleRequest=0;
+        bCaptureDraft=false;bSampleBaseline=false;CaptureTrial=0;PresentTelemetry();
     }
     if(C&&C->bHasBody)
     {
@@ -549,7 +570,7 @@ void ULDDevTestPanel::Present(const FLDProgressionView* P,const FLDCombatOwnerVi
             Value+=FString::Printf(TEXT("%s  冷却 %.2fs  劲 %.2f  距离 %dcm\n"),
                 *LDHUD::ContentName(Content,E.DefinitionId.ToString()),FMath::Max<int64>(0,E.ReadyAtMs-C->AsOfMs)/1000.,E.MomentumCostP2/100.,E.RangeCm);
         }
-        Value+=FString::Printf(TEXT("状态 %d 项 · 行动阶段 %u · 和平 %s\n"),C->Statuses.Num(),uint32(C->ActionPhase),PC&&PC->bDevPeaceful?TEXT("开"):TEXT("关"));
+        Value+=FString::Printf(TEXT("状态 %d 项 · 行动阶段 %u · 和平 %s"),C->Statuses.Num(),uint32(C->ActionPhase),PC&&PC->bDevPeaceful?TEXT("开"):TEXT("关"));
         SetText(CombatDetails,Value);
     }
     else{SetText(CombatDetails,TEXT("本人角色未就绪；死亡、换场时不能传送或试打。"));}
@@ -558,7 +579,7 @@ void ULDDevTestPanel::Present(const FLDProgressionView* P,const FLDCombatOwnerVi
     if(State)
     {
         const auto Timeline=LDHUD::TimelineBanner(State->PublicMatch,PC?PC->OwnerState.ContenderId:FGuid(),State->DemoClock.IsValid(),State->DemoClock.NowMs);
-        SetText(PacingDetails,FString::Printf(TEXT("对局 %u · %s\n%s\n%s\n权威模拟时间 %.2fs\n"),State->DemoLobby.Generation,
+        SetText(PacingDetails,FString::Printf(TEXT("对局 %u · %s\n%s\n%s\n权威模拟时间 %.2fs"),State->DemoLobby.Generation,
             *LDHUD::PhaseLine(State->DemoLobby.Phase),*Timeline.Headline,*Timeline.Detail,State->DemoClock.NowMs/1000.));
         FString Key;
         for(const auto& Member:State->DemoLobby.Members){Key+=Member.ContenderId.ToString()+Member.Name;}
@@ -662,10 +683,10 @@ void ULDDevTestPanel::RefreshDraft()
         DeliveryPickers[I]->SetSelectedIndex(Open?DeliveryIds[I].IndexOfByKey(Draft.Actives[I].DefinitionId):0);
         NonAttackPickers[I]->SetSelectedIndex(Open&&Draft.Actives[I].bNonAttack?1:0);
     }
-    CardPage=FMath::Clamp(CardPage,0,FMath::Max(0,(Draft.Cards.Num()-1)/6));
+    CardPage=FMath::Clamp(CardPage,0,FMath::Max(0,(Draft.Cards.Num()-1)/ResearchCardsPerPage));
     for(int32 I=0;I<DraftCardLabels.Num();++I)
     {
-        const int32 Index=CardPage*6+I;const bool Exists=Draft.Cards.IsValidIndex(Index);Show(DraftCardRows[I],Exists);
+        const int32 Index=CardPage*ResearchCardsPerPage+I;const bool Exists=Draft.Cards.IsValidIndex(Index);ResearchShow(DraftCardRows[I],Exists);
         if(!Exists){continue;}const auto& Card=Draft.Cards[Index];
         FString Target=TEXT("库");
         if(Card.Target.Kind==ELDCardTargetKind::Body){Target=TEXT("本体");}
@@ -678,7 +699,7 @@ void ULDDevTestPanel::RefreshDraft()
             *Target,*Pick,Elements[uint8(Card.Target.Element)]);
         SetText(DraftCardLabels[I],Label);DraftCardLabels[I]->SetToolTipText(FText::FromString(Label+TEXT("\n")+Card.DefinitionId.ToString()));
     }
-    SetText(CardPageLabel,FString::Printf(TEXT(" %d / %d · %d 张 "),CardPage+1,FMath::Max(1,(Draft.Cards.Num()+5)/6),Draft.Cards.Num()));
+    SetText(CardPageLabel,FString::Printf(TEXT(" %d / %d · %d 张 "),CardPage+1,FMath::Max(1,FMath::DivideAndRoundUp(Draft.Cards.Num(),ResearchCardsPerPage)),Draft.Cards.Num()));
     FLDGrowthBuild Preview;FString Error;const auto Reason=LDResearch::Compile(*Catalog,Draft,1,Preview,Error);
     int64 Points=0;
     if(Reason==ELDGrowthReason::None){LDProgression::UnspentPoints(*Catalog,Preview,Draft.XP,Points);}
@@ -722,7 +743,7 @@ void ULDDevTestPanel::AddDraftCard()
         }
     }
     Card.Target.Element=ELDDemoElement(FMath::Max(0,ElementPicker->GetSelectedIndex()));
-    Draft.Cards.Add(Card);CardPage=(Draft.Cards.Num()-1)/6;RefreshDraft();
+    Draft.Cards.Add(Card);CardPage=(Draft.Cards.Num()-1)/ResearchCardsPerPage;RefreshDraft();
 }
 void ULDDevTestPanel::ApplyDraft(bool AI)
 {
@@ -795,7 +816,7 @@ void ULDDevTestPanel::HandleResult(const FLDDevTestResult& R)
                 auto& Trial=CaptureTrial==1?TrialA:TrialB;Trial=LatestSample;Trial.Build=Baseline.Build;
                 Trial.AtMs-=Baseline.AtMs;
                 for(int32 I=0;I<Trial.Facts.Num();++I){Trial.Facts[I]-=Baseline.Facts[I];}
-                // Revision 0 marks a mixed-build interval, not a pure build comparison.
+                // Revision 0 marks an observed build change during this interval.
                 if(LatestSample.BuildRevision!=Baseline.BuildRevision){Trial.BuildRevision=0;}
             }
             PresentTelemetry();
@@ -813,8 +834,8 @@ void ULDDevTestPanel::PresentTelemetry()
         SetText(TelemetryDetails,TEXT("等待权威样本"));SetText(SourceDetails,TEXT("此区间尚无伤害。"));
         SetText(SourcePageLabel,TEXT(""));SetText(ComparisonDetails,TEXT("先设起点，再记录 A；重新设起点后记录 B。"));return;
     }
-    FString Value=FString::Printf(TEXT("对局 %u · 构筑修订 %llu · 采样 %.2fs\n测量区间 %.2fs%s\n"),
-        LatestSample.Match,LatestSample.BuildRevision,LatestSample.AtMs/1000.,(LatestSample.AtMs-Baseline.AtMs)/1000.,
+    FString Value=FString::Printf(TEXT("对局 %u · 修订 %llu · 区间 %.2fs%s\n"),
+        LatestSample.Match,LatestSample.BuildRevision,(LatestSample.AtMs-Baseline.AtMs)/1000.,
         LatestSample.BuildRevision==Baseline.BuildRevision?TEXT(""):TEXT(" · 混合构筑"));
     for(int32 I=0;I<LatestSample.Facts.Num();++I)
     {
@@ -829,7 +850,7 @@ void ULDDevTestPanel::PresentTelemetry()
         if(!Trial.Match){return FString::Printf(TEXT("%s  尚未记录\n"),Name);}
         return FString::Printf(TEXT("%s  %.2fs · 伤害 %s · DPS %.2f\n等级 %u · %d 张牌 · %s\n"),Name,Trial.AtMs/1000.,
             *FactValue(0,Trial.Facts[0]),Trial.AtMs>0?double(Trial.Facts[0])*10./Trial.AtMs:0.,uint32(Trial.Build.Level),Trial.Build.Cards.Num(),
-            Trial.BuildRevision?TEXT("单一构筑"):TEXT("混合构筑"));
+            Trial.BuildRevision?TEXT("期间未改构筑"):TEXT("期间构筑有变"));
     };
     SetText(ComparisonDetails,Describe(TrialA,TEXT("A"))+Describe(TrialB,TEXT("B")));RefreshSources();
 }
@@ -854,16 +875,20 @@ void ULDDevTestPanel::RefreshSources()
 void ULDDevTestPanel::ExportTelemetry()
 {
     if(!LatestSample.Match){ShowFeedback(TEXT("先获取权威样本。"));return;}
-    FString CSV=TEXT("scope,match,revision,duration_ms,fact,value\n");
+    FString CSV=TEXT("scope,match,revision,duration_ms,fact,value,unit\n");
     auto Append=[&](const TCHAR* Name,const FLDResearchSample& S)
     {
         if(!S.Match){return;}
-        for(int32 I=0;I<S.Facts.Num();++I){CSV+=FString::Printf(TEXT("%s,%u,%llu,%lld,%s,%lld\n"),Name,S.Match,S.BuildRevision,S.AtMs,LDBuildBlueprint::FactKey(ELDBlueprintFact(I)),S.Facts[I]);}
+        for(int32 I=0;I<S.Facts.Num();++I){CSV+=FString::Printf(TEXT("%s,%u,%llu,%lld,%s,%lld,%s\n"),
+            Name,S.Match,S.BuildRevision,S.AtMs,LDBuildBlueprint::FactKey(ELDBlueprintFact(I)),S.Facts[I],CounterFact(I)?TEXT("count"):TEXT("P2"));}
         auto Field=[&](const FString& Key,FString Value)
         {
             Value.ReplaceInline(TEXT("\""),TEXT("\"\""));
-            CSV+=FString::Printf(TEXT("%s,%u,%llu,%lld,%s,\"%s\"\n"),Name,S.Match,S.BuildRevision,S.AtMs,*Key,*Value);
+            CSV+=FString::Printf(TEXT("%s,%u,%llu,%lld,%s,\"%s\",text\n"),Name,S.Match,S.BuildRevision,S.AtMs,*Key,*Value);
         };
+        if(const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer()))
+        {if(const auto* Own=PC->ReadOwnProgression()){Field(TEXT("catalog_digest"),Own->CatalogDigest.ToHex());}}
+        Field(TEXT("map"),MapIdentity(GetWorld()));
         Field(TEXT("build_level"),FString::FromInt(S.Build.Level));Field(TEXT("build_xp"),FString::Printf(TEXT("%lld"),S.Build.XP));
         Field(TEXT("build_extra_points"),FString::Printf(TEXT("%lld"),S.Build.ExtraPoints));
         Field(TEXT("build_shop_spent_points"),FString::Printf(TEXT("%lld"),S.Build.ShopSpentPoints));
