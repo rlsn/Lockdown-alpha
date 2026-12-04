@@ -243,7 +243,7 @@ bool FLDHUDLifeStatusTest::RunTest(const FString& Parameters)
     TestEqualSensitive(TEXT("Respawn time without the matching clock is unavailable"),LDHUD::LifeStatus(Own,false,0),FString(LDTerms::Dead)+TEXT(" · ")+LDTerms::RespawnWait+TEXT("（时间同步中）"));
     FLDCombatOwnerView Combat;Combat.Generation=2;Combat.Life=3;Combat.RespawnDurationMs=10000;
     const LDHUD::FDeathView Death=LDHUD::Death(Own,true,2350,false,&Combat);
-    TestTrue(TEXT("The death banner names the state and the countdown and keeps the build"),Death.bVisible&&Death.Title==LDTerms::DeathTitle&&Death.Countdown==FString(LDTerms::RespawnWait)+TEXT(" 9.7s")&&Death.Note==LDTerms::DeathNote());
+    TestTrue(TEXT("The death banner names the state and the countdown and keeps the build"),Death.bVisible&&Death.Title==LDTerms::DeathTitle&&Death.Countdown==LDTerms::RespawnIn(10));
     TestTrue(TEXT("The death ring uses the server's full wait and a compact clock"),
         Death.bWaiting&&Death.bProgressKnown&&FMath::IsNearlyEqual(Death.Progress,.965f)&&Death.Clock==TEXT("0:10"));
     TestEqual(TEXT("An early clock cannot make the ring exceed a full circle"),LDHUD::Death(Own,true,1000,false,&Combat).Progress,1.f);
@@ -780,6 +780,31 @@ bool FLDHUDCardTextTest::RunTest(const FString& Parameters)
         BlueprintHistory.Contains(TEXT("card_double_dash → 冲刺（D）"))
         &&BlueprintHistory.Contains(FString(TEXT("card_live_wire → "))+LDTerms::ColumnBody+TEXT(" · ")+LDHUD::ElementName(ELDDemoElement::Fire))
         &&!BlueprintHistory.Contains(TEXT("body ·")));
+    {
+        // The blueprint page names the current endings and no developer metadata.
+        FLDBlueprintRecord Ended=BlueprintRecord;
+        Ended.EndReason=TEXT("score_reached");Ended.Outcome=TEXT("won");Ended.ProductVersion=TEXT("0.0.0-test");Ended.FinalRevision=777;
+        const FString Won=ULDBlueprintPanel::Describe(Ended,nullptr);
+        Ended.EndReason=TEXT("score_timeout");Ended.Outcome=TEXT("lost");
+        const FString Timed=ULDBlueprintPanel::Describe(Ended,nullptr);
+        Ended.EndReason=TEXT("no_champion");Ended.Outcome=TEXT("none");
+        const FString Nobody=ULDBlueprintPanel::Describe(Ended,nullptr);
+        TestTrue(TEXT("Blueprint outcomes read the current endings"),Won.Contains(TEXT("交够徽章获胜"))&&Timed.Contains(TEXT("到时判胜"))
+            &&Nobody.Contains(TEXT("无人获胜")));
+        TestTrue(TEXT("Blueprint text hides protocol, catalog and revision metadata"),!Won.Contains(TEXT("0.0.0-test"))&&!Won.Contains(TEXT("777"))
+            &&!Won.Contains(TEXT("协议"))&&!Won.Contains(TEXT("修订")));
+    }
+    {
+        // 怎么玩 names the keys the player has bound, never the literal defaults.
+        LDTerms::FHowToKeys Keys;
+        Keys.Move=TEXT("鼠标左键");Keys.Q=TEXT("1");Keys.W=TEXT("2");Keys.E=TEXT("3");Keys.Build=TEXT("F1");Keys.Stats=TEXT("F2");
+        FString Cards;
+        for(int32 Index=0;Index<LDTerms::HowToCards;++Index){Cards+=LDTerms::HowToTitle(Index)+LDTerms::HowToBody(Index,Keys);}
+        TestTrue(TEXT("How-to cards use the bound keys"),Cards.Contains(TEXT("鼠标左键"))&&Cards.Contains(TEXT("1/2/3"))
+            &&Cards.Contains(TEXT("F1"))&&Cards.Contains(TEXT("F2")));
+        TestFalse(TEXT("How-to cards name no default key"),Cards.Contains(TEXT("右键"))||Cards.Contains(TEXT("Q/W/E"))
+            ||Cards.Contains(TEXT(" B "))||Cards.Contains(TEXT(" C ")));
+    }
     TestTrue(TEXT("Keyword lines explain each keyword in bold"),LDHUD::KeywordLines({TEXT("定身")}).Num()==1
         &&LDHUD::KeywordLines({TEXT("定身")})[0].StartsWith(TEXT("<b>定身</>：")));
     for(const TCHAR* Reaction:{LDTerms::ReactionFog,LDTerms::ReactionConduct,LDTerms::ReactionOverload})
@@ -1518,9 +1543,7 @@ bool FLDHUDDeathCauseTest::RunTest(const FString& Parameters)
     AddNotice(6,Self,FGuid(),ELDKillCause::Unowned,90000);
     TestEqualSensitive(TEXT("A death without a contender owner says so"),CauseAt(7,60000),FString(TEXT("无参赛者击杀")));
     FLDOwnerState Own;Own.LifePhase=ELDLifePhase::Dead;Own.RespawnAtMs=12000;
-    const FString Note=LDHUD::Death(Own,true,0).Note;
-    TestTrue(TEXT("The death note is the one short glossary line that keeps the build"),Note.Len()<=24&&!Note.Contains(TEXT("；"))&&!Note.Contains(TEXT("\n"))
-        &&Note==LDTerms::DeathNote());
+    TestEqualSensitive(TEXT("The death countdown counts whole seconds to the return, no reassurance line"),LDHUD::Death(Own,true,0).Countdown,LDTerms::RespawnIn(12));
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDKillFeedSelfTest,"Lockdown.Rules.HUDKillFeedSelf",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -1822,7 +1845,7 @@ bool FLDHUDBuildGateTest::RunTest(const FString& Parameters)
     Receipt.DefinitionId=NAME_None;
     TestEqualSensitive(TEXT("A receipt without a result never claims one"),LDHUD::BuildReceiptText(Receipt,nullptr),FString(TEXT("回执缺少结果，请以当前状态为准。")));
     Receipt.Kind=ELDBuildCommandKind::AllocatePoints;Receipt.PointsSpent={2,0,1,0,0};Receipt.UnspentPointsAfter=3;
-    TestEqualSensitive(TEXT("An allocation names the points added and left"),LDHUD::BuildReceiptText(Receipt,nullptr),FString(TEXT("已加 3 点，还剩 3 点")));
+    TestEqualSensitive(TEXT("An allocation names the points added and left"),LDHUD::BuildReceiptText(Receipt,nullptr),LDTerms::PointsAdded(3,3));
     Receipt.Header.Family=ELDGrowthFamily::Build;Receipt.Header.Generation=3;Receipt.Header.OriginalLife=2;Receipt.Header.RequestId=7;
     Receipt.Header.Revisions.bHasBuild=true;Receipt.Header.Revisions.BuildRevision=9;
     TestTrue(TEXT("A confirmed allocation in this life may show success feedback"),LDHUD::AppliedStatFeedback(Receipt,3,2,7,5));
@@ -1844,7 +1867,7 @@ bool FLDHUDBuildGateTest::RunTest(const FString& Parameters)
         // #198 rest services: each applied receipt names what it did; a missing field never reads as a success.
         FLDBuildReceipt Rest;Rest.Header.Outcome=ELDReceiptOutcome::Applied;
         Rest.Kind=ELDBuildCommandKind::Respec;Rest.PointsRefunded=5;Rest.UnspentPointsAfter=7;
-        TestEqualSensitive(TEXT("A respec names the refund and the unspent points"),LDHUD::BuildReceiptText(Rest,nullptr),FString(TEXT("已洗点：返还 5 点，现有 7 点未分配")));
+        TestEqualSensitive(TEXT("A respec names the refund and the unspent points"),LDHUD::BuildReceiptText(Rest,nullptr),LDTerms::Respecced(5,7));
         Rest.Header.Outcome=ELDReceiptOutcome::Rejected;Rest.Header.Reason=uint16(ELDGrowthReason::ShopSoldOut);
         TestEqualSensitive(TEXT("A refused rest service names its reason"),LDHUD::BuildReceiptText(Rest,nullptr),
             FString(TEXT("没有生效："))+LDHUD::GrowthReasonText(ELDGrowthReason::ShopSoldOut));

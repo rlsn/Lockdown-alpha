@@ -83,7 +83,7 @@ public:
     TWeakObjectPtr<ULDComponentStorage> Storage;
     TWeakObjectPtr<ULDStatBar> StatBar;
     TWeakObjectPtr<ULDChoicesPanel> Choices;
-    // A local refusal line (the HUD's toast).
+    // A local refusal line (the HUD's personal lane).
     TFunction<void(const FString&)> Notify;
     // The closed chip's click: opens the page (the HUD's B).
     TFunction<void()> OpenPage;
@@ -212,6 +212,13 @@ private:
     // The batches' pages (first shown index of each) when even folded they do not fit, and the page shown.
     TArray<int32> BatchPages;
     int32 BatchPage=0;
+    // The library's and the shop's pages (first card or shelf item of each) when even the smallest cells do not fit, and
+    // the page shown; a tab change starts at the first page.
+    TArray<int32> TabPages;
+    int32 TabPage=0;
+    // The page bar's pages for the shown tab (the batches' or the library's and the shop's) and the one shown.
+    int32 PageCount() const {return Tab==ETab::Offers?BatchPages.Num():TabPages.Num();}
+    int32 PageShown() const {return Tab==ETab::Offers?BatchPage:TabPage;}
     // Each strip group's first shown card (key Host*2+group) when its cards do not fit: the +N chip pages through them.
     TMap<int32,int32> StripFrom;
     // A press on this part keeps an open tree (its nodes and the icon that opened it); any other press only closes it.
@@ -436,6 +443,7 @@ private:
     void PaintInstalled(LDRingPaint::FPainter& P) const;
     void PaintTabs(LDRingPaint::FPainter& P) const;
     void PaintBatches(LDRingPaint::FPainter& P) const;
+    void PaintPageBar(LDRingPaint::FPainter& P) const;
     void PaintLibrary(LDRingPaint::FPainter& P) const;
     void PaintStats(LDRingPaint::FPainter& P) const;
     void PaintShop(LDRingPaint::FPainter& P) const;
