@@ -1079,13 +1079,28 @@ void ULDDevTestPanel::Present(const FLDProgressionView* Progression,const FLDCom
         ShownView=*Progression;
     }
     if(const uint64 Mask=ComputeAvailable(); Mask!=AvailableMask){AvailableMask=Mask;ApplyVisibility();}
+    if((LoadSent>0||bLoadStepDue)&&(!ShownView.bValid||ShownView.Generation!=LoadGeneration||ShownView.Life!=LoadLife))
+    {
+        StopLoad(TEXT("对局或生命已变化"));
+    }
     if(bLoadStepDue&&!LoadSteps.IsEmpty())
     {
         bLoadStepDue=false;
         LoadCurrent=LoadSteps[0];
         LoadSteps.RemoveAt(0);
         ++LoadSent;
-        if(!LoadCurrent.Run()){StopLoad(TEXT("命令没有发送"));}
+        LastRequest=0;
+        bLoadSending=true;
+        const bool bSent=LoadCurrent.Run();
+        bLoadSending=false;
+        TArray<FLDDevTestResult> Early=MoveTemp(LoadEarly);
+        LoadEarly.Reset();
+        if(!bSent){StopLoad(TEXT("命令没有发送"));}
+        else
+        {
+            LoadRequest=LastRequest;
+            for(const FLDDevTestResult& Answer:Early){HandleResult(Answer);}
+        }
     }
     PresentFeel();
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
@@ -1139,7 +1154,9 @@ bool ULDDevTestPanel::Send(ELDDevTestOp Op,int64 Amount,FName Definition,uint8 S
     // A Listen Host answers inside Submit, so "sent" is shown first and the authority's answer replaces it.
     ShowFeedback(FString::Printf(TEXT("%s 已发送"),LDDevTest::OpLabel(Op)));
     ELDGrowthReason Reason=ELDGrowthReason::None;
-    if(Submit(Op,Amount,Reason,Definition,SlotIndex,Stat)==0)
+    const uint64 Request=Submit(Op,Amount,Reason,Definition,SlotIndex,Stat);
+    LastRequest=Request;
+    if(Request==0)
     {
         ShowFeedback(FString::Printf(TEXT("%s 没有发送（%s）"),LDDevTest::OpLabel(Op),LDGrowthWire::ReasonName(Reason)),DevPanelWarning);
         return false;
@@ -1178,7 +1195,10 @@ void ULDDevTestPanel::HandleResult(const FLDDevTestResult& Result)
     const bool bRefused=Result.Status==ELDAdmissionStatus::AdmissionRejected
         ||(Result.Status==ELDAdmissionStatus::Final&&Result.bHasReceipt&&!bApplied);
     ShowFeedback(LDDevPanel::ResultLine(Result),bApplied?DevPanelApplied:bRefused?DevPanelWarning:DevPanelSecondary);
-    if(LoadSent==0){return;}
+    if(bLoadSending){LoadEarly.Add(Result);return;}
+    // Only the replay's own request, in its final or refused state, moves the replay.
+    if(LoadSent==0||LoadRequest==0||Result.RequestId!=LoadRequest||(!bApplied&&!bRefused)){return;}
+    LoadRequest=0;
     if(bRefused)
     {
         // An install may wait for a card later in the list; stop once every waiting install was refused in a row.
@@ -1247,6 +1267,7 @@ void ULDDevTestPanel::SaveBuild(int32 Index)
 void ULDDevTestPanel::LoadBuild(int32 Index)
 {
     if(LoadSent>0||!LoadSteps.IsEmpty()){ShowFeedback(TEXT("读取构筑：上一次读取还没完成"),DevPanelWarning);return;}
+    if(!ShownView.bValid){ShowFeedback(TEXT("读取构筑：构筑同步中"),DevPanelWarning);return;}
     FString Saved;
     LDDevPanel::FSavedBuild Build;
     if(!GConfig||!GConfig->GetString(DevPanelConfigSection,*FString::Printf(TEXT("Build%d"),Index),Saved,GGameIni)||Saved.IsEmpty())
@@ -1276,6 +1297,9 @@ void ULDDevTestPanel::LoadBuild(int32 Index)
     for(const auto& Stat:Build.Stats){Add([this,Stat](){return Send(ELDDevTestOp::AllocatePoints,Stat.Value,Stat.Key);});}
     LoadSent=0;
     LoadDeferred=0;
+    LoadRequest=0;
+    LoadGeneration=ShownView.Generation;
+    LoadLife=ShownView.Life;
     bLoadStepDue=true;
     ShowFeedback(FString::Printf(TEXT("读取存档 %d：共 %d 步"),Index+1,LoadSteps.Num()),DevPanelSecondary);
 }
@@ -1287,6 +1311,7 @@ void ULDDevTestPanel::StopLoad(const FString& Why)
     LoadSteps.Reset();
     LoadSent=0;
     LoadDeferred=0;
+    LoadRequest=0;
     bLoadStepDue=false;
 }
 

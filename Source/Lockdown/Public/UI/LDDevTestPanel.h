@@ -183,6 +183,14 @@ private:
     const FLDDemoContentDefinitions* ShownContent=nullptr;
     int32 LoadSent=0;
     int32 LoadDeferred=0;
+    // The replay answers only to its own request and stops when the match or the life it started in changes.
+    uint64 LoadRequest=0;
+    uint32 LoadGeneration=0;
+    uint32 LoadLife=0;
+    uint64 LastRequest=0;
+    // A Listen Host can answer inside Submit, before the step knows its request id: those answers wait here.
+    TArray<FLDDevTestResult> LoadEarly;
+    bool bLoadSending=false;
     bool bLoadStepDue=false;
     uint64 AvailableMask=0;
     FString LastLabel;

@@ -65,20 +65,8 @@ bool ALDCombatDirector::DevKill(const FGuid& Contender, const FLDGameplayWritePe
         Detail = TEXT("The contender has no living combat body to kill.");
         return false;
     }
-    if (Body->Resources.HpP2 != 0)
-    {
-        Body->Resources.HpP2 = 0;
-        ++Body->Resources.Revision;
-    }
-    // No source and no credit owner: the ordinary lock records a death that pays nobody.
-    const FLDCombatHit Nobody;
-    FString Error;
-    if (!LockDeath(*Actor, *Body, Nobody, Error))
-    {
-        Detail = Error;
-        return false;
-    }
-    Detail = TEXT("death locked; it settles at the next boundary");
+    DevKills.Add(Contender);
+    Detail = TEXT("dies at the next boundary");
     return true;
 }
 

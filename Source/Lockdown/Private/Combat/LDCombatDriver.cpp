@@ -346,6 +346,18 @@ bool ALDCombatDirector::RunEffects(const FLDGameplayWritePermit& Permit, FString
     if (!Mode || Mode->ValidateWritePermit(Permit,ELDCommitPhase::Effects)!=ELDCommitReject::None)
     { Error=TEXT("Combat effects require the current Effects permit."); return false; }
     const int64 Now=Mode->GetAuthorityNowMs();
+#if WITH_DEV_AUTOMATION_TESTS
+    // DEV KillSelf queued in the last Transactions: zero HP and the ordinary lock, so this boundary's deaths settle it.
+    for (const FGuid& Contender : DevKills)
+    {
+        ALDCharacter* Actor=nullptr;
+        FLDBodyCombatState* Body=FindEntityBody(Contender,&Actor);
+        if (!Body || !Actor || Body->bPendingDeath) { continue; }
+        if (Body->Resources.HpP2!=0) { Body->Resources.HpP2=0; ++Body->Resources.Revision; }
+        if (!LockDeath(*Actor,*Body,FLDCombatHit(),Error)) { DevKills.Reset(); return false; }
+    }
+    DevKills.Reset();
+#endif
     // Skill branch follow-ups, pulses and bursts due now (a shield's natural end heals before statuses expire).
     if (!LD_TRACED(LDEffects_Branches,AdvanceBranches(Now,Error))) { return false; }
     // Half-open statuses end before this boundary's hits; regeneration already settled in Actions.

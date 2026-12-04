@@ -1307,9 +1307,10 @@ public:
     bool DevSetMomentum(const FGuid& Contender, int64 Points, const FLDGameplayWritePermit& Permit, FString& Detail);
     // DEV: one ownerless ground state of Kind (ELDGroundStateKind) at the contender's living foot.
     bool DevSpawnGround(const FGuid& Contender, uint8 Kind, const FLDGameplayWritePermit& Permit, FString& Detail);
-    // DEV: the living body dies now through the ordinary death lock (zero HP, credited to nobody, no reward); the death
-    // settles in the next DeathsAndRewards phase like any locked death.
+    // DEV: the living body dies at the next boundary. Transactions only queues it; the next Effects phase zeroes HP and
+    // takes the ordinary death lock (credited to nobody, no reward), so that boundary's DeathsAndRewards settles it.
     bool DevKill(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Detail);
+    TSet<FGuid> DevKills;
     // DEV: the living body's HP to Percent (1..100) of its maximum, at least 1 P2.
     bool DevSetHealthPercent(const FGuid& Contender, int64 Percent, const FLDGameplayWritePermit& Permit, FString& Detail);
     // DEV: Element (ELDCombatElement 1..5) on the living body from nobody. False when the body holds an element it would
