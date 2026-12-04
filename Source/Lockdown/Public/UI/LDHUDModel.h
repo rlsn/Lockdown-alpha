@@ -1020,10 +1020,13 @@ namespace LDHUD
     {
         TArray<FString> Lines;
         FString Stack;
+        // Rule A: on a host of HostMode carrying HostShape (ELDSkillHost bits: a creation under a locked target, a self move),
+        // the parts of a build card that do nothing there ("范围更大", "更快"), joined with 、 (empty: every part acts, or no host).
+        FString Inert;
     };
     LOCKDOWN_API FCardFormula CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,
-        const FLDDemoTargetDefinition* NonAttack=nullptr);
-    // The host terms a build card requires ("飞行物/击飞"); empty for any other card or one that requires none.
+        const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF);
+    // The host terms a build card requires ("飞出去的东西"); empty for any other card or one that requires none.
     LOCKDOWN_API FString CardNeeds(const FLDDemoContentDefinitions* Content,FName Card);
     // A card sentence in runs for its face: an element's words in that element's ink and any element (元素, 反应) as Element,
     // an effect's by its family (damage, control, guard, movement), what it reads or changes of yours (生命上限, 移速, 劲,

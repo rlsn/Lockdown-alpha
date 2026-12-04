@@ -196,7 +196,19 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         if (!TryFlop(*Body,Hit,NowMs,bVoided,Error)) { return false; }
         if (bVoided) { return true; }
     }
-    // tab: a release's hit that runs a tab deals only its damage; the rest waits on the body for its caster's next basic.
+    // A primary basic crits (its whole package), sampled once at its release; a skill hit crits only through Y09 or its own
+    // stat_scale crit card, which let a native skill hit sample its own (once per HitId), before a tab defers it whole.
+    if (!Hit.bCritical && Source && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId)
+    {
+        TArray<FLDPassiveEffectRef> Crits;
+        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::SkillCrit,Crits,Error)) { return false; }
+        int64 ChanceBp=!Crits.IsEmpty() ? Source->AttributeProjection.Final.CritChanceBp : 0;
+        for (const FLDPassiveEffectRef& Ref : Crits) { ChanceBp+=Ref.Effect.RatioBp; }
+        // Both read the same crit chance: the card never counts it twice.
+        ChanceBp=FMath::Max(ChanceBp,Hit.SkillCritChanceBp);
+        Hit.bCritical=ChanceBp>0 && CritRandom.RandRange(0,9999)<ChanceBp;
+    }
+    // tab: a release's first hit on a body goes on its tab whole (its crit too); its caster's next basic there settles it.
     // The release's snapshot decides, so a flight whose caster died still withholds.
     if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && Hit.CastLedger
         && Hit.CastLedger->Route(ELDDemoEffectOp::Tab)) { WithholdTab(Hit,*Body,NowMs); }
@@ -220,18 +232,6 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     const FLDProjectedAttributes& Defence=Body->AttributeProjection.Final;
     FLDKeywordTerms Keywords;
     if (!KeywordTerms(Keywords,Error)) { return false; }
-    // A primary basic crits (its whole package), sampled once at its release; a skill hit crits only through Y09 or its own
-    // stat_scale crit card, which let a native skill hit sample its own (once per HitId).
-    if (!Hit.bCritical && Source && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId)
-    {
-        TArray<FLDPassiveEffectRef> Crits;
-        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::SkillCrit,Crits,Error)) { return false; }
-        int64 ChanceBp=!Crits.IsEmpty() ? Source->AttributeProjection.Final.CritChanceBp : 0;
-        for (const FLDPassiveEffectRef& Ref : Crits) { ChanceBp+=Ref.Effect.RatioBp; }
-        // Both read the same crit chance: the card never counts it twice.
-        ChanceBp=FMath::Max(ChanceBp,Hit.SkillCritChanceBp);
-        Hit.bCritical=ChanceBp>0 && CritRandom.RandRange(0,9999)<ChanceBp;
-    }
     // hp_damage: a share of this body's own health joins the package (capped on a body that is not a contender).
     if (Hit.TargetMaxHPRatioBp>0 || Hit.TargetHPRatioBp>0)
     {
@@ -627,6 +627,9 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         // Skill branch riders of the release on each of its native direct hits.
         if (!bProtected && bNativeDirect && Hit.CastLedger && (!Hit.CastLedger->Riders.IsEmpty() || Hit.CastLedger->HitRefundBp>0)
             && !ApplyBranchRiders(Hit,*Source,*Body,NowMs,Error)) { return false; }
+        // hit_refund: one of the release's creations reaching someone is the skill hitting them too.
+        if (!bProtected && Hit.bCreationContact && Hit.bDirectAbilityDamage && Hit.SourceEntity!=Body->Victim.EntityId)
+        { RefundReleaseCooldown(Hit,*Source,NowMs); }
     }
     if (!bProtected && !OnBranchHitTaken(Hit,*Body,Damage.DamageP2,BrokenLayerIds,NowMs,Error)) { return false; }
     // The re-routing cards on this committed hit (zone_attach, share_yield).
@@ -832,11 +835,39 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         const FVector To(From.X+Heading.X*Step,From.Y+Heading.Y*Step,Origin.Z);
         double ClearFraction=1;
         if (Step>0 && !LDCombatEffectsDetail::ClearPrefix(*Mode->GetVisionAuthority(),WorldRevision,From,To,ClearFraction,Error)) { return false; }
-        // N4: the first enemy bag on the way stops the flight before any body behind it.
+        // N4: the first enemy bag on the way stops the flight before any body behind it. A carrying flight (推土机) pushes
+        // every wall and bag it reaches along with it instead, bouncy ones included (CarryEnemyBags, up to each next contact);
+        // only a reflecting board still stops or turns it.
         double BagFraction=1;
         const FVector Clear=FMath::Lerp(From,To,ClearFraction);
-        const int32 BagStruck=FirstBagOnSegment(Projectile.SourceEntity,From,Clear,Projectile.RadiusCm,BagFraction);
+        const int32 BagStruck=FirstBagOnSegment(Projectile.SourceEntity,From,Clear,Projectile.RadiusCm,BagFraction,Projectile.EffectId,
+            Projectile.bCarry);
         const FVector Stop=BagStruck!=INDEX_NONE ? FMath::Lerp(From,Clear,BagFraction) : Clear;
+        const auto CarryEnemyBags=[&](const FVector& SegmentStart, const FVector& SegmentEnd)
+        {
+            if (!Projectile.bCarry) { return; }
+            for (FLDCombatBag& Bag : Bags)
+            {
+                double T=0;
+                if (Bag.HpP2<=0 || Bag.bEscort || Bag.bReflect || !BagIsEnemyOf(Bag,Projectile.SourceEntity)
+                    || Projectile.OwnBagsTouched.Contains(Bag.ObservedKey)
+                    || BagGapToSegment(Bag,SegmentStart,SegmentEnd,T)>Projectile.RadiusCm) { continue; }
+                Projectile.OwnBagsTouched.Add(Bag.ObservedKey);
+                const double Left=Projectile.RangeCm-Projectile.TravelledCm-FVector::Dist2D(From,FMath::Lerp(SegmentStart,SegmentEnd,T));
+                if (Left<=10.) { continue; }
+                CueCreation(Bag.ObservedKey,LDObservation::CueMoved,Bag.CentreCm,NowMs);
+                Bag.SlideDir=FVector(Heading.X,Heading.Y,0.);
+                Bag.SlideLeftCm=Left;
+                Bag.SlideFlownCm=0;
+                Bag.SlidePushed.Reset(); Bag.SlideCarried.Reset();
+                Bag.MovedAtMs=NowMs;
+                Bag.bSlideSettles=false;
+                Bag.SlideBouncesLeft=Bag.SlideBounces;
+                Bag.SlideHomeCm=FVector::ZeroVector;
+                UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_CARRIED t=%lld owner=%s by=%s cm=%.0f"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
+                    *LDLog::Id(Projectile.SourceEntity),Left);
+            }
+        };
         // M14: a pierced body does not end the flight; the search goes on past it in the same step.
         FVector SegmentFrom=From;
         bool bEnded=false;
@@ -871,6 +902,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             // off each once, in the order it meets them.
             const bool bPropFirst=Prop && (Struck==INDEX_NONE || PropAt<=StruckAt);
             const double ReachAt=bPropFirst ? PropAt : Struck!=INDEX_NONE ? StruckAt : 1.;
+            CarryEnemyBags(SegmentFrom,FMath::Lerp(SegmentFrom,Stop,ReachAt));
             if (!TouchOwnBagsOnSegment(Projectile,SegmentFrom,FMath::Lerp(SegmentFrom,Stop,ReachAt),NowMs,Error)) { return false; }
             if (bPropFirst)
             {
@@ -901,6 +933,8 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             Contact.HitId=FGuid::NewGuid();
             Contact.Target=Targets[Struck].Body;
             Contact.FlightDistanceCm=Projectile.PriorTravelCm+Projectile.TravelledCm+FVector::Dist2D(From,HitAt);
+            // A centre pull gathers on the body the flight strikes (the zone it leaves where it stops pulls toward its own centre).
+            if (Contact.bKnockbackFromAnchor) { Contact.KnockbackAnchorCm=Targets[Struck].FootCm; }
             // projectile_carry: the struck body is pushed along the flight for the reach it has left.
             if (Projectile.bCarry)
             {
@@ -980,6 +1014,35 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         {
             const FLDBodyCombatState* BagOwner=FindBody(Bags[BagStruck].Payload.SourceBody);
             if (BagOwner && ReflectFlight(Projectile,*BagOwner,Stop,NowMs)) { Projectile.AdvancedThroughMs=NowMs; continue; }
+        }
+        // wall_bounce on a bag: the flight turns off the face it struck, whoever threw it, for the reach it has left.
+        if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && Bags[BagStruck].bBouncy && Bags[BagStruck].HpP2>0)
+        {
+            const FVector In(Heading.X,Heading.Y,0.);
+            const FVector Normal=BagFaceNormal(Bags[BagStruck],Stop,In);
+            const FVector Out=(In-2.*FVector::DotProduct(In,Normal)*Normal).GetSafeNormal2D();
+            const double Flown=FVector::Dist2D(From,Stop);
+            const double Left=FMath::Max(0.,Projectile.RangeCm-Projectile.TravelledCm-Flown);
+            CueCreation(Bags[BagStruck].ObservedKey,LDObservation::CueRebound,Stop,NowMs);
+            UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_FLIGHT_REBOUND t=%lld owner=%s flight=%s"),NowMs,*LDLog::Id(Bags[BagStruck].Payload.SourceEntity),
+                *LDLog::Id(Projectile.SourceEntity));
+            if (Left>0 && !Out.IsNearlyZero())
+            {
+                Projectile.PriorTravelCm+=Projectile.TravelledCm+Flown;
+                Projectile.OriginCm=FVector(Stop.X,Stop.Y,Origin.Z);
+                Projectile.Direction=Out;
+                Projectile.TravelledCm=0;
+                Projectile.RangeCm=Left;
+                Projectile.AdvancedThroughMs=NowMs;
+                continue;
+            }
+        }
+        // Its owner's own bouncy bag that this flight just set off no longer stands: the flight flies on through.
+        if (BagStruck!=INDEX_NONE && Bags.IsValidIndex(BagStruck) && !BagIsEnemyOf(Bags[BagStruck],Projectile.SourceEntity))
+        {
+            Projectile.TravelledCm+=FVector::Dist2D(From,Stop);
+            Projectile.AdvancedThroughMs=NowMs;
+            continue;
         }
         // wall_bounce: blocking geometry mirrors the flight on the wall (its normal from a world trace; straight back when
         // the trace finds none) for the reach it has left.
@@ -1089,13 +1152,14 @@ bool ALDCombatDirector::ReflectFlight(FLDCombatProjectile& Flight, const FLDBody
 }
 
 bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusCm, const FLDBodyCombatState* Excluded,
-    const FGuid& SourceEntity, TArray<FLDCombatBodyRef>& Out, FString& Error) const
+    const FGuid& SourceEntity, TArray<FLDCombatBodyRef>& Out, FString& Error, const FVector& HalfLine) const
 {
     Out.Reset();
     const ILDLifeAuthority* Mode=Authority();
     const UWorld* CurrentWorld=GetWorld();
     const ULDMapRegistry* Registry=CurrentWorld ? CurrentWorld->GetSubsystem<ULDMapRegistry>() : nullptr;
-    if (!Mode || !Mode->GetVisionAuthority() || !Registry || !FMath::IsFinite(RadiusCm) || RadiusCm<0 || Anchor.ContainsNaN())
+    if (!Mode || !Mode->GetVisionAuthority() || !Registry || !FMath::IsFinite(RadiusCm) || RadiusCm<0 || Anchor.ContainsNaN()
+        || HalfLine.ContainsNaN())
     {
         Error=TEXT("An area query requires the observation owner, the registered world and a valid radius.");
         return false;
@@ -1111,7 +1175,7 @@ bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusC
             || (State.Victim.Kind==ELDVictimKind::Contender && Mode->IsContenderProtected(State.Victim.EntityId)))
         { continue; }
         const FVector OtherFoot=FootOf(*Other);
-        if (FVector::DistSquared2D(Anchor,OtherFoot)>ReachSquared) { continue; }
+        if (FVector::DistSquared2D(ReachableOnLine(Anchor,HalfLine,OtherFoot),OtherFoot)>ReachSquared) { continue; }
         LDCombatEffectsDetail::FAreaCandidate& Candidate=InReach.AddDefaulted_GetRef();
         Candidate.Body={State.Victim,State.Identity};
         Candidate.FootCm=OtherFoot;
@@ -1120,8 +1184,10 @@ bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusC
     { return Left.Body.Victim.EntityId<Right.Body.Victim.EntityId; });
     for (const LDCombatEffectsDetail::FAreaCandidate& Candidate : InReach)
     {
-        // An area reaches across heights; only walls between its anchor and the body keep it out.
-        const ELDSightResult Sight=Mode->GetVisionAuthority()->TraceReach(Anchor,Candidate.FootCm,Registry->Revision());
+        // An area reaches across heights; only walls between its anchor and the body keep it out (a wall's blast reaches from
+        // the part of its line inside the world).
+        const ELDSightResult Sight=Mode->GetVisionAuthority()->TraceReach(ReachableOnLine(Anchor,HalfLine,Candidate.FootCm),Candidate.FootCm,
+            Registry->Revision());
         if (Sight==ELDSightResult::Visible) { Out.Add(Candidate.Body); }
         else if (Sight!=ELDSightResult::Blocked && Sight!=ELDSightResult::OutOfRange)
         {
@@ -1130,6 +1196,32 @@ bool ALDCombatDirector::CollectAreaTargets(const FVector& Anchor, double RadiusC
         }
     }
     return true;
+}
+
+FVector ALDCombatDirector::NearestOnLine(const FVector& Anchor, const FVector& HalfLine, const FVector& Point)
+{
+    const FVector Half(HalfLine.X,HalfLine.Y,0.);
+    const double Length=Half.Size();
+    if (Length<=KINDA_SMALL_NUMBER) { return Anchor; }
+    const FVector Way=Half/Length;
+    const double Along=FMath::Clamp(FVector::DotProduct(FVector(Point.X-Anchor.X,Point.Y-Anchor.Y,0.),Way),-Length,Length);
+    return Anchor+Way*Along;
+}
+
+FVector ALDCombatDirector::ReachableOnLine(const FVector& Anchor, const FVector& HalfLine, const FVector& Point) const
+{
+    const FVector On=NearestOnLine(Anchor,HalfLine,Point);
+    const ILDLifeAuthority* Mode=Authority();
+    const ALDVisionDirector* Vision=Mode ? Mode->GetVisionAuthority() : nullptr;
+    if (!Vision || On.Equals(Anchor) || Vision->InSightBounds(On) || !Vision->InSightBounds(Anchor)) { return On; }
+    // The bounds are convex: the line's part inside them is one stretch through the anchor; walk back to its edge.
+    FVector In=Anchor, Out=On;
+    for (int32 Step=0; Step<24; ++Step)
+    {
+        const FVector Mid=(In+Out)*.5;
+        if (Vision->InSightBounds(Mid)) { In=Mid; } else { Out=Mid; }
+    }
+    return In;
 }
 
 bool ALDCombatDirector::RecordAssistContribution(FLDBodyCombatState& Victim, const FGuid& CreditOwner, int64 NowMs)

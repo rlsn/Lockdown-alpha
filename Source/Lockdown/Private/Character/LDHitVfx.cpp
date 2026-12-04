@@ -297,7 +297,6 @@ LDSliceVfx::ESystem LDSliceVfx::EffectSystemOf(uint8 ProjectileLook, FLinearColo
     case ELDObservedProjectileLook::Sock:
     case ELDObservedProjectileLook::SockReturn: return ESystem::FlightSock;
     case ELDObservedProjectileLook::FistWind: return ESystem::FlightFist;
-    case ELDObservedProjectileLook::Wind: return ESystem::WindZone;
     case ELDObservedProjectileLook::AreaPlain: OutTint = FLinearColor(1.f, .78f, .5f); return ESystem::AreaPlain;
     case ELDObservedProjectileLook::AreaMagic: OutTint = FLinearColor(.78f, .58f, 1.f); return ESystem::AreaPlain;
     // An elemental area is that element's floor: the same surface a ground state of the element shows.
@@ -588,7 +587,6 @@ const TCHAR* LDSliceVfx::SystemName(ESystem System)
     case ESystem::FlightChalk: return TEXT("NS_LDFlightChalk");
     case ESystem::FlightSock: return TEXT("NS_LDFlightSock");
     case ESystem::FlightFist: return TEXT("NS_LDFlightFist");
-    case ESystem::WindZone: return TEXT("NS_LDWindZone");
     case ESystem::AreaPlain: return TEXT("NS_LDAreaPlain");
     case ESystem::ShardBurst: return TEXT("NS_LDShardBurst");
     case ESystem::RootState: return TEXT("NS_LDRootState");
@@ -859,9 +857,6 @@ LDHitVfx::FZone LDHitVfx::ZoneOf(ELDObservedProjectileLook Look, float RadiusCm,
         break;
     case ELDObservedProjectileLook::SpeechCone:
         Density = 60.f; Z.Lifetime = .5f; Z.Scale = 1.f; Z.Velocity = FVector(RadiusCm * 1.6f, 0, 20); Z.Colour = Hot(FLinearColor(1.f, .4f, .8f), 2.2f);
-        break;
-    case ELDObservedProjectileLook::Wind:
-        Density = 45.f; Z.Lifetime = .6f; Z.Scale = 1.1f; Z.Velocity = FVector(520, 0, 10); Z.Colour = Hot(FLinearColor(.8f, .9f, .95f), 1.4f);
         break;
     case ELDObservedProjectileLook::FlyerArmed:
         Density = 12.f; Z.Lifetime = .5f; Z.Scale = .7f; Z.Velocity = FVector(0, 0, 60); Z.Colour = Hot(FLinearColor(1.f, .6f, .2f), 2.f);

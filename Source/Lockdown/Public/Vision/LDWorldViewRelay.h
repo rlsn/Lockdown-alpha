@@ -17,6 +17,7 @@ class UTexture2D;
 class UMaterialInstanceDynamic;
 class FLDDemoContentSnapshot;
 struct FLDLocalGroundFog;
+struct FLDCreationFootprint;
 namespace LDFogDistanceField { class FUploadBuffers; }
 
 enum class ELDObservedViewStatus : uint8 { Unavailable, Current, Stale };
@@ -270,7 +271,8 @@ private:
     uint8 TintSlot = MAX_uint8;
 };
 
-// Client-only presentation of one visible skill effect. It never collides and is never a target. Flights finish their
+// Client-only presentation of one visible skill effect. Only a bag or a wall collides, and only on a remote client (its
+// prediction meets what the authority's blocker holds); nothing is a target. Flights finish their
 // last authorized samples on the presentation clock (bounded by EndSeconds); areas disappear with their authorized
 // frame. A stale, reset or foreign view removes it at once.
 UCLASS()
@@ -296,6 +298,13 @@ public:
     // (a flight's hit, a dropped book), which plays out on its own.
     void PlayBurst(bool bEnd);
     FGuid ObservedHandle;
+    // Its owner's own wall (a basic attack on it kicks it, ULDNavigationComponent::OwnBagUnderPointer). An escort board and a
+    // link stake show the point Bag look and are never kicked.
+    bool IsOwnBag() const { return bShownOwn && ShownLook==ELDObservedProjectileLook::BagWall; }
+    // A bag's or a wall's plan (false for every other look): the pointer picks an own wall in it, and a remote client whose
+    // prediction collides with it (CollidesLocally) walks round it (LDPathSteering::RouteAroundCreations).
+    bool ReadFootprint(FLDCreationFootprint& Out) const;
+    bool CollidesLocally() const { return bCollides; }
     const ULDFlightTrailComponent* GetTrail() const { return Trail; }
     // Its decoration under the relay's budget (LDImpactFx::DecorShown): a flight's wake and dust, an area's interior. False
     // without any (its body, outline and warning always show).
@@ -326,6 +335,22 @@ private:
     FRotator ShownHeading = FRotator::ZeroRotator;
     bool bNaturalEnd = false;
     void ApplyLook(const FLDObservedProjectileView& Effect);
+    // A wall's segments (body, straps and collision) and a tape's posts, each on the walkable ground under it, and the
+    // elements it carries burning, dripping or crackling along it; again whenever it moves.
+    void LayLine();
+    void LayElements(const TArray<FVector>& Feet, double TopCm, float WidthCm);
+    void ReleaseGhost();
+    FVector LaidAt=FVector(TNumericLimits<double>::Max());
+    float LaidYaw=0.f;
+    // A laid wall's segment foot heights (ReadFootprint hands them on while it stands where it was laid).
+    TArray<double> LaidFeetZ;
+    float TapePitch=0.f;
+    UPROPERTY() TArray<TObjectPtr<class UNiagaraComponent>> ElementLoops;
+    // The relay's last decoration verdict (ShowDecor), applied to loops laid after it.
+    bool bDecorShown=true;
+    // The local body this wall or bag appeared on: it walks out through it, then collides again.
+    TWeakObjectPtr<class ACharacter> Ghost;
+    bool bCollides=false;
     // A creation cue (LDObservation::ECreationCue) newly seen on this record plays once, at its authority time.
     void PlayCue(const FLDObservedProjectileView& Effect, double SampledAtServerSec);
     uint8 ShownCue=0;

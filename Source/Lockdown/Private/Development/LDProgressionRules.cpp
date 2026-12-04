@@ -753,6 +753,9 @@ ELDGrowthReason LDProgression::ApplySetDelivery(const FLDDemoContentDefinitions&
     OutReplaced = Current.Actives[Index].Id;
     Out.Actives[Index].Id = Delivery;
     ProgressionTransferOrReclaimAttachments(Content, Out, OutReplaced, Delivery, OutReclaimed);
+    // A moved card that misses a term the new delivery's skill lacks (a locked skill's area without a creation under its
+    // target) goes back first, so the cost pass below never returns a card in its place.
+    ProgressionReclaimDependents(Content, Out, Delivery, &OutReclaimed);
     // Like an install, a move never leaves a skill that cannot be released (ProgressionCraftedCastable): the newest moved
     // build cards go back to the library until it fits, then the newest other moved cards (a cost ratio).
     TArray<int32> Moved;
@@ -924,7 +927,7 @@ LDProgression::FInstallCheck LDProgression::CheckInstall(const FLDDemoContentDef
                     return Refuse(EInstallFit::Exclusive, ELDGrowthReason::InvalidTarget);
                 }
             }
-            Out.MissingTerms = Bad->RequiresMask & ~LDSkillCraft::Provided(Host->Target.Mode, Host->Values, Cards, bNonAttack);
+            Out.MissingTerms = LDSkillCraft::Missing(Host->Target.Mode, Host->Values, Cards, *Bad, bNonAttack);
             return Refuse(EInstallFit::MissingTerms, ELDGrowthReason::InvalidTarget);
         }
         if (!LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, Out.CostP2,

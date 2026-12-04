@@ -1308,8 +1308,22 @@ bool LDObservation::SelectVisibleProjectiles(const FLDSightGeometry& Sight, cons
             Error = TEXT("A Combat flight has no key or no finite position.");
             return false;
         }
-        bool bVisible = false;
-        if (Access(Fact) == ELDObservedFlightAccess::Sight && !Seen(SourceFootCm, Fact, bVisible)) { return false; }
+        const ELDObservedFlightAccess Rule = Access(Fact);
+        bool bVisible = Rule == ELDObservedFlightAccess::Own;
+        if (Rule == ELDObservedFlightAccess::Sight && !Seen(SourceFootCm, Fact, bVisible)) { return false; }
+        // A wall or a tape lying on the ground is seen wherever either of its ends is (its middle may sit past a crest).
+        const bool bLying = Fact.Look == ELDObservedProjectileLook::BagWall || Fact.Look == ELDObservedProjectileLook::CordonTape;
+        if (Rule == ELDObservedFlightAccess::Sight && !bVisible && bLying && Fact.LengthCm > 0)
+        {
+            const FVector Half = FVector(Fact.Heading.X, Fact.Heading.Y, 0.).GetSafeNormal() * (Fact.LengthCm * .5);
+            for (const FVector& End : {Fact.PositionCm - Half, Fact.PositionCm + Half})
+            {
+                FLDObservedProjectileFact AtEnd = Fact;
+                AtEnd.PositionCm = End;
+                if (!Seen(SourceFootCm, AtEnd, bVisible)) { return false; }
+                if (bVisible) { break; }
+            }
+        }
         if (bVisible)
         { InSight.Emplace(FVector2D::DistSquared(FVector2D(SourceFootCm.X, SourceFootCm.Y), FVector2D(Fact.PositionCm.X, Fact.PositionCm.Y)), &Fact); }
     }
@@ -1866,7 +1880,10 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
         if (!Combat) { return ELDObservedFlightAccess::Sight; }
         FGuid Group;
         const bool bSourceActs = Combat->ActingGroup(Fact.SourceEntity, Group);
-        return LDObservation::ClassifyFlight(bSourceActs, Group, bObserverGroup, ObserverGroup);
+        const ELDObservedFlightAccess Rule = LDObservation::ClassifyFlight(bSourceActs, Group, bObserverGroup, ObserverGroup);
+        // The observer's own effects (its walls, tapes, bags and flights) are always its to see, like its own ground states.
+        return Rule == ELDObservedFlightAccess::Sight && Fact.SourceEntity.IsValid() && Fact.SourceEntity == Observer.ContenderId
+            ? ELDObservedFlightAccess::Own : Rule;
     };
     TArray<const FLDObservedProjectileFact*> VisibleFlights;
     if (bAlive && !LDObservation::SelectVisibleProjectiles(Sight, Foot, Flights, FlightAccess, VisibleFlights, Error))

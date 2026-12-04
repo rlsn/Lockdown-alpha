@@ -1403,7 +1403,7 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         return false;
     }
     const FLDDemoContentDefinitions& Definitions = Snapshot->Get();
-    if (!TestEqual(TEXT("Twenty-four body and eighty-one build cards"), Definitions.Cards.Num(), 105)) { return false; }
+    if (!TestEqual(TEXT("Twenty-four body and eighty build cards"), Definitions.Cards.Num(), 104)) { return false; }
     int32 Forms[int32(ELDCardForm::Count)] = {};
     int32 Types[int32(ELDCardType::Count)] = {};
     uint16 Previous = 199;
@@ -1425,9 +1425,9 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("FindCard resolves %s to its own row: %s"), *Row.Id, *Error),
             Snapshot->FindCard(Row.Id, Found, Error) && Found == &Row);
     }
-    TestTrue(TEXT("Twenty-four body and eighty-one build cards; no skill, dash or medal card"),
+    TestTrue(TEXT("Twenty-four body and eighty build cards; no skill, dash or medal card"),
         Forms[int32(ELDCardForm::Skill)] == 0 && Forms[int32(ELDCardForm::Dash)] == 0
-        && Forms[int32(ELDCardForm::Body)] == 24 && Forms[int32(ELDCardForm::Medal)] == 0 && Forms[int32(ELDCardForm::Build)] == 81);
+        && Forms[int32(ELDCardForm::Body)] == 24 && Forms[int32(ELDCardForm::Medal)] == 0 && Forms[int32(ELDCardForm::Build)] == 80);
     TestTrue(TEXT("Every card type has cards"), Algo::AllOf(Types, [](int32 Count) { return Count > 0; }));
     const FLDDemoCardParameters& Cards = Definitions.Parameters.Cards;
     TestTrue(TEXT("Capacity 6 plus one per level, three-card offers, three free rerolls plus one per rest"),

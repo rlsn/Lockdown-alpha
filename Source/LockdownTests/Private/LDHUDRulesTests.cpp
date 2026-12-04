@@ -3,6 +3,7 @@
 #include "Combat/LDChainRules.h"
 #include "Combat/LDDamageRecap.h"
 #include "Combat/LDCombatElements.h"
+#include "Combat/LDSkillCraft.h"
 #include "UI/LDBlueprintPanel.h"
 #include "Development/LDDemoCardText.h"
 #include "UI/LDTerms.h"
@@ -1130,6 +1131,21 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const FString Text=Line(LDHUD::CardFormula(&Content,FName(*BurnCard->Id),L1,2),TEXT("灼烧每层每秒 "));
         TestTrue(TEXT("Two burn copies lay twice the layers: ")+Text,Text.Contains(FString::Printf(TEXT("· %d 层"),2*Burn.Count)));
     }
+    // Rule A: a build card's term its host has no use for is named as inert there (泼水's larger area on a locked skill that leaves
+    // nothing under its target; 站远点照样抽你's reach and speed on a self skill whose caster does not move).
+    const ELDDemoTargetMode Locked=ELDDemoTargetMode::Unit,Thrown=ELDDemoTargetMode::GroundPoint,Self=ELDDemoTargetMode::Self;
+    const uint8 Bare=0,Area=uint8(ELDSkillHost::Area),Moves=uint8(ELDSkillHost::SelfMove);
+    TestEqual(TEXT("泼水 on a bare locked skill: its larger area is inert"),
+        LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Locked,Bare).Inert,FString(TEXT("范围更大")));
+    TestTrue(TEXT("泼水 on a locked skill that leaves a wall: every part acts"),
+        LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Locked,Area).Inert.IsEmpty());
+    TestTrue(TEXT("泼水 on a thrown skill: every part acts"),LDHUD::CardFormula(&Content,FName(TEXT("build_soak")),L1,1,nullptr,&Thrown,Bare).Inert.IsEmpty());
+    TestEqual(TEXT("站远点照样抽你 on a thrown skill: only its speed is inert"),
+        LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Thrown,Bare).Inert,FString(TEXT("更快")));
+    TestEqual(TEXT("站远点照样抽你 on a self skill without a move: both are inert"),
+        LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Self,Bare).Inert,FString(TEXT("更远、更快")));
+    TestTrue(TEXT("站远点照样抽你 on a self skill that dashes: every part acts"),
+        LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Self,Moves).Inert.IsEmpty());
     return true;
 }
 
@@ -3009,7 +3025,7 @@ bool FLDCastLookPreReleaseTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDDeliveryPickerTest,"Lockdown.Rules.HUDDeliveryPicker",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
 {
-    // Q's four crafted rows, a hit card that every delivery carries and a centre-pull card only ground and self carry.
+    // Q's four crafted rows, a hit card that every delivery carries and a demolition card a locked release cannot carry.
     FLDDemoContentDefinitions Content;
     Content.Parameters.Momentum.MaxP2=10000;
     const struct {const TCHAR* Id;ELDDemoAbilityId Native;ELDDemoTargetMode Mode;int64 CostP2;} Rows[]={
@@ -3028,13 +3044,12 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
         FLDDemoEffectDefinition Cost=HudCraftEffect(ELDDemoEffectOp::CraftCost);Cost.BaseP2=500;
         Fire.Effects={Hit,Cost};
     }
-    FLDDemoCardDefinition Zone;Zone.Id=TEXT("test_build_zone");Zone.Form=ELDCardForm::Build;
+    FLDDemoCardDefinition Wrecker;Wrecker.Id=TEXT("test_build_wreck");Wrecker.Form=ELDCardForm::Build;
     {
-        FLDDemoEffectDefinition Well=HudCraftEffect(ELDDemoEffectOp::Pull);Well.DistanceCm.Numerator=200;Well.RadiusCm.Numerator=200;
-        Well.DurationMs=250;Well.bCenterOnly=true;
-        Zone.Effects={Well};
+        FLDDemoEffectDefinition Wreck=HudCraftEffect(ELDDemoEffectOp::Demolish);Wreck.RadiusCm.Numerator=200;
+        Wrecker.Effects={Wreck};
     }
-    Content.Cards={Fire,Zone};
+    Content.Cards={Fire,Wrecker};
     FLDProgressionView View;View.bValid=true;View.Level=1;
     FLDActiveSlotView Q;Q.DefinitionId=TEXT("craft_q_ground");Q.Slot=0;
     View.Actives={Q};
@@ -3043,7 +3058,7 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
         FLDCardInstanceView& Row=View.Cards.AddDefaulted_GetRef();Row.Serial=Serial;Row.DefinitionId=Card;
         Row.Target.Kind=ELDCardTargetKind::Skill;Row.Target.Active=TEXT("craft_q_ground");
     };
-    Install(1,TEXT("test_build_fire"));Install(2,TEXT("test_build_zone"));Install(3,TEXT("test_build_fire"));
+    Install(1,TEXT("test_build_fire"));Install(2,TEXT("test_build_wreck"));Install(3,TEXT("test_build_fire"));
     LDHUD::FSlotKeys Keys;Keys.Keys[0]=TEXT("Q");Keys.Keys[1]=TEXT("W");Keys.Keys[2]=TEXT("E");
     const LDHUD::FDeliveryPicker Picker=LDHUD::DeliveryPicker(View,&Content,0,Keys);
     TestTrue(TEXT("A crafted slot shows the four deliveries"),Picker.bShown&&!Picker.bLocked&&Picker.Options.Num()==4);
@@ -3054,13 +3069,13 @@ bool FLDHUDDeliveryPickerTest::RunTest(const FString&)
             &&Picker.Options[3].Mode==ELDDemoTargetMode::Self);
         TestTrue(TEXT("The held delivery is marked and keeps every card"),Picker.Options[0].bCurrent&&Picker.Options[0].Keep.Num()==3
             &&Picker.Options[0].Line(&Content)==TEXT("当前"));
-        TestTrue(TEXT("Self carries the centre pull too"),Picker.Options[3].Keep.Num()==3&&Picker.Options[3].Back.IsEmpty());
-        TestTrue(TEXT("Targeted cannot carry the centre pull"),Picker.Options[2].Keep.Num()==2&&Picker.Options[2].Back.Num()==1
-            &&Picker.Options[2].Back[0]==FName(TEXT("test_build_zone")));
+        TestTrue(TEXT("Self carries the demolition too"),Picker.Options[3].Keep.Num()==3&&Picker.Options[3].Back.IsEmpty());
+        TestTrue(TEXT("Targeted cannot carry the demolition"),Picker.Options[2].Keep.Num()==2&&Picker.Options[2].Back.Num()==1
+            &&Picker.Options[2].Back[0]==FName(TEXT("test_build_wreck")));
         // 9200 + 500 + 500 passes the 10000 bar: the last mover goes back first.
         const LDHUD::FDeliveryOption& Directional=Picker.Options[1];
-        TestTrue(TEXT("Past the momentum bar the last mover goes back"),Directional.Keep.Num()==1&&Directional.Back.Num()==2
-            &&Directional.Back[0]==FName(TEXT("test_build_fire"))&&Directional.Back[1]==FName(TEXT("test_build_zone")));
+        TestTrue(TEXT("Past the momentum bar the last mover goes back"),Directional.Keep.Num()==2&&Directional.Back.Num()==1
+            &&Directional.Back[0]==FName(TEXT("test_build_fire")));
     }
     // Before R2 the empty E is locked: it shows the rest that opens it.
     const LDHUD::FDeliveryPicker Locked=LDHUD::DeliveryPicker(View,&Content,2,Keys);

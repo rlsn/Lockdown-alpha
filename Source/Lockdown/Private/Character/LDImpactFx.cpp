@@ -814,8 +814,7 @@ UNiagaraComponent* ULDImpactFxSubsystem::ShowEffect(USceneComponent& Owner, UNia
             if (IsValid(Existing)) { Existing->DestroyComponent(); }
             return nullptr;
         }
-        const bool bArea = Designed != LDSliceVfx::ESystem::FlightChalk && Designed != LDSliceVfx::ESystem::FlightSock && Designed != LDSliceVfx::ESystem::FlightFist
-            && Designed != LDSliceVfx::ESystem::WindZone;
+        const bool bArea = Designed != LDSliceVfx::ESystem::FlightChalk && Designed != LDSliceVfx::ESystem::FlightSock && Designed != LDSliceVfx::ESystem::FlightFist;
         const FVector At = bArea ? FloorUnder(Owner.GetComponentLocation()) : Owner.GetComponentLocation();
         return ShowLoop(Owner, Existing, Designed, At, At + Heading.Vector() * 100., Ink, FMath::Max(RadiusCm, 40.f), 2.2f * FMath::Clamp(Thin, .45f, 1.f), 1.e4f, true);
     }

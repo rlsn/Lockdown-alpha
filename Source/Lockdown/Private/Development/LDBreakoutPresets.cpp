@@ -51,11 +51,11 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
             {TEXT("build_blaze"), ET::Skill, 2}, {TEXT("card_fuel_the_fire"), ET::Skill, 2}, {TEXT("card_spellblade_echo"), ET::Body}},
         TEXT("stat_brains"), 26});
     Out.Last().Allocation = {{TEXT("stat_physique"), 13}, {TEXT("stat_thick_skin"), 6}, {TEXT("stat_agility"), 3}};
-    // 陷阱师 L16: Q ground 地雷, 送你个礼物 and 拆开还有; W self 电风扇 and 引力; E directional 钩索 and 人肉保龄球; passives 挪地盘 and 皮糙肉厚.
+    // 陷阱师 L16: Q ground 地雷, 送你个礼物 and 拆开还有; W self 引力; E directional 钩索 and 人肉保龄球; passives 挪地盘 and 皮糙肉厚.
     Out.Add({TEXT("breakout_trapper"), TEXT("陷阱师"),
         {{TEXT("craft_q_ground")}, {TEXT("craft_w_self")}, {TEXT("craft_e_directional")}},
         {{TEXT("build_mine"), ET::Skill, 0}, {TEXT("build_gift"), ET::Skill, 0}, {TEXT("build_unpack"), ET::Skill, 0},
-            {TEXT("build_desk_fan"), ET::Skill, 1}, {TEXT("build_gravity"), ET::Skill, 1}, {TEXT("build_hook"), ET::Skill, 2},
+            {TEXT("build_gravity"), ET::Skill, 1}, {TEXT("build_hook"), ET::Skill, 2},
             {TEXT("build_bowling"), ET::Skill, 2}, {TEXT("card_move_turf"), ET::Body}, {TEXT("card_thick_hide"), ET::Body}},
         TEXT("stat_brains"), 26});
     Out.Last().Allocation = {{TEXT("stat_physique"), 13}, {TEXT("stat_thick_skin"), 6}, {TEXT("stat_agility"), 3}};
@@ -84,6 +84,61 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
             {TEXT("card_third_shove"), ET::Body}},
         TEXT("stat_strength"), 26});
     Out.Last().Allocation = {{TEXT("stat_brains"), 13}, {TEXT("stat_physique"), 6}, {TEXT("stat_agility"), 3}};
+
+    // DEV build styles (流派): the terrain builds and the common-sense install rules in one click each. No AI takes them as a goal.
+    const auto Style = [&Out](const TCHAR* Id, const TCHAR* Label, TArray<FLDBreakoutSkill> Skills, TArray<FLDBreakoutCard> Cards,
+        const TCHAR* Stat, TArray<FLDBreakoutStat> Allocation)
+    {
+        Out.Add({Id, Label, MoveTemp(Skills), MoveTemp(Cards), Stat, 26});
+        Out.Last().bAIGoal = false;
+        Out.Last().Allocation = MoveTemp(Allocation);
+    };
+    // 墙球手: Q ground 筑墙 kicked with 拿你当球踢, 刹不住车, 弹弹乐 and 让子弹飞; W ground 筑墙 with 留痕 (fire) for 火墙; E directional
+    // 推土机 and 重击 to shove walls; passives 挪地盘 and 第三拳滚蛋.
+    Style(TEXT("breakout_wall_kicker"), TEXT("墙球手"),
+        {{TEXT("craft_q_ground")}, {TEXT("craft_w_ground")}, {TEXT("craft_e_directional")}},
+        {{TEXT("build_wall"), ET::Skill, 0}, {TEXT("build_ball_kick"), ET::Skill, 0}, {TEXT("build_skid"), ET::Skill, 0},
+            {TEXT("build_bouncy"), ET::Skill, 0}, {TEXT("build_let_fly"), ET::Skill, 0}, {TEXT("build_wall"), ET::Skill, 1},
+            {TEXT("build_ice"), ET::Skill, 1, ELDDemoElement::Fire}, {TEXT("build_bulldozer"), ET::Skill, 2}, {TEXT("build_heavy"), ET::Skill, 2},
+            {TEXT("card_move_turf"), ET::Body}, {TEXT("card_third_shove"), ET::Body}},
+        TEXT("stat_strength"), {{TEXT("stat_physique"), 13}, {TEXT("stat_agility"), 6}, {TEXT("stat_thick_skin"), 3}});
+    // 封条手: a tape on every delivery. Q ground 警戒封条 with 烈焰 and 泼水 (蒸汽); W directional 警戒封条 with 电弧 and 寒霜 (碎冰);
+    // E targeted 警戒封条 at the target's feet with 拉帮结派; passives 咒刃回响 and 浑身带电 (electric).
+    Style(TEXT("breakout_tape_layer"), TEXT("封条手"),
+        {{TEXT("craft_q_ground")}, {TEXT("craft_w_directional")}, {TEXT("craft_e_targeted")}},
+        {{TEXT("build_tape"), ET::Skill, 0}, {TEXT("build_blaze"), ET::Skill, 0}, {TEXT("build_soak"), ET::Skill, 0},
+            {TEXT("build_tape"), ET::Skill, 1}, {TEXT("build_spark"), ET::Skill, 1}, {TEXT("build_frost"), ET::Skill, 1},
+            {TEXT("build_tape"), ET::Skill, 2}, {TEXT("build_gang"), ET::Skill, 2},
+            {TEXT("card_spellblade_echo"), ET::Body}, {TEXT("card_live_wire"), ET::Body, INDEX_NONE, ELDDemoElement::Electric}},
+        TEXT("stat_brains"), {{TEXT("stat_physique"), 13}, {TEXT("stat_thick_skin"), 6}, {TEXT("stat_agility"), 3}});
+    // 锁定造物: every slot locked. Q 筑墙 at the target's feet with 一群人一起挨 and 送你个礼物; W 地雷 and 引力 under the target;
+    // E 糖葫芦 and 电弧 (串串电 through the target); passives 按住了就放大 and 皮糙肉厚.
+    Style(TEXT("breakout_lock_maker"), TEXT("锁定造物"),
+        {{TEXT("craft_q_targeted")}, {TEXT("craft_w_targeted")}, {TEXT("craft_e_targeted")}},
+        {{TEXT("build_wall"), ET::Skill, 0}, {TEXT("card_crowd_hit"), ET::Skill, 0}, {TEXT("build_gift"), ET::Skill, 0},
+            {TEXT("build_mine"), ET::Skill, 1}, {TEXT("build_gravity"), ET::Skill, 1},
+            {TEXT("build_skewer"), ET::Skill, 2}, {TEXT("build_spark"), ET::Skill, 2},
+            {TEXT("card_pin_amp"), ET::Body}, {TEXT("card_thick_hide"), ET::Body}},
+        TEXT("stat_brains"), {{TEXT("stat_physique"), 13}, {TEXT("stat_strength"), 6}, {TEXT("stat_agility"), 3}});
+    // 冲锋手: the caster's own moves carry the build. Q self 开溜 with 站远点照样抽你, 糖葫芦, 让子弹飞 and 重击; W self 后撤 with 助跑 and
+    // 绊索 (游击); E ground 空降 with 让子弹飞 and 重击; passives 两段冲刺 and 穿人而过.
+    Style(TEXT("breakout_charger"), TEXT("冲锋手"),
+        {{TEXT("craft_q_self")}, {TEXT("craft_w_self")}, {TEXT("craft_e_ground")}},
+        {{TEXT("build_bolt"), ET::Skill, 0}, {TEXT("card_long_reach"), ET::Skill, 0}, {TEXT("build_skewer"), ET::Skill, 0},
+            {TEXT("build_let_fly"), ET::Skill, 0}, {TEXT("build_heavy"), ET::Skill, 0},
+            {TEXT("build_recoil"), ET::Skill, 1}, {TEXT("build_run_hit"), ET::Skill, 1}, {TEXT("build_snare"), ET::Skill, 1},
+            {TEXT("build_leap"), ET::Skill, 2}, {TEXT("build_let_fly"), ET::Skill, 2}, {TEXT("build_heavy"), ET::Skill, 2},
+            {TEXT("card_double_dash"), ET::Body}, {TEXT("card_pass_through"), ET::Body}},
+        TEXT("stat_agility"), {{TEXT("stat_strength"), 13}, {TEXT("stat_physique"), 6}, {TEXT("stat_thick_skin"), 3}});
+    // 拆迁队: Q ground 筑墙 with 拉帮结派 (the stake at the caster) and 拆开还有; W ground 拆迁队 with 重击 and 烈焰 (陨石); E directional
+    // 推土机 and 拆迁队; passives 挪地盘 and 大块头有威慑.
+    Style(TEXT("breakout_wrecker"), TEXT("拆迁队"),
+        {{TEXT("craft_q_ground")}, {TEXT("craft_w_ground")}, {TEXT("craft_e_directional")}},
+        {{TEXT("build_wall"), ET::Skill, 0}, {TEXT("build_gang"), ET::Skill, 0}, {TEXT("build_unpack"), ET::Skill, 0},
+            {TEXT("build_demolish"), ET::Skill, 1}, {TEXT("build_heavy"), ET::Skill, 1}, {TEXT("build_blaze"), ET::Skill, 1},
+            {TEXT("build_bulldozer"), ET::Skill, 2}, {TEXT("build_demolish"), ET::Skill, 2},
+            {TEXT("card_move_turf"), ET::Body}, {TEXT("card_hulking_presence"), ET::Body}},
+        TEXT("stat_physique"), {{TEXT("stat_thick_skin"), 13}, {TEXT("stat_strength"), 6}, {TEXT("stat_agility"), 3}});
     return Out;
 }
 }
@@ -166,6 +221,7 @@ bool LDBreakoutPresets::Build(const FLDDemoContentDefinitions& Content, const FL
         }
         FLDCardTarget Target;
         Target.Kind = Row.Target;
+        Target.Element = Row.Element;
         if (Row.Target == ELDCardTargetKind::Skill)
         {
             if (!Preset.Skills.IsValidIndex(Row.Skill))

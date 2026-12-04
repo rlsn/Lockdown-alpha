@@ -33,6 +33,13 @@ namespace LDPathSteering
     LOCKDOWN_API FVector Steering(const TArray<FVector>& Path, int32& Index, const ACharacter& Body);
     // Insert a short physically clear detour around a static prop or a standing body detected on the current route.
     LOCKDOWN_API bool TryBlockerDetour(TArray<FVector>& Path, int32& Index, const ACharacter& Body);
+    // A placed bag or wall (ALDCombatBagBlocker; on a remote client the proxies its prediction collides with) is not in the
+    // navmesh: when the walk from the body to Path[Index] runs into one, corners round its nearer end (or along a side, past
+    // both ends) are inserted before Path[Index], each on walkable ground and clear of static geometry. A creation the body
+    // stands in or its waypoint lies at is never walked round. Called every steering step.
+    LOCKDOWN_API bool RouteAroundCreations(TArray<FVector>& Path, int32 Index, const ACharacter& Body);
+    // How far outside a creation's collision the inserted corners stand.
+    constexpr double CreationClearanceCm=30.;
     // Find a short collision-checked walk from a physically grounded body back onto registered terrain.
     LOCKDOWN_API bool FindTerrainExit(const ULDMapRegistry& Registry, const ACharacter& Body, const FVector& Goal,
         FName Surface, FLDLegalGround& Exit);

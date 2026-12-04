@@ -596,17 +596,22 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Heading(ETab::Build,LDDevPanel::EScope::Developer,false,TEXT("五维加点（用自己的未分配点数，不需要安全窗）"));
         PointList=WidgetTree->ConstructWidget<UVerticalBox>();
         AddRow(PointList,TEXT("五维 加点 分配 ld.Dev.Points"));
-        // Spec §7.6: one click puts the own contender into a P2 breakout sample (reset, max level, its skills, points and cards).
-        Heading(ETab::Build,LDDevPanel::EScope::Developer,false,TEXT("质变样板（重置后一键配好满级构筑）"));
+        // Spec §7.6: one click puts the own contender into a P2 breakout sample (reset, max level, its skills, points and cards);
+        // the DEV build styles (no AI goal) the same way under their own heading.
+        for(const bool bStyles:{false,true})
         {
+            Heading(ETab::Build,LDDevPanel::EScope::Developer,false,bStyles?TEXT("流派预设（重置后一键配好满级构筑，测试地形与构筑规则）")
+                :TEXT("质变样板（重置后一键配好满级构筑）"));
             UHorizontalBox* Line=nullptr;
             int32 Count=0;
             for(const FLDBreakoutPreset& Preset:LDBreakoutPresets::All())
             {
-                if(Count++%3==0){Line=Row(TEXT("质变样板 样板 满级 breakout ld.Dev.Breakout"));}
+                if(Preset.bAIGoal==bStyles){continue;}
+                if(Count++%3==0){Line=Row(bStyles?TEXT("流派 预设 满级 style breakout ld.Dev.Breakout"):TEXT("质变样板 样板 满级 breakout ld.Dev.Breakout"));}
                 Rows.Last().Search+=FString(TEXT(" "))+Preset.Label+TEXT(" ")+Preset.Id;
                 const FName Id(Preset.Id);
-                Action(Line,FName(*(FString(TEXT("DevTestBreakout_"))+Preset.Id)),FString(TEXT("样板 · "))+Preset.Label,[this,Id](){Send(ELDDevTestOp::ApplyBreakoutPreset,0,Id);});
+                Action(Line,FName(*(FString(TEXT("DevTestBreakout_"))+Preset.Id)),FString(bStyles?TEXT("流派 · "):TEXT("样板 · "))+Preset.Label,
+                    [this,Id](){Send(ELDDevTestOp::ApplyBreakoutPreset,0,Id);});
             }
         }
 

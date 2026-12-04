@@ -111,7 +111,6 @@ FLinearColor ObservedEffectColor(ELDObservedProjectileLook Look)
     case ELDObservedProjectileLook::AreaRot: return FLinearColor(.55f,.75f,.2f);
     case ELDObservedProjectileLook::AreaPlain: return FLinearColor(.95f,.48f,.12f);
     case ELDObservedProjectileLook::Road: return FLinearColor(1.f,.68f,.08f);
-    case ELDObservedProjectileLook::Wind: return FLinearColor(.72f,.78f,.82f);
     case ELDObservedProjectileLook::Bag:
     case ELDObservedProjectileLook::BagWall: return FLinearColor(.5f,.32f,.14f);
     case ELDObservedProjectileLook::ConeWarning:
@@ -924,7 +923,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     const bool bArea=IsObservedArea(Effect.Look);
     const bool bForwardLine=Effect.Look==ELook::LineWarning;
     const bool bCordon=Effect.Look==ELook::CordonTape;
-    const bool bRoad=Effect.Look==ELook::Road || Effect.Look==ELook::LineWarning || Effect.Look==ELook::Wind || bCordon;
+    const bool bRoad=Effect.Look==ELook::Road || Effect.Look==ELook::LineWarning || bCordon;
     const bool bBag=Effect.Look==ELook::Bag;
     const bool bWall=Effect.Look==ELook::BagWall;
     const FLinearColor Color=Effect.bOwn ? FMath::Lerp(ObservedEffectColor(Effect.Look),FLinearColor(.08f,.85f,.6f),.5f)
@@ -1008,25 +1007,36 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
         const FVector Delta=B-A;
         Piece((A+B)*.5,Delta.Rotation(),FVector(Delta.Size()/100.,.04,.02));
     };
-    // N4: a bag or a bag wall blocks bodies with a box like the server's blocker (owner prediction agrees with the
-    // authority while the obstacle is seen); every other look never collides. The box itself is not drawn: a bag shows
-    // its backpack, a wall the two straps pulled tight between its bags.
+    // N4: a bag or a wall blocks bodies with a box like the server's blocker (a remote owner's prediction agrees with the
+    // authority while the obstacle is seen; the authority's own view leaves that to its blockers); every other look never
+    // collides. A bag shows its backpack over the hidden box; a wall shows its segments, strapped along its length and each
+    // standing on the ground under it (LayLine).
     Chalk->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Shape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    bCollides=false;
+    SetActorEnableCollision(false);
     Accent->SetStaticMesh(BoxMesh);
     Accent->SetMaterial(0,BagBody&&BodyTint ? BodyTint.Get() : AccentTint.Get());
     Accent->SetMaterial(1,TrimTint);
+    LaidAt=FVector(TNumericLimits<double>::Max());
     if (bBag || bWall)
     {
         const double Height=ALDCombatBagBlocker::HeightCm;
+        bCollides=GetNetMode()==NM_Client;
+        SetActorEnableCollision(bCollides);
+        const auto Collide=[this](UPrimitiveComponent& Part)
+        {
+            if (!bCollides) { return; }
+            Part.SetCollisionObjectType(ECC_WorldDynamic);
+            Part.SetCollisionResponseToAllChannels(ECR_Ignore);
+            Part.SetCollisionResponseToChannel(ECC_Pawn,ECR_Block);
+            Part.SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+        };
         Chalk->SetStaticMesh(BoxMesh);
         Chalk->SetRelativeRotation(FRotator::ZeroRotator);
         Chalk->SetRelativeLocation(FVector(0,0,Height*.5));
-        Chalk->SetRelativeScale3D(bBag ? FVector(Effect.RadiusCm*2./100.,Effect.RadiusCm*2./100.,Height/100.)
-            : FVector(Effect.LengthCm/100.,Effect.RadiusCm*2./100.,Height/100.));
-        Chalk->SetCollisionObjectType(ECC_WorldDynamic);
-        Chalk->SetCollisionResponseToAllChannels(ECR_Ignore);
-        Chalk->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block);
-        Chalk->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+        Chalk->SetRelativeScale3D(FVector(Effect.RadiusCm*2./100.,Effect.RadiusCm*2./100.,Height/100.));
+        Collide(bWall ? static_cast<UPrimitiveComponent&>(*Shape) : static_cast<UPrimitiveComponent&>(*Chalk));
         Chalk->SetVisibility(bBag && !BagBody);
         Accent->SetVisibility(BagBody!=nullptr);
         if (BagBody)
@@ -1036,15 +1046,13 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
             Accent->SetRelativeLocation(FVector(0,0,-4));
             Accent->SetRelativeScale3D(FVector(Effect.RadiusCm*2./100.,Effect.RadiusCm*2./100.,Height/120.));
         }
-        if (bWall)
-        {
-            Piece(FVector(0,0,46),FRotator::ZeroRotator,FVector(Effect.LengthCm/100.,.06,.04));
-            Piece(FVector(0,0,88),FRotator::ZeroRotator,FVector(Effect.LengthCm/100.,.06,.04));
-        }
         Trail->SetVisibility(false,true);
+        LayLine();
         return;
     }
-    // A look whose designed system is its whole picture (an area's floor, the fan's wind, the fist wind's front, a
+    for (UNiagaraComponent* Loop : ElementLoops) { if (IsValid(Loop)) { Loop->DestroyComponent(); } }
+    ElementLoops.Reset();
+    // A look whose designed system is its whole picture (an area's floor, the fist wind's front, a
     // speech cone's voice, the armour's shards) draws no shape of its own; its outline below stays.
     FLinearColor DesignedInk;
     const bool bDesigned=LDSliceVfx::EffectSystemOf(uint8(Effect.Look),DesignedInk)!=LDSliceVfx::ESystem::Count;
@@ -1077,18 +1085,13 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     };
     if(bRoad)
     {
+        // A cordon stands on two posts on the ground under its ends (LayLine).
+        if (bCordon) { LayLine(); return; }
         const double From=bForwardLine?0:-Effect.LengthCm*.5,To=From+Effect.LengthCm,Width=Effect.RadiusCm;
         Line(FVector(From,-Width,2),FVector(To,-Width,2));
         Line(FVector(From,Width,2),FVector(To,Width,2));
         Line(FVector(From,-Width,2),FVector(From,Width,2));
         Line(FVector(To,-Width,2),FVector(To,Width,2));
-        if (bCordon)
-        {
-            Piece(FVector(From,0,37),FRotator::ZeroRotator,FVector(.06,.06,.74));
-            Piece(FVector(To,0,37),FRotator::ZeroRotator,FVector(.06,.06,.74));
-            Piece(FVector(From,0,2),FRotator::ZeroRotator,FVector(.22,.22,.04));
-            Piece(FVector(To,0,2),FRotator::ZeroRotator,FVector(.22,.22,.04));
-        }
     }
     else if (bCone)
     {
@@ -1101,6 +1104,174 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
     {
         Arc(Effect.RadiusCm,0,2.*PI);
         if (Effect.InnerRadiusCm>0) { Arc(Effect.InnerRadiusCm,0,2.*PI); }
+    }
+}
+
+namespace LDProjectileProxyDetail
+{
+    // The element state a body wears (ULDHumanoidVisualComponent::UpdateStates), worn along a creation instead.
+    LDSliceVfx::ESystem ElementStateSystem(uint8 Element)
+    {
+        switch (static_cast<ELDCombatElement>(Element))
+        {
+        case ELDCombatElement::Fire: return LDSliceVfx::ESystem::BurnState;
+        case ELDCombatElement::Water: return LDSliceVfx::ESystem::WetState;
+        case ELDCombatElement::Shock: return LDSliceVfx::ESystem::ShockState;
+        case ELDCombatElement::Chill: return LDSliceVfx::ESystem::ChillState;
+        case ELDCombatElement::Rot: return LDSliceVfx::ESystem::RotState;
+        default: return LDSliceVfx::ESystem::Count;
+        }
+    }
+    ACharacter* LocalBody(const UWorld& World)
+    {
+        for (FConstPlayerControllerIterator It=World.GetPlayerControllerIterator(); It; ++It)
+        {
+            if (const APlayerController* Local=It->Get(); Local && Local->IsLocalController()) { return Cast<ACharacter>(Local->GetPawn()); }
+        }
+        return nullptr;
+    }
+    FVector FootOf(const ACharacter& Body)
+    { return Body.GetActorLocation()-FVector(0,0,Body.GetCapsuleComponent()->GetScaledCapsuleHalfHeight()); }
+    // Apply lifts a still effect this far over its published ground position.
+    constexpr double Lift=4.;
+}
+
+bool ALDObservedProjectileProxy::ReadFootprint(FLDCreationFootprint& Out) const
+{
+    const bool bWall=ShownLook==ELDObservedProjectileLook::BagWall, bBag=ShownLook==ELDObservedProjectileLook::Bag;
+    if ((!bWall && !bBag) || !bPlaced || IsHidden()) { return false; }
+    const double Yaw=FMath::DegreesToRadians(double(GetActorRotation().Yaw));
+    Out.Centre=GetActorLocation()-FVector(0,0,LDProjectileProxyDetail::Lift);
+    Out.Along=FVector2D(FMath::Cos(Yaw),FMath::Sin(Yaw));
+    Out.HalfLengthCm=bWall ? ShownLength*.5 : ShownRadius;
+    Out.HalfWidthCm=ShownRadius;
+    if (bWall && FVector::Dist(LaidAt,GetActorLocation())<1.) { Out.FeetZ=LaidFeetZ; }
+    return true;
+}
+
+void ALDObservedProjectileProxy::ReleaseGhost()
+{
+    if (ACharacter* Body=Ghost.Get()) { Body->GetCapsuleComponent()->IgnoreActorWhenMoving(this,false); }
+    Ghost.Reset();
+}
+
+void ALDObservedProjectileProxy::LayElements(const TArray<FVector>& Feet, double TopCm, float WidthCm)
+{
+    ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
+    const float Scale=Impacts ? Impacts->LocalEffectScale() : 0.f;
+    TArray<uint8,TInlineAllocator<5>> Held;
+    const uint8 Main=LDObservation::MainElementOf(ShownElements);
+    if (Main!=0) { Held.Add(Main); }
+    for (uint8 Element=1; Element<=5; ++Element)
+    {
+        if (Element!=Main && (ShownElements&(1<<(2+Element)))!=0) { Held.Add(Element); }
+    }
+    const int32 Wanted=Held.IsEmpty() || !Impacts || Scale<=0.f || !FApp::CanEverRender() ? 0 : Feet.Num();
+    while (ElementLoops.Num()>Wanted)
+    {
+        if (UNiagaraComponent* Loop=ElementLoops.Pop(); IsValid(Loop)) { Loop->DestroyComponent(); }
+    }
+    ElementLoops.SetNum(Wanted);
+    // Others' creations a little dimmer, as a body's states are; the elements alternate along a line that holds several.
+    const float Strength=2.2f*(bShownOwn ? 1.f : .75f)*FMath::Clamp(Scale,.45f,1.f);
+    for (int32 Index=0; Index<Wanted; ++Index)
+    {
+        const uint8 Element=Held[Index%Held.Num()];
+        ElementLoops[Index]=Impacts->ShowLoop(*RootComponent,ElementLoops[Index],LDProjectileProxyDetail::ElementStateSystem(Element),
+            Feet[Index],Feet[Index]+FVector(0,0,TopCm),LDSliceVfx::ElementInk(Element),WidthCm,Strength,1.e4f,bShownOwn);
+        // A loop laid while the relay's budget holds the decoration back stays hidden until ShowDecor lets it in.
+        if (IsValid(ElementLoops[Index]) && ElementLoops[Index]->IsVisible()!=bDecorShown) { ElementLoops[Index]->SetVisibility(bDecorShown); }
+    }
+}
+
+void ALDObservedProjectileProxy::LayLine()
+{
+    const bool bWall=ShownLook==ELDObservedProjectileLook::BagWall;
+    const bool bCordon=ShownLook==ELDObservedProjectileLook::CordonTape;
+    const bool bBag=ShownLook==ELDObservedProjectileLook::Bag;
+    UWorld* World=GetWorld();
+    if ((!bWall && !bCordon && !bBag) || !World) { return; }
+    LaidAt=GetActorLocation();
+    LaidYaw=GetActorRotation().Yaw;
+    const FTransform Space=GetActorTransform();
+    const FVector Foot=LaidAt-FVector(0,0,LDProjectileProxyDetail::Lift);
+    const double Yaw=FMath::DegreesToRadians(double(LaidYaw));
+    const FVector2D Along(FMath::Cos(Yaw),FMath::Sin(Yaw));
+    const FVector Way(Along.X,Along.Y,0.);
+    const double Height=ALDCombatBagBlocker::HeightCm;
+    const double Half=ShownLength*.5;
+    if (bBag)
+    {
+        LayElements({Foot},Height*.8,ShownRadius);
+    }
+    else if (bWall)
+    {
+        // The authority's segments (ALDCombatBagBlocker::Shape): each on the ground under it, a little sunk, overlapping its
+        // neighbours; two straps run along each, just proud of its faces.
+        const int32 Count=LDCreationGround::SegmentsFor(Half);
+        TArray<FVector> Feet;
+        LDCreationGround::LineFeet(*World,Foot,Along,Half,Count,Feet);
+        LaidFeetZ.Reset();
+        for (const FVector& Each : Feet) { LaidFeetZ.Add(Each.Z); }
+        const double Part=Half*2./Count+8., Sink=ALDCombatBagBlocker::SinkCm, Thick=ShownRadius*2.;
+        Shape->ClearInstances();
+        for (const FVector& Each : Feet)
+        {
+            const FVector Local=Space.InverseTransformPosition(Each);
+            Shape->AddInstance(FTransform(FRotator::ZeroRotator,Local+FVector(0,0,(Height-Sink)*.5),
+                FVector(Part/100.,Thick/100.,(Height+Sink)/100.)));
+            for (const double Strap : {46.,88.})
+            { Shape->AddInstance(FTransform(FRotator::ZeroRotator,Local+FVector(0,0,Strap),FVector(Part/100.,(Thick+3.)/100.,.04))); }
+        }
+        TArray<FVector> Slots;
+        LDCreationGround::LineFeet(*World,Foot,Along,Half,FMath::Clamp(FMath::RoundToInt32(ShownLength/100.),1,8),Slots);
+        LayElements(Slots,Height-10.,ShownRadius+8.f);
+    }
+    else
+    {
+        // A cordon: two posts on the ground under its ends, the tape strung straight between their tops.
+        FVector A=Foot-Way*Half, B=Foot+Way*Half, Ground;
+        if (LDCreationGround::GroundNear(*World,A,Ground)) { A.Z=Ground.Z; }
+        if (LDCreationGround::GroundNear(*World,B,Ground)) { B.Z=Ground.Z; }
+        const FVector LA=Space.InverseTransformPosition(A), LB=Space.InverseTransformPosition(B), Span=LB-LA;
+        const FRotator Tilt=Span.Rotation();
+        Shape->ClearInstances();
+        for (const FVector& Post : {LA,LB})
+        {
+            Shape->AddInstance(FTransform(FRotator::ZeroRotator,Post+FVector(0,0,37),FVector(.06,.06,.74)));
+            Shape->AddInstance(FTransform(FRotator::ZeroRotator,Post+FVector(0,0,2),FVector(.22,.22,.04)));
+        }
+        // Its trip band on the floor, tilted with the ground between the posts.
+        for (const double Side : {-1.,1.})
+        {
+            Shape->AddInstance(FTransform(Tilt,(LA+LB)*.5+FVector(0,Side*ShownRadius,2),FVector(Span.Size()/100.,.04,.02)));
+        }
+        TapePitch=float(Tilt.Pitch);
+        const bool bTapeProp=Chalk->GetStaticMesh()!=BoxMesh;
+        Chalk->SetRelativeLocation((LA+LB)*.5+FVector(0,0,bTapeProp ? 66. : 64.));
+        Chalk->SetRelativeScale3D(bTapeProp ? FVector(Span.Size()/100.,1.,1.) : FVector(Span.Size()/100.,.03,.12));
+        Chalk->SetRelativeRotation(FRotator(TapePitch,0,0));
+        TArray<FVector> Slots;
+        const int32 Count=FMath::Clamp(FMath::RoundToInt32(ShownLength/150.),1,5);
+        for (int32 Index=0; Index<Count; ++Index)
+        {
+            FVector At=FMath::Lerp(A,B,(Index+.5)/Count);
+            if (LDCreationGround::GroundNear(*World,At,Ground)) { At.Z=Ground.Z; }
+            Slots.Add(At);
+        }
+        LayElements(Slots,70.,16.f);
+    }
+    // A body this obstacle appears, slides or rides on walks out of it, then collides with it again (as the authority's blocker
+    // lets it).
+    if (bCollides && (bWall || bBag) && !Ghost.IsValid())
+    {
+        FLDCreationFootprint Print;
+        ACharacter* Local=LDProjectileProxyDetail::LocalBody(*World);
+        if (Local && ReadFootprint(Print) && Print.Holds(LDProjectileProxyDetail::FootOf(*Local),Local->GetCapsuleComponent()->GetScaledCapsuleRadius()+1.))
+        {
+            Local->GetCapsuleComponent()->IgnoreActorWhenMoving(this,true);
+            Ghost=Local;
+        }
     }
 }
 
@@ -1167,7 +1338,7 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
     }
     const LDObservedPresentation::FPose Pose = LDObservedPresentation::Sample(Points, AtServerSec);
     SetActorLocationAndRotation(Pose.Location, FRotator(0, Pose.Yaw, 0));
-    // A directional zone (a cone, the sweeping fan's wind) blows along the presented heading as it turns.
+    // A directional zone (a cone) points along the presented heading as it turns.
     ShownHeading=FRotator(0, Pose.Yaw, 0);
     // A look with its own designed system follows the proxy (the flight's body, or the area's centre).
     if (const ULDImpactFxSubsystem* Follow=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr; Follow && IsValid(Particles))
@@ -1187,7 +1358,17 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
     if (EffectTint && !Accent->IsVisible()) { EffectTint->SetVectorParameterValue(TEXT("Tint"),FMath::Lerp(ShownColor,FLinearColor::White,Pulse*.6f)); }
     if (TrimTint && bFlyer) { TrimTint->SetVectorParameterValue(TEXT("Tint"),FMath::Lerp(TrimColor,FLinearColor::White,Pulse)); }
     // A cordon's tape stirs a little on its posts.
-    if (ShownLook==ELDObservedProjectileLook::CordonTape) { Chalk->SetRelativeRotation(FRotator(0,0,7.f*FMath::Sin(float(AtServerSec)*4.3f))); }
+    if (ShownLook==ELDObservedProjectileLook::CordonTape) { Chalk->SetRelativeRotation(FRotator(TapePitch,0,7.f*FMath::Sin(float(AtServerSec)*4.3f))); }
+    // A wall, a bag or a tape that moved stands again on the ground under its new place.
+    if (LaidAt.X!=TNumericLimits<double>::Max()
+        && (!GetActorLocation().Equals(LaidAt,1.) || FMath::Abs(FRotator::NormalizeAxis(GetActorRotation().Yaw-LaidYaw))>.5f)) { LayLine(); }
+    // The local body it appeared on collides with it again once it stands clear.
+    if (ACharacter* Body=Ghost.Get())
+    {
+        FLDCreationFootprint Print;
+        if (!ReadFootprint(Print) || !Print.Holds(LDProjectileProxyDetail::FootOf(*Body),Body->GetCapsuleComponent()->GetScaledCapsuleRadius()+2.))
+        { ReleaseGhost(); }
+    }
     // The dropped brick falls through its warning, tumbling, and lies where it lands.
     if (ShownLook==ELDObservedProjectileLook::BookShadow)
     {
@@ -1203,12 +1384,19 @@ bool ALDObservedProjectileProxy::HasDecor(uint8& OutLook, bool& bOutFlight) cons
     OutLook = uint8(ShownLook);
     bOutFlight = IsObservedFlight(ShownLook);
     FLinearColor Ink;
-    return IsValid(Particles) && (bOutFlight || LDSliceVfx::EffectSystemOf(uint8(ShownLook), Ink) != LDSliceVfx::ESystem::Count);
+    // A wall's or tape's element loops are its interior decoration too.
+    return (IsValid(Particles) && (bOutFlight || LDSliceVfx::EffectSystemOf(uint8(ShownLook), Ink) != LDSliceVfx::ESystem::Count))
+        || !ElementLoops.IsEmpty();
 }
 
 void ALDObservedProjectileProxy::ShowDecor(bool bShow)
 {
+    bDecorShown = bShow;
     if (IsValid(Particles) && Particles->IsVisible() != bShow) { Particles->SetVisibility(bShow); }
+    for (UNiagaraComponent* Loop : ElementLoops)
+    {
+        if (IsValid(Loop) && Loop->IsVisible() != bShow) { Loop->SetVisibility(bShow); }
+    }
 }
 
 void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
@@ -1230,7 +1418,8 @@ void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
             if (!bEnd) { Impacts->PlayFree(LDSliceVfx::ESystem::ShardBurst,Floor,Chest,FLinearColor::White,FMath::Max(ShownRadius,80.f),1.2f,Look); }
             return;
         case ELDObservedProjectileLook::CreationBurst:
-            // A bag or a trap going off: its element's own hit at the blast's radius, a plain one in dust.
+            // A bag or a trap going off: its element's own hit at the blast's radius, a plain one in dust. A wall blows along its
+            // line: the same blast at points spread over it.
             if (!bEnd)
             {
                 const uint8 Main=LDObservation::MainElementOf(ShownElements);
@@ -1239,10 +1428,17 @@ void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
                     : Main==uint8(ELDCombatElement::Water) ? LDSliceVfx::ESystem::WaterHit
                     : Main==uint8(ELDCombatElement::Chill) ? LDSliceVfx::ESystem::ChillHit
                     : Main==uint8(ELDCombatElement::Rot) ? LDSliceVfx::ESystem::RotHit : LDSliceVfx::ESystem::Count;
-                if (Hit!=LDSliceVfx::ESystem::Count) { Impacts->PlayFree(Hit,Floor,Chest,LDSliceVfx::ElementInk(Main),Radius,.8f,Look); }
-                else if (Main==uint8(ELDCombatElement::Shock)) { Impacts->PlayPack(LDSliceVfx::EPack::LightningHit,Floor+FVector(0,0,40),.6f); }
-                else { Impacts->PlayFree(LDSliceVfx::ESystem::AreaPlain,Floor,Floor,FLinearColor(.95f,.55f,.2f),Radius,.5f,Look); }
-                Impacts->PlayPack(LDSliceVfx::EPack::DustRing,Floor+FVector(0,0,4),FMath::Clamp(Radius/300.f,.4f,.9f));
+                const FVector Way=ShownHeading.Vector().GetSafeNormal2D();
+                const int32 Spots=ShownLength>1.f ? FMath::Clamp(FMath::CeilToInt32(ShownLength/Radius)+1,2,5) : 1;
+                for (int32 Index=0; Index<Spots; ++Index)
+                {
+                    const double Along=Spots>1 ? (double(Index)/double(Spots-1)-.5)*double(ShownLength) : 0.;
+                    const FVector At=Spots>1 ? Impacts->FloorUnder(GetActorLocation()+Way*Along) : Floor;
+                    if (Hit!=LDSliceVfx::ESystem::Count) { Impacts->PlayFree(Hit,At,At+FVector(0,0,95),LDSliceVfx::ElementInk(Main),Radius,.8f,Look); }
+                    else if (Main==uint8(ELDCombatElement::Shock)) { Impacts->PlayPack(LDSliceVfx::EPack::LightningHit,At+FVector(0,0,40),.6f); }
+                    else { Impacts->PlayFree(LDSliceVfx::ESystem::AreaPlain,At,At,FLinearColor(.95f,.55f,.2f),Radius,.5f,Look); }
+                    Impacts->PlayPack(LDSliceVfx::EPack::DustRing,At+FVector(0,0,4),FMath::Clamp(Radius/300.f,.4f,.9f));
+                }
                 LDAudioFeel::CreationBurst(*this,bShownOwn,ShownElements,Floor+FVector(0,0,40));
             }
             return;
@@ -1322,6 +1518,7 @@ void ALDObservedProjectileProxy::PlayCue(const FLDObservedProjectileView& Effect
 
 void ALDObservedProjectileProxy::EndPlay(const EEndPlayReason::Type Reason)
 {
+    ReleaseGhost();
     // Its launch or landing burst leaves with it; only a natural end's burst (PlayBurst(true)) plays on alone.
     if (ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr) { Impacts->ClearForActor(*this); }
     Super::EndPlay(Reason);
@@ -1334,6 +1531,14 @@ void ALDObservedProjectileProxy::Park()
     if (IsValid(Particles)) { Particles->DeactivateImmediate(); }
     SetActorHiddenInGame(true);
     Chalk->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Shape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    SetActorEnableCollision(false);
+    bCollides=false;
+    ReleaseGhost();
+    for (UNiagaraComponent* Loop : ElementLoops) { if (IsValid(Loop)) { Loop->DestroyComponent(); } }
+    ElementLoops.Reset();
+    bDecorShown=true;
+    LaidAt=FVector(TNumericLimits<double>::Max());
     Shape->ClearInstances();
     Trail->Restart(false);
     Points.Reset();

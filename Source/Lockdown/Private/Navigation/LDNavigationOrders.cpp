@@ -24,6 +24,11 @@ ALDGameMode* ULDNavigationComponent::AuthorityMode() const
 // Authority order book: one current order per contender body, Navigation is its only writer.
 namespace LDNavOrdersDetail
 {
+    // A kick order picks its own bag within this of the clicked point (the client clicks the bag's seen box).
+    constexpr double KickPickCm=80.;
+    // A kicked-at wall that moved this far from where the walk was planned to is walked to again.
+    constexpr double KickReplanCm=40.;
+
     ELDOrderFailure FromWorld(ELDWorldQueryFailure Failure)
     {
         switch (Failure)
@@ -910,7 +915,8 @@ void ULDNavigationComponent::ReleaseOrderLinks(const FActiveOrder& Order, bool b
 {
     auto* Mode=AuthorityMode();
     if (!Mode) { return; }
-    if (Order.Request.IsAggressive() && Mode->Combat)
+    // A kick's unreleased swing is withdrawn with its order like an attack's (it is no aggressive intent of its own).
+    if ((Order.Request.IsAggressive() || Order.Request.Kind==ELDSpatialOrderKind::KickBag) && Mode->Combat)
     { Mode->Combat->CancelNavAttack(Order.Body.Victim.EntityId,Order.Request.Identity,KeptSwingTarget); }
     if (!Order.bPinned || !bReleasePin) { return; }
     FString Error;
@@ -1243,6 +1249,31 @@ bool ULDNavigationComponent::AdmitOrder(ALDGameMode& Mode, ALDCharacter& Body, c
             { Failure=LDNavOrdersDetail::FromWorld(WorldFailure); return false; }
         }
     }
+    else if (Request.Kind==ELDSpatialOrderKind::KickBag)
+    {
+        // Its own bag nearest the clicked point; the body walks into basic reach of it and kicks it.
+        const FVector Foot=ALDCombatDirector::FootOf(Body);
+        FLDCombatBodyRead Read;
+        FVector Near;
+        if (!Mode.Combat || !Mode.Combat->ReadCombatBody(Order.Body,Read)
+            || !Mode.Combat->FindOwnBag(Order.Body.Victim.EntityId,Request.GroundCm,LDNavOrdersDetail::KickPickCm,Order.KickBag)
+            || !Mode.Combat->OwnBagNearest(Order.Body.Victim.EntityId,Order.KickBag,Foot,Near))
+        { Failure=ELDOrderFailure::TargetUnavailable; return false; }
+        Order.Destination=Near;
+        Order.TargetFoot=Near;
+        Order.RangeCm=Read.AttackRangeCm;
+        Order.Acceptance=float(LDPathSteering::WaypointToleranceCm);
+        Order.Goal=Foot;
+        // A kick admitted in reach may still replan (cover, a wall that slid away), so it keeps its surface either way.
+        Order.Surface=GroundSurfaceHint();
+        Order.bEngaged=FVector::Dist2D(Foot,Near)<=Order.RangeCm;
+        if (!Order.bEngaged)
+        {
+            const FVector WalkTo=Near+(Foot-Near).GetSafeNormal2D()*(Body.GetCapsuleComponent()->GetScaledCapsuleRadius()+32.);
+            if (!Plan(WalkTo,Order.Surface,LDPathSteering::EGoal::Body,Order.Points,Order.Goal,WorldFailure,Detail))
+            { Failure=LDNavOrdersDetail::FromWorld(WorldFailure); return false; }
+        }
+    }
     else if (Request.Kind==ELDSpatialOrderKind::AttackUnit || Request.Kind==ELDSpatialOrderKind::CastUnit)
     {
         auto* PC=Controller();
@@ -1310,6 +1341,81 @@ bool ULDNavigationComponent::AdvanceActive(ALDGameMode& Mode, ALDCharacter& Body
     const ELDSpatialOrderKind Kind=ActiveOrder->Request.Kind;
     if (Kind==ELDSpatialOrderKind::MoveGround) { return true; }
     if (Kind==ELDSpatialOrderKind::CastPoint) { return AdvanceCastPoint(Mode,Body,Permit,Error); }
+    if (Kind==ELDSpatialOrderKind::KickBag)
+    {
+        auto& Order=ActiveOrder.GetValue();
+        const FVector Foot=ALDCombatDirector::FootOf(Body);
+        FVector Near;
+        FLDCombatBodyRead Read;
+        if (!Mode.Combat || !Mode.Combat->ReadCombatBody(Order.Body,Read))
+        { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NotOwner,true); return true; }
+        // The accepted kick holds the order through its windup: it completes once the swing releases (or stops on its own).
+        if (Order.bKicked)
+        {
+            if (!Read.bActionInProgress || Mode.GetAuthorityNowMs()>=Read.ActionReleaseAtMs)
+            { EndActive(ELDOrderStatus::Completed,ELDOrderFailure::None,true); }
+            return true;
+        }
+        if (!Mode.Combat->OwnBagNearest(Order.Body.Victim.EntityId,Order.KickBag,Foot,Near))
+        { EndActive(ELDOrderStatus::Completed,ELDOrderFailure::None,true); return true; }
+        Order.TargetFoot=Near;
+        const bool bMoved=FVector::Dist2D(Near,Order.Destination)>LDNavOrdersDetail::KickReplanCm;
+        const bool bArrived=LDPathSteering::AtGoal(Body,Order.Goal,Order.Acceptance);
+        const auto WalkUp=[&](double StandoffCm)
+        {
+            const FVector WalkTo=Near+(Foot-Near).GetSafeNormal2D()*(Body.GetCapsuleComponent()->GetScaledCapsuleRadius()+StandoffCm);
+            ELDWorldQueryFailure WorldFailure=ELDWorldQueryFailure::None;
+            FString Detail;
+            if (!Plan(WalkTo,Order.Surface,LDPathSteering::EGoal::Body,Order.Points,Order.Goal,WorldFailure,Detail)) { return false; }
+            Order.Destination=Near;
+            Order.PointIndex=Order.Points.Num()>1?1:0;
+            Order.BestProgress=LDPathSteering::AlongPath(Order.Points,Body.GetNavAgentLocation());
+            Order.LastProgress=Mode.GetAuthorityNowSeconds();
+            return true;
+        };
+        // A wall that slid or rides a body is walked to afresh, even while closing in on it.
+        if (bMoved) { Order.bCloseIn=false; }
+        // A kick refused for cover walks up to the wall once (bCloseIn) and tries again only on arriving there.
+        Order.bEngaged=FVector::Dist2D(Foot,Near)<=Read.AttackRangeCm && (!Order.bCloseIn || bArrived);
+        if (!Order.bEngaged)
+        {
+            if (Order.bCloseIn && !bArrived) { return true; }
+            Order.bCloseIn=false;
+            // A route that ends short of the wall is planned again from here (the walk only fails when that plan does).
+            if (bMoved || bArrived)
+            {
+                const bool bStuck=!bMoved && Order.bReplanned;
+                if (bStuck || !WalkUp(32.)) { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NoCompletePath,true); return true; }
+                Order.bReplanned=!bMoved;
+            }
+            return true;
+        }
+        if (!Read.bBasicAttackReady) { return true; }
+        FLDCombatCaller Caller;
+        FString Detail;
+        if (!PC || !Mode.Combat->ResolveControllerCaller(*PC,Caller,Detail) || Caller.EntityId!=Order.Body.Victim.EntityId)
+        { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NotOwner,true); return true; }
+        if (Order.AttackCycle==MAX_uint64)
+        { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::SequenceExhausted,true); return true; }
+        FLDCombatRequestKey Key;
+        Key.Origin=ELDCombatRequestOrigin::Nav;
+        Key.Generation=Order.Match.Generation;
+        Key.Entity=Caller.EntityId;
+        Key.Life=Order.Body.Victim.Life;
+        Key.Move=Order.Request.Identity;
+        Key.AttackCycle=++Order.AttackCycle;
+        const FLDCombatActionReceipt Kick=Mode.Combat->StartNavAttack(Caller,Key,{},FGuid(),0,Permit,nullptr,Order.KickBag);
+        Order.bKicked=Kick.Phase==ELDCombatPhase::Accepted;
+        if (Kick.Phase==ELDCombatPhase::Rejected && Kick.Reject==ELDCombatReject::Blocked)
+        {
+            // Cover between the body and the wall: walk right up to it once; still covered there, the kick cannot happen.
+            if (Order.bCloseIn || !WalkUp(8.)) { EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::PathBlocked,true); return true; }
+            Order.bCloseIn=true;
+            Order.bReplanned=false;
+            Order.bEngaged=false;
+        }
+        return true;
+    }
     if (Kind==ELDSpatialOrderKind::AttackProp)
     {
         auto& Order=ActiveOrder.GetValue();
@@ -1740,6 +1846,7 @@ FVector ULDNavigationComponent::AuthoritySteering(const ALDCharacter& Body)
     else if (Order.Request.Kind==ELDSpatialOrderKind::CastPoint
         && FVector::DistSquared2D(Foot,Order.Destination)<=FMath::Square(Order.RangeCm))
     { return FVector::ZeroVector; }
+    LDPathSteering::RouteAroundCreations(Order.Points,Order.PointIndex,Body);
     const FVector Preferred=LDPathSteering::Steering(Order.Points,Order.PointIndex,Body);
     ALDGameMode* Mode=AuthorityMode();
     ALDPlayerController* PC=Controller();
