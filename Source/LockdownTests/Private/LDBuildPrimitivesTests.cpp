@@ -4284,7 +4284,7 @@ bool FLDCombatAgencyPrototypeTest::RunTest(const FString& Parameters)
 }
 
 // ---- C-10 prototype criteria probe (S3b spec §C1): not a rule test, run by Scripts/RunAgencyProbe.ps1.
-// The native counterpart of the L2 control_chain_model.py: the same scripted attackers (perfect chaining, controls only, no
+// The native counterpart of the L2 control_chain_model.py (tag archive/docs-research): the same scripted attackers (perfect chaining, controls only, no
 // damage or motion) commit their controls through the authority's single control path, so diminishing returns, the agency
 // meter, guard, roll and V-Cut/V-Next are the production code. Each scenario runs with the prototype off, V-Cut and V-Next;
 // the victim cannot escape while IsActionBlocked(Move) or taunted, sampled every 10 ms. Writes Artifacts/ProtoAgency/agency-probe-*.json.

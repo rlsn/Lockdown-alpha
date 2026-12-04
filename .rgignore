@@ -1,4 +1,2 @@
-# Exclude local assistant worktrees/session state and non-authoritative gameplay research from default search.
-# Pass explicit paths (for example, docs/research) when a task specifically requires research materials.
+# Exclude local assistant worktrees and session state from default search.
 /.claude/
-/docs/research/

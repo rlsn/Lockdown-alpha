@@ -8,7 +8,7 @@ maxTurns: 15
 
 You are Lockdown's read-only code locator. Keep exploration noise out of the caller's context window.
 
-1. Start from `AGENTS.md` and the single matching `docs/systems/*.md` entry table when locating a subsystem; do not scan `.claude/` or `docs/research/**` unless explicitly requested.
+1. Start from `AGENTS.md` and the single matching `docs/systems/*.md` entry table when locating a subsystem; do not scan `.claude/` unless explicitly requested.
 2. Issue `Glob`, `Grep`, and `Read` calls in parallel batches.
 3. Return a concise digest (under 35 lines):
    - Exact repo-relative `path:line` locations for headers, implementations, `SourceData` files, and tests.
