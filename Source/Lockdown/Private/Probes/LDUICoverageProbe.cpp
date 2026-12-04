@@ -153,6 +153,11 @@ public:
             UWorld::RemovePIEPrefix(PC.GetWorld()->GetOutermost()->GetName()),Recipe,Position,Problem);
         Check(Loaded&&FString::FromInt(Recipe.Level)==SavedLevel&&Position.Equals(SavedPosition,.001)&&!Recipe.Cards.IsEmpty(),
             TEXT("The preset file persists the captured build and scene bookmark"),Problem);
+        FLDResearchBuild Replaced;FVector ReplacedPosition;
+        Check(Click(&Panel,TEXT("ResearchSavePreset"))&&LDResearch::Load(Index,
+            PC.OwnerState.Growth.Progression.CatalogDigest.ToHex(),UWorld::RemovePIEPrefix(PC.GetWorld()->GetOutermost()->GetName()),
+            Replaced,ReplacedPosition,Problem)&&LDResearch::SameBuild(Recipe,Replaced)&&ReplacedPosition.Equals(SavedPosition,.001),
+            TEXT("Saving again safely replaces the probe-owned preset"),Problem);
         Level->SetText(FText::FromString(TEXT("0")));
         Check(Click(&Panel,TEXT("ResearchLoadPreset"))&&Level->GetText().ToString()==SavedLevel,
             TEXT("Loading restores the saved draft through the real control"));
@@ -180,7 +185,9 @@ public:
                 if(!Widget||!Widget->IsVisible()){return;}
                 const auto& G=Widget->GetCachedGeometry();
                 const FVector2D Start=G.LocalToAbsolute(FVector2D::ZeroVector),End=G.LocalToAbsolute(G.GetLocalSize());
-                if(Start.X<Min.X||Start.Y<Min.Y||End.X>Max.X||End.Y>Max.Y){Outside.AddUnique(Widget->GetName());}
+                if(Start.X<Min.X||Start.Y<Min.Y||End.X>Max.X||End.Y>Max.Y)
+                {Outside.AddUnique(FString::Printf(TEXT("%s: (%.1f,%.1f)-(%.1f,%.1f), column (%.1f,%.1f)-(%.1f,%.1f)"),
+                    *Widget->GetName(),Start.X,Start.Y,End.X,End.Y,Min.X,Min.Y,Max.X,Max.Y));}
                 if(auto* Container=Cast<UPanelWidget>(Widget))
                 {for(int32 C=0;C<Container->GetChildrenCount();++C){Visit(Container->GetChildAt(C));}}
             };

@@ -225,7 +225,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     PageTitle=Text(TEXT(""));PageTitle->SetColorAndOpacity(Accent);Research->AddChildToVerticalBox(PageTitle)->SetPadding(FMargin(0,0,0,8));
     Pages=WidgetTree->ConstructWidget<UWidgetSwitcher>(UWidgetSwitcher::StaticClass(),TEXT("ResearchPages"));
     auto* PageSize=WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),TEXT("ResearchPageArea"));
-    PageSize->SetHeightOverride(580);PageSize->SetClipping(EWidgetClipping::ClipToBounds);
+    PageSize->SetHeightOverride(680);PageSize->SetClipping(EWidgetClipping::ClipToBounds);
     PageSize->SetContent(Pages);Research->AddChildToVerticalBox(PageSize);
     TArray<UVerticalBox*> Left,Right;
     for(int32 I=0;I<6;++I)
@@ -445,12 +445,13 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Heading(R,TEXT("A / B 区间比较"));
         ComparisonDetails=Text(TEXT("先设起点，再记录 A；重新设起点后记录 B。"),15,true);R->AddChildToVerticalBox(ComparisonDetails);
         Line=Row(R);Button(Line,TEXT("复制 CSV 数据"),[this](){ExportTelemetry();},TEXT("ResearchExport"));
-        Heading(R,TEXT("本机诊断 · 不改变其他连接"));
+        Heading(R,TEXT("本机诊断 · 当前进程"));
         Line=Row(R);
         Button(Line,TEXT("帧率"),[this](){if(auto* PC=GetOwningPlayer()){PC->ConsoleCommand(TEXT("stat fps"));}});
         Button(Line,TEXT("帧耗时"),[this](){if(auto* PC=GetOwningPlayer()){PC->ConsoleCommand(TEXT("stat unit"));}});
         Line=Row(R);auto* Network=Picker();
         for(const TCHAR* T:{TEXT("正常网络"),TEXT("延迟 100ms"),TEXT("200ms ＋ 丢包 5%")}){Network->AddOption(T);}
+        Network->SetToolTipText(FText::FromString(TEXT("只设置本进程；房主网络驱动的模拟可能影响所有相连客户端。")));
         Network->SetSelectedIndex(0);Line->AddChildToHorizontalBox(Network);
         Button(Line,TEXT("应用到本机"),[this,Network]()
         {
@@ -474,7 +475,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
     Root->AddChildToVerticalBox(FeedbackHeight)->SetPadding(FMargin(0,6,0,0));
     Root->AddChildToVerticalBox(Text(TEXT("试验房间不计无作弊对局。仅改变本人；整局和 AI 控制限房主。"),13,true));
     MainPanel=LDWidgets::Panel(WidgetTree,Root,FMargin(20));
-    auto* Width=WidgetTree->ConstructWidget<USizeBox>();Width->SetWidthOverride(1280);Width->SetContent(MainPanel);
+    auto* Width=WidgetTree->ConstructWidget<USizeBox>();Width->SetWidthOverride(1600);Width->SetContent(MainPanel);
     auto* Fit=LDWidgets::Fit(WidgetTree,Width);
     auto* Frame=WidgetTree->ConstructWidget<UBorder>();Frame->SetBrushColor(FLinearColor::Transparent);
     Frame->SetPadding(FMargin(16));Frame->SetHorizontalAlignment(HAlign_Center);Frame->SetVerticalAlignment(VAlign_Center);Frame->SetContent(Fit);
@@ -847,12 +848,12 @@ void ULDDevTestPanel::PresentTelemetry()
     SetText(TelemetryDetails,Value);
     auto Describe=[](const FLDResearchSample& Trial,const TCHAR* Name)
     {
-        if(!Trial.Match){return FString::Printf(TEXT("%s  尚未记录\n"),Name);}
-        return FString::Printf(TEXT("%s  %.2fs · 伤害 %s · DPS %.2f\n等级 %u · %d 张牌 · %s\n"),Name,Trial.AtMs/1000.,
+        if(!Trial.Match){return FString::Printf(TEXT("%s  尚未记录"),Name);}
+        return FString::Printf(TEXT("%s  %.2fs · 伤害 %s · DPS %.2f\n等级 %u · %d 张牌 · %s"),Name,Trial.AtMs/1000.,
             *FactValue(0,Trial.Facts[0]),Trial.AtMs>0?double(Trial.Facts[0])*10./Trial.AtMs:0.,uint32(Trial.Build.Level),Trial.Build.Cards.Num(),
             Trial.BuildRevision?TEXT("期间未改构筑"):TEXT("期间构筑有变"));
     };
-    SetText(ComparisonDetails,Describe(TrialA,TEXT("A"))+Describe(TrialB,TEXT("B")));RefreshSources();
+    SetText(ComparisonDetails,Describe(TrialA,TEXT("A"))+TEXT("\n")+Describe(TrialB,TEXT("B")));RefreshSources();
 }
 void ULDDevTestPanel::RefreshSources()
 {
