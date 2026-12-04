@@ -11,6 +11,48 @@
 #include "Region/LDMapRegistry.h"
 #include "World/LDNativeGround.h"
 #include "Engine/World.h"
+#include "AI/LDOpponentController.h"
+#include "GameFramework/WorldSettings.h"
+
+FGuid ALDGameMode::DevResearchAI(uint8 Seat) const
+{
+    const FLDLobbyView Lobby = ReadLobby();
+    if (Seat == 0 || !Lobby.Members.IsValidIndex(int32(Seat) - 1)) { return {}; }
+    const FGuid Id = Lobby.Members[int32(Seat) - 1].ContenderId;
+    ALDPlayerController* Controller = FindContenderController(Id);
+    return Cast<ALDOpponentController>(Controller) ? Id : FGuid();
+}
+
+bool ALDGameMode::DevControlResearchAI(uint8 Seat, bool bPaused, const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    const FGuid Id = DevResearchAI(Seat);
+    auto* AI = Cast<ALDOpponentController>(FindContenderController(Id));
+    if (!AI || ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None)
+    { Error = TEXT("该席位不是本局 AI；只能控制开局已注册的对手。"); return false; }
+    if (!AI->SetResearchPaused(bPaused, Error)) { return false; }
+    Error = bPaused ? TEXT("AI 已停止订单与决策；已释放效果继续结算。") : TEXT("AI 已恢复原有策略（固定假人不运行策略）。");
+    return true;
+}
+
+bool ALDGameMode::DevResearchSpeed(int64 Percent, const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None
+        || (Percent != 25 && Percent != 50 && Percent != 100 && Percent != 200))
+    { Error = TEXT("模拟速度只支持 0.25、0.5、1、2 倍。"); return false; }
+    if (!ResearchOriginalSpeed) { ResearchOriginalSpeed = GetWorldSettings()->TimeDilation; }
+    GetWorldSettings()->SetTimeDilation(float(Percent) / 100.f);
+    Error = FString::Printf(TEXT("模拟速度 %.2f 倍；不是阶段跳时。"), double(Percent) / 100.);
+    return true;
+}
+
+void ALDGameMode::DevRestoreResearchSpeed()
+{
+    if (ResearchOriginalSpeed && GetWorldSettings())
+    {
+        GetWorldSettings()->SetTimeDilation(*ResearchOriginalSpeed);
+        ResearchOriginalSpeed.Reset();
+    }
+}
 
 void ALDGameMode::EnableRuntimeDevTest()
 {

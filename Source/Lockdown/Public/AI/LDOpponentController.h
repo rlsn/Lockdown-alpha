@@ -82,6 +82,10 @@ public:
     const FLDOpponentRequestTally& GetRequestTally() const { return Tally; }
     // Reason of the latest decision; evidence for checkers only, never a policy input.
     ELDOpponentReason GetReportedReason() const { return ReportedReason; }
+#if WITH_DEV_AUTOMATION_TESTS
+    bool SetResearchPaused(bool bPaused, FString& Error);
+    bool IsResearchPaused() const { return bResearchPaused; }
+#endif
 
 private:
     // One spatial order exactly as it was sent. The incumbent is the last order Navigation admitted; a newer
@@ -216,6 +220,9 @@ private:
     TMap<FGuid, FDodgeWatch> DodgeWatch;
     uint32 DodgeLife = 0;
     bool bClosed = false;
+#if WITH_DEV_AUTOMATION_TESTS
+    bool bResearchPaused = false;
+#endif
     bool bRetiring = false;
     bool bTallyReported = false;
     // The breakout goal is logged once it is drawn; its progress, from the last decided frame, closes the match summary.

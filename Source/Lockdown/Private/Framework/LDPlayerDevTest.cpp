@@ -21,7 +21,7 @@
 #include "UI/LDControlsPanel.h"
 
 uint64 ALDPlayerController::SubmitDevTest(ELDDevTestOp Op, int64 Amount, ELDGrowthReason& OutLocalReason, FName Definition,
-    uint8 Slot, uint8 Stat, FVector CameraPosition)
+    uint8 Slot, uint8 Stat, FVector CameraPosition, const FLDResearchBuild& ResearchBuild, uint8 ResearchSeat)
 {
     FLDDevTestCommand Command;
     Command.Op = Op;
@@ -29,6 +29,8 @@ uint64 ALDPlayerController::SubmitDevTest(ELDDevTestOp Op, int64 Amount, ELDGrow
     Command.Slot = Slot;
     Command.Stat = Stat;
     Command.CameraPosition = CameraPosition;
+    Command.ResearchBuild = ResearchBuild;
+    Command.ResearchSeat = ResearchSeat;
     if (!Definition.IsNone() && !FLDDefinitionWire::Encode(Definition, Command.Definition))
     {
         OutLocalReason = ELDGrowthReason::InvalidRequest;
@@ -84,7 +86,7 @@ void ALDPlayerController::ClientDevTestResult_Implementation(const FLDDevTestRes
             PostIntentNotice(FString::Printf(TEXT("测试模式：请求被拒绝（%s）"),
                 LDGrowthWire::ReasonName(LDGrowthWire::Reason(Result.Reason))));
         }
-        else if (Result.Status == ELDAdmissionStatus::Final && Result.bHasReceipt)
+        else if (Result.Status == ELDAdmissionStatus::Final && Result.bHasReceipt && Op != ELDDevTestOp::ReadResearch)
         {
             const bool bApplied = Result.Receipt.Header.Outcome == ELDReceiptOutcome::Applied;
             PostIntentNotice(bApplied

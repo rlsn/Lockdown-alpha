@@ -54,9 +54,13 @@
 - **结算页**（`ULDResultReport`）：按 `1920×1080` 设计稿整体等比缩放，不重排、不滚动；只读冻结的 `FLDResultView`、本人 `FLDDamageSummaryView` 与显示目录。
 - **美术性能检测**：局内 Esc 菜单可开关，默认关闭。开启后右上角显示本机每帧的 RHI Draw Calls（DP）、RHI 图元估算和当前视野内近期渲染的 Niagara 系统活跃粒子数。RHI 图元可包含多遍渲染，GPU 粒子读数有延迟。编辑器中 RHI 计数为进程总量。关闭后停止采样。
 - **设置页**（`ULDSettingsPanel`）：画面草稿点“应用”才写盘并回读校验，关闭时丢弃未应用的草稿。
+- **研究工作台**（`ULDDevTestPanel`）：固定六页、零滚动，常驻无限技能、补满与重置冷却；整局与 AI 控件只向房主启用。
+  构筑草稿与本人投影分离，读取和提交均经本人权威回执；预设文件不包含事务身份。遥测只在该页打开时每秒请求本人样本，不读取服务器隐藏状态。
+  入口、预设范围与统计限制见[开发指南](../DEVELOPMENT.md#运行与联机)。
 
 ## 检查入口
 
 - 截图：`Scripts/CaptureUICoverage.ps1 -Pages <前缀>`（探针 `LDUICoverageProbe`），`-AllSizes` 加拍 1280×720 与 125% 字号。
+  工作台前缀为 `Match_Research`，同时检查真实客户端的本人采样与房主权限拒绝。
 - 界面计时：`RunPerfBudget.ps1 -Match -Trace` 后导出 GameThread 计时表，计时点前缀 `LDHUD`、`LDWorkshop_`、`LDWorldLabels_`、`LDMinimap_`。
 - Vision 场景只测可见性：房主开 DEV 测试，三名真人开和平模式。

@@ -305,6 +305,9 @@ void ALDGameMode::HostWorldUnloading(const FWorldContext& Context,const FString&
 
 void ALDGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
+#if WITH_DEV_AUTOMATION_TESTS
+    DevRestoreResearchSpeed();
+#endif
     FCoreUObjectDelegates::PreLoadMapWithContext.Remove(HostTravelHandle);
     HostTravelHandle.Reset();
     Super::EndPlay(Reason);

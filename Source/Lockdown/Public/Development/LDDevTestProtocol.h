@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Framework/LDPacingTypes.h"
 #include "Development/LDGrowthProtocol.h"
+#include "Development/LDResearchWorkbench.h"
 #include "LDDevTestProtocol.generated.h"
 
 // An owning connection sends test commands to the authority. In the VFX test field every build admits only
@@ -47,7 +48,7 @@ enum class ELDDevTestOp : uint8
     // Definition = a breakout preset id (LDBreakoutPresets): the caller back to the match start, then that sample's max-level
     // build (crafted deliveries, attribute points, installed cards) and its DEV cooldown haste; a living body full.
     ApplyBreakoutPreset = 19,
-    // Spec §12 DEV ground states: Amount = an ELDGroundStateKind (1..6): one ownerless state of that kind at the caller's
+    // Spec §12 DEV ground states: Amount = an ELDGroundStateKind (1..5): one ownerless state of that kind at the caller's
     // living foot (it acts on every body, the caller included, so its standing effects and conversions can be tried).
     SpawnGroundState = 20,
     // P6 spec §11.1, match-wide, Listen Host connection only: Amount = first + 16 * second daily modifier id (1..12 each,
@@ -72,6 +73,11 @@ enum class ELDDevTestOp : uint8
     GrantTestPoints = 30,
     SetDummyInfiniteHealth = 31,
     SetNoCooldown = 32,
+    ApplyResearchBuild = 33,
+    ReadResearch = 34,
+    SetResearchAIPaused = 35,
+    SetResearchSpeed = 36,
+    BringResearchAI = 37,
 };
 
 USTRUCT()
@@ -90,6 +96,9 @@ struct LOCKDOWN_API FLDDevTestCommand
     UPROPERTY() uint8 Stat = 0;
     // TeleportToCamera only: requested camera position; authority resolves native support and capsule clearance.
     UPROPERTY() FVector CameraPosition = FVector::ZeroVector;
+    // Research operations only: 0 = owner, 1..8 = the public roster seat of an AI (host only).
+    UPROPERTY() uint8 ResearchSeat = 0;
+    UPROPERTY() FLDResearchBuild ResearchBuild;
 
     bool SameTerms(const FLDDevTestCommand& Other) const;
 };
@@ -121,6 +130,7 @@ struct LOCKDOWN_API FLDDevTestReceipt
     UPROPERTY() uint8 Stat = 0;
     // Human-readable committed result or refusal, for the DEV console and log only.
     UPROPERTY() FString Detail;
+    UPROPERTY() FLDResearchSample Research;
 };
 
 // The single owner answer: the admission (AcceptedPending / AdmissionRejected), a replayed final receipt, or the final

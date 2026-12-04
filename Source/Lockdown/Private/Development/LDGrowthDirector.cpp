@@ -1052,7 +1052,7 @@ FLDDevTestResult ALDGrowthDirector::AdmitDevTest(const FGuid& ContenderId, const
             TEXT("Op %u with amount %lld is not a DEV test command: grants need a positive amount, the other ops none."),
             uint32(Command.Op), Command.Amount));
     }
-    if (LDDevTest::IsMatchWide(Command.Op) && !bHostConnection)
+    if ((LDDevTest::IsMatchWide(Command.Op) || Command.ResearchSeat != 0) && !bHostConnection)
     {
         return LDDevTest::Refused(Command, ELDGrowthReason::NotAuthority,
             TEXT("Only the room host may change match-wide settings."));
@@ -1161,6 +1161,54 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
         switch (Command.Op)
         {
 #if WITH_DEV_AUTOMATION_TESTS
+        case ELDDevTestOp::ApplyResearchBuild:
+        {
+            const FGuid Target = Command.ResearchSeat ? M->DevResearchAI(Command.ResearchSeat) : ContenderId;
+            FLDContenderLifeRead TargetLife;
+            if (!Target.IsValid() || !M->ReadContenderLife(Match, Target, TargetLife, Detail)
+                || !LDGrowthWire::IsBuildLifePhase(TargetLife.Phase)) { Reason = ELDGrowthReason::LifePhaseChanged; break; }
+            Reason = M->Development->DevApplyResearchBuild(Target, Command.ResearchBuild, Permit, Detail);
+            if (Reason == ELDGrowthReason::None) { MarkDirty(Target); }
+            break;
+        }
+        case ELDDevTestOp::ReadResearch:
+        {
+            const FLDGrowthBuild* Build = M->Development->FindBuild(ContenderId);
+            const FLDProgressionState* Progression = M->Development->FindProgression(ContenderId);
+            if (!Build || !Progression) { Reason = ELDGrowthReason::DataNotReady; break; }
+            auto& Sample = Receipt.Research;
+            Sample.Match = Match.Generation; Sample.AtMs = Permit.GetBoundary().AtMs;
+            Sample.BuildRevision = Build->Revision; Sample.Build = LDResearch::Capture(*Build, *Progression);
+            const auto* Versions = M->Combat->GetBuildLedger().Find(ContenderId);
+            Sample.Facts.Init(0, int32(ELDBlueprintFact::Count));
+            if (!M->Combat->DamageTotalsOf(ContenderId, Sample.Sources))
+            { Reason = ELDGrowthReason::DataNotReady; break; }
+            if (Versions) for (const auto& Version : *Versions)
+            {
+                for (int32 I = 0; I < Sample.Facts.Num(); ++I)
+                {
+                    if (Version.Facts[I].Value > MAX_int64 - Sample.Facts[I]) { Reason = ELDGrowthReason::ArithmeticOverflow; break; }
+                    Sample.Facts[I] += Version.Facts[I].Value;
+                }
+                if (Reason != ELDGrowthReason::None) { break; }
+            }
+            Detail = TEXT("本人权威累计样本（按原始施放构筑归因）。");
+            break;
+        }
+        case ELDDevTestOp::SetResearchAIPaused:
+            if (!M->DevControlResearchAI(Command.ResearchSeat, Command.Amount != 0, Permit, Detail)) { Reason = ELDGrowthReason::InvalidTarget; }
+            break;
+        case ELDDevTestOp::SetResearchSpeed:
+            if (!M->DevResearchSpeed(Command.Amount, Permit, Detail)) { Reason = ELDGrowthReason::NumericDomain; }
+            break;
+        case ELDDevTestOp::BringResearchAI:
+        {
+            const FGuid Target = M->DevResearchAI(Command.ResearchSeat);
+            FLDCombatBodyRef OwnBody; FVector Foot;
+            if (!Target.IsValid() || !M->ReadLivingBody(ContenderId, OwnBody, Foot)
+                || !M->DevTeleport(Target, Foot + FVector(250, 0, 150), Permit, Detail)) { Reason = ELDGrowthReason::InvalidTarget; }
+            break;
+        }
         case ELDDevTestOp::GrantExperience:
         {
             FLDRewardReceipt Reward;

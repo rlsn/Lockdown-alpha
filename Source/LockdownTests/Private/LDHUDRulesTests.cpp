@@ -1971,6 +1971,15 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
     TStrongObjectPtr<ULDDevTestPanel> Panel(NewObject<ULDDevTestPanel>(World));
     Panel->Initialize();
     const TSharedRef<SWidget> Menu=Panel->TakeWidget();
+    TArray<UWidget*> WorkbenchWidgets;Panel->WidgetTree->GetAllWidgets(WorkbenchWidgets);
+    TestFalse(TEXT("The workbench does not hide tools in a scrolling button list"),
+        WorkbenchWidgets.ContainsByPredicate([](const UWidget* W){return W->IsA<UScrollBox>();}));
+    for(int32 I=0;I<6;++I)
+    {
+        const auto* Tab=Panel->GetWidgetFromName(FName(*FString::Printf(TEXT("ResearchTab%d"),I)));
+        TestNotNull(TEXT("Each research workflow has a direct tab"),Tab);
+        Panel->ShowPage(I);
+    }
     TArray<UComboBoxString*> Pickers;
     for(const FName Name : {FName(TEXT("VFXTestSkillPicker")),FName(TEXT("VFXTestCardPicker"))})
     {

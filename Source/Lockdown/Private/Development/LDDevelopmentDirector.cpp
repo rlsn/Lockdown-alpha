@@ -1894,4 +1894,21 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::DevPrepareReset(const FGuid& Cont
     return Result;
 }
 
+ELDGrowthReason ALDDevelopmentDirector::DevApplyResearchBuild(const FGuid& ContenderId, const FLDResearchBuild& Recipe,
+    const FLDGameplayWritePermit& Permit, FString& Detail)
+{
+    FRecord* Record = Records.Find(ContenderId);
+    if (!Record || !Content) { Detail = TEXT("参赛者的成长记录未就绪。"); return ELDGrowthReason::NotContender; }
+    FLDGrowthBuild Build;
+    const ELDGrowthReason Compiled = LDResearch::Compile(Content->Get(), Recipe, Record->Build.NextCardSerial, Build, Detail);
+    if (Compiled != ELDGrowthReason::None) { return Compiled; }
+    FLDProgressionState Progression = Record->Progression;
+    Progression.CumulativeXP = Recipe.XP;
+    Progression.CardQueue.Reset(); Progression.CardOffer.Reset(); Progression.BankedOffers.Reset();
+    const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(Build), MoveTemp(Progression), true, Permit);
+    if (Reason != ELDGrowthReason::None) { Detail = LDGrowthWire::ReasonName(Reason); }
+    else { Detail = TEXT("构筑已原子替换；卡牌身份与修订递增，冷却、临时效果和测试属性不变。"); }
+    return Reason;
+}
+
 #endif

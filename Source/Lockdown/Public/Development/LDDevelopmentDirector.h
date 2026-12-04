@@ -148,6 +148,8 @@ public:
     void TakeFinalReceipts(const FGuid& ContenderId, TArray<FLDBuildReceipt>& Out);
 
 #if WITH_DEV_AUTOMATION_TESTS
+    ELDGrowthReason DevApplyResearchBuild(const FGuid& ContenderId, const struct FLDResearchBuild& Recipe,
+        const FLDGameplayWritePermit& Permit, FString& Detail);
     // Prepared only; ALDGrowthDirector's evaluation-only entry and reward composite guard the actual commit.
     FLDPrepareGrowthResult DevPrepareEvaluationExperience(const FGuid& ContenderId, int64 GrantXP,
         const TArray<FName>& LevelCards) const;

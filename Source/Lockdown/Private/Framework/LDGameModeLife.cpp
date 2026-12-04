@@ -1,6 +1,7 @@
 #include "Framework/LDGameMode.h"
 #include "Framework/LDVFXTestGameMode.h"
 #include "GameFramework/PlayerStart.h"
+#include "GameFramework/WorldSettings.h"
 #include "Core/LDLog.h"
 #include "Framework/LDGameState.h"
 #include "Framework/LDPlayerController.h"
@@ -263,6 +264,7 @@ bool ALDGameMode::ResetCombatMatch(const FLDMatchReset& Reset, FString& Error)
 #if WITH_DEV_AUTOMATION_TESTS
     DevPeaceful.Reset();
     DevInvulnerable.Reset();
+    DevRestoreResearchSpeed();
     for (const auto& Pair : Contenders)
     {
         if (auto* PC = Pair.Key.Get())
