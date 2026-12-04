@@ -1979,6 +1979,56 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Terms ignore case and order"),LDDevPanel::Matches(TEXT("DEV.xp 经验"),TEXT("给经验 ld.Dev.XP")));
     TestFalse(TEXT("Every term must match"),LDDevPanel::Matches(TEXT("冷却 结算"),TEXT("重置冷却")));
     TestFalse(TEXT("An empty query matches nothing"),LDDevPanel::Matches(TEXT("  "),TEXT("重置冷却")));
+    // Set level: the XP to the target level's threshold, only upwards and within the table.
+    {
+        const int64 Thresholds[]={0,100,250,450};
+        int64 XP=0;
+        TestTrue(TEXT("Level 3 from 120 XP needs the rest of its threshold"),LDDevPanel::LevelXPNeeded(Thresholds,120,3,XP)&&XP==130);
+        TestFalse(TEXT("A level already reached is no grant"),LDDevPanel::LevelXPNeeded(Thresholds,120,2,XP));
+        TestFalse(TEXT("A level past the table is refused"),LDDevPanel::LevelXPNeeded(Thresholds,0,5,XP));
+        TestFalse(TEXT("Level 0 is refused"),LDDevPanel::LevelXPNeeded(Thresholds,0,0,XP));
+    }
+    // A saved build: actives by slot, installed cards by place (a skill card follows its skill's slot), the rest as library.
+    {
+        FLDProgressionView View;
+        View.bValid=true;View.CumulativeXP=450;View.UnspentPoints=2;
+        FLDActiveSlotView Active;Active.DefinitionId=TEXT("skill_b");Active.Slot=1;Active.bNonAttack=true;View.Actives.Add(Active);
+        auto AddCard=[&View](const TCHAR* Id,ELDCardTargetKind Kind,const TCHAR* On,ELDDemoElement Element)
+        {
+            FLDCardInstanceView Card;Card.DefinitionId=Id;Card.Target.Kind=Kind;Card.Target.Active=On?FName(On):NAME_None;Card.Target.Element=Element;
+            View.Cards.Add(Card);
+        };
+        AddCard(TEXT("card_skill"),ELDCardTargetKind::Skill,TEXT("skill_b"),ELDDemoElement::Water);
+        AddCard(TEXT("card_dash"),ELDCardTargetKind::Dash,nullptr,ELDDemoElement::None);
+        AddCard(TEXT("card_body"),ELDCardTargetKind::Body,TEXT("skill_b"),ELDDemoElement::Rot);
+        AddCard(TEXT("card_free"),ELDCardTargetKind::None,nullptr,ELDDemoElement::None);
+        FLDStatPointsView Points;Points.StatId=TEXT("stat_a");Points.Points=3;View.StatPoints.Add(Points);
+        Points.StatId=TEXT("stat_b");Points.Points=0;View.StatPoints.Add(Points);
+        // 3 allocated + 2 unspent against 4 earned: one awarded point to replay.
+        const LDDevPanel::FSavedBuild Saved=LDDevPanel::CaptureBuild(View,4);
+        LDDevPanel::FSavedBuild Loaded;
+        const FString Text=LDDevPanel::EncodeBuild(Saved);
+        TestTrue(TEXT("A saved build decodes"),LDDevPanel::DecodeBuild(Text,Loaded));
+        TestEqual(TEXT("XP survives the save"),Loaded.XP,int64(450));
+        TestEqual(TEXT("Points beyond the level's survive the save"),Loaded.ExtraPoints,int64(1));
+        TestTrue(TEXT("The skill keeps its slot and attack mode"),Loaded.Skills.Num()==1&&Loaded.Skills[0].Slot==1
+            &&Loaded.Skills[0].Id==FName(TEXT("skill_b"))&&Loaded.Skills[0].bNonAttack);
+        TestTrue(TEXT("Installed cards keep place and element"),Loaded.Installed.Num()==3
+            &&Loaded.Installed[0].Place==1&&Loaded.Installed[0].Element==uint8(ELDDemoElement::Water)
+            &&Loaded.Installed[1].Place==3&&Loaded.Installed[1].Pick==0&&Loaded.Installed[2].Place==4
+            &&Loaded.Installed[2].Element==uint8(ELDDemoElement::Rot)&&Loaded.Installed[2].Pick==2);
+        TestTrue(TEXT("An uninstalled card stays in the library"),Loaded.Library.Num()==1&&Loaded.Library[0]==FName(TEXT("card_free")));
+        TestTrue(TEXT("Only allocated stat points are saved"),Loaded.Stats.Num()==1&&Loaded.Stats[0].Value==3);
+        LDDevPanel::FSavedBuild Empty;
+        TestTrue(TEXT("An empty build round-trips"),LDDevPanel::DecodeBuild(LDDevPanel::EncodeBuild(Empty),Loaded)&&Loaded.Skills.IsEmpty()&&Loaded.XP==0);
+        TestFalse(TEXT("A slot past E is refused"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=0;s=3:skill_a:0;c=;l=;p="),Loaded));
+        TestFalse(TEXT("An unknown element is refused"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=0;s=;c=card:0:9:0;l=;p="),Loaded));
+        View.UnspentPoints=0;
+        TestEqual(TEXT("Shop spending beyond awards saves as negative points"),LDDevPanel::CaptureBuild(View,5).ExtraPoints,int64(-2));
+        TestTrue(TEXT("Negative points decode"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=-2;s=;c=;l=;p="),Loaded)&&Loaded.ExtraPoints==-2);
+        TestFalse(TEXT("A pick past E is refused"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=0;s=;c=card:4:0:4;l=;p="),Loaded));
+        TestFalse(TEXT("A truncated save is refused"),LDDevPanel::DecodeBuild(TEXT("xp=10;s="),Loaded));
+    }
 
     // A closed menu can survive garbage collection before Slate first measures its two selected labels.
     UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);

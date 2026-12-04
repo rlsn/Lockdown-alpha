@@ -1211,8 +1211,10 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
             if (!M->Combat->SetUnlimitedSkills(ContenderId, Command.Amount == 1, Permit, Detail)) { Reason = ELDGrowthReason::DataInvalid; }
             break;
         case ELDDevTestOp::GrantTestPoints:
-            if (!M->IsA<ALDVFXTestGameMode>()) { Reason = ELDGrowthReason::NotAuthority; }
-            else if (!LDGrowthWire::IsBuildLifePhase(Life.Phase)) { Reason = ELDGrowthReason::LifePhaseChanged; }
+            // Admitted only in a DEV test room (the VFX test field or an opted-in development room); a saved build replays its
+            // net points beyond the level's: awarded when positive, spent when negative.
+            if (!LDGrowthWire::IsBuildLifePhase(Life.Phase)) { Reason = ELDGrowthReason::LifePhaseChanged; }
+            else if (Command.Amount < 0) { Reason = M->Development->DevSpendPoints(ContenderId, -Command.Amount, Permit, Detail); }
             else { Reason = M->Development->GrantAwardPoints(ContenderId, Command.Amount, FGuid::NewGuid(), Permit); }
             break;
         case ELDDevTestOp::SetDummyInfiniteHealth:
@@ -1233,6 +1235,22 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
         case ELDDevTestOp::GrantCard:
             Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)
                 ? M->Development->DevGrantCard(ContenderId, Definition, Command.Amount, Permit, Detail)
+                : ELDGrowthReason::LifePhaseChanged;
+            break;
+        case ELDDevTestOp::SetSkill:
+            Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)
+                ? M->Development->DevSetSkill(ContenderId, Command.Slot, Definition, uint8(Command.Amount), Permit, Detail)
+                : ELDGrowthReason::LifePhaseChanged;
+            break;
+        case ELDDevTestOp::InstallCard:
+            Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)
+                ? M->Development->DevInstallCard(ContenderId, Definition, Command.Slot,
+                    ELDDemoElement(Command.Amount % 8), uint8(Command.Amount / 8), Permit, Detail)
+                : ELDGrowthReason::LifePhaseChanged;
+            break;
+        case ELDDevTestOp::ClearCards:
+            Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)
+                ? M->Development->DevClearCards(ContenderId, Permit, Detail)
                 : ELDGrowthReason::LifePhaseChanged;
             break;
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1282,6 +1300,29 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
         case ELDDevTestOp::SetMomentum:
             if (Life.Phase != ELDLifePhase::Alive) { Reason = ELDGrowthReason::Dead; }
             else if (!M->Combat->DevSetMomentum(ContenderId, Command.Amount, Permit, Detail)) { Reason = ELDGrowthReason::NumericDomain; }
+            break;
+        case ELDDevTestOp::UnlockSlots:
+            Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)
+                ? M->Development->DevUnlockSlots(ContenderId, uint8(Command.Amount), Permit, Detail)
+                : ELDGrowthReason::LifePhaseChanged;
+            break;
+        case ELDDevTestOp::KillSelf:
+            if (Life.Phase != ELDLifePhase::Alive) { Reason = ELDGrowthReason::Dead; }
+            else if (!M->Combat->DevKill(ContenderId, Permit, Detail)) { Reason = ELDGrowthReason::StaleContext; }
+            break;
+        case ELDDevTestOp::Revive:
+            if (!M->DevRevive(ContenderId, Permit, Detail)) { Reason = ELDGrowthReason::LifePhaseChanged; }
+            break;
+        case ELDDevTestOp::SetHealthPercent:
+            if (Life.Phase != ELDLifePhase::Alive) { Reason = ELDGrowthReason::Dead; }
+            else if (!M->Combat->DevSetHealthPercent(ContenderId, Command.Amount, Permit, Detail)) { Reason = ELDGrowthReason::NumericDomain; }
+            break;
+        case ELDDevTestOp::ApplyElement:
+            if (Life.Phase != ELDLifePhase::Alive) { Reason = ELDGrowthReason::Dead; }
+            else if (!M->Combat->DevApplyElement(ContenderId, uint8(Command.Amount), Permit, Detail)) { Reason = ELDGrowthReason::InvalidOption; }
+            break;
+        case ELDDevTestOp::ClearGroundStates:
+            if (!M->Combat->DevClearGround(Permit, Detail)) { Reason = ELDGrowthReason::DataInvalid; }
             break;
         case ELDDevTestOp::SpawnGroundState:
             if (Life.Phase != ELDLifePhase::Alive) { Reason = ELDGrowthReason::LifePhaseChanged; break; }
