@@ -2871,16 +2871,20 @@ bool FLDDevBreakoutPresetsTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
     const FLDDemoContentDefinitions& Content = Catalog->Get();
-    // The card library's fully available builds (issue #402 §5), each a valid max-level build that Combat projects with every
-    // card installed, and each an AI goal.
+    // The card library's fully available builds (issue #402 §5), each an AI goal, then the DEV build styles, none an AI goal;
+    // each a valid max-level build that Combat projects with every card installed.
     const TArray<FLDBreakoutPreset>& All = LDBreakoutPresets::All();
     static const TCHAR* const Expected[] = {TEXT("breakout_blood_bull"), TEXT("breakout_foreman"), TEXT("breakout_boxer"),
         TEXT("breakout_brain_engine"), TEXT("breakout_reactor"), TEXT("breakout_trapper"), TEXT("breakout_skirmisher"),
-        TEXT("breakout_counter"), TEXT("breakout_bowler")};
-    bool bGood = TestEqual(TEXT("Nine samples"), All.Num(), int32(UE_ARRAY_COUNT(Expected)))
-        && TestTrue(TEXT("The samples in library order are AI goals"), All.Num() == int32(UE_ARRAY_COUNT(Expected))
-            && Algo::AllOf(TArray<int32>{0, 1, 2, 3, 4, 5, 6, 7, 8}, [&All](int32 Index) { return FString(All[Index].Id) == Expected[Index]; })
-            && Algo::AllOf(All, [](const FLDBreakoutPreset& Preset) { return Preset.bAIGoal; }));
+        TEXT("breakout_counter"), TEXT("breakout_bowler"), TEXT("breakout_wall_kicker"), TEXT("breakout_tape_layer"),
+        TEXT("breakout_lock_maker"), TEXT("breakout_charger"), TEXT("breakout_wrecker")};
+    constexpr int32 Goals = 9;
+    bool bGood = TestEqual(TEXT("Nine samples and five build styles"), All.Num(), int32(UE_ARRAY_COUNT(Expected)));
+    for (int32 Index = 0; bGood && Index < All.Num(); ++Index)
+    {
+        bGood &= TestTrue(FString::Printf(TEXT("%s in order, an AI goal only among the samples"), Expected[Index]),
+            FString(All[Index].Id) == Expected[Index] && All[Index].bAIGoal == (Index < Goals));
+    }
     TSet<FString> Ids;
     for (const FLDBreakoutPreset& Preset : All)
     {
