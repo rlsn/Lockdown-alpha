@@ -138,6 +138,7 @@ bool ALDPlayerController::CancelPreviewedQuickCastHolds()
         const ELDCombatEntry Entry=SlotEntries[Index];
         QuickCastHolds[Index]={};
         LineAnchors[Index].Reset();
+        LineUnits[Index].Reset();
         UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_INPUT armed-cancelled entry=%u"),uint32(Entry));
         ArmedCancelEntry=Entry;
         ++ArmedCancelSerial;
@@ -267,6 +268,7 @@ bool ALDPlayerController::ClearArmedAim()
     bAttackMoveArmed=false;
     ArmedEntry=ELDCombatEntry::None;
     for (TOptional<FVector>& Anchor : LineAnchors) { Anchor.Reset(); }
+    for (TOptional<FLineUnit>& Unit : LineUnits) { Unit.Reset(); }
     ClearAllQuickCastHolds();
     return bWasArmed;
 }
@@ -318,7 +320,24 @@ bool ALDPlayerController::ConfirmArmedCombat()
     {
         FGuid Handle;
         uint32 Epoch=0;
-        if (ObservedUnderPointer(Handle,Epoch))
+        // A dragged locked wall or tape keeps the body its press pinned; the drag from there to the pointer is its line.
+        FVector Anchor=FVector::ZeroVector;
+        const int32 Slot=QuickCastSlotIndex(ArmedEntry);
+        if (Slot!=INDEX_NONE && LineUnits[Slot].IsSet() && ReadLineAnchor(Anchor))
+        {
+            Aim.Kind=ELDCombatTargetKind::Unit;
+            Aim.Observed=LineUnits[Slot]->Handle;
+            Aim.ObservationEpoch=LineUnits[Slot]->Epoch;
+            const auto* Body=Cast<ALDCharacter>(GetPawn());
+            FVector Pointer=FVector::ZeroVector;
+            if (Body && Navigation && Navigation->AimPoint(Body->GetActorLocation().Z-Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight(),Pointer))
+            {
+                const FVector Drag(Pointer.X-Anchor.X,Pointer.Y-Anchor.Y,0.);
+                if (Drag.Size2D()>=LineDragDeadzoneCm) { Aim.Direction=Drag.GetSafeNormal2D(); }
+            }
+            ClearLineAnchor(ArmedEntry);
+        }
+        else if (ObservedUnderPointer(Handle,Epoch))
         {
             Aim.Kind=ELDCombatTargetKind::Unit;
             Aim.Observed=Handle;
@@ -573,7 +592,8 @@ bool ALDPlayerController::LoadRuntimeContent()
 double ALDPlayerController::LineAimLengthCm(ELDCombatEntry Entry) const
 {
     double Wall=0., Tape=0.;
-    if (ReadLineLengths(Entry,Wall,Tape) != ELDDemoTargetMode::GroundPoint) { return 0.; }
+    const ELDDemoTargetMode Mode=ReadLineLengths(Entry,Wall,Tape);
+    if (Mode!=ELDDemoTargetMode::GroundPoint && Mode!=ELDDemoTargetMode::Unit) { return 0.; }
     return FMath::Max(Wall,Tape);
 }
 
@@ -598,7 +618,7 @@ bool ALDPlayerController::ReadLineAnchor(FVector& OutAnchor) const
 
 void ALDPlayerController::ClearLineAnchor(ELDCombatEntry Entry)
 {
-    if (const int32 Slot=QuickCastSlotIndex(Entry); Slot!=INDEX_NONE) { LineAnchors[Slot].Reset(); }
+    if (const int32 Slot=QuickCastSlotIndex(Entry); Slot!=INDEX_NONE) { LineAnchors[Slot].Reset(); LineUnits[Slot].Reset(); }
 }
 
 bool ALDPlayerController::PinLineAnchor(ELDCombatEntry Entry)
@@ -610,6 +630,14 @@ bool ALDPlayerController::PinLineAnchor(ELDCombatEntry Entry)
     if (Slot==INDEX_NONE || !Body || !Navigation || LineAimLengthCm(Entry)<=0.
         || !Navigation->AimPoint(Body->GetActorLocation().Z-Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight(),Point))
     { return false; }
+    // A locked wall or tape pins the body under the press (none: the press confirms as an ordinary lock).
+    double Wall=0., Tape=0.;
+    if (ReadLineLengths(Entry,Wall,Tape)==ELDDemoTargetMode::Unit)
+    {
+        FLineUnit Unit;
+        if (!ObservedUnderPointer(Unit.Handle,Unit.Epoch)) { return false; }
+        LineUnits[Slot]=Unit;
+    }
     LineAnchors[Slot]=Point;
     return true;
 }

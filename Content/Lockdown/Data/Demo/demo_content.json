@@ -6870,7 +6870,7 @@
     },
     {
       "description_key": "build_leap.description",
-      "description_text": "跳到落点。",
+      "description_text": "跳到落点；锁定技能跳到目标身边。",
       "icon_id": "icon_build_leap",
       "id": "build_leap",
       "name_key": "build_leap.name",
@@ -6897,7 +6897,7 @@
     },
     {
       "description_key": "build_let_fly.description",
-      "description_text": "飞得越远，撞得越疼。",
+      "description_text": "飞得越远，撞得越疼；冲出去、跳出去、被踢出去的墙也算。",
       "icon_id": "icon_build_let_fly",
       "id": "build_let_fly",
       "name_key": "build_let_fly.name",
@@ -7131,7 +7131,7 @@
     },
     {
       "description_key": "build_tape.description",
-      "description_text": "拉一条警戒线：投掷技能按下定中心、拖动定方向，方向技能从脚下沿瞄准方向拉出。敌人跨过线时被绊住（短暂眩晕并减速），同时吃一次这个技能的命中，伤害和元素都算；每条线对每个人只触发一次。",
+      "description_text": "拉一条警戒线：投掷和锁定技能按下定中心（锁定技能在目标脚下）、拖动定方向，方向技能从脚下沿瞄准方向拉出。敌人跨过线时被绊住（短暂眩晕并减速），同时吃一次这个技能的命中，伤害和元素都算；每条线对每个人只触发一次。",
       "icon_id": "icon_build_tape",
       "id": "build_tape",
       "name_key": "build_tape.name",
@@ -7960,7 +7960,7 @@
     },
     {
       "description_key": "recipe_live_skewer.description",
-      "description_text": "糖葫芦与电弧合成的方向技能。",
+      "description_text": "糖葫芦与电弧合成的技能。",
       "icon_id": "icon_recipe_live_skewer",
       "id": "recipe_live_skewer",
       "name_key": "recipe_live_skewer.name",
@@ -10123,7 +10123,7 @@
           "copies": 1
         }
       ],
-      "delivery": "DirectionProjectile",
+      "delivery": "any",
       "id": "recipe_live_skewer"
     },
     {

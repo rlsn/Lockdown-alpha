@@ -924,7 +924,7 @@ LDProgression::FInstallCheck LDProgression::CheckInstall(const FLDDemoContentDef
                     return Refuse(EInstallFit::Exclusive, ELDGrowthReason::InvalidTarget);
                 }
             }
-            Out.MissingTerms = Bad->RequiresMask & ~LDSkillCraft::Provided(Host->Target.Mode, Host->Values, Cards, bNonAttack);
+            Out.MissingTerms = LDSkillCraft::Missing(Host->Target.Mode, Host->Values, Cards, *Bad, bNonAttack);
             return Refuse(EInstallFit::MissingTerms, ELDGrowthReason::InvalidTarget);
         }
         if (!LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, Out.CostP2,

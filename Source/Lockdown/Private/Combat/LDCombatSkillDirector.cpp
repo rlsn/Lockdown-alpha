@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Combat/LDCombatBagBlocker.h"
 #include "LDPropHits.h"
 #include "Combat/LDDashContactRules.h"
 #include "Combat/LDCombatSourceRules.h"
@@ -52,6 +53,32 @@ namespace LDCombatSkillDetail
     };
 }
 
+void ALDCombatDirector::GroundFanSpots(const FVector& From, const FVector& Point, const FLDDemoEffectDefinition* Fan, TArray<FVector>& Out,
+    TArray<double>* OutYawDeg)
+{
+    Out.Reset();
+    if (OutYawDeg) { OutYawDeg->Reset(); }
+    // projectile_fan on a ground release: Count landings at the aimed distance, spread evenly over the fan's angle round the
+    // caster (the aimed one in the middle), as its flights spread on a directional release.
+    const int32 Count=Fan ? FMath::Max(Fan->Count,1) : 1;
+    const double Spread=Fan ? LDCombatSkillDetail::Cm(Fan->AngleDegrees) : 0.;
+    const FVector Throw(Point.X-From.X,Point.Y-From.Y,0.);
+    for (int32 Shot=0; Shot<Count; ++Shot)
+    {
+    const double Yaw=Count>1 ? -Spread*.5+Spread*double(Shot)/double(Count-1) : 0.;
+    const FVector Turned=Throw.RotateAngleAxis(Yaw,FVector::UpVector);
+    Out.Add(FVector(From.X+Turned.X,From.Y+Turned.Y,Point.Z));
+    if (OutYawDeg) { OutYawDeg->Add(Yaw); }
+    }
+    // The aimed landing first (it keeps a previewed landing's key).
+    if (Count>1)
+    {
+    const int32 Middle=(Count-1)/2;
+    Out.Swap(0,Middle);
+    if (OutYawDeg) { OutYawDeg->Swap(0,Middle); }
+    }
+}
+
 bool ALDCombatDirector::IsAggressiveEntry(const FLDCombatBodyRef& Ref, ELDCombatEntry Entry) const
 {
     if (Entry != ELDCombatEntry::Dash) { return true; }
@@ -103,15 +130,19 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     const auto* Bag=Op(Values, ELDDemoEffectOp::Bag);
     if (!Bag && !Impact && !Trap) { return true; }
     if (!Releaser) { Error=TEXT("A ground skill lost its releasing body."); return false; }
-    // The point a creation stands on: the requested point within reach, or where a flight stopped.
+    // The point a creation stands on: the requested point within reach, a locked target's feet, or where a flight stopped.
+    const bool bLocked=Target.Mode==ELDDemoTargetMode::Unit;
     FVector Point=SelfFoot + FVector(Action.TargetPoint.X-SelfFoot.X, Action.TargetPoint.Y-SelfFoot.Y, 0).GetClampedToMaxSize(GroundReachCm);
     Point.Z=Action.TargetPoint.Z;
-    if (bLandingDelivery) { Point=Action.TargetPoint; }
+    if (bLandingDelivery || bLocked) { Point=Action.TargetPoint; }
     // double_stall: every bag and trap also stands at its caster (a bag just behind it; in front of it for a self release).
     TArray<FLDPassiveEffectRef> Stalls;
     if (!HostedOn(Body.AttributeProjection, ELDDemoEffectOp::DoubleStall, Payload.Source, Stalls, Error)) { return false; }
     const bool bStall=!Stalls.IsEmpty();
     const FVector Front=SelfFoot+Aim*SelfBagBehindCm;
+    // projectile_fan on a ground release: three landings (GroundFanSpots).
+    const FLDDemoEffectDefinition* GroundFan=Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery
+        ? Op(Values, ELDDemoEffectOp::ProjectileFan) : nullptr;
     // N4: the bag stands at the target point.
     if (Bag)
     {
@@ -124,19 +155,23 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         if (Impact && bLandingDelivery) { Centre+=Aim*Cm(Impact->RadiusCm); }
         if (!bDragged)
         {
-            const FVector Throw=Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery
+            const FVector Throw=(Target.Mode==ELDDemoTargetMode::GroundPoint && !bLandingDelivery) || bLocked
                 ? FVector(Point.X-SelfFoot.X,Point.Y-SelfFoot.Y,0.).GetSafeNormal2D() : FVector::ZeroVector;
             const FVector Facing=Throw.IsNearlyZero() ? Aim : Throw;
             Along=FVector(-Facing.Y,Facing.X,0.);
         }
         const FLDDemoEffectDefinition* Bounce=Op(Values, ELDDemoEffectOp::WallBounce);
         const FLDDemoEffectDefinition* Rebound=Op(Values, ELDDemoEffectOp::PushRebound);
-        TArray<FVector> Spots{Centre};
-        if (bStall) { Spots.Add(bSelf ? Front : Behind); }
-        for (const FVector& Spot : Spots)
+        // A ground fan lays one at each of its landings, each square to its own throw (a dragged line turns with it).
+        TArray<FVector> Spots;
+        TArray<double> Yaws;
+        GroundFanSpots(SelfFoot, Centre, GroundFan, Spots, &Yaws);
+        if (bStall) { Spots.Add(bSelf ? Front : Behind); Yaws.Add(0.); }
+        for (int32 SpotIndex=0; SpotIndex < Spots.Num(); ++SpotIndex)
         {
             // PlaceBag appends the new bag (after dropping the oldest at the cap) or fails.
-            if (!PlaceBag(Body, Payload, *Bag, Spot, NowMs, Error, false, Along)) { return false; }
+            if (!PlaceBag(Body, Payload, *Bag, Spots[SpotIndex], NowMs, Error, false, Along.RotateAngleAxis(Yaws[SpotIndex], FVector::UpVector)))
+            { return false; }
             // wall_bounce: its slides turn off walls, and it turns the knocked bodies and flights that strike it.
             if (Bounce)
             {
@@ -147,11 +182,21 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
                 Placed.Rebounds=Rebound ? FMath::Max(Rebound->Count,1) : 1;
             }
         }
+        // A self release still strikes its area; the bag carries every other delivery's hit (a locked one's too: it blows at its
+        // target's feet when its time runs out or it breaks, as the card says).
         bHandled=!bSelf;
         // A crafted skill may carry a trap or an impact beside its bag.
         if (!Impact && !Trap) { return true; }
     }
-    TArray<FVector> GroundSpots{bSelf && !bLandingDelivery ? SelfFoot : Point};
+    TArray<FVector> GroundSpots;
+    GroundFanSpots(SelfFoot, bSelf && !bLandingDelivery ? SelfFoot : Point, GroundFan, GroundSpots);
+    // The fanned landings stand on the ground under them.
+    for (int32 SpotIndex=1; SpotIndex < GroundSpots.Num(); ++SpotIndex)
+    {
+        FVector Ground;
+        if (const UWorld* World=GetWorld(); World && LDCreationGround::GroundNear(*World, GroundSpots[SpotIndex], Ground)) { GroundSpots[SpotIndex].Z=Ground.Z; }
+    }
+    const int32 Fanned=GroundSpots.Num();
     if (bStall && Trap) { GroundSpots.Add(bSelf ? Front : SelfFoot); }
     for (int32 SpotIndex=0; SpotIndex < GroundSpots.Num(); ++SpotIndex)
     {
@@ -165,8 +210,9 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             Ground.CentreCm=Action.Landing->CentreCm;
             Ground.ObservedKey=Action.Landing->ObservedKey;
         }
-        // A trap keeps its own observed key: a crafted release may leave a zone under the same effect id.
-        else if (Trap) { Ground.ObservedKey=FGuid::NewGuid(); }
+        // A trap keeps its own observed key (a crafted release may leave a zone under the same effect id), as does each
+        // fanned landing.
+        else if (Trap || SpotIndex > 0) { Ground.ObservedKey=FGuid::NewGuid(); }
         Ground.RadiusCm=Cm(Shape.RadiusCm);
         Ground.InnerRadiusCm=Cm(Shape.DistanceCm);
         Ground.OuterRatioBp=Impact ? Shape.RatioBp : 10000;
@@ -183,9 +229,9 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             || !LDMatchLifecycle::AddDurationMs(Ground.ReadyAtMs, Shape.DurationMs, Ground.ExpiresAtMs, Error)) { return false; }
         if (Trap)
         {
-            // One trap per owner (content §4; Y12 adds one per copy): a newer one ends the oldest, armed or fusing, without its
-            // blast.
-            const int32 Allowed=1+Stalls.Num();
+            // One trap per owner (content §4; Y12 adds one per copy, a ground fan one per landing): a newer one ends the oldest,
+            // armed or fusing, without its blast.
+            const int32 Allowed=Stalls.Num()+Fanned;
             TArray<int32> Owned;
             for (int32 Index=0; Index < GroundEffects.Num(); ++Index)
             {
@@ -384,6 +430,11 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
             auto Hit=Dash.NativeHit.GetValue();
             Hit.HitId=FGuid::NewGuid();
             Hit.Target=Contact.Target;
+            // A piercing skill dash: how far it had flown when it struck this body.
+            if (Dash.TravelCm>0. && Dash.EndMs>Dash.StartMs)
+            {
+                Hit.FlightDistanceCm=Dash.TravelCm*FMath::Clamp((Contact.At*1000.-double(Dash.StartMs))/double(Dash.EndMs-Dash.StartMs),0.,1.);
+            }
             PendingHits.Add(MoveTemp(Hit));
             --Dash.NativeHitsRemaining;
         }

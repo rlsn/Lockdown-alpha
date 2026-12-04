@@ -908,49 +908,57 @@ def _validate_cards(data):
                         "only a directional delivery flies")
 
 
-# The crafted deliveries a build card fits (LDSkillCraft::Fits): an area or a centre pull needs a ground point or a self
-# area, a bag or a trap a ground point; every other payload rides any delivery. A reshape fits where one of its terms acts
-# (LDSkillCraft::ReshapeActs): the area on every delivery but a unit hit, the cast range on a unit or a flight, the far
-# bonus on every delivery but a self area, the control time anywhere.
+# The crafted deliveries a build card fits (LDSkillCraft::Fits): every payload it carries must reach the delivery, and one of
+# its effects must act on it (rule A: a modifier term the delivery has no use for stays inert, EffectActs). Payload limits: a
+# chain, a swap or a tether needs a unit or a flight; a flight's shape and carry a flight; a fan a flight or a ground point; a
+# tape a ground point, a unit or a flight; a leap a ground point or a unit; a demolition anything but a unit; every other payload
+# (zones, bags, traps, centre pulls, stakes, bursts, pierces) rides any delivery. A reshape acts where one of its terms does
+# (LDSkillCraft::ReshapeActs): the area on every delivery but a unit hit, the cast range and the far bonus on every delivery but a
+# self area, the control time anywhere; a delivery_amp on the deliveries it names where a term acts (area not on a unit, range
+# not on a self area, speed on a flight, duration anywhere); a stat_scale area not on a unit; a craft_cost acts nowhere.
 CRAFT_MODES = ("GroundPoint", "DirectionProjectile", "Unit", "Self")
+_NOT_UNIT = frozenset(CRAFT_MODES) - {"Unit"}
+_NOT_SELF = frozenset(CRAFT_MODES) - {"Self"}
+_PAYLOAD_MODES = {
+    "chain_bounce": {"Unit", "DirectionProjectile"}, "swap": {"Unit", "DirectionProjectile"},
+    "tether": {"Unit", "DirectionProjectile"}, "flight": {"DirectionProjectile"}, "projectile_carry": {"DirectionProjectile"},
+    "projectile_fan": {"DirectionProjectile", "GroundPoint"}, "tape": {"GroundPoint", "DirectionProjectile", "Unit"},
+    "leap": {"GroundPoint", "Unit"}, "demolish": _NOT_UNIT,
+}
 
 
 def build_card_deliveries(card):
     modes = set(CRAFT_MODES)
+    acts = set()
     for effect in card["effects"]:
         op = effect["op"]
-        if op == "pull" and effect.get("center", False):
-            modes &= {"GroundPoint", "Self"}
-        elif op in ("bag", "contact_trap"):
-            modes &= {"GroundPoint", "Self", "DirectionProjectile"}
-        elif op == "reshape" and "control" not in effect:
-            acts = set()
+        modes &= _PAYLOAD_MODES.get(op, set(CRAFT_MODES))
+        if op == "craft_cost":
+            continue
+        if op == "reshape":
             if "area" in effect:
-                acts |= set(CRAFT_MODES) - {"Unit"}
-            if "range" in effect:
-                acts |= {"Unit", "DirectionProjectile"}
-            if "far" in effect:
-                acts |= set(CRAFT_MODES) - {"Self"}
-            modes &= acts
-        elif op == "chain_bounce":
-            modes &= {"Unit", "DirectionProjectile"}
-        elif op in ("projectile_pierce", "flight", "projectile_carry"):
-            modes &= {"DirectionProjectile"}
-        elif op in ("swap", "tether"):
-            modes &= {"Unit", "DirectionProjectile"}
-        elif op == "projectile_fan":
-            modes &= {"DirectionProjectile"}
-        elif op == "demolish":
-            modes &= {"GroundPoint", "Self", "DirectionProjectile"}
-        elif op == "tape":
-            modes &= {"GroundPoint", "DirectionProjectile"}
-        elif op == "leap":
-            modes &= {"GroundPoint"}
-        elif op in ("creation_burst", "link_line"):
-            modes &= {"GroundPoint", "Self", "DirectionProjectile"}
-        elif op == "delivery_amp" and effect["delivery"] != "any":
-            modes &= {effect["delivery"]}
-    return modes
+                acts |= _NOT_UNIT
+            if "range" in effect or "far" in effect:
+                acts |= _NOT_SELF
+            if "control" in effect:
+                acts |= set(CRAFT_MODES)
+        elif op == "delivery_amp":
+            named = set(CRAFT_MODES) if effect["delivery"] == "any" else {effect["delivery"]}
+            terms = set()
+            if "area_ratio" in effect:
+                terms |= _NOT_UNIT
+            if "range_ratio" in effect:
+                terms |= _NOT_SELF
+            if "speed_ratio" in effect:
+                terms |= {"DirectionProjectile"}
+            if "duration_ratio" in effect:
+                terms |= set(CRAFT_MODES)
+            acts |= named & terms
+        elif op == "stat_scale" and effect.get("term") == "area":
+            acts |= _NOT_UNIT
+        else:
+            acts |= set(CRAFT_MODES)
+    return modes & acts
 
 
 def _validate_recipes(data):

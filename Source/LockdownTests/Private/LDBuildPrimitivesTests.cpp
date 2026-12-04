@@ -195,6 +195,10 @@ struct FLDBuildPrimitivesAccess
     static FVector BagPoint(const FLDCombatBag& Bag, const FVector& At) { return ALDCombatDirector::BagNearest(Bag, At); }
     static bool KickBag(ALDCombatDirector& Driver, FLDCombatBag& Bag, const FVector& Foot, int64 NowMs, FString& Error)
     { return Driver.KickOwnBag(Bag, Foot, NowMs, Error); }
+    static bool OwnBagNearest(const ALDCombatDirector& Driver, const FGuid& Owner, const FGuid& Key, const FVector& From, FVector& Out)
+    { return Driver.OwnBagNearest(Owner, Key, From, Out); }
+    static void GroundFanSpots(const FVector& From, const FVector& Point, const FLDDemoEffectDefinition* Fan, TArray<FVector>& Out)
+    { ALDCombatDirector::GroundFanSpots(From, Point, Fan, Out); }
     static void GroundFactors(const ALDCombatDirector& Driver, const FLDBodyCombatState& Source, const FLDBodyCombatState& Target,
         TArray<FLDDamageFactor>& Out) { Driver.GroundFactors(Source, Target, Out); }
     static TArray<FLDCombatReactionFact>& Reactions(ALDCombatDirector& Driver) { return Driver.ReactionFacts; }
@@ -451,6 +455,8 @@ struct FFixture
     // Sight worlds (Init with bSight): a flat open foot point of the approved geometry that Place offsets from (up to 6.75 m).
     FVector Origin = FVector::ZeroVector;
     LDDemoWorld::FTerrain Terrain;
+    // The saved Demo world PlayDemoWorld loaded; the editor initialises it as an inactive world on load.
+    TWeakObjectPtr<UWorld> DemoSource;
 
     ~FFixture()
     {
@@ -458,6 +464,16 @@ struct FFixture
         {
             World->DestroyWorld(false);
             GEngine->DestroyWorldContext(World);
+        }
+        // Clean the inactive Demo world up as editor exit does and let it unload: otherwise a later garbage collection
+        // destroys its tickable world subsystems while they are still initialised, and the next test copies a used world.
+        UWorld* Source = DemoSource.Get();
+        if (Source && Source->WorldType == EWorldType::Inactive && Source->bIsWorldInitialized && Source != GWorld)
+        {
+            Source->ClearWorldComponents();
+            Source->CleanupWorld();
+            Source->ClearFlags(RF_Standalone);
+            CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
         }
     }
 
@@ -468,6 +484,7 @@ struct FFixture
         UPackage* Saved = LoadPackage(nullptr, LDDemoEntry::WorldMap, LOAD_None);
         UWorld* Source = Saved ? UWorld::FindWorldInPackage(Saved) : nullptr;
         if (!Source) { Test.AddError(TEXT("The saved Demo world does not load")); return nullptr; }
+        DemoSource = Source;
         FlushAsyncLoading();
         FAssetCompilingManager::Get().FinishAllCompilation();
         int32 Instance = 100;
@@ -6087,6 +6104,187 @@ bool FLDCombatLibraryWallKickAnswersTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// The common-sense build rules at the authority (A-E and the five card-text answers): a locked wall stands at its target's feet,
+// square to the lock, and the target still takes the hit; a locked skewer goes on through its target as a seen flight; a locked
+// centre pull gathers on its target; 拆迁队 sets off an enemy's wall; its owner's other hit no longer sets off its wall; a wall
+// stuck on another body cannot be kicked; 刹不住车 and 隔山打牛 lengthen a kick, 让子弹飞 and 隔山打牛 strike from the slide; a
+// ground fan lands three times; a stake beside a creation of its own release stands at its caster.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryCommonSenseBuildsTest, "Lockdown.Rules.Combat.Library.CommonSenseBuilds",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryCommonSenseBuildsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    struct FBuild
+    {
+        FFixture F;
+        FLDCombatBodyRef Owner, Enemy;
+        FLDCombatSourceRef Source;
+        FLDCombatActiveTerms Terms;
+        FLDCombatHit Payload;
+        FString Error;
+    };
+    const auto Setup = [this](FBuild& B, const TCHAR* Host, const TArray<const TCHAR*>& Ids, double EnemyX)
+    {
+        if (!B.F.Init(*this, true)) { return false; }
+        B.Owner = B.F.AddBody();
+        B.Enemy = B.F.AddBody();
+        B.F.Place(B.Owner, 0, 0);
+        B.F.Place(B.Enemy, EnemyX, 0);
+        B.Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+        TArray<FCard> Cards;
+        for (const TCHAR* Id : Ids) { Cards.Add({Id, ELDCardTargetKind::Skill, FName(Host)}); }
+        return TestTrue(FString(Host) + TEXT(" builds: ") + B.Error, InstallCards(*this, B.F, B.Owner, 6, Cards) && ActiveTerms(*this, B.F, Host, B.Terms)
+            && FAccess::Compile(*B.F.Driver, B.F.Body(B.Owner).AttributeProjection, B.Source, B.Terms, B.Error)
+            && FAccess::BuildPayload(*B.F.Driver, B.F.Body(B.Owner), B.Source, B.Terms, B.F.Foot(B.Owner), B.Payload, B.Error));
+    };
+    const auto Raise = [](FBuild& B, const FVector& At, bool& bHandled)
+    {
+        B.F.Now(1000);
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Source = B.Source;
+        Action.TargetPoint = At;
+        Action.Direction = (At - B.F.Foot(B.Owner)).GetSafeNormal2D();
+        return FAccess::Delivery(*B.F.Driver, B.F.Body(B.Owner), B.Terms.Values, B.Terms.Target, Action, B.Payload, 1000, bHandled, B.Error);
+    };
+    const auto Locked = [](FBuild& B)
+    {
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Source = B.Source;
+        Action.Target.Kind = ELDCombatTargetKind::Unit;
+        Action.TargetBody = B.Enemy;
+        Action.TargetPoint = B.F.Foot(B.Enemy);
+        return FAccess::DeliverPayload(*B.F.Driver, B.F.Actor(B.Owner), B.F.Body(B.Owner), B.Terms, Action, B.Payload, B.Enemy,
+            B.F.Foot(B.Enemy), B.F.Foot(B.Owner), 1000, B.Error);
+    };
+    bool bGood = true;
+
+    // C: a locked wall stands at its target's feet, square to the lock, and carries the locked hit (it blows there when its time
+    // runs out or it breaks, as a thrown wall does).
+    {
+        FBuild B;
+        bool bHandled = false;
+        if (!Setup(B, TEXT("craft_q_targeted"), {TEXT("build_wall")}, 400) || !TestTrue(TEXT("A locked wall is raised: ") + B.Error,
+            Raise(B, B.F.Foot(B.Enemy), bHandled)))
+        { return false; }
+        const TArray<FLDCombatBag>& Bags = FAccess::Bags(*B.F.Driver);
+        bGood &= TestTrue(TEXT("The locked wall stands at its target's feet, square to the lock"), Bags.Num() == 1
+            && FVector::Dist2D(Bags[0].CentreCm, B.F.Foot(B.Enemy)) < 1. && FMath::Abs(Bags[0].Along.X) < 1e-3);
+        bGood &= TestTrue(TEXT("and carries the locked hit"), bHandled);
+        bGood &= TestTrue(TEXT("and walks out of the wall raised on it"), Bags.Num() == 1
+            && Bags[0].Ghosts.Contains(TWeakObjectPtr<ALDCharacter>(&B.F.Actor(B.Enemy))));
+    }
+    // D: a locked skewer strikes its target and goes on through it as its slot's flight, a seen line behind it.
+    {
+        FBuild B;
+        if (!Setup(B, TEXT("craft_q_targeted"), {TEXT("build_skewer")}, 300) || !TestTrue(TEXT("The locked skewer releases: ") + B.Error, Locked(B)))
+        { return false; }
+        const TArray<FLDCombatProjectile>& Flights = FAccess::Projectiles(*B.F.Driver);
+        bGood &= TestTrue(TEXT("The locked target takes the hit"), FAccess::PendingHits(*B.F.Driver).ContainsByPredicate(
+            [&B](const FLDCombatHit& Hit) { return Hit.Target == B.Enemy; }));
+        bGood &= TestTrue(TEXT("and the skewer flies on from it, away from the caster, past it already"), Flights.Num() == 1
+            && FVector::Dist2D(Flights[0].OriginCm, B.F.Foot(B.Enemy)) < 1. && Flights[0].Direction.Equals(FVector(1, 0, 0), 1e-3)
+            && Flights[0].Struck.Contains(B.Enemy.Victim.EntityId) && Flights[0].RangeCm > 0. && Flights[0].PierceScaleBp > 0);
+    }
+    // A: a locked centre pull gathers on its target's feet.
+    {
+        FBuild B;
+        if (!Setup(B, TEXT("craft_q_targeted"), {TEXT("build_gravity")}, 300) || !TestTrue(TEXT("The locked pull releases: ") + B.Error, Locked(B)))
+        { return false; }
+        const FLDCombatHit* Pull = FAccess::PendingHits(*B.F.Driver).FindByPredicate([&B](const FLDCombatHit& Hit) { return Hit.Target == B.Enemy; });
+        bGood &= TestTrue(TEXT("The locked pull gathers on its target"), Pull && Pull->bKnockbackFromAnchor
+            && FVector::Dist2D(Pull->KnockbackAnchorCm, B.F.Foot(B.Enemy)) < 1.);
+    }
+    // Card texts: 拆迁队 sets off an enemy's wall at once; the owner's other damaging hit leaves its own wall standing; a wall
+    // stuck on another body is no longer its owner's to kick.
+    {
+        FBuild B;
+        bool bHandled = false;
+        if (!Setup(B, TEXT("craft_q_ground"), {TEXT("build_wall")}, 400) || !Raise(B, B.F.Foot(B.Owner) + FVector(300, 0, 0), bHandled))
+        { return TestTrue(TEXT("A wall is raised: ") + B.Error, false); }
+        TArray<FLDCombatBag>& Bags = FAccess::Bags(*B.F.Driver);
+        FLDCombatHit Own = B.Payload;
+        Own.HitId = FGuid::NewGuid();
+        Own.EffectId = FGuid::NewGuid();
+        Own.BaseP2 = 5000;
+        FAccess::HitBags(*B.F.Driver, Bags[0].CentreCm, 100, Own, 1100);
+        bGood &= TestTrue(TEXT("The owner's other hit leaves its wall standing"), Bags.Num() == 1 && Bags[0].HpP2 > 0);
+        FLDCombatHit Wreck = FFixture::Hit(B.Enemy, B.Owner, 100);
+        Wreck.EffectId = FGuid::NewGuid();
+        Wreck.DemolishBp = 40000;
+        FAccess::HitBags(*B.F.Driver, Bags[0].CentreCm, 100, Wreck, 1200);
+        bGood &= TestTrue(TEXT("拆迁队 sets off an enemy's wall at once, whatever its life"), Bags.Num() == 1 && Bags[0].HpP2 <= 0);
+        Bags[0].HpP2 = 10000;
+        FVector Near;
+        bGood &= TestTrue(TEXT("The owner kicks its own wall"), FAccess::OwnBagNearest(*B.F.Driver, B.Owner.Victim.EntityId, Bags[0].ObservedKey,
+            B.F.Foot(B.Owner), Near));
+        Bags[0].Payload.CastLedger->AttachTo = B.Enemy;
+        bGood &= TestFalse(TEXT("but not once it is stuck on another body"), FAccess::OwnBagNearest(*B.F.Driver, B.Owner.Victim.EntityId,
+            Bags[0].ObservedKey, B.F.Foot(B.Owner), Near));
+    }
+    // B: 刹不住车 and 隔山打牛 lengthen the kick; 让子弹飞 and 隔山打牛 strike from the slide on the body it runs into.
+    {
+        FBuild Plain, Long;
+        bool bHandled = false;
+        if (!Setup(Plain, TEXT("craft_q_ground"), {TEXT("build_wall")}, 900) || !Raise(Plain, Plain.F.Foot(Plain.Owner) + FVector(300, 0, 0), bHandled)
+            || !Setup(Long, TEXT("craft_q_ground"), {TEXT("build_wall"), TEXT("build_skid"), TEXT("build_ap_push"), TEXT("build_let_fly")}, 560))
+        { return TestTrue(TEXT("The kicked walls are raised: ") + Plain.Error + Long.Error, false); }
+        // 隔山打牛's impact is a share of skill power.
+        Long.F.Body(Long.Owner).AttributeProjection.Final.APP2 = 10000;
+        if (!FAccess::BuildPayload(*Long.F.Driver, Long.F.Body(Long.Owner), Long.Source, Long.Terms, Long.F.Foot(Long.Owner), Long.Payload, Long.Error)
+            || !Raise(Long, Long.F.Foot(Long.Owner) + FVector(300, 0, 0), bHandled))
+        { return TestTrue(TEXT("The long wall is raised: ") + Long.Error, false); }
+        FLDCombatBag& PlainWall = FAccess::Bags(*Plain.F.Driver)[0];
+        FLDCombatBag& LongWall = FAccess::Bags(*Long.F.Driver)[0];
+        if (!FAccess::KickBag(*Plain.F.Driver, PlainWall, PlainWall.CentreCm - FVector(150, 0, 0), 2000, Plain.Error)
+            || !FAccess::KickBag(*Long.F.Driver, LongWall, LongWall.CentreCm - FVector(150, 0, 0), 2000, Long.Error))
+        { return TestTrue(TEXT("The kicks land: ") + Plain.Error + Long.Error, false); }
+        bGood &= TestTrue(TEXT("刹不住车 and 隔山打牛 send the wall farther"), LongWall.SlideLeftCm >= PlainWall.SlideLeftCm + 199.);
+        TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*Long.F.Driver);
+        Pending.Reset();
+        bool bFlown = false, bImpact = false;
+        for (int64 At = 2050; At <= 3000 && !(bFlown && bImpact); At += 50)
+        {
+            Long.F.Now(At);
+            if (!TestTrue(TEXT("The slide advances: ") + Long.Error, FAccess::AdvanceLibrary(*Long.F.Driver, At, Long.Error))) { return false; }
+            for (const FLDCombatHit& Hit : Pending)
+            {
+                if (Hit.Target != Long.Enemy) { continue; }
+                bFlown |= Hit.FlightDistanceCm > 0.;
+                bImpact |= Hit.bAddedDamage && Hit.BaseP2 > 0;
+            }
+        }
+        bGood &= TestTrue(TEXT("让子弹飞: the slide strikes as far as it has flown"), bFlown);
+        bGood &= TestTrue(TEXT("隔山打牛: the body the slide runs into takes the impact"), bImpact);
+    }
+    // D: a ground fan lands at the aim and turned half its angle each way round the caster.
+    {
+        FLDDemoEffectDefinition Fan;
+        Fan.Opcode = uint16(ELDDemoEffectOp::ProjectileFan);
+        Fan.Count = 3;
+        Fan.AngleDegrees = {30, 1};
+        TArray<FVector> Spots;
+        FAccess::GroundFanSpots(FVector::ZeroVector, FVector(400, 0, 0), &Fan, Spots);
+        const FVector Side = FVector(400, 0, 0).RotateAngleAxis(15., FVector::UpVector);
+        bGood &= TestTrue(TEXT("A ground fan lands three times: the aim first, then 15° each way"), Spots.Num() == 3
+            && Spots[0].Equals(FVector(400, 0, 0), .01) && (Spots[1].Equals(Side, .01) || Spots[2].Equals(Side, .01))
+            && FMath::IsNearlyEqual(FMath::Abs(Spots[1].Y), FMath::Abs(Spots[2].Y), .01) && Spots[1].Y * Spots[2].Y < 0.);
+    }
+    // Card texts: a stake beside a wall of its own release stands at its caster, so the line runs from the caster to the wall.
+    {
+        FBuild B;
+        if (!Setup(B, TEXT("craft_q_ground"), {TEXT("build_wall"), TEXT("build_gang")}, 900)) { return false; }
+        const FVector Point = B.F.Foot(B.Owner) + FVector(300, 0, 0);
+        if (!TestTrue(TEXT("The release leaves its stake: ") + B.Error,
+            FAccess::ReleaseTerms(*B.F.Driver, B.F.Body(B.Owner), B.Source, B.Terms, B.F.Foot(B.Owner), Point, B.Error)))
+        { return false; }
+        const FLDCombatBag* Stake = FAccess::Bags(*B.F.Driver).FindByPredicate([](const FLDCombatBag& Bag) { return Bag.bStake; });
+        bGood &= TestTrue(TEXT("The stake stands at its caster"), Stake && FVector::Dist2D(Stake->CentreCm, B.F.Foot(B.Owner)) < 1.);
+    }
+    return bGood;
+}
+
 // The 13 wall / tape / push / element / creation cards in combination: each case states what the card text implies and checks
 // the authority does it. Cases tagged OBSERVE have no settled rule; they only record what happens.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryComboMatrixTest, "Lockdown.Rules.Combat.Library.ComboMatrix",
@@ -6628,6 +6826,16 @@ bool FLDCombatLibraryBulldozerCarryTest::RunTest(const FString& Parameters)
     Bag.BlastRadiusCm = 150;
     Bag.HpP2 = 10000;
     Bag.ExpiresAtMs = 30000;
+    // An enemy's bag on its way is pushed along too (推着路上的一切走), neither stopping the flight nor worn by it.
+    FLDCombatBag& Foe = FAccess::Bags(*F.Driver).AddDefaulted_GetRef();
+    Foe.Payload = FFixture::Hit(Far, Far, 1000);
+    Foe.Payload.EffectId = FGuid::NewGuid();
+    Foe.ObservedKey = FGuid::NewGuid();
+    Foe.CentreCm = F.Foot(Caster) + FVector(500, 0, 0);
+    Foe.BodyRadiusCm = 30;
+    Foe.BlastRadiusCm = 150;
+    Foe.HpP2 = 10000;
+    Foe.ExpiresAtMs = 30000;
     FLDCombatProjectile Flight;
     Flight.EffectId = FGuid::NewGuid();
     Flight.FlightId = FGuid::NewGuid();
@@ -6659,6 +6867,10 @@ bool FLDCombatLibraryBulldozerCarryTest::RunTest(const FString& Parameters)
         && FMath::IsNearlyEqual(First->KnockbackAnchorCm.Y, F.Foot(Near).Y, 1.));
     bGood &= TestTrue(TEXT("The own bag slides along with the flight"), FMath::IsNearlyEqual(FAccess::Bags(*F.Driver)[0].SlideLeftCm, 200., 1.)
         && FAccess::Bags(*F.Driver)[0].SlideDir.Equals(FVector(1, 0, 0), 1e-3) && FAccess::Bags(*F.Driver)[0].HpP2 > 0);
+    const FLDCombatBag& Pushed = FAccess::Bags(*F.Driver)[1];
+    bGood &= TestTrue(TEXT("The enemy bag is pushed along for the reach left, whole and settling nothing"),
+        FMath::IsNearlyEqual(Pushed.SlideLeftCm, 300., 80.) && Pushed.SlideDir.Equals(FVector(1, 0, 0), 1e-3) && Pushed.HpP2 == 10000
+        && !Pushed.bSlideSettles);
     return bGood;
 }
 

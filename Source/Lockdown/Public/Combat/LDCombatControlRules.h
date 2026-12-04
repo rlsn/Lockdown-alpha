@@ -144,6 +144,8 @@ struct FLDCombatVoluntaryDash
     FVector StartFootCm = FVector::ZeroVector;
     int64 EndMs = 0;
     bool bClampedStop = false;
+    // projectile_return on the dash's release (rule B): once it completes, the caster dashes back to StartFootCm in ReturnMs.
+    int64 ReturnMs = 0;
 };
 
 namespace LDCombatControl

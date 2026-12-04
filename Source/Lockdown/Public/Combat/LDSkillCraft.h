@@ -20,6 +20,9 @@ struct FLDSkillPassiveTerms
     int64 AreaBp=0, ReachBp=0, FlightBp=0, LifeBp=0, PushBp=0, HoldBp=0, RestoreBp=0, ZoneBp=0, BuffBp=0;
 };
 
+// What a release sends travelling (LDSkillCraft::Carriers): the flies term's carriers.
+enum class ELDSkillCarrier : uint8 { Flight=1, Knock=2, Bag=4, Dash=8, Leap=16 };
+
 namespace LDSkillCraft
 {
     // The payload operations a build card adds to its host's release (the rest of a build card is a workshop modifier such
@@ -43,9 +46,24 @@ namespace LDSkillCraft
     // control time).
     LOCKDOWN_API bool ReshapeActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect);
 
-    // Whether every payload operation of Card can be delivered by a host of this delivery, and each reshape acts on it. A
+    // Whether every payload operation of Card can be delivered by a host of this delivery, and at least one of its effects
+    // acts on it (rule A: a modifier term the delivery has no use for stays inert and greyed on the card, EffectActs). A
     // card that does not fit is refused before it is installed; it is never installed to do nothing.
     LOCKDOWN_API bool Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Card);
+
+    // Whether one effect of a build card changes a host of this delivery: a payload it delivers, a reshape or delivery_amp
+    // term that acts on it (ReshapeActs, AddPassive), a stat_scale term it has, any other modifier (an hp_cost pays the skill
+    // in health); never its craft_cost.
+    LOCKDOWN_API bool EffectActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect);
+
+    // What a release of this delivery with these effects sends travelling (ELDSkillCarrier bits): its own flight, the bodies it
+    // knocks or pulls, the bags its owner kicks, its caster's dash or leap. Any of them gives the flies term.
+    LOCKDOWN_API uint8 Carriers(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffectDefinition> Effects);
+
+    // The carriers a flies card's effect acts on (0: the effect needs none): a return on all; a pierce on a flight, a knocked
+    // body or a dash; the flight amp on a flight, a knocked body, a kicked bag, a leap's landing, or a dash that pierces
+    // (bHostPierces); the flight speed scale on a flight, a bag, a dash or a leap; the push distance scale on a knock.
+    LOCKDOWN_API uint8 CarriedBy(const FLDDemoEffectDefinition& Effect, bool bHostPierces);
 
     // 非攻击 (a Q/W/E slot's toggle, FLDLearnedActive::bNonAttack) on composed Values: every direct damage is zeroed (the
     // base and ratios of damage, zone_damage, hp_damage and bleed; the hits still land with every other effect, elements,
@@ -70,11 +88,15 @@ namespace LDSkillCraft
     LOCKDOWN_API uint16 Provided(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, bool bNonAttack=false);
 
-    // Whether this card set is legal on a skill of Blank (Mode): every card's required terms are provided by the blank or
-    // some card on it (itself included; Provided with bNonAttack), and no two cards share an exclusive key. OutCard: the
-    // newest (last) offending card's index in Cards, INDEX_NONE when legal.
+    // Whether this card set is legal on a skill of Blank (Mode): no card misses a term (Missing), and no two cards share an
+    // exclusive key. OutCard: the newest (last) offending card's index in Cards, INDEX_NONE when legal.
     LOCKDOWN_API bool Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard, bool bNonAttack=false);
+
+    // The required terms Card (one of Cards) misses on a skill of Blank (Mode) with Cards on it: those Provided (bNonAttack)
+    // lacks, and flies when none of its flight effects has a carrier on the skill (CarriedBy; a locked hit carries a pierce).
+    LOCKDOWN_API uint16 Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
+        TConstArrayView<const FLDDemoCardDefinition*> Cards, const FLDDemoCardDefinition& Card, bool bNonAttack=false);
 
     // The flat momentum the copy's craft_cost adds to its host (0 without one).
     LOCKDOWN_API int64 MomentumCostP2(const FLDDemoCardDefinition& Card);

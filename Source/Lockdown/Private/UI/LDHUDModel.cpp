@@ -3136,11 +3136,12 @@ namespace
     // One name per ELDSkillClause bit of Mask, joined with 、.
     FString HudClauseNames(uint32 Mask)
     {
-        // Player words for each clause: SelfGain is any shield, heal or buff; Anchor any place the skill lands (a zone, a trap,
-        // a bag, a line or where a flier lands); Flies a projectile or a knock that sends someone flying.
+        // Player words for each clause: SelfGain is any shield, heal or buff; Anchor something the skill sends out to blink to (a
+        // creation, a flight or a body it knocks); Flies anything it sends travelling (a flight, a knock, a kicked wall, a dash or
+        // a leap).
         static const TCHAR* const Terms[]={TEXT("伤害"),TEXT("位移"),TEXT("硬控"),TEXT("减速"),TEXT("元素"),TEXT("区域"),TEXT("摆件"),
             TEXT("陷阱"),TEXT("造物"),TEXT("投射物"),TEXT("护盾"),TEXT("自身位移"),
-            TEXT("灼烧"),TEXT("回血/护盾/增益"),TEXT("落点"),TEXT("飞行物/击飞")};
+            TEXT("灼烧"),TEXT("回血/护盾/增益"),TEXT("打出去的东西"),TEXT("飞出去的东西")};
         static_assert(UE_ARRAY_COUNT(Terms)==int32(ELDSkillClause::Count),"One name per ELDSkillClause");
         TArray<FString> Names;
         for(int32 Bit=0;Bit<int32(ELDSkillClause::Count);++Bit){if(Mask&(1u<<Bit)){Names.Add(Terms[Bit]);}}
@@ -3159,11 +3160,40 @@ FString LDHUD::CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card
     if(!Needs.IsEmpty()){Parts.Add(TEXT("需要 ")+Needs);}
     return FString::Join(Parts,TEXT(" · "));
 }
-LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,const FLDDemoTargetDefinition* NonAttack)
+LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,
+    const FLDDemoTargetDefinition* NonAttack,const ELDDemoTargetMode* HostMode)
 {
     FCardFormula Out;
     const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
     if(!Definition){return Out;}
+    // Rule A: the build card's terms its host's delivery has no use for, in the card's own words.
+    if(HostMode&&Definition->Form==ELDCardForm::Build)
+    {
+        const ELDDemoTargetMode Mode=*HostMode;
+        const bool bUnit=Mode==ELDDemoTargetMode::Unit,bSelf=Mode==ELDDemoTargetMode::Self,bFlight=Mode==ELDDemoTargetMode::DirectionProjectile;
+        TArray<FString> Inert;
+        for(const FLDDemoEffectDefinition& Effect:Definition->Effects)
+        {
+            switch(Effect.GetOp())
+            {
+            case ELDDemoEffectOp::Reshape:
+                if(Effect.MultiplierBp>10000&&bUnit){Inert.AddUnique(TEXT("范围更大"));}
+                if((Effect.RatioBp>0||Effect.SecondaryRatioBp>0)&&bSelf){Inert.AddUnique(TEXT("更远"));}
+                break;
+            case ELDDemoEffectOp::DeliveryAmp:
+                if((Effect.DeliveryMask&(1u<<uint8(Mode)))==0){Inert.AddUnique(TEXT("这种投送的加成"));break;}
+                if(Effect.RatioBp>0&&bUnit){Inert.AddUnique(TEXT("范围更大"));}
+                if(Effect.SecondaryRatioBp>0&&bSelf){Inert.AddUnique(TEXT("更远"));}
+                if(Effect.MultiplierBp>0&&!bFlight){Inert.AddUnique(TEXT("更快"));}
+                break;
+            case ELDDemoEffectOp::StatScale:
+                if(!LDSkillCraft::EffectActs(Mode,Effect)){Inert.AddUnique(TEXT("范围变大"));}
+                break;
+            default: break;
+            }
+        }
+        Out.Inert=FString::Join(Inert,TEXT("、"));
+    }
     FLDDemoAbilityValues Values;Values.Effects=Definition->Effects;
     FLDDemoAbilityValues Grown;
     if(!LDSkillGrowth::GrowValues(Values,Content->Parameters.SkillGrowthPerLevelBp,Stats.Level,Grown)){return Out;}

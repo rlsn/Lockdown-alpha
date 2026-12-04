@@ -435,10 +435,15 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
     {
         if (Laid.EffectId==EffectId && !Laid.CastLedger) { Laid.CastLedger=CastLedger; }
     }
-    // link_line: the release's stake stands on its ground point, or at the caster's foot for every other delivery.
+    // link_line: the release's stake stands on its ground point or its locked target's feet, at the caster's foot for every
+    // other delivery; a release that also leaves a creation there (a bag, wall, trap, zone or tape) keeps the stake at its
+    // caster's foot, so the line runs from the caster to it.
     if (const FLDDemoEffectDefinition* Line=FindOp(Values,ELDDemoEffectOp::LinkLine); Line && !bLandingDelivery)
     {
-        const FVector Spot=Terms.Target.Mode==ELDDemoTargetMode::GroundPoint ? FVector(TargetPoint.X,TargetPoint.Y,OriginFoot.Z) : OriginFoot;
+        const bool bBeside=FindOp(Values,ELDDemoEffectOp::Bag) || FindOp(Values,ELDDemoEffectOp::ContactTrap)
+            || FindOp(Values,ELDDemoEffectOp::Zone) || FindOp(Values,ELDDemoEffectOp::Tape);
+        const bool bAtPoint=!bBeside && (Terms.Target.Mode==ELDDemoTargetMode::GroundPoint || Terms.Target.Mode==ELDDemoTargetMode::Unit);
+        const FVector Spot=bAtPoint ? FVector(TargetPoint.X,TargetPoint.Y,OriginFoot.Z) : OriginFoot;
         if (!PlaceStake(Body,Source,*Line,Spot,EffectId,CastLedger,Now,Error)) { return false; }
     }
     // A flight's zone waits for its landing (LandProjectile).
@@ -547,6 +552,20 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             AtFoot.CentreCm=FootOf(*CasterActor);
             AtFoot.CreatedSerial=++NextAreaSerial;
             Zones.Add(MoveTemp(AtFoot));
+        }
+        // projectile_fan on a ground release: the zone also stands at each fanned landing (GroundFanSpots).
+        if (Terms.Target.Mode==ELDDemoTargetMode::GroundPoint && !Zone.bAttach)
+        {
+            TArray<FVector> Landings;
+            GroundFanSpots(OriginFoot,Zone.CentreCm,FindOp(Values,ELDDemoEffectOp::ProjectileFan),Landings);
+            for (int32 Landing=1; Landing<Landings.Num(); ++Landing)
+            {
+                FLDCombatZone Fanned=Zone;
+                Fanned.ObservedKey=FGuid::NewGuid();
+                Fanned.CentreCm=Landings[Landing];
+                Fanned.CreatedSerial=++NextAreaSerial;
+                Zones.Add(MoveTemp(Fanned));
+            }
         }
         Zones.Add(MoveTemp(Zone));
     }

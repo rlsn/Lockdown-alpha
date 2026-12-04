@@ -1315,6 +1315,7 @@ void ULDWorkshop::LayoutCard()
     const FSlateFontInfo Small=Face(EFace::Regular,15.f,F);
     if(!Info.Formula.IsEmpty()){H+=10.f*U;}
     for(const FString& Line:Info.Formula){H+=LDRingPaint::Wrap(Line,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
+    if(!Info.Inert.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(TEXT("在这个技能上不生效：")+Info.Inert,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Stack.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(Info.Stack,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Hint.IsEmpty()){H+=8.f*U+LDRingPaint::Wrap(Info.Hint,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     H+=14.f*U;
@@ -2118,6 +2119,13 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Ring.Hosts[HostIndex].Active);
         return Crafted?&Crafted->Target:nullptr;
     };
+    // A skill host's delivery (rule A: the card's parts it has no use for are greyed).
+    const auto HostModeOf=[&](int32 HostIndex)->TOptional<ELDDemoTargetMode>
+    {
+        if(!Content||!Ring.Hosts.IsValidIndex(HostIndex)||Ring.Hosts[HostIndex].Form!=ELDCardForm::Skill){return {};}
+        const FLDDemoAbilityDefinition* Crafted=LDHUD::CraftedAbility(Content,Ring.Hosts[HostIndex].Active);
+        return Crafted?TOptional<ELDDemoTargetMode>(Crafted->Target.Mode):TOptional<ELDDemoTargetMode>();
+    };
     // A card: its sentence's parts as gain lines, the costs it adds on its suggested row, the row and the changed numbers.
     const auto CardInfo=[&](FName Definition,int32 TargetHost,const FString& Target)
     {
@@ -2137,8 +2145,11 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         {
             for(const FCard& Held:Ring.Hosts[TargetHost].Cards){Copies+=Held.Definition==Definition?Held.Copies:0;}
         }
-        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Definition,Latest.Stats,Copies,NonAttackOf(TargetHost));
+        const TOptional<ELDDemoTargetMode> HostMode=HostModeOf(TargetHost);
+        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Definition,Latest.Stats,Copies,NonAttackOf(TargetHost),
+            HostMode.IsSet()?&HostMode.GetValue():nullptr);
         Out.Formula=Formula.Lines;
+        Out.Inert=Formula.Inert;
         if(Copies>1){Out.Stack=FString::Printf(TEXT("装上后叠加 ×%d"),Copies)+(Formula.Lines.IsEmpty()?FString():FString(TEXT("：上面的数值已按份数相加")));}
         // The card completes a recipe on its target skill: said once, after the stack line.
         if(Content&&Ring.Hosts.IsValidIndex(TargetHost)&&Ring.Hosts[TargetHost].Form==ELDCardForm::Skill)
@@ -2234,8 +2245,10 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             Out.Body=Face0.SentencePlain;
             int32 Badge=INDEX_NONE;FString Line;
             if(LiveOf(Card,Badge,Line)){Out.Extra=Line;}
-            const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Card.Definition,Latest.Stats,Card.Copies,NonAttackOf(Hit.Host));
-            Out.Formula=Formula.Lines;Out.Stack=Formula.Stack;
+            const TOptional<ELDDemoTargetMode> HostMode=HostModeOf(Hit.Host);
+            const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Card.Definition,Latest.Stats,Card.Copies,NonAttackOf(Hit.Host),
+                HostMode.IsSet()?&HostMode.GetValue():nullptr);
+            Out.Formula=Formula.Lines;Out.Stack=Formula.Stack;Out.Inert=Formula.Inert;
             Out.Hint=TEXT("点击：退回背包 · 拖到别的技能换位");
         }
         break;
@@ -3213,6 +3226,13 @@ void ULDWorkshop::PaintCard(FPainter& P) const
     for(const FString& Formula:Info.Formula)
     {
         for(const FString& Line:LDRingPaint::Wrap(Formula,Small,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Small,Glass::Ice.CopyWithNewOpacity(.88f));Y+=21.f*F;}
+    }
+    // Rule A: the card's parts this skill has no use for, greyed.
+    if(!Info.Inert.IsEmpty())
+    {
+        Y+=4.f*U;
+        for(const FString& Line:LDRingPaint::Wrap(TEXT("在这个技能上不生效：")+Info.Inert,Small,TextW+18.f*U,FullLines))
+        {P.Text(Line,FVector2D(X,Y),Small,Glass::Dim);Y+=21.f*F;}
     }
     if(!Info.Stack.IsEmpty())
     {

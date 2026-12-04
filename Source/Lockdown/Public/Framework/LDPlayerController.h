@@ -374,10 +374,12 @@ private:
     TSharedPtr<const FLDDemoContentSnapshot> RuntimeContent;
     bool bRuntimeContentTried=false;
     bool LoadRuntimeContent();
-    // A dragged ground release, per Q/W/E slot (QuickCastSlotIndex): pinned where its press began (a left press on an armed
-    // entry, or a QuickCast key press); its release lays the line from there toward the pointer. Overlapping holds keep
-    // their own pins.
+    // A dragged ground or locked release, per Q/W/E slot (QuickCastSlotIndex): pinned where its press began (a left press on
+    // an armed entry, or a QuickCast key press); its release lays the line from there toward the pointer. A locked release also
+    // pins the body under the press (LineUnits), which it keeps as its target. Overlapping holds keep their own pins.
     TOptional<FVector> LineAnchors[3];
+    struct FLineUnit { FGuid Handle; uint32 Epoch=0; };
+    TOptional<FLineUnit> LineUnits[3];
     bool PinLineAnchor(ELDCombatEntry Entry);
     void ClearLineAnchor(ELDCombatEntry Entry);
     // Below this drag the line lies square to the throw instead (the server's default).

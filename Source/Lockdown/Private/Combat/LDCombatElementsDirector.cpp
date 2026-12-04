@@ -725,7 +725,8 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
             for (FLDCombatBag& Bag : Bags)
             {
                 const FVector Near=BagNearest(Bag,Chain.LastFootCm);
-                if (Bag.bEscort || Bag.HpP2<=0 || Chain.Struck.Contains(Bag.ObservedKey) || !Nearer(Near,Bag.BodyRadiusCm)) { continue; }
+                // A wall is set off only by its time, an enemy or a demolition (TouchOwnBag).
+                if (Bag.bEscort || Bag.HpP2<=0 || Bag.HalfLengthCm>0 || Chain.Struck.Contains(Bag.ObservedKey) || !Nearer(Near,Bag.BodyRadiusCm)) { continue; }
                 bool bReach=false;
                 if (!Reaches(Bag.Payload.SourceEntity,Bag.Payload.EffectId,Near,bReach)) { Error=TEXT("Chain: ")+Error; return false; }
                 if (!bReach) { continue; }

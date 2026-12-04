@@ -2488,7 +2488,7 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
     }
     bGood &= TestTrue(FString::Printf(TEXT("Each card's draw weight is its vocabulary weight alone (%d of %d wrong, %d sharing)"),
         Wrong, Checked, SharedCards), Vocab != 0 && VocabBp > 10000 && SharedCards > 0 && Checked > SharedCards && Wrong == 0);
-    // A build whose only skill is the targeted delivery never draws a build card that delivery cannot carry (a bag).
+    // A build whose only skill is the targeted delivery never draws a build card that delivery cannot carry (a fan).
     {
         // Q's default is the single-target delivery.
         FLDGrowthBuild SingleTarget = LDProgression::StartBuild(Content);
@@ -2497,7 +2497,7 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
         {
             TArray<FName> Filtered;
             LDProgression::DrawCardOffer(Content, SingleTarget, 3, Seed, Filtered);
-            bDrewAreaCard |= Filtered.Contains(FName(TEXT("build_wall")));
+            bDrewAreaCard |= Filtered.Contains(FName(TEXT("build_fan_shot")));
         }
         bGood &= TestFalse(TEXT("Build cards no learned skill can carry are zero-weighted out of level-up offers"), bDrewAreaCard);
     }

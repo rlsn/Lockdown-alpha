@@ -15,6 +15,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDSkillGrowth.h"
+#include "Development/LDProgressionRules.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDPlayerController.h"
 #include "Region/LDMapRegistry.h"
@@ -274,8 +275,10 @@ FLDCombatActionReceipt ALDCombatDirector::SubmitAction(const FLDCombatCaller& Ca
             && (FVector(Request.Target.Direction).IsZero() || LDCA::ValidDirection(Request.Target.Direction));
         break;
     case ELDCombatTargetKind::Unit:
-        Shape&=Camp ? Request.Target.ServerBody.IsValid() && !Request.Target.Observed.IsValid()
-            : Request.Target.Observed.IsValid() && Request.Target.ObservationEpoch!=0 && !Request.Target.ServerBody.IsValid();
+        // A locked wall or tape may carry the line it lies along (the drag from the press); none is zero.
+        Shape&=(Camp ? Request.Target.ServerBody.IsValid() && !Request.Target.Observed.IsValid()
+            : Request.Target.Observed.IsValid() && Request.Target.ObservationEpoch!=0 && !Request.Target.ServerBody.IsValid())
+            && (FVector(Request.Target.Direction).IsZero() || LDCA::ValidDirection(Request.Target.Direction));
         break;
     case ELDCombatTargetKind::Direction:
         Shape&=!Camp && LDCA::ValidDirection(Request.Target.Direction) && !Request.Target.ServerBody.IsValid();
@@ -1760,6 +1763,24 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     { Reject=ELDCombatReject::Blocked; return true; }
     FLDCombatAction DeliveryAction=Action;
     if (DashEffect) { DeliveryAction.Direction=DashHeading; }
+    // A locked release leaves its creations under its target's feet (rule C).
+    if (TargetDef.Mode==ELDDemoTargetMode::Unit) { DeliveryAction.TargetPoint=TargetFoot; }
+    // A locked leap lands beside its target on the caster's side, short of its body (rule D), on legal ground.
+    TOptional<FVector> LeapBeside;
+    if (TargetDef.Mode==ELDDemoTargetMode::Unit && LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Leap))
+    {
+        ALDCharacter* TargetActor=nullptr;
+        const double TargetRadius=FindBody(UnitTarget,&TargetActor) && TargetActor
+            ? TargetActor->GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.;
+        const FVector Foot=FootOf(Actor);
+        FVector Back=FVector(Foot.X-TargetFoot.X,Foot.Y-TargetFoot.Y,0.).GetSafeNormal2D();
+        if (Back.IsNearlyZero()) { Back=-Actor.GetActorForwardVector().GetSafeNormal2D(); }
+        const FVector Beside=TargetFoot+Back*(TargetRadius+Actor.GetCapsuleComponent()->GetScaledCapsuleRadius());
+        const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
+        if (Registry && Registry->Enabled() && !LDGroundLanding::Resolve(*Registry,Foot,Beside,FVector::Dist2D(Foot,Beside)+1.,
+            Actor.GetCapsuleComponent()->GetCollisionShape(),LeapBeside,Error)) { return false; }
+        if (!LeapBeside.IsSet()) { LeapBeside=Beside; }
+    }
     // Every ground-point skill lands on legal ground (LDGroundLanding): a wall, a roof or ground off the walk lands short,
     // back along the cast. An impact or trap with nowhere to land refuses; a zone without a registered map, or with no
     // landing, keeps its clamped point.
@@ -1984,7 +2005,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const FLDCombatBodyRef SelfRef{Body.Victim,Body.Identity};
     CastLedger->Caster=SelfRef;
     CastLedger->Exit=Source;
-    if (TargetDef.Mode==ELDDemoTargetMode::GroundPoint) { CastLedger->LineAlong=FVector(Action.Target.Direction).GetSafeNormal2D(); }
+    // A ground or locked release may carry the line its tape or wall lies along (a drag from where it was pressed).
+    if (TargetDef.Mode==ELDDemoTargetMode::GroundPoint || TargetDef.Mode==ELDDemoTargetMode::Unit)
+    { CastLedger->LineAlong=FVector(Action.Target.Direction).GetSafeNormal2D(); }
     // The re-routing atoms read by the carriers they re-route (and, for the self yields, by the self effects below).
     for (const auto& Effect : ValuesDef->Effects)
     {
@@ -2116,10 +2139,16 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 }
             }
             const bool bClampedZeroStop=Distance<=0.;
-            const int64 DashDurationMs=bClampedZeroStop ? 1
+            int64 DashDurationMs=bClampedZeroStop ? 1
                 : PlannedDistance>0. && Distance<PlannedDistance
                     ? FMath::Max<int64>(1,FMath::RoundToInt64(double(Effect.DurationMs)*(Distance/PlannedDistance)))
                     : Effect.DurationMs;
+            // stat_scale flight_speed (rule B): a skill's dash covers its distance that much faster.
+            if (!bInnate && !bClampedZeroStop && Terms.TravelSpeedBonusCmPerSec>0. && DashDurationMs>0)
+            {
+                const double Speed=Distance*1000./double(DashDurationMs);
+                DashDurationMs=FMath::Max<int64>(1,FMath::RoundToInt64(Distance*1000./(Speed+Terms.TravelSpeedBonusCmPerSec)));
+            }
             if (!bClampedZeroStop)
             {
                 const double Seconds=double(DashDurationMs)/1000.;
@@ -2136,8 +2165,13 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             Voluntary.StartFootCm=ReleaseFoot;
             Voluntary.EndMs=Body.DashUntilMs;
             Voluntary.bClampedStop=bClampedZeroStop;
+            // projectile_return (rule B): a skill's dash comes back along itself once it ends.
+            if (!bInnate && LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ProjectileReturn)) { Voluntary.ReturnMs=DashDurationMs; }
+            // projectile_pierce (rule B): a skill's dash strikes the release's payload on each body it passes (its payload is
+            // set once the release builds it, below).
+            const bool bPierceDash=!bInnate && LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ProjectilePierce)!=nullptr;
             const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Trains.IsEmpty();
-            if (bCards || bEmpowerMove)
+            if (bCards || bEmpowerMove || bPierceDash)
             {
                 Body.DashContact=MakeShared<FLDCombatDashContact>();
                 Body.DashContact->EffectId=EffectId;
@@ -2146,11 +2180,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 Body.DashContact->StartMs=Now;
                 Body.DashContact->EndMs=Body.DashUntilMs;
                 Body.DashContact->PaidMomentumP2=PaidP2;
-                Body.DashContact->bCanDamage=false;
+                Body.DashContact->bCanDamage=bPierceDash;
                 Body.DashContact->bPhase=!Phases.IsEmpty();
                 Body.DashContact->bReset=!Resets.IsEmpty();
                 Body.DashContact->Direction=DeliveryAction.Direction;
                 Body.DashContact->bEmpowered=bEmpowerMove;
+                Body.DashContact->TravelCm=bPierceDash ? Distance : 0.;
             }
             break;
         }
@@ -2289,9 +2324,19 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             if (!PlaceEscortBag(Body,Source,Effect,EffectId,Now,Error)) { return false; }
             break;
         case ELDDemoEffectOp::Leap:
-            // The caster arcs to the landed ground point (its impact lands there, around it).
-            if (LandedPoint.IsSet() && !StartLeap(Body,Actor,*LandedPoint,Effect.DurationMs,Now,Error)) { return false; }
+        {
+            // The caster arcs to the landed ground point (its impact lands there, around it), or beside its locked target. Rule B:
+            // stat_scale flight_speed shortens the arc, projectile_return arcs back to the start once it lands.
+            const TOptional<FVector>& To=LandedPoint.IsSet() ? LandedPoint : LeapBeside;
+            if (!To.IsSet()) { break; }
+            int64 LeapMs=Effect.DurationMs;
+            const double LeapCm=FVector::Dist2D(ReleaseFoot,*To);
+            if (Terms.TravelSpeedBonusCmPerSec>0. && LeapCm>1. && LeapMs>0)
+            { LeapMs=FMath::Max<int64>(1,FMath::RoundToInt64(LeapCm*1000./(LeapCm*1000./double(LeapMs)+Terms.TravelSpeedBonusCmPerSec))); }
+            const int64 ReturnMs=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ProjectileReturn) ? LeapMs : 0;
+            if (!StartLeap(Body,Actor,*To,LeapMs,Now,Error,ReturnMs)) { return false; }
             break;
+        }
         case ELDDemoEffectOp::ControlGuard:
             // The caster keeps a share of the hard controls it takes in the window (CommitControl).
             Body.GuardKeepBp=Effect.RatioBp;
@@ -2340,6 +2385,20 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         // One hit payload per target, snapshotted at release; a skill's own delivery takes it, or the standard one does.
         FLDCombatHit Template;
         if (!BuildReleasePayload(Body,Source,Terms,ReleaseFoot,EffectId,Action.Token,CastLedger,Template,Error)) { return false; }
+        // Rule B: the bags this release leaves slide faster when kicked (stat_scale flight_speed); a leap's hits land as far
+        // as it flew (projectile_flight_amp); a piercing skill dash strikes the payload on each body it passes.
+        Template.TravelSpeedBonusCmPerSec=Terms.TravelSpeedBonusCmPerSec;
+        if (LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Leap))
+        {
+            const TOptional<FVector>& Leapt=LandedPoint.IsSet() ? LandedPoint : LeapBeside;
+            if (Leapt.IsSet()) { Template.FlightDistanceCm=FVector::Dist2D(ReleaseFoot,*Leapt); }
+        }
+        if (const FLDDemoEffectDefinition* Pierce=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ProjectilePierce);
+            Pierce && !bInnate && Body.DashContact.IsValid() && Body.DashContact->EffectId==EffectId && Body.DashContact->bCanDamage)
+        {
+            Body.DashContact->NativeHit=Template;
+            Body.DashContact->NativeHitsRemaining=FMath::Max(Pierce->Count,1);
+        }
         // Slingshot: the fling heads where the press aimed (a self skill's raw pointer heading included), not where the
         // caster happens to face once the pull ends.
         if (Template.FlingCm>0)
@@ -2442,9 +2501,12 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
     }
     if (const FLDDemoEffectDefinition* Magic=LDCA::FindEffect(Values,ELDDemoEffectOp::ImpactMagic))
     {
-        Template.KnockbackImpactP2+=FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0)/10000*Magic->APRatioBp
+        const int64 MagicP2=FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0)/10000*Magic->APRatioBp
             +FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0)%10000*Magic->APRatioBp/10000;
+        Template.KnockbackImpactP2+=MagicP2;
+        Template.ImpactMagicP2=MagicP2;
     }
+    Template.KickPushBp=10000+FMath::Max<int64>(Terms.TravelPushDeltaBp,0);
     if (const FLDDemoEffectDefinition* Transfer=LDCA::FindEffect(Values,ELDDemoEffectOp::PushTransfer)) { Template.KnockbackTransferBp=Transfer->RatioBp; }
     if (const FLDDemoEffectDefinition* Rebound=LDCA::FindEffect(Values,ELDDemoEffectOp::PushRebound))
     {
@@ -2628,10 +2690,64 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
             { Prop->AcceptDamage(Template.EffectId); }
             return true;
         }
-        Deliver(UnitTarget);
+        // A centre pull gathers on the locked target's feet (its zone stands there too).
+        FLDCombatHit Locked=Template;
+        if (Locked.bKnockbackFromAnchor) { Locked.KnockbackAnchorCm=TargetFoot; }
+        Locked.HitId=FGuid::NewGuid();
+        Locked.Target=UnitTarget;
+        PendingHits.Add(Locked);
         // A build card's bounce: from the struck body to the nearest others.
         const FLDDemoEffectDefinition* ChainEffect=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ChainBounce);
-        if (ChainEffect && !StartChain(Template,UnitTarget,TargetFoot,*ChainEffect,NowMs,Error)) { return false; }
+        if (ChainEffect && !StartChain(Locked,UnitTarget,TargetFoot,*ChainEffect,NowMs,Error)) { return false; }
+        // A build card's pierce (rule D): the locked hit goes on through its target as a seen flight (its slot's directional flight
+        // gives its speed and width), from the target along the caster's line for this skill's own cast range, through Count more
+        // bodies at MultiplierBp of its package.
+        if (const FLDDemoEffectDefinition* Pierce=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectilePierce))
+        {
+            const FLDDemoContentSnapshot* Content=Catalog();
+            const FLDDemoAbilityDefinition* LockedRow=Content ? Content->Get().Abilities.FindByPredicate([&Template](const FLDDemoAbilityDefinition& Row)
+                { return FName(*Row.Id)==Template.Source.DefinitionId; }) : nullptr;
+            const int32 Slot=LockedRow ? LDProgression::CraftedSlot(*LockedRow) : INDEX_NONE;
+            const FName FlightRow=Slot!=INDEX_NONE ? LDProgression::CraftedRow(Content->Get(),uint8(Slot),ELDDemoTargetMode::DirectionProjectile) : NAME_None;
+            const FLDDemoAbilityDefinition* Flight=FlightRow.IsNone() ? nullptr : Content->Get().Abilities.FindByPredicate([&FlightRow](const FLDDemoAbilityDefinition& Row)
+                { return FName(*Row.Id)==FlightRow; });
+            if (!Flight) { Error=TEXT("A locked pierce found no directional flight of its slot."); return false; }
+            const FVector Through=FVector(TargetFoot.X-ReleaseFoot.X,TargetFoot.Y-ReleaseFoot.Y,0.).GetSafeNormal2D();
+            double Left=0.;
+            if (!CastRangeCm(Body,TargetDef,Left,Error)) { return false; }
+            if (!Through.IsNearlyZero() && Left>1.)
+            {
+                FLDCombatProjectile On;
+                On.EffectId=Template.EffectId;
+                On.FlightId=FGuid::NewGuid();
+                On.Token=Template.Token;
+                On.SourceBody=Template.SourceBody;
+                On.SourceEntity=Template.SourceEntity;
+                On.CreditOwner=Template.CreditOwner;
+                On.Source=Template.Source;
+                On.BaseP2=Template.BaseP2;
+                On.ADRatioBp=Template.ADRatioBp;
+                On.APRatioBp=Template.APRatioBp;
+                On.SourceADP2=Template.SourceADP2;
+                On.SourceAPP2=Template.SourceAPP2;
+                On.MaxHPRatioBp=Template.MaxHPRatioBp;
+                On.SourceMaxHPP2=Template.SourceMaxHPP2;
+                On.OriginCm=TargetFoot;
+                On.Direction=Through;
+                On.SpeedCmPerSec=LDCA::ToDouble(Flight->Target.ProjectileSpeedCmPerSec);
+                On.RangeCm=Left;
+                On.RadiusCm=LDCA::ToDouble(Flight->Target.ProjectileRadiusCm);
+                On.AdvancedThroughMs=NowMs;
+                On.SlowBp=Template.SlowBp;
+                On.SlowDurationMs=Template.SlowDurationMs;
+                On.Payload=Template;
+                // The target is already struck: every body past it is a pierced one.
+                On.Struck.Add(UnitTarget.Victim.EntityId);
+                On.PierceRemaining=FMath::Max(Pierce->Count-1,0);
+                On.PierceScaleBp=Pierce->MultiplierBp;
+                Projectiles.Add(MoveTemp(On));
+            }
+        }
     }
     else
     {

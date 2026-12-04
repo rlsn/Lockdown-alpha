@@ -832,10 +832,35 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         const FVector To(From.X+Heading.X*Step,From.Y+Heading.Y*Step,Origin.Z);
         double ClearFraction=1;
         if (Step>0 && !LDCombatEffectsDetail::ClearPrefix(*Mode->GetVisionAuthority(),WorldRevision,From,To,ClearFraction,Error)) { return false; }
-        // N4: the first enemy bag on the way stops the flight before any body behind it.
+        // N4: the first enemy bag on the way stops the flight before any body behind it. A carrying flight (推土机) pushes
+        // every enemy bag or wall on its way along with it for the reach it has left instead (it neither stops nor wears it).
         double BagFraction=1;
         const FVector Clear=FMath::Lerp(From,To,ClearFraction);
-        const int32 BagStruck=FirstBagOnSegment(Projectile.SourceEntity,From,Clear,Projectile.RadiusCm,BagFraction,Projectile.EffectId);
+        if (Projectile.bCarry)
+        {
+            for (FLDCombatBag& Bag : Bags)
+            {
+                double T=0;
+                if (Bag.HpP2<=0 || Bag.bEscort || !BagIsEnemyOf(Bag,Projectile.SourceEntity) || Projectile.OwnBagsTouched.Contains(Bag.ObservedKey)
+                    || BagGapToSegment(Bag,From,Clear,T)>Projectile.RadiusCm) { continue; }
+                Projectile.OwnBagsTouched.Add(Bag.ObservedKey);
+                const double Left=Projectile.RangeCm-Projectile.TravelledCm-FVector::Dist2D(From,FMath::Lerp(From,Clear,T));
+                if (Left<=10.) { continue; }
+                CueCreation(Bag.ObservedKey,LDObservation::CueMoved,Bag.CentreCm,NowMs);
+                Bag.SlideDir=FVector(Heading.X,Heading.Y,0.);
+                Bag.SlideLeftCm=Left;
+                Bag.SlideFlownCm=0;
+                Bag.SlidePushed.Reset();
+                Bag.MovedAtMs=NowMs;
+                Bag.bSlideSettles=false;
+                Bag.SlideBouncesLeft=Bag.SlideBounces;
+                Bag.SlideHomeCm=FVector::ZeroVector;
+                UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_CARRIED t=%lld owner=%s by=%s cm=%.0f"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),
+                    *LDLog::Id(Projectile.SourceEntity),Left);
+            }
+        }
+        const int32 BagStruck=Projectile.bCarry ? INDEX_NONE
+            : FirstBagOnSegment(Projectile.SourceEntity,From,Clear,Projectile.RadiusCm,BagFraction,Projectile.EffectId);
         const FVector Stop=BagStruck!=INDEX_NONE ? FMath::Lerp(From,Clear,BagFraction) : Clear;
         // M14: a pierced body does not end the flight; the search goes on past it in the same step.
         FVector SegmentFrom=From;
@@ -901,6 +926,8 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             Contact.HitId=FGuid::NewGuid();
             Contact.Target=Targets[Struck].Body;
             Contact.FlightDistanceCm=Projectile.PriorTravelCm+Projectile.TravelledCm+FVector::Dist2D(From,HitAt);
+            // A centre pull gathers on the body the flight strikes (the zone it leaves where it stops pulls toward its own centre).
+            if (Contact.bKnockbackFromAnchor) { Contact.KnockbackAnchorCm=Targets[Struck].FootCm; }
             // projectile_carry: the struck body is pushed along the flight for the reach it has left.
             if (Projectile.bCarry)
             {

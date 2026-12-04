@@ -366,6 +366,8 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
             case ELDSkillScaleTerm::Knockback:
             {
                 const int64 PushBp=10000+LDSkillCraft::ScaleDeltaBp(StatP2,Ref.Effect.RatioBp);
+                // The kick of the bags this release leaves grows as a push would (rule B).
+                Terms.TravelPushDeltaBp+=PushBp-10000;
                 for (FLDDemoEffectDefinition& Effect : Values.Effects)
                 {
                     if (Effect.GetOp()==ELDDemoEffectOp::Knockback && Effect.DistanceCm.Numerator>0)
@@ -375,11 +377,13 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
                 { Terms.PullTerms->DistanceCm=ScaleRational(Terms.PullTerms->DistanceCm,PushBp); }
                 break;
             }
-            // Flat cm (cm/s) of the stat: the flight's speed before its shape factors, and the push distance of a knocked body.
+            // Flat cm (cm/s) of the stat: the flight's speed before its shape factors, and the push distance of a knocked body; what
+            // else the release sends travelling (its caster's dash or leap, its kicked bags) goes as much faster (rule B).
             case ELDSkillScaleTerm::FlightSpeed:
             {
                 FLDDemoRational& Speed=Terms.Target.ProjectileSpeedCmPerSec;
                 if (AmountP2>0 && Speed.Denominator>0) { Speed=Reduce(Speed.Numerator*100+AmountP2*Speed.Denominator,Speed.Denominator*100); }
+                if (AmountP2>0) { Terms.TravelSpeedBonusCmPerSec+=double(AmountP2)/100.; }
                 break;
             }
             case ELDSkillScaleTerm::KnockbackDistance:
@@ -434,7 +438,8 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         }
     }
     if (AreaDeltaBp>0) { ScaleReleaseArea(Terms,10000+AreaDeltaBp); }
-    if (RangeBp>0 && (Terms.Target.Mode==ELDDemoTargetMode::Unit || Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile))
+    if (RangeBp>0 && (Terms.Target.Mode==ELDDemoTargetMode::Unit || Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile
+        || Terms.Target.Mode==ELDDemoTargetMode::GroundPoint))
     {
         Terms.Target.RangeCm=ScaleRational(Terms.Target.RangeCm,10000+RangeBp);
     }
@@ -1108,6 +1113,17 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         {
             ++Body.StateRevision;
             MarkViewChanged(Body.Victim.EntityId);
+        }
+        // projectile_return on a dash (rule B): the caster travels back along it to where it started, as long as it took.
+        const FVector Back(Dash.StartFootCm.X-EndFoot.X,Dash.StartFootCm.Y-EndFoot.Y,0.);
+        auto* Mover=Pair.Key.Get() ? Cast<ULDCharacterMovementComponent>(Pair.Key.Get()->GetCharacterMovement()) : nullptr;
+        if (Dash.ReturnMs>0 && Back.Size2D()>1. && Mover && !IsActionBlocked(Body,ELDCombatControlAction::Displacement))
+        {
+            if (!Mover->StartDemoDash(Back.GetSafeNormal2D(),Back.Size2D(),double(Dash.ReturnMs)/1000.,Error)) { return false; }
+            if (!LDMatchLifecycle::AddDurationMs(NowMs,Dash.ReturnMs,Body.DashUntilMs,Error)) { return false; }
+            ++Body.StateRevision;
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_DASH_RETURN t=%lld body=%s to=%s"),NowMs,*LDLog::Id(Body.Victim.EntityId),
+                *Dash.StartFootCm.ToCompactString());
         }
     }
     return true;
@@ -2369,7 +2385,7 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                 {
                     for (FLDCombatBag& Bag : Bags)
                     {
-                        if (Bag.Blocker!=Block->Blocker || Bag.HpP2<=0 || Bag.bEscort
+                        if (Bag.Blocker!=Block->Blocker || Bag.HpP2<=0 || Bag.bEscort || Bag.HalfLengthCm>0
                             || Bag.Payload.SourceEntity!=Impact.Holder.Victim.EntityId) { continue; }
                         Bag.HpP2=0;
                         UE_LOG(LogLDCombat,Log,TEXT("LD_BAG_CRASH_SETOFF t=%lld owner=%s body=%s"),NowMs,*LDLog::Id(Bag.Payload.SourceEntity),

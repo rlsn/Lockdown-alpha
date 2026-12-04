@@ -263,7 +263,11 @@ struct FLDCombatActiveTerms
     int64 AreaBp=10000;
     // stat_scale crit: the release's native hits crit at this chance (bp; FLDCombatHit::SkillCritChanceBp).
     int64 SkillCritChanceBp=0;
-    // Auto-empower: the empowered release's behaviour switches (all off for an ordinary release).
+    // stat_scale flight_speed (rule B): what the release sends travelling goes this much faster (cm/s): its flight (already in
+    // Target), its caster's dash or leap, the bags it leaves when they are kicked (FLDCombatHit::TravelSpeedBonusCmPerSec).
+    double TravelSpeedBonusCmPerSec=0;
+    // stat_scale knockback (rule B): the kick of the bags it leaves grows by this much (bp over x1; FLDCombatHit::KickPushBp).
+    int64 TravelPushDeltaBp=0;
     FLDEmpowerShape EmpowerShape;
 };
 
@@ -849,6 +853,12 @@ struct FLDCombatHit
     int64 MonsterMultiplierBp=0;
     double FlightDistanceCm=0;
     double SourceDashDistanceCm=0;
+    // stat_scale flight_speed: the bags this release leaves slide this much faster when kicked (cm/s, FLDCombatActiveTerms).
+    double TravelSpeedBonusCmPerSec=0;
+    // Rule B on the bags this release leaves, when kicked: stat_scale knockback grows the kick (bp, 10000 = x1), and
+    // impact_magic's share strikes each body the slide runs into.
+    int64 KickPushBp=10000;
+    int64 ImpactMagicP2=0;
     // Auto-empower: the caster's serial of the empowered basic this hit belongs to (its cone hits too; 0 = none); a release's
     // hits read their cast ledger instead.
     int32 EmpowerSerial=0;
@@ -891,6 +901,10 @@ struct FLDCombatDashContact
     bool bPhase=false, bReset=false;
     // Auto-empower: an empowered dash passes through bodies and settles at most EMPOWER.DashContactCap contacts.
     bool bEmpowered=false;
+    // projectile_pierce on the dash's release (rule B): NativeHit is the release's payload, struck on each body the dash passes
+    // (NativeHitsRemaining of them); TravelCm is the dash's length, so each hit knows how far the dash had flown
+    // (projectile_flight_amp).
+    double TravelCm=0;
 };
 
 struct FLDCombatContactMotion
@@ -933,6 +947,8 @@ struct FLDCombatBag
     bool bSlideSettles=false;
     // projectile_return: when the slide ends the bag slides once more to SlideHomeCm (the release point), settling again.
     FVector SlideHomeCm=FVector::ZeroVector;
+    // How far this slide has carried it so far (projectile_flight_amp on the bodies it runs into).
+    double SlideFlownCm=0;
     int64 MovedAtMs=0;
     // escort_bag: the bag follows FollowCm from its owner, FollowAngleDeg round from straight behind (the second copy's bag
     // 180: in front); it stops flights, not bodies, and leaves without a blast.
@@ -1125,6 +1141,8 @@ struct FLDCombatLeap
     FLDCombatBodyRef Body;
     FVector From=FVector::ZeroVector, To=FVector::ZeroVector;
     int64 StartMs=0, EndMs=0;
+    // projectile_return on its release (rule B): once landed it arcs back to From in ReturnMs.
+    int64 ReturnMs=0;
 };
 
 // A build card's chain_bounce: after the first hit, every IntervalMs the nearest not yet struck legal enemy within RadiusCm of the last
@@ -1232,6 +1250,8 @@ public:
     // Point, and the point of a bag nearest From; false when it no longer stands.
     bool FindOwnBag(const FGuid& OwnerEntity, const FVector& Point, double ReachCm, FGuid& OutKey) const;
     bool OwnBagNearest(const FGuid& OwnerEntity, const FGuid& Key, const FVector& From, FVector& OutNearest) const;
+    // zone_attach: whether the bag rides a body other than its owner (no longer its owner's to kick).
+    static bool BagRidesOther(const FLDCombatBag& Bag);
     // A kick slides the bag COMBAT.BagKickCm away from the kicker (rule 3: it settles its release on the bodies it meets).
     bool KickOwnBag(FLDCombatBag& Bag, const FVector& KickerFoot, int64 NowMs, FString& Error);
     // Navigation's approach-and-cast orders (unit, ground-point and projectile Q/W, 2026-11-06 decisions): judges the
@@ -1585,7 +1605,8 @@ private:
     bool AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact, bool bBody,
         const ALDCharacter* Blocker, int64 NowMs, FString& Error, const FLDCombatBag* WallBag=nullptr);
     bool StartTether(const FLDCombatHit& Hit, int64 NowMs);
-    bool StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs, FString& Error);
+    bool StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs, FString& Error,
+        int64 ReturnMs=0);
     bool PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Escort,
         const FGuid& EffectId, int64 NowMs, FString& Error);
     // link_line: the release leaves its stake at Centre (one per skill; the newest replaces it).
@@ -1972,6 +1993,10 @@ private:
     TSet<FGuid> WaveAfterExemptedChains;
     bool StartSkillDelivery(FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatAction& Action,
         FLDCombatHit& Payload, int64 NowMs, bool& bHandled, FString& Error);
+    // projectile_fan on a ground release: the landings round From at Point's distance, spread over the fan's angle with the
+    // aimed one first (one landing without a fan). OutYawDeg: each landing's turn from the aim.
+    static void GroundFanSpots(const FVector& From, const FVector& Point, const FLDDemoEffectDefinition* Fan, TArray<FVector>& Out,
+        TArray<double>* OutYawDeg=nullptr);
 
     // ---- Cards (LDCombatCards.cpp).
     // The installed card copies of Op that sit on Exit (FLDPassiveEffectRef::Targets).

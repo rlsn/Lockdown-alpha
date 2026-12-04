@@ -207,9 +207,8 @@ void ALDCombatDirector::RemoveBags(TFunctionRef<bool(const FLDCombatBag&)> Which
 void ALDCombatDirector::DamageBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, int64 NowMs)
 {
     if (Bag.HpP2 <= 0) { return; }
-    // demolish: the hit tears bags DemolishBp as hard.
-    int64 Raw = RawBagDamageP2(Hit);
-    if (Hit.DemolishBp > 10000) { Raw = Raw / 10000 * Hit.DemolishBp + Raw % 10000 * Hit.DemolishBp / 10000; }
+    // demolish: a struck bag or wall goes off at once, whoever made it (DemolishInCircle).
+    int64 Raw = Hit.DemolishBp > 0 ? Bag.HpP2 : RawBagDamageP2(Hit);
     Bag.HpP2 -= FMath::Min(Raw, Bag.HpP2);
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_HIT t=%lld owner=%s by=%s via=%s damage=%lld hp=%lld"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity),
         *LDLog::Id(Hit.SourceEntity), *LDLog::Source(Hit.Source), Raw, Bag.HpP2);
@@ -325,7 +324,9 @@ void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, 
         if (Distance <= 1.) { return; }
         CueCreation(Bag.ObservedKey, LDObservation::CueMoved, Bag.CentreCm, NowMs);
         Bag.SlideDir = Away.GetSafeNormal2D();
-        Bag.SlideLeftCm = Distance;
+        // slide_on on the bag's own release (rule B): it slides on past the push.
+        Bag.SlideLeftCm = Distance + FMath::Max(Bag.Payload.KnockbackSlideCm, 0.);
+        Bag.SlideFlownCm = 0;
         Bag.SlidePushed.Reset();
         Bag.MovedAtMs = NowMs;
         // A link_line stake carries no blast payload (it never explodes either): it slides but settles nothing.
@@ -336,8 +337,9 @@ void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, 
             *LDLog::Source(Hit.Source), Distance, Hit.bKnockbackPull ? 1 : 0);
         return;
     }
-    // A damaging hit sets the bag off: it is knocked out and blows on the next bag pass (AdvanceBags).
-    if (RawBagDamageP2(Hit) <= 0) { return; }
+    // A damaging hit sets a bag off: it is knocked out and blows on the next bag pass (AdvanceBags). A wall is set off only by
+    // its time, an enemy breaking it or a demolition: its owner's other hits leave it standing.
+    if (RawBagDamageP2(Hit) <= 0 || Bag.HalfLengthCm > 0) { return; }
     Bag.HpP2 = 0;
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_OWN_SETOFF t=%lld owner=%s via=%s"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity),
         *LDLog::Source(Hit.Source));
@@ -409,17 +411,24 @@ bool ALDCombatDirector::FindOwnBag(const FGuid& OwnerEntity, const FVector& Poin
     double Best = TNumericLimits<double>::Max();
     for (const FLDCombatBag& Bag : Bags)
     {
-        if (Bag.bEscort || Bag.bStake || Bag.HpP2 <= 0 || Bag.Payload.SourceEntity != OwnerEntity) { continue; }
+        if (Bag.bEscort || Bag.bStake || Bag.HpP2 <= 0 || Bag.Payload.SourceEntity != OwnerEntity || BagRidesOther(Bag)) { continue; }
         const double Gap = BagGap2D(Bag, Point);
         if (Gap <= ReachCm && Gap < Best) { Best = Gap; OutKey = Bag.ObservedKey; }
     }
     return Best <= ReachCm;
 }
 
+bool ALDCombatDirector::BagRidesOther(const FLDCombatBag& Bag)
+{
+    // zone_attach: a bag stuck to another body is that body's now; its owner can no longer kick it.
+    const FLDCombatCastLedger* Ledger = Bag.Payload.CastLedger.Get();
+    return Ledger && Ledger->AttachTo.Victim.EntityId.IsValid() && Ledger->AttachTo.Victim.EntityId != Bag.Payload.SourceEntity;
+}
+
 bool ALDCombatDirector::OwnBagNearest(const FGuid& OwnerEntity, const FGuid& Key, const FVector& From, FVector& OutNearest) const
 {
     const FLDCombatBag* Bag = Bags.FindByPredicate([&Key](const FLDCombatBag& Each) { return Each.ObservedKey == Key; });
-    if (!Bag || Bag->HpP2 <= 0 || Bag->Payload.SourceEntity != OwnerEntity) { return false; }
+    if (!Bag || Bag->HpP2 <= 0 || Bag->Payload.SourceEntity != OwnerEntity || BagRidesOther(*Bag)) { return false; }
     const FVector Line = BagNearest(*Bag, From);
     const FVector Off(From.X - Line.X, From.Y - Line.Y, 0.);
     OutNearest = Line + (Off.IsNearlyZero() ? FVector::ZeroVector : Off.GetSafeNormal() * Bag->BodyRadiusCm);
@@ -431,7 +440,9 @@ bool ALDCombatDirector::KickOwnBag(FLDCombatBag& Bag, const FVector& KickerFoot,
     const FLDDemoContentSnapshot* Content = Catalog();
     if (!Content) { Error = TEXT("A kick needs the content catalog."); return false; }
     const FLDDemoRational& Kick = Content->Get().Parameters.BagKickCm;
-    const double Distance = Kick.Denominator > 0 ? double(Kick.Numerator) / double(Kick.Denominator) : 0.;
+    // Rule B: the kick goes further with its release's push scale (stat_scale knockback) and slides on (slide_on).
+    const double Distance = (Kick.Denominator > 0 ? double(Kick.Numerator) / double(Kick.Denominator) : 0.)
+        * double(FMath::Max<int64>(Bag.Payload.KickPushBp, 10000)) / 10000. + FMath::Max(Bag.Payload.KnockbackSlideCm, 0.);
     FVector Away(Bag.CentreCm.X - KickerFoot.X, Bag.CentreCm.Y - KickerFoot.Y, 0.);
     // A wall kicked from its side goes off square to its line, away from the kicker.
     if (Bag.HalfLengthCm > 0)
@@ -443,6 +454,7 @@ bool ALDCombatDirector::KickOwnBag(FLDCombatBag& Bag, const FVector& KickerFoot,
     CueCreation(Bag.ObservedKey, LDObservation::CueMoved, Bag.CentreCm, NowMs);
     Bag.SlideDir = Away.GetSafeNormal2D();
     Bag.SlideLeftCm = Distance;
+    Bag.SlideFlownCm = 0;
     Bag.SlidePushed.Reset();
     Bag.MovedAtMs = NowMs;
     Bag.bSlideSettles = true;
