@@ -553,11 +553,12 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             AtFoot.CreatedSerial=++NextAreaSerial;
             Zones.Add(MoveTemp(AtFoot));
         }
-        // projectile_fan on a ground release: the zone also stands at each fanned landing (GroundFanSpots).
-        if (Terms.Target.Mode==ELDDemoTargetMode::GroundPoint && !Zone.bAttach)
+        // projectile_fan on a ground release: the zone also stands at each fanned landing (GroundFanSpots, LandFanSpots).
+        if (Terms.Target.Mode==ELDDemoTargetMode::GroundPoint && !Zone.bAttach && CasterActor)
         {
             TArray<FVector> Landings;
             GroundFanSpots(OriginFoot,Zone.CentreCm,FindOp(Values,ELDDemoEffectOp::ProjectileFan),Landings);
+            if (!LandFanSpots(*CasterActor,Landings,nullptr,Error)) { return false; }
             for (int32 Landing=1; Landing<Landings.Num(); ++Landing)
             {
                 FLDCombatZone Fanned=Zone;

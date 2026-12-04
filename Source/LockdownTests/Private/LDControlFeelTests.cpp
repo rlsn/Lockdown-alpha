@@ -717,6 +717,22 @@ bool FLDControlFeelElevationAimAndClipTest::RunTest(const FString& Parameters)
             && PC->ReadLineAnchor(Pin) && Pin.Equals(PinQ, .01));
         PC->ReleaseSkill(ELDCombatEntry::Q);
         TestFalse(TEXT("Q's release lays its line and leaves no pin"), PC->ReadLineAnchor(Pin));
+
+        // (i) A QuickCast locked wall keeps the body its press pinned and its drag: the release sends on that body instead of
+        // re-picking one near the pointer (none here, which would refuse it).
+        PC->CombatView.Entries[0].TargetMode = uint8(ELDDemoTargetMode::Unit);
+        const uint64 SeqBeforeLocked = PC->NextDirectSequence;
+        const auto NoTargetBefore = PC->NoTargetSerial;
+        PC->QuickCastTestClockSec = 110.00;
+        PC->PressSkill(ELDCombatEntry::Q);
+        // The fixture observes no body: pin one as a press over it does.
+        PC->LineAnchors[0] = FVector(100., 100., 0.);
+        PC->LineUnits[0] = ALDPlayerController::FLineUnit{FGuid::NewGuid(), 1};
+        PC->QuickCastTestClockSec = 110.10;
+        PC->ReleaseSkill(ELDCombatEntry::Q);
+        TestTrue(TEXT("A QuickCast locked wall sends on its pinned body and leaves no pin"),
+            PC->NextDirectSequence == SeqBeforeLocked + 1 && PC->NoTargetSerial == NoTargetBefore && !PC->LineUnits[0].IsSet()
+            && !PC->ReadArmedCombatEntry(Armed));
     }
 
     // DASH-02: Issuing MoveGround or AttackUnit while IsDashing() retains the order across the dash and pursues/attacks upon completion.

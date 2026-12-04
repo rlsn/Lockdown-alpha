@@ -1957,9 +1957,10 @@ private:
     // Whether the world lets an area at Anchor reach Point (false: blocked or out of sight range); a fault fails.
     bool AreaSees(const FVector& Anchor, const FVector& Point, bool& bSees, FString& Error) const;
     // The first live bag a flight of RadiusCm meets on From -> To (its fraction in OutFraction), or INDEX_NONE: an enemy bag,
-    // or a bouncy bag of another of its owner's releases (EffectId: the flight's release).
+    // or a bouncy bag of another of its owner's releases (EffectId: the flight's release). bCarried: a carrying flight pushes
+    // ordinary enemy bags along instead, so only an enemy board (escort, reflecting) counts among them.
     int32 FirstBagOnSegment(const FGuid& Source, const FVector& From, const FVector& To, double RadiusCm, double& OutFraction,
-        const FGuid& EffectId=FGuid()) const;
+        const FGuid& EffectId=FGuid(), bool bCarried=false) const;
     bool BagIsEnemyOf(const FLDCombatBag& Bag, const FGuid& Source) const;
     // Rule 2 (docs/systems/COMBAT_AND_GROWTH.md#自己的命中与自己的摆件): another release of the owner reaching its own bag moves
     // it (a push or pull slides it, and the bag settles its own release on each body it runs into) or sets it off (a damaging
@@ -1997,6 +1998,10 @@ private:
     // aimed one first (one landing without a fan). OutYawDeg: each landing's turn from the aim.
     static void GroundFanSpots(const FVector& From, const FVector& Point, const FLDDemoEffectDefinition* Fan, TArray<FVector>& Out,
         TArray<double>* OutYawDeg=nullptr);
+    // The fanned landings after the aimed one land as a ground skill does (LDGroundLanding from Caster's foot): short of a wall
+    // or off the walk, and dropped (with their yaw) when nothing lands; without a registered map they stand on the ground under
+    // them. False only on an error.
+    bool LandFanSpots(const ALDCharacter& Caster, TArray<FVector>& Spots, TArray<double>* Yaws, FString& Error) const;
 
     // ---- Cards (LDCombatCards.cpp).
     // The installed card copies of Op that sit on Exit (FLDPassiveEffectRef::Targets).

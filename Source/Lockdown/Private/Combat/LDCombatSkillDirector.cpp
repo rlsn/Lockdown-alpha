@@ -1,5 +1,6 @@
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatBagBlocker.h"
+#include "Combat/LDGroundLanding.h"
 #include "LDPropHits.h"
 #include "Combat/LDDashContactRules.h"
 #include "Combat/LDCombatSourceRules.h"
@@ -77,6 +78,33 @@ void ALDCombatDirector::GroundFanSpots(const FVector& From, const FVector& Point
     Out.Swap(0,Middle);
     if (OutYawDeg) { OutYawDeg->Swap(0,Middle); }
     }
+}
+
+bool ALDCombatDirector::LandFanSpots(const ALDCharacter& Caster, TArray<FVector>& Spots, TArray<double>* Yaws, FString& Error) const
+{
+    const UWorld* World=GetWorld();
+    const auto* Registry=World ? World->GetSubsystem<ULDMapRegistry>() : nullptr;
+    const auto* Geometry=Registry ? Registry->GetGeometry() : nullptr;
+    const bool bRegistered=Registry && Registry->Enabled() && Geometry && !Geometry->Surfaces.IsEmpty();
+    const FVector Foot=FootOf(Caster);
+    const FLDDemoContentSnapshot* Content=Catalog();
+    FCollisionShape Capsule;
+    if (bRegistered && (!Content || !ULDMapRegistry::ContentCapsule(*Content, Capsule, Error))) { return false; }
+    for (int32 SpotIndex=Spots.Num()-1; SpotIndex>=1; --SpotIndex)
+    {
+        if (!bRegistered)
+        {
+            if (FVector Ground; World && LDCreationGround::GroundNear(*World, Spots[SpotIndex], Ground)) { Spots[SpotIndex].Z=Ground.Z; }
+            continue;
+        }
+        TOptional<FVector> Landed;
+        if (!LDGroundLanding::Resolve(*Registry, Foot, Spots[SpotIndex], FVector::Dist2D(Foot, Spots[SpotIndex])+1.,
+            Capsule, Landed, Error)) { return false; }
+        if (Landed.IsSet()) { Spots[SpotIndex]=*Landed; continue; }
+        Spots.RemoveAt(SpotIndex);
+        if (Yaws && Yaws->IsValidIndex(SpotIndex)) { Yaws->RemoveAt(SpotIndex); }
+    }
+    return true;
 }
 
 bool ALDCombatDirector::IsAggressiveEntry(const FLDCombatBodyRef& Ref, ELDCombatEntry Entry) const
@@ -166,6 +194,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         TArray<FVector> Spots;
         TArray<double> Yaws;
         GroundFanSpots(SelfFoot, Centre, GroundFan, Spots, &Yaws);
+        if (!LandFanSpots(*Releaser, Spots, &Yaws, Error)) { return false; }
         if (bStall) { Spots.Add(bSelf ? Front : Behind); Yaws.Add(0.); }
         for (int32 SpotIndex=0; SpotIndex < Spots.Num(); ++SpotIndex)
         {
@@ -190,12 +219,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     }
     TArray<FVector> GroundSpots;
     GroundFanSpots(SelfFoot, bSelf && !bLandingDelivery ? SelfFoot : Point, GroundFan, GroundSpots);
-    // The fanned landings stand on the ground under them.
-    for (int32 SpotIndex=1; SpotIndex < GroundSpots.Num(); ++SpotIndex)
-    {
-        FVector Ground;
-        if (const UWorld* World=GetWorld(); World && LDCreationGround::GroundNear(*World, GroundSpots[SpotIndex], Ground)) { GroundSpots[SpotIndex].Z=Ground.Z; }
-    }
+    if (!LandFanSpots(*Releaser, GroundSpots, nullptr, Error)) { return false; }
     const int32 Fanned=GroundSpots.Num();
     if (bStall && Trap) { GroundSpots.Add(bSelf ? Front : SelfFoot); }
     for (int32 SpotIndex=0; SpotIndex < GroundSpots.Num(); ++SpotIndex)

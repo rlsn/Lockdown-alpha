@@ -214,6 +214,12 @@ void ALDPlayerController::ExecuteQuickCastAim(ELDCombatEntry Entry)
     ArmedEntry=Entry;
     if (Mode==ELDDemoTargetMode::Unit)
     {
+        // A locked wall or tape whose press pinned a body keeps that body and its drag (ConfirmArmedCombat); others snap.
+        if (const int32 Slot=QuickCastSlotIndex(Entry); Slot!=INDEX_NONE && LineUnits[Slot].IsSet())
+        {
+            ConfirmArmedCombat();
+            return;
+        }
         FLDCombatTarget Aim;
         if (ObservedNearPointer(LDModelPicking::QuickCastSnapPx,Aim.Observed,Aim.ObservationEpoch))
         {

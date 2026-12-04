@@ -556,7 +556,7 @@ bool ALDCombatDirector::TouchOwnBagsOnSegment(FLDCombatProjectile& Flight, const
 }
 
 int32 ALDCombatDirector::FirstBagOnSegment(const FGuid& Source, const FVector& From, const FVector& To, double RadiusCm,
-    double& OutFraction, const FGuid& EffectId) const
+    double& OutFraction, const FGuid& EffectId, bool bCarried) const
 {
     int32 First = INDEX_NONE;
     OutFraction = 1;
@@ -566,7 +566,8 @@ int32 ALDCombatDirector::FirstBagOnSegment(const FGuid& Source, const FVector& F
         const FLDCombatBag& Bag = Bags[Index];
         // An enemy bag stops the flight; a bouncy one of any other release (its owner's too) turns it.
         const bool bOwnBouncy = EffectId.IsValid() && Bag.bBouncy && Bag.Payload.SourceEntity == Source && Bag.Payload.EffectId != EffectId;
-        if (Bag.HpP2 <= 0 || (!BagIsEnemyOf(Bag, Source) && !bOwnBouncy)) { continue; }
+        const bool bEnemy = BagIsEnemyOf(Bag, Source) && (!bCarried || Bag.bEscort || Bag.bReflect);
+        if (Bag.HpP2 <= 0 || (!bEnemy && !bOwnBouncy)) { continue; }
         const double Reach = RadiusCm + Bag.BodyRadiusCm;
         const auto GapAt = [&](double T) { return FVector::Dist2D(BagNearest(Bag, From + Way * T), From + Way * T); };
         double Entry = 0;

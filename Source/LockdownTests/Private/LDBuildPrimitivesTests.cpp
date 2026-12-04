@@ -199,6 +199,9 @@ struct FLDBuildPrimitivesAccess
     { return Driver.OwnBagNearest(Owner, Key, From, Out); }
     static void GroundFanSpots(const FVector& From, const FVector& Point, const FLDDemoEffectDefinition* Fan, TArray<FVector>& Out)
     { ALDCombatDirector::GroundFanSpots(From, Point, Fan, Out); }
+    static bool LandFanSpots(const ALDCombatDirector& Driver, const ALDCharacter& Caster, TArray<FVector>& Spots, TArray<double>& Yaws,
+        FString& Error)
+    { return Driver.LandFanSpots(Caster, Spots, &Yaws, Error); }
     static void GroundFactors(const ALDCombatDirector& Driver, const FLDBodyCombatState& Source, const FLDBodyCombatState& Target,
         TArray<FLDDamageFactor>& Out) { Driver.GroundFactors(Source, Target, Out); }
     static TArray<FLDCombatReactionFact>& Reactions(ALDCombatDirector& Driver) { return Driver.ReactionFacts; }
@@ -5912,6 +5915,22 @@ bool FLDCombatLibraryWallGroundTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("each on the ground under it"), bOnGround);
     bGood &= TestTrue(TEXT("following the slope's rise"), Highest - Lowest > 60.);
 
+    // A ground fan's side landing past the world's edge lands short on legal ground inside it (LandFanSpots): no wall, impact,
+    // trap or zone stands where the world has no ground.
+    {
+        F.Place(Owner, 0, 0);
+        const FVector Foot = F.Foot(Owner);
+        const FVector Aimed = Foot + FVector(300, 0, 0);
+        TArray<FVector> Spots = {Aimed, FVector(Max.X + 600., Foot.Y, Foot.Z)};
+        TArray<double> Yaws = {0., 15.};
+        FString LandError;
+        const bool bLanded = FAccess::LandFanSpots(*F.Driver, F.Actor(Owner), Spots, Yaws, LandError);
+        FVector Floor;
+        bGood &= TestTrue(TEXT("A fanned landing past the edge lands short on legal ground inside the world: ") + LandError,
+            bLanded && Spots.Num() == 2 && Yaws.Num() == 2 && Spots[0].Equals(Aimed, .01) && Spots[1].X <= Max.X
+            && Registry->ResolveWalkableGround(FVector2D(Spots[1].X, Spots[1].Y), Floor, nullptr, false));
+    }
+
     // Kicked up or down a slope, a wall slides over the ground under it: not into the rise, not above the fall. The lane it
     // slides along is a smooth slope with no prop in it (a cluttered ramp would rightly stop it).
     const double LaneHalf = Wall.ExtraDistanceCm.Denominator > 0
@@ -6871,6 +6890,46 @@ bool FLDCombatLibraryBulldozerCarryTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("The enemy bag is pushed along for the reach left, whole and settling nothing"),
         FMath::IsNearlyEqual(Pushed.SlideLeftCm, 300., 80.) && Pushed.SlideDir.Equals(FVector(1, 0, 0), 1e-3) && Pushed.HpP2 == 10000
         && !Pushed.bSlideSettles);
+
+    // An enemy board still turns a carrying flight back, and the enemy wall behind it, which the flight never reaches, stays put.
+    {
+        FFixture G;
+        if (!G.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Thrower = G.AddBody(), Guard = G.AddBody(), Beyond = G.AddBody();
+        G.Place(Thrower, 0, 0);
+        G.Place(Guard, 0, 500);
+        G.Place(Beyond, 650, 0);
+        const auto EnemyBag = [&](const FLDCombatBodyRef& Owner, double AtCm, bool bBoard) -> FLDCombatBag&
+        {
+            FLDCombatBag& Placed = FAccess::Bags(*G.Driver).AddDefaulted_GetRef();
+            Placed.Payload = FFixture::Hit(Owner, Owner, 1000);
+            Placed.Payload.EffectId = FGuid::NewGuid();
+            Placed.ObservedKey = FGuid::NewGuid();
+            Placed.CentreCm = G.Foot(Thrower) + FVector(AtCm, 0, 0);
+            Placed.BodyRadiusCm = 30;
+            Placed.BlastRadiusCm = 150;
+            Placed.HpP2 = 10000;
+            Placed.ExpiresAtMs = 30000;
+            Placed.bEscort = Placed.bReflect = bBoard;
+            return Placed;
+        };
+        EnemyBag(Guard, 300, true);
+        const FVector WallAt = EnemyBag(Guard, 500, false).CentreCm;
+        FLDCombatProjectile Carry = Flight;
+        Carry.Payload = FFixture::Hit(Thrower, Beyond, 1000);
+        Carry.Payload.Source = Source;
+        Carry.EffectId = Carry.Payload.EffectId = FGuid::NewGuid();
+        Carry.FlightId = FGuid::NewGuid();
+        Carry.SourceBody = Thrower;
+        Carry.SourceEntity = Carry.CreditOwner = Thrower.Victim.EntityId;
+        Carry.OriginCm = G.Foot(Thrower);
+        FAccess::Projectiles(*G.Driver).Add(Carry);
+        if (!Fly(*this, G, 1800)) { return false; }
+        const FLDCombatBag& Wall = FAccess::Bags(*G.Driver)[1];
+        bGood &= TestFalse(TEXT("A board stops a carrying flight before the body behind it"),
+            FAccess::PendingHits(*G.Driver).ContainsByPredicate([&Beyond](const FLDCombatHit& Hit) { return Hit.Target == Beyond; }));
+        bGood &= TestTrue(TEXT("and the enemy wall past the board is not carried"), Wall.SlideLeftCm == 0. && Wall.CentreCm.Equals(WallAt, .01));
+    }
     return bGood;
 }
 
