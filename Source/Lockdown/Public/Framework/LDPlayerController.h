@@ -48,6 +48,13 @@ public:
     // Host only: end the running match without a winner / take the room back to a new Lobby.
     void EndDemoMatch();
     void ReturnDemoToLobby();
+    // Any present human on the results page: vote 再来一局 on the locked result, or withdraw the vote.
+    void VoteRematch(bool bVote);
+    // The locked result while its winner moment (App Spec §7) runs on this machine: the public room names the moment's
+    // end in server world seconds, so every client ends it together; Esc skips only the local one. Null otherwise.
+    const struct FLDResultView* ActiveWinnerMoment() const;
+    // Esc: ends the local winner moment early. False when none is running.
+    bool SkipWinnerMoment();
     void LeaveDemoRoom();
     bool bParkedForReconnect=false;
     bool bExplicitRoomLeave=false;
@@ -313,6 +320,13 @@ private:
     float LastCameraFOV=0.f;
     bool bHasCameraPose=false;
     UPROPERTY() TObjectPtr<class ACameraActor> WaitingCamera;
+    // The winner moment's camera: it pushes from the last rendered pose toward the champion, then hands back.
+    UPROPERTY() TObjectPtr<ACameraActor> WinnerCamera;
+    FTransform WinnerCameraFrom;
+    float WinnerCameraAge=0.f;
+    FGuid WinnerMomentSkipped;
+    // True while it holds the view.
+    bool UpdateWinnerCamera(float DeltaSeconds);
     UPROPERTY() TObjectPtr<ACameraActor> DevFreeCamera;
     TOptional<double> DevCameraGroundZ;
     uint32 DevCameraMatch = 0, DevCameraLife = 0;

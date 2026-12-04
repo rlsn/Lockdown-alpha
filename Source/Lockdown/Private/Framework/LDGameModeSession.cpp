@@ -3,6 +3,7 @@
 #include "Core/LDLog.h"
 #include "Framework/LDDemoEntry.h"
 #include "Development/LDDevGrowthFixture.h"
+#include "Development/LDDemoContentCatalog.h"
 #include "Evaluation/LDEvaluationSeeds.h"
 #include "Framework/LDPlayerController.h"
 #include "UI/LDControlSettings.h"
@@ -383,6 +384,19 @@ FLDLobbyView ALDGameMode::ReadLobby() const
     else if (MatchPhase != ELDMatchPhase::Lobby) { View.StartBlocker = RejectionText(ELDSessionReject::WrongPhase); }
     else if (!AllReady) { View.StartBlocker = RejectionText(ELDSessionReject::NotAllReady); }
     View.CanStart = View.StartBlocker.IsEmpty() && LobbyHost.IsValid();
+    if (MatchPhase == ELDMatchPhase::Results)
+    {
+        View.WinnerMomentEndsAt = WinnerMomentEndsAt;
+        View.RematchReturnAt = RematchReturnAt;
+        for (const auto& Pair : Contenders)
+        {
+            const FLDContenderRecord& Record = Pair.Value;
+            if (Record.Kind != ELDContenderKind::Human || Record.bDisconnected || !IsMemberPresent(Record.Session)) { continue; }
+            ++View.RematchHumans;
+            if (RematchVotes.Contains(Record.Session)) { View.RematchVotes.Add(Record.Session); }
+        }
+        View.RematchVotes.Sort();
+    }
     if (const auto* Practice = Cast<ALDVFXTestGameMode>(this))
     {
         View.DevTestSession = true;
@@ -413,6 +427,74 @@ void ALDGameMode::PublishLobby()
     {
         if (auto* Controller = Pair.Key.Get()) { SyncOwner(Controller); }
     }
+    // Every present human wants another round (a vote, or the last holdout leaving): the room goes back on the next tick,
+    // outside the command or departure that completed it.
+    if (MatchPhase == ELDMatchPhase::Results && RematchAgreed() && GetWorld())
+    {
+        GetWorldTimerManager().ClearTimer(RematchVoteTimer);
+        RematchVoteTimer = GetWorldTimerManager().SetTimerForNextTick(
+            FTimerDelegate::CreateUObject(this, &ALDGameMode::ReturnForRematch, ResultView.ResultId, true));
+    }
+}
+
+void ALDGameMode::OpenRematch()
+{
+    ClearRematch();
+    if (!DemoContent || !GetWorld())
+    {
+        // Without the match's content there is no approved moment or countdown: the page opens at once and only a vote
+        // or the Host returns the room.
+        UE_LOG(LogLDMatch, Warning, TEXT("LD_REMATCH_TIMING_UNAVAILABLE generation=%u"), MatchContext.Generation);
+        return;
+    }
+    const FLDDemoContentParameters& Params = DemoContent->Get().Parameters;
+    const double Now = GetWorld()->GetTimeSeconds();
+    WinnerMomentEndsAt = Now + double(Params.WinnerMomentMs) / 1000.;
+    RematchReturnAt = WinnerMomentEndsAt + double(Params.RematchReturnMs) / 1000.;
+    GetWorldTimerManager().SetTimer(RematchTimer,
+        FTimerDelegate::CreateUObject(this, &ALDGameMode::ReturnForRematch, ResultView.ResultId, false), float(RematchReturnAt - Now), false);
+    UE_LOG(LogLDMatch, Display, TEXT("LD_REMATCH_OPEN generation=%u moment_ms=%lld return_ms=%lld"), MatchContext.Generation,
+        Params.WinnerMomentMs, Params.RematchReturnMs);
+}
+
+void ALDGameMode::ClearRematch()
+{
+    if (GetWorld())
+    {
+        GetWorldTimerManager().ClearTimer(RematchTimer);
+        GetWorldTimerManager().ClearTimer(RematchVoteTimer);
+    }
+    RematchVotes.Reset();
+    WinnerMomentEndsAt = RematchReturnAt = 0;
+}
+
+bool ALDGameMode::RematchAgreed() const
+{
+    int32 Humans = 0;
+    for (const auto& Pair : Contenders)
+    {
+        const FLDContenderRecord& Record = Pair.Value;
+        if (Record.Kind != ELDContenderKind::Human || Record.bDisconnected || !IsMemberPresent(Record.Session)) { continue; }
+        if (!RematchVotes.Contains(Record.Session)) { return false; }
+        ++Humans;
+    }
+    return Humans > 0;
+}
+
+void ALDGameMode::ReturnForRematch(FGuid Result, bool bOnlyIfAgreed)
+{
+    // A timer of an older result, a room already leaving or a closed room never acts; a vote withdrawn since keeps the page.
+    if (MatchPhase != ELDMatchPhase::Results || !Result.IsValid() || ResultView.ResultId != Result || bRoomTravelPending) { return; }
+    const bool bAgreed = RematchAgreed();
+    if (bOnlyIfAgreed && !bAgreed) { return; }
+    FString Error;
+    if (!RetireMatch(false, Error))
+    {
+        FaultAuthority(Error);
+        return;
+    }
+    UE_LOG(LogLDMatch, Display, TEXT("LD_REMATCH_RETURN generation=%u cause=%s"), MatchContext.Generation,
+        bAgreed ? TEXT("votes") : TEXT("countdown"));
 }
 
 FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Controller, const FLDSessionRequest& Request)
@@ -451,7 +533,8 @@ FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Contro
             MatchPhase = ELDMatchPhase::Faulted;
             Receipt.Reason = ELDSessionReject::AuthorityFault;
         }
-        else if (Request.Command != ELDSessionCommand::SetReady && LobbyHost != Controller) { Receipt.Reason = ELDSessionReject::NotHost; }
+        else if (Request.Command != ELDSessionCommand::SetReady && Request.Command != ELDSessionCommand::VoteRematch
+            && LobbyHost != Controller) { Receipt.Reason = ELDSessionReject::NotHost; }
         else if (LobbyCommand && (MatchPhase != ELDMatchPhase::Lobby || IsVFXTestMode())) { Receipt.Reason = ELDSessionReject::WrongPhase; }
         else if (Request.Command == ELDSessionCommand::SetReady)
         {
@@ -568,6 +651,20 @@ FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Contro
                 Receipt.Outcome = ELDSessionOutcome::Committed;
                 Receipt.Reason = ELDSessionReject::None;
                 Receipt.Detail = TEXT("房间已回到 Lobby，可以准备新的一局。");
+            }
+        }
+        else if (Request.Command == ELDSessionCommand::VoteRematch)
+        {
+            if (MatchPhase != ELDMatchPhase::Results || IsVFXTestMode()) { Receipt.Reason = ELDSessionReject::WrongPhase; }
+            else if (Request.ExpectedResult != ResultView.ResultId) { Receipt.Reason = ELDSessionReject::StaleMatch; }
+            else
+            {
+                Changed = Request.Ready != RematchVotes.Contains(Record->Session);
+                if (Request.Ready) { RematchVotes.Add(Record->Session); }
+                else { RematchVotes.Remove(Record->Session); }
+                Receipt.Outcome = ELDSessionOutcome::Committed;
+                Receipt.Reason = ELDSessionReject::None;
+                Receipt.Detail = Request.Ready ? TEXT("你想再来一局。") : TEXT("你撤回了再来一局。");
             }
         }
         else { Receipt.Reason = ELDSessionReject::InvalidRequest; }

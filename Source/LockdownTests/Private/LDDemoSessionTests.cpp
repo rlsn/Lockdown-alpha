@@ -293,6 +293,20 @@ bool FLDDemoSessionReceiptsTest::RunTest(const FString& Parameters)
     Request.Command = static_cast<ELDSessionCommand>(255);
     Window.Begin(Request, Receipt);
     TestTrue(TEXT("Unknown wire command cannot enter a write scope"), Receipt.Reason == ELDSessionReject::InvalidRequest && !Window.IsPending());
+    // 再来一局 (App Spec §7): a vote or its withdrawal names the locked result and nothing else.
+    FLDSessionRequest Vote;
+    Vote.Key = {1, 1};
+    Vote.ExpectedRosterRevision = 1;
+    Vote.Command = ELDSessionCommand::VoteRematch;
+    TestEqual(TEXT("VoteRematch keeps its appended wire number"), uint8(ELDSessionCommand::VoteRematch), uint8(7));
+    TestFalse(TEXT("A vote without its result is malformed"), Vote.HasValidShape());
+    Vote.ExpectedResult = FGuid::NewGuid();
+    Vote.Ready = true;
+    TestTrue(TEXT("A vote names the locked result"), Vote.HasValidShape());
+    Vote.Ready = false;
+    TestTrue(TEXT("A withdrawal names the locked result"), Vote.HasValidShape());
+    Vote.AICount = 1;
+    TestFalse(TEXT("A vote carries no AI count"), Vote.HasValidShape());
     return true;
 }
 

@@ -23,6 +23,10 @@ enum class ELDGraffitiCause : uint8 { None, Sprayed };
 // and the objective standing chose the champion; NoChampion = nobody qualified or a tie.
 UENUM()
 enum class ELDMatchEndReason : uint8 { None, ScoreReached, HostEnded, ScoreTimeout, NoChampion };
+// What decided the champion, for the winner moment (App Spec §7): Delivery = the winning delivery (ScoreReached); the
+// others are the timeout criterion that first separated the champion from every other contender (App Spec §2.2).
+UENUM()
+enum class ELDResultDecider : uint8 { None, Delivery, Score, EarlierScore, TurfsHeld, GuardTime };
 
 // Public cause class of a contender death. Never names the fatal skill, item or build.
 UENUM()
@@ -346,6 +350,12 @@ struct FLDResultView
     UPROPERTY() int64 EndedAtMs = 0;
     UPROPERTY() int64 DurationMs = 0;
     UPROPERTY() TArray<FLDResultRow> Rows;
+    // The winner moment's facts (App Spec §7), None when the authority did not record them: the decider, for a Delivery
+    // the gate's index in the public showdown gates and the delivered emblem's number, and where the champion stood.
+    UPROPERTY() ELDResultDecider Decider = ELDResultDecider::None;
+    UPROPERTY() uint8 DecidingGate = 0;
+    UPROPERTY() int32 DecidingEmblem = 0;
+    UPROPERTY() FVector WinnerAtCm = FVector::ZeroVector;
 };
 
 USTRUCT()

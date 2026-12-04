@@ -1300,13 +1300,52 @@ bool FLDCaptureSessionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A second end cannot replace the locked result"),
         Mode->ProcessSessionCommand(Host, Request).Reason == ELDSessionReject::MatchClosed && Closed == 1);
 
+    // 再来一局 (App Spec §7): every present human may vote and withdraw; the room returns once they all agree.
+    {
+        const FGuid HostId = Mode->ContenderId(Host);
+        FLDSessionRequest Vote;
+        Vote.Command = ELDSessionCommand::VoteRematch;
+        Vote.ExpectedRosterRevision = Mode->RosterRevision;
+        Vote.Ready = true;
+        Vote.Key = {Generation, 10};
+        Vote.ExpectedResult = FGuid::NewGuid();
+        TestTrue(TEXT("A vote on another result is stale"),
+            Mode->ProcessSessionCommand(Guest, Vote).Reason == ELDSessionReject::StaleMatch && Mode->RematchVotes.IsEmpty());
+        Vote.Key.RequestSequence = 11;
+        Vote.ExpectedResult = Result.ResultId;
+        TestTrue(TEXT("A guest votes without being the Host"), Mode->ProcessSessionCommand(Guest, Vote).Outcome == ELDSessionOutcome::Committed);
+        TestTrue(TEXT("The public room lists the vote of the present humans"),
+            Public->DemoLobby.RematchVotes == TArray<FGuid>{GuestId} && Public->DemoLobby.RematchHumans == 2
+            && Public->DemoLobby.Phase == ELDMatchPhase::Results);
+        TestFalse(TEXT("One of two votes does not return the room"), Mode->RematchAgreed());
+        Vote.Key.RequestSequence = 12;
+        Vote.Ready = false;
+        TestTrue(TEXT("The guest withdraws the vote"),
+            Mode->ProcessSessionCommand(Guest, Vote).Outcome == ELDSessionOutcome::Committed && Public->DemoLobby.RematchVotes.IsEmpty());
+        Vote.Key = {Generation, 3};
+        Vote.Ready = true;
+        TestTrue(TEXT("The Host votes too"), Mode->ProcessSessionCommand(Host, Vote).Outcome == ELDSessionOutcome::Committed);
+        Vote.Key = {Generation, 13};
+        TestTrue(TEXT("With every present human in, the room agrees"),
+            Mode->ProcessSessionCommand(Guest, Vote).Outcome == ELDSessionOutcome::Committed && Mode->RematchAgreed()
+            && Mode->RematchVotes.Contains(HostId));
+        Mode->ReturnForRematch(FGuid::NewGuid(), false);
+        TestTrue(TEXT("A return for another result does nothing"), Mode->MatchPhase == ELDMatchPhase::Results);
+        Vote.Key = {Generation, 14};
+        Vote.Ready = false;
+        TestTrue(TEXT("Withdrawing again before the return keeps the page open"),
+            Mode->ProcessSessionCommand(Guest, Vote).Outcome == ELDSessionOutcome::Committed && !Mode->RematchAgreed());
+        Mode->ReturnForRematch(Result.ResultId, true);
+        TestTrue(TEXT("A vote withdrawn before the next tick keeps the page open"), Mode->MatchPhase == ELDMatchPhase::Results);
+    }
+
     Mode->FindContender(GuestId)->bLeft = true;
-    Request.Key.RequestSequence = 3;
+    Request.Key.RequestSequence = 6;
     Request.Command = ELDSessionCommand::ReturnToLobby;
     Request.ExpectedResult = FGuid::NewGuid();
     TestTrue(TEXT("Returning names the exact locked result"),
         Mode->ProcessSessionCommand(Host, Request).Reason == ELDSessionReject::StaleMatch && Mode->MatchPhase == ELDMatchPhase::Results);
-    Request.Key.RequestSequence = 4;
+    Request.Key.RequestSequence = 7;
     Request.ExpectedResult = Result.ResultId;
     const FGuid OldLedger = Mode->MatchContext.LedgerMatch;
     const auto Returned = Mode->ProcessSessionCommand(Host, Request);
@@ -1316,6 +1355,8 @@ bool FLDCaptureSessionTest::RunTest(const FString& Parameters)
         Mode->MatchContext.Generation > Generation && Mode->MatchContext.LedgerMatch != OldLedger);
     TestTrue(TEXT("Every provider retired the old match once"), Resets == 1 && LastReset.Old.Generation == Generation
         && LastReset.New == Mode->MatchContext && !LastReset.bAbortedStart);
+    TestTrue(TEXT("Returning to the Lobby clears the old result's votes"),
+        Mode->RematchVotes.IsEmpty() && Public->DemoLobby.RematchVotes.IsEmpty() && Public->DemoLobby.RematchHumans == 0);
     TestTrue(TEXT("A contender who left is dropped and connected humans stay unready"),
         !Mode->FindContender(GuestId) && Mode->Contenders.Num() == 1 && !Mode->StateFor(Host)->bReady);
     TestTrue(TEXT("The result and reducer belong to the old match only"),

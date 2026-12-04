@@ -8,14 +8,17 @@
 struct FLDDemoContentDefinitions;
 class FLDDemoContentSnapshot;
 struct FLDDamageSummaryView;
+struct FLDDeliveryGateView;
 class UTexture2D;
 
-// The match's result page ("my report", approved composition B): a header with the verdict; three columns of falling
-// weight: the own seat (portrait, the standing, the three figures with their ranks, where the own damage came from), four
-// small rankings (every seat, the own bar orange, the winner's gold), and the own build beside another seat's (the winner by
-// default; its seat plates pick another); the own growth over the five beats under them. Painted at one fixed 1920 x 1080
-// design layout scaled to the widget, so it never re-lays out and never scrolls. Reads the frozen public result, the own
-// damage summary of that result and the display catalog only.
+// The match's result page (成绩单, approved candidate A): a header with FINAL, the champion's plate and the verdict; three
+// columns of falling weight: the own seat (portrait, the standing, the three figures with their ranks, where the own damage
+// came from), four small rankings in a 2 x 2 block (every seat, the own bar orange, the winner's gold), and the own build
+// beside another seat's (the winner by default; its seat plates pick another); the own growth over the five beats under
+// them. The bottom-right corner is left to the HUD's actions (votes, 再来一局, 构筑蓝图, leaving). Painted at one fixed
+// 1920 x 1080 design layout scaled to the widget, so it never re-lays out and never scrolls. Before the page, the winner
+// moment (App Spec §7) paints only its banner over the world. Reads the frozen public result, the own damage summary of that
+// result, the public delivery gates (to name the winning one) and the display catalog only.
 UCLASS()
 class LOCKDOWN_API ULDResultReport : public UUserWidget
 {
@@ -30,6 +33,14 @@ public:
     const FGuid& Compared() const {return CompareWith;}
     // Fades the page in from the result's arrival (seconds since); <0 shows it whole.
     void SetAge(float Age){Reveal=Age;}
+    // The winner moment's banner instead of the page, Age seconds into it (<0: the page). Gates are the public delivery gates,
+    // which name the winning one by its side of the map.
+    void SetMoment(float Age,const TArray<FLDDeliveryGateView>& Gates);
+    bool IsShowingMoment() const {return MomentAge>=0.f;}
+    // The banner's lines for a result (tests read them): the title, the champion's name (empty without one) and the reason.
+    static void MomentLines(const FLDResultView& Result,const TArray<FLDDeliveryGateView>& Gates,FString& OutTitle,FString& OutName,FString& OutReason);
+    // The page header's verdict before the gold 淫人王 (bCrowned) for a result and its champion's name.
+    static FString VerdictOf(const FLDResultView& Result,const FString& WinnerName,bool& bOutCrowned);
     // The design-space seat plates the comparison picks from (probes press them through the real hit test).
     int32 ComparePlateCount() const {return PickRects.Num();}
 protected:
@@ -68,6 +79,11 @@ private:
     int32 Self=INDEX_NONE;
     FGuid CompareWith;
     FString Verdict,Duration;
+    bool bCrowned=false;
+    // The frozen result the page was built from (the winner moment reads it).
+    FLDResultView ShownView;
+    float MomentAge=-1.f;
+    FString MomentTitle,MomentName,MomentReason;
     int32 WinnerSeat=INDEX_NONE;
     bool bSources=false;
     TArray<FSource> Sources;

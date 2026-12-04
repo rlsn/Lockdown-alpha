@@ -1,6 +1,7 @@
 #include "Framework/LDPlayerController.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDGameInstance.h"
+#include "Framework/LDGameState.h"
 #include "Core/LDLog.h"
 #include "Framework/LDDemoEntry.h"
 #include "Engine/World.h"
@@ -48,6 +49,42 @@ void ALDPlayerController::ReturnDemoToLobby()
     }
 
     SendDemoSessionCommand(ELDSessionCommand::ReturnToLobby, false, 0, Public->MatchResult.ResultId);
+}
+
+void ALDPlayerController::VoteRematch(bool bVote)
+{
+    const auto* Public = GetWorld()->GetGameState<ALDGameState>();
+    if (!Public || !Public->MatchResult.ResultId.IsValid() || Public->MatchResult.Generation != Public->DemoLobby.Generation
+        || Public->DemoLobby.Phase != ELDMatchPhase::Results)
+    {
+        IntentFeedback = TEXT("这局还没锁定结果，现在投不了再来一局。");
+        ++IntentFeedbackSerial;
+        return;
+    }
+    SendDemoSessionCommand(ELDSessionCommand::VoteRematch, bVote, 0, Public->MatchResult.ResultId);
+}
+
+const FLDResultView* ALDPlayerController::ActiveWinnerMoment() const
+{
+    const auto* Public = GetWorld() ? GetWorld()->GetGameState<ALDGameState>() : nullptr;
+    if (!Public) { return nullptr; }
+    const FLDResultView& Result = Public->MatchResult;
+    const FLDLobbyView& Lobby = Public->DemoLobby;
+    const FLDPublicMatchView& Match = Public->PublicMatch;
+    if (Match.Phase != ELDMatchPhase::Results || !Match.Generation || Match.Generation != OwnerState.Match
+        || !Result.ResultId.IsValid() || Result.ResultId != Match.ResultId || Result.Generation != Match.Generation
+        || Lobby.Generation != Match.Generation || Lobby.Phase != ELDMatchPhase::Results || Lobby.WinnerMomentEndsAt <= 0.
+        || WinnerMomentSkipped == Result.ResultId)
+    { return nullptr; }
+    return Public->GetServerWorldTimeSeconds() < Lobby.WinnerMomentEndsAt ? &Result : nullptr;
+}
+
+bool ALDPlayerController::SkipWinnerMoment()
+{
+    const FLDResultView* Moment = ActiveWinnerMoment();
+    if (!Moment) { return false; }
+    WinnerMomentSkipped = Moment->ResultId;
+    return true;
 }
 
 void ALDPlayerController::LeaveDemoRoom()

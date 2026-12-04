@@ -9179,6 +9179,14 @@
         "unit": "ms"
       }
     ],
+    "MATCH.RematchReturnSec": {
+      "ms": 20000,
+      "unit": "ms"
+    },
+    "MATCH.WinnerMomentSec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
     "MILESTONE.DamagedMomentumIntervalSec": {
       "ms": 500,
       "unit": "ms"

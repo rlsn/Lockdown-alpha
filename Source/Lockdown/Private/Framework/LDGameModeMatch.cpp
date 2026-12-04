@@ -251,6 +251,7 @@ bool ALDGameMode::RetireMatch(bool bAbortedStart, FString& Error)
     KillNotices.Reset();
     NextKillSerial = 0;
     ResultView = {};
+    ClearRematch();
     bResultLocked = false;
     bResultPublished = false;
     MatchStartedAtMs = 0;

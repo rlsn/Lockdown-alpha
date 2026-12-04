@@ -287,11 +287,13 @@ void ALDPlayerController::UpdateCameraManager(float DeltaSeconds)
 #if WITH_DEV_AUTOMATION_TESTS
     bDevArtCapture=DevArtCaptureCamera.IsValid();
 #endif
+    // The winner moment owns the view while it runs; the ordinary camera resumes after it.
+    const bool bWinnerView=GetLocalPlayer()&&!IsFrontend()&&!bDevArtCapture&&!IsDevFreeCameraActive()&&UpdateWinnerCamera(DeltaSeconds);
     if (GetLocalPlayer())
     {
-        if (!IsFrontend()) { UpdateLocalViewTarget(); }
+        if (!IsFrontend()&&!bWinnerView) { UpdateLocalViewTarget(); }
         if (auto* Active=Cast<ALDCharacter>(GetPawn())) { Active->UpdateOwnerPresentation(DeltaSeconds); }
-        if (!bDevArtCapture && !IsDevFreeCameraActive()) { Navigation->UpdateLocalCamera(DeltaSeconds); }
+        if (!bDevArtCapture && !IsDevFreeCameraActive() && !bWinnerView) { Navigation->UpdateLocalCamera(DeltaSeconds); }
     }
     Super::UpdateCameraManager(DeltaSeconds);
     if (!bDevArtCapture && GetLocalPlayer() && !IsFrontend() && PlayerCameraManager)
@@ -337,6 +339,43 @@ void ALDPlayerController::UpdateMusic()
 void ALDPlayerController::SetDevArtCaptureCamera(ACameraActor* Camera)
 { DevArtCaptureCamera=Camera; }
 #endif
+
+bool ALDPlayerController::UpdateWinnerCamera(float DeltaSeconds)
+{
+    const FLDResultView* Moment=ActiveWinnerMoment();
+    // Without a champion (无人获胜) the moment is only its banner; the camera stays where it was.
+    if (!Moment || !Moment->Winner.IsValid() || Moment->WinnerAtCm.IsZero())
+    {
+        if (IsValid(WinnerCamera)) { WinnerCamera->Destroy(); }
+        WinnerCamera=nullptr;
+        return false;
+    }
+    if (!IsValid(WinnerCamera))
+    {
+        WinnerCamera=GetWorld()->SpawnActor<ACameraActor>();
+        if (!WinnerCamera)
+        {
+            UE_LOG(LogLDUI,Error,TEXT("LD_WINNER_CAMERA_CREATION_FAILED"));
+            return false;
+        }
+        const float ArmLength=Controls?Controls->Zoom:LDCamera::DefaultArmLength;
+        WinnerCameraFrom=bHasCameraPose?LastCameraPose:ALDCharacter::DefaultArmCameraPose(Moment->WinnerAtCm,ArmLength);
+        WinnerCameraAge=0.f;
+        auto* Camera=WinnerCamera->GetCameraComponent();
+        Camera->FieldOfView=bHasCameraPose?LastCameraFOV:LDCamera::FieldOfView;
+        Camera->PostProcessSettings.bOverride_MotionBlurAmount=true;
+        Camera->PostProcessSettings.MotionBlurAmount=0;
+    }
+    // A short push: from the last pose to the champion at the closest zoom, easing in and out over the first 1.2 s.
+    WinnerCameraAge+=FMath::Max(0.f,DeltaSeconds);
+    const float Alpha=FMath::InterpEaseInOut(0.f,1.f,FMath::Clamp(WinnerCameraAge/1.2f,0.f,1.f),2.f);
+    const FTransform To=ALDCharacter::DefaultArmCameraPose(Moment->WinnerAtCm,LDCamera::MinArmLength);
+    FTransform Pose;
+    Pose.Blend(WinnerCameraFrom,To,Alpha);
+    WinnerCamera->SetActorTransform(Pose);
+    if (GetViewTarget()!=WinnerCamera) { SetViewTarget(WinnerCamera); }
+    return true;
+}
 
 void ALDPlayerController::UpdateLocalViewTarget()
 {

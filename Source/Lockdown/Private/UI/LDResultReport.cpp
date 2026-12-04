@@ -19,6 +19,63 @@ constexpr float DesignW=1920.f,DesignH=1080.f;
 // The hosts in the order the comparison lists them, and their short keys.
 const TCHAR* const HostKeys[5]={TEXT("Q"),TEXT("W"),TEXT("E"),TEXT("D"),TEXT("体")};
 FString Whole(double Value){return Value>=10000.?FString::Printf(TEXT("%.1fk"),Value/1000.):FString::Printf(TEXT("%.0f"),Value);}
+// The winning gate by its side of the map (north-up: world -Y is north, +X east), from the centre of all gates.
+FString GateName(const TArray<FLDDeliveryGateView>& Gates,int32 Index)
+{
+    if(!Gates.IsValidIndex(Index)||Gates.Num()<2){return TEXT("投递口");}
+    FVector2D Centre=FVector2D::ZeroVector;
+    for(const FLDDeliveryGateView& Gate:Gates){Centre+=FVector2D(Gate.CentreCm);}
+    Centre/=double(Gates.Num());
+    const FVector2D Offset=FVector2D(Gates[Index].CentreCm)-Centre;
+    if(Offset.IsNearlyZero()){return TEXT("投递口");}
+    const TCHAR* Side=FMath::Abs(Offset.Y)>=FMath::Abs(Offset.X)?(Offset.Y<0.?TEXT("北"):TEXT("南")):(Offset.X>0.?TEXT("东"):TEXT("西"));
+    return FString(Side)+TEXT("投递口");
+}
+const FLDResultRow* RowOf(const FLDResultView& Result,const FGuid& Id)
+{
+    return Id.IsValid()?Result.Rows.FindByPredicate([&Id](const FLDResultRow& Row){return Row.ContenderId==Id;}):nullptr;
+}
+}
+
+void ULDResultReport::MomentLines(const FLDResultView& Result,const TArray<FLDDeliveryGateView>& Gates,FString& OutTitle,FString& OutName,FString& OutReason)
+{
+    const FLDResultRow* Champion=RowOf(Result,Result.Winner);
+    OutName=Champion?Champion->Name:FString();
+    OutReason.Reset();
+    if(!Champion){OutTitle=TEXT("无人获胜");return;}
+    OutTitle=TEXT("淫人王");
+    const int32 Score=Champion->TurfScore;
+    switch(Result.Decider)
+    {
+    case ELDResultDecider::Delivery: OutReason=FString::Printf(TEXT("在%s交付第 %d 枚徽章"),*GateName(Gates,Result.DecidingGate),Result.DecidingEmblem);break;
+    case ELDResultDecider::Score: OutReason=FString::Printf(TEXT("时间到 · 交了 %d 枚徽章，没人比他多"),Score);break;
+    case ELDResultDecider::EarlierScore: OutReason=FString::Printf(TEXT("时间到 · 同是 %d 枚，他先交到"),Score);break;
+    case ELDResultDecider::TurfsHeld: OutReason=TEXT("时间到 · 徽章打平，他手里地盘最多");break;
+    case ELDResultDecider::GuardTime: OutReason=TEXT("时间到 · 徽章地盘都打平，他守得最久");break;
+    default: OutReason=Result.Reason==ELDMatchEndReason::ScoreTimeout?FString(TEXT("时间到 · 按徽章判他赢")):FString(TEXT("交够了徽章"));break;
+    }
+}
+
+FString ULDResultReport::VerdictOf(const FLDResultView& Result,const FString& WinnerName,bool& bOutCrowned)
+{
+    bOutCrowned=Result.Winner.IsValid()&&!WinnerName.IsEmpty();
+    if(!bOutCrowned){return Result.Reason==ELDMatchEndReason::HostEnded?FString(TEXT("房主喊停 · 无人获胜")):FString(TEXT("徽章打平 · 无人获胜"));}
+    switch(Result.Decider)
+    {
+    case ELDResultDecider::Score: return WinnerName+TEXT(" 时间到徽章最多 · ");
+    case ELDResultDecider::EarlierScore: return WinnerName+TEXT(" 同分先交到 · ");
+    case ELDResultDecider::TurfsHeld: return WinnerName+TEXT(" 同分地盘最多 · ");
+    case ELDResultDecider::GuardTime: return WinnerName+TEXT(" 同分守得最久 · ");
+    default: return WinnerName+(Result.Reason==ELDMatchEndReason::ScoreTimeout?TEXT(" 时间到徽章领先 · "):TEXT(" 交够了徽章 · "));
+    }
+}
+
+void ULDResultReport::SetMoment(float Age,const TArray<FLDDeliveryGateView>& Gates)
+{
+    const bool bWas=MomentAge>=0.f;
+    MomentAge=Age;
+    if(Age>=0.f){MomentLines(ShownView,Gates,MomentTitle,MomentName,MomentReason);}
+    if(bWas||Age>=0.f){Invalidate(EInvalidateWidgetReason::Paint);}
 }
 
 TSharedRef<SWidget> ULDResultReport::RebuildWidget()
@@ -59,6 +116,7 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
     if(Result.ResultId==ShownResult&&Result.ResultSerial==ShownSerial&&SelfId==ShownSelf&&SummaryKey==ShownSummary&&Content==ShownContent){return;}
     const bool bNewResult=Result.ResultId!=ShownResult||Result.ResultSerial!=ShownSerial;
     ShownResult=Result.ResultId;ShownSerial=Result.ResultSerial;ShownSelf=SelfId;ShownSummary=SummaryKey;ShownContent=Content;
+    if(bNewResult){ShownView=Result;}
     Seats.Reset();Self=INDEX_NONE;WinnerSeat=INDEX_NONE;Sources.Reset();Phases.Reset();StatNames.Reset();
     const TArray<const FLDDemoStatDefinition*> Stats=Content?Content->StatsInDesignOrder():TArray<const FLDDemoStatDefinition*>();
     for(const FLDDemoStatDefinition* Stat:Stats){StatNames.Add(LDHUD::ContentName(Content,Stat->Id));}
@@ -141,9 +199,9 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
         Brush(FString::Printf(TEXT("seat_%d"),Index),LDUIBackgrounds::SeatAsset(Index));
     }
     const FSeat* Winner=WinnerSeat!=INDEX_NONE?&Seats[WinnerSeat]:nullptr;
-    Verdict=LDHUD::ResultHeadline(Result,Winner?Winner->Name:FString());
+    Verdict=VerdictOf(Result,Winner?Winner->Name:FString(),bCrowned);
     const int64 Seconds=FMath::Max<int64>(0,Result.DurationMs)/1000;
-    Duration=FString::Printf(TEXT("本局用时 %lld:%02lld · 击杀不决定胜负"),Seconds/60,Seconds%60);
+    Duration=FString::Printf(TEXT("本局 %lld:%02lld · 击杀不决定胜负"),Seconds/60,Seconds%60);
     // Where the own damage came from: the own summary of exactly this result (its top three sources).
     const LDHUD::FDamageListView Damage=LDHUD::DamageSummary(Summary,Result,Content);
     bSources=Damage.bAvailable;
@@ -233,13 +291,52 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     const auto Plate=[&](int32 L,float X,float Y,float H,int32 Seat){LDBroadcastPaint::SeatPlate(P,L,Box(X,Y,X+H*1.15f,Y+H),Seat);};
     const FSeat* Own=Self!=INDEX_NONE?&Seats[Self]:nullptr;
 
-    // ---- header: LIVE FINAL, the verdict with the winner's plate, the match's length ----------------------------------
+    // ---- the winner moment: only its banner over the world, before the page ---------------------------------------------
+    if(MomentAge>=0.f)
+    {
+        // The band slides in over 0.3 s; the name lands a beat later.
+        const float In=FMath::InterpEaseOut(0.f,1.f,FMath::Clamp(MomentAge/.3f,0.f,1.f),2.f);
+        const float NameIn=FMath::InterpEaseOut(0.f,1.f,FMath::Clamp((MomentAge-.15f)/.3f,0.f,1.f),2.f);
+        const LDUIPaint::FContext Band=P.WithOpacity(In);
+        const float Y0=700.f,Y1=Y0+(MomentName.IsEmpty()?150.f:250.f);
+        LDBroadcastPaint::Block(Band,Layer+1,Box(0.f,Y0,DesignW,Y1),LDBroadcast::Ink.CopyWithNewOpacity(.86f));
+        LDBroadcastPaint::Block(Band,Layer+2,Box(0.f,Y0,DesignW,Y0+6.f),MomentName.IsEmpty()?LDBroadcast::White:LDBroadcast::Gold);
+        if(MomentName.IsEmpty())
+        {
+            Text(Layer+3,MomentTitle,Label(84.f),At(DesignW*.5f,Y0+78.f),LDBroadcast::White.CopyWithNewOpacity(In),FVector2D(.5,.5));
+            return Layer+4;
+        }
+        const FSeat* Champion=WinnerSeat!=INDEX_NONE?&Seats[WinnerSeat]:nullptr;
+        const FSlateFontInfo TitleFont=Label(56.f),NameFont=Label(104.f);
+        const float TitleW=float(LDBroadcastPaint::Measure(MomentTitle,TitleFont).X)/FMath::Max(S,.01f);
+        const float NameW=float(LDBroadcastPaint::Measure(MomentName,NameFont).X)/FMath::Max(S,.01f);
+        const float Gap=28.f,PlateH=96.f,PlateW=Champion?PlateH*1.15f+Gap:0.f;
+        float X=DesignW*.5f-(PlateW+TitleW+Gap+NameW)*.5f;
+        const LDUIPaint::FContext Lifted=P.WithOpacity(NameIn);
+        if(Champion){LDBroadcastPaint::SeatPlate(Lifted,Layer+3,Box(X,Y0+30.f,X+PlateH*1.15f,Y0+30.f+PlateH),Champion->Seat);X+=PlateW;}
+        Text(Layer+3,MomentTitle,TitleFont,At(X,Y0+82.f),LDBroadcast::Gold.CopyWithNewOpacity(NameIn));
+        X+=TitleW+Gap;
+        Text(Layer+3,MomentName,NameFont,At(X,Y0+76.f),(Champion?LDBroadcast::SeatInk(uint8(Champion->Seat)):LDBroadcast::White).CopyWithNewOpacity(NameIn));
+        if(!MomentReason.IsEmpty())
+        {Text(Layer+3,MomentReason,Label(36.f,false),At(DesignW*.5f,Y0+190.f),LDBroadcast::White.CopyWithNewOpacity(NameIn),FVector2D(.5,.5));}
+        return Layer+4;
+    }
+
+    // ---- header: FINAL, the champion's plate, the verdict (the gold 淫人王), the match's length --------------------------
     LDBroadcastPaint::FillSlab(P,Layer+1,Box(72.f,40.f,170.f,84.f),LDBroadcast::LiveRed);
     Text(Layer+2,TEXT("FINAL"),Figure(30.f),At(121.f,62.f),LDBroadcast::White,FVector2D(.5,.5));
     float HeadX=192.f;
     if(WinnerSeat!=INDEX_NONE){Plate(Layer+1,HeadX,42.f,40.f,WinnerSeat);HeadX+=60.f;}
-    Text(Layer+2,Verdict,Label(30.f),At(HeadX,62.f),LDBroadcast::White);
-    Text(Layer+2,Duration,Label(20.f,false),At(1848.f,62.f),LDBroadcast::Grey,FVector2D(1.,.5));
+    {
+        const FSlateFontInfo HeadFont=Label(34.f);
+        Text(Layer+2,Verdict,HeadFont,At(HeadX,62.f),LDBroadcast::White);
+        if(bCrowned)
+        {
+            const float VerdictW=float(LDBroadcastPaint::Measure(Verdict,HeadFont).X)/FMath::Max(S,.01f);
+            Text(Layer+2,TEXT("淫人王"),HeadFont,At(HeadX+VerdictW,62.f),LDBroadcast::Gold);
+        }
+    }
+    Text(Layer+2,Duration,Label(22.f,false),At(1848.f,62.f),LDBroadcast::Grey,FVector2D(1.,.5));
 
     // ---- left: the own seat (the page's first read) ---------------------------------------------------------------------
     if(Own)
@@ -264,17 +361,18 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         }
         const FString Standing=bChampion?FString(TEXT("冠军")):FString::Printf(TEXT("第 %d 名"),Place);
         Text(Layer+4,Standing,Label(bChampion?88.f:72.f),At(96.f,560.f),bChampion?LDBroadcast::Gold:LDBroadcast::White);
-        // The own name in the seat ink, shrunk to fit the card.
+        // The own name (「名字 · 你」) in the seat ink, shrunk to fit the card.
         {
+            const FString OwnLine=Own->Name+TEXT(" · 你");
             const FSlateFontInfo Big=Label(36.f);
-            const float Room=430.f*S,NameW=float(LDBroadcastPaint::Measure(Own->Name,Big).X);
-            Text(Layer+4,Own->Name,NameW>Room?Label(36.f*Room/NameW):Big,At(98.f,626.f),LDBroadcast::SeatInk(uint8(Own->Seat)));
+            const float Room=430.f*S,NameW=float(LDBroadcastPaint::Measure(OwnLine,Big).X);
+            Text(Layer+4,OwnLine,NameW>Room?Label(36.f*Room/NameW):Big,At(98.f,626.f),LDBroadcast::SeatInk(uint8(Own->Seat)));
         }
         // The three figures and their ranks among every seat.
         const struct{const TCHAR* Name;FString Value;int32 Rank;} Figures[3]={
             {TEXT("交付徽章"),FString::FromInt(Own->TurfScore),Own->TurfScore>0?Place:0},
             {TEXT("对选手伤害"),Own->bCombat?Whole(Own->Damage):FString(TEXT("—")),Own->Damage>0.?RankOf([](const FSeat& Seat){return Seat.Damage;},Self):0},
-            {TEXT("击杀/阵亡/助攻"),FString::Printf(TEXT("%lld/%lld/%lld"),Own->Kills,Own->Deaths,Own->Assists),
+            {TEXT("击杀阵亡助攻"),FString::Printf(TEXT("%lld/%lld/%lld"),Own->Kills,Own->Deaths,Own->Assists),
                 Own->Kills+Own->Assists>0?RankOf([](const FSeat& Seat){return double(Seat.Kills+Seat.Assists);},Self):0}};
         for(int32 Index=0;Index<3;++Index)
         {
@@ -285,7 +383,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             Text(Layer+5,Figures[Index].Value,Figure(Index==2?38.f:46.f),At(X0+12.f,724.f),LDBroadcast::White);
             Text(Layer+5,Figures[Index].Name,Label(17.f,false),At(X0+12.f,762.f),LDBroadcast::Grey);
         }
-        Text(Layer+4,TEXT("你的全部伤害（含野怪）来自"),Label(20.f),At(96.f,812.f),LDBroadcast::Grey);
+        Text(Layer+4,TEXT("伤害来源（含打野怪）"),Label(20.f),At(96.f,812.f),LDBroadcast::Grey);
         if(!bSources){Text(Layer+4,TEXT("伤害统计不可用"),Label(20.f,false),At(96.f,850.f),LDBroadcast::Mute);}
         else if(Sources.IsEmpty()){Text(Layer+4,TEXT("本局没有造成伤害"),Label(20.f,false),At(96.f,850.f),LDBroadcast::Mute);}
         for(int32 Index=0;Index<Sources.Num();++Index)
