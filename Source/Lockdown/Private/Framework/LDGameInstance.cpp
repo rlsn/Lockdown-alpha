@@ -58,10 +58,13 @@ namespace
         case ENetworkFailure::NetDriverListenFailure: Reason = TEXT("本机网络初始化失败"); bSessionLoss = false; break;
         default: break;
         }
+        // One plain sentence and the next step; the engine's code stays in the trailing （…）, which the frontend folds
+        // behind its 详情 toggle.
         const FString Text = FString::Printf(TEXT("%s%s（%s）"), bSessionLoss ? TEXT("会话中断：") : TEXT(""), Reason, ENetworkFailure::ToString(Type));
         const bool bJoinHint = !bInSession && (Type == ENetworkFailure::ConnectionLost || Type == ENetworkFailure::ConnectionTimeout
             || Type == ENetworkFailure::PendingConnectionFailure);
-        return Text + (bJoinHint ? TEXT("。请检查地址，并确认房主正在运行。") : TEXT("。"));
+        return Text + (bJoinHint ? TEXT("。核对房主地址，确认房主还开着房间，再加入一次。")
+            : bSessionLoss ? TEXT("。回主菜单后可以重新加入。") : TEXT("。"));
     }
 
     FString DescribeTravelFailure(ETravelFailure::Type Type)
@@ -81,7 +84,8 @@ namespace
         default: break;
         }
         return FString::Printf(TEXT("%s（%s）"), Reason, ETravelFailure::ToString(Type))
-            + (Type == ETravelFailure::PendingNetGameCreateFailure ? TEXT("。请检查地址，并确认房主正在运行。") : TEXT("。"));
+            + (Type == ETravelFailure::PendingNetGameCreateFailure ? TEXT("。核对房主地址，确认房主还开着房间，再加入一次。")
+                : Type == ETravelFailure::PackageVersion ? TEXT("。换成和房主同一个版本再加入。") : TEXT("。再试一次；还不行就重启游戏。"));
     }
 }
 
@@ -297,7 +301,7 @@ void ULDGameInstance::ClearReconnect()
 bool ULDGameInstance::ReconnectRoom(ALDPlayerController& Controller)
 {
     if(!CanReconnect())
-    {ConnectionMessage=TEXT("没有可恢复的本局连接。");return false;}
+    {ConnectionMessage=TEXT("这局已经回不去了。开新房或加入别的房间吧。");return false;}
     Controller.ClientTravel(ReconnectURL+TEXT("?LDReconnect=1"),TRAVEL_Absolute);
     return true;
 }

@@ -63,6 +63,8 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> ActionText;
     EMode Mode = EMode::Match;
     bool bOpen = false;
+    // Opened from the main menu: no match record exists, so the page is only the saved-file list and its read-only views.
+    bool bListOnly = false;
     // What the match view last showed, so a tick without a change rewrites nothing.
     uint8 ShownState = MAX_uint8;
     FGuid ShownResult;

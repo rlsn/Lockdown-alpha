@@ -10,6 +10,8 @@
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDGameState.h"
 #include "UI/LDUIRoot.h"
+#include "UI/LDHUD.h"
+#include "UI/LDFirstMatchGuide.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -60,6 +62,8 @@ namespace
     // One press of the camera pan speed arrows; the legal domain itself belongs to ULDControlSettings.
     constexpr float PanStepCmPerSec=300;
     constexpr int32 QualityLevels=5;
+    // How long an applied window mode or resolution waits to be kept before it reverts by itself (a local UI timing).
+    constexpr double DisplayTrialSeconds=15.;
     const TCHAR* const QualityNames[QualityLevels]={TEXT("低"),TEXT("中"),TEXT("高"),TEXT("极高"),TEXT("电影级")};
     constexpr ELDMinimapOrientation Orientations[]={ELDMinimapOrientation::Camera,ELDMinimapOrientation::Facing,ELDMinimapOrientation::North};
     const TCHAR* const VSyncHint=TEXT("与显示器刷新同步，消除画面撕裂；帧率最高等于刷新率。一帧来不及画完就要等下一次刷新，显卡吃紧时帧率会明显下降并增加操作延迟，可降低画质缓解。");
@@ -490,11 +494,21 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
             AddRow(Tree,Content,TEXT("小地图朝向"),TEXT("小地图的上方朝向；只旋转显示，不改变能看到的内容。"),Orientation);
             AddRow(Tree,Content,TEXT("色盲友好血条（红绿色弱）"),TEXT("将己方/友方血条改为高对比度蓝色，敌方血条改为琥珀橙色（Okabe-Ito 配色）。"),
                 Switch(Tree,TEXT("ToggleColorblind"),[this](){ChangePreference([](auto& S){S.bColorblindMode=!S.bColorblindMode;});}));
+            AddRow(Tree,Content,TEXT("首局引导"),TEXT("打完第一局就不再提示；重置后下一局再提示一次。"),
+                MakeButton(Tree,TEXT("重置首局引导"),[this]()
+                {
+                    LDFirstMatchGuide::Reset();
+                    SetFeedback(TEXT("首局引导已重置，下一局再提示一次。"),false);
+                },TEXT("ResetFirstMatchGuide"),ActionSize));
             AddSection(Tree,Content,TEXT("诊断"));
             AddRow(Tree,Content,TEXT("网络诊断"),TEXT("在右上角显示延迟、抖动、丢包与移动校正。"),
                 Switch(Tree,TEXT("ToggleNetworkDiagnostics"),[this](){ChangePreference([](auto& S){S.bShowNetworkDiagnostics=!S.bShowNetworkDiagnostics;});}));
             AddRow(Tree,Content,TEXT("FPS 显示"),TEXT("在右上角显示帧率与帧耗时。"),
                 Switch(Tree,TEXT("ToggleFPS"),[this](){ChangePreference([](auto& S){S.bShowFPS=!S.bShowFPS;});}));
+            // Off in every new world and never saved; only a match world has the HUD that draws it.
+            ArtPerformanceRow=RowOf(AddRow(Tree,Content,TEXT("美术性能检测"),
+                TEXT("右上角显示本机每帧 DP、面数估算和视野内粒子数；编辑器里是整个进程的总量，GPU 粒子读数有延迟。不保存。"),
+                Switch(Tree,TEXT("ToggleArtPerformance"),[this](){ToggleArtPerformance();})));
             AddPage(Scroll);
         }
         // Effects: one stepper per hit-feel tunable, grouped by its section; a change shows on the next hit.
@@ -533,6 +547,9 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
         AddChoice(Tree,CloseRows,TEXT("应用并返回"),TEXT("ApplyDisplayAndReturn"),[this](){ApplyDisplayAndReturn();});
         AddChoice(Tree,CloseRows,TEXT("放弃更改并返回"),TEXT("DiscardDisplayDraft"),[this](){ForceClose();});
         AddChoice(Tree,CloseRows,TEXT("继续编辑"),TEXT("ContinueEditing"),[this](){ShowChild(EChildConfirmation::None);});
+        TrialRows=ChildRows(Tree,TEXT(""),&TrialPrompt);CardRows->AddChildToVerticalBox(TrialRows);
+        AddChoice(Tree,TrialRows,TEXT("保留"),TEXT("KeepDisplayChange"),[this](){KeepDisplayTrial();});
+        AddChoice(Tree,TrialRows,TEXT("恢复"),TEXT("RevertDisplayChange"),[this](){RevertDisplayTrial();});
         Main->AddChildToVerticalBox(Card)->SetPadding(FMargin(0,12,0,0));
 
         Main->AddChildToVerticalBox(Strip(Tree,1,HairlineColor))->SetPadding(FMargin(0,12,0,0));
@@ -562,7 +579,8 @@ void ULDControlsPanel::ShowCategory(ECategory Next)
     // Switching pages answers an open confirmation with its "keep" choice and ends a key capture unchanged; edits, the
     // display draft and each page's scroll position stay.
     if(!Capture.IsNone()){EndCapture();}
-    if(Child!=EChildConfirmation::None){ShowChild(EChildConfirmation::None);}
+    // A display trial waits for its own answer (or its countdown) on any page.
+    if(Child!=EChildConfirmation::None&&Child!=EChildConfirmation::DisplayTrial){ShowChild(EChildConfirmation::None);}
     Category=Next;
     for(int32 Index=0;Index<CategoryCount;++Index)
     {
@@ -618,6 +636,8 @@ void ULDControlsPanel::PopulatePreferences()
     SetSwitch(WidgetTree,TEXT("ToggleStartFollow"),Applied.bStartFollowing);
     SetSwitch(WidgetTree,TEXT("ToggleNetworkDiagnostics"),Applied.bShowNetworkDiagnostics);
     SetSwitch(WidgetTree,TEXT("ToggleFPS"),Applied.bShowFPS);
+    SetSwitch(WidgetTree,TEXT("ToggleArtPerformance"),bArtPerformance);
+    if(ArtPerformanceRow){Show(ArtPerformanceRow,PC->HUDUI&&!PC->HUDUI->IsFrozenForTeardown());}
     SetSwitch(WidgetTree,TEXT("ToggleCameraShake"),Applied.bCameraShake);
     SetSwitch(WidgetTree,TEXT("ToggleColorblind"),Applied.bColorblindMode);
     for(int32 Bus=0;Bus<int32(ELDAudioBus::Count);++Bus)
@@ -752,18 +772,21 @@ void ULDControlsPanel::ShowChild(EChildConfirmation Which)
     auto Toggle=[Which](UWidget* Box,EChildConfirmation Kind){Show(Box,Which==Kind);};
     CloseDraftPrompt->SetText(FText::FromString(CloseDraftText));
     Toggle(ResetRows,EChildConfirmation::LocalReset);Toggle(RecoveryRows,EChildConfirmation::Recovery);Toggle(CloseRows,EChildConfirmation::CloseDraft);
+    Toggle(TrialRows,EChildConfirmation::DisplayTrial);
     Show(ConfirmCard,Which!=EChildConfirmation::None);
     // The safe answer takes keyboard focus once the card is arranged: keep for a reset or a recovery, apply for the close
     // prompt while the draft can still be applied.
     PendingFocus=Which==EChildConfirmation::LocalReset?FName(TEXT("KeepLocalPreferences"))
         :Which==EChildConfirmation::Recovery?FName(TEXT("KeepSettingsFile"))
         :Which==EChildConfirmation::CloseDraft?FName(Find(WidgetTree,TEXT("ApplyDisplayAndReturn"))->GetIsEnabled()?TEXT("ApplyDisplayAndReturn"):TEXT("DiscardDisplayDraft"))
+        :Which==EChildConfirmation::DisplayTrial?FName(TEXT("RevertDisplayChange"))
         :FName();
     PendingFocusFrame=GFrameCounter;
 }
 
 void ULDControlsPanel::AskReset()
 {
+    if(Child==EChildConfirmation::DisplayTrial){return;}
     if(!Capture.IsNone()){EndCapture();}
     ResetCategory=Category;
     const auto* Defaults=GetDefault<ULDControlSettings>();
@@ -802,6 +825,7 @@ void ULDControlsPanel::AskReset()
 void ULDControlsPanel::ShowRecoveryConfirmation()
 {
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+    if(Child==EChildConfirmation::DisplayTrial){return;}
     if(!PC||!PC->Controls||!PC->Controls->NeedsRecovery())
     {ShowChild(EChildConfirmation::None);SetFeedback(TEXT("没有需要替换的无法读取或不兼容的设置文件。"),false);PopulateFooter();return;}
     ShowChild(EChildConfirmation::Recovery);
@@ -1011,13 +1035,24 @@ bool ULDControlsPanel::ApplyDisplay(FString& Message)
     if(!Instance){Message=TEXT("画面设置不可用：找不到本地设置的所有者。");bDisplayDraftRejected=true;}
     else
     {
+        const FLDDisplaySettings Before=AppliedDisplay;
+        const bool bBeforeKnown=bAppliedDisplayKnown;
         const auto Result=Instance->ApplyDisplaySettings(DisplayDraft);
         SeenDisplayStatus=Result.Status;Message=Result.Message;
         // Applied means saved, or applied with only the save left to retry ("重试保存").
         if(Result.Status==ELDDisplaySettingsStatus::PersistenceVerified||Result.Status==ELDDisplaySettingsStatus::PersistenceFailed)
         {
             AppliedDisplay=DisplayDraft;bAppliedDisplayKnown=true;
-            bDisplayDraftDirty=false;bDisplayDraftRejected=false;SetDisplayMessage(Result);PopulateDisplay();return true;
+            bDisplayDraftDirty=false;bDisplayDraftRejected=false;SetDisplayMessage(Result);PopulateDisplay();
+            // A new window mode or resolution may leave a picture the player cannot read or reach: it stays only when kept.
+            if(!bRevertingTrial&&bBeforeKnown&&(Before.WindowMode!=DisplayDraft.WindowMode||Before.Resolution!=DisplayDraft.Resolution))
+            {
+                TrialPrevious=Before;TrialEndsAt=FPlatformTime::Seconds()+DisplayTrialSeconds;
+                if(!Capture.IsNone()){EndCapture();}
+                ShowChild(EChildConfirmation::DisplayTrial);
+                TrialPrompt->SetText(FText::FromString(FString::Printf(TEXT("保留这些设置？%d 秒后恢复"),FMath::CeilToInt(DisplayTrialSeconds))));
+            }
+            return true;
         }
         bDisplayDraftRejected=true;
     }
@@ -1029,11 +1064,41 @@ void ULDControlsPanel::ApplyDisplay(){FString Message;ApplyDisplay(Message);}
 void ULDControlsPanel::ApplyDisplayAndReturn()
 {
     FString Message;
-    if(ApplyDisplay(Message)){ForceClose();return;}
+    if(ApplyDisplay(Message))
+    {
+        // A change on trial is answered first; keeping it then closes the page.
+        if(Child==EChildConfirmation::DisplayTrial){bCloseAfterTrial=true;return;}
+        ForceClose();return;
+    }
     // The failure is stated on the confirmation itself, whose default choice becomes leaving without the draft.
     ShowChild(EChildConfirmation::CloseDraft);
     CloseDraftPrompt->SetText(FText::FromString(FString::Printf(TEXT("画面更改没有应用：%s\n可以放弃更改并返回（再按“返回”或 Esc 也会放弃），或继续编辑。"),*Message)));
     PendingFocus=TEXT("DiscardDisplayDraft");
+}
+
+void ULDControlsPanel::KeepDisplayTrial()
+{
+    if(Child!=EChildConfirmation::DisplayTrial){return;}
+    TrialEndsAt=0;ShowChild(EChildConfirmation::None);
+    DisplayMessage=TEXT("新的画面设置已保留。");bDisplayMessageProblem=false;PopulateDisplay();
+    if(bCloseAfterTrial){bCloseAfterTrial=false;ForceClose();}
+}
+void ULDControlsPanel::RevertDisplayTrial()
+{
+    if(Child!=EChildConfirmation::DisplayTrial){return;}
+    TrialEndsAt=0;bCloseAfterTrial=false;ShowChild(EChildConfirmation::None);
+    DisplayDraft=TrialPrevious;bDisplayDraftDirty=true;bDisplayDraftRejected=false;
+    bRevertingTrial=true;
+    FString Message;
+    const bool bApplied=ApplyDisplay(Message);
+    bRevertingTrial=false;
+    if(bApplied){DisplayMessage=TEXT("已换回之前的画面设置。");bDisplayMessageProblem=false;PopulateDisplay();}
+}
+void ULDControlsPanel::ToggleArtPerformance()
+{
+    auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+    if(PC&&PC->HUDUI){bArtPerformance=PC->HUDUI->ToggleArtPerformance();}
+    SetSwitch(WidgetTree,TEXT("ToggleArtPerformance"),bArtPerformance);
 }
 
 void ULDControlsPanel::ConfirmResetDefaults()
@@ -1111,6 +1176,7 @@ void ULDControlsPanel::Open()
 }
 void ULDControlsPanel::BeginCapture(FName Action)
 {
+    if(Child==EChildConfirmation::DisplayTrial){return;}
     if(Child!=EChildConfirmation::None){ShowChild(EChildConfirmation::None);}
     Capture=Action;LastCapture=Action;CaptureResult.Reset();bCaptureProblem=false;
     PopulateBindings();
@@ -1126,6 +1192,8 @@ bool ULDControlsPanel::Close()
 {
     if(!bOpen){return true;}
     if(!Capture.IsNone()){EndCapture();return false;}
+    // Back while a display change is on trial takes the safe answer: the previous values come back and the page stays.
+    if(Child==EChildConfirmation::DisplayTrial){RevertDisplayTrial();return false;}
     // Back while the unapplied-draft prompt shows leaves without the draft, as the prompt says.
     if(Child==EChildConfirmation::CloseDraft){ForceClose();return true;}
     if(Child!=EChildConfirmation::None){ShowChild(EChildConfirmation::None);return false;}
@@ -1139,6 +1207,7 @@ bool ULDControlsPanel::CloseChildConfirmation()
 {
     if(!bOpen){return false;}
     if(!Capture.IsNone()){EndCapture();return true;}
+    if(Child==EChildConfirmation::DisplayTrial){RevertDisplayTrial();return true;}
     // Back on the unapplied-draft prompt is the same as its "discard and return" choice, so it can never loop.
     if(Child==EChildConfirmation::CloseDraft){ForceClose();return true;}
     // Same as the visible "keep unchanged" choices: nothing is applied or discarded.
@@ -1147,6 +1216,9 @@ bool ULDControlsPanel::CloseChildConfirmation()
 }
 void ULDControlsPanel::ForceClose()
 {
+    // A change still on trial was never kept.
+    if(bOpen&&Child==EChildConfirmation::DisplayTrial){RevertDisplayTrial();}
+    bCloseAfterTrial=false;
     if(auto* Instance=SettingsInstance.Get()){Instance->FlushLocalSettings();}
     Capture=NAME_None;bOpen=false;bDisplayDraftDirty=false;bDisplayDraftRejected=false;ShowChild(EChildConfirmation::None);PendingFocus=NAME_None;PendingRevealRow=nullptr;
     // The flush above already settled any pending volume save; a capture still open on the hidden slider ends silently.
@@ -1175,8 +1247,18 @@ void ULDControlsPanel::NativeTick(const FGeometry& Geometry,float Delta)
     Show(MatchNote,bPlaying,ESlateVisibility::HitTestInvisible);
     {
         // The solo room pauses under Settings (ALDPlayerController::SetMenuOpen); any other room runs on.
-        const FString Note=GetWorld()->IsPaused()?TEXT("单人对局已暂停"):TEXT("对局不会暂停，角色仍在场上");
+        const FString Note=GetWorld()->IsPaused()?TEXT("单人对局 · 已暂停"):TEXT("对局不会暂停，角色仍在场上");
         if(MatchNote&&MatchNote->GetText().ToString()!=Note){MatchNote->SetText(FText::FromString(Note));}
+    }
+    if(Child==EChildConfirmation::DisplayTrial)
+    {
+        const double Left=TrialEndsAt-FPlatformTime::Seconds();
+        if(Left<=0.){RevertDisplayTrial();}
+        else
+        {
+            const FString Prompt=FString::Printf(TEXT("保留这些设置？%d 秒后恢复"),FMath::CeilToInt(Left));
+            if(TrialPrompt&&!TrialPrompt->GetText().ToString().Equals(Prompt)){TrialPrompt->SetText(FText::FromString(Prompt));}
+        }
     }
     if(!PendingFocus.IsNone()&&GFrameCounter>PendingFocusFrame)
     {

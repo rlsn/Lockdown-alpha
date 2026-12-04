@@ -40,7 +40,8 @@ protected:
     virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry,const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseWheel(const FGeometry& Geometry,const FPointerEvent& Event) override;
 private:
-    enum class EChildConfirmation : uint8 {None,LocalReset,Recovery,CloseDraft};
+    // DisplayTrial: a window mode or resolution change just applied waits to be kept; unanswered it reverts by itself.
+    enum class EChildConfirmation : uint8 {None,LocalReset,Recovery,CloseDraft,DisplayTrial};
     bool bOpen=false;
     ECategory Category=ECategory::Display;
     // The page whose defaults the open reset confirmation restores; switching pages dismisses that confirmation.
@@ -72,6 +73,19 @@ private:
     UPROPERTY() TObjectPtr<UVerticalBox> RecoveryRows;
     UPROPERTY() TObjectPtr<UVerticalBox> CloseRows;
     UPROPERTY() TObjectPtr<UTextBlock> CloseDraftPrompt;
+    UPROPERTY() TObjectPtr<UVerticalBox> TrialRows;
+    UPROPERTY() TObjectPtr<UTextBlock> TrialPrompt;
+    // The interface page's art-performance row (only in a match world, where the HUD that draws the readout exists).
+    UPROPERTY() TObjectPtr<UWidget> ArtPerformanceRow;
+    // The HUD's art-performance readout as this panel last switched it (off in every new world).
+    bool bArtPerformance=false;
+    // The display values before the change on trial, and when the trial reverts by itself (FPlatformTime seconds).
+    FLDDisplaySettings TrialPrevious;
+    double TrialEndsAt=0;
+    // 应用并返回 started the trial: keeping it also closes the page.
+    bool bCloseAfterTrial=false;
+    // A revert applies the previous values through ApplyDisplay without starting another trial.
+    bool bRevertingTrial=false;
     UPROPERTY() TObjectPtr<UVerticalBox> DisplayRows;
     UPROPERTY() TObjectPtr<UTextBlock> DisplayUnavailable;
     UPROPERTY() TObjectPtr<UBorder> DisplayBar;
@@ -155,6 +169,9 @@ private:
     void ApplyDisplay();
     // A refusal keeps the close prompt open with the failure and focuses "discard and return".
     void ApplyDisplayAndReturn();
+    void KeepDisplayTrial();
+    void RevertDisplayTrial();
+    void ToggleArtPerformance();
     // Restore defaults (VISION_AND_UI settings page) for the page that asked: a preference group applies and saves at once; the
     // display page makes the product defaults the draft and applies it through the normal display apply.
     void ConfirmResetDefaults();
