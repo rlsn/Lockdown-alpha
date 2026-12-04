@@ -1252,6 +1252,14 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
         LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), int64(ELDDemoElement::Rot), 4)), ELDGrowthReason::None);
     GrowthTestReason(*this, TEXT("InstallCard refuses a place past the body"),
         LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), 0, 5)), ELDGrowthReason::InvalidRequest);
+    GrowthTestReason(*this, TEXT("SetSkill sets 非攻击 with amount 2"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::SetSkill, TEXT("skill_a"), 2, 0)), ELDGrowthReason::None);
+    GrowthTestReason(*this, TEXT("SetSkill refuses an unknown mode"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::SetSkill, TEXT("skill_a"), 3, 0)), ELDGrowthReason::NumericDomain);
+    GrowthTestReason(*this, TEXT("InstallCard carries the skill a body card picks"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), int64(ELDDemoElement::Fire) + 8 * 3, 4)), ELDGrowthReason::None);
+    GrowthTestReason(*this, TEXT("InstallCard refuses a pick past E"),
+        LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), 8 * 4, 4)), ELDGrowthReason::NumericDomain);
     GrowthTestReason(*this, TEXT("InstallCard refuses an unknown element"),
         LDDevTest::ValidateShape(Named(1, 1, ELDDevTestOp::InstallCard, TEXT("card_a"), int64(ELDDemoElement::Rot) + 1, 0)), ELDGrowthReason::NumericDomain);
     for (const int64 Count : {int64(0), int64(4)})

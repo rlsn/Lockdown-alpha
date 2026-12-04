@@ -2,6 +2,7 @@
 #include "Core/LDLog.h"
 
 #include "Combat/LDCombatDirector.h"
+#include "Combat/LDSkillCraft.h"
 #include "Development/LDBreakoutPresets.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDGrowthDirector.h"
@@ -1915,7 +1916,7 @@ LDProgression::FBuildContext DevelopmentFreeBuildContext(LDProgression::FBuildCo
 }
 }
 
-ELDGrowthReason ALDDevelopmentDirector::DevSetSkill(const FGuid& ContenderId, uint8 Slot, FName Delivery,
+ELDGrowthReason ALDDevelopmentDirector::DevSetSkill(const FGuid& ContenderId, uint8 Slot, FName Delivery, uint8 Mode,
     const FLDGameplayWritePermit& Permit, FString& Detail)
 {
     Detail.Reset();
@@ -1940,9 +1941,11 @@ ELDGrowthReason ALDDevelopmentDirector::DevSetSkill(const FGuid& ContenderId, ui
         }
     }
     FLDGrowthBuild NewBuild = Opened;
+    bool bChanged = Opened.SlotCount != Record->Build.SlotCount;
     const int32 Held = Opened.ActiveInSlot(Slot);
     if (Held == INDEX_NONE || Opened.Actives[Held].Id != Delivery)
     {
+        bChanged = true;
         FName Replaced;
         TArray<uint16> Reclaimed;
         const ELDGrowthReason Reason = LDProgression::ApplySetDelivery(Definitions, Opened, Slot, Delivery,
@@ -1955,11 +1958,28 @@ ELDGrowthReason ALDDevelopmentDirector::DevSetSkill(const FGuid& ContenderId, ui
         Detail = Reclaimed.IsEmpty() ? FString::Printf(TEXT("%s in slot %u"), *Delivery.ToString(), uint32(Slot))
             : FString::Printf(TEXT("%s in slot %u, %d cards back to the library"), *Delivery.ToString(), uint32(Slot), Reclaimed.Num());
     }
-    else if (Opened.SlotCount == Record->Build.SlotCount)
+    else
     {
         Detail = FString::Printf(TEXT("%s is already in slot %u"), *Delivery.ToString(), uint32(Slot));
-        return ELDGrowthReason::None;
     }
+    // The slot's 攻击/非攻击 toggle, through the same rule as the build page (cards the mode no longer takes go back).
+    const int32 Now = NewBuild.ActiveInSlot(Slot);
+    if (Mode != 0 && Now != INDEX_NONE && NewBuild.Actives[Now].bNonAttack != (Mode == 2))
+    {
+        FLDGrowthBuild Toggled;
+        TArray<uint16> Back;
+        const ELDGrowthReason Reason = LDProgression::ApplySetNonAttack(Definitions, NewBuild, Slot, Mode == 2,
+            DevelopmentFreeBuildContext(Context), Toggled, Back);
+        if (Reason != ELDGrowthReason::None)
+        {
+            Detail = FString::Printf(TEXT("slot %u cannot switch its attack mode (%s)"), uint32(Slot), LDGrowthWire::ReasonName(Reason));
+            return Reason;
+        }
+        NewBuild = MoveTemp(Toggled);
+        Detail += Mode == 2 ? TEXT(", non-attack") : TEXT(", attack");
+        bChanged = true;
+    }
+    if (!bChanged) { return ELDGrowthReason::None; }
     FLDProgressionState NewProgression = Record->Progression;
     const ELDGrowthReason Reason = InstallBuild(ContenderId, *Record, MoveTemp(NewBuild), MoveTemp(NewProgression), false, Permit);
     if (Reason == ELDGrowthReason::None)
@@ -1971,7 +1991,7 @@ ELDGrowthReason ALDDevelopmentDirector::DevSetSkill(const FGuid& ContenderId, ui
 }
 
 ELDGrowthReason ALDDevelopmentDirector::DevInstallCard(const FGuid& ContenderId, FName CardId, uint8 Place, ELDDemoElement Element,
-    const FLDGameplayWritePermit& Permit, FString& Detail)
+    uint8 Pick, const FLDGameplayWritePermit& Permit, FString& Detail)
 {
     Detail.Reset();
     FRecord* Record = Records.Find(ContenderId);
@@ -2003,6 +2023,30 @@ ELDGrowthReason ALDDevelopmentDirector::DevInstallCard(const FGuid& ContenderId,
     else
     {
         Target.Kind = Place == 3 ? ELDCardTargetKind::Dash : ELDCardTargetKind::Body;
+        // A dash or body card that picks a skill names one learned skill: the asked slot or its default pick.
+        if (LDSkillCraft::PicksSkill(*Card))
+        {
+            if (Pick > 0)
+            {
+                const int32 Index = Record->Build.ActiveInSlot(uint8(Pick - 1));
+                if (Index == INDEX_NONE)
+                {
+                    Detail = FString::Printf(TEXT("Slot %u holds no skill to pick."), uint32(Pick - 1));
+                    return ELDGrowthReason::InvalidTarget;
+                }
+                Target.Active = Record->Build.Actives[Index].Id;
+            }
+            else
+            {
+                FLDCardTarget Default;
+                if (!LDProgression::DefaultCardTarget(Definitions, Record->Build, CardId, Default) || Default.Active.IsNone())
+                {
+                    Detail = TEXT("This card picks a skill and no learned skill takes it.");
+                    return ELDGrowthReason::InvalidTarget;
+                }
+                Target.Active = Default.Active;
+            }
+        }
     }
     if (!Card->ChooseElements.IsEmpty())
     {

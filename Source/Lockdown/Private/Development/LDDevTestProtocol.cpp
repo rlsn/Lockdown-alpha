@@ -147,8 +147,12 @@ ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
     case ELDDevTestOp::SetDailyPreset:
         bAmountValid = LDDevTest::DecodeDailyPreset(Command.Amount, nullptr);
         break;
+    case ELDDevTestOp::SetSkill:
+        bAmountValid = Command.Amount >= 0 && Command.Amount <= 2;
+        break;
     case ELDDevTestOp::InstallCard:
-        bAmountValid = Command.Amount >= 0 && Command.Amount <= int64(ELDDemoElement::Rot);
+        // Element (low three bits, 0..Rot) plus 8 x the skill pick (0 default, 1..3 Q/W/E).
+        bAmountValid = Command.Amount >= 0 && Command.Amount % 8 <= int64(ELDDemoElement::Rot) && Command.Amount / 8 <= 3;
         break;
     case ELDDevTestOp::UnlockSlots:
         bAmountValid = Command.Amount >= 1 && Command.Amount <= 3;

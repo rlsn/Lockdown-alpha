@@ -41,18 +41,22 @@ namespace LDDevPanel
     // The XP a grant needs to reach Level from CumulativeXP (false: unknown level or not above the current one).
     LOCKDOWN_API bool LevelXPNeeded(TConstArrayView<int64> Thresholds,int64 CumulativeXP,int32 Level,int64& OutXP);
 
-    // An own build saved locally to replay later: XP, the skill in each slot, installed cards with their place
-    // (0..2 skill slot, 3 dash, 4 body) and element, the library and the allocated stat points.
+    // An own build saved locally to replay later: XP, the points beyond what that XP earns (awards less shop spending),
+    // the skill and attack mode in each slot, installed cards with their place (0..2 skill slot, 3 dash, 4 body), element
+    // and picked skill (0 none, 1..3 Q/W/E), the library and the allocated stat points.
     struct FSavedBuild
     {
-        struct FCard { FName Id; uint8 Place=0; uint8 Element=0; };
+        struct FSkill { uint8 Slot=0; FName Id; bool bNonAttack=false; };
+        struct FCard { FName Id; uint8 Place=0; uint8 Element=0; uint8 Pick=0; };
         int64 XP=0;
-        TArray<TPair<uint8,FName>> Skills;
+        int64 ExtraPoints=0;
+        TArray<FSkill> Skills;
         TArray<FCard> Installed;
         TArray<FName> Library;
         TArray<TPair<FName,int32>> Stats;
     };
-    LOCKDOWN_API FSavedBuild CaptureBuild(const FLDProgressionView& View);
+    // EarnedPoints: what the view's level and XP earn (LDProgression::EarnedPoints).
+    LOCKDOWN_API FSavedBuild CaptureBuild(const FLDProgressionView& View,int64 EarnedPoints);
     LOCKDOWN_API FString EncodeBuild(const FSavedBuild& Build);
     // False on any malformed field; Out is then unspecified.
     LOCKDOWN_API bool DecodeBuild(const FString& Text,FSavedBuild& Out);
@@ -169,9 +173,14 @@ private:
     int32 ActiveSlots=0;
     // The own projection last presented (bValid false until projected); save reads it.
     FLDProgressionView ShownView;
-    // A saved build replays as one command at a time; each applied result lets Present send the next.
-    TArray<TFunction<bool()>> LoadSteps;
+    // A saved build replays as one command at a time; each applied result lets Present send the next. A refused install
+    // goes to the back (another card may first have to provide its term) until a whole pass makes no progress.
+    struct FLoadStep { TFunction<bool()> Run; bool bRetry=false; };
+    TArray<FLoadStep> LoadSteps;
+    FLoadStep LoadCurrent;
+    const FLDDemoContentDefinitions* ShownContent=nullptr;
     int32 LoadSent=0;
+    int32 LoadDeferred=0;
     bool bLoadStepDue=false;
     uint64 AvailableMask=0;
     FString LastLabel;

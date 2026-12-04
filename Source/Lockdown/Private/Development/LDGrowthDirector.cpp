@@ -1211,8 +1211,8 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
             if (!M->Combat->SetUnlimitedSkills(ContenderId, Command.Amount == 1, Permit, Detail)) { Reason = ELDGrowthReason::DataInvalid; }
             break;
         case ELDDevTestOp::GrantTestPoints:
-            if (!M->IsA<ALDVFXTestGameMode>()) { Reason = ELDGrowthReason::NotAuthority; }
-            else if (!LDGrowthWire::IsBuildLifePhase(Life.Phase)) { Reason = ELDGrowthReason::LifePhaseChanged; }
+            // Admitted only in a DEV test room (the VFX test field or an opted-in development room); a saved build replays its points.
+            if (!LDGrowthWire::IsBuildLifePhase(Life.Phase)) { Reason = ELDGrowthReason::LifePhaseChanged; }
             else { Reason = M->Development->GrantAwardPoints(ContenderId, Command.Amount, FGuid::NewGuid(), Permit); }
             break;
         case ELDDevTestOp::SetDummyInfiniteHealth:
@@ -1237,12 +1237,13 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
             break;
         case ELDDevTestOp::SetSkill:
             Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)
-                ? M->Development->DevSetSkill(ContenderId, Command.Slot, Definition, Permit, Detail)
+                ? M->Development->DevSetSkill(ContenderId, Command.Slot, Definition, uint8(Command.Amount), Permit, Detail)
                 : ELDGrowthReason::LifePhaseChanged;
             break;
         case ELDDevTestOp::InstallCard:
             Reason = LDGrowthWire::IsBuildLifePhase(Life.Phase)
-                ? M->Development->DevInstallCard(ContenderId, Definition, Command.Slot, ELDDemoElement(Command.Amount), Permit, Detail)
+                ? M->Development->DevInstallCard(ContenderId, Definition, Command.Slot,
+                    ELDDemoElement(Command.Amount % 8), uint8(Command.Amount / 8), Permit, Detail)
                 : ELDGrowthReason::LifePhaseChanged;
             break;
         case ELDDevTestOp::ClearCards:

@@ -174,9 +174,11 @@ public:
     // DEV free building (LDDevTestProtocol.h SetSkill, InstallCard, UnlockSlots, ClearCards), committed like a build command
     // in any running stage and life phase that admits building: the field build lock and the rest-only window are lifted,
     // every legality rule of the build stays. None when installed; otherwise nothing changed.
-    ELDGrowthReason DevSetSkill(const FGuid& ContenderId, uint8 Slot, FName Delivery, const FLDGameplayWritePermit& Permit,
+    // Mode: 0 keeps the slot's 攻击/非攻击 toggle, 1 sets 攻击, 2 sets 非攻击.
+    ELDGrowthReason DevSetSkill(const FGuid& ContenderId, uint8 Slot, FName Delivery, uint8 Mode, const FLDGameplayWritePermit& Permit,
         FString& Detail);
-    ELDGrowthReason DevInstallCard(const FGuid& ContenderId, FName CardId, uint8 Place, ELDDemoElement Element,
+    // Pick: for a dash or body card that picks a skill, 0 = its default pick, 1..3 = the skill in Q/W/E.
+    ELDGrowthReason DevInstallCard(const FGuid& ContenderId, FName CardId, uint8 Place, ELDDemoElement Element, uint8 Pick,
         const FLDGameplayWritePermit& Permit, FString& Detail);
     ELDGrowthReason DevUnlockSlots(const FGuid& ContenderId, uint8 Count, const FLDGameplayWritePermit& Permit, FString& Detail);
     ELDGrowthReason DevClearCards(const FGuid& ContenderId, const FLDGameplayWritePermit& Permit, FString& Detail);

@@ -28,6 +28,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Algo/Count.h"
 #include "Styling/CoreStyle.h"
 #include "Brushes/SlateColorBrush.h"
 #include "UI/LDBroadcastStyle.h"
@@ -134,31 +135,38 @@ bool LDDevPanel::LevelXPNeeded(TConstArrayView<int64> Thresholds,int64 Cumulativ
     return OutXP>0;
 }
 
-LDDevPanel::FSavedBuild LDDevPanel::CaptureBuild(const FLDProgressionView& View)
+LDDevPanel::FSavedBuild LDDevPanel::CaptureBuild(const FLDProgressionView& View,int64 EarnedPoints)
 {
     FSavedBuild Build;
     Build.XP=View.CumulativeXP;
+    int64 Allocated=0;
+    for(const FLDStatPointsView& Stat:View.StatPoints){Allocated+=FMath::Max(0,Stat.Points);}
+    Build.ExtraPoints=FMath::Max<int64>(0,View.UnspentPoints+Allocated-EarnedPoints);
+    auto SlotOf=[&View](FName Active)
+    {
+        const FLDActiveSlotView* On=View.Actives.FindByPredicate([Active](const FLDActiveSlotView& A){return A.DefinitionId==Active;});
+        return On&&On->Slot<=2?int32(On->Slot):INDEX_NONE;
+    };
     for(const FLDActiveSlotView& Active:View.Actives)
     {
-        if(!Active.DefinitionId.IsNone()&&Active.Slot<=2){Build.Skills.Emplace(Active.Slot,Active.DefinitionId);}
+        if(Active.DefinitionId.IsNone()||Active.Slot>2){continue;}
+        FSavedBuild::FSkill Skill;Skill.Slot=Active.Slot;Skill.Id=Active.DefinitionId;Skill.bNonAttack=Active.bNonAttack;
+        Build.Skills.Add(Skill);
     }
     for(const FLDCardInstanceView& Card:View.Cards)
     {
         int32 Place=INDEX_NONE;
         switch(Card.Target.Kind)
         {
-        case ELDCardTargetKind::Skill:
-            if(const FLDActiveSlotView* On=View.Actives.FindByPredicate([&Card](const FLDActiveSlotView& A){return A.DefinitionId==Card.Target.Active;}))
-            {
-                Place=On->Slot<=2?On->Slot:INDEX_NONE;
-            }
-            break;
+        case ELDCardTargetKind::Skill: Place=SlotOf(Card.Target.Active); break;
         case ELDCardTargetKind::Dash: Place=3; break;
         case ELDCardTargetKind::Body: Place=4; break;
         default: break;
         }
         if(Place==INDEX_NONE){Build.Library.Add(Card.DefinitionId);continue;}
         FSavedBuild::FCard Installed;Installed.Id=Card.DefinitionId;Installed.Place=uint8(Place);Installed.Element=uint8(Card.Target.Element);
+        // A dash or body card that picks a skill keeps its pick.
+        if(Place>=3&&!Card.Target.Active.IsNone()){Installed.Pick=uint8(SlotOf(Card.Target.Active)+1);}
         Build.Installed.Add(Installed);
     }
     for(const FLDStatPointsView& Stat:View.StatPoints)
@@ -171,11 +179,11 @@ LDDevPanel::FSavedBuild LDDevPanel::CaptureBuild(const FLDProgressionView& View)
 FString LDDevPanel::EncodeBuild(const FSavedBuild& Build)
 {
     TArray<FString> Skills,Installed,Library,Stats;
-    for(const auto& Skill:Build.Skills){Skills.Add(FString::Printf(TEXT("%d:%s"),int32(Skill.Key),*Skill.Value.ToString()));}
-    for(const auto& Card:Build.Installed){Installed.Add(FString::Printf(TEXT("%s:%d:%d"),*Card.Id.ToString(),int32(Card.Place),int32(Card.Element)));}
+    for(const auto& Skill:Build.Skills){Skills.Add(FString::Printf(TEXT("%d:%s:%d"),int32(Skill.Slot),*Skill.Id.ToString(),Skill.bNonAttack?1:0));}
+    for(const auto& Card:Build.Installed){Installed.Add(FString::Printf(TEXT("%s:%d:%d:%d"),*Card.Id.ToString(),int32(Card.Place),int32(Card.Element),int32(Card.Pick)));}
     for(const FName& Card:Build.Library){Library.Add(Card.ToString());}
     for(const auto& Stat:Build.Stats){Stats.Add(FString::Printf(TEXT("%s:%d"),*Stat.Key.ToString(),Stat.Value));}
-    return FString::Printf(TEXT("xp=%lld;s=%s;c=%s;l=%s;p=%s"),Build.XP,*FString::Join(Skills,TEXT(",")),
+    return FString::Printf(TEXT("xp=%lld;a=%lld;s=%s;c=%s;l=%s;p=%s"),Build.XP,Build.ExtraPoints,*FString::Join(Skills,TEXT(",")),
         *FString::Join(Installed,TEXT(",")),*FString::Join(Library,TEXT(",")),*FString::Join(Stats,TEXT(",")));
 }
 
@@ -194,39 +202,40 @@ bool LDDevPanel::DecodeBuild(const FString& Text,FSavedBuild& Out)
     };
     TArray<FString> Fields;
     Text.ParseIntoArray(Fields,TEXT(";"),false);
-    if(Fields.Num()!=5){return false;}
-    static const TCHAR* const Keys[]={TEXT("xp="),TEXT("s="),TEXT("c="),TEXT("l="),TEXT("p=")};
-    for(int32 Index=0;Index<5;++Index)
+    static const TCHAR* const Keys[]={TEXT("xp="),TEXT("a="),TEXT("s="),TEXT("c="),TEXT("l="),TEXT("p=")};
+    if(Fields.Num()!=UE_ARRAY_COUNT(Keys)){return false;}
+    for(int32 Index=0;Index<UE_ARRAY_COUNT(Keys);++Index)
     {
         if(!Fields[Index].StartsWith(Keys[Index],ESearchCase::CaseSensitive)){return false;}
         Fields[Index].RightChopInline(FCString::Strlen(Keys[Index]));
     }
-    if(!Int(Fields[0],0,MAX_int64,Out.XP)){return false;}
+    if(!Int(Fields[0],0,MAX_int64,Out.XP)||!Int(Fields[1],0,MAX_int64,Out.ExtraPoints)){return false;}
     TArray<FString> Items,Parts;
-    Fields[1].ParseIntoArray(Items,TEXT(","));
-    for(const FString& Item:Items)
-    {
-        int64 Slot=0;FName Name;
-        if(Item.ParseIntoArray(Parts,TEXT(":"),false)!=2||!Int(Parts[0],0,2,Slot)||!Id(Parts[1],Name)){return false;}
-        Out.Skills.Emplace(uint8(Slot),Name);
-    }
     Fields[2].ParseIntoArray(Items,TEXT(","));
     for(const FString& Item:Items)
     {
-        int64 Place=0,Element=0;FSavedBuild::FCard Card;
-        if(Item.ParseIntoArray(Parts,TEXT(":"),false)!=3||!Id(Parts[0],Card.Id)||!Int(Parts[1],0,4,Place)
-            ||!Int(Parts[2],0,int64(ELDDemoElement::Rot),Element)){return false;}
-        Card.Place=uint8(Place);Card.Element=uint8(Element);
-        Out.Installed.Add(Card);
+        int64 Slot=0,Mode=0;FSavedBuild::FSkill Skill;
+        if(Item.ParseIntoArray(Parts,TEXT(":"),false)!=3||!Int(Parts[0],0,2,Slot)||!Id(Parts[1],Skill.Id)||!Int(Parts[2],0,1,Mode)){return false;}
+        Skill.Slot=uint8(Slot);Skill.bNonAttack=Mode==1;
+        Out.Skills.Add(Skill);
     }
     Fields[3].ParseIntoArray(Items,TEXT(","));
+    for(const FString& Item:Items)
+    {
+        int64 Place=0,Element=0,Pick=0;FSavedBuild::FCard Card;
+        if(Item.ParseIntoArray(Parts,TEXT(":"),false)!=4||!Id(Parts[0],Card.Id)||!Int(Parts[1],0,4,Place)
+            ||!Int(Parts[2],0,int64(ELDDemoElement::Rot),Element)||!Int(Parts[3],0,3,Pick)){return false;}
+        Card.Place=uint8(Place);Card.Element=uint8(Element);Card.Pick=uint8(Pick);
+        Out.Installed.Add(Card);
+    }
+    Fields[4].ParseIntoArray(Items,TEXT(","));
     for(const FString& Item:Items)
     {
         FName Name;
         if(!Id(Item,Name)){return false;}
         Out.Library.Add(Name);
     }
-    Fields[4].ParseIntoArray(Items,TEXT(","));
+    Fields[5].ParseIntoArray(Items,TEXT(","));
     for(const FString& Item:Items)
     {
         int64 Points=0;FName Name;
@@ -1045,6 +1054,7 @@ void ULDDevTestPanel::Present(const FLDProgressionView* Progression,const FLDCom
         ApplyVisibility();
     }
     if(Content){BuildCatalog(*Content);}
+    ShownContent=Content;
     if(!Progression){ShownView=FLDProgressionView();}
     else if(Progression->bValid!=ShownView.bValid||Progression->Generation!=ShownView.Generation||Progression->Life!=ShownView.Life
         ||Progression->LifePhase!=ShownView.LifePhase||Progression->ProgressionRevision!=ShownView.ProgressionRevision
@@ -1057,10 +1067,10 @@ void ULDDevTestPanel::Present(const FLDProgressionView* Progression,const FLDCom
     if(bLoadStepDue&&!LoadSteps.IsEmpty())
     {
         bLoadStepDue=false;
-        TFunction<bool()> Step=LoadSteps[0];
+        LoadCurrent=LoadSteps[0];
         LoadSteps.RemoveAt(0);
         ++LoadSent;
-        if(!Step()){StopLoad(TEXT("命令没有发送"));}
+        if(!LoadCurrent.Run()){StopLoad(TEXT("命令没有发送"));}
     }
     PresentFeel();
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
@@ -1154,8 +1164,18 @@ void ULDDevTestPanel::HandleResult(const FLDDevTestResult& Result)
         ||(Result.Status==ELDAdmissionStatus::Final&&Result.bHasReceipt&&!bApplied);
     ShowFeedback(LDDevPanel::ResultLine(Result),bApplied?DevPanelApplied:bRefused?DevPanelWarning:DevPanelSecondary);
     if(LoadSent==0){return;}
-    if(bRefused){StopLoad(LDDevPanel::ResultLine(Result));return;}
+    if(bRefused)
+    {
+        // An install may wait for a card later in the list; stop once every waiting install was refused in a row.
+        const int32 Waiting=1+Algo::CountIf(LoadSteps,[](const FLoadStep& Step){return Step.bRetry;});
+        if(!LoadCurrent.bRetry||LoadDeferred>=Waiting){StopLoad(LDDevPanel::ResultLine(Result));return;}
+        ++LoadDeferred;
+        LoadSteps.Add(LoadCurrent);
+        bLoadStepDue=true;
+        return;
+    }
     if(!bApplied){return;}
+    LoadDeferred=0;
     if(LoadSteps.IsEmpty())
     {
         ShowFeedback(FString::Printf(TEXT("构筑已读取（%d 步）"),LoadSent),DevPanelApplied);
@@ -1197,7 +1217,13 @@ void ULDDevTestPanel::SaveBuild(int32 Index)
 {
     if(!ShownView.bValid){ShowFeedback(TEXT("保存构筑：构筑同步中"),DevPanelWarning);return;}
     if(!GConfig){ShowFeedback(TEXT("保存构筑：本机配置不可用"),DevPanelWarning);return;}
-    GConfig->SetString(DevPanelConfigSection,*FString::Printf(TEXT("Build%d"),Index),*LDDevPanel::EncodeBuild(LDDevPanel::CaptureBuild(ShownView)),GGameIni);
+    int64 Earned=0;
+    if(!ShownContent||LDProgression::EarnedPoints(*ShownContent,ShownView.Level,ShownView.CumulativeXP,Earned)!=ELDGrowthReason::None)
+    {
+        ShowFeedback(TEXT("保存构筑：无法计算等级点数"),DevPanelWarning);
+        return;
+    }
+    GConfig->SetString(DevPanelConfigSection,*FString::Printf(TEXT("Build%d"),Index),*LDDevPanel::EncodeBuild(LDDevPanel::CaptureBuild(ShownView,Earned)),GGameIni);
     GConfig->Flush(false,GGameIni);
     RefreshSavedBuilds();
     ShowFeedback(FString::Printf(TEXT("构筑已保存到存档 %d"),Index+1),DevPanelApplied);
@@ -1215,15 +1241,26 @@ void ULDDevTestPanel::LoadBuild(int32 Index)
     }
     if(!LDDevPanel::DecodeBuild(Saved,Build)){ShowFeedback(FString::Printf(TEXT("存档 %d 无法读取，请重新保存"),Index+1),DevPanelWarning);return;}
     // Reset first, then the same commands a tester would click, one applied result at a time.
-    LoadSteps.Add([this](){return Send(ELDDevTestOp::ResetToMatchStart);});
-    if(Build.XP>0){LoadSteps.Add([this,XP=Build.XP](){return Send(ELDDevTestOp::GrantExperience,XP);});}
-    for(const auto& Skill:Build.Skills){LoadSteps.Add([this,Skill](){return Send(ELDDevTestOp::SetSkill,0,Skill.Value,Skill.Key);});}
-    for(const auto& Card:Build.Installed){LoadSteps.Add([this,Card](){return Send(ELDDevTestOp::InstallCard,Card.Element,Card.Id,Card.Place);});}
+    auto Add=[this](TFunction<bool()> Run,bool bRetry=false){FLoadStep Step;Step.Run=MoveTemp(Run);Step.bRetry=bRetry;LoadSteps.Add(MoveTemp(Step));};
+    Add([this](){return Send(ELDDevTestOp::ResetToMatchStart);});
+    if(Build.XP>0){Add([this,XP=Build.XP](){return Send(ELDDevTestOp::GrantExperience,XP);});}
+    // Awarded points beyond the level's (a reset clears them) before the allocations that spend them.
+    if(Build.ExtraPoints>0){Add([this,Points=Build.ExtraPoints](){return Send(ELDDevTestOp::GrantTestPoints,Points);});}
+    for(const auto& Skill:Build.Skills){Add([this,Skill](){return Send(ELDDevTestOp::SetSkill,Skill.bNonAttack?2:1,Skill.Id,Skill.Slot);});}
+    for(const auto& Card:Build.Installed)
+    {
+        Add([this,Card](){return Send(ELDDevTestOp::InstallCard,int64(Card.Element)+8*int64(Card.Pick),Card.Id,Card.Place);},true);
+    }
     TMap<FName,int32> Library;
     for(const FName& Card:Build.Library){++Library.FindOrAdd(Card);}
-    for(const auto& Card:Library){LoadSteps.Add([this,Id=Card.Key,Copies=Card.Value](){return Send(ELDDevTestOp::GrantCard,Copies,Id);});}
-    for(const auto& Stat:Build.Stats){LoadSteps.Add([this,Stat](){return Send(ELDDevTestOp::AllocatePoints,Stat.Value,Stat.Key);});}
+    for(const auto& Card:Library)
+    {
+        // DevGrantCard takes at most 20 copies a command.
+        for(int32 Left=Card.Value;Left>0;Left-=20){Add([this,Id=Card.Key,Copies=FMath::Min(20,Left)](){return Send(ELDDevTestOp::GrantCard,Copies,Id);});}
+    }
+    for(const auto& Stat:Build.Stats){Add([this,Stat](){return Send(ELDDevTestOp::AllocatePoints,Stat.Value,Stat.Key);});}
     LoadSent=0;
+    LoadDeferred=0;
     bLoadStepDue=true;
     ShowFeedback(FString::Printf(TEXT("读取存档 %d：共 %d 步"),Index+1,LoadSteps.Num()),DevPanelSecondary);
 }
@@ -1234,6 +1271,7 @@ void ULDDevTestPanel::StopLoad(const FString& Why)
     ShowFeedback(FString::Printf(TEXT("读取构筑停在第 %d/%d 步：%s"),LoadSent,Total,*Why),DevPanelWarning);
     LoadSteps.Reset();
     LoadSent=0;
+    LoadDeferred=0;
     bLoadStepDue=false;
 }
 

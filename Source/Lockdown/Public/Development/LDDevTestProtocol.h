@@ -74,10 +74,12 @@ enum class ELDDevTestOp : uint8
     SetNoCooldown = 32,
     // Free building (practice: the VFX test field too). These skip the field build lock and the rest-only window but keep
     // every legality rule of the build (the slot's own deliveries, card targets, terms and the workshop capacity).
-    // Definition = a crafted delivery of slot Slot (0..2): that delivery into the slot, which opens first when locked.
+    // Definition = a crafted delivery of slot Slot (0..2): that delivery into the slot, which opens first when locked;
+    // Amount 0 keeps the slot's 攻击/非攻击 toggle, 1 sets 攻击, 2 sets 非攻击.
     SetSkill = 33,
     // Definition = a card id; Slot 0..2 = the skill in that slot, 3 = the dash, 4 = the body; Amount = the chosen element
-    // (ELDDemoElement) for a card that offers a choice, 0 for its first: one new copy installed there.
+    // (ELDDemoElement) for a card that offers a choice, 0 for its first, plus 8 x the skill a dash or body card picks
+    // (0 its default pick, 1..3 Q/W/E): one new copy installed there.
     InstallCard = 34,
     // Amount 1..3: the open Q/W/E slots raised to that many (never lowered), each new slot with its default delivery.
     UnlockSlots = 35,
