@@ -632,7 +632,13 @@ namespace
             if (Stage == 0)
             {
                 if (!Check(RHIName != TEXT("None") && RHIName != TEXT("Null"), TEXT("Motion samples use a real rendered RHI"))) { return Finish(); }
-                if (!Click(PC.RootUI, TEXT("AICount3"))) { return Finish(); }
+                // The Host's AI stepper, one press per beat until the room holds three opponents.
+                if (Public->DemoLobby.AICount != 3)
+                {
+                    if (!Click(PC.RootUI, Public->DemoLobby.AICount < 3 ? TEXT("AIMore") : TEXT("AIFewer"))) { return Finish(); }
+                    NextAt = Now + .5;
+                    return true;
+                }
                 Stage = 1;
                 NextAt = Now + 1.;
                 return true;

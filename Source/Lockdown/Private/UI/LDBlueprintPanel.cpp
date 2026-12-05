@@ -106,14 +106,14 @@ FString BlueprintFacts(const FLDBlueprintVersion& Version)
 }
 FString BlueprintOutcome(const FLDBlueprintRecord& Record)
 {
+    // The current end reasons (LDBuildBlueprint::EndReasonKey): score reached, timed decision, nobody won, Host ended.
     const FString Ending=Record.EndReason==TEXT("host_ended")?FString(TEXT("房主结束了本局"))
-        :Record.EndReason==TEXT("objective_timeout")?FString(TEXT("终局时间到"))
-        :Record.EndReason==TEXT("no_champion")?FString(TEXT("没有合格冠军"))
-        :Record.EndReason==TEXT("spray_count")?FString(TEXT("喷够次数获胜"))
-        :Record.EndReason==TEXT("clear_out")?FString(TEXT("清场获胜")):FString(TEXT("涂鸦守护结束"));
+        :Record.EndReason==TEXT("score_reached")?FString(TEXT("交够徽章获胜"))
+        :Record.EndReason==TEXT("score_timeout")?FString(TEXT("到时判胜"))
+        :Record.EndReason==TEXT("no_champion")?FString(TEXT("无人获胜")):Record.EndReason;
     if(Record.Outcome==TEXT("won")){return Ending+TEXT(" · 你是")+LDTerms::Winner;}
-    if(Record.Outcome==TEXT("lost")){return Ending+TEXT(" · 别人守住了涂鸦");}
-    return Ending+TEXT(" · ")+LDTerms::NoCapture;
+    if(Record.Outcome==TEXT("lost")){return Ending+TEXT(" · 王座归了别人");}
+    return Ending;
 }
 }
 
@@ -124,18 +124,16 @@ FString ULDBlueprintPanel::Describe(const FLDBlueprintRecord& Record,const FLDDe
     Lines.Add(FString::Printf(TEXT("结果：%s · 用时 %lld:%02lld · 最终 Lv%u · %s %lld · %s %lld · %s %lld"),*BlueprintOutcome(Record),
         Seconds/60,Seconds%60,uint32(Record.FinalLevel),LDTerms::ResultKills,Record.Kills,LDTerms::ResultDeaths,Record.Deaths,
         LDTerms::ResultAssists,Record.Assists));
-    Lines.Add(FString::Printf(TEXT("规则：产品 %s · 协议 %d · 目录 %s…"),*Record.ProductVersion,Record.WireProtocol,*Record.CatalogRoot.Left(12)));
     Lines.Add(FString());
-    Lines.Add(FString::Printf(TEXT("最终构筑（修订 %llu）"),Record.FinalRevision));
+    Lines.Add(TEXT("最终构筑"));
     Lines.Add(BlueprintStructure(Record.FinalBuild,Definitions));
     Lines.Add(FString());
     for(int32 Index=0;Index<Record.Versions.Num();++Index)
     {
         const FLDBlueprintVersion& Version=Record.Versions[Index];
-        FString Head=FString::Printf(TEXT("版本 %d/%d · 修订 %llu–%llu · %s – %s · Lv%u–%u"),Index+1,Record.Versions.Num(),
-            Version.FirstRevision,Version.LastRevision,*BlueprintClock(Version.FromMs,Record.StartedAtMs),
-            *BlueprintClock(Version.ToMs,Record.StartedAtMs),uint32(Version.LevelFrom),uint32(Version.LevelTo));
-        if(Version.bDevLayer){Head+=TEXT(" · DEV 测试层");}
+        FString Head=FString::Printf(TEXT("版本 %d/%d · %s – %s · Lv%u–%u"),Index+1,Record.Versions.Num(),
+            *BlueprintClock(Version.FromMs,Record.StartedAtMs),*BlueprintClock(Version.ToMs,Record.StartedAtMs),
+            uint32(Version.LevelFrom),uint32(Version.LevelTo));
         Lines.Add(FString());
         Lines.Add(MoveTemp(Head));
         Lines.Add(BlueprintStructure(Version.Structure,Definitions));
@@ -193,7 +191,7 @@ TSharedRef<SWidget> ULDBlueprintPanel::RebuildWidget()
         },false,TEXT("BlueprintOpenFolder")))->SetPadding(FMargin(0,0,10,0));
         ImportButton=LDWidgets::Button(WidgetTree,LDTerms::BlueprintImport,[this](){ShowList();},false,TEXT("BlueprintImport"));
         Actions->AddChildToHorizontalBox(ImportButton)->SetPadding(FMargin(0,0,10,0));
-        BackButton=LDWidgets::Button(WidgetTree,LDTerms::BlueprintBack,[this](){ShowMatch();},false,TEXT("BlueprintBack"));
+        BackButton=LDWidgets::Button(WidgetTree,LDTerms::BlueprintBack,[this](){if(bListOnly){ShowList();}else{ShowMatch();}},false,TEXT("BlueprintBack"));
         Actions->AddChildToHorizontalBox(BackButton);BackButton->SetVisibility(ESlateVisibility::Collapsed);
         ActionText=MakeText(TEXT(""),LDHUDStyle::TypeCaption,BlueprintDim);Root->AddChildToVerticalBox(ActionText)->SetPadding(FMargin(0,8,0,0));
         for(UTextBlock* Label:{SourceText.Get(),StatusText.Get(),NoticeText.Get(),ActionText.Get()})
@@ -218,7 +216,10 @@ void ULDBlueprintPanel::OpenPanel()
     }
     bOpen=true;SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     SetAction(FString());
-    ShowMatch();
+    // On the main menu there is no match record: the page is the read-only list of saved files.
+    const auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer());
+    bListOnly=Owner&&Owner->IsFrontend();
+    if(bListOnly){ShowList();}else{ShowMatch();}
 }
 bool ULDBlueprintPanel::ClosePanel()
 {
@@ -290,7 +291,7 @@ void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDem
             Description=Card.SentencePlain;
             if(Card.bKnown){Description+=TEXT("\n")+Card.Target+TEXT("\n")+Card.Cost;}
         }
-        Slots->AddChildToHorizontalBox(Tile(Id,KeyName+TEXT(" · ")+Name,!Active?TEXT("未配置"):!Own?TEXT("本局持有状态不可用"):bHeld?TEXT("本局已有"):TEXT("本局缺少"),
+        Slots->AddChildToHorizontalBox(Tile(Id,KeyName+TEXT(" · ")+Name,!Active?TEXT("未配置"):!Own?(bListOnly?TEXT(""):TEXT("本局持有状态不可用")):bHeld?TEXT("本局已有"):TEXT("本局缺少"),
             Name+TEXT("\n")+Description,232))->SetPadding(FMargin(0,0,8,0));
     }
     TArray<FString> Stats;
@@ -304,7 +305,7 @@ void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDem
         const FString Name=BlueprintName(Local,Recorded.Card);
         const bool bHeld=Own&&LDHUD::OwnedCopies(*Own,FName(*Recorded.Card))>0;
         const LDHUD::FCardFaceView Card=LDHUD::CardFace(FName(*Recorded.Card),Local,CardStats);
-        Components->AddChildToWrapBox(Tile(Recorded.Card,Name,!Own?TEXT("本局持有状态不可用"):bHeld?TEXT("本局已有"):TEXT("本局缺少"),
+        Components->AddChildToWrapBox(Tile(Recorded.Card,Name,!Own?(bListOnly?TEXT(""):TEXT("本局持有状态不可用")):bHeld?TEXT("本局已有"):TEXT("本局缺少"),
             Name+TEXT("\n安装位置：")+BlueprintPlace(Recorded,Local)+TEXT("\n")+Card.SentencePlain,138));
     }
 }
@@ -365,12 +366,12 @@ void ULDBlueprintPanel::ShowList()
     if(!MainPanel){return;}
     Mode=EMode::List;
     TilePreviews.Reset();PinnedDetail.Reset();StructureList->ClearChildren();
-    BlueprintShow(BackButton,true);BlueprintShow(ExportButton,false);BlueprintShow(ImportButton,false);
+    BlueprintShow(BackButton,!bListOnly);BlueprintShow(ExportButton,false);BlueprintShow(ImportButton,false);
     BlueprintShow(BodyText,false);BlueprintShow(NoticeText,false);
     BlueprintShow(StructureList,false);BlueprintShow(PreviewText,false);BlueprintShow(HistoryButton,false);
     const FString Directory=LDBuildBlueprintStore::UserDirectory();
     TArray<FString> Files;LDBuildBlueprintStore::ListViewable(Directory,Files);
-    BlueprintText(SourceText,LDTerms::BlueprintImport);
+    BlueprintText(SourceText,bListOnly?TEXT("存下的蓝图"):LDTerms::BlueprintImport);
     BlueprintText(StatusText,Files.IsEmpty()
         ?FString::Printf(TEXT("%s 里还没有蓝图文件。收到的文件放进 Imports 后再来。"),*LDBuildBlueprintStore::DisplayPath(Directory))
         :FString(TEXT("选一个文件只读查看；读取前会严格校验格式、版本和大小。")));
@@ -392,7 +393,8 @@ void ULDBlueprintPanel::ShowImported(const FString& Path)
     Mode=EMode::Imported;
     TilePreviews.Reset();PinnedDetail.Reset();StructureList->ClearChildren();
     FileList->ClearChildren();
-    BlueprintShow(FileList,false);BlueprintShow(BackButton,true);BlueprintShow(ExportButton,false);BlueprintShow(ImportButton,true);
+    BlueprintShow(FileList,false);BlueprintShow(BackButton,true);BlueprintShow(ExportButton,false);BlueprintShow(ImportButton,!bListOnly);
+    BlueprintText(Cast<UTextBlock>(BackButton->GetContent()),bListOnly?TEXT("返回列表"):LDTerms::BlueprintBack);
     BlueprintShow(BodyText,false);BlueprintShow(StructureList,false);BlueprintShow(PreviewText,false);BlueprintShow(HistoryButton,false);
     BlueprintText(SourceText,FString::Printf(TEXT("导入（只读）：%s"),*LDBuildBlueprintStore::DisplayPath(Path)));
     FLDBlueprintRecord Record;FString Detail;

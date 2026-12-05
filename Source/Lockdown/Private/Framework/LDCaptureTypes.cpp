@@ -281,6 +281,17 @@ bool LDCapture::ValidateResultView(const FLDResultView& View, FString& Error, bo
     { return FailCaptureView(Error, TEXT("Invalid result identity, reason or winner.")); }
     if (View.StartedAtMs < 0 || View.EndedAtMs < View.StartedAtMs || View.DurationMs != View.EndedAtMs - View.StartedAtMs)
     { return FailCaptureView(Error, TEXT("Invalid result duration.")); }
+    // The decider matches the end: a delivery names its gate and emblem, a timeout criterion names neither, no winner none.
+    const bool bDelivery = View.Decider == ELDResultDecider::Delivery;
+    constexpr uint8 MaxResultGates = 8;
+    if (uint8(View.Decider) > uint8(ELDResultDecider::GuardTime)
+        || (bDelivery && (View.Reason != ELDMatchEndReason::ScoreReached || View.DecidingEmblem < 1
+            || View.DecidingGate >= MaxResultGates))
+        || (!bDelivery && (View.DecidingEmblem != 0 || View.DecidingGate != 0))
+        || (View.Decider != ELDResultDecider::None && !bDelivery && View.Reason != ELDMatchEndReason::ScoreTimeout)
+        || (!View.Winner.IsValid() && (View.Decider != ELDResultDecider::None || !View.WinnerAtCm.IsZero()))
+        || View.WinnerAtCm.ContainsNaN())
+    { return FailCaptureView(Error, TEXT("Invalid result decider.")); }
     if (View.Rows.IsEmpty() || View.Rows.Num() > LDMatchLifecycle::RosterLimit(bVFXTest))
     { return FailCaptureView(Error, TEXT("Result rows must cover the locked roster.")); }
     TSet<FGuid> Ids;

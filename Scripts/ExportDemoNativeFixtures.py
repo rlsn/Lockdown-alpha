@@ -458,6 +458,7 @@ def parameter_projection(parameters):
         ("TURF.RespawnSec", "TurfRespawnMs"),
         ("REST.OpeningBuildSec", "RestOpeningBuildMs"), ("REST.BuildSec", "RestBuildMs"),
         ("REST.ReturnSec", "RestReturnMs"), ("REST.EntryReadyTimeoutSec", "RestEntryReadyTimeoutMs"),
+        ("MATCH.WinnerMomentSec", "WinnerMomentMs"), ("MATCH.RematchReturnSec", "RematchReturnMs"),
         ("SHOWDOWN.KillHealMaxHPRatio", "ShowdownKillHealMaxHPBp"), ("SHOWDOWN.KillMomentum", "ShowdownKillMomentumP2"),
         ("PRESENTATION.ThreatHeavyDamageRatio", "ThreatHeavyDamageBp"), ("PRESENTATION.ThreatAreaDamageRatio", "ThreatAreaDamageBp"),
         ("LIFE.RespawnBaseSec", "RespawnBaseMs"), ("LIFE.RespawnPerLevelSec", "RespawnPerLevelMs"),

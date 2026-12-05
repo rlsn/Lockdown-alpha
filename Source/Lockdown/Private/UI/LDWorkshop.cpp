@@ -694,7 +694,7 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     // Nothing else takes focus.
     if(Ring.bValid&&IsOpen())
     {
-        if(Previous!=EMode::Open){Tab=!Ring.Batches.IsEmpty()?ETab::Offers:ETab::Library;bTabManual=false;TabAt=-1.;BatchPage=0;}
+        if(Previous!=EMode::Open){Tab=!Ring.Batches.IsEmpty()?ETab::Offers:ETab::Library;bTabManual=false;TabAt=-1.;BatchPage=0;TabPage=0;}
         else if(Tab==ETab::Offers&&Ring.Batches.IsEmpty()){SetTab(ETab::Library,false);}
     }
     if(Ring.bValid&&!Ring.Stats.IsEmpty())
@@ -855,7 +855,7 @@ void ULDWorkshop::SetTab(ETab Next,bool bManual)
 {
     if(bManual){bTabManual=true;}
     if(Next==Tab){return;}
-    PrevTab=Tab;Tab=Next;TabAt=UiNow();
+    PrevTab=Tab;Tab=Next;TabAt=UiNow();TabPage=0;
     AnimUntil=FMath::Max(AnimUntil,TabAt+TabTime);
 }
 const FBatch* ULDWorkshop::BatchOf(int32 ShownIndex) const
@@ -1166,18 +1166,38 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             Add(EHit::Sell,INDEX_NONE,INDEX_NONE,FBox2D(FVector2D(RX+RW-8.f*U-2.f*BW,BY),FVector2D(RX+RW-8.f*U-BW,BY+BH)));
             Y+=(ActionLine+4.f)*U;
             int32 Columns=6;float Cell=86.f;
+            bool bFits=true;
             for(const FIntPoint& Size:{FIntPoint(6,86),FIntPoint(8,64),FIntPoint(10,50)})
             {
                 Columns=Size.X;Cell=float(Size.Y);
-                if(Y+LibraryHeight(Ring.Hand,Columns,Cell)*U<=Floor+LibraryGap*U){break;}
+                bFits=Y+LibraryHeight(Ring.Hand,Columns,Cell)*U<=Floor+LibraryGap*U;
+                if(bFits){break;}
             }
             const float CellW=(RW-(Columns-1)*LibraryGap*U)/Columns,Pitch=(Cell+LibraryGap)*U;
             const float MarkSize=(Cell>=80.f?22.f:16.f)*U;
+            // Even the smallest cells do not fit: pages, each starting with its group's head, over the page bar.
+            TabPages.Reset();TabPages.Add(0);
+            if(!bFits)
+            {
+                const float Limit=Floor-(PageBar+4.f)*U+LibraryGap*U;
+                float At=Y;int32 Column=0,PageStart=0;
+                for(int32 Index=0;Index<Ring.Hand.Num();++Index)
+                {
+                    const bool bHead=Index==PageStart||Ring.Hand[Index-1].Group!=Ring.Hand[Index].Group;
+                    float Top=At;int32 Taken=Column;
+                    if(bHead){if(Taken>0){Top+=Pitch;Taken=0;}Top+=GroupHead*U;}
+                    if(Taken==0&&Top+Pitch>Limit&&Index>PageStart){PageStart=Index;TabPages.Add(Index);Top=Y+GroupHead*U;}
+                    At=Top;Column=Taken+1;
+                    if(Column==Columns){Column=0;At+=Pitch;}
+                }
+            }
+            TabPage=FMath::Clamp(TabPage,0,TabPages.Num()-1);
+            const int32 From=TabPages[TabPage],To=TabPages.IsValidIndex(TabPage+1)?TabPages[TabPage+1]:Ring.Hand.Num();
             int32 Column=0;
-            for(int32 Index=0;Index<Ring.Hand.Num();++Index)
+            for(int32 Index=From;Index<To;++Index)
             {
                 const ECardGroup Group=Ring.Hand[Index].Group;
-                if(Index==0||Ring.Hand[Index-1].Group!=Group)
+                if(Index==From||Ring.Hand[Index-1].Group!=Group)
                 {
                     if(Column>0){Y+=Pitch;Column=0;}
                     FLayout::FGroupHead& Head=L.Groups.AddDefaulted_GetRef();
@@ -1201,15 +1221,31 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                 const float BY=Y+(ActionLine*U-BH)*.5f;
                 Add(EHit::ShopRefresh,INDEX_NONE,INDEX_NONE,FBox2D(FVector2D(RX+RW-BW,BY),FVector2D(RX+RW,BY+BH)));
                 Y+=(ActionLine+4.f)*U;
-                for(int32 Item=0;Item<Ring.Shop.Num();++Item)
+                // A shelf longer than the room pages over the page bar; no item is ever left out.
+                TabPages.Reset();TabPages.Add(0);
+                const float Step=(ShopRow+ShopGap)*U;
+                if(Y+Ring.Shop.Num()*Step-ShopGap*U>Floor)
                 {
-                    const FBox2D Cell=BoxAt(FVector2D(RX,Y),FVector2D(RW,ShopRow*U));
-                    if(Cell.Max.Y>Floor){break;}
-                    Add(EHit::Shop,INDEX_NONE,Item,Cell);
-                    Y+=(ShopRow+ShopGap)*U;
+                    const int32 PerPage=FMath::Max(1,FMath::FloorToInt((Floor-(PageBar+4.f)*U-Y+ShopGap*U)/Step));
+                    for(int32 First=PerPage;First<Ring.Shop.Num();First+=PerPage){TabPages.Add(First);}
+                }
+                TabPage=FMath::Clamp(TabPage,0,TabPages.Num()-1);
+                const int32 From=TabPages[TabPage],To=TabPages.IsValidIndex(TabPage+1)?TabPages[TabPage+1]:Ring.Shop.Num();
+                for(int32 Item=From;Item<To;++Item)
+                {
+                    Add(EHit::Shop,INDEX_NONE,Item,BoxAt(FVector2D(RX,Y),FVector2D(RW,ShopRow*U)));
+                    Y+=Step;
                 }
             }
-            else{Y+=ActionLine*U;}
+            else{Y+=ActionLine*U;TabPages.Reset();TabPages.Add(0);TabPage=0;}
+        }
+        if(Tab!=ETab::Offers&&TabPages.Num()>1)
+        {
+            const float PY=Floor-PageBar*U;
+            L.PageBar=FBox2D(FVector2D(RX,PY),FVector2D(RX+RW,PY+PageBar*U));
+            Add(EHit::Page,INDEX_NONE,-1,BoxAt(FVector2D(RX+RW-120.f*U,PY),FVector2D(36.f,PageBar)*U));
+            Add(EHit::Page,INDEX_NONE,1,BoxAt(FVector2D(RX+RW-36.f*U,PY),FVector2D(36.f,PageBar)*U));
+            Y=PY+PageBar*U;
         }
         L.Right=FBox2D(FVector2D(RX,HeadTop*U),FVector2D(RX+RW,FMath::Max(Y,(HeadTop+TabHeight)*U)));
     }
@@ -1845,7 +1881,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     ULDComponentStorage* Cards=Storage.Get();
     ULDChoicesPanel* Tray=Choices.Get();
     const FCard* Held=SelectedCard();
-    if(Latest.bReadOnly&&ChangesBuild(Hit.Kind)){Tell(TEXT("野外只能查看构筑，休息或阵亡时才能调整"));return;}
+    if(Latest.bReadOnly&&ChangesBuild(Hit.Kind)){Tell(TEXT("休息或阵亡时才能调整"));return;}
     switch(Hit.Kind)
     {
     case EHit::Tab:
@@ -1861,7 +1897,9 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         }
         return;
     case EHit::Page:
-        BatchPage=FMath::Clamp(BatchPage+Hit.Index,0,FMath::Max(0,BatchPages.Num()-1));TabAt=UiNow();AnimUntil=FMath::Max(AnimUntil,TabAt+TabTime);
+        if(Tab==ETab::Offers){BatchPage=FMath::Clamp(BatchPage+Hit.Index,0,FMath::Max(0,BatchPages.Num()-1));}
+        else{TabPage=FMath::Clamp(TabPage+Hit.Index,0,FMath::Max(0,TabPages.Num()-1));}
+        TabAt=UiNow();AnimUntil=FMath::Max(AnimUntil,TabAt+TabTime);
         LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
         return;
     case EHit::Batch:
@@ -2008,11 +2046,11 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         return;
     }
     case EHit::Sell:
-        if(Marked.IsEmpty()){Tell(TEXT("先勾选要卖的牌"));return;}
+        if(Marked.IsEmpty()){Tell(TEXT("没选要卖的牌"));return;}
         if(Cards){Cards->SellCards(Marked);}
         return;
     case EHit::Trade:
-        if(Marked.Num()!=LDProgression::CardTradeCount){Tell(FString::Printf(TEXT("三换一要正好勾选 %d 张牌"),LDProgression::CardTradeCount));return;}
+        if(Marked.Num()!=LDProgression::CardTradeCount){Tell(FString::Printf(TEXT("三换一要正好选 %d 张"),LDProgression::CardTradeCount));return;}
         if(Cards){Cards->TradeCards(Marked);}
         return;
     case EHit::Respec:
@@ -2301,7 +2339,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         {
             // The cards the strip had no room for, by name (copies as ×N).
             const FLayout::FStrip& Strip=Layout.Strips[Hit.Host];
-            Out.Name=FString::Printf(TEXT("还有 %d 张 · 点击翻页"),Strip.Hidden[Hit.Index]);
+            Out.Name=FString::Printf(TEXT("还有 %d 张"),Strip.Hidden[Hit.Index]);
             TSet<int32> Shown1;
             for(const FBoxHit& Each:Layout.Boxes){if(Each.Hit.Kind==EHit::Installed&&Each.Hit.Host==Hit.Host){Shown1.Add(Each.Hit.Index);}}
             for(int32 Index=0;Index<Ring.Hosts[Hit.Host].Cards.Num();++Index)
@@ -2768,7 +2806,7 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
         if(!bAnyGroup)
         {
             const float Y=bSkill?Row.Min.Y+(StripTop+StripTile*.5f)*U:float(Row.GetCenter().Y);
-            P.Text(bSkill?TEXT("还没有装牌 · 点击或拖入构筑牌"):TEXT("还没有被动牌"),FVector2D(X0,Y),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));
+            P.Text(bSkill?TEXT("还没装牌"):TEXT("没有被动牌"),FVector2D(X0,Y),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));
         }
         P.Opacity=Saved;
     }
@@ -2979,18 +3017,24 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
         }
         P.Opacity=Saved;
     }
-    // The page bar: where this page stands, and the steps.
+}
+
+void ULDWorkshop::PaintPageBar(FPainter& P) const
+{
+    // The page bar of the shown tab: where this page stands, and the steps.
+    const FLayout& L=Layout;
+    const float U=L.U,F=L.F;
     if(L.PageBar.bIsValid)
     {
         for(const FBoxHit& Each:L.Boxes)
         {
             if(Each.Hit.Kind!=EHit::Page){continue;}
-            const bool bOff=Each.Hit.Index<0?BatchPage<=0:BatchPage>=BatchPages.Num()-1;
+            const bool bOff=Each.Hit.Index<0?PageShown()<=0:PageShown()>=PageCount()-1;
             const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Focus()==Each.Hit,bOff);
             P.Text(Each.Hit.Index<0?TEXT("‹"):TEXT("›"),Each.Box.GetCenter(),Face(EFace::Heavy,20.f,F),Ink,FVector2D(.5,.5));
         }
-        P.Text(FString::Printf(TEXT("%d / %d"),BatchPage+1,BatchPages.Num()),FVector2D(L.PageBar.Max.X-60.f*U,L.PageBar.GetCenter().Y),Face(EFace::Figure,18.f,F),Glass::Mist,FVector2D(.5,.5));
-        P.Text(FString::Printf(TEXT("共 %d 批"),Shown.Num()),FVector2D(L.PageBar.Min.X,L.PageBar.GetCenter().Y),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));
+        P.Text(FString::Printf(TEXT("%d / %d"),PageShown()+1,PageCount()),FVector2D(L.PageBar.Max.X-60.f*U,L.PageBar.GetCenter().Y),Face(EFace::Figure,18.f,F),Glass::Mist,FVector2D(.5,.5));
+        if(Tab==ETab::Offers){P.Text(FString::Printf(TEXT("共 %d 批"),Shown.Num()),FVector2D(L.PageBar.Min.X,L.PageBar.GetCenter().Y),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));}
     }
 }
 
@@ -3003,12 +3047,12 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
     const float Y0=L.BodyTop+ActionLine*.5f*U;
     if(Ring.Hand.IsEmpty())
     {
-        P.Text(TEXT("背包是空的 · 领取时右键只收进背包"),FVector2D(L.Right.Min.X,L.BodyTop+(ActionLine+30.f)*U),Face(EFace::Regular,16.f,F),Glass::Dim,FVector2D(0.,.5));
+        P.Text(TEXT("背包空着"),FVector2D(L.Right.Min.X,L.BodyTop+(ActionLine+30.f)*U),Face(EFace::Regular,16.f,F),Glass::Dim,FVector2D(0.,.5));
     }
-    else
+    else if(!Marked.IsEmpty())
     {
-        P.Text(Marked.IsEmpty()?FString(TEXT("勾选闲置牌：卖出或三换一")):FString::Printf(TEXT("已选 %d 张"),Marked.Num()),
-            FVector2D(L.Right.Min.X,Y0),Face(EFace::Regular,15.f,F),Marked.IsEmpty()?Glass::Dim:Glass::Ice,FVector2D(0.,.5));
+        // Only what is: how many are marked (the marks and the two buttons speak for themselves).
+        P.Text(FString::Printf(TEXT("已选 %d 张"),Marked.Num()),FVector2D(L.Right.Min.X,Y0),Face(EFace::Regular,15.f,F),Glass::Ice,FVector2D(0.,.5));
     }
     for(const FLayout::FGroupHead& Head:L.Groups){PaintGroupHead(P,Head.Box,Head.Group,Head.Count,U,F);}
     // The cells first, then the marks over them.
@@ -3832,6 +3876,7 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
             case ETab::Library: PaintLibrary(P);break;
             case ETab::Shop: PaintShop(P);break;
             }
+            PaintPageBar(P);
             P.Flush();Next=P.Layer;
         }
         FPainter P(Elements,Geometry,Next);

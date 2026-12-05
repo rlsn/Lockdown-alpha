@@ -55,7 +55,9 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
     ExpectStruct(FLDBossView::StaticStruct(),{TEXT("Phase"),TEXT("AppearAtMs"),TEXT("LeaveAtMs"),TEXT("KilledBy"),TEXT("DownAtMs")},
         TEXT("The public Boss view never carries the Boss's position or health"));
     ExpectStruct(FLDResultView::StaticStruct(),{TEXT("Generation"),TEXT("ResultId"),TEXT("ResultSerial"),TEXT("Reason"),
-        TEXT("Winner"),TEXT("StartedAtMs"),TEXT("EndedAtMs"),TEXT("DurationMs"),TEXT("Rows")},TEXT("The frozen result has no ledger or hidden state"));
+        TEXT("Winner"),TEXT("StartedAtMs"),TEXT("EndedAtMs"),TEXT("DurationMs"),TEXT("Rows"),
+        // The winner moment's public facts: what decided it, the winning gate and emblem, where the champion stood at the end.
+        TEXT("Decider"),TEXT("DecidingGate"),TEXT("DecidingEmblem"),TEXT("WinnerAtCm")},TEXT("The frozen result has no ledger or hidden state"));
     ExpectStruct(FLDResultRow::StaticStruct(),{TEXT("ContenderId"),TEXT("Name"),TEXT("Kind"),TEXT("bLeft"),TEXT("Kills"),
         TEXT("Deaths"),TEXT("Assists"),TEXT("FinalLevel"),TEXT("BankedGuardMs"),TEXT("CompletedSprays"),TEXT("TurfScore"),TEXT("Build"),
         TEXT("Combat"),TEXT("Growth")},
@@ -97,7 +99,9 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
         // Room facts: the Host runs a DEV test session / DEV content hot reload (#78); every member's screen marks it.
         TEXT("DevTestSession"),TEXT("DevContentReload"),
         // Both room-wide practice switches are visible to every member.
-        TEXT("PracticeSelected"),TEXT("bVFXDummyInfiniteHealth")};
+        TEXT("PracticeSelected"),TEXT("bVFXDummyInfiniteHealth"),
+        // The results page's room state: the winner moment's end, the automatic return and the 再来一局 votes.
+        TEXT("WinnerMomentEndsAt"),TEXT("RematchReturnAt"),TEXT("RematchHumans"),TEXT("RematchVotes")};
     int32 LobbyCount=0;
     for(TFieldIterator<FProperty> It(FLDLobbyView::StaticStruct());It;++It)
     {++LobbyCount;TestTrue(TEXT("Demo Lobby contains only public room facts"),Lobby.Contains(It->GetFName()));TestNull(TEXT("Lobby cannot expose canonical objects"),CastField<FObjectPropertyBase>(*It));}

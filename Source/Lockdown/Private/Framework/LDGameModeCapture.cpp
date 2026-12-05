@@ -95,6 +95,7 @@ bool ALDGameMode::InitializeCaptureMatch(FString& Error)
     ExtraTurfs.Reset();
     TurfRush.Reset();
     TurfLastFoot.Reset();
+    TurfLastDelivery.Reset();
     TurfMarkerCm.Reset();
     PendingEmblemKnocks.Reset();
     CarrierTrails.Reset();
@@ -648,6 +649,7 @@ bool ALDGameMode::TryCloseMatch(ELDMatchEndReason Reason, const FGuid& Winner, i
             return false;
         }
     }
+    FillResultDecider(View);
     if (!LDCapture::ValidateResultView(View, Error, IsVFXTestMode())) { return false; }
     if (GateRevision == MAX_uint64)
     {
@@ -665,6 +667,7 @@ bool ALDGameMode::TryCloseMatch(ELDMatchEndReason Reason, const FGuid& Winner, i
     TRACE_BOOKMARK(TEXT("LD match result"));
     LogPlaytestCasts();
     LogPlaytestSummary(ResultView);
+    OpenRematch();
     Error.Reset();
     return true;
 }

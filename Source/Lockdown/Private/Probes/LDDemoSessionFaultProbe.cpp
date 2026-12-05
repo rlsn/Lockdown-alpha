@@ -245,7 +245,7 @@ public:
         if (!Check(Caption && Caption->GetText().ToString() == TEXT("离开房间"),
             TEXT("The Lobby leave action is labelled; its prompt names the destination"))) { return false; }
         Leave->OnClicked.Broadcast();
-        const FString Expected = TEXT("离开后将返回主菜单；房间继续运行，其他成员仍留在 Lobby。");
+        const FString Expected = TEXT("离开后将返回主菜单；房间继续运行，其他成员仍留在房间里。");
         const bool bExplainsOutcome = Check(
             FindShownText(PC.RootUI, [&Expected](const FString& Text) { return Text == Expected; }) == Expected,
             TEXT("The Lobby leave confirmation explains the room remains open"));
@@ -324,7 +324,7 @@ bool FLDDemoSessionFaultProbe::CheckLeaveResult(ALDPlayerController& PC, const A
     const UButton* Leave = FindIn<UButton>(PC.HUDUI, TEXT("ResultLeaveRoom"));
     const UTextBlock* Caption = Leave ? Cast<UTextBlock>(Leave->GetContent()) : nullptr;
     Check(Caption && Caption->GetText().ToString()
-        == (PC.OwnerState.bLobbyHost ? TEXT("关闭房间并返回主菜单") : TEXT("离开房间并返回主菜单")),
+        == (PC.OwnerState.bLobbyHost ? TEXT("关闭房间") : TEXT("离开房间")),
         TEXT("The result leave action explains whether it closes the room or only leaves it"));
     Summary->SetStringField(TEXT("result_id"), Result.ResultId.ToString(EGuidFormats::Digits));
     Summary->SetNumberField(TEXT("generation"), double(Result.Generation));

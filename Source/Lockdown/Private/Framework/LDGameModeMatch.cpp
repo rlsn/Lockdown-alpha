@@ -205,12 +205,16 @@ bool ALDGameMode::RetireMatch(bool bAbortedStart, FString& Error)
         }
     }
     RetireAuthorityCore();
-    // Only connected humans stay in the room; AI records and contenders who left are dropped.
+    // Only connected humans stay in the room; AI records, contenders who left and disconnected guests are dropped.
+    // A disconnected guest cannot resume into the Lobby, so its parked controller goes with it.
+    TArray<ALDPlayerController*> ParkedToDrop;
     for (auto It = Contenders.CreateIterator(); It; ++It)
     {
         FLDContenderRecord& Record = It.Value();
-        if (Record.Kind != ELDContenderKind::Human || Record.bLeft || !It.Key().IsValid())
+        if (Record.Kind != ELDContenderKind::Human || Record.bLeft || Record.bDisconnected || !It.Key().IsValid())
         {
+            ALDPlayerController* Parked = It.Key().Get();
+            if (Parked && Parked->bParkedForReconnect) { ParkedToDrop.Add(Parked); }
             Lives.Remove(Record.Session);
             RosterOrder.Remove(Record.Session);
             It.RemoveCurrent();
@@ -227,6 +231,11 @@ bool ALDGameMode::RetireMatch(bool bAbortedStart, FString& Error)
         Record.Kills = 0;
         Record.Deaths = 0;
         Record.Assists = 0;
+    }
+    for (ALDPlayerController* Parked : ParkedToDrop)
+    {
+        if (APawn* Body = Parked->GetPawn()) { Parked->UnPossess(); Body->Destroy(); }
+        Parked->Destroy();
     }
     TMap<FGuid, FGuid> NextPreviousAI;
     if (!bAbortedStart) { PreviousLobbyResultId = ResultView.ResultId; }
@@ -251,6 +260,7 @@ bool ALDGameMode::RetireMatch(bool bAbortedStart, FString& Error)
     KillNotices.Reset();
     NextKillSerial = 0;
     ResultView = {};
+    ClearRematch();
     bResultLocked = false;
     bResultPublished = false;
     MatchStartedAtMs = 0;

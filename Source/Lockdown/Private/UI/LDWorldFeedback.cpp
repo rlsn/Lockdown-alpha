@@ -307,11 +307,6 @@ FString LDWorldFeedback::Text(const FEvent& Event)
     return FString();
 }
 
-FString LDWorldFeedback::Subline(const FEvent& Event)
-{
-    return Event.Kind==EKind::LevelUp?LDTerms::LevelUpGains(Event.Amount,Event.CardOffers):FString();
-}
-
 LDWorldFeedback::EUnitHold LDWorldFeedback::UnitHold(bool bPresented,bool bPresentationClock,double PresentationAtServerSec,double SampledAtServerSec,double HeldSeconds)
 {
     if(!bPresented){return EUnitHold::Drop;}
@@ -327,18 +322,14 @@ constexpr double WorldFeedbackPopSeconds=.12;
 constexpr double WorldFeedbackLaneSeconds=.5;
 // Ticks stop while the root collapses the layer (menu, Settings); a longer pause than this re-primes body and units.
 constexpr double WorldFeedbackResumeSeconds=1.;
-constexpr double WorldFeedbackBannerAppearSeconds=.1;
-constexpr double WorldFeedbackBannerFadeSeconds=.6;
 constexpr int32 WorldFeedbackMaxFloaters=32;
-constexpr int32 WorldFeedbackMaxBanners=3;
 constexpr int32 WorldFeedbackLanes=5;
 constexpr int32 WorldFeedbackRewardRows=6;
 // Heights above the body centre (cm): the own bars and readiness pips rest on +120 (LDWorldLabels) in a block 23 units
-// tall, and so do a unit's label rows; rewards sit beside the own body, a unit's numbers at its chest, banners above.
+// tall, and so do a unit's label rows; rewards sit beside the own body, a unit's numbers at its chest.
 constexpr double WorldFeedbackBarsCm=120.;
 constexpr double WorldFeedbackRewardCm=60.;
 constexpr double WorldFeedbackUnitNumberCm=40.;
-constexpr double WorldFeedbackBannerCm=230.;
 // Slate units at the 1080p reference; text-relative distances also scale with the text preference.
 constexpr float WorldFeedbackOwnBarsHeight=23.f;
 constexpr float WorldFeedbackClearGap=4.f;
@@ -351,9 +342,6 @@ constexpr float WorldFeedbackRewardGap=44.f;
 constexpr float WorldFeedbackUnitSideGap=34.f;
 constexpr float WorldFeedbackUnitStep=46.f;
 constexpr int32 WorldFeedbackUnitSteps=3;
-// The banner stack starts above the highest point a rising number reaches.
-constexpr float WorldFeedbackBannerClearance=80.f;
-constexpr float WorldFeedbackBannerGap=6.f;
 constexpr float WorldFeedbackCullMargin=160.f;
 // The own confirmation word: ahead of the own body along its facing at chest height, short-lived with a hard pop.
 constexpr double WorldFeedbackWordAheadCm=90.;
@@ -434,7 +422,6 @@ void ULDWorldFeedback::ClearShown()
 {
     Held.Reset();
     Floaters.Reset();
-    Banners.Reset();
     LevelUpAt=-1.;
 }
 
@@ -451,16 +438,10 @@ void ULDWorldFeedback::Present(const LDWorldFeedback::FEvent& Event,double Now)
         while(Floaters.Num()>WorldFeedbackMaxFloaters){Floaters.RemoveAt(0);}
         return;
     }
-    // The own kill is the HUD's on-air K.O. moment (ULDHUD::PaintMoments), never a second banner over the body.
+    // The own kill is the HUD's on-air K.O. moment (ULDHUD::PaintMoments), never a banner over the body.
     if(Event.Kind==EKind::Kill){return;}
-    if(Event.Kind==EKind::LevelUp)
-    {
-        if(Event.Kind==EKind::LevelUp){LevelUpAt=Now;}
-        LDWorldFeedback::FBanner& Banner=Banners.AddDefaulted_GetRef();
-        Banner.Kind=Event.Kind;Banner.Text=LDWorldFeedback::Text(Event);Banner.Subline=LDWorldFeedback::Subline(Event);Banner.BornAt=Now;
-        while(Banners.Num()>WorldFeedbackMaxBanners){Banners.RemoveAt(0);}
-        return;
-    }
+    // A level-up's words are the HUD's personal lane and level flip (APP_SPEC §7 通知三层); here only the rings round the feet.
+    if(Event.Kind==EKind::LevelUp){LevelUpAt=Now;return;}
     // Damage and heal numbers landing together read as one: a same-kind event at the same anchor within the merge window
     // adds up and pops the number again without restarting its rise. Each reward publication keeps its own lines.
     const bool bReward=WorldFeedbackIsReward(Event.Kind);
@@ -597,7 +578,6 @@ void ULDWorldFeedback::NativeTick(const FGeometry& Geometry,float Delta)
         return Now-Shown.BornAt>=LDHUDStyle::FloatSeconds
             ||(!Shown.Event.bOwn&&(!Frame||!Relay->ReadPresentedLocation(Shown.Event.Handle,Shown.Event.Epoch,Presented)));
     });
-    Banners.RemoveAll([Now](const LDWorldFeedback::FBanner& Shown){return Now-Shown.BornAt>=LDHUDStyle::BannerSeconds;});
     if(LevelUpAt>=0.&&Now-LevelUpAt>=WorldFeedbackEffectSeconds){LevelUpAt=-1.;}
 }
 
@@ -618,7 +598,7 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
             FSlateDrawElement::MakeBox(E,Base+1,G.ToPaintGeometry(),&EdgeBrush,ESlateDrawEffect::None,Edge);
         }
     }
-    if(Floaters.IsEmpty()&&Banners.IsEmpty()&&LevelUpAt<0.){return Base;}
+    if(Floaters.IsEmpty()&&LevelUpAt<0.){return Base;}
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     const ALDGameState* Public=World?World->GetGameState<ALDGameState>():nullptr;
     FSlateRenderer* Renderer=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetRenderer():nullptr;
@@ -655,8 +635,8 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
         return Extent;
     };
     const ACharacter* Body=Cast<ACharacter>(PC->GetPawn());
-    FVector2f NumberAt=FVector2f::ZeroVector,RewardAt=FVector2f::ZeroVector,BannerAt=FVector2f::ZeroVector,WordAt=FVector2f::ZeroVector;
-    bool bNumbers=false,bRewards=false,bBanners=false,bWords=false;
+    FVector2f NumberAt=FVector2f::ZeroVector,RewardAt=FVector2f::ZeroVector,WordAt=FVector2f::ZeroVector;
+    bool bNumbers=false,bRewards=false,bWords=false;
     if(Body)
     {
         // Own numbers start just above the block of own bars and readiness pips, whose bottom rests on the +120 cm anchor,
@@ -666,7 +646,6 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
         bNumbers=Project(Centre+FVector(0.,0.,WorldFeedbackBarsCm),BarsAt)&&OnScreen(BarsAt);
         if(bNumbers){NumberAt=FVector2f(BarsAt.X,BarsAt.Y-WorldFeedbackOwnBarsHeight-WorldFeedbackClearGap);}
         bRewards=Project(Centre+FVector(0.,0.,WorldFeedbackRewardCm),RewardAt)&&OnScreen(RewardAt);
-        bBanners=bNumbers&&Project(Centre+FVector(0.,0.,WorldFeedbackBannerCm),BannerAt);
         bWords=Project(Centre+Body->GetActorForwardVector().GetSafeNormal2D()*WorldFeedbackWordAheadCm+FVector(0.,0.,WorldFeedbackWordCm),WordAt)&&OnScreen(WordAt);
     }
     const ALDWorldViewRelay* Relay=PC->LocalView();
@@ -796,58 +775,6 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
             Anchor.X+=Shake*FMath::Sin(float(Age)*90.f);Anchor.Y+=Shake*FMath::Cos(float(Age)*70.f);
         }
         Draw(2,Floater.Text,Font,Ink,Anchor,AlignX,WorldFeedbackPop(Now-Floater.PopAt,WorldFeedbackPopSeconds,1.3f));
-    }
-
-    // Banners above the own body: level-ups stack over kill confirmations and the newest of a kind sits on top, so a
-    // shown banner never moves when a later one of its kind appears. The stack starts above every rising number.
-    if(bBanners&&!Banners.IsEmpty())
-    {
-        TArray<const LDWorldFeedback::FBanner*> Stack;
-        for(const LDWorldFeedback::FBanner& Banner:Banners){Stack.Add(&Banner);}
-        Stack.Sort([](const LDWorldFeedback::FBanner& First,const LDWorldFeedback::FBanner& Second)
-        {
-            const bool bFirstKill=First.Kind==LDWorldFeedback::EKind::Kill,bSecondKill=Second.Kind==LDWorldFeedback::EKind::Kill;
-            return bFirstKill!=bSecondKill?!bFirstKill:First.BornAt>Second.BornAt;
-        });
-        float Bottom=FMath::Min(BannerAt.Y,NumberAt.Y-WorldFeedbackBannerClearance*TextScale);
-        for(int32 Index=Stack.Num()-1;Index>=0;--Index)
-        {
-            const LDWorldFeedback::FBanner& Banner=*Stack[Index];
-            const double Age=Now-Banner.BornAt;
-            if(Age<0.||Age>=LDHUDStyle::BannerSeconds){continue;}
-            const float Alpha=float(FMath::Min(FMath::Clamp(Age/WorldFeedbackBannerAppearSeconds,0.,1.),FMath::Clamp((LDHUDStyle::BannerSeconds-Age)/WorldFeedbackBannerFadeSeconds,0.,1.)));
-            // On air: each banner is a lower-third slab on ink that wipes in from the left (200 ms, no bounce), with the
-            // accent block on its left end: live red for a kill, orange for the player's own gain; white heavy text.
-            const float Wipe=float(FMath::Clamp(Age/LDBroadcast::SlideIn,0.,1.));
-            const float Ease=1.f-(1.f-Wipe)*(1.f-Wipe);
-            const FLinearColor Accent=Banner.Kind==LDWorldFeedback::EKind::Kill?LDBroadcast::LiveRed:LDBroadcast::Orange;
-            const LDUIPaint::FContext Paint(E,Base,G,Alpha);
-            const FSlateFontInfo BannerFont=WorldFeedbackFont(LDHUDStyle::TypeBanner,TextScale,0,Alpha);
-            const FSlateFontInfo SubFont=WorldFeedbackFont(LDHUDStyle::TypeLabel,TextScale,0,Alpha);
-            const FVector2f MainSize=FontMeasure->Measure(Banner.Text,BannerFont);
-            const FVector2f SubSize=Banner.Subline.IsEmpty()?FVector2f::ZeroVector:FontMeasure->Measure(Banner.Subline,SubFont);
-            const float PadX=18.f*TextScale,PadY=6.f*TextScale,Block=10.f*TextScale;
-            const float SlabW=FMath::Max(MainSize.X,SubSize.X)+PadX*2.f+Block;
-            const float SlabH=MainSize.Y+SubSize.Y+PadY*2.f;
-            const float Left=BannerAt.X-SlabW*.5f-(1.f-Ease)*60.f*TextScale;
-            const FBox2D Slab(FVector2D(Left,Bottom-SlabH),FVector2D(Left+SlabW,Bottom));
-            // The slab reveals left to right (a mask wipe): its right edge grows with the ease.
-            const FBox2D Shown(Slab.Min,FVector2D(Slab.Min.X+(Slab.Max.X-Slab.Min.X)*Ease,Slab.Max.Y));
-            LDBroadcastPaint::FillSlab(Paint,Base+3,Shown,LDBroadcast::Ink.CopyWithNewOpacity(.9f));
-            LDBroadcastPaint::FillSlab(Paint,Base+4,FBox2D(Slab.Min,FVector2D(Slab.Min.X+Block,Slab.Max.Y)),Accent);
-            if(Ease>.6f)
-            {
-                FLinearColor TextInk=LDBroadcast::White;TextInk.A*=Alpha;
-                const float TextX=float(Slab.Min.X)+Block+PadX;
-                Draw(5,Banner.Text,BannerFont,TextInk,FVector2f(TextX,float(Slab.Min.Y)+PadY+MainSize.Y),0.f,1.f);
-                if(!Banner.Subline.IsEmpty())
-                {
-                    FLinearColor SubInk=LDBroadcast::Grey;SubInk.A*=Alpha;
-                    Draw(5,Banner.Subline,SubFont,SubInk,FVector2f(TextX,float(Slab.Max.Y)-PadY),0.f,1.f);
-                }
-            }
-            Bottom-=SlabH+WorldFeedbackBannerGap*TextScale;
-        }
     }
     // Text outlines draw one layer under their fill.
     return Base+6;

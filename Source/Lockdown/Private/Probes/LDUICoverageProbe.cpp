@@ -360,12 +360,10 @@ public:
             if (Once(Now,0))
             {
                 Check(!Panel->IsVisible(),TEXT("Art performance is off by default"));
-                PC.RootUI->ToggleMenu();
             }
             if (Once(Now,1,.5))
             {
-                Check(Click(PC.RootUI,TEXT("MatchArtPerformance"))&&Panel->IsVisible(),TEXT("Menu row opens art performance"));
-                PC.RootUI->ToggleMenu();
+                Check(PC.HUDUI->ToggleArtPerformance()&&Panel->IsVisible(),TEXT("Settings switch opens art performance"));
                 auto* System=LoadObject<UNiagaraSystem>(nullptr,
                     TEXT("/Game/ThirdParty/CCBY/PotaVFX_Smoke/VFX/System/ColorSmoke/NS_SmokeGradient_Loop.NS_SmokeGradient_Loop"));
                 if (System)
@@ -388,13 +386,10 @@ public:
                 Check(Panel->IsVisible()&&!PC.RootUI->IsMenuOpen(),TEXT("Art performance remains visible while playing"));
                 Check(Rows.Num()==3&&HasPositiveCount(Rows[0])&&HasPositiveCount(Rows[1])&&HasPositiveCount(Rows[2]),
                     TEXT("Rendered frame supplies DP, primitives and active Niagara particles"),Value);
-                PC.RootUI->ToggleMenu();
             }
             if (Once(Now,3,3.))
             {
-                Check(Click(PC.RootUI,TEXT("MatchArtPerformance"))&&!Panel->IsVisible(),TEXT("Menu row hides art performance again"));
-                Click(PC.RootUI,TEXT("MatchArtPerformance"));
-                PC.RootUI->ToggleMenu();
+                Check(!PC.HUDUI->ToggleArtPerformance()&&!Panel->IsVisible(),TEXT("Settings switch hides art performance again"));
             }
             return Settled(Now,3.5);
         },15.,false});

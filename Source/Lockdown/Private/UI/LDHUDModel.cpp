@@ -288,12 +288,12 @@ LDHUD::FDeathView LDHUD::Death(const FLDOwnerState& Own,bool bClock,int64 NowMs,
     View.bVisible=true;View.Title=LDTerms::DeathTitle;
     if(bFinalEliminated)
     {
-        View.Countdown=TEXT("终局已出局");
-        View.Note=TEXT("本局不再复活");
+        View.Countdown=TEXT("终局出局 · 本局不再回场");
         return View;
     }
     const FString Wait(LDTerms::RespawnWait);
-    View.Countdown=Own.RespawnAtMs<=0?Wait+TEXT(" · 等待复活时间"):!bClock?Wait+TEXT(" · 时间同步中"):Wait+TEXT(" ")+TenthsUp(Own.RespawnAtMs-NowMs);
+    View.Countdown=Own.RespawnAtMs<=0?Wait+TEXT(" · 等待复活时间"):!bClock?Wait+TEXT(" · 时间同步中")
+        :LDTerms::RespawnIn((FMath::Max<int64>(0,Own.RespawnAtMs-NowMs)+999)/1000);
     View.bWaiting=Own.RespawnAtMs>0;
     if(View.bWaiting&&bClock)
     {
@@ -306,7 +306,6 @@ LDHUD::FDeathView LDHUD::Death(const FLDOwnerState& Own,bool bClock,int64 NowMs,
             View.Progress=float(FMath::Clamp(double(Remaining)/double(Combat->RespawnDurationMs),0.,1.));
         }
     }
-    View.Note=LDTerms::DeathNote();
     return View;
 }
 FString LDHUD::PhaseLine(ELDMatchPhase Phase)
@@ -533,7 +532,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
     const uint32 Match=In.Public?In.Public->Generation:0;
     // A new match (or none) starts an empty feed whose first observation only records the state.
     if(Match!=Generation){Generation=Match;bPrimed=false;KillSerial=0;Shown.Reset();}
-    Prompt.Reset();
+    Prompts.Reset();
     auto Add=[this,Now](const FString& Text,bool bSelf,uint64 ClaimSerial=0,ELDFieldMarkerKind MarkerKind=ELDFieldMarkerKind::None,uint8 MarkerSegment=0)
     {
         if(Text.IsEmpty()){return;}
@@ -554,6 +553,8 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                 KillSerial=Notice->Serial;
                 // Notices already old when first seen (e.g. a late join) are marked seen without a line.
                 if(In.bClock&&In.NowMs-Notice->OccurredAtMs>StaleKillMs){continue;}
+                // The own kill is this machine's centre K.O. (通知 ①, APP_SPEC §7): it never enters the own feed.
+                if(In.Self.IsValid()&&Notice->Cause==ELDKillCause::Contender&&Notice->Killer==In.Self){continue;}
                 TArray<FString> Assisters;
                 for(const FGuid& Assister:Notice->Assisters){Assisters.Add(Name(Assister));}
                 const FKillFeedLineView Line=KillFeedLine(*Notice,In.Self,Name(Notice->Victim),Name(Notice->Killer),In.LowCampName,In.HighCampName,In.EliteCampName,In.BossName,Assisters);
@@ -605,8 +606,8 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                 if(!In.bClock||Assist.Match>Match||(Assist.Match==Match&&(In.OwnLife==0||Assist.Life>In.OwnLife))){break;}
                 ReactionAssistSerial=Assist.Serial;
                 if(Assist.Match!=Match||Assist.Life!=In.OwnLife||In.NowMs-Assist.AtMs>StaleKillMs){continue;}
-                Prompt=ReactionAssistText(In.Content,Assist,Name(Assist.Trigger));
-                Add(Prompt,true);
+                // The player's own event: the HUD's personal lane tells it (通知 ②), never the public feed.
+                Prompts.Add(ReactionAssistText(In.Content,Assist,Name(Assist.Trigger)));
             }
         }
         if(bPrimed)
@@ -761,8 +762,9 @@ LDHUD::FKillFeedLineView LDHUD::KillFeedLine(const FLDKillNotice& Notice,const F
     Line.Text=KillLine(Notice,bVictim?FString(TEXT("你")):VictimName,bKiller?FString(TEXT("你")):KillerName,LowCampName,HighCampName,EliteCampName,BossName,Assisters);
     return Line;
 }
-FString LDHUD::DeathCause(const FLDKillFeedView& Feed,uint32 Generation,const FGuid& Self,int64 NotBeforeMs,const FLDLobbyView& Lobby,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const FLDDemoContentDefinitions* Content)
+FString LDHUD::DeathCause(const FLDKillFeedView& Feed,uint32 Generation,const FGuid& Self,int64 NotBeforeMs,const FLDLobbyView& Lobby,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const FLDDemoContentDefinitions* Content,int32* OutKillerSeat)
 {
+    if(OutKillerSeat){*OutKillerSeat=INDEX_NONE;}
     if(Generation==0||Feed.Generation!=Generation||!Self.IsValid()){return FString();}
     const FLDKillNotice* Latest=nullptr;
     for(const FLDKillNotice& Notice:Feed.Notices)
@@ -774,6 +776,7 @@ FString LDHUD::DeathCause(const FLDKillFeedView& Feed,uint32 Generation,const FG
     case ELDKillCause::Contender:
     {
         const FString Killer=RosterName(Lobby,Latest->Killer);
+        if(OutKillerSeat){*OutKillerSeat=SeatOf(Lobby,Latest->Killer);}
         FString By=Killer.IsEmpty()?FString(TEXT("未列名参赛者")):Killer;
         const FString Skill=Latest->Source.Kind!=ELDCombatSourceKind::None?DamageSourceName(Content,Latest->Source):FString();
         const FString Reaction=LDTerms::ReactionTerm(Latest->Reaction);
@@ -3622,6 +3625,10 @@ FString LDHUD::FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoC
     }
     if(Parts.IsEmpty()){return FString();}
     return FieldRewardEventName(Reward.Event)+TEXT("：")+FString::Join(Parts,TEXT("，"));
+}
+bool LDHUD::FieldRewardInFeed(FName Event)
+{
+    return Event==FName(TEXT("airdrop"))||Event==FName(TEXT("boss"))||Event==FName(TEXT("camp_marker_high"))||Event==FName(TEXT("camp_marker_elite"));
 }
 TArray<FLDFieldRewardView> LDHUD::NewFieldRewards(const FLDProgressionView& Progression,int32 Known)
 {

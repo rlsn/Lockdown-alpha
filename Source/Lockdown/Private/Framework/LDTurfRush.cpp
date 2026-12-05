@@ -234,6 +234,21 @@ FGuid FLDTurfRush::ResolveSameInstant(const TArray<FLDTurfStanding>& Rows)
     return Best(Rows, CompareObjective, [](const FLDTurfStanding&) { return true; });
 }
 
+int32 FLDTurfRush::TimeoutDecidingCriterion(const TArray<FLDTurfStanding>& Rows, const FGuid& Winner)
+{
+    const FLDTurfStanding* Top = Rows.FindByPredicate([&Winner](const FLDTurfStanding& Row) { return Row.Contender == Winner; });
+    if (!Winner.IsValid() || !Top) { return -1; }
+    int32 Criterion = 0;
+    for (const FLDTurfStanding& Row : Rows)
+    {
+        if (&Row == Top || !Row.Contender.IsValid()) { continue; }
+        const int32 First = Row.Score != Top->Score ? 0 : Row.ReachedAtMs != Top->ReachedAtMs ? 1
+            : Row.TurfsOwned != Top->TurfsOwned ? 2 : 3;
+        Criterion = FMath::Max(Criterion, First);
+    }
+    return Criterion;
+}
+
 FGuid FLDTurfRush::ResolveTimeout(const TArray<FLDTurfStanding>& Rows)
 {
     return Best(Rows, [](const FLDTurfStanding& Left, const FLDTurfStanding& Right)

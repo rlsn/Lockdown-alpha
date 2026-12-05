@@ -158,7 +158,8 @@ private:
 };
 
 UENUM()
-enum class ELDSessionCommand : uint8 { SetReady, SetAICount, StartMatch, EndMatch, ReturnToLobby, SetPracticeMode, ReturnFromPractice };
+// VoteRematch (appended): a present human's 再来一局 vote on the results page (Ready = vote, false withdraws it).
+enum class ELDSessionCommand : uint8 { SetReady, SetAICount, StartMatch, EndMatch, ReturnToLobby, SetPracticeMode, ReturnFromPractice, VoteRematch };
 
 UENUM()
 enum class ELDSessionOutcome : uint8 { Pending, Committed, Rejected };
@@ -190,7 +191,7 @@ struct FLDSessionRequest
     UPROPERTY() uint64 ExpectedRosterRevision = 0;
     UPROPERTY() bool Ready = false;
     UPROPERTY() uint8 AICount = 0;
-    // ReturnToLobby only: the locked result the Host is leaving.
+    // ReturnToLobby and VoteRematch only: the locked result the request is about.
     UPROPERTY() FGuid ExpectedResult;
     bool operator==(const FLDSessionRequest& Other) const
     {
@@ -209,6 +210,7 @@ struct FLDSessionRequest
         case ELDSessionCommand::StartMatch:
         case ELDSessionCommand::EndMatch: return !Ready && AICount == 0 && !ExpectedResult.IsValid();
         case ELDSessionCommand::ReturnToLobby: return !Ready && AICount == 0 && ExpectedResult.IsValid();
+        case ELDSessionCommand::VoteRematch: return AICount == 0 && ExpectedResult.IsValid();
         default: return false;
         }
     }
@@ -258,6 +260,13 @@ struct FLDLobbyView
     UPROPERTY() bool DevTestSession = false;
     UPROPERTY() bool bVFXDummyInfiniteHealth = false;
     UPROPERTY() bool DevContentReload = false;
+    // Only in Results (App Spec §7): when the winner moment ends and the results page opens, and when the room goes back
+    // to the Lobby by itself, in server world seconds (AGameStateBase::GetServerWorldTimeSeconds; 0 when the match's
+    // content could not give them); the present connected humans and those of them who voted 再来一局 (sorted).
+    UPROPERTY() double WinnerMomentEndsAt = 0;
+    UPROPERTY() double RematchReturnAt = 0;
+    UPROPERTY() uint8 RematchHumans = 0;
+    UPROPERTY() TArray<FGuid> RematchVotes;
 };
 
 enum class ELDSessionWindowResult : uint8 { NewRequest, ExistingResult };

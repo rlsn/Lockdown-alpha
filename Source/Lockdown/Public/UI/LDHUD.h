@@ -291,8 +291,7 @@ private:
     // #198: the outer timeline over the capture line (LDHUD::TimelineBanner): the rest and its step, or the field segment.
     UPROPERTY() TObjectPtr<UTextBlock> TimelineText;
     UPROPERTY() TObjectPtr<UTextBlock> TimelineDetailText;
-    // Under the banner during a rest's build step: the ready button; the last answer in this rest shows beside it and as a
-    // toast.
+    // Under the banner during a rest's build step: the ready button; the last answer in this rest shows beside it.
     UPROPERTY() TObjectPtr<UBorder> RestActionsPanel;
     UPROPERTY() TObjectPtr<ULDCommandButton> RestReadyButton;
     // Spec §3.13 undo: one button under the rest actions while the build page is open and a purchase or sale can be reverted.
@@ -312,10 +311,9 @@ private:
     void HandleRestReady(ELDRestReadyResult Result);
     void SubmitRestReady();
     void ShowRestAnswer(const FString& Text);
-    // P6 spec §10.4: the death screen's spawn choice under the rest actions, one button per candidate (the chosen one lit)
-    // and the seconds left; an owner intent the server decides (ALDPlayerController::SubmitSpawnChoice).
-    UPROPERTY() TObjectPtr<UBorder> SpawnChoicePanel;
-    UPROPERTY() TObjectPtr<UTextBlock> SpawnChoiceCountdown;
+    // APP_SPEC §6: the field death's spawn choice inside the death panel, one row per candidate (the chosen one lit); an owner
+    // intent the server decides (ALDPlayerController::SubmitSpawnChoice). The panel's ring counts the wait.
+    UPROPERTY() TObjectPtr<UWidget> SpawnChoicePanel;
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> SpawnChoiceButtons;
     bool bSpawnChoiceInFlight=false;
     int32 HoveredSpawn=INDEX_NONE;
@@ -371,18 +369,22 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> ResultSyncText;
     UPROPERTY() TObjectPtr<ULDCommandButton> ReturnButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> LeaveRoomButton;
+    // APP_SPEC §6/§7 阵亡画面: one column at the left of centre, no darkening mask: the title, the cause, the ring countdown
+    // with its caption (a final-field death comes back at the own entrance), the damage recap, the field spawn choice and
+    // 「构筑 [B]」 with the waiting card packs. With the build page open it is a compact plate under the top-centre block.
     UPROPERTY() TObjectPtr<UBorder> DeathBanner;
     UPROPERTY() TObjectPtr<UTextBlock> DeathTitle;
     UPROPERTY() TObjectPtr<UTextBlock> DeathCauseText;
+    // The killer's seat plate before the cause (a contender's kill only).
+    UPROPERTY() TObjectPtr<UWidget> DeathKillerPlate;
+    int32 DeathKillerSeat=INDEX_NONE;
     UPROPERTY() TObjectPtr<UTextBlock> DeathCountdown;
-    UPROPERTY() TObjectPtr<UTextBlock> DeathNote;
-    // The recap of the death shown: a heading, optional collapse button, one line per attacker, and a [B] workshop capsule (#331).
+    // The ring beside the countdown: the share of the wait still to run (<0: unknown, no sweep).
+    float DeathRingFraction=-1.f;
+    // The recap of the death shown: a heading and one icon chain per attacker.
     UPROPERTY() TObjectPtr<UTextBlock> DeathRecapHeading;
-    UPROPERTY() TObjectPtr<ULDCommandButton> DeathRecapToggle;
     UPROPERTY() TObjectPtr<UWidget> DeathRecapContainer;
     UPROPERTY() TObjectPtr<ULDCommandButton> DeathWorkshopButton;
-    // The death recap starts folded: the wait shows one countdown first; the recap opens on demand.
-    bool bDeathRecapCollapsed=true;
     // One icon chain per recap row (LDRecapChain), rebuilt only when its row changes.
     UPROPERTY() TArray<TObjectPtr<UHorizontalBox>> DeathRecapRows;
     TArray<LDHUD::FRecapChain> DeathRecapShown;
@@ -448,8 +450,8 @@ private:
     // The match's drawn days (public), shown under the opening countdown into the first field: the badge glyph of the
     // in-match marker, the name and the one-line effect. Empty outside that countdown or on a match without one.
     struct FStageDaily{FString Glyph,Name,Line;};
-    // Where the day plates were last painted (HUD local; invalid when none): the toast, the countdown and the ring's hover
-    // card keep clear of them.
+    // Where the day plates were last painted (HUD local; invalid when none): the countdown and the ring's hover card keep
+    // clear of them.
     mutable FBox2D DayPlates=FBox2D(ForceInit);
 public:
     // The day plates' absolute box while they show (invalid otherwise): the world labels under them step aside.
@@ -513,8 +515,6 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> HealthRegenText;
     UPROPERTY() TObjectPtr<UProgressBar> LevelBar;
     FString LevelTip;
-    // The toast's own canvas slot, kept right above the band.
-    UPROPERTY() TObjectPtr<UCanvasPanelSlot> ToastSlot;
     // The seat block's box: the storage's body column follows it.
     UPROPERTY() TObjectPtr<USizeBox> BodySlot;
     UPROPERTY() TArray<FLDHUDActionSlot> ActionSlots;
@@ -530,47 +530,54 @@ private:
     // The bottom-right key plate (测试 in a DEV test room); the stat rows and the batches' count are the build page's field chip.
     UPROPERTY() TObjectPtr<UBorder> PromptFrame;
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> PromptSlot;
-    // #328 §4.2: 3-channel non-clobbering notifications (Channel A: 0.9s slot/cursor reject micro-tip; Channel B: right-side
-    // max-3 3.5s loot/growth queue; Channel C: top-center broadcast / ToastPanel).
-    UPROPERTY() TObjectPtr<UBorder> SlotRejectPanel;
-    UPROPERTY() TObjectPtr<UTextBlock> SlotRejectText;
-    UPROPERTY() TObjectPtr<UCanvasPanelSlot> SlotRejectSlot;
-    double SlotRejectAt=-10.;
-    int32 SlotRejectIndex=INDEX_NONE;
-    FVector2D SlotRejectCursor=FVector2D::ZeroVector;
-    struct FLootNoticeEntry
+    // APP_SPEC §7 通知三层 ②: the personal lane right above the action bar's stack. One column, the newest at the bottom; when
+    // it is full the oldest leaves first, and a line already shown counts up (×N) on its own row instead of a new one. Each
+    // row is a lead block (the tone's ink, or a first-match hint's key cap) and one line on an ink slab (local real time).
+    // Layer ① is PaintMoments (stage title card, own K.O., the winner moment), layer ③ the event feed.
+    enum class ENoticeTone : uint8 { Info, Gain, Milestone, Reject, Guide };
+    struct FPersonalNotice
     {
         FString Text;
-        uint8 Kind=0; // 0: skill (#F59E0B), 1: build card (#3B82F6), 2: element stone (#10B981), 3: chain/other
+        FString Lead;
+        ENoticeTone Tone=ENoticeTone::Info;
+        int32 Count=1;
+        // When it entered the lane (its rise) and when it was last told (its time runs from there).
+        double BornAt=0.;
         double At=0.;
     };
-    TArray<FLootNoticeEntry> LootNotices;
-    UPROPERTY() TObjectPtr<UVerticalBox> LootQueueBox;
-    UPROPERTY() TObjectPtr<UCanvasPanelSlot> LootQueueSlot;
-    UPROPERTY() TArray<TObjectPtr<UBorder>> LootQueueCards;
-    UPROPERTY() TArray<TObjectPtr<UBorder>> LootQueueDots;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> LootQueueTexts;
-    uint32 LootSeenMatch=0;
-    TSet<uint16> LootKnownCardSerials;
-    void PushSlotRejectTip(const FString& Text,int32 ActionSlotIndex=INDEX_NONE);
-    void PushLootNotice(const FString& Text,uint8 Kind);
+    static constexpr int32 PersonalLaneRows=4;
+    TArray<FPersonalNotice> PersonalNotices;
+    UPROPERTY() TObjectPtr<UVerticalBox> PersonalLaneBox;
+    UPROPERTY() TObjectPtr<UCanvasPanelSlot> PersonalLaneSlot;
+    UPROPERTY() TArray<TObjectPtr<UWidget>> PersonalLaneLines;
+    UPROPERTY() TArray<TObjectPtr<UBorder>> PersonalLaneLeads;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> PersonalLaneLeadTexts;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> PersonalLaneTexts;
+    // The action bar's stack (stat bar, life line, band): the lane stands on it.
+    UPROPERTY() TObjectPtr<UWidget> BandStackBox;
+    void PushNotice(const FString& Text,ENoticeTone Tone=ENoticeTone::Info,const FString& Lead=FString());
+    void PresentPersonalLane(double UiNow,bool bShown);
+    // 首局引导 (LDFirstMatchGuide): each hint once per match while the guide is active; the Results phase seen once per match.
+    uint32 GuideMatch=0;
+    bool bGuideRestTold=false;
+    bool bGuidePointsTold=false;
+    bool bGuideDeathTold=false;
+    uint32 GuideFinishedMatch=0;
+    // Layer ①: own K.O.s waiting for the centre (a stage title card or an earlier K.O. holds it), by victim seat.
+    TArray<int32> PendingKillSeats;
+    // The winner moment (APP_SPEC §7 胜者时刻, ALDPlayerController::ActiveWinnerMoment) owns the screen: layers ①②③ and the
+    // death panel stand aside while it runs.
+    bool WinnerMomentActive() const;
 
     // ALDPlayerController::GetArmedCancelSerial already shown as a slot flash.
     uint32 SeenArmedCancel=0;
     uint32 SeenNoTarget=0;
     // Set when a field death begins; spent when the build page opens by itself for a waiting card batch.
     bool bDeathAutoOpenArmed=false;
-    UPROPERTY() TObjectPtr<UBorder> ToastPanel;
-    UPROPERTY() TObjectPtr<UTextBlock> Toast;
     UPROPERTY() TArray<TObjectPtr<UBorder>> HitPanels;
-    double FeedbackAt=0;
-    double FeedbackDuration=5;
-    int32 FeedbackRepeatCount=0;
-    // The toast shows controller intent feedback and local panel notices; SeenIntent tracks only the former.
-    FString LastFeedback,LastFeedbackBase;
+    // The controller's intent feedback already handed to the personal lane.
     FString SeenIntent;
     uint32 SeenFeedback=0;
-    void ShowToast(const FString& Text);
     uint32 SeenCombatReceipt=0;
     uint64 ToldProtectionLifeRevision=0;
     // Stat milestones: the tiers the unlock line last spoke of (per match).
@@ -583,7 +590,7 @@ private:
     // while (the root may still be leaving the lobby) unless the player's own panel or captured input ends the chance.
     LDHUD::FGrowthAutoOpen GrowthAutoOpen;
     double AutoOpenSince=-1;
-    // #198 G: each new field reward of the own view is toasted once (LDHUD::FieldRewardNotice).
+    // #198 G: each new field reward of the own view is told once (LDHUD::FieldRewardNotice) in the personal lane.
     LDHUD::FFieldRewardWatch FieldRewardWatch;
     // Own-body hits (the same health and shield losses the world feedback floats), which fold the growth panel.
     LDWorldFeedback::FTracker OwnHitWatch;
@@ -604,6 +611,13 @@ private:
     double ResultShownAt=-1.;
     UPROPERTY() TObjectPtr<UWidget> ResultActionsBox;
     void AnimateResult();
+    // The results page's 再来一局 (App Spec §7): the vote button and its line (votes of the present humans, the automatic
+    // return countdown); whether the result still moves with time (the winner moment, the countdown).
+    UPROPERTY() TObjectPtr<ULDCommandButton> RematchButton;
+    UPROPERTY() TObjectPtr<UTextBlock> RematchLine;
+    bool bResultTicking=false;
+    // The local winner moment was showing at the last refresh: the page fades in from its end.
+    bool bMomentShown=false;
     float AppliedScale=0;
     // The last known owner level and stats for the growth panel's card numbers (#147).
     LDHUD::FCardStats ChoiceStats;
@@ -628,7 +642,7 @@ private:
     LDHUD::FReadModelGate ReadModelGate;
     // Set by a build in which something on screen moves with time, so the next sample rebuilds as well.
     bool bReadModelLive=false;
-    // Bumped by the HUD's own answers and notices (server results routed here, toasts, local toggles).
+    // Bumped by the HUD's own answers and notices (server results routed here, personal notices, local toggles).
     uint64 ReadModelLocal=0;
     void MarkReadModelDirty(){++ReadModelLocal;}
     // The projections the read model consumes, as last seen; any difference advances ReadModelViews. Those without a

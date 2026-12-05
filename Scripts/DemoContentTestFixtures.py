@@ -65,7 +65,7 @@ def content_fixture():
         ("TURF.CooldownSec", "s", 12), ("TURF.DeliverSec", "s", 1.5), ("TURF.DropKeepSec", "s", 15), ("TURF.RespawnSec", "s", 8),
         ("TURF.DeliveryRadiusCm", "cm", 250), ("TURF.PickupRadiusCm", "cm", 150),
         ("REST.OpeningBuildSec", "s", 40), ("REST.BuildSec", "s", 20), ("REST.ReturnSec", "s", 4),
-        ("REST.EntryReadyTimeoutSec", "s", 20),
+        ("REST.EntryReadyTimeoutSec", "s", 20), ("MATCH.WinnerMomentSec", "s", 4), ("MATCH.RematchReturnSec", "s", 20),
         ("SHOWDOWN.KillHealMaxHPRatio", "ratio", 0.3), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", 0.25), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", 0.15), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", 357), ("PRESENTATION.ThreatDisplaceCm", "cm", 150), ("SHOWDOWN.KillMomentum", "momentum", 40),
         ("LIFE.RespawnBaseSec", "s", 5), ("LIFE.RespawnPerLevelSec", "s", 0.75), ("LIFE.SpawnChoiceSec", "s", 5),
         ("OBJECTIVE.StartSec", "s", 50), ("OBJECTIVE.AnnounceLeadSec", "s", 8), ("OBJECTIVE.FlagWindowSec", "s", 25),
