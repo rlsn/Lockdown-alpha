@@ -395,6 +395,14 @@ bool FLDTurfJudgementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Timeout: then the earlier arrival at that score"), FLDTurfRush::ResolveTimeout({{A, 2, 900, 3, 9}, {B, 2, 800, 0, 0}}) == B);
     TestTrue(TEXT("Timeout: then turfs owned"), FLDTurfRush::ResolveTimeout({{A, 2, 800, 1, 0}, {C, 2, 800, 2, 0}}) == C);
     TestFalse(TEXT("Timeout: nobody scored, no champion"), FLDTurfRush::ResolveTimeout({{A, 0, 0, 3, 900}, {B, 0, 0, 0, 0}}).IsValid());
+    // The winner moment names the criterion the closest rival reached before falling behind.
+    TestEqual(TEXT("Timeout decided by score"), FLDTurfRush::TimeoutDecidingCriterion({{A, 2, 900, 3, 9}, {B, 1, 100, 0, 0}}, A), 0);
+    TestEqual(TEXT("Timeout decided by the earlier arrival"),
+        FLDTurfRush::TimeoutDecidingCriterion({{A, 2, 900, 3, 9}, {B, 2, 800, 0, 0}, {C, 1, 10, 3, 9}}, B), 1);
+    TestEqual(TEXT("Timeout decided by turfs owned"), FLDTurfRush::TimeoutDecidingCriterion({{A, 2, 800, 1, 0}, {C, 2, 800, 2, 0}}, C), 2);
+    TestEqual(TEXT("Timeout decided by banked guard"), FLDTurfRush::TimeoutDecidingCriterion({{A, 2, 800, 1, 5}, {C, 2, 800, 1, 9}}, C), 3);
+    TestEqual(TEXT("A lone scorer is decided by score"), FLDTurfRush::TimeoutDecidingCriterion({{A, 1, 800, 0, 0}}, A), 0);
+    TestEqual(TEXT("A winner without a row has no criterion"), FLDTurfRush::TimeoutDecidingCriterion({{A, 1, 800, 0, 0}}, B), -1);
     return true;
 }
 #endif

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Framework/LDPacingTypes.h"
 #include "Development/LDGrowthProtocol.h"
+#include "Development/LDResearchWorkbench.h"
 #include "LDDevTestProtocol.generated.h"
 
 // An owning connection sends test commands to the authority. In the VFX test field every build admits only
@@ -47,7 +48,7 @@ enum class ELDDevTestOp : uint8
     // Definition = a breakout preset id (LDBreakoutPresets): the caller back to the match start, then that sample's max-level
     // build (crafted deliveries, attribute points, installed cards) and its DEV cooldown haste; a living body full.
     ApplyBreakoutPreset = 19,
-    // Spec §12 DEV ground states: Amount = an ELDGroundStateKind (1..6): one ownerless state of that kind at the caller's
+    // Spec §12 DEV ground states: Amount = an ELDGroundStateKind (1..5): one ownerless state of that kind at the caller's
     // living foot (it acts on every body, the caller included, so its standing effects and conversions can be tried).
     SpawnGroundState = 20,
     // P6 spec §11.1, match-wide, Listen Host connection only: Amount = first + 16 * second daily modifier id (1..12 each,
@@ -96,6 +97,11 @@ enum class ELDDevTestOp : uint8
     ApplyElement = 40,
     // Match-wide, Listen Host connection only, nothing named: every ground state of the match ends now.
     ClearGroundStates = 41,
+    ApplyResearchBuild = 42,
+    ReadResearch = 43,
+    SetResearchAIPaused = 44,
+    SetResearchSpeed = 45,
+    BringResearchAI = 46,
 };
 
 USTRUCT()
@@ -114,6 +120,9 @@ struct LOCKDOWN_API FLDDevTestCommand
     UPROPERTY() uint8 Stat = 0;
     // TeleportToCamera only: requested camera position; authority resolves native support and capsule clearance.
     UPROPERTY() FVector CameraPosition = FVector::ZeroVector;
+    // Research operations only: an empty ID targets the owner; an AI's stable public contender ID requires the host.
+    UPROPERTY() FGuid ResearchTarget;
+    UPROPERTY() FLDResearchBuild ResearchBuild;
 
     bool SameTerms(const FLDDevTestCommand& Other) const;
 };
@@ -145,6 +154,7 @@ struct LOCKDOWN_API FLDDevTestReceipt
     UPROPERTY() uint8 Stat = 0;
     // Human-readable committed result or refusal, for the DEV console and log only.
     UPROPERTY() FString Detail;
+    UPROPERTY() FLDResearchSample Research;
 };
 
 // The single owner answer: the admission (AcceptedPending / AdmissionRejected), a replayed final receipt, or the final
@@ -173,6 +183,7 @@ namespace LDDevTest
     LOCKDOWN_API bool IsPracticeOp(ELDDevTestOp Op);
     // RefreshCamps, OpenCapture and SkipPreparation change the match; only the Listen Host may send them.
     LOCKDOWN_API bool IsMatchWide(ELDDevTestOp Op);
+    LOCKDOWN_API bool IsResearchAI(const FLDLobbyView& Lobby, const FGuid& Target);
     // SetDailyPreset's Amount: 0 (the ordinary draw, Out empty) or two different daily modifier ids; false when malformed.
     LOCKDOWN_API bool DecodeDailyPreset(int64 Amount, TArray<ELDDailyModifier>* Out);
     LOCKDOWN_API const TCHAR* OpName(ELDDevTestOp Op);

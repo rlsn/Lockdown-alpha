@@ -7,6 +7,8 @@
 #include "Framework/LDGameState.h"
 #include "Framework/LDPlayerController.h"
 #include "Development/LDDemoContentCatalog.h"
+#include "Development/LDDemoContentDefinitions.h"
+#include "Development/LDBuildBlueprintStore.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "UI/LDControlSettings.h"
 #include "UI/LDControlsPanel.h"
@@ -41,6 +43,7 @@
 #include "Components/ScaleBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
+#include "Components/SizeBoxSlot.h"
 #include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -94,23 +97,49 @@ namespace
         return Public&&Public->PublicMatch.Generation?&Public->PublicMatch:nullptr;
     }
 
-    FString MatchPhaseText(const FLDPublicMatchView* Match)
+    FBox2D BoxOf(const LDUIPaint::FContext& Paint){return FBox2D(FVector2D::ZeroVector,FVector2D(Paint.Geometry.GetLocalSize()));}
+
+    // A failure notice for the player is one plain sentence: every （…） that holds only ASCII (an engine enum, a config key,
+    // a refusal code) moves out of the sentence into the detail behind 详情.
+    void SplitNotice(const FString& In,FString& Plain,FString& Detail)
     {
-        if(!Match){return TEXT("正在同步房间状态…");}
-        switch(Match->Phase)
+        Plain.Reset();Detail.Reset();
+        int32 From=0;
+        while(From<In.Len())
         {
-        case ELDMatchPhase::Lobby: return TEXT("房间等待开始");
-        case ELDMatchPhase::Starting: return TEXT("准备开局…");
-        case ELDMatchPhase::Rest: return LDTerms::RestPhase;
-        case ELDMatchPhase::Development: return LDTerms::Development;
-        case ELDMatchPhase::CaptureOpen: return LDTerms::CaptureOpened;
-        case ELDMatchPhase::Results: return TEXT("对局结束");
-        case ELDMatchPhase::Resetting: return TEXT("正在返回房间…");
-        case ELDMatchPhase::Closing: return TEXT("房间正在关闭…");
-        case ELDMatchPhase::Faulted: return TEXT("房间因权威错误已停止，请离开房间并返回主菜单");
+            const int32 Open=In.Find(TEXT("（"),ESearchCase::CaseSensitive,ESearchDir::FromStart,From);
+            const int32 Close=Open==INDEX_NONE?INDEX_NONE:In.Find(TEXT("）"),ESearchCase::CaseSensitive,ESearchDir::FromStart,Open+1);
+            if(Close==INDEX_NONE){Plain+=In.Mid(From);break;}
+            const FString Inner=In.Mid(Open+1,Close-Open-1);
+            bool bCode=!Inner.IsEmpty();
+            for(const TCHAR Character:Inner){if(Character>127){bCode=false;break;}}
+            if(bCode)
+            {
+                Plain+=In.Mid(From,Open-From);
+                if(!Detail.IsEmpty()){Detail+=TEXT(" · ");}
+                Detail+=Inner;
+            }
+            else{Plain+=In.Mid(From,Close+1-From);}
+            From=Close+1;
         }
-        return TEXT("未知阶段，请离开房间并返回主菜单");
     }
+
+    // A small count as the word a line of copy uses (三段野外); larger counts stay figures.
+    FString CountWord(int32 Count)
+    {
+        static const TCHAR* const Spoken[]={TEXT("零"),TEXT("一"),TEXT("两"),TEXT("三"),TEXT("四"),TEXT("五"),TEXT("六"),TEXT("七"),TEXT("八"),TEXT("九")};
+        return Count>=0&&Count<10?FString(Spoken[Count]):FString::FromInt(Count);
+    }
+
+    // Minutes of a content duration: whole minutes as an integer, otherwise one decimal.
+    FString MinutesText(int64 Ms)
+    {
+        return Ms%60000==0?FString::Printf(TEXT("%lld"),Ms/60000):FString::Printf(TEXT("%.1f"),double(Ms)/60000.);
+    }
+
+    // 进场片花 timings (interface motion only): the least time it stays once shown, its fade out, and how long one 怎么玩
+    // line stays before the next.
+    constexpr double BumperMinHoldSec=1.2,BumperFadeSec=.3,BumperHowToSec=5.;
 
     // Empty lines collapse, so a cleared message never keeps its space or reads as stale text.
     void SetLine(UTextBlock* Text,const FString& Value)
@@ -162,8 +191,9 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
     // The title screen is this root over its picture; the frontend map itself renders nothing.
     FrontendBackground=AddBackground(Canvas,LDUIBackgrounds::TitleAsset);
     if(FrontendBackground){FrontendBackground->SetRenderTransformPivot(FVector2D(.5f,.5f));}
-    // On air: the picture darkened to ink, heavier on the left where the title and the menu stand, then a slow neutral haze
-    // along the ground (interface motion only, see TickFrontend).
+    // On air (approved candidate A, the poster column): the picture stays bright on the right where its people stand; a
+    // dark band holds the left third for the title and the menu, and the ground darkens toward the bottom edge. A slow
+    // neutral haze drifts along the ground (interface motion only, see TickFrontend).
     const auto Cover=[&Canvas](UWidget* Layer,const FMargin& Offsets)
     {
         UCanvasPanelSlot* LayerSlot=Canvas.AddChildToCanvas(Layer);LayerSlot->SetAnchors(FAnchors(0,0,1,1));LayerSlot->SetOffsets(Offsets);
@@ -171,17 +201,19 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
     };
     Cover(PaintLayer(WidgetTree,[](const LDUIPaint::FContext& Paint)
     {
-        const FBox2D Whole(FVector2D::ZeroVector,FVector2D(Paint.Geometry.GetLocalSize()));
-        Paint.Shape(Paint.Layer,LDUIPaint::EShape::Rounded,Whole,0.f,LDUIPaint::FFill::Solid(LDBroadcast::Ink.CopyWithNewOpacity(.42f)));
-        Paint.Shape(Paint.Layer+1,LDUIPaint::EShape::Rounded,Whole,0.f,
-            LDUIPaint::FFill::Linear(90.f,{{0.f,LDBroadcast::Ink.CopyWithNewOpacity(.82f)},{.45f,LDBroadcast::Ink.CopyWithNewOpacity(.42f)},{1.f,LDBroadcast::Ink.CopyWithNewOpacity(.12f)}}));
+        const FBox2D Whole=BoxOf(Paint);
+        Paint.Shape(Paint.Layer,LDUIPaint::EShape::Rounded,Whole,0.f,LDUIPaint::FFill::Linear(90.f,{{0.f,LDBroadcast::Ink.CopyWithNewOpacity(.96f)},
+            {.30f,LDBroadcast::Ink.CopyWithNewOpacity(.9f)},{.52f,LDBroadcast::Ink.CopyWithNewOpacity(.35f)},{.70f,LDBroadcast::Ink.CopyWithNewOpacity(0.f)},
+            {1.f,LDBroadcast::Ink.CopyWithNewOpacity(0.f)}}));
+        Paint.Shape(Paint.Layer+1,LDUIPaint::EShape::Rounded,Whole,0.f,LDUIPaint::FFill::Linear(180.f,{{0.f,LDBroadcast::Ink.CopyWithNewOpacity(0.f)},
+            {.7f,LDBroadcast::Ink.CopyWithNewOpacity(0.f)},{1.f,LDBroadcast::Ink.CopyWithNewOpacity(.85f)}}));
     }),FMargin(0));
     FrontendFog=PaintLayer(WidgetTree,[this](const LDUIPaint::FContext& Paint)
     {
         const FVector2D Size(Paint.Geometry.GetLocalSize());
         const float Breath=.75f+.25f*LDTween::PingPong(FPlatformTime::Seconds()-FrontendShownAt,9.);
         Paint.Shape(Paint.Layer,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(0,Size.Y*.6),Size),0.f,
-            LDUIPaint::FFill::Linear(180.f,{{0.f,LDBroadcast::Ink.CopyWithNewOpacity(0.f)},{1.f,LDBroadcast::Ink.CopyWithNewOpacity(.55f)}}),Breath);
+            LDUIPaint::FFill::Linear(180.f,{{0.f,LDBroadcast::Ink.CopyWithNewOpacity(0.f)},{1.f,LDBroadcast::Ink.CopyWithNewOpacity(.35f)}}),Breath);
     });
     Cover(FrontendFog,FMargin(-60,0,-60,0));
     UVerticalBox* Content=nullptr;
@@ -189,49 +221,91 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
     FrontendPanel=Cast<UBorder>(FrontendPage->GetContent());
     FrontendShownAt=FPlatformTime::Seconds();
     auto Add=[](UVerticalBox* Box,UWidget* Child,float Gap){Box->AddChildToVerticalBox(Child)->SetPadding(FMargin(0,Gap));};
-    const auto Whole=[](const LDUIPaint::FContext& Paint){return FBox2D(FVector2D::ZeroVector,FVector2D(Paint.Geometry.GetLocalSize()));};
-    // The left column (title and menu), anchored to the left edge at the 1080p reference; it takes pointer input only on
-    // its buttons.
+    const auto Whole=[](const LDUIPaint::FContext& Paint){return BoxOf(Paint);};
+    // The left column (LIVE, the title in two lines, the menu) at the 1080p reference; it takes pointer input only on its rows.
     auto* Column=WidgetTree->ConstructWidget<UVerticalBox>();Column->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     {
-        UCanvasPanelSlot* ColumnSlot=Canvas.AddChildToCanvas(Column);ColumnSlot->SetAnchors(FAnchors(0,.5f));ColumnSlot->SetAlignment(FVector2D(0,.5f));
-        ColumnSlot->SetPosition(FVector2D(96.f,-30.f));ColumnSlot->SetAutoSize(true);
+        UCanvasPanelSlot* ColumnSlot=Canvas.AddChildToCanvas(Column);ColumnSlot->SetAnchors(FAnchors(0,0));ColumnSlot->SetAlignment(FVector2D(0,0));
+        ColumnSlot->SetPosition(FVector2D(120.f,72.f));ColumnSlot->SetAutoSize(true);
     }
     {
-        // LIVE · the title's lead, then the winner title in white heavy with its first character on an orange block.
-        auto* Head=WidgetTree->ConstructWidget<UHorizontalBox>();
-        UTextBlock* Live=LDWidgets::Text(WidgetTree,TEXT("LIVE"),Scaled(22),NAME_None,LDUIFonts::ERole::Figure);Live->SetColorAndOpacity(LDBroadcast::White);
-        Head->AddChildToHorizontalBox(Painted(WidgetTree,Live,FMargin(18,4,16,4),[Whole](const LDUIPaint::FContext& Paint)
-        {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,Whole(Paint),LDBroadcast::LiveRed);}))->SetVerticalAlignment(VAlign_Center);
-        FString Lead=LDTerms::Title;Lead.RemoveFromEnd(LDTerms::Winner);
-        UTextBlock* LeadText=LDWidgets::Text(WidgetTree,Lead,Scaled(26),NAME_None,LDUIFonts::ERole::Strong);LeadText->SetColorAndOpacity(LDBroadcast::White);LeadText->SetAutoWrapText(false);
-        Head->AddChildToHorizontalBox(LeadText)->SetPadding(FMargin(20,0,0,0));
-        if(auto* LeadSlot=Cast<UHorizontalBoxSlot>(LeadText->Slot)){LeadSlot->SetVerticalAlignment(VAlign_Center);}
-        Column->AddChildToVerticalBox(Head);
-        auto* Title=WidgetTree->ConstructWidget<UHorizontalBox>();
-        const FString Winner=LDTerms::Winner;
-        const auto Heavy=[this](const FString& Value,const FLinearColor& Ink)
+        UTextBlock* Live=DesignText(TEXT("LIVE"),34.f,LDBroadcast::White,LDUIFonts::ERole::Figure);
+        Column->AddChildToVerticalBox(Painted(WidgetTree,Live,FMargin(18,6,18,4),[](const LDUIPaint::FContext& Paint)
+        {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,BoxOf(Paint),LDBroadcast::LiveRed);}))->SetHorizontalAlignment(HAlign_Left);
+        const auto Logo=[this](const FString& Value,float Size,const FLinearColor& Ink)
         {
-            // The title is the logo: it keeps its size under the text-size preference.
-            UTextBlock* Text=LDWidgets::Text(WidgetTree,Value,132,MakeUniqueObjectName(WidgetTree,UTextBlock::StaticClass(),TEXT("TitleLogo")),LDUIFonts::ERole::Title);
-            FSlateFontInfo Font=Text->GetFont();Font.SkewAmount=0.f;Text->SetFont(Font);Text->SetColorAndOpacity(Ink);Text->SetAutoWrapText(false);
-            return Text;
+            // The title is the logo: it keeps its size under the text-size preference (ApplyTextScale skips TitleLogo*).
+            UTextBlock* Line=LDWidgets::Text(WidgetTree,Value,FMath::RoundToInt(LDBroadcastPaint::PointsOf(Size)),
+                MakeUniqueObjectName(WidgetTree,UTextBlock::StaticClass(),TEXT("TitleLogo")),LDUIFonts::ERole::Title);
+            FSlateFontInfo Font=Line->GetFont();Font.SkewAmount=0.f;Line->SetFont(Font);Line->SetColorAndOpacity(Ink);Line->SetAutoWrapText(false);
+            return Line;
         };
-        Title->AddChildToHorizontalBox(Painted(WidgetTree,Heavy(Winner.Left(1),LDBroadcast::Ink),FMargin(14,0,22,0),[Whole](const LDUIPaint::FContext& Paint)
-        {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,Whole(Paint),LDBroadcast::Orange);}));
-        Title->AddChildToHorizontalBox(Heavy(Winner.Mid(1),LDBroadcast::White))->SetPadding(FMargin(8,0,0,0));
-        Column->AddChildToVerticalBox(Title)->SetPadding(FMargin(0,10,0,0));
+        // 谁是雾港最强 on the small line, 淫人王 big in orange under it.
+        FString Lead=LDTerms::Title;Lead.RemoveFromEnd(LDTerms::Winner);
+        Column->AddChildToVerticalBox(Logo(Lead,60.f,LDBroadcast::White))->SetPadding(FMargin(0,18,0,0));
+        Column->AddChildToVerticalBox(Logo(LDTerms::Winner,150.f,LDBroadcast::Orange))->SetPadding(FMargin(0,-8,0,0));
         FrontendLogo=Column;
     }
-    // The menu column under the title: 开始 is the one white slab with its orange arrow; the rest are plain rows with an
-    // orange tick that turn into the white slab under the pointer.
+    // The menu: 开始 is the only orange slab (its grey note says what it leads to); every other row is plain until the pointer
+    // or the keyboard focus turns it into the white block. A short grey state on a row's right is read from local data only.
     MainMenu=WidgetTree->ConstructWidget<UVerticalBox>();
-    Column->AddChildToVerticalBox(MainMenu)->SetPadding(FMargin(0,40,0,0));
-    const auto Row=[this](ULDCommandButton* Button,bool bPrimary){return StyleRow(Button,bPrimary);};
-    const auto Stack=[this](UWidget* Child,float Below)
-    {UVerticalBoxSlot* SignSlot=MainMenu->AddChildToVerticalBox(Child);SignSlot->SetHorizontalAlignment(HAlign_Left);SignSlot->SetPadding(FMargin(0,0,0,Below));};
+    Column->AddChildToVerticalBox(MainMenu)->SetPadding(FMargin(0,16,0,0));
+    const auto Row=[this,Whole](ULDCommandButton* Button,const FString& State,bool bPrimary)
+    {
+        LDWidgets::SetLook(Button,LDUIPaint::EButton::Ghost);
+        UTextBlock* Caption=CastChecked<UTextBlock>(Button->GetContent());
+        Caption->SetFont(LDUIFonts::Font(bPrimary?LDUIFonts::ERole::Title:LDUIFonts::ERole::Strong,DesignPx(bPrimary?52.f:36.f)));
+        Caption->SetJustification(ETextJustify::Left);Caption->SetAutoWrapText(false);
+        Caption->SetColorAndOpacity(bPrimary?LDBroadcast::Ink:LDBroadcast::White);
+        FButtonStyle Style=Button->GetStyle();
+        Style.Normal=FSlateNoResource();Style.Hovered=FSlateNoResource();Style.Pressed=FSlateNoResource();Style.Disabled=FSlateNoResource();
+        Style.NormalPadding=Style.PressedPadding=FMargin(0);Button->SetStyle(Style);
+        Caption->RemoveFromParent();
+        auto* Line=WidgetTree->ConstructWidget<UHorizontalBox>();
+        UHorizontalBoxSlot* CaptionSlot=Line->AddChildToHorizontalBox(Caption);CaptionSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        CaptionSlot->SetVerticalAlignment(VAlign_Center);
+        UTextBlock* Side=DesignText(State,bPrimary?22.f:20.f,bPrimary?LDBroadcast::Ink.CopyWithNewOpacity(.7f):LDBroadcast::Grey,
+            bPrimary?LDUIFonts::ERole::Strong:LDUIFonts::ERole::Body);
+        Line->AddChildToHorizontalBox(Side)->SetVerticalAlignment(VAlign_Center);
+        TWeakObjectPtr<ULDCommandButton> Weak(Button);
+        auto* Surface=Painted(WidgetTree,Line,FMargin(bPrimary?34.f:26.f,0.f,bPrimary?34.f:26.f,0.f),[Weak,bPrimary,Whole](const LDUIPaint::FContext& Paint)
+        {
+            const bool bDown=Weak.IsValid()&&Weak->IsPressed()&&Weak->GetIsEnabled();
+            const bool bLit=Weak.IsValid()&&(Weak->IsHovered()||Weak->HasKeyboardFocus());
+            // A pressed row gives way two units down and right.
+            const FBox2D Box=Whole(Paint).ShiftBy(bDown?FVector2D(2.,2.):FVector2D::ZeroVector);
+            if(bPrimary)
+            {
+                // Hover and focus only add the heavier white rule around the slab (APP_SPEC 7 colour semantics).
+                if(bLit){LDBroadcastPaint::FillSlab(Paint,Paint.Layer,LDUIPaint::Grow(Box,3.f),LDBroadcast::White);}
+                LDBroadcastPaint::FillSlab(Paint,Paint.Layer+1,Box,LDBroadcast::Orange);
+                return;
+            }
+            if(bLit||bDown){LDBroadcastPaint::Block(Paint,Paint.Layer,Box,bDown?LDBroadcast::Grey:LDBroadcast::White);}
+        });
+        auto* RowBox=WidgetTree->ConstructWidget<USizeBox>();RowBox->SetWidthOverride(560.f);RowBox->SetHeightOverride(bPrimary?96.f:62.f);RowBox->SetContent(Surface);
+        Button->SetContent(RowBox);
+        MenuRowButtons.Add(Button);
+        MenuRowCaptions.Add(bPrimary?nullptr:Caption);
+        MenuRowStates.Add(bPrimary?nullptr:Side);
+        UVerticalBoxSlot* RowSlot=MainMenu->AddChildToVerticalBox(Button);RowSlot->SetHorizontalAlignment(HAlign_Left);
+        RowSlot->SetPadding(FMargin(0,0,0,bPrimary?12.f:0.f));
+        return Side;
+    };
     StartButton=MakeButton(TEXT("开始"),TEXT("Start"),[this](){ShowStartPage(true);});
-    Stack(Row(StartButton,true),10);
+    Row(StartButton,TEXT("开房 · 加入"),true);
+    Row(MakeButton(LDTerms::HowTo,TEXT("HowTo"),[this](){OpenHowTo();}),FString::Printf(TEXT("%d 张卡"),LDTerms::HowToCards),false);
+    CodexState=Row(MakeButton(LDTerms::ChainCodex,TEXT("ChainCodex"),[this](){OpenCodex();}),FString(),false);
+    BlueprintState=Row(MakeButton(LDTerms::BuildBlueprint,TEXT("MenuBuildBlueprint"),[this]()
+    {
+        // The read-only list of saved blueprints (*.ldbuild.json); on the main menu the panel has no match record to show.
+        CloseHowTo();
+        if(auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer())){if(Owner->BuildBlueprints){Owner->BuildBlueprints->ToggleViewer();}}
+    }),FString(),false);
+    Row(MakeButton(TEXT("设置"),TEXT("Settings"),[this](){ToggleMainPanel(ELDUIMainPanel::Settings);}),FString(),false);
+    Row(MakeButton(TEXT("退出"),TEXT("Exit"),[this](){OpenConfirm(ELDRootConfirm::Exit);}),FString(),false);
+    RefreshMenuStates();
+    // A match this computer can rejoin: one card in the top right corner, only while the instance holds a reconnect ticket.
     if(const auto* Instance=GetGameInstance<ULDGameInstance>();Instance&&Instance->CanReconnect())
     {
         ULDCommandButton* Reconnect=MakeButton(TEXT("重新连接本局"),TEXT("Reconnect"),[this]()
@@ -239,12 +313,50 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
             if(auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer()))
             {if(auto* State=GetGameInstance<ULDGameInstance>()){State->ReconnectRoom(*Owner);}}
         });
-        Stack(Row(Reconnect,false),4);
+        LDWidgets::SetLook(Reconnect,LDUIPaint::EButton::Ghost);
+        UTextBlock* Caption=CastChecked<UTextBlock>(Reconnect->GetContent());
+        Caption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Title,DesignPx(30.f)));Caption->SetJustification(ETextJustify::Left);
+        Caption->SetColorAndOpacity(LDBroadcast::White);Caption->SetAutoWrapText(false);
+        FButtonStyle Style=Reconnect->GetStyle();
+        Style.Normal=FSlateNoResource();Style.Hovered=FSlateNoResource();Style.Pressed=FSlateNoResource();Style.Disabled=FSlateNoResource();
+        Style.NormalPadding=Style.PressedPadding=FMargin(0);Reconnect->SetStyle(Style);
+        Caption->RemoveFromParent();
+        auto* Card=WidgetTree->ConstructWidget<UVerticalBox>();
+        Card->AddChildToVerticalBox(Caption);
+        Card->AddChildToVerticalBox(DesignText(TEXT("断线前那局还在打 · 你的身体还在原地"),22.f,LDBroadcast::Grey,LDUIFonts::ERole::Body))->SetPadding(FMargin(0,6,0,0));
+        TWeakObjectPtr<ULDCommandButton> Weak(Reconnect);
+        auto* Face=Painted(WidgetTree,Card,FMargin(36,22,28,22),[Weak](const LDUIPaint::FContext& Paint)
+        {
+            const FBox2D Box=BoxOf(Paint);
+            LDBroadcastPaint::Block(Paint,Paint.Layer,Box,LDBroadcast::Ink.CopyWithNewOpacity(.88f));
+            LDBroadcastPaint::Block(Paint,Paint.Layer+1,FBox2D(Box.Min,FVector2D(Box.Min.X+8.,Box.Max.Y)),LDBroadcast::Orange);
+            if(Weak.IsValid()&&(Weak->IsHovered()||Weak->HasKeyboardFocus())){LDBroadcastPaint::Frame(Paint,Paint.Layer+2,Box,LDBroadcast::White,2.f);}
+        });
+        auto* Width=WidgetTree->ConstructWidget<USizeBox>();Width->SetWidthOverride(600.f);Width->SetContent(Face);
+        Reconnect->SetContent(Width);
+        UCanvasPanelSlot* CardSlot=Canvas.AddChildToCanvas(Reconnect);CardSlot->SetAnchors(FAnchors(1,0));CardSlot->SetAlignment(FVector2D(1,0));
+        CardSlot->SetPosition(FVector2D(-64.f,64.f));CardSlot->SetAutoSize(true);
+        FrontendCorners.Add(Reconnect);
     }
-    Stack(Row(MakeButton(LDTerms::HowTo,TEXT("HowTo"),[this](){OpenHowTo();}),false),4);
-    Stack(Row(MakeButton(LDTerms::ChainCodex,TEXT("ChainCodex"),[this](){OpenCodex();}),false),4);
-    Stack(Row(MakeButton(TEXT("设置"),TEXT("Settings"),[this](){ToggleMainPanel(ELDUIMainPanel::Settings);}),false),4);
-    Stack(Row(MakeButton(TEXT("退出"),TEXT("Exit"),[this](){OpenConfirm(ELDRootConfirm::Exit);}),false),0);
+    // The nickname in the bottom left corner; 改昵称 opens the start page on its name field.
+    {
+        auto* Corner=WidgetTree->ConstructWidget<UHorizontalBox>();Corner->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        NameCornerText=DesignText(FString(),24.f,LDBroadcast::White,LDUIFonts::ERole::Strong);
+        Corner->AddChildToHorizontalBox(NameCornerText)->SetVerticalAlignment(VAlign_Center);
+        ULDCommandButton* Rename=MakeButton(TEXT("改昵称"),TEXT("EditName"),[this]()
+        {
+            ShowStartPage(true);
+            if(bStartPage&&NameBox){NameBox->SetKeyboardFocus();}
+        });
+        LDWidgets::SetLook(Rename,LDUIPaint::EButton::Ghost);
+        if(UTextBlock* RenameCaption=Cast<UTextBlock>(Rename->GetContent()))
+        {RenameCaption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Body,DesignPx(24.f)));RenameCaption->SetColorAndOpacity(LDBroadcast::Grey);}
+        UHorizontalBoxSlot* RenameSlot=Corner->AddChildToHorizontalBox(Rename);RenameSlot->SetVerticalAlignment(VAlign_Center);RenameSlot->SetPadding(FMargin(24,0,0,0));
+        UCanvasPanelSlot* CornerSlot=Canvas.AddChildToCanvas(Corner);CornerSlot->SetAnchors(FAnchors(0,1));CornerSlot->SetAlignment(FVector2D(0,1));
+        CornerSlot->SetPosition(FVector2D(120.f,-44.f));CornerSlot->SetAutoSize(true);
+        NameCorner=Corner;
+        FrontendCorners.Add(Corner);
+    }
     {
         // Spec §6.5: the codex page lists every chain key found on this computer, newest first, with its longest length.
         UVerticalBox* Codex=nullptr;
@@ -380,7 +492,7 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         UVerticalBox* Body=nullptr;
         Cards->AddChildToHorizontalBox(Card(TEXT("我开房"),Help,Body))->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         // The port is network detail: one small grey line under the button; only a broken configuration reads as a warning.
-        if(!bListenPortValid){Add(Body,Label(TEXT("本机监听端口未配置（[URL] Port 无效），无法创建房间。"),LDHUDStyle::TypeLead),2);}
+        if(!bListenPortValid){Add(Body,Label(TEXT("本机端口没配好，开不了房。"),LDHUDStyle::TypeLead),2);}
         Push(Body);
         HostButton=MakeButton(TEXT("创建房间"),TEXT("Host"),[this](){Host();});
         LDWidgets::SetLook(HostButton,LDUIPaint::EButton::Primary);
@@ -422,20 +534,41 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
 
     Feedback=Label(FString(),LDHUDStyle::TypeLabel);
     Add(Content,Feedback,6);
-    // A local settings problem reads under the menu column, one line wide as the column.
-    SettingsStatus=Label(FString(),16,LDBroadcast::Orange);SettingsStatus->SetWrapTextAt(420.f);
-    MainMenu->AddChildToVerticalBox(SettingsStatus)->SetPadding(FMargin(0,16,0,0));
+    // The codes behind a failure (engine enums, refusal codes, config keys): one small 详情 switch, then the codes in grey.
+    {
+        auto* DetailRow=WidgetTree->ConstructWidget<UHorizontalBox>();
+        NoticeDetailButton=MakeButton(TEXT("详情"),TEXT("NoticeDetail"),[this](){bNoticeDetailOpen=!bNoticeDetailOpen;},14);
+        LDWidgets::SetLook(NoticeDetailButton,LDUIPaint::EButton::Ghost);
+        FButtonStyle Style=NoticeDetailButton->GetStyle();Style.NormalPadding=Style.PressedPadding=FMargin(0,4);NoticeDetailButton->SetStyle(Style);
+        if(UTextBlock* DetailCaption=Cast<UTextBlock>(NoticeDetailButton->GetContent())){DetailCaption->SetColorAndOpacity(LDBroadcast::Grey);}
+        DetailRow->AddChildToHorizontalBox(NoticeDetailButton)->SetVerticalAlignment(VAlign_Center);
+        NoticeDetail=Label(FString(),14,LDBroadcast::Grey);
+        UHorizontalBoxSlot* DetailSlot=DetailRow->AddChildToHorizontalBox(NoticeDetail);DetailSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        DetailSlot->SetVerticalAlignment(VAlign_Center);DetailSlot->SetPadding(FMargin(14,0,0,0));
+        NoticeDetailButton->SetVisibility(ESlateVisibility::Collapsed);NoticeDetail->SetVisibility(ESlateVisibility::Collapsed);
+        Add(Content,DetailRow,2);
+    }
+    // A local settings problem reads at the bottom centre, between the nickname and the version, clear of the menu column.
+    SettingsStatus=Label(FString(),16,LDBroadcast::Orange);SettingsStatus->SetWrapTextAt(640.f);
+    SettingsStatus->SetJustification(ETextJustify::Center);
+    {
+        auto* StatusBox=WidgetTree->ConstructWidget<USizeBox>();StatusBox->SetWidthOverride(640.f);StatusBox->SetContent(SettingsStatus);
+        StatusBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        UCanvasPanelSlot* StatusSlot=Canvas.AddChildToCanvas(StatusBox);StatusSlot->SetAnchors(FAnchors(.5f,1.f));StatusSlot->SetAlignment(FVector2D(.5f,1.f));
+        StatusSlot->SetPosition(FVector2D(0.f,-44.f));StatusSlot->SetAutoSize(true);
+        FrontendCorners.Add(StatusBox);
+    }
     StartBackButton=MakeButton(TEXT("返回"),TEXT("StartBack"),[this](){ShowStartPage(false);});
     Add(Content,StartBackButton,6);
     FString Version,VersionError;
     UTextBlock* VersionLine=LDWidgets::Text(WidgetTree,LDDemoEntry::ReadProductVersion(Version,VersionError)?LDDemoEntry::TitleVersion(Version):TEXT("版本读取失败：")+VersionError,
-        Scaled(14),NAME_None,LDUIFonts::ERole::Figure);
+        DesignPx(24.f),NAME_None,LDUIFonts::ERole::Figure);
     VersionLine->SetColorAndOpacity(LDBroadcast::Grey);VersionLine->SetAutoWrapText(false);
     // The version sits alone in the bottom right corner of the front page.
     {
         VersionLine->SetVisibility(ESlateVisibility::HitTestInvisible);
         UCanvasPanelSlot* VersionSlot=Canvas.AddChildToCanvas(VersionLine);VersionSlot->SetAnchors(FAnchors(1,1,1,1));VersionSlot->SetAlignment(FVector2D(1,1));
-        VersionSlot->SetOffsets(FMargin(-36,-20,0,0));VersionSlot->SetAutoSize(true);
+        VersionSlot->SetOffsets(FMargin(-64,-56,0,0));VersionSlot->SetAutoSize(true);
         FrontendCorners.Add(VersionLine);
     }
     bMenuOpen=true;
@@ -475,191 +608,197 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
         WorldFeedback->SetVisibility(ESlateVisibility::Collapsed);
     }
     else{UE_LOG(LogLDUI,Error,TEXT("LD_WORLD_FEEDBACK_CREATION_FAILED Floating numbers, rewards and level-up and kill confirmations are unavailable in this world."));}
-    Status=Label(FString(),LDHUDStyle::TypeLead);
-    HeaderPanel=LDWidgets::Panel(WidgetTree,Status,FMargin(20,12));
-    UCanvasPanelSlot* HeaderSlot=Canvas.AddChildToCanvas(HeaderPanel);
-    HeaderSlot->SetAnchors(FAnchors(0,0,1,0));
-    HeaderSlot->SetOffsets(FMargin(18,18,18,84));
-    HeaderPanel->SetVisibility(ESlateVisibility::Collapsed);
-
-    // The Lobby (approved candidate C, "character ready room"): a top strip says what is played and how it is won; eight
-    // equal seat cards across the screen carry who is here (the seat's hooper, number, name), who hosts, who is AI and who
-    // is ready (the card's foot); under the cards the ready count, the one reason line and the one main action; the host's
-    // address and AI count on the left, the side commands on the right.
+    // The lobby (approved candidate C, the group photo): the room's players stand together over the dimmed key art, the own
+    // body in the middle and the largest, the others fanning out smaller toward the edges; each wears a leaning name plate.
+    // A top bar carries the title and the room's links, one bottom bar the rules, the Host's settings, the ready count and
+    // the one main action in the bottom-right corner.
     LobbyBackground=AddBackground(Canvas,LDUIBackgrounds::LobbyAsset);
     if(LobbyBackground)
     {
-        // The key art is only a dark, nearly grey texture behind the board (imported desaturated, tinted down here), so the
-        // seat cards are the page's only colour.
         LobbyBackground->SetVisibility(ESlateVisibility::Collapsed);
-        if(UScaleBox* Fill=Cast<UScaleBox>(LobbyBackground)){if(UImage* Picture=Cast<UImage>(Fill->GetContent())){Picture->SetColorAndOpacity(FLinearColor(.07f,.07f,.075f));}}
+        if(UScaleBox* Fill=Cast<UScaleBox>(LobbyBackground)){if(UImage* Picture=Cast<UImage>(Fill->GetContent())){Picture->SetColorAndOpacity(FLinearColor(.36f,.35f,.36f));}}
     }
-    const auto WholeBox=[](const LDUIPaint::FContext& Paint){return FBox2D(FVector2D::ZeroVector,FVector2D(Paint.Geometry.GetLocalSize()));};
-    const auto Px=[this](float Size){return FMath::Max(1,FMath::RoundToInt(LDBroadcastPaint::PointsOf(Size)*AppliedTextScale));};
     LobbyPage=WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),TEXT("LobbyPage"));
     {UCanvasPanelSlot* PageSlot=Canvas.AddChildToCanvas(LobbyPage);PageSlot->SetAnchors(FAnchors(0,0,1,1));PageSlot->SetOffsets(FMargin(0));}
     LobbyPage->SetVisibility(ESlateVisibility::Collapsed);
     auto* Stage=WidgetTree->ConstructWidget<UOverlay>();
     LobbyPage->SetContent(Stage);
-    auto* LobbyColumn=WidgetTree->ConstructWidget<UVerticalBox>();
-    {UOverlaySlot* ColumnSlot=Stage->AddChildToOverlay(LobbyColumn);ColumnSlot->SetHorizontalAlignment(HAlign_Fill);ColumnSlot->SetVerticalAlignment(VAlign_Fill);}
-    const auto Words=[this,&Px](const FString& Text,float Size,const FLinearColor& Ink,LDUIFonts::ERole Role=LDUIFonts::ERole::Strong)
+    const auto Fill=[Stage](UWidget* Child,const FMargin& Pad=FMargin(0),EVerticalAlignment V=VAlign_Fill)
+    {UOverlaySlot* Placed=Stage->AddChildToOverlay(Child);Placed->SetHorizontalAlignment(HAlign_Fill);Placed->SetVerticalAlignment(V);Placed->SetPadding(Pad);return Placed;};
+    // A warm light behind the line-up.
+    Fill(PaintLayer(WidgetTree,[](const LDUIPaint::FContext& Paint)
     {
-        UTextBlock* Line=LDWidgets::Text(WidgetTree,Text,Px(Size),NAME_None,Role);
-        Line->SetColorAndOpacity(Ink);Line->SetAutoWrapText(false);return Line;
-    };
+        const FVector2D Size(Paint.Geometry.GetLocalSize());
+        const FBox2D Spot(FVector2D(Size.X*.5-750.,160.),FVector2D(Size.X*.5+750.,860.));
+        Paint.Shape(Paint.Layer,LDUIPaint::EShape::Circle,Spot,0.f,LDUIPaint::FFill::Solid(LDBroadcast::Orange.CopyWithNewOpacity(.07f)));
+        Paint.Shape(Paint.Layer,LDUIPaint::EShape::Circle,LDUIPaint::Grow(Spot,-200.f),0.f,LDUIPaint::FFill::Solid(LDBroadcast::Orange.CopyWithNewOpacity(.06f)));
+    }));
+    // The line-up (RebuildRoster places every figure, its plate and the floor that fades their feet).
+    LobbyStage=WidgetTree->ConstructWidget<UCanvasPanel>();
+    Fill(LobbyStage);
     {
-        // The top strip: LIVE, the mode, the map; then the eight beats, how it is won and the day's draw.
+        // The top bar: LIVE, the title and the room line; on the right the room address (Host) and the links.
         auto* Top=WidgetTree->ConstructWidget<UHorizontalBox>();
-        UVerticalBoxSlot* TopSlot=LobbyColumn->AddChildToVerticalBox(Top);TopSlot->SetPadding(FMargin(96,40,96,0));
-        UTextBlock* Live=Words(TEXT("LIVE"),24.f,LDBroadcast::White,LDUIFonts::ERole::Figure);
-        Top->AddChildToHorizontalBox(Painted(WidgetTree,Live,FMargin(16,2,16,2),[WholeBox](const LDUIPaint::FContext& Paint)
-        {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,WholeBox(Paint),LDBroadcast::LiveRed);}))->SetVerticalAlignment(VAlign_Center);
-        UTextBlock* Mode=Words(FString(LDTerms::Winner)+TEXT(" · 混战"),36.f,LDBroadcast::White,LDUIFonts::ERole::Title);
-        UHorizontalBoxSlot* ModeSlot=Top->AddChildToHorizontalBox(Mode);ModeSlot->SetPadding(FMargin(20,0,0,0));ModeSlot->SetVerticalAlignment(VAlign_Center);
-        UHorizontalBoxSlot* MapSlot=Top->AddChildToHorizontalBox(Words(FString::Printf(TEXT("雾港 · 最多 %d 人"),LDMatchLifecycle::MaxContenders),20.f,LDBroadcast::Grey,LDUIFonts::ERole::Body));
-        MapSlot->SetPadding(FMargin(16,0,0,0));MapSlot->SetVerticalAlignment(VAlign_Center);
-        Top->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        auto* Beats=WidgetTree->ConstructWidget<USizeBox>();Beats->SetWidthOverride(260.f);Beats->SetHeightOverride(8.f);
-        Beats->SetContent(PaintLayer(WidgetTree,[](const LDUIPaint::FContext& Paint)
+        UTextBlock* Live=DesignText(TEXT("LIVE"),34.f,LDBroadcast::White,LDUIFonts::ERole::Figure);
+        Top->AddChildToHorizontalBox(Painted(WidgetTree,Live,FMargin(18,6,18,4),[](const LDUIPaint::FContext& Paint)
+        {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,BoxOf(Paint),LDBroadcast::LiveRed);}))->SetVerticalAlignment(VAlign_Center);
+        UHorizontalBoxSlot* TitleSlot=Top->AddChildToHorizontalBox(DesignText(FString(LDTerms::Winner)+TEXT(" · 混战"),52.f,LDBroadcast::White,LDUIFonts::ERole::Title));
+        TitleSlot->SetVerticalAlignment(VAlign_Center);TitleSlot->SetPadding(FMargin(24,0,0,0));
+        LobbyRoomLine=DesignText(FString(),22.f,LDBroadcast::Grey,LDUIFonts::ERole::Body);
+        // The room line takes what the links leave and ends in "…" rather than pushing them off the screen.
+        LobbyRoomLine->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);LobbyRoomLine->SetClipping(EWidgetClipping::ClipToBounds);
+        UHorizontalBoxSlot* RoomSlot=Top->AddChildToHorizontalBox(LobbyRoomLine);RoomSlot->SetVerticalAlignment(VAlign_Center);RoomSlot->SetPadding(FMargin(24,6,24,0));
+        RoomSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        const auto Link=[this,Top](ULDCommandButton* Button,const FLinearColor& Ink,float Gap)
         {
-            const FVector2D Size(Paint.Geometry.GetLocalSize());const float Step=float(Size.X+4.)/8.f;
-            for(int32 Beat=0;Beat<8;++Beat){LDBroadcastPaint::Block(Paint,Paint.Layer,FBox2D(FVector2D(Beat*Step,0.),FVector2D(Beat*Step+Step-4.f,Size.Y)),LDBroadcast::White.CopyWithNewOpacity(.85f));}
-        }));
-        Top->AddChildToHorizontalBox(Beats)->SetVerticalAlignment(VAlign_Center);
-        for(const TCHAR* Rule:{TEXT("终局抢地盘"),TEXT("守地盘拿徽章"),TEXT("送到投递口得分")})
-        {
-            UTextBlock* Chip=Words(Rule,22.f,LDBroadcast::White);
-            UHorizontalBoxSlot* ChipSlot=Top->AddChildToHorizontalBox(Painted(WidgetTree,Chip,FMargin(12,6,12,4),[WholeBox](const LDUIPaint::FContext& Paint)
-            {
-                const FBox2D Box=WholeBox(Paint);
-                LDBroadcastPaint::Block(Paint,Paint.Layer,Box,LDBroadcast::Ink.CopyWithNewOpacity(.92f));
-                LDBroadcastPaint::Block(Paint,Paint.Layer+1,FBox2D(Box.Min,FVector2D(Box.Max.X,Box.Min.Y+2.)),LDBroadcast::White);
-            }));
-            ChipSlot->SetPadding(FMargin(Rule[0]==TEXT('终')?18.f:6.f,0,0,0));ChipSlot->SetVerticalAlignment(VAlign_Center);
-        }
-        UHorizontalBoxSlot* DailySlot=Top->AddChildToHorizontalBox(Words(TEXT("今日热点 2 个 · 开局揭晓"),20.f,LDBroadcast::Gold,LDUIFonts::ERole::Body));
-        DailySlot->SetPadding(FMargin(16,0,0,0));DailySlot->SetVerticalAlignment(VAlign_Center);
-    }
-    {
-        // The seat cards (RebuildRoster fills the row).
-        RosterRows=WidgetTree->ConstructWidget<UVerticalBox>();
-        UVerticalBoxSlot* RowSlot=LobbyColumn->AddChildToVerticalBox(RosterRows);RowSlot->SetPadding(FMargin(96,26,96,0));
-        RowSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-    }
-    {
-        // Under the cards: host tools (left), the ready count, reason and main action (centre), side commands (right).
-        auto* Bottom=WidgetTree->ConstructWidget<UHorizontalBox>();
-        UVerticalBoxSlot* BottomSlot=LobbyColumn->AddChildToVerticalBox(Bottom);BottomSlot->SetPadding(FMargin(96,24,96,48));
-        auto* Left=WidgetTree->ConstructWidget<UVerticalBox>();
-        auto* LeftBox=WidgetTree->ConstructWidget<USizeBox>();LeftBox->SetWidthOverride(600.f);LeftBox->SetContent(Left);
-        Bottom->AddChildToHorizontalBox(LeftBox)->SetVerticalAlignment(VAlign_Center);
-        // The address block (caption and row) is the host's; RefreshLobby collapses the whole block for a guest.
-        auto* AddressBlock=WidgetTree->ConstructWidget<UVerticalBox>();
-        Left->AddChildToVerticalBox(AddressBlock);
+            LDWidgets::SetLook(Button,LDUIPaint::EButton::Ghost);
+            FButtonStyle Style=Button->GetStyle();Style.NormalPadding=Style.PressedPadding=FMargin(4,8);Button->SetStyle(Style);
+            if(auto* Caption=Cast<UTextBlock>(Button->GetContent())){Caption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Strong,DesignPx(24.f)));Caption->SetColorAndOpacity(Ink);}
+            UHorizontalBoxSlot* LinkSlot=Top->AddChildToHorizontalBox(Button);LinkSlot->SetVerticalAlignment(VAlign_Center);LinkSlot->SetPadding(FMargin(Gap,0,0,0));
+        };
+        // The room address with its copy action (Host only; RefreshLobby collapses it for a guest).
         RoomAddressRow=WidgetTree->ConstructWidget<UHorizontalBox>();
-        AddressBlock->AddChildToVerticalBox(Words(TEXT("房间地址"),18.f,LDBroadcast::Grey,LDUIFonts::ERole::Body));
-        AddressBlock->AddChildToVerticalBox(RoomAddressRow)->SetPadding(FMargin(0,4,0,0));
-        RoomAddressLabel=Words(FString(),34.f,LDBroadcast::White,LDUIFonts::ERole::Figure);
+        RoomAddressLabel=DesignText(FString(),24.f,LDBroadcast::Grey,LDUIFonts::ERole::Figure);
         RoomAddressRow->AddChildToHorizontalBox(RoomAddressLabel)->SetVerticalAlignment(VAlign_Center);
-        CopyAddressButton=MakeButton(LDTerms::CopyRoomAddress,TEXT("CopyRoomAddress"),[this](){CopyRoomAddress();},15);
-        UHorizontalBoxSlot* CopySlot=RoomAddressRow->AddChildToHorizontalBox(CopyAddressButton);CopySlot->SetVerticalAlignment(VAlign_Center);CopySlot->SetPadding(FMargin(16,0,0,0));
-        RoomAddressRow->SetVisibility(ESlateVisibility::Collapsed);
-        AddressBlock->SetVisibility(ESlateVisibility::Collapsed);
-        PracticeSwitch=MakeButton(TEXT("特效测试  关"),TEXT("PracticeMode"),[this]()
+        UHorizontalBoxSlot* AddressSlot=Top->AddChildToHorizontalBox(RoomAddressRow);AddressSlot->SetVerticalAlignment(VAlign_Center);
+        CopyAddressButton=MakeButton(TEXT("复制"),TEXT("CopyRoomAddress"),[this](){CopyRoomAddress();},15);
         {
-            auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+            LDWidgets::SetLook(CopyAddressButton,LDUIPaint::EButton::Ghost);
+            FButtonStyle Style=CopyAddressButton->GetStyle();Style.NormalPadding=Style.PressedPadding=FMargin(4,8);CopyAddressButton->SetStyle(Style);
+            if(UTextBlock* CopyCaption=Cast<UTextBlock>(CopyAddressButton->GetContent()))
+            {CopyCaption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Strong,DesignPx(24.f)));CopyCaption->SetColorAndOpacity(LDBroadcast::Orange);}
+            RoomAddressRow->AddChildToHorizontalBox(CopyAddressButton)->SetPadding(FMargin(16,0,0,0));
+        }
+        // #198 §10: the own last build blueprint and the read-only import view, outside any match.
+        Link(MakeButton(LDTerms::BuildBlueprint,TEXT("LobbyBuildBlueprint"),[this]()
+        {
+            if(auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer())){if(Owner->BuildBlueprints){Owner->BuildBlueprints->ToggleViewer();}}
+        }),LDBroadcast::Grey,28.f);
+        Link(MakeButton(TEXT("设置"),TEXT("LobbySettings"),[this](){ToggleMainPanel(ELDUIMainPanel::Settings);}),LDBroadcast::Grey,24.f);
+        Link(MakeButton(TEXT("离开房间"),TEXT("LeaveRoom"),[this](){OpenConfirm(ELDRootConfirm::LeaveRoom);}),LDBroadcast::Grey,24.f);
+        Fill(Top,FMargin(64.f,40.f,64.f,0.f),VAlign_Top);
+    }
+    {
+        // The bottom bar: the rules (two lines), the Host's settings, the ready count and the one main action.
+        auto* Bar=WidgetTree->ConstructWidget<UHorizontalBox>();
+        // The rule lines (BuildLobbyRules): field lengths, the final, the win score and the day's draw, all from the content.
+        LobbyRules=WidgetTree->ConstructWidget<UVerticalBox>();
+        UHorizontalBoxSlot* RulesSlot=Bar->AddChildToHorizontalBox(LobbyRules);RulesSlot->SetVerticalAlignment(VAlign_Center);
+        BuildLobbyRules();
+        Bar->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        // AI opponents: the Host's − count + stepper; a guest reads the count.
+        {
+            auto* AIControl=WidgetTree->ConstructWidget<UHorizontalBox>();
+            AIControl->AddChildToHorizontalBox(DesignText(TEXT("AI"),24.f,LDBroadcast::Grey,LDUIFonts::ERole::Strong))->SetVerticalAlignment(VAlign_Center);
+            const auto Step=[this](const TCHAR* Glyph,const TCHAR* Name,int32 Delta)
+            {
+                ULDCommandButton* Button=MakeButton(Glyph,Name,[this,Delta]()
+                {
+                    auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer());
+                    const auto* State=GetWorld()->GetGameState<ALDGameState>();
+                    if(Owner&&State){Owner->SetDemoAICount(uint8(FMath::Clamp(int32(State->DemoLobby.AICount)+Delta,0,int32(LDMatchLifecycle::MaxOpponents))));}
+                },18);
+                if(auto* Figure=Cast<UTextBlock>(Button->GetContent())){Figure->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Figure,DesignPx(30.f)));Figure->SetColorAndOpacity(LDBroadcast::White);}
+                FButtonStyle Style=Button->GetStyle();Style.NormalPadding=Style.PressedPadding=FMargin(0);Button->SetStyle(Style);
+                LDWidgets::SetLook(Button,LDUIPaint::EButton::Ghost);
+                TWeakObjectPtr<ULDCommandButton> Weak(Button);
+                auto* Cell=WidgetTree->ConstructWidget<USizeBox>();Cell->SetWidthOverride(50.f);Cell->SetHeightOverride(50.f);
+                auto* Face=WidgetTree->ConstructWidget<UOverlay>();
+                UOverlaySlot* FaceLayer=Face->AddChildToOverlay(PaintLayer(WidgetTree,[Weak](const LDUIPaint::FContext& Paint)
+                {
+                    const ULDCommandButton* Live=Weak.Get();
+                    const FBox2D Box=BoxOf(Paint);
+                    LDBroadcastPaint::Block(Paint,Paint.Layer,Box,LDBroadcast::Raised);
+                    if(Live&&Live->IsHovered()&&Live->GetIsEnabled()){LDBroadcastPaint::Frame(Paint,Paint.Layer+1,Box,LDBroadcast::White);}
+                }));
+                FaceLayer->SetHorizontalAlignment(HAlign_Fill);FaceLayer->SetVerticalAlignment(VAlign_Fill);
+                UOverlaySlot* ButtonLayer=Face->AddChildToOverlay(Button);ButtonLayer->SetHorizontalAlignment(HAlign_Fill);ButtonLayer->SetVerticalAlignment(VAlign_Fill);
+                Cell->SetContent(Face);
+                return TPair<ULDCommandButton*,UWidget*>(Button,Cell);
+            };
+            const TPair<ULDCommandButton*,UWidget*> Fewer=Step(TEXT("−"),TEXT("AIFewer"),-1);
+            const TPair<ULDCommandButton*,UWidget*> More=Step(TEXT("+"),TEXT("AIMore"),1);
+            AIFewerButton=Fewer.Key;AIMoreButton=More.Key;
+            AIControl->AddChildToHorizontalBox(Fewer.Value)->SetPadding(FMargin(14,0,0,0));
+            AIFigure=DesignText(FString(),36.f,LDBroadcast::White,LDUIFonts::ERole::Figure);AIFigure->SetJustification(ETextJustify::Center);
+            auto* FigureBox=WidgetTree->ConstructWidget<USizeBox>();FigureBox->SetMinDesiredWidth(60.f);FigureBox->SetContent(AIFigure);
+            if(auto* FigureSlot=Cast<USizeBoxSlot>(AIFigure->Slot)){FigureSlot->SetHorizontalAlignment(HAlign_Center);FigureSlot->SetVerticalAlignment(VAlign_Center);}
+            AIControl->AddChildToHorizontalBox(FigureBox)->SetVerticalAlignment(VAlign_Center);
+            AIControl->AddChildToHorizontalBox(More.Value);
+            UHorizontalBoxSlot* AISlot=Bar->AddChildToHorizontalBox(AIControl);AISlot->SetVerticalAlignment(VAlign_Center);AISlot->SetPadding(FMargin(36,0,0,0));
+            AIRow=AIControl;
+        }
+        // 特效测试 (APP_SPEC 8): the Host's switch; on, the room enters the test field instead of a match.
+        PracticeSwitch=MakeButton(FString(),TEXT("PracticeMode"),[this]()
+        {
+            auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer());
             const auto* State=GetWorld()->GetGameState<ALDGameState>();
-            if(PC && State){PC->SetPracticeMode(!State->DemoLobby.PracticeSelected);}
+            if(Owner&&State){Owner->SetPracticeMode(!State->DemoLobby.PracticeSelected);}
         },16);
-        auto* PracticeSlot=Left->AddChildToVerticalBox(PracticeSwitch);
-        PracticeSlot->SetHorizontalAlignment(HAlign_Left);
-        PracticeSlot->SetPadding(FMargin(0,8,0,0));
-        // AI opponents: eight square counters; the chosen count is the white block (RefreshLobby marks it through the tint).
-        AIButtonRow=WidgetTree->ConstructWidget<UHorizontalBox>();
-        Left->AddChildToVerticalBox(AIButtonRow)->SetPadding(FMargin(0,12,0,0));
-        AIButtonRow->AddChildToHorizontalBox(Words(TEXT("AI 对手"),18.f,LDBroadcast::Grey,LDUIFonts::ERole::Body))->SetVerticalAlignment(VAlign_Center);
-        for(int32 Count=0;Count<=LDMatchLifecycle::MaxOpponents;++Count)
+        LDWidgets::SetLook(PracticeSwitch,LDUIPaint::EButton::Ghost);
         {
-            ULDCommandButton* Choice=MakeButton(FString::FromInt(Count),FName(*FString::Printf(TEXT("AICount%d"),Count)),
-                [this,Count](){if(auto* PC=Cast<ALDPlayerController>(GetOwningPlayer())){PC->SetDemoAICount(uint8(Count));}},18);
-            if(auto* Caption=Cast<UTextBlock>(Choice->GetContent())){Caption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Figure,Px(24.f)));}
-            FButtonStyle Style=Choice->GetStyle();Style.NormalPadding=Style.PressedPadding=FMargin(0,4);Choice->SetStyle(Style);
-            LDWidgets::SetLook(Choice,LDUIPaint::EButton::Ghost);
-            TWeakObjectPtr<ULDCommandButton> Weak(Choice);
-            auto* Cell=WidgetTree->ConstructWidget<USizeBox>();Cell->SetWidthOverride(44.f);Cell->SetHeightOverride(44.f);
-            auto* Face=WidgetTree->ConstructWidget<UOverlay>();
-            UOverlaySlot* FaceLayer=Face->AddChildToOverlay(PaintLayer(WidgetTree,[Weak,WholeBox](const LDUIPaint::FContext& Paint)
+            FButtonStyle Style=PracticeSwitch->GetStyle();
+            Style.Normal=FSlateNoResource();Style.Hovered=FSlateNoResource();Style.Pressed=FSlateNoResource();Style.Disabled=FSlateNoResource();
+            Style.NormalPadding=Style.PressedPadding=FMargin(0);PracticeSwitch->SetStyle(Style);
+            if(UWidget* Unused=PracticeSwitch->GetContent()){Unused->RemoveFromParent();}
+            auto* Switch=WidgetTree->ConstructWidget<UHorizontalBox>();
+            Switch->AddChildToHorizontalBox(DesignText(TEXT("特效测试"),24.f,LDBroadcast::Grey,LDUIFonts::ERole::Strong))->SetVerticalAlignment(VAlign_Center);
+            PracticeState=DesignText(FString(),24.f,LDBroadcast::Grey,LDUIFonts::ERole::Strong);
+            Switch->AddChildToHorizontalBox(PracticeState)->SetPadding(FMargin(10,0,0,0));
+            TWeakObjectPtr<ULDCommandButton> Weak(PracticeSwitch);
+            auto* Track=WidgetTree->ConstructWidget<USizeBox>();Track->SetWidthOverride(64.f);Track->SetHeightOverride(34.f);
+            Track->SetContent(PaintLayer(WidgetTree,[Weak](const LDUIPaint::FContext& Paint)
             {
                 const ULDCommandButton* Button=Weak.Get();
-                const bool bChosen=Button&&Button->Tint.A>0.f;
+                const bool bOn=Button&&Button->Tint.A>0.f;
                 const bool bHot=Button&&Button->IsHovered()&&Button->GetIsEnabled();
-                const FBox2D Box=WholeBox(Paint);
-                LDBroadcastPaint::Block(Paint,Paint.Layer,Box,bChosen?LDBroadcast::White:bHot?LDBroadcast::Raised:LDBroadcast::Panel);
-                if(bHot&&!bChosen){LDBroadcastPaint::Frame(Paint,Paint.Layer+1,Box,LDBroadcast::White);}
+                const FBox2D Box=BoxOf(Paint);
+                LDBroadcastPaint::Block(Paint,Paint.Layer,Box,bOn?LDBroadcast::Orange:LDBroadcast::Raised);
+                const float Knob=float(Box.GetSize().Y)-10.f;
+                const FVector2D At=bOn?FVector2D(Box.Max.X-5.-Knob,Box.Min.Y+5.):FVector2D(Box.Min.X+5.,Box.Min.Y+5.);
+                LDBroadcastPaint::Block(Paint,Paint.Layer+1,FBox2D(At,At+FVector2D(Knob,Knob)),bOn?LDBroadcast::Ink:LDBroadcast::Grey);
+                if(bHot){LDBroadcastPaint::Frame(Paint,Paint.Layer+2,Box,LDBroadcast::White);}
             }));
-            FaceLayer->SetHorizontalAlignment(HAlign_Fill);FaceLayer->SetVerticalAlignment(VAlign_Fill);
-            UOverlaySlot* ButtonLayer=Face->AddChildToOverlay(Choice);ButtonLayer->SetHorizontalAlignment(HAlign_Fill);ButtonLayer->SetVerticalAlignment(VAlign_Fill);
-            Cell->SetContent(Face);
-            AIButtonRow->AddChildToHorizontalBox(Cell)->SetPadding(FMargin(Count==0?14.f:5.f,0,0,0));
-            AIButtons.Add(Choice);
+            UHorizontalBoxSlot* TrackSlot=Switch->AddChildToHorizontalBox(Track);TrackSlot->SetVerticalAlignment(VAlign_Center);TrackSlot->SetPadding(FMargin(14,0,0,0));
+            PracticeSwitch->SetContent(Switch);
         }
-        AIButtonRow->SetVisibility(ESlateVisibility::Collapsed);
-        // A guest reads the host and the AI count instead of the host tools.
-        LobbyHostName=Words(FString(),30.f,LDBroadcast::White,LDUIFonts::ERole::Title);
-        Left->AddChildToVerticalBox(LobbyHostName)->SetPadding(FMargin(0,2,0,0));
-        AIReadOnly=Words(FString(),18.f,LDBroadcast::Grey,LDUIFonts::ERole::Body);
-        Left->AddChildToVerticalBox(AIReadOnly)->SetPadding(FMargin(0,6,0,0));
-        LobbyDevMarker=Words(FString(),16.f,LDBroadcast::Gold,LDUIFonts::ERole::Body);LobbyDevMarker->SetAutoWrapText(true);
-        Left->AddChildToVerticalBox(LobbyDevMarker)->SetPadding(FMargin(0,8,0,0));
-
-        auto* Centre=WidgetTree->ConstructWidget<UVerticalBox>();
-        UHorizontalBoxSlot* CentreSlot=Bottom->AddChildToHorizontalBox(Centre);CentreSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        CentreSlot->SetHorizontalAlignment(HAlign_Center);CentreSlot->SetVerticalAlignment(VAlign_Center);
-        auto* Meter=WidgetTree->ConstructWidget<UHorizontalBox>();
-        UVerticalBoxSlot* MeterSlot=Centre->AddChildToVerticalBox(Meter);MeterSlot->SetHorizontalAlignment(HAlign_Center);
-        LobbyMeterFigure=Words(FString(),58.f,LDBroadcast::White,LDUIFonts::ERole::Figure);
-        Meter->AddChildToHorizontalBox(LobbyMeterFigure)->SetVerticalAlignment(VAlign_Center);
-        LobbyMeterLabel=Words(TEXT("真人已准备"),24.f,LDBroadcast::White,LDUIFonts::ERole::Title);
-        UHorizontalBoxSlot* LabelSlot=Meter->AddChildToHorizontalBox(LobbyMeterLabel);LabelSlot->SetVerticalAlignment(VAlign_Center);LabelSlot->SetPadding(FMargin(14,0,0,0));
-        LobbyBlocker=Words(FString(),21.f,LDBroadcast::Orange);
-        UVerticalBoxSlot* ReasonSlot=Centre->AddChildToVerticalBox(LobbyBlocker);ReasonSlot->SetHorizontalAlignment(HAlign_Center);ReasonSlot->SetPadding(FMargin(0,4,0,8));
-        const auto Big=[this,&Px](ULDCommandButton* Button)
+        UHorizontalBoxSlot* PracticeSlot=Bar->AddChildToHorizontalBox(PracticeSwitch);PracticeSlot->SetVerticalAlignment(VAlign_Center);PracticeSlot->SetPadding(FMargin(36,0,0,0));
+        PracticeRow=PracticeSwitch;
+        // The ready count and what still blocks the start.
         {
-            if(auto* Caption=Cast<UTextBlock>(Button->GetContent())){Caption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Title,Px(40.f)));}
-            FButtonStyle Style=Button->GetStyle();Style.NormalPadding=Style.PressedPadding=FMargin(0,14);Button->SetStyle(Style);
-            auto* Width=WidgetTree->ConstructWidget<USizeBox>();Width->SetWidthOverride(460.f);Width->SetContent(Button);
-            return Width;
+            auto* Meter=WidgetTree->ConstructWidget<UVerticalBox>();
+            auto* Count=WidgetTree->ConstructWidget<UHorizontalBox>();
+            LobbyMeterFigure=DesignText(FString(),32.f,LDBroadcast::White,LDUIFonts::ERole::Figure);
+            Count->AddChildToHorizontalBox(LobbyMeterFigure)->SetVerticalAlignment(VAlign_Bottom);
+            LobbyMeterLabel=DesignText(FString(),22.f,LDBroadcast::White,LDUIFonts::ERole::Strong);
+            UHorizontalBoxSlot* LabelSlot=Count->AddChildToHorizontalBox(LobbyMeterLabel);LabelSlot->SetVerticalAlignment(VAlign_Bottom);LabelSlot->SetPadding(FMargin(10,0,0,3));
+            Meter->AddChildToVerticalBox(Count)->SetHorizontalAlignment(HAlign_Right);
+            LobbyBlocker=DesignText(FString(),22.f,LDBroadcast::Orange,LDUIFonts::ERole::Strong);
+            Meter->AddChildToVerticalBox(LobbyBlocker)->SetHorizontalAlignment(HAlign_Right);
+            UHorizontalBoxSlot* MeterSlot=Bar->AddChildToHorizontalBox(Meter);MeterSlot->SetVerticalAlignment(VAlign_Center);MeterSlot->SetPadding(FMargin(40,0,0,0));
+        }
+        const auto Big=[this](ULDCommandButton* Button)
+        {
+            if(auto* Caption=Cast<UTextBlock>(Button->GetContent())){Caption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Title,DesignPx(42.f)));}
+            auto* Size=WidgetTree->ConstructWidget<USizeBox>();Size->SetWidthOverride(340.f);Size->SetHeightOverride(90.f);Size->SetContent(Button);
+            return Size;
         };
         ReadyButton=MakeButton(TEXT("准备"),TEXT("Ready"),[this](){Ready();});
         LDWidgets::SetLook(ReadyButton,LDUIPaint::EButton::Primary);
-        Centre->AddChildToVerticalBox(Big(ReadyButton))->SetHorizontalAlignment(HAlign_Center);
+        UHorizontalBoxSlot* ReadySlot=Bar->AddChildToHorizontalBox(Big(ReadyButton));ReadySlot->SetVerticalAlignment(VAlign_Center);ReadySlot->SetPadding(FMargin(32,0,0,0));
         StartMatchButton=MakeButton(TEXT("开始对局"),TEXT("StartMatch"),[this](){StartMatch();});
-        Centre->AddChildToVerticalBox(Big(StartMatchButton))->SetHorizontalAlignment(HAlign_Center);
-        LobbyFeedback=Words(FString(),18.f,LDBroadcast::White,LDUIFonts::ERole::Body);
-        UVerticalBoxSlot* FeedbackSlot=Centre->AddChildToVerticalBox(LobbyFeedback);FeedbackSlot->SetHorizontalAlignment(HAlign_Center);FeedbackSlot->SetPadding(FMargin(0,6,0,0));
-
-        auto* Right=WidgetTree->ConstructWidget<UHorizontalBox>();
-        auto* RightBox=WidgetTree->ConstructWidget<USizeBox>();RightBox->SetWidthOverride(600.f);RightBox->SetContent(Right);
-        Bottom->AddChildToHorizontalBox(RightBox)->SetVerticalAlignment(VAlign_Center);
-        Right->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        const auto Side=[this,Right,&Px](ULDCommandButton* Button)
-        {
-            if(auto* Caption=Cast<UTextBlock>(Button->GetContent())){Caption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Strong,Px(22.f)));}
-            FButtonStyle Style=Button->GetStyle();Style.NormalPadding=Style.PressedPadding=FMargin(26,12);Button->SetStyle(Style);
-            UHorizontalBoxSlot* ButtonSlot=Right->AddChildToHorizontalBox(Button);ButtonSlot->SetPadding(FMargin(8,0,0,0));ButtonSlot->SetVerticalAlignment(VAlign_Center);
-        };
-        // #198 §10: the own last build blueprint and the read-only import view, outside any match.
-        Side(MakeButton(LDTerms::BuildBlueprint,TEXT("LobbyBuildBlueprint"),[this]()
-        {
-            if(auto* PC=Cast<ALDPlayerController>(GetOwningPlayer())){if(PC->BuildBlueprints){PC->BuildBlueprints->ToggleViewer();}}
-        }));
-        Side(MakeButton(TEXT("设置"),TEXT("LobbySettings"),[this](){ToggleMainPanel(ELDUIMainPanel::Settings);}));
-        Side(MakeButton(TEXT("离开房间"),TEXT("LeaveRoom"),[this](){OpenConfirm(ELDRootConfirm::LeaveRoom);}));
+        UHorizontalBoxSlot* StartSlot=Bar->AddChildToHorizontalBox(Big(StartMatchButton));StartSlot->SetVerticalAlignment(VAlign_Center);StartSlot->SetPadding(FMargin(32,0,0,0));
+        Fill(Bar,FMargin(64.f,0.f,64.f,34.f),VAlign_Bottom);
+        // The last intent's answer (or the copied address) under the room's links, clear of the line-up's plates.
+        LobbyFeedback=DesignText(FString(),20.f,LDBroadcast::White,LDUIFonts::ERole::Body);LobbyFeedback->SetJustification(ETextJustify::Right);
+        UOverlaySlot* FeedbackSlot=Stage->AddChildToOverlay(LobbyFeedback);FeedbackSlot->SetHorizontalAlignment(HAlign_Right);FeedbackSlot->SetVerticalAlignment(VAlign_Top);
+        FeedbackSlot->SetPadding(FMargin(64.f,108.f,64.f,0.f));
     }
+    BuildBumper(Canvas);
 
     // The in-match menu (on air): a full-height ink strip on the left, like the title screen's menu column; the match keeps
-    // running to its right and still takes world clicks there. 继续 is the white primary row.
+    // running to its right and still takes world clicks there. Only 继续, 设置, 规则速查 and 离开房间 (APP_SPEC 7); 继续 is
+    // the white primary row.
     {
         MenuPage=WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),TEXT("MenuPage"));
         MenuPage->SetWidthOverride(600.f);
@@ -676,31 +815,19 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
         if(auto* ColumnSlot=Cast<UOverlaySlot>(Column->Slot)){ColumnSlot->SetVerticalAlignment(VAlign_Center);ColumnSlot->SetHorizontalAlignment(HAlign_Left);}
         auto* Head=WidgetTree->ConstructWidget<UHorizontalBox>();
         UTextBlock* Live=LDWidgets::Text(WidgetTree,TEXT("LIVE"),Scaled(16),NAME_None,LDUIFonts::ERole::Figure);Live->SetColorAndOpacity(LDBroadcast::White);
-        Head->AddChildToHorizontalBox(Painted(WidgetTree,Live,FMargin(16,3,14,3),[WholeBox](const LDUIPaint::FContext& Paint)
-        {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,WholeBox(Paint),LDBroadcast::LiveRed);}))->SetVerticalAlignment(VAlign_Center);
+        Head->AddChildToHorizontalBox(Painted(WidgetTree,Live,FMargin(16,3,14,3),[](const LDUIPaint::FContext& Paint)
+        {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,BoxOf(Paint),LDBroadcast::LiveRed);}))->SetVerticalAlignment(VAlign_Center);
+        // Whether the match runs on under the menu: a solo room pauses (APP_SPEC 8), any other room does not.
         MenuPause=Label(TEXT("对局不会暂停"),18,LDBroadcast::White);MenuPause->SetAutoWrapText(false);
         UHorizontalBoxSlot* PauseSlot=Head->AddChildToHorizontalBox(MenuPause);PauseSlot->SetVerticalAlignment(VAlign_Center);PauseSlot->SetPadding(FMargin(16,0,0,0));
         Column->AddChildToVerticalBox(Head);
         UTextBlock* Title=LDWidgets::Text(WidgetTree,TEXT("菜单"),Scaled(66),NAME_None,LDUIFonts::ERole::Title);
         Title->SetColorAndOpacity(LDBroadcast::White);Title->SetAutoWrapText(false);
-        Column->AddChildToVerticalBox(Title)->SetPadding(FMargin(0,4,0,0));
-        MenuPhase=Label(FString(),18,LDBroadcast::Grey);
-        Column->AddChildToVerticalBox(MenuPhase)->SetPadding(FMargin(0,0,0,30));
+        Column->AddChildToVerticalBox(Title)->SetPadding(FMargin(0,4,0,30));
         const auto Stack=[Column](ULDCommandButton* Button,float Below)
         {UVerticalBoxSlot* RowSlot=Column->AddChildToVerticalBox(Button);RowSlot->SetHorizontalAlignment(HAlign_Left);RowSlot->SetPadding(FMargin(0,0,0,Below));};
         Stack(StyleRow(MakeButton(TEXT("继续"),TEXT("Resume"),[this](){Resume();}),true),10);
         Stack(StyleRow(MakeButton(TEXT("设置"),TEXT("MatchSettings"),[this](){ToggleMainPanel(ELDUIMainPanel::Settings);}),false),4);
-        ArtPerformanceButton=MakeButton(TEXT("美术性能检测：关"),TEXT("MatchArtPerformance"),[this]()
-        {
-            auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
-            if (!PC || !PC->HUDUI) { return; }
-            const bool bEnabled=PC->HUDUI->ToggleArtPerformance();
-            SetLine(ArtPerformanceCaption,
-                bEnabled?TEXT("美术性能检测：开"):TEXT("美术性能检测：关"));
-        });
-        ArtPerformanceCaption=CastChecked<UTextBlock>(ArtPerformanceButton->GetContent());
-        ArtPerformanceButton->SetToolTipText(FText::FromString(TEXT("DP 和面数读取本机 RHI，每帧可包含阴影等多遍绘制，编辑器中为进程总量。面数是图元估算。粒子数按视野内近期渲染的 Niagara 系统统计，GPU 粒子读数有延迟。")));
-        Stack(StyleRow(ArtPerformanceButton,false),4);
         Stack(StyleRow(MakeButton(TEXT("规则速查"),TEXT("MatchRules"),[this](){ToggleRules();}),false),4);
         Stack(StyleRow(MakeButton(TEXT("离开房间"),TEXT("LeaveMatch"),[this](){OpenConfirm(ELDRootConfirm::LeaveRoom);}),false),0);
         MenuFeedback=Label(FString(),16,LDBroadcast::Grey);
@@ -854,6 +981,48 @@ UWidget* ULDUIRoot::PageTitle(const FString& Text)
 }
 
 int32 ULDUIRoot::Scaled(int32 Size) const{return FMath::Max(1,FMath::RoundToInt(Size*AppliedTextScale));}
+
+int32 ULDUIRoot::DesignPx(float Size) const{return FMath::Max(1,FMath::RoundToInt(LDBroadcastPaint::PointsOf(Size)*AppliedTextScale));}
+
+UTextBlock* ULDUIRoot::DesignText(const FString& Value,float Size,const FLinearColor& Ink,LDUIFonts::ERole Role)
+{
+    UTextBlock* Line=LDWidgets::Text(WidgetTree,Value,DesignPx(Size),NAME_None,Role);
+    Line->SetColorAndOpacity(Ink);Line->SetAutoWrapText(false);
+    return Line;
+}
+
+LDTerms::FHowToKeys ULDUIRoot::HowToKeys() const
+{
+    // The keys as this computer has bound them; before the settings load, the registered defaults.
+    const auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer());
+    const ULDControlSettings* Bound=Owner?Owner->Controls.Get():nullptr;
+    const auto KeyOf=[Bound](const TCHAR* Action)
+    {
+        if(Bound){return Bound->Label(Action);}
+        const FLDControlBinding* Default=ULDControlSettings::Definitions().FindByPredicate([Action](const FLDControlBinding& Binding){return Binding.Action==Action;});
+        return Default?Default->Key.GetDisplayName().ToString():FString(Action);
+    };
+    LDTerms::FHowToKeys Keys;
+    Keys.Move=KeyOf(TEXT("Navigate"));Keys.Q=KeyOf(TEXT("Skill1"));Keys.W=KeyOf(TEXT("Skill2"));Keys.E=KeyOf(TEXT("SkillE"));
+    Keys.Build=KeyOf(TEXT("Workshop"));Keys.Stats=KeyOf(TEXT("Details"));
+    return Keys;
+}
+
+void ULDUIRoot::RefreshMenuStates()
+{
+    // Local data only: the chain kinds this computer has found and the blueprint files it keeps.
+    if(CodexState)
+    {
+        const int32 Found=LDChainCodex::Load().Num();
+        SetLine(CodexState,Found>0?FString::Printf(TEXT("已发现 %d 种"),Found):FString());
+    }
+    if(BlueprintState)
+    {
+        TArray<FString> Files;
+        LDBuildBlueprintStore::ListViewable(LDBuildBlueprintStore::UserDirectory(),Files);
+        SetLine(BlueprintState,Files.Num()>0?FString::Printf(TEXT("存了 %d 份"),Files.Num()):FString());
+    }
+}
 
 UTextBlock* ULDUIRoot::Label(const FString& Value,int32 Size,const FLinearColor& Color)
 {
@@ -1027,20 +1196,49 @@ void ULDUIRoot::TickFrontend(ALDPlayerController& PC)
         }
         else if(Draft->Attempt!=ELDFrontendAttempt::None&&!TravelInFlight())
         {
-            Draft->Notice=Draft->Attempt==ELDFrontendAttempt::Join?TEXT("连接已结束，但没有收到结果或失败原因，请重试。")
-                :TEXT("没有进入房间，也没有收到失败原因，请重试。");
+            Draft->Notice=Draft->Attempt==ELDFrontendAttempt::Join?TEXT("连接已结束，没收到原因。核对房主地址，再加入一次。")
+                :TEXT("房间没开起来，也没收到原因。再点一次「创建房间」；还不行就重启游戏。");
             Draft->NoticeFor=Draft->Attempt;
             Draft->Attempt=ELDFrontendAttempt::None;
             Draft->Endpoint.Reset();
         }
         if(Draft->Attempt!=AppliedAttempt){UpdateStartControls();}
     }
-    // A host or join notice stays on its own card, under the typed values; others show under the page.
-    const FString Notice=Draft?Draft->Notice:FString();
+    // A host or join notice stays on its own card, under the typed values; others show under the page. The sentence shows;
+    // its codes wait behind 详情.
+    FString Notice,Detail;
+    SplitNotice(Draft?Draft->Notice:FString(),Notice,Detail);
     const ELDFrontendAttempt NoticeCard=Draft&&bStartPage?Draft->NoticeFor:ELDFrontendAttempt::None;
     SetLine(Feedback,NoticeCard==ELDFrontendAttempt::None?Notice:FString());
     SetLine(HostFeedback,NoticeCard==ELDFrontendAttempt::Host?Notice:FString());
     SetLine(JoinFeedback,NoticeCard==ELDFrontendAttempt::Join?Notice:FString());
+    if(NoticeDetailButton&&NoticeDetail)
+    {
+        if(Detail.IsEmpty()){bNoticeDetailOpen=false;}
+        const ESlateVisibility DetailSwitch=Detail.IsEmpty()?ESlateVisibility::Collapsed:ESlateVisibility::Visible;
+        if(NoticeDetailButton->GetVisibility()!=DetailSwitch){NoticeDetailButton->SetVisibility(DetailSwitch);}
+        SetLine(NoticeDetail,bNoticeDetailOpen?Detail:FString());
+    }
+    // A hovered or focused plain menu row is the white block: its words turn ink.
+    for(int32 Index=0;Index<MenuRowButtons.Num();++Index)
+    {
+        UTextBlock* Caption=MenuRowCaptions.IsValidIndex(Index)?MenuRowCaptions[Index].Get():nullptr;
+        const ULDCommandButton* Button=MenuRowButtons[Index].Get();
+        if(!Caption||!Button){continue;}
+        const bool bLit=Button->IsHovered()||Button->HasKeyboardFocus();
+        const FSlateColor Words(bLit?LDBroadcast::Ink:LDBroadcast::White);
+        if(Caption->GetColorAndOpacity()!=Words){Caption->SetColorAndOpacity(Words);}
+        if(UTextBlock* State=MenuRowStates.IsValidIndex(Index)?MenuRowStates[Index].Get():nullptr)
+        {
+            const FSlateColor StateInk(bLit?FLinearColor(FColor(0x4A,0x4D,0x53)):LDBroadcast::Grey);
+            if(State->GetColorAndOpacity()!=StateInk){State->SetColorAndOpacity(StateInk);}
+        }
+    }
+    if(NameCornerText)
+    {
+        const FString Name=PC.Controls&&!PC.Controls->PlayerName.IsEmpty()?PC.Controls->PlayerName:FString(TEXT("还没起名"));
+        if(!NameCornerText->GetText().ToString().Equals(Name,ESearchCase::CaseSensitive)){NameCornerText->SetText(FText::FromString(Name));}
+    }
     const FSlateColor CardInk(Draft&&Draft->Attempt!=ELDFrontendAttempt::None?LDBroadcast::Grey:FLinearColor(.9f,.94f,.96f));
     for(UTextBlock* CardLine:{HostFeedback.Get(),JoinFeedback.Get()}){if(CardLine->GetColorAndOpacity()!=CardInk){CardLine->SetColorAndOpacity(CardInk);}}
     SetLine(SettingsStatus,LocalSettingsProblem(PC));
@@ -1085,15 +1283,11 @@ void ULDUIRoot::TickWorld(ALDPlayerController& PC)
         if(WorldLabels&&WorldLabels->GetVisibility()!=Labels){WorldLabels->SetVisibility(Labels);}
         if(WorldFeedback&&WorldFeedback->GetVisibility()!=Labels){WorldFeedback->SetVisibility(Labels);}
     }
-    const bool bHeader=!bInLobby&&!bInResults&&!PC.Navigation->Enabled();
-    HeaderPanel->SetVisibility(bHeader?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
-    if(bHeader){SetLine(Status,TEXT("对局阶段：")+MatchPhaseText(Match));}
+    RefreshBumper(PC,Public,Match);
     if(!bInLobby){CachedRoomEndpoint.Reset();CachedRoomGeneration=0;CachedRoomPort=-1;}
     if(bInLobby){RefreshLobby(PC,*Public);}
     if(!bMenuOpen){return;}
-    ArtPerformanceButton->SetIsEnabled(PC.HUDUI && !PC.HUDUI->IsFrozenForTeardown());
     SetLine(MenuPause,!bPlaying?FString():GetWorld()->IsPaused()?FString(TEXT("单人对局 · 已暂停")):FString(TEXT("对局不会暂停")));
-    SetLine(MenuPhase,TEXT("对局阶段：")+MatchPhaseText(Match));
     FString Notes=PC.IntentFeedback;
     const FString Problem=LocalSettingsProblem(PC);
     if(!Problem.IsEmpty()){Notes+=(Notes.IsEmpty()?FString():FString(TEXT("\n")))+Problem;}
@@ -1108,6 +1302,7 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
     const bool bCurrent=Lobby.Generation==Public.PublicMatch.Generation;
     const bool bOwnerCurrent=bCurrent&&Mine.Match==Lobby.Generation;
     const bool bHost=bOwnerCurrent&&Mine.bLobbyHost;
+    if(!bLobbyRulesBuilt){BuildLobbyRules();}
     // Lobby sounds: a member (human or AI) joining or leaving, and the own ready state once the server confirmed it.
     // The first sample of a room only primes.
     if(bCurrent)
@@ -1127,11 +1322,12 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
     }
     if(!bCurrent)
     {
-        if(bRosterBuilt||RosterRows->GetChildrenCount()==0)
+        if(bRosterBuilt||LobbyStage->GetChildrenCount()==0)
         {
             bRosterBuilt=false;
-            RosterRows->ClearChildren();
-            RosterRows->AddChildToVerticalBox(Label(TEXT("正在同步房间名单…"),LDHUDStyle::TypeLead,LDBroadcast::Grey));
+            LobbyStage->ClearChildren();
+            UCanvasPanelSlot* SyncSlot=LobbyStage->AddChildToCanvas(Label(TEXT("正在同步房间名单…"),LDHUDStyle::TypeLead,LDBroadcast::Grey));
+            SyncSlot->SetAnchors(FAnchors(.5f,.5f));SyncSlot->SetAlignment(FVector2D(.5f,.5f));SyncSlot->SetAutoSize(true);
         }
     }
     else if(!bRosterBuilt||Lobby.Generation!=SeenLobbyGeneration||Lobby.RosterRevision!=SeenLobbyRoster
@@ -1146,20 +1342,16 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
         SeenLobbyResultSerial=Public.MatchResult.ResultSerial;
         SeenSelf=Mine.ContenderId;
         bSeenHost=bHost;
-        RebuildRoster(Public,Mine.ContenderId);
-        for(int32 Count=0;Count<AIButtons.Num();++Count)
-        {
-            // The chosen count is the white block with an ink figure (its paint layer reads the tint).
-            const bool bChosen=Count==Lobby.AICount;
-            AIButtons[Count]->Tint=bChosen?LDBroadcast::White:FLinearColor::Transparent;
-            if(UTextBlock* Figure=Cast<UTextBlock>(AIButtons[Count]->GetContent())){Figure->SetColorAndOpacity(bChosen?LDBroadcast::Ink:LDBroadcast::White);}
-            AIButtons[Count]->SetIsEnabled(Lobby.Members.Num()-Lobby.AICount+Count<=LDMatchLifecycle::MaxContenders);
-        }
+        RebuildRoster(Public,Mine.ContenderId,bHost);
+        AIFewerButton->SetIsEnabled(Lobby.AICount>0);
+        AIMoreButton->SetIsEnabled(Lobby.AICount<LDMatchLifecycle::MaxOpponents&&Lobby.Members.Num()<LDMatchLifecycle::MaxContenders);
     }
+    const FLDLobbyMember* HostMember=Lobby.Members.FindByPredicate([](const FLDLobbyMember& Member){return Member.Host;});
+    SetLine(LobbyRoomLine,!bCurrent?FString():FString::Printf(TEXT("雾港 · 最多 %d 人%s"),LDMatchLifecycle::MaxContenders,
+        HostMember?*FString::Printf(TEXT(" · %s 的房间"),*HostMember->Name):TEXT("")));
     if(RoomAddressRow&&RoomAddressLabel)
     {
         RoomAddressRow->SetVisibility(bHost?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
-        if(UWidget* AddressBlock=RoomAddressRow->GetParent()){AddressBlock->SetVisibility(RoomAddressRow->GetVisibility());}
         if(bHost)
         {
             const UWorld* World=GetWorld();
@@ -1177,22 +1369,21 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
             CachedRoomEndpoint.Reset();CachedRoomGeneration=0;CachedRoomPort=-1;
         }
     }
-    PracticeSwitch->SetVisibility(bHost?ESlateVisibility::Visible:ESlateVisibility::Collapsed);
-    PracticeSwitch->SetIsEnabled(bCurrent && (Lobby.PracticeSelected || Lobby.Members.Num()-Lobby.AICount<=LDMatchLifecycle::VFXMaxPlayers));
-    if(auto* Caption=Cast<UTextBlock>(PracticeSwitch->GetContent())){SetLine(Caption,Lobby.PracticeSelected?TEXT("特效测试  开"):TEXT("特效测试  关"));}
-    AIButtonRow->SetVisibility(bHost&&!Lobby.PracticeSelected?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
-    SetLine(AIReadOnly,bHost||!bCurrent?FString():Lobby.PracticeSelected?FString(TEXT("特效测试 · 仅限真人")):FString::Printf(TEXT("AI 对手  %d"),int32(Lobby.AICount)));
-    // A guest reads who hosts where the host's tools stand.
+    // AI opponents: the Host's counters, a guest's figure; the test field takes real players only, so the row goes away.
+    if(AIRow){AIRow->SetVisibility(bCurrent&&!Lobby.PracticeSelected?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);}
+    // The stepper's cells (button → face → cell) show for the Host only.
+    for(ULDCommandButton* Step:{AIFewerButton.Get(),AIMoreButton.Get()})
     {
-        const FLDLobbyMember* HostMember=Lobby.Members.FindByPredicate([](const FLDLobbyMember& Member){return Member.Host;});
-        SetLine(LobbyHostName,bHost||!bCurrent||!HostMember?FString():TEXT("房主  ")+HostMember->Name);
+        if(UWidget* Cell=Step->GetParent()?Step->GetParent()->GetParent():nullptr){Cell->SetVisibility(bHost?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);}
     }
-    // A DEV test room says so before anyone starts: its results are fixture evidence, never a cheat-free match.
-    SetLine(LobbyDevMarker,!bCurrent||(!Lobby.DevTestSession&&!Lobby.DevContentReload)?FString()
-        :FString(Lobby.DevTestSession?TEXT("测试模式房间：对局中可用“测试”面板改自己的状态"):TEXT("开发房间"))
-        +(Lobby.DevContentReload?TEXT(" · 内容热重载：只接受房主与 AI"):TEXT(""))+TEXT("；结果不算无作弊对局。"));
-    // The one main action: the host's 开始对局 (orange once the room can start, grey with the reason otherwise) or a guest's
-    // 准备 (orange) / 取消准备 (white, the taken choice that can be undone). The other button's place collapses.
+    SetLine(AIFigure,bCurrent?FString::FromInt(int32(Lobby.AICount)):FString());
+    // 特效测试: the Host's switch; a guest sees the row only while it is on.
+    if(PracticeRow){PracticeRow->SetVisibility(bCurrent&&(bHost||Lobby.PracticeSelected)?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);}
+    PracticeSwitch->SetIsEnabled(bHost&&(Lobby.PracticeSelected||Lobby.Members.Num()-Lobby.AICount<=LDMatchLifecycle::VFXMaxPlayers));
+    PracticeSwitch->Tint=Lobby.PracticeSelected?LDBroadcast::Orange:FLinearColor::Transparent;
+    SetLine(PracticeState,Lobby.PracticeSelected?TEXT("开"):TEXT("关"));
+    // The one main action: the Host's 开始对局 (orange once the room can start, grey otherwise) or a guest's 准备 (orange) /
+    // 取消准备 (white, the taken choice that can be undone). The other button's place collapses.
     const bool bCanStart=bHost&&bCurrent&&Lobby.CanStart;
     if(UWidget* StartBox=StartMatchButton->GetParent()){StartBox->SetVisibility(bHost?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);}
     StartMatchButton->SetIsEnabled(bCanStart);
@@ -1205,36 +1396,177 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
     if(ReadyButton->Look!=ReadyLook){LDWidgets::SetLook(ReadyButton,ReadyLook);}
     if(UTextBlock* ReadyCap=Cast<UTextBlock>(ReadyButton->GetContent())){SetLine(ReadyCap,Mine.bReady?TEXT("取消准备"):TEXT("准备"));}
     int32 GuestTotal=0,GuestReady=0;
+    TArray<FString> Waiting;
     for(const FLDLobbyMember& Member:Lobby.Members)
     {
         if(Member.Kind==ELDContenderKind::Human&&!Member.Host)
         {
             ++GuestTotal;
-            if(Member.Ready){++GuestReady;}
+            if(Member.Ready){++GuestReady;}else{Waiting.Add(Member.Name);}
         }
     }
-    // The ready count over the action: guests only (the host is exempt). A room without guests says the host can start.
+    // The ready count over the action: guests only (the Host is exempt). A room without guests says who is in it.
+    const bool bAlone=GuestTotal==0&&Lobby.AICount==0;
     SetLine(LobbyMeterFigure,bCurrent&&GuestTotal>0?FString::Printf(TEXT("%d/%d"),GuestReady,GuestTotal):FString());
-    SetLine(LobbyMeterLabel,!bCurrent?FString():GuestTotal>0?FString(TEXT("真人已准备")):FString(TEXT("只有你一位真人")));
+    SetLine(LobbyMeterLabel,!bCurrent?FString():GuestTotal>0?FString(TEXT("真人已准备")):bAlone?FString(TEXT("没有对手 · 练习模式")):FString(TEXT("只有你一位真人")));
+    // What still blocks the start, named: the guests not ready yet, the server's own reason, or the Host's turn.
     FString ReasonLine;
     FLinearColor ReasonInk=LDBroadcast::Orange;
     if(bCurrent&&!Lobby.CanStart)
     {
-        if(GuestTotal>0&&GuestReady<GuestTotal){ReasonLine=FString::Printf(TEXT("等待其他玩家准备 (%d/%d)"),GuestReady,GuestTotal);}
-        else if(!Lobby.StartBlocker.IsEmpty()){ReasonLine=TEXT("暂不能开始：")+Lobby.StartBlocker;}
-        if(!bHost&&!Mine.bReady){ReasonLine=TEXT("你还没准备");}
+        if(!bHost&&!Mine.bReady){ReasonLine=TEXT("就差你准备");}
+        else if(!Waiting.IsEmpty())
+        {ReasonLine=Waiting.Num()<=2?TEXT("等 ")+FString::Join(Waiting,TEXT("、")):FString::Printf(TEXT("等 %d 人准备"),Waiting.Num());}
+        else if(!Lobby.StartBlocker.IsEmpty()){ReasonLine=Lobby.StartBlocker;}
     }
-    else if(bCurrent)
-    {
-        // A lone Host without AI starts a practice room: nobody to fight, so it says so instead of "everyone is here".
-        const bool bAlone=GuestTotal==0&&Lobby.AICount==0;
-        ReasonLine=bHost?FString(bAlone?TEXT("没有对手 · 练习模式（可在上方加 AI）"):TEXT("全员到齐，可以开局")):FString(TEXT("等房主开局"));
-        ReasonInk=LDBroadcast::White;
-    }
-    if(!bHost&&Mine.bReady&&bCurrent&&!Lobby.CanStart){ReasonLine=TEXT("等其他玩家准备");ReasonInk=LDBroadcast::White;}
+    else if(bCurrent&&!bHost){ReasonLine=TEXT("等房主开局");ReasonInk=LDBroadcast::Grey;}
     SetLine(LobbyBlocker,ReasonLine);
     if(LobbyBlocker){LobbyBlocker->SetColorAndOpacity(ReasonInk);}
     SetLine(LobbyFeedback,!PC.IntentFeedback.IsEmpty()?PC.IntentFeedback:CopiedAddressFeedback);
+}
+
+void ULDUIRoot::BuildLobbyRules()
+{
+    if(!LobbyRules){return;}
+    bLobbyRulesBuilt=true;
+    LobbyRules->ClearChildren();
+    const auto Line=[this](const FString& Value,float Px,const FLinearColor& Ink,LDUIFonts::ERole Role)
+    {LobbyRules->AddChildToVerticalBox(DesignText(Value,Px,Ink,Role))->SetPadding(FMargin(0,1,0,1));};
+    const FLDDemoContentDefinitions* Content=ResultDefinitions();
+    if(!Content)
+    {
+        Line(TEXT("规则数据没读到 · 重启游戏再试"),24.f,LDBroadcast::Orange,LDUIFonts::ERole::Strong);
+        return;
+    }
+    // Every figure here is the content's own value (MATCH.FieldSegmentSec, SHOWDOWN.DurationSec, TURF.WinScore, DAILY.Count).
+    const auto& Params=Content->Parameters;
+    TArray<FString> Lengths;
+    for(const int64 Ms:Params.FieldSegmentsMs){Lengths.Add(MinutesText(Ms));}
+    Line(FString::Printf(TEXT("%s段野外 · 终局抢地盘 · 交够 %lld 枚徽章赢"),*CountWord(Params.FieldSegmentsMs.Num()),int64(Params.TurfWinScore)),24.f,LDBroadcast::White,LDUIFonts::ERole::Strong);
+    Line(FString::Printf(TEXT("野外 %s 分钟 · 终局 %s 分钟无限复活 · 击杀不决定胜负"),*FString::Join(Lengths,TEXT(" / ")),*MinutesText(Params.ShowdownDurationMs)),
+        20.f,LDBroadcast::Grey,LDUIFonts::ERole::Body);
+    if(Params.Daily.Count>0){Line(FString::Printf(TEXT("今日热点 %d 个 · 开局揭晓"),int32(Params.Daily.Count)),20.f,LDBroadcast::Gold,LDUIFonts::ERole::Strong);}
+}
+
+void ULDUIRoot::BuildBumper(UCanvasPanel& Canvas)
+{
+    // 进场片花: an ink screen over the world (a loading screen, so it may cover it), its lines centred on the left third.
+    auto* Column=WidgetTree->ConstructWidget<UVerticalBox>();
+    UOverlay* Face=Painted(WidgetTree,Column,FMargin(120.f,0.f,120.f,0.f),[](const LDUIPaint::FContext& Paint)
+    {LDBroadcastPaint::Block(Paint,Paint.Layer,BoxOf(Paint),LDBroadcast::Ink.CopyWithNewOpacity(.97f));});
+    if(auto* ColumnSlot=Cast<UOverlaySlot>(Column->Slot)){ColumnSlot->SetVerticalAlignment(VAlign_Center);}
+    UTextBlock* Live=DesignText(TEXT("LIVE"),34.f,LDBroadcast::White,LDUIFonts::ERole::Figure);
+    Column->AddChildToVerticalBox(Painted(WidgetTree,Live,FMargin(18,6,18,4),[](const LDUIPaint::FContext& Paint)
+    {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,BoxOf(Paint),LDBroadcast::LiveRed);}))->SetHorizontalAlignment(HAlign_Left);
+    BumperHeadline=DesignText(TEXT("雾港"),96.f,LDBroadcast::White,LDUIFonts::ERole::Title);
+    Column->AddChildToVerticalBox(BumperHeadline)->SetPadding(FMargin(0,20,0,0));
+    BumperFormat=DesignText(FString(),28.f,LDBroadcast::Grey,LDUIFonts::ERole::Body);
+    Column->AddChildToVerticalBox(BumperFormat)->SetPadding(FMargin(0,6,0,0));
+    BumperSeats=WidgetTree->ConstructWidget<UHorizontalBox>();
+    Column->AddChildToVerticalBox(BumperSeats)->SetPadding(FMargin(0,48,0,0));
+    BumperProblem=DesignText(FString(),28.f,LDBroadcast::Grey,LDUIFonts::ERole::Strong);BumperProblem->SetAutoWrapText(true);
+    Column->AddChildToVerticalBox(BumperProblem)->SetPadding(FMargin(0,28,0,0));
+    BumperHowTo=DesignText(FString(),24.f,LDBroadcast::White,LDUIFonts::ERole::Body);BumperHowTo->SetAutoWrapText(true);
+    Column->AddChildToVerticalBox(BumperHowTo)->SetPadding(FMargin(0,64,0,0));
+    UCanvasPanelSlot* BumperSlot=Canvas.AddChildToCanvas(Face);BumperSlot->SetAnchors(FAnchors(0,0,1,1));BumperSlot->SetOffsets(FMargin(0));
+    // Over the lobby page; under the in-match menu (5), the rule reference (6) and the confirmation (10), so a stopped room
+    // can still be left through the menu.
+    BumperSlot->SetZOrder(4);
+    Face->SetVisibility(ESlateVisibility::Collapsed);
+    Bumper=Face;
+}
+
+void ULDUIRoot::RefreshBumper(const ALDPlayerController& PC,const ALDGameState* Public,const FLDPublicMatchView* Match)
+{
+    if(!Bumper){return;}
+    const double Now=FPlatformTime::Seconds();
+    const ELDMatchPhase Phase=Match?Match->Phase:ELDMatchPhase::Faulted;
+    const bool bPlaying=Match&&(Phase==ELDMatchPhase::Rest||Phase==ELDMatchPhase::Development||Phase==ELDMatchPhase::CaptureOpen);
+    const bool bOwnLoaded=Match&&PC.OwnerState.Match==Match->Generation;
+    // Shown while this client arrives in the room world, while the match starts (also when the start skips straight into
+    // R0 between two samples) until this client's own projection is in, while the room returns from the results, and while
+    // a room stops; held at least BumperMinHoldSec, then faded.
+    const bool bStarted=BumperSeenPhase==uint8(ELDMatchPhase::Lobby)&&(Phase==ELDMatchPhase::Starting||bPlaying);
+    BumperSeenPhase=Match?uint8(Phase):MAX_uint8;
+    FString Status;
+    bool bProblem=false;
+    bool bWant=false;
+    if(!Match){bWant=true;Status=TEXT("正在进房间…");}
+    else if(Phase==ELDMatchPhase::Starting){bWant=true;}
+    else if(Phase==ELDMatchPhase::Resetting){bWant=true;Status=TEXT("回房间，下一局马上来");}
+    else if(Phase==ELDMatchPhase::Closing){bWant=true;bProblem=true;Status=TEXT("房间关了，马上回主菜单。");}
+    else if(Phase==ELDMatchPhase::Faulted)
+    {
+        bWant=true;bProblem=true;
+        const FString Back=PC.Controls?PC.Controls->Label(TEXT("Back")):FString(TEXT("Esc"));
+        Status=FString::Printf(TEXT("房间出错停了。按 %s 打开菜单，离开房间回主菜单。"),*Back);
+    }
+    else if(bPlaying&&!bOwnLoaded&&(bStarted||BumperShownAt>=0.)){bWant=true;}
+    if(bWant||bStarted)
+    {
+        if(BumperShownAt<0.){BumperShownAt=Now;BumperSeatsKey=0;}
+        BumperReleasedAt=-1.;
+    }
+    else if(BumperShownAt>=0.&&BumperReleasedAt<0.){BumperReleasedAt=FMath::Max(Now,BumperShownAt+BumperMinHoldSec);}
+    float Opacity=0.f;
+    if(BumperShownAt>=0.)
+    {
+        Opacity=BumperReleasedAt<0.||Now<BumperReleasedAt?1.f:1.f-float((Now-BumperReleasedAt)/BumperFadeSec);
+        if(Opacity<=0.f){Opacity=0.f;BumperShownAt=-1.;BumperReleasedAt=-1.;}
+    }
+    const ESlateVisibility Shown=Opacity>0.f?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed;
+    if(Bumper->GetVisibility()!=Shown){Bumper->SetVisibility(Shown);}
+    if(Opacity<=0.f){return;}
+    if(Bumper->GetRenderOpacity()!=Opacity){Bumper->SetRenderOpacity(Opacity);}
+    // The roster of this room's current generation: who plays, their seats and kinds.
+    const FLDLobbyView* Lobby=Public&&Match&&Public->DemoLobby.Generation==Match->Generation?&Public->DemoLobby:nullptr;
+    const int32 Heads=Lobby?Lobby->Members.Num():0;
+    const FLDDemoContentDefinitions* Content=ResultDefinitions();
+    FString Format=Heads>0?FString::Printf(TEXT("%d 人 · %s · 混战"),Heads,LDTerms::Winner):FString(LDTerms::Winner)+TEXT(" · 混战");
+    if(Content&&Content->Parameters.TurfWinScore>0){Format+=FString::Printf(TEXT(" · 交够 %lld 枚徽章赢"),int64(Content->Parameters.TurfWinScore));}
+    SetLine(BumperFormat,Format);
+    SetLine(BumperProblem,Status);
+    if(BumperProblem){BumperProblem->SetColorAndOpacity(bProblem?LDBroadcast::Orange:LDBroadcast::Grey);}
+    // Each seat's real state: this client loading until its own projection is in, every other connected human 已连接 (the
+    // server sends no per-player load progress), AI ready.
+    enum class ESeatState : uint8 {Ready,Loading,Connected};
+    TArray<TPair<int32,ESeatState>> Seats;
+    uint32 Key=HashCombine(GetTypeHash(Heads),GetTypeHash(uint8(Phase)));
+    if(Lobby)
+    {
+        for(int32 Seat=0;Seat<Lobby->Members.Num();++Seat)
+        {
+            const FLDLobbyMember& Member=Lobby->Members[Seat];
+            const bool bSelf=PC.OwnerState.ContenderId.IsValid()&&Member.ContenderId==PC.OwnerState.ContenderId;
+            const ESeatState State=Member.Kind!=ELDContenderKind::Human?ESeatState::Ready
+                :bSelf?(bPlaying&&bOwnLoaded?ESeatState::Ready:ESeatState::Loading):ESeatState::Connected;
+            Seats.Emplace(Seat,State);
+            Key=HashCombine(Key,HashCombine(GetTypeHash(Member.ContenderId),uint32(State)+1u));
+        }
+    }
+    if(Key!=BumperSeatsKey)
+    {
+        BumperSeatsKey=Key;
+        BumperSeats->ClearChildren();
+        for(const TPair<int32,ESeatState>& Entry:Seats)
+        {
+            const int32 Seat=Entry.Key;
+            const FLDLobbyMember& Member=Lobby->Members[Seat];
+            auto* Tile=WidgetTree->ConstructWidget<UVerticalBox>();
+            auto* Plate=WidgetTree->ConstructWidget<USizeBox>();Plate->SetWidthOverride(96.f);Plate->SetHeightOverride(96.f);
+            Plate->SetContent(PaintLayer(WidgetTree,[Seat](const LDUIPaint::FContext& Paint){LDBroadcastPaint::SeatPlate(Paint,Paint.Layer,BoxOf(Paint),Seat);}));
+            Tile->AddChildToVerticalBox(Plate)->SetHorizontalAlignment(HAlign_Left);
+            Tile->AddChildToVerticalBox(LDWidgets::Fit(WidgetTree,DesignText(Member.Name,22.f,LDBroadcast::White,LDUIFonts::ERole::Strong)))->SetPadding(FMargin(0,10,0,0));
+            const bool bReady=Entry.Value==ESeatState::Ready;
+            Tile->AddChildToVerticalBox(DesignText(bReady?TEXT("就绪"):Entry.Value==ESeatState::Loading?TEXT("载入中"):TEXT("已连接"),18.f,
+                bReady?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Grey,LDUIFonts::ERole::Body))->SetPadding(FMargin(0,2,0,0));
+            auto* TileWidth=WidgetTree->ConstructWidget<USizeBox>();TileWidth->SetWidthOverride(150.f);TileWidth->SetContent(Tile);
+            BumperSeats->AddChildToHorizontalBox(TileWidth)->SetPadding(FMargin(0,0,24,0));
+        }
+    }
+    // One 怎么玩 card per BumperHowToSec, in the keys this computer has bound.
+    const int32 Card=int32(FMath::Fmod(FMath::Max(0.,Now-BumperShownAt)/BumperHowToSec,double(LDTerms::HowToCards)));
+    SetLine(BumperHowTo,FString::Printf(TEXT("%s · %s：%s"),LDTerms::HowTo,LDTerms::HowToTitle(Card),*LDTerms::HowToBody(Card,HowToKeys())));
 }
 
 const FLDDemoContentDefinitions* ULDUIRoot::ResultDefinitions()
@@ -1252,126 +1584,148 @@ const FLDDemoContentDefinitions* ULDUIRoot::ResultDefinitions()
     return ResultContent?&ResultContent->Get():nullptr;
 }
 
-void ULDUIRoot::RebuildRoster(const ALDGameState& Public,const FGuid& Self)
+void ULDUIRoot::RebuildRoster(const ALDGameState& Public,const FGuid& Self,bool bHost)
 {
-    // Eight equal seat cards (approved candidate C). A taken seat shows the seat's hooper portrait, the 6 px seat-ink stripe,
-    // the big seat number, a 房主 or AI tag, the name block and the status foot: 已准备 orange, 未准备 grey stripes, 房主 ·
-    // 免准备 white, AI 随时就绪 dark. The own card wears the 4 px orange rule and 你. An open seat is a dashed card with its
-    // number. A card whose member or readiness changed wipes its foot in over 200 ms (on-air motion, no bounce).
-    RosterRows->ClearChildren();
-    auto* Row=WidgetTree->ConstructWidget<UHorizontalBox>();
-    UVerticalBoxSlot* RowSlot=RosterRows->AddChildToVerticalBox(Row);RowSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-    constexpr int32 SeatCount=LDMatchLifecycle::MaxContenders;
-    const bool bHasPrevious=Public.DemoLobby.PreviousResultId.IsValid();
-    const bool bPreviousReady=bHasPrevious&&Public.MatchResult.ResultId==Public.DemoLobby.PreviousResultId
-        &&Public.MatchResult.Generation>0&&Public.MatchResult.Generation<Public.DemoLobby.Generation;
-    const auto Whole=[](const LDUIPaint::FContext& Paint){return FBox2D(FVector2D::ZeroVector,FVector2D(Paint.Geometry.GetLocalSize()));};
-    const auto Px=[this](float Size){return FMath::Max(1,FMath::RoundToInt(LDBroadcastPaint::PointsOf(Size)*AppliedTextScale));};
-    const auto Words=[this,&Px](const FString& Text,float Size,const FLinearColor& Ink,LDUIFonts::ERole Role)
-    {UTextBlock* Line=LDWidgets::Text(WidgetTree,Text,Px(Size),NAME_None,Role);Line->SetColorAndOpacity(Ink);Line->SetAutoWrapText(false);return Line;};
+    // The group photo (approved candidate C). The own member stands in the middle and the largest; the others alternate right
+    // and left of it in seat order, each step out a little smaller and dimmer and further back. The Host also sees up to two
+    // dashed 「+ AI」 places at the ends while another opponent fits. Under each figure a leaning plate names it: the seat ink
+    // for the Host and a ready guest (已准备), dark for a guest not ready and for AI; the own plate wears the orange rule. A
+    // plate whose member or readiness changed wipes its fill in over 200 ms. The floor fades every figure's feet to ink, and
+    // a member's last build (when one is public) sits on that floor over the plate.
+    LobbyStage->ClearChildren();
+    const FLDLobbyView& Lobby=Public.DemoLobby;
+    const bool bHasPrevious=Lobby.PreviousResultId.IsValid();
+    const bool bPreviousReady=bHasPrevious&&Public.MatchResult.ResultId==Lobby.PreviousResultId
+        &&Public.MatchResult.Generation>0&&Public.MatchResult.Generation<Lobby.Generation;
+    const int32 Members=FMath::Min(Lobby.Members.Num(),int32(LDMatchLifecycle::MaxContenders));
+    const bool bCanAddAI=bHost&&!Lobby.PracticeSelected&&Lobby.AICount<LDMatchLifecycle::MaxOpponents&&Members<LDMatchLifecycle::MaxContenders;
     const double Now=FPlatformTime::Seconds();
-    for(int32 Seat=0;Seat<SeatCount;++Seat)
+    // The line from left to right: seat indices, INDEX_NONE for a 「+ AI」 place.
+    int32 Centre=Lobby.Members.IndexOfByPredicate([&Self](const FLDLobbyMember& Member){return Self.IsValid()&&Member.ContenderId==Self;});
+    if(Centre==INDEX_NONE||Centre>=Members){Centre=0;}
+    TArray<int32> Line;
+    if(Members>0){Line.Add(Centre);}
+    bool bRight=true;
+    for(int32 Seat=0;Seat<Members;++Seat)
     {
-        const FLDLobbyMember* Member=Public.DemoLobby.Members.IsValidIndex(Seat)?&Public.DemoLobby.Members[Seat]:nullptr;
-        // The stamp of what the card says: who sits there and whether they are ready.
-        const uint32 Key=Member?HashCombine(GetTypeHash(Member->ContenderId),uint32(Member->Ready)+1):0;
-        if(SeatCardKeys[Seat]!=Key){SeatCardKeys[Seat]=Key;SeatCardAt[Seat]=Now;}
-        const double ChangedAt=SeatCardAt[Seat];
-        auto* Card=WidgetTree->ConstructWidget<UOverlay>();Card->SetClipping(EWidgetClipping::ClipToBounds);
-        UHorizontalBoxSlot* CardSlot=Row->AddChildToHorizontalBox(Card);CardSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        CardSlot->SetPadding(FMargin(Seat?12.f:0.f,0,0,0));
-        const auto Layer=[Card](UWidget* Child,EHorizontalAlignment H,EVerticalAlignment V,const FMargin& Pad=FMargin(0))
-        {UOverlaySlot* S=Card->AddChildToOverlay(Child);S->SetHorizontalAlignment(H);S->SetVerticalAlignment(V);S->SetPadding(Pad);return S;};
-        const FLinearColor Ink=LDBroadcast::SeatInk(uint8(Seat));
-        if(!Member)
+        if(Seat==Centre){continue;}
+        if(bRight){Line.Add(Seat);}else{Line.Insert(Seat,0);}
+        bRight=!bRight;
+    }
+    const int32 Ghosts=bCanAddAI?FMath::Min(2,int32(LDMatchLifecycle::MaxContenders)-Members):0;
+    if(Ghosts>=1){Line.Add(INDEX_NONE);}
+    if(Ghosts>=2){Line.Insert(INDEX_NONE,0);}
+    const int32 CentreAt=Line.IndexOfByKey(Centre);
+    // The feet line and the spread across the stage (fractions of its width).
+    constexpr float FeetLift=275.f;
+    const float Step=Line.Num()>1?FMath::Min(.14f,.86f/float(Line.Num()-1)):0.f;
+    const auto Place=[this](UWidget* Child,float X,float Y,FVector2D Align,int32 Z)
+    {
+        UCanvasPanelSlot* Placed=LobbyStage->AddChildToCanvas(Child);
+        Placed->SetAnchors(FAnchors(X,1.f));Placed->SetAlignment(Align);Placed->SetPosition(FVector2D(0.f,Y));Placed->SetAutoSize(true);Placed->SetZOrder(Z);
+        return Placed;
+    };
+    // The floor: the figures' feet fade into ink a little above the feet line (over the figures, under the plates).
+    {
+        UCanvasPanelSlot* FloorSlot=LobbyStage->AddChildToCanvas(PaintLayer(WidgetTree,[FeetLift](const LDUIPaint::FContext& Paint)
         {
-            Layer(PaintLayer(WidgetTree,[Whole](const LDUIPaint::FContext& Paint)
+            const FVector2D Size(Paint.Geometry.GetLocalSize());
+            const double Feet=Size.Y-FeetLift;
+            Paint.Shape(Paint.Layer,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(0.,Feet-110.),FVector2D(Size.X,Feet)),0.f,
+                LDUIPaint::FFill::Linear(180.f,{{0.f,LDBroadcast::Ink.CopyWithNewOpacity(0.f)},{1.f,LDBroadcast::Ink}}));
+            Paint.Shape(Paint.Layer,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(0.,Feet),Size),0.f,LDUIPaint::FFill::Solid(LDBroadcast::Ink));
+        }));
+        FloorSlot->SetAnchors(FAnchors(0,0,1,1));FloorSlot->SetOffsets(FMargin(0));FloorSlot->SetZOrder(100);
+    }
+    const FLinearColor Dash=FLinearColor(FColor(0x3A,0x3E,0x47));
+    for(int32 Index=0;Index<Line.Num();++Index)
+    {
+        const float X=.5f+(float(Index)-float(Line.Num()-1)*.5f)*Step;
+        const int32 Away=FMath::Abs(Index-CentreAt);
+        const int32 Seat=Line[Index];
+        if(Seat==INDEX_NONE)
+        {
+            ULDCommandButton* AddAI=MakeButton(TEXT("+ AI"),FName(*FString::Printf(TEXT("SeatAddAI%d"),Index)),[this]()
             {
-                const FBox2D Box=Whole(Paint);
-                LDBroadcastPaint::Block(Paint,Paint.Layer,Box,LDBroadcast::Panel.CopyWithNewOpacity(.45f));
-                Paint.DashedEdge(Paint.Layer+1,LDUIPaint::EShape::Rounded,LDUIPaint::Grow(Box,-8.f),0.f,LDBroadcast::Mute,2.f,8.f,6.f);
-            }),HAlign_Fill,VAlign_Fill);
-            Layer(Words(TEXT("空位"),24.f,LDBroadcast::Mute,LDUIFonts::ERole::Strong),HAlign_Center,VAlign_Center);
+                auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer());
+                const auto* State=GetWorld()->GetGameState<ALDGameState>();
+                if(Owner&&State){Owner->SetDemoAICount(uint8(State->DemoLobby.AICount+1));}
+            });
+            LDWidgets::SetLook(AddAI,LDUIPaint::EButton::Ghost);
+            if(UTextBlock* Caption=Cast<UTextBlock>(AddAI->GetContent())){Caption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Strong,DesignPx(26.f)));Caption->SetColorAndOpacity(LDBroadcast::Grey);}
+            TWeakObjectPtr<ULDCommandButton> Weak(AddAI);
+            auto* Ghost=WidgetTree->ConstructWidget<UOverlay>();
+            UOverlaySlot* Edge=Ghost->AddChildToOverlay(PaintLayer(WidgetTree,[Weak,Dash](const LDUIPaint::FContext& Paint)
+            {
+                const bool bHot=Weak.IsValid()&&(Weak->IsHovered()||Weak->HasKeyboardFocus());
+                const FBox2D Box=BoxOf(Paint);
+                LDBroadcastPaint::Block(Paint,Paint.Layer,Box,LDBroadcast::Ink.CopyWithNewOpacity(.35f));
+                Paint.DashedEdge(Paint.Layer+1,LDUIPaint::EShape::Rounded,LDUIPaint::Grow(Box,-2.f),0.f,bHot?LDBroadcast::White:Dash,3.f,10.f,6.f);
+            }));
+            Edge->SetHorizontalAlignment(HAlign_Fill);Edge->SetVerticalAlignment(VAlign_Fill);
+            UOverlaySlot* Press=Ghost->AddChildToOverlay(AddAI);Press->SetHorizontalAlignment(HAlign_Fill);Press->SetVerticalAlignment(VAlign_Fill);
+            auto* Size=WidgetTree->ConstructWidget<USizeBox>();Size->SetWidthOverride(150.f);Size->SetHeightOverride(360.f);Size->SetContent(Ghost);
+            Place(Size,X,-FeetLift,FVector2D(.5f,1.f),105);
             continue;
         }
-        const bool bMine=Self.IsValid()&&Member->ContenderId==Self;
-        const bool bHuman=Member->Kind==ELDContenderKind::Human;
-        // Seat portrait over the panel, faded into the name block.
-        Layer(PaintLayer(WidgetTree,[Whole](const LDUIPaint::FContext& Paint){LDBroadcastPaint::Block(Paint,Paint.Layer,Whole(Paint),LDBroadcast::Panel);}),HAlign_Fill,VAlign_Fill);
+        const FLDLobbyMember& Member=Lobby.Members[Seat];
+        const bool bMine=Self.IsValid()&&Member.ContenderId==Self;
+        const bool bHuman=Member.Kind==ELDContenderKind::Human;
+        const FLinearColor Ink=LDBroadcast::SeatInk(uint8(Seat));
+        // The stamp of what the plate says: who stands there and whether they are ready.
+        const uint32 Key=HashCombine(GetTypeHash(Member.ContenderId),uint32(Member.Ready)+1);
+        if(Seat<8&&SeatCardKeys[Seat]!=Key){SeatCardKeys[Seat]=Key;SeatCardAt[Seat]=Now;}
+        const double ChangedAt=Seat<8?SeatCardAt[Seat]:Now;
+        // The figure: the seat's hooper, taller toward the middle, dimmer toward the edges.
+        // The middle head stays well under the top bar and its links. The portrait's cut-out ends about 12% above
+        // its bottom edge, so the picture drops by that much to put the cut on the feet line, under the solid floor.
+        const float Height=FMath::Max(640.f,760.f-30.f*float(Away));
+        const int32 Z=50-Away*5;
         if(UTexture2D* Portrait=LoadObject<UTexture2D>(nullptr,*LDUIBackgrounds::SeatAsset(Seat)))
         {
-            auto* Picture=WidgetTree->ConstructWidget<UImage>();Picture->SetBrushFromTexture(Portrait,true);
-            auto* Fill=WidgetTree->ConstructWidget<UScaleBox>();Fill->SetStretch(EStretch::ScaleToFill);Fill->SetContent(Picture);
-            if(auto* FillSlot=Cast<UScaleBoxSlot>(Fill->GetContentSlot())){FillSlot->SetVerticalAlignment(VAlign_Top);}
-            Layer(Fill,HAlign_Fill,VAlign_Fill,FMargin(0,0,0,150));
+            // The size goes on the brush: UImage's desired-size override is dropped before its Slate widget exists.
+            const FVector2D Native(FMath::Max(1,Portrait->GetSizeX()),FMath::Max(1,Portrait->GetSizeY()));
+            FSlateBrush Figure;Figure.SetResourceObject(Portrait);Figure.ImageSize=Native*(Height/Native.Y);
+            auto* Picture=WidgetTree->ConstructWidget<UImage>();Picture->SetBrush(Figure);
+            const float Light=Away==0?1.f:Away==1?.92f:.8f;
+            Picture->SetColorAndOpacity(FLinearColor(Light,Light,Light));
+            Place(Picture,X,-FeetLift+Height*.12f,FVector2D(.5f,1.f),Z);
         }
-        Layer(PaintLayer(WidgetTree,[Whole,Ink,bMine](const LDUIPaint::FContext& Paint)
-        {
-            const FBox2D Box=Whole(Paint);
-            const float FadeTop=float(Box.Max.Y)-150.f-140.f;
-            Paint.Shape(Paint.Layer,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(Box.Min.X,FadeTop),FVector2D(Box.Max.X,Box.Max.Y-150.)),0.f,
-                LDUIPaint::FFill::Linear(180.f,{{0.f,LDBroadcast::Ink.CopyWithNewOpacity(0.f)},{1.f,LDBroadcast::Ink.CopyWithNewOpacity(.95f)}}));
-            LDBroadcastPaint::Block(Paint,Paint.Layer+1,FBox2D(FVector2D(Box.Min.X,Box.Max.Y-150.),Box.Max),LDBroadcast::Ink);
-            LDBroadcastPaint::Block(Paint,Paint.Layer+1,FBox2D(Box.Min,FVector2D(Box.Max.X,Box.Min.Y+6.)),Ink);
-            if(bMine){LDBroadcastPaint::Frame(Paint,Paint.Layer+3,Box,LDBroadcast::Orange,4.f);}
-        }),HAlign_Fill,VAlign_Fill);
-        if(Member->Host||!bHuman)
-        {
-            const bool bHostTag=Member->Host;
-            UTextBlock* Tag=Words(bHostTag?TEXT("房主"):TEXT("AI"),17.f,bHostTag?LDBroadcast::Ink:LDBroadcast::Grey,bHostTag?LDUIFonts::ERole::Strong:LDUIFonts::ERole::Figure);
-            Layer(Painted(WidgetTree,Tag,FMargin(10,2,10,2),[Whole,bHostTag](const LDUIPaint::FContext& Paint)
-            {LDBroadcastPaint::Block(Paint,Paint.Layer,Whole(Paint),bHostTag?LDBroadcast::White:LDBroadcast::Raised);}),HAlign_Right,VAlign_Top,FMargin(0,14,10,0));
-        }
-        if(bMine)
-        {
-            UTextBlock* You=Words(TEXT("你"),17.f,LDBroadcast::Ink,LDUIFonts::ERole::Strong);
-            Layer(Painted(WidgetTree,You,FMargin(10,2,10,2),[Whole](const LDUIPaint::FContext& Paint)
-            {LDBroadcastPaint::Block(Paint,Paint.Layer,Whole(Paint),LDBroadcast::Orange);}),HAlign_Left,VAlign_Bottom,FMargin(16,0,0,166));
-        }
-        // The name block: the name shrinks to the card width rather than cutting off; the kind below; the last build after
-        // a match when one is public.
-        auto* NameBlock=WidgetTree->ConstructWidget<UVerticalBox>();
-        UTextBlock* Name=Words(Member->Name,30.f,LDBroadcast::White,LDUIFonts::ERole::Title);
-        NameBlock->AddChildToVerticalBox(LDWidgets::Fit(WidgetTree,Name))->SetHorizontalAlignment(HAlign_Left);
-        NameBlock->AddChildToVerticalBox(Words(bHuman?TEXT("真人"):TEXT("AI 对手"),17.f,LDBroadcast::Grey,LDUIFonts::ERole::Body));
+        else{UE_LOG(LogLDUI,Warning,TEXT("LD_LOBBY_SEAT_PORTRAIT_MISSING seat=%d"),Seat);}
+        // The last build this member ended the previous match with, on the floor over the plate.
         if(bHasPrevious)
         {
-            const FLDResultRow* Previous=LDCapture::PreviousLobbyResult(Public.MatchResult,Public.DemoLobby,*Member);
-            UWidget* Build=Previous?LDResultBuild::Make(WidgetTree,Previous->Build,ResultDefinitions(),180.f,44.f,AppliedTextScale)
-                :static_cast<UWidget*>(Words(bPreviousReady?TEXT("暂无上局构筑"):TEXT("上局构筑同步中…"),15.f,LDBroadcast::Grey,LDUIFonts::ERole::Body));
-            NameBlock->AddChildToVerticalBox(LDWidgets::Fit(WidgetTree,Build))->SetPadding(FMargin(0,4,0,0));
+            const FLDResultRow* Row=LDCapture::PreviousLobbyResult(Public.MatchResult,Lobby,Member);
+            UWidget* Previous=Row?LDResultBuild::Make(WidgetTree,Row->Build,ResultDefinitions(),180.f,40.f,AppliedTextScale)
+                :static_cast<UWidget*>(DesignText(bPreviousReady?TEXT("暂无上局构筑"):TEXT("上局构筑同步中…"),15.f,LDBroadcast::Grey,LDUIFonts::ERole::Body));
+            Place(LDWidgets::Fit(WidgetTree,Previous),X,-FeetLift-8.f,FVector2D(.5f,1.f),110);
         }
-        auto* NameSize=WidgetTree->ConstructWidget<USizeBox>();NameSize->SetHeightOverride(88.f);NameSize->SetContent(NameBlock);
-        Layer(NameSize,HAlign_Fill,VAlign_Bottom,FMargin(16,0,16,62));
-        // The status foot: wipes in from the left over 200 ms when the seat or its readiness changes.
-        enum class EFoot : uint8 {Ready,Waiting,Host,AI};
-        const EFoot Foot=Member->Host?EFoot::Host:!bHuman?EFoot::AI:Member->Ready?EFoot::Ready:EFoot::Waiting;
-        auto* FootBox=WidgetTree->ConstructWidget<USizeBox>();FootBox->SetHeightOverride(62.f);
-        UTextBlock* FootText=Words(Foot==EFoot::Ready?TEXT("已准备"):Foot==EFoot::Waiting?TEXT("未准备"):Foot==EFoot::Host?TEXT("房主 · 免准备"):TEXT("AI 随时就绪"),
-            26.f,Foot==EFoot::Ready||Foot==EFoot::Host?LDBroadcast::Ink:Foot==EFoot::Waiting?LDBroadcast::Grey:LDBroadcast::Mute,LDUIFonts::ERole::Title);
-        FootBox->SetContent(Painted(WidgetTree,LDWidgets::Fit(WidgetTree,FootText),FMargin(8,0),[Whole,Foot,ChangedAt](const LDUIPaint::FContext& Paint)
+        // The plate: the name and, under it, who this is (你 · 房主, 已准备 ✓, 未准备, AI).
+        enum class EPlate : uint8 {Ready,Waiting,Host,AI};
+        const EPlate Kind=Member.Host?EPlate::Host:!bHuman?EPlate::AI:Member.Ready?EPlate::Ready:EPlate::Waiting;
+        const bool bLit=Kind==EPlate::Ready||Kind==EPlate::Host;
+        auto* Words=WidgetTree->ConstructWidget<UVerticalBox>();
+        UTextBlock* NameLine=DesignText(bMine?Member.Name+TEXT(" · 你"):Member.Name,Away==0?28.f:24.f,bLit?LDBroadcast::Ink:LDBroadcast::White,LDUIFonts::ERole::Title);
+        Words->AddChildToVerticalBox(LDWidgets::Fit(WidgetTree,NameLine))->SetHorizontalAlignment(HAlign_Center);
+        const FString State=Kind==EPlate::Host?FString(TEXT("房主")):Kind==EPlate::Ready?FString(TEXT("已准备 ✓")):Kind==EPlate::Waiting?FString(TEXT("未准备")):FString(TEXT("AI"));
+        Words->AddChildToVerticalBox(DesignText(State,17.f,bLit?LDBroadcast::Ink.CopyWithNewOpacity(.8f):LDBroadcast::Grey,LDUIFonts::ERole::Strong))->SetHorizontalAlignment(HAlign_Center);
+        auto* Plate=Painted(WidgetTree,Words,FMargin(26.f,6.f,26.f,6.f),[Ink,bLit,bMine,ChangedAt](const LDUIPaint::FContext& Paint)
         {
-            const FBox2D Box=Whole(Paint);
-            const float Wipe=LDTween::Progress(FPlatformTime::Seconds()-ChangedAt,LDBroadcast::SlideIn,LDTween::ECurve::EaseOut);
-            const FBox2D Shown(Box.Min,FVector2D(Box.Min.X+(Box.Max.X-Box.Min.X)*Wipe,Box.Max.Y));
-            if(Foot==EFoot::Waiting)
+            const FBox2D Box=BoxOf(Paint);
+            if(bMine){LDBroadcastPaint::FillSlab(Paint,Paint.Layer,LDUIPaint::Grow(Box,7.f),LDBroadcast::Orange);LDBroadcastPaint::FillSlab(Paint,Paint.Layer+1,LDUIPaint::Grow(Box,3.f),LDBroadcast::Ink);}
+            LDBroadcastPaint::FillSlab(Paint,Paint.Layer+2,Box,LDBroadcast::Raised);
+            if(bLit)
             {
-                LDBroadcastPaint::Block(Paint,Paint.Layer,Box,LDBroadcast::Panel);
-                for(float X=float(Box.Min.X)-60.f;X<Box.Max.X;X+=20.f)
-                {Paint.Polygon(Paint.Layer+1,{FVector2D(X,Box.Max.Y),FVector2D(X+10.,Box.Max.Y),FVector2D(X+10.+Box.GetSize().Y,Box.Min.Y),FVector2D(X+Box.GetSize().Y,Box.Min.Y)},
-                    LDUIPaint::FFill::Solid(LDBroadcast::Raised),FMath::Clamp(Wipe,0.f,1.f));}
-                return;
+                const float Wipe=LDTween::Progress(FPlatformTime::Seconds()-ChangedAt,LDBroadcast::SlideIn,LDTween::ECurve::EaseOut);
+                LDBroadcastPaint::FillSlab(Paint,Paint.Layer+3,FBox2D(Box.Min,FVector2D(Box.Min.X+(Box.Max.X-Box.Min.X)*Wipe,Box.Max.Y)),Ink);
             }
-            const FLinearColor Fill=Foot==EFoot::Ready?LDBroadcast::Orange:Foot==EFoot::Host?LDBroadcast::White:LDBroadcast::Panel;
-            LDBroadcastPaint::Block(Paint,Paint.Layer,Box,LDBroadcast::Panel);
-            LDBroadcastPaint::Block(Paint,Paint.Layer+1,Shown,Fill);
-        }));
-        if(auto* TextSlot=Cast<UOverlaySlot>(FootBox->GetContent()?Cast<UOverlay>(FootBox->GetContent())->GetChildAt(1)->Slot:nullptr))
-        {TextSlot->SetHorizontalAlignment(HAlign_Center);TextSlot->SetVerticalAlignment(VAlign_Center);}
-        Layer(FootBox,HAlign_Fill,VAlign_Bottom);
+        });
+        if(UOverlaySlot* WordsSlot=Cast<UOverlaySlot>(Words->Slot)){WordsSlot->SetHorizontalAlignment(HAlign_Center);WordsSlot->SetVerticalAlignment(VAlign_Center);}
+        // A plate never grows past its share of the line, so neighbours' plates do not overlap (the name shrinks instead).
+        auto* PlateWidth=WidgetTree->ConstructWidget<USizeBox>();PlateWidth->SetMaxDesiredWidth(Line.Num()>1?FMath::Max(150.f,1920.f*Step-18.f):600.f);PlateWidth->SetContent(Plate);
+        Place(PlateWidth,X,-FeetLift+14.f,FVector2D(.5f,0.f),120);
     }
-    // The wipes and the start of a new card need a few repaints after a change; the painters read the clock themselves.
-    Row->ForceLayoutPrepass();
+    LobbyStage->ForceLayoutPrepass();
 }
 
 void ULDUIRoot::SetFrontendPage(bool bStart)
@@ -1384,8 +1738,20 @@ void ULDUIRoot::SetFrontendPage(bool bStart)
         PageSlot->SetPosition(bStart?FVector2D::ZeroVector:FVector2D(0,-50));
         FrontendPage->SetWidthOverride(bStart?940.f:560.f);
     }
-    if(FrontendPanel){FrontendPanel->SetBrushColor(bStart?LDBroadcast::Ink.CopyWithNewOpacity(.94f):FLinearColor::Transparent);}
+    // The main menu draws no panel at all (not even the rim): its rows live in the left column, so the page would be an empty frame.
+    if(FrontendPanel)
+    {
+        if(bStart){FrontendPanel->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White,0.f,LDBroadcast::White.CopyWithNewOpacity(.16f),1.f));}
+        else{FrontendPanel->SetBrush(FSlateNoResource());}
+        FrontendPanel->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.94f));
+    }
     if(FrontendLogo){FrontendLogo->SetVisibility(bStart?ESlateVisibility::Collapsed:ESlateVisibility::SelfHitTestInvisible);}
+    // The start page edits the name itself and states its own problems, so the nickname corner and the settings notice step aside.
+    if(!bFrontendHidden)
+    {
+        for(UWidget* Beside:{NameCorner.Get(),SettingsStatus?static_cast<UWidget*>(SettingsStatus->GetParent()):nullptr})
+        {if(Beside){Beside->SetVisibility(bStart?ESlateVisibility::Collapsed:ESlateVisibility::SelfHitTestInvisible);}}
+    }
     MainMenu->SetVisibility(bStart?ESlateVisibility::Collapsed:ESlateVisibility::SelfHitTestInvisible);
     StartPage->SetVisibility(bStart?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
     if(ULDStartPageDraft* Draft=StartDraft()){Draft->bStartPage=bStart;}
@@ -1446,7 +1812,7 @@ void ULDUIRoot::ShowHowTo(int32 Index)
     HowToIndex=FMath::Clamp(Index,0,LDTerms::HowToCards-1);
     HowToCount->SetText(FText::FromString(FString::Printf(TEXT("%02d/%02d"),HowToIndex+1,LDTerms::HowToCards)));
     HowToTitle->SetText(FText::FromString(LDTerms::HowToTitle(HowToIndex)));
-    HowToBody->SetText(FText::FromString(LDTerms::HowToBody(HowToIndex)));
+    HowToBody->SetText(FText::FromString(LDTerms::HowToBody(HowToIndex,HowToKeys())));
 }
 
 void ULDUIRoot::OpenHowTo()
@@ -1480,6 +1846,7 @@ bool ULDUIRoot::CloseCodex()
 {
     if(!bCodexOpen){return false;}
     bCodexOpen=false;
+    RefreshMenuStates();
     CodexPage->SetVisibility(ESlateVisibility::Collapsed);
     FrontendPage->SetVisibility(ESlateVisibility::Visible);
     if(FrontendLogo&&!bStartPage){FrontendLogo->SetVisibility(ESlateVisibility::SelfHitTestInvisible);}
@@ -1522,8 +1889,11 @@ void ULDUIRoot::RestoreFrontendPage(ALDPlayerController& PC)
     bFrontendHidden=false;
     bMenuOpen=true;
     FrontendPage->SetVisibility(ESlateVisibility::Visible);
-    for(UWidget* Corner:FrontendCorners){Corner->SetVisibility(ESlateVisibility::HitTestInvisible);}
+    // A corner that is a button (the reconnect card) takes clicks again; the others only let their own buttons take them.
+    for(UWidget* Corner:FrontendCorners){Corner->SetVisibility(Cast<UButton>(Corner)?ESlateVisibility::Visible:ESlateVisibility::SelfHitTestInvisible);}
+    if(NameCorner&&bStartPage){NameCorner->SetVisibility(ESlateVisibility::Collapsed);}
     if(FrontendLogo&&!bStartPage){FrontendLogo->SetVisibility(ESlateVisibility::SelfHitTestInvisible);}
+    RefreshMenuStates();
     PC.SetMenuOpen(true);
 }
 
@@ -1565,7 +1935,7 @@ void ULDUIRoot::Host()
     // Keep the typed join endpoint too: UE reloads the frontend map when a host travel fails.
     Draft->Address=AddressBox->GetText().ToString().TrimStartAndEnd();
     Draft->Port=PortBox->GetText().ToString().TrimStartAndEnd();
-    if(!bListenPortValid){Draft->Notice=TEXT("本机监听端口未配置（[URL] Port 无效），无法创建房间。");return;}
+    if(!bListenPortValid){Draft->Notice=TEXT("本机端口没配好，开不了房（[URL] Port）。检查游戏配置里的端口后重启游戏。");return;}
     FString Error;
     if(!LDDemoEntry::VerifyRuntimeFiles(Error)||!LDDemoEntry::VerifyWorldPackages(Error))
     {
@@ -1610,9 +1980,9 @@ void ULDUIRoot::Join()
     Draft->Address=HostName;
     Draft->Port=PortText;
     int32 Port=0;
-    if(HostName.IsEmpty()){Draft->Notice=TEXT("请输入房主 IP 或主机名。");return;}
-    if(HostName.Contains(TEXT(":"))){Draft->Notice=TEXT("IP 栏只填写地址，端口请填在右侧端口栏。");return;}
-    if(!ParsePort(PortText,Port)){Draft->Notice=TEXT("端口必须是 1–65535 的整数。");return;}
+    if(HostName.IsEmpty()){Draft->Notice=TEXT("先填房主的 IP 或主机名。");return;}
+    if(HostName.Contains(TEXT(":"))){Draft->Notice=TEXT("IP 栏只填地址，端口填在右边那栏。");return;}
+    if(!ParsePort(PortText,Port)){Draft->Notice=TEXT("端口得是 1–65535 之间的整数。");return;}
     const FString Address=FString::Printf(TEXT("%s:%d"),*HostName,Port);
     FString Error,Digest,Version;
     if(!LDDemoEntry::ValidateAddress(Address,Error)||!LDDemoEntry::ReadProductVersion(Version,Error)
@@ -1729,7 +2099,7 @@ void ULDUIRoot::CopyRoomAddress()
 {
     if(CachedRoomEndpoint.IsEmpty()){CachedRoomEndpoint=ResolveRoomEndpoint();}
     FPlatformApplicationMisc::ClipboardCopy(*CachedRoomEndpoint);
-    CopiedAddressFeedback=FString::Printf(TEXT("已复制 %s（发给好友粘贴到加入栏即可）"),*CachedRoomEndpoint);
+    CopiedAddressFeedback=FString::Printf(TEXT("已复制 %s，发给朋友粘进加入栏。"),*CachedRoomEndpoint);
     if(LobbyFeedback){LobbyFeedback->SetText(FText::FromString(CopiedAddressFeedback));LobbyFeedback->SetVisibility(ESlateVisibility::SelfHitTestInvisible);}
 }
 
@@ -1830,6 +2200,13 @@ bool ULDUIRoot::CloseTopPanel()
     if(ULDPanel* Open=OpenMainPanel())
     {
         Open->ClosePanel();
+        return true;
+    }
+    // The read-only blueprint page lies over the menu, the lobby or the results: Back closes it first.
+    if(PC->BuildBlueprints&&PC->BuildBlueprints->IsViewerOpen())
+    {
+        PC->BuildBlueprints->ToggleViewer();
+        if(PC->IsFrontend()){RefreshMenuStates();}
         return true;
     }
     if(PC->IsFrontend()){return CloseHowTo()||CloseCodex()||CloseStartPage();}
@@ -2001,7 +2378,7 @@ void ULDUIRoot::OpenConfirm(ELDRootConfirm Kind)
     case ELDRootConfirm::Exit: Message=TEXT("确认退出游戏？");break;
     default:
         Message=bHost?TEXT("你是房主：离开将结束整个房间，所有玩家返回主菜单。")
-            :bLobbyPhase?TEXT("离开后将返回主菜单；房间继续运行，其他成员仍留在 Lobby。")
+            :bLobbyPhase?TEXT("离开后将返回主菜单；房间继续运行，其他成员仍留在房间里。")
             :bResultsPhase?TEXT("离开后将返回主菜单，不能重新加入本局；结算已完成，你的记录会保留。")
             :TEXT("离开后将返回主菜单，不能重新加入本局；你的离局记录会保留，其他玩家可以继续本局。");
         break;
@@ -2033,7 +2410,7 @@ bool ULDUIRoot::PointerOverUI() const
     if(!FSlateApplication::IsInitialized()){return false;}
     if(ConfirmLayer&&ConfirmLayer->IsVisible()){return true;}
     const FVector2D Pointer=FSlateApplication::Get().GetCursorPos();
-    const UWidget* Surfaces[]={HeaderPanel.Get(),FrontendPage.Get(),LobbyPage.Get(),MenuPage.Get()};
+    const UWidget* Surfaces[]={FrontendPage.Get(),LobbyPage.Get(),MenuPage.Get()};
     for(const UWidget* Surface:Surfaces)
     {
         if(Surface&&Surface->IsVisible()&&Surface->GetCachedGeometry().IsUnderLocation(Pointer)){return true;}

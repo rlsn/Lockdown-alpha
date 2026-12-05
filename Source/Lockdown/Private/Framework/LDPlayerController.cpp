@@ -33,6 +33,8 @@
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
+#include "Character/LDHumanoidVisualComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Net/UnrealNetwork.h"
 
 ALDPlayerController::ALDPlayerController()
@@ -287,11 +289,13 @@ void ALDPlayerController::UpdateCameraManager(float DeltaSeconds)
 #if WITH_DEV_AUTOMATION_TESTS
     bDevArtCapture=DevArtCaptureCamera.IsValid();
 #endif
+    // The winner moment owns the view while it runs; the ordinary camera resumes after it.
+    const bool bWinnerView=GetLocalPlayer()&&!IsFrontend()&&!bDevArtCapture&&!IsDevFreeCameraActive()&&UpdateWinnerCamera(DeltaSeconds);
     if (GetLocalPlayer())
     {
-        if (!IsFrontend()) { UpdateLocalViewTarget(); }
+        if (!IsFrontend()&&!bWinnerView) { UpdateLocalViewTarget(); }
         if (auto* Active=Cast<ALDCharacter>(GetPawn())) { Active->UpdateOwnerPresentation(DeltaSeconds); }
-        if (!bDevArtCapture && !IsDevFreeCameraActive()) { Navigation->UpdateLocalCamera(DeltaSeconds); }
+        if (!bDevArtCapture && !IsDevFreeCameraActive() && !bWinnerView) { Navigation->UpdateLocalCamera(DeltaSeconds); }
     }
     Super::UpdateCameraManager(DeltaSeconds);
     if (!bDevArtCapture && GetLocalPlayer() && !IsFrontend() && PlayerCameraManager)
@@ -337,6 +341,92 @@ void ALDPlayerController::UpdateMusic()
 void ALDPlayerController::SetDevArtCaptureCamera(ACameraActor* Camera)
 { DevArtCaptureCamera=Camera; }
 #endif
+
+bool ALDPlayerController::UpdateWinnerCamera(float DeltaSeconds)
+{
+    const FLDResultView* Moment=ActiveWinnerMoment();
+    // Without a champion (无人获胜) the moment is only its banner; the camera stays where it was.
+    if (!Moment || !Moment->Winner.IsValid() || Moment->WinnerAtCm.IsZero())
+    {
+        if (IsValid(WinnerCamera)) { WinnerCamera->Destroy(); }
+        WinnerCamera=nullptr;
+        ClearWinnerBody();
+        return false;
+    }
+    if (!IsValid(WinnerCamera))
+    {
+        WinnerCamera=GetWorld()->SpawnActor<ACameraActor>();
+        if (!WinnerCamera)
+        {
+            UE_LOG(LogLDUI,Error,TEXT("LD_WINNER_CAMERA_CREATION_FAILED"));
+            return false;
+        }
+        const float ArmLength=Controls?Controls->Zoom:LDCamera::DefaultArmLength;
+        WinnerCameraFrom=bHasCameraPose?LastCameraPose:ALDCharacter::DefaultArmCameraPose(Moment->WinnerAtCm,ArmLength);
+        WinnerCameraAge=0.f;
+        auto* Camera=WinnerCamera->GetCameraComponent();
+        Camera->FieldOfView=bHasCameraPose?LastCameraFOV:LDCamera::FieldOfView;
+        Camera->PostProcessSettings.bOverride_MotionBlurAmount=true;
+        Camera->PostProcessSettings.MotionBlurAmount=0;
+    }
+    // A short push: from the last pose to the champion at the closest zoom, easing in and out over the first 1.2 s.
+    WinnerCameraAge+=FMath::Max(0.f,DeltaSeconds);
+    const float Alpha=FMath::InterpEaseInOut(0.f,1.f,FMath::Clamp(WinnerCameraAge/1.2f,0.f,1.f),2.f);
+    const float HalfHeight=GetDefault<ALDCharacter>()->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+    const FTransform To=ALDCharacter::DefaultArmCameraPose(Moment->WinnerAtCm+FVector(0,0,HalfHeight),LDCamera::MinArmLength);
+    FTransform Pose;
+    Pose.Blend(WinnerCameraFrom,To,Alpha);
+    WinnerCamera->SetActorTransform(Pose);
+    if (GetViewTarget()!=WinnerCamera) { SetViewTarget(WinnerCamera); }
+    ShowWinnerBody(*Moment);
+    return true;
+}
+
+void ALDPlayerController::ShowWinnerBody(const FLDResultView& Moment)
+{
+    // Observed proxies left from the stopped vision stream would stand beside (or for) the champion until they time out.
+    for (TActorIterator<ALDObservedEntityProxy> It(GetWorld()); It; ++It) { if (!It->IsHidden()) { It->SetActorHiddenInGame(true); } }
+    bWinnerMomentHidesProxies=true;
+    if (IsValid(WinnerBody)) { return; }
+    // The champion's own machine shows its own body while it has one; a champion still waiting to respawn (a timeout win
+    // counts the dead too) has none, so it gets the stand-in like every other machine.
+    if (Moment.Winner==OwnerState.ContenderId && IsValid(GetPawn())) { return; }
+    // Result rows follow the locked start roster, whose order is the contender's identity slot.
+    const int32 Row=Moment.Rows.IndexOfByPredicate([&Moment](const FLDResultRow& Each){ return Each.ContenderId==Moment.Winner; });
+    if (Row==INDEX_NONE)
+    {
+        UE_LOG(LogLDUI,Error,TEXT("LD_WINNER_BODY_NO_ROW result=%s"),*Moment.ResultId.ToString());
+        return;
+    }
+    FActorSpawnParameters Spawn;
+    Spawn.ObjectFlags|=RF_Transient;
+    Spawn.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    WinnerBody=GetWorld()->SpawnActor<AActor>(Spawn);
+    if (!WinnerBody)
+    {
+        UE_LOG(LogLDUI,Error,TEXT("LD_WINNER_BODY_CREATION_FAILED"));
+        return;
+    }
+    auto* Visual=NewObject<ULDHumanoidVisualComponent>(WinnerBody,NAME_None,RF_Transient);
+    WinnerBody->SetRootComponent(Visual);
+    WinnerBody->AddInstanceComponent(Visual);
+    Visual->RegisterComponent();
+    // Feet on the recorded spot, facing where the camera came from.
+    const float HalfHeight=GetDefault<ALDCharacter>()->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+    const FVector Toward=WinnerCameraFrom.GetLocation()-Moment.WinnerAtCm;
+    WinnerBody->SetActorLocationAndRotation(Moment.WinnerAtCm+FVector(0,0,HalfHeight),FRotator(0,Toward.Rotation().Yaw,0));
+    Visual->ApplyPalette(uint8(FMath::Min(Row,int32(ALDCharacter::ContenderPresentations)-1)));
+    Visual->Animate(FVector::ZeroVector,0.f);
+}
+
+void ALDPlayerController::ClearWinnerBody()
+{
+    if (IsValid(WinnerBody)) { WinnerBody->Destroy(); }
+    WinnerBody=nullptr;
+    if (!bWinnerMomentHidesProxies) { return; }
+    bWinnerMomentHidesProxies=false;
+    for (TActorIterator<ALDObservedEntityProxy> It(GetWorld()); It; ++It) { It->SetActorHiddenInGame(false); }
+}
 
 void ALDPlayerController::UpdateLocalViewTarget()
 {

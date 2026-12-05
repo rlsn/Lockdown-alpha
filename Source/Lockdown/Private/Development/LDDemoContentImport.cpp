@@ -827,6 +827,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("REST.BuildSec"), TEXT("ms"), TEXT("ms"), &P.RestBuildMs, 1, MAX_int64},
         {TEXT("REST.ReturnSec"), TEXT("ms"), TEXT("ms"), &P.RestReturnMs, 1, MAX_int64},
         {TEXT("REST.EntryReadyTimeoutSec"), TEXT("ms"), TEXT("ms"), &P.RestEntryReadyTimeoutMs, 1, MAX_int64},
+        {TEXT("MATCH.WinnerMomentSec"), TEXT("ms"), TEXT("ms"), &P.WinnerMomentMs, 1, MAX_int32},
+        {TEXT("MATCH.RematchReturnSec"), TEXT("ms"), TEXT("ms"), &P.RematchReturnMs, 1, MAX_int32},
         {TEXT("LIFE.ProtectionSec"), TEXT("ms"), TEXT("ms"), &P.ProtectionMs, 0, MAX_int64},
         {TEXT("SHOWDOWN.KillHealMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.ShowdownKillHealMaxHPBp, 1, 10000},
         {TEXT("SHOWDOWN.KillMomentum"), TEXT("momentum"), TEXT("p2"), &P.ShowdownKillMomentumP2, 1, MAX_int64},

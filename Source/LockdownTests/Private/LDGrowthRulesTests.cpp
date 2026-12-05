@@ -8,6 +8,7 @@
 #include "Character/LDCharacter.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Development/LDBreakoutPresets.h"
+#include "Development/LDBuildBlueprint.h"
 #include "Combat/LDCombatDirector.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDevGrowthFixture.h"
@@ -1171,6 +1172,109 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
     const int64 SubLevelXP = Progression.XPThresholds[1] - 1;
     const int64 FirstGrantXP = SubLevelXP / 2;
 
+    {
+        FLDProgressionState State;
+        FLDGrowthBuild Initial = LDProgression::StartBuild(Catalog->Get());
+        const FLDResearchBuild Recipe = LDResearch::Capture(Initial, State);
+        FLDGrowthBuild Compiled;
+        FString Error;
+        TestTrue(TEXT("A captured opening build compiles without authority mutation"),
+            LDResearch::Shape(Recipe) && LDResearch::Compile(Catalog->Get(), Recipe, 40, Compiled, Error) == ELDGrowthReason::None);
+        FLDGrowthBuild DependencyBuild = Initial;
+        DependencyBuild.Actives[0].Id = TEXT("craft_q_ground");
+        uint16 Dependent = 0, Provider = 0;
+        const auto& Content = Catalog->Get();
+        const LDProgression::FBuildContext Context{LDProgression::EMatchStage::Rest, ELDLifePhase::Alive};
+        const FLDCardTarget Target{ELDCardTargetKind::Skill, DependencyBuild.Actives[0].Id, ELDDemoElement::None};
+        if (!TestTrue(TEXT("Receive the dependent before its provider"),
+            LDProgression::ReceiveCard(Content, DependencyBuild, TEXT("build_double_stall"), 0, Dependent) == ELDGrowthReason::None
+            && LDProgression::ReceiveCard(Content, DependencyBuild, TEXT("build_gravity"), 0, Provider) == ELDGrowthReason::None))
+        { return false; }
+        FLDGrowthBuild Installed;
+        if (!TestTrue(TEXT("The provider and then the dependent form a legal build"),
+            LDProgression::ApplyInstallCard(Content, DependencyBuild, Provider, Target, Context, Installed) == ELDGrowthReason::None))
+        { return false; }
+        DependencyBuild = MoveTemp(Installed);
+        if (!TestTrue(TEXT("Install the previously acquired dependent"),
+            LDProgression::ApplyInstallCard(Content, DependencyBuild, Dependent, Target, Context, Installed) == ELDGrowthReason::None))
+        { return false; }
+        const auto DependencyRecipe = LDResearch::Capture(Installed, State);
+        TestTrue(TEXT("A captured legal build compiles despite reverse acquisition order"),
+            LDResearch::Compile(Content, DependencyRecipe, 60, Compiled, Error) == ELDGrowthReason::None
+            && LDResearch::SameBuild(DependencyRecipe, LDResearch::Capture(Compiled, State)));
+        auto MissingProvider = DependencyRecipe;
+        MissingProvider.Cards.RemoveAt(1);
+        const uint16 BeforeMissing = Compiled.NextCardSerial;
+        TestTrue(TEXT("An unresolved dependency is refused without replacing the output"),
+            LDResearch::Compile(Content, MissingProvider, 70, Compiled, Error) != ELDGrowthReason::None
+            && Compiled.NextCardSerial == BeforeMissing);
+        auto Bad = Recipe;
+        Bad.Actives[0].DefinitionId = TEXT("unknown_delivery");
+        const uint16 Before = Compiled.NextCardSerial;
+        TestTrue(TEXT("Unknown deliveries refuse without replacing the output"),
+            LDResearch::Compile(Catalog->Get(), Bad, 50, Compiled, Error) != ELDGrowthReason::None && Compiled.NextCardSerial == Before);
+        Bad = Recipe; Bad.Points[0] = 100;
+        TestTrue(TEXT("Research still enforces the points budget"),
+            LDResearch::Compile(Catalog->Get(), Bad, 50, Compiled, Error) == ELDGrowthReason::NotEnoughPoints);
+        Bad = Recipe; Bad.XP = Progression.XPThresholds[1];
+        TestTrue(TEXT("Mismatched level and XP are refused"), LDResearch::Compile(Catalog->Get(), Bad, 50, Compiled, Error) == ELDGrowthReason::NumericDomain);
+        Bad = Recipe;
+        for (int32 I = 0; I <= LDResearch::MaxCards; ++I) { Bad.Cards.AddDefaulted(); }
+        TestFalse(TEXT("Recipes are transport bounded"), LDResearch::Shape(Bad));
+        FLDDevTestCommand Apply; Apply.RequestId = 1; Apply.Op = ELDDevTestOp::ApplyResearchBuild; Apply.ResearchBuild = Recipe;
+        TestTrue(TEXT("Research commands admit a typed recipe"), LDDevTest::ValidateShape(Apply) == ELDGrowthReason::None);
+        const FGuid Human(1, 0, 0, 1), FirstAI(1, 0, 0, 2), SecondAI(1, 0, 0, 3);
+        FLDLobbyView Lobby;
+        auto& HumanMember = Lobby.Members.AddDefaulted_GetRef(); HumanMember.ContenderId = Human;
+        auto& FirstMember = Lobby.Members.AddDefaulted_GetRef(); FirstMember.ContenderId = FirstAI; FirstMember.Kind = ELDContenderKind::OpponentAI;
+        auto& SecondMember = Lobby.Members.AddDefaulted_GetRef(); SecondMember.ContenderId = SecondAI; SecondMember.Kind = ELDContenderKind::OpponentAI;
+        Apply.ResearchTarget = FirstAI;
+        auto OtherTarget = Apply; OtherTarget.ResearchTarget = SecondAI;
+        TestFalse(TEXT("Request identity includes the selected AI"), Apply.SameTerms(OtherTarget));
+        Lobby.Members.RemoveAt(0);
+        TestTrue(TEXT("Removing a human cannot retarget an AI command"),
+            LDDevTest::IsResearchAI(Lobby, Apply.ResearchTarget) && Lobby.Members[0].ContenderId == FirstAI);
+        Lobby.Members.RemoveAt(0);
+        TestFalse(TEXT("A departed AI cannot silently resolve to the next roster member"), LDDevTest::IsResearchAI(Lobby, Apply.ResearchTarget));
+        TestFalse(TEXT("A human or empty identity is not an AI"), LDDevTest::IsResearchAI(Lobby, Human) || LDDevTest::IsResearchAI(Lobby, FGuid()));
+        Apply.ResearchTarget = FGuid();
+        auto Changed = Apply; Changed.ResearchBuild.Points[0]++;
+        TestFalse(TEXT("Request replay compares the full recipe"), Apply.SameTerms(Changed));
+        Changed = Apply; Changed.Op = ELDDevTestOp::RefillResources;
+        TestTrue(TEXT("Other commands cannot smuggle a recipe"), LDDevTest::ValidateShape(Changed) == ELDGrowthReason::InvalidRequest);
+        TestFalse(TEXT("Packaged practice never admits research writes"), LDDevTest::IsPracticeOp(Apply.Op));
+        auto SpentRecipe = Recipe;
+        SpentRecipe.ExtraPoints = 20; SpentRecipe.ShopSpentPoints = 5;
+        TestTrue(TEXT("Research preserves permanently spent shop points"),
+            LDResearch::Compile(Catalog->Get(), SpentRecipe, 50, Compiled, Error) == ELDGrowthReason::None
+            && Compiled.ShopSpentPoints == 5 && Compiled.AwardedPoints == 20);
+        FString Json;
+        const FVector Bookmark(125, -250, 300);
+        TestTrue(TEXT("A preset encodes a recipe and bookmark"), LDResearch::EncodePreset(TEXT("catalog"), TEXT("map"), SpentRecipe, Bookmark, Json, Error));
+        FLDResearchBuild Loaded; FVector Position;
+        TestTrue(TEXT("Preset roundtrip preserves the complete recipe and bookmark"),
+            LDResearch::DecodePreset(TEXT("catalog"), TEXT("map"), Json, Loaded, Position, Error)
+            && LDResearch::SameBuild(Loaded, SpentRecipe) && Position == Bookmark);
+        for (const auto& Refusal : TArray<TPair<FString,FString>>{{TEXT("changed_catalog"),TEXT("map")},{TEXT("catalog"),TEXT("changed_map")}})
+        {
+            TestFalse(TEXT("A different catalog or map cannot load a preset"),
+                LDResearch::DecodePreset(Refusal.Key, Refusal.Value, Json, Loaded, Position, Error));
+            TestTrue(TEXT("A refused preset changes no output"), LDResearch::SameBuild(Loaded, SpentRecipe) && Position == Bookmark);
+        }
+        TestFalse(TEXT("Corrupt JSON is refused without replacing the draft"),
+            LDResearch::DecodePreset(TEXT("catalog"), TEXT("map"), TEXT("{"), Loaded, Position, Error));
+        TestTrue(TEXT("Corrupt JSON preserves both outputs"), LDResearch::SameBuild(Loaded, SpentRecipe) && Position == Bookmark);
+        auto PickRecipe = SpentRecipe;
+        auto& Picked = PickRecipe.Cards.AddDefaulted_GetRef();
+        Picked.DefinitionId = FName(*Catalog->Get().Cards[0].Id);
+        Picked.Target.Kind = ELDCardTargetKind::Body;
+        Picked.Target.Active = PickRecipe.Actives[0].DefinitionId;
+        TestTrue(TEXT("Body-card skill choices survive preset storage"),
+            LDResearch::EncodePreset(TEXT("catalog"), TEXT("map"), PickRecipe, Bookmark, Json, Error)
+            && LDResearch::DecodePreset(TEXT("catalog"), TEXT("map"), Json, Loaded, Position, Error)
+            && LDResearch::SameBuild(Loaded, PickRecipe));
+    }
+
     // ---- Shape ----
     const auto Command = [](uint32 Generation, uint32 Life, uint64 RequestId, ELDDevTestOp Op, int64 Amount)
     {
@@ -1970,9 +2074,46 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
         Retried.Outcome == ELDRewardOutcome::Granted && Retried.XPDelta == MonsterReward.XP
         && XP(Leaver) == LeaverXPBeforeKill + MonsterReward.XP);
 
+    FLDDevTestCommand Research = Command(Gen, 1, 28, ELDDevTestOp::ApplyResearchBuild, 0);
+    Research.ResearchBuild = LDResearch::Capture(*Development->FindBuild(Tester), *Development->FindProgression(Tester));
+    Research.ResearchTarget = FGuid(1, 2, 3, 4);
+    Status(TEXT("A guest cannot target another contender"), Growth->AdmitDevTest(Tester, Research, false),
+        ELDAdmissionStatus::AdmissionRejected, ELDGrowthReason::NotAuthority);
+    Research.ResearchTarget = FGuid();
+    Research.ResearchBuild.ExtraPoints += 7;
+    if (!Commit(TEXT("A research recipe uses the ordinary atomic install"), Research, ELDGrowthReason::None)) { return false; }
+    const uint64 ResearchRevision = Development->FindBuild(Tester)->Revision;
+    auto Conflict = Research; Conflict.ResearchBuild.ExtraPoints++;
+    Status(TEXT("A finalized research request cannot change its recipe"), Growth->AdmitDevTest(Tester, Conflict),
+        ELDAdmissionStatus::AdmissionRejected, ELDGrowthReason::RequestConflict);
+    Status(TEXT("A research receipt replays"), Growth->AdmitDevTest(Tester, Research),
+        ELDAdmissionStatus::Final, ELDGrowthReason::None);
+    TestEqual(TEXT("Recipe replay does not install twice"), Development->FindBuild(Tester)->Revision, ResearchRevision);
+    auto InvalidResearch = Research; InvalidResearch.RequestId = 29;
+    InvalidResearch.ResearchBuild.Actives[0].DefinitionId = TEXT("unknown_delivery");
+    FLDGrowthBuild CompiledResearch;
+    const auto InvalidReason = LDResearch::Compile(Catalog->Get(), InvalidResearch.ResearchBuild, 1, CompiledResearch, Error);
+    TestTrue(TEXT("The invalid recipe fails before authority installation"), InvalidReason != ELDGrowthReason::None);
+    if (!Commit(TEXT("An invalid research recipe is refused atomically"), InvalidResearch, InvalidReason)) { return false; }
+    TestEqual(TEXT("A refused recipe preserves the authority build"), Development->FindBuild(Tester)->Revision, ResearchRevision);
+    const auto* Sample = Commit(TEXT("The owner can read a research snapshot"),
+        Command(Gen, 1, 30, ELDDevTestOp::ReadResearch, 0), ELDGrowthReason::None);
+    TestTrue(TEXT("The snapshot has the committed recipe and the existing ledger fact shape"), Sample
+        && Sample->Research.Match == Gen && Sample->Research.BuildRevision == ResearchRevision
+        && Sample->Research.Facts.Num() == int32(ELDBlueprintFact::Count)
+        && LDResearch::SameBuild(Sample->Research.Build, Research.ResearchBuild));
+    auto MissingAI = Research; MissingAI.RequestId = 31; MissingAI.ResearchTarget = FGuid(1, 2, 3, 4);
+    Status(TEXT("A host may submit an AI target"), Growth->AdmitDevTest(Tester, MissingAI, true),
+        ELDAdmissionStatus::AcceptedPending, ELDGrowthReason::None);
+    if (!RunTransactions()) { return false; }
+    const auto* MissingReceipt = LastReceipt(Tester);
+    TestTrue(TEXT("A missing AI identity is rejected at commit"), MissingReceipt && MissingReceipt->Header.RequestId == 31
+        && LDGrowthWire::Reason(MissingReceipt->Header.Reason) == ELDGrowthReason::InvalidTarget);
+    TestEqual(TEXT("A missing AI never changes the owner's build"), Development->FindBuild(Tester)->Revision, ResearchRevision);
+
     // A closed match opens no new request, while a replay still answers.
     Mode->MatchPhase = ELDMatchPhase::Results;
-    Status(TEXT("A new request after the match closed"), Growth->AdmitDevTest(Tester, Command(Gen, 1, 28, ELDDevTestOp::GrantExperience, 5)),
+    Status(TEXT("A new request after the match closed"), Growth->AdmitDevTest(Tester, Command(Gen, 1, 32, ELDDevTestOp::GrantExperience, 5)),
         ELDAdmissionStatus::AdmissionRejected, ELDGrowthReason::MatchClosed);
     Status(TEXT("A replay after the match closed"), Growth->AdmitDevTest(Tester, FirstGrant), ELDAdmissionStatus::Final,
         ELDGrowthReason::None);

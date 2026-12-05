@@ -297,6 +297,14 @@
         "value": 300
       }
     ],
+    "MATCH.WinnerMomentSec": {
+      "unit": "s",
+      "value": 4
+    },
+    "MATCH.RematchReturnSec": {
+      "unit": "s",
+      "value": 20
+    },
     "REST.OpeningBuildSec": {
       "unit": "s",
       "value": 57

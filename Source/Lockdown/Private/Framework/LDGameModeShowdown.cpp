@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "Character/LDCharacter.h"
 #include "Combat/LDCombatDirector.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "Core/LDLog.h"
@@ -7,6 +8,7 @@
 #include "Region/LDMapRegistry.h"
 #include "World/LDCampDirector.h"
 #include "Engine/World.h"
+#include "Components/CapsuleComponent.h"
 
 bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& Error)
 {
@@ -77,6 +79,7 @@ bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& E
     // ground effects, and every field event is over).
     if (!Camps->ClearForFinal(Permit, Error)) { return false; }
     TurfLastFoot.Reset();
+    TurfLastDelivery.Reset();
     TurfMarkerCm.Reset();
     PendingEmblemKnocks.Reset();
     CarrierTrails.Reset();
@@ -138,6 +141,44 @@ void ALDGameMode::FillTurfStandings(TArray<FLDTurfStanding>& Rows) const
             Row.TurfsOwned += Reducer.GetGraffitiOwner() == Id ? 1 : 0;
             Row.GuardMs += Reducer.GetBankedGuardMs(Id);
         }
+    }
+}
+
+void ALDGameMode::FillResultDecider(FLDResultView& View) const
+{
+    View.Decider = ELDResultDecider::None;
+    View.DecidingGate = 0;
+    View.DecidingEmblem = 0;
+    View.WinnerAtCm = FVector::ZeroVector;
+    if (!View.Winner.IsValid()) { return; }
+    const FLDLifeRecord* Life = Lives.Find(View.Winner);
+    const APawn* Body = Life ? Life->Actor.Get() : nullptr;
+    // The champion's feet, as TurfLastFoot records them for a champion without a body.
+    if (const auto* Character = Cast<ACharacter>(Body))
+    {
+        View.WinnerAtCm = Character->GetActorLocation() - FVector(0, 0, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+    }
+    else if (Body) { View.WinnerAtCm = Body->GetActorLocation(); }
+    else if (const FVector* Foot = TurfLastFoot.Find(View.Winner)) { View.WinnerAtCm = *Foot; }
+    if (View.Reason == ELDMatchEndReason::ScoreReached)
+    {
+        // The winning delivery is the champion's latest one, at the winning score.
+        const TPair<uint8, int32>* Delivery = TurfLastDelivery.Find(View.Winner);
+        if (Delivery && Delivery->Value > 0 && Delivery->Value == TurfRush.GetScore(View.Winner))
+        {
+            View.Decider = ELDResultDecider::Delivery;
+            View.DecidingGate = Delivery->Key;
+            View.DecidingEmblem = Delivery->Value;
+        }
+    }
+    else if (View.Reason == ELDMatchEndReason::ScoreTimeout)
+    {
+        TArray<FLDTurfStanding> Rows;
+        FillTurfStandings(Rows);
+        static const ELDResultDecider ByCriterion[] = {ELDResultDecider::Score, ELDResultDecider::EarlierScore,
+            ELDResultDecider::TurfsHeld, ELDResultDecider::GuardTime};
+        const int32 Criterion = FLDTurfRush::TimeoutDecidingCriterion(Rows, View.Winner);
+        if (Criterion >= 0 && Criterion < int32(UE_ARRAY_COUNT(ByCriterion))) { View.Decider = ByCriterion[Criterion]; }
     }
 }
 
@@ -209,6 +250,12 @@ bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool
     TArray<FGuid> Reached;
     if (!TurfRush.Step(AtMs, Bodies, Events, Reached, Error)) { return false; }
     LogTurfEvents(Events);
+    for (const FLDTurfEvent& Event : Events)
+    {
+        if (Event.Kind != ELDTurfEventKind::Delivered) { continue; }
+        const int32 Gate = TurfRush.GetGates().IndexOfByPredicate([&Event](const FLDTurfGate& Each) { return Each.Id == Event.Gate; });
+        if (Gate >= 0 && Gate < MAX_uint8) { TurfLastDelivery.Add(Event.Contender, TPair<uint8, int32>(uint8(Gate), Event.Score)); }
+    }
     bOutChanged = !Events.IsEmpty();
     // Every turf learns who carries now; a carrier contests a turf but never progresses it.
     for (const FGuid& Id : RosterOrder)

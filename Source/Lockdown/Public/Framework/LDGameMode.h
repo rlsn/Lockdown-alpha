@@ -299,6 +299,10 @@ public:
     // A dead field life waiting for its respawn timer respawns at the next boundary.
     bool DevRevive(const FGuid& Contender, const FLDGameplayWritePermit& Permit, FString& Error);
     bool DevTeleport(const FGuid& Contender, const FVector& CameraPosition, const FLDGameplayWritePermit& Permit, FString& Error);
+    FGuid DevResearchAI(const FGuid& Target) const;
+    bool DevControlResearchAI(const FGuid& Target, bool bPaused, const FLDGameplayWritePermit& Permit, FString& Error);
+    bool DevResearchSpeed(int64 Percent, const FLDGameplayWritePermit& Permit, FString& Error);
+    void DevRestoreResearchSpeed();
 #endif
     // A body moved outside its native motion (a teleport such as a swap): its life's motion stream continues from the new
     // foot and support, and a contender's capture presence is judged again there. A failure is an authority fault.
@@ -315,6 +319,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     bool bDevShowdownEntryPending = false;
     bool bRuntimeDevTest = false;
+    TOptional<float> ResearchOriginalSpeed;
     TSet<FGuid> DevPeaceful;
     TSet<FGuid> DevInvulnerable;
 #endif
@@ -425,6 +430,22 @@ private:
     uint8 HostDefaultOpponents = 0;
     FGuid PreviousLobbyResultId;
     TMap<FGuid, FGuid> PreviousLobbyAI;
+    // ---- the results page (App Spec §7, Framework/LDGameModeSession.cpp) ----
+    // The present humans' 再来一局 votes on the locked result; the winner moment's end and the automatic return in server
+    // world seconds (0 when the match content gave none); the timer that takes the room back to the Lobby.
+    TSet<FGuid> RematchVotes;
+    double WinnerMomentEndsAt = 0;
+    double RematchReturnAt = 0;
+    FTimerHandle RematchTimer;
+    FTimerHandle RematchVoteTimer;
+    // Starts the winner moment and the return countdown of the result that just locked.
+    void OpenRematch();
+    void ClearRematch();
+    // Every present, connected human voted 再来一局 (and there is at least one).
+    bool RematchAgreed() const;
+    // Takes the room back to the Lobby when Result is still the locked result (and, for bOnlyIfAgreed, every present
+    // human still wants another round); anything older does nothing.
+    void ReturnForRematch(FGuid Result, bool bOnlyIfAgreed);
     bool AdmitRoomMember(ALDPlayerController* Controller, FString& Reason, bool bFromRoomTravel = false);
     bool BeginPracticeTravel(bool bEntering, FString& Detail);
     bool bPracticeRoomSelected = false;
@@ -525,6 +546,10 @@ private:
     TArray<FLDEmblemKnock> PendingEmblemKnocks;
     // 跑没影: each carried emblem's feet since its pickup, the source of its carrier's delayed public marker.
     LDTurfRush::FEmblemTrails CarrierTrails;
+    // The winner moment's delivery: each contender's latest delivery (gate index in TurfRush's gates, emblem number).
+    TMap<FGuid, TPair<uint8, int32>> TurfLastDelivery;
+    // The winner moment's facts of a result about to lock (decider, gate, emblem, where the champion stood).
+    void FillResultDecider(FLDResultView& View) const;
     // 画地: each turf's zone contests change with the zones over it, published before the turfs close the boundary.
     bool PublishZoneContests(int64 AtMs, FString& Error);
     // 画地 for the owner: the circles (FLDOwnerPacingView::ZoneContestMask) a zone of the contender's own contests now; a

@@ -3,14 +3,22 @@
 ## 打包与产物
 
 ```powershell
-.\Scripts\PackageWin64.ps1
+.\Scripts\PackageWin64.ps1                 # 全量 cook
+.\Scripts\PackageWin64.ps1 -Iterate        # 只重 cook 本工作区上次 cook 后改过的包
+.\Scripts\PackageWin64.ps1 -SkipCook       # 只改了 C++：重编 exe，沿用上次 cook 的内容
 .\Scripts\OpenPackaged.ps1 -PackageRoot '<本次 Archive 目录>'
 ```
 
 打包脚本先检查 Demo 源/载荷/contract，再验证 Bootstrap，将前端、Demo 对局与特效测试关卡一起烹饪进 Win64 包。
-成功输出记录独立的 Demo entry contract、产品版本、源输入与包文件摘要。
+成功输出记录独立的 Demo entry contract、产品版本、cook 方式（`full`/`iterate`/`skip`）、源输入与包文件摘要。
+编译并行度默认交给 UBT（每物理核一个动作，按空闲内存收紧），`-MaxParallelActions` 只在需要压低时传。
+`-Iterate`、`-SkipCook` 复用本工作区 `Saved/Cooked` 里上一次的 cook，工作区还没有时直接失败；
+`-SkipCook` 只换 exe 和随 exe 暂存的载荷文件，改过的资产与生成资产不会进包；改了这些时用 `-Iterate`，发布与验收用全量 cook。
 包内不带用不上的引擎附件：`Lockdown.uproject` 关闭默认启用的 `NNEDenoiser`（连带它拉进的 ONNX Runtime、
-DirectML 与降噪模型），脚本删去 UAT 按 Development 配置一律放入、但 D3D12 包从不加载的 Vulkan 校验层。
+DirectML 与降噪模型），并把一批游戏不用的默认引擎插件（媒体播放、Metasound、Paper2D、LiveLink、消息总线等）限定为只在编辑器加载；
+脚本删去 UAT 按 Development 配置一律放入、但 D3D12 包从不加载的 Vulkan 校验层，以及只在 `-d3ddebug` 时加载的 `d3d12SDKLayers.dll`；
+GPU 崩溃转储用的 Aftermath 与写调用栈用的 `dbghelp.dll` 保留。`DefaultGame.ini` 把 Development 包的 Oodle 压缩等级设为 7（与发行包相同）。
+资产开始引用其中某个插件（名称表出现它的 `/Script/<模块>`）时，把它从限定列表里移除。
 `OpenPackaged.ps1` 拒绝没有对应 manifest、包含旧 map set 或可执行文件摘要不符的包。
 打包完成不代表运行、联机或新 Demo 验收已经通过。
 
@@ -37,7 +45,7 @@ DirectML 与降噪模型），脚本删去 UAT 按 Development 配置一律放�
   `Scripts` 下的 Python 测试（与 `unittest discover` 同一组测试和通过规则，带类级夹具的测试类整体留在一个进程里）。
   工作进程不是守护进程，测试可以再开进程：`ExportDemoNativeFixtures.py` 默认按 CPU 数并行编译夹具用例
   （`--jobs` 可调，输出字节与串行一致），`RunTests.ps1` 经 `--cache` 走同一导出。
-  其中 `TestRuleReport.py` 核对源码注册与必需集合一致，跳过数据导入组的原生运行依赖这一点发现漏登记的测试。
+  其中 `TestRuleReport.py` 核对门禁集合就是源码注册宏里的全部规则测试且没有重名；注册了却没跑出结果的测试（被编译掉、注册失败）会让原生门禁失败。
   不需要 Unreal 与 LFS 内容；本地也可直接运行 `python -B .\Scripts\RunPythonTests.py`。
   每次运行的完整输出另存到 `Artifacts\PythonTests\<时间>-<pid>.log`（保留最近 10 个），输出最后一行 `Log:` 给出路径；
   失败的测试 id 记在 `Artifacts\PythonTests\last-failed.json`，每次运行覆盖。`--failed` 只重跑这些测试，

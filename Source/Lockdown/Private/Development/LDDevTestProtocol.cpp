@@ -10,7 +10,8 @@ bool FLDDevTestCommand::SameTerms(const FLDDevTestCommand& Other) const
 {
     return Generation == Other.Generation && Life == Other.Life && RequestId == Other.RequestId && Op == Other.Op
         && Amount == Other.Amount && Definition == Other.Definition && Slot == Other.Slot && Stat == Other.Stat
-        && CameraPosition == Other.CameraPosition;
+        && CameraPosition == Other.CameraPosition && ResearchTarget == Other.ResearchTarget
+        && LDResearch::SameBuild(ResearchBuild, Other.ResearchBuild);
 }
 
 bool LDDevTest::IsKnownOp(ELDDevTestOp Op)
@@ -41,6 +42,11 @@ bool LDDevTest::IsKnownOp(ELDDevTestOp Op)
     case ELDDevTestOp::GrantTestPoints:
     case ELDDevTestOp::SetDummyInfiniteHealth:
     case ELDDevTestOp::SetNoCooldown:
+    case ELDDevTestOp::ApplyResearchBuild:
+    case ELDDevTestOp::ReadResearch:
+    case ELDDevTestOp::SetResearchAIPaused:
+    case ELDDevTestOp::SetResearchSpeed:
+    case ELDDevTestOp::BringResearchAI:
     case ELDDevTestOp::SetSkill:
     case ELDDevTestOp::InstallCard:
     case ELDDevTestOp::UnlockSlots:
@@ -84,6 +90,11 @@ const TCHAR* LDDevTest::OpName(ELDDevTestOp Op)
     case ELDDevTestOp::GrantTestPoints: return TEXT("GrantTestPoints");
     case ELDDevTestOp::SetDummyInfiniteHealth: return TEXT("SetDummyInfiniteHealth");
     case ELDDevTestOp::SetNoCooldown: return TEXT("SetNoCooldown");
+    case ELDDevTestOp::ApplyResearchBuild: return TEXT("ApplyResearchBuild");
+    case ELDDevTestOp::ReadResearch: return TEXT("ReadResearch");
+    case ELDDevTestOp::SetResearchAIPaused: return TEXT("SetResearchAIPaused");
+    case ELDDevTestOp::SetResearchSpeed: return TEXT("SetResearchSpeed");
+    case ELDDevTestOp::BringResearchAI: return TEXT("BringResearchAI");
     case ELDDevTestOp::SetSkill: return TEXT("SetSkill");
     case ELDDevTestOp::InstallCard: return TEXT("InstallCard");
     case ELDDevTestOp::UnlockSlots: return TEXT("UnlockSlots");
@@ -109,7 +120,14 @@ bool LDDevTest::IsMatchWide(ELDDevTestOp Op)
     return Op == ELDDevTestOp::RefreshCamps || Op == ELDDevTestOp::OpenCapture || Op == ELDDevTestOp::SkipPreparation
         || Op == ELDDevTestOp::SetDailyPreset || Op == ELDDevTestOp::SetDummyInfiniteHealth
         || Op == ELDDevTestOp::SetCountdownPaused || Op == ELDDevTestOp::AdvanceCountdown || Op == ELDDevTestOp::DecideMatch
+        || Op == ELDDevTestOp::SetResearchAIPaused || Op == ELDDevTestOp::SetResearchSpeed || Op == ELDDevTestOp::BringResearchAI
         || Op == ELDDevTestOp::ClearGroundStates;
+}
+
+bool LDDevTest::IsResearchAI(const FLDLobbyView& Lobby, const FGuid& Target)
+{
+    return Target.IsValid() && Lobby.Members.ContainsByPredicate([&Target](const FLDLobbyMember& Member)
+    { return Member.ContenderId == Target && Member.Kind == ELDContenderKind::OpponentAI; });
 }
 
 ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
@@ -118,6 +136,24 @@ ELDGrowthReason LDDevTest::ValidateShape(const FLDDevTestCommand& Command)
     {
         return ELDGrowthReason::InvalidRequest;
     }
+    if (Command.Op >= ELDDevTestOp::ApplyResearchBuild && Command.Op <= ELDDevTestOp::BringResearchAI)
+    {
+        const bool bApply = Command.Op == ELDDevTestOp::ApplyResearchBuild;
+        const bool bAI = Command.Op == ELDDevTestOp::SetResearchAIPaused || Command.Op == ELDDevTestOp::BringResearchAI;
+        if (Command.Stat || Command.Slot || !(Command.Definition == FLDDefinitionWire())
+            || Command.CameraPosition != FVector::ZeroVector
+            || (!bApply && !bAI && Command.ResearchTarget.IsValid()) || (bAI && !Command.ResearchTarget.IsValid())
+            || !LDResearch::Shape(Command.ResearchBuild, !bApply)) { return ELDGrowthReason::InvalidRequest; }
+        if (Command.Op == ELDDevTestOp::SetResearchSpeed)
+        {
+            return Command.Amount == 25 || Command.Amount == 50 || Command.Amount == 100 || Command.Amount == 200
+                ? ELDGrowthReason::None : ELDGrowthReason::NumericDomain;
+        }
+        return Command.Op == ELDDevTestOp::SetResearchAIPaused ? (Command.Amount == 0 || Command.Amount == 1
+            ? ELDGrowthReason::None : ELDGrowthReason::NumericDomain)
+            : Command.Amount == 0 ? ELDGrowthReason::None : ELDGrowthReason::NumericDomain;
+    }
+    if (Command.ResearchTarget.IsValid() || !LDResearch::Shape(Command.ResearchBuild, true)) { return ELDGrowthReason::InvalidRequest; }
     const bool bSetAttribute = Command.Op == ELDDevTestOp::SetAttribute;
     bool bAmountValid = Command.Amount == 0;
     switch (Command.Op)
@@ -306,6 +342,11 @@ const TCHAR* LDDevTest::OpLabel(ELDDevTestOp Op)
     case ELDDevTestOp::GrantTestPoints: return TEXT("给予属性点");
     case ELDDevTestOp::SetDummyInfiniteHealth: return TEXT("假人无限生命");
     case ELDDevTestOp::SetNoCooldown: return TEXT("无限技能");
+    case ELDDevTestOp::ApplyResearchBuild: return TEXT("应用研究构筑");
+    case ELDDevTestOp::ReadResearch: return TEXT("采样");
+    case ELDDevTestOp::SetResearchAIPaused: return TEXT("AI 决策");
+    case ELDDevTestOp::SetResearchSpeed: return TEXT("模拟速度");
+    case ELDDevTestOp::BringResearchAI: return TEXT("召回测试对手");
     case ELDDevTestOp::SetSkill: return TEXT("装备技能");
     case ELDDevTestOp::InstallCard: return TEXT("装上卡牌");
     case ELDDevTestOp::UnlockSlots: return TEXT("解锁技能槽");

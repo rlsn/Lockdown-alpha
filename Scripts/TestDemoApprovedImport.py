@@ -332,6 +332,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("REST.OpeningBuildSec", "ms", "57"), ("REST.BuildSec", "ms", "177"),
             ("REST.ReturnSec", "ms", "3"),
             ("REST.EntryReadyTimeoutSec", "ms", "30"),
+            # APP_SPEC §7: the winner moment and the results page's automatic return to the room.
+            ("MATCH.WinnerMomentSec", "ms", "4"), ("MATCH.RematchReturnSec", "ms", "20"),
             # The rest PK (R1 and R2): sign-up inside the build step, then draw+betting, ready, fight, and settlement+payout.
             # Issue #287 spec §10-§11 (P6): the showdown kill reward, respawn, objectives, hotspots, affixes and hidden things.
             ("SHOWDOWN.KillHealMaxHPRatio", "ratio", ".35"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("SHOWDOWN.KillMomentum", "momentum", "50"),

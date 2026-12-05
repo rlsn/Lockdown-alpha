@@ -6,7 +6,12 @@
 #include "Components/TextBlock.h"
 #include "Containers/Ticker.h"
 #include "Development/LDDevTestProtocol.h"
+#include "Development/LDResearchWorkbench.h"
 #include "Development/LDDemoContentDefinitions.h"
+#include "AI/LDOpponentController.h"
+#include "Components/ComboBoxString.h"
+#include "Components/PanelWidget.h"
+#include "Components/WidgetSwitcher.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
 #include "Framework/LDGameState.h"
@@ -30,12 +35,15 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+#include "GameFramework/WorldSettings.h"
 #include "Serialization/JsonSerializer.h"
 #include "UI/LDControlSettings.h"
 #include "UI/LDControlsPanel.h"
 #include "UI/LDHUD.h"
 #include "UI/LDUIRoot.h"
 #include "UI/LDWidgets.h"
+#include "UI/LDDevTestPanel.h"
 #include "UI/LDWorkshop.h"
 #include "UnrealClient.h"
 #include "Core/LDLog.h"
@@ -60,6 +68,10 @@ public:
     bool bCapturing=false,bFrontend=false,bClient=false,bAllSizes=false;
     TArray<FString> Missed;
     TWeakObjectPtr<UNiagaraComponent> ArtTestSmoke;
+    bool bResearchSampleReceived=false,bResearchHostDenied=false;
+    uint64 ResearchReadRequest=0,ResearchHostRequest=0;
+    TWeakObjectPtr<ALDOpponentController> ResearchAI;
+    uint32 ResearchOrders=0,ResearchActions=0,ResearchBuilds=0;
     // -LDUICoveragePages=A,B: only pages whose name starts with one of these are shot. The pages before them still run
     // (they are how the match gets there) without their shots, and the run ends after the last wanted page.
     TArray<FString> Wanted;
@@ -116,6 +128,72 @@ public:
         if(!Button||!Button->GetIsEnabled()||!Button->IsVisible()){return false;}
         Button->OnClicked.Broadcast();
         return true;
+    }
+    void ExerciseResearchPreset(ALDPlayerController& PC,ULDDevTestPanel& Panel)
+    {
+        auto* Picker=Cast<UComboBoxString>(Panel.GetWidgetFromName(TEXT("ResearchPresetPicker")));
+        auto* Level=Cast<UEditableTextBox>(Panel.GetWidgetFromName(TEXT("ResearchLevel")));
+        if(!Picker||!Level||!PC.GetPawn()){Check(false,TEXT("Research preset controls and owner body exist"));return;}
+        int32 Index=INDEX_NONE;FString Path;
+        for(int32 I=0;I<LDResearch::PresetSlots;++I)
+        {
+            const FString Candidate=FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("ResearchWorkbench"),FString::Printf(TEXT("Preset%d.json"),I+1));
+            if(!IFileManager::Get().FileExists(*Candidate)&&!IFileManager::Get().FileExists(*(Candidate+TEXT(".tmp"))))
+            {Index=I;Path=Candidate;break;}
+        }
+        if(Index==INDEX_NONE){Check(false,TEXT("Preset exercise requires an unused slot; existing files are untouched"));return;}
+        Picker->SetSelectedIndex(Index);
+        const FString SavedLevel=Level->GetText().ToString();
+        const FVector SavedPosition=PC.GetPawn()->GetActorLocation();
+        Check(Click(&Panel,TEXT("ResearchTab2"))&&Click(&Panel,TEXT("ResearchRememberPlace"))
+            &&Click(&Panel,TEXT("ResearchTab1"))&&Click(&Panel,TEXT("ResearchSavePreset")),
+            TEXT("Real scene/build controls save a local preset"));
+        FLDResearchBuild Recipe;FVector Position;FString Problem;
+        const bool Loaded=LDResearch::Load(Index,PC.OwnerState.Growth.Progression.CatalogDigest.ToHex(),
+            UWorld::RemovePIEPrefix(PC.GetWorld()->GetOutermost()->GetName()),Recipe,Position,Problem);
+        Check(Loaded&&FString::FromInt(Recipe.Level)==SavedLevel&&Position.Equals(SavedPosition,.001)&&!Recipe.Cards.IsEmpty(),
+            TEXT("The preset file persists the captured build and scene bookmark"),Problem);
+        FLDResearchBuild Replaced;FVector ReplacedPosition;
+        Check(Click(&Panel,TEXT("ResearchSavePreset"))&&LDResearch::Load(Index,
+            PC.OwnerState.Growth.Progression.CatalogDigest.ToHex(),UWorld::RemovePIEPrefix(PC.GetWorld()->GetOutermost()->GetName()),
+            Replaced,ReplacedPosition,Problem)&&LDResearch::SameBuild(Recipe,Replaced)&&ReplacedPosition.Equals(SavedPosition,.001),
+            TEXT("Saving again safely replaces the probe-owned preset"),Problem);
+        Level->SetText(FText::FromString(TEXT("0")));
+        Check(Click(&Panel,TEXT("ResearchLoadPreset"))&&Level->GetText().ToString()==SavedLevel,
+            TEXT("Loading restores the saved draft through the real control"));
+        if(IFileManager::Get().FileExists(*Path))
+        {Check(IFileManager::Get().Delete(*Path),TEXT("Only the probe-created preset file is removed"));}
+    }
+    void CheckResearchLayout(ULDDevTestPanel& Panel,const FString& Name)
+    {
+        const auto* Switcher=Cast<UWidgetSwitcher>(Panel.GetWidgetFromName(TEXT("ResearchPages")));
+        const auto* Columns=Switcher?Cast<UPanelWidget>(Switcher->GetActiveWidget()):nullptr;
+        const UWidget* Area=Panel.GetWidgetFromName(TEXT("ResearchPageArea"));
+        if(!Columns||!Area){Check(false,TEXT("The research layout has an active page"));return;}
+        const auto& PageGeometry=Area->GetCachedGeometry();
+        const FVector2D PageMin=PageGeometry.LocalToAbsolute(FVector2D::ZeroVector);
+        const FVector2D PageMax=PageGeometry.LocalToAbsolute(PageGeometry.GetLocalSize());
+        TArray<FString> Outside;
+        for(int32 I=0;I<Columns->GetChildrenCount();++I)
+        {
+            UWidget* Column=Columns->GetChildAt(I);const auto& CG=Column->GetCachedGeometry();
+            const FVector2D A=CG.LocalToAbsolute(FVector2D::ZeroVector),B=CG.LocalToAbsolute(CG.GetLocalSize());
+            const FVector2D Min(FMath::Max(PageMin.X,A.X)-1.,FMath::Max(PageMin.Y,A.Y)-1.);
+            const FVector2D Max(FMath::Min(PageMax.X,B.X)+1.,FMath::Min(PageMax.Y,B.Y)+1.);
+            TFunction<void(UWidget*)> Visit=[&](UWidget* Widget)
+            {
+                if(!Widget||!Widget->IsVisible()){return;}
+                const auto& G=Widget->GetCachedGeometry();
+                const FVector2D Start=G.LocalToAbsolute(FVector2D::ZeroVector),End=G.LocalToAbsolute(G.GetLocalSize());
+                if(Start.X<Min.X||Start.Y<Min.Y||End.X>Max.X||End.Y>Max.Y)
+                {Outside.AddUnique(FString::Printf(TEXT("%s: (%.1f,%.1f)-(%.1f,%.1f), column (%.1f,%.1f)-(%.1f,%.1f)"),
+                    *Widget->GetName(),Start.X,Start.Y,End.X,End.Y,Min.X,Min.Y,Max.X,Max.Y));}
+                if(auto* Container=Cast<UPanelWidget>(Widget))
+                {for(int32 C=0;C<Container->GetChildrenCount();++C){Visit(Container->GetChildAt(C));}}
+            };
+            Visit(Column);
+        }
+        Check(Outside.IsEmpty(),TEXT("Research page contents fit both their column and page: ")+Name,FString::Join(Outside,TEXT(", ")));
     }
     bool Dev(ALDPlayerController& PC,ELDDevTestOp Op,int64 Amount,FName Definition=NAME_None)
     {
@@ -282,12 +360,10 @@ public:
             if (Once(Now,0))
             {
                 Check(!Panel->IsVisible(),TEXT("Art performance is off by default"));
-                PC.RootUI->ToggleMenu();
             }
             if (Once(Now,1,.5))
             {
-                Check(Click(PC.RootUI,TEXT("MatchArtPerformance"))&&Panel->IsVisible(),TEXT("Menu row opens art performance"));
-                PC.RootUI->ToggleMenu();
+                Check(PC.HUDUI->ToggleArtPerformance()&&Panel->IsVisible(),TEXT("Settings switch opens art performance"));
                 auto* System=LoadObject<UNiagaraSystem>(nullptr,
                     TEXT("/Game/ThirdParty/CCBY/PotaVFX_Smoke/VFX/System/ColorSmoke/NS_SmokeGradient_Loop.NS_SmokeGradient_Loop"));
                 if (System)
@@ -310,13 +386,10 @@ public:
                 Check(Panel->IsVisible()&&!PC.RootUI->IsMenuOpen(),TEXT("Art performance remains visible while playing"));
                 Check(Rows.Num()==3&&HasPositiveCount(Rows[0])&&HasPositiveCount(Rows[1])&&HasPositiveCount(Rows[2]),
                     TEXT("Rendered frame supplies DP, primitives and active Niagara particles"),Value);
-                PC.RootUI->ToggleMenu();
             }
             if (Once(Now,3,3.))
             {
-                Check(Click(PC.RootUI,TEXT("MatchArtPerformance"))&&!Panel->IsVisible(),TEXT("Menu row hides art performance again"));
-                Click(PC.RootUI,TEXT("MatchArtPerformance"));
-                PC.RootUI->ToggleMenu();
+                Check(!PC.HUDUI->ToggleArtPerformance()&&!Panel->IsVisible(),TEXT("Settings switch hides art performance again"));
             }
             return Settled(Now,3.5);
         },15.,false});
@@ -362,6 +435,73 @@ public:
         if (Wanted.Num()==1 && Wanted[0]==TEXT("Match_RestArtPerformance"))
         {
             PlanArtPerformance();
+            return;
+        }
+        if(!Wanted.IsEmpty()&&!Wanted.ContainsByPredicate([](const FString& P){return !P.StartsWith(TEXT("Match_Research"));}))
+        {
+            Pages.Add({TEXT("Research_Field"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(InPhase(PC,ELDMatchPhase::Rest)&&Once(Now,100+int32((Now-PageAt)/3.))){Dev(PC,ELDDevTestOp::SkipPreparation,0);}
+                if(!InPhase(PC,ELDMatchPhase::Development)){return false;}
+                if(Once(Now,0)){HeldAt=Now;Dev(PC,ELDDevTestOp::ApplyBreakoutPreset,0,TEXT("breakout_blood_bull"));}
+                if(Now-HeldAt>1.&&Once(Now,1)){Dev(PC,ELDDevTestOp::SetCountdownPaused,1);}
+                return Now-HeldAt>3.;
+            },60.,false});
+            for(int32 I=0;I<6;++I)
+            {
+                Pages.Add({FString::Printf(TEXT("Match_Research%d"),I),[this,I](ALDPlayerController& PC,double Now)
+                {
+                    if(!PC.HUDUI||!PC.HUDUI->DevTestPanel){return false;}
+                    auto* Panel=PC.HUDUI->DevTestPanel.Get();
+                    if(Once(Now,0))
+                    {
+                        if(!Panel->IsPanelOpen()){PC.ToggleDevTestMenu();}
+                        Check(Click(Panel,FName(*FString::Printf(TEXT("ResearchTab%d"),I))),TEXT("The workflow tab is an enabled production button"));
+                    }
+                    if(I==1&&Once(Now,1,.5)){Check(Click(Panel,TEXT("ResearchReadBuild")),TEXT("The draft reads the real owner recipe"));}
+                    if(I==1&&Once(Now,5,1.)){ExerciseResearchPreset(PC,*Panel);}
+                    if(I==3&&Once(Now,5,.3)){Dev(PC,ELDDevTestOp::SetResearchSpeed,200);}
+                    if(I==3&&Once(Now,6,.8))
+                    {
+                        Check(FMath::IsNearlyEqual(PC.GetWorld()->GetWorldSettings()->TimeDilation,2.f),TEXT("Research speed changes the real simulation"));
+                        Dev(PC,ELDDevTestOp::SetResearchSpeed,100);
+                    }
+                    if(I==3&&Once(Now,7,1.3))
+                    {Check(FMath::IsNearlyEqual(PC.GetWorld()->GetWorldSettings()->TimeDilation,1.f),TEXT("Simulation speed can be restored while running"));}
+                    if(I==4&&Once(Now,5,.5))
+                    {
+                        if(auto* Mode=PC.GetWorld()->GetAuthGameMode<ALDGameMode>())
+                        {
+                            for(const auto& Member:Mode->ReadLobby().Members)
+                            {
+                                if(Member.Kind==ELDContenderKind::OpponentAI)
+                                {ResearchAI=Cast<ALDOpponentController>(Mode->FindContenderController(Member.ContenderId));break;}
+                            }
+                        }
+                        Check(ResearchAI.IsValid()&&Click(Panel,TEXT("ResearchPauseAI")),TEXT("The AI pause control targets a registered native opponent"));
+                    }
+                    if(I==4&&Once(Now,6,1.))
+                    {
+                        const auto* AI=ResearchAI.Get();
+                        Check(AI&&AI->IsResearchPaused()&&!AI->Navigation->IsAuthorityActive(),TEXT("Pausing cancels the AI's authoritative orders"));
+                        if(AI){const auto& T=AI->GetRequestTally();ResearchOrders=T.Orders;ResearchActions=T.Actions;ResearchBuilds=T.Builds;}
+                    }
+                    if(I==4&&Once(Now,7,2.5))
+                    {
+                        const auto* AI=ResearchAI.Get();
+                        Check(AI&&AI->IsResearchPaused()&&AI->GetRequestTally().Orders==ResearchOrders
+                            &&AI->GetRequestTally().Actions==ResearchActions&&AI->GetRequestTally().Builds==ResearchBuilds,
+                            TEXT("A paused AI submits no new movement, combat or build decisions"));
+                        Check(Click(Panel,TEXT("ResearchResumeAI")),TEXT("The AI resume control is enabled"));
+                    }
+                    if(I==4&&Once(Now,8,3.))
+                    {Check(ResearchAI.IsValid()&&!ResearchAI->IsResearchPaused(),TEXT("Resuming releases the native AI decision loop"));}
+                    if(I==5&&Once(Now,2,.5)){Click(Panel,TEXT("ResearchBaseline"));}
+                    if(I==5&&Once(Now,3,2.5)){Click(Panel,TEXT("ResearchTrialA"));}
+                    if(I==5&&Once(Now,4,4.5)){Click(Panel,TEXT("ResearchTrialB"));}
+                    return Panel->IsPanelOpen()&&Settled(Now,I==5?7.:I==4?4.:2.);
+                },20.});
+            }
             return;
         }
         Pages.Add({TEXT("Match_RestRingClosed"),[this](ALDPlayerController& PC,double Now)
@@ -908,6 +1048,35 @@ public:
                 for(int32 Try=0;Try<200;++Try){if(InPhase(PC,ELDMatchPhase::Lobby)&&!PC.OwnerState.bReady&&Once(Now,Try,2.*Try)){PC.SetDemoReady(true);}}
                 return !InPhase(PC,ELDMatchPhase::Lobby)&&!InPhase(PC,ELDMatchPhase::Starting)&&Settled(Now,8.);
             },600.,false});
+        if(FParse::Param(FCommandLine::Get(),TEXT("LDUICoverageResearch")))
+        {
+            Pages.Add({TEXT("Guest_Research"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0))
+                {
+                    const TWeakPtr<FUICoverageProbe> Weak=AsShared();
+                    PC.OnDevTestResult.AddLambda([Weak](const FLDDevTestResult& R)
+                    {
+                        const auto Self=Weak.Pin();if(!Self){return;}
+                        if(R.RequestId==Self->ResearchReadRequest&&R.Status==ELDAdmissionStatus::Final&&R.bHasReceipt)
+                        {
+                            Self->bResearchSampleReceived=R.Receipt.Header.Outcome==ELDReceiptOutcome::Applied
+                                &&R.Receipt.Research.Match==R.Generation&&!R.Receipt.Research.Facts.IsEmpty();
+                        }
+                        if(R.RequestId==Self->ResearchHostRequest&&R.Status==ELDAdmissionStatus::AdmissionRejected)
+                        {Self->bResearchHostDenied=LDGrowthWire::Reason(R.Reason)==ELDGrowthReason::NotAuthority;}
+                    });
+                }
+                if(Once(Now,1,.5)){ELDGrowthReason Reason;ResearchReadRequest=PC.SubmitDevTest(ELDDevTestOp::ReadResearch,0,Reason);}
+                if(bResearchSampleReceived&&Once(Now,2))
+                {ELDGrowthReason Reason;ResearchHostRequest=PC.SubmitDevTest(ELDDevTestOp::SetResearchSpeed,200,Reason);}
+                if(!Settled(Now,5.)){return false;}
+                Check(bResearchSampleReceived,TEXT("A real owning connection receives its authority research sample"));
+                Check(bResearchHostDenied,TEXT("The server refuses a guest's match-wide research write"));
+                return true;
+            },15.,false});
+            return;
+        }
         Pages.Add({TEXT("Guest_NetSpike"),[this](ALDPlayerController& PC,double Now)
             {
                 if(Once(Now,0)){PC.ConsoleCommand(TEXT("NetEmulation.PktLag 260"));}
@@ -1042,6 +1211,8 @@ public:
             Due=FMath::Max(Due,Now+.6);Step=3;return true;
         }
         if(Now<Due){return true;}
+        if(!bCapturing&&Current.Name.StartsWith(TEXT("Match_Research"))&&PC->HUDUI&&PC->HUDUI->DevTestPanel)
+        {CheckResearchLayout(*PC->HUDUI->DevTestPanel,Current.Name+TEXT("_")+Next.Tag);}
         if(Capture(FString::Printf(TEXT("%s_%s.png"),*Current.Name,Next.Tag))){return true;}
         ++Combo;Step=2;
         return true;

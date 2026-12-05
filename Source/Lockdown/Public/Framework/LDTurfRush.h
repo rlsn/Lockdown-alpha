@@ -147,6 +147,9 @@ public:
     static FGuid ResolveSameInstant(const TArray<FLDTurfStanding>& Rows);
     // Timeout: score, earlier ReachedAt, turfs owned, banked guard; a tie or nobody above zero has no winner.
     static FGuid ResolveTimeout(const TArray<FLDTurfStanding>& Rows);
+    // The timeout criterion that decided Winner: the latest criterion (0 score, 1 earlier ReachedAt, 2 turfs owned,
+    // 3 banked guard) any other row needed before it fell behind him; 0 when he stands alone. -1 when Winner has no row.
+    static int32 TimeoutDecidingCriterion(const TArray<FLDTurfStanding>& Rows, const FGuid& Winner);
 
 private:
     FLDEmblem* FindCarriedMutable(const FGuid& Contender);

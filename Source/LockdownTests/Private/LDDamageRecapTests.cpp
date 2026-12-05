@@ -334,11 +334,11 @@ bool FLDDamageRecapChainDisplayTest::RunTest(const FString& Parameters)
     Assists = {Stale, OtherMatch, Fresh};
     In.LocalSeconds = 101;
     Feed.Observe(In);
-    TestTrue(TEXT("A fresh own assist is told once as an own line and a prompt; stale and other-match ones are not"),
-        Feed.Lines().Num() == 1 && Feed.Lines()[0].Text == Told && Feed.Lines()[0].bSelf && Feed.AssistPrompt() == Told);
+    TestTrue(TEXT("A fresh own assist is told once as a personal prompt, never a feed line; stale and other-match ones are not"),
+        Feed.Lines().IsEmpty() && Feed.AssistPrompts() == TArray<FString>({Told}));
     In.LocalSeconds = 102;
     Feed.Observe(In);
-    TestTrue(TEXT("An assist already told is not told again"), Feed.Lines().Num() == 1 && Feed.AssistPrompt().IsEmpty());
+    TestTrue(TEXT("An assist already told is not told again"), Feed.Lines().IsEmpty() && Feed.AssistPrompts().IsEmpty());
     return true;
 }
 
@@ -410,27 +410,27 @@ bool FLDDamageRecapChainSourcesTest::RunTest(const FString& Parameters)
     In.LocalSeconds = 99;
     LDHUD::FEventFeed Feed;
     Feed.Observe(In);
-    TestTrue(TEXT("A kept prompt waits while the clock is unknown"), Feed.Lines().IsEmpty() && Feed.AssistPrompt().IsEmpty());
+    TestTrue(TEXT("A kept prompt waits while the clock is unknown"), Feed.Lines().IsEmpty() && Feed.AssistPrompts().IsEmpty());
     In.bClock = true;
     In.NowMs = 20000;
     In.LocalSeconds = 100;
     Feed.Observe(In);
     TestTrue(TEXT("A fresh prompt kept before the feed's first dated observation is told once"),
-        Feed.Lines().Num() == 1 && Feed.AssistPrompt() == Anonymous);
+        Feed.AssistPrompts() == TArray<FString>({Anonymous}));
     FLDReactionAssistView OldLife = Assist;
     OldLife.Life = 1;
     OldLife.Serial = 2;
     Assists.Add(OldLife);
     In.LocalSeconds = 101;
     Feed.Observe(In);
-    TestTrue(TEXT("A prompt of an earlier life is not told"), Feed.Lines().Num() == 1 && Feed.AssistPrompt().IsEmpty());
+    TestTrue(TEXT("A prompt of an earlier life is not told"), Feed.AssistPrompts().IsEmpty());
     FLDReactionAssistView Fresh = Assist;
     Fresh.Serial = 3;
     Assists.Add(Fresh);
     In.OwnLife = 0;
     In.LocalSeconds = 102;
     Feed.Observe(In);
-    TestTrue(TEXT("Without the own current life nothing is told yet"), Feed.Lines().Num() == 1 && Feed.AssistPrompt().IsEmpty());
+    TestTrue(TEXT("Without the own current life nothing is told yet"), Feed.AssistPrompts().IsEmpty());
     FLDReactionAssistView Next = Assist;
     Next.Serial = 4;
     Assists.Add(Next);
@@ -438,7 +438,7 @@ bool FLDDamageRecapChainSourcesTest::RunTest(const FString& Parameters)
     In.LocalSeconds = 103;
     Feed.Observe(In);
     TestTrue(TEXT("The waiting prompt and the next one of the own life are told in order"),
-        Feed.Lines().Num() == 3 && Feed.AssistPrompt() == Anonymous);
+        Feed.AssistPrompts() == TArray<FString>({Anonymous, Anonymous}) && Feed.Lines().IsEmpty());
     return true;
 }
 
@@ -503,21 +503,21 @@ bool FLDDamageRecapAssistOrderingTest::RunTest(const FString& Parameters)
     In.OwnLife = 3;
     In.LocalSeconds = 102;
     Feed.Observe(In);
-    TestTrue(TEXT("It is told once the own life catches up"), Feed.Lines().Num() == 1 && !Feed.AssistPrompt().IsEmpty());
+    TestTrue(TEXT("It is told once the own life catches up"), Feed.AssistPrompts().Num() == 1);
     FLDReactionAssistView NewMatch = NextMatch;
     NewMatch.Serial = 2;
     Assists = {NewMatch};
     In.LocalSeconds = 103;
     Feed.Observe(In);
-    TestTrue(TEXT("A prompt of a match not known yet waits"), Feed.Lines().Num() == 1 && Feed.AssistPrompt().IsEmpty());
+    TestTrue(TEXT("A prompt of a match not known yet waits"), Feed.AssistPrompts().IsEmpty());
     Public.Generation = 4;
     In.OwnLife = 1;
     In.LocalSeconds = 104;
     Feed.Observe(In);
-    TestTrue(TEXT("It is told on the first observation of its match"), Feed.Lines().Num() == 1 && !Feed.AssistPrompt().IsEmpty());
+    TestTrue(TEXT("It is told on the first observation of its match"), Feed.AssistPrompts().Num() == 1);
     In.LocalSeconds = 105;
     Feed.Observe(In);
-    TestTrue(TEXT("A told prompt is never told again"), Feed.AssistPrompt().IsEmpty());
+    TestTrue(TEXT("A told prompt is never told again"), Feed.AssistPrompts().IsEmpty());
     return true;
 }
 

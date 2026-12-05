@@ -143,9 +143,6 @@ namespace LDWorldFeedback
     // "-37", "+12", then the LDTerms lines: shield gained/absorbed, experience, level-up and kill (an unlisted victim reads
     // LDTerms::UnknownVictim),
     LOCKDOWN_API FString Text(const FEvent& Event);
-    // Smaller second line of a level-up banner (LDTerms::LevelUpGains: the points and card offers it
-    // brought); empty for every other event.
-    LOCKDOWN_API FString Subline(const FEvent& Event);
     // A visible unit's number waits for the relay's presentation clock to reach the frame that produced it, so it shows
     // with the proxy's delayed hit pose. It is released once the clock reaches its stamp, at once without a clock and
     // after UnitHoldMaxSeconds of local time at most; it is dropped as soon as its unit is no longer presented.
@@ -172,13 +169,6 @@ namespace LDWorldFeedback
         // 1 left) beside the body. Rewards: row beside the own body.
         int32 Lane=0;
     };
-    struct FBanner
-    {
-        EKind Kind=EKind::LevelUp;
-        FString Text;
-        FString Subline;
-        double BornAt=0;
-    };
 }
 
 // Full-viewport layer above the world labels that is never hit-tested or focused; ULDUIRoot shows it exactly while the
@@ -203,7 +193,7 @@ private:
     // Visible-unit numbers waiting for the presentation clock (UnitHold), in arrival order.
     TArray<LDWorldFeedback::FHeldNumber> Held;
     TArray<LDWorldFeedback::FFloater> Floaters;
-    TArray<LDWorldFeedback::FBanner> Banners;
+    // The level-up rings and streaks round the own feet; its words are the HUD's (ULDHUD personal lane), never a banner here.
     double LevelUpAt=-1;
     double LastTickAt=-1;
     // The own screen edge flash (ULDImpactFxSubsystem::ScreenFlashAlpha), drawn under every line.

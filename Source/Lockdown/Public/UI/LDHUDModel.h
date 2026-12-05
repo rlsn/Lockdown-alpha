@@ -195,9 +195,9 @@ namespace LDHUD
         FString Title;
         FString Countdown;
         FString Clock;
-        FString Note;
     };
-    // Death banner (APP_SPEC 7.1): waiting time only; build and property are kept, and the display never revives.
+    // Death panel (APP_SPEC §6/§7): the title and the wait ("N 秒后回场", whole seconds rounded up) with its ring; the
+    // display never revives.
     LOCKDOWN_API FDeathView Death(const FLDOwnerState& Own,bool bClock,int64 NowMs,bool bFinalEliminated=false,
         const FLDCombatOwnerView* Combat=nullptr);
     LOCKDOWN_API FString PhaseLine(ELDMatchPhase Phase);
@@ -283,8 +283,9 @@ namespace LDHUD
     // Cause line of the own death banner: the newest public notice of this generation naming the player as the victim at or
     // after NotBeforeMs (when the life that died was first seen alive, so an older death is never shown). Killers come from
     // the public roster and camp tiers from approved display text; empty while no such notice is known.
-    // A contender's kill also names the killer's fatal skill and the reaction it set off when the notice carries them.
-    LOCKDOWN_API FString DeathCause(const FLDKillFeedView& Feed,uint32 Generation,const FGuid& Self,int64 NotBeforeMs,const FLDLobbyView& Lobby,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const FLDDemoContentDefinitions* Content=nullptr);
+    // A contender's kill also names the killer's fatal skill and the reaction it set off when the notice carries them, and
+    // gives the killer's seat (SeatOf) through OutKillerSeat; INDEX_NONE for any other cause or none.
+    LOCKDOWN_API FString DeathCause(const FLDKillFeedView& Feed,uint32 Generation,const FGuid& Self,int64 NotBeforeMs,const FLDLobbyView& Lobby,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const FLDDemoContentDefinitions* Content=nullptr,int32* OutKillerSeat=nullptr);
     LOCKDOWN_API FString ResultHeadline(const FLDResultView& Result,const FString& WinnerName);
     struct FResultRowView
     {
@@ -1134,6 +1135,9 @@ namespace LDHUD
     // and what its build part gave (a blueprint, a card offer or a held blueprint).
     LOCKDOWN_API FString FieldRewardEventName(FName Event);
     LOCKDOWN_API FString FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoContentDefinitions* Content);
+    // A field reward whose event the event feed already tells this machine as its own claim (the drop, the Boss, the camp
+    // markers): the HUD's personal lane leaves it to the feed, so one event reaches one notice layer (APP_SPEC §7).
+    LOCKDOWN_API bool FieldRewardInFeed(FName Event);
     // The field rewards listed past the first Known entries of the own view (the list only grows within a match).
     LOCKDOWN_API TArray<FLDFieldRewardView> NewFieldRewards(const FLDProgressionView& Progression,int32 Known);
     // Tells each field reward once: the first valid view of a match primes (a reconnect never replays old rewards), later
@@ -1333,17 +1337,18 @@ namespace LDHUD
         int32 EmblemScore=0;
         int32 EmblemWin=0;
     };
-    // Kills are told when their notice arrives, unless it was already older than StaleKillMs (a late join). Every other
+    // The public events of APP_SPEC §7 通知 ③. Kills are told when their notice arrives, unless it was already older than
+    // StaleKillMs (a late join); the own kill is never told here (it is the HUD's centre K.O.). Every other
     // event is a change between two observations of the same match: the first observation of a match only records the
     // state, so a screen that joins mid-match never replays what already happened. Told events: the flagpole opening, a
     // drop landing, being claimed and expiring, the Boss appearing, going down and leaving, camp markers being revealed,
     // claimed and expiring, a new 上热搜 leader, a new graffiti owner and the same owner's frozen guard dropping to zero (he
     // left the zone while a challenger was in it). An own reaction prompt of this match and the own current life is told
-    // like a kill, also on the first observation of a match and when it was kept before the feed's first observation;
+    // like a kill (but only as AssistPrompt, for the HUD's personal lane, never as a feed line), also on the first observation
+    // of a match and when it was kept before the feed's first observation;
     // stale ones (older than StaleKillMs) and those of an earlier match or life are skipped, and each is told at most once
     // (the local serial never resets). A prompt of a match or life the client does not know yet, or any prompt while the
-    // clock is unknown, waits with the later ones until they catch up. It is also the observation's AssistPrompt, for a
-    // one-off toast.
+    // clock is unknown, waits with the later ones until they catch up.
     class LOCKDOWN_API FEventFeed
     {
     public:
@@ -1352,11 +1357,11 @@ namespace LDHUD
         static constexpr int64 StaleKillMs=6000;
         void Observe(const FEventFeedInput& Input);
         const TArray<FEventLine>& Lines() const {return Shown;}
-        // The newest reaction assist told by the last Observe; empty when none was.
-        const FString& AssistPrompt() const {return Prompt;}
+        // The reaction assists told by the last Observe, oldest first; empty when none was.
+        const TArray<FString>& AssistPrompts() const {return Prompts;}
     private:
         TArray<FEventLine> Shown;
-        FString Prompt;
+        TArray<FString> Prompts;
         uint64 ReactionAssistSerial=0;
         uint32 Generation=0;
         bool bPrimed=false;

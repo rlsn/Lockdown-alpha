@@ -14,6 +14,7 @@
 #include "UI/LDBroadcastPaint.h"
 #include "UI/LDTween.h"
 #include "UI/LDTerms.h"
+#include "UI/LDFirstMatchGuide.h"
 
 #include "UI/LDChoicesPanel.h"
 #include "UI/LDComponentStorage.h"
@@ -239,14 +240,13 @@ constexpr float HudTargetBarW=170.f;
 constexpr float HudTargetBarH=16.f;
 constexpr float HudTargetActiveSide=30.f;
 constexpr float HudTargetStatusSide=26.f;
-// The rest actions and the spawn choice stand under the target card; the toast under them.
+// The rest actions stand under the target card.
 constexpr float HudTopCentreY=HudSafeTop+HudTargetPlateH+14.f;
 // The hold-Tab board (1080p units; rows and header grow with the text size).
 constexpr float HudScoreWidth=1180.f;
 constexpr float HudScoreHeadH=50.f;
 constexpr float HudScoreRowH=52.f;
 constexpr float HudScoreGap=4.f;
-constexpr float HudToastY=HudTopCentreY+64.f;
 // Mock 5's result page: the whole width, the gap between its cards and the winner's rule board inside its card.
 constexpr float HudResultWidth=1640.f;
 constexpr float HudResultGap=20.f;
@@ -278,9 +278,37 @@ constexpr float HudSlotTop=0.f;
 constexpr float HudSlotGap=6.f;
 constexpr float HudGroupGap=16.f;
 constexpr float HudDetailWidth=300.f;
-// The corner build entry and the loot queue above it.
+// The corner key plate.
 constexpr float HudCornerH=46.f;
-constexpr float HudLootBottom=HudSafeBottom+HudCornerH+20.f;
+// The death panel: its column width (the cause wraps there, the recap shrinks to it), its narrowest width, the ring and
+// how far above the screen's middle it sits.
+constexpr float HudDeathWidth=440.f;
+constexpr float HudDeathMinWidth=320.f;
+constexpr float HudDeathRing=44.f;
+constexpr float HudDeathCentreY=-20.f;
+// The personal lane (通知 ②): its gap over the action bar's stack, the line's wrap width and each tone's time on screen
+// with its closing fade (local real seconds).
+constexpr float HudLaneGap=10.f;
+constexpr float HudLaneWrap=560.f;
+constexpr double HudNoticeFade=.4;
+double HudNoticeSeconds(uint8 Tone)
+{
+    // Info, Gain, Milestone, Reject, Guide (ULDHUD::ENoticeTone order).
+    static const double Seconds[]={3.5,3.5,4.5,2.5,8.};
+    return Tone<UE_ARRAY_COUNT(Seconds)?Seconds[Tone]:3.5;
+}
+// The lead block's ink: white for a plain line, orange for a gain (something to act on), gold for a milestone, live red
+// for a refusal, a white key cap for a first-match hint.
+FLinearColor HudNoticeInk(uint8 Tone)
+{
+    switch(Tone)
+    {
+    case 1: return LDBroadcast::Orange;
+    case 2: return LDBroadcast::Gold;
+    case 3: return LDBroadcast::LiveRed;
+    default: return LDBroadcast::White;
+    }
+}
 const FLinearColor HudPromptFill(FColor(0xFF,0xC8,0x3D));
 struct FHudLookStyle
 {
@@ -740,74 +768,95 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             UndoButton=LDWidgets::Button(WidgetTree,TEXT("↶ 撤回"),[this](){if(ChoicesPanel){ChoicesPanel->UndoLast();}},true,TEXT("HUDUndo"));
             UndoPanel=Panel(UndoButton,true);UndoPanel->SetVisibility(ESlateVisibility::Collapsed);
             auto* UndoSlot=TopCentre->AddChildToVerticalBox(UndoPanel);UndoSlot->SetHorizontalAlignment(HAlign_Center);UndoSlot->SetPadding(FMargin(0,6,0,0));
-            {
-                // P6 spec §10.4: the death screen's spawn choice, one button per candidate and the seconds left.
-                auto* ChoiceLine=WidgetTree->ConstructWidget<UHorizontalBox>();
-                auto* ChoiceTitle=OneLine(LDTerms::SpawnChoice,LDHUDStyle::TypeLabel,0);HudFace(ChoiceTitle,true,0);
-                ChoiceLine->AddChildToHorizontalBox(ChoiceTitle)->SetVerticalAlignment(VAlign_Center);
-                for(int32 Index=0;Index<LDPacing::MaxSpawnChoices;++Index)
-                {
-                    ULDCommandButton* Choice=LDWidgets::Button(WidgetTree,LDTerms::SpawnCandidate(Index),[this,Index](){SelectSpawnCandidate(Index);},true,
-                        FName(*FString::Printf(TEXT("HUDSpawnChoice%d"),Index+1)));
-                    Choice->SetVisibility(ESlateVisibility::Collapsed);
-                    ChoiceLine->AddChildToHorizontalBox(Choice)->SetPadding(FMargin(10,0,0,0));
-                    SpawnChoiceButtons.Add(Choice);
-                }
-                SpawnChoiceCountdown=OneLine(TEXT(""),LDHUDStyle::TypeLead,0);HudFace(SpawnChoiceCountdown,true,2);SpawnChoiceCountdown->SetColorAndOpacity(LDBroadcast::Orange);
-                auto* CountSlot=ChoiceLine->AddChildToHorizontalBox(SpawnChoiceCountdown);CountSlot->SetVerticalAlignment(VAlign_Center);CountSlot->SetPadding(FMargin(12,0,0,0));
-                SpawnChoicePanel=Panel(ChoiceLine,true);SpawnChoicePanel->SetVisibility(ESlateVisibility::Collapsed);
-                auto* ChoiceSlot=TopCentre->AddChildToVerticalBox(SpawnChoicePanel);ChoiceSlot->SetHorizontalAlignment(HAlign_Center);ChoiceSlot->SetPadding(FMargin(0,6,0,0));
-            }
-            // Under the target card: the rest actions and the spawn choice.
+            // Under the target card: the rest actions and the undo.
             Place(TopCentre,FAnchors(.5f,0),FVector2D(.5f,0),FVector2D(0,HudTopCentreY));
             // Above the workshop (its rest actions stay usable in the full view), below the tray and the storage.
             TopCentreSlot=Cast<UCanvasPanelSlot>(TopCentre->Slot);if(TopCentreSlot){TopCentreSlot->SetZOrder(9);}
         }
+        // APP_SPEC §6/§7 阵亡画面: one column left of centre, no mask over the world. The title, then the cause, the ring and its
+        // countdown, the damage recap, the field spawn choice and 「构筑 [B]」. Placed per frame (a compact plate under the
+        // top-centre block while the build page is open).
         auto* DeathBox=WidgetTree->ConstructWidget<UVerticalBox>();
-        DeathTitle=Words(TEXT(""),LDBroadcast::TypeHeadline,LDBroadcast::LiveRed,true);DeathTitle->SetColorAndOpacity(LDBroadcast::LiveRed);
-        // The cause is the plate's lead line: right under the title, larger than the countdown note.
-        DeathCauseText=OneLine(TEXT(""),LDHUDStyle::TypeLead+6,600);DeathCauseText->SetColorAndOpacity(LDBroadcast::White);DeathCountdown=Figure(TEXT(""),LDBroadcast::TypeHeadline,LDBroadcast::White);
-        DeathNote=OneLine(TEXT(""),LDHUDStyle::TypeSmall,520);DeathNote->SetColorAndOpacity(LDBroadcast::Grey);
-        for(UTextBlock* DeathLine:{DeathTitle.Get(),DeathCauseText.Get(),DeathCountdown.Get(),DeathNote.Get()})
-        {DeathLine->SetJustification(ETextJustify::Center);DeathBox->AddChildToVerticalBox(DeathLine)->SetHorizontalAlignment(HAlign_Center);}
-        // The recap lines shrink together to the banner width instead of wrapping or scrolling, with a collapse toggle (#331).
+        DeathTitle=Words(TEXT(""),LDBroadcast::TypeLabel,LDBroadcast::LiveRed,true);
+        DeathTitle->SetJustification(ETextJustify::Left);DeathBox->AddChildToVerticalBox(DeathTitle)->SetHorizontalAlignment(HAlign_Left);
         {
-            auto* HeadLine=WidgetTree->ConstructWidget<UHorizontalBox>();
-            DeathRecapHeading=OneLine(TEXT(""),15,0);DeathRecapHeading->SetJustification(ETextJustify::Center);
-            HeadLine->AddChildToHorizontalBox(DeathRecapHeading)->SetVerticalAlignment(VAlign_Center);
-            DeathRecapToggle=LDWidgets::Button(WidgetTree,TEXT("收起 ▲"),[this]()
+            // The cause: the killer's seat plate (a contender's kill), then the line with the skill and the reaction.
+            auto* CauseRow=WidgetTree->ConstructWidget<UHorizontalBox>();
+            UOverlay* KillerPlate=Painted(nullptr,[this,Whole](const LDUIPaint::FContext& P)
+            {if(DeathKillerSeat!=INDEX_NONE){LDBroadcastPaint::SeatPlate(P,P.Layer,Whole(P),DeathKillerSeat);}});
+            DeathKillerPlate=Fixed(KillerPlate,HudBugPlateW,HudBugPlateH);DeathKillerPlate->SetVisibility(ESlateVisibility::Collapsed);
+            auto* PlateSlot=CauseRow->AddChildToHorizontalBox(DeathKillerPlate);PlateSlot->SetVerticalAlignment(VAlign_Center);PlateSlot->SetPadding(FMargin(0,0,10,0));
+            DeathCauseText=OneLine(TEXT(""),LDHUDStyle::TypeLead+4,HudDeathWidth-HudBugPlateW-10.f);DeathCauseText->SetColorAndOpacity(LDBroadcast::White);
+            DeathCauseText->SetJustification(ETextJustify::Left);
+            CauseRow->AddChildToHorizontalBox(DeathCauseText)->SetVerticalAlignment(VAlign_Center);
+            DeathBox->AddChildToVerticalBox(CauseRow)->SetPadding(FMargin(0,4,0,0));
+        }
+        {
+            // The ring sweeps the share of the wait still to run (live red), the countdown beside it.
+            auto* RingRow=WidgetTree->ConstructWidget<UHorizontalBox>();
+            auto* Ring=WidgetTree->ConstructWidget<ULDPaintLayer>();Ring->SetVisibility(ESlateVisibility::HitTestInvisible);
+            Ring->Painter=[this](const LDUIPaint::FContext& P)
             {
-                bDeathRecapCollapsed=!bDeathRecapCollapsed;
-                MarkReadModelDirty();
-            },true,TEXT("HUDDeathRecapToggle"));
-            DeathRecapToggle->SetVisibility(ESlateVisibility::Collapsed);
-            HeadLine->AddChildToHorizontalBox(DeathRecapToggle)->SetPadding(FMargin(10,0,0,0));
-            DeathBox->AddChildToVerticalBox(HeadLine)->SetHorizontalAlignment(HAlign_Center);
-
+                const FVector2D Size(P.Geometry.GetLocalSize());
+                const FVector2D Centre=Size*.5;
+                const float Radius=float(FMath::Min(Size.X,Size.Y))*.5f-3.f;
+                if(Radius<=0.f){return;}
+                P.Arc(P.Layer,Centre,Radius,1.f,LDBroadcast::White.CopyWithNewOpacity(.18f),4.f);
+                if(DeathRingFraction>0.f){P.Arc(P.Layer+1,Centre,Radius,FMath::Min(DeathRingFraction,1.f),LDBroadcast::LiveRed,4.f);}
+            };
+            RingRow->AddChildToHorizontalBox(Fixed(Ring,HudDeathRing,HudDeathRing))->SetVerticalAlignment(VAlign_Center);
+            DeathCountdown=OneLine(TEXT(""),LDHUDStyle::TypeLead,0);DeathCountdown->SetColorAndOpacity(LDBroadcast::White);
+            auto* CountSlot=RingRow->AddChildToHorizontalBox(DeathCountdown);CountSlot->SetVerticalAlignment(VAlign_Center);CountSlot->SetPadding(FMargin(12,0,0,0));
+            DeathBox->AddChildToVerticalBox(RingRow)->SetPadding(FMargin(0,8,0,0));
+        }
+        // The recap lines shrink together to the column width instead of wrapping or scrolling (#331).
+        {
+            DeathRecapHeading=OneLine(TEXT(""),15,0);DeathRecapHeading->SetColorAndOpacity(LDBroadcast::Grey);
+            DeathBox->AddChildToVerticalBox(DeathRecapHeading)->SetPadding(FMargin(0,12,0,0));
             auto* RecapBox=WidgetTree->ConstructWidget<UVerticalBox>();
             DeathRecapRows.Reset();DeathRecapShown.Reset();
             for(int32 Row=0;Row<LDHUD::DeathRecapAttackersMax;++Row)
             {
                 auto* Line=WidgetTree->ConstructWidget<UHorizontalBox>();Line->SetVisibility(ESlateVisibility::Collapsed);
-                UVerticalBoxSlot* LineSlot=RecapBox->AddChildToVerticalBox(Line);LineSlot->SetHorizontalAlignment(HAlign_Center);LineSlot->SetPadding(FMargin(0,2));
+                UVerticalBoxSlot* LineSlot=RecapBox->AddChildToVerticalBox(Line);LineSlot->SetHorizontalAlignment(HAlign_Left);LineSlot->SetPadding(FMargin(0,2));
                 DeathRecapRows.Add(Line);DeathRecapShown.AddDefaulted();
             }
             auto* RecapFit=WidgetTree->ConstructWidget<UScaleBox>();RecapFit->SetStretch(EStretch::ScaleToFit);RecapFit->SetStretchDirection(EStretchDirection::DownOnly);
             RecapFit->SetContent(RecapBox);
-            auto* RecapWidth=WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),TEXT("HUDDeathRecap"));RecapWidth->SetMaxDesiredWidth(640);RecapWidth->SetContent(RecapFit);
+            auto* RecapWidth=WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),TEXT("HUDDeathRecap"));RecapWidth->SetMaxDesiredWidth(HudDeathWidth);RecapWidth->SetContent(RecapFit);
             DeathRecapContainer=RecapWidth;
-            auto* RecapSlot=DeathBox->AddChildToVerticalBox(RecapWidth);RecapSlot->SetHorizontalAlignment(HAlign_Center);RecapSlot->SetPadding(FMargin(0,6,0,0));
+            auto* RecapSlot=DeathBox->AddChildToVerticalBox(RecapWidth);RecapSlot->SetHorizontalAlignment(HAlign_Left);RecapSlot->SetPadding(FMargin(0,4,0,0));
+        }
+        {
+            // APP_SPEC §6: the field spawn choice, one row per candidate: its key, the place and where it lies (Shift+N; the
+            // numbers alone take cards). Hovering a row flashes its circle on the minimap.
+            auto* ChoiceList=WidgetTree->ConstructWidget<UVerticalBox>();
+            auto* ChoiceTitle=OneLine(LDTerms::SpawnChoice,LDHUDStyle::TypeSmall,0);ChoiceTitle->SetColorAndOpacity(LDBroadcast::Grey);
+            ChoiceList->AddChildToVerticalBox(ChoiceTitle)->SetHorizontalAlignment(HAlign_Left);
+            for(int32 Index=0;Index<LDPacing::MaxSpawnChoices;++Index)
+            {
+                ULDCommandButton* Choice=LDWidgets::Button(WidgetTree,LDTerms::SpawnCandidate(Index),[this,Index](){SelectSpawnCandidate(Index);},true,
+                    FName(*FString::Printf(TEXT("HUDSpawnChoice%d"),Index+1)));
+                Choice->SetVisibility(ESlateVisibility::Collapsed);
+                ChoiceList->AddChildToVerticalBox(Choice)->SetPadding(FMargin(0,4,0,0));
+                SpawnChoiceButtons.Add(Choice);
+            }
+            ChoiceList->SetVisibility(ESlateVisibility::Collapsed);
+            SpawnChoicePanel=ChoiceList;
+            DeathBox->AddChildToVerticalBox(ChoiceList)->SetPadding(FMargin(0,12,0,0));
         }
         DeathWorkshopButton=LDWidgets::Button(WidgetTree,LDTerms::DeathWorkshopPrompt(TEXT("B")),[this](){ToggleWorkshop();},true,TEXT("HUDDeathWorkshopButton"));
         LDWidgets::SetLook(DeathWorkshopButton,LDUIPaint::EButton::Primary);
         DeathWorkshopButton->SetVisibility(ESlateVisibility::Collapsed);
-        auto* DeathBtnSlot=DeathBox->AddChildToVerticalBox(DeathWorkshopButton);DeathBtnSlot->SetHorizontalAlignment(HAlign_Center);DeathBtnSlot->SetPadding(FMargin(0,10,0,0));
-        DeathBanner=Panel(DeathBox,false);DeathBanner->SetVisibility(ESlateVisibility::Collapsed);
-        // Centred on the screen, clear of the top-centre block (spawn choice, toasts) above it.
-        Place(DeathBanner,FAnchors(.5f,.5f),FVector2D(.5f,.5f),FVector2D(0,-40));
+        auto* DeathBtnSlot=DeathBox->AddChildToVerticalBox(DeathWorkshopButton);DeathBtnSlot->SetHorizontalAlignment(HAlign_Left);DeathBtnSlot->SetPadding(FMargin(0,12,0,0));
+        auto* DeathWidth=WidgetTree->ConstructWidget<USizeBox>();DeathWidth->SetMinDesiredWidth(HudDeathMinWidth);DeathWidth->SetMaxDesiredWidth(HudDeathWidth+24.f);
+        DeathWidth->SetContent(DeathBox);
+        DeathBanner=Panel(DeathWidth,false);DeathBanner->SetVisibility(ESlateVisibility::Collapsed);
+        Place(DeathBanner,FAnchors(0.f,.5f),FVector2D(0.f,.5f),FVector2D(HudSafeSide,HudDeathCentreY));
 
-        // The one frozen result (ULDResultReport, the approved "my report" composition): it fills the screen and replaces the
-        // gameplay HUD; the three actions stand in its bottom-right corner.
+        // The one frozen result (ULDResultReport, the approved 积分榜 composition): after the winner moment it fills the screen
+        // and replaces the gameplay HUD. Its footer strip: the quiet links on the left (leaving, 构筑蓝图, the Host's 现在回房间),
+        // the votes line and the orange 再来一局 on the right.
         {
             auto* Page=WidgetTree->ConstructWidget<UOverlay>();
             ResultReport=CreateWidget<ULDResultReport>(PC);
@@ -817,13 +866,31 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             if(auto* SyncSlot=Page->AddChildToOverlay(ResultSyncText)){SyncSlot->SetHorizontalAlignment(HAlign_Center);SyncSlot->SetVerticalAlignment(VAlign_Center);}
             auto* ResultActions=WidgetTree->ConstructWidget<UHorizontalBox>();
             ResultActionsBox=ResultActions;
-            ResultActions->AddChildToHorizontalBox(LDWidgets::Button(WidgetTree,LDTerms::BuildBlueprint,[PC](){if(PC->BuildBlueprints){PC->BuildBlueprints->ToggleViewer();}},false,TEXT("ResultBuildBlueprint")))->SetPadding(FMargin(0,0,12,0));
-            LeaveRoomButton=LDWidgets::Button(WidgetTree,TEXT("离开房间并返回主菜单"),[PC](){if(PC->RootUI){PC->RootUI->LeaveRoom();}},false,TEXT("ResultLeaveRoom"));
-            ResultActions->AddChildToHorizontalBox(LeaveRoomButton)->SetPadding(FMargin(0,0,12,0));
-            ReturnButton=LDWidgets::Button(WidgetTree,TEXT("带房间返回 Lobby"),[PC](){PC->ReturnDemoToLobby();},false,TEXT("ResultReturnToLobby"));
-            LDWidgets::SetLook(ReturnButton,LDUIPaint::EButton::Primary);
-            ResultActions->AddChildToHorizontalBox(ReturnButton);
-            if(auto* ActionsSlot=Page->AddChildToOverlay(ResultActions)){ActionsSlot->SetHorizontalAlignment(HAlign_Right);ActionsSlot->SetVerticalAlignment(VAlign_Bottom);ActionsSlot->SetPadding(FMargin(0,0,72,24));}
+            const auto AddLink=[ResultActions](ULDCommandButton* Link)
+            {
+                LDWidgets::SetLook(Link,LDUIPaint::EButton::Ghost);
+                if(auto* LinkSlot=ResultActions->AddChildToHorizontalBox(Link)){LinkSlot->SetVerticalAlignment(VAlign_Center);LinkSlot->SetPadding(FMargin(0,0,24,0));}
+            };
+            LeaveRoomButton=LDWidgets::Button(WidgetTree,TEXT("离开房间"),[PC](){if(PC->RootUI){PC->RootUI->LeaveRoom();}},false,TEXT("ResultLeaveRoom"));
+            AddLink(LeaveRoomButton);
+            AddLink(LDWidgets::Button(WidgetTree,LDTerms::BuildBlueprint,[PC](){if(PC->BuildBlueprints){PC->BuildBlueprints->ToggleViewer();}},false,TEXT("ResultBuildBlueprint")));
+            ReturnButton=LDWidgets::Button(WidgetTree,TEXT("现在回房间"),[PC](){PC->ReturnDemoToLobby();},false,TEXT("ResultReturnToLobby"));
+            AddLink(ReturnButton);
+            ResultActions->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+            RematchLine=Text(TEXT(""),LDHUDStyle::TypeTitle);RematchLine->SetColorAndOpacity(LDBroadcast::Grey);RematchLine->SetAutoWrapText(false);
+            if(auto* LineSlot=ResultActions->AddChildToHorizontalBox(RematchLine)){LineSlot->SetVerticalAlignment(VAlign_Center);LineSlot->SetPadding(FMargin(0,0,28,0));}
+            // The vote toggles: a second press withdraws it (the receipt and the public room say which it is now).
+            RematchButton=LDWidgets::Button(WidgetTree,TEXT("再来一局"),[PC]()
+            {
+                const auto* Room=PC->GetWorld()?PC->GetWorld()->GetGameState<ALDGameState>():nullptr;
+                PC->VoteRematch(!(Room&&Room->DemoLobby.RematchVotes.Contains(PC->OwnerState.ContenderId)));
+            },false,TEXT("ResultRematch"));
+            LDWidgets::SetLook(RematchButton,LDUIPaint::EButton::Primary);
+            if(auto* RematchCaption=Cast<UTextBlock>(RematchButton->GetContent())){RematchCaption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Title,LDBroadcastPaint::PointsOf(40.f)));}
+            auto* RematchSize=WidgetTree->ConstructWidget<USizeBox>();RematchSize->SetMinDesiredWidth(360.f);RematchSize->SetMinDesiredHeight(84.f);
+            RematchSize->SetContent(RematchButton);
+            if(auto* ButtonSlot=ResultActions->AddChildToHorizontalBox(RematchSize)){ButtonSlot->SetVerticalAlignment(VAlign_Center);}
+            if(auto* ActionsSlot=Page->AddChildToOverlay(ResultActions)){ActionsSlot->SetHorizontalAlignment(HAlign_Fill);ActionsSlot->SetVerticalAlignment(VAlign_Bottom);ActionsSlot->SetPadding(FMargin(64,0,64,40));}
             ResultPanel=WidgetTree->ConstructWidget<UBorder>();ResultPanel->SetBrush(FSlateColorBrush(FLinearColor::White));ResultPanel->SetBrushColor(LDBroadcast::Ink);
             ResultPanel->SetPadding(FMargin(0));ResultPanel->SetContent(Page);ResultPanel->SetVisibility(ESlateVisibility::Collapsed);
             HitPanels.Add(ResultPanel);
@@ -1093,17 +1160,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         if(auto* LifeSlot=Cast<UVerticalBoxSlot>(LifeText->Slot)){LifeSlot->SetHorizontalAlignment(HAlign_Left);}
         BandStack->AddChildToVerticalBox(Band)->SetHorizontalAlignment(HAlign_Center);
         Place(BandStack,FAnchors(.5f,1),FVector2D(.5f,1),FVector2D(0,-HudSafeBottom));
-        // The toast (Channel C): one line on an ink slab with an orange lead block, wiping in under the top-centre stack.
-        Toast=Words(TEXT(""),LDBroadcast::TypeBody,LDBroadcast::White,true);Toast->SetJustification(ETextJustify::Left);Toast->SetWrapTextAt(760.f);
-        {
-            UOverlay* ToastSlab=Painted(Toast,[Whole](const LDUIPaint::FContext& P)
-            {
-                const FBox2D Box=Whole(P);
-                LDBroadcastPaint::FillSlab(P,P.Layer,Box,LDBroadcast::Ink.CopyWithNewOpacity(.9f));
-                LDBroadcastPaint::FillSlab(P,P.Layer+1,FBox2D(Box.Min,FVector2D(Box.Min.X+10.f,Box.Max.Y)),LDBroadcast::Orange);
-            },FMargin(28,8,22,8));
-            ToastPanel=WidgetTree->ConstructWidget<UBorder>();ToastPanel->SetBrush(FSlateNoResource());ToastPanel->SetPadding(FMargin(0));ToastPanel->SetContent(ToastSlab);
-        }
+        BandStackBox=BandStack;
         {
             // The on-air moments over everything but the open panels; never hit-tested.
             auto* Moments=WidgetTree->ConstructWidget<ULDPaintLayer>();Moments->Painter=[this](const LDUIPaint::FContext& P){PaintMoments(P);};
@@ -1111,10 +1168,33 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             UCanvasPanelSlot* MomentSlot=Canvas->AddChildToCanvas(Moments);MomentSlot->SetAnchors(FAnchors(0,0,1,1));MomentSlot->SetOffsets(FMargin(0));
             MomentSlot->SetZOrder(13);
         }
-        ToastPanel->SetVisibility(ESlateVisibility::Collapsed);
-        ToastSlot=Canvas->AddChildToCanvas(ToastPanel);ToastSlot->SetAnchors(FAnchors(.5f,0));ToastSlot->SetAlignment(FVector2D(.5f,0));ToastSlot->SetAutoSize(true);
-        ToastSlot->SetZOrder(14);
-        ToastSlot->SetPosition(FVector2D(0,HudToastY));
+        {
+            // 通知 ②: the personal lane right above the action bar's stack, PersonalLaneRows rows, the newest at the bottom; each
+            // row a lead block (tone ink or a key cap) and one line on an ink slab. Above the build page, never hit-tested.
+            PersonalLaneBox=WidgetTree->ConstructWidget<UVerticalBox>();
+            PersonalLaneBox->SetVisibility(ESlateVisibility::Collapsed);
+            PersonalLaneLines.Reset();PersonalLaneLeads.Reset();PersonalLaneLeadTexts.Reset();PersonalLaneTexts.Reset();
+            for(int32 Row=0;Row<PersonalLaneRows;++Row)
+            {
+                auto* Line=WidgetTree->ConstructWidget<UHorizontalBox>();
+                UTextBlock* LeadText=Words(TEXT(""),LDBroadcast::TypeSmall,LDBroadcast::Ink,true);LeadText->SetVisibility(ESlateVisibility::Collapsed);
+                auto* Lead=WidgetTree->ConstructWidget<UBorder>();Lead->SetBrush(FSlateColorBrush(FLinearColor::White));Lead->SetBrushColor(LDBroadcast::White);
+                Lead->SetPadding(FMargin(5,0));Lead->SetHorizontalAlignment(HAlign_Center);Lead->SetVerticalAlignment(VAlign_Center);Lead->SetContent(LeadText);
+                Line->AddChildToHorizontalBox(Lead)->SetVerticalAlignment(VAlign_Fill);
+                UTextBlock* LineText=Words(TEXT(""),LDBroadcast::TypeSmall,LDBroadcast::White,true);LineText->SetWrapTextAt(HudLaneWrap);
+                auto* TextSlot=Line->AddChildToHorizontalBox(LineText);TextSlot->SetPadding(FMargin(12,5,14,5));TextSlot->SetVerticalAlignment(VAlign_Center);
+                auto* Card=WidgetTree->ConstructWidget<UBorder>();Card->SetBrush(FSlateColorBrush(FLinearColor::White));
+                Card->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.9f));
+                Card->SetPadding(FMargin(0));Card->SetContent(Line);Card->SetVisibility(ESlateVisibility::Collapsed);
+                PersonalLaneBox->AddChildToVerticalBox(Card)->SetPadding(FMargin(0,4,0,0));
+                if(auto* RowSlot=Cast<UVerticalBoxSlot>(Card->Slot)){RowSlot->SetHorizontalAlignment(HAlign_Center);}
+                PersonalLaneLines.Add(Card);PersonalLaneLeads.Add(Lead);PersonalLaneLeadTexts.Add(LeadText);PersonalLaneTexts.Add(LineText);
+            }
+            PersonalLaneSlot=Canvas->AddChildToCanvas(PersonalLaneBox);
+            PersonalLaneSlot->SetAnchors(FAnchors(.5f,1.f));PersonalLaneSlot->SetAlignment(FVector2D(.5f,1.f));
+            PersonalLaneSlot->SetAutoSize(true);PersonalLaneSlot->SetZOrder(22);
+            PersonalLaneSlot->SetPosition(FVector2D(0.f,-HudSafeBottom-HudStripH-HudLaneGap));
+        }
         {
             // The hovered slot's description (#328 §3 live skill tooltip + Alt/C expandable formula box).
             auto* DetailBox=WidgetTree->ConstructWidget<UVerticalBox>();
@@ -1144,17 +1224,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             DetailWidth->SetVisibility(ESlateVisibility::Collapsed);
             ActionDetailSlot=Canvas->AddChildToCanvas(DetailWidth);ActionDetailSlot->SetAutoSize(true);ActionDetailSlot->SetAlignment(FVector2D(.5f,1));ActionDetailSlot->SetZOrder(20);
         }
-        {
-            // #328 §4.2 Channel A: 0.9s lightweight reject micro-tip above the refused action slot or cursor.
-            SlotRejectText=Words(TEXT(""),LDBroadcast::TypeSmall,LDBroadcast::White,true);
-            SlotRejectPanel=WidgetTree->ConstructWidget<UBorder>();
-            SlotRejectPanel->SetBrush(FSlateColorBrush(FLinearColor::White));SlotRejectPanel->SetBrushColor(LDBroadcast::LiveRed);
-            SlotRejectPanel->SetPadding(FMargin(10,3));SlotRejectPanel->SetContent(SlotRejectText);
-            SlotRejectPanel->SetVisibility(ESlateVisibility::Collapsed);
-            SlotRejectSlot=Canvas->AddChildToCanvas(SlotRejectPanel);SlotRejectSlot->SetAutoSize(true);
-            SlotRejectSlot->SetAlignment(FVector2D(.5f,1.f));SlotRejectSlot->SetZOrder(22);
-        }
-
         // Bottom-right corner: in a DEV test room, the test panel as a key plate. The stat rows and the banked batches' count are
         // the build page's field chip beside the strip (ULDWorkshop); the HUD draws no second one.
         auto* CornerRow=WidgetTree->ConstructWidget<UHorizontalBox>();
@@ -1183,31 +1252,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         PromptSlot=Canvas->AddChildToCanvas(PromptFrame);PromptSlot->SetAnchors(FAnchors(1,1));PromptSlot->SetAlignment(FVector2D(1,1));PromptSlot->SetAutoSize(true);
         PromptSlot->SetPosition(FVector2D(-HudSafeSide,-HudSafeBottom));
         {
-            // #328 §4.2 Channel B: right-side loot/growth queue (max 3 rows, 3.5s independent fade), each a lower third with
-            // its kind's ink block (skill, build card, element stone, chain).
-            LootQueueBox=WidgetTree->ConstructWidget<UVerticalBox>();
-            LootQueueBox->SetVisibility(ESlateVisibility::Collapsed);
-            LootQueueCards.Reset();LootQueueDots.Reset();LootQueueTexts.Reset();
-            for(int32 Row=0;Row<3;++Row)
-            {
-                auto* Line=WidgetTree->ConstructWidget<UHorizontalBox>();
-                auto* Dot=WidgetTree->ConstructWidget<UBorder>();Dot->SetBrush(FSlateColorBrush(FLinearColor::White));Dot->SetBrushColor(LDBroadcast::Orange);
-                Line->AddChildToHorizontalBox(Fixed(Dot,8.f,0.f))->SetVerticalAlignment(VAlign_Fill);
-                UTextBlock* Txt=Words(TEXT(""),LDBroadcast::TypeSmall,LDBroadcast::White,true);Txt->SetWrapTextAt(420.f);
-                auto* TxtSlot=Line->AddChildToHorizontalBox(Txt);TxtSlot->SetPadding(FMargin(12,5,14,5));TxtSlot->SetVerticalAlignment(VAlign_Center);
-                auto* Card=WidgetTree->ConstructWidget<UBorder>();Card->SetBrush(FSlateColorBrush(FLinearColor::White));
-                Card->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.9f));
-                Card->SetPadding(FMargin(0));Card->SetContent(Line);Card->SetVisibility(ESlateVisibility::Collapsed);
-                LootQueueBox->AddChildToVerticalBox(Card)->SetPadding(FMargin(0,4,0,0));
-                if(auto* VSlot=Cast<UVerticalBoxSlot>(Card->Slot)){VSlot->SetHorizontalAlignment(HAlign_Right);}
-                LootQueueCards.Add(Card);LootQueueDots.Add(Dot);LootQueueTexts.Add(Txt);
-            }
-            LootQueueSlot=Canvas->AddChildToCanvas(LootQueueBox);
-            LootQueueSlot->SetAnchors(FAnchors(1,1));LootQueueSlot->SetAlignment(FVector2D(1,1));
-            LootQueueSlot->SetAutoSize(true);LootQueueSlot->SetZOrder(15);
-            LootQueueSlot->SetPosition(FVector2D(-HudSafeSide,-HudLootBottom));
-        }
-        {
             // The dragged slot's ghost follows the pointer; it takes no input.
             DragGhostGlyph=Words(TEXT(""),LDBroadcast::TypeTitle,LDBroadcast::White,true);DragGhostGlyph->SetJustification(ETextJustify::Center);
             DragGhost=WidgetTree->ConstructWidget<UBorder>();DragGhost->SetBrush(HudRound(0.f,LDBroadcast::Orange,LDBroadcast::RuleWidth));
@@ -1229,7 +1273,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         if(Workshop)
         {
             auto* WorkshopSlot=Canvas->AddChildToCanvas(Workshop);WorkshopSlot->SetAnchors(FAnchors(0,0,1,1));WorkshopSlot->SetOffsets(FMargin(0));WorkshopSlot->SetZOrder(8);
-            Workshop->Notify=[this](const FString& Notice){ShowToast(Notice);};
+            Workshop->Notify=[this](const FString& Notice){PushNotice(Notice);};
             Workshop->OpenPage=[this](){ToggleWorkshop();};
             // The page's side scrims lie under the band, the minimap and the rest of the HUD chrome.
             WorkshopGround=CreateWidget<ULDWorkshopGround>(PC);
@@ -1254,8 +1298,8 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         }
         // #227: the card storage's commands (installs, moves, replaces); the ring draws the library and the installed cards.
         Storage=NewObject<ULDComponentStorage>(this);
-        Storage->Notify=[this](const FString& Notice){ShowToast(Notice);};
-        if(ChoicesPanel){ChoicesPanel->Notify=[this](const FString& Notice){ShowToast(Notice);};}
+        Storage->Notify=[this](const FString& Notice){PushNotice(Notice);};
+        if(ChoicesPanel){ChoicesPanel->Notify=[this](const FString& Notice){PushNotice(Notice);};}
         // Growth's owning-connection entries; the panels only build commands from the views they showed.
         const TWeakObjectPtr<ALDPlayerController> WeakPC(PC);
         if(ChoicesPanel)
@@ -1272,7 +1316,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         }
         if(StatBar)
         {
-            StatBar->Notify=[this](const FString& Notice){ShowToast(Notice);};
+            StatBar->Notify=[this](const FString& Notice){PushNotice(Notice);};
             StatBar->SubmitBuild=[WeakPC](const FLDBuildCommand& Command,ELDGrowthReason& Reason)->uint64
             {if(ALDPlayerController* Owner=WeakPC.Get()){return Owner->SubmitBuild(Command,Reason);}Reason=ELDGrowthReason::DataNotReady;return 0;};
             StatBar->PeekRequestId=[WeakPC]()->uint64{const ALDPlayerController* Owner=WeakPC.Get();return Owner?Owner->PeekGrowthRequestId(ELDGrowthFamily::Build):0;};
@@ -1324,10 +1368,9 @@ TArray<FSlateRect> ULDHUD::WorldLabelReservedAreas(const FGeometry& PaintGeometr
     Add(PhaseBanner);
     Add(RestActionsPanel);
     Add(UndoPanel);
-    Add(SpawnChoicePanel);
     Add(DeathBanner);
     Add(EventFeedPanel);
-    Add(ToastPanel);
+    Add(PersonalLaneBox);
     return Areas;
 }
 bool ULDHUD::IsUIAt(FVector2D P) const
@@ -1337,7 +1380,8 @@ bool ULDHUD::IsUIAt(FVector2D P) const
     if(DeathBanner&&DeathBanner->IsVisible())
     {
         if(DeathWorkshopButton&&DeathWorkshopButton->IsVisible()&&DeathWorkshopButton->GetCachedGeometry().IsUnderLocation(P)){return true;}
-        if(DeathRecapToggle&&DeathRecapToggle->IsVisible()&&DeathRecapToggle->GetCachedGeometry().IsUnderLocation(P)){return true;}
+        for(const ULDCommandButton* Choice:SpawnChoiceButtons)
+        {if(Choice&&Choice->IsVisible()&&Choice->GetCachedGeometry().IsUnderLocation(P)){return true;}}
     }
     for(const ULDPanel* Open:MainPanels()){if(Open&&Open->IsPanelHit(P)){return true;}}
     for(const auto& Panel:HitPanels){if(Panel&&Panel->IsVisible()&&Panel->GetCachedGeometry().IsUnderLocation(P)){return true;}}return false;
@@ -1691,7 +1735,8 @@ LDHUD::FReadModelKey ULDHUD::ReadModelKey(ALDPlayerController& PC,const ALDGameS
         const bool bPlaying=Public.Generation!=0&&Public.Generation==PC.OwnerState.Match
             &&(Public.Phase==ELDMatchPhase::Rest||Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen);
         const bool bCovered=(PC.ControlsUI&&PC.ControlsUI->IsOpen())||(PC.RootUI&&PC.RootUI->IsMenuOpen());
-        Key.Clock=LDHUD::ReadModelClock(GetWorld()->GetRealTimeSeconds(),bPlaying&&!bCovered);
+        Key.Clock=LDHUD::ReadModelClock(GetWorld()->GetRealTimeSeconds(),
+            bPlaying&&(!bCovered||(DevTestPanel&&DevTestPanel->IsPanelOpen())));
     }
     return Key;
 }
@@ -1751,16 +1796,18 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             Ring->ShowSafeTint((ZoneMask&FLDOwnerPacingView::ZoneObjectiveBit)!=0?ZoneInk:ALDShowdownRingMarker::PreviewColor());
         }
     }
+    // 首局引导: the first Results phase this client sees ends the guide for good; a new match starts its hints afresh.
+    if(bResults&&GuideFinishedMatch!=Public.Generation){GuideFinishedMatch=Public.Generation;LDFirstMatchGuide::MarkMatchFinished();}
+    if(bOwnMatch&&GuideMatch!=O.Match){GuideMatch=O.Match;bGuideRestTold=bGuidePointsTold=bGuideDeathTold=false;}
     if(!bShow)
     {
         if(Workshop){Workshop->Present(ULDWorkshop::FInput());}
         if(Storage){Storage->Present(nullptr,O.Match,LDProgression::EMatchStage::Closed,O.LifePhase,nullptr,false);}
-        for(UWidget* Hidden:{static_cast<UWidget*>(TargetCard.Get()),static_cast<UWidget*>(DeathBanner.Get()),static_cast<UWidget*>(ToastPanel.Get()),static_cast<UWidget*>(EventFeedPanel.Get()),
-            static_cast<UWidget*>(RestActionsPanel.Get()),static_cast<UWidget*>(UndoPanel.Get()),
-            static_cast<UWidget*>(SpawnChoicePanel.Get()),static_cast<UWidget*>(SlotRejectPanel.Get()),static_cast<UWidget*>(LootQueueBox.Get()),
+        for(UWidget* Hidden:{static_cast<UWidget*>(TargetCard.Get()),static_cast<UWidget*>(DeathBanner.Get()),static_cast<UWidget*>(PersonalLaneBox.Get()),
+            static_cast<UWidget*>(EventFeedPanel.Get()),static_cast<UWidget*>(RestActionsPanel.Get()),static_cast<UWidget*>(UndoPanel.Get()),
             static_cast<UWidget*>(ScorePanel.Get()),ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr}){HudSetShown(Hidden,false,ESlateVisibility::Visible);}
-        // The result enters row by row until AnimateResult settles it, and the showdown ring shrinks: both move with time.
-        bReadModelLive=(bResults&&!Overlay&&ResultShownAt>=0.)||!GateRings.IsEmpty();
+        // The winner moment, the result's entrance and the return countdown, and the showdown ring shrinking move with time.
+        bReadModelLive=(bResults&&!Overlay&&(ResultShownAt>=0.||bResultTicking))||!GateRings.IsEmpty();
         return;
     }
 
@@ -1787,19 +1834,25 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     LDWorldFeedback::FSample OwnSample;OwnSample.Match=O.Match;OwnSample.Life=O.Life;OwnSample.LifePhase=O.LifePhase;OwnSample.Self=O.ContenderId;OwnSample.OwnCombat=OwnCombat;
     // The same tracker tells the own kills and level-ups for the on-air moments (PaintMoments).
     OwnSample.Progression=PC->ReadOwnProgression();OwnSample.KillFeed=&GS->KillFeed;OwnSample.PublicGeneration=Public.Generation;
-    OwnSample.bClock=bClock;OwnSample.NowMs=NowMs;
+    OwnSample.bClock=bClock;OwnSample.NowMs=NowMs;OwnSample.Parameters=Content?&Content->Parameters:nullptr;
     TArray<LDWorldFeedback::FEvent> BodyEvents;OwnHitWatch.Observe(OwnSample,BodyEvents);
     for(const LDWorldFeedback::FEvent& Event:BodyEvents)
     {
         if(Event.Kind==LDWorldFeedback::EKind::Kill)
         {
-            KillMomentAt=FPlatformTime::Seconds();KillMomentVictimSeat=INDEX_NONE;
-            // The victim's seat from the newest public notice naming the own kill.
+            // Layer ①: the K.O. waits its turn for the centre (PendingKillSeats, pumped after the stage card below). The
+            // victim's seat comes from the newest public notice naming the own kill.
             const FLDKillNotice* Newest=nullptr;
             for(const FLDKillNotice& Notice:GS->KillFeed.Notices){if(Notice.Killer==O.ContenderId&&(!Newest||Notice.Serial>Newest->Serial)){Newest=&Notice;}}
-            if(Newest){KillMomentVictimSeat=LDHUD::SeatOf(Lobby,Newest->Victim);}
+            if(PendingKillSeats.Num()<PersonalLaneRows){PendingKillSeats.Add(Newest?LDHUD::SeatOf(Lobby,Newest->Victim):INDEX_NONE);}
         }
-        else if(Event.Kind==LDWorldFeedback::EKind::LevelUp){LevelFlipAt=FPlatformTime::Seconds();LevelFlipLevel=Event.Level;LevelFlipPoints=Event.Amount;}
+        else if(Event.Kind==LDWorldFeedback::EKind::LevelUp)
+        {
+            LevelFlipAt=FPlatformTime::Seconds();LevelFlipLevel=Event.Level;LevelFlipPoints=Event.Amount;
+            // Layer ②: one line with what the level brought; the "+N 点" still flies into the points badge.
+            const FString Gains=LDTerms::LevelUpGains(Event.Amount,Event.CardOffers);
+            PushNotice(LDTerms::LevelUp(Event.Level)+(Gains.IsEmpty()?FString():TEXT(" · ")+Gains),ENoticeTone::Gain);
+        }
     }
     const bool bOwnHit=BodyEvents.ContainsByPredicate([](const LDWorldFeedback::FEvent& Event)
     {return Event.bOwn&&(Event.Kind==LDWorldFeedback::EKind::DamageTaken||Event.Kind==LDWorldFeedback::EKind::ShieldAbsorbed);});
@@ -1864,12 +1917,14 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             HudSetShown(RestAnswerText,bThisRest&&!RestAnswer.IsEmpty(),ESlateVisibility::HitTestInvisible);
         }
     }
+    bool bSpawnChoiceShown=false;
     {
-        // P6: the death screen's spawn choice (own owner projection only). Each button names its key (Shift+N, the numbers
-        // alone take cards) and where the point lies from the view's centre: a screen arrow and the distance in metres.
+        // The death panel's spawn choice (own owner projection only). Each row names its key (Shift+N, the numbers alone
+        // take cards), the place and where it lies from the view's centre: a screen arrow and the distance in metres.
         const LDHUD::FSpawnChoiceView Choice=bOwnMatch?LDHUD::SpawnChoice(O,bClock,NowMs):LDHUD::FSpawnChoiceView();
         if(!Choice.bVisible){bSpawnChoiceInFlight=false;}
-        HudSetShown(SpawnChoicePanel,Choice.bVisible,ESlateVisibility::Visible);
+        bSpawnChoiceShown=Choice.bVisible;
+        HudSetShown(SpawnChoicePanel,Choice.bVisible,ESlateVisibility::SelfHitTestInvisible);
         FVector ViewFocus=FVector::ZeroVector;float ViewYaw=0.f;bool bViewFocus=false;
         if(Choice.bVisible&&PC->PlayerCameraManager)
         {
@@ -1906,7 +1961,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(Button->GetBackgroundColor()!=Tint){Button->SetBackgroundColor(Tint);}
             if(Button->GetIsEnabled()==bSpawnChoiceInFlight){Button->SetIsEnabled(!bSpawnChoiceInFlight);}
         }
-        HudSetText(SpawnChoiceCountdown,DeathBanner&&DeathBanner->IsVisible()?FString():Choice.Countdown);
         // The day's modifiers beside the match timer.
         const bool bDaily=bOwnMatch&&Public.Phase!=ELDMatchPhase::Lobby;
         const TArray<ELDDailyModifier> Daily=bDaily?Public.DailyModifiers:TArray<ELDDailyModifier>();
@@ -1975,36 +2029,54 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             }
         }
     }
+    {
+        // Layer ①: one centre event at a time. A stage title card takes the centre at once (it covers the cut); a K.O. it
+        // interrupts plays again after it, and K.O.s wait for the card and for each other.
+        const double MomentNow=FPlatformTime::Seconds();
+        const bool bCardOn=StageWipeAt>=0.&&MomentNow-StageWipeAt<StageCardSeconds;
+        const bool bKillOn=KillMomentAt>=0.&&MomentNow-KillMomentAt<KillMomentSeconds;
+        if(bCardOn&&bKillOn)
+        {
+            PendingKillSeats.Insert(KillMomentVictimSeat,0);KillMomentAt=-1.;
+        }
+        else if(!bCardOn&&!bKillOn&&!PendingKillSeats.IsEmpty()&&!WinnerMomentActive())
+        {
+            KillMomentAt=MomentNow;KillMomentVictimSeat=PendingKillSeats[0];PendingKillSeats.RemoveAt(0);
+        }
+        bReadModelLive|=!PendingKillSeats.IsEmpty();
+    }
     HudSetText(MatchTimerText,LDHUD::MatchTimer(Public,bClock,NowMs));
     HudSetShown(MatchTimerText,!MatchTimerText->GetText().IsEmpty(),ESlateVisibility::HitTestInvisible);
-    HudSetShown(DeathBanner,Death.bVisible,ESlateVisibility::SelfHitTestInvisible);
+    // The death panel stands aside for the winner moment like the three notice layers.
+    const bool bDeathPanel=Death.bVisible&&!WinnerMomentActive();
+    HudSetShown(DeathBanner,bDeathPanel,ESlateVisibility::SelfHitTestInvisible);
     // Moving with time: the gate rings, the flagpole bar and the death countdown with its ring.
     bReadModelLive|=!GateRings.IsEmpty()||Circle.bProgress||Death.bVisible;
-    if(Death.bVisible)
+    DeathRingFraction=Death.bProgressKnown?Death.Progress:-1.f;
+    if(bDeathPanel)
     {
-        HudSetText(DeathTitle,Death.Title);HudSetText(DeathCountdown,Death.Countdown);HudSetText(DeathNote,Death.Note);
-        // With the build page open the banner is a compact plate (cause and countdown) under the top-centre block: the
-        // centre of the screen stays clear (approved mock d1).
-        HudSetShown(DeathTitle,!bWorkshopOpen,ESlateVisibility::HitTestInvisible);HudSetShown(DeathNote,!bWorkshopOpen,ESlateVisibility::HitTestInvisible);
+        // A final-field death has no spawn choice: it comes back at the own entrance (APP_SPEC §6).
+        const bool bEntrance=Public.Showdown.bStarted&&Death.bWaiting&&!bSpawnChoiceShown;
+        HudSetText(DeathTitle,Death.Title);
+        HudSetText(DeathCountdown,bEntrance?Death.Countdown+TEXT(" · ")+LDTerms::RespawnAtEntrance:Death.Countdown);
+        // With the build page open the panel is a compact plate (cause, countdown and spawn choice) under the top-centre
+        // block, clear of the page's wings.
+        HudSetShown(DeathTitle,!bWorkshopOpen,ESlateVisibility::HitTestInvisible);
         FString Low,High,Elite,Dean;HudCampNames(Content,Low,High,Elite,Dean);
         const int64 NotBeforeMs=LifeSeenMatch==O.Match&&LifeSeenLife==O.Life?LifeSeenAliveMs:0;
-        const FString Cause=LDHUD::DeathCause(GS->KillFeed,Public.Generation,O.ContenderId,NotBeforeMs,Lobby,Low,High,Elite,Dean,Content);
+        const FString Cause=LDHUD::DeathCause(GS->KillFeed,Public.Generation,O.ContenderId,NotBeforeMs,Lobby,Low,High,Elite,Dean,Content,&DeathKillerSeat);
         HudSetText(DeathCauseText,Cause);HudSetShown(DeathCauseText,!Cause.IsEmpty(),ESlateVisibility::HitTestInvisible);
+        HudSetShown(DeathKillerPlate,!Cause.IsEmpty()&&DeathKillerSeat!=INDEX_NONE,ESlateVisibility::HitTestInvisible);
         // Until the recap of exactly this life arrives there is no recap section at all.
         const LDHUD::FDamageListView Recap=LDHUD::DeathRecap(PC->DeathRecap,O,Lobby,Content);
         HudSetText(DeathRecapHeading,Recap.Heading);HudSetShown(DeathRecapHeading,Recap.bAvailable&&!bWorkshopOpen,ESlateVisibility::HitTestInvisible);
-        if(DeathRecapToggle)
-        {
-            HudSetShown(DeathRecapToggle,Recap.bAvailable&&!bWorkshopOpen,ESlateVisibility::Visible);
-            HudSetText(Cast<UTextBlock>(DeathRecapToggle->GetContent()),bDeathRecapCollapsed?TEXT("展开 ▼"):TEXT("收起 ▲"));
-        }
-        HudSetShown(DeathRecapContainer,Recap.bAvailable&&!bDeathRecapCollapsed&&!bWorkshopOpen,ESlateVisibility::HitTestInvisible);
+        HudSetShown(DeathRecapContainer,Recap.bAvailable&&!bWorkshopOpen,ESlateVisibility::HitTestInvisible);
         // Each row is its icon chain (who triggered → what it consumed → what it produced), rebuilt only when it changes;
         // new text takes the current text scale, later scale changes rescale it with the rest of the HUD.
         const float Scale=AppliedScale>0?AppliedScale:1.f;
         for(int32 Row=0;Row<DeathRecapRows.Num();++Row)
         {
-            const bool bRow=Recap.bAvailable&&!bDeathRecapCollapsed&&!bWorkshopOpen&&Recap.Chains.IsValidIndex(Row);
+            const bool bRow=Recap.bAvailable&&!bWorkshopOpen&&Recap.Chains.IsValidIndex(Row);
             const LDHUD::FRecapChain Chain=bRow?Recap.Chains[Row]:LDHUD::FRecapChain();
             if(DeathRecapShown.IsValidIndex(Row)&&!(DeathRecapShown[Row]==Chain))
             {
@@ -2019,7 +2091,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             HudSetShown(DeathWorkshopButton,bCanOpenBuild,ESlateVisibility::Visible);
             if(bCanOpenBuild)
             {
-                HudSetText(Cast<UTextBlock>(DeathWorkshopButton->GetContent()),LDTerms::DeathWorkshopPrompt(PC->BindingLabel(TEXT("Workshop"))));
+                // The card packs waiting to be claimed ride on the button.
+                const FLDProgressionView* Batches=PC->ReadOwnProgression();
+                const int32 Pending=Batches?(Batches->bHasCardOffer?1:0)+Batches->BankedOffers.Num():0;
+                HudSetText(Cast<UTextBlock>(DeathWorkshopButton->GetContent()),LDTerms::DeathWorkshopPrompt(PC->BindingLabel(TEXT("Workshop")),Pending));
             }
         }
     }
@@ -2162,32 +2237,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             bChanged=true;
             if(LDChainCodex::Record(Codex,LDChain::Text(End.Key,TEXT(">")),End.Steps,FDateTime::UtcNow().ToUnixTimestamp()))
             {
-                PushLootNotice(LDHUD::NewChainNotice(DisplayDefinitions(),End.Key),3);
+                PushNotice(LDHUD::NewChainNotice(DisplayDefinitions(),End.Key),ENoticeTone::Gain);
             }
         }
         if(bChanged&&!LDChainCodex::Save(Codex)){UE_LOG(LogLDUI,Warning,TEXT("LD_UI_CHAIN_CODEX_SAVE_FAILED entries=%d"),Codex.Num());}
-    }
-
-    // #328 §4.2 Channel B: observe newly gained cards into the loot queue.
-    if(Progression&&Progression->bValid&&Progression->Generation==O.Match)
-    {
-        if(LootSeenMatch!=O.Match)
-        {
-            LootSeenMatch=O.Match;
-            LootKnownCardSerials.Reset();
-            for(const FLDCardInstanceView& C:Progression->Cards){LootKnownCardSerials.Add(C.Serial);}
-        }
-        else
-        {
-            for(const FLDCardInstanceView& C:Progression->Cards)
-            {
-                if(!LootKnownCardSerials.Contains(C.Serial))
-                {
-                    LootKnownCardSerials.Add(C.Serial);
-                    PushLootNotice(FString::Printf(TEXT("获得构筑卡牌 · %s"),*LDHUD::ContentName(Content,C.DefinitionId.ToString())),1);
-                }
-            }
-        }
     }
 
     // New world commands follow Combat's input half (menu/Settings, child confirmation or text edit, held keys);
@@ -2220,7 +2273,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const FLDMilestoneTiers Tiers=LDMilestones::TiersOf(Content->Parameters.Milestone,LDHUD::OwnMilestonePoints(*Progression,*Content));
         if(ToldMilestoneMatch==O.Match)
         {
-            for(const FString& Line:LDHUD::MilestoneUnlockNotices(Content->Parameters,ToldMilestones,Tiers)){ShowToast(Line);}
+            for(const FString& Line:LDHUD::MilestoneUnlockNotices(Content->Parameters,ToldMilestones,Tiers)){PushNotice(Line,ENoticeTone::Milestone);}
             LDWidgets::PlayCue(this,LDHUD::MilestoneCue(ToldMilestones,Tiers));
         }
         ToldMilestoneMatch=O.Match;
@@ -2235,7 +2288,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         else if(ToldNoticeMatch==O.Match){Counts.LeashHeld=ToldNotices.LeashHeld;Counts.Knocked=ToldNotices.Knocked;Counts.KnockedOff=ToldNotices.KnockedOff;}
         if(ToldNoticeMatch==O.Match)
         {
-            for(const FString& Line:LDHUD::MilestoneNotices(ToldNotices,Counts)){ShowToast(Line);}
+            for(const FString& Line:LDHUD::MilestoneNotices(ToldNotices,Counts)){PushNotice(Line,ENoticeTone::Milestone);}
             LDWidgets::PlayCue(this,LDHUD::MilestoneNoticeCue(ToldNotices,Counts));
         }
         ToldNoticeMatch=O.Match;
@@ -2309,11 +2362,12 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(bNewAutoOpen&&!bFieldPhase){AutoOpenSince=GetWorld()->GetRealTimeSeconds();}
     }
     {
-        // #198 G: field rewards enter Channel B loot queue (#328 §4.2) so they never clobber broadcasts.
+        // #198 G: field rewards are personal gains (通知 ②). The drop, the Boss and the camp markers are public events the
+        // feed already tells this machine as its own claim (通知 ③), so they are not told twice.
         for(const FLDFieldRewardView& Reward:FieldRewardWatch.Observe(Progression,O.Match))
         {
-            const FString Line=LDHUD::FieldRewardNotice(Reward,Content);
-            if(!Line.IsEmpty()){PushLootNotice(Line,1);}
+            if(LDHUD::FieldRewardInFeed(Reward.Event)){continue;}
+            PushNotice(LDHUD::FieldRewardNotice(Reward,Content),ENoticeTone::Gain);
         }
     }
     if(ChoicesPanel&&PC->RootUI&&AutoOpenSince>=0)
@@ -2393,20 +2447,20 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 ActionSlots.IsValidIndex(MatchedSlot)?ActionSlots[MatchedSlot].ControlMask:uint8(0));
             if(!SlotReason.IsEmpty())
             {
+                // The refused slot flashes red on its key band; the reason is one line in the personal lane.
                 if(ActionSlots.IsValidIndex(MatchedSlot)){ActionSlots[MatchedSlot].RejectedAt=UiNow;}
-                PushSlotRejectTip(SlotReason,MatchedSlot);
+                PushNotice(SlotReason,ENoticeTone::Reject);
                 bHandledAsSlotTip=true;
             }
             if(Receipt.bProtectionRemoved&&ToldProtectionLifeRevision!=Receipt.LifeRevision)
             {
                 ToldProtectionLifeRevision=Receipt.LifeRevision;
-                ShowToast(LDTerms::ProtectionRemoved());
+                PushNotice(LDTerms::ProtectionRemoved());
             }
         }
         if(!bHandledAsSlotTip)
         {
-            const FString Notice=LDHUD::CombatReceiptsNotice(Arrived,O.Match,O.Life,ToldProtectionLifeRevision);
-            if(!Notice.IsEmpty()){ShowToast(Notice);}
+            PushNotice(LDHUD::CombatReceiptsNotice(Arrived,O.Match,O.Life,ToldProtectionLifeRevision),ENoticeTone::Reject);
         }
     }
     uint8 ControlBits=0;
@@ -2860,167 +2914,113 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         }
     }
 
-    // Route controller intent notices: local target/pointer/order rejects go to Channel A (0.9s cursor micro-tip) so they
-    // never overwrite global broadcasts (#328 §4.2).
+    // Controller intent notices go to the personal lane: target, pointer and order refusals as refusals, the rest plain.
     if(SeenIntent!=PC->IntentFeedback||SeenFeedback!=PC->FeedbackSerial())
     {
         SeenIntent=PC->IntentFeedback;SeenFeedback=PC->FeedbackSerial();
-        if(PC->IntentFeedback.Contains(TEXT("指针"))||PC->IntentFeedback.Contains(TEXT("无法到达"))
-            ||PC->IntentFeedback.Contains(TEXT("不能下达"))||PC->IntentFeedback.Contains(TEXT("目标")))
-        {
-            PushSlotRejectTip(PC->IntentFeedback,INDEX_NONE);
-        }
-        else
-        {
-            ShowToast(PC->IntentFeedback);
-        }
+        const bool bRefused=PC->IntentFeedback.Contains(TEXT("指针"))||PC->IntentFeedback.Contains(TEXT("无法到达"))
+            ||PC->IntentFeedback.Contains(TEXT("不能下达"))||PC->IntentFeedback.Contains(TEXT("目标"));
+        PushNotice(PC->IntentFeedback,bRefused?ENoticeTone::Reject:ENoticeTone::Info);
     }
-    // Channel A: 1.4s slot/cursor reject micro-tip (fades over its last 0.3s).
-    if(SlotRejectPanel&&SlotRejectSlot)
+    // 首局引导 (APP_SPEC §7): while this machine has never finished a match, three hints once each in this match, through
+    // the personal lane with the key as bound now.
+    if(bOwnMatch&&LDFirstMatchGuide::IsActive())
     {
-        const double RejectAge=UiNow-SlotRejectAt;
-        const bool bShowReject=SlotRejectAt>0.&&RejectAge<1.4;
-        HudSetShown(SlotRejectPanel,bShowReject,ESlateVisibility::HitTestInvisible);
-        bReadModelLive|=bShowReject;
-        if(bShowReject)
+        const FString BuildKey=PC->BindingLabel(TEXT("Workshop"));
+        if(!bGuideRestTold&&bRestPlanning)
+        {bGuideRestTold=true;PushNotice(LDTerms::GuideRest(BuildKey),ENoticeTone::Guide,BuildKey);}
+        if(!bGuidePointsTold&&Progression&&Progression->UnspentPoints>0&&bAlive)
         {
-            SlotRejectPanel->SetRenderOpacity(RejectAge>1.1?float(1.-(RejectAge-1.1)/0.3):1.f);
-            const FGeometry& Area=GetCachedGeometry();
-            FVector2D Pos(Area.GetLocalSize().X*.5,Area.GetLocalSize().Y-BandTop-28.);
-            if(ActionSlots.IsValidIndex(SlotRejectIndex)&&ActionSlots[SlotRejectIndex].Box&&ActionSlots[SlotRejectIndex].Box->IsVisible())
-            {
-                const FGeometry& BoxG=ActionSlots[SlotRejectIndex].Box->GetCachedGeometry();
-                const FVector2D TopLeft=Area.AbsoluteToLocal(BoxG.GetAbsolutePosition());
-                const FVector2D Ext=Area.AbsoluteToLocal(BoxG.GetAbsolutePosition()+BoxG.GetAbsoluteSize())-TopLeft;
-                Pos=FVector2D(TopLeft.X+Ext.X*.5,TopLeft.Y-10.);
-            }
-            else if(SlotRejectCursor.X>=0.&&SlotRejectCursor.Y>=0.)
-            {
-                Pos=Area.AbsoluteToLocal(SlotRejectCursor)-FVector2D(0.,28.);
-            }
-            Pos.X=FMath::Clamp(Pos.X,90.,FMath::Max(90.,Area.GetLocalSize().X-90.));
-            Pos.Y=FMath::Clamp(Pos.Y,36.,FMath::Max(36.,Area.GetLocalSize().Y-24.));
-            SlotRejectSlot->SetPosition(Pos);
+            const FString StatKey=PC->BindingLabel(TEXT("Details"));
+            bGuidePointsTold=true;PushNotice(LDTerms::GuidePoints(StatKey),ENoticeTone::Guide,StatKey);
+        }
+        if(!bGuideDeathTold&&bDeathWait)
+        {
+            bGuideDeathTold=true;
+            PushNotice(Public.Showdown.bStarted?LDTerms::GuideFinalDeath(BuildKey):LDTerms::GuideFieldDeath(BuildKey),ENoticeTone::Guide,BuildKey);
         }
     }
-    // Channel B: right-side vertical loot/growth queue (max 3 rows, 3.5s independent fade).
-    if(LootQueueBox)
-    {
-        LootNotices.RemoveAll([UiNow](const FLootNoticeEntry& Item){return (UiNow-Item.At)>=3.5;});
-        const bool bShowLoot=!LootNotices.IsEmpty()&&!bWorkshopOpen;
-        HudSetShown(LootQueueBox,bShowLoot,ESlateVisibility::HitTestInvisible);
-        bReadModelLive|=bShowLoot;
-        for(int32 Row=0;Row<LootQueueCards.Num();++Row)
-        {
-            const bool bRow=bShowLoot&&LootNotices.IsValidIndex(Row);
-            HudSetShown(LootQueueCards[Row],bRow,ESlateVisibility::HitTestInvisible);
-            if(!bRow){continue;}
-            const FLootNoticeEntry& Entry=LootNotices[Row];
-            const double Age=UiNow-Entry.At;
-            const float Alpha=Age>2.8?float(1.-(Age-2.8)/0.7):1.f;
-            LootQueueCards[Row]->SetRenderOpacity(FMath::Clamp(Alpha,0.f,1.f));
-            // The kind's ink block leads the slab: a skill orange, a build card the rare blue, an element stone its green, a
-            // chain white.
-            const FLinearColor KindInk=Entry.Kind==0?LDBroadcast::Orange:Entry.Kind==1?LDBroadcast::Rare:Entry.Kind==2?LDBroadcast::Rot:LDBroadcast::White;
-            if(LootQueueDots[Row]->GetBrushColor()!=KindInk){LootQueueDots[Row]->SetBrushColor(KindInk);}
-            // Wipes in from the right over the first fifth of a second.
-            const float Wipe=1.f-LDTween::Progress(Age,LDBroadcast::SlideIn,LDTween::ECurve::EaseOut);
-            LootQueueCards[Row]->SetRenderTranslation(FVector2D(60.f*Wipe,0.f));
-            HudSetText(LootQueueTexts[Row],Entry.Text);
-        }
-    }
-    // Channel C: top-center broadcast banner (below TopCentre, never fighting Channel A or B).
-    HudSetText(Toast,UiNow-FeedbackAt<FeedbackDuration?LastFeedback:FString());
-    HudSetShown(ToastPanel,!Toast->GetText().IsEmpty(),ESlateVisibility::HitTestInvisible);
-    {
-        // The toast wipes in from the left over LDBroadcast::SlideIn, then holds; a repeat of the same line does not wipe again.
-        const float Wipe=1.f-LDTween::Progress(UiNow-FeedbackAt,LDBroadcast::SlideIn,LDTween::ECurve::EaseOut);
-        ToastPanel->SetRenderTranslation(FVector2D(-48.f*Wipe,0.f));ToastPanel->SetRenderOpacity(1.f-.8f*Wipe);
-    }
-    bReadModelLive|=!Toast->GetText().IsEmpty()||AutoOpenSince>=0||(Workshop&&(Workshop->IsOpening()||(Workshop->IsOpen()&&bRestPhase
+    PresentPersonalLane(UiNow,!WinnerMomentActive());
+    bReadModelLive|=AutoOpenSince>=0||(Workshop&&(Workshop->IsOpening()||(Workshop->IsOpen()&&bRestPhase
         &&LDHUD::ReadModelRingMoves(Public.Timeline.StepStartedAtMs,Public.Timeline.StepEndsAtMs))));
-    if(ToastSlot)
+    // The death panel: left of centre normally; under the top-centre block (the target card, the rest actions) while the
+    // build page is open, so the page's wings keep their sides (last frame's layout; the block does not depend on it).
+    if(UCanvasPanelSlot* DeathSlot=DeathBanner?Cast<UCanvasPanelSlot>(DeathBanner->Slot):nullptr)
     {
-        const FAnchors Anchor(.5f,0.f);const FVector2D Align(.5f,0.f);
-        // Stacked under the top-centre block (the target card, then the rest actions and spawn choice): the toast
-        // never draws over them, whatever is shown (last frame's layout; the block does not depend on the toast).
+        const bool bPlate=Workshop&&Workshop->IsOpen();
         float Top=HudTopCentreY;
-        if(const UWidget* Block=TopCentreSlot?TopCentreSlot->Content.Get():nullptr;Block&&Block->IsVisible())
+        if(const UWidget* Block=TopCentreSlot?TopCentreSlot->Content.Get():nullptr;bPlate&&Block&&Block->IsVisible())
         {
             const FGeometry& Over=Block->GetCachedGeometry();
             const float Bottom=float(GetCachedGeometry().AbsoluteToLocal(Over.LocalToAbsolute(FVector2D(Over.GetLocalSize()))).Y);
             if(Over.GetLocalSize().Y>1.f){Top=FMath::Max(Top,Bottom+8.f);}
         }
-        // While the build ring is open the block sits at the foot of the screen with the ring's tables around it: the
-        // toast takes the free lane along the top edge instead, between the score bug and the corner marks.
-        // The death plate: centred normally, under the top-centre block while the build page is open.
-        if(UCanvasPanelSlot* DeathSlot=DeathBanner?Cast<UCanvasPanelSlot>(DeathBanner->Slot):nullptr)
-        {
-            const bool bPlate=Workshop&&Workshop->IsOpen();
-            const FAnchors DeathAnchor=bPlate?FAnchors(.5f,0.f):FAnchors(.5f,.5f);
-            const FVector2D DeathAlign=bPlate?FVector2D(.5f,0.f):FVector2D(.5f,.5f);
-            const FVector2D DeathPos=bPlate?FVector2D(0.f,FMath::RoundToFloat(Top)):FVector2D(0.f,-40.f);
-            if(!(DeathSlot->GetAnchors()==DeathAnchor)){DeathSlot->SetAnchors(DeathAnchor);}
-            if(!DeathSlot->GetAlignment().Equals(DeathAlign)){DeathSlot->SetAlignment(DeathAlign);}
-            if(!DeathSlot->GetPosition().Equals(DeathPos,.5f)){DeathSlot->SetPosition(DeathPos);}
-        }
-        if(Workshop&&Workshop->IsOpen())
-        {
-            Top=8.f;
-            // The rest's ready and undo buttons may stand in that lane: the toast drops under them, never over a button.
-            for(const UBorder* Lane:{RestActionsPanel.Get(),UndoPanel.Get()})
-            {
-                if(!Lane||!Lane->IsVisible()){continue;}
-                const FGeometry& Over=Lane->GetCachedGeometry();
-                const FGeometry& Area=GetCachedGeometry();
-                const FVector2D Min=Area.AbsoluteToLocal(Over.GetAbsolutePosition());
-                const FVector2D Max=Area.AbsoluteToLocal(Over.GetAbsolutePosition()+Over.GetAbsoluteSize());
-                const float ToastH=ToastPanel->GetDesiredSize().Y>1.f?float(ToastPanel->GetDesiredSize().Y):48.f;
-                if(Over.GetLocalSize().Y>1.f&&Min.Y<Top+ToastH&&Max.Y>Top){Top=float(Max.Y)+8.f;}
-            }
-        }
-        // The opening's day plates hold the top band: the toast stands under them.
-        if(!StageDaily.IsEmpty()&&DayPlates.bIsValid){Top=FMath::Max(Top,float(DayPlates.Max.Y)+8.f);}
-        const FVector2D TopPos(0.f,FMath::RoundToFloat(Top));
-        if(!(ToastSlot->GetAnchors()==Anchor)){ToastSlot->SetAnchors(Anchor);}
-        if(!ToastSlot->GetAlignment().Equals(Align)){ToastSlot->SetAlignment(Align);}
-        if(!ToastSlot->GetPosition().Equals(TopPos,.5f)){ToastSlot->SetPosition(TopPos);}
+        const FAnchors DeathAnchor=bPlate?FAnchors(.5f,0.f):FAnchors(0.f,.5f);
+        const FVector2D DeathAlign=bPlate?FVector2D(.5f,0.f):FVector2D(0.f,.5f);
+        const FVector2D DeathPos=bPlate?FVector2D(0.f,FMath::RoundToFloat(Top)):FVector2D(HudSafeSide,HudDeathCentreY);
+        if(!(DeathSlot->GetAnchors()==DeathAnchor)){DeathSlot->SetAnchors(DeathAnchor);}
+        if(!DeathSlot->GetAlignment().Equals(DeathAlign)){DeathSlot->SetAlignment(DeathAlign);}
+        if(!DeathSlot->GetPosition().Equals(DeathPos,.5f)){DeathSlot->SetPosition(DeathPos);}
     }
 }
 
-void ULDHUD::PushSlotRejectTip(const FString& Text,int32 ActionSlotIndex)
+bool ULDHUD::WinnerMomentActive() const
 {
-    if(Text.IsEmpty()){return;}
-    MarkReadModelDirty();
-    SlotRejectAt=GetWorld()?GetWorld()->GetRealTimeSeconds():0.;
-    SlotRejectIndex=ActionSlotIndex;
-    SlotRejectCursor=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetCursorPos():FVector2D(-1.,-1.);
-    HudSetText(SlotRejectText,Text);
+    // The match-end presentation's moment (ALDPlayerController::ActiveWinnerMoment). It runs in the Results phase, where the
+    // in-match layers are already hidden; asking here keeps them down should it ever start earlier.
+    const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+    return PC&&PC->ActiveWinnerMoment()!=nullptr;
 }
 
-void ULDHUD::PushLootNotice(const FString& Text,uint8 Kind)
+void ULDHUD::PushNotice(const FString& Text,ENoticeTone Tone,const FString& Lead)
 {
-    if(Text.IsEmpty()){return;}
     MarkReadModelDirty();
+    if(Text.IsEmpty()){return;}
     const double Now=GetWorld()?GetWorld()->GetRealTimeSeconds():0.;
-    while(LootNotices.Num()>=3){LootNotices.RemoveAt(0);}
-    LootNotices.Add({Text,Kind,Now});
-}
-
-void ULDHUD::ShowToast(const FString& Text)
-{
-    MarkReadModelDirty();
-    if(Text.IsEmpty()){return;}
-    const double Now=GetWorld()?GetWorld()->GetRealTimeSeconds():0;
-    if(Text==LastFeedbackBase&&Now-FeedbackAt<=LDHUDStyle::NoticeSeconds)
+    // A line already in the lane counts up on its own row (×N) and starts its time again; it never takes a second row.
+    if(FPersonalNotice* Same=PersonalNotices.FindByPredicate([&Text,Tone](const FPersonalNotice& Shown){return Shown.Tone==Tone&&Shown.Text==Text;}))
     {
-        LastFeedback=Text+FString::Printf(TEXT("（重复 %d 次）"),++FeedbackRepeatCount);
+        ++Same->Count;Same->At=Now;
         return;
     }
-    LastFeedbackBase=Text;LastFeedback=Text;FeedbackAt=Now;FeedbackRepeatCount=0;
-    FeedbackDuration=Text==TEXT("对局开始。")?LDHUDStyle::NoticeSeconds:5.;
+    while(PersonalNotices.Num()>=PersonalLaneRows){PersonalNotices.RemoveAt(0);}
+    FPersonalNotice& Added=PersonalNotices.AddDefaulted_GetRef();
+    Added.Text=Text;Added.Lead=Lead;Added.Tone=Tone;Added.BornAt=Now;Added.At=Now;
 }
-// The panel, the storage and the stat bar each keep their own request; each answer reaches the one that sent it.
+
+void ULDHUD::PresentPersonalLane(double UiNow,bool bShown)
+{
+    PersonalNotices.RemoveAll([UiNow](const FPersonalNotice& Item){return UiNow-Item.At>=HudNoticeSeconds(uint8(Item.Tone));});
+    const bool bLane=bShown&&!PersonalNotices.IsEmpty();
+    HudSetShown(PersonalLaneBox,bLane,ESlateVisibility::HitTestInvisible);
+    bReadModelLive|=bLane;
+    // Oldest at the top, the newest right above the bar; each row rises in over LDBroadcast::SlideIn and fades at its end.
+    for(int32 Row=0;Row<PersonalLaneLines.Num();++Row)
+    {
+        const bool bRow=bLane&&PersonalNotices.IsValidIndex(Row);
+        HudSetShown(PersonalLaneLines[Row],bRow,ESlateVisibility::HitTestInvisible);
+        if(!bRow){continue;}
+        const FPersonalNotice& Item=PersonalNotices[Row];
+        const double Life=HudNoticeSeconds(uint8(Item.Tone));
+        const double Left=Life-(UiNow-Item.At);
+        PersonalLaneLines[Row]->SetRenderOpacity(Left<HudNoticeFade?FMath::Clamp(float(Left/HudNoticeFade),0.f,1.f):1.f);
+        const float Rise=1.f-LDTween::Progress(UiNow-Item.BornAt,LDBroadcast::SlideIn,LDTween::ECurve::EaseOut);
+        PersonalLaneLines[Row]->SetRenderTranslation(FVector2D(0.f,18.f*Rise));
+        const FLinearColor Ink=HudNoticeInk(uint8(Item.Tone));
+        if(PersonalLaneLeads[Row]->GetBrushColor()!=Ink){PersonalLaneLeads[Row]->SetBrushColor(Ink);}
+        HudSetText(PersonalLaneLeadTexts[Row],Item.Lead);
+        HudSetShown(PersonalLaneLeadTexts[Row],!Item.Lead.IsEmpty(),ESlateVisibility::HitTestInvisible);
+        HudSetText(PersonalLaneTexts[Row],Item.Count>1?Item.Text+TEXT(" ")+LDTerms::CopiesBadge(Item.Count):Item.Text);
+    }
+    // The lane stands on the action bar's stack (stat bar, life line, band), whatever it shows.
+    if(PersonalLaneSlot&&BandStackBox)
+    {
+        const float StackH=float(BandStackBox->GetDesiredSize().Y);
+        const FVector2D Where(0.f,-FMath::RoundToFloat(HudSafeBottom+(StackH>1.f?StackH:HudStripH)+HudLaneGap));
+        if(!PersonalLaneSlot->GetPosition().Equals(Where,.5f)){PersonalLaneSlot->SetPosition(Where);}
+    }
+}
+
 void ULDHUD::HandleGrowthSubmit(const FLDSubmitResult& Result)
 {
     MarkReadModelDirty();
@@ -3062,7 +3062,6 @@ void ULDHUD::ShowRestAnswer(const FString& Text)
     RestAnswer=Text;
     RestAnswerMatch=GS?GS->PublicMatch.Generation:0;
     RestAnswerRest=GS?GS->PublicMatch.Timeline.RestIndex:0;
-    ShowToast(Text);
 }
 bool ULDHUD::SelectSpawnCandidate(int32 Index)
 {
@@ -3126,7 +3125,7 @@ void ULDHUD::HandleSpawnChoice(ELDSpawnChoiceResult Result)
     MarkReadModelDirty();
     bSpawnChoiceInFlight=false;
     UE_LOG(LogLDUI,Log,TEXT("LD_HUD_SPAWN_CHOICE_RESULT %d"),int32(Result));
-    if(Result!=ELDSpawnChoiceResult::Chosen){ShowToast(LDHUD::SpawnChoiceText(Result));}
+    if(Result!=ELDSpawnChoiceResult::Chosen){PushNotice(LDHUD::SpawnChoiceText(Result),ENoticeTone::Reject);}
 }
 bool ULDHUD::KeepRing(TWeakObjectPtr<ALDShowdownRingMarker>& Weak,bool bShow,const FLDPublicMatchView& Public,uint32 Key,const FVector& Centre,const FLinearColor& Tint)
 {
@@ -3366,16 +3365,18 @@ void ULDHUD::RefreshEventFeed(const ALDGameState& Public,const FLDOwnerState& Ow
         Owner->PendingSeatDepartures.RemoveAll([&Public](const FLDSeatDepartureNotice& Notice)
         {return Notice.Generation<=Public.PublicMatch.Generation;});
     }
-    if(!EventFeed.AssistPrompt().IsEmpty()){ShowToast(EventFeed.AssistPrompt());}
+    // A reaction assist is the player's own event: the personal lane tells it, never the public feed.
+    for(const FString& Prompt:EventFeed.AssistPrompts()){PushNotice(Prompt,ENoticeTone::Gain);}
     const TArray<LDHUD::FEventLine>& Lines=EventFeed.Lines();
     // The rows are painted (PaintFeed); the spot's height follows the shown lines so the world labels keep clear of them.
     const float TextScale=AppliedScale>0.f?AppliedScale:1.f;
     const float Height=Lines.IsEmpty()?0.f:float(Lines.Num())*(HudFeedRowH*TextScale+HudFeedGap);
     if(EventFeedSpot&&!FMath::IsNearlyEqual(EventFeedSpot->GetHeightOverride(),Height)){EventFeedSpot->SetHeightOverride(Height);}
-    HudSetShown(EventFeedPanel,!Lines.IsEmpty(),ESlateVisibility::HitTestInvisible);
+    HudSetShown(EventFeedPanel,!Lines.IsEmpty()&&!WinnerMomentActive(),ESlateVisibility::HitTestInvisible);
     {
+        // The K.O. holds the eye: the feed and the personal lane step back while it shows.
         const bool bKillMoment=KillMomentAt>=0.&&FPlatformTime::Seconds()-KillMomentAt<KillMomentSeconds;
-        for(UWidget* Back:{static_cast<UWidget*>(EventFeedPanel.Get()),static_cast<UWidget*>(ToastPanel.Get())})
+        for(UWidget* Back:{static_cast<UWidget*>(EventFeedPanel.Get()),static_cast<UWidget*>(PersonalLaneBox.Get())})
         {if(Back&&!FMath::IsNearlyEqual(Back->GetRenderOpacity(),bKillMoment?.7f:1.f)){Back->SetRenderOpacity(bKillMoment?.7f:1.f);}}
         bReadModelLive|=bKillMoment;
     }
@@ -3393,20 +3394,54 @@ FGuid ULDHUD::GetInspectedResultContender() const
 void ULDHUD::RefreshResult(ALDPlayerController& PC,const ALDGameState& Public)
 {
     const FLDResultView& Result=Public.MatchResult;
+    const FLDLobbyView& Room=Public.DemoLobby;
     const bool bReady=Result.Generation==Public.PublicMatch.Generation&&Result.ResultId.IsValid()&&Result.ResultId==Public.PublicMatch.ResultId;
-    ReturnButton->SetVisibility(PC.OwnerState.bLobbyHost?ESlateVisibility::Visible:ESlateVisibility::Collapsed);ReturnButton->SetIsEnabled(bReady);
-    HudSetText(Cast<UTextBlock>(LeaveRoomButton->GetContent()),PC.OwnerState.bLobbyHost?TEXT("关闭房间并返回主菜单"):TEXT("离开房间并返回主菜单"));
+    const bool bHost=PC.OwnerState.bLobbyHost;
+    ReturnButton->SetVisibility(bHost?ESlateVisibility::Visible:ESlateVisibility::Collapsed);ReturnButton->SetIsEnabled(bReady);
+    HudSetText(Cast<UTextBlock>(LeaveRoomButton->GetContent()),bHost?TEXT("关闭房间"):TEXT("离开房间"));
     // Without the frozen result there is nothing to show yet: no zero-filled page.
     HudSetShown(ResultSyncText,!bReady,ESlateVisibility::HitTestInvisible);
     HudSetShown(ResultReport,bReady,ESlateVisibility::Visible);
-    if(!bReady){ShownResultId.Invalidate();ShownResultSerial=0;ResultShownAt=-1.;return;}
+    bResultTicking=false;
+    const double Now=GetWorld()?GetWorld()->GetRealTimeSeconds():0.;
+    // The winner moment shows the world under its banner; the page's own ink returns when it ends (or Esc skips it).
+    const bool bMoment=bReady&&PC.ActiveWinnerMoment()!=nullptr;
+    if(bMoment!=bMomentShown)
+    {
+        bMomentShown=bMoment;
+        ResultPanel->SetBrushColor(bMoment?FLinearColor::Transparent:LDBroadcast::Ink);
+        if(bReady){ResultShownAt=Now;}
+    }
+    HudSetShown(ResultActionsBox,bReady&&!bMoment,ESlateVisibility::Visible);
+    if(!bReady){ShownResultId.Invalidate();ShownResultSerial=0;ResultShownAt=-1.;if(ResultReport){ResultReport->SetMoment(-1.f,Public.PublicMatch.Gates);}return;}
     if(ShownResultId!=Result.ResultId||ShownResultSerial!=Result.ResultSerial)
     {
         ShownResultId=Result.ResultId;ShownResultSerial=Result.ResultSerial;
-        ResultShownAt=GetWorld()?GetWorld()->GetRealTimeSeconds():0.;
+        ResultShownAt=Now;
     }
     // The own damage summary arrives on the owner channel apart from the public result; the report rebuilds only on a change.
     if(ResultReport){ResultReport->Present(Result,PC.OwnerState.ContenderId,PC.DamageSummary,DisplayDefinitions(),DisplayContent.Get());}
+    if(bMoment)
+    {
+        if(ResultReport){ResultReport->SetMoment(float(FMath::Max(0.,Now-ResultShownAt)),Public.PublicMatch.Gates);}
+        bResultTicking=true;
+        return;
+    }
+    if(ResultReport){ResultReport->SetMoment(-1.f,Public.PublicMatch.Gates);}
+    // 再来一局: the present humans' votes and the automatic return, both from the public room of this result.
+    const bool bRoomOfResult=Room.Generation==Result.Generation&&Room.Phase==ELDMatchPhase::Results;
+    const int32 Votes=bRoomOfResult?Room.RematchVotes.Num():0;
+    const bool bVoted=bRoomOfResult&&Room.RematchVotes.Contains(PC.OwnerState.ContenderId);
+    FString Line=FString::Printf(TEXT("%d/%d 想再来"),Votes,bRoomOfResult?int32(Room.RematchHumans):0);
+    if(bRoomOfResult&&Room.RematchReturnAt>0.)
+    {
+        const int32 Left=FMath::Max<int32>(0,FMath::CeilToInt32(Room.RematchReturnAt-Public.GetServerWorldTimeSeconds()));
+        Line+=FString::Printf(TEXT(" · %d 秒后回房间"),Left);
+        bResultTicking=true;
+    }
+    HudSetText(RematchLine,Line);
+    HudSetText(Cast<UTextBlock>(RematchButton->GetContent()),bVoted?TEXT("撤回再来"):TEXT("再来一局"));
+    RematchButton->SetIsEnabled(bRoomOfResult);
     AnimateResult();
 }
 void ULDHUD::AnimateResult()
@@ -3944,7 +3979,11 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
     const FVector2D ClipMin(-8.,-8.),ClipMax(LocalSize.X+8.,LocalSize.Y+8.);
     auto Lines=[&](const TArray<FVector2D>& Points,FLinearColor Color,float Thickness=2.f)
     {
-        if(Points.Num()>=2){FSlateDrawElement::MakeLines(E,Layer,G.ToPaintGeometry(),Points,ESlateDrawEffect::None,Color,true,Thickness);}
+        if(Points.Num()>=2)
+        {
+            FSlateDrawElement::MakeLines(E,Layer,G.ToPaintGeometry(),Points,ESlateDrawEffect::None,
+                LDWorldIndicatorStyle::Ink(Color),true,Thickness*LDWorldIndicatorStyle::StrokeScale);
+        }
     };
     const FLDWorldProjector Projector(PC);
     auto Project=[&](const FVector& P,FVector2D& Out)

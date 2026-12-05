@@ -538,6 +538,10 @@ struct FLDDemoContentParameters
     // #198 approved outer parameters §1: a field return whose bodies cannot all stand waits at most this long after its
     // boundary (then it is an explicit fault).
     UPROPERTY() int64 RestEntryReadyTimeoutMs = 0;
+    // App Spec §7: the winner moment every client sees before the results page, then the results page's automatic
+    // return to the room (counted from the end of the moment).
+    UPROPERTY() int64 WinnerMomentMs = 0;
+    UPROPERTY() int64 RematchReturnMs = 0;
     // SHOWDOWN.KillHealMaxHPRatio: a contender kill in the final field heals the killer this share of its maximum HP.
     UPROPERTY() int64 ShowdownKillHealMaxHPBp = 0;
     // SHOWDOWN.KillMomentum: and gives this much momentum.

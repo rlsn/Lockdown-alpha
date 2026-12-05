@@ -3,6 +3,8 @@
 #include "Blueprint/UserWidget.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Types/SlateEnums.h"
+#include "UI/LDTerms.h"
+#include "UI/LDUIFonts.h"
 #include "LDUIRoot.generated.h"
 
 class UBorder;
@@ -20,6 +22,7 @@ class ALDPlayerController;
 class ALDGameState;
 class FLDDemoContentSnapshot;
 struct FLDDemoContentDefinitions;
+struct FLDPublicMatchView;
 
 // Local navigation only (VISION_AND_UI navigation; MOVEMENT_INPUT_AND_CAMERA input ownership): one main panel at a time, each with at most one child confirmation.
 UENUM()
@@ -83,14 +86,26 @@ private:
     UPROPERTY() TObjectPtr<ULDWorldLabels> WorldLabels;
     // Floating numbers, own rewards and level-up/kill confirmations over the bodies; above the names, shown like them.
     UPROPERTY() TObjectPtr<ULDWorldFeedback> WorldFeedback;
-    UPROPERTY() TObjectPtr<UBorder> HeaderPanel;
-    UPROPERTY() TObjectPtr<UTextBlock> Status;
     UPROPERTY() TObjectPtr<USizeBox> FrontendPage;
     UPROPERTY() TObjectPtr<UVerticalBox> MainMenu;
     UPROPERTY() TObjectPtr<UVerticalBox> StartPage;
     // The title screen keeps the picture's people clear: the logo in the sky, the buttons on the ground, the version and the
     // slang note in the bottom corners; the page panel only frames the start page.
     UPROPERTY() TObjectPtr<UWidget> FrontendLogo;
+    // Main menu rows (poster column, approved candidate A): each row's button, caption and grey state on its right; the
+    // hovered or focused plain row turns into the white block, so the tick recolours its words.
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> MenuRowButtons;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> MenuRowCaptions;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> MenuRowStates;
+    UPROPERTY() TObjectPtr<UTextBlock> CodexState;
+    UPROPERTY() TObjectPtr<UTextBlock> BlueprintState;
+    // The nickname corner (bottom left) and its name.
+    UPROPERTY() TObjectPtr<UWidget> NameCorner;
+    UPROPERTY() TObjectPtr<UTextBlock> NameCornerText;
+    // A failure notice reads as one plain sentence; the engine's codes wait behind 详情.
+    UPROPERTY() TObjectPtr<ULDCommandButton> NoticeDetailButton;
+    UPROPERTY() TObjectPtr<UTextBlock> NoticeDetail;
+    bool bNoticeDetailOpen = false;
     UPROPERTY() TArray<TObjectPtr<UWidget>> FrontendCorners;
     UPROPERTY() TObjectPtr<UWidget> FrontendBackground;
     UPROPERTY() TObjectPtr<class UBorder> FrontendPanel;
@@ -116,21 +131,26 @@ private:
     UPROPERTY() TObjectPtr<USizeBox> LobbyPage;
     // Full-screen picture behind the lobby page (LDUIBackgrounds), shown exactly while the lobby is; null when missing.
     UPROPERTY() TObjectPtr<UWidget> LobbyBackground;
-    UPROPERTY() TObjectPtr<UVerticalBox> RosterRows;
-    // Lobby (candidate C): the guest's host line, the ready count and its label; per seat card the stamp of who sits there
-    // and whether they are ready, and when it last changed (the foot's 200 ms wipe).
-    UPROPERTY() TObjectPtr<UTextBlock> LobbyHostName;
+    // Lobby (approved candidate C, the group photo): the stage the figures and their plates stand on, the room line beside
+    // the title, the rule lines read from the content, the ready count, its label and what still blocks the start; per seat
+    // the stamp of who sits there and whether they are ready, and when it last changed (the plate's 200 ms wipe).
+    UPROPERTY() TObjectPtr<UTextBlock> LobbyRoomLine;
+    UPROPERTY() TObjectPtr<UVerticalBox> LobbyRules;
+    bool bLobbyRulesBuilt = false;
     UPROPERTY() TObjectPtr<UTextBlock> LobbyMeterFigure;
     UPROPERTY() TObjectPtr<UTextBlock> LobbyMeterLabel;
+    UPROPERTY() TObjectPtr<UWidget> AIRow;
+    UPROPERTY() TObjectPtr<UWidget> PracticeRow;
+    UPROPERTY() TObjectPtr<UTextBlock> PracticeState;
     uint32 SeatCardKeys[8]={};
     double SeatCardAt[8]={};
     UPROPERTY() TObjectPtr<UHorizontalBox> RoomAddressRow;
     UPROPERTY() TObjectPtr<UTextBlock> RoomAddressLabel;
     UPROPERTY() TObjectPtr<ULDCommandButton> CopyAddressButton;
-    UPROPERTY() TObjectPtr<UHorizontalBox> AIButtonRow;
-    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> AIButtons;
-    UPROPERTY() TObjectPtr<UTextBlock> AIReadOnly;
-    UPROPERTY() TObjectPtr<UTextBlock> LobbyDevMarker;
+    UPROPERTY() TObjectPtr<UCanvasPanel> LobbyStage;
+    UPROPERTY() TObjectPtr<ULDCommandButton> AIFewerButton;
+    UPROPERTY() TObjectPtr<ULDCommandButton> AIMoreButton;
+    UPROPERTY() TObjectPtr<UTextBlock> AIFigure;
     UPROPERTY() TObjectPtr<ULDCommandButton> ReadyButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> StartMatchButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> PracticeSwitch;
@@ -152,7 +172,6 @@ private:
     UPROPERTY() TObjectPtr<ULDCommandButton> HowToBack;
     bool bHowToOpen = false;
     int32 HowToIndex = 0;
-    UPROPERTY() TObjectPtr<UTextBlock> MenuPhase;
     UPROPERTY() TObjectPtr<UTextBlock> MenuPause;
     UPROPERTY() TObjectPtr<UTextBlock> MenuFeedback;
     // The in-match menu's rule reference (LDHUD::RulesPage): a panel right of the menu strip, its tabs and its lines.
@@ -163,8 +182,20 @@ private:
     int32 RulesTab = 0;
     void ToggleRules();
     void ShowRulesTab(int32 Tab);
-    UPROPERTY() TObjectPtr<ULDCommandButton> ArtPerformanceButton;
-    UPROPERTY() TObjectPtr<UTextBlock> ArtPerformanceCaption;
+    // 进场片花 (APP_SPEC 7): the screen over a room-to-match start, a results-to-room return and the arrival in a room world.
+    // It names the map, the head count and the format, every seat with its real state (connected, loading, ready) and one
+    // rotating 怎么玩 line in the current keys; a stopped room says why in one sentence.
+    UPROPERTY() TObjectPtr<UWidget> Bumper;
+    UPROPERTY() TObjectPtr<UTextBlock> BumperHeadline;
+    UPROPERTY() TObjectPtr<UTextBlock> BumperFormat;
+    UPROPERTY() TObjectPtr<UHorizontalBox> BumperSeats;
+    UPROPERTY() TObjectPtr<UTextBlock> BumperHowTo;
+    UPROPERTY() TObjectPtr<UTextBlock> BumperProblem;
+    uint32 BumperSeatsKey = 0;
+    double BumperShownAt = -1.;
+    double BumperReleasedAt = -1.;
+    // The match phase the bumper saw last tick (MAX_uint8 before any), so a start that skips Starting still raises it.
+    uint8 BumperSeenPhase = MAX_uint8;
     UPROPERTY() TObjectPtr<UBorder> ConfirmLayer;
     UPROPERTY() TObjectPtr<UTextBlock> ConfirmText;
     // Indexed by ELDRootConfirm: the button row of each confirmation and its safe (cancel) focus target.
@@ -223,8 +254,16 @@ private:
     void TickFrontend(ALDPlayerController& PC);
     void TickWorld(ALDPlayerController& PC);
     void RefreshLobby(const ALDPlayerController& PC, const ALDGameState& Public);
-    void RebuildRoster(const ALDGameState& Public, const FGuid& Self);
+    void RebuildRoster(const ALDGameState& Public,const FGuid& Self,bool bHost);
     const FLDDemoContentDefinitions* ResultDefinitions();
+    void BuildBumper(UCanvasPanel& Canvas);
+    void RefreshBumper(const ALDPlayerController& PC, const ALDGameState* Public, const FLDPublicMatchView* Match);
+    void RefreshMenuStates();
+    void BuildLobbyRules();
+    LDTerms::FHowToKeys HowToKeys() const;
+    // A design-pixel size (1080p reference) as a font size under the current text scale.
+    int32 DesignPx(float Size) const;
+    UTextBlock* DesignText(const FString& Value, float Size, const FLinearColor& Ink, LDUIFonts::ERole Role);
     void SetFrontendPage(bool bStart);
     void ShowStartPage(bool bShow);
     bool CloseStartPage();

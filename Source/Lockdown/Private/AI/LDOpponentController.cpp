@@ -409,6 +409,39 @@ void ALDOpponentController::ClientTravelInternal_Implementation(const FString&, 
     UE_LOG(LogLDAI, Display, TEXT("LD_AI_TRAVEL_IGNORED contender=%s"), *Binding.GetContender().ToString());
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+bool ALDOpponentController::SetResearchPaused(bool bPaused, FString& Error)
+{
+    if (bPaused)
+    {
+        auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ALDGameMode>() : nullptr;
+        if (!Mode || !Mode->Combat || Mode->GetMatchContext() != Binding.GetMatch() || !Navigation)
+        { Error = TEXT("AI 所属对局或订单模块不可用。"); return false; }
+        FLDCombatBodyRef Body;
+        FVector Foot;
+        if (DirectSequence && Mode->ReadLivingBody(Binding.GetContender(), Body, Foot))
+        {
+            FLDCombatCaller Caller;
+            if (!Mode->Combat->ResolveControllerCaller(*this, Caller, Error)) { return false; }
+            FLDCombatCancelRequest Cancel;
+            Cancel.Generation = Binding.GetMatch().Generation;
+            Cancel.Life = Body.Victim.Life;
+            Cancel.ThroughDirectSequence = DirectSequence;
+            const auto Receipt = Mode->Combat->CancelAction(Caller, Cancel);
+            if (Receipt.Phase != ELDCombatPhase::Finished)
+            { Error = TEXT("AI 当前技能取消被权威拒绝，未进入暂停。"); return false; }
+        }
+        // Keep the AI's own order/Direct cursors; the player's input cursors do not name these requests.
+        Navigation->EndLifeOrders(ELDOrderCancelReason::Stop);
+        ForgetBodyWork();
+    }
+    bResearchPaused = bPaused;
+    DecisionClock.Urge();
+    Error.Reset();
+    return true;
+}
+#endif
+
 void ALDOpponentController::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -422,6 +455,9 @@ void ALDOpponentController::Tick(float DeltaSeconds)
         return;
     }
     if (!Mode || !Binding.IsValid() || !Content || bClosed) { return; }
+#if WITH_DEV_AUTOMATION_TESTS
+    if (bResearchPaused) { return; }
+#endif
     if (Mode->GetMatchContext() != Binding.GetMatch())
     {
         // A newer match never reuses this adapter; it ends itself on the next tick.

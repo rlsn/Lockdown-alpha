@@ -124,6 +124,28 @@ ELDLobbyProjectionResult LDMatchLifecycle::AcceptLobbyView(const FLDLobbyView& C
         Error = TEXT("Lobby membership, Host or start readiness is inconsistent.");
         return ELDLobbyProjectionResult::Malformed;
     }
+    // The results page's room state exists only in Results; every vote is a listed human, once, in order.
+    const bool bResults = Candidate.Phase == ELDMatchPhase::Results;
+    if (!FMath::IsFinite(Candidate.WinnerMomentEndsAt) || !FMath::IsFinite(Candidate.RematchReturnAt)
+        || Candidate.WinnerMomentEndsAt < 0. || Candidate.RematchReturnAt < 0.
+        || (Candidate.RematchReturnAt > 0. && Candidate.RematchReturnAt < Candidate.WinnerMomentEndsAt)
+        || Candidate.RematchHumans > Humans || Candidate.RematchVotes.Num() > Candidate.RematchHumans
+        || (!bResults && (Candidate.WinnerMomentEndsAt > 0. || Candidate.RematchReturnAt > 0. || Candidate.RematchHumans
+            || !Candidate.RematchVotes.IsEmpty())))
+    {
+        Error = TEXT("Invalid results-page room state.");
+        return ELDLobbyProjectionResult::Malformed;
+    }
+    for (int32 Index = 0; Index < Candidate.RematchVotes.Num(); ++Index)
+    {
+        const FGuid& Vote = Candidate.RematchVotes[Index];
+        if ((Index > 0 && !(Candidate.RematchVotes[Index - 1] < Vote)) || !Candidate.Members.ContainsByPredicate(
+            [&Vote](const FLDLobbyMember& Member) { return Member.ContenderId == Vote && Member.Kind == ELDContenderKind::Human; }))
+        {
+            Error = TEXT("A rematch vote names no listed human, or the votes are out of order.");
+            return ELDLobbyProjectionResult::Malformed;
+        }
+    }
     if (Candidate.Generation < Latest.Generation
         || (Candidate.Generation == Latest.Generation
             && (Candidate.PublicRevision <= Latest.PublicRevision || Candidate.RosterRevision < Latest.RosterRevision)))

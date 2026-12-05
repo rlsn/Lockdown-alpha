@@ -13,6 +13,7 @@
   可破坏物在扫描中途碎掉或复原（`ULDBreakablePropSet::SightSerial`）时从头重扫。
   覆盖用的地形列（含桥下、屋顶下的各层支撑）在第一次被扫到时才采样并缓存到本局结束（`CacheCoverageGround`），开局不预采整张图；
   休息期每帧在 `CoveragePrefillBudgetSeconds` 内按列序预采尚未缓存的列，结果与按需采样相同。
+- 移动与指令点击反馈、角色脚标、普攻前摇、投掷落点和下落预警、直线通道与预警、目标锁定提示由 Slate 世界提示层绘制。提示的位置、范围和时序读取现有客户端表现及授权帧，击中或落地结算仍由服务器决定。
 - 所有世界表现（回复球、造物、地面状态、飞行物）都经 `FLDWorldView` 裁剪后渲染，离开视野、拾取或到期立即移除。
   观察者自己的造物与飞行物（`ELDObservedFlightAccess::Own`）与自己的地面状态一样总可见；躺在地上的墙与封条看到中点或任一端即可见。
   造物/飞行物与地面状态代理移除时由 Relay 收回空闲池（隐藏、清掉特效与碰撞，复用时从新效果的首个样本开始），其余直接销毁。Relay 在世界关停时用 `IsShuttingDown()` 拦截迟到 RPC。
@@ -31,6 +32,7 @@
 - **构筑页**（`ULDWorkshop`，读模型 `LDBuildRing::Build`，绘制 `LDRingPaint`）：铺满 HUD 并叠在操作条上，只在指针下有部件或手里拿着牌时接收指针，其余位置点击穿透到世界。
   推荐位置是 `LDProgression::DefaultCardTarget`；预览与装不上的原因取 `LDHUD::CraftPreview` / `InstallFitReason`，与服务器同一条 `CheckInstall`。
   暂存、折叠、分页与页签（`ShowTab`；自动切换只在 `Present` 里按上面的规则发生）只是本页显示，不发命令；领取与重抽经 `ULDChoicesPanel` 指名批次。
+  背包在最小格子也放不下、商店货架超出时同样分页（`TabPages`，换页签回到第一页），不丢任何一张牌或货品；空状态只写事实（「背包空着」「还没装牌」）。
   野外存活时 HUD 以 `FInput::bReadOnly` 打开本页：`ULDWorkshop::ChangesBuild` 列出的部件点击只提示、不拖动，浏览与加点照常；服务器的 `FieldBuild` 闸门不变。
   行下的树（`ULDWorkshop::FTree`，命中 `Choice`）只有一棵：技能行的技能图标（命中 `Deliveries`）展开 `LDHUD::DeliveryPicker` 的选项，点一枝经 `SetDelivery`；
   投送树的最后一枝是攻击/非攻击开关（命中 `Toggle`），点一下经 `SetNonAttack` 切换，悬停说明取 `LDHUD::NonAttackToggle`
@@ -44,6 +46,15 @@
   牌的分组是 `LDBuildRing::ECardGroup`（元素看卡型，其余看 `Form`）；牌库的勾选只在本页，卖出与三换一经 `ULDComponentStorage::SellCards` / `TradeCards` 提交。
   关闭时（野外）画点数徽章（本人 `UnspentPoints` 上涨时从本人角色屏幕投影起飞入动效）；按住 `Details` 键（默认 `C`）时以开启瞬间的光标位置为锚点（边缘自动内收防出屏）展开五向加点快捷菜单，
   扇区命中带中心死区与扇区间防误触缝隙（`RingStatAt`）。`ULDStatBar` 保存本次按住期间的正向草稿供菜单预览，松开按键将草稿并入已有加点队列。输入被取消或匹配到新的局、生命或生死状态时清空草稿。`AllocationApplied` 用服务器回执驱动确认声和进度弧动画（弧到三档门槛为满，`LDBuildRingModel::FView::TierPoints` 三个刻度）；松开按键当帧立即释放命中，收束残影不阻塞世界点击。
+- **通知三层**（App Spec §7）：①屏幕中央是 `ULDHUD::PaintMoments`：阶段标题卡、本人 K.O.（`PendingKillSeats` 排队，标题卡打断的 K.O. 之后重播）与胜者时刻，同时只出一个。
+  ②个人通道在操作条整列（`BandStackBox`）上方，`ULDHUD::PushNotice` 是唯一入口：构筑页、牌库、加点与面板的回执，拒绝原因（技能槽仍抖动并响拒绝音），升级、野外奖励、里程碑与游斗/接盘/掏兜、反应助攻和首局引导；
+  最多四行，新行在最下，满了最旧的先走，同一行重复只在原行计数（×N）；引线色按语义（橙=得到可用的、金=里程碑、红=拒绝，首局引导是键帽）。
+  ③右上事件流 `LDHUD::FEventFeed` 只收公开事件：本人击杀不进本机事件流，反应助攻只经 `AssistPrompts` 交给②；事件流已用本人口吻说出的野外奖励（`LDHUD::FieldRewardInFeed`：外卖、老板、营地标记）不再进②。
+  角色头顶只画伤害数字与命中词，升级只剩脚下光圈（`ULDWorldFeedback` 不画横幅）。胜者时刻期间三层与阵亡画面让位（`ULDHUD::WinnerMomentActive` 读 `ALDPlayerController::ActiveWinnerMoment`）。
+- **阵亡画面**（`ULDHUD::DeathBanner`）：屏幕左侧居中一列，不压暗世界：标题、死因（选手击杀带凶手席位牌，`LDHUD::DeathCause` 给出席位）、红色环形倒计时与「N 秒后回场」、承伤复盘（`LDRecapChain`）、野外出生点（地名、`Shift+N`、方位与米数，悬停时小地图那个圈闪一下）与「构筑 [B] · 牌包 ×N」；
+  终局阵亡没有出生点，倒计时后写「回本人入场口」。构筑页打开时收成顶部中间的紧凑牌（死因、倒计时、出生点）。
+- **首局引导**：`LDFirstMatchGuide` 读写 GameUserSettings 的 `[Lockdown.FirstMatch] bFinished`；HUD 在本机首次看到 Results 阶段时 `MarkMatchFinished`，设置页 `Reset`。
+  未完成时每局各说一次：首次进入休息、首次有未分配点数、首次阵亡（野外与终局各一句），键位取当前绑定（`ALDPlayerController::BindingLabel`）。
 - **席位身份**：HUD 各处的席位牌都经 `LDBroadcastPaint::SeatPlate` 画成席位色框里的头像（`LDUIBackgrounds::AvatarAsset`，
   由 `Scripts/MakeLobbySeats.py --avatars` 从席位立绘裁出，经 `ImportDemoArt.ps1 -Mode ImportUI` 导入）；小地图标记太小，只画席位色。
   头顶标签（`LDWorldLabels`）只给本帧 `FLDWorldView` 里的单位画：选手左侧是 `DrawLevelBadge` 的等级六边形，名字常驻并按血条块宽度截断，
@@ -59,12 +70,25 @@
 - **白板技能的显示**：名称由 `LDHUD::CraftedName` 给出（配方名，否则「投送·主构筑牌」）；说明由 `LDHUD::CraftDescription` 从投送与已装牌生成，不按技能 id 写死；
   图标由 `LDHUD::ComposedIcon` 组合（配方或投送底图 + 主构筑牌徽记 + 元素角标）。
   对手只看到你的投送方式与元素（`FLDObservedActivesView::Elements`），看不到构筑牌；只有死亡回放的致命一行（`FLDDeathRecapView::FatalCards`，只发给死者）写出完整组合。
-- **结算页**（`ULDResultReport`）：按 `1920×1080` 设计稿整体等比缩放，不重排、不滚动；只读冻结的 `FLDResultView`、本人 `FLDDamageSummaryView` 与显示目录。
-- **美术性能检测**：局内 Esc 菜单可开关，默认关闭。开启后右上角显示本机每帧的 RHI Draw Calls（DP）、RHI 图元估算和当前视野内近期渲染的 Niagara 系统活跃粒子数。RHI 图元可包含多遍渲染，GPU 粒子读数有延迟。编辑器中 RHI 计数为进程总量。关闭后停止采样。
-- **设置页**（`ULDSettingsPanel`）：画面草稿点“应用”才写盘并回读校验，关闭时丢弃未应用的草稿。
+- **结算页**（`ULDResultReport`）：按 `1920×1080` 设计稿整体等比缩放，不重排、不滚动；只读冻结的 `FLDResultView`、本人 `FLDDamageSummaryView`、公开投递口与显示目录。
+  胜者时刻由 `ALDPlayerController::ActiveWinnerMoment` 判定（公开房间的 `WinnerMomentEndsAt` 对服务器世界时间，`Esc` 只跳过本机）：结算面板背景透明、只画横幅，
+  本机镜头 `UpdateWinnerCamera` 从当前画面推向 `FLDResultView::WinnerAtCm`（冠军脚底）；视野流随结算停止，冠军以外的机器隐藏残留的观测代理，按结果行序（即锁定名单的身份槽）在该点放一个只在本机存在的冠军身体，时刻结束即删除；投递口按地图方位命名（北 = 世界 -Y）。底部一条 UMG 动作：左边是离开 / 关闭房间、构筑蓝图与房主的「现在回房间」，
+  右边是票数与倒计时（读 `FLDLobbyView::RematchVotes` / `RematchHumans` / `RematchReturnAt`）和「再来一局」，再按一次撤回。
+- **房间页**（`ULDUIRoot::RebuildRoster`）：合影站位。本人立绘居中最大，其余按席位序左右交替向外、逐级变小变暗；每人脚下一块斜切名牌（房主与已准备的真人用席位色，未准备与 AI 用深色，本人加橙框）；
+  房主在两端另见最多两个「+ AI」虚线位。顶栏是标题、房间地址与链接，底栏是规则、AI 加减、特效测试、准备人数与右下角的开始对局 / 准备。
+- **美术性能检测**：设置「界面」页诊断组的开关（`ToggleArtPerformance`，经 `ULDHUD::ToggleArtPerformance`），只在对局世界出现，每个新世界默认关闭、不存盘。开启后右上角显示本机每帧的 RHI Draw Calls（DP）、RHI 图元估算和当前视野内近期渲染的 Niagara 系统活跃粒子数。RHI 图元可包含多遍渲染，GPU 粒子读数有延迟。编辑器中 RHI 计数为进程总量。关闭后停止采样。
+- **设置页**（`ULDControlsPanel`）：画面草稿点“应用”才写盘并回读校验，关闭时丢弃未应用的草稿。应用改了窗口模式或分辨率时出「保留这些设置？N 秒后恢复」（`DisplayTrialSeconds` = 15 秒，界面计时），保留才留下；恢复、倒计时到点、返回键或关页都换回之前的值。「界面」页的「重置首局引导」调 `LDFirstMatchGuide::Reset`。
+- **主菜单与房间**（`ULDUIRoot`）：主菜单行右侧的灰字只读本机数据（`LDChainCodex`、`LDBuildBlueprintStore::ListViewable`）；主菜单的「构筑蓝图」打开 `ULDBlueprintPanel` 的只读文件列表（无本局记录）。房间左栏的规则行读 `MATCH.FieldSegmentSec`、`SHOWDOWN.DurationSec`、`TURF.WinScore` 与 `DAILY.Count`。
+  失败提示只写一句话和下一步，句中只含 ASCII 的「（…）」（引擎枚举、拒绝码、配置键）收进「详情」。
+- **进场片花**（`ULDUIRoot::RefreshBumper`）：进房间世界、开局（`Starting`，或从 `Lobby` 直接进入野外）到本机投影到达、结算回房间（`Resetting`）与房间停止时盖在世界上，至少停留 1.2 秒后 0.3 秒淡出（界面计时）。
+  席位状态只写服务器真有的事实：本机「载入中 / 就绪」、其他真人「已连接」、AI「就绪」，不画逐人载入进度；「怎么玩」每 5 秒换一张卡，键位读当前绑定。
+- **研究工作台**（`ULDDevTestPanel`）：固定六页、零滚动，常驻无限技能、补满与重置冷却；整局与 AI 控件只向房主启用。
+  构筑草稿与本人投影分离，读取和提交均经本人权威回执；预设文件不包含事务身份。遥测只在该页打开时每秒请求本人样本，不读取服务器隐藏状态。
+  入口、预设范围与统计限制见[开发指南](../DEVELOPMENT.md#运行与联机)。
 
 ## 检查入口
 
 - 截图：`Scripts/CaptureUICoverage.ps1 -Pages <前缀>`（探针 `LDUICoverageProbe`），`-AllSizes` 加拍 1280×720 与 125% 字号。
+  工作台前缀为 `Match_Research`，同时检查真实客户端的本人采样与房主权限拒绝。
 - 界面计时：`RunPerfBudget.ps1 -Match -Trace` 后导出 GameThread 计时表，计时点前缀 `LDHUD`、`LDWorkshop_`、`LDWorldLabels_`、`LDMinimap_`。
 - Vision 场景只测可见性：房主开 DEV 测试，三名真人开和平模式。

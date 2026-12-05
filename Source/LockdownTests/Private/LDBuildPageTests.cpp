@@ -275,6 +275,42 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     }
     Page->PinRing(false);
     Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
+    {
+        // A long shelf and a library of every card page instead of dropping what does not fit: each page is clean and every
+        // item shows on one of them (zero scroll, APP_SPEC §7).
+        Input.Mode=ULDWorkshop::EMode::Open;Input.bDead=false;Input.Stage=LDProgression::EMatchStage::Rest;Input.RestIndex=1;
+        int32 Extra=0;
+        for(const FLDDemoCardDefinition& Card:Content.Cards)
+        {
+            if(Card.Form!=ELDCardForm::Build||Extra>=12){continue;}
+            FLDShopSlotView& Shelf=View.Shop.Slots.AddDefaulted_GetRef();Shelf.Kind=ELDShopItemKind::Card;Shelf.DefinitionId=FName(*Card.Id);Shelf.Price=2;
+            ++Extra;
+        }
+        uint16 Serial=1000;
+        for(const FLDDemoCardDefinition& Card:Content.Cards)
+        {
+            FLDCardInstanceView& Owned=View.Cards.AddDefaulted_GetRef();Owned.Serial=Serial++;Owned.DefinitionId=FName(*Card.Id);
+        }
+        for(const ULDWorkshop::ETab Shown:{ULDWorkshop::ETab::Library,ULDWorkshop::ETab::Shop})
+        {
+            const bool bLibrary=Shown==ULDWorkshop::ETab::Library;
+            Page->ShowTab(Shown);
+            Frame(FCase{FVector2D(1920,1080),1.25f});
+            const int32 Total=bLibrary?Page->View().Hand.Num():Page->View().Shop.Num();
+            const int32 Pages=Page->PageCount();
+            int32 Seen=0;
+            for(int32 Index=0;Index<Pages;++Index)
+            {
+                const TArray<FString> Faults=Page->LayoutProblems();
+                TestTrue(FString::Printf(TEXT("%s page %d has no faults %s"),bLibrary?TEXT("library"):TEXT("shop"),Index+1,*FString::Join(Faults,TEXT("; "))),Faults.IsEmpty());
+                Seen+=Count(bLibrary?ULDWorkshop::EHit::Hand:ULDWorkshop::EHit::Shop);
+                Page->Click(ULDWorkshop::FHit{ULDWorkshop::EHit::Page,INDEX_NONE,1},false);
+                Frame(FCase{FVector2D(1920,1080),1.25f});
+            }
+            TestEqual(FString::Printf(TEXT("Every %s item shows on one of the pages"),bLibrary?TEXT("library"):TEXT("shop")),Seen,Total);
+            if(!bLibrary){TestTrue(TEXT("The long shelf takes more than one page"),Pages>1);}
+        }
+    }
     return true;
 }
 

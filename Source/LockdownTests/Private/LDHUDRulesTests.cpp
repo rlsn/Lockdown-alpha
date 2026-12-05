@@ -28,6 +28,7 @@
 #include "Character/LDCastLook.h"
 #include "Audio/LDAudioFeel.h"
 #include "Character/LDActionMotion.h"
+#include "Character/LDHitFeel.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDTacticalRules.h"
@@ -242,7 +243,7 @@ bool FLDHUDLifeStatusTest::RunTest(const FString& Parameters)
     TestEqualSensitive(TEXT("Respawn time without the matching clock is unavailable"),LDHUD::LifeStatus(Own,false,0),FString(LDTerms::Dead)+TEXT(" · ")+LDTerms::RespawnWait+TEXT("（时间同步中）"));
     FLDCombatOwnerView Combat;Combat.Generation=2;Combat.Life=3;Combat.RespawnDurationMs=10000;
     const LDHUD::FDeathView Death=LDHUD::Death(Own,true,2350,false,&Combat);
-    TestTrue(TEXT("The death banner names the state and the countdown and keeps the build"),Death.bVisible&&Death.Title==LDTerms::DeathTitle&&Death.Countdown==FString(LDTerms::RespawnWait)+TEXT(" 9.7s")&&Death.Note==LDTerms::DeathNote());
+    TestTrue(TEXT("The death banner names the state and the countdown and keeps the build"),Death.bVisible&&Death.Title==LDTerms::DeathTitle&&Death.Countdown==LDTerms::RespawnIn(10));
     TestTrue(TEXT("The death ring uses the server's full wait and a compact clock"),
         Death.bWaiting&&Death.bProgressKnown&&FMath::IsNearlyEqual(Death.Progress,.965f)&&Death.Clock==TEXT("0:10"));
     TestEqual(TEXT("An early clock cannot make the ring exceed a full circle"),LDHUD::Death(Own,true,1000,false,&Combat).Progress,1.f);
@@ -779,6 +780,31 @@ bool FLDHUDCardTextTest::RunTest(const FString& Parameters)
         BlueprintHistory.Contains(TEXT("card_double_dash → 冲刺（D）"))
         &&BlueprintHistory.Contains(FString(TEXT("card_live_wire → "))+LDTerms::ColumnBody+TEXT(" · ")+LDHUD::ElementName(ELDDemoElement::Fire))
         &&!BlueprintHistory.Contains(TEXT("body ·")));
+    {
+        // The blueprint page names the current endings and no developer metadata.
+        FLDBlueprintRecord Ended=BlueprintRecord;
+        Ended.EndReason=TEXT("score_reached");Ended.Outcome=TEXT("won");Ended.ProductVersion=TEXT("0.0.0-test");Ended.FinalRevision=777;
+        const FString Won=ULDBlueprintPanel::Describe(Ended,nullptr);
+        Ended.EndReason=TEXT("score_timeout");Ended.Outcome=TEXT("lost");
+        const FString Timed=ULDBlueprintPanel::Describe(Ended,nullptr);
+        Ended.EndReason=TEXT("no_champion");Ended.Outcome=TEXT("none");
+        const FString Nobody=ULDBlueprintPanel::Describe(Ended,nullptr);
+        TestTrue(TEXT("Blueprint outcomes read the current endings"),Won.Contains(TEXT("交够徽章获胜"))&&Timed.Contains(TEXT("到时判胜"))
+            &&Nobody.Contains(TEXT("无人获胜")));
+        TestTrue(TEXT("Blueprint text hides protocol, catalog and revision metadata"),!Won.Contains(TEXT("0.0.0-test"))&&!Won.Contains(TEXT("777"))
+            &&!Won.Contains(TEXT("协议"))&&!Won.Contains(TEXT("修订")));
+    }
+    {
+        // 怎么玩 names the keys the player has bound, never the literal defaults.
+        LDTerms::FHowToKeys Keys;
+        Keys.Move=TEXT("鼠标左键");Keys.Q=TEXT("1");Keys.W=TEXT("2");Keys.E=TEXT("3");Keys.Build=TEXT("F1");Keys.Stats=TEXT("F2");
+        FString Cards;
+        for(int32 Index=0;Index<LDTerms::HowToCards;++Index){Cards+=LDTerms::HowToTitle(Index)+LDTerms::HowToBody(Index,Keys);}
+        TestTrue(TEXT("How-to cards use the bound keys"),Cards.Contains(TEXT("鼠标左键"))&&Cards.Contains(TEXT("1/2/3"))
+            &&Cards.Contains(TEXT("F1"))&&Cards.Contains(TEXT("F2")));
+        TestFalse(TEXT("How-to cards name no default key"),Cards.Contains(TEXT("右键"))||Cards.Contains(TEXT("Q/W/E"))
+            ||Cards.Contains(TEXT(" B "))||Cards.Contains(TEXT(" C ")));
+    }
     TestTrue(TEXT("Keyword lines explain each keyword in bold"),LDHUD::KeywordLines({TEXT("定身")}).Num()==1
         &&LDHUD::KeywordLines({TEXT("定身")})[0].StartsWith(TEXT("<b>定身</>：")));
     for(const TCHAR* Reaction:{LDTerms::ReactionFog,LDTerms::ReactionConduct,LDTerms::ReactionOverload})
@@ -1517,9 +1543,7 @@ bool FLDHUDDeathCauseTest::RunTest(const FString& Parameters)
     AddNotice(6,Self,FGuid(),ELDKillCause::Unowned,90000);
     TestEqualSensitive(TEXT("A death without a contender owner says so"),CauseAt(7,60000),FString(TEXT("无参赛者击杀")));
     FLDOwnerState Own;Own.LifePhase=ELDLifePhase::Dead;Own.RespawnAtMs=12000;
-    const FString Note=LDHUD::Death(Own,true,0).Note;
-    TestTrue(TEXT("The death note is the one short glossary line that keeps the build"),Note.Len()<=24&&!Note.Contains(TEXT("；"))&&!Note.Contains(TEXT("\n"))
-        &&Note==LDTerms::DeathNote());
+    TestEqualSensitive(TEXT("The death countdown counts whole seconds to the return, no reassurance line"),LDHUD::Death(Own,true,0).Countdown,LDTerms::RespawnIn(12));
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDKillFeedSelfTest,"Lockdown.Rules.HUDKillFeedSelf",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -1821,7 +1845,7 @@ bool FLDHUDBuildGateTest::RunTest(const FString& Parameters)
     Receipt.DefinitionId=NAME_None;
     TestEqualSensitive(TEXT("A receipt without a result never claims one"),LDHUD::BuildReceiptText(Receipt,nullptr),FString(TEXT("回执缺少结果，请以当前状态为准。")));
     Receipt.Kind=ELDBuildCommandKind::AllocatePoints;Receipt.PointsSpent={2,0,1,0,0};Receipt.UnspentPointsAfter=3;
-    TestEqualSensitive(TEXT("An allocation names the points added and left"),LDHUD::BuildReceiptText(Receipt,nullptr),FString(TEXT("已加 3 点，还剩 3 点")));
+    TestEqualSensitive(TEXT("An allocation names the points added and left"),LDHUD::BuildReceiptText(Receipt,nullptr),LDTerms::PointsAdded(3,3));
     Receipt.Header.Family=ELDGrowthFamily::Build;Receipt.Header.Generation=3;Receipt.Header.OriginalLife=2;Receipt.Header.RequestId=7;
     Receipt.Header.Revisions.bHasBuild=true;Receipt.Header.Revisions.BuildRevision=9;
     TestTrue(TEXT("A confirmed allocation in this life may show success feedback"),LDHUD::AppliedStatFeedback(Receipt,3,2,7,5));
@@ -1843,7 +1867,7 @@ bool FLDHUDBuildGateTest::RunTest(const FString& Parameters)
         // #198 rest services: each applied receipt names what it did; a missing field never reads as a success.
         FLDBuildReceipt Rest;Rest.Header.Outcome=ELDReceiptOutcome::Applied;
         Rest.Kind=ELDBuildCommandKind::Respec;Rest.PointsRefunded=5;Rest.UnspentPointsAfter=7;
-        TestEqualSensitive(TEXT("A respec names the refund and the unspent points"),LDHUD::BuildReceiptText(Rest,nullptr),FString(TEXT("已洗点：返还 5 点，现有 7 点未分配")));
+        TestEqualSensitive(TEXT("A respec names the refund and the unspent points"),LDHUD::BuildReceiptText(Rest,nullptr),LDTerms::Respecced(5,7));
         Rest.Header.Outcome=ELDReceiptOutcome::Rejected;Rest.Header.Reason=uint16(ELDGrowthReason::ShopSoldOut);
         TestEqualSensitive(TEXT("A refused rest service names its reason"),LDHUD::BuildReceiptText(Rest,nullptr),
             FString(TEXT("没有生效："))+LDHUD::GrowthReasonText(ELDGrowthReason::ShopSoldOut));
@@ -1969,6 +1993,11 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
     AD.Base.Numerator=50;AD.Dev.Numerator=12;AD.Final.Numerator=62;Combat.Attributes.Add(AD);
     const FString ADLine=LDDevPanel::AttributeLine(&Combat,uint8(ELDProjectedAttribute::AD));
     TestTrue(TEXT("The committed final value shows with the test layer among its sources"),ADLine.StartsWith(TEXT("当前 62"))&&ADLine.Contains(TEXT("测试")));
+    TestTrue(TEXT("Cooldown counts down with the authority clock and clamps at zero"),
+        LDDevPanel::CooldownRemaining(3000,true,1500)==TEXT("1.50s")
+        &&LDDevPanel::CooldownRemaining(3000,true,3500)==TEXT("0.00s"));
+    TestEqualSensitive(TEXT("An unavailable authority clock is not mistaken for a cooldown"),
+        LDDevPanel::CooldownRemaining(3000,false,0),FString(TEXT("同步中")));
 
     // The authority's answer, never a guessed success.
     FLDDevTestResult Result;Result.Status=ELDAdmissionStatus::AdmissionRejected;Result.Reason=uint16(ELDGrowthReason::NotAuthority);
@@ -1980,72 +2009,6 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
     Result.Status=ELDAdmissionStatus::AcceptedPending;Result.bHasReceipt=false;
     TestTrue(TEXT("An admitted command waits for its commit"),LDDevPanel::ResultLine(Result).StartsWith(TEXT("已受理")));
 
-    // One menu for both rooms: a row shows only where the server admits it, and room-wide rows only for the host.
-    using LDDevPanel::EScope;
-    TestTrue(TEXT("Practice rows show on the test field"),LDDevPanel::Shows(EScope::Practice,false,true,false));
-    TestTrue(TEXT("Practice rows show in a development room"),LDDevPanel::Shows(EScope::Practice,false,false,false));
-    TestFalse(TEXT("Developer rows hide on the test field"),LDDevPanel::Shows(EScope::Developer,false,true,true));
-    TestTrue(TEXT("Developer rows show in a development room"),LDDevPanel::Shows(EScope::Developer,false,false,false));
-    TestFalse(TEXT("Field rows hide in a development room"),LDDevPanel::Shows(EScope::Field,false,false,true));
-    TestTrue(TEXT("Local rows show everywhere"),LDDevPanel::Shows(EScope::Local,false,true,false)&&LDDevPanel::Shows(EScope::Local,false,false,false));
-    TestFalse(TEXT("Host rows hide from a guest"),LDDevPanel::Shows(EScope::Developer,true,false,false));
-    TestTrue(TEXT("Host rows show to the host"),LDDevPanel::Shows(EScope::Developer,true,false,true));
-    // Search: every term, any case, anywhere in the row's text; an empty query matches nothing.
-    TestTrue(TEXT("A Chinese term matches"),LDDevPanel::Matches(TEXT("冷却"),TEXT("回满 重置冷却 重置到开局")));
-    TestTrue(TEXT("Terms ignore case and order"),LDDevPanel::Matches(TEXT("DEV.xp 经验"),TEXT("给经验 ld.Dev.XP")));
-    TestFalse(TEXT("Every term must match"),LDDevPanel::Matches(TEXT("冷却 结算"),TEXT("重置冷却")));
-    TestFalse(TEXT("An empty query matches nothing"),LDDevPanel::Matches(TEXT("  "),TEXT("重置冷却")));
-    // Set level: the XP to the target level's threshold, only upwards and within the table.
-    {
-        const int64 Thresholds[]={0,100,250,450};
-        int64 XP=0;
-        TestTrue(TEXT("Level 3 from 120 XP needs the rest of its threshold"),LDDevPanel::LevelXPNeeded(Thresholds,120,3,XP)&&XP==130);
-        TestFalse(TEXT("A level already reached is no grant"),LDDevPanel::LevelXPNeeded(Thresholds,120,2,XP));
-        TestFalse(TEXT("A level past the table is refused"),LDDevPanel::LevelXPNeeded(Thresholds,0,5,XP));
-        TestFalse(TEXT("Level 0 is refused"),LDDevPanel::LevelXPNeeded(Thresholds,0,0,XP));
-    }
-    // A saved build: actives by slot, installed cards by place (a skill card follows its skill's slot), the rest as library.
-    {
-        FLDProgressionView View;
-        View.bValid=true;View.CumulativeXP=450;View.UnspentPoints=2;
-        FLDActiveSlotView Active;Active.DefinitionId=TEXT("skill_b");Active.Slot=1;Active.bNonAttack=true;View.Actives.Add(Active);
-        auto AddCard=[&View](const TCHAR* Id,ELDCardTargetKind Kind,const TCHAR* On,ELDDemoElement Element)
-        {
-            FLDCardInstanceView Card;Card.DefinitionId=Id;Card.Target.Kind=Kind;Card.Target.Active=On?FName(On):NAME_None;Card.Target.Element=Element;
-            View.Cards.Add(Card);
-        };
-        AddCard(TEXT("card_skill"),ELDCardTargetKind::Skill,TEXT("skill_b"),ELDDemoElement::Water);
-        AddCard(TEXT("card_dash"),ELDCardTargetKind::Dash,nullptr,ELDDemoElement::None);
-        AddCard(TEXT("card_body"),ELDCardTargetKind::Body,TEXT("skill_b"),ELDDemoElement::Rot);
-        AddCard(TEXT("card_free"),ELDCardTargetKind::None,nullptr,ELDDemoElement::None);
-        FLDStatPointsView Points;Points.StatId=TEXT("stat_a");Points.Points=3;View.StatPoints.Add(Points);
-        Points.StatId=TEXT("stat_b");Points.Points=0;View.StatPoints.Add(Points);
-        // 3 allocated + 2 unspent against 4 earned: one awarded point to replay.
-        const LDDevPanel::FSavedBuild Saved=LDDevPanel::CaptureBuild(View,4);
-        LDDevPanel::FSavedBuild Loaded;
-        const FString Text=LDDevPanel::EncodeBuild(Saved);
-        TestTrue(TEXT("A saved build decodes"),LDDevPanel::DecodeBuild(Text,Loaded));
-        TestEqual(TEXT("XP survives the save"),Loaded.XP,int64(450));
-        TestEqual(TEXT("Points beyond the level's survive the save"),Loaded.ExtraPoints,int64(1));
-        TestTrue(TEXT("The skill keeps its slot and attack mode"),Loaded.Skills.Num()==1&&Loaded.Skills[0].Slot==1
-            &&Loaded.Skills[0].Id==FName(TEXT("skill_b"))&&Loaded.Skills[0].bNonAttack);
-        TestTrue(TEXT("Installed cards keep place and element"),Loaded.Installed.Num()==3
-            &&Loaded.Installed[0].Place==1&&Loaded.Installed[0].Element==uint8(ELDDemoElement::Water)
-            &&Loaded.Installed[1].Place==3&&Loaded.Installed[1].Pick==0&&Loaded.Installed[2].Place==4
-            &&Loaded.Installed[2].Element==uint8(ELDDemoElement::Rot)&&Loaded.Installed[2].Pick==2);
-        TestTrue(TEXT("An uninstalled card stays in the library"),Loaded.Library.Num()==1&&Loaded.Library[0]==FName(TEXT("card_free")));
-        TestTrue(TEXT("Only allocated stat points are saved"),Loaded.Stats.Num()==1&&Loaded.Stats[0].Value==3);
-        LDDevPanel::FSavedBuild Empty;
-        TestTrue(TEXT("An empty build round-trips"),LDDevPanel::DecodeBuild(LDDevPanel::EncodeBuild(Empty),Loaded)&&Loaded.Skills.IsEmpty()&&Loaded.XP==0);
-        TestFalse(TEXT("A slot past E is refused"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=0;s=3:skill_a:0;c=;l=;p="),Loaded));
-        TestFalse(TEXT("An unknown element is refused"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=0;s=;c=card:0:9:0;l=;p="),Loaded));
-        View.UnspentPoints=0;
-        TestEqual(TEXT("Shop spending beyond awards saves as negative points"),LDDevPanel::CaptureBuild(View,5).ExtraPoints,int64(-2));
-        TestTrue(TEXT("Negative points decode"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=-2;s=;c=;l=;p="),Loaded)&&Loaded.ExtraPoints==-2);
-        TestFalse(TEXT("A pick past E is refused"),LDDevPanel::DecodeBuild(TEXT("xp=0;a=0;s=;c=card:4:0:4;l=;p="),Loaded));
-        TestFalse(TEXT("A truncated save is refused"),LDDevPanel::DecodeBuild(TEXT("xp=10;s="),Loaded));
-    }
-
     // A closed menu can survive garbage collection before Slate first measures its two selected labels.
     UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
     if(!TestNotNull(TEXT("The test menu has a world"),World)){return false;}
@@ -2053,13 +2016,71 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
     TStrongObjectPtr<ULDDevTestPanel> Panel(NewObject<ULDDevTestPanel>(World));
     Panel->Initialize();
     const TSharedRef<SWidget> Menu=Panel->TakeWidget();
+    int32 Repeated=0;
+    Panel->Submit=[&Repeated](ELDDevTestOp Op,int64 Amount,ELDGrowthReason&,FName,uint8,uint8)
+    {if(Op==ELDDevTestOp::GrantExperience&&Amount==15){++Repeated;}return uint64(1);};
+    Panel->Send(ELDDevTestOp::GrantExperience,15);
+    Panel->RepeatLast();
+    TestEqual(TEXT("Repeat resubmits the same authority intent through the ordinary command path"),Repeated,2);
+    Panel->Submit={};
+    auto* PracticeSection=Cast<UPanelWidget>(Panel->GetWidgetFromName(TEXT("VFXPracticeSection")));
+    auto* PracticePicker=Cast<UComboBoxString>(Panel->GetWidgetFromName(TEXT("PracticeFeelPicker")));
+    auto* Increase=Cast<ULDCommandButton>(Panel->GetWidgetFromName(TEXT("PracticeFeelIncrease")));
+    auto* Decrease=Cast<ULDCommandButton>(Panel->GetWidgetFromName(TEXT("PracticeFeelDecrease")));
+    TestTrue(TEXT("Practice hit-feel controls remain in the practice section"),
+        PracticeSection&&PracticePicker&&PracticeSection->HasChild(PracticePicker)&&Increase&&Decrease
+        &&Panel->GetWidgetFromName(TEXT("PracticeFeelReset"))&&Panel->GetWidgetFromName(TEXT("PracticeFeelCopy")));
+    if(Increase&&Decrease)
+    {
+        const float BeforeFeel=LDHitFeel::Value(0);
+        Increase->OnClicked.Broadcast();
+        TestTrue(TEXT("The practice button changes local hit feel"),LDHitFeel::Value(0)>BeforeFeel);
+        Decrease->OnClicked.Broadcast();
+        TestTrue(TEXT("The original local hit feel can be restored"),FMath::IsNearlyEqual(LDHitFeel::Value(0),BeforeFeel));
+    }
+    TSharedPtr<const FLDDemoContentSnapshot> Snapshot;
+    if(!LDTestApprovedFixture::Read(*this,Snapshot)){return false;}
+    FName ApprovedTable;
+    if(!HudRegisterApprovedNames(*this,Snapshot->Get(),ApprovedTable)){return false;}
+    ON_SCOPE_EXIT{if(!ApprovedTable.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(ApprovedTable);}};
+    const FLDResearchBuild Original=LDResearch::Capture(LDProgression::StartBuild(Snapshot->Get()),FLDProgressionState());
+    FLDResearchBuild Draft=Original,TooMany=Original;
+    TooMany.Cards.SetNum(LDResearch::MaxCards+1);
+    FString DraftError;
+    TestTrue(TEXT("An oversized sampled library leaves the existing draft intact and reports why"),
+        !LDDevPanel::CaptureDraft(TooMany,Draft,DraftError)&&LDResearch::SameBuild(Draft,Original)&&!DraftError.IsEmpty());
+    TestTrue(TEXT("A valid sampled build replaces the draft"),
+        LDDevPanel::CaptureDraft(Original,Draft,DraftError)&&LDResearch::SameBuild(Draft,Original)&&DraftError.IsEmpty());
+    Panel->Present(nullptr,nullptr,&Snapshot->Get(),false);
+    auto* CardTarget=Cast<UComboBoxString>(Panel->GetWidgetFromName(TEXT("ResearchCardTarget")));
+    auto* CardElement=Cast<UComboBoxString>(Panel->GetWidgetFromName(TEXT("ResearchCardElement")));
+    auto* AddCard=Cast<ULDCommandButton>(Panel->GetWidgetFromName(TEXT("ResearchAddCard")));
+    auto* RemoveCard=Cast<ULDCommandButton>(Panel->GetWidgetFromName(TEXT("ResearchRemoveCard0")));
+    auto* CardPage=Cast<UTextBlock>(Panel->GetWidgetFromName(TEXT("ResearchCardPage")));
+    if(TestTrue(TEXT("The library editing controls exist"),CardTarget&&CardElement&&AddCard&&RemoveCard&&CardPage))
+    {
+        CardTarget->SetSelectedIndex(0);CardElement->SetSelectedIndex(1);
+        AddCard->OnClicked.Broadcast();
+        TestTrue(TEXT("Adding to the library with an element selected keeps an editable card"),CardPage->GetText().ToString().Contains(TEXT("1 张")));
+        RemoveCard->OnClicked.Broadcast();
+        TestTrue(TEXT("The library card can be removed without discarding the draft"),CardPage->GetText().ToString().Contains(TEXT("0 张")));
+    }
+    TArray<UWidget*> WorkbenchWidgets;Panel->WidgetTree->GetAllWidgets(WorkbenchWidgets);
+    TestFalse(TEXT("The workbench does not hide tools in a scrolling button list"),
+        WorkbenchWidgets.ContainsByPredicate([](const UWidget* W){return W->IsA<UScrollBox>();}));
+    for(int32 I=0;I<6;++I)
+    {
+        const auto* Tab=Panel->GetWidgetFromName(FName(*FString::Printf(TEXT("ResearchTab%d"),I)));
+        TestNotNull(TEXT("Each research workflow has a direct tab"),Tab);
+        Panel->ShowPage(I);
+    }
     TArray<UComboBoxString*> Pickers;
     for(const FName Name : {FName(TEXT("VFXTestSkillPicker")),FName(TEXT("VFXTestCardPicker"))})
     {
         auto* Picker=Cast<UComboBoxString>(Panel->GetWidgetFromName(Name));
         if(!TestNotNull(TEXT("The production test picker exists"),Picker)){return false;}
         Picker->AddOption(TEXT("第一项"));Picker->AddOption(TEXT("第二项"));
-        Picker->SetSelectedIndex(0);
+        Picker->SetSelectedOption(TEXT("第一项"));
         Pickers.Add(Picker);
     }
     CollectGarbage(RF_NoFlags,true);
@@ -2070,7 +2091,7 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
         const TSharedRef<SWidget> Control=Picker->TakeWidget();
         Control->SlatePrepass(1.f);
         TestTrue(TEXT("The selected label has a measured width after GC"),Control->GetDesiredSize().X>0.f);
-        Picker->SetSelectedIndex(1);
+        Picker->SetSelectedOption(TEXT("第二项"));
         Control->SlatePrepass(1.f);
         TestEqual(TEXT("The reopened picker can change selection"),Picker->GetSelectedOption(),FString(TEXT("第二项")));
     }

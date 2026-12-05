@@ -228,6 +228,8 @@ void ALDPlayerController::V05Back()
     // Play goes on during a yielding confirmation, so a skill armed meanwhile is the nearer layer and is cancelled first.
     if (RootUI->YieldingConfirmation() && CancelArmedCombat()) { return; }
     if (RootUI->CloseTopModal()) { return; }
+    // The winner moment: Esc ends only this machine's moment and opens the results page.
+    if (SkipWinnerMoment()) { return; }
     if (CancelArmedCombat()) { return; }
     if (HUDUI && HUDUI->CancelStorage()) { return; }
     if (RootUI->CloseTopPanel()) { return; }

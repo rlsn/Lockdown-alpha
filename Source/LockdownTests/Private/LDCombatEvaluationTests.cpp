@@ -135,7 +135,7 @@ bool FLDDemoDamageEvaluationTest::RunTest(const FString& Parameters)
         AddError(Error);
         return false;
     }
-    // The directional delivery's level-1 authored value set: 90 + 0.90 AP; with 20 AP -> (90 + 18) / 1.18 = 91.52.
+    // The directional delivery's level-1 authored value set: 100 + 1.00 AP; with 20 AP -> (100 + 20) / 1.18 = 101.69.
     const auto* Effect = Snark->Values.Effects.FindByPredicate(
         [](const auto& Value) { return Value.GetOp() == ELDDemoEffectOp::Damage; });
     if (!TestNotNull(TEXT("The directional delivery has an actual compiled damage effect"), Effect)) { return false; }
@@ -145,14 +145,14 @@ bool FLDDemoDamageEvaluationTest::RunTest(const FString& Parameters)
     Input.SourceAPP2 = int64(2000);
     Input.TargetResistanceP2 = Catalog->Get().Parameters.Resist.BaseP2;
     if (!CheckDamage(*this, TEXT("Compiled directional delivery with 70 AD (0 bonus AD) and 20 AP"), Input, *Catalog,
-        {9152, 0, 9152, 0, 76848, 0})) { return false; }
+        {10169, 0, 10169, 0, 75831, 0})) { return false; }
     Input.SourceAPP2 = Catalog->Get().Parameters.AP.BaseP2;
     Input.SourceADP2 = int64(0);
-    if (!CheckDamage(*this, TEXT("90 damage against 18 resistance points, not a ratio"), Input, *Catalog,
-        {7627, 0, 7627, 0, 78373, 0})) { return false; }
+    if (!CheckDamage(*this, TEXT("100 damage against 18 resistance points, not a ratio"), Input, *Catalog,
+        {8474, 0, 8474, 0, 77526, 0})) { return false; }
     Input.TargetResistanceP2 = int64(20000);
     if (!CheckDamage(*this, TEXT("Resistance uses the same points formula"), Input, *Catalog,
-        {3000, 0, 3000, 0, 83000, 0})) { return false; }
+        {3333, 0, 3333, 0, 82667, 0})) { return false; }
     return true;
 }
 
