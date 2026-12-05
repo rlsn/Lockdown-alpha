@@ -1339,7 +1339,8 @@ bool FLDCaptureSessionTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("A vote withdrawn before the next tick keeps the page open"), Mode->MatchPhase == ELDMatchPhase::Results);
     }
 
-    Mode->FindContender(GuestId)->bLeft = true;
+    // A guest still disconnected at the return cannot resume into the Lobby, so it must not hold a seat there.
+    Mode->FindContender(GuestId)->bDisconnected = true;
     Request.Key.RequestSequence = 6;
     Request.Command = ELDSessionCommand::ReturnToLobby;
     Request.ExpectedResult = FGuid::NewGuid();
@@ -1357,7 +1358,7 @@ bool FLDCaptureSessionTest::RunTest(const FString& Parameters)
         && LastReset.New == Mode->MatchContext && !LastReset.bAbortedStart);
     TestTrue(TEXT("Returning to the Lobby clears the old result's votes"),
         Mode->RematchVotes.IsEmpty() && Public->DemoLobby.RematchVotes.IsEmpty() && Public->DemoLobby.RematchHumans == 0);
-    TestTrue(TEXT("A contender who left is dropped and connected humans stay unready"),
+    TestTrue(TEXT("A disconnected guest is dropped and connected humans stay unready"),
         !Mode->FindContender(GuestId) && Mode->Contenders.Num() == 1 && !Mode->StateFor(Host)->bReady);
     TestTrue(TEXT("The result and reducer belong to the old match only"),
         !Mode->bResultLocked && !Mode->CaptureReducer.IsActive() && Public->PublicMatch.Generation == Mode->MatchContext.Generation
