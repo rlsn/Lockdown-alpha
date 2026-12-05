@@ -1614,7 +1614,7 @@ void ULDUIRoot::RebuildRoster(const ALDGameState& Public,const FGuid& Self,bool 
         {
             const FVector2D Size(Paint.Geometry.GetLocalSize());
             const double Feet=Size.Y-FeetLift;
-            Paint.Shape(Paint.Layer,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(0.,Feet-170.),FVector2D(Size.X,Feet)),0.f,
+            Paint.Shape(Paint.Layer,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(0.,Feet-110.),FVector2D(Size.X,Feet)),0.f,
                 LDUIPaint::FFill::Linear(180.f,{{0.f,LDBroadcast::Ink.CopyWithNewOpacity(0.f)},{1.f,LDBroadcast::Ink}}));
             Paint.Shape(Paint.Layer,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(0.,Feet),Size),0.f,LDUIPaint::FFill::Solid(LDBroadcast::Ink));
         }));
@@ -1662,7 +1662,7 @@ void ULDUIRoot::RebuildRoster(const ALDGameState& Public,const FGuid& Self,bool 
         // The figure: the seat's hooper, taller toward the middle, dimmer toward the edges.
         // The middle head stays well under the top bar and its links. The portrait's cut-out ends about 12% above
         // its bottom edge, so the picture drops by that much to put the cut on the feet line, under the solid floor.
-        const float Height=FMath::Max(460.f,640.f-50.f*float(Away));
+        const float Height=FMath::Max(640.f,760.f-30.f*float(Away));
         const int32 Z=50-Away*5;
         if(UTexture2D* Portrait=LoadObject<UTexture2D>(nullptr,*LDUIBackgrounds::SeatAsset(Seat)))
         {
