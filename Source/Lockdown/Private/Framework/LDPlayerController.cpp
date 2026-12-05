@@ -387,8 +387,10 @@ void ALDPlayerController::ShowWinnerBody(const FLDResultView& Moment)
     // Observed proxies left from the stopped vision stream would stand beside (or for) the champion until they time out.
     for (TActorIterator<ALDObservedEntityProxy> It(GetWorld()); It; ++It) { if (!It->IsHidden()) { It->SetActorHiddenInGame(true); } }
     bWinnerMomentHidesProxies=true;
-    // The champion's own machine shows its own body.
-    if (Moment.Winner==OwnerState.ContenderId || IsValid(WinnerBody)) { return; }
+    if (IsValid(WinnerBody)) { return; }
+    // The champion's own machine shows its own body while it has one; a champion still waiting to respawn (a timeout win
+    // counts the dead too) has none, so it gets the stand-in like every other machine.
+    if (Moment.Winner==OwnerState.ContenderId && IsValid(GetPawn())) { return; }
     // Result rows follow the locked start roster, whose order is the contender's identity slot.
     const int32 Row=Moment.Rows.IndexOfByPredicate([&Moment](const FLDResultRow& Each){ return Each.ContenderId==Moment.Winner; });
     if (Row==INDEX_NONE)

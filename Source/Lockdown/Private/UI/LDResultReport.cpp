@@ -297,10 +297,15 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             return Layer+4;
         }
         const FSeat* Champion=WinnerSeat!=INDEX_NONE?&Seats[WinnerSeat]:nullptr;
-        const FSlateFontInfo TitleFont=Label(56.f),NameFont=Label(104.f);
+        const FSlateFontInfo TitleFont=Label(56.f);
         const float TitleW=float(LDBroadcastPaint::Measure(MomentTitle,TitleFont).X)/FMath::Max(S,.01f);
-        const float NameW=float(LDBroadcastPaint::Measure(MomentName,NameFont).X)/FMath::Max(S,.01f);
         const float Gap=28.f,PlateH=96.f,PlateW=Champion?PlateH*1.15f+Gap:0.f;
+        // The name takes what the plate, the title and the page margins leave: a long nickname shrinks instead of running off.
+        const float NameRoom=DesignW-2.f*72.f-PlateW-TitleW-Gap;
+        const float FullW=float(LDBroadcastPaint::Measure(MomentName,Label(104.f)).X)/FMath::Max(S,.01f);
+        const float NamePx=FullW>NameRoom&&FullW>0.f?FMath::Max(40.f,104.f*NameRoom/FullW):104.f;
+        const FSlateFontInfo NameFont=Label(NamePx);
+        const float NameW=float(LDBroadcastPaint::Measure(MomentName,NameFont).X)/FMath::Max(S,.01f);
         float X=DesignW*.5f-(PlateW+TitleW+Gap+NameW)*.5f;
         const LDUIPaint::FContext Lifted=P.WithOpacity(NameIn);
         if(Champion){LDBroadcastPaint::SeatPlate(Lifted,Layer+3,Box(X,Y0+30.f,X+PlateH*1.15f,Y0+30.f+PlateH),Champion->Seat);X+=PlateW;}
