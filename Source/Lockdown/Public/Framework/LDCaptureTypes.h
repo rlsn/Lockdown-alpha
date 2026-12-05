@@ -351,7 +351,7 @@ struct FLDResultView
     UPROPERTY() int64 DurationMs = 0;
     UPROPERTY() TArray<FLDResultRow> Rows;
     // The winner moment's facts (App Spec §7), None when the authority did not record them: the decider, for a Delivery
-    // the gate's index in the public showdown gates and the delivered emblem's number, and where the champion stood.
+    // the gate's index in the public showdown gates and the delivered emblem's number, and the champion's feet.
     UPROPERTY() ELDResultDecider Decider = ELDResultDecider::None;
     UPROPERTY() uint8 DecidingGate = 0;
     UPROPERTY() int32 DecidingEmblem = 0;

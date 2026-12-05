@@ -8,6 +8,7 @@
 #include "Region/LDMapRegistry.h"
 #include "World/LDCampDirector.h"
 #include "Engine/World.h"
+#include "Components/CapsuleComponent.h"
 
 bool ALDGameMode::BeginShowdown(const FLDGameplayWritePermit& Permit, FString& Error)
 {
@@ -152,7 +153,12 @@ void ALDGameMode::FillResultDecider(FLDResultView& View) const
     if (!View.Winner.IsValid()) { return; }
     const FLDLifeRecord* Life = Lives.Find(View.Winner);
     const APawn* Body = Life ? Life->Actor.Get() : nullptr;
-    if (Body) { View.WinnerAtCm = Body->GetActorLocation(); }
+    // The champion's feet, as TurfLastFoot records them for a champion without a body.
+    if (const auto* Character = Cast<ACharacter>(Body))
+    {
+        View.WinnerAtCm = Character->GetActorLocation() - FVector(0, 0, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+    }
+    else if (Body) { View.WinnerAtCm = Body->GetActorLocation(); }
     else if (const FVector* Foot = TurfLastFoot.Find(View.Winner)) { View.WinnerAtCm = *Foot; }
     if (View.Reason == ELDMatchEndReason::ScoreReached)
     {

@@ -325,6 +325,12 @@ private:
     FTransform WinnerCameraFrom;
     float WinnerCameraAge=0.f;
     FGuid WinnerMomentSkipped;
+    // The champion as another machine shows them in the moment: a client-only body in their roster-slot look at the
+    // recorded feet. The vision stream stops with the match, so no observed proxy can be relied on to show them.
+    UPROPERTY() TObjectPtr<AActor> WinnerBody;
+    bool bWinnerMomentHidesProxies=false;
+    void ShowWinnerBody(const struct FLDResultView& Moment);
+    void ClearWinnerBody();
     // True while it holds the view.
     bool UpdateWinnerCamera(float DeltaSeconds);
     UPROPERTY() TObjectPtr<ACameraActor> DevFreeCamera;

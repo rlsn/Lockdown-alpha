@@ -1039,22 +1039,31 @@ bool ULDControlsPanel::ApplyDisplay(FString& Message)
         const bool bBeforeKnown=bAppliedDisplayKnown;
         const auto Result=Instance->ApplyDisplaySettings(DisplayDraft);
         SeenDisplayStatus=Result.Status;Message=Result.Message;
+        // A new window mode or resolution may leave a picture the player cannot read or reach: it stays only when kept.
+        // The resolution goes in before the later checks, so a failed apply may already have changed it and is on trial too.
+        // A trial already running keeps its first rollback target: applying A, B, C unkept still returns to A.
+        const bool bTrial=!bRevertingTrial&&bBeforeKnown&&(Before.WindowMode!=DisplayDraft.WindowMode||Before.Resolution!=DisplayDraft.Resolution);
+        const auto StartTrial=[this,&Before](bool bFailed)
+        {
+            if(Child!=EChildConfirmation::DisplayTrial){TrialPrevious=Before;}
+            TrialEndsAt=FPlatformTime::Seconds()+DisplayTrialSeconds;
+            if(!Capture.IsNone()){EndCapture();}
+            ShowChild(EChildConfirmation::DisplayTrial);
+            const int32 Seconds=FMath::CeilToInt(DisplayTrialSeconds);
+            TrialPrompt->SetText(FText::FromString(bFailed
+                ?FString::Printf(TEXT("没有完全应用，画面可能已经变了。保留现在的画面？%d 秒后恢复"),Seconds)
+                :FString::Printf(TEXT("保留这些设置？%d 秒后恢复"),Seconds)));
+        };
         // Applied means saved, or applied with only the save left to retry ("重试保存").
         if(Result.Status==ELDDisplaySettingsStatus::PersistenceVerified||Result.Status==ELDDisplaySettingsStatus::PersistenceFailed)
         {
             AppliedDisplay=DisplayDraft;bAppliedDisplayKnown=true;
             bDisplayDraftDirty=false;bDisplayDraftRejected=false;SetDisplayMessage(Result);PopulateDisplay();
-            // A new window mode or resolution may leave a picture the player cannot read or reach: it stays only when kept.
-            if(!bRevertingTrial&&bBeforeKnown&&(Before.WindowMode!=DisplayDraft.WindowMode||Before.Resolution!=DisplayDraft.Resolution))
-            {
-                TrialPrevious=Before;TrialEndsAt=FPlatformTime::Seconds()+DisplayTrialSeconds;
-                if(!Capture.IsNone()){EndCapture();}
-                ShowChild(EChildConfirmation::DisplayTrial);
-                TrialPrompt->SetText(FText::FromString(FString::Printf(TEXT("保留这些设置？%d 秒后恢复"),FMath::CeilToInt(DisplayTrialSeconds))));
-            }
+            if(bTrial){StartTrial(false);}
             return true;
         }
         bDisplayDraftRejected=true;
+        if(bTrial){StartTrial(true);}
     }
     DisplayMessage=Message;bDisplayMessageProblem=true;
     PopulateDisplay();
@@ -1070,6 +1079,8 @@ void ULDControlsPanel::ApplyDisplayAndReturn()
         if(Child==EChildConfirmation::DisplayTrial){bCloseAfterTrial=true;return;}
         ForceClose();return;
     }
+    // A failed apply that may have changed the picture is answered on its trial first; the page stays open.
+    if(Child==EChildConfirmation::DisplayTrial){return;}
     // The failure is stated on the confirmation itself, whose default choice becomes leaving without the draft.
     ShowChild(EChildConfirmation::CloseDraft);
     CloseDraftPrompt->SetText(FText::FromString(FString::Printf(TEXT("画面更改没有应用：%s\n可以放弃更改并返回（再按“返回”或 Esc 也会放弃），或继续编辑。"),*Message)));
