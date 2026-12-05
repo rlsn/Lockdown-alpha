@@ -491,6 +491,14 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     // and shock strikes never count. Then the hit's element batch applies.
     if (bControllable && Damage.DamageP2>0 && !Hit.bStatusSettle && !Hit.bBurnTick && !Hit.bPeriodic
         && !Hit.bRider && !CountShock(*Body,FootOf(*Actor),NowMs,Error)) { return false; }
+    bool bShowFrostTick = false;
+    if (Hit.bPeriodic && !bProtected && Damage.DamageP2 > 0)
+    {
+        const bool bLiveSource = Source && !Source->bPendingDeath;
+        const FLDCombatHit::FCardElementEntry* Card = bLiveSource ? Hit.FirstNonFireCardElement() : nullptr;
+        bShowFrostTick = !(bLiveSource && Hit.CardBurnStacks > 0)
+            && (Card ? Card->Element == ELDCombatElement::Chill : (Hit.NativeElements & LDCombatElements::Bit(ELDCombatElement::Chill)) != 0);
+    }
     FLDAppliedCardElement AppliedCard;
     if (bControllable && !ApplyElements(*Body,Hit,Source,NowMs,Error,&AppliedCard)) { return false; }
     // Only the card element that took effect is a trigger: every fire card of the hit shares its one fire application; a
@@ -665,6 +673,10 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     // The reaction's setters hear of it only now that its hit on this body fully committed with an effect.
     if (Hit.ReactionKind!=ELDCombatReaction::None && (Damage.DamageP2>0 || bControlled)
         && !NotifyReactionAssists(Hit,Error)) { return false; }
+    if (bShowFrostTick)
+    {
+        if (ALDGameMode* GameMode = Core()) { GameMode->ShowFrostTick(Hit.Target, *Actor); }
+    }
     if (bSendOwnHit)
     {
         ALDGameMode* GameMode=Core();
