@@ -42,7 +42,8 @@ namespace LDImpactFxDetail
     constexpr float MaxWaitSeconds = .5f;
     // Each runtime label owns all Niagara layers of one event and cooks their authored dependencies.
     const TCHAR* const BodyEventNames[] = {
-        TEXT("特效_角色升级"), TEXT("特效_净化"), TEXT("特效_过载"), TEXT("特效_破盾"), TEXT("特效_暴击"), TEXT("特效_普攻受击"), TEXT("特效_玩家出生")
+        TEXT("特效_角色升级"), TEXT("特效_净化"), TEXT("特效_过载"), TEXT("特效_破盾"), TEXT("特效_暴击"), TEXT("特效_普攻受击"), TEXT("特效_玩家出生"),
+        TEXT("特效_冻结_水球"), TEXT("特效_冻结_脚底凝冰")
     };
     static_assert(UE_ARRAY_COUNT(BodyEventNames) == int32(LDSliceVfx::EBodyEvent::Count));
 
@@ -294,7 +295,7 @@ TArray<LDImpactFx::FBudgetEntry> ULDImpactFxSubsystem::BudgetEntries(TArray<int3
         Entry.Budget = Live[Index].bTelegraph ? LDImpactFx::EBudget::Telegraph : Live[Index].Budget;
         Entry.bOwn = Live[Index].bOwn;
         // A warning's danger layer stays however full the pool is (standing ground states are outside the cap anyway).
-        Entry.bKept = Live[Index].bTelegraph && !Live[Index].bDecor;
+        Entry.bKept = Live[Index].bFreezeOrb || (Live[Index].bTelegraph && !Live[Index].bDecor);
         OutIndex.Add(Index);
     }
     return Entries;
@@ -686,6 +687,7 @@ void ULDImpactFxSubsystem::Tick(float DeltaTime)
     }
     // Fields due to reach for the bodies in them; their hops are spawned after this pass, which they would reorder.
     TArray<TWeakObjectPtr<UNiagaraComponent>, TInlineAllocator<4>> Biting;
+    TArray<FVector, TInlineAllocator<2>> FreezeFeet;
     for (int32 Index = Live.Num() - 1; Index >= 0; --Index)
     {
         FLive& Burst = Live[Index];
@@ -713,7 +715,16 @@ void ULDImpactFxSubsystem::Tick(float DeltaTime)
                 Release(Index);
             }
         }
-        else if (Effect->IsComplete()) { Release(Index); }
+        else if (Effect->IsComplete())
+        {
+            if (Burst.bFreezeOrb && Source)
+            {
+                FVector Foot, Top;
+                double Radius;
+                if (Source->PresentedPickVolume(Foot, Top, Radius)) { FreezeFeet.Add(Foot); }
+            }
+            Release(Index);
+        }
         else
         {
             Burst.Age += Step;
@@ -727,6 +738,7 @@ void ULDImpactFxSubsystem::Tick(float DeltaTime)
             }
         }
     }
+    for (const FVector& Foot : FreezeFeet) { PlayBodyEvent(LDSliceVfx::EBodyEvent::FreezeIce, Foot); }
     for (const TWeakObjectPtr<UNiagaraComponent>& Field : Biting) { if (const UNiagaraComponent* Shown = Field.Get()) { Bite(*Shown); } }
     for (int32 Index = LiveLayers.Num() - 1; Index >= 0; --Index)
     {
@@ -1663,6 +1675,22 @@ UNiagaraSystem* ULDImpactFxSubsystem::LoadPack(LDSliceVfx::EPack Pack)
         }
     }
     return PackSystems[Index];
+}
+
+void ULDImpactFxSubsystem::PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const FVector& Chest)
+{
+    if (!FApp::CanEverRender() || !Body.CanShowImpact() || Chest.ContainsNaN()) { return; }
+    EnsureLoaded();
+    const UPrimaryAssetLabel* Label = BodyEventLabels[int32(LDSliceVfx::EBodyEvent::FreezeOrb)];
+    if (!Label || Label->ExplicitAssets.Num() != 1 || LocalEffectScale() <= 0.f) { return; }
+    UNiagaraSystem* Orb = Cast<UNiagaraSystem>(Label->ExplicitAssets[0].LoadSynchronous());
+    if (!Orb) { return; }
+    MakeRoom();
+    UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAttached(Orb, &Body, NAME_None, Chest, FRotator::ZeroRotator,
+        EAttachLocation::KeepWorldPosition, false, true, ENCPoolMethod::ManualRelease, false);
+    if (!Effect) { return; }
+    Track(Effect, &Body, 0.f);
+    Live.Last().bFreezeOrb = true;
 }
 
 void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At)

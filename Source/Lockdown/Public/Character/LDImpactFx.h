@@ -148,6 +148,7 @@ public:
     UNiagaraComponent* PlayFree(LDSliceVfx::ESystem System, const FVector& Start, const FVector& End, const FLinearColor& Tint, float Width,
         float Seconds, const LDSliceVfx::FLook& Look);
     // The event's editable Niagara layers all start at the same world-space point in this frame.
+    void PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const FVector& Chest);
     void PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At);
     // A third-party pack system at At, scaled; it plays out and frees itself. Loaded on first use: a missing pack is logged
     // once and the layer is skipped (the game runs without it). Scale follows the local effect strength.
@@ -212,6 +213,7 @@ private:
         float StopAfter = -1, Age = 0;
         // An anticipation (a swing's telegraph), cleared with ClearTelegraphs.
         bool bTelegraph = false;
+        bool bFreezeOrb = false;
         // Its budget kind, whether it is the local player's, decoration, and the generated system it plays (Count: other).
         LDImpactFx::EBudget Budget = LDImpactFx::EBudget::Hit;
         bool bOwn = false;

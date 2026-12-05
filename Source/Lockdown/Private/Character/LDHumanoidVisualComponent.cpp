@@ -1367,22 +1367,22 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 {
                     Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Overload, GetComponentLocation());
                 }
+                else if (ShownReaction == uint8(ELDCombatReaction::Freeze))
+                {
+                    Impacts->PlayFreezeOrb(*this, Chest);
+                }
                 else if (const LDSliceVfx::ESystem Own = LDSliceVfx::ReactionSystemOf(ShownReaction); Own != LDSliceVfx::ESystem::Count)
                 {
-                    // A reaction with its own event: at the approved radius of its splash or zone (a freeze: round the feet,
-                    // for the root's time).
                     const bool bMine = OwnStrikeAt >= 0 && Clock - OwnStrikeAt < .6;
-                    const bool bFreeze = ShownReaction == uint8(ELDCombatReaction::Freeze);
                     // A reaction with a splash or zone shows at its approved radius; one that only changes the body shows
                     // round it (a melt: the pool it leaves at the feet).
                     const float Splash = Impacts->ReactionRadiusCm(ShownReaction);
-                    const float Radius = bFreeze ? .62f * HeightCm : Splash > 0.f ? Splash
+                    const float Radius = Splash > 0.f ? Splash
                         : ShownReaction == uint8(ELDCombatReaction::Melt) ? .85f * HeightCm : .7f * HeightCm;
-                    const float Hold = bFreeze ? FMath::Max(Impacts->FreezeRootSeconds(), .6f) : 1.4f;
                     const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, bMine, bOwnBody || bMine);
                     if (Radius > 0.f)
                     {
-                        Impacts->Play(Own, *this, Impacts->FloorUnder(Space.TransformPosition(Feet)), Chest, FLinearColor::White, Radius, Hold, Look,
+                        Impacts->Play(Own, *this, Impacts->FloorUnder(Space.TransformPosition(Feet)), Chest, FLinearColor::White, Radius, 1.4f, Look,
                             float(Clock - ReactionOnset));
                     }
                 }
