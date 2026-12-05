@@ -283,7 +283,7 @@ bool ALDCombatDirector::CreationEnded(const FLDCombatHit& Payload, const FVector
     return true;
 }
 
-void ALDCombatDirector::WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs)
+void ALDCombatDirector::WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs, int64 DamageP2)
 {
     using namespace LDCombatRouteDetail;
     const FLDDemoEffectDefinition* Tab=Hit.CastLedger ? Hit.CastLedger->Route(ELDDemoEffectOp::Tab) : nullptr;
@@ -294,6 +294,7 @@ void ALDCombatDirector::WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Targe
     {
         FLDCombatHit Withheld=Hit;
         Withheld.bDerived=true;
+        Withheld.RecordedDamageP2=Share(DamageP2,Tab->RatioBp);
         Withheld.PackageScaleBp=Share(Hit.PackageScaleBp,Tab->RatioBp);
         Withheld.TetherMs=0;
         Withheld.bTallyDouble=false;

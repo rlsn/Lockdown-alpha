@@ -469,8 +469,7 @@ struct FLDBodyCombatState
     TMap<FName,int32> TallyDoubleMarks;
     // push_transfer: the push this body last took on from another (each body takes one release's push once).
     FGuid TransferredEffectId;
-    // tab: the payloads another body's release withheld on this one (FLDCombatHit, controls and elements kept, damage at the
-    // tab's share), settled by that body's next primary basic hit here before UntilMs.
+    // tab: damage recorded from another body's hit, settled by its next primary basic or at UntilMs.
     struct FTab { TSharedPtr<const FLDCombatHit> Withheld; FGuid Holder; int64 UntilMs=0; };
     TArray<FTab> Tabs;
     // blink_back: until UntilMs a press of Skill's key while it cools down dashes this body to the nearest creation or zone
@@ -723,6 +722,8 @@ struct FLDCombatHit
     FLDCombatSourceRef Source;
     ELDCombatHitClass HitClass=ELDCombatHitClass::None;
     int64 BaseP2=0, ADRatioBp=0, APRatioBp=0;
+    // A tab's already evaluated damage share; shields and protection are still read when it settles.
+    TOptional<int64> RecordedDamageP2;
     int64 SourceADP2=0, SourceAPP2=0;
     // Coefficient of the source's max HP and that max HP snapshotted at release.
     int64 MaxHPRatioBp=0, SourceMaxHPP2=0;
@@ -1669,7 +1670,7 @@ private:
     // creation_burst: a bag or trap carrying Payload ended at Centre.
     bool CreationEnded(const FLDCombatHit& Payload, const FVector& Centre, FString& Error);
     // The routes of one hit (tab withholding before it resolves; share/return yields and zone_attach after it commits).
-    void WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs);
+    void WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs, int64 DamageP2);
     void SettleTabs(const FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs);
     bool OnRouteHit(const FLDCombatHit& Hit, FLDBodyCombatState& Target, bool bNativeDirect, int64 NowMs, FString& Error);
     // zone_attach every step; link_line crossings.

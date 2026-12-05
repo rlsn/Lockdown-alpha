@@ -236,19 +236,18 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Hit.TargetMaxHPRatioBp=0;
         Hit.TargetHPRatioBp=0;
     }
-    // Freeze target-health contributions at the initial hit, before recording the delayed share.
-    if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && Hit.CastLedger
-        && Hit.CastLedger->Route(ELDDemoEffectOp::Tab)) { WithholdTab(Hit,*Body,NowMs); }
+    const bool bRecordedDamage=Hit.RecordedDamageP2.IsSet();
     const bool bCritical=Hit.bCritical;
     FLDDamageEvaluationInput Evaluation;
-    Evaluation.Definition.Emplace(Hit.BaseP2,Hit.ADRatioBp,Hit.APRatioBp,Hit.MaxHPRatioBp);
+    Evaluation.Definition.Emplace(bRecordedDamage ? Hit.RecordedDamageP2.GetValue() : Hit.BaseP2,
+        bRecordedDamage ? 0 : Hit.ADRatioBp,bRecordedDamage ? 0 : Hit.APRatioBp,bRecordedDamage ? 0 : Hit.MaxHPRatioBp);
     Evaluation.HitClass=Hit.HitClass;
-    Evaluation.bCritical=bCritical;
+    Evaluation.bCritical=!bRecordedDamage && bCritical;
     Evaluation.SourceADP2=Hit.SourceADP2;
     Evaluation.SourceAPP2=Hit.SourceAPP2;
     if (Hit.MaxHPRatioBp!=0) { Evaluation.SourceMaxHPP2=Hit.SourceMaxHPP2; }
     // The #147 shared breach cuts the resistance by its stacks' flat terms.
-    Evaluation.TargetResistanceP2=LDCombatKeywords::BreachedResistanceP2(Defence.ResistP2,Body->SharedBreach,NowMs,Keywords);
+    Evaluation.TargetResistanceP2=bRecordedDamage ? 0 : LDCombatKeywords::BreachedResistanceP2(Defence.ResistP2,Body->SharedBreach,NowMs,Keywords);
     Evaluation.TargetHPP2=Body->Resources.HpP2;
     const int64 ShieldBeforeP2=Body->Resources.ShieldP2;
     Evaluation.TargetShieldP2=ShieldBeforeP2;
@@ -258,7 +257,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     const bool bNativeDirect=IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId;
     TArray<FLDDamageFactor> Factors;
     TArray<FLDCombatSetupMark> SetupTaken;
-    if (!HitFactors(Source,*Body,Hit,NowMs,Factors,SetupTaken,Error)) { return false; }
+    if (!bRecordedDamage && !HitFactors(Source,*Body,Hit,NowMs,Factors,SetupTaken,Error)) { return false; }
     bool bFactorCapped=false;
     if (!LDTactical::DamageFactorProduct(Factors,Content->Get().Parameters.DamageFactorTechCapBp,Evaluation.DamageFactorBp,
         bFactorCapped,Error))
@@ -272,26 +271,26 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             *LDLog::Id(Hit.SourceEntity),*LDLog::Source(Hit.Source),*LDLog::Id(Body->Victim.EntityId),
             Content->Get().Parameters.DamageFactorTechCapBp,*LDCombatEffectsDetail::FactorNames(Factors));
     }
-    Evaluation.DeliveryScaleBp=Hit.DeliveryScaleBp;
+    Evaluation.DeliveryScaleBp=bRecordedDamage ? 10000 : Hit.DeliveryScaleBp;
     // A build card's timed self damage cut on hits from other bodies.
-    if (Hit.SourceEntity!=Body->Victim.EntityId && Body->Branch.GuardUntilMs>NowMs && Body->Branch.GuardBp>0)
+    if (!bRecordedDamage && Hit.SourceEntity!=Body->Victim.EntityId && Body->Branch.GuardUntilMs>NowMs && Body->Branch.GuardBp>0)
     {
         const int64 Keep=10000-Body->Branch.GuardBp;
         Evaluation.DeliveryScaleBp=Evaluation.DeliveryScaleBp/10000*Keep+Evaluation.DeliveryScaleBp%10000*Keep/10000;
     }
     // A build card's bound self vulnerability on hits from other bodies: its own multiplier, so the delivery share stays a share.
-    if (Hit.SourceEntity!=Body->Victim.EntityId && Body->Branch.ExposedUntilMs>NowMs && Body->Branch.ExposedBp>0)
+    if (!bRecordedDamage && Hit.SourceEntity!=Body->Victim.EntityId && Body->Branch.ExposedUntilMs>NowMs && Body->Branch.ExposedBp>0)
     {
         Evaluation.ExposedBp=Body->Branch.ExposedBp;
     }
-    if(Body->MonsterGuardUntilMs>NowMs && SourceActor
+    if(!bRecordedDamage && Body->MonsterGuardUntilMs>NowMs && SourceActor
         && FVector::DotProduct(Actor->GetActorForwardVector(),(FootOf(*SourceActor)-FootOf(*Actor)).GetSafeNormal2D())>0)
     {
         const FLDDemoMonsterDefinition* Monster=nullptr;
         if(!Content->FindMonsterByName(Body->MonsterId,Monster,Error)){return false;}
         Evaluation.DeliveryScaleBp=Evaluation.DeliveryScaleBp*(10000-Monster->Skill.PassiveBp)/10000;
     }
-    Evaluation.PackageScaleBp=Hit.PackageScaleBp;
+    Evaluation.PackageScaleBp=bRecordedDamage ? 10000 : Hit.PackageScaleBp;
     const FLDDamageEvaluationResult Evaluated=LDTactical::EvaluateDamage(Evaluation,*Content);
     if (!Evaluated.IsSuccess())
     {
@@ -310,6 +309,8 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Damage.RemainingHPP2=Body->Resources.HpP2-Damage.HPLostP2;
         Damage.RemainingShieldP2=ShieldBeforeP2-Damage.ShieldAbsorbedP2;
     }
+    if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && Hit.CastLedger
+        && Hit.CastLedger->Route(ELDDemoEffectOp::Tab)) { WithholdTab(Hit,*Body,NowMs,Damage.DamageP2); }
     // A build card's bleed on a body that took the hit: the release's snapshot over its ticks, at most BleedMaxLayers.
     const bool bSurvivesHit=Body->HealthAfterHit(Damage.RemainingHPP2)>0;
     if (Hit.BleedTicks>0 && Hit.BleedIntervalMs>0 && !bProtected && bSurvivesHit)
@@ -491,7 +492,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     // Spec §8.1: a shocked target counts the direct damage it takes (before this hit's own elements); status damage, ticks
     // and shock strikes never count. Then the hit's element batch applies.
     if (bControllable && Damage.DamageP2>0 && !Hit.bStatusSettle && !Hit.bBurnTick && !Hit.bPeriodic
-        && !Hit.bRider && !CountShock(*Body,FootOf(*Actor),NowMs,Error)) { return false; }
+        && !Hit.bRider && !Hit.bDerived && !CountShock(*Body,FootOf(*Actor),NowMs,Error)) { return false; }
     FLDAppliedCardElement AppliedCard;
     if (bControllable && !ApplyElements(*Body,Hit,Source,NowMs,Error,&AppliedCard)) { return false; }
     // Only the card element that took effect is a trigger: every fire card of the hit shares its one fire application; a

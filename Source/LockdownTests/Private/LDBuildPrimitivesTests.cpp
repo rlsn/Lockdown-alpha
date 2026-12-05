@@ -8661,9 +8661,16 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         Sure.CastLedger = Ledger;
         FLDBodyCombatState& Owed = F.Body(Run.Target);
         Owed.Tabs.Reset();
+        Owed.ShatterBp=5000;
+        Owed.ShatterUntilMs=Run.NowMs+10000;
+        Owed.ElementMark.Kind=ELDCombatElement::Shock;
+        Owed.ElementMark.ExpiresAtMs=Run.NowMs+12000;
+        Owed.ElementMark.ShockHits=0;
         const int64 InitialHp = Owed.Resources.HpP2;
         FString CritError;
         bGood &= TestTrue(TEXT("tab: a sure crit lands: ") + CritError, F.Apply(Sure, CritError));
+        const int64 InitialDamage=InitialHp-Owed.Resources.HpP2;
+        bGood &= TestTrue(TEXT("tab: the first hit consumes shatter"),Owed.ShatterBp==0 && Owed.ElementMark.ShockHits==1);
         bGood &= TestTrue(TEXT("tab: the deferred hit keeps its crit"), Owed.Tabs.Num() == 1 && Owed.Tabs[0].Withheld.IsValid()
             && Owed.Tabs[0].Withheld->bCritical && Owed.Tabs[0].Withheld->PackageScaleBp == 5000);
         bGood &= TestTrue(TEXT("tab: the target-health contribution is fixed at the original hit"),
@@ -8681,6 +8688,13 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
             && Owed.Tabs.IsEmpty() && ExpiredHits.ContainsByPredicate([](const FLDCombatHit& Pending)
                 {return Pending.PackageScaleBp==5000&&Pending.StunDurationMs==0;}));
         Owed.Action.Reset();
+        Owed.AttributeProjection.Final.ResistP2=2000;
+        const int64 BeforeSettlement=Owed.Resources.HpP2;
+        F.Now(ExpiresAt);
+        bGood &= TestTrue(TEXT("tab: expiry damage settles: ")+ExpiryError,F.Flush(ExpiryError));
+        bGood &= TestEqual(TEXT("tab: expiry pays half the original damage despite later resistance changes"),
+            BeforeSettlement-Owed.Resources.HpP2,InitialDamage/2);
+        bGood &= TestEqual(TEXT("tab: expiry does not count as another shock hit"),Owed.ElementMark.ShockHits,1);
     }
     // shield_store: the release lands normally and also stores a share that bursts when its shield breaks.
     {
