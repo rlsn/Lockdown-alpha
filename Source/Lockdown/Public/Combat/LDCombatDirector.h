@@ -858,6 +858,7 @@ struct FLDCombatHit
     int32 CardBurnStacks=0;
     FLDCombatSourceRef CardBurnSource;
     TArray<FCardElementEntry> CardElements;
+    const FCardElementEntry* FirstNonFireCardElement() const;
     // #345: monster damage scale and projectile flight distance terms.
     int64 MonsterMultiplierBp=0;
     double FlightDistanceCm=0;

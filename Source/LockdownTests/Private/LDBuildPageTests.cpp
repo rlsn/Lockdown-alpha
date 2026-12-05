@@ -308,6 +308,7 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
         {
             FLDCardInstanceView& Owned=View.Cards.AddDefaulted_GetRef();Owned.Serial=Serial++;Owned.DefinitionId=FName(*Card.Id);
         }
+        // Reopen before selecting a tab, as the workshop chooses its default tab on opening.
         Frame(FCase{FVector2D(1920,1080),1.25f});
         for(const ULDWorkshop::ETab Shown:{ULDWorkshop::ETab::Library,ULDWorkshop::ETab::Shop})
         {

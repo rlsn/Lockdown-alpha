@@ -1,7 +1,9 @@
 #include "World/LDFieldEcology.h"
 
+#include "Core/LDLog.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Region/LDMapRegistry.h"
+#include "World/LDFieldPacing.h"
 #include "World/LDSpawnPlacement.h"
 
 double LDFieldEcology::Centimeters(const FLDDemoRational& Value)
@@ -130,14 +132,16 @@ FVector2D LDFieldEcology::FGroundSampler::Draw(FRandomStream& Random, double Edg
     return FVector2D(X, Y);
 }
 
-bool LDFieldEcology::FGroundSampler::Resolve(FVector2D Point, FLDLegalGround& Out, double FlatClearanceCm) const
+bool LDFieldEcology::FGroundSampler::Resolve(FVector2D Point, FLDLegalGround& Out, double FlatClearanceCm,
+    ERoute Route) const
 {
     if (!Registry || !Bounds.IsInsideOrOn(Point)) { return false; }
     FVector Foot, Normal;
     if (!Registry->ResolveWalkableGround(Point, Foot, &Normal)) { return false; }
     FString Error;
     ELDWorldQueryFailure Failure;
-    if (!Registry->QueryGround(Registry->Revision(), Foot, Capsule, Hub.SurfaceId, Out, Failure, Error)) { return false; }
+    FLDLegalGround Ground;
+    if (!Registry->QueryGround(Registry->Revision(), Foot, Capsule, Hub.SurfaceId, Ground, Failure, Error)) { return false; }
     if (FlatClearanceCm > 0.)
     {
         // A capsule-clear center alone can leave a crate hanging over a ledge or inside nearby cover.
@@ -164,8 +168,78 @@ bool LDFieldEcology::FGroundSampler::Resolve(FVector2D Point, FLDLegalGround& Ou
         const FCollisionShape Clearance = FCollisionShape::MakeBox(
             FVector(FlatClearanceCm, FlatClearanceCm, Capsule.GetCapsuleHalfHeight()));
         if (LDSpawnPlacement::OverlapsStatic(*Registry->GetWorld(),
-            LDSpawnPlacement::StandingOrigin(Out), Clearance)) { return false; }
+            LDSpawnPlacement::StandingOrigin(Ground), Clearance)) { return false; }
     }
+    if (!CheckRoute(Ground, Route, Error)) { return false; }
+    Out = MoveTemp(Ground);
+    return true;
+}
+
+bool LDFieldEcology::FGroundSampler::ResolveAnchor(const FLDMapBinding& Anchor, FLDLegalGround& Out, FString& Error) const
+{
+    if (!Registry)
+    {
+        Error = TEXT("Field anchor placement requires an initialized ground sampler.");
+        return false;
+    }
+    ELDWorldQueryFailure Failure;
+    FLDLegalGround Ground;
+    if (!Registry->QueryGround(Registry->Revision(), Anchor.Position, Capsule, Anchor.Surface, Ground, Failure, Error)
+        || !CheckRoute(Ground, ERoute::FromCapture, Error))
+    {
+        return false;
+    }
+    Out = MoveTemp(Ground);
+    return true;
+}
+
+bool LDFieldEcology::FGroundSampler::CheckRoute(const FLDLegalGround& Ground, ERoute Route, FString& Error) const
+{
     FLDCompletePath Path;
-    return Registry->QueryCompletePath(Registry->Revision(), Out, Hub, Capsule, Path, Failure, Error);
+    ELDWorldQueryFailure Failure;
+    const bool bFromCapture = Route == ERoute::FromCapture;
+    return Registry->QueryCompletePath(Registry->Revision(), bFromCapture ? Hub : Ground, bFromCapture ? Ground : Hub,
+        Capsule, Path, Failure, Error);
+}
+
+bool LDFieldEcology::ResolveLockerPoints(const ULDMapRegistry& Registry, const FLDDemoContentSnapshot& Content,
+    TArray<LDFieldPacing::FPoint>& Out, FString& Error)
+{
+    Out.Reset();
+    FGroundSampler Sampler;
+    if (!Sampler.Initialize(Registry, Content, Error)) { return false; }
+    TArray<LDFieldPacing::FPoint> Points;
+    for (const FLDDemoWorldAnchor& Anchor : Registry.GetGeometry()->Anchors)
+    {
+        if (Anchor.Kind != ELDDemoWorldAnchorKind::Locker) { continue; }
+        const FName Id(*Anchor.Id);
+        const FLDMapBinding* Binding = Registry.Resolve(Id, Registry.Generation);
+        if (!Binding)
+        {
+            Error = FString::Printf(TEXT("Locker '%s' is not bound to registered ground in %s."),
+                *Anchor.Id, *GetPathNameSafe(Registry.GetWorld()));
+            return false;
+        }
+        FLDLegalGround Ground;
+        FString Reason;
+        if (Sampler.ResolveAnchor(*Binding, Ground, Reason))
+        {
+            Points.Add({Id, Ground.SurfaceCm});
+        }
+        else
+        {
+            UE_LOG(LogLDWorld, Display, TEXT("LD_LOCKER_POINT_SKIPPED id=%s world=%s pos=%s reason=%s"), *Anchor.Id,
+                *GetPathNameSafe(Registry.GetWorld()), *Binding->Position.ToString(), *Reason);
+        }
+    }
+    const int32 Required = Content.Get().Parameters.Explore.LockerCount;
+    if (Points.Num() < Required)
+    {
+        Error = FString::Printf(TEXT("Delivery lockers in %s need %d reachable locker_* points; only %d have a complete route from capture."),
+            *GetPathNameSafe(Registry.GetWorld()), Required, Points.Num());
+        return false;
+    }
+    Out = MoveTemp(Points);
+    Error.Reset();
+    return true;
 }

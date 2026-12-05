@@ -265,7 +265,7 @@ bool FLDHUDLifeStatusTest::RunTest(const FString& Parameters)
     Combat.RespawnDurationMs=12001;
     TestFalse(TEXT("An impossible duration cannot supply the death ring"),LDHUD::Death(Own,true,2350,false,&Combat).bProgressKnown);
     Own.RespawnAtMs=0;
-    TestEqualSensitive(TEXT("An eliminated finalist is never promised another respawn"),LDHUD::Death(Own,true,0,true).Countdown,FString(TEXT("终局已出局")));
+    TestEqualSensitive(TEXT("An eliminated finalist is never promised another respawn"),LDHUD::Death(Own,true,0,true).Countdown,FString(TEXT("终局出局 · 本局不再回场")));
     TestFalse(TEXT("An eliminated finalist does not automatically enter the death-wait workshop"),LDHUD::Death(Own,true,0,true).bWaiting);
     Own.bActive=true;
     TestTrue(TEXT("The Lives phase, not the legacy active flag, decides the line"),LDHUD::LifeStatus(Own,true,0).StartsWith(LDTerms::Dead,ESearchCase::CaseSensitive));

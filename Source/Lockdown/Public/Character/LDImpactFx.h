@@ -143,12 +143,13 @@ public:
     // and attached to Owner, its user parameters (world space) set on every call. ESystem::Count, a missing asset or a
     // render-less process removes Existing and returns null. The caller keeps the result and destroys it with itself.
     UNiagaraComponent* ShowLoop(USceneComponent& Owner, UNiagaraComponent* Existing, LDSliceVfx::ESystem System, const FVector& Start,
-        const FVector& End, const FLinearColor& Tint, float Width, float Intensity, float Seconds, bool bFocus);
+        const FVector& End, const FLinearColor& Tint, float Width, float Intensity, float Seconds, bool bFocus, bool bBodyStatus = false);
     // A generated system bound to nothing (a fall's knockout plays out after the body is gone), stopped after Seconds.
     UNiagaraComponent* PlayFree(LDSliceVfx::ESystem System, const FVector& Start, const FVector& End, const FLinearColor& Tint, float Width,
         float Seconds, const LDSliceVfx::FLook& Look);
     // The event's editable Niagara layers all start at the same world-space point in this frame.
-    void PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At);
+    void PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const FVector& Chest);
+    void PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At, USceneComponent* Anchor = nullptr);
     // A third-party pack system at At, scaled; it plays out and frees itself. Loaded on first use: a missing pack is logged
     // once and the layer is skipped (the game runs without it). Scale follows the local effect strength.
     UNiagaraComponent* PlayPack(LDSliceVfx::EPack Pack, const FVector& At, float Scale, const FRotator& Rotation = FRotator::ZeroRotator);
@@ -162,7 +163,9 @@ public:
     void Hit(const ULDHumanoidVisualComponent& Victim, const FVector& From, const FVector& Chest, bool bFinisher, const LDSliceVfx::FLook& Look, float AgeSeconds);
     // A public ground state's own looping effect (ELDGroundStateKind: the field, a puddle, ice, a fire floor, miasma) on Owner
     // at its authoritative radius; Alpha <= 0 removes it. OwnerSeat: the own body's seat shows the decoration in full.
-    void ShowGround(const AActor& Owner, uint8 Kind, const FVector& Centre, float RadiusCm, float Alpha, uint8 OwnerSeat);
+    void ShowGround(const AActor& Owner, uint8 Kind, const FVector& Centre, float RadiusCm, float Alpha, uint8 OwnerSeat,
+        const FVector4& Layout = FVector4(0, 0, 0, 0));
+    void FinishMiasma(const AActor& Owner);
     // The generated system of a ground state kind; ESystem::Count for a kind without one.
     static LDSliceVfx::ESystem GroundSystem(uint8 Kind);
     // Whether an effect is the electric field (NS_LDField).
@@ -210,6 +213,7 @@ private:
         float StopAfter = -1, Age = 0;
         // An anticipation (a swing's telegraph), cleared with ClearTelegraphs.
         bool bTelegraph = false;
+        bool bFreezeOrb = false;
         // Its budget kind, whether it is the local player's, decoration, and the generated system it plays (Count: other).
         LDImpactFx::EBudget Budget = LDImpactFx::EBudget::Hit;
         bool bOwn = false;
@@ -221,6 +225,7 @@ private:
         uint8 Ground = 0;
         FVector GroundCentre = FVector::ZeroVector;
         float GroundRadius = 0, GroundStrength = 0;
+        FVector4 GroundLayout = FVector4(0, 0, 0, 0);
     };
     // Keeps the short effects under LDImpactFx::MaxBursts: the oldest goes. Standing ground states are outside the cap
     // (the observation protocol bounds them), so a full load of them never evicts one another.
@@ -273,9 +278,12 @@ private:
     UNiagaraComponent* SpawnGenerated(LDSliceVfx::ESystem System, const FVector& Start, const FVector& End, const FLinearColor& Tint, float Width,
         float Intensity, float Seconds, bool bFocus);
     UNiagaraComponent* SpawnConfigured(UNiagaraSystem* Asset, const FVector& Start, const FVector& End, const FLinearColor& Tint,
-        float Width, float Intensity, float Seconds, bool bFocus);
+        float Width, float Intensity, float Seconds, bool bFocus, const FVector4& Layout = FVector4(0, 0, 0, 0));
     UPROPERTY() TObjectPtr<UNiagaraSystem> RecoveryPickupSystem;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ZapReleaseSystem;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> RotBodySmoke;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> ChillBody;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> MiasmaCloud;
     bool LoadSliceAssets();
     bool bSliceAssetsTried = false, bSliceAssetsReady = false;
     UPROPERTY() TObjectPtr<UMaterialInterface> SliceMaterial;

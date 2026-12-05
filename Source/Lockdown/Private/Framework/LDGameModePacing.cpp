@@ -10,6 +10,7 @@
 #include "Region/LDMapRegistry.h"
 #include "Vision/LDVisionDirector.h"
 #include "World/LDCampDirector.h"
+#include "World/LDFieldEcology.h"
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
 
@@ -99,18 +100,19 @@ bool ALDGameMode::InitializePacing(FString& Error)
     {
         const FName Id(*Anchor.Id);
         if (Anchor.Kind == ELDDemoWorldAnchorKind::Camp) { CampAnchors.Add(Id); continue; }
-        if (Anchor.Kind != ELDDemoWorldAnchorKind::MiniFlag && Anchor.Kind != ELDDemoWorldAnchorKind::Locker) { continue; }
+        if (Anchor.Kind != ELDDemoWorldAnchorKind::MiniFlag) { continue; }
         const FLDMapBinding* Binding = Registry->Resolve(Id, Registry->Generation);
         if (!Binding)
         {
             Error = FString::Printf(TEXT("Layout point '%s' is not bound to registered ground."), *Anchor.Id);
             return false;
         }
-        (Anchor.Kind == ELDDemoWorldAnchorKind::MiniFlag ? Flags : LockerPoints).Add({Id, Binding->Position});
+        Flags.Add({Id, Binding->Position});
     }
     const FLDMapBinding* Capture = Registry->Resolve(FName(*Content.World.CaptureId), Registry->Generation);
     if (!Capture
         || !Objective.Begin(P, Flags, Capture->Position, SeedOf(MatchContext.LedgerMatch, 0x0B1E), Error)
+        || !LDFieldEcology::ResolveLockerPoints(*Registry, *DemoContent, LockerPoints, Error)
         || !Lockers.Begin(P, LockerPoints, SeedOf(MatchContext.LedgerMatch, 0x10CC), Error)
         || !Peddler.Plan(P, CampAnchors, SeedOf(MatchContext.LedgerMatch, 0x9EDD), Error))
     {
