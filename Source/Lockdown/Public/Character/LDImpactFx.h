@@ -149,7 +149,7 @@ public:
         float Seconds, const LDSliceVfx::FLook& Look);
     // The event's editable Niagara layers all start at the same world-space point in this frame.
     void PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const FVector& Chest);
-    void PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At);
+    void PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At, USceneComponent* Anchor = nullptr);
     // A third-party pack system at At, scaled; it plays out and frees itself. Loaded on first use: a missing pack is logged
     // once and the layer is skipped (the game runs without it). Scale follows the local effect strength.
     UNiagaraComponent* PlayPack(LDSliceVfx::EPack Pack, const FVector& At, float Scale, const FRotator& Rotation = FRotator::ZeroRotator);

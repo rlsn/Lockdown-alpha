@@ -86,6 +86,7 @@ public:
     UPROPERTY(VisibleAnywhere) TObjectPtr<class ULDBuildBlueprintComponent> BuildBlueprints;
     UPROPERTY(ReplicatedUsing=OnRep_OwnerState) FLDOwnerState OwnerState;
     UFUNCTION() void OnRep_OwnerState();
+    UFUNCTION(Client,Reliable) void ClientFrostTickFx(FVector_NetQuantize Torso, const FGuid& Handle, uint32 Epoch, uint32 OwnLife);
     UFUNCTION(Client,Reliable) void ClientPlayerSpawnFx(FVector_NetQuantize Foot);
     UFUNCTION(Client,Reliable) void ClientLifeReceipt(const FLDOwnerState& State);
     UFUNCTION(Client,Reliable) void ClientIntentResult(uint32 Request,const FString& Reason);

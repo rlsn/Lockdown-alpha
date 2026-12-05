@@ -144,6 +144,28 @@ void ALDPlayerController::OnRep_OwnerState()
     }
 }
 
+void ALDPlayerController::ClientFrostTickFx_Implementation(FVector_NetQuantize Torso, const FGuid& Handle, uint32 Epoch, uint32 OwnLife)
+{
+    const ULDHumanoidVisualComponent* Body = nullptr;
+    if (OwnLife)
+    {
+        const ALDCharacter* Victim = Cast<ALDCharacter>(GetPawn());
+        if (!Victim || OwnerState.Life != OwnLife) { return; }
+        Body = Victim->Body;
+    }
+    else if (Handle.IsValid())
+    {
+        const ALDWorldViewRelay* Relay = LocalView();
+        Body = Relay ? Relay->ReadPresentedBody(Handle, Epoch) : nullptr;
+        if (!Body) { return; }
+    }
+    USceneComponent* Anchor = Body && Body->GetOwner() ? Body->GetOwner()->GetRootComponent() : nullptr;
+    if (ULDImpactFxSubsystem* Effects = GetWorld()->GetSubsystem<ULDImpactFxSubsystem>())
+    {
+        Effects->PlayBodyEvent(LDSliceVfx::EBodyEvent::FrostTick, Body ? Body->GetComponentLocation() : FVector(Torso), Anchor);
+    }
+}
+
 void ALDPlayerController::ClientPlayerSpawnFx_Implementation(FVector_NetQuantize Foot)
 {
     if (ULDImpactFxSubsystem* Effects = GetWorld()->GetSubsystem<ULDImpactFxSubsystem>())

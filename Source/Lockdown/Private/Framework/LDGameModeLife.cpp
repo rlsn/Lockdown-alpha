@@ -194,6 +194,24 @@ void ALDGameMode::NotifyLife(const FLDCombatBodyRef& Body, ELDLifeChange Change,
     if (Body.Victim.Kind != ELDVictimKind::Contender || (Change != ELDLifeChange::Joined && Change != ELDLifeChange::Respawned)) { return; }
     const FLDLifeRecord* Spawned = Lives.Find(Body.Victim.EntityId);
     if (!Spawned || Spawned->Body != Body || !Spawned->Actor.IsValid()) { return; }
+    ForEachBodyFxViewer(Body, *Spawned->Actor.Get(), [Foot = Spawned->MotionLastFoot](ALDPlayerController& Recipient)
+    { Recipient.ClientPlayerSpawnFx(Foot); });
+}
+
+void ALDGameMode::ShowFrostTick(const FLDCombatBodyRef& Body, const ALDCharacter& Actor)
+{
+    ForEachBodyFxViewer(Body, Actor, [this, &Body, Centre = Actor.GetActorLocation()](ALDPlayerController& Recipient)
+    {
+        const bool bOwn = Recipient.OwnerState.ContenderId == Body.Victim.EntityId;
+        FGuid Handle;
+        uint32 Epoch = 0;
+        if (!bOwn && Vision) { Vision->FindObservedHandle(Recipient, Body, Handle, Epoch); }
+        Recipient.ClientFrostTickFx(Centre, Handle, Epoch, bOwn ? Body.Victim.Life : 0);
+    });
+}
+
+void ALDGameMode::ForEachBodyFxViewer(const FLDCombatBodyRef& Body, const ALDCharacter& Actor, TFunctionRef<void(ALDPlayerController&)> Show)
+{
     const ULDMapRegistry* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
     for (const auto& Pair : Contenders)
     {
@@ -205,10 +223,10 @@ void ALDGameMode::NotifyLife(const FLDCombatBodyRef& Body, ELDLifeChange Change,
             const FLDLifeRecord* Viewer = Lives.Find(Member.Session);
             if (!Viewer || Viewer->Phase != ELDLifePhase::Alive || !Viewer->Actor.IsValid() || !Vision || !Registry
                 || Combat->IsHiddenFrom(Member.Session, Body)
-                || Vision->TraceObservation(ALDCombatDirector::FootOf(*Viewer->Actor.Get()), *Spawned->Actor.Get(), Registry->Revision()) != ELDSightResult::Visible)
+                || Vision->TraceObservation(ALDCombatDirector::FootOf(*Viewer->Actor.Get()), Actor, Registry->Revision()) != ELDSightResult::Visible)
             { continue; }
         }
-        Recipient->ClientPlayerSpawnFx(Spawned->MotionLastFoot);
+        Show(*Recipient);
     }
 }
 

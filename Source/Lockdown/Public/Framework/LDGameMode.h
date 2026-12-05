@@ -140,6 +140,7 @@ public:
     virtual bool ReadBodyRef(const ALDCharacter& Body, FLDCombatBodyRef& Out) const override;
     bool CaptureIncomingTime(int64& NotBeforeMs, FString& Error) const;
     virtual bool ReportAuthorityFault(const FLDMatchContext& Match, const FString& Diagnostic) override;
+    void ShowFrostTick(const FLDCombatBodyRef& Body, const ALDCharacter& Actor);
     virtual bool ReadContenderLife(const FLDMatchContext& Match, const FGuid& ContenderId, FLDContenderLifeRead& Out, FString& Error) const override;
     bool ReadObservedPublicFacts(const FLDMatchContext& Match, const FLDCombatBodyRef& Body,
         FLDObservedPublicFacts& Out, FString& Error) const;
@@ -502,6 +503,7 @@ private:
     // Capture eligibility fact of a contender life change. Published before the life mutation where the
     // change can still be refused; a refusal after a committed life is an authority fault.
     bool PublishEligibility(const FLDGameplayWritePermit& Permit, const FLDCaptureEligibilityEvent& Event, FString& Error);
+    void ForEachBodyFxViewer(const FLDCombatBodyRef& Body, const ALDCharacter& Actor, TFunctionRef<void(ALDPlayerController&)> Show);
     void NotifyLife(const FLDCombatBodyRef& Body, ELDLifeChange Change, uint64 LifeRevision, int64 AtMs);
     // Public cause of a contender death for the kill feed and K/D.
     bool KillCauseOf(const FLDCommittedDeath& Fact, ELDKillCause& OutCause, FGuid& OutCredit, FString& Error) const;

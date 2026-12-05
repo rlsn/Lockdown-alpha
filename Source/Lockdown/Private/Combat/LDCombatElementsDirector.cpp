@@ -108,6 +108,16 @@ void ALDCombatDirector::ClearMark(FLDBodyCombatState& Body)
     MarkViewChanged(Body.Victim.EntityId);
 }
 
+const FLDCombatHit::FCardElementEntry* FLDCombatHit::FirstNonFireCardElement() const
+{
+    for (const ELDCombatElement Kind : {ELDCombatElement::Water, ELDCombatElement::Shock, ELDCombatElement::Chill, ELDCombatElement::Rot})
+    {
+        if (const FCardElementEntry* Card = CardElements.FindByPredicate([Kind](const FCardElementEntry& Row) { return Row.Element == Kind; }))
+        { return Card; }
+    }
+    return nullptr;
+}
+
 bool ALDCombatDirector::ApplyElements(FLDBodyCombatState& Target, const FLDCombatHit& Hit, FLDBodyCombatState* Source, int64 NowMs,
     FString& Error, FLDAppliedCardElement* OutCard)
 {
@@ -174,17 +184,11 @@ bool ALDCombatDirector::ApplyElements(FLDBodyCombatState& Target, const FLDComba
     // Another card's element on this hit (A16-A19, K20-K24, D12): the first in the fixed order.
     if (bCardElement)
     {
-        for (const ELDCombatElement Kind : {ELDCombatElement::Water,ELDCombatElement::Shock,ELDCombatElement::Chill,
-            ELDCombatElement::Rot})
+        if (const FLDCombatHit::FCardElementEntry* Card = Hit.FirstNonFireCardElement())
         {
-            for (const FLDCombatHit::FCardElementEntry& Card : Hit.CardElements)
-            {
-                if (Card.Element!=Kind) { continue; }
-                const FLDElementExtras CardExtras=Kind==ELDCombatElement::Rot ? Extras : FLDElementExtras();
-                if (!ApplyElement(Target,Kind,SourceApplier(Card.Source),0,Hit.HitId,NowMs,Error,CardExtras)) { return false; }
-                if (OutCard) { OutCard->bApplied=bElementApplied; OutCard->Source=Card.Source; }
-                return true;
-            }
+            const FLDElementExtras CardExtras=Card->Element==ELDCombatElement::Rot ? Extras : FLDElementExtras();
+            if (!ApplyElement(Target,Card->Element,SourceApplier(Card->Source),0,Hit.HitId,NowMs,Error,CardExtras)) { return false; }
+            if (OutCard) { OutCard->bApplied=bElementApplied; OutCard->Source=Card->Source; }
         }
         return true;
     }

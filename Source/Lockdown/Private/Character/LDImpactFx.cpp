@@ -43,7 +43,7 @@ namespace LDImpactFxDetail
     // Each runtime label owns all Niagara layers of one event and cooks their authored dependencies.
     const TCHAR* const BodyEventNames[] = {
         TEXT("特效_角色升级"), TEXT("特效_净化"), TEXT("特效_过载"), TEXT("特效_破盾"), TEXT("特效_暴击"), TEXT("特效_普攻受击"), TEXT("特效_玩家出生"),
-        TEXT("特效_冻结_水球"), TEXT("特效_冻结_脚底凝冰")
+        TEXT("特效_冻结_水球"), TEXT("特效_冻结_脚底凝冰"), TEXT("特效_冰属性持续受击")
     };
     static_assert(UE_ARRAY_COUNT(BodyEventNames) == int32(LDSliceVfx::EBodyEvent::Count));
 
@@ -1693,7 +1693,7 @@ void ULDImpactFxSubsystem::PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const
     Live.Last().bFreezeOrb = true;
 }
 
-void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At)
+void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At, USceneComponent* Anchor)
 {
     const int32 Index = int32(Event);
     if (!FApp::CanEverRender() || At.ContainsNaN() || Index >= UE_ARRAY_COUNT(BodyEventLabels)) { return; }
@@ -1708,8 +1708,11 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
         if (UNiagaraSystem* System = Cast<UNiagaraSystem>(Layer.LoadSynchronous()))
         {
             // A timed component must not be recycled before its stop callback.
-            UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, FRotator::ZeroRotator,
-                FVector(.6f + .4f * Strength), true, true, LoopSeconds > 0.f ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease, false);
+            const FVector Scale(.6f + .4f * Strength);
+            const ENCPoolMethod Pool = LoopSeconds > 0.f ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease;
+            UNiagaraComponent* Effect = Anchor ? UNiagaraFunctionLibrary::SpawnSystemAttached(System, Anchor, NAME_None, At,
+                FRotator::ZeroRotator, Scale, EAttachLocation::KeepWorldPosition, true, Pool, true, false)
+                : UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, FRotator::ZeroRotator, Scale, true, true, Pool, false);
             if (Effect && Event == LDSliceVfx::EBodyEvent::Critical)
             {
                 // Both world-space meshes and local-space sprites expand about the same hit point.
