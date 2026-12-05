@@ -190,6 +190,7 @@ private:
     int32 NextInitialCamp = MAX_int32;
     // Between FreezeForRest and ThawAfterRest.
     bool bRestFrozen = false;
+    bool bRestTraining = false;
     // #406: the camp members training in the current rest (only they decide and act until the thaw).
     TSet<FGuid> RestTrainees;
     // Set by ClearForFinal: no camp refreshes and no Boss step for the rest of the match.
@@ -202,5 +203,5 @@ private:
     bool bEvaluationClearPending = false;
     bool RetireCampForReset(int32 Camp, const FLDGameplayWritePermit& Permit, FString& Error);
     // Stands one pending group of the reset up suspended; bBlocked when its placement must wait.
-    bool StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error);
+    bool StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bTraining = false);
 };

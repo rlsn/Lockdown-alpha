@@ -1874,13 +1874,25 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // the next one (K16's wait restarts after it).
     TArray<FLDDamageFactor> ReleaseFactorsNow;
     if (!ReleaseFactors(Body,*Record,Source,Track,Now,ReleaseFactorsNow,Error)) { return false; }
+    auto ReleaseCards=MakeShared<FLDReleaseCardSnapshot>();
+    if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::ShieldDamage,Source,ReleaseCards->Strikes,Error)
+        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::ShieldSpend,Source,ReleaseCards->Spends,Error)
+        || !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::OverhealShield,Source,ReleaseCards->Guards,Error)
+        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillLifesteal,Source,ReleaseCards->Leeches,Error)
+        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HitHasteOther,Source,ReleaseCards->Hastes,Error)
+        || !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Source,ReleaseCards->Flights,Error)
+        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::FuelTheFire,Source,ReleaseCards->Fuels,Error)) { return false; }
     // Every fallible step is done: pay once and register the effects. all_in pays the whole bar and grows the package by the
     // paid share of the cost (at most its cap).
-    const FLDDemoEffectDefinition* AllIn=bInnate || bRecast || bHealthCost || bShortfall || bInstallment ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::AllIn);
-    const int64 PaidP2=AllIn && Gate.MomentumCostP2>0 ? FMath::Max(Gate.MomentumCostP2,Body.Resources.MomentumP2) : Gate.MomentumCostP2;
-    if (AllIn && Gate.MomentumCostP2>0)
+    const FLDDemoEffectDefinition* AllIn=bInnate || bRecast || bHealthCost || bInstallment ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::AllIn);
+    const int64 PaidP2=AllIn && !bShortfall && Gate.MomentumCostP2>0
+        ? FMath::Max(Gate.MomentumCostP2,Body.Resources.MomentumP2)
+        : Gate.MomentumCostP2;
+    if (AllIn && ValuesDef->MomentumCostP2>0)
     {
-        const int64 GrowBp=FMath::Min(AllIn->MultiplierBp,PaidP2<=MAX_int64/10000 ? PaidP2*10000/Gate.MomentumCostP2 : AllIn->MultiplierBp);
+        const int64 EffectivePaidP2=bShortfall ? ValuesDef->MomentumCostP2 : PaidP2;
+        const int64 GrowBp=FMath::Min(AllIn->MultiplierBp,EffectivePaidP2<=MAX_int64/10000
+            ? EffectivePaidP2*10000/ValuesDef->MomentumCostP2 : AllIn->MultiplierBp);
         Terms.PackageScaleBp=Terms.PackageScaleBp/10000*GrowBp+Terms.PackageScaleBp%10000*GrowBp/10000;
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_ALL_IN t=%lld src=%s active=%s paid=%s scale_bp=%lld"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),GrowBp);
@@ -1965,7 +1977,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         // The release's element (ReleaseElement, independent of card order): element-card skills feed card_ice_trail and
         // spellblade_echo.
         const ELDCombatElement Elem=LDCombatSourceRules::ReleaseElement(*ValuesDef);
-        // card_ice_trail: the dash trail follows the most recent element a skill of this body used.
+        // card_ice_trail: the dash trail follows the most recent element a skill of this body used; otherwise it defaults to ice.
         if (Elem!=ELDCombatElement::None) { Body.TrailElement=Elem; }
         // card_spellblade_echo: casting a learned skill arms Spellblade charges with this release's element.
         TArray<FLDPassiveEffectRef> Echoes;
@@ -1996,6 +2008,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // The innate dash is no build ability: its hits still belong to the version, but it is not counted as a cast.
     LedgerEffectReleased(Body,EffectId,bInnate ? ELDBlueprintFact::Count : ELDBlueprintFact::AbilityCasts);
     auto CastLedger=MakeShared<FLDCombatCastLedger>();
+    CastLedger->ReleaseCards=MoveTemp(ReleaseCards);
     CastLedger->PaidMomentumP2=PaidP2;
     // A free auto recast paid no momentum, so its riders refund none (it still steals from the target).
     CastLedger->RefundCapP2=Action.bAutoRecast ? 0 : bInnate ? Terms.DashMomentumCostP2 : ValuesDef->MomentumCostP2;
@@ -2022,7 +2035,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             break;
         }
     }
-    // A self-yield route defers the release's shield, heal and self buff to its own rule (GrantYieldShare).
+    // A self-yield route snapshots the release's shield, heal and self buff for its baseline and later shares.
     const bool bYieldDeferred=CastLedger->SelfYieldRoute()!=nullptr;
     bool bDealsDamage=false;
     // Cleanses resolve before the release's other self effects.
@@ -2053,7 +2066,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 break;
             }
             if (!GrantShieldTo(Body,Amount,Effect.DurationMs,EffectId,Body.Victim.EntityId,Now,Error,Source)) { return false; }
-            // shield_store: the release's hit payload goes into this shield instead of its delivery.
+            // shield_store: this shield holds a copy of the release payload; normal delivery still occurs.
             if (CastLedger->Route(ELDDemoEffectOp::ShieldStore)
                 && Body.ShieldLayers.ContainsByPredicate([&EffectId](const FLDBodyCombatState::FShieldLayer& Layer) { return Layer.EffectId==EffectId; }))
             {
@@ -2360,12 +2373,13 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             return false;
         }
     }
+    if (CastLedger->SelfYieldRoute() && !GrantYieldShare(CastLedger,10000,Now,Error)) { return false; }
     if (!ArmBranchRelease(Body,Source,Terms,CastLedger,Error)) { return false; }
     if (EmpowerSerial>0 && !EmpowerAfterRelease(Body,Action.EmpowerProcessor,Source,EffectId,CastLedger,Now,Error)) { return false; }
-    // shield_store: a release that granted no shield of its own stores into the caster's longest live layer that holds
-    // nothing yet, whatever gave it.
+    // shield_store: a release stores a copy into the caster's longest unused live shield, or grants its configured fallback.
     if (bHostile && !CastLedger->bStored && CastLedger->Route(ELDDemoEffectOp::ShieldStore))
     {
+        const FLDDemoEffectDefinition* Store=CastLedger->Route(ELDDemoEffectOp::ShieldStore);
         FGuid HeldId;
         int64 HeldUntil=Now;
         for (const FLDBodyCombatState::FShieldLayer& Layer : Body.ShieldLayers)
@@ -2380,8 +2394,17 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         if (HeldId.IsValid())
         {
             StoreInShield(Body,HeldId,CastLedger);
-            CastLedger->bStored=true;
         }
+        else if (Store && Store->MaxHPRatioBp>0 && Store->DurationMs>0)
+        {
+            const int64 Amount=Body.Resources.MaxHpP2/10000*Store->MaxHPRatioBp
+                +Body.Resources.MaxHpP2%10000*Store->MaxHPRatioBp/10000;
+            if (!GrantShieldTo(Body,Amount,Store->DurationMs,EffectId,Body.Victim.EntityId,Now,Error,Source)) { return false; }
+            StoreInShield(Body,EffectId,CastLedger);
+            UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SHIELD_STORE_FALLBACK t=%lld src=%s amount=%s duration_ms=%lld"),
+                Now,*LDLog::Id(Body.Victim.EntityId),*LDLog::P2(Amount),Store->DurationMs);
+        }
+        else { Error=TEXT("shield_store has no live shield and no fallback shield is configured."); return false; }
     }
     if (bHostile)
     {
@@ -2418,13 +2441,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             CastLedger->SourcePayload=MakeShared<const FLDCombatHit>(MoveTemp(Inherited));
         }
         bool bHandled=false;
-        // shield_store: a payload stored in the release's shield is delivered by its burst instead.
-        if (!CastLedger->bStored)
-        {
-            if (!StartSkillDelivery(Body,Terms,DeliveryAction,Template,Now,bHandled,Error)) { return false; }
-            if (!bHandled && !DeliverReleasePayload(Actor,Body,Terms,DeliveryAction,Template,UnitTarget,TargetFoot,ReleaseFoot,AreaTargets,Now,Error))
-            { return false; }
-        }
+        if (!StartSkillDelivery(Body,Terms,DeliveryAction,Template,Now,bHandled,Error)) { return false; }
+        if (!bHandled && !DeliverReleasePayload(Actor,Body,Terms,DeliveryAction,Template,UnitTarget,TargetFoot,ReleaseFoot,AreaTargets,Now,Error))
+        { return false; }
         // Auto-empower (S07, S09): the strike's ground state under the caster or where its line ends.
         if (EmpowerSerial>0 && !EmpowerGround(Body,Terms,Template,ReleaseFoot,Action.Direction,Now,Error)) { return false; }
     }
@@ -2521,7 +2540,7 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
         Template.KnockbackPierce=Pierce->Count;
         Template.KnockbackPierceBp=Pierce->MultiplierBp;
     }
-    if (const FLDDemoEffectDefinition* Demolish=LDCA::FindEffect(Values,ELDDemoEffectOp::Demolish)) { Template.DemolishBp=Demolish->MultiplierBp; }
+    if (LDCA::FindEffect(Values,ELDDemoEffectOp::Demolish)) { Template.DemolishBp=10000; }
     if (const FLDDemoEffectDefinition* Tie=LDCA::FindEffect(Values,ELDDemoEffectOp::Tether))
     {
         Template.TetherMs=Tie->DurationMs;

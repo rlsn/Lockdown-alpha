@@ -15,14 +15,14 @@
 - 升到 `CARDS.OfferEveryLevels` 整除的等级：一组牌三选一（`LDProgression::LevelUpOfferSources`）；
   其他等级按 `ELEMENT.LevelDropChance` 判一次元素掉落。
 - **构筑牌三选一**只抽当前有合法宿主且装上仍放得出的构筑牌（`HasValidSkillHost`，与安装同一个 `CheckInstall`，不计容量）；不足少给，一张没有时改普通牌组，所以不会出现空组。
-- 候选独立排队，不阻塞其他指令；野外存活时新候选攒到休息或阵亡处理。
+- 候选独立排队，不阻塞其他指令；选牌与装卸的阶段边界见 [App Spec §2.1](../APP_SPEC.md#21-节奏休息与野外事件)。
 
 ## 构筑命令
 
 所有命令校验 `FLDMatchContext`、`ContenderId`、`RequestId`（幂等重放）、`CatalogDigest` 与 `ExpectedBuildRevision`。
 已退役的命令编号永不复用，入队即拒绝为 `CommandRetired`；命令清单见 `ELDBuildCommandKind`。
 
-- `Respec`、`ShopBuy`、`ShopRefresh` 只在休息规划窗（R0 不开商店）；其余构筑命令在休息与阵亡等待开放，加点任何时候开放。
+- `Respec`、`ShopBuy`、`ShopRefresh` 只在休息规划窗（R0 不开商店）；选牌、装卸与加点在活动对局开放，其余规划命令在休息与阵亡等待开放。
 - `SetDelivery` 把本槽的白板卡面行放进槽：未解锁回 `SlotLocked`，能装在新卡面上的牌留下，其余退回牌库；槽的攻击/非攻击开关不变。
 - `SetNonAttack` 把本槽设为非攻击或改回攻击（`LDProgression::ApplySetNonAttack`），开放时机与 `SetDelivery` 相同：未解锁回 `SlotLocked`，
   已是该状态回 `InvalidOption`。设为非攻击时需要“伤害”词条的牌从最后跟过去的起退回牌库；改回攻击不退牌，劲耗因此超过劲条时拒绝为 `InvalidOption`。

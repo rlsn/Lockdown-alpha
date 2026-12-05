@@ -4,6 +4,18 @@
   "provenance": "Lockdown UI icon set: 134 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons.",
   "icons": [
     {
+      "id": "icon_build_shield_reserve",
+      "sha256": "cbec936fca3b3f893272757670ec99b6646f402b88371e373674bd153f7dca1a",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_shield_strike",
+      "sha256": "41f0a0486151b564e9df9285353db809ad2a07dd0466d5f7876a532a7e557eea",
+      "width": 128,
+      "height": 128
+    },
+    {
       "id": "icon_active_bail_out",
       "sha256": "1a4b8ff04ee34a2fcb48405909e040436ec432bbcd20c6e5e347874f125c20f3",
       "width": 128,

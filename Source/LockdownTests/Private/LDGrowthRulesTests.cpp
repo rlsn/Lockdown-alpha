@@ -920,7 +920,7 @@ bool GrowthTestRunBuildRules(FAutomationTestBase& Test)
     const FLDDemoContentDefinitions& Content = Catalog->Get();
     using EStage = LDProgression::EMatchStage;
     using EKind = ELDBuildCommandKind;
-    // A living field contender only allocates points; cards and deliveries wait for a rest or the death wait.
+    // Field cards and points stay open; delivery and the other planning services keep their own gates.
     const LDProgression::FBuildContext RestAlive = GrowthTestContext(EStage::Rest, ELDLifePhase::Alive);
     const LDProgression::FBuildContext RestLocked = GrowthTestContext(EStage::RestLocked, ELDLifePhase::Alive);
     const LDProgression::FBuildContext RestLockedDead = GrowthTestContext(EStage::RestLocked, ELDLifePhase::Dead);
@@ -949,15 +949,17 @@ bool GrowthTestRunBuildRules(FAutomationTestBase& Test)
     for (const FGateRow& Row : Matrix)
     {
         bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Learning, %s"), Row.What), LDProgression::LearnGate(*Row.Context), Row.Build);
-        bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Installing, %s"), Row.What), LDProgression::InstallGate(*Row.Context), Row.Build);
-        for (const EKind Kind : {EKind::SetDelivery, EKind::SetNonAttack, EKind::PickCard, EKind::SkipCards, EKind::RerollCards,
-            EKind::InstallCard, EKind::UninstallCard})
+        bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Installing, %s"), Row.What), LDProgression::InstallGate(*Row.Context), Row.Points);
+        for (const EKind Kind : {EKind::SetDelivery, EKind::SetNonAttack, EKind::SkipCards, EKind::RerollCards})
         {
             bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Build kind %d, %s"), int32(Kind), Row.What),
                 LDProgression::CommandGate(Kind, *Row.Context), Row.Build);
         }
-        bGood &= GrowthTestReason(Test, FString::Printf(TEXT("AllocatePoints, %s"), Row.What),
-            LDProgression::CommandGate(EKind::AllocatePoints, *Row.Context), Row.Points);
+        for (const EKind Kind : {EKind::AllocatePoints, EKind::PickCard, EKind::InstallCard, EKind::UninstallCard})
+        {
+            bGood &= GrowthTestReason(Test, FString::Printf(TEXT("Live build kind %d, %s"), int32(Kind), Row.What),
+                LDProgression::CommandGate(Kind, *Row.Context), Row.Points);
+        }
     }
     // The rest shop and the respec keep the rest build window (#222: "NPC 服务仍受原有阶段、位置与费用约束").
     for (const EKind Kind : {EKind::ShopBuy, EKind::ShopRefresh, EKind::Respec})

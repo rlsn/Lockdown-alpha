@@ -30,7 +30,7 @@ struct FLDDemoContentDefinitions;
 // batches' count), the "+N" that flies from the own character to the chip when points arrive and, while the ring key is
 // held, the cursor-centric five-stat marking menu (anchored where the cursor stood on open, clamped inside the viewport:
 // unspent points at the hub, five fixed stat sectors with milestone arcs (ticks at the three tiers), contextual gain callout on hover,
-// instant pass-through on release); the field opens the page read-only (it browses; nothing that changes the build is sent).
+// instant pass-through on release); card picks and installs are available on the field too.
 // Presentation only: a click is an intent sent through the existing command owners (the card storage for installs, the 构筑
 // tray for offers, the shop and rest services, the stat bar for points); the server decides and every refusal reads as one
 // line.
@@ -63,7 +63,7 @@ public:
         // The rest's index (R0..R3) in a rest, else INDEX_NONE; the death wait.
         int32 RestIndex=INDEX_NONE;
         bool bDead=false;
-        // The field's look at the build (open outside a rest and the death wait): it browses, nothing that changes the build is sent.
+        // A closed match is read-only; individual commands retain their authority-stage gates.
         bool bReadOnly=false;
         // The ring key is held: the field's stat ring shows.
         bool bStatRing=false;
@@ -95,7 +95,7 @@ public:
     // of an open delivery tree. Deliveries: a Q/W/E row's skill icon (opens its tree). Choice: a node of the open tree (Host
     // its row, Index the option).
     enum class EHit : uint8 { None, Batch, Option, Reroll, Stash, Tab, Hand, Row, Deliveries, Installed, Stat, Respec, Shop,
-        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle, Choice };
+        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle, Choice, Rules };
     // Back: closes the open tree (nothing is sent). False when none was open.
     bool CloseTree();
     // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, show a
@@ -128,6 +128,7 @@ protected:
     virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry,const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseMove(const FGeometry& Geometry,const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseButtonUp(const FGeometry& Geometry,const FPointerEvent& Event) override;
+    virtual void NativeOnMouseCaptureLost(const FCaptureLostEvent& Event) override;
     virtual FReply NativeOnMouseWheel(const FGeometry& Geometry,const FPointerEvent& Event) override;
     virtual int32 NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Culling,FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle& Style,bool bEnabled) const override;
 private:

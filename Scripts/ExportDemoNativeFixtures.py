@@ -181,15 +181,18 @@ def effect(value):
         # #198 brace: the record cap and the record's share of the release.
         ("limit", "LimitP2"), ("record_ratio", "SecondaryRatioBp"),
         # #198 F workshop terms.
-        ("damage_ratio", "MultiplierBp"), ("cooldown_ratio", "SecondaryRatioBp"), ("cost_ratio", "CostRatioBp"),
+        ("cooldown_ratio", "SecondaryRatioBp"), ("cost_ratio", "CostRatioBp"),
         ("stun_duration", "SecondaryDurationMs"), ("root_duration", "SecondaryDurationMs"), ("cap_ratio", "MultiplierBp"),
-        ("burn_ratio", "RatioBp"), ("shield_cap", "SecondaryRatioBp"),
+        ("shield_cap", "SecondaryRatioBp"),
         # Y09's own skill crit chance.
         ("chance", "RatioBp"),
     ):
         # A05/A10 rates are rationals (card_terms places them).
         if source in value and not (value.get("op") in ("speed_factor", "overcap_extra_hit") and source == "threshold"):
             result[dest] = scalar(value[source])
+    if "damage_ratio" in value:
+        destination = {"contact_trap": "SecondaryRatioBp", "overheal_shield": "RatioBp"}.get(value["op"], "MultiplierBp")
+        result[destination] = scalar(value["damage_ratio"])
     for source in ("count", "stacks", "charges"):
         if source in value:
             result["Count"] = value[source]
@@ -335,13 +338,18 @@ def card_terms(value, result):
         result["ExtraDurationMs"] = scalar(value["slow_duration"])
     elif op == "shield_store":
         result["MultiplierBp"] = scalar(value["cap"])
+        result["SecondaryRatioBp"] = scalar(value["expiry_ratio"])
+        result["MaxHPRatioBp"] = scalar(value["fallback_shield"])
+        result["DurationMs"] = scalar(value["fallback_duration"])
     elif op == "share_yield":
         result["SecondaryRatioBp"] = scalar(value["pulse_ratio"])
     elif op == "blink_back":
         result["DurationMs"] = scalar(value["window"])
     elif op == "demolish":
-        result["MultiplierBp"] = scalar(value["ratio"])
+        result["MultiplierBp"] = 0
         result["RatioBp"] = 0
+    elif op == "contact_trap":
+        result["SecondaryRatioBp"] = scalar(value["damage_ratio"])
     elif op == "escort_bag":
         result["BaseP2"] = scalar(value["hp"])
         result["DistanceCm"] = rational(value["offset"])

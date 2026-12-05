@@ -486,18 +486,17 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     const bool bDead = Context.LifePhase == ELDLifePhase::Dead;
     switch (Kind)
     {
-    // Stat points go in at any time of a running match, alive or dead; the server still checks the resources.
+    // Cards and points change during an active match; resource and windup checks still run at commit.
     case ELDBuildCommandKind::AllocatePoints:
-        return ELDGrowthReason::None;
-    // Deliveries, the 攻击/非攻击 toggle, offers and cards: in a rest and in the death wait, never by a living contender on
-    // the field (LearnGate).
-    case ELDBuildCommandKind::SetDelivery:
-    case ELDBuildCommandKind::SetNonAttack:
     case ELDBuildCommandKind::PickCard:
-    case ELDBuildCommandKind::SkipCards:
-    case ELDBuildCommandKind::RerollCards:
     case ELDBuildCommandKind::InstallCard:
     case ELDBuildCommandKind::UninstallCard:
+        return ELDGrowthReason::None;
+    // The remaining planning commands keep their rest/death window.
+    case ELDBuildCommandKind::SetDelivery:
+    case ELDBuildCommandKind::SetNonAttack:
+    case ELDBuildCommandKind::SkipCards:
+    case ELDBuildCommandKind::RerollCards:
     case ELDBuildCommandKind::SellCard:
     case ELDBuildCommandKind::TradeCards:
         return LearnGate(Context);
@@ -829,8 +828,8 @@ ELDGrowthReason LDProgression::ApplySetNonAttack(const FLDDemoContentDefinitions
 
 ELDGrowthReason LDProgression::InstallGate(const FBuildContext& Context)
 {
-    // Installing, moving and uninstalling follow the same matrix as a learn.
-    return LearnGate(Context);
+    // Installing, moving and uninstalling share the active-match gate.
+    return CommandGate(ELDBuildCommandKind::InstallCard, Context);
 }
 
 // ---- Cards (spec §6) ----

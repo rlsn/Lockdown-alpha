@@ -12,7 +12,11 @@
 #include "Development/LDDemoContentDefinitions.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "Input/HittestGrid.h"
+#include "Layout/ArrangedChildren.h"
+#include "Layout/WidgetPath.h"
+#include "Widgets/SWindow.h"
 #include "Internationalization/StringTableCore.h"
 #include "Internationalization/StringTableRegistry.h"
 #include "LDTestApprovedDisplay.h"
@@ -166,6 +170,19 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
         TestTrue(At+TEXT(": the build has the Q, W, E and 本体 blocks"),L.Rows.Num()>=4&&L.Rows[0].bIsValid&&L.Rows[1].bIsValid&&L.Rows[2].bIsValid&&L.Rows[3].bIsValid);
         TestEqual(At+TEXT(": the five stats"),Count(ULDWorkshop::EHit::Stat),Page->View().Stats.Num());
         TestEqual(At+TEXT(": the three tabs"),Count(ULDWorkshop::EHit::Tab),3);
+        TestEqual(At+TEXT(": element help is available without leaving the build"),Count(ULDWorkshop::EHit::Rules),2);
+        for(int32 Reference=0;Reference<2;++Reference)
+        {
+            Page->PinHover(ULDWorkshop::EHit::Rules,INDEX_NONE,Reference);
+            Frame(Case);
+            const TArray<FString> HelpProblems=Page->LayoutProblems();
+            TestTrue(At+TEXT(": element help fits without scrolling ")+FString::Join(HelpProblems,TEXT("; ")),HelpProblems.IsEmpty());
+            TestTrue(At+TEXT(": element help has a visible card"),L.Card.bIsValid);
+            TestTrue(At+TEXT(": element help stays below the board header"),Algo::AllOf(L.Boxes,[&L](const auto& Box)
+                {return Box.Hit.Kind!=ULDWorkshop::EHit::Tab||L.Card.Min.Y>=Box.Box.Max.Y;}));
+        }
+        Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
+        Frame(Case);
         TestTrue(At+TEXT(": the smallest text (15 design px) keeps 10 physical px"),15.f*L.F*L.K>=9.9f);
         if(Shown==ULDWorkshop::ETab::Offers)
         {
@@ -403,5 +420,21 @@ bool FLDBuildPageIntentTest::RunTest(const FString& Parameters)
     Lines.Reset();
     Page->Click(ULDWorkshop::FHit{EHit::Shop,INDEX_NONE,0},false);
     TestTrue(TEXT("The death wait's shop sends nothing and says why"),Sent.Num()==Before+2&&Lines.Num()==1);
+    // Respawning closes the death-wait page while a card press may still own Slate's pointer.
+    const TSharedRef<SWidget> PageWidget=Page->TakeWidget();
+    const TSharedRef<SWindow> Window=SNew(SWindow).ClientSize(FVector2D(1920,1080))[PageWidget];
+    const FGeometry Geometry=FGeometry::MakeRoot(FVector2D(1920,1080),FSlateLayoutTransform());
+    FArrangedChildren PathWidgets(EVisibility::All);
+    PathWidgets.AddWidget(FArrangedWidget(Window,Geometry));
+    PathWidgets.AddWidget(FArrangedWidget(PageWidget,Geometry));
+    const FWidgetPath Path(Window,PathWidgets);
+    const TSharedPtr<FSlateUser> User=FSlateApplication::Get().GetUser(FSlateApplication::Get().GetUserIndexForMouse());
+    if(!TestTrue(TEXT("The death-wait card press captures the real Slate pointer"),
+        User.IsValid()&&User->SetPointerCaptor(FSlateApplication::CursorPointerIndex,PageWidget,Path))){return false;}
+    ON_SCOPE_EXIT{User->ReleaseCursorCapture();};
+    Page->bPressing=true;
+    Input.bDead=false;Input.Mode=ULDWorkshop::EMode::Closed;View.LifePhase=ELDLifePhase::Alive;View.Life=2;
+    Page->Present(Input);
+    TestFalse(TEXT("Respawn releases the closed build page's mouse capture without Escape"),PageWidget->HasMouseCapture());
     return true;
 }

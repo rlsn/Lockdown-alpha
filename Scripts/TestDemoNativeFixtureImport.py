@@ -25,6 +25,18 @@ def _compile_valid_case(root):
     return compilation.digest.hex(), demo.verify_runtime_files(root, compilation.digest) == compilation.digest
 
 
+class EffectMappingTest(unittest.TestCase):
+    def test_damage_ratio_maps_only_to_the_operation_field(self):
+        ratio = {"bp": 6000}
+        for op, field in (("overheal_shield", "RatioBp"), ("contact_trap", "SecondaryRatioBp"),
+                          ("combo_double", "MultiplierBp"), ("auto_recast", "MultiplierBp")):
+            with self.subTest(op=op):
+                result = native.effect({"op": op, "opcode": 0, "damage_ratio": ratio})
+                self.assertEqual(result[field], 6000)
+                for other in {"RatioBp", "SecondaryRatioBp", "MultiplierBp"} - {field}:
+                    self.assertEqual(result[other], 0)
+
+
 class DemoNativeFixturesTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

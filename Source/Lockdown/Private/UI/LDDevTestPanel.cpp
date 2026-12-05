@@ -594,8 +594,11 @@ void ULDDevTestPanel::Present(const FLDProgressionView* P,const FLDCombatOwnerVi
             C->HPP2/100.,C->MaxHPP2/100.,C->ShieldP2/100.,C->MomentumP2/100.,C->MaxMomentumP2/100.,C->MoveSpeedCmPerSec);
         for(const auto& E:C->Entries)
         {
+            FLDCombatSourceRef Source;
+            Source.Kind=E.SourceKind;Source.DefinitionId=E.DefinitionId;
+            const FString Name=Source.Kind==ELDCombatSourceKind::None?TEXT("未装技能"):LDHUD::DamageSourceName(Content,Source);
             Value+=FString::Printf(TEXT("%s  冷却 %s  劲 %.2f  距离 %dcm\n"),
-                *LDHUD::ContentName(Content,E.DefinitionId.ToString()),*LDDevPanel::CooldownRemaining(E.ReadyAtMs,bClock,NowMs),E.MomentumCostP2/100.,E.RangeCm);
+                *Name,*LDDevPanel::CooldownRemaining(E.ReadyAtMs,bClock,NowMs),E.MomentumCostP2/100.,E.RangeCm);
         }
         Value+=FString::Printf(TEXT("状态 %d 项 · 行动阶段 %u · 和平 %s"),C->Statuses.Num(),uint32(C->ActionPhase),PC&&PC->bDevPeaceful?TEXT("开"):TEXT("关"));
         SetText(CombatDetails,Value);
@@ -898,7 +901,7 @@ void ULDDevTestPanel::RefreshSources()
     {
         const auto* Old=Baseline.Sources.FindByPredicate([&](const FLDDamageLine& B){return B.SameKey(S);});
         const int64 Damage=S.DamageP2-(Old?Old->DamageP2:0);if(Damage<=0){continue;}
-        const FString Name=S.Source.Kind==ELDCombatSourceKind::Basic?TEXT("普通攻击"):LDHUD::ContentName(Catalog,S.Source.DefinitionId.ToString());
+        const FString Name=LDHUD::DamageSourceName(Catalog,S.Source);
         Rows.Emplace(Name,Damage);
     }
     Rows.StableSort([](const auto& A,const auto& B){return A.Value>B.Value;});
