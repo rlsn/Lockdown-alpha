@@ -183,7 +183,7 @@ def effect(value):
         # #198 F workshop terms.
         ("damage_ratio", "MultiplierBp"), ("cooldown_ratio", "SecondaryRatioBp"), ("cost_ratio", "CostRatioBp"),
         ("stun_duration", "SecondaryDurationMs"), ("root_duration", "SecondaryDurationMs"), ("cap_ratio", "MultiplierBp"),
-        ("burn_ratio", "RatioBp"), ("shield_cap", "SecondaryRatioBp"),
+        ("damage_ratio", "RatioBp"), ("shield_cap", "SecondaryRatioBp"),
         # Y09's own skill crit chance.
         ("chance", "RatioBp"),
     ):
@@ -335,13 +335,18 @@ def card_terms(value, result):
         result["ExtraDurationMs"] = scalar(value["slow_duration"])
     elif op == "shield_store":
         result["MultiplierBp"] = scalar(value["cap"])
+        result["SecondaryRatioBp"] = scalar(value["expiry_ratio"])
+        result["MaxHPRatioBp"] = scalar(value["fallback_shield"])
+        result["DurationMs"] = scalar(value["fallback_duration"])
     elif op == "share_yield":
         result["SecondaryRatioBp"] = scalar(value["pulse_ratio"])
     elif op == "blink_back":
         result["DurationMs"] = scalar(value["window"])
     elif op == "demolish":
-        result["MultiplierBp"] = scalar(value["ratio"])
+        result["MultiplierBp"] = 0
         result["RatioBp"] = 0
+    elif op == "contact_trap":
+        result["SecondaryRatioBp"] = scalar(value["damage_ratio"])
     elif op == "escort_bag":
         result["BaseP2"] = scalar(value["hp"])
         result["DistanceCm"] = rational(value["offset"])

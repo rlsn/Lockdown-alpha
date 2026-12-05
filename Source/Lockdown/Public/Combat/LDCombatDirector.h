@@ -129,7 +129,7 @@ struct FLDCombatCastLedger
     FLDCombatBodyRef AttachTo;
     // When the creations were first seen riding it (their public Attached cue); -1 before.
     int64 AttachCuedAtMs=-1;
-    // shield_store: the release's hit payload went into the shield it granted instead of its delivery.
+    // shield_store: a shield branch carries a copy of the release payload until break or expiry.
     bool bStored=false;
 };
 
@@ -160,8 +160,7 @@ struct FLDCombatBranchState
         // Auto-empower: the serial of the empowered release that granted this layer (0 = ordinary); every burst of the
         // layer (its own, S13 A1's, Y06's) is part of that action (rule E1).
         int32 EmpowerSerial=0;
-        // shield_store: the release whose payload this layer holds (StoredP2: the layer's granted amount); it bursts when
-        // the layer breaks or runs out.
+        // shield_store: the release whose payload copy this layer holds (StoredP2: the layer's granted amount).
         TSharedPtr<FLDCombatCastLedger> Stored;
         int64 StoredP2=0;
     };
@@ -730,7 +729,7 @@ struct FLDCombatHit
     // settled by the release's payload at KnockbackPierceBp.
     int32 KnockbackPierce=0;
     int64 KnockbackPierceBp=0;
-    // demolish: bags take DemolishBp of this hit; the release's area ends enemy traps and zones.
+    // demolish: struck bags end immediately; their blast and reached traps use this release's full payload.
     int64 DemolishBp=0;
     // tether: the first body the release strikes is tied to its caster (FLDCombatTether).
     int64 TetherMs=0;
@@ -827,7 +826,7 @@ struct FLDCombatHit
     // The rot this hit applies when it differs from COMBAT.Rot* (S21 A1's cut and duration, N3 B1's longer rot); 0 = approved.
     int64 RotCutBp=0, RotMs=0;
     bool bBurnTick=false;            // a burn tick: no crit, no on-hit, never a Q/W hit for passives
-    bool bDotTick=false;             // a bleed or rot tick: damage over time like a burn tick (OnBurnDealtCards)
+    bool bDotTick=false;             // a bleed or rot tick: damage over time like a burn tick
     int64 AttackSlowBp=0, AttackSlowMs=0;
     // Delivery scaling is separate from the additive damage bonus pool (impact outer ring, for example).
     int64 DeliveryScaleBp=10000;
@@ -963,7 +962,7 @@ struct FLDCombatBag
     // escort_bag: the bag follows FollowCm from its owner, FollowAngleDeg round from straight behind (the second copy's bag
     // 180: in front); it stops flights, not bodies, and leaves without a blast.
     bool bEscort=false;
-    // link_line: a stake stands in place, leaves without a blast and ends every link line of its skill (LinkSegments).
+    // link_line: a stake stands in place and ends every link line of its skill (LinkSegments).
     bool bStake=false;
     // ground_relocate: moved to its owner's dash end once already (never again).
     bool bRelocated=false;
@@ -1656,9 +1655,9 @@ private:
     // A push of a carrier the release left, with the release's push riders (RoutePush leaves the distance to the caller).
     FLDCombatHit RoutePush(const FLDCombatCastLedger* Ledger, const FGuid& EffectId, const FLDCombatBodyRef& Target,
         const FLDCombatBodyRef& From, const FGuid& Credit, const FLDCombatSourceRef& Source, double PushCm, int64 PushMs) const;
-    // shield_store: LayerId (AmountP2) holds Ledger's payload until it breaks or runs out (BurstStoredShield).
+    // shield_store: LayerId (AmountP2) holds a copy of Ledger's payload until break or expiry (BurstStoredShield).
     void StoreInShield(FLDBodyCombatState& Body, const FGuid& LayerId, const TSharedPtr<FLDCombatCastLedger>& Ledger);
-    bool BurstStoredShield(FLDBodyCombatState& Body, const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 StoredP2, int64 AbsorbedBp,
+    bool BurstStoredShield(FLDBodyCombatState& Body, const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 StoredP2, bool bBroken,
         const FLDCombatSourceRef& Exit, FString& Error);
     // creation_burst: a bag or trap carrying Payload ended at Centre.
     bool CreationEnded(const FLDCombatHit& Payload, const FVector& Centre, FString& Error);
@@ -2073,8 +2072,7 @@ private:
     // Issue #292 P5 cards: D04/D09 on a perfect dodge of Body; Y06 on a broken shield of Holder; Y29 a share of the burn damage
     // Source dealt as its shield; Y24's tally of a hit of Source on Target.
     bool OnShieldBrokenCards(FLDBodyCombatState& Holder, int64 NowMs, FString& Error, int32 EmpowerSerial=0);
-    bool OnBurnDealtCards(FLDBodyCombatState& Source, int64 BurnDamageP2, const FLDCombatSourceRef& BurnSource, int64 NowMs,
-        FString& Error);
+    bool OnDamageDealtCards(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 ActualDamageP2, int64 NowMs, FString& Error);
     bool OnTallyHit(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
     // D07: an innate dash ramming Target deals the card's damage and pushes it away.
     bool DashRamHit(FLDBodyCombatState& Body, const FLDCombatDashContact& Dash, const FLDCombatBodyRef& Target, FString& Error);

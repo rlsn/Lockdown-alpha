@@ -144,7 +144,7 @@ bool ALDCombatDirector::GrantYieldShare(const TSharedPtr<FLDCombatCastLedger>& L
     {
         const FGuid LayerId=FGuid::NewGuid();
         if (!GrantShieldTo(*Body,Shield,Ledger.YieldShieldMs,LayerId,Body->Victim.EntityId,NowMs,Error,Ledger.Exit)) { return false; }
-        // shield_store composes after a yield: every yielded layer holds the release's payload.
+        // shield_store composes after a yield: every yielded layer can hold the release's payload copy.
         if (Ledger.Route(ELDDemoEffectOp::ShieldStore)) { StoreInShield(*Body,LayerId,LedgerPtr); }
     }
     if (const int64 Heal=Share(Ledger.YieldHealP2,ShareBp); Heal>0)
@@ -208,18 +208,20 @@ void ALDCombatDirector::StoreInShield(FLDBodyCombatState& Body, const FGuid& Lay
     Row.Stored=Ledger;
     Row.StoredP2=Layer->AmountP2;
     Row.Exit=Ledger->Exit;
+    Ledger->bStored=true;
 }
 
 bool ALDCombatDirector::BurstStoredShield(FLDBodyCombatState& Body, const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 StoredP2,
-    int64 AbsorbedBp, const FLDCombatSourceRef& Exit, FString& Error)
+    bool bBroken, const FLDCombatSourceRef& Exit, FString& Error)
 {
     using namespace LDCombatRouteDetail;
     const FLDDemoEffectDefinition* Store=Ledger ? Ledger->Route(ELDDemoEffectOp::ShieldStore) : nullptr;
     const ALDCharacter* Actor=ActorOf(Body);
     if (!Store || !Actor || Body.bPendingDeath) { return true; }
-    // The stored share grows with what the shield absorbed, up to the card's cap.
+    // A broken shield releases the larger share; an expired shield releases the smaller one.
     const int64 Cap=Store->MultiplierBp>0 ? Store->MultiplierBp : MAX_int64;
-    const int64 ScaleBp=FMath::Min<int64>(Store->RatioBp+FMath::Clamp<int64>(AbsorbedBp,0,10000),Cap);
+    const int64 ShareBp=bBroken ? Store->RatioBp : Store->SecondaryRatioBp;
+    const int64 ScaleBp=FMath::Min<int64>(ShareBp,Cap);
     const FVector Foot=FootOf(*Actor);
     TArray<FLDCombatBodyRef> Around;
     if (!CollectAreaTargets(Foot,Cm(Store->RadiusCm),&Body,Body.Victim.EntityId,Around,Error)) { return false; }
@@ -286,57 +288,47 @@ void ALDCombatDirector::WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Targe
     using namespace LDCombatRouteDetail;
     const FLDDemoEffectDefinition* Tab=Hit.CastLedger ? Hit.CastLedger->Route(ELDDemoEffectOp::Tab) : nullptr;
     if (!Tab) { return; }
-    // The release's first hit on each body goes on its tab whole, damage included, and the tab's share on top of it (paid
-    // later, paid with interest); the hit itself deals nothing now.
+    // The release lands normally. Its first hit on each body also records only its damage for the later settlement.
     const bool bRecorded=Hit.CastLedger->TakeDerived(uint16(ELDDemoEffectOp::Tab),Target.Victim.EntityId);
     if (bRecorded)
     {
         FLDCombatHit Withheld=Hit;
         Withheld.bDerived=true;
-        Withheld.PackageScaleBp=FMath::Min<int64>(Share(Hit.PackageScaleBp,10000+Tab->RatioBp),100000);
+        Withheld.PackageScaleBp=Share(Hit.PackageScaleBp,Tab->RatioBp);
         Withheld.TetherMs=0;
         Withheld.bTallyDouble=false;
         Withheld.bKnockbackFromAnchor=false;
+        Withheld.SlowBp=0;
+        Withheld.SlowDurationMs=0;
+        Withheld.StunDurationMs=0;
+        Withheld.RootDurationMs=0;
+        Withheld.SilenceDurationMs=0;
+        Withheld.DisarmDurationMs=0;
+        Withheld.AttackSlowBp=0;
+        Withheld.AttackSlowMs=0;
+        Withheld.KnockbackCm=0;
+        Withheld.KnockbackMs=0;
+        Withheld.KnockbackSlideCm=0;
+        Withheld.BurnStacks=0;
+        Withheld.BreachStacks=0;
+        Withheld.NativeElements=0;
+        Withheld.CardElements.Reset();
+        Withheld.CardBurnStacks=0;
+        Withheld.BleedTicks=0;
+        Withheld.BleedBaseP2=0;
+        Withheld.BleedADRatioBp=0;
+        Withheld.ImpactMagicP2=0;
         Target.Tabs.RemoveAll([NowMs](const FLDBodyCombatState::FTab& Row) { return Row.UntilMs<=NowMs; });
         Target.Tabs.Add({MakeShared<const FLDCombatHit>(MoveTemp(Withheld)),Hit.SourceEntity,NowMs+Tab->DurationMs});
         ++Target.StateRevision;
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TAB t=%lld src=%s victim=%s until=%lld"),NowMs,*LDLog::Id(Hit.SourceEntity),
             *LDLog::Id(Target.Victim.EntityId),NowMs+Tab->DurationMs);
-        Hit.BaseP2=0;
-        Hit.ADRatioBp=0;
-        Hit.APRatioBp=0;
-        Hit.MaxHPRatioBp=0;
-        Hit.TargetMaxHPRatioBp=0;
-        Hit.TargetHPRatioBp=0;
-        Hit.ImpactMagicP2=0;
     }
-    // The release's other hits on the body deal only their damage (its controls and effects are already on the tab).
-    Hit.SlowBp=0;
-    Hit.SlowDurationMs=0;
-    Hit.StunDurationMs=0;
-    Hit.RootDurationMs=0;
-    Hit.SilenceDurationMs=0;
-    Hit.DisarmDurationMs=0;
-    Hit.AttackSlowBp=0;
-    Hit.AttackSlowMs=0;
-    Hit.KnockbackCm=0;
-    Hit.KnockbackMs=0;
-    Hit.KnockbackSlideCm=0;
-    Hit.BurnStacks=0;
-    Hit.BreachStacks=0;
-    Hit.NativeElements=0;
-    Hit.CardElements.Reset();
-    Hit.CardBurnStacks=0;
-    Hit.BleedTicks=0;
-    Hit.BleedBaseP2=0;
-    Hit.BleedADRatioBp=0;
-    Hit.TetherMs=0;
 }
 
 void ALDCombatDirector::SettleTabs(const FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs)
 {
     if (Target.Tabs.IsEmpty()) { return; }
-    Target.Tabs.RemoveAll([NowMs](const FLDBodyCombatState::FTab& Row) { return Row.UntilMs<=NowMs; });
     if (Hit.HitClass!=ELDCombatHitClass::BasicPrimary || Hit.bRider || Hit.bReflect || Hit.bDerived) { return; }
     for (int32 Index=Target.Tabs.Num()-1; Index>=0; --Index)
     {
@@ -362,7 +354,8 @@ bool ALDCombatDirector::OnRouteHit(const FLDCombatHit& Hit, FLDBodyCombatState& 
     {
         Ledger.AttachTo={Target.Victim,Target.Identity};
     }
-    // share_yield: each body's first hit pays the share (at most Count bodies); a periodic hit after it pays the pulse share.
+    // share_yield: its full baseline is granted at release; each later body pays the configured share, and periodic hits
+    // pay their capped pulse share.
     if (const FLDDemoEffectDefinition* Shared=Ledger.Route(ELDDemoEffectOp::ShareYield))
     {
         // Only a counted body (at most Count) shares; a body past the count never registers, so its pulses pay nothing.
@@ -371,13 +364,17 @@ bool ALDCombatDirector::OnRouteHit(const FLDCombatHit& Hit, FLDBodyCombatState& 
         {
             if (Ledger.YieldHits<FMath::Max(Shared->Count,1) && Ledger.TakeDerived(uint16(ELDDemoEffectOp::ShareYield),Struck))
             {
-                ++Ledger.YieldHits;
+                const int32 HitIndex=Ledger.YieldHits++;
                 // A zone pulse that finds a body first pays only the pulse share, within the pulse cap.
                 int64 Bp=Shared->RatioBp;
                 if (Hit.bPeriodic)
                 {
                     Bp=FMath::Max<int64>(0,FMath::Min(Shared->SecondaryRatioBp,FLDCombatCastLedger::YieldPulseCapBp-Ledger.YieldPulseBp));
                     Ledger.YieldPulseBp+=Bp;
+                }
+                else if (HitIndex==0)
+                {
+                    Bp=0;
                 }
                 if (Bp>0 && !GrantYieldShare(Hit.CastLedger,Bp,NowMs,Error)) { return false; }
             }
@@ -395,6 +392,26 @@ bool ALDCombatDirector::OnRouteHit(const FLDCombatHit& Hit, FLDBodyCombatState& 
 bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
 {
     using namespace LDCombatRouteDetail;
+    for (auto& Pair : Bodies)
+    {
+        FLDBodyCombatState& Target=Pair.Value;
+        bool bChanged=false;
+        for (int32 Index=Target.Tabs.Num()-1; Index>=0; --Index)
+        {
+            const FLDBodyCombatState::FTab& Tab=Target.Tabs[Index];
+            if (Tab.UntilMs>NowMs) { continue; }
+            if (Tab.Withheld)
+            {
+                FLDCombatHit Settle=*Tab.Withheld;
+                Settle.HitId=FGuid::NewGuid();
+                Settle.Target={Target.Victim,Target.Identity};
+                PendingHits.Add(MoveTemp(Settle));
+            }
+            Target.Tabs.RemoveAt(Index);
+            bChanged=true;
+        }
+        if (bChanged) { ++Target.StateRevision; }
+    }
     // Slingshot: a pulled body is flung on along the release's press aim (its caster's facing when it carried none).
     for (int32 Index=Flings.Num()-1; Index>=0; --Index)
     {
@@ -446,32 +463,55 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
 
 void ALDCombatDirector::LinkSegments(TArray<FLDCombatLinkSegment>& Out) const
 {
-    // Each live stake links to every other live creation of its owner (bags, armed traps, other stakes); the line settles the
-    // stake's release.
+    // Each live stake links to every other live creation of its owner; a lone stake links back to its owner.
     Out.Reset();
-    struct FEnd { uint64 Serial=0; FVector At=FVector::ZeroVector; FGuid Owner; };
+    struct FEnd { uint64 Serial=0; FGuid Id; FVector At=FVector::ZeroVector; FGuid Owner; bool bStake=false; };
+    const auto SerialId=[](uint64 Serial){return FGuid(uint32(Serial),uint32(Serial>>32),0,0);};
     TArray<FEnd> Ends;
     for (const FLDCombatBag& Bag : Bags)
     {
-        if (!Bag.bEscort && Bag.HpP2>0) { Ends.Add({Bag.CreatedSerial,Bag.CentreCm,Bag.Payload.SourceEntity}); }
+        if (!Bag.bEscort && Bag.HpP2>0)
+        { Ends.Add({Bag.CreatedSerial,SerialId(Bag.CreatedSerial),Bag.CentreCm,Bag.Payload.SourceEntity,Bag.bStake}); }
     }
     for (const FLDCombatGroundEffect& Ground : GroundEffects)
     {
-        if (Ground.bTrap && !Ground.bTriggered) { Ends.Add({Ground.CreatedSerial,Ground.CentreCm,Ground.Payload.SourceEntity}); }
+        if (!Ground.bTriggered)
+        { Ends.Add({Ground.CreatedSerial,SerialId(Ground.CreatedSerial),Ground.CentreCm,Ground.Payload.SourceEntity,false}); }
+    }
+    for (const FLDCombatZone& Zone : Zones)
+    {
+        Ends.Add({Zone.CreatedSerial,Zone.EffectId,Zone.CentreCm,Zone.SourceEntity,false});
+    }
+    for (const FLDCombatTape& Tape : Tapes)
+    {
+        Ends.Add({0,Tape.EffectId,(Tape.A+Tape.B)*.5,Tape.SourceEntity,false});
     }
     for (const FLDCombatBag& Stake : Bags)
     {
         if (!Stake.bStake || Stake.HpP2<=0 || !Stake.Payload.CastLedger || !Stake.Payload.CastLedger->Route(ELDDemoEffectOp::LinkLine)) { continue; }
+        const FGuid StakeId=SerialId(Stake.CreatedSerial);
+        bool bHasOther=false;
         for (const FEnd& End : Ends)
         {
-            if (End.Owner!=Stake.Payload.SourceEntity || End.Serial==Stake.CreatedSerial || FVector::Dist2D(Stake.CentreCm,End.At)<1.) { continue; }
+            if (End.Owner!=Stake.Payload.SourceEntity || End.Id==StakeId) { continue; }
+            if (FVector::Dist2D(Stake.CentreCm,End.At)<1.) { continue; }
+            bHasOther=true;
             // Two stakes link once (the newer one draws the line).
-            if (End.Serial>Stake.CreatedSerial && Bags.ContainsByPredicate([&End](const FLDCombatBag& Other)
+            if (End.bStake && End.Serial>Stake.CreatedSerial && Bags.ContainsByPredicate([&End](const FLDCombatBag& Other)
                 { return Other.CreatedSerial==End.Serial && Other.bStake && Other.Payload.CastLedger
                     && Other.Payload.CastLedger->Route(ELDDemoEffectOp::LinkLine); })) { continue; }
-            // The two ends' area serials are unique for the match, so the pair keeps one identity while both stand.
-            const FGuid Pair(uint32(Stake.CreatedSerial),uint32(Stake.CreatedSerial>>32),uint32(End.Serial),uint32(End.Serial>>32));
+            const FGuid Pair=FGuid::Combine(StakeId,End.Id);
             Out.Add({FGuid::Combine(End.Owner,Pair),Stake.CentreCm,End.At,Stake.Payload.CastLedger,Stake.Payload.SourceBody});
+        }
+        if (!bHasOther)
+        {
+            ALDCharacter* OwnerActor=nullptr;
+            if (FindBody(Stake.Payload.SourceBody,&OwnerActor) && OwnerActor)
+            {
+                const FGuid Pair=FGuid::Combine(StakeId,Stake.Payload.SourceEntity);
+                Out.Add({FGuid::Combine(Stake.Payload.SourceEntity,Pair),Stake.CentreCm,FootOf(*OwnerActor),
+                    Stake.Payload.CastLedger,Stake.Payload.SourceBody});
+            }
         }
     }
 }

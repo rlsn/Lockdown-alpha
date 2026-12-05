@@ -81,7 +81,7 @@ REQUIRED_FIELDS = {"install": ("card", "target"), "uninstall": ("card",), "alloc
 # Spec §5: these never open on the field.
 REST_ONLY = ("respec",)
 # Build steps a living field body may not take (the server's FieldBuild refusal).
-FIELD_CLOSED = ("install", "uninstall", "deliver")
+FIELD_CLOSED = ("deliver",)
 # Decisions a plan may name that the current runtime does not carry out as planned, with the reason; the plan is refused
 # as UnsupportedDecision. Build steps by their step name.
 UNPLANNABLE = {
@@ -452,7 +452,7 @@ def _build_needs(role, steps, caps, supply_xp, level_cards, keep_unspent=False):
             problem("a rest-window command (spec §5); duel_site has no rest window after the opening one")
             continue
         if kind in FIELD_CLOSED and at == "field":
-            problem("cards and deliveries change only in a rest (FieldBuild); duel_site's only rest is the opening one")
+            problem("deliveries change only in a rest (FieldBuild); duel_site's only rest is the opening one")
             continue
         if kind == "install":
             if installed.get(card, 0) >= received.get(card, 0):

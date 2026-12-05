@@ -3,6 +3,7 @@
 #include "Character/LDCharacter.h"
 #include "Combat/LDCombatDirector.h"
 #include "Framework/LDGameMode.h"
+#include "Framework/LDGameState.h"
 #include "World/LDCampDirector.h"
 #include "World/LDCampMember.h"
 #include "World/LDSpawnPlacement.h"
@@ -351,7 +352,9 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
     auto* Mode = World->SpawnActor<ALDGameMode>();
     auto* Driver = World->SpawnActor<ALDCombatDirector>();
     auto* Camps = World->SpawnActor<ALDCampDirector>();
-    if (!Mode || !Driver || !Camps) { AddError(TEXT("Body-admission fixture actors did not spawn.")); return false; }
+    auto* Public = World->SpawnActor<ALDGameState>();
+    if (!Mode || !Driver || !Camps || !Public) { AddError(TEXT("Body-admission fixture actors did not spawn.")); return false; }
+    Mode->GameState = Public;
     auto* Authority = FindFProperty<FObjectPropertyBase>(UWorld::StaticClass(), TEXT("AuthorityGameMode"));
     if (!TestNotNull(TEXT("Engine authority binding"), Authority)) { return false; }
     UObject* PreviousMode = Authority->GetObjectPropertyValue_InContainer(World);
@@ -363,6 +366,7 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
         Authority->SetObjectPropertyValue_InContainer(World, PreviousMode);
         Camps->Destroy();
         Driver->Destroy();
+        Public->Destroy();
         Mode->Destroy();
     };
     Mode->MatchContext = {1, FGuid::NewGuid()};
@@ -429,5 +433,66 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
     Mode->Lives.Remove(Ref.Victim.EntityId);
     Passed &= TestFalse(TEXT("A world-owner body without core registration is rejected"),
         Camps->ReadBody(Site.Surface, Ref, Read, Error));
+    Camps->Boss.Phase = ELDBossPhase::Down;
+    Camps->Bodies.Remove(Ref.Victim.EntityId);
+    Driver->Bodies.Remove(Body);
+    Body->Destroy();
+    // Editor worlds omit movement initialization normally performed when actors enter a game world.
+    const FDelegateHandle MovementInit = World->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateLambda([](AActor* Actor)
+    {
+        if (auto* Member = Cast<ALDCampMemberCharacter>(Actor))
+        { Member->GetCharacterMovement()->SetUpdatedComponent(Member->GetCapsuleComponent()); }
+    }));
+    ON_SCOPE_EXIT { World->RemoveOnActorSpawnedHandler(MovementInit); };
+    Mode->bDemoWorld = Mode->bEntryAccepted = Mode->bAuthorityInitialized = true;
+    Mode->MatchPhase = ELDMatchPhase::Rest;
+    Mode->DemoContent = Camps->Content;
+    Mode->AuthorityOriginWorldSeconds = World->GetTimeSeconds() - 1.;
+    Mode->LastWorldClockSample = World->GetTimeSeconds();
+    if (!TestTrue(TEXT("A real rest authority step begins"),
+        Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, 1000) == ELDCommitReject::None)) { return false; }
+    const bool RestReset = Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [](const auto&) { return true; }, Error)
+        && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Actions, [](const auto&) { return true; }, Error)
+        && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::RespawnsAndWorld, [&](const FLDGameplayWritePermit& Permit)
+        {
+            if (!Camps->FreezeForRest(true, Permit, Error)) { return false; }
+            TArray<FLDCombatBodyRef> OldLives;
+            for (int32 Camp = 0; Camp < FMath::Min(2, Camps->State.NumCamps()); ++Camp)
+            {
+                TArray<FLDCombatBodyRef> Retired;
+                for (const FLDCampMemberState& Member : Camps->State.FindCamp(Camp)->Members)
+                {
+                    if (Member.bAlive && (Camp == 0 || Retired.IsEmpty())) { Retired.Add(Member.Body); }
+                }
+                for (const FLDCombatBodyRef& Dead : Retired)
+                {
+                    OldLives.Add(Dead);
+                    if (!Mode->RetireCampBody(Dead, Permit, Error)) { return false; }
+                    if (ALDCampMemberCharacter* Actor = Camps->Bodies.FindRef(Dead.Victim.EntityId).Get()) { Actor->Destroy(); }
+                    Camps->Bodies.Remove(Dead.Victim.EntityId);
+                    Camps->State.RecordDeath({Mode->MatchContext.LedgerMatch, Dead.Victim}, 1000, Error);
+                }
+            }
+            if (!Camps->FreezeForRest(true, Permit, Error)) { return false; }
+            Passed &= TestFalse(TEXT("The fixture cleared camp members before the rest reset"), OldLives.IsEmpty());
+            for (int32 Camp = 0; Camp < Camps->State.NumCamps(); ++Camp)
+            {
+                Passed &= TestFalse(TEXT("A legal camp finishes its training respawn"), Camps->State.FindCamp(Camp)->bRespawnPending);
+                for (const FLDCampMemberState& Member : Camps->State.FindCamp(Camp)->Members)
+                {
+                    if (!Member.bAlive) { continue; }
+                    ALDCampMemberCharacter* Actor = Camps->Bodies.FindRef(Member.EntityId).Get();
+                    const FLDBodyCombatState* CombatState = Actor ? Driver->Bodies.Find(Actor) : nullptr;
+                    Passed &= TestTrue(TEXT("Respawned camps are full-health, active training bodies"),
+                        CombatState && CombatState->Resources.HpP2 == CombatState->Resources.MaxHpP2
+                        && !CombatState->bSuspended && CombatState->IsolationGroup == ALDGameMode::RestIsolationGroup());
+                }
+            }
+            for (const FLDCombatBodyRef& Old : OldLives)
+            { Passed &= TestNull(TEXT("The replaced life is no longer authoritative"), Camps->State.FindLiving(Old)); }
+            return true;
+        }, Error)
+        && Mode->FinishAuthorityStep(*Driver, Error);
+    Passed &= TestTrue(TEXT("Cleared and partly cleared camps respawn through the real rest path: ") + Error, RestReset);
     return Passed;
 }

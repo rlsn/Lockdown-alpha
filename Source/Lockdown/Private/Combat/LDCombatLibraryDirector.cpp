@@ -968,9 +968,9 @@ void ALDCombatDirector::DemolishInCircle(const FVector& Centre, double RadiusCm,
 {
     // Nothing leaves GroundEffects: the reverse traversal's unvisited prefix stays aligned.
     (void)InOutUnvisitedGroundCount;
-    // Every creation it reaches goes off at once, whoever made it (never one of this same release): a bag or wall and an armed
-    // trap blow with their own owner's payload (a trap without waiting for its fuse); another owner's zone, which has no blast,
-    // ends. A wall's blast reaches from its whole line (HalfLine).
+    // Every creation it reaches goes off at once, whoever made it (never one of this same release): bags, walls and traps use
+    // this release's payload; a trap bypasses its fuse. Another owner's zone, which has no blast, ends. A wall's blast reaches
+    // from its whole line (HalfLine).
     const auto Reached=[&](const FGuid& MadeIn) { return Payload.EffectId.IsValid() && MadeIn!=Payload.EffectId; };
     const auto Gap=[&](const FVector& At) { return FVector::Dist2D(NearestOnLine(Centre,HalfLine,At),At); };
     const FVector Half(HalfLine.X,HalfLine.Y,0.), Flat(Centre.X,Centre.Y,0.);
@@ -986,6 +986,7 @@ void ALDCombatDirector::DemolishInCircle(const FVector& Centre, double RadiusCm,
             FMath::SegmentDistToSegmentSafe(Flat-Half,Flat+Half,Mid-Body,Mid+Body,From,Near);
         }
         if (FVector::Dist2D(Near,From)>RadiusCm+Bag.BodyRadiusCm) { continue; }
+        Bag.Payload=Payload;
         Bag.HpP2=0;
         ++Bagged;
     }
@@ -993,6 +994,7 @@ void ALDCombatDirector::DemolishInCircle(const FVector& Centre, double RadiusCm,
     {
         if (!Ground.bTrap || !Reached(Ground.Payload.EffectId) || (Ground.bTriggered && Ground.ReadyAtMs<=NowMs)
             || Gap(Ground.CentreCm)>RadiusCm+Ground.InnerRadiusCm) { continue; }
+        Ground.Payload=Payload;
         Ground.bTriggered=true;
         Ground.ReadyAtMs=NowMs;
         ++Traps;

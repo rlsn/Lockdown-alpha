@@ -71,7 +71,10 @@ bool ULDChoicesPanel::CardOfferCommand(ELDBuildCommandKind Kind,const FGuid& Off
     const FLDCardOfferView* Shown=Usable()?OfferOf(Offer):nullptr;
     if(!Shown||Shown->Options.IsEmpty()){return false;}
     if(PendingRequest){Tell(TEXT("上一个请求仍在处理中。"));return false;}
-    if(!Gate.bCanCardOffer){Tell(TEXT("没有提交：")+Gate.CardOfferBlocked);return false;}
+    LDProgression::FBuildContext Context;
+    Context.Stage=LatestStage;Context.LifePhase=Latest.LifePhase;
+    const ELDGrowthReason Reason=LDProgression::CommandGate(Kind,Context);
+    if(Reason!=ELDGrowthReason::None){Tell(TEXT("没有提交：")+LDHUD::BuildBlockedText(Reason));return false;}
     Out=FLDBuildCommand();
     Out.Kind=Kind;Out.OfferId=Shown->OfferId;Out.OfferRevision=Shown->OfferRevision;
     return true;

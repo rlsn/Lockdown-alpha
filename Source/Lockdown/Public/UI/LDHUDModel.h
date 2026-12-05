@@ -79,6 +79,8 @@ namespace LDHUD
         int64 ADP2=0;
         int64 APP2=0;
         int64 MaxHPP2=0;
+        int64 AttackSpeedP2=0;
+        TOptional<int64> CurrentShieldP2;
         // Max HP above the character's own base and level growth: what damage coefficients read.
         int64 BonusMaxHPP2=0;
         int64 ResistP2=0;
@@ -655,7 +657,7 @@ namespace LDHUD
     LOCKDOWN_API FString MilestoneRule(const FLDDemoContentParameters& Parameters,ELDMilestoneStat Stat,int32 Tier);
     // The in-match menu's rule reference (APP_SPEC §7): one page per tab, each a few short lines; reactions and milestone
     // tiers read the content and terms, never a written number. OpenOn picks the tab of the current phase.
-    enum class ERulesTab : uint8 { Flow, Build, Reactions, Stats, Final, Count };
+    enum class ERulesTab : uint8 { Flow, Build, Elements, Reactions, Stats, Final, Count };
     LOCKDOWN_API FString RulesTabName(ERulesTab Tab);
     LOCKDOWN_API ERulesTab RulesTabFor(ELDMatchPhase Phase,bool bFinal);
     LOCKDOWN_API TArray<FString> RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* Content);

@@ -75,6 +75,7 @@ struct FLDBuildPrimitivesAccess
     static bool TryBlinkBack(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
         int64 NowMs, bool& bBlinked, FString& Error) { return Driver.TryBlinkBack(Body, Actor, Source, NowMs, bBlinked, Error); }
     static bool AdvanceBranches(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceBranches(NowMs, Error); }
+    static bool AdvanceRoutes(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceRoutes(NowMs, Error); }
     static auto& MonsterStrikes(ALDCombatDirector& Driver){return Driver.MonsterStrikes;}
     static bool MonsterRelease(ALDCombatDirector& D,ALDCharacter& A,FLDBodyCombatState& B,const FLDCombatAction& Action,ELDCombatReject& Reject,FString& Error)
     {return D.ReleaseMonsterSkill(A,B,Action,Reject,Error);}
@@ -297,8 +298,6 @@ struct FLDBuildPrimitivesAccess
         const FVector& UnitFoot, const FVector& Foot, int64 NowMs, FString& Error)
     { return Driver.DeliverReleasePayload(Actor, Body, Terms, Action, Template, Unit, UnitFoot, Foot, {}, NowMs, Error); }
     static bool ApplyPendingHits(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.ApplyPendingHits(NowMs, Error); }
-    static bool BurnDealt(ALDCombatDirector& Driver, FLDBodyCombatState& Source, int64 BurnP2, int64 NowMs, FString& Error)
-    { return Driver.OnBurnDealtCards(Source, BurnP2, FLDCombatSourceRef(), NowMs, Error); }
     static bool AdvanceMechanics(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceMechanics(NowMs, Error); }
     static bool MakeEmpower(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FLDDemoEffectDefinition& Effect, int64 NowMs, FLDCombatEmpower& Out, FString& Error)
@@ -1858,6 +1857,102 @@ FLDCombatAction BasicAt(const FLDCombatBodyRef& Target, uint64 Token)
 }
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDamageShieldConversionTest, "Lockdown.Rules.Combat.Cards.DamageShield",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDamageShieldConversionTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Holder = F.AddBody();
+    if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_burn_guard"), ELDCardTargetKind::Skill, FName(TEXT("craft_q_ground"))}}))
+    { return false; }
+    FString Error;
+    F.Now(1000);
+    const auto ResetShield = [&]()
+    { auto& Source = F.Body(Holder); Source.Shield.Reset(); Source.ShieldLayers.Reset(); Source.Resources.ShieldP2 = 0; };
+    const auto Hit = [&](const FLDCombatBodyRef& Target, int64 Amount)
+    {
+        FLDCombatHit Out = FFixture::Hit(Holder, Target, Amount);
+        Out.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+        Out.bDirectAbilityDamage = true;
+        return Out;
+    };
+    const FLDCombatBodyRef Target = F.AddBody();
+    FLDCombatHit Direct = Hit(Target, 10000);
+    if (!TestTrue(TEXT("The actual direct hit commits: ") + Error, F.Apply(Direct, Error))) { return false; }
+    TestEqual(TEXT("Direct damage is not consumed by conversion"), F.Body(Target).Resources.HpP2, int64(90000));
+    TestEqual(TEXT("The hit grants its damage share once"), F.Body(Holder).Resources.ShieldP2, int64(12000));
+    Direct.HitId = FGuid::NewGuid();
+    TestTrue(TEXT("Another distinct direct hit commits"), F.Apply(Direct, Error));
+    TestEqual(TEXT("Repeated hits respect the live shield cap"), F.Body(Holder).Resources.ShieldP2, int64(20000));
+    ResetShield();
+    const FLDCombatBodyRef Guarded = F.AddBody();
+    auto& Victim = F.Body(Guarded);
+    const FGuid Layer = FGuid::NewGuid();
+    Victim.Shield = FLDCombatShield{Layer, FGuid::NewGuid(), 10000};
+    Victim.ShieldLayers.Add({Layer, 10000, 10000});
+    Victim.Resources.ShieldP2 = 10000;
+    TestTrue(TEXT("A fully absorbed hit commits"), F.Apply(Hit(Guarded, 10000), Error));
+    TestEqual(TEXT("Absorbed damage also converts"), F.Body(Holder).Resources.ShieldP2, int64(12000));
+    TestEqual(TEXT("A fully absorbed hit leaves HP intact"), Victim.Resources.HpP2, int64(100000));
+    ResetShield();
+    const FLDCombatBodyRef Fragile = F.AddBody(ELDVictimKind::Contender, 500);
+    TestTrue(TEXT("The overkill hit commits"), F.Apply(Hit(Fragile, 10000), Error));
+    TestEqual(TEXT("Only actual HP loss converts, not overkill"), F.Body(Holder).Resources.ShieldP2, int64(600));
+    for (int32 Kind = 0; Kind < 4; ++Kind)
+    {
+        ResetShield();
+        FLDCombatHit Other = Hit(F.AddBody(), 1000);
+        Other.bDotTick = Kind == 0;
+        Other.bRider = Kind == 1;
+        Other.bPeriodic = Kind == 3;
+        if (Kind == 2) { Other.Source.DefinitionId = TEXT("craft_w_self"); }
+        TestTrue(TEXT("An unrelated or derived hit still commits"), F.Apply(Other, Error));
+        TestEqual(TEXT("DOT, periodic damage, added damage and other hosts never convert"), F.Body(Holder).Resources.ShieldP2, int64(0));
+    }
+    return true;
+}
+
+namespace LDBuildPrimitivesTests
+{
+bool ActiveTerms(FAutomationTestBase& Test, FFixture& F, const TCHAR* Active, FLDCombatActiveTerms& Out);
+const FLDDemoEffectDefinition* FindEffect(const FLDDemoAbilityValues& Values, ELDDemoEffectOp Op);
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDShieldFlowCardsTest, "Lockdown.Rules.Combat.Cards.ShieldFlow",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDShieldFlowCardsTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    for (bool bSpend : {false, true})
+    {
+        FFixture F;
+        if (!F.Init(*this)) { return false; }
+        const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody();
+        const TCHAR* Card = bSpend ? TEXT("build_shield_reserve") : TEXT("build_shield_strike");
+        if (!InstallCards(*this, F, Holder, 6, {{Card, ELDCardTargetKind::Skill, FName(TEXT("craft_q_ground"))}})) { return false; }
+        FLDCombatActiveTerms Terms;
+        FString Error;
+        if (!ActiveTerms(*this, F, TEXT("craft_q_ground"), Terms)
+            || !TestTrue(TEXT("The installed shield card compiles on its actual host: ") + Error,
+                FAccess::Compile(*F.Driver, F.Body(Holder).AttributeProjection,
+                    SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground")), Terms, Error))) { return false; }
+        TestNotNull(TEXT("Each shield card independently supplies a release shield"), FindEffect(Terms.Values, ELDDemoEffectOp::Shield));
+        auto& Body = F.Body(Holder);
+        const FGuid Layer = FGuid::NewGuid();
+        Body.Shield = FLDCombatShield{Layer, FGuid::NewGuid(), 10000};
+        Body.ShieldLayers.Add({Layer, 10000, 10000});
+        Body.Resources.ShieldP2 = 10000;
+        F.Now(1000);
+        FLDCombatHit Hit = FFixture::Hit(Holder, Target, 10000);
+        Hit.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_ground"));
+        Hit.bDirectAbilityDamage = true;
+        if (!TestTrue(TEXT("The hosted hit and its queued damage commit: ") + Error, F.Apply(Hit, Error) && F.Flush(Error))) { return false; }
+        TestEqual(TEXT("The shield contributes exactly one 25% rider"), F.Body(Target).Resources.HpP2, int64(87500));
+        TestEqual(TEXT("Only explicit conversion consumes shield"), Body.Resources.ShieldP2, int64(bSpend ? 7500 : 10000));
+    }
+    return true;
+}
 #endif
 namespace LDBuildPrimitivesTests
 {
@@ -3162,17 +3257,19 @@ bool FLDCardRuleD10Test::RunTest(const FString& Parameters)
     return RunCardRule(*this, {TEXT("card_ice_trail"), ELDDemoEffectOp::DashIce, ELDCardTargetKind::Body},
         [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
         {
-            // No skill element yet: no band.
+            // Before the first skill element, the trail defaults to ice.
             F.Body(Holder).TrailElement = ELDCombatElement::None;
             if (!CompleteDash(*this, F, Holder)) { return false; }
             const TArray<FLDGroundState>& Live = FAccess::GroundStates(*F.Driver);
-            if (!TestEqual(TEXT("A dash before any skill element leaves no band"), Live.Num(), 0)) { return false; }
+            if (!TestTrue(TEXT("A dash before any skill element leaves an ice band"), Live.Num() == Copies
+                && Algo::AllOf(Live, [](const FLDGroundState& Row) { return Row.Kind == ELDGroundStateKind::Ice; }))) { return false; }
             F.Body(Holder).TrailElement = ELDCombatElement::Fire;
             if (!CompleteDash(*this, F, Holder)) { return false; }
-            return TestTrue(TEXT("Each copy leaves a 160 cm wide, 5 s band of the latest element's ground along the path"), Live.Num() == Copies
+            return TestTrue(TEXT("Each copy leaves a 160 cm wide, 5 s band of the latest element's ground along the path"), Live.Num() == Copies*2
                 && Algo::AllOf(Live, [&](const FLDGroundState& Row)
                 {
-                    return Row.Kind == ELDGroundStateKind::Fire && FMath::IsNearlyEqual(Row.RadiusCm, 80.) && FMath::IsNearlyEqual(Row.HalfLengthCm, 200.)
+                    return (Row.Kind == ELDGroundStateKind::Fire || Row.Kind == ELDGroundStateKind::Ice)
+                        && FMath::IsNearlyEqual(Row.RadiusCm, 80.) && FMath::IsNearlyEqual(Row.HalfLengthCm, 200.)
                         && Row.ExpiresAtMs - Row.StartMs == 5000 && Row.Owner.SourceEntity == Holder.Victim.EntityId;
                 }));
         });
@@ -6372,13 +6469,14 @@ bool FLDCombatLibraryCommonSenseBuildsTest::RunTest(const FString& Parameters)
     {
         FBuild B;
         bool bHandled = false;
-        if (!Setup(B, TEXT("craft_q_targeted"), {TEXT("build_wall")}, 400) || !TestTrue(TEXT("A locked wall is raised: ") + B.Error,
-            Raise(B, B.F.Foot(B.Enemy), bHandled)))
+        if (!Setup(B, TEXT("craft_q_targeted"), {TEXT("build_wall")}, 400)
+            || !TestTrue(TEXT("A locked wall is raised: ") + B.Error, Raise(B, B.F.Foot(B.Enemy), bHandled)))
         { return false; }
         const TArray<FLDCombatBag>& Bags = FAccess::Bags(*B.F.Driver);
         bGood &= TestTrue(TEXT("The locked wall stands at its target's feet, square to the lock"), Bags.Num() == 1
             && FVector::Dist2D(Bags[0].CentreCm, B.F.Foot(B.Enemy)) < 1. && FMath::Abs(Bags[0].Along.X) < 1e-3);
-        bGood &= TestTrue(TEXT("and carries the locked hit"), bHandled);
+        bGood &= TestTrue(TEXT("and carries the locked hit"), Bags.Num() == 1
+            && Bags[0].Payload.EffectId == B.Payload.EffectId && Bags[0].Payload.BaseP2 == B.Payload.BaseP2);
         bGood &= TestTrue(TEXT("and walks out of the wall raised on it"), Bags.Num() == 1
             && Bags[0].Ghosts.Contains(TWeakObjectPtr<ALDCharacter>(&B.F.Actor(B.Enemy))));
     }
@@ -6419,7 +6517,7 @@ bool FLDCombatLibraryCommonSenseBuildsTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("The owner's other hit leaves its wall standing"), Bags.Num() == 1 && Bags[0].HpP2 > 0);
         FLDCombatHit Wreck = FFixture::Hit(B.Enemy, B.Owner, 100);
         Wreck.EffectId = FGuid::NewGuid();
-        Wreck.DemolishBp = 40000;
+        Wreck.DemolishBp = 10000;
         FAccess::HitBags(*B.F.Driver, Bags[0].CentreCm, 100, Wreck, 1200);
         bGood &= TestTrue(TEXT("拆迁队 sets off an enemy's wall at once, whatever its life"), Bags.Num() == 1 && Bags[0].HpP2 <= 0);
         Bags[0].HpP2 = 10000;
@@ -7318,9 +7416,10 @@ bool FLDCombatLibraryCreationTargetsTest::RunTest(const FString& Parameters)
         && FMath::IsNearlyEqual(FVector::Dist2D(Ground[0].CentreCm, Start), 120., 1.));
     FLDCombatHit Wreck = FFixture::Hit(Caster, Enemy, 1000);
     Wreck.EffectId = FGuid::NewGuid();
-    Wreck.DemolishBp = 40000;
+    Wreck.DemolishBp = 10000;
     FAccess::HitBags(*F.Driver, Start, 400, Wreck, 2000);
-    bGood &= TestTrue(TEXT("demolish: the own trap goes off at once"), Ground[0].bTriggered && Ground[0].ReadyAtMs == 2000);
+    bGood &= TestTrue(TEXT("demolish: the trap goes off at once with the demolisher's payload"),
+        Ground[0].bTriggered && Ground[0].ReadyAtMs == 2000 && Ground[0].Payload.EffectId==Wreck.EffectId);
 
     // A settling blast that demolishes an enemy trap listed before it ends that trap and itself, and nothing else.
     Ground.Reset();
@@ -7374,13 +7473,16 @@ bool FLDCombatLibraryCreationTargetsTest::RunTest(const FString& Parameters)
         DemolishingBlast.ReadyAtMs = NowMs;
         AddTrap(Far);
         const FGuid OwnId = Ground.Last().Payload.EffectId;
+        const FGuid OwnObservedKey = FGuid::NewGuid();
+        Ground.Last().ObservedKey = OwnObservedKey;
         Ground.Last().ReadyAtMs = NowMs + 500;
 
         F.Now(NowMs);
         if (!TestTrue(TEXT("The demolishing blast settles"), FAccess::AdvanceSkillContent(*F.Driver, NowMs, Error))) { return false; }
         bGood &= TestTrue(bRemoveEnemy ? TEXT("With enemy removal, the already-visited own trap waits")
                                       : TEXT("Without enemy removal, the already-visited own trap waits"),
-            Ground.Num() == 1 && Ground[0].Payload.EffectId == OwnId && Ground[0].bTriggered && Ground[0].ReadyAtMs == NowMs);
+            Ground.Num() == 1 && Ground[0].ObservedKey == OwnObservedKey && Ground[0].Payload.EffectId == Wreck.EffectId
+                && Ground[0].Payload.EffectId != OwnId && Ground[0].bTriggered && Ground[0].ReadyAtMs == NowMs);
         F.Now(NowMs + 1);
         bGood &= TestTrue(TEXT("The own trap settles on the next step"),
             FAccess::AdvanceSkillContent(*F.Driver, NowMs + 1, Error) && Ground.IsEmpty());
@@ -8380,9 +8482,11 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         for (int32 Index = FailuresBefore; Index < Run.Failures.Num(); ++Index) { AddError(Run.Failures[Index]); bGood = false; }
     };
 
-    // tab: the release's hit goes on the body's tab whole (damage too); the caster's next primary basic there settles it.
+    // tab: the release lands normally and records half of its damage; the caster's next primary basic there settles it.
     {
-        bool bTabbed = false, bHeld = false, bQueued = false, bStunned = false, bNoDamageYet = false, bPaid = false;
+        bool bTabbed = false, bImmediateStun = false, bQueued = false, bStunned = false, bImmediateDamage = false, bPaid = false;
+        bool bDamageOnlyHalf = false, bStunUnchanged = false;
+        int32 StunsBeforeSettle = 0;
         int64 HpBefore = 0, HpAfterBasic = 0;
         Cast(TEXT("craft_q_targeted"), {TEXT("build_snare"), TEXT("build_tab")}, [&](int32 Step)
         {
@@ -8391,8 +8495,11 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
             if (Step == 1)
             {
                 bTabbed = Struck.Tabs.Num() == 1;
-                bHeld = Struck.Stuns.IsEmpty();
-                bNoDamageYet = Struck.Resources.HpP2 == HpBefore;
+                bImmediateStun = !Struck.Stuns.IsEmpty();
+                bImmediateDamage = Struck.Resources.HpP2 < HpBefore;
+                bDamageOnlyHalf = Struck.Tabs.Num() == 1 && Struck.Tabs[0].Withheld.IsValid()
+                    && Struck.Tabs[0].Withheld->PackageScaleBp == 5000 && Struck.Tabs[0].Withheld->StunDurationMs == 0;
+                StunsBeforeSettle = Struck.Stuns.Num();
                 FLDCombatHit Basic = FFixture::Hit(Run.Caster, Run.Target, 100);
                 Basic.HitClass = ELDCombatHitClass::BasicPrimary;
                 Basic.Source = SourceOf(ELDCombatSourceKind::Basic, TEXT(""));
@@ -8404,15 +8511,17 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
             if (Step == 2)
             {
                 bStunned = !Struck.Stuns.IsEmpty();
+                bStunUnchanged = Struck.Stuns.Num() == StunsBeforeSettle;
                 bPaid = Struck.Resources.HpP2 < HpAfterBasic;
             }
         });
         bGood &= TestTrue(TEXT("tab: the release's hit leaves its tab"), bTabbed);
-        bGood &= TestTrue(TEXT("tab: and withholds its stun"), bHeld);
-        bGood &= TestTrue(TEXT("tab: and its damage"), bNoDamageYet);
+        bGood &= TestTrue(TEXT("tab: the first hit records only half damage"), bDamageOnlyHalf);
+        bGood &= TestTrue(TEXT("tab: its stun applies immediately"), bImmediateStun);
+        bGood &= TestTrue(TEXT("tab: its damage applies immediately"), bImmediateDamage);
         bGood &= TestTrue(TEXT("tab: the caster's basic settles it"), bQueued);
-        bGood &= TestTrue(TEXT("tab: with the stun it withheld"), bStunned);
-        bGood &= TestTrue(TEXT("tab: and the damage"), bPaid);
+        bGood &= TestTrue(TEXT("tab: settlement leaves the immediate stun unchanged"), bStunned && bStunUnchanged);
+        bGood &= TestTrue(TEXT("tab: settlement applies the saved damage"), bPaid);
         // A skill crit is rolled before the tab takes the hit, so the tab settles it critical.
         TSharedPtr<FLDCombatCastLedger> Ledger = MakeShared<FLDCombatCastLedger>();
         FLDDemoEffectDefinition& TabRoute = Ledger->Routes.AddDefaulted_GetRef();
@@ -8429,9 +8538,16 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         FString CritError;
         bGood &= TestTrue(TEXT("tab: a sure crit lands: ") + CritError, F.Apply(Sure, CritError));
         bGood &= TestTrue(TEXT("tab: the deferred hit keeps its crit"), Owed.Tabs.Num() == 1 && Owed.Tabs[0].Withheld.IsValid()
-            && Owed.Tabs[0].Withheld->bCritical);
+            && Owed.Tabs[0].Withheld->bCritical && Owed.Tabs[0].Withheld->PackageScaleBp == 5000);
+        const int64 ExpiresAt=Owed.Tabs.Num()==1?Owed.Tabs[0].UntilMs:Run.NowMs;
+        FString ExpiryError;
+        const bool bExpired=FAccess::AdvanceRoutes(*F.Driver,ExpiresAt,ExpiryError);
+        const TArray<FLDCombatHit>& ExpiredHits=FAccess::PendingHits(*F.Driver);
+        bGood &= TestTrue(TEXT("tab: expiry queues its damage-only share: ")+ExpiryError,bExpired
+            && Owed.Tabs.IsEmpty() && ExpiredHits.ContainsByPredicate([](const FLDCombatHit& Pending)
+                {return Pending.PackageScaleBp==5000&&Pending.StunDurationMs==0;}));
     }
-    // shield_store: the payload goes into the shield; breaking the shield bursts it on the bodies around.
+    // shield_store: the release lands normally and also stores a share that bursts when its shield breaks.
     {
         bool bStored = false, bHeld = false, bBurst = false;
         Cast(TEXT("craft_q_self"), {TEXT("build_guard"), TEXT("build_shield_store")}, [&](int32 Step)
@@ -8440,7 +8556,7 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
             if (Step == -1)
             {
                 bStored = Holder.Branch.ShieldBranches.ContainsByPredicate([](const FLDCombatBranchState::FShieldBranch& Row) { return Row.Stored.IsValid(); });
-                bHeld = !Run.HitsTarget();
+                bHeld = Run.HitsTarget();
             }
             if (Step == 0)
             {
@@ -8448,25 +8564,22 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
                 bBurst = F.Apply(FFixture::Hit(Run.Target, Run.Caster, Holder.Resources.ShieldP2 * 4 + 100000), Error) && Derived(Run.Target);
             }
         });
-        bGood &= TestTrue(TEXT("shield_store: the shield holds the payload"), bStored);
-        bGood &= TestTrue(TEXT("shield_store: which is not delivered at release"), bHeld);
+        bGood &= TestTrue(TEXT("shield_store: the shield holds a copy"), bStored);
+        bGood &= TestTrue(TEXT("shield_store: the original release still lands"), bHeld);
         bGood &= TestTrue(TEXT("shield_store: a broken shield bursts it on the target"), bBurst);
     }
-    // shield_store on a skill that gives no shield: the payload goes into the shield the caster already holds.
+    // shield_store on a skill with no shield grants a fallback and stores its copy there.
     {
-        bool bStored = false, bHeld = false, bBurst = false;
-        Run.Prime = [&]()
-        {
-            FString Error;
-            if (!FAccess::GrantShield(*F.Driver, F.Body(Run.Caster), 50000, Run.NowMs, Error)) { AddError(TEXT("shield_store: the shield faults: ") + Error); }
-        };
+        bool bStored = false, bLanded = false, bFallback = false, bBurst = false;
         Cast(TEXT("craft_q_targeted"), {TEXT("build_shield_store")}, [&](int32 Step)
         {
             FLDBodyCombatState& Holder = F.Body(Run.Caster);
             if (Step == -1)
             {
                 bStored = Holder.Branch.ShieldBranches.ContainsByPredicate([](const FLDCombatBranchState::FShieldBranch& Row) { return Row.Stored.IsValid(); });
-                bHeld = !Run.HitsTarget();
+                bLanded = Run.HitsTarget();
+                const int64 Expected=Holder.Resources.MaxHpP2/10;
+                bFallback=Holder.Resources.ShieldP2==Expected;
             }
             if (Step == 0)
             {
@@ -8474,10 +8587,31 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
                 bBurst = F.Apply(FFixture::Hit(Run.Target, Run.Caster, Holder.Resources.ShieldP2 * 4 + 100000), Error) && Derived(Run.Target);
             }
         });
-        Run.Prime = nullptr;
-        bGood &= TestTrue(TEXT("shield_store: another source's shield holds the payload"), bStored);
-        bGood &= TestTrue(TEXT("shield_store: which is not delivered at release"), bHeld);
-        bGood &= TestTrue(TEXT("shield_store: breaking it bursts the payload"), bBurst);
+        bGood &= TestTrue(TEXT("shield_store: fallback shield holds the payload copy"), bStored);
+        bGood &= TestTrue(TEXT("shield_store: original release still lands"), bLanded);
+        bGood &= TestTrue(TEXT("shield_store: no-shield fallback is ten percent of max HP"), bFallback);
+        bGood &= TestTrue(TEXT("shield_store: breaking the fallback shield bursts its copy"), bBurst);
+    }
+    // An unused stored copy settles at the smaller expiry share.
+    {
+        bool bExpired=false, bQuarter=false;
+        Cast(TEXT("craft_q_targeted"), {TEXT("build_shield_store")}, [&](int32 Step)
+        {
+            if (Step != -1) { return; }
+            FLDBodyCombatState& Holder=F.Body(Run.Caster);
+            const FLDBodyCombatState::FShieldLayer* Layer=Holder.ShieldLayers.FindByPredicate([](const FLDBodyCombatState::FShieldLayer& Row)
+                { return Row.AmountP2>0; });
+            if (!Layer) { return; }
+            const int64 Expiry=Layer->ExpiresAtMs;
+            F.Now(Expiry);
+            FString Error;
+            bExpired=FAccess::AdvanceBranches(*F.Driver,Expiry,Error);
+            bQuarter=FAccess::PendingHits(*F.Driver).ContainsByPredicate([](const FLDCombatHit& Pending)
+                { return Pending.DeliveryScaleBp==2500; });
+            if (!bExpired) { AddError(TEXT("shield_store expiry: ")+Error); }
+        });
+        bGood &= TestTrue(TEXT("shield_store: fallback shield expiry is processed"),bExpired);
+        bGood &= TestTrue(TEXT("shield_store: expiry queues a 25-percent payload copy"),bQuarter);
     }
     // The self yields: deferred at release, paid by their own rule (a hit on a body, standing in the zone).
     struct FYieldCase { const TCHAR* Key; TArray<const TCHAR*> Value; };
@@ -8485,16 +8619,22 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         {TEXT("craft_q_ground"), {TEXT("build_guard"), TEXT("build_share")}}};
     for (const FYieldCase& Yield : YieldCases)
     {
-        bool bDeferred = false;
-        int64 Shield = 0;
+        bool bBaseline = false, bNoDuplicateFirstShare = false;
+        int64 InitialShield = 0, Shield = 0;
         Cast(Yield.Key, Yield.Value, [&](int32 Step)
         {
-            if (Step == -1) { bDeferred = F.Body(Run.Caster).Resources.ShieldP2 == 0; }
+            if (Step == -1)
+            {
+                InitialShield=F.Body(Run.Caster).Resources.ShieldP2;
+                bBaseline=InitialShield>0;
+            }
+            if (Step == 1) { bNoDuplicateFirstShare=F.Body(Run.Caster).Resources.ShieldP2==InitialShield; }
             Shield = FMath::Max(Shield, F.Body(Run.Caster).Resources.ShieldP2);
         });
         const FString Name = FString(Yield.Value.Last()) + TEXT(" on ") + Yield.Key;
-        bGood &= TestTrue(Name + TEXT(": the release's shield waits"), bDeferred);
-        bGood &= TestTrue(Name + TEXT(": and is paid by its rule"), Shield > 0);
+        bGood &= TestTrue(Name + TEXT(": the release grants one full baseline"), bBaseline);
+        bGood &= TestTrue(Name + TEXT(": its first hit does not duplicate that baseline"), bNoDuplicateFirstShare);
+        bGood &= TestTrue(Name + TEXT(": the release keeps its shield"), Shield > 0);
     }
     // Creations that double, link and burst (no preset build): a bag beside the impact and one behind the caster, the gang's
     // stake on the point with a line to each that a crossing body pays, and each bag's end throwing the release's shards.
@@ -8642,6 +8782,58 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         });
         bGood &= TestTrue(TEXT("blink_back: the release opens its window"), bWindow);
         bGood &= TestTrue(TEXT("blink_back: the second press dashes to the bag"), bBlinked);
+    }
+    // link_line: zones and tapes are valid endpoints; a lone stake links back to its caster.
+    {
+        FAccess::ClearBags(*F.Driver);
+        FAccess::Ground(*F.Driver).Reset();
+        FAccess::Zones(*F.Driver).Reset();
+        FAccess::Tapes(*F.Driver).Reset();
+        auto Ledger=MakeShared<FLDCombatCastLedger>();
+        FLDDemoEffectDefinition& Route=Ledger->Routes.AddDefaulted_GetRef();
+        Route.Opcode=uint16(ELDDemoEffectOp::LinkLine);
+        FLDCombatBag Stake;
+        Stake.bStake=true;
+        Stake.HpP2=100;
+        Stake.CreatedSerial=9001;
+        Stake.CentreCm=F.Foot(Run.Caster)+FVector(400.,0.,0.);
+        Stake.Payload.SourceEntity=Run.Caster.Victim.EntityId;
+        Stake.Payload.SourceBody=Run.Caster;
+        Stake.Payload.CastLedger=Ledger;
+        FAccess::Bags(*F.Driver).Add(Stake);
+
+        TArray<FLDCombatLinkSegment> Links;
+        FAccess::LinkSegments(*F.Driver,Links);
+        const bool bSoloUsesCaster=Links.Num()==1
+            && ((FVector::Dist2D(Links[0].A,Stake.CentreCm)<1.&&FVector::Dist2D(Links[0].B,F.Foot(Run.Caster))<1.)
+                ||(FVector::Dist2D(Links[0].B,Stake.CentreCm)<1.&&FVector::Dist2D(Links[0].A,F.Foot(Run.Caster))<1.));
+
+        FLDCombatZone Zone;
+        Zone.EffectId=FGuid::NewGuid();
+        Zone.SourceEntity=Run.Caster.Victim.EntityId;
+        Zone.CreatedSerial=9002;
+        Zone.CentreCm=Stake.CentreCm+FVector(0.,500.,0.);
+        FAccess::Zones(*F.Driver).Add(Zone);
+        FAccess::LinkSegments(*F.Driver,Links);
+        const bool bZoneEndpoint=Links.Num()==1
+            && ((FVector::Dist2D(Links[0].A,Stake.CentreCm)<1.&&FVector::Dist2D(Links[0].B,Zone.CentreCm)<1.)
+                ||(FVector::Dist2D(Links[0].B,Stake.CentreCm)<1.&&FVector::Dist2D(Links[0].A,Zone.CentreCm)<1.));
+
+        FAccess::Zones(*F.Driver).Reset();
+        FLDCombatTape Tape;
+        Tape.EffectId=FGuid::NewGuid();
+        Tape.SourceEntity=Run.Caster.Victim.EntityId;
+        Tape.A=Stake.CentreCm+FVector(0.,300.,0.);
+        Tape.B=Stake.CentreCm+FVector(0.,700.,0.);
+        FAccess::Tapes(*F.Driver).Add(Tape);
+        FAccess::LinkSegments(*F.Driver,Links);
+        const FVector TapeCentre=(Tape.A+Tape.B)*.5;
+        const bool bTapeEndpoint=Links.Num()==1
+            && ((FVector::Dist2D(Links[0].A,Stake.CentreCm)<1.&&FVector::Dist2D(Links[0].B,TapeCentre)<1.)
+                ||(FVector::Dist2D(Links[0].B,Stake.CentreCm)<1.&&FVector::Dist2D(Links[0].A,TapeCentre)<1.));
+        bGood &= TestTrue(TEXT("link_line: a lone stake connects to its caster"),bSoloUsesCaster);
+        bGood &= TestTrue(TEXT("link_line: a zone is an endpoint"),bZoneEndpoint);
+        bGood &= TestTrue(TEXT("link_line: a tape is an endpoint"),bTapeEndpoint);
     }
     return bGood;
 }

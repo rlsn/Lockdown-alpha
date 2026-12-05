@@ -212,9 +212,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
                 Placed.Rebounds=Rebound ? FMath::Max(Rebound->Count,1) : 1;
             }
         }
-        // A self release still strikes its area; the bag carries every other delivery's hit (a locked one's too: it blows at its
-        // target's feet when its time runs out or it breaks, as the card says).
-        bHandled=!bSelf;
+        // The creation is additional to the skill's normal hit; self releases already deliver their area as usual.
         // A crafted skill may carry a trap or an impact beside its bag.
         if (!Impact && !Trap) { return true; }
     }
@@ -240,7 +238,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         else if (Trap || SpotIndex > 0) { Ground.ObservedKey=FGuid::NewGuid(); }
         Ground.RadiusCm=Cm(Shape.RadiusCm);
         Ground.InnerRadiusCm=Cm(Shape.DistanceCm);
-        Ground.OuterRatioBp=Impact ? Shape.RatioBp : 10000;
+        Ground.OuterRatioBp=Impact ? Shape.RatioBp : Trap ? Trap->SecondaryRatioBp : 10000;
         Ground.bTrap=Trap != nullptr;
         Ground.Origin=Trap ? ELDCombatGroundOrigin::Trap : ELDCombatGroundOrigin::Impact;
         if (Trap)
@@ -254,8 +252,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             || !LDMatchLifecycle::AddDurationMs(Ground.ReadyAtMs, Shape.DurationMs, Ground.ExpiresAtMs, Error)) { return false; }
         if (Trap)
         {
-            // One trap per owner (content §4; Y12 adds one per copy, a ground fan one per landing): a newer one ends the oldest,
-            // armed or fusing, without its blast.
+            // A newer trap replaces the oldest armed or fusing trap by triggering it immediately.
             const int32 Allowed=Stalls.Num()+Fanned;
             TArray<int32> Owned;
             for (int32 Index=0; Index < GroundEffects.Num(); ++Index)
@@ -264,16 +261,16 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             }
             Owned.Sort([this](int32 Left, int32 Right) { return GroundEffects[Left].CreatedSerial < GroundEffects[Right].CreatedSerial; });
             const int32 EvictCount=FMath::Max(0,Owned.Num()-Allowed+1);
-            Owned.SetNum(EvictCount);
-            Owned.Sort();
-            for (int32 Drop=Owned.Num()-1; Drop >= 0; --Drop)
+            for (int32 Drop=0; Drop<EvictCount; ++Drop)
             {
-                if (GroundEffects.IsValidIndex(Owned[Drop])) { GroundEffects.RemoveAt(Owned[Drop]); }
+                if (!GroundEffects.IsValidIndex(Owned[Drop])) { continue; }
+                FLDCombatGroundEffect& Evicted=GroundEffects[Owned[Drop]];
+                Evicted.bTriggered=true;
+                Evicted.ReadyAtMs=NowMs;
             }
             Ground.CreatedSerial=++NextAreaSerial;
         }
         GroundEffects.Add(MoveTemp(Ground));
-        bHandled=!bSelf;
     }
     return true;
 }
@@ -328,8 +325,14 @@ bool ALDCombatDirector::AdvanceSkillContent(int64 NowMs, FString& Error)
             if (Ground.ReadyAtMs > NowMs) { continue; }
         }
         // Settle from a row taken out of the list: its area may demolish other traps (DemolishInCircle) and shift the rows.
-        const FLDCombatGroundEffect Fired=MoveTemp(Ground);
+        FLDCombatGroundEffect Fired=MoveTemp(Ground);
         GroundEffects.RemoveAt(Index);
+        if (Fired.bTrap)
+        {
+            const int64 ScaleBp=Fired.OuterRatioBp>0 ? Fired.OuterRatioBp : 10000;
+            Fired.Payload.PackageScaleBp=Fired.Payload.PackageScaleBp/10000*ScaleBp
+                +Fired.Payload.PackageScaleBp%10000*ScaleBp/10000;
+        }
         if (!CollectAreaTargets(Fired.CentreCm, Fired.RadiusCm, Holder, Fired.Payload.SourceEntity, Targets, Error)) { return false; }
         for (const auto& Ref : Targets)
         {

@@ -146,6 +146,8 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_gang", ELDDemoCardId, BuildGang),
     DEMO_ID("cards", "build_tab", ELDDemoCardId, BuildTab),
     DEMO_ID("cards", "build_on_my_way", ELDDemoCardId, BuildOnMyWay),
+    DEMO_ID("cards", "build_shield_reserve", ELDDemoCardId, BuildShieldReserve),
+    DEMO_ID("cards", "build_shield_strike", ELDDemoCardId, BuildShieldStrike),
     DEMO_ID("monsters", "monster_scavenger", ELDDemoMonsterId, MonsterScavenger),
     DEMO_ID("monsters", "monster_guardian", ELDDemoMonsterId, MonsterGuardian),
     DEMO_ID("monsters", "monster_dean", ELDDemoMonsterId, MonsterDean),
@@ -270,6 +272,7 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "control_amp", ELDDemoEffectOp, ControlAmp),
     DEMO_ID("effect_ops", "reshape", ELDDemoEffectOp, Reshape),
     DEMO_ID("effect_ops", "shield_spend", ELDDemoEffectOp, ShieldSpend),
+    DEMO_ID("effect_ops", "shield_damage", ELDDemoEffectOp, ShieldDamage),
     DEMO_ID("effect_ops", "recent_cast_amp", ELDDemoEffectOp, RecentCastAmp),
     DEMO_ID("effect_ops", "dash_ram", ELDDemoEffectOp, DashRam),
     DEMO_ID("effect_ops", "tally", ELDDemoEffectOp, Tally),
@@ -1430,7 +1433,7 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::DoubleStall) | OpBit(ELDDemoEffectOp::GroundGrowth) |
     OpBit(ELDDemoEffectOp::BasicProjectile) | OpBit(ELDDemoEffectOp::ComboSweep) | OpBit(ELDDemoEffectOp::ComboCast) |
     OpBit(ELDDemoEffectOp::SpeedFactor) | OpBit(ELDDemoEffectOp::HitGrowth) | OpBit(ELDDemoEffectOp::ControlAmp) |
-    OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::ShieldSpend) | OpBit(ELDDemoEffectOp::RecentCastAmp) |
+    OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::ShieldSpend) | OpBit(ELDDemoEffectOp::ShieldDamage) | OpBit(ELDDemoEffectOp::RecentCastAmp) |
     OpBit(ELDDemoEffectOp::DashRam) | OpBit(ELDDemoEffectOp::Tally) | OpBit(ELDDemoEffectOp::BrainSpeed) | OpBit(ELDDemoEffectOp::SpellbladeEcho) |
     OpBit(ELDDemoEffectOp::HeavyMallet) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::EagleStance) |
     OpBit(ELDDemoEffectOp::RunawayTrain) | OpBit(ELDDemoEffectOp::SkateBlade) |
@@ -1462,7 +1465,7 @@ constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(E
 constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost)
     | OpBit(ELDDemoEffectOp::CraftCost) | OpBit(ELDDemoEffectOp::HpCost) | OpBit(ELDDemoEffectOp::SkillLifesteal)
     | OpBit(ELDDemoEffectOp::HitHasteOther) | OpBit(ELDDemoEffectOp::SetupMark) | OpBit(ELDDemoEffectOp::ControlAmp)
-    | OpBit(ELDDemoEffectOp::AutoRecast) | OpBit(ELDDemoEffectOp::SkillDamageFactor) | OpBit(ELDDemoEffectOp::ShieldSpend)
+    | OpBit(ELDDemoEffectOp::AutoRecast) | OpBit(ELDDemoEffectOp::SkillDamageFactor) | OpBit(ELDDemoEffectOp::ShieldSpend) | OpBit(ELDDemoEffectOp::ShieldDamage)
     | OpBit(ELDDemoEffectOp::SkillGrowth) | OpBit(ELDDemoEffectOp::RecentCastAmp) | OpBit(ELDDemoEffectOp::ReactionHaste)
     | OpBit(ELDDemoEffectOp::FuelTheFire) | OpBit(ELDDemoEffectOp::DeliveryAmp) | OpBit(ELDDemoEffectOp::EffectAmp)
     | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::HitRefund) | OpBit(ELDDemoEffectOp::StatScale)
@@ -1825,6 +1828,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
                 TEXT("inner/trigger radius must fit the effect radius"))) { return false; }
         if (bImpact ? !F.Fixed(TEXT("outer_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 9999)
                     : !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
+        if (!bImpact && !F.Fixed(TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)) { return false; }
         break;
     }
     case ELDDemoEffectOp::Wet:
@@ -2015,13 +2019,17 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     case ELDDemoEffectOp::ZoneAttach:
         break;
     case ELDDemoEffectOp::ShieldStore:
-        // The release's payload waits in its shield: when the layer breaks or runs out it bursts over RadiusCm at RatioBp
-        // plus the absorbed share of the layer, at most MultiplierBp.
+        // The original release still lands. A copy bursts at RatioBp when broken or SecondaryRatioBp when expired; when no
+        // shield is available, grant MaxHPRatioBp of max HP for DurationMs and store the copy there.
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
             || !F.Fixed(TEXT("cap"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 100000)
             || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
-            || !Check.Require(Out.MultiplierBp >= Out.RatioBp && Out.RadiusCm.Numerator > 0, Path,
-                TEXT("a stored burst reaches some radius and its cap holds its base share"))) { return false; }
+            || !F.Fixed(TEXT("expiry_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)
+            || !F.Fixed(TEXT("fallback_shield"), TEXT("ratio"), TEXT("bp"), Out.MaxHPRatioBp, 1, 10000)
+            || !F.Fixed(TEXT("fallback_duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || !Check.Require(Out.MultiplierBp >= Out.RatioBp && Out.MultiplierBp >= Out.SecondaryRatioBp
+                && Out.RadiusCm.Numerator > 0, Path,
+                TEXT("stored bursts reach some radius and the cap holds both shares"))) { return false; }
         break;
     case ELDDemoEffectOp::CreationBurst:
         // A creation of the skill that ends (blown, broken or run out) settles RatioBp of the payload on the Count nearest
@@ -2108,8 +2116,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a tape needs a length"))) { return false; }
         break;
     case ELDDemoEffectOp::Demolish:
-        // Bags and breakables take MultiplierBp of the hit; enemy traps and zones the release's area reaches end.
-        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 10001, 100000)) { return false; }
+        // Demolition is a route toggle: bags, walls and traps use this release's full payload; enemy zones end.
         break;
     case ELDDemoEffectOp::EscortBag:
         // A small bag of BaseP2 life and RadiusCm follows DistanceCm behind the caster for DurationMs, stopping flights.
@@ -2301,14 +2308,13 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         if (!F.Fixed(TEXT("max_hp"), TEXT("hp"), TEXT("p2"), Out.BaseP2, 1)) { return false; }
         break;
     case ELDDemoEffectOp::OverhealShield:
-        // Y14 shields overflowing heals up to cap_ratio (MultiplierBp); Y29 shields burn_ratio of the burn it deals (RatioBp,
-        // more than the burn allowed), its own live shield capped at shield_cap of max HP (SecondaryRatioBp).
+        // Healing overflow and direct damage share this capped shield operation.
         if (!OptionalFixed(F, TEXT("cap_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
-            || !OptionalFixed(F, TEXT("burn_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 30000)
+            || !OptionalFixed(F, TEXT("damage_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 30000)
             || !OptionalFixed(F, TEXT("shield_cap"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)
             || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
-        if (!Check.Require((Out.MultiplierBp > 0) != (Out.RatioBp > 0), Path, TEXT("an overheal shield names one of cap_ratio or burn_ratio"))
-            || !Check.Require((Out.SecondaryRatioBp > 0) == (Out.RatioBp > 0), Path, TEXT("a burn shield (and only it) names its shield_cap")))
+        if (!Check.Require((Out.MultiplierBp > 0) != (Out.RatioBp > 0), Path, TEXT("an overheal shield names one of cap_ratio or damage_ratio"))
+            || !Check.Require((Out.SecondaryRatioBp > 0) == (Out.RatioBp > 0), Path, TEXT("a damage shield (and only it) names its shield_cap")))
         { return false; }
         break;
     case ELDDemoEffectOp::HasteMomentum:
@@ -2388,6 +2394,9 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         break;
     case ELDDemoEffectOp::ShieldSpend:
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
+        break;
+    case ELDDemoEffectOp::ShieldDamage:
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 30000)) { return false; }
         break;
     case ELDDemoEffectOp::RecentCastAmp:
         if (!F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
@@ -3201,8 +3210,8 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
     FFields F(Check, Value, TEXT("content"));
     FFields Identity(Check, F.Take(TEXT("identity")), TEXT("content.identity"));
     int64 Revision;
-    if (!Identity.Int(TEXT("schema_version"), Revision, 9, 9)
-        || !Identity.Int(TEXT("handler_revision"), Revision, 16, 16)
+    if (!Identity.Int(TEXT("schema_version"), Revision, 10, 10)
+        || !Identity.Int(TEXT("handler_revision"), Revision, 18, 18)
         || !Identity.Int(TEXT("projection_revision"), Revision, 12, 12))
     {
         return false;
@@ -3443,7 +3452,7 @@ bool ContractBytes(const FLDDemoContentBundle& Bundle, const FLDDemoContentIdent
         DigestBytes += FString::Printf(TEXT("0x%02x"), Identity.Root.Bytes[I]);
     }
     const FString ExpectedContent = FString::Printf(
-        TEXT("#pragma once\n#define LD_DEMO_CONTENT_SCHEMA_VERSION 9\n#define LD_DEMO_CONTENT_HANDLER_REVISION 16\n")
+        TEXT("#pragma once\n#define LD_DEMO_CONTENT_SCHEMA_VERSION 10\n#define LD_DEMO_CONTENT_HANDLER_REVISION 18\n")
         TEXT("#define LD_DEMO_CONTENT_PROJECTION_REVISION 12\n#define LD_DEMO_CONTENT_PAYLOAD_SHA256 TEXT(\"%s\")\n")
         TEXT("#define LD_DEMO_CATALOG_SHA256 TEXT(\"%s\")\n#define LD_DEMO_CATALOG_DIGEST_BYTES {%s}\n"),
         *Identity.Content.ToHex(), *Identity.Root.ToHex(), *DigestBytes);
@@ -3486,8 +3495,8 @@ bool Manifest(const FLDDemoContentBundle& Bundle, const FLDDemoContentDigest& Ex
     }
     FFields Root(Check, ManifestValue, TEXT("manifest"));
     if (!Root.Literal(TEXT("format"), TEXT("lockdown-demo-content"))
-        || !Root.SmallInt(TEXT("schema_version"), Out.SchemaVersion, 9, 9)
-        || !Root.SmallInt(TEXT("handler_revision"), Out.HandlerRevision, 16, 16)
+        || !Root.SmallInt(TEXT("schema_version"), Out.SchemaVersion, 10, 10)
+        || !Root.SmallInt(TEXT("handler_revision"), Out.HandlerRevision, 18, 18)
         || !Root.SmallInt(TEXT("projection_revision"), Out.ProjectionRevision, 12, 12)
         || !Root.Digest(TEXT("author_schema_sha256"), Out.AuthorSchema)
         || !Root.Digest(TEXT("native_ids_sha256"), Out.NativeIds)

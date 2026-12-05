@@ -1087,9 +1087,8 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         }
         // Y12: every copy keeps a trail one more of its lifetimes, so that many more bands stand at once.
         TArray<FLDPassiveEffectRef> Stalls;
-        // No skill element used yet leaves no band.
-        const ELDGroundStateKind TrailKind=LDCombatElements::GroundForElement(Body.TrailElement);
-        if (TrailKind==ELDGroundStateKind::None) { Trails.Reset(); }
+        const ELDCombatElement TrailElement=Body.TrailElement==ELDCombatElement::None ? ELDCombatElement::Chill : Body.TrailElement;
+        const ELDGroundStateKind TrailKind=LDCombatElements::GroundForElement(TrailElement);
         if (!Trails.IsEmpty() && !CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::DoubleStall,Stalls,Error)) { return false; }
         for (const FLDPassiveEffectRef& Trail : Trails)
         {
@@ -1209,7 +1208,23 @@ bool ALDCombatDirector::OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCom
             if (GrantCastRefund(Holder,Hit.CastLedger.Get(),Granted.Effect.LimitP2,ELDMomentumBook::Skill)>0) { LedgerCardTriggered(Holder,Granted.Key); }
         }
     }
-    // K14: the host's hit spends a share of the holder's shield as damage of its own type (copies add their share).
+    TArray<FLDPassiveEffectRef> ShieldStrikes;
+    if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::ShieldDamage,Host,ShieldStrikes,Error)) { return false; }
+    if (!ShieldStrikes.IsEmpty() && Holder.Shield.IsSet() && Holder.Shield->ExpiresAtMs>NowMs && Holder.Resources.ShieldP2>0
+        && ChainAllows(Hit,TEXT("shield_damage")))
+    {
+        int64 ShareBp=0;
+        for (const FLDPassiveEffectRef& Ref : ShieldStrikes) { ShareBp+=Ref.Effect.RatioBp; }
+        const int64 Extra=LDCombatCardsDetail::Share(Holder.Resources.ShieldP2,ShareBp);
+        if (Extra>0)
+        {
+            FLDCombatHit Strike=LDCombatCardsDetail::MakeHit(Holder,ShieldStrikes[0].Source,Hit.Target,Hit.EffectId);
+            Strike.BaseP2=Extra;Strike.bRider=true;
+            PendingHits.Add(MoveTemp(Strike));
+            LedgerCardTriggered(Holder,ShieldStrikes[0].Key);
+        }
+    }
+    // The host's hit may consume a share of shield; explicit conversion is not an enemy breaking a shield.
     TArray<FLDPassiveEffectRef> Spends;
     if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::ShieldSpend,Host,Spends,Error)) { return false; }
     if (!Spends.IsEmpty() && Holder.Shield.IsSet() && Holder.Shield->ExpiresAtMs>NowMs && Holder.Resources.ShieldP2>0
@@ -1918,7 +1933,7 @@ bool ALDCombatDirector::OverhealShield(FLDBodyCombatState& Body, int64 OverflowP
     if (OverflowP2<=0 || Body.bPendingDeath) { return true; }
     TArray<FLDPassiveEffectRef> Fed;
     if (!CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::OverhealShield,Fed,Error)) { return false; }
-    // Y29 shares the op with a burn share and no cap; only the heal caps shield overflowing heals.
+    // Only the healing variant answers overflowing heals.
     Fed.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.Effect.MultiplierBp<=0; });
     if (Fed.IsEmpty()) { return true; }
     // Copies add their cap; total active shield from this source is strictly capped at CapBp of MaxHP (refreshing expiry).
@@ -2095,19 +2110,19 @@ bool ALDCombatDirector::OnShieldBrokenCards(FLDBodyCombatState& Holder, int64 No
     return true;
 }
 
-bool ALDCombatDirector::OnBurnDealtCards(FLDBodyCombatState& Source, int64 BurnDamageP2, const FLDCombatSourceRef& BurnSource,
+bool ALDCombatDirector::OnDamageDealtCards(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 ActualDamageP2,
     int64 NowMs, FString& Error)
 {
-    if (BurnDamageP2<=0 || Source.bPendingDeath) { return true; }
-    // A build card's burn guard answers its own skill's damage over time only (burn, bleed and rot ticks).
+    if (ActualDamageP2<=0 || Source.bPendingDeath || !IsNativeDirectHit(Hit) || Hit.bDotTick || Hit.bPeriodic
+        ||Hit.SourceEntity==Hit.Target.Victim.EntityId) { return true; }
     TArray<FLDPassiveEffectRef> Guards;
-    if (!HostedOn(Source.AttributeProjection,ELDDemoEffectOp::OverhealShield,BurnSource,Guards,Error)) { return false; }
+    if (!HostedOn(Source.AttributeProjection,ELDDemoEffectOp::OverhealShield,Hit.Source,Guards,Error)) { return false; }
     Guards.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.Effect.RatioBp<=0; });
     if (Guards.IsEmpty()) { return true; }
     // Y29: copies add their share; the live shield of this card stays within its balance cap (copies add their cap).
     int64 ShareBp=0, CapBp=0;
     for (const FLDPassiveEffectRef& Ref : Guards) { ShareBp+=Ref.Effect.RatioBp; CapBp+=Ref.Effect.SecondaryRatioBp; }
-    int64 Amount=LDCombatCardsDetail::Share(BurnDamageP2,ShareBp);
+    int64 Amount=LDCombatCardsDetail::Share(ActualDamageP2,ShareBp);
     ExpireShieldLayers(Source,NowMs);
     int64 HeldP2=0;
     for (const FLDBodyCombatState::FShieldLayer& Layer : Source.ShieldLayers)

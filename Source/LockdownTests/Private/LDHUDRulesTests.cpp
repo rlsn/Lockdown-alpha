@@ -1132,12 +1132,22 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const FLDDemoEffectDefinition Shield=Grown(*ShieldCard,1,ELDDemoEffectOp::OverhealShield);
         for(const int32 Copies:{1,2})
         {
-            const FString Text=Line(LDHUD::CardFormula(&Content,FName(*ShieldCard->Id),L1,Copies),TEXT("转盾 "));
+            const FString Text=Line(LDHUD::CardFormula(&Content,FName(*ShieldCard->Id),L1,Copies),TEXT("每次直接命中转盾 "));
             const int64 CapP2=10*int64(Copies)*Shield.SecondaryRatioBp;
             TestTrue(FString::Printf(TEXT("%d copies: the cap is the max-HP share: %s"),Copies,*Text),
                 Text.Contains(FString(TEXT("上限 "))+Whole(CapP2)+TEXT(" = "))&&Text.Contains(TEXT("(1000)")));
         }
     }
+    LDHUD::FCardStats ShieldStats=L1;
+    const FName ShieldStrike(TEXT("build_shield_strike"));
+    ShieldStats.CurrentShieldP2=20000;
+    TestTrue(TEXT("Shield damage shows the current pre-mitigation amount"),
+        Line(LDHUD::CardFormula(&Content,ShieldStrike,ShieldStats,1),TEXT("当前减伤前额外伤害 ")).Contains(TEXT("50 = 护盾 200")));
+    ShieldStats.CurrentShieldP2=40000;
+    TestTrue(TEXT("Changing the owner's shield changes the detail number"),
+        Line(LDHUD::CardFormula(&Content,ShieldStrike,ShieldStats,1),TEXT("当前减伤前额外伤害 ")).Contains(TEXT("100 = 护盾 400")));
+    TestTrue(TEXT("An unavailable shield shows a formula, not an invented live amount"),
+        Line(LDHUD::CardFormula(&Content,ShieldStrike,L1,1),TEXT("当前减伤前额外伤害 ")).IsEmpty());
     // A 非攻击 Self skill's compensation reaches a shield card's number, as CraftTerms applies it.
     const FLDDemoCardDefinition* GuardCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::Shield&&(E.BaseP2>0||E.APRatioBp>0);},GuardCard);
@@ -1156,6 +1166,130 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const FLDDemoEffectDefinition Burn=Grown(*BurnCard,1,ELDDemoEffectOp::Burn);
         const FString Text=Line(LDHUD::CardFormula(&Content,FName(*BurnCard->Id),L1,2),TEXT("灼烧每层每秒 "));
         TestTrue(TEXT("Two burn copies lay twice the layers: ")+Text,Text.Contains(FString::Printf(TEXT("· %d 层"),2*Burn.Count)));
+    }
+    const FLDDemoCardDefinition* StoreCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::ShieldStore;},StoreCard);
+    if(TestNotNull(TEXT("The catalog has a shield-store card"),StoreCard))
+    {
+        const FLDDemoEffectDefinition Store=Grown(*StoreCard,1,ELDDemoEffectOp::ShieldStore);
+        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*StoreCard->Id),L1,1),TEXT("额外结算："));
+        const int64 FallbackP2=L1.MaxHPP2/10000*Store.MaxHPRatioBp+L1.MaxHPP2%10000*Store.MaxHPRatioBp/10000;
+        TestTrue(TEXT("Shield-store detail shows its live fallback shield amount: ")+Text,
+            Text.Contains(Whole(FallbackP2))&&Text.Contains(TEXT("最大生命"))&&Text.Contains(TEXT("破盾"))&&Text.Contains(TEXT("到期")));
+    }
+    const FLDDemoCardDefinition* TrapCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::ContactTrap;},TrapCard);
+    if(TestNotNull(TEXT("The catalog has a landmine card"),TrapCard))
+    {
+        const FLDDemoEffectDefinition Trap=Grown(*TrapCard,1,ELDDemoEffectOp::ContactTrap);
+        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*TrapCard->Id),L1,1),TEXT("地雷："));
+        TestTrue(TEXT("Landmine detail exposes trigger, blast, and damage values: ")+Text,
+            Text.Contains(TEXT("触发半径 1 米"))&&Text.Contains(TEXT("爆炸半径 1.8 米"))
+                &&Text.Contains(TEXT("60%"))&&Trap.SecondaryRatioBp==6000);
+    }
+    const FLDDemoCardDefinition* AllInCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::AllIn;},AllInCard);
+    if(TestNotNull(TEXT("The catalog has an all-in card"),AllInCard))
+    {
+        const FLDDemoEffectDefinition AllIn=Grown(*AllInCard,1,ELDDemoEffectOp::AllIn);
+        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*AllInCard->Id),L1,1),TEXT("载荷倍率"));
+        TestTrue(TEXT("All-in detail explains its live cost ratio and cap: ")+Text,
+            Text.Contains(TEXT("实际付出劲"))&&Text.Contains(TEXT("当前技能劲耗"))&&Text.Contains(TEXT("生命补的劲"))
+                &&Text.Contains(TEXT("300%"))&&AllIn.MultiplierBp==30000);
+    }
+    const FLDDemoCardDefinition* HpDamageCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::HpDamage;},HpDamageCard);
+    if(TestNotNull(TEXT("The catalog has a max/current-health damage card"),HpDamageCard))
+    {
+        const LDHUD::FCardFormula One=LDHUD::CardFormula(&Content,FName(*HpDamageCard->Id),L1,1);
+        const LDHUD::FCardFormula Two=LDHUD::CardFormula(&Content,FName(*HpDamageCard->Id),L1,2);
+        TestTrue(TEXT("Health damage shows both target health terms and the non-contender cap"),
+            Line(One,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 3% + 目标当前生命 × 6% · 非参赛单位上限 80")));
+        TestTrue(TEXT("Health damage copies add both shares and the cap"),
+            Line(Two,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 6% + 目标当前生命 × 12% · 非参赛单位上限 160")));
+    }
+    const FLDDemoCardDefinition* CrashCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::PushCrash;},CrashCard);
+    if(TestNotNull(TEXT("The catalog has a push-crash damage card"),CrashCard))
+    {
+        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*CrashCard->Id),L1,1),TEXT("撞击伤害 "));
+        TestTrue(TEXT("Push-crash shows live damage and both stun durations: ")+Text,
+            Text.Contains(TEXT("撞击伤害 60 = 30 + 30% 攻击力 (100)"))
+                &&Text.Contains(TEXT("撞人眩晕 0.6s"))&&Text.Contains(TEXT("撞墙眩晕 0.6s")));
+    }
+    const FLDDemoCardDefinition* ImpactCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::ImpactMagic;},ImpactCard);
+    if(TestNotNull(TEXT("The catalog has an AP collision-damage card"),ImpactCard))
+    {
+        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*ImpactCard->Id),L1,1),TEXT("碰撞伤害 "));
+        TestTrue(TEXT("AP collision damage is computed against current AP: ")+Text,
+            Text.Contains(TEXT("碰撞伤害 40 = 40% 技能强度 (100)")));
+    }
+    const FLDDemoCardDefinition* SpendCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::ShieldSpend;},SpendCard);
+    if(TestNotNull(TEXT("The catalog has a shield-spend card"),SpendCard))
+    {
+        const FString One=Line(LDHUD::CardFormula(&Content,FName(*SpendCard->Id),L1,1),TEXT("命中追加伤害 = "));
+        const FString Two=Line(LDHUD::CardFormula(&Content,FName(*SpendCard->Id),L1,2),TEXT("命中追加伤害 = "));
+        TestTrue(TEXT("Shield spend explains that the damage consumes the current shield"),One.Contains(TEXT("当前护盾 × 100%"))
+            &&One.Contains(TEXT("消耗等量护盾")));
+        TestTrue(TEXT("Shield-spend copies cap at the available shield"),Two.Contains(TEXT("当前护盾 × 100%")));
+    }
+    const FLDDemoCardDefinition* FlightAmpCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::ProjectileFlightAmp;},FlightAmpCard);
+    if(TestNotNull(TEXT("The catalog has a flight-distance damage card"),FlightAmpCard))
+    {
+        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*FlightAmpCard->Id),L1,1),TEXT("飞行命中伤害："));
+        TestTrue(TEXT("Flight damage shows its whole-distance step and cap: ")+Text,
+            Text.Contains(TEXT("每完整飞行 1 米 +6%"))&&Text.Contains(TEXT("每份上限 60%")));
+    }
+    const FLDDemoCardDefinition* TallyCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::TallyDouble;},TallyCard);
+    if(TestNotNull(TEXT("The catalog has a tally-double card"),TallyCard))
+    {
+        const FString One=Line(LDHUD::CardFormula(&Content,FName(*TallyCard->Id),L1,1),TEXT("本技能累计命中"));
+        const FString Two=Line(LDHUD::CardFormula(&Content,FName(*TallyCard->Id),L1,2),TEXT("本技能累计命中"));
+        TestTrue(TEXT("Tally shows the next-release condition"),One.Contains(TEXT("累计命中 4 次后，下一次释放伤害翻倍并清零")));
+        TestTrue(TEXT("A second tally copy lowers its threshold"),Two.Contains(TEXT("累计命中 3 次后，下一次释放伤害翻倍并清零")));
+    }
+    const FLDDemoCardDefinition* LowHpCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::LowHpAmp;},LowHpCard);
+    if(TestNotNull(TEXT("The catalog has a low-health scaling card"),LowHpCard))
+    {
+        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*LowHpCard->Id),L1,2),TEXT("每损失完整"));
+        TestTrue(TEXT("Low-health scaling shows the per-ten-percent step and copy total: ")+Text,
+            Text.Contains(TEXT("每损失完整 10% 生命，技能载荷与眩晕时长 +12%，最多 10 档")));
+    }
+    const FLDDemoCardDefinition* ChargeCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::Charge;},ChargeCard);
+    if(TestNotNull(TEXT("The catalog has a charge card"),ChargeCard))
+    {
+        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*ChargeCard->Id),L1,1),TEXT("蓄力完成："));
+        TestTrue(TEXT("Charge shows the loaded package, reach, and movement tradeoff: ")+Text,
+            Text.Contains(TEXT("技能载荷倍率 = 100% + 80% = 180%"))&&Text.Contains(TEXT("范围、距离与击退 +80%"))
+                &&Text.Contains(TEXT("前摇期间移速 -40%")));
+    }
+    {
+        FLDCombatAttributeRowView AttackSpeed;
+        AttackSpeed.Attribute=uint8(ELDProjectedAttribute::AttackSpeed);
+        AttackSpeed.Final.Numerator=5;
+        AttackSpeed.Final.Denominator=4;
+        TArray<FLDCombatAttributeRowView> Attributes;
+        Attributes.Add(AttackSpeed);
+        const LDHUD::FCardStats Projected=LDHUD::CardStatsOf(1,Attributes);
+        TestEqual(TEXT("Card stats use the exact projected attacks-per-second scale"),Projected.AttackSpeedP2,int64(12500));
+        const FLDDemoCardDefinition* ScaleCard=nullptr;
+        Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::StatScale
+            &&ELDSkillScaleTerm(E.ScaleTerm)==ELDSkillScaleTerm::Damage
+            &&ELDSkillScaleStat(E.ScaleStat)==ELDSkillScaleStat::AttackSpeed;},ScaleCard);
+        if(TestNotNull(TEXT("The catalog has an attack-speed damage scaling card"),ScaleCard))
+        {
+            LDHUD::FCardStats SpeedStats=L1;
+            SpeedStats.AttackSpeedP2=12500;
+            const FString Text=Line(LDHUD::CardFormula(&Content,FName(*ScaleCard->Id),SpeedStats,1),TEXT("额外伤害 = "));
+            TestTrue(TEXT("Attack-speed damage shows its live coefficient result: ")+Text,
+                Text.Contains(TEXT("当前攻速（当前 1.25 次/秒） × 60% = 75")));
+        }
     }
     // Rule A: a build card's term its host has no use for is named as inert there (泼水's larger area on a locked skill that leaves
     // nothing under its target; 站远点照样抽你's reach and speed on a self skill whose caster does not move).
@@ -1805,8 +1939,8 @@ bool FLDHUDBuildGateTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("#222: a dead contender in a rest delivers, allocates and installs; the services wait for a living body"),
         Gate.bCanDeliver&&Gate.bCanAllocate&&Gate.bCanInstall&&!Gate.bCanShop);
     Gate=LDHUD::BuildGate(EStage::Live,ELDLifePhase::Alive);
-    TestTrue(TEXT("A living body on the field only allocates; delivery, cards and installs wait for a rest or the death wait"),
-        Gate.bCanAllocate&&Gate.AllocateBlocked.IsEmpty()&&!Gate.bCanDeliver&&!Gate.bCanInstall&&!Gate.bCanCardOffer
+    TestTrue(TEXT("Field cards and installs are open while delivery remains a planning operation"),
+        Gate.bCanAllocate&&Gate.AllocateBlocked.IsEmpty()&&!Gate.bCanDeliver&&Gate.bCanInstall&&Gate.bCanCardOffer
         &&Gate.DeliverBlocked==LDHUD::BuildBlockedText(ELDGrowthReason::FieldBuild));
     TestTrue(TEXT("The field hides the rest services and names why they are refused"),!Gate.bInRest&&!Gate.bCanShop&&!Gate.bCanRespec
         &&Gate.ShopBlocked==LDHUD::GrowthReasonText(ELDGrowthReason::NotRestWindow));
@@ -2757,6 +2891,11 @@ bool FLDHUDRulesReferenceTest::RunTest(const FString&)
             ||LDHUD::RulesPage(LDHUD::ERulesTab(Tab),&Snapshot->Get()).IsEmpty());
     }
     const TArray<FString> Reactions=LDHUD::RulesPage(LDHUD::ERulesTab::Reactions,&Snapshot->Get());
+    const TArray<FString> Elements=LDHUD::RulesPage(LDHUD::ERulesTab::Elements,&Snapshot->Get());
+    TestTrue(TEXT("Element reference describes five standalone effects and their shared damage formula"),
+        Elements.Num()==6&&Elements[0].StartsWith(TEXT("烫："))&&Elements[4].StartsWith(TEXT("馊："))
+        &&Elements[2].Contains(FString::Printf(TEXT("%lld 次直接命中"),Snapshot->Get().Parameters.Elements.ShockEveryNthHit))
+        &&Elements.Last().StartsWith(TEXT("R =")));
     TestTrue(TEXT("Every reaction is listed by its name"),Reactions.Num()==10&&Reactions[0].StartsWith(LDTerms::ReactionFog));
     TestEqual(TEXT("Fifteen milestone tiers"),LDHUD::RulesPage(LDHUD::ERulesTab::Stats,&Snapshot->Get()).Num(),15);
     TestTrue(TEXT("The menu opens on the current phase's tab"),LDHUD::RulesTabFor(ELDMatchPhase::Rest,false)==LDHUD::ERulesTab::Build

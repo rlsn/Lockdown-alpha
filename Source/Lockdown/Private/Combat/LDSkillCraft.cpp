@@ -1026,8 +1026,8 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 bFits=AddCm(Into.DistanceCm,Effect.DistanceCm);
                 break;
             case ELDDemoEffectOp::Demolish:
-                // Copies add their extra multiplier.
-                bFits=AddInto(Into.MultiplierBp,Effect.MultiplierBp-10000);
+                // Demolition is a binary route; another copy does not change it.
+                bFits=true;
                 break;
             case ELDDemoEffectOp::EscortBag:
                 // Every copy adds its own bag (the second in front of the caster) and its time to all of them.
@@ -1055,6 +1055,11 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 // Copies add their share (the cap of a stored burst too).
                 bFits=AddInto(Into.RatioBp,Effect.RatioBp) && AddInto(Into.MultiplierBp,Effect.MultiplierBp)
                     && AddInto(Into.SecondaryRatioBp,Effect.SecondaryRatioBp);
+                if (bFits && Op==ELDDemoEffectOp::ShieldStore)
+                {
+                    bFits=AddInto(Into.MaxHPRatioBp,Effect.MaxHPRatioBp);
+                    Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
+                }
                 break;
             case ELDDemoEffectOp::BlinkBack:
                 bFits=AddInto(Into.DurationMs,Effect.DurationMs);

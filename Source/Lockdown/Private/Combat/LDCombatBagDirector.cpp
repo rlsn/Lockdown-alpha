@@ -344,7 +344,7 @@ void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, 
         Bag.SlideFlownCm = 0;
         Bag.SlidePushed.Reset(); Bag.SlideCarried.Reset();
         Bag.MovedAtMs = NowMs;
-        // A link_line stake carries no blast payload (it never explodes either): it slides but settles nothing.
+        // A link_line stake carries no direct payload while sliding; ending it still settles its creation burst.
         Bag.bSlideSettles = !Bag.bStake;
         Bag.SlideBouncesLeft = Bag.SlideBounces;
         Bag.SlideHomeCm = Hit.bKnockbackReturn ? Hit.KnockbackReturnCm : FVector::ZeroVector;
@@ -643,8 +643,8 @@ bool ALDCombatDirector::AdvanceBags(int64 NowMs, FString& Error)
             for (const FLDPassiveEffectRef& Ref : Bursts) { BurstBp += Ref.Effect.RatioBp; }
             if (BurstBp > 0) { Blowing.Payload.Factors.Add({Bursts[0].Key, BurstBp}); }
         }
-        // An escort bag and a stake leave without a blast.
-        if (!Blowing.bEscort && !Blowing.bStake && !ExplodeBag(Blowing, NowMs, Error)) { return false; }
+        // Escort bags leave without a blast; every other creation, including a link stake, explodes.
+        if (!Blowing.bEscort && !ExplodeBag(Blowing, NowMs, Error)) { return false; }
         // creation_burst: the ended bag throws its release's shards.
         if (!Blowing.bEscort && !CreationEnded(Blowing.Payload, Blowing.CentreCm, Error)) { return false; }
     }

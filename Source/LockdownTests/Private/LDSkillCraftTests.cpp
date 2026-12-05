@@ -505,6 +505,7 @@ namespace LDSkillCraftLibraryTestDetail
         Out.DistanceCm = {100, 1};
         Out.DelayMs = 400;
         Out.DurationMs = 8000;
+        Out.SecondaryRatioBp = 6000;
         return {Out};
     }
 
@@ -1610,7 +1611,6 @@ bool FLDSkillCraftLibraryTermsTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Tally = Row(ELDDemoEffectOp::TallyDouble);
     Tally.Count = 6;
     FLDDemoEffectDefinition Demolish = Row(ELDDemoEffectOp::Demolish);
-    Demolish.MultiplierBp = 40000;
     FLDDemoEffectDefinition Transfer = Row(ELDDemoEffectOp::PushTransfer);
     Transfer.RatioBp = 7000;
     FLDDemoEffectDefinition Rebound = Row(ELDDemoEffectOp::PushRebound);
@@ -1630,7 +1630,7 @@ bool FLDSkillCraftLibraryTermsTest::RunTest(const FString& Parameters)
     const FLDDemoEffectDefinition* Tallies = Find(Values, ELDDemoEffectOp::TallyDouble);
     bGood &= TestTrue(TEXT("Each further tally lowers the threshold by one"), Tallies && Tallies->Count == 5);
     const FLDDemoEffectDefinition* Demolishes = Find(Values, ELDDemoEffectOp::Demolish);
-    bGood &= TestTrue(TEXT("Demolition copies add their extra multiplier"), Demolishes && Demolishes->MultiplierBp == 70000);
+    bGood &= TestTrue(TEXT("Demolition is a route toggle and does not scale with copies"), Demolishes && Demolishes->MultiplierBp == 0);
     const FLDDemoEffectDefinition* Transfers = Find(Values, ELDDemoEffectOp::PushTransfer);
     bGood &= TestTrue(TEXT("Transfers add up to the whole push"), Transfers && Transfers->RatioBp == 10000);
     const FLDDemoEffectDefinition* Rebounds = Find(Values, ELDDemoEffectOp::PushRebound);

@@ -646,8 +646,8 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             if (!OnShieldBrokenCards(*Body,NowMs,Error,Serial)) { return false; }
         }
     }
-    if (!bProtected && Source && (Hit.bBurnTick || Hit.bDotTick) && Hit.SourceEntity!=Body->Victim.EntityId
-        && !OnBurnDealtCards(*Source,Damage.HPLostP2,Hit.Source,NowMs,Error)) { return false; }
+    if (!bProtected && Source && bNativeDirect && !Hit.bDotTick
+        && !OnDamageDealtCards(*Source,Hit,Damage.HPLostP2+Damage.ShieldAbsorbedP2,NowMs,Error)) { return false; }
     if (!bProtected && bNativeDirect && Damage.DamageP2>0 && Body->Victim.Kind==ELDVictimKind::Contender && Hit.CreditOwner.IsValid()
         && Hit.CreditOwner!=Body->Victim.EntityId)
     {
