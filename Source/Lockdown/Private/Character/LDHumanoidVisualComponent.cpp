@@ -376,7 +376,10 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         }
         // Stacks raise the strength (others' bodies a little dimmer); the radius follows the body's height.
         const float Strength = 2.2f * FMath::Min(1.f + .25f * (StateStacks[Index] - 1), 1.75f) * (bOwnBody ? 1.f : .75f) * FMath::Clamp(EffectScale, .45f, 1.f);
-        StateEffects[Index] = Impacts->ShowLoop(*Pivot, StateEffects[Index], Systems[Index], Feet, Head,
+        // The chill system samples triangles on its attach parent, including the current animation pose.
+        USceneComponent* Anchor = Systems[Index] == LDSliceVfx::ESystem::ChillState ? static_cast<USceneComponent*>(Mesh.Get()) : Pivot.Get();
+        if (!Anchor) { LDHumanoidVisualDetail::Rest(StateEffects[Index]); continue; }
+        StateEffects[Index] = Impacts->ShowLoop(*Anchor, StateEffects[Index], Systems[Index], Feet, Head,
             LDSliceVfx::ElementInk(uint8(Index == 0 ? ELDCombatElement::Fire : Index == 1 ? ELDCombatElement::Water : Index == 2 ? ELDCombatElement::Shock
                 : Index == 3 ? ELDCombatElement::Chill : ELDCombatElement::Rot)), .17f * HeightCm, Strength, 1.e4f, bOwnBody, true);
     }

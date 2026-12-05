@@ -369,7 +369,8 @@ public:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     const class UNiagaraComponent* GetParticles() const { return Particles; }
     // The relay's idle pool, as for ALDObservedProjectileProxy: Park hides and silences it; Wake shows it again.
-    void Park();
+    void Park(bool bFinishGround = false);
+    bool ExpiredAt(double ServerSec) const { return bShown && ServerSec >= ExpiresAtServerSec; }
     void Wake();
 private:
     // The kind's looping particles (LDHitVfx::GroundZoneOf) where it has no designed effect, rebuilt with the shape or the
@@ -449,7 +450,7 @@ private:
     ALDObservedProjectileProxy* TakeProjectileProxy(const FVector& At);
     void ParkProjectileProxy(ALDObservedProjectileProxy* Proxy);
     ALDObservedGroundProxy* TakeGroundProxy(const FVector& At);
-    void ParkGroundProxy(ALDObservedGroundProxy* Proxy);
+    void ParkGroundProxy(ALDObservedGroundProxy* Proxy, bool bFinishGround);
     // Marks this viewer's own living body with a local ring; hides it while dead or bodiless.
     void AttachFog();
     void UpdateGroundFog(const ALDPlayerController& Owning, double Now);

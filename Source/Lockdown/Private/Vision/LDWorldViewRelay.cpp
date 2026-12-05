@@ -715,6 +715,10 @@ void ALDObservedGroundProxy::Apply(const FLDObservedGroundState& Ground, double 
     // A freshly laid state (not one walked into sight) appears with its burst; the burst leaves with the proxy.
     const bool bFresh = !bShown && Ground.TotalMs >= Ground.RemainingMs && Ground.TotalMs - Ground.RemainingMs < 400;
     const bool bNewKind = !bShown || Ground.Kind != Shown.Kind;
+    if (bShown && bNewKind && Shown.Kind == uint8(ELDGroundStateKind::Miasma))
+    {
+        if (auto* Fx = GetWorld()->GetSubsystem<ULDImpactFxSubsystem>()) { Fx->FinishMiasma(*this); }
+    }
     Shown = Ground;
     bShown = true;
     if (bShape) { ShowParticles(); }
@@ -767,8 +771,12 @@ void ALDObservedGroundProxy::EndPlay(const EEndPlayReason::Type Reason)
     Super::EndPlay(Reason);
 }
 
-void ALDObservedGroundProxy::Park()
+void ALDObservedGroundProxy::Park(bool bFinishGround)
 {
+    if (bFinishGround && GetWorld())
+    {
+        if (auto* Fx = GetWorld()->GetSubsystem<ULDImpactFxSubsystem>()) { Fx->FinishMiasma(*this); }
+    }
     if (ULDAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr) { Audio->StopGroundLoop(*this); }
     if (ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr) { Impacts->ClearForActor(*this); }
     if (IsValid(Particles)) { Particles->DeactivateImmediate(); }
@@ -792,14 +800,23 @@ void ALDObservedGroundProxy::Present(double AtServerSec)
         Impacts && bShown && ParticleScale >= 0.f && Impacts->LocalEffectScale() != ParticleScale) { ShowParticles(); }
     if (!bShown) { return; }
     const double Left = FMath::Clamp((ExpiresAtServerSec - AtServerSec) / LifeSeconds, 0., 1.);
-    // A designed ground state (the field, a puddle, ice, a fire floor, miasma; ULDImpactFxSubsystem::ShowGround) fades out over
-    // the last third of its life. A band or a sector shows the disc that fits inside it (as its particles did).
+    // Miasma emits across the observed shape through expiry.
+    // The other ground systems fade over the last third and use an inscribed disc for shaped ground.
     if (ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
         Impacts && ULDImpactFxSubsystem::GroundSystem(Shown.Kind) != LDSliceVfx::ESystem::Count)
     {
         float Radius = Shown.RadiusCm;
         FVector Offset = FVector::ZeroVector;
-        if (Shown.Shape == ELDObservedGroundShape::Sector)
+        FVector4 Layout(0, 0, 0, 0);
+        const bool bMiasma = Shown.Kind == uint8(ELDGroundStateKind::Miasma);
+        if (bMiasma)
+        {
+            if (Left <= 0.) { Impacts->FinishMiasma(*this); }
+            const FVector Axis = Shown.Shape == ELDObservedGroundShape::Band ? GetActorForwardVector() * Shown.ExtentCm : FVector::ZeroVector;
+            Layout = FVector4(Axis.X, Axis.Y, Shown.Shape == ELDObservedGroundShape::Sector ? FMath::DegreesToRadians(.5 * Shown.ExtentCm) : 0.,
+                FMath::DegreesToRadians(GetActorRotation().Yaw));
+        }
+        else if (Shown.Shape == ELDObservedGroundShape::Sector)
         {
             const float Sine = FMath::Sin(FMath::DegreesToRadians(FMath::Clamp(Shown.ExtentCm * .5f, 5.f, 90.f)));
             Offset = FVector(Shown.RadiusCm / (1.f + Sine), 0, 0);
@@ -807,7 +824,8 @@ void ALDObservedGroundProxy::Present(double AtServerSec)
         }
         else if (Shown.Shape != ELDObservedGroundShape::Circle)
         { Radius = FMath::Max(FMath::Min(Shown.RadiusCm, Shown.ExtentCm > 0.f ? Shown.ExtentCm : Shown.RadiusCm), 40.f); }
-        Impacts->ShowGround(*this, Shown.Kind, GetActorLocation() + GetActorRotation().RotateVector(Offset), Radius, float(FMath::Min(Left * 3., 1.)), Shown.OwnerSeat);
+        Impacts->ShowGround(*this, Shown.Kind, GetActorLocation() + GetActorRotation().RotateVector(Offset), Radius,
+            bMiasma && Left > 0. ? 1.f : float(FMath::Min(Left * 3., 1.)), Shown.OwnerSeat, Layout);
     }
     if (RimPoints.Num() < 2) { return; }
     // The outline drains with the remaining life (spec §12): the first Remaining/Life of its segments stay.
@@ -1804,7 +1822,9 @@ void ALDWorldViewRelay::SyncProxies()
     for (auto It = GroundProxies.CreateIterator(); It; ++It)
     {
         if (Grounds.Contains(It.Key())) { continue; }
-        ParkGroundProxy(It.Value());
+        const bool bFinish = bCurrent && IsValid(It.Value()) && (It.Value()->ExpiredAt(Snapshot.Frame->SampledAtServerSec)
+            || CoversPoint(*Snapshot.Frame, It.Value()->GetActorLocation()));
+        ParkGroundProxy(It.Value(), bFinish);
         It.RemoveCurrent();
     }
     TSet<uint64> Orbs;
@@ -1903,11 +1923,11 @@ ALDObservedGroundProxy* ALDWorldViewRelay::TakeGroundProxy(const FVector& At)
     return GetWorld()->SpawnActor<ALDObservedGroundProxy>(ALDObservedGroundProxy::StaticClass(), FTransform(At), Params);
 }
 
-void ALDWorldViewRelay::ParkGroundProxy(ALDObservedGroundProxy* Proxy)
+void ALDWorldViewRelay::ParkGroundProxy(ALDObservedGroundProxy* Proxy, bool bFinishGround)
 {
     if (!IsValid(Proxy)) { return; }
+    Proxy->Park(bFinishGround);
     if (IdleGroundProxies.Num() >= IdleProxyCap) { Proxy->Destroy(); return; }
-    Proxy->Park();
     IdleGroundProxies.Add(Proxy);
 }
 

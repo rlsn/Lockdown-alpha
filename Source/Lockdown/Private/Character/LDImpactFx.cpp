@@ -37,6 +37,8 @@
 namespace LDImpactFxDetail
 {
     constexpr TCHAR RotBodySmokePath[] = TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_毒馊腐_脚下烟雾.NS_毒馊腐_脚下烟雾");
+    constexpr TCHAR ChillBodyPath[] = TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_寒气附着_角色表面.NS_寒气附着_角色表面");
+    constexpr TCHAR MiasmaCloudPath[] = TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_瘴气地面_持续毒雾.NS_瘴气地面_持续毒雾");
     constexpr float MaxWaitSeconds = .5f;
     // Each runtime label owns all Niagara layers of one event and cooks their authored dependencies.
     const TCHAR* const BodyEventNames[] = {
@@ -68,7 +70,8 @@ void ULDImpactFxSubsystem::OnWorldBeginPlay(UWorld& World)
     const auto ObjectOf = [](const FString& Package) { return FSoftObjectPath(Package + TEXT(".") + FPackageName::GetShortName(Package)); };
     TArray<FSoftObjectPath> Paths{FSoftObjectPath(ULDCombatVfxCatalog::AssetPath), FSoftObjectPath(ULDCombatVfxCatalog::DefaultBurst),
         FSoftObjectPath(ULDCombatVfxCatalog::DefaultZone), FSoftObjectPath(TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_血包_拾取.NS_血包_拾取")),
-        FSoftObjectPath(TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_电你个哆嗦_释放.NS_电你个哆嗦_释放")), ObjectOf(LDSliceVfx::BodyGlowMaterial), FSoftObjectPath(LDImpactFxDetail::RotBodySmokePath)};
+        FSoftObjectPath(TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_电你个哆嗦_释放.NS_电你个哆嗦_释放")), ObjectOf(LDSliceVfx::BodyGlowMaterial), FSoftObjectPath(LDImpactFxDetail::RotBodySmokePath),
+        FSoftObjectPath(LDImpactFxDetail::ChillBodyPath), FSoftObjectPath(LDImpactFxDetail::MiasmaCloudPath)};
     for (int32 System = 0; System < int32(LDSliceVfx::ESystem::Count); ++System) { Paths.Add(ObjectOf(LDSliceVfx::EditableSystemPackage(LDSliceVfx::ESystem(System)))); }
     if (!bFrontend && FApp::CanEverRender())
     {
@@ -112,6 +115,8 @@ void ULDImpactFxSubsystem::FinishLoad()
     BurstSystem = Catalog && Catalog->Burst ? Catalog->Burst.Get() : LoadObject<UNiagaraSystem>(nullptr, ULDCombatVfxCatalog::DefaultBurst);
     ZoneSystem = Catalog && Catalog->Zone ? Catalog->Zone.Get() : LoadObject<UNiagaraSystem>(nullptr, ULDCombatVfxCatalog::DefaultZone);
     RecoveryPickupSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_血包_拾取.NS_血包_拾取"));
+    ChillBody = LoadObject<UNiagaraSystem>(nullptr, LDImpactFxDetail::ChillBodyPath);
+    MiasmaCloud = LoadObject<UNiagaraSystem>(nullptr, LDImpactFxDetail::MiasmaCloudPath);
     RotBodySmoke = LoadObject<UNiagaraSystem>(nullptr, LDImpactFxDetail::RotBodySmokePath);
     ZapReleaseSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_电你个哆嗦_释放.NS_电你个哆嗦_释放"));
     GeneratedSystems.SetNum(int32(LDSliceVfx::ESystem::Count));
@@ -1318,11 +1323,26 @@ LDSliceVfx::ESystem ULDImpactFxSubsystem::GroundSystem(uint8 Kind)
     }
 }
 
-void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVector& Centre, float RadiusCm, float Alpha, uint8 OwnerSeat)
+void ULDImpactFxSubsystem::FinishMiasma(const AActor& Owner)
+{
+    for (FLive& Ground : Live)
+    {
+        if (Ground.Ground != uint8(ELDGroundStateKind::Miasma) || Ground.OwnerActor.Get() != &Owner) { continue; }
+        // Keep the last observed particles at their world location while the proxy returns to its pool.
+        Ground.Ground = 0;
+        Ground.OwnerActor.Reset();
+        Ground.bBound = false;
+        if (UNiagaraComponent* Effect = Ground.Effect.Get()) { Effect->Deactivate(); }
+        return;
+    }
+}
+
+void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVector& Centre, float RadiusCm, float Alpha, uint8 OwnerSeat, const FVector4& Layout)
 {
     EnsureLoaded();
     const LDSliceVfx::ESystem System = GroundSystem(Kind);
-    UNiagaraSystem* Asset = System == LDSliceVfx::ESystem::Count ? nullptr : GetSystem(System);
+    const bool bMiasma = System == LDSliceVfx::ESystem::MiasmaGround;
+    UNiagaraSystem* Asset = bMiasma ? MiasmaCloud.Get() : GetSystem(System);
     int32 Found = Live.IndexOfByPredicate([&Owner](const FLive& Shown) { return Shown.Ground != 0 && Shown.OwnerActor.Get() == &Owner; });
     // A hidden owner shows nothing, like a state that ended.
     if (Found != INDEX_NONE && (!Asset || Live[Found].Ground != Kind || !Live[Found].Effect.IsValid() || Owner.IsHidden()))
@@ -1350,10 +1370,11 @@ void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVe
             : Kind == uint8(ELDGroundStateKind::Fire) ? uint8(ELDCombatElement::Fire) : uint8(ELDCombatElement::Rot);
         FVector Normal;
         const FVector Floor = GroundUnder(Centre, Normal);
-        UNiagaraComponent* Effect = SpawnGenerated(System, Floor, Floor, LDSliceVfx::ElementInk(Element), RadiusCm, Strength, 1.e4f, bOwn);
+        UNiagaraComponent* Effect = SpawnConfigured(Asset, Floor, Floor, LDSliceVfx::ElementInk(Element), RadiusCm, Strength, 1.e4f, bOwn, Layout);
         if (!Effect) { return; }
         Track(Effect, nullptr, 0.f, &Owner);
         FLive& Laid = Live.Last();
+        Laid.GroundLayout = Layout;
         Laid.Ground = Kind;
         Laid.GroundCentre = Centre;
         Laid.GroundRadius = RadiusCm;
@@ -1366,8 +1387,15 @@ void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVe
     if (!Shown.GroundCentre.Equals(Centre, 1.))
     {
         FVector Normal;
-        Effect->SetVariableVec3(LDImpactFxDetail::UserStart, GroundUnder(Centre, Normal));
+        const FVector Floor = GroundUnder(Centre, Normal);
+        if (bMiasma) { Effect->SetWorldLocation(Floor); }
+        Effect->SetVariableVec3(LDImpactFxDetail::UserStart, Floor);
         Shown.GroundCentre = Centre;
+    }
+    if (bMiasma && Shown.GroundLayout != Layout)
+    {
+        Effect->SetVariableVec4(TEXT("User.GroundLayout"), Layout);
+        Shown.GroundLayout = Layout;
     }
     if (Shown.GroundRadius != RadiusCm) { Effect->SetVariableFloat(LDImpactFxDetail::UserWidth, RadiusCm); Shown.GroundRadius = RadiusCm; }
     if (Shown.GroundStrength != Strength) { Effect->SetVariableFloat(LDImpactFxDetail::UserIntensity, Strength); Shown.GroundStrength = Strength; }
@@ -1428,7 +1456,7 @@ UNiagaraComponent* ULDImpactFxSubsystem::SpawnGenerated(LDSliceVfx::ESystem Syst
 }
 
 UNiagaraComponent* ULDImpactFxSubsystem::SpawnConfigured(UNiagaraSystem* Asset, const FVector& Start, const FVector& End,
-    const FLinearColor& Tint, float Width, float Intensity, float Seconds, bool bFocus)
+    const FLinearColor& Tint, float Width, float Intensity, float Seconds, bool bFocus, const FVector4& Layout)
 {
     EnsureLoaded();
     if (!FApp::CanEverRender() || !Asset || Start.ContainsNaN() || End.ContainsNaN() || !FMath::IsFinite(Width) || !FMath::IsFinite(Intensity)) { return nullptr; }
@@ -1447,6 +1475,7 @@ UNiagaraComponent* ULDImpactFxSubsystem::SpawnConfigured(UNiagaraSystem* Asset, 
     Effect->SetVariableFloat(LDImpactFxDetail::UserIntensity, Intensity);
     Effect->SetVariableFloat(LDImpactFxDetail::UserDuration, Seconds);
     Effect->SetVariableFloat(LDImpactFxDetail::UserFocus, bFocus ? 1.f : 0.f);
+    if (Asset == MiasmaCloud) { Effect->SetVariableVec4(TEXT("User.GroundLayout"), Layout); }
     Effect->Activate(true);
     return Effect;
 }
@@ -1558,7 +1587,8 @@ UNiagaraComponent* ULDImpactFxSubsystem::ShowLoop(USceneComponent& Owner, UNiaga
 {
     EnsureLoaded();
     const bool bRotSmoke = bBodyStatus && System == LDSliceVfx::ESystem::RotState;
-    UNiagaraSystem* Wanted = bRotSmoke ? RotBodySmoke.Get() : GetSystem(System);
+    const bool bChill = bBodyStatus && System == LDSliceVfx::ESystem::ChillState;
+    UNiagaraSystem* Wanted = bChill ? ChillBody.Get() : bRotSmoke ? RotBodySmoke.Get() : GetSystem(System);
     if (!FApp::CanEverRender()) { Wanted = nullptr; }
     if (IsValid(Existing) && (!Wanted || Existing->GetAsset() != Wanted))
     {
@@ -1575,11 +1605,17 @@ UNiagaraComponent* ULDImpactFxSubsystem::ShowLoop(USceneComponent& Owner, UNiaga
         Effect->SetAutoActivate(false);
         Effect->SetAsset(Wanted);
         // Foot effects use the component transform. The other loops consume absolute world-space endpoints.
-        Effect->SetAbsolute(!bAtFeet, true, true);
+        Effect->SetAbsolute(!bAtFeet && !bChill, true, true);
         Effect->SetupAttachment(&Owner);
         Effect->RegisterComponent();
     }
-    if (bAtFeet)
+    if (bChill)
+    {
+        static const FNiagaraVariable Alpha(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.AllAlpha"));
+        const float AuthoredAlpha = Wanted->GetExposedParameters().GetParameterValue<float>(Alpha);
+        Effect->SetVariableFloat(Alpha.GetName(), AuthoredAlpha * Intensity / 2.2f);
+    }
+    else if (bAtFeet)
     {
         Effect->SetWorldLocation(Start);
     }

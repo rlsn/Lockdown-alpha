@@ -162,7 +162,9 @@ public:
     void Hit(const ULDHumanoidVisualComponent& Victim, const FVector& From, const FVector& Chest, bool bFinisher, const LDSliceVfx::FLook& Look, float AgeSeconds);
     // A public ground state's own looping effect (ELDGroundStateKind: the field, a puddle, ice, a fire floor, miasma) on Owner
     // at its authoritative radius; Alpha <= 0 removes it. OwnerSeat: the own body's seat shows the decoration in full.
-    void ShowGround(const AActor& Owner, uint8 Kind, const FVector& Centre, float RadiusCm, float Alpha, uint8 OwnerSeat);
+    void ShowGround(const AActor& Owner, uint8 Kind, const FVector& Centre, float RadiusCm, float Alpha, uint8 OwnerSeat,
+        const FVector4& Layout = FVector4(0, 0, 0, 0));
+    void FinishMiasma(const AActor& Owner);
     // The generated system of a ground state kind; ESystem::Count for a kind without one.
     static LDSliceVfx::ESystem GroundSystem(uint8 Kind);
     // Whether an effect is the electric field (NS_LDField).
@@ -221,6 +223,7 @@ private:
         uint8 Ground = 0;
         FVector GroundCentre = FVector::ZeroVector;
         float GroundRadius = 0, GroundStrength = 0;
+        FVector4 GroundLayout = FVector4(0, 0, 0, 0);
     };
     // Keeps the short effects under LDImpactFx::MaxBursts: the oldest goes. Standing ground states are outside the cap
     // (the observation protocol bounds them), so a full load of them never evicts one another.
@@ -273,10 +276,12 @@ private:
     UNiagaraComponent* SpawnGenerated(LDSliceVfx::ESystem System, const FVector& Start, const FVector& End, const FLinearColor& Tint, float Width,
         float Intensity, float Seconds, bool bFocus);
     UNiagaraComponent* SpawnConfigured(UNiagaraSystem* Asset, const FVector& Start, const FVector& End, const FLinearColor& Tint,
-        float Width, float Intensity, float Seconds, bool bFocus);
+        float Width, float Intensity, float Seconds, bool bFocus, const FVector4& Layout = FVector4(0, 0, 0, 0));
     UPROPERTY() TObjectPtr<UNiagaraSystem> RecoveryPickupSystem;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ZapReleaseSystem;
     UPROPERTY() TObjectPtr<UNiagaraSystem> RotBodySmoke;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> ChillBody;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> MiasmaCloud;
     bool LoadSliceAssets();
     bool bSliceAssetsTried = false, bSliceAssetsReady = false;
     UPROPERTY() TObjectPtr<UMaterialInterface> SliceMaterial;
