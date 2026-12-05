@@ -131,10 +131,9 @@ private:
     UPROPERTY() TObjectPtr<USizeBox> LobbyPage;
     // Full-screen picture behind the lobby page (LDUIBackgrounds), shown exactly while the lobby is; null when missing.
     UPROPERTY() TObjectPtr<UWidget> LobbyBackground;
-    UPROPERTY() TObjectPtr<UVerticalBox> RosterRows;
-    // Lobby (approved candidate B, line-up board): the room line under the title, the rule rows read from the content,
-    // the ready count, its label and what still blocks the start; per seat card the stamp of who sits there and whether
-    // they are ready, and when it last changed (the strip's 200 ms wipe).
+    // Lobby (approved candidate C, the group photo): the stage the figures and their plates stand on, the room line beside
+    // the title, the rule lines read from the content, the ready count, its label and what still blocks the start; per seat
+    // the stamp of who sits there and whether they are ready, and when it last changed (the plate's 200 ms wipe).
     UPROPERTY() TObjectPtr<UTextBlock> LobbyRoomLine;
     UPROPERTY() TObjectPtr<UVerticalBox> LobbyRules;
     bool bLobbyRulesBuilt = false;
@@ -148,9 +147,10 @@ private:
     UPROPERTY() TObjectPtr<UHorizontalBox> RoomAddressRow;
     UPROPERTY() TObjectPtr<UTextBlock> RoomAddressLabel;
     UPROPERTY() TObjectPtr<ULDCommandButton> CopyAddressButton;
-    UPROPERTY() TObjectPtr<UHorizontalBox> AIButtonRow;
-    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> AIButtons;
-    UPROPERTY() TObjectPtr<UTextBlock> AIReadOnly;
+    UPROPERTY() TObjectPtr<UCanvasPanel> LobbyStage;
+    UPROPERTY() TObjectPtr<ULDCommandButton> AIFewerButton;
+    UPROPERTY() TObjectPtr<ULDCommandButton> AIMoreButton;
+    UPROPERTY() TObjectPtr<UTextBlock> AIFigure;
     UPROPERTY() TObjectPtr<ULDCommandButton> ReadyButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> StartMatchButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> PracticeSwitch;

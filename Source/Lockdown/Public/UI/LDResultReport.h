@@ -11,11 +11,11 @@ struct FLDDamageSummaryView;
 struct FLDDeliveryGateView;
 class UTexture2D;
 
-// The match's result page (成绩单, approved candidate A): a header with FINAL, the champion's plate and the verdict; three
-// columns of falling weight: the own seat (portrait, the standing, the three figures with their ranks, where the own damage
-// came from), four small rankings in a 2 x 2 block (every seat, the own bar orange, the winner's gold), and the own build
-// beside another seat's (the winner by default; its seat plates pick another); the own growth over the five beats under
-// them. The bottom-right corner is left to the HUD's actions (votes, 再来一局, 构筑蓝图, leaving). Painted at one fixed
+// The match's result page (积分榜, approved candidate B): a header with FINAL, the verdict and the own standing; one standings
+// table of every seat in the match's own order (delivered emblems, then guard seconds; the champion's row gold, the own row
+// framed orange) with delivered emblems, guard seconds, damage to players, damage taken and K/D/A; under it where the own
+// damage came from (left) and the own build beside another seat's (right: the winner by default, a click on any table row
+// picks another). The footer strip is left to the HUD's actions (leaving, 构筑蓝图, votes, 再来一局). Painted at one fixed
 // 1920 x 1080 design layout scaled to the widget, so it never re-lays out and never scrolls. Before the page, the winner
 // moment (App Spec §7) paints only its banner over the world. Reads the frozen public result, the own damage summary of that
 // result, the public delivery gates (to name the winning one) and the display catalog only.
@@ -41,7 +41,7 @@ public:
     static void MomentLines(const FLDResultView& Result,const TArray<FLDDeliveryGateView>& Gates,FString& OutTitle,FString& OutName,FString& OutReason);
     // The page header's verdict before the gold 淫人王 (bCrowned) for a result and its champion's name.
     static FString VerdictOf(const FLDResultView& Result,const FString& WinnerName,bool& bOutCrowned);
-    // The design-space seat plates the comparison picks from (probes press them through the real hit test).
+    // The design-space table rows the comparison picks from (probes press them through the real hit test).
     int32 ComparePlateCount() const {return PickRects.Num();}
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -73,9 +73,12 @@ private:
         LDHUD::FCardStats Stats;
         bool bStats=false;
     };
-    struct FSource{FString IconId,Glyph,Name,Value;};
-    struct FPhase{FString Label;TArray<FItem> Icons;};
+    struct FSource{FString IconId,Glyph,Name,Percent;float Share=0.f;};
     TArray<FSeat> Seats;
+    // Seat indices in the match's own order: the champion, then delivered emblems, then guard seconds.
+    TArray<int32> Order;
+    // The emblems that win (TURF.WinScore): the table's diamonds.
+    int32 WinScore=3;
     int32 Self=INDEX_NONE;
     FGuid CompareWith;
     FString Verdict,Duration;
@@ -87,14 +90,13 @@ private:
     int32 WinnerSeat=INDEX_NONE;
     bool bSources=false;
     TArray<FSource> Sources;
-    TArray<FPhase> Phases;
     TArray<FString> StatNames;
     // The points that open milestone tiers 1-3.
     int32 TierPoints[3]={};
     float Reveal=-1.f;
     // What the model was built from.
     FGuid ShownResult;uint64 ShownSerial=0;FGuid ShownSelf;uint64 ShownSummary=0;const void* ShownContent=nullptr;
-    // The comparison's seat plates as painted (design space), for the click.
+    // The table's rows as painted (design space), for the click.
     mutable TArray<TPair<FBox2D,FGuid>> PickRects;
     // The tiles as painted (design space) and the one under the pointer (its hover card is painted over the page).
     mutable TArray<TPair<FBox2D,FItem>> ItemRects;
@@ -107,5 +109,4 @@ private:
     TMap<FString,TSharedPtr<FSlateBrush>> Brushes;
     const FSlateBrush* Brush(const FString& Key,const FString& Asset);
     const FSeat* SeatOf(const FGuid& Id) const;
-    int32 RankOf(TFunctionRef<double(const FSeat&)> Value,int32 Index) const;
 };

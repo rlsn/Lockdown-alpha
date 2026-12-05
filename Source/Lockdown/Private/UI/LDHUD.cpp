@@ -854,9 +854,9 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         DeathBanner=Panel(DeathWidth,false);DeathBanner->SetVisibility(ESlateVisibility::Collapsed);
         Place(DeathBanner,FAnchors(0.f,.5f),FVector2D(0.f,.5f),FVector2D(HudSafeSide,HudDeathCentreY));
 
-        // The one frozen result (ULDResultReport, the approved 成绩单 composition): after the winner moment it fills the screen
-        // and replaces the gameplay HUD. Bottom right: the quiet links (the Host's 现在回房间, 构筑蓝图, leaving) beside the
-        // votes line over the orange 再来一局.
+        // The one frozen result (ULDResultReport, the approved 积分榜 composition): after the winner moment it fills the screen
+        // and replaces the gameplay HUD. Its footer strip: the quiet links on the left (leaving, 构筑蓝图, the Host's 现在回房间),
+        // the votes line and the orange 再来一局 on the right.
         {
             auto* Page=WidgetTree->ConstructWidget<UOverlay>();
             ResultReport=CreateWidget<ULDResultReport>(PC);
@@ -866,21 +866,19 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             if(auto* SyncSlot=Page->AddChildToOverlay(ResultSyncText)){SyncSlot->SetHorizontalAlignment(HAlign_Center);SyncSlot->SetVerticalAlignment(VAlign_Center);}
             auto* ResultActions=WidgetTree->ConstructWidget<UHorizontalBox>();
             ResultActionsBox=ResultActions;
-            auto* ResultLinks=WidgetTree->ConstructWidget<UVerticalBox>();
-            const auto AddLink=[ResultLinks](ULDCommandButton* Link)
+            const auto AddLink=[ResultActions](ULDCommandButton* Link)
             {
                 LDWidgets::SetLook(Link,LDUIPaint::EButton::Ghost);
-                if(auto* LinkSlot=ResultLinks->AddChildToVerticalBox(Link)){LinkSlot->SetHorizontalAlignment(HAlign_Right);LinkSlot->SetPadding(FMargin(0,4,0,0));}
+                if(auto* LinkSlot=ResultActions->AddChildToHorizontalBox(Link)){LinkSlot->SetVerticalAlignment(VAlign_Center);LinkSlot->SetPadding(FMargin(0,0,24,0));}
             };
-            ReturnButton=LDWidgets::Button(WidgetTree,TEXT("现在回房间"),[PC](){PC->ReturnDemoToLobby();},false,TEXT("ResultReturnToLobby"));
-            AddLink(ReturnButton);
-            AddLink(LDWidgets::Button(WidgetTree,LDTerms::BuildBlueprint,[PC](){if(PC->BuildBlueprints){PC->BuildBlueprints->ToggleViewer();}},false,TEXT("ResultBuildBlueprint")));
             LeaveRoomButton=LDWidgets::Button(WidgetTree,TEXT("离开房间"),[PC](){if(PC->RootUI){PC->RootUI->LeaveRoom();}},false,TEXT("ResultLeaveRoom"));
             AddLink(LeaveRoomButton);
-            if(auto* LinksSlot=ResultActions->AddChildToHorizontalBox(ResultLinks)){LinksSlot->SetVerticalAlignment(VAlign_Bottom);LinksSlot->SetPadding(FMargin(0,0,18,0));}
-            auto* RematchColumn=WidgetTree->ConstructWidget<UVerticalBox>();
+            AddLink(LDWidgets::Button(WidgetTree,LDTerms::BuildBlueprint,[PC](){if(PC->BuildBlueprints){PC->BuildBlueprints->ToggleViewer();}},false,TEXT("ResultBuildBlueprint")));
+            ReturnButton=LDWidgets::Button(WidgetTree,TEXT("现在回房间"),[PC](){PC->ReturnDemoToLobby();},false,TEXT("ResultReturnToLobby"));
+            AddLink(ReturnButton);
+            ResultActions->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
             RematchLine=Text(TEXT(""),LDHUDStyle::TypeTitle);RematchLine->SetColorAndOpacity(LDBroadcast::Grey);RematchLine->SetAutoWrapText(false);
-            if(auto* LineSlot=RematchColumn->AddChildToVerticalBox(RematchLine)){LineSlot->SetHorizontalAlignment(HAlign_Right);LineSlot->SetPadding(FMargin(0,0,0,8));}
+            if(auto* LineSlot=ResultActions->AddChildToHorizontalBox(RematchLine)){LineSlot->SetVerticalAlignment(VAlign_Center);LineSlot->SetPadding(FMargin(0,0,28,0));}
             // The vote toggles: a second press withdraws it (the receipt and the public room say which it is now).
             RematchButton=LDWidgets::Button(WidgetTree,TEXT("再来一局"),[PC]()
             {
@@ -888,11 +886,11 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 PC->VoteRematch(!(Room&&Room->DemoLobby.RematchVotes.Contains(PC->OwnerState.ContenderId)));
             },false,TEXT("ResultRematch"));
             LDWidgets::SetLook(RematchButton,LDUIPaint::EButton::Primary);
-            auto* RematchSize=WidgetTree->ConstructWidget<USizeBox>();RematchSize->SetMinDesiredWidth(340.f);RematchSize->SetMinDesiredHeight(76.f);
+            if(auto* RematchCaption=Cast<UTextBlock>(RematchButton->GetContent())){RematchCaption->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Title,LDBroadcastPaint::PointsOf(40.f)));}
+            auto* RematchSize=WidgetTree->ConstructWidget<USizeBox>();RematchSize->SetMinDesiredWidth(360.f);RematchSize->SetMinDesiredHeight(84.f);
             RematchSize->SetContent(RematchButton);
-            if(auto* ButtonSlot=RematchColumn->AddChildToVerticalBox(RematchSize)){ButtonSlot->SetHorizontalAlignment(HAlign_Right);}
-            if(auto* ColumnSlot=ResultActions->AddChildToHorizontalBox(RematchColumn)){ColumnSlot->SetVerticalAlignment(VAlign_Bottom);}
-            if(auto* ActionsSlot=Page->AddChildToOverlay(ResultActions)){ActionsSlot->SetHorizontalAlignment(HAlign_Right);ActionsSlot->SetVerticalAlignment(VAlign_Bottom);ActionsSlot->SetPadding(FMargin(0,0,72,24));}
+            if(auto* ButtonSlot=ResultActions->AddChildToHorizontalBox(RematchSize)){ButtonSlot->SetVerticalAlignment(VAlign_Center);}
+            if(auto* ActionsSlot=Page->AddChildToOverlay(ResultActions)){ActionsSlot->SetHorizontalAlignment(HAlign_Fill);ActionsSlot->SetVerticalAlignment(VAlign_Bottom);ActionsSlot->SetPadding(FMargin(64,0,64,40));}
             ResultPanel=WidgetTree->ConstructWidget<UBorder>();ResultPanel->SetBrush(FSlateColorBrush(FLinearColor::White));ResultPanel->SetBrushColor(LDBroadcast::Ink);
             ResultPanel->SetPadding(FMargin(0));ResultPanel->SetContent(Page);ResultPanel->SetVisibility(ESlateVisibility::Collapsed);
             HitPanels.Add(ResultPanel);

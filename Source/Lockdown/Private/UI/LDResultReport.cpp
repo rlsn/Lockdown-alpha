@@ -103,13 +103,6 @@ const ULDResultReport::FSeat* ULDResultReport::SeatOf(const FGuid& Id) const
     return Seats.FindByPredicate([&Id](const FSeat& Seat){return Seat.Id==Id;});
 }
 
-int32 ULDResultReport::RankOf(TFunctionRef<double(const FSeat&)> Value,int32 Index) const
-{
-    int32 Rank=1;
-    for(const FSeat& Other:Seats){if(Value(Other)>Value(Seats[Index])){++Rank;}}
-    return Rank;
-}
-
 void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,const FLDDamageSummaryView& Summary,const FLDDemoContentDefinitions* Content,const FLDDemoContentSnapshot* Snapshot)
 {
     const uint64 SummaryKey=HashCombine(GetTypeHash(Summary.ResultId),GetTypeHash(Summary.Lines.Num()));
@@ -117,7 +110,8 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
     const bool bNewResult=Result.ResultId!=ShownResult||Result.ResultSerial!=ShownSerial;
     ShownResult=Result.ResultId;ShownSerial=Result.ResultSerial;ShownSelf=SelfId;ShownSummary=SummaryKey;ShownContent=Content;
     if(bNewResult){ShownView=Result;}
-    Seats.Reset();Self=INDEX_NONE;WinnerSeat=INDEX_NONE;Sources.Reset();Phases.Reset();StatNames.Reset();
+    Seats.Reset();Order.Reset();Self=INDEX_NONE;WinnerSeat=INDEX_NONE;Sources.Reset();StatNames.Reset();
+    WinScore=Content&&Content->Parameters.TurfWinScore>0?int32(Content->Parameters.TurfWinScore):3;
     const TArray<const FLDDemoStatDefinition*> Stats=Content?Content->StatsInDesignOrder():TArray<const FLDDemoStatDefinition*>();
     for(const FLDDemoStatDefinition* Stat:Stats){StatNames.Add(LDHUD::ContentName(Content,Stat->Id));}
     for(int32 Tier=1;Tier<=LDMilestones::TopTier;++Tier)
@@ -183,32 +177,29 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
         Seat.TurfScore=Row.TurfScore;
         Seat.Points=Row.Build.StatPoints;
         if(Seat.bWinner){WinnerSeat=Index;}
-        if(Seat.bSelf)
-        {
-            Self=Index;
-            for(int32 Beat=0;Beat<Row.Growth.Num();++Beat)
-            {
-                const FLDResultGrowthPhase& Growth=Row.Growth[Beat];
-                FPhase& Phase=Phases.AddDefaulted_GetRef();
-                // Opening and R1–R3 include the following field; the last entry is the final field.
-                Phase.Label=Beat==0?FString(TEXT("开局")):Beat>FLDTimelineParameters::TimedSegments?FString(TEXT("终局")):FString::Printf(TEXT("R%d"),Beat);
-                for(const FLDResultBuildActive& Skill:Growth.Skills){Phase.Icons.Add(Icon(Skill.DefinitionId,EItem::Active,Row.FinalLevel));}
-                for(FName Card:Growth.AcquiredCards){Phase.Icons.Add(Icon(Card,EItem::Card,Row.FinalLevel));}
-            }
-        }
-        Brush(FString::Printf(TEXT("seat_%d"),Index),LDUIBackgrounds::SeatAsset(Index));
+        if(Seat.bSelf){Self=Index;}
+        Order.Add(Index);
     }
+    // The match's own order: delivered emblems decide, the guard time only separates equal scores; the authoritative winner
+    // is always first (a timeout tie goes to whoever reached the score first).
+    Order.StableSort([this](int32 A,int32 B)
+    {
+        const FSeat& L=Seats[A];const FSeat& R=Seats[B];
+        if(L.bWinner!=R.bWinner){return L.bWinner;}
+        if(L.TurfScore!=R.TurfScore){return L.TurfScore>R.TurfScore;}
+        return L.GuardSeconds>R.GuardSeconds;
+    });
     const FSeat* Winner=WinnerSeat!=INDEX_NONE?&Seats[WinnerSeat]:nullptr;
     Verdict=VerdictOf(Result,Winner?Winner->Name:FString(),bCrowned);
     const int64 Seconds=FMath::Max<int64>(0,Result.DurationMs)/1000;
     Duration=FString::Printf(TEXT("本局 %lld:%02lld · 击杀不决定胜负"),Seconds/60,Seconds%60);
-    // Where the own damage came from: the own summary of exactly this result (its top three sources).
+    // Where the own damage came from: the own summary of exactly this result (its top four sources).
     const LDHUD::FDamageListView Damage=LDHUD::DamageSummary(Summary,Result,Content);
     bSources=Damage.bAvailable;
-    for(int32 Index=0;Index<Damage.Shares.Num()&&Sources.Num()<3;++Index)
+    for(int32 Index=0;Index<Damage.Shares.Num()&&Sources.Num()<4;++Index)
     {
         const LDHUD::FDamageShareRow& Share=Damage.Shares[Index];
-        Sources.Add({Share.IconId,Share.Glyph,Share.Name,Share.ValueText});
+        Sources.Add({Share.IconId,Share.Glyph,Share.Name,Share.PercentText,Share.Share});
         Brush(Share.IconId,FString());
     }
     // The comparison starts on the winner (on the own win: the next best holder of the flag).
@@ -288,7 +279,6 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         LDBroadcastPaint::Frame(P,L+2,Where,bHot?LDBroadcast::White:LDBroadcast::White.CopyWithNewOpacity(.28f),(bHot?3.f:2.f)*S);
         if(Item.Kind!=EItem::None){ItemRects.Add(TPair<FBox2D,FItem>(Design,Item));}
     };
-    const auto Plate=[&](int32 L,float X,float Y,float H,int32 Seat){LDBroadcastPaint::SeatPlate(P,L,Box(X,Y,X+H*1.15f,Y+H),Seat);};
     const FSeat* Own=Self!=INDEX_NONE?&Seats[Self]:nullptr;
 
     // ---- the winner moment: only its banner over the world, before the page ---------------------------------------------
@@ -322,200 +312,146 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         return Layer+4;
     }
 
-    // ---- header: FINAL, the champion's plate, the verdict (the gold 淫人王), the match's length --------------------------
-    LDBroadcastPaint::FillSlab(P,Layer+1,Box(72.f,40.f,170.f,84.f),LDBroadcast::LiveRed);
-    Text(Layer+2,TEXT("FINAL"),Figure(30.f),At(121.f,62.f),LDBroadcast::White,FVector2D(.5,.5));
-    float HeadX=192.f;
-    if(WinnerSeat!=INDEX_NONE){Plate(Layer+1,HeadX,42.f,40.f,WinnerSeat);HeadX+=60.f;}
+    // ---- header: FINAL, the verdict (the gold 淫人王), the own standing and the match's length --------------------------
+    LDBroadcastPaint::FillSlab(P,Layer+1,Box(64.f,40.f,204.f,104.f),LDBroadcast::LiveRed);
+    Text(Layer+2,TEXT("FINAL"),Figure(40.f),At(134.f,72.f),LDBroadcast::White,FVector2D(.5,.5));
     {
-        const FSlateFontInfo HeadFont=Label(34.f);
-        Text(Layer+2,Verdict,HeadFont,At(HeadX,62.f),LDBroadcast::White);
+        const FSlateFontInfo HeadFont=Label(44.f);
+        Text(Layer+2,Verdict,HeadFont,At(228.f,72.f),LDBroadcast::White);
         if(bCrowned)
         {
             const float VerdictW=float(LDBroadcastPaint::Measure(Verdict,HeadFont).X)/FMath::Max(S,.01f);
-            Text(Layer+2,TEXT("淫人王"),HeadFont,At(HeadX+VerdictW,62.f),LDBroadcast::Gold);
+            Text(Layer+2,TEXT("淫人王"),HeadFont,At(228.f+VerdictW,72.f),LDBroadcast::Gold);
         }
     }
-    Text(Layer+2,Duration,Label(22.f,false),At(1848.f,62.f),LDBroadcast::Grey,FVector2D(1.,.5));
-
-    // ---- left: the own seat (the page's first read) ---------------------------------------------------------------------
+    const FBox2D DurationBox=Text(Layer+2,Duration,Label(22.f,false),At(1856.f,72.f),LDBroadcast::Grey,FVector2D(1.,.5));
+    const int32 OwnPlace=Self!=INDEX_NONE?Order.IndexOfByKey(Self)+1:0;
     if(Own)
     {
-        const FBox2D Card=Box(72.f,120.f,542.f,940.f);
-        LDBroadcastPaint::Block(P,Layer+1,Card,LDBroadcast::Raised);
-        Picture(Layer+2,FString::Printf(TEXT("seat_%d"),Own->Seat),Box(72.f,120.f,542.f,640.f));
-        // The portrait fades into the card under it.
-        for(int32 Step=0;Step<12;++Step)
-        {
-            const float Y0=460.f+Step*15.f;
-            LDBroadcastPaint::Block(P,Layer+3,Box(72.f,Y0,542.f,Y0+15.f),LDBroadcast::Raised.CopyWithNewOpacity(float(Step+1)/12.f));
-        }
-        // The standing is the match's own order: delivered emblems decide, the guard time only separates equal scores; the
-        // authoritative winner is always first (a timeout tie goes to whoever reached the score first).
-        const bool bChampion=Own->bWinner;
-        int32 Place=1;
-        for(const FSeat& Other:Seats)
-        {
-            if(bChampion||&Other==Own){continue;}
-            if(Other.bWinner||Other.TurfScore>Own->TurfScore||(Other.TurfScore==Own->TurfScore&&Other.GuardSeconds>Own->GuardSeconds)){++Place;}
-        }
-        const FString Standing=bChampion?FString(TEXT("冠军")):FString::Printf(TEXT("第 %d 名"),Place);
-        Text(Layer+4,Standing,Label(bChampion?88.f:72.f),At(96.f,560.f),bChampion?LDBroadcast::Gold:LDBroadcast::White);
-        // The own name (「名字 · 你」) in the seat ink, shrunk to fit the card.
-        {
-            const FString OwnLine=Own->Name+TEXT(" · 你");
-            const FSlateFontInfo Big=Label(36.f);
-            const float Room=430.f*S,NameW=float(LDBroadcastPaint::Measure(OwnLine,Big).X);
-            Text(Layer+4,OwnLine,NameW>Room?Label(36.f*Room/NameW):Big,At(98.f,626.f),LDBroadcast::SeatInk(uint8(Own->Seat)));
-        }
-        // The three figures and their ranks among every seat.
-        const struct{const TCHAR* Name;FString Value;int32 Rank;} Figures[3]={
-            {TEXT("交付徽章"),FString::FromInt(Own->TurfScore),Own->TurfScore>0?Place:0},
-            {TEXT("对选手伤害"),Own->bCombat?Whole(Own->Damage):FString(TEXT("—")),Own->Damage>0.?RankOf([](const FSeat& Seat){return Seat.Damage;},Self):0},
-            {TEXT("击杀阵亡助攻"),FString::Printf(TEXT("%lld/%lld/%lld"),Own->Kills,Own->Deaths,Own->Assists),
-                Own->Kills+Own->Assists>0?RankOf([](const FSeat& Seat){return double(Seat.Kills+Seat.Assists);},Self):0}};
-        for(int32 Index=0;Index<3;++Index)
-        {
-            const float X0=96.f+Index*146.f;
-            LDBroadcastPaint::Block(P,Layer+4,Box(X0,664.f,X0+136.f,780.f),LDBroadcast::Ink);
-            LDBroadcastPaint::Block(P,Layer+5,Box(X0,664.f,X0+136.f,667.f),LDBroadcast::White);
-            if(Figures[Index].Rank>0){Text(Layer+5,FString::Printf(TEXT("#%d"),Figures[Index].Rank),Figure(24.f),At(X0+126.f,690.f),LDBroadcast::Orange,FVector2D(1.,.5));}
-            Text(Layer+5,Figures[Index].Value,Figure(Index==2?38.f:46.f),At(X0+12.f,724.f),LDBroadcast::White);
-            Text(Layer+5,Figures[Index].Name,Label(17.f,false),At(X0+12.f,762.f),LDBroadcast::Grey);
-        }
-        Text(Layer+4,TEXT("伤害来源（含打野怪）"),Label(20.f),At(96.f,812.f),LDBroadcast::Grey);
-        if(!bSources){Text(Layer+4,TEXT("伤害统计不可用"),Label(20.f,false),At(96.f,850.f),LDBroadcast::Mute);}
-        else if(Sources.IsEmpty()){Text(Layer+4,TEXT("本局没有造成伤害"),Label(20.f,false),At(96.f,850.f),LDBroadcast::Mute);}
-        for(int32 Index=0;Index<Sources.Num();++Index)
-        {
-            const float Y=834.f+Index*34.f;
-            if(Brushes.Contains(Sources[Index].IconId)){FItem Source;Source.IconId=Sources[Index].IconId;Tile(Layer+4,Source,96.f,Y,30.f);}
-            else{LDBroadcastPaint::Block(P,Layer+4,Box(96.f,Y,126.f,Y+30.f),LDBroadcast::Panel);Text(Layer+5,Sources[Index].Glyph,Label(18.f),At(111.f,Y+15.f),LDBroadcast::White,FVector2D(.5,.5));}
-            Text(Layer+5,Sources[Index].Name,Label(20.f,false),At(138.f,Y+15.f),LDBroadcast::White);
-            Text(Layer+5,Sources[Index].Value,Figure(24.f),At(518.f,Y+15.f),LDBroadcast::White,FVector2D(1.,.5));
-        }
+        const FString Standing=Own->bWinner?FString(TEXT("你 冠军")):FString::Printf(TEXT("你 第 %d 名"),OwnPlace);
+        const float Right=float((DurationBox.Min.X-Origin.X)/FMath::Max(S,.01f))-24.f;
+        Text(Layer+2,Standing,Label(30.f),At(Right,72.f),Own->bWinner?LDBroadcast::Gold:LDBroadcast::White,FVector2D(1.,.5));
     }
 
-    // ---- middle: four rankings, every seat (lighter than the own card) ---------------------------------------------------
-    {
-        const struct{const TCHAR* Name;TFunction<double(const FSeat&)> Value;bool bTenths;} Charts[4]={
-            {TEXT("交付徽章"),[](const FSeat& Seat){return double(Seat.TurfScore);},false},
-            {TEXT("对选手伤害"),[](const FSeat& Seat){return Seat.Damage;},false},
-            {TEXT("承伤"),[](const FSeat& Seat){return Seat.Taken;},false},
-            {TEXT("击杀 + 助攻"),[](const FSeat& Seat){return double(Seat.Kills+Seat.Assists);},false}};
-        for(int32 Chart=0;Chart<4;++Chart)
-        {
-            const float X0=570.f+(Chart%2)*326.f,Y0=120.f+(Chart/2)*410.f;
-            LDBroadcastPaint::Block(P,Layer+1,Box(X0,Y0,X0+314.f,Y0+398.f),LDBroadcast::Panel.CopyWithNewOpacity(.9f));
-            Text(Layer+2,Charts[Chart].Name,Label(22.f),At(X0+16.f,Y0+30.f),LDBroadcast::Grey);
-            if(Self!=INDEX_NONE&&Charts[Chart].Value(Seats[Self])>0.){Text(Layer+2,FString::Printf(TEXT("#%d"),RankOf(Charts[Chart].Value,Self)),Figure(28.f),At(X0+298.f,Y0+30.f),LDBroadcast::Orange,FVector2D(1.,.5));}
-            TArray<int32> Order;for(int32 Index=0;Index<Seats.Num();++Index){Order.Add(Index);}
-            Order.StableSort([&](int32 A,int32 B){return Charts[Chart].Value(Seats[A])>Charts[Chart].Value(Seats[B]);});
-            double Top=0.;for(const FSeat& Seat:Seats){Top=FMath::Max(Top,Charts[Chart].Value(Seat));}
-            for(int32 Row=0;Row<Order.Num()&&Row<8;++Row)
-            {
-                const FSeat& Seat=Seats[Order[Row]];
-                const float Y=Y0+58.f+Row*41.f;
-                Plate(Layer+2,X0+16.f,Y,28.f,Seat.Seat);
-                const double Value=Charts[Chart].Value(Seat);
-                const FBox2D Track=Box(X0+56.f,Y+7.f,X0+226.f,Y+21.f);
-                LDBroadcastPaint::Block(P,Layer+2,Track,LDBroadcast::Ink);
-                const FLinearColor Ink=Seat.bSelf?LDBroadcast::Orange:Seat.bWinner?LDBroadcast::Gold:LDBroadcast::Mute;
-                if(Top>0.&&Value>0.){LDBroadcastPaint::Block(P,Layer+3,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,float(Value/Top)),Track.Max.Y)),Ink);}
-                Text(Layer+3,Charts[Chart].bTenths?FString::Printf(TEXT("%.1f"),Value):Whole(Value),Figure(24.f),At(X0+298.f,Y+14.f),
-                    Seat.bSelf?LDBroadcast::Orange:Value>0.?LDBroadcast::White:LDBroadcast::Mute,FVector2D(1.,.5));
-            }
-        }
-    }
-
-    // ---- right: the own build beside another seat's ----------------------------------------------------------------------
+    // ---- the standings: every seat in the match's own order ---------------------------------------------------------------
     PickRects.Reset();
     const FSeat* Other=SeatOf(CompareWith);
     {
-        LDBroadcastPaint::Block(P,Layer+1,Box(1238.f,120.f,1848.f,940.f),LDBroadcast::Panel.CopyWithNewOpacity(.9f));
-        Text(Layer+2,TEXT("构筑对比"),Label(24.f),At(1256.f,152.f),LDBroadcast::White);
-        // The other seats' plates: the compared one lit, a click picks another.
-        float PickX=1840.f;
-        for(int32 Index=Seats.Num()-1;Index>=0;--Index)
+        const FLinearColor Rule=FLinearColor(FColor(0x3A,0x3E,0x47)),Hair=FLinearColor(FColor(0x22,0x25,0x2C));
+        // Right edges of the figure columns; the emblem diamonds end at the first.
+        const float Cols[5]={1135.f,1282.f,1472.f,1632.f,1832.f};
+        const TCHAR* const Heads[5]={TEXT("交付徽章"),TEXT("守护秒数"),TEXT("对选手伤害"),TEXT("承伤"),TEXT("击杀/阵亡/助攻")};
+        Text(Layer+2,TEXT("名次"),Label(19.f),At(88.f,152.f),LDBroadcast::Grey);
+        Text(Layer+2,TEXT("选手"),Label(19.f),At(252.f,152.f),LDBroadcast::Grey);
+        for(int32 Col=0;Col<5;++Col){Text(Layer+2,Heads[Col],Label(19.f),At(Cols[Col],152.f),LDBroadcast::Grey,FVector2D(1.,.5));}
+        LDBroadcastPaint::Block(P,Layer+1,Box(64.f,172.f,1856.f,174.f),Rule);
+        constexpr float Top=176.f,Bottom=630.f;
+        const float RowH=FMath::Min(76.f,(Bottom-Top)/float(FMath::Max(1,Order.Num())));
+        const float RankPx=FMath::Min(44.f,RowH*.62f),NamePx=FMath::Min(30.f,RowH*.44f),ValuePx=FMath::Min(32.f,RowH*.46f);
+        const float Avatar=FMath::Min(54.f,RowH-14.f),Diamond=FMath::Min(24.f,RowH*.34f);
+        for(int32 Place=0;Place<Order.Num();++Place)
         {
-            if(Index==Self){continue;}
-            PickX-=40.f;
-            const bool bOn=Other&&Seats[Index].Id==Other->Id;
-            const FBox2D Where(FVector2D(PickX,136.f),FVector2D(PickX+34.f,166.f));
-            LDBroadcastPaint::SeatPlate(bOn?P:P.WithOpacity(.38f),Layer+2,Box(PickX,136.f,PickX+34.f,166.f),Seats[Index].Seat);
-            if(bOn){LDBroadcastPaint::Frame(P,Layer+3,Box(PickX-3.f,133.f,PickX+37.f,169.f),LDBroadcast::White,2.f*S);}
-            PickRects.Add({Where,Seats[Index].Id});
+            const FSeat& Seat=Seats[Order[Place]];
+            const float Y0=Top+Place*RowH,Y1=Y0+RowH,Mid=Y0+RowH*.5f;
+            const FBox2D Design(FVector2D(64.f,Y0),FVector2D(1856.f,Y1));
+            const FBox2D Row=Box(64.f,Y0,1856.f,Y1);
+            const bool bPicked=Other&&Seat.Id==Other->Id;
+            if(Seat.bWinner)
+            {
+                P.Shape(Layer+1,LDUIPaint::EShape::Rounded,Row,0.f,LDUIPaint::FFill::Linear(90.f,{{0.f,LDBroadcast::Gold.CopyWithNewOpacity(.22f)},
+                    {.7f,LDBroadcast::Gold.CopyWithNewOpacity(0.f)},{1.f,LDBroadcast::Gold.CopyWithNewOpacity(0.f)}}));
+            }
+            if(Seat.bSelf)
+            {
+                LDBroadcastPaint::Block(P,Layer+1,Row,LDBroadcast::Orange.CopyWithNewOpacity(.08f));
+                LDBroadcastPaint::Frame(P,Layer+3,Row,LDBroadcast::Orange,3.f*S);
+            }
+            else
+            {
+                // Any other row picks the comparison; the picked one keeps a white edge, the one under the pointer lifts.
+                if(Design.IsInside(Pointer)){LDBroadcastPaint::Block(P,Layer+1,Row,LDBroadcast::White.CopyWithNewOpacity(.05f));}
+                if(bPicked){LDBroadcastPaint::Block(P,Layer+3,Box(64.f,Y0,70.f,Y1),LDBroadcast::White);}
+                PickRects.Add({Design,Seat.Id});
+            }
+            LDBroadcastPaint::Block(P,Layer+1,Box(64.f,Y1-1.f,1856.f,Y1),Hair);
+            Text(Layer+2,FString::FromInt(Place+1),Figure(RankPx),At(88.f,Mid),Seat.bWinner?LDBroadcast::Gold:LDBroadcast::Grey);
+            LDBroadcastPaint::SeatPlate(P,Layer+2,Box(178.f,Mid-Avatar*.5f,178.f+Avatar*1.15f,Mid+Avatar*.5f),Seat.Seat);
+            const FBox2D NameBox=Text(Layer+2,Seat.Name,Label(NamePx),At(252.f,Mid),LDBroadcast::SeatInk(uint8(Seat.Seat)));
+            const float AfterName=float((NameBox.Max.X-Origin.X)/FMath::Max(S,.01f))+12.f;
+            if(Seat.bSelf){Text(Layer+2,TEXT("你"),Label(FMath::Min(20.f,NamePx*.7f)),At(AfterName,Mid+2.f),LDBroadcast::Orange);}
+            else if(Seat.bLeft){Text(Layer+2,TEXT("已离开"),Label(FMath::Min(20.f,NamePx*.7f),false),At(AfterName,Mid+2.f),LDBroadcast::Grey);}
+            // One diamond per emblem that wins, gold for each delivered.
+            const int32 Marks=FMath::Clamp(WinScore,1,6);
+            for(int32 Mark=0;Mark<Marks;++Mark)
+            {
+                const float CX=Cols[0]-Diamond*.75f-(Marks-1-Mark)*Diamond*1.4f;
+                const FVector2D C=At(CX,Mid);const float R=Diamond*.75f*S;
+                P.Polygon(Layer+2,{C+FVector2D(0.,-R),C+FVector2D(R,0.),C+FVector2D(0.,R),C+FVector2D(-R,0.)},
+                    LDUIPaint::FFill::Solid(Mark<Seat.TurfScore?LDBroadcast::Gold:FLinearColor(FColor(0x2B,0x2F,0x37))));
+            }
+            if(Seat.TurfScore>Marks){Text(Layer+2,FString::Printf(TEXT("×%d"),Seat.TurfScore),Figure(ValuePx*.7f),At(Cols[0]-Marks*Diamond*1.4f-8.f,Mid),LDBroadcast::Gold,FVector2D(1.,.5));}
+            const FString Figures[4]={FString::Printf(TEXT("%.0f"),Seat.GuardSeconds),Seat.bCombat?Whole(Seat.Damage):FString(TEXT("—")),
+                Seat.bCombat?Whole(Seat.Taken):FString(TEXT("—")),FString::Printf(TEXT("%lld/%lld/%lld"),Seat.Kills,Seat.Deaths,Seat.Assists)};
+            for(int32 Col=0;Col<4;++Col){Text(Layer+2,Figures[Col],Figure(ValuePx),At(Cols[Col+1],Mid),LDBroadcast::White,FVector2D(1.,.5));}
         }
-        const float ColA=1316.f,ColB=1590.f;
+    }
+
+    // ---- lower left: where the own damage came from --------------------------------------------------------------------
+    {
+        LDBroadcastPaint::Block(P,Layer+1,Box(64.f,640.f,624.f,946.f),LDBroadcast::Panel);
+        Text(Layer+2,TEXT("你的伤害来源"),Label(26.f),At(90.f,682.f),LDBroadcast::White);
+        if(!Own||!bSources){Text(Layer+2,TEXT("伤害统计不可用"),Label(20.f,false),At(90.f,740.f),LDBroadcast::Mute);}
+        else if(Sources.IsEmpty()){Text(Layer+2,TEXT("本局没有造成伤害"),Label(20.f,false),At(90.f,740.f),LDBroadcast::Mute);}
+        float TopShare=0.f;for(const FSource& Source:Sources){TopShare=FMath::Max(TopShare,Source.Share);}
+        for(int32 Index=0;Own&&bSources&&Index<Sources.Num();++Index)
+        {
+            const float Y=716.f+Index*50.f;
+            if(Brushes.Contains(Sources[Index].IconId)){FItem Source;Source.IconId=Sources[Index].IconId;Tile(Layer+2,Source,90.f,Y,38.f);}
+            else{LDBroadcastPaint::Block(P,Layer+2,Box(90.f,Y,128.f,Y+38.f),LDBroadcast::Raised);Text(Layer+3,Sources[Index].Glyph,Label(18.f),At(109.f,Y+19.f),LDBroadcast::White,FVector2D(.5,.5));}
+            Text(Layer+3,Sources[Index].Name,Label(21.f,false),At(142.f,Y+19.f),LDBroadcast::White);
+            if(TopShare>0.f){LDBroadcastPaint::Block(P,Layer+2,Box(334.f,Y+12.f,334.f+176.f*Sources[Index].Share/TopShare,Y+26.f),LDBroadcast::White);}
+            Text(Layer+3,Sources[Index].Percent,Figure(26.f),At(598.f,Y+19.f),LDBroadcast::White,FVector2D(1.,.5));
+        }
+    }
+
+    // ---- lower right: the own build beside another seat's, and the stat points -------------------------------------------
+    {
+        LDBroadcastPaint::Block(P,Layer+1,Box(642.f,640.f,1856.f,946.f),LDBroadcast::Panel);
+        const float ColA=668.f,ColB=1100.f;
         const auto Head=[&](float X,const FSeat* Seat,bool bSelfColumn)
         {
-            if(!Seat){return;}
-            Plate(Layer+2,X,190.f,26.f,Seat->Seat);
-            Text(Layer+2,bSelfColumn?FString(TEXT("你")):Seat->Name,Label(20.f),At(X+38.f,203.f),LDBroadcast::White);
-            if(Seat->bWinner&&!bSelfColumn)
-            {
-                LDBroadcastPaint::FillSlab(P,Layer+2,Box(X+188.f,192.f,X+250.f,216.f),LDBroadcast::Gold);
-                Text(Layer+3,TEXT("冠军"),Label(16.f),At(X+219.f,204.f),LDBroadcast::Ink,FVector2D(.5,.5));
-            }
-            LDBroadcastPaint::Block(P,Layer+2,Box(X,224.f,X+250.f,226.f),LDBroadcast::White.CopyWithNewOpacity(.2f));
+            if(!Seat){Text(Layer+2,TEXT("没有可对比的席位"),Label(20.f,false),At(X,680.f),LDBroadcast::Mute);return;}
+            const FBox2D Named=Text(Layer+2,bSelfColumn?FString(TEXT("你")):Seat->Name,Label(22.f),At(X,680.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));
+            if(bSelfColumn){return;}
+            float After=float((Named.Max.X-Origin.X)/FMath::Max(S,.01f))+10.f;
+            if(Seat->bWinner){const FBox2D Crown=Text(Layer+2,TEXT("· 冠军"),Label(22.f),At(After,680.f),LDBroadcast::Gold);After=float((Crown.Max.X-Origin.X)/FMath::Max(S,.01f))+10.f;}
+            Text(Layer+2,TEXT("点上表任一行换人"),Label(18.f,false),At(After,682.f),LDBroadcast::Grey);
         };
         Head(ColA,Own,true);Head(ColB,Other,false);
         const auto HostRow=[&](float X,const FSeat* Seat,int32 Host,float Y)
         {
+            Text(Layer+2,HostKeys[Host],Host<4?Figure(28.f):Label(24.f),At(X,Y+20.f),LDBroadcast::Grey);
             if(!Seat){return;}
-            if(!Seat->bBuild){if(Host==0){Text(Layer+2,TEXT("构筑不可用"),Label(18.f,false),At(X,Y+24.f),LDBroadcast::Mute);}return;}
-            float TX=X;
-            if(Host<3&&!Seat->HostActive[Host].IconId.IsEmpty()){Tile(Layer+2,Seat->HostActive[Host],TX,Y,50.f);TX+=56.f;}
-            for(int32 Card=0;Card<Seat->HostCards[Host].Num()&&TX<X+250.f;++Card){Tile(Layer+2,Seat->HostCards[Host][Card],TX,Y+(Host<3?6.f:0.f),Host<3?38.f:50.f);TX+=Host<3?42.f:56.f;}
+            if(!Seat->bBuild){if(Host==0){Text(Layer+2,TEXT("构筑不可用"),Label(18.f,false),At(X+40.f,Y+20.f),LDBroadcast::Mute);}return;}
+            float TX=X+40.f;
+            if(Host<3&&!Seat->HostActive[Host].IconId.IsEmpty()){Tile(Layer+2,Seat->HostActive[Host],TX,Y,40.f);TX+=50.f;}
+            for(int32 Card=0;Card<Seat->HostCards[Host].Num()&&TX+40.f<=X+410.f;++Card){Tile(Layer+2,Seat->HostCards[Host][Card],TX,Y,40.f);TX+=46.f;}
         };
         for(int32 Host=0;Host<5;++Host)
         {
-            const float Y=242.f+Host*62.f;
-            Text(Layer+2,HostKeys[Host],Host<4?Figure(28.f):Label(24.f),At(1262.f,Y+25.f),LDBroadcast::Grey);
+            const float Y=706.f+Host*46.f;
             HostRow(ColA,Own,Host,Y);HostRow(ColB,Other,Host,Y);
         }
-        const float ModY=242.f+5*62.f;
-        Text(Layer+2,TEXT("徽"),Label(24.f),At(1262.f,ModY+25.f),LDBroadcast::Grey);
-        for(const TPair<float,const FSeat*>& Column:{TPair<float,const FSeat*>(ColA,Own),TPair<float,const FSeat*>(ColB,Other)})
-        {
-            if(!Column.Value){continue;}
-            Text(Layer+2,FString::Printf(TEXT("交付 %d"),Column.Value->TurfScore),Label(18.f,false),At(Column.Key,ModY+25.f),
-                Column.Value->TurfScore>0?LDBroadcast::White:LDBroadcast::Mute);
-        }
-        // The allocated stat points: the own (orange) over the other's (gold or white), against the three milestone lines.
+        // The allocated stat points, the own in its seat ink beside the compared seat's.
         for(int32 Stat=0;Stat<StatNames.Num();++Stat)
         {
-            const float Y=640.f+Stat*40.f;
-            Text(Layer+2,StatNames[Stat],Label(20.f,false),At(1262.f,Y+12.f),LDBroadcast::White);
-            const FBox2D Track=Box(1350.f,Y+2.f,1730.f,Y+22.f);
-            LDBroadcastPaint::Block(P,Layer+2,Track,LDBroadcast::Ink);
-            const float TopPoints=float(FMath::Max(1,TierPoints[LDMilestones::TopTier-1]));
-            for(const int32 Need:TierPoints)
-            {
-                if(Need<=0){continue;}
-                const float Mark=LDBroadcastPaint::BarX(Track,float(Need)/TopPoints);
-                LDBroadcastPaint::Block(P,Layer+3,FBox2D(FVector2D(Mark-1.f*S,Track.Min.Y),FVector2D(Mark+1.f*S,Track.Max.Y)),LDBroadcast::White.CopyWithNewOpacity(.35f));
-            }
+            const float Y=716.f+Stat*40.f;
+            Text(Layer+2,StatNames[Stat],Label(19.f,false),At(1560.f,Y),LDBroadcast::White);
             const int32 Mine=Own&&Own->Points.IsValidIndex(Stat)?Own->Points[Stat]:0;
             const int32 Theirs=Other&&Other->Points.IsValidIndex(Stat)?Other->Points[Stat]:0;
-            const float Mid=float(Track.GetCenter().Y);
-            LDBroadcastPaint::Block(P,Layer+3,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,FMath::Min(1.f,Mine/TopPoints)),Mid-1.f*S)),LDBroadcast::Orange);
-            LDBroadcastPaint::Block(P,Layer+3,FBox2D(FVector2D(Track.Min.X,Mid+1.f*S),FVector2D(LDBroadcastPaint::BarX(Track,FMath::Min(1.f,Theirs/TopPoints)),Track.Max.Y)),
-                Other&&Other->bWinner?LDBroadcast::Gold:LDBroadcast::White);
-            Text(Layer+3,FString::FromInt(Mine),Figure(26.f),At(1790.f,Y+12.f),LDBroadcast::Orange,FVector2D(1.,.5));
-            Text(Layer+3,FString::FromInt(Theirs),Figure(26.f),At(1836.f,Y+12.f),Other&&Other->bWinner?LDBroadcast::Gold:LDBroadcast::White,FVector2D(1.,.5));
+            if(Own){Text(Layer+2,FString::FromInt(Mine),Figure(24.f),At(1690.f,Y),LDBroadcast::SeatInk(uint8(Own->Seat)),FVector2D(1.,.5));}
+            if(Other){Text(Layer+2,FString::FromInt(Theirs),Figure(24.f),At(1800.f,Y),LDBroadcast::SeatInk(uint8(Other->Seat)),FVector2D(1.,.5));}
         }
-    }
-
-    // ---- bottom: the own growth over the five beats ----------------------------------------------------------------------
-    for(int32 Beat=0;Beat<Phases.Num()&&Beat<5;++Beat)
-    {
-        const float X0=72.f+Beat*218.f;
-        LDBroadcastPaint::Block(P,Layer+1,Box(X0,960.f,X0+210.f,1056.f),LDBroadcast::Panel.CopyWithNewOpacity(.9f));
-        Text(Layer+2,Phases[Beat].Label,Label(18.f),At(X0+10.f,976.f),Beat==Phases.Num()-1?LDBroadcast::White:LDBroadcast::Grey);
-        float TX=X0+10.f;
-        for(int32 Index=0;Index<Phases[Beat].Icons.Num()&&TX+44.f<=X0+206.f;++Index){Tile(Layer+2,Phases[Beat].Icons[Index],TX,994.f,44.f);TX+=48.f;}
-        if(Phases[Beat].Icons.IsEmpty()){Text(Layer+2,TEXT("—"),Label(20.f,false),At(X0+12.f,1016.f),LDBroadcast::Mute);}
     }
     // The hover card of the tile under the pointer: the same text the match's cards show (name, kind, the rule), with the
     // seat's numbers from its frozen final attributes, beside the tile and kept on the page.
