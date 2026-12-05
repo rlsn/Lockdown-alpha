@@ -208,10 +208,6 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         ChanceBp=FMath::Max(ChanceBp,Hit.SkillCritChanceBp);
         Hit.bCritical=ChanceBp>0 && CritRandom.RandRange(0,9999)<ChanceBp;
     }
-    // tab: a release's first hit on a body goes on its tab whole (its crit too); its caster's next basic there settles it.
-    // The release's snapshot decides, so a flight whose caster died still withholds.
-    if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && Hit.CastLedger
-        && Hit.CastLedger->Route(ELDDemoEffectOp::Tab)) { WithholdTab(Hit,*Body,NowMs); }
     // A primary basic settles the tabs its body ran on this one.
     if (Source && !bProtected && !Body->Tabs.IsEmpty()) { SettleTabs(Hit,*Body,NowMs); }
     // tally_double marks each struck body once per release; a tether ties the first one.
@@ -237,7 +233,12 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     {
         Hit.BaseP2+=LDSkillCraft::PercentHealthP2(Body->Resources.MaxHpP2,Body->Resources.HpP2,Hit.TargetMaxHPRatioBp,
             Hit.TargetHPRatioBp,Body->Victim.Kind==ELDVictimKind::Contender,Hit.TargetHPCapP2);
+        Hit.TargetMaxHPRatioBp=0;
+        Hit.TargetHPRatioBp=0;
     }
+    // Freeze target-health contributions at the initial hit, before recording the delayed share.
+    if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && Hit.CastLedger
+        && Hit.CastLedger->Route(ELDDemoEffectOp::Tab)) { WithholdTab(Hit,*Body,NowMs); }
     const bool bCritical=Hit.bCritical;
     FLDDamageEvaluationInput Evaluation;
     Evaluation.Definition.Emplace(Hit.BaseP2,Hit.ADRatioBp,Hit.APRatioBp,Hit.MaxHPRatioBp);

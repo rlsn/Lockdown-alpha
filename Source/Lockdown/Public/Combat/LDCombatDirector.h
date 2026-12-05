@@ -56,8 +56,10 @@ struct FLDCombatDashContact;
 // direct hit of this release already gained MOMENTUM.SkillHit; bAutoRecast marks a
 // K06 repeat (it never repeats again).
 struct FLDCombatHit;
+struct FLDShieldCardSnapshot;
 struct FLDCombatCastLedger
 {
+    TSharedPtr<const FLDShieldCardSnapshot> ShieldCards;
     TArray<FLDCombatBodyRef> MomentumStruck;
     // The bodies this release already hard-controlled: one release controls each body once (bounces, pierces, pulses and
     // repeats included).
@@ -229,6 +231,11 @@ struct FLDPassiveEffectRef
         default: return false;
         }
     }
+};
+
+struct FLDShieldCardSnapshot
+{
+    TArray<FLDPassiveEffectRef> Strikes, Spends, Guards;
 };
 
 // One learned active (or the innate D) as its release compiles it: the authored target and value set with the build and skill

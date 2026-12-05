@@ -1209,7 +1209,8 @@ bool ALDCombatDirector::OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCom
         }
     }
     TArray<FLDPassiveEffectRef> ShieldStrikes;
-    if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::ShieldDamage,Host,ShieldStrikes,Error)) { return false; }
+    if (Hit.CastLedger && Hit.CastLedger->ShieldCards) { ShieldStrikes=Hit.CastLedger->ShieldCards->Strikes; }
+    else if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::ShieldDamage,Host,ShieldStrikes,Error)) { return false; }
     if (!ShieldStrikes.IsEmpty() && Holder.Shield.IsSet() && Holder.Shield->ExpiresAtMs>NowMs && Holder.Resources.ShieldP2>0
         && ChainAllows(Hit,TEXT("shield_damage")))
     {
@@ -1226,7 +1227,8 @@ bool ALDCombatDirector::OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCom
     }
     // The host's hit may consume a share of shield; explicit conversion is not an enemy breaking a shield.
     TArray<FLDPassiveEffectRef> Spends;
-    if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::ShieldSpend,Host,Spends,Error)) { return false; }
+    if (Hit.CastLedger && Hit.CastLedger->ShieldCards) { Spends=Hit.CastLedger->ShieldCards->Spends; }
+    else if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::ShieldSpend,Host,Spends,Error)) { return false; }
     if (!Spends.IsEmpty() && Holder.Shield.IsSet() && Holder.Shield->ExpiresAtMs>NowMs && Holder.Resources.ShieldP2>0
         && ChainAllows(Hit,TEXT("shield_spend")))
     {
@@ -2116,7 +2118,8 @@ bool ALDCombatDirector::OnDamageDealtCards(FLDBodyCombatState& Source, const FLD
     if (ActualDamageP2<=0 || Source.bPendingDeath || !IsNativeDirectHit(Hit) || Hit.bDotTick || Hit.bPeriodic
         ||Hit.SourceEntity==Hit.Target.Victim.EntityId) { return true; }
     TArray<FLDPassiveEffectRef> Guards;
-    if (!HostedOn(Source.AttributeProjection,ELDDemoEffectOp::OverhealShield,Hit.Source,Guards,Error)) { return false; }
+    if (Hit.CastLedger && Hit.CastLedger->ShieldCards) { Guards=Hit.CastLedger->ShieldCards->Guards; }
+    else if (!HostedOn(Source.AttributeProjection,ELDDemoEffectOp::OverhealShield,Hit.Source,Guards,Error)) { return false; }
     Guards.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.Effect.RatioBp<=0; });
     if (Guards.IsEmpty()) { return true; }
     // Y29: copies add their share; the live shield of this card stays within its balance cap (copies add their cap).

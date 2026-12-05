@@ -209,6 +209,7 @@ void ALDCombatDirector::DamageBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, in
 {
     if (Bag.HpP2 <= 0) { return; }
     // demolish: a struck bag or wall goes off at once, whoever made it (DemolishInCircle).
+    if (!Bag.bEscort && Hit.DemolishBp > 0 && Hit.EffectId.IsValid() && Hit.EffectId != Bag.Payload.EffectId) { Bag.Payload = Hit; }
     int64 Raw = Hit.DemolishBp > 0 ? Bag.HpP2 : RawBagDamageP2(Hit);
     Bag.HpP2 -= FMath::Min(Raw, Bag.HpP2);
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_HIT t=%lld owner=%s by=%s via=%s damage=%lld hp=%lld"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity),

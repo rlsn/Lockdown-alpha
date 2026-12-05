@@ -995,6 +995,7 @@ void ALDCombatDirector::DemolishInCircle(const FVector& Centre, double RadiusCm,
         if (!Ground.bTrap || !Reached(Ground.Payload.EffectId) || (Ground.bTriggered && Ground.ReadyAtMs<=NowMs)
             || Gap(Ground.CentreCm)>RadiusCm+Ground.InnerRadiusCm) { continue; }
         Ground.Payload=Payload;
+        Ground.OuterRatioBp=10000;
         Ground.bTriggered=true;
         Ground.ReadyAtMs=NowMs;
         ++Traps;

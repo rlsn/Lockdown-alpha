@@ -476,11 +476,11 @@ void ALDCombatDirector::LinkSegments(TArray<FLDCombatLinkSegment>& Out) const
     for (const FLDCombatGroundEffect& Ground : GroundEffects)
     {
         if (!Ground.bTriggered)
-        { Ends.Add({Ground.CreatedSerial,SerialId(Ground.CreatedSerial),Ground.CentreCm,Ground.Payload.SourceEntity,false}); }
+        { Ends.Add({Ground.CreatedSerial,Ground.ObservedKey.IsValid()?Ground.ObservedKey:SerialId(Ground.CreatedSerial),Ground.CentreCm,Ground.Payload.SourceEntity,false}); }
     }
     for (const FLDCombatZone& Zone : Zones)
     {
-        Ends.Add({Zone.CreatedSerial,Zone.EffectId,Zone.CentreCm,Zone.SourceEntity,false});
+        Ends.Add({Zone.CreatedSerial,Zone.ObservedKey.IsValid()?Zone.ObservedKey:Zone.EffectId,Zone.CentreCm,Zone.SourceEntity,false});
     }
     for (const FLDCombatTape& Tape : Tapes)
     {

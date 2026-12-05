@@ -2336,6 +2336,76 @@ const FLDCombatHit* PendingOn(FFixture& F, const FLDCombatBodyRef& Target)
 }
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDShieldReleaseSnapshotTest, "Lockdown.Rules.Combat.Cards.ShieldReleaseSnapshot",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDShieldReleaseSnapshotTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    for (const TCHAR* Card : {TEXT("build_burn_guard"), TEXT("build_shield_strike"), TEXT("build_shield_reserve")})
+    for (const bool bInstalledAtRelease : {false, true})
+    {
+        FFixture F;
+        if (!F.Init(*this)) { return false; }
+        const FLDCombatBodyRef Holder=F.AddBody(), Target=F.AddBody();
+        const TArray<FCard> Cards={{Card, ELDCardTargetKind::Skill, FName(TEXT("craft_q_directional"))}};
+        if (!InstallCards(*this,F,Holder,6,bInstalledAtRelease ? Cards : TArray<FCard>{})) { return false; }
+        F.Now(1000);
+        if (!ReleaseOnQ(*this,F,Holder,TEXT("craft_q_directional"),10000)) { return false; }
+        const auto& Flights=FAccess::Projectiles(*F.Driver);
+        if (!TestTrue(TEXT("A real release creates a flight"),!Flights.IsEmpty() && Flights[0].Payload.CastLedger.IsValid()))
+        { return false; }
+        const TSharedPtr<FLDCombatCastLedger> Ledger=Flights[0].Payload.CastLedger;
+        if (!InstallCards(*this,F,Holder,6,bInstalledAtRelease ? TArray<FCard>{} : Cards)) { return false; }
+        auto& Body=F.Body(Holder);
+        const FGuid Layer=FGuid::NewGuid();
+        Body.Shield=FLDCombatShield{Layer,FGuid::NewGuid(),10000};
+        Body.ShieldLayers.Reset();
+        Body.ShieldLayers.Add({Layer,10000,10000});
+        Body.Resources.ShieldP2=10000;
+        FLDCombatHit Hit=FFixture::Hit(Holder,Target,10000);
+        Hit.Source=SourceOf(ELDCombatSourceKind::Learned,TEXT("craft_q_directional"));
+        Hit.bDirectAbilityDamage=true;
+        Hit.CastLedger=Ledger;
+        FString Error;
+        if (!TestTrue(TEXT("The flight's hit commits: ")+Error,F.Apply(Hit,Error) && F.Flush(Error))) { return false; }
+        const bool bGuard=FCString::Strcmp(Card,TEXT("build_burn_guard"))==0;
+        const bool bSpend=FCString::Strcmp(Card,TEXT("build_shield_reserve"))==0;
+        TestEqual(TEXT("Only a shield rider installed at release adds damage"),F.Body(Target).Resources.HpP2,
+            int64(bInstalledAtRelease && !bGuard ? 87500 : 90000));
+        TestEqual(TEXT("Only the released shield card changes the live shield"),Body.Resources.ShieldP2,
+            int64(bInstalledAtRelease ? (bGuard ? 22000 : bSpend ? 7500 : 10000) : 10000));
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDAllInShortfallTest, "Lockdown.Rules.Combat.Cards.AllInShortfall",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDAllInShortfallTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    for (const int64 StartingMomentum : {int64(1000), int64(0)})
+    {
+        FFixture F;
+        if (!F.Init(*this)) { return false; }
+        const FLDCombatBodyRef Holder=F.AddBody();
+        if (!InstallCards(*this,F,Holder,6,{{TEXT("card_overdraw"),ELDCardTargetKind::Body,FName()},
+            {TEXT("build_all_in"),ELDCardTargetKind::Skill,FName(TEXT("craft_q_directional"))}})) { return false; }
+        F.Now(1000);
+        const int64 InitialHp=F.Body(Holder).Resources.HpP2;
+        if (!ReleaseOnQ(*this,F,Holder,TEXT("craft_q_directional"),StartingMomentum)) { return false; }
+        TestEqual(TEXT("The actual remaining momentum is paid"),F.Body(Holder).Resources.MomentumP2,int64(0));
+        TestTrue(TEXT("The shortfall costs health"),F.Body(Holder).Resources.HpP2<InitialHp);
+        const auto& Flights=FAccess::Projectiles(*F.Driver);
+        if (!TestTrue(TEXT("The release produces a projectile"),!Flights.IsEmpty() && Flights[0].Payload.CastLedger.IsValid()))
+        { return false; }
+        TestEqual(TEXT("The release ledger records only momentum actually spent"),
+            Flights[0].Payload.CastLedger->PaidMomentumP2,StartingMomentum);
+        TestEqual(TEXT("Paying the full cost with health counts as one cost, even at zero momentum"),
+            Flights[0].Payload.PackageScaleBp,int64(10000));
+    }
+    return true;
+}
+
 // ---- Connectors C17-C21 (docs/systems/COMBAT_AND_GROWTH.md): the production dash completion, shield, release and
 // native-hit entries of a fixture contender's installed build.
 namespace LDBuildPrimitivesTests
@@ -7417,9 +7487,28 @@ bool FLDCombatLibraryCreationTargetsTest::RunTest(const FString& Parameters)
     FLDCombatHit Wreck = FFixture::Hit(Caster, Enemy, 1000);
     Wreck.EffectId = FGuid::NewGuid();
     Wreck.DemolishBp = 10000;
+    Ground[0].OuterRatioBp = 6000;
     FAccess::HitBags(*F.Driver, Start, 400, Wreck, 2000);
     bGood &= TestTrue(TEXT("demolish: the trap goes off at once with the demolisher's payload"),
-        Ground[0].bTriggered && Ground[0].ReadyAtMs == 2000 && Ground[0].Payload.EffectId==Wreck.EffectId);
+        Ground[0].bTriggered && Ground[0].ReadyAtMs == 2000 && Ground[0].Payload.EffectId==Wreck.EffectId
+            && Ground[0].OuterRatioBp==10000);
+
+    Ground.Reset();
+    Bags.Reset();
+    FLDCombatBag& EnemyBag = Bags.AddDefaulted_GetRef();
+    EnemyBag.Payload = FFixture::Hit(Enemy, Enemy, 200);
+    EnemyBag.Payload.EffectId = FGuid::NewGuid();
+    EnemyBag.CentreCm = F.Foot(Enemy);
+    EnemyBag.BodyRadiusCm = 50;
+    EnemyBag.BlastRadiusCm = 300;
+    EnemyBag.HpP2 = 100;
+    EnemyBag.ExpiresAtMs = 30000;
+    FAccess::PendingHits(*F.Driver).Reset();
+    FAccess::HitBags(*F.Driver, EnemyBag.CentreCm, 100, Wreck, 2000);
+    bGood &= TestTrue(TEXT("demolish: an enemy bag explodes for the demolisher"),
+        FAccess::AdvanceBags(*F.Driver, 2000, Error) && FAccess::PendingHits(*F.Driver).ContainsByPredicate(
+            [&](const FLDCombatHit& Row) { return Row.Target == Enemy && Row.SourceEntity == Caster.Victim.EntityId
+                && Row.EffectId == Wreck.EffectId; }));
 
     // A settling blast that demolishes an enemy trap listed before it ends that trap and itself, and nothing else.
     Ground.Reset();
@@ -8532,13 +8621,19 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         Sure.Source = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_targeted"));
         Sure.bDirectAbilityDamage = true;
         Sure.SkillCritChanceBp = 10000;
+        Sure.TargetHPRatioBp = 1000;
         Sure.CastLedger = Ledger;
         FLDBodyCombatState& Owed = F.Body(Run.Target);
         Owed.Tabs.Reset();
+        const int64 InitialHp = Owed.Resources.HpP2;
         FString CritError;
         bGood &= TestTrue(TEXT("tab: a sure crit lands: ") + CritError, F.Apply(Sure, CritError));
         bGood &= TestTrue(TEXT("tab: the deferred hit keeps its crit"), Owed.Tabs.Num() == 1 && Owed.Tabs[0].Withheld.IsValid()
             && Owed.Tabs[0].Withheld->bCritical && Owed.Tabs[0].Withheld->PackageScaleBp == 5000);
+        bGood &= TestTrue(TEXT("tab: the target-health contribution is fixed at the original hit"),
+            Owed.Tabs.Num() == 1 && Owed.Tabs[0].Withheld.IsValid()
+                && Owed.Tabs[0].Withheld->BaseP2 == 1000 + InitialHp / 10
+                && Owed.Tabs[0].Withheld->TargetHPRatioBp == 0);
         const int64 ExpiresAt=Owed.Tabs.Num()==1?Owed.Tabs[0].UntilMs:Run.NowMs;
         FString ExpiryError;
         const bool bExpired=FAccess::AdvanceRoutes(*F.Driver,ExpiresAt,ExpiryError);
@@ -8818,6 +8913,16 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         const bool bZoneEndpoint=Links.Num()==1
             && ((FVector::Dist2D(Links[0].A,Stake.CentreCm)<1.&&FVector::Dist2D(Links[0].B,Zone.CentreCm)<1.)
                 ||(FVector::Dist2D(Links[0].B,Stake.CentreCm)<1.&&FVector::Dist2D(Links[0].A,Zone.CentreCm)<1.));
+
+        FLDCombatZone Zone2=Zone;
+        Zone.ObservedKey=FGuid::NewGuid();
+        Zone2.ObservedKey=FGuid::NewGuid();
+        Zone2.CreatedSerial=9003;
+        Zone2.CentreCm+=FVector(100.,0.,0.);
+        FAccess::Zones(*F.Driver)={Zone,Zone2};
+        FAccess::LinkSegments(*F.Driver,Links);
+        bGood &= TestTrue(TEXT("link_line: zones from one release have distinct link keys"),
+            Links.Num()==2 && Links[0].Key.IsValid() && Links[1].Key.IsValid() && Links[0].Key!=Links[1].Key);
 
         FAccess::Zones(*F.Driver).Reset();
         FLDCombatTape Tape;
