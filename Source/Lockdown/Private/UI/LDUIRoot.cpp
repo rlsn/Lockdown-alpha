@@ -1660,16 +1660,19 @@ void ULDUIRoot::RebuildRoster(const ALDGameState& Public,const FGuid& Self,bool 
         if(Seat<8&&SeatCardKeys[Seat]!=Key){SeatCardKeys[Seat]=Key;SeatCardAt[Seat]=Now;}
         const double ChangedAt=Seat<8?SeatCardAt[Seat]:Now;
         // The figure: the seat's hooper, taller toward the middle, dimmer toward the edges.
-        const float Height=FMath::Max(360.f,530.f-45.f*float(Away));
+        // The middle head stays well under the top bar and its links. The portrait's cut-out ends about 12% above
+        // its bottom edge, so the picture drops by that much to put the cut on the feet line, under the solid floor.
+        const float Height=FMath::Max(460.f,640.f-50.f*float(Away));
         const int32 Z=50-Away*5;
         if(UTexture2D* Portrait=LoadObject<UTexture2D>(nullptr,*LDUIBackgrounds::SeatAsset(Seat)))
         {
-            auto* Picture=WidgetTree->ConstructWidget<UImage>();Picture->SetBrushFromTexture(Portrait,true);
+            // The size goes on the brush: UImage's desired-size override is dropped before its Slate widget exists.
             const FVector2D Native(FMath::Max(1,Portrait->GetSizeX()),FMath::Max(1,Portrait->GetSizeY()));
-            Picture->SetDesiredSizeOverride(Native*(Height/Native.Y));
+            FSlateBrush Figure;Figure.SetResourceObject(Portrait);Figure.ImageSize=Native*(Height/Native.Y);
+            auto* Picture=WidgetTree->ConstructWidget<UImage>();Picture->SetBrush(Figure);
             const float Light=Away==0?1.f:Away==1?.92f:.8f;
             Picture->SetColorAndOpacity(FLinearColor(Light,Light,Light));
-            Place(Picture,X,-FeetLift+40.f,FVector2D(.5f,1.f),Z);
+            Place(Picture,X,-FeetLift+Height*.12f,FVector2D(.5f,1.f),Z);
         }
         else{UE_LOG(LogLDUI,Warning,TEXT("LD_LOBBY_SEAT_PORTRAIT_MISSING seat=%d"),Seat);}
         // The last build this member ended the previous match with, on the floor over the plate.

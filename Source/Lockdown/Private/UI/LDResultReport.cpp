@@ -403,7 +403,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
 
     // ---- lower left: where the own damage came from --------------------------------------------------------------------
     {
-        LDBroadcastPaint::Block(P,Layer+1,Box(64.f,640.f,624.f,946.f),LDBroadcast::Panel);
+        LDBroadcastPaint::Block(P,Layer+1,Box(64.f,640.f,624.f,922.f),LDBroadcast::Panel);
         Text(Layer+2,TEXT("你的伤害来源"),Label(26.f),At(90.f,682.f),LDBroadcast::White);
         if(!Own||!bSources){Text(Layer+2,TEXT("伤害统计不可用"),Label(20.f,false),At(90.f,740.f),LDBroadcast::Mute);}
         else if(Sources.IsEmpty()){Text(Layer+2,TEXT("本局没有造成伤害"),Label(20.f,false),At(90.f,740.f),LDBroadcast::Mute);}
@@ -421,7 +421,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
 
     // ---- lower right: the own build beside another seat's, and the stat points -------------------------------------------
     {
-        LDBroadcastPaint::Block(P,Layer+1,Box(642.f,640.f,1856.f,946.f),LDBroadcast::Panel);
+        LDBroadcastPaint::Block(P,Layer+1,Box(642.f,640.f,1856.f,922.f),LDBroadcast::Panel);
         const float ColA=668.f,ColB=1100.f;
         const auto Head=[&](float X,const FSeat* Seat,bool bSelfColumn)
         {
@@ -444,13 +444,13 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         };
         for(int32 Host=0;Host<5;++Host)
         {
-            const float Y=706.f+Host*46.f;
+            const float Y=700.f+Host*43.f;
             HostRow(ColA,Own,Host,Y);HostRow(ColB,Other,Host,Y);
         }
         // The allocated stat points, the own in its seat ink beside the compared seat's.
         for(int32 Stat=0;Stat<StatNames.Num();++Stat)
         {
-            const float Y=716.f+Stat*40.f;
+            const float Y=708.f+Stat*38.f;
             Text(Layer+2,StatNames[Stat],Label(19.f,false),At(1560.f,Y),LDBroadcast::White);
             const int32 Mine=Own&&Own->Points.IsValidIndex(Stat)?Own->Points[Stat]:0;
             const int32 Theirs=Other&&Other->Points.IsValidIndex(Stat)?Other->Points[Stat]:0;
