@@ -378,7 +378,7 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         const float Strength = 2.2f * FMath::Min(1.f + .25f * (StateStacks[Index] - 1), 1.75f) * (bOwnBody ? 1.f : .75f) * FMath::Clamp(EffectScale, .45f, 1.f);
         StateEffects[Index] = Impacts->ShowLoop(*Pivot, StateEffects[Index], Systems[Index], Feet, Head,
             LDSliceVfx::ElementInk(uint8(Index == 0 ? ELDCombatElement::Fire : Index == 1 ? ELDCombatElement::Water : Index == 2 ? ELDCombatElement::Shock
-                : Index == 3 ? ELDCombatElement::Chill : ELDCombatElement::Rot)), .17f * HeightCm, Strength, 1.e4f, bOwnBody);
+                : Index == 3 ? ELDCombatElement::Chill : ELDCombatElement::Rot)), .17f * HeightCm, Strength, 1.e4f, bOwnBody, true);
     }
     // The state on the body itself: a low element-tinted rim shell over the pose, pulsing in the element's own rhythm (burn a
     // warm quick breath, wet a slow sheen, shock a flicker with gaps, chill a long slow creep, rot uneven). One state per body

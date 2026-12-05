@@ -15,6 +15,7 @@
 #include "Development/LDDevelopmentDirector.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Region/LDMapRegistry.h"
+#include "Vision/LDVisionDirector.h"
 #include "World/LDCampDirector.h"
 #include "World/LDSpawnPlacement.h"
 #include "Engine/World.h"
@@ -190,6 +191,25 @@ void ALDGameMode::NotifyLife(const FLDCombatBodyRef& Body, ELDLifeChange Change,
     Notice.LifeRevision = LifeRevision;
     Notice.OccurredAtMs = AtMs;
     NotifyLifeCommitted(Notice);
+    if (Body.Victim.Kind != ELDVictimKind::Contender || (Change != ELDLifeChange::Joined && Change != ELDLifeChange::Respawned)) { return; }
+    const FLDLifeRecord* Spawned = Lives.Find(Body.Victim.EntityId);
+    if (!Spawned || Spawned->Body != Body || !Spawned->Actor.IsValid()) { return; }
+    const ULDMapRegistry* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
+    for (const auto& Pair : Contenders)
+    {
+        ALDPlayerController* Recipient = Pair.Key.Get();
+        const FLDContenderRecord& Member = Pair.Value;
+        if (!Recipient || Member.Kind != ELDContenderKind::Human || Member.bLeft || Member.bDisconnected) { continue; }
+        if (Member.Session != Body.Victim.EntityId)
+        {
+            const FLDLifeRecord* Viewer = Lives.Find(Member.Session);
+            if (!Viewer || Viewer->Phase != ELDLifePhase::Alive || !Viewer->Actor.IsValid() || !Vision || !Registry
+                || Combat->IsHiddenFrom(Member.Session, Body)
+                || Vision->TraceObservation(ALDCombatDirector::FootOf(*Viewer->Actor.Get()), *Spawned->Actor.Get(), Registry->Revision()) != ELDSightResult::Visible)
+            { continue; }
+        }
+        Recipient->ClientPlayerSpawnFx(Spawned->MotionLastFoot);
+    }
 }
 
 bool ALDGameMode::KillCauseOf(const FLDCommittedDeath& Fact, ELDKillCause& OutCause, FGuid& OutCredit, FString& Error) const

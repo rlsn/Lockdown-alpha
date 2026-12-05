@@ -143,7 +143,7 @@ public:
     // and attached to Owner, its user parameters (world space) set on every call. ESystem::Count, a missing asset or a
     // render-less process removes Existing and returns null. The caller keeps the result and destroys it with itself.
     UNiagaraComponent* ShowLoop(USceneComponent& Owner, UNiagaraComponent* Existing, LDSliceVfx::ESystem System, const FVector& Start,
-        const FVector& End, const FLinearColor& Tint, float Width, float Intensity, float Seconds, bool bFocus);
+        const FVector& End, const FLinearColor& Tint, float Width, float Intensity, float Seconds, bool bFocus, bool bBodyStatus = false);
     // A generated system bound to nothing (a fall's knockout plays out after the body is gone), stopped after Seconds.
     UNiagaraComponent* PlayFree(LDSliceVfx::ESystem System, const FVector& Start, const FVector& End, const FLinearColor& Tint, float Width,
         float Seconds, const LDSliceVfx::FLook& Look);
@@ -276,6 +276,7 @@ private:
         float Width, float Intensity, float Seconds, bool bFocus);
     UPROPERTY() TObjectPtr<UNiagaraSystem> RecoveryPickupSystem;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ZapReleaseSystem;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> RotBodySmoke;
     bool LoadSliceAssets();
     bool bSliceAssetsTried = false, bSliceAssetsReady = false;
     UPROPERTY() TObjectPtr<UMaterialInterface> SliceMaterial;

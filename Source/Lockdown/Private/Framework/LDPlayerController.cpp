@@ -8,6 +8,7 @@
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDPlaytestTrace.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDImpactFx.h"
 #include "Character/LDCameraSettings.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Probes/LDDemoEntryProbe.h"
@@ -140,6 +141,14 @@ void ALDPlayerController::OnRep_OwnerState()
         Inspected.Invalidate();
         InspectedEpoch=0;
         ClearControls(true);
+    }
+}
+
+void ALDPlayerController::ClientPlayerSpawnFx_Implementation(FVector_NetQuantize Foot)
+{
+    if (ULDImpactFxSubsystem* Effects = GetWorld()->GetSubsystem<ULDImpactFxSubsystem>())
+    {
+        Effects->PlayBodyEvent(LDSliceVfx::EBodyEvent::PlayerSpawn, Foot);
     }
 }
 

@@ -36,10 +36,11 @@
 
 namespace LDImpactFxDetail
 {
+    constexpr TCHAR RotBodySmokePath[] = TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_毒馊腐_脚下烟雾.NS_毒馊腐_脚下烟雾");
     constexpr float MaxWaitSeconds = .5f;
     // Each runtime label owns all Niagara layers of one event and cooks their authored dependencies.
     const TCHAR* const BodyEventNames[] = {
-        TEXT("特效_角色升级"), TEXT("特效_净化"), TEXT("特效_过载"), TEXT("特效_破盾"), TEXT("特效_暴击"), TEXT("特效_普攻受击")
+        TEXT("特效_角色升级"), TEXT("特效_净化"), TEXT("特效_过载"), TEXT("特效_破盾"), TEXT("特效_暴击"), TEXT("特效_普攻受击"), TEXT("特效_玩家出生")
     };
     static_assert(UE_ARRAY_COUNT(BodyEventNames) == int32(LDSliceVfx::EBodyEvent::Count));
 
@@ -67,7 +68,7 @@ void ULDImpactFxSubsystem::OnWorldBeginPlay(UWorld& World)
     const auto ObjectOf = [](const FString& Package) { return FSoftObjectPath(Package + TEXT(".") + FPackageName::GetShortName(Package)); };
     TArray<FSoftObjectPath> Paths{FSoftObjectPath(ULDCombatVfxCatalog::AssetPath), FSoftObjectPath(ULDCombatVfxCatalog::DefaultBurst),
         FSoftObjectPath(ULDCombatVfxCatalog::DefaultZone), FSoftObjectPath(TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_血包_拾取.NS_血包_拾取")),
-        FSoftObjectPath(TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_电你个哆嗦_释放.NS_电你个哆嗦_释放")), ObjectOf(LDSliceVfx::BodyGlowMaterial)};
+        FSoftObjectPath(TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_电你个哆嗦_释放.NS_电你个哆嗦_释放")), ObjectOf(LDSliceVfx::BodyGlowMaterial), FSoftObjectPath(LDImpactFxDetail::RotBodySmokePath)};
     for (int32 System = 0; System < int32(LDSliceVfx::ESystem::Count); ++System) { Paths.Add(ObjectOf(LDSliceVfx::EditableSystemPackage(LDSliceVfx::ESystem(System)))); }
     if (!bFrontend && FApp::CanEverRender())
     {
@@ -111,6 +112,7 @@ void ULDImpactFxSubsystem::FinishLoad()
     BurstSystem = Catalog && Catalog->Burst ? Catalog->Burst.Get() : LoadObject<UNiagaraSystem>(nullptr, ULDCombatVfxCatalog::DefaultBurst);
     ZoneSystem = Catalog && Catalog->Zone ? Catalog->Zone.Get() : LoadObject<UNiagaraSystem>(nullptr, ULDCombatVfxCatalog::DefaultZone);
     RecoveryPickupSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_血包_拾取.NS_血包_拾取"));
+    RotBodySmoke = LoadObject<UNiagaraSystem>(nullptr, LDImpactFxDetail::RotBodySmokePath);
     ZapReleaseSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_电你个哆嗦_释放.NS_电你个哆嗦_释放"));
     GeneratedSystems.SetNum(int32(LDSliceVfx::ESystem::Count));
     for (int32 System = 0; System < GeneratedSystems.Num(); ++System)
@@ -1552,16 +1554,19 @@ UNiagaraComponent* ULDImpactFxSubsystem::Play(LDSliceVfx::ESystem System, const 
 }
 
 UNiagaraComponent* ULDImpactFxSubsystem::ShowLoop(USceneComponent& Owner, UNiagaraComponent* Existing, LDSliceVfx::ESystem System,
-    const FVector& Start, const FVector& End, const FLinearColor& Tint, float Width, float Intensity, float Seconds, bool bFocus)
+    const FVector& Start, const FVector& End, const FLinearColor& Tint, float Width, float Intensity, float Seconds, bool bFocus, bool bBodyStatus)
 {
     EnsureLoaded();
-    UNiagaraSystem* Wanted = FApp::CanEverRender() && System != LDSliceVfx::ESystem::Count ? GetSystem(System) : nullptr;
+    const bool bRotSmoke = bBodyStatus && System == LDSliceVfx::ESystem::RotState;
+    UNiagaraSystem* Wanted = bRotSmoke ? RotBodySmoke.Get() : GetSystem(System);
+    if (!FApp::CanEverRender()) { Wanted = nullptr; }
     if (IsValid(Existing) && (!Wanted || Existing->GetAsset() != Wanted))
     {
         Existing->DestroyComponent();
         Existing = nullptr;
     }
     if (!Wanted || !Owner.GetOwner()) { return nullptr; }
+    const bool bAtFeet = System == LDSliceVfx::ESystem::ShieldState || bRotSmoke;
     UNiagaraComponent* Effect = Existing;
     if (!IsValid(Effect))
     {
@@ -1569,18 +1574,25 @@ UNiagaraComponent* ULDImpactFxSubsystem::ShowLoop(USceneComponent& Owner, UNiaga
         if (!Effect) { return nullptr; }
         Effect->SetAutoActivate(false);
         Effect->SetAsset(Wanted);
-        // The parameters are world positions; the component only follows Owner for culling and lifetime.
-        Effect->SetAbsolute(true, true, true);
+        // Foot effects use the component transform. The other loops consume absolute world-space endpoints.
+        Effect->SetAbsolute(!bAtFeet, true, true);
         Effect->SetupAttachment(&Owner);
         Effect->RegisterComponent();
     }
-    Effect->SetVariableVec3(LDImpactFxDetail::UserStart, Start);
-    Effect->SetVariableVec3(LDImpactFxDetail::UserEnd, End);
-    Effect->SetVariableLinearColor(LDImpactFxDetail::UserTint, Tint);
-    Effect->SetVariableFloat(LDImpactFxDetail::UserWidth, Width);
-    Effect->SetVariableFloat(LDImpactFxDetail::UserIntensity, Intensity);
-    Effect->SetVariableFloat(LDImpactFxDetail::UserDuration, Seconds);
-    Effect->SetVariableFloat(LDImpactFxDetail::UserFocus, bFocus ? 1.f : 0.f);
+    if (bAtFeet)
+    {
+        Effect->SetWorldLocation(Start);
+    }
+    else
+    {
+        Effect->SetVariableVec3(LDImpactFxDetail::UserStart, Start);
+        Effect->SetVariableVec3(LDImpactFxDetail::UserEnd, End);
+        Effect->SetVariableLinearColor(LDImpactFxDetail::UserTint, Tint);
+        Effect->SetVariableFloat(LDImpactFxDetail::UserWidth, Width);
+        Effect->SetVariableFloat(LDImpactFxDetail::UserIntensity, Intensity);
+        Effect->SetVariableFloat(LDImpactFxDetail::UserDuration, Seconds);
+        Effect->SetVariableFloat(LDImpactFxDetail::UserFocus, bFocus ? 1.f : 0.f);
+    }
     if (!Effect->IsActive()) { Effect->Activate(true); }
     return Effect;
 }
