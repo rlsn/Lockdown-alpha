@@ -271,6 +271,7 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             Ground.CreatedSerial=++NextAreaSerial;
         }
         GroundEffects.Add(MoveTemp(Ground));
+        bHandled=Target.Mode==ELDDemoTargetMode::GroundPoint;
     }
     return true;
 }

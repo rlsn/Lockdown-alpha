@@ -6583,8 +6583,27 @@ bool FLDCombatLibraryCommonSenseBuildsTest::RunTest(const FString& Parameters)
             && FVector::Dist2D(Bags[0].CentreCm, B.F.Foot(B.Enemy)) < 1. && FMath::Abs(Bags[0].Along.X) < 1e-3);
         bGood &= TestTrue(TEXT("and carries the locked hit"), Bags.Num() == 1
             && Bags[0].Payload.EffectId == B.Payload.EffectId && Bags[0].Payload.BaseP2 == B.Payload.BaseP2);
+        bGood &= TestFalse(TEXT("The wall does not replace the locked hit"), bHandled);
         bGood &= TestTrue(TEXT("and walks out of the wall raised on it"), Bags.Num() == 1
             && Bags[0].Ghosts.Contains(TWeakObjectPtr<ALDCharacter>(&B.F.Actor(B.Enemy))));
+    }
+    // A ground mine carries the delivery; a locked mine is additional to the locked hit.
+    for (const bool bLocked : {false, true})
+    {
+        FBuild B;
+        bool bHandled = false;
+        if (!Setup(B, bLocked ? TEXT("craft_q_targeted") : TEXT("craft_q_ground"), {TEXT("build_mine")}, 300)
+            || !TestTrue(TEXT("The mine is placed: ") + B.Error, Raise(B, B.F.Foot(B.Enemy), bHandled)))
+        { return false; }
+        bGood &= TestEqual(TEXT("Only the ground mine handles the delivery"), bHandled, !bLocked);
+        bGood &= TestTrue(TEXT("The mine carries the released payload"), FAccess::Ground(*B.F.Driver).ContainsByPredicate(
+            [&B](const FLDCombatGroundEffect& Ground) { return Ground.bTrap && Ground.Payload.EffectId == B.Payload.EffectId; }));
+        if (bLocked)
+        {
+            bGood &= TestTrue(TEXT("The locked mine leaves the normal hit available: ") + B.Error,
+                !bHandled && Locked(B) && FAccess::PendingHits(*B.F.Driver).ContainsByPredicate(
+                    [&B](const FLDCombatHit& Hit) { return Hit.Target == B.Enemy; }));
+        }
     }
     // D: a locked skewer strikes its target and goes on through it as its slot's flight, a seen line behind it.
     {
@@ -6625,8 +6644,10 @@ bool FLDCombatLibraryCommonSenseBuildsTest::RunTest(const FString& Parameters)
         Wreck.EffectId = FGuid::NewGuid();
         Wreck.DemolishBp = 10000;
         FAccess::HitBags(*B.F.Driver, Bags[0].CentreCm, 100, Wreck, 1200);
-        bGood &= TestTrue(TEXT("拆迁队 sets off an enemy's wall at once, whatever its life"), Bags.Num() == 1 && Bags[0].HpP2 <= 0);
+        bGood &= TestTrue(TEXT("拆迁队 sets off an enemy's wall with the demolisher's payload"), Bags.Num() == 1
+            && Bags[0].HpP2 <= 0 && Bags[0].Payload.EffectId == Wreck.EffectId);
         Bags[0].HpP2 = 10000;
+        Bags[0].Payload = B.Payload;
         FVector Near;
         bGood &= TestTrue(TEXT("The owner kicks its own wall"), FAccess::OwnBagNearest(*B.F.Driver, B.Owner.Victim.EntityId, Bags[0].ObservedKey,
             B.F.Foot(B.Owner), Near));
