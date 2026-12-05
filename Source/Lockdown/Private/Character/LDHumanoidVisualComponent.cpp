@@ -265,7 +265,6 @@ void ULDHumanoidVisualComponent::ClearImpacts()
     UWorld* World = GetWorld();
     if (auto* Impacts = World ? World->GetSubsystem<ULDImpactFxSubsystem>() : nullptr) { Impacts->ClearFor(*this); }
     if (IsValid(DashTrail)) { DashTrail->DeactivateImmediate(); }
-    bTelegraphShown = false;
     bDashing = false;
 }
 
@@ -276,6 +275,25 @@ bool ULDHumanoidVisualComponent::CanShowImpact() const
         && Mesh && Mesh->IsVisible() && !Mesh->bHiddenInGame;
 }
 
+bool ULDHumanoidVisualComponent::ReadGroundWindup(FGroundWindup& Out) const
+{
+    const bool bAttack = Action == LDBodyMotion::EAction::Attack;
+    const bool bCast = Action == LDBodyMotion::EAction::Cast && LDCastLook::IsCast(ShownCast);
+    const float Age = ShownAge();
+    if ((!bAttack && !bCast) || !Pivot || !CanShowImpact() || Age < 0.f || Age >= ActionImpactSeconds)
+    {
+        return false;
+    }
+    const FTransform& Space = Pivot->GetComponentTransform();
+    Out.Feet = Space.TransformPosition(FVector(0, 0, -HalfHeight));
+    Out.Forward = GetOwner()->GetActorForwardVector().GetSafeNormal2D();
+    Out.Cast = bCast ? ShownCast : FLDObservedCastView();
+    Out.Progress = Age / ActionImpactSeconds;
+    Out.ComboStep = bAttack ? FMath::Clamp<uint8>(ComboStep, 1, 3) : 0;
+    Out.bCommit = bCast && bCommitTell;
+    return true;
+}
+
 void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
 {
     UWorld* World = GetWorld();
@@ -284,59 +302,21 @@ void ULDHumanoidVisualComponent::UpdateSlice(float EffectScale)
     const bool bSkill = Action == LDBodyMotion::EAction::Cast && LDCastLook::IsCast(ShownCast);
     if (!Impacts || !Art || !FApp::CanEverRender() || !CanShowImpact() || EffectScale <= 0.f || (!bAttack && !bSkill))
     {
-        // A withdrawn, cancelled or ended windup takes its telegraph with it.
-        if (bTelegraphShown && Impacts) { Impacts->ClearTelegraphs(*this); }
-        bTelegraphShown = false;
         return;
     }
     const FTransform& Space = Pivot->GetComponentTransform();
-    const FVector Feet = Space.TransformPosition(FVector(0, 0, -HalfHeight));
     const FVector Facing = GetOwner() ? GetOwner()->GetActorForwardVector() : Space.GetUnitAxis(EAxis::X);
     const float Age = ShownAge();
     const uint8 Step = FMath::Clamp<uint8>(ComboStep, 1, 3);
-    if (TelegraphOnset != ActionOnset)
+    if (SliceActionOnset != ActionOnset)
     {
-        TelegraphOnset = ActionOnset;
-        // A new windup ends the releases of the cast before it (repeated casts never stack their bursts).
+        SliceActionOnset = ActionOnset;
         Impacts->EndReleases(*this);
-        // A skill windup first seen after release shows no telegraph.
-        if (bSkill && Mesh && Age < ActionImpactSeconds)
-        {
-            const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Telegraph, bOwnBody, bOwnBody);
-            // Each layer supplies its own geometry and ink. Danger information is independent of tuning.
-            const FVector Floor = Impacts->FloorUnder(Feet);
-            const FVector Ahead = FVector(Facing.X, Facing.Y, 0.).GetSafeNormal();
-            const FVector Hand = Mesh->GetSocketLocation(Art->HandBone);
-            const float Reach = float(ShownCast.ReachCm);
-            for (const LDSliceVfx::FCastLayer& Layer : LDSliceVfx::CastLayers(ShownCast, LDSliceVfx::ECastPhase::Telegraph, bOwnBody))
-            {
-                if (Layer.bAlong && Ahead.IsNearlyZero()) { continue; }
-                const FVector Start = Layer.Anchor == LDSliceVfx::ECastAnchor::Hand ? Hand : Floor;
-                const FVector End = Layer.bAlong ? Floor + Ahead * Reach : Layer.bAim ? Floor + Ahead * 40.f : Start;
-                LDSliceVfx::FLook Lit = Look;
-                Lit.Glow *= Layer.Glow;
-                bTelegraphShown |= Impacts->Play(Layer.System, *this, Start, End, LDSliceVfx::CastInkOf(Layer.Ink, ShownCast, Look),
-                    Layer.bSized ? Layer.Width * Look.Size : Layer.Width, ActionImpactSeconds, Lit, Age, true,
-                    LDImpactFx::EBudget::Telegraph, Layer.bDecor) != nullptr;
-            }
-        }
-    }
-    // C-09 commit tell (minimal, until the visual team's own): a committing windup adds a wide hot ring at the feet over its
-    // usual telegraph, from when the tell is first seen to its release (a heavy cast's ring is one of its own layers).
-    const bool bHeavyCast = bSkill && LDCastLook::TierOf(ShownCast) == LDCastLook::ETier::Heavy;
-    if (bSkill && bCommitTell && !bHeavyCast && CommitTellOnset != ActionOnset && Age < ActionImpactSeconds)
-    {
-        CommitTellOnset = ActionOnset;
-        const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Telegraph, bOwnBody, bOwnBody);
-        const FVector Floor = Impacts->FloorUnder(Feet);
-        bTelegraphShown |= Impacts->Play(LDSliceVfx::ESystem::CastBrace, *this, Floor, Floor, FLinearColor(1.f, .38f, .04f), 150.f,
-            ActionImpactSeconds, Look, Age, true) != nullptr;
     }
     // Record the basic strike so the victim's impact can still resolve its direction and combo stage.
     if (bAttack && SwingReleasedOnset != ActionOnset && Age >= ActionImpactSeconds)
     {
         SwingReleasedOnset = ActionOnset;
-        bTelegraphShown = false;
         const float Late = Age - ActionImpactSeconds;
         if (Late < .2f)
         {
@@ -837,6 +817,13 @@ bool ULDHumanoidVisualComponent::TracePresentedModel(const FVector& Start, const
     return LDModelPicking::TraceSkinned(*PickingModel, PickingPose, Transform.InverseTransformPosition(Start),
         Transform.InverseTransformPosition(End), [this, LODIndex](int32 Material) { return Mesh->IsMaterialSectionShown(Material, LODIndex); },
         OutFraction);
+}
+
+bool ULDHumanoidVisualComponent::ReadGroundIndicatorOccluder(FBox& OutBounds) const
+{
+    if (!CanShowImpact() || !Mesh->GetSkeletalMeshAsset()) { return false; }
+    OutBounds = Mesh->Bounds.GetBox().ExpandBy(2.);
+    return OutBounds.IsValid != 0;
 }
 
 bool ULDHumanoidVisualComponent::PresentedPickVolume(FVector& OutFoot, FVector& OutTop, double& OutRadiusCm) const

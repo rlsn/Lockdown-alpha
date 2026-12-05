@@ -3964,7 +3964,11 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
     const FVector2D ClipMin(-8.,-8.),ClipMax(LocalSize.X+8.,LocalSize.Y+8.);
     auto Lines=[&](const TArray<FVector2D>& Points,FLinearColor Color,float Thickness=2.f)
     {
-        if(Points.Num()>=2){FSlateDrawElement::MakeLines(E,Layer,G.ToPaintGeometry(),Points,ESlateDrawEffect::None,Color,true,Thickness);}
+        if(Points.Num()>=2)
+        {
+            FSlateDrawElement::MakeLines(E,Layer,G.ToPaintGeometry(),Points,ESlateDrawEffect::None,
+                LDWorldIndicatorStyle::Ink(Color),true,Thickness*LDWorldIndicatorStyle::StrokeScale);
+        }
     };
     const FLDWorldProjector Projector(PC);
     auto Project=[&](const FVector& P,FVector2D& Out)

@@ -1437,8 +1437,7 @@ namespace
                 }
                 else if (Look == TEXT("world"))
                 {
-                    // World marks on their real actors: the own body's mark under A, a flagpole circle held by one (round V1)
-                    // and a contested one (round A3).
+                    // A flagpole circle held by one (round V1) and a contested one (round A3).
                     UWorld* const MarkWorld = &Target;
                     const TSharedRef<TArray<TWeakObjectPtr<AActor>>> Marks = MakeShared<TArray<TWeakObjectPtr<AActor>>>();
                     const auto ClearMarks = [Marks]()
@@ -1448,15 +1447,6 @@ namespace
                     };
                     const auto FeetOf = [](const TWeakObjectPtr<ULDHumanoidVisualComponent>& Body)
                     { return Body.IsValid() && Body->GetOwner() ? Body->GetOwner()->GetActorLocation() - FVector(0, 0, 90) : FVector::ZeroVector; };
-                    const auto OwnMark = [MarkWorld, Marks, A]()
-                    {
-                        APawn* Pawn = A.IsValid() ? ::Cast<APawn>(A->GetOwner()) : nullptr;
-                        ALDOwnBodyMarker* Mark = Pawn ? MarkWorld->SpawnActor<ALDOwnBodyMarker>() : nullptr;
-                        UE_LOG(LogLDContent, Display, TEXT("LD_PROOF_OWN_MARK pawn=%d marker=%d"), Pawn ? 1 : 0, Mark ? 1 : 0);
-                        if (!Mark) { return; }
-                        Mark->Track(Pawn, 2);
-                        Marks->Add(Mark);
-                    };
                     const auto Circle = [MarkWorld, Marks, FeetOf](TWeakObjectPtr<ULDHumanoidVisualComponent> At, double Radius, ELDCircleState State)
                     {
                         return [MarkWorld, Marks, FeetOf, At, Radius, State]()
@@ -1468,7 +1458,7 @@ namespace
                             Marks->Add(Mark);
                         };
                     };
-                    ChainJobs.Add({Look, TEXT("world-circles"), {{0.f, OwnMark}, {0.f, Circle(V1, 330., ELDCircleState::Solo)}, {0.f, Circle(A3, 300., ELDCircleState::Contested)}},
+                    ChainJobs.Add({Look, TEXT("world-circles"), {{0.f, Circle(V1, 330., ELDCircleState::Solo)}, {0.f, Circle(A3, 300., ELDCircleState::Contested)}},
                         nullptr, ClearMarks, false, 1.f, .6f, 24});
                     // A recovery orb by V1, and the flagged hits at 0.3 s: a critical on V2, a broken shield on V3, an absorbed
                     // one on A2 and a parry on A3.

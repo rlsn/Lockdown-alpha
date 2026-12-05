@@ -912,7 +912,19 @@ void ULDImpactFxSubsystem::WarmUp()
     }
     const FVector Under(0., 0., -20000.);
     TArray<UNiagaraSystem*> Systems{BurstSystem.Get(), ZoneSystem.Get()};
-    for (UNiagaraSystem* Generated : GeneratedSystems) { if (Generated) { Systems.Add(Generated); } }
+    using ES = LDSliceVfx::ESystem;
+    for (int32 Index = 0; Index < GeneratedSystems.Num(); ++Index)
+    {
+        const ES System = ES(Index);
+        // Slate supplies these cues. OwnMark remains available for the short attachment burst.
+        if (System == ES::Tell1 || System == ES::Tell2 || System == ES::Tell3 || System == ES::HoseTell
+            || System == ES::ZapCharge || System == ES::SeetheTell || System == ES::ColaTell
+            || System == ES::CastAim || System == ES::CastBrace || System == ES::OwnMark)
+        {
+            continue;
+        }
+        if (UNiagaraSystem* Generated = GeneratedSystems[Index].Get()) { Systems.Add(Generated); }
+    }
     if (Catalog) { Systems.Add(Catalog->SwingTrail.Get()); }
     // The shipped packs (a landing's dust) load and compile here too, not in the first landing's frame.
     for (int32 Pack = 0; Pack < int32(LDSliceVfx::EPack::Count); ++Pack) { Systems.Add(LoadPack(LDSliceVfx::EPack(Pack))); }

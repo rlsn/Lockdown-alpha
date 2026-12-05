@@ -4,9 +4,6 @@
 #include "LDPointerFeedback.generated.h"
 
 class ALDPlayerController;
-class UInstancedStaticMeshComponent;
-class UMaterialInstanceDynamic;
-class UStaticMeshComponent;
 
 // The owning player's pointer feedback (control feel): the ground marker of an own move order (green, or a red cross
 // where the local route check already fails) and of an own attack-move (the same marker in red), the attack marker on the own attack order's target, the hover ring
@@ -18,7 +15,6 @@ class LOCKDOWN_API ALDPointerFeedback : public AActor
     GENERATED_BODY()
 public:
     ALDPointerFeedback();
-    virtual void Tick(float Delta) override;
     void Bind(ALDPlayerController& Player);
     // bAttack draws the attack-move's red ring instead of the move's green one; an unreachable point is the same red cross.
     void ShowMove(const FVector& GroundCm, bool bReachable, bool bAttack = false);
@@ -34,32 +30,31 @@ public:
     static constexpr float MoveSeconds = .45f;
     static constexpr float CrossSeconds = .6f;
     static constexpr float AttackSeconds = .5f;
-    // What the last frame placed, for DEV captures.
-    bool ShowsMove() const { return bMoveShown; }
-    bool ShowsAttack() const { return bAttackShown; }
-    bool ShowsHover() const { return bHoverShown; }
-    bool ShowsSelected() const { return bSelectedShown; }
-    int32 ShownWaypoints() const { return QueueWaypoints.Num(); }
-private:
-    enum class ERing : uint8 { Move, Attack, Hover, Selected, AttackMove, Count };
+    struct FStroke
+    {
+        FVector Start, End;
+        FLinearColor Color;
+        float Thickness;
+    };
     struct FRing
     {
-        TArray<TObjectPtr<UStaticMeshComponent>> Dashes, Shades;
+        FVector Centre;
+        double Radius;
+        FLinearColor Color;
+        float Thickness;
+        bool bUnderBodies = false;
+        bool bBrackets = false;
     };
-    UStaticMeshComponent* NewPart(const TCHAR* Name, UMaterialInstanceDynamic* Paint);
-    // Places Ring's dashes around Centre at Radius, turned by Turn degrees; a zero scale hides them.
-    void PlaceRing(ERing Ring, const FVector& Centre, float Radius, float Turn, float Scale);
-    void HideRing(ERing Ring);
+    void ReadMarks(TArray<FStroke>& Strokes, TArray<FRing>& Rings) const;
+    bool ShowsMove() const;
+    bool ShowsAttack() const;
+    bool ShowsHover() const;
+    bool ShowsSelected() const;
+    int32 ShownWaypoints() const { return QueueWaypoints.Num(); }
+private:
     bool TargetFeet(const FGuid& Handle, uint32 Epoch, FVector& Out) const;
-    // Rebuilds the queue rings and path dashes from the body's current feet.
-    void PlaceQueue();
-    FRing Rings[int32(ERing::Count)];
-    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Parts;
-    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Cross;
-    // Queue rings and path dashes: one instanced part per paint.
-    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> QueueMove;
-    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> QueueAttack;
-    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> QueueShade;
+    void ReadQueueMarks(TArray<FStroke>& Strokes, TArray<FRing>& Rings) const;
+    double Now() const;
     TArray<FVector> QueueWaypoints;
     TArray<bool> QueueAttackFlags;
     FVector QueueGoal = FVector::ZeroVector;
@@ -68,8 +63,7 @@ private:
     FVector MoveAt = FVector::ZeroVector;
     FGuid AttackHandle, HoverHandle, SelectedHandle;
     uint32 AttackEpoch = 0, HoverEpoch = 0, SelectedEpoch = 0;
-    double Clock = 0, MoveFrom = -1, AttackFrom = -1;
+    double MoveFrom = -1, AttackFrom = -1;
     bool bMoveReachable = true;
     bool bMoveAttack = false;
-    bool bMoveShown = false, bAttackShown = false, bHoverShown = false, bSelectedShown = false;
 };
