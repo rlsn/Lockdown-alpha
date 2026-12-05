@@ -1197,6 +1197,21 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             Text.Contains(TEXT("实际付出劲"))&&Text.Contains(TEXT("当前技能劲耗"))&&Text.Contains(TEXT("生命补的劲"))
                 &&Text.Contains(TEXT("300%"))&&AllIn.MultiplierBp==30000);
     }
+    const FLDDemoCardDefinition* HpCostCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::HpCost;},HpCostCard);
+    if(TestNotNull(TEXT("The catalog has a health-cost card"),HpCostCard))
+    {
+        const FLDDemoEffectDefinition Cost=Grown(*HpCostCard,1,ELDDemoEffectOp::HpCost);
+        const FName Id(*HpCostCard->Id);
+        const FString One=Line(LDHUD::CardFormula(&Content,Id,L1,1),TEXT("技能成本每 1 劲"));
+        const FString Two=Line(LDHUD::CardFormula(&Content,Id,L1,2),TEXT("技能成本每 1 劲"));
+        TestTrue(TEXT("Health replaces the entire momentum cost: ")+One,
+            One.Contains(TEXT("生命 3 = 0.3%")) && One.Contains(TEXT("不消耗劲")));
+        TestTrue(TEXT("Two copies double the displayed share and amount: ")+Two,
+            Two.Contains(TEXT("生命 6 = 0.6%")) && Two.Contains(TEXT("不消耗劲")));
+        TestTrue(TEXT("The effect description says replacement, not shortfall"),
+            LDHUD::EffectLine(Cost).Contains(TEXT("改付")) && !LDHUD::EffectLine(Cost).Contains(TEXT("每缺")));
+    }
     const FLDDemoCardDefinition* HpDamageCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::HpDamage;},HpDamageCard);
     if(TestNotNull(TEXT("The catalog has a max/current-health damage card"),HpDamageCard))

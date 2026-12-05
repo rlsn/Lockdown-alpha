@@ -1209,7 +1209,7 @@ bool ALDCombatDirector::OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCom
         }
     }
     TArray<FLDPassiveEffectRef> ShieldStrikes;
-    if (Hit.CastLedger && Hit.CastLedger->ShieldCards) { ShieldStrikes=Hit.CastLedger->ShieldCards->Strikes; }
+    if (Hit.CastLedger && Hit.CastLedger->ReleaseCards) { ShieldStrikes=Hit.CastLedger->ReleaseCards->Strikes; }
     else if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::ShieldDamage,Host,ShieldStrikes,Error)) { return false; }
     if (!ShieldStrikes.IsEmpty() && Holder.Shield.IsSet() && Holder.Shield->ExpiresAtMs>NowMs && Holder.Resources.ShieldP2>0
         && ChainAllows(Hit,TEXT("shield_damage")))
@@ -1227,7 +1227,7 @@ bool ALDCombatDirector::OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCom
     }
     // The host's hit may consume a share of shield; explicit conversion is not an enemy breaking a shield.
     TArray<FLDPassiveEffectRef> Spends;
-    if (Hit.CastLedger && Hit.CastLedger->ShieldCards) { Spends=Hit.CastLedger->ShieldCards->Spends; }
+    if (Hit.CastLedger && Hit.CastLedger->ReleaseCards) { Spends=Hit.CastLedger->ReleaseCards->Spends; }
     else if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::ShieldSpend,Host,Spends,Error)) { return false; }
     if (!Spends.IsEmpty() && Holder.Shield.IsSet() && Holder.Shield->ExpiresAtMs>NowMs && Holder.Resources.ShieldP2>0
         && ChainAllows(Hit,TEXT("shield_spend")))
@@ -1358,7 +1358,8 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
     {
         int64 HealBp=0;
         TArray<FLDPassiveEffectRef> Hurts;
-        if (!CardsOn(Source->AttributeProjection,ELDDemoEffectOp::SkillLifesteal,Hit.Source,Hurts,Error)) { return false; }
+        if (Hit.CastLedger && Hit.CastLedger->ReleaseCards) { Hurts=Hit.CastLedger->ReleaseCards->Leeches; }
+        else if (!CardsOn(Source->AttributeProjection,ELDDemoEffectOp::SkillLifesteal,Hit.Source,Hurts,Error)) { return false; }
         for (const FLDPassiveEffectRef& Ref : Hurts) { HealBp+=Ref.Effect.RatioBp; }
         TArray<FLDPassiveEffectRef> Drains;
         if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::LifestealSkills,Drains,Error)) { return false; }
@@ -2118,7 +2119,7 @@ bool ALDCombatDirector::OnDamageDealtCards(FLDBodyCombatState& Source, const FLD
     if (ActualDamageP2<=0 || Source.bPendingDeath || !IsNativeDirectHit(Hit) || Hit.bDotTick || Hit.bPeriodic
         ||Hit.SourceEntity==Hit.Target.Victim.EntityId) { return true; }
     TArray<FLDPassiveEffectRef> Guards;
-    if (Hit.CastLedger && Hit.CastLedger->ShieldCards) { Guards=Hit.CastLedger->ShieldCards->Guards; }
+    if (Hit.CastLedger && Hit.CastLedger->ReleaseCards) { Guards=Hit.CastLedger->ReleaseCards->Guards; }
     else if (!HostedOn(Source.AttributeProjection,ELDDemoEffectOp::OverhealShield,Hit.Source,Guards,Error)) { return false; }
     Guards.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.Effect.RatioBp<=0; });
     if (Guards.IsEmpty()) { return true; }

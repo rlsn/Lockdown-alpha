@@ -654,6 +654,10 @@ bool FLDSkillCraftLibraryMergeTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Bag lives add"), Find(A, ELDDemoEffectOp::Bag)->BaseP2, int64(40000));
     TestEqual(TEXT("Bag durations add"), Find(A, ELDDemoEffectOp::Bag)->DurationMs, int64(10000));
     TestEqual(TEXT("One live bag"), int32(Find(A, ELDDemoEffectOp::Bag)->Count), 1);
+    TestEqual(TEXT("The compiled trap retains its damage share"),Find(A,ELDDemoEffectOp::ContactTrap)->SecondaryRatioBp,int64(6000));
+    TestTrue(TEXT("Two traps compose"),
+        Build(Ground,ELDDemoEffectOp::GroundImpact,{Trap(),Trap()},A,AWindup,Error));
+    TestEqual(TEXT("Two traps keep one damage share"),Find(A,ELDDemoEffectOp::ContactTrap)->SecondaryRatioBp,int64(6000));
     FLDDemoAbilityValues Bolt = Blank(ELDDemoEffectOp::Damage);
     int64 BoltWindup = 0;
     TestTrue(TEXT("A locked release builds at its target's feet"), LDSkillCraft::AddCopy(ELDDemoTargetMode::Unit, Bag(), Bolt, BoltWindup, Error));

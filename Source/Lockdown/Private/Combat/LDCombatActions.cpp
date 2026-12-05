@@ -1874,10 +1874,11 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // the next one (K16's wait restarts after it).
     TArray<FLDDamageFactor> ReleaseFactorsNow;
     if (!ReleaseFactors(Body,*Record,Source,Track,Now,ReleaseFactorsNow,Error)) { return false; }
-    auto ShieldCards=MakeShared<FLDShieldCardSnapshot>();
-    if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::ShieldDamage,Source,ShieldCards->Strikes,Error)
-        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::ShieldSpend,Source,ShieldCards->Spends,Error)
-        || !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::OverhealShield,Source,ShieldCards->Guards,Error)) { return false; }
+    auto ReleaseCards=MakeShared<FLDReleaseCardSnapshot>();
+    if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::ShieldDamage,Source,ReleaseCards->Strikes,Error)
+        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::ShieldSpend,Source,ReleaseCards->Spends,Error)
+        || !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::OverhealShield,Source,ReleaseCards->Guards,Error)
+        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillLifesteal,Source,ReleaseCards->Leeches,Error)) { return false; }
     // Every fallible step is done: pay once and register the effects. all_in pays the whole bar and grows the package by the
     // paid share of the cost (at most its cap).
     const FLDDemoEffectDefinition* AllIn=bInnate || bRecast || bHealthCost || bInstallment ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::AllIn);
@@ -2004,7 +2005,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // The innate dash is no build ability: its hits still belong to the version, but it is not counted as a cast.
     LedgerEffectReleased(Body,EffectId,bInnate ? ELDBlueprintFact::Count : ELDBlueprintFact::AbilityCasts);
     auto CastLedger=MakeShared<FLDCombatCastLedger>();
-    CastLedger->ShieldCards=MoveTemp(ShieldCards);
+    CastLedger->ReleaseCards=MoveTemp(ReleaseCards);
     CastLedger->PaidMomentumP2=PaidP2;
     // A free auto recast paid no momentum, so its riders refund none (it still steals from the target).
     CastLedger->RefundCapP2=Action.bAutoRecast ? 0 : bInnate ? Terms.DashMomentumCostP2 : ValuesDef->MomentumCostP2;

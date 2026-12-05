@@ -948,6 +948,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
                 && MaxCm(Into.DistanceCm,Effect.DistanceCm);
             Into.DelayMs=FMath::Max(Into.DelayMs,Effect.DelayMs);
             Into.Count=FMath::Max(Into.Count,Effect.Count);
+            Into.SecondaryRatioBp=FMath::Max(Into.SecondaryRatioBp,Effect.SecondaryRatioBp);
             break;
         case ELDDemoEffectOp::Flight:
         {

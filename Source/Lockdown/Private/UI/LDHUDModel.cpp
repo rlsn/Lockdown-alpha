@@ -1623,7 +1623,7 @@ FString LDHUD::EffectLine(const FLDDemoEffectDefinition& Effect)
         return TEXT("技能载荷倍率 = min（实际付出的劲 ÷ 技能劲耗，上限 ")+HudPercent(Effect.MultiplierBp)
             +TEXT("）；生命补的劲也计入付出");
     case ELDDemoEffectOp::HpCost:
-        return TEXT("每缺 1 劲，额外消耗最大生命的 ")+HudPercent(Effect.RatioBp);
+        return TEXT("技能成本每 1 劲改付最大生命的 ")+HudPercent(Effect.RatioBp)+TEXT("，不消耗劲");
     case ELDDemoEffectOp::DispelSlow: return FString(TEXT("解除自身全部"))+LDTerms::Slow;
     // An op with no line of its own: the card's sentence states it.
     default: return FString();
@@ -3347,8 +3347,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             bAdds=true;
             break;
         case ELDDemoEffectOp::HpCost:
-            Out.Lines.Add(FString::Printf(TEXT("每缺 1 劲，消耗最大生命 %s = %s × 最大生命 (%s)"),
-                *HudPoints(Term(Effect.RatioBp,Stats.MaxHPP2)),*HudPercent(Effect.RatioBp),*Whole(Stats.MaxHPP2)));
+            Out.Lines.Add(FString::Printf(TEXT("技能成本每 1 劲改付生命 %s = %s × 最大生命 (%s)，不消耗劲"),
+                *HudPoints(Term(N*Effect.RatioBp,Stats.MaxHPP2)),*HudPercent(N*Effect.RatioBp),*Whole(Stats.MaxHPP2)));
             bAdds=true;
             break;
         case ELDDemoEffectOp::HpDamage:

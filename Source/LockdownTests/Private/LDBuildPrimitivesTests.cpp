@@ -71,6 +71,7 @@ struct FLDBuildPrimitivesAccess
     static bool StartLeap(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs,
         int64 NowMs, FString& Error) { return Driver.StartLeap(Body, Actor, To, DurationMs, NowMs, Error); }
     static TArray<FLDCombatHit>& PendingHits(ALDCombatDirector& Driver) { return Driver.PendingHits; }
+    static int64 NextDueMs(const ALDCombatDirector& Driver, int64 NowMs) { return Driver.NextDueMs(NowMs); }
     static auto& Flings(ALDCombatDirector& Driver) { return Driver.Flings; }
     static bool TryBlinkBack(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
         int64 NowMs, bool& bBlinked, FString& Error) { return Driver.TryBlinkBack(Body, Actor, Source, NowMs, bBlinked, Error); }
@@ -2374,6 +2375,41 @@ bool FLDShieldReleaseSnapshotTest::RunTest(const FString&)
             int64(bInstalledAtRelease && !bGuard ? 87500 : 90000));
         TestEqual(TEXT("Only the released shield card changes the live shield"),Body.Resources.ShieldP2,
             int64(bInstalledAtRelease ? (bGuard ? 22000 : bSpend ? 7500 : 10000) : 10000));
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLeechReleaseSnapshotTest, "Lockdown.Rules.Combat.Cards.LeechReleaseSnapshot",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDLeechReleaseSnapshotTest::RunTest(const FString&)
+{
+    using namespace LDBuildPrimitivesTests;
+    for (const bool bInstalledAtRelease : {false,true})
+    {
+        FFixture F;
+        if (!F.Init(*this)) { return false; }
+        const auto Holder=F.AddBody(), Target=F.AddBody();
+        const TArray<FCard> Cards={{TEXT("build_leech"),ELDCardTargetKind::Skill,FName(TEXT("craft_q_directional"))}};
+        if (!InstallCards(*this,F,Holder,6,bInstalledAtRelease ? Cards : TArray<FCard>{})) { return false; }
+        F.Now(1000);
+        if (!ReleaseOnQ(*this,F,Holder,TEXT("craft_q_directional"))) { return false; }
+        const auto& Flights=FAccess::Projectiles(*F.Driver);
+        if (!TestTrue(TEXT("A real release creates a flight"),!Flights.IsEmpty() && Flights[0].Payload.CastLedger.IsValid()))
+        { return false; }
+        const auto Ledger=Flights[0].Payload.CastLedger;
+        if (!InstallCards(*this,F,Holder,6,bInstalledAtRelease ? TArray<FCard>{} : Cards)) { return false; }
+        F.Body(Holder).Resources.HpP2=50000;
+        for (int32 Index=0;Index<2;++Index)
+        {
+            FLDCombatHit Hit=FFixture::Hit(Holder,Target,10000);
+            Hit.Source=SourceOf(ELDCombatSourceKind::Learned,TEXT("craft_q_directional"));
+            Hit.bDirectAbilityDamage=true;
+            Hit.CastLedger=Ledger;
+            FString Error;
+            if (!TestTrue(TEXT("The flight hit commits: ")+Error,F.Apply(Hit,Error) && F.Flush(Error))) { return false; }
+        }
+        TestEqual(TEXT("Each hit uses the leech installed at release"),F.Body(Holder).Resources.HpP2,
+            int64(bInstalledAtRelease ? 57000 : 50000));
     }
     return true;
 }
@@ -8635,12 +8671,16 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
                 && Owed.Tabs[0].Withheld->BaseP2 == 1000 + InitialHp / 10
                 && Owed.Tabs[0].Withheld->TargetHPRatioBp == 0);
         const int64 ExpiresAt=Owed.Tabs.Num()==1?Owed.Tabs[0].UntilMs:Run.NowMs;
+        Owed.Action.Emplace().ReleaseAtMs=ExpiresAt+4;
+        bGood &= TestEqual(TEXT("tab: the authority stops at expiry before a later action"),
+            FAccess::NextDueMs(*F.Driver,ExpiresAt-1),ExpiresAt);
         FString ExpiryError;
         const bool bExpired=FAccess::AdvanceRoutes(*F.Driver,ExpiresAt,ExpiryError);
         const TArray<FLDCombatHit>& ExpiredHits=FAccess::PendingHits(*F.Driver);
         bGood &= TestTrue(TEXT("tab: expiry queues its damage-only share: ")+ExpiryError,bExpired
             && Owed.Tabs.IsEmpty() && ExpiredHits.ContainsByPredicate([](const FLDCombatHit& Pending)
                 {return Pending.PackageScaleBp==5000&&Pending.StunDurationMs==0;}));
+        Owed.Action.Reset();
     }
     // shield_store: the release lands normally and also stores a share that bursts when its shield breaks.
     {
@@ -8686,6 +8726,39 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("shield_store: original release still lands"), bLanded);
         bGood &= TestTrue(TEXT("shield_store: no-shield fallback is ten percent of max HP"), bFallback);
         bGood &= TestTrue(TEXT("shield_store: breaking the fallback shield bursts its copy"), bBurst);
+    }
+    // A real compiled trap carries the designed share through its fuse and actual hit.
+    {
+        int64 OriginalScale=0, HpBefore=0;
+        bool bTrap=false, bBlast=false, bDamage=false;
+        Cast(TEXT("craft_q_ground"), {TEXT("build_mine")}, [&](int32 Step)
+        {
+            if (Step==-1)
+            {
+                for (const FLDCombatGroundEffect& Ground : FAccess::Ground(*F.Driver))
+                {
+                    if (Ground.bTrap) { bTrap=true; OriginalScale=Ground.Payload.PackageScaleBp; }
+                }
+                HpBefore=F.Body(Run.Target).Resources.HpP2;
+            }
+            if (Step>=0)
+            {
+                for (const FLDCombatHit& Hit : FAccess::PendingHits(*F.Driver))
+                {
+                    if (Hit.Target==Run.Target && Hit.PackageScaleBp==OriginalScale/10000*6000+OriginalScale%10000*6000/10000)
+                    { bBlast=true; }
+                }
+                if (bBlast)
+                {
+                    FString Error;
+                    if (!F.Flush(Error)) { AddError(TEXT("mine blast: ")+Error); }
+                    bDamage=F.Body(Run.Target).Resources.HpP2<HpBefore;
+                }
+            }
+        });
+        bGood &= TestTrue(TEXT("mine: the real release creates a trap"),bTrap);
+        bGood &= TestTrue(TEXT("mine: the blast carries 60 percent of the release payload"),bBlast);
+        bGood &= TestTrue(TEXT("mine: the scaled blast deals damage"),bDamage);
     }
     // An unused stored copy settles at the smaller expiry share.
     {
