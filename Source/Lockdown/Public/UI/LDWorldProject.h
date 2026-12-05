@@ -5,6 +5,18 @@
 #include "GameFramework/PlayerController.h"
 #include "SceneView.h"
 
+namespace LDWorldIndicatorStyle
+{
+    inline constexpr float StrokeScale = 2.f;
+
+    inline FLinearColor Ink(const FLinearColor& Color)
+    {
+        FLinearColor HSV = Color.LinearRGBToHSV();
+        HSV.G = FMath::Min(1.f, HSV.G * 1.25f);
+        return HSV.HSVToLinearRGB().CopyWithNewOpacity(Color.A);
+    }
+}
+
 // World to screen for a paint pass that projects many points: the same pixels as
 // APlayerController::ProjectWorldLocationToScreen, with the player's view projection read once instead of once per point.
 // Made and used inside one paint; it holds no reference to the controller.

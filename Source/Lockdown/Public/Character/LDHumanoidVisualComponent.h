@@ -53,6 +53,7 @@ public:
     bool HoldPose(UAnimSequence* Still, float TimeSeconds, bool bHideBall = false);
     void Animate(const FVector& Velocity, float Delta);
     bool TracePresentedModel(const FVector& Start, const FVector& End, double& OutFraction) const;
+    bool ReadGroundIndicatorOccluder(FBox& OutBounds) const;
     // Upright lenient pick volume of the shown model: its displayed feet to the top of its head, as wide as the root
     // ring footprint. False whenever TracePresentedModel could not select the model (hidden, fallen, no body).
     bool PresentedPickVolume(FVector& OutFoot, FVector& OutTop, double& OutRadiusCm) const;
@@ -106,6 +107,15 @@ public:
     void PlayFall();
     bool IsFallen() const;
     bool CanShowImpact() const;
+    struct FGroundWindup
+    {
+        FVector Feet, Forward;
+        FLDObservedCastView Cast;
+        float Progress = 0.f;
+        uint8 ComboStep = 0;
+        bool bCommit = false;
+    };
+    bool ReadGroundWindup(FGroundWindup& Out) const;
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FLDPresentedModelPickingTest;
@@ -172,10 +182,8 @@ private:
     float ConfirmStopSeconds = 0, ConfirmSparkScale = 0, HoldSeconds = -1, RetractFrom = 0, RetractImpact = LDBodyMotion::StrikeAt;
     float VisualYaw = 0, LeanPitch = 0, LeanRoll = 0;
     FVector PreviousVelocity = FVector::ZeroVector;
-    double TelegraphOnset = -1, SwingReleasedOnset = -1;
-    bool bTelegraphShown = false;
+    double SliceActionOnset = -1, SwingReleasedOnset = -1;
     bool bCommitTell = false;
-    double CommitTellOnset = -1;
     uint8 ComboStep = 0;
     bool bOwnBody = false;
     // When a strike of the local player last landed on this body (a reaction right after it is the local player's).

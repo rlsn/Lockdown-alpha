@@ -235,6 +235,7 @@ public:
     void PlayDeathFall() const;
     bool TracePresentedModel(const FVector& Start, const FVector& End, double& OutFraction) const;
     bool PresentedPickVolume(FVector& OutFoot, FVector& OutTop, double& OutRadiusCm) const;
+    const ULDHumanoidVisualComponent* PresentedBody() const { return Body.Get(); }
     // #97 remote clients only: a query-only body capsule that blocks the own predicted body, as the authority body does
     // on the server, so prediction stops where the server will and is not corrected through the presented body.
     void EnableBodyBlocking(float RadiusCm, float HalfHeightCm);
@@ -252,25 +253,6 @@ private:
     bool bPlaced = false;
 };
 
-// Client-only marker under this machine's own living body, so the player finds themself at a glance (APP_SPEC 8).
-// Never replicated and never attached to anything but the local viewer's own body.
-UCLASS()
-class LOCKDOWN_API ALDOwnBodyMarker : public AActor
-{
-    GENERATED_BODY()
-public:
-    ALDOwnBodyMarker();
-    // Follows Body's feet in the roster-slot tint; a null body hides the marker.
-    void Track(APawn* Body, uint8 Slot);
-private:
-    UPROPERTY() TObjectPtr<UStaticMeshComponent> Rim;
-    UPROPERTY() TObjectPtr<UStaticMeshComponent> Core;
-    // The designed mark (LDSliceVfx::ESystem::OwnMark); the two plain discs show only while it cannot.
-    UPROPERTY() TObjectPtr<class UNiagaraComponent> Mark;
-    TWeakObjectPtr<APawn> Tracked;
-    uint8 TintSlot = MAX_uint8;
-};
-
 // Client-only presentation of one visible skill effect. Only a bag or a wall collides, and only on a remote client (its
 // prediction meets what the authority's blocker holds); nothing is a target. Flights finish their
 // last authorized samples on the presentation clock (bounded by EndSeconds); areas disappear with their authorized
@@ -283,6 +265,7 @@ public:
     static constexpr double EndSeconds = LDObservedPresentation::FlightEndSeconds;
     ALDObservedProjectileProxy();
     void Apply(const FLDObservedProjectileView& Projectile, double SampledAtServerSec);
+    bool ReadGroundIndicator(FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color) const;
     void Present(double AtServerSec);
     // bNaturalEnd: the authority ended it in plain sight (ALDWorldViewRelay checks the observer's coverage); only then
     // does it play its end burst. A visibility removal, reset or stale view never does.
@@ -344,7 +327,6 @@ private:
     float LaidYaw=0.f;
     // A laid wall's segment foot heights (ReadFootprint hands them on while it stands where it was laid).
     TArray<double> LaidFeetZ;
-    float TapePitch=0.f;
     UPROPERTY() TArray<TObjectPtr<class UNiagaraComponent>> ElementLoops;
     // The relay's last decoration verdict (ShowDecor), applied to loops laid after it.
     bool bDecorShown=true;
@@ -361,6 +343,8 @@ private:
     bool bShownOwn=false;
     uint8 ShownElements=0;
     FLinearColor ShownColor=FLinearColor::White;
+    bool bAreaWarning = false;
+    double PresentedAtServerSec = -1.;
     double WarningAtServerSec=-1;
     TArray<LDObservedPresentation::FPoint, TInlineAllocator<8>> Points;
     double EndedAt = -1;
@@ -431,6 +415,8 @@ public:
     // Display location (body centre) of a unit presented right now: its proxy's interpolated pose. False unless the
     // current frame lists this handle and epoch and its proxy is placed, so callers never label a hidden or stale unit.
     bool ReadPresentedLocation(const FGuid& Handle, uint32 ObservationEpoch, FVector& OutWorld) const;
+    const ULDHumanoidVisualComponent* ReadPresentedBody(const FGuid& Handle, uint32 ObservationEpoch) const;
+    bool ReadGroundIndicator(const FGuid& Handle, FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color) const;
     // The unit whose shown model the ray hits first; failing any surface hit, the unit whose pick volume (model height,
     // root ring footprint) passes closest to the ray within AngleTolerance radians. Sight blockers stop both.
     bool PickPresentedUnit(const FVector& RayStart, const FVector& RayDirection, double AngleTolerance,
@@ -465,7 +451,6 @@ private:
     ALDObservedGroundProxy* TakeGroundProxy(const FVector& At);
     void ParkGroundProxy(ALDObservedGroundProxy* Proxy);
     // Marks this viewer's own living body with a local ring; hides it while dead or bodiless.
-    void TrackOwnBody(const ALDPlayerController& Owning);
     void AttachFog();
     void UpdateGroundFog(const ALDPlayerController& Owning, double Now);
     void UploadFog();
@@ -519,7 +504,6 @@ private:
     UPROPERTY() TArray<TObjectPtr<ALDObservedGroundProxy>> IdleGroundProxies;
     // Sight-authorized camp-clear recovery orbs of the current frame, by their serial.
     UPROPERTY() TMap<uint64,TObjectPtr<ALDRecoveryOrbMarker>> RecoveryOrbProxies;
-    UPROPERTY() TObjectPtr<ALDOwnBodyMarker> OwnMarker;
     UPROPERTY() TObjectPtr<UTexture2D> FogTexture;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FogMaterial;
     TWeakObjectPtr<AActor> CameraOwner;

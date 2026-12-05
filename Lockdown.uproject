@@ -304,6 +304,11 @@
 			"Enabled": true,
 			"TargetAllowList": [
 				"Editor"
+			],
+			"SupportedTargetPlatforms": [
+				"Win64",
+				"Linux",
+				"Mac"
 			]
 		},
 		{
@@ -318,6 +323,10 @@
 			"Enabled": true,
 			"TargetAllowList": [
 				"Editor"
+			],
+			"SupportedTargetPlatforms": [
+				"Win64",
+				"Linux"
 			]
 		},
 		{
@@ -437,6 +446,9 @@
 			"Enabled": true,
 			"TargetAllowList": [
 				"Editor"
+			],
+			"SupportedTargetPlatforms": [
+				"Win64"
 			]
 		}
 	]

@@ -8,6 +8,11 @@
 #include "UI/LDHUDStyle.h"
 #include "UI/LDControlSettings.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDCastLook.h"
+#include "Character/LDHitVfx.h"
+#include "Character/LDHumanoidVisualComponent.h"
+#include "Combat/LDCombatBagBlocker.h"
+#include "Components/CapsuleComponent.h"
 #include "Combat/LDCombatTypes.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
@@ -18,6 +23,8 @@
 #include "Vision/LDViewTypes.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Navigation/LDNavigationComponent.h"
+#include "Navigation/LDOrderRules.h"
+#include "Navigation/LDPointerFeedback.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PrimitiveComponent.h"
 #include "EngineUtils.h"
@@ -377,6 +384,310 @@ bool LDWorldLabels::IsChestOccludedByStaticWorld(const UWorld& World,const FVect
     return false;
 }
 
+namespace
+{
+    struct FGroundOccluder
+    {
+        const ULDHumanoidVisualComponent* Body;
+        FBox Bounds;
+    };
+
+    // Keep continuous strokes batched and break them at the viewport edge or the edge of observed sight.
+    struct FGroundInk
+    {
+        const FGeometry& Geometry;
+        FSlateWindowElementList& Elements;
+        const FLDWorldProjector& Projector;
+        const ALDWorldViewRelay* Relay;
+        const FLDWorldView* Frame;
+        FBox2D CoverageBounds;
+        FVector2D Scale;
+        int32 Layer;
+        FVector Camera = FVector::ZeroVector;
+        TConstArrayView<FGroundOccluder> Occluders;
+
+        void Path(TArrayView<const FVector> Points, const FLinearColor& Color, float Thickness, bool bClipToSight = false) const
+        {
+            const FLinearColor LineInk = LDWorldIndicatorStyle::Ink(Color);
+            TArray<FVector2f> Run;
+            if (Points.Num() > 2) { Run.Reserve(Points.Num()); }
+            const FVector2D Min(-6., -6.), Max = Geometry.GetLocalSize() + FVector2D(6., 6.);
+            const auto Flush = [&]()
+            {
+                if (Run.Num() > 1)
+                {
+                    const FLinearColor Edge(.025f, .032f, .047f, Color.A * .66f);
+                    FSlateDrawElement::MakeLines(Elements, Layer, Geometry.ToPaintGeometry(), Run, ESlateDrawEffect::None, Edge, true,
+                        (Thickness + 1.55f) * LDWorldIndicatorStyle::StrokeScale);
+                    FSlateDrawElement::MakeLines(Elements, Layer + 1, Geometry.ToPaintGeometry(), Run, ESlateDrawEffect::None, LineInk, true,
+                        Thickness * LDWorldIndicatorStyle::StrokeScale);
+                }
+                Run.Reset();
+            };
+            const auto Segment = [&](const FVector& A, const FVector& B)
+            {
+                FVector2D P, Q;
+                if (bClipToSight && Relay && Frame)
+                {
+                    const int32 Index = LDObservation::CoverageIndex(CoverageBounds, FVector2D((A + B) * .5));
+                    if (!LDObservation::CoverageBit(Frame->Footprint.CurrentBits, Index)) { Flush(); return; }
+                }
+                if (!Projector.Project(A, P) || !Projector.Project(B, Q)) { Flush(); return; }
+                P *= Scale;
+                Q *= Scale;
+                if (P.ContainsNaN() || Q.ContainsNaN() || !LDOrderRules::ClipViewportSegment(P, Q, Min, Max)) { Flush(); return; }
+                if (Run.IsEmpty() || FVector2D::DistSquared(FVector2D(Run.Last()), P) > 1.)
+                {
+                    Flush();
+                    Run.Add(FVector2f(P));
+                }
+                Run.Add(FVector2f(Q));
+            };
+            for (int32 Index = 1; Index < Points.Num(); ++Index)
+            {
+                const FVector& A = Points[Index - 1];
+                const FVector& B = Points[Index];
+                const int32 Steps = FMath::Clamp(FMath::CeilToInt32(FVector::Dist(A, B) / 70.), 1, 64);
+                for (int32 Step = 0; Step < Steps; ++Step)
+                {
+                    Segment(FMath::Lerp(A, B, double(Step) / Steps), FMath::Lerp(A, B, double(Step + 1) / Steps));
+                }
+            }
+            Flush();
+        }
+
+        bool IsGroundPointVisible(const FVector& Point) const
+        {
+            const FVector Ray = Point - Camera;
+            for (const FGroundOccluder& Occluder : Occluders)
+            {
+                if (!FMath::LineBoxIntersection(Occluder.Bounds, Camera, Point, Ray)) { continue; }
+                double HitFraction;
+                if (Occluder.Body->TracePresentedModel(Camera, Point, HitFraction) && HitFraction < 1.) { return false; }
+            }
+            return true;
+        }
+
+        void Arc(const FVector& Centre, double Radius, double Heading, double HalfAngle, const FLinearColor& Color,
+            float Thickness, bool bClipToSight = false, bool bUnderBodies = false) const
+        {
+            if (Radius <= 1. || HalfAngle <= 0.) { return; }
+            const int32 Steps = FMath::Clamp(FMath::CeilToInt32(2. * HalfAngle * Radius / (bUnderBodies ? 6. : 18.)), 8, 96);
+            TArray<FVector, TInlineAllocator<97>> Points;
+            for (int32 Index = 0; Index <= Steps; ++Index)
+            {
+                const double Angle = Heading + HalfAngle * (2. * Index / Steps - 1.);
+                Points.Add(Centre + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Radius);
+            }
+            if (!bUnderBodies || Occluders.IsEmpty())
+            {
+                Path(Points, Color, Thickness, bClipToSight);
+                return;
+            }
+
+            TRACE_CPUPROFILER_EVENT_SCOPE(LDWorldGroundRingOcclusion);
+            // A ray ends on the ground stroke, so a body further away cannot cut its nearer arc. Refine
+            // crossings in world space to avoid a whole segment popping on and off during locomotion.
+            TArray<FVector, TInlineAllocator<97>> VisibleRun;
+            bool bPreviousVisible = IsGroundPointVisible(Points[0]);
+            if (bPreviousVisible) { VisibleRun.Add(Points[0]); }
+            for (int32 Index = 1; Index < Points.Num(); ++Index)
+            {
+                const FVector& Point = Points[Index];
+                const bool bVisible = IsGroundPointVisible(Point);
+                if (bVisible != bPreviousVisible)
+                {
+                    FVector Visible = bVisible ? Point : Points[Index - 1];
+                    FVector Hidden = bVisible ? Points[Index - 1] : Point;
+                    for (int32 Refine = 0; Refine < 4; ++Refine)
+                    {
+                        const FVector Between = (Visible + Hidden) * .5;
+                        if (IsGroundPointVisible(Between)) { Visible = Between; }
+                        else { Hidden = Between; }
+                    }
+                    if (bPreviousVisible)
+                    {
+                        VisibleRun.Add(Visible);
+                        Path(VisibleRun, Color, Thickness, bClipToSight);
+                        VisibleRun.Reset();
+                    }
+                    else { VisibleRun.Add(Visible); }
+                }
+                if (bVisible) { VisibleRun.Add(Point); }
+                bPreviousVisible = bVisible;
+            }
+            if (VisibleRun.Num() > 1) { Path(VisibleRun, Color, Thickness, bClipToSight); }
+        }
+
+        void Ring(const ALDPointerFeedback::FRing& Mark) const
+        {
+            if (Mark.bBrackets)
+            {
+                for (int32 Edge = 0; Edge < 4; ++Edge)
+                {
+                    Arc(Mark.Centre, Mark.Radius, (Edge + .5) * UE_DOUBLE_HALF_PI, UE_DOUBLE_PI / 7.,
+                        Mark.Color, Mark.Thickness, false, Mark.bUnderBodies);
+                }
+                return;
+            }
+            Arc(Mark.Centre, Mark.Radius, 0., UE_DOUBLE_PI, Mark.Color, Mark.Thickness, false, Mark.bUnderBodies);
+        }
+
+        void Corridor(const FVector& Start, const FVector& Direction, double Length, double Width,
+            const FLinearColor& Color, float Thickness, bool bClipToSight) const
+        {
+            if (Length <= 1. || Width <= 0.) { return; }
+            const FVector End = Start + Direction * Length;
+            const FVector Side(-Direction.Y * Width, Direction.X * Width, 0.);
+            const FVector Outline[] = {Start - Side, End - Side, End + Side, Start + Side, Start - Side};
+            const FVector Spine[] = {Start, End};
+            Path(Outline, Color, Thickness, bClipToSight);
+            Path(Spine, Color.CopyWithNewOpacity(Color.A * .36f), 1.1f, bClipToSight);
+        }
+    };
+
+    void PaintWindup(const FGroundInk& Ink, const ULDHumanoidVisualComponent* Body, bool bOwn)
+    {
+        ULDHumanoidVisualComponent::FGroundWindup Tell;
+        if (!Body || !Body->ReadGroundWindup(Tell)) { return; }
+        const FVector Feet = Tell.Feet + FVector(0, 0, 3);
+        const float Opacity = .58f + .37f * Tell.Progress;
+        if (Tell.ComboStep != 0)
+        {
+            // This is a targeted strike. A short chevron shows the windup's direction without advertising an area hit.
+            const FLinearColor Color = (bOwn ? FLinearColor(1.f, .79f, .47f) : FLinearColor(1.f, .39f, .26f)).CopyWithNewOpacity(Opacity);
+            const FVector Side(-Tell.Forward.Y, Tell.Forward.X, 0.);
+            const FVector Root = Feet + Tell.Forward * 65.;
+            const FVector Arrow[] = {Root - Side * 27., Root + Tell.Forward * 28., Root + Side * 27.};
+            Ink.Path(Arrow, Color, Tell.ComboStep == 3 ? 2.7f : 2.05f);
+            return;
+        }
+        const bool bHeavy = LDCastLook::TierOf(Tell.Cast) == LDCastLook::ETier::Heavy;
+        for (const LDSliceVfx::FCastLayer& Layer : LDSliceVfx::CastLayers(Tell.Cast, LDSliceVfx::ECastPhase::Telegraph, bOwn))
+        {
+            const FLinearColor Color = LDSliceVfx::CastInkOf(Layer.Ink, Tell.Cast, LDSliceVfx::FLook()).CopyWithNewOpacity(Opacity);
+            if (Layer.bAlong)
+            {
+                Ink.Corridor(Feet, Tell.Forward, Tell.Cast.ReachCm, Layer.Width, Color, bHeavy ? 3.f : 2.f, !bOwn);
+            }
+            else if (Layer.Anchor == LDSliceVfx::ECastAnchor::Hand)
+            {
+                const FVector Side(-Tell.Forward.Y, Tell.Forward.X, 0.);
+                const FVector Front = Feet + Tell.Forward * 75.;
+                const FVector Aim[] = {Front - Side * 25., Front + Tell.Forward * 26., Front + Side * 25.};
+                Ink.Path(Aim, Color, 2.f);
+            }
+            else
+            {
+                Ink.Arc(Feet, Layer.Width, 0., UE_DOUBLE_PI, Color, bHeavy ? 2.4f : 1.7f, !bOwn);
+            }
+        }
+        if (Tell.bCommit && !bHeavy)
+        {
+            Ink.Arc(Feet, 150., 0., UE_DOUBLE_PI, FLinearColor(1.f, .38f, .04f, Opacity), 2.6f, !bOwn);
+        }
+    }
+
+    void PaintObservedGround(const FGroundInk& Ink, const FLDObservedProjectileView& Effect, FLinearColor Color, double Remaining)
+    {
+        using ELook = ELDObservedProjectileLook;
+        const FVector Centre = FVector(Effect.PositionCm);
+        const double Heading = FMath::DegreesToRadians(double(Effect.Heading) * 360. / 65536.);
+        const FVector Forward(FMath::Cos(Heading), FMath::Sin(Heading), 0.);
+        const double TimeLeft = FMath::Clamp(Remaining, 0., 1.);
+        Color.A = Remaining > 0. ? .92f : .80f;
+        if (Remaining > 0.)
+        {
+            Color = FMath::Lerp(Color, FLinearColor(1.f, .84f, .62f, .98f), float(.18 + .46 * (1. - TimeLeft)));
+        }
+        const bool bClipToSight = !Effect.bOwn;
+        const float Thickness = Remaining > 0. ? 2.3f : 1.75f;
+        if (Effect.Look == ELook::LineWarning || Effect.Look == ELook::Road || Effect.Look == ELook::CordonTape)
+        {
+            const FVector Start = Effect.Look == ELook::LineWarning ? Centre : Centre - Forward * (Effect.LengthCm * .5);
+            Ink.Corridor(Start, Forward, Effect.LengthCm, Effect.RadiusCm, Color, Thickness, bClipToSight);
+            return;
+        }
+        if (Effect.Look == ELook::ConeWarning)
+        {
+            const double HalfAngle = FMath::DegreesToRadians(Effect.AngleDegrees * .5);
+            const auto Rim = [&](double Angle) { return Centre + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Effect.RadiusCm; };
+            const FVector Sides[] = {Rim(Heading - HalfAngle), Centre, Rim(Heading + HalfAngle)};
+            Ink.Path(Sides, Color, Thickness, bClipToSight);
+            Ink.Arc(Centre, Effect.RadiusCm, Heading, HalfAngle, Color, Thickness, bClipToSight);
+            return;
+        }
+
+        Ink.Arc(Centre, Effect.RadiusCm, 0., UE_DOUBLE_PI, Color, Thickness, bClipToSight);
+        Ink.Arc(Centre, Effect.InnerRadiusCm, 0., UE_DOUBLE_PI, Color.CopyWithNewOpacity(.72f), 1.6f, bClipToSight);
+        if (Remaining <= 0. || Effect.RadiusCm <= 1.f) { return; }
+        // The outer rim is the threat's footprint. The inner pulse and the descending chevron mark touchdown.
+        const double CountdownRadius = Effect.RadiusCm * FMath::Lerp(.18, .82, TimeLeft);
+        Ink.Arc(Centre, CountdownRadius, 0., UE_DOUBLE_PI, Color.CopyWithNewOpacity(.56f), 1.4f, bClipToSight);
+        const FVector ToCamera = (Ink.Camera - Centre).GetSafeNormal2D();
+        const FVector Side(-ToCamera.Y, ToCamera.X, 0.);
+        const FVector Tip = Centre + FVector(0, 0, 6. + 64. * FMath::Square(TimeLeft));
+        const FVector Crown = Tip + FVector(0, 0, 21.);
+        const FVector Drop[] = {Crown - Side * 12., Tip, Crown + Side * 12.};
+        Ink.Path(Drop, Color, 1.9f, bClipToSight);
+    }
+
+    void PaintGroundIndicators(FGroundInk Ink, const ALDPlayerController& PC, const ALDCharacter* OwnBody)
+    {
+        FRotator ViewRotation;
+        PC.GetPlayerViewPoint(Ink.Camera, ViewRotation);
+        TArray<FGroundOccluder, TInlineAllocator<16>> Occluders;
+        const auto PaintBody = [&](const ULDHumanoidVisualComponent* Body, bool bOwn)
+        {
+            FBox Bounds;
+            if (Body && Body->ReadGroundIndicatorOccluder(Bounds)) { Occluders.Add({Body, Bounds}); }
+            PaintWindup(Ink, Body, bOwn);
+        };
+
+        if (OwnBody) { PaintBody(OwnBody->Body, true); }
+        if (Ink.Relay && Ink.Frame)
+        {
+            for (const FLDObservedUnitView& Unit : Ink.Frame->Units)
+            {
+                PaintBody(Ink.Relay->ReadPresentedBody(Unit.Handle, Unit.ObservationEpoch), false);
+            }
+            for (const FLDObservedProjectileView& Projectile : Ink.Frame->Projectiles)
+            {
+                FLDObservedProjectileView Indicator;
+                double Remaining;
+                FLinearColor Color;
+                if (Ink.Relay->ReadGroundIndicator(Projectile.Handle, Indicator, Remaining, Color))
+                {
+                    PaintObservedGround(Ink, Indicator, Color, Remaining);
+                }
+            }
+        }
+
+        Ink.Occluders = Occluders;
+        if (OwnBody && OwnBody->Body && OwnBody->Body->CanShowImpact())
+        {
+            FVector Feet = OwnBody->PresentedLocation() - FVector(0, 0, OwnBody->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+            FVector Floor;
+            if (LDCreationGround::GroundNear(*OwnBody->GetWorld(), Feet, Floor)) { Feet.Z = Floor.Z; }
+            const FLinearColor Roster = ULDHumanoidVisualComponent::ContenderTint(OwnBody->PresentationKey);
+            const FLinearColor Tint = FMath::Lerp(Roster, FLinearColor(.68f, .76f, .88f), .28f).CopyWithNewOpacity(.91f);
+            Ink.Ring({Feet + FVector(0, 0, 2), 62., Tint, 2.f, true});
+        }
+        if (const ALDPointerFeedback* Pointer = PC.Navigation ? PC.Navigation->PointerFeedback() : nullptr)
+        {
+            TArray<ALDPointerFeedback::FStroke> Strokes;
+            TArray<ALDPointerFeedback::FRing> Rings;
+            Pointer->ReadMarks(Strokes, Rings);
+            for (const ALDPointerFeedback::FStroke& Stroke : Strokes)
+            {
+                const FVector Points[] = {Stroke.Start, Stroke.End};
+                Ink.Path(Points, Stroke.Color, Stroke.Thickness);
+            }
+            for (const ALDPointerFeedback::FRing& Mark : Rings) { Ink.Ring(Mark); }
+        }
+    }
+}
+
 void ULDWorldLabels::NativeTick(const FGeometry& Geometry,float Delta)
 {
     Super::NativeTick(Geometry,Delta);
@@ -419,6 +730,9 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     }
     const FVector2f Size=G.GetLocalSize();const float ToLocalX=Size.X/float(ViewW),ToLocalY=Size.Y/float(ViewH);
     const FLDWorldProjector Projector(PC);
+    const ALDCharacter* MarkerBody = Own.LifePhase==ELDLifePhase::Alive && Own.BodyRef.IsValid() ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;
+    const FGroundInk GroundInk{G, E, Projector, Relay, Frame, LDObservation::MapCoverageBounds(World), FVector2D(ToLocalX, ToLocalY), Base+1};
+    PaintGroundIndicators(GroundInk, *PC, MarkerBody);
     // The opening's day plates on the top band: a world label that would reach into them is not drawn (the plates stay put).
     FBox2D Plates(ForceInit);
     if(PC->HUDUI){const FBox2D Abs=PC->HUDUI->DayPlatesAbsolute();if(Abs.bIsValid){Plates=FBox2D(G.AbsoluteToLocal(Abs.Min),G.AbsoluteToLocal(Abs.Max));}}
@@ -851,7 +1165,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         &&Projector.Project(OwnBody->PresentedLocation()+FVector(0,0,OwnBarsHeadroomCm+60.),LockScreen))
     {
         const FVector2f Head(float(LockScreen.X)*ToLocalX,float(LockScreen.Y)*ToLocalY);
-        Diamond(12,Head,BadgeSide,WorldIncomingLockInk);
+        const FLinearColor LockInk=LDWorldIndicatorStyle::Ink(WorldIncomingLockInk);
+        Diamond(12,Head,BadgeSide,LockInk);
         for(const FLDObservedIncomingLock& Lock:Frame->IncomingLocks)
         {
             const FLDObservedUnitView* Caster=Frame->Units.FindByPredicate([&Lock](const FLDObservedUnitView& Unit){return Unit.Handle==Lock.SourceHandle;});
@@ -860,7 +1175,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const FVector2f Toward=FVector2f(float(CasterScreen.X)*ToLocalX,float(CasterScreen.Y)*ToLocalY)-Head;
             if(Toward.IsNearlyZero()){continue;}
             FSlateDrawElement::MakeLines(E,Base+12,G.ToPaintGeometry(),{Head,Head+Toward.GetSafeNormal()*(BadgeSide*2.2f)},
-                ESlateDrawEffect::None,WorldIncomingLockInk,true,2.f);
+                ESlateDrawEffect::None,LockInk,true,2.f*LDWorldIndicatorStyle::StrokeScale);
         }
     }
 
