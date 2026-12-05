@@ -11,11 +11,16 @@
 #include "NavigationData.h"
 #include "Editor.h"
 #include "EngineUtils.h"
+#include "Engine/TargetPoint.h"
 #include "NavLinkComponent.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "Character/LDCharacter.h"
 #include "Components/CapsuleComponent.h"
+#include "Development/LDDemoContentCatalog.h"
 #include "Navigation/LDPathSteering.h"
+#include "Region/LDMapRegistry.h"
+#include "World/LDFieldEcology.h"
+#include "World/LDFieldPacing.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLedgeNavigation, "Lockdown.Rules.DemoMotionProbe.LedgeNavigation",
@@ -139,5 +144,116 @@ bool FLDPlanStartLayer::RunTest(const FString& Parameters)
     const FPathFindingResult Result=Nav->FindPathSync(Data->GetConfig(),Query);
     TestTrue(TEXT("From it the Boss has a complete route back to its first waypoint"),
         Result.IsSuccessful() && Result.Path.IsValid() && !Result.Path->IsPartial());
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDReachableFieldResources, "Lockdown.Rules.FieldEcology.ReachableResources",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDReachableFieldResources::RunTest(const FString& Parameters)
+{
+    UWorld* World = UEditorLoadingAndSavingUtils::LoadMap(
+        FPackageName::LongPackageNameToFilename(LDDemoEntry::WorldMap, FPackageName::GetMapPackageExtension()));
+    if (!TestNotNull(TEXT("Saved Demo world"), World)) { return false; }
+    ON_SCOPE_EXIT { UEditorLoadingAndSavingUtils::NewBlankMap(false); };
+    FlushAsyncLoading();
+    FAssetCompilingManager::Get().FinishAllCompilation();
+
+    auto* Registry = World->GetSubsystem<ULDMapRegistry>();
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    TArray<LDFieldPacing::FPoint> Points;
+    FString Error;
+    if (!TestNotNull(TEXT("Map registry"), Registry)
+        || !TestTrue(TEXT("Load runtime content"), LDDemoEntry::LoadRuntimeContent(Content, Error))
+        || !TestTrue(TEXT("Bind the saved map"), Registry->Rebuild(Error))
+        || !TestTrue(TEXT("The saved map can stock its lockers"), LDFieldEcology::ResolveLockerPoints(*Registry, *Content, Points, Error)))
+    {
+        AddInfo(Error);
+        return false;
+    }
+    const FVector FieldFoot = Points[0].PositionCm;
+    TArray<ATargetPoint*> Lockers;
+    for (TActorIterator<ATargetPoint> It(World); It; ++It)
+    {
+        if (It->Tags.ContainsByPredicate([](FName Tag) { return Tag.ToString().StartsWith(TEXT("LDSceneAnchor:locker_")); }))
+        {
+            Lockers.Add(*It);
+        }
+    }
+    // A flat, capsule-clear platform with a one-way link back to the field. An outgoing route alone used to pass
+    // random resource sampling, and the locker draw used all grounded anchors without looking for a route.
+    const FVector Top = FieldFoot + FVector(300, 0, 1000);
+    const FVector Center = Top - FVector(0, 0, 25);
+    auto* Platform = World->SpawnActor<AActor>();
+    Platform->Tags.Add(LDDemoWorld::TerrainTag);
+    auto* Box = NewObject<UBoxComponent>(Platform);
+    Platform->SetRootComponent(Box);
+    Platform->AddInstanceComponent(Box);
+    Box->SetBoxExtent(FVector(240, 240, 25));
+    Box->SetCollisionProfileName(TEXT("BlockAll"));
+    Box->SetMobility(EComponentMobility::Static);
+    Box->SetCanEverAffectNavigation(true);
+    Box->SetWorldLocation(Center);
+    Box->RegisterComponent();
+    auto* Links = NewObject<UNavLinkComponent>(Platform);
+    Platform->AddInstanceComponent(Links);
+    Links->SetupAttachment(Box);
+    FNavigationLink& Link = Links->Links[0];
+    Link.Left = Top - Center;
+    Link.Right = FieldFoot - Center;
+    Link.Direction = ENavLinkDirection::LeftToRight;
+    Links->RegisterComponent();
+    const FName IsolatedId(TEXT("locker_reachability_test"));
+    auto* IsolatedLocker = World->SpawnActor<ATargetPoint>(Top, FRotator::ZeroRotator);
+    IsolatedLocker->Tags.Add(TEXT("LDSceneAnchor:locker_reachability_test"));
+    Lockers.Add(IsolatedLocker);
+
+    LDFieldEcology::FGroundSampler Sampler;
+    if (!TestTrue(TEXT("Bake navigation for the temporary platform"), ULDSceneAuthoringLibrary::BakeNavigation(World, Error))
+        || !TestTrue(TEXT("The platform still binds as valid authoring support"), Registry->Rebuild(Error))
+        || !TestTrue(TEXT("Initialize the field sampler"), Sampler.Initialize(*Registry, *Content, Error)))
+    {
+        AddInfo(Error);
+        return false;
+    }
+    FLDLegalGround Ground;
+    FVector Surface;
+    if (!TestTrue(TEXT("The sampler sees the fixture's upper surface"), Registry->ResolveWalkableGround(FVector2D(Top), Surface)
+        && Surface.Equals(Top, 1.))) { AddInfo(FString::Printf(TEXT("Expected %s, found %s"), *Top.ToString(), *Surface.ToString())); return false; }
+    if (!TestTrue(TEXT("The platform has an outgoing route toward capture"), Sampler.Resolve(FVector2D(Top), Ground, 0.,
+        LDFieldEcology::FGroundSampler::ERoute::ToCapture))) { return false; }
+    TestFalse(TEXT("The platform cannot receive a map recovery pack"), Sampler.Resolve(FVector2D(Top), Ground));
+    TestFalse(TEXT("The flat platform cannot receive an airdrop"), Sampler.Resolve(FVector2D(Top), Ground, 200.));
+    if (!TestTrue(TEXT("Other reachable lockers still supply the draw"),
+        LDFieldEcology::ResolveLockerPoints(*Registry, *Content, Points, Error))) { AddInfo(Error); return false; }
+    TestFalse(TEXT("The isolated locker is excluded before drawing"),
+        Points.ContainsByPredicate([&](const LDFieldPacing::FPoint& Point) { return Point.Id == IsolatedId; }));
+
+    FLDLockerState Draw;
+    if (!TestTrue(TEXT("Stock lockers using the filtered pool"), Draw.Begin(Content->Get().Parameters, Points, 445, Error)))
+    { AddInfo(Error); return false; }
+    for (int32 Index = 0; Index < Draw.Lockers.Num(); ++Index)
+    {
+        const auto& Locker = Draw.Lockers[Index];
+        const auto* Binding = Registry->Resolve(Locker.Point.Id, Registry->Generation);
+        if (!TestNotNull(TEXT("Stocked locker keeps its authored binding"), Binding)
+            || !TestTrue(TEXT("A player has a complete route to the stocked locker"), Sampler.ResolveAnchor(*Binding, Ground, Error)))
+        { AddInfo(Error); return false; }
+        const FGuid Player = FGuid::NewGuid();
+        const LDFieldPacing::FPresence Presence{Player, Ground.SurfaceCm};
+        TArray<TPair<int32, FGuid>> Opened;
+        bool bChanged = false;
+        Draw.Step(Locker.AppearT, MakeArrayView(&Presence, 1), Opened, bChanged);
+        Draw.Step(Locker.AppearT + Draw.ChannelMs, MakeArrayView(&Presence, 1), Opened, bChanged);
+        TestTrue(TEXT("A player at the end of the route can collect the locker reward"),
+            Opened.Contains(TPair<int32, FGuid>(Index, Player)));
+    }
+
+    for (auto* Locker : Lockers) { Locker->SetActorLocation(Top); }
+    if (!TestTrue(TEXT("All relocated lockers still have local floor support"), Registry->Rebuild(Error)))
+    { AddInfo(Error); return false; }
+    TestFalse(TEXT("An entirely unreachable locker pool fails explicitly"),
+        LDFieldEcology::ResolveLockerPoints(*Registry, *Content, Points, Error));
+    TestTrue(TEXT("Failure reports the shortage and returns no partial candidates"),
+        Error.Contains(TEXT("only 0 have a complete route")) && Points.IsEmpty());
     return !HasAnyErrors();
 }

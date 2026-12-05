@@ -94,7 +94,10 @@ bool ALDGameMode::PlanFieldSpawns(uint8 Segment, TConstArrayView<FGuid> Order,
             return;
         }
         FLDLegalGround Ground;
-        if (Sampler.Resolve(Point, Ground, bAnchor ? 0. : FlatClearanceCm)) { Pool.Add(MoveTemp(Ground)); }
+        if (Sampler.Resolve(Point, Ground, bAnchor ? 0. : FlatClearanceCm, FGroundSampler::ERoute::ToCapture))
+        {
+            Pool.Add(MoveTemp(Ground));
+        }
     };
 
     for (FName Id : Registry->FieldSpawnAnchors())
@@ -181,7 +184,8 @@ bool ALDGameMode::PlanMapRecoveryPacks(uint8 Segment, TArray<FVector>& Out, FStr
         if (Sampler.Resolve(Point, Ground)) { Out.Add(Ground.SurfaceCm); }
     }
     if (Out.Num() == RecoveryPackCount) { return true; }
-    Error = FString::Printf(TEXT("Map recovery packs found %d of %d reachable positions at the required spacing."),
-        Out.Num(), RecoveryPackCount);
+    Error = FString::Printf(TEXT("Field segment %u found %d of %d recovery pack positions with a complete route from capture and the required spacing."),
+        Segment, Out.Num(), RecoveryPackCount);
+    Out.Reset();
     return false;
 }
