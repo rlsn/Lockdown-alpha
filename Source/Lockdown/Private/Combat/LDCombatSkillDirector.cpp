@@ -485,7 +485,7 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
         // D07: the D dash rams the body it touches.
         if (Struck && !Struck->bPendingDeath && !DashRamHit(*Body, Dash, Contact.Target, Error)) { return false; }
         // D02: the hosted dash's first real contact cuts the holder's skills (once per action).
-        if (!HasteOtherActives(*Body, Dash.Source, Dash.EffectId, NowMs, Error)) { return false; }
+        if (!HasteOtherActives(*Body, Dash.Source, Dash.EffectId, NowMs, nullptr, Error)) { return false; }
         const ELDVictimKind ContactKind=Contact.Target.Victim.Kind;
         if (!OnDashContact(*Body, Dash, ContactKind, NowMs, Error, Contact.Target.Victim.EntityId)) { return false; }
         UE_LOG(LogLDCombat,Log,TEXT("LD_DASH_CONTACT t=%lld src=%s target=%s effect=%s native=%d phase=%d"),

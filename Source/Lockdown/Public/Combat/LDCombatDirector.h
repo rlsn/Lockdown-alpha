@@ -235,7 +235,7 @@ struct FLDPassiveEffectRef
 
 struct FLDReleaseCardSnapshot
 {
-    TArray<FLDPassiveEffectRef> Strikes, Spends, Guards, Leeches;
+    TArray<FLDPassiveEffectRef> Strikes, Spends, Guards, Leeches, Hastes, Flights, Fuels;
 };
 
 // One learned active (or the innate D) as its release compiles it: the authored target and value set with the build and skill
@@ -1644,8 +1644,8 @@ private:
     // projectile_return on a knocked body: it flies back to the caster's foot at the release (once).
     bool ReturnPush(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatHit& Push, double FlownCm, int64 NowMs, FString& Error);
     // projectile_flight_amp of Source's skill for a flight of FlownCm (0 without the card); OutKey names the card.
-    bool FlightAmpBp(const FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, double FlownCm, int64& OutBp, FName& OutKey,
-        FString& Error) const;
+    bool FlightAmpBp(const FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, const FLDReleaseCardSnapshot* ReleaseCards,
+        double FlownCm, int64& OutBp, FName& OutKey, FString& Error) const;
     // projectile_flight_amp on a knocked body its skill's flight stopped: it takes the amp's share of that skill's damage
     // package for the distance it flew (the impact damage itself is amplified through FLDCombatHit::FlightDistanceCm).
     bool QueueFlightCrash(const FLDCombatKnockbackImpact& Impact, const FLDCombatBodyRef& Target, double FlownCm, FString& Error);
@@ -2123,7 +2123,7 @@ private:
     // K01/D02: a hit of the host skill (or the hosted dash's contact) cuts the other learned skills' remaining cooldowns, once
     // per release EffectId and copy.
     bool HasteOtherActives(FLDBodyCombatState& Holder, const FLDCombatSourceRef& Host, const FGuid& EffectId, int64 NowMs,
-        FString& Error);
+        const FLDReleaseCardSnapshot* ReleaseCards, FString& Error);
     // K02/K04/K17 and K01 on one hit of a host skill (A03 counts a third basic step as one hit of every skill).
     bool OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCombatHit& Hit, const FLDCombatSourceRef& Host, int64 NowMs,
         FString& Error);

@@ -507,7 +507,8 @@ void ALDCombatDirector::LinkSegments(TArray<FLDCombatLinkSegment>& Out) const
         if (!bHasOther)
         {
             ALDCharacter* OwnerActor=nullptr;
-            if (FindBody(Stake.Payload.SourceBody,&OwnerActor) && OwnerActor)
+            if (FindBody(Stake.Payload.SourceBody,&OwnerActor) && OwnerActor
+                && FVector::Dist2D(Stake.CentreCm,FootOf(*OwnerActor))>=1.)
             {
                 const FGuid Pair=FGuid::Combine(StakeId,Stake.Payload.SourceEntity);
                 Out.Add({FGuid::Combine(Stake.Payload.SourceEntity,Pair),Stake.CentreCm,FootOf(*OwnerActor),

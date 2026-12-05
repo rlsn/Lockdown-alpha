@@ -309,7 +309,7 @@ struct FLDBuildPrimitivesAccess
     // C13: the cut ResolveDashContacts applies at a hosted dash's contact (and OnNativeDirectHit at a host hit).
     static bool HasteOther(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Host, const FGuid& EffectId,
         int64 NowMs, FString& Error)
-    { return Driver.HasteOtherActives(Body, Host, EffectId, NowMs, Error); }
+    { return Driver.HasteOtherActives(Body, Host, EffectId, NowMs, nullptr, Error); }
     static bool ReleaseAbility(ALDCombatDirector& Driver, ALDCharacter& Actor, FLDBodyCombatState& Body,
         const FLDCombatAction& Action, ELDCombatReject& Reject, FString& Error)
     { return Driver.ReleaseAbility(Actor, Body, Action, Reject, Error); }
@@ -2410,6 +2410,59 @@ bool FLDLeechReleaseSnapshotTest::RunTest(const FString&)
         }
         TestEqual(TEXT("Each hit uses the leech installed at release"),F.Body(Holder).Resources.HpP2,
             int64(bInstalledAtRelease ? 57000 : 50000));
+    }
+    for (const TCHAR* Card : {TEXT("card_next_up"), TEXT("build_let_fly"), TEXT("card_fuel_the_fire")})
+    for (const bool bInstalledAtRelease : {false,true})
+    {
+        FFixture F;
+        if (!F.Init(*this)) { return false; }
+        const auto Holder=F.AddBody(), Target=F.AddBody();
+        const TArray<FCard> Cards={{Card,ELDCardTargetKind::Skill,FName(TEXT("craft_q_directional"))}};
+        if (!InstallCards(*this,F,Holder,6,bInstalledAtRelease ? Cards : TArray<FCard>{})) { return false; }
+        F.Now(1000);
+        if (!ReleaseOnQ(*this,F,Holder,TEXT("craft_q_directional"))) { return false; }
+        const auto& Flights=FAccess::Projectiles(*F.Driver);
+        if (!TestTrue(TEXT("A real release creates a flight"),!Flights.IsEmpty() && Flights[0].Payload.CastLedger.IsValid()))
+        { return false; }
+        const auto Ledger=Flights[0].Payload.CastLedger;
+        if (!InstallCards(*this,F,Holder,6,bInstalledAtRelease ? TArray<FCard>{} : Cards)) { return false; }
+        FLDCombatTrack& OtherTrack=TrackOf(F,Holder,TEXT("craft_w_ground"),20000);
+        auto& Bleed=F.Body(Target).StaggerBleeds.AddDefaulted_GetRef();
+        Bleed.RemainingP2=24000; Bleed.TicksLeft=4; Bleed.IntervalMs=500;
+        FLDCombatHit Hit=FFixture::Hit(Holder,Target,10000);
+        Hit.Source=SourceOf(ELDCombatSourceKind::Learned,TEXT("craft_q_directional"));
+        Hit.bDirectAbilityDamage=true;
+        Hit.CastLedger=Ledger;
+        Hit.FlightDistanceCm=500.;
+        FString Error;
+        if (!TestTrue(TEXT("The flight hit commits: ")+Error,F.Apply(Hit,Error))) { return false; }
+        if (FCString::Strcmp(Card,TEXT("card_next_up"))==0)
+        {
+            TestEqual(TEXT("Cooldown reduction uses the card at release"),
+                OtherTrack.ReadyAtMs, int64(bInstalledAtRelease ? 18500 : 20000));
+        }
+        else if (FCString::Strcmp(Card,TEXT("build_let_fly"))==0)
+        {
+            TestEqual(TEXT("Flight damage uses the card at release"),F.Body(Target).Resources.HpP2,
+                int64(bInstalledAtRelease ? 87000 : 90000));
+            FAccess::PendingHits(*F.Driver).Reset();
+            FLDCombatKnockbackImpact Impact;
+            Impact.EffectId=Hit.EffectId;
+            Impact.Holder=Holder;
+            Impact.CreditOwner=Holder.Victim.EntityId;
+            Impact.PushSource=Hit.Source;
+            Impact.Push=MakeShared<const FLDCombatHit>(Hit);
+            if (!TestTrue(TEXT("The pushed body collision settles: ")+Error,
+                FAccess::FlightCrash(*F.Driver,Impact,Target,500.,Error))) { return false; }
+            TestEqual(TEXT("Collision damage uses the card at release"),FAccess::PendingHits(*F.Driver).Num(),
+                bInstalledAtRelease ? 1 : 0);
+        }
+        else
+        {
+            TestEqual(TEXT("Bleed settlement uses the card at release"),
+                FAccess::PendingHits(*F.Driver).ContainsByPredicate([&Target](const FLDCombatHit& Row)
+                    { return Row.bStatusSettle && Row.Target==Target; }),bInstalledAtRelease);
+        }
     }
     return true;
 }
@@ -8999,6 +9052,8 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         Stake.bStake=true;
         Stake.HpP2=100;
         Stake.CreatedSerial=9001;
+        Stake.ObservedKey=FGuid::NewGuid();
+        Stake.BodyRadiusCm=30.;
         Stake.CentreCm=F.Foot(Run.Caster)+FVector(400.,0.,0.);
         Stake.Payload.SourceEntity=Run.Caster.Victim.EntityId;
         Stake.Payload.SourceBody=Run.Caster;
@@ -9006,6 +9061,29 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         FAccess::Bags(*F.Driver).Add(Stake);
 
         TArray<FLDCombatLinkSegment> Links;
+        FAccess::Bags(*F.Driver)[0].CentreCm=F.Foot(Run.Caster);
+        FAccess::LinkSegments(*F.Driver,Links);
+        bGood &= TestTrue(TEXT("link_line: a stake on its caster has no zero-length segment"),Links.IsEmpty());
+        TArray<FLDObservedProjectileFact> Facts;
+        FString ObserveError;
+        FLDObserverLedger Observer;
+        bool bReset=false;
+        TArray<FGuid> Removed;
+        TArray<FLDObservedProjectileView> Views;
+        bGood &= TestTrue(TEXT("link_line: observer starts"),
+            Observer.Begin(1,ObserveError) && Observer.Bind(ELDLifePhase::Alive,1,bReset,ObserveError));
+        if (!TestTrue(TEXT("link_line: observations read"),F.Driver->ReadObservedProjectiles(Facts,ObserveError))) { return false; }
+        TArray<const FLDObservedProjectileFact*> Visible;
+        for (const auto& Fact : Facts) { Visible.Add(&Fact); }
+        bGood &= TestTrue(TEXT("link_line: the overlapping stake does not reject the observation frame"),
+            Observer.SampleProjectiles(Visible,Removed,Views,ObserveError));
+        ALDCharacter& OwnerActor=F.Actor(Run.Caster);
+        const FVector OriginalLocation=OwnerActor.GetActorLocation();
+        OwnerActor.SetActorLocation(OriginalLocation+FVector(100.,0.,0.));
+        FAccess::LinkSegments(*F.Driver,Links);
+        bGood &= TestEqual(TEXT("link_line: moving the caster restores the link"),Links.Num(),1);
+        OwnerActor.SetActorLocation(OriginalLocation);
+        FAccess::Bags(*F.Driver)[0].CentreCm=Stake.CentreCm;
         FAccess::LinkSegments(*F.Driver,Links);
         const bool bSoloUsesCaster=Links.Num()==1
             && ((FVector::Dist2D(Links[0].A,Stake.CentreCm)<1.&&FVector::Dist2D(Links[0].B,F.Foot(Run.Caster))<1.)

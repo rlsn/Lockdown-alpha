@@ -1878,7 +1878,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::ShieldDamage,Source,ReleaseCards->Strikes,Error)
         || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::ShieldSpend,Source,ReleaseCards->Spends,Error)
         || !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::OverhealShield,Source,ReleaseCards->Guards,Error)
-        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillLifesteal,Source,ReleaseCards->Leeches,Error)) { return false; }
+        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillLifesteal,Source,ReleaseCards->Leeches,Error)
+        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HitHasteOther,Source,ReleaseCards->Hastes,Error)
+        || !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Source,ReleaseCards->Flights,Error)
+        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::FuelTheFire,Source,ReleaseCards->Fuels,Error)) { return false; }
     // Every fallible step is done: pay once and register the effects. all_in pays the whole bar and grows the package by the
     // paid share of the cost (at most its cap).
     const FLDDemoEffectDefinition* AllIn=bInnate || bRecast || bHealthCost || bInstallment ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::AllIn);
