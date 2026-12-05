@@ -909,7 +909,8 @@ bool ULDHumanoidVisualComponent::SetHitReaction(float AgeSeconds, ELDObservedHit
 
 void ULDHumanoidVisualComponent::SetReaction(uint8 Reaction, uint8 Element, float AgeSeconds, double AtServerSec)
 {
-    if (Reaction == 0 || !FMath::IsFinite(AgeSeconds) || AgeSeconds < 0.f || AgeSeconds >= .4f || FallAt >= 0
+    const float MaxAge = Reaction == uint8(ELDCombatReaction::Frostbite) ? LDObservation::RecentReactionWindowMs * .001f : .4f;
+    if (Reaction == 0 || !FMath::IsFinite(AgeSeconds) || AgeSeconds < 0.f || AgeSeconds >= MaxAge || FallAt >= 0
         || !FMath::IsFinite(AtServerSec)) { return; }
     // Identity is the authority commit time (millisecond resolution): two reactions 50 ms apart are two events.
     if (ShownReaction == Reaction && FMath::Abs(AtServerSec - ReactionAtServerSec) < .002) { return; }
@@ -1366,6 +1367,10 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 else if (ShownReaction == uint8(ELDCombatReaction::Overload))
                 {
                     Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Overload, GetComponentLocation());
+                }
+                else if (ShownReaction == uint8(ELDCombatReaction::Frostbite))
+                {
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Frostbite, Space.TransformPosition(Feet));
                 }
                 else if (ShownReaction == uint8(ELDCombatReaction::Freeze))
                 {

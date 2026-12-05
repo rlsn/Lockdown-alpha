@@ -43,7 +43,7 @@ namespace LDImpactFxDetail
     // Each runtime label owns all Niagara layers of one event and cooks their authored dependencies.
     const TCHAR* const BodyEventNames[] = {
         TEXT("特效_角色升级"), TEXT("特效_净化"), TEXT("特效_过载"), TEXT("特效_破盾"), TEXT("特效_暴击"), TEXT("特效_普攻受击"), TEXT("特效_玩家出生"),
-        TEXT("特效_冻结_水球"), TEXT("特效_冻结_脚底凝冰"), TEXT("特效_冰属性持续受击")
+        TEXT("特效_冻结_水球"), TEXT("特效_冻结_脚底凝冰"), TEXT("特效_冰属性持续受击"), TEXT("特效_冰毒反应_冻伤")
     };
     static_assert(UE_ARRAY_COUNT(BodyEventNames) == int32(LDSliceVfx::EBodyEvent::Count));
 
