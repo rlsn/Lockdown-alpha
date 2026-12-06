@@ -11,15 +11,19 @@ bool FLDShowdownParameters::FromContent(const FLDDemoContentParameters& Content,
     FLDShowdownParameters Value;
     Value.UnlockDelayMs = Content.ShowdownUnlockDelayMs;
     Value.SprayMs = Content.CaptureSprayMs;
-    Value.GuardMs = Content.CaptureGuardMs;
+    Value.SprayFloorsMs = Content.ShowdownSprayRatchetMs;
     Value.DurationMs = Content.ShowdownDurationMs;
     Value.CooldownMs = Content.TurfCooldownMs;
     Value.RespawnMs = Content.TurfRespawnMs;
     Value.DeliverMs = Content.TurfDeliverMs;
-    Value.DropKeepMs = Content.TurfDropKeepMs;
+    Value.EmblemLifeMs = Content.TurfEmblemLifeMs;
     Value.WinScore = int32(FMath::Clamp<int64>(Content.TurfWinScore, 0, 9));
     Value.DeliveryRadiusCm = Cm(Content.TurfDeliveryRadiusCm);
     Value.PickupRadiusCm = Cm(Content.TurfPickupRadiusCm);
+    Value.SprayPoints = Content.TurfSprayPoints;
+    Value.SprayPointCap = Content.TurfSprayPointCap;
+    Value.MintShieldMaxHPBp = Content.TurfMintShieldMaxHPBp;
+    Value.MintShieldMs = Content.TurfMintShieldMs;
     if (!Value.Validate(Error)) { return false; }
     Out = Value;
     return true;
@@ -27,11 +31,17 @@ bool FLDShowdownParameters::FromContent(const FLDDemoContentParameters& Content,
 
 bool FLDShowdownParameters::Validate(FString& Error) const
 {
-    if (UnlockDelayMs < 0 || SprayMs <= 0 || GuardMs <= 0 || DurationMs <= UnlockDelayMs || DurationMs > MAX_int32
-        || UnlockDelayMs + SprayMs + GuardMs > DurationMs || CooldownMs <= 0 || RespawnMs <= 0 || DeliverMs <= 0
-        || DropKeepMs <= DeliverMs || WinScore <= 0 || !(DeliveryRadiusCm > 0) || !(PickupRadiusCm > 0))
+    bool bFloors = SprayFloorsMs.Num() == 2;
+    for (int32 Index = 0; bFloors && Index < SprayFloorsMs.Num(); ++Index)
     {
-        Error = TEXT("Invalid Turf Rush turf, delivery, drop, respawn or score configuration.");
+        bFloors = SprayFloorsMs[Index] > (Index > 0 ? SprayFloorsMs[Index - 1] : 0) && SprayFloorsMs[Index] < SprayMs;
+    }
+    if (UnlockDelayMs < 0 || SprayMs <= 0 || !bFloors || DurationMs <= UnlockDelayMs || DurationMs > MAX_int32
+        || UnlockDelayMs + SprayMs > DurationMs || CooldownMs <= 0 || RespawnMs <= 0 || DeliverMs <= 0
+        || EmblemLifeMs <= DeliverMs || WinScore <= 0 || !(DeliveryRadiusCm > 0) || !(PickupRadiusCm > 0)
+        || SprayPoints <= 0 || SprayPointCap <= 0 || MintShieldMaxHPBp <= 0 || MintShieldMaxHPBp > 10000 || MintShieldMs <= 0)
+    {
+        Error = TEXT("Invalid Turf Rush spray, floor, emblem, delivery, respawn, score, reward or shield configuration.");
         return false;
     }
     Error.Reset();

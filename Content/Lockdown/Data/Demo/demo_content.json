@@ -8858,17 +8858,13 @@
       "ms": 11000,
       "unit": "ms"
     },
-    "CAPTURE.GuardSec": {
-      "ms": 6000,
-      "unit": "ms"
-    },
     "CAPTURE.RadiusCm": {
       "denominator": 1,
       "numerator": 400,
       "unit": "cm"
     },
     "CAPTURE.SpraySec": {
-      "ms": 2000,
+      "ms": 8000,
       "unit": "ms"
     },
     "CARDS.CapacityBase": 6,
@@ -9809,16 +9805,6 @@
       "ms": 300000,
       "unit": "ms"
     },
-    "SHOWDOWN.GuardRatchetSec": [
-      {
-        "ms": 3000,
-        "unit": "ms"
-      },
-      {
-        "ms": 4500,
-        "unit": "ms"
-      }
-    ],
     "SHOWDOWN.KillHealMaxHPRatio": {
       "bp": 3500,
       "unit": "ratio"
@@ -9829,11 +9815,11 @@
     },
     "SHOWDOWN.SprayRatchetSec": [
       {
-        "ms": 1000,
+        "ms": 3000,
         "unit": "ms"
       },
       {
-        "ms": 1500,
+        "ms": 6000,
         "unit": "ms"
       }
     ],
@@ -10009,7 +9995,7 @@
       "unit": "points"
     },
     "TURF.CooldownSec": {
-      "ms": 12000,
+      "ms": 5000,
       "unit": "ms"
     },
     "TURF.DeliverSec": {
@@ -10021,8 +10007,16 @@
       "numerator": 250,
       "unit": "cm"
     },
-    "TURF.DropKeepSec": {
-      "ms": 15000,
+    "TURF.EmblemLifeSec": {
+      "ms": 60000,
+      "unit": "ms"
+    },
+    "TURF.MintShieldMaxHPRatio": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "TURF.MintShieldSec": {
+      "ms": 3000,
       "unit": "ms"
     },
     "TURF.PickupRadiusCm": {
@@ -10034,7 +10028,9 @@
       "ms": 8000,
       "unit": "ms"
     },
-    "TURF.WinScore": 3,
+    "TURF.SprayPointCap": 3,
+    "TURF.SprayPoints": 1,
+    "TURF.WinScore": 2,
     "UNIT.BasicAttackRangeCm": {
       "denominator": 1,
       "numerator": 250,

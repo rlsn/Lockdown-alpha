@@ -184,11 +184,14 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
     {
         return false;
     }
-    // Turf Rush: the delivery channel ends before a dropped emblem leaves, and both gate and pickup disks are positive.
-    if (!Check.Require(P.TurfDeliverMs < P.TurfDropKeepMs && P.TurfDropKeepMs < P.ShowdownDurationMs
+    // Turf Rush: a spray fits after the unlock, the delivery channel ends inside the emblem's life, and both gate and
+    // pickup disks are positive.
+    if (!Check.Require(P.ShowdownUnlockDelayMs + P.CaptureSprayMs <= P.ShowdownDurationMs
+            && P.TurfDeliverMs < P.TurfEmblemLifeMs && P.TurfEmblemLifeMs < P.ShowdownDurationMs
             && P.TurfCooldownMs < P.ShowdownDurationMs && P.TurfRespawnMs < P.ShowdownDurationMs
+            && P.TurfMintShieldMs < P.ShowdownDurationMs
             && N.LT(N.Value(0), N.Value(P.TurfDeliveryRadiusCm)) && N.LT(N.Value(0), N.Value(P.TurfPickupRadiusCm)),
-            TEXT("TURF"), TEXT("turf, delivery, drop and respawn clocks or radii are inconsistent")))
+            TEXT("TURF"), TEXT("turf, delivery, emblem, respawn and shield clocks or radii are inconsistent")))
     {
         return false;
     }

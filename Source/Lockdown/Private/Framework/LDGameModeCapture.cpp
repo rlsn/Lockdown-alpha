@@ -18,9 +18,7 @@
 int64 ALDGameMode::NextCaptureDueMs() const
 {
     if (!IsGameplayWriteOpen(MatchContext)) { return MAX_int64; }
-    int64 Due = CaptureReducer.NextDueMs();
-    for (const FLDExtraTurf& Turf : ExtraTurfs) { Due = FMath::Min(Due, Turf.Reducer.NextDueMs()); }
-    return Due;
+    return CaptureReducer.NextDueMs();
 }
 
 bool ALDGameMode::EnqueueCaptureFact(const FLDCaptureEvent& Fact, const FVector* InitialFootCm,
@@ -30,15 +28,6 @@ bool ALDGameMode::EnqueueCaptureFact(const FLDCaptureEvent& Fact, const FVector*
     FLDCaptureEvent Main = Fact;
     if (bInitial) { Main.bInside = CaptureCircle.Contains(*InitialFootCm, *InitialSupport); }
     if (!CaptureReducer.Enqueue(Main, Error)) { return false; }
-    for (FLDExtraTurf& Turf : ExtraTurfs)
-    {
-        FLDCaptureEvent Sibling = Fact;
-        Sibling.bInside = bInitial && Turf.Circle.Contains(*InitialFootCm, *InitialSupport);
-        if (!Turf.Reducer.Enqueue(Sibling, Error)) { return false; }
-        const FGuid& Id = Fact.Body.Victim.EntityId;
-        if (Fact.Kind == ELDCaptureEventKind::Joined || Fact.Kind == ELDCaptureEventKind::Respawned) { Turf.Inside.Add(Id, Sibling.bInside); }
-        else if (Fact.Kind == ELDCaptureEventKind::Died || Fact.Kind == ELDCaptureEventKind::Left) { Turf.Inside.Add(Id, false); }
-    }
     Error.Reset();
     return true;
 }
@@ -56,15 +45,6 @@ bool ALDGameMode::RejudgeCapturePresence(const FGuid& Contender, const FLDCombat
         Fact.bInside = CaptureCircle.Contains(FootCm, Support);
         if (Track->bInside != Fact.bInside && !CaptureReducer.Enqueue(Fact, Error)) { return false; }
         Track->bInside = Fact.bInside;
-        Track->CircleSerial = CaptureCircleSerial;
-    }
-    for (FLDExtraTurf& Turf : ExtraTurfs)
-    {
-        bool* Inside = Turf.Inside.Find(Contender);
-        if (!Inside) { continue; }
-        Fact.bInside = Turf.Circle.Contains(FootCm, Support);
-        if (*Inside != Fact.bInside && !Turf.Reducer.Enqueue(Fact, Error)) { return false; }
-        *Inside = Fact.bInside;
     }
     Error.Reset();
     return true;
@@ -83,25 +63,24 @@ bool ALDGameMode::InitializeCaptureMatch(FString& Error)
     // the timeline schedules (FLDCaptureReducer::ScheduleOpen), so the reducer starts unscheduled.
     MatchStartedAtMs = AuthorityNowMs;
     if (!FLDShowdownParameters::FromContent(DemoContent->Get().Parameters, ShowdownRules, Error) || !InitializeTimeline(Error)
-        || !CaptureReducer.Begin(MAX_int64, ShowdownRules.SprayMs, ShowdownRules.GuardMs, ShowdownRules.CooldownMs, Error))
+        || !CaptureReducer.Begin(MAX_int64, ShowdownRules.SprayMs, Error))
     {
-        if (Error.IsEmpty()) { Error = TEXT("The approved timeline, spray, guard or cooldown duration is invalid."); }
+        if (Error.IsEmpty()) { Error = TEXT("The approved timeline or spray duration is invalid."); }
         MatchStartedAtMs = 0;
         Timeline.Reset();
         CaptureCircle = {};
         return false;
     }
     CaptureTracks.Reset();
-    ExtraTurfs.Reset();
     TurfRush.Reset();
     TurfLastFoot.Reset();
     TurfLastDelivery.Reset();
     TurfMarkerCm.Reset();
     PendingEmblemKnocks.Reset();
+    PendingMintRewards.Reset();
     CarrierTrails.Reset();
     ZoneContestMasks.Reset();
     TurfMarkerAtMs = 0;
-    CaptureBaseRadiusCm = CaptureCircle.RadiusCm;
     Showdown = {};
     bShowdownClosePending = false;
     PendingCapture.Reset();
@@ -139,26 +118,9 @@ ELDCommitReject ALDGameMode::PublishCaptureMotion(const FLDGameplayWritePermit& 
     const int64 AtMs = Permit.GetBoundary().AtMs;
     const int64 FirstOpenMs = FMath::Max<int64>(CaptureReducer.GetClosedThroughMs() + 1, 0);
     FString Error;
-    // One zone's crossings of this batch, enqueued in order. A zone that moved or resized at the last boundary first
-    // takes the body's presence at the step start (a discontinuity of the zone, not of the body).
-    const auto Publish = [&](const FLDCaptureCircle& Circle, FLDCaptureReducer& Reducer, bool& InOutInside, bool bZoneMoved)
+    // The turf's crossings of this batch, enqueued in order.
+    const auto Publish = [&](const FLDCaptureCircle& Circle, FLDCaptureReducer& Reducer, bool& InOutInside)
     {
-        if (bZoneMoved)
-        {
-            const bool bStart = Circle.Contains(Batch.StartFootCm, Batch.InitialSupport);
-            if (bStart != InOutInside)
-            {
-                FLDCaptureEvent Fact;
-                Fact.Kind = ELDCaptureEventKind::Presence;
-                Fact.Body = Batch.Body;
-                Fact.Phase = ELDCommitPhase::Motion;
-                Fact.bInside = bStart;
-                Fact.Time.Seconds = Batch.Step.StartServerSeconds;
-                Fact.Time.BucketMs = FMath::Min(FirstOpenMs, AtMs);
-                if (!Reducer.Enqueue(Fact, Error)) { return false; }
-                InOutInside = bStart;
-            }
-        }
         TArray<FLDCaptureCrossing> Crossings;
         if (!LDCaptureCircle::Extract(Circle, Batch, InOutInside, Crossings, Error)) { return false; }
         for (const FLDCaptureCrossing& Crossing : Crossings)
@@ -178,20 +140,12 @@ ELDCommitReject ALDGameMode::PublishCaptureMotion(const FLDGameplayWritePermit& 
         return true;
     };
     bool Inside = Track->bInside;
-    bool bPublished = Publish(CaptureCircle, CaptureReducer, Inside, Track->CircleSerial != CaptureCircleSerial);
-    for (int32 Index = 0; bPublished && Index < ExtraTurfs.Num(); ++Index)
-    {
-        FLDExtraTurf& Turf = ExtraTurfs[Index];
-        bool* TurfInside = Turf.Inside.Find(Batch.Body.Victim.EntityId);
-        bPublished = !TurfInside || Publish(Turf.Circle, Turf.Reducer, *TurfInside, false);
-    }
-    if (!bPublished)
+    if (!Publish(CaptureCircle, CaptureReducer, Inside))
     {
         UE_LOG(LogLDMatch, Error, TEXT("LD_CAPTURE_MOTION_REJECTED %s"), *Error);
         return ELDCommitReject::GeometryUnavailable;
     }
     Track->bInside = Inside;
-    Track->CircleSerial = CaptureCircleSerial;
     Track->LastStep = Batch.Step.StepSerial;
     return ELDCommitReject::None;
 }
@@ -284,7 +238,7 @@ ELDCommitReject ALDGameMode::PublishCaptureEligibility(const FLDGameplayWritePer
         }
         if (NextKillSerial == MAX_uint64) { return ELDCommitReject::CounterExhausted; }
         Fact.Killer = Event.CreditContender;
-        // 接盘: the killer's physique top tier takes a share of the victim's unfinished spray in the turf he died in.
+        // 接盘: the killer's physique top tier takes a share of the victim's unfinished spray on the turf.
         if (Combat && DemoContent && Combat->MilestoneTierOf(Event.CreditContender, ELDMilestoneStat::Physique) >= LDMilestones::TopTier)
         {
             Fact.TakeoverBp = DemoContent->Get().Parameters.Milestone.TakeoverSprayBp;
@@ -299,7 +253,7 @@ ELDCommitReject ALDGameMode::PublishCaptureEligibility(const FLDGameplayWritePer
     if (bInitial)
     {
         FLDCaptureTrack& Track = CaptureTracks.FindOrAdd(Id);
-        Track = {Event.Body, Fact.bInside, AuthorityStep.StepSerial, 0, CaptureCircleSerial};
+        Track = {Event.Body, Fact.bInside, AuthorityStep.StepSerial, 0};
     }
     else if (bKill)
     {
@@ -345,7 +299,7 @@ ELDCommitReject ALDGameMode::PublishCaptureInterrupt(const FLDGameplayWritePermi
     Fact.Body = Body;
     Fact.Phase = Phase;
     FString Error;
-    // The control lands at this boundary instant: before any spray or guard completion due at the same instant.
+    // The control lands at this boundary instant: before any spray completion due at the same instant.
     if (!FLDCaptureEventTime::FromMs(Permit.GetBoundary().AtMs, Fact.Time, Error) || !EnqueueCaptureFact(Fact, nullptr, nullptr, Error))
     {
         UE_LOG(LogLDMatch, Warning, TEXT("LD_CAPTURE_FACT_REJECTED %s"), *Error);
@@ -408,30 +362,32 @@ bool ALDGameMode::DevOpenCaptureNow(const FLDGameplayWritePermit& Permit, bool& 
 }
 #endif
 
-bool ALDGameMode::PublishZoneContests(int64 AtMs, FString& Error)
+bool ALDGameMode::PublishZoneHolds(int64 AtMs, FString& Error)
 {
-    if (TurfCount() == 0 || !Combat) { return true; }
-    for (int32 Index = 0; Index < TurfCount(); ++Index)
+    if (!IsTurfRushActive() || !Combat) { return true; }
+    // 画地: a zone of a brains top-tier holder over the turf freezes the spray of every other contender whose feet it covers.
+    TArray<TPair<FGuid, FVector2D>> Feet;
+    for (const FGuid& Id : RosterOrder)
     {
-        FLDCaptureReducer& Reducer = Index == 0 ? CaptureReducer : ExtraTurfs[Index - 1].Reducer;
-        const FLDCaptureCircle& Circle = TurfCircle(Index);
-        TArray<FGuid> Contesting;
-        Combat->ReadZoneContests(Circle.CenterCm, Circle.RadiusCm, AtMs, Contesting);
-        for (const FGuid& Id : RosterOrder)
-        {
-            const FLDCaptureTrack* Track = CaptureTracks.Find(Id);
-            if (!Track || !Reducer.IsCommittedAliveBody(Track->Body)) { continue; }
-            const bool bContest = Contesting.Contains(Id);
-            if (Reducer.IsCommittedZoneContest(Id) == bContest) { continue; }
-            FLDCaptureEvent Fact;
-            Fact.Kind = ELDCaptureEventKind::ZoneContest;
-            Fact.Body = Track->Body;
-            Fact.Phase = ELDCommitPhase::Capture;
-            Fact.bInside = bContest;
-            if (!FLDCaptureEventTime::FromMs(AtMs, Fact.Time, Error) || !Reducer.Enqueue(Fact, Error)) { return false; }
-            UE_LOG(LogLDMatch, Log, TEXT("LD_MILESTONE_ZONE_CONTEST turf=%d contender=%s contest=%d at_ms=%lld"), Index, *LDLog::Id(Id),
-                bContest ? 1 : 0, AtMs);
-        }
+        const FLDCaptureTrack* Track = CaptureTracks.Find(Id);
+        FLDCombatBodyRef Body;
+        FVector Foot;
+        if (Track && CaptureReducer.IsCommittedAliveBody(Track->Body) && ReadLivingBody(Id, Body, Foot)) { Feet.Emplace(Id, FVector2D(Foot)); }
+    }
+    TArray<FGuid> Held;
+    Combat->ReadZoneHolds(CaptureCircle.CenterCm, CaptureCircle.RadiusCm, AtMs, Feet, Held);
+    for (const TPair<FGuid, FVector2D>& Entry : Feet)
+    {
+        const FGuid& Id = Entry.Key;
+        const bool bHeld = Held.Contains(Id);
+        if (CaptureReducer.IsCommittedZoneHeld(Id) == bHeld) { continue; }
+        FLDCaptureEvent Fact;
+        Fact.Kind = ELDCaptureEventKind::ZoneHeld;
+        Fact.Body = CaptureTracks.FindChecked(Id).Body;
+        Fact.Phase = ELDCommitPhase::Capture;
+        Fact.bInside = bHeld;
+        if (!FLDCaptureEventTime::FromMs(AtMs, Fact.Time, Error) || !CaptureReducer.Enqueue(Fact, Error)) { return false; }
+        UE_LOG(LogLDMatch, Log, TEXT("LD_MILESTONE_ZONE_HOLD contender=%s held=%d at_ms=%lld"), *LDLog::Id(Id), bHeld ? 1 : 0, AtMs);
     }
     return true;
 }
@@ -441,11 +397,10 @@ uint8 ALDGameMode::ZoneContestMaskOf(const FGuid& Contender, int64 AtMs) const
     if (!Combat) { return 0; }
     uint8 Mask = 0;
     TArray<FGuid> Contesting;
-    for (int32 Index = 0; Index < FMath::Min(TurfCount(), 7); ++Index)
+    if (IsTurfRushActive())
     {
-        const FLDCaptureCircle& Circle = TurfCircle(Index);
-        Combat->ReadZoneContests(Circle.CenterCm, Circle.RadiusCm, AtMs, Contesting);
-        if (Contesting.Contains(Contender)) { Mask |= uint8(1u << Index); }
+        Combat->ReadZoneContests(CaptureCircle.CenterCm, CaptureCircle.RadiusCm, AtMs, Contesting);
+        if (Contesting.Contains(Contender)) { Mask |= 1u; }
     }
     if (Objective.View.Kind == ELDObjectiveKind::MiniFlag && Objective.View.Phase == ELDObjectivePhase::Open)
     {
@@ -468,9 +423,7 @@ void ALDGameMode::RefreshZoneContestMasks(int64 AtMs)
 
 uint32 ALDGameMode::TakeoversOf(const FGuid& Contender) const
 {
-    uint32 Count = ObjectiveTakeovers.FindRef(Contender) + CaptureReducer.GetTakeovers(Contender);
-    for (int32 Index = 1; Index < TurfCount(); ++Index) { Count += ExtraTurfs[Index - 1].Reducer.GetTakeovers(Contender); }
-    return Count;
+    return ObjectiveTakeovers.FindRef(Contender) + CaptureReducer.GetTakeovers(Contender);
 }
 
 bool ALDGameMode::ExecuteCapturePhase(const FLDGameplayWritePermit& Permit, FString& Error)
@@ -495,17 +448,11 @@ bool ALDGameMode::ExecuteCapturePhase(const FLDGameplayWritePermit& Permit, FStr
     const uint64 EpochBefore = CaptureReducer.GetEpoch();
     const bool WasOpen = CaptureReducer.IsOpen();
     const int64 AtMs = Permit.GetBoundary().AtMs;
-    if (!PublishZoneContests(AtMs, Error)) { return false; }
+    if (!PublishZoneHolds(AtMs, Error)) { return false; }
     TMap<FGuid, uint32> TakeoversBefore;
     for (const FGuid& Id : RosterOrder) { TakeoversBefore.Add(Id, TakeoversOf(Id)); }
     if (!CaptureReducer.CloseBoundary(AtMs, Error)) { return false; }
     bool bTurfChanged = false;
-    for (FLDExtraTurf& Turf : ExtraTurfs)
-    {
-        const uint64 Before = Turf.Reducer.GetEpoch();
-        if (!Turf.Reducer.CloseBoundary(AtMs, Error)) { return false; }
-        bTurfChanged |= Before != Turf.Reducer.GetEpoch();
-    }
     // 接盘 and 画地 reach their contenders at once: a new takeover or a changed zone contest syncs the owner.
     for (const FGuid& Id : RosterOrder)
     {
@@ -513,7 +460,7 @@ bool ALDGameMode::ExecuteCapturePhase(const FLDGameplayWritePermit& Permit, FStr
         if (ALDPlayerController* Controller = FindContenderController(Id)) { SyncOwner(Controller); }
     }
     RefreshZoneContestMasks(AtMs);
-    // The turfs mint; a delivered winning score proposes the result.
+    // The turf mints; a delivered winning score proposes the result.
     TOptional<FLDTurfWin> Proposal;
     bool bRushChanged = false;
     if (!StepTurfRush(AtMs, Proposal, bRushChanged, Error)) { return false; }
@@ -634,14 +581,7 @@ bool ALDGameMode::TryCloseMatch(ELDMatchEndReason Reason, const FGuid& Winner, i
         Row.Kills = Record->Kills;
         Row.Deaths = Record->Deaths;
         Row.Assists = Record->Assists;
-        int64 Guard = CaptureReducer.GetBankedGuardMs(Id);
         Row.CompletedSprays = CaptureReducer.GetCompletedSprays(Id);
-        for (const FLDExtraTurf& Turf : ExtraTurfs)
-        {
-            Guard += Turf.Reducer.GetBankedGuardMs(Id);
-            Row.CompletedSprays += Turf.Reducer.GetCompletedSprays(Id);
-        }
-        Row.BankedGuardMs = FMath::Clamp<int64>(Guard, 0, View.DurationMs);
         Row.TurfScore = TurfRush.GetScore(Id);
         if (!Progression->ReadFinalLevel(*this, Id, Row.FinalLevel, Error))
         {
@@ -793,52 +733,24 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
     View.OpenAtMs = CaptureReducer.GetOpenAtMs();
     View.CircleState = CaptureReducer.GetState();
     View.CaptureEpoch = CaptureReducer.GetEpoch();
-    if (View.CircleState == ELDCircleState::Solo)
-    {
-        View.Occupier = CaptureReducer.GetOccupier();
-        View.SoloSinceMs = CaptureReducer.GetSoloSinceMs();
-        View.DueAtMs = CaptureReducer.GetDueAtMs();
-    }
-    else if (View.CircleState == ELDCircleState::Contested)
-    {
-        View.Occupier = CaptureReducer.GetOccupier();
-        View.PausedProgressMs = CaptureReducer.GetPausedProgressMs();
-    }
-    View.GraffitiOwner = CaptureReducer.GetGraffitiOwner();
-    View.GraffitiCause = CaptureReducer.GetGraffitiCause();
-    if (View.GraffitiOwner.IsValid())
-    {
-        // The owner's public identity slot: his start roster position, the same key his body tint uses.
-        const int32 Slot = RosterOrder.IndexOfByKey(View.GraffitiOwner);
-        View.GraffitiPresentation = Slot >= 0 && Slot < MAX_uint8 ? uint8(Slot) : MAX_uint8;
-    }
-    View.GuardDueAtMs = CaptureReducer.GetGuardDueAtMs();
-    View.GuardKeptMs = CaptureReducer.GetGuardKeptMs();
     View.Showdown = Showdown;
     if (Showdown.bStarted && TurfRush.IsActive())
     {
-        for (int32 Index = 0; Index < TurfCount(); ++Index)
+        View.TurfCentreCm = FVector(CaptureCircle.CenterCm.X, CaptureCircle.CenterCm.Y, TurfFloorZ);
+        View.TurfRadiusCm = float(CaptureCircle.RadiusCm);
+        View.ReopenAtMs = CaptureReducer.GetReopenAtMs();
+        TArray<FLDSprayProgress> Sprays;
+        CaptureReducer.ReadSprays(Sprays);
+        for (const FLDSprayProgress& Spray : Sprays)
         {
-            const FLDCaptureReducer& R = TurfReducer(Index);
-            const FLDCaptureCircle& Circle = TurfCircle(Index);
-            FLDTurfView& Row = View.Turfs.AddDefaulted_GetRef();
-            Row.Index = uint8(Index);
-            Row.CentreCm = FVector(Circle.CenterCm.X, Circle.CenterCm.Y, TurfFloorZ[Index]);
-            Row.RadiusCm = float(Circle.RadiusCm);
-            Row.CircleState = R.GetState();
-            if (Row.CircleState == ELDCircleState::Solo || Row.CircleState == ELDCircleState::Contested) { Row.Occupier = R.GetOccupier(); }
-            Row.SoloSinceMs = R.GetSoloSinceMs();
-            Row.DueAtMs = R.GetDueAtMs();
-            Row.PausedProgressMs = R.GetPausedProgressMs();
-            Row.Owner = R.GetGraffitiOwner();
-            if (Row.Owner.IsValid())
-            {
-                const int32 Slot = RosterOrder.IndexOfByKey(Row.Owner);
-                Row.OwnerPresentation = Slot >= 0 && Slot < MAX_uint8 ? uint8(Slot) : MAX_uint8;
-            }
-            Row.GuardDueAtMs = R.GetGuardDueAtMs();
-            Row.GuardKeptMs = Row.CircleState == ELDCircleState::Cooling ? 0 : R.GetGuardKeptMs();
-            Row.CoolUntilMs = Row.CircleState == ELDCircleState::Cooling ? R.GetCoolUntilMs() : 0;
+            FLDSprayView& Row = View.Sprays.AddDefaulted_GetRef();
+            Row.Contender = Spray.Contender;
+            // The sprayer's public identity slot: his start roster position, the same key his body tint uses.
+            const int32 Seat = RosterOrder.IndexOfByKey(Spray.Contender);
+            Row.Presentation = Seat >= 0 && Seat < MAX_uint8 ? uint8(Seat) : MAX_uint8;
+            Row.bRunning = Spray.bRunning;
+            Row.SinceMs = Spray.SinceMs;
+            Row.KeptMs = Spray.KeptMs;
         }
         const TArray<FLDTurfGate>& Gates = TurfRush.GetGates();
         for (int32 Index = 0; Index < Gates.Num(); ++Index)
@@ -849,19 +761,15 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
         {
             FLDEmblemView& Row = View.Emblems.AddDefaulted_GetRef();
             Row.Serial = Emblem.Serial;
-            Row.SourceTurf = Emblem.SourceTurf;
             Row.Carrier = Emblem.Carrier;
+            Row.ExpireAtMs = Emblem.ExpireAtMs;
             if (Emblem.IsCarried())
             {
                 const FVector* Marker = TurfMarkerCm.Find(Emblem.Serial);
                 Row.PositionCm = Marker ? *Marker : Emblem.PositionCm;
                 if (const FLDTurfDelivery* Delivery = TurfRush.GetDeliveries().Find(Emblem.Carrier)) { Row.DeliverDueAtMs = Delivery->DueAtMs; }
             }
-            else
-            {
-                Row.PositionCm = Emblem.PositionCm;
-                Row.ExpireAtMs = Emblem.ExpireAtMs;
-            }
+            else { Row.PositionCm = Emblem.PositionCm; }
         }
         for (const FGuid& Id : RosterOrder) { View.Scores.Add({Id, TurfRush.GetScore(Id)}); }
     }

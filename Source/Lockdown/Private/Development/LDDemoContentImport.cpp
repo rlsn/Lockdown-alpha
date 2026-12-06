@@ -826,13 +826,14 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("VISION.SightGraceSec"), TEXT("ms"), TEXT("ms"), &P.VisionSightGraceMs, 1, MAX_int64},
         {TEXT("VISION.UphillRadiusScale"), TEXT("ratio"), TEXT("bp"), &P.VisionRange.UphillRadiusBp, 1, 10000},
         {TEXT("VISION.DownhillRadiusScale"), TEXT("ratio"), TEXT("bp"), &P.VisionRange.DownhillRadiusBp, 10000, MAX_int32},
-        {TEXT("CAPTURE.GuardSec"), TEXT("ms"), TEXT("ms"), &P.CaptureGuardMs, 1, MAX_int64},
         {TEXT("SHOWDOWN.UnlockDelaySec"), TEXT("ms"), TEXT("ms"), &P.ShowdownUnlockDelayMs, 0, MAX_int32},
         {TEXT("SHOWDOWN.DurationSec"), TEXT("ms"), TEXT("ms"), &P.ShowdownDurationMs, 1, MAX_int32},
         {TEXT("TURF.CooldownSec"), TEXT("ms"), TEXT("ms"), &P.TurfCooldownMs, 1, MAX_int32},
         {TEXT("TURF.DeliverSec"), TEXT("ms"), TEXT("ms"), &P.TurfDeliverMs, 1, MAX_int32},
-        {TEXT("TURF.DropKeepSec"), TEXT("ms"), TEXT("ms"), &P.TurfDropKeepMs, 1, MAX_int32},
+        {TEXT("TURF.EmblemLifeSec"), TEXT("ms"), TEXT("ms"), &P.TurfEmblemLifeMs, 1, MAX_int32},
         {TEXT("TURF.RespawnSec"), TEXT("ms"), TEXT("ms"), &P.TurfRespawnMs, 1, MAX_int32},
+        {TEXT("TURF.MintShieldSec"), TEXT("ms"), TEXT("ms"), &P.TurfMintShieldMs, 1, MAX_int32},
+        {TEXT("TURF.MintShieldMaxHPRatio"), TEXT("ratio"), TEXT("bp"), &P.TurfMintShieldMaxHPBp, 1, 10000},
         {TEXT("REST.OpeningBuildSec"), TEXT("ms"), TEXT("ms"), &P.RestOpeningBuildMs, 1, MAX_int64},
         {TEXT("REST.BuildSec"), TEXT("ms"), TEXT("ms"), &P.RestBuildMs, 1, MAX_int64},
         {TEXT("REST.ReturnSec"), TEXT("ms"), TEXT("ms"), &P.RestReturnMs, 1, MAX_int64},
@@ -980,6 +981,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         FCountField{TEXT("XP.BaseToNext"), &P.XPBaseToNext, 1}, {TEXT("XP.IncreasePerLevel"), &P.XPIncreasePerLevel, 0},
         {TEXT("XP.SteepFromLevel"), &P.XPSteepFromLevel, 2}, {TEXT("XP.SteepExtraPerLevel"), &P.XPSteepExtraPerLevel, 0},
         {TEXT("TURF.WinScore"), &P.TurfWinScore, 1, 9},
+        {TEXT("TURF.SprayPoints"), &P.TurfSprayPoints, 1, 9}, {TEXT("TURF.SprayPointCap"), &P.TurfSprayPointCap, 1, 9},
         {TEXT("REWARD.PlayerXP.Base"), &P.PlayerXPBase, 0}, {TEXT("REWARD.PlayerXP.PerLevel"), &P.PlayerXPPerLevel, 0}, {TEXT("REWARD.BountyXP"), &P.BountyXP, 0}, {TEXT("REWARD.BountyCardOffer"), &P.BountyCardOffer, 1},
         {TEXT("AI.RetryPolicy.MaxAttempts"), &P.AI.RetryMaxAttempts, 1},
         {TEXT("CAMP.ReturnDeadEndPlans"), &P.CampReturnDeadEndPlans, 1},
@@ -1035,10 +1037,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         || !Check.Require(P.FieldSegmentsMs.Num() == FLDTimelineParameters::TimedSegments
             && LDPacing::TimedFieldMs(P) > 0, F.Path, TEXT("MATCH.FieldSegmentSec lists one length per timed field segment"))
         || !MsArray(F, TEXT("SHOWDOWN.SprayRatchetSec"), 2, P.ShowdownSprayRatchetMs, Check)
-        || !MsArray(F, TEXT("SHOWDOWN.GuardRatchetSec"), 2, P.ShowdownGuardRatchetMs, Check)
-        || !Check.Require(P.ShowdownSprayRatchetMs.Num() == 2 && P.ShowdownGuardRatchetMs.Num() == 2
+        || !Check.Require(P.ShowdownSprayRatchetMs.Num() == 2
             && P.ShowdownSprayRatchetMs[0] < P.ShowdownSprayRatchetMs[1] && P.ShowdownSprayRatchetMs[1] < P.CaptureSprayMs
-            && P.ShowdownGuardRatchetMs[0] < P.ShowdownGuardRatchetMs[1] && P.ShowdownGuardRatchetMs[1] < P.CaptureGuardMs
             && P.XPSteepFromLevel <= LDDemoProgression::MaxLevel
             && 0 < P.Milestone.Tier1Points && P.Milestone.Tier1Points < P.Milestone.Tier2Points
             && P.Milestone.Tier2Points < P.Milestone.Tier3Points

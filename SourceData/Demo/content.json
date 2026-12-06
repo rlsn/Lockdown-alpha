@@ -248,8 +248,7 @@
     "VISION.DownhillRadiusScale": {"unit": "ratio", "value": 1.25},
     "VISION.SightGraceSec": {"unit": "s", "value": 0.3},
     "CAPTURE.RadiusCm": {"unit": "cm", "value": 400},
-    "CAPTURE.SpraySec": {"unit": "s", "value": 2},
-    "CAPTURE.GuardSec": {"unit": "s", "value": 6},
+    "CAPTURE.SpraySec": {"unit": "s", "value": 8},
     "SHOWDOWN.UnlockDelaySec": {"unit": "s", "value": 10},
     "SHOWDOWN.DurationSec": {"unit": "s", "value": 300},
     "SHOWDOWN.KillHealMaxHPRatio": {
@@ -260,13 +259,17 @@
       "unit": "momentum",
       "value": 50
     },
-    "TURF.CooldownSec": {"unit": "s", "value": 12},
-    "TURF.WinScore": 3,
+    "TURF.CooldownSec": {"unit": "s", "value": 5},
+    "TURF.WinScore": 2,
     "TURF.DeliverSec": {"unit": "s", "value": 1.5},
     "TURF.DeliveryRadiusCm": {"unit": "cm", "value": 250},
-    "TURF.DropKeepSec": {"unit": "s", "value": 15},
+    "TURF.EmblemLifeSec": {"unit": "s", "value": 60},
     "TURF.PickupRadiusCm": {"unit": "cm", "value": 150},
     "TURF.RespawnSec": {"unit": "s", "value": 8},
+    "TURF.SprayPoints": 1,
+    "TURF.SprayPointCap": 3,
+    "TURF.MintShieldMaxHPRatio": {"unit": "ratio", "value": 0.2},
+    "TURF.MintShieldSec": {"unit": "s", "value": 3},
     "PRESENTATION.ThreatHeavyDamageRatio": {
       "unit": "ratio",
       "value": 0.25
@@ -1230,21 +1233,11 @@
     "SHOWDOWN.SprayRatchetSec": [
       {
         "unit": "s",
-        "value": 1
-      },
-      {
-        "unit": "s",
-        "value": 1.5
-      }
-    ],
-    "SHOWDOWN.GuardRatchetSec": [
-      {
-        "unit": "s",
         "value": 3
       },
       {
         "unit": "s",
-        "value": 4.5
+        "value": 6
       }
     ],
     "XP.SteepFromLevel": 5,

@@ -457,7 +457,7 @@ ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FN
     ELDFieldRewardKind Kind, const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason)
 {
     Reason = ELDGrowthReason::None;
-    const bool bKnownKind = uint8(Kind) <= uint8(ELDFieldRewardKind::BuildCardOffer);
+    const bool bKnownKind = uint8(Kind) <= uint8(ELDFieldRewardKind::FinalSpray);
     if (!Recipient.IsValid() || Event.IsNone() || !Serial || XP < 0 || !bKnownKind || (Kind == ELDFieldRewardKind::None && XP == 0))
     {
         Reason = ELDGrowthReason::DataInvalid;
@@ -508,7 +508,9 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
         Reason = ELDGrowthReason::AuthorityFault;
         return ELDRewardOutcome::PermanentlyRejected;
     }
-    if (M->GetTimeline().GetStage() == ELDMatchStage::FinalField)
+    // The final field pays only its spray reward (App Spec §2.2).
+    if (M->GetTimeline().GetStage() == ELDMatchStage::FinalField
+        && !Shares.ContainsByPredicate([](const FRewardShare& Share) { return Share.FieldKind == ELDFieldRewardKind::FinalSpray; }))
     {
         Reason = ELDGrowthReason::PhaseClosed;
         return ELDRewardOutcome::PermanentlyRejected;

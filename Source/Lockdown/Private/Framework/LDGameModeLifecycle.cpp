@@ -154,12 +154,12 @@ void ALDGameMode::RetireMatchDomains()
     ALDGrowthDirector::RetireDomain(*this);
     CaptureReducer.Reset();
     CaptureCircle={};
-    ExtraTurfs.Reset();
     TurfRush.Reset();
     TurfLastFoot.Reset();
     TurfLastDelivery.Reset();
     TurfMarkerCm.Reset();
     PendingEmblemKnocks.Reset();
+    PendingMintRewards.Reset();
     CarrierTrails.Reset();
     TurfMarkerAtMs=0;
     RecoveryOrbs.Reset();

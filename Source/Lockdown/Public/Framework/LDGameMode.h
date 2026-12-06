@@ -518,26 +518,19 @@ private:
         bool bInside = false;
         uint64 RegisteredStep = 0;
         uint64 LastStep = 0;
-        // The main spray zone geometry this presence was judged against (CaptureCircleSerial).
-        uint64 CircleSerial = 0;
     };
     FLDCaptureReducer CaptureReducer;
+    // Turf Rush (App Spec §2.2): the final's only turf is the main flagpole circle.
     FLDCaptureCircle CaptureCircle;
-    // Turf Rush (App Spec §2.2): turf 0 is CaptureCircle/CaptureReducer (the roster of record); turfs 1.. have their own
-    // reducer and per-contender presence.
-    struct FLDExtraTurf
-    {
-        FLDCaptureReducer Reducer;
-        FLDCaptureCircle Circle;
-        TMap<FGuid, bool> Inside;
-    };
-    TArray<FLDExtraTurf> ExtraTurfs;
-    double CaptureBaseRadiusCm = 0;
-    uint64 CaptureCircleSerial = 0;
     FLDTurfRush TurfRush;
-    // The registered floor height of each turf and delivery gate (their public 3D centres).
-    TArray<double> TurfFloorZ;
+    // The registered floor height of the turf and of each delivery gate (their public 3D centres).
+    double TurfFloorZ = 0;
     TArray<double> GateFloorZ;
+    // A completed spray's rewards (attribute points within the cap, the sprayer's shield), settled at the next
+    // Transactions boundary.
+    struct FLDMintReward { FGuid Sprayer; uint64 Emblem = 0; uint32 Spray = 0; };
+    TArray<FLDMintReward> PendingMintRewards;
+    bool SettleMintRewards(const FLDGameplayWritePermit& Permit, FString& Error);
     // Each contender's last living foot: where a carried emblem falls when he dies or leaves.
     TMap<FGuid, FVector> TurfLastFoot;
     // The public carrier markers (emblem serial -> foot), refreshed every LDTurfRush::MarkerRefreshMs.
@@ -548,33 +541,31 @@ private:
     TArray<FLDEmblemKnock> PendingEmblemKnocks;
     // 跑没影: each carried emblem's feet since its pickup, the source of its carrier's delayed public marker.
     LDTurfRush::FEmblemTrails CarrierTrails;
-    // The winner moment's delivery: each contender's latest delivery (gate index in TurfRush's gates, emblem number).
-    TMap<FGuid, TPair<uint8, int32>> TurfLastDelivery;
-    // The winner moment's facts of a result about to lock (decider, gate, emblem, where the champion stood).
+    // The winner moment's delivery: each contender's latest delivered emblem number.
+    TMap<FGuid, int32> TurfLastDelivery;
+    // The winner moment's facts of a result about to lock (decider, emblem, where the champion stood).
     void FillResultDecider(FLDResultView& View) const;
-    // 画地: each turf's zone contests change with the zones over it, published before the turfs close the boundary.
-    bool PublishZoneContests(int64 AtMs, FString& Error);
+    // 画地: the bodies a zone of another contender holds on the turf, published before the turf closes the boundary.
+    bool PublishZoneHolds(int64 AtMs, FString& Error);
     // 画地 for the owner: the circles (FLDOwnerPacingView::ZoneContestMask) a zone of the contender's own contests now; a
     // changed mask syncs its owner.
     uint8 ZoneContestMaskOf(const FGuid& Contender, int64 AtMs) const;
     void RefreshZoneContestMasks(int64 AtMs);
     TMap<FGuid, uint8> ZoneContestMasks;
-    // 接盘: the takeovers each contender made this match on the turfs and the mid-field objective.
+    // 接盘: the takeovers each contender made this match on the turf and the mid-field objective.
     uint32 TakeoversOf(const FGuid& Contender) const;
     TMap<FGuid, uint32> ObjectiveTakeovers;
-    int32 TurfCount() const { return CaptureReducer.IsActive() && TurfRush.IsActive() ? 1 + ExtraTurfs.Num() : 0; }
-    const FLDCaptureReducer& TurfReducer(int32 Index) const { return Index == 0 ? CaptureReducer : ExtraTurfs[Index - 1].Reducer; }
-    const FLDCaptureCircle& TurfCircle(int32 Index) const { return Index == 0 ? CaptureCircle : ExtraTurfs[Index - 1].Circle; }
-    // After every turf closed this boundary: mints, drops, pickups and deliveries; a winning score proposes the result.
+    bool IsTurfRushActive() const { return CaptureReducer.IsActive() && TurfRush.IsActive(); }
+    // After the turf closed this boundary: the mint, drops, pickups and deliveries; a winning score proposes the result,
+    // and a closed turf whose emblem is gone schedules its reopening.
     bool StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool& bOutChanged, FString& Error);
     void LogTurfEvents(const TArray<FLDTurfEvent>& Events) const;
-    // The objective standing of every present contender (score, turfs owned, banked guard).
+    // The objective standing of every present contender (deliveries, when reached, completed sprays).
     void FillTurfStandings(TArray<FLDTurfStanding>& Rows) const;
-    // Every eligibility, interruption and leave fact reaches the main flagpole and every private one; Joined and
-    // Respawned carry their initial presence in each zone.
+    // Every eligibility, interruption and leave fact reaches the turf; Joined and Respawned carry their initial presence.
     bool EnqueueCaptureFact(const FLDCaptureEvent& Fact, const FVector* InitialFootCm,
         const FLDNativeSupportSample* InitialSupport, FString& Error);
-    // A discontinuous foot (DEV teleport) judged against every zone at one instant.
+    // A discontinuous foot (DEV teleport) judged against the turf at one instant.
     bool RejudgeCapturePresence(const FGuid& Contender, const FLDCombatBodyRef& Body, const FVector& FootCm,
         const FLDNativeSupportSample& Support, const FLDCaptureEventTime& Time, ELDCommitPhase Phase, FString& Error);
     FLDAirdropState Airdrop;

@@ -29,7 +29,7 @@ PARAMETER_REFS = (
 # level holds as many as the author wants, each id carries its kind prefix, and fewer than the minimum is an error.
 OPTIONAL_KINDS = {"MiniFlag": "mini_flag_", "Locker": "locker_"}
 ANCHOR_KINDS = ("Spawn", "Camp", "Capture", "Dorm", "Airdrop", "BossWaypoint", *OPTIONAL_KINDS, "RestSpawn", "RestService",
-                "FinalSpawn", "FinalTurf", "FinalDelivery")
+                "FinalSpawn", "FinalDelivery")
 # #97: anchor counts follow the authored world within these bounds. At least one spawn per match seat; one capture;
 # the Boss patrols exactly four waypoints.
 MAX_ANCHORS = 128
@@ -38,10 +38,10 @@ MAX_BLOCKERS = 2048
 ANCHOR_COUNTS = {"Spawn": (8, 32), "Camp": (1, 48), "Capture": (1, 1), "Dorm": (0, 8),
                  "Airdrop": (0, 16), "BossWaypoint": (4, 4), "MiniFlag": (3, 16), "Locker": (6, 32),
                  "RestSpawn": (8, 8), "RestService": (3, 3),
-                 "FinalSpawn": (8, 8), "FinalTurf": (3, 3), "FinalDelivery": (2, 2)}
-# Turf Rush (App Spec §2.2): final_turf_0..2 are the three turfs and final_delivery_0..1 the two delivery gates of the final,
-# laid out on the field streets of the saved map; their routes are the native map traversal check.
-FINAL_TURFS, FINAL_DELIVERIES = 3, 2
+                 "FinalSpawn": (8, 8), "FinalDelivery": (1, 1)}
+# Turf Rush (App Spec §2.2): the final's turf is the capture anchor and final_delivery_0 its one delivery gate, laid out on
+# the field streets of the saved map; the routes between them are the native map traversal check.
+FINAL_DELIVERIES = 1
 # The shared rest room seats the eight roster slots; the final has one entry per slot.
 ROSTER_SLOTS = 8
 # A blocker is a convex polygon prism (walls, stalls) or an upright cylinder (trees); each carries its own height and
@@ -782,10 +782,9 @@ def validate_bindings(world, data):
     final_spawn_ids = [f"final_spawn_{n}" for n in range(ROSTER_SLOTS)]
     require(sorted(identity for identity, row in anchors.items() if row["kind"] == "FinalSpawn") == final_spawn_ids,
             "WorldAnchors", "final_spawn", "the final entries must be final_spawn_0 to final_spawn_7")
-    for kind, ids in (("FinalTurf", [f"final_turf_{n}" for n in range(FINAL_TURFS)]),
-                      ("FinalDelivery", [f"final_delivery_{n}" for n in range(FINAL_DELIVERIES)])):
-        require(sorted(identity for identity, row in anchors.items() if row["kind"] == kind) == ids,
-                "WorldAnchors", ids[0], "the final needs exactly " + ", ".join(ids))
+    delivery_ids = [f"final_delivery_{n}" for n in range(FINAL_DELIVERIES)]
+    require(sorted(identity for identity, row in anchors.items() if row["kind"] == "FinalDelivery") == delivery_ids,
+            "WorldAnchors", delivery_ids[0], "the final needs exactly " + ", ".join(delivery_ids))
     service_radius = p("AIRDROP.PickupRadiusCm")
     rest_ids = [f"rest_spawn_{n}" for n in range(ROSTER_SLOTS)]
     require(sorted(identity for identity, row in anchors.items() if row["kind"] == "RestSpawn") == rest_ids,

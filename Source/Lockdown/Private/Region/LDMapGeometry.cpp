@@ -830,7 +830,6 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         else if (Kind.Equals(TEXT("RestSpawn"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::RestSpawn; }
         else if (Kind.Equals(TEXT("RestService"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::RestService; }
         else if (Kind.Equals(TEXT("FinalSpawn"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalSpawn; }
-        else if (Kind.Equals(TEXT("FinalTurf"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalTurf; }
         else if (Kind.Equals(TEXT("FinalDelivery"), ESearchCase::CaseSensitive)) { Anchor.Kind = ELDDemoWorldAnchorKind::FinalDelivery; }
         else { return Check.Require(false, Anchor.Id, TEXT("unknown anchor kind")); }
         bool KnownId = false;
@@ -848,10 +847,6 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         else if (Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn)
         {
             for (int32 I = 0; I < LDDemoWorld::FinalSpawns; ++I) { KnownId |= Anchor.Id.Equals(LDDemoWorld::FinalSpawnId(I), ESearchCase::CaseSensitive); }
-        }
-        else if (Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf)
-        {
-            for (int32 I = 0; I < LDDemoWorld::FinalTurfCount; ++I) { KnownId |= Anchor.Id.Equals(LDDemoWorld::FinalTurfId(I), ESearchCase::CaseSensitive); }
         }
         else if (Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery)
         {
@@ -946,18 +941,16 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         return false;
     }
 #if LD_DEMO_WORLD_SCHEMA_VERSION >= 4
-    int32 FinalSpawnCount = 0, FinalTurfs = 0, FinalGates = 0;
+    int32 FinalSpawnCount = 0, FinalGates = 0;
     for (const auto& Anchor : Out.Anchors)
     {
         FinalSpawnCount += Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn ? 1 : 0;
-        FinalTurfs += Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf ? 1 : 0;
         FinalGates += Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery ? 1 : 0;
     }
-    // The final runs on the field streets: its points are laid out freely, and their walkable routes are the saved map's
-    // native navigation check (LDSceneAuthoringLibrary::GameplayTraversalAudit).
-    if (!Check.Require(FinalSpawnCount == LDDemoWorld::FinalSpawns && FinalTurfs == LDDemoWorld::FinalTurfCount
-        && FinalGates == LDDemoWorld::FinalDeliveryCount, Root.Path,
-        TEXT("the final field needs eight final_spawn, three final_turf and two final_delivery anchors")))
+    // The final runs on the field streets around the capture turf: its points are laid out freely, and their walkable
+    // routes are the saved map's native navigation check (LDSceneAuthoringLibrary::GameplayTraversalAudit).
+    if (!Check.Require(FinalSpawnCount == LDDemoWorld::FinalSpawns && FinalGates == LDDemoWorld::FinalDeliveryCount, Root.Path,
+        TEXT("the final field needs eight final_spawn anchors and one final_delivery anchor")))
     {
         return false;
     }

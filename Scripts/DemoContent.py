@@ -1192,12 +1192,16 @@ def validate_numbers(data):
             "InvalidTiming", "basic_attack", "windup must be shorter than attack interval")
     data["character"]["basic_attack"]["interval_ms"] = interval
     unlock, duration = p("SHOWDOWN.UnlockDelaySec"), p("SHOWDOWN.DurationSec")
-    require(unlock + p("CAPTURE.SpraySec") + p("CAPTURE.GuardSec") <= duration
+    require(unlock + p("CAPTURE.SpraySec") <= duration
             and duration * 1000 <= 2147483647
-            and p("TURF.DeliverSec") < p("TURF.DropKeepSec") < duration
+            and p("TURF.DeliverSec") < p("TURF.EmblemLifeSec") < duration
             and p("TURF.CooldownSec") < duration and p("TURF.RespawnSec") < duration
+            and p("TURF.MintShieldSec") < duration
             and 1 <= params["TURF.WinScore"] <= 9,
-            "InvalidTiming", "TURF", "turf, delivery, drop, respawn and terminal clocks are inconsistent")
+            "InvalidTiming", "TURF", "turf, delivery, emblem, respawn, shield and terminal clocks are inconsistent")
+    require(1 <= params["TURF.SprayPoints"] <= 9 and 1 <= params["TURF.SprayPointCap"] <= 9
+            and 0 < params["TURF.MintShieldMaxHPRatio"]["bp"] <= 10000,
+            "NumericDomain", "TURF", "spray points, their cap and the mint shield share must be positive and bounded")
     for key in ("REGEN.OutOfCombatMaxHPRatioPerSec", "DORM.MaxHPRatioPerSec"):
         # A whole 0.001 share keeps every P2 maximum an exact 1e-6 P2 per millisecond rate.
         require(params[key]["bp"] > 0 and params[key]["bp"] % 10 == 0, "NumericDomain", key,
@@ -1250,10 +1254,8 @@ def validate_numbers(data):
             and p("AIRDROP.MoveSpeedRatio") > 0 and p("AIRDROP.MoveSpeedSec") > 0,
             "InvalidPolicy", "AIRDROP", "healing, momentum and move-speed rewards must all be positive")
     spray_ratchets = [quantity(v) for v in params["SHOWDOWN.SprayRatchetSec"]]
-    guard_ratchets = [quantity(v) for v in params["SHOWDOWN.GuardRatchetSec"]]
-    require(0 < spray_ratchets[0] < spray_ratchets[1] < p("CAPTURE.SpraySec")
-            and 0 < guard_ratchets[0] < guard_ratchets[1] < p("CAPTURE.GuardSec"),
-            "InvalidTiming", "SHOWDOWN.SprayRatchetSec", "turf progress floors must ascend strictly inside spray/guard durations")
+    require(0 < spray_ratchets[0] < spray_ratchets[1] < p("CAPTURE.SpraySec"),
+            "InvalidTiming", "SHOWDOWN.SprayRatchetSec", "turf progress floors must ascend strictly inside the spray duration")
     milestones = [params[f"GROWTH.MilestoneTier{tier}Points"] for tier in (1, 2, 3)]
     require(0 < milestones[0] < milestones[1] < milestones[2], "NumericDomain", "GROWTH.MilestoneTier1Points",
             "the three milestone thresholds ascend strictly")
