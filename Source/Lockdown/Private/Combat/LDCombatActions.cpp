@@ -1947,13 +1947,15 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         Body.ControlAmpBp=0;
         Body.ControlAmpUntilMs=0;
     }
-    // K05: the slow its zones lay (here or where its flight lands, which keeps these terms) lasts longer as its hits' controls do.
+    // K05: the slow its zones lay and the stun and slow its tape gives (here or where its flight lands, which keeps these
+    // terms) last longer as its hits' controls do.
     if (ControlAmpBpNow>0)
     {
+        const auto Amp=[ControlAmpBpNow](int64& Ms) { Ms+=Ms/10000*ControlAmpBpNow+Ms%10000*ControlAmpBpNow/10000; };
         for (FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
         {
-            if (Effect.GetOp()==ELDDemoEffectOp::ZoneSlow)
-            { Effect.DurationMs+=Effect.DurationMs/10000*ControlAmpBpNow+Effect.DurationMs%10000*ControlAmpBpNow/10000; }
+            if (Effect.GetOp()==ELDDemoEffectOp::ZoneSlow) { Amp(Effect.DurationMs); }
+            else if (Effect.GetOp()==ELDDemoEffectOp::Tape) { Amp(Effect.SecondaryDurationMs); Amp(Effect.ExtraDurationMs); }
         }
     }
     if (Source.Kind==ELDCombatSourceKind::Learned && !bRecast)
@@ -2192,9 +2194,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             if (!bInnate && !bPierceDash && !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Source,FlightAmps,Error))
             { return false; }
             const bool bCrashDash=!FlightAmps.IsEmpty();
-            TArray<FLDPassiveEffectRef> Shoves;
-            if (!bInnate && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::BulkShove,Source,Shoves,Error)) { return false; }
-            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Trains.IsEmpty() || !Shoves.IsEmpty();
+            FLDCombatShoveTerms Shove;
+            if (!bInnate && !ShoveTermsOf(Body,Source,Shove,Error)) { return false; }
+            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Trains.IsEmpty() || !Shove.Shoves.IsEmpty();
             if (bCards || bEmpowerMove || bPierceDash || bCrashDash)
             {
                 Body.DashContact=MakeShared<FLDCombatDashContact>();
@@ -2211,7 +2213,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 Body.DashContact->Direction=DeliveryAction.Direction;
                 Body.DashContact->bEmpowered=bEmpowerMove;
                 Body.DashContact->TravelCm=bPierceDash || bCrashDash ? Distance : 0.;
-                Body.DashContact->bShove=!Shoves.IsEmpty();
+                Body.DashContact->Shove=MoveTemp(Shove);
             }
             break;
         }
@@ -2360,7 +2362,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             if (Terms.TravelSpeedBonusCmPerSec>0. && LeapCm>1. && LeapMs>0)
             { LeapMs=FMath::Max<int64>(1,FMath::RoundToInt64(LeapCm*1000./(LeapCm*1000./double(LeapMs)+Terms.TravelSpeedBonusCmPerSec))); }
             const int64 ReturnMs=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ProjectileReturn) ? LeapMs : 0;
-            if (!StartLeap(Body,Actor,*To,LeapMs,Now,Error,ReturnMs,Source,EffectId)) { return false; }
+            FLDCombatShoveTerms Shove;
+            if (!ShoveTermsOf(Body,Source,Shove,Error)
+                || !StartLeap(Body,Actor,*To,LeapMs,Now,Error,ReturnMs,Source,EffectId,Shove)) { return false; }
             break;
         }
         case ELDDemoEffectOp::ControlGuard:

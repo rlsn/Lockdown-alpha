@@ -83,7 +83,12 @@ struct FLDBuildPrimitivesAccess
     static bool MonsterStep(ALDCombatDirector& D,int64 Now,FString& Error){return D.AdvanceMonsterStrikes(Now,Error);}
     static TArray<FLDCombatZone>& Zones(ALDCombatDirector& Driver) { return Driver.Zones; }
     static bool Shove(ALDCombatDirector& Driver, FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, const FLDCombatBodyRef& Target,
-        int64 NowMs, FString& Error) { return Driver.ShoveOnContact(Holder, Source, FGuid::NewGuid(), Target, NowMs, Error); }
+        int64 NowMs, FString& Error)
+    {
+        FLDCombatShoveTerms Terms;
+        return Driver.ShoveTermsOf(Holder, Source, Terms, Error)
+            && Driver.ShoveOnContact(Holder, Terms, Source, FGuid::NewGuid(), Target, NowMs, Error);
+    }
     static void Demolish(ALDCombatDirector& Driver, const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs)
     { Driver.DemolishInCircle(Centre, RadiusCm, Payload, NowMs, nullptr); }
     static bool Reflect(ALDCombatDirector& Driver, FLDCombatProjectile& Flight, const FLDBodyCombatState& By, const FVector& At, int64 NowMs)

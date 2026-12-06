@@ -237,6 +237,14 @@ struct FLDPassiveEffectRef
     }
 };
 
+// bulk_shove as its release took it: the copies on the moving skill and whether its slot is 非攻击 (no damage). The dash
+// contact and the leap landing read this snapshot, so installing or moving the card later changes no move already under way.
+struct FLDCombatShoveTerms
+{
+    TArray<FLDPassiveEffectRef> Shoves;
+    bool bNonAttack=false;
+};
+
 struct FLDReleaseCardSnapshot
 {
     TArray<FLDPassiveEffectRef> Strikes, Spends, Guards, Leeches, Hastes, Setups, Flights, Fuels;
@@ -944,8 +952,8 @@ struct FLDCombatDashContact
     // and stops there.
     double TravelCm=0;
     bool bCrash=false;
-    // bulk_shove on the dash's skill: each body it touches is shoved (ShoveOnContact).
-    bool bShove=false;
+    // bulk_shove on the dash's skill at release: each body it touches is shoved (ShoveOnContact).
+    FLDCombatShoveTerms Shove;
 };
 
 struct FLDCombatContactMotion
@@ -1187,9 +1195,11 @@ struct FLDCombatLeap
     int64 StartMs=0, EndMs=0;
     // projectile_return on its release (rule B): once landed it arcs back to From in ReturnMs.
     int64 ReturnMs=0;
-    // The leaping skill and release: bulk_shove shoves the bodies it lands on (ShoveOnContact).
+    // The leaping skill and release, and its bulk_shove at release: it shoves the bodies it lands on (ShoveOnContact); the
+    // return arc keeps all three.
     FLDCombatSourceRef Source;
     FGuid EffectId;
+    FLDCombatShoveTerms Shove;
 };
 
 // A build card's chain_bounce: after the first hit, every IntervalMs the nearest not yet struck legal enemy within RadiusCm of the last
@@ -1674,7 +1684,8 @@ private:
         const ALDCharacter* Blocker, int64 NowMs, FString& Error, const FLDCombatBag* WallBag=nullptr);
     bool StartTether(const FLDCombatHit& Hit, int64 NowMs);
     bool StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs, FString& Error,
-        int64 ReturnMs=0, const FLDCombatSourceRef& Source=FLDCombatSourceRef(), const FGuid& EffectId=FGuid());
+        int64 ReturnMs=0, const FLDCombatSourceRef& Source=FLDCombatSourceRef(), const FGuid& EffectId=FGuid(),
+        const FLDCombatShoveTerms& Shove=FLDCombatShoveTerms());
     bool PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Escort,
         const FGuid& EffectId, int64 NowMs, FString& Error);
     // link_line: the release leaves its stake at Centre (one per skill; the newest replaces it).
@@ -2187,9 +2198,11 @@ private:
     // Ends Holder's chase layers and refreshes both bodies' temporary terms.
     bool EndChase(FLDBodyCombatState& Holder, int64 NowMs, FString& Error);
     // bulk_shove: Holder's move of Source (a dash contact, a leap landing) shoves Target away and adds the bonus max HP share
-    // as damage (none on a 非攻击 skill). Nothing without the card.
-    bool ShoveOnContact(FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, const FGuid& EffectId, const FLDCombatBodyRef& Target,
-        int64 NowMs, FString& Error);
+    // as damage (none on a 非攻击 skill), by the terms its release took (ShoveTermsOf). Nothing without the card.
+    bool ShoveOnContact(FLDBodyCombatState& Holder, const FLDCombatShoveTerms& Shove, const FLDCombatSourceRef& Source,
+        const FGuid& EffectId, const FLDCombatBodyRef& Target, int64 NowMs, FString& Error);
+    // The bulk_shove terms Holder's release of Source takes now.
+    bool ShoveTermsOf(const FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, FLDCombatShoveTerms& Out, FString& Error) const;
     bool EmitZonePulse(const FLDCombatZone& Zone, FString& Error);
     int64 NextCardsDueMs(int64 NowMs) const;
 

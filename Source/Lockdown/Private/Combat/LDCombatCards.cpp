@@ -2428,12 +2428,21 @@ bool ALDCombatDirector::ChaseSlowOn(const FLDBodyCombatState& Target, int64 NowM
     return true;
 }
 
-bool ALDCombatDirector::ShoveOnContact(FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, const FGuid& EffectId,
-    const FLDCombatBodyRef& Target, int64 NowMs, FString& Error)
+bool ALDCombatDirector::ShoveTermsOf(const FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, FLDCombatShoveTerms& Out,
+    FString& Error) const
+{
+    Out=FLDCombatShoveTerms();
+    if (Source.Kind!=ELDCombatSourceKind::Learned) { return true; }
+    if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::BulkShove,Source,Out.Shoves,Error)) { return false; }
+    Out.bNonAttack=Holder.AttributeProjection.NonAttackActives.Contains(Source.DefinitionId);
+    return true;
+}
+
+bool ALDCombatDirector::ShoveOnContact(FLDBodyCombatState& Holder, const FLDCombatShoveTerms& Shove, const FLDCombatSourceRef& Source,
+    const FGuid& EffectId, const FLDCombatBodyRef& Target, int64 NowMs, FString& Error)
 {
     using namespace LDCombatCardsDetail;
-    TArray<FLDPassiveEffectRef> Shoves;
-    if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::BulkShove,Source,Shoves,Error)) { return false; }
+    const TArray<FLDPassiveEffectRef>& Shoves=Shove.Shoves;
     if (Shoves.IsEmpty()) { return true; }
     ALDCharacter* TargetActor=nullptr;
     FLDBodyCombatState* Struck=FindBody(Target,&TargetActor);
@@ -2461,9 +2470,8 @@ bool ALDCombatDirector::ShoveOnContact(FLDBodyCombatState& Holder, const FLDComb
         if (!ForcedPush(*TargetActor,*Struck,Push,Way,false,NowMs,Error)) { return false; }
     }
     // A 非攻击 skill deals no damage, the shove's share included.
-    const bool bNonAttack=Holder.AttributeProjection.NonAttackActives.Contains(Source.DefinitionId);
     const int64 BonusP2=BonusMaxHpP2Of(Holder);
-    if (!bNonAttack && BonusP2>0 && HpBp>0)
+    if (!Shove.bNonAttack && BonusP2>0 && HpBp>0)
     {
         FLDCombatHit Hit=MakeHit(Holder,Shoves[0].Source,Target,EffectId);
         Hit.BaseP2=Share(BonusP2,HpBp);
