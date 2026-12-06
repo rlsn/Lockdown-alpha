@@ -1,5 +1,6 @@
 #include "Framework/LDGameMode.h"
 #include "Framework/LDVFXTestGameMode.h"
+#include "Combat/LDCombatBagBlocker.h"
 #include "GameFramework/PlayerStart.h"
 #include "GameFramework/WorldSettings.h"
 #include "Core/LDLog.h"
@@ -773,6 +774,15 @@ bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife
         || !Registry->IsRegisteredSupport(Movement->CurrentFloor.HitResult.GetComponent(), Out.Reservation->Ground().Floor.Get())
         || !FVector2D(Delta).IsNearlyZero(.000001) || !(FMath::Abs(Delta.Z) <= UCharacterMovementComponent::MAX_FLOOR_DIST))
     {
+        // A player's bag or wall standing on the spawn is a temporary obstruction, not a broken spawn: the life stays Dead
+        // and the same placement is retried at the next boundary.
+        if (Cast<ALDCombatBagBlocker>(Movement->CurrentFloor.HitResult.GetActor()))
+        {
+            Error = FString::Printf(TEXT("SpawnBlocked: a placed bag stands on the spawn of contender=%s life=%u at %s."),
+                *LDLog::Id(Contender), ProposedLife, *Out.Reservation->BodyOrigin().ToString());
+            ReleasePlacedBody(Out);
+            return false;
+        }
         Error = FString::Printf(TEXT("Prepared body does not occupy its registered support: contender=%s life=%u walkable=%d penetrating=%d floor=%s expected_floor=%s reserved=%s before_walking=%s delta=(%.9f,%.9f,%.9f)."),
             *LDLog::Id(Contender), ProposedLife, Movement->CurrentFloor.IsWalkableFloor(), Movement->CurrentFloor.HitResult.bStartPenetrating,
             *GetPathNameSafe(Movement->CurrentFloor.HitResult.GetComponent()), *GetPathNameSafe(Out.Reservation->Ground().Floor.Get()),
