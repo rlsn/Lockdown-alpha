@@ -61,16 +61,6 @@ namespace LDCombatCardsDetail
 
     ELDCombatElement CombatElement(ELDDemoElement Element) { return LDCombatElements::FromDemo(Element); }
 
-    // Copies of one card add (their deltas from x1 sum); different cards multiply (spec §6.1, the rule of §3.7). A sum below
-    // -1 leaves nothing, so the multiplier never goes negative.
-    int64 CardMultiplierBp(const TArray<FLDPassiveEffectRef>& Refs, int64 FLDDemoEffectDefinition::* Field)
-    {
-        TMap<FName,int64> Deltas;
-        for (const FLDPassiveEffectRef& Ref : Refs) { Deltas.FindOrAdd(Ref.Key)+=Ref.Effect.*Field-10000; }
-        int64 Product=10000;
-        for (const TPair<FName,int64>& Pair : Deltas) { Product=Product*FMath::Max<int64>(10000+Pair.Value,0)/10000; }
-        return Product;
-    }
 }
 
 // ---------------------------------------------------------------- resolution
@@ -257,7 +247,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
     // delivery's compensation joins the passive terms.
     const bool bNonAttack=Source.Kind==ELDCombatSourceKind::Learned && Projection.NonAttackActives.Contains(Source.DefinitionId);
     // Modular skill crafting: a crafted host first takes the payload and bound costs of its build cards (LDSkillCraft); their
-    // workshop modifiers (reshape, cooldown_cost) then apply below like any other card on this skill.
+    // workshop modifiers (reshape) then apply below like any other card on this skill.
     if (Source.Kind==ELDCombatSourceKind::Learned && Content)
     {
         const FLDDemoAbilityDefinition* Host=nullptr;
@@ -279,24 +269,13 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         Values.Effects.RemoveAt(Index);
         if (Has(ELDDemoEffectOp::Knockback)) { Terms.Pull=Pull; Terms.PullTerms=Pull.Effect; }
     }
-    // K08/K09 on a skill: copies add their deltas, different cards multiply; the cost rounds up to the next 0.01 momentum.
-    TArray<FLDPassiveEffectRef> Costs, Repeats, HPCosts, Splits;
-    if (!CollectCardEffects(Projection,ELDDemoEffectOp::CooldownCost,Content,Costs,Error)
-        || !CollectCardEffects(Projection,ELDDemoEffectOp::AutoRecast,Content,Repeats,Error)
+    TArray<FLDPassiveEffectRef> Repeats, HPCosts, Splits;
+    if (!CollectCardEffects(Projection,ELDDemoEffectOp::AutoRecast,Content,Repeats,Error)
         || !CollectCardEffects(Projection,ELDDemoEffectOp::HpCost,Content,HPCosts,Error)
         || !CollectCardEffects(Projection,ELDDemoEffectOp::DashSplit,Content,Splits,Error))
     { return false; }
-    for (TArray<FLDPassiveEffectRef>* Refs : {&Costs,&Repeats,&HPCosts,&Splits})
+    for (TArray<FLDPassiveEffectRef>* Refs : {&Repeats,&HPCosts,&Splits})
     { Refs->RemoveAll([&Source](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Source); }); }
-    if (!Costs.IsEmpty())
-    {
-        const int64 CooldownBp=CardMultiplierBp(Costs,&FLDDemoEffectDefinition::SecondaryRatioBp);
-        const int64 CostBp=CardMultiplierBp(Costs,&FLDDemoEffectDefinition::CostRatioBp);
-        if (Source.Kind==ELDCombatSourceKind::Innate) { Terms.CooldownScaleBp=Share(Terms.CooldownScaleBp,CooldownBp); }
-        else { Values.CooldownMs=Share(Values.CooldownMs,CooldownBp); }
-        const int64 Cost=Values.MomentumCostP2;
-        Values.MomentumCostP2=Cost/10000*CostBp+(Cost%10000*CostBp+9999)/10000;
-    }
     // K12: health instead of momentum (copies add their health per momentum).
     for (const FLDPassiveEffectRef& Ref : HPCosts) { Terms.HPCostBpPerMomentum+=Ref.Effect.RatioBp; }
     // K06: one repeat per copy, each at the card's share and after its delay.
@@ -312,11 +291,6 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         Terms.SplitSegments=1+Splits.Num();
         Terms.SplitDistanceCm=Splits[0].Effect.DistanceCm;
         Terms.SplitWindowMs=Splits[0].Effect.DurationMs;
-    }
-    // D08: the D dash pays a flat momentum cost (copies add).
-    if (Source.Kind==ELDCombatSourceKind::Innate)
-    {
-        for (const FLDPassiveEffectRef& Ref : Costs) { Terms.DashMomentumCostP2+=Ref.Effect.LimitP2; }
     }
     // Issue #292 P5: K07 grows the host's areas, flight radius and line width; K10 its cast range; K11 its control times (still
     // diminished); D07 lengthens the D dash. Copies add their deltas into one multiplier each.
@@ -411,24 +385,18 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         }
     }
     // The generic passives (body cards) read this learned release's composed delivery and effects, never its ability id:
-    // delivery_amp on the skills of its delivery, effect_amp on every learned skill, short_hp_cost on every learned
-    // release's payment. Copies and cards add their deltas into one multiplier per term (every term at most doubles per copy).
+    // delivery_amp on the skills of its delivery. Copies and cards add their deltas into one multiplier per term (every term
+    // at most doubles per copy).
     FLDSkillPassiveTerms Passives;
     if (Source.Kind==ELDCombatSourceKind::Learned)
     {
-        TArray<FLDPassiveEffectRef> DeliveryAmps, EffectAmps, Shortfalls;
-        if (!CollectCardEffects(Projection,ELDDemoEffectOp::DeliveryAmp,Content,DeliveryAmps,Error)
-            || !CollectCardEffects(Projection,ELDDemoEffectOp::EffectAmp,Content,EffectAmps,Error)
-            || !CollectCardEffects(Projection,ELDDemoEffectOp::ShortHpCost,Content,Shortfalls,Error))
-        { return false; }
-        for (const TArray<FLDPassiveEffectRef>* Refs : {&DeliveryAmps,&EffectAmps})
+        TArray<FLDPassiveEffectRef> DeliveryAmps;
+        if (!CollectCardEffects(Projection,ELDDemoEffectOp::DeliveryAmp,Content,DeliveryAmps,Error)) { return false; }
+        for (const FLDPassiveEffectRef& Ref : DeliveryAmps)
         {
-            for (const FLDPassiveEffectRef& Ref : *Refs)
-            {
-                // A body card shapes every learned skill, a build card only its own host.
-                if (Ref.TargetKind==ELDCardTargetKind::Body || (Ref.TargetKind==ELDCardTargetKind::Skill && Ref.Targets(Source)))
-                { LDSkillCraft::AddPassive(Terms.Target.Mode,Ref.Effect,Passives); }
-            }
+            // A body card shapes every learned skill, a build card only its own host.
+            if (Ref.TargetKind==ELDCardTargetKind::Body || (Ref.TargetKind==ELDCardTargetKind::Skill && Ref.Targets(Source)))
+            { LDSkillCraft::AddPassive(Terms.Target.Mode,Ref.Effect,Passives); }
         }
         // charge (a build card, its own host only): the charged release reaches, spreads and pushes RatioBp further (its
         // package grows at release, ReleaseAbility).
@@ -443,10 +411,6 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         }
         if (bNonAttack && Content) { LDSkillCraft::AddNonAttack(Content->Get().Parameters.NonAttack,Terms.Target.Mode,Passives); }
         AreaDeltaBp+=Passives.AreaBp;
-        for (const FLDPassiveEffectRef& Ref : Shortfalls)
-        {
-            if (Ref.TargetKind==ELDCardTargetKind::Body) { Terms.ShortHPCostBpPerMomentum+=Ref.Effect.RatioBp; }
-        }
     }
     if (AreaDeltaBp>0) { ScaleReleaseArea(Terms,10000+AreaDeltaBp); }
     if (RangeBp>0 && (Terms.Target.Mode==ELDDemoTargetMode::Unit || Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile
@@ -644,7 +608,7 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
             if (Steps>0) { Out.Add({Ref.Key,Steps*Ref.Effect.RatioBp}); }
         }
     }
-    // #345 card_heavy_mallet: excess AS above cap (0.75) converts each 1% into +convert_ratio basic damage.
+    // #345 card_heavy_mallet: attack speed past its threshold also adds +convert_ratio basic damage per 1% over it (the speed stays).
     if (Hit.HitClass==ELDCombatHitClass::BasicPrimary && !Hit.bRider)
     {
         TArray<FLDPassiveEffectRef> Mallets;
@@ -659,10 +623,10 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
                 const double Flat=R(ASRow->Base)+R(ASRow->LevelGrowth.Flat)+R(ASRow->PermanentChoices.Flat)+R(ASRow->Cards.Flat)+R(ASRow->Dev.Flat)+R(ASRow->Temporary.Flat);
                 const double Ratio=1.+R(ASRow->LevelGrowth.AdditiveRatio)+R(ASRow->PermanentChoices.AdditiveRatio)+R(ASRow->Cards.AdditiveRatio)+R(ASRow->Dev.AdditiveRatio)+R(ASRow->Temporary.AdditiveRatio);
                 const double Uncapped=Flat*Ratio;
-                const double Cap=LDCombatCardsDetail::Cm(Mallets[0].Effect.ExtraDistanceCm);
-                if (Cap>0. && Uncapped>Cap)
+                const double Threshold=LDCombatCardsDetail::Cm(Mallets[0].Effect.ExtraDistanceCm);
+                if (Threshold>0. && Uncapped>Threshold)
                 {
-                    const int64 ExcessPercent=int64(FMath::FloorToDouble((Uncapped-Cap)/Cap*100.+1e-9));
+                    const int64 ExcessPercent=int64(FMath::FloorToDouble((Uncapped-Threshold)/Threshold*100.+1e-9));
                     int64 MalletBp=0;
                     for (const FLDPassiveEffectRef& Ref : Mallets) { MalletBp+=ExcessPercent*Ref.Effect.RatioBp; }
                     if (MalletBp>0) { Out.Add({Mallets[0].Key,MalletBp}); }
@@ -945,7 +909,7 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
             LedgerCardTriggered(Body,Brains[0].Key);
         }
     }
-    // #345 card_heavy_mallet: Combo Step 3 is guaranteed crit, and excess AS boosts knockback distance on basics.
+    // #345 card_heavy_mallet: Combo Step 3 is guaranteed crit, and attack speed past the threshold boosts knockback distance on basics.
     {
         TArray<FLDPassiveEffectRef> Mallets;
         if (!CollectPassiveEffects(Projection,ELDDemoEffectOp::HeavyMallet,Mallets,Error)) { return false; }
@@ -966,10 +930,10 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
                     const auto R=[](const FLDDemoRational& V) { return V.Denominator>0 ? double(V.Numerator)/double(V.Denominator) : 0.; };
                     const double Flat=R(ASRow->Base)+R(ASRow->LevelGrowth.Flat)+R(ASRow->PermanentChoices.Flat)+R(ASRow->Cards.Flat)+R(ASRow->Dev.Flat)+R(ASRow->Temporary.Flat);
                     const double Ratio=1.+R(ASRow->LevelGrowth.AdditiveRatio)+R(ASRow->PermanentChoices.AdditiveRatio)+R(ASRow->Cards.AdditiveRatio)+R(ASRow->Dev.AdditiveRatio)+R(ASRow->Temporary.AdditiveRatio);
-                    const double Uncapped=Flat*Ratio, Cap=Cm(Mallets[0].Effect.ExtraDistanceCm);
-                    if (Cap>0. && Uncapped>Cap)
+                    const double Uncapped=Flat*Ratio, Threshold=Cm(Mallets[0].Effect.ExtraDistanceCm);
+                    if (Threshold>0. && Uncapped>Threshold)
                     {
-                        const int64 ExcessPct=int64(FMath::FloorToDouble((Uncapped-Cap)/Cap*100.+1e-9));
+                        const int64 ExcessPct=int64(FMath::FloorToDouble((Uncapped-Threshold)/Threshold*100.+1e-9));
                         int64 ScaleBp=0;
                         for (const FLDPassiveEffectRef& Ref : Mallets) { ScaleBp+=ExcessPct*Ref.Effect.RatioBp; }
                         if (ScaleBp>0) { Primary.KnockbackCm*=1.+double(ScaleBp)/10000.; }
@@ -1296,7 +1260,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         const FLDBodyCombatState* Attacker=FindBody(Hit.SourceBody,&AttackerActor);
         if (ReflectBp>0 && Attacker && !Attacker->bPendingDeath && Attacker!=&Target && ChainAllows(Hit,TEXT("thorns")))
         {
-            // #345 card_iron_hedgehog: every point of resistance raises the reflected share by resist_ratio (copies add), so
+            // #345 iron_hedgehog (扎手): every point of resistance raises the reflected share by resist_ratio (copies add), so
             // the reflection grows with how hard the hit was, never with how many hits there were.
             TArray<FLDPassiveEffectRef> Hedgehogs;
             if (!CollectPassiveEffects(Target.AttributeProjection,ELDDemoEffectOp::IronHedgehog,Hedgehogs,Error)) { return false; }

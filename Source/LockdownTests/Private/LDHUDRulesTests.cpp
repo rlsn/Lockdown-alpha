@@ -2660,16 +2660,16 @@ bool FLDHUDLiveSkillTooltipTest::RunTest(const FString& Parameters)
     if(!TestTrue(TEXT("Approved runtime content loads"),LDDemoEntry::LoadRuntimeContent(Snapshot,Error)&&Snapshot.IsValid())){return false;}
     const FLDDemoContentDefinitions& Content=Snapshot->Get();
 
-    // The directional Q delivery with card_big_one and build_blaze installed, and 25 CooldownHaste.
+    // The directional Q delivery with card_encore and build_blaze installed, and 25 CooldownHaste.
     const FName SkillId(TEXT("craft_q_directional"));
     const FLDDemoAbilityDefinition* Ab=Content.Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& A){return A.Id==TEXT("craft_q_directional");});
-    const FLDDemoCardDefinition* BigOne=Content.Cards.FindByPredicate([](const FLDDemoCardDefinition& C){return C.Id==TEXT("card_big_one");});
-    if(!TestTrue(TEXT("Catalog contains craft_q_directional and card_big_one"),Ab&&BigOne)){return false;}
+    const FLDDemoCardDefinition* Encore=Content.Cards.FindByPredicate([](const FLDDemoCardDefinition& C){return C.Id==TEXT("card_encore");});
+    if(!TestTrue(TEXT("Catalog contains craft_q_directional and card_encore"),Ab&&Encore)){return false;}
 
     FLDProgressionView Build;Build.bValid=true;Build.Generation=1;Build.Life=1;Build.Level=5;
     FLDActiveSlotView SlotQ;SlotQ.Slot=0;SlotQ.DefinitionId=SkillId;
     Build.Actives={SlotQ};
-    FLDCardInstanceView C1;C1.Serial=1;C1.DefinitionId=TEXT("card_big_one");C1.Target.Kind=ELDCardTargetKind::Skill;C1.Target.Active=SkillId;
+    FLDCardInstanceView C1;C1.Serial=1;C1.DefinitionId=TEXT("card_encore");C1.Target.Kind=ELDCardTargetKind::Skill;C1.Target.Active=SkillId;
     FLDCardInstanceView C2;C2.Serial=2;C2.DefinitionId=TEXT("build_blaze");C2.Target.Kind=ELDCardTargetKind::Skill;C2.Target.Active=SkillId;
     FLDCardInstanceView StoredCard;StoredCard.Serial=4;StoredCard.DefinitionId=TEXT("card_practice");
     Build.Cards={C1,C2,StoredCard};

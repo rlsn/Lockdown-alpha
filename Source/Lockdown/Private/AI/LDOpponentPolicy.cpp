@@ -2520,7 +2520,7 @@ static bool ComputeEffectiveActive(const FLDOpponentSelf& Self, const FLDOpponen
     Terms.Values = *Grown;
     // Every installed card of the own build, as the projection lists them (by serial): the compiler keeps those that target
     // this skill, folds a crafted host's build cards (LDSkillCraft::Compose) and then applies the workshop modifiers
-    // (reshape, cooldown_cost ...), the same pure fold Combat compiles its release terms with.
+    // (reshape ...), the same pure fold Combat compiles its release terms with.
     FLDAttributeProjection Own;
     for (const FLDOpponentCard& Owned : Self.Cards)
     {

@@ -1940,12 +1940,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDShieldFlowCardsTest, "Lockdown.Rules.Combat.
 bool FLDShieldFlowCardsTest::RunTest(const FString&)
 {
     using namespace LDBuildPrimitivesTests;
-    for (bool bSpend : {false, true})
     {
         FFixture F;
         if (!F.Init(*this)) { return false; }
         const FLDCombatBodyRef Holder = F.AddBody(), Target = F.AddBody();
-        const TCHAR* Card = bSpend ? TEXT("build_shield_reserve") : TEXT("build_shield_strike");
+        const TCHAR* Card = TEXT("build_shield_strike");
         if (!InstallCards(*this, F, Holder, 6, {{Card, ELDCardTargetKind::Skill, FName(TEXT("craft_q_ground"))}})) { return false; }
         FLDCombatActiveTerms Terms;
         FString Error;
@@ -1965,7 +1964,7 @@ bool FLDShieldFlowCardsTest::RunTest(const FString&)
         Hit.bDirectAbilityDamage = true;
         if (!TestTrue(TEXT("The hosted hit and its queued damage commit: ") + Error, F.Apply(Hit, Error) && F.Flush(Error))) { return false; }
         TestEqual(TEXT("The shield contributes exactly one 25% rider"), F.Body(Target).Resources.HpP2, int64(87500));
-        TestEqual(TEXT("Only explicit conversion consumes shield"), Body.Resources.ShieldP2, int64(bSpend ? 7500 : 10000));
+        TestEqual(TEXT("The shield rider does not consume shield"), Body.Resources.ShieldP2, int64(10000));
     }
     return true;
 }
@@ -2375,7 +2374,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDShieldReleaseSnapshotTest, "Lockdown.Rules.C
 bool FLDShieldReleaseSnapshotTest::RunTest(const FString&)
 {
     using namespace LDBuildPrimitivesTests;
-    for (const TCHAR* Card : {TEXT("build_burn_guard"), TEXT("build_shield_strike"), TEXT("build_shield_reserve")})
+    for (const TCHAR* Card : {TEXT("build_burn_guard"), TEXT("build_shield_strike")})
     for (const bool bInstalledAtRelease : {false, true})
     {
         FFixture F;
@@ -2403,11 +2402,10 @@ bool FLDShieldReleaseSnapshotTest::RunTest(const FString&)
         FString Error;
         if (!TestTrue(TEXT("The flight's hit commits: ")+Error,F.Apply(Hit,Error) && F.Flush(Error))) { return false; }
         const bool bGuard=FCString::Strcmp(Card,TEXT("build_burn_guard"))==0;
-        const bool bSpend=FCString::Strcmp(Card,TEXT("build_shield_reserve"))==0;
         TestEqual(TEXT("Only a shield rider installed at release adds damage"),F.Body(Target).Resources.HpP2,
             int64(bInstalledAtRelease && !bGuard ? 87500 : 90000));
         TestEqual(TEXT("Only the released shield card changes the live shield"),Body.Resources.ShieldP2,
-            int64(bInstalledAtRelease ? (bGuard ? 22000 : bSpend ? 7500 : 10000) : 10000));
+            int64(bInstalledAtRelease && bGuard ? 22000 : 10000));
     }
     return true;
 }
@@ -2500,34 +2498,6 @@ bool FLDLeechReleaseSnapshotTest::RunTest(const FString&)
                 FAccess::PendingHits(*F.Driver).ContainsByPredicate([&Target](const FLDCombatHit& Row)
                     { return Row.bStatusSettle && Row.Target==Target; }),bInstalledAtRelease);
         }
-    }
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDAllInShortfallTest, "Lockdown.Rules.Combat.Cards.AllInShortfall",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDAllInShortfallTest::RunTest(const FString&)
-{
-    using namespace LDBuildPrimitivesTests;
-    for (const int64 StartingMomentum : {int64(1000), int64(0)})
-    {
-        FFixture F;
-        if (!F.Init(*this)) { return false; }
-        const FLDCombatBodyRef Holder=F.AddBody();
-        if (!InstallCards(*this,F,Holder,6,{{TEXT("card_overdraw"),ELDCardTargetKind::Body,FName()},
-            {TEXT("build_all_in"),ELDCardTargetKind::Skill,FName(TEXT("craft_q_directional"))}})) { return false; }
-        F.Now(1000);
-        const int64 InitialHp=F.Body(Holder).Resources.HpP2;
-        if (!ReleaseOnQ(*this,F,Holder,TEXT("craft_q_directional"),StartingMomentum)) { return false; }
-        TestEqual(TEXT("The actual remaining momentum is paid"),F.Body(Holder).Resources.MomentumP2,int64(0));
-        TestTrue(TEXT("The shortfall costs health"),F.Body(Holder).Resources.HpP2<InitialHp);
-        const auto& Flights=FAccess::Projectiles(*F.Driver);
-        if (!TestTrue(TEXT("The release produces a projectile"),!Flights.IsEmpty() && Flights[0].Payload.CastLedger.IsValid()))
-        { return false; }
-        TestEqual(TEXT("The release ledger records only momentum actually spent"),
-            Flights[0].Payload.CastLedger->PaidMomentumP2,StartingMomentum);
-        TestEqual(TEXT("Paying the full cost with health counts as one cost, even at zero momentum"),
-            Flights[0].Payload.PackageScaleBp,int64(10000));
     }
     return true;
 }
@@ -2886,38 +2856,6 @@ bool FLDCardRuleK06Test::RunTest(const FString& Parameters)
     FLDCombatActiveTerms Terms;
     return HostTerms(*this, F, Holder, Terms) && TestTrue(TEXT("K06: one repeat per copy, 0.6 s later at 60%"),
         Terms.AutoRecasts == Copies && Terms.AutoRecastDelayMs == 600 && Terms.AutoRecastScaleBp == 6000);
-});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK08Test, "Lockdown.Rules.Combat.Cards.K08",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleK08Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_again_now"), ELDDemoEffectOp::CooldownCost, ELDCardTargetKind::Skill}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
-{
-    FLDCombatActiveTerms Plain, Terms;
-    if (!ActiveTerms(*this, F, CardHost, Plain) || !HostTerms(*this, F, Holder, Terms)) { return false; }
-    // Copies add into one multiplier: x(1 - 0.35 n) on the cooldown, x(1 + 0.5 n) on the cost.
-    const int64 Cooldown = Plain.Values.CooldownMs * (10000 - 3500 * Copies) / 10000;
-    const int64 Cost = Plain.Values.MomentumCostP2 * (10000 + 5000 * Copies) / 10000;
-    return TestTrue(FString::Printf(TEXT("K08 x%d: cooldown %lld -> %lld (want %lld), cost %lld -> %lld (want %lld)"), Copies,
-        Plain.Values.CooldownMs, Terms.Values.CooldownMs, Cooldown, Plain.Values.MomentumCostP2, Terms.Values.MomentumCostP2, Cost),
-        FMath::Abs(Terms.Values.CooldownMs - Cooldown) <= 1 && FMath::Abs(Terms.Values.MomentumCostP2 - Cost) <= 1);
-});
-}
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK09Test, "Lockdown.Rules.Combat.Cards.K09",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleK09Test::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_big_one"), ELDDemoEffectOp::CooldownCost, ELDCardTargetKind::Skill}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
-{
-    FLDCombatActiveTerms Plain, Terms;
-    if (!ActiveTerms(*this, F, CardHost, Plain) || !HostTerms(*this, F, Holder, Terms)) { return false; }
-    // Copies add into one multiplier: x(1 + 0.6 n) on the cooldown; no damage factor (攒个大的 grows push, control, area, lifetime).
-    const int64 Cooldown = Plain.Values.CooldownMs * (10000 + 6000 * Copies) / 10000;
-    return TestTrue(FString::Printf(TEXT("K09 x%d: cooldown %lld -> %lld (want %lld)"), Copies, Plain.Values.CooldownMs,
-        Terms.Values.CooldownMs, Cooldown), FMath::Abs(Terms.Values.CooldownMs - Cooldown) <= 1);
 });
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleK17Test, "Lockdown.Rules.Combat.Cards.K17",
@@ -4486,9 +4424,12 @@ bool FLDCardRuleU03Test::RunTest(const FString& Parameters)
     return RunCardRule(*this, {TEXT("card_heavy_mallet"), ELDDemoEffectOp::HeavyMallet, ELDCardTargetKind::Body},
         [this](FFixture& F, const FLDCombatBodyRef& Holder, int32)
         {
-            const FLDDemoRational& Cap = F.Body(Holder).AttributeProjection.Final.AttackSpeed;
-            return TestTrue(TEXT("card_heavy_mallet clamps projected AttackSpeed at 0.75 attacks/s"),
-                Cap.Numerator * 4 <= 3 * Cap.Denominator);
+            // The mallet no longer caps attack speed: the holder attacks as fast as without it.
+            const FLDDemoRational& With = F.Body(Holder).AttributeProjection.Final.AttackSpeed;
+            const FLDAttributeProjectionResult Plain = ProjectCards(*F.Catalog, 6, {});
+            return Plain.IsSuccess() && TestTrue(TEXT("card_heavy_mallet keeps the projected AttackSpeed"),
+                With.Numerator * Plain.Value.GetValue().Final.AttackSpeed.Denominator
+                    == Plain.Value.GetValue().Final.AttackSpeed.Numerator * With.Denominator);
         });
 }
 
@@ -4904,7 +4845,8 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// #450 thorns: a direct hit on the holder queues one reflection of 扎手's share per copy at the attacker.
+// #450 扎手: a direct hit on the holder queues one reflection at the attacker; each copy reflects 25% plus 0.1% per
+// point of the holder's resistance.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleSpikyHideTest, "Lockdown.Rules.Combat.Cards.SpikyHide",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleSpikyHideTest::RunTest(const FString& Parameters)
@@ -4914,41 +4856,20 @@ bool FLDCardRuleSpikyHideTest::RunTest(const FString& Parameters)
 {
     const FLDCombatBodyRef Attacker = F.AddBody(ELDVictimKind::Contender, 200000);
     FLDBodyCombatState& Body = F.Body(Holder);
-    const int64 BeforeP2 = Body.Resources.HpP2;
-    FString Error;
-    if (!TestTrue(TEXT("The attacker's hit lands: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
-    const int64 DamageP2 = BeforeP2 - Body.Resources.HpP2;
-    const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
-    const FLDCombatHit* Reflect = Pending.FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
-    return TestTrue(FString::Printf(TEXT("扎手 x%d: one reflection of %lld at the attacker from card_spiky_hide (got %lld)"), Copies,
-        DamageP2 * 2500 * Copies / 10000, Reflect ? Reflect->BaseP2 : -1),
-        DamageP2 > 0 && Reflect && Reflect->Target == Attacker && Reflect->Source.Kind == ELDCombatSourceKind::Card
-        && Reflect->Source.DefinitionId == FName(TEXT("card_spiky_hide")) && Reflect->BaseP2 == DamageP2 * 2500 * Copies / 10000
-        && Pending.FilterByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; }).Num() == 1);
-});
-}
-
-// #450 铁刺猬: every point of the holder's resistance raises the reflected share by resist_ratio per copy, standing or moving.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleIronHedgehogTest, "Lockdown.Rules.Combat.Cards.IronHedgehog",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FLDCardRuleIronHedgehogTest::RunTest(const FString& Parameters)
-{
-    using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_iron_hedgehog"), ELDDemoEffectOp::IronHedgehog, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
-{
-    const FLDCombatBodyRef Attacker = F.AddBody(ELDVictimKind::Contender, 200000);
-    FLDBodyCombatState& Body = F.Body(Holder);
     const int64 ResistP2 = Body.AttributeProjection.Final.ResistP2;
     const int64 BeforeP2 = Body.Resources.HpP2;
     FString Error;
     if (!TestTrue(TEXT("The attacker's hit lands: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
     const int64 DamageP2 = BeforeP2 - Body.Resources.HpP2;
-    const int64 ShareBp = 1000 * Copies + ResistP2 / 100 * 10 * Copies;
+    const int64 ShareBp = 2500 * Copies + ResistP2 / 100 * 10 * Copies;
     const int64 Want = DamageP2 / 10000 * ShareBp + DamageP2 % 10000 * ShareBp / 10000;
-    const FLDCombatHit* Reflect = FAccess::PendingHits(*F.Driver).FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
-    return TestTrue(FString::Printf(TEXT("铁刺猬 x%d: the reflection is %lld (damage %lld, resistance %lld; got %lld)"), Copies, Want,
+    const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+    const FLDCombatHit* Reflect = Pending.FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
+    return TestTrue(FString::Printf(TEXT("扎手 x%d: one reflection of %lld (damage %lld, resistance %lld; got %lld)"), Copies, Want,
         DamageP2, ResistP2, Reflect ? Reflect->BaseP2 : -1),
-        DamageP2 > 0 && ResistP2 > 0 && Reflect && Reflect->Target == Attacker && Reflect->BaseP2 == Want);
+        DamageP2 > 0 && ResistP2 > 0 && Reflect && Reflect->Target == Attacker && Reflect->Source.Kind == ELDCombatSourceKind::Card
+        && Reflect->Source.DefinitionId == FName(TEXT("card_spiky_hide")) && Reflect->BaseP2 == Want
+        && Pending.FilterByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; }).Num() == 1);
 });
 }
 

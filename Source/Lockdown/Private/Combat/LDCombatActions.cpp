@@ -1039,21 +1039,11 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
         Gate.ChargeMs=Track->LastDurationMs;
     }
     Gate.MomentumP2=Body->Resources.MomentumP2;
-    // The release's own cost (ReleaseAbility): D08's dash momentum unless a D05 segment is open; nothing for a K12 health
-    // payment.
+    // The release's own cost (ReleaseAbility): nothing for the innate dash or a K12 health payment.
     const bool bInnateEntry=Source.Kind==ELDCombatSourceKind::Innate;
-    const bool bSplitOpen=bInnateEntry && Body->SplitDashLeft>0 && Now<=Body->SplitDashUntilMs;
-    Gate.MomentumCostP2=bInnateEntry ? (bSplitOpen ? 0 : Terms.DashMomentumCostP2)
-        : Terms.HPCostBpPerMomentum>0 ? 0 : ValuesDef->MomentumCostP2;
-    // short_hp_cost: a bar short of the cost starts the release; ReleaseAbility takes the shortfall in health.
-    if (!bInnateEntry && Terms.ShortHPCostBpPerMomentum>0 && Gate.MomentumCostP2>0)
-    {
-        int64 ShortHealthP2=0;
-        LDSkillCraft::SplitShortfall(Gate.MomentumCostP2,Gate.MomentumP2,Terms.ShortHPCostBpPerMomentum,Body->Resources.MaxHpP2,
-            Gate.MomentumCostP2,ShortHealthP2);
-    }
+    Gate.MomentumCostP2=bInnateEntry || Terms.HPCostBpPerMomentum>0 ? 0 : ValuesDef->MomentumCostP2;
     // 分期: a holder short of the cost starts the release; ReleaseAbility turns the shortfall into cooldown.
-    else if (InstallmentApplies(*Body,bInnateEntry,Terms.HPCostBpPerMomentum>0,Gate.MomentumCostP2)) { Gate.MomentumCostP2=Gate.MomentumP2; }
+    if (InstallmentApplies(*Body,bInnateEntry,Terms.HPCostBpPerMomentum>0,Gate.MomentumCostP2)) { Gate.MomentumCostP2=Gate.MomentumP2; }
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*ValuesDef);
     Gate.Roots=&Body->Roots;
@@ -1673,26 +1663,15 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const int64 HealthCostP2=bHealthCost ? Body.Resources.MaxHpP2/10000*Terms.HPCostBpPerMomentum*ValuesDef->MomentumCostP2/100
         +Body.Resources.MaxHpP2%10000*Terms.HPCostBpPerMomentum/10000*ValuesDef->MomentumCostP2/100 : 0;
     if (bHealthCost && Body.Resources.HpP2<=HealthCostP2) { Reject=ELDCombatReject::HealthShort; return true; }
-    // short_hp_cost: a bar short of the cost pays all it holds and the shortfall in health (refused while the body cannot
-    // pay it and live).
-    int64 ShortMomentumP2=ValuesDef->MomentumCostP2, ShortHealthP2=0;
-    const bool bShortfall=!bInnate && !bRecast && !bHealthCost && Terms.ShortHPCostBpPerMomentum>0
-        && Body.Resources.MomentumP2<ValuesDef->MomentumCostP2;
-    if (bShortfall)
-    {
-        LDSkillCraft::SplitShortfall(ValuesDef->MomentumCostP2,Body.Resources.MomentumP2,Terms.ShortHPCostBpPerMomentum,
-            Body.Resources.MaxHpP2,ShortMomentumP2,ShortHealthP2);
-        if (Body.Resources.HpP2<=ShortHealthP2) { Reject=ELDCombatReject::HealthShort; return true; }
-    }
     // 分期: a holder short of the cost pays the whole bar; the shortfall becomes extra cooldown of this release.
-    const bool bInstallment=InstallmentApplies(Body,bInnate,bRecast || bHealthCost || bShortfall,ValuesDef->MomentumCostP2);
+    const bool bInstallment=InstallmentApplies(Body,bInnate,bRecast || bHealthCost,ValuesDef->MomentumCostP2);
     const int64 InstallmentMs=bInstallment ? LDMilestones::InstallmentMs(Content->Get().Parameters.Milestone,
         ValuesDef->MomentumCostP2-Body.Resources.MomentumP2) : 0;
     // craft_cost: the health a build card binds to its release (never on a repeat or a recast), refused while the body
     // cannot pay it with the release's other health payments and live.
     const FLDDemoEffectDefinition* CraftBound=bInnate || bRecast ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::CraftCost);
     const int64 CraftHealthP2=CraftBound ? LDSkillCraft::ShareP2(Body.Resources.MaxHpP2,CraftBound->RatioBp) : 0;
-    if (CraftHealthP2>0 && Body.Resources.HpP2<=CraftHealthP2+HealthCostP2+ShortHealthP2)
+    if (CraftHealthP2>0 && Body.Resources.HpP2<=CraftHealthP2+HealthCostP2)
     { Reject=ELDCombatReject::HealthShort; return true; }
     Gate.ReadyAtMs=(bRecast || Record->bUnlimitedSkills) ? Now : Track->ReadyAtMs;
     if (!bInnate)
@@ -1701,9 +1680,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         Gate.ChargeMs=Track->LastDurationMs;
     }
     Gate.MomentumP2=Body.Resources.MomentumP2;
-    // D08: the innate dash pays its card's momentum (an open D05 segment costs nothing).
-    Gate.MomentumCostP2=bInnate ? (bSplitSegment ? 0 : Terms.DashMomentumCostP2)
-        : bRecast || bHealthCost ? 0 : bShortfall ? ShortMomentumP2 : bInstallment ? Body.Resources.MomentumP2 : ValuesDef->MomentumCostP2;
+    // The innate dash costs no momentum.
+    Gate.MomentumCostP2=bInnate || bRecast || bHealthCost ? 0 : bInstallment ? Body.Resources.MomentumP2 : ValuesDef->MomentumCostP2;
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*ValuesDef);
     Gate.Roots=&Body.Roots;
@@ -1889,14 +1867,13 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // Every fallible step is done: pay once and register the effects. all_in pays the whole bar and grows the package by the
     // paid share of the cost (at most its cap).
     const FLDDemoEffectDefinition* AllIn=bInnate || bRecast || bHealthCost || bInstallment ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::AllIn);
-    const int64 PaidP2=AllIn && !bShortfall && Gate.MomentumCostP2>0
+    const int64 PaidP2=AllIn && Gate.MomentumCostP2>0
         ? FMath::Max(Gate.MomentumCostP2,Body.Resources.MomentumP2)
         : Gate.MomentumCostP2;
     if (AllIn && ValuesDef->MomentumCostP2>0)
     {
-        const int64 EffectivePaidP2=bShortfall ? ValuesDef->MomentumCostP2 : PaidP2;
-        const int64 GrowBp=FMath::Min(AllIn->MultiplierBp,EffectivePaidP2<=MAX_int64/10000
-            ? EffectivePaidP2*10000/ValuesDef->MomentumCostP2 : AllIn->MultiplierBp);
+        const int64 GrowBp=FMath::Min(AllIn->MultiplierBp,PaidP2<=MAX_int64/10000
+            ? PaidP2*10000/ValuesDef->MomentumCostP2 : AllIn->MultiplierBp);
         Terms.PackageScaleBp=Terms.PackageScaleBp/10000*GrowBp+Terms.PackageScaleBp%10000*GrowBp/10000;
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_ALL_IN t=%lld src=%s active=%s paid=%s scale_bp=%lld"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),GrowBp);
@@ -1944,12 +1921,6 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_HEALTH_COST t=%lld src=%s active=%s paid=%s"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString(),*LDLog::P2(HealthCostP2));
     }
-    if (bShortfall && ShortHealthP2>0)
-    {
-        Body.Resources.HpP2-=ShortHealthP2;
-        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SHORTFALL_COST t=%lld src=%s active=%s momentum=%s health=%s"),Now,
-            *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),*LDLog::P2(ShortHealthP2));
-    }
     if (CraftHealthP2>0)
     {
         Body.Resources.HpP2-=CraftHealthP2;
@@ -1957,7 +1928,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(CraftHealthP2));
     }
     // 回本: the health this release paid stays reclaimable for a while.
-    const int64 PaidHealthP2=HealthCostP2+(bShortfall ? ShortHealthP2 : 0)+CraftHealthP2;
+    const int64 PaidHealthP2=HealthCostP2+CraftHealthP2;
     NoteHealthPaid(Body,PaidHealthP2,Now);
     // D05: the first segment opens the next ones; each later segment uses one.
     if (bInnate && Terms.SplitSegments>1)
@@ -2028,7 +1999,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     CastLedger->ReleaseCards=MoveTemp(ReleaseCards);
     CastLedger->PaidMomentumP2=PaidP2;
     // A free auto recast paid no momentum, so its riders refund none (it still steals from the target).
-    CastLedger->RefundCapP2=Action.bAutoRecast ? 0 : bInnate ? Terms.DashMomentumCostP2 : ValuesDef->MomentumCostP2;
+    CastLedger->RefundCapP2=Action.bAutoRecast || bInnate ? 0 : ValuesDef->MomentumCostP2;
     CastLedger->Factors=MoveTemp(ReleaseFactorsNow);
     if (!bInnate && Body.HasRune(ELDFieldPickupKind::Damage, Now))
     {

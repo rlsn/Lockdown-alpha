@@ -259,9 +259,6 @@ struct FLDCombatActiveTerms
     TOptional<FLDDemoEffectDefinition> PullTerms;
     // K12: the release pays HPCostBpPerMomentum of max HP per momentum of its cost instead of momentum (copies add).
     int64 HPCostBpPerMomentum=0;
-    // short_hp_cost (body cards): a learned release the bar cannot pay pays the bar and the shortfall in health at this
-    // share of max HP per momentum (copies add; LDSkillCraft::SplitShortfall).
-    int64 ShortHPCostBpPerMomentum=0;
     // K06: AutoRecasts repeats of this release, each AutoRecastDelayMs after the previous, at AutoRecastScaleBp.
     int32 AutoRecasts=0;
     int64 AutoRecastDelayMs=0, AutoRecastScaleBp=0;
@@ -269,8 +266,6 @@ struct FLDCombatActiveTerms
     int32 SplitSegments=0;
     FLDDemoRational SplitDistanceCm;
     int64 SplitWindowMs=0;
-    // D08: the innate dash pays this much momentum (copies add).
-    int64 DashMomentumCostP2=0;
     // K07: the multiplier the reshapes put into this release's areas (10000 without one).
     int64 AreaBp=10000;
     // stat_scale crit: the release's native hits crit at this chance (bp; FLDCombatHit::SkillCritChanceBp).

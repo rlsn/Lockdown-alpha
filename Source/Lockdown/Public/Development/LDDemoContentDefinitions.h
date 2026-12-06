@@ -1018,7 +1018,7 @@ struct FLDDemoEffectDefinition
     UPROPERTY() FLDDemoRational StepRate;
     // #198 B basic_element: the element a primary basic applies (Water/Electric/Fire); None for every other operation.
     UPROPERTY() ELDDemoElement Element = ELDDemoElement::None;
-    // #198 F workshop terms: a cone angle (spread_unit, compress_cone) and a momentum-cost multiplier (cooldown_cost).
+    // #198 F workshop terms: a cone angle (spread_unit, compress_cone).
     UPROPERTY() FLDDemoRational AngleDegrees;
     UPROPERTY() int64 CostRatioBp = 0;
     // Optional terms of some operations (field use per op in docs/systems/COMBAT_AND_GROWTH.md): a third duration (a

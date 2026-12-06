@@ -13,7 +13,7 @@ class FLDDemoContentSnapshot;
 //
 // The result never depends on the order the cards were installed or received in: every merge rule is commutative.
 // Copies of one card are separate cards, so a second copy adds its payload and its costs again.
-// The summed deltas (basis points over x1) the generic passives (delivery_amp, effect_amp) put into one learned release.
+// The summed deltas (basis points over x1) the generic passive (delivery_amp) and a 非攻击 slot put into one learned release.
 // BuffBp: the self_buff stat amounts (a 非攻击 self skill's compensation, LDSkillCraft::AddNonAttack).
 struct FLDSkillPassiveTerms
 {
@@ -33,7 +33,7 @@ enum class ELDSkillHost : uint8 { Area=1, SelfMove=2, Ram=4, Any=0xFF };
 namespace LDSkillCraft
 {
     // The payload operations a build card adds to its host's release (the rest of a build card is a workshop modifier such
-    // as reshape, cooldown_cost, hp_cost or skill_lifesteal, handled by the existing card handlers, or its craft_cost):
+    // as reshape, hp_cost or skill_lifesteal, handled by the existing card handlers, or its craft_cost):
     //   hit riders   damage, hp_damage, burn, breach, wet, electrify, chill, rot, slow, stun, knockback, pull,
     //                momentum_gain, momentum_steal, dash_back, swap (the last four ride the release's native damaging hits);
     //   propagation  chain_bounce (a unit), projectile_pierce (a flight);
@@ -92,8 +92,8 @@ namespace LDSkillCraft
     // The cooldown never changes.
     LOCKDOWN_API void ApplyNonAttack(const FLDDemoNonAttackParameters& Parameters, FLDDemoAbilityValues& Values);
 
-    // The compensation of a 非攻击 skill of Mode, added to its release's passive terms so it sums with delivery_amp and
-    // effect_amp into one factor per term: a Unit's cast range, a DirectionProjectile's cast range and flight speed, a
+    // The compensation of a 非攻击 skill of Mode, added to its release's passive terms so it sums with delivery_amp into one
+    // factor per term: a Unit's cast range, a DirectionProjectile's cast range and flight speed, a
     // GroundPoint's area, a Self skill's shield, heal and self_buff stats.
     LOCKDOWN_API void AddNonAttack(const FLDDemoNonAttackParameters& Parameters, ELDDemoTargetMode Mode, FLDSkillPassiveTerms& Terms);
 
@@ -127,8 +127,8 @@ namespace LDSkillCraft
     // Whether a crafted skill with these cards on it can still be released from a full bar (the install rule's question).
     // Cards: the definition of every card installed on that skill, copies repeated. OutCostP2 is the momentum cost
     // LDCombatSourceRules::CompileCardActive compiles: the blank's own cost plus every build card's craft_cost momentum, its
-    // CostShareBp share on a 非攻击 slot (ApplyNonAttack; 10000 on an attack slot), then the skill cards' cooldown_cost cost
-    // ratio (copies add their deltas, different cards multiply, rounded up to the next 0.01 momentum). A skill an hp_cost card pays in health is castable while that health stays below the caster's
+    // CostShareBp share on a 非攻击 slot (ApplyNonAttack; 10000 on an attack slot). A skill an hp_cost card pays in health
+    // is castable while that health stays below the caster's
     // whole max HP; any other skill while its cost fits MaxMomentumP2. False on a negative or overflowing term, or when the
     // craft_cost health the cards bind reaches the whole max HP.
     LOCKDOWN_API bool Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
@@ -139,10 +139,9 @@ namespace LDSkillCraft
     // fails to compile.
     LOCKDOWN_API bool Composes(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards);
 
-    // Adds one copy of a generic passive to the terms of a release of Mode: delivery_amp when its delivery mask holds Mode
-    // (area, cast range, flight speed, creation life), effect_amp always (knockback and pull distance, stun and slow time,
-    // shield and heal amounts, zone life). Copies and cards add their deltas, so the result is order-free. False when
-    // Effect is neither op or a delivery_amp of another delivery.
+    // Adds one copy of a delivery_amp to the terms of a release of Mode when its delivery mask holds Mode (area, cast range,
+    // flight speed, creation life). Copies and cards add their deltas, so the result is order-free. False for another op or
+    // a delivery_amp of another delivery.
     LOCKDOWN_API bool AddPassive(ELDDemoTargetMode Mode, const FLDDemoEffectDefinition& Effect, FLDSkillPassiveTerms& Terms);
 
     // Applies Terms (all but AreaBp, which CompileCardActive adds to the reshape area) to a learned release: cast range with
@@ -156,11 +155,6 @@ namespace LDSkillCraft
     // A self release's reach and speed on its caster's own moves (dash, dash_back): FartherBp lengthens each move at its speed
     // (distance and time x(1 + delta)), FasterBp shortens its time (/ (1 + delta), at least 1 ms).
     LOCKDOWN_API void StretchSelfMoves(FLDDemoAbilityValues& Values, int64 FartherBp, int64 FasterBp);
-
-    // short_hp_cost: a cost the bar holds only part of is paid with the whole bar and the shortfall in health, at
-    // HPBpPerMomentum of max HP per momentum (hp_cost's rate); a bar that covers the cost pays it all and no health.
-    LOCKDOWN_API void SplitShortfall(int64 CostP2, int64 BarP2, int64 HPBpPerMomentum, int64 MaxHpP2, int64& OutMomentumP2,
-        int64& OutHealthP2);
 
     // The part of a release's momentum grant its refund cap still allows: grants of one release add up to at most CapP2
     // (RefundedP2: what it already returned). Never negative.

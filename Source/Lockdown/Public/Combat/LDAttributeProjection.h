@@ -148,8 +148,6 @@ struct FLDAttributeProjection
     TArray<FLDAttributeContributions> Contributions;
     // Y15: attack-speed ratio per missing HP ratio (copies add); Combat applies it from current HP as a temporary term.
     int64 MissingHPAttackSpeedBp = 0;
-    // card_heavy_mallet: optional upper cap on final attack speed (0/0 = none).
-    FLDDemoRational AttackSpeedCap;
     // Every installed card, sorted by serial.
     TArray<FLDInstalledCardTerm> InstalledCards;
     // The effect operations InstalledCards carry, filled by LDAttributeProjection::Project (bCardOpsIndexed); a card-effect

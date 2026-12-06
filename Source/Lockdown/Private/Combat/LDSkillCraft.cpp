@@ -481,12 +481,7 @@ bool LDSkillCraft::AddPassive(ELDDemoTargetMode Mode, const FLDDemoEffectDefinit
         Terms.LifeBp+=Effect.CostRatioBp;
         return true;
     }
-    if (Effect.GetOp()!=ELDDemoEffectOp::EffectAmp) { return false; }
-    Terms.PushBp+=Effect.RatioBp;
-    Terms.HoldBp+=Effect.SecondaryRatioBp;
-    Terms.RestoreBp+=Effect.MultiplierBp;
-    Terms.ZoneBp+=Effect.CostRatioBp;
-    return true;
+    return false;
 }
 
 void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTargetDefinition& Target, FLDDemoAbilityValues& Values,
@@ -566,17 +561,6 @@ void LDSkillCraft::StretchSelfMoves(FLDDemoAbilityValues& Values, int64 FartherB
         }
         if (FasterBp>0 && Effect.DurationMs>0) { Effect.DurationMs=FMath::Max<int64>(1,Effect.DurationMs*10000/(10000+FasterBp)); }
     }
-}
-
-void LDSkillCraft::SplitShortfall(int64 CostP2, int64 BarP2, int64 HPBpPerMomentum, int64 MaxHpP2, int64& OutMomentumP2,
-    int64& OutHealthP2)
-{
-    const int64 Cost=FMath::Max<int64>(CostP2,0);
-    OutMomentumP2=FMath::Clamp<int64>(BarP2,0,Cost);
-    const int64 Short=Cost-OutMomentumP2;
-    const int64 Rate=FMath::Max<int64>(HPBpPerMomentum,0), MaxHp=FMath::Max<int64>(MaxHpP2,0);
-    // The hp_cost formula (LDCombatActions ReleaseAbility) on the shortfall.
-    OutHealthP2=Short>0 ? MaxHp/10000*Rate*Short/100+MaxHp%10000*Rate/10000*Short/100 : 0;
 }
 
 int64 LDSkillCraft::ShareP2(int64 AmountP2, int64 Bp)
@@ -666,8 +650,6 @@ bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<c
     using namespace LDSkillCraftDetail;
     OutCostP2=Blank.MomentumCostP2;
     if (OutCostP2<0) { return false; }
-    // cooldown_cost: per card id the copies add their deltas, then the ids multiply (LDCombatCards CardMultiplierBp).
-    TMap<FString,int64> CostDeltas;
     int64 HPCostBp=0, BoundHPBp=0;
     for (const FLDDemoCardDefinition* Card : Cards)
     {
@@ -681,9 +663,6 @@ bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<c
                 if (Card->Form!=ELDCardForm::Build || !AddInto(OutCostP2,Effect.BaseP2) || !AddInto(BoundHPBp,Effect.RatioBp)
                     || BoundHPBp>=10000) { return false; }
                 break;
-            case ELDDemoEffectOp::CooldownCost:
-                CostDeltas.FindOrAdd(Card->Id)+=Effect.CostRatioBp-10000;
-                break;
             case ELDDemoEffectOp::HpCost:
                 if (!AddInto(HPCostBp,Effect.RatioBp)) { return false; }
                 break;
@@ -694,19 +673,6 @@ bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<c
     }
     // A 非攻击 slot pays its share of the bound cost (ApplyNonAttack).
     if (CostShareBp!=10000) { OutCostP2=ScaleCost(OutCostP2,CostShareBp); }
-    if (!CostDeltas.IsEmpty())
-    {
-        int64 CostBp=10000;
-        for (const TPair<FString,int64>& Pair : CostDeltas)
-        {
-            const int64 Factor=FMath::Max<int64>(10000+Pair.Value,0);
-            if (Factor>0 && CostBp>MAX_int64/Factor) { return false; }
-            CostBp=CostBp*Factor/10000;
-        }
-        const int64 Cost=OutCostP2;
-        if (CostBp>0 && Cost/10000>MAX_int64/CostBp) { return false; }
-        OutCostP2=Cost/10000*CostBp+(Cost%10000*CostBp+9999)/10000;
-    }
     // K12: the release pays MaxHp x HPCostBp x cost / 100 / 10000 health and is refused unless the body keeps some.
     if (HPCostBp>0)
     {
@@ -785,7 +751,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             }
             continue;
         }
-        // Workshop modifiers (reshape, cooldown_cost, hp_cost, skill_lifesteal ...) are read from the installed cards by
+        // Workshop modifiers (reshape, hp_cost, skill_lifesteal ...) are read from the installed cards by
         // their own handlers.
         if (!IsPayloadOp(Op)) { continue; }
         if (Op==ELDDemoEffectOp::Damage)

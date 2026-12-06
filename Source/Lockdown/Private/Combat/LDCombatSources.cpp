@@ -529,7 +529,6 @@ bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDC
     }
     // Auto-empower: while the experiment runs a learned Q/W/E costs no momentum (only its cooldown limits it).
     if (Record.bUnlimitedSkills || (Source.Kind==ELDCombatSourceKind::Learned && EmpowerTerms())) { Out.Values.MomentumCostP2=0; }
-    if (Record.bUnlimitedSkills) { Out.DashMomentumCostP2=0; }
     return true;
 }
 
@@ -658,16 +657,8 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     if (Body) { View.BlinkUntilMs=BlinkUntilMs(*Body,Source,NowMs); }
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Body || Body->bPendingDeath || !Content) { View.Unavailable=ELDCombatReject::Dead; return View; }
-    // The cost the release would take now (ReleaseAbility): D08 on the innate dash unless a D05 segment is open; nothing for
-    // a K12 health payment.
-    if (Source.Kind==ELDCombatSourceKind::Innate)
-    {
-        View.MomentumCostP2=Body->SplitDashLeft>0 && NowMs<=Body->SplitDashUntilMs ? 0 : Terms.DashMomentumCostP2;
-    }
-    else if (Terms.HPCostBpPerMomentum>0)
-    {
-        View.MomentumCostP2=0;
-    }
+    // The cost the release would take now (ReleaseAbility): nothing for the innate dash or a K12 health payment.
+    if (Source.Kind==ELDCombatSourceKind::Innate || Terms.HPCostBpPerMomentum>0) { View.MomentumCostP2=0; }
     FLDActiveGateInput Gate;
     Gate.NowMs=NowMs;
     Gate.ReadyAtMs=View.ReadyAtMs;
@@ -687,7 +678,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     Gate.MomentumP2=Body->Resources.MomentumP2;
     Gate.MomentumCostP2=View.MomentumCostP2;
     // 分期: a holder short of the cost can still release it (the shortfall becomes cooldown).
-    if (InstallmentApplies(*Body,Source.Kind==ELDCombatSourceKind::Innate,Terms.HPCostBpPerMomentum>0 || Terms.ShortHPCostBpPerMomentum>0,
+    if (InstallmentApplies(*Body,Source.Kind==ELDCombatSourceKind::Innate,Terms.HPCostBpPerMomentum>0,
             Gate.MomentumCostP2))
     { Gate.MomentumCostP2=Gate.MomentumP2; }
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).

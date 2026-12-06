@@ -184,8 +184,6 @@ CARD_FRAMES = {
     "card_next_up": ("接着来", "build", "trigger"),
     "card_encore": ("再来一遍", "build", "modify"),
     "card_crowd_hit": ("一群人一起挨", "build", "modify"),
-    "card_again_now": ("再来一下别喘", "build", "modify"),
-    "card_big_one": ("攒个大的", "build", "modify"),
     "card_long_reach": ("站远点照样抽你", "build", "modify"),
     "card_held_breath": ("憋着的气", "build", "convert"),
     "card_practice": ("越用越顺手", "build", "grow"),
@@ -206,7 +204,6 @@ CARD_FRAMES = {
     "card_skate_blade": ("溜冰场", "body", "trigger"),
     "card_hulking_presence": ("大块头有威慑", "body", "convert"),
     "card_fuel_the_fire": ("火上浇油", "build", "trigger"),
-    "card_overdraw": ("透支", "body", "convert"),
     "card_fist_skill": ("拳里带招", "body", "modify"),
     "card_pin_amp": ("按住了就放大", "body", "trigger"),
     "build_charge": ("蓄力", "build", "modify"),
@@ -217,10 +214,8 @@ CARD_FRAMES = {
     "build_gang": ("拉帮结派", "build", "trigger"),
     "build_tab": ("记在账上", "build", "trigger"),
     "build_on_my_way": ("说到就到", "build", "modify"),
-    "build_shield_reserve": ("留三分底气", "build", "convert"),
     "build_shield_strike": ("盾厚拳硬", "build", "convert"),
     "card_spiky_hide": ("扎手", "body", "trigger"),
-    "card_iron_hedgehog": ("铁刺猬", "body", "convert"),
     "card_setup_line": ("先手铺垫", "build", "trigger"),
     "card_combo_chain": ("连招", "build", "modify"),
     "card_charge_up": ("蓄势", "body", "grow"),
@@ -482,7 +477,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("GROUND.FieldTickSec", "ms", ".5"),
             ("GROUND.FieldRatio", "ratio", ".3"),
             ("CARDS.VocabWeight", "ratio", "1.2"),
-            ("CARDS.OfferScoreWeight", "ratio", ".5"),
+            ("CARDS.OfferScoreWeight", "ratio", ".2"),
             ("SHOP.VocabWeight", "ratio", "1.8"),
         ):
             expected[key] = (unit, value)
@@ -679,7 +674,7 @@ class ApprovedDemoData(unittest.TestCase):
                 self.assertEqual((row["form"], row["type"]), (form, kind))
                 self.assertTrue(1 <= len(row["vocab"]) <= 4 and set(row["vocab"]) <= set(content.CARD_VOCAB))
                 self.assertEqual("choose_element" in row, identity == "card_live_wire")
-        self.assertEqual(len(CARD_FRAMES), 58)
+        self.assertEqual(len(CARD_FRAMES), 53)
 
     def test_retired_content_ids_stay_reserved_and_absent(self):
         ids = content.parse_json((content.ROOT / content.IDS_SOURCE).read_bytes(), "native IDs")

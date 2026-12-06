@@ -4,12 +4,6 @@
   "provenance": "Lockdown UI icon set: 134 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons. The eight archetype icons (sticky_fists, latch_on, hands_first, pass_it_on, juggle, no_loitering, shove_through, blood_money) are composites of an existing icon and a second one as a corner badge.",
   "icons": [
     {
-      "id": "icon_build_shield_reserve",
-      "sha256": "cbec936fca3b3f893272757670ec99b6646f402b88371e373674bd153f7dca1a",
-      "width": 128,
-      "height": 128
-    },
-    {
       "id": "icon_build_shield_strike",
       "sha256": "41f0a0486151b564e9df9285353db809ad2a07dd0466d5f7876a532a7e557eea",
       "width": 128,
@@ -340,12 +334,6 @@
       "height": 128
     },
     {
-      "id": "icon_card_again_now",
-      "sha256": "8d94f0aec9b50618d6a0bc476213720790dd6aa13c989cb9e16d9eb292694c9c",
-      "width": 128,
-      "height": 128
-    },
-    {
       "id": "icon_card_ball_kick",
       "sha256": "1147e3aa09b65e2de48c9a214b4d736ab73a2e2f63a1678773cec848fc4c5d05",
       "width": 128,
@@ -354,12 +342,6 @@
     {
       "id": "icon_card_berserk",
       "sha256": "b636627d3257174de96a68ce98c243a96295e8b33ba635d327db3a63524344eb",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_card_big_one",
-      "sha256": "3994065aebe3d61d097aac668c0966ddee1a39d6a9f7fb52040b22e1f3b7045f",
       "width": 128,
       "height": 128
     },
@@ -880,12 +862,6 @@
       "height": 128
     },
     {
-      "id": "icon_card_iron_hedgehog",
-      "sha256": "e2b9629b0f56fdd9ac9bb1559e6821a00ae590a2d38f9383850fd98bb2051a77",
-      "width": 128,
-      "height": 128
-    },
-    {
       "id": "icon_card_reactive_plating",
       "sha256": "9d1f54081d5104603e355b2b87607b68058c18052d94477afa34a8b49f2fb06e",
       "width": 128,
@@ -1350,12 +1326,6 @@
     {
       "id": "icon_build_charge",
       "sha256": "ead7bb49d2e0b43180671ea781f96992a0cd6cc178cdc35f6dbe3d08dd0497e4",
-      "width": 128,
-      "height": 128
-    },
-    {
-      "id": "icon_card_overdraw",
-      "sha256": "1c34b0734811524bbd8565b05773a923e8b825ab1d83fa37178290737fbde6d6",
       "width": 128,
       "height": 128
     },

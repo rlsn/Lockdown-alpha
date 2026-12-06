@@ -2998,84 +2998,6 @@
     {
       "effects": [
         {
-          "cooldown_ratio": {
-            "bp": 6500,
-            "unit": "ratio"
-          },
-          "cost_ratio": {
-            "bp": 15000,
-            "unit": "ratio"
-          },
-          "op": "cooldown_cost",
-          "opcode": 130
-        }
-      ],
-      "form": "build",
-      "id": "card_again_now",
-      "native_id": 226,
-      "stat": "stat_brains",
-      "type": "modify",
-      "vocab": [
-        "skill_cast",
-        "momentum"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "cooldown_ratio": {
-            "bp": 16000,
-            "unit": "ratio"
-          },
-          "cost_ratio": {
-            "bp": 10000,
-            "unit": "ratio"
-          },
-          "op": "cooldown_cost",
-          "opcode": 130
-        },
-        {
-          "control_ratio": {
-            "bp": 5000,
-            "unit": "ratio"
-          },
-          "knockback_ratio": {
-            "bp": 5000,
-            "unit": "ratio"
-          },
-          "op": "effect_amp",
-          "opcode": 282,
-          "zone_ratio": {
-            "bp": 5000,
-            "unit": "ratio"
-          }
-        },
-        {
-          "area_ratio": {
-            "bp": 5000,
-            "unit": "ratio"
-          },
-          "delivery": "any",
-          "duration_ratio": {
-            "bp": 5000,
-            "unit": "ratio"
-          },
-          "op": "delivery_amp",
-          "opcode": 281
-        }
-      ],
-      "form": "build",
-      "id": "card_big_one",
-      "native_id": 227,
-      "stat": "stat_brains",
-      "type": "modify",
-      "vocab": [
-        "skill_hit"
-      ]
-    },
-    {
-      "effects": [
-        {
           "op": "reshape",
           "opcode": 249,
           "range": {
@@ -3484,17 +3406,17 @@
     {
       "effects": [
         {
-          "cap": {
-            "denominator": 4,
-            "numerator": 3,
-            "unit": "attacks/s"
-          },
           "convert_ratio": {
-            "bp": 180,
+            "bp": 40,
             "unit": "ratio"
           },
           "op": "heavy_mallet",
-          "opcode": 265
+          "opcode": 265,
+          "threshold": {
+            "denominator": 4,
+            "numerator": 3,
+            "unit": "attacks/s"
+          }
         }
       ],
       "form": "body",
@@ -5124,27 +5046,6 @@
     {
       "effects": [
         {
-          "op": "short_hp_cost",
-          "opcode": 285,
-          "ratio": {
-            "bp": 40,
-            "unit": "ratio"
-          }
-        }
-      ],
-      "form": "body",
-      "id": "card_overdraw",
-      "native_id": 351,
-      "stat": "stat_physique",
-      "type": "convert",
-      "vocab": [
-        "momentum",
-        "low_hp"
-      ]
-    },
-    {
-      "effects": [
-        {
           "op": "element_keep",
           "opcode": 230
         },
@@ -6565,54 +6466,6 @@
           "opcode": 2
         },
         {
-          "op": "shield_spend",
-          "opcode": 250,
-          "ratio": {
-            "bp": 2500,
-            "unit": "ratio"
-          }
-        },
-        {
-          "cooldown": {
-            "ms": 1000,
-            "unit": "ms"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "form": "build",
-      "id": "build_shield_reserve",
-      "native_id": 404,
-      "requires": [
-        "damage"
-      ],
-      "stat": "stat_thick_skin",
-      "type": "convert",
-      "vocab": [
-        "shield",
-        "skill_hit"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "ap_ratio": {
-            "bp": 1500,
-            "unit": "ratio"
-          },
-          "base": {
-            "p2": 3500,
-            "unit": "hp"
-          },
-          "duration": {
-            "ms": 4000,
-            "unit": "ms"
-          },
-          "op": "shield",
-          "opcode": 2
-        },
-        {
           "op": "shield_damage",
           "opcode": 336,
           "ratio": {
@@ -6651,27 +6504,6 @@
             "bp": 2500,
             "unit": "ratio"
           }
-        }
-      ],
-      "form": "body",
-      "id": "card_spiky_hide",
-      "native_id": 406,
-      "stat": "stat_thick_skin",
-      "type": "trigger",
-      "vocab": [
-        "damaged",
-        "max_hp"
-      ]
-    },
-    {
-      "effects": [
-        {
-          "op": "thorns",
-          "opcode": 24,
-          "ratio": {
-            "bp": 1000,
-            "unit": "ratio"
-          }
         },
         {
           "op": "iron_hedgehog",
@@ -6683,13 +6515,13 @@
         }
       ],
       "form": "body",
-      "id": "card_iron_hedgehog",
-      "native_id": 407,
+      "id": "card_spiky_hide",
+      "native_id": 406,
       "stat": "stat_thick_skin",
-      "type": "convert",
+      "type": "trigger",
       "vocab": [
-        "armor",
-        "damaged"
+        "damaged",
+        "max_hp"
       ]
     },
     {
@@ -7746,15 +7578,6 @@
       "namespace": "DemoContent"
     },
     {
-      "description_key": "build_shield_reserve.description",
-      "description_text": "释放时，获得护盾。命中时，消耗部分护盾，造成等量额外伤害。",
-      "icon_id": "icon_build_shield_reserve",
-      "id": "build_shield_reserve",
-      "name_key": "build_shield_reserve.name",
-      "name_text": "留三分底气",
-      "namespace": "DemoContent"
-    },
-    {
       "description_key": "build_shield_store.description",
       "description_text": "这个技能的效果存进护盾；护盾破掉时，在你身边炸开。",
       "icon_id": "icon_build_shield_store",
@@ -7962,24 +7785,6 @@
       "namespace": "DemoContent"
     },
     {
-      "description_key": "card_again_now.description",
-      "description_text": "冷却变短，劲耗变多。",
-      "icon_id": "icon_card_again_now",
-      "id": "card_again_now",
-      "name_key": "card_again_now.name",
-      "name_text": "再来一下别喘",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "card_big_one.description",
-      "description_text": "冷却变长，效果全面变大。",
-      "icon_id": "icon_card_big_one",
-      "id": "card_big_one",
-      "name_key": "card_big_one.name",
-      "name_text": "攒个大的",
-      "namespace": "DemoContent"
-    },
-    {
       "description_key": "card_bump_reset.description",
       "description_text": "冲刺撞到敌人时，冲刺冷却刷新。",
       "icon_id": "icon_card_bump_reset",
@@ -8098,7 +7903,7 @@
     },
     {
       "description_key": "card_heavy_mallet.description",
-      "description_text": "攻速转为普攻伤害；第三拳必定暴击。",
+      "description_text": "攻速越过一道线后，超出的部分还会加到普攻伤害上；第三拳必定暴击。",
       "icon_id": "icon_card_heavy_mallet",
       "id": "card_heavy_mallet",
       "name_key": "card_heavy_mallet.name",
@@ -8130,15 +7935,6 @@
       "id": "card_ice_trail",
       "name_key": "card_ice_trail.name",
       "name_text": "冲刺留痕",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "card_iron_hedgehog.description",
-      "description_text": "被直接打中时反弹少量伤害；抗性越高，反弹越疼。",
-      "icon_id": "icon_card_iron_hedgehog",
-      "id": "card_iron_hedgehog",
-      "name_key": "card_iron_hedgehog.name",
-      "name_text": "铁刺猬",
       "namespace": "DemoContent"
     },
     {
@@ -8202,15 +7998,6 @@
       "id": "card_next_up",
       "name_key": "card_next_up.name",
       "name_text": "接着来",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "card_overdraw.description",
-      "description_text": "劲不够时，用生命补。",
-      "icon_id": "icon_card_overdraw",
-      "id": "card_overdraw",
-      "name_key": "card_overdraw.name",
-      "name_text": "透支",
       "namespace": "DemoContent"
     },
     {
@@ -8278,7 +8065,7 @@
     },
     {
       "description_key": "card_spiky_hide.description",
-      "description_text": "被敌人直接打中时，把受到的一部分伤害反弹回去；护盾挡下的也算。",
+      "description_text": "被敌人直接打中时，把受到的一部分伤害反弹回去；护盾挡下的也算，抗性越高反得越多。",
       "icon_id": "icon_card_spiky_hide",
       "id": "card_spiky_hide",
       "name_key": "card_spiky_hide.name",
@@ -9302,7 +9089,7 @@
     "CARDS.LevelsPerSlot": 1,
     "CARDS.OfferEveryLevels": 2,
     "CARDS.OfferScoreWeight": {
-      "bp": 5000,
+      "bp": 2000,
       "unit": "ratio"
     },
     "CARDS.OfferSize": 3,

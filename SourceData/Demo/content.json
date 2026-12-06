@@ -414,7 +414,7 @@
     },
     "CARDS.OfferScoreWeight": {
       "unit": "ratio",
-      "value": 0.5
+      "value": 0.2
     },
     "CARDS.RerollWeightFade": 2,
     "CARDS.SkipPoints": 1,
@@ -2246,78 +2246,6 @@
       ]
     },
     {
-      "id": "card_again_now",
-      "form": "build",
-      "stat": "stat_brains",
-      "type": "modify",
-      "vocab": [
-        "skill_cast",
-        "momentum"
-      ],
-      "effects": [
-        {
-          "op": "cooldown_cost",
-          "cooldown_ratio": {
-            "unit": "ratio",
-            "value": 0.65
-          },
-          "cost_ratio": {
-            "unit": "ratio",
-            "value": 1.5
-          }
-        }
-      ]
-    },
-    {
-      "id": "card_big_one",
-      "form": "build",
-      "stat": "stat_brains",
-      "type": "modify",
-      "vocab": [
-        "skill_hit"
-      ],
-      "effects": [
-        {
-          "op": "cooldown_cost",
-          "cooldown_ratio": {
-            "unit": "ratio",
-            "value": 1.6
-          },
-          "cost_ratio": {
-            "unit": "ratio",
-            "value": 1
-          }
-        },
-        {
-          "op": "effect_amp",
-          "knockback_ratio": {
-            "unit": "ratio",
-            "value": 0.5
-          },
-          "control_ratio": {
-            "unit": "ratio",
-            "value": 0.5
-          },
-          "zone_ratio": {
-            "unit": "ratio",
-            "value": 0.5
-          }
-        },
-        {
-          "op": "delivery_amp",
-          "delivery": "any",
-          "area_ratio": {
-            "unit": "ratio",
-            "value": 0.5
-          },
-          "duration_ratio": {
-            "unit": "ratio",
-            "value": 0.5
-          }
-        }
-      ]
-    },
-    {
       "id": "card_long_reach",
       "form": "build",
       "stat": "stat_agility",
@@ -2698,13 +2626,13 @@
       "effects": [
         {
           "op": "heavy_mallet",
-          "cap": {
+          "threshold": {
             "unit": "attacks/s",
             "value": 0.75
           },
           "convert_ratio": {
             "unit": "ratio",
-            "value": 0.018
+            "value": 0.004
           }
         }
       ]
@@ -4172,25 +4100,6 @@
       "exclusive": "refresh"
     },
     {
-      "id": "card_overdraw",
-      "form": "body",
-      "stat": "stat_physique",
-      "type": "convert",
-      "vocab": [
-        "momentum",
-        "low_hp"
-      ],
-      "effects": [
-        {
-          "op": "short_hp_cost",
-          "ratio": {
-            "unit": "ratio",
-            "value": 0.004
-          }
-        }
-      ]
-    },
-    {
       "id": "build_long_soak",
       "form": "build",
       "stat": "stat_brains",
@@ -5459,19 +5368,6 @@
       ]
     },
     {
-      "id": "build_shield_reserve",
-      "form": "build",
-      "stat": "stat_thick_skin",
-      "type": "convert",
-      "vocab": ["shield", "skill_hit"],
-      "effects": [
-        {"op": "shield", "base": {"unit": "hp", "value": 35}, "ap_ratio": {"unit": "ratio", "value": 0.15}, "duration": {"unit": "s", "value": 4}},
-        {"op": "shield_spend", "ratio": {"unit": "ratio", "value": 0.25}},
-        {"op": "craft_cost", "cooldown": {"unit": "s", "value": 1}}
-      ],
-      "requires": ["damage"]
-    },
-    {
       "id": "build_shield_strike",
       "form": "build",
       "stat": "stat_thick_skin",
@@ -5491,17 +5387,7 @@
       "type": "trigger",
       "vocab": ["damaged", "max_hp"],
       "effects": [
-        {"op": "thorns", "ratio": {"unit": "ratio", "value": 0.25}}
-      ]
-    },
-    {
-      "id": "card_iron_hedgehog",
-      "form": "body",
-      "stat": "stat_thick_skin",
-      "type": "convert",
-      "vocab": ["armor", "damaged"],
-      "effects": [
-        {"op": "thorns", "ratio": {"unit": "ratio", "value": 0.1}},
+        {"op": "thorns", "ratio": {"unit": "ratio", "value": 0.25}},
         {"op": "iron_hedgehog", "resist_ratio": {"unit": "ratio", "value": 0.001}}
       ]
     },
@@ -7659,24 +7545,6 @@
       "icon_id": "icon_card_crowd_hit"
     },
     {
-      "id": "card_again_now",
-      "namespace": "DemoContent",
-      "name_key": "card_again_now.name",
-      "name_text": "再来一下别喘",
-      "description_key": "card_again_now.description",
-      "description_text": "冷却变短，劲耗变多。",
-      "icon_id": "icon_card_again_now"
-    },
-    {
-      "id": "card_big_one",
-      "namespace": "DemoContent",
-      "name_key": "card_big_one.name",
-      "name_text": "攒个大的",
-      "description_key": "card_big_one.description",
-      "description_text": "冷却变长，效果全面变大。",
-      "icon_id": "icon_card_big_one"
-    },
-    {
       "id": "card_long_reach",
       "namespace": "DemoContent",
       "name_key": "card_long_reach.name",
@@ -7826,7 +7694,7 @@
       "name_key": "card_heavy_mallet.name",
       "name_text": "千斤重锤",
       "description_key": "card_heavy_mallet.description",
-      "description_text": "攻速转为普攻伤害；第三拳必定暴击。",
+      "description_text": "攻速越过一道线后，超出的部分还会加到普攻伤害上；第三拳必定暴击。",
       "icon_id": "icon_card_heavy_mallet"
     },
     {
@@ -8152,15 +8020,6 @@
       "description_key": "build_refresh.description",
       "description_text": "命中时，返还冷却。",
       "icon_id": "icon_build_refresh"
-    },
-    {
-      "id": "card_overdraw",
-      "namespace": "DemoContent",
-      "name_key": "card_overdraw.name",
-      "name_text": "透支",
-      "description_key": "card_overdraw.description",
-      "description_text": "劲不够时，用生命补。",
-      "icon_id": "icon_card_overdraw"
     },
     {
       "id": "build_long_soak",
@@ -8523,15 +8382,6 @@
       "icon_id": "icon_build_on_my_way"
     },
     {
-      "id": "build_shield_reserve",
-      "namespace": "DemoContent",
-      "name_key": "build_shield_reserve.name",
-      "name_text": "留三分底气",
-      "description_key": "build_shield_reserve.description",
-      "description_text": "释放时，获得护盾。命中时，消耗部分护盾，造成等量额外伤害。",
-      "icon_id": "icon_build_shield_reserve"
-    },
-    {
       "id": "build_shield_strike",
       "namespace": "DemoContent",
       "name_key": "build_shield_strike.name",
@@ -8546,17 +8396,8 @@
       "name_key": "card_spiky_hide.name",
       "name_text": "扎手",
       "description_key": "card_spiky_hide.description",
-      "description_text": "被敌人直接打中时，把受到的一部分伤害反弹回去；护盾挡下的也算。",
+      "description_text": "被敌人直接打中时，把受到的一部分伤害反弹回去；护盾挡下的也算，抗性越高反得越多。",
       "icon_id": "icon_card_spiky_hide"
-    },
-    {
-      "id": "card_iron_hedgehog",
-      "namespace": "DemoContent",
-      "name_key": "card_iron_hedgehog.name",
-      "name_text": "铁刺猬",
-      "description_key": "card_iron_hedgehog.description",
-      "description_text": "被直接打中时反弹少量伤害；抗性越高，反弹越疼。",
-      "icon_id": "icon_card_iron_hedgehog"
     },
     {
       "id": "card_setup_line",

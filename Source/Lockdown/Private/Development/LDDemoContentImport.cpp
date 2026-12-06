@@ -50,8 +50,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "card_next_up", ELDDemoCardId, CardNextUp),
     DEMO_ID("cards", "card_encore", ELDDemoCardId, CardEncore),
     DEMO_ID("cards", "card_crowd_hit", ELDDemoCardId, CardCrowdHit),
-    DEMO_ID("cards", "card_again_now", ELDDemoCardId, CardAgainNow),
-    DEMO_ID("cards", "card_big_one", ELDDemoCardId, CardBigOne),
     DEMO_ID("cards", "card_long_reach", ELDDemoCardId, CardLongReach),
     DEMO_ID("cards", "card_held_breath", ELDDemoCardId, CardHeldBreath),
     DEMO_ID("cards", "card_practice", ELDDemoCardId, CardPractice),
@@ -105,7 +103,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_shake", ELDDemoCardId, BuildShake),
     DEMO_ID("cards", "build_pump", ELDDemoCardId, BuildPump),
     DEMO_ID("cards", "build_refresh", ELDDemoCardId, BuildRefresh),
-    DEMO_ID("cards", "card_overdraw", ELDDemoCardId, CardOverdraw),
     DEMO_ID("cards", "build_long_soak", ELDDemoCardId, BuildLongSoak),
     DEMO_ID("cards", "build_louder_blast", ELDDemoCardId, BuildLouderBlast),
     DEMO_ID("cards", "build_reaction_refund", ELDDemoCardId, BuildReactionRefund),
@@ -146,10 +143,8 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_gang", ELDDemoCardId, BuildGang),
     DEMO_ID("cards", "build_tab", ELDDemoCardId, BuildTab),
     DEMO_ID("cards", "build_on_my_way", ELDDemoCardId, BuildOnMyWay),
-    DEMO_ID("cards", "build_shield_reserve", ELDDemoCardId, BuildShieldReserve),
     DEMO_ID("cards", "build_shield_strike", ELDDemoCardId, BuildShieldStrike),
     DEMO_ID("cards", "card_spiky_hide", ELDDemoCardId, CardSpikyHide),
-    DEMO_ID("cards", "card_iron_hedgehog", ELDDemoCardId, CardIronHedgehog),
     DEMO_ID("cards", "card_setup_line", ELDDemoCardId, CardSetupLine),
     DEMO_ID("cards", "card_combo_chain", ELDDemoCardId, CardComboChain),
     DEMO_ID("cards", "card_charge_up", ELDDemoCardId, CardChargeUp),
@@ -224,7 +219,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "zone_wet", ELDDemoEffectOp, ZoneWet),
     DEMO_ID("effect_ops", "basic_element", ELDDemoEffectOp, BasicElement),
     DEMO_ID("effect_ops", "idle_ready_amp", ELDDemoEffectOp, IdleReadyAmp),
-    DEMO_ID("effect_ops", "cooldown_cost", ELDDemoEffectOp, CooldownCost),
     DEMO_ID("effect_ops", "knockback_impact", ELDDemoEffectOp, KnockbackImpact),
     DEMO_ID("effect_ops", "skill_lifesteal", ELDDemoEffectOp, SkillLifesteal),
     DEMO_ID("effect_ops", "projectile_pierce", ELDDemoEffectOp, ProjectilePierce),
@@ -312,10 +306,8 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "craft_cost", ELDDemoEffectOp, CraftCost),
     DEMO_ID("effect_ops", "heal", ELDDemoEffectOp, Heal),
     DEMO_ID("effect_ops", "delivery_amp", ELDDemoEffectOp, DeliveryAmp),
-    DEMO_ID("effect_ops", "effect_amp", ELDDemoEffectOp, EffectAmp),
     DEMO_ID("effect_ops", "bag_burst", ELDDemoEffectOp, BagBurst),
     DEMO_ID("effect_ops", "crit_heal", ELDDemoEffectOp, CritHeal),
-    DEMO_ID("effect_ops", "short_hp_cost", ELDDemoEffectOp, ShortHpCost),
     DEMO_ID("effect_ops", "armor_to_ad", ELDDemoEffectOp, ArmorToAd),
     DEMO_ID("effect_ops", "swap", ELDDemoEffectOp, Swap),
     DEMO_ID("effect_ops", "cleanse", ELDDemoEffectOp, Cleanse),
@@ -405,10 +397,11 @@ bool NativeMap(const FValue& Value, FCheck& Check)
     static const FRetiredRange RetiredStats[] = {{0, 26}};
     static const FRetiredRange RetiredStatuses[] = {{7, 8}, {11, 11}, {15, 19}, {21, 24}, {28, 29}, {33, 33}};
     static const FRetiredRange RetiredCards[] = {{0, 199}, {201, 202}, {205, 205}, {207, 211}, {213, 218}, {220, 223},
-        {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274}, {276, 279},
-        {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {314, 315}, {322, 322}, {338, 339}, {341, 341}, {344, 349}, {356, 356},
-        {364, 364}, {368, 368}, {370, 370}, {374, 374}, {379, 379}, {382, 382}, {384, 385}, {392, 392}, {398, 398}, {400, 400}};
-    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 129}, {131, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {292, 292}, {297, 297}, {299, 299}, {302, 302}, {306, 306}, {314, 314}, {316, 317}, {328, 328}, {330, 330}};
+        {226, 227}, {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274},
+        {276, 279}, {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {314, 315}, {322, 322}, {338, 339}, {341, 341},
+        {344, 349}, {351, 351}, {356, 356}, {364, 364}, {368, 368}, {370, 370}, {374, 374}, {379, 379}, {382, 382}, {384, 385},
+        {392, 392}, {398, 398}, {400, 400}, {404, 404}, {407, 407}};
+    static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {282, 282}, {285, 285}, {292, 292}, {297, 297}, {299, 299}, {302, 302}, {306, 306}, {314, 314}, {316, 317}, {328, 328}, {330, 330}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
         {TEXT("stats"), RetiredStats}, {TEXT("cards"), RetiredCards}, {TEXT("statuses"), RetiredStatuses},
@@ -1451,7 +1444,7 @@ bool TriggerField(FFields& F, ELDDemoEffectTrigger& Out, std::initializer_list<E
 // active form.
 constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEffectOp::Lifesteal) | OpBit(ELDDemoEffectOp::TriggeredShield) |
     OpBit(ELDDemoEffectOp::BasicElement) | OpBit(ELDDemoEffectOp::IdleReadyAmp) |
-    OpBit(ELDDemoEffectOp::CooldownCost) | OpBit(ELDDemoEffectOp::KnockbackImpact) |
+    OpBit(ELDDemoEffectOp::KnockbackImpact) |
     OpBit(ELDDemoEffectOp::SkillLifesteal) | OpBit(ELDDemoEffectOp::HitHasteOther) |
     OpBit(ELDDemoEffectOp::SetupMark) | OpBit(ELDDemoEffectOp::ReactionHaste) |
     OpBit(ELDDemoEffectOp::ComboMomentum) | OpBit(ELDDemoEffectOp::BasicCooldownCut) |
@@ -1484,10 +1477,8 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     OpBit(ELDDemoEffectOp::FuelTheFire) |
     OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) | OpBit(ELDDemoEffectOp::CraftCost) |
     OpBit(ELDDemoEffectOp::DeliveryAmp) |
-    OpBit(ELDDemoEffectOp::EffectAmp) |
     OpBit(ELDDemoEffectOp::BagBurst) |
     OpBit(ELDDemoEffectOp::CritHeal) |
-    OpBit(ELDDemoEffectOp::ShortHpCost) |
     OpBit(ELDDemoEffectOp::ArmorToAd) |
     OpBit(ELDDemoEffectOp::HitRefund) |
     OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::Flight) |
@@ -1507,12 +1498,12 @@ constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(E
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
 // The build card operations that take their card form (DemoContent.BUILD_MODIFIER_OPS); every other build operation is a
 // payload in its active form.
-constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::CooldownCost)
+constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape)
     | OpBit(ELDDemoEffectOp::CraftCost) | OpBit(ELDDemoEffectOp::HpCost) | OpBit(ELDDemoEffectOp::SkillLifesteal)
     | OpBit(ELDDemoEffectOp::HitHasteOther) | OpBit(ELDDemoEffectOp::SetupMark) | OpBit(ELDDemoEffectOp::ControlAmp)
     | OpBit(ELDDemoEffectOp::AutoRecast) | OpBit(ELDDemoEffectOp::SkillDamageFactor) | OpBit(ELDDemoEffectOp::ShieldSpend) | OpBit(ELDDemoEffectOp::ShieldDamage)
     | OpBit(ELDDemoEffectOp::SkillGrowth) | OpBit(ELDDemoEffectOp::RecentCastAmp) | OpBit(ELDDemoEffectOp::ReactionHaste)
-    | OpBit(ELDDemoEffectOp::FuelTheFire) | OpBit(ELDDemoEffectOp::DeliveryAmp) | OpBit(ELDDemoEffectOp::EffectAmp)
+    | OpBit(ELDDemoEffectOp::FuelTheFire) | OpBit(ELDDemoEffectOp::DeliveryAmp)
     | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::HitRefund) | OpBit(ELDDemoEffectOp::StatScale)
     // Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
     | OpBit(ELDDemoEffectOp::ElementKeep) | OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::ReactionFactor)
@@ -1572,10 +1563,8 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) |
     // The generic passives that read the composed skill terms.
     OpBit(ELDDemoEffectOp::DeliveryAmp) |
-    OpBit(ELDDemoEffectOp::EffectAmp) |
     OpBit(ELDDemoEffectOp::BagBurst) |
     OpBit(ELDDemoEffectOp::CritHeal) |
-    OpBit(ELDDemoEffectOp::ShortHpCost) |
     OpBit(ELDDemoEffectOp::ArmorToAd),
     // The retired medal form carries no operation.
     FOpMask(),
@@ -1923,12 +1912,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         { return false; }
         break;
     }
-    case ELDDemoEffectOp::CooldownCost:
-        // D08: the D dash also takes a flat momentum cost (LimitP2).
-        if (!F.Fixed(TEXT("cooldown_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1)
-            || !F.Fixed(TEXT("cost_ratio"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1)
-            || !OptionalFixed(F, TEXT("momentum"), TEXT("momentum"), TEXT("p2"), Out.LimitP2, 1)) { return false; }
-        break;
     case ELDDemoEffectOp::CraftCost:
         // Modular skill crafting: flat costs a build card adds to its delivery once per installed copy, never grown with
         // level: momentum BaseP2, cooldown AmountMs, windup DelayMs.
@@ -2026,7 +2009,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
             || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)) { return false; }
         break;
     case ELDDemoEffectOp::HpCost:
-    case ELDDemoEffectOp::ShortHpCost:
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)) { return false; }
         break;
     case ELDDemoEffectOp::BagBurst:
@@ -2285,15 +2267,6 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         { return false; }
         break;
     }
-    case ELDDemoEffectOp::EffectAmp:
-        if (!OptionalFixed(F, TEXT("knockback_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
-            || !OptionalFixed(F, TEXT("control_ratio"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000)
-            || !OptionalFixed(F, TEXT("restore_ratio"), TEXT("ratio"), TEXT("bp"), Out.MultiplierBp, 1, 10000)
-            || !OptionalFixed(F, TEXT("zone_ratio"), TEXT("ratio"), TEXT("bp"), Out.CostRatioBp, 1, 10000)
-            || !Check.Require(Out.RatioBp > 0 || Out.SecondaryRatioBp > 0 || Out.MultiplierBp > 0 || Out.CostRatioBp > 0, Path,
-                TEXT("an effect passive changes at least one term")))
-        { return false; }
-        break;
     case ELDDemoEffectOp::ComboMomentum:
     case ELDDemoEffectOp::SkillHitMomentum:
     case ELDDemoEffectOp::ReactionMomentum:
@@ -2516,7 +2489,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         { return false; }
         break;
     case ELDDemoEffectOp::HeavyMallet:
-        if (!F.Fraction(TEXT("cap"), TEXT("attacks/s"), Out.ExtraDistanceCm, true)
+        if (!F.Fraction(TEXT("threshold"), TEXT("attacks/s"), Out.ExtraDistanceCm, true)
             || !F.Fixed(TEXT("convert_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000))
         { return false; }
         break;
