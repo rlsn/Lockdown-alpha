@@ -7,7 +7,7 @@
 
 | 要找 | 在 `content.json` 的哪里 |
 | --- | --- |
-| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、非攻击的劲耗与补偿）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`LEADER.*`、`CAMPMARK.*`、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*` |
+| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、非攻击的劲耗与补偿）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*` |
 | 公式与跨域政策的选择 | `formulas`、`policies`（下节解释） |
 | 角色、白板卡面、五维 | `character`、`abilities`（12 行 `craft_<q|w|e>_<卡面>`）、`stats` |
 | 被动牌与构筑牌 | `cards`（`form: body` 被动牌，`form: build` 构筑牌；`vocab`、`requires`、`exclusive`、`craft_cost`、`effects`） |

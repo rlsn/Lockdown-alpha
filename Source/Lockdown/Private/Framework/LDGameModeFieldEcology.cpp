@@ -158,7 +158,7 @@ bool ALDGameMode::PlanMapRecoveryPacks(uint8 Segment, TArray<FVector>& Out, FStr
         return false;
     }
     const auto& Parameters = DemoContent->Get().Parameters;
-    const int32 RecoveryPackCount = int32(Parameters.FieldMapRecoveryCount);
+    const int32 RecoveryPackCount = int32(Parameters.FieldMapRecoveryCount + Parameters.RuneMapCount);
     const double RecoveryPackSeparationCm = Centimeters(Parameters.FieldMapRecoverySeparationCm);
     FRandomStream Random(int32(LDAirdrop::Mix(Airdrop.Schedule.Seed ^ (0x5245434FULL + Segment))));
     const double PickupRadiusSq = FMath::Square(Centimeters(Parameters.CampClearOrbRadiusCm));

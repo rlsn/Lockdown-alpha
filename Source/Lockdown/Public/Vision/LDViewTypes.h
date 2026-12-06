@@ -4,6 +4,7 @@
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Framework/LDMatchTimeline.h"
 #include "Development/LDGrowthProtocol.h"
+#include "Development/LDDemoContentDefinitions.h"
 #include "World/LDFieldPacing.h"
 #include "LDViewTypes.generated.h"
 
@@ -34,7 +35,11 @@ namespace LDObservation
     // 32 adds the creation cues (a record's Cue, a CreationBurst look), a unit's EventCue and the Threaded hit flag.
     // 33 optionally carries damage for a visible hit on an unlimited-health VFX test target.
     // 34 carries a successful cleanse independently of other body events.
-    constexpr uint32 Schema = 34;
+    // 35 carries field pickup kinds and the observer's active runes.
+    constexpr uint32 Schema = 35;
+    constexpr uint8 RuneSightFlag = 1U << uint8(ELDFieldPickupKind::Stealth);
+    constexpr uint8 RuneStealthBrokenFlag = 1U;
+    constexpr uint8 RuneFlagsMask = (1U << (uint8(ELDFieldPickupKind::Damage) + 1)) - 1;
     // A ground state's wire size (LDViewTypes.cpp SerializeObservedGround): SC-07 registers MaxGroundStates of them per frame.
     constexpr int32 GroundStateWireBytes = 16;
     // The public momentum bar of a visible contender: 0..MomentumBarFull (never the exact value).
@@ -81,7 +86,8 @@ namespace LDObservation
     constexpr int32 MaxProjectiles = 128;
     // Spec §8.3/§14: every live ground state of the map at once (GROUND.MaxTotal fits it); each is one compact public record.
     constexpr int32 MaxGroundStates = 40;
-    constexpr int32 MaxRecoveryOrbs = 48;
+    // Room for the map pickups and both drops from every camp in the Demo.
+    constexpr int32 MaxRecoveryOrbs = 96;
     // C-12: unit skills in their windup locking the observer, one per other contender; each windup is under a minute.
     constexpr int32 MaxIncomingLocks = 7;
     constexpr uint32 MaxIncomingLockMs = 60000;
@@ -312,13 +318,14 @@ struct FLDObservedGroundState
     UPROPERTY() uint32 TotalMs = 0; // its whole duration (the decal fades over it)
 };
 
-// Authorized camp-clear recovery orb currently visible in the observer's sight; hidden orbs outside fog never replicate.
+// An authorized recovery or rune pickup in the observer's current sight.
 USTRUCT()
 struct FLDObservedRecoveryOrb
 {
     GENERATED_BODY()
     UPROPERTY() uint64 Serial = 0;
     UPROPERTY() FVector_NetQuantize10 PositionCm = FVector::ZeroVector;
+    UPROPERTY() ELDFieldPickupKind Kind = ELDFieldPickupKind::Recovery;
 };
 
 // C-12: a unit skill in its windup that locks the observer, cast by a unit of this same frame (its handle), with the time
@@ -365,6 +372,7 @@ struct LOCKDOWN_API FLDWorldView
     UPROPERTY() TArray<FLDObservedIncomingLock> IncomingLocks;
     // The observer's own LDObservation::ProtoAgencyGuard (C-10 prototype only); 0 otherwise.
     UPROPERTY() uint8 OwnProtoFlags = 0;
+    UPROPERTY() uint8 OwnRuneFlags = 0;
     // Not on the wire: the bytes this view took when a connection delivered it; 0 for a view built or delivered locally.
     int32 ReceivedWireBytes = 0;
     // Not on the wire: the server authority clock (the one ActionCueAgeMs is aged on) when this view was sampled.

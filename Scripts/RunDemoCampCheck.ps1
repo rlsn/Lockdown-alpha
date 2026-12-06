@@ -15,7 +15,7 @@ $version = $harness.Version
 $wire = $harness.Wire
 # Each role must have reported every check it owns; a missing id is a failure, not a pass.
 $requiredChecks = @{
-    Host = @('#C1','#C2','#C3','#C4','#C5','#C6','#C7','#C11','#C12')
+    Host = @('#C1','#C2','#C3','#C4','#C5','#C6','#C7','#C11','#C12','#C14')
     Client1 = @('#C1','#C3','#C4','#C5','#C7','#C10','#C13')
     Client2 = @('#C1','#C6','#C9')
 }

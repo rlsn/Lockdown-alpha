@@ -242,6 +242,7 @@ void ReadRecoveryOrbs(const FLDWorldView& View, FName Surface, TArray<FLDOpponen
     if (Surface.IsNone()) { return; }
     for (const FLDObservedRecoveryOrb& Orb : View.RecoveryOrbs)
     {
+        if (Orb.Kind != ELDFieldPickupKind::Recovery) { continue; }
         FLDOpponentPOI& Place = InOut.AddDefaulted_GetRef();
         Place.Id = FName(*FString::Printf(TEXT("recovery_orb_%llu"), Orb.Serial));
         Place.Kind = ELDOpponentPOIKind::RecoveryOrb;

@@ -184,6 +184,15 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
     {
         return false;
     }
+    if (!Check.Require(P.RuneSpeedWeightBp + P.RuneArcaneWeightBp + P.RuneStealthWeightBp
+            + P.RuneShieldWeightBp + P.RuneDamageWeightBp == 10000
+        && P.RuneLowDropBp < P.RuneHighDropBp && P.RuneHighDropBp < P.RuneEliteDropBp
+        && P.RuneEliteDropBp < P.RuneAncientDropBp
+        && P.RuneMapCount + P.FieldMapRecoveryCount <= 48,
+        TEXT("RUNE"), TEXT("invalid rune weights, tier chances or map count")))
+    {
+        return false;
+    }
     // Turf Rush: the delivery channel ends before a dropped emblem leaves, and both gate and pickup disks are positive.
     if (!Check.Require(P.TurfDeliverMs < P.TurfDropKeepMs && P.TurfDropKeepMs < P.ShowdownDurationMs
             && P.TurfCooldownMs < P.ShowdownDurationMs && P.TurfRespawnMs < P.ShowdownDurationMs

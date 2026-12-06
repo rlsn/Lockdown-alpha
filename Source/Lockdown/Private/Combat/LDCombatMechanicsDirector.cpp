@@ -132,7 +132,9 @@ bool ALDCombatDirector::GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, 
     // shields are untouched.
     AmountP2=Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,NowMs),NowMs);
     // 千层: the holder's grant never expires and keeps the total under the layered cap.
-    AmountP2=LayeredShieldGrant(Body,AmountP2,NowMs,DurationMs);
+    int64 LayerDurationMs = DurationMs;
+    AmountP2=LayeredShieldGrant(Body,AmountP2,NowMs,LayerDurationMs);
+    if (EffectId != Body.RuneShieldLayer) { DurationMs = LayerDurationMs; }
     if (AmountP2<=0) { return true; }
     int64 Expires=0;
     if (!LDMatchLifecycle::AddDurationMs(NowMs,DurationMs,Expires,Error)) { return false; }

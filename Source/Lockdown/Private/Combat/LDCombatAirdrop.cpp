@@ -5,6 +5,147 @@
 #include "Framework/LDLifeAuthority.h"
 #include "World/LDAirdrop.h"
 
+namespace
+{
+FName RuneSource(ELDFieldPickupKind Kind)
+{
+    static const FName Sources[] =
+    {
+        NAME_None, TEXT("rune_speed"), TEXT("rune_arcane"), TEXT("rune_stealth"), TEXT("rune_shield"), TEXT("rune_damage")
+    };
+    const uint8 Index = uint8(Kind);
+    return Index < UE_ARRAY_COUNT(Sources) ? Sources[Index] : NAME_None;
+}
+}
+
+bool FLDBodyCombatState::HasRune(ELDFieldPickupKind Kind, int64 NowMs) const
+{
+    if (Kind == ELDFieldPickupKind::Shield)
+    {
+        return RuneShieldLayer.IsValid() && ShieldLayers.ContainsByPredicate([&](const FShieldLayer& Layer)
+            { return Layer.EffectId == RuneShieldLayer && Layer.ExpiresAtMs > NowMs; });
+    }
+    const FName Source = RuneSource(Kind);
+    return !Source.IsNone() && TimedBonuses.ContainsByPredicate([&](const FLDCombatTimedBonus& Bonus)
+        { return Bonus.SourceDefinition == Source && Bonus.ExpiresAtMs > NowMs; });
+}
+
+uint8 ALDCombatDirector::ActiveRunes(const FGuid& Entity, int64 NowMs) const
+{
+    const FLDBodyCombatState* Body = FindEntityBody(Entity);
+    if (!Body || Body->bPendingDeath || Body->Resources.HpP2 <= 0) { return 0; }
+    uint8 Mask = 0;
+    for (uint8 Index = uint8(ELDFieldPickupKind::Speed); Index <= uint8(ELDFieldPickupKind::Damage); ++Index)
+    {
+        if (Body->HasRune(ELDFieldPickupKind(Index), NowMs)) { Mask |= uint8(1U << Index); }
+    }
+    // Bit zero distinguishes scouting after a successful attack or cast from active invisibility.
+    if (Body->bRuneStealthBroken && (Mask & (1U << uint8(ELDFieldPickupKind::Stealth)))) { Mask |= 1; }
+    return Mask;
+}
+
+bool ALDCombatDirector::HasRuneSight(const FGuid& Entity) const
+{
+    const FLDBodyCombatState* Body = FindEntityBody(Entity);
+    const ILDLifeAuthority* Mode = Authority();
+    return Mode && Body && !Body->bPendingDeath && Body->HasRune(ELDFieldPickupKind::Stealth, Mode->GetAuthorityNowMs());
+}
+
+bool ALDCombatDirector::IsRuneHidden(const FLDCombatBodyRef& Target) const
+{
+    if (Target.Victim.Kind != ELDVictimKind::Contender) { return false; }
+    const FLDBodyCombatState* Body = FindBody(Target);
+    const ILDLifeAuthority* Mode = Authority();
+    return Mode && Body && !Body->bPendingDeath && !Body->bRuneStealthBroken
+        && Body->HasRune(ELDFieldPickupKind::Stealth, Mode->GetAuthorityNowMs());
+}
+
+void ALDCombatDirector::ApplyArcaneRune(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
+    int64 NowMs, FLDCombatActiveTerms& Terms) const
+{
+    if (Source.Kind != ELDCombatSourceKind::Learned || !Body.HasRune(ELDFieldPickupKind::Arcane, NowMs)) { return; }
+    const int64 Keep = 10000 - Catalog()->Get().Parameters.RuneArcaneCutBp;
+    // The remaining share rounds cooldown up to a whole millisecond.
+    const int64 Base = Terms.Values.CooldownMs;
+    Terms.Values.CooldownMs = Base / 10000 * Keep + (Base % 10000 * Keep + 9999) / 10000;
+    if (Terms.HPCostBpPerMomentum <= 0)
+    {
+        Terms.Values.MomentumCostP2 = LDAirdrop::ShareP2(Terms.Values.MomentumCostP2, Keep);
+    }
+}
+
+bool ALDCombatDirector::ApplyRune(const FLDCombatBodyRef& Ref, ELDFieldPickupKind Kind,
+    const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    ILDLifeAuthority* Mode = Authority();
+    const FLDDemoContentSnapshot* Content = Catalog();
+    ALDCharacter* Actor = nullptr;
+    FLDBodyCombatState* Body = FindBody(Ref, &Actor);
+    if (!Mode || Mode->ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None
+        || !Content || !Body || !Actor || Body->bPendingDeath || Body->Resources.HpP2 <= 0
+        || Ref.Victim.Kind != ELDVictimKind::Contender)
+    {
+        Error = TEXT("A rune claim needs the current Transactions permit and the living claimant.");
+        return false;
+    }
+    const auto& P = Content->Get().Parameters;
+    const int64 Now = Permit.GetBoundary().AtMs;
+    int64 Duration = 0;
+    FLDCombatTimedBonus Bonus;
+    Bonus.SourceDefinition = RuneSource(Kind);
+    Bonus.EffectId = FGuid::NewGuid();
+    switch (Kind)
+    {
+    case ELDFieldPickupKind::Speed:
+        Duration = P.RuneSpeedMs;
+        Bonus.Stats.AddDefaulted_GetRef().Stat = ELDDemoBonusStat::MoveSpeedBonusRatio;
+        Bonus.Stats.Last().Amount = P.RuneSpeedBonusBp;
+        break;
+    case ELDFieldPickupKind::Arcane: Duration = P.RuneArcaneMs; break;
+    case ELDFieldPickupKind::Stealth: Duration = P.RuneStealthMs; break;
+    case ELDFieldPickupKind::Shield: Duration = P.RuneShieldMs; break;
+    case ELDFieldPickupKind::Damage:
+        Duration = P.RuneDamageMs;
+        Bonus.Stats.AddDefaulted_GetRef().Stat = ELDDemoBonusStat::ADFlat;
+        Bonus.Stats.Last().Amount = LDAirdrop::ShareP2(P.AD.BaseP2 + (GrowthLevelOf(*Body) - 1) * P.AD.PerLevelP2, P.RuneDamageBaseADBp);
+        break;
+    default:
+        Error = TEXT("Unknown rune kind.");
+        return false;
+    }
+    if (!LDMatchLifecycle::AddDurationMs(Now, Duration, Bonus.ExpiresAtMs, Error)) { return false; }
+    if (Kind == ELDFieldPickupKind::Shield)
+    {
+        if (const auto* Existing = Body->ShieldLayers.FindByPredicate([&](const FLDBodyCombatState::FShieldLayer& Layer)
+            { return Layer.EffectId == Body->RuneShieldLayer; }))
+        {
+            Body->Resources.ShieldP2 -= Existing->AmountP2;
+            ++Body->Resources.Revision;
+            Body->ShieldLayers.RemoveAll([&](const FLDBodyCombatState::FShieldLayer& Layer)
+                { return Layer.EffectId == Body->RuneShieldLayer; });
+            if (Body->Resources.ShieldP2 == 0) { Body->Shield.Reset(); }
+        }
+        Body->RuneShieldLayer = Bonus.EffectId;
+        if (!GrantShieldTo(*Body, LDAirdrop::ShareP2(Body->Resources.MaxHpP2, P.RuneShieldMaxHPBp),
+            Duration, Bonus.EffectId, Body->Victim.EntityId, Now, Error)) { return false; }
+    }
+    else
+    {
+        const TArray<FLDCombatTimedBonus> Previous = Body->TimedBonuses;
+        LDTactical::ApplyTimedBonus(Body->TimedBonuses, Bonus);
+        if (!Bonus.Stats.IsEmpty() && !RefreshTemporary(*Body, Actor, Now, Error))
+        {
+            Body->TimedBonuses = Previous;
+            return false;
+        }
+        if (Kind == ELDFieldPickupKind::Stealth) { Body->bRuneStealthBroken = false; }
+    }
+    ++Body->StateRevision;
+    MarkViewChanged(Body->Victim.EntityId);
+    Error.Reset();
+    return true;
+}
+
 bool ALDCombatDirector::ApplyAirdropReward(const FGuid& Contender, const FLDGameplayWritePermit& Permit, bool& bOutApplied,
     FLDAirdropRewardFact& Out, FString& Error)
 {

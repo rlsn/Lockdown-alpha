@@ -54,6 +54,8 @@ const FName CampHighId(TEXT("h05"));
 // #198: a match opens in the rest R0, whose private rest body is each contender's life 1; the R0 return retires it without
 // a death and places the first field life, life 2, at a randomly drawn approved spawn.
 constexpr uint32 CampFieldLife = 2;
+// R1 stands up training lives (generation 2) before F2 stands up new field lives.
+constexpr uint32 SecondFieldCampGeneration = 3;
 
 bool CampLowClearReward(const ALDPlayerController& Owner, uint8 Segment, int64& OutXP)
 {
@@ -152,6 +154,7 @@ public:
     // Listen Host state.
     FGuid Client1, Client2;
     bool bCampsReady = false, bLowIdle = false, bLowEngaged = false, bLowCleared = false, bLowRefreshed = false, bHighReset = false;
+    bool bRunePickupVerified = false;
     uint8 LastClientFieldSegment = 0;
     uint64 LastAirdropSerial = 0;
     FVector LastAirdropFoot = FVector::ZeroVector;
@@ -586,6 +589,7 @@ public:
                 double DistanceSq = FMath::Square(CampTargetSearchCm);
                 for (const FLDObservedRecoveryOrb& Pack : Frame->RecoveryOrbs)
                 {
+                    if (Pack.Kind != ELDFieldPickupKind::Recovery) { continue; }
                     const double CandidateSq = FVector::DistSquared2D(Foot, FVector(Pack.PositionCm));
                     if (CandidateSq < DistanceSq) { DistanceSq = CandidateSq; Nearest = &Pack; }
                 }
@@ -787,7 +791,9 @@ public:
     bool CheckMapPacks(const ALDGameMode& Mode)
     {
         const auto& Packs = Mode.GetRecoveryOrbs();
-        bool bValid = Packs.Num() == 10;
+        const int32 RuneCount = Packs.FilterByPredicate([](const FLDRecoveryOrbView& Pickup)
+            { return Pickup.Kind != ELDFieldPickupKind::Recovery; }).Num();
+        bool bValid = RuneCount == 3 && Packs.Num() - RuneCount == 10;
         for (int32 A = 0; A < Packs.Num(); ++A)
         {
             bValid &= Packs[A].ExpireAtMs == MAX_int64;
@@ -796,10 +802,43 @@ public:
                 bValid &= FVector::Dist2D(Packs[A].PositionCm, Packs[B].PositionCm) >= 1400.;
             }
         }
-        return Check(bValid, TEXT("#C11"), TEXT("The field opens with ten persistent recovery packs at least 1400 cm apart"));
+        return Check(bValid, TEXT("#C11"), TEXT("The field opens with ten recovery packs and three runes, at least 1400 cm apart"));
     }
 
-    bool TickHost(double Now, ALDGameMode& Mode)
+    bool TickHostRune(double Now, const ALDGameMode& Mode, ALDPlayerController& Owner)
+    {
+        if (bRunePickupVerified || Mode.GetTimeline().GetFieldSegment() != 0) { return true; }
+        const FLDWorldView* Frame = CampCurrentFrame(Owner);
+        const uint8 Active = Mode.Combat->ActiveRunes(Owner.OwnerState.ContenderId, Mode.GetAuthorityNowMs());
+        if (Active != 0)
+        {
+            if (!Frame || Frame->OwnRuneFlags != Active) { return true; }
+            bRunePickupVerified = Check(true, TEXT("#C14"),
+                TEXT("The host walked through a map rune, activated it and read the buff in its own observation frame"));
+            return true;
+        }
+        if (Owner.Navigation->HasMoveOrder() || Now < NextOrderAt) { return true; }
+        const ALDCharacter* Body = Cast<ALDCharacter>(Owner.GetPawn());
+        if (!Body) { return true; }
+        const FVector Foot = ALDCombatDirector::FootOf(*Body);
+        const FLDRecoveryOrbView* Nearest = nullptr;
+        double Distance = MAX_dbl;
+        for (const auto& Pickup : Mode.GetRecoveryOrbs())
+        {
+            if (Pickup.Kind == ELDFieldPickupKind::Recovery || Pickup.ExpireAtMs != MAX_int64) { continue; }
+            const double Candidate = FVector::DistSquared2D(Foot, Pickup.PositionCm);
+            if (Candidate < Distance)
+            {
+                Distance = Candidate;
+                Nearest = &Pickup;
+            }
+        }
+        if (Nearest) { Owner.Navigation->Navigate(Nearest->PositionCm); }
+        NextOrderAt = Now + 1.;
+        return true;
+    }
+
+    bool TickHost(double Now, ALDGameMode& Mode, ALDPlayerController& Owner)
     {
         const ALDCampDirector* Camps = Mode.Camps.Get();
         const FLDCampMatchState* State = Camps ? &Camps->GetState() : nullptr;
@@ -838,6 +877,7 @@ public:
             if (!CheckMapPacks(Mode) || !Mark(TEXT("CampsReady.json"))) { return Finish(); }
             bCampsReady = true;
         }
+        if (!TickHostRune(Now, Mode, Owner)) { return false; }
         const FLDAirdropView Drop = Mode.ReadPublicMatch().Airdrop;
         if (Drop.Serial > LastAirdropSerial && Drop.Phase == ELDAirdropPhase::Announced && LastAirdropSerial < 2)
         {
@@ -949,7 +989,7 @@ public:
                 {
                     const FLDCampGroupState& Camp = *State.FindCamp(Index);
                     const FLDCampSpec& Lineup = State.Lineup(Index);
-                    if (Camp.Generation != 2 || Camp.bRespawnPending) { return false; }
+                    if (Camp.Generation != SecondFieldCampGeneration || Camp.bRespawnPending) { return false; }
                     for (int32 Slot = 0; Slot < Lineup.Members.Num(); ++Slot)
                     {
                         const auto& Member = Camp.Members[Slot];
@@ -960,19 +1000,19 @@ public:
                 }
                 return true;
             }();
-            if (!CheckMapPacks(Mode) || !Check(bAllReset, TEXT("#C7"), TEXT("R1 field return restored every camp at full health, each with generation 2")))
+            if (!CheckMapPacks(Mode) || !Check(bAllReset, TEXT("#C7"), TEXT("R1 field return restored every camp at full health after retiring its training generation")))
             { return Finish(); }
             int32 Alive = 0, Placed = 0, Idle = 0;
             for (int32 Slot = 0; Slot < LowGroup.Members.Num(); ++Slot)
             {
                 const FLDCampMemberState& Member = LowGroup.Members[Slot];
                 FVector Foot;
-                Alive += Member.bAlive && Member.Life == 2 ? 1 : 0;
+                Alive += Member.bAlive && Member.Life == SecondFieldCampGeneration ? 1 : 0;
                 Idle += Member.Brain.Phase == ELDCampBrainPhase::Idle && Member.HostileSources.IsEmpty() ? 1 : 0;
                 Placed += MemberFoot(Mode, Member, Foot) && FVector::Dist2D(Foot, Roster.Camps[Low].Members[Slot].HomeCm) <= CampHomePlacementCm ? 1 : 0;
             }
             if (!Check(Alive == LowGroup.Members.Num() && Placed == Alive && Idle == Alive, TEXT("#C7"), FString::Printf(
-                TEXT("The field reset re-spawned the whole low camp as second lives at home (alive %d, placed %d, idle %d)"), Alive, Placed, Idle)))
+                TEXT("The field reset re-spawned the whole low camp as new field lives at home (alive %d, placed %d, idle %d)"), Alive, Placed, Idle)))
             { return Finish(); }
             if (!Mark(TEXT("LowRefreshed.json"))) { return Finish(); }
             bLowRefreshed = true;
@@ -1053,7 +1093,16 @@ public:
         }
         if (Stage == 3)
         {
-            if (Public->DemoLobby.Phase == ELDMatchPhase::Rest) { return true; }
+            if (Public->DemoLobby.Phase == ELDMatchPhase::Rest)
+            {
+                // Finish planning through the normal owning-connection entry point.
+                if (Public->PublicMatch.Timeline.Step == ELDRestStep::Build && Now >= NextReadyAt)
+                {
+                    Owner->SubmitRestReady(true);
+                    NextReadyAt = Now + 1.;
+                }
+                return true;
+            }
             const uint8 Segment = Public->PublicMatch.Timeline.FieldSegment;
             if (Segment > 1) { return Fail(TEXT("#C8"), TEXT("The camp scenario did not finish before Field 2 ended")); }
             if (Role != TEXT("Host") && Segment != LastClientFieldSegment)
@@ -1076,7 +1125,7 @@ public:
             if (Role == TEXT("Client1")) { return TickLowCamp(Now, *Owner); }
             if (Role == TEXT("Client2")) { return TickHighCamp(Now, *Owner); }
             ALDGameMode* Mode = Current->GetAuthGameMode<ALDGameMode>();
-            return Mode ? TickHost(Now, *Mode) : Fail(TEXT("#C1"), TEXT("The Listen Host lost its authority game mode"));
+            return Mode ? TickHost(Now, *Mode, *Owner) : Fail(TEXT("#C1"), TEXT("The Listen Host lost its authority game mode"));
         }
         default: return TickReport();
         }
