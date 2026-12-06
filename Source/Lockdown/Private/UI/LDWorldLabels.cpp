@@ -1696,7 +1696,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     const int64 ShutMs=Match.CircleState==ELDCircleState::NotOpen?Match.OpenAtMs-NowMs
                         :Match.CircleState==ELDCircleState::Closed&&Match.ReopenAtMs>0?Match.ReopenAtMs-NowMs:0;
                     Plate(Match.TurfCentreCm,TEXT("喷"),TEXT(""),Turf.Goal==LDHUD::ETurfGoal::Spray?LDBroadcast::Orange:LDBroadcast::White,ShutMs,
-                        Turf.Goal==LDHUD::ETurfGoal::Spray?Turf.OwnProgress:-1.f,OwnZoneInk,
+                        Turf.Goal==LDHUD::ETurfGoal::Spray?Turf.OwnProgress:-1.f,Turf.bOwnFrozen?LDBroadcast::Grey:OwnZoneInk,
                         Turf.Goal==LDHUD::ETurfGoal::Spray&&Turf.bOwnChannel&&bOwnCombat?LDHUD::ChannelShield(&OwnCombatView):LDHUD::EChannelShield::None,
                         (ZoneMask&1u)!=0?&OwnZoneInk:nullptr);
                     if(bTurfGoal&&!OnScreen(Match.TurfCentreCm)){EdgeMark(Match.TurfCentreCm,TEXT("喷"),LDBroadcast::Orange,ShutMs);}
