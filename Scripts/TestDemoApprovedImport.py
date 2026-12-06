@@ -880,6 +880,8 @@ class ApprovedDemoData(unittest.TestCase):
                          [f"final_spawn_{slot}" for slot in range(8)])
         self.assertEqual(sorted(identity for identity, row in anchors.items() if row["kind"] == "FinalDelivery"),
                          ["final_delivery_0"])
+        self.assertEqual(sorted(identity for identity, row in anchors.items() if row["kind"] == "FinalRespawn"),
+                         [f"final_respawn_{slot}" for slot in range(5)])
         self.assertFalse([identity for identity in anchors if identity.startswith("final_turf_")])
         self.assertNotIn("final_capture", anchors)
 

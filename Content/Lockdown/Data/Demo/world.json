@@ -381,6 +381,101 @@
       "surface_id": "demo_ground"
     },
     {
+      "id": "final_respawn_0",
+      "kind": "FinalRespawn",
+      "position_cm": {
+        "x": {
+          "denominator": 1,
+          "numerator": 13108
+        },
+        "y": {
+          "denominator": 1,
+          "numerator": 800
+        },
+        "z": {
+          "denominator": 1,
+          "numerator": 0
+        }
+      },
+      "surface_id": "demo_ground"
+    },
+    {
+      "id": "final_respawn_1",
+      "kind": "FinalRespawn",
+      "position_cm": {
+        "x": {
+          "denominator": 1,
+          "numerator": 13163
+        },
+        "y": {
+          "denominator": 1,
+          "numerator": 1200
+        },
+        "z": {
+          "denominator": 1,
+          "numerator": 0
+        }
+      },
+      "surface_id": "demo_ground"
+    },
+    {
+      "id": "final_respawn_2",
+      "kind": "FinalRespawn",
+      "position_cm": {
+        "x": {
+          "denominator": 1,
+          "numerator": 13217
+        },
+        "y": {
+          "denominator": 1,
+          "numerator": 1600
+        },
+        "z": {
+          "denominator": 1,
+          "numerator": 0
+        }
+      },
+      "surface_id": "demo_ground"
+    },
+    {
+      "id": "final_respawn_3",
+      "kind": "FinalRespawn",
+      "position_cm": {
+        "x": {
+          "denominator": 1,
+          "numerator": 13271
+        },
+        "y": {
+          "denominator": 1,
+          "numerator": 2000
+        },
+        "z": {
+          "denominator": 1,
+          "numerator": 0
+        }
+      },
+      "surface_id": "demo_ground"
+    },
+    {
+      "id": "final_respawn_4",
+      "kind": "FinalRespawn",
+      "position_cm": {
+        "x": {
+          "denominator": 1,
+          "numerator": 13650
+        },
+        "y": {
+          "denominator": 1,
+          "numerator": 2400
+        },
+        "z": {
+          "denominator": 1,
+          "numerator": 0
+        }
+      },
+      "surface_id": "demo_ground"
+    },
+    {
       "id": "final_spawn_0",
       "kind": "FinalSpawn",
       "position_cm": {
@@ -3162,7 +3257,7 @@
     "decision": "Approved world decisions: D01, D03, D17-D24, CB 15.4/15.7-15.9, #79, #97, #112 and #198. #219 approved public rest services and six training anchors. Rest-service locations and shared sign-up positions are defined by the anchors below. A playtest baseline, not a balance check.; #238 approved 18/10/4/2 tiers, HR x3, trainer x2 and h09/h11 ancient camps; original anchor transforms retained.",
     "status": "approved"
   },
-  "author_schema_sha256": "b9fabefaf2cec8e6ebb052e4a4789ab057370badcf0ecf9443b8714741313fe0",
+  "author_schema_sha256": "3b2cc783a6fc0bd14e07a27aee02d9120c7870eb4be24a44fa376179b031a0bd",
   "geometry": {
     "blockers": [
       {
@@ -38497,5 +38592,5 @@
   },
   "projection_revision": 5,
   "schema_version": 5,
-  "source_sha256": "8aa808a8cdeae3c6a10478c844a73ff9c248648e7b7d53d387aa22ea53a3d22a"
+  "source_sha256": "5b676311bed7e46e05c1dfa80843f896eaaeffe2f13f855d165c8d671f805f9c"
 }

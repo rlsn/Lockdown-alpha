@@ -828,7 +828,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             auto* RecapSlot=DeathBox->AddChildToVerticalBox(RecapWidth);RecapSlot->SetHorizontalAlignment(HAlign_Left);RecapSlot->SetPadding(FMargin(0,4,0,0));
         }
         {
-            // APP_SPEC §6: the field spawn choice, one row per candidate: its key, the place and where it lies (Shift+N; the
+            // APP_SPEC §6: the spawn choice, one row per candidate: its key, the place and where it lies (Shift+N; the
             // numbers alone take cards). Hovering a row flashes its circle on the minimap.
             auto* ChoiceList=WidgetTree->ConstructWidget<UVerticalBox>();
             auto* ChoiceTitle=OneLine(LDTerms::SpawnChoice,LDHUDStyle::TypeSmall,0);ChoiceTitle->SetColorAndOpacity(LDBroadcast::Grey);
@@ -1915,13 +1915,11 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             HudSetShown(RestAnswerText,bThisRest&&!RestAnswer.IsEmpty(),ESlateVisibility::HitTestInvisible);
         }
     }
-    bool bSpawnChoiceShown=false;
     {
         // The death panel's spawn choice (own owner projection only). Each row names its key (Shift+N, the numbers alone
         // take cards), the place and where it lies from the view's centre: a screen arrow and the distance in metres.
         const LDHUD::FSpawnChoiceView Choice=bOwnMatch?LDHUD::SpawnChoice(O,bClock,NowMs):LDHUD::FSpawnChoiceView();
         if(!Choice.bVisible){bSpawnChoiceInFlight=false;}
-        bSpawnChoiceShown=Choice.bVisible;
         HudSetShown(SpawnChoicePanel,Choice.bVisible,ESlateVisibility::SelfHitTestInvisible);
         FVector ViewFocus=FVector::ZeroVector;float ViewYaw=0.f;bool bViewFocus=false;
         if(Choice.bVisible&&PC->PlayerCameraManager)
@@ -2053,10 +2051,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     DeathRingFraction=Death.bProgressKnown?Death.Progress:-1.f;
     if(bDeathPanel)
     {
-        // A final-field death has no spawn choice: it comes back at the own entrance (APP_SPEC §6).
-        const bool bEntrance=Public.Showdown.bStarted&&Death.bWaiting&&!bSpawnChoiceShown;
         HudSetText(DeathTitle,Death.Title);
-        HudSetText(DeathCountdown,bEntrance?Death.Countdown+TEXT(" · ")+LDTerms::RespawnAtEntrance:Death.Countdown);
+        HudSetText(DeathCountdown,Death.Countdown);
         // With the build page open the panel is a compact plate (cause, countdown and spawn choice) under the top-centre
         // block, clear of the page's wings.
         HudSetShown(DeathTitle,!bWorkshopOpen,ESlateVisibility::HitTestInvisible);
@@ -3068,11 +3064,11 @@ bool ULDHUD::HandleContextualKeyPress(const FKey& Key,bool bAlt,bool bCtrl,bool 
         return true;
     }
 
-    // 2) Active SpawnChoice during field death wait: Shift + 1 / 2 / 3 selects a spawn candidate + pans camera preview. Plain
+    // 2) Active SpawnChoice during a death wait: Shift + 1..5 selects a spawn candidate + pans camera preview. Plain
     //    1 / 2 / 3 stay with the build page's first batch, so the two death-wait choices never share a key.
     if(!bAlt&&!bCtrl&&bShift)
     {
-        const int32 SpawnIdx=Key==EKeys::One?0:Key==EKeys::Two?1:Key==EKeys::Three?2:INDEX_NONE;
+        const int32 SpawnIdx=Key==EKeys::One?0:Key==EKeys::Two?1:Key==EKeys::Three?2:Key==EKeys::Four?3:Key==EKeys::Five?4:INDEX_NONE;
         if(SpawnIdx!=INDEX_NONE&&SelectSpawnCandidate(SpawnIdx))
         {
             return true;

@@ -88,7 +88,6 @@ inline constexpr TCHAR RespawnWait[]=TEXT("回场");
 // The death panel's countdown caption: whole seconds rounded up.
 inline FString RespawnIn(int64 Seconds){return FString::Printf(TEXT("%lld 秒后回场"),Seconds);}
 // A final-field death comes back at the own entrance (APP_SPEC §6): no spawn choice.
-inline constexpr TCHAR RespawnAtEntrance[]=TEXT("回本人入场口");
 inline constexpr TCHAR ProtectionRule[]=TEXT("一出手就没了，失手也没了");
 inline constexpr TCHAR OutOfCombatRegen[]=TEXT("脱战回复中");
 // 成长面板的入口按钮（#198：主动三选一、待学图纸与五维加点，APP_SPEC §4.2）。
@@ -369,7 +368,7 @@ inline FString DeathWorkshopPrompt(const FString& Key,int32 PendingBatches)
 inline FString GuideRest(const FString& BuildKey){return FString::Printf(TEXT("按 [%s] 调整构筑，好了点「准备完毕」"),*BuildKey);}
 inline FString GuidePoints(const FString& StatKey){return FString::Printf(TEXT("有点数没加 · 按住 [%s] 加点"),*StatKey);}
 inline FString GuideFieldDeath(const FString& BuildKey){return FString::Printf(TEXT("挑个复活点（Shift+1/2/3），等的时候按 [%s] 调整构筑"),*BuildKey);}
-inline FString GuideFinalDeath(const FString& BuildKey){return FString::Printf(TEXT("等的时候按 [%s] 调整构筑，回场在本人入场口"),*BuildKey);}
+inline FString GuideFinalDeath(const FString& BuildKey){return FString::Printf(TEXT("挑个路线上的复活点（Shift+1..5），等的时候按 [%s] 调整构筑"),*BuildKey);}
 inline constexpr TCHAR ReplacePickPrompt[]=TEXT("构筑满了 · 选一张已装的牌替换");
 inline const TCHAR* MilestoneName(int32 StatIndex,int32 Tier)
 {

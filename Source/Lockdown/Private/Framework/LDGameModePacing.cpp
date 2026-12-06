@@ -326,13 +326,23 @@ void ALDGameMode::OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtM
     const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     if (!DemoContent || !Registry || !Registry->Enabled()) { return; }
     const auto& Content = DemoContent->Get();
-    const TArray<FName> Anchors = Registry->FieldSpawnAnchors();
     FLDSpawnChoice& Choice = SpawnChoices.Add(Contender);
     Choice.Life = Life;
     Choice.Chosen = INDEX_NONE;
-    LDFieldPacing::DrawCandidates(SeedOf(MatchContext.LedgerMatch, 0x5BA7), uint64(Contender.A ^ Contender.D) * 1315423911ull + Life, Anchors,
-        Content.Parameters.SpawnChoiceCount, Choice.Candidates);
-    Choice.DeadlineMs = AtMs + Content.Parameters.SpawnChoiceMs;
+    if (Showdown.bStarted)
+    {
+        // App Spec §2.2: a final death picks any of the five respawns along the turf-to-gate route, in route order,
+        // until it stands up again.
+        Choice.Candidates.Reset();
+        for (int32 Index = 0; Index < LDDemoWorld::FinalRespawns; ++Index) { Choice.Candidates.Add(FName(*LDDemoWorld::FinalRespawnId(Index))); }
+        Choice.DeadlineMs = AtMs + ShowdownRules.RespawnMs;
+    }
+    else
+    {
+        LDFieldPacing::DrawCandidates(SeedOf(MatchContext.LedgerMatch, 0x5BA7), uint64(Contender.A ^ Contender.D) * 1315423911ull + Life,
+            Registry->FieldSpawnAnchors(), Content.Parameters.SpawnChoiceCount, Choice.Candidates);
+        Choice.DeadlineMs = AtMs + Content.Parameters.SpawnChoiceMs;
+    }
     // Spec §13: an opponent AI chooses at once.
     for (const auto& Pair : Contenders)
     {
@@ -354,12 +364,17 @@ ELDSpawnChoiceResult ALDGameMode::ChooseSpawnForAI(const FGuid& Contender)
         const FLDMapBinding* Binding = Registry->Resolve(Id, Registry->Generation);
         Positions.Add(Binding ? Binding->Position : FVector(MAX_flt));
     }
-    // The nearest public goal: an announced or open objective, else the flagpole.
-    if (Objective.View.Phase == ELDObjectivePhase::Announced || Objective.View.Phase == ELDObjectivePhase::Open)
+    // The nearest public goal: in the final a loose or carried emblem, else the turf; on the field an announced or open
+    // objective, else the flagpole.
+    if (Showdown.bStarted)
+    {
+        for (const FLDEmblem& Emblem : TurfRush.GetEmblems()) { Goals.Add(Emblem.PositionCm); }
+    }
+    else if (Objective.View.Phase == ELDObjectivePhase::Announced || Objective.View.Phase == ELDObjectivePhase::Open)
     {
         Goals.Add(Objective.View.CentreCm);
     }
-    else if (DemoContent)
+    if (Goals.IsEmpty() && DemoContent)
     {
         if (const FLDMapBinding* Capture = Registry->Resolve(FName(*DemoContent->Get().World.CaptureId), Registry->Generation)) { Goals.Add(Capture->Position); }
     }

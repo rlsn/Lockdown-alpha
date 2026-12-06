@@ -101,7 +101,7 @@ def expected_world_projection(compilation):
             # ELDDemoWorldAnchorKind numbers (10 and 12-15 are retired).
             "Id": row["id"], "Kind": {"Spawn": 0, "Camp": 1, "Capture": 2, "Dorm": 3, "Airdrop": 4, "BossWaypoint": 5,
                                       "MiniFlag": 6, "Locker": 7, "RestSpawn": 8, "RestService": 9, "FinalSpawn": 11,
-                                      "FinalDelivery": 16}[row["kind"]],
+                                      "FinalDelivery": 16, "FinalRespawn": 17}[row["kind"]],
             "SurfaceId": row["surface_id"], "PositionCm": point(row["position_cm"]), "PrototypeId": "",
             "Members": [{"Id": member["id"], "PositionCm": point(member["position_cm"]), "PrototypeId": ""}
                         for member in row.get("members", [])],

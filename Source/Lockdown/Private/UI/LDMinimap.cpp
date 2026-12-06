@@ -637,7 +637,8 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
         // #198: rest-space anchors are not field sites.
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::RestSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::RestService
             ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalSpawn
-            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalDelivery){continue;}
+            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalDelivery
+            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalRespawn){continue;}
         else{Error=Anchor.Id+TEXT(": unsupported anchor kind.");return false;}
         Cache.Sites.Add(Site);
     }

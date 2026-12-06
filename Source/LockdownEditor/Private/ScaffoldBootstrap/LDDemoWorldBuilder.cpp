@@ -890,7 +890,7 @@ bool LDDemoWorldBuilder::Validate(UWorld& World, const ULDMapDefinition& Definit
                     TEXT("The final delivery gate is reachable from the field capture: ") + Anchor.Id + TEXT(" ") + Why);
             }
             if (Anchor.Kind == ELDDemoWorldAnchorKind::Spawn || Anchor.Kind == ELDDemoWorldAnchorKind::RestSpawn
-                || Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn)
+                || Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::FinalRespawn)
             {
                 int32 Supported = 0;
                 for (const auto& Offset : Live->SpawnOffsetsCm)
@@ -909,7 +909,8 @@ bool LDDemoWorldBuilder::Validate(UWorld& World, const ULDMapDefinition& Definit
                         const bool Reachable = Registry->QueryCompletePath(Revision, Legal, RestServiceGround, Capsule, Path, Failure, Why);
                         Check(Reachable, TEXT("A rest placement can reach the shared-room service: ") + Anchor.Id + TEXT(" ") + Why);
                     }
-                    if (Grounded && HasFieldCapture && Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn)
+                    if (Grounded && HasFieldCapture && (Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn
+                        || Anchor.Kind == ELDDemoWorldAnchorKind::FinalRespawn))
                     {
                         FLDCompletePath Path;
                         FString Why;

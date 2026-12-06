@@ -29,7 +29,7 @@ PARAMETER_REFS = (
 # level holds as many as the author wants, each id carries its kind prefix, and fewer than the minimum is an error.
 OPTIONAL_KINDS = {"MiniFlag": "mini_flag_", "Locker": "locker_"}
 ANCHOR_KINDS = ("Spawn", "Camp", "Capture", "Dorm", "Airdrop", "BossWaypoint", *OPTIONAL_KINDS, "RestSpawn", "RestService",
-                "FinalSpawn", "FinalDelivery")
+                "FinalSpawn", "FinalDelivery", "FinalRespawn")
 # #97: anchor counts follow the authored world within these bounds. At least one spawn per match seat; one capture;
 # the Boss patrols exactly four waypoints.
 MAX_ANCHORS = 128
@@ -38,10 +38,12 @@ MAX_BLOCKERS = 2048
 ANCHOR_COUNTS = {"Spawn": (8, 32), "Camp": (1, 48), "Capture": (1, 1), "Dorm": (0, 8),
                  "Airdrop": (0, 16), "BossWaypoint": (4, 4), "MiniFlag": (3, 16), "Locker": (6, 32),
                  "RestSpawn": (8, 8), "RestService": (3, 3),
-                 "FinalSpawn": (8, 8), "FinalDelivery": (1, 1)}
+                 "FinalSpawn": (8, 8), "FinalDelivery": (1, 1), "FinalRespawn": (5, 5)}
 # Turf Rush (App Spec §2.2): the final's turf is the capture anchor and final_delivery_0 its one delivery gate, laid out on
 # the field streets of the saved map; the routes between them are the native map traversal check.
 FINAL_DELIVERIES = 1
+# The final's respawns: five points spread along the route from the turf to the delivery gate; the dead pick one.
+FINAL_RESPAWNS = 5
 # The shared rest room seats the eight roster slots; the final has one entry per slot.
 ROSTER_SLOTS = 8
 # A blocker is a convex polygon prism (walls, stalls) or an upright cylinder (trees); each carries its own height and
@@ -785,6 +787,9 @@ def validate_bindings(world, data):
     delivery_ids = [f"final_delivery_{n}" for n in range(FINAL_DELIVERIES)]
     require(sorted(identity for identity, row in anchors.items() if row["kind"] == "FinalDelivery") == delivery_ids,
             "WorldAnchors", delivery_ids[0], "the final needs exactly " + ", ".join(delivery_ids))
+    respawn_ids = [f"final_respawn_{n}" for n in range(FINAL_RESPAWNS)]
+    require(sorted(identity for identity, row in anchors.items() if row["kind"] == "FinalRespawn") == respawn_ids,
+            "WorldAnchors", "final_respawn", "the final respawns must be final_respawn_0 to final_respawn_4")
     service_radius = p("AIRDROP.PickupRadiusCm")
     rest_ids = [f"rest_spawn_{n}" for n in range(ROSTER_SLOTS)]
     require(sorted(identity for identity, row in anchors.items() if row["kind"] == "RestSpawn") == rest_ids,
@@ -832,7 +837,7 @@ def validate_bindings(world, data):
     for identity, row in anchors.items():
         location = point(row["position_cm"], identity)
         require(geometry.legal(location, radius), "InvalidGeometry", identity, "anchor has no legal static capsule position")
-        if row["kind"] in ("Spawn", "RestSpawn", "FinalSpawn"):
+        if row["kind"] in ("Spawn", "RestSpawn", "FinalSpawn", "FinalRespawn"):
             for index, offset in enumerate(offsets):
                 candidate = tuple(bounded(a + b) for a, b in zip(location, offset))
                 require(geometry.legal(candidate, radius), "WorldPlacement", identity, "local spawn candidate is blocked")

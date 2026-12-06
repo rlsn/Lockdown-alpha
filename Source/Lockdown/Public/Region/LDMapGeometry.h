@@ -76,6 +76,9 @@ namespace LDDemoWorld
     constexpr int32 RosterSlots = 8;
     constexpr int32 FinalSpawns = 8;
     inline FString FinalSpawnId(int32 Slot) { return FString::Printf(TEXT("final_spawn_%d"), Slot); }
+    // The final's respawn points, in route order from the turf to the delivery gate; a dead contender picks one.
+    constexpr int32 FinalRespawns = 5;
+    inline FString FinalRespawnId(int32 Index) { return FString::Printf(TEXT("final_respawn_%d"), Index); }
     // Turf Rush (App Spec §2.2): the final's turf is the field capture anchor; its one delivery gate is final_delivery_0.
     constexpr int32 FinalDeliveryCount = 1;
     inline FString FinalDeliveryId(int32 Index) { return FString::Printf(TEXT("final_delivery_%d"), Index); }
@@ -178,9 +181,9 @@ UENUM()
 // delivery locker (an EXPLORE.LockerRadiusCm pickup disk). They are optional, copyable points named mini_flag_* and
 // locker_*.
 // FinalSpawn and FinalDelivery are the final field's per-seat entries (final_spawn_0..7) and the Turf Rush delivery gate
-// (final_delivery_0); the final's turf is the Capture anchor.
+// (final_delivery_0); FinalRespawn the final's respawn choices (final_respawn_0..4); the final's turf is the Capture anchor.
 // 10 (the retired TrainingDummy), 12-14 (the retired PK points) and 15 (the retired final turfs) are reserved.
-enum class ELDDemoWorldAnchorKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, BossWaypoint, MiniFlag, Locker, RestSpawn, RestService, FinalSpawn = 11, FinalDelivery = 16 };
+enum class ELDDemoWorldAnchorKind : uint8 { Spawn, Camp, Capture, Dorm, Airdrop, BossWaypoint, MiniFlag, Locker, RestSpawn, RestService, FinalSpawn = 11, FinalDelivery = 16, FinalRespawn = 17 };
 
 USTRUCT()
 struct FLDDemoWorldAnchor

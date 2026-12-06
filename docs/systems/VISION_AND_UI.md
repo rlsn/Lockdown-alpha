@@ -52,8 +52,8 @@
   最多四行，新行在最下，满了最旧的先走，同一行重复只在原行计数（×N）；引线色按语义（橙=得到可用的、金=里程碑、红=拒绝，首局引导是键帽）。
   ③右上事件流 `LDHUD::FEventFeed` 只收公开事件：本人击杀不进本机事件流，反应助攻只经 `AssistPrompts` 交给②；事件流已用本人口吻说出的野外奖励（`LDHUD::FieldRewardInFeed`：外卖、老板、营地标记）不再进②。
   角色头顶只画伤害数字与命中词，升级只剩脚下光圈（`ULDWorldFeedback` 不画横幅）。胜者时刻期间三层与阵亡画面让位（`ULDHUD::WinnerMomentActive` 读 `ALDPlayerController::ActiveWinnerMoment`）。
-- **阵亡画面**（`ULDHUD::DeathBanner`）：屏幕左侧居中一列，不压暗世界：标题、死因（选手击杀带凶手席位牌，`LDHUD::DeathCause` 给出席位）、红色环形倒计时与「N 秒后回场」、承伤复盘（`LDRecapChain`）、野外出生点（地名、`Shift+N`、方位与米数，悬停时小地图那个圈闪一下）与「构筑 [B] · 牌包 ×N」；
-  终局阵亡没有出生点，倒计时后写「回本人入场口」。构筑页打开时收成顶部中间的紧凑牌（死因、倒计时、出生点）。
+- **阵亡画面**（`ULDHUD::DeathBanner`）：屏幕左侧居中一列，不压暗世界：标题、死因（选手击杀带凶手席位牌，`LDHUD::DeathCause` 给出席位）、红色环形倒计时与「N 秒后回场」、承伤复盘（`LDRecapChain`）、出生点（地名、`Shift+N`、方位与米数，悬停时小地图那个圈闪一下；终局列出地盘到交章点路线上的 5 个复活点）与「构筑 [B] · 牌包 ×N」。
+  构筑页打开时收成顶部中间的紧凑牌（死因、倒计时、出生点）。
 - **首局引导**：`LDFirstMatchGuide` 读写 GameUserSettings 的 `[Lockdown.FirstMatch] bFinished`；HUD 在本机首次看到 Results 阶段时 `MarkMatchFinished`，设置页 `Reset`。
   未完成时每局各说一次：首次进入休息、首次有未分配点数、首次阵亡（野外与终局各一句），键位取当前绑定（`ALDPlayerController::BindingLabel`）。
 - **席位身份**：HUD 各处的席位牌都经 `LDBroadcastPaint::SeatPlate` 画成席位色框里的头像（`LDUIBackgrounds::AvatarAsset`，

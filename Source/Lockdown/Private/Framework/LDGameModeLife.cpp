@@ -523,7 +523,8 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     Life->RespawnDurationMs = RespawnAt > 0 ? WaitMs : 0;
     if (bRestLife) { PendingPhasePlacement.Add(Fact.Key.Victim.EntityId); }
     // Spec §10.4: a field death chooses its next spot among the drawn candidates on the death screen.
-    if (!TestMode && !bRestLife && !bFinal && RespawnAt > 0) { OpenSpawnChoice(Id, Life->Life, Fact.OccurredAtMs); }
+    // App Spec §2.2: a final death chooses among the route respawns the same way.
+    if (!TestMode && !bRestLife && RespawnAt > 0) { OpenSpawnChoice(Id, Life->Life, Fact.OccurredAtMs); }
     // Spec §10.4: a trending contender's death pays its killer and assisters the bounty (latched before LeaderDied clears LeaderNotice).
     if (bTrendingDeath) { BountyDeaths.Add(Fact.Key); }
     Life->Body = {};
@@ -1062,14 +1063,9 @@ bool ALDGameMode::RespawnDueContenders(const FLDGameplayWritePermit& Permit, FSt
         FLDPlacedBody Placed;
         FLDBodyCombatState CombatState;
         FLDPlacementTarget Target;
-        if (Showdown.bStarted)
+        if (const FLDSpawnChoice* Choice = SpawnChoices.Find(Id); Choice && Choice->Life == Life.Life && !Choice->Resolved().IsNone())
         {
-            Target.Kind = FLDPlacementTarget::EKind::Anchor;
-            Target.Anchor = FName(*FString::Printf(TEXT("final_spawn_%d"), RosterOrder.IndexOfByKey(Id)));
-        }
-        else if (const FLDSpawnChoice* Choice = SpawnChoices.Find(Id); Choice && Choice->Life == Life.Life && !Choice->Resolved().IsNone())
-        {
-            // Spec §10.4: the spot the dead contender chose on its death screen (else the first candidate).
+            // Spec §10.4 and App Spec §2.2: the spot the dead contender chose on its death screen (else the first candidate).
             Target.Kind = FLDPlacementTarget::EKind::Anchor;
             Target.Anchor = Choice->Resolved();
         }
