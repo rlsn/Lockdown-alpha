@@ -26,8 +26,9 @@ enum class ELDSkillCarrier : uint8 { Flight=1, Knock=2, Bag=4, Dash=8, Leap=16, 
 
 // What a skill's payload gives the modifier terms that need it (rule A, LDSkillCraft::HostShape): Area, a creation whose area can
 // grow under a locked target (a zone, a bag or wall, a trap); SelfMove, its caster's own move (a dash, a recoil, a leap) that a self
-// release's reach lengthens and its speed hastens. Any: whatever the delivery could carry (LDSkillCraft::Fits).
-enum class ELDSkillHost : uint8 { Area=1, SelfMove=2, Any=0xFF };
+// release's reach lengthens and its speed hastens; Ram, a move that carries its caster into bodies (a dash, a leap). Any: whatever the
+// delivery could carry (LDSkillCraft::Fits).
+enum class ELDSkillHost : uint8 { Area=1, SelfMove=2, Ram=4, Any=0xFF };
 
 namespace LDSkillCraft
 {

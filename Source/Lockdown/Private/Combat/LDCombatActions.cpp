@@ -2212,7 +2212,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             if (!bInnate && !bPierceDash && !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Source,FlightAmps,Error))
             { return false; }
             const bool bCrashDash=!FlightAmps.IsEmpty();
-            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Trains.IsEmpty();
+            TArray<FLDPassiveEffectRef> Shoves;
+            if (!bInnate && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::BulkShove,Source,Shoves,Error)) { return false; }
+            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Trains.IsEmpty() || !Shoves.IsEmpty();
             if (bCards || bEmpowerMove || bPierceDash || bCrashDash)
             {
                 Body.DashContact=MakeShared<FLDCombatDashContact>();
@@ -2229,6 +2231,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 Body.DashContact->Direction=DeliveryAction.Direction;
                 Body.DashContact->bEmpowered=bEmpowerMove;
                 Body.DashContact->TravelCm=bPierceDash || bCrashDash ? Distance : 0.;
+                Body.DashContact->bShove=!Shoves.IsEmpty();
             }
             break;
         }
@@ -2377,7 +2380,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             if (Terms.TravelSpeedBonusCmPerSec>0. && LeapCm>1. && LeapMs>0)
             { LeapMs=FMath::Max<int64>(1,FMath::RoundToInt64(LeapCm*1000./(LeapCm*1000./double(LeapMs)+Terms.TravelSpeedBonusCmPerSec))); }
             const int64 ReturnMs=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ProjectileReturn) ? LeapMs : 0;
-            if (!StartLeap(Body,Actor,*To,LeapMs,Now,Error,ReturnMs)) { return false; }
+            if (!StartLeap(Body,Actor,*To,LeapMs,Now,Error,ReturnMs,Source,EffectId)) { return false; }
             break;
         }
         case ELDDemoEffectOp::ControlGuard:
@@ -2448,6 +2451,29 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             Body.HandoffBurnStacks=0;
             Body.HandoffUntilMs=0;
         }
+        // element_handoff on a host whose element lies on the ground (a ground mark, which strikes nobody): the release hands the
+        // marks' elements on as its hits would (OnCardHit).
+        if (Source.Kind==ELDCombatSourceKind::Learned)
+        {
+            uint8 Marked=0;
+            for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+            {
+                const ELDCombatElement Element=Effect.GetOp()==ELDDemoEffectOp::GroundMark ? LDCombatElements::FromDemo(Effect.Element) : ELDCombatElement::None;
+                if (Element!=ELDCombatElement::None) { Marked|=LDCombatElements::Bit(Element); }
+            }
+            TArray<FLDPassiveEffectRef> Hands;
+            if (Marked!=0 && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::ElementHandoff,Source,Hands,Error)) { return false; }
+            if (!Hands.IsEmpty())
+            {
+                int64 WindowMs=0;
+                for (const FLDPassiveEffectRef& Ref : Hands) { WindowMs=FMath::Max(WindowMs,Ref.Effect.DurationMs); }
+                Body.HandoffElements=Marked;
+                Body.HandoffBurnStacks=0;
+                Body.HandoffFrom=Source.DefinitionId;
+                Body.HandoffCard=Hands[0].Key;
+                if (!LDMatchLifecycle::AddDurationMs(Now,WindowMs,Body.HandoffUntilMs,Error)) { return false; }
+            }
+        }
         // K05: the armed bonus lengthens this release's knockback and every control it carries.
         if (ControlAmpBpNow>0)
         {
@@ -2508,7 +2534,19 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         const double Reach=GroundReachCm;
         ZonePoint=Offset.Size2D()>Reach ? ReleaseFoot+Offset.GetSafeNormal2D()*Reach : FVector(ZonePoint.X,ZonePoint.Y,ReleaseFoot.Z);
     }
-    if (!ReleaseMechanics(Body,Source,Terms,ReleaseFoot,ZonePoint,Action.Direction,EffectId,Action.Token,CastLedger,Error)) { return false; }
+    // K05: the armed bonus lengthens the slow its zones lay as it lengthens its hits' controls (above).
+    FLDCombatActiveTerms AmpedTerms;
+    if (ControlAmpBpNow>0)
+    {
+        AmpedTerms=Terms;
+        for (FLDDemoEffectDefinition& Effect : AmpedTerms.Values.Effects)
+        {
+            if (Effect.GetOp()==ELDDemoEffectOp::ZoneSlow)
+            { Effect.DurationMs+=Effect.DurationMs/10000*ControlAmpBpNow+Effect.DurationMs%10000*ControlAmpBpNow/10000; }
+        }
+    }
+    if (!ReleaseMechanics(Body,Source,ControlAmpBpNow>0 ? AmpedTerms : Terms,ReleaseFoot,ZonePoint,Action.Direction,EffectId,Action.Token,
+        CastLedger,Error)) { return false; }
     // Every damage pulse of this release's zone carries its package (its factors ride on the cast ledger).
     for (FLDCombatZone& Zone : Zones)
     {

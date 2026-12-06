@@ -1659,16 +1659,6 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
             LedgerCardTriggered(*Source,Lends[0].Key);
         }
     }
-    // hp_paid_damage: the release's first native hit settles the health it paid as added damage.
-    if (bNative && Hit.CastLedger && Hit.CastLedger->PaidHealthDamageP2>0 && ChainAllows(Hit,TEXT("hp_paid_damage")))
-    {
-        FLDCombatHit Paid=MakeHit(*Source,Hit.CastLedger->PaidHealthCard,Hit.Target,Hit.EffectId);
-        Paid.BaseP2=Hit.CastLedger->PaidHealthDamageP2;
-        Paid.bAddedDamage=true;
-        Hit.CastLedger->PaidHealthDamageP2=0;
-        PendingHits.Add(MoveTemp(Paid));
-        LedgerCardTriggered(*Source,Hit.CastLedger->PaidHealthCard.DefinitionId);
-    }
     // element_handoff: the host's elements on this hit wait for the holder's next release of another skill.
     if (bNative && Hit.Source.Kind==ELDCombatSourceKind::Learned)
     {
@@ -2464,6 +2454,52 @@ bool ALDCombatDirector::ChaseSlowOn(const FLDBodyCombatState& Target, int64 NowM
         // The projection keeps STAT.MoveSpeed.Min under any slow; a slow itself stops short of a whole stop.
         OutBp=FMath::Max(OutBp,FMath::Min<int64>(int64(Stacks)*Chase.MoveBp,9999));
     }
+    return true;
+}
+
+bool ALDCombatDirector::ShoveOnContact(FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, const FGuid& EffectId,
+    const FLDCombatBodyRef& Target, int64 NowMs, FString& Error)
+{
+    using namespace LDCombatCardsDetail;
+    TArray<FLDPassiveEffectRef> Shoves;
+    if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::BulkShove,Source,Shoves,Error)) { return false; }
+    if (Shoves.IsEmpty()) { return true; }
+    ALDCharacter* TargetActor=nullptr;
+    FLDBodyCombatState* Struck=FindBody(Target,&TargetActor);
+    ALDCharacter* HolderActor=ActorOf(Holder);
+    if (!Struck || !TargetActor || !HolderActor || Struck==&Holder || Struck->bPendingDeath) { return true; }
+    const FLDDemoContentSnapshot* Content=Catalog();
+    if (!Content) { Error=TEXT("A shove requires the approved Demo content."); return false; }
+    // Further by every hp_step of max HP the holder has over the struck body; copies add.
+    const int64 OverP2=FMath::Max<int64>(Holder.Resources.MaxHpP2-Struck->Resources.MaxHpP2,0);
+    double ShoveCm=0;
+    int64 HpBp=0;
+    for (const FLDPassiveEffectRef& Ref : Shoves)
+    {
+        const int64 Steps=Ref.Effect.LimitP2>0 ? OverP2/Ref.Effect.LimitP2 : 0;
+        ShoveCm+=Cm(Ref.Effect.DistanceCm)+double(Steps)*Cm(Ref.Effect.ExtraDistanceCm);
+        HpBp+=Ref.Effect.MaxHPRatioBp;
+    }
+    const FLDCombatBodyRef HolderRef{Holder.Victim,Holder.Identity};
+    if (ShoveCm>0)
+    {
+        FVector Way=(FootOf(*TargetActor)-FootOf(*HolderActor)).GetSafeNormal2D();
+        if (Way.IsNearlyZero()) { Way=HolderActor->GetActorForwardVector().GetSafeNormal2D(); }
+        const FLDCombatHit Push=RoutePush(nullptr,EffectId,Target,HolderRef,
+            Holder.Victim.Kind==ELDVictimKind::Contender ? Holder.Victim.EntityId : FGuid(),Source,ShoveCm,Content->Get().Parameters.Elements.PushMs);
+        if (!ForcedPush(*TargetActor,*Struck,Push,Way,false,NowMs,Error)) { return false; }
+    }
+    // A 非攻击 skill deals no damage, the shove's share included.
+    const bool bNonAttack=Holder.AttributeProjection.NonAttackActives.Contains(Source.DefinitionId);
+    const int64 BonusP2=BonusMaxHpP2Of(Holder);
+    if (!bNonAttack && BonusP2>0 && HpBp>0)
+    {
+        FLDCombatHit Hit=MakeHit(Holder,Shoves[0].Source,Target,EffectId);
+        Hit.BaseP2=Share(BonusP2,HpBp);
+        Hit.bAddedDamage=true;
+        PendingHits.Add(MoveTemp(Hit));
+    }
+    LedgerCardTriggered(Holder,Shoves[0].Key);
     return true;
 }
 

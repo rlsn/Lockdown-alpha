@@ -1088,7 +1088,16 @@ bool LDProgression::HasValidSkillHost(const FLDDemoContentDefinitions& Content, 
             return true;
         }
     }
-    return false;
+    // An element build card also takes the body (LDSkillCraft::SitsOnBody).
+    return LDSkillCraft::SitsOnBody(*Definition) && FitsBody(Content, Build, Id);
+}
+
+bool LDProgression::FitsBody(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id)
+{
+    FLDCardTarget Target;
+    Target.Kind = ELDCardTargetKind::Body;
+    const EInstallFit Fit = CheckInstall(Content, Build, Id, Target).Fit;
+    return Fit == EInstallFit::Fits || Fit == EInstallFit::Full;
 }
 
 int32 LDProgression::CardOfferSize(const FLDDemoContentParameters& Parameters, ELDCardOfferSource Source)
@@ -1221,7 +1230,8 @@ ELDGrowthReason ProgressionOfferCandidates(const FLDDemoContentDefinitions& Cont
                 Synergy = FMath::Max<int64>(Synergy,
                     FMath::CountBits((uint32(Card.RequiresMask) | Produces) & Host.Provided) + FMath::CountBits(Card.VocabMask & Host.Vocab));
             }
-            if (!bHosted) { continue; }
+            if (!bHosted && !(LDSkillCraft::SitsOnBody(Card) && LDProgression::FitsBody(Content, Build, Id))) { continue; }
+            if (!bHosted) { Synergy = FMath::CountBits(Card.VocabMask & Vocab); }
             Explore = FMath::CountBits(Produces & ~uint32(AllProvided)) + FMath::CountBits(Card.VocabMask & ~Vocab);
         }
         else

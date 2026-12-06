@@ -82,6 +82,8 @@ struct FLDBuildPrimitivesAccess
     {return D.ReleaseMonsterSkill(A,B,Action,Reject,Error);}
     static bool MonsterStep(ALDCombatDirector& D,int64 Now,FString& Error){return D.AdvanceMonsterStrikes(Now,Error);}
     static TArray<FLDCombatZone>& Zones(ALDCombatDirector& Driver) { return Driver.Zones; }
+    static bool Shove(ALDCombatDirector& Driver, FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, const FLDCombatBodyRef& Target,
+        int64 NowMs, FString& Error) { return Driver.ShoveOnContact(Holder, Source, FGuid::NewGuid(), Target, NowMs, Error); }
     static void Demolish(ALDCombatDirector& Driver, const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs)
     { Driver.DemolishInCircle(Centre, RadiusCm, Payload, NowMs, nullptr); }
     static bool Reflect(ALDCombatDirector& Driver, FLDCombatProjectile& Flight, const FLDBodyCombatState& By, const FVector& At, int64 NowMs)
@@ -5002,6 +5004,44 @@ bool FLDCardRuleStickyFistsTest::RunTest(const FString& Parameters)
         FMath::IsNearlyEqual(Speed(Target), TargetBefore, .01));
     return bGood;
 });
+}
+
+// 挤开: a dash contact (or a leap landing) of its host shoves the touched body away; a 非攻击 host shoves without the bonus
+// max HP damage; another skill of the holder shoves nobody.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleShoveThroughTest, "Lockdown.Rules.Combat.Cards.ShoveThrough",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleShoveThroughTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    bool bGood = true;
+    for (const bool bNonAttack : {false, true})
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Holder = F.AddBody(ELDVictimKind::Contender, 300000);
+        const FLDCombatBodyRef Target = F.AddBody(ELDVictimKind::Contender, 100000);
+        F.Place(Holder, 0, 0);
+        F.Place(Target, 80, 0);
+        const TCHAR* Host = TEXT("craft_e_targeted");
+        if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_shove_through"), ELDCardTargetKind::Skill, FName(Host)}})
+            || !InstallCards(*this, F, Target, 6, {})) { return false; }
+        FLDBodyCombatState& Body = F.Body(Holder);
+        if (bNonAttack) { Body.AttributeProjection.NonAttackActives.Add(FName(Host)); }
+        F.Now(1000);
+        FString Error;
+        if (!TestTrue(TEXT("Another skill's contact: ") + Error,
+            FAccess::Shove(*F.Driver, Body, SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_q_targeted")), Target, 1000, Error))) { return false; }
+        const auto* Move = Cast<ULDCharacterMovementComponent>(F.Actor(Target).GetCharacterMovement());
+        bGood &= TestTrue(TEXT("挤开: another skill's contact shoves nobody"), Move && !Move->IsDashing() && FAccess::PendingHits(*F.Driver).IsEmpty());
+        if (!TestTrue(TEXT("The host's contact: ") + Error,
+            FAccess::Shove(*F.Driver, Body, SourceOf(ELDCombatSourceKind::Learned, Host), Target, 1000, Error))) { return false; }
+        bGood &= TestTrue(FString::Printf(TEXT("挤开%s: the touched body is shoved off"), bNonAttack ? TEXT(" (非攻击)") : TEXT("")),
+            Move && Move->IsDashing());
+        const bool bDamage = FAccess::PendingHits(*F.Driver).ContainsByPredicate([&](const FLDCombatHit& Hit)
+        { return Hit.Target == Target && Hit.bAddedDamage && Hit.BaseP2 > 0; });
+        if (bNonAttack) { bGood &= TestFalse(TEXT("挤开 on a 非攻击 skill adds no damage"), bDamage); }
+    }
+    return bGood;
 }
 
 // 别站这儿 and the zone cap: a caster keeps at most GROUND.MaxPerOwner zones standing (the oldest end first), and a

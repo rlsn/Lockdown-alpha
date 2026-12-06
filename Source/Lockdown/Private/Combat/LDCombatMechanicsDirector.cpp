@@ -283,6 +283,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
                 Body.JuggleBonusBp=BonusBp;
                 Body.JuggleKnockCm=InHit.KnockbackCm;
                 Body.JuggleKnockMs=InHit.KnockbackMs;
+                Body.JuggleSerial=Body.KnockbackSerial;
                 if (!LDMatchLifecycle::AddDurationMs(NowMs,PushMs,Body.JuggleUntilMs,Error)) { return false; }
             }
         }
@@ -611,7 +612,8 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         if (Owned.Num()>Ground.MaxPerOwner)
         {
             Owned.Sort([](const FLDCombatZone& A, const FLDCombatZone& B) { return A.CreatedSerial<B.CreatedSerial; });
-            for (int32 Index=0; Index<Owned.Num()-Ground.MaxPerOwner; ++Index) { Owned[Index]->EndMs=Now; }
+            // An ended zone pulses no more (its end still settles, creation_burst included).
+            for (int32 Index=0; Index<Owned.Num()-Ground.MaxPerOwner; ++Index) { Owned[Index]->EndMs=Now; Owned[Index]->Pulsed=Owned[Index]->Count; }
         }
     }
     return true;

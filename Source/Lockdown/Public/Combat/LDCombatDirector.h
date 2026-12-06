@@ -606,6 +606,8 @@ struct FLDBodyCombatState
     FName JuggleFrom, JuggleCard;
     int64 JuggleUntilMs=0, JuggleBonusBp=0, JuggleKnockMs=0;
     double JuggleKnockCm=0;
+    // The knockback the mark rides (KnockbackSerial): another knockback, or the flight's end, voids it.
+    uint64 JuggleSerial=0;
     TArray<TPair<FName,int64>> RecentCasts;
     int32 TallyMarks=0;
     int64 TallyAtMs=0;
@@ -947,6 +949,8 @@ struct FLDCombatDashContact
     // and stops there.
     double TravelCm=0;
     bool bCrash=false;
+    // bulk_shove on the dash's skill: each body it touches is shoved (ShoveOnContact).
+    bool bShove=false;
 };
 
 struct FLDCombatContactMotion
@@ -1188,6 +1192,9 @@ struct FLDCombatLeap
     int64 StartMs=0, EndMs=0;
     // projectile_return on its release (rule B): once landed it arcs back to From in ReturnMs.
     int64 ReturnMs=0;
+    // The leaping skill and release: bulk_shove shoves the bodies it lands on (ShoveOnContact).
+    FLDCombatSourceRef Source;
+    FGuid EffectId;
 };
 
 // A build card's chain_bounce: after the first hit, every IntervalMs the nearest not yet struck legal enemy within RadiusCm of the last
@@ -1672,7 +1679,7 @@ private:
         const ALDCharacter* Blocker, int64 NowMs, FString& Error, const FLDCombatBag* WallBag=nullptr);
     bool StartTether(const FLDCombatHit& Hit, int64 NowMs);
     bool StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs, FString& Error,
-        int64 ReturnMs=0);
+        int64 ReturnMs=0, const FLDCombatSourceRef& Source=FLDCombatSourceRef(), const FGuid& EffectId=FGuid());
     bool PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Escort,
         const FGuid& EffectId, int64 NowMs, FString& Error);
     // link_line: the release leaves its stake at Centre (one per skill; the newest replaces it).
@@ -2184,6 +2191,10 @@ private:
     bool ChaseSlowOn(const FLDBodyCombatState& Target, int64 NowMs, int64& OutBp, FString& Error) const;
     // Ends Holder's chase layers and refreshes both bodies' temporary terms.
     bool EndChase(FLDBodyCombatState& Holder, int64 NowMs, FString& Error);
+    // bulk_shove: Holder's move of Source (a dash contact, a leap landing) shoves Target away and adds the bonus max HP share
+    // as damage (none on a 非攻击 skill). Nothing without the card.
+    bool ShoveOnContact(FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, const FGuid& EffectId, const FLDCombatBodyRef& Target,
+        int64 NowMs, FString& Error);
     bool EmitZonePulse(const FLDCombatZone& Zone, FString& Error);
     int64 NextCardsDueMs(int64 NowMs) const;
 

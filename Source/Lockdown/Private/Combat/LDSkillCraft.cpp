@@ -228,7 +228,8 @@ uint8 LDSkillCraft::HostShape(TConstArrayView<FLDDemoEffectDefinition> Effects)
         {
         // What ScaleReleaseArea grows under a locked target.
         case ELDDemoEffectOp::Zone: case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap: Out|=uint8(ELDSkillHost::Area); break;
-        case ELDDemoEffectOp::Dash: case ELDDemoEffectOp::DashBack: case ELDDemoEffectOp::Leap: Out|=uint8(ELDSkillHost::SelfMove); break;
+        case ELDDemoEffectOp::Dash: case ELDDemoEffectOp::Leap: Out|=uint8(ELDSkillHost::SelfMove)|uint8(ELDSkillHost::Ram); break;
+        case ELDDemoEffectOp::DashBack: Out|=uint8(ELDSkillHost::SelfMove); break;
         default: break;
         }
     }
@@ -252,8 +253,8 @@ bool LDSkillCraft::EffectActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinit
         return Effect.ScaleTerm!=uint8(ELDSkillScaleTerm::Area) || AreaActs(Mode,Host);
     // An element card's body row acts only when the card sits on the body.
     case ELDDemoEffectOp::SkillElement: return false;
-    // A shove rides the caster's own move (a dash, a recoil or a leap).
-    case ELDDemoEffectOp::BulkShove: return (Host & uint8(ELDSkillHost::SelfMove))!=0;
+    // A shove rides a move that carries the caster into bodies (a dash's contacts, a leap's landing); a recoil leaves them.
+    case ELDDemoEffectOp::BulkShove: return (Host & uint8(ELDSkillHost::Ram))!=0;
     default:
         return !IsPayloadOp(Effect.GetOp()) || DeliversEffect(Mode,Effect);
     }
@@ -417,7 +418,7 @@ uint16 LDSkillCraft::Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues&
         {
             bActs|=EffectActs(Mode,Effect,Host);
             bWithArea|=EffectActs(Mode,Effect,Host|uint8(ELDSkillHost::Area));
-            bWithMove|=EffectActs(Mode,Effect,Host|uint8(ELDSkillHost::SelfMove));
+            bWithMove|=EffectActs(Mode,Effect,Host|uint8(ELDSkillHost::SelfMove)|uint8(ELDSkillHost::Ram));
         }
         if (!bActs && bWithArea) { Out|=uint16(1u<<uint8(ELDSkillClause::Zone)); }
         if (!bActs && bWithMove) { Out|=uint16(1u<<uint8(ELDSkillClause::SelfMove)); }

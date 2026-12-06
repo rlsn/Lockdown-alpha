@@ -291,6 +291,17 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             Leaps.RemoveAt(Index);
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_LEAP_LAND t=%lld body=%s at=%s"),NowMs,*LDLog::Id(Arc.Body.Victim.EntityId),
                 *Arc.To.ToCompactString());
+            // bulk_shove: the bodies it lands on (touching its capsule) are shoved off it.
+            if (FLDBodyCombatState* Lander=FindBody(Arc.Body); Lander && Arc.Source.Kind==ELDCombatSourceKind::Learned)
+            {
+                const double Reach=2.*(JumperActor->GetCapsuleComponent() ? JumperActor->GetCapsuleComponent()->GetScaledCapsuleRadius() : 40.);
+                TArray<FLDCombatBodyRef> Under;
+                if (!CollectAreaTargets(FootOf(*JumperActor),Reach,Lander,Lander->Victim.EntityId,Under,Error)) { Error=TEXT("Leap: ")+Error; return false; }
+                for (const FLDCombatBodyRef& Target : Under)
+                {
+                    if (!ShoveOnContact(*Lander,Arc.Source,Arc.EffectId,Target,NowMs,Error)) { Error=TEXT("Leap: ")+Error; return false; }
+                }
+            }
             // projectile_return (rule B): it arcs back to where it took off (once).
             if (Arc.ReturnMs>0 && FVector::Dist2D(Arc.From,Arc.To)>1.)
             {
@@ -876,7 +887,7 @@ bool ALDCombatDirector::StartTether(const FLDCombatHit& Hit, int64 NowMs)
 }
 
 bool ALDCombatDirector::StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs,
-    FString& Error, int64 ReturnMs)
+    FString& Error, int64 ReturnMs, const FLDCombatSourceRef& Source, const FGuid& EffectId)
 {
     auto* Move=Cast<ULDCharacterMovementComponent>(Actor.GetCharacterMovement());
     if (!Move) { Error=TEXT("A leap requires the Demo character movement."); return false; }
@@ -891,6 +902,8 @@ bool ALDCombatDirector::StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor,
     Arc.StartMs=NowMs;
     Arc.EndMs=NowMs+FMath::Max<int64>(DurationMs,1);
     Arc.ReturnMs=ReturnMs;
+    Arc.Source=Source;
+    Arc.EffectId=EffectId;
     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_LEAP t=%lld body=%s to=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
         *To.ToCompactString(),Arc.EndMs);
     return true;

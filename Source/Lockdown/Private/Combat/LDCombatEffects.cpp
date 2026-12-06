@@ -239,8 +239,12 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     const bool bDirectFromOther=IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId;
     // juggle: another skill of the holder striking the body its host knocked, still in flight, hits harder and pushes it
     // again as far as the host did (once per flight; the new push marks it again for the skill that dealt it).
+    // The mark holds only while the push it rides still moves the body: a wall that stopped it early or a later knockback
+    // voids it.
     TOptional<FLDDamageFactor> JuggleFactor;
-    if (!Hit.RecordedDamageP2.IsSet() && Source && bDirectFromOther && Hit.Source.Kind==ELDCombatSourceKind::Learned && Body->JuggleUntilMs>=NowMs
+    const auto* Flying=Cast<ULDCharacterMovementComponent>(Actor->GetCharacterMovement());
+    const bool bJuggled=Body->JuggleUntilMs>=NowMs && Body->JuggleSerial==Body->KnockbackSerial && Flying && Flying->IsDashing();
+    if (!Hit.RecordedDamageP2.IsSet() && Source && bDirectFromOther && Hit.Source.Kind==ELDCombatSourceKind::Learned && bJuggled
         && Body->JuggleHolder==Source->Victim.EntityId && Body->JuggleFrom!=Hit.Source.DefinitionId && !bProtected)
     {
         JuggleFactor=FLDDamageFactor{Body->JuggleCard,Body->JuggleBonusBp};
@@ -253,35 +257,6 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         LedgerCardTriggered(*Source,Body->JuggleCard);
         Body->JuggleHolder.Invalidate();
         Body->JuggleUntilMs=0;
-    }
-    // bulk_shove: the host's hits shove each struck body away, further by every hp_step of max HP the holder has over it, and
-    // add a share of the holder's bonus max HP (copies add).
-    if (!Hit.RecordedDamageP2.IsSet() && Source && bDirectFromOther && Hit.Source.Kind==ELDCombatSourceKind::Learned && !bProtected)
-    {
-        TArray<FLDPassiveEffectRef> Shoves;
-        if (!CardsOn(Source->AttributeProjection,ELDDemoEffectOp::BulkShove,Hit.Source,Shoves,Error)) { return false; }
-        double ShoveCm=0;
-        int64 HpBp=0;
-        for (const FLDPassiveEffectRef& Ref : Shoves)
-        {
-            const auto Cm=[](const FLDDemoRational& V) { return V.Denominator>0 ? double(V.Numerator)/double(V.Denominator) : 0.; };
-            const int64 OverP2=FMath::Max<int64>(Source->Resources.MaxHpP2-Body->Resources.MaxHpP2,0);
-            const int64 Steps=Ref.Effect.LimitP2>0 ? OverP2/Ref.Effect.LimitP2 : 0;
-            ShoveCm+=Cm(Ref.Effect.DistanceCm)+double(Steps)*Cm(Ref.Effect.ExtraDistanceCm);
-            HpBp+=Ref.Effect.MaxHPRatioBp;
-        }
-        if (ShoveCm>0)
-        {
-            if (!Hit.bKnockbackPull && Hit.KnockbackCm<ShoveCm)
-            {
-                Hit.KnockbackCm=ShoveCm;
-                Hit.KnockbackMs=FMath::Max<int64>(Hit.KnockbackMs,Content->Get().Parameters.Elements.PushMs);
-                Hit.KnockbackSource=Hit.Source;
-            }
-            const int64 BonusP2=BonusMaxHpP2Of(*Source);
-            Hit.BaseP2+=BonusP2>0 && HpBp>0 ? BonusP2/10000*HpBp+BonusP2%10000*HpBp/10000 : 0;
-            LedgerCardTriggered(*Source,Shoves[0].Key);
-        }
     }
     const bool bRecordedDamage=Hit.RecordedDamageP2.IsSet();
     const bool bCritical=Hit.bCritical;
@@ -724,6 +699,26 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         { return Each.Contributor==Hit.CreditOwner && Each.Skill==Hit.Source.DefinitionId; });
         if (!Row) { Row=&Body->SkillContributions.AddDefaulted_GetRef(); Row->Contributor=Hit.CreditOwner; Row->Skill=Hit.Source.DefinitionId; }
         Row->AtMs=NowMs;
+    }
+    // hp_paid_damage: the release's first native hit settles the health it paid as added damage, from the release's own
+    // snapshot (its caster may have died since).
+    if (!bProtected && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId && Hit.CastLedger
+        && Hit.CastLedger->PaidHealthDamageP2>0)
+    {
+        FLDCombatHit Paid;
+        Paid.HitId=FGuid::NewGuid();
+        Paid.EffectId=Hit.EffectId;
+        Paid.Target=Hit.Target;
+        Paid.SourceBody=Hit.SourceBody;
+        Paid.SourceEntity=Hit.SourceEntity;
+        Paid.CreditOwner=Hit.CreditOwner;
+        Paid.Source=Hit.CastLedger->PaidHealthCard;
+        Paid.HitClass=ELDCombatHitClass::Ability;
+        Paid.BaseP2=Hit.CastLedger->PaidHealthDamageP2;
+        Paid.bAddedDamage=true;
+        Hit.CastLedger->PaidHealthDamageP2=0;
+        PendingHits.Add(MoveTemp(Paid));
+        if (Source) { LedgerCardTriggered(*Source,Hit.CastLedger->PaidHealthCard.DefinitionId); }
     }
     // Cards on this committed hit (both sides; LDCombatCards.cpp).
     if (!bProtected && !OnCardHit(Hit,*Body,Source,Damage,NowMs,Error)) { return false; }
