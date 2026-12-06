@@ -306,6 +306,7 @@ bool FLDCaptureReducer::Evaluate(int64 Now, const FGuid& Interrupted, FString& E
         Next.bRunning = !Member.bHeld;
         Next.SinceMs = Next.bRunning ? Now - Start : 0;
         Next.KeptMs = Next.bRunning ? 0 : Start;
+        Next.EnteredAtMs = Row ? Row->EnteredAtMs : Now;
         if (Row && Row->bRunning == Next.bRunning && Row->SinceMs == Next.SinceMs && Row->KeptMs == Next.KeptMs) { continue; }
 #if WITH_DEV_AUTOMATION_TESTS
         FLDCaptureDevTally::FHolder& Holder = DevCounts.Holders.FindOrAdd(Id);
@@ -365,9 +366,9 @@ bool FLDCaptureReducer::Advance(int64 Limit, bool bInclusive, FString& Error)
             if (!Reopen(Error)) { return false; }
             continue;
         }
-        // The earliest full spray wins; at the same instant the earlier joiner does.
+        // The earliest full spray wins; at the same instant the one who entered the ring first does, then the earlier joiner.
         FGuid Sprayer;
-        int64 At = MAX_int64;
+        int64 At = MAX_int64, Entered = MAX_int64;
         uint64 Join = MAX_uint64;
         for (const auto& Pair : Sprays)
         {
@@ -375,10 +376,12 @@ bool FLDCaptureReducer::Advance(int64 Limit, bool bInclusive, FString& Error)
             const int64 RowDue = Pair.Value.SinceMs + Spray;
             const FMember* Member = Reduced.Find(Pair.Key);
             const uint64 RowJoin = Member ? Member->JoinOrdinal : MAX_uint64;
-            if (RowDue < At || (RowDue == At && RowJoin < Join))
+            if (RowDue < At || (RowDue == At && (Pair.Value.EnteredAtMs < Entered
+                || (Pair.Value.EnteredAtMs == Entered && RowJoin < Join))))
             {
                 Sprayer = Pair.Key;
                 At = RowDue;
+                Entered = Pair.Value.EnteredAtMs;
                 Join = RowJoin;
             }
         }

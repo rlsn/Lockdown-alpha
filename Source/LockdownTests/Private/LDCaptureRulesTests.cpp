@@ -129,7 +129,23 @@ bool FLDCaptureParallelSprayTest::RunTest(const FString& Parameters)
 
     FCaptureReducerProbe Tie = Probe;
     Tie.Close(2001, true, TEXT("A boundary past two full sprays"));
-    TestTrue(TEXT("At the same instant the earlier joiner's spray wins at its own instant"), Tie.MintedOnce(A, 2000));
+    TestTrue(TEXT("Entering together, the earlier joiner's spray wins at its own instant"), Tie.MintedOnce(A, 2000));
+    {
+        // Roster order against entry order: A joined first but re-entered later on his floor; both sprays land at once.
+        FCaptureReducerProbe Order{*this};
+        TestTrue(TEXT("A 1 s spray with a 500 ms floor"), Order.Reducer.Begin(0, 1000, Order.Error));
+        Order.Reducer.SetRatchets({500, 800});
+        Order.Add(CaptureJoined(BodyA, true), TEXT("A joins inside"));
+        Order.Add(CaptureJoined(BodyB, false), TEXT("B joins outside"));
+        Order.Close(0, false, TEXT("Opening"));
+        Order.Add(CapturePresence(BodyA, CaptureMs(600), false), TEXT("A leaves past his floor"));
+        Order.Add(CapturePresence(BodyB, CaptureMs(700), true), TEXT("B enters"));
+        Order.Add(CapturePresence(BodyA, CaptureMs(1200), true), TEXT("A re-enters on his floor"));
+        Order.Close(1200, false, TEXT("Both inside"));
+        TestTrue(TEXT("Both sprays are due at the same instant"), Order.Spray(A, true, 700) && Order.Spray(B, true, 700));
+        Order.Close(1700, true, TEXT("Same-instant full sprays"));
+        TestTrue(TEXT("At the same instant the one who entered the ring first wins, not the earlier joiner"), Order.MintedOnce(B, 1700));
+    }
 
     Probe.Add(CapturePresence(BodyA, CaptureMs(1500), false), TEXT("A leaves"));
     Probe.Close(1500, false, TEXT("A out"));

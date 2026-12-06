@@ -128,7 +128,7 @@ private:
         int64 ProtectedUntilMs = 0;
         bool bInside = false;
         bool bHeld = false;
-        // Join order: the same-instant spray tiebreak.
+        // Join order: the last same-instant spray tiebreak, after entry into the ring.
         uint64 JoinOrdinal = 0;
     };
     struct FSpray
@@ -136,6 +136,9 @@ private:
         bool bRunning = false;
         int64 SinceMs = 0;
         int64 KeptMs = 0;
+        // The instant this row began, i.e. the sprayer entered the ring (a hard control keeps it; leaving ends the row):
+        // the same-instant spray tiebreak.
+        int64 EnteredAtMs = 0;
     };
     static bool Transition(TMap<FGuid, FMember>& Members, const FLDCaptureEvent& Event, bool bTimeOrdered, FString& Error);
     bool Evaluate(int64 Now, const FGuid& Interrupted, FString& Error);
