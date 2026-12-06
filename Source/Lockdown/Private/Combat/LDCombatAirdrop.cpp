@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDTacticalRules.h"
 #include "Character/LDCharacter.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -63,8 +64,22 @@ bool ALDCombatDirector::IsRuneHidden(const FLDCombatBodyRef& Target) const
 void ALDCombatDirector::ApplyArcaneRune(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
     int64 NowMs, FLDCombatActiveTerms& Terms) const
 {
-    if (Source.Kind != ELDCombatSourceKind::Learned || !Body.HasRune(ELDFieldPickupKind::Arcane, NowMs)) { return; }
-    const int64 Keep = 10000 - Catalog()->Get().Parameters.RuneArcaneCutBp;
+    if (Body.HasRune(ELDFieldPickupKind::Arcane, NowMs))
+    {
+        LDCombatSourceRules::ApplyArcaneDiscount(Source.Kind, Catalog()->Get().Parameters.RuneArcaneCutBp, Terms);
+    }
+}
+
+void LDCombatSourceRules::ApplyArcaneDiscount(ELDCombatSourceKind Kind, int64 CutBp, FLDCombatActiveTerms& Terms)
+{
+    const int64 Keep = 10000 - CutBp;
+    if (Kind == ELDCombatSourceKind::Innate)
+    {
+        Terms.CooldownScaleBp = LDAirdrop::ShareP2(Terms.CooldownScaleBp, Keep);
+        Terms.DashMomentumCostP2 = LDAirdrop::ShareP2(Terms.DashMomentumCostP2, Keep);
+        return;
+    }
+    if (Kind != ELDCombatSourceKind::Learned) { return; }
     // The remaining share rounds cooldown up to a whole millisecond.
     const int64 Base = Terms.Values.CooldownMs;
     Terms.Values.CooldownMs = Base / 10000 * Keep + (Base % 10000 * Keep + 9999) / 10000;

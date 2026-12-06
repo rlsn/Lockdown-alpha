@@ -95,7 +95,7 @@ bool LDCombatSourceRules::CardHasteBp(const FLDAttributeProjection& Build, int64
     {
         TArray<FLDPassiveEffectRef> Focus;
         if (!CollectCardEffects(Build,ELDDemoEffectOp::FocusAttackSpeed,Content,Focus,Error)) { return false; }
-        for (const FLDPassiveEffectRef& Ref : Focus) { Out+=int64(FocusHits)*Ref.Effect.RatioBp; }
+        for (const FLDPassiveEffectRef& Ref : Focus) { Out+=int64(FMath::Min(FocusHits,Ref.Effect.Count))*Ref.Effect.RatioBp; }
     }
     return true;
 }
@@ -633,15 +633,16 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
             OutTaken.Add(Mark);
         }
     }
-    // Y22: every full interval its holder dealt no damage charges the next damage (damage over time neither takes nor resets it).
-    if (!Hit.bBurnTick && Source->IdleSinceMs>0)
+    // Y22: every full interval its holder dealt no damage charges the next damage, up to the card's max stacks (Count);
+    // damage over time neither takes nor resets it.
+    if (!Hit.bBurnTick && !Hit.bDotTick && Source->IdleSinceMs>0)
     {
         TArray<FLDPassiveEffectRef> Charges;
         if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::IdleCharge,Charges,Error)) { return false; }
         for (const FLDPassiveEffectRef& Ref : Charges)
         {
             const int64 From=FMath::Max<int64>(Source->IdleSinceMs,IdleCountFloorMs(*Source,NowMs));
-            const int64 Steps=Ref.Effect.IntervalMs>0 ? (NowMs-From)/Ref.Effect.IntervalMs : 0;
+            const int64 Steps=FMath::Min<int64>(Ref.Effect.IntervalMs>0 ? (NowMs-From)/Ref.Effect.IntervalMs : 0,Ref.Effect.Count);
             if (Steps>0) { Out.Add({Ref.Key,Steps*Ref.Effect.RatioBp}); }
         }
     }
@@ -1195,8 +1196,9 @@ bool ALDCombatDirector::OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCom
     // K04: the host's hit sets (or refreshes) its mark on the struck life.
     Holder.SetupMarks.RemoveAll([NowMs](const FLDCombatSetupMark& Mark) { return Mark.ExpiresAtMs<=NowMs; });
     TArray<FLDPassiveEffectRef> Setups, Grants, Growths;
-    if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::SetupMark,Host,Setups,Error)
-        || !CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::SkillHitMomentum,Host,Grants,Error)
+    if (ReleaseCards) { Setups=ReleaseCards->Setups; }
+    else if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::SetupMark,Host,Setups,Error)) { return false; }
+    if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::SkillHitMomentum,Host,Grants,Error)
         || !CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::SkillGrowth,Host,Growths,Error))
     { return false; }
     for (const FLDPassiveEffectRef& Setup : Setups)
@@ -1296,35 +1298,19 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         const FLDBodyCombatState* Attacker=FindBody(Hit.SourceBody,&AttackerActor);
         if (ReflectBp>0 && Attacker && !Attacker->bPendingDeath && Attacker!=&Target && ChainAllows(Hit,TEXT("thorns")))
         {
-            // #345 card_iron_hedgehog: thorns gains +resistance*resist_ratio damage, and +stance_bonus ratio while taunting/bracing/parrying.
+            // #345 card_iron_hedgehog: thorns gains +resistance*resist_ratio damage.
             TArray<FLDPassiveEffectRef> Hedgehogs;
             if (!CollectPassiveEffects(Target.AttributeProjection,ELDDemoEffectOp::IronHedgehog,Hedgehogs,Error)) { return false; }
-            int64 EffectiveReflectBp=ReflectBp;
             int64 ResistBonusP2=0;
             if (!Hedgehogs.IsEmpty())
             {
-                bool bTauntingAny=false;
-                for (const TPair<TWeakObjectPtr<ALDCharacter>,FLDBodyCombatState>& Row : Bodies)
-                {
-                    if (Row.Value.Taunt.IsSet() && Row.Value.Taunt->ExpiresAtMs>NowMs && Row.Value.Taunt->SourceEntity==Target.Victim.EntityId)
-                    {
-                        bTauntingAny=true;
-                        break;
-                    }
-                }
-                const bool bInStance=bTauntingAny;
-                int64 StanceMultBp=0, ResistRatioBp=0;
-                for (const FLDPassiveEffectRef& Ref : Hedgehogs)
-                {
-                    ResistRatioBp+=Ref.Effect.RatioBp;
-                    if (bInStance) { StanceMultBp+=Ref.Effect.SecondaryRatioBp; }
-                }
-                if (StanceMultBp>0) { EffectiveReflectBp=Share(EffectiveReflectBp,10000+StanceMultBp); }
+                int64 ResistRatioBp=0;
+                for (const FLDPassiveEffectRef& Ref : Hedgehogs) { ResistRatioBp+=Ref.Effect.RatioBp; }
                 ResistBonusP2=Share(Target.AttributeProjection.Final.ResistP2,ResistRatioBp);
                 LedgerCardTriggered(Target,Hedgehogs[0].Key);
             }
             FLDCombatHit Reflect=MakeHit(Target,{ELDCombatSourceKind::Card,FName(TEXT("card_spiky_hide"))},Hit.SourceBody,FGuid());
-            Reflect.BaseP2=Share(Damage.DamageP2,EffectiveReflectBp)+ResistBonusP2;
+            Reflect.BaseP2=Share(Damage.DamageP2,ReflectBp)+ResistBonusP2;
             Reflect.bReflect=true;
             // Spec §4.4: a reflection never heals (no lifesteal snapshot).
             if (!SnapshotOnHit(Target,0,Reflect,Error)) { return false; }
@@ -1357,7 +1343,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
     if (!Source || !bHostile || Source->bPendingDeath) { return true; }
     // ---- The source's cards.
     // Y22: positive damage (not over time) ends the charge.
-    if (Damage.DamageP2>0 && !Hit.bBurnTick) { Source->IdleSinceMs=NowMs; }
+    if (Damage.DamageP2>0 && !Hit.bBurnTick && !Hit.bDotTick) { Source->IdleSinceMs=NowMs; }
     if (!bEffective) { return true; }
     const bool bBasic=Hit.HitClass==ELDCombatHitClass::BasicPrimary && !Hit.bRider;
     const bool bNative=IsNativeDirectHit(Hit);
@@ -1604,7 +1590,8 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                 }
             }
         }
-        // A12: consecutive hits on the same life stack attack speed; another target or a pause restarts it. An A09 strike
+        // A12: consecutive hits on the same life stack attack speed up to the card's max stacks (Count); another target or a
+        // pause restarts it. An A09 strike
         // neither stacks nor keeps it: it is converted from that attack speed. An extra strike on another body (A07's sweep,
         // D06's contact) is no change of target: it neither moves the focus nor restarts it.
         TArray<FLDPassiveEffectRef> Focus;
@@ -1612,8 +1599,10 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         const bool bSameFocus=Source->FocusTarget==Hit.Target && NowMs<=Source->FocusUntilMs;
         if (!Focus.IsEmpty() && !Hit.bAttackSpeedStrike && (bSameFocus || !Hit.bExtraStrike))
         {
+            int32 MaxStacks=1;
+            for (const FLDPassiveEffectRef& Ref : Focus) { MaxStacks=FMath::Max(MaxStacks,Ref.Effect.Count); }
             Source->FocusTarget=Hit.Target;
-            Source->FocusHits=bSameFocus ? Source->FocusHits+1 : 1;
+            Source->FocusHits=bSameFocus ? FMath::Min(Source->FocusHits+1,MaxStacks) : 1;
             if (!LDMatchLifecycle::AddDurationMs(NowMs,Focus[0].Effect.DurationMs,Source->FocusUntilMs,Error)) { return false; }
             if (!RefreshTemporary(*Source,ActorOf(*Source),NowMs,Error)) { return false; }
         }

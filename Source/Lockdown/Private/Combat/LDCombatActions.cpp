@@ -1883,6 +1883,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         || !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::OverhealShield,Source,ReleaseCards->Guards,Error)
         || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillLifesteal,Source,ReleaseCards->Leeches,Error)
         || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HitHasteOther,Source,ReleaseCards->Hastes,Error)
+        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SetupMark,Source,ReleaseCards->Setups,Error)
         || !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Source,ReleaseCards->Flights,Error)
         || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::FuelTheFire,Source,ReleaseCards->Fuels,Error)) { return false; }
     // Every fallible step is done: pay once and register the effects. all_in pays the whole bar and grows the package by the

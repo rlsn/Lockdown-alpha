@@ -219,6 +219,13 @@ CARD_FRAMES = {
     "build_on_my_way": ("说到就到", "build", "modify"),
     "build_shield_reserve": ("留三分底气", "build", "convert"),
     "build_shield_strike": ("盾厚拳硬", "build", "convert"),
+    "card_spiky_hide": ("扎手", "body", "trigger"),
+    "card_iron_hedgehog": ("铁刺猬", "body", "convert"),
+    "card_setup_line": ("先手铺垫", "build", "trigger"),
+    "card_combo_chain": ("连招", "build", "modify"),
+    "card_charge_up": ("蓄势", "body", "grow"),
+    "card_eagle_stance": ("站桩", "body", "modify"),
+    "card_heated_up": ("盯死一个", "body", "grow"),
 }
 
 
@@ -465,6 +472,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("GROUND.FieldTickSec", "ms", ".5"),
             ("GROUND.FieldRatio", "ratio", ".3"),
             ("CARDS.VocabWeight", "ratio", "1.2"),
+            ("CARDS.OfferScoreWeight", "ratio", ".5"),
             ("SHOP.VocabWeight", "ratio", "1.8"),
         ):
             expected[key] = (unit, value)
@@ -492,7 +500,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("MILESTONE.PickpocketStacks", 3),
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
             ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 1), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
-            ("CARDS.RerollsPerRest", 1),
+            ("CARDS.RerollsPerRest", 1), ("CARDS.RerollWeightFade", 2),
             ("CHAIN.MaxDepth", 16), ("CHAIN.MaxEffectsPerStep", 256), ("AI.CardVocabScore", 2), ("AI.LeaderHuntMaxLevelGap", 2), ("AI.BreakoutCardScore", 5),
             # Spec §3.13, §6.5 and §13 (P5): offer skips, the rest shop (in stat points), chain ends and the AI's skip.
             ("CARDS.SkipPoints", 1), ("CARDS.OfferEveryLevels", 2), ("SHOP.CardSlots", 4), ("SHOP.VocabCardSlots", 2), ("SHOP.CardPrice", 2), ("SHOP.RefreshPrice", 0), ("SHOP.RefreshStep", 1), ("SHOP.SkillPointPrice", 3), ("SHOP.SkillPointMaxPerMatch", 2), ("CHAIN.MinKeySteps", 3),
@@ -657,12 +665,12 @@ class ApprovedDemoData(unittest.TestCase):
         for identity, (_, form, kind) in CARD_FRAMES.items():
             with self.subTest(identity=identity):
                 row = self.catalog.definition(identity)
-                self.assertTrue(previous < row["native_id"] <= 405)
+                self.assertTrue(previous < row["native_id"] <= 412)
                 previous = row["native_id"]
                 self.assertEqual((row["form"], row["type"]), (form, kind))
                 self.assertTrue(1 <= len(row["vocab"]) <= 4 and set(row["vocab"]) <= set(content.CARD_VOCAB))
                 self.assertEqual("choose_element" in row, identity == "card_live_wire")
-        self.assertEqual(len(CARD_FRAMES), 43)
+        self.assertEqual(len(CARD_FRAMES), 50)
 
     def test_retired_content_ids_stay_reserved_and_absent(self):
         ids = content.parse_json((content.ROOT / content.IDS_SOURCE).read_bytes(), "native IDs")

@@ -409,6 +409,11 @@
       "unit": "ratio",
       "value": 1.2
     },
+    "CARDS.OfferScoreWeight": {
+      "unit": "ratio",
+      "value": 0.5
+    },
+    "CARDS.RerollWeightFade": 2,
     "CARDS.SkipPoints": 1,
     "CARDS.IdleCarrySec": {
       "unit": "s",
@@ -5458,6 +5463,81 @@
         {"op": "craft_cost", "momentum": {"unit": "momentum", "value": 6}}
       ],
       "requires": ["damage"]
+    },
+    {
+      "id": "card_spiky_hide",
+      "form": "body",
+      "stat": "stat_thick_skin",
+      "type": "trigger",
+      "vocab": ["damaged", "max_hp"],
+      "effects": [
+        {"op": "thorns", "ratio": {"unit": "ratio", "value": 0.25}}
+      ]
+    },
+    {
+      "id": "card_iron_hedgehog",
+      "form": "body",
+      "stat": "stat_thick_skin",
+      "type": "convert",
+      "vocab": ["armor", "damaged"],
+      "effects": [
+        {"op": "thorns", "ratio": {"unit": "ratio", "value": 0.1}},
+        {"op": "iron_hedgehog", "resist_ratio": {"unit": "ratio", "value": 0.3}}
+      ]
+    },
+    {
+      "id": "card_setup_line",
+      "form": "build",
+      "stat": "stat_strength",
+      "type": "trigger",
+      "vocab": ["skill_hit", "skill_cast"],
+      "effects": [
+        {"op": "setup_mark", "duration": {"unit": "s", "value": 4}, "ratio": {"unit": "ratio", "value": 0.3}},
+        {"op": "craft_cost", "momentum": {"unit": "momentum", "value": 6}}
+      ],
+      "requires": ["damage"]
+    },
+    {
+      "id": "card_combo_chain",
+      "form": "build",
+      "stat": "stat_brains",
+      "type": "modify",
+      "vocab": ["skill_cast"],
+      "effects": [
+        {"op": "recent_cast_amp", "interval": {"unit": "s", "value": 4}, "ratio": {"unit": "ratio", "value": 0.15}},
+        {"op": "craft_cost", "cooldown": {"unit": "s", "value": 1}}
+      ],
+      "requires": ["damage"]
+    },
+    {
+      "id": "card_charge_up",
+      "form": "body",
+      "stat": "stat_strength",
+      "type": "grow",
+      "vocab": ["basic_hit", "skill_hit"],
+      "effects": [
+        {"op": "idle_charge", "interval": {"unit": "s", "value": 1}, "ratio": {"unit": "ratio", "value": 0.08}, "max_stacks": 5}
+      ]
+    },
+    {
+      "id": "card_eagle_stance",
+      "form": "body",
+      "stat": "stat_agility",
+      "type": "modify",
+      "vocab": ["range", "basic_hit"],
+      "effects": [
+        {"op": "eagle_stance", "delay": {"unit": "s", "value": 0.8}, "distance": {"unit": "cm", "value": 150}, "duration": {"unit": "s", "value": 1}}
+      ]
+    },
+    {
+      "id": "card_heated_up",
+      "form": "body",
+      "stat": "stat_agility",
+      "type": "grow",
+      "vocab": ["attack_speed", "basic_hit"],
+      "effects": [
+        {"op": "focus_attack_speed", "ratio": {"unit": "ratio", "value": 0.03}, "duration": {"unit": "s", "value": 2}, "max_stacks": 10}
+      ]
     }
   ],
   "recipes": [
@@ -8348,6 +8428,69 @@
       "description_key": "build_shield_strike.description",
       "description_text": "释放时，获得护盾。命中时，按当前护盾造成额外伤害，不消耗护盾。",
       "icon_id": "icon_build_shield_strike"
+    },
+    {
+      "id": "card_spiky_hide",
+      "namespace": "DemoContent",
+      "name_key": "card_spiky_hide.name",
+      "name_text": "扎手",
+      "description_key": "card_spiky_hide.description",
+      "description_text": "被敌人直接打中时，把受到的一部分伤害反弹回去；护盾挡下的也算。",
+      "icon_id": "icon_card_spiky_hide"
+    },
+    {
+      "id": "card_iron_hedgehog",
+      "namespace": "DemoContent",
+      "name_key": "card_iron_hedgehog.name",
+      "name_text": "铁刺猬",
+      "description_key": "card_iron_hedgehog.description",
+      "description_text": "被直接打中时反弹少量伤害；抗性越高，反弹越疼。",
+      "icon_id": "icon_card_iron_hedgehog"
+    },
+    {
+      "id": "card_setup_line",
+      "namespace": "DemoContent",
+      "name_key": "card_setup_line.name",
+      "name_text": "先手铺垫",
+      "description_key": "card_setup_line.description",
+      "description_text": "命中时给敌人做标记；之后另一个技能打中它时伤害提高，并消耗标记。",
+      "icon_id": "icon_card_setup_line"
+    },
+    {
+      "id": "card_combo_chain",
+      "namespace": "DemoContent",
+      "name_key": "card_combo_chain.name",
+      "name_text": "连招",
+      "description_key": "card_combo_chain.description",
+      "description_text": "最近每放过一个其他技能，这个技能的伤害就更高。",
+      "icon_id": "icon_card_combo_chain"
+    },
+    {
+      "id": "card_charge_up",
+      "namespace": "DemoContent",
+      "name_key": "card_charge_up.name",
+      "name_text": "蓄势",
+      "description_key": "card_charge_up.description",
+      "description_text": "不造成伤害时逐秒蓄势，下一次伤害更高；层数有上限。",
+      "icon_id": "icon_card_charge_up"
+    },
+    {
+      "id": "card_eagle_stance",
+      "namespace": "DemoContent",
+      "name_key": "card_eagle_stance.name",
+      "name_text": "站桩",
+      "description_key": "card_eagle_stance.description",
+      "description_text": "站定一会儿后，普攻射程和技能施放距离变远；挪步后短暂保留。",
+      "icon_id": "icon_card_eagle_stance"
+    },
+    {
+      "id": "card_heated_up",
+      "namespace": "DemoContent",
+      "name_key": "card_heated_up.name",
+      "name_text": "盯死一个",
+      "description_key": "card_heated_up.description",
+      "description_text": "连续普攻同一个敌人时，攻速逐层提高；换目标或停手就清空。",
+      "icon_id": "icon_card_heated_up"
     },
     {
       "id": "character_demo",

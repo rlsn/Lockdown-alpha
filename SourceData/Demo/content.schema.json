@@ -76,7 +76,7 @@
         "GROWTH.OpeningPoints", "GROWTH.PointsPerLevel", "GROWTH.MaxLevelPointsXP", "GROWTH.MaxLevelPoints",
         "GROWTH.BuildSafeWindowSec", "GROWTH.MilestoneTier1Points", "GROWTH.MilestoneTier2Points", "GROWTH.MilestoneTier3Points",
         "CARDS.CapacityBase", "CARDS.LevelsPerSlot", "CARDS.OfferSize", "CARDS.FreeRerolls", "CARDS.RerollsPerRest",
-        "CARDS.VocabWeight", "CARDS.SkipPoints", "CARDS.IdleCarrySec", "CARDS.OfferEveryLevels",
+        "CARDS.VocabWeight", "CARDS.OfferScoreWeight", "CARDS.RerollWeightFade", "CARDS.SkipPoints", "CARDS.IdleCarrySec", "CARDS.OfferEveryLevels",
        
         "SHOP.CardSlots", "SHOP.VocabCardSlots", "SHOP.VocabWeight",
         "SHOP.CardPrice", "SHOP.RefreshPrice", "SHOP.RefreshStep", "SHOP.SkillPointPrice",
@@ -232,7 +232,7 @@
         "CARDS.CapacityBase": {"$ref": "#/$defs/positive_count"}, "CARDS.LevelsPerSlot": {"$ref": "#/$defs/positive_count"},
         "CARDS.OfferSize": {"$ref": "#/$defs/positive_count"}, "CARDS.FreeRerolls": {"$ref": "#/$defs/count"},
         "CARDS.RerollsPerRest": {"$ref": "#/$defs/count"},
-        "CARDS.VocabWeight": {"$ref": "#/$defs/multiplier"}, "DAMAGE.FactorTechCap": {"$ref": "#/$defs/multiplier"},
+        "CARDS.VocabWeight": {"$ref": "#/$defs/multiplier"}, "CARDS.OfferScoreWeight": {"$ref": "#/$defs/multiplier"}, "CARDS.RerollWeightFade": {"$ref": "#/$defs/positive_count"}, "DAMAGE.FactorTechCap": {"$ref": "#/$defs/multiplier"},
         "CARDS.SkipPoints": {"$ref": "#/$defs/positive_count"}, "CARDS.OfferEveryLevels": {"$ref": "#/$defs/positive_count"}, "CARDS.IdleCarrySec": {"$ref": "#/$defs/positive_sec"},
        
        
@@ -708,7 +708,7 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "damage_ratio"], "properties": {"op": {"const": "combo_double"}, "damage_ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "threshold", "step", "ratio"], "properties": {"op": {"const": "overcap_extra_hit"}, "threshold": {"$ref": "#/$defs/attack_rate"}, "step": {"$ref": "#/$defs/attack_rate"}, "ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ap_ratio"], "properties": {"op": {"const": "basic_ap_rider"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "duration"], "properties": {"op": {"const": "focus_attack_speed"}, "ratio": {"$ref": "#/$defs/multiplier"}, "duration": {"$ref": "#/$defs/positive_sec"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "duration", "max_stacks"], "properties": {"op": {"const": "focus_attack_speed"}, "ratio": {"$ref": "#/$defs/multiplier"}, "duration": {"$ref": "#/$defs/positive_sec"}, "max_stacks": {"type": "integer", "minimum": 1, "maximum": 100}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "momentum"], "properties": {"op": {"const": "skill_hit_momentum"}, "momentum": {"$ref": "#/$defs/momentum"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "delay", "damage_ratio"], "properties": {"op": {"const": "auto_recast"}, "delay": {"$ref": "#/$defs/positive_sec"}, "damage_ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "skill_damage_factor"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
@@ -780,7 +780,7 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "haste", "momentum"], "properties": {"op": {"const": "haste_momentum"}, "haste": {"$ref": "#/$defs/points"}, "momentum": {"$ref": "#/$defs/momentum"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "stats", "assist_ratio"], "properties": {"op": {"const": "kill_growth"}, "stats": {"$ref": "#/$defs/stat_bonus"}, "assist_ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "stats"], "properties": {"op": {"const": "control_growth"}, "stats": {"$ref": "#/$defs/stat_bonus"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "interval", "ratio"], "properties": {"op": {"const": "idle_charge"}, "interval": {"$ref": "#/$defs/positive_sec"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "interval", "ratio", "max_stacks"], "properties": {"op": {"const": "idle_charge"}, "interval": {"$ref": "#/$defs/positive_sec"}, "ratio": {"$ref": "#/$defs/multiplier"}, "max_stacks": {"type": "integer", "minimum": 1, "maximum": 100}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "radius"], "properties": {"op": {"const": "element_aura"}, "radius": {"$ref": "#/$defs/cm"}}},
         {"type": "object", "additionalProperties": false, "required": ["op"], "properties": {"op": {"const": "element_keep"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "radius"], "properties": {"op": {"const": "reaction_factor"}, "ratio": {"$ref": "#/$defs/probability"}, "radius": {"$ref": "#/$defs/cm"}}},
@@ -806,7 +806,7 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "distance", "base", "ap_ratio", "stats"], "properties": {"op": {"const": "skate_blade"}, "distance": {"$ref": "#/$defs/cm"}, "base": {"$ref": "#/$defs/points"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}, "stats": {"$ref": "#/$defs/stat_bonus"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "max_hp_ratio", "monster_ratio"], "properties": {"op": {"const": "tonnage_crush"}, "max_hp_ratio": {"$ref": "#/$defs/probability"}, "monster_ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "hp_step", "area_ratio", "knockback_cut"], "properties": {"op": {"const": "hulking_presence"}, "hp_step": {"$ref": "#/$defs/hp"}, "area_ratio": {"$ref": "#/$defs/probability"}, "knockback_cut": {"$ref": "#/$defs/probability"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "resist_ratio", "stance_bonus"], "properties": {"op": {"const": "iron_hedgehog"}, "resist_ratio": {"$ref": "#/$defs/multiplier"}, "stance_bonus": {"$ref": "#/$defs/probability"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "resist_ratio"], "properties": {"op": {"const": "iron_hedgehog"}, "resist_ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "settle_duration"], "properties": {"op": {"const": "fuel_the_fire"}, "settle_duration": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "hp_share", "base", "ap_ratio"], "properties": {"op": {"const": "rogue_works"}, "hp_share": {"$ref": "#/$defs/probability"}, "base": {"$ref": "#/$defs/points"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ad_threshold", "ap_threshold", "momentum_steal", "skill_bonus", "duration"], "properties": {"op": {"const": "martial_scholar"}, "ad_threshold": {"$ref": "#/$defs/points"}, "ap_threshold": {"type": "integer", "minimum": 1, "maximum": 1000}, "momentum_steal": {"$ref": "#/$defs/momentum"}, "skill_bonus": {"$ref": "#/$defs/probability"}, "duration": {"$ref": "#/$defs/positive_sec"}}}

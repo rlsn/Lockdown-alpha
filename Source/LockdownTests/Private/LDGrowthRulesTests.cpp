@@ -2662,9 +2662,9 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
     const FLDGrowthBuild Build = Learned(Content, 3);
     // Spec §6.4: three distinct cards, fixed by the seed, weighted x2 toward the build's vocabulary.
     TArray<FName> Options, Again;
-    bool bGood = GrowthTestReason(*this, TEXT("An offer draws"), LDProgression::DrawCardOffer(Content, Build, 3, 7, Options),
+    bool bGood = GrowthTestReason(*this, TEXT("An offer draws"), LDProgression::DrawCardOffer(Content, Build, 3, 7, 0, Options),
         ELDGrowthReason::None);
-    LDProgression::DrawCardOffer(Content, Build, 3, 7, Again);
+    LDProgression::DrawCardOffer(Content, Build, 3, 7, 0, Again);
     bGood &= TestTrue(TEXT("Three distinct cards, fixed by the seed"), Options.Num() == 3 && TSet<FName>(Options).Num() == 3 && Options == Again);
     // No rarity: every card draws at the same base weight, x VocabWeight for one shared vocabulary key, x1.5 that for two.
     const uint32 Vocab = LDProgression::BuildVocab(Content, Build);
@@ -2689,7 +2689,7 @@ bool FLDGrowthCardsOfferTest::RunTest(const FString& Parameters)
         for (uint64 Seed = 1; Seed <= 250; ++Seed)
         {
             TArray<FName> Filtered;
-            LDProgression::DrawCardOffer(Content, SingleTarget, 3, Seed, Filtered);
+            LDProgression::DrawCardOffer(Content, SingleTarget, 3, Seed, 0, Filtered);
             bDrewAreaCard |= Filtered.Contains(FName(TEXT("build_fan_shot")));
         }
         bGood &= TestFalse(TEXT("Build cards no learned skill can carry are zero-weighted out of level-up offers"), bDrewAreaCard);
@@ -2807,6 +2807,15 @@ bool FLDGrowthCardsRerollTest::RunTest(const FString& Parameters)
     LDProgression::RefreshCardOffer(Content, Build, Progression, Secret, Contender, bDrawn);
     if (!TestTrue(TEXT("An offer is current"), bDrawn)) { return false; }
     bool bGood = TestEqual(TEXT("Three free rerolls at match start"), LDProgression::CardRerollsLeft(Progression), 3);
+    // Spec §4.4: the n-th reroll of one offer draws from its own seed with the weights of n rerolls; a new offer starts at none.
+    const auto DrawnAs = [&](const FLDCardOfferState& Offer, uint32 Rerolls)
+    {
+        TArray<FName> Expected;
+        return LDProgression::DrawCardOfferForSource(Content, Build, Offer.Source,
+            LDProgression::CardOfferSeed(Secret, Contender, Offer.Ordinal, Rerolls), Rerolls, Expected) == ELDGrowthReason::None
+            && Offer.Rerolls == Rerolls && Offer.Options == Expected;
+    };
+    bGood &= TestTrue(TEXT("A new offer draws with no reroll's fade"), DrawnAs(*Progression.CardOffer, 0));
     TSet<FName> Seen(Progression.CardOffer->Options);
     for (int32 Reroll = 1; Reroll <= 3; ++Reroll)
     {
@@ -2817,6 +2826,8 @@ bool FLDGrowthCardsRerollTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(FString::Printf(TEXT("Reroll %d spends one and draws a new offer of three"), Reroll),
             Out.CardOffer.IsSet() && Out.CardOffer->OfferId != Before && Out.CardOffer->Options.Num() == 3
             && Out.CardOffer->Revision > Progression.CardOffer->Revision && LDProgression::CardRerollsLeft(Out) == 3 - Reroll);
+        bGood &= TestTrue(FString::Printf(TEXT("Reroll %d draws with the weights of %d rerolls"), Reroll, Reroll),
+            Out.CardOffer.IsSet() && DrawnAs(*Out.CardOffer, uint32(Reroll)));
         Seen.Append(Out.CardOffer->Options);
         Progression = Out;
     }

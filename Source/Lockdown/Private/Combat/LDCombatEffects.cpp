@@ -1354,6 +1354,16 @@ bool ALDCombatDirector::InstallBodyProjection(FLDBodyCombatState& Body, ALDChara
     Body.AttributeProjection=Projection;
     Body.AppliedTemporary={};
     if (Before!=Projection.Milestones) { DropLostMilestones(Body,Before,NowMs); }
+    // card_eagle_stance: without the card its standstill is untracked, so a later copy starts from a fresh standstill.
+    TArray<FLDPassiveEffectRef> Eagles;
+    if (!CollectPassiveEffects(Projection,ELDDemoEffectOp::EagleStance,Eagles,Error)) { return false; }
+    if (Eagles.IsEmpty())
+    {
+        Body.bHasLastStillFoot=false;
+        Body.StillSinceMs=0;
+        Body.EagleLingerUntilMs=0;
+        Body.bEagleStanceActive=false;
+    }
     return RefreshTemporary(Body,Actor,NowMs,Error);
 }
 

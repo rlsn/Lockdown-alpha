@@ -130,6 +130,11 @@ struct FLDBuildPrimitivesAccess
         Mode.DemoContent = Catalog;
     }
     static void SetNow(ALDGameMode& Mode, int64 NowMs) { Mode.AuthorityNowMs = NowMs; }
+    static bool InstallBodyProjection(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter* Actor,
+        const FLDAttributeProjection& Projection, int64 NowMs, FString& Error)
+    {
+        return Driver.InstallBodyProjection(Body, Actor, Projection, NowMs, Error);
+    }
     static bool Delivery(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDDemoAbilityValues& Values,
         const FLDDemoTargetDefinition& Target, const FLDCombatAction& Action, FLDCombatHit& Hit, int64 Now, bool& Handled, FString& Error)
     {
@@ -252,6 +257,12 @@ struct FLDBuildPrimitivesAccess
     static bool CastRange(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDDemoTargetDefinition& Target,
         double& OutCm, FString& Error)
     { return Driver.CastRangeCm(Body, Target, OutCm, Error); }
+    static bool ReleaseFactors(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, const FLDCombatEntityRecord& Record,
+        const FLDCombatSourceRef& Source, int64 NowMs, TArray<FLDDamageFactor>& Out, FString& Error)
+    { return Driver.ReleaseFactors(Body, Record, Source, nullptr, NowMs, Out, Error); }
+    static bool HitFactors(ALDCombatDirector& Driver, FLDBodyCombatState& Source, FLDBodyCombatState& Target, const FLDCombatHit& Hit,
+        int64 NowMs, TArray<FLDDamageFactor>& Out, TArray<FLDCombatSetupMark>& Taken, FString& Error)
+    { return Driver.HitFactors(&Source, Target, Hit, NowMs, Out, Taken, Error); }
     static bool ReleaseTerms(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
         const FLDCombatActiveTerms& Terms, const FVector& Origin, const FVector& Point, FString& Error)
     { return Driver.ReleaseMechanics(Body, Source, Terms, Origin, Point, (Point-Origin).GetSafeNormal2D(), FGuid::NewGuid(), 0, MakeShared<FLDCombatCastLedger>(), Error); }
@@ -1975,6 +1986,24 @@ const FLDDemoEffectDefinition* FindEffect(const FLDDemoAbilityValues& Values, EL
 {
     return Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Op; });
 }
+
+// The summed bp of every factor Hit takes from Source on Target at NowMs (-1 on an error); Taken lists the K04 marks it takes.
+int64 FactorBp(FAutomationTestBase& Test, FFixture& F, const FLDCombatBodyRef& Source, const FLDCombatBodyRef& Target,
+    const FLDCombatHit& Hit, int64 NowMs, TArray<FLDCombatSetupMark>* Taken = nullptr)
+{
+    TArray<FLDDamageFactor> Factors;
+    TArray<FLDCombatSetupMark> Marks;
+    FString Error;
+    if (!FAccess::HitFactors(*F.Driver, F.Body(Source), F.Body(Target), Hit, NowMs, Factors, Marks, Error))
+    {
+        Test.AddError(TEXT("Hit factors fail: ") + Error);
+        return -1;
+    }
+    if (Taken) { *Taken = Marks; }
+    int64 Sum = 0;
+    for (const FLDDamageFactor& Factor : Factors) { Sum += Factor.Bp; }
+    return Sum;
+}
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -2411,7 +2440,7 @@ bool FLDLeechReleaseSnapshotTest::RunTest(const FString&)
         TestEqual(TEXT("Each hit uses the leech installed at release"),F.Body(Holder).Resources.HpP2,
             int64(bInstalledAtRelease ? 57000 : 50000));
     }
-    for (const TCHAR* Card : {TEXT("card_next_up"), TEXT("build_let_fly"), TEXT("card_fuel_the_fire")})
+    for (const TCHAR* Card : {TEXT("card_next_up"), TEXT("build_let_fly"), TEXT("card_fuel_the_fire"), TEXT("card_setup_line")})
     for (const bool bInstalledAtRelease : {false,true})
     {
         FFixture F;
@@ -2456,6 +2485,10 @@ bool FLDLeechReleaseSnapshotTest::RunTest(const FString&)
                 FAccess::FlightCrash(*F.Driver,Impact,Target,500.,Error))) { return false; }
             TestEqual(TEXT("Collision damage uses the card at release"),FAccess::PendingHits(*F.Driver).Num(),
                 bInstalledAtRelease ? 1 : 0);
+        }
+        else if (FCString::Strcmp(Card,TEXT("card_setup_line"))==0)
+        {
+            TestEqual(TEXT("The setup mark uses the card at release"),F.Body(Holder).SetupMarks.Num(),bInstalledAtRelease ? 1 : 0);
         }
         else
         {
@@ -4848,6 +4881,227 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
         FAccess::OwnerCardStacks(*F.Driver, Record, nullptr, Body.AttributeProjection, 10000, Stacks))) { return false; }
     TestTrue(TEXT("Dead: only the match's skill hits remain"), Stacks.Num() == 1 && Count(TEXT("card_practice")) == 4);
     return true;
+}
+
+// #450 thorns: a direct hit on the holder queues one reflection of 扎手's share per copy at the attacker.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleSpikyHideTest, "Lockdown.Rules.Combat.Cards.SpikyHide",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleSpikyHideTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_spiky_hide"), ELDDemoEffectOp::Thorns, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+{
+    const FLDCombatBodyRef Attacker = F.AddBody(ELDVictimKind::Contender, 200000);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    const int64 BeforeP2 = Body.Resources.HpP2;
+    FString Error;
+    if (!TestTrue(TEXT("The attacker's hit lands: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
+    const int64 DamageP2 = BeforeP2 - Body.Resources.HpP2;
+    const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+    const FLDCombatHit* Reflect = Pending.FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
+    return TestTrue(FString::Printf(TEXT("扎手 x%d: one reflection of %lld at the attacker from card_spiky_hide (got %lld)"), Copies,
+        DamageP2 * 2500 * Copies / 10000, Reflect ? Reflect->BaseP2 : -1),
+        DamageP2 > 0 && Reflect && Reflect->Target == Attacker && Reflect->Source.Kind == ELDCombatSourceKind::Card
+        && Reflect->Source.DefinitionId == FName(TEXT("card_spiky_hide")) && Reflect->BaseP2 == DamageP2 * 2500 * Copies / 10000
+        && Pending.FilterByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; }).Num() == 1);
+});
+}
+
+// #450 铁刺猬: its thorns add the holder's resistance share per copy, standing or moving (no stance condition).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleIronHedgehogTest, "Lockdown.Rules.Combat.Cards.IronHedgehog",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleIronHedgehogTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_iron_hedgehog"), ELDDemoEffectOp::IronHedgehog, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+{
+    const FLDCombatBodyRef Attacker = F.AddBody(ELDVictimKind::Contender, 200000);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    const int64 ResistP2 = Body.AttributeProjection.Final.ResistP2;
+    const int64 BeforeP2 = Body.Resources.HpP2;
+    FString Error;
+    if (!TestTrue(TEXT("The attacker's hit lands: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
+    const int64 DamageP2 = BeforeP2 - Body.Resources.HpP2;
+    const int64 Want = DamageP2 * 1000 * Copies / 10000 + ResistP2 * 3000 * Copies / 10000;
+    const FLDCombatHit* Reflect = FAccess::PendingHits(*F.Driver).FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
+    return TestTrue(FString::Printf(TEXT("铁刺猬 x%d: the reflection is %lld (damage %lld, resistance %lld; got %lld)"), Copies, Want,
+        DamageP2, ResistP2, Reflect ? Reflect->BaseP2 : -1),
+        DamageP2 > 0 && ResistP2 > 0 && Reflect && Reflect->Target == Attacker && Reflect->BaseP2 == Want);
+});
+}
+
+// #450 蓄势: idle charge counts whole intervals without damage up to the card's max stacks (5), per copy.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleChargeUpTest, "Lockdown.Rules.Combat.Cards.ChargeUp",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleChargeUpTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_charge_up"), ELDDemoEffectOp::IdleCharge, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+{
+    FLDBodyCombatState& Body = F.Body(Holder);
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    // A long fight without damage: far more whole intervals than the cap.
+    const int64 NowMs = 100000;
+    Body.FightStartedAtMs = Body.IdleSinceMs = 1000;
+    Body.MomentumEngagedAtMs = NowMs;
+    TArray<FLDCombatCardStackView> Stacks;
+    if (!TestTrue(TEXT("The owner card stacks build"),
+        FAccess::OwnerCardStacks(*F.Driver, Record, &Body, Body.AttributeProjection, NowMs, Stacks))) { return false; }
+    const int32 Charged = Algo::CountIf(Stacks, [](const FLDCombatCardStackView& Row)
+    { return Row.CardId == FName(TEXT("card_charge_up")) && Row.Count == 5; });
+    if (!TestEqual(FString::Printf(TEXT("蓄势 x%d: every copy holds its cap of 5 charges"), Copies), Charged, Copies)) { return false; }
+    // The capped charge amplifies the next hit by 5 x 8% per copy; a burn tick neither takes it.
+    const FLDCombatBodyRef Target = F.AddBody(ELDVictimKind::Contender, 200000);
+    FLDCombatHit Hit = FFixture::Hit(Holder, Target, 10000);
+    FString Error;
+    if (!TestEqual(FString::Printf(TEXT("蓄势 x%d: the capped charge amplifies the next hit"), Copies),
+        FactorBp(*this, F, Holder, Target, Hit, NowMs), int64(5 * 800 * Copies)))
+    { return false; }
+    FLDCombatHit Burn = Hit;
+    Burn.bBurnTick = true;
+    if (!TestEqual(TEXT("A burn tick takes no charge"), FactorBp(*this, F, Holder, Target, Burn, NowMs), int64(0))) { return false; }
+    // Nor does a bleed or rot tick, and landing one keeps the charge.
+    FLDCombatHit Dot = FFixture::Hit(Holder, Target, 10000);
+    Dot.bDotTick = true;
+    if (!TestEqual(TEXT("A DoT tick takes no charge"), FactorBp(*this, F, Holder, Target, Dot, NowMs), int64(0))) { return false; }
+    F.Now(NowMs);
+    if (!TestTrue(TEXT("The DoT tick lands: ") + Error, F.Apply(Dot, Error) && F.Flush(Error))
+        || !TestEqual(TEXT("A DoT tick keeps the idle clock"), Body.IdleSinceMs, int64(1000))) { return false; }
+    // A damaging hit spends it: the idle clock restarts at the hit and recharges one step per whole second.
+    F.Now(NowMs);
+    if (!TestTrue(TEXT("The charged hit lands: ") + Error, F.Apply(Hit, Error) && F.Flush(Error))) { return false; }
+    if (!TestEqual(TEXT("The hit resets the idle clock"), Body.IdleSinceMs, NowMs)) { return false; }
+    Body.MomentumEngagedAtMs = NowMs + 2500;
+    return TestEqual(FString::Printf(TEXT("蓄势 x%d: 2.5 s later two steps are back"), Copies),
+        FactorBp(*this, F, Holder, Target, Hit, NowMs + 2500), int64(2 * 800 * Copies));
+});
+}
+
+// #450 盯死一个: focus attack speed counts live stacks up to the card's max stacks (10), per copy.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleHeatedUpTest, "Lockdown.Rules.Combat.Cards.HeatedUp",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleHeatedUpTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_heated_up"), ELDDemoEffectOp::FocusAttackSpeed, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+{
+    const FLDBodyCombatState& Body = F.Body(Holder);
+    const int64 MaxP2 = Body.Resources.MaxHpP2;
+    int64 Few = 0, Many = 0;
+    FString Error;
+    if (!TestTrue(TEXT("The card haste reads: ") + Error,
+        LDCombatSourceRules::CardHasteBp(Body.AttributeProjection, MaxP2, MaxP2, 4, F.Catalog.Get(), Few, Error)
+        && LDCombatSourceRules::CardHasteBp(Body.AttributeProjection, MaxP2, MaxP2, 15, F.Catalog.Get(), Many, Error))) { return false; }
+    return TestTrue(FString::Printf(TEXT("盯死一个 x%d: 4 stacks give %lld bp (want %d), 15 stacks stop at the cap of 10 with %lld bp (want %d)"),
+        Copies, Few, 4 * 300 * Copies, Many, 10 * 300 * Copies), Few == 4 * 300 * Copies && Many == 10 * 300 * Copies);
+});
+}
+
+// #450 站桩: standing still for the delay extends the skill cast range per copy; moving keeps it for the linger, then it ends.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleEagleStanceTest, "Lockdown.Rules.Combat.Cards.EagleStance",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleEagleStanceTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_eagle_stance"), ELDDemoEffectOp::EagleStance, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+{
+    FLDCombatActiveTerms Terms;
+    if (!ActiveTerms(*this, F, CardHost, Terms)) { return false; }
+    ALDCharacter& Actor = F.Actor(Holder);
+    const FLDBodyCombatState& Body = F.Body(Holder);
+    double BaseCm = 0.;
+    FString Error;
+    const auto RangeAt = [&](int64 NowMs, double& OutCm)
+    {
+        F.Now(NowMs);
+        return FAccess::AdvanceSynergyStates(*F.Driver, NowMs, Error) && FAccess::CastRange(*F.Driver, Body, Terms.Target, OutCm, Error);
+    };
+    double Early = 0., Still = 0., Linger = 0., After = 0.;
+    if (!TestTrue(TEXT("The stance starts: ") + Error, RangeAt(1000, BaseCm) && RangeAt(1799, Early) && RangeAt(1800, Still))) { return false; }
+    Actor.SetActorLocation(Actor.GetActorLocation() + FVector(100., 0., 0.));
+    if (!TestTrue(TEXT("The step lingers: ") + Error, RangeAt(2000, Linger))) { return false; }
+    Actor.SetActorLocation(Actor.GetActorLocation() + FVector(100., 0., 0.));
+    if (!TestTrue(TEXT("The linger ends: ") + Error, RangeAt(2500, After) && RangeAt(3000, After))) { return false; }
+    const double Bonus = 150. * Copies;
+    if (!TestTrue(FString::Printf(TEXT("站桩 x%d: base %.0f, 0.799 s %.0f, 0.8 s %.0f (want +%.0f), linger %.0f, after %.0f"),
+        Copies, BaseCm, Early, Still, Bonus, Linger, After),
+        FMath::IsNearlyEqual(Early, BaseCm) && FMath::IsNearlyEqual(Still, BaseCm + Bonus)
+        && FMath::IsNearlyEqual(Linger, BaseCm + Bonus) && FMath::IsNearlyEqual(After, BaseCm))) { return false; }
+    // Removing the last copy mid-stance drops it: a step and a re-equip later, nothing lingers.
+    double Stance = 0., Reequipped = 0.;
+    if (!TestTrue(TEXT("The stance is back: ") + Error, RangeAt(3400, Stance) && FMath::IsNearlyEqual(Stance, BaseCm + Bonus))) { return false; }
+    FLDBodyCombatState& Mutable = F.Body(Holder);
+    const FLDAttributeProjection WithCard = Mutable.AttributeProjection;
+    const FLDAttributeProjectionResult Bare = ProjectCards(*F.Catalog,
+        FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId).Build.Level, {});
+    if (!TestTrue(TEXT("The card comes off: ") + Error, Bare.IsSuccess()
+        && FAccess::InstallBodyProjection(*F.Driver, Mutable, &Actor, Bare.Value.GetValue(), 3400, Error))) { return false; }
+    Actor.SetActorLocation(Actor.GetActorLocation() + FVector(100., 0., 0.));
+    if (!TestTrue(TEXT("The card goes back on: ") + Error,
+        FAccess::InstallBodyProjection(*F.Driver, Mutable, &Actor, WithCard, 3500, Error) && RangeAt(3500, Reequipped))) { return false; }
+    return TestTrue(FString::Printf(TEXT("站桩 x%d: a re-equipped card starts from a fresh standstill (%.0f, want %.0f)"),
+        Copies, Reequipped, BaseCm), FMath::IsNearlyEqual(Reequipped, BaseCm));
+});
+}
+
+// #450 先手铺垫: the host's hit marks the target; another skill's native hit takes +30% per copy and spends the marks;
+// the host's own hits do not, and the mark lasts 4 s.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleSetupLineTest, "Lockdown.Rules.Combat.Cards.SetupLine",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleSetupLineTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_setup_line"), ELDDemoEffectOp::SetupMark, ELDCardTargetKind::Skill}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+{
+    const FLDCombatBodyRef Target = F.AddBody(ELDVictimKind::Contender, 400000);
+    const auto SkillHit = [&](const TCHAR* Active)
+    {
+        FLDCombatHit Hit = FFixture::Hit(Holder, Target, 10000);
+        Hit.Source = SourceOf(ELDCombatSourceKind::Learned, Active);
+        Hit.bDirectAbilityDamage = true;
+        return Hit;
+    };
+    const int64 NowMs = 5000;
+    F.Now(NowMs);
+    FString Error;
+    if (!TestTrue(TEXT("The host's hit lands: ") + Error, F.Apply(SkillHit(CardHost), Error) && F.Flush(Error))) { return false; }
+    if (!TestEqual(FString::Printf(TEXT("先手铺垫 x%d: one mark per copy"), Copies), F.Body(Holder).SetupMarks.Num(), Copies)) { return false; }
+    TArray<FLDCombatSetupMark> Taken;
+    if (!TestEqual(TEXT("The host's own hit takes no mark"), FactorBp(*this, F, Holder, Target, SkillHit(CardHost), NowMs, &Taken), int64(0))
+        || !TestEqual(TEXT("Nor does it spend one"), Taken.Num(), 0)) { return false; }
+    if (!TestEqual(TEXT("A marked hit of another skill at expiry takes nothing"),
+        FactorBp(*this, F, Holder, Target, SkillHit(TEXT("craft_q_directional")), NowMs + 4000, &Taken), int64(0))) { return false; }
+    if (!TestEqual(FString::Printf(TEXT("先手铺垫 x%d: another skill's hit takes +30%% per copy"), Copies),
+        FactorBp(*this, F, Holder, Target, SkillHit(TEXT("craft_q_directional")), NowMs + 3999, &Taken), int64(3000 * Copies))
+        || !TestEqual(TEXT("And takes every mark"), Taken.Num(), Copies)) { return false; }
+    F.Now(NowMs + 1000);
+    if (!TestTrue(TEXT("The follow-up lands: ") + Error, F.Apply(SkillHit(TEXT("craft_q_directional")), Error) && F.Flush(Error))) { return false; }
+    return TestEqual(TEXT("The follow-up spends the marks"), F.Body(Holder).SetupMarks.Num(), 0);
+});
+}
+
+// #450 连招: a release takes +15% per copy for every other skill released within 4 s (not itself, not older casts).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleComboChainTest, "Lockdown.Rules.Combat.Cards.ComboChain",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleComboChainTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_combo_chain"), ELDDemoEffectOp::RecentCastAmp, ELDCardTargetKind::Skill}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+{
+    FLDBodyCombatState& Body = F.Body(Holder);
+    const FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    const int64 NowMs = 20000;
+    Body.RecentCasts = {{FName(TEXT("craft_w_ground")), NowMs - 4000}, {FName(TEXT("craft_q_directional")), NowMs - 1000},
+        {FName(CardHost), NowMs - 500}, {FName(TEXT("craft_e_dash")), NowMs - 4001}};
+    TArray<FLDDamageFactor> Factors;
+    FString Error;
+    if (!TestTrue(TEXT("The release factors read: ") + Error, FAccess::ReleaseFactors(*F.Driver, Body, Record,
+        SourceOf(ELDCombatSourceKind::Learned, CardHost), NowMs, Factors, Error))) { return false; }
+    int64 Sum = 0;
+    for (const FLDDamageFactor& Factor : Factors) { Sum += Factor.Bp; }
+    return TestEqual(FString::Printf(TEXT("连招 x%d: two other casts within 4 s give +%d bp"), Copies, 2 * 1500 * Copies),
+        Sum, int64(2 * 1500 * Copies));
+});
 }
 
 // ---- The auto-empower experiment (EMPOWER.*, docs/systems/COMBAT_AND_GROWTH.md "自动强化实验") ----

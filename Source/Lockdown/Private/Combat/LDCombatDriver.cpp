@@ -492,7 +492,14 @@ bool ALDCombatDirector::PublishOwnerViews(FString& Error)
             bEntryTermsChanged=New.DamageFactorBp!=Old.DamageFactorBp || New.NextCooldownMs!=Old.NextCooldownMs
                 || New.BlinkUntilMs!=Old.BlinkUntilMs || New.WallLengthCm!=Old.WallLengthCm || New.TapeLengthCm!=Old.TapeLengthCm;
         }
-        if (bEntryTermsChanged || View.HPRegenPerSec!=PC->CombatView.HPRegenPerSec
+        bool bStacksChanged=View.CardStacks.Num()!=PC->CombatView.CardStacks.Num();
+        for (int32 Index=0; !bStacksChanged && Index<View.CardStacks.Num(); ++Index)
+        {
+            const FLDCombatCardStackView& New=View.CardStacks[Index];
+            const FLDCombatCardStackView& Old=PC->CombatView.CardStacks[Index];
+            bStacksChanged=New.Serial!=Old.Serial || New.CardId!=Old.CardId || New.Count!=Old.Count;
+        }
+        if (bEntryTermsChanged || bStacksChanged || View.HPRegenPerSec!=PC->CombatView.HPRegenPerSec
             || View.bPreviewLiving!=PC->CombatView.bPreviewLiving || View.bPreviewFinalField!=PC->CombatView.bPreviewFinalField
             || View.RespawnDurationMs!=PC->CombatView.RespawnDurationMs)
         {

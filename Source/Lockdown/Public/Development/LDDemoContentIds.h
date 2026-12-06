@@ -54,7 +54,8 @@ enum class ELDDemoCardId : uint16
     BuildDesperado=391,
     CardPinAmp=393,
     BuildCharge=394, BuildShieldStore=395, BuildGift=396, BuildUnpack=397, BuildShare=399,
-    BuildGang=401, BuildTab=402, BuildOnMyWay=403, BuildShieldReserve=404, BuildShieldStrike=405
+    BuildGang=401, BuildTab=402, BuildOnMyWay=403, BuildShieldReserve=404, BuildShieldStrike=405,
+    CardSpikyHide=406, CardIronHedgehog=407, CardSetupLine=408, CardComboChain=409, CardChargeUp=410, CardEagleStance=411, CardHeatedUp=412
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13 };
 // Public status ids stay below 64 (the observation uniqueness check is a 64-bit mask; #112 C2 uses 20, #147 v7 25..26,

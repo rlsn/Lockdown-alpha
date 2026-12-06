@@ -158,18 +158,18 @@ bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
     {
         TArray<FName> Options, Again, Fallback, SelfOptions;
         bGood &= FieldTestReason(Test, TEXT("A build-card offer draws"), LDProgression::DrawCardOfferForSource(Content, Crafted,
-            ESource::BuildCard, Seed, Options), ELDGrowthReason::None);
-        LDProgression::DrawCardOfferForSource(Content, Crafted, ESource::BuildCard, Seed, Again);
+            ESource::BuildCard, Seed, 0, Options), ELDGrowthReason::None);
+        LDProgression::DrawCardOfferForSource(Content, Crafted, ESource::BuildCard, Seed, 0, Again);
         bGood &= Test.TestTrue(FString::Printf(TEXT("With a crafted host it shows CARDS.OfferSize distinct build cards, fixed by its seed (seed %llu: %d of %d, distinct %d, build %d, same %d, fits %d: %s)"),
             Seed, Options.Num(), Size, TSet<FName>(Options).Num(), FieldTestAllBuild(Content, Options) ? 1 : 0, Options == Again ? 1 : 0,
             FitsHost(Crafted, Ground, Options) ? 1 : 0, *FString::JoinBy(Options, TEXT(","), [](FName Id) { return Id.ToString(); })),
             Options.Num() == Size && TSet<FName>(Options).Num() == Size && FieldTestAllBuild(Content, Options) && Options == Again
             && FitsHost(Crafted, Ground, Options));
-        LDProgression::DrawCardOfferForSource(Content, SelfOnly, ESource::BuildCard, Seed, SelfOptions);
+        LDProgression::DrawCardOfferForSource(Content, SelfOnly, ESource::BuildCard, Seed, 0, SelfOptions);
         bGood &= Test.TestTrue(TEXT("A self host is offered only build cards its delivery carries"),
             SelfOptions.Num() == Size && FieldTestAllBuild(Content, SelfOptions) && FitsHost(SelfOnly, Self, SelfOptions));
         bGood &= FieldTestReason(Test, TEXT("A build-card offer without a learned skill draws"), LDProgression::DrawCardOfferForSource(Content,
-            Plain, ESource::BuildCard, Seed, Fallback), ELDGrowthReason::None);
+            Plain, ESource::BuildCard, Seed, 0, Fallback), ELDGrowthReason::None);
         bGood &= Test.TestTrue(TEXT("Without a learned skill it is an ordinary offer of the same size"),
             Fallback.Num() == Size && !Fallback.ContainsByPredicate([&](FName Id) { return FieldTestAllBuild(Content, {Id}); }));
     }
@@ -181,16 +181,17 @@ bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
         return Row.Form == ELDCardForm::Build && (!LDProgression::HasValidSkillHost(Content, Crafted, FName(*Row.Id)) || ++Kept > 2);
     });
     TArray<FName> Two;
-    LDProgression::DrawCardOfferForSource(Few, Crafted, ESource::BuildCard, 5, Two);
+    LDProgression::DrawCardOfferForSource(Few, Crafted, ESource::BuildCard, 5, 0, Two);
     bGood &= Test.TestTrue(TEXT("Fewer eligible build cards give fewer options, never an empty offer"),
         Kept > 2 && Two.Num() == 2 && FieldTestAllBuild(Few, Two));
 
     return bGood;
 }
 
-// Offer slots: the first option a synergy card (sharing a clause, required or provided, or a vocabulary key with what its
-// host provides), the second an explore card (adding a clause no learned skill provides or a key the build lacks), every
-// option a card a learned skill takes; a slot without a candidate takes another legal card, never an unusable one.
+// Offer slots (spec §4.4): every card the build can use may take every slot. The first slot adds CARDS.OfferScoreWeight per
+// synergy point (clauses, required or provided, and vocabulary keys shared with what its host provides; for a passive the keys
+// shared with the build), the second per explore point (clauses no learned skill provides and keys the build lacks), later
+// slots weigh shared vocabulary; each reroll of one offer fades every bonus, none from the CARDS.RerollWeightFade-th on.
 bool FieldTestRunBuildCardOfferSlots(FAutomationTestBase& Test)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
@@ -208,53 +209,101 @@ bool FieldTestRunBuildCardOfferSlots(FAutomationTestBase& Test)
     {
         return false;
     }
+    const FLDDemoCardParameters& Cards = Content.Parameters.Cards;
     // No card is installed yet: the host provides its blank's clauses, and the build's vocabulary is the blank's.
     const uint32 Provided = LDSkillCraft::Provided(Host->Target.Mode, Host->Values, TArray<const FLDDemoCardDefinition*>());
     const uint32 Vocab = LDProgression::BuildVocab(Content, Crafted);
     const auto Produces = [](const FLDDemoCardDefinition& Card) { return uint32(LDSkillCraft::Clauses(ELDDemoTargetMode::Self, Card.Effects)); };
-    const auto ClauseSynergy = [&](const FLDDemoCardDefinition& Card) { return ((uint32(Card.RequiresMask) | Produces(Card)) & Provided) != 0; };
-    const auto Synergy = [&](const FLDDemoCardDefinition& Card) { return ClauseSynergy(Card) || (Card.VocabMask & Host->VocabMask) != 0; };
-    const auto Explore = [&](const FLDDemoCardDefinition& Card) { return (Produces(Card) & ~Provided) != 0 || (Card.VocabMask & ~Vocab) != 0; };
-    TMap<FName, const FLDDemoCardDefinition*> Legal;
+    const auto Synergy = [&](const FLDDemoCardDefinition& Card)
+    {
+        return Card.Form == ELDCardForm::Build
+            ? FMath::CountBits((uint32(Card.RequiresMask) | Produces(Card)) & Provided) + FMath::CountBits(Card.VocabMask & Host->VocabMask)
+            : FMath::CountBits(Card.VocabMask & Vocab);
+    };
+    const auto Explore = [&](const FLDDemoCardDefinition& Card)
+    {
+        return (Card.Form == ELDCardForm::Build ? FMath::CountBits(Produces(Card) & ~Provided) : 0) + FMath::CountBits(Card.VocabMask & ~Vocab);
+    };
+    const auto Later = [&](const FLDDemoCardDefinition& Card)
+    {
+        const int32 Shared = FMath::CountBits(Card.VocabMask & Vocab);
+        return (Shared >= 2 ? Cards.VocabWeightBp * 3 / 2 : Shared == 1 ? Cards.VocabWeightBp : int64(10000)) - 10000;
+    };
+    TMap<FName, const FLDDemoCardDefinition*> Legal, LegalBuild;
     for (const FLDDemoCardDefinition& Row : Content.Cards)
     {
-        if (Row.Form == ELDCardForm::Build && LDProgression::HasValidSkillHost(Content, Crafted, FName(*Row.Id))) { Legal.Add(FName(*Row.Id), &Row); }
+        if ((Row.Form != ELDCardForm::Build && Row.Form != ELDCardForm::Body) || !LDProgression::HasValidSkillHost(Content, Crafted, FName(*Row.Id))) { continue; }
+        Legal.Add(FName(*Row.Id), &Row);
+        if (Row.Form == ELDCardForm::Build) { LegalBuild.Add(FName(*Row.Id), &Row); }
     }
-    bool bAnySynergy = false;
-    for (const TPair<FName, const FLDDemoCardDefinition*>& Each : Legal) { bAnySynergy |= Synergy(*Each.Value); }
-    bool bGood = Test.TestTrue(TEXT("A ground host has legal synergy build cards"), bAnySynergy);
-    int32 Wrong = 0;
-    for (uint64 Seed = 1; Seed <= 32; ++Seed)
+    bool bGood = Test.TestTrue(TEXT("The approved weights: half a draw per point, gone by the second reroll"),
+        Cards.OfferScoreWeightBp == 5000 && Cards.RerollWeightFade == 2);
+    // Each slot's weights for every reroll count up to the full fade: the base and the faded bonus, every legal card listed.
+    int32 Wrong = 0, PassiveSynergy = 0, PassiveExplore = 0, BuildSynergy = 0;
+    const int64 Fade = Cards.RerollWeightFade;
+    for (uint32 Rerolls = 0; Rerolls <= uint32(Fade); ++Rerolls)
     {
-        TArray<FName> Options, Again;
-        LDProgression::DrawCardOfferForSource(Content, Crafted, ELDCardOfferSource::BuildCard, Seed, Options);
-        LDProgression::DrawCardOfferForSource(Content, Crafted, ELDCardOfferSource::BuildCard, Seed, Again);
-        const bool bUsable = Options.Num() == 3 && Options == Again && TSet<FName>(Options).Num() == 3
-            && !Options.ContainsByPredicate([&Legal](FName Id) { return !Legal.Contains(Id); });
-        if (!bUsable) { ++Wrong; continue; }
-        // The explore slot falls back only when the synergy pick took the last explore candidate.
-        bool bExploreLeft = false;
-        for (const TPair<FName, const FLDDemoCardDefinition*>& Each : Legal) { bExploreLeft |= Each.Key != Options[0] && Explore(*Each.Value); }
-        Wrong += !Synergy(*Legal.FindChecked(Options[0])) || (bExploreLeft && !Explore(*Legal.FindChecked(Options[1])));
+        for (int32 Slot = 0; Slot < 3; ++Slot)
+        {
+            TMap<FName, int64> Weights;
+            if (LDProgression::CardOfferWeights(Content, Crafted, Slot, Rerolls, Weights) != ELDGrowthReason::None || Weights.Num() != Legal.Num())
+            {
+                ++Wrong;
+                continue;
+            }
+            for (const TPair<FName, const FLDDemoCardDefinition*>& Each : Legal)
+            {
+                const FLDDemoCardDefinition& Card = *Each.Value;
+                const int64 Bonus = Slot == 0 ? Cards.OfferScoreWeightBp * Synergy(Card) : Slot == 1 ? Cards.OfferScoreWeightBp * Explore(Card) : Later(Card);
+                const int64* Weight = Weights.Find(Each.Key);
+                Wrong += !Weight || *Weight != 10000 + Bonus * FMath::Max<int64>(0, Fade - Rerolls) / Fade;
+                if (Rerolls == 0 && Weight && *Weight > 10000)
+                {
+                    PassiveSynergy += Slot == 0 && Card.Form == ELDCardForm::Body;
+                    PassiveExplore += Slot == 1 && Card.Form == ELDCardForm::Body;
+                    BuildSynergy += Slot == 0 && Card.Form == ELDCardForm::Build;
+                }
+            }
+        }
     }
-    bGood &= Test.TestTrue(FString::Printf(TEXT("Each offer is three distinct usable cards, fixed by its seed: synergy, explore, random (%d of 32 wrong)"),
-        Wrong), Wrong == 0);
-    // Without a synergy candidate the first slot takes another legal card: the only legal cards are offered, all of them.
+    bGood &= Test.TestTrue(FString::Printf(TEXT("Every legal card weighs base plus its faded slot bonus in every slot (%d wrong)"), Wrong), Wrong == 0);
+    bGood &= Test.TestTrue(FString::Printf(TEXT("Build and passive cards both earn the first and second slots' bonuses (%d build, %d/%d passive)"),
+        BuildSynergy, PassiveSynergy, PassiveExplore), BuildSynergy > 0 && PassiveSynergy > 0 && PassiveExplore > 0);
+    // Offers are three distinct usable build cards fixed by their seed; the first slot leans to synergy until the fade.
+    Wrong = 0;
+    int32 Leaning[2] = {0, 0};
+    for (uint64 Seed = 1; Seed <= 200; ++Seed)
+    {
+        for (int32 Pass = 0; Pass < 2; ++Pass)
+        {
+            const uint32 Rerolls = Pass == 0 ? 0 : uint32(Fade);
+            TArray<FName> Options, Again;
+            LDProgression::DrawCardOfferForSource(Content, Crafted, ELDCardOfferSource::BuildCard, Seed, Rerolls, Options);
+            LDProgression::DrawCardOfferForSource(Content, Crafted, ELDCardOfferSource::BuildCard, Seed, Rerolls, Again);
+            const bool bUsable = Options.Num() == 3 && Options == Again && TSet<FName>(Options).Num() == 3
+                && !Options.ContainsByPredicate([&LegalBuild](FName Id) { return !LegalBuild.Contains(Id); });
+            if (!bUsable) { ++Wrong; continue; }
+            Leaning[Pass] += Synergy(*LegalBuild.FindChecked(Options[0])) > 0;
+        }
+    }
+    bGood &= Test.TestTrue(FString::Printf(TEXT("Each offer is three distinct usable build cards, fixed by its seed (%d of 400 wrong)"), Wrong), Wrong == 0);
+    bGood &= Test.TestTrue(FString::Printf(TEXT("The first slot shows a synergy card more often before the fade (%d of 200 vs %d)"), Leaning[0], Leaning[1]),
+        Leaning[0] > Leaning[1]);
+    // A pool of three legal build cards is offered whole, whatever their weights.
     FLDDemoContentDefinitions Plain = Content;
-    for (FLDDemoCardDefinition& Row : Plain.Cards) { if (Row.Form == ELDCardForm::Build) { Row.VocabMask = 0; } }
     TSet<FName> Kept;
     Plain.Cards.RemoveAll([&](const FLDDemoCardDefinition& Row)
     {
         if (Row.Form != ELDCardForm::Build) { return false; }
         const FName Id(*Row.Id);
-        if (!Legal.Contains(Id) || ClauseSynergy(Row) || Kept.Num() >= 3) { return true; }
+        if (!LegalBuild.Contains(Id) || Kept.Num() >= 3) { return true; }
         Kept.Add(Id);
         return false;
     });
-    TArray<FName> Fallback;
-    LDProgression::DrawCardOfferForSource(Plain, Crafted, ELDCardOfferSource::BuildCard, 9, Fallback);
-    bGood &= Test.TestTrue(FString::Printf(TEXT("With no synergy card the offer still shows every legal card (%d kept, %d shown)"), Kept.Num(), Fallback.Num()),
-        !Kept.IsEmpty() && Fallback.Num() == Kept.Num() && TSet<FName>(Fallback).Difference(Kept).IsEmpty());
+    TArray<FName> Whole;
+    LDProgression::DrawCardOfferForSource(Plain, Crafted, ELDCardOfferSource::BuildCard, 9, 0, Whole);
+    bGood &= Test.TestTrue(FString::Printf(TEXT("Three legal build cards are all offered (%d kept, %d shown)"), Kept.Num(), Whole.Num()),
+        Kept.Num() == 3 && Whole.Num() == 3 && TSet<FName>(Whole).Difference(Kept).IsEmpty());
     return bGood;
 }
 }
