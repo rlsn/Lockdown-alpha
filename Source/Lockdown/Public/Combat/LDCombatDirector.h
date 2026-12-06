@@ -74,6 +74,7 @@ struct FLDCombatCastLedger
     // cost in all (GrantCastRefund), so no skill and passive set gains net momentum from its own release.
     int64 RefundCapP2=0, RefundedP2=0;
     TArray<FLDDamageFactor> Factors;
+    int64 RuneSpellAmpBp = 0;
     bool bAutoRecast=false;
     // Hit riders of this release (a build card's momentum gain, momentum steal and dash back, LDCombatBranchDirector.cpp):
     // applied by every native direct hit it lands. RiderStruck: the bodies a once-per-target rider already reached.
@@ -442,6 +443,9 @@ struct FLDBodyCombatState
     TArray<FLDCombatRoot> Roots;
     TArray<FLDCombatSlow> Slows;
     TArray<FLDCombatTimedBonus> TimedBonuses;
+    FGuid RuneShieldLayer;
+    bool bRuneStealthBroken = false;
+    bool HasRune(ELDFieldPickupKind Kind, int64 NowMs) const;
     // Hard-control diminishing returns of this life (LDCombatControl::DiminishHardControl).
     FLDHardControlChain HardControl;
     // Crowd protection: the forced-displacement diminishing and steady window, and the rolling hard-control budget.
@@ -1435,6 +1439,10 @@ public:
     // ---- Field rewards.
     // Transactions: applies the approved airdrop healing, momentum and timed move-speed rewards to its living claimant.
     // False only on an authority fault; bOutApplied is false when the body is already gone or dying.
+    bool ApplyRune(const FLDCombatBodyRef& Ref, ELDFieldPickupKind Kind, const FLDGameplayWritePermit& Permit, FString& Error);
+    uint8 ActiveRunes(const FGuid& Entity, int64 NowMs) const;
+    bool HasRuneSight(const FGuid& Entity) const;
+    bool IsRuneHidden(const FLDCombatBodyRef& Target) const;
     bool ApplyAirdropReward(const FGuid& Contender, const FLDGameplayWritePermit& Permit, bool& bOutApplied,
         FLDAirdropRewardFact& Out, FString& Error);
 
@@ -1891,6 +1899,8 @@ private:
     // ---- #147 build v7 keywords (LDCombatKeywordsDirector.cpp).
     bool KeywordTerms(FLDKeywordTerms& Out, FString& Error) const;
     // The level a body's G(L) reads: a contender's build level; camp bodies use level 1.
+    void ApplyArcaneRune(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
+        int64 NowMs, FLDCombatActiveTerms& Terms) const;
     int32 GrowthLevelOf(const FLDBodyCombatState& Body) const;
     // Shared breach of one committed hit on Target: the hit's own stacks and its living source's held breach triggers
     // (basic_stacks on a primary basic, A14). Fire (hit layers, card layers) is an element (ApplyElements).

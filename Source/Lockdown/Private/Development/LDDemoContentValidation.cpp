@@ -184,6 +184,15 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
     {
         return false;
     }
+    if (!Check.Require(P.RuneSpeedWeightBp + P.RuneArcaneWeightBp + P.RuneStealthWeightBp
+            + P.RuneShieldWeightBp + P.RuneDamageWeightBp == 10000
+        && P.RuneLowDropBp < P.RuneHighDropBp && P.RuneHighDropBp < P.RuneEliteDropBp
+        && P.RuneEliteDropBp < P.RuneAncientDropBp
+        && P.RuneMapCount + P.FieldMapRecoveryCount <= 48,
+        TEXT("RUNE"), TEXT("invalid rune weights, tier chances or map count")))
+    {
+        return false;
+    }
     // Turf Rush: a spray fits after the unlock, the delivery channel ends inside the emblem's life, and both gate and
     // pickup disks are positive.
     if (!Check.Require(P.ShowdownUnlockDelayMs + P.CaptureSprayMs <= P.ShowdownDurationMs

@@ -429,7 +429,7 @@ bool ALDCombatDirector::ResolveUnitTarget(const FLDCombatEntityRecord& Record, c
     }
     const auto* TargetBody=FindBody(OutBody,&TargetActor);
     if (!TargetBody || !TargetActor || TargetBody->bPendingDeath || OutBody.Victim.EntityId==Record.Entity
-        || IsIsolated(Record.Entity,*TargetBody)) { return false; }
+        || IsIsolated(Record.Entity,*TargetBody) || IsRuneHidden(OutBody)) { return false; }
     OutFoot=FootOf(*TargetActor);
     Reject=ELDCombatReject::None;
     return true;
@@ -1024,6 +1024,7 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     if (Request.ExpectedSourceRevision!=Record.SourceRevision) { return Refuse(ELDCombatReject::StaleSource); }
     FLDCombatActiveTerms Terms;
     if (!ActiveOf(Record,Source,Ability,Terms)) { return Refuse(ELDCombatReject::SourceUnavailable); }
+    ApplyArcaneRune(*Body, Source, Now, Terms);
     const FLDDemoAbilityValues* ValuesDef=&Terms.Values;
     const FLDDemoTargetDefinition* TargetDef=&Terms.Target;
     const int64 WindupMs=Terms.WindupMs;
@@ -1234,6 +1235,7 @@ bool ALDCombatDirector::ReleaseDue(const FLDGameplayWritePermit& Permit, FString
                 After->Cues.ReleasedStartedAtMs=Action.StartedAtMs;
                 After->Cues.ReleasedAtMs=Now;
                 After->ReleasedSource=Action.Source;
+                if (Action.Source.Kind!=ELDCombatSourceKind::Innate) { After->bRuneStealthBroken = true; }
                 MarkViewChanged(After->Victim.EntityId);
             }
         };
@@ -1649,6 +1651,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         if (Terms.PullTerms.IsSet()) { Share(Terms.PullTerms->BaseP2); Share(Terms.PullTerms->ADRatioBp); Share(Terms.PullTerms->DurationMs); }
     }
     else if (Action.bAutoRecast) { Terms.PackageScaleBp=Terms.PackageScaleBp/10000*Action.AutoRecastScaleBp+Terms.PackageScaleBp%10000*Action.AutoRecastScaleBp/10000; }
+    ApplyArcaneRune(Body, Source, Now, Terms);
     const FLDDemoAbilityValues* ValuesDef=&Terms.Values;
     const FLDDemoTargetDefinition& TargetDef=Terms.Target;
     // The caster's foot before any displacement of this release (areas, zones and pushes centre here).
@@ -2014,6 +2017,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // A free auto recast paid no momentum, so its riders refund none (it still steals from the target).
     CastLedger->RefundCapP2=Action.bAutoRecast ? 0 : bInnate ? Terms.DashMomentumCostP2 : ValuesDef->MomentumCostP2;
     CastLedger->Factors=MoveTemp(ReleaseFactorsNow);
+    if (!bInnate && Body.HasRune(ELDFieldPickupKind::Damage, Now))
+    {
+        CastLedger->RuneSpellAmpBp = Content->Get().Parameters.RuneDamageSpellAmpBp;
+    }
     CastLedger->bAutoRecast=Action.bAutoRecast;
     CastLedger->EmpowerSerial=EmpowerSerial;
     const FLDCombatBodyRef SelfRef{Body.Victim,Body.Identity};

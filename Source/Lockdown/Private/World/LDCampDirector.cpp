@@ -484,7 +484,7 @@ bool ALDCampDirector::BuildCandidates(const FLDCampMemberState& Member, const FM
     Out.Reset();
     ALDGameMode* Mode = AuthorityMode();
     auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
-    if (!Mode || !Mode->Vision || !Registry)
+    if (!Mode || !Mode->Combat || !Mode->Vision || !Registry)
     {
         Error = TEXT("Camp perception needs the core, the vision owner and the registered world.");
         return false;
@@ -497,7 +497,7 @@ bool ALDCampDirector::BuildCandidates(const FLDCampMemberState& Member, const FM
         FLDContenderLifeRead Life;
         if (!Mode->ReadContenderLife(State.GetMatch(), Source.Victim.EntityId, Life, Error)) { return false; }
         // A dead, departed or later life is no longer the recorded attacker.
-        if (Life.Phase != ELDLifePhase::Alive || Life.Body != Source) { continue; }
+        if (Life.Phase != ELDLifePhase::Alive || Life.Body != Source || Mode->Combat->IsRuneHidden(Source)) { continue; }
         ALDCharacter* Target = nullptr;
         if (Mode->ResolveBody(State.GetMatch(), Source, Target) != ELDCommitReject::None || !Target)
         {
@@ -904,7 +904,8 @@ bool ALDCampDirector::ProcessBoss(const FLDGameplayWritePermit& Permit, FString&
         FLDContenderLifeRead Life;
         if (!Mode->ReadContenderLife(State.GetMatch(), Foot.Contender, Life, Error)) { return false; }
         ALDCharacter* Target = nullptr;
-        if (Life.Phase != ELDLifePhase::Alive || Mode->ResolveBody(State.GetMatch(), Life.Body, Target) != ELDCommitReject::None || !Target)
+        if (Life.Phase != ELDLifePhase::Alive || Mode->Combat->IsRuneHidden(Life.Body)
+            || Mode->ResolveBody(State.GetMatch(), Life.Body, Target) != ELDCommitReject::None || !Target)
         {
             continue;
         }
@@ -1082,7 +1083,7 @@ bool ALDCampDirector::ConsumeMemberDeath(const FLDCommittedDeath& Fact, const FL
         const ELDCampAffix Affix = CampAffixes.FindRef(Spec.CampId);
         CampAffixes.Remove(Spec.CampId);
         // A whole clear leaves a recovery orb where the last member fell: whoever touches it first heals and gains momentum.
-        AuthorityMode()->DropRecoveryOrb(LastFootCm);
+        AuthorityMode()->DropCampPickups(LastFootCm, Spec.CampId, Spec.Tier);
         return PayAffixClear(Affix, Spec.Tier, Spec.CampId, Fact.CreditOwner, Permit, Error)
             && AuthorityMode()->ConsumeCampClear(Spec.CampId, Fact.CreditOwner, FieldMs, Permit, Error);
     }

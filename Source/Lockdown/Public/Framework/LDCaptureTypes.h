@@ -54,8 +54,7 @@ struct FLDAirdropView
     // Claimed says only that the drop is gone: neither who took it nor when (App Spec §5.3).
 };
 
-// A recovery orb a whole camp clear leaves on the camp anchor: the first living contender to touch it (AIRDROP.PickupRadiusCm)
-// heals CAMP.ClearHealMissingRatio of its missing HP and gains CAMP.ClearMomentum; it fades at ExpireAtMs (field T).
+// Server-owned field pickup. ExpireAtMs uses field time, or MAX_int64 for map placements.
 USTRUCT()
 struct FLDRecoveryOrbView
 {
@@ -63,6 +62,7 @@ struct FLDRecoveryOrbView
     UPROPERTY() uint64 Serial = 0;
     UPROPERTY() FVector PositionCm = FVector::ZeroVector;
     UPROPERTY() int64 ExpireAtMs = 0;
+    UPROPERTY() ELDFieldPickupKind Kind = ELDFieldPickupKind::Recovery;
 };
 
 // #198 outer §5 camp markers. Wire values are stable.

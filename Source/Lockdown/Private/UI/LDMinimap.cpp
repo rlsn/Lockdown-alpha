@@ -1315,6 +1315,11 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             for (const FLDObservedRecoveryOrb& Pack : Frame->RecoveryOrbs)
             {
                 const FVector2f At = Spot(Pack.PositionCm);
+                if (Pack.Kind != ELDFieldPickupKind::Recovery)
+                {
+                    Box(7, At - FVector2f(3.f, 3.f), FVector2f(6.f, 6.f), LDBroadcast::Gold);
+                    continue;
+                }
                 const FLinearColor Green(.25f, 1.f, .45f);
                 Box(7, At - FVector2f(3.5f, 1.f), FVector2f(7.f, 2.f), Green);
                 Box(7, At - FVector2f(1.f, 3.5f), FVector2f(2.f, 7.f), Green);

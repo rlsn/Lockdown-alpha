@@ -1,4 +1,5 @@
 #include "Framework/LDGameMode.h"
+#include "Misc/Crc.h"
 #include "Core/LDLog.h"
 #include "Development/LDDevelopmentDirector.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -101,14 +102,53 @@ bool ALDGameMode::ClaimAirdrop(const FLDGameplayWritePermit& Permit, FString& Er
     return true;
 }
 
-void ALDGameMode::DropRecoveryOrb(const FVector& PositionCm)
+void ALDGameMode::AddFieldPickup(const FVector& PositionCm, ELDFieldPickupKind Kind, int64 ExpiresAtMs)
+{
+    FLDRecoveryOrbView& Pickup = RecoveryOrbs.AddDefaulted_GetRef();
+    Pickup.Serial = ++RecoveryOrbSerial;
+    Pickup.Kind = Kind;
+    Pickup.PositionCm = PositionCm;
+    Pickup.ExpireAtMs = ExpiresAtMs;
+}
+
+ELDFieldPickupKind ALDGameMode::DrawRune(FRandomStream& Random) const
+{
+    const auto& P = DemoContent->Get().Parameters;
+    int32 Roll = Random.RandRange(0, 9999);
+    Roll -= int32(P.RuneSpeedWeightBp);
+    if (Roll < 0) { return ELDFieldPickupKind::Speed; }
+    Roll -= int32(P.RuneArcaneWeightBp);
+    if (Roll < 0) { return ELDFieldPickupKind::Arcane; }
+    Roll -= int32(P.RuneStealthWeightBp);
+    if (Roll < 0) { return ELDFieldPickupKind::Stealth; }
+    Roll -= int32(P.RuneShieldWeightBp);
+    return Roll < 0 ? ELDFieldPickupKind::Shield : ELDFieldPickupKind::Damage;
+}
+
+void ALDGameMode::DropCampPickups(const FVector& PositionCm, FName CampId, ELDDemoCampTier Tier)
 {
     if (!DemoContent || !IsFieldRunning()) { return; }
-    FLDRecoveryOrbView& Orb = RecoveryOrbs.AddDefaulted_GetRef();
-    Orb.Serial = ++RecoveryOrbSerial;
-    Orb.PositionCm = PositionCm;
-    Orb.ExpireAtMs = GetFieldNowMs() + DemoContent->Get().Parameters.CampClearOrbMs;
-    UE_LOG(LogLDWorld, Display, TEXT("LD_RECOVERY_ORB_DROP serial=%llu field_t_ms=%lld"), Orb.Serial, GetFieldNowMs());
+    const auto& P = DemoContent->Get().Parameters;
+    const int64 FieldNow = GetFieldNowMs();
+    AddFieldPickup(PositionCm, ELDFieldPickupKind::Recovery, FieldNow + P.CampClearOrbMs);
+    UE_LOG(LogLDWorld, Display, TEXT("LD_RECOVERY_ORB_DROP serial=%llu field_t_ms=%lld"), RecoveryOrbSerial, FieldNow);
+    int64 ChanceBp = 0;
+    switch (Tier)
+    {
+    case ELDDemoCampTier::Low: ChanceBp = P.RuneLowDropBp; break;
+    case ELDDemoCampTier::High: ChanceBp = P.RuneHighDropBp; break;
+    case ELDDemoCampTier::Elite: ChanceBp = P.RuneEliteDropBp; break;
+    case ELDDemoCampTier::Ancient: ChanceBp = P.RuneAncientDropBp; break;
+    default: return;
+    }
+    const uint64 CampSeed = LDAirdrop::Mix(FCrc::StrCrc32(*CampId.ToString()) ^ (uint64(Timeline.GetFieldSegment()) << 32));
+    FRandomStream Random(int32(LDAirdrop::Mix(Airdrop.Schedule.Seed ^ CampSeed)));
+    if (Random.RandRange(0, 9999) < ChanceBp)
+    {
+        const auto Kind = DrawRune(Random);
+        AddFieldPickup(PositionCm, Kind, FieldNow + P.RuneGroundMs);
+        UE_LOG(LogLDWorld, Display, TEXT("LD_RUNE_DROP camp=%s kind=%u field_t_ms=%lld"), *CampId.ToString(), uint32(Kind), FieldNow);
+    }
 }
 
 bool ALDGameMode::ClaimRecoveryOrbs(const FLDGameplayWritePermit& Permit, FString& Error)
@@ -133,7 +173,7 @@ bool ALDGameMode::ClaimRecoveryOrbs(const FLDGameplayWritePermit& Permit, FStrin
         {
             if (FVector::DistSquared(Orb.PositionCm, Candidate.FootCm) > FMath::Square(PickupCm)) { continue; }
             const FLDLifeRecord* Life = Lives.Find(Candidate.Contender);
-            if (!Life || !Combat->CanUseRecoveryPack(Life->Body)) { continue; }
+            if (!Life || (Orb.Kind == ELDFieldPickupKind::Recovery && !Combat->CanUseRecoveryPack(Life->Body))) { continue; }
             Eligible.Add({Candidate.Contender, Candidate.FootCm, false});
         }
         FGuid Claimer;
@@ -141,11 +181,20 @@ bool ALDGameMode::ClaimRecoveryOrbs(const FLDGameplayWritePermit& Permit, FStrin
         if (NowMs < Orb.ExpireAtMs && LDAirdrop::PickClaimer(Orb.PositionCm, PickupCm, Eligible, uint32(Orb.Serial), Claimer))
         {
             const FLDLifeRecord& Life = Lives.FindChecked(Claimer);
-            if (!Combat->RecoverContender(Life.Body, 0, Parameters.CampClearHealMaxBp,
-                Parameters.CampClearMomentumP2, Permit, Error, Parameters.CampClearHealFlatP2)) { return false; }
+            if (Orb.Kind == ELDFieldPickupKind::Recovery)
+            {
+                if (!Combat->RecoverContender(Life.Body, 0, Parameters.CampClearHealMaxBp,
+                    Parameters.CampClearMomentumP2, Permit, Error, Parameters.CampClearHealFlatP2)) { return false; }
+                UE_LOG(LogLDWorld, Display, TEXT("LD_RECOVERY_ORB_CLAIM serial=%llu contender=%s field_t_ms=%lld"),
+                    Orb.Serial, *LDLog::Id(Claimer), NowMs);
+            }
+            else
+            {
+                if (!Combat->ApplyRune(Life.Body, Orb.Kind, Permit, Error)) { return false; }
+                UE_LOG(LogLDWorld, Display, TEXT("LD_RUNE_CLAIM serial=%llu kind=%u contender=%s field_t_ms=%lld"),
+                    Orb.Serial, uint32(Orb.Kind), *LDLog::Id(Claimer), NowMs);
+            }
             RecoveryOrbs.RemoveAt(Index);
-            UE_LOG(LogLDWorld, Display, TEXT("LD_RECOVERY_ORB_CLAIM serial=%llu contender=%s field_t_ms=%lld"), Orb.Serial,
-                *LDLog::Id(Claimer), NowMs);
         }
         else if (NowMs >= Orb.ExpireAtMs)
         {

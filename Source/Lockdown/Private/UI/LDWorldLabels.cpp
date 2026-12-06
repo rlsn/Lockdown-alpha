@@ -867,6 +867,45 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Extent,FSlateLayoutTransform(At)),Text,Font,ESlateDrawEffect::None,Ink);
         Bottom=At.Y;
     };
+    // Pickups use the same owner-authorized frame as the minimap and the rest of the world labels.
+    const auto PaintRune = [&](ELDFieldPickupKind Kind, const FVector2f& At, float Side)
+    {
+        static const TCHAR* Icons[] =
+        {
+            TEXT(""), TEXT("icon_dash"), TEXT("icon_stat_brains"), TEXT("icon_active_stare_down"),
+            TEXT("icon_shield"), TEXT("icon_stat_strength")
+        };
+        const uint8 KindIndex = uint8(Kind);
+        if (KindIndex == 0 || KindIndex >= UE_ARRAY_COUNT(Icons)) { return; }
+        const FString Icon = Icons[KindIndex];
+        FSlateBrush* Brush = StatusBrushes.Find(Icon);
+        if (!Brush)
+        {
+            UTexture2D* Texture = LDUIIcons::Find(Icon);
+            if (!Texture) { return; }
+            StatusTextures.Add(Icon, Texture);
+            Brush = &StatusBrushes.Add(Icon);
+            Brush->SetResourceObject(Texture);
+            Brush->ImageSize = FVector2D(64,64);
+            Brush->DrawAs = ESlateBrushDrawType::Image;
+        }
+        Box(4, At - FVector2f(1.f,1.f), FVector2f(Side+2.f,Side+2.f), LDBroadcast::Gold);
+        Box(5, At, FVector2f(Side,Side), WorldOuterRim);
+        FSlateDrawElement::MakeBox(E, Base+6, G.ToPaintGeometry(FVector2f(Side,Side), FSlateLayoutTransform(At)),
+            Brush, ESlateDrawEffect::None, FLinearColor::White);
+    };
+    if (Frame)
+    {
+        for (const FLDObservedRecoveryOrb& Pickup : Frame->RecoveryOrbs)
+        {
+            if (Pickup.Kind == ELDFieldPickupKind::Recovery) { continue; }
+            FVector2D Screen;
+            if (!Projector.Project(FVector(Pickup.PositionCm) + FVector(0,0,36.), Screen)) { continue; }
+            const FVector2f At(float(Screen.X)*ToLocalX, float(Screen.Y)*ToLocalY);
+            const float Side = 27.f * TextScale;
+            if (!Culled(At.X, At.Y)) { PaintRune(Pickup.Kind, At - FVector2f(Side*.5f,Side*.5f), Side); }
+        }
+    }
     if (Frame && Content)
     {
         for (const auto& Effect : Frame->Projectiles)
@@ -1102,6 +1141,25 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 ReachTop=CCNameBottom-CCE.Y;
             }
             const TArray<FLDOwnStatusMark>* Marks=PC->HUDUI?&PC->HUDUI->GetOwnStatusMarks():nullptr;
+            if (Frame && Frame->OwnRuneFlags)
+            {
+                const float Side = FMath::RoundToFloat(OwnStatusSide * TextScale);
+                TArray<ELDFieldPickupKind, TInlineAllocator<5>> Runes;
+                for (uint8 Index = uint8(ELDFieldPickupKind::Speed); Index <= uint8(ELDFieldPickupKind::Damage); ++Index)
+                {
+                    if (Frame->OwnRuneFlags & (1U << Index)) { Runes.Add(ELDFieldPickupKind(Index)); }
+                }
+                const auto Squares = LDWorldLabels::OwnStatusIconRects(Runes.Num(), OwnX, ReachTop - WorldRowGap - 1.f,
+                    Side, OwnStatusGap, OwnStatusPerRow);
+                for (int32 Index = 0; Index < Squares.Num(); ++Index)
+                {
+                    const FSlateRect& Square = Squares[Index];
+                    PaintRune(Runes[Index], FVector2f(Square.Left,Square.Top), Side);
+                    ReachTop = FMath::Min(ReachTop, Square.Top - WorldRowGap);
+                    ReachLeft = FMath::Min(ReachLeft, Square.Left);
+                    ReachRight = FMath::Max(ReachRight, Square.Right);
+                }
+            }
             if(Marks&&!Marks->IsEmpty())
             {
                 const float Side=FMath::RoundToFloat(OwnStatusSide*TextScale);
