@@ -130,6 +130,11 @@ struct FLDBuildPrimitivesAccess
         Mode.DemoContent = Catalog;
     }
     static void SetNow(ALDGameMode& Mode, int64 NowMs) { Mode.AuthorityNowMs = NowMs; }
+    static bool InstallBodyProjection(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter* Actor,
+        const FLDAttributeProjection& Projection, int64 NowMs, FString& Error)
+    {
+        return Driver.InstallBodyProjection(Body, Actor, Projection, NowMs, Error);
+    }
     static bool Delivery(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDDemoAbilityValues& Values,
         const FLDDemoTargetDefinition& Target, const FLDCombatAction& Action, FLDCombatHit& Hit, int64 Now, bool& Handled, FString& Error)
     {
@@ -4955,6 +4960,13 @@ bool FLDCardRuleChargeUpTest::RunTest(const FString& Parameters)
     FLDCombatHit Burn = Hit;
     Burn.bBurnTick = true;
     if (!TestEqual(TEXT("A burn tick takes no charge"), FactorBp(*this, F, Holder, Target, Burn, NowMs), int64(0))) { return false; }
+    // Nor does a bleed or rot tick, and landing one keeps the charge.
+    FLDCombatHit Dot = FFixture::Hit(Holder, Target, 10000);
+    Dot.bDotTick = true;
+    if (!TestEqual(TEXT("A DoT tick takes no charge"), FactorBp(*this, F, Holder, Target, Dot, NowMs), int64(0))) { return false; }
+    F.Now(NowMs);
+    if (!TestTrue(TEXT("The DoT tick lands: ") + Error, F.Apply(Dot, Error) && F.Flush(Error))
+        || !TestEqual(TEXT("A DoT tick keeps the idle clock"), Body.IdleSinceMs, int64(1000))) { return false; }
     // A damaging hit spends it: the idle clock restarts at the hit and recharges one step per whole second.
     F.Now(NowMs);
     if (!TestTrue(TEXT("The charged hit lands: ") + Error, F.Apply(Hit, Error) && F.Flush(Error))) { return false; }
@@ -5011,10 +5023,24 @@ bool FLDCardRuleEagleStanceTest::RunTest(const FString& Parameters)
     Actor.SetActorLocation(Actor.GetActorLocation() + FVector(100., 0., 0.));
     if (!TestTrue(TEXT("The linger ends: ") + Error, RangeAt(2500, After) && RangeAt(3000, After))) { return false; }
     const double Bonus = 150. * Copies;
-    return TestTrue(FString::Printf(TEXT("站桩 x%d: base %.0f, 0.799 s %.0f, 0.8 s %.0f (want +%.0f), linger %.0f, after %.0f"),
+    if (!TestTrue(FString::Printf(TEXT("站桩 x%d: base %.0f, 0.799 s %.0f, 0.8 s %.0f (want +%.0f), linger %.0f, after %.0f"),
         Copies, BaseCm, Early, Still, Bonus, Linger, After),
         FMath::IsNearlyEqual(Early, BaseCm) && FMath::IsNearlyEqual(Still, BaseCm + Bonus)
-        && FMath::IsNearlyEqual(Linger, BaseCm + Bonus) && FMath::IsNearlyEqual(After, BaseCm));
+        && FMath::IsNearlyEqual(Linger, BaseCm + Bonus) && FMath::IsNearlyEqual(After, BaseCm))) { return false; }
+    // Removing the last copy mid-stance drops it: a step and a re-equip later, nothing lingers.
+    double Stance = 0., Reequipped = 0.;
+    if (!TestTrue(TEXT("The stance is back: ") + Error, RangeAt(3400, Stance) && FMath::IsNearlyEqual(Stance, BaseCm + Bonus))) { return false; }
+    FLDBodyCombatState& Mutable = F.Body(Holder);
+    const FLDAttributeProjection WithCard = Mutable.AttributeProjection;
+    const FLDAttributeProjectionResult Bare = ProjectCards(*F.Catalog,
+        FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId).Build.Level, {});
+    if (!TestTrue(TEXT("The card comes off: ") + Error, Bare.IsSuccess()
+        && FAccess::InstallBodyProjection(*F.Driver, Mutable, &Actor, Bare.Value.GetValue(), 3400, Error))) { return false; }
+    Actor.SetActorLocation(Actor.GetActorLocation() + FVector(100., 0., 0.));
+    if (!TestTrue(TEXT("The card goes back on: ") + Error,
+        FAccess::InstallBodyProjection(*F.Driver, Mutable, &Actor, WithCard, 3500, Error) && RangeAt(3500, Reequipped))) { return false; }
+    return TestTrue(FString::Printf(TEXT("站桩 x%d: a re-equipped card starts from a fresh standstill (%.0f, want %.0f)"),
+        Copies, Reequipped, BaseCm), FMath::IsNearlyEqual(Reequipped, BaseCm));
 });
 }
 

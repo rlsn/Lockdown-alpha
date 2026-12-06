@@ -630,7 +630,7 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
     }
     // Y22: every full interval its holder dealt no damage charges the next damage, up to the card's max stacks (Count);
     // damage over time neither takes nor resets it.
-    if (!Hit.bBurnTick && Source->IdleSinceMs>0)
+    if (!Hit.bBurnTick && !Hit.bDotTick && Source->IdleSinceMs>0)
     {
         TArray<FLDPassiveEffectRef> Charges;
         if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::IdleCharge,Charges,Error)) { return false; }
@@ -1338,7 +1338,7 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
     if (!Source || !bHostile || Source->bPendingDeath) { return true; }
     // ---- The source's cards.
     // Y22: positive damage (not over time) ends the charge.
-    if (Damage.DamageP2>0 && !Hit.bBurnTick) { Source->IdleSinceMs=NowMs; }
+    if (Damage.DamageP2>0 && !Hit.bBurnTick && !Hit.bDotTick) { Source->IdleSinceMs=NowMs; }
     if (!bEffective) { return true; }
     const bool bBasic=Hit.HitClass==ELDCombatHitClass::BasicPrimary && !Hit.bRider;
     const bool bNative=IsNativeDirectHit(Hit);
