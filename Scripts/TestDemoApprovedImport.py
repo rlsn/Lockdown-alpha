@@ -226,6 +226,14 @@ CARD_FRAMES = {
     "card_charge_up": ("蓄势", "body", "grow"),
     "card_eagle_stance": ("站桩", "body", "modify"),
     "card_heated_up": ("盯死一个", "body", "grow"),
+    "card_sticky_fists": ("黏上了", "body", "trigger"),
+    "build_latch_on": ("咬住", "build", "trigger"),
+    "card_hands_first": ("手比脑快", "body", "convert"),
+    "build_pass_it_on": ("顺手", "build", "trigger"),
+    "build_juggle": ("补一脚", "build", "trigger"),
+    "build_no_loitering": ("别站这儿", "build", "modify"),
+    "build_shove_through": ("挤开", "build", "modify"),
+    "build_blood_money": ("血本", "build", "convert"),
 }
 
 
@@ -666,12 +674,12 @@ class ApprovedDemoData(unittest.TestCase):
         for identity, (_, form, kind) in CARD_FRAMES.items():
             with self.subTest(identity=identity):
                 row = self.catalog.definition(identity)
-                self.assertTrue(previous < row["native_id"] <= 412)
+                self.assertTrue(previous < row["native_id"] <= 420)
                 previous = row["native_id"]
                 self.assertEqual((row["form"], row["type"]), (form, kind))
                 self.assertTrue(1 <= len(row["vocab"]) <= 4 and set(row["vocab"]) <= set(content.CARD_VOCAB))
                 self.assertEqual("choose_element" in row, identity == "card_live_wire")
-        self.assertEqual(len(CARD_FRAMES), 50)
+        self.assertEqual(len(CARD_FRAMES), 58)
 
     def test_retired_content_ids_stay_reserved_and_absent(self):
         ids = content.parse_json((content.ROOT / content.IDS_SOURCE).read_bytes(), "native IDs")

@@ -92,7 +92,9 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            # The r2 card library atoms.
                            "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_mark", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
-                           "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back"))
+                           "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back",
+                           # Build archetype cards: chase layers, element hand-off, juggling, size shove, paid health.
+                           "chase_steal", "element_handoff", "juggle", "bulk_shove", "hp_paid_damage"))
 EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
 # The operations a card of each form may carry: a passive (body) card the holder, its basic attack and its innate D dash
 # (DASH_CARD_OPS); a build card its crafted host. The skill, dash and medal forms are retired and carry nothing.
@@ -112,7 +114,7 @@ FORM_OPS = {
                        "projectile_flight_amp", "eagle_stance", "skate_blade", "tonnage_crush", "hulking_presence",
                        "iron_hedgehog", "rogue_works", "martial_scholar",
                        "delivery_amp", "effect_amp", "bag_burst", "crit_heal", "short_hp_cost", "armor_to_ad",
-                       "control_amp")),
+                       "control_amp", "chase_steal")),
     "medal": frozenset(),
 }
 # A build card installs on a crafted delivery: its payload operations are authored in their active form (LDSkillCraft folds
@@ -136,7 +138,10 @@ BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_co
                                 "lock_break", "reaction_element", "overheal_shield",
                                 "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_mark", "charge",
                            # Re-routing atoms: derived carriers settle the source skill's payload.
-                           "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back"))
+                           "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back",
+                           "chase_steal", "element_handoff", "juggle", "bulk_shove", "hp_paid_damage",
+                           # An element card's element when it sits on the body (its other rows act only on a skill).
+                           "skill_element"))
 FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
 # A build card's riders ride the release's native damaging hits, so the card carries that damage itself.
 BUILD_RIDER_OPS = frozenset(("momentum_gain", "momentum_steal", "dash_back", "skill_lifesteal", "swap"))
@@ -710,6 +715,8 @@ _CARD_MAGNITUDES = {
     "creation_burst": ("ratio", "radius"),
     "share_yield": ("ratio",), "link_line": ("ratio", "hp", "radius", "duration"), "tab": ("duration",),
     "blink_back": ("window",),
+    "chase_steal": ("ratio", "resist"), "element_handoff": ("window",), "juggle": ("ratio",),
+    "bulk_shove": ("distance",), "hp_paid_damage": ("ratio",),
 }
 def _validate_build_card(row, ops, zone_interval):
     """Modular skill crafting: a build card is a self-contained bundle in the plain forms LDSkillCraft merges (the native

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "folder": "Icons",
-  "provenance": "Lockdown UI icon set: 134 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons.",
+  "provenance": "Lockdown UI icon set: 134 skill-craft icons (deliveries, elements, build mods, body passives, signature recipes) generated individually with GPT Image 2.5 Flare in the stratified broadcast medium style (pure-hue element totems, hollow chalk sightline deliveries, action-comic recipes, inverted electric-violet woodcut build mods, and pitch-black neon-magenta meridian body passives) over transparent alpha, alongside existing status/stat/final/active icons; 128x128 sRGB exports. No third-party art. Eight re-routing build icons (shield_store, gift, unpack, share, home, gang, tab, on_my_way) are composites of two existing build icons. The eight archetype icons (sticky_fists, latch_on, hands_first, pass_it_on, juggle, no_loitering, shove_through, blood_money) are composites of an existing icon and a second one as a corner badge.",
   "icons": [
     {
       "id": "icon_build_shield_reserve",
@@ -450,6 +450,54 @@
     {
       "id": "icon_card_heated_up",
       "sha256": "a750e292cb6659854db7c8d52f29bf55f566e44f8857d5dbd953ed40a7df84be",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_card_sticky_fists",
+      "sha256": "3da1b7d7ff3bfb1a28da8f9b501a5d26bbc5d758a703f77826b89a46fe0c5924",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_latch_on",
+      "sha256": "f7662a3a07ad5a9440efc8ca7a64383df0f50c540b07e7f65a782dbf89ad2b5a",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_card_hands_first",
+      "sha256": "62b39a747af20a0be7bab3338452ca36670311b57db831b87b9373f0cffd9432",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_pass_it_on",
+      "sha256": "b1b3657077074011e631c45b65109c96f9f76978df2bc83c177151f3cccc2afa",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_juggle",
+      "sha256": "688d5999534c9190fea56fb6ec79ec59367058d6258d322fc8965e5b6ae9868c",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_no_loitering",
+      "sha256": "f53431bc6ed7efe6a95da6d579b49150fcc305f83e5d8c1018f7fab89a2573ab",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_shove_through",
+      "sha256": "0c9ffd1f600b821669aed80a5d8a753477262eab6b0b44439eaea558074555c2",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_build_blood_money",
+      "sha256": "e25e8403d0721c8864796feb5ef0072c56c44a28675539c8919456ea8cdd3223",
       "width": 128,
       "height": 128
     },

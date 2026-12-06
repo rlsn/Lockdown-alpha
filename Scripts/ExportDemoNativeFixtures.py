@@ -344,6 +344,14 @@ def card_terms(value, result):
         result["SecondaryRatioBp"] = scalar(value["pulse_ratio"])
     elif op == "blink_back":
         result["DurationMs"] = scalar(value["window"])
+    elif op == "chase_steal":
+        result["BaseP2"] = scalar(value["resist"])
+        result["ExtraDurationMs"] = scalar(value["window"]) if "window" in value else 0
+    elif op == "element_handoff":
+        result["DurationMs"] = scalar(value["window"])
+    elif op == "bulk_shove":
+        result["LimitP2"] = scalar(value["hp_step"])
+        result["ExtraDistanceCm"] = rational(value["step_distance"])
     elif op == "demolish":
         result["MultiplierBp"] = 0
         result["RatioBp"] = 0

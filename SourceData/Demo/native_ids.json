@@ -143,7 +143,15 @@
     "card_combo_chain": 409,
     "card_charge_up": 410,
     "card_eagle_stance": 411,
-    "card_heated_up": 412
+    "card_heated_up": 412,
+    "card_sticky_fists": 413,
+    "build_latch_on": 414,
+    "card_hands_first": 415,
+    "build_pass_it_on": 416,
+    "build_juggle": 417,
+    "build_no_loitering": 418,
+    "build_shove_through": 419,
+    "build_blood_money": 420
   },
   "monsters": {"monster_scavenger": 1, "monster_guardian": 2, "monster_dean": 3, "monster_advisor": 4, "monster_promoter": 5, "monster_courier": 6, "monster_agent": 7, "monster_guard": 8, "monster_auditor": 9, "monster_client": 10, "monster_director": 11, "monster_final_client": 12, "monster_property": 13},
   "statuses": {"root": 1, "shield": 2, "camp_returning": 3, "respawn_protection": 4, "slow": 5, "stat_boost": 6, "exposed": 9, "taunt": 10, "disarm": 12, "stun": 13, "empowered": 14, "knockback": 20, "silence": 25, "burn": 26, "attack_slowed": 27, "wet": 30, "electrified": 31, "braced": 32, "camp_enraged": 34, "camp_guarding": 35, "chilled": 36, "rotten": 37},
@@ -300,6 +308,11 @@
     "blink_back": 333,
     "home_turf": 334,
     "projectile_carry": 335,
-    "shield_damage": 336
+    "shield_damage": 336,
+    "chase_steal": 337,
+    "element_handoff": 338,
+    "juggle": 339,
+    "bulk_shove": 340,
+    "hp_paid_damage": 341
   }
 }

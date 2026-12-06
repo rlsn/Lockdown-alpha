@@ -960,14 +960,16 @@ ELDGrowthReason LDProgression::CardTargetReason(const FLDDemoContentDefinitions&
     const bool bNamesSkill = bSkill || (Target.Kind == ELDCardTargetKind::Body && LDSkillCraft::PicksSkill(*Definition));
     const bool bElement = Definition->ChooseElements.IsEmpty() ? Target.Element == ELDDemoElement::None
         : Definition->ChooseElements.Contains(Target.Element);
-    const bool bPlace = Target.Kind == ProgressionFormTarget(Definition->Form);
+    // An element build card may also sit on the body, where its element rides the holder's basics.
+    const bool bPlace = Target.Kind == ProgressionFormTarget(Definition->Form)
+        || (Target.Kind == ELDCardTargetKind::Body && LDSkillCraft::SitsOnBody(*Definition));
     if (!bPlace || bNamesSkill != !Target.Active.IsNone()
         || (bNamesSkill && !Build.FindActive(Target.Active)) || !bElement)
     {
         return ELDGrowthReason::InvalidTarget;
     }
     // Modular skill crafting: a build card sits on a crafted skill whose delivery can carry its payload.
-    if (Definition->Form == ELDCardForm::Build)
+    if (Definition->Form == ELDCardForm::Build && bSkill)
     {
         const FLDDemoAbilityDefinition* Host = ProgressionFindAbility(Content, Target.Active);
         if (!Host) { return ELDGrowthReason::DataInvalid; }
@@ -1036,6 +1038,11 @@ bool LDProgression::DefaultCardTarget(const FLDDemoContentDefinitions& Content, 
     }
     // A combo_cast body card releases Q unless the player names W or E.
     else if (LDSkillCraft::PicksSkill(*Definition) && !Build.Actives.IsEmpty()) { Out.Active = Build.Actives[0].Id; }
+    // An element card no learned skill carries goes on the body.
+    if (Out.Kind == ELDCardTargetKind::Skill && Out.Active.IsNone() && LDSkillCraft::SitsOnBody(*Definition))
+    {
+        Out.Kind = ELDCardTargetKind::Body;
+    }
     if (CardTargetReason(Content, Build, Id, Out) != ELDGrowthReason::None)
     {
         Out = FLDCardTarget();

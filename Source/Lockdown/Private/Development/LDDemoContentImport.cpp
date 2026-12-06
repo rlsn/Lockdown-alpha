@@ -155,6 +155,14 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "card_charge_up", ELDDemoCardId, CardChargeUp),
     DEMO_ID("cards", "card_eagle_stance", ELDDemoCardId, CardEagleStance),
     DEMO_ID("cards", "card_heated_up", ELDDemoCardId, CardHeatedUp),
+    DEMO_ID("cards", "card_sticky_fists", ELDDemoCardId, CardStickyFists),
+    DEMO_ID("cards", "build_latch_on", ELDDemoCardId, BuildLatchOn),
+    DEMO_ID("cards", "card_hands_first", ELDDemoCardId, CardHandsFirst),
+    DEMO_ID("cards", "build_pass_it_on", ELDDemoCardId, BuildPassItOn),
+    DEMO_ID("cards", "build_juggle", ELDDemoCardId, BuildJuggle),
+    DEMO_ID("cards", "build_no_loitering", ELDDemoCardId, BuildNoLoitering),
+    DEMO_ID("cards", "build_shove_through", ELDDemoCardId, BuildShoveThrough),
+    DEMO_ID("cards", "build_blood_money", ELDDemoCardId, BuildBloodMoney),
     DEMO_ID("monsters", "monster_scavenger", ELDDemoMonsterId, MonsterScavenger),
     DEMO_ID("monsters", "monster_guardian", ELDDemoMonsterId, MonsterGuardian),
     DEMO_ID("monsters", "monster_dean", ELDDemoMonsterId, MonsterDean),
@@ -280,6 +288,11 @@ const FNativeId NativeIds[] =
     DEMO_ID("effect_ops", "reshape", ELDDemoEffectOp, Reshape),
     DEMO_ID("effect_ops", "shield_spend", ELDDemoEffectOp, ShieldSpend),
     DEMO_ID("effect_ops", "shield_damage", ELDDemoEffectOp, ShieldDamage),
+    DEMO_ID("effect_ops", "chase_steal", ELDDemoEffectOp, ChaseSteal),
+    DEMO_ID("effect_ops", "element_handoff", ELDDemoEffectOp, ElementHandoff),
+    DEMO_ID("effect_ops", "juggle", ELDDemoEffectOp, Juggle),
+    DEMO_ID("effect_ops", "bulk_shove", ELDDemoEffectOp, BulkShove),
+    DEMO_ID("effect_ops", "hp_paid_damage", ELDDemoEffectOp, HpPaidDamage),
     DEMO_ID("effect_ops", "recent_cast_amp", ELDDemoEffectOp, RecentCastAmp),
     DEMO_ID("effect_ops", "dash_ram", ELDDemoEffectOp, DashRam),
     DEMO_ID("effect_ops", "tally", ELDDemoEffectOp, Tally),
@@ -1486,7 +1499,9 @@ constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEf
     // r2 card library atoms.
     OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundMark) | OpBit(ELDDemoEffectOp::Charge) |
     // Re-routing atoms.
-    OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack);
+    OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack) |
+    // Build archetype cards: chase layers, element hand-off, juggling, size shove, paid health.
+    OpBit(ELDDemoEffectOp::ChaseSteal) | OpBit(ELDDemoEffectOp::ElementHandoff) | OpBit(ELDDemoEffectOp::Juggle) | OpBit(ELDDemoEffectOp::BulkShove) | OpBit(ELDDemoEffectOp::HpPaidDamage);
 // Y06 shares S13 A1's shield_burst_break.
 constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
     | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
@@ -1518,7 +1533,10 @@ constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELD
     | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop)
     | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundMark) | OpBit(ELDDemoEffectOp::Charge)
     // Re-routing atoms: derived carriers settle the source skill payload.
-    | OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack);
+    | OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack)
+    | OpBit(ELDDemoEffectOp::ChaseSteal) | OpBit(ELDDemoEffectOp::ElementHandoff) | OpBit(ELDDemoEffectOp::Juggle) | OpBit(ELDDemoEffectOp::BulkShove) | OpBit(ELDDemoEffectOp::HpPaidDamage)
+    // An element card's element when it sits on the body (its other rows act only on a skill).
+    | OpBit(ELDDemoEffectOp::SkillElement);
 // The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
 // medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
 constexpr FOpMask FormOps[] = {
@@ -1528,7 +1546,7 @@ constexpr FOpMask FormOps[] = {
     OpBit(ELDDemoEffectOp::DashContactReset) | OpBit(ELDDemoEffectOp::EmpowerBasic) | OpBit(ELDDemoEffectOp::DashSplit) |
     OpBit(ELDDemoEffectOp::DashPhase) | OpBit(ELDDemoEffectOp::DashIce) | OpBit(ELDDemoEffectOp::GroundRelocate) |
     OpBit(ELDDemoEffectOp::DashRam) | OpBit(ELDDemoEffectOp::RunawayTrain) |
-    OpBit(ELDDemoEffectOp::ControlAmp) |
+    OpBit(ELDDemoEffectOp::ControlAmp) | OpBit(ELDDemoEffectOp::ChaseSteal) |
     OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::LastStand) |
     OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ReactionElement) |
     OpBit(ELDDemoEffectOp::TriggeredShield) | OpBit(ELDDemoEffectOp::KnockbackImpact) |
@@ -2321,7 +2339,42 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     case ELDDemoEffectOp::FocusAttackSpeed:
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)
             || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
-            || !IntInto(F, TEXT("max_stacks"), Out.Count, 1, 100)) { return false; }
+            || !IntInto(F, TEXT("max_stacks"), Out.Count, 1, 100)
+            // The holder keeps the stacks while the target stays within RadiusCm (none: only DurationMs after the last hit).
+            || (F.Has(TEXT("radius")) && !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true))) { return false; }
+        break;
+    case ELDDemoEffectOp::ChaseSteal:
+        // Chase layers on one target: each takes RatioBp of its move speed to the holder and BaseP2 of its resistance against
+        // the holder's own hits, up to Count layers, kept while it stays within RadiusCm or for DurationMs after leaving. A
+        // build card's copy marks its host's target for ExtraDurationMs, during which the holder's basics lay the layers.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1, 10000)
+            || !F.Fixed(TEXT("resist"), TEXT("points"), TEXT("p2"), Out.BaseP2, 0)
+            || !IntInto(F, TEXT("max_stacks"), Out.Count, 1, 100)
+            || !F.Fraction(TEXT("radius"), TEXT("cm"), Out.RadiusCm, true)
+            || !Check.Require(Out.RadiusCm.Numerator > 0, Path, TEXT("a chase keeps its layers within some radius"))
+            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || !OptionalFixed(F, TEXT("window"), TEXT("ms"), TEXT("ms"), Out.ExtraDurationMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::ElementHandoff:
+        // The host's elements ride the holder's next release of another skill within DurationMs.
+        if (!F.Fixed(TEXT("window"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::Juggle:
+        // A body the host knocked, struck in flight by another of the holder's skills: RatioBp more damage and the host's push again.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)) { return false; }
+        break;
+    case ELDDemoEffectOp::BulkShove:
+        // The host's self move shoves the bodies it strikes DistanceCm, ExtraDistanceCm more per LimitP2 of max HP the holder
+        // has over each, and deals MaxHPRatioBp of the holder's bonus max HP.
+        if (!F.Fraction(TEXT("distance"), TEXT("cm"), Out.DistanceCm, true)
+            || !Check.Require(Out.DistanceCm.Numerator > 0, Path, TEXT("a shove needs a positive distance"))
+            || !F.Fixed(TEXT("hp_step"), TEXT("hp"), TEXT("p2"), Out.LimitP2, 1)
+            || !F.Fraction(TEXT("step_distance"), TEXT("cm"), Out.ExtraDistanceCm, true)
+            || !F.Fixed(TEXT("max_hp_ratio"), TEXT("ratio"), TEXT("bp"), Out.MaxHPRatioBp, 0, 10000)) { return false; }
+        break;
+    case ELDDemoEffectOp::HpPaidDamage:
+        // The health the host's release paid: RatioBp of it as damage on the release's first hit.
+        if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)) { return false; }
         break;
     case ELDDemoEffectOp::SkillElement:
     {
