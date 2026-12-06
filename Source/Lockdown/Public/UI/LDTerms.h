@@ -200,7 +200,7 @@ inline constexpr TCHAR HowTo[]=TEXT("怎么玩");
 inline constexpr int32 HowToCards=6;
 inline const TCHAR* HowToTitle(int32 Index)
 {
-    static const TCHAR* const Titles[HowToCards]={TEXT("走位和普攻"),TEXT("放技能要劲"),TEXT("自己拼技能"),TEXT("升级和休息"),TEXT("两种元素一碰"),TEXT("终局抢地盘")};
+    static const TCHAR* const Titles[HowToCards]={TEXT("走位和普攻"),TEXT("放技能要劲"),TEXT("自己拼技能"),TEXT("升级和休息"),TEXT("两种元素一碰"),TEXT("终局抢章")};
     return Index>=0&&Index<HowToCards?Titles[Index]:TEXT("");
 }
 // The keys a card names, as the player has bound them (ULDControlSettings::Label), never literal defaults.
@@ -214,7 +214,7 @@ inline FString HowToBody(int32 Index,const FHowToKeys& Keys)
     case 2: return FString::Printf(TEXT("按 %s 给技能选投送、装构筑牌；牌越多越猛，劲也越费。"),*Keys.Build);
     case 3: return FString::Printf(TEXT("升级拿属性点和牌包，随时按住 %s 加点；每段野外打完原地休息，配装、逛商店。"),*Keys.Stats);
     case 4: return TEXT("目标身上挂着一种元素，再打上另一种就炸出反应。");
-    case 5: return TEXT("独占地盘喷漆，守满拿徽章，送进投递口得分；先交够的就是淫人王。");
+    case 5: return TEXT("圈里人人一起喷，谁先喷满谁拿徽章，送到栈桥交上；先交够的就是淫人王。");
     default: return FString();
     }
 }
@@ -228,7 +228,7 @@ inline constexpr TCHAR FieldRewardHighCamp[]=TEXT("高档营地标记");
 inline constexpr TCHAR FieldRewardEliteCamp[]=TEXT("精英营地标记");
 inline FString FieldRewardCards(){return FString(TEXT("牌包 +1"));}
 
-// 阶段与地盘（喷漆守护、运徽章的终局）
+// 阶段与地盘（一起喷漆抢章、送到栈桥的终局）
 // 对局流程（#198）：开局休息 R0，之后三段野外各接一次休息 R1–R3，最后一段野外开抢地盘。
 // 阶段切换前在比分条下整秒倒数；每段野外开始时，阶段标题卡下显示“开淫！”。
 inline constexpr TCHAR CountdownGo[]=TEXT("开淫！");
@@ -321,25 +321,21 @@ inline FString SpawnChoiceKey(int32 Index){return FString::Printf(TEXT("Shift+%d
 inline constexpr TCHAR CaptureAfterLastRest[]=TEXT("地盘在最后一次休息（R3）后开放");
 inline constexpr TCHAR Development[]=TEXT("野外发育");
 inline constexpr TCHAR CaptureOpened[]=TEXT("地盘开抢");
-inline constexpr TCHAR CaptureRule[]=TEXT("① 独占地盘守满拿徽章 → ② 送进投递口 → ③ 先交够的人赢");
-inline constexpr TCHAR CircleEmpty[]=TEXT("地盘空着");
-inline constexpr TCHAR CircleContested[]=TEXT("地盘里打成一锅粥");
-inline constexpr TCHAR Holding[]=TEXT("正在地盘上喷漆");
-inline constexpr TCHAR HoldLeft[]=TEXT("剩");
-inline FString ProgressKept(const FString& Holder){return Holder+TEXT(" 的喷漆进度先存着");}
-inline constexpr TCHAR NoProgressKept[]=TEXT("谁也没存下进度");
-inline FString GraffitiOf(const FString& Owner){return FString(TEXT("地盘上是 "))+Owner+TEXT(" 的涂鸦");}
-inline FString GraffitiSprayed(const FString& Owner){return Owner+TEXT(" 在地盘上喷上了涂鸦");}
-inline constexpr TCHAR GuardLeft[]=TEXT("再守");
+inline constexpr TCHAR CaptureRule[]=TEXT("① 圈里先喷满拿徽章 → ② 送到栈桥 → ③ 先交够的人赢");
+// Turf Rush (App Spec §2.2) guidance: the one goal of the top strip.
+inline constexpr TCHAR TurfGoalSpray[]=TEXT("喷满拿章");
+inline constexpr TCHAR TurfGoalWait[]=TEXT("等开圈");
+inline constexpr TCHAR TurfGoalIntercept[]=TEXT("截住");
+inline constexpr TCHAR TurfGoalDeliver[]=TEXT("送到栈桥");
+inline constexpr TCHAR TurfGoalPickup[]=TEXT("捡章");
 // Turf Rush (App Spec §2.2) event lines.
-inline FString EmblemMinted(const FString& Owner,TCHAR Turf){return FString::Printf(TEXT("%s 守住 %c，拿到徽章"),*Owner,Turf);}
+inline FString EmblemMinted(const FString& Owner){return Owner+TEXT(" 先喷满了，拿到徽章");}
 inline FString EmblemPicked(const FString& Carrier){return Carrier+TEXT(" 捡起了徽章");}
 inline FString EmblemDropped(const FString& Carrier){return Carrier+TEXT(" 掉了徽章");}
 inline FString EmblemDelivered(const FString& Carrier,int32 Score,int32 Win){return FString::Printf(TEXT("%s 交付徽章 %d/%d"),*Carrier,Score,Win);}
+inline constexpr TCHAR EmblemExpired[]=TEXT("徽章到点作废，下一波准备开圈");
 // One delivery from the win with an emblem in hand: everyone hears it once per pickup (the own line reads "你").
-inline FString MatchPoint(const FString& Who){return FString::Printf(TEXT("赛点！%s 带着徽章去投递口"),*Who);}
-inline constexpr TCHAR GuardPaused[]=TEXT("有人进圈，守护冻结");
-inline constexpr TCHAR GuardAway[]=TEXT("守擂者不在圈内，守护暂停");
+inline FString MatchPoint(const FString& Who){return FString::Printf(TEXT("赛点！%s 带着徽章去栈桥"),*Who);}
 
 // 击杀与结算
 inline constexpr TCHAR Winner[]=TEXT("淫人王");
@@ -398,7 +394,7 @@ inline constexpr const TCHAR* BlueprintFactLabels[]={
     TEXT("普攻"),TEXT("施法"),TEXT("自然回复"),TEXT("减免"),TEXT("触发"),TEXT("拒绝"),
 };
 
-// 卡面关键词：卡面加粗，悬停卡片时在详情里逐个解释。卡面与关键词解释都不写喷漆或守护。
+// 卡面关键词：卡面加粗，悬停卡片时在详情里逐个解释。卡面与关键词解释都不写喷漆或交章。
 struct FCardKeyword { const TCHAR* Name; const TCHAR* Explain; };
 inline constexpr FCardKeyword CardKeywords[]={
     {TEXT("减速"),TEXT("移速降低一定比例；同时有多个减速时只取最强的。减速不是控制")},

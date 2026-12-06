@@ -1682,30 +1682,35 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             }
             for(const FLDLockerView& Locker:Match.Lockers)
             {Plate(Locker.PositionCm,TEXT("柜"),LDTerms::Locker,LDBroadcast::Orange,Locker.ClosesAtT-T,Locker.bChanneling?2.f:-1.f,LDBroadcast::Orange);}
-            // Turf Rush (App Spec §2.2): each turf's letter block in its owner's seat ink (white while unowned) with the spray or
-            // guard bar of LDHUD::TurfBar (live red while contested) and the cooldown's seconds; each gate's block, orange
-            // while the player carries (an edge arrow then points to the nearest gate off screen); every emblem out as a gold
-            // diamond at its public position, ringed in its carrier's seat ink, or struck with its seconds left on the ground.
-            const LDHUD::FTurfBarView Turf=LDHUD::TurfBar(Match,Own.ContenderId,[&](const FGuid& Id){return LDHUD::SeatOf(Public->DemoLobby,Id);},true,NowMs);
+            // Turf Rush (App Spec §2.2): the turf's block (orange while it is the goal) with the own spray bar in the own seat
+            // ink and, while it is shut, the seconds until it opens; the gate's block, gold while the player carries; every
+            // emblem out as a gold diamond at its public position, ringed in its carrier's seat ink, or struck with its
+            // seconds left on the ground. The one goal of the guidance (LDHUD::TurfBar) off screen gets the edge arrow.
+            const FVector OwnFeetCm=OwnAt;
+            const LDHUD::FTurfBarView Turf=LDHUD::TurfBar(Match,Own.ContenderId,[&](const FGuid& Id){return LDHUD::SeatOf(Public->DemoLobby,Id);},true,NowMs,&OwnFeetCm);
             if(Turf.bShown)
             {
-                static const TCHAR* const Letters[]={TEXT("A"),TEXT("B"),TEXT("C"),TEXT("D")};
-                for(int32 Index=0;Index<Turf.Tiles.Num()&&Index<Match.Turfs.Num()&&Index<UE_ARRAY_COUNT(Letters);++Index)
+                const bool bTurfGoal=Turf.Goal==LDHUD::ETurfGoal::Spray||Turf.Goal==LDHUD::ETurfGoal::Wait;
+                if(Match.TurfRadiusCm>0.f)
                 {
-                    const LDHUD::FTurfTileView& Tile=Turf.Tiles[Index];
-                    const FLinearColor Ink=Tile.OwnerSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(Tile.OwnerSeat)):LDBroadcast::White;
-                    const FLinearColor BarInk=Tile.State==ELDCircleState::Contested?LDBroadcast::LiveRed
-                        :Tile.BarSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(Tile.BarSeat)):LDBroadcast::White;
-                    Plate(Match.Turfs[Index].CentreCm,Letters[Index],TEXT(""),Ink,Tile.CoolSeconds*1000,Tile.Progress,BarInk,
-                        LDHUD::EChannelShield::None,(ZoneMask&(1u<<Match.Turfs[Index].Index))!=0?&OwnZoneInk:nullptr);
+                    const int64 ShutMs=Match.CircleState==ELDCircleState::NotOpen?Match.OpenAtMs-NowMs
+                        :Match.CircleState==ELDCircleState::Closed&&Match.ReopenAtMs>0?Match.ReopenAtMs-NowMs:0;
+                    Plate(Match.TurfCentreCm,TEXT("喷"),TEXT(""),Turf.Goal==LDHUD::ETurfGoal::Spray?LDBroadcast::Orange:LDBroadcast::White,ShutMs,
+                        Turf.Goal==LDHUD::ETurfGoal::Spray?Turf.OwnProgress:-1.f,OwnZoneInk,
+                        Turf.Goal==LDHUD::ETurfGoal::Spray&&Turf.bOwnChannel&&bOwnCombat?LDHUD::ChannelShield(&OwnCombatView):LDHUD::EChannelShield::None,
+                        (ZoneMask&1u)!=0?&OwnZoneInk:nullptr);
+                    if(bTurfGoal&&!OnScreen(Match.TurfCentreCm)){EdgeMark(Match.TurfCentreCm,TEXT("喷"),LDBroadcast::Orange,ShutMs);}
                 }
-                const FLDDeliveryGateView* Nearest=nullptr;
                 for(const FLDDeliveryGateView& Gate:Match.Gates)
                 {
-                    Plate(Gate.CentreCm,TEXT("交"),TEXT(""),Turf.bCarrying?LDBroadcast::Orange:LDBroadcast::White,0,-1.f,LDBroadcast::White);
-                    if(!Nearest||FVector::DistSquared2D(OwnAt,Gate.CentreCm)<FVector::DistSquared2D(OwnAt,Nearest->CentreCm)){Nearest=&Gate;}
+                    Plate(Gate.CentreCm,TEXT("交"),TEXT(""),Turf.bCarrying?LDBroadcast::Gold:LDBroadcast::White,0,Turf.bDelivering?Turf.OwnProgress:-1.f,LDBroadcast::Gold);
+                    if(Turf.bCarrying&&!OnScreen(Gate.CentreCm)){EdgeMark(Gate.CentreCm,TEXT("交"),LDBroadcast::Gold,0);}
                 }
-                if(Turf.bCarrying&&Nearest&&!OnScreen(Nearest->CentreCm)){EdgeMark(Nearest->CentreCm,TEXT("交"),LDBroadcast::Orange,0);}
+                if((Turf.Goal==LDHUD::ETurfGoal::Intercept||Turf.Goal==LDHUD::ETurfGoal::Pickup)&&!OnScreen(Turf.GoalCm))
+                {
+                    const int64 LifeMs=Match.Emblems.IsEmpty()?0:Match.Emblems[0].ExpireAtMs-NowMs;
+                    EdgeMark(Turf.GoalCm,TEXT("章"),LDBroadcast::Gold,LifeMs);
+                }
                 for(const FLDEmblemView& Emblem:Match.Emblems)
                 {
                     if(Emblem.Carrier.IsValid()&&Emblem.Carrier==Own.ContenderId){continue;}

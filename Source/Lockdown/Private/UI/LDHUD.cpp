@@ -685,7 +685,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                     LDBroadcastPaint::SeatPlate(Faded,P.Layer,Plate,Seat.Seat);
                     if(Seat.bRecentKO){LDBroadcastPaint::Rule(P,P.Layer+3,FVector2D(Plate.Min.X+3.f,Plate.Max.Y-3.f),FVector2D(Plate.Max.X-3.f,Plate.Min.Y+3.f),LDBroadcast::LiveRed,3.f);}
                     if(Seat.bSelf){LDBroadcastPaint::FillSlab(P,P.Layer+2,FBox2D(FVector2D(X,Plate.Max.Y+2.f),FVector2D(X+W,Plate.Max.Y+5.f)),LDBroadcast::Orange);}
-                    if(Seat.bGraffiti){LDBroadcastPaint::Block(P,P.Layer+2,FBox2D(FVector2D(Plate.Max.X-7.f,Plate.Min.Y-3.f),FVector2D(Plate.Max.X+1.f,Plate.Min.Y+5.f)),LDBroadcast::Gold);}
+                    if(Seat.bCarrier){LDBroadcastPaint::Block(P,P.Layer+2,FBox2D(FVector2D(Plate.Max.X-7.f,Plate.Min.Y-3.f),FVector2D(Plate.Max.X+1.f,Plate.Min.Y+5.f)),LDBroadcast::Gold);}
                     if(Seat.bLeader){LDBroadcastPaint::Block(P,P.Layer+2,FBox2D(FVector2D(Plate.Min.X-1.f,Plate.Min.Y-3.f),FVector2D(Plate.Min.X+7.f,Plate.Min.Y+5.f)),LDBroadcast::LiveRed);}
                 }
             }),HudBugWidth,HudBugPlateH);
@@ -1822,11 +1822,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     if(Workshop){Workshop->ApplyTextScale(TextScale);}
     const FLDDemoContentDefinitions* Content=DisplayDefinitions();
 
-    // The final field is Turf Rush: the panel shows the scores, the turfs and the emblems instead of one flagpole.
-    const LDHUD::FCircleView Circle=Public.Showdown.bStarted
-        ?LDHUD::TurfCircle(Public,O.ContenderId,[&Lobby](const FGuid& Id){return LDHUD::RosterName(Lobby,Id);},bClock,NowMs)
-        :LDHUD::Circle(Public,LDHUD::RosterName(Lobby,Public.Occupier),LDHUD::RosterName(Lobby,Public.GraffitiOwner),bClock,NowMs,
-            Content?Content->Parameters.CaptureSprayMs:0,Content?Content->Parameters.CaptureGuardMs:0);
+    // The top-left phase line; while the final field runs, the turf's guidance strip (TurfBar) takes its place.
+    const LDHUD::FCircleView Circle=LDHUD::Circle(Public,bClock,NowMs);
     // The rest services panel replaces the rest's top lines; the 构筑 tray in the corner does not.
     const bool bChoicesRestOpen=Public.Phase==ELDMatchPhase::Rest&&ChoicesPanel&&ChoicesPanel->IsPanelOpen()&&!ChoicesPanel->IsTrayOpen();
     const bool bFieldPhase=Public.Phase==ELDMatchPhase::Development||Public.Phase==ELDMatchPhase::CaptureOpen;
@@ -1859,7 +1856,13 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     const bool bRestPlanning=Public.Phase==ELDMatchPhase::Rest&&Public.Timeline.Step==ELDRestStep::Build;
     HudSetText(PhaseText,Circle.Head);
     // While the final field is open its state moves to the top-centre bar (PaintMoments); the top-left keeps the closure line only.
-    TurfBarView=bOwnMatch?LDHUD::TurfBar(Public,O.ContenderId,[&Lobby](const FGuid& Id){return LDHUD::SeatOf(Lobby,Id);},bClock,NowMs):LDHUD::FTurfBarView();
+    {
+        // The own feet measure the way to the gate while carrying.
+        const APawn* OwnPawn=PC->GetPawn();
+        const FVector OwnFeet=OwnPawn?OwnPawn->GetActorLocation():FVector::ZeroVector;
+        TurfBarView=bOwnMatch?LDHUD::TurfBar(Public,O.ContenderId,[&Lobby](const FGuid& Id){return LDHUD::SeatOf(Lobby,Id);},bClock,NowMs,
+            OwnPawn?&OwnFeet:nullptr):LDHUD::FTurfBarView();
+    }
     TurfChannelShield=TurfBarView.bOwnChannel?LDHUD::ChannelShield(OwnCombat):LDHUD::EChannelShield::None;
     bReadModelLive|=TurfBarView.bShown;
     const bool bPhaseLine=!TurfBarView.bShown&&!bChoicesRestOpen&&(Public.Phase!=ELDMatchPhase::Development||Public.Showdown.bStarted)&&Public.Phase!=ELDMatchPhase::Rest;
@@ -2764,21 +2767,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             }
         }
     }
-    if(Public.GraffitiOwner.IsValid())
-    {
-        LDHUD::FTacticalSighting& OwnerSight=ScoreSightings.FindOrAdd(Public.GraffitiOwner);
-        OwnerSight.Presentation=Public.GraffitiPresentation;
-        const int64 GuardTarget=Public.Showdown.bStarted&&Public.Showdown.GuardMs>0
-            ?Public.Showdown.GuardMs:(Content&&Content->Parameters.CaptureGuardMs>0?Content->Parameters.CaptureGuardMs:20000);
-        if(Public.CircleState==ELDCircleState::Guarded&&bClock&&Public.GuardDueAtMs>0)
-        {
-            OwnerSight.KnownGuardMs=FMath::Clamp<int64>(GuardTarget-FMath::Max<int64>(0,Public.GuardDueAtMs-NowMs),0,GuardTarget);
-        }
-        else
-        {
-            OwnerSight.KnownGuardMs=FMath::Max<int64>(OwnerSight.KnownGuardMs,Public.GuardKeptMs);
-        }
-    }
 
     // #328 §4.3: TargetCard live view + 2.5s 55%-alpha lost-vision snapshot + seamless re-sight resume.
     if(LastTargetMatch!=O.Match)
@@ -3230,7 +3218,8 @@ void ULDHUD::RefreshScoreboard(const ALDGameState& Public,const FLDOwnerState& O
     ScoreBoard=LDHUD::BuildTacticalScoreboard(Public.PublicMatch,Public.KillFeed,
         Public.DemoLobby,Own.ContenderId,ScoreSightings,PC->ReadOwnProgression(),DisplayDefinitions(),bClock,NowMs,
         ALDVFXTestGameMode::IsTestWorld(GetWorld()));
-    bReadModelLive|=Public.PublicMatch.GraffitiOwner.IsValid()&&Public.PublicMatch.CircleState==ELDCircleState::Guarded;
+    // A running spray on the final turf fills its row's bar.
+    bReadModelLive|=Public.PublicMatch.Showdown.bStarted&&Public.PublicMatch.Sprays.ContainsByPredicate([](const FLDSprayView& Spray){return Spray.bRunning;});
     const float Scale=AppliedScale>0.f?AppliedScale:1.f;
     const float Height=HudScoreHeadH*Scale+float(FMath::Max(1,ScoreBoard.Num()))*(HudScoreRowH*Scale+HudScoreGap);
     if(ScoreSpot&&!FMath::IsNearlyEqual(ScoreSpot->GetHeightOverride(),Height)){ScoreSpot->SetHeightOverride(Height);}
@@ -3240,7 +3229,7 @@ void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& P) const
 {
     // The tactical board (on air): a header slab with the board's name and the column labels, then one lower-third row per
     // contender: seat plate, name (orange tick for the own row, a gold 热搜 chip for the leader), the last seen level, the
-    // guard bar of the flag, K / D / A figures, the actives seen in public and the revealed final mod.
+    // final turf's spray bar, K / D / A figures, the actives seen in public and the revealed final mod.
     const float Scale=AppliedScale>0.f?AppliedScale:1.f;
     const float Width=float(P.Geometry.GetLocalSize().X);
     const float HeadH=HudScoreHeadH*Scale,RowH=HudScoreRowH*Scale;
@@ -3248,16 +3237,16 @@ void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& P) const
     const FSlateFontInfo NameFont=LDBroadcastPaint::LabelFont(LDBroadcast::TypeBody,true,Scale);
     const FSlateFontInfo Fig=LDBroadcastPaint::FigureFont(LDBroadcast::TypeLabel,Scale);
     const FSlateFontInfo FigSmall=LDBroadcastPaint::FigureFont(LDBroadcast::TypeSmall,Scale);
-    // Column anchors as fractions of the board (they hold at every width): name, level, guard, K, D, A, actives, final mod.
-    const float XName=.075f,XLevel=.36f,XGuard=.43f,XKills=.62f,XDeaths=.67f,XAssists=.72f,XActives=.77f,XFinal=.885f;
+    // Column anchors as fractions of the board (they hold at every width): name, level, spray, K, D, A, actives, final mod.
+    const float XName=.075f,XLevel=.36f,XSpray=.43f,XKills=.62f,XDeaths=.67f,XAssists=.72f,XActives=.77f,XFinal=.885f;
     const auto At=[Width](float Fraction){return Width*Fraction;};
     // Header: the board's name on the ink slab, the column labels in grey.
     LDBroadcastPaint::FillSlab(P,P.Layer,FBox2D(FVector2D(0.,0.),FVector2D(Width,HeadH-4.f)),LDBroadcast::Ink.CopyWithNewOpacity(.94f));
     LDBroadcastPaint::Block(P,P.Layer+1,FBox2D(FVector2D(0.,HeadH-6.f),FVector2D(Width,HeadH-4.f)),LDBroadcast::White);
     const float HeadMid=(HeadH-4.f)*.5f;
     LDBroadcastPaint::Text(P,P.Layer+2,LDTerms::Scoreboard,LDBroadcastPaint::LabelFont(LDBroadcast::TypeLabel,true,Scale),FVector2D(18.f,HeadMid),LDBroadcast::White,FVector2D(0.,.5));
-    const TCHAR* Labels[]={TEXT("等级"),TEXT("涂鸦守点"),TEXT("击杀"),TEXT("阵亡"),TEXT("助攻"),TEXT("目击技能"),TEXT("徽章")};
-    const float LabelX[]={XLevel,XGuard,XKills,XDeaths,XAssists,XActives,XFinal};
+    const TCHAR* Labels[]={TEXT("等级"),TEXT("喷漆"),TEXT("击杀"),TEXT("阵亡"),TEXT("助攻"),TEXT("目击技能"),TEXT("徽章")};
+    const float LabelX[]={XLevel,XSpray,XKills,XDeaths,XAssists,XActives,XFinal};
     for(int32 Index=0;Index<7;++Index)
     {
         LDBroadcastPaint::Text(P,P.Layer+2,Labels[Index],Small,FVector2D(At(LabelX[Index]),HeadMid),LDBroadcast::Grey,FVector2D(0.,.5));
@@ -3293,11 +3282,11 @@ void ULDHUD::PaintScoreboard(const LDUIPaint::FContext& P) const
             LDBroadcastPaint::Text(P,P.Layer+3,TEXT("热搜"),Chip,FVector2D(X+7.f,Mid),LDBroadcast::Ink,FVector2D(0.,.5));
         }
         LDBroadcastPaint::Text(P,P.Layer+2,R.LevelText,Fig,FVector2D(At(XLevel),Mid),R.bSelf?LDBroadcast::Orange:LDBroadcast::White,FVector2D(0.,.5));
-        // The guard bar of the main flag: the fill in white, the seconds in grey over it.
-        const FBox2D Guard(FVector2D(At(XGuard),Mid+2.f*Scale),FVector2D(At(XKills)-28.f,Mid+10.f*Scale));
-        LDBroadcastPaint::FBar Bar;Bar.Fraction=FMath::Clamp(R.GraffitiFraction,0.f,1.f);Bar.Fill=R.GraffitiFraction>0.f?LDBroadcast::White:LDBroadcast::Mute;
-        LDBroadcastPaint::Bar(P,P.Layer+2,Guard,Bar);
-        LDBroadcastPaint::Text(P,P.Layer+2,R.GraffitiText,FigSmall,FVector2D(At(XGuard),Mid-2.f*Scale),LDBroadcast::Grey,FVector2D(0.,1.));
+        // The final turf's spray: the fill in white, the seconds in grey over it (empty before the final field).
+        const FBox2D SprayBox(FVector2D(At(XSpray),Mid+2.f*Scale),FVector2D(At(XKills)-28.f,Mid+10.f*Scale));
+        LDBroadcastPaint::FBar Bar;Bar.Fraction=FMath::Clamp(R.SprayFraction,0.f,1.f);Bar.Fill=R.SprayFraction>0.f?LDBroadcast::White:LDBroadcast::Mute;
+        LDBroadcastPaint::Bar(P,P.Layer+2,SprayBox,Bar);
+        LDBroadcastPaint::Text(P,P.Layer+2,R.SprayText,FigSmall,FVector2D(At(XSpray),Mid-2.f*Scale),LDBroadcast::Grey,FVector2D(0.,1.));
         const uint64 Counts[]={R.Kills,R.Deaths,R.Assists};
         const float CountX[]={XKills,XDeaths,XAssists};
         for(int32 Index=0;Index<3;++Index)
@@ -3398,7 +3387,7 @@ void ULDHUD::RefreshResult(ALDPlayerController& PC,const ALDGameState& Public)
         if(bReady){ResultShownAt=Now;}
     }
     HudSetShown(ResultActionsBox,bReady&&!bMoment,ESlateVisibility::Visible);
-    if(!bReady){ShownResultId.Invalidate();ShownResultSerial=0;ResultShownAt=-1.;if(ResultReport){ResultReport->SetMoment(-1.f,Public.PublicMatch.Gates);}return;}
+    if(!bReady){ShownResultId.Invalidate();ShownResultSerial=0;ResultShownAt=-1.;if(ResultReport){ResultReport->SetMoment(-1.f);}return;}
     if(ShownResultId!=Result.ResultId||ShownResultSerial!=Result.ResultSerial)
     {
         ShownResultId=Result.ResultId;ShownResultSerial=Result.ResultSerial;
@@ -3408,11 +3397,11 @@ void ULDHUD::RefreshResult(ALDPlayerController& PC,const ALDGameState& Public)
     if(ResultReport){ResultReport->Present(Result,PC.OwnerState.ContenderId,PC.DamageSummary,DisplayDefinitions(),DisplayContent.Get());}
     if(bMoment)
     {
-        if(ResultReport){ResultReport->SetMoment(float(FMath::Max(0.,Now-ResultShownAt)),Public.PublicMatch.Gates);}
+        if(ResultReport){ResultReport->SetMoment(float(FMath::Max(0.,Now-ResultShownAt)));}
         bResultTicking=true;
         return;
     }
-    if(ResultReport){ResultReport->SetMoment(-1.f,Public.PublicMatch.Gates);}
+    if(ResultReport){ResultReport->SetMoment(-1.f);}
     // 再来一局: the present humans' votes and the automatic return, both from the public room of this result.
     const bool bRoomOfResult=Room.Generation==Result.Generation&&Room.Phase==ELDMatchPhase::Results;
     const int32 Votes=bRoomOfResult?Room.RematchVotes.Num():0;
@@ -3574,10 +3563,10 @@ void ULDHUD::PaintFeed(const LDUIPaint::FContext& P) const
             const FLinearColor ActorInk=bPlate?LDBroadcast::SeatInk(uint8(Line.EmblemSeat)):LDBroadcast::White;
             if(Line.Emblem==EEmblem::Minted)
             {
-                // The turf's letter tile in the new owner's ink, then the emblem it minted.
+                // The turf's spray tile in the sprayer's ink, then the emblem it minted.
                 const FBox2D Tile(FVector2D(X,Mid-Cell*.5f),FVector2D(X+Cell,Mid+Cell*.5f));
                 LDBroadcastPaint::FillSlab(R,R.Layer+1,Tile,ActorInk);
-                LDBroadcastPaint::Text(R,R.Layer+2,FString(1,&Line.EmblemTurf),LDBroadcastPaint::LabelFont(Cell*.7f,true),Tile.GetCenter(),
+                LDBroadcastPaint::Text(R,R.Layer+2,FString(TEXT("喷")),LDBroadcastPaint::LabelFont(Cell*.7f,true),Tile.GetCenter(),
                     bPlate?LDBroadcast::SeatFigure(uint8(Line.EmblemSeat)):LDBroadcast::Ink,FVector2D(.5,.5));
                 X+=Cell+CellGap;
             }
@@ -3743,139 +3732,129 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             LDBroadcastPaint::Text(P,P.Layer+7,StageNextTitle,Label,Mid,LDBroadcast::White,FVector2D(.5,.5));
         }
     }
-    // The final's turf bar, wordless: own plate and score pips, the leader's, the three turf tiles, the emblems, the own bar.
+    // The final's guidance strip (LDHUD::TurfBar, App Spec §2.2): the one goal and its own facts on the first row, then every
+    // contender's avatar with his delivered emblems as pips over it and his spray as a mini bar under it.
     if(bShown&&TurfBarView.bShown)
     {
         const LDHUD::FTurfBarView& V=TurfBarView;
-        const float H=78.f,Pad=16.f,Gap=12.f,PlateW=40.f,PlateH=34.f,Pip=16.f,PipGap=5.f,TileW=60.f,TileGap=8.f,EmblemW=34.f;
-        const FSlateFontInfo Figure=LDBroadcastPaint::FigureFont(24.f);
-        const auto ScoreW=[&](int32 Seat){return Seat==INDEX_NONE?0.f:PlateW+8.f+float(FMath::Max(V.WinScore,1))*(Pip+PipGap)-PipGap;};
-        const bool bLeader=V.LeaderSeat!=INDEX_NONE&&V.LeaderScore>0;
-        const FString CarriedCount=FString::Printf(TEXT("%d"),V.Carried),DroppedCount=FString::Printf(TEXT("%d"),V.Dropped);
-        const float CountW=float(LDBroadcastPaint::Measure(TEXT("0"),Figure).X)+4.f;
-        const float EmblemsW=V.bCarrying?EmblemW:(V.Carried>0?EmblemW*.7f+CountW:0.f)+(V.Dropped>0?(V.Carried>0?Gap:0.f)+EmblemW*.7f+CountW:0.f);
-        const float TilesW=float(V.Tiles.Num())*(TileW+TileGap)-(V.Tiles.IsEmpty()?0.f:TileGap);
-        const float W=Pad+ScoreW(V.SelfSeat)+(bLeader?Gap*2.f+ScoreW(V.LeaderSeat):0.f)+Gap*2.f+TilesW+(EmblemsW>0.f?Gap*2.f+EmblemsW:0.f)+Pad;
-        const float X0=FMath::RoundToFloat(float(Size.X)*.5f-W*.5f),Y0=float(Size.Y)*.06f,Mid=Y0+H*.5f-3.f;
+        const float Pad=14.f,Gap=10.f,RowH=40.f,PlateW=36.f,PlateH=30.f,SeatGap=10.f,PipH=4.f,PipGap=2.f,MiniH=4.f,LifeW=160.f,SprayW=220.f,Icon=11.f;
+        const FSlateFontInfo HeadFont=LDBroadcastPaint::LabelFont(26.f,true),ClockFont=LDBroadcastPaint::FigureFont(26.f),DistFont=LDBroadcastPaint::FigureFont(18.f);
+        const bool bSprayRow=V.Goal==LDHUD::ETurfGoal::Spray;
+        const bool bLifeRow=V.LifeLeft>=0.f&&(V.Goal==LDHUD::ETurfGoal::Intercept||V.Goal==LDHUD::ETurfGoal::Deliver||V.Goal==LDHUD::ETurfGoal::Pickup);
+        const bool bCarrierPlate=V.Goal==LDHUD::ETurfGoal::Intercept&&V.CarrierSeat!=INDEX_NONE;
+        const float HeadW=float(LDBroadcastPaint::Measure(V.Head,HeadFont).X);
+        const float DistW=V.Distance.IsEmpty()?0.f:float(LDBroadcastPaint::Measure(V.Distance,DistFont).X);
+        const float ClockW=V.Countdown.IsEmpty()?0.f:float(LDBroadcastPaint::Measure(V.Countdown,ClockFont).X);
+        const float FirstW=Icon*2.f+8.f+HeadW+(bCarrierPlate?Gap+PlateW:0.f)+(DistW>0.f?Gap+DistW:0.f)+(bSprayRow?Gap*1.5f+SprayW:0.f)
+            +(bLifeRow?Gap+LifeW:0.f)+(ClockW>0.f?Gap+ClockW:0.f);
+        const float SeatsW=V.Seats.IsEmpty()?0.f:float(V.Seats.Num())*(PlateW+SeatGap)-SeatGap;
+        const float W=Pad*2.f+FMath::Max(FirstW,SeatsW);
+        const float H=Pad+RowH+6.f+PipH+PipGap+PlateH+PipGap+MiniH+Pad;
+        const float X0=FMath::RoundToFloat(float(Size.X)*.5f-W*.5f),Y0=float(Size.Y)*.06f,Mid=Y0+Pad+RowH*.5f;
         LDBroadcastPaint::FillSlab(P,P.Layer+6,FBox2D(FVector2D(X0,Y0),FVector2D(X0+W,Y0+H)),LDBroadcast::Ink.CopyWithNewOpacity(.94f));
-        // The emblem: a gold diamond on an ink rim; an empty one is only its rim line.
-        const auto Diamond=[&](FVector2D C,float R,const FLinearColor& Fill,bool bFilled,int32 Layer)
+        const float Pulse=.55f+.45f*float(FMath::Abs(FMath::Sin(FPlatformTime::Seconds()*4.)));
+        // The emblem: a gold diamond on an ink rim.
         {
-            const TArray<FVector2D> Outer{C+FVector2D(0.,-R),C+FVector2D(R,0.),C+FVector2D(0.,R),C+FVector2D(-R,0.)};
-            P.Polygon(Layer,Outer,LDUIPaint::FFill::Solid(bFilled?LDBroadcast::Ink:Fill.CopyWithNewOpacity(.35f)));
-            const float I=R-(bFilled?3.f:2.f);
-            P.Polygon(Layer+1,{C+FVector2D(0.,-I),C+FVector2D(I,0.),C+FVector2D(0.,I),C+FVector2D(-I,0.)},
-                LDUIPaint::FFill::Solid(bFilled?Fill:LDBroadcast::Ink));
-        };
-        float X=X0+Pad;
-        const auto Score=[&](int32 Seat,int32 Points,const FLinearColor& Ink)
+            const FVector2D C(X0+Pad+Icon,Mid);
+            P.Polygon(P.Layer+7,{C+FVector2D(0.,-Icon),C+FVector2D(Icon,0.),C+FVector2D(0.,Icon),C+FVector2D(-Icon,0.)},LDUIPaint::FFill::Solid(LDBroadcast::Ink));
+            const float I=Icon-3.f;
+            P.Polygon(P.Layer+8,{C+FVector2D(0.,-I),C+FVector2D(I,0.),C+FVector2D(0.,I),C+FVector2D(-I,0.)},LDUIPaint::FFill::Solid(LDBroadcast::Gold));
+        }
+        float X=X0+Pad+Icon*2.f+8.f;
+        LDBroadcastPaint::Text(P,P.Layer+8,V.Head,HeadFont,FVector2D(X,Mid),V.Goal==LDHUD::ETurfGoal::Wait?LDBroadcast::Grey:LDBroadcast::White,FVector2D(0.,.5));
+        X+=HeadW;
+        if(bCarrierPlate)
         {
+            X+=Gap;
             const FBox2D Plate(FVector2D(X,Mid-PlateH*.5f),FVector2D(X+PlateW,Mid+PlateH*.5f));
-            LDBroadcastPaint::SeatPlate(P,P.Layer+7,Plate,Seat);
-            // Match point: the carrier one delivery from the win glows gold.
-            if(Seat!=INDEX_NONE&&V.MatchPointSeats.Contains(Seat))
-            {
-                const float Glow=.55f+.45f*float(FMath::Abs(FMath::Sin(FPlatformTime::Seconds()*4.)));
-                LDBroadcastPaint::Frame(P,P.Layer+8,FBox2D(Plate.Min-FVector2D(3.,3.),Plate.Max+FVector2D(3.,3.)),LDBroadcast::Gold.CopyWithNewOpacity(Glow),3.f);
-            }
-            X+=PlateW+8.f;
-            for(int32 Index=0;Index<FMath::Max(V.WinScore,1);++Index)
-            {
-                Diamond(FVector2D(X+Pip*.5f,Mid),Pip*.5f+1.f,Ink,Index<Points,P.Layer+7);
-                X+=Pip+PipGap;
-            }
-            X-=PipGap;
-        };
-        if(V.SelfSeat!=INDEX_NONE){Score(V.SelfSeat,V.Score,LDBroadcast::Orange);}
-        if(bLeader)
-        {
-            X+=Gap;LDBroadcastPaint::Rule(P,P.Layer+7,FVector2D(X,Y0+14.f),FVector2D(X,Y0+H-18.f),LDBroadcast::Mute,2.f);X+=Gap;
-            Score(V.LeaderSeat,V.LeaderScore,LDBroadcast::SeatInk(uint8(V.LeaderSeat)));
+            LDBroadcastPaint::SeatPlate(P,P.Layer+7,Plate,V.CarrierSeat);
+            LDBroadcastPaint::Frame(P,P.Layer+8,FBox2D(Plate.Min-FVector2D(2.,2.),Plate.Max+FVector2D(2.,2.)),LDBroadcast::Gold,2.f);
+            X+=PlateW;
         }
-        X+=Gap;LDBroadcastPaint::Rule(P,P.Layer+7,FVector2D(X,Y0+14.f),FVector2D(X,Y0+H-18.f),LDBroadcast::Mute,2.f);X+=Gap;
-        const FSlateFontInfo Letter=LDBroadcastPaint::LabelFont(30.f,true),Small=LDBroadcastPaint::FigureFont(18.f);
-        for(const LDHUD::FTurfTileView& Tile:V.Tiles)
+        if(DistW>0.f)
         {
-            const FBox2D Box(FVector2D(X,Y0+9.f),FVector2D(X+TileW,Y0+H-21.f));
-            const bool bOwned=Tile.OwnerSeat!=INDEX_NONE,bContest=Tile.State==ELDCircleState::Contested,bCool=Tile.State==ELDCircleState::Cooling;
-            const FLinearColor Fill=Tile.State==ELDCircleState::NotOpen?LDBroadcast::Mute:bOwned?LDBroadcast::SeatInk(uint8(Tile.OwnerSeat)):LDBroadcast::Raised;
-            LDBroadcastPaint::FillSlab(P,P.Layer+7,Box,bCool?Fill.CopyWithNewOpacity(.4f):Fill);
-            if(bContest){LDBroadcastPaint::Frame(P,P.Layer+8,Box,LDBroadcast::LiveRed,3.f);}
-            else if(Tile.bOwn){LDBroadcastPaint::Frame(P,P.Layer+8,Box,LDBroadcast::Orange,3.f);}
-            const FLinearColor LetterInk=bOwned&&!bCool?LDBroadcast::SeatFigure(uint8(Tile.OwnerSeat)):LDBroadcast::White;
-            LDBroadcastPaint::Text(P,P.Layer+9,FString(1,&Tile.Letter),Letter,Box.GetCenter()-FVector2D(bCool?8.:0.,0.),LetterInk,FVector2D(.5,.5));
-            if(bCool&&Tile.CoolSeconds>0)
-            {LDBroadcastPaint::Text(P,P.Layer+9,FString::Printf(TEXT("%d"),Tile.CoolSeconds),Small,FVector2D(Box.Max.X-5.f,Box.Max.Y-3.f),LDBroadcast::White,FVector2D(1.,1.));}
-            const FBox2D Track(FVector2D(X,Y0+H-17.f),FVector2D(X+TileW,Y0+H-11.f));
-            if(Tile.Progress>=0.f)
-            {
-                LDBroadcastPaint::Block(P,P.Layer+7,Track,LDBroadcast::White.CopyWithNewOpacity(.16f));
-                const FLinearColor BarInk=bContest?LDBroadcast::LiveRed:Tile.BarSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(Tile.BarSeat)):LDBroadcast::White;
-                LDBroadcastPaint::Block(P,P.Layer+8,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,Tile.Progress),Track.Max.Y)),BarInk);
-            }
-            X+=TileW+TileGap;
+            X+=Gap;
+            LDBroadcastPaint::Text(P,P.Layer+8,V.Distance,DistFont,FVector2D(X,Mid),LDBroadcast::Grey,FVector2D(0.,.5));
+            X+=DistW;
         }
-        X-=TileGap;
-        if(EmblemsW>0.f)
+        if(bSprayRow)
         {
-            X+=Gap;LDBroadcastPaint::Rule(P,P.Layer+7,FVector2D(X,Y0+14.f),FVector2D(X,Y0+H-18.f),LDBroadcast::Mute,2.f);X+=Gap;
-            if(V.bCarrying){Diamond(FVector2D(X+EmblemW*.5f,Mid),EmblemW*.5f,LDBroadcast::Gold,true,P.Layer+7);}
-            else
-            {
-                // Out on the field: the carried emblems, then the dropped ones (a struck diamond), each with its count.
-                const auto Count=[&](const FString& Text,bool bDropped)
-                {
-                    const float R=EmblemW*.35f;
-                    const FVector2D C(X+R,Mid);
-                    Diamond(C,R,LDBroadcast::Gold,!bDropped,P.Layer+7);
-                    if(bDropped){LDBroadcastPaint::Rule(P,P.Layer+9,C+FVector2D(-R,R),C+FVector2D(R,-R),LDBroadcast::LiveRed,3.f);}
-                    X+=R*2.f;
-                    LDBroadcastPaint::Text(P,P.Layer+8,Text,Figure,FVector2D(X+2.f,Mid),LDBroadcast::White,FVector2D(0.,.5));
-                    X+=CountW;
-                };
-                if(V.Carried>0){Count(CarriedCount,false);}
-                if(V.Dropped>0){if(V.Carried>0){X+=Gap;}Count(DroppedCount,true);}
-            }
-        }
-        if(V.bOpening)
-        {
-            // The opening's three steps under the bar, icon first: a turf ring, the emblem, a delivery gate, then the win.
-            const FSlateFontInfo StepFont=LDBroadcastPaint::LabelFont(18.f,true);
-            const FString Steps[]={TEXT("站圈喷漆"),TEXT("守住拿徽章"),TEXT("送到投递口")};
-            const FString Win=FString::Printf(TEXT("%d 分赢"),FMath::Max(V.WinScore,1));
-            const float Icon=18.f,StepGap=10.f,ArrowW=18.f;
-            float GuideW=Pad*2.f+float(LDBroadcastPaint::Measure(Win,StepFont).X)+StepGap;
-            for(const FString& Step:Steps){GuideW+=Icon+6.f+float(LDBroadcastPaint::Measure(Step,StepFont).X)+ArrowW+StepGap;}
-            const float GY=Y0+H+6.f,GH=34.f,GMid=GY+GH*.5f;
-            float GX=FMath::RoundToFloat(float(Size.X)*.5f-GuideW*.5f);
-            LDBroadcastPaint::FillSlab(P,P.Layer+6,FBox2D(FVector2D(GX,GY),FVector2D(GX+GuideW,GY+GH)),LDBroadcast::Ink.CopyWithNewOpacity(.9f));
-            GX+=Pad;
-            for(int32 Index=0;Index<3;++Index)
-            {
-                const FVector2D C(GX+Icon*.5f,GMid);
-                if(Index==0){P.Arc(P.Layer+7,C,Icon*.42f,1.f,LDBroadcast::White,2.5f);}
-                else if(Index==1){Diamond(C,Icon*.5f,LDBroadcast::Gold,true,P.Layer+7);}
-                else{LDBroadcastPaint::Frame(P,P.Layer+7,FBox2D(C-FVector2D(Icon*.4f,Icon*.4f),C+FVector2D(Icon*.4f,Icon*.4f)),LDBroadcast::Gold,2.5f);}
-                GX+=Icon+6.f;
-                GX+=float(LDBroadcastPaint::Text(P,P.Layer+7,Steps[Index],StepFont,FVector2D(GX,GMid),LDBroadcast::White,FVector2D(0.,.5)).GetSize().X);
-                GX+=StepGap*.5f;
-                const FVector2D A(GX+ArrowW*.5f,GMid);const float R=5.f;
-                P.Polygon(P.Layer+7,{A+FVector2D(-R*.7f,-R),A+FVector2D(R*.9f,0.),A+FVector2D(-R*.7f,R)},LDUIPaint::FFill::Solid(LDBroadcast::Orange));
-                GX+=ArrowW+StepGap*.5f;
-            }
-            LDBroadcastPaint::Text(P,P.Layer+7,Win,StepFont,FVector2D(GX,GMid),LDBroadcast::Grey,FVector2D(0.,.5));
-        }
-        if(V.OwnProgress>=0.f)
-        {
-            const FBox2D Track(FVector2D(X0+18.f,Y0+H-7.f),FVector2D(X0+W-18.f,Y0+H-3.f));
+            // The own spray in the own seat ink (grey while another's 画地 freezes it), the floors it cannot fall back below as
+            // white ticks.
+            X+=Gap*1.5f;
+            const FBox2D Track(FVector2D(X,Mid-5.f),FVector2D(X+SprayW,Mid+5.f));
             LDBroadcastPaint::Block(P,P.Layer+7,Track,LDBroadcast::White.CopyWithNewOpacity(.16f));
-            LDBroadcastPaint::Block(P,P.Layer+8,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,V.OwnProgress),Track.Max.Y)),
-                LDBroadcast::Orange);
+            if(V.OwnProgress>0.f)
+            {
+                LDBroadcastPaint::Block(P,P.Layer+8,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,V.OwnProgress),Track.Max.Y)),
+                    V.bOwnFrozen?LDBroadcast::Grey:V.SelfSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(V.SelfSeat)):LDBroadcast::Orange);
+            }
+            for(const float Floor:V.Floors)
+            {
+                const float TickX=float(LDBroadcastPaint::BarX(Track,Floor));
+                LDBroadcastPaint::Rule(P,P.Layer+9,FVector2D(TickX,Track.Min.Y-4.f),FVector2D(TickX,Track.Max.Y+4.f),LDBroadcast::White,2.f);
+            }
             // 盾在人在: a shield at the bar's end while a hard control cannot break it, cracked once the shield runs short.
             if(TurfChannelShield!=LDHUD::EChannelShield::None)
+            {HudPaintChannelShield(P,P.Layer+9,FVector2D(Track.Max.X+9.f,Track.GetCenter().Y-6.f),TurfChannelShield==LDHUD::EChannelShield::Broken);}
+            X+=SprayW;
+        }
+        if(bLifeRow)
+        {
+            // The emblem's life running out, red in its last quarter.
+            X+=Gap;
+            const FBox2D Track(FVector2D(X,Mid-4.f),FVector2D(X+LifeW,Mid+4.f));
+            LDBroadcastPaint::Block(P,P.Layer+7,Track,LDBroadcast::White.CopyWithNewOpacity(.16f));
+            LDBroadcastPaint::Block(P,P.Layer+8,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,V.LifeLeft),Track.Max.Y)),
+                V.LifeLeft<.25f?LDBroadcast::LiveRed:LDBroadcast::Gold);
+            X+=LifeW;
+        }
+        if(ClockW>0.f)
+        {
+            X+=Gap;
+            LDBroadcastPaint::Text(P,P.Layer+8,V.Countdown,ClockFont,FVector2D(X,Mid),V.Goal==LDHUD::ETurfGoal::Wait?LDBroadcast::White:LDBroadcast::Gold,FVector2D(0.,.5));
+        }
+        // Every contender: WinScore pips (gold for each delivery), the avatar, the spray (grey while a zone freezes it).
+        const float PipTop=Y0+Pad+RowH+6.f,PlateTop=PipTop+PipH+PipGap,MiniTop=PlateTop+PlateH+PipGap;
+        const int32 Pips=FMath::Max(V.WinScore,1);
+        const float PipW=(PlateW-float(Pips-1)*PipGap)/float(Pips);
+        float SeatX=FMath::RoundToFloat(X0+(W-SeatsW)*.5f);
+        for(const LDHUD::FTurfSeatView& Each:V.Seats)
+        {
+            if(Each.Seat!=INDEX_NONE)
             {
-                HudPaintChannelShield(P,P.Layer+9,FVector2D(Track.Max.X+9.f,Track.GetCenter().Y-6.f),TurfChannelShield==LDHUD::EChannelShield::Broken);
+                for(int32 Pip=0;Pip<Pips;++Pip)
+                {
+                    const float PipX=SeatX+float(Pip)*(PipW+PipGap);
+                    LDBroadcastPaint::Block(P,P.Layer+7,FBox2D(FVector2D(PipX,PipTop),FVector2D(PipX+PipW,PipTop+PipH)),Pip<Each.Score?LDBroadcast::Gold:LDBroadcast::Mute);
+                }
+                const FBox2D Plate(FVector2D(SeatX,PlateTop),FVector2D(SeatX+PlateW,PlateTop+PlateH));
+                LDBroadcastPaint::SeatPlate(P,P.Layer+7,Plate,Each.Seat);
+                // Match point: the carrier one delivery from the win glows gold; the carrier is ruled gold, the own seat orange.
+                if(Each.bMatchPoint){LDBroadcastPaint::Frame(P,P.Layer+9,FBox2D(Plate.Min-FVector2D(3.,3.),Plate.Max+FVector2D(3.,3.)),LDBroadcast::Gold.CopyWithNewOpacity(Pulse),3.f);}
+                else if(Each.bCarrier){LDBroadcastPaint::Frame(P,P.Layer+8,FBox2D(Plate.Min-FVector2D(2.,2.),Plate.Max+FVector2D(2.,2.)),LDBroadcast::Gold,2.f);}
+                else if(Each.bSelf){LDBroadcastPaint::Frame(P,P.Layer+8,FBox2D(Plate.Min-FVector2D(2.,2.),Plate.Max+FVector2D(2.,2.)),LDBroadcast::Orange,2.f);}
+                if(Each.Spray>=0.f)
+                {
+                    const FBox2D Mini(FVector2D(SeatX,MiniTop),FVector2D(SeatX+PlateW,MiniTop+MiniH));
+                    LDBroadcastPaint::Block(P,P.Layer+7,Mini,LDBroadcast::White.CopyWithNewOpacity(.16f));
+                    if(Each.Spray>0.f)
+                    {
+                        LDBroadcastPaint::Block(P,P.Layer+8,FBox2D(Mini.Min,FVector2D(LDBroadcastPaint::BarX(Mini,Each.Spray),Mini.Max.Y)),
+                            Each.bSprayRunning?LDBroadcast::SeatInk(uint8(Each.Seat)):LDBroadcast::Grey);
+                    }
+                }
             }
+            SeatX+=PlateW+SeatGap;
+        }
+        // Inside the gate: the delivery as a bar along the strip's foot.
+        if(V.Goal==LDHUD::ETurfGoal::Deliver&&V.OwnProgress>=0.f)
+        {
+            const FBox2D Track(FVector2D(X0+18.f,Y0+H-5.f),FVector2D(X0+W-18.f,Y0+H-1.f));
+            LDBroadcastPaint::Block(P,P.Layer+7,Track,LDBroadcast::White.CopyWithNewOpacity(.16f));
+            LDBroadcastPaint::Block(P,P.Layer+8,FBox2D(Track.Min,FVector2D(LDBroadcastPaint::BarX(Track,V.OwnProgress),Track.Max.Y)),LDBroadcast::Gold);
+            if(TurfChannelShield!=LDHUD::EChannelShield::None)
+            {HudPaintChannelShield(P,P.Layer+9,FVector2D(Track.Max.X+9.f,Track.GetCenter().Y-6.f),TurfChannelShield==LDHUD::EChannelShield::Broken);}
         }
     }
     // The match's days through the opening rest: one plate each side by side across the top, under the rest's actions and
@@ -4061,17 +4040,15 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
         const FVector Feet=Self->PresentedLocation()-FVector(0,0,Self->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
         RangeRing(Feet,PC->CombatView.AttackRangeCm,FLinearColor(1.f,1.f,1.f,.22f),1.2f);
     }
-    // Carrying an emblem: a translucent gold arrow on the ground at the own feet points to the nearest delivery gate.
-    if(Self&&TurfBarView.bCarrying)
+    // The final's one goal (LDHUD::TurfBar): a translucent gold arrow on the ground at the own feet points to it (the turf,
+    // the carrier's public marker, the gate, the emblem on the ground) until the own feet stand within its radius.
+    if(Self&&TurfBarView.bShown&&TurfBarView.bHasGoal)
     {
-        const auto* Public=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
         const FVector Feet=Self->PresentedLocation()-FVector(0,0,Self->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()-4.f);
-        const FLDDeliveryGateView* Nearest=nullptr;
-        if(Public){for(const FLDDeliveryGateView& Gate:Public->PublicMatch.Gates)
-        {if(!Nearest||FVector::DistSquared2D(Gate.CentreCm,Feet)<FVector::DistSquared2D(Nearest->CentreCm,Feet)){Nearest=&Gate;}}}
-        if(Nearest&&FVector::DistSquared2D(Nearest->CentreCm,Feet)>FMath::Square(double(Nearest->RadiusCm)))
+        const FVector GoalAt=TurfBarView.GoalCm;
+        if(FVector::DistSquared2D(GoalAt,Feet)>FMath::Square(double(FMath::Max(TurfBarView.GoalRadiusCm,1.f))))
         {
-            const FVector Dir=FVector(Nearest->CentreCm.X-Feet.X,Nearest->CentreCm.Y-Feet.Y,0.).GetSafeNormal();
+            const FVector Dir=FVector(GoalAt.X-Feet.X,GoalAt.Y-Feet.Y,0.).GetSafeNormal();
             const FVector Side(-Dir.Y,Dir.X,0.);
             const FVector Tail=Feet+Dir*90.,Tip=Feet+Dir*250.;
             const FLinearColor Gold(1.f,.80f,.20f,.75f);
