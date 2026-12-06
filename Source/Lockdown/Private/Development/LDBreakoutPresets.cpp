@@ -34,13 +34,13 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
             {TEXT("card_heavy_mallet"), ET::Body}, {TEXT("card_punch_heal"), ET::Body}},
         TEXT("stat_strength"), 26});
     Out.Last().Allocation = {{TEXT("stat_agility"), 13}, {TEXT("stat_physique"), 6}, {TEXT("stat_thick_skin"), 3}};
-    // 连发 L16: Q targeted 再给我来一下 with two 夺劲 and 脑子转得快; W directional 电弧 and 传染; E self 碰瓷护身 and 回春; passives 人头刷新 and 透支.
+    // 连发 L16: Q targeted 再给我来一下 with two 夺劲 and 脑子转得快; W directional 电弧 and 传染; E self 碰瓷护身 and 回春; Q pays in health (血契); passive 人头刷新.
     Out.Add({TEXT("breakout_brain_engine"), TEXT("连发"),
         {{TEXT("craft_q_targeted")}, {TEXT("craft_w_directional")}, {TEXT("craft_e_self")}},
         {{TEXT("build_refresh"), ET::Skill, 0}, {TEXT("build_drain"), ET::Skill, 0}, {TEXT("build_drain"), ET::Skill, 0},
             {TEXT("build_quick_brain"), ET::Skill, 0}, {TEXT("build_spark"), ET::Skill, 1}, {TEXT("build_contagion"), ET::Skill, 1},
             {TEXT("build_guard"), ET::Skill, 2}, {TEXT("build_mend"), ET::Skill, 2}, {TEXT("card_takedown"), ET::Body},
-            {TEXT("card_overdraw"), ET::Body}},
+            {TEXT("build_blood_pact"), ET::Skill, 0}},
         TEXT("stat_brains"), 26});
     Out.Last().Allocation = {{TEXT("stat_physique"), 13}, {TEXT("stat_agility"), 6}, {TEXT("stat_thick_skin"), 3}};
     // 反应堆 L16: Q ground 泼水, 炸得更响 and 炸了回本; W directional 电弧, 腌入味 and 糖葫芦; E targeted 烈焰 and 火上浇油; passive 咒刃回响.

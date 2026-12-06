@@ -2461,6 +2461,8 @@ TArray<LDHUD::FCardDrop> LDHUD::CardDrops(FName Key,const FLDProgressionView& Pr
             const FName Held=ActiveInSlot(Progression,Slot);
             if(!Held.IsNone()){Try(ELDCardTargetKind::Skill,Held);}
         }
+        // An element card also goes on the body (its element on the basics).
+        if(LDSkillCraft::SitsOnBody(*Definition)){Try(ELDCardTargetKind::Body,NAME_None);}
         break;
     default: break;
     }

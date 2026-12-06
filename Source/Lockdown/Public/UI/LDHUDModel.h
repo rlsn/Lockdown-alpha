@@ -889,7 +889,7 @@ namespace LDHUD
     // A crafted skill's release terms for an owner at Level: the blank grown like its card text (G(L), rank 1), each card's
     // level-grown payload and bound cost folded in by LDSkillCraft::AddCopy (the growth LDSkillCraft::Compose applies), and
     // the cards' reshape area; on a 非攻击 slot (bNonAttack) its direct damage zeroed, its cost share and its delivery's
-    // compensation (LDSkillCraft::ApplyNonAttack/AddNonAttack). Other card modifiers on the skill (cooldown_cost ...), haste
+    // compensation (LDSkillCraft::ApplyNonAttack/AddNonAttack). Other card modifiers on the skill (reshape ...), haste
     // and the cooldown floor stay with the server's entry view (FActionInput). bValid false with Error for an unknown card or
     // one the delivery cannot carry.
     struct FCraftTerms
@@ -1432,7 +1432,7 @@ namespace LDHUD
 
 
     // #328 §3: live skill tooltip incorporating real-time AD/AP/MaxHP/Resist/CooldownHaste, installed build
-    // cards (SkillDamageFactor, IdleReadyAmp, SkillGrowth, SkillAdRider, CooldownCost) and Alt/C breakdown.
+    // cards (SkillDamageFactor, IdleReadyAmp, SkillGrowth, SkillAdRider) and Alt/C breakdown.
     struct FLiveSkillTooltip
     {
         FActionDetailView Detail;

@@ -509,7 +509,19 @@ bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDC
     Out.Values=*Values;
     // #198 F: the installed mods of this active rewrite its terms (an unresolvable build is no executable active).
     FString Error;
-    if (!CompileActive(Record.Projection,Source,Out,Error))
+    // 连珠炮 (stat_scale attack speed) reads the attack speed the body really has now: its temporary terms (上头, 盯死一个,
+    // 溜冰场) included; every other term compiles from the build.
+    const FLDAttributeProjection* Compiled=&Record.Projection;
+    FLDAttributeProjection Live;
+    const FLDBodyCombatState* Body=FindEntityBody(Record.Entity);
+    if (Body && !Body->bPendingDeath && (Body->AttributeProjection.Final.AttackSpeed.Numerator!=Record.Projection.Final.AttackSpeed.Numerator
+        || Body->AttributeProjection.Final.AttackSpeed.Denominator!=Record.Projection.Final.AttackSpeed.Denominator))
+    {
+        Live=Record.Projection;
+        Live.Final.AttackSpeed=Body->AttributeProjection.Final.AttackSpeed;
+        Compiled=&Live;
+    }
+    if (!CompileActive(*Compiled,Source,Out,Error))
     {
         UE_LOG(LogLDCombat,Error,TEXT("LD_COMBAT_WORKSHOP_COMPILE_FAILED entity=%s source=%s error=%s"),*LDLog::Id(Record.Entity),
             *LDLog::Source(Source),*Error);
@@ -517,7 +529,6 @@ bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDC
     }
     // Auto-empower: while the experiment runs a learned Q/W/E costs no momentum (only its cooldown limits it).
     if (Record.bUnlimitedSkills || (Source.Kind==ELDCombatSourceKind::Learned && EmpowerTerms())) { Out.Values.MomentumCostP2=0; }
-    if (Record.bUnlimitedSkills) { Out.DashMomentumCostP2=0; }
     return true;
 }
 
@@ -646,16 +657,8 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     if (Body) { View.BlinkUntilMs=BlinkUntilMs(*Body,Source,NowMs); }
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Body || Body->bPendingDeath || !Content) { View.Unavailable=ELDCombatReject::Dead; return View; }
-    // The cost the release would take now (ReleaseAbility): D08 on the innate dash unless a D05 segment is open; nothing for
-    // a K12 health payment.
-    if (Source.Kind==ELDCombatSourceKind::Innate)
-    {
-        View.MomentumCostP2=Body->SplitDashLeft>0 && NowMs<=Body->SplitDashUntilMs ? 0 : Terms.DashMomentumCostP2;
-    }
-    else if (Terms.HPCostBpPerMomentum>0)
-    {
-        View.MomentumCostP2=0;
-    }
+    // The cost the release would take now (ReleaseAbility): nothing for the innate dash or a K12 health payment.
+    if (Source.Kind==ELDCombatSourceKind::Innate || Terms.HPCostBpPerMomentum>0) { View.MomentumCostP2=0; }
     FLDActiveGateInput Gate;
     Gate.NowMs=NowMs;
     Gate.ReadyAtMs=View.ReadyAtMs;
@@ -675,7 +678,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     Gate.MomentumP2=Body->Resources.MomentumP2;
     Gate.MomentumCostP2=View.MomentumCostP2;
     // 分期: a holder short of the cost can still release it (the shortfall becomes cooldown).
-    if (InstallmentApplies(*Body,Source.Kind==ELDCombatSourceKind::Innate,Terms.HPCostBpPerMomentum>0 || Terms.ShortHPCostBpPerMomentum>0,
+    if (InstallmentApplies(*Body,Source.Kind==ELDCombatSourceKind::Innate,Terms.HPCostBpPerMomentum>0,
             Gate.MomentumCostP2))
     { Gate.MomentumCostP2=Gate.MomentumP2; }
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).

@@ -180,15 +180,13 @@ def effect(value):
         ("momentum_ratio", "SecondaryRatioBp"), ("momentum_cap", "LimitP2"), ("slow_resistance", "SecondaryRatioBp"),
         # #198 brace: the record cap and the record's share of the release.
         ("limit", "LimitP2"), ("record_ratio", "SecondaryRatioBp"),
-        # #198 F workshop terms.
-        ("cooldown_ratio", "SecondaryRatioBp"), ("cost_ratio", "CostRatioBp"),
         ("stun_duration", "SecondaryDurationMs"), ("root_duration", "SecondaryDurationMs"), ("cap_ratio", "MultiplierBp"),
         ("shield_cap", "SecondaryRatioBp"),
         # Y09's own skill crit chance.
         ("chance", "RatioBp"),
     ):
         # A05/A10 rates are rationals (card_terms places them).
-        if source in value and not (value.get("op") in ("speed_factor", "overcap_extra_hit") and source == "threshold"):
+        if source in value and not (value.get("op") in ("speed_factor", "overcap_extra_hit", "heavy_mallet") and source == "threshold"):
             result[dest] = scalar(value[source])
     if "damage_ratio" in value:
         destination = {"contact_trap": "SecondaryRatioBp", "overheal_shield": "RatioBp"}.get(value["op"], "MultiplierBp")
@@ -245,10 +243,6 @@ def card_terms(value, result):
         for source, dest in (("area_ratio", "RatioBp"), ("range_ratio", "SecondaryRatioBp"), ("speed_ratio", "MultiplierBp"),
                              ("duration_ratio", "CostRatioBp")):
             result[dest] = scalar(value[source]) if source in value else 0
-    elif op == "effect_amp":
-        for source, dest in (("knockback_ratio", "RatioBp"), ("control_ratio", "SecondaryRatioBp"),
-                             ("restore_ratio", "MultiplierBp"), ("zone_ratio", "CostRatioBp")):
-            result[dest] = scalar(value[source]) if source in value else 0
     elif op == "stat_scale":
         result["ScaleStat"] = ["MaxHP", "Resist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste", "AttackSpeed"].index(value["stat"])
         result["ScaleTerm"] = ["damage", "shield", "impact_damage", "momentum", "area", "control", "knockback",
@@ -261,9 +255,6 @@ def card_terms(value, result):
     elif op == "kill_growth" and "assist_ratio" in value:
         result["RatioBp"] = scalar(value["assist_ratio"])
     # Issue #292 P5 cards.
-    elif op == "cooldown_cost" and "momentum" in value:
-        result["BaseP2"] = 0
-        result["LimitP2"] = scalar(value["momentum"])
     elif op == "basic_projectile":
         result["ExtraDistanceCm"] = rational(value["speed"])
     elif op == "speed_factor":
@@ -287,7 +278,7 @@ def card_terms(value, result):
         result["RatioBp"] = scalar(value["ap_ratio"])
         result["APRatioBp"] = 0
     elif op == "heavy_mallet":
-        result["ExtraDistanceCm"] = rational(value["cap"])
+        result["ExtraDistanceCm"] = rational(value["threshold"])
         result["RatioBp"] = scalar(value["convert_ratio"])
     elif op == "projectile_flight_amp":
         result["SecondaryRatioBp"] = scalar(value["max_ratio"])
@@ -344,6 +335,14 @@ def card_terms(value, result):
         result["SecondaryRatioBp"] = scalar(value["pulse_ratio"])
     elif op == "blink_back":
         result["DurationMs"] = scalar(value["window"])
+    elif op == "chase_steal":
+        result["BaseP2"] = scalar(value["resist"])
+        result["ExtraDurationMs"] = scalar(value["window"]) if "window" in value else 0
+    elif op == "element_handoff":
+        result["DurationMs"] = scalar(value["window"])
+    elif op == "bulk_shove":
+        result["LimitP2"] = scalar(value["hp_step"])
+        result["ExtraDistanceCm"] = rational(value["step_distance"])
     elif op == "demolish":
         result["MultiplierBp"] = 0
         result["RatioBp"] = 0

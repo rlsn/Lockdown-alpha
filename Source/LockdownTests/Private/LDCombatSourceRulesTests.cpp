@@ -202,13 +202,11 @@ bool FLDCombatInnateDashTest::RunTest(const FString& Parameters)
     const int64 Keep = 10000 - ArcaneCut;
     FLDCombatActiveTerms DashTerms;
     DashTerms.CooldownScaleBp = 12500;
-    DashTerms.DashMomentumCostP2 = 2500;
     LDCombatSourceRules::ApplyArcaneDiscount(ELDCombatSourceKind::Innate, ArcaneCut, DashTerms);
     FLDInnateDashTerms Reduced = Base;
     LDCombatSourceRules::ScaleInnateDash(Reduced, DashTerms);
     TestEqual(TEXT("Arcane combines with the dash card's cooldown scale"), Reduced.CooldownMs,
         Base.CooldownMs * (12500 * Keep / 10000) / 10000);
-    TestEqual(TEXT("Arcane discounts the dash card's momentum cost"), DashTerms.DashMomentumCostP2, 2500 * Keep / 10000);
     TestEqual(TEXT("Arcane leaves dash duration intact"), Reduced.DurationMs, Base.DurationMs);
     const FLDDemoAbilityDefinition* BoltSkill = nullptr;
     FLDDemoAbilityValues Lunge;

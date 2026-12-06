@@ -742,7 +742,10 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_boomerang"), true, true, true, true}, {TEXT("build_bulldozer"), false, true, false, false},
         {TEXT("build_bouncy"), true, true, true, true}, {TEXT("build_let_fly"), true, true, true, true},
         {TEXT("build_double_stall"), true, true, true, true}, {TEXT("build_demolish"), true, true, false, true},
-        {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true}};
+        {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true},
+        {TEXT("build_latch_on"), true, true, true, true}, {TEXT("build_pass_it_on"), true, true, true, true},
+        {TEXT("build_juggle"), true, true, true, true}, {TEXT("build_no_loitering"), true, true, true, true},
+        {TEXT("build_shove_through"), true, true, true, true}, {TEXT("build_blood_money"), true, true, true, true}};
     for (const FRow& Row : Rows)
     {
         const FString Id(Row.Id);
@@ -762,8 +765,8 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// The install rule's castability answer: the compiled momentum cost of a crafted skill (blank + craft_cost, then the
-// cooldown_cost ratio as CompileCardActive applies it) against the bar, or the health an hp_cost skill pays.
+// The install rule's castability answer: the compiled momentum cost of a crafted skill (blank + craft_cost) against the
+// bar, or the health an hp_cost skill pays.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftCastableTest, "Lockdown.Rules.SkillCraft.Castable",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -780,16 +783,11 @@ bool FLDSkillCraftCastableTest::RunTest(const FString& Parameters)
     };
     FLDDemoEffectDefinition Craft = Row(ELDDemoEffectOp::CraftCost);
     Craft.BaseP2 = 1000;
-    FLDDemoEffectDefinition Ratio = Row(ELDDemoEffectOp::CooldownCost);
-    Ratio.CostRatioBp = 15000;
-    Ratio.SecondaryRatioBp = 10000;
     FLDDemoEffectDefinition Health = Row(ELDDemoEffectOp::HpCost);
     Health.RatioBp = 40;
     FLDDemoEffectDefinition Negative = Row(ELDDemoEffectOp::CraftCost);
     Negative.BaseP2 = -500;
     const FLDDemoCardDefinition Build = Card(TEXT("build_test"), ELDCardForm::Build, Craft);
-    const FLDDemoCardDefinition Dearer = Card(TEXT("card_test_cost"), ELDCardForm::Skill, Ratio);
-    const FLDDemoCardDefinition Steeper = Card(TEXT("card_test_cost_other"), ELDCardForm::Skill, Ratio);
     const FLDDemoCardDefinition Blood = Card(TEXT("card_test_blood"), ELDCardForm::Skill, Health);
     const FLDDemoCardDefinition Refund = Card(TEXT("build_test_refund"), ELDCardForm::Build, Negative);
     FLDDemoAbilityValues Blank;
@@ -798,15 +796,13 @@ bool FLDSkillCraftCastableTest::RunTest(const FString& Parameters)
 
     TestTrue(TEXT("The bare blank is castable"), LDSkillCraft::Castable(Blank, {}, 10000, Cost) && Cost == 3000);
     TestTrue(TEXT("Every build copy adds its craft cost"), LDSkillCraft::Castable(Blank, {&Build, &Build}, 10000, Cost) && Cost == 5000);
-    TestTrue(TEXT("A cost ratio multiplies the summed cost"), LDSkillCraft::Castable(Blank, {&Build, &Build, &Dearer}, 10000, Cost)
-        && Cost == 7500);
-    TestTrue(TEXT("Copies of one ratio card add their deltas, and a cost equal to the bar is castable"),
-        LDSkillCraft::Castable(Blank, {&Build, &Dearer, &Build, &Dearer}, 10000, Cost) && Cost == 10000);
-    TestFalse(TEXT("A cost over the bar is not castable"), LDSkillCraft::Castable(Blank, {&Build, &Dearer, &Build, &Dearer}, 9999, Cost));
-    TestFalse(TEXT("Different ratio cards multiply"), LDSkillCraft::Castable(Blank, {&Build, &Build, &Dearer, &Steeper}, 10000, Cost));
-    TestEqual(TEXT("The multiplied cost"), Cost, int64(11250));
+    const TArray<const FLDDemoCardDefinition*> Seven{&Build, &Build, &Build, &Build, &Build, &Build, &Build};
+    TestTrue(TEXT("A cost equal to the bar is castable"), LDSkillCraft::Castable(Blank, Seven, 10000, Cost) && Cost == 10000);
+    TestFalse(TEXT("A cost over the bar is not castable"), LDSkillCraft::Castable(Blank, Seven, 9999, Cost));
+    TArray<const FLDDemoCardDefinition*> Paid = Seven;
+    Paid.Append({&Build, &Build, &Build, &Blood});
     TestTrue(TEXT("A skill paid in health is castable over the bar while the health stays below max HP"),
-        LDSkillCraft::Castable(Blank, {&Build, &Build, &Dearer, &Steeper, &Blood}, 10000, Cost) && Cost == 11250);
+        LDSkillCraft::Castable(Blank, Paid, 10000, Cost) && Cost == 13000);
     FLDDemoAbilityValues Dear;
     Dear.MomentumCostP2 = 30000;
     TestFalse(TEXT("A health cost of the whole max HP is not castable"), LDSkillCraft::Castable(Dear, {&Blood}, 100000, Cost));
@@ -913,8 +909,8 @@ bool FLDSkillCraftRecipeTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// The generic passives read a release's composed delivery and effects: delivery_amp only on its delivery, effect_amp on
-// every release; copies and cards add their deltas, so the result does not depend on their order.
+// The generic passive reads a release's composed delivery: delivery_amp only on its delivery; copies and cards add their
+// deltas, so the result does not depend on their order.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftPassivesTest, "Lockdown.Rules.SkillCraft.Passives",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -933,27 +929,21 @@ bool FLDSkillCraftPassivesTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Any = Row(ELDDemoEffectOp::DeliveryAmp);
     Any.DeliveryMask = MAX_uint8;
     Any.RatioBp = 1000;
-    FLDDemoEffectDefinition Amp = Row(ELDDemoEffectOp::EffectAmp);
-    Amp.RatioBp = 5000;
-    Amp.SecondaryRatioBp = 5000;
-    Amp.MultiplierBp = 10000;
-    Amp.CostRatioBp = 5000;
 
     FLDSkillPassiveTerms Terms;
     TestFalse(TEXT("A flight passive does not reach a ground skill"), LDSkillCraft::AddPassive(ELDDemoTargetMode::GroundPoint, Flight, Terms));
     TestFalse(TEXT("Another operation is no passive"), LDSkillCraft::AddPassive(ELDDemoTargetMode::GroundPoint, Row(ELDDemoEffectOp::Reshape), Terms));
-    for (const FLDDemoEffectDefinition* Effect : {&Ground, &Any, &Amp, &Ground})
+    for (const FLDDemoEffectDefinition* Effect : {&Ground, &Any, &Ground})
     {
         TestTrue(TEXT("The ground skill takes its passives"), LDSkillCraft::AddPassive(ELDDemoTargetMode::GroundPoint, *Effect, Terms));
     }
     FLDSkillPassiveTerms Reversed;
-    for (const FLDDemoEffectDefinition* Effect : {&Ground, &Amp, &Any, &Ground})
+    for (const FLDDemoEffectDefinition* Effect : {&Any, &Ground, &Ground})
     {
         LDSkillCraft::AddPassive(ELDDemoTargetMode::GroundPoint, *Effect, Reversed);
     }
     TestTrue(TEXT("Copies add and the order does not matter"), Terms.AreaBp == 1000 && Terms.ReachBp == 4000 && Terms.LifeBp == 10000
-        && Terms.PushBp == 5000 && Reversed.AreaBp == Terms.AreaBp && Reversed.ReachBp == Terms.ReachBp && Reversed.LifeBp == Terms.LifeBp
-        && Reversed.ZoneBp == Terms.ZoneBp);
+        && Reversed.AreaBp == Terms.AreaBp && Reversed.ReachBp == Terms.ReachBp && Reversed.LifeBp == Terms.LifeBp);
 
     FLDDemoTargetDefinition Target;
     Target.Mode = ELDDemoTargetMode::GroundPoint;
@@ -977,13 +967,11 @@ bool FLDSkillCraftPassivesTest::RunTest(const FString& Parameters)
     const auto Cm = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
     TestEqual(TEXT("A ground skill casts farther"), Cm(Target.RangeCm), 840.);
     const FLDDemoEffectDefinition* Lived = Find(Values, ELDDemoEffectOp::Zone);
-    TestTrue(TEXT("The zone lives longer (delivery and effect life add) and pulses at its own interval"),
-        Lived && Lived->DurationMs == 5000 && Lived->Count == 10 && Lived->IntervalMs == 500);
-    TestEqual(TEXT("The knockback travels farther"), Cm(Find(Values, ELDDemoEffectOp::Knockback)->DistanceCm), 270.);
-    TestEqual(TEXT("A pull turning it too"), Cm(Pull->DistanceCm), 330.);
-    TestEqual(TEXT("A stun lasts longer"), Find(Values, ELDDemoEffectOp::Stun)->DurationMs, int64(900));
-    TestTrue(TEXT("A shield's every coefficient grows"), Find(Values, ELDDemoEffectOp::Shield)->BaseP2 == 14000
-        && Find(Values, ELDDemoEffectOp::Shield)->APRatioBp == 5000);
+    TestTrue(TEXT("The zone lives longer and pulses at its own interval"),
+        Lived && Lived->DurationMs == 4000 && Lived->Count == 8 && Lived->IntervalMs == 500);
+    TestTrue(TEXT("A delivery passive leaves knockback, pull, stun and shield alone"),
+        Cm(Find(Values, ELDDemoEffectOp::Knockback)->DistanceCm) == 180. && Cm(Pull->DistanceCm) == 220.
+        && Find(Values, ELDDemoEffectOp::Stun)->DurationMs == 600 && Find(Values, ELDDemoEffectOp::Shield)->BaseP2 == 7000);
 
     FLDSkillPassiveTerms Bolt;
     TestTrue(TEXT("A flight passive reaches a flight"), LDSkillCraft::AddPassive(ELDDemoTargetMode::DirectionProjectile, Flight, Bolt));
@@ -999,23 +987,6 @@ bool FLDSkillCraftPassivesTest::RunTest(const FString& Parameters)
     Self.RangeCm = {0, 1};
     LDSkillCraft::ApplyPassives(Terms, Self, None, NoPull);
     TestEqual(TEXT("A self skill has no cast range to grow"), Self.RangeCm.Numerator, int64(0));
-    return true;
-}
-
-// short_hp_cost: a bar short of the cost pays all it holds and the shortfall in health at hp_cost's rate.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftShortfallTest, "Lockdown.Rules.SkillCraft.Shortfall",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FLDSkillCraftShortfallTest::RunTest(const FString& Parameters)
-{
-    int64 Momentum = 0, Health = 0;
-    LDSkillCraft::SplitShortfall(3000, 5000, 40, 100000, Momentum, Health);
-    TestTrue(TEXT("A full enough bar pays it all in momentum"), Momentum == 3000 && Health == 0);
-    // 10 momentum short at 0.4% of 1000 HP per momentum: 40 HP.
-    LDSkillCraft::SplitShortfall(3000, 2000, 40, 100000, Momentum, Health);
-    TestTrue(TEXT("A short bar pays all it holds and the rest in health"), Momentum == 2000 && Health == 4000);
-    LDSkillCraft::SplitShortfall(3000, -100, 40, 100000, Momentum, Health);
-    TestTrue(TEXT("An empty bar pays nothing in momentum"), Momentum == 0 && Health == 12000);
     return true;
 }
 
@@ -1301,6 +1272,12 @@ bool FLDSkillCraftRequiresTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A field keeper needs something left on the field"), LDSkillCraft::Legal(Ground, Face, {&Stall}, Offending));
     TestTrue(TEXT("A ground mark is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Mark, &Stall}, Offending));
     TestTrue(TEXT("A creation is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Sack, &Stall}, Offending));
+    // A leap is its caster's own move as a dash is (a shove rides it), and a ground mark gives the element term.
+    const FLDDemoCardDefinition Leap = MakeCard({Row(ELDDemoEffectOp::Leap)}, 0, NAME_None);
+    const FLDDemoCardDefinition Shove = MakeCard({Row(ELDDemoEffectOp::BulkShove)}, Bit(ELDSkillClause::SelfMove), NAME_None);
+    TestFalse(TEXT("A shove needs its caster's own move"), LDSkillCraft::Legal(Ground, Face, {&Shove}, Offending));
+    TestTrue(TEXT("A leap is its caster's own move"), LDSkillCraft::Legal(Ground, Face, {&Leap, &Shove}, Offending));
+    TestTrue(TEXT("A ground mark gives the element term"), (LDSkillCraft::Clauses(Ground, Mark.Effects) & Bit(ELDSkillClause::Element)) != 0);
     return true;
 }
 

@@ -252,7 +252,9 @@ private:
                 : Definition->Form == ELDCardForm::Dash ? ELDCardTargetKind::Dash : ELDCardTargetKind::Body;
             const bool bElement = Definition->ChooseElements.IsEmpty() ? Installed.Element == ELDDemoElement::None
                 : Definition->ChooseElements.Contains(Installed.Element);
-            const bool bPlace = Installed.TargetKind == Expected;
+            // An element build card may also sit on the body (LDSkillCraft::SitsOnBody).
+            const bool bPlace = Installed.TargetKind == Expected
+                || (Installed.TargetKind == ELDCardTargetKind::Body && LDSkillCraft::SitsOnBody(*Definition));
             // A skill card, and a body card releasing one skill (combo_cast), name their learned skill.
             const bool bNamesSkill = Installed.TargetKind == ELDCardTargetKind::Skill
                 || (Installed.TargetKind == ELDCardTargetKind::Body && LDSkillCraft::PicksSkill(*Definition));
@@ -341,14 +343,6 @@ private:
                     Range.Stat = ELDDemoBonusStat::AttackRangeCmFlat;
                     Range.Cm = Effect.DistanceCm;
                     if (!AddBonus(Range, &FAttributeSum::Cards, One, TEXT("Cards.basic_projectile"))) { return false; }
-                }
-                if (Effect.GetOp() == ELDDemoEffectOp::HeavyMallet && Effect.ExtraDistanceCm.Numerator > 0 && Effect.ExtraDistanceCm.Denominator > 0)
-                {
-                    if (AttackSpeedCap.Numerator <= 0 || AttackSpeedCap.Denominator <= 0
-                        || Numbers.LT(Numbers.Value(Effect.ExtraDistanceCm), Numbers.Value(AttackSpeedCap)))
-                    {
-                        AttackSpeedCap = Effect.ExtraDistanceCm;
-                    }
                 }
             }
         }
@@ -594,13 +588,7 @@ private:
         case EAttribute::Resist: Points(P.Resist); break;
         case EAttribute::AttackSpeed:
         {
-            FLDDemoRational MaxAS = P.AttackSpeed.Max;
-            if (AttackSpeedCap.Numerator > 0 && AttackSpeedCap.Denominator > 0
-                && Numbers.LT(Numbers.Value(AttackSpeedCap), Numbers.Value(MaxAS)))
-            {
-                MaxAS = AttackSpeedCap;
-            }
-            Rational(P.AttackSpeed.Min, MaxAS);
+            Rational(P.AttackSpeed.Min, P.AttackSpeed.Max);
             break;
         }
         case EAttribute::MoveSpeed: Rational(P.MoveSpeedCmPerSec.Min, P.MoveSpeedCmPerSec.Max); break;
@@ -675,7 +663,6 @@ private:
             }
         }
         Out.MissingHPAttackSpeedBp = MissingHPAttackSpeedBp;
-        Out.AttackSpeedCap = AttackSpeedCap;
         // Milestones: each stat's allocated points plus one per installed card that names it.
         for (int32 Index = 0; Index < Build.StatPoints.Num(); ++Index)
         {
@@ -730,7 +717,6 @@ private:
     // Each Build.Cards row resolved, in input order, and Y15's summed ratio.
     TArray<FResolvedCard> Cards;
     int64 MissingHPAttackSpeedBp = 0;
-    FLDDemoRational AttackSpeedCap;
 };
 
 // Exact value of one projected attribute as stored in Final.
@@ -900,12 +886,7 @@ FLDAttributeProjectionResult ApplyTemporary(const FLDAttributeProjection& Build,
         case EAttribute::CritChance: bStored = FloorScaled(Value, 10000, 0, 10000, Final.CritChanceBp, bClamped, N); break;
         case EAttribute::AttackSpeed:
         {
-            FLDDemoRational MaxAS = P.AttackSpeed.Max;
-            if (Build.AttackSpeedCap.Numerator > 0 && Build.AttackSpeedCap.Denominator > 0
-                && N.LT(N.Value(Build.AttackSpeedCap), N.Value(MaxAS)))
-            {
-                MaxAS = Build.AttackSpeedCap;
-            }
+            const FLDDemoRational MaxAS = P.AttackSpeed.Max;
             if (Terms.AttackSlowBp > 0)
             {
                 Value = N.Max(N.Value(P.AttackSpeed.Min), Value);

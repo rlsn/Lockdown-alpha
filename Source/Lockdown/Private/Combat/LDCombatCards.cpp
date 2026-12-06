@@ -61,16 +61,6 @@ namespace LDCombatCardsDetail
 
     ELDCombatElement CombatElement(ELDDemoElement Element) { return LDCombatElements::FromDemo(Element); }
 
-    // Copies of one card add (their deltas from x1 sum); different cards multiply (spec §6.1, the rule of §3.7). A sum below
-    // -1 leaves nothing, so the multiplier never goes negative.
-    int64 CardMultiplierBp(const TArray<FLDPassiveEffectRef>& Refs, int64 FLDDemoEffectDefinition::* Field)
-    {
-        TMap<FName,int64> Deltas;
-        for (const FLDPassiveEffectRef& Ref : Refs) { Deltas.FindOrAdd(Ref.Key)+=Ref.Effect.*Field-10000; }
-        int64 Product=10000;
-        for (const TPair<FName,int64>& Pair : Deltas) { Product=Product*FMath::Max<int64>(10000+Pair.Value,0)/10000; }
-        return Product;
-    }
 }
 
 // ---------------------------------------------------------------- resolution
@@ -124,6 +114,9 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
         for (const FLDDemoEffectDefinition& Authored : Card->Effects)
         {
             if (Authored.GetOp()!=Op) { continue; }
+            // An element build card on the body acts through its body row alone (skill_element: its element on the holder's
+            // basics); on a skill that row stays idle and its payload rows compose into the skill (LDSkillCraft::Compose).
+            if (Card->Form==ELDCardForm::Build && (Term.TargetKind==ELDCardTargetKind::Body)!=(Op==ELDDemoEffectOp::SkillElement)) { continue; }
             FLDPassiveEffectRef& Ref=Out.AddDefaulted_GetRef();
             Ref.Key=Term.CardId;
             Ref.Serial=Term.Serial;
@@ -254,7 +247,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
     // delivery's compensation joins the passive terms.
     const bool bNonAttack=Source.Kind==ELDCombatSourceKind::Learned && Projection.NonAttackActives.Contains(Source.DefinitionId);
     // Modular skill crafting: a crafted host first takes the payload and bound costs of its build cards (LDSkillCraft); their
-    // workshop modifiers (reshape, cooldown_cost) then apply below like any other card on this skill.
+    // workshop modifiers (reshape) then apply below like any other card on this skill.
     if (Source.Kind==ELDCombatSourceKind::Learned && Content)
     {
         const FLDDemoAbilityDefinition* Host=nullptr;
@@ -276,24 +269,13 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         Values.Effects.RemoveAt(Index);
         if (Has(ELDDemoEffectOp::Knockback)) { Terms.Pull=Pull; Terms.PullTerms=Pull.Effect; }
     }
-    // K08/K09 on a skill: copies add their deltas, different cards multiply; the cost rounds up to the next 0.01 momentum.
-    TArray<FLDPassiveEffectRef> Costs, Repeats, HPCosts, Splits;
-    if (!CollectCardEffects(Projection,ELDDemoEffectOp::CooldownCost,Content,Costs,Error)
-        || !CollectCardEffects(Projection,ELDDemoEffectOp::AutoRecast,Content,Repeats,Error)
+    TArray<FLDPassiveEffectRef> Repeats, HPCosts, Splits;
+    if (!CollectCardEffects(Projection,ELDDemoEffectOp::AutoRecast,Content,Repeats,Error)
         || !CollectCardEffects(Projection,ELDDemoEffectOp::HpCost,Content,HPCosts,Error)
         || !CollectCardEffects(Projection,ELDDemoEffectOp::DashSplit,Content,Splits,Error))
     { return false; }
-    for (TArray<FLDPassiveEffectRef>* Refs : {&Costs,&Repeats,&HPCosts,&Splits})
+    for (TArray<FLDPassiveEffectRef>* Refs : {&Repeats,&HPCosts,&Splits})
     { Refs->RemoveAll([&Source](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Source); }); }
-    if (!Costs.IsEmpty())
-    {
-        const int64 CooldownBp=CardMultiplierBp(Costs,&FLDDemoEffectDefinition::SecondaryRatioBp);
-        const int64 CostBp=CardMultiplierBp(Costs,&FLDDemoEffectDefinition::CostRatioBp);
-        if (Source.Kind==ELDCombatSourceKind::Innate) { Terms.CooldownScaleBp=Share(Terms.CooldownScaleBp,CooldownBp); }
-        else { Values.CooldownMs=Share(Values.CooldownMs,CooldownBp); }
-        const int64 Cost=Values.MomentumCostP2;
-        Values.MomentumCostP2=Cost/10000*CostBp+(Cost%10000*CostBp+9999)/10000;
-    }
     // K12: health instead of momentum (copies add their health per momentum).
     for (const FLDPassiveEffectRef& Ref : HPCosts) { Terms.HPCostBpPerMomentum+=Ref.Effect.RatioBp; }
     // K06: one repeat per copy, each at the card's share and after its delay.
@@ -309,11 +291,6 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         Terms.SplitSegments=1+Splits.Num();
         Terms.SplitDistanceCm=Splits[0].Effect.DistanceCm;
         Terms.SplitWindowMs=Splits[0].Effect.DurationMs;
-    }
-    // D08: the D dash pays a flat momentum cost (copies add).
-    if (Source.Kind==ELDCombatSourceKind::Innate)
-    {
-        for (const FLDPassiveEffectRef& Ref : Costs) { Terms.DashMomentumCostP2+=Ref.Effect.LimitP2; }
     }
     // Issue #292 P5: K07 grows the host's areas, flight radius and line width; K10 its cast range; K11 its control times (still
     // diminished); D07 lengthens the D dash. Copies add their deltas into one multiplier each.
@@ -408,24 +385,18 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         }
     }
     // The generic passives (body cards) read this learned release's composed delivery and effects, never its ability id:
-    // delivery_amp on the skills of its delivery, effect_amp on every learned skill, short_hp_cost on every learned
-    // release's payment. Copies and cards add their deltas into one multiplier per term (every term at most doubles per copy).
+    // delivery_amp on the skills of its delivery. Copies and cards add their deltas into one multiplier per term (every term
+    // at most doubles per copy).
     FLDSkillPassiveTerms Passives;
     if (Source.Kind==ELDCombatSourceKind::Learned)
     {
-        TArray<FLDPassiveEffectRef> DeliveryAmps, EffectAmps, Shortfalls;
-        if (!CollectCardEffects(Projection,ELDDemoEffectOp::DeliveryAmp,Content,DeliveryAmps,Error)
-            || !CollectCardEffects(Projection,ELDDemoEffectOp::EffectAmp,Content,EffectAmps,Error)
-            || !CollectCardEffects(Projection,ELDDemoEffectOp::ShortHpCost,Content,Shortfalls,Error))
-        { return false; }
-        for (const TArray<FLDPassiveEffectRef>* Refs : {&DeliveryAmps,&EffectAmps})
+        TArray<FLDPassiveEffectRef> DeliveryAmps;
+        if (!CollectCardEffects(Projection,ELDDemoEffectOp::DeliveryAmp,Content,DeliveryAmps,Error)) { return false; }
+        for (const FLDPassiveEffectRef& Ref : DeliveryAmps)
         {
-            for (const FLDPassiveEffectRef& Ref : *Refs)
-            {
-                // A body card shapes every learned skill, a build card only its own host.
-                if (Ref.TargetKind==ELDCardTargetKind::Body || (Ref.TargetKind==ELDCardTargetKind::Skill && Ref.Targets(Source)))
-                { LDSkillCraft::AddPassive(Terms.Target.Mode,Ref.Effect,Passives); }
-            }
+            // A body card shapes every learned skill, a build card only its own host.
+            if (Ref.TargetKind==ELDCardTargetKind::Body || (Ref.TargetKind==ELDCardTargetKind::Skill && Ref.Targets(Source)))
+            { LDSkillCraft::AddPassive(Terms.Target.Mode,Ref.Effect,Passives); }
         }
         // charge (a build card, its own host only): the charged release reaches, spreads and pushes RatioBp further (its
         // package grows at release, ReleaseAbility).
@@ -440,10 +411,6 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         }
         if (bNonAttack && Content) { LDSkillCraft::AddNonAttack(Content->Get().Parameters.NonAttack,Terms.Target.Mode,Passives); }
         AreaDeltaBp+=Passives.AreaBp;
-        for (const FLDPassiveEffectRef& Ref : Shortfalls)
-        {
-            if (Ref.TargetKind==ELDCardTargetKind::Body) { Terms.ShortHPCostBpPerMomentum+=Ref.Effect.RatioBp; }
-        }
     }
     if (AreaDeltaBp>0) { ScaleReleaseArea(Terms,10000+AreaDeltaBp); }
     if (RangeBp>0 && (Terms.Target.Mode==ELDDemoTargetMode::Unit || Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile
@@ -523,11 +490,6 @@ bool ALDCombatDirector::ReleaseFactors(const FLDBodyCombatState& Body, const FLD
             Others+=Cast.Key!=Source.DefinitionId && Cast.Value<=NowMs && NowMs-Cast.Value<=Ref.Effect.IntervalMs ? 1 : 0;
         }
         if (Others>0) { Out.Add({Ref.Key,Others*Ref.Effect.RatioBp}); }
-    }
-    // K05: a control of a host armed the next skill's bonus (ReleaseAbility spends it).
-    if (!Body.ControlAmpCard.IsNone() && Body.ControlAmpBp>0 && Body.ControlAmpUntilMs>NowMs)
-    {
-        Out.Add({Body.ControlAmpCard,Body.ControlAmpBp});
     }
     // card_martial_scholar: basic hit while holding >=40 BonusAD and >=60 AP armed next skill for +skill_bonus.
     if (Body.ScholarSkillUntilMs>NowMs)
@@ -646,7 +608,7 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
             if (Steps>0) { Out.Add({Ref.Key,Steps*Ref.Effect.RatioBp}); }
         }
     }
-    // #345 card_heavy_mallet: excess AS above cap (0.75) converts each 1% into +convert_ratio basic damage.
+    // #345 card_heavy_mallet: attack speed past its threshold also adds +convert_ratio basic damage per 1% over it (the speed stays).
     if (Hit.HitClass==ELDCombatHitClass::BasicPrimary && !Hit.bRider)
     {
         TArray<FLDPassiveEffectRef> Mallets;
@@ -661,10 +623,10 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
                 const double Flat=R(ASRow->Base)+R(ASRow->LevelGrowth.Flat)+R(ASRow->PermanentChoices.Flat)+R(ASRow->Cards.Flat)+R(ASRow->Dev.Flat)+R(ASRow->Temporary.Flat);
                 const double Ratio=1.+R(ASRow->LevelGrowth.AdditiveRatio)+R(ASRow->PermanentChoices.AdditiveRatio)+R(ASRow->Cards.AdditiveRatio)+R(ASRow->Dev.AdditiveRatio)+R(ASRow->Temporary.AdditiveRatio);
                 const double Uncapped=Flat*Ratio;
-                const double Cap=LDCombatCardsDetail::Cm(Mallets[0].Effect.ExtraDistanceCm);
-                if (Cap>0. && Uncapped>Cap)
+                const double Threshold=LDCombatCardsDetail::Cm(Mallets[0].Effect.ExtraDistanceCm);
+                if (Threshold>0. && Uncapped>Threshold)
                 {
-                    const int64 ExcessPercent=int64(FMath::FloorToDouble((Uncapped-Cap)/Cap*100.+1e-9));
+                    const int64 ExcessPercent=int64(FMath::FloorToDouble((Uncapped-Threshold)/Threshold*100.+1e-9));
                     int64 MalletBp=0;
                     for (const FLDPassiveEffectRef& Ref : Mallets) { MalletBp+=ExcessPercent*Ref.Effect.RatioBp; }
                     if (MalletBp>0) { Out.Add({Mallets[0].Key,MalletBp}); }
@@ -947,7 +909,7 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
             LedgerCardTriggered(Body,Brains[0].Key);
         }
     }
-    // #345 card_heavy_mallet: Combo Step 3 is guaranteed crit, and excess AS boosts knockback distance on basics.
+    // #345 card_heavy_mallet: Combo Step 3 is guaranteed crit, and attack speed past the threshold boosts knockback distance on basics.
     {
         TArray<FLDPassiveEffectRef> Mallets;
         if (!CollectPassiveEffects(Projection,ELDDemoEffectOp::HeavyMallet,Mallets,Error)) { return false; }
@@ -968,10 +930,10 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
                     const auto R=[](const FLDDemoRational& V) { return V.Denominator>0 ? double(V.Numerator)/double(V.Denominator) : 0.; };
                     const double Flat=R(ASRow->Base)+R(ASRow->LevelGrowth.Flat)+R(ASRow->PermanentChoices.Flat)+R(ASRow->Cards.Flat)+R(ASRow->Dev.Flat)+R(ASRow->Temporary.Flat);
                     const double Ratio=1.+R(ASRow->LevelGrowth.AdditiveRatio)+R(ASRow->PermanentChoices.AdditiveRatio)+R(ASRow->Cards.AdditiveRatio)+R(ASRow->Dev.AdditiveRatio)+R(ASRow->Temporary.AdditiveRatio);
-                    const double Uncapped=Flat*Ratio, Cap=Cm(Mallets[0].Effect.ExtraDistanceCm);
-                    if (Cap>0. && Uncapped>Cap)
+                    const double Uncapped=Flat*Ratio, Threshold=Cm(Mallets[0].Effect.ExtraDistanceCm);
+                    if (Threshold>0. && Uncapped>Threshold)
                     {
-                        const int64 ExcessPct=int64(FMath::FloorToDouble((Uncapped-Cap)/Cap*100.+1e-9));
+                        const int64 ExcessPct=int64(FMath::FloorToDouble((Uncapped-Threshold)/Threshold*100.+1e-9));
                         int64 ScaleBp=0;
                         for (const FLDPassiveEffectRef& Ref : Mallets) { ScaleBp+=ExcessPct*Ref.Effect.RatioBp; }
                         if (ScaleBp>0) { Primary.KnockbackCm*=1.+double(ScaleBp)/10000.; }
@@ -1298,19 +1260,20 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         const FLDBodyCombatState* Attacker=FindBody(Hit.SourceBody,&AttackerActor);
         if (ReflectBp>0 && Attacker && !Attacker->bPendingDeath && Attacker!=&Target && ChainAllows(Hit,TEXT("thorns")))
         {
-            // #345 card_iron_hedgehog: thorns gains +resistance*resist_ratio damage.
+            // #345 iron_hedgehog (扎手): every point of resistance raises the reflected share by resist_ratio (copies add), so
+            // the reflection grows with how hard the hit was, never with how many hits there were.
             TArray<FLDPassiveEffectRef> Hedgehogs;
             if (!CollectPassiveEffects(Target.AttributeProjection,ELDDemoEffectOp::IronHedgehog,Hedgehogs,Error)) { return false; }
-            int64 ResistBonusP2=0;
             if (!Hedgehogs.IsEmpty())
             {
-                int64 ResistRatioBp=0;
-                for (const FLDPassiveEffectRef& Ref : Hedgehogs) { ResistRatioBp+=Ref.Effect.RatioBp; }
-                ResistBonusP2=Share(Target.AttributeProjection.Final.ResistP2,ResistRatioBp);
+                int64 PerPointBp=0;
+                for (const FLDPassiveEffectRef& Ref : Hedgehogs) { PerPointBp+=Ref.Effect.RatioBp; }
+                const int64 ResistPoints=FMath::Max<int64>(Target.AttributeProjection.Final.ResistP2,0)/100;
+                ReflectBp+=PerPointBp>0 && ResistPoints>MAX_int64/PerPointBp ? MAX_int64-ReflectBp : ResistPoints*PerPointBp;
                 LedgerCardTriggered(Target,Hedgehogs[0].Key);
             }
             FLDCombatHit Reflect=MakeHit(Target,{ELDCombatSourceKind::Card,FName(TEXT("card_spiky_hide"))},Hit.SourceBody,FGuid());
-            Reflect.BaseP2=Share(Damage.DamageP2,ReflectBp)+ResistBonusP2;
+            Reflect.BaseP2=Share(Damage.DamageP2,ReflectBp);
             Reflect.bReflect=true;
             // Spec §4.4: a reflection never heals (no lifesteal snapshot).
             if (!SnapshotOnHit(Target,0,Reflect,Error)) { return false; }
@@ -1344,9 +1307,67 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
     // ---- The source's cards.
     // Y22: positive damage (not over time) ends the charge.
     if (Damage.DamageP2>0 && !Hit.bBurnTick && !Hit.bDotTick) { Source->IdleSinceMs=NowMs; }
-    if (!bEffective) { return true; }
     const bool bBasic=Hit.HitClass==ELDCombatHitClass::BasicPrimary && !Hit.bRider;
     const bool bNative=IsNativeDirectHit(Hit);
+    // The chase and the hand-off answer a landed hit whatever it dealt (a 非攻击 host deals nothing).
+    // chase_steal: a body copy lays a layer with every primary basic on its target; a build copy marks its host's target, and
+    // the holder's basics on a marked target lay layers too (one set of layers per holder). Another target starts over; an
+    // extra strike on another body (a sweep, a contact) neither lays nor moves the chase.
+    if ((bBasic || bNative) && !(Hit.bExtraStrike && !(Source->ChaseTarget==Hit.Target)))
+    {
+        FChaseTerms Chase;
+        if (!ChaseTermsOf(Source->AttributeProjection,Chase,Error)) { return false; }
+        if (Chase.MaxStacks>0)
+        {
+            TArray<FLDPassiveEffectRef> Marks;
+            if (bNative && !CardsOn(Source->AttributeProjection,ELDDemoEffectOp::ChaseSteal,Hit.Source,Marks,Error)) { return false; }
+            Marks.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.Effect.ExtraDurationMs<=0; });
+            if (!Marks.IsEmpty())
+            {
+                Source->ChaseMarkTarget=Hit.Target;
+                if (!LDMatchLifecycle::AddDurationMs(NowMs,Chase.WindowMs,Source->ChaseMarkUntilMs,Error)) { return false; }
+                LedgerCardTriggered(*Source,Marks[0].Key);
+            }
+            const bool bMarked=Source->ChaseMarkTarget==Hit.Target && NowMs<=Source->ChaseMarkUntilMs;
+            if ((bBasic && (Chase.bBody || bMarked)) || !Marks.IsEmpty())
+            {
+                const bool bSame=Source->ChaseTarget==Hit.Target && Source->ChaseStacks>0;
+                if (!bSame && Source->ChaseStacks>0 && !EndChase(*Source,NowMs,Error)) { return false; }
+                Source->ChaseTarget=Hit.Target;
+                Source->ChaseStacks=bSame ? FMath::Min(Source->ChaseStacks+1,Chase.MaxStacks) : 1;
+                if (!LDMatchLifecycle::AddDurationMs(NowMs,Chase.GraceMs,Source->ChaseUntilMs,Error)
+                    || !RefreshTemporary(*Source,ActorOf(*Source),NowMs,Error)
+                    || !RefreshTemporary(Target,ActorOf(Target),NowMs,Error)) { return false; }
+            }
+        }
+    }
+    // element_handoff: the host's elements on this hit wait for the holder's next release of another skill.
+    if (bNative && Hit.Source.Kind==ELDCombatSourceKind::Learned)
+    {
+        TArray<FLDPassiveEffectRef> Hands;
+        if (!CardsOn(Source->AttributeProjection,ELDDemoEffectOp::ElementHandoff,Hit.Source,Hands,Error)) { return false; }
+        uint8 Elements=Hit.NativeElements;
+        int32 Burn=FMath::Max(Hit.BurnStacks,Hit.CardBurnStacks);
+        if (Burn>0) { Elements|=LDCombatElements::Bit(ELDCombatElement::Fire); }
+        for (const FLDCombatHit::FCardElementEntry& Row : Hit.CardElements) { Elements|=LDCombatElements::Bit(Row.Element); }
+        if (!Hands.IsEmpty() && Elements!=0)
+        {
+            // The same skill's hand-off still open (its ground marks at release, an earlier hit): the elements add up.
+            if (Source->HandoffFrom==Hit.Source.DefinitionId && Source->HandoffElements!=0 && NowMs<=Source->HandoffUntilMs)
+            {
+                Elements|=Source->HandoffElements;
+                Burn=FMath::Max(Burn,Source->HandoffBurnStacks);
+            }
+            int64 WindowMs=0;
+            for (const FLDPassiveEffectRef& Ref : Hands) { WindowMs=FMath::Max(WindowMs,Ref.Effect.DurationMs); }
+            Source->HandoffElements=Elements;
+            Source->HandoffBurnStacks=Burn;
+            Source->HandoffFrom=Hit.Source.DefinitionId;
+            Source->HandoffCard=Hands[0].Key;
+            if (!LDMatchLifecycle::AddDurationMs(NowMs,WindowMs,Source->HandoffUntilMs,Error)) { return false; }
+        }
+    }
+    if (!bEffective) { return true; }
     const FLDCombatSourceRef Basic{ELDCombatSourceKind::Basic,NAME_None};
     // Lifesteal heals: the basic's own (SnapshotOnHit) heals in ApplyHit; Y10 extends the holder's lifesteal to skills and
     // K15 heals a share of the host skill's damage.
@@ -1787,13 +1808,14 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
 
 bool ALDCombatDirector::OnHardControl(FLDBodyCombatState& Victim, const FLDControlApplication& App, int64 NowMs, FString& Error)
 {
-    // K05: a hard control its host landed on another body arms the holder's next skill (copies add their bonus).
-    if (App.SourceBody.Victim.EntityId!=Victim.Victim.EntityId && App.Source.Kind==ELDCombatSourceKind::Learned)
+    // K05: a hard control the holder landed on another body, from any of its sources, arms its next skill's knockback and
+    // control (copies add their bonus; ReleaseAbility spends it on the release payload).
+    if (App.SourceBody.Victim.EntityId!=Victim.Victim.EntityId)
     {
         if (FLDBodyCombatState* Holder=FindBody(App.SourceBody); Holder && !Holder->bPendingDeath)
         {
             TArray<FLDPassiveEffectRef> Amps;
-            if (!CardsOn(Holder->AttributeProjection,ELDDemoEffectOp::ControlAmp,App.Source,Amps,Error)) { return false; }
+            if (!HostedOn(Holder->AttributeProjection,ELDDemoEffectOp::ControlAmp,App.Source,Amps,Error)) { return false; }
             if (!Amps.IsEmpty())
             {
                 int64 Bp=0;
@@ -2365,6 +2387,116 @@ bool ALDCombatDirector::ResolveKnockbackImpact(FLDBodyCombatState& Body, const F
     return true;
 }
 
+bool ALDCombatDirector::ChaseTermsOf(const FLDAttributeProjection& Projection, FChaseTerms& Out, FString& Error) const
+{
+    Out=FChaseTerms();
+    TArray<FLDPassiveEffectRef> Chases;
+    if (!CollectPassiveEffects(Projection,ELDDemoEffectOp::ChaseSteal,Chases,Error)) { return false; }
+    for (const FLDPassiveEffectRef& Ref : Chases)
+    {
+        Out.MoveBp+=Ref.Effect.RatioBp;
+        Out.ResistP2+=Ref.Effect.BaseP2;
+        Out.MaxStacks=FMath::Max(Out.MaxStacks,Ref.Effect.Count);
+        Out.RadiusCm=FMath::Max(Out.RadiusCm,LDCombatCardsDetail::Cm(Ref.Effect.RadiusCm));
+        Out.GraceMs=FMath::Max(Out.GraceMs,Ref.Effect.DurationMs);
+        Out.WindowMs=FMath::Max(Out.WindowMs,Ref.Effect.ExtraDurationMs);
+        Out.bBody|=Ref.TargetKind==ELDCardTargetKind::Body;
+    }
+    return true;
+}
+
+int32 ALDCombatDirector::ChaseStacksOn(const FLDBodyCombatState& Holder, const FLDBodyCombatState& Target, int64 NowMs) const
+{
+    const bool bOn=Holder.ChaseStacks>0 && !Holder.bPendingDeath && NowMs<=Holder.ChaseUntilMs
+        && Holder.ChaseTarget==FLDCombatBodyRef{Target.Victim,Target.Identity};
+    return bOn ? Holder.ChaseStacks : 0;
+}
+
+bool ALDCombatDirector::ChaseSlowOn(const FLDBodyCombatState& Target, int64 NowMs, int64& OutBp, FString& Error) const
+{
+    OutBp=0;
+    for (const TPair<TWeakObjectPtr<ALDCharacter>,FLDBodyCombatState>& Pair : Bodies)
+    {
+        const FLDBodyCombatState& Holder=Pair.Value;
+        const int32 Stacks=&Holder!=&Target ? ChaseStacksOn(Holder,Target,NowMs) : 0;
+        if (Stacks<=0) { continue; }
+        FChaseTerms Chase;
+        if (!ChaseTermsOf(Holder.AttributeProjection,Chase,Error)) { return false; }
+        // The projection keeps STAT.MoveSpeed.Min under any slow; a slow itself stops short of a whole stop.
+        OutBp=FMath::Max(OutBp,FMath::Min<int64>(int64(Stacks)*Chase.MoveBp,9999));
+    }
+    return true;
+}
+
+bool ALDCombatDirector::ShoveTermsOf(const FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, FLDCombatShoveTerms& Out,
+    FString& Error) const
+{
+    Out=FLDCombatShoveTerms();
+    if (Source.Kind!=ELDCombatSourceKind::Learned) { return true; }
+    if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::BulkShove,Source,Out.Shoves,Error)) { return false; }
+    Out.bNonAttack=Holder.AttributeProjection.NonAttackActives.Contains(Source.DefinitionId);
+    return true;
+}
+
+bool ALDCombatDirector::ShoveOnContact(FLDBodyCombatState& Holder, const FLDCombatShoveTerms& Shove, const FLDCombatSourceRef& Source,
+    const FGuid& EffectId, const FLDCombatBodyRef& Target, int64 NowMs, FString& Error)
+{
+    using namespace LDCombatCardsDetail;
+    const TArray<FLDPassiveEffectRef>& Shoves=Shove.Shoves;
+    if (Shoves.IsEmpty()) { return true; }
+    ALDCharacter* TargetActor=nullptr;
+    FLDBodyCombatState* Struck=FindBody(Target,&TargetActor);
+    ALDCharacter* HolderActor=ActorOf(Holder);
+    if (!Struck || !TargetActor || !HolderActor || Struck==&Holder || Struck->bPendingDeath) { return true; }
+    const FLDDemoContentSnapshot* Content=Catalog();
+    if (!Content) { Error=TEXT("A shove requires the approved Demo content."); return false; }
+    // Further by every hp_step of max HP the holder has over the struck body; copies add.
+    const int64 OverP2=FMath::Max<int64>(Holder.Resources.MaxHpP2-Struck->Resources.MaxHpP2,0);
+    double ShoveCm=0;
+    int64 HpBp=0;
+    for (const FLDPassiveEffectRef& Ref : Shoves)
+    {
+        const int64 Steps=Ref.Effect.LimitP2>0 ? OverP2/Ref.Effect.LimitP2 : 0;
+        ShoveCm+=Cm(Ref.Effect.DistanceCm)+double(Steps)*Cm(Ref.Effect.ExtraDistanceCm);
+        HpBp+=Ref.Effect.MaxHPRatioBp;
+    }
+    const FLDCombatBodyRef HolderRef{Holder.Victim,Holder.Identity};
+    if (ShoveCm>0)
+    {
+        FVector Way=(FootOf(*TargetActor)-FootOf(*HolderActor)).GetSafeNormal2D();
+        if (Way.IsNearlyZero()) { Way=HolderActor->GetActorForwardVector().GetSafeNormal2D(); }
+        const FLDCombatHit Push=RoutePush(nullptr,EffectId,Target,HolderRef,
+            Holder.Victim.Kind==ELDVictimKind::Contender ? Holder.Victim.EntityId : FGuid(),Source,ShoveCm,Content->Get().Parameters.Elements.PushMs);
+        if (!ForcedPush(*TargetActor,*Struck,Push,Way,false,NowMs,Error)) { return false; }
+    }
+    // A 非攻击 skill deals no damage, the shove's share included.
+    const int64 BonusP2=BonusMaxHpP2Of(Holder);
+    if (!Shove.bNonAttack && BonusP2>0 && HpBp>0)
+    {
+        FLDCombatHit Hit=MakeHit(Holder,Shoves[0].Source,Target,EffectId);
+        Hit.BaseP2=Share(BonusP2,HpBp);
+        Hit.bAddedDamage=true;
+        PendingHits.Add(MoveTemp(Hit));
+    }
+    LedgerCardTriggered(Holder,Shoves[0].Key);
+    return true;
+}
+
+bool ALDCombatDirector::EndChase(FLDBodyCombatState& Holder, int64 NowMs, FString& Error)
+{
+    const FLDCombatBodyRef Was=Holder.ChaseTarget;
+    Holder.ChaseTarget=FLDCombatBodyRef();
+    Holder.ChaseStacks=0;
+    Holder.ChaseUntilMs=0;
+    if (!RefreshTemporary(Holder,ActorOf(Holder),NowMs,Error)) { return false; }
+    ALDCharacter* WasActor=nullptr;
+    if (FLDBodyCombatState* Chased=FindBody(Was,&WasActor); Chased && !Chased->bPendingDeath)
+    {
+        if (!RefreshTemporary(*Chased,WasActor,NowMs,Error)) { return false; }
+    }
+    return true;
+}
+
 bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
 {
     for (auto& Pair : Bodies)
@@ -2373,7 +2505,19 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
         ALDCharacter* Actor=Pair.Key.Get();
         if (!Actor || Body.bPendingDeath) { continue; }
         const FLDCombatBodyRef SelfRef{Body.Victim,Body.Identity};
-        // A12: a pause past the window ends the focus stacks.
+        // A12: the focus stacks stay while their target stands within the card's radius; past it, the window ends them.
+        if (Body.FocusHits>0 && NowMs<=Body.FocusUntilMs)
+        {
+            TArray<FLDPassiveEffectRef> Focus;
+            if (!CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::FocusAttackSpeed,Focus,Error)) { return false; }
+            double RadiusCm=0;
+            int64 GraceMs=0;
+            for (const FLDPassiveEffectRef& Ref : Focus) { RadiusCm=FMath::Max(RadiusCm,LDCombatCardsDetail::Cm(Ref.Effect.RadiusCm)); GraceMs=FMath::Max(GraceMs,Ref.Effect.DurationMs); }
+            ALDCharacter* FocusActor=nullptr;
+            const FLDBodyCombatState* Focused=RadiusCm>0 ? FindBody(Body.FocusTarget,&FocusActor) : nullptr;
+            if (Focused && FocusActor && !Focused->bPendingDeath && FVector::Dist2D(FootOf(*Actor),FootOf(*FocusActor))<=RadiusCm
+                && !LDMatchLifecycle::AddDurationMs(NowMs,GraceMs,Body.FocusUntilMs,Error)) { return false; }
+        }
         if (Body.FocusHits>0 && NowMs>Body.FocusUntilMs)
         {
             {
@@ -2381,6 +2525,24 @@ bool ALDCombatDirector::AdvanceCards(int64 NowMs, FString& Error)
                 Body.FocusTarget=FLDCombatBodyRef();
                 if (!RefreshTemporary(Body,Actor,NowMs,Error)) { return false; }
             }
+        }
+        // chase_steal: the layers stay while their target stands within the radius; past it the grace ends them, as does the
+        // target's death or the holder losing its last copy.
+        if (Body.ChaseStacks>0)
+        {
+            FChaseTerms Chase;
+            if (!ChaseTermsOf(Body.AttributeProjection,Chase,Error)) { return false; }
+            ALDCharacter* ChasedActor=nullptr;
+            const FLDBodyCombatState* Chased=FindBody(Body.ChaseTarget,&ChasedActor);
+            if (Chase.MaxStacks<=0 || !Chased || !ChasedActor || Chased->bPendingDeath)
+            {
+                if (!EndChase(Body,NowMs,Error)) { return false; }
+            }
+            else if (FVector::Dist2D(FootOf(*Actor),FootOf(*ChasedActor))<=Chase.RadiusCm)
+            {
+                if (!LDMatchLifecycle::AddDurationMs(NowMs,Chase.GraceMs,Body.ChaseUntilMs,Error)) { return false; }
+            }
+            else if (NowMs>Body.ChaseUntilMs && !EndChase(Body,NowMs,Error)) { return false; }
         }
         // D05: the second segment's window closes.
         if (Body.SplitDashLeft>0 && NowMs>Body.SplitDashUntilMs)

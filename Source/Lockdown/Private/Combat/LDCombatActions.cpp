@@ -1039,21 +1039,11 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
         Gate.ChargeMs=Track->LastDurationMs;
     }
     Gate.MomentumP2=Body->Resources.MomentumP2;
-    // The release's own cost (ReleaseAbility): D08's dash momentum unless a D05 segment is open; nothing for a K12 health
-    // payment.
+    // The release's own cost (ReleaseAbility): nothing for the innate dash or a K12 health payment.
     const bool bInnateEntry=Source.Kind==ELDCombatSourceKind::Innate;
-    const bool bSplitOpen=bInnateEntry && Body->SplitDashLeft>0 && Now<=Body->SplitDashUntilMs;
-    Gate.MomentumCostP2=bInnateEntry ? (bSplitOpen ? 0 : Terms.DashMomentumCostP2)
-        : Terms.HPCostBpPerMomentum>0 ? 0 : ValuesDef->MomentumCostP2;
-    // short_hp_cost: a bar short of the cost starts the release; ReleaseAbility takes the shortfall in health.
-    if (!bInnateEntry && Terms.ShortHPCostBpPerMomentum>0 && Gate.MomentumCostP2>0)
-    {
-        int64 ShortHealthP2=0;
-        LDSkillCraft::SplitShortfall(Gate.MomentumCostP2,Gate.MomentumP2,Terms.ShortHPCostBpPerMomentum,Body->Resources.MaxHpP2,
-            Gate.MomentumCostP2,ShortHealthP2);
-    }
+    Gate.MomentumCostP2=bInnateEntry || Terms.HPCostBpPerMomentum>0 ? 0 : ValuesDef->MomentumCostP2;
     // 分期: a holder short of the cost starts the release; ReleaseAbility turns the shortfall into cooldown.
-    else if (InstallmentApplies(*Body,bInnateEntry,Terms.HPCostBpPerMomentum>0,Gate.MomentumCostP2)) { Gate.MomentumCostP2=Gate.MomentumP2; }
+    if (InstallmentApplies(*Body,bInnateEntry,Terms.HPCostBpPerMomentum>0,Gate.MomentumCostP2)) { Gate.MomentumCostP2=Gate.MomentumP2; }
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*ValuesDef);
     Gate.Roots=&Body->Roots;
@@ -1673,26 +1663,15 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const int64 HealthCostP2=bHealthCost ? Body.Resources.MaxHpP2/10000*Terms.HPCostBpPerMomentum*ValuesDef->MomentumCostP2/100
         +Body.Resources.MaxHpP2%10000*Terms.HPCostBpPerMomentum/10000*ValuesDef->MomentumCostP2/100 : 0;
     if (bHealthCost && Body.Resources.HpP2<=HealthCostP2) { Reject=ELDCombatReject::HealthShort; return true; }
-    // short_hp_cost: a bar short of the cost pays all it holds and the shortfall in health (refused while the body cannot
-    // pay it and live).
-    int64 ShortMomentumP2=ValuesDef->MomentumCostP2, ShortHealthP2=0;
-    const bool bShortfall=!bInnate && !bRecast && !bHealthCost && Terms.ShortHPCostBpPerMomentum>0
-        && Body.Resources.MomentumP2<ValuesDef->MomentumCostP2;
-    if (bShortfall)
-    {
-        LDSkillCraft::SplitShortfall(ValuesDef->MomentumCostP2,Body.Resources.MomentumP2,Terms.ShortHPCostBpPerMomentum,
-            Body.Resources.MaxHpP2,ShortMomentumP2,ShortHealthP2);
-        if (Body.Resources.HpP2<=ShortHealthP2) { Reject=ELDCombatReject::HealthShort; return true; }
-    }
     // 分期: a holder short of the cost pays the whole bar; the shortfall becomes extra cooldown of this release.
-    const bool bInstallment=InstallmentApplies(Body,bInnate,bRecast || bHealthCost || bShortfall,ValuesDef->MomentumCostP2);
+    const bool bInstallment=InstallmentApplies(Body,bInnate,bRecast || bHealthCost,ValuesDef->MomentumCostP2);
     const int64 InstallmentMs=bInstallment ? LDMilestones::InstallmentMs(Content->Get().Parameters.Milestone,
         ValuesDef->MomentumCostP2-Body.Resources.MomentumP2) : 0;
     // craft_cost: the health a build card binds to its release (never on a repeat or a recast), refused while the body
     // cannot pay it with the release's other health payments and live.
     const FLDDemoEffectDefinition* CraftBound=bInnate || bRecast ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::CraftCost);
     const int64 CraftHealthP2=CraftBound ? LDSkillCraft::ShareP2(Body.Resources.MaxHpP2,CraftBound->RatioBp) : 0;
-    if (CraftHealthP2>0 && Body.Resources.HpP2<=CraftHealthP2+HealthCostP2+ShortHealthP2)
+    if (CraftHealthP2>0 && Body.Resources.HpP2<=CraftHealthP2+HealthCostP2)
     { Reject=ELDCombatReject::HealthShort; return true; }
     Gate.ReadyAtMs=(bRecast || Record->bUnlimitedSkills) ? Now : Track->ReadyAtMs;
     if (!bInnate)
@@ -1701,9 +1680,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         Gate.ChargeMs=Track->LastDurationMs;
     }
     Gate.MomentumP2=Body.Resources.MomentumP2;
-    // D08: the innate dash pays its card's momentum (an open D05 segment costs nothing).
-    Gate.MomentumCostP2=bInnate ? (bSplitSegment ? 0 : Terms.DashMomentumCostP2)
-        : bRecast || bHealthCost ? 0 : bShortfall ? ShortMomentumP2 : bInstallment ? Body.Resources.MomentumP2 : ValuesDef->MomentumCostP2;
+    // The innate dash costs no momentum.
+    Gate.MomentumCostP2=bInnate || bRecast || bHealthCost ? 0 : bInstallment ? Body.Resources.MomentumP2 : ValuesDef->MomentumCostP2;
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*ValuesDef);
     Gate.Roots=&Body.Roots;
@@ -1889,14 +1867,13 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // Every fallible step is done: pay once and register the effects. all_in pays the whole bar and grows the package by the
     // paid share of the cost (at most its cap).
     const FLDDemoEffectDefinition* AllIn=bInnate || bRecast || bHealthCost || bInstallment ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::AllIn);
-    const int64 PaidP2=AllIn && !bShortfall && Gate.MomentumCostP2>0
+    const int64 PaidP2=AllIn && Gate.MomentumCostP2>0
         ? FMath::Max(Gate.MomentumCostP2,Body.Resources.MomentumP2)
         : Gate.MomentumCostP2;
     if (AllIn && ValuesDef->MomentumCostP2>0)
     {
-        const int64 EffectivePaidP2=bShortfall ? ValuesDef->MomentumCostP2 : PaidP2;
-        const int64 GrowBp=FMath::Min(AllIn->MultiplierBp,EffectivePaidP2<=MAX_int64/10000
-            ? EffectivePaidP2*10000/ValuesDef->MomentumCostP2 : AllIn->MultiplierBp);
+        const int64 GrowBp=FMath::Min(AllIn->MultiplierBp,PaidP2<=MAX_int64/10000
+            ? PaidP2*10000/ValuesDef->MomentumCostP2 : AllIn->MultiplierBp);
         Terms.PackageScaleBp=Terms.PackageScaleBp/10000*GrowBp+Terms.PackageScaleBp%10000*GrowBp/10000;
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_ALL_IN t=%lld src=%s active=%s paid=%s scale_bp=%lld"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),GrowBp);
@@ -1944,12 +1921,6 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_HEALTH_COST t=%lld src=%s active=%s paid=%s"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString(),*LDLog::P2(HealthCostP2));
     }
-    if (bShortfall && ShortHealthP2>0)
-    {
-        Body.Resources.HpP2-=ShortHealthP2;
-        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SHORTFALL_COST t=%lld src=%s active=%s momentum=%s health=%s"),Now,
-            *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),*LDLog::P2(ShortHealthP2));
-    }
     if (CraftHealthP2>0)
     {
         Body.Resources.HpP2-=CraftHealthP2;
@@ -1957,7 +1928,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(CraftHealthP2));
     }
     // 回本: the health this release paid stays reclaimable for a while.
-    NoteHealthPaid(Body,HealthCostP2+(bShortfall ? ShortHealthP2 : 0)+CraftHealthP2,Now);
+    const int64 PaidHealthP2=HealthCostP2+CraftHealthP2;
+    NoteHealthPaid(Body,PaidHealthP2,Now);
     // D05: the first segment opens the next ones; each later segment uses one.
     if (bInnate && Terms.SplitSegments>1)
     {
@@ -1965,12 +1937,26 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         else { Body.SplitDashLeft=Terms.SplitSegments-1; }
         if (!LDMatchLifecycle::AddDurationMs(Now,Terms.SplitWindowMs+Innate.DurationMs,Body.SplitDashUntilMs,Error)) { return false; }
     }
-    // K05: the next skill took the control bonus; K18: this release joins the recent ones (repeats and recasts do not).
+    // K05: the next skill takes the control bonus (its payload's knockback and control, below); K18: this release joins the
+    // recent ones (repeats and recasts do not).
+    const int64 ControlAmpBpNow=(Source.Kind==ELDCombatSourceKind::Learned && !Body.ControlAmpCard.IsNone()
+        && Body.ControlAmpUntilMs>Now) ? FMath::Max<int64>(Body.ControlAmpBp,0) : 0;
     if (Source.Kind==ELDCombatSourceKind::Learned && !Body.ControlAmpCard.IsNone())
     {
         Body.ControlAmpCard=NAME_None;
         Body.ControlAmpBp=0;
         Body.ControlAmpUntilMs=0;
+    }
+    // K05: the slow its zones lay and the stun and slow its tape gives (here or where its flight lands, which keeps these
+    // terms) last longer as its hits' controls do.
+    if (ControlAmpBpNow>0)
+    {
+        const auto Amp=[ControlAmpBpNow](int64& Ms) { Ms+=Ms/10000*ControlAmpBpNow+Ms%10000*ControlAmpBpNow/10000; };
+        for (FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+        {
+            if (Effect.GetOp()==ELDDemoEffectOp::ZoneSlow) { Amp(Effect.DurationMs); }
+            else if (Effect.GetOp()==ELDDemoEffectOp::Tape) { Amp(Effect.SecondaryDurationMs); Amp(Effect.ExtraDurationMs); }
+        }
     }
     if (Source.Kind==ELDCombatSourceKind::Learned && !bRecast)
     {
@@ -2015,7 +2001,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     CastLedger->ReleaseCards=MoveTemp(ReleaseCards);
     CastLedger->PaidMomentumP2=PaidP2;
     // A free auto recast paid no momentum, so its riders refund none (it still steals from the target).
-    CastLedger->RefundCapP2=Action.bAutoRecast ? 0 : bInnate ? Terms.DashMomentumCostP2 : ValuesDef->MomentumCostP2;
+    CastLedger->RefundCapP2=Action.bAutoRecast || bInnate ? 0 : ValuesDef->MomentumCostP2;
     CastLedger->Factors=MoveTemp(ReleaseFactorsNow);
     if (!bInnate && Body.HasRune(ELDFieldPickupKind::Damage, Now))
     {
@@ -2023,6 +2009,19 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     CastLedger->bAutoRecast=Action.bAutoRecast;
     CastLedger->EmpowerSerial=EmpowerSerial;
+    // hp_paid_damage: the health this release paid becomes damage on its first native hit (copies add their share).
+    if (PaidHealthP2>0 && Source.Kind==ELDCombatSourceKind::Learned)
+    {
+        TArray<FLDPassiveEffectRef> Paid;
+        if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HpPaidDamage,Source,Paid,Error)) { return false; }
+        int64 PaidBp=0;
+        for (const FLDPassiveEffectRef& Ref : Paid) { PaidBp+=Ref.Effect.RatioBp; }
+        if (PaidBp>0)
+        {
+            CastLedger->PaidHealthDamageP2=PaidHealthP2/10000*PaidBp+PaidHealthP2%10000*PaidBp/10000;
+            CastLedger->PaidHealthCard=Paid[0].Source;
+        }
+    }
     const FLDCombatBodyRef SelfRef{Body.Victim,Body.Identity};
     CastLedger->Caster=SelfRef;
     CastLedger->Exit=Source;
@@ -2195,7 +2194,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             if (!bInnate && !bPierceDash && !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Source,FlightAmps,Error))
             { return false; }
             const bool bCrashDash=!FlightAmps.IsEmpty();
-            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Trains.IsEmpty();
+            FLDCombatShoveTerms Shove;
+            if (!bInnate && !ShoveTermsOf(Body,Source,Shove,Error)) { return false; }
+            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Trains.IsEmpty() || !Shove.Shoves.IsEmpty();
             if (bCards || bEmpowerMove || bPierceDash || bCrashDash)
             {
                 Body.DashContact=MakeShared<FLDCombatDashContact>();
@@ -2212,6 +2213,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 Body.DashContact->Direction=DeliveryAction.Direction;
                 Body.DashContact->bEmpowered=bEmpowerMove;
                 Body.DashContact->TravelCm=bPierceDash || bCrashDash ? Distance : 0.;
+                Body.DashContact->Shove=MoveTemp(Shove);
             }
             break;
         }
@@ -2360,7 +2362,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             if (Terms.TravelSpeedBonusCmPerSec>0. && LeapCm>1. && LeapMs>0)
             { LeapMs=FMath::Max<int64>(1,FMath::RoundToInt64(LeapCm*1000./(LeapCm*1000./double(LeapMs)+Terms.TravelSpeedBonusCmPerSec))); }
             const int64 ReturnMs=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ProjectileReturn) ? LeapMs : 0;
-            if (!StartLeap(Body,Actor,*To,LeapMs,Now,Error,ReturnMs)) { return false; }
+            FLDCombatShoveTerms Shove;
+            if (!ShoveTermsOf(Body,Source,Shove,Error)
+                || !StartLeap(Body,Actor,*To,LeapMs,Now,Error,ReturnMs,Source,EffectId,Shove)) { return false; }
             break;
         }
         case ELDDemoEffectOp::ControlGuard:
@@ -2419,6 +2423,54 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         // One hit payload per target, snapshotted at release; a skill's own delivery takes it, or the standard one does.
         FLDCombatHit Template;
         if (!BuildReleasePayload(Body,Source,Terms,ReleaseFoot,EffectId,Action.Token,CastLedger,Template,Error)) { return false; }
+        // element_handoff: another skill's hit handed its elements to this release (once, within its window).
+        if (Source.Kind==ELDCombatSourceKind::Learned && Body.HandoffElements!=0 && Body.HandoffUntilMs>=Now
+            && Body.HandoffFrom!=Source.DefinitionId)
+        {
+            Template.NativeElements|=Body.HandoffElements & ~LDCombatElements::Bit(ELDCombatElement::Fire);
+            if ((Body.HandoffElements & LDCombatElements::Bit(ELDCombatElement::Fire))!=0)
+            { Template.BurnStacks=FMath::Max(Template.BurnStacks,FMath::Max(Body.HandoffBurnStacks,1)); }
+            LedgerCardTriggered(Body,Body.HandoffCard);
+            Body.HandoffElements=0;
+            Body.HandoffBurnStacks=0;
+            Body.HandoffUntilMs=0;
+        }
+        // element_handoff on a host whose element lies on the ground (a ground mark, which strikes nobody): the release hands the
+        // marks' elements on as its hits would (OnCardHit).
+        if (Source.Kind==ELDCombatSourceKind::Learned)
+        {
+            uint8 Marked=0;
+            for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+            {
+                const ELDCombatElement Element=Effect.GetOp()==ELDDemoEffectOp::GroundMark ? LDCombatElements::FromDemo(Effect.Element) : ELDCombatElement::None;
+                if (Element!=ELDCombatElement::None) { Marked|=LDCombatElements::Bit(Element); }
+            }
+            TArray<FLDPassiveEffectRef> Hands;
+            if (Marked!=0 && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::ElementHandoff,Source,Hands,Error)) { return false; }
+            if (!Hands.IsEmpty())
+            {
+                int64 WindowMs=0;
+                for (const FLDPassiveEffectRef& Ref : Hands) { WindowMs=FMath::Max(WindowMs,Ref.Effect.DurationMs); }
+                Body.HandoffElements=Marked;
+                Body.HandoffBurnStacks=0;
+                Body.HandoffFrom=Source.DefinitionId;
+                Body.HandoffCard=Hands[0].Key;
+                if (!LDMatchLifecycle::AddDurationMs(Now,WindowMs,Body.HandoffUntilMs,Error)) { return false; }
+            }
+        }
+        // K05: the armed bonus lengthens this release's knockback and every control it carries.
+        if (ControlAmpBpNow>0)
+        {
+            const double Scale=1.+double(ControlAmpBpNow)/10000.;
+            const auto Longer=[ControlAmpBpNow](int64 Ms) { return Ms+Ms/10000*ControlAmpBpNow+Ms%10000*ControlAmpBpNow/10000; };
+            Template.KnockbackCm*=Scale;
+            Template.FlingCm*=Scale;
+            Template.StunDurationMs=Longer(Template.StunDurationMs);
+            Template.SlowDurationMs=Longer(Template.SlowDurationMs);
+            Template.RootDurationMs=Longer(Template.RootDurationMs);
+            Template.KnockbackWallStunMs=Longer(Template.KnockbackWallStunMs);
+            Template.KnockbackBodyStunMs=Longer(Template.KnockbackBodyStunMs);
+        }
         // Rule B: the bags this release leaves slide faster when kicked (stat_scale flight_speed); a leap's hits land as far
         // as it flew (projectile_flight_amp); a piercing skill dash strikes the payload on each body it passes.
         Template.TravelSpeedBonusCmPerSec=Terms.TravelSpeedBonusCmPerSec;

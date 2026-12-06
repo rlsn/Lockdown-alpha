@@ -76,7 +76,6 @@ void LDCombatSourceRules::ApplyArcaneDiscount(ELDCombatSourceKind Kind, int64 Cu
     if (Kind == ELDCombatSourceKind::Innate)
     {
         Terms.CooldownScaleBp = LDAirdrop::ShareP2(Terms.CooldownScaleBp, Keep);
-        Terms.DashMomentumCostP2 = LDAirdrop::ShareP2(Terms.DashMomentumCostP2, Keep);
         return;
     }
     if (Kind != ELDCombatSourceKind::Learned) { return; }

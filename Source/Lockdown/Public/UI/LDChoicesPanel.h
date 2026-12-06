@@ -39,8 +39,10 @@ public:
     // same commit on its suggested place (LDProgression::DefaultCardTarget) when bInstall and one is free, else kept in the
     // library; a reroll redraws that batch.
     bool PickCard(const FGuid& Offer,int32 Index,bool bInstall,ELDDemoElement Element=ELDDemoElement::None);
-    // The page's drag: the card at Index is picked and installed in the same commit on the skill in server slot Slot.
-    // A build card the slot cannot take (LDHUD::CraftPreview) is refused locally with the reason it toasts.
+    // The page's drag: the card at Index is picked and installed in the same commit on the skill in server slot Slot, or on
+    // the body with BodySlot (an element card). A build card the slot cannot take (LDHUD::CraftPreview) is refused locally
+    // with the reason it toasts.
+    static constexpr uint8 BodySlot=0xFF;
     bool PickCardOn(const FGuid& Offer,int32 Index,uint8 Slot,ELDDemoElement Element=ELDDemoElement::None);
     // The skill row's delivery strip: puts the crafted row Row into server slot Slot (SetDelivery), open whenever learning is.
     bool SetDelivery(uint8 Slot,FName Row);

@@ -507,7 +507,7 @@ namespace LDOpponentPolicy
     // The terms Active releases with as the own build makes them, compiled like Combat's ActiveOf: the row's target and windup
     // with the values grown for Self.Level, then LDCombatSourceRules::CompileCardActive over every installed card of
     // Self.Cards (a crafted host's build cards through LDSkillCraft::Compose, then the workshop modifiers such as reshape and
-    // cooldown_cost). A pull the compiler keeps outside the value set is appended to Values. A crafted skill without an element
+    // hp_cost). A pull the compiler keeps outside the value set is appended to Values. A crafted skill without an element
     // of its own takes its first composed element payload (fire, water, shock, chill, rot). The authority's momentum cost now
     // is FLDOpponentSource::MomentumCostP2. False with Error when the active, its values or a card is not in the catalog or the
     // compiler refuses.

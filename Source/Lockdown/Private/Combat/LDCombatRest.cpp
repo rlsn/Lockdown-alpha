@@ -189,6 +189,16 @@ bool ALDCombatDirector::ClearBodyForPhase(FLDBodyCombatState& Body, ALDCharacter
     Body.FocusTarget=FLDCombatBodyRef();
     Body.FocusHits=0;
     Body.FocusUntilMs=0;
+    Body.ChaseTarget=FLDCombatBodyRef();
+    Body.ChaseStacks=0;
+    Body.ChaseUntilMs=0;
+    Body.ChaseMarkTarget=FLDCombatBodyRef();
+    Body.ChaseMarkUntilMs=0;
+    Body.HandoffElements=0;
+    Body.HandoffBurnStacks=0;
+    Body.HandoffUntilMs=0;
+    Body.JuggleHolder.Invalidate();
+    Body.JuggleUntilMs=0;
     Body.LastStandUntilMs=0;
     Body.StaggerBleeds.Reset();
     Body.bEmpowerPunchPending=false;

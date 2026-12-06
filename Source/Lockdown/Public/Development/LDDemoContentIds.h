@@ -22,7 +22,7 @@ enum class ELDDemoStatId : uint8
 enum class ELDDemoCardId : uint16
 {
     CardThirdBreath=200, CardThirdShove=203, CardLongArm=204, CardWideSwing=206, CardMuscleMemory=212, CardNextUp=219,
-    CardEncore=224, CardCrowdHit=225, CardAgainNow=226, CardBigOne=227, CardLongReach=228, CardHeldBreath=232,
+    CardEncore=224, CardCrowdHit=225, CardLongReach=228, CardHeldBreath=232,
     CardPractice=235, CardBumpReset=244, CardDoubleDash=248, CardPassThrough=249, CardHeadDown=250, CardIceTrail=253,
     CardMoveTurf=254, CardTakedown=257, CardHangOn=258, CardThickHide=268, CardPunchHeal=272, CardKillStreak=275,
     CardLiveWire=280, CardSpellbladeEcho=291, CardHeavyMallet=292, CardSkateBlade=297, CardHulkingPresence=299,
@@ -32,7 +32,7 @@ enum class ELDDemoCardId : uint16
     BuildBreach=327, BuildTonnage=328, BuildBulk=329, BuildIronHead=330, BuildRunHit=331, BuildHotHand=332,
     BuildQuickBrain=333, BuildRapidFire=334, BuildSwap=335, BuildSkewer=336, BuildContagion=337,
     BuildBolt=340, BuildShake=342, BuildPump=343,
-    BuildRefresh=350, CardOverdraw=351,
+    BuildRefresh=350,
     BuildLongSoak=352, BuildLouderBlast=353, BuildReactionRefund=354, BuildBleed=355, BuildSkid=357,
     BuildTurf=358, BuildStance=359, BuildBoomerang=360, BuildBulldozer=361, BuildBouncy=362, BuildLetFly=363,
     BuildDoubleStall=365, BuildHitBack=366, BuildAllIn=367, CardFistSkill=369,
@@ -54,8 +54,10 @@ enum class ELDDemoCardId : uint16
     BuildDesperado=391,
     CardPinAmp=393,
     BuildCharge=394, BuildShieldStore=395, BuildGift=396, BuildUnpack=397, BuildShare=399,
-    BuildGang=401, BuildTab=402, BuildOnMyWay=403, BuildShieldReserve=404, BuildShieldStrike=405,
-    CardSpikyHide=406, CardIronHedgehog=407, CardSetupLine=408, CardComboChain=409, CardChargeUp=410, CardEagleStance=411, CardHeatedUp=412
+    BuildGang=401, BuildTab=402, BuildOnMyWay=403, BuildShieldStrike=405,
+    CardSpikyHide=406, CardSetupLine=408, CardComboChain=409, CardChargeUp=410, CardEagleStance=411, CardHeatedUp=412,
+    CardStickyFists=413, BuildLatchOn=414, CardHandsFirst=415, BuildPassItOn=416, BuildJuggle=417, BuildNoLoitering=418,
+    BuildShoveThrough=419, BuildBloodMoney=420
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13 };
 // Public status ids stay below 64 (the observation uniqueness check is a 64-bit mask; #112 C2 uses 20, #147 v7 25..26,
@@ -70,16 +72,16 @@ enum class ELDDemoStatusId : uint8 { Root=1, Shield=2, CampReturning=3, RespawnP
 // P4 element/ground-state operations (233..242), the #292 P5 card operations (243..255) and the #345 card operations
 // (263..278), the build card cost (279), the build card heal (280), the generic passives (281..286) and the build card atoms (92, 153, 177, 287..291).
 // Dash (8) is the innate D dash's move. Retired operation identities must never be reused (native_ids.json retired_ranges): 3..6, 9..11, 13, 15..20, 23, 25..30,
-// 32..36, 38..39, 41..49, 51, 53, 55..69, 72..76, 78, 80, 82..89, 93, 95..96, 100, 102, 104, 120..129, 131..137,
+// 32..36, 38..39, 41..49, 51, 53, 55..69, 72..76, 78, 80, 82..89, 93, 95..96, 100, 102, 104, 120..137,
 // 139..145, 147..152, 154..155, 159..163, 165..171, 174..175, 178..183, 185..195, 214, 225, 235..237, 252, 254, 256..262, 269, 274..275,
-// 292, 297, 299, 302, 306, 314, 316..317, 328, 330.
+// 282, 285, 292, 297, 299, 302, 306, 314, 316..317, 328, 330.
 enum class ELDDemoEffectOp : uint16
 {
     Damage=1, Shield=2, Lifesteal=7, Dash=8, Slow=12, SelfArea=14,
     Stun=21, EmpowerBasic=22, Thorns=24, TriggeredShield=31, DispelSlow=37, Knockback=40, Zone=50, ZoneSlow=52,
     ZoneDamage=54, Breach=70, Burn=71, ZoneBurn=77, GroundImpact=79,
     ContactTrap=81, Wet=90, Electrify=91, ChainBounce=92, ZoneWet=94,
-    BasicElement=101, IdleReadyAmp=103, CooldownCost=130, KnockbackImpact=138, SkillLifesteal=146, ProjectilePierce=153,
+    BasicElement=101, IdleReadyAmp=103, KnockbackImpact=138, SkillLifesteal=146, ProjectilePierce=153,
     HitHasteOther=156, SetupMark=157, ReactionHaste=158,
     Pull=164, MomentumGain=172, MomentumSteal=173,
     DashBack=176, SelfBuff=177,
@@ -99,7 +101,7 @@ enum class ELDDemoEffectOp : uint16
     RunawayTrain=268, SkateBlade=270, TonnageCrush=271, HulkingPresence=272,
     IronHedgehog=273, FuelTheFire=276, RogueWorks=277, MartialScholar=278,
     CraftCost=279, Heal=280,
-    DeliveryAmp=281, EffectAmp=282, BagBurst=283, CritHeal=284, ShortHpCost=285, ArmorToAd=286,
+    DeliveryAmp=281, BagBurst=283, CritHeal=284, ArmorToAd=286,
     Swap=287, Cleanse=288, HpDamage=289, HitRefund=290, StatScale=291,
     Flight=293, ProjectileReturn=294, WallBounce=295, ReflectStance=296, DisplaceResist=298, Bleed=300,
     ControlGuard=301, AllIn=303, SlideOn=304, LockBreak=305,
@@ -107,5 +109,6 @@ enum class ELDDemoEffectOp : uint16
     Tether=312, ProjectileFan=313, Tape=315,
     Demolish=318, EscortBag=319, Leap=320, Flop=321, LowHpAmp=322, GroundMark=323, Charge=324,
     ShieldStore=325, ZoneAttach=326, CreationBurst=327, ShareYield=329, LinkLine=331,
-    Tab=332, BlinkBack=333, HomeTurf=334, ProjectileCarry=335, ShieldDamage=336
+    Tab=332, BlinkBack=333, HomeTurf=334, ProjectileCarry=335, ShieldDamage=336,
+    ChaseSteal=337, ElementHandoff=338, Juggle=339, BulkShove=340, HpPaidDamage=341
 };

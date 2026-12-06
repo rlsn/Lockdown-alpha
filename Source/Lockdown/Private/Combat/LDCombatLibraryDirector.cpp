@@ -291,11 +291,32 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
             Leaps.RemoveAt(Index);
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_LEAP_LAND t=%lld body=%s at=%s"),NowMs,*LDLog::Id(Arc.Body.Victim.EntityId),
                 *Arc.To.ToCompactString());
+            // bulk_shove: the bodies it lands on (their capsules touching its own, height included) are shoved off it.
+            const UCapsuleComponent* LanderCapsule=JumperActor->GetCapsuleComponent();
+            if (FLDBodyCombatState* Lander=FindBody(Arc.Body); Lander && LanderCapsule && !Arc.Shove.Shoves.IsEmpty())
+            {
+                const double Radius=LanderCapsule->GetScaledCapsuleRadius();
+                TArray<FLDCombatBodyRef> Near;
+                if (!CollectAreaTargets(FootOf(*JumperActor),2.*Radius,Lander,Lander->Victim.EntityId,Near,Error)) { Error=TEXT("Leap: ")+Error; return false; }
+                const FVector Centre=JumperActor->GetActorLocation();
+                for (const FLDCombatBodyRef& Target : Near)
+                {
+                    ALDCharacter* Other=nullptr;
+                    const UCapsuleComponent* OtherCapsule=FindBody(Target,&Other) && Other ? Other->GetCapsuleComponent() : nullptr;
+                    if (!OtherCapsule) { continue; }
+                    const FVector Gap=Other->GetActorLocation()-Centre;
+                    if (FVector(Gap.X,Gap.Y,0.).Size()>Radius+OtherCapsule->GetScaledCapsuleRadius()
+                        || FMath::Abs(Gap.Z)>LanderCapsule->GetScaledCapsuleHalfHeight()+OtherCapsule->GetScaledCapsuleHalfHeight()) { continue; }
+                    if (!ShoveOnContact(*Lander,Arc.Shove,Arc.Source,Arc.EffectId,Target,NowMs,Error)) { Error=TEXT("Leap: ")+Error; return false; }
+                }
+            }
             // projectile_return (rule B): it arcs back to where it took off (once).
             if (Arc.ReturnMs>0 && FVector::Dist2D(Arc.From,Arc.To)>1.)
             {
                 FLDBodyCombatState* Back=FindBody(Arc.Body);
-                if (Back && !Back->bPendingDeath && !StartLeap(*Back,*JumperActor,Arc.From,Arc.ReturnMs,NowMs,Error)) { return false; }
+                // The return arc is the same release: it keeps its source, effect and shove terms.
+                if (Back && !Back->bPendingDeath
+                    && !StartLeap(*Back,*JumperActor,Arc.From,Arc.ReturnMs,NowMs,Error,0,Arc.Source,Arc.EffectId,Arc.Shove)) { return false; }
             }
         }
     }
@@ -876,7 +897,7 @@ bool ALDCombatDirector::StartTether(const FLDCombatHit& Hit, int64 NowMs)
 }
 
 bool ALDCombatDirector::StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs,
-    FString& Error, int64 ReturnMs)
+    FString& Error, int64 ReturnMs, const FLDCombatSourceRef& Source, const FGuid& EffectId, const FLDCombatShoveTerms& Shove)
 {
     auto* Move=Cast<ULDCharacterMovementComponent>(Actor.GetCharacterMovement());
     if (!Move) { Error=TEXT("A leap requires the Demo character movement."); return false; }
@@ -891,6 +912,9 @@ bool ALDCombatDirector::StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor,
     Arc.StartMs=NowMs;
     Arc.EndMs=NowMs+FMath::Max<int64>(DurationMs,1);
     Arc.ReturnMs=ReturnMs;
+    Arc.Source=Source;
+    Arc.EffectId=EffectId;
+    Arc.Shove=Shove;
     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_LEAP t=%lld body=%s to=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
         *To.ToCompactString(),Arc.EndMs);
     return true;
