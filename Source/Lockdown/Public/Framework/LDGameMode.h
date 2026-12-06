@@ -558,7 +558,7 @@ private:
     bool IsTurfRushActive() const { return CaptureReducer.IsActive() && TurfRush.IsActive(); }
     // After the turf closed this boundary: the mint, drops, pickups and deliveries; a winning score proposes the result,
     // and a closed turf whose emblem is gone schedules its reopening.
-    bool StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool& bOutChanged, FString& Error);
+    bool StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool& bOutChanged, FString& Error);
     void LogTurfEvents(const TArray<FLDTurfEvent>& Events) const;
     // The objective standing of every present contender (deliveries, when reached, completed sprays).
     void FillTurfStandings(TArray<FLDTurfStanding>& Rows) const;

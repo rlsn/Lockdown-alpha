@@ -463,7 +463,7 @@ bool ALDGameMode::ExecuteCapturePhase(const FLDGameplayWritePermit& Permit, FStr
     // The turf mints; a delivered winning score proposes the result.
     TOptional<FLDTurfWin> Proposal;
     bool bRushChanged = false;
-    if (!StepTurfRush(AtMs, Proposal, bRushChanged, Error)) { return false; }
+    if (!StepTurfRush(Permit, AtMs, Proposal, bRushChanged, Error)) { return false; }
     bTurfChanged |= bRushChanged;
 #if WITH_DEV_AUTOMATION_TESTS
     if (DevDecidedWinner.IsSet())
@@ -529,7 +529,8 @@ bool ALDGameMode::ExecuteClosePhase(const FLDGameplayWritePermit& Permit, FStrin
 
 bool ALDGameMode::HasPendingRewardRetries() const
 {
-    return Combat && !Combat->RetryRewards.IsEmpty();
+    // Spray points of a full spray wait for the next Transactions boundary; a timeout at the same instant waits with them.
+    return (Combat && !Combat->RetryRewards.IsEmpty()) || !PendingMintRewards.IsEmpty();
 }
 
 bool ALDGameMode::TryCloseMatch(ELDMatchEndReason Reason, const FGuid& Winner, int64 EndedAtMs, FString& Error)

@@ -161,8 +161,8 @@ bool ALDCombatDirector::RecoverContender(const FLDCombatBodyRef& Ref,int64 Missi
 
 bool ALDCombatDirector::GrantMintShield(const FLDCombatBodyRef& Ref,int64 MaxBp,int64 DurationMs,const FLDGameplayWritePermit& Permit,FString& Error)
 {
-    if(!Authority() || Authority()->ValidateWritePermit(Permit,ELDCommitPhase::Transactions)!=ELDCommitReject::None)
-    {Error=TEXT("A spray shield requires the current transaction permit.");return false;}
+    if(!Authority() || Authority()->ValidateWritePermit(Permit,ELDCommitPhase::Capture)!=ELDCommitReject::None)
+    {Error=TEXT("A spray shield lands only at its mint, with the current Capture permit.");return false;}
     FLDBodyCombatState* Body=FindBody(Ref);
     if(!Body || Body->bPendingDeath || Body->Victim.Kind!=ELDVictimKind::Contender){return true;}
     const int64 Amount=Body->Resources.MaxHpP2/10000*MaxBp+Body->Resources.MaxHpP2%10000*MaxBp/10000;

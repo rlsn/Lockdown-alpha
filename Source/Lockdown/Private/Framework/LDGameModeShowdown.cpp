@@ -160,7 +160,8 @@ void ALDGameMode::LogTurfEvents(const TArray<FLDTurfEvent>& Events) const
     }
 }
 
-bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool& bOutChanged, FString& Error)
+bool ALDGameMode::StepTurfRush(const FLDGameplayWritePermit& Permit, int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool& bOutChanged,
+    FString& Error)
 {
     bOutChanged = false;
     if (!TurfRush.IsActive()) { return true; }
@@ -182,16 +183,23 @@ bool ALDGameMode::StepTurfRush(int64 AtMs, TOptional<FLDTurfWin>& Proposal, bool
         Row.Seat = Seat;
     }
     TArray<FLDTurfEvent> Events;
-    // A full spray mints the wave's emblem at its own instant inside the step; the sprayer carries it from his foot and
-    // his rewards settle at the next Transactions boundary.
+    // A full spray mints the wave's emblem at its own instant inside the step; the sprayer carries it from his foot. His
+    // shield lands at once, before any later hit; his attribute points settle at the next Transactions boundary, and no
+    // result locks before they do.
     for (const FLDCaptureMint& Mint : CaptureReducer.TakeMints())
     {
         const FVector* Foot = TurfLastFoot.Find(Mint.Owner);
         TurfRush.Mint(Mint.Owner, Foot ? *Foot : FVector(CaptureCircle.CenterCm.X, CaptureCircle.CenterCm.Y, TurfFloorZ), Mint.AtMs, Events);
-        if (const FLDTurfEvent* Minted = Events.FindByPredicate([](const FLDTurfEvent& Each) { return Each.Kind == ELDTurfEventKind::Minted; }))
-        {
-            PendingMintRewards.Add({Mint.Owner, Minted->Emblem, CaptureReducer.GetCompletedSprays(Mint.Owner)});
-        }
+        const FLDTurfEvent* Minted = Events.FindByPredicate([](const FLDTurfEvent& Each) { return Each.Kind == ELDTurfEventKind::Minted; });
+        if (!Minted) { continue; }
+        FLDCombatBodyRef Body;
+        FVector Living;
+        if (Combat && ReadLivingBody(Mint.Owner, Body, Living)
+            && !Combat->GrantMintShield(Body, ShowdownRules.MintShieldMaxHPBp, ShowdownRules.MintShieldMs, Permit, Error))
+        { return false; }
+        const uint32 Spray = CaptureReducer.GetCompletedSprays(Mint.Owner);
+        if (Spray <= uint32(FMath::Clamp<int64>(ShowdownRules.SprayPointCap, 0, MAX_uint32)))
+        { PendingMintRewards.Add({Mint.Owner, Minted->Emblem, Spray}); }
     }
     // A carrier who died or left since the last boundary drops it where he was last alive.
     TArray<FGuid> Fallen;
@@ -280,22 +288,15 @@ bool ALDGameMode::CloseShowdownIfDue(const FLDGameplayWritePermit& Permit, FStri
 bool ALDGameMode::SettleMintRewards(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (PendingMintRewards.IsEmpty()) { return true; }
-    if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None || !Combat)
+    if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None)
     {
-        Error = TEXT("Spray rewards settle only with the current Transactions permit and the combat domain.");
+        Error = TEXT("Spray points settle only with the current Transactions permit.");
         return false;
     }
     const TArray<FLDMintReward> Due = MoveTemp(PendingMintRewards);
     PendingMintRewards.Reset();
     for (const FLDMintReward& Reward : Due)
     {
-        // The shield reaches the sprayer's living body; a sprayer who died since keeps only his points.
-        FLDCombatBodyRef Body;
-        FVector Foot;
-        if (ReadLivingBody(Reward.Sprayer, Body, Foot)
-            && !Combat->GrantMintShield(Body, ShowdownRules.MintShieldMaxHPBp, ShowdownRules.MintShieldMs, Permit, Error))
-        { return false; }
-        if (Reward.Spray > uint32(FMath::Clamp<int64>(ShowdownRules.SprayPointCap, 0, MAX_uint32))) { continue; }
         if (!PayFieldReward(Reward.Sprayer, TEXT("final_spray"), Reward.Emblem, 0, ELDFieldRewardKind::FinalSpray, Permit, Error))
         { return false; }
     }

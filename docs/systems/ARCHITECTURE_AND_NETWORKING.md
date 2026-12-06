@@ -31,7 +31,7 @@
 - `BeginShowdown` 先调 `ALDCampDirector::ClearForFinal` 清走营地成员、Boss 与二手贩子并停止刷新（`LD_WORLD_CLEARED_FOR_FINAL`）。
 - 唯一地盘是 `CaptureReducer`（中心在主旗杆 `capture`）：圈内每人一条并行喷漆，最早到期者喷满（同刻按进圈顺序），产出一枚徽章后关圈清空全部喷漆；
   `StepTurfRush` 在徽章交付或到期后 `ScheduleReopen` 隔 `TURF.CooldownSec` 重开。地盘只产出徽章，从不裁决胜负。
-- 喷满奖励（护盾 `GrantMintShield` 与 `FinalSpray` 属性点）排入 `PendingMintRewards`，在战斗驱动的 Transactions 阶段由 `SettleMintRewards` 发放。
+- 喷满护盾在产章的 Capture 阶段当场由 `GrantMintShield` 发放；`FinalSpray` 属性点排入 `PendingMintRewards`，由下一个 Transactions 阶段的 `SettleMintRewards` 发放，结清前不锁定结果（`HasPendingRewardRetries`）。
 - `FLDTurfRush` 是纯规则：产出、到期、掉落、拾取、交付、分数与超时（`ResolveTimeout`）裁决只读目标数据。
   `StepTurfRush` 在 Capture 阶段推进并提出唯一胜者；`CloseShowdownIfDue` 以 `ScoreTimeout` 或 `NoChampion` 结束。
 - 公开状态全部经 `ALDGameState::PublicMatch` 复制。

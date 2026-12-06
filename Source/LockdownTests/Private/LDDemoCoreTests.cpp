@@ -561,6 +561,13 @@ bool FLDRewardSettlementTest::RunTest(const FString& Parameters)
         Mode->TryCloseMatch(ELDMatchEndReason::HostEnded,FGuid(),Mode->GetAuthorityNowMs(),Error));
     TestTrue(TEXT("The refused close names the pending reward"),Error.Contains(TEXT("reward")));
     Held.Driver->RetryRewards.Reset();
+    // A full spray at the final's deadline: its attribute points settle at the next Transactions boundary, and the
+    // timeout cannot lock the result before they do.
+    Mode->PendingMintRewards.Add({FGuid::NewGuid(),1,1});
+    TestFalse(TEXT("No result locks over the spray points of the same instant"),
+        Mode->TryCloseMatch(ELDMatchEndReason::ScoreTimeout,FGuid(),Mode->GetAuthorityNowMs(),Error));
+    TestTrue(TEXT("The spray points hold the close like any owed reward"),Mode->HasPendingRewardRetries() && Error.Contains(TEXT("reward")));
+    Mode->PendingMintRewards.Reset();
 
     FMatch Captured;
     if (!TestTrue(TEXT("Capture fixture opens"),Open(Captured))) { return false; }
