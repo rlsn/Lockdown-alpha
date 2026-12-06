@@ -364,11 +364,15 @@ ELDSpawnChoiceResult ALDGameMode::ChooseSpawnForAI(const FGuid& Contender)
         const FLDMapBinding* Binding = Registry->Resolve(Id, Registry->Generation);
         Positions.Add(Binding ? Binding->Position : FVector(MAX_flt));
     }
-    // The nearest public goal: in the final a loose or carried emblem, else the turf; on the field an announced or open
-    // objective, else the flagpole.
+    // The nearest public goal: in the final a loose emblem or a carried one's public marker (so 跑没影 still delays it),
+    // else the turf; on the field an announced or open objective, else the flagpole.
     if (Showdown.bStarted)
     {
-        for (const FLDEmblem& Emblem : TurfRush.GetEmblems()) { Goals.Add(Emblem.PositionCm); }
+        for (const FLDEmblem& Emblem : TurfRush.GetEmblems())
+        {
+            const FVector* Marker = Emblem.IsCarried() ? TurfMarkerCm.Find(Emblem.Serial) : nullptr;
+            Goals.Add(Marker ? *Marker : Emblem.PositionCm);
+        }
     }
     else if (Objective.View.Phase == ELDObjectivePhase::Announced || Objective.View.Phase == ELDObjectivePhase::Open)
     {

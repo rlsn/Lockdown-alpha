@@ -28,6 +28,8 @@
 namespace LDGameModeLifeDetail
 {
     bool IsSpawnBlocked(const FString& Error) { return Error.StartsWith(TEXT("SpawnBlocked")); }
+    // While a final respawn is blocked its spawn choice stays open at least this long past the latest retry.
+    constexpr int64 BlockedChoiceHoldMs = 1000;
 }
 
 int32 ALDGameMode::PhaseOrder(ELDCommitPhase Phase)
@@ -1063,6 +1065,14 @@ bool ALDGameMode::RespawnDueContenders(const FLDGameplayWritePermit& Permit, FSt
         FLDPlacedBody Placed;
         FLDBodyCombatState CombatState;
         FLDPlacementTarget Target;
+        // App Spec §2.2: a final AI re-aims at the emblem's current public marker when it actually stands up.
+        if (Showdown.bStarted)
+        {
+            for (const auto& Pair : Contenders)
+            {
+                if (Pair.Value.State.ContenderId == Id && Pair.Value.Kind != ELDContenderKind::Human) { ChooseSpawnForAI(Id); }
+            }
+        }
         if (const FLDSpawnChoice* Choice = SpawnChoices.Find(Id); Choice && Choice->Life == Life.Life && !Choice->Resolved().IsNone())
         {
             // Spec §10.4 and App Spec §2.2: the spot the dead contender chose on its death screen (else the first candidate).
@@ -1075,7 +1085,14 @@ bool ALDGameMode::RespawnDueContenders(const FLDGameplayWritePermit& Permit, FSt
         {
             ReleasePlacedBody(Placed);
             if (!LDGameModeLifeDetail::IsSpawnBlocked(Error)) { return false; }
-            // Same selected anchor, one attempt per authority boundary; the life stays Dead meanwhile.
+            // The selected anchor is retried once per authority boundary while the life stays Dead. In the final the choice
+            // stays open until the body actually stands up, so a blocked player can move to another respawn meanwhile.
+            if (FLDSpawnChoice* Choice = SpawnChoices.Find(Id); Showdown.bStarted && Choice && Choice->Life == Life.Life
+                && Choice->DeadlineMs < AuthorityNowMs + LDGameModeLifeDetail::BlockedChoiceHoldMs / 2)
+            {
+                Choice->DeadlineMs = AuthorityNowMs + LDGameModeLifeDetail::BlockedChoiceHoldMs;
+                if (ALDPlayerController* DeadPC = FindContenderController(Id)) { SyncOwner(DeadPC); }
+            }
             if (bFirstAttempt)
             {
                 UE_LOG(LogLDMatch, Warning, TEXT("LD_DEMO_RESPAWN_BLOCKED contender=%s life=%u %s"), *Id.ToString(), NewLife, *Error);
