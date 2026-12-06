@@ -42,18 +42,17 @@ struct FLDOpponentRequestTally
     // #198 build commands sent (active choices, blueprint learns and point allocations) and those refused on admission.
     uint32 Builds = 0;
     uint32 BuildsRefused = 0;
-    // Spray evidence from this adapter's own frames and decisions: decisions taken while it held spray progress a contest
-    // paused, and while it stood inside a contest against a rival's paused progress. Kept means it stayed in the fight;
-    // released means a stop-loss exit. HolderAttacks counts attack orders sent at the visible paused holder,
-    // OwnerAttacks attack orders and actions aimed at the visible rival graffiti owner (the siege of APP_SPEC 2.2).
-    uint32 PausedHolds = 0;
-    uint32 PausedHoldsKept = 0;
-    uint32 PausedHoldsReleased = 0;
-    uint32 Challenges = 0;
-    uint32 ChallengesKept = 0;
-    uint32 ChallengesReleased = 0;
-    uint32 HolderAttacks = 0;
-    uint32 OwnerAttacks = 0;
+    // Final evidence (App Spec §2.2) from this adapter's own frames and decisions, dodges and steps out of enemy ground
+    // left out: decisions taken while its own spray was on the turf, and those that walked out of the turf circle;
+    // decisions taken while it carried the emblem, and those that walked anywhere but the delivery gate. SprayerAttacks
+    // and CarrierAttacks count attack orders and actions aimed at a visible rival spraying inside the turf and at the
+    // visible emblem carrier.
+    uint32 SprayDecisions = 0;
+    uint32 SprayExits = 0;
+    uint32 CarryDecisions = 0;
+    uint32 CarryStrays = 0;
+    uint32 SprayerAttacks = 0;
+    uint32 CarrierAttacks = 0;
     // P6 spec §10.3: decisions that turned to a live mini flag or the arena.
     uint32 Objectives = 0;
     uint32 BodyRequests() const { return Orders + Stops + Actions; }
@@ -161,12 +160,11 @@ private:
     };
 
     bool BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& Reads, FLDOpponentDecisionFrame& Frame, FString& Error) const;
-    bool ReadCapturePath(const FVector& FootCm, double& OutCm, FString& Error) const;
     bool ReadPathTo(const FVector& FootCm, const FVector& GoalCm, double& OutCm, FString& Error) const;
-    // Turf Rush path lengths (FLDOpponentDecisionFrame::TurfPathCm/GatePathCm), reused for TurfPathRefreshMs.
+    // Turf Rush path lengths (FLDOpponentDecisionFrame::CapturePathCm/GatePathCm), reused for TurfPathRefreshMs.
     static constexpr int64 TurfPathRefreshMs = 1000;
-    mutable TArray<double> TurfPathCache;
-    mutable TArray<double> GatePathCache;
+    mutable TOptional<double> TurfPathCache;
+    mutable TOptional<double> GatePathCache;
     mutable int64 TurfPathAtMs = MIN_int64;
     mutable uint32 TurfPathGeneration = 0;
     void SettleOrders(const FReads& Reads, const FLDOpponentDecisionFrame& Frame, int64 NowMs, FString& Problem);

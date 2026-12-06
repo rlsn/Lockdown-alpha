@@ -134,9 +134,10 @@ bool ALDGameMode::CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const 
 
 bool ALDGameMode::RetryFieldRewards(const FLDGameplayWritePermit& Permit, FString& Error)
 {
-    if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None || !Growth)
+    if ((ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None
+            && ValidateWritePermit(Permit, ELDCommitPhase::DeathsAndRewards) != ELDCommitReject::None) || !Growth)
     {
-        Error = TEXT("Owed map event rewards are retried only with the current Transactions permit and the growth domain.");
+        Error = TEXT("Owed map event rewards are retried only with the current Transactions or settlement DeathsAndRewards permit and the growth domain.");
         return false;
     }
     const TArray<FLDOwedFieldReward> Owed = MoveTemp(OwedFieldRewards);

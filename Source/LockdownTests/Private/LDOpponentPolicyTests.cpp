@@ -562,6 +562,33 @@ bool BaseFrame(FAutomationTestBase& Test, const FLDDemoContentSnapshot& Catalog,
     return true;
 }
 
+// The final field over Base (App Spec §2.2): the open turf on the capture place (0, 3000) with radius 450, the delivery
+// gate far west and no emblem out yet.
+void FinalFrame(FLDOpponentDecisionFrame& Frame)
+{
+    Frame.Public.Phase = ELDMatchPhase::CaptureOpen;
+    Frame.Public.Timeline.Stage = ELDMatchStage::FinalField;
+    Frame.Public.TurfState = ELDCircleState::Empty;
+    Frame.Public.TurfCentreCm = FVector(0, 3000, 0);
+    Frame.Public.TurfRadiusCm = 450;
+    Frame.Public.SprayMs = 8000;
+    FLDDeliveryGateView Gate;
+    Gate.CentreCm = FVector(-9000, 0, 0);
+    Gate.RadiusCm = 250;
+    Frame.Public.Gates = {Gate};
+    Frame.POIs.RemoveAll([](const FLDOpponentPOI& Place) { return Place.Kind != ELDOpponentPOIKind::Capture; });
+}
+
+// A contender's public spray on the final turf, running since SinceMs.
+FLDSprayView RunningSpray(const FGuid& Contender, int64 SinceMs)
+{
+    FLDSprayView Row;
+    Row.Contender = Contender;
+    Row.bRunning = true;
+    Row.SinceMs = SinceMs;
+    return Row;
+}
+
 // A crafted skill carrying a build card with Op: the first slot (Q, W, E) and delivery (Modes order) a build card with Op
 // fits, as Self's only skill with that card installed and a ready source. False when the catalog composes none.
 bool CraftedWithOp(const FLDDemoContentSnapshot& Catalog, ELDDemoEffectOp Op, std::initializer_list<ELDDemoTargetMode> Modes,
@@ -740,275 +767,6 @@ bool RunPriorities(FAutomationTestBase& Test)
         bGood &= Expect(Test, TEXT("Seen again at the reached place, the escape moves on"), Again, EMode::Disengage,
             EBody::MoveGround, TEXT("h2"));
     }
-    {
-        // §6.2: recovering above the stop-loss line still answers an urgent public defence; below it only a ready
-        // shield lets the body walk back in, otherwise it escapes instead of charging the holder.
-        FLDOpponentPolicyState Defence;
-        Frame = Base;
-        Frame.Public.Phase = ELDMatchPhase::CaptureOpen;
-        Frame.Public.Circle = ELDOpponentCircle::Solo;
-        Frame.Public.Occupier = FGuid(0xE0, 0, 0, 5);
-        Frame.Public.DueAtMs = Frame.Public.NowMs + 5000;
-        Frame.CapturePathCm = 3000.;
-        Frame.Units = {Unit(5, ELDOpponentUnitKind::Contender, 0, 2900)};
-        Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 5;
-        const auto Low = LDOpponentPolicy::Decide(Frame, C, Defence);
-        const auto Plain = Frame.Self;
-        bGood &= Test.TestTrue(TEXT("The catalog composes a crafted shield"), CraftedWithOp(C, ELDDemoEffectOp::Shield,
-            {ELDDemoTargetMode::Self, ELDDemoTargetMode::Unit, ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile}, Frame.Self));
-        const auto Shielded = LDOpponentPolicy::Decide(Frame, C, Defence);
-        Frame.Self = Plain;
-        Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 2;
-        const auto Band = LDOpponentPolicy::Decide(Frame, C, Defence);
-        // Arrived: the hold is broken and the body, still recovering, is one of the contestants inside the circle.
-        Frame.Public.Circle = ELDOpponentCircle::Contested;
-        Frame.Public.Occupier.Invalidate();
-        Frame.Public.DueAtMs = 0;
-        Frame.Self.FootCm = FVector(0, 2700, 0);
-        const auto Inside = LDOpponentPolicy::Decide(Frame, C, Defence);
-        Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 5;
-        const auto Spent = LDOpponentPolicy::Decide(Frame, C, Defence);
-        bGood &= Expect(Test, TEXT("Below the stop-loss line without a ready shield the AI escapes instead of charging"), Low,
-            EMode::Disengage, EBody::MoveGround);
-        bGood &= Expect(Test, TEXT("A ready shield lets a low body answer the urgent defence, shielding first"), Shielded,
-            EMode::DefendOrHold, EBody::Activate) && Test.TestTrue(TEXT("The shield is the activated source"),
-                Shielded.Body.Source == ELDOpponentSourceSlot::Q);
-        bGood &= Expect(Test, TEXT("Recovering above the stop-loss line still answers an urgent public defence"), Band,
-            EMode::DefendOrHold, EBody::MoveGround, TEXT("capture"));
-        bGood &= Expect(Test, TEXT("Contesting inside the circle, a recovering body fights the rival there instead of fleeing"),
-            Inside, EMode::Contest, EBody::AttackUnit) && Test.TestTrue(TEXT("The rival inside the circle is the target"),
-                Inside.Body.Handle == Frame.Units[0].Handle);
-        bGood &= Expect(Test, TEXT("Below the stop-loss line without a ready shield it leaves the contest"), Spent,
-            EMode::Disengage, EBody::MoveGround);
-    }
-    {
-        // §6.5: each contest that ends in a stop-loss exit is one failed attempt on the capture under this build; after
-        // RetryPolicy.MaxAttempts the body stops answering the circle until its build changes.
-        FLDOpponentPolicyState Bounded;
-        Frame = Base;
-        Frame.Public.Phase = ELDMatchPhase::CaptureOpen;
-        Frame.Public.Circle = ELDOpponentCircle::Solo;
-        Frame.Public.Occupier = FGuid(0xE0, 0, 0, 5);
-        Frame.CapturePathCm = 3000.;
-        Frame.Units = {Unit(5, ELDOpponentUnitKind::Contender, 0, 2900)};
-        bool bAnswered = Catalog->Get().Parameters.AI.RetryMaxAttempts > 0;
-        for (int64 Attempt = 0; Attempt < Catalog->Get().Parameters.AI.RetryMaxAttempts; ++Attempt)
-        {
-            Frame.Public.NowMs += 10000;
-            Frame.Public.DueAtMs = Frame.Public.NowMs + 5000;
-            Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 2;
-            bAnswered &= LDOpponentPolicy::Decide(Frame, C, Bounded).Mode == EMode::DefendOrHold;
-            Frame.Self.HpP2 = Frame.Self.MaxHpP2 / 5;
-            bAnswered &= LDOpponentPolicy::Decide(Frame, C, Bounded).Mode == EMode::Disengage;
-        }
-        Frame.Public.NowMs += 10000;
-        Frame.Public.DueAtMs = Frame.Public.NowMs + 5000;
-        // Below AI.ResumeFarmHPRatio, so the body is still recovering rather than farming.
-        Frame.Self.HpP2 = Frame.Self.MaxHpP2 * 2 / 5;
-        const auto Exhausted = LDOpponentPolicy::Decide(Frame, C, Bounded);
-        auto Paused = Frame;
-        Paused.Public.Circle = ELDOpponentCircle::Contested;
-        Paused.Public.Occupier = Paused.Self.ContenderId;
-        Paused.Public.DueAtMs = 0;
-        Paused.Self.FootCm = FVector(0, 2700, 0);
-        auto PausedState = Bounded;
-        const auto HeldAfterSpent = LDOpponentPolicy::Decide(Paused, C, PausedState);
-        Frame.Self.BuildRevision += 1;
-        const auto Grown = LDOpponentPolicy::Decide(Frame, C, Bounded);
-        bGood &= Test.TestTrue(TEXT("Each allowed contest is answered and ends in a stop-loss exit"), bAnswered);
-        bGood &= Expect(Test, TEXT("After the allowed attempts the body stops answering the circle under this build"),
-            Exhausted, EMode::Disengage, EBody::MoveGround);
-        bGood &= Expect(Test, TEXT("D12: spent contest attempts never make a paused holder give up its progress"),
-            HeldAfterSpent, EMode::DefendOrHold, EBody::AttackUnit);
-        bGood &= Expect(Test, TEXT("A changed build may contest the circle again"), Grown, EMode::DefendOrHold,
-            EBody::MoveGround, TEXT("capture"));
-    }
-    {
-        // D12 contest pause: a contest only pauses the holder's progress; leaving or dying clears it.
-        FLDOpponentPolicyState Pause;
-        auto Held = Base;
-        Held.Public.Phase = ELDMatchPhase::CaptureOpen;
-        Held.Public.Circle = ELDOpponentCircle::Contested;
-        Held.Public.Occupier = Held.Self.ContenderId;
-        Held.Public.DueAtMs = 0;
-        Held.Self.FootCm = FVector(0, 2700, 0);
-        Held.Units = {Unit(4, ELDOpponentUnitKind::Contender, 0, 3200)};
-        const auto Hold = LDOpponentPolicy::Decide(Held, C, Pause);
-        Held.Units = {Unit(4, ELDOpponentUnitKind::Contender, 0, 2350)};
-        const auto NoChase = LDOpponentPolicy::Decide(Held, C, Pause);
-        Held.Units = {Unit(4, ELDOpponentUnitKind::Contender, 0, 3200)};
-        Held.Self.HpP2 = Held.Self.MaxHpP2 / 5;
-        const auto HolderSpent = LDOpponentPolicy::Decide(Held, C, Pause);
-        bGood &= Expect(Test, TEXT("D12: a paused holder stays and fights the challenger inside the circle"), Hold,
-            EMode::DefendOrHold, EBody::AttackUnit) && Test.TestTrue(TEXT("D12: hold reason and the in-circle challenger"),
-                Hold.Reason == ELDOpponentReason::HoldCapture && Hold.Body.Handle == Held.Units[0].Handle);
-        bGood &= Expect(Test, TEXT("D12: a paused holder does not chase a rival outside the circle"), NoChase,
-            EMode::DefendOrHold, EBody::None);
-        bGood &= Expect(Test, TEXT("D12: only below the stop-loss line without a ready shield does a paused holder leave"),
-            HolderSpent, EMode::Disengage, EBody::MoveGround);
-
-        // A challenger inside fights the public holder first, matched through the authorized ContenderId of a visible
-        // unit, even over a nearer rival it already attacks.
-        FLDOpponentPolicyState Challenge;
-        auto Contest = Base;
-        Contest.Public.Phase = ELDMatchPhase::CaptureOpen;
-        Contest.Public.Circle = ELDOpponentCircle::Contested;
-        Contest.Self.FootCm = FVector(0, 2700, 0);
-        Contest.Units = {Unit(3, ELDOpponentUnitKind::Contender, 0, 2900), Unit(5, ELDOpponentUnitKind::Contender, 0, 3250)};
-        const auto Nearer = LDOpponentPolicy::Decide(Contest, C, Challenge);
-        Contest.Public.Occupier = FGuid(0xE0, 0, 0, 5);
-        const auto Holder = LDOpponentPolicy::Decide(Contest, C, Challenge);
-        Contest.Units = {Unit(3, ELDOpponentUnitKind::Contender, 0, 2900)};
-        const auto HolderUnseen = LDOpponentPolicy::Decide(Contest, C, Challenge);
-        bGood &= Expect(Test, TEXT("D12: without a held progress the nearer in-circle rival is fought"), Nearer, EMode::Contest,
-            EBody::AttackUnit) && Test.TestTrue(TEXT("D12: nearer rival"), Nearer.Body.Handle == Contest.Units[0].Handle);
-        bGood &= Expect(Test, TEXT("D12: a challenger switches to the visible paused holder"), Holder, EMode::Contest,
-            EBody::AttackUnit) && Test.TestTrue(TEXT("D12: the holder is the target"), Holder.Body.Handle == FGuid(0xD0, 0, 0, 5));
-        bGood &= Expect(Test, TEXT("D12: a holder out of sight is never targeted from its public id"), HolderUnseen,
-            EMode::Contest, EBody::AttackUnit) && Test.TestTrue(TEXT("D12: the visible rival remains the target"),
-                HolderUnseen.Body.Handle == Contest.Units[0].Handle);
-
-        // A rival's paused progress has no deadline; the circle is joined as a contest, never as an urgent defence.
-        auto Outside = Contest;
-        Outside.Self.FootCm = FVector::ZeroVector;
-        Outside.Units.Reset();
-        const auto Join = Decide(Outside);
-        bGood &= Expect(Test, TEXT("D12: a paused rival hold is contested from outside without urgency"), Join, EMode::Contest,
-            EBody::MoveGround, TEXT("capture"));
-    }
-    {
-        // Spray and guard (APP_SPEC 2.2): the owner guards the zone but never dies for it; every other body besieges the
-        // visible owner or walks in to repaint; a hard control interrupts the public sole sprayer.
-        FLDOpponentPolicyState Guard;
-        auto Owned = Base;
-        Owned.Public.Phase = ELDMatchPhase::CaptureOpen;
-        Owned.Public.Circle = ELDOpponentCircle::Empty;
-        Owned.Public.Owner = Owned.Self.ContenderId;
-        // 2026-11-07: the owner away from an empty zone pauses his guard; it has no win instant until he is back alone.
-        Owned.Public.GuardDueAtMs = 0;
-        const auto Guarding = LDOpponentPolicy::Decide(Owned, C, Guard);
-        bGood &= Expect(Test, TEXT("The graffiti owner returns to guard the zone"), Guarding, EMode::DefendOrHold,
-            EBody::MoveGround, TEXT("capture")) && Test.TestTrue(TEXT("Guard reason"), Guarding.Reason == ELDOpponentReason::GuardGraffiti);
-        {
-            // A recovering owner above the stop-loss line goes back to the empty zone too: away, his guard stays paused.
-            FLDOpponentPolicyState Weary;
-            auto Away = Owned;
-            Away.Self.HpP2 = Away.Self.MaxHpP2 / 2;
-            Weary.bRecovering = true;
-            const auto Back = LDOpponentPolicy::Decide(Away, C, Weary);
-            bGood &= Expect(Test, TEXT("A recovering owner above the stop-loss line returns to his paused guard"), Back,
-                EMode::DefendOrHold, EBody::MoveGround, TEXT("capture"))
-                && Test.TestTrue(TEXT("Paused guard reason"), Back.Reason == ELDOpponentReason::GuardGraffiti);
-        }
-        Owned.Self.HpP2 = Owned.Self.MaxHpP2 / 5;
-        Owned.Units = {Unit(5, ELDOpponentUnitKind::Contender, 0, 600)};
-        const auto Survive = LDOpponentPolicy::Decide(Owned, C, Guard);
-        bGood &= Expect(Test, TEXT("A low owner escapes instead of dying, since his death clears the graffiti"), Survive,
-            EMode::Disengage, EBody::MoveGround);
-        {
-            // 2026-11-07: walking out under a challenger resets the frozen guard and walking out of an empty zone pauses it,
-            // so a recovering owner above the stop-loss line keeps fighting in the zone; below it he still escapes.
-            FLDOpponentPolicyState Held;
-            auto Frozen = Owned;
-            Frozen.Public.Circle = ELDOpponentCircle::Contested;
-            Frozen.Public.GuardDueAtMs = 0;
-            Frozen.Self.FootCm = FVector(0, 3000, 0);
-            Frozen.Units = {Unit(5, ELDOpponentUnitKind::Contender, 0, 2900)};
-            const auto Escape = LDOpponentPolicy::Decide(Frozen, C, Held);
-            bGood &= Test.TestTrue(TEXT("Below the stop-loss line the owner leaves even a contested zone"), Escape.Mode == EMode::Disengage);
-            Frozen.Self.HpP2 = Frozen.Self.MaxHpP2 / 2;
-            const auto Stay = LDOpponentPolicy::Decide(Frozen, C, Held);
-            bGood &= Test.TestTrue(TEXT("A recovering owner above the stop-loss line stays in the contested zone"),
-                Stay.Mode == EMode::DefendOrHold && Stay.Reason == ELDOpponentReason::GuardGraffiti);
-            Frozen.Public.Circle = ELDOpponentCircle::Guarded;
-            Frozen.Public.GuardDueAtMs = Frozen.Public.NowMs + 15000;
-            Frozen.Units = {Unit(5, ELDOpponentUnitKind::Contender, 0, 600)};
-            const auto Rest = LDOpponentPolicy::Decide(Frozen, C, Held);
-            bGood &= Test.TestTrue(TEXT("A recovering owner alone in the zone stays in it, since leaving would pause his guard"),
-                Rest.Mode == EMode::DefendOrHold && Rest.Reason == ELDOpponentReason::GuardGraffiti);
-            Frozen.Self.HpP2 = Frozen.Self.MaxHpP2 / 5;
-            const auto Spent = LDOpponentPolicy::Decide(Frozen, C, Held);
-            bGood &= Test.TestTrue(TEXT("Below the stop-loss line the owner leaves even a running guard"), Spent.Mode == EMode::Disengage);
-        }
-
-        FLDOpponentPolicyState Siege;
-        auto Rival = Base;
-        Rival.Public.Phase = ELDMatchPhase::CaptureOpen;
-        Rival.Public.Circle = ELDOpponentCircle::Empty;
-        Rival.Public.Owner = FGuid(0xE0, 0, 0, 5);
-        Rival.Public.GuardDueAtMs = 0;
-        Rival.CapturePathCm = 3000.;
-        Rival.Units = {Unit(5, ELDOpponentUnitKind::Contender, 0, 300)};
-        const auto Besiege = LDOpponentPolicy::Decide(Rival, C, Siege);
-        bGood &= Expect(Test, TEXT("A visible rival owner within reach is besieged on the way"), Besiege, EMode::Contest,
-            EBody::AttackUnit) && Test.TestTrue(TEXT("The owner is the target"), Besiege.Body.Handle == FGuid(0xD0, 0, 0, 5)
-                && Besiege.Reason == ELDOpponentReason::BesiegeOwner);
-        Rival.Units.Reset();
-        const auto Unhurried = LDOpponentPolicy::Decide(Rival, C, Siege);
-        bGood &= Expect(Test, TEXT("2026-11-07: a paused guard has no win instant, so it is answered without urgency"), Unhurried,
-            EMode::Contest, EBody::MoveGround, TEXT("capture")) && Test.TestTrue(TEXT("Paused siege reason"),
-                Unhurried.Reason == ELDOpponentReason::BesiegeOwner);
-        Rival.Public.Circle = ELDOpponentCircle::Guarded;
-        Rival.Public.GuardDueAtMs = Rival.Public.NowMs + 15000;
-        const auto Repaint = LDOpponentPolicy::Decide(Rival, C, Siege);
-        bGood &= Expect(Test, TEXT("An unseen owner's graffiti is answered by walking in to repaint"), Repaint, EMode::Contest,
-            EBody::MoveGround, TEXT("capture")) && Test.TestTrue(TEXT("Siege reason"), Repaint.Reason == ELDOpponentReason::BesiegeOwner);
-        Rival.Public.GuardDueAtMs = Rival.Public.NowMs + 3000;
-        const auto Late = LDOpponentPolicy::Decide(Rival, C, Siege);
-        bGood &= Expect(Test, TEXT("A guard about to win makes the answer urgent"), Late, EMode::DefendOrHold, EBody::MoveGround,
-            TEXT("capture"));
-
-        FLDOpponentPolicyState Stop;
-        auto Spray = Base;
-        Spray.Public.Phase = ELDMatchPhase::CaptureOpen;
-        Spray.Public.Circle = ELDOpponentCircle::Solo;
-        Spray.Public.Occupier = FGuid(0xE0, 0, 0, 5);
-        Spray.Public.DueAtMs = Spray.Public.NowMs + 2000;
-        Spray.Self.FootCm = FVector(0, 2750, 0);
-        Spray.Units = {Unit(5, ELDOpponentUnitKind::Contender, 0, 2900)};
-        bGood &= Test.TestTrue(TEXT("The catalog composes a crafted targeted stun"),
-            CraftedWithOp(C, ELDDemoEffectOp::Stun, {ELDDemoTargetMode::Unit}, Spray.Self));
-        const ELDOpponentSourceSlot StunSlot = Spray.Self.Sources.IsEmpty() ? ELDOpponentSourceSlot::Q : Spray.Self.Sources[0].Slot;
-        const auto Interrupt = LDOpponentPolicy::Decide(Spray, C, Stop);
-        bGood &= Expect(Test, TEXT("A ready stun interrupts the public sole sprayer within its reach"), Interrupt,
-            EMode::DefendOrHold, EBody::Activate) && Test.TestTrue(TEXT("The stun is the activated source"),
-                Interrupt.Body.Source == StunSlot);
-        Spray.Public.Circle = ELDOpponentCircle::Contested;
-        Spray.Public.DueAtMs = 0;
-        FLDOpponentPolicyState Paused;
-        const auto NoInterrupt = LDOpponentPolicy::Decide(Spray, C, Paused);
-        // B01 T04-01: the control is not kept for spray interrupts only; a rival within reach is fought with it.
-        bGood &= Expect(Test, TEXT("A paused holder within reach is fought with the skill"), NoInterrupt, EMode::Contest,
-            EBody::Activate);
-    }
-
-    Frame = Base;
-    Frame.Public.Phase = ELDMatchPhase::CaptureOpen;
-    Frame.Public.Circle = ELDOpponentCircle::Solo;
-    Frame.Public.Occupier = FGuid(0xE0, 0, 0, 5);
-    Frame.Public.DueAtMs = Frame.Public.NowMs + 5000;
-    Frame.CapturePathCm = 3000.;
-    Decision = Decide(Frame);
-    bGood &= Expect(Test, TEXT("An urgent public solo deadline outranks farming"), Decision, EMode::DefendOrHold,
-        EBody::MoveGround, TEXT("capture"))
-        && Test.TestTrue(TEXT("Defence reason"), Decision.Reason == ELDOpponentReason::PublicCaptureUrgent);
-    Frame.Public.Circle = ELDOpponentCircle::Empty;
-    bGood &= Expect(Test, TEXT("An open, empty circle is contested"), Decide(Frame), EMode::Contest, EBody::MoveGround,
-        TEXT("capture"));
-    // Both feet inside the 450 cm zone yet farther apart than the 500 cm acquisition radius, so only the zone draws the fight.
-    Frame.Self.FootCm = FVector(0, 2600, 0);
-    Frame.Units = {Unit(3, ELDOpponentUnitKind::Contender, 0, 3400), Unit(4, ELDOpponentUnitKind::Contender, 5000, 5000)};
-    Decision = Decide(Frame);
-    bGood &= Expect(Test, TEXT("Inside the circle only rivals inside it are fought"), Decision, EMode::Contest, EBody::AttackUnit)
-        && Test.TestTrue(TEXT("The in-circle rival"), Decision.Body.Handle == Frame.Units[0].Handle);
-    Frame.Public.Circle = ELDOpponentCircle::Solo;
-    Frame.Public.Occupier = Frame.Self.ContenderId;
-    // Just outside the 450 cm zone edge yet inside the acquisition radius of the holder.
-    Frame.Units = {Unit(4, ELDOpponentUnitKind::Contender, 0, 2540)};
-    Decision = Decide(Frame);
-    bGood &= Expect(Test, TEXT("A solo holder does not chase a rival outside the circle"), Decision, EMode::DefendOrHold,
-        EBody::None) && Test.TestTrue(TEXT("Hold reason"), Decision.Reason == ELDOpponentReason::HoldCapture);
-
     Frame = Base;
     Frame.Order.Kind = ELDOpponentOrderKind::MoveGround;
     Frame.Order.Status = ELDOpponentOrderStatus::Active;
@@ -1788,8 +1546,8 @@ bool RunRequests(FAutomationTestBase& Test)
     return bGood;
 }
 
-// D19: the AI uses the innate D dash to close on a fleeing rival, to escape and to reach an urgent capture defence; never
-// on a camp member, while it cools, or when walking suffices. Reach comes from the authority's read of the D entry.
+// D19: the AI uses the innate D dash to close on a fleeing rival, to escape and to reach the turf before a rival's spray
+// completes; never on a camp member, while it cools, or when walking suffices. Reach comes from the authority's read of the D entry.
 bool RunInnateDash(FAutomationTestBase& Test)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
@@ -1852,20 +1610,20 @@ bool RunInnateDash(FAutomationTestBase& Test)
     bGood &= Test.TestTrue(TEXT("A low body escaping a visible threat dashes away from it"),
         Escaping.Mode == EMode::Disengage && IsDash(Escaping) && Escaping.Body.Direction.X < 0);
 
-    // Capture: an urgent public deadline spends the dash toward the circle.
+    // The final turf: a rival's spray completing before the walk in spends the dash toward the turf.
     Frame = Base;
-    Frame.Public.Phase = ELDMatchPhase::CaptureOpen;
-    Frame.Public.Circle = ELDOpponentCircle::Solo;
-    Frame.Public.Occupier = FGuid(0xE0, 0, 0, 5);
-    Frame.Public.DueAtMs = Frame.Public.NowMs + 5000;
+    FinalFrame(Frame);
+    Frame.Public.TurfState = ELDCircleState::Spraying;
+    Frame.Public.Sprays = {RunningSpray(FGuid(0xE0, 0, 0, 5), Frame.Public.NowMs - Frame.Public.SprayMs + 5000)};
     Frame.CapturePathCm = 3000.;
     FLDOpponentPolicyState Defence;
     const auto Urgent = LDOpponentPolicy::Decide(Frame, C, Defence);
-    bGood &= Test.TestTrue(TEXT("An urgent capture defence dashes toward the circle"),
+    bGood &= Test.TestTrue(TEXT("A rival spray about to complete dashes the body toward the turf"),
         IsDash(Urgent) && Urgent.Body.Direction.Equals(FVector(0, 1, 0), 1.e-4));
-    Frame.Public.DueAtMs = Frame.Public.NowMs + 60000;
+    Frame.Public.SprayMs = 60000;
+    Frame.Public.Sprays[0].SinceMs = Frame.Public.NowMs;
     FLDOpponentPolicyState Calm;
-    bGood &= Test.TestFalse(TEXT("A capture trip that walking still makes keeps the dash"),
+    bGood &= Test.TestFalse(TEXT("A turf trip that walking still makes keeps the dash"),
         IsDash(LDOpponentPolicy::Decide(Frame, C, Calm)));
     return bGood;
 }
@@ -1986,16 +1744,6 @@ bool RunAirdrop(FAutomationTestBase& Test)
     bGood &= Test.TestTrue(TEXT("An injured body uses the airdrop as a recovery opportunity"),
         LDOpponentPolicy::Decide(Frame, C, Hurt).Reason == ELDOpponentReason::ContestAirdrop);
     Frame = Base;
-    Frame.Public.AirdropPOI = TEXT("airdrop_s");
-    Frame.Public.Phase = ELDMatchPhase::CaptureOpen;
-    Frame.Public.Circle = ELDOpponentCircle::Solo;
-    Frame.Public.Occupier = Frame.Self.ContenderId;
-    Frame.Public.DueAtMs = Frame.Public.NowMs + 60000;
-    Frame.Self.FootCm = FVector(0, 3000, 0);
-    FLDOpponentPolicyState Holder;
-    bGood &= Expect(Test, TEXT("Holding the circle alone outranks the drop"),
-        LDOpponentPolicy::Decide(Frame, C, Holder), EMode::DefendOrHold, EBody::None);
-    Frame = Base;
     Frame.Public.AirdropPOI = TEXT("unknown_point");
     FLDOpponentPolicyState Stray;
     bGood &= Test.TestTrue(TEXT("A drop that names no public airdrop point is ignored"),
@@ -2021,30 +1769,6 @@ bool RunAirdrop(FAutomationTestBase& Test)
     bGood &= Test.TestTrue(TEXT("A live airdrop outranks a camp marker"),
         LDOpponentPolicy::Decide(Frame, C, Both).Reason == ELDOpponentReason::ContestAirdrop);
 
-    // A stop-loss exit from the drop is not a failed contest of the circle: after more such exits than the retry policy
-    // allows, an urgent public defence is still answered. The same exits from a contest of the circle do suppress it.
-    const auto ExitsThenDefends = [&](EMode Prior)
-    {
-        FLDOpponentPolicyState S;
-        auto Hurt = Base;
-        Hurt.Self.HpP2 = 1;
-        for (int32 Exit = 0; Exit < 5; ++Exit)
-        {
-            S.Mode = Prior;
-            LDOpponentPolicy::Decide(Hurt, C, S);
-        }
-        auto Urgent = Base;
-        Urgent.Public.Phase = ELDMatchPhase::CaptureOpen;
-        Urgent.Public.Circle = ELDOpponentCircle::Solo;
-        Urgent.Public.Occupier = FGuid(0xE0, 0, 0, 5);
-        Urgent.Public.DueAtMs = Urgent.Public.NowMs + 5000;
-        Urgent.CapturePathCm = 3000.;
-        return LDOpponentPolicy::Decide(Urgent, C, S).Reason == ELDOpponentReason::PublicCaptureUrgent;
-    };
-    bGood &= Test.TestTrue(TEXT("Stop-loss exits from a drop never cost the circle: an urgent defence is still answered"),
-        ExitsThenDefends(EMode::Airdrop));
-    bGood &= Test.TestFalse(TEXT("Control: the same exits from a contest of the circle do stop urgent defences"),
-        ExitsThenDefends(EMode::Contest));
     return bGood;
 }
 
@@ -2166,16 +1890,6 @@ bool RunAvoidBoss(FAutomationTestBase& Test)
     FLDOpponentPolicyState Hurt;
     bGood &= Expect(Test, TEXT("A hurt body near the Boss escapes as recovery"), LDOpponentPolicy::Decide(Frame, C, Hurt),
         EMode::Disengage, EBody::MoveGround);
-    Frame = Base;
-    Frame.Units = {Unit(9, ELDOpponentUnitKind::CampMember, 200, 3100, Dean)};
-    Frame.Public.Phase = ELDMatchPhase::CaptureOpen;
-    Frame.Public.Circle = ELDOpponentCircle::Solo;
-    Frame.Public.Occupier = Frame.Self.ContenderId;
-    Frame.Public.DueAtMs = Frame.Public.NowMs + 60000;
-    Frame.Self.FootCm = FVector(0, 3000, 0);
-    FLDOpponentPolicyState Holder;
-    bGood &= Expect(Test, TEXT("Holding the circle alone outranks stepping away"), LDOpponentPolicy::Decide(Frame, C, Holder),
-        EMode::DefendOrHold, EBody::None);
     Frame = Base;
     Frame.Units = {Unit(9, ELDOpponentUnitKind::CampMember, 700, -400, TEXT("monster_scavenger"))};
     FLDOpponentPolicyState Camp;
@@ -3132,64 +2846,141 @@ bool FLDDemoOpponentDodgeWayTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// Turf Rush: a carrier walks to the delivery gate with the shorter walk (the straight line only while no path is known) and
-// takes the other when a seen rival holds it, a body near a dropped emblem walks onto it, and otherwise it works one of the
-// turfs.
+// Turf Rush (App Spec §2.2): the carrier walks the emblem to the one gate and channels there; the emblem on the ground is
+// taken while it can still be reached before it expires; a rival carrier is chased when seen, waited for at the gate when
+// his marker is nearer it, and cut off at his marker otherwise; with no emblem out the body sprays in the turf, fights only
+// rivals inside it (the one closest to completing first), controls a sprayer on the way in and never retreats.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentTurfRushTest, "Lockdown.Rules.DemoOpponentPolicy.TurfRush",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FLDDemoOpponentTurfRushTest::RunTest(const FString& Parameters)
 {
     using namespace LDOpponentPolicyTests;
+    using EBody = ELDOpponentBodyKind;
+    using EReason = ELDOpponentReason;
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!ReadApprovedFixture(*this, Catalog)) { return false; }
     FLDOpponentDecisionFrame Frame;
     if (!BaseFrame(*this, *Catalog, Frame)) { return false; }
-    Frame.Public.Phase = ELDMatchPhase::CaptureOpen;
-    Frame.Public.Timeline.Stage = ELDMatchStage::FinalField;
-    for (int32 Index = 0; Index < 3; ++Index)
-    {
-        FLDTurfView& Turf = Frame.Public.Turfs.AddDefaulted_GetRef();
-        Turf.Index = uint8(Index);
-        Turf.CentreCm = FVector(9000, (Index - 1) * 3500., 0);
-        Turf.RadiusCm = 400;
-    }
-    FLDDeliveryGateView Near, Far;
-    Near.CentreCm = FVector(5000, 0, 0);
-    Near.RadiusCm = 250;
-    Far.CentreCm = FVector(-5000, 0, 0);
-    Far.RadiusCm = 250;
-    Frame.Public.Gates = {Far, Near};
-    Frame.Self.FootCm = FVector(4000, 0, 0);
+    FinalFrame(Frame);
+    const FVector Turf = Frame.Public.TurfCentreCm;
+    const FLDDeliveryGateView Gate = Frame.Public.Gates[0];
+    const double Attack = double(Frame.Self.Attributes.AttackRangeCm.Numerator) / double(Frame.Self.Attributes.AttackRangeCm.Denominator);
     const auto Decide = [&Catalog](const FLDOpponentDecisionFrame& Input)
     {
         FLDOpponentPolicyState State;
         return LDOpponentPolicy::Decide(Input, *Catalog, State);
     };
     const auto WalksTo = [](const FLDOpponentDecision& Decision, const FVector& Point)
-    { return Decision.Body.Kind == ELDOpponentBodyKind::MoveGround && Decision.Body.Point.Equals(Point, 1.e-3); };
-    auto Carrier = Frame;
-    FLDEmblemView& Carried = Carrier.Public.Emblems.AddDefaulted_GetRef();
-    Carried.Serial = 1;
-    Carried.Carrier = Frame.Self.ContenderId;
-    Carried.PositionCm = Frame.Self.FootCm;
-    bool bGood = TestTrue(TEXT("A carrier walks to the nearest delivery gate"), WalksTo(Decide(Carrier), Near.CentreCm));
-    auto Streets = Carrier;
-    Streets.GatePathCm = {3000., 8000.};
-    bGood &= TestTrue(TEXT("On the streets the shorter walk wins over the straight line"), WalksTo(Decide(Streets), Far.CentreCm));
-    auto Held = Carrier;
-    Held.GatePathCm = {3000., 1500.};
-    Held.Units = {LDOpponentPolicyTests::Unit(2, ELDOpponentUnitKind::Contender, Near.CentreCm.X, Near.CentreCm.Y + 200.)};
-    bGood &= TestTrue(TEXT("A carrier takes the other gate when a seen rival holds the shorter one"), WalksTo(Decide(Held), Far.CentreCm));
-    auto Dropped = Frame;
-    FLDEmblemView& Ground = Dropped.Public.Emblems.AddDefaulted_GetRef();
-    Ground.Serial = 2;
-    Ground.PositionCm = FVector(4300, 200, 0);
-    Ground.ExpireAtMs = Frame.Public.NowMs + 10000;
-    bGood &= TestTrue(TEXT("A body near a dropped emblem walks onto it"), WalksTo(Decide(Dropped), Ground.PositionCm));
-    const FLDOpponentDecision Work = Decide(Frame);
-    bGood &= TestTrue(TEXT("Otherwise the body walks to one of the turfs"), Work.Body.Kind == ELDOpponentBodyKind::MoveGround
-        && Frame.Public.Turfs.ContainsByPredicate([&Work](const FLDTurfView& Turf) { return Work.Body.Point.Equals(Turf.CentreCm, 1.e-3); }));
+    { return Decision.Body.Kind == EBody::MoveGround && Decision.Body.Point.Equals(Point, 1.e-3); };
+    const auto Says = [this](const TCHAR* Label, const FLDOpponentDecision& Decision, bool bBody, EReason Reason)
+    {
+        return TestTrue(FString::Printf(TEXT("%s (mode %u reason %u body %u)"), Label, uint8(Decision.Mode), uint8(Decision.Reason),
+            uint8(Decision.Body.Kind)), bBody && Decision.Mode == ELDOpponentMode::Contest && Decision.Reason == Reason);
+    };
+    const auto WithEmblem = [&Frame](const FGuid& Carrier, const FVector& At, int64 LifeLeftMs)
+    {
+        auto Out = Frame;
+        FLDEmblemView& Row = Out.Public.Emblems.AddDefaulted_GetRef();
+        Row.Serial = 1;
+        Row.Carrier = Carrier;
+        Row.PositionCm = At;
+        Row.ExpireAtMs = Frame.Public.NowMs + LifeLeftMs;
+        Out.Public.TurfState = ELDCircleState::Closed;
+        return Out;
+    };
+
+    // Carrying: to the gate, then channel there hitting only what stands in attack range.
+    auto Carrier = WithEmblem(Frame.Self.ContenderId, Frame.Self.FootCm, 60000);
+    auto Decision = Decide(Carrier);
+    bool bGood = Says(TEXT("A carrier walks to the delivery gate"), Decision, WalksTo(Decision, Gate.CentreCm), EReason::CarryEmblem);
+    Carrier.Self.FootCm = Gate.CentreCm;
+    Carrier.Units = {Unit(2, ELDOpponentUnitKind::Contender, Gate.CentreCm.X + Attack - 10., Gate.CentreCm.Y)};
+    Decision = Decide(Carrier);
+    bGood &= Says(TEXT("A channelling carrier hits a rival within attack range"), Decision,
+        Decision.Body.Kind == EBody::AttackUnit && Decision.Body.Handle == Carrier.Units[0].Handle, EReason::CarryEmblem);
+    Carrier.Units[0].FootCm.X = Gate.CentreCm.X + Attack + 200.;
+    Decision = Decide(Carrier);
+    bGood &= Says(TEXT("A channelling carrier never leaves the gate for a rival beyond reach"), Decision,
+        Decision.Body.Kind == EBody::None, EReason::CarryEmblem);
+
+    // The emblem on the ground: taken while reachable before it expires.
+    const FVector DropAt(2000, 0, 0);
+    auto Dropped = WithEmblem(FGuid(), DropAt, 60000);
+    Decision = Decide(Dropped);
+    bGood &= Says(TEXT("A body walks onto the emblem on the ground"), Decision, WalksTo(Decision, DropAt), EReason::TakeEmblem);
+    Dropped.Public.Emblems[0].ExpireAtMs = Frame.Public.NowMs + 100;
+    Decision = Decide(Dropped);
+    bGood &= Says(TEXT("An emblem that expires before the body could reach it is left; the body goes to the turf"), Decision,
+        WalksTo(Decision, Turf), EReason::ContestCapture);
+
+    // A rival carrier: chased while seen; unseen, waited for at the gate or cut off at his marker.
+    const FGuid Rival = FGuid(0xE0, 0, 0, 3);
+    auto Seen = WithEmblem(Rival, FVector(600, 0, 0), 60000);
+    Seen.Units = {Unit(3, ELDOpponentUnitKind::Contender, 600, 0)};
+    Decision = Decide(Seen);
+    bGood &= Says(TEXT("A visible rival carrier is engaged"), Decision,
+        Decision.Body.Kind == EBody::AttackUnit && Decision.Body.Handle == Seen.Units[0].Handle, EReason::ChaseCarrier);
+    auto Ahead = WithEmblem(Rival, FVector(-8000, 0, 0), 60000);
+    Decision = Decide(Ahead);
+    bGood &= Says(TEXT("An unseen carrier nearer the gate is awaited at the gate"), Decision, WalksTo(Decision, Gate.CentreCm),
+        EReason::AmbushGate);
+    auto Behind = WithEmblem(Rival, FVector(2000, 0, 0), 60000);
+    Behind.Self.FootCm = FVector(-5000, 0, 0);
+    Decision = Decide(Behind);
+    bGood &= Says(TEXT("An unseen carrier farther from the gate is cut off at his marker"), Decision,
+        WalksTo(Decision, Behind.Public.Emblems[0].PositionCm), EReason::ChaseCarrier);
+    Behind.GatePathCm = 12000.;
+    Decision = Decide(Behind);
+    bGood &= Says(TEXT("The own walk to the gate, not the straight line, decides the ambush"), Decision,
+        WalksTo(Decision, Gate.CentreCm), EReason::AmbushGate);
+
+    // No emblem: the turf.
+    Decision = Decide(Frame);
+    bGood &= Says(TEXT("With no emblem out the body walks to the open turf"), Decision, WalksTo(Decision, Turf), EReason::ContestCapture);
+    auto Closed = Frame;
+    Closed.Public.TurfState = ELDCircleState::Closed;
+    Decision = Decide(Closed);
+    bGood &= Says(TEXT("A closed turf with nothing else to play for is waited by"), Decision, WalksTo(Decision, Turf),
+        EReason::ContestCapture);
+    auto Hurt = Frame;
+    Hurt.Self.HpP2 = Hurt.Self.MaxHpP2 / 5;
+    Hurt.Units = {Unit(4, ELDOpponentUnitKind::Contender, 300, 0)};
+    Decision = Decide(Hurt);
+    bGood &= Says(TEXT("A low body in the final keeps playing for the turf instead of retreating"), Decision,
+        WalksTo(Decision, Turf), EReason::ContestCapture);
+
+    // Inside the turf: the rival closest to completing his spray is fought first; a rival outside is never chased.
+    auto Inside = Frame;
+    Inside.Public.TurfState = ELDCircleState::Spraying;
+    Inside.Self.FootCm = Turf;
+    Inside.Units = {Unit(5, ELDOpponentUnitKind::Contender, Turf.X, Turf.Y + 100.), Unit(6, ELDOpponentUnitKind::Contender, Turf.X, Turf.Y + 350.)};
+    Inside.Public.Sprays = {RunningSpray(FGuid(0xE0, 0, 0, 5), Frame.Public.NowMs - 1000),
+        RunningSpray(FGuid(0xE0, 0, 0, 6), Frame.Public.NowMs - 6000), RunningSpray(Frame.Self.ContenderId, Frame.Public.NowMs - 3000)};
+    Decision = Decide(Inside);
+    bGood &= Says(TEXT("Inside the turf the rival closest to completing his spray is fought, not the nearer one"), Decision,
+        Decision.Body.Kind == EBody::AttackUnit && Decision.Body.Handle == Inside.Units[1].Handle, EReason::ContestCapture);
+    Inside.Units = {Unit(7, ELDOpponentUnitKind::Contender, Turf.X, Turf.Y - 550.)};
+    Decision = Decide(Inside);
+    bGood &= Says(TEXT("A sprayer standing inside does not chase a rival outside the turf"), Decision,
+        Decision.Body.Kind == EBody::None, EReason::ContestCapture);
+
+    // A ready stun on a rival spraying inside the turf: from inside it is fought with, on the way in it drops his spray.
+    auto Stun = Frame;
+    Stun.Public.TurfState = ELDCircleState::Spraying;
+    if (!TestTrue(TEXT("The catalog composes a crafted targeted stun"),
+        CraftedWithOp(*Catalog, ELDDemoEffectOp::Stun, {ELDDemoTargetMode::Unit}, Stun.Self))) { return false; }
+    const ELDOpponentSourceSlot StunSlot = Stun.Self.Sources[0].Slot;
+    Stun.Self.FootCm = FVector(Turf.X, Turf.Y - 600., 0);
+    Stun.Units = {Unit(8, ELDOpponentUnitKind::Contender, Turf.X, Turf.Y - 440.)};
+    Stun.Public.Sprays = {RunningSpray(FGuid(0xE0, 0, 0, 8), Frame.Public.NowMs - 2000)};
+    Decision = Decide(Stun);
+    bGood &= Says(TEXT("On the way in a ready stun drops a rival's spray within its reach"), Decision,
+        Decision.Body.Kind == EBody::Activate && Decision.Body.Source == StunSlot && Decision.Body.Handle == Stun.Units[0].Handle,
+        EReason::ContestCapture);
+    Stun.Public.Sprays.Reset();
+    Decision = Decide(Stun);
+    bGood &= Says(TEXT("A rival without a spray is not fought on the way in"), Decision, WalksTo(Decision, Turf), EReason::ContestCapture);
     return bGood;
 }
 

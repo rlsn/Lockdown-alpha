@@ -637,7 +637,10 @@ class DemoContentImport(unittest.TestCase):
             (lambda data: data["parameters"].update({"LIFE.RespawnSec": {"unit": "s", "value": 15}}), "UnknownField"),
             # Spec §10-§11 (P6): turf rush, objectives, hotspots and hidden things stay inside their bounds.
             (lambda data: data["parameters"]["TURF.DeliveryRadiusCm"].update(value=0), "InvalidGeometry"),
-            (lambda data: data["parameters"]["TURF.DropKeepSec"].update(value=1), "InvalidTiming"),
+            (lambda data: data["parameters"]["TURF.EmblemLifeSec"].update(value=1), "InvalidTiming"),
+            (lambda data: data["parameters"]["SHOWDOWN.SprayRatchetSec"][1].update(value=3), "InvalidTiming"),
+            (lambda data: data["parameters"].update({"TURF.SprayPointCap": 10}), "NumericDomain"),
+            (lambda data: data["parameters"].update({"CAPTURE.GuardSec": {"unit": "s", "value": 6}}), "UnknownField"),
             (lambda data: data["parameters"]["OBJECTIVE.StartSec"].update(value=70), "InvalidTiming"),
             (lambda data: data["parameters"]["OBJECTIVE.FlagSpraySec"].update(value=25), "InvalidTiming"),
             (lambda data: data["parameters"].update({"LIFE.SpawnChoiceCount": 5}), "InvalidPolicy"),

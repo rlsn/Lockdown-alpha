@@ -528,11 +528,12 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
     {
         HasFinalPoint |= Points.Contains(LDDemoWorld::FinalSpawnId(Slot));
     }
-    for (int32 Index = 0; Index < LDDemoWorld::FinalTurfCount; ++Index) { HasFinalPoint |= Points.Contains(LDDemoWorld::FinalTurfId(Index)); }
     for (int32 Index = 0; Index < LDDemoWorld::FinalDeliveryCount; ++Index) { HasFinalPoint |= Points.Contains(LDDemoWorld::FinalDeliveryId(Index)); }
+    for (int32 Index = 0; Index < LDDemoWorld::FinalRespawns; ++Index) { HasFinalPoint |= Points.Contains(LDDemoWorld::FinalRespawnId(Index)); }
     const bool HasFinalAnchor = Out.Anchors.ContainsByPredicate([](const FLDDemoWorldAnchor& Anchor)
     {
-        return Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::FinalTurf || Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery;
+        return Anchor.Kind == ELDDemoWorldAnchorKind::FinalSpawn || Anchor.Kind == ELDDemoWorldAnchorKind::FinalDelivery
+            || Anchor.Kind == ELDDemoWorldAnchorKind::FinalRespawn;
     });
     if (HasFinalPoint || HasFinalAnchor)
     {
@@ -557,13 +558,13 @@ bool LDStaticScene::ProjectGeometry(const UWorld& World, const FLDDemoWorldGeome
         {
             if (!AddFinalAnchor(LDDemoWorld::FinalSpawnId(Slot), ELDDemoWorldAnchorKind::FinalSpawn)) { return false; }
         }
-        for (int32 Index = 0; Index < LDDemoWorld::FinalTurfCount; ++Index)
-        {
-            if (!AddFinalAnchor(LDDemoWorld::FinalTurfId(Index), ELDDemoWorldAnchorKind::FinalTurf)) { return false; }
-        }
         for (int32 Index = 0; Index < LDDemoWorld::FinalDeliveryCount; ++Index)
         {
             if (!AddFinalAnchor(LDDemoWorld::FinalDeliveryId(Index), ELDDemoWorldAnchorKind::FinalDelivery)) { return false; }
+        }
+        for (int32 Index = 0; Index < LDDemoWorld::FinalRespawns; ++Index)
+        {
+            if (!AddFinalAnchor(LDDemoWorld::FinalRespawnId(Index), ELDDemoWorldAnchorKind::FinalRespawn)) { return false; }
         }
     }
     Error.Reset(); return true;

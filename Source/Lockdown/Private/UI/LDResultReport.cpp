@@ -19,25 +19,13 @@ constexpr float DesignW=1920.f,DesignH=1080.f;
 // The hosts in the order the comparison lists them, and their short keys.
 const TCHAR* const HostKeys[5]={TEXT("Q"),TEXT("W"),TEXT("E"),TEXT("D"),TEXT("体")};
 FString Whole(double Value){return Value>=10000.?FString::Printf(TEXT("%.1fk"),Value/1000.):FString::Printf(TEXT("%.0f"),Value);}
-// The winning gate by its side of the map (north-up: world -Y is north, +X east), from the centre of all gates.
-FString GateName(const TArray<FLDDeliveryGateView>& Gates,int32 Index)
-{
-    if(!Gates.IsValidIndex(Index)||Gates.Num()<2){return TEXT("投递口");}
-    FVector2D Centre=FVector2D::ZeroVector;
-    for(const FLDDeliveryGateView& Gate:Gates){Centre+=FVector2D(Gate.CentreCm);}
-    Centre/=double(Gates.Num());
-    const FVector2D Offset=FVector2D(Gates[Index].CentreCm)-Centre;
-    if(Offset.IsNearlyZero()){return TEXT("投递口");}
-    const TCHAR* Side=FMath::Abs(Offset.Y)>=FMath::Abs(Offset.X)?(Offset.Y<0.?TEXT("北"):TEXT("南")):(Offset.X>0.?TEXT("东"):TEXT("西"));
-    return FString(Side)+TEXT("投递口");
-}
 const FLDResultRow* RowOf(const FLDResultView& Result,const FGuid& Id)
 {
     return Id.IsValid()?Result.Rows.FindByPredicate([&Id](const FLDResultRow& Row){return Row.ContenderId==Id;}):nullptr;
 }
 }
 
-void ULDResultReport::MomentLines(const FLDResultView& Result,const TArray<FLDDeliveryGateView>& Gates,FString& OutTitle,FString& OutName,FString& OutReason)
+void ULDResultReport::MomentLines(const FLDResultView& Result,FString& OutTitle,FString& OutName,FString& OutReason)
 {
     const FLDResultRow* Champion=RowOf(Result,Result.Winner);
     OutName=Champion?Champion->Name:FString();
@@ -47,11 +35,10 @@ void ULDResultReport::MomentLines(const FLDResultView& Result,const TArray<FLDDe
     const int32 Score=Champion->TurfScore;
     switch(Result.Decider)
     {
-    case ELDResultDecider::Delivery: OutReason=FString::Printf(TEXT("在%s交付第 %d 枚徽章"),*GateName(Gates,Result.DecidingGate),Result.DecidingEmblem);break;
+    case ELDResultDecider::Delivery: OutReason=FString::Printf(TEXT("交了第 %d 枚徽章"),Result.DecidingEmblem);break;
     case ELDResultDecider::Score: OutReason=FString::Printf(TEXT("时间到 · 交了 %d 枚徽章，没人比他多"),Score);break;
     case ELDResultDecider::EarlierScore: OutReason=FString::Printf(TEXT("时间到 · 同是 %d 枚，他先交到"),Score);break;
-    case ELDResultDecider::TurfsHeld: OutReason=TEXT("时间到 · 徽章打平，他手里地盘最多");break;
-    case ELDResultDecider::GuardTime: OutReason=TEXT("时间到 · 徽章地盘都打平，他守得最久");break;
+    case ELDResultDecider::Sprays: OutReason=FString::Printf(TEXT("时间到 · 交章打平，他喷满了 %u 次，最多"),Champion->CompletedSprays);break;
     default: OutReason=Result.Reason==ELDMatchEndReason::ScoreTimeout?FString(TEXT("时间到 · 按徽章判他赢")):FString(TEXT("交够了徽章"));break;
     }
 }
@@ -64,17 +51,16 @@ FString ULDResultReport::VerdictOf(const FLDResultView& Result,const FString& Wi
     {
     case ELDResultDecider::Score: return WinnerName+TEXT(" 时间到徽章最多 · ");
     case ELDResultDecider::EarlierScore: return WinnerName+TEXT(" 同分先交到 · ");
-    case ELDResultDecider::TurfsHeld: return WinnerName+TEXT(" 同分地盘最多 · ");
-    case ELDResultDecider::GuardTime: return WinnerName+TEXT(" 同分守得最久 · ");
+    case ELDResultDecider::Sprays: return WinnerName+TEXT(" 同分喷成最多 · ");
     default: return WinnerName+(Result.Reason==ELDMatchEndReason::ScoreTimeout?TEXT(" 时间到徽章领先 · "):TEXT(" 交够了徽章 · "));
     }
 }
 
-void ULDResultReport::SetMoment(float Age,const TArray<FLDDeliveryGateView>& Gates)
+void ULDResultReport::SetMoment(float Age)
 {
     const bool bWas=MomentAge>=0.f;
     MomentAge=Age;
-    if(Age>=0.f){MomentLines(ShownView,Gates,MomentTitle,MomentName,MomentReason);}
+    if(Age>=0.f){MomentLines(ShownView,MomentTitle,MomentName,MomentReason);}
     if(bWas||Age>=0.f){Invalidate(EInvalidateWidgetReason::Paint);}
 }
 
@@ -134,7 +120,7 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
         FSeat& Seat=Seats.AddDefaulted_GetRef();
         Seat.Id=Row.ContenderId;Seat.Seat=Index;Seat.Name=Row.Name;Seat.bLeft=Row.bLeft;
         Seat.bWinner=Result.Winner.IsValid()&&Row.ContenderId==Result.Winner;Seat.bSelf=SelfId.IsValid()&&Row.ContenderId==SelfId;
-        Seat.GuardSeconds=double(Row.BankedGuardMs)/1000.;
+        Seat.Sprays=int64(Row.CompletedSprays);
         Seat.Kills=int64(Row.Kills);Seat.Deaths=int64(Row.Deaths);Seat.Assists=int64(Row.Assists);Seat.Level=Row.FinalLevel;
         Seat.bCombat=Row.Combat.bAvailable;
         Seat.Damage=double(Row.Combat.HitToPlayersP2+Row.Combat.ReactionToPlayersP2)/100.;
@@ -180,14 +166,14 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
         if(Seat.bSelf){Self=Index;}
         Order.Add(Index);
     }
-    // The match's own order: delivered emblems decide, the guard time only separates equal scores; the authoritative winner
+    // The match's own order: delivered emblems decide, completed sprays only separate equal scores; the authoritative winner
     // is always first (a timeout tie goes to whoever reached the score first).
     Order.StableSort([this](int32 A,int32 B)
     {
         const FSeat& L=Seats[A];const FSeat& R=Seats[B];
         if(L.bWinner!=R.bWinner){return L.bWinner;}
         if(L.TurfScore!=R.TurfScore){return L.TurfScore>R.TurfScore;}
-        return L.GuardSeconds>R.GuardSeconds;
+        return L.Sprays>R.Sprays;
     });
     const FSeat* Winner=WinnerSeat!=INDEX_NONE?&Seats[WinnerSeat]:nullptr;
     Verdict=VerdictOf(Result,Winner?Winner->Name:FString(),bCrowned);
@@ -202,17 +188,11 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
         Sources.Add({Share.IconId,Share.Glyph,Share.Name,Share.PercentText,Share.Share});
         Brush(Share.IconId,FString());
     }
-    // The comparison starts on the winner (on the own win: the next best holder of the flag).
+    // The comparison starts on the winner (on the own win: the next seat in the match's own order).
     if(bNewResult||!SeatOf(CompareWith)||(Self!=INDEX_NONE&&CompareWith==Seats[Self].Id))
     {
         int32 Pick=WinnerSeat!=INDEX_NONE&&WinnerSeat!=Self?WinnerSeat:INDEX_NONE;
-        for(int32 Index=0;Pick==INDEX_NONE&&Index<Seats.Num();++Index)
-        {
-            if(Index==Self){continue;}
-            int32 Best=INDEX_NONE;
-            for(int32 Other=0;Other<Seats.Num();++Other){if(Other!=Self&&(Best==INDEX_NONE||Seats[Other].GuardSeconds>Seats[Best].GuardSeconds)){Best=Other;}}
-            Pick=Best;
-        }
+        for(int32 Index=0;Pick==INDEX_NONE&&Index<Order.Num();++Index){if(Order[Index]!=Self){Pick=Order[Index];}}
         CompareWith=Pick!=INDEX_NONE?Seats[Pick].Id:FGuid();
     }
     Invalidate(EInvalidateWidgetReason::Paint);
@@ -345,7 +325,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         const FLinearColor Rule=FLinearColor(FColor(0x3A,0x3E,0x47)),Hair=FLinearColor(FColor(0x22,0x25,0x2C));
         // Right edges of the figure columns; the emblem diamonds end at the first.
         const float Cols[5]={1135.f,1282.f,1472.f,1632.f,1832.f};
-        const TCHAR* const Heads[5]={TEXT("交付徽章"),TEXT("守护秒数"),TEXT("对选手伤害"),TEXT("承伤"),TEXT("击杀/阵亡/助攻")};
+        const TCHAR* const Heads[5]={TEXT("交付徽章"),TEXT("喷满次数"),TEXT("对选手伤害"),TEXT("承伤"),TEXT("击杀/阵亡/助攻")};
         Text(Layer+2,TEXT("名次"),Label(19.f),At(88.f,152.f),LDBroadcast::Grey);
         Text(Layer+2,TEXT("选手"),Label(19.f),At(252.f,152.f),LDBroadcast::Grey);
         for(int32 Col=0;Col<5;++Col){Text(Layer+2,Heads[Col],Label(19.f),At(Cols[Col],152.f),LDBroadcast::Grey,FVector2D(1.,.5));}
@@ -395,7 +375,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
                     LDUIPaint::FFill::Solid(Mark<Seat.TurfScore?LDBroadcast::Gold:FLinearColor(FColor(0x2B,0x2F,0x37))));
             }
             if(Seat.TurfScore>Marks){Text(Layer+2,FString::Printf(TEXT("×%d"),Seat.TurfScore),Figure(ValuePx*.7f),At(Cols[0]-Marks*Diamond*1.4f-8.f,Mid),LDBroadcast::Gold,FVector2D(1.,.5));}
-            const FString Figures[4]={FString::Printf(TEXT("%.0f"),Seat.GuardSeconds),Seat.bCombat?Whole(Seat.Damage):FString(TEXT("—")),
+            const FString Figures[4]={FString::Printf(TEXT("%lld"),Seat.Sprays),Seat.bCombat?Whole(Seat.Damage):FString(TEXT("—")),
                 Seat.bCombat?Whole(Seat.Taken):FString(TEXT("—")),FString::Printf(TEXT("%lld/%lld/%lld"),Seat.Kills,Seat.Deaths,Seat.Assists)};
             for(int32 Col=0;Col<4;++Col){Text(Layer+2,Figures[Col],Figure(ValuePx),At(Cols[Col+1],Mid),LDBroadcast::White,FVector2D(1.,.5));}
         }

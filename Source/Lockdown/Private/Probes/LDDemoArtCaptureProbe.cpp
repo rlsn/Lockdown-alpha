@@ -1437,7 +1437,7 @@ namespace
                 }
                 else if (Look == TEXT("world"))
                 {
-                    // A flagpole circle held by one (round V1) and a contested one (round A3).
+                    // A turf being sprayed (round V1) and a closed one (round A3).
                     UWorld* const MarkWorld = &Target;
                     const TSharedRef<TArray<TWeakObjectPtr<AActor>>> Marks = MakeShared<TArray<TWeakObjectPtr<AActor>>>();
                     const auto ClearMarks = [Marks]()
@@ -1458,7 +1458,7 @@ namespace
                             Marks->Add(Mark);
                         };
                     };
-                    ChainJobs.Add({Look, TEXT("world-circles"), {{0.f, Circle(V1, 330., ELDCircleState::Solo)}, {0.f, Circle(A3, 300., ELDCircleState::Contested)}},
+                    ChainJobs.Add({Look, TEXT("world-circles"), {{0.f, Circle(V1, 330., ELDCircleState::Spraying)}, {0.f, Circle(A3, 300., ELDCircleState::Closed)}},
                         nullptr, ClearMarks, false, 1.f, .6f, 24});
                     // A recovery orb by V1, and the flagged hits at 0.3 s: a critical on V2, a broken shield on V3, an absorbed
                     // one on A2 and a parry on A3.

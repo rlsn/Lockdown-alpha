@@ -8,17 +8,16 @@
 struct FLDDemoContentDefinitions;
 class FLDDemoContentSnapshot;
 struct FLDDamageSummaryView;
-struct FLDDeliveryGateView;
 class UTexture2D;
 
 // The match's result page (积分榜, approved candidate B): a header with FINAL, the verdict and the own standing; one standings
-// table of every seat in the match's own order (delivered emblems, then guard seconds; the champion's row gold, the own row
-// framed orange) with delivered emblems, guard seconds, damage to players, damage taken and K/D/A; under it where the own
+// table of every seat in the match's own order (delivered emblems, then completed sprays; the champion's row gold, the own row
+// framed orange) with delivered emblems, completed sprays, damage to players, damage taken and K/D/A; under it where the own
 // damage came from (left) and the own build beside another seat's (right: the winner by default, a click on any table row
 // picks another). The footer strip is left to the HUD's actions (leaving, 构筑蓝图, votes, 再来一局). Painted at one fixed
 // 1920 x 1080 design layout scaled to the widget, so it never re-lays out and never scrolls. Before the page, the winner
 // moment (App Spec §7) paints only its banner over the world. Reads the frozen public result, the own damage summary of that
-// result, the public delivery gates (to name the winning one) and the display catalog only.
+// result and the display catalog only.
 UCLASS()
 class LOCKDOWN_API ULDResultReport : public UUserWidget
 {
@@ -33,12 +32,12 @@ public:
     const FGuid& Compared() const {return CompareWith;}
     // Fades the page in from the result's arrival (seconds since); <0 shows it whole.
     void SetAge(float Age){Reveal=Age;}
-    // The winner moment's banner instead of the page, Age seconds into it (<0: the page). Gates are the public delivery gates,
-    // which name the winning one by its side of the map.
-    void SetMoment(float Age,const TArray<FLDDeliveryGateView>& Gates);
+    // The winner moment's banner instead of the page, Age seconds into it (<0: the page).
+    void SetMoment(float Age);
     bool IsShowingMoment() const {return MomentAge>=0.f;}
-    // The banner's lines for a result (tests read them): the title, the champion's name (empty without one) and the reason.
-    static void MomentLines(const FLDResultView& Result,const TArray<FLDDeliveryGateView>& Gates,FString& OutTitle,FString& OutName,FString& OutReason);
+    // The banner's lines for a result (tests read them): the title, the champion's name (empty without one) and the reason:
+    // the winning delivery's number (交了第N枚徽章), or the timeout criterion that decided (score, earlier score, sprays).
+    static void MomentLines(const FLDResultView& Result,FString& OutTitle,FString& OutName,FString& OutReason);
     // The page header's verdict before the gold 淫人王 (bCrowned) for a result and its champion's name.
     static FString VerdictOf(const FLDResultView& Result,const FString& WinnerName,bool& bOutCrowned);
     // The design-space table rows the comparison picks from (probes press them through the real hit test).
@@ -59,8 +58,10 @@ private:
         int32 Seat=0;
         FString Name;
         bool bWinner=false,bSelf=false,bLeft=false;
-        double GuardSeconds=0.,Damage=0.,Taken=0.;
+        double Damage=0.,Taken=0.;
         int64 Kills=0,Deaths=0,Assists=0;
+        // Completed sprays on the final turf (the last timeout criterion).
+        int64 Sprays=0;
         uint8 Level=0;
         bool bCombat=false,bBuild=false;
         // The build: per host (Q, W, E, D, 本体) the learned active (W/E/Q only) and the installed cards' icon ids.
@@ -75,7 +76,7 @@ private:
     };
     struct FSource{FString IconId,Glyph,Name,Percent;float Share=0.f;};
     TArray<FSeat> Seats;
-    // Seat indices in the match's own order: the champion, then delivered emblems, then guard seconds.
+    // Seat indices in the match's own order: the champion, then delivered emblems, then completed sprays.
     TArray<int32> Order;
     // The emblems that win (TURF.WinScore): the table's diamonds.
     int32 WinScore=3;

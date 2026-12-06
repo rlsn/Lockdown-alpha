@@ -60,10 +60,11 @@ def content_fixture():
         ("VISION.NeutralHeightCm", "cm", 35), ("VISION.FullHeightCm", "cm", 120),
         ("VISION.UphillRadiusScale", "ratio", 0.75), ("VISION.DownhillRadiusScale", "ratio", 1.25),
         ("CAPTURE.RadiusCm", "cm", 300),
-        ("CAPTURE.SpraySec", "s", 3), ("VISION.SightGraceSec", "s", 0.2), ("CAPTURE.GuardSec", "s", 20),
+        ("CAPTURE.SpraySec", "s", 3), ("VISION.SightGraceSec", "s", 0.2),
         ("SHOWDOWN.UnlockDelaySec", "s", 10), ("SHOWDOWN.DurationSec", "s", 240),
-        ("TURF.CooldownSec", "s", 12), ("TURF.DeliverSec", "s", 1.5), ("TURF.DropKeepSec", "s", 15), ("TURF.RespawnSec", "s", 8),
+        ("TURF.CooldownSec", "s", 12), ("TURF.DeliverSec", "s", 1.5), ("TURF.EmblemLifeSec", "s", 15), ("TURF.RespawnSec", "s", 8),
         ("TURF.DeliveryRadiusCm", "cm", 250), ("TURF.PickupRadiusCm", "cm", 150),
+        ("TURF.MintShieldMaxHPRatio", "ratio", 0.25), ("TURF.MintShieldSec", "s", 2.5),
         ("REST.OpeningBuildSec", "s", 40), ("REST.BuildSec", "s", 20), ("REST.ReturnSec", "s", 4),
         ("REST.EntryReadyTimeoutSec", "s", 20), ("MATCH.WinnerMomentSec", "s", 4), ("MATCH.RematchReturnSec", "s", 20),
         ("SHOWDOWN.KillHealMaxHPRatio", "ratio", 0.3), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", 0.25), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", 0.15), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", 357), ("PRESENTATION.ThreatDisplaceCm", "cm", 150), ("SHOWDOWN.KillMomentum", "momentum", 40),
@@ -198,11 +199,10 @@ def content_fixture():
     parameters["DAILY.DeliveryLandSec"] = [q("s", value) for value in (10, 40, 70, 100, 130, 160, 190, 220)]
     parameters["COMBO.StepRatios"] = [q("ratio", 0.75), q("ratio", 1), q("ratio", 1.5)]
     parameters["SHOWDOWN.SprayRatchetSec"] = [q("s", 1), q("s", 2)]
-    parameters["SHOWDOWN.GuardRatchetSec"] = [q("s", 8), q("s", 14)]
     parameters.update({
         "XP.BaseToNext": 50, "XP.IncreasePerLevel": 10, "XP.SteepFromLevel": 5, "XP.SteepExtraPerLevel": 0,
         "REWARD.PlayerXP.Base": 12, "REWARD.PlayerXP.PerLevel": 2, "REWARD.BountyXP": 20, "REWARD.BountyCardOffer": 4, "AI.RetryPolicy.MaxAttempts": 2,
-        "TURF.WinScore": 3,
+        "TURF.WinScore": 3, "TURF.SprayPoints": 2, "TURF.SprayPointCap": 4,
         "EMPOWER.Enabled": 0, "EMPOWER.SkillHitTargets": 3, "EMPOWER.DashContactCap": 3, "EMPOWER.ExtraCount": 2,
         "EMPOWER.ElementFireBurnStacks": 2,
         "RUNE.MapCount": 3,

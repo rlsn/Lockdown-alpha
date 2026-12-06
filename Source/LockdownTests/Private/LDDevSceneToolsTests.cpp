@@ -123,7 +123,7 @@ bool FLDDevSceneToolsTest::RunTest(const FString& Parameters)
             // In a mid-match rest the capture track stays while the field life has left the spray roster: the
             // teleport has no presence to rejudge and must not fault the room.
             FString CaptureError;
-            TestTrue(TEXT("The spray roster is open"), Mode->CaptureReducer.Begin(MAX_int64, 1000, 1000, 1000, CaptureError));
+            TestTrue(TEXT("The spray roster is open"), Mode->CaptureReducer.Begin(MAX_int64, 1000, CaptureError));
             auto& Track = Mode->CaptureTracks.Add(Id);
             Track.Body = Life.Body;
             Track.bInside = true;

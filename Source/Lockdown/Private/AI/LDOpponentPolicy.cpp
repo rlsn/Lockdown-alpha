@@ -238,7 +238,8 @@ struct FActivationNeed
     bool bProtect = false;
     bool bCleanseRoot = false;
     bool bAllowDamage = true;
-    // The target is the public sole sprayer: any ready hard control (root, stun, taunt) clears his spray progress.
+    // The target is a rival spraying inside the turf: a hard control (root, stun, taunt, knockback) or a move off the turf
+    // drops his spray back to its floor.
     bool bInterrupt = false;
     const FLDOpponentUnit* Target = nullptr;
     TOptional<FVector> DashDirection;
@@ -266,13 +267,14 @@ struct FContext
     // #305: a body this close to a locker anchor stands well inside its pickup radius (EXPLORE.LockerRadiusCm / 2).
     double LockerStandCm = 0;
     double LeaderRadiusCm = 0;
+    // The final turf's public centre (the capture place outside the final); CaptureRadiusCm is its radius.
+    FVector TurfCentreCm = FVector::ZeroVector;
     // D26: the visible Boss and the band in which it acquires a contender (its aggro radius plus its reach).
     const FLDOpponentUnit* Boss = nullptr;
     double BossBandCm = 0;
     double AttackRangeCm = 0;
     double AcquireRadiusCm = 0;
     double VisionRadiusCm = 0;
-    bool bCaptureOpen = false;
     bool bInsideCircle = false;
     TArray<const FLDOpponentUnit*> Enemies;
     TArray<const FLDOpponentUnit*> Threats;
@@ -284,7 +286,9 @@ struct FContext
         {
             if (POI.Kind == ELDOpponentPOIKind::Capture && !Capture) { Capture = &POI; }
         }
-        CaptureRadiusCm = ToDouble(Content.Parameters.CaptureRadiusCm);
+        // The final reads its turf from the public view; elsewhere the capture place and the content radius stand for it.
+        const bool bTurf = Frame.Public.TurfRadiusCm > 0;
+        CaptureRadiusCm = bTurf ? Frame.Public.TurfRadiusCm : ToDouble(Content.Parameters.CaptureRadiusCm);
         AirdropRadiusCm = ToDouble(Content.Parameters.AirdropPickupRadiusCm);
         RecoveryRadiusCm = ToDouble(Content.Parameters.CampClearOrbRadiusCm);
         ObjectiveReachCm = ToDouble(Content.Parameters.AI.ObjectiveReachCm);
@@ -301,8 +305,8 @@ struct FContext
             return false;
         }
         AcquireRadiusCm = FMath::Min(VisionRadiusCm, 2. * AttackRangeCm);
-        bCaptureOpen = Frame.Public.Phase == ELDMatchPhase::CaptureOpen;
-        bInsideCircle = FVector::Dist2D(Self.FootCm, Capture->FootCm) <= CaptureRadiusCm;
+        TurfCentreCm = bTurf ? Frame.Public.TurfCentreCm : Capture->FootCm;
+        bInsideCircle = FVector::Dist2D(Self.FootCm, TurfCentreCm) <= CaptureRadiusCm;
         for (const auto& Unit : Frame.Units)
         {
             if (Unit.Kind == ELDOpponentUnitKind::Contender && Unit.ContenderId != Self.ContenderId)
@@ -904,8 +908,8 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                 }
                 break;
             case 2:
-                // A self taunt is a hard control: it interrupts a sole sprayer and, in a fight with a rival contender
-                // inside its radius, forces that rival onto the caster like any other control.
+                // A self taunt is a hard control: it interrupts a rival spraying on the turf and, in a fight with a rival
+                // contender inside its radius, forces that rival onto the caster like any other control.
                 if (Shape.Mode == ELDDemoTargetMode::Self && Shape.bTaunt && Need.Target
                     && (Need.bInterrupt || (Need.bAllowDamage && Need.Target->Kind == ELDOpponentUnitKind::Contender))
                     && C.Distance(Need.Target->FootCm) <= Shape.TauntRadiusCm)
@@ -917,13 +921,14 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
                 [[fallthrough]];
             case 3:
             {
-                // Control goes first: a root; a stun or knockback on a sole sprayer (both reset his progress); a stun or slow
-                // on a rival contender that stands beyond basic-attack reach (it keeps a fleeing body in the fight).
-                // A crafted swap takes a sole sprayer off his turf, and puts a rival into the caster's own ground; a tether keeps
-                // a fleeing rival in reach like a slow.
+                // Control goes first: a root; a stun or knockback on a rival spraying on the turf (both drop his spray to its
+                // floor); a stun or slow on a rival contender that stands beyond basic-attack reach (it keeps a fleeing body in
+                // the fight). From outside the turf a crafted pull or swap takes a sprayer off it; a crafted swap also puts a
+                // rival into the caster's own ground; a tether keeps a fleeing rival in reach like a slow.
                 const bool bRival = Need.bAllowDamage && Need.Target && Need.Target->Kind == ELDOpponentUnitKind::Contender;
                 const bool bControl = Shape.bRoot
-                    || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback || ((Shape.bPull || Shape.bSwap) && Shape.bCrafted)))
+                    || (Need.bInterrupt && (Shape.bStun || Shape.bKnockback
+                        || ((Shape.bPull || Shape.bSwap) && Shape.bCrafted && !C.bInsideCircle)))
                     || (bRival && (Shape.bStun || Shape.bSlow || (Shape.bTether && Shape.bCrafted)) && C.Distance(Need.Target->FootCm) > C.AttackRangeCm)
                     || (bRival && Shape.bSwap && Shape.bCrafted && InGround(C, C.Self.FootCm, false) && !InGround(C, Need.Target->FootCm, false));
                 if ((Tier == 2 ? bControl : Shape.bDamage && Need.bAllowDamage) && bTargetInRange)
@@ -1087,31 +1092,25 @@ TOptional<FLDOpponentBodyIntent> LeaveGroundIntent(const FContext& C)
     return {};
 }
 
-// §6.2 stop-loss: a ready self shield is the usable self-protection that still lets a low body answer defence.
-bool ProtectionReady(const FContext& C)
+// The public spray of a contender on the final turf (running or frozen by a zone), or null.
+const FLDSprayView* SprayOf(const FContext& C, const FGuid& Contender)
 {
-    for (const auto& Source : C.Self.Sources)
-    {
-        FSourceShape Shape;
-        if (!Source.bReady || !ResolveSource(Source, C.Self, C.Catalog, Shape) || Shape.Mode != ELDDemoTargetMode::Self
-            || !Shape.bShield)
-        {
-            continue;
-        }
-        FLDOpponentRetryKey Key;
-        Key.Category = ELDOpponentFailure::Activation;
-        Key.Slot = uint8(Source.Slot);
-        if (C.CanAttempt(Key)) { return true; }
-    }
-    return false;
+    return Contender.IsValid() ? C.Frame.Public.Sprays.FindByPredicate([&Contender](const FLDSprayView& Row)
+        { return Row.Contender == Contender; }) : nullptr;
 }
 
-// The public sole sprayer, matched by the authorized ContenderId of a visible unit.
-bool IsSoleSprayer(const FContext& C, const FLDOpponentUnit& Unit)
+// A public spray's progress at NowMs: running from SinceMs, or frozen at KeptMs.
+int64 SprayProgressMs(const FLDSprayView& Row, int64 NowMs)
 {
-    const auto& Public = C.Frame.Public;
-    return Public.Circle == ELDOpponentCircle::Solo && Public.Occupier.IsValid() && Unit.Kind == ELDOpponentUnitKind::Contender
-        && Unit.ContenderId == Public.Occupier;
+    return Row.bRunning ? FMath::Max<int64>(0, NowMs - Row.SinceMs) : Row.KeptMs;
+}
+
+// A rival spraying inside the final turf: a visible contender (matched by its authorized ContenderId) standing in the
+// circle with a public spray.
+bool IsSprayer(const FContext& C, const FLDOpponentUnit& Unit)
+{
+    return C.Frame.Public.TurfRadiusCm > 0 && Unit.Kind == ELDOpponentUnitKind::Contender
+        && FVector::Dist2D(Unit.FootCm, C.TurfCentreCm) <= C.CaptureRadiusCm && SprayOf(C, Unit.ContenderId) != nullptr;
 }
 
 FLDOpponentBodyIntent EngageBody(const FContext& C, const FLDOpponentUnit& Target, bool bAllowDamage = true)
@@ -1120,7 +1119,7 @@ FLDOpponentBodyIntent EngageBody(const FContext& C, const FLDOpponentUnit& Targe
     FActivationNeed Need;
     Need.bProtect = C.NeedProtection();
     Need.bAllowDamage = bAllowDamage;
-    Need.bInterrupt = IsSoleSprayer(C, Target);
+    Need.bInterrupt = IsSprayer(C, Target);
     Need.Target = &Target;
     // Only a visible rival contender is chased with a dash (innate or a learned dash active); camp members never are.
     Need.bChase = Target.Kind == ELDOpponentUnitKind::Contender && !Need.bProtect && bAllowDamage && !C.Rooted();
@@ -1148,97 +1147,29 @@ FLDOpponentBodyIntent EngageBody(const FContext& C, const FLDOpponentUnit& Targe
 
 const FLDOpponentUnit* CircleTarget(const FContext& C)
 {
-    // A contest only pauses the spray holder's progress, so a rival holder inside the zone is fought first, then a rival
-    // graffiti owner standing in it (only his death clears the graffiti). Both are matched by the authorized ContenderId
-    // of a visible unit, never turned into a target from the public id alone.
-    const FGuid& Holder = C.Frame.Public.Occupier;
-    const FGuid& Owner = C.Frame.Public.Owner;
+    // Every rival spraying inside the turf races the own spray, so the one closest to completing it is fought first, then
+    // the current target, then the best other rival in the circle. All are matched through the authorized ContenderId of a
+    // visible unit, never turned into a target from the public id alone.
     const FLDOpponentUnit* Current = nullptr;
     const FLDOpponentUnit* Best = nullptr;
-    const FLDOpponentUnit* RivalOwner = nullptr;
+    const FLDOpponentUnit* Leading = nullptr;
+    int64 LeadingMs = -1;
     for (const auto* Unit : C.Enemies)
     {
-        if (Unit->bProtected || HandleSuppressed(C, *Unit) || FVector::Dist2D(Unit->FootCm, C.Capture->FootCm) > C.CaptureRadiusCm) { continue; }
-        if (Holder.IsValid() && Unit->Kind == ELDOpponentUnitKind::Contender && Unit->ContenderId == Holder) { return Unit; }
-        if (Owner.IsValid() && Unit->Kind == ELDOpponentUnitKind::Contender && Unit->ContenderId == Owner) { RivalOwner = Unit; }
+        if (Unit->bProtected || HandleSuppressed(C, *Unit) || FVector::Dist2D(Unit->FootCm, C.TurfCentreCm) > C.CaptureRadiusCm) { continue; }
+        if (const FLDSprayView* Row = SprayOf(C, Unit->ContenderId); Row && SprayProgressMs(*Row, C.Now) > LeadingMs)
+        {
+            Leading = Unit;
+            LeadingMs = SprayProgressMs(*Row, C.Now);
+        }
         if (IsCurrentTarget(C, *Unit)) { Current = Unit; }
         if (!Best || UnitBefore(C, *Unit, *Best)) { Best = Unit; }
     }
-    return RivalOwner ? RivalOwner : Current ? Current : Best;
+    return Leading ? Leading : Current ? Current : Best;
 }
 
-// The visible rival graffiti owner within the acquire radius, matched only through authorized observations.
-const FLDOpponentUnit* OwnerTarget(const FContext& C)
-{
-    const FGuid& Owner = C.Frame.Public.Owner;
-    if (!Owner.IsValid() || Owner == C.Self.ContenderId) { return nullptr; }
-    for (const auto* Unit : C.Enemies)
-    {
-        if (Unit->Kind == ELDOpponentUnitKind::Contender && Unit->ContenderId == Owner && !Unit->bProtected
-            && !HandleSuppressed(C, *Unit) && C.Distance(Unit->FootCm) <= C.AcquireRadiusCm)
-        {
-            return Unit;
-        }
-    }
-    return nullptr;
-}
-
-// Spray, guard or besiege: move to the public zone entry, then fight only rivals inside it. Outside the zone a visible
-// rival graffiti owner within reach is besieged on the way. Mobility is spent only when a public deadline makes the
-// trip necessary.
-bool CircleBody(const FContext& C, bool bUrgent, FLDOpponentBodyIntent& Out)
-{
-    if (!C.bInsideCircle)
-    {
-        if (const auto* Owner = OwnerTarget(C))
-        {
-            Out = EngageBody(C, *Owner);
-            return true;
-        }
-    }
-    if (C.bInsideCircle)
-    {
-        if (const auto* Target = CircleTarget(C))
-        {
-            Out = EngageBody(C, *Target);
-            return true;
-        }
-        ForgetTarget(C.State);
-        FActivationNeed Need;
-        Need.bProtect = C.NeedProtection();
-        if (auto Activation = PickActivation(C, Need)) { Out = Activation.GetValue(); return true; }
-        const auto& Order = C.Frame.Order;
-        Out = Order.IsLive() && Order.Kind == ELDOpponentOrderKind::MoveGround && Order.POI == C.Capture->Id
-            ? MoveTo(C, *C.Capture) : Halt(C);
-        return true;
-    }
-    const auto Key = FContext::PathKey(C.Capture->Id);
-    if (C.Suppressed(Key)) { return false; }
-    ForgetTarget(C.State);
-    if (!C.CanAttempt(Key))
-    {
-        Out = Halt(C);
-        return true;
-    }
-    FActivationNeed Need;
-    Need.bProtect = C.NeedProtection();
-    Need.bCleanseRoot = bUrgent && C.Rooted();
-    // The landing and the path are revalidated by the world and the shared motion boundary.
-    const FVector Toward = (C.Capture->FootCm - C.Self.FootCm).GetSafeNormal2D();
-    if (bUrgent && !Toward.IsNearlyZero()) { Need.DashDirection = Toward; }
-    if (auto Activation = PickActivation(C, Need)) { Out = Activation.GetValue(); return true; }
-    Out = MoveTo(C, *C.Capture);
-    return true;
-}
-
-const FLDOpponentUnit* SelectEngageTarget(const FContext& C);
-
-// Turf Rush (App Spec §2.2), read only from the public view and the own sight. On the field streets distances are the
-// own complete paths (straight lines only while the world has not answered). A carrier walks to the delivery gate with the
-// shorter walk, taking the other when a seen rival holds that one, and channels there, hitting only what is in attack
-// range; otherwise the body picks up a dropped emblem near it, chases a visible carrier, waits at the gate nearest an
-// unseen carrier's public marker, or works a turf: its own first, then the nearest walk that is not cooling or crowded,
-// spread across the room by a per-body preference. False leaves the ordinary flagpole play.
+// Turf Rush (App Spec §2.2): a walk to a ground point of the final streets (the turf, the gate, the emblem or a carrier's
+// marker). A live walk to about the same point is kept rather than re-sent.
 FLDOpponentBodyIntent WalkToTurfPoint(const FContext& C, const FVector& Point)
 {
     const auto& Order = C.Frame.Order;
@@ -1255,99 +1186,142 @@ FLDOpponentBodyIntent WalkToTurfPoint(const FContext& C, const FVector& Point)
     return Body;
 }
 
-bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out)
+// The turf: walk in, then spray by standing well inside it and fight only rivals inside the circle; a rival outside it is
+// never chased out of the circle. A rival's spray about to complete (bUrgent) spends mobility on the trip in.
+FLDOpponentBodyIntent CircleBody(const FContext& C, bool bUrgent)
+{
+    FActivationNeed Need;
+    Need.bProtect = C.NeedProtection();
+    if (C.bInsideCircle)
+    {
+        if (const auto* Target = CircleTarget(C)) { return EngageBody(C, *Target); }
+        ForgetTarget(C.State);
+        if (auto Activation = PickActivation(C, Need)) { return Activation.GetValue(); }
+        return FVector::Dist2D(C.Self.FootCm, C.TurfCentreCm) > C.CaptureRadiusCm * .5 ? WalkToTurfPoint(C, C.TurfCentreCm) : Halt(C);
+    }
+    ForgetTarget(C.State);
+    Need.bCleanseRoot = bUrgent && C.Rooted();
+    // The landing and the path are revalidated by the world and the shared motion boundary.
+    const FVector Toward = (C.TurfCentreCm - C.Self.FootCm).GetSafeNormal2D();
+    if (bUrgent && !Toward.IsNearlyZero()) { Need.DashDirection = Toward; }
+    // On the way in, a ready control within reach of a visible rival spraying inside drops his spray (a pull or swap takes
+    // him off the turf); the walk is never turned into a chase.
+    for (const FLDOpponentUnit* Enemy : C.Enemies)
+    {
+        if (Enemy->bProtected || HandleSuppressed(C, *Enemy) || !IsSprayer(C, *Enemy)) { continue; }
+        FActivationNeed Interrupt = Need;
+        Interrupt.Target = Enemy;
+        Interrupt.bInterrupt = true;
+        Interrupt.bAllowDamage = false;
+        if (auto Activation = PickActivation(C, Interrupt)) { return Activation.GetValue(); }
+        break;
+    }
+    if (auto Activation = PickActivation(C, Need)) { return Activation.GetValue(); }
+    return WalkToTurfPoint(C, C.TurfCentreCm);
+}
+
+// Whether the body, walking from where it stands, reaches Point before the public instant DeadlineMs (the straight line
+// is the walk's lower bound, so an unreachable point is never chased; control still holding the body counts).
+bool ReachesBefore(const FContext& C, const FVector& Point, int64 DeadlineMs)
+{
+    FLDCaptureUrgencyInput Input;
+    Input.NowMs = C.Now;
+    Input.DueAtMs = DeadlineMs;
+    Input.PathCm = FVector::Dist2D(C.Self.FootCm, Point);
+    Input.MoveSpeedCmPerSec = C.Self.Attributes.MoveSpeedCmPerSec;
+    Input.MoveBlockedUntilMs = C.Self.MoveBlockedUntilMs;
+    return !LDOpponentPolicy::IsCaptureDefenseUrgent(Input);
+}
+
+// Outside the turf, a rival's running spray completes before the body could walk in and react (AI.CaptureReactionBudget).
+bool SprayUrgent(const FContext& C)
 {
     const FLDOpponentPublicMatch& Public = C.Frame.Public;
-    if (Public.Turfs.IsEmpty() || Public.Gates.IsEmpty() || !C.Capture) { return false; }
-    const FGuid& Me = C.Self.ContenderId;
+    if (C.bInsideCircle || Public.TurfState != ELDCircleState::Spraying || Public.SprayMs <= 0) { return false; }
+    int64 DueMs = MAX_int64;
+    for (const FLDSprayView& Row : Public.Sprays)
+    {
+        if (Row.bRunning && Row.Contender != C.Self.ContenderId) { DueMs = FMath::Min(DueMs, SaturatingAdd(Row.SinceMs, Public.SprayMs)); }
+    }
+    if (DueMs == MAX_int64) { return false; }
+    FLDCaptureUrgencyInput Input;
+    Input.NowMs = C.Now;
+    Input.DueAtMs = DueMs;
+    Input.PathCm = C.Frame.CapturePathCm;
+    Input.MoveSpeedCmPerSec = C.Self.Attributes.MoveSpeedCmPerSec;
+    Input.MoveBlockedUntilMs = C.Self.MoveBlockedUntilMs;
+    Input.ReactionBudgetMs = C.AI.CaptureReactionBudgetMs;
+    return LDOpponentPolicy::IsCaptureDefenseUrgent(Input);
+}
+
+// Turf Rush (App Spec §2.2), read only from the public view and the own sight; distances to the turf and the gate are the
+// own complete paths when the world answered. In order: the carrier walks the emblem to the gate and channels there,
+// hitting only what is in attack range; the emblem on the ground is taken while the body still reaches it before it
+// expires; a rival carrier is chased while seen, waited for at the gate while his public marker is nearer the gate than
+// the body, and otherwise cut off at his marker; with no emblem to play for the body sprays in the turf, or waits by it
+// while it is closed or not open yet. False without a published turf and gate.
+bool TurfBody(const FContext& C, FLDOpponentBodyIntent& Out, EReason& OutReason)
+{
+    const FLDOpponentPublicMatch& Public = C.Frame.Public;
+    if (!(Public.TurfRadiusCm > 0) || Public.Gates.IsEmpty() || !C.Capture) { return false; }
     const FVector& Foot = C.Self.FootCm;
-    const auto NearestGate = [&Public](const FVector& From)
+    const FLDDeliveryGateView& Gate = Public.Gates[0];
+    const FLDEmblemView* Emblem = Public.Emblems.IsEmpty() ? nullptr : &Public.Emblems[0];
+    // Rivals seen standing at the gate (an ambush, or a carrier's company) are fought by a body that holds the gate.
+    const auto GateRival = [&C, &Gate]() -> const FLDOpponentUnit*
     {
-        const FLDDeliveryGateView* Best = nullptr;
-        for (const FLDDeliveryGateView& Gate : Public.Gates)
-        {
-            if (!Best || FVector::Dist2D(From, Gate.CentreCm) < FVector::Dist2D(From, Best->CentreCm)) { Best = &Gate; }
-        }
-        return Best;
-    };
-    const auto IsCarrier = [&Public](const FGuid& Id) { return Public.Emblems.ContainsByPredicate([&Id](const FLDEmblemView& Row) { return Row.Carrier == Id; }); };
-    const auto Walk = [&Foot](const TArray<double>& Paths, int32 Index, const FVector& Goal)
-    { return Paths.IsValidIndex(Index) && Paths[Index] >= 0. ? Paths[Index] : FVector::Dist2D(Foot, Goal); };
-    if (IsCarrier(Me))
-    {
-        const FLDDeliveryGateView* Gate = nullptr;
-        double GateCost = 0;
-        for (int32 Index = 0; Index < Public.Gates.Num(); ++Index)
-        {
-            const FLDDeliveryGateView& Option = Public.Gates[Index];
-            double Cost = Walk(C.Frame.GatePathCm, Index, Option.CentreCm);
-            // A gate a seen rival stands on is an ambush: the other route is worth this much more walk.
-            for (const FLDOpponentUnit* Enemy : C.Enemies)
-            {
-                if (Enemy->ContenderId.IsValid() && !Enemy->bProtected
-                    && FVector::Dist2D(Enemy->FootCm, Option.CentreCm) <= Option.RadiusCm + 450.) { Cost += 2500.; break; }
-            }
-            if (!Gate || Cost < GateCost) { Gate = &Option; GateCost = Cost; }
-        }
-        ForgetTarget(C.State);
-        if (FVector::Dist2D(Foot, Gate->CentreCm) > Gate->RadiusCm * .5) { Out = WalkToTurfPoint(C, Gate->CentreCm); return true; }
         for (const FLDOpponentUnit* Enemy : C.Enemies)
         {
-            if (!Enemy->bProtected && !HandleSuppressed(C, *Enemy) && C.Distance(Enemy->FootCm) <= C.AttackRangeCm)
-            { Out = AttackBody(C, *Enemy); return true; }
+            if (!Enemy->bProtected && !HandleSuppressed(C, *Enemy) && C.Distance(Enemy->FootCm) <= C.AttackRangeCm
+                && FVector::Dist2D(Enemy->FootCm, Gate.CentreCm) <= Gate.RadiusCm + C.AttackRangeCm) { return Enemy; }
         }
+        return nullptr;
+    };
+    if (Emblem && Emblem->Carrier == C.Self.ContenderId)
+    {
+        OutReason = EReason::CarryEmblem;
+        ForgetTarget(C.State);
+        if (FVector::Dist2D(Foot, Gate.CentreCm) > Gate.RadiusCm * .5) { Out = WalkToTurfPoint(C, Gate.CentreCm); return true; }
+        // Channelling: leaving the gate breaks it, so only what already stands in attack range is hit.
+        if (const FLDOpponentUnit* Rival = GateRival()) { Out = AttackBody(C, *Rival); return true; }
         Out = Halt(C);
         return true;
     }
-    const FLDEmblemView* Drop = nullptr;
-    for (const FLDEmblemView& Row : Public.Emblems)
+    if (Emblem && !Emblem->Carrier.IsValid() && ReachesBefore(C, Emblem->PositionCm, Emblem->ExpireAtMs))
     {
-        if (!Row.Carrier.IsValid() && C.Distance(Row.PositionCm) <= C.AcquireRadiusCm
-            && (!Drop || C.Distance(Row.PositionCm) < C.Distance(Drop->PositionCm))) { Drop = &Row; }
+        OutReason = EReason::TakeEmblem;
+        ForgetTarget(C.State);
+        Out = WalkToTurfPoint(C, Emblem->PositionCm);
+        return true;
     }
-    if (Drop) { ForgetTarget(C.State); Out = WalkToTurfPoint(C, Drop->PositionCm); return true; }
-    for (const FLDOpponentUnit* Enemy : C.Enemies)
+    if (Emblem && Emblem->Carrier.IsValid())
     {
-        if (!Enemy->bProtected && !HandleSuppressed(C, *Enemy) && IsCarrier(Enemy->ContenderId)) { Out = EngageBody(C, *Enemy); return true; }
-    }
-    const bool bOwnsTurf = Public.Turfs.ContainsByPredicate([&Me](const FLDTurfView& Turf) { return Turf.Owner == Me; });
-    if (!bOwnsTurf)
-    {
-        for (const FLDEmblemView& Row : Public.Emblems)
-        {
-            if (!Row.Carrier.IsValid() || C.Distance(Row.PositionCm) > 2. * C.AcquireRadiusCm) { continue; }
-            const FLDDeliveryGateView* Gate = NearestGate(Row.PositionCm);
-            if (FVector::Dist2D(Foot, Gate->CentreCm) > Gate->RadiusCm) { ForgetTarget(C.State); Out = WalkToTurfPoint(C, Gate->CentreCm); return true; }
-            ForgetTarget(C.State);
-            Out = Halt(C);
-            return true;
-        }
-    }
-    const FLDTurfView* Best = nullptr;
-    double BestCost = 0;
-    for (int32 Index = 0; Index < Public.Turfs.Num(); ++Index)
-    {
-        const FLDTurfView& Turf = Public.Turfs[Index];
-        double Cost = Walk(C.Frame.TurfPathCm, Index, Turf.CentreCm) + double((GetTypeHash(Me) + 7919u * Turf.Index) % 1200u);
-        if (Turf.Owner == Me) { Cost -= 2000.; }
-        if (Turf.CircleState == ELDCircleState::Cooling) { Cost += double(FMath::Max<int64>(0, Turf.CoolUntilMs - C.Now)) * .4; }
-        // A turf crowded by seen rivals stays contested and mints nothing, so the room spreads to the others; the one
-        // already stood on keeps a small preference so a body does not turn back and forth.
         for (const FLDOpponentUnit* Enemy : C.Enemies)
         {
-            if (Enemy->ContenderId.IsValid() && FVector::Dist2D(Enemy->FootCm, Turf.CentreCm) <= Turf.RadiusCm + 300.) { Cost += 1500.; }
+            if (Enemy->ContenderId == Emblem->Carrier && !Enemy->bProtected && !HandleSuppressed(C, *Enemy))
+            {
+                OutReason = EReason::ChaseCarrier;
+                Out = EngageBody(C, *Enemy);
+                return true;
+            }
         }
-        if (FVector::Dist2D(Foot, Turf.CentreCm) <= Turf.RadiusCm) { Cost -= 800.; }
-        if (!Best || Cost < BestCost) { Best = &Turf; BestCost = Cost; }
+        ForgetTarget(C.State);
+        const double OwnToGateCm = C.Frame.GatePathCm.IsSet() ? C.Frame.GatePathCm.GetValue() : FVector::Dist2D(Foot, Gate.CentreCm);
+        if (FVector::Dist2D(Emblem->PositionCm, Gate.CentreCm) < OwnToGateCm)
+        {
+            // He gets there first; his delivery channel is what can still be broken.
+            OutReason = EReason::AmbushGate;
+            if (FVector::Dist2D(Foot, Gate.CentreCm) > Gate.RadiusCm) { Out = WalkToTurfPoint(C, Gate.CentreCm); return true; }
+            const FLDOpponentUnit* Rival = GateRival();
+            Out = Rival ? EngageBody(C, *Rival) : Halt(C);
+            return true;
+        }
+        OutReason = EReason::ChaseCarrier;
+        Out = WalkToTurfPoint(C, Emblem->PositionCm);
+        return true;
     }
-    if (FVector::Dist2D(Foot, Best->CentreCm) > Best->RadiusCm * .5) { ForgetTarget(C.State); Out = WalkToTurfPoint(C, Best->CentreCm); return true; }
-    for (const FLDOpponentUnit* Enemy : C.Enemies)
-    {
-        if (!Enemy->bProtected && !HandleSuppressed(C, *Enemy) && FVector::Dist2D(Enemy->FootCm, Best->CentreCm) <= Best->RadiusCm)
-        { Out = EngageBody(C, *Enemy); return true; }
-    }
-    ForgetTarget(C.State);
-    Out = Halt(C);
+    OutReason = EReason::ContestCapture;
+    Out = CircleBody(C, SprayUrgent(C));
     return true;
 }
 
@@ -3612,13 +3586,6 @@ uint64 Fingerprint(ELDOpponentFailure Category, const FLDOpponentSelf& Self)
     }
 }
 
-bool InsideCircle(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog)
-{
-    const FLDOpponentPOI* Capture = Frame.POIs.FindByPredicate(
-        [](const FLDOpponentPOI& POI) { return POI.Kind == ELDOpponentPOIKind::Capture; });
-    return Capture && FVector::Dist2D(Frame.Self.FootCm, Capture->FootCm) <= Detail::ToDouble(Catalog.Get().Parameters.CaptureRadiusCm);
-}
-
 FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog,
     FLDOpponentPolicyState& State)
 {
@@ -3746,89 +3713,36 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         }
     }
 
+    // The turf opens only in the final (App Spec §2.2), where every decision plays for it: recovery has no place to go and a
+    // death only drops the spray to its floor, so the body fights on instead of retreating.
     if (Frame.Public.Timeline.Stage == ELDMatchStage::FinalField)
     {
         FLDOpponentBodyIntent Intent;
+        EReason Reason = EReason::NoLegalTarget;
         EndVisit(State, false);
         State.bRecovering = false;
-        if (TurfBody(C, Intent)) { Body(Intent); }
-        else if (CircleBody(C, true, Intent)) { Body(Intent); }
-        else { Body(Halt(C)); }
-        return Finish(EMode::Contest, EReason::ContestCapture);
+        Body(TurfBody(C, Intent, Reason) ? Intent : Halt(C));
+        return Finish(EMode::Contest, Reason);
     }
 
-    // A contest only pauses the spray holder's progress and leaving, dying or a hard control clears it, so a paused holder
-    // keeps holding and fights inside the zone like a sole sprayer; only the stop-loss line below lets it go.
-    const bool bHolder = C.bCaptureOpen && (Frame.Public.Circle == ELDOpponentCircle::Solo || Frame.Public.Circle == ELDOpponentCircle::Contested)
-        && Frame.Public.Occupier == Self.ContenderId;
-    const bool bHoldingSolo = bHolder && Frame.Public.Circle == ELDOpponentCircle::Solo;
-    const bool bHoldingPaused = bHolder && Frame.Public.Circle == ELDOpponentCircle::Contested;
-    // The owner guards the zone; rivals can pause him or repaint.
-    const bool bOwner = C.bCaptureOpen && Frame.Public.Owner.IsValid() && Frame.Public.Owner == Self.ContenderId;
-    const bool bRivalGraffiti = C.bCaptureOpen && Frame.Public.Owner.IsValid() && !bOwner;
-    bool bUrgent = false;
-    const int64 PublicDueMs = Frame.Public.Circle == ELDOpponentCircle::Solo && !bHoldingSolo ? Frame.Public.DueAtMs
-        : bRivalGraffiti ? Frame.Public.GuardDueAtMs : 0;
-    if (C.bCaptureOpen && PublicDueMs > 0)
-    {
-        FLDCaptureUrgencyInput Urgency;
-        Urgency.NowMs = C.Now;
-        Urgency.DueAtMs = PublicDueMs;
-        Urgency.bInside = C.bInsideCircle;
-        Urgency.PathCm = Frame.CapturePathCm;
-        Urgency.MoveSpeedCmPerSec = Self.Attributes.MoveSpeedCmPerSec;
-        Urgency.MoveBlockedUntilMs = Self.MoveBlockedUntilMs;
-        Urgency.ReactionBudgetMs = C.AI.CaptureReactionBudgetMs;
-        bUrgent = IsCaptureDefenseUrgent(Urgency);
-    }
-    // §6.2: recovering still answers an urgent public defence; only below the stop-loss line without ready self-protection
-    // does escaping come first, and such a body does not charge the holder. §6.1 P2: a body already contesting inside the
-    // circle stays and fights the rivals there instead of running out once the hold is broken; under D12 tagging the circle
-    // and fleeing would only let the holder resume its paused progress.
-    const bool bStopLoss = State.bRecovering && !RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.RetreatHPBp) && !ProtectionReady(C);
-    const bool bContesting = C.bCaptureOpen && C.bInsideCircle && Frame.Public.Circle == ELDOpponentCircle::Contested;
-    // §6.5 bounded investment: a contest of the circle that ends in a stop-loss exit is one failed attempt on the capture
-    // under this build. After RetryPolicy.MaxAttempts the body stops answering the circle until its build changes, so a
-    // weaker body recovers and grows instead of entering again and again only to be pushed out.
-    const FLDOpponentRetryKey CaptureKey = FContext::EngagementKey(C.Capture->Id, FGuid());
-    if (bStopLoss && !bHoldingSolo && !bOwner && (State.Mode == EMode::DefendOrHold || State.Mode == EMode::Contest))
-    {
-        State.Failures.RecordFailure(CaptureKey, C.Print(ELDOpponentFailure::Engagement), C.Now, C.AI);
-    }
-    const bool bMayContest = C.CanAttempt(CaptureKey);
-    // Only the owner alone in the zone advances the guard.
-    const bool bOwnerStays = bOwner && !bStopLoss;
-    FLDOpponentBodyIntent Intent;
-    if ((bHoldingSolo || (bHoldingPaused && !bStopLoss) || bOwnerStays
-            || ((bUrgent || bContesting || bRivalGraffiti) && !bStopLoss && bMayContest))
-        && CircleBody(C, bUrgent, Intent))
-    {
-        EndVisit(State, false);
-        Body(Intent);
-        if (bHolder) { return Finish(EMode::DefendOrHold, EReason::HoldCapture); }
-        if (bOwner) { return Finish(EMode::DefendOrHold, EReason::GuardGraffiti); }
-        if (bRivalGraffiti) { return Finish(bUrgent ? EMode::DefendOrHold : EMode::Contest, EReason::BesiegeOwner); }
-        if (bUrgent) { return Finish(EMode::DefendOrHold, EReason::PublicCaptureUrgent); }
-        return Finish(EMode::Contest, EReason::ContestCapture);
-    }
-    if (State.bRecovering && !C.Threats.IsEmpty() && !bHoldingSolo)
+    if (State.bRecovering && !C.Threats.IsEmpty())
     {
         Body(DisengageBody(C));
         return Finish(EMode::Disengage, EReason::Recover);
     }
-    // D26 (#79): a body inside the Boss's acquire band steps away from it before anything but the circle; out of the
+    // D26 (#79): a body inside the Boss's acquire band steps away from it before anything else; out of the
     // band it carries on, and a recovering body has already disengaged above. #160: an escape that has left the band
     // walks on to its place while the Boss stays in sight; turning back at the band's edge sent a new order on every
     // decision, flipping between the escape and the errand that led back toward the Boss.
     const bool bInBossBand = C.Boss && C.Distance(C.Boss->FootCm) <= C.BossBandCm;
-    if (C.Boss && !bHoldingSolo && !State.bRecovering && C.BossFightReady())
+    if (C.Boss && !State.bRecovering && C.BossFightReady())
     {
         EndVisit(State, false);
         State.bEscapingBoss = false;
         Body(EngageBody(C, *C.Boss));
         return Finish(EMode::Engage, EReason::EngageTarget);
     }
-    if (C.Boss && !bHoldingSolo && (bInBossBand || State.bEscapingBoss))
+    if (C.Boss && (bInBossBand || State.bEscapingBoss))
     {
         EndVisit(State, false);
         const FLDOpponentPOI* Kept = bInBossBand ? nullptr : C.FindPOI(State.RetreatPOI);
@@ -3859,11 +3773,10 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
             Body(MoveTo(C, *Retreat));
             return Finish(EMode::Disengage, EReason::Recover);
         }
-        const bool bRivalHolds = C.bCaptureOpen && ((Frame.Public.Circle == ELDOpponentCircle::Solo && !bHoldingSolo) || bRivalGraffiti);
         // After escaping a threat, continue to recovery instead of turning back toward a charm at the sight edge.
-        const FLDOpponentPOI* Drop = bRivalHolds || !State.RetreatPOI.IsNone() ? nullptr : C.AirdropTarget();
+        const FLDOpponentPOI* Drop = !State.RetreatPOI.IsNone() ? nullptr : C.AirdropTarget();
         // A visible recovery pack takes priority during retreat, even beyond the ordinary objective reach.
-        if (const FLDOpponentPOI* Orb = bRivalHolds ? nullptr : C.RecoveryOrbTarget(false))
+        if (const FLDOpponentPOI* Orb = C.RecoveryOrbTarget(false))
         {
             Body(ApproachPickup(C, *Orb, C.RecoveryRadiusCm));
             return Finish(EMode::Disengage, EReason::Recover);
@@ -3879,7 +3792,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         return Finish(EMode::Disengage, EReason::Recover);
     }
     // D26 (#79): a healthy body goes for a public airdrop that is announced or on the ground; first come, first served.
-    // It stays below defending, holding and an active contest of the circle, and does not leave a camp fight it began.
+    // It does not leave a camp fight it began.
     // On the point it waits for the landing instead of re-ordering the same walk.
     // B01 T04-03: a recovery orb in sight is picked up first by a body missing health or momentum, out of a camp fight.
     // The pickup already chosen holds while it is still wanted, and its live walk holds while the point is out of sight
@@ -3944,20 +3857,15 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         Body(ApproachPickup(C, *Locker, C.LockerStandCm * 2.));
         return Finish(EMode::Objective, EReason::OpenLocker);
     }
-    if (C.bCaptureOpen && bMayContest && CircleBody(C, false, Intent))
-    {
-        EndVisit(State, false);
-        Body(Intent);
-        return Finish(EMode::Contest, EReason::ContestCapture);
-    }
-    // D27 (#79): a strong, healthy body hunts a named leader: below the circle and the airdrop, above
-    // farming, and never out of a camp fight it began. Once the leader is in sight the engage branch takes over.
+    // D27 (#79): a strong, healthy body hunts a named leader: below the airdrop, above farming, and never out of a camp
+    // fight it began. Once the leader is in sight the engage branch takes over.
     if (const FLDOpponentPOI* Hunt = State.VisitEngagedAtMs == 0 ? C.LeaderHuntTarget() : nullptr)
     {
         EndVisit(State, false);
         Body(MoveTo(C, *Hunt));
         return Finish(EMode::Explore, EReason::HuntLeader);
     }
+    FLDOpponentBodyIntent Intent;
     if (FarmBody(C, Intent))
     {
         Body(Intent);

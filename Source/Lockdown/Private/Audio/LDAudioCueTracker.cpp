@@ -26,7 +26,7 @@ void FLDAudioCueTracker::ObservePublic(const FLDAudioFrame& Frame, TArray<ELDAud
             || (Public->Phase == ELDMatchPhase::Rest && Public->Timeline.RestIndex == 0));
         bOpenSeen = bOpen;
         CircleEpoch = Public->CaptureEpoch;
-        GraffitiSeen = Public->GraffitiOwner;
+        EmblemSeen = Public->Emblems.IsEmpty() ? 0 : Public->Emblems[0].Serial;
     }
     else
     {
@@ -50,19 +50,23 @@ void FLDAudioCueTracker::ObservePublic(const FLDAudioFrame& Frame, TArray<ELDAud
             // Every public circle change advances the epoch, so one epoch is one event.
             CircleEpoch = Public->CaptureEpoch;
             const bool bRunning = Public->Phase == ELDMatchPhase::CaptureOpen;
-            // A freshly sprayed graffiti is the flagpole's fanfare (the opening cue) and outranks the zone change.
-            const bool bSprayed = Public->GraffitiOwner.IsValid() && Public->GraffitiOwner != GraffitiSeen;
+            // A freshly minted emblem is the turf's fanfare (the opening cue) and outranks the spray change. While the turf
+            // is sprayed, one running spray is a start and two or more a contest.
+            const uint64 Emblem = Public->Emblems.IsEmpty() ? 0 : Public->Emblems[0].Serial;
+            const bool bSprayed = Emblem != 0 && Emblem != EmblemSeen;
+            int32 Running = 0;
+            for (const FLDSprayView& Spray : Public->Sprays) { Running += Spray.bRunning ? 1 : 0; }
             const ELDAudioCue Circle = !bRunning ? ELDAudioCue::None
                 : bSprayed ? ELDAudioCue::CaptureOpened
-                : Public->CircleState == ELDCircleState::Solo ? ELDAudioCue::CaptureStarted
-                : Public->CircleState == ELDCircleState::Contested ? ELDAudioCue::CaptureContested : ELDAudioCue::None;
+                : Public->CircleState != ELDCircleState::Spraying || Running == 0 ? ELDAudioCue::None
+                : Running == 1 ? ELDAudioCue::CaptureStarted : ELDAudioCue::CaptureContested;
             if (Circle != ELDAudioCue::None && !bCaptureCue && (bSprayed || Frame.LocalSeconds - LastCaptureCueAt >= CaptureRepeatSeconds))
             {
                 LDAudio::AddUnique(Out, Circle);
                 bCaptureCue = true;
             }
         }
-        GraffitiSeen = Public->GraffitiOwner;
+        EmblemSeen = Public->Emblems.IsEmpty() ? 0 : Public->Emblems[0].Serial;
         if (bCaptureCue) { LastCaptureCueAt = Frame.LocalSeconds; }
     }
 

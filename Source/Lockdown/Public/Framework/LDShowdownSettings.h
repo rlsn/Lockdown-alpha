@@ -14,8 +14,10 @@ struct LOCKDOWN_API FLDShowdownView
     UPROPERTY() int64 StartedAtMs = 0;
     UPROPERTY() int64 EndsAtMs = 0;
     UPROPERTY() int64 SprayMs = 0;
-    UPROPERTY() int64 GuardMs = 0;
+    // The spray progress floors, ascending inside SprayMs.
+    UPROPERTY() TArray<int64> SprayFloorsMs;
     UPROPERTY() int64 DeliverMs = 0;
+    UPROPERTY() int64 EmblemLifeMs = 0;
     UPROPERTY() int32 WinScore = 0;
 };
 
@@ -23,15 +25,22 @@ struct LOCKDOWN_API FLDShowdownParameters
 {
     int64 UnlockDelayMs = 0;
     int64 SprayMs = 0;
-    int64 GuardMs = 0;
+    TArray<int64> SprayFloorsMs;
     int64 DurationMs = 0;
+    // The wait between the wave's emblem leaving (delivered or expired) and the turf reopening.
     int64 CooldownMs = 0;
     int64 RespawnMs = 0;
     int64 DeliverMs = 0;
-    int64 DropKeepMs = 0;
+    int64 EmblemLifeMs = 0;
     int32 WinScore = 0;
     double DeliveryRadiusCm = 0;
     double PickupRadiusCm = 0;
+    // A completed spray pays SprayPoints attribute points for each contender's first SprayPointCap sprays, and grants
+    // MintShieldMaxHPBp of his max HP as a shield for MintShieldMs.
+    int64 SprayPoints = 0;
+    int64 SprayPointCap = 0;
+    int64 MintShieldMaxHPBp = 0;
+    int64 MintShieldMs = 0;
 
     static bool FromContent(const FLDDemoContentParameters& Content, FLDShowdownParameters& Out, FString& Error);
     bool Validate(FString& Error) const;

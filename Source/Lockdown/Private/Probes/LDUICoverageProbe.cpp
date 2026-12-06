@@ -974,17 +974,16 @@ public:
                 if(PC.RootUI&&!PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}
                 return Click(PC.RootUI,TEXT("MatchSettings"));
             });
-        // The final's opening while every turf is still locked: the three steps under the turf bar.
+        // The final's opening while the turf is still locked: the steps under the turf bar.
         Pages.Add({TEXT("Match_FinalOpening"),[this](ALDPlayerController& PC,double Now)
             {
                 if(Once(Now,0)&&PC.RootUI){PC.RootUI->CloseTopModal();PC.RootUI->CloseTopPanel();if(PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}}
                 if(Once(Now,9)){Dev(PC,ELDDevTestOp::SetCountdownPaused,0);}
                 if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,10,1.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
                 if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,11,40.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
-                // The shot is taken while every turf is still locked (the opening's steps show only then).
+                // The shot is taken while the turf is still locked (the opening's steps show only then).
                 const FLDPublicMatchView* View=Match(PC);
-                const bool bLocked=View&&View->Showdown.bStarted&&!View->Turfs.IsEmpty()
-                    &&!View->Turfs.ContainsByPredicate([](const FLDTurfView& Turf){return Turf.CircleState!=ELDCircleState::NotOpen;});
+                const bool bLocked=View&&View->Showdown.bStarted&&View->TurfRadiusCm>0&&View->CircleState==ELDCircleState::NotOpen;
                 if(!bLocked){HeldAt=-1.;return false;}
                 if(HeldAt<0.){HeldAt=Now;}
                 return Now-HeldAt>=.4;
@@ -998,11 +997,11 @@ public:
                 if(InPhase(PC,ELDMatchPhase::Development)&&Once(Now,11,40.)){Dev(PC,ELDDevTestOp::OpenCapture,0);}
                 return InPhase(PC,ELDMatchPhase::CaptureOpen)&&Settled(Now,10.);
             },120.});
-        // The final with a graffiti on the flagpole: the score bug's foot lines (whose graffiti it is, then the aside).
-        Pages.Add({TEXT("Match_FinalGraffiti"),[this](ALDPlayerController& PC,double Now)
+        // The final with the wave's emblem out (carried or on the ground): the objective bar's emblem line and its clock.
+        Pages.Add({TEXT("Match_FinalEmblem"),[this](ALDPlayerController& PC,double Now)
             {
                 const FLDPublicMatchView* View=Match(PC);
-                if(!View||View->Phase!=ELDMatchPhase::CaptureOpen||!View->GraffitiOwner.IsValid()){HeldAt=-1.;return false;}
+                if(!View||View->Phase!=ELDMatchPhase::CaptureOpen||View->Emblems.IsEmpty()){HeldAt=-1.;return false;}
                 if(HeldAt<0.){HeldAt=Now;}
                 return Now-HeldAt>=.6;
             },120.});

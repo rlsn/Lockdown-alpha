@@ -48,7 +48,8 @@ private:
     bool bFieldSeen = false;
     bool bOpenSeen = false;
     uint64 CircleEpoch = 0;
-    FGuid GraffitiSeen;
+    // The serial of the final's emblem last seen out (0 while none is).
+    uint64 EmblemSeen = 0;
     double LastCaptureCueAt = -1e9;
     uint32 KillGeneration = 0;
     uint64 KillSerial = 0;

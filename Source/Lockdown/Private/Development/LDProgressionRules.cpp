@@ -2064,6 +2064,7 @@ ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& 
     case ELDFieldRewardKind::PeddlerOffer: return Points(P.Explore.PeddlerPoints);
     case ELDFieldRewardKind::FridgeOffer: return Points(P.Affix.FridgePoints);
     case ELDFieldRewardKind::BonusOffer: return Points(P.Affix.BonusPoints);
+    case ELDFieldRewardKind::FinalSpray: return Points(P.TurfSprayPoints);
     case ELDFieldRewardKind::BossKill:
         Out.Result = ELDFieldRewardResult::StatBonus;
         return ELDGrowthReason::None;

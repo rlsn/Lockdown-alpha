@@ -101,17 +101,6 @@ FLDMatchProviderHooks MakeOpponentHooks()
 
 const LDMatchProviders::FRegistrar OpponentProvider(ELDMatchProvider::OpponentAI, &MakeOpponentHooks);
 
-ELDOpponentCircle CircleOf(ELDCircleState State)
-{
-    switch (State)
-    {
-    case ELDCircleState::Solo: return ELDOpponentCircle::Solo;
-    case ELDCircleState::Contested: return ELDOpponentCircle::Contested;
-    case ELDCircleState::Guarded: return ELDOpponentCircle::Guarded;
-    default: return ELDOpponentCircle::Empty;
-    }
-}
-
 ELDOpponentOrderKind OrderKindOf(ELDOpponentBodyKind Kind)
 {
     switch (Kind)
@@ -261,12 +250,12 @@ void ALDOpponentController::ReportTally()
     if (bTallyReported || !Binding.IsValid()) { return; }
     bTallyReported = true;
     UE_LOG(LogLDAI, Display, TEXT("LD_AI_SUMMARY contender=%s gen=%u orders=%u orders_refused=%u stops=%u actions=%u ")
-        TEXT("actions_refused=%u dashes=%u/%u airdrops=%u leader_hunts=%u boss_avoids=%u builds=%u builds_refused=%u paused_holds=%u/%u/%u ")
-        TEXT("challenges=%u/%u/%u holder_attacks=%u owner_attacks=%u orders_rejected=%u objectives=%u ")
+        TEXT("actions_refused=%u dashes=%u/%u airdrops=%u leader_hunts=%u boss_avoids=%u builds=%u builds_refused=%u sprays=%u/%u ")
+        TEXT("carries=%u/%u sprayer_attacks=%u carrier_attacks=%u orders_rejected=%u objectives=%u ")
         TEXT("goal=%s goal_cards=%d/%d"), *Binding.GetContender().ToString(),
         Binding.GetMatch().Generation, Tally.Orders, Tally.OrdersRefused, Tally.Stops, Tally.Actions, Tally.ActionsRefused,
-        Tally.Dashes, Tally.DashesLanded, Tally.AirdropClaims, Tally.LeaderHunts, Tally.BossAvoids, Tally.Builds, Tally.BuildsRefused, Tally.PausedHolds,
-        Tally.PausedHoldsKept, Tally.PausedHoldsReleased, Tally.Challenges, Tally.ChallengesKept, Tally.ChallengesReleased, Tally.HolderAttacks, Tally.OwnerAttacks,
+        Tally.Dashes, Tally.DashesLanded, Tally.AirdropClaims, Tally.LeaderHunts, Tally.BossAvoids, Tally.Builds, Tally.BuildsRefused,
+        Tally.SprayDecisions, Tally.SprayExits, Tally.CarryDecisions, Tally.CarryStrays, Tally.SprayerAttacks, Tally.CarrierAttacks,
         Tally.OrdersRejected, Tally.Objectives,
         *Policy.BreakoutGoal.ToString(), GoalCards, GoalCardsTotal);
 }
@@ -274,34 +263,38 @@ void ALDOpponentController::ReportTally()
 void ALDOpponentController::NoteContest(const FLDOpponentDecisionFrame& Frame, const FLDOpponentDecision& Decision)
 {
     const FLDOpponentPublicMatch& Public = Frame.Public;
-    if (Frame.Self.Phase != ELDLifePhase::Alive || Public.Phase != ELDMatchPhase::CaptureOpen) { return; }
-    const bool bAimed = Decision.Body.Kind == ELDOpponentBodyKind::AttackUnit || Decision.Body.Kind == ELDOpponentBodyKind::Activate;
-    if (bAimed && Public.Owner.IsValid() && Public.Owner != Frame.Self.ContenderId && Frame.Units.ContainsByPredicate(
-        [&](const FLDOpponentUnit& Unit) { return Unit.Handle == Decision.Body.Handle && Unit.ContenderId == Public.Owner; }))
+    const FGuid& Me = Frame.Self.ContenderId;
+    if (Frame.Self.Phase != ELDLifePhase::Alive || Public.Timeline.Stage != ELDMatchStage::FinalField || !(Public.TurfRadiusCm > 0)
+        || Public.Gates.IsEmpty())
     {
-        ++Tally.OwnerAttacks;
-    }
-    if (Public.Circle != ELDOpponentCircle::Contested || !Public.Occupier.IsValid()) { return; }
-    const bool bReleased = Decision.Mode == ELDOpponentMode::Disengage;
-    if (Public.Occupier == Frame.Self.ContenderId)
-    {
-        ++Tally.PausedHolds;
-        // In the final field every body contests the circle (Contest), the holder included: it stays and fights there.
-        Tally.PausedHoldsKept += Decision.Mode == ELDOpponentMode::DefendOrHold
-            || (Public.Timeline.Stage == ELDMatchStage::FinalField && Decision.Mode == ELDOpponentMode::Contest) ? 1 : 0;
-        Tally.PausedHoldsReleased += bReleased ? 1 : 0;
         return;
     }
-    if (Decision.Body.Kind == ELDOpponentBodyKind::AttackUnit && Frame.Units.ContainsByPredicate(
-        [&](const FLDOpponentUnit& Unit) { return Unit.Handle == Decision.Body.Handle && Unit.ContenderId == Public.Occupier; }))
+    const FLDOpponentBodyIntent& Body = Decision.Body;
+    const FLDOpponentUnit* Aimed = Body.Kind == ELDOpponentBodyKind::AttackUnit || Body.Kind == ELDOpponentBodyKind::Activate
+        ? Frame.Units.FindByPredicate([&Body](const FLDOpponentUnit& Unit) { return Unit.Handle == Body.Handle; }) : nullptr;
+    const FLDEmblemView* Emblem = Public.Emblems.IsEmpty() ? nullptr : &Public.Emblems[0];
+    if (Aimed && Emblem && Emblem->Carrier.IsValid() && Aimed->ContenderId == Emblem->Carrier) { ++Tally.CarrierAttacks; }
+    if (Aimed && FVector::Dist2D(Aimed->FootCm, Public.TurfCentreCm) <= Public.TurfRadiusCm
+        && Public.Sprays.ContainsByPredicate([Aimed](const FLDSprayView& Row) { return Row.Contender == Aimed->ContenderId; }))
     {
-        ++Tally.HolderAttacks;
+        ++Tally.SprayerAttacks;
     }
-    if (!LDOpponentPolicy::InsideCircle(Frame, *Content)) { return; }
-    ++Tally.Challenges;
-    Tally.ChallengesKept += Decision.Mode == ELDOpponentMode::Contest || Decision.Mode == ELDOpponentMode::DefendOrHold
-        || Decision.Mode == ELDOpponentMode::Engage ? 1 : 0;
-    Tally.ChallengesReleased += bReleased ? 1 : 0;
+    // Dodges and steps out of enemy ground (EngageTarget) are not the final's own choices.
+    if (Decision.Reason == ELDOpponentReason::EngageTarget) { return; }
+    // A walk is a fresh ground order or a kept one; its goal is the order's own point.
+    const bool bWalk = Body.Kind == ELDOpponentBodyKind::MoveGround;
+    if (Public.Sprays.ContainsByPredicate([&Me](const FLDSprayView& Row) { return Row.Contender == Me; }))
+    {
+        ++Tally.SprayDecisions;
+        Tally.SprayExits += bWalk && (!Body.POI.IsNone()
+            || FVector::Dist2D(Body.Point, Public.TurfCentreCm) > Public.TurfRadiusCm) ? 1 : 0;
+    }
+    if (Emblem && Emblem->Carrier == Me)
+    {
+        const FLDDeliveryGateView& Gate = Public.Gates[0];
+        ++Tally.CarryDecisions;
+        Tally.CarryStrays += bWalk && (!Body.POI.IsNone() || FVector::Dist2D(Body.Point, Gate.CentreCm) > Gate.RadiusCm) ? 1 : 0;
+    }
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -574,13 +567,13 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     if (Public.Showdown.bStarted)
     {
         Frame.POIs.RemoveAll([](const FLDOpponentPOI& Place) { return Place.Kind != ELDOpponentPOIKind::Capture; });
-        // Turf Rush: the capture place is turf 0 (the main reducer's), the rest read from the public view.
-        for (auto& Place : Frame.POIs)
-        {
-            Place.Id = TEXT("final_turf_0");
-            if (!Public.Turfs.IsEmpty()) { Place.FootCm = Public.Turfs[0].CentreCm; }
-        }
-        Frame.Public.Turfs = Public.Turfs;
+        // Turf Rush: the one turf is the main flagpole's circle; the rest reads from the public view.
+        for (auto& Place : Frame.POIs) { if (Public.TurfRadiusCm > 0) { Place.FootCm = Public.TurfCentreCm; } }
+        Frame.Public.TurfState = Public.CircleState;
+        Frame.Public.TurfCentreCm = Public.TurfCentreCm;
+        Frame.Public.TurfRadiusCm = Public.TurfRadiusCm;
+        Frame.Public.Sprays = Public.Sprays;
+        Frame.Public.SprayMs = Public.Showdown.SprayMs;
         Frame.Public.Gates = Public.Gates;
         Frame.Public.Emblems = Public.Emblems;
     }
@@ -611,12 +604,6 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
             Place.Tier = StandIn->Tier;
         }
     }
-    Frame.Public.Circle = CircleOf(Public.CircleState);
-    Frame.Public.Occupier = Public.CircleState == ELDCircleState::Solo || Public.CircleState == ELDCircleState::Contested
-        ? Public.Occupier : FGuid();
-    Frame.Public.DueAtMs = Public.DueAtMs;
-    Frame.Public.Owner = Public.GraffitiOwner;
-    Frame.Public.GuardDueAtMs = Public.GuardDueAtMs;
     Frame.Public.Leader = Public.Leader.Leader;
     Frame.Public.LeaderLevel = Public.Leader.LeaderLevel;
     Frame.Public.LeaderCircleCentreCm = Public.Leader.CircleCentreCm;
@@ -723,52 +710,30 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
 #endif
     Frame.ViewRevision = View.Revision;
     Me.FootCm = View.Footprint.SourceFeetCm;
-    if (!Public.Showdown.bStarted && Public.Phase == ELDMatchPhase::CaptureOpen && ((Public.CircleState == ELDCircleState::Solo
-        && Public.Occupier != Own.ContenderId) || (Public.GraffitiOwner.IsValid() && Public.GraffitiOwner != Own.ContenderId)))
+    if (Public.Showdown.bStarted && Public.TurfRadiusCm > 0 && !Public.Gates.IsEmpty())
     {
-        double PathCm = 0;
-        FString PathError;
-        // An unanswered path stays unknown; the policy then treats the public deadline conservatively.
-        if (ReadCapturePath(Me.FootCm, PathCm, PathError)) { Frame.CapturePathCm = PathCm; }
-    }
-    if (Public.Showdown.bStarted)
-    {
-        // Turf Rush on the field streets: the walk to each turf and gate, not the straight line, picks where to go.
-        if (TurfPathGeneration != Generation || NowMs - TurfPathAtMs >= TurfPathRefreshMs
-            || TurfPathCache.Num() != Public.Turfs.Num() || GatePathCache.Num() != Public.Gates.Num())
+        // Turf Rush on the field streets: the walks to the turf and to the gate, not the straight lines, time the trips.
+        // An unanswered path stays unknown; the policy then treats a public deadline conservatively.
+        if (TurfPathGeneration != Generation || NowMs - TurfPathAtMs >= TurfPathRefreshMs)
         {
             const auto Measure = [&](const FVector& Goal)
             {
                 double PathCm = -1.;
                 FString PathError;
-                return ReadPathTo(Me.FootCm, Goal, PathCm, PathError) ? PathCm : -1.;
+                return ReadPathTo(Me.FootCm, Goal, PathCm, PathError) ? TOptional<double>(PathCm) : TOptional<double>();
             };
-            TurfPathCache.Reset();
-            GatePathCache.Reset();
-            for (const FLDTurfView& Turf : Public.Turfs) { TurfPathCache.Add(Measure(Turf.CentreCm)); }
-            for (const FLDDeliveryGateView& Gate : Public.Gates) { GatePathCache.Add(Measure(Gate.CentreCm)); }
+            TurfPathCache = Measure(Public.TurfCentreCm);
+            GatePathCache = Measure(Public.Gates[0].CentreCm);
             TurfPathAtMs = NowMs;
             TurfPathGeneration = Generation;
         }
-        Frame.TurfPathCm = TurfPathCache;
+        Frame.CapturePathCm = TurfPathCache;
         Frame.GatePathCm = GatePathCache;
     }
     // Retreat ranking scales sight by the support heights the sight query itself uses.
     for (auto& Unit : Frame.Units) { Unit.SightGroundZ = Mode.Vision->SightGroundZ(Unit.FootCm); }
     for (auto& Place : Frame.POIs) { Place.SightGroundZ = Mode.Vision->SightGroundZ(Place.FootCm); }
     return true;
-}
-
-bool ALDOpponentController::ReadCapturePath(const FVector& FootCm, double& OutCm, FString& Error) const
-{
-    const FLDOpponentPOI* Capture = POIs.FindByPredicate([](const FLDOpponentPOI& POI) { return POI.Kind == ELDOpponentPOIKind::Capture; });
-    if (!Capture)
-    {
-        Error = TEXT("The public capture path cannot be queried.");
-        return false;
-    }
-    // To the public centre: never shorter than the path to the circle edge, so the estimate stays conservative.
-    return ReadPathTo(FootCm, Capture->FootCm, OutCm, Error);
 }
 
 bool ALDOpponentController::ReadPathTo(const FVector& FootCm, const FVector& GoalCm, double& OutCm, FString& Error) const

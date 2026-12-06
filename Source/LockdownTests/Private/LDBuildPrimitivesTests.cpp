@@ -3852,9 +3852,26 @@ bool FLDMilestoneBrainsTest::RunTest(const FString& Parameters)
     TArray<FGuid> Contests;
     F.Driver->ReadZoneContests(FVector2D(0, 0), 150, 1000, Contests);
     bGood &= TestEqual(TEXT("Below the top tier a zone claims nothing"), Contests.Num(), 0);
+    {
+        TArray<FGuid> Holds;
+        F.Driver->ReadZoneHolds(FVector2D(0, 0), 150, 1000, {{FGuid::NewGuid(), FVector2D(300, 0)}}, Holds);
+        bGood &= TestEqual(TEXT("Below the top tier a zone freezes nobody"), Holds.Num(), 0);
+    }
     SetTier(Body, ELDMilestoneStat::Brains, 3);
     F.Driver->ReadZoneContests(FVector2D(0, 0), 150, 1000, Contests);
     bGood &= TestTrue(TEXT("画地 counts the owner once over the circle"), Contests.Num() == 1 && Contests[0] == Holder.Victim.EntityId);
+    // On the final turf the same zone freezes the sprays of the others standing in it, never its owner's.
+    const FGuid Inside = FGuid::NewGuid(), Overlap = FGuid::NewGuid(), Outside = FGuid::NewGuid();
+    const TArray<TPair<FGuid, FVector2D>> Feet{{Holder.Victim.EntityId, FVector2D(300, 0)}, {Inside, FVector2D(200, 0)},
+        {Overlap, FVector2D(330, 0)}, {Outside, FVector2D(800, 0)}};
+    TArray<FGuid> Holds;
+    F.Driver->ReadZoneHolds(FVector2D(0, 0), 150, 1000, Feet, Holds);
+    bGood &= TestTrue(TEXT("画地 freezes each other contender inside the zone once, not its owner or anyone outside"),
+        Holds.Num() == 2 && Holds.Contains(Inside) && Holds.Contains(Overlap));
+    F.Driver->ReadZoneHolds(FVector2D(-2000, 0), 150, 1000, Feet, Holds);
+    bGood &= TestEqual(TEXT("A zone away from the turf freezes nobody"), Holds.Num(), 0);
+    F.Driver->ReadZoneHolds(FVector2D(0, 0), 150, 5000, Feet, Holds);
+    bGood &= TestEqual(TEXT("An ended zone freezes nobody"), Holds.Num(), 0);
     F.Driver->ReadZoneContests(FVector2D(0, 0), 150, 5000, Contests);
     bGood &= TestEqual(TEXT("An ended zone claims nothing"), Contests.Num(), 0);
     F.Driver->ReadZoneContests(FVector2D(-2000, 0), 150, 1000, Contests);

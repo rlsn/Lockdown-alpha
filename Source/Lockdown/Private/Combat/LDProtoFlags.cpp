@@ -48,9 +48,6 @@ bool LDProto::Parse(const TCHAR* CommandLine, FLDProtoSettings& Out, FString& Er
         { Error = TEXT("-LDProtoAgencyTauntWeight= takes a share in [0, 1]."); return false; }
         Agency.TauntWeightBp = FMath::RoundToInt64(Weight * 10000.);
     }
-    Out.bMintReset = FParse::Param(CommandLine, TEXT("LDProtoMintReset"));
-    Out.bDeliveryContest = FParse::Param(CommandLine, TEXT("LDProtoDeliveryContest"));
-    if (!LDProtoDetail::Seconds(CommandLine, TEXT("LDProtoTurfDormancy="), 0., 600., Out.TurfDormantMs, Error)) { return false; }
     int32 RollFrom = Agency.RollFrom;
     if (FParse::Value(CommandLine, TEXT("LDProtoAgencyRollFrom="), RollFrom))
     {
@@ -88,12 +85,5 @@ FString LDProto::Describe(const FLDProtoSettings& Settings)
             A.bCut ? TEXT("Immediate") : TEXT("NextControl"), A.WindowMs, A.ThresholdMs, A.GuardMs, A.CooldownMs, A.RollFrom,
             A.TauntWeightBp));
     }
-    if (Settings.bMintReset) { Flags.Add(TEXT("MintReset")); }
-    if (Settings.TurfDormantMs > 0)
-    {
-        Flags.Add(TEXT("TurfDormancy"));
-        Params.Add(FString::Printf(TEXT("turf_dormant_ms=%lld"), Settings.TurfDormantMs));
-    }
-    if (Settings.bDeliveryContest) { Flags.Add(TEXT("DeliveryContest")); }
     return FString::Printf(TEXT("flags=%s params=%s"), *FString::Join(Flags, TEXT(",")), *FString::Join(Params, TEXT(" ")));
 }

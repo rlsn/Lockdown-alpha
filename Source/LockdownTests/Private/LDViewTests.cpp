@@ -21,20 +21,18 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
         TestEqual(What,Count,Fields.Num());
     };
     ExpectStruct(FLDPublicMatchView::StaticStruct(),{TEXT("Generation"),TEXT("PublicRevision"),TEXT("Phase"),TEXT("ServerNowMs"),
-        TEXT("StartedAtMs"),TEXT("OpenAtMs"),TEXT("CircleState"),TEXT("Occupier"),TEXT("CaptureEpoch"),TEXT("SoloSinceMs"),
-        TEXT("DueAtMs"),TEXT("PausedProgressMs"),TEXT("GraffitiOwner"),TEXT("GraffitiPresentation"),TEXT("GraffitiCause"),TEXT("GuardDueAtMs"),TEXT("GuardKeptMs"),
-        TEXT("ResultId"),TEXT("Airdrop"),TEXT("Leader"),TEXT("Boss"),TEXT("Markers"),TEXT("Timeline"),
-        TEXT("Showdown"),TEXT("Turfs"),TEXT("Gates"),TEXT("Emblems"),TEXT("Scores"),TEXT("DailyModifiers"),TEXT("Objective"),TEXT("Lockers")},TEXT("The public flagpole carries only public objective and timeline state"));
+        TEXT("StartedAtMs"),TEXT("OpenAtMs"),TEXT("CircleState"),TEXT("CaptureEpoch"),TEXT("TurfCentreCm"),TEXT("TurfRadiusCm"),
+        TEXT("Sprays"),TEXT("ReopenAtMs"),TEXT("ResultId"),TEXT("Airdrop"),TEXT("Leader"),TEXT("Boss"),TEXT("Markers"),TEXT("Timeline"),
+        TEXT("Showdown"),TEXT("Gates"),TEXT("Emblems"),TEXT("Scores"),TEXT("DailyModifiers"),TEXT("Objective"),TEXT("Lockers")},TEXT("The public flagpole carries only public objective and timeline state"));
     ExpectStruct(FLDLockerView::StaticStruct(),{TEXT("AnchorId"),TEXT("PositionCm"),TEXT("ClosesAtT"),TEXT("bChanneling")},
         TEXT("A public locker carries its place, closing time and whether it is held, never who holds it"));
     ExpectStruct(FLDShowdownView::StaticStruct(),{TEXT("bStarted"),TEXT("StartedAtMs"),TEXT("EndsAtMs"),
-        TEXT("SprayMs"),TEXT("GuardMs"),TEXT("DeliverMs"),TEXT("WinScore")},
+        TEXT("SprayMs"),TEXT("SprayFloorsMs"),TEXT("DeliverMs"),TEXT("EmblemLifeMs"),TEXT("WinScore")},
         TEXT("The public showdown exposes clocks and the winning score, never hidden contenders or builds"));
-    ExpectStruct(FLDTurfView::StaticStruct(),{TEXT("Index"),TEXT("CentreCm"),TEXT("RadiusCm"),TEXT("CircleState"),TEXT("Occupier"),
-        TEXT("SoloSinceMs"),TEXT("DueAtMs"),TEXT("PausedProgressMs"),TEXT("Owner"),TEXT("OwnerPresentation"),TEXT("GuardDueAtMs"),
-        TEXT("GuardKeptMs"),TEXT("CoolUntilMs")},TEXT("A public turf carries its place and capture state, never builds or HP"));
+    ExpectStruct(FLDSprayView::StaticStruct(),{TEXT("Contender"),TEXT("Presentation"),TEXT("bRunning"),TEXT("SinceMs"),TEXT("KeptMs")},
+        TEXT("A public spray carries its contender, tint key and progress clock, never builds, HP or a body position"));
     ExpectStruct(FLDDeliveryGateView::StaticStruct(),{TEXT("CentreCm"),TEXT("RadiusCm")},TEXT("A delivery gate is only a place"));
-    ExpectStruct(FLDEmblemView::StaticStruct(),{TEXT("Serial"),TEXT("SourceTurf"),TEXT("Carrier"),TEXT("PositionCm"),TEXT("ExpireAtMs"),
+    ExpectStruct(FLDEmblemView::StaticStruct(),{TEXT("Serial"),TEXT("Carrier"),TEXT("PositionCm"),TEXT("ExpireAtMs"),
         TEXT("DeliverDueAtMs")},TEXT("A public emblem carries its carrier and last public marker, never a live body position"));
     ExpectStruct(FLDTurfScoreView::StaticStruct(),{TEXT("Contender"),TEXT("Score")},TEXT("A turf score row is a contender and a count"));
     // P6: the public objective names its place, window and the mini flag's sole sprayer and winner; never HP or builds.
@@ -56,10 +54,10 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
         TEXT("The public Boss view never carries the Boss's position or health"));
     ExpectStruct(FLDResultView::StaticStruct(),{TEXT("Generation"),TEXT("ResultId"),TEXT("ResultSerial"),TEXT("Reason"),
         TEXT("Winner"),TEXT("StartedAtMs"),TEXT("EndedAtMs"),TEXT("DurationMs"),TEXT("Rows"),
-        // The winner moment's public facts: what decided it, the winning gate and emblem, where the champion stood at the end.
-        TEXT("Decider"),TEXT("DecidingGate"),TEXT("DecidingEmblem"),TEXT("WinnerAtCm")},TEXT("The frozen result has no ledger or hidden state"));
+        // The winner moment's public facts: what decided it, the winning emblem, where the champion stood at the end.
+        TEXT("Decider"),TEXT("DecidingEmblem"),TEXT("WinnerAtCm")},TEXT("The frozen result has no ledger or hidden state"));
     ExpectStruct(FLDResultRow::StaticStruct(),{TEXT("ContenderId"),TEXT("Name"),TEXT("Kind"),TEXT("bLeft"),TEXT("Kills"),
-        TEXT("Deaths"),TEXT("Assists"),TEXT("FinalLevel"),TEXT("BankedGuardMs"),TEXT("CompletedSprays"),TEXT("TurfScore"),TEXT("Build"),
+        TEXT("Deaths"),TEXT("Assists"),TEXT("FinalLevel"),TEXT("CompletedSprays"),TEXT("TurfScore"),TEXT("Build"),
         TEXT("Combat"),TEXT("Growth")},
         TEXT("Result rows carry settled totals and frozen build, combat, and growth summaries"));
     ExpectStruct(FLDResultCombat::StaticStruct(),{TEXT("bAvailable"),TEXT("HitToPlayersP2"),

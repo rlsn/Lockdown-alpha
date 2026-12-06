@@ -241,9 +241,10 @@ class ApprovedDemoData(unittest.TestCase):
         cls.anchors = {row["id"]: row for row in cls.world.world["anchors"]}
 
     def test_showdown_rejects_impossible_objective_and_life_clocks(self):
-        for key, value in (("TURF.DropKeepSec", 300000),
+        for key, value in (("TURF.EmblemLifeSec", 300000),
                            ("TURF.CooldownSec", 300000),
-                           ("CAPTURE.GuardSec", 300000),
+                           ("CAPTURE.SpraySec", 300000),
+                           ("TURF.MintShieldSec", 300000),
                            ("TURF.WinScore", 10)):
             with self.subTest(key=key):
                 data = json.loads(self.root_bundle.outputs[content.CONTENT_OUTPUT])
@@ -332,11 +333,12 @@ class ApprovedDemoData(unittest.TestCase):
             ("UNIT.BasicAttackWindupSec", "ms", ".180"), ("VISION.RadiusCm", "cm", "1120"),
             ("VISION.NeutralHeightCm", "cm", "35"), ("VISION.FullHeightCm", "cm", "120"),
             ("VISION.UphillRadiusScale", "ratio", ".75"), ("VISION.DownhillRadiusScale", "ratio", "1.25"),
-            ("VISION.SightGraceSec", "ms", ".3"), ("CAPTURE.RadiusCm", "cm", "400"),
-            ("CAPTURE.SpraySec", "ms", "2"), ("CAPTURE.GuardSec", "ms", "6"),
+            ("VISION.SightGraceSec", "ms", ".3"), ("CAPTURE.RadiusCm", "cm", "600"),
+            ("CAPTURE.SpraySec", "ms", "8"),
             ("SHOWDOWN.UnlockDelaySec", "ms", "10"), ("SHOWDOWN.DurationSec", "ms", "300"),
-            ("TURF.CooldownSec", "ms", "12"), ("TURF.DeliverSec", "ms", "1.5"), ("TURF.DropKeepSec", "ms", "15"),
+            ("TURF.CooldownSec", "ms", "5"), ("TURF.DeliverSec", "ms", "1.5"), ("TURF.EmblemLifeSec", "ms", "60"),
             ("TURF.RespawnSec", "ms", "8"), ("TURF.DeliveryRadiusCm", "cm", "250"), ("TURF.PickupRadiusCm", "cm", "150"),
+            ("TURF.MintShieldMaxHPRatio", "ratio", ".2"), ("TURF.MintShieldSec", "ms", "3"),
             # APP_SPEC §2.1: the rest build windows (R0 60 s, R1-R3 180 s with the 3 s return).
             ("REST.OpeningBuildSec", "ms", "57"), ("REST.BuildSec", "ms", "177"),
             ("REST.ReturnSec", "ms", "3"),
@@ -478,7 +480,7 @@ class ApprovedDemoData(unittest.TestCase):
             expected[key] = (unit, value)
         for key, value in (
             ("XP.BaseToNext", 60), ("XP.IncreasePerLevel", 20), ("XP.SteepFromLevel", 5), ("XP.SteepExtraPerLevel", 30),
-            ("TURF.WinScore", 3),
+            ("TURF.WinScore", 2), ("TURF.SprayPoints", 1), ("TURF.SprayPointCap", 3),
             ("EMPOWER.Enabled", 0), ("EMPOWER.SkillHitTargets", 3), ("EMPOWER.DashContactCap", 3), ("EMPOWER.ExtraCount", 2),
             ("EMPOWER.ElementFireBurnStacks", 3),
             ("REWARD.PlayerXP.Base", 70), ("REWARD.PlayerXP.PerLevel", 20), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
@@ -510,8 +512,7 @@ class ApprovedDemoData(unittest.TestCase):
         expected["AIRDROP.LandSec"] = ("ms", ("45", "124", "240", "345", "495", "626"))
         expected["MATCH.FieldSegmentSec"] = ("ms", ("180", "240", "300"))
         expected["DAILY.DeliveryLandSec"] = ("ms", ("45", "84", "124", "174", "240", "292", "345", "412", "495", "561", "626", "682"))
-        expected["SHOWDOWN.SprayRatchetSec"] = ("ms", ("1", "1.5"))
-        expected["SHOWDOWN.GuardRatchetSec"] = ("ms", ("3", "4.5"))
+        expected["SHOWDOWN.SprayRatchetSec"] = ("ms", ("3", "6"))
         self.assertEqual(set(self.data["parameters"]), set(expected))
         for key, (unit, value) in expected.items():
             with self.subTest(key=key):
@@ -877,10 +878,11 @@ class ApprovedDemoData(unittest.TestCase):
         anchors = content.rows_by_id(self.world.world["anchors"], "world anchors")
         self.assertEqual(sorted(identity for identity, row in anchors.items() if row["kind"] == "FinalSpawn"),
                          [f"final_spawn_{slot}" for slot in range(8)])
-        self.assertEqual(sorted(identity for identity, row in anchors.items() if row["kind"] == "FinalTurf"),
-                         [f"final_turf_{index}" for index in range(3)])
         self.assertEqual(sorted(identity for identity, row in anchors.items() if row["kind"] == "FinalDelivery"),
-                         [f"final_delivery_{index}" for index in range(2)])
+                         ["final_delivery_0"])
+        self.assertEqual(sorted(identity for identity, row in anchors.items() if row["kind"] == "FinalRespawn"),
+                         [f"final_respawn_{slot}" for slot in range(5)])
+        self.assertFalse([identity for identity in anchors if identity.startswith("final_turf_")])
         self.assertNotIn("final_capture", anchors)
 
     def test_exact_placement_and_parameter_references(self):

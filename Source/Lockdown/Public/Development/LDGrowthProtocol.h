@@ -93,10 +93,11 @@ enum class ELDFieldRewardResult : uint8 { None = 0, CardOffer = 7, Points = 8, S
 // The build part a map event pays (server-internal). BuildDraw: the Boss/airdrop build reward and CardOffer: the elite camp
 // marker's, one card offer each; HighMarker: the high-tier camp marker's, one build-card offer.
 // MiniFlagOffer..BonusOffer (P6): a card offer of that source's size. BuildCardOffer: the audit affix's build-card offer.
+// FinalSpray: a completed spray on the final turf (App Spec §2.2), the only reward the final field pays.
 enum class ELDFieldRewardKind : uint8
 {
     None = 0, BuildDraw = 1, HighMarker = 2, CardOffer = 3, MiniFlagOffer = 4, ArenaOffer = 5, LockerOffer = 6, PeddlerOffer = 7,
-    FridgeOffer = 8, BonusOffer = 9, BountyOffer = 10, BossKill = 11, BuildCardOffer = 12
+    FridgeOffer = 8, BonusOffer = 9, BountyOffer = 10, BossKill = 11, BuildCardOffer = 12, FinalSpray = 13
 };
 
 enum class ELDRewardOutcome : uint8 { None = 0, Granted = 1, NoReward = 2, RetryableNotCommitted = 3, PermanentlyRejected = 4 };

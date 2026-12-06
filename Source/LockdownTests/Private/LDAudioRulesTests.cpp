@@ -42,22 +42,27 @@ bool FLDAudioCuePublicTest::RunTest(const FString& Parameters)
     Public.Phase=ELDMatchPhase::CaptureOpen;Public.CircleState=ELDCircleState::Empty;Public.CaptureEpoch=2;Frame.LocalSeconds=11;
     TestTrue(TEXT("Opening the circle sounds once"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureOpened}));
     TestTrue(TEXT("The same public state never repeats a cue"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.CircleState=ELDCircleState::Solo;Public.Occupier=Other;Public.CaptureEpoch=3;Frame.LocalSeconds=12.5;
-    TestTrue(TEXT("A new occupier sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureStarted}));
-    Public.CircleState=ELDCircleState::Contested;Public.Occupier.Invalidate();Public.CaptureEpoch=4;Frame.LocalSeconds=14;
-    TestTrue(TEXT("A contest sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureContested}));
-    Public.CircleState=ELDCircleState::Solo;Public.Occupier=Self;Public.CaptureEpoch=5;Frame.LocalSeconds=14.4;
+    FLDSprayView OtherSpray;OtherSpray.Contender=Other;OtherSpray.bRunning=true;OtherSpray.SinceMs=99000;
+    FLDSprayView OwnSpray;OwnSpray.Contender=Self;OwnSpray.Presentation=1;OwnSpray.bRunning=true;OwnSpray.SinceMs=99500;
+    Public.CircleState=ELDCircleState::Spraying;Public.Sprays={OtherSpray};Public.CaptureEpoch=3;Frame.LocalSeconds=12.5;
+    TestTrue(TEXT("A first sprayer sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureStarted}));
+    Public.Sprays={OtherSpray,OwnSpray};Public.CaptureEpoch=4;Frame.LocalSeconds=14;
+    TestTrue(TEXT("Two sprays at once sound a contest"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureContested}));
+    Public.Sprays={OwnSpray};Public.CaptureEpoch=5;Frame.LocalSeconds=14.4;
     TestTrue(TEXT("A flap inside the repeat limit stays silent"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.LocalSeconds=20;
     TestTrue(TEXT("A limited epoch is not replayed later"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.CircleState=ELDCircleState::Empty;Public.Occupier.Invalidate();Public.CaptureEpoch=6;Frame.LocalSeconds=22;
-    TestTrue(TEXT("An emptied circle has no cue"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.CircleState=ELDCircleState::Guarded;Public.GraffitiOwner=Other;Public.CaptureEpoch=7;Frame.LocalSeconds=22.2;
-    TestTrue(TEXT("A freshly sprayed graffiti sounds the flagpole fanfare even inside the repeat limit"),
+    FLDSprayView Frozen=OtherSpray;Frozen.bRunning=false;Frozen.KeptMs=1200;
+    Public.Sprays={Frozen};Public.CaptureEpoch=6;Frame.LocalSeconds=22;
+    TestTrue(TEXT("A spray frozen by a zone has no cue"),AudioSample(Tracker,Frame).IsEmpty());
+    Public.CircleState=ELDCircleState::Closed;Public.Sprays.Reset();
+    FLDEmblemView Minted;Minted.Serial=1;Minted.Carrier=Other;Minted.ExpireAtMs=160000;Public.Emblems={Minted};
+    Public.CaptureEpoch=7;Frame.LocalSeconds=22.2;
+    TestTrue(TEXT("A freshly minted emblem sounds the turf fanfare even inside the repeat limit"),
         AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureOpened}));
-    Public.CircleState=ELDCircleState::Empty;Public.CaptureEpoch=8;Frame.LocalSeconds=24;
-    TestTrue(TEXT("The same graffiti does not sound again"),AudioSample(Tracker,Frame).IsEmpty());
-    Public.GraffitiOwner.Invalidate();
+    Public.Emblems[0].Carrier.Invalidate();Public.CaptureEpoch=8;Frame.LocalSeconds=24;
+    TestTrue(TEXT("The same emblem does not sound again"),AudioSample(Tracker,Frame).IsEmpty());
+    Public.Emblems.Reset();
 
     FLDKillNotice Notice;Notice.Serial=1;Notice.Victim=Other;Notice.Killer=Self;Notice.Cause=ELDKillCause::Contender;Notice.OccurredAtMs=Frame.NowMs-500;
     Feed.Notices={Notice};

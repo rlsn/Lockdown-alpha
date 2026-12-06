@@ -1411,6 +1411,8 @@ public:
     bool CanUseRecoveryPack(const FLDCombatBodyRef& Body) const;
     bool RecoverContender(const FLDCombatBodyRef& Body,int64 MissingBp,int64 MaxBp,int64 MomentumP2,
         const FLDGameplayWritePermit& Permit,FString& Error,int64 FlatHealP2 = 0);
+    // Capture, at the mint: a completed final spray shields its living sprayer with MaxBp of his max HP for DurationMs.
+    bool GrantMintShield(const FLDCombatBodyRef& Body,int64 MaxBp,int64 DurationMs,const FLDGameplayWritePermit& Permit,FString& Error);
     bool CancelCampWindup(const FLDCombatBodyRef& Body,const FLDGameplayWritePermit& Permit,FString& Error);
     FLDCampResetPrepareResult PrepareCampReset(const FLDCampResetInput& Input, const FLDGameplayWritePermit& Permit) const;
     void ApplyCampReset(FLDPreparedCampReset&& Prepared, const FLDGameplayWritePermit& Permit);
@@ -1420,6 +1422,10 @@ public:
     int32 MilestoneTierOf(const FGuid& Contender, ELDMilestoneStat Stat) const;
     // 画地: the living, unprotected holders of the brains top tier with a zone of their own overlapping the circle, once each.
     void ReadZoneContests(const FVector2D& CentreCm, double RadiusCm, int64 NowMs, TArray<FGuid>& Out) const;
+    // 画地 on the final turf: of Feet, the contenders standing inside a zone that overlaps the circle and belongs to another
+    // contender holding the brains top tier (the zone's owner never holds himself).
+    void ReadZoneHolds(const FVector2D& CentreCm, double RadiusCm, int64 NowMs, TConstArrayView<TPair<FGuid, FVector2D>> Feet,
+        TArray<FGuid>& Out) const;
     // 盾在人在: the contender holds the thick-skin top tier and a shield of at least its share of max HP, so a hard control
     // does not break his spray or delivery channel.
     bool HoldsChannelAgainstControl(const FGuid& Contender) const;
