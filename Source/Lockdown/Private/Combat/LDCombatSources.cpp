@@ -995,12 +995,15 @@ bool ALDCombatDirector::OwnerCardStacks(const FLDCombatEntityRecord& Record, con
         { Others+=Cast.Key!=Ref.Active && Cast.Value<=NowMs && NowMs-Cast.Value<=Ref.Effect.IntervalMs ? 1 : 0; }
         Add(Ref,Others);
     }
-    // Y22: whole intervals without damage (HitFactors).
+    // Y22: whole intervals without damage, up to the card's max stacks (HitFactors).
     if (!CollectPassiveEffects(Projection,ELDDemoEffectOp::IdleCharge,Refs,Error)) { return false; }
     for (const FLDPassiveEffectRef& Ref : Refs)
     {
         if (Body->IdleSinceMs>0)
-        { Add(Ref,Steps(FMath::Max<int64>(Body->IdleSinceMs,IdleCountFloorMs(*Body,NowMs)),NowMs,Ref.Effect.IntervalMs)); }
+        {
+            Add(Ref,FMath::Min<int64>(Steps(FMath::Max<int64>(Body->IdleSinceMs,IdleCountFloorMs(*Body,NowMs)),NowMs,
+                Ref.Effect.IntervalMs),Ref.Effect.Count));
+        }
     }
     // Y23: whole intervals on the own ground state (GroundFactors).
     if (!CollectPassiveEffects(Projection,ELDDemoEffectOp::GroundGrowth,Refs,Error)) { return false; }

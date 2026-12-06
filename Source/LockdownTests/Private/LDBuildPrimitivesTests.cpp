@@ -4850,6 +4850,119 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// #450 thorns: a direct hit on the holder queues one reflection of 扎手's share per copy at the attacker.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleSpikyHideTest, "Lockdown.Rules.Combat.Cards.SpikyHide",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleSpikyHideTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_spiky_hide"), ELDDemoEffectOp::Thorns, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+{
+    const FLDCombatBodyRef Attacker = F.AddBody(ELDVictimKind::Contender, 200000);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    const int64 BeforeP2 = Body.Resources.HpP2;
+    FString Error;
+    if (!TestTrue(TEXT("The attacker's hit lands: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
+    const int64 DamageP2 = BeforeP2 - Body.Resources.HpP2;
+    const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+    const FLDCombatHit* Reflect = Pending.FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
+    return TestTrue(FString::Printf(TEXT("扎手 x%d: one reflection of %lld at the attacker from card_spiky_hide (got %lld)"), Copies,
+        DamageP2 * 2500 * Copies / 10000, Reflect ? Reflect->BaseP2 : -1),
+        DamageP2 > 0 && Reflect && Reflect->Target == Attacker && Reflect->Source.Kind == ELDCombatSourceKind::Card
+        && Reflect->Source.DefinitionId == FName(TEXT("card_spiky_hide")) && Reflect->BaseP2 == DamageP2 * 2500 * Copies / 10000
+        && Pending.FilterByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; }).Num() == 1);
+});
+}
+
+// #450 铁刺猬: its thorns add the holder's resistance share per copy, standing or moving (no stance condition).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleIronHedgehogTest, "Lockdown.Rules.Combat.Cards.IronHedgehog",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleIronHedgehogTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_iron_hedgehog"), ELDDemoEffectOp::IronHedgehog, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+{
+    const FLDCombatBodyRef Attacker = F.AddBody(ELDVictimKind::Contender, 200000);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    const int64 ResistP2 = Body.AttributeProjection.Final.ResistP2;
+    const int64 BeforeP2 = Body.Resources.HpP2;
+    FString Error;
+    if (!TestTrue(TEXT("The attacker's hit lands: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
+    const int64 DamageP2 = BeforeP2 - Body.Resources.HpP2;
+    const int64 Want = DamageP2 * 1000 * Copies / 10000 + ResistP2 * 3000 * Copies / 10000;
+    const FLDCombatHit* Reflect = FAccess::PendingHits(*F.Driver).FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
+    return TestTrue(FString::Printf(TEXT("铁刺猬 x%d: the reflection is %lld (damage %lld, resistance %lld; got %lld)"), Copies, Want,
+        DamageP2, ResistP2, Reflect ? Reflect->BaseP2 : -1),
+        DamageP2 > 0 && ResistP2 > 0 && Reflect && Reflect->Target == Attacker && Reflect->BaseP2 == Want);
+});
+}
+
+// #450 蓄势: idle charge counts whole intervals without damage up to the card's max stacks (5), per copy.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleChargeUpTest, "Lockdown.Rules.Combat.Cards.ChargeUp",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleChargeUpTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_charge_up"), ELDDemoEffectOp::IdleCharge, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+{
+    FLDBodyCombatState& Body = F.Body(Holder);
+    FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+    // A long fight without damage: far more whole intervals than the cap.
+    const int64 NowMs = 100000;
+    Body.FightStartedAtMs = Body.IdleSinceMs = 1000;
+    Body.MomentumEngagedAtMs = NowMs;
+    TArray<FLDCombatCardStackView> Stacks;
+    if (!TestTrue(TEXT("The owner card stacks build"),
+        FAccess::OwnerCardStacks(*F.Driver, Record, &Body, Body.AttributeProjection, NowMs, Stacks))) { return false; }
+    const int32 Charged = Algo::CountIf(Stacks, [](const FLDCombatCardStackView& Row)
+    { return Row.CardId == FName(TEXT("card_charge_up")) && Row.Count == 5; });
+    return TestEqual(FString::Printf(TEXT("蓄势 x%d: every copy holds its cap of 5 charges"), Copies), Charged, Copies);
+});
+}
+
+// #450 盯死一个: focus attack speed counts live stacks up to the card's max stacks (10), per copy.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleHeatedUpTest, "Lockdown.Rules.Combat.Cards.HeatedUp",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleHeatedUpTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_heated_up"), ELDDemoEffectOp::FocusAttackSpeed, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+{
+    const FLDBodyCombatState& Body = F.Body(Holder);
+    const int64 MaxP2 = Body.Resources.MaxHpP2;
+    int64 Few = 0, Many = 0;
+    FString Error;
+    if (!TestTrue(TEXT("The card haste reads: ") + Error,
+        LDCombatSourceRules::CardHasteBp(Body.AttributeProjection, MaxP2, MaxP2, 4, F.Catalog.Get(), Few, Error)
+        && LDCombatSourceRules::CardHasteBp(Body.AttributeProjection, MaxP2, MaxP2, 15, F.Catalog.Get(), Many, Error))) { return false; }
+    return TestTrue(FString::Printf(TEXT("盯死一个 x%d: 4 stacks give %lld bp (want %d), 15 stacks stop at the cap of 10 with %lld bp (want %d)"),
+        Copies, Few, 4 * 300 * Copies, Many, 10 * 300 * Copies), Few == 4 * 300 * Copies && Many == 10 * 300 * Copies);
+});
+}
+
+// #450 站桩, 先手铺垫 and 连招 install as their own effects on their place.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleEagleStanceTest, "Lockdown.Rules.Combat.Cards.EagleStance",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleEagleStanceTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_eagle_stance"), ELDDemoEffectOp::EagleStance, ELDCardTargetKind::Body});
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleSetupLineTest, "Lockdown.Rules.Combat.Cards.SetupLine",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleSetupLineTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_setup_line"), ELDDemoEffectOp::SetupMark, ELDCardTargetKind::Skill});
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleComboChainTest, "Lockdown.Rules.Combat.Cards.ComboChain",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleComboChainTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_combo_chain"), ELDDemoEffectOp::RecentCastAmp, ELDCardTargetKind::Skill});
+}
+
 // ---- The auto-empower experiment (EMPOWER.*, docs/systems/COMBAT_AND_GROWTH.md "自动强化实验") ----
 
 namespace LDBuildPrimitivesTests

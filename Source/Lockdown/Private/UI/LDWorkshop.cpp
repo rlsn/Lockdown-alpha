@@ -2451,7 +2451,7 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
     if(Id==TEXT("card_heated_up"))
     {
         Badge=Own->PreviewFocusHits;
-        Line=FString::Printf(TEXT("现在 %d 层 · 攻速 +%d%%"),Own->PreviewFocusHits,Own->PreviewFocusHits*4);
+        Line=FString::Printf(TEXT("现在 %d / %d 层 · 攻速 +%d%%"),Own->PreviewFocusHits,Step?Step->Count:0,Own->PreviewFocusHits*StepPercent);
     }
     else if(Id==TEXT("card_grow_fat"))
     {
@@ -2506,7 +2506,7 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
         }
     }
     else if(Id==TEXT("card_held_shot")){Badge=Stacked;Line=FString::Printf(TEXT("已闲置 %d 秒 · 下一次伤害 +%d%%"),Stacked,Stacked*StepPercent);}
-    else if(Id==TEXT("card_charge_up")){Badge=Stacked;Line=FString::Printf(TEXT("已 %d 秒没出伤害 · 下一次伤害 +%d%%"),Stacked,Stacked*StepPercent);}
+    else if(Id==TEXT("card_charge_up")){Badge=Stacked;Line=FString::Printf(TEXT("蓄势 %d / %d 层 · 下一次伤害 +%d%%"),Stacked,Step?Step->Count:0,Stacked*StepPercent);}
     else if(Id==TEXT("card_practice")){Badge=Stacked;Line=FString::Printf(TEXT("本局命中选手 %d 次 · 伤害 +%d%%"),Stacked,Stacked*StepPercent);}
     else if(Id==TEXT("card_combo_chain")){Badge=Stacked;Line=FString::Printf(TEXT("最近放过 %d 个其他技能 · 这次伤害 +%d%%"),Stacked,Stacked*StepPercent);}
     else if(Id==TEXT("card_turf_growth")){Badge=Stacked;Line=FString::Printf(TEXT("在自己的地面上站了 %d 秒 · 伤害 +%d%%"),Stacked,Stacked*StepPercent);}

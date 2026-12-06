@@ -339,21 +339,27 @@ namespace LDProgression
     LOCKDOWN_API bool DefaultCardTarget(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id,
         FLDCardTarget& Out);
     // Up to Size distinct cards (CardOfferSize of the offer's source), deterministic in Seed, each a legal card (a build card
-    // only when a learned skill takes it, CheckInstall with the capacity aside). The first option is a synergy build card
-    // (weighted by the clauses and vocabulary keys it shares with what its best host already provides), the second an explore
-    // build card (weighted by the clauses no learned skill provides and the vocabulary keys the build lacks that it adds),
-    // the rest any card weighted by CARDS.VocabWeight (CardDrawWeight); a slot without a candidate takes any card left.
+    // only when a learned skill takes it, CheckInstall with the capacity aside), weighted per slot (spec §4.4): the first by
+    // synergy (a build card: the clauses and vocabulary keys it shares with what its best host already provides; a passive: the
+    // keys it shares with the build), the second by novelty (a build card: the clauses no learned skill provides and the keys
+    // the build lacks that it adds; a passive: those keys), each point adding CARDS.OfferScoreWeight to 10000; the rest by
+    // CardDrawWeight. The Rerolls-th reroll of the offer keeps (CARDS.RerollWeightFade - Rerolls) / RerollWeightFade of
+    // every bonus, none from the RerollWeightFade-th on.
     // A card's weight in a draw for Build: 0 for a card no learned skill can host; else 10000 (every card draws alike),
     // VocabWeight for one shared vocabulary key, 1.5x that for two or more.
     LOCKDOWN_API int64 CardDrawWeight(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
         const FLDDemoCardDefinition& Card, uint32 Vocab, int64 VocabWeightBp);
     LOCKDOWN_API ELDGrowthReason DrawCardOffer(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Size,
-        uint64 Seed, TArray<FName>& Out);
-    // The offer of Source, from passive and build cards only: BuildCard and BossBuildCard up to their size of build cards a
-    // learned skill can carry (fewer when fewer can), the ordinary draw when none can; ElementCard the same over element build
-    // cards first; otherwise the weighted draw at the source's size and rarity floor.
+        uint64 Seed, uint32 Rerolls, TArray<FName>& Out);
+    // Every card DrawCardOffer may offer Build and its weight in Slot (0-based; from 2 on every later slot) on the Rerolls-th
+    // reroll of an offer.
+    LOCKDOWN_API ELDGrowthReason CardOfferWeights(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Slot,
+        uint32 Rerolls, TMap<FName, int64>& Out);
+    // The offer of Source, from passive and build cards only: BuildCard, BossBuildCard and Rest up to their size of build cards
+    // a learned skill can carry (fewer when fewer can); ElementCard and RestMechanism one element or mechanism build card first,
+    // then build cards; the ordinary draw when no build card can be carried; otherwise the ordinary draw at the source's size.
     LOCKDOWN_API ELDGrowthReason DrawCardOfferForSource(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
-        ELDCardOfferSource Source, uint64 Seed, TArray<FName>& Out);
+        ELDCardOfferSource Source, uint64 Seed, uint32 Rerolls, TArray<FName>& Out);
     // Private random material of one card offer ordinal and its Reroll-th reroll.
     LOCKDOWN_API uint64 CardOfferSeed(const FGuid& MatchSecret, const FGuid& Contender, uint16 Ordinal, uint32 Reroll);
     // Count more offers of Source join the queue; OutFirst..OutLast are their ordinals. CapacityExceeded past the uint16 range.
