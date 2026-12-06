@@ -430,8 +430,12 @@ public:
         if (View.Phase != ELDMatchPhase::Results || Public->MatchResult.ResultId != View.ResultId) { return true; }
         if (HoldForShot(TEXT("HostResults.png"), nullptr, 1.5)) { return true; }
         const auto& Result = Public->MatchResult;
-        Check(bFinalSeen && Growth && Growth->CumulativeXP == FinalXP && Growth->BuildRevision == FinalBuildRevision,
-            TEXT("C06"), TEXT("Final combat grants no ordinary XP; the build changes only by its owner's commands (none sent here)"));
+        // A full spray grants attribute points, which advance the build; without one the build must stand still.
+        const FLDResultRow* OwnRow = Result.Rows.FindByPredicate([&](const FLDResultRow& Row) { return Row.ContenderId == PC->OwnerState.ContenderId; });
+        const bool bOwnSprays = OwnRow && OwnRow->CompletedSprays > 0;
+        Check(bFinalSeen && Growth && Growth->CumulativeXP == FinalXP
+            && (bOwnSprays ? Growth->BuildRevision >= FinalBuildRevision : Growth->BuildRevision == FinalBuildRevision),
+            TEXT("C06"), TEXT("Final combat grants no ordinary XP; the build changes only by full-spray points or its owner's commands (none sent here)"));
         Check(bMarkerSeen, TEXT("C08"), TEXT("The client draws the registered final flag boundary as presentation only"));
         Check(Result.Reason == ELDMatchEndReason::ScoreReached || Result.Reason == ELDMatchEndReason::ScoreTimeout
             || Result.Reason == ELDMatchEndReason::NoChampion,
