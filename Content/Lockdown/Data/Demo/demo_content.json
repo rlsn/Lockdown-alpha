@@ -8860,7 +8860,7 @@
     },
     "CAPTURE.RadiusCm": {
       "denominator": 1,
-      "numerator": 400,
+      "numerator": 600,
       "unit": "cm"
     },
     "CAPTURE.SpraySec": {
