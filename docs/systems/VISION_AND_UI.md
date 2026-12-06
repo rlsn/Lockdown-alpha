@@ -71,9 +71,9 @@
 - **白板技能的显示**：名称由 `LDHUD::CraftedName` 给出（配方名，否则「投送·主构筑牌」）；说明由 `LDHUD::CraftDescription` 从投送与已装牌生成，不按技能 id 写死；
   图标由 `LDHUD::ComposedIcon` 组合（配方或投送底图 + 主构筑牌徽记 + 元素角标）。
   对手只看到你的投送方式与元素（`FLDObservedActivesView::Elements`），看不到构筑牌；只有死亡回放的致命一行（`FLDDeathRecapView::FatalCards`，只发给死者）写出完整组合。
-- **结算页**（`ULDResultReport`）：按 `1920×1080` 设计稿整体等比缩放，不重排、不滚动；只读冻结的 `FLDResultView`、本人 `FLDDamageSummaryView`、公开投递口与显示目录。
+- **结算页**（`ULDResultReport`）：按 `1920×1080` 设计稿整体等比缩放，不重排、不滚动；只读冻结的 `FLDResultView`、本人 `FLDDamageSummaryView` 与显示目录。
   胜者时刻由 `ALDPlayerController::ActiveWinnerMoment` 判定（公开房间的 `WinnerMomentEndsAt` 对服务器世界时间，`Esc` 只跳过本机）：结算面板背景透明、只画横幅，
-  本机镜头 `UpdateWinnerCamera` 从当前画面推向 `FLDResultView::WinnerAtCm`（冠军脚底）；视野流随结算停止，冠军以外的机器隐藏残留的观测代理，按结果行序（即锁定名单的身份槽）在该点放一个只在本机存在的冠军身体，时刻结束即删除；投递口按地图方位命名（北 = 世界 -Y）。底部一条 UMG 动作：左边是离开 / 关闭房间、构筑蓝图与房主的「现在回房间」，
+  本机镜头 `UpdateWinnerCamera` 从当前画面推向 `FLDResultView::WinnerAtCm`（冠军脚底）；视野流随结算停止，冠军以外的机器隐藏残留的观测代理，按结果行序（即锁定名单的身份槽）在该点放一个只在本机存在的冠军身体，时刻结束即删除。底部一条 UMG 动作：左边是离开 / 关闭房间、构筑蓝图与房主的「现在回房间」，
   右边是票数与倒计时（读 `FLDLobbyView::RematchVotes` / `RematchHumans` / `RematchReturnAt`）和「再来一局」，再按一次撤回。
 - **房间页**（`ULDUIRoot::RebuildRoster`）：合影站位。本人立绘居中最大，其余按席位序左右交替向外、逐级变小变暗；每人脚下一块斜切名牌（房主与已准备的真人用席位色，未准备与 AI 用深色，本人加橙框）；
   房主在两端另见最多两个「+ AI」虚线位。顶栏是标题、房间地址与链接，底栏是规则、AI 加减、特效测试、准备人数与右下角的开始对局 / 准备。

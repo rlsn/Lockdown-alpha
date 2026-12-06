@@ -12,7 +12,7 @@
   战斗规则集中在 `LDCombatMilestoneDirector.cpp`，只看持有者 `BuildProjection.Milestones` 与 `MILESTONE.*`：`InstallBodyProjection` 发现档位变化即调
   `DropLostMilestones`，失去的档留下的存粮层、千层的不到期层、虚血、里程与掏兜层数当场清除；休息与死亡由 `ClearMilestoneState` 清空。
   占圈类三档只经既有权威入口：接盘写进 `FLDCaptureEvent::TakeoverBp`（地盘）与 `FLDObjectiveState::NoteTakeover`（迷你旗、擂台），
-  画地由 `ReadZoneContests` 产出 `ZoneContest` 事实与 `FPresence::bZoneContest`，盾在人在由 `HoldsChannelAgainstControl` 在控制提交时决定是否打断，
+  画地在迷你旗由 `ReadZoneContests` 产出 `FPresence::bZoneContest`，在终局地盘由 `ReadZoneHolds` 产出 `ZoneHeld` 事实（被停表者的喷漆冻结），盾在人在由 `HoldsChannelAgainstControl` 在控制提交时决定是否打断，
   掏兜排入 `PendingEmblemKnocks` 由 `FLDTurfRush::Knock` 执行，跑没影由终局携带者标记取延迟轨迹点。对手只经 `FLDObservedUnitView::MilestoneTopMask` 看到三档。
 - **冷却轨道**：每个技能一条 `(Match, Contender, AbilityId)` 轨道，存绝对 `ReadyAtMs`；换槽、换卡面、死亡都沿用。一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，
   换卡面或装卸牌时轨道改绑新行（`PlanTrackBindings`），不改 `ReadyAtMs`。D 冲刺单独一条 `Innate` 轨道。
@@ -189,6 +189,3 @@
 - **急眼了**（`-LDProtoAgency`）：按控制类型加权记录失去操作权的时长，滑动窗口内达到阈值即触发守护期（期间新硬控不生效）；
   变体 `-LDProtoAgencyCut=Immediate|NextControl`；参数见 `LDProtoFlags`。日志 `LD_PROTO_AGENCY`；守护期头顶显示开发用文字。
   判据探针：`.\Scripts\RunAgencyProbe.ps1`（`Lockdown.Probe.AgencyCriteria`）。
-- **终局单地盘循环**（三个开关可单独或组合启用，规则测试 `Lockdown.Rules.TurfRush.Prototypes`）：
-  `-LDProtoMintReset` 产章后地盘清空归属，冷却结束须重新喷涂；`-LDProtoTurfDormancy=<秒>` 产章后地盘休眠这么久（替代批准的冷却），迫使轮转到别的地盘；
-  `-LDProtoDeliveryContest` 投递门内有其他可拾取的参赛者时投递读条暂停。
