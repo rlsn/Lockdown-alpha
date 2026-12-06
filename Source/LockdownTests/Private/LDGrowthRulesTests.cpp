@@ -2431,6 +2431,29 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A late final-field map reward cannot grant XP or components"),
         FieldOutcome == ELDRewardOutcome::PermanentlyRejected && FieldReason == ELDGrowthReason::PhaseClosed
         && TotalXP() == BeforeFinalDeath);
+    // A full final spray is the one map reward the final pays: attribute points, no XP, once per emblem.
+    ELDRewardOutcome SprayOutcome = ELDRewardOutcome::None, ReplayOutcome = ELDRewardOutcome::None;
+    ELDGrowthReason SprayReason = ELDGrowthReason::None, ReplayReason = ELDGrowthReason::None;
+    FLDRewardReceipt SprayReceipt, SprayReplay;
+    ++StepAtMs;
+    if (Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, StepAtMs) != ELDCommitReject::None
+        || !Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [](const auto&) { return true; }, Error)
+        || !Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::DeathsAndRewards,
+            [&](const FLDGameplayWritePermit& Permit)
+            {
+                SprayOutcome = Growth->CommitFieldReward(Killer, TEXT("final_spray"), 1, 0, ELDFieldRewardKind::FinalSpray,
+                    Permit, SprayReceipt, SprayReason);
+                ReplayOutcome = Growth->CommitFieldReward(Killer, TEXT("final_spray"), 1, 0, ELDFieldRewardKind::FinalSpray,
+                    Permit, SprayReplay, ReplayReason);
+                return true;
+            }, Error)
+        || !Mode->FinishAuthorityStep(*Driver, Error))
+    { AddError(Error); return false; }
+    TestTrue(TEXT("A full final spray pays its attribute points and no XP"),
+        SprayOutcome == ELDRewardOutcome::Granted && SprayReceipt.FieldResult == ELDFieldRewardResult::Points
+        && SprayReceipt.XPDelta == 0 && TotalXP() == BeforeFinalDeath);
+    TestTrue(TEXT("The same emblem's spray reward never pays twice"),
+        ReplayOutcome == ELDRewardOutcome::PermanentlyRejected && ReplayReason == ELDGrowthReason::FieldRewardDuplicate);
     return true;
 }
 
