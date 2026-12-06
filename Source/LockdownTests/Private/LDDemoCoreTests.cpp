@@ -656,6 +656,59 @@ bool FLDRewardSettlementTest::RunTest(const FString& Parameters)
         Mode->ReportAuthorityFault(Mode->MatchContext,Error) && Mode->MatchPhase==ELDMatchPhase::Faulted
         && !Mode->bResultLocked && !Mode->PendingCapture.IsSet() && !Mode->IsCloseAwaitingSettlement()
         && !Mode->bSettlementStep && !Mode->IsGameplayWriteOpen(Mode->MatchContext));
+
+    // A full spray lands at the final's deadline: its points are still owed when the timeout is due, so the close waits
+    // for a settlement boundary at that instant, which pays them before the timeout locks.
+    FMatch Timeout;
+    if (!TestTrue(TEXT("Timeout fixture opens"),Open(Timeout))) { return false; }
+    Mode=Timeout.Mode;
+    Driver=Timeout.Driver;
+    Mode->Showdown.bStarted=true;
+    Mode->Showdown.EndsAtMs=11;
+    Mode->PendingMintRewards.Add({Timeout.Winner,1,1});
+    const bool bDeadline=Mode->BeginAuthorityStep(*Driver,Mode->MatchContext,11)==ELDCommitReject::None
+        && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Motion,[](const auto&) { return true; },Error)
+        && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Close,
+            [&](const FLDGameplayWritePermit& Permit) { return Mode->ExecuteClosePhase(Permit,Error); },Error)
+        && Mode->FinishAuthorityStep(*Driver,Error);
+    if (!TestTrue(FString::Printf(TEXT("Deadline boundary: %s"),*Error),bDeadline)) { return false; }
+    TestTrue(TEXT("The due timeout waits over the owed spray points"),
+        !Mode->bResultLocked && Mode->IsCloseAwaitingSettlement() && Mode->HasPendingRewardRetries());
+    TestTrue(TEXT("The waiting timeout is admitted to a settlement boundary at the same instant"),
+        Mode->BeginSettlementStep(*Driver,Mode->MatchContext)==ELDCommitReject::None && Mode->AuthorityBoundary.AtMs==11);
+    TestTrue(TEXT("The settlement permit settles the owed points"),
+        Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::DeathsAndRewards,[&](const FLDGameplayWritePermit& Permit)
+        {
+            const bool bAdmitted=Mode->ValidateWritePermit(Permit,ELDCommitPhase::DeathsAndRewards)==ELDCommitReject::None;
+            Mode->PendingMintRewards.Reset();
+            return bAdmitted;
+        },Error));
+    TestTrue(TEXT("The timeout then locks at the deadline"),
+        Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Close,
+            [&](const FLDGameplayWritePermit& Permit) { return Mode->ExecuteClosePhase(Permit,Error); },Error)
+        && Mode->bResultLocked && Mode->ResultView.EndedAtMs==11 && !Mode->IsCloseAwaitingSettlement());
+    TestTrue(TEXT("The timeout settlement completes"),Mode->FinishAuthorityStep(*Driver,Error));
+
+    // Points still owed after the settlement boundary fail it rather than lock the timeout over them.
+    FMatch Owed;
+    if (!TestTrue(TEXT("Owed fixture opens"),Open(Owed))) { return false; }
+    Mode=Owed.Mode;
+    Driver=Owed.Driver;
+    Mode->Showdown.bStarted=true;
+    Mode->Showdown.EndsAtMs=11;
+    Mode->PendingMintRewards.Add({Owed.Winner,1,1});
+    const bool bOwedDeadline=Mode->BeginAuthorityStep(*Driver,Mode->MatchContext,11)==ELDCommitReject::None
+        && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Motion,[](const auto&) { return true; },Error)
+        && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Close,
+            [&](const FLDGameplayWritePermit& Permit) { return Mode->ExecuteClosePhase(Permit,Error); },Error)
+        && Mode->FinishAuthorityStep(*Driver,Error)
+        && Mode->BeginSettlementStep(*Driver,Mode->MatchContext)==ELDCommitReject::None
+        && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::DeathsAndRewards,[](const auto&) { return true; },Error);
+    if (!TestTrue(FString::Printf(TEXT("Owed deadline boundary: %s"),*Error),bOwedDeadline)) { return false; }
+    TestFalse(TEXT("A settlement Close refuses to lock the timeout over owed spray points"),
+        Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Close,
+            [&](const FLDGameplayWritePermit& Permit) { return Mode->ExecuteClosePhase(Permit,Error); },Error));
+    TestTrue(TEXT("The refusal locks nothing"),!Mode->bResultLocked && Error.Contains(TEXT("owes a reward")));
     return true;
 }
 

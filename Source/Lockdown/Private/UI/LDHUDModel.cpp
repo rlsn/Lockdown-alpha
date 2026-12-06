@@ -1357,7 +1357,7 @@ LDHUD::FObservedCard LDHUD::ObservedCard(const FLDObservedUnitView& Unit,const F
         if(Chip.Element!=0)
         {
             Chip.Elements=ElementName(LDCastLook::MainElement(Packed));
-            for(const ELDDemoElement Accent:LDCastLook::Accents(Packed)){Chip.Elements+=TEXT("/")+ElementName(Accent);}
+            for(const ELDDemoElement Minor:LDCastLook::Accents(Packed)){Chip.Elements+=TEXT("/")+ElementName(Minor);}
         }
     }
     return Card;

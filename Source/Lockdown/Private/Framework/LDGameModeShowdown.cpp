@@ -274,7 +274,14 @@ bool ALDGameMode::CloseShowdownIfDue(const FLDGameplayWritePermit& Permit, FStri
     const bool bAnyone = RosterOrder.ContainsByPredicate([this](const FGuid& Id) { return IsMemberPresent(Id); });
     if (Now < Showdown.EndsAtMs && bAnyone) { return true; }
     bShowdownClosePending = true;
-    if (HasPendingRewardRetries()) { return true; }
+    if (HasPendingRewardRetries())
+    {
+        // The timeout waits for a settlement boundary at the same instant; one that still owes a reward fails like a held win.
+        if (!bSettlementStep) { return true; }
+        bShowdownClosePending = false;
+        Error = TEXT("The settlement boundary still owes a reward; the timeout cannot lock over it.");
+        return false;
+    }
     bShowdownClosePending = false;
     TArray<FLDTurfStanding> Rows;
     FillTurfStandings(Rows);
@@ -288,9 +295,10 @@ bool ALDGameMode::CloseShowdownIfDue(const FLDGameplayWritePermit& Permit, FStri
 bool ALDGameMode::SettleMintRewards(const FLDGameplayWritePermit& Permit, FString& Error)
 {
     if (PendingMintRewards.IsEmpty()) { return true; }
-    if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None)
+    if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None
+        && ValidateWritePermit(Permit, ELDCommitPhase::DeathsAndRewards) != ELDCommitReject::None)
     {
-        Error = TEXT("Spray points settle only with the current Transactions permit.");
+        Error = TEXT("Spray points settle only with the current Transactions or settlement DeathsAndRewards permit.");
         return false;
     }
     const TArray<FLDMintReward> Due = MoveTemp(PendingMintRewards);

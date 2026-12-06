@@ -261,7 +261,8 @@ bool ALDCombatDirector::RunSettlementStep(const FLDMatchContext& Match, FString&
     if (!Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::DeathsAndRewards,[&](const FLDGameplayWritePermit& Permit)
         {
             if (!Mode->Growth) { Error=TEXT("Death rewards require the growth domain of this match."); return false; }
-            return RunRewardRetries(Permit,Error);
+            // Owed death rewards, then the final's spray points and owed map rewards: everything Close waits for.
+            return RunRewardRetries(Permit,Error) && Mode->SettleMintRewards(Permit,Error) && Mode->RetryFieldRewards(Permit,Error);
         },Error)
         || !Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::Close,[&](const FLDGameplayWritePermit& Permit)
         { return Mode->ExecuteClosePhase(Permit,Error); },Error)

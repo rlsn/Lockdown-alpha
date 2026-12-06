@@ -529,8 +529,9 @@ bool ALDGameMode::ExecuteClosePhase(const FLDGameplayWritePermit& Permit, FStrin
 
 bool ALDGameMode::HasPendingRewardRetries() const
 {
-    // Spray points of a full spray wait for the next Transactions boundary; a timeout at the same instant waits with them.
-    return (Combat && !Combat->RetryRewards.IsEmpty()) || !PendingMintRewards.IsEmpty();
+    // Spray points of a full spray wait for the next Transactions boundary and a refused map reward stays owed; no result
+    // locks over either.
+    return (Combat && !Combat->RetryRewards.IsEmpty()) || !PendingMintRewards.IsEmpty() || !OwedFieldRewards.IsEmpty();
 }
 
 bool ALDGameMode::TryCloseMatch(ELDMatchEndReason Reason, const FGuid& Winner, int64 EndedAtMs, FString& Error)
