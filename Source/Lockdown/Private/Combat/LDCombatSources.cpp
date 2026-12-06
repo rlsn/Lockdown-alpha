@@ -571,6 +571,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         View.Unavailable=ELDCombatReject::SourceUnavailable;
         return View;
     }
+    if (Body) { ApplyArcaneRune(*Body, Source, NowMs, Terms); }
     const FLDDemoTargetDefinition* Target=&Terms.Target;
     const FLDDemoAbilityValues* Values=&Terms.Values;
     View.TargetMode=static_cast<uint8>(Target->Mode);
@@ -595,9 +596,13 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         FString FactorError;
         int64 FactorBp=10000;
         bool bCapped=false;
-        if (ReleaseFactors(*Body,Record,Source,TrackFor(Record,Entry),NowMs,Factors,FactorError)
-            && LDTactical::DamageFactorProduct(Factors,Content.Get().Parameters.DamageFactorTechCapBp,FactorBp,bCapped,FactorError))
-        { View.DamageFactorBp=FactorBp; }
+        if (ReleaseFactors(*Body,Record,Source,TrackFor(Record,Entry),NowMs,Factors,FactorError))
+        {
+            if (Body->HasRune(ELDFieldPickupKind::Damage, NowMs))
+            { Factors.Add({FName(TEXT("rune_spell_damage")), Content.Get().Parameters.RuneDamageSpellAmpBp}); }
+            if (LDTactical::DamageFactorProduct(Factors,Content.Get().Parameters.DamageFactorTechCapBp,FactorBp,bCapped,FactorError))
+            { View.DamageFactorBp=FactorBp; }
+        }
         int64 Hasted=0;
         FString HasteError;
         if (!Record.bUnlimitedSkills && LDTactical::CooldownDurationMs(Values->CooldownMs,Body->AttributeProjection.Final.CooldownHasteP2,

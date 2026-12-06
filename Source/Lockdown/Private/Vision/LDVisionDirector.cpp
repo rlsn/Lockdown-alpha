@@ -1844,6 +1844,8 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
     // #198 rest vision filter: contenders share the rest group, while the frozen field stays hidden.
     const ALDGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ALDGameMode>() : nullptr;
     const ALDCombatDirector* Combat = Mode ? Mode->Combat.Get() : nullptr;
+    const uint8 RuneFlags = bAlive && Combat ? Combat->ActiveRunes(Observer.ContenderId, Mode->GetAuthorityNowMs()) : 0;
+    const bool bRuneSight = (RuneFlags & LDObservation::RuneSightFlag) != 0;
     if (bAlive)
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionObserverTargets);
@@ -1854,6 +1856,16 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
         for (const FLDObservedTarget& Target : Targets)
         {
             if (Target.Body.Victim.EntityId == Observer.ContenderId) { continue; }
+            if (Combat && Combat->IsRuneHidden(Target.Body))
+            {
+                Observer.LastSeen.Remove(Target.Body.Victim.EntityId);
+                continue;
+            }
+            if (bRuneSight)
+            {
+                if (!Combat->IsHiddenFrom(Observer.ContenderId, Target.Body)) { Visible.Add(&Target); }
+                continue;
+            }
             const bool bBeyondReach = bSightOnly && FVector::DistSquared2D(Foot, Target.FootCm) > ReachSquared
                 && Sight.InBounds(Target.FootCm);
             const ELDObservedResolve Seen = bBeyondReach ? ELDObservedResolve::TargetUnavailable
@@ -1922,6 +1934,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
     View.WorldGeometryRevision = Sight.Revision().GeometryRevision;
     View.SampledAtServerSec = AuthorityMode()->GetAuthorityNowSeconds();
     View.SampledAtAuthorityMs = AuthorityMode()->GetAuthorityNowMs();
+    View.OwnRuneFlags = RuneFlags;
     if (bAlive)
     {
         View.Footprint.SourceStatus = ELDObservationSource::ActiveBody;
@@ -1929,8 +1942,12 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
         View.Footprint.RadiusCm = float(Sight.MaximumRadius());
         {
             TRACE_CPUPROFILER_EVENT_SCOPE(LDVisionObserverCoverage);
-            Observer.Coverage.Sample(Sight, Foot, View.SampledAtServerSec, bPublish, Relay != nullptr, View.Footprint.CurrentBits,
-                &CoverageMoveBudget, true);
+            if (bRuneSight) { View.Footprint.CurrentBits.Init(0xFF, LDObservation::CoverageBytes); }
+            else
+            {
+                Observer.Coverage.Sample(Sight, Foot, View.SampledAtServerSec, bPublish, Relay != nullptr, View.Footprint.CurrentBits,
+                    &CoverageMoveBudget, true);
+            }
         }
         View.Units = MoveTemp(Units);
         View.Projectiles = MoveTemp(Projectiles);
@@ -1993,7 +2010,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
                 {
                     const FLDCampSpec& Spec = State.GetRoster()->Camps[Index];
                     const FLDCampGroupState& Group = *State.FindCamp(Index);
-                    if (Group.Generation == 0 || Sight.Trace(Foot, Spec.AnchorCm) != ELDSightResult::Visible) { continue; }
+                    if (Group.Generation == 0 || (!bRuneSight && Sight.Trace(Foot, Spec.AnchorCm) != ELDSightResult::Visible)) { continue; }
                     if (Group.Members.ContainsByPredicate([](const FLDCampMemberState& Member) { return Member.bAlive; }))
                     {
                         Observer.WitnessedEmptyCamps.Remove(Spec.CampId);
@@ -2012,7 +2029,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
             {
                 if (Orb.Serial == 0 || FieldNowMs >= Orb.ExpireAtMs) { continue; }
                 const double PackRange = Orb.ExpireAtMs == MAX_int64 ? LDFieldEcology::Centimeters(Content->Get().Parameters.FieldMapRecoverySightCm) : 0.;
-                const ELDSightResult Result = Sight.Trace(Foot, Orb.PositionCm, PackRange);
+                const ELDSightResult Result = bRuneSight ? ELDSightResult::Visible : Sight.Trace(Foot, Orb.PositionCm, PackRange);
                 if (Result == ELDSightResult::StaleWorld)
                 {
                     Error = TEXT("StaleWorld: recovery-orb sight has no current world.");
@@ -2030,6 +2047,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
                 FLDObservedRecoveryOrb AuthorizedOrb;
                 AuthorizedOrb.Serial = SeenOrbs[Index].Value->Serial;
                 AuthorizedOrb.PositionCm = SeenOrbs[Index].Value->PositionCm;
+                AuthorizedOrb.Kind = SeenOrbs[Index].Value->Kind;
                 View.RecoveryOrbs.Add(AuthorizedOrb);
             }
         }
@@ -2225,7 +2243,14 @@ ELDObservedResolve ALDVisionDirector::ResolveObservedUnit(const ALDPlayerControl
     if (Core->ResolveBody(ActiveMatch, Target, TargetBody) != ELDCommitReject::None || !TargetBody)
     { return Refuse(ELDObservedResolve::TargetUnavailable, TEXT("The observed life has no current registered body.")); }
     const FVector TargetFoot = FootOf(*TargetBody);
-    const ELDSightResult Sighted = CurrentObservation(Foot, *TargetBody);
+    if (Core->Combat && Core->Combat->IsHiddenFrom(Observer->ContenderId, Target))
+    { return Refuse(ELDObservedResolve::TargetUnavailable, TEXT("The target is hidden from this observer.")); }
+    ELDSightResult Sighted = CurrentObservation(Foot, *TargetBody);
+    if ((Sighted == ELDSightResult::Blocked || Sighted == ELDSightResult::OutOfRange)
+        && Core->Combat && Core->Combat->HasRuneSight(Observer->ContenderId))
+    {
+        Sighted = ELDSightResult::Visible;
+    }
     const ELDObservedResolve Outcome = LDObservation::ResolveFromSight(Sighted);
     if (Outcome == ELDObservedResolve::AuthorityFault)
     { return Refuse(Outcome, FString::Printf(TEXT("Observation sight failed at this authority moment (%u)."), uint32(Sighted))); }
@@ -2266,7 +2291,10 @@ ELDObservedResolve ALDVisionDirector::ResolvePresentedUnit(const ALDPlayerContro
     if (!Registry || !Sight.IsValid() || Registry->Revision() != Sight.Revision())
     { return Refuse(ELDObservedResolve::AuthorityFault, TEXT("The registered world changed under observation.")); }
     const FVector TargetFoot = FootOf(*TargetBody);
-    const ELDObservedResolve Outcome = PresentationSight(Core->Combat.Get(), Observer->ContenderId, Foot, Target, TargetFoot, Sight, Error);
+    const ELDObservedResolve Outcome = Core->Combat && Core->Combat->HasRuneSight(Observer->ContenderId)
+        && !Core->Combat->IsHiddenFrom(Observer->ContenderId, Target)
+        ? ELDObservedResolve::Resolved
+        : PresentationSight(Core->Combat.Get(), Observer->ContenderId, Foot, Target, TargetFoot, Sight, Error);
     if (Outcome != ELDObservedResolve::Resolved)
     { return Refuse(Outcome, Outcome == ELDObservedResolve::AuthorityFault ? Error : TEXT("The target is not currently presentable.")); }
     Out.Target = Target;

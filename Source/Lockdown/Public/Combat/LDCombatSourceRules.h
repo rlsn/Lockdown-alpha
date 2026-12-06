@@ -99,6 +99,7 @@ namespace LDCombatSourceRules
     LOCKDOWN_API bool CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
         const FLDDemoContentSnapshot* Content, FLDCombatActiveTerms& Terms, FString& Error);
     LOCKDOWN_API void ScaleInnateDash(FLDInnateDashTerms& Dash, const FLDCombatActiveTerms& Terms);
+    LOCKDOWN_API void ApplyArcaneDiscount(ELDCombatSourceKind Kind, int64 CutBp, FLDCombatActiveTerms& Terms);
     // Grows a release's area by AreaBp: its flight or line width, a cone's reach, every area and creation radius (an impact's
     // and a trap's inner ring, a bag's body and wall). Terms.AreaBp multiplies by it.
     LOCKDOWN_API void ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 AreaBp);

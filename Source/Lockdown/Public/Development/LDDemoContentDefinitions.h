@@ -594,6 +594,27 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CampClearHealFlatP2 = 0;
     UPROPERTY() FLDDemoRational CampClearOrbRadiusCm;
     UPROPERTY() int64 FieldSpawnPoolMin = 0;
+    UPROPERTY() int64 RuneMapCount = 0;
+    UPROPERTY() int64 RuneGroundMs = 0;
+    UPROPERTY() int64 RuneLowDropBp = 0;
+    UPROPERTY() int64 RuneHighDropBp = 0;
+    UPROPERTY() int64 RuneEliteDropBp = 0;
+    UPROPERTY() int64 RuneAncientDropBp = 0;
+    UPROPERTY() int64 RuneSpeedWeightBp = 0;
+    UPROPERTY() int64 RuneArcaneWeightBp = 0;
+    UPROPERTY() int64 RuneStealthWeightBp = 0;
+    UPROPERTY() int64 RuneShieldWeightBp = 0;
+    UPROPERTY() int64 RuneDamageWeightBp = 0;
+    UPROPERTY() int64 RuneSpeedMs = 0;
+    UPROPERTY() int64 RuneArcaneMs = 0;
+    UPROPERTY() int64 RuneStealthMs = 0;
+    UPROPERTY() int64 RuneShieldMs = 0;
+    UPROPERTY() int64 RuneDamageMs = 0;
+    UPROPERTY() int64 RuneSpeedBonusBp = 0;
+    UPROPERTY() int64 RuneArcaneCutBp = 0;
+    UPROPERTY() int64 RuneShieldMaxHPBp = 0;
+    UPROPERTY() int64 RuneDamageBaseADBp = 0;
+    UPROPERTY() int64 RuneDamageSpellAmpBp = 0;
     UPROPERTY() int64 FieldMapRecoveryCount = 0;
     UPROPERTY() FLDDemoRational FieldSpawnSeparationCm;
     UPROPERTY() FLDDemoRational FieldSpawnCaptureDistanceCm;
@@ -848,6 +869,9 @@ enum class ELDCardVocab : uint8
     WallImpact, Shield, ShieldBreak, Controlled, Control, Damaged, LowHP, Kill, Idle, Ground, Heal, Momentum, AttackSpeed,
     MoveSpeed, Crit, Armor, MaxHP, Area, Range, Count
 };
+
+UENUM()
+enum class ELDFieldPickupKind : uint8 { Recovery, Speed, Arcane, Stealth, Shield, Damage };
 
 UENUM()
 // Boss is the D26 画饼老板's monster row: one roaming body, never placed in a camp. Elite (#97) is the third camp tier,

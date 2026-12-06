@@ -164,7 +164,7 @@ public:
     // of a landed drop claims it through the growth reward composite. False only on an authority fault.
     bool ClaimAirdrop(const FLDGameplayWritePermit& Permit, FString& Error);
     // A whole camp clear leaves a recovery orb on its anchor; the first living contender to touch it takes it.
-    void DropRecoveryOrb(const FVector& PositionCm);
+    void DropCampPickups(const FVector& PositionCm, FName CampId, ELDDemoCampTier Tier);
     bool ClaimRecoveryOrbs(const FLDGameplayWritePermit& Permit, FString& Error);
     const TArray<FLDRecoveryOrbView>& GetRecoveryOrbs() const { return RecoveryOrbs; }
     // Transactions: grants the trending survival points counted so far; one that fails stays owed.
@@ -666,6 +666,8 @@ private:
     bool StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> Taken, FLDLegalGround& Out, bool bAvoidPawns = false) const;
     TArray<FVector> PendingMapRecoveryPacks;
     bool PlanFieldSpawns(uint8 Segment, TConstArrayView<FGuid> Order, TMap<FGuid, FLDLegalGround>& Out, FString& Error) const;
+    void AddFieldPickup(const FVector& PositionCm, ELDFieldPickupKind Kind, int64 ExpiresAtMs);
+    ELDFieldPickupKind DrawRune(FRandomStream& Random) const;
     bool PlanMapRecoveryPacks(uint8 Segment, TArray<FVector>& Out, FString& Error) const;
     // Contenders whose current life is a rest life (private rest space, no capture eligibility).
     TSet<FGuid> RestLives;

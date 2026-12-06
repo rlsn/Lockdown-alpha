@@ -264,7 +264,8 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
     for (uint32 Sequence = 1; Sequence <= uint32(LDObservation::MaxTerminations); ++Sequence)
     { Full.RecentTerminations.Add(Death(ContenderUnit(100 + Sequence), 3, Sequence)); }
     Full.RecoveryOrbs.Add({11, FVector(-1250.4, 840.7, 0.0)});
-    Full.RecoveryOrbs.Add({27, FVector(2100.2, -630.5, 50.0)});
+    Full.RecoveryOrbs.Add({27, FVector(2100.2, -630.5, 50.0), ELDFieldPickupKind::Damage});
+    Full.OwnRuneFlags = LDObservation::RuneSightFlag | LDObservation::RuneStealthBrokenFlag;
     Full.WitnessedEmptyCamps = {FName(TEXT("h08")), FName(TEXT("l10")), FName(TEXT("e01"))};
     for (int32 Index = 0; Index < LDObservation::MaxIncomingLocks; ++Index)
     { Full.IncomingLocks.Add({Full.Units[Index * 2].Handle, uint32(250 + Index), uint8(16 + Index)}); }
@@ -289,6 +290,19 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
         Read.RecoveryOrbs.Num() == 2
         && Read.RecoveryOrbs[0].Serial == 11 && Read.RecoveryOrbs[0].PositionCm.Equals(Full.RecoveryOrbs[0].PositionCm, FeetToleranceCm)
         && Read.RecoveryOrbs[1].Serial == 27 && Read.RecoveryOrbs[1].PositionCm.Equals(Full.RecoveryOrbs[1].PositionCm, FeetToleranceCm));
+    if (Read.RecoveryOrbs.Num() == 2)
+    {
+        TestTrue(TEXT("Recovery and damage rune kinds survive serialization"),
+            Read.RecoveryOrbs[0].Kind == ELDFieldPickupKind::Recovery && Read.RecoveryOrbs[1].Kind == ELDFieldPickupKind::Damage);
+    }
+    TestEqual(TEXT("Only the owner's rune flags are carried"), Read.OwnRuneFlags, Full.OwnRuneFlags);
+    FString RuneError;
+    Full.OwnRuneFlags = LDObservation::RuneStealthBrokenFlag;
+    TestFalse(TEXT("Broken stealth requires the scouting effect"), LDObservation::ValidateView(Full, RuneError));
+    Full.OwnRuneFlags = LDObservation::RuneSightFlag;
+    Full.RecoveryOrbs[1].Kind = ELDFieldPickupKind(7);
+    TestFalse(TEXT("Invalid pickup types are rejected"), LDObservation::ValidateView(Full, RuneError));
+    Full.RecoveryOrbs[1].Kind = ELDFieldPickupKind::Damage;
     TestTrue(TEXT("Witnessed empty camps round-trip in order"), Read.WitnessedEmptyCamps == Full.WitnessedEmptyCamps);
     bool bLocksKept = Read.IncomingLocks.Num() == Full.IncomingLocks.Num();
     for (int32 Index = 0; bLocksKept && Index < Full.IncomingLocks.Num(); ++Index)

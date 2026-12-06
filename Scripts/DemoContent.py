@@ -1178,6 +1178,15 @@ def validate_numbers(data):
             "NumericDomain", "PRESENTATION.ThreatAreaDamageRatio", "the wide-area damage bar must be positive and not above the heavy one")
     for key in ("FIELD.SpawnPoolMin", "FIELD.MapRecoveryCount"):
         require(1 <= params[key] <= 48, "NumericDomain", key, "count must fit the 48 sampled candidates and view orbs")
+    rune_weights = ("Speed", "Arcane", "Stealth", "Shield", "Damage")
+    require(all(p("RUNE." + name + "Weight") > 0 for name in rune_weights)
+            and sum(p("RUNE." + name + "Weight") for name in rune_weights) == 1,
+            "NumericDomain", "RUNE", "rune weights must be positive and sum to one")
+    require(0 < p("RUNE.LowDrop") < p("RUNE.HighDrop") < p("RUNE.EliteDrop") < p("RUNE.AncientDrop") <= 1
+            and 0 < p("RUNE.ArcaneCut") < 1
+            and all(p("RUNE." + name) > 0 for name in ("SpeedBonus", "ShieldMaxHP", "DamageBaseAD", "DamageSpellAmp"))
+            and 1 <= params["RUNE.MapCount"] <= 48 - params["FIELD.MapRecoveryCount"],
+            "NumericDomain", "RUNE", "invalid rune modifiers, drop chances or map count")
     for name in ("ResistanceScale", "HasteScale"):
         require(quantity(data["formulas"][name]) > 0, "NumericDomain", name, "formula denominator scale must be positive")
     require(p("STAT.CritMultiplier") >= 1, "NumericDomain", "STAT.CritMultiplier", "critical multiplier must not reduce damage")

@@ -552,6 +552,11 @@ bool ALDCombatDirector::HitFactors(FLDBodyCombatState* Source, FLDBodyCombatStat
     if (!bHostile) { return true; }
     // A release's locked factors ride on every native hit of it and on its derived settles (read, never re-triggered).
     if (Hit.CastLedger && (IsNativeDirectHit(Hit) || Hit.bDerived)) { Out.Append(Hit.CastLedger->Factors); }
+    if (Hit.CastLedger && Hit.CastLedger->RuneSpellAmpBp > 0 && Hit.HitClass == ELDCombatHitClass::Ability
+        && !Hit.bRider && !Hit.bStatusSettle && !Hit.bBurnTick)
+    {
+        Out.Add({FName(TEXT("rune_spell_damage")), Hit.CastLedger->RuneSpellAmpBp});
+    }
     if (Target.Victim.Kind==ELDVictimKind::CampMember && Hit.MonsterMultiplierBp>10000)
     {
         Out.Add({FName(TEXT("monster_multiplier")),Hit.MonsterMultiplierBp-10000});

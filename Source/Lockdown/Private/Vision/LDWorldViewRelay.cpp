@@ -1830,10 +1830,10 @@ void ALDWorldViewRelay::SyncProxies()
     TSet<uint64> Orbs;
     if (bCurrent)
     {
-        const TSubclassOf<ALDRecoveryOrbMarker> PackClass = Snapshot.Frame->RecoveryOrbs.IsEmpty()
-            ? TSubclassOf<ALDRecoveryOrbMarker>()
-            : ALDRecoveryOrbMarker::PresentationClass();
-        if (!Snapshot.Frame->RecoveryOrbs.IsEmpty() && !PackClass)
+        const bool bHasRecovery = Snapshot.Frame->RecoveryOrbs.ContainsByPredicate([](const FLDObservedRecoveryOrb& Pickup)
+            { return Pickup.Kind == ELDFieldPickupKind::Recovery; });
+        const auto PackClass = bHasRecovery ? ALDRecoveryOrbMarker::PresentationClass() : TSubclassOf<ALDRecoveryOrbMarker>();
+        if (bHasRecovery && !PackClass)
         {
             UE_CLOG(RecoveryOrbProxies.IsEmpty(), LogLDWorld, Error, TEXT("LD_HEALTH_PACK_BLUEPRINT_MISSING"));
         }
@@ -1841,6 +1841,7 @@ void ALDWorldViewRelay::SyncProxies()
         for (const FLDObservedRecoveryOrb& Orb : Snapshot.Frame->RecoveryOrbs)
         {
             if (!PackClass) { break; }
+            if (Orb.Kind != ELDFieldPickupKind::Recovery) { continue; }
             Orbs.Add(Orb.Serial);
             TObjectPtr<ALDRecoveryOrbMarker>& Marker = RecoveryOrbProxies.FindOrAdd(Orb.Serial);
             if (IsValid(Marker) && Marker->GetGeneration() != Snapshot.Frame->MatchGeneration)
@@ -2108,7 +2109,19 @@ void ALDWorldViewRelay::UpdateGroundFog(const ALDPlayerController& Owning, doubl
         Swap(Fog.OwnCoverage, Fog.Pending.Bits);
     }
 
-    if (!bCompleted) { return; }
+    const auto Snapshot = ReadObservedFrame();
+    if (Snapshot.Status == ELDObservedViewStatus::Current && Snapshot.Frame
+        && Snapshot.Frame->MatchGeneration == Own.Match && Snapshot.Frame->ObserverLife == Own.Life
+        && (Snapshot.Frame->OwnRuneFlags & LDObservation::RuneSightFlag))
+    {
+        if (Fog.DisplayCoverage.Num() != LDObservation::CoverageBytes
+            || Fog.DisplayCoverage.ContainsByPredicate([](uint8 Byte) { return Byte != 0xFF; }))
+        {
+            Fog.DisplayCoverage.Init(0xFF, LDObservation::CoverageBytes);
+            ++GroundFogSerial;
+        }
+        return;
+    }
     const TArray<uint8>& Next = Fog.OwnCoverage;
     if (Next != Fog.DisplayCoverage)
     {

@@ -9794,6 +9794,87 @@
     },
     "REWARD.PlayerXP.Base": 70,
     "REWARD.PlayerXP.PerLevel": 20,
+    "RUNE.AncientDrop": {
+      "bp": 3200,
+      "unit": "ratio"
+    },
+    "RUNE.ArcaneCut": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "RUNE.ArcaneSec": {
+      "ms": 16000,
+      "unit": "ms"
+    },
+    "RUNE.ArcaneWeight": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "RUNE.DamageBaseAD": {
+      "bp": 8000,
+      "unit": "ratio"
+    },
+    "RUNE.DamageSec": {
+      "ms": 12000,
+      "unit": "ms"
+    },
+    "RUNE.DamageSpellAmp": {
+      "bp": 1500,
+      "unit": "ratio"
+    },
+    "RUNE.DamageWeight": {
+      "bp": 1500,
+      "unit": "ratio"
+    },
+    "RUNE.EliteDrop": {
+      "bp": 2400,
+      "unit": "ratio"
+    },
+    "RUNE.GroundSec": {
+      "ms": 20000,
+      "unit": "ms"
+    },
+    "RUNE.HighDrop": {
+      "bp": 1600,
+      "unit": "ratio"
+    },
+    "RUNE.LowDrop": {
+      "bp": 800,
+      "unit": "ratio"
+    },
+    "RUNE.MapCount": 3,
+    "RUNE.ShieldMaxHP": {
+      "bp": 1500,
+      "unit": "ratio"
+    },
+    "RUNE.ShieldSec": {
+      "ms": 16000,
+      "unit": "ms"
+    },
+    "RUNE.ShieldWeight": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
+    "RUNE.SpeedBonus": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "RUNE.SpeedSec": {
+      "ms": 12000,
+      "unit": "ms"
+    },
+    "RUNE.SpeedWeight": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
+    "RUNE.StealthSec": {
+      "ms": 30000,
+      "unit": "ms"
+    },
+    "RUNE.StealthWeight": {
+      "bp": 1500,
+      "unit": "ratio"
+    },
     "SHOP.CardPrice": 2,
     "SHOP.CardSlots": 4,
     "SHOP.RefreshPrice": 0,
