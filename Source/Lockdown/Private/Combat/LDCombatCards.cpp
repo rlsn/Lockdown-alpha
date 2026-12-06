@@ -1191,8 +1191,9 @@ bool ALDCombatDirector::OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCom
     // K04: the host's hit sets (or refreshes) its mark on the struck life.
     Holder.SetupMarks.RemoveAll([NowMs](const FLDCombatSetupMark& Mark) { return Mark.ExpiresAtMs<=NowMs; });
     TArray<FLDPassiveEffectRef> Setups, Grants, Growths;
-    if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::SetupMark,Host,Setups,Error)
-        || !CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::SkillHitMomentum,Host,Grants,Error)
+    if (ReleaseCards) { Setups=ReleaseCards->Setups; }
+    else if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::SetupMark,Host,Setups,Error)) { return false; }
+    if (!CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::SkillHitMomentum,Host,Grants,Error)
         || !CardsOn(Holder.AttributeProjection,ELDDemoEffectOp::SkillGrowth,Host,Growths,Error))
     { return false; }
     for (const FLDPassiveEffectRef& Setup : Setups)
