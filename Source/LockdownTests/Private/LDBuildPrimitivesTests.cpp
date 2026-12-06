@@ -82,6 +82,8 @@ struct FLDBuildPrimitivesAccess
     {return D.ReleaseMonsterSkill(A,B,Action,Reject,Error);}
     static bool MonsterStep(ALDCombatDirector& D,int64 Now,FString& Error){return D.AdvanceMonsterStrikes(Now,Error);}
     static TArray<FLDCombatZone>& Zones(ALDCombatDirector& Driver) { return Driver.Zones; }
+    static void Demolish(ALDCombatDirector& Driver, const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs)
+    { Driver.DemolishInCircle(Centre, RadiusCm, Payload, NowMs, nullptr); }
     static bool Reflect(ALDCombatDirector& Driver, FLDCombatProjectile& Flight, const FLDBodyCombatState& By, const FVector& At, int64 NowMs)
     { return Driver.ReflectFlight(Flight, By, At, NowMs); }
     static int64 DisplacementKeep(ALDCombatDirector& Driver, const FLDBodyCombatState& Body, int64 NowMs)
@@ -4924,7 +4926,7 @@ bool FLDCardRuleSpikyHideTest::RunTest(const FString& Parameters)
 });
 }
 
-// #450 铁刺猬: its thorns add the holder's resistance share per copy, standing or moving (no stance condition).
+// #450 铁刺猬: every point of the holder's resistance raises the reflected share by resist_ratio per copy, standing or moving.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleIronHedgehogTest, "Lockdown.Rules.Combat.Cards.IronHedgehog",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleIronHedgehogTest::RunTest(const FString& Parameters)
@@ -4939,12 +4941,117 @@ bool FLDCardRuleIronHedgehogTest::RunTest(const FString& Parameters)
     FString Error;
     if (!TestTrue(TEXT("The attacker's hit lands: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
     const int64 DamageP2 = BeforeP2 - Body.Resources.HpP2;
-    const int64 Want = DamageP2 * 1000 * Copies / 10000 + ResistP2 * 3000 * Copies / 10000;
+    const int64 ShareBp = 1000 * Copies + ResistP2 / 100 * 10 * Copies;
+    const int64 Want = DamageP2 / 10000 * ShareBp + DamageP2 % 10000 * ShareBp / 10000;
     const FLDCombatHit* Reflect = FAccess::PendingHits(*F.Driver).FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
     return TestTrue(FString::Printf(TEXT("铁刺猬 x%d: the reflection is %lld (damage %lld, resistance %lld; got %lld)"), Copies, Want,
         DamageP2, ResistP2, Reflect ? Reflect->BaseP2 : -1),
         DamageP2 > 0 && ResistP2 > 0 && Reflect && Reflect->Target == Attacker && Reflect->BaseP2 == Want);
 });
+}
+
+// 黏上了 (chase_steal on the body): every primary basic on one target lays a layer (one set per holder, copies add their
+// shares); the holder runs faster and the target slower by the layers' share, the holder's own hits ignore their resistance
+// share, and a basic on another target starts over and frees the first.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleStickyFistsTest, "Lockdown.Rules.Combat.Cards.StickyFists",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleStickyFistsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    return RunCardRule(*this, {TEXT("card_sticky_fists"), ELDDemoEffectOp::ChaseSteal, ELDCardTargetKind::Body}, [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
+{
+    const FLDCombatBodyRef Target = F.AddBody(ELDVictimKind::Contender, 200000);
+    const FLDCombatBodyRef Other = F.AddBody(ELDVictimKind::Contender, 200000);
+    F.Place(Holder, 0, 0);
+    F.Place(Target, 100, 0);
+    F.Place(Other, 0, 100);
+    if (!InstallCards(*this, F, Target, 6, {}) || !InstallCards(*this, F, Other, 6, {})) { return false; }
+    F.Now(1000);
+    const auto Speed = [&F](const FLDCombatBodyRef& Ref)
+    {
+        const FLDDemoRational& Value = F.Body(Ref).AttributeProjection.Final.MoveSpeedCmPerSec;
+        return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.;
+    };
+    const double HolderBefore = Speed(Holder), TargetBefore = Speed(Target);
+    for (int32 Index = 0; Index < 3; ++Index) { if (!Basic(*this, F, Holder, Target) || !Drain(*this, F)) { return false; } }
+    FLDBodyCombatState& Body = F.Body(Holder);
+    bool bGood = TestTrue(FString::Printf(TEXT("黏上了 x%d: three basics lay three layers on the target (got %d)"), Copies, Body.ChaseStacks),
+        Body.ChaseStacks == 3 && Body.ChaseTarget == Target);
+    bGood &= TestTrue(FString::Printf(TEXT("黏上了 x%d: the holder runs faster (%.1f -> %.1f) and the target slower (%.1f -> %.1f)"), Copies,
+        HolderBefore, Speed(Holder), TargetBefore, Speed(Target)), Speed(Holder) > HolderBefore && Speed(Target) < TargetBefore);
+    // The holder's own hit ignores the layers' resistance share; with the layers gone the same hit takes less.
+    F.Body(Target).AttributeProjection.Final.ResistP2 = 5000;
+    const auto Loss = [&]()
+    {
+        const int64 BeforeP2 = F.Body(Target).Resources.HpP2;
+        FString Error;
+        return F.Apply(FFixture::Hit(Holder, Target, 20000), Error) ? BeforeP2 - F.Body(Target).Resources.HpP2 : int64(-1);
+    };
+    const int64 Chased = Loss();
+    const int32 Layers = Body.ChaseStacks;
+    Body.ChaseStacks = 0;
+    F.Body(Target).AttributeProjection.Final.ResistP2 = 5000;
+    const int64 Plain = Loss();
+    Body.ChaseStacks = Layers;
+    bGood &= TestTrue(FString::Printf(TEXT("黏上了 x%d: the holder's hit through the layers takes more (%lld > %lld)"), Copies, Chased, Plain),
+        Plain > 0 && Chased > Plain);
+    // Another target starts over and frees the first.
+    if (!Basic(*this, F, Holder, Other) || !Drain(*this, F)) { return false; }
+    bGood &= TestTrue(TEXT("黏上了: a basic on another target starts one layer on it"), Body.ChaseStacks == 1 && Body.ChaseTarget == Other);
+    bGood &= TestTrue(FString::Printf(TEXT("黏上了: the first target moves at its own speed again (%.1f)"), Speed(Target)),
+        FMath::IsNearlyEqual(Speed(Target), TargetBefore, .01));
+    return bGood;
+});
+}
+
+// 别站这儿 and the zone cap: a caster keeps at most GROUND.MaxPerOwner zones standing (the oldest end first), and a
+// demolishing blast ends another owner's zones it reaches, never its own caster's.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryZoneCapTest, "Lockdown.Rules.Combat.Library.ZoneCap",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryZoneCapTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody();
+    const FLDCombatBodyRef Enemy = F.AddBody();
+    F.Place(Owner, 0, 0);
+    F.Place(Enemy, 2000, 0);
+    const TCHAR* Host = TEXT("craft_q_ground");
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    FLDCombatActiveTerms Terms;
+    FString Error;
+    if (!InstallCards(*this, F, Owner, 6, {{TEXT("build_no_loitering"), ELDCardTargetKind::Skill, FName(Host)}})
+        || !ActiveTerms(*this, F, Host, Terms)
+        || !TestTrue(TEXT("The host compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Owner).AttributeProjection, Source, Terms, Error)))
+    { return false; }
+    const int32 Cap = int32(F.Catalog->Get().Parameters.Ground.MaxPerOwner);
+    int64 NowMs = 1000;
+    for (int32 Index = 0; Index <= Cap; ++Index)
+    {
+        F.Now(NowMs);
+        if (!TestTrue(TEXT("The release lays its zone: ") + Error, FAccess::ReleaseTerms(*F.Driver, F.Body(Owner), Source, Terms,
+            F.Foot(Owner), F.Foot(Owner) + FVector(200. + 50. * Index, 0., 0.), Error))) { return false; }
+        NowMs += 10;
+    }
+    const auto Standing = [&F, &NowMs](const FGuid& Entity)
+    {
+        return int32(Algo::CountIf(FAccess::Zones(*F.Driver), [&](const FLDCombatZone& Zone) { return Zone.SourceEntity == Entity && Zone.EndMs > NowMs; }));
+    };
+    bool bGood = TestEqual(FString::Printf(TEXT("%d releases leave the cap of %d zones standing"), Cap + 1, Cap), Standing(Owner.Victim.EntityId), Cap);
+    // An enemy's demolish reaches every zone of the owner; the owner's own blast ends none of them.
+    FLDCombatHit Blast = FFixture::Hit(Owner, Enemy, 0);
+    Blast.EffectId = FGuid::NewGuid();
+    Blast.DemolishBp = 10000;
+    FAccess::Demolish(*F.Driver, F.Foot(Owner) + FVector(300., 0., 0.), 800., Blast, NowMs);
+    const int32 AfterOwn = FAccess::Zones(*F.Driver).Num();
+    bGood &= TestTrue(TEXT("The caster's own demolish ends none of its zones"), AfterOwn > 0);
+    Blast = FFixture::Hit(Enemy, Owner, 0);
+    Blast.EffectId = FGuid::NewGuid();
+    Blast.DemolishBp = 10000;
+    FAccess::Demolish(*F.Driver, F.Foot(Owner) + FVector(300., 0., 0.), 800., Blast, NowMs);
+    bGood &= TestEqual(TEXT("An enemy's demolish ends every zone it reaches"), FAccess::Zones(*F.Driver).Num(), 0);
+    return bGood;
 }
 
 // #450 蓄势: idle charge counts whole intervals without damage up to the card's max stacks (5), per copy.

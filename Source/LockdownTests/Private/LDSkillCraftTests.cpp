@@ -742,7 +742,10 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_boomerang"), true, true, true, true}, {TEXT("build_bulldozer"), false, true, false, false},
         {TEXT("build_bouncy"), true, true, true, true}, {TEXT("build_let_fly"), true, true, true, true},
         {TEXT("build_double_stall"), true, true, true, true}, {TEXT("build_demolish"), true, true, false, true},
-        {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true}};
+        {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true},
+        {TEXT("build_latch_on"), true, true, true, true}, {TEXT("build_pass_it_on"), true, true, true, true},
+        {TEXT("build_juggle"), true, true, true, true}, {TEXT("build_no_loitering"), true, true, true, true},
+        {TEXT("build_shove_through"), true, true, true, true}, {TEXT("build_blood_money"), true, true, true, true}};
     for (const FRow& Row : Rows)
     {
         const FString Id(Row.Id);
@@ -1301,6 +1304,12 @@ bool FLDSkillCraftRequiresTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A field keeper needs something left on the field"), LDSkillCraft::Legal(Ground, Face, {&Stall}, Offending));
     TestTrue(TEXT("A ground mark is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Mark, &Stall}, Offending));
     TestTrue(TEXT("A creation is left on the field"), LDSkillCraft::Legal(Ground, Face, {&Sack, &Stall}, Offending));
+    // A leap is its caster's own move as a dash is (a shove rides it), and a ground mark gives the element term.
+    const FLDDemoCardDefinition Leap = MakeCard({Row(ELDDemoEffectOp::Leap)}, 0, NAME_None);
+    const FLDDemoCardDefinition Shove = MakeCard({Row(ELDDemoEffectOp::BulkShove)}, Bit(ELDSkillClause::SelfMove), NAME_None);
+    TestFalse(TEXT("A shove needs its caster's own move"), LDSkillCraft::Legal(Ground, Face, {&Shove}, Offending));
+    TestTrue(TEXT("A leap is its caster's own move"), LDSkillCraft::Legal(Ground, Face, {&Leap, &Shove}, Offending));
+    TestTrue(TEXT("A ground mark gives the element term"), (LDSkillCraft::Clauses(Ground, Mark.Effects) & Bit(ELDSkillClause::Element)) != 0);
     return true;
 }
 
