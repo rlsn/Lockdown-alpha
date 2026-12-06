@@ -193,7 +193,7 @@ def effect(value):
     if "damage_ratio" in value:
         destination = {"contact_trap": "SecondaryRatioBp", "overheal_shield": "RatioBp"}.get(value["op"], "MultiplierBp")
         result[destination] = scalar(value["damage_ratio"])
-    for source in ("count", "stacks", "charges"):
+    for source in ("count", "stacks", "charges", "max_stacks"):
         if source in value:
             result["Count"] = value[source]
     if "basic_stacks" in value:
@@ -306,7 +306,6 @@ def card_terms(value, result):
     elif op == "iron_hedgehog":
         result["RatioBp"] = scalar(value["resist_ratio"])
         result["ResistRatioBp"] = 0
-        result["SecondaryRatioBp"] = scalar(value["stance_bonus"])
     elif op == "fuel_the_fire":
         result["DurationMs"] = scalar(value["settle_duration"])
     elif op == "rogue_works":
@@ -612,8 +611,10 @@ def parameter_projection(parameters):
     result["DamageFactorTechCapBp"] = scalar(parameters["DAMAGE.FactorTechCap"])
     result["ChainEndMs"] = scalar(parameters["CHAIN.EndSec"])
     result["Cards"] = {dest: parameters["CARDS." + dest] for dest in (
-        "CapacityBase", "LevelsPerSlot", "OfferSize", "FreeRerolls", "RerollsPerRest", "SkipPoints", "OfferEveryLevels")}
+        "CapacityBase", "LevelsPerSlot", "OfferSize", "FreeRerolls", "RerollsPerRest", "SkipPoints", "OfferEveryLevels",
+        "RerollWeightFade")}
     result["Cards"]["VocabWeightBp"] = scalar(parameters["CARDS.VocabWeight"])
+    result["Cards"]["OfferScoreWeightBp"] = scalar(parameters["CARDS.OfferScoreWeight"])
     result["Cards"]["IdleCarryMs"] = scalar(parameters["CARDS.IdleCarrySec"])
     o = lambda key: parameters["OBJECTIVE." + key]
     result["Objective"] = {

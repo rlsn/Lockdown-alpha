@@ -235,7 +235,7 @@ struct FLDPassiveEffectRef
 
 struct FLDReleaseCardSnapshot
 {
-    TArray<FLDPassiveEffectRef> Strikes, Spends, Guards, Leeches, Hastes, Flights, Fuels;
+    TArray<FLDPassiveEffectRef> Strikes, Spends, Guards, Leeches, Hastes, Setups, Flights, Fuels;
 };
 
 // One learned active (or the innate D) as its release compiles it: the authored target and value set with the build and skill

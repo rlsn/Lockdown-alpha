@@ -701,7 +701,7 @@ _CARD_MAGNITUDES = {
     "skate_blade": ("distance",),
     "tonnage_crush": ("max_hp_ratio", "monster_ratio"),
     "hulking_presence": ("hp_step", "area_ratio", "knockback_cut"),
-    "iron_hedgehog": ("resist_ratio", "stance_bonus"),
+    "iron_hedgehog": ("resist_ratio",),
     "fuel_the_fire": ("settle_duration",),
     "rogue_works": ("hp_share",),
     "martial_scholar": ("ad_threshold", "momentum_steal", "skill_bonus"),

@@ -148,6 +148,13 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "build_on_my_way", ELDDemoCardId, BuildOnMyWay),
     DEMO_ID("cards", "build_shield_reserve", ELDDemoCardId, BuildShieldReserve),
     DEMO_ID("cards", "build_shield_strike", ELDDemoCardId, BuildShieldStrike),
+    DEMO_ID("cards", "card_spiky_hide", ELDDemoCardId, CardSpikyHide),
+    DEMO_ID("cards", "card_iron_hedgehog", ELDDemoCardId, CardIronHedgehog),
+    DEMO_ID("cards", "card_setup_line", ELDDemoCardId, CardSetupLine),
+    DEMO_ID("cards", "card_combo_chain", ELDDemoCardId, CardComboChain),
+    DEMO_ID("cards", "card_charge_up", ELDDemoCardId, CardChargeUp),
+    DEMO_ID("cards", "card_eagle_stance", ELDDemoCardId, CardEagleStance),
+    DEMO_ID("cards", "card_heated_up", ELDDemoCardId, CardHeatedUp),
     DEMO_ID("monsters", "monster_scavenger", ELDDemoMonsterId, MonsterScavenger),
     DEMO_ID("monsters", "monster_guardian", ELDDemoMonsterId, MonsterGuardian),
     DEMO_ID("monsters", "monster_dean", ELDDemoMonsterId, MonsterDean),
@@ -1008,6 +1015,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("CHAIN.MaxDepth"), &P.ChainMaxDepth},
         {TEXT("CHAIN.MaxEffectsPerStep"), &P.ChainMaxEffectsPerStep}, {TEXT("CHAIN.MinKeySteps"), &P.ChainMinKeySteps},
         {TEXT("CARDS.SkipPoints"), &P.Cards.SkipPoints}, {TEXT("CARDS.OfferEveryLevels"), &P.Cards.OfferEveryLevels},
+        {TEXT("CARDS.RerollWeightFade"), &P.Cards.RerollWeightFade},
         {TEXT("SHOP.CardSlots"), &P.Shop.CardSlots}, {TEXT("SHOP.VocabCardSlots"), &P.Shop.VocabCardSlots},
         {TEXT("SHOP.SkillPointMaxPerMatch"), &P.Shop.SkillPointMaxPerMatch}})
     {
@@ -1021,6 +1029,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         }
     }
     if (!F.Fixed(TEXT("CARDS.VocabWeight"), TEXT("ratio"), TEXT("bp"), P.Cards.VocabWeightBp, 10000, 640000)
+        || !F.Fixed(TEXT("CARDS.OfferScoreWeight"), TEXT("ratio"), TEXT("bp"), P.Cards.OfferScoreWeightBp, 0, 640000)
         || !F.Fixed(TEXT("SHOP.VocabWeight"), TEXT("ratio"), TEXT("bp"), P.Shop.VocabWeightBp, 10000, 640000)
         || !MsArray(F, TEXT("MATCH.FieldSegmentSec"), FLDTimelineParameters::TimedSegments, P.FieldSegmentsMs, Check)
         || !Check.Require(P.FieldSegmentsMs.Num() == FLDTimelineParameters::TimedSegments
@@ -1963,7 +1972,8 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     case ELDDemoEffectOp::IdleReadyAmp:
     case ELDDemoEffectOp::IdleCharge:
         if (!F.Fixed(TEXT("interval"), TEXT("ms"), TEXT("ms"), Out.IntervalMs, 1)
-            || !F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)) { return false; }
+            || !F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)
+            || (Out.GetOp() == ELDDemoEffectOp::IdleCharge && !IntInto(F, TEXT("max_stacks"), Out.Count, 1, 100))) { return false; }
         break;
     case ELDDemoEffectOp::SkillLifesteal:
     case ELDDemoEffectOp::SkillDamageFactor:
@@ -2289,7 +2299,8 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         break;
     case ELDDemoEffectOp::FocusAttackSpeed:
         if (!F.Fixed(TEXT("ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)
-            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }
+            || !F.Fixed(TEXT("duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)
+            || !IntInto(F, TEXT("max_stacks"), Out.Count, 1, 100)) { return false; }
         break;
     case ELDDemoEffectOp::SkillElement:
     {
@@ -2474,9 +2485,7 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
         { return false; }
         break;
     case ELDDemoEffectOp::IronHedgehog:
-        if (!F.Fixed(TEXT("resist_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)
-            || !F.Fixed(TEXT("stance_bonus"), TEXT("ratio"), TEXT("bp"), Out.SecondaryRatioBp, 1, 10000))
-        { return false; }
+        if (!F.Fixed(TEXT("resist_ratio"), TEXT("ratio"), TEXT("bp"), Out.RatioBp, 1)) { return false; }
         break;
     case ELDDemoEffectOp::FuelTheFire:
         if (!F.Fixed(TEXT("settle_duration"), TEXT("ms"), TEXT("ms"), Out.DurationMs, 1)) { return false; }

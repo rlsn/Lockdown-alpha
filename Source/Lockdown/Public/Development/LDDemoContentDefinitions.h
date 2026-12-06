@@ -96,8 +96,9 @@ struct FLDDemoAIParameters
 };
 
 // Build cards (spec §3.12): capacity CapacityBase + floor((level - 1) / LevelsPerSlot); every offer shows OfferSize cards
-// drawn by weight without replacement (VocabWeight for a candidate sharing a vocabulary key with the installed cards or
-// learned skills, 1 otherwise); FreeRerolls rerolls at match start and RerollsPerRest more at each mid-match rest.
+// drawn by weight without replacement (spec §4.4: OfferScoreWeight per synergy or novelty point in the first two slots,
+// VocabWeight for a later candidate sharing a vocabulary key with the build, every bonus fading over RerollWeightFade rerolls
+// of one offer); FreeRerolls rerolls at match start and RerollsPerRest more at each mid-match rest.
 USTRUCT()
 struct FLDDemoCardParameters
 {
@@ -109,6 +110,10 @@ struct FLDDemoCardParameters
     UPROPERTY() int32 FreeRerolls = 0;
     UPROPERTY() int32 RerollsPerRest = 0;
     UPROPERTY() int64 VocabWeightBp = 0;
+    // The weight one synergy or novelty point adds to a first- or second-slot candidate (CARDS.OfferScoreWeight).
+    UPROPERTY() int64 OfferScoreWeightBp = 0;
+    // The reroll of one offer from which its draw is uniform (CARDS.RerollWeightFade); bonuses fade linearly before it.
+    UPROPERTY() int32 RerollWeightFade = 0;
     // Stat points for skipping one card offer (CARDS.SkipPoints).
     UPROPERTY() int32 SkipPoints = 0;
     // A level-up queues a card offer only at levels this divides (1: every level).

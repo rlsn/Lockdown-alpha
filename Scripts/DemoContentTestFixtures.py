@@ -200,7 +200,7 @@ def content_fixture():
         "GROWTH.MilestoneTier1Points": 10, "GROWTH.MilestoneTier2Points": 20, "GROWTH.MilestoneTier3Points": 30,
         "MILESTONE.PickpocketStacks": 2,
         "CARDS.CapacityBase": 5, "CARDS.LevelsPerSlot": 4, "CARDS.OfferSize": 3, "CARDS.FreeRerolls": 2,
-        "CARDS.RerollsPerRest": 1, "CARDS.VocabWeight": q("ratio", 1.2), "CARDS.SkipPoints": 1, "CARDS.OfferEveryLevels": 1, "CARDS.IdleCarrySec": q("s", 4),
+        "CARDS.RerollsPerRest": 1, "CARDS.VocabWeight": q("ratio", 1.2), "CARDS.OfferScoreWeight": q("ratio", 0.5), "CARDS.RerollWeightFade": 2, "CARDS.SkipPoints": 1, "CARDS.OfferEveryLevels": 1, "CARDS.IdleCarrySec": q("s", 4),
         "SHOP.CardSlots": 3, "SHOP.VocabCardSlots": 1, "SHOP.VocabWeight": q("ratio", 1.8), "SHOP.CardPrice": 3,
         "SHOP.RefreshPrice": 0, "SHOP.RefreshStep": 2, "SHOP.SkillPointPrice": 4,
         "SHOP.SkillPointMaxPerMatch": 2,
