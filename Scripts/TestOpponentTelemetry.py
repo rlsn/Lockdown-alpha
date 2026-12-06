@@ -16,8 +16,8 @@ def ai_id(slot):
 def contender(kind, slot, ident, level_curve, final_level, winner=False, attempts=0):
     times = [i * 1000 for i in range(len(level_curve))]
     return {"contender": ident, "name": ident[-4:], "kind": kind, "slot": slot, "winner": winner, "left": False,
-            "final_level": final_level, "kills": 1, "deaths": 2, "capture_attempts": attempts, "capture_resumes": 1,
-            "capture_paused": 1, "capture_lost": 0, "assists": 1, "capture_sprays": 1, "capture_interrupted": 0,
+            "final_level": final_level, "kills": 1, "deaths": 2, "capture_attempts": attempts, "capture_held": 1,
+            "turf_score": 3 if winner else 1, "capture_lost": 0, "assists": 1, "capture_sprays": 1, "capture_interrupted": 0,
             "first_active_ms": 2000 if kind == "OpponentAI" else -1,
             "actives": [{"id": "craft_q_targeted", "slot": 0}, {"id": "craft_w_ground", "slot": 1}] if kind == "OpponentAI" else [],
             "stat_points": [{"id": "stat_physique", "points": 6 if kind == "OpponentAI" else 0},
@@ -36,7 +36,7 @@ def match(index, duration_ms=125000, winner_slot=1, first_kill=30000, opponents=
     for slot in range(opponents):
         level = [1 + (i * 1000) // 60000 for i in range(samples)]
         rows.append(contender("OpponentAI", slot, ai_id(slot), level, level[-1], ai_id(slot) == winner, attempts=2))
-    return {"schema": 5, "match": index, "generation": index, "result_id": f"{index:032x}",
+    return {"schema": 6, "match": index, "generation": index, "result_id": f"{index:032x}",
             "content_root": "ab" * 32, "dev_content_reload": False,
             "reason": "ScoreReached" if winner else "HostEnded", "winner": winner, "duration_ms": duration_ms,
             "capture_open_ms": 60000, "first_kill_ms": first_kill, "first_death_ms": 20000, "kill_feed_gaps": 0,
@@ -45,8 +45,7 @@ def match(index, duration_ms=125000, winner_slot=1, first_kill=30000, opponents=
             "deaths": [{"t_ms": first_kill, "victim": HUMAN, "life": 1, "outcome": "Granted", "killer": ai_id(0),
                         "killer_xp": 60, "assists": [{"contender": ai_id(1), "xp": 60}]}]
             if first_kill >= 0 else [],
-            "capture_contests": 3, "capture_sprays": 2, "capture_repaints": 1, "graffiti_cleared_by_death": 1,
-            "graffiti_cleared_by_leave": 0, "guard_success_ms": 20000 if winner else -1, "contenders": rows}
+            "capture_sprays": 2, "contenders": rows}
 
 
 class SummaryTest(unittest.TestCase):
@@ -73,9 +72,10 @@ class SummaryTest(unittest.TestCase):
         self.assertTrue(any("AI slot 0" in line for line in describe(summary)))
         # 112 §13
         self.assertEqual(summary["capture"]["sprays"]["mean"], 2)
-        self.assertEqual(summary["capture"]["cleared_by_repaint"], 2)
-        self.assertEqual(summary["capture"]["cleared_by_death"], 2)
-        self.assertEqual(summary["capture"]["guard_success_ms"]["median"], 20000)
+        self.assertEqual(summary["capture"]["held"]["max"], 4)
+        self.assertEqual(summary["per_match"][0]["turf_scores"], [1, 3, 1])
+        self.assertEqual(summary["ai"]["turf_score"]["max"], 3)
+        self.assertTrue(any("AI emblems 1/3/1" in line for line in describe(summary)))
         self.assertEqual(summary["deaths"]["count"], 1)
         self.assertEqual(summary["deaths"]["kills_with_assist"], 1)
         self.assertEqual(summary["deaths"]["assist_xp"]["max"], 60)
@@ -104,30 +104,22 @@ class SummaryTest(unittest.TestCase):
     def test_names_every_locked_end_reason(self):
         timed_out = match(1)
         timed_out["reason"] = "ScoreTimeout"
-        timed_out["guard_success_ms"] = -1
         summary = summarize([timed_out])
         self.assertEqual(summary["reasons"]["ScoreTimeout"], 1)
         self.assertEqual(summary["ai_capture_wins"], 0)
-
-    def test_score_win_on_another_turf_has_no_shared_guard_time(self):
-        private = match(1)
-        private["guard_success_ms"] = -1
-        summary = summarize([private])
-        self.assertEqual(summary["ai_capture_wins"], 1)
-        self.assertEqual(summary["capture"]["guard_success_ms"], {"count": 0, "missing": 1})
 
     def test_host_ended_match_has_no_winner_slot(self):
         summary = summarize([match(1, winner_slot=-1)])
         self.assertEqual(summary["reasons"]["HostEnded"], 1)
         self.assertEqual(summary["ai_capture_wins"], 0)
         self.assertEqual(summary["per_match"][0]["winner_slot"], -1)
-        self.assertEqual(summary["capture"]["guard_success_ms"]["missing"], 1)
 
     def test_rejects_inconsistent_matches(self):
         cases = []
         bad = match(1); bad["match"] = 2; cases.append(bad)
-        bad = match(1); bad["schema"] = 4; cases.append(bad)
-        bad = match(1, winner_slot=-1); bad["guard_success_ms"] = 100; cases.append(bad)
+        bad = match(1); bad["schema"] = 5; cases.append(bad)
+        bad = match(1); bad["contenders"][1]["capture_held"] = -1; cases.append(bad)
+        bad = match(1); del bad["contenders"][1]["turf_score"]; cases.append(bad)
         bad = match(1); bad["kills"][0]["assisters"] = [ai_id(0)]; cases.append(bad)
         bad = match(1); bad["deaths"][0]["outcome"] = "NoReward"; cases.append(bad)
         bad = match(1); bad["deaths"][0]["assists"][0]["contender"] = HUMAN; cases.append(bad)

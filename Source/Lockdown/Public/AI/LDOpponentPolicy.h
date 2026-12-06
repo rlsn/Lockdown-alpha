@@ -30,9 +30,12 @@ enum class ELDOpponentMode : uint8
 // Bounded diagnostic cause of a decision; never a coordinate or private source.
 enum class ELDOpponentReason : uint8
 {
-    None, Stopped, ProviderUnavailable, DeadWaiting, Recover, PublicCaptureUrgent, HoldCapture, ChooseOffer,
+    // The final (App Spec §2.2): CarryEmblem walks the own emblem to the gate and channels there, TakeEmblem goes for the
+    // emblem on the ground, ChaseCarrier hunts a rival carrier (his visible body or his public marker), AmbushGate waits
+    // at the gate for a carrier closer to it, ContestCapture sprays in (or waits by) the turf.
+    None, Stopped, ProviderUnavailable, DeadWaiting, Recover, CarryEmblem, TakeEmblem, ChooseOffer,
     EngageTarget, ContestCapture, FarmCamp, Explore, NoLegalTarget,
-    TargetSuppressed, GuardGraffiti, BesiegeOwner, ContestAirdrop, HuntLeader, AvoidBoss,
+    TargetSuppressed, ChaseCarrier, AmbushGate, ContestAirdrop, HuntLeader, AvoidBoss,
     // P6 spec §10.3: a live mid-field objective within reach (19-23, the retired PK reasons, are reserved).
     ContestObjective = 24,
     // #305 spec §11.3: a seen, still stocked delivery locker within reach, and the visible second-hand dealer.
@@ -161,10 +164,7 @@ struct FLDOpponentSelf
     int64 OpeningPickAtMs = 0;
 };
 
-// Guarded: only the graffiti owner stands in the spray zone.
-enum class ELDOpponentCircle : uint8 { Empty, Solo, Contested, Guarded };
-
-// Public match state shared with every participant; a sprayer or graffiti owner never carries a position.
+// Public match state shared with every participant; a sprayer never carries a position.
 struct FLDOpponentPublicMatch
 {
     ELDMatchPhase Phase = ELDMatchPhase::Faulted;
@@ -176,17 +176,6 @@ struct FLDOpponentPublicMatch
     FLDTimelineView Timeline;
     int64 FieldNowMs = 0;
     LDProgression::EMatchStage BuildStage() const { return LDProgression::StageForPublic(Phase, Timeline); }
-    ELDOpponentCircle Circle = ELDOpponentCircle::Empty;
-    // The contender holding spray progress: the sole sprayer, or the holder a contest only paused.
-    // Invalid when nobody holds progress.
-    FGuid Occupier;
-    // Real instant the sole sprayer's graffiti lands while Solo; zero otherwise.
-    int64 DueAtMs = 0;
-    // The contender whose graffiti the flagpole shows; invalid while it is bare.
-    FGuid Owner;
-    // Real instant the owner's running guard wins; zero without an owner, while the owner is away from an empty zone
-    // (paused) or while anyone else in the zone (a sole sprayer or a contest) freezes it: only Guarded runs it.
-    int64 GuardDueAtMs = 0;
     // D26: the public point of the current airdrop while it is announced or on the ground; None otherwise.
     FName AirdropPOI;
     bool bAirdropLanded = false;
@@ -198,9 +187,14 @@ struct FLDOpponentPublicMatch
     FVector LeaderCircleCentreCm = FVector::ZeroVector;
     // P6 spec §10.3: the public mid-field objective (Serial 0: none yet this segment).
     FLDObjectiveView Objective;
-    // Turf Rush (App Spec §2.2), exactly as every participant's HUD reads it: the turfs, the delivery gates and the emblems
-    // (a carrier's at his last public marker, which never makes his body visible or targetable).
-    TArray<FLDTurfView> Turfs;
+    // Turf Rush (App Spec §2.2), final field only, exactly as every participant's HUD reads it: the turf circle, its state
+    // and every contender's spray on it, the full spray time, the delivery gate and the wave's emblem (a carrier's at his
+    // last public marker, which never makes his body visible or targetable). TurfRadiusCm is 0 outside the final.
+    ELDCircleState TurfState = ELDCircleState::NotOpen;
+    FVector TurfCentreCm = FVector::ZeroVector;
+    double TurfRadiusCm = 0;
+    TArray<FLDSprayView> Sprays;
+    int64 SprayMs = 0;
     TArray<FLDDeliveryGateView> Gates;
     TArray<FLDEmblemView> Emblems;
     // The public room roster's contender ids (FLDLobbyView members), as every participant's HUD reads them; the adapter reads
@@ -288,12 +282,10 @@ struct FLDOpponentDecisionFrame
     TArray<FLDOpponentGround> Grounds;
     TArray<FLDOpponentPOI> POIs;
     FLDOpponentOrder Order;
-    // Complete-path length from the current pose to the capture entry, when the world answered.
+    // Turf Rush: complete-path lengths from the current pose to the turf centre and to the delivery gate, when the world
+    // answered (refreshed about once a second).
     TOptional<double> CapturePathCm;
-    // Turf Rush: complete-path lengths from the current pose to each public turf and delivery gate (index-aligned with
-    // Public.Turfs and Public.Gates; negative when the world did not answer), refreshed about once a second.
-    TArray<double> TurfPathCm;
-    TArray<double> GatePathCm;
+    TOptional<double> GatePathCm;
     // A build request awaits its final receipt; no second build change is proposed meanwhile.
     bool bBuildChangeInFlight = false;
     // B01 T03-02: a visible camp member that walls off the own kept walk with no way round it (its handle and epoch);
@@ -630,11 +622,9 @@ namespace LDOpponentPolicy
     // B01 T04-04: with every capacity slot taken, the installed card (OutSerial) to take off because a stored card with a
     // place fits the build strictly better; SelectCardInstall then puts the better card in. False when nothing fits better.
     LOCKDOWN_API bool SelectCardSwap(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, FName Goal, uint16& OutSerial);
-    // True when the public solo deadline leaves no more than travel, control and reaction budget.
-    // An unknown path or zero speed is conservatively urgent; it never divides by zero.
+    // True when a public deadline (a rival's spray completing, an emblem expiring) leaves no more than travel, control and
+    // reaction budget. An unknown path or zero speed is conservatively urgent; it never divides by zero.
     LOCKDOWN_API bool IsCaptureDefenseUrgent(const FLDCaptureUrgencyInput& Input);
-    // True when the own foot is inside the public capture circle of the frame's static capture POI.
-    LOCKDOWN_API bool InsideCircle(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnapshot& Catalog);
     LOCKDOWN_API uint64 Fingerprint(ELDOpponentFailure Category, const FLDOpponentSelf& Self);
     LOCKDOWN_API FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame,
         const FLDDemoContentSnapshot& Catalog, FLDOpponentPolicyState& State);

@@ -321,7 +321,7 @@ public:
         {
             if (View.Generation != NextGeneration || View.Phase != ELDMatchPhase::Rest || PC->OwnerState.Match != NextGeneration
                 || PC->OwnerState.LifePhase != ELDLifePhase::Alive) { return true; }
-            Check(View.Timeline.RestIndex == 0 && !View.Showdown.bStarted && !View.GraffitiOwner.IsValid()
+            Check(View.Timeline.RestIndex == 0 && !View.Showdown.bStarted && View.Sprays.IsEmpty() && View.Emblems.IsEmpty()
                 && !View.ResultId.IsValid() && Public->KillFeed.Notices.IsEmpty(),
                 TEXT("C13"), TEXT("A second normal match starts in fresh R0 without stale showdown, result or kill state"));
             Summary->SetNumberField(TEXT("second_generation"), NextGeneration);
@@ -333,7 +333,8 @@ public:
             if (Lobby.Generation == Generation || Lobby.Phase != ELDMatchPhase::Lobby || View.Phase != ELDMatchPhase::Lobby
                 || View.Generation != Lobby.Generation || PC->GetPawn()) { return true; }
             if (HoldForShot(TEXT("HostReturnedLobby.png"))) { return true; }
-            Check(Lobby.Members.Num() == 6 && !View.Showdown.bStarted && !View.GraffitiOwner.IsValid() && !View.ResultId.IsValid()
+            Check(Lobby.Members.Num() == 6 && !View.Showdown.bStarted && View.Sprays.IsEmpty() && View.Emblems.IsEmpty()
+                && !View.ResultId.IsValid()
                 && !Public->GetCaptureMarker(),
                 TEXT("C12"), TEXT("The same six-member room returns to a new Lobby without a body or stale final state"));
             NextGeneration = Lobby.Generation;
@@ -361,23 +362,23 @@ public:
             && PC->OwnerState.LifePhase == ELDLifePhase::Alive && Growth && Growth->Generation == Generation)
         {
             const auto* Body = Cast<ALDCharacter>(PC->GetPawn());
-            if (!Body || View.Turfs.IsEmpty()) { return true; }
+            if (!Body || !(View.TurfRadiusCm > 0)) { return true; }
             Check(bOpeningSeen && FieldMask == 7 && bFinalRestSeen && View.Timeline.Stage == ELDMatchStage::FinalField,
                 TEXT("C04"), TEXT("Three normal growth fields and final rest precede final-field entry"));
             TSharedPtr<const FLDDemoContentSnapshot> Content;
             FLDShowdownParameters Settings;
             const bool bConfigured=LDDemoEntry::LoadRuntimeContent(Content,Error)
                 && FLDShowdownParameters::FromContent(Content->Get().Parameters,Settings,Error);
-            if (bConfigured)
-            {
-                const auto& Radius=Content->Get().Parameters.CaptureRadiusCm;
-                CoreRadiusCm=double(Radius.Numerator)/double(Radius.Denominator);
-            }
+            CoreRadiusCm = View.TurfRadiusCm;
+            const auto* Registry = World->GetSubsystem<ULDMapRegistry>();
+            const auto* Flagpole = Registry ? Registry->Resolve(TEXT("capture"), Registry->Generation) : nullptr;
             Check(bConfigured && View.OpenAtMs - View.Showdown.StartedAtMs == Settings.UnlockDelayMs
                 && View.Showdown.EndsAtMs - View.Showdown.StartedAtMs == Settings.DurationMs
-                && View.Showdown.GuardMs == Settings.GuardMs && View.Showdown.WinScore == Settings.WinScore
-                && View.Turfs.Num() == 3 && View.Gates.Num() == 2,
-                TEXT("C05"), TEXT("Published unlock, guard, score and terminal clocks and the three turfs and two gates match the configuration"));
+                && View.Showdown.SprayMs == Settings.SprayMs && View.Showdown.SprayFloorsMs == Settings.SprayFloorsMs
+                && View.Showdown.DeliverMs == Settings.DeliverMs && View.Showdown.EmblemLifeMs == Settings.EmblemLifeMs
+                && View.Showdown.WinScore == Settings.WinScore && Flagpole
+                && FVector::Dist2D(View.TurfCentreCm, Flagpole->Position) <= 1. && View.Gates.Num() == 1 && View.Emblems.IsEmpty(),
+                TEXT("C05"), TEXT("Published unlock, spray, floor, delivery, emblem-life, score and terminal clocks match the configuration; the one turf is the main flagpole circle, with one gate and no emblem yet"));
             FinalXP = Growth->CumulativeXP;
             FinalBuildRevision = Growth->BuildRevision;
             FinalEndsAtMs = View.Showdown.EndsAtMs;
@@ -405,10 +406,10 @@ public:
             const FLDObservedFrameRead Read = Relay ? Relay->ReadObservedFrame() : FLDObservedFrameRead();
             const auto* Marker = Public->GetCaptureMarker();
             bMarkerSeen |= Marker && Marker->GetGeneration() == Generation
-                && Marker->GetCenter().Equals(View.Turfs[0].CentreCm, 1.) && Marker->IsPresentationOnly();
+                && Marker->GetCenter().Equals(View.TurfCentreCm, 1.) && Marker->IsPresentationOnly();
             const auto* CaptureBody = Cast<ALDCharacter>(PC->GetPawn());
             if (bMarkerSeen && CaptureBody
-                && FVector::DistSquared2D(CaptureBody->GetNavAgentLocation(), View.Turfs[0].CentreCm)
+                && FVector::DistSquared2D(CaptureBody->GetNavAgentLocation(), View.TurfCentreCm)
                     <= FMath::Square(CoreRadiusCm)
                 && HoldForShot(TEXT("HostFinalFlag.png"))) { return true; }
             if (!bPassed) { return Finish(); }
@@ -418,9 +419,9 @@ public:
                     ? Read.Frame->Units.FindByPredicate([&View,PC,this](const FLDObservedUnitView& Unit)
                     { return Unit.Kind == ELDObservedUnitKind::Contender && Unit.ContenderId != PC->OwnerState.ContenderId
                         && Unit.Health.CurrentP2 > 0
-                        && FVector::DistSquared2D(Unit.FeetCm, View.Turfs[0].CentreCm) <= FMath::Square(CoreRadiusCm); }) : nullptr;
+                        && FVector::DistSquared2D(Unit.FeetCm, View.TurfCentreCm) <= FMath::Square(CoreRadiusCm); }) : nullptr;
                 const auto* Registry = World->GetSubsystem<ULDMapRegistry>();
-                const auto* Anchor = Registry ? Registry->Resolve(TEXT("final_turf_0"), Registry->Generation) : nullptr;
+                const auto* Anchor = Registry ? Registry->Resolve(TEXT("capture"), Registry->Generation) : nullptr;
                 if (Target) { PC->Navigation->AttackUnit(Target->Handle, Target->ObservationEpoch); }
                 else if (Anchor) { PC->Navigation->NavigateGround(Anchor->Position, Anchor->Surface); }
                 NextInputAt = Local + 2.;
@@ -436,13 +437,13 @@ public:
             || Result.Reason == ELDMatchEndReason::NoChampion,
             TEXT("C09"), TEXT("The six-player FFA terminates through its objective or bounded no-champion rule, never Host end"));
         Check(Result.Rows.Num() == 6 && Result.EndedAtMs <= FinalEndsAtMs
-            && !Result.Rows.ContainsByPredicate([](const FLDResultRow& Row) { return Row.FinalLevel < 1 || Row.BankedGuardMs < 0
+            && !Result.Rows.ContainsByPredicate([](const FLDResultRow& Row) { return Row.FinalLevel < 1
                 || !Row.Build.bAvailable || Row.Build.StatPoints.Num() != 5 || !Row.Combat.bAvailable
                 || Row.Combat.Attributes.IsEmpty() || Row.Growth.Num() != FLDTimelineParameters::TimedSegments + 2; }),
             TEXT("C10"), TEXT("Each owner receives all six frozen build, growth and combat report rows no later than the deadline"));
         Check(!Result.Winner.IsValid() || Result.Rows.ContainsByPredicate([&Result](const FLDResultRow& Row)
-            { return Row.ContenderId == Result.Winner && !Row.bLeft && Row.TurfScore > 0; }),
-            TEXT("C11"), TEXT("A winner has legal objective contribution; kills alone cannot crown a survivor"));
+            { return Row.ContenderId == Result.Winner && !Row.bLeft && (Row.TurfScore > 0 || Row.CompletedSprays > 0); }),
+            TEXT("C11"), TEXT("A winner has legal objective contribution (a delivery, or a completed spray on a timeout); kills alone cannot crown a survivor"));
         if (Mode)
         { Check(!Mode->IsGameplayWriteOpen(Mode->GetMatchContext()), TEXT("A02"), TEXT("The unique published result closes the authority write gate")); }
         if (bRenderHost)
