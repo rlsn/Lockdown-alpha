@@ -234,9 +234,27 @@ public:
                 if (!Mode.WithdrawPhaseRequest(FinalEntryId,Permit,Error)) { return false; }
             }
             Check(true,TEXT("Every final entry prepares through the authoritative spawn path"));
+            // A blocked final respawn withdraws its request, so the same life can switch to another route respawn.
+            for (int32 Index=0; Index<LDDemoWorld::FinalRespawns; ++Index)
+            {
+                ALDGameMode::FLDPlacementTarget Target;
+                Target.Kind=ALDGameMode::FLDPlacementTarget::EKind::Anchor;
+                Target.Anchor=FName(*LDDemoWorld::FinalRespawnId(Index));
+                ALDGameMode::FLDPlacedBody Placed;
+                if (!Mode.PlaceContenderBody(FinalEntryId,1,Permit,Placed,Error,Target))
+                {
+                    Error=FString::Printf(TEXT("Final respawn %s after a withdrawn pick: %s"),*Target.Anchor.ToString(),*Error);
+                    Check(false,TEXT("The same life re-picks every final respawn after a withdrawn request"));
+                    return false;
+                }
+                Mode.ReleasePlacedBody(Placed);
+                if (!Mode.WithdrawPhaseRequest(FinalEntryId,Permit,Error)) { return false; }
+            }
+            Check(true,TEXT("The same life re-picks every final respawn after a withdrawn request"));
             auto FinalEntryEvidence=MakeShared<FJsonObject>();
             FinalEntryEvidence->SetBoolField(TEXT("passed"),true);
             FinalEntryEvidence->SetNumberField(TEXT("entries"),LDDemoWorld::FinalSpawns);
+            FinalEntryEvidence->SetNumberField(TEXT("respawns"),LDDemoWorld::FinalRespawns);
             if (!Save(FinalEntryEvidence,TEXT("FinalEntry.json")))
             { Error=TEXT("Could not save final-entry evidence."); return false; }
             const FGuid FirstId=Mode.RosterOrder[0];

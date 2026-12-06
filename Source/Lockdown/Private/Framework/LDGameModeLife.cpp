@@ -1086,7 +1086,14 @@ bool ALDGameMode::RespawnDueContenders(const FLDGameplayWritePermit& Permit, FSt
             ReleasePlacedBody(Placed);
             if (!LDGameModeLifeDetail::IsSpawnBlocked(Error)) { return false; }
             // The selected anchor is retried once per authority boundary while the life stays Dead. In the final the choice
-            // stays open until the body actually stands up, so a blocked player can move to another respawn meanwhile.
+            // stays open until the body actually stands up, so a blocked player can move to another respawn meanwhile: the
+            // blocked request is withdrawn and the next attempt issues a new sequence for whatever is chosen then.
+            if (Showdown.bStarted)
+            {
+                const FString Blocked = Error;
+                if (!WithdrawPhaseRequest(Id, Permit, Error)) { return false; }
+                Error = Blocked;
+            }
             if (FLDSpawnChoice* Choice = SpawnChoices.Find(Id); Showdown.bStarted && Choice && Choice->Life == Life.Life
                 && Choice->DeadlineMs < AuthorityNowMs + LDGameModeLifeDetail::BlockedChoiceHoldMs / 2)
             {
