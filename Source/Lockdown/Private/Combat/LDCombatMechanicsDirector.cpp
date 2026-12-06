@@ -265,6 +265,28 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     Watched.KnockbackCm=PushCm;
     Watched.KnockbackMs=PushMs;
     if (!WatchKnockbackImpact(Target,Body,Watched,Direction,NowMs,Error)) { return false; }
+    // juggle: a body the holder's host skill knocks flies marked for the rest of this push; another of the holder's skills
+    // striking it in flight cashes the mark (ApplyHit).
+    if (Hit.KnockbackSource.Kind==ELDCombatSourceKind::Learned && Hit.SourceEntity!=Body.Victim.EntityId)
+    {
+        if (const FLDBodyCombatState* Holder=FindBody(Hit.SourceBody); Holder && !Holder->bPendingDeath)
+        {
+            TArray<FLDPassiveEffectRef> Juggles;
+            if (!CardsOn(Holder->AttributeProjection,ELDDemoEffectOp::Juggle,Hit.KnockbackSource,Juggles,Error)) { return false; }
+            int64 BonusBp=0;
+            for (const FLDPassiveEffectRef& Ref : Juggles) { BonusBp+=Ref.Effect.RatioBp; }
+            if (BonusBp>0)
+            {
+                Body.JuggleHolder=Holder->Victim.EntityId;
+                Body.JuggleFrom=Hit.KnockbackSource.DefinitionId;
+                Body.JuggleCard=Juggles[0].Key;
+                Body.JuggleBonusBp=BonusBp;
+                Body.JuggleKnockCm=InHit.KnockbackCm;
+                Body.JuggleKnockMs=InHit.KnockbackMs;
+                if (!LDMatchLifecycle::AddDurationMs(NowMs,PushMs,Body.JuggleUntilMs,Error)) { return false; }
+            }
+        }
+    }
     // Slingshot: once the pull ends, the body is flung on (AdvanceRoutes).
     if (Hit.bKnockbackPull && Hit.FlingCm>0)
     {
@@ -581,6 +603,16 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
             }
         }
         Zones.Add(MoveTemp(Zone));
+        // A caster keeps at most GROUND.MaxPerOwner zones standing (as its element grounds): past it, its oldest ones end now.
+        FLDGroundTerms Ground;
+        if (!GroundTerms(Ground,Error)) { return false; }
+        TArray<FLDCombatZone*> Owned;
+        for (FLDCombatZone& Standing : Zones) { if (Standing.SourceEntity==Body.Victim.EntityId && Standing.EndMs>Now) { Owned.Add(&Standing); } }
+        if (Owned.Num()>Ground.MaxPerOwner)
+        {
+            Owned.Sort([](const FLDCombatZone& A, const FLDCombatZone& B) { return A.CreatedSerial<B.CreatedSerial; });
+            for (int32 Index=0; Index<Owned.Num()-Ground.MaxPerOwner; ++Index) { Owned[Index]->EndMs=Now; }
+        }
     }
     return true;
 }
@@ -614,8 +646,20 @@ bool ALDCombatDirector::EmitZonePulse(const FLDCombatZone& Zone, FString& Error)
         Pulse.PackageScaleBp=Zone.PackageScaleBp;
         LDPropHits::Circle(*GetWorld(), Zone.CentreCm, Zone.RadiusCm, Pulse);
     }
+    // One owner's damaging zones of one skill overlapping a body pulse it once per interval (the first to pulse it).
+    const uint32 PulseKey=HashCombine(GetTypeHash(Zone.SourceEntity),GetTypeHash(Zone.Source.DefinitionId));
+    const int64 PulseAtMs=Zone.StartMs+Zone.DelayMs+Zone.IntervalMs*FMath::Max(Zone.Pulsed-1,0);
     for (const FLDCombatBodyRef& Target : Targets)
     {
+        if (Zone.bDamage && Zone.IntervalMs>0)
+        {
+            if (FLDBodyCombatState* Struck=FindBody(Target))
+            {
+                int64& Last=Struck->ZonePulseAtMs.FindOrAdd(PulseKey,MIN_int64/2);
+                if (PulseAtMs-Last<Zone.IntervalMs) { continue; }
+                Last=PulseAtMs;
+            }
+        }
         FLDCombatHit& Hit=PendingHits.AddDefaulted_GetRef();
         Hit.HitId=FGuid::NewGuid();
         Hit.EffectId=Zone.EffectId;

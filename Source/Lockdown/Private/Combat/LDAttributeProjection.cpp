@@ -252,7 +252,9 @@ private:
                 : Definition->Form == ELDCardForm::Dash ? ELDCardTargetKind::Dash : ELDCardTargetKind::Body;
             const bool bElement = Definition->ChooseElements.IsEmpty() ? Installed.Element == ELDDemoElement::None
                 : Definition->ChooseElements.Contains(Installed.Element);
-            const bool bPlace = Installed.TargetKind == Expected;
+            // An element build card may also sit on the body (LDSkillCraft::SitsOnBody).
+            const bool bPlace = Installed.TargetKind == Expected
+                || (Installed.TargetKind == ELDCardTargetKind::Body && LDSkillCraft::SitsOnBody(*Definition));
             // A skill card, and a body card releasing one skill (combo_cast), name their learned skill.
             const bool bNamesSkill = Installed.TargetKind == ELDCardTargetKind::Skill
                 || (Installed.TargetKind == ELDCardTargetKind::Body && LDSkillCraft::PicksSkill(*Definition));

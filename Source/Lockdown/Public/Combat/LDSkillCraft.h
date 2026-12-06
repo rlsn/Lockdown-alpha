@@ -25,7 +25,7 @@ struct FLDSkillPassiveTerms
 enum class ELDSkillCarrier : uint8 { Flight=1, Knock=2, Bag=4, Dash=8, Leap=16, Recoil=32 };
 
 // What a skill's payload gives the modifier terms that need it (rule A, LDSkillCraft::HostShape): Area, a creation whose area can
-// grow under a locked target (a zone, a bag or wall, a trap); SelfMove, its caster's own move (a dash, a recoil) that a self
+// grow under a locked target (a zone, a bag or wall, a trap); SelfMove, its caster's own move (a dash, a recoil, a leap) that a self
 // release's reach lengthens and its speed hastens. Any: whatever the delivery could carry (LDSkillCraft::Fits).
 enum class ELDSkillHost : uint8 { Area=1, SelfMove=2, Any=0xFF };
 
@@ -61,6 +61,8 @@ namespace LDSkillCraft
 
     // The ELDSkillHost bits these effects give a skill (OR the blank's and every installed card's).
     LOCKDOWN_API uint8 HostShape(TConstArrayView<FLDDemoEffectDefinition> Effects);
+    // A build card that may also sit on the body: an element card, whose skill_element row is its element on the basics.
+    LOCKDOWN_API bool SitsOnBody(const FLDDemoCardDefinition& Card);
 
     // Whether every payload operation of Card can be delivered by a host of this delivery, and at least one of its effects
     // acts on what such a host could carry (rule A: a modifier term the delivery has no use for stays inert and greyed on the

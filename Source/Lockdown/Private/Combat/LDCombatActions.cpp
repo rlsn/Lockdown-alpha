@@ -1957,7 +1957,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(CraftHealthP2));
     }
     // 回本: the health this release paid stays reclaimable for a while.
-    NoteHealthPaid(Body,HealthCostP2+(bShortfall ? ShortHealthP2 : 0)+CraftHealthP2,Now);
+    const int64 PaidHealthP2=HealthCostP2+(bShortfall ? ShortHealthP2 : 0)+CraftHealthP2;
+    NoteHealthPaid(Body,PaidHealthP2,Now);
     // D05: the first segment opens the next ones; each later segment uses one.
     if (bInnate && Terms.SplitSegments>1)
     {
@@ -1965,7 +1966,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         else { Body.SplitDashLeft=Terms.SplitSegments-1; }
         if (!LDMatchLifecycle::AddDurationMs(Now,Terms.SplitWindowMs+Innate.DurationMs,Body.SplitDashUntilMs,Error)) { return false; }
     }
-    // K05: the next skill took the control bonus; K18: this release joins the recent ones (repeats and recasts do not).
+    // K05: the next skill takes the control bonus (its payload's knockback and control, below); K18: this release joins the
+    // recent ones (repeats and recasts do not).
+    const int64 ControlAmpBpNow=(Source.Kind==ELDCombatSourceKind::Learned && !Body.ControlAmpCard.IsNone()
+        && Body.ControlAmpUntilMs>Now) ? FMath::Max<int64>(Body.ControlAmpBp,0) : 0;
     if (Source.Kind==ELDCombatSourceKind::Learned && !Body.ControlAmpCard.IsNone())
     {
         Body.ControlAmpCard=NAME_None;
@@ -2023,6 +2027,19 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     CastLedger->bAutoRecast=Action.bAutoRecast;
     CastLedger->EmpowerSerial=EmpowerSerial;
+    // hp_paid_damage: the health this release paid becomes damage on its first native hit (copies add their share).
+    if (PaidHealthP2>0 && Source.Kind==ELDCombatSourceKind::Learned)
+    {
+        TArray<FLDPassiveEffectRef> Paid;
+        if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HpPaidDamage,Source,Paid,Error)) { return false; }
+        int64 PaidBp=0;
+        for (const FLDPassiveEffectRef& Ref : Paid) { PaidBp+=Ref.Effect.RatioBp; }
+        if (PaidBp>0)
+        {
+            CastLedger->PaidHealthDamageP2=PaidHealthP2/10000*PaidBp+PaidHealthP2%10000*PaidBp/10000;
+            CastLedger->PaidHealthCard=Paid[0].Source;
+        }
+    }
     const FLDCombatBodyRef SelfRef{Body.Victim,Body.Identity};
     CastLedger->Caster=SelfRef;
     CastLedger->Exit=Source;
@@ -2419,6 +2436,31 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         // One hit payload per target, snapshotted at release; a skill's own delivery takes it, or the standard one does.
         FLDCombatHit Template;
         if (!BuildReleasePayload(Body,Source,Terms,ReleaseFoot,EffectId,Action.Token,CastLedger,Template,Error)) { return false; }
+        // element_handoff: another skill's hit handed its elements to this release (once, within its window).
+        if (Source.Kind==ELDCombatSourceKind::Learned && Body.HandoffElements!=0 && Body.HandoffUntilMs>=Now
+            && Body.HandoffFrom!=Source.DefinitionId)
+        {
+            Template.NativeElements|=Body.HandoffElements & ~LDCombatElements::Bit(ELDCombatElement::Fire);
+            if ((Body.HandoffElements & LDCombatElements::Bit(ELDCombatElement::Fire))!=0)
+            { Template.BurnStacks=FMath::Max(Template.BurnStacks,FMath::Max(Body.HandoffBurnStacks,1)); }
+            LedgerCardTriggered(Body,Body.HandoffCard);
+            Body.HandoffElements=0;
+            Body.HandoffBurnStacks=0;
+            Body.HandoffUntilMs=0;
+        }
+        // K05: the armed bonus lengthens this release's knockback and every control it carries.
+        if (ControlAmpBpNow>0)
+        {
+            const double Scale=1.+double(ControlAmpBpNow)/10000.;
+            const auto Longer=[ControlAmpBpNow](int64 Ms) { return Ms+Ms/10000*ControlAmpBpNow+Ms%10000*ControlAmpBpNow/10000; };
+            Template.KnockbackCm*=Scale;
+            Template.FlingCm*=Scale;
+            Template.StunDurationMs=Longer(Template.StunDurationMs);
+            Template.SlowDurationMs=Longer(Template.SlowDurationMs);
+            Template.RootDurationMs=Longer(Template.RootDurationMs);
+            Template.KnockbackWallStunMs=Longer(Template.KnockbackWallStunMs);
+            Template.KnockbackBodyStunMs=Longer(Template.KnockbackBodyStunMs);
+        }
         // Rule B: the bags this release leaves slide faster when kicked (stat_scale flight_speed); a leap's hits land as far
         // as it flew (projectile_flight_amp); a piercing skill dash strikes the payload on each body it passes.
         Template.TravelSpeedBonusCmPerSec=Terms.TravelSpeedBonusCmPerSec;

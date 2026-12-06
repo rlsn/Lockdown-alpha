@@ -228,7 +228,7 @@ uint8 LDSkillCraft::HostShape(TConstArrayView<FLDDemoEffectDefinition> Effects)
         {
         // What ScaleReleaseArea grows under a locked target.
         case ELDDemoEffectOp::Zone: case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap: Out|=uint8(ELDSkillHost::Area); break;
-        case ELDDemoEffectOp::Dash: case ELDDemoEffectOp::DashBack: Out|=uint8(ELDSkillHost::SelfMove); break;
+        case ELDDemoEffectOp::Dash: case ELDDemoEffectOp::DashBack: case ELDDemoEffectOp::Leap: Out|=uint8(ELDSkillHost::SelfMove); break;
         default: break;
         }
     }
@@ -250,6 +250,10 @@ bool LDSkillCraft::EffectActs(ELDDemoTargetMode Mode, const FLDDemoEffectDefinit
                 || (Effect.MultiplierBp>0 && SpeedActs(Mode,Host)) || Effect.CostRatioBp>0);
     case ELDDemoEffectOp::StatScale:
         return Effect.ScaleTerm!=uint8(ELDSkillScaleTerm::Area) || AreaActs(Mode,Host);
+    // An element card's body row acts only when the card sits on the body.
+    case ELDDemoEffectOp::SkillElement: return false;
+    // A shove rides the caster's own move (a dash, a recoil or a leap).
+    case ELDDemoEffectOp::BulkShove: return (Host & uint8(ELDSkillHost::SelfMove))!=0;
     default:
         return !IsPayloadOp(Effect.GetOp()) || DeliversEffect(Mode,Effect);
     }
@@ -267,6 +271,12 @@ bool LDSkillCraft::Fits(ELDDemoTargetMode Mode, const FLDDemoCardDefinition& Car
         bActs|=EffectActs(Mode,Effect);
     }
     return bActs;
+}
+
+bool LDSkillCraft::SitsOnBody(const FLDDemoCardDefinition& Card)
+{
+    return Card.Form==ELDCardForm::Build && Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+    { return Effect.GetOp()==ELDDemoEffectOp::SkillElement; });
 }
 
 bool LDSkillCraft::PicksSkill(const FLDDemoCardDefinition& Card)
@@ -361,10 +371,12 @@ uint16 LDSkillCraft::Clauses(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffe
             break;
         case ELDDemoEffectOp::ContactTrap:
             Out|=Bit(ELDSkillClause::Trap)|Bit(ELDSkillClause::Creation)|Bit(ELDSkillClause::Anchor)|Bit(ELDSkillClause::Zone); break;
-        case ELDDemoEffectOp::GroundMark: Out|=Bit(ELDSkillClause::Zone); break;
+        // An element ground is an element too (the reaction cards read it on the struck bodies).
+        case ELDDemoEffectOp::GroundMark: Out|=Bit(ELDSkillClause::Zone)|Bit(ELDSkillClause::Element); break;
         case ELDDemoEffectOp::Shield: Out|=Bit(ELDSkillClause::Shield)|Bit(ELDSkillClause::SelfGain); break;
         case ELDDemoEffectOp::Heal: case ELDDemoEffectOp::SelfBuff: Out|=Bit(ELDSkillClause::SelfGain); break;
-        case ELDDemoEffectOp::Dash: case ELDDemoEffectOp::DashBack: Out|=Bit(ELDSkillClause::SelfMove); break;
+        case ELDDemoEffectOp::Dash: case ELDDemoEffectOp::DashBack: case ELDDemoEffectOp::Leap:
+            Out|=Bit(ELDSkillClause::SelfMove); break;
         default: break;
         }
     }

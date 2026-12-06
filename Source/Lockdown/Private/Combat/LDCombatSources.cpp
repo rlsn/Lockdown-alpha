@@ -509,7 +509,19 @@ bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDC
     Out.Values=*Values;
     // #198 F: the installed mods of this active rewrite its terms (an unresolvable build is no executable active).
     FString Error;
-    if (!CompileActive(Record.Projection,Source,Out,Error))
+    // 连珠炮 (stat_scale attack speed) reads the attack speed the body really has now: its temporary terms (上头, 盯死一个,
+    // 溜冰场) included; every other term compiles from the build.
+    const FLDAttributeProjection* Compiled=&Record.Projection;
+    FLDAttributeProjection Live;
+    const FLDBodyCombatState* Body=FindEntityBody(Record.Entity);
+    if (Body && !Body->bPendingDeath && (Body->AttributeProjection.Final.AttackSpeed.Numerator!=Record.Projection.Final.AttackSpeed.Numerator
+        || Body->AttributeProjection.Final.AttackSpeed.Denominator!=Record.Projection.Final.AttackSpeed.Denominator))
+    {
+        Live=Record.Projection;
+        Live.Final.AttackSpeed=Body->AttributeProjection.Final.AttackSpeed;
+        Compiled=&Live;
+    }
+    if (!CompileActive(*Compiled,Source,Out,Error))
     {
         UE_LOG(LogLDCombat,Error,TEXT("LD_COMBAT_WORKSHOP_COMPILE_FAILED entity=%s source=%s error=%s"),*LDLog::Id(Record.Entity),
             *LDLog::Source(Source),*Error);

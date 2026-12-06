@@ -73,6 +73,9 @@ struct FLDCombatCastLedger
     // The momentum the release's card and payload grants may still return (LDSkillCraft::RefundRoom): at most its compiled
     // cost in all (GrantCastRefund), so no skill and passive set gains net momentum from its own release.
     int64 RefundCapP2=0, RefundedP2=0;
+    // hp_paid_damage: the damage the health this release paid turns into, settled once by its first native hit.
+    int64 PaidHealthDamageP2=0;
+    FLDCombatSourceRef PaidHealthCard;
     TArray<FLDDamageFactor> Factors;
     int64 RuneSpellAmpBp = 0;
     bool bAutoRecast=false;
@@ -583,6 +586,26 @@ struct FLDBodyCombatState
     // instant), Y24's open tally (marks and the last mark's instant) and K03's skill contributions on this contender life.
     FName ControlAmpCard;
     int64 ControlAmpBp=0, ControlAmpUntilMs=0;
+    // chase_steal: the holder's layers on one target (kept while it stays near, until ChaseUntilMs after it leaves), and the
+    // target a build card's copy marked for the holder's basics (until ChaseMarkUntilMs).
+    FLDCombatBodyRef ChaseTarget;
+    int32 ChaseStacks=0;
+    int64 ChaseUntilMs=0;
+    FLDCombatBodyRef ChaseMarkTarget;
+    int64 ChaseMarkUntilMs=0;
+    // element_handoff: the elements a host hit hands to the holder's next release of another skill (until HandoffUntilMs).
+    FName HandoffFrom, HandoffCard;
+    uint8 HandoffElements=0;
+    int32 HandoffBurnStacks=0;
+    int64 HandoffUntilMs=0;
+    // juggle (on the knocked body): the holder whose host skill knocked it, until the flight ends; another skill of the
+    // holder striking it in flight gains JuggleBonusBp and pushes it again.
+    // One owner's damaging zones of one skill (key of owner and skill): the last pulse instant that struck this body.
+    TMap<uint32,int64> ZonePulseAtMs;
+    FGuid JuggleHolder;
+    FName JuggleFrom, JuggleCard;
+    int64 JuggleUntilMs=0, JuggleBonusBp=0, JuggleKnockMs=0;
+    double JuggleKnockCm=0;
     TArray<TPair<FName,int64>> RecentCasts;
     int32 TallyMarks=0;
     int64 TallyAtMs=0;
@@ -2152,6 +2175,15 @@ private:
         const ALDCharacter* BlockerActor, int64 NowMs, FString& Error);
     // Y08 watches and D05/K06 schedules due by NowMs (Effects).
     bool AdvanceCards(int64 NowMs, FString& Error);
+    // chase_steal terms of a holder's copies (layer shares add, the largest layer cap, radius, grace and mark window).
+    struct FChaseTerms { int64 MoveBp=0, ResistP2=0, GraceMs=0, WindowMs=0; int32 MaxStacks=0; double RadiusCm=0; bool bBody=false; };
+    bool ChaseTermsOf(const FLDAttributeProjection& Projection, FChaseTerms& Out, FString& Error) const;
+    // The chase layers Holder keeps on Target now (0 when none), the move share they take and the resistance they ignore.
+    int32 ChaseStacksOn(const FLDBodyCombatState& Holder, const FLDBodyCombatState& Target, int64 NowMs) const;
+    // The strongest chase slow any holder keeps on Target (basis points, below a whole stop).
+    bool ChaseSlowOn(const FLDBodyCombatState& Target, int64 NowMs, int64& OutBp, FString& Error) const;
+    // Ends Holder's chase layers and refreshes both bodies' temporary terms.
+    bool EndChase(FLDBodyCombatState& Holder, int64 NowMs, FString& Error);
     bool EmitZonePulse(const FLDCombatZone& Zone, FString& Error);
     int64 NextCardsDueMs(int64 NowMs) const;
 

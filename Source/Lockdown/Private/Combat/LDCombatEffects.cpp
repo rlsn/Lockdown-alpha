@@ -236,6 +236,53 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Hit.TargetMaxHPRatioBp=0;
         Hit.TargetHPRatioBp=0;
     }
+    const bool bDirectFromOther=IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId;
+    // juggle: another skill of the holder striking the body its host knocked, still in flight, hits harder and pushes it
+    // again as far as the host did (once per flight; the new push marks it again for the skill that dealt it).
+    TOptional<FLDDamageFactor> JuggleFactor;
+    if (!Hit.RecordedDamageP2.IsSet() && Source && bDirectFromOther && Hit.Source.Kind==ELDCombatSourceKind::Learned && Body->JuggleUntilMs>=NowMs
+        && Body->JuggleHolder==Source->Victim.EntityId && Body->JuggleFrom!=Hit.Source.DefinitionId && !bProtected)
+    {
+        JuggleFactor=FLDDamageFactor{Body->JuggleCard,Body->JuggleBonusBp};
+        if (!Hit.bKnockbackPull && Hit.KnockbackCm<Body->JuggleKnockCm)
+        {
+            Hit.KnockbackCm=Body->JuggleKnockCm;
+            Hit.KnockbackMs=FMath::Max<int64>(Hit.KnockbackMs,Body->JuggleKnockMs);
+            Hit.KnockbackSource=Hit.Source;
+        }
+        LedgerCardTriggered(*Source,Body->JuggleCard);
+        Body->JuggleHolder.Invalidate();
+        Body->JuggleUntilMs=0;
+    }
+    // bulk_shove: the host's hits shove each struck body away, further by every hp_step of max HP the holder has over it, and
+    // add a share of the holder's bonus max HP (copies add).
+    if (!Hit.RecordedDamageP2.IsSet() && Source && bDirectFromOther && Hit.Source.Kind==ELDCombatSourceKind::Learned && !bProtected)
+    {
+        TArray<FLDPassiveEffectRef> Shoves;
+        if (!CardsOn(Source->AttributeProjection,ELDDemoEffectOp::BulkShove,Hit.Source,Shoves,Error)) { return false; }
+        double ShoveCm=0;
+        int64 HpBp=0;
+        for (const FLDPassiveEffectRef& Ref : Shoves)
+        {
+            const auto Cm=[](const FLDDemoRational& V) { return V.Denominator>0 ? double(V.Numerator)/double(V.Denominator) : 0.; };
+            const int64 OverP2=FMath::Max<int64>(Source->Resources.MaxHpP2-Body->Resources.MaxHpP2,0);
+            const int64 Steps=Ref.Effect.LimitP2>0 ? OverP2/Ref.Effect.LimitP2 : 0;
+            ShoveCm+=Cm(Ref.Effect.DistanceCm)+double(Steps)*Cm(Ref.Effect.ExtraDistanceCm);
+            HpBp+=Ref.Effect.MaxHPRatioBp;
+        }
+        if (ShoveCm>0)
+        {
+            if (!Hit.bKnockbackPull && Hit.KnockbackCm<ShoveCm)
+            {
+                Hit.KnockbackCm=ShoveCm;
+                Hit.KnockbackMs=FMath::Max<int64>(Hit.KnockbackMs,Content->Get().Parameters.Elements.PushMs);
+                Hit.KnockbackSource=Hit.Source;
+            }
+            const int64 BonusP2=BonusMaxHpP2Of(*Source);
+            Hit.BaseP2+=BonusP2>0 && HpBp>0 ? BonusP2/10000*HpBp+BonusP2%10000*HpBp/10000 : 0;
+            LedgerCardTriggered(*Source,Shoves[0].Key);
+        }
+    }
     const bool bRecordedDamage=Hit.RecordedDamageP2.IsSet();
     const bool bCritical=Hit.bCritical;
     FLDDamageEvaluationInput Evaluation;
@@ -248,6 +295,17 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     if (Hit.MaxHPRatioBp!=0) { Evaluation.SourceMaxHPP2=Hit.SourceMaxHPP2; }
     // The #147 shared breach cuts the resistance by its stacks' flat terms.
     Evaluation.TargetResistanceP2=bRecordedDamage ? 0 : LDCombatKeywords::BreachedResistanceP2(Defence.ResistP2,Body->SharedBreach,NowMs,Keywords);
+    // chase_steal: the holder's own hits ignore its layers' share of the chased body's resistance (no other body's hits do).
+    if (!bRecordedDamage && Source && Evaluation.TargetResistanceP2.IsSet())
+    {
+        if (const int32 Stacks=ChaseStacksOn(*Source,*Body,NowMs); Stacks>0)
+        {
+            FChaseTerms Chase;
+            if (!ChaseTermsOf(Source->AttributeProjection,Chase,Error)) { return false; }
+            const int64 IgnoredP2=Chase.ResistP2>0 && Stacks>MAX_int64/Chase.ResistP2 ? MAX_int64 : int64(Stacks)*Chase.ResistP2;
+            Evaluation.TargetResistanceP2=FMath::Max<int64>(0,Evaluation.TargetResistanceP2.GetValue()-IgnoredP2);
+        }
+    }
     Evaluation.TargetHPP2=Body->Resources.HpP2;
     const int64 ShieldBeforeP2=Body->Resources.ShieldP2;
     Evaluation.TargetShieldP2=ShieldBeforeP2;
@@ -258,6 +316,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     TArray<FLDDamageFactor> Factors;
     TArray<FLDCombatSetupMark> SetupTaken;
     if (!bRecordedDamage && !HitFactors(Source,*Body,Hit,NowMs,Factors,SetupTaken,Error)) { return false; }
+    if (JuggleFactor.IsSet()) { Factors.Add(JuggleFactor.GetValue()); }
     bool bFactorCapped=false;
     if (!LDTactical::DamageFactorProduct(Factors,Content->Get().Parameters.DamageFactorTechCapBp,Evaluation.DamageFactorBp,
         bFactorCapped,Error))
@@ -1277,6 +1336,23 @@ bool ALDCombatDirector::RefreshTemporary(FLDBodyCombatState& Body, ALDCharacter*
         Bonus.Stat=ELDDemoBonusStat::AttackSpeedBonusRatio;
         Bonus.Amount=CardHasteBp;
         Terms.Bonuses.Add(Bonus);
+    }
+    // chase_steal: the holder runs faster by every layer's share; a chased body is slowed by the strongest chase on it (the
+    // strongest slow of all, as any slow).
+    const FLDBodyCombatState* Chased=Body.ChaseStacks>0 ? FindBody(Body.ChaseTarget) : nullptr;
+    if (const int32 Stacks=Chased ? ChaseStacksOn(Body,*Chased,NowMs) : 0; Stacks>0)
+    {
+        FChaseTerms Chase;
+        if (!ChaseTermsOf(Body.AttributeProjection,Chase,Error)) { return false; }
+        FLDDemoStatBonus Bonus;
+        Bonus.Stat=ELDDemoBonusStat::MoveSpeedBonusRatio;
+        Bonus.Amount=int64(Stacks)*Chase.MoveBp;
+        if (Bonus.Amount>0) { Terms.Bonuses.Add(Bonus); }
+    }
+    {
+        int64 ChasedBp=0;
+        if (!ChaseSlowOn(Body,NowMs,ChasedBp,Error)) { return false; }
+        Terms.MoveSlowBp=FMath::Max(Terms.MoveSlowBp,ChasedBp);
     }
     // card_eagle_stance: +AttackRangeCmFlat while standing still >= delay (plus linger after moving).
     if (IsEagleStanceActive(Body,NowMs))
