@@ -526,8 +526,8 @@ private:
     // The registered floor height of the turf and of each delivery gate (their public 3D centres).
     double TurfFloorZ = 0;
     TArray<double> GateFloorZ;
-    // A completed spray's rewards (attribute points within the cap, the sprayer's shield), settled at the next
-    // Transactions boundary.
+    // A completed spray's attribute points (within the cap; its shield lands at the mint), settled at the next
+    // Transactions boundary or the settlement boundary of a close waiting on them; no result locks before.
     struct FLDMintReward { FGuid Sprayer; uint64 Emblem = 0; uint32 Spray = 0; };
     TArray<FLDMintReward> PendingMintRewards;
     bool SettleMintRewards(const FLDGameplayWritePermit& Permit, FString& Error);

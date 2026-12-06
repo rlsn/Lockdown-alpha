@@ -37,7 +37,7 @@
 `Motion → Session → Actions → Effects → DeathsAndRewards → RespawnsAndWorld → Transactions → Capture → Close → Publish`。
 
 - 截止与冷却用 `int64` 毫秒；客户端倒计时到零不自行触发复活、就绪或判胜。
-- 地盘喷漆与交章先结清同一时刻的进出、硬控、死亡与离局；结果锁定后立即关闭写闸，后续动作、效果或奖励不再改写胜负。
+- 地盘喷漆与交章先结清同一时刻的进出、硬控、死亡与离局；喷满护盾在产章时当场发放，喷满属性点与欠付奖励结清前不锁定结果；结果锁定后立即关闭写闸，后续动作、效果或奖励不再改写胜负。
 - 网络 RPC 与 AI 入口只校验形状并入队；状态变更只在对应阶段持有效 `FLDGameplayWritePermit` 执行。
 
 ## SC-04：死亡、休息、断线、终局与新局

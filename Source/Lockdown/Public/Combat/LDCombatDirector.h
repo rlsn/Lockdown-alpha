@@ -1407,7 +1407,7 @@ public:
     bool CanUseRecoveryPack(const FLDCombatBodyRef& Body) const;
     bool RecoverContender(const FLDCombatBodyRef& Body,int64 MissingBp,int64 MaxBp,int64 MomentumP2,
         const FLDGameplayWritePermit& Permit,FString& Error,int64 FlatHealP2 = 0);
-    // Transactions: a completed final spray shields its living sprayer with MaxBp of his max HP for DurationMs.
+    // Capture, at the mint: a completed final spray shields its living sprayer with MaxBp of his max HP for DurationMs.
     bool GrantMintShield(const FLDCombatBodyRef& Body,int64 MaxBp,int64 DurationMs,const FLDGameplayWritePermit& Permit,FString& Error);
     bool CancelCampWindup(const FLDCombatBodyRef& Body,const FLDGameplayWritePermit& Permit,FString& Error);
     FLDCampResetPrepareResult PrepareCampReset(const FLDCampResetInput& Input, const FLDGameplayWritePermit& Permit) const;
