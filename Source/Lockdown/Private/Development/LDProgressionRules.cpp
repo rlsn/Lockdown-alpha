@@ -1028,6 +1028,13 @@ bool LDProgression::DefaultCardTarget(const FLDDemoContentDefinitions& Content, 
             FLDCardTarget Candidate = Out;
             Candidate.Active = Active.Id;
             if (Definition->Form == ELDCardForm::Build && CardTargetReason(Content, Build, Id, Candidate) != ELDGrowthReason::None) { continue; }
+            // An element card the body also takes skips a skill it could not really go on (its cost past the bar, say), so it
+            // falls back to the body below.
+            if (LDSkillCraft::SitsOnBody(*Definition))
+            {
+                const EInstallFit Fit = CheckInstall(Content, Build, Id, Candidate).Fit;
+                if (Fit != EInstallFit::Fits && Fit != EInstallFit::Full) { continue; }
+            }
             if (Shared > Best || (Shared == Best && Load < BestLoad))
             {
                 Best = Shared;

@@ -1343,9 +1343,67 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
     // ---- The source's cards.
     // Y22: positive damage (not over time) ends the charge.
     if (Damage.DamageP2>0 && !Hit.bBurnTick && !Hit.bDotTick) { Source->IdleSinceMs=NowMs; }
-    if (!bEffective) { return true; }
     const bool bBasic=Hit.HitClass==ELDCombatHitClass::BasicPrimary && !Hit.bRider;
     const bool bNative=IsNativeDirectHit(Hit);
+    // The chase and the hand-off answer a landed hit whatever it dealt (a 非攻击 host deals nothing).
+    // chase_steal: a body copy lays a layer with every primary basic on its target; a build copy marks its host's target, and
+    // the holder's basics on a marked target lay layers too (one set of layers per holder). Another target starts over; an
+    // extra strike on another body (a sweep, a contact) neither lays nor moves the chase.
+    if ((bBasic || bNative) && !(Hit.bExtraStrike && !(Source->ChaseTarget==Hit.Target)))
+    {
+        FChaseTerms Chase;
+        if (!ChaseTermsOf(Source->AttributeProjection,Chase,Error)) { return false; }
+        if (Chase.MaxStacks>0)
+        {
+            TArray<FLDPassiveEffectRef> Marks;
+            if (bNative && !CardsOn(Source->AttributeProjection,ELDDemoEffectOp::ChaseSteal,Hit.Source,Marks,Error)) { return false; }
+            Marks.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.Effect.ExtraDurationMs<=0; });
+            if (!Marks.IsEmpty())
+            {
+                Source->ChaseMarkTarget=Hit.Target;
+                if (!LDMatchLifecycle::AddDurationMs(NowMs,Chase.WindowMs,Source->ChaseMarkUntilMs,Error)) { return false; }
+                LedgerCardTriggered(*Source,Marks[0].Key);
+            }
+            const bool bMarked=Source->ChaseMarkTarget==Hit.Target && NowMs<=Source->ChaseMarkUntilMs;
+            if ((bBasic && (Chase.bBody || bMarked)) || !Marks.IsEmpty())
+            {
+                const bool bSame=Source->ChaseTarget==Hit.Target && Source->ChaseStacks>0;
+                if (!bSame && Source->ChaseStacks>0 && !EndChase(*Source,NowMs,Error)) { return false; }
+                Source->ChaseTarget=Hit.Target;
+                Source->ChaseStacks=bSame ? FMath::Min(Source->ChaseStacks+1,Chase.MaxStacks) : 1;
+                if (!LDMatchLifecycle::AddDurationMs(NowMs,Chase.GraceMs,Source->ChaseUntilMs,Error)
+                    || !RefreshTemporary(*Source,ActorOf(*Source),NowMs,Error)
+                    || !RefreshTemporary(Target,ActorOf(Target),NowMs,Error)) { return false; }
+            }
+        }
+    }
+    // element_handoff: the host's elements on this hit wait for the holder's next release of another skill.
+    if (bNative && Hit.Source.Kind==ELDCombatSourceKind::Learned)
+    {
+        TArray<FLDPassiveEffectRef> Hands;
+        if (!CardsOn(Source->AttributeProjection,ELDDemoEffectOp::ElementHandoff,Hit.Source,Hands,Error)) { return false; }
+        uint8 Elements=Hit.NativeElements;
+        int32 Burn=FMath::Max(Hit.BurnStacks,Hit.CardBurnStacks);
+        if (Burn>0) { Elements|=LDCombatElements::Bit(ELDCombatElement::Fire); }
+        for (const FLDCombatHit::FCardElementEntry& Row : Hit.CardElements) { Elements|=LDCombatElements::Bit(Row.Element); }
+        if (!Hands.IsEmpty() && Elements!=0)
+        {
+            // The same skill's hand-off still open (its ground marks at release, an earlier hit): the elements add up.
+            if (Source->HandoffFrom==Hit.Source.DefinitionId && Source->HandoffElements!=0 && NowMs<=Source->HandoffUntilMs)
+            {
+                Elements|=Source->HandoffElements;
+                Burn=FMath::Max(Burn,Source->HandoffBurnStacks);
+            }
+            int64 WindowMs=0;
+            for (const FLDPassiveEffectRef& Ref : Hands) { WindowMs=FMath::Max(WindowMs,Ref.Effect.DurationMs); }
+            Source->HandoffElements=Elements;
+            Source->HandoffBurnStacks=Burn;
+            Source->HandoffFrom=Hit.Source.DefinitionId;
+            Source->HandoffCard=Hands[0].Key;
+            if (!LDMatchLifecycle::AddDurationMs(NowMs,WindowMs,Source->HandoffUntilMs,Error)) { return false; }
+        }
+    }
+    if (!bEffective) { return true; }
     const FLDCombatSourceRef Basic{ELDCombatSourceKind::Basic,NAME_None};
     // Lifesteal heals: the basic's own (SnapshotOnHit) heals in ApplyHit; Y10 extends the holder's lifesteal to skills and
     // K15 heals a share of the host skill's damage.
@@ -1606,37 +1664,6 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
             if (!RefreshTemporary(*Source,ActorOf(*Source),NowMs,Error)) { return false; }
         }
     }
-    // chase_steal: a body copy lays a layer with every primary basic on its target; a build copy marks its host's target, and
-    // the holder's basics on a marked target lay layers too (one set of layers per holder). Another target starts over; an
-    // extra strike on another body (a sweep, a contact) neither lays nor moves the chase.
-    if ((bBasic || bNative) && !(Hit.bExtraStrike && !(Source->ChaseTarget==Hit.Target)))
-    {
-        FChaseTerms Chase;
-        if (!ChaseTermsOf(Source->AttributeProjection,Chase,Error)) { return false; }
-        if (Chase.MaxStacks>0)
-        {
-            TArray<FLDPassiveEffectRef> Marks;
-            if (bNative && !CardsOn(Source->AttributeProjection,ELDDemoEffectOp::ChaseSteal,Hit.Source,Marks,Error)) { return false; }
-            Marks.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.Effect.ExtraDurationMs<=0; });
-            if (!Marks.IsEmpty())
-            {
-                Source->ChaseMarkTarget=Hit.Target;
-                if (!LDMatchLifecycle::AddDurationMs(NowMs,Chase.WindowMs,Source->ChaseMarkUntilMs,Error)) { return false; }
-                LedgerCardTriggered(*Source,Marks[0].Key);
-            }
-            const bool bMarked=Source->ChaseMarkTarget==Hit.Target && NowMs<=Source->ChaseMarkUntilMs;
-            if ((bBasic && (Chase.bBody || bMarked)) || !Marks.IsEmpty())
-            {
-                const bool bSame=Source->ChaseTarget==Hit.Target && Source->ChaseStacks>0;
-                if (!bSame && Source->ChaseStacks>0 && !EndChase(*Source,NowMs,Error)) { return false; }
-                Source->ChaseTarget=Hit.Target;
-                Source->ChaseStacks=bSame ? FMath::Min(Source->ChaseStacks+1,Chase.MaxStacks) : 1;
-                if (!LDMatchLifecycle::AddDurationMs(NowMs,Chase.GraceMs,Source->ChaseUntilMs,Error)
-                    || !RefreshTemporary(*Source,ActorOf(*Source),NowMs,Error)
-                    || !RefreshTemporary(Target,ActorOf(Target),NowMs,Error)) { return false; }
-            }
-        }
-    }
     // Y24: every direct hit records a mark toward the tally.
     if (!Hit.bReflect && !Hit.bBurnTick && !Hit.bPeriodic && !Hit.bStatusSettle && !Hit.bRider && !Hit.bFromShieldTrigger
         && !OnTallyHit(*Source,Hit,NowMs,Error)) { return false; }
@@ -1657,26 +1684,6 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
             Rider.bRider=true;
             PendingHits.Add(MoveTemp(Rider));
             LedgerCardTriggered(*Source,Lends[0].Key);
-        }
-    }
-    // element_handoff: the host's elements on this hit wait for the holder's next release of another skill.
-    if (bNative && Hit.Source.Kind==ELDCombatSourceKind::Learned)
-    {
-        TArray<FLDPassiveEffectRef> Hands;
-        if (!CardsOn(Source->AttributeProjection,ELDDemoEffectOp::ElementHandoff,Hit.Source,Hands,Error)) { return false; }
-        uint8 Elements=Hit.NativeElements;
-        int32 Burn=FMath::Max(Hit.BurnStacks,Hit.CardBurnStacks);
-        if (Burn>0) { Elements|=LDCombatElements::Bit(ELDCombatElement::Fire); }
-        for (const FLDCombatHit::FCardElementEntry& Row : Hit.CardElements) { Elements|=LDCombatElements::Bit(Row.Element); }
-        if (!Hands.IsEmpty() && Elements!=0)
-        {
-            int64 WindowMs=0;
-            for (const FLDPassiveEffectRef& Ref : Hands) { WindowMs=FMath::Max(WindowMs,Ref.Effect.DurationMs); }
-            Source->HandoffElements=Elements;
-            Source->HandoffBurnStacks=Burn;
-            Source->HandoffFrom=Hit.Source.DefinitionId;
-            Source->HandoffCard=Hands[0].Key;
-            if (!LDMatchLifecycle::AddDurationMs(NowMs,WindowMs,Source->HandoffUntilMs,Error)) { return false; }
         }
     }
     return true;

@@ -125,6 +125,9 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
         UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_FORCED_PUSH_REFUSED victim=%s error=%s"),*LDLog::Id(Body.Victim.EntityId),*MoveError);
         return true;
     }
+    // A juggle mark rode the motion this push replaces (ApplyKnockback): it ends with it.
+    Body.JuggleHolder.Invalidate();
+    Body.JuggleUntilMs=0;
     FLDCombatHit Watched=Push;
     Watched.KnockbackCm=PushCm;
     Watched.KnockbackMs=PushMs;

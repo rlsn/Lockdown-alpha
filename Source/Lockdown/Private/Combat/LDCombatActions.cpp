@@ -1976,6 +1976,15 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         Body.ControlAmpBp=0;
         Body.ControlAmpUntilMs=0;
     }
+    // K05: the slow its zones lay (here or where its flight lands, which keeps these terms) lasts longer as its hits' controls do.
+    if (ControlAmpBpNow>0)
+    {
+        for (FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+        {
+            if (Effect.GetOp()==ELDDemoEffectOp::ZoneSlow)
+            { Effect.DurationMs+=Effect.DurationMs/10000*ControlAmpBpNow+Effect.DurationMs%10000*ControlAmpBpNow/10000; }
+        }
+    }
     if (Source.Kind==ELDCombatSourceKind::Learned && !bRecast)
     {
         Body.RecentCasts.RemoveAll([Now](const TPair<FName,int64>& Row) { return Now-Row.Value>10000; });
@@ -2534,19 +2543,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         const double Reach=GroundReachCm;
         ZonePoint=Offset.Size2D()>Reach ? ReleaseFoot+Offset.GetSafeNormal2D()*Reach : FVector(ZonePoint.X,ZonePoint.Y,ReleaseFoot.Z);
     }
-    // K05: the armed bonus lengthens the slow its zones lay as it lengthens its hits' controls (above).
-    FLDCombatActiveTerms AmpedTerms;
-    if (ControlAmpBpNow>0)
-    {
-        AmpedTerms=Terms;
-        for (FLDDemoEffectDefinition& Effect : AmpedTerms.Values.Effects)
-        {
-            if (Effect.GetOp()==ELDDemoEffectOp::ZoneSlow)
-            { Effect.DurationMs+=Effect.DurationMs/10000*ControlAmpBpNow+Effect.DurationMs%10000*ControlAmpBpNow/10000; }
-        }
-    }
-    if (!ReleaseMechanics(Body,Source,ControlAmpBpNow>0 ? AmpedTerms : Terms,ReleaseFoot,ZonePoint,Action.Direction,EffectId,Action.Token,
-        CastLedger,Error)) { return false; }
+    if (!ReleaseMechanics(Body,Source,Terms,ReleaseFoot,ZonePoint,Action.Direction,EffectId,Action.Token,CastLedger,Error)) { return false; }
     // Every damage pulse of this release's zone carries its package (its factors ride on the cast ledger).
     for (FLDCombatZone& Zone : Zones)
     {
