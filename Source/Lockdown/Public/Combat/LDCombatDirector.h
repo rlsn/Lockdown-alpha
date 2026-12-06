@@ -56,8 +56,10 @@ struct FLDCombatDashContact;
 // direct hit of this release already gained MOMENTUM.SkillHit; bAutoRecast marks a
 // K06 repeat (it never repeats again).
 struct FLDCombatHit;
+struct FLDReleaseCardSnapshot;
 struct FLDCombatCastLedger
 {
+    TSharedPtr<const FLDReleaseCardSnapshot> ReleaseCards;
     TArray<FLDCombatBodyRef> MomentumStruck;
     // The bodies this release already hard-controlled: one release controls each body once (bounces, pierces, pulses and
     // repeats included).
@@ -72,6 +74,7 @@ struct FLDCombatCastLedger
     // cost in all (GrantCastRefund), so no skill and passive set gains net momentum from its own release.
     int64 RefundCapP2=0, RefundedP2=0;
     TArray<FLDDamageFactor> Factors;
+    int64 RuneSpellAmpBp = 0;
     bool bAutoRecast=false;
     // Hit riders of this release (a build card's momentum gain, momentum steal and dash back, LDCombatBranchDirector.cpp):
     // applied by every native direct hit it lands. RiderStruck: the bodies a once-per-target rider already reached.
@@ -129,7 +132,7 @@ struct FLDCombatCastLedger
     FLDCombatBodyRef AttachTo;
     // When the creations were first seen riding it (their public Attached cue); -1 before.
     int64 AttachCuedAtMs=-1;
-    // shield_store: the release's hit payload went into the shield it granted instead of its delivery.
+    // shield_store: a shield branch carries a copy of the release payload until break or expiry.
     bool bStored=false;
 };
 
@@ -160,8 +163,7 @@ struct FLDCombatBranchState
         // Auto-empower: the serial of the empowered release that granted this layer (0 = ordinary); every burst of the
         // layer (its own, S13 A1's, Y06's) is part of that action (rule E1).
         int32 EmpowerSerial=0;
-        // shield_store: the release whose payload this layer holds (StoredP2: the layer's granted amount); it bursts when
-        // the layer breaks or runs out.
+        // shield_store: the release whose payload copy this layer holds (StoredP2: the layer's granted amount).
         TSharedPtr<FLDCombatCastLedger> Stored;
         int64 StoredP2=0;
     };
@@ -230,6 +232,11 @@ struct FLDPassiveEffectRef
         default: return false;
         }
     }
+};
+
+struct FLDReleaseCardSnapshot
+{
+    TArray<FLDPassiveEffectRef> Strikes, Spends, Guards, Leeches, Hastes, Setups, Flights, Fuels;
 };
 
 // One learned active (or the innate D) as its release compiles it: the authored target and value set with the build and skill
@@ -436,6 +443,9 @@ struct FLDBodyCombatState
     TArray<FLDCombatRoot> Roots;
     TArray<FLDCombatSlow> Slows;
     TArray<FLDCombatTimedBonus> TimedBonuses;
+    FGuid RuneShieldLayer;
+    bool bRuneStealthBroken = false;
+    bool HasRune(ELDFieldPickupKind Kind, int64 NowMs) const;
     // Hard-control diminishing returns of this life (LDCombatControl::DiminishHardControl).
     FLDHardControlChain HardControl;
     // Crowd protection: the forced-displacement diminishing and steady window, and the rolling hard-control budget.
@@ -463,8 +473,7 @@ struct FLDBodyCombatState
     TMap<FName,int32> TallyDoubleMarks;
     // push_transfer: the push this body last took on from another (each body takes one release's push once).
     FGuid TransferredEffectId;
-    // tab: the payloads another body's release withheld on this one (FLDCombatHit, controls and elements kept, damage at the
-    // tab's share), settled by that body's next primary basic hit here before UntilMs.
+    // tab: damage recorded from another body's hit, settled by its next primary basic or at UntilMs.
     struct FTab { TSharedPtr<const FLDCombatHit> Withheld; FGuid Holder; int64 UntilMs=0; };
     TArray<FTab> Tabs;
     // blink_back: until UntilMs a press of Skill's key while it cools down dashes this body to the nearest creation or zone
@@ -717,6 +726,8 @@ struct FLDCombatHit
     FLDCombatSourceRef Source;
     ELDCombatHitClass HitClass=ELDCombatHitClass::None;
     int64 BaseP2=0, ADRatioBp=0, APRatioBp=0;
+    // A tab's already evaluated damage share; shields and protection are still read when it settles.
+    TOptional<int64> RecordedDamageP2;
     int64 SourceADP2=0, SourceAPP2=0;
     // Coefficient of the source's max HP and that max HP snapshotted at release.
     int64 MaxHPRatioBp=0, SourceMaxHPP2=0;
@@ -730,7 +741,7 @@ struct FLDCombatHit
     // settled by the release's payload at KnockbackPierceBp.
     int32 KnockbackPierce=0;
     int64 KnockbackPierceBp=0;
-    // demolish: bags take DemolishBp of this hit; the release's area ends enemy traps and zones.
+    // demolish: struck bags end immediately; their blast and reached traps use this release's full payload.
     int64 DemolishBp=0;
     // tether: the first body the release strikes is tied to its caster (FLDCombatTether).
     int64 TetherMs=0;
@@ -827,7 +838,7 @@ struct FLDCombatHit
     // The rot this hit applies when it differs from COMBAT.Rot* (S21 A1's cut and duration, N3 B1's longer rot); 0 = approved.
     int64 RotCutBp=0, RotMs=0;
     bool bBurnTick=false;            // a burn tick: no crit, no on-hit, never a Q/W hit for passives
-    bool bDotTick=false;             // a bleed or rot tick: damage over time like a burn tick (OnBurnDealtCards)
+    bool bDotTick=false;             // a bleed or rot tick: damage over time like a burn tick
     int64 AttackSlowBp=0, AttackSlowMs=0;
     // Delivery scaling is separate from the additive damage bonus pool (impact outer ring, for example).
     int64 DeliveryScaleBp=10000;
@@ -851,6 +862,7 @@ struct FLDCombatHit
     int32 CardBurnStacks=0;
     FLDCombatSourceRef CardBurnSource;
     TArray<FCardElementEntry> CardElements;
+    const FCardElementEntry* FirstNonFireCardElement() const;
     // #345: monster damage scale and projectile flight distance terms.
     int64 MonsterMultiplierBp=0;
     double FlightDistanceCm=0;
@@ -963,7 +975,7 @@ struct FLDCombatBag
     // escort_bag: the bag follows FollowCm from its owner, FollowAngleDeg round from straight behind (the second copy's bag
     // 180: in front); it stops flights, not bodies, and leaves without a blast.
     bool bEscort=false;
-    // link_line: a stake stands in place, leaves without a blast and ends every link line of its skill (LinkSegments).
+    // link_line: a stake stands in place and ends every link line of its skill (LinkSegments).
     bool bStake=false;
     // ground_relocate: moved to its owner's dash end once already (never again).
     bool bRelocated=false;
@@ -1421,6 +1433,10 @@ public:
     // ---- Field rewards.
     // Transactions: applies the approved airdrop healing, momentum and timed move-speed rewards to its living claimant.
     // False only on an authority fault; bOutApplied is false when the body is already gone or dying.
+    bool ApplyRune(const FLDCombatBodyRef& Ref, ELDFieldPickupKind Kind, const FLDGameplayWritePermit& Permit, FString& Error);
+    uint8 ActiveRunes(const FGuid& Entity, int64 NowMs) const;
+    bool HasRuneSight(const FGuid& Entity) const;
+    bool IsRuneHidden(const FLDCombatBodyRef& Target) const;
     bool ApplyAirdropReward(const FGuid& Contender, const FLDGameplayWritePermit& Permit, bool& bOutApplied,
         FLDAirdropRewardFact& Out, FString& Error);
 
@@ -1636,8 +1652,8 @@ private:
     // projectile_return on a knocked body: it flies back to the caster's foot at the release (once).
     bool ReturnPush(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatHit& Push, double FlownCm, int64 NowMs, FString& Error);
     // projectile_flight_amp of Source's skill for a flight of FlownCm (0 without the card); OutKey names the card.
-    bool FlightAmpBp(const FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, double FlownCm, int64& OutBp, FName& OutKey,
-        FString& Error) const;
+    bool FlightAmpBp(const FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, const FLDReleaseCardSnapshot* ReleaseCards,
+        double FlownCm, int64& OutBp, FName& OutKey, FString& Error) const;
     // projectile_flight_amp on a knocked body its skill's flight stopped: it takes the amp's share of that skill's damage
     // package for the distance it flew (the impact damage itself is amplified through FLDCombatHit::FlightDistanceCm).
     bool QueueFlightCrash(const FLDCombatKnockbackImpact& Impact, const FLDCombatBodyRef& Target, double FlownCm, FString& Error);
@@ -1656,14 +1672,14 @@ private:
     // A push of a carrier the release left, with the release's push riders (RoutePush leaves the distance to the caller).
     FLDCombatHit RoutePush(const FLDCombatCastLedger* Ledger, const FGuid& EffectId, const FLDCombatBodyRef& Target,
         const FLDCombatBodyRef& From, const FGuid& Credit, const FLDCombatSourceRef& Source, double PushCm, int64 PushMs) const;
-    // shield_store: LayerId (AmountP2) holds Ledger's payload until it breaks or runs out (BurstStoredShield).
+    // shield_store: LayerId (AmountP2) holds a copy of Ledger's payload until break or expiry (BurstStoredShield).
     void StoreInShield(FLDBodyCombatState& Body, const FGuid& LayerId, const TSharedPtr<FLDCombatCastLedger>& Ledger);
-    bool BurstStoredShield(FLDBodyCombatState& Body, const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 StoredP2, int64 AbsorbedBp,
+    bool BurstStoredShield(FLDBodyCombatState& Body, const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 StoredP2, bool bBroken,
         const FLDCombatSourceRef& Exit, FString& Error);
     // creation_burst: a bag or trap carrying Payload ended at Centre.
     bool CreationEnded(const FLDCombatHit& Payload, const FVector& Centre, FString& Error);
     // The routes of one hit (tab withholding before it resolves; share/return yields and zone_attach after it commits).
-    void WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs);
+    void WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs, int64 DamageP2);
     void SettleTabs(const FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 NowMs);
     bool OnRouteHit(const FLDCombatHit& Hit, FLDBodyCombatState& Target, bool bNativeDirect, int64 NowMs, FString& Error);
     // zone_attach every step; link_line crossings.
@@ -1877,6 +1893,8 @@ private:
     // ---- #147 build v7 keywords (LDCombatKeywordsDirector.cpp).
     bool KeywordTerms(FLDKeywordTerms& Out, FString& Error) const;
     // The level a body's G(L) reads: a contender's build level; camp bodies use level 1.
+    void ApplyArcaneRune(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
+        int64 NowMs, FLDCombatActiveTerms& Terms) const;
     int32 GrowthLevelOf(const FLDBodyCombatState& Body) const;
     // Shared breach of one committed hit on Target: the hit's own stacks and its living source's held breach triggers
     // (basic_stacks on a primary basic, A14). Fire (hit layers, card layers) is an element (ApplyElements).
@@ -2073,8 +2091,7 @@ private:
     // Issue #292 P5 cards: D04/D09 on a perfect dodge of Body; Y06 on a broken shield of Holder; Y29 a share of the burn damage
     // Source dealt as its shield; Y24's tally of a hit of Source on Target.
     bool OnShieldBrokenCards(FLDBodyCombatState& Holder, int64 NowMs, FString& Error, int32 EmpowerSerial=0);
-    bool OnBurnDealtCards(FLDBodyCombatState& Source, int64 BurnDamageP2, const FLDCombatSourceRef& BurnSource, int64 NowMs,
-        FString& Error);
+    bool OnDamageDealtCards(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 ActualDamageP2, int64 NowMs, FString& Error);
     bool OnTallyHit(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
     // D07: an innate dash ramming Target deals the card's damage and pushes it away.
     bool DashRamHit(FLDBodyCombatState& Body, const FLDCombatDashContact& Dash, const FLDCombatBodyRef& Target, FString& Error);
@@ -2116,7 +2133,7 @@ private:
     // K01/D02: a hit of the host skill (or the hosted dash's contact) cuts the other learned skills' remaining cooldowns, once
     // per release EffectId and copy.
     bool HasteOtherActives(FLDBodyCombatState& Holder, const FLDCombatSourceRef& Host, const FGuid& EffectId, int64 NowMs,
-        FString& Error);
+        const FLDReleaseCardSnapshot* ReleaseCards, FString& Error);
     // K02/K04/K17 and K01 on one hit of a host skill (A03 counts a third basic step as one hit of every skill).
     bool OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCombatHit& Hit, const FLDCombatSourceRef& Host, int64 NowMs,
         FString& Error);

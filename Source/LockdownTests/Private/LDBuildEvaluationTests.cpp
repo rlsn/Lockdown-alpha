@@ -596,14 +596,18 @@ bool RunWorkshopPlan(FAutomationTestBase& Test)
     auto Stored = Rest;
     Stored.Self.Cards = {Card(2, Encore)};
     bGood &= Fails(TEXT("A skill place the build has not learned"), Stored, Unlearned, FLDEvaluationProfileState(), TEXT("is not learned"));
-    // Cards and deliveries change only in a rest: a planned field card step fails the plan (FieldBuild).
+    // Field card installation uses the production command gate.
     FLDEvaluationProfile FieldCard = Plan;
     FieldCard.Build = {Step(EKind::InstallCard, EWindow::Field, Encore)};
     FieldCard.Build[0].TargetKind = ELDCardTargetKind::Skill;
     FieldCard.Build[0].TargetId = Hose;
     auto FieldStored = Fight;
     FieldStored.Self.Cards = {Card(2, Encore)};
-    bGood &= Fails(TEXT("A field card step"), FieldStored, FieldCard, FLDEvaluationProfileState(), TEXT("FieldBuild"));
+    FLDOpponentPolicyState FieldPolicy;
+    FLDEvaluationProfileState FieldState;
+    Decision = LDEvaluationPolicy::Decide(FieldStored, C, FieldCard, FieldPolicy, FieldState);
+    bGood &= Test.TestTrue(TEXT("A stored card may be installed while fighting"),
+        FieldState.Phase != ELDEvaluationPhase::Failed && Decision.Build.Kind == EBuild::InstallCard);
     // A refused step backs off on its own key, and fails the plan once the retry policy gives up.
     FLDOpponentPolicyState Refusing;
     FLDEvaluationProfileState Refused;

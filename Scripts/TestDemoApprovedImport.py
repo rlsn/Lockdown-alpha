@@ -61,7 +61,7 @@ BUILD_FRAMES = {
     "build_spark": ("电弧", "build", "element"),
     "build_gravity": ("引力", "build", "modify"),
     "build_wall": ("筑墙", "build", "modify"),
-    "build_guard": ("碰瓷护身", "build", "modify"),
+    "build_guard": ("护身", "build", "modify"),
     "build_mend": ("回春", "build", "modify"),
     "build_leech": ("吸血", "build", "modify"),
     "build_mine": ("地雷", "build", "modify"),
@@ -102,7 +102,7 @@ BUILD_FRAMES = {
     "build_all_in": ("梭哈", "build", "modify"),
     "build_ice": ("留痕", "build", "element"),
     "build_wave": ("一波接一波", "build", "element"),
-    "build_burn_guard": ("烤火取暖", "build", "convert"),
+    "build_burn_guard": ("伤害转盾", "build", "convert"),
     "build_ap_push": ("隔山打牛", "build", "convert"),
     "build_tally": ("揍一下记一笔", "build", "grow"),
     "build_ball_kick": ("拿你当球踢", "build", "trigger"),
@@ -193,14 +193,14 @@ CARD_FRAMES = {
     "card_double_dash": ("两段冲刺", "body", "modify"),
     "card_pass_through": ("穿人而过", "body", "modify"),
     "card_head_down": ("闷头撞到底", "body", "modify"),
-    "card_ice_trail": ("一路留痕", "body", "element"),
+    "card_ice_trail": ("冲刺留痕", "body", "element"),
     "card_move_turf": ("挪地盘", "body", "element"),
     "card_takedown": ("人头刷新", "body", "trigger"),
     "card_hang_on": ("死扛", "body", "trigger"),
     "card_thick_hide": ("皮糙肉厚", "body", "convert"),
     "card_punch_heal": ("揍人续命", "body", "convert"),
     "card_kill_streak": ("越杀越猛", "body", "grow"),
-    "card_live_wire": ("浑身带电", "body", "element"),
+    "card_live_wire": ("浑身带刺", "body", "element"),
     "card_spellblade_echo": ("咒刃回响", "body", "trigger"),
     "card_heavy_mallet": ("千斤重锤", "body", "convert"),
     "card_skate_blade": ("溜冰场", "body", "trigger"),
@@ -217,6 +217,15 @@ CARD_FRAMES = {
     "build_gang": ("拉帮结派", "build", "trigger"),
     "build_tab": ("记在账上", "build", "trigger"),
     "build_on_my_way": ("说到就到", "build", "modify"),
+    "build_shield_reserve": ("留三分底气", "build", "convert"),
+    "build_shield_strike": ("盾厚拳硬", "build", "convert"),
+    "card_spiky_hide": ("扎手", "body", "trigger"),
+    "card_iron_hedgehog": ("铁刺猬", "body", "convert"),
+    "card_setup_line": ("先手铺垫", "build", "trigger"),
+    "card_combo_chain": ("连招", "build", "modify"),
+    "card_charge_up": ("蓄势", "body", "grow"),
+    "card_eagle_stance": ("站桩", "body", "modify"),
+    "card_heated_up": ("盯死一个", "body", "grow"),
 }
 
 
@@ -263,7 +272,7 @@ class ApprovedDemoData(unittest.TestCase):
         self.assertEqual([row["id"] for row in self.data["abilities"]], sorted(CRAFTED_NAMES))
         self.assertFalse({"attributes", "opening_cards"} & set(self.data))
         self.assertEqual((self.data["identity"]["schema_version"], self.data["identity"]["handler_revision"],
-                          self.data["identity"]["projection_revision"]), (9, 16, 12))
+                          self.data["identity"]["projection_revision"]), (10, 18, 12))
         self.assertIn("#292 P5 cards, vouchers, rest shop, pick tickets and chains approved", approval["decision"])
         self.assertIn("#287 P2 build cards and P4 elements, reactions, ground states and N1-N3 approved", approval["decision"])
         self.assertFalse({"components", "workshop_capacity"} & (set(self.data) | set(self.data["progression"])))
@@ -365,6 +374,26 @@ class ApprovedDemoData(unittest.TestCase):
             ("FIELD.SpawnSeparationCm", "cm", "2400"),
             ("FIELD.SpawnCaptureDistanceCm", "cm", "2000"),
             ("FIELD.SpawnPatrolMarginCm", "cm", "600"),
+            ("RUNE.GroundSec", "ms", "20"),
+            ("RUNE.LowDrop", "ratio", "0.08"),
+            ("RUNE.HighDrop", "ratio", "0.16"),
+            ("RUNE.EliteDrop", "ratio", "0.24"),
+            ("RUNE.AncientDrop", "ratio", "0.32"),
+            ("RUNE.SpeedWeight", "ratio", "0.25"),
+            ("RUNE.ArcaneWeight", "ratio", "0.20"),
+            ("RUNE.StealthWeight", "ratio", "0.15"),
+            ("RUNE.ShieldWeight", "ratio", "0.25"),
+            ("RUNE.DamageWeight", "ratio", "0.15"),
+            ("RUNE.SpeedSec", "ms", "12"),
+            ("RUNE.ArcaneSec", "ms", "16"),
+            ("RUNE.StealthSec", "ms", "30"),
+            ("RUNE.ShieldSec", "ms", "16"),
+            ("RUNE.DamageSec", "ms", "12"),
+            ("RUNE.SpeedBonus", "ratio", "0.20"),
+            ("RUNE.ArcaneCut", "ratio", "0.20"),
+            ("RUNE.ShieldMaxHP", "ratio", "0.15"),
+            ("RUNE.DamageBaseAD", "ratio", "0.80"),
+            ("RUNE.DamageSpellAmp", "ratio", "0.15"),
             ("FIELD.MapRecoverySeparationCm", "cm", "1400"),
             ("FIELD.MapRecoverySightCm", "cm", "1400"),
             ("AIRDROP.FieldClearanceCm", "cm", "200"),
@@ -443,6 +472,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("GROUND.FieldTickSec", "ms", ".5"),
             ("GROUND.FieldRatio", "ratio", ".3"),
             ("CARDS.VocabWeight", "ratio", "1.2"),
+            ("CARDS.OfferScoreWeight", "ratio", ".5"),
             ("SHOP.VocabWeight", "ratio", "1.8"),
         ):
             expected[key] = (unit, value)
@@ -452,6 +482,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("EMPOWER.Enabled", 0), ("EMPOWER.SkillHitTargets", 3), ("EMPOWER.DashContactCap", 3), ("EMPOWER.ExtraCount", 2),
             ("EMPOWER.ElementFireBurnStacks", 3),
             ("REWARD.PlayerXP.Base", 70), ("REWARD.PlayerXP.PerLevel", 20), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
+            ("RUNE.MapCount", 3),
             ("FIELD.SpawnPoolMin", 18), ("FIELD.MapRecoveryCount", 10),
             ("CAMP.ReturnDeadEndPlans", 3), ("CAMP.GrowthStagesPerSegment", 3), ("CAMP.GrowthMaxStage", 10), ("AIRDROP.RewardXP", 200), ("AIRDROP.RewardPoints", 1),
             ("CAMP.EliteOpenSegment", 2), ("CAMP.AncientOpenSegment", 3),
@@ -469,7 +500,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("MILESTONE.PickpocketStacks", 3),
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
             ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 1), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
-            ("CARDS.RerollsPerRest", 1),
+            ("CARDS.RerollsPerRest", 1), ("CARDS.RerollWeightFade", 2),
             ("CHAIN.MaxDepth", 16), ("CHAIN.MaxEffectsPerStep", 256), ("AI.CardVocabScore", 2), ("AI.LeaderHuntMaxLevelGap", 2), ("AI.BreakoutCardScore", 5),
             # Spec §3.13, §6.5 and §13 (P5): offer skips, the rest shop (in stat points), chain ends and the AI's skip.
             ("CARDS.SkipPoints", 1), ("CARDS.OfferEveryLevels", 2), ("SHOP.CardSlots", 4), ("SHOP.VocabCardSlots", 2), ("SHOP.CardPrice", 2), ("SHOP.RefreshPrice", 0), ("SHOP.RefreshStep", 1), ("SHOP.SkillPointPrice", 3), ("SHOP.SkillPointMaxPerMatch", 2), ("CHAIN.MinKeySteps", 3),
@@ -634,12 +665,12 @@ class ApprovedDemoData(unittest.TestCase):
         for identity, (_, form, kind) in CARD_FRAMES.items():
             with self.subTest(identity=identity):
                 row = self.catalog.definition(identity)
-                self.assertTrue(previous < row["native_id"] <= 403)
+                self.assertTrue(previous < row["native_id"] <= 412)
                 previous = row["native_id"]
                 self.assertEqual((row["form"], row["type"]), (form, kind))
                 self.assertTrue(1 <= len(row["vocab"]) <= 4 and set(row["vocab"]) <= set(content.CARD_VOCAB))
                 self.assertEqual("choose_element" in row, identity == "card_live_wire")
-        self.assertEqual(len(CARD_FRAMES), 41)
+        self.assertEqual(len(CARD_FRAMES), 50)
 
     def test_retired_content_ids_stay_reserved_and_absent(self):
         ids = content.parse_json((content.ROOT / content.IDS_SOURCE).read_bytes(), "native IDs")

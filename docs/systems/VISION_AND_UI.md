@@ -33,7 +33,8 @@
   推荐位置是 `LDProgression::DefaultCardTarget`；预览与装不上的原因取 `LDHUD::CraftPreview` / `InstallFitReason`，与服务器同一条 `CheckInstall`。
   暂存、折叠、分页与页签（`ShowTab`；自动切换只在 `Present` 里按上面的规则发生）只是本页显示，不发命令；领取与重抽经 `ULDChoicesPanel` 指名批次。
   背包在最小格子也放不下、商店货架超出时同样分页（`TabPages`，换页签回到第一页），不丢任何一张牌或货品；空状态只写事实（「背包空着」「还没装牌」）。
-  野外存活时 HUD 以 `FInput::bReadOnly` 打开本页：`ULDWorkshop::ChangesBuild` 列出的部件点击只提示、不拖动，浏览与加点照常；服务器的 `FieldBuild` 闸门不变。
+  活动对局的选牌与装卸按命令分别读服务器闸门，不以整页只读阻挡；`FInput::bReadOnly` 只用于已关闭对局。生命切换与页面关闭释放本页鼠标捕获并清理手势，不取消已发出的权威请求。
+  「元素」与「元素反应」悬停卡复用 `LDHUD::RulesPage`；单元素数字直接读取批准的内容参数。
   行下的树（`ULDWorkshop::FTree`，命中 `Choice`）只有一棵：技能行的技能图标（命中 `Deliveries`）展开 `LDHUD::DeliveryPicker` 的选项，点一枝经 `SetDelivery`；
   投送树的最后一枝是攻击/非攻击开关（命中 `Toggle`），点一下经 `SetNonAttack` 切换，悬停说明取 `LDHUD::NonAttackToggle`
   （去掉直接伤害、劲耗比例、本卡面补偿与会退回的牌），技能行在非攻击时加「非攻击」标签，技能说明按 `CraftDescription` 的非攻击结果显示。

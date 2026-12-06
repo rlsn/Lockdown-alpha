@@ -13,6 +13,7 @@
 #include "Development/LDDevTestProtocol.h"
 #include "Development/LDDevelopmentDirector.h"
 #include "Development/LDGrowthProtocol.h"
+#include "Development/LDProgressionRules.h"
 #include "Dom/JsonObject.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
@@ -35,7 +36,8 @@
 #include "Vision/LDWorldViewRelay.h"
 
 // Short owned-connection growth scenario (docs/systems/VERIFICATION.md). Two roles, each driving only its own owning
-// connection: Client1 sends a DEV XP grant, a field delivery change and a 非攻击 toggle the server refuses, a point allocation it applies and
+// connection: Client1 selects, installs and uninstalls a card in the field, sends a DEV XP grant,
+// a field delivery change and a 非攻击 toggle the server refuses, a point allocation it applies and
 // one attack order; the Host skips the
 // opening rest, stands next to the client as the target and compares the authority's record with what the client saw.
 // Every check is an invariant ("arrived", "rose", "equal on both ends"). No expected number is recomputed here: exact
@@ -95,7 +97,7 @@ public:
         // Host
         HostGrant, HostHud, HostAwaitBuilt, HostStand, HostAwaitDeath, HostAudit,
         // Client1
-        ClientGrant, ClientChoice, ClientNonAttack, ClientPoints, ClientEmpower, ClientSeek, ClientKill, ClientReward,
+        ClientGrant, ClientPick, ClientInstall, ClientUninstall, ClientChoice, ClientNonAttack, ClientPoints, ClientEmpower, ClientSeek, ClientKill, ClientReward,
     };
 
     TWeakObjectPtr<ALDPlayerController> Controller;
@@ -125,6 +127,8 @@ public:
     FLDProgressionView Before;
     int64 MaxHPBeforeP2 = 0, GrantXP = 0, KillXPBefore = 0, ClientXPAfterKill = -1;
     FName Option;
+    uint16 CardSerial = 0;
+    FLDCardTarget CardDestination;
     int32 Orders = 0, Bearing = 0, Skips = 0;
     FLDMoveIdentity AttackOrder;
     uint32 LifeBefore = 0;
@@ -354,6 +358,7 @@ public:
         case EStage::HostAwaitDeath: return TickHostAwaitDeath(Now, *PC, *Public);
         case EStage::HostAudit: return TickHostAudit(Now, *World);
         case EStage::ClientChoice: return TickClientChoice(Now, *PC);
+        case EStage::ClientPick: case EStage::ClientInstall: case EStage::ClientUninstall: return TickClientCards(Now, *PC);
         case EStage::ClientNonAttack: return TickClientNonAttack(Now, *PC);
         case EStage::ClientPoints: return TickClientPoints(Now, *PC);
         case EStage::ClientEmpower: return TickClientEmpower(Now, *PC);
@@ -497,7 +502,7 @@ public:
         Facts->SetNumberField(TEXT("grant_xp"), double(GrantXP));
         Facts->SetNumberField(TEXT("level_after_grant"), View->Level);
         if (!Passed) { return Finish(); }
-        SetStage(IsHost() ? EStage::HostHud : EStage::ClientChoice);
+        SetStage(IsHost() ? EStage::HostHud : EStage::ClientPick);
         return true;
     }
 
@@ -651,7 +656,61 @@ public:
         return Finish();
     }
 
-    // ---- Client1: two production build commands, then one real kill ----
+    bool TickClientCards(double Now, ALDPlayerController& PC)
+    {
+        const FLDProgressionView* View = PC.ReadOwnProgression();
+        if (!View) { return Fail(TEXT("The owner's growth view vanished during field card changes")); }
+        const bool bPick = Stage == EStage::ClientPick, bInstall = Stage == EStage::ClientInstall;
+        const ELDBuildCommandKind Kind = bPick ? ELDBuildCommandKind::PickCard
+            : bInstall ? ELDBuildCommandKind::InstallCard : ELDBuildCommandKind::UninstallCard;
+        if (!bSent)
+        {
+            FLDBuildCommand Command;
+            Command.Kind = Kind;
+            if (bPick)
+            {
+                if (!View->bHasCardOffer || View->CardOffer.Options.IsEmpty()) { return Fail(TEXT("The XP grant did not queue a card offer")); }
+                Option = View->CardOffer.Options[0];
+                Command.OfferId = View->CardOffer.OfferId;
+                Command.OfferRevision = View->CardOffer.OfferRevision;
+                if (!FLDDefinitionWire::Encode(Option, Command.Option)) { return Fail(TEXT("The offered card cannot be encoded")); }
+            }
+            else
+            {
+                Command.CardSerial = CardSerial;
+                if (bInstall)
+                {
+                    if (!LDProgression::DefaultCardTarget(Catalog->Get(), LDProgression::BuildFromView(Catalog->Get(), *View), Option, CardDestination))
+                    { return Fail(TEXT("The field's chosen card has no installable destination")); }
+                    Command.CardTarget = CardDestination.Kind;
+                    Command.Element = CardDestination.Element;
+                    if (!CardDestination.Active.IsNone() && !FLDDefinitionWire::Encode(CardDestination.Active, Command.TargetDefinition))
+                    { return Fail(TEXT("The card's host cannot be encoded")); }
+                }
+            }
+            return SendBuild(PC, TEXT("The field card change"), Command) ? true : Finish();
+        }
+        const FLDBuildReceipt* Final = nullptr;
+        FString Detail;
+        const EWait Wait = AwaitBuild(Now, Final, Detail);
+        if (Wait == EWait::Waiting) { return true; }
+        const bool bApplied = Final && Final->Header.Outcome == ELDReceiptOutcome::Applied && Final->Kind == Kind;
+        if (bPick && bApplied) { CardSerial = Final->CardSerial; }
+        const FLDCardInstanceView* Card = View->Cards.FindByPredicate([this](const auto& Row) { return Row.Serial == CardSerial; });
+        const bool bVisible = Card && Card->DefinitionId == Option
+            && Card->Target.Kind == (bInstall ? CardDestination.Kind : ELDCardTargetKind::None)
+            && (!bInstall || Card->Target.Active == CardDestination.Active)
+            && (bPick || PC.CombatView.InstalledBuildRevision == View->BuildRevision);
+        if (bApplied && !bVisible && Now - CallAt <= LDDemoGrowthLink::RequestSeconds) { return true; }
+        Check(bApplied && bVisible, bPick ? TEXT("A living field body's selected card reaches its owned library")
+            : bInstall ? TEXT("A living field body's card installation returns Applied and updates its owned view")
+            : TEXT("A living field body's card uninstallation returns Applied and updates its owned view"), Detail);
+        if (!Passed) { return Finish(); }
+        SetStage(bPick ? EStage::ClientInstall : bInstall ? EStage::ClientUninstall : EStage::ClientChoice);
+        return true;
+    }
+
+    // ---- Client1: production build commands, then one real kill ----
 
     bool TickClientChoice(double Now, ALDPlayerController& PC)
     {

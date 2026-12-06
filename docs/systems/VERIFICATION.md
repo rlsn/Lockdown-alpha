@@ -42,7 +42,7 @@
 | 真连接短场景 | 指令能到、回执能回、拥有者自己的视图与 HUD 跟上 | `.\Scripts\RunDemoGrowthLinkCheck.ps1` |
 | 机器人对局 | 整局跑完、没有报错、每个 AI 都在成长 | `.\Scripts\RunDemoOpponentCheck.ps1 -BotMatch` |
 
-`RunDemoGrowthLinkCheck.ps1`（探针 `LDDemoGrowthLinkProbe.cpp`）只断言不变量，不重算期望数值，也不断言未分配点数（热搜存活点随时到账）。
+`RunDemoGrowthLinkCheck.ps1`（探针 `LDDemoGrowthLinkProbe.cpp`）覆盖局中选牌、装卸、加点的回执与拥有者视图，以及换投送与模式切换仍被拒绝；只断言不变量，不重算期望数值，也不断言未分配点数（热搜存活点随时到账）。
 
 ### 机器人对局
 

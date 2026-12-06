@@ -132,7 +132,9 @@ bool ALDCombatDirector::GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, 
     // shields are untouched.
     AmountP2=Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,NowMs),NowMs);
     // 千层: the holder's grant never expires and keeps the total under the layered cap.
-    AmountP2=LayeredShieldGrant(Body,AmountP2,NowMs,DurationMs);
+    int64 LayerDurationMs = DurationMs;
+    AmountP2=LayeredShieldGrant(Body,AmountP2,NowMs,LayerDurationMs);
+    if (EffectId != Body.RuneShieldLayer) { DurationMs = LayerDurationMs; }
     if (AmountP2<=0) { return true; }
     int64 Expires=0;
     if (!LDMatchLifecycle::AddDurationMs(NowMs,DurationMs,Expires,Error)) { return false; }
@@ -553,9 +555,6 @@ bool ALDCombatDirector::ReleaseMechanics(FLDBodyCombatState& Body, const FLDComb
         Zone.bAttach=CastLedger && CastLedger->Route(ELDDemoEffectOp::ZoneAttach)!=nullptr;
         if (Zone.bAttach && Terms.Target.Mode==ELDDemoTargetMode::Self && !CastLedger->AttachTo.Victim.EntityId.IsValid())
         { CastLedger->AttachTo=Zone.SourceBody; }
-        // shield_store: a release whose payload waits in its shield leaves no hostile zone; the burst delivers the payload.
-        if (CastLedger && CastLedger->bStored
-            && (Zone.bDamage || Zone.bSlow || Zone.bWet || Zone.BurnStacks>0 || Zone.PulseBurnStacks>0)) { continue; }
         Zone.CreatedSerial=++NextAreaSerial;
         // double_stall: the zone also stands at its caster's foot (an attached zone is already one of a kind).
         if (bStall && !Zone.bAttach && CasterActor && FVector::Dist2D(Zone.CentreCm,FootOf(*CasterActor))>Zone.RadiusCm*.5)

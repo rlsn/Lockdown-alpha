@@ -209,6 +209,7 @@ void ALDCombatDirector::DamageBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, in
 {
     if (Bag.HpP2 <= 0) { return; }
     // demolish: a struck bag or wall goes off at once, whoever made it (DemolishInCircle).
+    if (!Bag.bEscort && Hit.DemolishBp > 0 && Hit.EffectId.IsValid() && Hit.EffectId != Bag.Payload.EffectId) { Bag.Payload = Hit; }
     int64 Raw = Hit.DemolishBp > 0 ? Bag.HpP2 : RawBagDamageP2(Hit);
     Bag.HpP2 -= FMath::Min(Raw, Bag.HpP2);
     UE_LOG(LogLDCombat, Log, TEXT("LD_BAG_HIT t=%lld owner=%s by=%s via=%s damage=%lld hp=%lld"), NowMs, *LDLog::Id(Bag.Payload.SourceEntity),
@@ -344,7 +345,7 @@ void ALDCombatDirector::TouchOwnBag(FLDCombatBag& Bag, const FLDCombatHit& Hit, 
         Bag.SlideFlownCm = 0;
         Bag.SlidePushed.Reset(); Bag.SlideCarried.Reset();
         Bag.MovedAtMs = NowMs;
-        // A link_line stake carries no blast payload (it never explodes either): it slides but settles nothing.
+        // A link_line stake carries no direct payload while sliding; ending it still settles its creation burst.
         Bag.bSlideSettles = !Bag.bStake;
         Bag.SlideBouncesLeft = Bag.SlideBounces;
         Bag.SlideHomeCm = Hit.bKnockbackReturn ? Hit.KnockbackReturnCm : FVector::ZeroVector;
@@ -643,8 +644,8 @@ bool ALDCombatDirector::AdvanceBags(int64 NowMs, FString& Error)
             for (const FLDPassiveEffectRef& Ref : Bursts) { BurstBp += Ref.Effect.RatioBp; }
             if (BurstBp > 0) { Blowing.Payload.Factors.Add({Bursts[0].Key, BurstBp}); }
         }
-        // An escort bag and a stake leave without a blast.
-        if (!Blowing.bEscort && !Blowing.bStake && !ExplodeBag(Blowing, NowMs, Error)) { return false; }
+        // Escort bags leave without a blast; every other creation, including a link stake, explodes.
+        if (!Blowing.bEscort && !ExplodeBag(Blowing, NowMs, Error)) { return false; }
         // creation_burst: the ended bag throws its release's shards.
         if (!Blowing.bEscort && !CreationEnded(Blowing.Payload, Blowing.CentreCm, Error)) { return false; }
     }

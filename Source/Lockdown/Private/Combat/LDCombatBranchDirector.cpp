@@ -249,15 +249,14 @@ bool ALDCombatDirector::AdvanceBranches(int64 NowMs, FString& Error)
             const FLDBodyCombatState::FShieldLayer* Layer=Body.ShieldLayers.FindByPredicate(
                 [&Row](const FLDBodyCombatState::FShieldLayer& Candidate) { return Candidate.EffectId==Row.EffectId; });
             if (!Layer) { Branch.ShieldBranches.RemoveAt(Index); continue; }
-            // shield_store: a layer that runs out bursts with the share it absorbed.
+            // shield_store: expiry releases its configured share.
             if (Row.Stored && Layer->ExpiresAtMs<=NowMs)
             {
                 const TSharedPtr<FLDCombatCastLedger> Ledger=Row.Stored;
                 const int64 StoredP2=Row.StoredP2;
-                const int64 AbsorbedBp=StoredP2>0 ? FMath::Clamp<int64>((StoredP2-FMath::Max<int64>(Layer->AmountP2,0))*10000/StoredP2,0,10000) : 0;
                 const FLDCombatSourceRef Exit=Row.Exit;
                 Row.Stored.Reset();
-                if (!BurstStoredShield(Body,Ledger,StoredP2,AbsorbedBp,Exit,Error)) { return false; }
+                if (!BurstStoredShield(Body,Ledger,StoredP2,false,Exit,Error)) { return false; }
             }
             // Auto-empower: an empowered guard's shield also bursts when it runs out.
             if (Row.bBurstOnLapse && Row.BreakBurst.IsSet() && Layer->ExpiresAtMs<=NowMs)
@@ -314,7 +313,7 @@ bool ALDCombatDirector::OnBranchHitTaken(const FLDCombatHit& Hit, FLDBodyCombatS
         Bursts.Add({Row.BreakBurst.GetValue(),Row.Exit,Row.EmpowerSerial});
         Row.BreakBurst.Reset();
     }
-    // shield_store: a broken layer that held a release's payload bursts with all of it absorbed.
+    // shield_store: a broken layer releases its configured share.
     struct FStoredBurst { TSharedPtr<FLDCombatCastLedger> Ledger; int64 StoredP2=0; FLDCombatSourceRef Exit; };
     TArray<FStoredBurst> Stored;
     for (FLDCombatBranchState::FShieldBranch& Row : Branch.ShieldBranches)
@@ -325,7 +324,7 @@ bool ALDCombatDirector::OnBranchHitTaken(const FLDCombatHit& Hit, FLDBodyCombatS
     }
     for (const FStoredBurst& Burst : Stored)
     {
-        if (!BurstStoredShield(Target,Burst.Ledger,Burst.StoredP2,10000,Burst.Exit,Error)) { return false; }
+        if (!BurstStoredShield(Target,Burst.Ledger,Burst.StoredP2,true,Burst.Exit,Error)) { return false; }
     }
     for (const FPendingBurst& Pending : Bursts)
     {

@@ -127,6 +127,8 @@ bool ALDCombatDirector::PrepareContenderBody(ALDCharacter& Body,const FLDVictimK
     State.PublicFacts=MoveTemp(Facts);
     // The out-of-combat window and regeneration both start at this life's actual commit time.
     State.LastCombatAtMs=State.RegenThroughMs=Mode->GetAuthorityNowMs();
+    // Y22: a new life charges from its own start.
+    State.IdleSinceMs=State.LastCombatAtMs;
     Out=MoveTemp(State);
     Error.Reset();
     return true;

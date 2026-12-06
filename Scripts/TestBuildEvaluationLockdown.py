@@ -386,7 +386,7 @@ class PlanTest(AdapterCase):
         self.assertTrue(any("slot E is not unlocked: the opening rest opens only Q" in item for item in locked), locked)
         # W and E open in the rests R1 and R2, never by level, and a living field body changes no delivery.
         problems = self.requirements({"build": [points[0], deliver("craft_q_ground", "Q", "field"), points[1]]})["problems"]
-        self.assertTrue(any("change only in a rest (FieldBuild)" in item for item in problems), problems)
+        self.assertTrue(any("deliveries change only in a rest (FieldBuild)" in item for item in problems), problems)
         for retired in ({"choices": ["ai_select"]}, {"opening_preset": []}, {"presets": [["craft_q_ground"]]}, {"rerolls": 1}):
             with self.subTest(plan=retired), self.assertRaises(ValueError):
                 self.requirements(retired)
@@ -457,10 +457,12 @@ class PlanTest(AdapterCase):
             return {"level_cards": list(cards or LEVEL8_CARDS), "build": steps}
 
         deliver, opening, blaze, off, wire, points = build[0], build[1], build[2], build[3], build[4], build[6]
+        field_cards = [deliver, opening, *[{**step, "at": "field"} for step in build[2:]]]
+        self.assertEqual(self.requirements(plan(field_cards))["problems"], [])
         variants = {
             "allocates 17 of the 24 points": plan([*build[:6], {**points, "points": {"stat_physique": 14}}]),
             "the supply earns 24": plan([*build[:6], {**points, "points": {"stat_physique": 22}}]),
-            "change only in a rest (FieldBuild)": plan([deliver, opening, {**blaze, "at": "field"}, *build[3:]]),
+            "deliveries change only in a rest (FieldBuild)": plan([{**deliver, "at": "field"}, *build[1:]]),
             "no stored copy of build_frost": plan([*build[:5], {"step": "install", "at": "opening_rest", "card": "build_frost",
                                                                  "target": "craft_q_ground"}, points]),
             "no stored copy of build_blaze": plan([*build[:6], blaze, points]),

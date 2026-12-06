@@ -7,7 +7,7 @@
 
 | 要找 | 在 `content.json` 的哪里 |
 | --- | --- |
-| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、非攻击的劲耗与补偿）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`LEADER.*`、`CAMPMARK.*`、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*` |
+| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、非攻击的劲耗与补偿）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*` |
 | 公式与跨域政策的选择 | `formulas`、`policies`（下节解释） |
 | 角色、白板卡面、五维 | `character`、`abilities`（12 行 `craft_<q|w|e>_<卡面>`）、`stats` |
 | 被动牌与构筑牌 | `cards`（`form: body` 被动牌，`form: build` 构筑牌；`vocab`、`requires`、`exclusive`、`craft_cost`、`effects`） |
@@ -48,7 +48,7 @@
 
 ## 设计约定
 
-- **没有稀有度**：每张牌强度预算相同，抽取只看兼容性（[发牌位策略](../APP_SPEC.md#44-构筑牌)），不看强弱；叠加不设上限。语义上不能叠的牌用 `exclusive` 限 1。
+- **没有稀有度**：每张牌强度预算相同，抽取只看兼容性（[发牌位策略](../APP_SPEC.md#44-构筑牌)），不看强弱；同名份数叠加不设上限，按时间或命中攒层的效果用 `max_stacks` 限每份的层数。语义上不能叠的牌用 `exclusive` 限 1。
 - **被动牌只定义流派**：只改普攻、冲刺、身体，或写一条跨技能规则；`delivery_amp`、`effect_amp` 这类放大只出在构筑牌上、只作用于宿主。
 - **构筑牌的区域**一律 0.5 s 一跳（两个导入器都要求一致），多份首尾相接。`craft_cost` 各项必须为正。
 - **词汇**的位序是原生 `ELDCardVocab`；技能的词汇由编译器按元素、投送、控制、位移与护盾推出，界面不显示词汇。

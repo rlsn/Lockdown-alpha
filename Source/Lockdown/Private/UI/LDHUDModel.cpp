@@ -1605,6 +1605,25 @@ FString LDHUD::EffectLine(const FLDDemoEffectDefinition& Effect)
     case ELDDemoEffectOp::TriggeredShield:
         return TEXT("受到伤害时（内置冷却 ")+HudSeconds(Effect.IntervalMs)+TEXT("）获得")
             +LDTerms::Shield+TEXT(" ")+HudScaling(Effect)+TEXT("，持续 ")+HudSeconds(Effect.DurationMs);
+    case ELDDemoEffectOp::ContactTrap:
+        return TEXT("地雷：触发半径 ")+HudRationalMeters(Effect.DistanceCm)+TEXT(" 米 · 爆炸半径 ")
+            +HudRationalMeters(Effect.RadiusCm)+TEXT(" 米 · 爆炸延迟 ")+HudSeconds(Effect.DelayMs)+TEXT(" · 伤害为技能载荷的 ")
+            +HudPercent(Effect.SecondaryRatioBp)+TEXT(" · 存在 ")+HudSeconds(Effect.DurationMs);
+    case ELDDemoEffectOp::ShieldStore:
+        return TEXT("额外结算：破盾 ")+HudPercent(Effect.RatioBp)+TEXT(" · 到期 ")+HudPercent(Effect.SecondaryRatioBp)
+            +TEXT(" · 上限 ")+HudPercent(Effect.MultiplierBp)+TEXT(" · 范围 ")+HudRationalMeters(Effect.RadiusCm)
+            +TEXT(" 米 · 无盾时获得最大生命 ")+HudPercent(Effect.MaxHPRatioBp)+TEXT(" 的护盾，持续 ")
+            +HudSeconds(Effect.DurationMs);
+    case ELDDemoEffectOp::CreationBurst:
+        return FString::Printf(TEXT("摆件结束时，对最多 %d 个敌人结算技能载荷的 %s，范围 %s 米"),
+            Effect.Count,*HudPercent(Effect.RatioBp),*HudRationalMeters(Effect.RadiusCm));
+    case ELDDemoEffectOp::Demolish:
+        return TEXT("摆件按这个技能的完整载荷爆炸；爆炸只命中敌人");
+    case ELDDemoEffectOp::AllIn:
+        return TEXT("技能载荷倍率 = min（实际付出的劲 ÷ 技能劲耗，上限 ")+HudPercent(Effect.MultiplierBp)
+            +TEXT("）；生命补的劲也计入付出");
+    case ELDDemoEffectOp::HpCost:
+        return TEXT("技能成本每 1 劲改付最大生命的 ")+HudPercent(Effect.RatioBp)+TEXT("，不消耗劲");
     case ELDDemoEffectOp::DispelSlow: return FString(TEXT("解除自身全部"))+LDTerms::Slow;
     // An op with no line of its own: the card's sentence states it.
     default: return FString();
@@ -1648,6 +1667,13 @@ LDHUD::FCardStats LDHUD::CardStatsOf(uint8 Level,const TArray<FLDCombatAttribute
     };
     Stats.ADP2=P2(ELDProjectedAttribute::AD);Stats.APP2=P2(ELDProjectedAttribute::AP);
     Stats.MaxHPP2=P2(ELDProjectedAttribute::MaxHP);Stats.ResistP2=P2(ELDProjectedAttribute::Resist);
+    if(const FLDCombatAttributeRowView* AttackSpeed=Attributes.FindByPredicate([](const FLDCombatAttributeRowView& R)
+        {return R.Attribute==uint8(ELDProjectedAttribute::AttackSpeed);}))
+    {
+        const FLDDemoRational& Rate=AttackSpeed->Final;
+        Stats.AttackSpeedP2=Rate.Denominator>0&&Rate.Numerator>0&&Rate.Numerator<=MAX_int64/10000
+            ?Rate.Numerator*10000/Rate.Denominator:0;
+    }
     if(const FLDCombatAttributeRowView* HPRow=Attributes.FindByPredicate([](const FLDCombatAttributeRowView& R){return R.Attribute==uint8(ELDProjectedAttribute::MaxHP);}))
     {
         Stats.BonusMaxHPP2=FMath::Max<int64>(0,Stats.MaxHPP2-(RationalP2(HPRow->Base)+RationalP2(HPRow->Level)));
@@ -2775,7 +2801,10 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
         case ELDDemoEffectOp::Bag:
             // Its life at the owner's level: the base and the per-level part above level 1.
             Out.BagMs=Effect.DurationMs;Out.BagHPP2=Effect.BaseP2+Effect.LimitP2*FMath::Max(0,int32(Stats.Level)-1);break;
-        case ELDDemoEffectOp::ContactTrap: Out.TrapMs=Effect.DurationMs;Out.TrapRadiusCm=HudCm(Effect.RadiusCm);break;
+        case ELDDemoEffectOp::ContactTrap:
+            Out.TrapMs=Effect.DurationMs;Out.TrapRadiusCm=HudCm(Effect.RadiusCm);
+            Out.Other.AddUnique(LDHUD::EffectLine(Effect));
+            break;
         case ELDDemoEffectOp::Burn: Out.Burn=Effect.Count;break;
         case ELDDemoEffectOp::Breach: Out.Breach=Effect.Count;break;
         case ELDDemoEffectOp::Slow: Out.SlowBp=Effect.RatioBp;Out.SlowMs=Effect.DurationMs;break;
@@ -3302,9 +3331,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::OverhealShield:
             if(Effect.RatioBp>0)
             {
-                // A skill's damage over time into shield: the share, and the live cap of the holder's max HP.
                 const int64 CapBp=N*Effect.SecondaryRatioBp;
-                Out.Lines.Add(FString::Printf(TEXT("转盾 持续伤害 × %s · 上限 %s = %s × 最大生命 (%s) · 每层 %s"),*HudPercent(N*Effect.RatioBp),
+                Out.Lines.Add(FString::Printf(TEXT("每次直接命中转盾 实扣生命与护盾 × %s · 上限 %s = %s × 最大生命 (%s) · 持续 %s；不计溢出与持续伤害"),*HudPercent(N*Effect.RatioBp),
                     *Whole(Term(CapBp,Stats.MaxHPP2)),*HudPercent(CapBp),*Whole(Stats.MaxHPP2),*HudSeconds(Effect.DurationMs)));
                 bAdds=true;
             }
@@ -3313,6 +3341,110 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 const int64 CapBp=N*Effect.MultiplierBp;
                 Out.Lines.Add(FString::Printf(TEXT("溢出治疗转盾 · 上限 %s = %s × 最大生命 (%s)"),*Whole(Term(CapBp,Stats.MaxHPP2)),
                     *HudPercent(CapBp),*Whole(Stats.MaxHPP2)));
+                bAdds=true;
+            }
+            break;
+        case ELDDemoEffectOp::ShieldDamage:
+            Out.Lines.Add(FString::Printf(TEXT("命中额外伤害 = 当前护盾 × %s（不消耗护盾；仍按目标抗性减伤）"),*HudPercent(N*Effect.RatioBp)));
+            if(Stats.CurrentShieldP2.IsSet())
+            {
+                Out.Lines.Add(FString::Printf(TEXT("当前减伤前额外伤害 %s = 护盾 %s × %s"),
+                    *HudPoints(Stats.CurrentShieldP2.GetValue()*N*Effect.RatioBp/10000),*HudPoints(Stats.CurrentShieldP2.GetValue()),*HudPercent(N*Effect.RatioBp)));
+            }
+            bAdds=true;
+            break;
+        case ELDDemoEffectOp::ContactTrap:
+            Out.Lines.Add(FString::Printf(TEXT("地雷：触发半径 %s 米 · 爆炸半径 %s 米 · 延迟 %s · 伤害为技能载荷的 %s · 存在 %s"),
+                *HudRationalMeters(Effect.DistanceCm),*HudRationalMeters(Effect.RadiusCm),*HudSeconds(Effect.DelayMs),
+                *HudPercent(Effect.SecondaryRatioBp),*HudSeconds(N*Effect.DurationMs)));
+            bAdds=true;
+            break;
+        case ELDDemoEffectOp::ShieldStore:
+            Out.Lines.Add(FString::Printf(TEXT("额外结算：破盾 %s · 到期 %s · 上限 %s · 范围 %s 米 · 无盾时护盾 %s = %s × 最大生命 (%s)，持续 %s"),
+                *HudPercent(N*Effect.RatioBp),*HudPercent(N*Effect.SecondaryRatioBp),*HudPercent(N*Effect.MultiplierBp),
+                *HudRationalMeters(Effect.RadiusCm),*Whole(Term(N*Effect.MaxHPRatioBp,Stats.MaxHPP2)),
+                *HudPercent(N*Effect.MaxHPRatioBp),*Whole(Stats.MaxHPP2),*HudSeconds(Effect.DurationMs)));
+            bAdds=true;
+            break;
+        case ELDDemoEffectOp::CreationBurst:
+            Out.Lines.Add(FString::Printf(TEXT("摆件结束：最多 %d 个敌人 · 每个结算技能载荷的 %s · 范围 %s 米"),
+                N*Effect.Count,*HudPercent(Effect.RatioBp),*HudRationalMeters(Effect.RadiusCm)));
+            bAdds=true;
+            break;
+        case ELDDemoEffectOp::Demolish:
+            Out.Lines.Add(TEXT("摆件按这个技能的完整载荷爆炸；爆炸只命中敌人"));
+            bAdds=true;
+            break;
+        case ELDDemoEffectOp::AllIn:
+            Out.Lines.Add(FString::Printf(TEXT("载荷倍率 = min（实际付出劲 ÷ 当前技能劲耗，上限 %s）；生命补的劲也计入"),
+                *HudPercent(Effect.MultiplierBp)));
+            bAdds=true;
+            break;
+        case ELDDemoEffectOp::HpCost:
+            Out.Lines.Add(FString::Printf(TEXT("技能成本每 1 劲改付生命 %s = %s × 最大生命 (%s)，不消耗劲"),
+                *HudPoints(Term(N*Effect.RatioBp,Stats.MaxHPP2)),*HudPercent(N*Effect.RatioBp),*Whole(Stats.MaxHPP2)));
+            bAdds=true;
+            break;
+        case ELDDemoEffectOp::HpDamage:
+        {
+            FString Line=FString::Printf(TEXT("伤害 = 目标最大生命 × %s + 目标当前生命 × %s"),
+                *HudPercent(N*Effect.MaxHPRatioBp),*HudPercent(N*Effect.RatioBp));
+            if(Effect.LimitP2>0){Line+=TEXT(" · 非参赛单位上限 ")+HudPoints(N*Effect.LimitP2);}
+            Out.Lines.Add(MoveTemp(Line));
+            bAdds=true;
+            break;
+        }
+        case ELDDemoEffectOp::PushCrash:
+            Scaled(Effect,TEXT("撞击伤害"),FString::Printf(TEXT(" · 撞人眩晕 %s · 撞墙眩晕 %s"),
+                *HudSeconds(Effect.DurationMs),*HudSeconds(Effect.SecondaryDurationMs)));
+            break;
+        case ELDDemoEffectOp::ImpactMagic:
+            Scaled(Effect,TEXT("碰撞伤害"),FString());
+            break;
+        case ELDDemoEffectOp::ShieldSpend:
+        {
+            const int64 ShareBp=FMath::Min<int64>(N*Effect.RatioBp,10000);
+            Out.Lines.Add(FString::Printf(TEXT("命中追加伤害 = 当前护盾 × %s（消耗等量护盾）"),*HudPercent(ShareBp)));
+            if(Stats.CurrentShieldP2.IsSet())
+            {
+                Out.Lines.Add(FString::Printf(TEXT("当前减伤前追加伤害 %s = 护盾 %s × %s"),
+                    *HudPoints(Stats.CurrentShieldP2.GetValue()*ShareBp/10000),*HudPoints(Stats.CurrentShieldP2.GetValue()),*HudPercent(ShareBp)));
+            }
+            bAdds=true;
+            break;
+        }
+        case ELDDemoEffectOp::ProjectileFlightAmp:
+            Out.Lines.Add(FString::Printf(TEXT("飞行命中伤害：每完整飞行 %s 米 +%s · 每份上限 %s · %d 份合计上限 %s"),
+                *HudRationalMeters(Effect.DistanceCm),*HudPercent(Effect.RatioBp),*HudPercent(Effect.SecondaryRatioBp),int32(N),
+                *HudPercent(N*Effect.SecondaryRatioBp)));
+            bAdds=true;
+            break;
+        case ELDDemoEffectOp::TallyDouble:
+        {
+            const int32 Threshold=FMath::Max(3,int32(Effect.Count)-int32(N-1));
+            Out.Lines.Add(FString::Printf(TEXT("本技能累计命中 %d 次后，下一次释放伤害翻倍并清零"),Threshold));
+            break;
+        }
+        case ELDDemoEffectOp::LowHpAmp:
+            Out.Lines.Add(FString::Printf(TEXT("每损失完整 10%% 生命，技能载荷与眩晕时长 +%s，最多 10 档"),
+                *HudPercent(N*Effect.RatioBp)));
+            bAdds=true;
+            break;
+        case ELDDemoEffectOp::Charge:
+            Out.Lines.Add(FString::Printf(TEXT("蓄力完成：技能载荷倍率 = 100%% + %s = %s · 范围、距离与击退 +%s · 前摇期间移速 -%s"),
+                *HudPercent(Effect.RatioBp),*HudPercent(10000+Effect.RatioBp),*HudPercent(Effect.RatioBp),
+                *HudPercent(Effect.SecondaryRatioBp)));
+            break;
+        case ELDDemoEffectOp::StatScale:
+            if(ELDSkillScaleTerm(Effect.ScaleTerm)==ELDSkillScaleTerm::Damage
+                &&ELDSkillScaleStat(Effect.ScaleStat)==ELDSkillScaleStat::AttackSpeed)
+            {
+                const int64 RatioBp=N*Effect.RatioBp;
+                const int64 BonusP2=Term(RatioBp,Stats.AttackSpeedP2);
+                const FString Rate=Stats.AttackSpeedP2>0
+                    ?FString::Printf(TEXT("（当前 %.2f 次/秒）"),double(Stats.AttackSpeedP2)/10000.):FString();
+                const FString Amount=Stats.AttackSpeedP2>0?TEXT(" = ")+HudPoints(BonusP2):FString();
+                Out.Lines.Add(FString::Printf(TEXT("额外伤害 = 当前攻速%s × %s%s"),*Rate,*HudPercent(RatioBp),*Amount));
                 bAdds=true;
             }
             break;
@@ -3685,6 +3817,7 @@ FString LDHUD::RulesTabName(ERulesTab Tab)
     {
     case ERulesTab::Flow: return TEXT("流程");
     case ERulesTab::Build: return TEXT("构筑");
+    case ERulesTab::Elements: return TEXT("元素");
     case ERulesTab::Reactions: return TEXT("元素反应");
     case ERulesTab::Stats: return TEXT("五维档位");
     case ERulesTab::Final: return TEXT("终局");
@@ -3702,7 +3835,7 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
     switch(Tab)
     {
     case ERulesTab::Flow:
-        Lines={TEXT("野外 ×3 → 每段后休息 R1–R3 → 终局抢地盘。"),TEXT("野外：打野怪、抢空投与迷你旗升级，三选一牌包攒着等休息或阵亡时领。"),
+        Lines={TEXT("野外 ×3 → 每段后休息 R1–R3 → 终局抢地盘。"),TEXT("野外：打野怪、抢空投与迷你旗升级，随时选牌和装卸。"),
             TEXT("阵亡：等待后从几个出生点选一处复活，等待中可以构筑。"),TEXT("休息：装牌、换投送、逛商店、洗点；全员准备后提前结束。")};
         break;
     case ERulesTab::Build:
@@ -3711,6 +3844,24 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
             TEXT("点一张牌装到推荐位置，拖到别的技能换位置，右键只收进背包。"),
             TEXT("闲置牌可以卖点数或三张换一包构筑牌；商店买牌与卖牌在下一步操作前可撤回。")};
         break;
+    case ERulesTab::Elements:
+    {
+        if(!Content){Lines.Add(TEXT("内容数据同步中"));break;}
+        const FLDDemoContentParameters& P=Content->Parameters;
+        const FLDDemoElementParameters& E=P.Elements;
+        Lines.Add(FString::Printf(TEXT("烫：每层每秒 %s + %s 技能强度伤害，每 %s 一跳；每层持续 %s，上限 %lld 层。"),
+            *HudPoints(P.BurnPerSecP2),*HudPercent(P.BurnAPRatioBp),*HudSeconds(P.BurnTickMs),*HudSeconds(P.BurnMs),P.BurnMaxStacks));
+        Lines.Add(FString::Printf(TEXT("湿：移速降低 %s，持续 %s。"),*HudPercent(P.WetSlowBp),*HudSeconds(P.WetMs)));
+        Lines.Add(FString::Printf(TEXT("麻：每受到 %lld 次直接命中，对自己与 %s 米内的其他敌人造成 %s × R 伤害；持续 %s。"),
+            E.ShockEveryNthHit,*HudRationalMeters(E.ShockSplashRadiusCm),*HudPercent(E.ShockRatioBp),*HudSeconds(E.ShockMs)));
+        Lines.Add(FString::Printf(TEXT("冻：攻速降低 %s、移速降低 %s，持续 %s。"),
+            *HudPercent(E.ChillAttackSlowBp),*HudPercent(E.ChillMoveSlowBp),*HudSeconds(E.ChillMs)));
+        Lines.Add(FString::Printf(TEXT("馊：受到的治疗与护盾降低 %s；每秒 %s + %s 技能强度伤害，每 %s 一跳；持续 %s。"),
+            *HudPercent(E.RotHealCutBp),*HudPoints(E.RotPerSecP2),*HudPercent(E.RotAPRatioPerSecBp),*HudSeconds(E.RotTickMs),*HudSeconds(E.RotMs)));
+        Lines.Add(FString::Printf(TEXT("R = %s + %s ×（等级 − 1）+ %s 技能强度。伤害仍按目标抗性减伤；牌可改变时长与层数。"),
+            *HudPoints(P.ReactionBaseP2),*HudPoints(P.ReactionPerLevelP2),*HudPercent(P.ReactionAPRatioBp)));
+        break;
+    }
     case ERulesTab::Reactions:
         for(int32 Index=1;Index<UE_ARRAY_COUNT(LDTerms::ReactionNames);++Index)
         {
@@ -3818,7 +3969,7 @@ FString LDHUD::GrowthReasonText(ELDGrowthReason Reason)
     case ELDGrowthReason::NotEnoughPoints: return TEXT("未分配点数不够");
     case ELDGrowthReason::PhaseClosed: return TEXT("现在不是成长时段");
     case ELDGrowthReason::BuildLocked: return TEXT("返回倒计时期间不能逛商店或洗点");
-    case ELDGrowthReason::FieldBuild: return TEXT("野外只能加点，构筑等休息或阵亡时");
+    case ELDGrowthReason::FieldBuild: return TEXT("这项操作仅在休息或阵亡时开放");
     case ELDGrowthReason::NothingToRespec: return TEXT("还没加过点，不用洗");
     case ELDGrowthReason::NotRestWindow: return TEXT("休息时才能逛商店或洗点");
     case ELDGrowthReason::NotOwned: return TEXT("你没有这张牌");

@@ -242,7 +242,8 @@ bool LDAirdrop::SampleFieldPoint(const ULDMapRegistry& Registry, const FLDDemoCo
         Error.Reset();
         return true;
     }
-    Error = TEXT("No connected, clear field ground or fallback anchor was available for the next airdrop.");
+    Error = FString::Printf(TEXT("Airdrop %llu found no clear field ground or fallback anchor with a complete route from capture."),
+        Serial);
     return false;
 }
 

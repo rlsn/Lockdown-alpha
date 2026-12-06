@@ -15,6 +15,7 @@
 #include "Development/LDDevelopmentDirector.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Region/LDMapRegistry.h"
+#include "Vision/LDVisionDirector.h"
 #include "World/LDCampDirector.h"
 #include "World/LDSpawnPlacement.h"
 #include "Engine/World.h"
@@ -190,6 +191,43 @@ void ALDGameMode::NotifyLife(const FLDCombatBodyRef& Body, ELDLifeChange Change,
     Notice.LifeRevision = LifeRevision;
     Notice.OccurredAtMs = AtMs;
     NotifyLifeCommitted(Notice);
+    if (Body.Victim.Kind != ELDVictimKind::Contender || (Change != ELDLifeChange::Joined && Change != ELDLifeChange::Respawned)) { return; }
+    const FLDLifeRecord* Spawned = Lives.Find(Body.Victim.EntityId);
+    if (!Spawned || Spawned->Body != Body || !Spawned->Actor.IsValid()) { return; }
+    ForEachBodyFxViewer(Body, *Spawned->Actor.Get(), [Foot = Spawned->MotionLastFoot](ALDPlayerController& Recipient)
+    { Recipient.ClientPlayerSpawnFx(Foot); });
+}
+
+void ALDGameMode::ShowFrostTick(const FLDCombatBodyRef& Body, const ALDCharacter& Actor)
+{
+    ForEachBodyFxViewer(Body, Actor, [this, &Body, Centre = Actor.GetActorLocation()](ALDPlayerController& Recipient)
+    {
+        const bool bOwn = Recipient.OwnerState.ContenderId == Body.Victim.EntityId;
+        FGuid Handle;
+        uint32 Epoch = 0;
+        if (!bOwn && Vision) { Vision->FindObservedHandle(Recipient, Body, Handle, Epoch); }
+        Recipient.ClientFrostTickFx(Centre, Handle, Epoch, bOwn ? Body.Victim.Life : 0);
+    });
+}
+
+void ALDGameMode::ForEachBodyFxViewer(const FLDCombatBodyRef& Body, const ALDCharacter& Actor, TFunctionRef<void(ALDPlayerController&)> Show)
+{
+    const ULDMapRegistry* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
+    for (const auto& Pair : Contenders)
+    {
+        ALDPlayerController* Recipient = Pair.Key.Get();
+        const FLDContenderRecord& Member = Pair.Value;
+        if (!Recipient || Member.Kind != ELDContenderKind::Human || Member.bLeft || Member.bDisconnected) { continue; }
+        if (Member.Session != Body.Victim.EntityId)
+        {
+            const FLDLifeRecord* Viewer = Lives.Find(Member.Session);
+            if (!Viewer || Viewer->Phase != ELDLifePhase::Alive || !Viewer->Actor.IsValid() || !Vision || !Registry
+                || Combat->IsHiddenFrom(Member.Session, Body)
+                || Vision->TraceObservation(ALDCombatDirector::FootOf(*Viewer->Actor.Get()), Actor, Registry->Revision()) != ELDSightResult::Visible)
+            { continue; }
+        }
+        Show(*Recipient);
+    }
 }
 
 bool ALDGameMode::KillCauseOf(const FLDCommittedDeath& Fact, ELDKillCause& OutCause, FGuid& OutCredit, FString& Error) const

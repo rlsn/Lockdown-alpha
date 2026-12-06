@@ -58,6 +58,7 @@ int64 ALDCombatDirector::NextDueMs(int64 NowMs) const
         if (Body.VoluntaryDash.IsSet()) { Consider(Body.VoluntaryDash->EndMs); }
         if (Body.Shield.IsSet()) { Consider(Body.Shield->ExpiresAtMs); }
         for (const FLDBodyCombatState::FShieldLayer& Layer : Body.ShieldLayers) { Consider(Layer.ExpiresAtMs); }
+        for (const auto& Tab : Body.Tabs) { Consider(Tab.UntilMs); }
         for (const FLDBodyCombatState::FStaggerBleed& Bleed : Body.StaggerBleeds) { Consider(Bleed.NextTickMs); }
         Consider(Body.EagleLingerUntilMs);
         if (Body.Taunt.IsSet()) { Consider(Body.Taunt->ExpiresAtMs); }
@@ -491,7 +492,14 @@ bool ALDCombatDirector::PublishOwnerViews(FString& Error)
             bEntryTermsChanged=New.DamageFactorBp!=Old.DamageFactorBp || New.NextCooldownMs!=Old.NextCooldownMs
                 || New.BlinkUntilMs!=Old.BlinkUntilMs || New.WallLengthCm!=Old.WallLengthCm || New.TapeLengthCm!=Old.TapeLengthCm;
         }
-        if (bEntryTermsChanged || View.HPRegenPerSec!=PC->CombatView.HPRegenPerSec
+        bool bStacksChanged=View.CardStacks.Num()!=PC->CombatView.CardStacks.Num();
+        for (int32 Index=0; !bStacksChanged && Index<View.CardStacks.Num(); ++Index)
+        {
+            const FLDCombatCardStackView& New=View.CardStacks[Index];
+            const FLDCombatCardStackView& Old=PC->CombatView.CardStacks[Index];
+            bStacksChanged=New.Serial!=Old.Serial || New.CardId!=Old.CardId || New.Count!=Old.Count;
+        }
+        if (bEntryTermsChanged || bStacksChanged || View.HPRegenPerSec!=PC->CombatView.HPRegenPerSec
             || View.bPreviewLiving!=PC->CombatView.bPreviewLiving || View.bPreviewFinalField!=PC->CombatView.bPreviewFinalField
             || View.RespawnDurationMs!=PC->CombatView.RespawnDurationMs)
         {

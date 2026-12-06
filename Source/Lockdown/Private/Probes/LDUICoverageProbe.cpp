@@ -504,9 +504,21 @@ public:
             }
             return;
         }
+        for(int32 Reference=0;Reference<2;++Reference)
+        {
+            Pages.Add({Reference==0?TEXT("Match_BuildElements"):TEXT("Match_BuildReactions"),[this,Reference](ALDPlayerController& PC,double Now)
+                {
+                    ULDWorkshop* Workshop=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                    if(!Workshop){return false;}
+                    if(!Workshop->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
+                    Workshop->PinHover(ULDWorkshop::EHit::Rules,INDEX_NONE,Reference);
+                    return Workshop->IsOpen()&&Settled(Now,1.);
+                }});
+        }
         Pages.Add({TEXT("Match_RestRingClosed"),[this](ALDPlayerController& PC,double Now)
             {
                 ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                if(Ring){Ring->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);}
                 if(Ring&&Ring->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
                 return Settled(Now,1.);
             }});

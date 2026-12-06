@@ -4146,6 +4146,10 @@
     {
       "effects": [
         {
+          "damage_ratio": {
+            "bp": 6000,
+            "unit": "ratio"
+          },
           "delay": {
             "ms": 400,
             "unit": "ms"
@@ -5657,7 +5661,7 @@
     {
       "effects": [
         {
-          "burn_ratio": {
+          "damage_ratio": {
             "bp": 12000,
             "unit": "ratio"
           },
@@ -5687,7 +5691,7 @@
       "stat": "stat_thick_skin",
       "type": "convert",
       "vocab": [
-        "element",
+        "skill_hit",
         "shield"
       ]
     },
@@ -5962,11 +5966,7 @@
       "effects": [
         {
           "op": "demolish",
-          "opcode": 318,
-          "ratio": {
-            "bp": 40000,
-            "unit": "ratio"
-          }
+          "opcode": 318
         },
         {
           "momentum": {
@@ -6255,6 +6255,18 @@
             "bp": 15000,
             "unit": "ratio"
           },
+          "expiry_ratio": {
+            "bp": 2500,
+            "unit": "ratio"
+          },
+          "fallback_duration": {
+            "ms": 3000,
+            "unit": "ms"
+          },
+          "fallback_shield": {
+            "bp": 1000,
+            "unit": "ratio"
+          },
           "op": "shield_store",
           "opcode": 325,
           "radius": {
@@ -6501,6 +6513,305 @@
         "dash",
         "ground"
       ]
+    },
+    {
+      "effects": [
+        {
+          "ap_ratio": {
+            "bp": 1500,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 3500,
+            "unit": "hp"
+          },
+          "duration": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "op": "shield",
+          "opcode": 2
+        },
+        {
+          "op": "shield_spend",
+          "opcode": 250,
+          "ratio": {
+            "bp": 2500,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_shield_reserve",
+      "native_id": 404,
+      "requires": [
+        "damage"
+      ],
+      "stat": "stat_thick_skin",
+      "type": "convert",
+      "vocab": [
+        "shield",
+        "skill_hit"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "ap_ratio": {
+            "bp": 1500,
+            "unit": "ratio"
+          },
+          "base": {
+            "p2": 3500,
+            "unit": "hp"
+          },
+          "duration": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "op": "shield",
+          "opcode": 2
+        },
+        {
+          "op": "shield_damage",
+          "opcode": 336,
+          "ratio": {
+            "bp": 2500,
+            "unit": "ratio"
+          }
+        },
+        {
+          "momentum": {
+            "p2": 600,
+            "unit": "momentum"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "build_shield_strike",
+      "native_id": 405,
+      "requires": [
+        "damage"
+      ],
+      "stat": "stat_thick_skin",
+      "type": "convert",
+      "vocab": [
+        "shield",
+        "skill_hit"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "thorns",
+          "opcode": 24,
+          "ratio": {
+            "bp": 2500,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "form": "body",
+      "id": "card_spiky_hide",
+      "native_id": 406,
+      "stat": "stat_thick_skin",
+      "type": "trigger",
+      "vocab": [
+        "damaged",
+        "max_hp"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "op": "thorns",
+          "opcode": 24,
+          "ratio": {
+            "bp": 1000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "op": "iron_hedgehog",
+          "opcode": 273,
+          "resist_ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "form": "body",
+      "id": "card_iron_hedgehog",
+      "native_id": 407,
+      "stat": "stat_thick_skin",
+      "type": "convert",
+      "vocab": [
+        "armor",
+        "damaged"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "duration": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "op": "setup_mark",
+          "opcode": 157,
+          "ratio": {
+            "bp": 3000,
+            "unit": "ratio"
+          }
+        },
+        {
+          "momentum": {
+            "p2": 600,
+            "unit": "momentum"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "card_setup_line",
+      "native_id": 408,
+      "requires": [
+        "damage"
+      ],
+      "stat": "stat_strength",
+      "type": "trigger",
+      "vocab": [
+        "skill_hit",
+        "skill_cast"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "interval": {
+            "ms": 4000,
+            "unit": "ms"
+          },
+          "op": "recent_cast_amp",
+          "opcode": 251,
+          "ratio": {
+            "bp": 1500,
+            "unit": "ratio"
+          }
+        },
+        {
+          "cooldown": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "craft_cost",
+          "opcode": 279
+        }
+      ],
+      "form": "build",
+      "id": "card_combo_chain",
+      "native_id": 409,
+      "requires": [
+        "damage"
+      ],
+      "stat": "stat_brains",
+      "type": "modify",
+      "vocab": [
+        "skill_cast"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "interval": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "max_stacks": 5,
+          "op": "idle_charge",
+          "opcode": 228,
+          "ratio": {
+            "bp": 800,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "form": "body",
+      "id": "card_charge_up",
+      "native_id": 410,
+      "stat": "stat_strength",
+      "type": "grow",
+      "vocab": [
+        "basic_hit",
+        "skill_hit"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "delay": {
+            "ms": 800,
+            "unit": "ms"
+          },
+          "distance": {
+            "denominator": 1,
+            "numerator": 150,
+            "unit": "cm"
+          },
+          "duration": {
+            "ms": 1000,
+            "unit": "ms"
+          },
+          "op": "eagle_stance",
+          "opcode": 267
+        }
+      ],
+      "form": "body",
+      "id": "card_eagle_stance",
+      "native_id": 411,
+      "stat": "stat_agility",
+      "type": "modify",
+      "vocab": [
+        "range",
+        "basic_hit"
+      ]
+    },
+    {
+      "effects": [
+        {
+          "duration": {
+            "ms": 2000,
+            "unit": "ms"
+          },
+          "max_stacks": 10,
+          "op": "focus_attack_speed",
+          "opcode": 203,
+          "ratio": {
+            "bp": 300,
+            "unit": "ratio"
+          }
+        }
+      ],
+      "form": "body",
+      "id": "card_heated_up",
+      "native_id": 412,
+      "stat": "stat_agility",
+      "type": "grow",
+      "vocab": [
+        "attack_speed",
+        "basic_hit"
+      ]
     }
   ],
   "character": {
@@ -6551,7 +6862,7 @@
     },
     {
       "description_key": "build_all_in.description",
-      "description_text": "把劲全付了，付多少放大多少。",
+      "description_text": "释放时付出全部劲，付得越多效果越大。",
       "icon_id": "icon_build_all_in",
       "id": "build_all_in",
       "name_key": "build_all_in.name",
@@ -6560,7 +6871,7 @@
     },
     {
       "description_key": "build_ap_push.description",
-      "description_text": "击飞距离和撞击伤害随你的技能强度。",
+      "description_text": "击退距离和撞击伤害随你的技能强度提高。",
       "icon_id": "icon_build_ap_push",
       "id": "build_ap_push",
       "name_key": "build_ap_push.name",
@@ -6569,7 +6880,7 @@
     },
     {
       "description_key": "build_ball_kick.description",
-      "description_text": "飞的东西撞到什么，两边都疼、都晕。",
+      "description_text": "被击退的敌人撞到墙或单位时，两边都受到伤害并眩晕。",
       "icon_id": "icon_build_ball_kick",
       "id": "build_ball_kick",
       "name_key": "build_ball_kick.name",
@@ -6578,7 +6889,7 @@
     },
     {
       "description_key": "build_blaze.description",
-      "description_text": "命中挂灼烧。",
+      "description_text": "命中时，挂灼烧。",
       "icon_id": "icon_build_blaze",
       "id": "build_blaze",
       "name_key": "build_blaze.name",
@@ -6587,7 +6898,7 @@
     },
     {
       "description_key": "build_bleed.description",
-      "description_text": "命中挂流血。",
+      "description_text": "命中时，挂流血。",
       "icon_id": "icon_build_bleed",
       "id": "build_bleed",
       "name_key": "build_bleed.name",
@@ -6596,7 +6907,7 @@
     },
     {
       "description_key": "build_blood_pact.description",
-      "description_text": "用血付。",
+      "description_text": "用生命代替劲支付。",
       "icon_id": "icon_build_blood_pact",
       "id": "build_blood_pact",
       "name_key": "build_blood_pact.name",
@@ -6605,7 +6916,7 @@
     },
     {
       "description_key": "build_bolt.description",
-      "description_text": "释放时朝瞄准方向冲一段。",
+      "description_text": "释放时，朝瞄准方向冲刺。",
       "icon_id": "icon_build_bolt",
       "id": "build_bolt",
       "name_key": "build_bolt.name",
@@ -6614,7 +6925,7 @@
     },
     {
       "description_key": "build_boomerang.description",
-      "description_text": "飞到头再飞回来。",
+      "description_text": "飞行物飞到头后飞回来。",
       "icon_id": "icon_build_boomerang",
       "id": "build_boomerang",
       "name_key": "build_boomerang.name",
@@ -6623,7 +6934,7 @@
     },
     {
       "description_key": "build_bouncy.description",
-      "description_text": "飞出去、滑出去的撞墙就弹，撞上你的墙也被弹开。",
+      "description_text": "飞行物和被击退的敌人撞墙时反弹；撞上你的墙也会被弹开。",
       "icon_id": "icon_build_bouncy",
       "id": "build_bouncy",
       "name_key": "build_bouncy.name",
@@ -6632,7 +6943,7 @@
     },
     {
       "description_key": "build_bowling.description",
-      "description_text": "撞到谁，谁接着飞。",
+      "description_text": "被击退的敌人撞到谁，谁也被击退。",
       "icon_id": "icon_build_bowling",
       "id": "build_bowling",
       "name_key": "build_bowling.name",
@@ -6641,7 +6952,7 @@
     },
     {
       "description_key": "build_breach.description",
-      "description_text": "命中削抗性。",
+      "description_text": "命中时，挂破防。",
       "icon_id": "icon_build_breach",
       "id": "build_breach",
       "name_key": "build_breach.name",
@@ -6650,7 +6961,7 @@
     },
     {
       "description_key": "build_bulk.description",
-      "description_text": "范围和摆件大小随你的生命上限。",
+      "description_text": "范围和摆件大小随你的生命上限变大。",
       "icon_id": "icon_build_bulk",
       "id": "build_bulk",
       "name_key": "build_bulk.name",
@@ -6659,7 +6970,7 @@
     },
     {
       "description_key": "build_bulldozer.description",
-      "description_text": "又慢又大，推着路上的一切走。",
+      "description_text": "飞行物变慢变大，推着路上的敌人和摆件走。",
       "icon_id": "icon_build_bulldozer",
       "id": "build_bulldozer",
       "name_key": "build_bulldozer.name",
@@ -6668,16 +6979,16 @@
     },
     {
       "description_key": "build_burn_guard.description",
-      "description_text": "你挂的持续伤害每跳一次，给你一点护盾。",
+      "description_text": "命中时，按实际伤害获得护盾；不消耗伤害，持续伤害不转盾。",
       "icon_id": "icon_build_burn_guard",
       "id": "build_burn_guard",
       "name_key": "build_burn_guard.name",
-      "name_text": "烤火取暖",
+      "name_text": "伤害转盾",
       "namespace": "DemoContent"
     },
     {
       "description_key": "build_charge.description",
-      "description_text": "多蓄一会儿，全都更大。",
+      "description_text": "前摇变长，效果全面变大。",
       "icon_id": "icon_build_charge",
       "id": "build_charge",
       "name_key": "build_charge.name",
@@ -6686,7 +6997,7 @@
     },
     {
       "description_key": "build_contagion.description",
-      "description_text": "撞到一个，跳向下一个。",
+      "description_text": "命中时，跳向附近下一个敌人。",
       "icon_id": "icon_build_contagion",
       "id": "build_contagion",
       "name_key": "build_contagion.name",
@@ -6695,7 +7006,7 @@
     },
     {
       "description_key": "build_demolish.description",
-      "description_text": "命中的摆件立刻引爆，不管是谁的。",
+      "description_text": "命中摆件时，立刻引爆它，包括敌人的。",
       "icon_id": "icon_build_demolish",
       "id": "build_demolish",
       "name_key": "build_demolish.name",
@@ -6704,7 +7015,7 @@
     },
     {
       "description_key": "build_desperado.description",
-      "description_text": "你血越少，这个技能越狠。",
+      "description_text": "你的生命越低，这个技能伤害越高。",
       "icon_id": "icon_build_desperado",
       "id": "build_desperado",
       "name_key": "build_desperado.name",
@@ -6713,7 +7024,7 @@
     },
     {
       "description_key": "build_double_stall.description",
-      "description_text": "摆件在你脚下也放一份。",
+      "description_text": "这个技能的区域在你脚下再放一份。",
       "icon_id": "icon_build_double_stall",
       "id": "build_double_stall",
       "name_key": "build_double_stall.name",
@@ -6722,7 +7033,7 @@
     },
     {
       "description_key": "build_drain.description",
-      "description_text": "命中偷劲。",
+      "description_text": "命中时，造成额外伤害并偷劲。",
       "icon_id": "icon_build_drain",
       "id": "build_drain",
       "name_key": "build_drain.name",
@@ -6731,7 +7042,7 @@
     },
     {
       "description_key": "build_escort.description",
-      "description_text": "身后跟一块板，把撞上来的东西弹回去。",
+      "description_text": "释放时，身后跟一块板，把撞上来的东西弹回去。",
       "icon_id": "icon_build_escort",
       "id": "build_escort",
       "name_key": "build_escort.name",
@@ -6740,7 +7051,7 @@
     },
     {
       "description_key": "build_fan_shot.description",
-      "description_text": "一个变三个，扇形散开。",
+      "description_text": "一个飞行物变成三个，扇形散开。",
       "icon_id": "icon_build_fan_shot",
       "id": "build_fan_shot",
       "name_key": "build_fan_shot.name",
@@ -6749,7 +7060,7 @@
     },
     {
       "description_key": "build_flop.description",
-      "description_text": "下一次被打直接倒地：免掉这次，罚对方站。",
+      "description_text": "释放后，下一次被打时免伤倒地，打你的人眩晕。",
       "icon_id": "icon_build_flop",
       "id": "build_flop",
       "name_key": "build_flop.name",
@@ -6758,7 +7069,7 @@
     },
     {
       "description_key": "build_frost.description",
-      "description_text": "命中挂寒冷并减速。",
+      "description_text": "命中时，挂冻并减速。",
       "icon_id": "icon_build_frost",
       "id": "build_frost",
       "name_key": "build_frost.name",
@@ -6767,7 +7078,7 @@
     },
     {
       "description_key": "build_gang.description",
-      "description_text": "留下一根桩；你的桩和摆件之间连线，过线的人吃这个技能的效果。",
+      "description_text": "留下一根桩；你的桩和摆件之间连线，跨过线的敌人受到这个技能的命中。",
       "icon_id": "icon_build_gang",
       "id": "build_gang",
       "name_key": "build_gang.name",
@@ -6776,7 +7087,7 @@
     },
     {
       "description_key": "build_gift.description",
-      "description_text": "摆件粘在第一个碰到它的人身上，包括你。",
+      "description_text": "这个技能留下的摆件，粘在第一个碰到它的单位身上，包括你。",
       "icon_id": "icon_build_gift",
       "id": "build_gift",
       "name_key": "build_gift.name",
@@ -6785,7 +7096,7 @@
     },
     {
       "description_key": "build_gouge.description",
-      "description_text": "命中按目标的生命打一截。",
+      "description_text": "命中时，按目标生命上限造成额外伤害。",
       "icon_id": "icon_build_gouge",
       "id": "build_gouge",
       "name_key": "build_gouge.name",
@@ -6794,7 +7105,7 @@
     },
     {
       "description_key": "build_gravity.description",
-      "description_text": "把周围的一切吸向落点。",
+      "description_text": "留下引力区，把敌人拉向中心。",
       "icon_id": "icon_build_gravity",
       "id": "build_gravity",
       "name_key": "build_gravity.name",
@@ -6803,16 +7114,16 @@
     },
     {
       "description_key": "build_guard.description",
-      "description_text": "释放时给自己一层护盾。",
+      "description_text": "释放时，获得护盾。",
       "icon_id": "icon_build_guard",
       "id": "build_guard",
       "name_key": "build_guard.name",
-      "name_text": "碰瓷护身",
+      "name_text": "护身",
       "namespace": "DemoContent"
     },
     {
       "description_key": "build_heavy.description",
-      "description_text": "命中把人打飞。",
+      "description_text": "命中时，造成额外伤害并击退。",
       "icon_id": "icon_build_heavy",
       "id": "build_heavy",
       "name_key": "build_heavy.name",
@@ -6821,7 +7132,7 @@
     },
     {
       "description_key": "build_hit_back.description",
-      "description_text": "释放瞬间，把碰到你的东西弹回去。",
+      "description_text": "释放后短时间内，把撞到你的东西弹回去。",
       "icon_id": "icon_build_hit_back",
       "id": "build_hit_back",
       "name_key": "build_hit_back.name",
@@ -6830,7 +7141,7 @@
     },
     {
       "description_key": "build_hook.description",
-      "description_text": "命中把人拉过来。",
+      "description_text": "命中时，把敌人拉近。",
       "icon_id": "icon_build_hook",
       "id": "build_hook",
       "name_key": "build_hook.name",
@@ -6848,7 +7159,7 @@
     },
     {
       "description_key": "build_ice.description",
-      "description_text": "落点留下一片元素地面，装上时选元素。",
+      "description_text": "命中处留下元素地面（装上时选元素）。",
       "icon_id": "icon_build_ice",
       "id": "build_ice",
       "name_key": "build_ice.name",
@@ -6857,7 +7168,7 @@
     },
     {
       "description_key": "build_iron_head.description",
-      "description_text": "伤害和护盾随你的抗性。",
+      "description_text": "命中时，按你的抗性造成额外伤害，并获得护盾。",
       "icon_id": "icon_build_iron_head",
       "id": "build_iron_head",
       "name_key": "build_iron_head.name",
@@ -6866,7 +7177,7 @@
     },
     {
       "description_key": "build_leap.description",
-      "description_text": "跳到落点；锁定技能跳到目标身边。",
+      "description_text": "释放时，跳到落点；锁定技能跳到目标身边。",
       "icon_id": "icon_build_leap",
       "id": "build_leap",
       "name_key": "build_leap.name",
@@ -6875,7 +7186,7 @@
     },
     {
       "description_key": "build_leash.description",
-      "description_text": "和命中的第一个东西拴在一起。",
+      "description_text": "命中时，和第一个命中的目标拴在一起。",
       "icon_id": "icon_build_leash",
       "id": "build_leash",
       "name_key": "build_leash.name",
@@ -6884,7 +7195,7 @@
     },
     {
       "description_key": "build_leech.description",
-      "description_text": "造成的伤害回血。",
+      "description_text": "命中时，造成额外伤害，并回复伤害的一部分。",
       "icon_id": "icon_build_leech",
       "id": "build_leech",
       "name_key": "build_leech.name",
@@ -6893,7 +7204,7 @@
     },
     {
       "description_key": "build_let_fly.description",
-      "description_text": "飞得越远，撞得越疼；冲出去、跳出去、被踢出去的墙也算。",
+      "description_text": "飞得越远，伤害越高。",
       "icon_id": "icon_build_let_fly",
       "id": "build_let_fly",
       "name_key": "build_let_fly.name",
@@ -6911,7 +7222,7 @@
     },
     {
       "description_key": "build_louder_blast.description",
-      "description_text": "反应波及周围的人和摆件。",
+      "description_text": "触发反应时，波及周围。",
       "icon_id": "icon_build_louder_blast",
       "id": "build_louder_blast",
       "name_key": "build_louder_blast.name",
@@ -6920,7 +7231,7 @@
     },
     {
       "description_key": "build_mend.description",
-      "description_text": "释放时回血。",
+      "description_text": "释放时，回血并解除减速。",
       "icon_id": "icon_build_mend",
       "id": "build_mend",
       "name_key": "build_mend.name",
@@ -6929,7 +7240,7 @@
     },
     {
       "description_key": "build_mine.description",
-      "description_text": "留下一颗雷，踩到就触发这个技能的效果。",
+      "description_text": "留下一颗地雷，敌人踩到时炸开这个技能的效果。",
       "icon_id": "icon_build_mine",
       "id": "build_mine",
       "name_key": "build_mine.name",
@@ -6938,7 +7249,7 @@
     },
     {
       "description_key": "build_on_my_way.description",
-      "description_text": "再按一次，闪到这个技能打出去的东西那里。",
+      "description_text": "再按一次，冲到这个技能打出去的东西旁边。",
       "icon_id": "icon_build_on_my_way",
       "id": "build_on_my_way",
       "name_key": "build_on_my_way.name",
@@ -6947,7 +7258,7 @@
     },
     {
       "description_key": "build_pump.description",
-      "description_text": "短时间内，你加点最多的那一维大涨。",
+      "description_text": "释放时，加点最多的属性大幅提升。",
       "icon_id": "icon_build_pump",
       "id": "build_pump",
       "name_key": "build_pump.name",
@@ -6956,7 +7267,7 @@
     },
     {
       "description_key": "build_quick_brain.description",
-      "description_text": "命中回劲，随你的技能急速。",
+      "description_text": "命中时，按你的技能急速回劲。",
       "icon_id": "icon_build_quick_brain",
       "id": "build_quick_brain",
       "name_key": "build_quick_brain.name",
@@ -6965,7 +7276,7 @@
     },
     {
       "description_key": "build_rapid_fire.description",
-      "description_text": "伤害随你的攻速。",
+      "description_text": "伤害随你的攻速提高。",
       "icon_id": "icon_build_rapid_fire",
       "id": "build_rapid_fire",
       "name_key": "build_rapid_fire.name",
@@ -6974,7 +7285,7 @@
     },
     {
       "description_key": "build_reaction_refund.description",
-      "description_text": "触发反应时回劲。",
+      "description_text": "触发反应时，回劲。",
       "icon_id": "icon_build_reaction_refund",
       "id": "build_reaction_refund",
       "name_key": "build_reaction_refund.name",
@@ -6983,7 +7294,7 @@
     },
     {
       "description_key": "build_recoil.description",
-      "description_text": "命中后向后弹开。",
+      "description_text": "命中时，造成额外伤害，你向后撤。",
       "icon_id": "icon_build_recoil",
       "id": "build_recoil",
       "name_key": "build_recoil.name",
@@ -6992,7 +7303,7 @@
     },
     {
       "description_key": "build_refresh.description",
-      "description_text": "命中就刷新冷却。",
+      "description_text": "命中时，返还冷却。",
       "icon_id": "icon_build_refresh",
       "id": "build_refresh",
       "name_key": "build_refresh.name",
@@ -7001,7 +7312,7 @@
     },
     {
       "description_key": "build_rot.description",
-      "description_text": "命中挂馊。",
+      "description_text": "命中时，挂馊。",
       "icon_id": "icon_build_rot",
       "id": "build_rot",
       "name_key": "build_rot.name",
@@ -7010,7 +7321,7 @@
     },
     {
       "description_key": "build_run_hit.description",
-      "description_text": "飞行速度和击飞距离随你的移速。",
+      "description_text": "飞行速度和击退距离随你的移速提高。",
       "icon_id": "icon_build_run_hit",
       "id": "build_run_hit",
       "name_key": "build_run_hit.name",
@@ -7019,7 +7330,7 @@
     },
     {
       "description_key": "build_shake.description",
-      "description_text": "清掉自己身上的全部状态。",
+      "description_text": "释放时，清除自身的负面状态。",
       "icon_id": "icon_build_shake",
       "id": "build_shake",
       "name_key": "build_shake.name",
@@ -7028,7 +7339,7 @@
     },
     {
       "description_key": "build_share.description",
-      "description_text": "护盾、回血、增益改成每命中一个给一份。",
+      "description_text": "护盾、回血、增益改为每命中一个敌人给一份。",
       "icon_id": "icon_build_share",
       "id": "build_share",
       "name_key": "build_share.name",
@@ -7036,8 +7347,17 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "build_shield_reserve.description",
+      "description_text": "释放时，获得护盾。命中时，消耗部分护盾，造成等量额外伤害。",
+      "icon_id": "icon_build_shield_reserve",
+      "id": "build_shield_reserve",
+      "name_key": "build_shield_reserve.name",
+      "name_text": "留三分底气",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "build_shield_store.description",
-      "description_text": "护盾破掉时，炸开这个技能的效果。",
+      "description_text": "这个技能的效果存进护盾；护盾破掉时，在你身边炸开。",
       "icon_id": "icon_build_shield_store",
       "id": "build_shield_store",
       "name_key": "build_shield_store.name",
@@ -7045,8 +7365,17 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "build_shield_strike.description",
+      "description_text": "释放时，获得护盾。命中时，按当前护盾造成额外伤害，不消耗护盾。",
+      "icon_id": "icon_build_shield_strike",
+      "id": "build_shield_strike",
+      "name_key": "build_shield_strike.name",
+      "name_text": "盾厚拳硬",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "build_skewer.description",
-      "description_text": "穿过去，不停。",
+      "description_text": "飞行物穿透敌人。",
       "icon_id": "icon_build_skewer",
       "id": "build_skewer",
       "name_key": "build_skewer.name",
@@ -7055,7 +7384,7 @@
     },
     {
       "description_key": "build_skid.description",
-      "description_text": "停下后再滑一段。",
+      "description_text": "被推动的敌人停下后，继续滑一段。",
       "icon_id": "icon_build_skid",
       "id": "build_skid",
       "name_key": "build_skid.name",
@@ -7064,7 +7393,7 @@
     },
     {
       "description_key": "build_snare.description",
-      "description_text": "命中眩晕。",
+      "description_text": "命中时，眩晕。",
       "icon_id": "icon_build_snare",
       "id": "build_snare",
       "name_key": "build_snare.name",
@@ -7073,7 +7402,7 @@
     },
     {
       "description_key": "build_soak.description",
-      "description_text": "命中弄湿，范围更大。",
+      "description_text": "命中时，挂潮湿；范围变大。",
       "icon_id": "icon_build_soak",
       "id": "build_soak",
       "name_key": "build_soak.name",
@@ -7082,7 +7411,7 @@
     },
     {
       "description_key": "build_spark.description",
-      "description_text": "命中带电。",
+      "description_text": "命中时，挂感电。",
       "icon_id": "icon_build_spark",
       "id": "build_spark",
       "name_key": "build_spark.name",
@@ -7091,7 +7420,7 @@
     },
     {
       "description_key": "build_stance.description",
-      "description_text": "短时间推不动、更硬、走得慢。",
+      "description_text": "释放时，短时间不会被推动，受到伤害减少。",
       "icon_id": "icon_build_stance",
       "id": "build_stance",
       "name_key": "build_stance.name",
@@ -7100,7 +7429,7 @@
     },
     {
       "description_key": "build_swap.description",
-      "description_text": "和命中的第一个东西换位置。",
+      "description_text": "命中时，和第一个命中的目标交换位置。",
       "icon_id": "icon_build_swap",
       "id": "build_swap",
       "name_key": "build_swap.name",
@@ -7109,7 +7438,7 @@
     },
     {
       "description_key": "build_tab.description",
-      "description_text": "效果先记在他身上，下一拳结清。",
+      "description_text": "命中时，把这次效果记在敌人身上；你用普攻打他时结清。",
       "icon_id": "icon_build_tab",
       "id": "build_tab",
       "name_key": "build_tab.name",
@@ -7118,7 +7447,7 @@
     },
     {
       "description_key": "build_tally.description",
-      "description_text": "命中攒够几笔，下一次翻倍。",
+      "description_text": "命中攒满几笔后，下一次命中伤害翻倍。",
       "icon_id": "icon_build_tally",
       "id": "build_tally",
       "name_key": "build_tally.name",
@@ -7127,7 +7456,7 @@
     },
     {
       "description_key": "build_tape.description",
-      "description_text": "拉一条警戒线：投掷和锁定技能按下定中心（锁定技能在目标脚下）、拖动定方向，方向技能从脚下沿瞄准方向拉出。敌人跨过线时被绊住（短暂眩晕并减速），同时吃一次这个技能的命中，伤害和元素都算；每条线对每个人只触发一次。",
+      "description_text": "拉一条封条；敌人跨过时眩晕、减速，并受到这个技能的命中。",
       "icon_id": "icon_build_tape",
       "id": "build_tape",
       "name_key": "build_tape.name",
@@ -7136,7 +7465,7 @@
     },
     {
       "description_key": "build_tonnage.description",
-      "description_text": "伤害随你的生命上限。",
+      "description_text": "命中时，按你的生命上限造成额外伤害。",
       "icon_id": "icon_build_tonnage",
       "id": "build_tonnage",
       "name_key": "build_tonnage.name",
@@ -7145,7 +7474,7 @@
     },
     {
       "description_key": "build_turf.description",
-      "description_text": "站在自己的摆件里时，这个技能全都更大。",
+      "description_text": "你站在自己的摆件或区域里时，这个技能效果更大。",
       "icon_id": "icon_build_turf",
       "id": "build_turf",
       "name_key": "build_turf.name",
@@ -7154,7 +7483,7 @@
     },
     {
       "description_key": "build_unpack.description",
-      "description_text": "摆件消失时，再放一次这个技能的效果。",
+      "description_text": "这个技能的摆件消失时，再放一次这个技能的效果。",
       "icon_id": "icon_build_unpack",
       "id": "build_unpack",
       "name_key": "build_unpack.name",
@@ -7163,7 +7492,7 @@
     },
     {
       "description_key": "build_vanish.description",
-      "description_text": "向后闪开，甩掉锁定。",
+      "description_text": "释放时，向后闪开并甩掉锁定。",
       "icon_id": "icon_build_vanish",
       "id": "build_vanish",
       "name_key": "build_vanish.name",
@@ -7172,7 +7501,7 @@
     },
     {
       "description_key": "build_wall.description",
-      "description_text": "立一堵挡路的墙：按下定中心，拖动定方向。可以同时立好几堵；到时间或被打破时炸开这个技能的效果。右键自己的墙，用普攻把它踢出去。",
+      "description_text": "立一堵墙；墙到时间或被打破时，炸开这个技能的效果。",
       "icon_id": "icon_build_wall",
       "id": "build_wall",
       "name_key": "build_wall.name",
@@ -7226,7 +7555,7 @@
     },
     {
       "description_key": "card_again_now.description",
-      "description_text": "冷却更短，更贵。",
+      "description_text": "冷却变短，劲耗变多。",
       "icon_id": "icon_card_again_now",
       "id": "card_again_now",
       "name_key": "card_again_now.name",
@@ -7235,7 +7564,7 @@
     },
     {
       "description_key": "card_big_one.description",
-      "description_text": "冷却更长，全都更大。",
+      "description_text": "冷却变长，效果全面变大。",
       "icon_id": "icon_card_big_one",
       "id": "card_big_one",
       "name_key": "card_big_one.name",
@@ -7244,7 +7573,7 @@
     },
     {
       "description_key": "card_bump_reset.description",
-      "description_text": "冲刺撞到人就刷新。",
+      "description_text": "冲刺撞到敌人时，冲刺冷却刷新。",
       "icon_id": "icon_card_bump_reset",
       "id": "card_bump_reset",
       "name_key": "card_bump_reset.name",
@@ -7252,8 +7581,26 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "card_charge_up.description",
+      "description_text": "不造成伤害时逐秒蓄势，下一次伤害更高；层数有上限。",
+      "icon_id": "icon_card_charge_up",
+      "id": "card_charge_up",
+      "name_key": "card_charge_up.name",
+      "name_text": "蓄势",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "card_combo_chain.description",
+      "description_text": "最近每放过一个其他技能，这个技能的伤害就更高。",
+      "icon_id": "icon_card_combo_chain",
+      "id": "card_combo_chain",
+      "name_key": "card_combo_chain.name",
+      "name_text": "连招",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "card_crowd_hit.description",
-      "description_text": "范围更大。",
+      "description_text": "范围变大。",
       "icon_id": "icon_card_crowd_hit",
       "id": "card_crowd_hit",
       "name_key": "card_crowd_hit.name",
@@ -7270,8 +7617,17 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "card_eagle_stance.description",
+      "description_text": "站定一会儿后，普攻射程和技能施放距离变远；挪步后短暂保留。",
+      "icon_id": "icon_card_eagle_stance",
+      "id": "card_eagle_stance",
+      "name_key": "card_eagle_stance.name",
+      "name_text": "站桩",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "card_encore.description",
-      "description_text": "放完自动再放一次。",
+      "description_text": "释放后，自动再放一次。",
       "icon_id": "icon_card_encore",
       "id": "card_encore",
       "name_key": "card_encore.name",
@@ -7280,7 +7636,7 @@
     },
     {
       "description_key": "card_fist_skill.description",
-      "description_text": "第三拳真正放出一个技能。",
+      "description_text": "第三拳命中时，顺带释放这一列的技能。",
       "icon_id": "icon_card_fist_skill",
       "id": "card_fist_skill",
       "name_key": "card_fist_skill.name",
@@ -7289,7 +7645,7 @@
     },
     {
       "description_key": "card_fuel_the_fire.description",
-      "description_text": "命中时立刻结算目标身上全部持续伤害。",
+      "description_text": "命中时，目标身上的持续伤害立刻结算。",
       "icon_id": "icon_card_fuel_the_fire",
       "id": "card_fuel_the_fire",
       "name_key": "card_fuel_the_fire.name",
@@ -7298,7 +7654,7 @@
     },
     {
       "description_key": "card_hang_on.description",
-      "description_text": "快死时短时间几乎不掉血，每条命一次。",
+      "description_text": "生命降到很低时，短时间内几乎不掉血；每条命一次。",
       "icon_id": "icon_card_hang_on",
       "id": "card_hang_on",
       "name_key": "card_hang_on.name",
@@ -7307,7 +7663,7 @@
     },
     {
       "description_key": "card_head_down.description",
-      "description_text": "冲刺把人撞飞。",
+      "description_text": "冲刺撞到敌人时，造成伤害并击退。",
       "icon_id": "icon_card_head_down",
       "id": "card_head_down",
       "name_key": "card_head_down.name",
@@ -7315,8 +7671,17 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "card_heated_up.description",
+      "description_text": "连续普攻同一个敌人时，攻速逐层提高；换目标或停手就清空。",
+      "icon_id": "icon_card_heated_up",
+      "id": "card_heated_up",
+      "name_key": "card_heated_up.name",
+      "name_text": "盯死一个",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "card_heavy_mallet.description",
-      "description_text": "攻速越高，出手越慢越重；第三拳必暴击。",
+      "description_text": "攻速转为普攻伤害；第三拳必定暴击。",
       "icon_id": "icon_card_heavy_mallet",
       "id": "card_heavy_mallet",
       "name_key": "card_heavy_mallet.name",
@@ -7325,7 +7690,7 @@
     },
     {
       "description_key": "card_held_breath.description",
-      "description_text": "命中时把身上的护盾全砸出去。",
+      "description_text": "命中时，身上的护盾全部转为伤害。",
       "icon_id": "icon_card_held_breath",
       "id": "card_held_breath",
       "name_key": "card_held_breath.name",
@@ -7334,7 +7699,7 @@
     },
     {
       "description_key": "card_hulking_presence.description",
-      "description_text": "生命越多，体型越大、第三拳越重、越难推动。",
+      "description_text": "生命上限越高，体型越大、第三拳越重、越难被击退。",
       "icon_id": "icon_card_hulking_presence",
       "id": "card_hulking_presence",
       "name_key": "card_hulking_presence.name",
@@ -7343,16 +7708,25 @@
     },
     {
       "description_key": "card_ice_trail.description",
-      "description_text": "冲刺路径留下你最近用过的元素地面。",
+      "description_text": "冲刺路径留下元素地面。",
       "icon_id": "icon_card_ice_trail",
       "id": "card_ice_trail",
       "name_key": "card_ice_trail.name",
-      "name_text": "一路留痕",
+      "name_text": "冲刺留痕",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "card_iron_hedgehog.description",
+      "description_text": "被直接打中时反弹少量伤害；抗性越高，反弹越疼。",
+      "icon_id": "icon_card_iron_hedgehog",
+      "id": "card_iron_hedgehog",
+      "name_key": "card_iron_hedgehog.name",
+      "name_text": "铁刺猬",
       "namespace": "DemoContent"
     },
     {
       "description_key": "card_kill_streak.description",
-      "description_text": "每个人头让你本局更强。",
+      "description_text": "击杀时，本局永久成长；助攻算一半。",
       "icon_id": "icon_card_kill_streak",
       "id": "card_kill_streak",
       "name_key": "card_kill_streak.name",
@@ -7361,16 +7735,16 @@
     },
     {
       "description_key": "card_live_wire.description",
-      "description_text": "近身打你的人挂上元素。",
+      "description_text": "近身打你的敌人挂上元素（装上时选）。",
       "icon_id": "icon_card_live_wire",
       "id": "card_live_wire",
       "name_key": "card_live_wire.name",
-      "name_text": "浑身带电",
+      "name_text": "浑身带刺",
       "namespace": "DemoContent"
     },
     {
       "description_key": "card_long_arm.description",
-      "description_text": "普攻变飞行物，打得更远。",
+      "description_text": "普攻改为飞行物，射程更远。",
       "icon_id": "icon_card_long_arm",
       "id": "card_long_arm",
       "name_key": "card_long_arm.name",
@@ -7379,7 +7753,7 @@
     },
     {
       "description_key": "card_long_reach.description",
-      "description_text": "更远，更快。",
+      "description_text": "射程更远，飞行更快。",
       "icon_id": "icon_card_long_reach",
       "id": "card_long_reach",
       "name_key": "card_long_reach.name",
@@ -7388,7 +7762,7 @@
     },
     {
       "description_key": "card_move_turf.description",
-      "description_text": "冲刺结束时，把最近的摆件带到脚下。",
+      "description_text": "冲刺结束时，把最近的一个摆件移到你脚下。",
       "icon_id": "icon_card_move_turf",
       "id": "card_move_turf",
       "name_key": "card_move_turf.name",
@@ -7397,7 +7771,7 @@
     },
     {
       "description_key": "card_muscle_memory.description",
-      "description_text": "普攻打得越多，本局越强。",
+      "description_text": "普攻命中时，本局永久成长。",
       "icon_id": "icon_card_muscle_memory",
       "id": "card_muscle_memory",
       "name_key": "card_muscle_memory.name",
@@ -7406,7 +7780,7 @@
     },
     {
       "description_key": "card_next_up.description",
-      "description_text": "命中时缩短其他技能的冷却。",
+      "description_text": "命中时，其他技能冷却缩短。",
       "icon_id": "icon_card_next_up",
       "id": "card_next_up",
       "name_key": "card_next_up.name",
@@ -7415,7 +7789,7 @@
     },
     {
       "description_key": "card_overdraw.description",
-      "description_text": "劲不够，用血补。",
+      "description_text": "劲不够时，用生命补。",
       "icon_id": "icon_card_overdraw",
       "id": "card_overdraw",
       "name_key": "card_overdraw.name",
@@ -7424,7 +7798,7 @@
     },
     {
       "description_key": "card_pass_through.description",
-      "description_text": "冲刺穿过敌人，顺手各打一拳。",
+      "description_text": "冲刺穿过敌人，并对每个穿过的敌人打一次普攻。",
       "icon_id": "icon_card_pass_through",
       "id": "card_pass_through",
       "name_key": "card_pass_through.name",
@@ -7433,7 +7807,7 @@
     },
     {
       "description_key": "card_pin_amp.description",
-      "description_text": "控住人之后，下一个技能推得更远、控得更久。",
+      "description_text": "控制敌人后，下一个技能的击退和控制更强。",
       "icon_id": "icon_card_pin_amp",
       "id": "card_pin_amp",
       "name_key": "card_pin_amp.name",
@@ -7442,7 +7816,7 @@
     },
     {
       "description_key": "card_practice.description",
-      "description_text": "每命中一次，本局永久变强一点。",
+      "description_text": "命中时，这个技能本局永久成长。",
       "icon_id": "icon_card_practice",
       "id": "card_practice",
       "name_key": "card_practice.name",
@@ -7451,7 +7825,7 @@
     },
     {
       "description_key": "card_punch_heal.description",
-      "description_text": "普攻吸血。",
+      "description_text": "普攻命中时，回血。",
       "icon_id": "icon_card_punch_heal",
       "id": "card_punch_heal",
       "name_key": "card_punch_heal.name",
@@ -7459,8 +7833,17 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "card_setup_line.description",
+      "description_text": "命中时给敌人做标记；之后另一个技能打中它时伤害提高，并消耗标记。",
+      "icon_id": "icon_card_setup_line",
+      "id": "card_setup_line",
+      "name_key": "card_setup_line.name",
+      "name_text": "先手铺垫",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "card_skate_blade.description",
-      "description_text": "敌人每滑一段就受伤；你在冰上更快。",
+      "description_text": "被击退的敌人每滑一段距离受到伤害；你站在冰面上时攻速、移速提高。",
       "icon_id": "icon_card_skate_blade",
       "id": "card_skate_blade",
       "name_key": "card_skate_blade.name",
@@ -7469,7 +7852,7 @@
     },
     {
       "description_key": "card_spellblade_echo.description",
-      "description_text": "放完技能，接下来的普攻带它的元素。",
+      "description_text": "释放技能后，接下来的普攻附带这个技能的元素。",
       "icon_id": "icon_card_spellblade_echo",
       "id": "card_spellblade_echo",
       "name_key": "card_spellblade_echo.name",
@@ -7477,8 +7860,17 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "card_spiky_hide.description",
+      "description_text": "被敌人直接打中时，把受到的一部分伤害反弹回去；护盾挡下的也算。",
+      "icon_id": "icon_card_spiky_hide",
+      "id": "card_spiky_hide",
+      "name_key": "card_spiky_hide.name",
+      "name_text": "扎手",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "card_takedown.description",
-      "description_text": "拿到人头，冷却全刷新、劲回满。",
+      "description_text": "击杀时，所有技能冷却刷新，劲回满。",
       "icon_id": "icon_card_takedown",
       "id": "card_takedown",
       "name_key": "card_takedown.name",
@@ -7487,7 +7879,7 @@
     },
     {
       "description_key": "card_thick_hide.description",
-      "description_text": "抗性换生命。",
+      "description_text": "抗性转为生命上限。",
       "icon_id": "icon_card_thick_hide",
       "id": "card_thick_hide",
       "name_key": "card_thick_hide.name",
@@ -7496,7 +7888,7 @@
     },
     {
       "description_key": "card_third_breath.description",
-      "description_text": "第三拳命中回劲。",
+      "description_text": "第三拳命中时，回劲。",
       "icon_id": "icon_card_third_breath",
       "id": "card_third_breath",
       "name_key": "card_third_breath.name",
@@ -7505,7 +7897,7 @@
     },
     {
       "description_key": "card_third_shove.description",
-      "description_text": "第三拳把人打飞。",
+      "description_text": "第三拳命中时，击退敌人。",
       "icon_id": "icon_card_third_shove",
       "id": "card_third_shove",
       "name_key": "card_third_shove.name",
@@ -7514,7 +7906,7 @@
     },
     {
       "description_key": "card_wide_swing.description",
-      "description_text": "第三拳横扫身前所有人。",
+      "description_text": "第三拳改为横扫身前扇形。",
       "icon_id": "icon_card_wide_swing",
       "id": "card_wide_swing",
       "name_key": "card_wide_swing.name",
@@ -7812,7 +8204,7 @@
     },
     {
       "description_key": "recipe_battering_ram.description",
-      "description_text": "人肉炮弹与重击合成的自身技能。",
+      "description_text": "开溜与重击合成的自身技能。",
       "icon_id": "icon_recipe_battering_ram",
       "id": "recipe_battering_ram",
       "name_key": "recipe_battering_ram.name",
@@ -8236,9 +8628,9 @@
       "decision": "Approvals: 2026-11-02 D01-D03; 2026-11-04 #82 D17-D24 and pointer dash; #79 dorm/camp return/airdrop/Boss/leader; 2026-11-05 #112 spray-guard D33, Boss patrol, camera 2250; 2026-11-07 movement -25%, flagpole 180s, guard 30s, airdrop 80s, loot -50%, vision/leash 1050, #147 build v7, #153 openings; 2026-11-08 #166 level 16/QWE, segmented growth, draft/quality and existing skill/attribute tuning; #97 camp growth stages, Elite camp tier, T2/T3 1.5x Boss 3x Equipment excluded; 2026-11-09 #144 equipment, gold and shops removed; 2026-11-10 #198 v0.11 workshop growth (stats/points/single-level actives) approved: 全部按当前规范批准，进入运行数据; #198 B base components B01-B18, level-up component category weights and empty-pool points from the same approval; #198 F mods M01-M12 and connectors C01-C12 from the same approval; #198 outer §5 field events (airdrop T=45..485 s, 40 s expiry, Boss T=240-540 s without approval buff, camp markers) approved: 批准整套方案，按票内参数实施. playtest input, not a balance test; #225: PK +50%, ceil and rotate.; 2026-11-13 Phase 4 workshop overhaul approved by user: brains AP 6/pt cap 300, mage/ranged active tuning, B04 own-share lifesteal, B13-B16 reworked as skill rules, new M13-M15 and C13-C16, host-legal level-up draws and category weights 45/30/25 35/35/30 25/35/40; 2026-11-15 Phase 5 skill-centric workshop approved by user: new bases B19-B21 (spell focus, low-HP escape, guard), mods M16-M20 (zone tether, shove, finisher, long empower, pull), connectors C17-C21 (zone relocate, stored force, empower spend, control widen, zone detonate); C02 hosts extended; #238 user approved four tiers, twelve species, HR x3 / trainer x2, fixed tier random species, 18/10/4/2 camps, and the proposed playtest combat/reward parameters: 采用这组试玩参数. Not balance acceptance. #287 P2 build cards and P4 elements, reactions, ground states and N1-N3 approved: 不用管schedule， fix doc and approve all numbers. #292 P5 cards, vouchers, rest shop, pick tickets and chains approved under the same decision. #293 P6 pacing, mid-field objectives, respawn choice, bounty, daily modifiers, camp affixes and hidden things approved under the same decision. #305 overhaul review follow-up approved (\"Start everything! Put them into one PR\"): actives at 2/4, skill cooldowns x0.7, combat momentum 5/s, overdrive at 60 (Y11 35), idle carry 5s, A09/A10/A13/K12 values, stat caps raised, reaction 4/level, cards 4 + 1 per 3 levels. #330 gameplay, build balance and pacing overhaul approved. #345 orthogonal 24-skill rework, 16 cross-axis synergy cards, -40% vocab draw weight, pacing & 4 core frameworks approved.",
       "status": "approved"
     },
-    "handler_revision": 16,
+    "handler_revision": 18,
     "projection_revision": 12,
-    "schema_version": 9
+    "schema_version": 10
   },
   "parameters": {
     "AFFIX.AuditPoints": 1,
@@ -8487,7 +8879,12 @@
     },
     "CARDS.LevelsPerSlot": 1,
     "CARDS.OfferEveryLevels": 2,
+    "CARDS.OfferScoreWeight": {
+      "bp": 5000,
+      "unit": "ratio"
+    },
     "CARDS.OfferSize": 3,
+    "CARDS.RerollWeightFade": 2,
     "CARDS.RerollsPerRest": 1,
     "CARDS.SkipPoints": 1,
     "CARDS.VocabWeight": {
@@ -9397,6 +9794,87 @@
     },
     "REWARD.PlayerXP.Base": 70,
     "REWARD.PlayerXP.PerLevel": 20,
+    "RUNE.AncientDrop": {
+      "bp": 3200,
+      "unit": "ratio"
+    },
+    "RUNE.ArcaneCut": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "RUNE.ArcaneSec": {
+      "ms": 16000,
+      "unit": "ms"
+    },
+    "RUNE.ArcaneWeight": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "RUNE.DamageBaseAD": {
+      "bp": 8000,
+      "unit": "ratio"
+    },
+    "RUNE.DamageSec": {
+      "ms": 12000,
+      "unit": "ms"
+    },
+    "RUNE.DamageSpellAmp": {
+      "bp": 1500,
+      "unit": "ratio"
+    },
+    "RUNE.DamageWeight": {
+      "bp": 1500,
+      "unit": "ratio"
+    },
+    "RUNE.EliteDrop": {
+      "bp": 2400,
+      "unit": "ratio"
+    },
+    "RUNE.GroundSec": {
+      "ms": 20000,
+      "unit": "ms"
+    },
+    "RUNE.HighDrop": {
+      "bp": 1600,
+      "unit": "ratio"
+    },
+    "RUNE.LowDrop": {
+      "bp": 800,
+      "unit": "ratio"
+    },
+    "RUNE.MapCount": 3,
+    "RUNE.ShieldMaxHP": {
+      "bp": 1500,
+      "unit": "ratio"
+    },
+    "RUNE.ShieldSec": {
+      "ms": 16000,
+      "unit": "ms"
+    },
+    "RUNE.ShieldWeight": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
+    "RUNE.SpeedBonus": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
+    "RUNE.SpeedSec": {
+      "ms": 12000,
+      "unit": "ms"
+    },
+    "RUNE.SpeedWeight": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
+    "RUNE.StealthSec": {
+      "ms": 30000,
+      "unit": "ms"
+    },
+    "RUNE.StealthWeight": {
+      "bp": 1500,
+      "unit": "ratio"
+    },
     "SHOP.CardPrice": 2,
     "SHOP.CardSlots": 4,
     "SHOP.RefreshPrice": 0,

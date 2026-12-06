@@ -595,7 +595,7 @@ float ULDWorkshop::OpenAmount() const
 void ULDWorkshop::Tell(const FString& Text) const{if(!Text.IsEmpty()&&Notify){Notify(Text);}}
 FString ULDWorkshop::BuildKeyChip() const
 {
-    const bool bCanBuild=Latest.bShown&&!IsOpen()&&!Latest.bReadOnly&&(Latest.RestIndex!=INDEX_NONE||Latest.bDead);
+    const bool bCanBuild=Latest.bShown&&!IsOpen()&&!Latest.bReadOnly;
     return bCanBuild&&!Latest.BuildKey.IsEmpty()?FString::Printf(TEXT("%s 构筑"),*Latest.BuildKey):FString();
 }
 bool ULDWorkshop::ChangesBuild(EHit Kind)
@@ -667,9 +667,16 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
         OpenedAt=UiNow();ClosedAt=-1.;LDWidgets::PlayCue(this,ELDAudioCue::UIWorkshopOpen);
         bRingLatched=false;RingOpenLinear=0.f;
     }
-    if(Previous==EMode::Open&&Mode!=EMode::Open)
+    const bool bNewLife=Input.Match!=Latest.Match||(Input.Progression
+        &&(Input.Progression->Life!=View0.Life||Input.Progression->LifePhase!=View0.LifePhase));
+    if((Previous==EMode::Open&&Mode!=EMode::Open)||bNewLife)
     {
         Selected=NAME_None;Marked.Reset();bDragging=false;bPressing=false;DraggedOption=FHit();CloseTree();
+        if(const TSharedPtr<SWidget> Widget=GetCachedWidget();Widget.IsValid()&&Widget->HasMouseCapture()
+            &&FSlateApplication::IsInitialized()){FSlateApplication::Get().ReleaseMouseCapture();}
+    }
+    if(Previous==EMode::Open&&Mode!=EMode::Open)
+    {
         ClosedAt=UiNow();
         LDWidgets::PlayCue(this,ELDAudioCue::UIWorkshopClose);
     }
@@ -972,6 +979,11 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
     const FSlateFontInfo LabelFont=Face(EFace::Regular,15.f,F),CountFont=Face(EFace::Figure,20.f,F);
     // The left wing: the header (the respec at its right end), the five stats, then a block per skill and 本体.
     const float LX=WingEdge*U,LW=WingWidth*U;
+    const float RulesX=float(L.Size.X)-WingEdge*U-194.f*U;
+    for(int32 Index=0;Index<2;++Index)
+    {
+        Add(EHit::Rules,INDEX_NONE,Index,BoxAt(FVector2D(RulesX+Index*100.f*U,(HeadTop-34.f)*U),FVector2D(94.f,28.f)*U));
+    }
     {
         Add(EHit::Respec,INDEX_NONE,INDEX_NONE,BoxAt(FVector2D(LX+LW-40.f*U,(HeadTop+5.f)*U),FVector2D(40.f,30.f)*U));
         if(!Ring.Stats.IsEmpty())
@@ -1344,7 +1356,7 @@ void ULDWorkshop::LayoutCard()
     const FBoxHit* Over=L.Boxes.FindByPredicate([&Shown0](const FBoxHit& Each){return Each.Hit==Shown0;});
     if(!Over){return;}
     // Its height: the name, the gain and cost lines (wrapped), the target and the numbers.
-    const float W=HoverWidth*U,TextW=W-50.f*U;
+    const float W=(Shown0.Kind==EHit::Rules?500.f:HoverWidth)*U,TextW=W-50.f*U;
     const FSlateFontInfo Body=Face(EFace::Regular,18.f,F);
     float H=16.f*U+30.f*F;
     for(const FString& Line:Info.Gains){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
@@ -1365,7 +1377,8 @@ void ULDWorkshop::LayoutCard()
     const bool bLeft=Over->Box.GetCenter().X<L.Size.X*.5;
     const float X=bLeft?float(L.Left.Max.X)+12.f*U:float(L.Right.Min.X)-8.f*U-W;
     const float Floor=(L.Band.bIsValid?float(L.Band.Min.Y):float(L.Size.Y))-8.f*U;
-    const float Y=FMath::Clamp(float(Over->Box.Min.Y),8.f*U,FMath::Max(8.f*U,Floor-H));
+    const float PreferredY=Shown0.Kind==EHit::Rules?BodyTop*U:float(Over->Box.Min.Y);
+    const float Y=FMath::Clamp(PreferredY,8.f*U,FMath::Max(8.f*U,Floor-H));
     L.Card=FBox2D(FVector2D(X,Y),FVector2D(X+W,Y+H));
 }
 ULDWorkshop::FHit ULDWorkshop::HitAt(FVector2D Local) const
@@ -1809,6 +1822,11 @@ FReply ULDWorkshop::NativeOnMouseButtonUp(const FGeometry& Geometry,const FPoint
     bDragging=false;
     return FReply::Handled().ReleaseMouseCapture();
 }
+void ULDWorkshop::NativeOnMouseCaptureLost(const FCaptureLostEvent& Event)
+{
+    bPressing=false;bDragging=false;bDragFromRow=false;DraggedOption=FHit();PressHit=FHit();
+    Super::NativeOnMouseCaptureLost(Event);
+}
 void ULDWorkshop::BeginDrag()
 {
     bDragging=true;bDragFromRow=false;
@@ -1887,9 +1905,15 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     ULDComponentStorage* Cards=Storage.Get();
     ULDChoicesPanel* Tray=Choices.Get();
     const FCard* Held=SelectedCard();
-    if(Latest.bReadOnly&&ChangesBuild(Hit.Kind)){Tell(TEXT("休息或阵亡时才能调整"));return;}
+    if(Latest.bReadOnly&&ChangesBuild(Hit.Kind)){Tell(TEXT("当前只读"));return;}
+    const bool bRestricted=Hit.Kind==EHit::Reroll||Hit.Kind==EHit::Toggle||Hit.Kind==EHit::Sell||Hit.Kind==EHit::Trade
+        ||(Hit.Kind==EHit::Choice&&Tree.Kind==FTree::EKind::Delivery);
+    if(bRestricted&&Latest.Stage==LDProgression::EMatchStage::Live&&!Latest.bDead)
+    {Tell(TEXT("这项操作仅在休息或阵亡时开放"));return;}
     switch(Hit.Kind)
     {
+    case EHit::Rules:
+        return;
     case EHit::Tab:
         if(Hit.Index>=0&&Hit.Index<=int32(ETab::Shop)){SetTab(ETab(Hit.Index),true);LDWidgets::PlayCue(this,ELDAudioCue::UITab);}
         return;
@@ -2278,6 +2302,13 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
     };
     switch(Hit.Kind)
     {
+    case EHit::Rules:
+    {
+        const LDHUD::ERulesTab RulesTab=Hit.Index==0?LDHUD::ERulesTab::Elements:LDHUD::ERulesTab::Reactions;
+        Out.Name=LDHUD::RulesTabName(RulesTab);
+        Out.Formula=LDHUD::RulesPage(RulesTab,Content);
+        break;
+    }
     case EHit::Option:
         if(const FOption* Option=OptionOf(Hit))
         {
@@ -2395,7 +2426,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         break;
     default: break;
     }
-    if(Latest.bReadOnly&&!Out.Hint.IsEmpty()){Out.Hint=TEXT("野外只读：休息或阵亡时才能调整");}
+    if(Latest.bReadOnly&&!Out.Hint.IsEmpty()){Out.Hint=TEXT("当前只读");}
     return Out;
 }
 
@@ -2426,7 +2457,7 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
     if(Id==TEXT("card_heated_up"))
     {
         Badge=Own->PreviewFocusHits;
-        Line=FString::Printf(TEXT("现在 %d 层 · 攻速 +%d%%"),Own->PreviewFocusHits,Own->PreviewFocusHits*4);
+        Line=FString::Printf(TEXT("现在 %d / %d 层 · 攻速 +%d%%"),Own->PreviewFocusHits,Step?Step->Count:0,Own->PreviewFocusHits*StepPercent);
     }
     else if(Id==TEXT("card_grow_fat"))
     {
@@ -2481,7 +2512,7 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
         }
     }
     else if(Id==TEXT("card_held_shot")){Badge=Stacked;Line=FString::Printf(TEXT("已闲置 %d 秒 · 下一次伤害 +%d%%"),Stacked,Stacked*StepPercent);}
-    else if(Id==TEXT("card_charge_up")){Badge=Stacked;Line=FString::Printf(TEXT("已 %d 秒没出伤害 · 下一次伤害 +%d%%"),Stacked,Stacked*StepPercent);}
+    else if(Id==TEXT("card_charge_up")){Badge=Stacked;Line=FString::Printf(TEXT("蓄势 %d / %d 层 · 下一次伤害 +%d%%"),Stacked,Step?Step->Count:0,Stacked*StepPercent);}
     else if(Id==TEXT("card_practice")){Badge=Stacked;Line=FString::Printf(TEXT("本局命中选手 %d 次 · 伤害 +%d%%"),Stacked,Stacked*StepPercent);}
     else if(Id==TEXT("card_combo_chain")){Badge=Stacked;Line=FString::Printf(TEXT("最近放过 %d 个其他技能 · 这次伤害 +%d%%"),Stacked,Stacked*StepPercent);}
     else if(Id==TEXT("card_turf_growth")){Badge=Stacked;Line=FString::Printf(TEXT("在自己的地面上站了 %d 秒 · 伤害 +%d%%"),Stacked,Stacked*StepPercent);}
@@ -2870,6 +2901,12 @@ void ULDWorkshop::PaintTabs(FPainter& P) const
     FBox2D From(ForceInit),To(ForceInit);
     for(const FBoxHit& Each:L.Boxes)
     {
+        if(Each.Hit.Kind==EHit::Rules)
+        {
+            const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Focus()==Each.Hit,false);
+            P.Text(Each.Hit.Index==0?TEXT("元素"):TEXT("元素反应"),Each.Box.GetCenter(),Face(EFace::Bold,15.f,F),Ink,FVector2D(.5,.5));
+            continue;
+        }
         if(Each.Hit.Kind!=EHit::Tab){continue;}
         const ETab Which=ETab(Each.Hit.Index);
         const bool bActive=Which==Tab,bHot=Focus()==Each.Hit;
@@ -2904,7 +2941,7 @@ void ULDWorkshop::PaintTabs(FPainter& P) const
         for(const FBoxHit& Each:L.Boxes){if(Each.Hit.Kind==EHit::Tab){Row+=Each.Box;}}
         if(Row.bIsValid)
         {
-            P.Text(TEXT("野外 · 只读"),FVector2D(Row.Max.X,Row.Min.Y-4.f*U),Face(EFace::Bold,14.f,F),Glass::Ember,FVector2D(1.,1.));
+            P.Text(TEXT("当前只读"),FVector2D(Row.Max.X,Row.Min.Y-4.f*U),Face(EFace::Bold,14.f,F),Glass::Ember,FVector2D(1.,1.));
         }
     }
 }

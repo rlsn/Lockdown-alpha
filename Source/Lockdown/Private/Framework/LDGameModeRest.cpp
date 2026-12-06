@@ -386,12 +386,12 @@ bool ALDGameMode::ExitRestWorld(const FLDGameplayWritePermit& Permit, FString& E
         return false;
     }
     RecoveryOrbs.Reset();
-    for (const FVector& Position : PendingMapRecoveryPacks)
+    FRandomStream Runes(int32(LDAirdrop::Mix(Airdrop.Schedule.Seed ^ (0x52554E45ULL + Timeline.GetFieldSegment()))));
+    for (int32 Index = 0; Index < PendingMapRecoveryPacks.Num(); ++Index)
     {
-        FLDRecoveryOrbView& Pack = RecoveryOrbs.AddDefaulted_GetRef();
-        Pack.Serial = ++RecoveryOrbSerial;
-        Pack.PositionCm = Position;
-        Pack.ExpireAtMs = MAX_int64;
+        const auto Kind = Index < DemoContent->Get().Parameters.FieldMapRecoveryCount
+            ? ELDFieldPickupKind::Recovery : DrawRune(Runes);
+        AddFieldPickup(PendingMapRecoveryPacks[Index], Kind, MAX_int64);
     }
     return Camps->ThawAfterRest(Permit, Error);
 }

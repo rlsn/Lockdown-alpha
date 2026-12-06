@@ -96,8 +96,9 @@ struct FLDDemoAIParameters
 };
 
 // Build cards (spec §3.12): capacity CapacityBase + floor((level - 1) / LevelsPerSlot); every offer shows OfferSize cards
-// drawn by weight without replacement (VocabWeight for a candidate sharing a vocabulary key with the installed cards or
-// learned skills, 1 otherwise); FreeRerolls rerolls at match start and RerollsPerRest more at each mid-match rest.
+// drawn by weight without replacement (spec §4.4: OfferScoreWeight per synergy or novelty point in the first two slots,
+// VocabWeight for a later candidate sharing a vocabulary key with the build, every bonus fading over RerollWeightFade rerolls
+// of one offer); FreeRerolls rerolls at match start and RerollsPerRest more at each mid-match rest.
 USTRUCT()
 struct FLDDemoCardParameters
 {
@@ -109,6 +110,10 @@ struct FLDDemoCardParameters
     UPROPERTY() int32 FreeRerolls = 0;
     UPROPERTY() int32 RerollsPerRest = 0;
     UPROPERTY() int64 VocabWeightBp = 0;
+    // The weight one synergy or novelty point adds to a first- or second-slot candidate (CARDS.OfferScoreWeight).
+    UPROPERTY() int64 OfferScoreWeightBp = 0;
+    // The reroll of one offer from which its draw is uniform (CARDS.RerollWeightFade); bonuses fade linearly before it.
+    UPROPERTY() int32 RerollWeightFade = 0;
     // Stat points for skipping one card offer (CARDS.SkipPoints).
     UPROPERTY() int32 SkipPoints = 0;
     // A level-up queues a card offer only at levels this divides (1: every level).
@@ -589,6 +594,27 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CampClearHealFlatP2 = 0;
     UPROPERTY() FLDDemoRational CampClearOrbRadiusCm;
     UPROPERTY() int64 FieldSpawnPoolMin = 0;
+    UPROPERTY() int64 RuneMapCount = 0;
+    UPROPERTY() int64 RuneGroundMs = 0;
+    UPROPERTY() int64 RuneLowDropBp = 0;
+    UPROPERTY() int64 RuneHighDropBp = 0;
+    UPROPERTY() int64 RuneEliteDropBp = 0;
+    UPROPERTY() int64 RuneAncientDropBp = 0;
+    UPROPERTY() int64 RuneSpeedWeightBp = 0;
+    UPROPERTY() int64 RuneArcaneWeightBp = 0;
+    UPROPERTY() int64 RuneStealthWeightBp = 0;
+    UPROPERTY() int64 RuneShieldWeightBp = 0;
+    UPROPERTY() int64 RuneDamageWeightBp = 0;
+    UPROPERTY() int64 RuneSpeedMs = 0;
+    UPROPERTY() int64 RuneArcaneMs = 0;
+    UPROPERTY() int64 RuneStealthMs = 0;
+    UPROPERTY() int64 RuneShieldMs = 0;
+    UPROPERTY() int64 RuneDamageMs = 0;
+    UPROPERTY() int64 RuneSpeedBonusBp = 0;
+    UPROPERTY() int64 RuneArcaneCutBp = 0;
+    UPROPERTY() int64 RuneShieldMaxHPBp = 0;
+    UPROPERTY() int64 RuneDamageBaseADBp = 0;
+    UPROPERTY() int64 RuneDamageSpellAmpBp = 0;
     UPROPERTY() int64 FieldMapRecoveryCount = 0;
     UPROPERTY() FLDDemoRational FieldSpawnSeparationCm;
     UPROPERTY() FLDDemoRational FieldSpawnCaptureDistanceCm;
@@ -843,6 +869,9 @@ enum class ELDCardVocab : uint8
     WallImpact, Shield, ShieldBreak, Controlled, Control, Damaged, LowHP, Kill, Idle, Ground, Heal, Momentum, AttackSpeed,
     MoveSpeed, Crit, Armor, MaxHP, Area, Range, Count
 };
+
+UENUM()
+enum class ELDFieldPickupKind : uint8 { Recovery, Speed, Arcane, Stealth, Shield, Damage };
 
 UENUM()
 // Boss is the D26 画饼老板's monster row: one roaming body, never placed in a camp. Elite (#97) is the third camp tier,

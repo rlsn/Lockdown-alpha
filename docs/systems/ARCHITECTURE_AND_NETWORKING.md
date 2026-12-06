@@ -18,12 +18,12 @@
 - **就地休息**（`LDGameModeRest`）：`PlanStandSpots` 读每人当前脚点，退休野外生命（无死亡与奖励），原处放下休息生命；阵亡中的人改用 `PlanFieldSpawns` 分散点。
   非法地面按 `SpawnOffsetsCm` 由近到远找合法点；放不下的留在 `PendingRestSpots` 逐拍重试，点上站着身体时（R1–R3 营地成员整段休息留作训练假人）
   `MoveBlockedRestSpot` 改到最近无人站的点，周围都占满就用分散出生点旁的空位。
-- **休息无 PvP**：休息生命共用 `RestIsolationGroup()`，`ALDCombatDirector::IsIsolated` 让它们互不伤害。`FreezeForRest(bTraining)` 在 R1–R3 把营地成员放进同组当训练假人
+- **休息无 PvP**：休息生命共用 `RestIsolationGroup()`，`ALDCombatDirector::IsIsolated` 让它们互不伤害。`FreezeForRest(bTraining)` 在 R1–R3 沿整组退休与重生恢复全部营地，放进同组当训练假人；落点被占用的营地保留待重生并在训练步重试，
   （照常决策还手，`AdvanceRestTraining` 处理回家）；R0 与 Boss、二手贩子挂起（不受击、不行动，仍按迷雾可见）。
   休息组身体的生命不低于 `RestHPFloorP2`，因此没有死亡、奖励或掉落，命中也不记战斗事实、不长卡牌成长。
 - **返场**：`PrepareFieldReturn` 以同一规则取休息生命的当前脚点，全部身体一起站立并带保护；任何一具放不下时时间线停在边界逐拍重试，
   超过 `REST.EntryReadyTimeoutSec` 为权威故障 `LD_REST_RETURN_UNREADY`。R3 返场走终局入场口。
-- **野外不构筑**：`LDProgression::LearnGate` 对野外存活者返回 `FieldBuild`，`CommandGate` 据此拒绝换卡面、选牌、跳过、重抽与装卸；加点任何阶段开放。客户端与 AI 读同一闸门。
+- **局中构筑闸门**：`CommandGate` 对选牌、装卸与加点开放；`LearnGate` 仍对野外存活者返回 `FieldBuild`，约束换卡面、跳过、重抽、模式切换与交易。客户端与 AI 读同一闸门。
 - **技能格**：每次休息的 Transactions 阶段 `LockTimelineBuild` 调 `ALDDevelopmentDirector::OpenRestSlots(RestIndex)`，补到 `RestIndex + 1` 个槽并放入默认卡面（技能前摇中则下一拍），日志 `LD_REST_SLOT_OPEN`。
 
 ## 终局抢地盘

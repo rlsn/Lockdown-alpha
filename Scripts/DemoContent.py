@@ -30,8 +30,8 @@ AUTHOR_INPUT_PATHS = (CONTENT_SOURCE, SCHEMA_SOURCE, IDS_SOURCE, NATIVE_IDS)
 WORLD_SOURCE = Path("SourceData", "World", "demo_world.json")
 WORLD_SCHEMA_SOURCE = Path("SourceData", "World", "demo_world.schema.json")
 INPUT_PATHS = (*AUTHOR_INPUT_PATHS, WORLD_SOURCE, WORLD_SCHEMA_SOURCE, WORLD_OUTPUT, WORLD_CONTRACT)
-SCHEMA_VERSION = 9
-HANDLER_REVISION = 16
+SCHEMA_VERSION = 10
+HANDLER_REVISION = 18
 PROJECTION_REVISION = 12
 NATIVE_IDS_SCHEMA_VERSION = 2
 INT64_MAX = (1 << 63) - 1
@@ -76,7 +76,7 @@ CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_ele
                            "reaction_factor", "burn_cap", "dash_ice", "ground_relocate", "double_stall", "ground_growth",
                            # Issue #292 P5 cards (spec §7).
                            "basic_projectile", "combo_sweep", "combo_cast", "speed_factor", "hit_growth", "control_amp",
-                           "reshape", "shield_spend", "recent_cast_amp", "dash_ram", "tally",
+                           "reshape", "shield_spend", "shield_damage", "recent_cast_amp", "dash_ram", "tally",
                            # Issue #345 cross-axis synergy unlock cards.
                            "brain_speed", "spellblade_echo", "heavy_mallet", "projectile_flight_amp", "eagle_stance",
                            "runaway_train", "skate_blade", "tonnage_crush", "hulking_presence",
@@ -124,7 +124,7 @@ BUILD_PAYLOAD_OPS = frozenset(("damage", "burn", "breach", "wet", "electrify", "
                                "contact_trap", "dash", "self_buff", "chain_bounce", "projectile_pierce", "swap", "cleanse",
                                "hp_damage"))
 BUILD_MODIFIER_OPS = frozenset(("reshape", "cooldown_cost", "craft_cost", "hp_cost", "skill_lifesteal", "hit_haste_other",
-                                "setup_mark", "control_amp", "auto_recast", "skill_damage_factor", "shield_spend", "skill_growth",
+                                "setup_mark", "control_amp", "auto_recast", "skill_damage_factor", "shield_spend", "shield_damage", "skill_growth",
                                 "recent_cast_amp", "reaction_haste", "fuel_the_fire", "delivery_amp", "effect_amp",
                                 "takedown_reset", "hit_refund", "stat_scale",
                                 # Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
@@ -614,6 +614,9 @@ def _validate_new_effect(effect, path):
         inner = "inner_radius" if effect["op"] == "ground_impact" else "trigger_radius"
         require(0 < quantity(effect[inner]) <= quantity(effect["radius"]), "InvalidGeometry", path,
                 "inner/trigger radius must be positive and fit the effect radius")
+    if effect["op"] == "contact_trap":
+        require(0 < quantity(effect["damage_ratio"]) <= 1, "NumericDomain", path,
+                "a trap blast is a positive part of its skill payload")
     if effect["op"] == "ground_impact":
         require(0 < quantity(effect["outer_ratio"]) < 1, "NumericDomain", path,
                 "outer damage must be a positive fraction of central damage")
@@ -686,7 +689,7 @@ _CARD_MAGNITUDES = {
     "dash_ice": ("width", "duration"), "ground_growth": ("ratio", "interval"),
     "idle_ready_amp": ("ratio",), "thorns": ("ratio",), "skill_lifesteal": ("ratio",), "lifesteal": ("ratio",),
     "basic_projectile": ("distance", "speed", "radius"), "combo_sweep": ("angle", "ratio"),
-    "speed_factor": ("ratio",), "control_amp": ("ratio",), "shield_spend": ("ratio",), "recent_cast_amp": ("ratio",),
+    "speed_factor": ("ratio",), "control_amp": ("ratio",), "shield_spend": ("ratio",), "shield_damage": ("ratio",), "recent_cast_amp": ("ratio",),
     "dash_ram": ("ratio", "distance"), "tally": ("base",),
     "shield_burst_break": ("radius",),
     "brain_speed": ("ap_step", "attack_speed_ratio", "base"),
@@ -698,12 +701,13 @@ _CARD_MAGNITUDES = {
     "skate_blade": ("distance",),
     "tonnage_crush": ("max_hp_ratio", "monster_ratio"),
     "hulking_presence": ("hp_step", "area_ratio", "knockback_cut"),
-    "iron_hedgehog": ("resist_ratio", "stance_bonus"),
+    "iron_hedgehog": ("resist_ratio",),
     "fuel_the_fire": ("settle_duration",),
     "rogue_works": ("hp_share",),
     "martial_scholar": ("ad_threshold", "momentum_steal", "skill_bonus"),
     "bag_burst": ("ratio",), "crit_heal": ("ratio",), "short_hp_cost": ("ratio",), "armor_to_ad": ("ratio",),
-    "shield_store": ("ratio", "cap", "radius"), "creation_burst": ("ratio", "radius"),
+    "shield_store": ("ratio", "expiry_ratio", "cap", "radius", "fallback_shield", "fallback_duration"),
+    "creation_burst": ("ratio", "radius"),
     "share_yield": ("ratio",), "link_line": ("ratio", "hp", "radius", "duration"), "tab": ("duration",),
     "blink_back": ("window",),
 }
@@ -804,12 +808,12 @@ def _validate_cards(data):
                     "an aura holds an element a target can hold")
         for effect in row["effects"]:
             if effect["op"] == "overheal_shield":
-                # Y14 shields overflowing heals (cap_ratio), Y29 the burn it deals (burn_ratio): exactly one, positive.
-                shares = [key for key in ("cap_ratio", "burn_ratio") if key in effect]
+                # Healing overflow or actual direct damage: exactly one positive share.
+                shares = [key for key in ("cap_ratio", "damage_ratio") if key in effect]
                 require(len(shares) == 1 and quantity(effect[shares[0]]) > 0, "IneffectiveEffect", identity,
-                        "an overheal shield names one positive cap_ratio or burn_ratio")
+                        "an overheal shield names one positive cap_ratio or damage_ratio")
                 # Y29's own live shield is capped at shield_cap of max HP; only a burn shield names it.
-                require(("shield_cap" in effect) == ("burn_ratio" in effect)
+                require(("shield_cap" in effect) == ("damage_ratio" in effect)
                         and ("shield_cap" not in effect or quantity(effect["shield_cap"]) > 0), "IneffectiveEffect", identity,
                         "a burn shield (and only it) names a positive shield_cap")
             fields = _CARD_MAGNITUDES.get(effect["op"])
@@ -845,8 +849,6 @@ def _validate_cards(data):
                         "a charge grows its release by a positive part at most once more and leaves some move speed")
             if effect["op"] == "all_in":
                 require(1 < quantity(effect["max_ratio"]) <= 10, "NumericDomain", identity, "an all-in grows its release up to a cap")
-            if effect["op"] == "demolish":
-                require(1 < quantity(effect["ratio"]) <= 10, "NumericDomain", identity, "a demolition multiplies what bags take")
             if effect["op"] == "tether":
                 require(0 < quantity(effect["length"]) < quantity(effect["break"]), "NumericDomain", identity,
                         "a tether breaks beyond its length")
@@ -1176,6 +1178,15 @@ def validate_numbers(data):
             "NumericDomain", "PRESENTATION.ThreatAreaDamageRatio", "the wide-area damage bar must be positive and not above the heavy one")
     for key in ("FIELD.SpawnPoolMin", "FIELD.MapRecoveryCount"):
         require(1 <= params[key] <= 48, "NumericDomain", key, "count must fit the 48 sampled candidates and view orbs")
+    rune_weights = ("Speed", "Arcane", "Stealth", "Shield", "Damage")
+    require(all(p("RUNE." + name + "Weight") > 0 for name in rune_weights)
+            and sum(p("RUNE." + name + "Weight") for name in rune_weights) == 1,
+            "NumericDomain", "RUNE", "rune weights must be positive and sum to one")
+    require(0 < p("RUNE.LowDrop") < p("RUNE.HighDrop") < p("RUNE.EliteDrop") < p("RUNE.AncientDrop") <= 1
+            and 0 < p("RUNE.ArcaneCut") < 1
+            and all(p("RUNE." + name) > 0 for name in ("SpeedBonus", "ShieldMaxHP", "DamageBaseAD", "DamageSpellAmp"))
+            and 1 <= params["RUNE.MapCount"] <= 48 - params["FIELD.MapRecoveryCount"],
+            "NumericDomain", "RUNE", "invalid rune modifiers, drop chances or map count")
     for name in ("ResistanceScale", "HasteScale"):
         require(quantity(data["formulas"][name]) > 0, "NumericDomain", name, "formula denominator scale must be positive")
     require(p("STAT.CritMultiplier") >= 1, "NumericDomain", "STAT.CritMultiplier", "critical multiplier must not reduce damage")

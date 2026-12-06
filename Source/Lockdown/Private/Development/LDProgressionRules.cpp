@@ -486,18 +486,17 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     const bool bDead = Context.LifePhase == ELDLifePhase::Dead;
     switch (Kind)
     {
-    // Stat points go in at any time of a running match, alive or dead; the server still checks the resources.
+    // Cards and points change during an active match; resource and windup checks still run at commit.
     case ELDBuildCommandKind::AllocatePoints:
-        return ELDGrowthReason::None;
-    // Deliveries, the 攻击/非攻击 toggle, offers and cards: in a rest and in the death wait, never by a living contender on
-    // the field (LearnGate).
-    case ELDBuildCommandKind::SetDelivery:
-    case ELDBuildCommandKind::SetNonAttack:
     case ELDBuildCommandKind::PickCard:
-    case ELDBuildCommandKind::SkipCards:
-    case ELDBuildCommandKind::RerollCards:
     case ELDBuildCommandKind::InstallCard:
     case ELDBuildCommandKind::UninstallCard:
+        return ELDGrowthReason::None;
+    // The remaining planning commands keep their rest/death window.
+    case ELDBuildCommandKind::SetDelivery:
+    case ELDBuildCommandKind::SetNonAttack:
+    case ELDBuildCommandKind::SkipCards:
+    case ELDBuildCommandKind::RerollCards:
     case ELDBuildCommandKind::SellCard:
     case ELDBuildCommandKind::TradeCards:
         return LearnGate(Context);
@@ -829,8 +828,8 @@ ELDGrowthReason LDProgression::ApplySetNonAttack(const FLDDemoContentDefinitions
 
 ELDGrowthReason LDProgression::InstallGate(const FBuildContext& Context)
 {
-    // Installing, moving and uninstalling follow the same matrix as a learn.
-    return LearnGate(Context);
+    // Installing, moving and uninstalling share the active-match gate.
+    return CommandGate(ELDBuildCommandKind::InstallCard, Context);
 }
 
 // ---- Cards (spec §6) ----
@@ -1132,16 +1131,11 @@ bool ProgressionInPool(const FLDDemoCardDefinition& Card, EProgressionDrawPool P
     return false;
 }
 
-// One card a draw may offer: its draw weight (the vocabulary factor of CardDrawWeight); its synergy, the most clauses
-// (required or produced) and vocabulary keys it shares with what one learned skill that takes it already provides; its
-// novelty, the clauses no learned skill provides yet and the vocabulary keys the build lacks that it adds. A passive has
-// neither.
+// One card a draw may offer and its weight in the first slot, the second and every later one.
 struct FProgressionOfferCandidate
 {
     FName Id;
-    int64 Weight = 0;
-    int64 Synergy = 0;
-    int64 Explore = 0;
+    int64 Weights[3] = {0, 0, 0};
 };
 
 // What one learned skill provides now: the clauses of its blank and installed cards (LDSkillCraft::Provided) and their
@@ -1153,18 +1147,26 @@ struct FProgressionHostTerms
     uint32 Vocab = 0;
 };
 
-// Offer slots: the first a synergy card, the second an explore card, the rest any card, each a weighted draw without
-// replacement from one seeded stream. Only a build card a learned skill takes (LDProgression::CheckInstall, the capacity
-// aside) is a synergy or explore candidate; a slot with none takes any card left, so a passive appears only there.
-ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Size,
-    uint64 Seed, TArray<FName>& Out, EProgressionDrawPool Kind = EProgressionDrawPool::Any)
+// The cards of Kind a draw for Build may offer, none of Taken, with their slot weights (spec §4.4). Only a build card a
+// learned skill takes (LDProgression::CheckInstall, the capacity aside) is a candidate. The first slot weighs synergy: for a
+// build card the most clauses (required or produced) and vocabulary keys it shares with what one learned skill that takes it
+// already provides, for a passive the vocabulary keys it shares with the build. The second weighs novelty: for a build card
+// the clauses no learned skill provides yet and the vocabulary keys the build lacks that it adds, for a passive those keys.
+// Each point adds CARDS.OfferScoreWeight to a base of 10000, so every card may take every slot. Later slots weigh the shared
+// vocabulary (CardDrawWeight). The Rerolls-th reroll of one offer keeps only (RerollWeightFade - Rerolls) / RerollWeightFade
+// of every bonus over 10000, none from the RerollWeightFade-th on.
+ELDGrowthReason ProgressionOfferCandidates(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
+    EProgressionDrawPool Kind, uint32 Rerolls, const TArray<FName>& Taken, TArray<FProgressionOfferCandidate>& Out)
 {
     Out.Reset();
     const FLDDemoCardParameters& Parameters = Content.Parameters.Cards;
-    if (Size < 1 || Parameters.VocabWeightBp < 10000)
+    if (Parameters.VocabWeightBp < 10000 || Parameters.OfferScoreWeightBp < 0 || Parameters.RerollWeightFade < 1)
     {
         return ELDGrowthReason::DataInvalid;
     }
+    const int64 FadeDen = Parameters.RerollWeightFade;
+    const int64 FadeNum = FMath::Max<int64>(0, FadeDen - int64(Rerolls));
+    const auto Faded = [FadeNum, FadeDen](int64 BonusBp) { return 10000 + BonusBp * FadeNum / FadeDen; };
     const uint32 Vocab = LDProgression::BuildVocab(Content, Build);
     TArray<FProgressionHostTerms> Hosts;
     uint16 AllProvided = 0;
@@ -1188,12 +1190,12 @@ ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Co
         Host.Provided = LDSkillCraft::Provided(Ability->Target.Mode, Ability->Values, Installed, Active.bNonAttack);
         AllProvided |= Host.Provided;
     }
-    TArray<FProgressionOfferCandidate> Pool;
     for (const FLDDemoCardDefinition& Card : Content.Cards)
     {
         if (!ProgressionInPool(Card, Kind)) { continue; }
-        FProgressionOfferCandidate Entry;
-        Entry.Id = FName(*Card.Id);
+        const FName Id(*Card.Id);
+        if (Taken.Contains(Id)) { continue; }
+        int64 Synergy = 0, Explore = 0;
         if (Card.Form == ELDCardForm::Build)
         {
             // The card's own clauses (a flight host's Projectile is the host's, not the card's).
@@ -1206,44 +1208,55 @@ ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Co
                 Target.Active = Host.Active;
                 Target.Element = Card.ChooseElements.IsEmpty() ? ELDDemoElement::None : Card.ChooseElements[0];
                 // HasValidSkillHost's rule: a full workshop still takes it by a replace.
-                const LDProgression::EInstallFit Fit = LDProgression::CheckInstall(Content, Build, Entry.Id, Target).Fit;
+                const LDProgression::EInstallFit Fit = LDProgression::CheckInstall(Content, Build, Id, Target).Fit;
                 if (Fit != LDProgression::EInstallFit::Fits && Fit != LDProgression::EInstallFit::Full) { continue; }
                 bHosted = true;
-                Entry.Synergy = FMath::Max<int64>(Entry.Synergy,
+                Synergy = FMath::Max<int64>(Synergy,
                     FMath::CountBits((uint32(Card.RequiresMask) | Produces) & Host.Provided) + FMath::CountBits(Card.VocabMask & Host.Vocab));
             }
             if (!bHosted) { continue; }
-            Entry.Explore = FMath::CountBits(Produces & ~uint32(AllProvided)) + FMath::CountBits(Card.VocabMask & ~Vocab);
+            Explore = FMath::CountBits(Produces & ~uint32(AllProvided)) + FMath::CountBits(Card.VocabMask & ~Vocab);
         }
-        else if (!LDProgression::HasValidSkillHost(Content, Build, Entry.Id)) { continue; }
+        else
+        {
+            if (!LDProgression::HasValidSkillHost(Content, Build, Id)) { continue; }
+            Synergy = FMath::CountBits(Card.VocabMask & Vocab);
+            Explore = FMath::CountBits(Card.VocabMask & ~Vocab);
+        }
         const int32 Shared = FMath::CountBits(Card.VocabMask & Vocab);
-        Entry.Weight = Parameters.VocabWeightBp <= 10000 ? 10000
+        const int64 FactorBp = Parameters.VocabWeightBp <= 10000 ? 10000
             : Shared >= 2 ? (Parameters.VocabWeightBp * 3) / 2 : Shared == 1 ? Parameters.VocabWeightBp : 10000;
-        Pool.Add(Entry);
+        FProgressionOfferCandidate& Entry = Out.AddDefaulted_GetRef();
+        Entry.Id = Id;
+        Entry.Weights[0] = Faded(Parameters.OfferScoreWeightBp * Synergy);
+        Entry.Weights[1] = Faded(Parameters.OfferScoreWeightBp * Explore);
+        Entry.Weights[2] = Faded(FactorBp - 10000);
     }
-    uint64 State = Seed;
+    return ELDGrowthReason::None;
+}
+
+// Offer slots, each a weighted draw without replacement from one seeded stream (ProgressionOfferCandidates). Draws onto Out,
+// never a card already in it, slot Out.Num() first, until it holds Size or the pool runs out.
+ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Size,
+    uint32 Rerolls, uint64& State, TArray<FName>& Out, EProgressionDrawPool Kind)
+{
+    if (Size < 1)
+    {
+        return ELDGrowthReason::DataInvalid;
+    }
+    TArray<FProgressionOfferCandidate> Pool;
+    if (const ELDGrowthReason Reason = ProgressionOfferCandidates(Content, Build, Kind, Rerolls, Out, Pool); Reason != ELDGrowthReason::None)
+    {
+        return Reason;
+    }
     while (Out.Num() < Size && !Pool.IsEmpty())
     {
-        const auto SlotWeight = [Taken = Out.Num()](const FProgressionOfferCandidate& Entry)
-        {
-            return Taken == 0 ? Entry.Synergy : Taken == 1 ? Entry.Explore : Entry.Weight;
-        };
+        const int32 Slot = FMath::Min(Out.Num(), 2);
         int64 Total = 0;
-        for (const FProgressionOfferCandidate& Entry : Pool) { Total += SlotWeight(Entry); }
-        // No candidate for this slot: any card left.
-        const bool bSlot = Total > 0;
-        if (!bSlot)
-        {
-            for (const FProgressionOfferCandidate& Entry : Pool) { Total += Entry.Weight; }
-        }
+        for (const FProgressionOfferCandidate& Entry : Pool) { Total += Entry.Weights[Slot]; }
         int64 Roll = int64(ProgressionSplitMix64(State) % uint64(Total));
         int32 Index = 0;
-        for (;; ++Index)
-        {
-            const int64 Weight = bSlot ? SlotWeight(Pool[Index]) : Pool[Index].Weight;
-            if (Roll < Weight) { break; }
-            Roll -= Weight;
-        }
+        for (; Roll >= Pool[Index].Weights[Slot]; ++Index) { Roll -= Pool[Index].Weights[Slot]; }
         Out.Add(Pool[Index].Id);
         Pool.RemoveAt(Index);
     }
@@ -1251,37 +1264,62 @@ ELDGrowthReason ProgressionDrawCardsWeighted(const FLDDemoContentDefinitions& Co
 }
 }
 
-ELDGrowthReason LDProgression::DrawCardOffer(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Size,
-    uint64 Seed, TArray<FName>& Out)
+ELDGrowthReason LDProgression::CardOfferWeights(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Slot,
+    uint32 Rerolls, TMap<FName, int64>& Out)
 {
-    return ProgressionDrawCardsWeighted(Content, Build, Size, Seed, Out);
+    Out.Reset();
+    if (Slot < 0)
+    {
+        return ELDGrowthReason::DataInvalid;
+    }
+    TArray<FProgressionOfferCandidate> Pool;
+    if (const ELDGrowthReason Reason = ProgressionOfferCandidates(Content, Build, EProgressionDrawPool::Any, Rerolls, {}, Pool);
+        Reason != ELDGrowthReason::None)
+    {
+        return Reason;
+    }
+    for (const FProgressionOfferCandidate& Entry : Pool) { Out.Add(Entry.Id, Entry.Weights[FMath::Min(Slot, 2)]); }
+    return ELDGrowthReason::None;
+}
+
+ELDGrowthReason LDProgression::DrawCardOffer(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, int32 Size,
+    uint64 Seed, uint32 Rerolls, TArray<FName>& Out)
+{
+    Out.Reset();
+    uint64 State = Seed;
+    return ProgressionDrawCardsWeighted(Content, Build, Size, Rerolls, State, Out, EProgressionDrawPool::Any);
 }
 
 ELDGrowthReason LDProgression::DrawCardOfferForSource(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
-    ELDCardOfferSource Source, uint64 Seed, TArray<FName>& Out)
+    ELDCardOfferSource Source, uint64 Seed, uint32 Rerolls, TArray<FName>& Out)
 {
     Out.Reset();
+    uint64 State = Seed;
+    const int32 Size = CardOfferSize(Content.Parameters, Source);
+    if (Source == ELDCardOfferSource::ElementCard || Source == ELDCardOfferSource::RestMechanism)
+    {
+        // One card of the narrow pool in the synergy slot, the rest any build card.
+        const EProgressionDrawPool Narrow = Source == ELDCardOfferSource::ElementCard
+            ? EProgressionDrawPool::ElementBuild : EProgressionDrawPool::MechanismBuild;
+        if (const ELDGrowthReason Reason = ProgressionDrawCardsWeighted(Content, Build, 1, Rerolls, State, Out, Narrow);
+            Reason != ELDGrowthReason::None || !Out.IsEmpty())
+        {
+            return Reason != ELDGrowthReason::None ? Reason
+                : ProgressionDrawCardsWeighted(Content, Build, Size, Rerolls, State, Out, EProgressionDrawPool::Build);
+        }
+    }
     if (Source == ELDCardOfferSource::BuildCard || Source == ELDCardOfferSource::BossBuildCard
         || Source == ELDCardOfferSource::ElementCard || Source == ELDCardOfferSource::Rest
         || Source == ELDCardOfferSource::RestMechanism)
     {
-        // Fewer options when fewer build cards have a host; an element drop falls back to any build card, then every offer to
-        // the ordinary draw, so it is never empty.
-        const int32 Size = CardOfferSize(Content.Parameters, Source);
-        for (const EProgressionDrawPool Kind : {EProgressionDrawPool::ElementBuild, EProgressionDrawPool::MechanismBuild,
-            EProgressionDrawPool::Build, EProgressionDrawPool::Any})
+        // Fewer options when fewer build cards have a host; with none, the ordinary draw, so an offer is never empty.
+        if (const ELDGrowthReason Reason = ProgressionDrawCardsWeighted(Content, Build, Size, Rerolls, State, Out,
+            EProgressionDrawPool::Build); Reason != ELDGrowthReason::None || !Out.IsEmpty())
         {
-            if (Kind == EProgressionDrawPool::ElementBuild && Source != ELDCardOfferSource::ElementCard) { continue; }
-            if (Kind == EProgressionDrawPool::MechanismBuild && Source != ELDCardOfferSource::RestMechanism) { continue; }
-            if (const ELDGrowthReason Reason = ProgressionDrawCardsWeighted(Content, Build, Size, Seed, Out, Kind);
-                Reason != ELDGrowthReason::None || !Out.IsEmpty())
-            {
-                return Reason;
-            }
+            return Reason;
         }
-        return ELDGrowthReason::None;
     }
-    return ProgressionDrawCardsWeighted(Content, Build, CardOfferSize(Content.Parameters, Source), Seed, Out);
+    return ProgressionDrawCardsWeighted(Content, Build, Size, Rerolls, State, Out, EProgressionDrawPool::Any);
 }
 
 uint64 LDProgression::CardOfferSeed(const FGuid& MatchSecret, const FGuid& Contender, uint16 Ordinal, uint32 Reroll)
@@ -1335,7 +1373,7 @@ ELDGrowthReason LDProgression::RefreshCardOffer(const FLDDemoContentDefinitions&
         Offer.Source = Progression.CardQueue[Index];
         Offer.Level = Build.Level;
         if (const ELDGrowthReason Reason = DrawCardOfferForSource(Content, Build, Offer.Source,
-            CardOfferSeed(MatchSecret, Contender, Offer.Ordinal, 0), Offer.Options); Reason != ELDGrowthReason::None)
+            CardOfferSeed(MatchSecret, Contender, Offer.Ordinal, 0), 0, Offer.Options); Reason != ELDGrowthReason::None)
         {
             return Reason;
         }
@@ -1491,7 +1529,8 @@ ELDGrowthReason LDProgression::ApplyRerollCards(const FLDDemoContentDefinitions&
     FLDCardOfferState Redrawn = *Offer;
     ++Redrawn.Rerolls;
     if (const ELDGrowthReason Reason = DrawCardOfferForSource(Content, Build, Offer->Source,
-        CardOfferSeed(MatchSecret, Contender, Offer->Ordinal, Redrawn.Rerolls), Redrawn.Options); Reason != ELDGrowthReason::None)
+        CardOfferSeed(MatchSecret, Contender, Offer->Ordinal, Redrawn.Rerolls), Redrawn.Rerolls, Redrawn.Options);
+        Reason != ELDGrowthReason::None)
     {
         return Reason;
     }

@@ -2255,6 +2255,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         // #147: the cards show this level's numbers; while no projection is published (dead) the last stats stay in use.
         if(OwnCombat&&!OwnCombat->Attributes.IsEmpty()){ChoiceStats=LDHUD::CardStatsOf(Progression?Progression->Level:1,OwnCombat->Attributes);}
         else if(Progression){ChoiceStats.Level=FMath::Max<uint8>(Progression->Level,1);}
+        ChoiceStats.CurrentShieldP2=OwnCombat&&OwnCombat->bHasBody?TOptional<int64>(OwnCombat->ShieldP2):TOptional<int64>();
         // Holding Alt spells out the scaling on every card face, the workshop's as well as the skill bar's.
         ChoiceStats.bShowScalingFormula=FSlateApplication::IsInitialized()&&FSlateApplication::Get().GetModifierKeys().IsAltDown();
         // The 构筑 panel draws nothing (the build ring shows its decisions); its command guards follow the view every frame.
@@ -2307,8 +2308,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         In.DashKey=PC->BindingLabel(TEXT("Dash"));In.StatKey=PC->BindingLabel(TEXT("Details"));In.BuildKey=PC->BindingLabel(TEXT("Workshop"));
         In.Attributes=OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>();
         In.RestIndex=bRestPhase?int32(Public.Timeline.RestIndex):INDEX_NONE;In.bDead=bDeathWait;
-        // The field opens the page to look only (PO: B in the field is read-only); a rest and the death wait change the build.
-        In.bReadOnly=!bRestPhase&&!bDeathWait&&BuildStage!=LDProgression::EMatchStage::VFXTestField;
+        In.bReadOnly=BuildStage==LDProgression::EMatchStage::Closed;
         // Holding the ring key shows the stat ring; arriving points fly from the own character.
         In.bStatRing=bDetailsHeld;
         if(const APawn* Own=PC->GetPawn())
@@ -2337,7 +2337,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if((bRespawnedFromDeath&&(bWorkshopAutoOpened||bWorkshopOpenedDuringDeath))
             ||(bWasAutoWorkshopPhase&&!bAutoWorkshopPhase&&bWorkshopAutoOpened))
         {
-            if(ChoicesPanel->IsTrayOpen()&&!ChoicesPanel->HasPendingRequest()&&!(Storage&&Storage->HasPendingRequest()))
+            if(ChoicesPanel->IsTrayOpen())
             {
                 PC->RootUI->ToggleMainPanel(ELDUIMainPanel::Choices);
                 bWorkshopAutoOpened=false;

@@ -132,14 +132,14 @@ bool ALDCampDirector::FreezeForRest(bool bTraining, const FLDGameplayWritePermit
     State.ForgetTargetsForRest(Mode->GetAuthorityNowSeconds());
     Returns.Reset();
     RestTrainees.Reset();
+    bRestTraining = bTraining;
     if (bTraining)
     {
         for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
         {
-            for (const FLDCampMemberState& Member : State.FindCamp(Camp)->Members)
-            {
-                if (Member.bAlive) { RestTrainees.Add(Member.EntityId); }
-            }
+            if (!RetireCampForReset(Camp, Permit, Error)) { return false; }
+            bool bBlocked = false;
+            if (!StandResetGroup(Camp, Permit, bBlocked, Error, true)) { return false; }
         }
     }
     int32 Frozen = 0, Training = 0;
@@ -219,7 +219,7 @@ bool ALDCampDirector::RetireCampForReset(int32 Camp, const FLDGameplayWritePermi
     return true;
 }
 
-bool ALDCampDirector::StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error)
+bool ALDCampDirector::StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bTraining)
 {
     bBlocked = false;
     if (!SpawnGroup(Camp, Permit, bBlocked, Error)) { return false; }
@@ -236,7 +236,13 @@ bool ALDCampDirector::StandResetGroup(int32 Camp, const FLDGameplayWritePermit& 
     }
     for (const FLDCampMemberState& Member : State.FindCamp(Camp)->Members)
     {
-        if (Member.bAlive && !AuthorityMode()->Combat->SetBodySuspended(Member.Body, true, Permit, Error)) { return false; }
+        if (!Member.bAlive) { continue; }
+        if (!AuthorityMode()->Combat->SetBodySuspended(Member.Body, !bTraining, Permit, Error)) { return false; }
+        if (bTraining)
+        {
+            if (!AuthorityMode()->Combat->SetRestIsolation(Member.Body, true, Permit, Error)) { return false; }
+            RestTrainees.Add(Member.EntityId);
+        }
     }
     return true;
 }
@@ -259,6 +265,7 @@ bool ALDCampDirector::ClearForFinal(const FLDGameplayWritePermit& Permit, FStrin
     }
     if (!RetirePeddler(Permit, Error)) { return false; }
     bRestFrozen = false;
+    bRestTraining = false;
     bFinalCleared = true;
     Mode->MarkPublicMatchDirty();
     UE_LOG(LogLDWorld, Display, TEXT("LD_WORLD_CLEARED_FOR_FINAL bodies=%d"), Before - Bodies.Num());
@@ -273,6 +280,7 @@ bool ALDCampDirector::ThawAfterRest(const FLDGameplayWritePermit& Permit, FStrin
     // The field never opens on a partial world: initial camps still missing stand up (frozen) before the thaw.
     if (!SpawnInitialBatch(MAX_int32, Permit, Error)) { return false; }
     bRestFrozen = false;
+    bRestTraining = false;
     // Members keep their HP and stand where they were frozen; they forget targets and paths and choose again. One beyond
     // its leash walks home by the ordinary field return.
     State.ForgetTargetsForRest(Mode->GetAuthorityNowSeconds());
@@ -300,6 +308,11 @@ bool ALDCampDirector::AdvanceRestTraining(const FLDGameplayWritePermit& Permit, 
     if (!CheckPermit(Permit, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
     for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
     {
+        if (bRestTraining && State.FindCamp(Camp)->bRespawnPending)
+        {
+            bool bBlocked = false;
+            if (!StandResetGroup(Camp, Permit, bBlocked, Error, true)) { return false; }
+        }
         for (int32 Slot = 0; Slot < State.FindCamp(Camp)->Members.Num(); ++Slot)
         {
             const FLDCampMemberState& Member = State.FindCamp(Camp)->Members[Slot];
@@ -471,7 +484,7 @@ bool ALDCampDirector::BuildCandidates(const FLDCampMemberState& Member, const FM
     Out.Reset();
     ALDGameMode* Mode = AuthorityMode();
     auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
-    if (!Mode || !Mode->Vision || !Registry)
+    if (!Mode || !Mode->Combat || !Mode->Vision || !Registry)
     {
         Error = TEXT("Camp perception needs the core, the vision owner and the registered world.");
         return false;
@@ -484,7 +497,7 @@ bool ALDCampDirector::BuildCandidates(const FLDCampMemberState& Member, const FM
         FLDContenderLifeRead Life;
         if (!Mode->ReadContenderLife(State.GetMatch(), Source.Victim.EntityId, Life, Error)) { return false; }
         // A dead, departed or later life is no longer the recorded attacker.
-        if (Life.Phase != ELDLifePhase::Alive || Life.Body != Source) { continue; }
+        if (Life.Phase != ELDLifePhase::Alive || Life.Body != Source || Mode->Combat->IsRuneHidden(Source)) { continue; }
         ALDCharacter* Target = nullptr;
         if (Mode->ResolveBody(State.GetMatch(), Source, Target) != ELDCommitReject::None || !Target)
         {
@@ -891,7 +904,8 @@ bool ALDCampDirector::ProcessBoss(const FLDGameplayWritePermit& Permit, FString&
         FLDContenderLifeRead Life;
         if (!Mode->ReadContenderLife(State.GetMatch(), Foot.Contender, Life, Error)) { return false; }
         ALDCharacter* Target = nullptr;
-        if (Life.Phase != ELDLifePhase::Alive || Mode->ResolveBody(State.GetMatch(), Life.Body, Target) != ELDCommitReject::None || !Target)
+        if (Life.Phase != ELDLifePhase::Alive || Mode->Combat->IsRuneHidden(Life.Body)
+            || Mode->ResolveBody(State.GetMatch(), Life.Body, Target) != ELDCommitReject::None || !Target)
         {
             continue;
         }
@@ -1069,7 +1083,7 @@ bool ALDCampDirector::ConsumeMemberDeath(const FLDCommittedDeath& Fact, const FL
         const ELDCampAffix Affix = CampAffixes.FindRef(Spec.CampId);
         CampAffixes.Remove(Spec.CampId);
         // A whole clear leaves a recovery orb where the last member fell: whoever touches it first heals and gains momentum.
-        AuthorityMode()->DropRecoveryOrb(LastFootCm);
+        AuthorityMode()->DropCampPickups(LastFootCm, Spec.CampId, Spec.Tier);
         return PayAffixClear(Affix, Spec.Tier, Spec.CampId, Fact.CreditOwner, Permit, Error)
             && AuthorityMode()->ConsumeCampClear(Spec.CampId, Fact.CreditOwner, FieldMs, Permit, Error);
     }
@@ -1574,6 +1588,7 @@ void ALDCampDirector::EndMatch()
     BossSequence = 0;
     NextInitialCamp = MAX_int32;
     bRestFrozen = false;
+    bRestTraining = false;
     InitialBatchFrame = MAX_uint64;
     PreparedFieldSegment = 0;
     State.End();

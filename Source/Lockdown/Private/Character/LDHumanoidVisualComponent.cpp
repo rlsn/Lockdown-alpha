@@ -392,9 +392,12 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         }
         // Stacks raise the strength (others' bodies a little dimmer); the radius follows the body's height.
         const float Strength = 2.2f * FMath::Min(1.f + .25f * (StateStacks[Index] - 1), 1.75f) * (bOwnBody ? 1.f : .75f) * FMath::Clamp(EffectScale, .45f, 1.f);
-        StateEffects[Index] = Impacts->ShowLoop(*Pivot, StateEffects[Index], Systems[Index], Feet, Head,
+        // The chill system samples triangles on its attach parent, including the current animation pose.
+        USceneComponent* Anchor = Systems[Index] == LDSliceVfx::ESystem::ChillState ? static_cast<USceneComponent*>(Mesh.Get()) : Pivot.Get();
+        if (!Anchor) { LDHumanoidVisualDetail::Rest(StateEffects[Index]); continue; }
+        StateEffects[Index] = Impacts->ShowLoop(*Anchor, StateEffects[Index], Systems[Index], Feet, Head,
             LDSliceVfx::ElementInk(uint8(Index == 0 ? ELDCombatElement::Fire : Index == 1 ? ELDCombatElement::Water : Index == 2 ? ELDCombatElement::Shock
-                : Index == 3 ? ELDCombatElement::Chill : ELDCombatElement::Rot)), .17f * HeightCm, Strength, 1.e4f, bOwnBody);
+                : Index == 3 ? ELDCombatElement::Chill : ELDCombatElement::Rot)), .17f * HeightCm, Strength, 1.e4f, bOwnBody, true);
     }
     // The state on the body itself: a low element-tinted rim shell over the pose, pulsing in the element's own rhythm (burn a
     // warm quick breath, wet a slow sheen, shock a flicker with gaps, chill a long slow creep, rot uneven). One state per body
@@ -924,7 +927,8 @@ bool ULDHumanoidVisualComponent::SetHitReaction(float AgeSeconds, ELDObservedHit
 
 void ULDHumanoidVisualComponent::SetReaction(uint8 Reaction, uint8 Element, float AgeSeconds, double AtServerSec)
 {
-    if (Reaction == 0 || !FMath::IsFinite(AgeSeconds) || AgeSeconds < 0.f || AgeSeconds >= .4f || FallAt >= 0
+    const float MaxAge = Reaction == uint8(ELDCombatReaction::Frostbite) ? LDObservation::RecentReactionWindowMs * .001f : .4f;
+    if (Reaction == 0 || !FMath::IsFinite(AgeSeconds) || AgeSeconds < 0.f || AgeSeconds >= MaxAge || FallAt >= 0
         || !FMath::IsFinite(AtServerSec)) { return; }
     // Identity is the authority commit time (millisecond resolution): two reactions 50 ms apart are two events.
     if (ShownReaction == Reaction && FMath::Abs(AtServerSec - ReactionAtServerSec) < .002) { return; }
@@ -1382,22 +1386,26 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 {
                     Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Overload, GetComponentLocation());
                 }
+                else if (ShownReaction == uint8(ELDCombatReaction::Frostbite))
+                {
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Frostbite, Space.TransformPosition(Feet));
+                }
+                else if (ShownReaction == uint8(ELDCombatReaction::Freeze))
+                {
+                    Impacts->PlayFreezeOrb(*this, Chest);
+                }
                 else if (const LDSliceVfx::ESystem Own = LDSliceVfx::ReactionSystemOf(ShownReaction); Own != LDSliceVfx::ESystem::Count)
                 {
-                    // A reaction with its own event: at the approved radius of its splash or zone (a freeze: round the feet,
-                    // for the root's time).
                     const bool bMine = OwnStrikeAt >= 0 && Clock - OwnStrikeAt < .6;
-                    const bool bFreeze = ShownReaction == uint8(ELDCombatReaction::Freeze);
                     // A reaction with a splash or zone shows at its approved radius; one that only changes the body shows
                     // round it (a melt: the pool it leaves at the feet).
                     const float Splash = Impacts->ReactionRadiusCm(ShownReaction);
-                    const float Radius = bFreeze ? .62f * HeightCm : Splash > 0.f ? Splash
+                    const float Radius = Splash > 0.f ? Splash
                         : ShownReaction == uint8(ELDCombatReaction::Melt) ? .85f * HeightCm : .7f * HeightCm;
-                    const float Hold = bFreeze ? FMath::Max(Impacts->FreezeRootSeconds(), .6f) : 1.4f;
                     const LDSliceVfx::FLook Look = Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, bMine, bOwnBody || bMine);
                     if (Radius > 0.f)
                     {
-                        Impacts->Play(Own, *this, Impacts->FloorUnder(Space.TransformPosition(Feet)), Chest, FLinearColor::White, Radius, Hold, Look,
+                        Impacts->Play(Own, *this, Impacts->FloorUnder(Space.TransformPosition(Feet)), Chest, FLinearColor::White, Radius, 1.4f, Look,
                             float(Clock - ReactionOnset));
                     }
                 }

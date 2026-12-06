@@ -635,7 +635,7 @@ bool LDObservation::ValidateView(const FLDWorldView& View, FString& Error)
         if (!FVector(Footprint.SourceFeetCm).IsZero() || Footprint.RadiusCm != 0 || Footprint.CurrentBits.Num() != 0
             || View.Units.Num() != 0 || View.RecentTerminations.Num() != 0 || View.Projectiles.Num() != 0
             || View.GroundStates.Num() != 0 || View.RecoveryOrbs.Num() != 0 || !View.WitnessedEmptyCamps.IsEmpty()
-            || !View.IncomingLocks.IsEmpty() || View.OwnProtoFlags != 0)
+            || !View.IncomingLocks.IsEmpty() || View.OwnProtoFlags != 0 || View.OwnRuneFlags != 0)
         { return FailObservation(Error, TEXT("A frame without a living source carries no coverage, unit, termination or projectile.")); }
     }
     else { return FailObservation(Error, TEXT("Unknown observation source status.")); }
@@ -661,7 +661,8 @@ bool LDObservation::ValidateView(const FLDWorldView& View, FString& Error)
     {
         bool bDupOrb = false;
         OrbSerials.Add(Orb.Serial, &bDupOrb);
-        if (Orb.Serial == 0 || bDupOrb || !IsFiniteObservedPoint(Orb.PositionCm))
+        if (Orb.Serial == 0 || bDupOrb || !IsFiniteObservedPoint(Orb.PositionCm)
+            || uint8(Orb.Kind) > uint8(ELDFieldPickupKind::Damage))
         {
             return FailObservation(Error, TEXT("An observed recovery orb requires a unique nonzero serial and finite position."));
         }
@@ -695,6 +696,9 @@ bool LDObservation::ValidateView(const FLDWorldView& View, FString& Error)
             || !View.Units.ContainsByPredicate([&Lock](const FLDObservedUnitView& Unit) { return Unit.Handle == Lock.SourceHandle; }))
         { return FailObservation(Error, TEXT("An incoming lock names one shown caster, a skill and its pending windup.")); }
     }
+    if ((View.OwnRuneFlags & ~RuneFlagsMask) != 0
+        || ((View.OwnRuneFlags & RuneStealthBrokenFlag) && !(View.OwnRuneFlags & RuneSightFlag)))
+    { return FailObservation(Error, TEXT("Observation frame carries invalid own rune flags.")); }
     if ((View.OwnProtoFlags & ~uint8(ProtoAgencyGuard)) != 0)
     { return FailObservation(Error, TEXT("The observer's own prototype flags are the prototype guard only.")); }
     // Projectile handles share the observer's handle space with units and recent terminations.
@@ -803,6 +807,9 @@ bool FLDWorldView::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bSuccess)
     {
         if (Ar.IsLoading()) { Orb = FLDObservedRecoveryOrb(); }
         Ar << Orb.Serial;
+        uint8 Kind = uint8(Orb.Kind);
+        Ar.SerializeBits(&Kind, 3);
+        if (Ar.IsLoading()) { Orb.Kind = ELDFieldPickupKind(Kind); }
         bool bOrbPos = true;
         Orb.PositionCm.NetSerialize(Ar, Map, bOrbPos);
         if (!bOrbPos || Ar.IsError()) { return RejectObservationArchive(Ar, bSuccess); }
@@ -824,6 +831,7 @@ bool FLDWorldView::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bSuccess)
         Ar << Lock.SourceHandle << Lock.RemainingMs << Lock.Ability;
     }
     Ar << OwnProtoFlags;
+    Ar << OwnRuneFlags;
     if (Ar.IsError() || (Ar.IsLoading() && !LDObservation::ValidateView(*this, Error))) { return RejectObservationArchive(Ar, bSuccess); }
     // A connection always brings its package map; a probe or test that encodes a view by itself has none and is not traffic.
     if (Ar.IsNetArchive() && Map)

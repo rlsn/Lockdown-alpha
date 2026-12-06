@@ -51,7 +51,8 @@ bool ALDCombatDirector::IsOutOfGroup(const FGuid& SourceEntity, const FLDBodyCom
 bool ALDCombatDirector::IsHiddenFrom(const FGuid& Observer, const FLDCombatBodyRef& Target) const
 {
     const FLDBodyCombatState* Body=FindBody(Target);
-    return Body && !Body->bSuspended && IsOutOfGroup(Observer,*Body);
+    return Body && !Body->bSuspended && (IsOutOfGroup(Observer,*Body)
+        || (Observer != Target.Victim.EntityId && IsRuneHidden(Target)));
 }
 
 bool ALDCombatDirector::SetRestIsolation(const FLDCombatBodyRef& Ref, bool bRest, const FLDGameplayWritePermit& Permit, FString& Error)

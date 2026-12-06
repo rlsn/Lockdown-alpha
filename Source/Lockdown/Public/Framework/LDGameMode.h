@@ -140,6 +140,7 @@ public:
     virtual bool ReadBodyRef(const ALDCharacter& Body, FLDCombatBodyRef& Out) const override;
     bool CaptureIncomingTime(int64& NotBeforeMs, FString& Error) const;
     virtual bool ReportAuthorityFault(const FLDMatchContext& Match, const FString& Diagnostic) override;
+    void ShowFrostTick(const FLDCombatBodyRef& Body, const ALDCharacter& Actor);
     virtual bool ReadContenderLife(const FLDMatchContext& Match, const FGuid& ContenderId, FLDContenderLifeRead& Out, FString& Error) const override;
     bool ReadObservedPublicFacts(const FLDMatchContext& Match, const FLDCombatBodyRef& Body,
         FLDObservedPublicFacts& Out, FString& Error) const;
@@ -163,7 +164,7 @@ public:
     // of a landed drop claims it through the growth reward composite. False only on an authority fault.
     bool ClaimAirdrop(const FLDGameplayWritePermit& Permit, FString& Error);
     // A whole camp clear leaves a recovery orb on its anchor; the first living contender to touch it takes it.
-    void DropRecoveryOrb(const FVector& PositionCm);
+    void DropCampPickups(const FVector& PositionCm, FName CampId, ELDDemoCampTier Tier);
     bool ClaimRecoveryOrbs(const FLDGameplayWritePermit& Permit, FString& Error);
     const TArray<FLDRecoveryOrbView>& GetRecoveryOrbs() const { return RecoveryOrbs; }
     // Transactions: grants the trending survival points counted so far; one that fails stays owed.
@@ -502,6 +503,7 @@ private:
     // Capture eligibility fact of a contender life change. Published before the life mutation where the
     // change can still be refused; a refusal after a committed life is an authority fault.
     bool PublishEligibility(const FLDGameplayWritePermit& Permit, const FLDCaptureEligibilityEvent& Event, FString& Error);
+    void ForEachBodyFxViewer(const FLDCombatBodyRef& Body, const ALDCharacter& Actor, TFunctionRef<void(ALDPlayerController&)> Show);
     void NotifyLife(const FLDCombatBodyRef& Body, ELDLifeChange Change, uint64 LifeRevision, int64 AtMs);
     // Public cause of a contender death for the kill feed and K/D.
     bool KillCauseOf(const FLDCommittedDeath& Fact, ELDKillCause& OutCause, FGuid& OutCredit, FString& Error) const;
@@ -664,6 +666,8 @@ private:
     bool StandSpotNear(const FVector& FootCm, TConstArrayView<FVector> Taken, FLDLegalGround& Out, bool bAvoidPawns = false) const;
     TArray<FVector> PendingMapRecoveryPacks;
     bool PlanFieldSpawns(uint8 Segment, TConstArrayView<FGuid> Order, TMap<FGuid, FLDLegalGround>& Out, FString& Error) const;
+    void AddFieldPickup(const FVector& PositionCm, ELDFieldPickupKind Kind, int64 ExpiresAtMs);
+    ELDFieldPickupKind DrawRune(FRandomStream& Random) const;
     bool PlanMapRecoveryPacks(uint8 Segment, TArray<FVector>& Out, FString& Error) const;
     // Contenders whose current life is a rest life (private rest space, no capture eligibility).
     TSet<FGuid> RestLives;
