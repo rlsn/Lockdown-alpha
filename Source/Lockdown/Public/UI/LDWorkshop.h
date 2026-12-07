@@ -71,6 +71,11 @@ public:
         FVector2D OwnScreen=FVector2D(-1.,-1.);
         // The HUD band (absolute; empty when hidden): the field chip stands right of it, the stat rows above it.
         FSlateRect Band;
+        // HUD blocks the stat ring opens clear of (absolute): it shifts to the nearest clear centre as it latches, then stays.
+        TArray<FSlateRect> Avoid;
+        // The hold-Tab board replaces the page: it hides and takes no pointer, keeping its tab, page and selection, and the
+        // ring does not open meanwhile (LDHUD::ScoreboardHold).
+        bool bVeiled=false;
     };
     void Present(const FInput& Input,const FGeometry* HudGeometry=nullptr);
     bool IsOpen() const {return Mode==EMode::Open;}
@@ -105,6 +110,8 @@ public:
     void PinRing(bool bHeld,FVector2D LocalOrigin=FVector2D(-1.,-1.)){bPinnedRing=bHeld;PinnedRingOrigin=bHeld?LocalOrigin:FVector2D(-1.,-1.);}
     // The stat ring is up (its key held, or pinned): the camera wheel leaves the view alone while it is.
     bool IsRingActive() const;
+    // The open stat ring with its callout, in absolute space (invalid while closed): world labels keep off it.
+    FBox2D RingAbsoluteBounds() const;
     void FinishStatAllocation(bool bCommit);
     // Probes (WITH_DEV_AUTOMATION_TESTS; nothing otherwise): the click a pointer press on that part makes.
     void ProbeClick(EHit Kind,int32 Host,int32 Index,bool bRight=false);
@@ -188,6 +195,8 @@ private:
         float RingInner=0.f;
         float RingOuter=0.f;
         FBox2D RingCallout=FBox2D(ForceInit);
+        // FInput::Avoid in local space: the HUD blocks the ring and its callout keep clear of.
+        TArray<FBox2D> Avoid;
         // The library's group headings.
         struct FGroupHead
         {

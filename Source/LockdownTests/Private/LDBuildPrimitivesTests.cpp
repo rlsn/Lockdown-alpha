@@ -194,7 +194,8 @@ struct FLDBuildPrimitivesAccess
     static bool AdvanceMilestones(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceMilestones(NowMs, Error); }
     static void DropLostMilestones(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDMilestoneTiers& Before, int64 NowMs)
     { Driver.DropLostMilestones(Body, Before, NowMs); }
-    static bool ExpireShields(FLDBodyCombatState& Body, int64 NowMs) { return ALDCombatDirector::ExpireShieldLayers(Body, NowMs); }
+    static bool ExpireShields(FLDBodyCombatState& Body, int64 NowMs)
+    { return LDTactical::ExpireTimedStatuses(Body.Roots, Body.Shield, Body.Resources.ShieldP2, NowMs).bShieldChanged; }
     static void ReadOwnerMilestones(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, int64 NowMs, FLDCombatOwnerView& Out)
     { Driver.ReadOwnerMilestones(Body, NowMs, Out); }
     static bool AdvanceStaggerBleeds(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceStaggerBleeds(NowMs, Error); }
@@ -336,6 +337,9 @@ struct FLDBuildPrimitivesAccess
     { Driver.CaptureSkillMotion(MoveTemp(Batch)); }
     static bool ResolveDashContacts(ALDCombatDirector& Driver, int64 NowMs, FString& Error)
     { return Driver.ResolveDashContacts(NowMs, Error); }
+    static FLDCombatEntryView EntryView(const ALDCombatDirector& Driver, const FLDCombatEntityRecord& Record,
+        const FLDBodyCombatState* Body, ELDCombatEntry Entry, int64 NowMs)
+    { return Driver.EntryView(Record, Body, Entry, NowMs); }
     // The registered sight of the approved geometry for an isolated world: the registry revision and the observation
     // owner's sight, as a match's world binding would give them.
     static bool GiveSight(ALDGameMode& Mode, UWorld& World, const FLDDemoWorldGeometry& Geometry, const FLDWorldRevision& Revision,
@@ -1417,7 +1421,6 @@ bool FLDBuildFullDebuffObservationTest::RunTest(const FString& Parameters)
     Body.Roots.Add(Control(5000));
     const FGuid ShieldId = FGuid::NewGuid();
     Body.Shield = FLDCombatShield{ShieldId, From, 5000};
-    Body.ShieldLayers.Add({ShieldId, 5000, 1000});
     Body.Resources.ShieldP2 = 1000;
     Body.Slows.Add({FGuid::NewGuid(), From, 3000, 5000});
     FLDCombatTimedBonus Boost;
@@ -1912,7 +1915,7 @@ bool FLDDamageShieldConversionTest::RunTest(const FString&)
     FString Error;
     F.Now(1000);
     const auto ResetShield = [&]()
-    { auto& Source = F.Body(Holder); Source.Shield.Reset(); Source.ShieldLayers.Reset(); Source.Resources.ShieldP2 = 0; };
+    { auto& Source = F.Body(Holder); Source.Shield.Reset(); Source.Resources.ShieldP2 = 0; };
     const auto Hit = [&](const FLDCombatBodyRef& Target, int64 Amount)
     {
         FLDCombatHit Out = FFixture::Hit(Holder, Target, Amount);
@@ -1937,7 +1940,6 @@ bool FLDDamageShieldConversionTest::RunTest(const FString&)
     auto& Victim = F.Body(Guarded);
     const FGuid Layer = FGuid::NewGuid();
     Victim.Shield = FLDCombatShield{Layer, FGuid::NewGuid(), 10000};
-    Victim.ShieldLayers.Add({Layer, 10000, 10000});
     Victim.Resources.ShieldP2 = 10000;
     TestTrue(TEXT("A fully absorbed hit commits"), F.Apply(Hit(Guarded, 10000), Error));
     TestEqual(TEXT("Absorbed damage also converts"), F.Body(Holder).Resources.ShieldP2, int64(6000));
@@ -1986,7 +1988,6 @@ bool FLDShieldFlowCardsTest::RunTest(const FString&)
         auto& Body = F.Body(Holder);
         const FGuid Layer = FGuid::NewGuid();
         Body.Shield = FLDCombatShield{Layer, FGuid::NewGuid(), 10000};
-        Body.ShieldLayers.Add({Layer, 10000, 10000});
         Body.Resources.ShieldP2 = 10000;
         F.Now(1000);
         FLDCombatHit Hit = FFixture::Hit(Holder, Target, 10000);
@@ -2422,8 +2423,6 @@ bool FLDShieldReleaseSnapshotTest::RunTest(const FString&)
         auto& Body=F.Body(Holder);
         const FGuid Layer=FGuid::NewGuid();
         Body.Shield=FLDCombatShield{Layer,FGuid::NewGuid(),10000};
-        Body.ShieldLayers.Reset();
-        Body.ShieldLayers.Add({Layer,10000,10000});
         Body.Resources.ShieldP2=10000;
         FLDCombatHit Hit=FFixture::Hit(Holder,Target,10000);
         Hit.Source=SourceOf(ELDCombatSourceKind::Learned,TEXT("craft_q_directional"));
@@ -2908,7 +2907,33 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD05Test, "Lockdown.Rules.Combat.Card
 bool FLDCardRuleD05Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_double_dash"), ELDDemoEffectOp::DashSplit, ELDCardTargetKind::Body});
+    // An open later segment keeps D usable through the cooldown the first segment issued (the admission and the owner view
+    // share the same gate), and the owner view counts it for the D slot.
+    return RunCardRule(*this, {TEXT("card_double_dash"), ELDDemoEffectOp::DashSplit, ELDCardTargetKind::Body},
+        [this](FFixture& F, const FLDCombatBodyRef& Holder, int32)
+    {
+        F.Now(1000);
+        FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
+        FLDCombatTrack* Track = Record.Tracks.FindByPredicate([](const FLDCombatTrack& Row) { return Row.Kind == ELDCombatSourceKind::Innate; });
+        if (!Track)
+        {
+            Track = &Record.Tracks.AddDefaulted_GetRef();
+            Track->Kind = ELDCombatSourceKind::Innate;
+            Track->DefinitionId = LDCombatSourceRules::InnateDashId();
+        }
+        Track->ReadyAtMs = 6000;
+        Track->LastDurationMs = 5000;
+        FLDBodyCombatState& Body = F.Body(Holder);
+        const auto Dash = [&](int64 NowMs) { return FAccess::EntryView(*F.Driver, Record, &Body, ELDCombatEntry::Dash, NowMs); };
+        bool bGood = TestEqual(TEXT("Without an open segment D cools"), uint8(Dash(1000).Unavailable), uint8(ELDCombatReject::Cooldown));
+        Body.SplitDashLeft = 1;
+        Body.SplitDashUntilMs = 1500;
+        const FLDCombatEntryView Open = Dash(1000);
+        bGood &= TestEqual(TEXT("An open second segment keeps D ready"), uint8(Open.Unavailable), uint8(ELDCombatReject::None));
+        bGood &= TestTrue(TEXT("and counts it"), Open.SplitLeft == 1 && Open.SplitUntilMs == 1500);
+        bGood &= TestEqual(TEXT("Its window closed, D cools again"), uint8(Dash(1501).Unavailable), uint8(ELDCombatReject::Cooldown));
+        return bGood;
+    });
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleD06Test, "Lockdown.Rules.Combat.Cards.D06",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -3654,15 +3679,21 @@ bool FLDMilestonePhysiqueTest::RunTest(const FString& Parameters)
     SetTier(Body, ELDMilestoneStat::Physique, 2);
     F.Now(2000);
     FString Error;
-    // 存粮: a heal at full HP stores its overflow in one lasting shield layer, capped at its share of max HP.
+    // 存粮: a heal at full HP stores its overflow in the shield, up to its share of max HP, lasting until broken.
     const int64 CapP2 = LDMilestones::ShareP2(200000, M.StockpileShieldMaxHPBp);
     FAccess::HealSourced(*F.Driver, Body, 10000, FLDCombatSourceRef(), Error);
     bool bGood = TestEqual(TEXT("存粮 stores the overflow of a heal at full HP"), Body.Resources.ShieldP2, FMath::Min<int64>(10000, CapP2));
-    bGood &= TestTrue(TEXT("存粮's layer never expires"), Body.StockpileShieldId.IsValid() && Body.ShieldLayers.Num() == 1
-        && Body.ShieldLayers[0].ExpiresAtMs == MAX_int64);
+    bGood &= TestTrue(TEXT("存粮's shield never expires"), Body.Shield.IsSet() && Body.Shield->ExpiresAtMs == MAX_int64);
     FAccess::HealSourced(*F.Driver, Body, CapP2 * 3, FLDCombatSourceRef(), Error);
-    bGood &= TestEqual(TEXT("存粮 tops up its one layer up to the cap"), Body.Resources.ShieldP2, CapP2);
-    bGood &= TestEqual(TEXT("存粮 keeps a single layer"), Body.ShieldLayers.Num(), 1);
+    bGood &= TestEqual(TEXT("存粮 tops the one shield up to the cap"), Body.Resources.ShieldP2, CapP2);
+    // A live received share grows the grant before 存粮's room applies: the shield still stops at the cap.
+    Body.Resources.ShieldP2 = CapP2 / 2;
+    Body.Branch.ReceiveBp = 3000;
+    Body.Branch.ReceiveUntilMs = MAX_int64;
+    FAccess::HealSourced(*F.Driver, Body, CapP2 / 2, FLDCombatSourceRef(), Error);
+    bGood &= TestEqual(TEXT("A received share never carries 存粮 past its cap"), Body.Resources.ShieldP2, CapP2);
+    Body.Branch.ReceiveBp = 0;
+    Body.Branch.ReceiveUntilMs = 0;
     FLDBodyCombatState& Other = F.Body(Plain);
     FAccess::HealSourced(*F.Driver, Other, 10000, FLDCombatSourceRef(), Error);
     bGood &= TestEqual(TEXT("Without the tier the overflow is lost"), Other.Resources.ShieldP2, int64(0));
@@ -3683,8 +3714,7 @@ bool FLDMilestonePhysiqueTest::RunTest(const FString& Parameters)
     const FLDMilestoneTiers Before = Body.BuildProjection.Milestones;
     SetTier(Body, ELDMilestoneStat::Physique, 0);
     FAccess::DropLostMilestones(*F.Driver, Body, Before, 2000 + M.ReclaimMs);
-    bGood &= TestTrue(TEXT("A lost 存粮 removes its shield layer"), Body.Resources.ShieldP2 == 0 && Body.ShieldLayers.IsEmpty()
-        && !Body.StockpileShieldId.IsValid());
+    bGood &= TestTrue(TEXT("A lost 存粮 removes its lasting shield"), Body.Resources.ShieldP2 == 0 && !Body.Shield.IsSet());
     bGood &= TestEqual(TEXT("A lost 回本 clears its pool"), Body.ReclaimP2, int64(0));
     return bGood;
 }
@@ -3718,7 +3748,7 @@ bool FLDMilestoneThickSkinTest::RunTest(const FString& Parameters)
     const int64 CapP2 = LDMilestones::LayersCapP2(M, Body.Resources.MaxHpP2, Body.AttributeProjection.Final.ResistP2);
     if (!FAccess::GrantShield(*F.Driver, Body, CapP2 * 2, NowMs, Error)) { AddError(Error); return false; }
     bGood &= TestEqual(TEXT("千层 caps the total shield"), Body.Resources.ShieldP2, CapP2);
-    bGood &= TestTrue(TEXT("千层's shield never expires"), Body.ShieldLayers.Num() == 1 && Body.ShieldLayers[0].ExpiresAtMs == MAX_int64);
+    bGood &= TestTrue(TEXT("千层's shield never expires"), Body.Shield.IsSet() && Body.Shield->ExpiresAtMs == MAX_int64);
 
     // 盾在人在 (top tier): a shield of at least its share of max HP holds a channel against control.
     bGood &= TestFalse(TEXT("Below the top tier no channel holds"), F.Driver->HoldsChannelAgainstControl(Holder.Victim.EntityId));
@@ -3728,13 +3758,13 @@ bool FLDMilestoneThickSkinTest::RunTest(const FString& Parameters)
         && F.Driver->HoldsChannelAgainstControl(Holder.Victim.EntityId));
     Body.Resources.ShieldP2 = NeedP2 - 1;
     bGood &= TestFalse(TEXT("盾在人在 breaks below its shield share"), F.Driver->HoldsChannelAgainstControl(Holder.Victim.EntityId));
-    Body.Resources.ShieldP2 = Body.ShieldLayers[0].AmountP2;
+    Body.Resources.ShieldP2 = CapP2;
 
-    // Losing 千层 removes its lasting layers.
+    // Losing 千层 removes its lasting shield.
     const FLDMilestoneTiers Before = Body.BuildProjection.Milestones;
     SetTier(Body, ELDMilestoneStat::ThickSkin, 1);
     FAccess::DropLostMilestones(*F.Driver, Body, Before, NowMs);
-    bGood &= TestTrue(TEXT("A lost 千层 removes its lasting shield"), Body.Resources.ShieldP2 == 0 && Body.ShieldLayers.IsEmpty());
+    bGood &= TestTrue(TEXT("A lost 千层 removes its lasting shield"), Body.Resources.ShieldP2 == 0 && !Body.Shield.IsSet());
     return bGood;
 }
 
@@ -3923,12 +3953,15 @@ bool FLDMilestoneLayersTest::RunTest(const FString& Parameters)
     FAccess::ReadOwnerMilestones(*F.Driver, Other, 1000, Plainly);
     bGood &= TestEqual(TEXT("Without the tier the owner reads no cap"), Plainly.ShieldCapP2, int64(0));
 
-    // 存粮 with 千层 at full HP and momentum: a pack is taken only while the total shield has room under the cap.
+    // 存粮 with 千层 at full HP and momentum: the shield is one pool, so a pack is taken only while it is under both caps.
     SetTier(Body, ELDMilestoneStat::Physique, 1);
     Body.Resources.MomentumP2 = F.Catalog->Get().Parameters.Momentum.MaxP2;
     bGood &= TestFalse(TEXT("At the layered cap a full holder cannot spend a pack"), F.Driver->CanUseRecoveryPack(Holder));
-    Body.Resources.ShieldP2 = CapP2 - 1;
-    bGood &= TestTrue(TEXT("Below the layered cap the pack stores its overflow"), F.Driver->CanUseRecoveryPack(Holder));
+    const int64 RoomCapP2 = FMath::Min(CapP2, Share(M.StockpileShieldMaxHPBp));
+    Body.Resources.ShieldP2 = RoomCapP2;
+    bGood &= TestFalse(TEXT("At 存粮's cap a full holder cannot spend a pack"), F.Driver->CanUseRecoveryPack(Holder));
+    Body.Resources.ShieldP2 = RoomCapP2 - 1;
+    bGood &= TestTrue(TEXT("Below both caps the pack stores its overflow"), F.Driver->CanUseRecoveryPack(Holder));
     Body.Resources.ShieldP2 = CapP2;
     SetTier(Body, ELDMilestoneStat::Physique, 0);
 
@@ -3939,16 +3972,17 @@ bool FLDMilestoneLayersTest::RunTest(const FString& Parameters)
     bGood &= TestEqual(TEXT("Absorption without a broken layer has no break cue"), Body.Cues.LastHitFlags,
         uint8(LDObservation::ShieldAbsorbed));
     if (!F.Apply(FFixture::Hit(Hitter, Holder, CapP2 * 3 / 4), Error)) { AddError(Error); return false; }
-    bGood &= TestTrue(TEXT("An absorbed hit breaking one of two layers leaves the holder's HP intact"),
-        Body.ShieldLayers.Num() == 1 && Body.Resources.ShieldP2 > 0 && Body.Resources.HpP2 == 200000);
+    bGood &= TestTrue(TEXT("A hit that leaves shield standing leaves the holder's HP intact"),
+        Body.Resources.ShieldP2 > 0 && Body.Resources.HpP2 == 200000);
     FLDObservedPublicFacts Observed;
-    bGood &= TestTrue(TEXT("The owner and observers see the layer break while the shield bar is still positive"),
+    bGood &= TestTrue(TEXT("The shield is one pool: no break cue while any of it stands"),
         F.Driver->AppendObservedAction(F.Actor(Holder), 1000 + 3600000, Observed, Error)
-        && Body.Cues.LastHitFlags == (LDObservation::ShieldAbsorbed | LDObservation::ShieldBroken)
-        && Observed.HitFlags == Body.Cues.LastHitFlags);
+        && Body.Cues.LastHitFlags == LDObservation::ShieldAbsorbed && Observed.HitFlags == Body.Cues.LastHitFlags);
     if (!TestTrue(TEXT("The hit lands: ") + Error, F.Apply(FFixture::Hit(Hitter, Holder, Body.Resources.ShieldP2 + 20000), Error))) { return false; }
-    bGood &= TestTrue(TEXT("A hit breaks them"), Body.Resources.ShieldP2 == 0 && Body.ShieldLayers.IsEmpty()
+    bGood &= TestTrue(TEXT("A hit breaks it"), Body.Resources.ShieldP2 == 0 && !Body.Shield.IsSet()
         && Body.Resources.HpP2 == 200000 - 20000);
+    bGood &= TestEqual(TEXT("Emptying the whole shield is its one break cue"), Body.Cues.LastHitFlags,
+        uint8(LDObservation::ShieldAbsorbed | LDObservation::ShieldBroken));
     FAccess::ExpireShields(Body, 1000 + 7200000);
     bGood &= TestEqual(TEXT("A broken shield stays broken"), Body.Resources.ShieldP2, int64(0));
     return bGood;
@@ -9213,10 +9247,8 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         {
             if (Step != -1) { return; }
             FLDBodyCombatState& Holder=F.Body(Run.Caster);
-            const FLDBodyCombatState::FShieldLayer* Layer=Holder.ShieldLayers.FindByPredicate([](const FLDBodyCombatState::FShieldLayer& Row)
-                { return Row.AmountP2>0; });
-            if (!Layer) { return; }
-            const int64 Expiry=Layer->ExpiresAtMs;
+            if (!Holder.Shield.IsSet() || Holder.Resources.ShieldP2<=0) { return; }
+            const int64 Expiry=Holder.Shield->ExpiresAtMs;
             F.Now(Expiry);
             FString Error;
             bExpired=FAccess::AdvanceBranches(*F.Driver,Expiry,Error);

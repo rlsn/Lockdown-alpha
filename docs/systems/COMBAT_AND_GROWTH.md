@@ -5,12 +5,12 @@
 
 ## 所有权与不变量
 
-- `ALDCombatDirector` 拥有全部身体（参赛者、野怪、Boss、书包等造物）的生命、劲、护盾层（`ShieldLayers`）、冷却轨道、控制、弹道、区域、地面状态、承伤回放与助攻账本。
+- `ALDCombatDirector` 拥有全部身体（参赛者、野怪、Boss、书包等造物）的生命、劲、护盾（单一盾池：`Shield` 与 `Resources.ShieldP2`）、冷却轨道、控制、弹道、区域、地面状态、承伤回放与助攻账本。
 - `LDAttributeProjection` 一次算出最终属性并夹到目录上下限；不逐来源取整或封顶。已分配点进 `PermanentChoices` 项，每张已装牌所带的 1 点五维进 `Cards` 项。
 - **属性里程碑**（规则见 [App Spec §4](../APP_SPEC.md#4-经验与成长)）：`LDMilestones` 是唯一的点数与档位规则（`FStatPoints` = 已分配点 + 已装牌的 `stat`，
   `TierFor` / `TiersOf` 按 `GROWTH.MilestoneTier1/2/3Points`）；投影把结果写进 `FLDAttributeProjection::StatPoints` / `Milestones`，HUD、AI 与结算都只读它。
   战斗规则集中在 `LDCombatMilestoneDirector.cpp`，只看持有者 `BuildProjection.Milestones` 与 `MILESTONE.*`：`InstallBodyProjection` 发现档位变化即调
-  `DropLostMilestones`，失去的档留下的存粮层、千层的不到期层、虚血、里程与掏兜层数当场清除；休息与死亡由 `ClearMilestoneState` 清空。
+  `DropLostMilestones`，失去的档留下的不到期护盾（另一档仍保持不到期时保留）、虚血、里程与掏兜层数当场清除；休息与死亡由 `ClearMilestoneState` 清空。
   占圈类三档只经既有权威入口：接盘写进 `FLDCaptureEvent::TakeoverBp`（地盘）与 `FLDObjectiveState::NoteTakeover`（迷你旗、擂台），
   画地在迷你旗由 `ReadZoneContests` 产出 `FPresence::bZoneContest`，在终局地盘由 `ReadZoneHolds` 产出 `ZoneHeld` 事实（被停表者的喷漆冻结），盾在人在由 `HoldsChannelAgainstControl` 在控制提交时决定是否打断，
   掏兜排入 `PendingEmblemKnocks` 由 `FLDTurfRush::Knock` 执行，跑没影由终局携带者标记取延迟轨迹点。对手只经 `FLDObservedUnitView::MilestoneTopMask` 看到三档。
@@ -96,7 +96,7 @@
 
 ## 自己的命中与自己的摆件
 
-- **伤害转盾**：仅宿主原生直接命中按实际扣生命与吸收护盾之和转盾，不消耗原伤害，不计溢出、持续伤害与派生伤害；同来源仍按存活盾层上限结算。
+- **伤害转盾**：仅宿主原生直接命中按实际扣生命与吸收护盾之和转盾，不消耗原伤害，不计溢出、持续伤害与派生伤害；只在当前总盾值低于该牌上限时补到上限。
   `ShieldSpend` 主动消耗护盾换追加伤害，`ShieldDamage` 读取护盾但不消耗；两者走既有追加命中，不触发转盾或外部破盾回调。
 
 卡牌按三类名词互动：飞的（弹道、被打飞的身体、被推走的摆件）、摆的（书包、陷阱、区域、胶带）、身上的（元素、护盾、生命、劲）。
@@ -169,7 +169,7 @@
   - 互斥键保证同类改道只有一个：`payload_route`（存盾、赊账）、`self_yield`（见者有份）。
   - 自身收益改道先决定护盾、回复、增益什么时候给，并把它们记进账本。
   - 存盾不吞掉当场命中，而是在护盾中另存一份载荷：破盾时按 50%、到期时按 25% 结算，范围由卡牌决定。
-    技能自己不给盾时，副本存进施法者身上剩余时间最长、还没存东西的一层护盾（任何来源）；没有可用护盾时，获得最大生命 10%、持续 3 秒的护盾来存放副本。
+    技能自己不给盾时，副本存进施法者当前还没存东西的护盾（任何来源）；没有可用护盾时，获得最大生命 10%、持续 3 秒的护盾来存放副本。
   - 赊账当场照常命中，并另记这次结算伤害的一半；同一施法者的下一次主普攻结清，额外结算记账伤害（`WithholdTab`、`SettleTabs`）；到期自动结清。结账不重算首次命中的伤害因子或抗性，仍读取目标当前护盾和保护。
 - **支付**：改道牌只付自己的 `craft_cost`，派生结算不再收费。弹弓把拉近牌自带的距离当拉近，技能其余的推距在拉近结束后沿按下时的瞄准方向甩出（光标方向；地面与锁定技能为朝落点或目标的方向；按下没带方向时用释放时的朝向），两段距离不相加。
 - **带回**：弹道被身体或障碍挡下（或飞到射程尽头）后折返施法者，返抵时按命中的身体数发放延迟的收益。

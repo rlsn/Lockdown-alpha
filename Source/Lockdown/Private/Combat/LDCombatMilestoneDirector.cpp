@@ -121,13 +121,6 @@ void ALDCombatDirector::ReadOwnerMilestones(const FLDBodyCombatState& Body, int6
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Content || Body.bPendingDeath) { return; }
     const FLDDemoMilestoneParameters& P=Content->Get().Parameters.Milestone;
-    if (Body.StockpileShieldId.IsValid())
-    {
-        for (const FLDBodyCombatState::FShieldLayer& Layer : Body.ShieldLayers)
-        {
-            if (Layer.EffectId==Body.StockpileShieldId) { Out.StockpileShieldP2=FMath::Min(Layer.AmountP2,Body.Resources.ShieldP2); }
-        }
-    }
     if (HasMilestone(Body,ELDMilestoneStat::ThickSkin,2))
     {
         Out.ShieldCapP2=LDMilestones::LayersCapP2(P,Body.Resources.MaxHpP2,Body.AttributeProjection.Final.ResistP2);
@@ -169,33 +162,13 @@ bool ALDCombatDirector::StockpileOverflow(FLDBodyCombatState& Body, int64 Overfl
 {
     const FLDDemoContentSnapshot* Content=Catalog();
     if (OverflowP2<=0 || Body.bPendingDeath || !Content || !HasMilestone(Body,ELDMilestoneStat::Physique,1)) { return true; }
+    // The shield is one pool: the overflow tops it up while the whole shield is under 存粮's cap, and the shield then
+    // lasts until broken (GrantShieldTo applies rot, a live received share and 千层's cap).
     const int64 CapP2=LDMilestones::ShareP2(Body.Resources.MaxHpP2,Content->Get().Parameters.Milestone.StockpileShieldMaxHPBp);
-    FLDBodyCombatState::FShieldLayer* Layer=Body.StockpileShieldId.IsValid() && Body.Shield.IsSet()
-        ? Body.ShieldLayers.FindByPredicate([&Body](const FLDBodyCombatState::FShieldLayer& Row) { return Row.EffectId==Body.StockpileShieldId; })
-        : nullptr;
-    const int64 AddP2=FMath::Min(OverflowP2,CapP2-(Layer ? Layer->AmountP2 : 0));
+    const int64 HeldP2=Body.ShieldLive(NowMs) ? Body.Resources.ShieldP2 : 0;
+    const int64 AddP2=FMath::Min(OverflowP2,CapP2-HeldP2);
     if (AddP2<=0) { return true; }
-    if (!Layer)
-    {
-        // A new layer of its own that lasts until broken (GrantShieldTo applies rot and the layered cap).
-        Body.StockpileShieldId=FGuid::NewGuid();
-        return GrantShieldTo(Body,AddP2,MAX_int64-NowMs,Body.StockpileShieldId,Body.Victim.EntityId,NowMs,Error);
-    }
-    int64 Unused=MAX_int64-NowMs;
-    // As a new layer (GrantShieldTo): the rot cut, then a live received share, then the layered cap.
-    // The received share may amplify past the stockpile's room, so the layer's own cap applies last.
-    const int64 Topped=FMath::Min(CapP2-Layer->AmountP2,LayeredShieldGrant(Body,
-        Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(AddP2,Body.ElementMark,NowMs),NowMs),NowMs,Unused));
-    if (Topped<=0) { return true; }
-    Layer->AmountP2+=Topped;
-    Body.Resources.ShieldP2+=Topped;
-    Body.ShieldGrantedP2=Body.Resources.ShieldP2;
-    Body.LastShieldGrantP2=Topped;
-    ++Body.Resources.Revision;
-    ++Body.StateRevision;
-    MarkViewChanged(Body.Victim.EntityId);
-    LedgerShieldGranted(Body,Topped);
-    return true;
+    return GrantShieldTo(Body,AddP2,MAX_int64-NowMs,FGuid::NewGuid(),Body.Victim.EntityId,NowMs,Error,FLDCombatSourceRef(),CapP2);
 }
 
 void ALDCombatDirector::DamagedMomentum(FLDBodyCombatState& Body, int64 DamageP2, bool bHostile, int64 NowMs)
@@ -327,7 +300,6 @@ bool ALDCombatDirector::AdvanceMilestones(int64 NowMs, FString& Error)
 
 void ALDCombatDirector::ClearMilestoneState(FLDBodyCombatState& Body)
 {
-    Body.StockpileShieldId.Invalidate();
     Body.DamagedMomentumReadyAtMs=0;
     Body.ReclaimP2=0;
     Body.ReclaimUntilMs=0;
@@ -342,25 +314,16 @@ void ALDCombatDirector::DropLostMilestones(FLDBodyCombatState& Body, const FLDMi
 {
     const FLDMilestoneTiers& After=Body.BuildProjection.Milestones;
     const auto Lost=[&](ELDMilestoneStat Stat, int32 Tier) { return Before.Has(Stat,Tier) && !After.Has(Stat,Tier); };
-    // The state a lost tier owns ends at once: 存粮's shield layer and 千层's lasting layers break off, 回本's reclaimable HP
-    // fades, 里程's distance and 掏兜's stacks start over.
-    int64 RemovedP2=0;
+    // The state a lost tier owns ends at once: the lasting shield 存粮 or 千层 kept breaks off unless the other still keeps
+    // it, 回本's reclaimable HP fades, 里程's distance and 掏兜's stacks start over.
     const bool bStockpile=Lost(ELDMilestoneStat::Physique,1);
     const bool bLayers=Lost(ELDMilestoneStat::ThickSkin,2);
-    if (bStockpile || bLayers)
+    const bool bStillLasting=After.Has(ELDMilestoneStat::Physique,1) || After.Has(ELDMilestoneStat::ThickSkin,2);
+    if ((bStockpile || bLayers) && !bStillLasting && Body.Shield.IsSet() && Body.Shield->ExpiresAtMs==MAX_int64
+        && Body.Resources.ShieldP2>0)
     {
-        Body.ShieldLayers.RemoveAll([&](const FLDBodyCombatState::FShieldLayer& Layer)
-        {
-            const bool bOwned=Layer.EffectId==Body.StockpileShieldId ? bStockpile : bLayers && Layer.ExpiresAtMs==MAX_int64;
-            if (bOwned) { RemovedP2+=Layer.AmountP2; }
-            return bOwned;
-        });
-        if (bStockpile) { Body.StockpileShieldId.Invalidate(); }
-    }
-    if (RemovedP2>0)
-    {
-        Body.Resources.ShieldP2=FMath::Max<int64>(0,Body.Resources.ShieldP2-RemovedP2);
-        if (Body.Resources.ShieldP2==0) { Body.Shield.Reset(); Body.ShieldLayers.Reset(); }
+        Body.Shield.Reset();
+        Body.Resources.ShieldP2=0;
         ++Body.Resources.Revision;
         ++Body.StateRevision;
     }

@@ -203,13 +203,12 @@ bool ALDCombatDirector::GrantYieldShare(const TSharedPtr<FLDCombatCastLedger>& L
 
 void ALDCombatDirector::StoreInShield(FLDBodyCombatState& Body, const FGuid& LayerId, const TSharedPtr<FLDCombatCastLedger>& Ledger)
 {
-    // The layer as granted (after rot), so what it absorbs is measured against what it really held.
-    const FLDBodyCombatState::FShieldLayer* Layer=Body.ShieldLayers.FindByPredicate([&LayerId](const FLDBodyCombatState::FShieldLayer& Row)
-    { return Row.EffectId==LayerId; });
-    if (!Ledger || !Layer || Layer->AmountP2<=0) { return; }
-    FLDCombatBranchState::FShieldBranch& Row=Body.Branch.ShieldBranchFor(LayerId);
+    // The shield as it stands (after rot), so what it absorbs is measured against what it really held. Only a grant that
+    // really joined the shield (it names the shield's newest grant) holds a copy: a grant capped to nothing stores nothing.
+    if (!Ledger || !LayerId.IsValid() || !Body.Shield.IsSet() || Body.Shield->EffectId!=LayerId || Body.Resources.ShieldP2<=0) { return; }
+    FLDCombatBranchState::FShieldBranch& Row=Body.Branch.ShieldBranchFor(LayerId,Body.ShieldPoolSerial);
     Row.Stored=Ledger;
-    Row.StoredP2=Layer->AmountP2;
+    Row.StoredP2=Body.Resources.ShieldP2;
     Row.Exit=Ledger->Exit;
     Ledger->bStored=true;
 }

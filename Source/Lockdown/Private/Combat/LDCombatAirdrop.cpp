@@ -23,8 +23,7 @@ bool FLDBodyCombatState::HasRune(ELDFieldPickupKind Kind, int64 NowMs) const
 {
     if (Kind == ELDFieldPickupKind::Shield)
     {
-        return RuneShieldLayer.IsValid() && ShieldLayers.ContainsByPredicate([&](const FShieldLayer& Layer)
-            { return Layer.EffectId == RuneShieldLayer && Layer.ExpiresAtMs > NowMs; });
+        return RuneShieldUntilMs > NowMs && ShieldLive(NowMs);
     }
     const FName Source = RuneSource(Kind);
     return !Source.IsNone() && TimedBonuses.ContainsByPredicate([&](const FLDCombatTimedBonus& Bonus)
@@ -130,18 +129,10 @@ bool ALDCombatDirector::ApplyRune(const FLDCombatBodyRef& Ref, ELDFieldPickupKin
     if (!LDMatchLifecycle::AddDurationMs(Now, Duration, Bonus.ExpiresAtMs, Error)) { return false; }
     if (Kind == ELDFieldPickupKind::Shield)
     {
-        if (const auto* Existing = Body->ShieldLayers.FindByPredicate([&](const FLDBodyCombatState::FShieldLayer& Layer)
-            { return Layer.EffectId == Body->RuneShieldLayer; }))
-        {
-            Body->Resources.ShieldP2 -= Existing->AmountP2;
-            ++Body->Resources.Revision;
-            Body->ShieldLayers.RemoveAll([&](const FLDBodyCombatState::FShieldLayer& Layer)
-                { return Layer.EffectId == Body->RuneShieldLayer; });
-            if (Body->Resources.ShieldP2 == 0) { Body->Shield.Reset(); }
-        }
-        Body->RuneShieldLayer = Bonus.EffectId;
+        // The rune's shield joins the one shield like any other grant.
         if (!GrantShieldTo(*Body, LDAirdrop::ShareP2(Body->Resources.MaxHpP2, P.RuneShieldMaxHPBp),
             Duration, Bonus.EffectId, Body->Victim.EntityId, Now, Error)) { return false; }
+        Body->RuneShieldUntilMs = Bonus.ExpiresAtMs;
     }
     else
     {

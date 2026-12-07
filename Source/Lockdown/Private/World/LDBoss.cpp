@@ -16,6 +16,7 @@ bool FLDBossState::Spawned(const FLDCombatBodyRef& Ref, int64 NowMs, bool bSummo
     if (!IsSpawnDue(NowMs, bSummoned) || !Ref.IsValid() || Ref.Victim.EntityId != EntityId) { return false; }
     Phase = ELDBossPhase::Alive;
     Body = Ref;
+    AppearedAtMs = NowMs;
     Waypoint = 0;
     Attackers.Reset();
     return true;
@@ -121,7 +122,8 @@ FLDBossView FLDBossState::View() const
     FLDBossView Out;
     if (!IsActive()) { return Out; }
     Out.Phase = Phase;
-    Out.AppearAtMs = AppearAtMs();
+    // A summoned Boss appeared before its schedule; the view publishes the instant it really did.
+    Out.AppearAtMs = AppearedAtMs > 0 ? FMath::Min(AppearedAtMs, AppearAtMs()) : AppearAtMs();
     Out.LeaveAtMs = LeaveAtMs();
     Out.KilledBy = KilledBy;
     Out.DownAtMs = DownAtMs;

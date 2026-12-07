@@ -136,14 +136,23 @@ void ALDCombatDirector::LedgerRegenerated(const FLDBodyCombatState& Body, int64 
     if (Version!=INDEX_NONE) { BuildLedger.Add(Body.Victim.EntityId,Version,ELDBlueprintFact::Regeneration,RestoredP2); }
 }
 
-void ALDCombatDirector::LedgerCardTriggered(const FLDBodyCombatState& Holder, FName Card)
+void ALDCombatDirector::LedgerCardTriggered(const FLDBodyCombatState& Holder, FName Card, FName Host)
 {
     // Spec §6.5: a card trigger is one step of the chain it fired in.
-    if (const ILDLifeAuthority* Mode=Authority()) { ChainStep(Holder.Victim.EntityId,Card,Mode->GetAuthorityNowMs()); }
-    if (Holder.Victim.Kind!=ELDVictimKind::Contender || Card.IsNone() || LDCombatBlueprintLedgerDetail::IsRestLife(Holder))
+    const ILDLifeAuthority* Mode=Authority();
+    if (Mode) { ChainStep(Holder.Victim.EntityId,Card,Mode->GetAuthorityNowMs()); }
+    if (Holder.Victim.Kind!=ELDVictimKind::Contender || Card.IsNone()) { return; }
+    // The owner's receipt, rest training included: the HUD tells it once (APP_SPEC §7 personal lane).
+    if (Mode)
     {
-        return;
+        const int64 NowMs=Mode->GetAuthorityNowMs();
+        TArray<FLDCardTriggerCue>& Cues=CardTriggerCues.FindOrAdd(Holder.Victim.EntityId);
+        Cues.RemoveAll([NowMs](const FLDCardTriggerCue& Cue) { return NowMs-Cue.AtMs>CardTriggerCueMs; });
+        if (Cues.Num()>=CardTriggerCueMax) { Cues.RemoveAt(0,Cues.Num()-CardTriggerCueMax+1); }
+        Cues.Add({Card,Host,NowMs,++CardTriggerCueSerial});
+        MarkViewChanged(Holder.Victim.EntityId);
     }
+    if (LDCombatBlueprintLedgerDetail::IsRestLife(Holder)) { return; }
     ++CardTriggerCounts.FindOrAdd(Holder.Victim.EntityId).FindOrAdd(Card);
     const int32 Version=LedgerVersion(Holder.Victim.EntityId);
     if (Version!=INDEX_NONE) { BuildLedger.Add(Holder.Victim.EntityId,Version,ELDBlueprintFact::Triggers,1); }

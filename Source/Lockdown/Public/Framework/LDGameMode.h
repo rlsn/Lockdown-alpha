@@ -559,6 +559,10 @@ private:
     uint8 ZoneContestMaskOf(const FGuid& Contender, int64 AtMs) const;
     void RefreshZoneContestMasks(int64 AtMs);
     TMap<FGuid, uint8> ZoneContestMasks;
+    // The open arena as each contender reads it (FLDObjectiveState::OwnArena), refreshed at every pacing step; an owner
+    // whose row changes is synced (FLDOwnerPacingView's arena fields).
+    void RefreshOwnArenas();
+    TMap<FGuid, FLDObjectiveState::FOwnArena> OwnArenas;
     // 接盘: the takeovers each contender made this match on the turf and the mid-field objective.
     uint32 TakeoversOf(const FGuid& Contender) const;
     TMap<FGuid, uint32> ObjectiveTakeovers;

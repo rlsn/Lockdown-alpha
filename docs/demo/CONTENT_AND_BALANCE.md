@@ -43,7 +43,7 @@
 | `ReleasedEffectSourceLoss` / `SourceLeave` | 施放者死亡后已释放效果按原期限继续；正式离局立即取消未结效果，已提交的不回滚 |
 | `InvalidAggressionProtection` | 进攻意图通过鉴权与去重后立即解除复活保护，之后即使被拒也不恢复 |
 | `LifestealBasis` / `LifestealRecursiveTriggers` | 按实扣生命（不含护盾吸收与溢出）；治疗、反伤与周期伤害不再次触发吸血或命中效果 |
-| `ShieldPolicy` | 多源独立层叠加总量、各层独立计时，先耗最早到期层，每打空一层计一次打破 |
+| `ShieldPolicy` | `StackToLatestExpiry`：没有层级，各来源盾值叠成一个盾，到期取最晚一次；伤害先扣整盾，打空整盾才计一次打破 |
 | `RootBlocks` | 定身禁止移动与冲刺，不把移速改成 0 |
 
 ## 设计约定

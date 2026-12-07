@@ -3331,4 +3331,120 @@ bool FLDHUDCraftPayloadLinesTest::RunTest(const FString&)
     TestTrue(TEXT("The shield line"),Body.Contains(FString::Printf(TEXT("%s 70 · 3s"),LDTerms::Shield)));
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDStatusFoldTest,"Lockdown.Rules.HUDStatusFold",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDStatusFoldTest::RunTest(const FString&)
+{
+    using FChip=LDHUD::FObservedCard::FStatusChip;
+    const auto Make=[](const TCHAR* Tip,bool bPositive){FChip Chip;Chip.Tip=Tip;Chip.Glyph=Tip;Chip.bPositive=bPositive;return Chip;};
+    const TArray<FChip> Chips={Make(TEXT("A+"),true),Make(TEXT("B-"),false),Make(TEXT("C+"),true),Make(TEXT("D-"),false),Make(TEXT("E+"),true)};
+    const TArray<FChip> All=LDHUD::FoldStatusChips(Chips,8);
+    TestTrue(TEXT("Within the budget nothing folds; harmful first, each group in order"),All.Num()==5&&All[0].Tip==TEXT("B-")&&All[1].Tip==TEXT("D-")
+        &&All[2].Tip==TEXT("A+")&&All[4].Tip==TEXT("E+")&&!All[4].bFolded);
+    const TArray<FChip> Folded=LDHUD::FoldStatusChips(Chips,3);
+    TestEqual(TEXT("The row keeps its budget"),Folded.Num(),3);
+    TestTrue(TEXT("Harmful statuses stay in sight"),Folded[0].Tip==TEXT("B-")&&Folded[1].Tip==TEXT("D-"));
+    TestTrue(TEXT("The rest fold into one +N square"),Folded[2].bFolded&&Folded[2].Glyph==TEXT("+3")&&Folded[2].bPositive);
+    TestEqual(TEXT("The folded square names every folded status"),Folded[2].Tip,FString(TEXT("A+\nC+\nE+")));
+    TArray<FChip> WithControls=Chips;
+    for(const TCHAR* Tip:{TEXT("X!"),TEXT("Y!"),TEXT("Z!")}){FChip& Control=WithControls.Add_GetRef(Make(Tip,false));Control.bControl=true;}
+    const TArray<FChip> Kept=LDHUD::FoldStatusChips(WithControls,3);
+    TestTrue(TEXT("Late hard controls lead and never fold, even past the budget"),Kept.Num()==4&&Kept[0].Tip==TEXT("X!")&&Kept[1].Tip==TEXT("Y!")
+        &&Kept[2].Tip==TEXT("Z!")&&Kept[3].bFolded&&Kept[3].Glyph==TEXT("+5"));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDExplainPlacementTest,"Lockdown.Rules.HUDExplainPlacement",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDExplainPlacementTest::RunTest(const FString&)
+{
+    const FVector2D Screen(1920.,1080.),Size(400.,200.),Dock(1500.,280.);
+    const FBox2D Source(FVector2D(900.,800.),FVector2D(1000.,860.));
+    const LDHUD::FExplainPlace Clear=LDHUD::PlaceExplanation(Source,Size,Screen,{},8.f,16.f,Dock);
+    TestTrue(TEXT("Clear space: right above its source"),!Clear.bDocked&&!Clear.bCovers&&Clear.TopLeft.Equals(FVector2D(750.,592.)));
+    const TArray<FBox2D> Above={FBox2D(FVector2D(0.,500.),FVector2D(1920.,795.))};
+    const LDHUD::FExplainPlace Below=LDHUD::PlaceExplanation(Source,Size,Screen,Above,8.f,16.f,Dock);
+    TestTrue(TEXT("Blocked above: below, kept on screen"),!Below.bDocked&&!Below.bCovers&&Below.TopLeft.Y>=860.&&Below.TopLeft.Y+Size.Y<=Screen.Y-16.);
+    const TArray<FBox2D> Ring={FBox2D(FVector2D(0.,500.),FVector2D(1920.,1080.))};
+    const LDHUD::FExplainPlace Docked=LDHUD::PlaceExplanation(Source,Size,Screen,Ring,8.f,16.f,Dock);
+    TestTrue(TEXT("No room near the source: the fixed dock"),Docked.bDocked&&!Docked.bCovers&&Docked.TopLeft.Equals(Dock));
+    const TArray<FBox2D> Full={FBox2D(FVector2D(0.,0.),Screen)};
+    const LDHUD::FExplainPlace Least=LDHUD::PlaceExplanation(Source,Size,Screen,Full,8.f,16.f,Dock);
+    TestTrue(TEXT("Nothing clear: reported as covering, still on screen"),Least.bCovers&&Least.TopLeft.X>=16.&&Least.TopLeft.Y>=16.);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDAvoidingCentreTest,"Lockdown.Rules.HUDAvoidingCentre",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDAvoidingCentreTest::RunTest(const FString&)
+{
+    const FVector2D Screen(1920.,1080.),Half(170.,170.);
+    TestTrue(TEXT("A clear wish stays"),LDHUD::AvoidingCentre(FVector2D(960.,540.),Half,Screen,{},0.f,24.f).Equals(FVector2D(960.,540.)));
+    TestTrue(TEXT("Off-screen wishes are pulled in"),LDHUD::AvoidingCentre(FVector2D(10.,10.),Half,Screen,{},0.f,24.f).Equals(FVector2D(170.,170.)));
+    const TArray<FBox2D> Band={FBox2D(FVector2D(0.,880.),FVector2D(1920.,1080.))};
+    const FVector2D Moved=LDHUD::AvoidingCentre(FVector2D(960.,900.),Half,Screen,Band,0.f,24.f);
+    TestTrue(TEXT("The ring steps off the HUD band"),Moved.Y+170.<=880.+.01&&Moved.Y>=600.);
+    TestTrue(TEXT("To the nearest clear spot"),FMath::Abs(Moved.X-960.)<=48.);
+    const TArray<FBox2D> Full={FBox2D(FVector2D(0.,0.),Screen)};
+    TestTrue(TEXT("No clear spot: the wish, kept on screen"),LDHUD::AvoidingCentre(FVector2D(960.,540.),Half,Screen,Full,0.f,96.f).Equals(FVector2D(960.,540.)));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDScoreboardHoldTest,"Lockdown.Rules.HUDTabBoardHold",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDScoreboardHoldTest::RunTest(const FString&)
+{
+    using LDHUD::EScoreboardHold;
+    TestTrue(TEXT("Key up: nothing"),LDHUD::ScoreboardHold(false,false,false)==EScoreboardHold::None&&LDHUD::ScoreboardHold(false,false,true)==EScoreboardHold::None);
+    TestTrue(TEXT("Held: the board replaces the build page"),LDHUD::ScoreboardHold(true,false,false)==EScoreboardHold::Board);
+    TestTrue(TEXT("Held over an open C ring: wait for C's release"),LDHUD::ScoreboardHold(true,false,true)==EScoreboardHold::ReleaseRing);
+    TestTrue(TEXT("Captured input (chat, menus): nothing"),LDHUD::ScoreboardHold(true,true,false)==EScoreboardHold::None);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDHotspotResultPlaceTest,"Lockdown.Rules.HUDHotspotResultPlace",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDHotspotResultPlaceTest::RunTest(const FString&)
+{
+    using LDHUD::EDailyResultPlace;
+    const ELDDailyModifier Ice=ELDDailyModifier::Ice;
+    const double Moment=LDHUD::DailyResultCentreSec;
+    TestTrue(TEXT("Just closed: centred"),LDHUD::DailyResultPlace(true,false,Ice,0.,false)==EDailyResultPlace::Centre);
+    TestTrue(TEXT("After its moment: folded into the score bug's badge"),LDHUD::DailyResultPlace(true,false,Ice,Moment,false)==EDailyResultPlace::Badge);
+    TestTrue(TEXT("An open build folds it at once, clear of the wings"),LDHUD::DailyResultPlace(true,false,Ice,0.,true)==EDailyResultPlace::Badge);
+    TestTrue(TEXT("Never before the vote closes, outside a rest or without a result"),
+        LDHUD::DailyResultPlace(true,true,Ice,0.,false)==EDailyResultPlace::None&&LDHUD::DailyResultPlace(false,false,Ice,0.,false)==EDailyResultPlace::None
+        &&LDHUD::DailyResultPlace(true,false,ELDDailyModifier::None,0.,false)==EDailyResultPlace::None);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDTriggerFeedbackTest,"Lockdown.Rules.HUDTriggerFeedback",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDTriggerFeedbackTest::RunTest(const FString&)
+{
+    // Card triggers: each new receipt once, nothing stale, oldest first; the seen serial moves past all of them.
+    const TArray<FLDCardTriggerCue> Cues={{TEXT("card_hang_on"),NAME_None,1000,4},{TEXT("card_encore"),TEXT("craft_q_self"),1900,5},
+        {TEXT("card_bump_reset"),NAME_None,2000,6}};
+    uint32 Told=4;
+    TArray<FLDCardTriggerCue> Fresh=LDHUD::FreshCardTriggers(Cues,Told,2400,1500);
+    TestTrue(TEXT("Only new receipts, in order"),Fresh.Num()==2&&Fresh[0].Card==TEXT("card_encore")&&Fresh[0].Host==TEXT("craft_q_self")
+        &&Fresh[1].Card==TEXT("card_bump_reset")&&Told==6);
+    TestTrue(TEXT("Nothing is told twice"),LDHUD::FreshCardTriggers(Cues,Told,2400,1500).IsEmpty());
+    Told=0;
+    Fresh=LDHUD::FreshCardTriggers(Cues,Told,3200,1500);
+    TestTrue(TEXT("A late first view tells only what is still fresh"),Fresh.Num()==2&&Fresh[0].Serial==5&&Told==6);
+    // The arena's own line.
+    FLDOwnerPacingView Pacing;
+    TestTrue(TEXT("Outside the circle: no line"),LDHUD::ArenaLine(Pacing).IsEmpty());
+    Pacing.bArenaInside=true;
+    TestEqual(TEXT("Alone inside nothing scores"),LDHUD::ArenaLine(Pacing),FString(TEXT("擂台：圈内无对手，不计分")));
+    Pacing.bArenaRival=true;
+    TestEqual(TEXT("With a rival and no damage yet"),LDHUD::ArenaLine(Pacing),FString(TEXT("擂台：你 0 伤害 · 打圈内对手才计分")));
+    Pacing.ArenaDamageP2=12000;Pacing.ArenaRank=2;
+    TestEqual(TEXT("The own damage and place"),LDHUD::ArenaLine(Pacing),FString(TEXT("擂台：你 120 伤害 · 第 2 名")));
+    // D05: an open second segment reads ready through the cooldown and counts the segments left.
+    LDHUD::FActionInput Input;Input.Slot=LDHUD::EActionSlot::Dash;Input.bProjected=true;Input.bHasSource=true;
+    Input.ReadyAtMs=6000;Input.CooldownMs=5000;
+    LDHUD::FActionContext Context;Context.bOwnContext=true;Context.bPlaying=true;Context.bAlive=true;Context.bClock=true;Context.NowMs=1000;
+    TestTrue(TEXT("Without a segment the dash cools"),LDHUD::Action(Input,Context).CooldownRemainingMs>0);
+    Input.SplitLeft=1;Input.SplitUntilMs=1500;
+    const LDHUD::FActionView Split=LDHUD::Action(Input,Context);
+    TestTrue(TEXT("An open segment reads ready with its count"),Split.CooldownRemainingMs==0&&Split.Charges==TEXT("1"));
+    return true;
+}
 #endif

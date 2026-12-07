@@ -257,6 +257,20 @@ namespace LDHUD
         FString Tally;
     };
     LOCKDOWN_API FDailyVoteView DailyVote(const FLDDailyView& Daily,const FLDLobbyView& Lobby,const FGuid& Self,bool bClock,int64 NowMs,int64 VoteMs);
+    // APP_SPEC §2.1: where the closed vote's result shows in a rest. Centred under the rest actions for DailyResultCentreSec
+    // after it was first shown, then folded into the score bug's hotspot badge until the field; an open build folds it at once
+    // so the build's wings stay clear. None outside a rest, while the vote is open or without a result.
+    enum class EDailyResultPlace : uint8 { None, Centre, Badge };
+    inline constexpr double DailyResultCentreSec=4.;
+    LOCKDOWN_API EDailyResultPlace DailyResultPlace(bool bRest,bool bVoteOpen,ELDDailyModifier Result,double ShownForSec,bool bBuildOpen);
+    // The open arena's own line under the top centre while the own foot stands in the circle: "擂台：你 120 伤害 · 第 1 名",
+    // alone "擂台：圈内无对手，不计分"; empty outside the circle or any open arena.
+    LOCKDOWN_API FString ArenaLine(const FLDOwnerPacingView& Pacing);
+    // The personal-lane line of one build card trigger: the card's name, its glyph in OutGlyph (LDHUD::IconGlyph).
+    LOCKDOWN_API FString CardTriggerLine(const FLDDemoContentDefinitions* Content,FName Key,FString& OutGlyph);
+    // The receipts of CardTriggers to tell now: serial above Told and no older than FreshMs at NowMs (a late view or a
+    // first view after a reconnect tells nothing stale), oldest first. Told advances past every receipt seen.
+    LOCKDOWN_API TArray<FLDCardTriggerCue> FreshCardTriggers(TConstArrayView<FLDCardTriggerCue> CardTriggers,uint32& Told,int64 NowMs,int64 FreshMs);
     // One-line answer to a refused hotspot ballot.
     LOCKDOWN_API FString DailyVoteText(ELDDailyVoteResult Result);
     // The eight-way compass word of a ground direction (world -Y is north, +X east, as the minimap's 固定正北); empty for zero.
@@ -513,6 +527,9 @@ namespace LDHUD
         int64 InstallmentMs=0;    // 分期: the part of CooldownMs the last release added for its momentum shortfall
         int32 Charges=1;          // the skill's charges (LDCombatSourceRules::SkillCharges)
         int64 BlinkUntilMs=0;     // blink_back: the cooling key dashes back (free) until this authority time
+        // D05: the split dash's free later segments still open and until when; the slot reads ready with their count.
+        uint8 SplitLeft=0;
+        int64 SplitUntilMs=0;
         int32 RangeCm=0;          // the active's current reach (the dash distance for D)
         bool bControlled=false;   // an own control status forbids this entry kind
         FString ControlLabel;     // short specific control badge when controlled (e.g. "定身", "沉默", "眩晕")
@@ -552,7 +569,7 @@ namespace LDHUD
         FString Cost;             // the active's momentum cost rounded like the shown bar, number only, e.g. "30"; empty without one
         FString Gap;              // momentum short: the missing momentum, e.g. "-12"; empty otherwise
         FString LockBadge;        // short slot badge when controlled or phase-locked (e.g. "定身", "沉默", "眩晕", "禁"); empty otherwise
-        FString Charges;          // a charged skill's ready charges, e.g. "2"; empty for a single-charge skill
+        FString Charges;          // a charged skill's ready charges, e.g. "2"; empty for a single-charge skill; the split dash's open segments
         FString IconId;           // the icon texture id (LDUIIcons); empty without a source
         FString Glyph;            // shown only when IconId has no texture: the name's first character; empty without a source
     };
@@ -604,6 +621,10 @@ namespace LDHUD
             FString Tip;
             bool bPositive=true;
             uint8 Stacks=1;
+            // A hard control (StatusIsHardControl): FoldStatusChips never folds it.
+            bool bControl=false;
+            // FoldStatusChips' "+N" chip: Glyph is "+N", Tip lists every folded status.
+            bool bFolded=false;
         };
         TArray<FStatusChip> StatusChips;
         // A visible contender's Q/W/E actives (#112 §10, #198 single level): key, display name and icon; never cooldowns.
@@ -624,6 +645,31 @@ namespace LDHUD
     // SC-07 whitelist only: name, level, HP, MP, public statuses and the Q/W/E actives.
     LOCKDOWN_API FObservedCard ObservedCard(const FLDObservedUnitView& Unit,const FString& ContenderName,const FLDDemoContentDefinitions* Content,double SampledAtServerSec);
     LOCKDOWN_API FString ObservedUnit(const FLDObservedUnitView& Unit,const FString& ContenderName,const FLDDemoContentDefinitions* Content,double SampledAtServerSec);
+    // The target card's status row within MaxShown squares: harmful statuses (control among them) before helpful ones, each
+    // group in its own order; past the budget the rest fold into one "+N" square whose tooltip names them all. None is lost.
+    LOCKDOWN_API TArray<FObservedCard::FStatusChip> FoldStatusChips(TConstArrayView<FObservedCard::FStatusChip> Chips,int32 MaxShown);
+
+    // Screen zones (VISION_AND_UI.md 界面分区与共存): pure placement rules, in one screen space.
+    // An explanation of Size for Source: above it, below it, right of it, left of it (each kept on screen inside Edge), the first
+    // that covers neither Source nor any Avoid box; else Dock (a fixed explanation dock, its top-left) when that is clear;
+    // else whichever of them covers the least.
+    struct FExplainPlace
+    {
+        FVector2D TopLeft=FVector2D::ZeroVector;
+        bool bDocked=false;
+        // Some Avoid box is still covered (no candidate was clear).
+        bool bCovers=false;
+    };
+    LOCKDOWN_API FExplainPlace PlaceExplanation(const FBox2D& Source,const FVector2D& Size,const FVector2D& Screen,TConstArrayView<FBox2D> Avoid,
+        float Gap,float Edge,const FVector2D& Dock);
+    // The centre nearest Wanted for a body of HalfExtent that stays on screen inside Edge and covers no Avoid box, searched
+    // on rings of Step; Wanted (kept on screen) when nothing within the screen is clear.
+    LOCKDOWN_API FVector2D AvoidingCentre(const FVector2D& Wanted,const FVector2D& HalfExtent,const FVector2D& Screen,TConstArrayView<FBox2D> Avoid,
+        float Edge,float Step);
+    // Holding the scoreboard key: the board replaces the build page; while the C ring is open the board waits for C's
+    // release (the ring's draft is neither dropped nor committed early).
+    enum class EScoreboardHold : uint8 { None, Board, ReleaseRing };
+    LOCKDOWN_API EScoreboardHold ScoreboardHold(bool bKeyDown,bool bInputCaptured,bool bRingActive);
 
     // Typed parameters of approved content (CONTENT 12.5): prose comes from the display table, numbers only from the
     // immutable snapshot fields, formatted here without recomputing any battle formula.
@@ -725,7 +771,7 @@ namespace LDHUD
     // The one cue of a tier change between two tier sets: the highest tier newly opened (MilestoneTier1..3), else MilestoneLost
     // when any tier closed, else None.
     LOCKDOWN_API ELDAudioCue MilestoneCue(const FLDMilestoneTiers& Before,const FLDMilestoneTiers& After);
-    // The shield beside the health figure: "护盾 120", with 千层's cap "护盾 120/300" and 存粮's overflow "· 溢出 40".
+    // The shield beside the health figure: "护盾 120", with 千层's cap "护盾 120/300".
     LOCKDOWN_API FString ShieldAside(double ShieldPoints,const FLDCombatOwnerView* Combat);
     // 盾在人在 on an own channel bar: None without the top tier, Held while the shield meets the need, Broken below it.
     enum class EChannelShield : uint8 { None, Held, Broken };

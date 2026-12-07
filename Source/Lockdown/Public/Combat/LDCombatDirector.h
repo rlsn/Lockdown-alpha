@@ -156,29 +156,31 @@ struct FLDCombatBranchState
         if (AmountP2<=0 || ReceiveBp<=0 || ReceiveUntilMs<=NowMs) { return AmountP2; }
         return AmountP2+AmountP2/10000*ReceiveBp+AmountP2%10000*ReceiveBp/10000;
     }
-    // The burst terms of every standing empowered shield layer, keyed by the layer's effect: it bursts when it breaks (or
-    // runs out) by its own terms; an entry ends with its layer.
+    // The burst terms bound to the standing shield, keyed by the grant's effect: they burst when the shield breaks (or runs
+    // out) by their own terms; an entry ends with the shield it was bound to (PoolSerial).
     struct FShieldBranch
     {
         FGuid EffectId;
+        uint32 PoolSerial=0;
         TOptional<FLDDemoEffectDefinition> BreakBurst;
         FLDCombatSourceRef Exit;
-        // Auto-empower: an empowered guard's burst also goes off when the layer runs out (EmpowerShieldBurst).
+        // Auto-empower: an empowered guard's burst also goes off when the shield runs out (EmpowerShieldBurst).
         bool bBurstOnLapse=false;
-        // Auto-empower: the serial of the empowered release that granted this layer (0 = ordinary); every burst of the
-        // layer (its own, S13 A1's, Y06's) is part of that action (rule E1).
+        // Auto-empower: the serial of the empowered release that granted this term (0 = ordinary); every burst of the
+        // shield (its own, S13 A1's, Y06's) is part of that action (rule E1).
         int32 EmpowerSerial=0;
-        // shield_store: the release whose payload copy this layer holds (StoredP2: the layer's granted amount).
+        // shield_store: the release whose payload copy the shield holds (StoredP2: the shield's amount when stored).
         TSharedPtr<FLDCombatCastLedger> Stored;
         int64 StoredP2=0;
     };
     TArray<FShieldBranch> ShieldBranches;
-    FShieldBranch& ShieldBranchFor(const FGuid& EffectId)
+    FShieldBranch& ShieldBranchFor(const FGuid& EffectId, uint32 PoolSerial)
     {
         if (FShieldBranch* Known=ShieldBranches.FindByPredicate([&EffectId](const FShieldBranch& Row) { return Row.EffectId==EffectId; }))
         { return *Known; }
         FShieldBranch& Added=ShieldBranches.AddDefaulted_GetRef();
         Added.EffectId=EffectId;
+        Added.PoolSerial=PoolSerial;
         return Added;
     }
     // Auto-empower: an empowered dash's quake, placed at the foot where the dash ends, Delay after it.
@@ -451,7 +453,8 @@ struct FLDBodyCombatState
     TArray<FLDCombatRoot> Roots;
     TArray<FLDCombatSlow> Slows;
     TArray<FLDCombatTimedBonus> TimedBonuses;
-    FGuid RuneShieldLayer;
+    // The rune shield's deadline: the rune counts as held while it has not passed and the shield it fed still stands.
+    int64 RuneShieldUntilMs = 0;
     bool bRuneStealthBroken = false;
     bool HasRune(ELDFieldPickupKind Kind, int64 NowMs) const;
     // Hard-control diminishing returns of this life (LDCombatControl::DiminishHardControl).
@@ -501,10 +504,11 @@ struct FLDBodyCombatState
     // death fact when the life locks its death.
     TArray<FLDDamageSample> DamageLog;
     TOptional<FLDCombatShield> Shield;
-    // Every grant of the stacked shield as its own layer (its amount left and its own deadline). Resources.ShieldP2 is
-    // their sum and Shield names the newest grant with the latest deadline; damage spends the earliest-expiring layer first.
-    struct FShieldLayer { FGuid EffectId; int64 ExpiresAtMs=0; int64 AmountP2=0; FLDCombatSourceRef Source{}; };
-    TArray<FShieldLayer> ShieldLayers;
+    // The single shield: every grant adds to Resources.ShieldP2 and Shield keeps the newest grant with the latest deadline
+    // (StackToLatestExpiry); damage spends it as one pool. The serial advances whenever a grant starts a new shield after
+    // the previous one ended, so terms bound to an ended shield (FShieldBranch::PoolSerial) never attach to the next.
+    uint32 ShieldPoolSerial=0;
+    bool ShieldLive(int64 NowMs) const { return Shield.IsSet() && Shield->ExpiresAtMs>NowMs && Resources.ShieldP2>0; }
     TOptional<FLDCombatTaunt> Taunt;       // contenders only
     TOptional<FLDCombatAction> Action;
     int64 LastCombatAtMs=0;
@@ -541,10 +545,9 @@ struct FLDBodyCombatState
     int64 ShieldGrantedP2=0;
     // The amount the newest grant added to the stacked shield (S14 B2 raises only that grant).
     int64 LastShieldGrantP2=0;
-    // Stat milestones (LDCombatMilestoneDirector.cpp): 存粮's overflow shield layer, 挨揍来劲's next grant, 回本's
+    // Stat milestones (LDCombatMilestoneDirector.cpp): 挨揍来劲's next grant, 回本's
     // reclaimable HP and its deadline, 里程's distance toward the next dash cut (from the last sampled foot) and 掏兜's
     // stacks on one carrier with the instant of the last.
-    FGuid StockpileShieldId;
     int64 DamagedMomentumReadyAtMs=0;
     int64 ReclaimP2=0, ReclaimUntilMs=0;
     double MileageCm=0;
@@ -1842,8 +1845,8 @@ private:
     // A guard shield's burst over its radius from Body (its break or its natural end), part of empowered action Serial.
     bool EmpowerShieldBurst(FLDBodyCombatState& Body, const FLDDemoEffectDefinition& Burst, const FLDCombatSourceRef& Exit,
         int32 Serial, FString& Error);
-    // The empowered action serial of a shield layer Body holds (0 = an ordinary layer).
-    static int32 EmpowerSerialOfLayer(const FLDBodyCombatState& Body, const FGuid& LayerId);
+    // The empowered action serial of Body's standing shield (0 = an ordinary shield).
+    static int32 EmpowerSerialOfShield(const FLDBodyCombatState& Body);
     // After an empowered ability's effects: a guard shield's burst, a move's quake, a single-package fist skill's punch.
     bool EmpowerAfterRelease(FLDBodyCombatState& Body, ELDEmpowerProcessor Processor, const FLDCombatSourceRef& Exit,
         const FGuid& EffectId, const TSharedPtr<FLDCombatCastLedger>& Ledger, int64 NowMs, FString& Error);
@@ -1894,18 +1897,17 @@ private:
     bool HealBody(FLDBodyCombatState& Body, int64 AmountP2, const FLDCombatSourceRef& HealSource=FLDCombatSourceRef(),
         int64* OutApplied=nullptr, const FGuid& RootEffectId=FGuid(), FString* OutError=nullptr);
     // The single shield entry: live rot cuts the amount, then it applies StackToLatestExpiry; a granted shield
-    // records its amount (ShieldGrantedP2).
-    // Spends AmountP2 of Body's shield layers, earliest deadline first; returns how many layers it emptied.
-    static int32 SpendShieldLayers(FLDBodyCombatState& Body, int64 AmountP2, TArray<FGuid>* OutEmptied=nullptr);
-    // Drops the layers past their deadline and takes their amount off Resources.ShieldP2; true when anything changed.
-    static bool ExpireShieldLayers(FLDBodyCombatState& Body, int64 NowMs);
+    // records its amount (ShieldGrantedP2). TotalCapP2 caps the whole shield after the grant (存粮), applied after the rot
+    // cut and a live received share.
     bool GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, int64 DurationMs, const FGuid& EffectId,
-        const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource=FLDCombatSourceRef());
+        const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource=FLDCombatSourceRef(),
+        int64 TotalCapP2=MAX_int64);
     // ---- Stat milestone rules on body records (LDCombatMilestoneDirector.cpp).
     static bool HasMilestone(const FLDBodyCombatState& Body, ELDMilestoneStat Stat, int32 Tier);
-    // 存粮: the overflow of a heal tops up the holder's own shield layer, capped at its share of max HP, lasting until broken.
+    // 存粮: the overflow of a heal tops up the holder's shield while it is under its share of max HP; the shield then lasts
+    // until broken.
     bool StockpileOverflow(FLDBodyCombatState& Body, int64 OverflowP2, int64 NowMs, FString& Error);
-    // 千层: a grant to a holder keeps the total under the layered cap and never expires; returns the amount allowed and sets
+    // 千层: a grant to a holder keeps the total under the cap and never expires; returns the amount allowed and sets
     // the duration that never lapses.
     int64 LayeredShieldGrant(const FLDBodyCombatState& Body, int64 AmountP2, int64 NowMs, int64& InOutDurationMs) const;
     // 挨揍来劲: a hostile hit that dealt damage grants the holder momentum, at most once per interval.
@@ -2183,11 +2185,11 @@ private:
     // hit_refund: the release's first hit on someone (a native one, or one of its creations': a tape, link line or creation
     // burst) returns its share of the skill's remaining cooldown, once per release.
     void RefundReleaseCooldown(const FLDCombatHit& Hit, FLDBodyCombatState& Source, int64 NowMs);
-    // Shield-layer bursts of a committed hit on Target: every empowered layer this hit emptied (BrokenLayers, their EffectIds)
-    // bursts once, by its own terms.
-    bool OnBranchHitTaken(const FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 DamageP2, const TArray<FGuid>& BrokenLayers,
+    // Shield bursts of a committed hit on Target: when this hit broke its shield (bShieldBroken), every empowered or stored
+    // term bound to that shield bursts once, by its own terms.
+    bool OnBranchHitTaken(const FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 DamageP2, bool bShieldBroken,
         int64 NowMs, FString& Error);
-    // Due empowered dash-end quakes land; lapsed empowered shield layers burst (bBurstOnLapse) and leave the life's terms.
+    // Due empowered dash-end quakes land; a lapsed shield's empowered terms burst (bBurstOnLapse) and leave the life's terms.
     bool AdvanceBranches(int64 NowMs, FString& Error);
     int64 NextBranchDueMs(int64 NowMs) const;
     void ClearBranchState(FLDBodyCombatState& Body);
@@ -2276,8 +2278,9 @@ private:
     // HP natural regeneration actually restored.
     void LedgerRegenerated(const FLDBodyCombatState& Body, int64 RestoredP2);
     // One proc of an installed card of Holder that committed a real result (a hit, heal, shield, momentum, status, cut or
-    // change of an outcome); never a passive stat term, a candidate or a refused proc.
-    void LedgerCardTriggered(const FLDBodyCombatState& Holder, FName Card);
+    // change of an outcome); never a passive stat term, a candidate or a refused proc. Host names the skill it rode when the
+    // owner's HUD should mark that slot (an encore's repeat). Also the owner's trigger receipt (FLDCombatCueFacts::CardTriggers).
+    void LedgerCardTriggered(const FLDBodyCombatState& Holder, FName Card, FName Host=NAME_None);
     // A real combat event of Body at NowMs: refreshes the momentum engagement and opens a new fight after an idle gap.
     void MarkEngaged(FLDBodyCombatState& Body, int64 NowMs) const;
     // #305: Y22 and K16 count idle time only inside the current fight plus CARDS.IdleCarrySec carried in from before it; the
@@ -2410,4 +2413,9 @@ private:
     TMap<FGuid,int64> BoundaryReactionDamage;
     // Per contender: how often each card triggered in this match (training excluded).
     TMap<FGuid,TMap<FName,int32>> CardTriggerCounts;
+    // Per contender: the owner's recent card trigger receipts (at most CardTriggerCueMax, none older than CardTriggerCueMs).
+    static constexpr int64 CardTriggerCueMs=2000;
+    static constexpr int32 CardTriggerCueMax=8;
+    TMap<FGuid,TArray<FLDCardTriggerCue>> CardTriggerCues;
+    uint32 CardTriggerCueSerial=0;
 };

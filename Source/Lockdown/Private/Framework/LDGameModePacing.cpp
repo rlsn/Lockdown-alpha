@@ -212,6 +212,7 @@ bool ALDGameMode::AdvanceFieldPacing(const FLDGameplayWritePermit& Permit, FStri
     // 摸底: the camp layer refreshes every MILESTONE.ScoutRefreshSec and reaches only the holders of the brains milestone.
     const int64 NowMs = Permit.GetBoundary().AtMs;
     RefreshZoneContestMasks(NowMs);
+    RefreshOwnArenas();
     if (LDFieldPacing::ScoutRefreshDue(ScoutCampsAtMs, NowMs, P.Milestone.ScoutRefreshMs))
     {
         Camps->ReadScoutCamps(ScoutCamps);
@@ -294,6 +295,24 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
     }
     Error.Reset();
     return true;
+}
+
+void ALDGameMode::RefreshOwnArenas()
+{
+    const bool bOpen = Objective.View.Kind == ELDObjectiveKind::Arena && Objective.View.Phase == ELDObjectivePhase::Open
+        && IsFieldRunning() && !IsShowdown();
+    if (!bOpen && OwnArenas.IsEmpty()) { return; }
+    TArray<LDFieldPacing::FPresence> Living;
+    if (bOpen) { BuildPacingPresence(Living); }
+    for (const FGuid& Id : RosterOrder)
+    {
+        const FLDObjectiveState::FOwnArena Now = bOpen ? Objective.OwnArena(Id, Living) : FLDObjectiveState::FOwnArena();
+        const FLDObjectiveState::FOwnArena* Known = OwnArenas.Find(Id);
+        if (Known ? *Known == Now : Now == FLDObjectiveState::FOwnArena()) { continue; }
+        OwnArenas.Add(Id, Now);
+        if (ALDPlayerController* Controller = FindContenderController(Id)) { SyncOwner(Controller); }
+    }
+    if (!bOpen) { OwnArenas.Reset(); }
 }
 
 void ALDGameMode::NoteContenderDamage(const FGuid& Attacker, const FGuid& Victim, int64 DamageP2)

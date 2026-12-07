@@ -126,6 +126,8 @@ struct FLDHUDActionSlot
     uint32 CoolingMatch=0;
     uint32 CoolingLife=0;
     double FlashAt=-1;
+    // An encore's repeat of this slot's skill: the next flash is gold instead of the ready flash's ink.
+    bool bFlashGold=false;
     double RejectedAt=-1;
     // The control gates this slot answers to (ELDCombatControlBlock bits), as last presented.
     uint8 ControlMask=0;
@@ -231,6 +233,8 @@ private:
     // Top centre (on-air target card): the seat plate (a creature's tint block and first character for a camp), the name, the
     // public level and the health figure on one slab, the painted health bar with the public momentum under it.
     UPROPERTY() TObjectPtr<UBorder> TargetCard;
+    // Its slot: the card takes the second top-centre row while the final's guidance strip holds the first.
+    UPROPERTY() TObjectPtr<UCanvasPanelSlot> TargetCardSlot;
     UPROPERTY() TObjectPtr<UWidget> TargetPortrait;
     UPROPERTY() TObjectPtr<UTextBlock> TargetGlyph;
     UPROPERTY() TObjectPtr<UTextBlock> TargetTitle;
@@ -293,6 +297,9 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> TimelineDetailText;
     // Under the banner during a rest's build step: the ready button; the last answer in this rest shows beside it.
     UPROPERTY() TObjectPtr<UBorder> RestActionsPanel;
+    // The open arena's own line under the top centre (LDHUD::ArenaLine).
+    UPROPERTY() TObjectPtr<UBorder> ArenaLinePanel;
+    UPROPERTY() TObjectPtr<UTextBlock> ArenaLineText;
     UPROPERTY() TObjectPtr<ULDCommandButton> RestReadyButton;
     // Spec §3.13 undo: one button under the rest actions while the build page is open and a purchase or sale can be reverted.
     UPROPERTY() TObjectPtr<UBorder> UndoPanel;
@@ -326,6 +333,12 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> DailyBadgeGlyph;
     UPROPERTY() TObjectPtr<UTextBlock> DailyBadgeClock;
     ELDDailyModifier ShownDailyBadge=ELDDailyModifier::None;
+    FString ShownDailyBadgeTip;
+    // When the current closed vote's result (segment, modifier) was first shown centred, in real seconds (-1: not yet);
+    // LDHUD::DailyResultPlace folds it into the badge after DailyResultCentreSec.
+    double DailyResultSeenAtS=-1.;
+    int32 DailyResultSeenSegment=INDEX_NONE;
+    ELDDailyModifier DailyResultSeenModifier=ELDDailyModifier::None;
     // The vote stage (mock B): a full-screen dim with a hole over the score bug, the head (title, target segment, countdown
     // and bar), the three candidate cards (each a button sending the ballot) and the foot line. Shown while the vote of a
     // rest's planning window is open; it takes the pointer, so the vote is the one decision on screen meanwhile.
@@ -455,8 +468,6 @@ private:
         float Shield=0.f;
         // 回本: the reclaimable HP drawn as a hollow band past the fill (fraction of the maximum; 0 = none).
         float Reclaim=0.f;
-        // 存粮: the overflow layer, the tail of the shield run (fraction of the maximum; 0 = none).
-        float Overflow=0.f;
         FLinearColor HealthInk=FLinearColor::White;
         // One cut per 250 HP of the maximum (as a fraction; 0 = none).
         float HealthSegment=0.f;
@@ -559,6 +570,12 @@ private:
     UPROPERTY() TObjectPtr<UBorder> ActionFormulaPanel;
     UPROPERTY() TObjectPtr<UTextBlock> ActionFormulaText;
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailFooter;
+    // The explanation's placed box (HUD local), invalid while none shows: the personal lane yields above it.
+    FBox2D ExplainBox=FBox2D(ForceInit);
+    // The TurfBar as last painted (absolute), so world labels keep off it; cleared whenever the bar is not shown.
+    mutable FBox2D TurfBarAbsolute=FBox2D(ForceInit);
+    // The hold-Tab board waiting for the C ring's release (LDHUD::EScoreboardHold::ReleaseRing): its one-line hint.
+    UPROPERTY() TObjectPtr<UWidget> ScoreWaitHint;
     UPROPERTY() TMap<FName,TObjectPtr<ULDCommandButton>> Commands;
     // The bottom-right key plate (测试 in a DEV test room); the stat rows and the batches' count are the build page's field chip.
     UPROPERTY() TObjectPtr<UBorder> PromptFrame;
@@ -567,7 +584,12 @@ private:
     // it is full the oldest leaves first, and a line already shown counts up (×N) on its own row instead of a new one. Each
     // row is a lead block (the tone's ink, or a first-match hint's key cap) and one line on an ink slab (local real time).
     // Layer ① is PaintMoments (stage title card, own K.O., the winner moment), layer ③ the event feed.
-    enum class ENoticeTone : uint8 { Info, Gain, Milestone, Reject, Guide };
+    enum class ENoticeTone : uint8 { Info, Gain, Milestone, Reject, Guide, Card };
+    // A build card trigger: at most this many rows of the lane, so triggers never push other lines out.
+    static constexpr int32 PersonalLaneCardRows=2;
+    // The newest card trigger receipt already told (LDHUD::FreshCardTriggers), for the match generation that numbered it.
+    uint32 CardTriggerTold=0;
+    uint32 CardTriggerToldMatch=0;
     struct FPersonalNotice
     {
         FString Text;
@@ -617,6 +639,7 @@ private:
     FLDMilestoneTiers ToldMilestones;
     // Whether the hold-Tab scoreboard was shown when its cue last sounded.
     bool bScoreboardSounded=false;
+    LDHUD::EScoreboardHold ScoreHold=LDHUD::EScoreboardHold::None;
     uint32 ToldMilestoneMatch=0;
     // The milestone notice counts already told this match (游斗, 接盘, 掏兜).
     LDHUD::FMilestoneNoticeCounts ToldNotices;

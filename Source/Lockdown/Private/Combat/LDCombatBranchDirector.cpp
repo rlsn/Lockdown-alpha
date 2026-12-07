@@ -242,15 +242,15 @@ bool ALDCombatDirector::AdvanceBranches(int64 NowMs, FString& Error)
             GroundEffects.Add(MoveTemp(Blast));
             Branch.DashEndLedger.Reset();
         }
-        // A layer that is gone (spent or lapsed) ends its own terms (checked before statuses expire this boundary).
+        // Terms bound to a shield that is gone (broken, lapsed or replaced) end (checked before statuses expire this boundary).
         for (int32 Index=Branch.ShieldBranches.Num()-1; Index>=0; --Index)
         {
             FLDCombatBranchState::FShieldBranch& Row=Branch.ShieldBranches[Index];
-            const FLDBodyCombatState::FShieldLayer* Layer=Body.ShieldLayers.FindByPredicate(
-                [&Row](const FLDBodyCombatState::FShieldLayer& Candidate) { return Candidate.EffectId==Row.EffectId; });
-            if (!Layer) { Branch.ShieldBranches.RemoveAt(Index); continue; }
+            if (Row.PoolSerial!=Body.ShieldPoolSerial || !Body.Shield.IsSet() || Body.Resources.ShieldP2<=0)
+            { Branch.ShieldBranches.RemoveAt(Index); continue; }
+            const int64 ExpiresAtMs=Body.Shield->ExpiresAtMs;
             // shield_store: expiry releases its configured share.
-            if (Row.Stored && Layer->ExpiresAtMs<=NowMs)
+            if (Row.Stored && ExpiresAtMs<=NowMs)
             {
                 const TSharedPtr<FLDCombatCastLedger> Ledger=Row.Stored;
                 const int64 StoredP2=Row.StoredP2;
@@ -259,7 +259,7 @@ bool ALDCombatDirector::AdvanceBranches(int64 NowMs, FString& Error)
                 if (!BurstStoredShield(Body,Ledger,StoredP2,false,Exit,Error)) { return false; }
             }
             // Auto-empower: an empowered guard's shield also bursts when it runs out.
-            if (Row.bBurstOnLapse && Row.BreakBurst.IsSet() && Layer->ExpiresAtMs<=NowMs)
+            if (Row.bBurstOnLapse && Row.BreakBurst.IsSet() && ExpiresAtMs<=NowMs)
             {
                 const FLDDemoEffectDefinition Burst=Row.BreakBurst.GetValue();
                 const FLDCombatSourceRef Exit=Row.Exit;
@@ -283,10 +283,8 @@ int64 ALDCombatDirector::NextBranchDueMs(int64 NowMs) const
         for (const FLDCombatBranchState::FShieldBranch& Row : Branch.ShieldBranches)
         {
             if (!Row.Stored && (!Row.bBurstOnLapse || !Row.BreakBurst.IsSet())) { continue; }
-            for (const FLDBodyCombatState::FShieldLayer& Layer : Pair.Value.ShieldLayers)
-            {
-                if (Layer.EffectId==Row.EffectId) { Consider(Layer.ExpiresAtMs); }
-            }
+            const FLDBodyCombatState& Body=Pair.Value;
+            if (Row.PoolSerial==Body.ShieldPoolSerial && Body.Shield.IsSet()) { Consider(Body.Shield->ExpiresAtMs); }
         }
     }
     return Due;
@@ -298,27 +296,28 @@ void ALDCombatDirector::ClearBranchState(FLDBodyCombatState& Body)
 }
 
 bool ALDCombatDirector::OnBranchHitTaken(const FLDCombatHit& Hit, FLDBodyCombatState& Target, int64 DamageP2,
-    const TArray<FGuid>& BrokenLayers, int64 NowMs, FString& Error)
+    bool bShieldBroken, int64 NowMs, FString& Error)
 {
     using namespace LDCombatBranchDetail;
-    // A11/K13 rider damage triggers nothing, the taker's layer bursts included.
-    if (Hit.SourceEntity==Target.Victim.EntityId || Hit.bRider) { return true; }
+    // A11/K13 rider damage triggers nothing, the taker's shield bursts included.
+    if (Hit.SourceEntity==Target.Victim.EntityId || Hit.bRider || !bShieldBroken) { return true; }
     FLDCombatBranchState& Branch=Target.Branch;
-    // Every empowered shield layer this hit emptied bursts once, by its own terms (part of its empowered action).
+    const auto Bound=[&Target](const FLDCombatBranchState::FShieldBranch& Row) { return Row.PoolSerial==Target.ShieldPoolSerial; };
+    // Every empowered term of the shield this hit broke bursts once, by its own terms (part of its empowered action).
     struct FPendingBurst { FLDDemoEffectDefinition Burst; FLDCombatSourceRef Exit; int32 Serial=0; };
     TArray<FPendingBurst> Bursts;
     for (FLDCombatBranchState::FShieldBranch& Row : Branch.ShieldBranches)
     {
-        if (!Row.BreakBurst.IsSet() || !BrokenLayers.Contains(Row.EffectId)) { continue; }
+        if (!Row.BreakBurst.IsSet() || !Bound(Row)) { continue; }
         Bursts.Add({Row.BreakBurst.GetValue(),Row.Exit,Row.EmpowerSerial});
         Row.BreakBurst.Reset();
     }
-    // shield_store: a broken layer releases its configured share.
+    // shield_store: a broken shield releases its configured share.
     struct FStoredBurst { TSharedPtr<FLDCombatCastLedger> Ledger; int64 StoredP2=0; FLDCombatSourceRef Exit; };
     TArray<FStoredBurst> Stored;
     for (FLDCombatBranchState::FShieldBranch& Row : Branch.ShieldBranches)
     {
-        if (!Row.Stored || !BrokenLayers.Contains(Row.EffectId)) { continue; }
+        if (!Row.Stored || !Bound(Row)) { continue; }
         Stored.Add({Row.Stored,Row.StoredP2,Row.Exit});
         Row.Stored.Reset();
     }

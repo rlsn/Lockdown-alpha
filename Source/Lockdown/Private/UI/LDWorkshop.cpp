@@ -16,6 +16,7 @@
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDChoicesPanel.h"
 #include "UI/LDComponentStorage.h"
+#include "UI/LDHUDModel.h"
 #include "UI/LDStatBar.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIFonts.h"
@@ -510,6 +511,7 @@ bool ULDWorkshop::IsRingActive() const
 {
     if(IsOpen()||!Latest.bShown||!Ring.bValid||Ring.Stats.IsEmpty()){return false;}
     if(bPinnedRing){return true;}
+    if(Latest.bVeiled){return false;}
     if(const ALDPlayerController* PC=GetOwningPlayer<ALDPlayerController>())
     {
         const FKey Key=PC->BindingKey(TEXT("Details"));
@@ -752,8 +754,18 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
 }
 void ULDWorkshop::ApplyVisibility()
 {
-    const ESlateVisibility Wanted=!bWantShown?ESlateVisibility::Collapsed:bTakesPointer?ESlateVisibility::Visible:ESlateVisibility::HitTestInvisible;
+    const ESlateVisibility Wanted=!bWantShown||Latest.bVeiled?ESlateVisibility::Collapsed:bTakesPointer?ESlateVisibility::Visible:ESlateVisibility::HitTestInvisible;
     if(GetVisibility()!=Wanted){SetVisibility(Wanted);}
+    if(Latest.bVeiled&&(bPressing||bDragging))
+    {
+        // A press or drag under the veil is dropped, so its release cannot act on the hidden page; tab, page and selection stay.
+        bPressing=false;bDragging=false;bDragFromRow=false;DraggedOption=FHit();PressHit=FHit();
+        if(const TSharedPtr<SWidget> Widget=GetCachedWidget();Widget.IsValid()&&Widget->HasMouseCapture()
+            &&FSlateApplication::IsInitialized()){FSlateApplication::Get().ReleaseMouseCapture();}
+    }
+    // The veiled page lays nothing out, so a ring released under it would keep its latch and open state: the next ring
+    // would reuse the old centre and skip its own placement. The page's tab, page and selection stay.
+    if(Latest.bVeiled){bRingLatched=false;RingOpenLinear=0.f;}
 }
 void ULDWorkshop::Rebuild()
 {
@@ -905,6 +917,12 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
     L.Chip=FBox2D(ForceInit);L.RingInner=0.f;L.RingOuter=0.f;L.RingCallout=FBox2D(ForceInit);L.Groups.Reset();
     L.Size=Geometry.GetLocalSize();
     if(L.Size.X<2.||L.Size.Y<2.){L.Size=FVector2D(1920.,1080.);}
+    L.Avoid.Reset();
+    for(const FSlateRect& R:Latest.Avoid)
+    {
+        const FVector2D A=Geometry.AbsoluteToLocal(FVector2D(R.Left,R.Top)),B=Geometry.AbsoluteToLocal(FVector2D(R.Right,R.Bottom));
+        L.Avoid.Add(FBox2D(FVector2D::Min(A,B),FVector2D::Max(A,B)));
+    }
     L.K=FMath::Max(.01f,Geometry.Scale);
     const FScale S=ScaleFor(float(L.Size.Y)*L.K,TextScale);
     L.U=S.Layout/L.K;L.F=S.Text/L.K;
@@ -955,6 +973,12 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                 else{RingAnchorRaw=L.Size*.5;}
             }
             else{RingAnchorRaw=L.Size*.5;}
+            if(PinnedRingOrigin.X<0.||PinnedRingOrigin.Y<0.)
+            {
+                // Opened clear of the HUD's standing blocks, then locked there while the ring stays open.
+                const float Reach=(RingOuter+RingEdgePad)*U;
+                RingAnchorRaw=LDHUD::AvoidingCentre(RingAnchorRaw,FVector2D(Reach),L.Size,L.Avoid,0.f,24.f*U);
+            }
         }
         else if(!bRing)
         {
@@ -1355,9 +1379,31 @@ void ULDWorkshop::LayoutCard()
             else if(!bPreferRight&&X<Edge){X=float(L.RingCentre.X)+L.RingOuter+Gap;}
             // The header row lines up with the petal it describes.
             float Y=Shown0.Index==0?float(L.RingCentre.Y)-L.RingOuter:float(Tip.Y)-(CalloutPadY*U+CalloutHeadRow*.5f*F);
-            X=FMath::Clamp(X,Edge,FMath::Max(Edge,float(L.Size.X)-Edge-W));
-            Y=FMath::Clamp(Y,Edge,FMath::Max(Edge,float(L.Size.Y)-Edge-H));
-            L.RingCallout=FBox2D(FVector2D(X,Y),FVector2D(X+W,Y+H));
+            // Clear of the HUD blocks too (the ring centre stays locked): the other side, then level with the ring's foot or
+            // top on either side; else the least covered of those.
+            const float OtherX=X<float(L.RingCentre.X)?float(L.RingCentre.X)+L.RingOuter+Gap:float(L.RingCentre.X)-L.RingOuter-Gap-W;
+            const float Foot=float(L.RingCentre.Y)+L.RingOuter-H,Head=float(L.RingCentre.Y)-L.RingOuter;
+            const FVector2D Candidates[]={{X,Y},{OtherX,Y},{X,Foot},{OtherX,Foot},{X,Head},{OtherX,Head}};
+            // The ring itself counts like a HUD block: a candidate clamped back on screen must not sit on its wedges.
+            const FBox2D RingDisc(L.RingCentre-FVector2D(L.RingOuter),L.RingCentre+FVector2D(L.RingOuter));
+            float BestArea=TNumericLimits<float>::Max();
+            for(const FVector2D& Candidate:Candidates)
+            {
+                const float CX=FMath::Clamp(float(Candidate.X),Edge,FMath::Max(Edge,float(L.Size.X)-Edge-W));
+                const float CY=FMath::Clamp(float(Candidate.Y),Edge,FMath::Max(Edge,float(L.Size.Y)-Edge-H));
+                const FBox2D Box(FVector2D(CX,CY),FVector2D(CX+W,CY+H));
+                float Area=0.f;
+                const auto Cover=[&Box,&Area](const FBox2D& Other)
+                {
+                    const float OW=FMath::Min(Box.Max.X,Other.Max.X)-FMath::Max(Box.Min.X,Other.Min.X);
+                    const float OH=FMath::Min(Box.Max.Y,Other.Max.Y)-FMath::Max(Box.Min.Y,Other.Min.Y);
+                    if(OW>0.f&&OH>0.f){Area+=OW*OH;}
+                };
+                for(const FBox2D& Other:L.Avoid){Cover(Other);}
+                Cover(RingDisc);
+                if(Area<BestArea){BestArea=Area;L.RingCallout=Box;}
+                if(Area<=0.f){break;}
+            }
         }
         return;
     }
@@ -1367,9 +1413,12 @@ void ULDWorkshop::LayoutCard()
     const float U=L.U,F=L.F;
     const FBoxHit* Over=L.Boxes.FindByPredicate([&Shown0](const FBoxHit& Each){return Each.Hit==Shown0;});
     if(!Over){return;}
-    // Its height: the name, the gain and cost lines (wrapped), the target and the numbers.
-    const float W=(Shown0.Kind==EHit::Rules?500.f:HoverWidth)*U,TextW=W-50.f*U;
+    // Its height at a width: the name, the gain and cost lines (wrapped), the target and the numbers.
     const FSlateFontInfo Body=Face(EFace::Regular,18.f,F);
+    const FSlateFontInfo Small=Face(EFace::Regular,15.f,F);
+    auto HeightAt=[&](float W)
+    {
+    const float TextW=W-50.f*U;
     float H=16.f*U+30.f*F;
     for(const FString& Line:Info.Gains){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
     for(const FString& Line:Info.Costs){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
@@ -1378,17 +1427,23 @@ void ULDWorkshop::LayoutCard()
     if(!Info.Delta.IsEmpty()){H+=25.f*F;}
     if(!Info.Extra.IsEmpty()){H+=LDRingPaint::Wrap(Info.Extra,Body,TextW+18.f*U,FullLines).Num()*25.f*F;}
     // The formulas under a rule, then the copies line.
-    const FSlateFontInfo Small=Face(EFace::Regular,15.f,F);
     if(!Info.Formula.IsEmpty()){H+=10.f*U;}
     for(const FString& Line:Info.Formula){H+=LDRingPaint::Wrap(Line,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Inert.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(TEXT("在这个技能上不生效：")+Info.Inert,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Stack.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(Info.Stack,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Hint.IsEmpty()){H+=8.f*U+LDRingPaint::Wrap(Info.Hint,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
-    H+=14.f*U;
+    return H+14.f*U;
+    };
+    // Full text, no scrolling: a card taller than the room above the band widens into the centre corridor until it fits.
+    const float Floor=(L.Band.bIsValid?float(L.Band.Min.Y):float(L.Size.Y))-8.f*U;
+    const float Room=Floor-8.f*U;
+    const float Corridor=L.Left.bIsValid&&L.Right.bIsValid?float(L.Right.Min.X-L.Left.Max.X)-20.f*U:float(L.Size.X)-16.f*U;
+    float W=(Shown0.Kind==EHit::Rules?500.f:HoverWidth)*U;
+    float H=HeightAt(W);
+    while(H>Room&&W+40.f*U<=Corridor){W+=40.f*U;H=HeightAt(W);}
     // Beside the hovered part, towards the centre: left of the right wing, right of the left wing.
     const bool bLeft=Over->Box.GetCenter().X<L.Size.X*.5;
     const float X=bLeft?float(L.Left.Max.X)+12.f*U:float(L.Right.Min.X)-8.f*U-W;
-    const float Floor=(L.Band.bIsValid?float(L.Band.Min.Y):float(L.Size.Y))-8.f*U;
     const float PreferredY=Shown0.Kind==EHit::Rules?BodyTop*U:float(Over->Box.Min.Y);
     const float Y=FMath::Clamp(PreferredY,8.f*U,FMath::Max(8.f*U,Floor-H));
     L.Card=FBox2D(FVector2D(X,Y),FVector2D(X+W,Y+H));
@@ -1424,9 +1479,18 @@ int32 ULDWorkshop::RingStatAt(FVector2D Local) const
     if(LocalDeg<3.f||LocalDeg>Step-3.f){return INDEX_NONE;}
     return Index;
 }
+FBox2D ULDWorkshop::RingAbsoluteBounds() const
+{
+    const FLayout& L=Layout;
+    if(!IsRingActive()||L.RingOuter<=0.f||!GetCachedWidget().IsValid()){return FBox2D(ForceInit);}
+    FBox2D Local(L.RingCentre-FVector2D(L.RingOuter),L.RingCentre+FVector2D(L.RingOuter));
+    if(L.RingCallout.bIsValid){Local+=L.RingCallout;}
+    const FGeometry& G=GetCachedGeometry();
+    return FBox2D(G.LocalToAbsolute(Local.Min),G.LocalToAbsolute(Local.Max));
+}
 bool ULDWorkshop::IsHit(FVector2D Absolute) const
 {
-    if(!Ring.bValid||!Latest.bShown||!GetCachedWidget().IsValid()){return false;}
+    if(!Ring.bValid||!Latest.bShown||Latest.bVeiled||!GetCachedWidget().IsValid()){return false;}
     return !HitAt(GetCachedGeometry().AbsoluteToLocal(Absolute)).IsNone();
 }
 TArray<FString> ULDWorkshop::LayoutProblems() const
@@ -1471,6 +1535,7 @@ TArray<FString> ULDWorkshop::LayoutProblems() const
                 if(Touches(L.Card,Over->Box)){Out.Add(TEXT("the hover card covers the hovered part"));}
             }
             if(Touches(L.Card,L.Left)||Touches(L.Card,L.Right)){Out.Add(TEXT("the hover card covers a wing"));}
+            if(L.Band.bIsValid&&Touches(L.Card,L.Band)){Out.Add(TEXT("the hover card reaches the HUD band"));}
         }
     }
     return Out;
@@ -1786,7 +1851,7 @@ ULDWorkshop::FRowPreview ULDWorkshop::PreviewOf() const
 bool ULDWorkshop::HandleKey(const FKey& Key,bool bAlt)
 {
     const int32 Index=Key==EKeys::One||Key==EKeys::NumPadOne?0:Key==EKeys::Two||Key==EKeys::NumPadTwo?1:Key==EKeys::Three||Key==EKeys::NumPadThree?2:INDEX_NONE;
-    if(Index==INDEX_NONE||!Ring.bValid||!IsOpen()){return false;}
+    if(Index==INDEX_NONE||!Ring.bValid||!IsOpen()||Latest.bVeiled){return false;}
     // The first batch shown open on the batches tab's current page takes the key.
     if(Tab!=ETab::Offers){return false;}
     const int32 ShownIndex=KeyBatch();
@@ -1829,7 +1894,7 @@ FReply ULDWorkshop::NativeOnMouseMove(const FGeometry& Geometry,const FPointerEv
 }
 FReply ULDWorkshop::NativeOnMouseButtonUp(const FGeometry& Geometry,const FPointerEvent& Event)
 {
-    if(!bPressing||Event.GetEffectingButton()!=EKeys::LeftMouseButton){return Super::NativeOnMouseButtonUp(Geometry,Event);}
+    if(!bPressing||Latest.bVeiled||Event.GetEffectingButton()!=EKeys::LeftMouseButton){return Super::NativeOnMouseButtonUp(Geometry,Event);}
     bPressing=false;
     if(bDragging){DropAt(HitAt(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())));}
     else{Click(PressHit,false);}

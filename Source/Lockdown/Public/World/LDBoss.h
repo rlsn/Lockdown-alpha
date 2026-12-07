@@ -73,6 +73,8 @@ struct LOCKDOWN_API FLDBossState
     TArray<FAttacker> Attackers;
     FGuid KilledBy;
     int64 DownAtMs = 0;
+    // The field instant it really appeared (earlier than AppearAtMs() when summoned by 老板巡街); 0 while pending.
+    int64 AppearedAtMs = 0;
 
     bool IsActive() const { return Rules.IsValid() && EntityId.IsValid(); }
     int64 AppearAtMs() const { return Rules.StartedAtMs + Rules.AppearAtMs; }

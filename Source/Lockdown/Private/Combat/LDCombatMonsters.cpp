@@ -115,12 +115,10 @@ bool ALDCombatDirector::CanUseRecoveryPack(const FLDCombatBodyRef& Ref) const
     {
         return true;
     }
-    // 存粮: full HP and momentum still take a pack while the overflow shield has room.
+    // 存粮: full HP and momentum still take a pack while the shield is under 存粮's cap.
     if (!HasMilestone(*Body, ELDMilestoneStat::Physique, 1) || Body->Resources.HpP2 <= 0) { return false; }
-    const FLDBodyCombatState::FShieldLayer* Layer = Body->StockpileShieldId.IsValid() ? Body->ShieldLayers.FindByPredicate(
-        [Body](const FLDBodyCombatState::FShieldLayer& Row) { return Row.EffectId == Body->StockpileShieldId; }) : nullptr;
     const FLDDemoContentParameters& P = Catalog()->Get().Parameters;
-    if ((Layer ? Layer->AmountP2 : 0) >= LDMilestones::ShareP2(Body->Resources.MaxHpP2, P.Milestone.StockpileShieldMaxHPBp))
+    if (Body->Resources.ShieldP2 >= LDMilestones::ShareP2(Body->Resources.MaxHpP2, P.Milestone.StockpileShieldMaxHPBp))
     {
         return false;
     }

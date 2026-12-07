@@ -1212,8 +1212,7 @@ bool ALDCombatDirector::OnHostDirectHit(FLDBodyCombatState& Holder, const FLDCom
         if (Spent>0)
         {
             Holder.Resources.ShieldP2-=Spent;
-            SpendShieldLayers(Holder,Spent);
-            if (Holder.Resources.ShieldP2<=0) { Holder.Shield.Reset(); Holder.Resources.ShieldP2=0; Holder.ShieldLayers.Reset(); }
+            if (Holder.Resources.ShieldP2<=0) { Holder.Shield.Reset(); Holder.Resources.ShieldP2=0; }
             ++Holder.Resources.Revision;
             ++Holder.StateRevision;
             MarkViewChanged(Holder.Victim.EntityId);
@@ -1964,7 +1963,7 @@ bool ALDCombatDirector::OverhealShield(FLDBodyCombatState& Body, int64 OverflowP
     // Only the healing variant answers overflowing heals.
     Fed.RemoveAll([](const FLDPassiveEffectRef& Ref) { return Ref.Effect.MultiplierBp<=0; });
     if (Fed.IsEmpty()) { return true; }
-    // Copies add their cap; total active shield from this source is strictly capped at CapBp of MaxHP (refreshing expiry).
+    // Copies add their cap; the overflow tops the shield up to CapBp of MaxHP at most (refreshing its deadline).
     int64 CapBp=0;
     for (const FLDPassiveEffectRef& Ref : Fed) { CapBp+=Ref.Effect.MultiplierBp; }
     const int64 CapP2=LDCombatCardsDetail::Share(Body.Resources.MaxHpP2,CapBp);
@@ -1973,55 +1972,22 @@ bool ALDCombatDirector::OverhealShield(FLDBodyCombatState& Body, int64 OverflowP
     {
         Body.Shield.Reset();
         Body.Resources.ShieldP2=0;
-        Body.ShieldLayers.Reset();
-    }
-    else
-    {
-        ExpireShieldLayers(Body,NowMs);
     }
     const FLDCombatSourceRef& GrantSource=Fed[0].Source;
     const int64 DurationMs=Fed[0].Effect.DurationMs;
     int64 NewExpires=0;
     if (!LDMatchLifecycle::AddDurationMs(NowMs,DurationMs,NewExpires,Error)) { return false; }
-    int64 ExistingSameSourceP2=0;
-    FLDBodyCombatState::FShieldLayer* PrimaryLayer=nullptr;
-    for (int32 Idx=Body.ShieldLayers.Num()-1; Idx>=0; --Idx)
+    // The shield is one pool: this card tops it up only while the whole shield is under its cap.
+    const int64 RawAddP2=FMath::Min(OverflowP2,FMath::Max<int64>(0,CapP2-Body.Resources.ShieldP2));
+    if (RawAddP2>0)
     {
-        FLDBodyCombatState::FShieldLayer& Layer=Body.ShieldLayers[Idx];
-        if (Layer.ExpiresAtMs<=NowMs || Layer.AmountP2<=0 || Layer.Source!=GrantSource) { continue; }
-        ExistingSameSourceP2+=Layer.AmountP2;
-        if (!PrimaryLayer) { PrimaryLayer=&Layer; }
-    }
-    const int64 RoomP2=FMath::Max<int64>(0,CapP2-ExistingSameSourceP2);
-    const int64 RawAddP2=FMath::Min(OverflowP2,RoomP2);
-    if (!PrimaryLayer)
-    {
-        if (RawAddP2<=0) { return true; }
         if (!GrantShieldTo(Body,RawAddP2,DurationMs,FGuid::NewGuid(),Body.Victim.EntityId,NowMs,Error,GrantSource)) { return false; }
         LedgerCardTriggered(Body,Fed[0].Key);
         return true;
     }
-    // Refresh all active layers from this source and top up only the remaining difference under CapP2.
-    for (FLDBodyCombatState::FShieldLayer& Layer : Body.ShieldLayers)
-    {
-        if (Layer.ExpiresAtMs>NowMs && Layer.AmountP2>0 && Layer.Source==GrantSource)
-        {
-            Layer.ExpiresAtMs=FMath::Max(Layer.ExpiresAtMs,NewExpires);
-        }
-    }
-    if (Body.Shield.IsSet())
-    {
-        Body.Shield->ExpiresAtMs=FMath::Max(Body.Shield->ExpiresAtMs,NewExpires);
-    }
-    const int64 EffectiveAddP2=RawAddP2>0 ? Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(RawAddP2,Body.ElementMark,NowMs),NowMs) : 0;
-    if (EffectiveAddP2>0)
-    {
-        PrimaryLayer->AmountP2+=EffectiveAddP2;
-        Body.Resources.ShieldP2+=EffectiveAddP2;
-        Body.ShieldGrantedP2=Body.Resources.ShieldP2;
-        Body.LastShieldGrantP2=EffectiveAddP2;
-        LedgerShieldGranted(Body,EffectiveAddP2,GrantSource);
-    }
+    if (!Body.ShieldLive(NowMs)) { return true; }
+    // A full shield still has its deadline refreshed by the overflow.
+    Body.Shield->ExpiresAtMs=FMath::Max(Body.Shield->ExpiresAtMs,NewExpires);
     ++Body.Resources.Revision;
     ++Body.StateRevision;
     MarkViewChanged(Body.Victim.EntityId);
@@ -2096,7 +2062,7 @@ bool ALDCombatDirector::RunAutoRecasts(int64 NowMs, FString& Error)
         {
             // The repeat's card is a step of the chain its release joined (or opened).
             TGuardValue<FGuid> ChainScope(CurrentChain,LastReleaseChain);
-            LedgerCardTriggered(*Body,Repeat.Card.IsNone() ? FName(TEXT("card_encore")) : Repeat.Card);
+            LedgerCardTriggered(*Body,Repeat.Card.IsNone() ? FName(TEXT("card_encore")) : Repeat.Card,Repeat.Action.Source.DefinitionId);
         }
     }
     return true;
@@ -2152,12 +2118,8 @@ bool ALDCombatDirector::OnDamageDealtCards(FLDBodyCombatState& Source, const FLD
     int64 ShareBp=0, CapBp=0;
     for (const FLDPassiveEffectRef& Ref : Guards) { ShareBp+=Ref.Effect.RatioBp; CapBp+=Ref.Effect.SecondaryRatioBp; }
     int64 Amount=LDCombatCardsDetail::Share(ActualDamageP2,ShareBp);
-    ExpireShieldLayers(Source,NowMs);
-    int64 HeldP2=0;
-    for (const FLDBodyCombatState::FShieldLayer& Layer : Source.ShieldLayers)
-    {
-        if (Layer.ExpiresAtMs>NowMs && Layer.AmountP2>0 && Layer.Source==Guards[0].Source) { HeldP2+=Layer.AmountP2; }
-    }
+    // The shield is one pool: this card adds only while the whole live shield is under its cap.
+    const int64 HeldP2=Source.ShieldLive(NowMs) ? Source.Resources.ShieldP2 : 0;
     Amount=FMath::Min(Amount,LDCombatCardsDetail::Share(Source.Resources.MaxHpP2,CapBp)-HeldP2);
     if (Amount<=0) { return true; }
     if (!GrantShieldTo(Source,Amount,Guards[0].Effect.DurationMs,FGuid::NewGuid(),Source.Victim.EntityId,NowMs,Error,Guards[0].Source))

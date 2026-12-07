@@ -203,6 +203,10 @@ bool FLDBossPatrolHotspotTest::RunTest(const FString& Parameters)
     bool bGood = TestTrue(TEXT("Not due early without the hotspot, due early with it"),
         !State.IsSpawnDue(Early) && State.IsSpawnDue(Early, true) && !State.IsSpawnDue(State.LeaveAtMs(), true));
     bGood &= TestTrue(TEXT("The summoned Boss spawns early"), State.Spawned(Self, Early, true) && State.Phase == ELDBossPhase::Alive);
+    FString Error;
+    FLDPublicMatchView View = ViewAt(State, Early);
+    bGood &= TestTrue(TEXT("The early Boss publishes the instant it really appeared: ") + Error,
+        LDCapture::ValidatePublicMatchView(View, Error) && View.Boss.AppearAtMs == Early);
     const FVector Home = State.Rules.Waypoints[0];
     auto Ranked = [](uint32 Id, const FVector& Foot, uint8 Level, int32 Seat)
     {
@@ -222,6 +226,10 @@ bool FLDBossPatrolHotspotTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("It still fights the contender in reach first"), Decision.Intent == ELDBossIntent::Attack && Decision.Target == BodyOf(2));
     Decision = State.Decide(Early, Home, {Ranked(1, A, 9, 0)}, true, true);
     bGood &= TestTrue(TEXT("Without the hotspot it walks its waypoints"), Decision.Intent == ELDBossIntent::Patrol && Decision.GoalFootCm == Home);
+    bGood &= TestTrue(TEXT("The early Boss dies before its scheduled appearance"), State.Died(Self, FGuid(1, 0, 0, 0), Early + 1000));
+    View = ViewAt(State, Early + 1000);
+    bGood &= TestTrue(TEXT("A Boss downed before its scheduled appearance is a valid public view: ") + Error,
+        LDCapture::ValidatePublicMatchView(View, Error));
     return bGood;
 }
 
