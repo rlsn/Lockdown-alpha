@@ -3,6 +3,7 @@
 #include "Development/LDDemoContentMath.h"
 #include "Framework/LDMatchTimeline.h"
 #include "Framework/LDPacingTypes.h"
+#include "Development/LDCampGrowth.h"
 #include "../Region/LDMapGeometryJson.h"
 
 namespace LDDemoContent
@@ -329,6 +330,20 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
         {
             return false;
         }
+    }
+    // Camp cards: body cards whose every operation runs on a camp member, enough of them for each tier's draw without repeats.
+    {
+        int32 CampCards = 0;
+        for (const FLDDemoCardDefinition& Card : D.Cards)
+        {
+            if (!Card.bCamp) { continue; }
+            ++CampCards;
+            bool bRuns = Card.Form == ELDCardForm::Body;
+            for (const FLDDemoEffectDefinition& Effect : Card.Effects) { bRuns = bRuns && LDCampGrowth::CampCardOp(Effect.GetOp()); }
+            if (!Check.Require(bRuns, Card.Id, TEXT("a camp card is a body card whose operations run on a camp member"))) { return false; }
+        }
+        if (!Check.Require(FMath::Max3(P.CampHighCards, P.CampEliteCards, P.CampAncientCards) <= CampCards, TEXT("CAMP"),
+            TEXT("every camp tier draws its cards from the camp cards without repeats"))) { return false; }
     }
     // D26 (#79): the Boss body is contender-sized, reaches past both radii, sees farther than it hits, winds up inside its
     // interval and stays inside the move speed clamp. It carries no kill buff (#198 outer §5 removed the approval buff).

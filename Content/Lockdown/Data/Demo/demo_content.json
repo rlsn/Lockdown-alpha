@@ -3246,6 +3246,7 @@
       ]
     },
     {
+      "camp": true,
       "effects": [
         {
           "duration": {
@@ -3291,6 +3292,7 @@
       ]
     },
     {
+      "camp": true,
       "effects": [
         {
           "op": "lifesteal",
@@ -3342,6 +3344,7 @@
       ]
     },
     {
+      "camp": true,
       "choose_element": [
         "fire",
         "water",
@@ -6496,6 +6499,7 @@
       ]
     },
     {
+      "camp": true,
       "effects": [
         {
           "op": "thorns",
@@ -6596,6 +6600,7 @@
       ]
     },
     {
+      "camp": true,
       "effects": [
         {
           "interval": {
@@ -6622,6 +6627,7 @@
       ]
     },
     {
+      "camp": true,
       "effects": [
         {
           "delay": {
@@ -6652,6 +6658,7 @@
       ]
     },
     {
+      "camp": true,
       "effects": [
         {
           "duration": {
@@ -6683,6 +6690,7 @@
       ]
     },
     {
+      "camp": true,
       "effects": [
         {
           "duration": {
@@ -9014,7 +9022,10 @@
     },
     "AIRDROP.RewardPoints": 2,
     "AIRDROP.RewardXP": 100,
+    "CAMP.AncientCards": 2,
     "CAMP.AncientOpenSegment": 3,
+    "CAMP.CardBaseLevel": 4,
+    "CAMP.CardLevelsPerStage": 1,
     "CAMP.ClearHealFlat": {
       "p2": 6000,
       "unit": "hp"
@@ -9036,13 +9047,14 @@
       "ms": 20000,
       "unit": "ms"
     },
+    "CAMP.EliteCards": 2,
     "CAMP.EliteOpenSegment": 2,
     "CAMP.GrowthAttackRatioPerStage": {
-      "bp": 2400,
+      "bp": 1600,
       "unit": "ratio"
     },
     "CAMP.GrowthHPRatioPerStage": {
-      "bp": 1200,
+      "bp": 3000,
       "unit": "ratio"
     },
     "CAMP.GrowthMaxStage": 10,
@@ -9051,10 +9063,11 @@
       "unit": "points"
     },
     "CAMP.GrowthRewardXPRatioPerStage": {
-      "bp": 600,
+      "bp": 2000,
       "unit": "ratio"
     },
     "CAMP.GrowthStagesPerSegment": 3,
+    "CAMP.HighCards": 1,
     "CAMP.ResetArrivalRadiusCm": {
       "denominator": 1,
       "numerator": 100,

@@ -4,8 +4,20 @@
 #include "Framework/LDPacingTypes.h"
 
 struct FLDDemoContentParameters;
+struct FLDDemoContentDefinitions;
 struct FLDDemoMonsterDefinition;
+struct FLDInstalledCardTerm;
 enum class ELDDemoCampTier : uint8;
+enum class ELDDemoEffectOp : uint16;
+enum class ELDDemoElement : uint8;
+
+// One camp card a camp spawn carries: a body card from the camp cards and, for an element card, the element it holds.
+struct FLDCampCard
+{
+    FName CardId;
+    ELDDemoElement Element = ELDDemoElement(0);
+    bool operator==(const FLDCampCard& Other) const { return CardId == Other.CardId && Element == Other.Element; }
+};
 
 // #97 camp growth (CONTENT_AND_BALANCE §6.2): a camp life takes stage
 // min(CAMP.GrowthMaxStage, field segment index * CAMP.GrowthStagesPerSegment) when it spawns and keeps it for that whole life,
@@ -36,4 +48,23 @@ namespace LDCampGrowth
     // Per-life XP reward of Base at Stage.
     LOCKDOWN_API bool RewardXP(const FLDDemoContentParameters& Parameters, const FLDDemoMonsterDefinition& Base, uint8 Stage,
         int64& Out);
+
+    // Camp cards. A camp spawn carries at most MaxCards; card levels stop at the top level.
+    inline constexpr int64 MaxCards = 3;
+    inline constexpr int64 MaxCardLevel = 16;
+    // The body-card operations that run on a camp member: they read only the holder's hits, HP and final stats. Momentum,
+    // combo, dash, skill, growth and milestone operations need contender state a camp member does not have.
+    LOCKDOWN_API bool CampCardOp(ELDDemoEffectOp Op);
+    // How many camp cards a spawn of Tier carries (Low camps and the Boss none).
+    LOCKDOWN_API int32 CardCount(const FLDDemoContentParameters& Parameters, ELDDemoCampTier Tier);
+    // The level a camp spawn's cards take at its growth stage.
+    LOCKDOWN_API uint8 CardLevel(const FLDDemoContentParameters& Parameters, uint8 Stage);
+    // Draws Tier's cards from the camp cards without repeats: Picks holds one number per card to draw, each indexing the cards
+    // still undrawn (taken modulo their count), and ElementPicks one per card for an element card's choice. False (Error set)
+    // when the content has too few camp cards or a pick list is short.
+    LOCKDOWN_API bool RollCards(const FLDDemoContentDefinitions& Content, ELDDemoCampTier Tier, const TArray<uint32>& Picks,
+        const TArray<uint32>& ElementPicks, TArray<FLDCampCard>& Out, FString& Error);
+    // The installed-card rows a camp member holds for Cards at Stage (body rows, serials from 1).
+    LOCKDOWN_API TArray<FLDInstalledCardTerm> CardTerms(const FLDDemoContentParameters& Parameters, const TArray<FLDCampCard>& Cards,
+        uint8 Stage);
 }

@@ -7,6 +7,7 @@
 #include "Vision/LDViewTypes.h"
 #include "Framework/LDShowdownSettings.h"
 #include "Framework/LDPacingTypes.h"
+#include "Development/LDCampGrowth.h"
 #include "Framework/LDMatchTimeline.h"
 #include "../World/LDDemoWorldContract.h"
 
@@ -1020,6 +1021,10 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("FIELD.MapRecoveryCount"), &P.FieldMapRecoveryCount, 1, 48},
         {TEXT("CAMP.GrowthStagesPerSegment"), &P.CampGrowthStagesPerSegment, 1},
         {TEXT("CAMP.GrowthMaxStage"), &P.CampGrowthMaxStage, 1},
+        {TEXT("CAMP.HighCards"), &P.CampHighCards, 0, LDCampGrowth::MaxCards}, {TEXT("CAMP.EliteCards"), &P.CampEliteCards, 0, LDCampGrowth::MaxCards},
+        {TEXT("CAMP.AncientCards"), &P.CampAncientCards, 0, LDCampGrowth::MaxCards},
+        {TEXT("CAMP.CardBaseLevel"), &P.CampCardBaseLevel, 1, LDCampGrowth::MaxCardLevel},
+        {TEXT("CAMP.CardLevelsPerStage"), &P.CampCardLevelsPerStage, 0, LDCampGrowth::MaxCardLevel},
         {TEXT("CAMP.EliteOpenSegment"), &P.CampEliteOpenSegment, 1, FLDTimelineParameters::TimedSegments},
         {TEXT("CAMP.AncientOpenSegment"), &P.CampAncientOpenSegment, 1, FLDTimelineParameters::TimedSegments},
         {TEXT("AIRDROP.RewardXP"), &P.AirdropRewardXP, 1}, {TEXT("AIRDROP.RewardPoints"), &P.AirdropRewardPoints, 1},
@@ -2917,6 +2922,7 @@ bool Card(const FValue& Value, FLDDemoCardDefinition& Out, FCheck& Check, const 
     if (!Check.Require(Out.Form == ELDCardForm::Build || (Out.RequiresMask == 0 && Out.ExclusiveKey.IsNone()), Path,
         TEXT("only a build card requires host terms or excludes other cards"))) { return false; }
     if (!OptionalFlag(F, TEXT("host_control"), Out.bHostControl)) { return false; }
+    if (!OptionalFlag(F, TEXT("camp"), Out.bCamp)) { return false; }
     if (!Check.Require(Out.Form == ELDCardForm::Skill || (Out.HostHitTypes == 0 && !Out.bHostControl), Path,
         TEXT("only a skill card limits its host")))
     {

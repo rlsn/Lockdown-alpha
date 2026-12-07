@@ -570,6 +570,18 @@ class DemoContentImport(unittest.TestCase):
             with self.subTest(mutation=mutation):
                 self.assert_refused(mutation, code)
 
+    def test_camp_cards_need_a_body_pool_large_enough_for_each_tier(self):
+        def first(data, form):
+            return next(row for row in data["cards"] if row["form"] == form)
+
+        for mutation, code in (
+            (lambda d: first(d, "build").update(camp=True), "CardForm"),
+            (lambda d: d["parameters"].update({"CAMP.EliteCards": 1}), "CampCards"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code):
+                self.assert_refused(mutation, code)
+
     def test_each_stat_declares_exactly_its_positive_per_point_bonuses(self):
         for mutation in (
             lambda data: data["stats"][0].update(per_point={"CritChanceBonusRatio": {"unit": "ratio", "value": 0.5}}),

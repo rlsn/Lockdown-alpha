@@ -6,6 +6,7 @@
 #include "Framework/LDLifeAuthority.h"
 #include "Framework/LDMatchTimeline.h"
 #include "Development/LDProgressionRules.h"
+#include "Development/LDCampGrowth.h"
 #include "Framework/LDCaptureReducer.h"
 #include "Framework/LDMatchProviders.h"
 #include "World/LDCaptureCircle.h"
@@ -42,6 +43,7 @@ struct FLDCampMemberSpawn
     uint8 CampStage=0; // #97 growth stage of this life; the Boss is always 0
     ELDCampAffix Affix=ELDCampAffix::None; // P6 spec §11.2: this camp spawn's affix
     bool bPeddler=false; // P6 spec §11.3: the second-hand dealer
+    TArray<FLDCampCard> Cards; // the camp cards this spawn carries (Development/LDCampGrowth.h)
 };
 struct FLDContenderRecord
 {

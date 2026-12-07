@@ -598,6 +598,13 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CampGrowthAttackPerStageBp = 0;
     UPROPERTY() int64 CampGrowthResistPerStageP2 = 0;
     UPROPERTY() int64 CampGrowthRewardXPPerStageBp = 0;
+    // Camp cards (Development/LDCampGrowth.h): each High / Elite / Ancient spawn carries this many distinct camp cards, at
+    // level CardBaseLevel + CardLevelsPerStage * its growth stage (capped at the top level).
+    UPROPERTY() int64 CampHighCards = 0;
+    UPROPERTY() int64 CampEliteCards = 0;
+    UPROPERTY() int64 CampAncientCards = 0;
+    UPROPERTY() int64 CampCardBaseLevel = 0;
+    UPROPERTY() int64 CampCardLevelsPerStage = 0;
     // App Spec §5 (Development/LDCampGrowth.h): the timed field segment (1-based) in which Elite / Ancient camps first stand;
     // before it their anchors stand as High camps.
     UPROPERTY() int64 CampEliteOpenSegment = 0;
@@ -1202,6 +1209,8 @@ struct FLDDemoCardDefinition
     // itself included), and the key no second card on that skill may share (a card with a key of its own is one per skill).
     UPROPERTY() uint16 RequiresMask = 0;
     UPROPERTY() FName ExclusiveKey;
+    // A body card a camp spawn may carry (camp; Development/LDCampGrowth.h RollCards).
+    UPROPERTY() bool bCamp = false;
     // Fixed amounts grow with the holder's level (LDSkillGrowth) like an active's.
     UPROPERTY() TArray<FLDDemoEffectDefinition> Effects;
 

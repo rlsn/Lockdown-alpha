@@ -135,7 +135,7 @@ bool ALDCombatDirector::PrepareContenderBody(ALDCharacter& Body,const FLDVictimK
 }
 
 bool ALDCombatDirector::PrepareCampMemberBody(ALDCharacter& Body,const FLDVictimKey& Victim,FName MonsterId,uint8 CampStage,ELDCampAffix Affix,bool bPeddler,
-    const FLDGameplayWritePermit& Permit,FLDBodyCombatState& Out,FString& Error) const
+    const TArray<FLDCampCard>& Cards,const FLDGameplayWritePermit& Permit,FLDBodyCombatState& Out,FString& Error) const
 {
     Out={};
     const auto* Mode=Authority();
@@ -187,6 +187,17 @@ bool ALDCombatDirector::PrepareCampMemberBody(ALDCharacter& Body,const FLDVictim
     Final.HPRegenPerSec=Monster->HPRegenPerSec;
     Final.CritChanceBp=Monster->CritChanceBp;
     Final.CooldownHasteP2=0;
+    // Camp cards act through the body rows alone: the card's stat point and projection-built terms need a contender build.
+    for (const FLDCampCard& Card : Cards)
+    {
+        const FLDDemoCardDefinition* Definition=nullptr;
+        if (!Content->FindCardByName(Card.CardId,Definition,Error) || !Definition || !Definition->bCamp)
+        {
+            if (Error.IsEmpty()) { Error=FString::Printf(TEXT("%s is not a camp card."),*Card.CardId.ToString()); }
+            return false;
+        }
+    }
+    State.AttributeProjection.InstalledCards=LDCampGrowth::CardTerms(Content->Get().Parameters,Cards,CampStage);
     State.BuildProjection=State.AttributeProjection;
     // Camp members hold no momentum (POLICY.CampMomentumPolicy=NotApplicable): their skills cost nothing.
     State.Resources.HpP2=State.Resources.MaxHpP2=Monster->HPP2;

@@ -1,6 +1,7 @@
 #include "Development/LDCampGrowth.h"
 
 #include "Development/LDDemoContentDefinitions.h"
+#include "Combat/LDAttributeProjection.h"
 #include "Framework/LDMatchTimeline.h"
 #include "Framework/LDPacingTypes.h"
 
@@ -159,4 +160,76 @@ bool LDCampGrowth::ApplySpawnTerms(const FLDDemoContentParameters& Parameters, E
     }
     Error.Reset();
     return true;
+}
+
+bool LDCampGrowth::CampCardOp(ELDDemoEffectOp Op)
+{
+    switch (Op)
+    {
+    case ELDDemoEffectOp::LastStand: case ELDDemoEffectOp::Lifesteal: case ELDDemoEffectOp::ElementAura:
+    case ELDDemoEffectOp::Thorns: case ELDDemoEffectOp::IronHedgehog: case ELDDemoEffectOp::IdleCharge:
+    case ELDDemoEffectOp::EagleStance: case ELDDemoEffectOp::FocusAttackSpeed: case ELDDemoEffectOp::ChaseSteal:
+        return true;
+    default:
+        return false;
+    }
+}
+
+int32 LDCampGrowth::CardCount(const FLDDemoContentParameters& Parameters, ELDDemoCampTier Tier)
+{
+    switch (Tier)
+    {
+    case ELDDemoCampTier::High: return int32(Parameters.CampHighCards);
+    case ELDDemoCampTier::Elite: return int32(Parameters.CampEliteCards);
+    case ELDDemoCampTier::Ancient: return int32(Parameters.CampAncientCards);
+    default: return 0;
+    }
+}
+
+uint8 LDCampGrowth::CardLevel(const FLDDemoContentParameters& Parameters, uint8 Stage)
+{
+    return uint8(FMath::Clamp<int64>(Parameters.CampCardBaseLevel + Parameters.CampCardLevelsPerStage * Stage, 1, MaxCardLevel));
+}
+
+bool LDCampGrowth::RollCards(const FLDDemoContentDefinitions& Content, ELDDemoCampTier Tier, const TArray<uint32>& Picks,
+    const TArray<uint32>& ElementPicks, TArray<FLDCampCard>& Out, FString& Error)
+{
+    Out.Reset();
+    const int32 Count = CardCount(Content.Parameters, Tier);
+    TArray<const FLDDemoCardDefinition*> Undrawn;
+    for (const FLDDemoCardDefinition& Card : Content.Cards) { if (Card.bCamp) { Undrawn.Add(&Card); } }
+    if (Count > Undrawn.Num() || Picks.Num() < Count || ElementPicks.Num() < Count)
+    {
+        Error = FString::Printf(TEXT("A camp spawn draws %d camp cards from %d with %d picks."), Count, Undrawn.Num(), Picks.Num());
+        return false;
+    }
+    for (int32 Index = 0; Index < Count; ++Index)
+    {
+        const FLDDemoCardDefinition* Card = Undrawn[int32(Picks[Index] % uint32(Undrawn.Num()))];
+        Undrawn.Remove(Card);
+        FLDCampCard& Row = Out.AddDefaulted_GetRef();
+        Row.CardId = FName(*Card->Id);
+        if (!Card->ChooseElements.IsEmpty())
+        {
+            Row.Element = Card->ChooseElements[int32(ElementPicks[Index] % uint32(Card->ChooseElements.Num()))];
+        }
+    }
+    Error.Reset();
+    return true;
+}
+
+TArray<FLDInstalledCardTerm> LDCampGrowth::CardTerms(const FLDDemoContentParameters& Parameters, const TArray<FLDCampCard>& Cards,
+    uint8 Stage)
+{
+    TArray<FLDInstalledCardTerm> Terms;
+    for (int32 Index = 0; Index < Cards.Num(); ++Index)
+    {
+        FLDInstalledCardTerm& Term = Terms.AddDefaulted_GetRef();
+        Term.CardId = Cards[Index].CardId;
+        Term.Serial = uint16(Index + 1);
+        Term.TargetKind = ELDCardTargetKind::Body;
+        Term.Element = Cards[Index].Element;
+        Term.Level = CardLevel(Parameters, Stage);
+    }
+    return Terms;
 }

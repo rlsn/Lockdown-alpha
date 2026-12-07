@@ -100,6 +100,11 @@ EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
 # (DASH_CARD_OPS); a build card its crafted host. The skill, dash and medal forms are retired and carry nothing.
 DASH_CARD_OPS = frozenset(("dash_contact_reset", "empower_basic", "dash_split", "dash_phase", "dash_ice", "ground_relocate",
                            "dash_ram", "runaway_train"))
+# Camp cards: body cards a monster may carry. Their operations read only the holder's hits, HP and final stats, which a camp
+# member has; momentum, combo, dash, skill, growth and milestone operations are contender-only (LDCombatLife.cpp
+# PrepareCampMemberBody).
+CAMP_CARD_OPS = frozenset(("last_stand", "lifesteal", "element_aura", "thorns", "iron_hedgehog", "idle_charge", "eagle_stance",
+                           "focus_attack_speed", "chase_steal"))
 FORM_OPS = {
     "skill": frozenset(),
     "dash": frozenset(),
@@ -812,6 +817,9 @@ def _validate_cards(data):
                     "element choices are distinct")
             require(set(row["choose_element"]) <= set(AURA_ELEMENTS), "InvalidReference", identity,
                     "an aura holds an element a target can hold")
+        if row.get("camp"):
+            require(row["form"] == "body" and ops <= CAMP_CARD_OPS, "CardForm", identity,
+                    "a camp card is a body card whose operations run on a camp member")
         for effect in row["effects"]:
             if effect["op"] == "overheal_shield":
                 # Healing overflow or actual direct damage: exactly one positive share.
@@ -1322,6 +1330,9 @@ def validate_numbers(data):
     # #97 camp growth: a camp life takes stage min(MaxStage, floor(spawn time / StageSec)) at spawn and keeps it; the
     # native stage is one byte. Scaled values stay integral in their stored units (P2, bp) at the cap.
     max_stage = params["CAMP.GrowthMaxStage"]
+    camp_cards = sum(1 for card in data["cards"] if card.get("camp"))
+    require(max(params["CAMP.HighCards"], params["CAMP.EliteCards"], params["CAMP.AncientCards"]) <= camp_cards, "CampCards",
+            "CAMP", "every camp tier draws its cards from the camp cards without repeats")
     require(1 <= params["CAMP.GrowthStagesPerSegment"] <= max_stage <= 255, "NumericDomain", "CAMP.Growth",
             "camp growth needs a positive stage length and 1..255 stages")
     # App Spec §5: Elite and Ancient camps first stand in these timed field segments (1-based); before that their anchors

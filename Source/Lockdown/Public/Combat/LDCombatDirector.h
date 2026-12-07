@@ -20,6 +20,8 @@
 #include "Development/LDBuildBlueprint.h"
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Vision/LDViewTypes.h"
+struct FLDCampCard;
+
 #include "LDCombatDirector.generated.h"
 
 namespace LDAirdrop { struct FCandidate; }
@@ -1581,9 +1583,10 @@ private:
     // ---- Body lifecycle (core-called, RespawnsAndWorld permit).
     bool PrepareContenderBody(ALDCharacter& Body,const FLDVictimKey& Victim,
         const FLDGameplayWritePermit& Permit,FLDBodyCombatState& Out,FString& Error) const;
-    // #97: CampStage scales the monster's base values for this whole life (Development/LDCampGrowth.h); 0 = base.
+    // #97: CampStage scales the monster's base values for this whole life (Development/LDCampGrowth.h); 0 = base. Cards are
+    // the camp cards it carries, installed on its body at the stage's card level.
     bool PrepareCampMemberBody(ALDCharacter& Body,const FLDVictimKey& Victim,FName MonsterId,uint8 CampStage,ELDCampAffix Affix,bool bPeddler,
-        const FLDGameplayWritePermit& Permit,FLDBodyCombatState& Out,FString& Error) const;
+        const TArray<FLDCampCard>& Cards,const FLDGameplayWritePermit& Permit,FLDBodyCombatState& Out,FString& Error) const;
     bool InstallCombatBody(ALDCharacter& Body,FLDBodyCombatState&& Prepared,
         const FLDGameplayWritePermit& Permit,FLDCombatBodyRef& Out,FString& Error);
     void ReserveInitialBodyBatch(int32 Count) { Bodies.Reserve(Bodies.Num()+Count); }

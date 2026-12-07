@@ -464,11 +464,11 @@
     "CAMP.AncientOpenSegment": 3,
     "CAMP.GrowthHPRatioPerStage": {
       "unit": "ratio",
-      "value": 0.12
+      "value": 0.3
     },
     "CAMP.GrowthAttackRatioPerStage": {
       "unit": "ratio",
-      "value": 0.24
+      "value": 0.16
     },
     "CAMP.GrowthResistPerStage": {
       "unit": "points",
@@ -476,8 +476,13 @@
     },
     "CAMP.GrowthRewardXPRatioPerStage": {
       "unit": "ratio",
-      "value": 0.06
+      "value": 0.2
     },
+    "CAMP.HighCards": 1,
+    "CAMP.EliteCards": 2,
+    "CAMP.AncientCards": 2,
+    "CAMP.CardBaseLevel": 4,
+    "CAMP.CardLevelsPerStage": 1,
     "CAMP.ClearHealMaxRatio": {
       "unit": "ratio",
       "value": 0.15
@@ -2480,6 +2485,7 @@
     {
       "id": "card_hang_on",
       "form": "body",
+      "camp": true,
       "stat": "stat_physique",
       "type": "trigger",
       "vocab": [
@@ -2521,6 +2527,7 @@
     {
       "id": "card_punch_heal",
       "form": "body",
+      "camp": true,
       "stat": "stat_physique",
       "type": "convert",
       "vocab": [
@@ -2568,6 +2575,7 @@
     {
       "id": "card_live_wire",
       "form": "body",
+      "camp": true,
       "stat": "stat_brains",
       "type": "element",
       "vocab": [
@@ -5392,6 +5400,7 @@
     {
       "id": "card_spiky_hide",
       "form": "body",
+      "camp": true,
       "stat": "stat_thick_skin",
       "type": "trigger",
       "vocab": ["damaged", "max_hp"],
@@ -5427,6 +5436,7 @@
     {
       "id": "card_charge_up",
       "form": "body",
+      "camp": true,
       "stat": "stat_strength",
       "type": "grow",
       "vocab": ["basic_hit", "skill_hit"],
@@ -5437,6 +5447,7 @@
     {
       "id": "card_eagle_stance",
       "form": "body",
+      "camp": true,
       "stat": "stat_agility",
       "type": "modify",
       "vocab": ["range", "basic_hit"],
@@ -5447,6 +5458,7 @@
     {
       "id": "card_heated_up",
       "form": "body",
+      "camp": true,
       "stat": "stat_agility",
       "type": "grow",
       "vocab": ["attack_speed", "basic_hit"],
@@ -5457,6 +5469,7 @@
     {
       "id": "card_sticky_fists",
       "form": "body",
+      "camp": true,
       "stat": "stat_agility",
       "type": "trigger",
       "vocab": ["basic_hit", "move_speed", "attack_speed"],

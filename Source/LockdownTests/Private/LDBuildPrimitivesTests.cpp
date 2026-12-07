@@ -20,6 +20,7 @@
 #include "Character/LDFlightTrailComponent.h"
 #include "Character/LDNativeMotionTypes.h"
 #include "Development/LDDemoContentCatalog.h"
+#include "Development/LDCampGrowth.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDPlayerController.h"
@@ -9604,5 +9605,68 @@ bool FLDCardOpIndexParityTest::RunTest(const FString& Parameters)
     }
     return TestTrue(FString::Printf(TEXT("The sweep reads carried operations and skips the rest (%d builds, %d carried, %d skipped)"),
         Builds, Carried, Skipped), bGood && Builds > 0 && Carried > 0 && Skipped > 0);
+}
+// Camp cards: a High, Elite or Ancient spawn draws distinct camp cards (Low and Boss none), an element card holds one of its
+// elements, the cards take the stage's level, and a camp member holding 扎手 reflects a contender's hit like a player would.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCampCardsTest, "Lockdown.Rules.Combat.Cards.CampCards",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCampCardsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDDemoContentDefinitions& Content = F.Catalog->Get();
+    const FLDDemoContentParameters& Params = Content.Parameters;
+    bool bGood = TestTrue(TEXT("Low and Boss spawns carry no cards; the others carry some"),
+        LDCampGrowth::CardCount(Params, ELDDemoCampTier::Low) == 0 && LDCampGrowth::CardCount(Params, ELDDemoCampTier::Boss) == 0
+        && LDCampGrowth::CardCount(Params, ELDDemoCampTier::High) > 0 && LDCampGrowth::CardCount(Params, ELDDemoCampTier::Elite) > 0
+        && LDCampGrowth::CardCount(Params, ELDDemoCampTier::Ancient) > 0);
+    for (const ELDDemoCampTier Tier : {ELDDemoCampTier::High, ELDDemoCampTier::Elite, ELDDemoCampTier::Ancient})
+    {
+        const int32 Count = LDCampGrowth::CardCount(Params, Tier);
+        for (uint32 Seed = 0; Seed < 16; ++Seed)
+        {
+            TArray<uint32> Picks;
+            TArray<uint32> ElementPicks;
+            for (int32 Index = 0; Index < Count; ++Index) { Picks.Add(Seed * 7 + Index); ElementPicks.Add(Seed + Index); }
+            TArray<FLDCampCard> Cards;
+            FString Error;
+            if (!TestTrue(TEXT("The roll succeeds: ") + Error, LDCampGrowth::RollCards(Content, Tier, Picks, ElementPicks, Cards, Error)))
+            {
+                return false;
+            }
+            TSet<FName> Ids;
+            for (const FLDCampCard& Card : Cards)
+            {
+                const FLDDemoCardDefinition* Definition = nullptr;
+                Ids.Add(Card.CardId);
+                bGood &= F.Catalog->FindCardByName(Card.CardId, Definition, Error) && Definition->bCamp
+                    && (Definition->ChooseElements.IsEmpty() ? Card.Element == ELDDemoElement::None
+                        : Definition->ChooseElements.Contains(Card.Element));
+            }
+            bGood &= Cards.Num() == Count && Ids.Num() == Count;
+            Picks.Pop();
+            bGood &= !LDCampGrowth::RollCards(Content, Tier, Picks, ElementPicks, Cards, Error);
+        }
+    }
+    bGood &= TestTrue(TEXT("Each roll draws distinct camp cards with a valid element, and a short pick list refuses"), bGood);
+    const uint8 Level = LDCampGrowth::CardLevel(Params, 2);
+    const TArray<FLDInstalledCardTerm> Terms = LDCampGrowth::CardTerms(Params, {{FName(TEXT("card_spiky_hide"))}}, 2);
+    bGood &= TestTrue(TEXT("Stage 2 cards take the base level plus two stage steps, as body rows"),
+        Level == FMath::Clamp<int64>(Params.CampCardBaseLevel + Params.CampCardLevelsPerStage * 2, 1, LDCampGrowth::MaxCardLevel)
+        && Terms.Num() == 1 && Terms[0].Level == Level && Terms[0].Serial == 1 && Terms[0].TargetKind == ELDCardTargetKind::Body);
+
+    const FLDCombatBodyRef Holder = F.AddBody(ELDVictimKind::CampMember, 200000);
+    const FLDCombatBodyRef Attacker = F.AddBody(ELDVictimKind::Contender, 200000);
+    FLDBodyCombatState& Body = F.Body(Holder);
+    Body.AttributeProjection.InstalledCards = Terms;
+    Body.BuildProjection = Body.AttributeProjection;
+    FString Error;
+    if (!TestTrue(TEXT("The contender's hit lands: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
+    const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
+    const FLDCombatHit* Reflect = Pending.FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
+    return TestTrue(TEXT("A camp member holding 扎手 reflects the hit at the contender"),
+        bGood && Reflect && Reflect->Target == Attacker && Reflect->BaseP2 > 0
+        && Reflect->Source.DefinitionId == FName(TEXT("card_spiky_hide")));
 }
 #endif

@@ -86,7 +86,8 @@
         "CAMP.ReturnDeadEndPlans", "CAMP.ReturnDeadEndSec",
         "CAMP.GrowthStagesPerSegment", "CAMP.GrowthMaxStage", "CAMP.EliteOpenSegment", "CAMP.AncientOpenSegment",
         "CAMP.GrowthHPRatioPerStage", "CAMP.GrowthAttackRatioPerStage",
-        "CAMP.GrowthResistPerStage", "CAMP.GrowthRewardXPRatioPerStage", "CAMP.ClearHealMaxRatio", "CAMP.ClearHealFlat", "CAMP.ClearOrbRadiusCm", "CAMP.ClearMomentum", "CAMP.ClearOrbSec",
+        "CAMP.GrowthResistPerStage", "CAMP.GrowthRewardXPRatioPerStage",
+        "CAMP.HighCards", "CAMP.EliteCards", "CAMP.AncientCards", "CAMP.CardBaseLevel", "CAMP.CardLevelsPerStage", "CAMP.ClearHealMaxRatio", "CAMP.ClearHealFlat", "CAMP.ClearOrbRadiusCm", "CAMP.ClearMomentum", "CAMP.ClearOrbSec",
         "RUNE.MapCount", "RUNE.GroundSec", "RUNE.LowDrop", "RUNE.HighDrop", "RUNE.EliteDrop", "RUNE.AncientDrop", "RUNE.SpeedWeight", "RUNE.ArcaneWeight", "RUNE.StealthWeight", "RUNE.ShieldWeight", "RUNE.DamageWeight", "RUNE.SpeedSec", "RUNE.ArcaneSec", "RUNE.StealthSec", "RUNE.ShieldSec", "RUNE.DamageSec", "RUNE.SpeedBonus", "RUNE.ArcaneCut", "RUNE.ShieldMaxHP", "RUNE.DamageBaseAD", "RUNE.DamageSpellAmp",
         "FIELD.SpawnPoolMin", "FIELD.MapRecoveryCount", "FIELD.SpawnSeparationCm", "FIELD.SpawnCaptureDistanceCm", "FIELD.SpawnPatrolMarginCm", "FIELD.MapRecoverySeparationCm", "FIELD.MapRecoverySightCm", "AIRDROP.FieldClearanceCm", "AIRDROP.FieldSeparationCm",
         "AIRDROP.LandSec", "AIRDROP.ExpireSec", "AIRDROP.AnnounceLeadSec", "AIRDROP.PickupRadiusCm",
@@ -257,7 +258,7 @@
         "CAMP.GrowthStagesPerSegment": {"$ref": "#/$defs/positive_count"}, "CAMP.GrowthMaxStage": {"$ref": "#/$defs/positive_count"},
         "CAMP.EliteOpenSegment": {"$ref": "#/$defs/positive_count"}, "CAMP.AncientOpenSegment": {"$ref": "#/$defs/positive_count"},
         "CAMP.GrowthHPRatioPerStage": {"$ref": "#/$defs/multiplier"}, "CAMP.GrowthAttackRatioPerStage": {"$ref": "#/$defs/multiplier"},
-        "CAMP.GrowthResistPerStage": {"$ref": "#/$defs/points"}, "CAMP.GrowthRewardXPRatioPerStage": {"$ref": "#/$defs/multiplier"}, "CAMP.ClearHealMaxRatio": {"$ref": "#/$defs/probability"}, "CAMP.ClearHealFlat": {"$ref": "#/$defs/hp"}, "CAMP.ClearOrbRadiusCm": {"$ref": "#/$defs/cm"}, "CAMP.ClearMomentum": {"$ref": "#/$defs/momentum"}, "CAMP.ClearOrbSec": {"$ref": "#/$defs/positive_sec"},
+        "CAMP.GrowthResistPerStage": {"$ref": "#/$defs/points"}, "CAMP.GrowthRewardXPRatioPerStage": {"$ref": "#/$defs/multiplier"}, "CAMP.HighCards": {"type": "integer", "minimum": 0, "maximum": 3}, "CAMP.EliteCards": {"type": "integer", "minimum": 0, "maximum": 3}, "CAMP.AncientCards": {"type": "integer", "minimum": 0, "maximum": 3}, "CAMP.CardBaseLevel": {"type": "integer", "minimum": 1, "maximum": 16}, "CAMP.CardLevelsPerStage": {"type": "integer", "minimum": 0, "maximum": 16}, "CAMP.ClearHealMaxRatio": {"$ref": "#/$defs/probability"}, "CAMP.ClearHealFlat": {"$ref": "#/$defs/hp"}, "CAMP.ClearOrbRadiusCm": {"$ref": "#/$defs/cm"}, "CAMP.ClearMomentum": {"$ref": "#/$defs/momentum"}, "CAMP.ClearOrbSec": {"$ref": "#/$defs/positive_sec"},
         "FIELD.SpawnPoolMin": {"$ref": "#/$defs/positive_count"},
         "RUNE.MapCount": {"$ref": "#/$defs/positive_count"},
         "RUNE.GroundSec": {"$ref": "#/$defs/positive_sec"},
@@ -857,6 +858,7 @@
         "requires": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"enum": ["damage", "displace", "hard_control", "slow", "element", "zone", "bag", "trap", "creation", "projectile", "shield", "self_move", "burn", "self_gain", "anchor", "flies"]}},
         "exclusive": {"$ref": "#/$defs/id"},
         "choose_element": {"type": "array", "minItems": 2, "maxItems": 5, "items": {"$ref": "#/$defs/element"}},
+        "camp": {"const": true},
         "effects": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/effect"}}
       }
     },

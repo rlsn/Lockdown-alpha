@@ -213,6 +213,7 @@ bool ALDCampDirector::RetireCampForReset(int32 Camp, const FLDGameplayWritePermi
         Returns.Remove(Member.EntityId);
         Stranded.Remove(Member.EntityId);
         MemberAffixes.Remove(Member.EntityId);
+        MemberCards.Remove(Member.EntityId);
         RestTrainees.Remove(Member.EntityId);
     }
     State.QueueFieldReset(Camp);
@@ -1062,6 +1063,7 @@ bool ALDCampDirector::ConsumeMemberDeath(const FLDCommittedDeath& Fact, const FL
     {if(Peer.bAlive && !AuthorityMode()->Combat->CampPeerDied(Peer.Body,Permit,Error)){return false;}}
     const FGuid Entity = Fact.Key.Victim.EntityId;
     MemberAffixes.Remove(Entity);
+    MemberCards.Remove(Entity);
     Motion.Remove(Entity);
     Returns.Remove(Entity);
     Stranded.Remove(Entity);
@@ -1441,6 +1443,15 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
     const int32 AffixPick = SpeciesRandom.RandRange(0, LDPacing::CampAffixes - 1);
     const ELDCampAffix Affix = LDPacing::RollAffix(Content->Get().Parameters, Spec.Tier == ELDDemoCampTier::Low,
         Mode->HasDaily(ELDDailyModifier::Overtime), AffixRoll, AffixPick);
+    // Camp cards: High, Elite and Ancient spawns carry distinct camp cards, drawn after the affix from the same stream.
+    TArray<uint32> CardPicks, ElementPicks;
+    for (int32 Index = 0; Index < LDCampGrowth::CardCount(Content->Get().Parameters, Spec.Tier); ++Index)
+    {
+        CardPicks.Add(uint32(SpeciesRandom.RandRange(0, MAX_int32 - 1)));
+        ElementPicks.Add(uint32(SpeciesRandom.RandRange(0, MAX_int32 - 1)));
+    }
+    TArray<FLDCampCard> Cards;
+    if (!LDCampGrowth::RollCards(Content->Get(), Spec.Tier, CardPicks, ElementPicks, Cards, Error)) { return false; }
     const bool bTeambuildSlot = !Spec.Members.IsEmpty() && Spec.Members.Last().bTeambuild;
     const int32 SlotCount = Spec.Members.Num() - (bTeambuildSlot && Affix != ELDCampAffix::Teambuild ? 1 : 0);
     // Each slot wears its tier pool's draw (a High camp's teambuild member too); an Elite or Ancient teambuild member
@@ -1494,7 +1505,7 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
     TArray<FLDCampMemberSpawn> Requests;
     for (int32 Slot = 0; Slot < Spawned.Num(); ++Slot)
     {
-        Requests.Add({State.FindCamp(Camp)->Members[Slot].EntityId, Spawned[Slot], SlotSpecies[Slot], Stage, Affix});
+        Requests.Add({State.FindCamp(Camp)->Members[Slot].EntityId, Spawned[Slot], SlotSpecies[Slot], Stage, Affix, false, Cards});
     }
     TArray<FLDCombatBodyRef> Refs;
     if (!Mode->SpawnCampMembers(Requests, Permit, Refs, Error)) { return false; }
@@ -1508,6 +1519,7 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
     for (int32 Slot = 0; Slot < Spawned.Num(); ++Slot)
     {
         MemberAffixes.Add(Refs[Slot].Victim.EntityId, Affix);
+        MemberCards.Add(Refs[Slot].Victim.EntityId, Cards);
         Bodies.Add(Refs[Slot].Victim.EntityId, Spawned[Slot]);
         Motion.Add(Refs[Slot].Victim.EntityId, {});
         Spawned[Slot]->SetActorHiddenInGame(false);
@@ -1581,6 +1593,7 @@ void ALDCampDirector::EndMatch()
     Boss = {};
     CampAffixes.Reset();
     MemberAffixes.Reset();
+    MemberCards.Reset();
     PeddlerEntity.Invalidate();
     PeddlerBody = {};
     AuditPointsPaid.Reset();
@@ -1628,6 +1641,21 @@ bool ALDCampDirector::AppendObservedFacts(const FLDMatchContext& Match, const FL
     if (!State.AppendObservedFacts(Body, InOut, Error)) { return false; }
     // Spec §11.2: a member's affix shows before its name.
     InOut.CampAffix = uint8(MemberAffixes.FindRef(Body.Victim.EntityId));
+    // Its camp cards show beside the affix.
+    if (const TArray<FLDCampCard>* Cards = MemberCards.Find(Body.Victim.EntityId))
+    {
+        for (const FLDCampCard& Card : *Cards)
+        {
+            const FLDDemoCardDefinition* Definition = nullptr;
+            if (!Content->FindCardByName(Card.CardId, Definition, Error) || !Definition)
+            {
+                if (Error.IsEmpty()) { Error = TEXT("A camp member carries a card outside the approved catalog."); }
+                return false;
+            }
+            InOut.CampCards.Add(Definition->NativeId);
+            if (Card.Element != ELDDemoElement::None) { InOut.CampCardElement = uint8(Card.Element); }
+        }
+    }
     return true;
 }
 

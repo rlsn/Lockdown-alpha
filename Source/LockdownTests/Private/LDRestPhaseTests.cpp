@@ -422,7 +422,7 @@ bool FLDRestCampTrainingTest::RunTest(const FString& Parameters)
         {
             FLDBodyCombatState S;
             if (!Driver->PrepareCampMemberBody(*CampActor, {ELDVictimKind::CampMember, Camp, 1}, MonsterId, 0, ELDCampAffix::None,
-                false, Permit, S, Error)) { return false; }
+                false, {}, Permit, S, Error)) { return false; }
             CampRef = {S.Victim, S.Identity};
             Driver->Bodies.Add(CampActor, MoveTemp(S));
             return Driver->SetRestIsolation(CampRef, true, Permit, Error);
@@ -475,7 +475,7 @@ bool FLDRestCampTrainingTest::RunTest(const FString& Parameters)
         {
             Driver->RetireBodyForPhase(CampRef);
             return Driver->PrepareCampMemberBody(*NextCampActor, {ELDVictimKind::CampMember, Camp, 2}, MonsterId, 0,
-                ELDCampAffix::None, false, Permit, Fresh, Error);
+                ELDCampAffix::None, false, {}, Permit, Fresh, Error);
         }, Error)
         && Mode->FinishAuthorityStep(*Driver, Error);
     bGood &= TestTrue(TEXT("The field reset stands the camp's next life full and out of the rest group: ") + Error,

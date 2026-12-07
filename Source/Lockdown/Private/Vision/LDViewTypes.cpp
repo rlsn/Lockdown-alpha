@@ -1,5 +1,7 @@
 #include "Vision/LDViewTypes.h"
 #include "Development/LDDemoContentIds.h"
+#include "Development/LDCampGrowth.h"
+#include "Development/LDDemoContentDefinitions.h"
 #include "Engine/World.h"
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
@@ -233,7 +235,15 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
     if (Mask & LDObservation::Identity)
     {
         if (Kind == uint8(ELDObservedUnitKind::Contender)) { Ar << Unit.ContenderId; }
-        else { Ar << Unit.CreatureId << Unit.CampAffix << Unit.bPeddler; }
+        else
+        {
+            Ar << Unit.CreatureId << Unit.CampAffix << Unit.bPeddler << Unit.CampCardElement;
+            uint8 Cards = uint8(FMath::Min(Unit.CampCards.Num(), 255));
+            Ar << Cards;
+            if (Ar.IsError() || Cards > LDCampGrowth::MaxCards) { return false; }
+            if (Ar.IsLoading()) { Unit.CampCards.SetNum(Cards); }
+            for (uint16& Card : Unit.CampCards) { Ar << Card; }
+        }
     }
     if (Mask & LDObservation::Level) { Ar << Unit.Level << Unit.MilestoneTopMask; }
     if (Mask & LDObservation::Health) { Ar << Unit.Health.CurrentP2 << Unit.Health.MaxP2 << Unit.ShieldBar; }
@@ -442,9 +452,11 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
     { return FailObservation(Error, TEXT("Observed field authorization is not the complete applicable set for this unit kind.")); }
     if (Contender
         ? Unit.Presentation >= MaxPresentations || !Unit.ContenderId.IsValid() || Unit.CreatureId != 0 || Unit.Level == 0
-            || Unit.CampAffix != 0 || Unit.bPeddler
+            || Unit.CampAffix != 0 || Unit.bPeddler || !Unit.CampCards.IsEmpty() || Unit.CampCardElement != 0
         : Unit.Presentation != 0 || Unit.ContenderId.IsValid() || !IsPublicCreatureId(Unit.CreatureId) || Unit.Level != 0
-            || Unit.CampAffix > uint8(ELDCampAffix::Audit) || (Unit.bPeddler && Unit.CampAffix != 0))
+            || Unit.CampAffix > uint8(ELDCampAffix::Audit) || (Unit.bPeddler && (Unit.CampAffix != 0 || !Unit.CampCards.IsEmpty()))
+            || Unit.CampCards.Num() > LDCampGrowth::MaxCards || Unit.CampCards.Contains(uint16(0))
+            || Unit.CampCardElement > uint8(ELDDemoElement::Rot) || (Unit.CampCardElement != 0 && Unit.CampCards.IsEmpty()))
     { return FailObservation(Error, TEXT("Observed identity, presentation or level does not match the unit kind.")); }
     if (!IsObservedResourcePair(Unit.Health, true)) { return FailObservation(Error, TEXT("Observed health must be a complete current/maximum P2 pair.")); }
     if (Unit.MilestoneTopMask >= (1u << 5) || (!(Mask & Level) && Unit.MilestoneTopMask != 0))

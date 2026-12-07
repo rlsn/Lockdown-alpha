@@ -6,6 +6,7 @@
 #include "World/LDCampDecision.h"
 #include "World/LDCampLifecycle.h"
 #include "World/LDBoss.h"
+#include "Development/LDCampGrowth.h"
 #include "World/LDWorldQueryTypes.h"
 #include "LDCampDirector.generated.h"
 
@@ -175,6 +176,8 @@ private:
     // Spec §11.2: the affix each camp's current spawn rolled, and each member entity's (for its observed label).
     TMap<FName, ELDCampAffix> CampAffixes;
     TMap<FGuid, ELDCampAffix> MemberAffixes;
+    // The camp cards each living member carries, for its public facts.
+    TMap<FGuid, TArray<FLDCampCard>> MemberCards;
     // Spec §11.3: the dealer's identity and its living body (invalid when none stands).
     FGuid PeddlerEntity;
     FLDCombatBodyRef PeddlerBody;
