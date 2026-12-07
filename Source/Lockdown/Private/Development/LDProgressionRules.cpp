@@ -1683,7 +1683,7 @@ ELDGrowthReason LDProgression::ApplySellCard(const FLDDemoContentDefinitions& Co
     if (Serials.IsEmpty()) { return ELDGrowthReason::InvalidRequest; }
     if (const ELDGrowthReason Reason = LibraryCards(Current, Serials); Reason != ELDGrowthReason::None) { return Reason; }
     Out.Cards.RemoveAll([&Serials](const FLDCardInstance& Row) { return Serials.Contains(Row.Serial); });
-    if (const ELDGrowthReason Reason = ProgressionAwardPoints(Out, CardSellPoints * Serials.Num()); Reason != ELDGrowthReason::None)
+    if (const ELDGrowthReason Reason = ProgressionAwardPoints(Out, int64(Content.Parameters.Cards.SellPoints) * Serials.Num()); Reason != ELDGrowthReason::None)
     {
         Out = Current;
         return Reason;
@@ -2131,17 +2131,19 @@ ELDGrowthReason LDProgression::ApplyFieldGrant(const FLDDemoContentDefinitions& 
         if (Grant.Points <= 0 || Build.AwardedPoints > MAX_int64 - Grant.Points) { return ELDGrowthReason::ArithmeticOverflow; }
         Build.AwardedPoints += Grant.Points;
         break;
-    // The Boss kill: +2 allocated points in every stat.
+    // The Boss kill: REWARD.BossStatPoints allocated points in every stat.
     case ELDFieldRewardResult::StatBonus:
     {
+        const int64 Each = Content.Parameters.BossStatPoints;
         const int32 StatCount = Build.StatPoints.Num();
-        if (Build.AwardedPoints > MAX_int64 - int64(StatCount) * 2) { return ELDGrowthReason::ArithmeticOverflow; }
+        if (Each <= 0 || Each > MAX_int32) { return ELDGrowthReason::DataInvalid; }
+        if (Build.AwardedPoints > MAX_int64 - int64(StatCount) * Each) { return ELDGrowthReason::ArithmeticOverflow; }
         for (int32 StatIdx = 0; StatIdx < StatCount; ++StatIdx)
         {
-            if (Build.StatPoints[StatIdx] > MAX_int32 - 2) { return ELDGrowthReason::ArithmeticOverflow; }
-            Build.StatPoints[StatIdx] += 2;
+            if (Build.StatPoints[StatIdx] > MAX_int32 - int32(Each)) { return ELDGrowthReason::ArithmeticOverflow; }
+            Build.StatPoints[StatIdx] += int32(Each);
         }
-        Build.AwardedPoints += int64(StatCount) * 2;
+        Build.AwardedPoints += int64(StatCount) * Each;
         break;
     }
     case ELDFieldRewardResult::None:

@@ -78,8 +78,8 @@ private:
     TArray<FSeat> Seats;
     // Seat indices in the match's own order: the champion, then delivered emblems, then completed sprays.
     TArray<int32> Order;
-    // The emblems that win (TURF.WinScore): the table's diamonds.
-    int32 WinScore=3;
+    // The emblems that win (TURF.WinScore): the table's diamonds; none drawn without content.
+    int32 WinScore=0;
     int32 Self=INDEX_NONE;
     FGuid CompareWith;
     FString Verdict,Duration;

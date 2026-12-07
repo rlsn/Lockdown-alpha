@@ -2371,7 +2371,8 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         break;
     case EHit::Sell:
         Out.Name=TEXT("卖出");
-        Out.Body=FString::Printf(TEXT("勾选的闲置牌每张换 ◆%lld 属性点。"),LDProgression::CardSellPoints);
+        Out.Body=Content?FString::Printf(TEXT("勾选的闲置牌每张换 ◆%d 属性点。"),Content->Parameters.Cards.SellPoints)
+            :FString(TEXT("内容未就绪，卖出价未知。"));
         break;
     case EHit::Trade:
         Out.Name=TEXT("三换一");
@@ -3161,7 +3162,8 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
         {
             const bool bSell=Each.Hit.Kind==EHit::Sell;
             const bool bReady=bSell?!Marked.IsEmpty():Marked.Num()==LDProgression::CardTradeCount;
-            const FString Label=bSell?FString::Printf(TEXT("卖出 +◆%lld"),LDProgression::CardSellPoints*Marked.Num())
+            const FString Label=bSell?(Latest.Content?FString::Printf(TEXT("卖出 +◆%lld"),int64(Latest.Content->Parameters.Cards.SellPoints)*Marked.Num())
+                    :FString(TEXT("卖出")))
                 :FString::Printf(TEXT("三换一 %d/%d"),Marked.Num(),LDProgression::CardTradeCount);
             const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Shown0==Each.Hit,!bReady,Glass::Ember,bReady);
             P.Text(Label,Each.Box.GetCenter(),Face(EFace::Bold,15.f,F),Ink,FVector2D(.5,.5));

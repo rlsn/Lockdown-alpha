@@ -2961,7 +2961,7 @@ bool FLDGrowthCardsCapacityTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// The outlet for unused cards: a library card sells for one stat point, three trade for a build-card offer; installed cards
+// The outlet for unused cards: a library card sells for CARDS.SellPoints stat points, three trade for a build-card offer; installed cards
 // and a living field contender are refused.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthCardsSellTradeTest, "Lockdown.Rules.Growth.Cards.SellTrade",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -2995,14 +2995,14 @@ bool FLDGrowthCardsSellTradeTest::RunTest(const FString& Parameters)
         LDProgression::ApplySellCard(Content, Installed, {2}, Alive, Sold), ELDGrowthReason::FieldBuild);
     bGood &= GrowthTestReason(*this, TEXT("Two library cards sell together"),
         LDProgression::ApplySellCard(Content, Installed, {2, 3}, Live(), Sold), ELDGrowthReason::None);
-    bGood &= TestTrue(TEXT("They leave the build for one awarded point each"), !Sold.FindCard(2) && !Sold.FindCard(3)
-        && Sold.AwardedPoints == Installed.AwardedPoints + 2 * LDProgression::CardSellPoints);
+    bGood &= TestTrue(TEXT("They leave the build for CARDS.SellPoints awarded points each"), !Sold.FindCard(2) && !Sold.FindCard(3)
+        && Sold.AwardedPoints == Installed.AwardedPoints + 2 * int64(Content.Parameters.Cards.SellPoints));
     {
         // Spec §3.13 undo: the sale the commit recorded brings the cards back and takes its points again.
         FLDGrowthBuild Recorded = Sold;
         Recorded.Undo.Kind = ELDBuildCommandKind::SellCard;
         Recorded.Undo.Life = 1;
-        Recorded.Undo.Points = 2 * LDProgression::CardSellPoints;
+        Recorded.Undo.Points = 2 * int64(Content.Parameters.Cards.SellPoints);
         Recorded.Undo.Sold = {*Installed.FindCard(2), *Installed.FindCard(3)};
         const FLDProgressionState NoShop;
         FLDGrowthBuild Back;
@@ -3324,7 +3324,7 @@ bool FLDGrowthDeliveryNonAttackTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// Each mid-match rest grants its two build-card offers under the world permit the timeline enters the rest with.
+// Each mid-match rest grants its REST.BuildOffers and REST.MechanismOffers build-card offers under the world permit the timeline enters the rest with.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDGrowthRestOffersTest, "Lockdown.Rules.Growth.RestOffers",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDGrowthRestOffersTest::RunTest(const FString& Parameters)
@@ -3381,9 +3381,10 @@ bool FLDGrowthRestOffersTest::RunTest(const FString& Parameters)
     TArray<ELDCardOfferSource> Sources(After.CardQueue);
     if (After.CardOffer.IsSet()) { Sources.Add(After.CardOffer->Source); }
     for (const FLDCardOfferState& Banked : After.BankedOffers) { Sources.Add(Banked.Source); }
-    TestTrue(TEXT("Each contender earns one rest and one mechanism offer"), After.CardOffersEarned == Before.CardOffersEarned + 2
+    const int32 RestOffers = Catalog->Get().Parameters.Cards.RestBuildOffers + Catalog->Get().Parameters.Cards.RestMechanismOffers;
+    TestTrue(TEXT("Each contender earns its rest and mechanism offers"), After.CardOffersEarned == Before.CardOffersEarned + RestOffers
         && Sources.Contains(ELDCardOfferSource::Rest) && Sources.Contains(ELDCardOfferSource::RestMechanism)
-        && After.Revision > Before.Revision && Development->FindProgression(B)->CardOffersEarned == Before.CardOffersEarned + 2);
+        && After.Revision > Before.Revision && Development->FindProgression(B)->CardOffersEarned == Before.CardOffersEarned + RestOffers);
     return true;
 }
 

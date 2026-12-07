@@ -542,6 +542,8 @@ def parameter_projection(parameters):
         ("XP.BaseToNext", "XPBaseToNext"), ("XP.IncreasePerLevel", "XPIncreasePerLevel"),
         ("XP.SteepFromLevel", "XPSteepFromLevel"), ("XP.SteepExtraPerLevel", "XPSteepExtraPerLevel"),
         ("REWARD.PlayerXP.Base", "PlayerXPBase"), ("REWARD.PlayerXP.PerLevel", "PlayerXPPerLevel"), ("REWARD.BountyXP", "BountyXP"), ("REWARD.BountyCardOffer", "BountyCardOffer"),
+        ("REWARD.BountyPoints", "BountyPoints"), ("REWARD.AssistPoints", "AssistPoints"),
+        ("REWARD.KillPointsPerSegment", "KillPointsPerSegment"), ("REWARD.BossStatPoints", "BossStatPoints"),
         ("CAMP.ReturnDeadEndPlans", "CampReturnDeadEndPlans"), ("CAMP.GrowthStagesPerSegment", "CampGrowthStagesPerSegment"), ("CAMP.GrowthMaxStage", "CampGrowthMaxStage"),
         ("CAMP.EliteOpenSegment", "CampEliteOpenSegment"), ("CAMP.AncientOpenSegment", "CampAncientOpenSegment"),
         ("AIRDROP.RewardXP", "AirdropRewardXP"), ("AIRDROP.RewardPoints", "AirdropRewardPoints"),
@@ -632,7 +634,9 @@ def parameter_projection(parameters):
     result["ChainEndMs"] = scalar(parameters["CHAIN.EndSec"])
     result["Cards"] = {dest: parameters["CARDS." + dest] for dest in (
         "CapacityBase", "LevelsPerSlot", "OfferSize", "FreeRerolls", "RerollsPerRest", "SkipPoints", "OfferEveryLevels",
-        "RerollWeightFade")}
+        "RerollWeightFade", "SellPoints", "HitGrowthContenderProgress", "HitGrowthMonsterProgress")}
+    result["Cards"]["RestBuildOffers"] = parameters["REST.BuildOffers"]
+    result["Cards"]["RestMechanismOffers"] = parameters["REST.MechanismOffers"]
     result["Cards"]["VocabWeightBp"] = scalar(parameters["CARDS.VocabWeight"])
     result["Cards"]["OfferScoreWeightBp"] = scalar(parameters["CARDS.OfferScoreWeight"])
     result["Cards"]["IdleCarryMs"] = scalar(parameters["CARDS.IdleCarrySec"])

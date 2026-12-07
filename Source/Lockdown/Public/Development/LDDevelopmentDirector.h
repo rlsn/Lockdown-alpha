@@ -130,7 +130,7 @@ public:
     ELDGrowthReason GrantAwardPoints(const FGuid& ContenderId, int64 Points, const FGuid& AwardId, const FLDGameplayWritePermit& Permit);
     // Spec §6.4: every mid-match rest adds CARDS.RerollsPerRest card rerolls to every contender (either world permit).
     bool GrantRestRerolls(const FLDGameplayWritePermit& Permit, FString& Error);
-    // Each mid-match rest: every contender's Rest and RestMechanism offers (LDProgression::Rest*Offers) join its card queue.
+    // Each mid-match rest: every contender's Rest and RestMechanism offers (REST.BuildOffers, REST.MechanismOffers) join its card queue.
     bool GrantRestOffers(const FLDGameplayWritePermit& Permit, FString& Error);
     // Transactions in rest RestIndex: every build holds at least RestIndex + 1 open skill slots (R0 Q, R1 W, R2 E), each
     // with its default delivery. A slot whose skill is winding up opens at the next boundary.

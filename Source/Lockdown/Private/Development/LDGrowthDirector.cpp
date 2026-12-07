@@ -371,8 +371,9 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
         return Receipt;
     }
 
-    // Killer receives 100% XP + 1 card offer (up to 2 per field segment, else +2 stat points); each assister receives
-    // 50% XP + 1 stat point independently; shutting down a trending Leader grants extra BountyXP + 3 stat points + 1 card offer.
+    // Contender kill: the killer and the assisters split the scaled XP by REWARD.AssistXPRatio; each assister also gets
+    // REWARD.AssistPoints, the killer one point for each of the segment's first REWARD.KillPointsPerSegment kills; shutting
+    // down a trending Leader adds REWARD.BountyXP, REWARD.BountyPoints and a bounty card offer.
     FLDAssistRewardShares Split;
     if (bContenderVictim
         ? !LDAssist::ContenderKillShares(Amounts.XP, Death.Assisters.Num(), Content->Get().Parameters.AssistXPRatioBp, Split)
@@ -396,7 +397,7 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
         Killer.PvPKillSegment = int32(M->GetTimeline().GetFieldSegment());
         if (bLeaderShutdown)
         {
-            Killer.BonusStatPoints += 3;
+            Killer.BonusStatPoints += Content->Get().Parameters.BountyPoints;
         }
     }
     for (const FGuid& Assister : Death.Assisters)
@@ -406,13 +407,14 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
         Share.Amounts.XP = Split.AssisterXP;
         if (bContenderVictim)
         {
-            Share.BonusStatPoints = 1;
+            Share.BonusStatPoints = Content->Get().Parameters.AssistPoints;
         }
     }
     if (bLeaderShutdown)
     {
-        UE_LOG(LogLDGrowth, Display, TEXT("LD_LEADER_SHUTDOWN killer=%s victim=%s bonus_xp=150 bonus_points=3"),
-            *LDLog::Id(Recipient), *LDLog::Id(Death.Key.Victim.EntityId));
+        UE_LOG(LogLDGrowth, Display, TEXT("LD_LEADER_SHUTDOWN killer=%s victim=%s bonus_xp=%lld bonus_points=%lld"),
+            *LDLog::Id(Recipient), *LDLog::Id(Death.Key.Victim.EntityId), Content->Get().Parameters.BountyXP,
+            Content->Get().Parameters.BountyPoints);
     }
     ELDGrowthReason Reason = ELDGrowthReason::None;
     const FString Detail = FString::Printf(TEXT("victim=%s victim_life=%u victim_kind=%s"), *LDLog::Id(Death.Key.Victim.EntityId),

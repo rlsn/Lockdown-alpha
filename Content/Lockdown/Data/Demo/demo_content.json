@@ -9082,6 +9082,8 @@
     },
     "CARDS.CapacityBase": 6,
     "CARDS.FreeRerolls": 3,
+    "CARDS.HitGrowthContenderProgress": 2,
+    "CARDS.HitGrowthMonsterProgress": 1,
     "CARDS.IdleCarrySec": {
       "ms": 5000,
       "unit": "ms"
@@ -9095,6 +9097,7 @@
     "CARDS.OfferSize": 3,
     "CARDS.RerollWeightFade": 2,
     "CARDS.RerollsPerRest": 1,
+    "CARDS.SellPoints": 1,
     "CARDS.SkipPoints": 1,
     "CARDS.VocabWeight": {
       "bp": 12000,
@@ -9963,6 +9966,7 @@
       "bp": 150,
       "unit": "ratio"
     },
+    "REST.BuildOffers": 1,
     "REST.BuildSec": {
       "ms": 117000,
       "unit": "ms"
@@ -9971,6 +9975,7 @@
       "ms": 30000,
       "unit": "ms"
     },
+    "REST.MechanismOffers": 1,
     "REST.OpeningBuildSec": {
       "ms": 57000,
       "unit": "ms"
@@ -9979,6 +9984,7 @@
       "ms": 3000,
       "unit": "ms"
     },
+    "REWARD.AssistPoints": 1,
     "REWARD.AssistWindowSec": {
       "ms": 15000,
       "unit": "ms"
@@ -9987,8 +9993,11 @@
       "bp": 3000,
       "unit": "ratio"
     },
+    "REWARD.BossStatPoints": 2,
     "REWARD.BountyCardOffer": 3,
+    "REWARD.BountyPoints": 3,
     "REWARD.BountyXP": 150,
+    "REWARD.KillPointsPerSegment": 5,
     "REWARD.LevelGapXPMax": {
       "bp": 16000,
       "unit": "ratio"

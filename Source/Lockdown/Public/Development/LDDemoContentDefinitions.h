@@ -116,6 +116,15 @@ struct FLDDemoCardParameters
     UPROPERTY() int32 RerollWeightFade = 0;
     // Stat points for skipping one card offer (CARDS.SkipPoints).
     UPROPERTY() int32 SkipPoints = 0;
+    // Stat points one sold library card pays (CARDS.SellPoints).
+    UPROPERTY() int32 SellPoints = 0;
+    // Hit-growth progress one primary basic hit adds on a contender and on a camp monster
+    // (CARDS.HitGrowthContenderProgress, CARDS.HitGrowthMonsterProgress).
+    UPROPERTY() int32 HitGrowthContenderProgress = 0;
+    UPROPERTY() int32 HitGrowthMonsterProgress = 0;
+    // Each mid-match rest queues this many Rest and RestMechanism offers (REST.BuildOffers, REST.MechanismOffers).
+    UPROPERTY() int32 RestBuildOffers = 0;
+    UPROPERTY() int32 RestMechanismOffers = 0;
     // A level-up queues a card offer only at levels this divides (1: every level).
     UPROPERTY() int32 OfferEveryLevels = 0;
     // #305: the idle time Y22 and K16 may carry into a fight (CARDS.IdleCarrySec); they count nothing else outside one.
@@ -703,6 +712,14 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 BountyXP = 0;
     // REWARD.BountyCardOffer: the size of the card offer the bounty killer picks one from.
     UPROPERTY() int64 BountyCardOffer = 0;
+    // REWARD.BountyPoints: extra stat points for that bounty killer.
+    UPROPERTY() int64 BountyPoints = 0;
+    // REWARD.AssistPoints: stat points for each assister on a contender kill.
+    UPROPERTY() int64 AssistPoints = 0;
+    // REWARD.KillPointsPerSegment: per field segment, this many first contender kills pay one stat point each.
+    UPROPERTY() int64 KillPointsPerSegment = 0;
+    // REWARD.BossStatPoints: allocated points the Boss kill adds to every stat.
+    UPROPERTY() int64 BossStatPoints = 0;
     UPROPERTY() int64 PlayerXPPerLevel = 0;
     // Contender kills only: a contribution within this window before the death earns an assist; the killer and the
     // assisters split the kill XP.

@@ -1009,6 +1009,9 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("TURF.WinScore"), &P.TurfWinScore, 1, 9},
         {TEXT("TURF.SprayPoints"), &P.TurfSprayPoints, 1, 9}, {TEXT("TURF.SprayPointCap"), &P.TurfSprayPointCap, 1, 9},
         {TEXT("REWARD.PlayerXP.Base"), &P.PlayerXPBase, 0}, {TEXT("REWARD.PlayerXP.PerLevel"), &P.PlayerXPPerLevel, 0}, {TEXT("REWARD.BountyXP"), &P.BountyXP, 0}, {TEXT("REWARD.BountyCardOffer"), &P.BountyCardOffer, 1},
+        {TEXT("REWARD.BountyPoints"), &P.BountyPoints, 0}, {TEXT("REWARD.AssistPoints"), &P.AssistPoints, 0},
+        // The per-segment kill counter is a uint8.
+        {TEXT("REWARD.KillPointsPerSegment"), &P.KillPointsPerSegment, 0, MAX_uint8 - 1}, {TEXT("REWARD.BossStatPoints"), &P.BossStatPoints, 1},
         {TEXT("AI.RetryPolicy.MaxAttempts"), &P.AI.RetryMaxAttempts, 1},
         {TEXT("CAMP.ReturnDeadEndPlans"), &P.CampReturnDeadEndPlans, 1},
         // Keep the deployment and the map pickup sampler bounded.
@@ -1045,6 +1048,9 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("CHAIN.MaxEffectsPerStep"), &P.ChainMaxEffectsPerStep}, {TEXT("CHAIN.MinKeySteps"), &P.ChainMinKeySteps},
         {TEXT("CARDS.SkipPoints"), &P.Cards.SkipPoints}, {TEXT("CARDS.OfferEveryLevels"), &P.Cards.OfferEveryLevels},
         {TEXT("CARDS.RerollWeightFade"), &P.Cards.RerollWeightFade},
+        {TEXT("CARDS.SellPoints"), &P.Cards.SellPoints}, {TEXT("CARDS.HitGrowthContenderProgress"), &P.Cards.HitGrowthContenderProgress},
+        {TEXT("CARDS.HitGrowthMonsterProgress"), &P.Cards.HitGrowthMonsterProgress},
+        {TEXT("REST.BuildOffers"), &P.Cards.RestBuildOffers}, {TEXT("REST.MechanismOffers"), &P.Cards.RestMechanismOffers},
         {TEXT("SHOP.CardSlots"), &P.Shop.CardSlots}, {TEXT("SHOP.VocabCardSlots"), &P.Shop.VocabCardSlots},
         {TEXT("SHOP.SkillPointMaxPerMatch"), &P.Shop.SkillPointMaxPerMatch}})
     {

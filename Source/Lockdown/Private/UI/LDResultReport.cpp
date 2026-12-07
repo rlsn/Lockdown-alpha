@@ -97,7 +97,7 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
     ShownResult=Result.ResultId;ShownSerial=Result.ResultSerial;ShownSelf=SelfId;ShownSummary=SummaryKey;ShownContent=Content;
     if(bNewResult){ShownView=Result;}
     Seats.Reset();Order.Reset();Self=INDEX_NONE;WinnerSeat=INDEX_NONE;Sources.Reset();StatNames.Reset();
-    WinScore=Content&&Content->Parameters.TurfWinScore>0?int32(Content->Parameters.TurfWinScore):3;
+    WinScore=Content?int32(Content->Parameters.TurfWinScore):0;
     const TArray<const FLDDemoStatDefinition*> Stats=Content?Content->StatsInDesignOrder():TArray<const FLDDemoStatDefinition*>();
     for(const FLDDemoStatDefinition* Stat:Stats){StatNames.Add(LDHUD::ContentName(Content,Stat->Id));}
     for(int32 Tier=1;Tier<=LDMilestones::TopTier;++Tier)
@@ -366,7 +366,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             if(Seat.bSelf){Text(Layer+2,TEXT("你"),Label(FMath::Min(20.f,NamePx*.7f)),At(AfterName,Mid+2.f),LDBroadcast::Orange);}
             else if(Seat.bLeft){Text(Layer+2,TEXT("已离开"),Label(FMath::Min(20.f,NamePx*.7f),false),At(AfterName,Mid+2.f),LDBroadcast::Grey);}
             // One diamond per emblem that wins, gold for each delivered.
-            const int32 Marks=FMath::Clamp(WinScore,1,6);
+            const int32 Marks=FMath::Clamp(WinScore,0,6);
             for(int32 Mark=0;Mark<Marks;++Mark)
             {
                 const float CX=Cols[0]-Diamond*.75f-(Marks-1-Mark)*Diamond*1.4f;

@@ -324,6 +324,8 @@
       "unit": "s",
       "value": 30
     },
+    "REST.BuildOffers": 1,
+    "REST.MechanismOffers": 1,
     "LIFE.ProtectionSec": {
       "unit": "s",
       "value": 3
@@ -418,6 +420,9 @@
     },
     "CARDS.RerollWeightFade": 2,
     "CARDS.SkipPoints": 1,
+    "CARDS.SellPoints": 1,
+    "CARDS.HitGrowthContenderProgress": 2,
+    "CARDS.HitGrowthMonsterProgress": 1,
     "CARDS.IdleCarrySec": {
       "unit": "s",
       "value": 5
@@ -825,6 +830,10 @@
     "REWARD.PlayerXP.PerLevel": 20,
     "REWARD.BountyXP": 150,
     "REWARD.BountyCardOffer": 3,
+    "REWARD.BountyPoints": 3,
+    "REWARD.AssistPoints": 1,
+    "REWARD.KillPointsPerSegment": 5,
+    "REWARD.BossStatPoints": 2,
     "REWARD.AssistWindowSec": {
       "unit": "s",
       "value": 15

@@ -2048,9 +2048,13 @@ bool FLDHUDFieldRewardNoticesTest::RunTest(const FString& Parameters)
     FLDFieldRewardView Airdrop=Reward(TEXT("airdrop"),1,200,ELDFieldRewardResult::Points);Airdrop.Points=1;
     TestEqualSensitive(TEXT("An airdrop names the event, the XP and its points"),LDHUD::FieldRewardNotice(Airdrop,nullptr),
         FString(LDTerms::Airdrop)+TEXT("：")+XP+TEXT("，+1 属性点"));
-    TestEqualSensitive(TEXT("A Boss kill names its stat bonus"),
+    FLDDemoContentDefinitions BossContent;BossContent.Parameters.BossStatPoints=3;
+    TestEqualSensitive(TEXT("A Boss kill names its stat bonus from REWARD.BossStatPoints"),
+        LDHUD::FieldRewardNotice(Reward(TEXT("boss"),1,0,ELDFieldRewardResult::StatBonus),&BossContent),
+        FString(LDTerms::Boss)+TEXT("：五维各 +3"));
+    TestEqualSensitive(TEXT("Without content the Boss bonus is not guessed"),
         LDHUD::FieldRewardNotice(Reward(TEXT("boss"),1,0,ELDFieldRewardResult::StatBonus),nullptr),
-        FString(LDTerms::Boss)+TEXT("：五维各 +2"));
+        FString(LDTerms::Boss)+TEXT("：奖励记录缺少内容，请以当前状态为准"));
     TestEqualSensitive(TEXT("A bounty offer readies its three-choice"),
         LDHUD::FieldRewardNotice(Reward(TEXT("camp_marker_elite"),4,0,ELDFieldRewardResult::CardOffer),nullptr),
         FString(LDTerms::FieldRewardEliteCamp)+TEXT("：")+LDTerms::FieldRewardCards());

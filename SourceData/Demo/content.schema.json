@@ -52,7 +52,7 @@
         "SHOWDOWN.UnlockDelaySec", "SHOWDOWN.DurationSec", "SHOWDOWN.SprayRatchetSec",
         "TURF.CooldownSec", "TURF.WinScore", "TURF.DeliverSec", "TURF.DeliveryRadiusCm", "TURF.EmblemLifeSec", "TURF.PickupRadiusCm",
         "TURF.RespawnSec", "TURF.SprayPoints", "TURF.SprayPointCap", "TURF.MintShieldMaxHPRatio", "TURF.MintShieldSec",
-        "REST.OpeningBuildSec", "REST.BuildSec", "REST.ReturnSec", "REST.EntryReadyTimeoutSec",
+        "REST.OpeningBuildSec", "REST.BuildSec", "REST.ReturnSec", "REST.EntryReadyTimeoutSec", "REST.BuildOffers", "REST.MechanismOffers",
         "LIFE.ProtectionSec",
         "SHOWDOWN.KillHealMaxHPRatio", "SHOWDOWN.KillMomentum",
         "PRESENTATION.ThreatHeavyDamageRatio", "PRESENTATION.ThreatAreaDamageRatio", "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm",
@@ -77,6 +77,7 @@
         "GROWTH.BuildSafeWindowSec", "GROWTH.MilestoneTier1Points", "GROWTH.MilestoneTier2Points", "GROWTH.MilestoneTier3Points",
         "CARDS.CapacityBase", "CARDS.LevelsPerSlot", "CARDS.OfferSize", "CARDS.FreeRerolls", "CARDS.RerollsPerRest",
         "CARDS.VocabWeight", "CARDS.OfferScoreWeight", "CARDS.RerollWeightFade", "CARDS.SkipPoints", "CARDS.IdleCarrySec", "CARDS.OfferEveryLevels",
+        "CARDS.SellPoints", "CARDS.HitGrowthContenderProgress", "CARDS.HitGrowthMonsterProgress",
        
         "SHOP.CardSlots", "SHOP.VocabCardSlots", "SHOP.VocabWeight",
         "SHOP.CardPrice", "SHOP.RefreshPrice", "SHOP.RefreshStep", "SHOP.SkillPointPrice",
@@ -93,6 +94,7 @@
         "CAMPMARK.RevealSec", "CAMPMARK.HighPoints", "CAMPMARK.ElitePoints",
         "LEADER.MinLevel", "LEADER.RefreshSec", "LEADER.SurvivalPointSec", "LEADER.CircleRadiusCm", "LEADER.CircleMaxOffsetCm",
         "XP.BaseToNext", "XP.IncreasePerLevel", "XP.SteepFromLevel", "XP.SteepExtraPerLevel", "REWARD.PlayerXP.Base", "REWARD.PlayerXP.PerLevel", "REWARD.BountyXP", "REWARD.BountyCardOffer",
+        "REWARD.BountyPoints", "REWARD.AssistPoints", "REWARD.KillPointsPerSegment", "REWARD.BossStatPoints",
         "REWARD.AssistWindowSec", "REWARD.AssistXPRatio", "REWARD.LevelGapXPStep", "REWARD.LevelGapXPMin", "REWARD.LevelGapXPMax",
         "AI.RetreatHPRatio", "AI.ResumeFarmHPRatio", "AI.HighCampEntryHPRatio", "AI.HighCampReserveHPRatio", "AI.LowCampReserveHPRatio",
         "AI.CaptureReactionBudgetSec", "AI.DecisionIntervalSec", "AI.RetryPolicy.MaxAttempts",
@@ -196,6 +198,7 @@
         "REST.OpeningBuildSec": {"$ref": "#/$defs/positive_sec"}, "REST.BuildSec": {"$ref": "#/$defs/positive_sec"},
         "REST.ReturnSec": {"$ref": "#/$defs/positive_sec"},
         "REST.EntryReadyTimeoutSec": {"$ref": "#/$defs/positive_sec"},
+        "REST.BuildOffers": {"$ref": "#/$defs/positive_count"}, "REST.MechanismOffers": {"$ref": "#/$defs/positive_count"},
         "LIFE.ProtectionSec": {"$ref": "#/$defs/sec"},
         "SHOWDOWN.KillHealMaxHPRatio": {"$ref": "#/$defs/probability"}, "SHOWDOWN.KillMomentum": {"$ref": "#/$defs/momentum"},
         "PRESENTATION.ThreatHeavyDamageRatio": {"$ref": "#/$defs/probability"}, "PRESENTATION.ThreatAreaDamageRatio": {"$ref": "#/$defs/probability"},
@@ -234,7 +237,7 @@
         "CARDS.OfferSize": {"$ref": "#/$defs/positive_count"}, "CARDS.FreeRerolls": {"$ref": "#/$defs/count"},
         "CARDS.RerollsPerRest": {"$ref": "#/$defs/count"},
         "CARDS.VocabWeight": {"$ref": "#/$defs/multiplier"}, "CARDS.OfferScoreWeight": {"$ref": "#/$defs/multiplier"}, "CARDS.RerollWeightFade": {"$ref": "#/$defs/positive_count"}, "DAMAGE.FactorTechCap": {"$ref": "#/$defs/multiplier"},
-        "CARDS.SkipPoints": {"$ref": "#/$defs/positive_count"}, "CARDS.OfferEveryLevels": {"$ref": "#/$defs/positive_count"}, "CARDS.IdleCarrySec": {"$ref": "#/$defs/positive_sec"},
+        "CARDS.SkipPoints": {"$ref": "#/$defs/positive_count"}, "CARDS.SellPoints": {"$ref": "#/$defs/positive_count"}, "CARDS.HitGrowthContenderProgress": {"$ref": "#/$defs/positive_count"}, "CARDS.HitGrowthMonsterProgress": {"$ref": "#/$defs/positive_count"}, "CARDS.OfferEveryLevels": {"$ref": "#/$defs/positive_count"}, "CARDS.IdleCarrySec": {"$ref": "#/$defs/positive_sec"},
        
        
        
@@ -298,7 +301,7 @@
         "LEADER.CircleRadiusCm": {"$ref": "#/$defs/cm"}, "LEADER.CircleMaxOffsetCm": {"$ref": "#/$defs/cm"},
         "XP.BaseToNext": {"$ref": "#/$defs/positive_count"}, "XP.IncreasePerLevel": {"$ref": "#/$defs/count"},
         "XP.SteepFromLevel": {"type": "integer", "minimum": 2, "maximum": 16}, "XP.SteepExtraPerLevel": {"$ref": "#/$defs/count"},
-        "REWARD.PlayerXP.Base": {"$ref": "#/$defs/count"}, "REWARD.PlayerXP.PerLevel": {"$ref": "#/$defs/count"}, "REWARD.BountyXP": {"$ref": "#/$defs/count"}, "REWARD.BountyCardOffer": {"$ref": "#/$defs/positive_count"},
+        "REWARD.PlayerXP.Base": {"$ref": "#/$defs/count"}, "REWARD.PlayerXP.PerLevel": {"$ref": "#/$defs/count"}, "REWARD.BountyXP": {"$ref": "#/$defs/count"}, "REWARD.BountyPoints": {"$ref": "#/$defs/count"}, "REWARD.AssistPoints": {"$ref": "#/$defs/count"}, "REWARD.KillPointsPerSegment": {"type": "integer", "minimum": 0, "maximum": 254}, "REWARD.BossStatPoints": {"$ref": "#/$defs/positive_count"}, "REWARD.BountyCardOffer": {"$ref": "#/$defs/positive_count"},
         "REWARD.AssistWindowSec": {"$ref": "#/$defs/positive_sec"}, "REWARD.AssistXPRatio": {"$ref": "#/$defs/probability"}, "REWARD.LevelGapXPStep": {"$ref": "#/$defs/probability"}, "REWARD.LevelGapXPMin": {"$ref": "#/$defs/probability"}, "REWARD.LevelGapXPMax": {"$ref": "#/$defs/multiplier"},
         "AI.RetreatHPRatio": {"$ref": "#/$defs/probability"}, "AI.ResumeFarmHPRatio": {"$ref": "#/$defs/probability"},
         "AI.HighCampEntryHPRatio": {"$ref": "#/$defs/probability"}, "AI.HighCampReserveHPRatio": {"$ref": "#/$defs/probability"}, "AI.LowCampReserveHPRatio": {"$ref": "#/$defs/probability"},

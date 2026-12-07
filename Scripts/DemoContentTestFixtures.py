@@ -202,6 +202,9 @@ def content_fixture():
     parameters.update({
         "XP.BaseToNext": 50, "XP.IncreasePerLevel": 10, "XP.SteepFromLevel": 5, "XP.SteepExtraPerLevel": 0,
         "REWARD.PlayerXP.Base": 12, "REWARD.PlayerXP.PerLevel": 2, "REWARD.BountyXP": 20, "REWARD.BountyCardOffer": 4, "AI.RetryPolicy.MaxAttempts": 2,
+        "REWARD.BountyPoints": 2, "REWARD.AssistPoints": 1, "REWARD.KillPointsPerSegment": 4, "REWARD.BossStatPoints": 1,
+        "REST.BuildOffers": 1, "REST.MechanismOffers": 1, "CARDS.SellPoints": 2,
+        "CARDS.HitGrowthContenderProgress": 3, "CARDS.HitGrowthMonsterProgress": 1,
         "TURF.WinScore": 3, "TURF.SprayPoints": 2, "TURF.SprayPointCap": 4,
         "EMPOWER.Enabled": 0, "EMPOWER.SkillHitTargets": 3, "EMPOWER.DashContactCap": 3, "EMPOWER.ExtraCount": 2,
         "EMPOWER.ElementFireBurnStacks": 2,

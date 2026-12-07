@@ -1595,8 +1595,8 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                 LedgerCardTriggered(*Source,Ref.Key);
             }
         }
-        // A13: primary basic hits grant 2 progress on contenders and 1 progress on monsters toward match growth (an A09
-        // strike is not a new attack of that growth). Rest training (#406) grows nothing.
+        // A13: primary basic hits grant CARDS.HitGrowthContenderProgress on contenders and CARDS.HitGrowthMonsterProgress
+        // on monsters toward match growth (an A09 strike is not a new attack of that growth). Rest training (#406) grows nothing.
         if (!Hit.bAttackSpeedStrike && Target.IsolationGroup!=ALDGameMode::RestIsolationGroup()
             && (Hit.Target.Victim.Kind==ELDVictimKind::Contender || Hit.Target.Victim.Kind==ELDVictimKind::CampMember))
         {
@@ -1604,9 +1604,11 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
             if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::HitGrowth,Practice,Error)) { return false; }
             if (Practice.ContainsByPredicate([](const FLDPassiveEffectRef& Ref) { return Ref.Effect.Trigger==ELDDemoEffectTrigger::BasicHit; }))
             {
+                const FLDDemoCardParameters& CardParameters=Parameters.Cards;
                 if (FLDCombatEntityRecord* Record=FindRecord(Source->Victim.EntityId))
                 {
-                    Record->CardGrowth.BasicHits+=(Hit.Target.Victim.Kind==ELDVictimKind::Contender) ? 2 : 1;
+                    Record->CardGrowth.BasicHits+=(Hit.Target.Victim.Kind==ELDVictimKind::Contender)
+                        ? CardParameters.HitGrowthContenderProgress : CardParameters.HitGrowthMonsterProgress;
                     if (!RefreshCardGrowth(Source->Victim.EntityId,NowMs,Error)) { return false; }
                 }
             }
