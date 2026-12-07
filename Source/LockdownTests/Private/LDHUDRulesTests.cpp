@@ -3346,6 +3346,11 @@ bool FLDHUDStatusFoldTest::RunTest(const FString&)
     TestTrue(TEXT("Harmful statuses stay in sight"),Folded[0].Tip==TEXT("B-")&&Folded[1].Tip==TEXT("D-"));
     TestTrue(TEXT("The rest fold into one +N square"),Folded[2].bFolded&&Folded[2].Glyph==TEXT("+3")&&Folded[2].bPositive);
     TestEqual(TEXT("The folded square names every folded status"),Folded[2].Tip,FString(TEXT("A+\nC+\nE+")));
+    TArray<FChip> WithControls=Chips;
+    for(const TCHAR* Tip:{TEXT("X!"),TEXT("Y!"),TEXT("Z!")}){FChip& Control=WithControls.Add_GetRef(Make(Tip,false));Control.bControl=true;}
+    const TArray<FChip> Kept=LDHUD::FoldStatusChips(WithControls,3);
+    TestTrue(TEXT("Late hard controls lead and never fold, even past the budget"),Kept.Num()==4&&Kept[0].Tip==TEXT("X!")&&Kept[1].Tip==TEXT("Y!")
+        &&Kept[2].Tip==TEXT("Z!")&&Kept[3].bFolded&&Kept[3].Glyph==TEXT("+5"));
     return true;
 }
 

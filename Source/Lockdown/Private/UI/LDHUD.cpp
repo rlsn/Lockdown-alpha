@@ -2645,6 +2645,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             static_cast<const UWidget*>(MapColumn.Get()),static_cast<const UWidget*>(EventFeedPanel.Get()),static_cast<const UWidget*>(PromptFrame.Get()),
             static_cast<const UWidget*>(PhaseBanner.Get()),static_cast<const UWidget*>(DeathBanner.Get()),static_cast<const UWidget*>(ScoreWaitHint.Get())})
         {if(Other&&Other->IsVisible()){In.Avoid.Add(Other->GetCachedGeometry().GetLayoutBoundingRect());}}
+        if(TurfBarView.bShown&&TurfBarAbsolute.bIsValid)
+        {In.Avoid.Add(FSlateRect(TurfBarAbsolute.Min.X,TurfBarAbsolute.Min.Y,TurfBarAbsolute.Max.X,TurfBarAbsolute.Max.Y));}
         In.bVeiled=ScoreHold==LDHUD::EScoreboardHold::Board;
         Workshop->Present(In,&GetCachedGeometry());
     }
@@ -3087,13 +3089,16 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             const FBox2D Stack=LocalBox(BandStackBox);
             const bool bOnStack=Stack.bIsValid&&Stack.Intersect(Over);
             if(bOnStack){Source.Min.Y=FMath::Min(Source.Min.Y,Stack.Min.Y);}
-            TArray<FBox2D,TInlineAllocator<10>> Avoid;
+            TArray<FBox2D,TInlineAllocator<12>> Avoid;
             for(const UWidget* Other:{static_cast<const UWidget*>(TargetCard.Get()),static_cast<const UWidget*>(MapColumn.Get()),
                 static_cast<const UWidget*>(EventFeedPanel.Get()),static_cast<const UWidget*>(PromptFrame.Get()),
                 static_cast<const UWidget*>(DeathBanner.Get()),static_cast<const UWidget*>(RestActionsPanel.Get()),
                 static_cast<const UWidget*>(PhaseBanner.Get()),static_cast<const UWidget*>(NetSpikePanel.Get()),static_cast<const UWidget*>(DiagnosticsPanel.Get())})
             {const FBox2D Box=LocalBox(Other);if(Box.bIsValid){Avoid.Add(Box);}}
-            if(!bOnStack&&Stack.bIsValid){Avoid.Add(Stack);}
+            // The whole stack stays blocked even for a source on it: a side placement must not cover a neighbouring slot.
+            if(Stack.bIsValid){Avoid.Add(Stack);}
+            if(TurfBarView.bShown&&TurfBarAbsolute.bIsValid)
+            {Avoid.Add(FBox2D(Area.AbsoluteToLocal(TurfBarAbsolute.Min),Area.AbsoluteToLocal(TurfBarAbsolute.Max)));}
             const FVector2D Dock(Screen.X-HudSafeSide-PopupSize.X,FMath::RoundToFloat(float(Screen.Y)*HudExplainDockTop));
             const LDHUD::FExplainPlace Placed=LDHUD::PlaceExplanation(Source,PopupSize,Screen,Avoid,8.f,HudSafeSide*.5f,Dock);
             const FVector2D Place(FMath::RoundToFloat(float(Placed.TopLeft.X)),FMath::RoundToFloat(float(Placed.TopLeft.Y)));

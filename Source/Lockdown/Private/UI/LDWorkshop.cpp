@@ -1819,7 +1819,7 @@ ULDWorkshop::FRowPreview ULDWorkshop::PreviewOf() const
 bool ULDWorkshop::HandleKey(const FKey& Key,bool bAlt)
 {
     const int32 Index=Key==EKeys::One||Key==EKeys::NumPadOne?0:Key==EKeys::Two||Key==EKeys::NumPadTwo?1:Key==EKeys::Three||Key==EKeys::NumPadThree?2:INDEX_NONE;
-    if(Index==INDEX_NONE||!Ring.bValid||!IsOpen()){return false;}
+    if(Index==INDEX_NONE||!Ring.bValid||!IsOpen()||Latest.bVeiled){return false;}
     // The first batch shown open on the batches tab's current page takes the key.
     if(Tab!=ETab::Offers){return false;}
     const int32 ShownIndex=KeyBatch();

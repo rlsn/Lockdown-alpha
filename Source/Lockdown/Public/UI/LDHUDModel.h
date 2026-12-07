@@ -604,6 +604,8 @@ namespace LDHUD
             FString Tip;
             bool bPositive=true;
             uint8 Stacks=1;
+            // A hard control (StatusIsHardControl): FoldStatusChips never folds it.
+            bool bControl=false;
             // FoldStatusChips' "+N" chip: Glyph is "+N", Tip lists every folded status.
             bool bFolded=false;
         };

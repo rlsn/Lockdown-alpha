@@ -1347,6 +1347,7 @@ LDHUD::FObservedCard LDHUD::ObservedCard(const FLDObservedUnitView& Unit,const F
         FObservedCard::FStatusChip& Chip=Card.StatusChips.AddDefaulted_GetRef();
         Chip.IconId=StatusIconId(Content,Status.StatusId);Chip.Glyph=IconGlyph(Name);Chip.Tip=Part;
         Chip.bPositive=StatusIsPositive(Status.StatusId);Chip.Stacks=Status.Stacks;
+        Chip.bControl=StatusIsHardControl(Status.StatusId);
     }
     Card.Statuses=TEXT("状态：")+(Statuses.IsEmpty()?FString(TEXT("无公开状态")):Statuses);
     Card.bActives=bContender&&(Unit.AuthorizedFieldMask&LDObservation::Actives)!=0;
@@ -1392,16 +1393,20 @@ FString LDHUD::ObservedUnit(const FLDObservedUnitView& Unit,const FString& Conte
 TArray<LDHUD::FObservedCard::FStatusChip> LDHUD::FoldStatusChips(TConstArrayView<FObservedCard::FStatusChip> Chips,int32 MaxShown)
 {
     TArray<FObservedCard::FStatusChip> Ordered;Ordered.Reserve(Chips.Num());
-    for(const FObservedCard::FStatusChip& Chip:Chips){if(!Chip.bPositive){Ordered.Add(Chip);}}
-    for(const FObservedCard::FStatusChip& Chip:Chips){if(Chip.bPositive){Ordered.Add(Chip);}}
+    // Hard controls first and never folded, then the other harmful statuses, then the helpful ones.
+    int32 Controls=0;
+    for(const FObservedCard::FStatusChip& Chip:Chips){if(Chip.bControl){Ordered.Add(Chip);++Controls;}}
+    for(const FObservedCard::FStatusChip& Chip:Chips){if(!Chip.bControl&&!Chip.bPositive){Ordered.Add(Chip);}}
+    for(const FObservedCard::FStatusChip& Chip:Chips){if(!Chip.bControl&&Chip.bPositive){Ordered.Add(Chip);}}
     MaxShown=FMath::Max(1,MaxShown);
     if(Ordered.Num()<=MaxShown){return Ordered;}
-    TArray<FObservedCard::FStatusChip> Shown(Ordered.GetData(),MaxShown-1);
+    const int32 Kept=FMath::Max(MaxShown-1,Controls);
+    if(Kept>=Ordered.Num()){return Ordered;}
+    TArray<FObservedCard::FStatusChip> Shown(Ordered.GetData(),Kept);
     FObservedCard::FStatusChip Fold;
     Fold.bFolded=true;Fold.bPositive=true;
-    const int32 Hidden=Ordered.Num()-(MaxShown-1);
-    Fold.Glyph=FString::Printf(TEXT("+%d"),Hidden);
-    for(int32 Index=MaxShown-1;Index<Ordered.Num();++Index)
+    Fold.Glyph=FString::Printf(TEXT("+%d"),Ordered.Num()-Kept);
+    for(int32 Index=Kept;Index<Ordered.Num();++Index)
     {
         Fold.Tip+=(Fold.Tip.IsEmpty()?TEXT(""):TEXT("\n"))+Ordered[Index].Tip;
         Fold.bPositive&=Ordered[Index].bPositive;
