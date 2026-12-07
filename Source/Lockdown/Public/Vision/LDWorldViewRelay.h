@@ -372,6 +372,9 @@ public:
     void Park(bool bFinishGround = false);
     bool ExpiredAt(double ServerSec) const { return bShown && ServerSec >= ExpiresAtServerSec; }
     void Wake();
+    // Leaving the view: a state whose last sample had at most ExpiryWindowMs left ran out in sight and sounds its end.
+    void SoundExpiry();
+    static constexpr uint32 ExpiryWindowMs = 300;
 private:
     // The kind's looping particles (LDHitVfx::GroundZoneOf) where it has no designed effect, rebuilt with the shape or the
     // effect scale.

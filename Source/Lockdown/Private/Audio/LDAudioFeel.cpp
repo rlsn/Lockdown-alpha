@@ -50,6 +50,19 @@ void LDAudioFeel::CutCharge(UAudioComponent* Charge)
     if (IsValid(Charge) && Charge->IsPlaying()) { Charge->FadeOut(ChargeCutSeconds, 0.f); }
 }
 
+UAudioComponent* LDAudioFeel::ShieldLoop(const UObject& BodyContext, bool bOwnBody, USceneComponent& Follow)
+{
+    ULDAudioSubsystem* Audio = AudioOf(BodyContext);
+    UAudioComponent* Loop = Audio ? Audio->Start(ELDAudioCue::ShieldLoop, !bOwnBody, Follow.GetComponentLocation(), bOwnBody ? 1.f : OtherGain) : nullptr;
+    if (Loop && !bOwnBody) { Loop->AttachToComponent(&Follow, FAttachmentTransformRules::KeepWorldTransform); }
+    return Loop;
+}
+
+void LDAudioFeel::StopLoop(UAudioComponent* Loop)
+{
+    if (IsValid(Loop) && Loop->IsPlaying()) { Loop->FadeOut(LoopFadeSeconds, 0.f); }
+}
+
 LDAudioFeel::FCastVoice LDAudioFeel::VoiceOf(const FLDObservedCastView& Cast)
 {
     // The skill voices of audio_cues.json (skills, skill_hits): the delivery's release and hit (a self cast has no hit of
@@ -103,15 +116,26 @@ void LDAudioFeel::Impact(const UObject& BodyContext, ELDObservedHitLook Look, ui
     const bool bOutcome = (HitFlags & (LDObservation::Parried | LDObservation::ShieldBroken | LDObservation::ShieldAbsorbed)) != 0;
     const ELDSkillVoice Hit = Look == ELDObservedHitLook::None || Look == ELDObservedHitLook::Magic ? VoiceOf(Cast).Hit : ELDSkillVoice::None;
     if (Hit != ELDSkillVoice::None && !bOutcome && Audio->PlaySkillHit(Hit, At, OtherGain * ((HitFlags & LDObservation::Critical) ? 1.25f : 1.f))) { return; }
-    const ELDAudioCue Cue = (HitFlags & LDObservation::Parried) ? ELDAudioCue::SelfParry
+    Audio->PlayAt(ImpactCue(Look, HitFlags, bFinisher, VoiceOf(Cast).Element), At, OtherGain * ((HitFlags & LDObservation::Critical) ? 1.25f : 1.f));
+}
+
+ELDAudioCue LDAudioFeel::ImpactCue(ELDObservedHitLook Look, uint8 HitFlags, bool bFinisher, ELDSkillVoice Element)
+{
+    return (HitFlags & LDObservation::Parried) ? ELDAudioCue::SelfParry
         : (HitFlags & LDObservation::ShieldBroken) ? ELDAudioCue::SelfShieldBreak
         : (HitFlags & LDObservation::ShieldAbsorbed) ? ELDAudioCue::SelfShieldHit
         : Look == ELDObservedHitLook::Electric ? ELDAudioCue::HitElectric
         : Look == ELDObservedHitLook::Fire ? ELDAudioCue::HitFire
         : Look == ELDObservedHitLook::Water ? ELDAudioCue::HitWater
+        : Look == ELDObservedHitLook::Magic && Element == ELDSkillVoice::Chill ? ELDAudioCue::HitChill
+        : Look == ELDObservedHitLook::Magic && Element == ELDSkillVoice::Rot ? ELDAudioCue::HitRot
         : Look == ELDObservedHitLook::Magic ? ELDAudioCue::HitMagic
         : bFinisher ? ELDAudioCue::HitFinisher : ELDAudioCue::HitBasic;
-    Audio->PlayAt(Cue, At, OtherGain * ((HitFlags & LDObservation::Critical) ? 1.25f : 1.f));
+}
+
+void LDAudioFeel::BodyCue(const UObject& BodyContext, bool bOwnBody, ELDAudioCue Cue, const FVector& At)
+{
+    if (ULDAudioSubsystem* Audio = AudioOf(BodyContext)) { Body(*Audio, Cue, bOwnBody, At); }
 }
 
 void LDAudioFeel::Reaction(const UObject& BodyContext, bool bOwnBody, uint8 Reaction, const FVector& At)
@@ -132,21 +156,21 @@ void LDAudioFeel::StateOnset(const UObject& BodyContext, bool bOwnBody, int32 In
     if (ULDAudioSubsystem* Audio = AudioOf(BodyContext)) { Body(*Audio, Cues[Index], bOwnBody, At, bOwnBody ? 1.f : OtherStateGain / OtherGain); }
 }
 
-void LDAudioFeel::Fall(const UObject& BodyContext, const FVector& At)
+void LDAudioFeel::Fall(const UObject& BodyContext, const FVector& At, bool bCamp)
 {
     // A knockout is a high-value event for everyone who sees it, so it plays at the threat level, not as a plain blow.
-    if (ULDAudioSubsystem* Audio = AudioOf(BodyContext)) { Audio->PlayAt(ELDAudioCue::BodyFall, At, OtherDangerGain); }
+    if (ULDAudioSubsystem* Audio = AudioOf(BodyContext)) { Audio->PlayAt(bCamp ? ELDAudioCue::MobDeath : ELDAudioCue::BodyFall, At, OtherDangerGain); }
 }
 
 void LDAudioFeel::Confirm(const UObject& Context, uint8 HitFlags, float Volume)
 {
     ULDAudioSubsystem* Audio = AudioOf(Context);
     if (!Audio) { return; }
-    // The impact body under every own landed hit; its accent names the tier (an ordinary hit, a critical hit, a kill).
+    // The impact body under every own landed hit; its accent names the tier (an ordinary hit, a critical hit, a broken
+    // shield). A kill takes the ordinary accent: the kill itself sounds the room-public KillNotice.
     Audio->Play(ELDAudioCue::SelfDealtImpact, Volume);
     switch (LDHitFeel::TierOf(HitFlags))
     {
-    case LDHitFeel::ETier::Kill: Audio->Play(ELDAudioCue::SelfDealtKill, Volume); break;
     case LDHitFeel::ETier::Critical: Audio->Play(ELDAudioCue::SelfDealtCrit, Volume); break;
     case LDHitFeel::ETier::ShieldBreak: Audio->Play(ELDAudioCue::SelfShieldBreak, Volume); break;
     default: Audio->Play(ELDAudioCue::SelfDealtAccent, Volume); break;
@@ -158,7 +182,7 @@ void LDAudioFeel::CreationBurst(const UObject& Context, bool bOwn, uint8 Element
     ULDAudioSubsystem* Audio = AudioOf(Context);
     if (!Audio) { return; }
     // A creation stands somewhere in the world, so even the own one sounds where it is. The blast is the low, long finisher;
-    // its element's hit names what went off (chill and rot have no hit of their own and take the magic one).
+    // its element's hit names what went off.
     const float Gain = bOwn ? 1.f : OtherDangerGain;
     Audio->PlayAt(ELDAudioCue::HitFinisher, At, Gain);
     const ELDAudioCue Layer = [Elements]
@@ -168,8 +192,8 @@ void LDAudioFeel::CreationBurst(const UObject& Context, bool bOwn, uint8 Element
         case ELDCombatElement::Fire: return ELDAudioCue::HitFire;
         case ELDCombatElement::Water: return ELDAudioCue::HitWater;
         case ELDCombatElement::Shock: return ELDAudioCue::HitElectric;
-        case ELDCombatElement::Chill:
-        case ELDCombatElement::Rot: return ELDAudioCue::HitMagic;
+        case ELDCombatElement::Chill: return ELDAudioCue::HitChill;
+        case ELDCombatElement::Rot: return ELDAudioCue::HitRot;
         default: return ELDAudioCue::None;
         }
     }();
@@ -202,4 +226,43 @@ void LDAudioFeel::BodyEvent(const UObject& BodyContext, bool bOwnBody, uint8 Eve
     case LDObservation::EventAttached: Body(*Audio, ELDAudioCue::HitMagic, bOwnBody, At, .6f); break;
     default: break;
     }
+}
+
+void LDAudioFeel::HitMarks(const UObject& BodyContext, bool bOwnBody, uint8 HitFlags, bool bMine, const FVector& At)
+{
+    ULDAudioSubsystem* Audio = AudioOf(BodyContext);
+    if (!Audio) { return; }
+    if (HitFlags & LDObservation::BasicWound) { Body(*Audio, ELDAudioCue::WoundSplat, bOwnBody, At); }
+    if (HitFlags & LDObservation::Swapped) { Body(*Audio, ELDAudioCue::SwapArrive, bOwnBody, At); }
+    if (HitFlags & LDObservation::Threaded) { Body(*Audio, ELDAudioCue::TapeCatch, bOwnBody, At); }
+    if ((HitFlags & LDObservation::Critical) && !bMine) { Body(*Audio, ELDAudioCue::CritTaken, bOwnBody, At); }
+}
+
+ELDAudioCue LDAudioFeel::CreationEdgeCue(bool bOwn, ELDObservedProjectileLook Look, bool bEnd)
+{
+    using ELook = ELDObservedProjectileLook;
+    return bEnd
+        ? (Look == ELook::Chalk || Look == ELook::Sock || Look == ELook::BookShadow ? ELDAudioCue::DropLand : ELDAudioCue::None)
+        : Look == ELook::ShardBurst ? ELDAudioCue::ShardBurst
+        : Look == ELook::AreaFire ? ELDAudioCue::AreaIgnite
+        : Look == ELook::Bag ? ELDAudioCue::BagLand
+        : Look == ELook::FlyerArmed ? ELDAudioCue::FlyerArmed
+        // The own flight sounds from its release; another's whizzes as it comes into view, its caster seen or not.
+        : !bOwn && (Look == ELook::Chalk || Look == ELook::Sock || Look == ELook::FistWind || Look == ELook::ChalkReturn
+            || Look == ELook::SockReturn) ? ELDAudioCue::FlightPass : ELDAudioCue::None;
+}
+
+void LDAudioFeel::CreationEdge(const UObject& Context, bool bOwn, ELDObservedProjectileLook Look, bool bEnd, const FVector& At)
+{
+    const ELDAudioCue Cue = CreationEdgeCue(bOwn, Look, bEnd);
+    if (Cue == ELDAudioCue::None) { return; }
+    if (ULDAudioSubsystem* Audio = AudioOf(Context))
+    {
+        Audio->PlayAt(Cue, At, bOwn ? 1.f : Cue == ELDAudioCue::FlightPass ? OtherDangerGain : OtherGain);
+    }
+}
+
+void LDAudioFeel::WorldCue(const UObject& Context, ELDAudioCue Cue, const FVector& At, float Gain)
+{
+    if (ULDAudioSubsystem* Audio = AudioOf(Context)) { Audio->PlayAt(Cue, At, Gain); }
 }

@@ -4,7 +4,6 @@
 #include "Combat/LDTacticalRules.h"
 #include "Character/LDCharacter.h"
 #include "Development/LDDemoContentCatalog.h"
-#include "Framework/LDLifeAuthority.h"
 
 // #147 build v7 keywords on Combat's body records (docs/systems/COMBAT_AND_GROWTH.md, "构筑 v7 战斗原语"); the pure
 // rules live in LDCombatKeywords.cpp.
@@ -22,13 +21,6 @@ bool ALDCombatDirector::KeywordTerms(FLDKeywordTerms& Out, FString& Error) const
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Content) { Error=TEXT("Keyword rules require the approved Demo content."); return false; }
     Out=FLDKeywordTerms::From(Content->Get().Parameters);
-    // Spec §11.1 heat day: every burn tick hits DAILY.HeatBurnTickScale harder.
-    if (const ILDLifeAuthority* Mode=Authority(); Mode && Mode->HasDaily(ELDDailyModifier::Heat))
-    {
-        const int64 Scale=Content->Get().Parameters.Daily.HeatBurnTickScaleBp;
-        Out.BurnPerSecP2=Out.BurnPerSecP2*Scale/10000;
-        Out.BurnAPRatioBp=Out.BurnAPRatioBp*Scale/10000;
-    }
     return true;
 }
 

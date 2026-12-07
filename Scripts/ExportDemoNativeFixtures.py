@@ -649,16 +649,14 @@ def parameter_projection(parameters):
     }
     d = lambda key: parameters["DAILY." + key]
     result["Daily"] = {
-        "Count": d("Count"), "RainIntervalMs": scalar(d("RainIntervalSec")), "RainPuddles": d("RainPuddles"),
-        "RainPuddleMs": scalar(d("RainPuddleSec")), "RainWetBonusMs": scalar(d("RainWetBonusSec")),
-        "ColdFreezeMs": scalar(d("ColdFreezeSec")), "ColdChillBonusMs": scalar(d("ColdChillBonusSec")),
-        "BlackoutVisionCutBp": scalar(d("BlackoutVisionCut")), "BlackoutShockScaleBp": scalar(d("BlackoutShockScale")),
+        "VoteCandidates": d("VoteCandidates"), "VoteMs": scalar(d("VoteSec")), "FogVisionCutBp": scalar(d("FogVisionCut")),
         "TyphoonIntervalMs": scalar(d("TyphoonIntervalSec")), "TyphoonPushCm": rational(d("TyphoonPushCm")),
-        "HeatBurnTickScaleBp": scalar(d("HeatBurnTickScale")), "SalePriceScaleBp": scalar(d("SalePriceScale")),
-        "DeliveryLandMs": [scalar(value) for value in d("DeliveryLandSec")], "DeliveryExpireMs": scalar(d("DeliveryExpireSec")),
-        "PatrolBossAppearMs": scalar(d("PatrolBossAppearSec")), "ExamMonsterXPScaleBp": scalar(d("ExamMonsterXPScale")),
-        "ExamRespawnBonusMs": scalar(d("ExamRespawnBonusSec")), "GymDashCooldownCutBp": scalar(d("GymDashCooldownCut")),
-        "RumorLeaders": d("RumorLeaders"),
+        "TyphoonWarnMs": scalar(d("TyphoonWarnSec")), "BumperDashCooldownCutBp": scalar(d("BumperDashCooldownCut")),
+        "BumperPushCm": rational(d("BumperPushCm")), "PinballBounceRatioBp": scalar(d("PinballBounceRatio")),
+        "PinballBounceCount": d("PinballBounceCount"), "PinballTransferRatioBp": scalar(d("PinballTransferRatio")),
+        "SwapIntervalMs": scalar(d("SwapIntervalSec")), "SwapWarnMs": scalar(d("SwapWarnSec")),
+        "ContagionRadiusCm": rational(d("ContagionRadiusCm")), "ContagionCooldownMs": scalar(d("ContagionCooldownSec")),
+        "LivestreamRefreshMs": scalar(d("LivestreamRefreshSec")),
     }
     a = lambda key: parameters["AFFIX." + key]
     result["Affix"] = {

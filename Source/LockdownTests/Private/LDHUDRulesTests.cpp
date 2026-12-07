@@ -465,17 +465,70 @@ bool FLDHUDPacingViewTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Every refused choice says why in one line"),!LDHUD::SpawnChoiceText(ELDSpawnChoiceResult::NoChoice).IsEmpty()
         &&LDHUD::SpawnChoiceText(ELDSpawnChoiceResult::OutOfRange)!=LDHUD::SpawnChoiceText(ELDSpawnChoiceResult::NoChoice));
 
-    const FLDDemoContentParameters Params;
+    FLDDemoContentParameters Params;
     TSet<FString> Glyphs;
     for(int32 Id=1;Id<=LDPacing::DailyModifiers;++Id)
     {
         const ELDDailyModifier Modifier=ELDDailyModifier(Id);
-        TestTrue(FString::Printf(TEXT("Hotspot %d has a name, a glyph and a hover line"),Id),
-            FString(LDTerms::DailyName(Modifier)).Len()>0&&FString(LDTerms::DailyGlyph(Modifier)).Len()>0
+        TestTrue(FString::Printf(TEXT("Hotspot %d has a name, a one-character glyph and a rule line"),Id),
+            FString(LDTerms::DailyName(Modifier)).Len()>0&&FString(LDTerms::DailyGlyph(Modifier)).Len()==1
             &&!LDHUD::DailyDescription(Modifier,Params).IsEmpty());
         Glyphs.Add(LDTerms::DailyGlyph(Modifier));
     }
     TestEqual(TEXT("Every hotspot glyph is distinct"),Glyphs.Num(),LDPacing::DailyModifiers);
+    // The rule lines take their numbers from content, distances in metres.
+    Params.Daily.SwapIntervalMs=45000;Params.Daily.SwapWarnMs=4000;
+    Params.Daily.TyphoonIntervalMs=20000;Params.Daily.TyphoonWarnMs=3000;Params.Daily.TyphoonPushCm.Numerator=400;Params.Daily.TyphoonPushCm.Denominator=1;
+    Params.Daily.FogVisionCutBp=5000;
+    TestEqual(TEXT("The swap line names its period and warning"),LDHUD::DailyDescription(ELDDailyModifier::Swap,Params),
+        FString(TEXT("每 45 秒全场两两换位置，换前 4 秒告诉你和谁换")));
+    TestEqual(TEXT("The typhoon line gives the push in metres"),LDHUD::DailyDescription(ELDDailyModifier::Typhoon,Params),
+        FString(TEXT("每 20 秒顺风刮一阵，人和地面状态吹走 4 米，提前 3 秒预告")));
+    TestEqual(TEXT("The fog line gives the cut as a share"),LDHUD::DailyDescription(ELDDailyModifier::Fog,Params),FString(TEXT("所有人的视野缩小 50%")));
+
+    // The vote (APP_SPEC §2.1): public voters per candidate, the own ballot, the leaders, the tally and the countdown.
+    {
+        FLDLobbyView Lobby;
+        const FGuid Me=FGuid::NewGuid(),Other=FGuid::NewGuid(),Bot=FGuid::NewGuid();
+        for(const FGuid& Id:{Me,Other,Bot})
+        {
+            FLDLobbyMember& Member=Lobby.Members.AddDefaulted_GetRef();Member.ContenderId=Id;
+            Member.Kind=Id==Bot?ELDContenderKind::OpponentAI:ELDContenderKind::Human;
+        }
+        FLDDailyView Daily;Daily.Segment=1;Daily.bVoteOpen=true;Daily.VoteClosesAtMs=20000;
+        Daily.Candidates={ELDDailyModifier::Ice,ELDDailyModifier::Swap,ELDDailyModifier::Overtime};
+        const auto Ballot=[&Daily](const FGuid& Who,uint8 Choice){FLDDailyBallotView& Entry=Daily.Ballots.AddDefaulted_GetRef();Entry.Contender=Who;Entry.Choice=Choice;};
+        Ballot(Me,1);Ballot(Other,1);Ballot(Bot,7);
+        const LDHUD::FDailyVoteView Vote=LDHUD::DailyVote(Daily,Lobby,Me,true,6000,20000);
+        TestTrue(TEXT("Each candidate lists its voters' seats; a ballot outside the candidates is left out"),
+            Vote.Candidates.Num()==3&&Vote.Candidates[0].VoterSeats.IsEmpty()&&Vote.Candidates[1].VoterSeats==TArray<int32>({0,1})
+            &&Vote.Candidates[2].VoterSeats.IsEmpty());
+        TestTrue(TEXT("The own ballot and the leader are marked"),Vote.Mine==1&&Vote.Candidates[1].bMine&&Vote.Candidates[1].bLead
+            &&!Vote.Candidates[0].bLead&&!Vote.Candidates[0].bMine);
+        TestEqual(TEXT("The tally counts in candidate order"),Vote.Tally,FString(TEXT("0 : 2 : 0")));
+        TestTrue(TEXT("The countdown runs to the close as a share of the vote's length"),Vote.Countdown==TEXT("0:14")&&FMath::IsNearlyEqual(Vote.Left,.7f));
+        TestEqual(TEXT("The subtitle names the segment the vote decides"),Vote.Subtitle,FString(TEXT("野外 2/3 的规矩，票多的算")));
+        TestTrue(TEXT("A human contender may vote"),Vote.bCanVote);
+        TestFalse(TEXT("An AI contender never votes"),LDHUD::DailyVote(Daily,Lobby,Bot,true,6000,20000).bCanVote);
+        TestFalse(TEXT("Someone outside the roster only watches"),LDHUD::DailyVote(Daily,Lobby,FGuid::NewGuid(),true,6000,20000).bCanVote);
+        TestTrue(TEXT("Without the clock no countdown is guessed"),LDHUD::DailyVote(Daily,Lobby,Me,false,0,20000).Countdown.IsEmpty());
+        Daily.Segment=3;
+        TestEqual(TEXT("The final's vote says so"),LDHUD::DailyVote(Daily,Lobby,Me,true,6000,20000).Subtitle,FString(TEXT("终局的规矩，票多的算")));
+        Daily.Ballots.Reset();
+        TestFalse(TEXT("With no ballot nothing leads"),LDHUD::DailyVote(Daily,Lobby,Me,true,6000,20000).Candidates[0].bLead);
+        Daily.bVoteOpen=false;
+        TestFalse(TEXT("A closed vote takes no ballot"),LDHUD::DailyVote(Daily,Lobby,Me,true,6000,20000).bCanVote);
+        TestTrue(TEXT("Segment labels"),LDHUD::DailySegmentLabel(0)==TEXT("野外 1/3")&&LDHUD::DailySegmentLabel(3)==TEXT("终局"));
+        TestTrue(TEXT("Every refused ballot says why in one line"),!LDHUD::DailyVoteText(ELDDailyVoteResult::NotOpen).IsEmpty()
+            &&LDHUD::DailyVoteText(ELDDailyVoteResult::NotOpen)!=LDHUD::DailyVoteText(ELDDailyVoteResult::BadChoice));
+        // The warnings.
+        TestEqual(TEXT("North is world -Y, east +X"),LDHUD::CompassWord(FVector2D(1.,-1.).GetSafeNormal()),FString(TEXT("东北")));
+        TestEqual(TEXT("The typhoon warning names the seconds and the way it blows"),LDHUD::TyphoonWarning(FVector2D(0.,1.),2100),FString(TEXT("台风 3 秒后往南刮")));
+        TestEqual(TEXT("The swap warning names the partner"),LDHUD::SwapWarning(TEXT("阿梅"),3500),FString(TEXT("4 秒后和 阿梅 换位置")));
+        Daily.SwapPairs={Other,Me};
+        TestTrue(TEXT("The swap partner comes from the announced pair"),LDHUD::SwapPartner(Daily,Me)==Other&&LDHUD::SwapPartner(Daily,Other)==Me
+            &&!LDHUD::SwapPartner(Daily,Bot).IsValid());
+    }
     for(int32 Id=1;Id<=LDPacing::CampAffixes;++Id)
     {
         const ELDCampAffix Affix=ELDCampAffix(Id);

@@ -743,12 +743,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     const ALDCharacter* MarkerBody = Own.LifePhase==ELDLifePhase::Alive && Own.BodyRef.IsValid() ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;
     const FGroundInk GroundInk{G, E, Projector, Relay, Frame, LDObservation::MapCoverageBounds(World), FVector2D(ToLocalX, ToLocalY), Base+1};
     PaintGroundIndicators(GroundInk, *PC, MarkerBody);
-    // The opening's day plates on the top band: a world label that would reach into them is not drawn (the plates stay put).
-    FBox2D Plates(ForceInit);
-    if(PC->HUDUI){const FBox2D Abs=PC->HUDUI->DayPlatesAbsolute();if(Abs.bIsValid){Plates=FBox2D(G.AbsoluteToLocal(Abs.Min),G.AbsoluteToLocal(Abs.Max));}}
-    auto Culled=[&Size,&Plates](float X,float Y)
+    auto Culled=[&Size](float X,float Y)
     {
-        if(Plates.bIsValid&&X>Plates.Min.X-80.f&&X<Plates.Max.X+80.f&&Y>Plates.Min.Y&&Y<Plates.Max.Y+70.f){return true;}
         return X<-WorldLabelCullMargin||X>Size.X+WorldLabelCullMargin||Y<0.f||Y>Size.Y+WorldLabelCullMargin;
     };
     const float TextScale=PC->Controls?PC->Controls->TextScale:1.f;
@@ -877,7 +873,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Extent,FSlateLayoutTransform(At)),Text,Font,ESlateDrawEffect::None,Ink);
         Bottom=At.Y;
     };
-    // Pickups use the same owner-authorized frame as the minimap and the rest of the world labels.
+    // The own active runes; runes lying in the world are colored cross models (ALDRecoveryOrbMarker), not icons.
     const auto PaintRune = [&](ELDFieldPickupKind Kind, const FVector2f& At, float Side)
     {
         static const TCHAR* Icons[] =
@@ -904,18 +900,6 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         FSlateDrawElement::MakeBox(E, Base+6, G.ToPaintGeometry(FVector2f(Side,Side), FSlateLayoutTransform(At)),
             Brush, ESlateDrawEffect::None, FLinearColor::White);
     };
-    if (Frame)
-    {
-        for (const FLDObservedRecoveryOrb& Pickup : Frame->RecoveryOrbs)
-        {
-            if (Pickup.Kind == ELDFieldPickupKind::Recovery) { continue; }
-            FVector2D Screen;
-            if (!Projector.Project(FVector(Pickup.PositionCm) + FVector(0,0,36.), Screen)) { continue; }
-            const FVector2f At(float(Screen.X)*ToLocalX, float(Screen.Y)*ToLocalY);
-            const float Side = 27.f * TextScale;
-            if (!Culled(At.X, At.Y)) { PaintRune(Pickup.Kind, At - FVector2f(Side*.5f,Side*.5f), Side); }
-        }
-    }
     if (Frame && Content)
     {
         for (const auto& Effect : Frame->Projectiles)

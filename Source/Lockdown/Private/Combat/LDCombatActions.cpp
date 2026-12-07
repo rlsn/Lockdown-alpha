@@ -1819,10 +1819,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // The duration is fixed at the actual release moment; later build changes never move this endpoint. The innate
     // dash issues its whole cooldown without haste.
     int64 DurationMs=bInnate ? Innate.CooldownMs : 0, ReadyAt=0;
-    // Spec §11.1 gym day: the dash recovers DAILY.GymDashCooldownCut sooner.
-    if (bInnate && Authority() && Authority()->HasDaily(ELDDailyModifier::Gym))
+    // 碰碰车: the D dash recovers DAILY.BumperDashCooldownCut sooner.
+    if (bInnate && Authority() && Authority()->HasDaily(ELDDailyModifier::Bumper))
     {
-        DurationMs=FMath::Max<int64>(1,DurationMs*(10000-Content->Get().Parameters.Daily.GymDashCooldownCutBp)/10000);
+        DurationMs=FMath::Max<int64>(1,DurationMs*(10000-Content->Get().Parameters.Daily.BumperDashCooldownCutBp)/10000);
     }
     if (!bInnate && !LDTactical::CooldownDurationMs(BaseCooldownMs,Body.AttributeProjection.Final.CooldownHasteP2,
             Content->Get().Formulas.HasteScaleP2,DurationMs,Error)) { return false; }
@@ -2205,7 +2205,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             FLDCombatShoveTerms Shove;
             if (!bInnate && !ShoveTermsOf(Body,Source,Shove,Error)) { return false; }
             const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Trains.IsEmpty() || !Shove.Shoves.IsEmpty();
-            if (bCards || bEmpowerMove || bPierceDash || bCrashDash)
+            // 碰碰车: the innate D dash knocks the contenders it runs into (ResolveDashContacts).
+            const bool bBumper=bInnate && Mode->HasDaily(ELDDailyModifier::Bumper);
+            if (bCards || bEmpowerMove || bPierceDash || bCrashDash || bBumper)
             {
                 Body.DashContact=MakeShared<FLDCombatDashContact>();
                 Body.DashContact->EffectId=EffectId;
@@ -2222,6 +2224,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 Body.DashContact->bEmpowered=bEmpowerMove;
                 Body.DashContact->TravelCm=bPierceDash || bCrashDash ? Distance : 0.;
                 Body.DashContact->Shove=MoveTemp(Shove);
+                Body.DashContact->bBumper=bBumper;
             }
             break;
         }

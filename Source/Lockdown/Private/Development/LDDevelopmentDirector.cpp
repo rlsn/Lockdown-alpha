@@ -1232,7 +1232,6 @@ bool ALDDevelopmentDirector::StockRestShops(const FLDGameplayWritePermit& Permit
         FLDProgressionState Next = Pair.Value.Progression;
         if (Next.Revision == MAX_uint64) { Error = FString::Printf(TEXT("the progression revision of %s is exhausted"), *LDLog::Id(Pair.Key)); return false; }
         const ELDGrowthReason Reason = LDProgression::StockShop(Content->Get(), Pair.Value.Build, Next, MatchSecret, Pair.Key, true);
-        Next.Shop.bSale = GameMode->HasDaily(ELDDailyModifier::Sale);
         if (Reason != ELDGrowthReason::None)
         {
             Error = FString::Printf(TEXT("the rest shop of %s does not stock: %s"), *LDLog::Id(Pair.Key), LDGrowthWire::ReasonName(Reason));

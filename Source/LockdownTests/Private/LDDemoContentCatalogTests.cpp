@@ -495,9 +495,9 @@ bool FLDDemoContentProjectionTest::RunTest(const FString& Parameters)
             }
             const FUTF8ToTCHAR Decoded(reinterpret_cast<const ANSICHAR*>(Bundle.Content.GetData()), Bundle.Content.Num());
             const FString Canonical(Decoded.Length(), Decoded.Get());
-            const int32 Upper = Canonical.Find(TEXT("\"DAILY.RainPuddleSec\""), ESearchCase::CaseSensitive);
-            const int32 Lower = Canonical.Find(TEXT("\"DAILY.RainPuddles\""), ESearchCase::CaseSensitive);
-            TestTrue(TEXT("Compiler case-sensitive RainPuddleSec-before-RainPuddles key order survives native canonical validation"),
+            const int32 Upper = Canonical.Find(TEXT("\"CARDS.RerollWeightFade\""), ESearchCase::CaseSensitive);
+            const int32 Lower = Canonical.Find(TEXT("\"CARDS.RerollsPerRest\""), ESearchCase::CaseSensitive);
+            TestTrue(TEXT("Compiler case-sensitive RerollWeightFade-before-RerollsPerRest key order survives native canonical validation"),
                 Upper >= 0 && Lower > Upper);
         }
         for (const FString& Path : Case.ChangedPaths)

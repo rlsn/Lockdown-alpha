@@ -127,8 +127,6 @@ struct FLDShopSlot
 struct FLDShopState
 {
     bool bStocked = false;
-    // Spec §11.1 sale day: every price of this shop is DAILY.SalePriceScale (rounded up).
-    bool bSale = false;
     uint64 Revision = 0;
     TArray<FLDShopSlot> Slots;
     int32 Refreshes = 0;

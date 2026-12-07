@@ -360,16 +360,10 @@ const TCHAR* LDDevTest::OpLabel(ELDDevTestOp Op)
     }
 }
 
-bool LDDevTest::DecodeDailyPreset(int64 Amount, TArray<ELDDailyModifier>* Out)
+bool LDDevTest::DecodeDailyPreset(int64 Amount, ELDDailyModifier* Out)
 {
-    if (Out) { Out->Reset(); }
-    if (Amount == 0) { return true; }
-    const int64 First = Amount % 16;
-    const int64 Second = Amount / 16;
-    if (Amount < 0 || First < 1 || First > LDPacing::DailyModifiers || Second < 1 || Second > LDPacing::DailyModifiers || First == Second)
-    {
-        return false;
-    }
-    if (Out) { Out->Add(ELDDailyModifier(First)); Out->Add(ELDDailyModifier(Second)); }
+    if (Out) { *Out = ELDDailyModifier::None; }
+    if (Amount < 0 || Amount > LDPacing::DailyModifiers) { return false; }
+    if (Out) { *Out = ELDDailyModifier(Amount); }
     return true;
 }

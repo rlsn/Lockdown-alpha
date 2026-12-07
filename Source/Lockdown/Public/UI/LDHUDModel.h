@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "Audio/LDAudioTypes.h"
 #include "Combat/LDCombatTypes.h"
 #include "Combat/LDMilestones.h"
 #include "Development/LDDemoContentDefinitions.h"
@@ -7,6 +8,7 @@
 #include "Development/LDProgressionRules.h"
 #include "Framework/LDCaptureTypes.h"
 #include "Framework/LDMatchLifecycleTypes.h"
+#include "Framework/LDPacingTypes.h"
 #include "Vision/LDViewTypes.h"
 
 // Local presentation only. Other-subject formatting accepts an authorized observed unit plus public
@@ -222,9 +224,49 @@ namespace LDHUD
     LOCKDOWN_API FTimelineView TimelineBanner(const FLDPublicMatchView& Public,const FGuid& Self,bool bClock,int64 NowMs);
     LOCKDOWN_API bool TimelineDetailVisible(const FLDPublicMatchView& Public,const FTimelineView& Timeline,bool bChoicesRestOpen);
     LOCKDOWN_API FString RestReadyText(ELDRestReadyResult Result);
-    // ---- P6 (spec §10-§12): daily modifiers, camp affixes and the death screen's spawn choice ----
-    // The hover text of a daily modifier or a camp affix, its numbers from the approved content.
+    // ---- P6 (spec §10-§12): hotspots, camp affixes and the death screen's spawn choice ----
+    // A hotspot's rule in one short line (APP_SPEC §2.1), or a camp affix's hover text, numbers from the approved content
+    // (distances in metres).
     LOCKDOWN_API FString DailyDescription(ELDDailyModifier Modifier,const FLDDemoContentParameters& Parameters);
+    // The field segment a hotspot vote decides: "野外 N/3" for a timed segment (0..2), "终局" for the final (3).
+    LOCKDOWN_API FString DailySegmentLabel(int32 Segment);
+    // The hotspot vote as the HUD shows it (APP_SPEC §2.1): each candidate with its voters (public), the own ballot and the
+    // leading candidates; malformed ballots (a choice outside the candidates) are left out. Only a human contender of the
+    // roster may vote; anyone else sees it read-only.
+    struct FDailyCandidateView
+    {
+        ELDDailyModifier Modifier=ELDDailyModifier::None;
+        // The voters' seats (SeatOf, INDEX_NONE for one the roster does not list) in ballot order.
+        TArray<int32> VoterSeats;
+        bool bMine=false;
+        // Most ballots, and at least one.
+        bool bLead=false;
+    };
+    struct FDailyVoteView
+    {
+        TArray<FDailyCandidateView> Candidates;
+        // The own ballot's candidate index; INDEX_NONE when none.
+        int32 Mine=INDEX_NONE;
+        bool bCanVote=false;
+        // Until it closes: the time left as m:ss and its share of DAILY.VoteSec (-1 without a clock or a length).
+        FString Countdown;
+        float Left=-1.f;
+        // "野外 2/3 的规矩，票多的算" / "终局的规矩，票多的算".
+        FString Subtitle;
+        // The counts in candidate order, "3 : 1 : 0".
+        FString Tally;
+    };
+    LOCKDOWN_API FDailyVoteView DailyVote(const FLDDailyView& Daily,const FLDLobbyView& Lobby,const FGuid& Self,bool bClock,int64 NowMs,int64 VoteMs);
+    // One-line answer to a refused hotspot ballot.
+    LOCKDOWN_API FString DailyVoteText(ELDDailyVoteResult Result);
+    // The eight-way compass word of a ground direction (world -Y is north, +X east, as the minimap's 固定正北); empty for zero.
+    LOCKDOWN_API FString CompassWord(const FVector2D& Direction);
+    // 通知 ③: the public typhoon warning, "台风 3 秒后往东北刮"; 通知 ②: the own swap warning, "4 秒后和 阿梅 换位置".
+    // Seconds are whole, rounded up, at least 1.
+    LOCKDOWN_API FString TyphoonWarning(const FVector2D& Wind,int64 RemainingMs);
+    LOCKDOWN_API FString SwapWarning(const FString& Partner,int64 RemainingMs);
+    // The swap partner of Self from the announced pairs (two entries per pair); invalid when Self is in none.
+    LOCKDOWN_API FGuid SwapPartner(const FLDDailyView& Daily,const FGuid& Self);
     LOCKDOWN_API FString AffixDescription(ELDCampAffix Affix,const FLDDemoContentParameters& Parameters);
     // The own dead life's spawn candidates while its choice window is open: their count, the chosen one (INDEX_NONE: the first
     // is taken at the end) and the seconds left.
@@ -680,6 +722,9 @@ namespace LDHUD
     // One line per tier gained between two tier sets, for the unlock toast: "体格二档【回本】：……".
     LOCKDOWN_API TArray<FString> MilestoneUnlockNotices(const FLDDemoContentParameters& Parameters,const FLDMilestoneTiers& Before,
         const FLDMilestoneTiers& After);
+    // The one cue of a tier change between two tier sets: the highest tier newly opened (MilestoneTier1..3), else MilestoneLost
+    // when any tier closed, else None.
+    LOCKDOWN_API ELDAudioCue MilestoneCue(const FLDMilestoneTiers& Before,const FLDMilestoneTiers& After);
     // The shield beside the health figure: "护盾 120", with 千层's cap "护盾 120/300" and 存粮's overflow "· 溢出 40".
     LOCKDOWN_API FString ShieldAside(double ShieldPoints,const FLDCombatOwnerView* Combat);
     // 盾在人在 on an own channel bar: None without the top tier, Held while the shield meets the need, Broken below it.
@@ -688,6 +733,8 @@ namespace LDHUD
     // The one-line milestone notices since the last frame of this match (游斗, 接盘, 掏兜), oldest first.
     struct FMilestoneNoticeCounts { uint32 LeashHeld=0; uint32 Takeovers=0; uint32 Knocked=0; uint32 KnockedOff=0; };
     LOCKDOWN_API TArray<FString> MilestoneNotices(const FMilestoneNoticeCounts& Before,const FMilestoneNoticeCounts& After);
+    // The cue of those notices: a takeover (接盘) or an emblem the player knocked off (掏兜); None for the others.
+    LOCKDOWN_API ELDAudioCue MilestoneNoticeCue(const FMilestoneNoticeCounts& Before,const FMilestoneNoticeCounts& After);
     // The active in Q/W/E slot Slot, or None.
     LOCKDOWN_API FName ActiveInSlot(const FLDProgressionView& Progression,uint8 Slot);
     // "Q", "W" or "E": the server's slot name (widget names, observed contenders).
@@ -740,6 +787,9 @@ namespace LDHUD
     // service's result (the NPC points paid, the respec refund, the replaced or forgotten active), or a card taken (installed
     // or kept with the reason), installed, removed, skipped or rerolled. Keys names a learned or replaced slot.
     LOCKDOWN_API FString BuildReceiptText(const FLDBuildReceipt& Receipt,const FLDDemoContentDefinitions* Content,const FSlotKeys& Keys=FSlotKeys());
+    // The interface cue of an applied build command, played when its receipt arrives (build sounds follow the receipt, never
+    // the click). None for the point allocation (the ring plays UIAddPoint) and the reroll (the new offer plays UIOfferDeal).
+    LOCKDOWN_API ELDAudioCue BuildAppliedCue(ELDBuildCommandKind Kind);
     // 火 / 水 / 电.
     LOCKDOWN_API FString ElementName(ELDDemoElement Element);
     // A card's UI key: its definition id numbered with its serial (FName number), so copies of one definition stay apart
@@ -1346,7 +1396,7 @@ namespace LDHUD
     // event is a change between two observations of the same match: the first observation of a match only records the
     // state, so a screen that joins mid-match never replays what already happened. Told events: the flagpole opening, a
     // drop landing, being claimed and expiring, the Boss appearing, going down and leaving, camp markers being revealed,
-    // claimed and expiring, a new 上热搜 leader, and the final's emblem minted, picked up, dropped, delivered or expired and
+    // claimed and expiring, a new 上热搜 leader, each typhoon gust's warning (once, while it runs), and the final's emblem minted, picked up, dropped, delivered or expired and
     // each match point. An own reaction prompt of this match and the own current life is told
     // like a kill (but only as AssistPrompt, for the HUD's personal lane, never as a feed line), also on the first observation
     // of a match and when it was kept before the feed's first observation;
@@ -1383,6 +1433,8 @@ namespace LDHUD
         TMap<uint64,FGuid> EmblemCarriers;
         TMap<FGuid,int32> TurfScores;
         TSet<FGuid> MatchPointWas;
+        // 台风: the gust whose warning (its trigger time) was last told.
+        int64 TyphoonToldAtMs=0;
     };
 
     // ---- On-air broadcast chrome (APP_SPEC §7) ----

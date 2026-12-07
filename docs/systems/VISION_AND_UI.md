@@ -79,7 +79,7 @@
   房主在两端另见最多两个「+ AI」虚线位。顶栏是标题、房间地址与链接，底栏是规则、AI 加减、特效测试、准备人数与右下角的开始对局 / 准备。
 - **美术性能检测**：设置「界面」页诊断组的开关（`ToggleArtPerformance`，经 `ULDHUD::ToggleArtPerformance`），只在对局世界出现，每个新世界默认关闭、不存盘。开启后右上角显示本机每帧的 RHI Draw Calls（DP）、RHI 图元估算和当前视野内近期渲染的 Niagara 系统活跃粒子数。RHI 图元可包含多遍渲染，GPU 粒子读数有延迟。编辑器中 RHI 计数为进程总量。关闭后停止采样。
 - **设置页**（`ULDControlsPanel`）：画面草稿点“应用”才写盘并回读校验，关闭时丢弃未应用的草稿。应用改了窗口模式或分辨率时出「保留这些设置？N 秒后恢复」（`DisplayTrialSeconds` = 15 秒，界面计时），保留才留下；恢复、倒计时到点、返回键或关页都换回之前的值。「界面」页的「重置首局引导」调 `LDFirstMatchGuide::Reset`。
-- **主菜单与房间**（`ULDUIRoot`）：主菜单行右侧的灰字只读本机数据（`LDChainCodex`、`LDBuildBlueprintStore::ListViewable`）；主菜单的「构筑蓝图」打开 `ULDBlueprintPanel` 的只读文件列表（无本局记录）。房间左栏的规则行读 `MATCH.FieldSegmentSec`、`SHOWDOWN.DurationSec`、`TURF.WinScore` 与 `DAILY.Count`。
+- **主菜单与房间**（`ULDUIRoot`）：主菜单行右侧的灰字只读本机数据（`LDChainCodex`、`LDBuildBlueprintStore::ListViewable`）；主菜单的「构筑蓝图」打开 `ULDBlueprintPanel` 的只读文件列表（无本局记录）。房间左栏的规则行读 `MATCH.FieldSegmentSec`、`SHOWDOWN.DurationSec` 与 `TURF.WinScore`。
   失败提示只写一句话和下一步，句中只含 ASCII 的「（…）」（引擎枚举、拒绝码、配置键）收进「详情」。
 - **进场片花**（`ULDUIRoot::RefreshBumper`）：进房间世界、开局（`Starting`，或从 `Lobby` 直接进入野外）到本机投影到达、结算回房间（`Resetting`）与房间停止时盖在世界上，至少停留 1.2 秒后 0.3 秒淡出（界面计时）。
   席位状态只写服务器真有的事实：本机「载入中 / 就绪」、其他真人「已连接」、AI「就绪」，不画逐人载入进度；「怎么玩」每 5 秒换一张卡，键位读当前绑定。

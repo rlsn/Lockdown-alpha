@@ -2,6 +2,7 @@
 #include "Framework/LDGameMode.h"
 #include "Framework/LDGameInstance.h"
 #include "Framework/LDGameState.h"
+#include "Audio/LDAudioSubsystem.h"
 #include "Core/LDLog.h"
 #include "Framework/LDDemoEntry.h"
 #include "Engine/World.h"
@@ -106,6 +107,14 @@ void ALDPlayerController::ClientSeatDeparture_Implementation(uint32 Generation,u
     // The reliable RPC may arrive before the public phase or owner state. Keep it until the HUD sees its match.
     if (PendingSeatDepartures.Num() >= LDMatchLifecycle::MaxContenders) { PendingSeatDepartures.RemoveAt(0); }
     PendingSeatDepartures.Add({Generation, Seat, Name, bDisconnected, GetWorld()->GetRealTimeSeconds()});
+    // The feed line's sound: another seat left or lost its connection.
+    if (ULDAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr) { Audio->Play(ELDAudioCue::UINetDrop); }
+}
+
+void ALDPlayerController::ClientSeatReturn_Implementation(uint32 Generation)
+{
+    if (!IsLocalController() || !Generation || Generation < OwnerState.Match || !GetWorld() || GetWorld()->bIsTearingDown) { return; }
+    if (ULDAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr) { Audio->Play(ELDAudioCue::UINetBack); }
 }
 
 void ALDPlayerController::ClientReconnectTicket_Implementation(const FGuid& Ticket)

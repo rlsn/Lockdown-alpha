@@ -50,13 +50,16 @@ public:
     static constexpr const TCHAR* MusicClassPath = TEXT("/Game/Lockdown/Audio/SC_DemoMusic.SC_DemoMusic");
     static constexpr const TCHAR* SfxClassPath = TEXT("/Game/Lockdown/Audio/SC_DemoSfx.SC_DemoSfx");
     static constexpr const TCHAR* UIClassPath = TEXT("/Game/Lockdown/Audio/SC_DemoUI.SC_DemoUI");
-    // The single volume chain: MasterClass has exactly the bus children MusicClass, SfxClass and UIClass, every sound routes
-    // to one of them, and the user volumes override the four classes in UserMix (bus = master x its own volume).
+    static constexpr const TCHAR* AmbienceClassPath = TEXT("/Game/Lockdown/Audio/SC_DemoAmbience.SC_DemoAmbience");
+    // The single volume chain: MasterClass has exactly the bus children MusicClass, SfxClass, UIClass and AmbienceClass,
+    // every sound routes to one of them, and the user volumes override the five classes in UserMix (bus = master x its own
+    // volume).
     UPROPERTY(VisibleAnywhere) TObjectPtr<USoundClass> MasterClass;
     UPROPERTY(VisibleAnywhere) TObjectPtr<USoundMix> UserMix;
     UPROPERTY(VisibleAnywhere) TObjectPtr<USoundClass> MusicClass;
     UPROPERTY(VisibleAnywhere) TObjectPtr<USoundClass> SfxClass;
     UPROPERTY(VisibleAnywhere) TObjectPtr<USoundClass> UIClass;
+    UPROPERTY(VisibleAnywhere) TObjectPtr<USoundClass> AmbienceClass;
     // Exactly one entry per playable cue, in enum order.
     UPROPERTY(VisibleAnywhere) TArray<FLDAudioCueEntry> Cues;
     // Exactly one entry per music track, in enum order.

@@ -788,8 +788,11 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
         ALDCharacter* OtherActor=nullptr;
         const FLDBodyCombatState* Seen=Blocker ? StateFor(Blocker) : nullptr;
         FLDBodyCombatState* Other=Seen ? FindBody({Seen->Victim,Seen->Identity},&OtherActor) : nullptr;
+        // A respawn-protected contender run into takes no payload or handed-on push, as a direct hit would not reach it.
+        const ILDLifeAuthority* Lives=Authority();
         if (!Other || !OtherActor || Other==&Body || Other->bPendingDeath || IsIsolated(Push.SourceEntity,*Other)
-            || Other->Victim.EntityId==Push.SourceEntity) { return true; }
+            || Other->Victim.EntityId==Push.SourceEntity
+            || (Lives && Other->Victim.Kind==ELDVictimKind::Contender && Lives->IsContenderProtected(Other->Victim.EntityId))) { return true; }
         // projectile_pierce: the knocked body passes through the body it ran into, which takes the release's payload, and flies on.
         if (Push.KnockbackPierce>0 && LeftCm>10.)
         {

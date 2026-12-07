@@ -185,6 +185,7 @@ private:
     UFUNCTION() void HandleMusicVolumeChanged(float Value);
     UFUNCTION() void HandleSfxVolumeChanged(float Value);
     UFUNCTION() void HandleUiVolumeChanged(float Value);
+    UFUNCTION() void HandleAmbienceVolumeChanged(float Value);
     UFUNCTION() void HandleVolumeMouseCaptureBegin();
     UFUNCTION() void HandleVolumeMouseCaptureEnd();
     UFUNCTION() void HandleVolumeControllerCaptureBegin();

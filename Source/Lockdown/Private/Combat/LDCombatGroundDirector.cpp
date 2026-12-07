@@ -60,7 +60,7 @@ bool ALDCombatDirector::SpawnGround(ELDGroundStateKind Kind, const FLDElementApp
     Ground.StartMs=NowMs;
     const int64 Life=LifeMs>0 ? LifeMs : KindTerms.LifeMs;
     if (!FMath::IsFinite(Ground.RadiusCm) || Ground.RadiusCm<=0
-        || !LDMatchLifecycle::AddDurationMs(NowMs,Life,Ground.ExpiresAtMs,Error)
+        || !GroundLifeEndMs(NowMs,Life,Ground.ExpiresAtMs,Error)
         || !LDMatchLifecycle::AddDurationMs(NowMs,KindTerms.TickMs,Ground.NextTickMs,Error))
     {
         if (Error.IsEmpty()) { Error=TEXT("A ground state needs a positive radius and life."); }
@@ -147,10 +147,10 @@ bool ALDCombatDirector::ConvertGroundAt(const FVector& Foot, ELDCombatElement In
             Ground.VulnerableBp=0;
             Ground.AttackSlowBp=0;
             ++Ground.Version;
-            if (!LDMatchLifecycle::AddDurationMs(NowMs,Into.LifeMs,Ground.ExpiresAtMs,Error)
+            if (!GroundLifeEndMs(NowMs,Into.LifeMs,Ground.ExpiresAtMs,Error)
                 || !LDMatchLifecycle::AddDurationMs(NowMs,Into.TickMs,Ground.NextTickMs,Error)) { return false; }
         }
-        if (Conversion.bFog && Elements.bFogArea)
+        if (Conversion.bFog)
         {
             Fogs.RemoveAll([&Applier](const FLDCombatFog& Fog) { return Fog.Owner.SourceEntity==Applier.SourceEntity; });
             FLDCombatFog& Fog=Fogs.AddDefaulted_GetRef();
@@ -196,22 +196,24 @@ bool ALDCombatDirector::ConvertGroundAt(const FVector& Foot, ELDCombatElement In
 int64 ALDCombatDirector::NextGroundDueMs(int64 NowMs) const
 {
     int64 Due=MAX_int64;
-    const ILDLifeAuthority* Mode=Authority();
-    const bool bCold=Mode && Mode->HasDaily(ELDDailyModifier::Cold);
     for (const FLDGroundState& Ground : GroundStates)
     {
         if (Ground.NextTickMs>NowMs && Ground.NextTickMs<Ground.ExpiresAtMs) { Due=FMath::Min(Due,Ground.NextTickMs); }
         if (Ground.ExpiresAtMs>NowMs) { Due=FMath::Min(Due,Ground.ExpiresAtMs); }
-        if (bCold && Ground.Kind==ELDGroundStateKind::Puddle && ColdFreezeAtMs(Ground)>NowMs) { Due=FMath::Min(Due,ColdFreezeAtMs(Ground)); }
     }
     return Due;
 }
 
-int64 ALDCombatDirector::ColdFreezeAtMs(const FLDGroundState& Ground) const
+bool ALDCombatDirector::GroundLifeEndMs(int64 NowMs, int64 LifeMs, int64& OutMs, FString& Error) const
 {
-    const int64 FreezeMs=Catalog()->Get().Parameters.Daily.ColdFreezeMs;
-    const int64 At=Ground.StartMs>MAX_int64-FreezeMs ? MAX_int64 : Ground.StartMs+FreezeMs;
-    return FMath::Min(At,Ground.ExpiresAtMs);
+    // 环卫罢工: nothing is swept up until the rest clears the field (a tick still falls before MAX_int64).
+    if (const ILDLifeAuthority* Mode=Authority(); Mode && Mode->HasDaily(ELDDailyModifier::Littering))
+    {
+        if (LifeMs<=0) { Error=TEXT("A ground state needs a positive life."); return false; }
+        OutMs=MAX_int64;
+        return true;
+    }
+    return LDMatchLifecycle::AddDurationMs(NowMs,LifeMs,OutMs,Error);
 }
 
 bool ALDCombatDirector::AdvanceGround(int64 NowMs, FString& Error)
@@ -229,23 +231,6 @@ bool ALDCombatDirector::AdvanceGround(int64 NowMs, FString& Error)
         {
             Due.Add(Ground);
             if (!LDMatchLifecycle::AddDurationMs(Ground.NextTickMs,Kind.TickMs,Ground.NextTickMs,Error)) { return false; }
-        }
-    }
-    // Spec §11.1 cold day: a puddle turns to ice in place once it stood DAILY.ColdFreezeSec, or at the end of its own life
-    // when that comes first, so no puddle dries up unfrozen (the ice's own life runs from then).
-    if (const ILDLifeAuthority* Mode=Authority(); Mode && Mode->HasDaily(ELDDailyModifier::Cold))
-    {
-        const FLDGroundKindTerms& Ice=Terms.Of(ELDGroundStateKind::Ice);
-        for (FLDGroundState& Ground : GroundStates)
-        {
-            if (Ground.Kind!=ELDGroundStateKind::Puddle || NowMs<ColdFreezeAtMs(Ground)) { continue; }
-            Ground.Kind=ELDGroundStateKind::Ice;
-            Ground.StartMs=NowMs;
-            Ground.RadiusCm=Ice.RadiusCm;
-            if (!LDMatchLifecycle::AddDurationMs(NowMs,Ice.LifeMs,Ground.ExpiresAtMs,Error)
-                || !LDMatchLifecycle::AddDurationMs(NowMs,Ice.TickMs,Ground.NextTickMs,Error)) { return false; }
-            ++Ground.Version;
-            UE_LOG(LogLDCombat,Log,TEXT("LD_GROUND_FREEZE t=%lld id=%u"),NowMs,Ground.Id);
         }
     }
     GroundStates.RemoveAll([NowMs](const FLDGroundState& Ground) { return Ground.ExpiresAtMs<=NowMs; });
@@ -292,7 +277,10 @@ bool ALDCombatDirector::AdvanceGround(int64 NowMs, FString& Error)
                     NowMs,Error)) { return false; }
         }
     }
-    // Ice contact (the movement parameter) and Y23's standing start, read from every living body's foot now.
+    // Ice contact (the movement parameter) and Y23's standing start, read from every living body's foot now. Under 路面结冰
+    // every field body moves as on an enemy's ice everywhere.
+    const ILDLifeAuthority* Mode=Authority();
+    const bool bIceDay=Mode && Mode->HasDaily(ELDDailyModifier::Ice);
     for (auto& Pair : Bodies)
     {
         FLDBodyCombatState& Body=Pair.Value;
@@ -304,7 +292,8 @@ bool ALDCombatDirector::AdvanceGround(int64 NowMs, FString& Error)
             continue;
         }
         const FVector Foot=FootOf(*Actor);
-        bool bIce=false, bTurf=false;
+        bool bIce=bIceDay && !Body.bSuspended
+            && (Body.Victim.Kind!=ELDVictimKind::Contender || !Mode->IsInRestSpace(Body.Victim.EntityId)), bTurf=false;
         for (const FLDGroundState& Ground : GroundStates)
         {
             if (!LDCombatElements::GroundContains(Ground,Foot)) { continue; }

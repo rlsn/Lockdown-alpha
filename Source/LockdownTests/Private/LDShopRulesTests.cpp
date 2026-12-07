@@ -93,15 +93,6 @@ bool FLDGrowthShopStockTest::RunTest(const FString& Parameters)
     bGood &= TestEqual(TEXT("Prices: card, build-card offer"), FString::Printf(TEXT("%d/%d"),
         LDProgression::ShopPrice(Content.Parameters, ELDShopItemKind::Card, Progression.Shop),
         LDProgression::ShopBuildCardPrice(Content.Parameters, Progression.Shop)), FString::Printf(TEXT("%d/%d"), 3, 3));
-    {
-        // Spec §11.1 sale day: every price halves, rounded up; the free first refresh stays free.
-        FLDShopState Sale = Progression.Shop;
-        Sale.bSale = true;
-        bGood &= TestEqual(TEXT("Sale-day prices: card, build-card offer, first refresh"), FString::Printf(TEXT("%d/%d/%d"),
-            LDProgression::ShopPrice(Content.Parameters, ELDShopItemKind::Card, Sale),
-            LDProgression::ShopBuildCardPrice(Content.Parameters, Sale), LDProgression::ShopRefreshPrice(Content.Parameters, Sale)),
-            FString::Printf(TEXT("%d/%d/%d"), 2, 2, 0));
-    }
     // The vocabulary weighting favours cards sharing the build's keys in the weighted slots (statistically over many seeds).
     int32 Weighted = 0, Plain = 0;
     const uint32 Vocab = LDProgression::BuildVocab(Content, Of);

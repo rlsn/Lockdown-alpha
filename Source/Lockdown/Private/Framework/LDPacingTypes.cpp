@@ -5,9 +5,9 @@
 
 namespace LDPacingDetail
 {
-const TCHAR* const DailyIds[] = {TEXT("none"), TEXT("dm_rain"), TEXT("dm_cold"), TEXT("dm_blackout"), TEXT("dm_typhoon"),
-    TEXT("dm_heat"), TEXT("dm_sale"), TEXT("dm_delivery"), TEXT("dm_patrol"), TEXT("dm_exam"), TEXT("dm_gym"), TEXT("dm_overtime"),
-    TEXT("dm_rumor")};
+const TCHAR* const DailyIds[] = {TEXT("none"), TEXT("dm_ice"), TEXT("dm_fog"), TEXT("dm_typhoon"), TEXT("dm_bumper"),
+    TEXT("dm_pinball"), TEXT("dm_swap"), TEXT("dm_livestream"), TEXT("dm_contagion"), TEXT("dm_littering"), TEXT("dm_overtime"),
+    TEXT("dm_patrol")};
 const TCHAR* const AffixIds[] = {TEXT("none"), TEXT("ca_overtime"), TEXT("ca_teambuild"), TEXT("ca_fridge"), TEXT("ca_bonus"),
     TEXT("ca_layoff"), TEXT("ca_audit")};
 static_assert(UE_ARRAY_COUNT(DailyIds) == LDPacing::DailyModifiers + 1, "one id per daily modifier");
@@ -35,22 +35,69 @@ ELDDailyModifier LDPacing::DailyFromId(const FString& Id)
     return ELDDailyModifier::None;
 }
 
-void LDPacing::DrawDailyModifiers(uint64 Seed, int32 Count, TArray<ELDDailyModifier>& Out)
+bool LDPacing::DailyAllowed(ELDDailyModifier Modifier, int32 Segment)
+{
+    if (Segment < 0 || Segment >= DailySegments) { return false; }
+    const bool bFinal = Segment == DailySegments - 1;
+    switch (Modifier)
+    {
+    case ELDDailyModifier::Ice: case ELDDailyModifier::Fog: case ELDDailyModifier::Bumper: case ELDDailyModifier::Pinball:
+    case ELDDailyModifier::Contagion: case ELDDailyModifier::Littering:
+        return true;
+    case ELDDailyModifier::Typhoon: case ELDDailyModifier::Swap: case ELDDailyModifier::Overtime:
+        return !bFinal;
+    case ELDDailyModifier::Livestream:
+        return Segment == 1 || Segment == 2;
+    // The Boss walks the second and third segments; patrol day sends him out at the start of the second.
+    case ELDDailyModifier::Patrol:
+        return Segment == 1;
+    default:
+        return false;
+    }
+}
+
+void LDPacing::DrawDailyCandidates(uint64 Seed, int32 Segment, int32 Count, const TArray<ELDDailyModifier>& Used,
+    TArray<ELDDailyModifier>& Out)
 {
     Out.Reset();
-    TArray<int32> Pool;
-    for (int32 Index = 1; Index <= DailyModifiers; ++Index) { Pool.Add(Index); }
-    // Fisher-Yates prefix over the seeded stream: every subset of Count is equally likely.
+    TArray<ELDDailyModifier> Pool;
+    for (int32 Index = 1; Index <= DailyModifiers; ++Index)
+    {
+        const ELDDailyModifier Modifier = ELDDailyModifier(Index);
+        if (DailyAllowed(Modifier, Segment) && !Used.Contains(Modifier)) { Pool.Add(Modifier); }
+    }
+    // Fisher-Yates prefix over the seeded stream: every ordered subset of Count is equally likely.
     uint64 State = Seed;
-    const int32 Take = FMath::Clamp(Count, 0, DailyModifiers);
+    const int32 Take = FMath::Clamp(Count, 0, FMath::Min(Pool.Num(), MaxDailyCandidates));
     for (int32 Index = 0; Index < Take; ++Index)
     {
         State = LDAirdrop::Mix(State + 0x9E3779B97F4A7C15ull);
         const int32 Pick = Index + int32(State % uint64(Pool.Num() - Index));
         Pool.Swap(Index, Pick);
-        Out.Add(ELDDailyModifier(Pool[Index]));
+        Out.Add(Pool[Index]);
     }
-    Out.Sort();
+}
+
+ELDDailyModifier LDPacing::TallyDailyVote(const TArray<ELDDailyModifier>& Candidates, const TArray<FDailyBallot>& Ballots, uint64 Seed)
+{
+    if (Candidates.IsEmpty()) { return ELDDailyModifier::None; }
+    TArray<int32> Votes;
+    Votes.SetNumZeroed(Candidates.Num());
+    int32 Most = 0;
+    for (const FDailyBallot& Ballot : Ballots)
+    {
+        if (!Votes.IsValidIndex(Ballot.Choice)) { continue; }
+        Most = FMath::Max(Most, ++Votes[Ballot.Choice]);
+    }
+    if (Most == 0) { return Candidates[int32(LDAirdrop::Mix(Seed) % uint64(Candidates.Num()))]; }
+    // Among the ballots for a most-voted candidate, the lowest level decides, then the earlier roster seat.
+    const FDailyBallot* Decider = nullptr;
+    for (const FDailyBallot& Ballot : Ballots)
+    {
+        if (!Votes.IsValidIndex(Ballot.Choice) || Votes[Ballot.Choice] != Most) { continue; }
+        if (!Decider || Ballot.Level < Decider->Level || (Ballot.Level == Decider->Level && Ballot.Order < Decider->Order)) { Decider = &Ballot; }
+    }
+    return Candidates[Decider->Choice];
 }
 
 namespace LDPacingDetail
@@ -99,24 +146,14 @@ int64 LDPacing::ShortestFieldSegmentMs(const FLDDemoContentParameters& Parameter
     return Shortest;
 }
 
-int64 LDPacing::FieldRespawnWaitMs(const FLDDemoContentParameters& Parameters, int32 Level, bool bExamWeek)
+int64 LDPacing::FieldRespawnWaitMs(const FLDDemoContentParameters& Parameters, int32 Level)
 {
-    const int64 Wait = Parameters.RespawnBaseMs + Parameters.RespawnPerLevelMs * FMath::Max(Level, 0);
-    return Wait + (bExamWeek ? Parameters.Daily.ExamRespawnBonusMs : 0);
+    return Parameters.RespawnBaseMs + Parameters.RespawnPerLevelMs * FMath::Max(Level, 0);
 }
 
-ELDCampAffix LDPacing::RollAffix(const FLDDemoContentParameters& Parameters, bool bLowTier, bool bOvertimeDay, int64 Roll, int32 Pick)
+ELDCampAffix LDPacing::RollAffix(const FLDDemoContentParameters& Parameters, bool bLowTier, int64 Roll, int32 Pick)
 {
-    // Overtime day: every camp, Low ones included, spawns working overtime.
-    if (bOvertimeDay) { return ELDCampAffix::Overtime; }
     if (bLowTier) { return ELDCampAffix::None; }
     if (Roll < 0 || Roll >= Parameters.Affix.ChanceBp || Pick < 0 || Pick >= CampAffixes) { return ELDCampAffix::None; }
     return ELDCampAffix(Pick + 1);
-}
-
-int32 LDPacing::SalePrice(const FLDDemoContentParameters& Parameters, int32 Price, bool bSaleDay)
-{
-    if (!bSaleDay || Price <= 0) { return Price; }
-    const int64 Scaled = (int64(Price) * Parameters.Daily.SalePriceScaleBp + 9999) / 10000;
-    return int32(FMath::Max<int64>(1, Scaled));
 }

@@ -1,4 +1,5 @@
 #include "World/LDBreakableProp.h"
+#include "Audio/LDAudioFeel.h"
 
 #include "Character/LDHitVfx.h"
 #include "Components/BoxComponent.h"
@@ -325,11 +326,16 @@ void ALDBreakableProp::StartBurst()
     const FVector Foot = NearestSide(GetActorLocation());
     const float Scale = FMath::Clamp(float(Bounds().GetExtent().Size2D() / 120.), .4f, 1.4f);
     BreakEffect(World, DustEffect, Foot, Scale);
+    // The break sounds with its burst whatever the effect strength: a vehicle's blast and its sparks, a hydrant's jet, any
+    // other's debris.
     if (Finish == ELDBreakableFinish::Vehicle)
     {
         BreakEffect(World, SparkEffect, AttackPoint());
         BreakEffect(World, BlastEffect, Foot, Scale);
+        LDAudioFeel::WorldCue(*this, ELDAudioCue::PropBlast, Foot);
+        LDAudioFeel::WorldCue(*this, ELDAudioCue::PropSparks, AttackPoint(), LDAudioFeel::OtherGain);
     }
+    else { LDAudioFeel::WorldCue(*this, Finish == ELDBreakableFinish::Hydrant ? ELDAudioCue::HydrantBurst : ELDAudioCue::PropBreak, Foot); }
 }
 
 void ALDBreakableProp::MakeDebris(double Age)

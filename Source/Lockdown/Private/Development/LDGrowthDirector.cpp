@@ -337,12 +337,11 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
             return Finish(ELDRewardOutcome::PermanentlyRejected, GapReason);
         }
     }
-    // Spec §11.1 exam week and §11.2 team building scale a monster's XP (rounded down).
+    // Spec §11.2 team building scales a monster's XP (rounded down).
     if (!bContenderVictim)
     {
         const auto& P = Content->Get().Parameters;
         int64 Bp = 10000;
-        if (M->HasDaily(ELDDailyModifier::Exam)) { Bp = Bp * P.Daily.ExamMonsterXPScaleBp / 10000; }
         if (ELDCampAffix(Basis.CampAffixAtDeath) == ELDCampAffix::Teambuild) { Bp = Bp * P.Affix.TeambuildXPScaleBp / 10000; }
         if (Bp != 10000)
         {
@@ -1414,8 +1413,8 @@ bool ALDGrowthDirector::CommitPendingDevTest(const FGuid& ContenderId, const FLD
             break;
         case ELDDevTestOp::SetDailyPreset:
             if (!LDDevTest::DecodeDailyPreset(Command.Amount, &M->DevDailyPreset)) { Reason = ELDGrowthReason::InvalidRequest; break; }
-            Detail = M->DevDailyPreset.IsEmpty() ? FString(TEXT("下一局抽取热点"))
-                : FString::Printf(TEXT("下一局热点：%s、%s"), LDTerms::DailyName(M->DevDailyPreset[0]), LDTerms::DailyName(M->DevDailyPreset[1]));
+            Detail = M->DevDailyPreset == ELDDailyModifier::None ? FString(TEXT("下一局热点照常投票"))
+                : FString::Printf(TEXT("下一局能出的段都定为：%s"), LDTerms::DailyName(M->DevDailyPreset));
             break;
         case ELDDevTestOp::SetInvulnerable:
             if (!M->DevSetInvulnerable(ContenderId, Command.Amount == 1, Permit, Detail)) { Reason = ELDGrowthReason::StaleContext; }

@@ -568,9 +568,12 @@ struct FLDBodyCombatState
     // COMBAT.ReactionLockSec: until this authority ms an element that would react with the held one is not applied.
     int64 ReactionLockedUntilMs=0;
     int64 ShatterBp=0, ShatterUntilMs=0;
-    // Spec §8.3: the enemy ice ground state this body's foot stood on at the last ground advance (movement inertia and the
-    // knockback and dash scale read it); Y23's standing start on its own ground state (0 = not standing on one).
+    // Spec §8.3: the enemy ice ground state this body's foot stood on at the last ground advance, or the 路面结冰 hotspot
+    // anywhere in the field (movement inertia and the knockback and dash scale read it); Y23's standing start on its own
+    // ground state (0 = not standing on one).
     bool bOnEnemyIce=false;
+    // 人传人: until this authority ms the body takes no passed element.
+    int64 ContagionReadyAtMs=0;
     int64 TurfSinceMs=0;
     // #198 B12: the voluntary dash in flight (ResolveDashCompletions arms DashComplete empowers when it completes).
     TOptional<FLDCombatVoluntaryDash> VoluntaryDash;
@@ -767,6 +770,8 @@ struct FLDCombatHit
     // push_rebound: a wall turns the push back along its normal at KnockbackReboundBp, KnockbackRebounds more times.
     int64 KnockbackBodyStunMs=0, KnockbackTransferBp=0, KnockbackReboundBp=0;
     int32 KnockbackRebounds=0;
+    // 弹球机: the push already took the hotspot's rebound and transfer terms (its later legs keep what is left of them).
+    bool bPinball=false;
     // projectile_pierce on a pushing skill: the knocked body passes through KnockbackPierce more bodies it runs into, each
     // settled by the release's payload at KnockbackPierceBp.
     int32 KnockbackPierce=0;
@@ -956,6 +961,8 @@ struct FLDCombatDashContact
     bool bCrash=false;
     // bulk_shove on the dash's skill at release: each body it touches is shoved (ShoveOnContact).
     FLDCombatShoveTerms Shove;
+    // 碰碰车: an innate D dash released under the hotspot knocks each contender it touches DAILY.BumperPush along it.
+    bool bBumper=false;
 };
 
 struct FLDCombatContactMotion
@@ -1539,17 +1546,20 @@ public:
     // ---- P6 (Combat/LDCombatPacing.cpp) ----
     // Whether the body took a hit after SinceMs (a locker channel breaks on damage).
     bool TookDamageSince(const FLDCombatBodyRef& Body, int64 SinceMs) const;
-    // Spec §11.1 cold day: when a puddle turns to ice (DAILY.ColdFreezeSec after it formed, at the latest when it would end).
-    int64 ColdFreezeAtMs(const FLDGroundState& Ground) const;
     // Spec §11.2 layoff affix: the one life-long attack bonus of the body's LayoffStacks (none at zero).
     void ApplyLayoffBonus(FLDBodyCombatState& Body) const;
     // Spec §11.2 fridge affix: keeps one ice of the member's own under its feet (Actions).
     bool EnsureAffixIce(const FLDCombatBodyRef& Member, int64 NowMs, FString& Error);
-    // Spec §11.1 rain: Count unowned puddles at random field places, each DAILY.RainPuddleSec. RespawnsAndWorld permit.
-    bool SpawnDailyRain(uint64 Seed, int32 Count, const FLDGameplayWritePermit& Permit, FString& Error);
     // Spec §11.1 typhoon: every field contender is pushed PushCm along Direction (walls stop it) and every ground state
     // drifts as far. RespawnsAndWorld permit.
     bool ApplyTyphoon(const FVector2D& Direction, double PushCm, const FLDGameplayWritePermit& Permit, FString& Error);
+    // 串台: Pairs holds contender ids two by two; each pair whose both contenders have a living, unsuspended field body
+    // outside the rest space trades places (the swap card's teleport, no damage or credit); broken pairs are skipped.
+    // RespawnsAndWorld permit.
+    bool ApplyDailySwap(TConstArrayView<FGuid> Pairs, const FLDGameplayWritePermit& Permit, FString& Error);
+    // 弹球机: Push carries at least the hotspot's wall rebound (ReboundBp, Rebounds) and push transfer (TransferBp); a card's
+    // stronger term of the same kind stays. Marks the push so its later legs never take the hotspot again.
+    static void MergePinball(FLDCombatHit& Push, int64 ReboundBp, int32 Rebounds, int64 TransferBp);
     // Current and maximum HP of a living body; false when Combat does not hold it.
     bool ReadBodyHealth(const FLDCombatBodyRef& Body, int64& OutHpP2, int64& OutMaxHpP2) const;
     // Auto-empower: the empowerments a contender's current body paid and the momentum they cost (false without a body).
@@ -1994,6 +2004,12 @@ private:
     // Ground ticks due by now (standing effects on enemies inside), lapsed states, ice contact and Y23's standing growth.
     bool AdvanceGround(int64 NowMs, FString& Error);
     int64 NextGroundDueMs(int64 NowMs) const;
+    // The end of a ground state life of LifeMs from NowMs; under 环卫罢工 none ends by its own life (MAX_int64: the rest
+    // clears the field, and the caps still evict the oldest).
+    bool GroundLifeEndMs(int64 NowMs, int64 LifeMs, int64& OutMs, FString& Error) const;
+    // 人传人: each contender holding an element passes a copy to every other field contender within DAILY.ContagionRadius
+    // that is ready to take one (DAILY.ContagionCooldown) and does not hold it already; it lands like that element's hit.
+    bool AdvanceContagion(int64 NowMs, FString& Error);
     // The owner's ground-state factors on a hit of its own on Target (N1 A1's ice vulnerability, Y23's standing growth).
     void GroundFactors(const FLDBodyCombatState& Source, const FLDBodyCombatState& Target, TArray<FLDDamageFactor>& Out) const;
     // D11: Owner's newest live ground state, zone or trap not yet moved moves to Foot (once each).

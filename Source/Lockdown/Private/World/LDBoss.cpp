@@ -11,9 +11,9 @@ bool FLDBossRules::IsValid() const
         && !Waypoints.ContainsByPredicate([](const FVector& Point) { return Point.ContainsNaN(); });
 }
 
-bool FLDBossState::Spawned(const FLDCombatBodyRef& Ref, int64 NowMs)
+bool FLDBossState::Spawned(const FLDCombatBodyRef& Ref, int64 NowMs, bool bSummoned)
 {
-    if (!IsSpawnDue(NowMs) || !Ref.IsValid() || Ref.Victim.EntityId != EntityId) { return false; }
+    if (!IsSpawnDue(NowMs, bSummoned) || !Ref.IsValid() || Ref.Victim.EntityId != EntityId) { return false; }
     Phase = ELDBossPhase::Alive;
     Body = Ref;
     Waypoint = 0;
@@ -53,7 +53,7 @@ bool FLDBossState::Leave(int64 NowMs)
 }
 
 FLDBossDecision FLDBossState::Decide(int64 NowMs, const FVector& SelfFootCm, TConstArrayView<LDBoss::FCandidate> Living,
-    bool bMovementAllowed, bool bAttackReady, TOptional<double> SelfSightGroundZ)
+    bool bMovementAllowed, bool bAttackReady, TOptional<double> SelfSightGroundZ, bool bHunt)
 {
     FLDBossDecision Out;
     if (Phase != ELDBossPhase::Alive) { return Out; }
@@ -79,6 +79,23 @@ FLDBossDecision FLDBossState::Decide(int64 NowMs, const FVector& SelfFootCm, TCo
             bBestAttacker = bAttacker;
             BestDistance = Distance;
         }
+    }
+    // 老板巡街: with nobody to fight it walks toward the highest level, seen or not; the earlier roster seat breaks a tie.
+    const LDBoss::FCandidate* Hunted = nullptr;
+    for (const LDBoss::FCandidate& Candidate : bHunt && !Best ? Living : TConstArrayView<LDBoss::FCandidate>())
+    {
+        if (!Candidate.Body.IsValid() || Candidate.FootCm.ContainsNaN()) { continue; }
+        if (!Hunted || Candidate.Level > Hunted->Level || (Candidate.Level == Hunted->Level && Candidate.RosterIndex < Hunted->RosterIndex))
+        {
+            Hunted = &Candidate;
+        }
+    }
+    if (Hunted)
+    {
+        Out.Intent = bMovementAllowed ? ELDBossIntent::Hunt : ELDBossIntent::None;
+        Out.Target = Hunted->Body;
+        Out.GoalFootCm = Hunted->FootCm;
+        return Out;
     }
     if (!Best)
     {
@@ -112,7 +129,7 @@ FLDBossView FLDBossState::View() const
 }
 
 bool LDBoss::Resolve(const FLDDemoContentSnapshot& Content, const FLDDemoWorldGeometry& Geometry, int64 StartedAtMs,
-    bool bPatrolDay, FLDBossState& Out, FString& Error)
+    FLDBossState& Out, FString& Error)
 {
     Out = {};
     const FLDDemoContentDefinitions& D = Content.Get();
@@ -122,8 +139,7 @@ bool LDBoss::Resolve(const FLDDemoContentSnapshot& Content, const FLDDemoWorldGe
     FLDBossState Candidate;
     FLDBossRules& R = Candidate.Rules;
     R.StartedAtMs = StartedAtMs;
-    // Spec §11.1 patrol day: the Boss comes out early.
-    R.AppearAtMs = bPatrolDay ? D.Parameters.Daily.PatrolBossAppearMs : D.Boss.AppearAtMs;
+    R.AppearAtMs = D.Boss.AppearAtMs;
     R.LeaveAtMs = D.Boss.LeaveAtMs;
     R.AggroRadiusCm = Cm(D.Boss.AggroRadiusCm);
     R.VisionRange = D.Parameters.VisionRange;

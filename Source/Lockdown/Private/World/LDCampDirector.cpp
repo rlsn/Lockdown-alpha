@@ -359,7 +359,7 @@ bool ALDCampDirector::BeginMatch(const FLDMatchContext& Match, int64 StartedAtMs
     FLDCampRoster Roster;
     if (!LDCamp::BuildRoster(Loaded->Get(), *Registry->GetGeometry(), Roster, Error)
         || !State.Begin(Match, MakeShared<const FLDCampRoster>(MoveTemp(Roster)), Error)
-        || !LDBoss::Resolve(*Loaded, *Registry->GetGeometry(), StartedAtMs, Mode->HasDaily(ELDDailyModifier::Patrol), Boss, Error))
+        || !LDBoss::Resolve(*Loaded, *Registry->GetGeometry(), StartedAtMs, Boss, Error))
     {
         return false;
     }
@@ -694,6 +694,22 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
     }
     const int32 DeadEndPlans = int32(Parameters.CampReturnDeadEndPlans);
     const double DeadEndSeconds = double(Parameters.CampReturnDeadEndMs) / 1000.;
+    // APP_SPEC §2.1 野怪加班: every living contender an engaged member may hunt (out of the rest space, not respawn protected,
+    // not rune-hidden); empty without the hotspot.
+    TArray<FLDAuthorityTargetSample> OvertimePrey;
+    if (!bRestFrozen && Mode->Vision && Mode->HasDaily(ELDDailyModifier::Overtime))
+    {
+        TArray<LDAirdrop::FCandidate> Feet;
+        Mode->Combat->ReadLivingContenderFeet(Feet);
+        for (const LDAirdrop::FCandidate& Foot : Feet)
+        {
+            if (Foot.bProtected || Mode->IsInRestSpace(Foot.Contender)) { continue; }
+            FLDContenderLifeRead Life;
+            if (!Mode->ReadContenderLife(State.GetMatch(), Foot.Contender, Life, Error)) { return false; }
+            if (Life.Phase != ELDLifePhase::Alive || Mode->Combat->IsRuneHidden(Life.Body)) { continue; }
+            OvertimePrey.Add({Life.Body, Foot.FootCm, Registry->Revision(), Now, Mode->Vision->SightGroundZ(Foot.FootCm)});
+        }
+    }
     for (int32 Camp = 0; Camp < State.NumCamps(); ++Camp)
     {
         const FLDCampSpec& Spec = State.Lineup(Camp);
@@ -746,6 +762,40 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
             Input.AttackAllowed = Body.bAttackAllowed;
             Input.BasicAttackReady = Body.bBasicAttackReady;
             Input.bStrandedInPlace = Stranded.Contains(Entity);
+            // The nearest prey, then the lower entity id, so the order of the inputs never decides.
+            const FLDAuthorityTargetSample* Prey = nullptr;
+            double PreyDistance = 0;
+            for (const FLDAuthorityTargetSample& Sample : Member.Brain.Phase == ELDCampBrainPhase::Engaged
+                ? TConstArrayView<FLDAuthorityTargetSample>(OvertimePrey) : TConstArrayView<FLDAuthorityTargetSample>())
+            {
+                const double Distance = FVector::DistSquared2D(Self.FootCm, Sample.FootCm);
+                if (!Prey || Distance < PreyDistance
+                    || (Distance == PreyDistance && Sample.Target.Victim.EntityId < Prey->Target.Victim.EntityId))
+                {
+                    Prey = &Sample;
+                    PreyDistance = Distance;
+                }
+            }
+            if (Prey)
+            {
+                Input.OvertimeTarget = *Prey;
+                // The hunt ignores sight; the swing does not, so a wall between them keeps it walking round.
+                ALDCharacter* PreyBody = nullptr;
+                if (Mode->ResolveBody(State.GetMatch(), Prey->Target, PreyBody) != ELDCommitReject::None || !PreyBody)
+                {
+                    Error = TEXT("An overtime prey has no current registered body.");
+                    return false;
+                }
+                switch (Mode->Vision->TraceObservation(Self.FootCm, *PreyBody, Registry->Revision()))
+                {
+                case ELDSightResult::Visible: Input.bOvertimeTargetVisible = true; break;
+                case ELDSightResult::OutOfRange:
+                case ELDSightResult::Blocked: break;
+                default:
+                    Error = TEXT("The overtime hunt hit an invalid point or a stale world in TraceSight.");
+                    return false;
+                }
+            }
             FLDCampDecision Decision;
             bool bBeganReturn = false;
             if (!LDCampDecision::Evaluate(*Content, Spec.Members[Slot].DefinitionId, Input, Member.HostileSources, Candidates, Decision, Error)
@@ -881,9 +931,9 @@ bool ALDCampDirector::ProcessBoss(const FLDGameplayWritePermit& Permit, FString&
     }
     ALDGameMode* Mode = AuthorityMode();
     auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
-    if (!Mode || !Mode->Combat || !Mode->Vision || !Registry)
+    if (!Mode || !Mode->Combat || !Mode->Vision || !Mode->Development || !Registry)
     {
-        Error = TEXT("The Boss needs Combat, vision and the registered world.");
+        Error = TEXT("The Boss needs Combat, vision, growth and the registered world.");
         return false;
     }
     const FLDCombatBodyRef Ref = Boss.Body;
@@ -913,6 +963,10 @@ bool ALDCampDirector::ProcessBoss(const FLDGameplayWritePermit& Permit, FString&
         LDBoss::FCandidate& Candidate = Living.AddDefaulted_GetRef();
         Candidate.Body = Life.Body;
         Candidate.FootCm = Foot.FootCm;
+        // 老板巡街 reads the same committed level 上热搜 ranks by.
+        const FLDGrowthBuild* Build = Mode->Development->FindBuild(Foot.Contender);
+        Candidate.Level = Build ? Build->Level : 0;
+        Candidate.RosterIndex = Mode->GetRosterOrder().IndexOfByKey(Foot.Contender);
         Candidate.SightGroundZ = Mode->Vision->SightGroundZ(Foot.FootCm);
         switch (Mode->Vision->TraceObservation(Self.FootCm, *Target, Registry->Revision()))
         {
@@ -926,7 +980,8 @@ bool ALDCampDirector::ProcessBoss(const FLDGameplayWritePermit& Permit, FString&
     }
     const double Now = Mode->GetAuthorityNowSeconds();
     const FLDBossDecision Decision = Boss.Decide(Permit.GetBoundary().AtMs, Self.FootCm, Living,
-        Body.bMovementAllowed && Self.bGrounded, Body.bAttackAllowed && Body.bBasicAttackReady, Mode->Vision->SightGroundZ(Self.FootCm));
+        Body.bMovementAllowed && Self.bGrounded, Body.bAttackAllowed && Body.bBasicAttackReady, Mode->Vision->SightGroundZ(Self.FootCm),
+        Mode->HasDaily(ELDDailyModifier::Patrol));
     FMotion& Track = Motion.FindOrAdd(Entity);
     auto Walk = [&](const FVector& Goal, const TCHAR* What)
     {
@@ -962,6 +1017,9 @@ bool ALDCampDirector::ProcessBoss(const FLDGameplayWritePermit& Permit, FString&
             Boss.ReachedWaypoint();
         }
         Walk(Boss.PatrolGoal(), TEXT("patrol"));
+        break;
+    case ELDBossIntent::Hunt:
+        Walk(Decision.GoalFootCm, TEXT("hunt"));
         break;
     case ELDBossIntent::Chase:
         Walk(Decision.GoalFootCm, TEXT("chase"));
@@ -1244,7 +1302,8 @@ bool ALDCampDirector::AdvanceCamps(const FLDGameplayWritePermit& Permit, FString
             BlockedRefresh.Add(Camp);
         }
     }
-    if (Boss.IsSpawnDue(Mode->GetFieldNowMs()))
+    // APP_SPEC §2.1 老板巡街 summons a Boss still pending at once.
+    if (Boss.IsSpawnDue(Mode->GetFieldNowMs(), Mode->HasDaily(ELDDailyModifier::Patrol)))
     {
         bool bBlocked = false;
         if (!SpawnBoss(Permit, bBlocked, Error)) { return false; }
@@ -1279,7 +1338,7 @@ bool ALDCampDirector::SpawnBoss(const FLDGameplayWritePermit& Permit, bool& bBlo
     TArray<FLDCombatBodyRef> Refs;
     if (!Mode->SpawnCampMembers({{Boss.EntityId, Body, Boss.Rules.MonsterId}}, Permit, Refs, Error)) { return false; }
     bCommitted = true;
-    if (Refs.Num() != 1 || !Boss.Spawned(Refs[0], Mode->GetFieldNowMs()))
+    if (Refs.Num() != 1 || !Boss.Spawned(Refs[0], Mode->GetFieldNowMs(), Mode->HasDaily(ELDDailyModifier::Patrol)))
     {
         Error = TEXT("Core committed a Boss life that the Boss state refused.");
         return false;
@@ -1437,12 +1496,11 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
     else { Draw.SetNumZeroed(State.Lineup(Camp).Pools.Num()); }
     if (!State.SelectSpecies(Camp, Segment, Draw, Selected, Error)) { return false; }
     const FLDCampSpec& Spec = State.Lineup(Camp);
-    // Spec §11.2: each High, Elite or Ancient spawn may carry one affix (overtime day: every camp works overtime). It is drawn
+    // Spec §11.2: each High, Elite or Ancient spawn may carry one affix. It is drawn
     // first because the teambuild affix decides whether the reserved last slot spawns.
     const int64 AffixRoll = SpeciesRandom.RandRange(0, 9999);
     const int32 AffixPick = SpeciesRandom.RandRange(0, LDPacing::CampAffixes - 1);
-    const ELDCampAffix Affix = LDPacing::RollAffix(Content->Get().Parameters, Spec.Tier == ELDDemoCampTier::Low,
-        Mode->HasDaily(ELDDailyModifier::Overtime), AffixRoll, AffixPick);
+    const ELDCampAffix Affix = LDPacing::RollAffix(Content->Get().Parameters, Spec.Tier == ELDDemoCampTier::Low, AffixRoll, AffixPick);
     // Camp cards: High, Elite and Ancient spawns carry distinct camp cards, drawn after the affix from the same stream.
     TArray<uint32> CardPicks, ElementPicks;
     for (int32 Index = 0; Index < LDCampGrowth::CardCount(Content->Get().Parameters, Spec.Tier); ++Index)

@@ -5,7 +5,8 @@
 
 ULDDemoAudioImportCommandlet::ULDDemoAudioImportCommandlet()
 {
-    IsClient = false;
+    // A client: as a dedicated server the linker would drop the Niagara emitters whose audio slots the effect scan checks.
+    IsClient = true;
     IsEditor = true;
     LogToConsole = true;
 }

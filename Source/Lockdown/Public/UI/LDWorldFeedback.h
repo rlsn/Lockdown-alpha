@@ -3,6 +3,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Styling/SlateBrush.h"
 #include "Framework/LDMatchLifecycleTypes.h"
+#include "Audio/LDAudioTypes.h"
 #include "LDWorldFeedback.generated.h"
 struct FLDCombatOwnerView;
 struct FLDProgressionView;
@@ -44,6 +45,8 @@ namespace LDWorldFeedback
     LOCKDOWN_API int32 DamageTier(int64 DamageP2,int64 MaxHpP2);
     // Stat points earned so far: the unspent ones, every allocated point and the shop's spending (#198).
     LOCKDOWN_API int64 PointsEarned(const FLDProgressionView& Progression);
+    // The sound of a feedback event as it is presented: a heal (own or a visible unit's) and an own shield gained.
+    LOCKDOWN_API ELDAudioCue CueOf(EKind Kind);
     // The font scale of a tier (1 for tier 0).
     LOCKDOWN_API float DamageTierScale(int32 Tier);
     // One sample of the SC-07 inputs: the owner's own projections, room-public DTOs and the current authorized frame of
