@@ -1,17 +1,13 @@
 # 验证与场景矩阵
 
-日常开发与 PR 提交遵循“最小变更范围验证”：一批改动改完后验证一次；全量原生套件、完整多进程场景、打包与帧率测量留给 CI、集成与里程碑发布门禁。
-何时立即验证、何时随批验证、何时留到集成见 [AGENTS：验证与交付](../../AGENTS.md#验证与交付)。
+运行入口见[开发指南](../DEVELOPMENT.md#验证)，CI 门禁见 [CI 与发布](CI_AND_RELEASE.md)。
 
 ## 最小验证选择
 
-| 变更域 | 最小本地验证入口 |
+路径到检查的映射由[本地选择器](../../Scripts/LocalVerification.py)定义，用 `.\Scripts\Verify.ps1 -Plan -Json` 查看。下面只列不能从路径决定的场景选择。
+
+| 需要证明的行为 | 最小本地验证入口 |
 | --- | --- |
-| `docs/**`、`*.md` | `.\Scripts\Verify.ps1`（`Scripts\CheckDocs.py`：核对相对链接、`#锚点`、无本机用户路径与 `AGENTS.md` 篇幅上限，不构建） |
-| `Scripts/*.py` | `.\Scripts\Verify.ps1`（反向导入闭包中的 `Test*.py`；全量 `python -B .\Scripts\RunPythonTests.py`，失败后可用 `--failed` 定向重跑） |
-| `SourceData/Demo/*` / `World/*` | `SyncDemoWorldData.py --check`、`SyncDemoContentData.py --check`、`Test*Import.py`；刷新资产用 `BootstrapAssets.ps1 -Mode RefreshDefinitions`（改几何用 `Regenerate`） |
-| `SourceData/Art` / `UI` / `Audio` | `ImportDemoArt.ps1 -Mode Validate`、`ImportDemoAudio.ps1 -Mode Validate` |
-| `Source/Lockdown*` C++ | `.\Scripts\Verify.ps1`（增量 `BuildEditor.ps1`）；新增的原生 `Lockdown.Rules.*` 测试由 `CheckRuleReport.py` 从注册宏自动纳入门禁，不需要登记 |
 | 必须由真实拥有连接证明的联机/视野/阶段行为 | 按需选跑对应 `RunDemo*Check.ps1`：`Core`（初生/运动/返场）、`Combat`（寻路/施法/追击/离屏帧）、`GrowthLink`（成长指令的回执与视图同步、一次真实击杀）、`Camp`（反击、回位、段内清空和中场整图重置）、`Vision`（视野隔离/`-ReactionOnly`/`-IceOnly`）、`Capture`（三段野外+终局抢章+断线恢复）、`Opponent`（满房 AI）、`SessionFault`（退房/拒入/房主离开） |
 | 整局能否跑完、有没有报错（AI、权威步、营地、结算一起跑） | `.\Scripts\RunDemoOpponentCheck.ps1 -BotMatch`（见[机器人对局](#机器人对局)） |
 
@@ -49,9 +45,7 @@
 `RunDemoOpponentCheck.ps1 -BotMatch [-AICount <1-7>] [-MatchCount <1-50>]`：一个闲置的无头 Listen Host 加满房 7 个 AI（`-AICount` 可改），以 60 步/秒固定步长不渲染地打完整局，一局含启动约 5–7 分钟墙钟。
 `JudgeBotMatch.py` 读取 `Telemetry.json`、各局 `MatchNN.json` 与日志，只判不变量，结论写入 `Verdict.json`：
 
-- 每一局都以锁定的结果结束（有结果 ID，结束原因不是空也不是房主手动结束），且墙钟时间在 `-TimeoutSeconds` 之内；
-- 日志没有 Error、Fatal、断言失败或 `LD_DEMO_AUTHORITY_FAULT`；
-- 房间是一名闲置 Host 加指定数量的 AI，无人离开；
+- 结果、墙钟、日志与房间完整性的失败条件见 [`judge`](../../Scripts/JudgeBotMatch.py#L69)；
 - 每个 AI 都放过技能卡面且经验有增长。
 
 `LogLD*: Warning: LD_*` 一类的游戏告警（如营地回位受阻 `LD_CAMP_RETURN_DEAD_END`、Boss 寻路被拒 `LD_BOSS_PATH_REJECTED`）按标识计数并列出，不判失败。
@@ -64,7 +58,7 @@
 ## Verify 选择、缓存与工作区成本
 
 - **静态依赖选择（`LocalVerification.py`）**：比较工作区（含未提交与未跟踪文件）与 `origin/main` 的合并基点，复用 `CIChangeScope.py` 提取 Python import、字面量脚本/数据路径与项目双引号 `#include`（`.cpp` 通过同名 `.h` 关联使用者，不导入运行测试代码）。超过 12 个 Python 测试模块或 80 项原生规则时，计划标为交 [CI](CI_AND_RELEASE.md#pr-检查与试玩打包)，不自动跑本地全量；显式 `-Filter` 也不能经 Verify 启动完整套件。可用 `.\Scripts\Verify.ps1 -Plan -Json` 或模拟路径 `-Plan -Paths <路径>` 预览选择结果，模拟路径不写缓存。`RunChain.ps1` 只是按序串联构建、`-Filter` 与 `-Scenario` 并在首错停止的便捷包装，不是门禁；`Verify.ps1`、`RunTests.ps1` 与 `Common.ps1` 自动将控制台和 Python 子进程设为 UTF-8。
-- **通过缓存与失效边界（`Artifacts\Verification`）**：命令、输入内容/目录成员、Python/工具环境、构建输出及日志摘要一致时复用通过记录。构建记录覆盖 `Source`、`Config`、`.env`、插件、`.uproject`、构建脚本及 `Lockdown.Build.cs` 列出的三份载荷，改普通资产不使构建记录失效；规则测试记录覆盖整个 `SourceData` 与 `Content`。删除证据、失败、运行中输入变化都不能写入缓存；切换或维护外部引擎/SDK 后加 `-Force`，本机缓存不替代 CI。
+- **通过缓存与失效边界（`Artifacts\Verification`）**：命令、输入内容/目录成员、Python/工具环境、构建输出及日志摘要一致时复用通过记录；文档检查对所有变更运行且不缓存，以覆盖任意链接目标变化，涉及 Git 索引和 LFS 的素材检查也不缓存。构建记录覆盖 `Source`、`Config`、`.env`、插件、`.uproject`、构建脚本及 `Lockdown.Build.cs` 列出的三份载荷，改普通资产不使构建记录失效；规则测试记录覆盖整个 `SourceData` 与 `Content`。删除证据、失败、运行中输入变化都不能写入缓存；切换或维护外部引擎/SDK 后加 `-Force`，本机缓存不替代 CI。
 - **场景 harness 与失败处置**：`Core`、`Combat`、`Camp`、`GrowthLink`、`Capture`、`Vision`、`Opponent`、`SessionFault` 共用 `DemoEntry.ps1` 进程与证据 harness，新增场景只维护探针参数与断言，不复制端口、身份、轮询与退出流程。失败先查本次 `Artifacts` 日志与断言，不原样重跑碰运气；修复后只重跑失败项（Python `--failed`，原生 `-Filter <失败全名>`），无关失败保留证据不扩大范围。合并冲突涉及生成文件（`Content/Lockdown/Data`、生成资产、`*Contract.h`）时沿 Sync 入口重新生成，不手工拼接。改了 `Source` 的 fork PR 不跑自托管 runner，须在本地用 `Verify.ps1 -Filter` 跑受影响规则前缀并在 PR 写明结果，合并前由维护者在本仓库分支补跑原生门禁。
 - **构建与 worktree 耗时**：新 worktree 不继承 `Binaries` 与 `Intermediate`（严禁跨工作区复制它们来承诺增量复用），首次先 `git lfs pull`，冷启动构建约 3–6 分钟（同机还有其他构建或场景在跑时可超过 10 分钟）；增量只改 `.cpp` 约 15–30 秒，改被广泛包含的头文件约 2.5 分钟，因此头文件改动尽量攒在同一批，串行任务优先复用已构建工作区。
 

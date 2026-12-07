@@ -68,6 +68,9 @@ jobs:
       - name: Documentation check
         run: python -B ./Scripts/CheckDocs.py
 
+      - name: Third-party manifest and restricted content
+        run: python -B ./Scripts/ThirdPartyAssets.py check
+
   python:
     needs: scope
     if: needs.scope.outputs.scope == 'python' || needs.scope.outputs.scope == 'native'

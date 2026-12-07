@@ -12,8 +12,9 @@ import subprocess
 import sys
 import uuid
 
-from CIChangeScope import INCLUDE, changed_paths, dependency_closure, python_imports
+from CIChangeScope import INCLUDE, changed_paths, dependency_closure, is_documentation_path, python_imports
 from CheckRuleReport import REGISTRATION
+import ThirdPartyAssets
 
 # UTF-8 for this process and every check it starts, whatever the system locale (a zh-CN Windows defaults to GBK).
 os.environ.setdefault("PYTHONUTF8", "1")
@@ -153,21 +154,36 @@ class Dependencies:
 
 def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin/main"):
     changes = sorted({path.replace("\\", "/") for path in changes})
-    doc_changes = [p for p in changes if p.startswith("docs/") or p.endswith(".md")]
+    doc_changes = [p for p in changes if is_documentation_path(p)]
     steps, deferred = [], []
     python_command = [sys.executable, "-B"]
     common_inputs = ["Scripts/LocalVerification.py", "Scripts/Verify.ps1", "Scripts/CIChangeScope.py",
                      "Scripts/CheckRuleReport.py"]
 
-    def add(key, kind, command, inputs, reason, outputs=()):
-        steps.append({"id": key, "kind": kind, "command": command, "inputs": sorted(set(inputs + common_inputs)),
-                      "reason": sorted(set(reason)), "outputs": list(outputs)})
+    def add(key, kind, command, inputs, reason, outputs=(), cacheable=True, exclude_inputs=()):
+        step = {"id": key, "kind": kind, "command": command, "inputs": sorted(set(inputs + common_inputs)),
+                "reason": sorted(set(reason)), "outputs": list(outputs)}
+        if not cacheable:
+            step["cacheable"] = False
+        if exclude_inputs:
+            step["exclude_inputs"] = sorted(set(exclude_inputs))
+        steps.append(step)
 
-    if doc_changes:
+    if changes:
         doc_inputs = ["Scripts/CheckDocs.py", "AGENTS.md", "CLAUDE.md", "README.md", "docs", *doc_changes]
-        add("docs", "docs", [*python_command, "Scripts/CheckDocs.py"], doc_inputs, doc_changes)
+        add("docs", "docs", [*python_command, "Scripts/CheckDocs.py"], doc_inputs, doc_changes or changes,
+            cacheable=False)
 
-    if not filters and all(path.startswith(("docs/", ".github/")) or path.endswith(".md") for path in changes):
+    manifest = Path(ThirdPartyAssets.MANIFEST).relative_to(ThirdPartyAssets.ROOT).as_posix()
+    asset_inputs = ["Scripts/ThirdPartyAssets.py", manifest, *ThirdPartyAssets.DOMAIN_MANIFESTS,
+                    ".gitignore", ".gitattributes"]
+    asset_changes = [path for path in changes if path in asset_inputs or path == ThirdPartyAssets.LOCAL
+                     or path.startswith(ThirdPartyAssets.LOCAL + "/")]
+    if asset_changes:
+        add("third-party", "third-party", [*python_command, "Scripts/ThirdPartyAssets.py", "check"],
+            asset_inputs, asset_changes, cacheable=False)
+
+    if not filters and all(is_documentation_path(path) or path.startswith(".github/") for path in changes):
         return {"changes": changes, "steps": steps, "suggested_rules": {}, "deferred": []}
     graph = Dependencies(root)
     python = graph.python_tests(changes)
@@ -187,7 +203,11 @@ def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin
     else:
         for test, reasons in sorted(python.items()):
             inputs = list(graph.python_inputs(test)) + ["Scripts/RunPythonTests.py"]
-            add(test, "python", [*python_command, "Scripts/RunPythonTests.py", "--pattern", test], inputs, reasons)
+            # These suites use Fab fixtures in temporary roots; the real docs walk also skips Fab.
+            exclusions = [ThirdPartyAssets.LOCAL] if test in (
+                "TestCheckDocs.py", "TestThirdPartyAssets.py", "TestLocalVerification.py") else []
+            add(test, "python", [*python_command, "Scripts/RunPythonTests.py", "--pattern", test], inputs, reasons,
+                exclude_inputs=exclusions)
     for path in changes:
         if path.startswith("Scripts/") and path.endswith(".py") and not any(path in hits for hits in python.values()):
             deferred.append(f"No statically reachable Python test for {path}; CI covers dynamic dependencies.")
@@ -225,7 +245,7 @@ def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin
     if native_changes and not affected:
         deferred.append("No registered rule reached by the include graph; report this coverage gap and use CI.")
     unchecked = [p for p in changes if not (p.startswith(("docs/", ".github/", ".claude/", *DATA_ROOTS, "Source/"))
-                                            or p.endswith((".md", ".uproject"))
+                                            or is_documentation_path(p) or p.endswith(".uproject")
                                             or (p.startswith("Scripts/") and p.endswith(".py")))]
     if unchecked:
         deferred.append("No automatic local check for: " + ", ".join(unchecked)
@@ -233,14 +253,28 @@ def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin
     return {"changes": changes, "steps": steps, "suggested_rules": affected, "deferred": deferred}
 
 
-def fingerprint(root, inputs):
+def fingerprint(root, inputs, exclude_inputs=()):
     digest = hashlib.sha256()
     files = set()
+    excluded = [root / name for name in exclude_inputs]
+
+    def is_excluded(path):
+        return any(path == item or item in path.parents for item in excluded)
+
+    def walk_error(error):
+        raise error
+
     for name in sorted(set(inputs)):
         path = root / name
+        if is_excluded(path):
+            continue
         digest.update((name + "\0" + ("directory" if path.is_dir() else "file") + "\0").encode())
         if path.is_dir():
-            files.update(p for p in path.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+            for directory, dirs, names in os.walk(path, onerror=walk_error):
+                parent = Path(directory)
+                dirs[:] = [name for name in dirs if name != "__pycache__" and not is_excluded(parent / name)]
+                files.update(parent / name for name in names if (parent / name).is_file()
+                             and not is_excluded(parent / name))
         else:
             files.add(path)
     for path in sorted(files):
@@ -262,7 +296,8 @@ def environment_identity():
 
 def cache_key(root, step):
     identity = {"command": step["command"], "environment": environment_identity(),
-                "inputs": fingerprint(root, step["inputs"])}
+                "inputs": fingerprint(root, step["inputs"], step.get("exclude_inputs", ())),
+                "exclude_inputs": step.get("exclude_inputs", [])}
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
 
@@ -272,6 +307,8 @@ def record_path(root, step):
 
 
 def cached_result(root, step):
+    if not step.get("cacheable", True):
+        return None
     path = record_path(root, step)
     if not path.exists():
         return None
@@ -291,17 +328,17 @@ def cached_result(root, step):
 
 def execute(root, command, log):
     with log.open("w", encoding="utf-8") as evidence:
-        process = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   text=True, encoding="utf-8", errors="replace")
-        try:
-            for line in process.stdout:
-                print(line, end="", flush=True)
-                evidence.write(line)
-            code = process.wait()
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                process.wait()
+        with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, encoding="utf-8", errors="replace") as process:
+            try:
+                for line in process.stdout:
+                    print(line, end="", flush=True)
+                    evidence.write(line)
+                code = process.wait()
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait()
         if code:
             raise RuntimeError(f"Check failed ({code}); evidence: {log}")
 
@@ -325,9 +362,10 @@ def run_step(root, step, force=False):
     result = {"key": key, "passed_at": datetime.now(timezone.utc).isoformat(),
               "log": log.relative_to(root).as_posix(), "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
               "outputs": fingerprint(root, step["outputs"])}
-    temp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
-    temp.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    os.replace(temp, path)
+    if step.get("cacheable", True):
+        temp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        temp.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        os.replace(temp, path)
     return result
 
 
@@ -359,7 +397,9 @@ def main():
         print(f"  {step['id']}: {shown}{extra}")
         if args.plan:
             previous = None if args.force else cached_result(ROOT, step)
-            if previous:
+            if not step.get("cacheable", True):
+                print("    Always runs; relevant filesystem or Git state is not cached.")
+            elif previous:
                 print(f"    cached pass {previous['passed_at']}; key={previous['key']}; Log: {previous['log']}")
             else:
                 print("    No matching local pass.")
@@ -374,7 +414,8 @@ def main():
     if not args.plan:
         for step in plan["steps"]:
             result = run_step(ROOT, step, args.force)
-            print(f"  PASS {step['id']}; key={result['key']}; Log: {result['log']}")
+            cache_note = f"key={result['key']}" if step.get("cacheable", True) else "not cached"
+            print(f"  PASS {step['id']}; {cache_note}; Log: {result['log']}")
         print("Selected local checks passed." if plan["steps"] else "Nothing to run locally for this change.")
         if plan["deferred"]:
             print("Coverage is incomplete; deferred checks above are NOT passes.")

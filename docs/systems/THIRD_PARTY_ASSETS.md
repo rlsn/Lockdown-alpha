@@ -1,19 +1,19 @@
 # 第三方素材：授权、存放与安装
 
-所有第三方素材（VFX、动画、音频、UI、美术）登记在 `SourceData/ThirdParty/third_party_assets.json`。各领域清单（`SourceData/Art/art_assets.json`、`SourceData/Audio/audio_cues.json`）仍记录逐文件的来源与校验，总清单通过 `domain_manifest` 指向它们，不重复抄写。检查入口：`python -B Scripts/ThirdPartyAssets.py check`。
+所有第三方素材（VFX、动画、音频、UI、美术）登记在 `SourceData/ThirdParty/third_party_assets.json`；[检查](../../Scripts/ThirdPartyAssets.py)核对总清单、领域清单和受限内容，并在 PR CI 运行。
 
 ## 1. 授权维度
 
-每个素材分别记录六项，不互相推断：
+每个素材分别记录六项，不互相推断；字段名见 [`RIGHTS`](../../Scripts/ThirdPartyAssets.py#L12)。
 
-| 维度 | 字段 | 说明 |
-| --- | --- | --- |
-| 获取费用 | `acquisition_cost` | 免费或付费；付费素材未经用户批准不得购买 |
-| 商业使用 | `commercial_use` | 能否用在商业游戏里 |
-| AI 输入 | `ai_input` | 能否把内容交给生成式 AI 模型查看或处理 |
-| AI 训练 | `ai_training` | 能否用于训练、微调或数据集 |
-| 公开源资产再分发 | `public_source_redistribution` | 能否以源资产形式放进公开仓库 |
-| 私下协作共享 | `private_collaborator_sharing` | 能否通过私有仓库与协作者共享 |
+| 维度 | 说明 |
+| --- | --- |
+| 获取费用 | 免费或付费；付费素材未经用户批准不得购买 |
+| 商业使用 | 能否用在商业游戏里 |
+| AI 输入 | 能否把内容交给生成式 AI 模型查看或处理 |
+| AI 训练 | 能否用于训练、微调或数据集 |
+| 公开源资产再分发 | 能否以源资产形式放进公开仓库 |
+| 私下协作共享 | 能否通过私有仓库与协作者共享 |
 
 “允许 AI 输入”不代表允许公开再分发：Fab 标准许可的素材即使允许 AI，也只能在私有仓库与协作者共享（Fab EULA §5a）。
 
@@ -44,4 +44,4 @@
 
 - 引用本机专用素材用软引用（`TSoftObjectPtr`）按需加载；缺失时记一次日志、该效果不显示，不用替代外观冒充，游戏照常启动。
 - 正式打包前检查清单里标为发行必需的素材全部存在，缺任何一个就失败，不静默遗漏。
-- 提交前运行 `ThirdPartyAssets.py check`：受限目录下的文件不得出现在 Git 索引、暂存区或 LFS 中。
+- 本地：相关变更由 `.\Scripts\Verify.ps1` 检查，也可单独运行 `python -B Scripts/ThirdPartyAssets.py check`。
