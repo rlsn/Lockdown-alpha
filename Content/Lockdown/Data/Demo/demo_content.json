@@ -9317,123 +9317,66 @@
         "unit": "ratio"
       }
     ],
-    "DAILY.BlackoutShockScale": {
-      "bp": 20000,
+    "DAILY.BumperDashCooldownCut": {
+      "bp": 6000,
       "unit": "ratio"
     },
-    "DAILY.BlackoutVisionCut": {
-      "bp": 2500,
-      "unit": "ratio"
+    "DAILY.BumperPushCm": {
+      "denominator": 1,
+      "numerator": 300,
+      "unit": "cm"
     },
-    "DAILY.ColdChillBonusSec": {
-      "ms": 2000,
-      "unit": "ms"
-    },
-    "DAILY.ColdFreezeSec": {
-      "ms": 20000,
-      "unit": "ms"
-    },
-    "DAILY.Count": 2,
-    "DAILY.DeliveryExpireSec": {
-      "ms": 15000,
-      "unit": "ms"
-    },
-    "DAILY.DeliveryLandSec": [
-      {
-        "ms": 45000,
-        "unit": "ms"
-      },
-      {
-        "ms": 84000,
-        "unit": "ms"
-      },
-      {
-        "ms": 124000,
-        "unit": "ms"
-      },
-      {
-        "ms": 174000,
-        "unit": "ms"
-      },
-      {
-        "ms": 240000,
-        "unit": "ms"
-      },
-      {
-        "ms": 292000,
-        "unit": "ms"
-      },
-      {
-        "ms": 345000,
-        "unit": "ms"
-      },
-      {
-        "ms": 412000,
-        "unit": "ms"
-      },
-      {
-        "ms": 495000,
-        "unit": "ms"
-      },
-      {
-        "ms": 561000,
-        "unit": "ms"
-      },
-      {
-        "ms": 626000,
-        "unit": "ms"
-      },
-      {
-        "ms": 682000,
-        "unit": "ms"
-      }
-    ],
-    "DAILY.ExamMonsterXPScale": {
-      "bp": 13000,
-      "unit": "ratio"
-    },
-    "DAILY.ExamRespawnBonusSec": {
+    "DAILY.ContagionCooldownSec": {
       "ms": 3000,
       "unit": "ms"
     },
-    "DAILY.GymDashCooldownCut": {
-      "bp": 3000,
-      "unit": "ratio"
+    "DAILY.ContagionRadiusCm": {
+      "denominator": 1,
+      "numerator": 150,
+      "unit": "cm"
     },
-    "DAILY.HeatBurnTickScale": {
-      "bp": 13000,
-      "unit": "ratio"
-    },
-    "DAILY.PatrolBossAppearSec": {
-      "ms": 135000,
-      "unit": "ms"
-    },
-    "DAILY.RainIntervalSec": {
-      "ms": 20000,
-      "unit": "ms"
-    },
-    "DAILY.RainPuddleSec": {
-      "ms": 10000,
-      "unit": "ms"
-    },
-    "DAILY.RainPuddles": 6,
-    "DAILY.RainWetBonusSec": {
-      "ms": 2000,
-      "unit": "ms"
-    },
-    "DAILY.RumorLeaders": 2,
-    "DAILY.SalePriceScale": {
+    "DAILY.FogVisionCut": {
       "bp": 5000,
       "unit": "ratio"
     },
+    "DAILY.LivestreamRefreshSec": {
+      "ms": 2000,
+      "unit": "ms"
+    },
+    "DAILY.PinballBounceCount": 1,
+    "DAILY.PinballBounceRatio": {
+      "bp": 6000,
+      "unit": "ratio"
+    },
+    "DAILY.PinballTransferRatio": {
+      "bp": 7000,
+      "unit": "ratio"
+    },
+    "DAILY.SwapIntervalSec": {
+      "ms": 45000,
+      "unit": "ms"
+    },
+    "DAILY.SwapWarnSec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
     "DAILY.TyphoonIntervalSec": {
-      "ms": 30000,
+      "ms": 20000,
       "unit": "ms"
     },
     "DAILY.TyphoonPushCm": {
       "denominator": 1,
-      "numerator": 150,
+      "numerator": 400,
       "unit": "cm"
+    },
+    "DAILY.TyphoonWarnSec": {
+      "ms": 3000,
+      "unit": "ms"
+    },
+    "DAILY.VoteCandidates": 3,
+    "DAILY.VoteSec": {
+      "ms": 20000,
+      "unit": "ms"
     },
     "DAMAGE.FactorTechCap": {
       "bp": 10000000,
