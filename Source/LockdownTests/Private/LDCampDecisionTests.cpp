@@ -112,6 +112,14 @@ bool FLDCampDecisionTest::RunTest(const FString& Parameters)
         Input.MovementAllowed=false;
         TestTrue(TEXT("Movement control pauses pursuit"),Evaluate()&&Out.Intent==ELDCampIntent::Hold);
         Input.MovementAllowed=true;
+        // 野怪加班: the hunted contender in reach but behind a wall is chased round it, swung at only in sight.
+        Input.OvertimeTarget=Sample(Input,Contender(6),Anchor+FVector(Attack,0,0));
+        TestTrue(TEXT("An overtime target in reach but out of sight is chased, not swung at"),
+            Evaluate()&&Out.Intent==ELDCampIntent::Chase&&Picked(Contender(6)));
+        Input.bOvertimeTargetVisible=true;
+        TestTrue(TEXT("An overtime target in reach and in sight is swung at"),
+            Evaluate()&&Out.Intent==ELDCampIntent::RequestBasicAttack&&Picked(Contender(6)));
+        Input.OvertimeTarget.Reset();Input.bOvertimeTargetVisible=false;
 
         Hostile={Contender(3),Contender(4)};
         Candidates={Sample(Input,Contender(4),Anchor+FVector(Attack,0,0)),Sample(Input,Contender(3),Anchor-FVector(Attack,0,0))};

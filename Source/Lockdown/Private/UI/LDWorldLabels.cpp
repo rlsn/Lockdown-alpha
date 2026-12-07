@@ -733,12 +733,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     const ALDCharacter* MarkerBody = Own.LifePhase==ELDLifePhase::Alive && Own.BodyRef.IsValid() ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;
     const FGroundInk GroundInk{G, E, Projector, Relay, Frame, LDObservation::MapCoverageBounds(World), FVector2D(ToLocalX, ToLocalY), Base+1};
     PaintGroundIndicators(GroundInk, *PC, MarkerBody);
-    // The opening's day plates on the top band: a world label that would reach into them is not drawn (the plates stay put).
-    FBox2D Plates(ForceInit);
-    if(PC->HUDUI){const FBox2D Abs=PC->HUDUI->DayPlatesAbsolute();if(Abs.bIsValid){Plates=FBox2D(G.AbsoluteToLocal(Abs.Min),G.AbsoluteToLocal(Abs.Max));}}
-    auto Culled=[&Size,&Plates](float X,float Y)
+    auto Culled=[&Size](float X,float Y)
     {
-        if(Plates.bIsValid&&X>Plates.Min.X-80.f&&X<Plates.Max.X+80.f&&Y>Plates.Min.Y&&Y<Plates.Max.Y+70.f){return true;}
         return X<-WorldLabelCullMargin||X>Size.X+WorldLabelCullMargin||Y<0.f||Y>Size.Y+WorldLabelCullMargin;
     };
     const float TextScale=PC->Controls?PC->Controls->TextScale:1.f;

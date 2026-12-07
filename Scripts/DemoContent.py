@@ -1170,7 +1170,7 @@ def validate_numbers(data):
                 "AIRDROP.PickupRadiusCm", "CAMP.ClearOrbRadiusCm",
                 "TURF.DeliveryRadiusCm", "TURF.PickupRadiusCm",
                 "OBJECTIVE.FlagRadiusCm", "OBJECTIVE.ArenaRadiusCm", "EXPLORE.LockerRadiusCm", "EXPLORE.PeddlerOffsetCm",
-                "DAILY.TyphoonPushCm", "FIELD.SpawnSeparationCm", "FIELD.SpawnCaptureDistanceCm",
+                "DAILY.TyphoonPushCm", "DAILY.BumperPushCm", "DAILY.ContagionRadiusCm", "FIELD.SpawnSeparationCm", "FIELD.SpawnCaptureDistanceCm",
                 "FIELD.SpawnPatrolMarginCm", "FIELD.MapRecoverySeparationCm", "FIELD.MapRecoverySightCm",
                 "AIRDROP.FieldClearanceCm", "AIRDROP.FieldSeparationCm",
                 "PRESENTATION.ThreatWideAreaRadiusCm", "PRESENTATION.ThreatDisplaceCm"):
@@ -1390,9 +1390,9 @@ def validate_numbers(data):
     _validate_build_envelope(data)
 
 
-# Spec §10/§11 (P6): mid-field objectives, respawn, daily modifiers, camp affixes and hidden things. Every timed rule must fit
-# its field segment.
-DAILY_MODIFIERS = 12
+# Spec §10/§11 (P6): mid-field objectives, respawn, hotspots, camp affixes and hidden things. Every timed rule must fit its
+# field segment.
+DAILY_MAX_CANDIDATES = 4
 
 
 def _validate_pacing(data, timed_field):
@@ -1405,23 +1405,15 @@ def _validate_pacing(data, timed_field):
     require(p("OBJECTIVE.FlagSpraySec") < p("OBJECTIVE.FlagWindowSec"), "InvalidTiming", "OBJECTIVE.FlagSpraySec",
             "a mini flag must be sprayable inside its window")
     require(params["LIFE.SpawnChoiceCount"] <= 4, "InvalidPolicy", "LIFE.SpawnChoiceCount", "the death screen shows at most four spots")
-    require(params["DAILY.Count"] <= DAILY_MODIFIERS, "InvalidPolicy", "DAILY.Count", "the draw picks distinct modifiers")
-    require(params["DAILY.RumorLeaders"] == 2, "InvalidPolicy", "DAILY.RumorLeaders", "the leader view carries two trending contenders")
-    require(params["DAILY.RainPuddles"] <= params["GROUND.MaxTotal"], "InvalidPolicy", "DAILY.RainPuddles",
-            "the rain fits the ground-state cap")
-    require(p("DAILY.RainPuddleSec") <= p("DAILY.RainIntervalSec"), "InvalidTiming", "DAILY.RainPuddleSec",
-            "rain puddles are gone before the next shower")
-    require(p("DAILY.HeatBurnTickScale") > 1 and p("DAILY.BlackoutShockScale") > 1 and p("DAILY.ExamMonsterXPScale") > 1,
-            "NumericDomain", "DAILY", "a modifier scale strengthens its rule")
-    for key in ("DAILY.BlackoutVisionCut", "DAILY.SalePriceScale", "DAILY.GymDashCooldownCut", "AFFIX.AuditTelegraphCut"):
-        require(0 < p(key) < 1, "NumericDomain", key, "a cut stays strictly between zero and one")
-    lands = [quantity(value) for value in params["DAILY.DeliveryLandSec"]]
-    lead, expire = p("AIRDROP.AnnounceLeadSec"), p("DAILY.DeliveryExpireSec")
-    require(lead <= lands[0] and all(land + expire + lead <= after for land, after in zip(lands, lands[1:]))
-            and lands[-1] + expire <= timed_field,
-            "InvalidTiming", "DAILY.DeliveryLandSec", "delivery-day drops follow the airdrop spacing and leave before T=480")
-    require(p("DAILY.PatrolBossAppearSec") < quantity(data["boss"]["leave_at"]), "InvalidTiming", "DAILY.PatrolBossAppearSec",
-            "the early Boss still appears before it leaves")
+    require(2 <= params["DAILY.VoteCandidates"] <= DAILY_MAX_CANDIDATES, "InvalidPolicy", "DAILY.VoteCandidates",
+            "a vote offers a real choice that fits the vote stage")
+    require(p("DAILY.VoteSec") < min(p("REST.OpeningBuildSec"), p("REST.BuildSec")), "InvalidTiming", "DAILY.VoteSec",
+            "the vote closes inside every planning window, leaving time to react")
+    require(p("DAILY.TyphoonWarnSec") < p("DAILY.TyphoonIntervalSec") and p("DAILY.SwapWarnSec") < p("DAILY.SwapIntervalSec"),
+            "InvalidTiming", "DAILY", "a periodic hotspot is announced inside its own interval")
+    for key in ("DAILY.FogVisionCut", "DAILY.BumperDashCooldownCut", "DAILY.PinballBounceRatio", "DAILY.PinballTransferRatio",
+                "AFFIX.AuditTelegraphCut"):
+        require(0 < p(key) < 1, "NumericDomain", key, "a cut or kept share stays strictly between zero and one")
     require(p("AFFIX.TeambuildXPScale") >= 1, "NumericDomain", "AFFIX", "an affix reward never shrinks the base reward")
     require(0 < p("EXPLORE.PeddlerEarliestSec") <= p("EXPLORE.PeddlerLatestSec")
             and p("EXPLORE.PeddlerLatestSec") + p("EXPLORE.PeddlerStaySec") <= timed_field,

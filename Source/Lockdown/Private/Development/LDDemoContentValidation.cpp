@@ -204,27 +204,11 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
     {
         return false;
     }
-    // Spec §11.1 delivery day: its own denser drop list keeps the one-drop-at-a-time spacing and leaves before T=480; the
-    // patrol day's early Boss still appears before it leaves.
+    // APP_SPEC §2.1: the hotspot vote closes inside every planning window, leaving time to react to its result.
+    if (!Check.Require(P.Daily.VoteMs > 0 && P.Daily.VoteMs < FMath::Min(P.RestOpeningBuildMs, P.RestBuildMs), TEXT("DAILY.VoteSec"),
+            TEXT("the hotspot vote closes inside every planning window")))
     {
-        const auto& Daily = P.Daily;
-        const int64 TimedFieldMs = LDPacing::TimedFieldMs(P);
-        bool bDrops = !Daily.DeliveryLandMs.IsEmpty() && Daily.DeliveryExpireMs > 0
-            && P.AirdropAnnounceLeadMs <= Daily.DeliveryLandMs[0];
-        for (int32 Index = 0; bDrops && Index < Daily.DeliveryLandMs.Num(); ++Index)
-        {
-            const int64 Land = Daily.DeliveryLandMs[Index];
-            const int64 Next = Index + 1 < Daily.DeliveryLandMs.Num() ? Daily.DeliveryLandMs[Index + 1] - P.AirdropAnnounceLeadMs
-                : TimedFieldMs;
-            bDrops = Land > 0 && Land <= TimedFieldMs - Daily.DeliveryExpireMs && Land + Daily.DeliveryExpireMs <= Next;
-        }
-        if (!Check.Require(bDrops, TEXT("DAILY.DeliveryLandSec"),
-                TEXT("delivery-day drops follow the airdrop spacing and leave before the final field"))
-            || !Check.Require(Daily.PatrolBossAppearMs > 0 && Daily.PatrolBossAppearMs < D.Boss.LeaveAtMs, TEXT("DAILY.PatrolBossAppearSec"),
-                TEXT("the early Boss still appears before it leaves")))
-        {
-            return false;
-        }
+        return false;
     }
     // D21 (#79): the dorm's fast recovery uses the same exact integration as out-of-combat recovery.
     for (const int64 Bp : {P.DormMaxHPRegenBp})

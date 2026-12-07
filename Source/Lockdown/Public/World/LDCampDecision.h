@@ -47,6 +47,12 @@ struct FLDCampDecisionInput
     // Beyond the leash it then holds its ground: it fights back from where it stands instead of returning or chasing,
     // and heads home again only once its target is lost and the grace has run out.
     bool bStrandedInPlace = false;
+    // APP_SPEC §2.1 野怪加班: the nearest living contender the caller found eligible (out of the rest space, not respawn
+    // protected), sampled now. An engaged member then hunts it wherever it is and never leashes home; unset keeps the
+    // ordinary rules. It never engages an idle member.
+    TOptional<FLDAuthorityTargetSample> OvertimeTarget;
+    // The overtime target passed the camp's sight rule from this member now; out of sight it is chased, never swung at.
+    bool bOvertimeTargetVisible = false;
 };
 
 // #28: bounds one Returning cycle that finds no legal way home. Pure bookkeeping; the camp director reports

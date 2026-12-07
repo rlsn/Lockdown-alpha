@@ -11,7 +11,7 @@ class FLDDemoContentSnapshot;
 // leader who is dead at the refresh is not shown. The public view shows a LEADER.CircleRadiusCm circle whose centre is
 // the leader's foot moved by a uniform random offset of at most LEADER.CircleMaxOffsetCm (never more than the radius,
 // so the leader is always inside). The shown leader's death ends the notice until the next refresh names someone. Spec
-// §10.4 (P6): a trending contender's death is recorded as a bounty death (its reward is not set yet). Spec §11.1 rumor day: every refresh names the top two (the runner-up with its own circle).
+// §10.4 (P6): a trending contender's death is recorded as a bounty death (its reward is not set yet).
 namespace LDLeaderNotice
 {
     struct FCandidate
@@ -38,7 +38,7 @@ struct LOCKDOWN_API FLDLeaderRules
     double CircleRadiusCm = 0;
     double CircleMaxOffsetCm = 0;
     uint32 Seed = 0;
-    // How many contenders a refresh names (1; the rumor day's DAILY.RumorLeaders).
+    // How many contenders a refresh names (the Demo names one; a second slot is the public view's RunnerUp).
     int32 Leaders = 1;
     bool IsValid() const;
 };
@@ -76,5 +76,5 @@ namespace LDLeaderNotice
     // The approved LEADER parameters for a match that started at StartedAtMs; the random stream is seeded from the
     // match identity. No fallback values.
     LOCKDOWN_API bool Resolve(const FLDDemoContentSnapshot& Content, int64 StartedAtMs, const FGuid& LedgerMatch,
-        bool bRumorDay, FLDLeaderState& Out, FString& Error);
+        FLDLeaderState& Out, FString& Error);
 }

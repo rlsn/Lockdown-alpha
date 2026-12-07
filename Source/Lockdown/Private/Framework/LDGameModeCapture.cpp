@@ -786,7 +786,7 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
         View.Objective = Objective.View;
         Lockers.View(GetFieldNowMs(), View.Lockers);
     }
-    View.DailyModifiers = DailyModifiers;
+    BuildDailyView(View.Daily);
     return View;
 }
 

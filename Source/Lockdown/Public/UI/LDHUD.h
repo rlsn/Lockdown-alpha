@@ -319,10 +319,53 @@ private:
     int32 HoveredSpawn=INDEX_NONE;
     void SubmitSpawnChoice(int32 Index);
     void HandleSpawnChoice(ELDSpawnChoiceResult Result);
-    // P6 spec §11.1: one glyph badge per daily modifier beside the match timer; the name and numbers are its tooltip.
-    UPROPERTY() TArray<TObjectPtr<UBorder>> DailyBadges;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyBadgeGlyphs;
-    TArray<ELDDailyModifier> ShownDaily;
+    // APP_SPEC §2.1 hotspots. In the field: one gold badge beside the score clock while a hotspot rules the segment, its
+    // glyph and, for a hotspot that fires on a period (typhoon, swap), the countdown to the next trigger; the name and rule
+    // are its tooltip.
+    UPROPERTY() TObjectPtr<UWidget> DailyBadge;
+    UPROPERTY() TObjectPtr<UTextBlock> DailyBadgeGlyph;
+    UPROPERTY() TObjectPtr<UTextBlock> DailyBadgeClock;
+    ELDDailyModifier ShownDailyBadge=ELDDailyModifier::None;
+    // The vote stage (mock B): a full-screen dim with a hole over the score bug, the head (title, target segment, countdown
+    // and bar), the three candidate cards (each a button sending the ballot) and the foot line. Shown while the vote of a
+    // rest's planning window is open; it takes the pointer, so the vote is the one decision on screen meanwhile.
+    UPROPERTY() TObjectPtr<UWidget> DailyVoteStage;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> DailyVoteCards;
+    LDHUD::FDailyVoteView DailyVoteShown;
+    // Each candidate's rule line (LDHUD::DailyDescription), in candidate order.
+    TArray<FString> DailyVoteLines;
+    void SubmitDailyVote(int32 Index);
+    void HandleDailyVote(ELDDailyVoteResult Result);
+    // One hotspot as a strip (the closed vote's result under the rest actions, the field's stage title card): the glyph, the
+    // head ("野外 2/3 的热点", empty on the title card), name, rule line, its voters' seats and the vote's tally.
+    struct FDailyStrip
+    {
+        ELDDailyModifier Modifier=ELDDailyModifier::None;
+        FString Head,Line,Tally;
+        TArray<int32> Seats;
+    };
+    FDailyStrip DailyResultShown;
+    UPROPERTY() TObjectPtr<UWidget> DailyResultStrip;
+    // The field hotspot's live warnings for the world layer (PaintWorldPreviews) and the minimap: the typhoon's wind while a
+    // gust is announced; the own swap partner, his seat, name, last known position and the warning's share still to run.
+    struct FDailyWarning
+    {
+        bool bTyphoon=false;
+        FVector2D Wind=FVector2D::ZeroVector;
+        bool bSwap=false;
+        int32 PartnerSeat=INDEX_NONE;
+        FString PartnerName;
+        bool bPartnerAt=false;
+        FVector PartnerAt=FVector::ZeroVector;
+        float Left=0.f;
+        FString Seconds;
+    };
+    FDailyWarning DailyWarning;
+    // The swap whose own warning line was told (its trigger time).
+    int64 SwapToldAtMs=0;
+public:
+    const FDailyWarning& GetDailyWarning() const {return DailyWarning;}
+private:
     // Local world rings, never replicated: the final showdown's street closure and the mid-field objective's circle.
     // Turf Rush: one painted ring per delivery gate.
     TArray<TWeakObjectPtr<class ALDShowdownRingMarker>> GateRings;
@@ -447,29 +490,16 @@ private:
     uint32 SeenStageMatch=0;
     double StageWipeAt=-1.;
     FString StageWipeTitle,StageWipeSub,StageCount,StageNextTitle;
-    // The match's drawn days (public), shown under the opening countdown into the first field: the badge glyph of the
-    // in-match marker, the name and the one-line effect. Empty outside that countdown or on a match without one.
-    struct FStageDaily{FString Glyph,Name,Line;};
-    // Where the day plates were last painted (HUD local; invalid when none): the countdown and the ring's hover card keep
-    // clear of them.
-    mutable FBox2D DayPlates=FBox2D(ForceInit);
-public:
-    // The day plates' absolute box while they show (invalid otherwise): the world labels under them step aside.
-    FBox2D DayPlatesAbsolute() const
-    {
-        if(StageDaily.IsEmpty()||!DayPlates.bIsValid){return FBox2D(ForceInit);}
-        return FBox2D(GetCachedGeometry().LocalToAbsolute(DayPlates.Min),GetCachedGeometry().LocalToAbsolute(DayPlates.Max));
-    }
-private:
+    // The hotspot ruling the field segment the title card opens (Modifier None: none), drawn as a strip under its band.
+    FDailyStrip StageHot;
     // The final's goal, centred at the top while the flag is open: the holder's seat (INDEX_NONE: nobody), the holder's
     // name, the flag's state line (the circle head) and its bar.
     // The final field's top-centre bar (LDHUD::TurfBar), painted by PaintMoments.
     LDHUD::FTurfBarView TurfBarView;
     // 盾在人在 on the own spray or delivery bar of the top-centre turf bar.
     LDHUD::EChannelShield TurfChannelShield=LDHUD::EChannelShield::None;
-    TArray<FStageDaily> StageDaily;
-    // The match whose daily modifiers were announced (DailyReveal), and the own turf spray's playing loop.
-    uint32 DailyToldMatch=0;
+    // The match and field segment whose hotspot was announced (DailyReveal), and the own turf spray's playing loop.
+    uint64 DailyToldKey=0;
     TWeakObjectPtr<class UAudioComponent> SprayLoop;
     float StageBeat=0.f,StagePreCover=0.f;
     // Which of the eight beats of the match the title card names (R0, field 1, R1, field 2, R2, field 3, R3, final field).

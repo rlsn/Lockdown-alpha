@@ -354,12 +354,12 @@ class ApprovedDemoData(unittest.TestCase):
             ("LIFE.RespawnBaseSec", "ms", "6"), ("LIFE.RespawnPerLevelSec", "ms", "0.5"), ("LIFE.SpawnChoiceSec", "ms", "6"),
             ("OBJECTIVE.StartSec", "ms", "100"), ("OBJECTIVE.AnnounceLeadSec", "ms", "10"), ("OBJECTIVE.FlagWindowSec", "ms", "30"),
             ("OBJECTIVE.FlagRadiusCm", "cm", "200"), ("OBJECTIVE.FlagSpraySec", "ms", "3"), ("OBJECTIVE.ArenaSec", "ms", "40"),
-            ("OBJECTIVE.ArenaRadiusCm", "cm", "900"), ("DAILY.RainIntervalSec", "ms", "20"), ("DAILY.RainPuddleSec", "ms", "10"),
-            ("DAILY.RainWetBonusSec", "ms", "2"), ("DAILY.ColdFreezeSec", "ms", "20"), ("DAILY.ColdChillBonusSec", "ms", "2"),
-            ("DAILY.BlackoutVisionCut", "ratio", "0.25"), ("DAILY.BlackoutShockScale", "ratio", "2"), ("DAILY.TyphoonIntervalSec", "ms", "30"),
-            ("DAILY.TyphoonPushCm", "cm", "150"), ("DAILY.HeatBurnTickScale", "ratio", "1.3"), ("DAILY.SalePriceScale", "ratio", "0.5"),
-            ("DAILY.DeliveryExpireSec", "ms", "15"), ("DAILY.PatrolBossAppearSec", "ms", "135"), ("DAILY.ExamMonsterXPScale", "ratio", "1.3"),
-            ("DAILY.ExamRespawnBonusSec", "ms", "3"), ("DAILY.GymDashCooldownCut", "ratio", "0.3"), ("AFFIX.Chance", "ratio", "0.3"), ("ELEMENT.LevelDropChance", "ratio", "0.08"), 
+            ("OBJECTIVE.ArenaRadiusCm", "cm", "900"), ("DAILY.VoteSec", "ms", "20"), ("DAILY.FogVisionCut", "ratio", "0.5"),
+            ("DAILY.TyphoonIntervalSec", "ms", "20"), ("DAILY.TyphoonPushCm", "cm", "400"), ("DAILY.TyphoonWarnSec", "ms", "3"),
+            ("DAILY.BumperDashCooldownCut", "ratio", "0.6"), ("DAILY.BumperPushCm", "cm", "300"), ("DAILY.PinballBounceRatio", "ratio", "0.6"),
+            ("DAILY.PinballTransferRatio", "ratio", "0.7"), ("DAILY.SwapIntervalSec", "ms", "45"), ("DAILY.SwapWarnSec", "ms", "4"),
+            ("DAILY.ContagionRadiusCm", "cm", "150"), ("DAILY.ContagionCooldownSec", "ms", "3"), ("DAILY.LivestreamRefreshSec", "ms", "2"),
+            ("AFFIX.Chance", "ratio", "0.3"), ("ELEMENT.LevelDropChance", "ratio", "0.08"),
             ("AFFIX.OvertimeAttackSpeed", "ratio", "0.3"), ("AFFIX.TeambuildXPScale", "ratio", "1.5"),
             ("AFFIX.BonusHP", "ratio", "0.4"), ("AFFIX.LayoffAttack", "ratio", "0.3"), ("AFFIX.AuditTelegraphCut", "ratio", "0.3"),
             ("EXPLORE.LockerRadiusCm", "cm", "150"), ("EXPLORE.LockerChannelSec", "ms", "3"),
@@ -498,7 +498,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("GROWTH.OpeningPoints", 3), ("GROWTH.PointsPerLevel", 3), ("GROWTH.MaxLevelPointsXP", 400), ("GROWTH.MaxLevelPoints", 2),
             # Issue #287 spec §10-§11 (P6) counts.
             ("LIFE.SpawnChoiceCount", 3), ("OBJECTIVE.FlagPoints", 1), ("OBJECTIVE.ArenaPoints", 2),
-            ("DAILY.Count", 2), ("DAILY.RainPuddles", 6), ("DAILY.RumorLeaders", 2), ("AFFIX.FridgePoints", 1),
+            ("DAILY.VoteCandidates", 3), ("DAILY.PinballBounceCount", 1), ("AFFIX.FridgePoints", 1),
             ("AFFIX.BonusPoints", 2), ("AFFIX.AuditSkillPointsMax", 1), ("AFFIX.AuditPoints", 1), ("EXPLORE.LockerCount", 4),
             ("EXPLORE.LockerPoints", 1), ("EXPLORE.PeddlerPoints", 2),
             ("GROWTH.MilestoneTier1Points", 13), ("GROWTH.MilestoneTier2Points", 26), ("GROWTH.MilestoneTier3Points", 39),
@@ -514,7 +514,6 @@ class ApprovedDemoData(unittest.TestCase):
         expected["COMBO.StepRatios"] = ("ratio", (".75", ".75", "1.1"))
         expected["AIRDROP.LandSec"] = ("ms", ("45", "124", "240", "345", "495", "626"))
         expected["MATCH.FieldSegmentSec"] = ("ms", ("180", "240", "300"))
-        expected["DAILY.DeliveryLandSec"] = ("ms", ("45", "84", "124", "174", "240", "292", "345", "412", "495", "561", "626", "682"))
         expected["SHOWDOWN.SprayRatchetSec"] = ("ms", ("3", "6"))
         self.assertEqual(set(self.data["parameters"]), set(expected))
         for key, (unit, value) in expected.items():

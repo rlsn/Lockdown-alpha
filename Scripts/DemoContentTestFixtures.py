@@ -72,13 +72,11 @@ def content_fixture():
         ("OBJECTIVE.StartSec", "s", 50), ("OBJECTIVE.AnnounceLeadSec", "s", 8), ("OBJECTIVE.FlagWindowSec", "s", 25),
         ("OBJECTIVE.FlagRadiusCm", "cm", 180), ("OBJECTIVE.FlagSpraySec", "s", 4), ("OBJECTIVE.ArenaSec", "s", 35),
         ("OBJECTIVE.ArenaRadiusCm", "cm", 800),
-        ("DAILY.RainIntervalSec", "s", 15), ("DAILY.RainPuddleSec", "s", 8), ("DAILY.RainWetBonusSec", "s", 1.5),
-        ("DAILY.ColdFreezeSec", "s", 12), ("DAILY.ColdChillBonusSec", "s", 1.5), ("DAILY.BlackoutVisionCut", "ratio", 0.25),
-        ("DAILY.BlackoutShockScale", "ratio", 1.5), ("DAILY.TyphoonIntervalSec", "s", 25), ("DAILY.TyphoonPushCm", "cm", 120),
-        ("DAILY.HeatBurnTickScale", "ratio", 1.25), ("DAILY.SalePriceScale", "ratio", 0.6),
-        ("DAILY.DeliveryExpireSec", "s", 10), ("DAILY.PatrolBossAppearSec", "s", 100),
-        ("DAILY.ExamMonsterXPScale", "ratio", 1.2), ("DAILY.ExamRespawnBonusSec", "s", 2),
-        ("DAILY.GymDashCooldownCut", "ratio", 0.2),
+        ("DAILY.VoteSec", "s", 15), ("DAILY.FogVisionCut", "ratio", 0.4), ("DAILY.TyphoonIntervalSec", "s", 25),
+        ("DAILY.TyphoonPushCm", "cm", 120), ("DAILY.TyphoonWarnSec", "s", 2), ("DAILY.BumperDashCooldownCut", "ratio", 0.5),
+        ("DAILY.BumperPushCm", "cm", 250), ("DAILY.PinballBounceRatio", "ratio", 0.5), ("DAILY.PinballTransferRatio", "ratio", 0.6),
+        ("DAILY.SwapIntervalSec", "s", 30), ("DAILY.SwapWarnSec", "s", 3), ("DAILY.ContagionRadiusCm", "cm", 120),
+        ("DAILY.ContagionCooldownSec", "s", 2), ("DAILY.LivestreamRefreshSec", "s", 1.5),
         ("AFFIX.Chance", "ratio", 0.25), ("ELEMENT.LevelDropChance", "ratio", 0.15), ("AFFIX.OvertimeAttackSpeed", "ratio", 0.2),
         ("AFFIX.TeambuildXPScale", "ratio", 1.25), ("AFFIX.BonusHP", "ratio", 0.3), ("AFFIX.LayoffAttack", "ratio", 0.2),
         ("AFFIX.AuditTelegraphCut", "ratio", 0.25),
@@ -196,7 +194,6 @@ def content_fixture():
         parameters[key] = q(unit, value)
     parameters["AIRDROP.LandSec"] = [q("s", 30), q("s", 90), q("s", 150)]
     parameters["MATCH.FieldSegmentSec"] = [q("s", 90), q("s", 90), q("s", 90)]
-    parameters["DAILY.DeliveryLandSec"] = [q("s", value) for value in (10, 40, 70, 100, 130, 160, 190, 220)]
     parameters["COMBO.StepRatios"] = [q("ratio", 0.75), q("ratio", 1), q("ratio", 1.5)]
     parameters["SHOWDOWN.SprayRatchetSec"] = [q("s", 1), q("s", 2)]
     parameters.update({
@@ -215,7 +212,7 @@ def content_fixture():
         "COMBAT.ShockEveryNthHit": 2, "COMBAT.MethaneBurnStacks": 1, "COMBAT.CorrodeBreachStacks": 2, "GROUND.FireBurnStacks": 2, "GROUND.MaxPerOwner": 4, "GROUND.MaxTotal": 24,
         "GROWTH.OpeningPoints": 2, "GROWTH.PointsPerLevel": 4, "GROWTH.MaxLevelPointsXP": 250, "GROWTH.MaxLevelPoints": 1,
         "LIFE.SpawnChoiceCount": 3, "OBJECTIVE.FlagPoints": 4, "OBJECTIVE.ArenaPoints": 4,
-        "DAILY.Count": 3, "DAILY.RainPuddles": 4, "DAILY.RumorLeaders": 2,
+        "DAILY.VoteCandidates": 3, "DAILY.PinballBounceCount": 2,
         "AFFIX.FridgePoints": 4, "AFFIX.BonusPoints": 4, "AFFIX.AuditSkillPointsMax": 2, "AFFIX.AuditPoints": 2,
         "EXPLORE.LockerCount": 5, "EXPLORE.LockerPoints": 4, "EXPLORE.PeddlerPoints": 4,
         "GROWTH.MilestoneTier1Points": 10, "GROWTH.MilestoneTier2Points": 20, "GROWTH.MilestoneTier3Points": 30,

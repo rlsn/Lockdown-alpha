@@ -2308,16 +2308,39 @@ bool ALDCombatDirector::QueueComboCast(FLDBodyCombatState& Body, const FLDCombat
 
 // ---------------------------------------------------------------- Y08 and timed card work
 
-bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Hit,
+void ALDCombatDirector::MergePinball(FLDCombatHit& Push, int64 ReboundBp, int32 Rebounds, int64 TransferBp)
+{
+    // The stronger term of each kind: a card's own rebound or transfer is never weakened, nor taken twice.
+    Push.KnockbackReboundBp=FMath::Max(Push.KnockbackReboundBp,ReboundBp);
+    Push.KnockbackRebounds=FMath::Max(Push.KnockbackRebounds,Rebounds);
+    Push.KnockbackTransferBp=FMath::Max(Push.KnockbackTransferBp,TransferBp);
+    Push.bPinball=true;
+}
+
+bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombatState& Body, const FLDCombatHit& Pushed,
     const FVector& Direction, int64 NowMs, FString& Error)
 {
     Body.PendingImpact.Reset();
     auto* Movement=Cast<ULDCharacterMovementComponent>(Target.GetCharacterMovement());
+    // 弹球机: every push on a field contender bounces off walls and passes on to the body it runs into, sourceless ones
+    // (the wind) included; its later legs (HandOn copies) keep what is left and never take the hotspot again.
+    const ILDLifeAuthority* Mode=Authority();
+    const bool bPinball=!Pushed.bPinball && Mode && Mode->HasDaily(ELDDailyModifier::Pinball)
+        && Body.Victim.Kind==ELDVictimKind::Contender && !Mode->IsInRestSpace(Body.Victim.EntityId);
+    FLDCombatHit Hit=Pushed;
+    if (bPinball)
+    {
+        const FLDDemoContentSnapshot* Content=Catalog();
+        if (!Content) { Error=TEXT("The pinball hotspot requires the approved Demo content."); return false; }
+        const FLDDemoDailyParameters& Daily=Content->Get().Parameters.Daily;
+        MergePinball(Hit,Daily.PinballBounceRatioBp,Daily.PinballBounceCount,Daily.PinballTransferRatioBp);
+    }
     const FLDBodyCombatState* Holder=FindBody(Hit.SourceBody);
-    if (!Movement || !Holder || Holder->bPendingDeath || Hit.KnockbackSource.Kind==ELDCombatSourceKind::None) { return true; }
+    const bool bHolder=Holder && !Holder->bPendingDeath && Hit.KnockbackSource.Kind!=ELDCombatSourceKind::None;
+    if (!Movement || (!bHolder && !Hit.bPinball)) { return true; }
     // Y08 answers every knockback its holder causes.
     TArray<FLDPassiveEffectRef> Impacts;
-    if (!CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::KnockbackImpact,Impacts,Error)) { return false; }
+    if (bHolder && !CollectPassiveEffects(Holder->AttributeProjection,ELDDemoEffectOp::KnockbackImpact,Impacts,Error)) { return false; }
     // Every push is watched: card_runaway_train, a branch wall stun, the library push answers and a bouncy wall (including one raised
     // while the body is already flying) all read its first real block; a block with nothing to answer ends the watch and changes nothing.
     FLDCombatKnockbackImpact& Impact=Body.PendingImpact.Emplace();
@@ -2330,8 +2353,8 @@ bool ALDCombatDirector::WatchKnockbackImpact(ALDCharacter& Target, FLDBodyCombat
     if (Impact.bCardImpact) { Impact.Impact=Impacts[0]; }
     Impact.Direction=Direction;
     Impact.PushSource=Hit.KnockbackSource;
-    Impact.HolderADP2=Holder->AttributeProjection.Final.ADP2;
-    Impact.HolderAPP2=Holder->AttributeProjection.Final.APP2;
+    Impact.HolderADP2=bHolder ? Holder->AttributeProjection.Final.ADP2 : 0;
+    Impact.HolderAPP2=bHolder ? Holder->AttributeProjection.Final.APP2 : 0;
     Impact.bLibrary=true;
     Impact.StartMs=NowMs;
     Impact.PushCm=Hit.KnockbackCm;

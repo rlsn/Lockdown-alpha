@@ -1,6 +1,5 @@
 #include "Development/LDProgressionRules.h"
 #include "Combat/LDSkillCraft.h"
-#include "Framework/LDPacingTypes.h"
 
 #include "Combat/LDCombatTypes.h"
 #include "Development/LDCampGrowth.h"
@@ -1864,15 +1863,12 @@ ELDGrowthReason LDProgression::StockShop(const FLDDemoContentDefinitions& Conten
 int32 LDProgression::ShopRefreshPrice(const FLDDemoContentParameters& Parameters, const FLDShopState& Shop)
 {
     const int64 Price = int64(Parameters.Shop.RefreshPrice) + int64(Parameters.Shop.RefreshStep) * FMath::Max(Shop.Refreshes, 0);
-    // A free refresh stays free on a sale day.
-    if (Price <= 0) { return 0; }
-    return LDPacing::SalePrice(Parameters, int32(FMath::Min<int64>(Price, MAX_int32)), Shop.bSale);
+    return int32(FMath::Clamp<int64>(Price, 0, MAX_int32));
 }
 
 int32 LDProgression::ShopPrice(const FLDDemoContentParameters& Parameters, ELDShopItemKind Kind, const FLDShopState& Shop)
 {
-    const int32 Price = Kind == ELDShopItemKind::Card ? Parameters.Shop.CardPrice : 0;
-    return LDPacing::SalePrice(Parameters, Price, Shop.bSale);
+    return Kind == ELDShopItemKind::Card ? Parameters.Shop.CardPrice : 0;
 }
 
 int32 LDProgression::ShopCardPrice(const FLDDemoContentDefinitions& Content, FName CardId, const FLDShopState& Shop)
@@ -1888,7 +1884,7 @@ int32 LDProgression::ShopSlotPrice(const FLDDemoContentDefinitions& Content, con
 
 int32 LDProgression::ShopBuildCardPrice(const FLDDemoContentParameters& Parameters, const FLDShopState& Shop)
 {
-    return LDPacing::SalePrice(Parameters, Parameters.Shop.SkillPointPrice, Shop.bSale);
+    return Parameters.Shop.SkillPointPrice;
 }
 
 ELDGrowthReason LDProgression::ApplyShopBuy(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,

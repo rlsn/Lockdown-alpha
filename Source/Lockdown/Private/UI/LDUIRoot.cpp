@@ -1438,14 +1438,13 @@ void ULDUIRoot::BuildLobbyRules()
         Line(TEXT("规则数据没读到 · 重启游戏再试"),24.f,LDBroadcast::Orange,LDUIFonts::ERole::Strong);
         return;
     }
-    // Every figure here is the content's own value (MATCH.FieldSegmentSec, SHOWDOWN.DurationSec, TURF.WinScore, DAILY.Count).
+    // Every figure here is the content's own value (MATCH.FieldSegmentSec, SHOWDOWN.DurationSec, TURF.WinScore).
     const auto& Params=Content->Parameters;
     TArray<FString> Lengths;
     for(const int64 Ms:Params.FieldSegmentsMs){Lengths.Add(MinutesText(Ms));}
     Line(FString::Printf(TEXT("%s段野外 · 终局喷满抢章送栈桥 · 交够 %lld 枚徽章赢"),*CountWord(Params.FieldSegmentsMs.Num()),int64(Params.TurfWinScore)),24.f,LDBroadcast::White,LDUIFonts::ERole::Strong);
     Line(FString::Printf(TEXT("野外 %s 分钟 · 终局 %s 分钟无限复活 · 击杀不决定胜负"),*FString::Join(Lengths,TEXT(" / ")),*MinutesText(Params.ShowdownDurationMs)),
         20.f,LDBroadcast::Grey,LDUIFonts::ERole::Body);
-    if(Params.Daily.Count>0){Line(FString::Printf(TEXT("今日热点 %d 个 · 开局揭晓"),int32(Params.Daily.Count)),20.f,LDBroadcast::Gold,LDUIFonts::ERole::Strong);}
 }
 
 void ULDUIRoot::BuildBumper(UCanvasPanel& Canvas)

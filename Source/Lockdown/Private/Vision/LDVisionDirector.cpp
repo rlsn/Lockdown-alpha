@@ -233,6 +233,7 @@ bool FLDSightGeometry::Build(const FLDDemoWorldGeometry& Geometry, const FLDWorl
     Min = FVector2D(SurfaceMin.X, SurfaceMin.Y);
     Max = FVector2D(SurfaceMax.X, SurfaceMax.Y);
     RadiusCm = RadiusValue;
+    BuiltRadiusCm = RadiusValue;
     this->RangeParameters = InRangeParameters;
     DownhillScale = double(InRangeParameters.DownhillRadiusBp) / 10000.;
     Blockers = MoveTemp(Prepared);
@@ -378,6 +379,14 @@ bool FLDSightGeometry::InBounds(const FVector& FootCm) const
 {
     return FMath::IsFinite(FootCm.X) && FMath::IsFinite(FootCm.Y) && FMath::IsFinite(FootCm.Z)
         && FootCm.X >= Min.X && FootCm.X <= Max.X && FootCm.Y >= Min.Y && FootCm.Y <= Max.Y;
+}
+
+bool FLDSightGeometry::SetRadiusCut(int64 CutBp)
+{
+    if (CutBp == RadiusCutBp) { return false; }
+    RadiusCutBp = CutBp;
+    RadiusCm = BuiltRadiusCm * double(10000 - CutBp) / 10000.;
+    return true;
 }
 
 double FLDSightGeometry::RadiusForHeights(double SourceGroundZ, double TargetGroundZ) const
@@ -1542,15 +1551,9 @@ bool ALDVisionDirector::BeginMatch(const FLDMatchContext& InMatch, FString& Erro
         return false;
     }
     FLDSightGeometry Prepared;
-    // Spec §11.1 blackout day: every sight line of the match is DAILY.BlackoutVisionCut shorter.
-    FLDDemoRational SightRadius = Loaded->Get().Parameters.VisionRadiusCm;
-    if (Core->HasDaily(ELDDailyModifier::Blackout))
-    {
-        SightRadius.Numerator *= 10000 - Loaded->Get().Parameters.Daily.BlackoutVisionCutBp;
-        SightRadius.Denominator *= 10000;
-    }
     // Coverage columns are sampled on their first scan (CacheCoverageGround), not all at once while the match starts.
-    if (!Prepared.Build(*Registry->GetGeometry(), Registry->Revision(), SightRadius, Loaded->Get().Parameters.VisionRange, Error, GetWorld(),
+    if (!Prepared.Build(*Registry->GetGeometry(), Registry->Revision(), Loaded->Get().Parameters.VisionRadiusCm,
+        Loaded->Get().Parameters.VisionRange, Error, GetWorld(),
         nullptr, true)) { return false; }
     int64 CampMembers = 0;
     FLDCampRoster CampRoster;
@@ -2108,6 +2111,12 @@ bool ALDVisionDirector::PublishAuthority(const FLDMatchContext& InMatch, FString
     }
     const int64 NowMs = Core->GetAuthorityNowMs();
     if (const auto* Props = GetWorld()->GetSubsystem<ULDBreakablePropSet>()) { Sight.SetBlockerSerial(Props->SightSerial()); }
+    // APP_SPEC 大雾: while the fog hotspot rules the segment every sight line is DAILY.FogVisionCut shorter. A changed radius
+    // voids every coverage bitmap, so no observer keeps shadows drawn at the other radius.
+    if (Sight.SetRadiusCut(Core->HasDaily(ELDDailyModifier::Fog) ? Content->Get().Parameters.Daily.FogVisionCutBp : 0))
+    {
+        for (FObserver& Observer : Observers) { Observer.Coverage.Reset(); }
+    }
     // Movement rescans run under a per-frame time budget shared in turn: a slice starts only while the budget lasts, from
     // the observer after the last one served, so the overrun is one slice whatever the number of observers.
     const double ScanDeadline = FPlatformTime::Seconds() + CoverageScanBudgetSeconds;

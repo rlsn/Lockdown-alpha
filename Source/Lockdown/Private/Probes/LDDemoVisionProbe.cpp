@@ -548,12 +548,11 @@ public:
                 if (Now >= NextCommandAt) { Owner.SetDemoAICount(0); NextCommandAt = Now + 1; }
                 return true;
             }
-            // The match's daily modifiers are fixed to two that touch neither sight nor bodies (a shop sale and the
-            // monster XP scale): a drawn blackout shortens the fixture's sight radius and a typhoon pushes the three
-            // contenders off their mutually visible targets.
+            // The hotspot is fixed to one that touches neither sight nor bodies (ground statuses only last longer): a voted
+            // fog shortens the fixture's sight radius and a typhoon or swap moves the three contenders off their targets.
             ALDGameMode* Mode = Owner.GetWorld() ? Owner.GetWorld()->GetAuthGameMode<ALDGameMode>() : nullptr;
-            if (!Mode) { return Fail(TEXT("#1"), TEXT("The Listen Host has no authority game mode to fix the daily modifiers")); }
-            Mode->DevDailyPreset = {ELDDailyModifier::Sale, ELDDailyModifier::Exam};
+            if (!Mode) { return Fail(TEXT("#1"), TEXT("The Listen Host has no authority game mode to fix the hotspot")); }
+            Mode->DevDailyPreset = ELDDailyModifier::Littering;
             if (!Mark(TEXT("LobbyConfigured.json"))) { return Finish(); }
             bLobbyConfigured = true;
         }

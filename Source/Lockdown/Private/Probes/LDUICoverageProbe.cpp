@@ -427,7 +427,8 @@ public:
         Pages.Add({TEXT("Match_RestOpening"),[this](ALDPlayerController& PC,double Now)
             {
                 if(Once(Now,0)&&PC.RootUI){PC.RootUI->CloseTopModal();PC.RootUI->CloseTopPanel();}
-                if(Once(Now,3,.2)){Dev(PC,ELDDevTestOp::SetDailyPreset,int64(ELDDailyModifier::Typhoon)+16*int64(ELDDailyModifier::Rain));}
+                // No fixed hotspot: the opening rest's planning window opens on the hotspot vote stage, which this page shows.
+                if(Once(Now,3,.2)){Dev(PC,ELDDevTestOp::SetDailyPreset,0);}
                 if(Once(Now,1,.5)){PC.SetDemoReady(true);PC.StartDemoMatch();}
                 if(InPhase(PC,ELDMatchPhase::Lobby)&&Once(Now,2,4.)){PC.StartDemoMatch();}
                 return InPhase(PC,ELDMatchPhase::Rest)&&Settled(Now,8.);

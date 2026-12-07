@@ -717,21 +717,17 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("OBJECTIVE.FlagWindowSec"), TEXT("ms"), TEXT("ms"), &O.FlagWindowMs, 1, MAX_int32},
         {TEXT("OBJECTIVE.FlagSpraySec"), TEXT("ms"), TEXT("ms"), &O.FlagSprayMs, 1, MAX_int32},
         {TEXT("OBJECTIVE.ArenaSec"), TEXT("ms"), TEXT("ms"), &O.ArenaMs, 1, MAX_int32},
-        {TEXT("DAILY.RainIntervalSec"), TEXT("ms"), TEXT("ms"), &D.RainIntervalMs, 1, MAX_int32},
-        {TEXT("DAILY.RainPuddleSec"), TEXT("ms"), TEXT("ms"), &D.RainPuddleMs, 1, MAX_int32},
-        {TEXT("DAILY.RainWetBonusSec"), TEXT("ms"), TEXT("ms"), &D.RainWetBonusMs, 1, MAX_int32},
-        {TEXT("DAILY.ColdFreezeSec"), TEXT("ms"), TEXT("ms"), &D.ColdFreezeMs, 1, MAX_int32},
-        {TEXT("DAILY.ColdChillBonusSec"), TEXT("ms"), TEXT("ms"), &D.ColdChillBonusMs, 1, MAX_int32},
-        {TEXT("DAILY.BlackoutVisionCut"), TEXT("ratio"), TEXT("bp"), &D.BlackoutVisionCutBp, 1, 9999},
-        {TEXT("DAILY.BlackoutShockScale"), TEXT("ratio"), TEXT("bp"), &D.BlackoutShockScaleBp, 10001, 100000},
+        {TEXT("DAILY.VoteSec"), TEXT("ms"), TEXT("ms"), &D.VoteMs, 1, MAX_int32},
+        {TEXT("DAILY.FogVisionCut"), TEXT("ratio"), TEXT("bp"), &D.FogVisionCutBp, 1, 9999},
         {TEXT("DAILY.TyphoonIntervalSec"), TEXT("ms"), TEXT("ms"), &D.TyphoonIntervalMs, 1, MAX_int32},
-        {TEXT("DAILY.HeatBurnTickScale"), TEXT("ratio"), TEXT("bp"), &D.HeatBurnTickScaleBp, 10001, 100000},
-        {TEXT("DAILY.SalePriceScale"), TEXT("ratio"), TEXT("bp"), &D.SalePriceScaleBp, 1, 9999},
-        {TEXT("DAILY.DeliveryExpireSec"), TEXT("ms"), TEXT("ms"), &D.DeliveryExpireMs, 1, MAX_int32},
-        {TEXT("DAILY.PatrolBossAppearSec"), TEXT("ms"), TEXT("ms"), &D.PatrolBossAppearMs, 1, MAX_int32},
-        {TEXT("DAILY.ExamMonsterXPScale"), TEXT("ratio"), TEXT("bp"), &D.ExamMonsterXPScaleBp, 10001, 100000},
-        {TEXT("DAILY.ExamRespawnBonusSec"), TEXT("ms"), TEXT("ms"), &D.ExamRespawnBonusMs, 1, MAX_int32},
-        {TEXT("DAILY.GymDashCooldownCut"), TEXT("ratio"), TEXT("bp"), &D.GymDashCooldownCutBp, 1, 9999},
+        {TEXT("DAILY.TyphoonWarnSec"), TEXT("ms"), TEXT("ms"), &D.TyphoonWarnMs, 1, MAX_int32},
+        {TEXT("DAILY.BumperDashCooldownCut"), TEXT("ratio"), TEXT("bp"), &D.BumperDashCooldownCutBp, 1, 9999},
+        {TEXT("DAILY.PinballBounceRatio"), TEXT("ratio"), TEXT("bp"), &D.PinballBounceRatioBp, 1, 9999},
+        {TEXT("DAILY.PinballTransferRatio"), TEXT("ratio"), TEXT("bp"), &D.PinballTransferRatioBp, 1, 9999},
+        {TEXT("DAILY.SwapIntervalSec"), TEXT("ms"), TEXT("ms"), &D.SwapIntervalMs, 1, MAX_int32},
+        {TEXT("DAILY.SwapWarnSec"), TEXT("ms"), TEXT("ms"), &D.SwapWarnMs, 1, MAX_int32},
+        {TEXT("DAILY.ContagionCooldownSec"), TEXT("ms"), TEXT("ms"), &D.ContagionCooldownMs, 1, MAX_int32},
+        {TEXT("DAILY.LivestreamRefreshSec"), TEXT("ms"), TEXT("ms"), &D.LivestreamRefreshMs, 1, MAX_int32},
         {TEXT("AFFIX.Chance"), TEXT("ratio"), TEXT("bp"), &A.ChanceBp, 0, 10000},
         {TEXT("ELEMENT.LevelDropChance"), TEXT("ratio"), TEXT("bp"), &M.LevelChanceBp, 0, 10000},
         {TEXT("ELEMENT.KillDropChance"), TEXT("ratio"), TEXT("bp"), &M.KillChanceBp, 0, 10000},
@@ -756,7 +752,8 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     struct FCmField { const TCHAR* Key; const TCHAR* Unit; FLDDemoRational* Out; };
     for (const auto& Field : {
         FCmField{TEXT("OBJECTIVE.FlagRadiusCm"), TEXT("cm"), &O.FlagRadiusCm}, {TEXT("OBJECTIVE.ArenaRadiusCm"), TEXT("cm"), &O.ArenaRadiusCm},
-        {TEXT("DAILY.TyphoonPushCm"), TEXT("cm"), &D.TyphoonPushCm}, {TEXT("EXPLORE.LockerRadiusCm"), TEXT("cm"), &X.LockerRadiusCm},
+        {TEXT("DAILY.TyphoonPushCm"), TEXT("cm"), &D.TyphoonPushCm}, {TEXT("DAILY.BumperPushCm"), TEXT("cm"), &D.BumperPushCm},
+        {TEXT("DAILY.ContagionRadiusCm"), TEXT("cm"), &D.ContagionRadiusCm}, {TEXT("EXPLORE.LockerRadiusCm"), TEXT("cm"), &X.LockerRadiusCm},
         {TEXT("EXPLORE.PeddlerOffsetCm"), TEXT("cm"), &X.PeddlerOffsetCm},
         {TEXT("EXPLORE.PeddlerMoveSpeed"), TEXT("cm/s"), &X.PeddlerMoveSpeedCmPerSec}})
     {
@@ -764,8 +761,8 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     }
     for (const auto& Field : {
         TPair<const TCHAR*, int32*>(TEXT("LIFE.SpawnChoiceCount"), &P.SpawnChoiceCount), {TEXT("OBJECTIVE.FlagPoints"), &O.FlagPoints},
-        {TEXT("OBJECTIVE.ArenaPoints"), &O.ArenaPoints}, {TEXT("DAILY.Count"), &D.Count}, {TEXT("DAILY.RainPuddles"), &D.RainPuddles},
-        {TEXT("DAILY.RumorLeaders"), &D.RumorLeaders}, {TEXT("AFFIX.FridgePoints"), &A.FridgePoints},
+        {TEXT("OBJECTIVE.ArenaPoints"), &O.ArenaPoints}, {TEXT("DAILY.VoteCandidates"), &D.VoteCandidates},
+        {TEXT("DAILY.PinballBounceCount"), &D.PinballBounceCount}, {TEXT("AFFIX.FridgePoints"), &A.FridgePoints},
         {TEXT("AFFIX.BonusPoints"), &A.BonusPoints},
         {TEXT("AFFIX.AuditSkillPointsMax"), &A.AuditSkillPointsMax}, {TEXT("AFFIX.AuditPoints"), &A.AuditPoints},
         {TEXT("EXPLORE.LockerCount"), &X.LockerCount},
@@ -773,12 +770,11 @@ bool PacingParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
     {
         if (!F.SmallInt(Field.Key, *Field.Value, 1, 64)) { return false; }
     }
-    if (!MsArray(F, TEXT("DAILY.DeliveryLandSec"), 12, D.DeliveryLandMs, Check)) { return false; }
     return Check.Require(O.StartMs >= O.AnnounceLeadMs && O.StartMs + FMath::Max(O.FlagWindowMs, O.ArenaMs) <= LDPacing::ShortestFieldSegmentMs(P)
             && O.FlagSprayMs < O.FlagWindowMs, F.Path, TEXT("a mid-field objective is announced and ends inside its segment"))
-        && Check.Require(P.SpawnChoiceCount <= LDPacing::MaxSpawnChoices && D.Count <= LDPacing::DailyModifiers
-            && D.RumorLeaders == 2, F.Path,
-            TEXT("spawn choices, the modifier draw and the two rumor leaders fit their views"))
+        && Check.Require(P.SpawnChoiceCount <= LDPacing::MaxSpawnChoices && D.VoteCandidates >= 2
+            && D.VoteCandidates <= LDPacing::MaxDailyCandidates && D.TyphoonWarnMs < D.TyphoonIntervalMs && D.SwapWarnMs < D.SwapIntervalMs,
+            F.Path, TEXT("spawn choices and the hotspot vote fit their views and every hotspot warning fits its interval"))
         && Check.Require(X.PeddlerEarliestMs <= X.PeddlerLatestMs
             && X.PeddlerLatestMs + X.PeddlerStayMs <= LDPacing::TimedFieldMs(P), F.Path,
             TEXT("the dealer appears and leaves inside the timed field"))

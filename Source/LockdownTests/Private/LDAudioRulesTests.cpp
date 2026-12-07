@@ -634,10 +634,10 @@ bool FLDAudioCatalogTest::RunTest(const FString& Parameters)
         &&!LDAudio::CueLoops(ELDAudioCue::TurfPaused)&&!LDAudio::CueLoops(ELDAudioCue::CarrierPing));
     TestTrue(TEXT("The effects' former sounds are effect cues"),ULDAudioCatalog::BusOf(ELDAudioCue::ShieldLoop)==ELDAudioBus::Sfx
         &&ULDAudioCatalog::BusOf(ELDAudioCue::FrostTick)==ELDAudioBus::Sfx&&uint8(ELDAudioCue::ShieldLoop)==uint8(ELDAudioCue::WeatherHeat)+1);
-    TestTrue(TEXT("Each weather modifier maps to its bed on the ambience bus; the other modifiers have none"),
-        LDAudio::WeatherCue(ELDDailyModifier::Rain)==ELDAudioCue::WeatherRain&&LDAudio::WeatherCue(ELDDailyModifier::Cold)==ELDAudioCue::WeatherCold
-        &&LDAudio::WeatherCue(ELDDailyModifier::Typhoon)==ELDAudioCue::WeatherTyphoon&&LDAudio::WeatherCue(ELDDailyModifier::Heat)==ELDAudioCue::WeatherHeat
-        &&LDAudio::WeatherCue(ELDDailyModifier::Blackout)==ELDAudioCue::None&&LDAudio::WeatherCue(ELDDailyModifier::Sale)==ELDAudioCue::None
+    TestTrue(TEXT("Each weather hotspot maps to its bed on the ambience bus; the other hotspots have none"),
+        LDAudio::WeatherCue(ELDDailyModifier::Ice)==ELDAudioCue::WeatherCold
+        &&LDAudio::WeatherCue(ELDDailyModifier::Typhoon)==ELDAudioCue::WeatherTyphoon
+        &&LDAudio::WeatherCue(ELDDailyModifier::Fog)==ELDAudioCue::None&&LDAudio::WeatherCue(ELDDailyModifier::Swap)==ELDAudioCue::None
         &&LDAudio::WeatherCue(ELDDailyModifier::None)==ELDAudioCue::None&&ULDAudioCatalog::BusOf(ELDAudioCue::WeatherTyphoon)==ELDAudioBus::Ambience
         &&LDAudio::IsBedCue(ELDAudioCue::WeatherRain)&&LDAudio::IsBedCue(ELDAudioCue::AmbienceStreet)&&!LDAudio::IsBedCue(ELDAudioCue::CarrierPing)
         &&ULDAudioCatalog::BusOf(ELDAudioCue::CarrierPing)==ELDAudioBus::Sfx);
@@ -822,17 +822,21 @@ bool FLDAudioMusicSelectionTest::RunTest(const FString& Parameters)
     for(const ELDMatchPhase Phase:{ELDMatchPhase::Lobby,ELDMatchPhase::Starting,ELDMatchPhase::Results,ELDMatchPhase::Closing,ELDMatchPhase::Faulted,ELDMatchPhase::Resetting})
     {TestTrue(FString::Printf(TEXT("Phase %d plays no ambience"),int32(Phase)),Bed(Phase,FVector2D(5000,0),Markers)==ELDAmbience::Count);}
     TestTrue(TEXT("The frontend plays no ambience"),Bed(ELDMatchPhase::Development,FVector2D(5000,0),Markers,true)==ELDAmbience::Count);
-    // Weather: one bed per weather modifier of the match, layered over the area bed whenever an area bed plays.
+    // Weather: the live hotspot's bed, layered over the area bed whenever an area bed plays.
     auto Weather=[&](ELDMatchPhase Phase,bool bFrontend=false)
     {
         Public.Phase=Phase;FLDMusicInput Input;Input.Public=&Public;Input.bFrontend=bFrontend;
         TArray<ELDAudioCue> Out={ELDAudioCue::HitBasic};LDAudio::SelectWeather(Input,Out);return Out;
     };
-    Public.DailyModifiers={ELDDailyModifier::Blackout,ELDDailyModifier::Sale};
-    TestTrue(TEXT("A day without a weather modifier plays no weather"),Weather(ELDMatchPhase::Development).IsEmpty());
-    Public.DailyModifiers={ELDDailyModifier::Rain,ELDDailyModifier::Sale,ELDDailyModifier::Typhoon};
-    TestTrue(TEXT("Each weather modifier of the match plays its bed"),Weather(ELDMatchPhase::Development)==TArray<ELDAudioCue>({ELDAudioCue::WeatherRain,ELDAudioCue::WeatherTyphoon})
-        &&Weather(ELDMatchPhase::Rest).Num()==2&&Weather(ELDMatchPhase::CaptureOpen).Num()==2);
+    Public.Daily.Active=ELDDailyModifier::Fog;
+    TestTrue(TEXT("A hotspot without weather plays no weather"),Weather(ELDMatchPhase::Development).IsEmpty());
+    Public.Daily.Active=ELDDailyModifier::None;
+    TestTrue(TEXT("No live hotspot plays no weather"),Weather(ELDMatchPhase::Development).IsEmpty());
+    Public.Daily.Active=ELDDailyModifier::Typhoon;
+    TestTrue(TEXT("The live weather hotspot plays its bed"),Weather(ELDMatchPhase::Development)==TArray<ELDAudioCue>({ELDAudioCue::WeatherTyphoon})
+        &&Weather(ELDMatchPhase::CaptureOpen).Num()==1);
+    Public.Daily.Active=ELDDailyModifier::Ice;
+    TestTrue(TEXT("Ice plays the cold bed"),Weather(ELDMatchPhase::Development)==TArray<ELDAudioCue>({ELDAudioCue::WeatherCold}));
     TestTrue(TEXT("Weather plays only where an area bed plays"),Weather(ELDMatchPhase::Results).IsEmpty()&&Weather(ELDMatchPhase::Lobby).IsEmpty()
         &&Weather(ELDMatchPhase::Development,true).IsEmpty());
     Public.Generation=0;

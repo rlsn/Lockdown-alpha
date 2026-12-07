@@ -41,7 +41,7 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 | 寒冷持续伤害 | 每一跳随它的特效（`ClientFrostTickFx`）响 `FrostTick` |
 | 升级、开局、胜负、场地流程、野外事件、终局地盘与徽章 | `FLDAudioCueTracker` 采样的本人成长、本人战斗投影（拾取血包或回复球、符文生效回执 `LastRuneAtMs`（同种刷新也响）、掏兜层数上升、复活保护结束、技能槽开放、二手贩子回执）与公开数据（`FLDPublicMatchView`、击杀播报里的悬赏），每场首个样本只做基线 |
 | Boss 起手 | 可见营地身体的施法起手，外观是 Boss 档怪物时加 `BossTell` |
-| 属性档位、构筑页与菜单 | HUD 的档位提示（`LDHUD::MilestoneCue`）、终局提示（`LDHUD::MilestoneNoticeCue`、盾在人在从有到破）、构筑回执（`LDHUD::BuildAppliedCue`）、工坊里技能凑成另一个配方（`UIRecipe`）、开局休息首次出现今日热点牌（`DailyReveal`）、冷却就绪的闪光、加点飞入、席位离开的 RPC 与界面本地状态 |
+| 属性档位、构筑页与菜单 | HUD 的档位提示（`LDHUD::MilestoneCue`）、终局提示（`LDHUD::MilestoneNoticeCue`、盾在人在从有到破）、构筑回执（`LDHUD::BuildAppliedCue`）、工坊里技能凑成另一个配方（`UIRecipe`）、每段野外标题卡首次出现该段热点（`DailyReveal`）、冷却就绪的闪光、加点飞入、席位离开的 RPC 与界面本地状态 |
 | 本人喷漆 | 本人在终局地盘的喷漆推进期间循环 `TurfSprayLoop`；被他人画地停表时停下并响 `TurfPaused`（离圈、喷满不响） |
 | 阶段倒计时 | 按共享时钟：野外段与终局结束前 `EndingWarnMs` 响 `FieldEnding`，最后 `FieldCountdownTicks` 个整秒各响一次 `CountdownTick`（第一下与警告同时）；休息的返场倒计时最后 `CountdownTicks` 个整秒各一下，暂停时不响。两次样本间跨过的几秒只响一下 |
 | 携带者提示 | 终局里只要有人带着徽章，所有人按共享时钟每 `FLDAudioCueTracker::CarrierPingMs` 听一次 `CarrierPing`（拾取本身不响它）；样本间隔过长只补一声，从那一刻重新计时 |
@@ -63,7 +63,7 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
   有预定结束时刻的阶段（野外段、休息的返场倒计时、终局）在结束前 `MusicFadeOutSec` 开始淡出，下一阶段开始时上一首已经静音；中途加入从阶段开始后的时间接上循环。
 - **环境声**（`LDAudio::SelectAmbience`）：休息、野外段与终局时，听者（本地视角目标）听离它平面距离最近的地名或环境标记（`ALDLayoutPoint::Ambience`）的声床，没有标记时是街道；其他阶段与前端不放。
   四张声床（街道、海边、山地、学校）各一条 64 s 无缝循环，热闹与安静成段交替；换区时 `AmbienceFadeSec` 交叉淡化，从循环里随机位置进入。
-- **天气声**（`LDAudio::SelectWeather`）：区域声床在放时，本局每个天气类今日热点（暴雨、寒潮、台风、高温）各叠一条天气声床，同在环境轨；其他热点没有。天气声床同样是 64 s 无缝循环，从随机位置淡入，热点结束或离开可放阶段时淡出。
+- **天气声**（`LDAudio::SelectWeather`）：区域声床在放时，当前野外段的热点若是天气类（路面结冰放寒潮声床、台风放台风声床），叠一条天气声床，同在环境轨；其他热点和休整没有。天气声床同样是 64 s 无缝循环，从随机位置淡入，热点结束或离开可放阶段时淡出。
 - `-LDAudioEventLog` 时每次播放记一行 `LD_AUDIO_EVENT`，用于证据对时。
 
 ## 4. 生产流程

@@ -195,9 +195,12 @@ public:
     int64 NextLeaderDueMs() const;
     const FLDLeaderState& GetLeaderNotice() const { return LeaderNotice; }
     // ---- P6 field pacing (Framework/LDGameModePacing.cpp; World/LDFieldPacing.h) ----
-    // Spec §11.1: the match's daily modifiers, drawn when it begins.
-    virtual bool HasDaily(ELDDailyModifier Modifier) const override { return LDPacing::HasDaily(DailyModifiers, Modifier); }
-    const TArray<ELDDailyModifier>& GetDailyModifiers() const { return DailyModifiers; }
+    // APP_SPEC §2.1: the hotspot ruling the running field segment (None in a rest or before a vote decided it).
+    virtual bool HasDaily(ELDDailyModifier Modifier) const override { return Modifier != ELDDailyModifier::None && ActiveDaily() == Modifier; }
+    ELDDailyModifier ActiveDaily() const;
+    // The hotspot each segment was voted (None until decided); index 3 is the final.
+    const TArray<ELDDailyModifier>& GetSegmentDaily() const { return SegmentDaily; }
+    ELDDailyVoteResult SubmitDailyVote(ALDPlayerController& Controller, uint32 Generation, uint8 Segment, uint8 Choice);
     const FLDObjectiveState& GetObjective() const { return Objective; }
     const FLDLockerState& GetLockers() const { return Lockers; }
     const FLDPeddlerPlan& GetPeddler() const { return Peddler; }
@@ -282,8 +285,10 @@ public:
     bool ResetCombatMatch(const FLDMatchReset& Reset, FString& Error);
     // Camps: spawned and destroyed by the Camps match provider (World/LDCampDirector.cpp).
     UPROPERTY() TObjectPtr<class ALDCampDirector> Camps;
-    // DEV panel: the daily modifiers the next match uses instead of its draw (empty: draw).
-    TArray<ELDDailyModifier> DevDailyPreset;
+    // DEV panel: the hotspot every vote of the next match settles on where it is allowed (None: vote as usual).
+    ELDDailyModifier DevDailyPreset = ELDDailyModifier::None;
+    // Scene probes: the next match opens no hotspot vote and plays every segment without a hotspot.
+    bool bDevDailyOff = false;
 #if WITH_DEV_AUTOMATION_TESTS
     void EnableRuntimeDevTest();
     bool IsRuntimeDevTestEnabled() const { return bRuntimeDevTest; }
@@ -594,7 +599,44 @@ private:
     struct FTrendingPoint { FGuid Contender; FGuid AwardId; };
     TArray<FTrendingPoint> TrendingPointsOwed;
     // ---- P6 field pacing state (Framework/LDGameModePacing.cpp) ----
-    TArray<ELDDailyModifier> DailyModifiers;
+    // APP_SPEC §2.1 hotspots: the voted hotspot of each segment, the vote of the current (or last) rest, and the periodic
+    // triggers of the running segment.
+    TArray<ELDDailyModifier> SegmentDaily;
+    struct FDailyVote
+    {
+        uint8 Segment = 0;
+        TArray<ELDDailyModifier> Candidates;
+        TMap<FGuid, uint8> Ballots;
+        int64 ClosesAtMs = 0;
+        // Held: a vote for Segment was opened in this match (open or closed).
+        bool bHeld = false;
+        bool bOpen = false;
+        ELDDailyModifier Result = ELDDailyModifier::None;
+    };
+    FDailyVote DailyVote;
+    // Typhoon wind of the running segment; swap pairs announced for the next swap; livestream marks and their refresh.
+    FVector2D DailyWind = FVector2D::ZeroVector;
+    TArray<FGuid> DailySwapPairs;
+    TArray<FVector> DailySwapAtCm;
+    TArray<FLDDailyMarkView> DailyMarks;
+    // Field T of the last livestream refresh, of the last fired typhoon gust or swap, and of the trigger last warned of.
+    int64 DailyMarksAtMs = -1;
+    int64 DailyFiredT = -1;
+    int64 DailyWarnedT = -1;
+    bool bDailyArmed = false;
+    // Human contenders still in the match, and how many of them hold a ballot in the open vote.
+    void CountDailyVoters(int32& Humans, int32& Voted) const;
+    // The timed segment the field T belongs to and its bounds; false in the final field or outside the timed field.
+    bool DailySegmentBounds(int64 T, int64& Start, int64& End) const;
+    void OpenDailyVote(uint8 Segment);
+    // Closes the open vote now (its deadline, every human voted, or the window ended). False only on an authority fault.
+    bool CloseDailyVote(FString& Error);
+    bool AdvanceDailyVote(FString& Error);
+    int64 NextDailyVoteDueMs() const;
+    // Field T of the next typhoon gust or swap in the running segment, and that trigger's warning (MAX_int64 when none).
+    int64 NextDailyTriggerT(int64 T) const;
+    bool AdvanceDailyField(int64 T, const FLDGameplayWritePermit& Permit, FString& Error);
+    void BuildDailyView(FLDDailyView& Out) const;
     FLDObjectiveState Objective;
     FLDLockerState Lockers;
     FLDPeddlerPlan Peddler;

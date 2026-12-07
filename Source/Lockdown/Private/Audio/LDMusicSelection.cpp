@@ -42,10 +42,8 @@ ELDAudioCue LDAudio::WeatherCue(ELDDailyModifier Modifier)
 {
     switch (Modifier)
     {
-    case ELDDailyModifier::Rain: return ELDAudioCue::WeatherRain;
-    case ELDDailyModifier::Cold: return ELDAudioCue::WeatherCold;
+    case ELDDailyModifier::Ice: return ELDAudioCue::WeatherCold;
     case ELDDailyModifier::Typhoon: return ELDAudioCue::WeatherTyphoon;
-    case ELDDailyModifier::Heat: return ELDAudioCue::WeatherHeat;
     default: return ELDAudioCue::None;
     }
 }
@@ -54,11 +52,9 @@ void LDAudio::SelectWeather(const FLDMusicInput& Input, TArray<ELDAudioCue>& Out
 {
     Out.Reset();
     if (!BedsPlay(Input)) { return; }
-    for (const ELDDailyModifier Modifier : Input.Public->DailyModifiers)
-    {
-        const ELDAudioCue Cue = WeatherCue(Modifier);
-        if (Cue != ELDAudioCue::None) { Out.AddUnique(Cue); }
-    }
+    // Only the segment's live hotspot sets the weather (APP_SPEC §2.1); rests have none.
+    const ELDAudioCue Cue = WeatherCue(Input.Public->Daily.Active);
+    if (Cue != ELDAudioCue::None) { Out.Add(Cue); }
 }
 
 FLDMusicRequest LDAudio::SelectMusic(const FLDMusicInput& Input)

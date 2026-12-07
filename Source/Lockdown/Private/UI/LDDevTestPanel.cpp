@@ -425,18 +425,14 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         for(int64 Speed:{25,50,100,200})
         {HostControls.Add(Button(Line,FString::Printf(TEXT("%.2f×"),double(Speed)/100.),[this,Speed](){ResearchCommand(ELDDevTestOp::SetResearchSpeed,Speed);}));}
         Note(R,TEXT("模拟速度同时影响角色、战斗、冷却与权威时钟；暂停阶段倒计时不暂停战斗。没有 0×，避免无法恢复。"));
-        Heading(R,TEXT("下一局热点 · 选两个"));
+        Heading(R,TEXT("热点 · 固定一个，不投票"));
         int32 I=0;
         for(int32 Id=1;Id<=LDPacing::DailyModifiers;++Id)
         {
             if(I++%3==0){Line=Row(R);}
-            HostControls.Add(Button(Line,LDTerms::DailyName(ELDDailyModifier(Id)),[this,Id]()
-            {
-                if(!DailyPick||DailyPick==Id){DailyPick=Id;ShowFeedback(TEXT("已选第一个热点，再选一个。"));return;}
-                const int64 N=DailyPick+16*Id;DailyPick=0;Send(ELDDevTestOp::SetDailyPreset,N);
-            }));
+            HostControls.Add(Button(Line,LDTerms::DailyName(ELDDailyModifier(Id)),[this,Id](){Send(ELDDevTestOp::SetDailyPreset,Id);}));
         }
-        Line=Row(R);HostControls.Add(Button(Line,TEXT("恢复随机热点"),[this](){DailyPick=0;Send(ELDDevTestOp::SetDailyPreset,0);}));
+        Line=Row(R);HostControls.Add(Button(Line,TEXT("恢复投票"),[this](){Send(ELDDevTestOp::SetDailyPreset,0);}));
     }
     {
         auto* L=Left[4];auto* R=Right[4];Heading(L,TEXT("本局已注册 AI"));

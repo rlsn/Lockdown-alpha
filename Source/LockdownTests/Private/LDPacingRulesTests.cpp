@@ -301,10 +301,8 @@ bool FLDPacingRespawnChoiceTest::RunTest(const FString& Parameters)
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
     bool bGood = TestTrue(TEXT("Approved: 6 s + 0.5 s per level, three candidates, 6 s to choose"),
         P.RespawnBaseMs == 6000 && P.RespawnPerLevelMs == 500 && P.SpawnChoiceCount == 3 && P.SpawnChoiceMs == 6000);
-    bGood &= TestEqual(TEXT("Level 1 waits 6.5 s"), LDPacing::FieldRespawnWaitMs(P, 1, false), int64(6500));
-    bGood &= TestEqual(TEXT("Level 10 waits 11 s"), LDPacing::FieldRespawnWaitMs(P, 10, false), int64(11000));
-    bGood &= TestEqual(TEXT("Exam week adds its approved bonus"), LDPacing::FieldRespawnWaitMs(P, 10, true),
-        int64(11000) + P.Daily.ExamRespawnBonusMs);
+    bGood &= TestEqual(TEXT("Level 1 waits 6.5 s"), LDPacing::FieldRespawnWaitMs(P, 1), int64(6500));
+    bGood &= TestEqual(TEXT("Level 10 waits 11 s"), LDPacing::FieldRespawnWaitMs(P, 10), int64(11000));
     const TArray<FName> Anchors = {TEXT("spawn_0"), TEXT("spawn_1"), TEXT("spawn_2"), TEXT("spawn_3"), TEXT("spawn_4"), TEXT("spawn_5")};
     TArray<FName> Drawn, Again;
     LDFieldPacing::DrawCandidates(42, 7, Anchors, P.SpawnChoiceCount, Drawn);
@@ -337,7 +335,7 @@ bool FLDPacingBountyTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDPacingRulesTesting::Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
-    bool bGood = TestTrue(TEXT("Approved: the rumor day names two"), P.Daily.RumorLeaders == 2);
+    bool bGood = true;
     using FCandidate = LDLeaderNotice::FCandidate;
     const auto Candidate = [](uint32 Id, uint8 Level, uint64 Kills)
     {
@@ -366,7 +364,7 @@ bool FLDPacingBountyTest::RunTest(const FString& Parameters)
     Notice.Rules.CircleMaxOffsetCm = 800;
     Notice.Rules.Seed = 3;
     Notice.Rules.Leaders = 2;
-    bGood &= TestTrue(TEXT("The rumor-day notice is valid"), Notice.Rules.IsValid());
+    bGood &= TestTrue(TEXT("A two-leader notice is valid"), Notice.Rules.IsValid());
     Notice.Refresh(P.LeaderRefreshMs, Room);
     bGood &= TestTrue(TEXT("Both named contenders carry the bounty"), Notice.IsTrending(Room[1].Contender) && Notice.IsTrending(Room[2].Contender)
         && !Notice.IsTrending(Room[3].Contender) && !Notice.IsTrending(FGuid()));
@@ -375,36 +373,64 @@ bool FLDPacingBountyTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPacingDailyTest, "Lockdown.Rules.DemoRest.DailyModifiers",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPacingDailyTest, "Lockdown.Rules.DemoRest.Hotspots",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDPacingDailyTest::RunTest(const FString& Parameters)
 {
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDPacingRulesTesting::Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
-    bool bGood = TestEqual(TEXT("Approved: two hotspots a match"), P.Daily.Count, 2);
+    bool bGood = TestTrue(TEXT("Approved: three candidates, a 20 s ballot inside every planning window"),
+        P.Daily.VoteCandidates == 3 && P.Daily.VoteMs == 20000 && P.Daily.VoteMs < FMath::Min(P.RestOpeningBuildMs, P.RestBuildMs));
+    // Which segments offer which hotspot: the final never moves a carrier or needs the field world.
+    bGood &= TestTrue(TEXT("Ice is offered everywhere"), LDPacing::DailyAllowed(ELDDailyModifier::Ice, 0) && LDPacing::DailyAllowed(ELDDailyModifier::Ice, 3));
+    bGood &= TestTrue(TEXT("Typhoon, swap and overtime stay out of the final"), !LDPacing::DailyAllowed(ELDDailyModifier::Typhoon, 3)
+        && !LDPacing::DailyAllowed(ELDDailyModifier::Swap, 3) && !LDPacing::DailyAllowed(ELDDailyModifier::Overtime, 3)
+        && LDPacing::DailyAllowed(ELDDailyModifier::Swap, 0));
+    bGood &= TestTrue(TEXT("Livestream only in the second and third fields"), !LDPacing::DailyAllowed(ELDDailyModifier::Livestream, 0)
+        && LDPacing::DailyAllowed(ELDDailyModifier::Livestream, 1) && LDPacing::DailyAllowed(ELDDailyModifier::Livestream, 2)
+        && !LDPacing::DailyAllowed(ELDDailyModifier::Livestream, 3));
+    bGood &= TestTrue(TEXT("Patrol only in the second field"), LDPacing::DailyAllowed(ELDDailyModifier::Patrol, 1)
+        && !LDPacing::DailyAllowed(ELDDailyModifier::Patrol, 0) && !LDPacing::DailyAllowed(ELDDailyModifier::Patrol, 2));
+    bGood &= TestFalse(TEXT("None is never offered"), LDPacing::DailyAllowed(ELDDailyModifier::None, 0));
     TArray<ELDDailyModifier> Day, Again;
-    LDPacing::DrawDailyModifiers(11, P.Daily.Count, Day);
-    LDPacing::DrawDailyModifiers(11, P.Daily.Count, Again);
-    bGood &= TestTrue(TEXT("Two distinct sorted hotspots, fixed by the seed"), Day.Num() == 2 && Day[0] < Day[1] && Day == Again);
+    LDPacing::DrawDailyCandidates(11, 0, P.Daily.VoteCandidates, {}, Day);
+    LDPacing::DrawDailyCandidates(11, 0, P.Daily.VoteCandidates, {}, Again);
+    bGood &= TestTrue(TEXT("Three distinct candidates, fixed by the seed"),
+        Day.Num() == 3 && Day[0] != Day[1] && Day[0] != Day[2] && Day[1] != Day[2] && Day == Again);
     TSet<ELDDailyModifier> Seen;
+    bool bFinalClean = true, bUsedSkipped = true;
     for (uint64 Seed = 1; Seed <= 400; ++Seed)
     {
-        LDPacing::DrawDailyModifiers(Seed, P.Daily.Count, Day);
+        LDPacing::DrawDailyCandidates(Seed, 1, P.Daily.VoteCandidates, {}, Day);
         Seen.Append(Day);
+        LDPacing::DrawDailyCandidates(Seed, 3, P.Daily.VoteCandidates, {}, Day);
+        for (const ELDDailyModifier Modifier : Day) { bFinalClean &= LDPacing::DailyAllowed(Modifier, 3); }
+        LDPacing::DrawDailyCandidates(Seed, 0, P.Daily.VoteCandidates, {ELDDailyModifier::Ice, ELDDailyModifier::Fog}, Day);
+        bUsedSkipped &= !Day.Contains(ELDDailyModifier::Ice) && !Day.Contains(ELDDailyModifier::Fog);
     }
-    bGood &= TestEqual(TEXT("Every one of the twelve can be drawn"), Seen.Num(), LDPacing::DailyModifiers);
+    bGood &= TestEqual(TEXT("Every hotspot can be offered for the second field"), Seen.Num(), LDPacing::DailyModifiers);
+    bGood &= TestTrue(TEXT("The final only offers its six"), bFinalClean);
+    bGood &= TestTrue(TEXT("A hotspot used earlier in the match is not offered again"), bUsedSkipped);
+    // The tally: most ballots win; a tie goes to the lowest-level voter among the tied; no ballot picks from the seed.
+    using FBallot = LDPacing::FDailyBallot;
+    const TArray<ELDDailyModifier> Three = {ELDDailyModifier::Ice, ELDDailyModifier::Swap, ELDDailyModifier::Overtime};
+    bGood &= TestEqual(TEXT("Most ballots win"), LDPacing::TallyDailyVote(Three, {FBallot{1, 9, 0}, FBallot{1, 2, 1}, FBallot{0, 1, 2}}, 7),
+        ELDDailyModifier::Swap);
+    bGood &= TestEqual(TEXT("A tie goes to the lowest-level voter"), LDPacing::TallyDailyVote(Three, {FBallot{0, 6, 0}, FBallot{2, 3, 1}}, 7),
+        ELDDailyModifier::Overtime);
+    bGood &= TestEqual(TEXT("Equal levels: the earlier seat"), LDPacing::TallyDailyVote(Three, {FBallot{2, 4, 3}, FBallot{0, 4, 1}}, 7),
+        ELDDailyModifier::Ice);
+    bGood &= TestEqual(TEXT("A ballot outside the candidates does not count"), LDPacing::TallyDailyVote(Three, {FBallot{5, 1, 0}, FBallot{2, 9, 1}}, 7),
+        ELDDailyModifier::Overtime);
+    bGood &= TestTrue(TEXT("No ballot picks a candidate"), Three.Contains(LDPacing::TallyDailyVote(Three, {}, 7)));
+    bGood &= TestEqual(TEXT("No candidate is none"), LDPacing::TallyDailyVote({}, {}, 7), ELDDailyModifier::None);
     for (int32 Id = 1; Id <= LDPacing::DailyModifiers; ++Id)
     {
         const ELDDailyModifier Modifier = ELDDailyModifier(Id);
         bGood &= TestEqual(*FString::Printf(TEXT("Hotspot %d round-trips its id"), Id), LDPacing::DailyFromId(LDPacing::DailyId(Modifier)), Modifier);
     }
     bGood &= TestEqual(TEXT("An unknown id is none"), LDPacing::DailyFromId(TEXT("dm_unknown")), ELDDailyModifier::None);
-    bGood &= TestTrue(TEXT("The sale halves prices, rounded up, never below one"), LDPacing::SalePrice(P, 25, true) == 13
-        && LDPacing::SalePrice(P, 6, true) == 3 && LDPacing::SalePrice(P, 1, true) == 1 && LDPacing::SalePrice(P, 25, false) == 25);
-    bGood &= TestTrue(TEXT("Approved delivery day: twelve drops, each lying 15 s"),
-        P.Daily.DeliveryLandMs.Num() == 12 && P.Daily.DeliveryExpireMs == 15000);
-    bGood &= TestTrue(TEXT("Approved patrol day: the Boss appears at 135 s"), P.Daily.PatrolBossAppearMs == 135000);
     return bGood;
 }
 
@@ -416,14 +442,12 @@ bool FLDPacingAffixTest::RunTest(const FString& Parameters)
     if (!LDPacingRulesTesting::Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
     bool bGood = TestEqual(TEXT("Approved: 30 % of eligible camp spawns carry an affix"), P.Affix.ChanceBp, int64(3000));
-    bGood &= TestEqual(TEXT("A Low camp never carries one"), LDPacing::RollAffix(P, true, false, 0, 0), ELDCampAffix::None);
-    bGood &= TestEqual(TEXT("Overtime day puts Overtime on every camp, Low ones too"), LDPacing::RollAffix(P, true, true, 9999, 5),
-        ELDCampAffix::Overtime);
-    bGood &= TestEqual(TEXT("A roll at the chance carries none"), LDPacing::RollAffix(P, false, false, P.Affix.ChanceBp, 0), ELDCampAffix::None);
+    bGood &= TestEqual(TEXT("A Low camp never carries one"), LDPacing::RollAffix(P, true, 0, 0), ELDCampAffix::None);
+    bGood &= TestEqual(TEXT("A roll at the chance carries none"), LDPacing::RollAffix(P, false, P.Affix.ChanceBp, 0), ELDCampAffix::None);
     for (int32 Pick = 0; Pick < LDPacing::CampAffixes; ++Pick)
     {
         bGood &= TestEqual(*FString::Printf(TEXT("A roll under the chance takes affix %d"), Pick + 1),
-            LDPacing::RollAffix(P, false, false, P.Affix.ChanceBp - 1, Pick), ELDCampAffix(Pick + 1));
+            LDPacing::RollAffix(P, false, P.Affix.ChanceBp - 1, Pick), ELDCampAffix(Pick + 1));
     }
     bGood &= TestTrue(TEXT("Approved affix rewards: fridge 1 point, bonus 2, audit 1 point at most once"),
         P.Affix.FridgePoints == 1 && P.Affix.BonusPoints == 2 && P.Affix.AuditPoints == 1 && P.Affix.AuditSkillPointsMax == 1);
