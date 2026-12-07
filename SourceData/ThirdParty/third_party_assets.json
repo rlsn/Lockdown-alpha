@@ -321,8 +321,7 @@
         "public_source_redistribution": "yes",
         "private_collaborator_sharing": "yes"
       },
-      "storage": "tracked",
-      "domain_manifest": "SourceData/Audio/audio_cues.json#packs/kenney-music-jingles"
+      "storage": "tracked"
     },
     {
       "id": "kenney-digital-audio",
@@ -347,8 +346,7 @@
         "public_source_redistribution": "yes",
         "private_collaborator_sharing": "yes"
       },
-      "storage": "tracked",
-      "domain_manifest": "SourceData/Audio/audio_cues.json#packs/kenney-digital-audio"
+      "storage": "tracked"
     },
     {
       "id": "kenney-impact-sounds",

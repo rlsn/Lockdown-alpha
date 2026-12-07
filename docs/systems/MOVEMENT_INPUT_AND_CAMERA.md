@@ -23,7 +23,7 @@
   踢和普攻一样要看得见墙上最近点：被掩体挡住时贴墙再走一次，仍挡住则以 `PathBlocked` 结束。
   挥出的那一脚在出手前随订单一起可被 S 或新订单撤回，出手后订单完成。
 - 订单绑定 `(Generation, ContenderId, Life, Sequence)`；单位目标失视野超过宽限立即终止追击，不暴露隐藏坐标。
-- 坡道拐点（`LDPathSteering::ShouldAdvanceCorner`）：有高差或站在斜面时，必须水平与垂直误差都够小才推进下一拐点，防止坡顶切角卡在挡墙上；身体高于拐点时不限垂直误差。
+- 坡道拐点须防止坡顶切角卡在挡墙上；到达判定见 [`ShouldAdvanceCorner`](../../Source/Lockdown/Private/Navigation/LDPathSteering.cpp#L55)。
   路线的中间拐点由 `ULDMapRegistry::QueryCompletePath` 从高出一个台阶处向下放到该处地形表面（一个身高内，不会被抬上路线上方的雨棚或屋顶）：Recast 拐点的高度取自多边形，不等于地形表面，拐点悬空时身体永远判不到达而绕回去找它。
 - 导航数据类是 `ALDRecastNavMesh`，格子和瓦片参数在 `Config/DefaultEngine.ini` 的同名节。引擎默认每 6 m 才采样一次多边形内部高度，起伏地面上网格会浮起或下沉近两米；
   而 `QueryCompletePath` 只在一个台阶高度内把路线端点接到脚下，所以这里改为每两个格子采样一次，误差不超过一个格子高度。

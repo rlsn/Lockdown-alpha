@@ -14,6 +14,7 @@ import uuid
 
 from CIChangeScope import INCLUDE, changed_paths, dependency_closure, is_documentation_path, python_imports
 from CheckRuleReport import REGISTRATION
+import ThirdPartyAssets
 
 # UTF-8 for this process and every check it starts, whatever the system locale (a zh-CN Windows defaults to GBK).
 os.environ.setdefault("PYTHONUTF8", "1")
@@ -159,13 +160,26 @@ def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin
     common_inputs = ["Scripts/LocalVerification.py", "Scripts/Verify.ps1", "Scripts/CIChangeScope.py",
                      "Scripts/CheckRuleReport.py"]
 
-    def add(key, kind, command, inputs, reason, outputs=()):
-        steps.append({"id": key, "kind": kind, "command": command, "inputs": sorted(set(inputs + common_inputs)),
-                      "reason": sorted(set(reason)), "outputs": list(outputs)})
+    def add(key, kind, command, inputs, reason, outputs=(), cacheable=True):
+        step = {"id": key, "kind": kind, "command": command, "inputs": sorted(set(inputs + common_inputs)),
+                "reason": sorted(set(reason)), "outputs": list(outputs)}
+        if not cacheable:
+            step["cacheable"] = False
+        steps.append(step)
 
-    if doc_changes:
+    if changes:
         doc_inputs = ["Scripts/CheckDocs.py", "AGENTS.md", "CLAUDE.md", "README.md", "docs", *doc_changes]
-        add("docs", "docs", [*python_command, "Scripts/CheckDocs.py"], doc_inputs, doc_changes)
+        add("docs", "docs", [*python_command, "Scripts/CheckDocs.py"], doc_inputs, doc_changes or changes,
+            cacheable=False)
+
+    manifest = Path(ThirdPartyAssets.MANIFEST).relative_to(ThirdPartyAssets.ROOT).as_posix()
+    asset_inputs = ["Scripts/ThirdPartyAssets.py", manifest, *ThirdPartyAssets.DOMAIN_MANIFESTS,
+                    ".gitignore", ".gitattributes"]
+    asset_changes = [path for path in changes if path in asset_inputs or path == ThirdPartyAssets.LOCAL
+                     or path.startswith(ThirdPartyAssets.LOCAL + "/")]
+    if asset_changes:
+        add("third-party", "third-party", [*python_command, "Scripts/ThirdPartyAssets.py", "check"],
+            asset_inputs, asset_changes, cacheable=False)
 
     if not filters and all(is_documentation_path(path) or path.startswith(".github/") for path in changes):
         return {"changes": changes, "steps": steps, "suggested_rules": {}, "deferred": []}
@@ -272,6 +286,8 @@ def record_path(root, step):
 
 
 def cached_result(root, step):
+    if not step.get("cacheable", True):
+        return None
     path = record_path(root, step)
     if not path.exists():
         return None
@@ -291,17 +307,17 @@ def cached_result(root, step):
 
 def execute(root, command, log):
     with log.open("w", encoding="utf-8") as evidence:
-        process = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   text=True, encoding="utf-8", errors="replace")
-        try:
-            for line in process.stdout:
-                print(line, end="", flush=True)
-                evidence.write(line)
-            code = process.wait()
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                process.wait()
+        with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, encoding="utf-8", errors="replace") as process:
+            try:
+                for line in process.stdout:
+                    print(line, end="", flush=True)
+                    evidence.write(line)
+                code = process.wait()
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait()
         if code:
             raise RuntimeError(f"Check failed ({code}); evidence: {log}")
 
@@ -325,9 +341,10 @@ def run_step(root, step, force=False):
     result = {"key": key, "passed_at": datetime.now(timezone.utc).isoformat(),
               "log": log.relative_to(root).as_posix(), "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
               "outputs": fingerprint(root, step["outputs"])}
-    temp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
-    temp.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    os.replace(temp, path)
+    if step.get("cacheable", True):
+        temp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        temp.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        os.replace(temp, path)
     return result
 
 
@@ -359,7 +376,9 @@ def main():
         print(f"  {step['id']}: {shown}{extra}")
         if args.plan:
             previous = None if args.force else cached_result(ROOT, step)
-            if previous:
+            if not step.get("cacheable", True):
+                print("    Always runs; relevant filesystem or Git state is not cached.")
+            elif previous:
                 print(f"    cached pass {previous['passed_at']}; key={previous['key']}; Log: {previous['log']}")
             else:
                 print("    No matching local pass.")
@@ -374,7 +393,8 @@ def main():
     if not args.plan:
         for step in plan["steps"]:
             result = run_step(ROOT, step, args.force)
-            print(f"  PASS {step['id']}; key={result['key']}; Log: {result['log']}")
+            cache_note = f"key={result['key']}" if step.get("cacheable", True) else "not cached"
+            print(f"  PASS {step['id']}; {cache_note}; Log: {result['log']}")
         print("Selected local checks passed." if plan["steps"] else "Nothing to run locally for this change.")
         if plan["deferred"]:
             print("Coverage is incomplete; deferred checks above are NOT passes.")
