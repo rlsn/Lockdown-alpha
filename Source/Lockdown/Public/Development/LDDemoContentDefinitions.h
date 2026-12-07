@@ -518,21 +518,25 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CaptureSprayMs = 0;
     // VISION.SightGraceSec: a unit an obstacle just hid stays observed this long (not across range, isolation or a teleport).
     UPROPERTY() int64 VisionSightGraceMs = 0;
-    UPROPERTY() int64 CaptureGuardMs = 0;
     UPROPERTY() int64 ShowdownUnlockDelayMs = 0;
     UPROPERTY() int64 ShowdownDurationMs = 0;
-    // The turf progress floors (App Spec §2.2): a spray or guard past a floor never falls back below it.
+    // The turf progress floors (App Spec §2.2): a spray past a floor never falls back below it within the wave.
     UPROPERTY() TArray<int64> ShowdownSprayRatchetMs;
-    UPROPERTY() TArray<int64> ShowdownGuardRatchetMs;
-    // Turf Rush (App Spec §2.2): the cooldown after a mint, the winning score, the delivery channel, how long a dropped
-    // emblem lies, the final field's respawn wait, the delivery gate and pickup radii.
+    // Turf Rush (App Spec §2.2): the wait between the emblem leaving and the turf reopening, the winning number of
+    // deliveries, the delivery channel, the emblem's life from its mint, the final field's respawn wait, the delivery
+    // gate and pickup radii, the attribute points a completed spray pays and for how many of a contender's sprays, and
+    // the sprayer's shield (share of max HP) and its duration.
     UPROPERTY() int64 TurfCooldownMs = 0;
     UPROPERTY() int64 TurfWinScore = 0;
     UPROPERTY() int64 TurfDeliverMs = 0;
-    UPROPERTY() int64 TurfDropKeepMs = 0;
+    UPROPERTY() int64 TurfEmblemLifeMs = 0;
     UPROPERTY() int64 TurfRespawnMs = 0;
     UPROPERTY() FLDDemoRational TurfDeliveryRadiusCm;
     UPROPERTY() FLDDemoRational TurfPickupRadiusCm;
+    UPROPERTY() int64 TurfSprayPoints = 0;
+    UPROPERTY() int64 TurfSprayPointCap = 0;
+    UPROPERTY() int64 TurfMintShieldMaxHPBp = 0;
+    UPROPERTY() int64 TurfMintShieldMs = 0;
     // MATCH.FieldSegmentSec: the length of each of the three timed field segments, in order; the field progress T only
     // advances in the field. Read the segment bounds through LDPacing::FieldSegmentStartMs/EndMs.
     UPROPERTY() TArray<int64> FieldSegmentsMs;
@@ -1014,7 +1018,7 @@ struct FLDDemoEffectDefinition
     UPROPERTY() FLDDemoRational StepRate;
     // #198 B basic_element: the element a primary basic applies (Water/Electric/Fire); None for every other operation.
     UPROPERTY() ELDDemoElement Element = ELDDemoElement::None;
-    // #198 F workshop terms: a cone angle (spread_unit, compress_cone) and a momentum-cost multiplier (cooldown_cost).
+    // #198 F workshop terms: a cone angle (spread_unit, compress_cone).
     UPROPERTY() FLDDemoRational AngleDegrees;
     UPROPERTY() int64 CostRatioBp = 0;
     // Optional terms of some operations (field use per op in docs/systems/COMBAT_AND_GROWTH.md): a third duration (a

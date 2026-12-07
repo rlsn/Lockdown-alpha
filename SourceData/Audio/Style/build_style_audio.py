@@ -795,12 +795,6 @@ def objective_announced(n):  # M4: a heads-up: one bass note, then two muted sta
                         (BEAT, stab(["D4", "F#4", "B4"], 0.13), 0.65), (BEAT, clipped_hat(), 0.25)))
 
 
-def turf_guarded(n):  # M4: a turf locked down: a low stab on the bass, the shaker and a bongo settling it
-    return finish_m(seq(1.3, (0, stab(["A2", "E3", "G3", "C4"], 0.25), 0.7), (0, funk_bass(hz("A2"), 0.4), 0.7),
-                        (BEAT / 2, bongo(420 + 15 * n, 0.18, 0.4), 0.3), (BEAT * 0.75, bongo(330 + 10 * n, 0.2, 0.3), 0.3 - 0.05 * n),
-                        *[(BEAT / 4 * i, shaker(), 0.22 - 0.02 * i) for i in range(1, 8)]))
-
-
 def ui_net_back(n):  # M4: a player back on the line: two muted stabs rising
     return finish_m(seq(0.3, (0, stab(["A3", "C4", "E4"], 0.07), 0.7), (0.11, stab(["C4", "E4", "G4"], 0.08), 0.8)), 0.01)
 
@@ -1369,7 +1363,7 @@ SOUNDS = {
     "self_respawn": (self_respawn, 2), "self_pickup": (self_pickup, 2),
     "capture_opened": (capture_opened, 2), "capture_started": (capture_started, 3), "capture_contested": (capture_contested, 3),
     "match_defeat": (match_defeat, 2), "match_ended_no_winner": (match_ended_no_winner, 2),
-    "objective_announced": (objective_announced, 2), "turf_guarded": (turf_guarded, 2), "ui_net_back": (ui_net_back, 1),
+    "objective_announced": (objective_announced, 2), "ui_net_back": (ui_net_back, 1),
     "death_splat": (death_splat, 3), "cleanse": (cleanse, 2), "crit_taken": (crit_taken, 2),
     "swap_arrive": (swap_arrive, 2), "tape_catch": (tape_catch, 2), "field_bite": (field_bite, 3), "buff_on": (buff_on, 3),
     "debuff_on": (debuff_on, 2), "lockout_on": (lockout_on, 2), "taunt_on": (taunt_on, 2), "shard_burst": (shard_burst, 3),
@@ -1399,7 +1393,7 @@ CUES = {
     "self_shield_break": "SelfShieldBreak", "self_respawn": "SelfRespawn", "self_pickup": "SelfPickup",
     "capture_opened": "CaptureOpened", "capture_started": "CaptureStarted", "capture_contested": "CaptureContested",
     "match_defeat": "MatchDefeat", "match_ended_no_winner": "MatchEndedNoWinner",
-    "objective_announced": "ObjectiveAnnounced", "turf_guarded": "TurfGuarded", "ui_net_back": "UINetBack",
+    "objective_announced": "ObjectiveAnnounced", "ui_net_back": "UINetBack",
     "death_splat": "DeathSplat", "cleanse": "Cleanse", "crit_taken": "CritTaken",
     "swap_arrive": "SwapArrive", "tape_catch": "TapeCatch", "field_bite": "FieldBite", "buff_on": "BuffOn", "debuff_on": "DebuffOn",
     "lockout_on": "LockoutOn", "taunt_on": "TauntOn", "shard_burst": "ShardBurst", "area_ignite": "AreaIgnite", "bag_land": "BagLand",

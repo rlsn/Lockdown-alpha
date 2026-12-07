@@ -960,14 +960,16 @@ ELDGrowthReason LDProgression::CardTargetReason(const FLDDemoContentDefinitions&
     const bool bNamesSkill = bSkill || (Target.Kind == ELDCardTargetKind::Body && LDSkillCraft::PicksSkill(*Definition));
     const bool bElement = Definition->ChooseElements.IsEmpty() ? Target.Element == ELDDemoElement::None
         : Definition->ChooseElements.Contains(Target.Element);
-    const bool bPlace = Target.Kind == ProgressionFormTarget(Definition->Form);
+    // An element build card may also sit on the body, where its element rides the holder's basics.
+    const bool bPlace = Target.Kind == ProgressionFormTarget(Definition->Form)
+        || (Target.Kind == ELDCardTargetKind::Body && LDSkillCraft::SitsOnBody(*Definition));
     if (!bPlace || bNamesSkill != !Target.Active.IsNone()
         || (bNamesSkill && !Build.FindActive(Target.Active)) || !bElement)
     {
         return ELDGrowthReason::InvalidTarget;
     }
     // Modular skill crafting: a build card sits on a crafted skill whose delivery can carry its payload.
-    if (Definition->Form == ELDCardForm::Build)
+    if (Definition->Form == ELDCardForm::Build && bSkill)
     {
         const FLDDemoAbilityDefinition* Host = ProgressionFindAbility(Content, Target.Active);
         if (!Host) { return ELDGrowthReason::DataInvalid; }
@@ -1026,6 +1028,13 @@ bool LDProgression::DefaultCardTarget(const FLDDemoContentDefinitions& Content, 
             FLDCardTarget Candidate = Out;
             Candidate.Active = Active.Id;
             if (Definition->Form == ELDCardForm::Build && CardTargetReason(Content, Build, Id, Candidate) != ELDGrowthReason::None) { continue; }
+            // An element card the body also takes skips a skill it could not really go on (its cost past the bar, say), so it
+            // falls back to the body below.
+            if (LDSkillCraft::SitsOnBody(*Definition))
+            {
+                const EInstallFit Fit = CheckInstall(Content, Build, Id, Candidate).Fit;
+                if (Fit != EInstallFit::Fits && Fit != EInstallFit::Full) { continue; }
+            }
             if (Shared > Best || (Shared == Best && Load < BestLoad))
             {
                 Best = Shared;
@@ -1036,6 +1045,11 @@ bool LDProgression::DefaultCardTarget(const FLDDemoContentDefinitions& Content, 
     }
     // A combo_cast body card releases Q unless the player names W or E.
     else if (LDSkillCraft::PicksSkill(*Definition) && !Build.Actives.IsEmpty()) { Out.Active = Build.Actives[0].Id; }
+    // An element card no learned skill carries goes on the body.
+    if (Out.Kind == ELDCardTargetKind::Skill && Out.Active.IsNone() && LDSkillCraft::SitsOnBody(*Definition))
+    {
+        Out.Kind = ELDCardTargetKind::Body;
+    }
     if (CardTargetReason(Content, Build, Id, Out) != ELDGrowthReason::None)
     {
         Out = FLDCardTarget();
@@ -1081,7 +1095,16 @@ bool LDProgression::HasValidSkillHost(const FLDDemoContentDefinitions& Content, 
             return true;
         }
     }
-    return false;
+    // An element build card also takes the body (LDSkillCraft::SitsOnBody).
+    return LDSkillCraft::SitsOnBody(*Definition) && FitsBody(Content, Build, Id);
+}
+
+bool LDProgression::FitsBody(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id)
+{
+    FLDCardTarget Target;
+    Target.Kind = ELDCardTargetKind::Body;
+    const EInstallFit Fit = CheckInstall(Content, Build, Id, Target).Fit;
+    return Fit == EInstallFit::Fits || Fit == EInstallFit::Full;
 }
 
 int32 LDProgression::CardOfferSize(const FLDDemoContentParameters& Parameters, ELDCardOfferSource Source)
@@ -1214,7 +1237,8 @@ ELDGrowthReason ProgressionOfferCandidates(const FLDDemoContentDefinitions& Cont
                 Synergy = FMath::Max<int64>(Synergy,
                     FMath::CountBits((uint32(Card.RequiresMask) | Produces) & Host.Provided) + FMath::CountBits(Card.VocabMask & Host.Vocab));
             }
-            if (!bHosted) { continue; }
+            if (!bHosted && !(LDSkillCraft::SitsOnBody(Card) && LDProgression::FitsBody(Content, Build, Id))) { continue; }
+            if (!bHosted) { Synergy = FMath::CountBits(Card.VocabMask & Vocab); }
             Explore = FMath::CountBits(Produces & ~uint32(AllProvided)) + FMath::CountBits(Card.VocabMask & ~Vocab);
         }
         else
@@ -2064,6 +2088,7 @@ ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& 
     case ELDFieldRewardKind::PeddlerOffer: return Points(P.Explore.PeddlerPoints);
     case ELDFieldRewardKind::FridgeOffer: return Points(P.Affix.FridgePoints);
     case ELDFieldRewardKind::BonusOffer: return Points(P.Affix.BonusPoints);
+    case ELDFieldRewardKind::FinalSpray: return Points(P.TurfSprayPoints);
     case ELDFieldRewardKind::BossKill:
         Out.Result = ELDFieldRewardResult::StatBonus;
         return ELDGrowthReason::None;

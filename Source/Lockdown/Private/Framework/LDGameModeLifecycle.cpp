@@ -154,12 +154,12 @@ void ALDGameMode::RetireMatchDomains()
     ALDGrowthDirector::RetireDomain(*this);
     CaptureReducer.Reset();
     CaptureCircle={};
-    ExtraTurfs.Reset();
     TurfRush.Reset();
     TurfLastFoot.Reset();
     TurfLastDelivery.Reset();
     TurfMarkerCm.Reset();
     PendingEmblemKnocks.Reset();
+    PendingMintRewards.Reset();
     CarrierTrails.Reset();
     TurfMarkerAtMs=0;
     RecoveryOrbs.Reset();
@@ -234,8 +234,8 @@ ELDCommitReject ALDGameMode::BeginSettlementStep(ALDCombatDirector& Driver, cons
     if (Match != MatchContext) { return ELDCommitReject::StaleMatch; }
     if (!IsGameplayWriteOpen(Match)) { return ELDCommitReject::MatchClosed; }
     if (ActiveWritePermit || bAuthorityStepOpen) { return ELDCommitReject::Reentrant; }
-    if (!PendingCapture.IsSet() || PendingCaptureAtMs != AuthorityNowMs || !HasPendingRewardRetries())
-    { return ELDCommitReject::WrongPhase; }
+    const bool bHeldWin = PendingCapture.IsSet() && PendingCaptureAtMs == AuthorityNowMs;
+    if ((!bHeldWin && !bShowdownClosePending) || !HasPendingRewardRetries()) { return ELDCommitReject::WrongPhase; }
     if (AuthorityStep.StepSerial == MAX_uint64) { return ELDCommitReject::CounterExhausted; }
     // No time passes: the boundary only gives the owed reward its fresh permit before the same-instant Close.
     AuthorityStep = {MatchContext, AuthorityStep.StepSerial + 1, AuthorityNowSeconds, AuthorityNowSeconds};

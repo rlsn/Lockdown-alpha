@@ -430,6 +430,12 @@ void PaintCheck(FPainter& P,FVector2D Min,float Size,bool bYes,const FLinearColo
 }
 // The host form a card goes on: a build card sits on a (crafted) skill row.
 ELDCardForm HostFormOf(ELDCardForm Form){return Form==ELDCardForm::Build?ELDCardForm::Skill:Form;}
+// An element build card also goes on the body row (its element on the basics, LDSkillCraft::SitsOnBody).
+bool SitsOnBodyIn(const FLDDemoContentDefinitions* Content,FName Definition)
+{
+    const FLDDemoCardDefinition* Card=LDHUD::CardDefinitionOf(Content,Definition);
+    return Card&&LDSkillCraft::SitsOnBody(*Card);
+}
 // The painted line icons of the page's buttons (no text): reroll, stash, the batches' stack, the library's tray, the stats'
 // pentagon, the shop's bag, the respec's turn and pentagon. Size is the icon's height in local units.
 enum class EIcon : uint8 { Reroll, Stash, Stack, Tray, Radar, Bag, Reset };
@@ -1602,6 +1608,7 @@ void ULDWorkshop::Choose(int32 Index)
     {
         if(!Choices.IsValid()){return;}
         if(Picked.Host>=1&&Picked.Host<=3){Choices->PickCardOn(Picked.Offer,Picked.Option,uint8(Picked.Host-1),Element);}
+        else if(Picked.Host==0&&SitsOnBodyIn(Latest.Content,Picked.Card)){Choices->PickCardOn(Picked.Offer,Picked.Option,ULDChoicesPanel::BodySlot,Element);}
         else{Choices->PickCard(Picked.Offer,Picked.Option,true,Element);}
         return;
     }
@@ -1744,7 +1751,8 @@ uint8 ULDWorkshop::HeldTargets(FName& OutDefinition) const
             if(bTakes){FitMemoRows|=uint8(1u<<HostIndex);}
         }
     }
-    return FitMemoRows;
+    // An element card lights the body row too.
+    return FitMemoRows|(SitsOnBodyIn(Latest.Content,OutDefinition)?uint8(1u<<0):uint8(0));
 }
 ULDWorkshop::FRowPreview ULDWorkshop::PreviewOf() const
 {
@@ -1862,8 +1870,11 @@ void ULDWorkshop::DropAt(const FHit& Target)
         const FBatch* Batch=BatchOf(Dragged.Host);
         if(!bOnRow||!Batch||!Choices.IsValid()){return;}
         const FOption* Moved=OptionOf(Dragged);
-        if(Moved&&(Target.Host==Moved->TargetHost||(Target.Host>=1&&Target.Host<=3))&&AskElement(Target.Host,Moved->Id,Batch->Offer,Dragged.Index,NAME_None)){return;}
+        const bool bBodyElement=Moved&&Target.Host==0&&Moved->Form==ELDCardForm::Build&&SitsOnBodyIn(Latest.Content,Moved->Id);
+        if(Moved&&(Target.Host==Moved->TargetHost||(Target.Host>=1&&Target.Host<=3)||bBodyElement)
+            &&AskElement(Target.Host,Moved->Id,Batch->Offer,Dragged.Index,NAME_None)){return;}
         if(Target.Host>=1&&Target.Host<=3){Choices->PickCardOn(Batch->Offer,Dragged.Index,uint8(Target.Host-1));}
+        else if(bBodyElement){Choices->PickCardOn(Batch->Offer,Dragged.Index,ULDChoicesPanel::BodySlot);}
         else if(const FOption* Option=OptionOf(Dragged);Option&&Option->TargetHost==Target.Host){Choices->PickCard(Batch->Offer,Dragged.Index,true);}
         else if(Option){Tell(FString::Printf(TEXT("这张牌只能%s"),*FormPlace(Option->Form)));}
         return;
@@ -1998,7 +2009,8 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
             return;
         }
         if(!Cards){return;}
-        if(HostFormOf(Held->Form)!=Host.Form||(Host.Form==ELDCardForm::Skill&&Host.Active.IsNone()))
+        const bool bBodyElement=Held->Form==ELDCardForm::Build&&Host.Form==ELDCardForm::Body&&SitsOnBodyIn(Latest.Content,Held->Definition);
+        if(!bBodyElement&&(HostFormOf(Held->Form)!=Host.Form||(Host.Form==ELDCardForm::Skill&&Host.Active.IsNone())))
         {
             Tell(Host.bLocked?FString::Printf(TEXT("R%d 休息时解锁这个技能槽"),Host.UnlockRest):FString::Printf(TEXT("这张牌只能%s"),*FormPlace(Held->Form)));
             return;

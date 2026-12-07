@@ -166,21 +166,21 @@ void FLDAudioCueTracker::ObserveFieldEvents(const FLDAudioFrame& Frame, const FL
 
 void FLDAudioCueTracker::ObserveTurfRush(const FLDAudioFrame& Frame, const FLDPublicMatchView& Public, TArray<ELDAudioCue>& Out)
 {
-    const auto IsOpen = [](const FLDTurfView& Turf) { return Turf.CircleState != ELDCircleState::NotOpen; };
-    if (Public.Turfs.ContainsByPredicate(IsOpen) && !TurfsSeen.ContainsByPredicate(IsOpen)) { LDAudio::AddUnique(Out, ELDAudioCue::TurfUnlock); }
-    for (const FLDTurfView& Turf : Public.Turfs)
+    // The turf opening, at the final's start and again for each wave after the emblem left.
+    const auto IsOpen = [](ELDCircleState State) { return State == ELDCircleState::Empty || State == ELDCircleState::Spraying; };
+    if (IsOpen(Public.CircleState) && !IsOpen(CircleSeen)) { LDAudio::AddUnique(Out, ELDAudioCue::TurfUnlock); }
+    // Sprays run in parallel: the first running one is a start, a second joining is a contest. A spray held by a zone
+    // does not count, and the closing full spray sounds as the mint below.
+    const auto Running = [](const TArray<FLDSprayView>& Sprays)
     {
-        const FLDTurfView* Was = TurfsSeen.FindByPredicate([&Turf](const FLDTurfView& Seen) { return Seen.Index == Turf.Index; });
-        if (!Was) { continue; }
-        if (Turf.Owner.IsValid() && Turf.Owner != Was->Owner) { LDAudio::AddUnique(Out, ELDAudioCue::TurfCaptured); }
-        else if (Turf.CircleState == ELDCircleState::Contested && Was->CircleState != ELDCircleState::Contested)
-        { CaptureCue(Frame, ELDAudioCue::CaptureContested, Out); }
-        else if (Turf.CircleState == ELDCircleState::Guarded && Was->CircleState != ELDCircleState::Guarded)
-        { LDAudio::AddUnique(Out, ELDAudioCue::TurfGuarded); }
-        else if (Turf.CircleState == ELDCircleState::Solo && Turf.Occupier.IsValid()
-            && (Was->CircleState != ELDCircleState::Solo || Was->Occupier != Turf.Occupier))
-        { CaptureCue(Frame, ELDAudioCue::CaptureStarted, Out); }
-    }
+        int32 Count = 0;
+        for (const FLDSprayView& Spray : Sprays) { Count += Spray.bRunning ? 1 : 0; }
+        return Count;
+    };
+    const int32 RunningNow = Public.CircleState == ELDCircleState::Spraying ? Running(Public.Sprays) : 0;
+    const int32 RunningWas = CircleSeen == ELDCircleState::Spraying ? Running(SpraysSeen) : 0;
+    if (RunningNow >= 2 && RunningWas < 2) { CaptureCue(Frame, ELDAudioCue::CaptureContested, Out); }
+    else if (RunningNow == 1 && RunningWas == 0) { CaptureCue(Frame, ELDAudioCue::CaptureStarted, Out); }
 
     // An emblem reaching a carrier who is one delivery from the win is the match point; any other is a mint or a pickup.
     const auto ScoreOf = [&Public](const FGuid& Contender)
@@ -198,7 +198,8 @@ void FLDAudioCueTracker::ObserveTurfRush(const FLDAudioFrame& Frame, const FLDPu
         const FLDEmblemView* Was = EmblemsSeen.FindByPredicate([&Emblem](const FLDEmblemView& Seen) { return Seen.Serial == Emblem.Serial; });
         if (!Was)
         {
-            // A turf mints its emblem straight into its guard's hand.
+            // A full spray closes the turf and mints the emblem straight into the sprayer's hand.
+            LDAudio::AddUnique(Out, ELDAudioCue::TurfCaptured);
             if (Emblem.Carrier.IsValid()) { Reached(Emblem.Carrier, ELDAudioCue::BadgeProduced); }
             else { LDAudio::AddUnique(Out, ELDAudioCue::BadgeProduced); }
             continue;
@@ -276,7 +277,8 @@ void FLDAudioCueTracker::Remember(const FLDPublicMatchView& Public)
     LockersSeen = Public.Lockers;
     LeaderSeen = Public.Leader.Leader;
     BossSeen = Public.Boss.Phase;
-    TurfsSeen = Public.Turfs;
+    CircleSeen = Public.CircleState;
+    SpraysSeen = Public.Sprays;
     EmblemsSeen = Public.Emblems;
     ScoresSeen = Public.Scores;
 }

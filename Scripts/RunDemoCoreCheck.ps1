@@ -41,8 +41,8 @@ try {
     if ($FinalEntryOnly) {
         Wait-LDDemoEvidence -Harness $harness -Names @('FinalEntry.json')
         $entry = Read-LDDemoReport -Harness $harness -Name 'FinalEntry.json'
-        if (-not $entry.passed -or $entry.entries -ne 6) { throw "Final entry preparation failed: $($entry.detail). Evidence: $output" }
-        Write-Host "All six final entries prepared through the authoritative spawn path. Evidence: $output"
+        if (-not $entry.passed -or $entry.entries -ne 8 -or $entry.respawns -ne 5) { throw "Final entry preparation failed: $(if ($entry.PSObject.Properties['detail']) { $entry.detail } else { 'entry or respawn count' }). Evidence: $output" }
+        Write-Host "All eight final entries and five re-picked final respawns prepared through the authoritative spawn path. Evidence: $output"
         return
     }
     Wait-LDDemoEvidence -Harness $harness -Names @('Host.json','Client1.json','Client2.json')

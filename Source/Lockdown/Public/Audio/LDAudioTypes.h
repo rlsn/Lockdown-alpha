@@ -226,7 +226,6 @@ enum class ELDAudioCue : uint8
     HydrantBurst,
     PropBreak,
     ObjectiveAnnounced,
-    TurfGuarded,
     Footstep,
     UINetBack,
     // The own rune pickups (#454), one per rune kind in ELDFieldPickupKind order from Speed (LDAudio::RuneCue); a refresh

@@ -370,7 +370,7 @@ bool FLDReconnectProtectionTest::RunTest(const FString& Parameters)
         Joined.Phase=ELDCommitPhase::RespawnsAndWorld;
         Joined.ProtectedUntilMs=Life.ProtectedUntilMs;
         if (!TestTrue(Context+TEXT("protected life joins capture"),
-            Mode->CaptureReducer.Begin(10000,100,100,100,Error)
+            Mode->CaptureReducer.Begin(10000,100,Error)
             && Mode->CaptureReducer.Enqueue(Joined,Error))) { AddError(Error); return false; }
         Mode->CaptureTracks.Add(Ref.Victim.EntityId,{Ref,false,Mode->AuthorityStep.StepSerial,0});
         const auto* Registry=World->GetSubsystem<ULDMapRegistry>();
@@ -509,7 +509,7 @@ bool FLDRewardSettlementTest::RunTest(const FString& Parameters)
         Joined.Body={{ELDVictimKind::Contender,Out.Winner,1},FGuid::NewGuid()};
         Joined.Phase=ELDCommitPhase::RespawnsAndWorld;
         Joined.bInside=true;
-        if (!Mode->CaptureReducer.Begin(0,4,6,12,Error) || !FLDCaptureEventTime::FromMs(1,Joined.Time,Error)
+        if (!Mode->CaptureReducer.Begin(0,10,Error) || !FLDCaptureEventTime::FromMs(1,Joined.Time,Error)
             || !Mode->CaptureReducer.Enqueue(Joined,Error))
         {
             AddError(Error);
@@ -561,6 +561,13 @@ bool FLDRewardSettlementTest::RunTest(const FString& Parameters)
         Mode->TryCloseMatch(ELDMatchEndReason::HostEnded,FGuid(),Mode->GetAuthorityNowMs(),Error));
     TestTrue(TEXT("The refused close names the pending reward"),Error.Contains(TEXT("reward")));
     Held.Driver->RetryRewards.Reset();
+    // A full spray at the final's deadline: its attribute points settle at the next Transactions boundary, and the
+    // timeout cannot lock the result before they do.
+    Mode->PendingMintRewards.Add({FGuid::NewGuid(),1,1});
+    TestFalse(TEXT("No result locks over the spray points of the same instant"),
+        Mode->TryCloseMatch(ELDMatchEndReason::ScoreTimeout,FGuid(),Mode->GetAuthorityNowMs(),Error));
+    TestTrue(TEXT("The spray points hold the close like any owed reward"),Mode->HasPendingRewardRetries() && Error.Contains(TEXT("reward")));
+    Mode->PendingMintRewards.Reset();
 
     FMatch Captured;
     if (!TestTrue(TEXT("Capture fixture opens"),Open(Captured))) { return false; }
@@ -649,6 +656,59 @@ bool FLDRewardSettlementTest::RunTest(const FString& Parameters)
         Mode->ReportAuthorityFault(Mode->MatchContext,Error) && Mode->MatchPhase==ELDMatchPhase::Faulted
         && !Mode->bResultLocked && !Mode->PendingCapture.IsSet() && !Mode->IsCloseAwaitingSettlement()
         && !Mode->bSettlementStep && !Mode->IsGameplayWriteOpen(Mode->MatchContext));
+
+    // A full spray lands at the final's deadline: its points are still owed when the timeout is due, so the close waits
+    // for a settlement boundary at that instant, which pays them before the timeout locks.
+    FMatch Timeout;
+    if (!TestTrue(TEXT("Timeout fixture opens"),Open(Timeout))) { return false; }
+    Mode=Timeout.Mode;
+    Driver=Timeout.Driver;
+    Mode->Showdown.bStarted=true;
+    Mode->Showdown.EndsAtMs=11;
+    Mode->PendingMintRewards.Add({Timeout.Winner,1,1});
+    const bool bDeadline=Mode->BeginAuthorityStep(*Driver,Mode->MatchContext,11)==ELDCommitReject::None
+        && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Motion,[](const auto&) { return true; },Error)
+        && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Close,
+            [&](const FLDGameplayWritePermit& Permit) { return Mode->ExecuteClosePhase(Permit,Error); },Error)
+        && Mode->FinishAuthorityStep(*Driver,Error);
+    if (!TestTrue(FString::Printf(TEXT("Deadline boundary: %s"),*Error),bDeadline)) { return false; }
+    TestTrue(TEXT("The due timeout waits over the owed spray points"),
+        !Mode->bResultLocked && Mode->IsCloseAwaitingSettlement() && Mode->HasPendingRewardRetries());
+    TestTrue(TEXT("The waiting timeout is admitted to a settlement boundary at the same instant"),
+        Mode->BeginSettlementStep(*Driver,Mode->MatchContext)==ELDCommitReject::None && Mode->AuthorityBoundary.AtMs==11);
+    TestTrue(TEXT("The settlement permit settles the owed points"),
+        Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::DeathsAndRewards,[&](const FLDGameplayWritePermit& Permit)
+        {
+            const bool bAdmitted=Mode->ValidateWritePermit(Permit,ELDCommitPhase::DeathsAndRewards)==ELDCommitReject::None;
+            Mode->PendingMintRewards.Reset();
+            return bAdmitted;
+        },Error));
+    TestTrue(TEXT("The timeout then locks at the deadline"),
+        Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Close,
+            [&](const FLDGameplayWritePermit& Permit) { return Mode->ExecuteClosePhase(Permit,Error); },Error)
+        && Mode->bResultLocked && Mode->ResultView.EndedAtMs==11 && !Mode->IsCloseAwaitingSettlement());
+    TestTrue(TEXT("The timeout settlement completes"),Mode->FinishAuthorityStep(*Driver,Error));
+
+    // Points still owed after the settlement boundary fail it rather than lock the timeout over them.
+    FMatch Owed;
+    if (!TestTrue(TEXT("Owed fixture opens"),Open(Owed))) { return false; }
+    Mode=Owed.Mode;
+    Driver=Owed.Driver;
+    Mode->Showdown.bStarted=true;
+    Mode->Showdown.EndsAtMs=11;
+    Mode->PendingMintRewards.Add({Owed.Winner,1,1});
+    const bool bOwedDeadline=Mode->BeginAuthorityStep(*Driver,Mode->MatchContext,11)==ELDCommitReject::None
+        && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Motion,[](const auto&) { return true; },Error)
+        && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Close,
+            [&](const FLDGameplayWritePermit& Permit) { return Mode->ExecuteClosePhase(Permit,Error); },Error)
+        && Mode->FinishAuthorityStep(*Driver,Error)
+        && Mode->BeginSettlementStep(*Driver,Mode->MatchContext)==ELDCommitReject::None
+        && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::DeathsAndRewards,[](const auto&) { return true; },Error);
+    if (!TestTrue(FString::Printf(TEXT("Owed deadline boundary: %s"),*Error),bOwedDeadline)) { return false; }
+    TestFalse(TEXT("A settlement Close refuses to lock the timeout over owed spray points"),
+        Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Close,
+            [&](const FLDGameplayWritePermit& Permit) { return Mode->ExecuteClosePhase(Permit,Error); },Error));
+    TestTrue(TEXT("The refusal locks nothing"),!Mode->bResultLocked && Error.Contains(TEXT("owes a reward")));
     return true;
 }
 
@@ -701,8 +761,8 @@ bool FLDCaptureInsideStepTest::RunTest(const FString& Parameters)
         Event.bInside=Inside;
         return FLDCaptureEventTime::FromSeconds(Seconds,Event.Time,Error) && Mode->CaptureReducer.Enqueue(Event,Error);
     };
-    // Open at 0 with a 2 ms spray and a 3 ms guard; the holder is sole from 1 ms and sprays at 3 ms.
-    if (!Mode->CaptureReducer.Begin(0,2,3,12,Error)
+    // Open at 0 with a 4 ms spray; the holder sprays from 1 ms, the rival waits outside.
+    if (!Mode->CaptureReducer.Begin(0,4,Error)
         || !Fact(ELDCaptureEventKind::Joined,HolderBody,.001,ELDCommitPhase::RespawnsAndWorld,true)
         || !Fact(ELDCaptureEventKind::Joined,RivalBody,.001,ELDCommitPhase::RespawnsAndWorld,false))
     { AddError(Error); return false; }
@@ -723,8 +783,8 @@ bool FLDCaptureInsideStepTest::RunTest(const FString& Parameters)
     };
     ELDCommitReject StaleInterrupt=ELDCommitReject::None, EffectsInterrupt=ELDCommitReject::InvalidRequest;
 
-    // Step to 5 ms: the spray lands inside the step at 3 ms without ending the match; the owner walks out at 3.5 ms,
-    // pausing his guard at 1 of 3 ms, and the rival entering at 4 ms sprays alone, keeping it frozen there.
+    // Step to 5 ms: the holder walks out at 3.5 ms, one breath before his spray lands, and loses it; the rival entering at
+    // 4 ms sprays and a control committed on him at 5 ms (the Effects boundary) restarts his spray from zero.
     const bool Sprayed=Mode->BeginAuthorityStep(*Driver,Mode->MatchContext,5)==ELDCommitReject::None
         && Phase(ELDCommitPhase::Motion,[&]
         {
@@ -733,34 +793,30 @@ bool FLDCaptureInsideStepTest::RunTest(const FString& Parameters)
         })
         && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Actions,[&](const FLDGameplayWritePermit& Permit)
             { StaleInterrupt=Mode->PublishCaptureInterrupt(Permit,{{ELDVictimKind::Contender,Rival,2},RivalBody.BodyIdentity}); return true; },Error)
-        // A control committed on the rival at 5 ms (the Effects boundary) restarts his spray from zero.
         && Mode->ExecuteAuthorityPhase(*Driver,ELDCommitPhase::Effects,[&](const FLDGameplayWritePermit& Permit)
             { EffectsInterrupt=Mode->PublishCaptureInterrupt(Permit,RivalBody); return true; },Error)
         && Capture();
     if (!TestTrue(FString::Printf(TEXT("Spray step: %s"),*Error),Sprayed)) { return false; }
     TestTrue(TEXT("Only the current living body can be interrupted; the control path is accepted inside its permit"),
         StaleInterrupt==ELDCommitReject::UnknownBody && EffectsInterrupt==ELDCommitReject::None);
-    TestTrue(TEXT("A spray inside a step is no win; the sole rival pauses the guard and, interrupted, sprays again from zero"),
-        !Mode->bResultLocked && Mode->CaptureReducer.GetState()==ELDCircleState::Solo && Mode->CaptureReducer.GetOccupier()==Rival
-        && Mode->CaptureReducer.GetSoloSinceMs()==5 && Mode->CaptureReducer.GetGraffitiOwner()==Holder
-        && Mode->CaptureReducer.GetGuardKeptMs()==1 && Mode->NextCaptureDueMs()==7);
+    TArray<FLDSprayProgress> Sprays;
+    Mode->CaptureReducer.ReadSprays(Sprays);
+    TestTrue(TEXT("Leaving drops the holder's spray; the interrupted rival sprays again from zero"),
+        !Mode->bResultLocked && Mode->CaptureReducer.GetState()==ELDCircleState::Spraying && Sprays.Num()==1
+        && Sprays[0].Contender==Rival && Sprays[0].bRunning && Sprays[0].SinceMs==5 && Mode->NextCaptureDueMs()==9);
 
-    // Step to 10 ms: the rival walks out at 5.5 ms, just before his spray, and the owner steps back in at 5.6 ms, so the
-    // guard resumes and mints at 8 ms, inside the step; the rival's re-entry at 8.5 ms cannot undo it. A mint never ends
-    // the match: the step runs every phase and the turf cools.
+    // Step to 10 ms: the holder steps back in at 6 ms and sprays alongside; the rival's spray lands first at 9 ms, inside
+    // the step. A completed spray never ends the match: the step runs every phase and the turf closes.
     const bool Stepped=Mode->BeginAuthorityStep(*Driver,Mode->MatchContext,10)==ELDCommitReject::None
         && Phase(ELDCommitPhase::Motion,[&]
-        {
-            return Fact(ELDCaptureEventKind::Presence,RivalBody,.0055,ELDCommitPhase::Motion,false)
-                && Fact(ELDCaptureEventKind::Presence,HolderBody,.0056,ELDCommitPhase::Motion,true)
-                && Fact(ELDCaptureEventKind::Presence,RivalBody,.0085,ELDCommitPhase::Motion,true);
-        })
+            { return Fact(ELDCaptureEventKind::Presence,HolderBody,.006,ELDCommitPhase::Motion,true); })
         && Capture();
-    if (!TestTrue(FString::Printf(TEXT("Resume step: %s"),*Error),Stepped)) { return false; }
-    TestTrue(TEXT("The owner mints at his exact resumed guard instant and the match goes on"),
+    if (!TestTrue(FString::Printf(TEXT("Completion step: %s"),*Error),Stepped)) { return false; }
+    Mode->CaptureReducer.ReadSprays(Sprays);
+    TestTrue(TEXT("The first full spray lands at its exact instant, closes the turf and the match goes on"),
         !Mode->bResultLocked && Mode->IsGameplayWriteOpen(Mode->MatchContext) && !Mode->PendingCapture.IsSet()
-        && Mode->CaptureReducer.GetState()==ELDCircleState::Cooling && Mode->CaptureReducer.GetGraffitiOwner()==Holder
-        && Mode->CaptureReducer.GetCoolUntilMs()==20 && Mode->GetAuthorityNowMs()==10);
+        && Mode->CaptureReducer.GetState()==ELDCircleState::Closed && Mode->CaptureReducer.GetCompletedSprays(Rival)==1
+        && Mode->CaptureReducer.GetCompletedSprays(Holder)==0 && Sprays.IsEmpty() && Mode->GetAuthorityNowMs()==10);
     return true;
 }
 #endif

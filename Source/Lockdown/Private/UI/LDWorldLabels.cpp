@@ -1271,6 +1271,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         bool bFocused=false;
         // 掏兜: the own stacks on this carrier ("2/3"); empty otherwise.
         FString Pickpocket;
+        // The emblem carrier (public): his bar is framed in gold with the emblem's seconds left ("章 42").
+        FString Carrier;
     };
     TArray<FPending> Pending;
     {
@@ -1339,6 +1341,11 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 Entry.Label.bPeaceful=Public->PublicMatch.Phase==ELDMatchPhase::Rest;
                 if(bPickpocket&&Unit.ContenderId==OwnCombatView.PickpocketTarget)
                 {Entry.Pickpocket=FString::Printf(TEXT("%d/%lld"),OwnCombatView.PickpocketStacks,Content->Parameters.Milestone.PickpocketStacks);}
+                if(const FLDEmblemView* Carried=Public->PublicMatch.Emblems.FindByPredicate([&Unit](const FLDEmblemView& Emblem)
+                    {return Emblem.Carrier.IsValid()&&Emblem.Carrier==Unit.ContenderId;}))
+                {
+                    Entry.Carrier=bLabelClock?FString::Printf(TEXT("章 %lld"),FMath::Max<int64>(0,(Carried->ExpireAtMs-LabelNowMs+999)/1000)):FString(TEXT("章"));
+                }
             }
             Entry.bFocused=(bHasHovered&&Unit.Handle==HoveredHandle&&Unit.ObservationEpoch==HoveredEpoch)||(bHasInspected&&Unit.Handle==Inspected.Handle);
             // A camp member keeps its tier in its bar's size and accent; the Boss keeps its name.
@@ -1397,6 +1404,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 Entry.LeftReach=BarRimW*.5f+(bBadge?WorldBadgeGap+BadgeRim:0.f);
                 Entry.RightReach=BarRimW*.5f;
                 if(!Entry.Pickpocket.IsEmpty()){Entry.RightReach+=LDRingPaint::MeasureKept(Entry.Pickpocket,TinyBoldFont).X+12.f;}
+                if(!Entry.Carrier.IsEmpty()){Entry.RightReach+=LDRingPaint::MeasureKept(Entry.Carrier,TinyBoldFont).X+14.f;}
             }
             float Lines=0.f;
             if(!Label.Name.IsEmpty())
@@ -1484,15 +1492,27 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 &&Entry.CurrentHPP2<LDMilestones::ShareP2(Entry.MaxHPP2,FinisherBp);
             const FLinearColor HPFill=!Label.bContender?(bFinisher?LDBroadcast::Gold:WorldCampHPFill):Label.bPeaceful?LDHUDStyle::PeacefulHealth
                 :(bColorblind?WorldEnemyHPColorblind:WorldEnemyHPFill);
-            const bool bTargetFrame=Label.bContender&&!Label.bPeaceful&&Entry.bFocused;
-            const FLinearColor TargetFrame=FLinearColor::White;
+            const bool bTargetFrame=Label.bContender&&!Label.bPeaceful&&(Entry.bFocused||!Entry.Carrier.IsEmpty());
+            const FLinearColor TargetFrame=Entry.Carrier.IsEmpty()?FLinearColor::White:LDBroadcast::Gold;
             DrawSegmentedBar(BarLeft,BarTop,Dim.X,Dim.Y,Entry.CurrentHPP2,Entry.MaxHPP2,Entry.ShieldP2,
                 HPFill,Entry.TrailSnapshot,Entry.bHasMomentum,Entry.MomentumFrac,
                 (bBoss||Label.CampTier>=0)?&TierAccent:bTargetFrame?&TargetFrame:nullptr,Entry.bEmpowerReady);
+            float RightTag=BarLeft+Dim.X+8.f;
+            if(!Entry.Carrier.IsEmpty())
+            {
+                // The carrier tag: gold plate, dark figures, right of the bar.
+                const FVector2f CE=LDRingPaint::MeasureKept(Entry.Carrier,TinyBoldFont);
+                const FVector2f At(RightTag+1.f,BarTop+TotalInnerH*.5f-CE.Y*.5f);
+                Box(1,At-FVector2f(4.f,2.f),CE+FVector2f(8.f,4.f),WorldOuterRim);
+                Box(2,At-FVector2f(3.f,1.f),CE+FVector2f(6.f,2.f),LDBroadcast::Gold);
+                FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(CE,FSlateLayoutTransform(At)),Entry.Carrier,TinyBoldFont,
+                    ESlateDrawEffect::None,LDBroadcast::Ink);
+                RightTag+=CE.X+14.f;
+            }
             if(!Entry.Pickpocket.IsEmpty())
             {
                 const FVector2f PE=LDRingPaint::MeasureKept(Entry.Pickpocket,TinyBoldFont);
-                const FVector2f At(BarLeft+Dim.X+8.f,BarTop+TotalInnerH*.5f-PE.Y*.5f);
+                const FVector2f At(RightTag,BarTop+TotalInnerH*.5f-PE.Y*.5f);
                 Box(1,At-FVector2f(3.f,1.f),PE+FVector2f(6.f,2.f),WorldOuterRim);
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(PE,FSlateLayoutTransform(At)),Entry.Pickpocket,TinyBoldFont,
                     ESlateDrawEffect::None,LDBroadcast::Gold);
@@ -1728,30 +1748,35 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             }
             for(const FLDLockerView& Locker:Match.Lockers)
             {Plate(Locker.PositionCm,TEXT("柜"),LDTerms::Locker,LDBroadcast::Orange,Locker.ClosesAtT-T,Locker.bChanneling?2.f:-1.f,LDBroadcast::Orange);}
-            // Turf Rush (App Spec §2.2): each turf's letter block in its owner's seat ink (white while unowned) with the spray or
-            // guard bar of LDHUD::TurfBar (live red while contested) and the cooldown's seconds; each gate's block, orange
-            // while the player carries (an edge arrow then points to the nearest gate off screen); every emblem out as a gold
-            // diamond at its public position, ringed in its carrier's seat ink, or struck with its seconds left on the ground.
-            const LDHUD::FTurfBarView Turf=LDHUD::TurfBar(Match,Own.ContenderId,[&](const FGuid& Id){return LDHUD::SeatOf(Public->DemoLobby,Id);},true,NowMs);
+            // Turf Rush (App Spec §2.2): the turf's block (orange while it is the goal) with the own spray bar in the own seat
+            // ink and, while it is shut, the seconds until it opens; the gate's block, gold while the player carries; every
+            // emblem out as a gold diamond at its public position, ringed in its carrier's seat ink, or struck with its
+            // seconds left on the ground. The one goal of the guidance (LDHUD::TurfBar) off screen gets the edge arrow.
+            const FVector OwnFeetCm=OwnAt;
+            const LDHUD::FTurfBarView Turf=LDHUD::TurfBar(Match,Own.ContenderId,[&](const FGuid& Id){return LDHUD::SeatOf(Public->DemoLobby,Id);},true,NowMs,&OwnFeetCm);
             if(Turf.bShown)
             {
-                static const TCHAR* const Letters[]={TEXT("A"),TEXT("B"),TEXT("C"),TEXT("D")};
-                for(int32 Index=0;Index<Turf.Tiles.Num()&&Index<Match.Turfs.Num()&&Index<UE_ARRAY_COUNT(Letters);++Index)
+                const bool bTurfGoal=Turf.Goal==LDHUD::ETurfGoal::Spray||Turf.Goal==LDHUD::ETurfGoal::Wait;
+                if(Match.TurfRadiusCm>0.f)
                 {
-                    const LDHUD::FTurfTileView& Tile=Turf.Tiles[Index];
-                    const FLinearColor Ink=Tile.OwnerSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(Tile.OwnerSeat)):LDBroadcast::White;
-                    const FLinearColor BarInk=Tile.State==ELDCircleState::Contested?LDBroadcast::LiveRed
-                        :Tile.BarSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(Tile.BarSeat)):LDBroadcast::White;
-                    Plate(Match.Turfs[Index].CentreCm,Letters[Index],TEXT(""),Ink,Tile.CoolSeconds*1000,Tile.Progress,BarInk,
-                        LDHUD::EChannelShield::None,(ZoneMask&(1u<<Match.Turfs[Index].Index))!=0?&OwnZoneInk:nullptr);
+                    const int64 ShutMs=Match.CircleState==ELDCircleState::NotOpen?Match.OpenAtMs-NowMs
+                        :Match.CircleState==ELDCircleState::Closed&&Match.ReopenAtMs>0?Match.ReopenAtMs-NowMs:0;
+                    Plate(Match.TurfCentreCm,TEXT("喷"),TEXT(""),Turf.Goal==LDHUD::ETurfGoal::Spray?LDBroadcast::Orange:LDBroadcast::White,ShutMs,
+                        Turf.Goal==LDHUD::ETurfGoal::Spray?Turf.OwnProgress:-1.f,Turf.bOwnFrozen?LDBroadcast::Grey:OwnZoneInk,
+                        Turf.Goal==LDHUD::ETurfGoal::Spray&&Turf.bOwnChannel&&bOwnCombat?LDHUD::ChannelShield(&OwnCombatView):LDHUD::EChannelShield::None,
+                        (ZoneMask&1u)!=0?&OwnZoneInk:nullptr);
+                    if(bTurfGoal&&!OnScreen(Match.TurfCentreCm)){EdgeMark(Match.TurfCentreCm,TEXT("喷"),LDBroadcast::Orange,ShutMs);}
                 }
-                const FLDDeliveryGateView* Nearest=nullptr;
                 for(const FLDDeliveryGateView& Gate:Match.Gates)
                 {
-                    Plate(Gate.CentreCm,TEXT("交"),TEXT(""),Turf.bCarrying?LDBroadcast::Orange:LDBroadcast::White,0,-1.f,LDBroadcast::White);
-                    if(!Nearest||FVector::DistSquared2D(OwnAt,Gate.CentreCm)<FVector::DistSquared2D(OwnAt,Nearest->CentreCm)){Nearest=&Gate;}
+                    Plate(Gate.CentreCm,TEXT("交"),TEXT(""),Turf.bCarrying?LDBroadcast::Gold:LDBroadcast::White,0,Turf.bDelivering?Turf.OwnProgress:-1.f,LDBroadcast::Gold);
+                    if(Turf.bCarrying&&!OnScreen(Gate.CentreCm)){EdgeMark(Gate.CentreCm,TEXT("交"),LDBroadcast::Gold,0);}
                 }
-                if(Turf.bCarrying&&Nearest&&!OnScreen(Nearest->CentreCm)){EdgeMark(Nearest->CentreCm,TEXT("交"),LDBroadcast::Orange,0);}
+                if((Turf.Goal==LDHUD::ETurfGoal::Intercept||Turf.Goal==LDHUD::ETurfGoal::Pickup)&&!OnScreen(Turf.GoalCm))
+                {
+                    const int64 LifeMs=Match.Emblems.IsEmpty()?0:Match.Emblems[0].ExpireAtMs-NowMs;
+                    EdgeMark(Turf.GoalCm,TEXT("章"),LDBroadcast::Gold,LifeMs);
+                }
                 for(const FLDEmblemView& Emblem:Match.Emblems)
                 {
                     if(Emblem.Carrier.IsValid()&&Emblem.Carrier==Own.ContenderId){continue;}
@@ -1760,7 +1785,16 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     const FVector2D Spot(Screen.X*ToLocalX,Screen.Y*ToLocalY);
                     if(Culled(float(Spot.X),float(Spot.Y))){continue;}
                     const int32 CarrierSeat=Emblem.Carrier.IsValid()?LDHUD::SeatOf(Public->DemoLobby,Emblem.Carrier):INDEX_NONE;
-                    const float Radius=FMath::RoundToFloat(14.f*TextScale);
+                    const float Radius=FMath::RoundToFloat((Emblem.Carrier.IsValid()?22.f:16.f)*TextScale);
+                    // A carried emblem hangs on a gold beam from the carrier's public spot, so it reads in a crowd.
+                    if(FVector2D GroundScreen;Emblem.Carrier.IsValid()&&Projector.Project(Emblem.PositionCm,GroundScreen))
+                    {
+                        const FVector2D Ground(GroundScreen.X*ToLocalX,GroundScreen.Y*ToLocalY);
+                        FSlateDrawElement::MakeLines(E,Base+1,G.ToPaintGeometry(),{FVector2f(Ground),FVector2f(Spot+FVector2D(0.,Radius))},
+                            ESlateDrawEffect::None,WorldOuterRim,true,5.f);
+                        FSlateDrawElement::MakeLines(E,Base+2,G.ToPaintGeometry(),{FVector2f(Ground),FVector2f(Spot+FVector2D(0.,Radius))},
+                            ESlateDrawEffect::None,LDBroadcast::Gold,true,2.5f);
+                    }
                     const auto Rhomb=[&](float Rim,int32 Layer,const FLinearColor& Color)
                     {
                         LDUIPaint::Polygon(E,Base+Layer,G,{Spot+FVector2D(0.,-Rim),Spot+FVector2D(Rim,0.),Spot+FVector2D(0.,Rim),Spot+FVector2D(-Rim,0.)},LDUIPaint::FFill::Solid(Color));
@@ -1772,6 +1806,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     {
                         FSlateDrawElement::MakeLines(E,Base+4,G.ToPaintGeometry(),{FVector2f(Spot+FVector2D(-Radius*.6,Radius*.6)),FVector2f(Spot+FVector2D(Radius*.6,-Radius*.6))},
                             ESlateDrawEffect::None,LDBroadcast::LiveRed,true,3.f);
+                    }
+                    {
                         const FString Seconds=FString::Printf(TEXT("%lld"),FMath::Max<int64>(0,(Emblem.ExpireAtMs-NowMs+999)/1000));
                         const FVector2f Ext=LDRingPaint::MeasureKept(Seconds,FigureFont);
                         FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Ext,FSlateLayoutTransform(FVector2f(float(Spot.X)+Radius+6.f,float(Spot.Y)-Ext.Y*.5f))),Seconds,FigureFont,

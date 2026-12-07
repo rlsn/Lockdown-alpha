@@ -98,10 +98,10 @@ def expected_world_projection(compilation):
         "SpawnValidationRadiusCm": rational(world["placement"]["spawn_validation_radius_cm"]),
         "ParameterRefs": world["parameter_refs"],
         "Anchors": [{
-            # ELDDemoWorldAnchorKind numbers (10 and 12-14 are retired).
+            # ELDDemoWorldAnchorKind numbers (10 and 12-15 are retired).
             "Id": row["id"], "Kind": {"Spawn": 0, "Camp": 1, "Capture": 2, "Dorm": 3, "Airdrop": 4, "BossWaypoint": 5,
                                       "MiniFlag": 6, "Locker": 7, "RestSpawn": 8, "RestService": 9, "FinalSpawn": 11,
-                                      "FinalTurf": 15, "FinalDelivery": 16}[row["kind"]],
+                                      "FinalDelivery": 16, "FinalRespawn": 17}[row["kind"]],
             "SurfaceId": row["surface_id"], "PositionCm": point(row["position_cm"]), "PrototypeId": "",
             "Members": [{"Id": member["id"], "PositionCm": point(member["position_cm"]), "PrototypeId": ""}
                         for member in row.get("members", [])],
@@ -180,15 +180,13 @@ def effect(value):
         ("momentum_ratio", "SecondaryRatioBp"), ("momentum_cap", "LimitP2"), ("slow_resistance", "SecondaryRatioBp"),
         # #198 brace: the record cap and the record's share of the release.
         ("limit", "LimitP2"), ("record_ratio", "SecondaryRatioBp"),
-        # #198 F workshop terms.
-        ("cooldown_ratio", "SecondaryRatioBp"), ("cost_ratio", "CostRatioBp"),
         ("stun_duration", "SecondaryDurationMs"), ("root_duration", "SecondaryDurationMs"), ("cap_ratio", "MultiplierBp"),
         ("shield_cap", "SecondaryRatioBp"),
         # Y09's own skill crit chance.
         ("chance", "RatioBp"),
     ):
         # A05/A10 rates are rationals (card_terms places them).
-        if source in value and not (value.get("op") in ("speed_factor", "overcap_extra_hit") and source == "threshold"):
+        if source in value and not (value.get("op") in ("speed_factor", "overcap_extra_hit", "heavy_mallet") and source == "threshold"):
             result[dest] = scalar(value[source])
     if "damage_ratio" in value:
         destination = {"contact_trap": "SecondaryRatioBp", "overheal_shield": "RatioBp"}.get(value["op"], "MultiplierBp")
@@ -245,10 +243,6 @@ def card_terms(value, result):
         for source, dest in (("area_ratio", "RatioBp"), ("range_ratio", "SecondaryRatioBp"), ("speed_ratio", "MultiplierBp"),
                              ("duration_ratio", "CostRatioBp")):
             result[dest] = scalar(value[source]) if source in value else 0
-    elif op == "effect_amp":
-        for source, dest in (("knockback_ratio", "RatioBp"), ("control_ratio", "SecondaryRatioBp"),
-                             ("restore_ratio", "MultiplierBp"), ("zone_ratio", "CostRatioBp")):
-            result[dest] = scalar(value[source]) if source in value else 0
     elif op == "stat_scale":
         result["ScaleStat"] = ["MaxHP", "Resist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste", "AttackSpeed"].index(value["stat"])
         result["ScaleTerm"] = ["damage", "shield", "impact_damage", "momentum", "area", "control", "knockback",
@@ -261,9 +255,6 @@ def card_terms(value, result):
     elif op == "kill_growth" and "assist_ratio" in value:
         result["RatioBp"] = scalar(value["assist_ratio"])
     # Issue #292 P5 cards.
-    elif op == "cooldown_cost" and "momentum" in value:
-        result["BaseP2"] = 0
-        result["LimitP2"] = scalar(value["momentum"])
     elif op == "basic_projectile":
         result["ExtraDistanceCm"] = rational(value["speed"])
     elif op == "speed_factor":
@@ -287,7 +278,7 @@ def card_terms(value, result):
         result["RatioBp"] = scalar(value["ap_ratio"])
         result["APRatioBp"] = 0
     elif op == "heavy_mallet":
-        result["ExtraDistanceCm"] = rational(value["cap"])
+        result["ExtraDistanceCm"] = rational(value["threshold"])
         result["RatioBp"] = scalar(value["convert_ratio"])
     elif op == "projectile_flight_amp":
         result["SecondaryRatioBp"] = scalar(value["max_ratio"])
@@ -344,6 +335,14 @@ def card_terms(value, result):
         result["SecondaryRatioBp"] = scalar(value["pulse_ratio"])
     elif op == "blink_back":
         result["DurationMs"] = scalar(value["window"])
+    elif op == "chase_steal":
+        result["BaseP2"] = scalar(value["resist"])
+        result["ExtraDurationMs"] = scalar(value["window"]) if "window" in value else 0
+    elif op == "element_handoff":
+        result["DurationMs"] = scalar(value["window"])
+    elif op == "bulk_shove":
+        result["LimitP2"] = scalar(value["hp_step"])
+        result["ExtraDistanceCm"] = rational(value["step_distance"])
     elif op == "demolish":
         result["MultiplierBp"] = 0
         result["RatioBp"] = 0
@@ -459,10 +458,11 @@ def parameter_projection(parameters):
         ("STAT.CritMultiplier", "CritMultiplierBp"), ("STAT.CooldownHaste.Base", "CooldownHasteBaseP2"),
         ("STAT.CooldownHaste.Max", "CooldownHasteMaxP2"), ("SKILL.GrowthPerLevel", "SkillGrowthPerLevelBp"),
         ("UNIT.BasicAttackWindupSec", "BasicAttackWindupMs"),
-        ("CAPTURE.SpraySec", "CaptureSprayMs"), ("VISION.SightGraceSec", "VisionSightGraceMs"), ("CAPTURE.GuardSec", "CaptureGuardMs"),
+        ("CAPTURE.SpraySec", "CaptureSprayMs"), ("VISION.SightGraceSec", "VisionSightGraceMs"),
         ("SHOWDOWN.UnlockDelaySec", "ShowdownUnlockDelayMs"), ("SHOWDOWN.DurationSec", "ShowdownDurationMs"),
-        ("TURF.CooldownSec", "TurfCooldownMs"), ("TURF.DeliverSec", "TurfDeliverMs"), ("TURF.DropKeepSec", "TurfDropKeepMs"),
-        ("TURF.RespawnSec", "TurfRespawnMs"),
+        ("TURF.CooldownSec", "TurfCooldownMs"), ("TURF.DeliverSec", "TurfDeliverMs"), ("TURF.EmblemLifeSec", "TurfEmblemLifeMs"),
+        ("TURF.RespawnSec", "TurfRespawnMs"), ("TURF.MintShieldSec", "TurfMintShieldMs"),
+        ("TURF.MintShieldMaxHPRatio", "TurfMintShieldMaxHPBp"),
         ("REST.OpeningBuildSec", "RestOpeningBuildMs"), ("REST.BuildSec", "RestBuildMs"),
         ("REST.ReturnSec", "RestReturnMs"), ("REST.EntryReadyTimeoutSec", "RestEntryReadyTimeoutMs"),
         ("MATCH.WinnerMomentSec", "WinnerMomentMs"), ("MATCH.RematchReturnSec", "RematchReturnMs"),
@@ -517,7 +517,6 @@ def parameter_projection(parameters):
     result["AirdropLandMs"] = [scalar(value) for value in parameters["AIRDROP.LandSec"]]
     result["FieldSegmentsMs"] = [scalar(value) for value in parameters["MATCH.FieldSegmentSec"]]
     result["ShowdownSprayRatchetMs"] = [scalar(value) for value in parameters["SHOWDOWN.SprayRatchetSec"]]
-    result["ShowdownGuardRatchetMs"] = [scalar(value) for value in parameters["SHOWDOWN.GuardRatchetSec"]]
     for source, dest in (
         ("UNIT.CollisionRadiusCm", "CollisionRadiusCm"), ("VISION.RadiusCm", "VisionRadiusCm"),
         ("CAPTURE.RadiusCm", "CaptureRadiusCm"),
@@ -553,7 +552,7 @@ def parameter_projection(parameters):
         ("COMBAT.BreachMaxStacks", "BreachMaxStacks"), ("COMBAT.BurnMaxStacks", "BurnMaxStacks"),
         ("COMBAT.OverloadBreachStacks", "OverloadBreachStacks"),
         ("GROWTH.OpeningPoints", "OpeningPoints"), ("GROWTH.PointsPerLevel", "PointsPerLevel"),
-        ("TURF.WinScore", "TurfWinScore"),
+        ("TURF.WinScore", "TurfWinScore"), ("TURF.SprayPoints", "TurfSprayPoints"), ("TURF.SprayPointCap", "TurfSprayPointCap"),
         ("GROWTH.MaxLevelPointsXP", "MaxLevelPointsXP"), ("GROWTH.MaxLevelPoints", "MaxLevelPoints"),
         ("LIFE.SpawnChoiceCount", "SpawnChoiceCount"),
         ("CHAIN.MaxDepth", "ChainMaxDepth"), ("CHAIN.MaxEffectsPerStep", "ChainMaxEffectsPerStep"),

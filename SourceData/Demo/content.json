@@ -247,9 +247,8 @@
     "VISION.UphillRadiusScale": {"unit": "ratio", "value": 0.75},
     "VISION.DownhillRadiusScale": {"unit": "ratio", "value": 1.25},
     "VISION.SightGraceSec": {"unit": "s", "value": 0.3},
-    "CAPTURE.RadiusCm": {"unit": "cm", "value": 400},
-    "CAPTURE.SpraySec": {"unit": "s", "value": 2},
-    "CAPTURE.GuardSec": {"unit": "s", "value": 6},
+    "CAPTURE.RadiusCm": {"unit": "cm", "value": 600},
+    "CAPTURE.SpraySec": {"unit": "s", "value": 8},
     "SHOWDOWN.UnlockDelaySec": {"unit": "s", "value": 10},
     "SHOWDOWN.DurationSec": {"unit": "s", "value": 300},
     "SHOWDOWN.KillHealMaxHPRatio": {
@@ -260,13 +259,17 @@
       "unit": "momentum",
       "value": 50
     },
-    "TURF.CooldownSec": {"unit": "s", "value": 12},
-    "TURF.WinScore": 3,
+    "TURF.CooldownSec": {"unit": "s", "value": 5},
+    "TURF.WinScore": 2,
     "TURF.DeliverSec": {"unit": "s", "value": 1.5},
     "TURF.DeliveryRadiusCm": {"unit": "cm", "value": 250},
-    "TURF.DropKeepSec": {"unit": "s", "value": 15},
+    "TURF.EmblemLifeSec": {"unit": "s", "value": 60},
     "TURF.PickupRadiusCm": {"unit": "cm", "value": 150},
     "TURF.RespawnSec": {"unit": "s", "value": 8},
+    "TURF.SprayPoints": 1,
+    "TURF.SprayPointCap": 3,
+    "TURF.MintShieldMaxHPRatio": {"unit": "ratio", "value": 0.2},
+    "TURF.MintShieldSec": {"unit": "s", "value": 3},
     "PRESENTATION.ThreatHeavyDamageRatio": {
       "unit": "ratio",
       "value": 0.25
@@ -411,7 +414,7 @@
     },
     "CARDS.OfferScoreWeight": {
       "unit": "ratio",
-      "value": 0.5
+      "value": 0.2
     },
     "CARDS.RerollWeightFade": 2,
     "CARDS.SkipPoints": 1,
@@ -1251,21 +1254,11 @@
     "SHOWDOWN.SprayRatchetSec": [
       {
         "unit": "s",
-        "value": 1
-      },
-      {
-        "unit": "s",
-        "value": 1.5
-      }
-    ],
-    "SHOWDOWN.GuardRatchetSec": [
-      {
-        "unit": "s",
         "value": 3
       },
       {
         "unit": "s",
-        "value": 4.5
+        "value": 6
       }
     ],
     "XP.SteepFromLevel": 5,
@@ -2253,78 +2246,6 @@
       ]
     },
     {
-      "id": "card_again_now",
-      "form": "build",
-      "stat": "stat_brains",
-      "type": "modify",
-      "vocab": [
-        "skill_cast",
-        "momentum"
-      ],
-      "effects": [
-        {
-          "op": "cooldown_cost",
-          "cooldown_ratio": {
-            "unit": "ratio",
-            "value": 0.65
-          },
-          "cost_ratio": {
-            "unit": "ratio",
-            "value": 1.5
-          }
-        }
-      ]
-    },
-    {
-      "id": "card_big_one",
-      "form": "build",
-      "stat": "stat_brains",
-      "type": "modify",
-      "vocab": [
-        "skill_hit"
-      ],
-      "effects": [
-        {
-          "op": "cooldown_cost",
-          "cooldown_ratio": {
-            "unit": "ratio",
-            "value": 1.6
-          },
-          "cost_ratio": {
-            "unit": "ratio",
-            "value": 1
-          }
-        },
-        {
-          "op": "effect_amp",
-          "knockback_ratio": {
-            "unit": "ratio",
-            "value": 0.5
-          },
-          "control_ratio": {
-            "unit": "ratio",
-            "value": 0.5
-          },
-          "zone_ratio": {
-            "unit": "ratio",
-            "value": 0.5
-          }
-        },
-        {
-          "op": "delivery_amp",
-          "delivery": "any",
-          "area_ratio": {
-            "unit": "ratio",
-            "value": 0.5
-          },
-          "duration_ratio": {
-            "unit": "ratio",
-            "value": 0.5
-          }
-        }
-      ]
-    },
-    {
       "id": "card_long_reach",
       "form": "build",
       "stat": "stat_agility",
@@ -2705,13 +2626,13 @@
       "effects": [
         {
           "op": "heavy_mallet",
-          "cap": {
+          "threshold": {
             "unit": "attacks/s",
             "value": 0.75
           },
           "convert_ratio": {
             "unit": "ratio",
-            "value": 0.018
+            "value": 0.004
           }
         }
       ]
@@ -2814,7 +2735,7 @@
         },
         {
           "op": "burn_cap",
-          "count": 3
+          "count": 50
         },
         {
           "op": "craft_cost",
@@ -2864,6 +2785,11 @@
             "unit": "s",
             "value": 0.15
           }
+        },
+        {
+          "op": "skill_element",
+          "element": "fire",
+          "stacks": 1
         }
       ]
     },
@@ -2897,6 +2823,11 @@
             "unit": "s",
             "value": 1
           }
+        },
+        {
+          "op": "skill_element",
+          "element": "chill",
+          "stacks": 1
         }
       ]
     },
@@ -2975,6 +2906,11 @@
             "unit": "momentum",
             "value": 8
           }
+        },
+        {
+          "op": "skill_element",
+          "element": "water",
+          "stacks": 1
         }
       ]
     },
@@ -3045,6 +2981,11 @@
             "unit": "momentum",
             "value": 6
           }
+        },
+        {
+          "op": "skill_element",
+          "element": "electric",
+          "stacks": 1
         }
       ]
     },
@@ -3542,6 +3483,11 @@
             "unit": "momentum",
             "value": 6
           }
+        },
+        {
+          "op": "skill_element",
+          "element": "rot",
+          "stacks": 1
         }
       ]
     },
@@ -4152,25 +4098,6 @@
         }
       ],
       "exclusive": "refresh"
-    },
-    {
-      "id": "card_overdraw",
-      "form": "body",
-      "stat": "stat_physique",
-      "type": "convert",
-      "vocab": [
-        "momentum",
-        "low_hp"
-      ],
-      "effects": [
-        {
-          "op": "short_hp_cost",
-          "ratio": {
-            "unit": "ratio",
-            "value": 0.004
-          }
-        }
-      ]
     },
     {
       "id": "build_long_soak",
@@ -4958,7 +4885,8 @@
             "value": 6
           }
         }
-      ]
+      ],
+      "exclusive": "demolish"
     },
     {
       "id": "build_escort",
@@ -5266,7 +5194,8 @@
       ],
       "requires": [
         "creation"
-      ]
+      ],
+      "exclusive": "gift"
     },
     {
       "id": "build_unpack",
@@ -5439,19 +5368,6 @@
       ]
     },
     {
-      "id": "build_shield_reserve",
-      "form": "build",
-      "stat": "stat_thick_skin",
-      "type": "convert",
-      "vocab": ["shield", "skill_hit"],
-      "effects": [
-        {"op": "shield", "base": {"unit": "hp", "value": 35}, "ap_ratio": {"unit": "ratio", "value": 0.15}, "duration": {"unit": "s", "value": 4}},
-        {"op": "shield_spend", "ratio": {"unit": "ratio", "value": 0.25}},
-        {"op": "craft_cost", "cooldown": {"unit": "s", "value": 1}}
-      ],
-      "requires": ["damage"]
-    },
-    {
       "id": "build_shield_strike",
       "form": "build",
       "stat": "stat_thick_skin",
@@ -5471,18 +5387,8 @@
       "type": "trigger",
       "vocab": ["damaged", "max_hp"],
       "effects": [
-        {"op": "thorns", "ratio": {"unit": "ratio", "value": 0.25}}
-      ]
-    },
-    {
-      "id": "card_iron_hedgehog",
-      "form": "body",
-      "stat": "stat_thick_skin",
-      "type": "convert",
-      "vocab": ["armor", "damaged"],
-      "effects": [
-        {"op": "thorns", "ratio": {"unit": "ratio", "value": 0.1}},
-        {"op": "iron_hedgehog", "resist_ratio": {"unit": "ratio", "value": 0.3}}
+        {"op": "thorns", "ratio": {"unit": "ratio", "value": 0.25}},
+        {"op": "iron_hedgehog", "resist_ratio": {"unit": "ratio", "value": 0.001}}
       ]
     },
     {
@@ -5536,8 +5442,99 @@
       "type": "grow",
       "vocab": ["attack_speed", "basic_hit"],
       "effects": [
-        {"op": "focus_attack_speed", "ratio": {"unit": "ratio", "value": 0.03}, "duration": {"unit": "s", "value": 2}, "max_stacks": 10}
+        {"op": "focus_attack_speed", "ratio": {"unit": "ratio", "value": 0.03}, "duration": {"unit": "s", "value": 2}, "max_stacks": 10, "radius": {"unit": "cm", "value": 600}}
       ]
+    },
+    {
+      "id": "card_sticky_fists",
+      "form": "body",
+      "stat": "stat_agility",
+      "type": "trigger",
+      "vocab": ["basic_hit", "move_speed", "attack_speed"],
+      "effects": [
+        {"op": "chase_steal", "ratio": {"unit": "ratio", "value": 0.03}, "resist": {"unit": "points", "value": 3}, "max_stacks": 50, "radius": {"unit": "cm", "value": 600}, "duration": {"unit": "s", "value": 2}}
+      ]
+    },
+    {
+      "id": "build_latch_on",
+      "form": "build",
+      "stat": "stat_agility",
+      "type": "trigger",
+      "vocab": ["skill_hit", "basic_hit", "move_speed"],
+      "effects": [
+        {"op": "chase_steal", "ratio": {"unit": "ratio", "value": 0.03}, "resist": {"unit": "points", "value": 3}, "max_stacks": 50, "radius": {"unit": "cm", "value": 600}, "duration": {"unit": "s", "value": 2}, "window": {"unit": "s", "value": 4}},
+        {"op": "craft_cost", "momentum": {"unit": "momentum", "value": 6}}
+      ]
+    },
+    {
+      "id": "card_hands_first",
+      "form": "body",
+      "stat": "stat_agility",
+      "type": "convert",
+      "vocab": ["attack_speed", "basic_hit"],
+      "effects": [
+        {"op": "overcap_extra_hit", "threshold": {"unit": "attacks/s", "value": 1.6}, "step": {"unit": "attacks/s", "value": 0.1}, "ratio": {"unit": "ratio", "value": 0.05}}
+      ]
+    },
+    {
+      "id": "build_pass_it_on",
+      "form": "build",
+      "stat": "stat_brains",
+      "type": "trigger",
+      "vocab": ["element", "skill_cast"],
+      "effects": [
+        {"op": "element_handoff", "window": {"unit": "s", "value": 3}},
+        {"op": "craft_cost", "cooldown": {"unit": "s", "value": 1}}
+      ],
+      "requires": ["element"]
+    },
+    {
+      "id": "build_juggle",
+      "form": "build",
+      "stat": "stat_strength",
+      "type": "trigger",
+      "vocab": ["knockback", "skill_hit"],
+      "effects": [
+        {"op": "juggle", "ratio": {"unit": "ratio", "value": 0.5}},
+        {"op": "craft_cost", "momentum": {"unit": "momentum", "value": 6}}
+      ],
+      "requires": ["displace"]
+    },
+    {
+      "id": "build_no_loitering",
+      "form": "build",
+      "stat": "stat_brains",
+      "type": "modify",
+      "vocab": ["area", "ground"],
+      "effects": [
+        {"op": "zone", "radius": {"unit": "cm", "value": 200}, "duration": {"unit": "s", "value": 3}, "interval": {"unit": "s", "value": 0.5}, "delay": {"unit": "s", "value": 0}, "count": 6},
+        {"op": "zone_damage", "base": {"unit": "points", "value": 12}, "ad_ratio": {"unit": "ratio", "value": 0}, "ap_ratio": {"unit": "ratio", "value": 0.08}},
+        {"op": "craft_cost", "cooldown": {"unit": "s", "value": 1.5}}
+      ]
+    },
+    {
+      "id": "build_shove_through",
+      "form": "build",
+      "stat": "stat_physique",
+      "type": "modify",
+      "vocab": ["dash", "max_hp", "knockback"],
+      "effects": [
+        {"op": "bulk_shove", "distance": {"unit": "cm", "value": 150}, "hp_step": {"unit": "hp", "value": 10}, "step_distance": {"unit": "cm", "value": 1}, "max_hp_ratio": {"unit": "ratio", "value": 0.03}},
+        {"op": "craft_cost", "windup": {"unit": "s", "value": 0.1}}
+      ],
+      "requires": ["self_move"]
+    },
+    {
+      "id": "build_blood_money",
+      "form": "build",
+      "stat": "stat_physique",
+      "type": "convert",
+      "vocab": ["low_hp", "skill_hit"],
+      "effects": [
+        {"op": "hp_paid_damage", "ratio": {"unit": "ratio", "value": 1.5}},
+        {"op": "craft_cost", "hp": {"unit": "ratio", "value": 0.03}}
+      ],
+      "requires": ["damage"]
     }
   ],
   "recipes": [
@@ -7548,24 +7545,6 @@
       "icon_id": "icon_card_crowd_hit"
     },
     {
-      "id": "card_again_now",
-      "namespace": "DemoContent",
-      "name_key": "card_again_now.name",
-      "name_text": "再来一下别喘",
-      "description_key": "card_again_now.description",
-      "description_text": "冷却变短，劲耗变多。",
-      "icon_id": "icon_card_again_now"
-    },
-    {
-      "id": "card_big_one",
-      "namespace": "DemoContent",
-      "name_key": "card_big_one.name",
-      "name_text": "攒个大的",
-      "description_key": "card_big_one.description",
-      "description_text": "冷却变长，效果全面变大。",
-      "icon_id": "icon_card_big_one"
-    },
-    {
       "id": "card_long_reach",
       "namespace": "DemoContent",
       "name_key": "card_long_reach.name",
@@ -7715,7 +7694,7 @@
       "name_key": "card_heavy_mallet.name",
       "name_text": "千斤重锤",
       "description_key": "card_heavy_mallet.description",
-      "description_text": "攻速转为普攻伤害；第三拳必定暴击。",
+      "description_text": "攻速越过一道线后，超出的部分还会加到普攻伤害上；第三拳必定暴击。",
       "icon_id": "icon_card_heavy_mallet"
     },
     {
@@ -7751,7 +7730,7 @@
       "name_key": "build_blaze.name",
       "name_text": "烈焰",
       "description_key": "build_blaze.description",
-      "description_text": "命中时，挂灼烧。",
+      "description_text": "命中时，挂灼烧。装在本体上时，改为普攻挂上这个元素。",
       "icon_id": "icon_build_blaze"
     },
     {
@@ -7760,7 +7739,7 @@
       "name_key": "build_frost.name",
       "name_text": "寒霜",
       "description_key": "build_frost.description",
-      "description_text": "命中时，挂冻并减速。",
+      "description_text": "命中时，挂冻并减速。装在本体上时，改为普攻挂上这个元素。",
       "icon_id": "icon_build_frost"
     },
     {
@@ -7778,7 +7757,7 @@
       "name_key": "build_soak.name",
       "name_text": "泼水",
       "description_key": "build_soak.description",
-      "description_text": "命中时，挂潮湿；范围变大。",
+      "description_text": "命中时，挂潮湿；范围变大。装在本体上时，改为普攻挂上这个元素。",
       "icon_id": "icon_build_soak"
     },
     {
@@ -7796,7 +7775,7 @@
       "name_key": "build_spark.name",
       "name_text": "电弧",
       "description_key": "build_spark.description",
-      "description_text": "命中时，挂感电。",
+      "description_text": "命中时，挂感电。装在本体上时，改为普攻挂上这个元素。",
       "icon_id": "icon_build_spark"
     },
     {
@@ -7895,7 +7874,7 @@
       "name_key": "build_rot.name",
       "name_text": "馊掉",
       "description_key": "build_rot.description",
-      "description_text": "命中时，挂馊。",
+      "description_text": "命中时，挂馊。装在本体上时，改为普攻挂上这个元素。",
       "icon_id": "icon_build_rot"
     },
     {
@@ -7904,7 +7883,7 @@
       "name_key": "build_gouge.name",
       "name_text": "剜肉",
       "description_key": "build_gouge.description",
-      "description_text": "命中时，按目标生命上限造成额外伤害。",
+      "description_text": "命中时，按目标生命上限造成额外伤害；对野怪有上限。",
       "icon_id": "icon_build_gouge"
     },
     {
@@ -8041,15 +8020,6 @@
       "description_key": "build_refresh.description",
       "description_text": "命中时，返还冷却。",
       "icon_id": "icon_build_refresh"
-    },
-    {
-      "id": "card_overdraw",
-      "namespace": "DemoContent",
-      "name_key": "card_overdraw.name",
-      "name_text": "透支",
-      "description_key": "card_overdraw.description",
-      "description_text": "劲不够时，用生命补。",
-      "icon_id": "icon_card_overdraw"
     },
     {
       "id": "build_long_soak",
@@ -8399,7 +8369,7 @@
       "name_key": "build_tab.name",
       "name_text": "记在账上",
       "description_key": "build_tab.description",
-      "description_text": "命中时，把这次效果记在敌人身上；你用普攻打他时结清。",
+      "description_text": "命中时，把这次效果记在敌人身上；你用普攻打他时结清，到期没结也会自动结清。",
       "icon_id": "icon_build_tab"
     },
     {
@@ -8410,15 +8380,6 @@
       "description_key": "build_on_my_way.description",
       "description_text": "再按一次，冲到这个技能打出去的东西旁边。",
       "icon_id": "icon_build_on_my_way"
-    },
-    {
-      "id": "build_shield_reserve",
-      "namespace": "DemoContent",
-      "name_key": "build_shield_reserve.name",
-      "name_text": "留三分底气",
-      "description_key": "build_shield_reserve.description",
-      "description_text": "释放时，获得护盾。命中时，消耗部分护盾，造成等量额外伤害。",
-      "icon_id": "icon_build_shield_reserve"
     },
     {
       "id": "build_shield_strike",
@@ -8435,17 +8396,8 @@
       "name_key": "card_spiky_hide.name",
       "name_text": "扎手",
       "description_key": "card_spiky_hide.description",
-      "description_text": "被敌人直接打中时，把受到的一部分伤害反弹回去；护盾挡下的也算。",
+      "description_text": "被敌人直接打中时，把受到的一部分伤害反弹回去；护盾挡下的也算，抗性越高反得越多。",
       "icon_id": "icon_card_spiky_hide"
-    },
-    {
-      "id": "card_iron_hedgehog",
-      "namespace": "DemoContent",
-      "name_key": "card_iron_hedgehog.name",
-      "name_text": "铁刺猬",
-      "description_key": "card_iron_hedgehog.description",
-      "description_text": "被直接打中时反弹少量伤害；抗性越高，反弹越疼。",
-      "icon_id": "icon_card_iron_hedgehog"
     },
     {
       "id": "card_setup_line",
@@ -8489,8 +8441,80 @@
       "name_key": "card_heated_up.name",
       "name_text": "盯死一个",
       "description_key": "card_heated_up.description",
-      "description_text": "连续普攻同一个敌人时，攻速逐层提高；换目标或停手就清空。",
+      "description_text": "连续普攻同一个敌人时，攻速逐层提高；甩不开你就不掉，换目标才清空。",
       "icon_id": "icon_card_heated_up"
+    },
+    {
+      "id": "card_sticky_fists",
+      "namespace": "DemoContent",
+      "name_key": "card_sticky_fists.name",
+      "name_text": "黏上了",
+      "description_key": "card_sticky_fists.description",
+      "description_text": "连续打同一个人，每拳偷他一点移速、破他一点防；甩不开你就不掉。",
+      "icon_id": "icon_card_sticky_fists"
+    },
+    {
+      "id": "build_latch_on",
+      "namespace": "DemoContent",
+      "name_key": "build_latch_on.name",
+      "name_text": "咬住",
+      "description_key": "build_latch_on.description",
+      "description_text": "命中后一段时间里，你打他的每一拳都偷他移速、破他的防。",
+      "icon_id": "icon_build_latch_on"
+    },
+    {
+      "id": "card_hands_first",
+      "namespace": "DemoContent",
+      "name_key": "card_hands_first.name",
+      "name_text": "手比脑快",
+      "description_key": "card_hands_first.description",
+      "description_text": "攻速越过门槛后，每拳有几率多打一拳。",
+      "icon_id": "icon_card_hands_first"
+    },
+    {
+      "id": "build_pass_it_on",
+      "namespace": "DemoContent",
+      "name_key": "build_pass_it_on.name",
+      "name_text": "顺手",
+      "description_key": "build_pass_it_on.description",
+      "description_text": "命中后，你下一个放的其他技能也带上这个技能的元素。",
+      "icon_id": "icon_build_pass_it_on"
+    },
+    {
+      "id": "build_juggle",
+      "namespace": "DemoContent",
+      "name_key": "build_juggle.name",
+      "name_text": "补一脚",
+      "description_key": "build_juggle.description",
+      "description_text": "被这个技能打飞的人还在飞时，被你别的技能打中，就再飞一次。",
+      "icon_id": "icon_build_juggle"
+    },
+    {
+      "id": "build_no_loitering",
+      "namespace": "DemoContent",
+      "name_key": "build_no_loitering.name",
+      "name_text": "别站这儿",
+      "description_key": "build_no_loitering.description",
+      "description_text": "留下一片会伤人的区域。",
+      "icon_id": "icon_build_no_loitering"
+    },
+    {
+      "id": "build_shove_through",
+      "namespace": "DemoContent",
+      "name_key": "build_shove_through.name",
+      "name_text": "挤开",
+      "description_key": "build_shove_through.description",
+      "description_text": "这个技能带你冲出去时，撞上的人被挤开；你比他血厚得越多，挤得越远。",
+      "icon_id": "icon_build_shove_through"
+    },
+    {
+      "id": "build_blood_money",
+      "namespace": "DemoContent",
+      "name_key": "build_blood_money.name",
+      "name_text": "血本",
+      "description_key": "build_blood_money.description",
+      "description_text": "这个技能付的血，在第一下命中时变成伤害。",
+      "icon_id": "icon_build_blood_money"
     },
     {
       "id": "character_demo",

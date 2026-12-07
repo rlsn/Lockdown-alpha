@@ -73,6 +73,9 @@ struct FLDCombatCastLedger
     // The momentum the release's card and payload grants may still return (LDSkillCraft::RefundRoom): at most its compiled
     // cost in all (GrantCastRefund), so no skill and passive set gains net momentum from its own release.
     int64 RefundCapP2=0, RefundedP2=0;
+    // hp_paid_damage: the damage the health this release paid turns into, settled once by its first native hit.
+    int64 PaidHealthDamageP2=0;
+    FLDCombatSourceRef PaidHealthCard;
     TArray<FLDDamageFactor> Factors;
     int64 RuneSpellAmpBp = 0;
     bool bAutoRecast=false;
@@ -234,6 +237,14 @@ struct FLDPassiveEffectRef
     }
 };
 
+// bulk_shove as its release took it: the copies on the moving skill and whether its slot is 非攻击 (no damage). The dash
+// contact and the leap landing read this snapshot, so installing or moving the card later changes no move already under way.
+struct FLDCombatShoveTerms
+{
+    TArray<FLDPassiveEffectRef> Shoves;
+    bool bNonAttack=false;
+};
+
 struct FLDReleaseCardSnapshot
 {
     TArray<FLDPassiveEffectRef> Strikes, Spends, Guards, Leeches, Hastes, Setups, Flights, Fuels;
@@ -256,9 +267,6 @@ struct FLDCombatActiveTerms
     TOptional<FLDDemoEffectDefinition> PullTerms;
     // K12: the release pays HPCostBpPerMomentum of max HP per momentum of its cost instead of momentum (copies add).
     int64 HPCostBpPerMomentum=0;
-    // short_hp_cost (body cards): a learned release the bar cannot pay pays the bar and the shortfall in health at this
-    // share of max HP per momentum (copies add; LDSkillCraft::SplitShortfall).
-    int64 ShortHPCostBpPerMomentum=0;
     // K06: AutoRecasts repeats of this release, each AutoRecastDelayMs after the previous, at AutoRecastScaleBp.
     int32 AutoRecasts=0;
     int64 AutoRecastDelayMs=0, AutoRecastScaleBp=0;
@@ -266,8 +274,6 @@ struct FLDCombatActiveTerms
     int32 SplitSegments=0;
     FLDDemoRational SplitDistanceCm;
     int64 SplitWindowMs=0;
-    // D08: the innate dash pays this much momentum (copies add).
-    int64 DashMomentumCostP2=0;
     // K07: the multiplier the reshapes put into this release's areas (10000 without one).
     int64 AreaBp=10000;
     // stat_scale crit: the release's native hits crit at this chance (bp; FLDCombatHit::SkillCritChanceBp).
@@ -583,6 +589,28 @@ struct FLDBodyCombatState
     // instant), Y24's open tally (marks and the last mark's instant) and K03's skill contributions on this contender life.
     FName ControlAmpCard;
     int64 ControlAmpBp=0, ControlAmpUntilMs=0;
+    // chase_steal: the holder's layers on one target (kept while it stays near, until ChaseUntilMs after it leaves), and the
+    // target a build card's copy marked for the holder's basics (until ChaseMarkUntilMs).
+    FLDCombatBodyRef ChaseTarget;
+    int32 ChaseStacks=0;
+    int64 ChaseUntilMs=0;
+    FLDCombatBodyRef ChaseMarkTarget;
+    int64 ChaseMarkUntilMs=0;
+    // element_handoff: the elements a host hit hands to the holder's next release of another skill (until HandoffUntilMs).
+    FName HandoffFrom, HandoffCard;
+    uint8 HandoffElements=0;
+    int32 HandoffBurnStacks=0;
+    int64 HandoffUntilMs=0;
+    // juggle (on the knocked body): the holder whose host skill knocked it, until the flight ends; another skill of the
+    // holder striking it in flight gains JuggleBonusBp and pushes it again.
+    // One owner's damaging zones of one skill (key of owner and skill): the last pulse instant that struck this body.
+    TMap<uint32,int64> ZonePulseAtMs;
+    FGuid JuggleHolder;
+    FName JuggleFrom, JuggleCard;
+    int64 JuggleUntilMs=0, JuggleBonusBp=0, JuggleKnockMs=0;
+    double JuggleKnockCm=0;
+    // The knockback the mark rides (KnockbackSerial): another knockback, or the flight's end, voids it.
+    uint64 JuggleSerial=0;
     TArray<TPair<FName,int64>> RecentCasts;
     int32 TallyMarks=0;
     int64 TallyAtMs=0;
@@ -924,6 +952,8 @@ struct FLDCombatDashContact
     // and stops there.
     double TravelCm=0;
     bool bCrash=false;
+    // bulk_shove on the dash's skill at release: each body it touches is shoved (ShoveOnContact).
+    FLDCombatShoveTerms Shove;
 };
 
 struct FLDCombatContactMotion
@@ -1165,6 +1195,11 @@ struct FLDCombatLeap
     int64 StartMs=0, EndMs=0;
     // projectile_return on its release (rule B): once landed it arcs back to From in ReturnMs.
     int64 ReturnMs=0;
+    // The leaping skill and release, and its bulk_shove at release: it shoves the bodies it lands on (ShoveOnContact); the
+    // return arc keeps all three.
+    FLDCombatSourceRef Source;
+    FGuid EffectId;
+    FLDCombatShoveTerms Shove;
 };
 
 // A build card's chain_bounce: after the first hit, every IntervalMs the nearest not yet struck legal enemy within RadiusCm of the last
@@ -1411,6 +1446,8 @@ public:
     bool CanUseRecoveryPack(const FLDCombatBodyRef& Body) const;
     bool RecoverContender(const FLDCombatBodyRef& Body,int64 MissingBp,int64 MaxBp,int64 MomentumP2,
         const FLDGameplayWritePermit& Permit,FString& Error,int64 FlatHealP2 = 0);
+    // Capture, at the mint: a completed final spray shields its living sprayer with MaxBp of his max HP for DurationMs.
+    bool GrantMintShield(const FLDCombatBodyRef& Body,int64 MaxBp,int64 DurationMs,const FLDGameplayWritePermit& Permit,FString& Error);
     bool CancelCampWindup(const FLDCombatBodyRef& Body,const FLDGameplayWritePermit& Permit,FString& Error);
     FLDCampResetPrepareResult PrepareCampReset(const FLDCampResetInput& Input, const FLDGameplayWritePermit& Permit) const;
     void ApplyCampReset(FLDPreparedCampReset&& Prepared, const FLDGameplayWritePermit& Permit);
@@ -1420,6 +1457,10 @@ public:
     int32 MilestoneTierOf(const FGuid& Contender, ELDMilestoneStat Stat) const;
     // 画地: the living, unprotected holders of the brains top tier with a zone of their own overlapping the circle, once each.
     void ReadZoneContests(const FVector2D& CentreCm, double RadiusCm, int64 NowMs, TArray<FGuid>& Out) const;
+    // 画地 on the final turf: of Feet, the contenders standing inside a zone that overlaps the circle and belongs to another
+    // contender holding the brains top tier (the zone's owner never holds himself).
+    void ReadZoneHolds(const FVector2D& CentreCm, double RadiusCm, int64 NowMs, TConstArrayView<TPair<FGuid, FVector2D>> Feet,
+        TArray<FGuid>& Out) const;
     // 盾在人在: the contender holds the thick-skin top tier and a shield of at least its share of max HP, so a hard control
     // does not break his spray or delivery channel.
     bool HoldsChannelAgainstControl(const FGuid& Contender) const;
@@ -1643,7 +1684,8 @@ private:
         const ALDCharacter* Blocker, int64 NowMs, FString& Error, const FLDCombatBag* WallBag=nullptr);
     bool StartTether(const FLDCombatHit& Hit, int64 NowMs);
     bool StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs, FString& Error,
-        int64 ReturnMs=0);
+        int64 ReturnMs=0, const FLDCombatSourceRef& Source=FLDCombatSourceRef(), const FGuid& EffectId=FGuid(),
+        const FLDCombatShoveTerms& Shove=FLDCombatShoveTerms());
     bool PlaceEscortBag(FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, const FLDDemoEffectDefinition& Escort,
         const FGuid& EffectId, int64 NowMs, FString& Error);
     // link_line: the release leaves its stake at Centre (one per skill; the newest replaces it).
@@ -2146,6 +2188,21 @@ private:
         const ALDCharacter* BlockerActor, int64 NowMs, FString& Error);
     // Y08 watches and D05/K06 schedules due by NowMs (Effects).
     bool AdvanceCards(int64 NowMs, FString& Error);
+    // chase_steal terms of a holder's copies (layer shares add, the largest layer cap, radius, grace and mark window).
+    struct FChaseTerms { int64 MoveBp=0, ResistP2=0, GraceMs=0, WindowMs=0; int32 MaxStacks=0; double RadiusCm=0; bool bBody=false; };
+    bool ChaseTermsOf(const FLDAttributeProjection& Projection, FChaseTerms& Out, FString& Error) const;
+    // The chase layers Holder keeps on Target now (0 when none), the move share they take and the resistance they ignore.
+    int32 ChaseStacksOn(const FLDBodyCombatState& Holder, const FLDBodyCombatState& Target, int64 NowMs) const;
+    // The strongest chase slow any holder keeps on Target (basis points, below a whole stop).
+    bool ChaseSlowOn(const FLDBodyCombatState& Target, int64 NowMs, int64& OutBp, FString& Error) const;
+    // Ends Holder's chase layers and refreshes both bodies' temporary terms.
+    bool EndChase(FLDBodyCombatState& Holder, int64 NowMs, FString& Error);
+    // bulk_shove: Holder's move of Source (a dash contact, a leap landing) shoves Target away and adds the bonus max HP share
+    // as damage (none on a 非攻击 skill), by the terms its release took (ShoveTermsOf). Nothing without the card.
+    bool ShoveOnContact(FLDBodyCombatState& Holder, const FLDCombatShoveTerms& Shove, const FLDCombatSourceRef& Source,
+        const FGuid& EffectId, const FLDCombatBodyRef& Target, int64 NowMs, FString& Error);
+    // The bulk_shove terms Holder's release of Source takes now.
+    bool ShoveTermsOf(const FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source, FLDCombatShoveTerms& Out, FString& Error) const;
     bool EmitZonePulse(const FLDCombatZone& Zone, FString& Error);
     int64 NextCardsDueMs(int64 NowMs) const;
 

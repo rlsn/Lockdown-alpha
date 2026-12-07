@@ -56,7 +56,7 @@ private:
     void ObserveTurfRush(const FLDAudioFrame& Frame, const FLDPublicMatchView& Public, TArray<ELDAudioCue>& Out);
     void ObserveClock(const FLDAudioFrame& Frame, const FLDPublicMatchView& Public, TArray<ELDAudioCue>& Out);
     void Remember(const FLDPublicMatchView& Public);
-    // A spray start or contest, at most once per CaptureRepeatSeconds across the mini flag and every turf.
+    // A spray start or contest, at most once per CaptureRepeatSeconds across the mini flag and the final turf.
     void CaptureCue(const FLDAudioFrame& Frame, ELDAudioCue Cue, TArray<ELDAudioCue>& Out);
     void ObserveOwn(const FLDAudioFrame& Frame, TArray<ELDAudioCue>& Out);
     static bool IsProtected(const FLDCombatOwnerView& Combat);
@@ -77,7 +77,8 @@ private:
     TArray<FLDLockerView> LockersSeen;
     FGuid LeaderSeen;
     ELDBossPhase BossSeen = ELDBossPhase::None;
-    TArray<FLDTurfView> TurfsSeen;
+    ELDCircleState CircleSeen = ELDCircleState::NotOpen;
+    TArray<FLDSprayView> SpraysSeen;
     TArray<FLDEmblemView> EmblemsSeen;
     TArray<FLDTurfScoreView> ScoresSeen;
 

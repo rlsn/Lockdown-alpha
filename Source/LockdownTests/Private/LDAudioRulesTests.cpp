@@ -438,20 +438,22 @@ bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
     // Turf Rush.
     Public.Phase=ELDMatchPhase::CaptureOpen;Public.Timeline.Stage=ELDMatchStage::FinalField;Public.Timeline.FieldSegment=3;
     Public.Showdown.bStarted=true;Public.Showdown.WinScore=3;Public.Showdown.EndsAtMs=900000;
-    FLDTurfView Turf;Turf.Index=0;FLDTurfView Turf2;Turf2.Index=1;Public.Turfs={Turf,Turf2};
+    Public.CircleState=ELDCircleState::NotOpen;
     FLDTurfScoreView Mine;Mine.Contender=Self;Mine.Score=1;FLDTurfScoreView Theirs;Theirs.Contender=Other;Theirs.Score=2;Public.Scores={Mine,Theirs};
     TestTrue(TEXT("Entering the final field sounds its start"),Is({ELDAudioCue::FieldStart}));
-    Public.Turfs[0].CircleState=ELDCircleState::Empty;Public.Turfs[1].CircleState=ELDCircleState::Empty;
-    TestTrue(TEXT("The turfs unlocking sound once"),Is({ELDAudioCue::TurfUnlock}));
-    Frame.LocalSeconds=30;Public.Turfs[0].CircleState=ELDCircleState::Solo;Public.Turfs[0].Occupier=Self;
-    TestTrue(TEXT("A sole sprayer on a turf sounds the spray start"),Is({ELDAudioCue::CaptureStarted}));
-    Frame.LocalSeconds=32;Public.Turfs[1].CircleState=ELDCircleState::Contested;
-    TestTrue(TEXT("A contested turf sounds"),Is({ELDAudioCue::CaptureContested}));
-    Public.Turfs[0].CircleState=ELDCircleState::Guarded;Public.Turfs[0].Occupier.Invalidate();Public.Turfs[0].Owner=Self;
-    TestTrue(TEXT("A turf changing owner sounds its capture, not its guard"),Is({ELDAudioCue::TurfCaptured}));
-    Public.Turfs[1].CircleState=ELDCircleState::Guarded;TestTrue(TEXT("A turf turning guarded under its owner sounds"),Is({ELDAudioCue::TurfGuarded}));
-    FLDEmblemView Emblem;Emblem.Serial=1;Emblem.Carrier=Self;Public.Emblems={Emblem};Public.Turfs[0].CircleState=ELDCircleState::Cooling;
-    TestTrue(TEXT("An emblem minted into its guard's hand sounds"),Is({ELDAudioCue::BadgeProduced}));
+    Public.CircleState=ELDCircleState::Empty;
+    TestTrue(TEXT("The turf opening sounds once"),Is({ELDAudioCue::TurfUnlock}));
+    FLDSprayView OwnSpray;OwnSpray.Contender=Self;OwnSpray.bRunning=true;OwnSpray.SinceMs=95000;
+    FLDSprayView OtherSpray;OtherSpray.Contender=Other;OtherSpray.bRunning=true;OtherSpray.SinceMs=96000;
+    Frame.LocalSeconds=30;Public.CircleState=ELDCircleState::Spraying;Public.Sprays={OwnSpray};
+    TestTrue(TEXT("A first running spray sounds the spray start"),Is({ELDAudioCue::CaptureStarted}));
+    Frame.LocalSeconds=32;Public.Sprays={OwnSpray,OtherSpray};
+    TestTrue(TEXT("A second running spray sounds a contest"),Is({ELDAudioCue::CaptureContested}));
+    Frame.LocalSeconds=34;Public.Sprays[1].bRunning=false;Public.Sprays[1].KeptMs=1200;
+    TestTrue(TEXT("A spray held by a zone has no cue"),Silent());
+    FLDEmblemView Emblem;Emblem.Serial=1;Emblem.Carrier=Self;Public.Emblems={Emblem};
+    Public.CircleState=ELDCircleState::Closed;Public.Sprays.Reset();
+    TestTrue(TEXT("A full spray sounds the turf taken and the emblem in the sprayer's hand"),Is({ELDAudioCue::TurfCaptured,ELDAudioCue::BadgeProduced}));
     Public.Emblems[0].DeliverDueAtMs=500000;TestTrue(TEXT("A delivery read starting sounds"),Is({ELDAudioCue::DeliverStart}));
     Public.Emblems[0].DeliverDueAtMs=0;TestTrue(TEXT("A broken delivery read sounds"),Is({ELDAudioCue::DeliverBreak}));
     Public.Emblems[0].Carrier.Invalidate();TestTrue(TEXT("A dropped emblem sounds"),Is({ELDAudioCue::BadgeDrop}));
@@ -460,11 +462,13 @@ bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
     Public.Emblems[0].Carrier=Other;TestTrue(TEXT("A pickup one delivery from the win is the match point"),Is({ELDAudioCue::MatchPoint}));
     Public.Emblems.Empty();Public.Scores[1].Score=3;
     TestTrue(TEXT("A delivered point sounds"),Is({ELDAudioCue::Delivered}));
+    Public.CircleState=ELDCircleState::Empty;
+    TestTrue(TEXT("The turf reopening for the next wave sounds"),Is({ELDAudioCue::TurfUnlock}));
 
     // The carrier ping: every CarrierPingMs on the shared clock while any emblem is carried, the first that long after the pickup.
     const int64 Ping=FLDAudioCueTracker::CarrierPingMs;
-    Emblem.Serial=2;Public.Emblems={Emblem};Frame.NowMs=200000;
-    TestTrue(TEXT("A carried emblem does not ping on its pickup"),Is({ELDAudioCue::BadgeProduced}));
+    Emblem.Serial=2;Public.Emblems={Emblem};Public.CircleState=ELDCircleState::Closed;Frame.NowMs=200000;
+    TestTrue(TEXT("A carried emblem does not ping on its mint"),Is({ELDAudioCue::TurfCaptured,ELDAudioCue::BadgeProduced}));
     Frame.NowMs=200000+Ping-1;TestTrue(TEXT("The carrier ping waits its interval"),Silent());
     Frame.NowMs=200000+Ping;TestTrue(TEXT("The carrier pings after its interval"),Is({ELDAudioCue::CarrierPing}));
     Frame.NowMs=200000+2*Ping;TestTrue(TEXT("The carrier pings again each interval"),Is({ELDAudioCue::CarrierPing}));
@@ -478,7 +482,7 @@ bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
     Public.Emblems.Empty();
 
     // A new match primes again: its first sample never replays the old one's events.
-    Public.Generation=4;Public.Scores.Empty();Public.Turfs.Empty();
+    Public.Generation=4;Public.Scores.Empty();Public.CircleState=ELDCircleState::NotOpen;
     TestTrue(TEXT("A new match primes again"),Silent());
 
     // The applied build commands and the milestone changes.

@@ -11,14 +11,8 @@ struct FLDProtoSettings
     // [-LDProtoAgencyTauntWeight=<0..1>].
     bool bAgency = false;
     FLDAgencyParams Agency;
-    // Turf Rush showdown prototypes (docs/systems/COMBAT_AND_GROWTH.md#隔离原型): -LDProtoMintReset (a mint clears the turf's
-    // owner, so it reopens empty), -LDProtoTurfDormancy=<s> (a minted turf stays dormant this long instead of the approved
-    // cooldown) and -LDProtoDeliveryContest (another eligible contender inside the same gate pauses a delivery channel).
-    bool bMintReset = false;
-    int64 TurfDormantMs = 0;
-    bool bDeliveryContest = false;
 
-    bool Any() const { return bAgency || bMintReset || TurfDormantMs > 0 || bDeliveryContest; }
+    bool Any() const { return bAgency; }
 };
 
 namespace LDProto

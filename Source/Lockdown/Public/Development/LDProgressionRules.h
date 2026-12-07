@@ -199,8 +199,12 @@ namespace LDProgression
         ELDLifePhase LifePhase = ELDLifePhase::Unspawned;
     };
 
-    // True unless Id is a skill card and none of Build's currently learned skills can host it.
+    // True unless Id is a skill card and none of Build's currently learned skills can host it (an element build card may
+    // take the body instead).
     LOCKDOWN_API bool HasValidSkillHost(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id);
+
+    // Whether the body takes Id (CheckInstall without the capacity, which a replace frees).
+    LOCKDOWN_API bool FitsBody(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build, FName Id);
 
     // Context is inside a rest build window, where the rest-only services and rebuilds are allowed.
     LOCKDOWN_API bool IsRestWindow(const FBuildContext& Context);

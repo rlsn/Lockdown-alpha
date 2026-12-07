@@ -91,7 +91,8 @@ namespace
     {
         const FString Id=Anchor.ToString();
         return Geometry && Geometry->Anchors.ContainsByPredicate([&Id](const FLDDemoWorldAnchor& Row)
-        { return Row.Kind==ELDDemoWorldAnchorKind::FinalSpawn && Row.Id.Equals(Id,ESearchCase::CaseSensitive); });
+        { return (Row.Kind==ELDDemoWorldAnchorKind::FinalSpawn || Row.Kind==ELDDemoWorldAnchorKind::FinalRespawn)
+            && Row.Id.Equals(Id,ESearchCase::CaseSensitive); });
     }
 }
 
@@ -115,6 +116,7 @@ bool ULDMapRegistry::ValidateFieldSpawnPaths(bool bFinalField, FString& Error) c
     if (bFinalField)
     {
         for (int32 Slot=0;Slot<LDDemoWorld::FinalSpawns;++Slot) { Anchors.Add(FName(*LDDemoWorld::FinalSpawnId(Slot))); }
+        for (int32 Index=0;Index<LDDemoWorld::FinalRespawns;++Index) { Anchors.Add(FName(*LDDemoWorld::FinalRespawnId(Index))); }
     }
     else { Anchors = FieldSpawnAnchors(); }
     // The final entries stand on the field streets and route to the field capture like the field spawns.

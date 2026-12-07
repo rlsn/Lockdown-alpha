@@ -637,7 +637,10 @@ class DemoContentImport(unittest.TestCase):
             (lambda data: data["parameters"].update({"LIFE.RespawnSec": {"unit": "s", "value": 15}}), "UnknownField"),
             # Spec §10-§11 (P6): turf rush, objectives, hotspots and hidden things stay inside their bounds.
             (lambda data: data["parameters"]["TURF.DeliveryRadiusCm"].update(value=0), "InvalidGeometry"),
-            (lambda data: data["parameters"]["TURF.DropKeepSec"].update(value=1), "InvalidTiming"),
+            (lambda data: data["parameters"]["TURF.EmblemLifeSec"].update(value=1), "InvalidTiming"),
+            (lambda data: data["parameters"]["SHOWDOWN.SprayRatchetSec"][1].update(value=3), "InvalidTiming"),
+            (lambda data: data["parameters"].update({"TURF.SprayPointCap": 10}), "NumericDomain"),
+            (lambda data: data["parameters"].update({"CAPTURE.GuardSec": {"unit": "s", "value": 6}}), "UnknownField"),
             (lambda data: data["parameters"]["OBJECTIVE.StartSec"].update(value=70), "InvalidTiming"),
             (lambda data: data["parameters"]["OBJECTIVE.FlagSpraySec"].update(value=25), "InvalidTiming"),
             (lambda data: data["parameters"].update({"LIFE.SpawnChoiceCount": 5}), "InvalidPolicy"),
@@ -929,9 +932,8 @@ class DemoContentImport(unittest.TestCase):
         r = lambda value: {"unit": "ratio", "value": value}
         passives = [{"op": "delivery_amp", "delivery": "DirectionProjectile", "area_ratio": r(0.1), "range_ratio": r(0.2),
                      "speed_ratio": r(0.25), "duration_ratio": r(0.5)},
-                    {"op": "effect_amp", "knockback_ratio": r(0.5), "control_ratio": r(0.3)},
                     {"op": "bag_burst", "ratio": r(0.4)}, {"op": "crit_heal", "ratio": r(0.15)},
-                    {"op": "short_hp_cost", "ratio": r(0.004)}, {"op": "armor_to_ad", "ratio": r(0.5)}]
+                    {"op": "armor_to_ad", "ratio": r(0.5)}]
 
         def body(effects):
             def change(data):
@@ -942,10 +944,9 @@ class DemoContentImport(unittest.TestCase):
 
         self.edit(body(passives))
         effects = demo.compile_content(self.root).catalog.definition("card_live_wire")["effects"]
-        self.assertEqual([effect["opcode"] for effect in effects], [281, 282, 283, 284, 285, 286])
+        self.assertEqual([effect["opcode"] for effect in effects], [281, 283, 284, 286])
         for effects, code in (
             ([{"op": "delivery_amp", "delivery": "any"}], "IneffectiveEffect"),
-            ([{"op": "effect_amp"}], "IneffectiveEffect"),
             ([{"op": "delivery_amp", "delivery": "GroundPoint", "speed_ratio": r(0.2)}], "IneffectiveEffect"),
             ([{"op": "delivery_amp", "delivery": "Self", "range_ratio": r(0.2)}], "IneffectiveEffect"),
             ([{"op": "crit_heal", "ratio": r(0)}], "IneffectiveEffect"),

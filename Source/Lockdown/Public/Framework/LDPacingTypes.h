@@ -26,8 +26,8 @@ namespace LDPacing
 {
     constexpr int32 DailyModifiers = 12;
     constexpr int32 CampAffixes = 6;
-    // The death screen shows at most this many spawn spots.
-    constexpr int32 MaxSpawnChoices = 4;
+    // The death screen shows at most this many spawn spots (the final offers all five route respawns).
+    constexpr int32 MaxSpawnChoices = 5;
     // The choice row shows at most five cards (the arena, the dealer and the bonus affix use all five).
     constexpr int32 MaxCardOfferSize = 5;
 

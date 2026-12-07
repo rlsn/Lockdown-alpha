@@ -59,6 +59,31 @@ void ALDCombatDirector::ReadZoneContests(const FVector2D& CentreCm, double Radiu
     }
 }
 
+void ALDCombatDirector::ReadZoneHolds(const FVector2D& CentreCm, double RadiusCm, int64 NowMs,
+    TConstArrayView<TPair<FGuid, FVector2D>> Feet, TArray<FGuid>& Out) const
+{
+    Out.Reset();
+    TArray<FGuid> Holders;
+    ReadZoneContests(CentreCm, RadiusCm, NowMs, Holders);
+    if (Holders.IsEmpty()) { return; }
+    for (const FLDCombatZone& Zone : Zones)
+    {
+        if (!Holders.Contains(Zone.CreditOwner) || NowMs < Zone.StartMs || NowMs >= Zone.EndMs
+            || FVector2D::Distance(FVector2D(Zone.CentreCm), CentreCm) > Zone.RadiusCm + RadiusCm)
+        {
+            continue;
+        }
+        for (const TPair<FGuid, FVector2D>& Foot : Feet)
+        {
+            if (Foot.Key != Zone.CreditOwner && !Out.Contains(Foot.Key)
+                && FVector2D::Distance(FVector2D(Zone.CentreCm), Foot.Value) <= Zone.RadiusCm)
+            {
+                Out.Add(Foot.Key);
+            }
+        }
+    }
+}
+
 int64 ALDCombatDirector::LeashRegainBp(TConstArrayView<FLDCombatBodyRef> HostileSources, TArray<FGuid>* OutHolders) const
 {
     if (OutHolders) { OutHolders->Reset(); }

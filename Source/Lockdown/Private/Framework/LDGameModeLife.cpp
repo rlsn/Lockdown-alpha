@@ -1,5 +1,6 @@
 #include "Framework/LDGameMode.h"
 #include "Framework/LDVFXTestGameMode.h"
+#include "Combat/LDCombatBagBlocker.h"
 #include "GameFramework/PlayerStart.h"
 #include "GameFramework/WorldSettings.h"
 #include "Core/LDLog.h"
@@ -27,6 +28,8 @@
 namespace LDGameModeLifeDetail
 {
     bool IsSpawnBlocked(const FString& Error) { return Error.StartsWith(TEXT("SpawnBlocked")); }
+    // While a final respawn is blocked its spawn choice stays open at least this long past the latest retry.
+    constexpr int64 BlockedChoiceHoldMs = 1000;
 }
 
 int32 ALDGameMode::PhaseOrder(ELDCommitPhase Phase)
@@ -522,7 +525,8 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     Life->RespawnDurationMs = RespawnAt > 0 ? WaitMs : 0;
     if (bRestLife) { PendingPhasePlacement.Add(Fact.Key.Victim.EntityId); }
     // Spec §10.4: a field death chooses its next spot among the drawn candidates on the death screen.
-    if (!TestMode && !bRestLife && !bFinal && RespawnAt > 0) { OpenSpawnChoice(Id, Life->Life, Fact.OccurredAtMs); }
+    // App Spec §2.2: a final death chooses among the route respawns the same way.
+    if (!TestMode && !bRestLife && RespawnAt > 0) { OpenSpawnChoice(Id, Life->Life, Fact.OccurredAtMs); }
     // Spec §10.4: a trending contender's death pays its killer and assisters the bounty (latched before LeaderDied clears LeaderNotice).
     if (bTrendingDeath) { BountyDeaths.Add(Fact.Key); }
     Life->Body = {};
@@ -773,6 +777,15 @@ bool ALDGameMode::PlaceContenderBody(const FGuid& Contender, uint32 ProposedLife
         || !Registry->IsRegisteredSupport(Movement->CurrentFloor.HitResult.GetComponent(), Out.Reservation->Ground().Floor.Get())
         || !FVector2D(Delta).IsNearlyZero(.000001) || !(FMath::Abs(Delta.Z) <= UCharacterMovementComponent::MAX_FLOOR_DIST))
     {
+        // A player's bag or wall standing on the spawn is a temporary obstruction, not a broken spawn: the life stays Dead
+        // and the same placement is retried at the next boundary.
+        if (Cast<ALDCombatBagBlocker>(Movement->CurrentFloor.HitResult.GetActor()))
+        {
+            Error = FString::Printf(TEXT("SpawnBlocked: a placed bag stands on the spawn of contender=%s life=%u at %s."),
+                *LDLog::Id(Contender), ProposedLife, *Out.Reservation->BodyOrigin().ToString());
+            ReleasePlacedBody(Out);
+            return false;
+        }
         Error = FString::Printf(TEXT("Prepared body does not occupy its registered support: contender=%s life=%u walkable=%d penetrating=%d floor=%s expected_floor=%s reserved=%s before_walking=%s delta=(%.9f,%.9f,%.9f)."),
             *LDLog::Id(Contender), ProposedLife, Movement->CurrentFloor.IsWalkableFloor(), Movement->CurrentFloor.HitResult.bStartPenetrating,
             *GetPathNameSafe(Movement->CurrentFloor.HitResult.GetComponent()), *GetPathNameSafe(Out.Reservation->Ground().Floor.Get()),
@@ -1052,14 +1065,17 @@ bool ALDGameMode::RespawnDueContenders(const FLDGameplayWritePermit& Permit, FSt
         FLDPlacedBody Placed;
         FLDBodyCombatState CombatState;
         FLDPlacementTarget Target;
+        // App Spec §2.2: a final AI re-aims at the emblem's current public marker when it actually stands up.
         if (Showdown.bStarted)
         {
-            Target.Kind = FLDPlacementTarget::EKind::Anchor;
-            Target.Anchor = FName(*FString::Printf(TEXT("final_spawn_%d"), RosterOrder.IndexOfByKey(Id)));
+            for (const auto& Pair : Contenders)
+            {
+                if (Pair.Value.State.ContenderId == Id && Pair.Value.Kind != ELDContenderKind::Human) { ChooseSpawnForAI(Id); }
+            }
         }
-        else if (const FLDSpawnChoice* Choice = SpawnChoices.Find(Id); Choice && Choice->Life == Life.Life && !Choice->Resolved().IsNone())
+        if (const FLDSpawnChoice* Choice = SpawnChoices.Find(Id); Choice && Choice->Life == Life.Life && !Choice->Resolved().IsNone())
         {
-            // Spec §10.4: the spot the dead contender chose on its death screen (else the first candidate).
+            // Spec §10.4 and App Spec §2.2: the spot the dead contender chose on its death screen (else the first candidate).
             Target.Kind = FLDPlacementTarget::EKind::Anchor;
             Target.Anchor = Choice->Resolved();
         }
@@ -1069,7 +1085,21 @@ bool ALDGameMode::RespawnDueContenders(const FLDGameplayWritePermit& Permit, FSt
         {
             ReleasePlacedBody(Placed);
             if (!LDGameModeLifeDetail::IsSpawnBlocked(Error)) { return false; }
-            // Same selected anchor, one attempt per authority boundary; the life stays Dead meanwhile.
+            // The selected anchor is retried once per authority boundary while the life stays Dead. In the final the choice
+            // stays open until the body actually stands up, so a blocked player can move to another respawn meanwhile: the
+            // blocked request is withdrawn and the next attempt issues a new sequence for whatever is chosen then.
+            if (Showdown.bStarted)
+            {
+                const FString Blocked = Error;
+                if (!WithdrawPhaseRequest(Id, Permit, Error)) { return false; }
+                Error = Blocked;
+            }
+            if (FLDSpawnChoice* Choice = SpawnChoices.Find(Id); Showdown.bStarted && Choice && Choice->Life == Life.Life
+                && Choice->DeadlineMs < AuthorityNowMs + LDGameModeLifeDetail::BlockedChoiceHoldMs / 2)
+            {
+                Choice->DeadlineMs = AuthorityNowMs + LDGameModeLifeDetail::BlockedChoiceHoldMs;
+                if (ALDPlayerController* DeadPC = FindContenderController(Id)) { SyncOwner(DeadPC); }
+            }
             if (bFirstAttempt)
             {
                 UE_LOG(LogLDMatch, Warning, TEXT("LD_DEMO_RESPAWN_BLOCKED contender=%s life=%u %s"), *Id.ToString(), NewLife, *Error);

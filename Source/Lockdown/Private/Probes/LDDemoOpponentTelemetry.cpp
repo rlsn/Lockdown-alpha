@@ -33,7 +33,7 @@ namespace LDDemoOpponentTelemetryDetail
 constexpr int32 DefaultOpponents = 3;
 constexpr int64 CurveMs = 1000;
 constexpr int32 MaxMatches = 50;
-constexpr uint32 MatchSchema = 5;
+constexpr uint32 MatchSchema = 6;
 
 const TCHAR* KindName(ELDContenderKind Kind) { return Kind == ELDContenderKind::OpponentAI ? TEXT("OpponentAI") : TEXT("Human"); }
 
@@ -313,14 +313,8 @@ public:
         Match->SetNumberField(TEXT("first_death_ms"), double(FirstDeathMs));
         Match->SetNumberField(TEXT("kill_feed_gaps"), KillFeedGaps);
         Match->SetArrayField(TEXT("kills"), Kills);
-        Match->SetNumberField(TEXT("capture_contests"), Capture.Contests);
+        // Completed sprays on the final turf: each minted that wave's emblem.
         Match->SetNumberField(TEXT("capture_sprays"), Capture.Sprays);
-        Match->SetNumberField(TEXT("capture_repaints"), Capture.Repaints);
-        Match->SetNumberField(TEXT("graffiti_cleared_by_death"), Capture.ClearedByDeath);
-        Match->SetNumberField(TEXT("graffiti_cleared_by_leave"), Capture.ClearedByLeave);
-        // The winning graffiti's guard time: from its spray to the locked result; -1 without a guard win.
-        Match->SetNumberField(TEXT("guard_success_ms"), Result.Reason == ELDMatchEndReason::ScoreReached && Capture.GraffitiSinceMs >= 0
-            ? double(Result.EndedAtMs - Capture.GraffitiSinceMs) : -1.);
         Match->SetArrayField(TEXT("deaths"), Deaths);
         TArray<TSharedPtr<FJsonValue>> Contenders;
         for (const FLDTelemetryContender& Row : Rows)
@@ -369,9 +363,10 @@ public:
             for (const FLDCardInstanceView& Card : Row.Final.Cards) { InstalledCards += Card.Target.Kind == ELDCardTargetKind::Skill ? 1 : 0; }
             Value->SetNumberField(TEXT("installed_cards"), InstalledCards);
             Value->SetNumberField(TEXT("capture_attempts"), Hold ? Hold->Attempts : 0);
-            Value->SetNumberField(TEXT("capture_resumes"), Hold ? Hold->Resumes : 0);
-            Value->SetNumberField(TEXT("capture_paused"), Hold ? Hold->Paused : 0);
             Value->SetNumberField(TEXT("capture_lost"), Hold ? Hold->Lost : 0);
+            Value->SetNumberField(TEXT("capture_held"), Hold ? Hold->Held : 0);
+            // Emblems delivered (App Spec §2.2), from the frozen result.
+            Value->SetNumberField(TEXT("turf_score"), Final->TurfScore);
             auto Curve = MakeShared<FJsonObject>();
             Curve->SetArrayField(TEXT("t_ms"), Numbers(Row.CurveMs));
             Curve->SetArrayField(TEXT("level"), Numbers(Row.Level));

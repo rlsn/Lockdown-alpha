@@ -918,7 +918,7 @@
       "id": "lockdown-style",
       "name": "Lockdown street-style sounds",
       "generator": "Style/build_style_audio.py",
-      "generator_sha256": "da3732ba29cdf683ae5ebc748487586b6aa3f099d8a0bfe5deab429a1f51f424",
+      "generator_sha256": "7a3b505f888f9e469c10aec6fb9b8684424134b39aa6a942efe3bf1f2a389942",
       "license": "Project-owned originals: recorded layers listed as inputs (Kenney CC0 packs and Free Modular Magic SFX by Le Binh Son, CC BY 4.0, credited) mixed with sounds the generator synthesises from seeded noise and oscillators.",
       "inputs": [
         {
@@ -2878,7 +2878,7 @@
     {
       "cue": "TurfUnlock",
       "pack": "lockdown-synth",
-      "purpose": "占位（#86）：终局第一块地盘开放：卷帘门升起与一击",
+      "purpose": "占位（#86）：终局地盘开放（开场与每波重开）：卷帘门升起与一击",
       "volume": 0.533,
       "takes": [
         {
@@ -2896,7 +2896,7 @@
     {
       "cue": "TurfCaptured",
       "pack": "lockdown-synth",
-      "purpose": "占位（#86）：地盘易主：喷漆一喷与铁钟",
+      "purpose": "占位（#86）：有人喷满地盘：喷漆一喷与铁钟",
       "volume": 0.363,
       "takes": [
         {
@@ -4314,24 +4314,6 @@
       "level_db": -4.0,
       "loudness_lufs": -10.66,
       "volume": 0.216
-    },
-    {
-      "cue": "TurfGuarded",
-      "pack": "lockdown-style",
-      "purpose": "地盘守住：低切奏、沙锤与邦戈，落定",
-      "takes": [
-        {
-          "source": "Style/turf_guarded_1.wav",
-          "sha256": "5bb2f0e6d500bc1b3ee40ba89800f93b3c5c55c405917aa58e2d178d17c15119"
-        },
-        {
-          "source": "Style/turf_guarded_2.wav",
-          "sha256": "587317176ddad60610b24a98f536461e054132b5b4da3329f839102ecd553c18"
-        }
-      ],
-      "level_db": -6.0,
-      "loudness_lufs": -11.6,
-      "volume": 0.192
     },
     {
       "cue": "Footstep",

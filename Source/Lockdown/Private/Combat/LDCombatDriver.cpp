@@ -206,9 +206,12 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
             {
                 if (!Mode->Growth) { Error=TEXT("Transactions require the growth domain of this match."); return false; }
                 // #198: commands committed at a build deadline settle before the lock of the same boundary.
-                return (Mode->IsVFXTestMode() || Mode->IsShowdown() || (Mode->ClaimAirdrop(Permit,Error) && Mode->ClaimRecoveryOrbs(Permit,Error) && Mode->PayTrendingPoints(Permit,Error)
-                        && Mode->ClaimFieldPacing(Permit,Error)
-                        && Mode->RetryFieldRewards(Permit,Error)))
+                // The final pays only its spray rewards (and retries their owed points).
+                return (Mode->IsVFXTestMode()
+                        || (Mode->IsShowdown() ? Mode->SettleMintRewards(Permit,Error) && Mode->RetryFieldRewards(Permit,Error)
+                            : Mode->ClaimAirdrop(Permit,Error) && Mode->ClaimRecoveryOrbs(Permit,Error) && Mode->PayTrendingPoints(Permit,Error)
+                                && Mode->ClaimFieldPacing(Permit,Error)
+                                && Mode->RetryFieldRewards(Permit,Error)))
                     && Mode->Growth->ProcessTransactions(Permit,Error)
                     && Mode->LockTimelineBuild(Permit,Error);
             },Error);
@@ -258,7 +261,8 @@ bool ALDCombatDirector::RunSettlementStep(const FLDMatchContext& Match, FString&
     if (!Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::DeathsAndRewards,[&](const FLDGameplayWritePermit& Permit)
         {
             if (!Mode->Growth) { Error=TEXT("Death rewards require the growth domain of this match."); return false; }
-            return RunRewardRetries(Permit,Error);
+            // Owed death rewards, then the final's spray points and owed map rewards: everything Close waits for.
+            return RunRewardRetries(Permit,Error) && Mode->SettleMintRewards(Permit,Error) && Mode->RetryFieldRewards(Permit,Error);
         },Error)
         || !Mode->ExecuteAuthorityPhase(*this,ELDCommitPhase::Close,[&](const FLDGameplayWritePermit& Permit)
         { return Mode->ExecuteClosePhase(Permit,Error); },Error)

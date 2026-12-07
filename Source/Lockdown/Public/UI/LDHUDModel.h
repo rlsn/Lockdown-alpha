@@ -247,23 +247,18 @@ namespace LDHUD
     struct FCircleView
     {
         FString Line;
-        // The top-centre panel's split of Line (Mock 1): Head over the bar, then the graffiti owner on the left and the
-        // guard state on the right. Head carries the spray or contest part when there is one, otherwise the guard state
-        // (Aside then empty); Head · Owner · Aside together say exactly what Line says.
+        // The top-left panel's split of Line: Head over the foot row of Owner and Aside (empty for the turf's lines).
         FString Head;
         FString Owner;
         FString Aside;
         bool bProgress=false;
         float Progress=0.f;
     };
-    // Public spray and guard state (APP_SPEC 2.2). Reaching zero only waits for the authority; it never announces a
-    // spray or a winner. Before the final field the flagpole is closed and opens after the last rest (R3); its opening
-    // instant is not scheduled yet, so no countdown is printed. The progress bar shows the sole sprayer's progress (Solo),
-    // a paused holder's kept progress against SprayMs (Contested), otherwise the graffiti owner's guard against GuardMs
-    // (CAPTURE.SpraySec/GuardSec). The graffiti owner and the guard are named in every open state; a contest without a
-    // holder names no sprayer.
-    LOCKDOWN_API FCircleView Circle(const FLDPublicMatchView& Public,const FString& SprayerName,const FString& OwnerName,bool bClock,int64 NowMs,
-        int64 SprayMs=0,int64 GuardMs=0);
+    // The top-left phase line around the final turf (APP_SPEC 2.2); while the final field runs, the turf's state is the
+    // top-centre bar (TurfBar) instead. Before the final field the turf is closed and opens after the last rest (R3), with
+    // no countdown since its opening is not scheduled yet; once the final field started and the turf is still locked, the
+    // remainder to OpenAtMs; otherwise the phase line. Never announces a spray or a winner.
+    LOCKDOWN_API FCircleView Circle(const FLDPublicMatchView& Public,bool bClock,int64 NowMs);
     // #198: a charm's map colour (heal green, momentum orange, move speed gold).
     // The event feed's line for a downed Boss: the own last hit is told it got a build reward, others see the public roster name.
     LOCKDOWN_API FString BossDownLine(const FLDBossView& Boss,const FGuid& Self,const FString& KillerName,const FString& BossName);
@@ -388,56 +383,71 @@ namespace LDHUD
     // The hold-Tab scoreboard of that match: most kills first, then fewest deaths, then roster order. Names come from the
     // room roster; a contender no longer in it is shown as having left. Empty for another match's feed.
     LOCKDOWN_API TArray<FScoreLine> Scoreboard(const FLDKillFeedView& Feed,uint32 Generation,const FLDLobbyView& Lobby,const FGuid& Self);
-    // Turf Rush (App Spec §2.2) top panel: Head the own score against the win and the leader, Owner one chip per turf (its
-    // letter and state), Aside the own emblem (carrying, delivering) or the emblems out; the bar the own delivery, spray or
-    // guard. NameOf names a contender for the panel.
-    LOCKDOWN_API FCircleView TurfCircle(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<FString(const FGuid&)> NameOf,
-        bool bClock,int64 NowMs);
-    // One turf on the Turf Rush bar: its letter tile in the owner's seat ink (neutral while unowned), the spray (Solo, or a
-    // paused holder while Contested) or the owner's guard as a bar in the acting seat's ink, the cooldown's whole seconds.
-    struct FTurfTileView
+    // Turf Rush (App Spec §2.2) guidance: the player's one goal now, the same on the top strip, the under-foot arrow and the
+    // minimap. Spray: no emblem is out (the turf is open, or Wait while it is locked or closed until it reopens); Intercept:
+    // another contender carries the emblem; Deliver: the player carries it; Pickup: it lies on the ground.
+    enum class ETurfGoal : uint8 { None, Spray, Wait, Intercept, Deliver, Pickup };
+    // One contender on the strip, in roster order: his seat, the emblems he delivered and his spray on the turf.
+    struct FTurfSeatView
     {
-        TCHAR Letter=TEXT('A');
-        ELDCircleState State=ELDCircleState::NotOpen;
-        int32 OwnerSeat=INDEX_NONE;
-        // The seat the bar belongs to: the sprayer or paused holder, otherwise the owner; INDEX_NONE without a bar.
-        int32 BarSeat=INDEX_NONE;
-        float Progress=-1.f;   // in [0,1]; below zero no bar
-        int32 CoolSeconds=0;   // Cooling only, rounded up
-        bool bOwn=false;       // the player owns it
+        int32 Seat=INDEX_NONE;
+        int32 Score=0;
+        // His spray in [0,1] (running, or frozen by another contender's 画地 zone); below zero none.
+        float Spray=-1.f;
+        bool bSprayRunning=false;
+        bool bSelf=false;
+        // He carries the emblem now.
+        bool bCarrier=false;
+        // One delivery from the win with the emblem in hand (his plate glows gold).
+        bool bMatchPoint=false;
     };
-    // Turf Rush (App Spec §2.2) top-centre bar, icon first and wordless: the own seat with WinScore pips (filled up to the
-    // own score), the leading other contender's seat and pips while he has scored, one tile per turf, the emblems: the own
-    // one (carried, with the delivery as a bar) or the others' carried and dropped counts. OwnProgress is the own delivery,
-    // spray or guard in [0,1] (below zero none). Shown only while the final field is open.
+    // Turf Rush (App Spec §2.2) top-centre strip. Head names the goal (喷满拿章 / 等开圈 / 截住 / 送到栈桥 / 捡章); the strip
+    // under it is every contender's avatar with WinScore pips over it (his deliveries) and, while sprays run, his spray as a
+    // mini bar under it. Spray: the own spray bar with the floor ticks (SHOWDOWN spray floors over SprayMs). Wait: the
+    // remainder until the turf opens or reopens. Intercept: the carrier's seat and the emblem's remaining life. Deliver: the
+    // remaining life, the distance to the gate's edge and, inside the gate, the delivery as the own bar. Pickup: the
+    // remaining life. GoalCm is where the arrow and the minimap point (the turf, the carrier's public marker, the gate, the
+    // emblem on the ground); within GoalRadiusCm of it the arrow hides. Shown only while the final field runs.
     struct FTurfBarView
     {
         bool bShown=false;
+        ETurfGoal Goal=ETurfGoal::None;
+        FString Head;
         int32 SelfSeat=INDEX_NONE;
         int32 Score=0;
         int32 WinScore=0;
-        int32 LeaderSeat=INDEX_NONE;
-        int32 LeaderScore=0;
-        TArray<FTurfTileView> Tiles;
+        TArray<FTurfSeatView> Seats;
+        // The own spray (Spray) or the own delivery (Deliver) in [0,1]; below zero none.
+        float OwnProgress=-1.f;
+        // The own progress is a channel a hard control breaks (盾在人在 can hold it).
+        bool bOwnChannel=false;
+        // Spray: another contender's 画地 zone freezes the own spray (its bar greys).
+        bool bOwnFrozen=false;
+        // Spray: the floors as fractions of the spray, ascending.
+        TArray<float> Floors;
+        // Intercept: the carrier's seat.
+        int32 CarrierSeat=INDEX_NONE;
+        // Intercept, Deliver, Pickup: the emblem's remaining life in [0,1] (below zero unknown) and as m:ss; Wait: the
+        // remainder until the turf opens as m:ss. Empty without a clock.
+        float LifeLeft=-1.f;
+        FString Countdown;
+        // Deliver: the metres to the gate's edge ("38 m"), empty without the own feet or once inside.
+        FString Distance;
         bool bCarrying=false;
         bool bDelivering=false;
-        int32 Carried=0;
-        int32 Dropped=0;
-        float OwnProgress=-1.f;
-        // The own progress is a channel a hard control breaks (a spray or the delivery; not a guard).
-        bool bOwnChannel=false;
-        // The player spraying a turf alone, and an own spray frozen by a rival in the circle (its progress kept).
-        bool bOwnSpray=false;
-        bool bOwnSprayPaused=false;
-        // Match point: the seats one delivery from the win that carry an emblem now (their plates glow gold).
+        bool bHasGoal=false;
+        FVector GoalCm=FVector::ZeroVector;
+        float GoalRadiusCm=0.f;
+        // The seats one delivery from the win that carry the emblem now (their plates glow gold).
         TArray<int32> MatchPointSeats;
-        // The final's opening: every turf is still locked, so the three steps (spray, guard for an emblem, deliver) show
-        // under the bar and the map's turfs and gates pulse.
-        bool bOpening=false;
     };
-    // Every contender one delivery from the win who carries an emblem now (public scores and carriers), in emblem order.
+    // Every contender one delivery from the win who carries the emblem now (public scores and carriers), in emblem order.
     LOCKDOWN_API TArray<FGuid> MatchPointCarriers(const FLDPublicMatchView& Public);
-    LOCKDOWN_API FTurfBarView TurfBar(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<int32(const FGuid&)> SeatOf,bool bClock,int64 NowMs);
+    // OwnFeetCm (optional): the own body's feet, for the distance to the gate.
+    LOCKDOWN_API FTurfBarView TurfBar(const FLDPublicMatchView& Public,const FGuid& Self,TFunctionRef<int32(const FGuid&)> SeatOf,bool bClock,int64 NowMs,
+        const FVector* OwnFeetCm=nullptr);
+    // One contender's spray on the final turf in [0,1] at NowMs (a running spray needs the clock); below zero none.
+    LOCKDOWN_API float SprayFraction(const FLDSprayView& Spray,int64 SprayMs,bool bClock,int64 NowMs);
 
     // The band's four slots: the Q/W/E actives and the D dash.
     enum class EActionSlot : uint8 { Q, W, E, Dash };
@@ -888,7 +898,7 @@ namespace LDHUD
     // A crafted skill's release terms for an owner at Level: the blank grown like its card text (G(L), rank 1), each card's
     // level-grown payload and bound cost folded in by LDSkillCraft::AddCopy (the growth LDSkillCraft::Compose applies), and
     // the cards' reshape area; on a 非攻击 slot (bNonAttack) its direct damage zeroed, its cost share and its delivery's
-    // compensation (LDSkillCraft::ApplyNonAttack/AddNonAttack). Other card modifiers on the skill (cooldown_cost ...), haste
+    // compensation (LDSkillCraft::ApplyNonAttack/AddNonAttack). Other card modifiers on the skill (reshape ...), haste
     // and the cooldown floor stay with the server's entry view (FActionInput). bValid false with Error for an unknown card or
     // one the delivery cannot carry.
     struct FCraftTerms
@@ -1331,14 +1341,12 @@ namespace LDHUD
         FString SourceName;
         uint8 Reaction=0;
         int32 DepartureSeat=INDEX_NONE;
-        // A Turf Rush emblem line, drawn as the actor's plate and name, then the event's glyphs: Minted the turf's letter
-        // into the emblem, Picked and Dropped the emblem (struck through when dropped), Delivered the emblem and the score
-        // pips against the win.
+        // A Turf Rush emblem line, drawn as the actor's plate and name, then the event's glyphs: Minted, Picked and Dropped
+        // the emblem (struck through when dropped), Delivered the emblem and the score pips against the win.
         enum class EEmblem : uint8 { None, Minted, Picked, Dropped, Delivered };
         EEmblem Emblem=EEmblem::None;
         int32 EmblemSeat=INDEX_NONE;
         FString EmblemName;
-        TCHAR EmblemTurf=0;
         int32 EmblemScore=0;
         int32 EmblemWin=0;
     };
@@ -1347,8 +1355,8 @@ namespace LDHUD
     // event is a change between two observations of the same match: the first observation of a match only records the
     // state, so a screen that joins mid-match never replays what already happened. Told events: the flagpole opening, a
     // drop landing, being claimed and expiring, the Boss appearing, going down and leaving, camp markers being revealed,
-    // claimed and expiring, a new 上热搜 leader, a new graffiti owner and the same owner's frozen guard dropping to zero (he
-    // left the zone while a challenger was in it). An own reaction prompt of this match and the own current life is told
+    // claimed and expiring, a new 上热搜 leader, and the final's emblem minted, picked up, dropped, delivered or expired and
+    // each match point. An own reaction prompt of this match and the own current life is told
     // like a kill (but only as AssistPrompt, for the HUD's personal lane, never as a feed line), also on the first observation
     // of a match and when it was kept before the feed's first observation;
     // stale ones (older than StaleKillMs) and those of an earlier match or life are skipped, and each is told at most once
@@ -1380,14 +1388,10 @@ namespace LDHUD
         ELDFieldMarkerPhase MarkerPhases[2]={ELDFieldMarkerPhase::None,ELDFieldMarkerPhase::None};
         FGuid Leader;
         FGuid RunnerUp;
-        FGuid GraffitiOwner;
         // Turf Rush as last observed: each emblem's carrier (invalid on the ground) and every delivered score.
         TMap<uint64,FGuid> EmblemCarriers;
         TMap<FGuid,int32> TurfScores;
         TSet<FGuid> MatchPointWas;
-        // The guard as last observed: frozen progress, or a running guard (GuardDueAtMs set).
-        int64 GuardKeptMs=0;
-        int64 GuardDueAtMs=0;
     };
 
     // ---- On-air broadcast chrome (APP_SPEC §7) ----
@@ -1418,15 +1422,16 @@ namespace LDHUD
         bool bPaused=false;
     };
     LOCKDOWN_API FScoreBugView ScoreBug(const FLDPublicMatchView& Public,bool bClock,int64 NowMs);
-    // One seat plate of the score bug: only public facts (the roster, the graffiti owner, the 上热搜 leader and the public
-    // death notices of the feed window).
+    // One seat plate of the score bug: only public facts (the roster, the final's emblem carrier, the 上热搜 leader and the
+    // public death notices of the feed window).
     struct FSeatPlateView
     {
         int32 Seat=INDEX_NONE;
         FGuid ContenderId;
         FString Name;
         bool bSelf=false;
-        bool bGraffiti=false;
+        // He carries the final's emblem now.
+        bool bCarrier=false;
         bool bLeader=false;
         // A public death notice of this seat arrived within FEventFeed::LineSeconds (an event, never a claim of "dead").
         bool bRecentKO=false;
@@ -1436,7 +1441,7 @@ namespace LDHUD
 
 
     // #328 §3: live skill tooltip incorporating real-time AD/AP/MaxHP/Resist/CooldownHaste, installed build
-    // cards (SkillDamageFactor, IdleReadyAmp, SkillGrowth, SkillAdRider, CooldownCost) and Alt/C breakdown.
+    // cards (SkillDamageFactor, IdleReadyAmp, SkillGrowth, SkillAdRider) and Alt/C breakdown.
     struct FLiveSkillTooltip
     {
         FActionDetailView Detail;
@@ -1460,7 +1465,6 @@ namespace LDHUD
         uint8 Presentation=0;
         uint8 LastSeenLevel=0;
         uint8 RevealedActives[3]={0,0,0};
-        int64 KnownGuardMs=0;
     };
     struct FTacticalScoreRow
     {
@@ -1470,8 +1474,9 @@ namespace LDHUD
         bool bSelf=false;
         bool bLeaderCrown=false;
         FString LevelText;
-        float GraffitiFraction=0.f;
-        FString GraffitiText;
+        // The final turf: his spray in [0,1] and as "1.2s / 8s" (empty outside the final field).
+        float SprayFraction=0.f;
+        FString SprayText;
         uint64 Kills=0,Deaths=0,Assists=0;
         FString ActiveIcons[3];
         FString ActiveNames[3];

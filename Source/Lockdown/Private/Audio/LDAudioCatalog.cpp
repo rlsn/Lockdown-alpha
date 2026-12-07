@@ -40,7 +40,7 @@ namespace
         TEXT("WoundSplat"), TEXT("DeathSplat"), TEXT("Cleanse"), TEXT("LevelUpOther"), TEXT("CritTaken"), TEXT("SwapArrive"), TEXT("TapeCatch"),
         TEXT("FieldBite"), TEXT("BuffOn"), TEXT("DebuffOn"), TEXT("LockoutOn"), TEXT("TauntOn"), TEXT("ShardBurst"), TEXT("AreaIgnite"),
         TEXT("BagLand"), TEXT("DropLand"), TEXT("FlyerArmed"), TEXT("FlightPass"), TEXT("PropBlast"), TEXT("PropSparks"), TEXT("HydrantBurst"),
-        TEXT("PropBreak"), TEXT("ObjectiveAnnounced"), TEXT("TurfGuarded"), TEXT("Footstep"), TEXT("UINetBack"),
+        TEXT("PropBreak"), TEXT("ObjectiveAnnounced"), TEXT("Footstep"), TEXT("UINetBack"),
         TEXT("RuneSpeed"), TEXT("RuneArcane"), TEXT("RuneStealth"), TEXT("RuneShield"), TEXT("RuneDamage"), TEXT("UIRecipe"),
         TEXT("DailyReveal"), TEXT("BossTell"), TEXT("MilestonePickStack"), TEXT("TurfSprayLoop"), TEXT("TurfPaused"),
         TEXT("AmbienceStreet"), TEXT("AmbienceCoast"), TEXT("AmbienceMountain"), TEXT("AmbienceSchool"),

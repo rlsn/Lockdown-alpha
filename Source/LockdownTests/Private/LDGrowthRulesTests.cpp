@@ -1933,7 +1933,7 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
     const FLDDevTestReceipt* NoCamps = HostCommit(TEXT("Request 25: the Host's camp refresh without a camp director"),
         Command(Gen, 1, 25, ELDDevTestOp::RefreshCamps, 0), ELDGrowthReason::DataNotReady);
     TestTrue(TEXT("The refusal names the missing camps"), NoCamps && NoCamps->Detail.Contains(TEXT("camp director")));
-    if (!TestTrue(TEXT("The capture reducer begins far in the future"), Mode->CaptureReducer.Begin(1000000, 500, 500, 500, Error))) { return false; }
+    if (!TestTrue(TEXT("The capture reducer begins far in the future"), Mode->CaptureReducer.Begin(1000000, 500, Error))) { return false; }
     Mode->MatchPhase = ELDMatchPhase::CaptureOpen;
     if (!HostCommit(TEXT("Request 26: an early capture outside development"), Command(Gen, 1, 26, ELDDevTestOp::OpenCapture, 0),
         ELDGrowthReason::StaleContext)) { return false; }
@@ -1963,7 +1963,7 @@ bool FLDDemoDevTestCommandsTest::RunTest(const FString& Parameters)
     FLDCaptureReducer Circle;
     FString CircleError;
     TestFalse(TEXT("An inactive reducer schedules no opening"), Circle.ScheduleOpen(10, CircleError));
-    TestTrue(TEXT("A pure reducer begins"), Circle.Begin(5000, 500, 500, 500, CircleError));
+    TestTrue(TEXT("A pure reducer begins"), Circle.Begin(5000, 500, CircleError));
     TestFalse(TEXT("A scheduled opening must be earlier than the current schedule"), Circle.ScheduleOpen(5000, CircleError));
     TestTrue(TEXT("A scheduled opening is the next CloseBoundary's opening"), Circle.ScheduleOpen(1200, CircleError)
         && Circle.NextDueMs() == 1200 && Circle.CloseBoundary(1200, CircleError) && Circle.IsOpen());
@@ -2431,6 +2431,29 @@ bool FLDDemoAssistSettlementTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A late final-field map reward cannot grant XP or components"),
         FieldOutcome == ELDRewardOutcome::PermanentlyRejected && FieldReason == ELDGrowthReason::PhaseClosed
         && TotalXP() == BeforeFinalDeath);
+    // A full final spray is the one map reward the final pays: attribute points, no XP, once per emblem.
+    ELDRewardOutcome SprayOutcome = ELDRewardOutcome::None, ReplayOutcome = ELDRewardOutcome::None;
+    ELDGrowthReason SprayReason = ELDGrowthReason::None, ReplayReason = ELDGrowthReason::None;
+    FLDRewardReceipt SprayReceipt, SprayReplay;
+    ++StepAtMs;
+    if (Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, StepAtMs) != ELDCommitReject::None
+        || !Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [](const auto&) { return true; }, Error)
+        || !Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::DeathsAndRewards,
+            [&](const FLDGameplayWritePermit& Permit)
+            {
+                SprayOutcome = Growth->CommitFieldReward(Killer, TEXT("final_spray"), 1, 0, ELDFieldRewardKind::FinalSpray,
+                    Permit, SprayReceipt, SprayReason);
+                ReplayOutcome = Growth->CommitFieldReward(Killer, TEXT("final_spray"), 1, 0, ELDFieldRewardKind::FinalSpray,
+                    Permit, SprayReplay, ReplayReason);
+                return true;
+            }, Error)
+        || !Mode->FinishAuthorityStep(*Driver, Error))
+    { AddError(Error); return false; }
+    TestTrue(TEXT("A full final spray pays its attribute points and no XP"),
+        SprayOutcome == ELDRewardOutcome::Granted && SprayReceipt.FieldResult == ELDFieldRewardResult::Points
+        && SprayReceipt.XPDelta == 0 && TotalXP() == BeforeFinalDeath);
+    TestTrue(TEXT("The same emblem's spray reward never pays twice"),
+        ReplayOutcome == ELDRewardOutcome::PermanentlyRejected && ReplayReason == ELDGrowthReason::FieldRewardDuplicate);
     return true;
 }
 

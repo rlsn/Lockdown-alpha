@@ -636,8 +636,9 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::Locker||Anchor.Kind==ELDDemoWorldAnchorKind::MiniFlag){continue;}
         // #198: rest-space anchors are not field sites.
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::RestSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::RestService
-            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalSpawn||Anchor.Kind==ELDDemoWorldAnchorKind::FinalTurf
-            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalDelivery){continue;}
+            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalSpawn
+            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalDelivery
+            ||Anchor.Kind==ELDDemoWorldAnchorKind::FinalRespawn){continue;}
         else{Error=Anchor.Id+TEXT(": unsupported anchor kind.");return false;}
         Cache.Sites.Add(Site);
     }
@@ -1245,8 +1246,10 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         Box(6,At+FVector2f(-.75f,-8.f),FVector2f(1.5f,8.5f),FLinearColor(.94f,.94f,.90f));Box(7,At+FVector2f(.75f,-8.f),FVector2f(5.f,3.5f),Gold);
                     }
                 }
-                // Turf Rush (App Spec §2.2): each turf in its state colour with its owner's tint, the delivery gates as
-                // dashed white rings, and every emblem as a gold diamond (a carrier's at his last public position).
+                // Turf Rush (App Spec §2.2): the turf in its state colour, the delivery gate as a dashed white ring and the emblem
+                // as a gold diamond (a carrier's at his last public position). The one goal of the guidance (LDHUD::TurfBar)
+                // pulses: the turf while it is to be sprayed, the carrier's marker and the gate while someone else carries,
+                // the gate in gold while the player carries, the emblem on the ground while it lies there.
                 const FLDPublicMatchView& Match=Public->PublicMatch;
                 if(Match.Showdown.bStarted)
                 {
@@ -1256,36 +1259,37 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         for(int32 Step=0;Step<=Steps;++Step){const double Angle=UE_DOUBLE_TWO_PI*Step/Steps;Ring.Add(Spot(Centre+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0.)*RadiusCm));}
                         return Ring;
                     };
-                    // The opening (every turf still locked): the turfs and gates pulse so the map shows where the final is fought.
-                    const bool bOpening=!Match.Turfs.IsEmpty()&&!Match.Turfs.ContainsByPredicate([](const FLDTurfView& Turf){return Turf.CircleState!=ELDCircleState::NotOpen;});
-                    const float OpenPulse=float(FMath::Fmod(FPlatformTime::Seconds()*1.,1.));
-                    for(const FLDTurfView& Turf:Match.Turfs)
+                    int64 TurfNowMs=0;const bool bTurfClock=PC->ReadDemoAuthorityTimeMs(TurfNowMs);
+                    const LDHUD::FTurfBarView Guide=LDHUD::TurfBar(Match,Own.ContenderId,[&](const FGuid& Id){return LDHUD::SeatOf(Public->DemoLobby,Id);},bTurfClock,TurfNowMs);
+                    const float GoalPulse=float(FMath::Fmod(FPlatformTime::Seconds()*1.2,1.));
+                    const FLinearColor Gold(1.f,.80f,.20f);
+                    const auto Flash=[&](const FVector& Centre,double RadiusCm,const FLinearColor& Tint)
                     {
-                        Lines(5,Circle(Turf.CentreCm,Turf.RadiusCm,32),ALDCaptureMarker::ColorFor(Turf.CircleState),3.f);
-                        if(bOpening){Lines(6,Circle(Turf.CentreCm,Turf.RadiusCm*(1.f+.8f*OpenPulse),32),FLinearColor(1.f,1.f,1.f,.8f*(1.f-OpenPulse)),2.f);}
-                        // 画地: the own zone contests this turf, so its edge is doubled in the own seat ink (for the own map only).
-                        if((Own.Pacing.ZoneContestMask&(1u<<Turf.Index))!=0){Lines(6,Circle(Turf.CentreCm,Turf.RadiusCm,32),OwnZoneInk,1.5f);}
-                        if(Turf.Owner.IsValid()){Disc(6,Spot(Turf.CentreCm),12.f,Ink);Disc(7,Spot(Turf.CentreCm),9.f,ULDHumanoidVisualComponent::ContenderTint(Turf.OwnerPresentation));}
+                        const double Base0=FMath::Max(RadiusCm,8./FMath::Max(View.Scale,1e-6));
+                        Lines(6,Circle(Centre,Base0*(1.+.9*GoalPulse),32),Tint.CopyWithNewOpacity(.85f*(1.f-GoalPulse)),2.5f);
+                    };
+                    if(Match.TurfRadiusCm>0.f)
+                    {
+                        Lines(5,Circle(Match.TurfCentreCm,Match.TurfRadiusCm,32),ALDCaptureMarker::ColorFor(Match.CircleState),3.f);
+                        // 画地: the own zone covers the turf (bit 0), so its edge is doubled in the own seat ink (the own map only).
+                        if((Own.Pacing.ZoneContestMask&1u)!=0){Lines(6,Circle(Match.TurfCentreCm,Match.TurfRadiusCm,32),OwnZoneInk,1.5f);}
+                        if(Guide.Goal==LDHUD::ETurfGoal::Spray||Guide.Goal==LDHUD::ETurfGoal::Wait){Flash(Match.TurfCentreCm,Match.TurfRadiusCm,FLinearColor::White);}
                     }
-                    // Match point: someone one delivery from the win carries an emblem now, so every gate pulses gold.
-                    const bool bMatchPoint=!LDHUD::MatchPointCarriers(Match).IsEmpty();
-                    const float GatePulse=float(FMath::Fmod(FPlatformTime::Seconds()*1.2,1.));
+                    // Match point: someone one delivery from the win carries the emblem, so the gate glows gold too.
+                    const bool bMatchPoint=!Guide.MatchPointSeats.IsEmpty();
                     for(const FLDDeliveryGateView& Gate:Match.Gates)
                     {
                         FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),Circle(Gate.CentreCm,Gate.RadiusCm,24),ESlateDrawEffect::None,FLinearColor(.95f,.95f,.95f,.95f),2.f,4.f);
-                        if(bOpening){Lines(6,Circle(Gate.CentreCm,Gate.RadiusCm*(1.f+.9f*OpenPulse),24),FLinearColor(1.f,.80f,.20f,.8f*(1.f-OpenPulse)),2.f);}
-                        if(bMatchPoint)
-                        {
-                            Lines(6,Circle(Gate.CentreCm,Gate.RadiusCm,24),FLinearColor(1.f,.80f,.20f,.95f),3.f);
-                            Lines(6,Circle(Gate.CentreCm,Gate.RadiusCm*(1.f+.9f*GatePulse),24),FLinearColor(1.f,.80f,.20f,.8f*(1.f-GatePulse)),2.f);
-                        }
+                        const bool bOwnGoal=Guide.Goal==LDHUD::ETurfGoal::Deliver;
+                        if(bOwnGoal||bMatchPoint){Lines(6,Circle(Gate.CentreCm,Gate.RadiusCm,24),Gold.CopyWithNewOpacity(.95f),3.f);}
+                        if(bOwnGoal||bMatchPoint||Guide.Goal==LDHUD::ETurfGoal::Intercept){Flash(Gate.CentreCm,Gate.RadiusCm,Gold);}
                     }
-                    const FLinearColor Gold(1.f,.80f,.20f);
                     for(const FLDEmblemView& Emblem:Match.Emblems)
                     {
                         const FVector2f At=Spot(Emblem.PositionCm);
                         Box(8,At-FVector2f(6.f,6.f),FVector2f(12.f,12.f),Ink);Box(9,At-FVector2f(4.5f,4.5f),FVector2f(9.f,9.f),Gold);
                         if(Emblem.Carrier.IsValid()){Lines(9,TArray<FVector2f>{At+FVector2f(0.f,-12.f),At+FVector2f(12.f,0.f),At+FVector2f(0.f,12.f),At+FVector2f(-12.f,0.f),At+FVector2f(0.f,-12.f)},Gold,2.f);}
+                        if(Guide.Goal==LDHUD::ETurfGoal::Intercept||Guide.Goal==LDHUD::ETurfGoal::Pickup){Flash(Emblem.PositionCm,0.,Gold);}
                     }
                 }
                 // P6 spec §11.3: the delivery lockers out now (public), a brown box with a pale lid while someone holds it.

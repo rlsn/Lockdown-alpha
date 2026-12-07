@@ -26,14 +26,16 @@
 - **局中构筑闸门**：`CommandGate` 对选牌、装卸与加点开放；`LearnGate` 仍对野外存活者返回 `FieldBuild`，约束换卡面、跳过、重抽、模式切换与交易。客户端与 AI 读同一闸门。
 - **技能格**：每次休息的 Transactions 阶段 `LockTimelineBuild` 调 `ALDDevelopmentDirector::OpenRestSlots(RestIndex)`，补到 `RestIndex + 1` 个槽并放入默认卡面（技能前摇中则下一拍），日志 `LD_REST_SLOT_OPEN`。
 
-## 终局抢地盘
+## 终局抢章
 
 - `BeginShowdown` 先调 `ALDCampDirector::ClearForFinal` 清走营地成员、Boss 与二手贩子并停止刷新（`LD_WORLD_CLEARED_FOR_FINAL`）。
-- 地盘 0 是 `CaptureReducer`，地盘 1–2 是 `ExtraTurfs` 里的兄弟实例；地盘只产出徽章，从不裁决胜负。
-- `FLDTurfRush` 是纯规则：产出、掉落、拾取、交付、分数、同刻（`ResolveSameInstant`）与超时（`ResolveTimeout`）裁决只读目标数据。
-  携带状态在 `AtMs+1` 同步到各地盘的 `Carrying`。`StepTurfRush` 在 Capture 阶段推进并提出唯一胜者；`CloseShowdownIfDue` 以 `ScoreTimeout` 或 `NoChampion` 结束。
+- 唯一地盘是 `CaptureReducer`（中心在主旗杆 `capture`）：圈内每人一条并行喷漆，最早到期者喷满（同刻按进圈顺序），产出一枚徽章后关圈清空全部喷漆；
+  `StepTurfRush` 在徽章交付或到期后 `ScheduleReopen` 隔 `TURF.CooldownSec` 重开。地盘只产出徽章，从不裁决胜负。
+- 喷满护盾在产章的 Capture 阶段当场由 `GrantMintShield` 发放；`FinalSpray` 属性点排入 `PendingMintRewards`，由下一个 Transactions 阶段的 `SettleMintRewards` 发放；结清前不锁定结果（`HasPendingRewardRetries`），到时关局遇到未结的属性点或欠付奖励时，在同一时刻的结算边界（`RunSettlementStep` 的 DeathsAndRewards）结清后再关闭，仍欠付则该边界失败。
+- `FLDTurfRush` 是纯规则：产出、到期、掉落、拾取、交付、分数与超时（`ResolveTimeout`）裁决只读目标数据。
+  `StepTurfRush` 在 Capture 阶段推进并提出唯一胜者；`CloseShowdownIfDue` 以 `ScoreTimeout` 或 `NoChampion` 结束。
 - 公开状态全部经 `ALDGameState::PublicMatch` 复制。
-- 结果锁定时 `FillResultDecider` 冻结胜者时刻的依据（`ELDResultDecider`：致胜交付的投递口序号与徽章号，或到时判胜先分出胜负的一项 `TimeoutDecidingCriterion`）与冠军位置；
+- 结果锁定时 `FillResultDecider` 冻结胜者时刻的依据（`ELDResultDecider`：致胜交付的徽章号，或到时判胜先分出胜负的一项 `TimeoutDecidingCriterion`）与冠军位置；
   `OpenRematch` 按 `MATCH.WinnerMomentSec` 与 `MATCH.RematchReturnSec` 写出服务器世界时间的时刻结束与自动回房时刻（经 `FLDLobbyView` 公开），到点 `ReturnForRematch` 走 `RetireMatch`。
 - `VoteRematch` 会话命令（任何在场真人，结果阶段，必须指明当前结果）投票或撤回；在场且在线的真人全部投票后下一帧回房间，其间撤回则不回；旧结果的计时器不生效，回 Lobby 清空票。
 

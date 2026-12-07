@@ -38,10 +38,7 @@ public:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     // Local presentation only: the visible flagpole boundary of the current match, never replicated.
     const ALDCaptureMarker* GetCaptureMarker() const { return CaptureMarker.Get(); }
-    // Turf Rush: the markers of turfs 1.. (turf 0 is the capture marker), in public order.
-    TArray<const ALDCaptureMarker*> GetTurfMarkers() const;
-    // 画地 for this machine's player: the turf rings (bit n = turf n, turf 0 the capture marker) his own zone contests,
-    // painted in Ink; the others in their state's ink.
+    // 画地 for this machine's player: the flagpole ring (bit 0) is painted in Ink while his own zone covers the turf.
     void ShowViewerZoneContests(uint8 Mask, const FLinearColor& Ink) const;
     // Local presentation only: the current public airdrop (D26, #79), never replicated.
     const ALDAirdropMarker* GetAirdropMarker() const { return AirdropMarker.Get(); }
@@ -52,7 +49,6 @@ private:
     void SyncCaptureMarker();
     TWeakObjectPtr<ALDCaptureMarker> CaptureMarker;
     uint32 CaptureMarkerFailedGeneration = 0;
-    TArray<TWeakObjectPtr<ALDCaptureMarker>> TurfMarkers;
     // The airdrop ring and crate, rebuilt for each drop serial.
     void SyncAirdropMarker();
     TWeakObjectPtr<ALDAirdropMarker> AirdropMarker;

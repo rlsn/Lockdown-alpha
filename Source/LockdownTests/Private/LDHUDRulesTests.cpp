@@ -488,30 +488,24 @@ bool FLDHUDPacingViewTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCircleColumnsTest,"Lockdown.Rules.HUDCircleColumns",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDCircleColumnsTest::RunTest(const FString& Parameters)
 {
-    // Mock 1's top-centre panel: Head over the bar, the graffiti owner under it on the left and the guard state on the right.
+    // The top-left phase line around the final turf: one head, never an owner or a guard beside it.
     FLDPublicMatchView Public;Public.Generation=4;Public.Phase=ELDMatchPhase::Development;Public.OpenAtMs=MAX_int64;
-    const LDHUD::FCircleView Closed=LDHUD::Circle(Public,FString(),FString(),true,0);
-    TestTrue(TEXT("Outside the open flagpole the whole line is the head"),Closed.Head==Closed.Line&&Closed.Owner.IsEmpty()&&Closed.Aside.IsEmpty());
-    Public.Phase=ELDMatchPhase::CaptureOpen;Public.CircleState=ELDCircleState::Solo;Public.SoloSinceMs=100000;Public.DueAtMs=103500;
-    Public.GraffitiOwner=FGuid::NewGuid();Public.GuardKeptMs=5000;
-    const LDHUD::FCircleView Repaint=LDHUD::Circle(Public,TEXT("玩家甲"),TEXT("玩家乙"),true,101400,3500,20000);
-    TestTrue(TEXT("A spray over a graffiti heads with the spray, the owner left and the paused guard right"),
-        Repaint.Head==FString(TEXT("玩家甲 "))+LDTerms::Holding+TEXT(" · ")+LDTerms::HoldLeft+TEXT(" 2.1s")
-        &&Repaint.Owner==LDTerms::GraffitiOf(TEXT("玩家乙"))
-        &&Repaint.Aside==FString(LDTerms::GuardPaused)+TEXT("（")+LDTerms::GuardLeft+TEXT(" 15.0s）"));
-    Public.CircleState=ELDCircleState::Guarded;Public.Occupier.Invalidate();Public.SoloSinceMs=Public.DueAtMs=Public.GuardKeptMs=0;Public.GuardDueAtMs=120000;
-    const LDHUD::FCircleView Guard=LDHUD::Circle(Public,FString(),TEXT("玩家乙"),true,105000,3500,20000);
-    TestTrue(TEXT("A running guard heads with its countdown and names the owner below, nothing on the right"),
-        Guard.Head==FString(LDTerms::GuardLeft)+TEXT(" 15.0s")&&Guard.Owner==LDTerms::GraffitiOf(TEXT("玩家乙"))&&Guard.Aside.IsEmpty());
-    Public.GraffitiOwner.Invalidate();Public.CircleState=ELDCircleState::Empty;
-    const LDHUD::FCircleView Empty=LDHUD::Circle(Public,FString(),FString(),true,0);
-    TestTrue(TEXT("An empty zone without a graffiti is the head alone"),Empty.Head==FString(LDTerms::CircleEmpty)&&Empty.Owner.IsEmpty()&&Empty.Aside.IsEmpty());
+    const LDHUD::FCircleView Closed=LDHUD::Circle(Public,true,0);
+    TestTrue(TEXT("Before the final field the whole line is the head"),Closed.Head==Closed.Line&&Closed.Owner.IsEmpty()&&Closed.Aside.IsEmpty()&&!Closed.bProgress);
+    Public.Showdown.bStarted=true;Public.OpenAtMs=15000;
+    const LDHUD::FCircleView Unlock=LDHUD::Circle(Public,true,10000);
+    TestEqualSensitive(TEXT("A started final field with the turf still locked counts down to its opening"),Unlock.Line,FString(TEXT("地盘解锁 · "))+LDHUD::TenthsUp(5000));
+    TestTrue(TEXT("Without the clock the unlock names no remainder"),LDHUD::Circle(Public,false,0).Line.EndsWith(TEXT("同步中")));
+    Public.Phase=ELDMatchPhase::CaptureOpen;Public.CircleState=ELDCircleState::Spraying;
+    const LDHUD::FCircleView Open=LDHUD::Circle(Public,true,10000);
+    TestTrue(TEXT("The open turf leaves the top-left to the phase line (the strip carries the turf) and never claims a winner"),
+        Open.Line==LDHUD::PhaseLine(ELDMatchPhase::CaptureOpen)&&!Open.bProgress&&!Open.Line.Contains(LDTerms::Winner));
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDTurfBarTest,"Lockdown.Rules.HUDTurfBar",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
 {
-    // App Spec §2.2/§7: the final field's bar and feed are seats, pips, tiles and glyphs read from the public view alone.
+    // App Spec §2.2/§7 guidance: one goal at a time, read from the public view alone; the strip, the arrow and the map share it.
     const FGuid Self=FGuid::NewGuid(),Rival=FGuid::NewGuid(),Third=FGuid::NewGuid();
     FLDLobbyView Lobby;
     for(const FGuid& Id:{Self,Rival,Third}){FLDLobbyMember& Member=Lobby.Members.AddDefaulted_GetRef();Member.ContenderId=Id;Member.Name=TEXT("某人");}
@@ -523,79 +517,117 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
         {FLDTurfScoreView& Score=Rows.AddDefaulted_GetRef();Score.Contender=Row.Key;Score.Score=Row.Value;}
         return Rows;
     };
-    FLDPublicMatchView Public;Public.Generation=7;Public.Phase=ELDMatchPhase::Development;
-    Public.Showdown.bStarted=true;Public.Showdown.SprayMs=2000;Public.Showdown.GuardMs=6000;Public.Showdown.DeliverMs=1500;Public.Showdown.WinScore=3;
-    TestFalse(TEXT("The bar waits for the turfs to open"),LDHUD::TurfBar(Public,Self,SeatOf,true,0).bShown);
-    Public.Phase=ELDMatchPhase::CaptureOpen;
-    Public.Scores=Scores(1,2,0);
-    FLDTurfView& A=Public.Turfs.AddDefaulted_GetRef();A.Index=0;A.CircleState=ELDCircleState::Solo;A.Occupier=Self;A.SoloSinceMs=1000;A.DueAtMs=3000;
-    FLDTurfView& B=Public.Turfs.AddDefaulted_GetRef();B.Index=1;B.CircleState=ELDCircleState::Guarded;B.Owner=Rival;B.GuardDueAtMs=6500;
-    FLDTurfView& C=Public.Turfs.AddDefaulted_GetRef();C.Index=2;C.CircleState=ELDCircleState::Cooling;C.Owner=Self;C.CoolUntilMs=4100;
-    FLDEmblemView& Carried=Public.Emblems.AddDefaulted_GetRef();Carried.Serial=1;Carried.Carrier=Third;
-    FLDEmblemView& Dropped=Public.Emblems.AddDefaulted_GetRef();Dropped.Serial=2;Dropped.ExpireAtMs=9000;
-    const LDHUD::FTurfBarView Bar=LDHUD::TurfBar(Public,Self,SeatOf,true,2000);
-    TestTrue(TEXT("Own seat and score against the win, the best other score as the leader"),Bar.bShown&&Bar.SelfSeat==0&&Bar.Score==1&&Bar.WinScore==3
-        &&Bar.LeaderSeat==1&&Bar.LeaderScore==2);
-    if(TestEqual(TEXT("One tile per turf"),Bar.Tiles.Num(),3))
-    {
-        TestTrue(TEXT("A sole spray is the sprayer's bar on a neutral tile"),Bar.Tiles[0].Letter==TEXT('A')&&Bar.Tiles[0].OwnerSeat==INDEX_NONE
-            &&Bar.Tiles[0].BarSeat==0&&FMath::IsNearlyEqual(Bar.Tiles[0].Progress,.5f));
-        TestTrue(TEXT("A running guard is the owner's bar in the owner's tile"),Bar.Tiles[1].OwnerSeat==1&&Bar.Tiles[1].BarSeat==1
-            &&FMath::IsNearlyEqual(Bar.Tiles[1].Progress,.25f)&&!Bar.Tiles[1].bOwn);
-        TestTrue(TEXT("A cooling turf keeps its owner and counts whole seconds up"),Bar.Tiles[2].OwnerSeat==0&&Bar.Tiles[2].bOwn
-            &&Bar.Tiles[2].CoolSeconds==3&&Bar.Tiles[2].Progress<0.f);
-    }
-    TestTrue(TEXT("The own spray is the bar's own progress; others' emblems are counted carried and dropped"),
-        FMath::IsNearlyEqual(Bar.OwnProgress,.5f)&&!Bar.bCarrying&&Bar.Carried==1&&Bar.Dropped==1);
-    FLDPublicMatchView Carrying=Public;Carrying.Emblems[0].Carrier=Self;Carrying.Emblems[0].DeliverDueAtMs=2750;
-    const LDHUD::FTurfBarView Own=LDHUD::TurfBar(Carrying,Self,SeatOf,true,2000);
-    TestTrue(TEXT("Carrying, the own delivery is the bar and the own emblem leaves the counts"),Own.bCarrying&&Own.bDelivering
-        &&FMath::IsNearlyEqual(Own.OwnProgress,.5f)&&Own.Carried==0&&Own.Dropped==1);
-    TestTrue(TEXT("Without the clock nothing timed is guessed"),LDHUD::TurfBar(Public,Self,SeatOf,false,2000).Tiles[0].Progress<0.f);
+    FLDPublicMatchView Public;Public.Generation=7;Public.Phase=ELDMatchPhase::CaptureOpen;
+    TestFalse(TEXT("No strip before the final field"),LDHUD::TurfBar(Public,Self,SeatOf,true,0).bShown);
+    Public.Showdown.bStarted=true;Public.Showdown.SprayMs=8000;Public.Showdown.SprayFloorsMs={3000,6000};Public.Showdown.DeliverMs=2000;
+    Public.Showdown.EmblemLifeMs=60000;Public.Showdown.WinScore=2;
+    Public.TurfCentreCm=FVector(-659.,1600.,0.);Public.TurfRadiusCm=500.f;
+    Public.Scores=Scores(0,1,0);
 
-    // The feed tells mint, pickup, drop and delivery as plate and glyph lines, each still carrying its words.
+    // State 1: the turf is open and no emblem is out: spray, own bar with the floor ticks, every contender's spray.
+    Public.CircleState=ELDCircleState::Spraying;
+    FLDSprayView Own;Own.Contender=Self;Own.Presentation=0;Own.bRunning=true;Own.SinceMs=0;
+    FLDSprayView Held;Held.Contender=Rival;Held.Presentation=1;Held.bRunning=false;Held.KeptMs=2000;
+    Public.Sprays={Own,Held};
+    const LDHUD::FTurfBarView Spray=LDHUD::TurfBar(Public,Self,SeatOf,true,4000);
+    TestTrue(TEXT("Open turf, no emblem: the goal is the spray, the arrow points at the turf"),Spray.bShown&&Spray.Goal==LDHUD::ETurfGoal::Spray
+        &&Spray.Head==LDTerms::TurfGoalSpray&&Spray.bHasGoal&&Spray.GoalCm.Equals(Public.TurfCentreCm)&&FMath::IsNearlyEqual(Spray.GoalRadiusCm,500.f));
+    TestTrue(TEXT("The own spray is the own channel bar with both floors as ticks"),FMath::IsNearlyEqual(Spray.OwnProgress,.5f)&&Spray.bOwnChannel
+        &&Spray.Floors.Num()==2&&FMath::IsNearlyEqual(Spray.Floors[0],.375f)&&FMath::IsNearlyEqual(Spray.Floors[1],.75f)&&!Spray.bOwnFrozen);
+    {
+        FLDPublicMatchView Frozen=Public;Frozen.Sprays[0].bRunning=false;Frozen.Sprays[0].KeptMs=3000;
+        const LDHUD::FTurfBarView FrozenBar=LDHUD::TurfBar(Frozen,Self,SeatOf,true,4000);
+        TestTrue(TEXT("Another's zone freezing the own spray greys the bar at its kept progress"),FrozenBar.bOwnFrozen&&FMath::IsNearlyEqual(FrozenBar.OwnProgress,.375f));
+    }
+    if(TestEqual(TEXT("Every contender has a seat on the strip in roster order"),Spray.Seats.Num(),3))
+    {
+        TestTrue(TEXT("A running spray shows under its avatar"),Spray.Seats[0].bSelf&&Spray.Seats[0].Seat==0&&FMath::IsNearlyEqual(Spray.Seats[0].Spray,.5f)&&Spray.Seats[0].bSprayRunning);
+        TestTrue(TEXT("A spray frozen by a zone shows its kept progress, not running, beside his score"),Spray.Seats[1].Seat==1&&Spray.Seats[1].Score==1
+            &&FMath::IsNearlyEqual(Spray.Seats[1].Spray,.25f)&&!Spray.Seats[1].bSprayRunning);
+        TestTrue(TEXT("A contender outside the turf shows no spray"),Spray.Seats[2].Spray<0.f&&!Spray.Seats[2].bSprayRunning);
+    }
+    TestTrue(TEXT("No emblem means no life countdown"),Spray.LifeLeft<0.f&&Spray.Countdown.IsEmpty()&&!Spray.bCarrying);
+    {
+        const LDHUD::FTurfBarView Blind=LDHUD::TurfBar(Public,Self,SeatOf,false,4000);
+        TestTrue(TEXT("Without the clock a running spray is not guessed; a frozen one is still known"),Blind.OwnProgress<0.f&&!Blind.bOwnChannel
+            &&Blind.Seats[0].Spray<0.f&&FMath::IsNearlyEqual(Blind.Seats[1].Spray,.25f));
+    }
+
+    // The turf shut: locked at the opening, or closed until it reopens after the emblem left.
+    {
+        FLDPublicMatchView Locked=Public;Locked.Phase=ELDMatchPhase::Development;Locked.CircleState=ELDCircleState::NotOpen;Locked.Sprays.Reset();Locked.OpenAtMs=9000;
+        const LDHUD::FTurfBarView Wait=LDHUD::TurfBar(Locked,Self,SeatOf,true,4000);
+        TestTrue(TEXT("The final's opening shows the strip waiting on the turf with its countdown"),Wait.bShown&&Wait.Goal==LDHUD::ETurfGoal::Wait
+            &&Wait.Head==LDTerms::TurfGoalWait&&Wait.Countdown==LDHUD::Clock(5000)&&Wait.bHasGoal&&Wait.OwnProgress<0.f&&Wait.Floors.IsEmpty());
+        FLDPublicMatchView Shut=Public;Shut.CircleState=ELDCircleState::Closed;Shut.Sprays.Reset();Shut.ReopenAtMs=7000;
+        TestTrue(TEXT("A closed turf counts down to its reopening"),LDHUD::TurfBar(Shut,Self,SeatOf,true,4000).Countdown==LDHUD::Clock(3000));
+        Shut.ReopenAtMs=0;
+        TestTrue(TEXT("A reopening not yet scheduled prints no countdown"),LDHUD::TurfBar(Shut,Self,SeatOf,true,4000).Countdown.IsEmpty());
+    }
+
+    // State 2: someone else carries: intercept him; his public marker is the goal, the emblem's life counts down.
+    Public.CircleState=ELDCircleState::Closed;Public.Sprays.Reset();
+    FLDEmblemView& Emblem=Public.Emblems.AddDefaulted_GetRef();Emblem.Serial=1;Emblem.Carrier=Rival;Emblem.PositionCm=FVector(100.,200.,0.);Emblem.ExpireAtMs=34000;
+    const LDHUD::FTurfBarView Chase=LDHUD::TurfBar(Public,Self,SeatOf,true,4000);
+    TestTrue(TEXT("Another carrier: intercept him at his marker"),Chase.Goal==LDHUD::ETurfGoal::Intercept&&Chase.Head==LDTerms::TurfGoalIntercept
+        &&Chase.CarrierSeat==1&&Chase.Seats[1].bCarrier&&Chase.bHasGoal&&Chase.GoalCm.Equals(FVector(100.,200.,0.)));
+    TestTrue(TEXT("The emblem's life from its mint counts down"),FMath::IsNearlyEqual(Chase.LifeLeft,.5f)&&Chase.Countdown==TEXT("0:30"));
+    TestTrue(TEXT("A carrier one delivery from the win is the match point"),Chase.MatchPointSeats==TArray<int32>{1}&&Chase.Seats[1].bMatchPoint
+        &&LDHUD::MatchPointCarriers(Public)==TArray<FGuid>{Rival});
+
+    // State 3: the player carries: deliver at the one gate, with the distance to its edge, then the delivery bar inside it.
+    FLDDeliveryGateView& Gate=Public.Gates.AddDefaulted_GetRef();Gate.CentreCm=FVector(-9750.,1500.,0.);Gate.RadiusCm=300.f;
+    FLDPublicMatchView Carrying=Public;Carrying.Emblems[0].Carrier=Self;
+    const FVector Feet(0.,1500.,90.);
+    const LDHUD::FTurfBarView Run=LDHUD::TurfBar(Carrying,Self,SeatOf,true,4000,&Feet);
+    TestTrue(TEXT("Carrying: deliver to the gate, the arrow points at it"),Run.Goal==LDHUD::ETurfGoal::Deliver&&Run.Head==LDTerms::TurfGoalDeliver
+        &&Run.bCarrying&&!Run.bDelivering&&Run.GoalCm.Equals(Gate.CentreCm)&&FMath::IsNearlyEqual(Run.GoalRadiusCm,300.f));
+    TestEqualSensitive(TEXT("The remaining way is metres to the gate's edge, rounded up"),Run.Distance,FString(TEXT("95 m")));
+    TestTrue(TEXT("Carrying is no match point at zero and keeps the life countdown"),Run.MatchPointSeats.IsEmpty()&&Run.Countdown==TEXT("0:30")&&Run.OwnProgress<0.f);
+    TestTrue(TEXT("Without the own feet no distance is guessed"),LDHUD::TurfBar(Carrying,Self,SeatOf,true,4000).Distance.IsEmpty());
+    Carrying.Emblems[0].DeliverDueAtMs=5000;
+    const LDHUD::FTurfBarView In=LDHUD::TurfBar(Carrying,Self,SeatOf,true,4000,&Feet);
+    TestTrue(TEXT("Inside the gate the delivery is the own channel bar"),In.bDelivering&&In.bOwnChannel&&FMath::IsNearlyEqual(In.OwnProgress,.5f)&&In.Distance.IsEmpty());
+
+    // State 4: the emblem lies on the ground: pick it up where it fell.
+    FLDPublicMatchView Ground=Public;Ground.Emblems[0].Carrier.Invalidate();Ground.Emblems[0].PositionCm=FVector(300.,0.,0.);
+    const LDHUD::FTurfBarView Pick=LDHUD::TurfBar(Ground,Self,SeatOf,true,4000);
+    TestTrue(TEXT("On the ground: pick it up at the drop point, life still running"),Pick.Goal==LDHUD::ETurfGoal::Pickup&&Pick.Head==LDTerms::TurfGoalPickup
+        &&Pick.GoalCm.Equals(FVector(300.,0.,0.))&&FMath::IsNearlyEqual(Pick.LifeLeft,.5f)&&Pick.CarrierSeat==INDEX_NONE);
+    TestTrue(TEXT("One delivery from the win without the emblem in hand is no match point"),LDHUD::MatchPointCarriers(Ground).IsEmpty());
+
+    // The feed tells mint, drop, pickup, the match point, the delivery and an expiry as plate and glyph lines.
     LDHUD::FEventFeed Feed;
-    LDHUD::FEventFeedInput In;In.Lobby=&Lobby;In.Self=Self;In.LocalSeconds=1.;
-    FLDPublicMatchView Before=Public;Before.Emblems.Reset();Before.Scores=Scores(0,2,0);
-    In.Public=&Before;Feed.Observe(In);
-    FLDPublicMatchView After=Before;
-    FLDEmblemView& Minted=After.Emblems.AddDefaulted_GetRef();Minted.Serial=5;Minted.SourceTurf=2;Minted.Carrier=Self;
-    After.Scores=Scores(1,2,0);
-    In.Public=&After;In.LocalSeconds=2.;Feed.Observe(In);
-    const LDHUD::FEventLine* Mint=Feed.Lines().FindByPredicate([](const LDHUD::FEventLine& Line){return Line.Emblem==LDHUD::FEventLine::EEmblem::Minted;});
-    const LDHUD::FEventLine* Scored=Feed.Lines().FindByPredicate([](const LDHUD::FEventLine& Line){return Line.Emblem==LDHUD::FEventLine::EEmblem::Delivered;});
-    TestTrue(TEXT("A mint names the owner's seat and the turf's letter"),Mint&&Mint->EmblemSeat==0&&Mint->EmblemTurf==TEXT('C')&&Mint->bSelf&&!Mint->Text.IsEmpty());
-    TestTrue(TEXT("A delivery carries the score against the win"),Scored&&Scored->EmblemSeat==0&&Scored->EmblemScore==1&&Scored->EmblemWin==3);
-    FLDPublicMatchView Fallen=After;Fallen.Emblems[0].Carrier.Invalidate();
-    In.Public=&Fallen;In.LocalSeconds=3.;Feed.Observe(In);
+    LDHUD::FEventFeedInput Input;Input.Lobby=&Lobby;Input.Self=Self;Input.LocalSeconds=1.;
+    FLDPublicMatchView Before=Public;Before.Emblems.Reset();
+    Input.Public=&Before;Feed.Observe(Input);
+    FLDPublicMatchView Minted=Before;
+    {FLDEmblemView& Mint=Minted.Emblems.AddDefaulted_GetRef();Mint.Serial=5;Mint.Carrier=Self;Mint.ExpireAtMs=64000;}
+    Input.Public=&Minted;Input.LocalSeconds=2.;Feed.Observe(Input);
+    const LDHUD::FEventLine* MintLine=Feed.Lines().FindByPredicate([](const LDHUD::FEventLine& Line){return Line.Emblem==LDHUD::FEventLine::EEmblem::Minted;});
+    TestTrue(TEXT("A mint names the sprayer's seat and says so in words"),MintLine&&MintLine->EmblemSeat==0&&MintLine->bSelf&&MintLine->Text==LDTerms::EmblemMinted(TEXT("你")));
+    FLDPublicMatchView Fallen=Minted;Fallen.Emblems[0].Carrier.Invalidate();
+    Input.Public=&Fallen;Input.LocalSeconds=3.;Feed.Observe(Input);
     TestTrue(TEXT("A drop names the seat that dropped it"),Feed.Lines().ContainsByPredicate([](const LDHUD::FEventLine& Line)
         {return Line.Emblem==LDHUD::FEventLine::EEmblem::Dropped&&Line.EmblemSeat==0;}));
     FLDPublicMatchView Picked=Fallen;Picked.Emblems[0].Carrier=Rival;
-    In.Public=&Picked;In.LocalSeconds=4.;Feed.Observe(In);
+    Input.Public=&Picked;Input.LocalSeconds=4.;Feed.Observe(Input);
     TestTrue(TEXT("A pickup names the picker's seat"),Feed.Lines().ContainsByPredicate([](const LDHUD::FEventLine& Line)
         {return Line.Emblem==LDHUD::FEventLine::EEmblem::Picked&&Line.EmblemSeat==1&&!Line.bSelf;}));
-    FLDPublicMatchView Point=Picked;Point.Scores=Scores(2,2,0);
-    In.Public=&Point;In.LocalSeconds=5.;Feed.Observe(In);
-    const LDHUD::FEventLine* PointLine=Feed.Lines().FindByPredicate([](const LDHUD::FEventLine& Line){return Line.Text.StartsWith(TEXT("赛点"));});
-    TestEqual(TEXT("A rival one delivery from the win with an emblem in hand calls the match point once"),
-        Feed.Lines().FilterByPredicate([](const LDHUD::FEventLine& Line){return Line.Text.StartsWith(TEXT("赛点"));}).Num(),1);
-    TestEqual(TEXT("The match point names the carrier"),PointLine?PointLine->Text:FString(),LDTerms::MatchPoint(TEXT("某人 2")));
-    TestTrue(TEXT("The match point is not the own seat at the same score without an emblem"),PointLine&&!PointLine->bSelf);
-    const LDHUD::FTurfBarView PointBar=LDHUD::TurfBar(Point,Self,SeatOf,true,2000);
-    TestTrue(TEXT("The turf bar shows the match-point carrier beside the own score with its plate lit"),
-        PointBar.MatchPointSeats==TArray<int32>{1}&&PointBar.LeaderSeat==1&&PointBar.LeaderScore==2);
-    // A second carrier reaching match point while the first still holds is told too, and both plates glow.
-    FLDPublicMatchView Two=Point;Two.Scores=Scores(2,2,2);
-    FLDEmblemView& Second=Two.Emblems.AddDefaulted_GetRef();Second.Serial=6;Second.SourceTurf=0;Second.Carrier=Third;
-    In.Public=&Two;In.LocalSeconds=6.;Feed.Observe(In);
-    TestEqual(TEXT("Each carrier at match point is called once"),
-        Feed.Lines().FilterByPredicate([](const LDHUD::FEventLine& Line){return Line.Text.StartsWith(TEXT("赛点"));}).Num(),2);
-    TestEqual(TEXT("Both match-point plates glow"),LDHUD::TurfBar(Two,Self,SeatOf,true,2000).MatchPointSeats.Num(),2);
-    FLDPublicMatchView Locked=Public;for(FLDTurfView& Turf:Locked.Turfs){Turf.CircleState=ELDCircleState::NotOpen;}
-    TestTrue(TEXT("Every turf still locked is the opening: the three steps show"),LDHUD::TurfBar(Locked,Self,SeatOf,true,2000).bOpening);
-    TestFalse(TEXT("An open turf ends the opening"),LDHUD::TurfBar(Public,Self,SeatOf,true,2000).bOpening);
-    FLDPublicMatchView Empty=Fallen;Empty.Scores=Scores(2,2,0);
-    TestTrue(TEXT("One delivery from the win without an emblem in hand is no match point"),LDHUD::MatchPointCarriers(Empty).IsEmpty());
+    const TArray<LDHUD::FEventLine> Points=Feed.Lines().FilterByPredicate([](const LDHUD::FEventLine& Line){return Line.Text.StartsWith(TEXT("赛点"));});
+    TestTrue(TEXT("A rival one delivery from the win taking the emblem calls the match point once, naming the gate's way"),
+        Points.Num()==1&&Points[0].Text==LDTerms::MatchPoint(TEXT("某人 2"))&&!Points[0].bSelf);
+    FLDPublicMatchView Delivered=Picked;Delivered.Emblems.Reset();Delivered.Scores=Scores(0,2,0);
+    Input.Public=&Delivered;Input.LocalSeconds=5.;Feed.Observe(Input);
+    const LDHUD::FEventLine* Scored=Feed.Lines().FindByPredicate([](const LDHUD::FEventLine& Line){return Line.Emblem==LDHUD::FEventLine::EEmblem::Delivered;});
+    TestTrue(TEXT("A delivery carries the score against the win"),Scored&&Scored->EmblemSeat==1&&Scored->EmblemScore==2&&Scored->EmblemWin==2);
+    TestFalse(TEXT("A delivered emblem is not told as expired"),Feed.Lines().ContainsByPredicate([](const LDHUD::FEventLine& Line){return Line.Text==LDTerms::EmblemExpired;}));
+    FLDPublicMatchView Again=Delivered;
+    {FLDEmblemView& Mint=Again.Emblems.AddDefaulted_GetRef();Mint.Serial=6;Mint.Carrier=Third;Mint.ExpireAtMs=70000;}
+    Input.Public=&Again;Input.LocalSeconds=6.;Feed.Observe(Input);
+    FLDPublicMatchView Gone=Again;Gone.Emblems.Reset();
+    Input.Public=&Gone;Input.LocalSeconds=7.;Feed.Observe(Input);
+    TestTrue(TEXT("An emblem gone without a delivery is told as expired"),!Feed.Lines().IsEmpty()&&Feed.Lines().Last().Text==LDTerms::EmblemExpired);
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDPublicMatchTest,"Lockdown.Rules.HUDPublicMatch",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -604,57 +636,13 @@ bool FLDHUDPublicMatchTest::RunTest(const FString& Parameters)
     // #198: the flagpole opens when the final field begins; until then its opening instant is unscheduled (MAX_int64).
     FLDPublicMatchView Public;Public.Generation=4;Public.Phase=ELDMatchPhase::Development;Public.OpenAtMs=MAX_int64;
     const FString Closed=FString(LDTerms::Development)+TEXT(" · ")+LDTerms::CaptureAfterLastRest;
-    TestEqualSensitive(TEXT("Development says the flagpole opens after the last rest and prints no countdown"),LDHUD::Circle(Public,FString(),FString(),true,500).Line,Closed);
+    TestEqualSensitive(TEXT("Development says the flagpole opens after the last rest and prints no countdown"),LDHUD::Circle(Public,true,500).Line,Closed);
     TestEqualSensitive(TEXT("A running countdown never reads 0:00 before the opening"),LDHUD::Clock(1),FString(TEXT("0:01")));
-    TestEqualSensitive(TEXT("Without the authority clock the line is the same"),LDHUD::Circle(Public,FString(),FString(),false,0).Line,Closed);
+    TestEqualSensitive(TEXT("Without the authority clock the line is the same"),LDHUD::Circle(Public,false,0).Line,Closed);
     TestTrue(TEXT("The closed line names the last rest R3"),Closed.Contains(TEXT("R3"))&&Closed.Contains(LDTerms::CapturePoint));
-    Public.Phase=ELDMatchPhase::CaptureOpen;Public.CircleState=ELDCircleState::Empty;
-    TestEqualSensitive(TEXT("An open empty zone names no one"),LDHUD::Circle(Public,FString(),FString(),true,0).Line,FString(LDTerms::CircleEmpty));
-    Public.CircleState=ELDCircleState::Contested;
-    const LDHUD::FCircleView Contested=LDHUD::Circle(Public,TEXT("玩家甲"),FString(),true,0);
-    TestTrue(TEXT("A contest without a holder names no one and shows no progress"),Contested.Line==FString(LDTerms::CircleContested)+TEXT(" · ")+LDTerms::NoProgressKept&&!Contested.bProgress);
-    {
-        FLDPublicMatchView Paused=Public;Paused.Occupier=FGuid::NewGuid();Paused.PausedProgressMs=1201;
-        const FString Contest=FString(LDTerms::CircleContested)+TEXT(" · ")+LDTerms::ProgressKept(TEXT("玩家甲"));
-        const LDHUD::FCircleView Held=LDHUD::Circle(Paused,TEXT("玩家甲"),FString(),true,0,3500,20000);
-        TestTrue(TEXT("A paused sprayer's progress shows against the approved spray in tenths"),
-            Held.Line==Contest+TEXT(" 1.2/3.5 s")&&Held.bProgress&&FMath::IsNearlyEqual(Held.Progress,1201.f/3500.f));
-        TestTrue(TEXT("Without the approved spray the paused seconds still show, without a bar"),
-            LDHUD::Circle(Paused,TEXT("玩家甲"),FString(),true,0).Line==Contest+TEXT("（1.2 s）")&&!LDHUD::Circle(Paused,TEXT("玩家甲"),FString(),true,0).bProgress);
-    }
-    Public.CircleState=ELDCircleState::Solo;Public.SoloSinceMs=100000;Public.DueAtMs=103500;
-    const LDHUD::FCircleView Solo=LDHUD::Circle(Public,TEXT("玩家甲"),FString(),true,101400);
-    TestTrue(TEXT("Spray progress runs from the public spray start to its due time"),Solo.bProgress&&FMath::IsNearlyEqual(Solo.Progress,.4f,.0001f)
-        &&Solo.Line==FString(TEXT("玩家甲 "))+LDTerms::Holding+TEXT(" · ")+LDTerms::HoldLeft+TEXT(" 2.1s"));
-    const LDHUD::FCircleView Due=LDHUD::Circle(Public,TEXT("玩家甲"),FString(),true,104000);
-    TestTrue(TEXT("Reaching the due time waits for the authority and never claims a graffiti or a winner"),Due.Progress==1.f&&Due.Line.EndsWith(TEXT("0.0s"))&&!Due.Line.Contains(LDTerms::Winner));
-    TestEqualSensitive(TEXT("An unlisted sprayer is not given an invented name"),LDHUD::Circle(Public,FString(),FString(),false,0).Line,FString(TEXT("未列名参赛者 "))+LDTerms::Holding+TEXT(" · 进度同步中"));
-    {
-        // The graffiti owner and his guard are public in every open state.
-        FLDPublicMatchView Owned=Public;Owned.GraffitiOwner=FGuid::NewGuid();Owned.GuardKeptMs=5000;
-        const LDHUD::FCircleView Repaint=LDHUD::Circle(Owned,TEXT("玩家甲"),TEXT("玩家乙"),true,101400,3500,20000);
-        TestTrue(TEXT("A sole sprayer's bar shows his spray; the line names the paused guard of the graffiti owner"),
-            Repaint.bProgress&&FMath::IsNearlyEqual(Repaint.Progress,.4f,.0001f)
-            &&Repaint.Line==FString(TEXT("玩家甲 "))+LDTerms::Holding+TEXT(" · ")+LDTerms::HoldLeft+TEXT(" 2.1s · ")+LDTerms::GraffitiOf(TEXT("玩家乙"))
-                +TEXT(" · ")+LDTerms::GuardPaused+TEXT("（")+LDTerms::GuardLeft+TEXT(" 15.0s）"));
-        FLDPublicMatchView Guarded=Owned;Guarded.CircleState=ELDCircleState::Guarded;Guarded.Occupier.Invalidate();
-        Guarded.SoloSinceMs=Guarded.DueAtMs=Guarded.GuardKeptMs=0;Guarded.GuardDueAtMs=120000;
-        const LDHUD::FCircleView Guard=LDHUD::Circle(Guarded,FString(),TEXT("玩家乙"),true,105000,3500,20000);
-        TestTrue(TEXT("A running guard counts down to its public win instant"),Guard.bProgress&&FMath::IsNearlyEqual(Guard.Progress,.25f,.0001f)
-            &&Guard.Line==LDTerms::GraffitiOf(TEXT("玩家乙"))+TEXT(" · ")+LDTerms::GuardLeft+TEXT(" 15.0s"));
-        Guarded.CircleState=ELDCircleState::Empty;Guarded.GuardDueAtMs=0;Guarded.GuardKeptMs=5000;
-        const LDHUD::FCircleView Away=LDHUD::Circle(Guarded,FString(),TEXT("玩家乙"),true,105000,3500,20000);
-        TestTrue(TEXT("2026-11-07: an owner away from the empty zone pauses his guard at its kept value"),
-            Away.Line==LDTerms::GraffitiOf(TEXT("玩家乙"))+TEXT(" · ")+LDTerms::GuardAway+TEXT("（")+LDTerms::GuardLeft+TEXT(" 15.0s）")
-            &&Away.bProgress&&FMath::IsNearlyEqual(Away.Progress,.25f,.0001f));
-        Guarded.CircleState=ELDCircleState::Contested;
-        const LDHUD::FCircleView Frozen=LDHUD::Circle(Guarded,FString(),TEXT("玩家乙"),true,105000,3500,20000);
-        TestTrue(TEXT("A contest beside the owner names the frozen guard"),Frozen.Line==FString(LDTerms::CircleContested)+TEXT(" · ")+LDTerms::NoProgressKept
-            +TEXT(" · ")+LDTerms::GraffitiOf(TEXT("玩家乙"))+TEXT(" · ")+LDTerms::GuardPaused+TEXT("（")+LDTerms::GuardLeft+TEXT(" 15.0s）")
-            &&Frozen.bProgress&&FMath::IsNearlyEqual(Frozen.Progress,.25f,.0001f));
-        Guarded.CircleState=ELDCircleState::Guarded;Guarded.GuardDueAtMs=120000;Guarded.GuardKeptMs=0;
-        TestFalse(TEXT("A running guard never claims a winner"),LDHUD::Circle(Guarded,FString(),TEXT("玩家乙"),true,125000,3500,20000).Line.Contains(LDTerms::Winner));
-    }
+    Public.Phase=ELDMatchPhase::CaptureOpen;Public.CircleState=ELDCircleState::Spraying;
+    TestTrue(TEXT("The open turf's rule line says spray, deliver at the pier, first to the score wins"),
+        LDHUD::Circle(Public,true,0).Line.Contains(TEXT("栈桥"))&&!LDHUD::Circle(Public,true,0).Line.Contains(TEXT("守")));
     FLDKillNotice Notice;Notice.Cause=ELDKillCause::Contender;
     TestEqualSensitive(TEXT("A contender kill names both public roster names"),LDHUD::KillLine(Notice,TEXT("乙"),TEXT("甲"),LDTerms::CampLow,LDTerms::CampHigh,LDTerms::CampElite,LDTerms::Boss),LDTerms::KillLine(TEXT("甲"),TEXT("乙")));
     Notice.Cause=ELDKillCause::CampHigh;
@@ -1757,18 +1745,18 @@ bool FLDHUDScoreBugTest::RunTest(const FString& Parameters)
     Public.Timeline.Stage=ELDMatchStage::FinalField;
     Bug=LDHUD::ScoreBug(Public,true,1000);
     TestTrue(TEXT("The final field is the last beat, with no clock before the showdown starts"),Bug.Beat==LDHUD::ScoreBugBeats-1&&Bug.bFinal&&Bug.Clock.IsEmpty());
-    // Seats: the lobby order, the own seat, the graffiti owner and a fresh public KO; nothing private.
+    // Seats: the lobby order, the own seat, the emblem carrier and a fresh public KO; nothing private.
     const FGuid A=FGuid::NewGuid(),B=FGuid::NewGuid();
     FLDLobbyView Lobby;
     {FLDLobbyMember Member;Member.ContenderId=A;Member.Name=TEXT("甲");Lobby.Members.Add(Member);}
     {FLDLobbyMember Member;Member.ContenderId=B;Member.Name=TEXT("乙");Lobby.Members.Add(Member);}
     TestTrue(TEXT("A seat is the roster position"),LDHUD::SeatOf(Lobby,B)==1&&LDHUD::SeatOf(Lobby,FGuid::NewGuid())==INDEX_NONE);
-    Public.GraffitiOwner=B;
+    {FLDEmblemView& Carried=Public.Emblems.AddDefaulted_GetRef();Carried.Serial=1;Carried.Carrier=B;}
     FLDKillFeedView Kills;Kills.Generation=5;
     FLDKillNotice Notice;Notice.Serial=1;Notice.Victim=A;Notice.Killer=B;Notice.Cause=ELDKillCause::Contender;Notice.OccurredAtMs=10000;Kills.Notices.Add(Notice);
     TArray<LDHUD::FSeatPlateView> Plates=LDHUD::SeatPlates(Lobby,Public,Kills,A,true,12000);
     TestTrue(TEXT("One plate per seat"),Plates.Num()==2&&Plates[0].Seat==0&&Plates[1].Seat==1);
-    TestTrue(TEXT("The own seat and the graffiti owner are marked"),Plates[0].bSelf&&!Plates[1].bSelf&&Plates[1].bGraffiti&&!Plates[0].bGraffiti);
+    TestTrue(TEXT("The own seat and the emblem carrier are marked"),Plates[0].bSelf&&!Plates[1].bSelf&&Plates[1].bCarrier&&!Plates[0].bCarrier);
     TestTrue(TEXT("A fresh public KO strikes the victim's plate"),Plates[0].bRecentKO&&!Plates[1].bRecentKO);
     Plates=LDHUD::SeatPlates(Lobby,Public,Kills,A,true,10000+int64(LDHUD::FEventFeed::LineSeconds*1000.));
     TestFalse(TEXT("The strike leaves with the feed line"),Plates[0].bRecentKO);
@@ -1815,13 +1803,14 @@ bool FLDHUDEventFeedTest::RunTest(const FString& Parameters)
     auto Texts=[&Feed](){TArray<FString> Out;for(const LDHUD::FEventLine& Line:Feed.Lines()){Out.Add(Line.Text);}return Out;};
     Feed.Observe(In);
     TestTrue(TEXT("Joining mid-match replays neither old kills nor the state already in place"),Feed.Lines().IsEmpty());
-    // A fresh kill, the flagpole opening, a new drop landing, the Boss appearing, a new leader and a new graffiti owner.
+    // A fresh kill, the flagpole opening, a new drop landing, the Boss appearing, a new leader and the final's emblem minted.
     FLDKillNotice Fresh;Fresh.Serial=2;Fresh.Cause=ELDKillCause::Contender;Fresh.Victim=Self;Fresh.Killer=Rival;Fresh.OccurredAtMs=19500;Kills.Notices.Add(Fresh);
     Public.Phase=ELDMatchPhase::CaptureOpen;Public.Airdrop.Serial=2;Public.Airdrop.Phase=ELDAirdropPhase::Landed;Public.Boss.Phase=ELDBossPhase::Alive;
-    Public.Leader.Leader=Self;Public.GraffitiOwner=Rival;
+    Public.Leader.Leader=Self;
+    {FLDEmblemView& Minted=Public.Emblems.AddDefaulted_GetRef();Minted.Serial=1;Minted.Carrier=Rival;Minted.ExpireAtMs=80000;}
     In.LocalSeconds=101;Feed.Observe(In);
     const TArray<FString> Told={LDTerms::KillLine(TEXT("甲"),TEXT("你")),FString(LDTerms::CaptureOpened),FString(LDTerms::AirdropLanded),LDTerms::BossAppeared(LDTerms::Boss),
-        LDTerms::LeaderSelf(),LDTerms::GraffitiSprayed(TEXT("甲"))};
+        LDTerms::LeaderSelf(),LDTerms::EmblemMinted(TEXT("甲"))};
     TestTrue(TEXT("Each change is told once, oldest first so the newest sits at the bottom"),Texts()==Told);
     TestTrue(TEXT("Lines about the player are highlighted"),Feed.Lines()[0].bSelf&&!Feed.Lines()[1].bSelf&&Feed.Lines()[4].bSelf&&!Feed.Lines()[5].bSelf);
     {
@@ -1845,22 +1834,17 @@ bool FLDHUDEventFeedTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Each line leaves after its five seconds"),Feed.Lines().Num()==2&&Feed.Lines()[0].Text==LDTerms::AirdropOwnClaim());
     In.LocalSeconds=110;Feed.Observe(In);
     TestTrue(TEXT("All lines are gone once their time is up"),Feed.Lines().IsEmpty());
-    // Contest and leaving pause the current owner's guard; only a new owner resets it.
-    Public.CircleState=ELDCircleState::Contested;Public.GuardKeptMs=4000;In.LocalSeconds=111;Feed.Observe(In);
-    TestTrue(TEXT("A guard freezing is no event line"),Feed.Lines().IsEmpty());
-    Public.CircleState=ELDCircleState::Solo;In.LocalSeconds=112;Feed.Observe(In);
-    TestTrue(TEXT("Leaving a frozen guard does not announce a reset"),Feed.Lines().IsEmpty());
-    In.LocalSeconds=113;Feed.Observe(In);
-    TestEqual(TEXT("An unchanged paused guard tells nothing"),Feed.Lines().Num(),0);
-    Public.CircleState=ELDCircleState::Guarded;Public.GuardDueAtMs=50000;In.LocalSeconds=114;Feed.Observe(In);
-    TestEqual(TEXT("A guard that runs again tells nothing"),Feed.Lines().Num(),0);
-    Public.CircleState=ELDCircleState::Empty;Public.GuardDueAtMs=0;Public.GuardKeptMs=4500;In.LocalSeconds=114.5;Feed.Observe(In);
-    TestEqual(TEXT("A guard paused by its owner leaving the empty zone is no reset line"),Feed.Lines().Num(),0);
-    Public.GraffitiOwner=Self;Public.GuardKeptMs=0;In.LocalSeconds=115;Feed.Observe(In);
-    TestTrue(TEXT("A successful repaint announces the new owner once"),
-        Feed.Lines().Num()==1&&Feed.Lines()[0].Text==LDTerms::GraffitiSprayed(TEXT("你"))&&Feed.Lines()[0].bSelf);
+    // Sprays starting and freezing on the turf are the strip's, never feed lines; the emblem running out is told once.
+    {FLDSprayView& Spray=Public.Sprays.AddDefaulted_GetRef();Spray.Contender=Self;Spray.bRunning=true;Spray.SinceMs=19000;}
+    Public.CircleState=ELDCircleState::Spraying;In.LocalSeconds=111;Feed.Observe(In);
+    TestTrue(TEXT("A spray starting is no event line"),Feed.Lines().IsEmpty());
+    Public.Sprays[0].bRunning=false;Public.Sprays[0].KeptMs=1000;In.LocalSeconds=112;Feed.Observe(In);
+    TestTrue(TEXT("A spray frozen by a zone is no event line"),Feed.Lines().IsEmpty());
+    Public.Emblems.Reset();In.LocalSeconds=115;Feed.Observe(In);
+    TestTrue(TEXT("An emblem gone without a delivery is told as expired once, to everyone"),
+        Feed.Lines().Num()==1&&Feed.Lines()[0].Text==LDTerms::EmblemExpired&&!Feed.Lines()[0].bSelf);
     // A new match starts empty and does not tell the state it opens with.
-    Public.Generation=4;Kills.Generation=4;Kills.Notices.Reset();Public.GraffitiOwner.Invalidate();Public.GuardDueAtMs=0;Public.GuardKeptMs=0;In.LocalSeconds=120;Feed.Observe(In);
+    Public.Generation=4;Kills.Generation=4;Kills.Notices.Reset();Public.Sprays.Reset();In.LocalSeconds=120;Feed.Observe(In);
     TestTrue(TEXT("A new match starts with an empty feed"),Feed.Lines().IsEmpty());
     // #198 outer §5: a drop expiring unclaimed, the Boss leaving, and camp markers revealed, taken and expiring.
     Public.Airdrop.Serial=3;Public.Airdrop.Phase=ELDAirdropPhase::Expired;Public.Boss.Phase=ELDBossPhase::Left;Public.Boss.KilledBy.Invalidate();
@@ -2676,16 +2660,16 @@ bool FLDHUDLiveSkillTooltipTest::RunTest(const FString& Parameters)
     if(!TestTrue(TEXT("Approved runtime content loads"),LDDemoEntry::LoadRuntimeContent(Snapshot,Error)&&Snapshot.IsValid())){return false;}
     const FLDDemoContentDefinitions& Content=Snapshot->Get();
 
-    // The directional Q delivery with card_big_one and build_blaze installed, and 25 CooldownHaste.
+    // The directional Q delivery with card_encore and build_blaze installed, and 25 CooldownHaste.
     const FName SkillId(TEXT("craft_q_directional"));
     const FLDDemoAbilityDefinition* Ab=Content.Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& A){return A.Id==TEXT("craft_q_directional");});
-    const FLDDemoCardDefinition* BigOne=Content.Cards.FindByPredicate([](const FLDDemoCardDefinition& C){return C.Id==TEXT("card_big_one");});
-    if(!TestTrue(TEXT("Catalog contains craft_q_directional and card_big_one"),Ab&&BigOne)){return false;}
+    const FLDDemoCardDefinition* Encore=Content.Cards.FindByPredicate([](const FLDDemoCardDefinition& C){return C.Id==TEXT("card_encore");});
+    if(!TestTrue(TEXT("Catalog contains craft_q_directional and card_encore"),Ab&&Encore)){return false;}
 
     FLDProgressionView Build;Build.bValid=true;Build.Generation=1;Build.Life=1;Build.Level=5;
     FLDActiveSlotView SlotQ;SlotQ.Slot=0;SlotQ.DefinitionId=SkillId;
     Build.Actives={SlotQ};
-    FLDCardInstanceView C1;C1.Serial=1;C1.DefinitionId=TEXT("card_big_one");C1.Target.Kind=ELDCardTargetKind::Skill;C1.Target.Active=SkillId;
+    FLDCardInstanceView C1;C1.Serial=1;C1.DefinitionId=TEXT("card_encore");C1.Target.Kind=ELDCardTargetKind::Skill;C1.Target.Active=SkillId;
     FLDCardInstanceView C2;C2.Serial=2;C2.DefinitionId=TEXT("build_blaze");C2.Target.Kind=ELDCardTargetKind::Skill;C2.Target.Active=SkillId;
     FLDCardInstanceView StoredCard;StoredCard.Serial=4;StoredCard.DefinitionId=TEXT("card_practice");
     Build.Cards={C1,C2,StoredCard};
@@ -2730,21 +2714,23 @@ bool FLDHUDLiveSkillTooltipTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("An unlimited skill shows its zero cost with cards installed"),UnlimitedTip.FinalMomentumCostP2,int64(0));
     OwnCombat.bUnlimitedSkills=false;
 
-    // #328 §4.4: 6-player tactical scoreboard combines roster, leader crown, graffiti guard bar and sighted skills.
+    // #328 §4.4: 6-player tactical scoreboard combines roster, leader crown, the final turf's spray bar and sighted skills.
     FLDPublicMatchView Public;Public.Generation=1;Public.Phase=ELDMatchPhase::CaptureOpen;
     const FGuid SelfId(1,0,0,1),RivalId(2,0,0,2);
     Public.Leader.Leader=RivalId;Public.Leader.LeaderLevel=8;
-    // A quarter of the guard left at NowMs = 8000 (held 3/4).
-    Public.GraffitiOwner=RivalId;Public.CircleState=ELDCircleState::Guarded;Public.GuardDueAtMs=8000+Content.Parameters.CaptureGuardMs/4;
+    // The rival has sprayed three quarters of the turf at NowMs = 8000.
+    Public.Showdown.bStarted=true;Public.Showdown.SprayMs=8000;Public.Showdown.WinScore=2;Public.CircleState=ELDCircleState::Spraying;
+    {FLDSprayView& Spray=Public.Sprays.AddDefaulted_GetRef();Spray.Contender=RivalId;Spray.Presentation=1;Spray.bRunning=true;Spray.SinceMs=2000;}
     FLDLobbyView Lobby;Lobby.Members={{SelfId,TEXT("我方"),ELDContenderKind::Human,true,true},{RivalId,TEXT("敌王"),ELDContenderKind::Human,false,true}};
     FLDKillFeedView Feed;
     TMap<FGuid,LDHUD::FTacticalSighting> Sightings;
     LDHUD::FTacticalSighting SeenRival;SeenRival.Presentation=1;SeenRival.LastSeenLevel=9;SeenRival.RevealedActives[0]=Ab->NativeId;
     Sightings.Add(RivalId,SeenRival);
     const TArray<LDHUD::FTacticalScoreRow> TacRows=LDHUD::BuildTacticalScoreboard(Public,Feed,Lobby,SelfId,Sightings,&Build,&Content,true,8000);
-    TestTrue(TEXT("Tactical scoreboard lists contenders with crown, sighted level, live guard bar and sighted skill"),
+    TestTrue(TEXT("Tactical scoreboard lists contenders with crown, sighted level, live spray bar and sighted skill"),
         TacRows.Num()==2&&TacRows[1].bLeaderCrown&&TacRows[1].LevelText==TEXT("Lv.9")
-        &&TacRows[1].GraffitiFraction>0.5f&&!TacRows[1].ActiveNames[0].IsEmpty());
+        &&FMath::IsNearlyEqual(TacRows[1].SprayFraction,.75f)&&TacRows[1].SprayText==TEXT("6.0s / 8s")&&!TacRows[1].ActiveNames[0].IsEmpty());
+    TestTrue(TEXT("A contender not spraying shows an empty spray bar"),TacRows[0].SprayFraction==0.f&&TacRows[0].SprayText==TEXT("0.0s / 8s"));
     return true;
 }
 

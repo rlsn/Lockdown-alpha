@@ -451,17 +451,17 @@ FString ULDSceneAuthoringLibrary::GameplayTraversalAudit(UWorld* World, int32 Pa
     Report->SetNumberField(TEXT("field_nav_polygons"),Field.Num());
     Report->SetNumberField(TEXT("capsule_radius_cm"),Capsule.GetCapsuleRadius());
     Report->SetNumberField(TEXT("capsule_half_height_cm"),Capsule.GetCapsuleHalfHeight());
-    // Turf Rush on the field streets: every delivery gate has at least two separate walkable routes from every turf.
+    // Turf Rush on the field streets: the delivery gate has at least two separate walkable routes from the capture turf.
     {
         FRouteGrid RouteGrid;
         for(const int32 Index:Field){RouteGrid.Add(Nodes[Index].Vertices);}
         TArray<const FLDDemoWorldAnchor*> Turfs,Gates;
         for(const auto& Anchor:Registry->GetGeometry()->Anchors)
         {
-            if(Anchor.Kind==ELDDemoWorldAnchorKind::FinalTurf){Turfs.Add(&Anchor);}
+            if(Anchor.Kind==ELDDemoWorldAnchorKind::Capture){Turfs.Add(&Anchor);}
             if(Anchor.Kind==ELDDemoWorldAnchorKind::FinalDelivery){Gates.Add(&Anchor);}
         }
-        FRows RouteRows;bool bRoutesPassed=Turfs.Num()==LDDemoWorld::FinalTurfCount&&Gates.Num()==LDDemoWorld::FinalDeliveryCount;
+        FRows RouteRows;bool bRoutesPassed=Turfs.Num()==1&&Gates.Num()==LDDemoWorld::FinalDeliveryCount;
         for(const auto* Turf:Turfs){for(const auto* Gate:Gates)
         {
             FVector From,To;

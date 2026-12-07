@@ -236,6 +236,28 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Hit.TargetMaxHPRatioBp=0;
         Hit.TargetHPRatioBp=0;
     }
+    const bool bDirectFromOther=IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId;
+    // juggle: another skill of the holder striking the body its host knocked, still in flight, hits harder and pushes it
+    // again as far as the host did (once per flight; the new push marks it again for the skill that dealt it).
+    // The mark holds only while the push it rides still moves the body: a wall that stopped it early or a later knockback
+    // voids it.
+    TOptional<FLDDamageFactor> JuggleFactor;
+    const auto* Flying=Cast<ULDCharacterMovementComponent>(Actor->GetCharacterMovement());
+    const bool bJuggled=Body->JuggleUntilMs>=NowMs && Body->JuggleSerial==Body->KnockbackSerial && Flying && Flying->IsDashing();
+    if (!Hit.RecordedDamageP2.IsSet() && Source && bDirectFromOther && Hit.Source.Kind==ELDCombatSourceKind::Learned && bJuggled
+        && Body->JuggleHolder==Source->Victim.EntityId && Body->JuggleFrom!=Hit.Source.DefinitionId && !bProtected)
+    {
+        JuggleFactor=FLDDamageFactor{Body->JuggleCard,Body->JuggleBonusBp};
+        if (!Hit.bKnockbackPull && Hit.KnockbackCm<Body->JuggleKnockCm)
+        {
+            Hit.KnockbackCm=Body->JuggleKnockCm;
+            Hit.KnockbackMs=FMath::Max<int64>(Hit.KnockbackMs,Body->JuggleKnockMs);
+            Hit.KnockbackSource=Hit.Source;
+        }
+        LedgerCardTriggered(*Source,Body->JuggleCard);
+        Body->JuggleHolder.Invalidate();
+        Body->JuggleUntilMs=0;
+    }
     const bool bRecordedDamage=Hit.RecordedDamageP2.IsSet();
     const bool bCritical=Hit.bCritical;
     FLDDamageEvaluationInput Evaluation;
@@ -248,6 +270,17 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     if (Hit.MaxHPRatioBp!=0) { Evaluation.SourceMaxHPP2=Hit.SourceMaxHPP2; }
     // The #147 shared breach cuts the resistance by its stacks' flat terms.
     Evaluation.TargetResistanceP2=bRecordedDamage ? 0 : LDCombatKeywords::BreachedResistanceP2(Defence.ResistP2,Body->SharedBreach,NowMs,Keywords);
+    // chase_steal: the holder's own hits ignore its layers' share of the chased body's resistance (no other body's hits do).
+    if (!bRecordedDamage && Source && Evaluation.TargetResistanceP2.IsSet())
+    {
+        if (const int32 Stacks=ChaseStacksOn(*Source,*Body,NowMs); Stacks>0)
+        {
+            FChaseTerms Chase;
+            if (!ChaseTermsOf(Source->AttributeProjection,Chase,Error)) { return false; }
+            const int64 IgnoredP2=Chase.ResistP2>0 && Stacks>MAX_int64/Chase.ResistP2 ? MAX_int64 : int64(Stacks)*Chase.ResistP2;
+            Evaluation.TargetResistanceP2=FMath::Max<int64>(0,Evaluation.TargetResistanceP2.GetValue()-IgnoredP2);
+        }
+    }
     Evaluation.TargetHPP2=Body->Resources.HpP2;
     const int64 ShieldBeforeP2=Body->Resources.ShieldP2;
     Evaluation.TargetShieldP2=ShieldBeforeP2;
@@ -258,6 +291,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     TArray<FLDDamageFactor> Factors;
     TArray<FLDCombatSetupMark> SetupTaken;
     if (!bRecordedDamage && !HitFactors(Source,*Body,Hit,NowMs,Factors,SetupTaken,Error)) { return false; }
+    if (JuggleFactor.IsSet()) { Factors.Add(JuggleFactor.GetValue()); }
     bool bFactorCapped=false;
     if (!LDTactical::DamageFactorProduct(Factors,Content->Get().Parameters.DamageFactorTechCapBp,Evaluation.DamageFactorBp,
         bFactorCapped,Error))
@@ -665,6 +699,26 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         { return Each.Contributor==Hit.CreditOwner && Each.Skill==Hit.Source.DefinitionId; });
         if (!Row) { Row=&Body->SkillContributions.AddDefaulted_GetRef(); Row->Contributor=Hit.CreditOwner; Row->Skill=Hit.Source.DefinitionId; }
         Row->AtMs=NowMs;
+    }
+    // hp_paid_damage: the release's first native hit settles the health it paid as added damage, from the release's own
+    // snapshot (its caster may have died since).
+    if (!bProtected && IsNativeDirectHit(Hit) && Hit.SourceEntity!=Body->Victim.EntityId && Hit.CastLedger
+        && Hit.CastLedger->PaidHealthDamageP2>0)
+    {
+        FLDCombatHit Paid;
+        Paid.HitId=FGuid::NewGuid();
+        Paid.EffectId=Hit.EffectId;
+        Paid.Target=Hit.Target;
+        Paid.SourceBody=Hit.SourceBody;
+        Paid.SourceEntity=Hit.SourceEntity;
+        Paid.CreditOwner=Hit.CreditOwner;
+        Paid.Source=Hit.CastLedger->PaidHealthCard;
+        Paid.HitClass=ELDCombatHitClass::Ability;
+        Paid.BaseP2=Hit.CastLedger->PaidHealthDamageP2;
+        Paid.bAddedDamage=true;
+        Hit.CastLedger->PaidHealthDamageP2=0;
+        PendingHits.Add(MoveTemp(Paid));
+        if (Source) { LedgerCardTriggered(*Source,Hit.CastLedger->PaidHealthCard.DefinitionId); }
     }
     // Cards on this committed hit (both sides; LDCombatCards.cpp).
     if (!bProtected && !OnCardHit(Hit,*Body,Source,Damage,NowMs,Error)) { return false; }
@@ -1277,6 +1331,23 @@ bool ALDCombatDirector::RefreshTemporary(FLDBodyCombatState& Body, ALDCharacter*
         Bonus.Stat=ELDDemoBonusStat::AttackSpeedBonusRatio;
         Bonus.Amount=CardHasteBp;
         Terms.Bonuses.Add(Bonus);
+    }
+    // chase_steal: the holder runs faster by every layer's share; a chased body is slowed by the strongest chase on it (the
+    // strongest slow of all, as any slow).
+    const FLDBodyCombatState* Chased=Body.ChaseStacks>0 ? FindBody(Body.ChaseTarget) : nullptr;
+    if (const int32 Stacks=Chased ? ChaseStacksOn(Body,*Chased,NowMs) : 0; Stacks>0)
+    {
+        FChaseTerms Chase;
+        if (!ChaseTermsOf(Body.AttributeProjection,Chase,Error)) { return false; }
+        FLDDemoStatBonus Bonus;
+        Bonus.Stat=ELDDemoBonusStat::MoveSpeedBonusRatio;
+        Bonus.Amount=int64(Stacks)*Chase.MoveBp;
+        if (Bonus.Amount>0) { Terms.Bonuses.Add(Bonus); }
+    }
+    {
+        int64 ChasedBp=0;
+        if (!ChaseSlowOn(Body,NowMs,ChasedBp,Error)) { return false; }
+        Terms.MoveSlowBp=FMath::Max(Terms.MoveSlowBp,ChasedBp);
     }
     // card_eagle_stance: +AttackRangeCmFlat while standing still >= delay (plus linger after moving).
     if (IsEagleStanceActive(Body,NowMs))

@@ -42,7 +42,7 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 | 升级、开局、胜负、场地流程、野外事件、终局地盘与徽章 | `FLDAudioCueTracker` 采样的本人成长、本人战斗投影（拾取血包或回复球、符文生效回执 `LastRuneAtMs`（同种刷新也响）、掏兜层数上升、复活保护结束、技能槽开放、二手贩子回执）与公开数据（`FLDPublicMatchView`、击杀播报里的悬赏），每场首个样本只做基线 |
 | Boss 起手 | 可见营地身体的施法起手，外观是 Boss 档怪物时加 `BossTell` |
 | 属性档位、构筑页与菜单 | HUD 的档位提示（`LDHUD::MilestoneCue`）、终局提示（`LDHUD::MilestoneNoticeCue`、盾在人在从有到破）、构筑回执（`LDHUD::BuildAppliedCue`）、工坊里技能凑成另一个配方（`UIRecipe`）、开局休息首次出现今日热点牌（`DailyReveal`）、冷却就绪的闪光、加点飞入、席位离开的 RPC 与界面本地状态 |
-| 本人喷漆 | 本人单独占圈喷漆期间循环 `TurfSprayLoop`；离开时若是对手进圈冻结了进度，响 `TurfPaused` |
+| 本人喷漆 | 本人在终局地盘的喷漆推进期间循环 `TurfSprayLoop`；被他人画地停表时停下并响 `TurfPaused`（离圈、喷满不响） |
 | 阶段倒计时 | 按共享时钟：野外段与终局结束前 `EndingWarnMs` 响 `FieldEnding`，最后 `FieldCountdownTicks` 个整秒各响一次 `CountdownTick`（第一下与警告同时）；休息的返场倒计时最后 `CountdownTicks` 个整秒各一下，暂停时不响。两次样本间跨过的几秒只响一下 |
 | 携带者提示 | 终局里只要有人带着徽章，所有人按共享时钟每 `FLDAudioCueTracker::CarrierPingMs` 听一次 `CarrierPing`（拾取本身不响它）；样本间隔过长只补一声，从那一刻重新计时 |
 

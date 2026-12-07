@@ -356,7 +356,7 @@ private:
     UPROPERTY() TObjectPtr<USizeBox> EventFeedSpot;
     LDHUD::FEventFeed EventFeed;
     void PaintFeed(const LDUIPaint::FContext& P) const;
-    // #328 §4.4: the hold-Tab tactical scoreboard (seat plate, crown, last-seen level, guard bar, K/D/A, Q/W/E icons, final mod),
+    // #328 §4.4: the hold-Tab tactical scoreboard (seat plate, crown, last-seen level, final spray bar, K/D/A, Q/W/E icons, final mod),
     // painted from ScoreBoard by PaintScoreboard.
     UPROPERTY() TObjectPtr<UBorder> ScorePanel;
     UPROPERTY() TObjectPtr<USizeBox> ScoreSpot;

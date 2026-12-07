@@ -10,15 +10,10 @@
 #include "World/LDFieldPacing.h"
 #include "LDCaptureTypes.generated.h"
 
-// Spray zone state. Solo: exactly one effective contender is inside and he is not the graffiti owner, so he sprays.
-// Contested: two or more effective contenders are inside. Guarded: the graffiti owner is the only one inside; he
-// never sprays his own graffiti. Cooling (Turf Rush): the turf minted an emblem and waits to reopen; nothing progresses.
+// The final turf (App Spec §2.2). Empty: open with nobody spraying. Spraying: open, at least one contender sprays or
+// holds progress frozen by a zone. Closed: a spray minted this wave's emblem; the turf reopens after the emblem is gone.
 UENUM()
-enum class ELDCircleState : uint8 { NotOpen, Empty, Solo, Contested, Guarded, Cooling };
-
-// How the current graffiti came to its owner: a completed spray.
-UENUM()
-enum class ELDGraffitiCause : uint8 { None, Sprayed };
+enum class ELDCircleState : uint8 { NotOpen, Empty, Spraying, Closed };
 // Turf Rush (App Spec §2.2): ScoreReached = a contender delivered the winning score; ScoreTimeout = the final field ran out
 // and the objective standing chose the champion; NoChampion = nobody qualified or a tie.
 UENUM()
@@ -26,7 +21,7 @@ enum class ELDMatchEndReason : uint8 { None, ScoreReached, HostEnded, ScoreTimeo
 // What decided the champion, for the winner moment (App Spec §7): Delivery = the winning delivery (ScoreReached); the
 // others are the timeout criterion that first separated the champion from every other contender (App Spec §2.2).
 UENUM()
-enum class ELDResultDecider : uint8 { None, Delivery, Score, EarlierScore, TurfsHeld, GuardTime };
+enum class ELDResultDecider : uint8 { None, Delivery, Score, EarlierScore, Sprays };
 
 // Public cause class of a contender death. Never names the fatal skill, item or build.
 UENUM()
@@ -121,25 +116,17 @@ struct FLDBossView
     UPROPERTY() int64 DownAtMs = 0;
 };
 
-// Turf Rush (App Spec §2.2): one turf, public to every connection. Same state meaning as the main flagpole fields of
-// FLDPublicMatchView; Cooling lasts until CoolUntilMs, keeping the owner. OwnerPresentation is the owner's roster slot.
+// One contender's spray on the final turf, public to every connection: running from SinceMs (progress = now - SinceMs)
+// or frozen at KeptMs while another contender's 画地 zone holds him. Presentation is his roster slot (the body tint key).
 USTRUCT()
-struct FLDTurfView
+struct FLDSprayView
 {
     GENERATED_BODY()
-    UPROPERTY() uint8 Index = 0;
-    UPROPERTY() FVector CentreCm = FVector::ZeroVector;
-    UPROPERTY() float RadiusCm = 0;
-    UPROPERTY() ELDCircleState CircleState = ELDCircleState::NotOpen;
-    UPROPERTY() FGuid Occupier;
-    UPROPERTY() int64 SoloSinceMs = 0;
-    UPROPERTY() int64 DueAtMs = 0;
-    UPROPERTY() int64 PausedProgressMs = 0;
-    UPROPERTY() FGuid Owner;
-    UPROPERTY() uint8 OwnerPresentation = 0;
-    UPROPERTY() int64 GuardDueAtMs = 0;
-    UPROPERTY() int64 GuardKeptMs = 0;
-    UPROPERTY() int64 CoolUntilMs = 0;
+    UPROPERTY() FGuid Contender;
+    UPROPERTY() uint8 Presentation = 0;
+    UPROPERTY() bool bRunning = false;
+    UPROPERTY() int64 SinceMs = 0;
+    UPROPERTY() int64 KeptMs = 0;
 };
 
 // A delivery gate of the final arena.
@@ -151,14 +138,14 @@ struct FLDDeliveryGateView
     UPROPERTY() float RadiusCm = 0;
 };
 
-// An emblem: carried (Carrier valid, PositionCm his foot at the last public refresh; DeliverDueAtMs while he stands in a
-// gate) or on the ground until ExpireAtMs. A carrier's marker never makes his body visible or targetable.
+// The wave's emblem: carried (Carrier valid, PositionCm his foot at the last public refresh; DeliverDueAtMs while he
+// stands in the gate) or on the ground. It vanishes at ExpireAtMs, counted from its mint, carried or not. A carrier's
+// marker never makes his body visible or targetable.
 USTRUCT()
 struct FLDEmblemView
 {
     GENERATED_BODY()
     UPROPERTY() uint64 Serial = 0;
-    UPROPERTY() uint8 SourceTurf = 0;
     UPROPERTY() FGuid Carrier;
     UPROPERTY() FVector PositionCm = FVector::ZeroVector;
     UPROPERTY() int64 ExpireAtMs = 0;
@@ -174,8 +161,8 @@ struct FLDTurfScoreView
     UPROPERTY() int32 Score = 0;
 };
 
-// Whole-room spray and guard state. It names at most the spray progress holder and the graffiti owner and never
-// lists bodies in the zone, hidden positions, protection or private build data. Live time comes from DemoClock.
+// Whole-room match state. The final turf lists every contender's spray (the turf is a public objective) and never hidden
+// positions, protection or private build data. Live time comes from DemoClock.
 USTRUCT()
 struct FLDPublicMatchView
 {
@@ -187,26 +174,13 @@ struct FLDPublicMatchView
     UPROPERTY() int64 StartedAtMs = 0;
     UPROPERTY() int64 OpenAtMs = 0;
     UPROPERTY() ELDCircleState CircleState = ELDCircleState::NotOpen;
-    // The spray progress holder: the sole sprayer while Solo, or the contender whose spray progress a contest has
-    // paused while Contested. Invalid otherwise.
-    UPROPERTY() FGuid Occupier;
     UPROPERTY() uint64 CaptureEpoch = 0;
-    // Solo only. After a resume SoloSinceMs is the resume instant minus the paused progress,
-    // so DueAtMs is the real instant the graffiti is sprayed.
-    UPROPERTY() int64 SoloSinceMs = 0;
-    UPROPERTY() int64 DueAtMs = 0;
-    // Contested with a holder only: his spray progress frozen by the contest.
-    UPROPERTY() int64 PausedProgressMs = 0;
-    // The contender whose graffiti the flagpole shows; invalid while it is bare. GraffitiPresentation is the owner's
-    // public identity slot (his start roster position, the body tint key), zero without an owner.
-    UPROPERTY() FGuid GraffitiOwner;
-    UPROPERTY() uint8 GraffitiPresentation = 0;
-    // Why the owner holds it (None exactly without an owner); announcements read this fact, never the guard progress.
-    UPROPERTY() ELDGraffitiCause GraffitiCause = ELDGraffitiCause::None;
-    // With an owner: the real instant the running guard wins (Guarded), or the guard progress kept while it is paused
-    // (Empty: the owner is away) or frozen by a challenger in the zone (Solo or Contested). Both zero without an owner.
-    UPROPERTY() int64 GuardDueAtMs = 0;
-    UPROPERTY() int64 GuardKeptMs = 0;
+    // Final field only: the turf circle, every spray in roster order and, while Closed after the emblem left, the
+    // scheduled reopening (0 while the emblem is still out).
+    UPROPERTY() FVector TurfCentreCm = FVector::ZeroVector;
+    UPROPERTY() float TurfRadiusCm = 0;
+    UPROPERTY() TArray<FLDSprayView> Sprays;
+    UPROPERTY() int64 ReopenAtMs = 0;
     UPROPERTY() FGuid ResultId;
     UPROPERTY() FLDAirdropView Airdrop;
     UPROPERTY() FLDLeaderView Leader;
@@ -216,8 +190,7 @@ struct FLDPublicMatchView
     // #198: the outer timeline (rest steps, field segment and T).
     UPROPERTY() FLDTimelineView Timeline;
     UPROPERTY() FLDShowdownView Showdown;
-    // Turf Rush, final field only: the turfs, the delivery gates, the emblems out and every contender's score.
-    UPROPERTY() TArray<FLDTurfView> Turfs;
+    // Turf Rush, final field only: the delivery gates, the emblem out and every contender's score.
     UPROPERTY() TArray<FLDDeliveryGateView> Gates;
     UPROPERTY() TArray<FLDEmblemView> Emblems;
     UPROPERTY() TArray<FLDTurfScoreView> Scores;
@@ -325,7 +298,6 @@ struct FLDResultRow
     UPROPERTY() uint64 Deaths = 0;
     UPROPERTY() uint8 FinalLevel = 0;
     UPROPERTY() uint64 Assists = 0;
-    UPROPERTY() int64 BankedGuardMs = 0;
     UPROPERTY() uint32 CompletedSprays = 0;
     // Turf Rush: emblems delivered.
     UPROPERTY() int32 TurfScore = 0;
@@ -351,9 +323,8 @@ struct FLDResultView
     UPROPERTY() int64 DurationMs = 0;
     UPROPERTY() TArray<FLDResultRow> Rows;
     // The winner moment's facts (App Spec §7), None when the authority did not record them: the decider, for a Delivery
-    // the gate's index in the public showdown gates and the delivered emblem's number, and the champion's feet.
+    // the delivered emblem's number, and the champion's feet.
     UPROPERTY() ELDResultDecider Decider = ELDResultDecider::None;
-    UPROPERTY() uint8 DecidingGate = 0;
     UPROPERTY() int32 DecidingEmblem = 0;
     UPROPERTY() FVector WinnerAtCm = FVector::ZeroVector;
 };

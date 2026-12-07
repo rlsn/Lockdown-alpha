@@ -16,7 +16,6 @@ def played(index, opponents=7, reason="ScoreTimeout"):
     """A full-room match as the telemetry writes it: every AI chose, learned and gained XP."""
     value = match(index, opponents=opponents, winner_slot=0)
     value["reason"] = reason
-    value["guard_success_ms"] = 20000 if reason == "ScoreReached" else -1
     for row in value["contenders"]:
         if row["kind"] == "OpponentAI":
             row["curve"]["xp"] = [10 * i for i in range(len(row["curve"]["t_ms"]))]
@@ -200,7 +199,7 @@ class CommandLineTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             self.run_judge(directory, [played(1), played(2), played(3)], ["LogLDCombat: Error: LD_DEMO_AUTHORITY_FAULT step"])
-            (directory / "Match02.json").write_text('{"schema": 5, "match": 2,', encoding="utf-8")
+            (directory / "Match02.json").write_text('{"schema": 6, "match": 2,', encoding="utf-8")
             done = self.run_judge_only(directory)
             self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
             self.assertIn("FAILED: Unreadable evidence file Match02.json", done.stdout)

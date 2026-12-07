@@ -221,7 +221,7 @@ bool FLDCaptureCombatInterruptTest::RunTest(const FString& Parameters)
         return FLDCaptureEventTime::FromSeconds(Seconds, Event.Time, Error) && Mode->CaptureReducer.Enqueue(Event, Error);
     };
     // Open at 0 with a 100 ms spray; the rival sprays alone from 1 ms, the others stay outside.
-    if (!Mode->CaptureReducer.Begin(0, 100, 5000, 12000, Error)
+    if (!Mode->CaptureReducer.Begin(0, 100, Error)
         || !Fact(ELDCaptureEventKind::Joined, RivalBody, .001, ELDCommitPhase::RespawnsAndWorld, true)
         || !Fact(ELDCaptureEventKind::Joined, AttackerBody, .001, ELDCommitPhase::RespawnsAndWorld, false)
         || !Fact(ELDCaptureEventKind::Joined, ControllerBody, .001, ELDCommitPhase::RespawnsAndWorld, false))
@@ -267,6 +267,14 @@ bool FLDCaptureCombatInterruptTest::RunTest(const FString& Parameters)
             && Mode->FinishAuthorityStep(*Driver, Error);
     };
     const FLDBodyCombatState& Sprayer = Driver->Bodies.FindChecked(RivalActor);
+    // The rival's running spray started at SinceMs (no ratchet floors here, so a hard control restarts it from zero).
+    const auto SprayingSince = [&](int64 SinceMs)
+    {
+        TArray<FLDSprayProgress> Sprays;
+        Mode->CaptureReducer.ReadSprays(Sprays);
+        return Mode->CaptureReducer.GetState() == ELDCircleState::Spraying && Sprays.Num() == 1 && Sprays[0].Contender == Rival
+            && Sprays[0].bRunning && Sprays[0].SinceMs == SinceMs;
+    };
 
     FLDCombatHit Damage = Hit(AttackerBody, 1000);
     FLDCombatHit Slow = Hit(AttackerBody, 0);
@@ -276,9 +284,7 @@ bool FLDCaptureCombatInterruptTest::RunTest(const FString& Parameters)
     Disarm.DisarmDurationMs = 500;
     if (!TestTrue(FString::Printf(TEXT("Damage, slow and disarm step: %s"), *Error), Step(10, {Damage, Slow, Disarm}))) { return false; }
     TestTrue(TEXT("Ordinary damage, a slow and a disarm leave the spray running"),
-        Sprayer.Resources.HpP2 < 100000 && Mode->CaptureReducer.GetState() == ELDCircleState::Solo
-        && Mode->CaptureReducer.GetOccupier() == Rival && Mode->CaptureReducer.GetSoloSinceMs() == 1
-        && Mode->CaptureReducer.GetDueAtMs() == 101);
+        Sprayer.Resources.HpP2 < 100000 && SprayingSince(1));
     TestTrue(TEXT("The damage is the attacker's assist contribution"), Sprayer.AssistContributions.ContainsByPredicate(
         [&](const FLDAssistContribution& Each) { return Each.Contributor == Attacker && Each.LastAtMs == 10; }));
 
@@ -286,8 +292,7 @@ bool FLDCaptureCombatInterruptTest::RunTest(const FString& Parameters)
     Stun.StunDurationMs = 300;
     if (!TestTrue(FString::Printf(TEXT("Stun step: %s"), *Error), Step(20, {Stun}))) { return false; }
     TestTrue(TEXT("A stun from a real hit clears the spray at its instant; still alone, the rival restarts from zero"),
-        Mode->CaptureReducer.GetState() == ELDCircleState::Solo && Mode->CaptureReducer.GetOccupier() == Rival
-        && Mode->CaptureReducer.GetSoloSinceMs() == 20 && Mode->CaptureReducer.GetDueAtMs() == 120);
+        SprayingSince(20));
     TestTrue(TEXT("The damage-free stun is its owner's assist contribution, recorded once by the control path"),
         Sprayer.AssistContributions.FilterByPredicate(
             [&](const FLDAssistContribution& Each) { return Each.Contributor == Controller; }).Num() == 1);
@@ -300,8 +305,7 @@ bool FLDCaptureCombatInterruptTest::RunTest(const FString& Parameters)
     Silence.SilenceDurationMs = 300;
     if (!TestTrue(FString::Printf(TEXT("Silence step: %s"), *Error), Step(25, {Silence}))) { return false; }
     TestTrue(TEXT("A silence from a real hit clears the spray at its instant"),
-        Mode->CaptureReducer.GetState() == ELDCircleState::Solo && Mode->CaptureReducer.GetSoloSinceMs() == 25
-        && Mode->CaptureReducer.GetDueAtMs() == 125 && Sprayer.Silences.Num() == 1);
+        SprayingSince(25) && Sprayer.Silences.Num() == 1);
     Holder = Mode->CaptureReducer.DevTally().Holders.Find(Rival);
     TestTrue(TEXT("The tally counts the silence"), Holder && Holder->Interrupted == 2);
 
@@ -321,15 +325,14 @@ bool FLDCaptureCombatInterruptTest::RunTest(const FString& Parameters)
     };
     if (!TestTrue(FString::Printf(TEXT("Knockback step: %s"), *Error), Step(40, {}, Push))) { return false; }
     TestTrue(TEXT("A knockback clears the spray at its instant and never diminishes"), bPushed
-        && Mode->CaptureReducer.GetState() == ELDCircleState::Solo && Mode->CaptureReducer.GetSoloSinceMs() == 40
-        && Mode->CaptureReducer.GetDueAtMs() == 140 && Sprayer.Knockbacks.Num() == 1 && Sprayer.Knockbacks[0].ExpiresAtMs == 240);
+        && SprayingSince(40) && Sprayer.Knockbacks.Num() == 1 && Sprayer.Knockbacks[0].ExpiresAtMs == 240);
     Holder = Mode->CaptureReducer.DevTally().Holders.Find(Rival);
     TestTrue(TEXT("The tally counts the third interruption"), Holder && Holder->Interrupted == 3);
     // Pushed out of the zone: the leave clears the progress like any other exit.
     const auto Leave = [&]() { return Fact(ELDCaptureEventKind::Presence, RivalBody, .045, ELDCommitPhase::Motion, false); };
     if (!TestTrue(FString::Printf(TEXT("Leave step: %s"), *Error), Step(50, {}, nullptr, Leave))) { return false; }
     TestTrue(TEXT("Leaving the zone empties the flagpole and nothing of the spray is kept"),
-        Mode->CaptureReducer.GetState() == ELDCircleState::Empty && !Mode->CaptureReducer.GetOccupier().IsValid());
+        Mode->CaptureReducer.GetState() == ELDCircleState::Empty && Mode->CaptureReducer.GetProgressMs(Rival, 50) == 0);
     return true;
 }
 // #134 review: the Host's LD_HIT line records the vamp the source actually regained, after the lifesteal cap and the max-HP clamp.

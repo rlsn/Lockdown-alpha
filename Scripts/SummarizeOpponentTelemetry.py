@@ -2,8 +2,8 @@
 
 The Host writes Telemetry.json and one MatchNN.json per match (LDDemoOpponentTelemetry.cpp): the end reason and
 winner, the flagpole opening, the first kill, every kill with its assisters, every contender death with its killer and
-assist rewards, the spray/repaint/clear counts and the winning guard time, each contender's level and XP curves, spray
-attempts, and the growth record (the first skill, the final Q/W/E deliveries and stat points, unspent points and every
+assist rewards, the completed sprays on the final turf, each contender's level and XP curves, spray attempts, holds and
+emblems delivered, and the growth record (the first skill, the final Q/W/E deliveries and stat points, unspent points and every
 delivery placed with its level). This aggregates them across matches.
 The numbers describe how
 these matches went; they are not balance targets and the summary judges nothing.
@@ -15,8 +15,8 @@ from pathlib import Path
 import re
 import statistics
 
-MATCH_SCHEMA = 5
-SUMMARY_SCHEMA = 5
+MATCH_SCHEMA = 6
+SUMMARY_SCHEMA = 6
 MAX_OPPONENTS = 7
 REASONS = ("ScoreReached", "HostEnded", "ScoreTimeout", "NoChampion", "None")
 KINDS = ("Human", "OpponentAI")
@@ -83,13 +83,7 @@ def check_match(match, index):
         value = field(match, name, int)
         require(-1 <= value <= duration, f"{where}: {name} outside the match")
     require(field(match, "kill_feed_gaps", int) >= 0, f"{where}: negative kill feed gaps")
-    for name in ("capture_contests", "capture_sprays", "capture_repaints", "graffiti_cleared_by_death",
-                 "graffiti_cleared_by_leave"):
-        require(field(match, name, int) >= 0, f"{where}: negative {name}")
-    guard = field(match, "guard_success_ms", int)
-    # The tally follows turf 0, the main flagpole: a win scored on another turf has no guard time here (-1).
-    require(-1 <= guard <= duration and (guard < 0 or match["reason"] == "ScoreReached"),
-            f"{where}: a guard time without a guard win")
+    require(field(match, "capture_sprays", int) >= 0, f"{where}: negative capture_sprays")
     for kill in field(match, "kills", list):
         require(field(kill, "cause", str) in CAUSES, f"{where}: unknown kill cause")
         require(0 <= field(kill, "t_ms", int) <= duration, f"{where}: kill outside the match")
@@ -130,8 +124,8 @@ def check_match(match, index):
             slots.append(slot)
         require(field(row, "winner", bool) == (contender == winner), f"{where}: winner flag disagrees with the result")
         require(field(row, "final_level", int) >= 1, f"{where}: final level below one")
-        for name in ("kills", "deaths", "assists", "capture_attempts", "capture_resumes", "capture_paused", "capture_lost",
-                     "capture_sprays", "capture_interrupted", "unspent_points"):
+        for name in ("kills", "deaths", "assists", "capture_attempts", "capture_lost", "capture_held",
+                     "capture_sprays", "capture_interrupted", "turf_score", "unspent_points"):
             require(field(row, name, int) >= 0, f"{where}: negative {name}")
         require(-1 <= field(row, "first_active_ms", int) <= duration, f"{where}: first active outside the match")
         actives = field(row, "actives", list)
@@ -224,9 +218,9 @@ def summarize(matches):
             "winner_kind": winner["kind"] if winner else "", "duration_ms": match["duration_ms"],
             "capture_open_ms": match["capture_open_ms"], "first_kill_ms": match["first_kill_ms"],
             "capture_attempts": sum(row["capture_attempts"] for row in rows),
-            "capture_contests": match["capture_contests"],
-            "sprays": match["capture_sprays"], "repaints": match["capture_repaints"],
-            "guard_success_ms": match["guard_success_ms"],
+            "capture_held": sum(row["capture_held"] for row in rows),
+            "sprays": match["capture_sprays"],
+            "turf_scores": [row["turf_score"] for row in match_ais],
             "ai_final_levels": [row["final_level"] for row in match_ais],
         })
     longest = max(match["duration_ms"] for match in checked)
@@ -255,14 +249,8 @@ def summarize(matches):
         "kill_feed_gaps": sum(match["kill_feed_gaps"] for match in checked),
         "capture": {
             "attempts": stats(row["capture_attempts"] for row in per_match),
-            "contests": stats(match["capture_contests"] for match in checked),
-            "resumes": stats(sum(r["capture_resumes"] for r in match["contenders"]) for match in checked),
+            "held": stats(row["capture_held"] for row in per_match),
             "sprays": stats(match["capture_sprays"] for match in checked),
-            "repaints": stats(match["capture_repaints"] for match in checked),
-            "cleared_by_death": sum(match["graffiti_cleared_by_death"] for match in checked),
-            "cleared_by_leave": sum(match["graffiti_cleared_by_leave"] for match in checked),
-            "cleared_by_repaint": sum(match["capture_repaints"] for match in checked),
-            "guard_success_ms": optional_stats(match["guard_success_ms"] for match in checked),
         },
         # Every contender death of every match with its committed rewards (a NoReward death has no killer).
         "deaths": {
@@ -288,6 +276,7 @@ def summarize(matches):
             "kills": stats(ai["kills"] for ai in ais),
             "assists": stats(ai["assists"] for ai in ais),
             "deaths": stats(ai["deaths"] for ai in ais),
+            "turf_score": stats(ai["turf_score"] for ai in ais),
         },
         "ai_level_by_minute": by_minute(ais, "level", longest // MINUTE_MS),
         "per_match": per_match,
@@ -302,15 +291,15 @@ def describe(summary):
     lines = []
     for row in summary["per_match"]:
         lines.append("Match {match}: {reason}, winner {winner}, {duration}, flagpole {circle}, first kill {kill}, "
-                     "attempts {attempts}, contests {contests}, sprays {sprays}, repaints {repaints}, guard {guard}, "
+                     "attempts {attempts}, held {held}, sprays {sprays}, AI emblems {scores}, "
                      "AI levels {levels}".format(
                          match=row["match"], reason=row["reason"],
                          winner=f"AI slot {row['winner_slot']}" if row["winner_kind"] == "OpponentAI"
                          else (row["winner_kind"] or "none"),
                          duration=seconds(row["duration_ms"]), circle=seconds(row["capture_open_ms"]),
                          kill=seconds(row["first_kill_ms"]), attempts=row["capture_attempts"],
-                         contests=row["capture_contests"], sprays=row["sprays"], repaints=row["repaints"],
-                         guard=seconds(row["guard_success_ms"]),
+                         held=row["capture_held"], sprays=row["sprays"],
+                         scores="/".join(str(v) for v in row["turf_scores"]),
                          levels="/".join(str(v) for v in row["ai_final_levels"])))
     duration = summary["duration_ms"]
     lines.append(f"{summary['matches']} match(es): AI capture wins {summary['ai_capture_wins']} "

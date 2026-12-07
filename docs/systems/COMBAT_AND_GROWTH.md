@@ -12,7 +12,7 @@
   战斗规则集中在 `LDCombatMilestoneDirector.cpp`，只看持有者 `BuildProjection.Milestones` 与 `MILESTONE.*`：`InstallBodyProjection` 发现档位变化即调
   `DropLostMilestones`，失去的档留下的存粮层、千层的不到期层、虚血、里程与掏兜层数当场清除；休息与死亡由 `ClearMilestoneState` 清空。
   占圈类三档只经既有权威入口：接盘写进 `FLDCaptureEvent::TakeoverBp`（地盘）与 `FLDObjectiveState::NoteTakeover`（迷你旗、擂台），
-  画地由 `ReadZoneContests` 产出 `ZoneContest` 事实与 `FPresence::bZoneContest`，盾在人在由 `HoldsChannelAgainstControl` 在控制提交时决定是否打断，
+  画地在迷你旗由 `ReadZoneContests` 产出 `FPresence::bZoneContest`，在终局地盘由 `ReadZoneHolds` 产出 `ZoneHeld` 事实（被停表者的喷漆冻结），盾在人在由 `HoldsChannelAgainstControl` 在控制提交时决定是否打断，
   掏兜排入 `PendingEmblemKnocks` 由 `FLDTurfRush::Knock` 执行，跑没影由终局携带者标记取延迟轨迹点。对手只经 `FLDObservedUnitView::MilestoneTopMask` 看到三档。
 - **冷却轨道**：每个技能一条 `(Match, Contender, AbilityId)` 轨道，存绝对 `ReadyAtMs`；换槽、换卡面、死亡都沿用。一个槽的卡面行共用冷却族 `cd_craft_<q|w|e>`，
   换卡面或装卸牌时轨道改绑新行（`PlanTrackBindings`），不改 `ReadyAtMs`。D 冲刺单独一条 `Innate` 轨道。
@@ -41,7 +41,7 @@
 - **唯一安装判定** `LDProgression::CheckInstall`：服务器安装、HUD 预览与拖放、AI、牌候选共用。顺序为目标 → 词条（`requires` / `exclusive`，`LDSkillCraft::Missing`）→ 能投送全部载荷且至少一项生效（`LDSkillCraft::Fits`）→
   可释放（`Castable`：编译后劲耗不超过 `MOMENTUM.Max`，付生命的技能付出低于生命上限）→ 能合成（`Composes`）→ 容量。
   不会出现装上却不生效的牌：主效果生效就能装，这个技能用不上的附带项（`EffectActs`）不生效，悬停卡用暗色写出“在这个技能上不生效”。
-  范围项在锁定技能上作用于它留在目标脚下的区域、墙与陷阱，射程项与 `delivery_amp` 的弹速在自身技能上让施法者自己的冲刺与后撤更远、更快（`HostShape`、`StretchSelfMoves`；
+  范围项在锁定技能上作用于它留在目标脚下的区域、墙与陷阱，射程项与 `delivery_amp` 的弹速在自身技能上让施法者自己的冲刺、后撤与空降更远、更快（`HostShape`、`StretchSelfMoves`；
   更远时速度不变）；只靠这类附带项生效的牌，装在还没有这些东西的锁定或自身技能上会被拒绝，提示缺“区域”或“自身位移”（`Missing`），拿走墙、冲刺或后撤后它也退回牌库。
   卸下或换卡面后缺条款或放不出的牌退回牌库：先退缺条款的那张，再从最后跟过去的起退到放得出。
 - **投送的含义**：区域、书包与墙、陷阱、连线桩、`creation_burst` 在投掷落点、自身脚下、锁定目标脚下或弹道停处；封条在投掷落点、锁定目标脚下（都可拖动定方向）或沿方向瞄准拉出；
@@ -52,15 +52,15 @@
   拆迁、连锁、交换、牵绳、天女散花仍不能装锁定（拆迁只作用于命中的摆件）；封条、空降、天女散花不能装自身。
 - **合并**：同一操作只保留一份，结果与获得、安装顺序无关；同名多份各算一次，收益与代价都叠；所有 `damage` 的基值与系数加进卡面的一个伤害包。规则在 `LDSkillCraft::AddCopy`。
   每张牌的区域按牌的原生编号各成一层，同层合并、异层并存。
-- **编译顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` → 非攻击 → `cooldown_cost`、`reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
+- **编译顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` → 非攻击 → `reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
   `craft_cost` 不随等级成长；重放与再放不付。
 - **非攻击**（槽的开关 `FLDLearnedActive::bNonAttack`，经 `FLDAttributeProjection::NonAttackActives` 进合成）：`LDSkillCraft::ApplyNonAttack`
   把合成后 `damage`、`zone_damage`、`hp_damage`、`bleed` 的基值与系数清零，`stat_scale` 也不再加伤害，命中与其余载荷照常；劲耗乘 `SKILL.NonAttackCostRatio`（向上取整）。
-  补偿由 `AddNonAttack` 加进本次释放的通用放大项，与 `delivery_amp`、`effect_amp` 相加成一个倍率：锁定射程、方向射程与弹速、投掷范围、自身的护盾与治疗系数及 `self_buff` 属性值（含 `by_stat` 各维的属性与受疗比例）。
+  补偿由 `AddNonAttack` 加进本次释放的通用放大项，与 `delivery_amp` 相加成一个倍率：锁定射程、方向射程与弹速、投掷范围、自身的护盾与治疗系数及 `self_buff` 属性值（含 `by_stat` 各维的属性与受疗比例）。
   冷却不变。非攻击的技能不提供“伤害”词条（`Provided`），安装判定与 `Castable` 按该槽的状态计算。
 - `self_buff` 的 `by_stat`（上头）按五维顺序各带一包：释放时取持有者投影点数最高的一维（并列取靠前的），给出那一包的限时属性；
   体格一包的 `receive` 让持续期内新得的治疗与护盾按比例增加（在馊的削减之后）。同一技能两张时各维逐项相加。
-- **只作用于宿主**：构筑牌上的 `delivery_amp`、`effect_amp`、`element_keep`、`burn_cap`、`reaction_factor`、`reaction_momentum`、`projectile_flight_amp`、`double_stall`
+- **只作用于宿主**：构筑牌上的 `delivery_amp`、`element_keep`、`burn_cap`、`reaction_factor`、`reaction_momentum`、`projectile_flight_amp`、`double_stall`
   只作用于宿主技能（`HostedOn`）；放大只出在构筑牌上。同一宿主上的放大各份相加，每份每项至多 +100%，不触发事件，没有循环。
 - **释放的元素**：一次释放按灼烧、湿、麻、冻、馊的顺序取编译后载荷里的第一个元素，没有就取留痕的元素；它给咒刃回响的普攻，
   也记为本人最近用过的元素（`TrailElement`），一路留痕的冲刺轨迹用它。
@@ -81,6 +81,17 @@
   `crit` 让该技能的原生直接命中按属性×比例的暴击率暴击，倍率用现有暴击倍率（与 Y09 同时存在时取大，不叠加）。
 - **元素牌**：`reaction_factor` 让宿主触发的反应把主目标伤害的 `ratio` 波及 `radius` 内的其他身体与摆件（`HitBagsInCircle`）；
   `element_keep` 让宿主挂上的元素（标记与火层）不被它参与的反应消耗。
+  元素构筑牌另带一行 `skill_element`：装在本体上时只有这一行生效（普攻从每套连击第 2 拳起挂上该元素），装在技能上时这一行不生效（`CollectCardEffects`、`LDSkillCraft::SitsOnBody`）。
+- **追打**（`chase_steal`）：本体上的一份让持有者每次主普攻在同一目标上叠一层；构筑牌上的一份在宿主原生命中时叠一层并标记目标 `window`，标记期间持有者对它的普攻也叠层。
+  每名持有者只有一组层数（上限取各份 `max_stacks`，各份比例相加）；每层让持有者移速加 `ratio`、目标减速 `ratio`（与其他减速取最强），持有者自己的命中无视目标 `resist` 点抗性（不进共享破防）。
+  目标在 `radius` 内层数不掉，离开超过 `duration` 清空；打别的目标从一层重来（范围普攻扫到的其他身体不算换目标）。`focus_attack_speed` 带 `radius` 时同样在半径内不掉层。
+- **顺手**（`element_handoff`）：宿主原生命中挂上的元素与火层（冰面等地面标记的元素在释放时）存下 `window`，本人下一次释放别的技能时加进它的载荷，用后即清。
+- **补一脚**（`juggle`）：宿主击退的身体仍被这次击退推着走时（撞墙停下或被别的击退替换即失效），被持有者另一个技能命中，该命中伤害加 `ratio` 并按原击退再推一次（每次飞行一次）。
+- **挤开**（`bulk_shove`）：宿主须带把施法者送进人堆的位移（冲刺或空降，`ELDSkillHost::Ram`；后撤不算）；冲刺碰到的每个身体（每次冲刺各一次）与空降落地时贴身的身体被推开 `distance`（不算控制），
+  持有者生命上限每高出对方 `hp_step` 多推 `step_distance`，并另受一次额外生命上限 `max_hp_ratio` 的附加伤害（非攻击技能没有，`ShoveOnContact`）。
+- **血本**（`hp_paid_damage`）：本次释放付出的生命乘 `ratio`，在它第一次原生命中时作为附加伤害结算（`FLDCombatCastLedger::PaidHealthDamageP2`，施法者之后死亡也照常结算）。
+- **按住了**（`control_amp`）：任何来源的硬控生效后，持有者下一个技能的击退、甩飞距离与眩晕、减速、定身时长加 `ratio`（它的区域减速也一样）。
+- **区域上限**：每名施法者同时存在的区域不超过 `GROUND.MaxPerOwner`，超出时最早的先结束；同一拥有者同一技能的几个伤害区域叠在同一身体上，每个间隔只跳一次（`ZonePulseAtMs`）。
 
 ## 自己的命中与自己的摆件
 
@@ -189,6 +200,3 @@
 - **急眼了**（`-LDProtoAgency`）：按控制类型加权记录失去操作权的时长，滑动窗口内达到阈值即触发守护期（期间新硬控不生效）；
   变体 `-LDProtoAgencyCut=Immediate|NextControl`；参数见 `LDProtoFlags`。日志 `LD_PROTO_AGENCY`；守护期头顶显示开发用文字。
   判据探针：`.\Scripts\RunAgencyProbe.ps1`（`Lockdown.Probe.AgencyCriteria`）。
-- **终局单地盘循环**（三个开关可单独或组合启用，规则测试 `Lockdown.Rules.TurfRush.Prototypes`）：
-  `-LDProtoMintReset` 产章后地盘清空归属，冷却结束须重新喷涂；`-LDProtoTurfDormancy=<秒>` 产章后地盘休眠这么久（替代批准的冷却），迫使轮转到别的地盘；
-  `-LDProtoDeliveryContest` 投递门内有其他可拾取的参赛者时投递读条暂停。

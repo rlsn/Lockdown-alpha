@@ -914,11 +914,11 @@ void FLDDemoOpponentProbe::ReviewShots(ALDPlayerController& Owner, const ALDGame
         if (!Notice.Assisters.IsEmpty() && Queue(TEXT("HostKillAssist"), .2)) { return; }
     }
     const FLDPublicMatchView& View = Public.PublicMatch;
-    const bool bSpray = View.CircleState == ELDCircleState::Solo || View.CircleState == ELDCircleState::Contested;
-    const bool bGuard = View.GraffitiOwner.IsValid();
-    if ((bSpray && !ReviewTaken.Contains(TEXT("HostSpray"))) || (bGuard && !ReviewTaken.Contains(TEXT("HostGuard"))))
+    const bool bSpray = View.CircleState == ELDCircleState::Spraying;
+    const bool bEmblem = !View.Emblems.IsEmpty() && View.Emblems[0].Carrier.IsValid();
+    if ((bSpray && !ReviewTaken.Contains(TEXT("HostSpray"))) || (bEmblem && !ReviewTaken.Contains(TEXT("HostEmblem"))))
     {
-        // The idle Host's camera leaves its body for the flagpole so the zone ring and graffiti board are in view.
+        // The idle Host's camera leaves its body for the flagpole so the turf ring and its sprays are in view.
         if (!bPannedToFlagpole && Owner.Navigation)
         {
             for (TActorIterator<ALDCaptureMarker> It(Owner.GetWorld()); It; ++It)
@@ -928,7 +928,7 @@ void FLDDemoOpponentProbe::ReviewShots(ALDPlayerController& Owner, const ALDGame
                 break;
             }
         }
-        if (bGuard && Queue(TEXT("HostGuard"), 1.)) { return; }
+        if (bEmblem && Queue(TEXT("HostEmblem"), 1.)) { return; }
         if (bSpray && Queue(TEXT("HostSpray"), 1.)) { return; }
     }
     if (!ReviewTaken.Contains(TEXT("HostOpponentCard")))
@@ -958,7 +958,7 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
     bool Moved = true, WinnerGrew = false, RespawnsOnTime = true, Acted = true, Bounded = true, QuietWhileDead = true;
     bool DevGrowth = true;
     uint32 Respawns = 0, RespawnsChecked = 0, DeathsSeen = 0, DashesLanded = 0, AirdropClaims = 0, LeaderHunts = 0, BossAvoids = 0;
-    uint32 PausedHolds = 0, PausedHoldsKept = 0, PausedHoldsBroken = 0, Challenges = 0, ChallengesKept = 0, ChallengesBroken = 0;
+    uint32 SprayDecisions = 0, SprayExits = 0, CarryDecisions = 0, CarryStrays = 0;
     TArray<TSharedPtr<FJsonValue>> Rows;
     for (FLDOpponentProbeTrack& Track : Tracks)
     {
@@ -998,12 +998,10 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
         // An early rival fight at level one can leave a body waiting on regeneration for most of development; that is
         // the approved pacing, not a stall. Without XP, at least half of development must have been dead or recovering.
         DevGrowth &= Track.DevXP > 0 || 2 * Track.DevRecoverOrDeadMs >= DevelopmentMs;
-        PausedHolds += T.PausedHolds;
-        PausedHoldsKept += T.PausedHoldsKept;
-        PausedHoldsBroken += T.PausedHolds - T.PausedHoldsKept - T.PausedHoldsReleased;
-        Challenges += T.Challenges;
-        ChallengesKept += T.ChallengesKept;
-        ChallengesBroken += T.Challenges - T.ChallengesKept - T.ChallengesReleased;
+        SprayDecisions += T.SprayDecisions;
+        SprayExits += T.SprayExits;
+        CarryDecisions += T.CarryDecisions;
+        CarryStrays += T.CarryStrays;
         const FLDResultRow* Row = Result.Rows.FindByPredicate([&Track](const FLDResultRow& R) { return R.ContenderId == Track.Contender; });
         auto Value = MakeShared<FJsonObject>();
         Value->SetStringField(TEXT("contender"), Track.Contender.ToString(EGuidFormats::Digits));
@@ -1032,14 +1030,13 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
         Value->SetNumberField(TEXT("build_requests"), T.Builds);
         Value->SetNumberField(TEXT("builds_refused"), T.BuildsRefused);
         Value->SetNumberField(TEXT("max_body_requests_30s"), Track.MaxWindowRequests);
-        Value->SetNumberField(TEXT("paused_holds"), T.PausedHolds);
-        Value->SetNumberField(TEXT("paused_holds_kept"), T.PausedHoldsKept);
-        Value->SetNumberField(TEXT("paused_holds_released"), T.PausedHoldsReleased);
-        Value->SetNumberField(TEXT("challenges"), T.Challenges);
-        Value->SetNumberField(TEXT("challenges_kept"), T.ChallengesKept);
-        Value->SetNumberField(TEXT("challenges_released"), T.ChallengesReleased);
-        Value->SetNumberField(TEXT("holder_attacks"), T.HolderAttacks);
-        Value->SetNumberField(TEXT("owner_attacks"), T.OwnerAttacks);
+        Value->SetNumberField(TEXT("spray_decisions"), T.SprayDecisions);
+        Value->SetNumberField(TEXT("spray_exits"), T.SprayExits);
+        Value->SetNumberField(TEXT("carry_decisions"), T.CarryDecisions);
+        Value->SetNumberField(TEXT("carry_strays"), T.CarryStrays);
+        Value->SetNumberField(TEXT("sprayer_attacks"), T.SprayerAttacks);
+        Value->SetNumberField(TEXT("carrier_attacks"), T.CarrierAttacks);
+        Value->SetNumberField(TEXT("turf_score"), Row ? double(Row->TurfScore) : -1.);
         Value->SetNumberField(TEXT("orders_rejected"), T.OrdersRejected);
         Rows.Add(MakeShared<FJsonValueObject>(Value));
     }
@@ -1071,13 +1068,14 @@ void FLDDemoOpponentProbe::CloseHost(ALDGameMode& Mode, int64 EndedAtMs, const F
         TEXT("Every respawned AI sent a new body request within ten seconds"));
     Check(Bounded, TEXT("AI requests stay bounded: no request loop and few refusals"));
     Check(DevGrowth, TEXT("Every AI gained experience before the circle opened, unless it spent at least half of development dead or recovering"));
-    // D12: decisions are counted from each adapter's own frames; a released decision is a stop-loss exit.
-    Record(!PausedHolds ? ELDOpponentProbeCheck::NotExercised
-        : !PausedHoldsBroken && PausedHoldsKept ? ELDOpponentProbeCheck::Passed : ELDOpponentProbeCheck::Failed,
-        TEXT("D12: an AI holding paused progress stays to fight in the circle, leaving only at its stop-loss line"));
-    Record(!Challenges ? ELDOpponentProbeCheck::NotExercised
-        : !ChallengesBroken && ChallengesKept ? ELDOpponentProbeCheck::Passed : ELDOpponentProbeCheck::Failed,
-        TEXT("D12: an AI inside a contest against a rival's paused progress keeps fighting there instead of leaving to farm"));
+    // App Spec §2.2: decisions are counted from each adapter's own frames; a match whose final never put an AI's spray on
+    // the turf or the emblem in an AI's hands only did not exercise it.
+    Record(!SprayDecisions ? ELDOpponentProbeCheck::NotExercised
+        : !SprayExits ? ELDOpponentProbeCheck::Passed : ELDOpponentProbeCheck::Failed,
+        TEXT("An AI with its spray on the turf never walks out of the turf circle"));
+    Record(!CarryDecisions ? ELDOpponentProbeCheck::NotExercised
+        : !CarryStrays ? ELDOpponentProbeCheck::Passed : ELDOpponentProbeCheck::Failed,
+        TEXT("An AI carrying the emblem walks only to the delivery gate"));
     Check(!Mode.IsGameplayWriteOpen(Mode.GetMatchContext()) && Mode.ReadPublicMatch().ResultId == Result.ResultId,
         TEXT("The authority gate is closed by the same result it published"));
 }
