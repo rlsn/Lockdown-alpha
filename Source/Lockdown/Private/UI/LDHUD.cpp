@@ -51,6 +51,7 @@
 #include "Region/LDMapGeometry.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Audio/LDAudioSubsystem.h"
+#include "Components/AudioComponent.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateNoResource.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -1865,6 +1866,19 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const LDHUD::EChannelShield Was=TurfChannelShield;
         TurfChannelShield=TurfBarView.bOwnChannel?LDHUD::ChannelShield(OwnCombat):LDHUD::EChannelShield::None;
         if(Was==LDHUD::EChannelShield::Held&&TurfChannelShield==LDHUD::EChannelShield::Broken){LDWidgets::PlayCue(this,ELDAudioCue::MilestoneShieldBreak);}
+        // The own spray's can hisses while the player sprays alone; a rival walking in chokes it (TurfPaused).
+        UAudioComponent* Spraying=SprayLoop.Get();
+        if(TurfBarView.bOwnSpray&&!Spraying)
+        {
+            UGameInstance* Instance=GetWorld()?GetWorld()->GetGameInstance():nullptr;
+            if(auto* Audio=Instance?Instance->GetSubsystem<ULDAudioSubsystem>():nullptr){SprayLoop=Audio->Start(ELDAudioCue::TurfSprayLoop,false,FVector::ZeroVector);}
+        }
+        else if(!TurfBarView.bOwnSpray&&Spraying)
+        {
+            Spraying->FadeOut(.12f,0.f);
+            SprayLoop.Reset();
+            if(TurfBarView.bOwnSprayPaused){LDWidgets::PlayCue(this,ELDAudioCue::TurfPaused);}
+        }
     }
     bReadModelLive|=TurfBarView.bShown;
     const bool bPhaseLine=!TurfBarView.bShown&&!bChoicesRestOpen&&(Public.Phase!=ELDMatchPhase::Development||Public.Showdown.bStarted)&&Public.Phase!=ELDMatchPhase::Rest;
@@ -2027,6 +2041,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 if(Day==ELDDailyModifier::None){continue;}
                 StageDaily.Add({LDTerms::DailyGlyph(Day),LDTerms::DailyName(Day),Content?LDHUD::DailyDescription(Day,Content->Parameters):FString()});
             }
+            // The days' plates appearing for this match are its reveal.
+            if(!StageDaily.IsEmpty()&&DailyToldMatch!=Public.Generation){DailyToldMatch=Public.Generation;LDWidgets::PlayCue(this,ELDAudioCue::DailyReveal);}
         }
     }
     {
@@ -3192,6 +3208,8 @@ void ULDHUD::SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch)
 }
 void ULDHUD::NativeDestruct()
 {
+    if(UAudioComponent* Spraying=SprayLoop.Get()){Spraying->Stop();}
+    SprayLoop.Reset();
     for(TWeakObjectPtr<ALDShowdownRingMarker>& Gate:GateRings){if(ALDShowdownRingMarker* Ring=Gate.Get()){Ring->Destroy();}}
     GateRings.Reset();
     for(TWeakObjectPtr<ALDShowdownRingMarker>* Weak:{&ObjectiveRing})

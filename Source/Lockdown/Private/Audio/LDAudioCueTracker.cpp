@@ -47,10 +47,11 @@ void FLDAudioCueTracker::ObservePublic(const FLDAudioFrame& Frame, TArray<ELDAud
         {
             if (Notice.Serial <= KillSerial) { continue; }
             Newest = FMath::Max(Newest, Notice.Serial);
-            // Same freshness rule as the kill banner; the player's own death sounds through the owner projection.
+            // Same freshness rule as the kill banner. Every death sounds for everyone wherever it happened, the player's own
+            // kill and death included: it is the only kill sound.
             const bool bCurrent = !Frame.bClock || Frame.NowMs - Notice.OccurredAtMs <= KillNoticeFreshMs;
             const bool bOwnDeath = Frame.Self.IsValid() && Notice.Victim == Frame.Self;
-            bFresh |= bCurrent && !bOwnDeath;
+            bFresh |= bCurrent;
             bAssist |= bCurrent && !bOwnDeath && Frame.Self.IsValid() && Notice.Assisters.Contains(Frame.Self);
             // The hot-search leader taken down by a contender claims its bounty (the kill feed's 终结悬赏 line).
             bBounty |= bCurrent && Notice.Cause == ELDKillCause::Contender && Notice.Killer.IsValid()
@@ -127,7 +128,9 @@ void FLDAudioCueTracker::ObserveFieldEvents(const FLDAudioFrame& Frame, const FL
     {
         const bool bSame = Objective.Serial == ObjectiveSeen.Serial;
         const bool bWasOpen = bSame && ObjectiveSeen.Phase == ELDObjectivePhase::Open;
-        if (Objective.Phase == ELDObjectivePhase::Open && !bWasOpen) { LDAudio::AddUnique(Out, ELDAudioCue::CaptureOpened); }
+        if (Objective.Phase == ELDObjectivePhase::Announced && (!bSame || ObjectiveSeen.Phase != ELDObjectivePhase::Announced))
+        { LDAudio::AddUnique(Out, ELDAudioCue::ObjectiveAnnounced); }
+        else if (Objective.Phase == ELDObjectivePhase::Open && !bWasOpen) { LDAudio::AddUnique(Out, ELDAudioCue::CaptureOpened); }
         else if (Objective.Phase == ELDObjectivePhase::Won && (!bSame || ObjectiveSeen.Phase != ELDObjectivePhase::Won))
         { LDAudio::AddUnique(Out, ELDAudioCue::CaptureDone); }
         else if (Objective.Phase == ELDObjectivePhase::Open)
@@ -172,6 +175,8 @@ void FLDAudioCueTracker::ObserveTurfRush(const FLDAudioFrame& Frame, const FLDPu
         if (Turf.Owner.IsValid() && Turf.Owner != Was->Owner) { LDAudio::AddUnique(Out, ELDAudioCue::TurfCaptured); }
         else if (Turf.CircleState == ELDCircleState::Contested && Was->CircleState != ELDCircleState::Contested)
         { CaptureCue(Frame, ELDAudioCue::CaptureContested, Out); }
+        else if (Turf.CircleState == ELDCircleState::Guarded && Was->CircleState != ELDCircleState::Guarded)
+        { LDAudio::AddUnique(Out, ELDAudioCue::TurfGuarded); }
         else if (Turf.CircleState == ELDCircleState::Solo && Turf.Occupier.IsValid()
             && (Was->CircleState != ELDCircleState::Solo || Was->Occupier != Turf.Occupier))
         { CaptureCue(Frame, ELDAudioCue::CaptureStarted, Out); }
@@ -222,21 +227,42 @@ void FLDAudioCueTracker::ObserveClock(const FLDAudioFrame& Frame, const FLDPubli
     {
         ClockGeneration = Public.Generation;
         ClockSeenAtMs = Frame.bClock ? Frame.NowMs : -1;
+        CarrierPingAtMs = -1;
         return;
     }
     const auto Crossed = [this, &Frame](int64 At) { return ClockSeenAtMs < At && Frame.NowMs >= At; };
     const FLDTimelineView& Timeline = Public.Timeline;
+    // The end of the field stage under way: a timed segment's or the final field's; none otherwise.
+    int64 FieldEndsAtMs = 0;
     if (Public.Phase == ELDMatchPhase::Development && Timeline.Stage == ELDMatchStage::Field
-        && Timeline.StepEndsAtMs > 0 && Timeline.StepEndsAtMs < MAX_int64 && Crossed(Timeline.StepEndsAtMs - EndingWarnMs))
-    { LDAudio::AddUnique(Out, ELDAudioCue::FieldEnding); }
-    if (Public.Phase == ELDMatchPhase::CaptureOpen && Public.Showdown.bStarted && Crossed(Public.Showdown.EndsAtMs - EndingWarnMs))
-    { LDAudio::AddUnique(Out, ELDAudioCue::FieldEnding); }
+        && Timeline.StepEndsAtMs > 0 && Timeline.StepEndsAtMs < MAX_int64)
+    { FieldEndsAtMs = Timeline.StepEndsAtMs; }
+    if (Public.Phase == ELDMatchPhase::CaptureOpen && Public.Showdown.bStarted) { FieldEndsAtMs = Public.Showdown.EndsAtMs; }
+    if (FieldEndsAtMs > 0)
+    {
+        if (Crossed(FieldEndsAtMs - EndingWarnMs)) { LDAudio::AddUnique(Out, ELDAudioCue::FieldEnding); }
+        for (int32 Second = 1; Second <= FieldCountdownTicks; ++Second)
+        {
+            if (Crossed(FieldEndsAtMs - Second * 1000)) { LDAudio::AddUnique(Out, ELDAudioCue::CountdownTick); }
+        }
+    }
     if (Timeline.Stage == ELDMatchStage::Rest && Timeline.Step == ELDRestStep::Return && !Timeline.bCountdownPaused)
     {
         for (int32 Second = 1; Second <= CountdownTicks; ++Second)
         {
             if (Crossed(Timeline.StepEndsAtMs - Second * 1000)) { LDAudio::AddUnique(Out, ELDAudioCue::CountdownTick); }
         }
+    }
+    // The carrier ping: everyone hears it every CarrierPingMs while any emblem is carried (the pickup sounds on its own).
+    const bool bCarried = Public.Phase == ELDMatchPhase::CaptureOpen
+        && Public.Emblems.ContainsByPredicate([](const FLDEmblemView& Emblem) { return Emblem.Carrier.IsValid(); });
+    if (!bCarried) { CarrierPingAtMs = -1; }
+    else if (CarrierPingAtMs < 0) { CarrierPingAtMs = Frame.NowMs + CarrierPingMs; }
+    else if (Frame.NowMs >= CarrierPingAtMs)
+    {
+        LDAudio::AddUnique(Out, ELDAudioCue::CarrierPing);
+        // A long gap between samples rings once and restarts the beat from now instead of catching up.
+        CarrierPingAtMs = CarrierPingAtMs + CarrierPingMs > Frame.NowMs ? CarrierPingAtMs + CarrierPingMs : Frame.NowMs + CarrierPingMs;
     }
     ClockSeenAtMs = FMath::Max(ClockSeenAtMs, Frame.NowMs);
 }
@@ -269,16 +295,13 @@ void FLDAudioCueTracker::ObserveOwn(const FLDAudioFrame& Frame, TArray<ELDAudioC
     {
         LifeMatch = Frame.OwnMatch;
         LifeNumber = Frame.OwnLife;
-        LifePhase = Frame.OwnLifePhase;
     }
     else if (Frame.OwnLife >= LifeNumber)
     {
-        if (Frame.OwnLife == LifeNumber && LifePhase == ELDLifePhase::Alive && Frame.OwnLifePhase == ELDLifePhase::Dead)
-        { LDAudio::AddUnique(Out, ELDAudioCue::SelfDeath); }
-        else if (Frame.OwnLife > LifeNumber && Frame.OwnLifePhase == ELDLifePhase::Alive)
+        // The own death has no sound of its own (KillNotice); a new life coming back does.
+        if (Frame.OwnLife > LifeNumber && Frame.OwnLifePhase == ELDLifePhase::Alive)
         { LDAudio::AddUnique(Out, ELDAudioCue::SelfRespawn); }
         LifeNumber = Frame.OwnLife;
-        LifePhase = Frame.OwnLifePhase;
     }
 
     const FLDCombatOwnerView* Combat = Frame.OwnCombat;
@@ -293,6 +316,10 @@ void FLDAudioCueTracker::ObserveOwn(const FLDAudioFrame& Frame, TArray<ELDAudioC
             HitMaxHPP2 = Combat->MaxHPP2;
             HitSeenAtMs = Combat->Cues.LastHitAtMs;
             PickupSeenAtMs = Combat->Cues.LastPickupAtMs;
+            RuneSeenAtMs = Combat->Cues.LastRuneAtMs;
+            PickTargetSeen = Combat->PickpocketTarget;
+            PickStacksSeen = Combat->PickpocketStacks;
+            PickKnockedSeen = Combat->KnockedCount;
             bProtectedSeen = IsProtected(*Combat);
         }
         else if (Combat->Revision > HitRevision)
@@ -308,6 +335,24 @@ void FLDAudioCueTracker::ObserveOwn(const FLDAudioFrame& Frame, TArray<ELDAudioC
                 }
                 PickupSeenAtMs = Facts.LastPickupAtMs;
             }
+            // A rune taking effect (a refresh too); its kind picks the cue.
+            if (Facts.LastRuneAtMs > RuneSeenAtMs)
+            {
+                const ELDAudioCue Rune = LDAudio::RuneCue(Facts.LastRuneKind);
+                if (Rune != ELDAudioCue::None && Facts.LastRuneAtMs <= Combat->AsOfMs && Frame.OwnLifePhase == ELDLifePhase::Alive
+                    && Combat->HPP2 > 0)
+                { LDAudio::AddUnique(Out, Rune); }
+                RuneSeenAtMs = Facts.LastRuneAtMs;
+            }
+            // 掏兜: one more stack on the carrier (a first one on a new carrier too); the stack that knocks the emblem loose is
+            // MilestonePickKnock's.
+            const bool bStackRose = Combat->PickpocketTarget.IsValid() && Combat->PickpocketStacks > 0
+                && (Combat->PickpocketTarget != PickTargetSeen || Combat->PickpocketStacks > PickStacksSeen);
+            if (bStackRose && Combat->KnockedCount == PickKnockedSeen && Frame.OwnLifePhase == ELDLifePhase::Alive)
+            { LDAudio::AddUnique(Out, ELDAudioCue::MilestonePickStack); }
+            PickTargetSeen = Combat->PickpocketTarget;
+            PickStacksSeen = Combat->PickpocketStacks;
+            PickKnockedSeen = Combat->KnockedCount;
             // The respawn protection ending while alive, by running out or by the player's own first attack.
             const bool bProtected = IsProtected(*Combat);
             if (bProtectedSeen && !bProtected && Frame.OwnLifePhase == ELDLifePhase::Alive && Combat->HPP2 > 0)

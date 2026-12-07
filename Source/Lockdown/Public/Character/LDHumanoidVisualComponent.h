@@ -203,10 +203,21 @@ private:
     // already sounded (ControlApplied, MobAggro, MobReset once per start, as the element states).
     bool bHardControl = false, bCampEnraged = false, bCampReturning = false;
     bool bControlSounded = false, bEnragedSounded = false, bReturningSounded = false;
+    // A buff (braced, empowered), debuff (slow, attack slowed, exposed), lockout (disarm, silence) or taunt as last set, and
+    // whether each start already sounded (BuffOn, DebuffOn, LockoutOn, TauntOn once per start; another body's shield is a buff).
+    bool bBuffed = false, bDebuffed = false, bLockedOut = false, bTaunted = false;
+    bool bBuffSounded = false, bDebuffSounded = false, bLockoutSounded = false, bTauntSounded = false, bShieldSounded = false;
+    // Distance run since the last footstep (UpdateFootsteps).
+    float StepCm = -1.f;
+    void UpdateFootsteps(const FVector& Velocity, float Delta, bool bStill);
     bool bCampBody = false;
+    // The monster look is the boss's (ELDDemoCampTier::Boss): its casts open with BossTell.
+    bool bBossBody = false;
     // When the body's element state next pulses its rim shell (one state at a time; UpdateStates).
     double StateShellAt = -1;
     TWeakObjectPtr<class UAudioComponent> ChargeSound;
+    // The shield's loop while this body shows one (LDAudioFeel::ShieldLoop).
+    TWeakObjectPtr<class UAudioComponent> ShieldSound;
     void UpdateSound();
     FLDObservedCastView ShownCast;
     bool bDashing = false;

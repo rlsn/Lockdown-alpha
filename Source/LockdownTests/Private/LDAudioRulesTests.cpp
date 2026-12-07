@@ -41,9 +41,10 @@ bool FLDAudioCuePublicTest::RunTest(const FString& Parameters)
     FLDAudioFrame Frame;Frame.Public=&Public;Frame.KillFeed=&Feed;Frame.Result=&Result;Frame.Self=Self;Frame.bClock=true;Frame.NowMs=100000;Frame.LocalSeconds=10;
     TestTrue(TEXT("The first sample of a match only primes"),AudioSample(Tracker,Frame).IsEmpty());
 
-    // The mid-field mini flag: announced (silent), opened, sprayed, contested, won.
+    // The mid-field mini flag: announced, opened, sprayed, contested, won.
     Public.Objective.Serial=1;Public.Objective.Kind=ELDObjectiveKind::MiniFlag;Public.Objective.Phase=ELDObjectivePhase::Announced;Frame.LocalSeconds=10.5;
-    TestTrue(TEXT("An announced objective has no cue of its own"),AudioSample(Tracker,Frame).IsEmpty());
+    TestTrue(TEXT("Announcing the objective sounds once"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::ObjectiveAnnounced}));
+    TestTrue(TEXT("A held announcement does not repeat"),AudioSample(Tracker,Frame).IsEmpty());
     Public.Objective.Phase=ELDObjectivePhase::Open;Frame.LocalSeconds=11;
     TestTrue(TEXT("Opening the mini flag sounds once"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::CaptureOpened}));
     TestTrue(TEXT("The same public state never repeats a cue"),AudioSample(Tracker,Frame).IsEmpty());
@@ -64,7 +65,7 @@ bool FLDAudioCuePublicTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A fresh public kill notice sounds"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::KillNotice}));
     TestTrue(TEXT("A notice sounds once by serial"),AudioSample(Tracker,Frame).IsEmpty());
     FLDKillNotice Own=Notice;Own.Serial=2;Own.Victim=Self;Own.Killer=Other;Feed.Notices.Add(Own);
-    TestTrue(TEXT("The own death is left to the owner projection"),AudioSample(Tracker,Frame).IsEmpty());
+    TestTrue(TEXT("The own death sounds the same public kill notice as any other"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::KillNotice}));
     FLDKillNotice Stale=Notice;Stale.Serial=3;Stale.OccurredAtMs=Frame.NowMs-FLDAudioCueTracker::KillNoticeFreshMs-1;Feed.Notices.Add(Stale);
     TestTrue(TEXT("A notice older than its banner stays silent"),AudioSample(Tracker,Frame).IsEmpty());
     FLDKillNotice Camp=Notice;Camp.Serial=4;Camp.Killer.Invalidate();Camp.Cause=ELDKillCause::CampHigh;
@@ -107,7 +108,7 @@ bool FLDAudioCuePublicTest::RunTest(const FString& Parameters)
     Frame.NowMs=150000;
     TestTrue(TEXT("The middle of the final field has no clock warning"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.NowMs=230000;
-    TestTrue(TEXT("The final ten seconds warn independently of replication changes"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::FieldEnding}));
+    TestTrue(TEXT("The final ten seconds warn independently of replication changes"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::FieldEnding,ELDAudioCue::CountdownTick}));
     Public.Phase=ELDMatchPhase::Results;Frame.NowMs=240000;
     TestTrue(TEXT("An ended match never replays objective warnings"),AudioSample(Tracker,Frame).IsEmpty());
     return true;
@@ -174,6 +175,27 @@ bool FLDAudioCueOwnTest::RunTest(const FString& Parameters)
         Hit.Revision=4;Hit.AsOfMs=1400;Hit.Cues.LastHitAtMs=1400;Sample.LocalSeconds=1.4;
         TestTrue(TEXT("A later break sounds again"),AudioIs(AudioSample(Rapid,Sample),{ELDAudioCue::SelfShieldBreak}));
     }
+    {
+        // Runes: each receipt sounds its kind's cue, a refresh of the same rune too; 掏兜 stacks sound as they rise.
+        FLDAudioCueTracker Runes;
+        FLDCombatOwnerView View;View.Generation=6;View.Life=1;View.bHasBody=true;View.Revision=1;View.HPP2=View.MaxHPP2=50000;
+        View.Cues.LastRuneAtMs=500;View.Cues.LastRuneKind=1;
+        FLDAudioFrame Sample;Sample.OwnMatch=6;Sample.OwnLife=1;Sample.OwnLifePhase=ELDLifePhase::Alive;Sample.OwnCombat=&View;Sample.LocalSeconds=1;
+        TestTrue(TEXT("A rune taken before the life's first view primes silently"),AudioSample(Runes,Sample).IsEmpty());
+        View.Revision=2;View.AsOfMs=1000;View.Cues.LastRuneAtMs=1000;View.Cues.LastRuneKind=4;
+        TestTrue(TEXT("A shield rune sounds its own cue"),AudioIs(AudioSample(Runes,Sample),{ELDAudioCue::RuneShield}));
+        View.Revision=3;View.AsOfMs=1100;
+        TestTrue(TEXT("The same receipt sounds once"),AudioSample(Runes,Sample).IsEmpty());
+        View.Revision=4;View.AsOfMs=2000;View.Cues.LastRuneAtMs=2000;
+        TestTrue(TEXT("Refreshing the same rune sounds again"),AudioIs(AudioSample(Runes,Sample),{ELDAudioCue::RuneShield}));
+        const FGuid Carrier=FGuid::NewGuid();
+        View.Revision=5;View.AsOfMs=2100;View.PickpocketTarget=Carrier;View.PickpocketStacks=1;
+        TestTrue(TEXT("A first 掏兜 stack on a carrier sounds"),AudioIs(AudioSample(Runes,Sample),{ELDAudioCue::MilestonePickStack}));
+        View.Revision=6;View.AsOfMs=2200;View.PickpocketStacks=2;
+        TestTrue(TEXT("The next stack sounds"),AudioIs(AudioSample(Runes,Sample),{ELDAudioCue::MilestonePickStack}));
+        View.Revision=7;View.AsOfMs=2300;View.PickpocketTarget=FGuid();View.PickpocketStacks=0;View.KnockedCount=1;
+        TestTrue(TEXT("The knock-off leaves the stack cue to MilestonePickKnock"),AudioSample(Runes,Sample).IsEmpty());
+    }
 
     // Own releases sound at the body's presented release (LDAudioFeel), never from the projection sample.
     Combat.Revision=16;Combat.Cues.ReleasedStartedAtMs=7700;Combat.Cues.ReleasedAtMs=8000;Combat.AsOfMs=8000;Frame.LocalSeconds=10.5;
@@ -190,7 +212,7 @@ bool FLDAudioCueOwnTest::RunTest(const FString& Parameters)
     Combat.Cues.LastHitFlags=LDObservation::ShieldAbsorbed|LDObservation::ShieldBroken;Frame.LocalSeconds=12;
     TestTrue(TEXT("A lethal shield hit waits for the death cue even if the life phase is delayed"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.OwnLifePhase=ELDLifePhase::Dead;
-    TestTrue(TEXT("Death sounds once without a hit"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::SelfDeath}));
+    TestTrue(TEXT("The own death has no owner cue (the public kill notice sounds it)"),AudioSample(Tracker,Frame).IsEmpty());
     TestTrue(TEXT("Waiting dead stays silent"),AudioSample(Tracker,Frame).IsEmpty());
     Frame.OwnLife=2;Frame.OwnLifePhase=ELDLifePhase::Alive;
     TestTrue(TEXT("The next life sounds a respawn; the old life's view cannot hit"),AudioIs(AudioSample(Tracker,Frame),{ELDAudioCue::SelfRespawn}));
@@ -255,6 +277,19 @@ bool FLDAudioFeelSyncTest::RunTest(const FString& Parameters)
     }
     ELDAudioBus Parsed=ELDAudioBus::Count;
     TestFalse(TEXT("Bus ids are case-sensitive"),LDAudio::ParseBusId(TEXT("sfx"),Parsed));
+
+    // A creation's appear and natural end: designed looks sound, another's flight whizzes into view, the own one does not
+    // (its release already sounded), and a thrown object at rest lands.
+    using ELook=ELDObservedProjectileLook;
+    TestTrue(TEXT("Shards, a fire area, a bag and flyers sound as they appear"),LDAudioFeel::CreationEdgeCue(true,ELook::ShardBurst,false)==ELDAudioCue::ShardBurst
+        &&LDAudioFeel::CreationEdgeCue(false,ELook::AreaFire,false)==ELDAudioCue::AreaIgnite&&LDAudioFeel::CreationEdgeCue(false,ELook::Bag,false)==ELDAudioCue::BagLand
+        &&LDAudioFeel::CreationEdgeCue(true,ELook::FlyerArmed,false)==ELDAudioCue::FlyerArmed);
+    TestTrue(TEXT("Another's flight passes; the own does not"),LDAudioFeel::CreationEdgeCue(false,ELook::Chalk,false)==ELDAudioCue::FlightPass
+        &&LDAudioFeel::CreationEdgeCue(true,ELook::Chalk,false)==ELDAudioCue::None);
+    TestTrue(TEXT("A thrown object at rest lands; a fist wind and a burst end silently"),LDAudioFeel::CreationEdgeCue(true,ELook::BookShadow,true)==ELDAudioCue::DropLand
+        &&LDAudioFeel::CreationEdgeCue(false,ELook::Sock,true)==ELDAudioCue::DropLand&&LDAudioFeel::CreationEdgeCue(false,ELook::FistWind,true)==ELDAudioCue::None
+        &&LDAudioFeel::CreationEdgeCue(false,ELook::ShardBurst,true)==ELDAudioCue::None);
+    TestTrue(TEXT("A creation burst keeps its own blast"),LDAudioFeel::CreationEdgeCue(false,ELook::CreationBurst,false)==ELDAudioCue::None);
 
     // The match start: only the first field segment after the opening rest, never replayed for a late joiner.
     {
@@ -366,7 +401,10 @@ bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
     Public.Timeline.Step=ELDRestStep::None;Public.Timeline.StepEndsAtMs=200000;Frame.NowMs=15000;
     TestTrue(TEXT("The first segment starting is the match start"),Is({ELDAudioCue::MatchStart}));
     Frame.NowMs=189999;TestTrue(TEXT("The middle of a segment is silent"),Silent());
-    Frame.NowMs=190000;TestTrue(TEXT("A segment warns before it ends"),Is({ELDAudioCue::FieldEnding}));
+    Frame.NowMs=190000;TestTrue(TEXT("A segment warns before it ends with its first countdown tick"),Is({ELDAudioCue::FieldEnding,ELDAudioCue::CountdownTick}));
+    Frame.NowMs=190500;TestTrue(TEXT("Between field countdown ticks is silent"),Silent());
+    Frame.NowMs=191000;TestTrue(TEXT("The field countdown ticks each second"),Is({ELDAudioCue::CountdownTick}));
+    Frame.NowMs=193500;TestTrue(TEXT("Seconds crossed between two samples tick once"),Is({ELDAudioCue::CountdownTick}));
 
     // Field events, each once.
     Public.Airdrop.Serial=1;Public.Airdrop.Phase=ELDAirdropPhase::Announced;
@@ -410,7 +448,8 @@ bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
     Frame.LocalSeconds=32;Public.Turfs[1].CircleState=ELDCircleState::Contested;
     TestTrue(TEXT("A contested turf sounds"),Is({ELDAudioCue::CaptureContested}));
     Public.Turfs[0].CircleState=ELDCircleState::Guarded;Public.Turfs[0].Occupier.Invalidate();Public.Turfs[0].Owner=Self;
-    TestTrue(TEXT("A turf changing owner sounds"),Is({ELDAudioCue::TurfCaptured}));
+    TestTrue(TEXT("A turf changing owner sounds its capture, not its guard"),Is({ELDAudioCue::TurfCaptured}));
+    Public.Turfs[1].CircleState=ELDCircleState::Guarded;TestTrue(TEXT("A turf turning guarded under its owner sounds"),Is({ELDAudioCue::TurfGuarded}));
     FLDEmblemView Emblem;Emblem.Serial=1;Emblem.Carrier=Self;Public.Emblems={Emblem};Public.Turfs[0].CircleState=ELDCircleState::Cooling;
     TestTrue(TEXT("An emblem minted into its guard's hand sounds"),Is({ELDAudioCue::BadgeProduced}));
     Public.Emblems[0].DeliverDueAtMs=500000;TestTrue(TEXT("A delivery read starting sounds"),Is({ELDAudioCue::DeliverStart}));
@@ -421,6 +460,22 @@ bool FLDAudioCueMatchEventsTest::RunTest(const FString& Parameters)
     Public.Emblems[0].Carrier=Other;TestTrue(TEXT("A pickup one delivery from the win is the match point"),Is({ELDAudioCue::MatchPoint}));
     Public.Emblems.Empty();Public.Scores[1].Score=3;
     TestTrue(TEXT("A delivered point sounds"),Is({ELDAudioCue::Delivered}));
+
+    // The carrier ping: every CarrierPingMs on the shared clock while any emblem is carried, the first that long after the pickup.
+    const int64 Ping=FLDAudioCueTracker::CarrierPingMs;
+    Emblem.Serial=2;Public.Emblems={Emblem};Frame.NowMs=200000;
+    TestTrue(TEXT("A carried emblem does not ping on its pickup"),Is({ELDAudioCue::BadgeProduced}));
+    Frame.NowMs=200000+Ping-1;TestTrue(TEXT("The carrier ping waits its interval"),Silent());
+    Frame.NowMs=200000+Ping;TestTrue(TEXT("The carrier pings after its interval"),Is({ELDAudioCue::CarrierPing}));
+    Frame.NowMs=200000+2*Ping;TestTrue(TEXT("The carrier pings again each interval"),Is({ELDAudioCue::CarrierPing}));
+    Frame.NowMs=300000;TestTrue(TEXT("A long gap pings once"),Is({ELDAudioCue::CarrierPing}));
+    Frame.NowMs=300001;TestTrue(TEXT("A long gap does not catch up missed pings"),Silent());
+    Frame.NowMs=300000+Ping;TestTrue(TEXT("The beat restarts from the late ping"),Is({ELDAudioCue::CarrierPing}));
+    Public.Emblems[0].Carrier.Invalidate();Frame.NowMs=301000+Ping;TestTrue(TEXT("Dropping the emblem sounds the drop"),Is({ELDAudioCue::BadgeDrop}));
+    Frame.NowMs=320000;TestTrue(TEXT("An emblem on the ground does not ping"),Silent());
+    Frame.NowMs=890000;TestTrue(TEXT("The final field warns before it ends with its first countdown tick"),Is({ELDAudioCue::FieldEnding,ELDAudioCue::CountdownTick}));
+    Frame.NowMs=899000;TestTrue(TEXT("The final field ticks its last second"),Is({ELDAudioCue::CountdownTick}));
+    Public.Emblems.Empty();
 
     // A new match primes again: its first sample never replays the old one's events.
     Public.Generation=4;Public.Scores.Empty();Public.Turfs.Empty();
@@ -536,6 +591,19 @@ bool FLDAudioCatalogTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("The level-up cue keeps its number past the retired shop trade cues"),uint8(ELDAudioCue::LevelUp),uint8(12));
     TestEqual(TEXT("The #86 cues are appended after the ground loops"),uint8(ELDAudioCue::FieldStart),uint8(74));
     TestEqual(TEXT("The #86 body and world cues follow the build page cues"),uint8(ELDAudioCue::HitChill),uint8(121));
+    TestEqual(TEXT("The #86 effect cues are appended after the seat departure"),uint8(ELDAudioCue::WoundSplat),uint8(ELDAudioCue::UINetDrop)+1);
+    TestTrue(TEXT("The reconnect cue is an interface cue; the world cues are effects"),ULDAudioCatalog::BusOf(ELDAudioCue::UINetBack)==ELDAudioBus::UI
+        &&ULDAudioCatalog::BusOf(ELDAudioCue::Footstep)==ELDAudioBus::Sfx&&ULDAudioCatalog::BusOf(ELDAudioCue::PropBlast)==ELDAudioBus::Sfx);
+    TestEqual(TEXT("The rune cues are appended after the reconnect"),uint8(ELDAudioCue::RuneSpeed),uint8(ELDAudioCue::UINetBack)+1);
+    TestTrue(TEXT("Each rune kind maps to its own cue; a recovery pickup has none"),LDAudio::RuneCue(1)==ELDAudioCue::RuneSpeed
+        &&LDAudio::RuneCue(2)==ELDAudioCue::RuneArcane&&LDAudio::RuneCue(3)==ELDAudioCue::RuneStealth&&LDAudio::RuneCue(4)==ELDAudioCue::RuneShield
+        &&LDAudio::RuneCue(5)==ELDAudioCue::RuneDamage&&LDAudio::RuneCue(0)==ELDAudioCue::None&&LDAudio::RuneCue(6)==ELDAudioCue::None);
+    TestTrue(TEXT("Each ambience maps to its bed on the ambience bus; the recipe cue is an interface cue"),
+        LDAudio::AmbienceCue(ELDAmbience::Street)==ELDAudioCue::AmbienceStreet&&LDAudio::AmbienceCue(ELDAmbience::Coast)==ELDAudioCue::AmbienceCoast
+        &&LDAudio::AmbienceCue(ELDAmbience::Mountain)==ELDAudioCue::AmbienceMountain&&LDAudio::AmbienceCue(ELDAmbience::School)==ELDAudioCue::AmbienceSchool
+        &&LDAudio::AmbienceCue(ELDAmbience::Count)==ELDAudioCue::None&&ULDAudioCatalog::BusOf(ELDAudioCue::AmbienceCoast)==ELDAudioBus::Ambience
+        &&ULDAudioCatalog::BusOf(ELDAudioCue::BossTell)==ELDAudioBus::Sfx&&ULDAudioCatalog::BusOf(ELDAudioCue::UIRecipe)==ELDAudioBus::UI
+        &&uint8(ELDAudioBus::Ambience)==4&&LDAudio::BusId(ELDAudioBus::Ambience)==TEXT("Ambience"));
     TestFalse(TEXT("The retired hold-to-confirm number is not playable"),LDAudio::IsPlayableCue(ELDAudioCue(32)));
     TestTrue(TEXT("Only the quick interface cues jitter their pitch"),LDAudio::CuePitchJitters(ELDAudioCue::UIHover)&&LDAudio::CuePitchJitters(ELDAudioCue::UITab)
         &&!LDAudio::CuePitchJitters(ELDAudioCue::UIReject)&&!LDAudio::CuePitchJitters(ELDAudioCue::KillNotice)&&!LDAudio::CuePitchJitters(ELDAudioCue::MatchPoint));
@@ -556,11 +624,25 @@ bool FLDAudioCatalogTest::RunTest(const FString& Parameters)
         &&LDAudio::GroundLoopCue(0)==ELDAudioCue::None&&LDAudio::GroundLoopCue(6)==ELDAudioCue::None);
     int32 Loops=0;
     for(int32 Index=0;Index<LDAudio::CueCount;++Index) { Loops+=LDAudio::CueLoops(LDAudio::PlayableCue(Index))?1:0; }
-    TestEqual(TEXT("Only the five ground cues loop"),Loops,5);
+    TestEqual(TEXT("Only the five ground cues, the own spray, the shield, the four area beds and the four weather beds loop"),Loops,15);
+    TestTrue(TEXT("The spray and the beds loop"),LDAudio::CueLoops(ELDAudioCue::TurfSprayLoop)&&LDAudio::CueLoops(ELDAudioCue::AmbienceSchool)
+        &&LDAudio::CueLoops(ELDAudioCue::WeatherHeat)&&LDAudio::CueLoops(ELDAudioCue::ShieldLoop)&&!LDAudio::CueLoops(ELDAudioCue::FrostTick)
+        &&!LDAudio::CueLoops(ELDAudioCue::TurfPaused)&&!LDAudio::CueLoops(ELDAudioCue::CarrierPing));
+    TestTrue(TEXT("The effects' former sounds are effect cues"),ULDAudioCatalog::BusOf(ELDAudioCue::ShieldLoop)==ELDAudioBus::Sfx
+        &&ULDAudioCatalog::BusOf(ELDAudioCue::FrostTick)==ELDAudioBus::Sfx&&uint8(ELDAudioCue::ShieldLoop)==uint8(ELDAudioCue::WeatherHeat)+1);
+    TestTrue(TEXT("Each weather modifier maps to its bed on the ambience bus; the other modifiers have none"),
+        LDAudio::WeatherCue(ELDDailyModifier::Rain)==ELDAudioCue::WeatherRain&&LDAudio::WeatherCue(ELDDailyModifier::Cold)==ELDAudioCue::WeatherCold
+        &&LDAudio::WeatherCue(ELDDailyModifier::Typhoon)==ELDAudioCue::WeatherTyphoon&&LDAudio::WeatherCue(ELDDailyModifier::Heat)==ELDAudioCue::WeatherHeat
+        &&LDAudio::WeatherCue(ELDDailyModifier::Blackout)==ELDAudioCue::None&&LDAudio::WeatherCue(ELDDailyModifier::Sale)==ELDAudioCue::None
+        &&LDAudio::WeatherCue(ELDDailyModifier::None)==ELDAudioCue::None&&ULDAudioCatalog::BusOf(ELDAudioCue::WeatherTyphoon)==ELDAudioBus::Ambience
+        &&LDAudio::IsBedCue(ELDAudioCue::WeatherRain)&&LDAudio::IsBedCue(ELDAudioCue::AmbienceStreet)&&!LDAudio::IsBedCue(ELDAudioCue::CarrierPing)
+        &&ULDAudioCatalog::BusOf(ELDAudioCue::CarrierPing)==ELDAudioBus::Sfx);
     ELDAudioCue Parsed=ELDAudioCue::None;
     TestFalse(TEXT("Cue ids are case-sensitive and None is not a cue"),LDAudio::ParseCueId(TEXT("killnotice"),Parsed)||LDAudio::ParseCueId(TEXT("None"),Parsed));
     TestTrue(TEXT("Music track numbering is stable"),uint8(ELDMusicTrack::Menu)==1&&uint8(ELDMusicTrack::Farm)==2&&uint8(ELDMusicTrack::Escalation)==3
-        &&LDAudio::MusicTrackCount==3);
+        &&uint8(ELDMusicTrack::Rest)==4&&uint8(ELDMusicTrack::Final)==5&&uint8(ELDMusicTrack::Farm3)==8&&LDAudio::MusicTrackCount==8);
+    TestTrue(TEXT("The own death and the own kill accent are retired; a kill sounds only KillNotice"),
+        !LDAudio::IsPlayableCue(ELDAudioCue(13))&&!LDAudio::IsPlayableCue(ELDAudioCue(51))&&uint8(ELDAudioCue::SelfRespawn)==14&&uint8(ELDAudioCue::ReactionFog)==52);
     for(int32 Index=1;Index<int32(ELDMusicTrack::Count);++Index)
     {
         ELDMusicTrack Track=ELDMusicTrack::None;
@@ -568,19 +650,24 @@ bool FLDAudioCatalogTest::RunTest(const FString& Parameters)
     }
     ELDMusicTrack ParsedTrack=ELDMusicTrack::None;
     TestFalse(TEXT("Music ids are case-sensitive and None is not a track"),LDAudio::ParseMusicTrackId(TEXT("menu"),ParsedTrack)||LDAudio::ParseMusicTrackId(TEXT("None"),ParsedTrack));
-    TestTrue(TEXT("Menu, Farm and Escalation loop"),LDAudio::MusicTrackLoops(ELDMusicTrack::Menu)&&LDAudio::MusicTrackLoops(ELDMusicTrack::Escalation)
-        &&LDAudio::MusicTrackLoops(ELDMusicTrack::Farm)&&!LDAudio::MusicTrackLoops(ELDMusicTrack::None));
+    bool bAllLoop=!LDAudio::MusicTrackLoops(ELDMusicTrack::None);
+    for(int32 Index=1;Index<int32(ELDMusicTrack::Count);++Index) { bAllLoop&=LDAudio::MusicTrackLoops(ELDMusicTrack(Index)); }
+    TestTrue(TEXT("Every music track loops"),bAllLoop);
     auto* Master=NewObject<USoundClass>();auto* MusicClass=NewObject<USoundClass>();auto* Mix=NewObject<USoundMix>();auto* Catalog=NewObject<ULDAudioCatalog>();
-    auto* SfxClass=NewObject<USoundClass>();auto* UIClass=NewObject<USoundClass>();
+    auto* SfxClass=NewObject<USoundClass>();auto* UIClass=NewObject<USoundClass>();auto* AmbienceClass=NewObject<USoundClass>();
     auto Fill=[&]()
     {
-        MusicClass->ParentClass=Master;SfxClass->ParentClass=Master;UIClass->ParentClass=Master;Master->ChildClasses={MusicClass,SfxClass,UIClass};
-        Catalog->MasterClass=Master;Catalog->MusicClass=MusicClass;Catalog->SfxClass=SfxClass;Catalog->UIClass=UIClass;Catalog->UserMix=Mix;
+        MusicClass->ParentClass=Master;SfxClass->ParentClass=Master;UIClass->ParentClass=Master;AmbienceClass->ParentClass=Master;
+        Master->ChildClasses={MusicClass,SfxClass,UIClass,AmbienceClass};
+        Catalog->MasterClass=Master;Catalog->MusicClass=MusicClass;Catalog->SfxClass=SfxClass;Catalog->UIClass=UIClass;
+        Catalog->AmbienceClass=AmbienceClass;Catalog->UserMix=Mix;
         Catalog->Cues.Reset();Catalog->Music.Reset();Catalog->SkillReleases.Reset();Catalog->SkillHits.Reset();
         for(int32 Index=0;Index<LDAudio::CueCount;++Index)
         {
             const ELDAudioCue Cue=LDAudio::PlayableCue(Index);
-            auto* Wave=NewObject<USoundWave>();Wave->SoundClassObject=ULDAudioCatalog::BusOf(Cue)==ELDAudioBus::UI?UIClass:SfxClass;Wave->Duration=.5f;Wave->bLooping=LDAudio::CueLoops(Cue);
+            const ELDAudioBus Bus=ULDAudioCatalog::BusOf(Cue);
+            auto* Wave=NewObject<USoundWave>();Wave->SoundClassObject=Bus==ELDAudioBus::UI?UIClass:Bus==ELDAudioBus::Ambience?AmbienceClass:SfxClass;
+            Wave->Duration=Bus==ELDAudioBus::Ambience?64.f:.5f;Wave->bLooping=LDAudio::CueLoops(Cue);
             FLDAudioCueEntry& Entry=Catalog->Cues.AddDefaulted_GetRef();Entry.Cue=Cue;Entry.Sound=Wave;
         }
         for(int32 Index=1;Index<int32(ELDMusicTrack::Count);++Index)
@@ -594,8 +681,9 @@ bool FLDAudioCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A complete catalog resolves every cue"),Catalog->Resolve(Out,Error)&&Out.Cues.Num()==int32(ELDAudioCue::Count)
         &&Out.Cues[int32(ELDAudioCue::Count)-1]==TArray<USoundWave*>({Catalog->Cues.Last().Sound.Get()})&&Out.Cues[0].IsEmpty());
     TestTrue(TEXT("A complete catalog resolves every music track by track value"),Out.Music.Num()==int32(ELDMusicTrack::Count)&&!Out.Music[0]
-        &&Out.Music[int32(ELDMusicTrack::Escalation)]==Catalog->Music.Last().Sound);
-    TestTrue(TEXT("Each bus resolves to its class"),Out.Buses[0]==Master&&Out.Buses[1]==MusicClass&&Out.Buses[2]==SfxClass&&Out.Buses[3]==UIClass);
+        &&Out.Music[int32(ELDMusicTrack::Count)-1]==Catalog->Music.Last().Sound);
+    TestTrue(TEXT("Each bus resolves to its class"),Out.Buses[0]==Master&&Out.Buses[1]==MusicClass&&Out.Buses[2]==SfxClass&&Out.Buses[3]==UIClass
+        &&Out.Buses[4]==AmbienceClass);
     {
         // A ground loop must loop and a one-shot must not (the importer sets it per cue).
         FLDAudioCueEntry* Ground=Catalog->Cues.FindByPredicate([](const FLDAudioCueEntry& E){return E.Cue==ELDAudioCue::GroundFire;});
@@ -665,19 +753,87 @@ bool FLDAudioMusicSelectionTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("No room state yet keeps whatever plays"),LDAudio::SelectMusic(FLDMusicInput()).bDecided);
     FLDPublicMatchView Unsynced;FLDMusicInput Pending;Pending.Public=&Unsynced;
     TestFalse(TEXT("A generation-0 view keeps whatever plays (the menu carries on into the lobby)"),LDAudio::SelectMusic(Pending).bDecided);
-    for(const ELDMatchPhase Phase:{ELDMatchPhase::Lobby,ELDMatchPhase::Starting,ELDMatchPhase::Rest,ELDMatchPhase::Resetting})
+    for(const ELDMatchPhase Phase:{ELDMatchPhase::Lobby,ELDMatchPhase::Starting,ELDMatchPhase::Resetting})
     {TestTrue(FString::Printf(TEXT("Phase %d shares the menu loop with the main menu"),int32(Phase)),Is(Select(Phase),ELDMusicTrack::Menu));}
-    TestTrue(TEXT("A field segment starts the farm track at its start"),Is(Select(ELDMatchPhase::Development,true,100000),ELDMusicTrack::Farm,0.f));
-    TestTrue(TEXT("A late start joins the farm track at the time since the segment started"),Is(Select(ELDMatchPhase::Development,true,172500),ELDMusicTrack::Farm,72.5f));
-    TestTrue(TEXT("A clock behind the segment start starts the farm track at its beginning"),Is(Select(ELDMatchPhase::Development,true,99000),ELDMusicTrack::Farm,0.f));
+
+    // A timed field segment: its farm loop from the segment start, silent from the fade before the segment's end.
+    const ELDMusicTrack Farm=LDAudio::FarmTrack(Public.Generation,Public.Timeline.FieldSegment);
+    Public.Timeline.Stage=ELDMatchStage::Field;Public.Timeline.StepEndsAtMs=280000;
+    TestTrue(TEXT("A field segment starts its farm loop at its start"),Is(Select(ELDMatchPhase::Development,true,100000),Farm,0.f));
+    TestTrue(TEXT("A late start joins the farm loop at the time since the segment started"),Is(Select(ELDMatchPhase::Development,true,172500),Farm,72.5f));
+    TestTrue(TEXT("A clock behind the segment start starts the farm loop at its beginning"),Is(Select(ELDMatchPhase::Development,true,99000),Farm,0.f));
+    const int64 FadeMs=int64(LDAudio::MusicFadeOutSec*1000.f);
+    TestTrue(TEXT("The farm loop plays up to the fade"),Is(Select(ELDMatchPhase::Development,true,280000-FadeMs-1),Farm,float(180000-FadeMs-1)/1000.f));
+    TestTrue(TEXT("The farm loop fades out before the segment ends"),Is(Select(ELDMatchPhase::Development,true,280000-FadeMs),ELDMusicTrack::None));
+    TestTrue(TEXT("The field running past its end stays silent until the rest"),Is(Select(ELDMatchPhase::Development,true,281000),ELDMusicTrack::None));
     TestFalse(TEXT("Without the authority clock the farm offset is unknown, so nothing changes"),Select(ELDMatchPhase::Development,false).bDecided);
     Public.Timeline.FieldStartedAtMs=0;
     TestFalse(TEXT("Without a segment start the farm offset is unknown, so nothing changes"),Select(ELDMatchPhase::Development).bDecided);
     Public.Timeline.FieldStartedAtMs=100000;
-    TestTrue(TEXT("The flagpole opening switches to the escalation loop from its start"),Is(Select(ELDMatchPhase::CaptureOpen,true,400000),ELDMusicTrack::Escalation));
-    TestTrue(TEXT("The escalation loop does not need the clock"),Is(Select(ELDMatchPhase::CaptureOpen,false),ELDMusicTrack::Escalation));
+
+    // The farm loops: one of the five per segment, the same for every client of a match, never repeated within it.
+    const TSet<ELDMusicTrack> Farms={ELDMusicTrack::Farm,ELDMusicTrack::Escalation,ELDMusicTrack::Farm1,ELDMusicTrack::Farm2,ELDMusicTrack::Farm3};
+    TSet<ELDMusicTrack> Seen;
+    for(uint32 Generation=1;Generation<=200;++Generation)
+    {
+        const ELDMusicTrack A=LDAudio::FarmTrack(Generation,0),B=LDAudio::FarmTrack(Generation,1),C=LDAudio::FarmTrack(Generation,2);
+        if(!Farms.Contains(A)||!Farms.Contains(B)||!Farms.Contains(C)||A==B||B==C||A==C)
+        {AddError(FString::Printf(TEXT("Generation %u repeats a farm loop or picks another track"),Generation));break;}
+        Seen.Add(A);Seen.Add(B);Seen.Add(C);
+    }
+    TestEqual(TEXT("Every farm loop gets picked across matches"),Seen.Num(),5);
+
+    // A rest: the rest loop from the build step's start, fading out before the return countdown ends unless it is paused.
+    Public.Timeline.Stage=ELDMatchStage::Rest;Public.Timeline.Step=ELDRestStep::Build;Public.Timeline.StepStartedAtMs=300000;Public.Timeline.StepEndsAtMs=330000;
+    TestTrue(TEXT("A rest plays the rest loop from its start"),Is(Select(ELDMatchPhase::Rest,true,310000),ELDMusicTrack::Rest,10.f));
+    TestTrue(TEXT("The end of the build step (it can end early) does not fade the rest"),Is(Select(ELDMatchPhase::Rest,true,329500),ELDMusicTrack::Rest,29.5f));
+    Public.Timeline.Step=ELDRestStep::Return;Public.Timeline.StepStartedAtMs=330000;Public.Timeline.StepEndsAtMs=340000;
+    TestTrue(TEXT("The return countdown keeps the rest loop"),Is(Select(ELDMatchPhase::Rest,true,335000),ELDMusicTrack::Rest));
+    TestTrue(TEXT("The rest loop fades out before the return countdown ends"),Is(Select(ELDMatchPhase::Rest,true,340000-FadeMs),ELDMusicTrack::None));
+    Public.Timeline.bCountdownPaused=true;
+    TestTrue(TEXT("A paused countdown keeps the rest loop"),Is(Select(ELDMatchPhase::Rest,true,340000-FadeMs),ELDMusicTrack::Rest));
+    Public.Timeline.bCountdownPaused=false;
+
+    // The final field: the final loop from its start until the fade before it runs out.
+    Public.Timeline.Stage=ELDMatchStage::FinalField;Public.Showdown.bStarted=true;Public.Showdown.StartedAtMs=400000;Public.Showdown.EndsAtMs=700000;
+    TestTrue(TEXT("The final field plays the final loop from its start"),Is(Select(ELDMatchPhase::CaptureOpen,true,430000),ELDMusicTrack::Final,30.f));
+    TestTrue(TEXT("The final loop does not need the clock"),Is(Select(ELDMatchPhase::CaptureOpen,false),ELDMusicTrack::Final));
+    TestTrue(TEXT("The final loop fades out before the final field ends"),Is(Select(ELDMatchPhase::CaptureOpen,true,700000-FadeMs),ELDMusicTrack::None));
     for(const ELDMatchPhase Phase:{ELDMatchPhase::Results,ELDMatchPhase::Closing,ELDMatchPhase::Faulted})
     {TestTrue(FString::Printf(TEXT("Phase %d stops the music so the result jingle stands alone"),int32(Phase)),Is(Select(Phase),ELDMusicTrack::None));}
+
+    // Ambience: the nearest marker's bed in a rest or a field, Street without markers, none outside the match's stages.
+    const TArray<FLDAmbienceMarker> Markers={{FVector2D(0,0),ELDAmbience::Street},{FVector2D(5000,0),ELDAmbience::Coast},
+        {FVector2D(0,5000),ELDAmbience::Mountain},{FVector2D(-5000,0),ELDAmbience::School}};
+    auto Bed=[&](ELDMatchPhase Phase,const FVector2D& At,TConstArrayView<FLDAmbienceMarker> Points,bool bFrontend=false)
+    {
+        Public.Phase=Phase;FLDMusicInput Input;Input.Public=&Public;Input.bFrontend=bFrontend;
+        return LDAudio::SelectAmbience(Input,At,Points);
+    };
+    TestTrue(TEXT("The listener hears the nearest marker's bed"),Bed(ELDMatchPhase::Development,FVector2D(4000,500),Markers)==ELDAmbience::Coast
+        &&Bed(ELDMatchPhase::Development,FVector2D(-3000,0),Markers)==ELDAmbience::School
+        &&Bed(ELDMatchPhase::Rest,FVector2D(300,4200),Markers)==ELDAmbience::Mountain
+        &&Bed(ELDMatchPhase::CaptureOpen,FVector2D(1000,1000),Markers)==ELDAmbience::Street);
+    TestTrue(TEXT("A level without markers plays the street"),Bed(ELDMatchPhase::Development,FVector2D(4000,0),{})==ELDAmbience::Street);
+    for(const ELDMatchPhase Phase:{ELDMatchPhase::Lobby,ELDMatchPhase::Starting,ELDMatchPhase::Results,ELDMatchPhase::Closing,ELDMatchPhase::Faulted,ELDMatchPhase::Resetting})
+    {TestTrue(FString::Printf(TEXT("Phase %d plays no ambience"),int32(Phase)),Bed(Phase,FVector2D(5000,0),Markers)==ELDAmbience::Count);}
+    TestTrue(TEXT("The frontend plays no ambience"),Bed(ELDMatchPhase::Development,FVector2D(5000,0),Markers,true)==ELDAmbience::Count);
+    // Weather: one bed per weather modifier of the match, layered over the area bed whenever an area bed plays.
+    auto Weather=[&](ELDMatchPhase Phase,bool bFrontend=false)
+    {
+        Public.Phase=Phase;FLDMusicInput Input;Input.Public=&Public;Input.bFrontend=bFrontend;
+        TArray<ELDAudioCue> Out={ELDAudioCue::HitBasic};LDAudio::SelectWeather(Input,Out);return Out;
+    };
+    Public.DailyModifiers={ELDDailyModifier::Blackout,ELDDailyModifier::Sale};
+    TestTrue(TEXT("A day without a weather modifier plays no weather"),Weather(ELDMatchPhase::Development).IsEmpty());
+    Public.DailyModifiers={ELDDailyModifier::Rain,ELDDailyModifier::Sale,ELDDailyModifier::Typhoon};
+    TestTrue(TEXT("Each weather modifier of the match plays its bed"),Weather(ELDMatchPhase::Development)==TArray<ELDAudioCue>({ELDAudioCue::WeatherRain,ELDAudioCue::WeatherTyphoon})
+        &&Weather(ELDMatchPhase::Rest).Num()==2&&Weather(ELDMatchPhase::CaptureOpen).Num()==2);
+    TestTrue(TEXT("Weather plays only where an area bed plays"),Weather(ELDMatchPhase::Results).IsEmpty()&&Weather(ELDMatchPhase::Lobby).IsEmpty()
+        &&Weather(ELDMatchPhase::Development,true).IsEmpty());
+    Public.Generation=0;
+    TestTrue(TEXT("An unknown room state plays no ambience"),Bed(ELDMatchPhase::Development,FVector2D(5000,0),Markers)==ELDAmbience::Count);
+    TestTrue(TEXT("An unknown room state plays no weather"),Weather(ELDMatchPhase::Development).IsEmpty());
     return true;
 }
 
@@ -693,10 +849,23 @@ bool FLDAudioCatalogAssetTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The catalog uses SC_DemoMaster, SC_DemoMusic and SMix_DemoUser"),Catalog->MasterClass&&Catalog->UserMix&&Catalog->MusicClass
         &&Catalog->MasterClass->GetPathName()==ULDAudioCatalog::MasterClassPath&&Catalog->UserMix->GetPathName()==ULDAudioCatalog::UserMixPath
         &&Catalog->MusicClass->GetPathName()==ULDAudioCatalog::MusicClassPath&&Catalog->SfxClass&&Catalog->UIClass
-        &&Catalog->SfxClass->GetPathName()==ULDAudioCatalog::SfxClassPath&&Catalog->UIClass->GetPathName()==ULDAudioCatalog::UIClassPath);
+        &&Catalog->SfxClass->GetPathName()==ULDAudioCatalog::SfxClassPath&&Catalog->UIClass->GetPathName()==ULDAudioCatalog::UIClassPath
+        &&Catalog->AmbienceClass&&Catalog->AmbienceClass->GetPathName()==ULDAudioCatalog::AmbienceClassPath);
     if(!bResolved){return false;}
-    // The farm track restarts with every field segment and loops until the rest that follows fades it out.
-    TestTrue(TEXT("The imported farm track loops"),Out.Music[int32(ELDMusicTrack::Farm)]->bLooping);
+    bool bBedsLoop=true;
+    for(int32 Kind=0;Kind<int32(ELDAmbience::Count);++Kind)
+    {
+        for(const USoundWave* Bed:Out.Cues[int32(LDAudio::AmbienceCue(ELDAmbience(Kind)))]) { bBedsLoop&=Bed&&Bed->bLooping&&Bed->Duration>=30.f; }
+    }
+    for(const ELDAudioCue Cue:{ELDAudioCue::WeatherRain,ELDAudioCue::WeatherCold,ELDAudioCue::WeatherTyphoon,ELDAudioCue::WeatherHeat})
+    {
+        for(const USoundWave* Bed:Out.Cues[int32(Cue)]) { bBedsLoop&=Bed&&Bed->bLooping&&Bed->Duration>=30.f; }
+    }
+    TestTrue(TEXT("Every imported area and weather bed is a long loop"),bBedsLoop);
+    // Every stage loops its one track until the fade before the stage's end.
+    bool bAllLoop=true;
+    for(int32 Index=1;Index<int32(ELDMusicTrack::Count);++Index) { bAllLoop&=Out.Music[Index]&&Out.Music[Index]->bLooping; }
+    TestTrue(TEXT("Every imported music track loops"),bAllLoop);
     return true;
 }
 #endif

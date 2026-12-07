@@ -468,6 +468,9 @@ private:
     // 盾在人在 on the own spray or delivery bar of the top-centre turf bar.
     LDHUD::EChannelShield TurfChannelShield=LDHUD::EChannelShield::None;
     TArray<FStageDaily> StageDaily;
+    // The match whose daily modifiers were announced (DailyReveal), and the own turf spray's playing loop.
+    uint32 DailyToldMatch=0;
+    TWeakObjectPtr<class UAudioComponent> SprayLoop;
     float StageBeat=0.f,StagePreCover=0.f;
     // Which of the eight beats of the match the title card names (R0, field 1, R1, field 2, R2, field 3, R3, final field).
     int32 StageWipeBeat=0;

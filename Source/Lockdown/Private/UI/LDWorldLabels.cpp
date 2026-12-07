@@ -867,7 +867,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Extent,FSlateLayoutTransform(At)),Text,Font,ESlateDrawEffect::None,Ink);
         Bottom=At.Y;
     };
-    // Pickups use the same owner-authorized frame as the minimap and the rest of the world labels.
+    // The own active runes; runes lying in the world are colored cross models (ALDRecoveryOrbMarker), not icons.
     const auto PaintRune = [&](ELDFieldPickupKind Kind, const FVector2f& At, float Side)
     {
         static const TCHAR* Icons[] =
@@ -894,18 +894,6 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         FSlateDrawElement::MakeBox(E, Base+6, G.ToPaintGeometry(FVector2f(Side,Side), FSlateLayoutTransform(At)),
             Brush, ESlateDrawEffect::None, FLinearColor::White);
     };
-    if (Frame)
-    {
-        for (const FLDObservedRecoveryOrb& Pickup : Frame->RecoveryOrbs)
-        {
-            if (Pickup.Kind == ELDFieldPickupKind::Recovery) { continue; }
-            FVector2D Screen;
-            if (!Projector.Project(FVector(Pickup.PositionCm) + FVector(0,0,36.), Screen)) { continue; }
-            const FVector2f At(float(Screen.X)*ToLocalX, float(Screen.Y)*ToLocalY);
-            const float Side = 27.f * TextScale;
-            if (!Culled(At.X, At.Y)) { PaintRune(Pickup.Kind, At - FVector2f(Side*.5f,Side*.5f), Side); }
-        }
-    }
     if (Frame && Content)
     {
         for (const auto& Effect : Frame->Projectiles)

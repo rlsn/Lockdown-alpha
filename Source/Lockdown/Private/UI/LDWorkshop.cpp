@@ -836,10 +836,15 @@ void ULDWorkshop::TrackChanges()
     TrackMatch=Latest.Match;
     LastNumbers.SetNum(Ring.Hosts.Num());
     NumbersAt.SetNum(Ring.Hosts.Num());
+    LastRecipes.SetNum(Ring.Hosts.Num());
     bool bAny=false;
+    bool bRecipe=false;
     for(int32 Index=0;Index<Ring.Hosts.Num();++Index)
     {
         const FHost& Host=Ring.Hosts[Index];
+        // A skill forming a different named recipe than it had (not one losing its recipe).
+        bRecipe|=!bSeed&&!Host.Recipe.IsEmpty()&&Host.Recipe!=LastRecipes[Index];
+        LastRecipes[Index]=Host.Recipe;
         FHostNumbers& Last=LastNumbers[Index];
         if(bSeed){NumbersAt[Index]=-1.;}
         else if(Last.CostP2!=Host.CostP2||Last.CooldownMs!=Host.CooldownMs||Last.WindupMs!=Host.WindupMs){NumbersAt[Index]=Now;bAny=true;}
@@ -863,6 +868,7 @@ void ULDWorkshop::TrackChanges()
     }
     KnownCopies=MoveTemp(Copies);
     if(bAny){AnimUntil=FMath::Max(AnimUntil,Now+PulseTime);}
+    if(bRecipe){LDWidgets::PlayCue(this,ELDAudioCue::UIRecipe);}
 }
 void ULDWorkshop::SetTab(ETab Next,bool bManual)
 {

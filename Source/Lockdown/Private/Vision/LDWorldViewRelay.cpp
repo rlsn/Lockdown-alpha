@@ -1336,6 +1336,8 @@ void ALDObservedProjectileProxy::PlayBurst(bool bEnd)
     FLinearColor Tint;
     ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
     if (!Impacts || (!bEnd && IsHidden())) { return; }
+    // Its sound plays whatever the effect strength.
+    LDAudioFeel::CreationEdge(*this, bShownOwn, ShownLook, bEnd, Impacts->FloorUnder(GetActorLocation()) + FVector(0, 0, 40));
     // Looks with a designed appear or end of their own: the armour's shards, the decoy going off, the brick and the bag
     // landing in dust. A slipper, a tape and a bag wall simply stand there.
     {
@@ -1841,10 +1843,10 @@ void ALDWorldViewRelay::SyncProxies()
     TSet<uint64> Orbs;
     if (bCurrent)
     {
-        const bool bHasRecovery = Snapshot.Frame->RecoveryOrbs.ContainsByPredicate([](const FLDObservedRecoveryOrb& Pickup)
-            { return Pickup.Kind == ELDFieldPickupKind::Recovery; });
-        const auto PackClass = bHasRecovery ? ALDRecoveryOrbMarker::PresentationClass() : TSubclassOf<ALDRecoveryOrbMarker>();
-        if (bHasRecovery && !PackClass)
+        // Health packs and runes share the cross model; a rune is tinted by its kind.
+        const bool bHasPickup = !Snapshot.Frame->RecoveryOrbs.IsEmpty();
+        const auto PackClass = bHasPickup ? ALDRecoveryOrbMarker::PresentationClass() : TSubclassOf<ALDRecoveryOrbMarker>();
+        if (bHasPickup && !PackClass)
         {
             UE_CLOG(RecoveryOrbProxies.IsEmpty(), LogLDWorld, Error, TEXT("LD_HEALTH_PACK_BLUEPRINT_MISSING"));
         }
@@ -1852,10 +1854,9 @@ void ALDWorldViewRelay::SyncProxies()
         for (const FLDObservedRecoveryOrb& Orb : Snapshot.Frame->RecoveryOrbs)
         {
             if (!PackClass) { break; }
-            if (Orb.Kind != ELDFieldPickupKind::Recovery) { continue; }
             Orbs.Add(Orb.Serial);
             TObjectPtr<ALDRecoveryOrbMarker>& Marker = RecoveryOrbProxies.FindOrAdd(Orb.Serial);
-            if (IsValid(Marker) && Marker->GetGeneration() != Snapshot.Frame->MatchGeneration)
+            if (IsValid(Marker) && (Marker->GetGeneration() != Snapshot.Frame->MatchGeneration || Marker->GetKind() != Orb.Kind))
             {
                 Marker->Destroy();
                 Marker = nullptr;
@@ -1866,7 +1867,7 @@ void ALDWorldViewRelay::SyncProxies()
                 Params.ObjectFlags |= RF_Transient;
                 Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
                 Marker = GetWorld()->SpawnActor<ALDRecoveryOrbMarker>(PackClass, FTransform(FVector(Orb.PositionCm)), Params);
-                if (!Marker || !Marker->Build(FVector(Orb.PositionCm), Orb.Serial, Snapshot.Frame->MatchGeneration, OrbError))
+                if (!Marker || !Marker->Build(FVector(Orb.PositionCm), Orb.Kind, Orb.Serial, Snapshot.Frame->MatchGeneration, OrbError))
                 {
                     if (Marker) { Marker->Destroy(); }
                     Marker = nullptr;

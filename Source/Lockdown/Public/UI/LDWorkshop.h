@@ -238,6 +238,8 @@ private:
     // card face first appeared (or gained a copy), installed or stored.
     struct FHostNumbers{int64 CostP2=0;int64 CooldownMs=0;int64 WindupMs=0;};
     TArray<FHostNumbers> LastNumbers;
+    // Each host's recipe as last built: a different named recipe forming sounds UIRecipe.
+    TArray<FString> LastRecipes;
     TArray<double> NumbersAt;
     TMap<FName,int32> KnownCopies;
     TMap<FName,double> BornAt;

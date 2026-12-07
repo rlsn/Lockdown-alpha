@@ -426,6 +426,9 @@ namespace LDHUD
         float OwnProgress=-1.f;
         // The own progress is a channel a hard control breaks (a spray or the delivery; not a guard).
         bool bOwnChannel=false;
+        // The player spraying a turf alone, and an own spray frozen by a rival in the circle (its progress kept).
+        bool bOwnSpray=false;
+        bool bOwnSprayPaused=false;
         // Match point: the seats one delivery from the win that carry an emblem now (their plates glow gold).
         TArray<int32> MatchPointSeats;
         // The final's opening: every turf is still locked, so the three steps (spray, guard for an emblem, deliver) show

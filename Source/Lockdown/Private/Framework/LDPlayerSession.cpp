@@ -111,6 +111,12 @@ void ALDPlayerController::ClientSeatDeparture_Implementation(uint32 Generation,u
     if (ULDAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr) { Audio->Play(ELDAudioCue::UINetDrop); }
 }
 
+void ALDPlayerController::ClientSeatReturn_Implementation(uint32 Generation)
+{
+    if (!IsLocalController() || !Generation || Generation < OwnerState.Match || !GetWorld() || GetWorld()->bIsTearingDown) { return; }
+    if (ULDAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULDAudioSubsystem>() : nullptr) { Audio->Play(ELDAudioCue::UINetBack); }
+}
+
 void ALDPlayerController::ClientReconnectTicket_Implementation(const FGuid& Ticket)
 {
     if(auto* Instance=GetGameInstance<ULDGameInstance>())

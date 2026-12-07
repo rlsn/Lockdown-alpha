@@ -18,7 +18,9 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentDefinitions.h"
+#include "Framework/LDDemoEntry.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -242,6 +244,9 @@ void ULDHumanoidVisualComponent::OnRegister()
 void ULDHumanoidVisualComponent::OnUnregister()
 {
     ClearImpacts();
+    // The shield loop follows this body but belongs to the audio world: it ends with the body.
+    if (ShieldSound.IsValid()) { LDAudioFeel::StopLoop(ShieldSound.Get()); }
+    ShieldSound = nullptr;
     Super::OnUnregister();
 }
 
@@ -345,6 +350,10 @@ void ULDHumanoidVisualComponent::SetElementStates(const TArray<FLDObservedStatus
     GuardOn[1] |= Has(ELDDemoStatusId::CampGuarding);
     GuardOn[10] |= Has(ELDDemoStatusId::CampEnraged);
     bHardControl = Has(ELDDemoStatusId::Root) || Has(ELDDemoStatusId::Stun);
+    bBuffed = Has(ELDDemoStatusId::Braced) || Has(ELDDemoStatusId::Empowered);
+    bDebuffed = Has(ELDDemoStatusId::Slow) || Has(ELDDemoStatusId::AttackSlowed) || Has(ELDDemoStatusId::Exposed);
+    bLockedOut = Has(ELDDemoStatusId::Disarm) || Has(ELDDemoStatusId::Silence);
+    bTaunted = Has(ELDDemoStatusId::Taunt);
     bCampEnraged = Has(ELDDemoStatusId::CampEnraged);
     bCampReturning = Has(ELDDemoStatusId::CampReturning);
 }
@@ -383,6 +392,16 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
             Edge(bHardControl, bControlSounded, ELDAudioCue::ControlApplied);
             Edge(bCampBody && bCampEnraged, bEnragedSounded, ELDAudioCue::MobAggro);
             Edge(bCampBody && bCampReturning, bReturningSounded, ELDAudioCue::MobReset);
+            // Buffs, debuffs, lockouts and a taunt. Another body's shield appearing sounds ShieldGain (the own one sounds it
+            // with its number), and every shown shield loops ShieldLoop while it lasts.
+            Edge(bBuffed, bBuffSounded, ELDAudioCue::BuffOn);
+            Edge(!bOwnBody && (Cue & Shielded) != 0, bShieldSounded, ELDAudioCue::ShieldGain);
+            const bool bShieldLoop = (Cue & Shielded) != 0 && !bFalling && CanShowImpact();
+            if (bShieldLoop && !(ShieldSound.IsValid() && ShieldSound->IsPlaying())) { ShieldSound = LDAudioFeel::ShieldLoop(*this, bOwnBody, *Pivot); }
+            else if (!bShieldLoop && ShieldSound.IsValid()) { LDAudioFeel::StopLoop(ShieldSound.Get()); ShieldSound = nullptr; }
+            Edge(bDebuffed, bDebuffSounded, ELDAudioCue::DebuffOn);
+            Edge(bLockedOut, bLockoutSounded, ELDAudioCue::LockoutOn);
+            Edge(bTaunted, bTauntSounded, ELDAudioCue::TauntOn);
         }
         const bool bOn = bShow && StateStacks[Index] > 0;
         if (!bOn)
@@ -455,6 +474,9 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
     if (bLevelUp)
     {
         bLevelUp = false;
+        // A visible body's level-up sounds its effect's sound whatever the effect strength (2D for the own body, which also
+        // hears its level-up sting from the owner tracker).
+        if (!bFalling && CanShowImpact()) { LDAudioFeel::BodyCue(*this, bOwnBody, ELDAudioCue::LevelUpOther, Pivot->GetComponentLocation()); }
         if (bShow)
         {
             const FVector Foot = GetComponentLocation() - FVector::UpVector * HalfHeight;
@@ -532,6 +554,8 @@ void ULDHumanoidVisualComponent::UpdateSound()
         if (ChargeSound.IsValid()) { LDAudioFeel::CutCharge(ChargeSound.Get()); }
         ChargeSound = bAudible && ActionImpactSeconds >= LDAudioFeel::ChargeMinSeconds && Age < ActionImpactSeconds - .05f
             ? LDAudioFeel::Charge(*this, bOwnBody, At) : nullptr;
+        // The boss winding up any cast is told apart from the camp's ordinary casts.
+        if (bAudible && bCampBody && bBossBody && Age < ActionImpactSeconds) { LDAudioFeel::WorldCue(*this, ELDAudioCue::BossTell, At); }
     }
     if (ReleaseSoundOnset != ActionOnset && Age >= ActionImpactSeconds)
     {
@@ -674,6 +698,7 @@ void ULDHumanoidVisualComponent::ApplyPalette(uint8 Slot)
 {
     LookSlot = Slot;
     LookCreature = 0;
+    bBossBody = false;
     const FLDArtResolved* Catalog = ULDArtSubsystem::Get(this);
     ApplyLook(Catalog ? Catalog->ForSeat(Slot) : nullptr, ContenderTint(Slot), FString::Printf(TEXT("Seat %u"), uint32(Slot)));
 }
@@ -682,6 +707,15 @@ void ULDHumanoidVisualComponent::ApplyMonsterLook(uint8 CreatureId)
 {
     LookSlot = MAX_uint8;
     LookCreature = CreatureId;
+    bBossBody = false;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    FString Error;
+    if (LDDemoEntry::LoadRuntimeContent(Content, Error) && Content)
+    {
+        const FLDDemoMonsterDefinition* Monster = Content->Get().Monsters.FindByPredicate(
+            [CreatureId](const FLDDemoMonsterDefinition& Row) { return Row.NativeId == CreatureId; });
+        bBossBody = Monster && Monster->Tier == ELDDemoCampTier::Boss;
+    }
     const FLDArtResolved* Catalog = ULDArtSubsystem::Get(this);
     ApplyLook(Catalog ? Catalog->ForMonster(CreatureId) : nullptr, MonsterTint(CreatureId),
         FString::Printf(TEXT("Camp tier %u"), uint32(CreatureId)));
@@ -1121,6 +1155,26 @@ bool ULDHumanoidVisualComponent::ShowSliceImpact(const FPendingImpact& Impact, c
     return Strike == LDSliceVfx::EStrike::Finisher;
 }
 
+void ULDHumanoidVisualComponent::UpdateFootsteps(const FVector& Velocity, float Delta, bool bStill)
+{
+    // A visible running body steps at its run clip's cadence: the clip covers RunSpeedCmPerSec times its length per cycle,
+    // two steps a cycle, so one step per half of that distance at any speed. A dash or a knock-back carries it, not its feet.
+    const FLDArtAnimation* Run = Art ? Art->Find(ELDArtAnim::Run) : nullptr;
+    const float StrideCm = Run ? .5f * Art->RunSpeedCmPerSec * LDHumanoidVisualDetail::LengthOf(Run) : 0.f;
+    const float Speed = float(Velocity.Size2D());
+    if (bStill || StrideCm <= 0.f || Speed < LDHumanoidVisualDetail::RunFromCmPerSec || LDHitVfx::IsDashing(Speed, bKnockback, false)
+        || !CanShowImpact())
+    {
+        StepCm = -1.f;
+        return;
+    }
+    // The first step lands half a stride after the body starts running.
+    StepCm = (StepCm < 0.f ? .5f * StrideCm : StepCm) + Speed * Delta;
+    if (StepCm < StrideCm) { return; }
+    StepCm = FMath::Fmod(StepCm, StrideCm);
+    LDAudioFeel::BodyCue(*this, bOwnBody, ELDAudioCue::Footstep, GetComponentLocation() - FVector::UpVector * HalfHeight);
+}
+
 void ULDHumanoidVisualComponent::PlayFall()
 {
     // A visible other body's knockout sounds with its dust ring; the own death sounds from the owner tracker.
@@ -1287,6 +1341,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
     // A rooted body stands even while a correction still moves it.
     const bool bRooted = (Cue & Rooted) != 0;
     PlayClip(bFalling, bRooted || bFalling ? 0.f : float(Velocity.Size2D()));
+    UpdateFootsteps(Velocity, Delta, bRooted || bFalling);
     UpdateSlice(EffectScale);
     UpdateStates(bFalling, EffectScale);
     UpdateRelease(EffectScale);
@@ -1358,6 +1413,9 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 // The struck body's impact sound at the hit's own time; the own body's hurt sounds from the owner tracker.
                 if (Age < .25f && !bOwnBody)
                 { LDAudioFeel::Impact(*this, Impact.Look, Impact.Flags, bFinisherHit, HitCast, At); }
+                // Its marks sound with it whatever the effect strength (the blood, a swap, a tape, a crit the player did not deal).
+                if (Age < .25f)
+                { LDAudioFeel::HitMarks(*this, bOwnBody, Impact.Flags, OwnStrikeAt >= 0 && Clock - OwnStrikeAt < .6, At); }
             }
         }
         PendingImpacts.Reset();
@@ -1419,6 +1477,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
         bPendingReaction = false;
         if (bPendingCleanse && CanShowImpact())
         {
+            LDAudioFeel::BodyCue(*this, bOwnBody, ELDAudioCue::Cleanse, GetComponentLocation());
             Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Cleanse, GetComponentLocation());
         }
         bPendingCleanse = false;

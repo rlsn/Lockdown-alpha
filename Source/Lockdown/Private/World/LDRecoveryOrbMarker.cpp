@@ -1,6 +1,15 @@
 #include "World/LDRecoveryOrbMarker.h"
 
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+namespace
+{
+    const FName CrossComponent(TEXT("HealthCross"));
+    const FName CrossColorParameter(TEXT("CrossColor"));
+    const FName CrossGlowParameter(TEXT("CrossGlow"));
+}
 
 ALDRecoveryOrbMarker::ALDRecoveryOrbMarker()
 {
@@ -21,16 +30,44 @@ TSubclassOf<ALDRecoveryOrbMarker> ALDRecoveryOrbMarker::PresentationClass()
     return Class.LoadSynchronous();
 }
 
-bool ALDRecoveryOrbMarker::Build(const FVector& CenterCm, uint64 InSerial, uint32 InGeneration, FString& Error)
+bool ALDRecoveryOrbMarker::Build(const FVector& CenterCm, ELDFieldPickupKind InKind, uint64 InSerial, uint32 InGeneration, FString& Error)
 {
-    if (!InSerial || !InGeneration || CenterCm.ContainsNaN())
+    if (!InSerial || !InGeneration || CenterCm.ContainsNaN() || uint8(InKind) > uint8(ELDFieldPickupKind::Damage))
     {
-        Error = TEXT("The health pack presentation needs an authorized pickup, a valid location and a match generation.");
+        Error = TEXT("The pickup presentation needs an authorized pickup of a known kind, a valid location and a match generation.");
         return false;
     }
+    Kind = InKind;
+    if (Kind != ELDFieldPickupKind::Recovery && !Tint(Error)) { return false; }
     Serial = InSerial;
     Generation = InGeneration;
     SetActorLocation(CenterCm);
     Error.Reset();
+    return true;
+}
+
+bool ALDRecoveryOrbMarker::Tint(FString& Error)
+{
+    UStaticMeshComponent* Cross = nullptr;
+    for (UActorComponent* Component : GetComponents())
+    {
+        if (Component && Component->GetFName() == CrossComponent) { Cross = Cast<UStaticMeshComponent>(Component); break; }
+    }
+    UMaterialInstanceDynamic* Material = Cross ? Cross->CreateAndSetMaterialInstanceDynamic(0) : nullptr;
+    FLinearColor Probe;
+    if (!Material || !Material->GetVectorParameterValue(FMaterialParameterInfo(CrossColorParameter), Probe)
+        || !Material->GetVectorParameterValue(FMaterialParameterInfo(CrossGlowParameter), Probe))
+    {
+        Error = FString::Printf(TEXT("%s needs a %s static mesh whose material has the %s and %s parameters to show a rune."),
+            *GetClass()->GetName(), *CrossComponent.ToString(), *CrossColorParameter.ToString(), *CrossGlowParameter.ToString());
+        return false;
+    }
+    const FLinearColor Color = Kind == ELDFieldPickupKind::Speed ? SpeedColor
+        : Kind == ELDFieldPickupKind::Damage ? DamageColor
+        : Kind == ELDFieldPickupKind::Shield ? ShieldColor
+        : Kind == ELDFieldPickupKind::Stealth ? StealthColor
+        : ArcaneColor;
+    Material->SetVectorParameterValue(CrossColorParameter, Color);
+    Material->SetVectorParameterValue(CrossGlowParameter, FLinearColor(Color.R * GlowScale, Color.G * GlowScale, Color.B * GlowScale, 1.f));
     return true;
 }

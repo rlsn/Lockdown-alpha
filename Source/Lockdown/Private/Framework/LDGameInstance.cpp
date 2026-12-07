@@ -453,7 +453,7 @@ FLDLocalSettingsSaveResult ULDGameInstance::SetAppliedBusVolume(ELDAudioBus Bus,
     ApplyAudioPreferences();
     RequestLocalSettingsFlush();
     // Nothing is written yet; a recovery-gated file is not replaced by the coming flush either.
-    const TCHAR* const Names[] = { TEXT("主音量"), TEXT("音乐音量"), TEXT("音效音量"), TEXT("界面音量") };
+    const TCHAR* const Names[] = { TEXT("主音量"), TEXT("音乐音量"), TEXT("音效音量"), TEXT("界面音量"), TEXT("环境音量") };
     static_assert(UE_ARRAY_COUNT(Names) == LDAudio::BusCount, "Every bus needs its settings name.");
     const TCHAR* Name = Names[int32(Bus)];
     const int32 Percent = FMath::RoundToInt(100 * LocalControlSettings->BusVolume(Bus));

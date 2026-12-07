@@ -952,10 +952,12 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
         {
         case ELDCircleState::Solo:
             Tile.BarSeat=SeatOf(Turf.Occupier);
+            View.bOwnSpray|=Self.IsValid()&&Turf.Occupier==Self;
             if(bClock){Tile.Progress=Fraction(double(NowMs-Turf.SoloSinceMs),double(Turf.DueAtMs-Turf.SoloSinceMs));}
             break;
         case ELDCircleState::Contested:
             if(Turf.Occupier.IsValid()){Tile.BarSeat=SeatOf(Turf.Occupier);Tile.Progress=Fraction(double(Turf.PausedProgressMs),double(Final.SprayMs));}
+            View.bOwnSprayPaused|=Self.IsValid()&&Turf.Occupier==Self&&Turf.PausedProgressMs>0;
             break;
         case ELDCircleState::Guarded:
             Tile.BarSeat=Tile.OwnerSeat;

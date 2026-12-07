@@ -1460,15 +1460,23 @@ namespace
                     };
                     ChainJobs.Add({Look, TEXT("world-circles"), {{0.f, Circle(V1, 330., ELDCircleState::Solo)}, {0.f, Circle(A3, 300., ELDCircleState::Contested)}},
                         nullptr, ClearMarks, false, 1.f, .6f, 24});
-                    // A recovery orb by V1, and the flagged hits at 0.3 s: a critical on V2, a broken shield on V3, an absorbed
+                    // A health pack and the five runes in a row by V1, and the flagged hits at 0.3 s: a critical on V2, a broken shield on V3, an absorbed
                     // one on A2 and a parry on A3.
                     const auto Orb = [MarkWorld, Marks, FeetOf, V1]()
                     {
                         const TSubclassOf<ALDRecoveryOrbMarker> PackClass = ALDRecoveryOrbMarker::PresentationClass();
-                        ALDRecoveryOrbMarker* Mark = PackClass ? MarkWorld->SpawnActor<ALDRecoveryOrbMarker>(PackClass) : nullptr;
-                        FString Why;
-                        if (!Mark || !Mark->Build(FeetOf(V1) + FVector(0, 170, 0), 1, 1, Why)) { return; }
-                        Marks->Add(Mark);
+                        for (uint8 Kind = 0; Kind <= uint8(ELDFieldPickupKind::Damage); ++Kind)
+                        {
+                            ALDRecoveryOrbMarker* Mark = PackClass ? MarkWorld->SpawnActor<ALDRecoveryOrbMarker>(PackClass) : nullptr;
+                            FString Why;
+                            if (!Mark || !Mark->Build(FeetOf(V1) + FVector(90.0 * (Kind - 2.5), 170, 0), ELDFieldPickupKind(Kind), Kind + 1, 1, Why))
+                            {
+                                UE_LOG(LogLDTest, Error, TEXT("LD_ART_CAPTURE_PICKUP_FAILED kind=%d %s"), Kind, *Why);
+                                if (Mark) { Mark->Destroy(); }
+                                continue;
+                            }
+                            Marks->Add(Mark);
+                        }
                     };
                     const auto Flagged = [](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, uint8 Flags)
                     { return [Body, Flags]() { if (auto* B = Body.Get()) { B->SetHitReaction(0.f, ELDObservedHitLook::None, Flags, FGuid::NewGuid()); } }; };

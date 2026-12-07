@@ -1,4 +1,4 @@
-"""Generate Lockdown's synthesised sounds into SourceData/Audio/Lockdown/*.wav: match events, the owner's accents, the
+"""Generate Lockdown's synthesised sounds into SourceData/Audio/Lockdown/*.wav: match events, the
 approved zap release and the #86 placeholders (field events, turf rush, milestones, build page, body and world
 moments) that recorded sounds will replace (combat, element and skill sounds are layered recordings: SourceData/Audio/Layered).
 
@@ -94,10 +94,6 @@ def mix(length, *layers):
     return out
 
 
-def soft_clip(x, drive=1.5):
-    return np.tanh(drive * x) / np.tanh(drive)
-
-
 def finish(x, tail=0.015):
     x = x - np.mean(x[: min(len(x), 64)]) * 0  # keep DC handling explicit: the high-pass below removes it
     x = high(x, 30, 2)
@@ -141,28 +137,6 @@ def zap_release(seed):
     return finish(low(mix(length, (0, snap, 0.9), (0, zip_, 0.35), (0, crack, 0.55), (0, hum, 0.25)), 9500))
 
 
-# ---------------------------------------------------------------- the owner's confirmation accents
-
-def dealt_crit(seed):
-    rng = np.random.default_rng(seed)
-    length = 0.42
-    t = t_axis(length)
-    ring = sum(np.sin(2 * np.pi * 1180 * r * t) * np.exp(-t / d) * g for r, d, g in ((1, 0.16, 1), (2.76, 0.08, 0.6), (5.4, 0.04, 0.35)))
-    click = high(noise(rng, 0.004), 3000) * np.linspace(1, 0, int(0.004 * RATE))
-    return finish(mix(length, (0, ring, 0.6), (0, click, 0.8)))
-
-
-def dealt_kill(seed):
-    rng = np.random.default_rng(seed)
-    length = 0.7
-    n = int(length * RATE)
-    t = np.arange(n) / RATE
-    boom = chirp(75, 34, 0.5, 0.5) * env_ad(int(0.5 * RATE), 0.003, 0.16)
-    crack = band(noise(rng, 0.06), 1200, 5000) * env_ad(int(0.06 * RATE), 0.001, 0.015)
-    ring = (np.sin(2 * np.pi * 660 * t) + 0.7 * np.sin(2 * np.pi * 990 * t)) * np.exp(-t / 0.22) * np.clip(t / 0.01, 0, 1)
-    return finish(soft_clip(mix(length, (0, boom, 1.0), (0, crack, 0.6), (0.01, ring, 0.22)), 1.4))
-
-
 # ---------------------------------------------------------------- building blocks of the remaining sounds
 
 def whoosh(rng, seconds, lo, hi, peak=0.02, q=1.3, decay=0.06):
@@ -191,9 +165,7 @@ def ring(freqs, seconds, decays, gains):
 
 
 SOUNDS = {
-    "dealt_crit": (dealt_crit, 111),
-    "dealt_kill": (dealt_kill, 121),
-    "skill_zap_1": (zap_release, 131), "skill_zap_2": (zap_release, 132),
+    "skill_zap_1": (zap_release, 131), "skill_zap_2": (zap_release, 132), "skill_zap_3": (zap_release, 133),
 }
 
 
@@ -232,57 +204,6 @@ def spray(rng, seconds, rattle=True):
             hit = ring([2400 + 300 * i, 3900], 0.03, [0.008, 0.006], [0.6, 0.3])
             clack[start:start + len(hit)] += hit[: n - start]
     return clack + 0.7 * hiss
-
-
-def capture_opened(seed):  # the flagpole opening: a deep bell-iron hit and a rising crowd-less swell
-    rng = np.random.default_rng(seed)
-    n = int(1.2 * RATE)
-    t = np.arange(n) / RATE
-    bell = ring([196, 392, 588, 951], 1.2, [0.5, 0.35, 0.2, 0.12], [0.8, 0.5, 0.3, 0.2])
-    swell = sweep_band(noise(rng, 1.2), 400 + 1600 * np.clip(t / 0.8, 0, 1), q=1.5) * np.clip(t / 0.6, 0, 1) * np.exp(-np.clip(t - 0.8, 0, None) / 0.15)
-    return mix(1.2, (0, thud(80, 45, 0.4, 0.12), 0.8), (0, bell, 0.6), (0, swell, 0.35))
-
-
-def capture_started(seed):  # someone starts spraying the flag: a can rattle and a spray burst
-    rng = np.random.default_rng(seed)
-    return mix(0.7, (0, spray(rng, 0.7), 1.0))
-
-
-def capture_contested(seed):  # the flag contested: two tense low knocks and a broken spray
-    rng = np.random.default_rng(seed)
-    knock = lambda: thud(150, 80, 0.12, 0.03) + pad(click(rng, 0.004, 1500), int(0.12 * RATE))
-    hiss = band(noise(rng, 0.4), 2500, 7000) * (rng.random(int(0.4 * RATE)) < 0.5) * env_ad(int(0.4 * RATE), 0.01, 0.08)
-    return mix(0.6, (0, knock(), 1.0), (0.16, knock(), 0.9), (0.2, hiss, 0.4))
-
-
-def level_up(seed):  # growing stronger: a warm rising major chord swell with a light sparkle on top
-    rng = np.random.default_rng(seed)
-    n = int(0.9 * RATE)
-    t = np.arange(n) / RATE
-    chord = sum(np.sin(2 * np.pi * f * t * (1 + 0.04 * np.clip(t / 0.3, 0, 1))) * g for f, g in ((262, 0.6), (330, 0.45), (392, 0.4), (523, 0.3)))
-    chord *= np.clip(t / 0.18, 0, 1) * np.exp(-np.clip(t - 0.35, 0, None) / 0.2)
-    sparkle = crackle(rng, 0.9, 30, 120, 4000, 9000) * np.clip((t - 0.2) / 0.2, 0, 1) * np.exp(-np.clip(t - 0.4, 0, None) / 0.2)
-    return mix(0.95, (0, low(chord, 3000), 0.7), (0, sparkle, 0.25), (0, thud(110, 70, 0.15, 0.05), 0.4))
-
-
-def self_death(seed):  # going down: a heavy body drop and a falling low tone
-    rng = np.random.default_rng(seed)
-    n = int(0.9 * RATE)
-    t = np.arange(n) / RATE
-    fall = np.sin(2 * np.pi * np.cumsum(180 * np.exp(-t / 0.4) + 50) / RATE) * np.clip(t / 0.02, 0, 1) * np.exp(-t / 0.35)
-    return mix(0.95, (0, body(rng, 2.0), 0.9), (0, low(fall, 1200), 0.6), (0.05, cloth(rng, 0.3, 0.08), 0.4))
-
-
-def self_dash(seed):  # the innate dash: a fast low rush with a sneaker squeak
-    rng = np.random.default_rng(seed)
-    squeak = band(chirp(1800, 2600, 0.05, 1.0) + 0.2 * np.sign(chirp(1800, 2600, 0.05, 1.0)), 1500, 5000) * env_ad(int(0.05 * RATE), 0.003, 0.012)
-    return mix(0.36, (0, whoosh(rng, 0.32, 300, 1800, 0.03, 1.1, 0.07), 1.0), (0, squeak, 0.5))
-
-
-for _name, _make, _seed in (("capture_opened", capture_opened, 4001), ("capture_started", capture_started, 4002),
-                            ("capture_contested", capture_contested, 4003), ("level_up", level_up, 4004),
-                            ("self_death", self_death, 4005), ("self_dash", self_dash, 4006)):
-    SOUNDS[_name] = ((lambda make: lambda seed: finish(low(make(seed), 9000, 4)))(_make), _seed)
 
 
 # ---------------------------------------------------------------- #86 placeholders: match flow, field events, turf rush,
@@ -616,12 +537,6 @@ def control_applied(seed):  # a hard control: a chain clank, a dull lock and a s
     return mix(0.4, (0, metal([620, 930, 1460, 2210], 0.3, 0.06), 0.7), (0, thud(95, 50, 0.2, 0.05), 0.7), (0.02, hum, 0.35))
 
 
-def shield_gain(seed):  # a shield up: a rising air into a bright fifth and a light clink
-    rng = np.random.default_rng(seed)
-    return mix(0.6, (0, whoosh(rng, 0.3, 800, 4000, 0.25, 1.4, 0.05), 0.5), (0.18, chord([523, 784, 1046], 0.4, 0.04, 0.15, 0.1), 0.45),
-               (0.2, metal([2600, 3900], 0.25, 0.06), 0.3))
-
-
 def heal_burst(seed):  # a heal: a warm rising triad with a sparkle
     rng = np.random.default_rng(seed)
     t = t_axis(0.7)
@@ -652,9 +567,6 @@ def ground_start(seed, kind):  # a ground state freshly laid, told by what it is
         return mix(0.55, (0, crackle(rng, 0.45, 300, 900, 2500, 9000), 0.5), (0.3, metal([3500, 5200, 7400], 0.25, 0.05), 0.3))
     if kind == "fire":  # catching: a low whoomph and crackle
         return mix(0.6, (0, whoosh(rng, 0.45, 150, 900, 0.08, 1.0, 0.12), 1.0), (0.05, crackle(rng, 0.5, 120, 30, 1500, 6000, 0.2), 0.4))
-    if kind == "miasma":  # gas let out: a low hiss swelling and a bubble
-        gas = band(noise(rng, 0.55), 90, 700) * env_ad(int(0.55 * RATE), 0.12, 0.15)
-        return mix(0.6, (0, gas, 1.0), (0.2, rising(180, 360, 0.05) * env_ad(int(0.05 * RATE), 0.003, 0.012), 0.4))
     t = t_axis(0.4)  # field: powering up, a rising buzz with sparks
     rise = np.sign(np.sin(2 * np.pi * np.cumsum(70 + 110 * (t / 0.4)) / RATE)) * env_ad(len(t), 0.25, 0.08)
     return mix(0.45, (0, low(rise, 2200), 0.6), (0.05, crackle(rng, 0.35, 100, 400, 2000, 8000), 0.4))
@@ -755,9 +667,11 @@ def ui_net_drop(seed):  # a seat left or dropped: a falling two-tone
 GROUND_KINDS = ("puddle", "ice", "fire", "miasma", "field")
 for _name, _make, _seed in (
         ("hit_chill", hit_chill, 5401), ("hit_rot", hit_rot, 5402), ("dash_other", dash_other, 5403),
-        ("control_applied", control_applied, 5404), ("shield_gain", shield_gain, 5405), ("heal_burst", heal_burst, 5406),
+        ("control_applied", control_applied, 5404), ("heal_burst", heal_burst, 5406),
         ("protection_end", protection_end, 5407), ("ui_slot_ready", ui_slot_ready, 5408),
-        *[(f"ground_{kind}_start", (lambda kind: lambda s: ground_start(s, kind))(kind), 5410 + 2 * i) for i, kind in enumerate(GROUND_KINDS)],
+        # The miasma start is the miasma effect's own sound (Owner/vfx_ground_miasma_start.wav).
+        *[(f"ground_{kind}_start", (lambda kind: lambda s: ground_start(s, kind))(kind), 5410 + 2 * i) for i, kind in enumerate(GROUND_KINDS)
+          if kind != "miasma"],
         *[(f"ground_{kind}_stop", (lambda kind: lambda s: ground_stop(s, kind))(kind), 5411 + 2 * i) for i, kind in enumerate(GROUND_KINDS)],
         ("ui_point_gain", ui_point_gain, 5421), ("ui_slot_unlock", ui_slot_unlock, 5422), ("vendor_use", vendor_use, 5423),
         ("bounty_claim", bounty_claim, 5424), ("mob_aggro", mob_aggro, 5425), ("mob_death", mob_death, 5426),
@@ -775,7 +689,7 @@ EXTRA_TAKES = {
     **{name: 2 for name in ("field_start", "field_ending", "rest_start", "airdrop_announce", "airdrop_land", "airdrop_claim",
                             "camp_marked", "camp_first_clear", "capture_done", "locker_open", "hot_search_new", "hot_search_self",
                             "boss_appear", "boss_down", "boss_leave", "turf_unlock", "badge_produced", "deliver_break",
-                            "match_point", "self_assist", "shield_gain", "heal_burst", "protection_end", "vendor_use",
+                            "match_point", "self_assist", "heal_burst", "protection_end", "vendor_use",
                             "bounty_claim", "mob_reset", "pickup_pack", "milestone_takeover", "milestone_pick_knock",
                             "milestone_shield_break")},
     **{name: 3 for name in ("turf_captured", "badge_pickup", "badge_drop", "delivered", "hit_chill", "hit_rot", "dash_other",

@@ -11,14 +11,14 @@ namespace
     {
         TEXT("None"), TEXT("KillNotice"), TEXT("CaptureOpened"), TEXT("CaptureStarted"), TEXT("CaptureContested"),
         TEXT("MatchVictory"), TEXT("MatchDefeat"), TEXT("MatchEndedNoWinner"), TEXT("SelfHit"), nullptr,
-        nullptr, nullptr, TEXT("LevelUp"), TEXT("SelfDeath"), TEXT("SelfRespawn"),
+        nullptr, nullptr, TEXT("LevelUp"), nullptr, TEXT("SelfRespawn"),
         TEXT("UIClick"), TEXT("SelfShieldHit"), nullptr, nullptr, nullptr, TEXT("SelfShieldBreak"),
         TEXT("SelfDash"), TEXT("UIHover"), TEXT("UIPickup"), TEXT("UIInstall"), TEXT("UIReject"), TEXT("UIWorkshopOpen"),
         TEXT("UIWorkshopClose"), TEXT("UIOfferDeal"), TEXT("UIChoose"), TEXT("UIGain"), TEXT("UIAddPoint"), nullptr,
         nullptr, TEXT("SelfDealtImpact"), TEXT("SelfDealtAccent"),
         nullptr, TEXT("SelfParry"), TEXT("SelfPickup"), TEXT("UIMedalFuse"),
         TEXT("SwingLight"), TEXT("SwingFinisher"), TEXT("HitBasic"), TEXT("HitFinisher"), TEXT("HitElectric"), TEXT("HitFire"),
-        TEXT("HitWater"), TEXT("HitMagic"), TEXT("CastCharge"), TEXT("CastRelease"), TEXT("SelfDealtCrit"), TEXT("SelfDealtKill"),
+        TEXT("HitWater"), TEXT("HitMagic"), TEXT("CastCharge"), TEXT("CastRelease"), TEXT("SelfDealtCrit"), nullptr,
         TEXT("ReactionFog"), TEXT("ReactionConduct"), TEXT("ReactionOverload"), TEXT("ReactionMelt"), TEXT("ReactionMethane"),
         TEXT("ReactionFreeze"), TEXT("ReactionFerment"), TEXT("ReactionShatter"), TEXT("ReactionCorrode"), TEXT("ReactionFrostbite"),
         TEXT("StateBurn"), TEXT("StateWet"), TEXT("StateShock"), TEXT("StateChill"), TEXT("StateRot"), TEXT("MatchStart"), TEXT("BodyFall"),
@@ -36,7 +36,16 @@ namespace
         TEXT("ProtectionEnd"), TEXT("UISlotReady"), TEXT("GroundPuddleStart"), TEXT("GroundPuddleStop"), TEXT("GroundIceStart"), TEXT("GroundIceStop"),
         TEXT("GroundFireStart"), TEXT("GroundFireStop"), TEXT("GroundMiasmaStart"), TEXT("GroundMiasmaStop"), TEXT("GroundFieldStart"), TEXT("GroundFieldStop"),
         TEXT("UIPointGain"), TEXT("UISlotUnlock"), TEXT("VendorUse"), TEXT("BountyClaim"), TEXT("MobAggro"), TEXT("MobDeath"),
-        TEXT("MobReset"), TEXT("PickupPack"), TEXT("MilestoneTakeover"), TEXT("MilestonePickKnock"), TEXT("MilestoneShieldBreak"), TEXT("UINetDrop")
+        TEXT("MobReset"), TEXT("PickupPack"), TEXT("MilestoneTakeover"), TEXT("MilestonePickKnock"), TEXT("MilestoneShieldBreak"), TEXT("UINetDrop"),
+        TEXT("WoundSplat"), TEXT("DeathSplat"), TEXT("Cleanse"), TEXT("LevelUpOther"), TEXT("CritTaken"), TEXT("SwapArrive"), TEXT("TapeCatch"),
+        TEXT("FieldBite"), TEXT("BuffOn"), TEXT("DebuffOn"), TEXT("LockoutOn"), TEXT("TauntOn"), TEXT("ShardBurst"), TEXT("AreaIgnite"),
+        TEXT("BagLand"), TEXT("DropLand"), TEXT("FlyerArmed"), TEXT("FlightPass"), TEXT("PropBlast"), TEXT("PropSparks"), TEXT("HydrantBurst"),
+        TEXT("PropBreak"), TEXT("ObjectiveAnnounced"), TEXT("TurfGuarded"), TEXT("Footstep"), TEXT("UINetBack"),
+        TEXT("RuneSpeed"), TEXT("RuneArcane"), TEXT("RuneStealth"), TEXT("RuneShield"), TEXT("RuneDamage"), TEXT("UIRecipe"),
+        TEXT("DailyReveal"), TEXT("BossTell"), TEXT("MilestonePickStack"), TEXT("TurfSprayLoop"), TEXT("TurfPaused"),
+        TEXT("AmbienceStreet"), TEXT("AmbienceCoast"), TEXT("AmbienceMountain"), TEXT("AmbienceSchool"),
+        TEXT("CarrierPing"), TEXT("WeatherRain"), TEXT("WeatherCold"), TEXT("WeatherTyphoon"), TEXT("WeatherHeat"),
+        TEXT("ShieldLoop"), TEXT("FrostTick")
     };
     static_assert(UE_ARRAY_COUNT(AudioCueIds) == int32(ELDAudioCue::Count), "Every cue number needs exactly one stable id or a retired hole.");
 
@@ -50,25 +59,27 @@ namespace
 
     const TCHAR* AudioCueIdAt(int32 Index) { return Index >= 0 && Index < int32(ELDAudioCue::Count) ? AudioCueIds[Index] : nullptr; }
 
-    constexpr const TCHAR* MusicTrackIds[] = { TEXT("None"), TEXT("Menu"), TEXT("Farm"), TEXT("Escalation") };
+    constexpr const TCHAR* MusicTrackIds[] = { TEXT("None"), TEXT("Menu"), TEXT("Farm"), TEXT("Escalation"), TEXT("Rest"),
+        TEXT("Final"), TEXT("Farm1"), TEXT("Farm2"), TEXT("Farm3") };
     static_assert(UE_ARRAY_COUNT(MusicTrackIds) == int32(ELDMusicTrack::Count), "Every music track needs exactly one stable id.");
 
     constexpr const TCHAR* SkillVoiceIds[] = { TEXT("None"), TEXT("Self"), TEXT("Unit"), TEXT("Flight"), TEXT("Landing"), TEXT("Fire"),
         TEXT("Water"), TEXT("Electric"), TEXT("Chill"), TEXT("Rot"), TEXT("Heavy") };
     static_assert(UE_ARRAY_COUNT(SkillVoiceIds) == int32(ELDSkillVoice::Count), "Every skill voice needs exactly one stable id.");
 
-    constexpr const TCHAR* BusIds[] = { TEXT("Master"), TEXT("Music"), TEXT("Sfx"), TEXT("UI") };
+    constexpr const TCHAR* BusIds[] = { TEXT("Master"), TEXT("Music"), TEXT("Sfx"), TEXT("UI"), TEXT("Ambience") };
     static_assert(UE_ARRAY_COUNT(BusIds) == LDAudio::BusCount, "Every bus needs exactly one stable id.");
 
-    // A one-shot non-spatial take on Class with a short finite duration.
-    bool CheckTake(const USoundWave* Sound, const USoundClass* Class, const FString& What, FString& Error, bool bLoop = false)
+    // A non-spatial take on Class with a finite duration: short for a sound, up to two minutes for an ambience bed's loop.
+    bool CheckTake(const USoundWave* Sound, const USoundClass* Class, const FString& What, FString& Error, bool bLoop = false,
+        float MaxSec = 30.f)
     {
         if (!Sound) { Error = What + TEXT(" has no sound."); return false; }
         if (Sound->SoundClassObject != Class)
         { Error = FString::Printf(TEXT("%s (%s) is not routed to %s."), *What, *Sound->GetPathName(), *GetNameSafe(Class)); return false; }
         if (Sound->bLooping != bLoop || Sound->AttenuationSettings)
         { Error = FString::Printf(TEXT("%s (%s) must be a %s sound without its own attenuation."), *What, *Sound->GetPathName(), bLoop ? TEXT("looping") : TEXT("one-shot")); return false; }
-        if (!(Sound->Duration > 0.f) || Sound->Duration > 30.f)
+        if (!(Sound->Duration > 0.f) || Sound->Duration > MaxSec)
         { Error = FString::Printf(TEXT("%s (%s) has no short finite audio duration (%.3f s)."), *What, *Sound->GetPathName(), Sound->Duration); return false; }
         return true;
     }
@@ -92,6 +103,7 @@ bool LDAudio::ParseBusId(const FString& Id, ELDAudioBus& Out)
 
 ELDAudioBus ULDAudioCatalog::BusOf(ELDAudioCue Cue)
 {
+    if (LDAudio::IsBedCue(Cue)) { return ELDAudioBus::Ambience; }
     return LDAudio::CueId(Cue).StartsWith(TEXT("UI"), ESearchCase::CaseSensitive) ? ELDAudioBus::UI : ELDAudioBus::Sfx;
 }
 
@@ -129,12 +141,19 @@ bool LDAudio::ParseSkillVoiceId(const FString& Id, ELDSkillVoice& Out)
 
 bool LDAudio::MusicTrackLoops(ELDMusicTrack Track)
 {
-    return Track == ELDMusicTrack::Menu || Track == ELDMusicTrack::Farm || Track == ELDMusicTrack::Escalation;
+    return Track != ELDMusicTrack::None && Track < ELDMusicTrack::Count;
 }
 
 bool LDAudio::CueLoops(ELDAudioCue Cue)
 {
-    return Cue >= ELDAudioCue::GroundPuddle && Cue <= ELDAudioCue::GroundField;
+    return (Cue >= ELDAudioCue::GroundPuddle && Cue <= ELDAudioCue::GroundField) || Cue == ELDAudioCue::TurfSprayLoop || Cue == ELDAudioCue::ShieldLoop
+        || IsBedCue(Cue);
+}
+
+bool LDAudio::IsBedCue(ELDAudioCue Cue)
+{
+    return (Cue >= ELDAudioCue::AmbienceStreet && Cue <= ELDAudioCue::AmbienceSchool)
+        || (Cue >= ELDAudioCue::WeatherRain && Cue <= ELDAudioCue::WeatherHeat);
 }
 
 bool LDAudio::CuePitchJitters(ELDAudioCue Cue)
@@ -147,6 +166,17 @@ ELDAudioCue LDAudio::GroundLoopCue(uint8 Kind)
 {
     // ELDGroundStateKind: 1 Puddle, 2 Ice, 3 Fire, 4 Miasma, 5 Field.
     return Kind >= 1 && Kind <= 5 ? ELDAudioCue(uint8(ELDAudioCue::GroundPuddle) + Kind - 1) : ELDAudioCue::None;
+}
+
+ELDAudioCue LDAudio::RuneCue(uint8 Kind)
+{
+    // ELDFieldPickupKind: 0 Recovery, then 1 Speed, 2 Arcane, 3 Stealth, 4 Shield, 5 Damage.
+    return Kind >= 1 && Kind <= 5 ? ELDAudioCue(uint8(ELDAudioCue::RuneSpeed) + Kind - 1) : ELDAudioCue::None;
+}
+
+ELDAudioCue LDAudio::AmbienceCue(ELDAmbience Ambience)
+{
+    return Ambience < ELDAmbience::Count ? ELDAudioCue(uint8(ELDAudioCue::AmbienceStreet) + uint8(Ambience)) : ELDAudioCue::None;
 }
 
 ELDAudioCue LDAudio::GroundEdgeCue(uint8 Kind, bool bStart)
@@ -192,13 +222,13 @@ bool ULDAudioCatalog::Resolve(FResolved& Out, FString& Error) const
     Out.Music.SetNumZeroed(int32(ELDMusicTrack::Count));
     Out.Skills.SetNum(256);
     Out.SkillHits.SetNum(256);
-    if (!MasterClass || !UserMix || !MusicClass || !SfxClass || !UIClass)
+    if (!MasterClass || !UserMix || !MusicClass || !SfxClass || !UIClass || !AmbienceClass)
     {
-        Error = TEXT("The master, music, SFX or UI SoundClass or the user SoundMix is missing.");
+        Error = TEXT("The master, music, SFX, UI or ambience SoundClass or the user SoundMix is missing.");
         return false;
     }
     // A bus volume multiplies the master volume only while its class is a direct child of the master class.
-    const USoundClass* const Children[] = { MusicClass.Get(), SfxClass.Get(), UIClass.Get() };
+    const USoundClass* const Children[] = { MusicClass.Get(), SfxClass.Get(), UIClass.Get(), AmbienceClass.Get() };
     for (const USoundClass* Child : Children)
     {
         if (Child == MasterClass || Child->ParentClass != MasterClass || !MasterClass->ChildClasses.Contains(Child))
@@ -207,15 +237,22 @@ bool ULDAudioCatalog::Resolve(FResolved& Out, FString& Error) const
             return false;
         }
     }
-    if (MusicClass == SfxClass || MusicClass == UIClass || SfxClass == UIClass)
+    for (int32 A = 0; A < UE_ARRAY_COUNT(Children); ++A)
     {
-        Error = TEXT("The music, SFX and UI buses must be three distinct SoundClasses.");
-        return false;
+        for (int32 B = A + 1; B < UE_ARRAY_COUNT(Children); ++B)
+        {
+            if (Children[A] == Children[B])
+            {
+                Error = TEXT("The music, SFX, UI and ambience buses must be four distinct SoundClasses.");
+                return false;
+            }
+        }
     }
     Out.Buses[int32(ELDAudioBus::Master)] = MasterClass;
     Out.Buses[int32(ELDAudioBus::Music)] = MusicClass;
     Out.Buses[int32(ELDAudioBus::Sfx)] = SfxClass;
     Out.Buses[int32(ELDAudioBus::UI)] = UIClass;
+    Out.Buses[int32(ELDAudioBus::Ambience)] = AmbienceClass;
     if (Cues.Num() != LDAudio::CueCount)
     {
         Error = FString::Printf(TEXT("Expected %d cue entries, found %d."), LDAudio::CueCount, Cues.Num());
@@ -229,12 +266,13 @@ bool ULDAudioCatalog::Resolve(FResolved& Out, FString& Error) const
         if (Entry.Cue != Expected)
         { Error = FString::Printf(TEXT("Entry %d is %s, expected %s."), Index, *LDAudio::CueId(Entry.Cue), *Id); return false; }
         const USoundClass* Class = Out.Buses[int32(BusOf(Expected))];
+        const float MaxSec = BusOf(Expected) == ELDAudioBus::Ambience ? 120.f : 30.f;
         TArray<USoundWave*>& Takes = Out.Cues[int32(Expected)];
-        if (!CheckTake(Entry.Sound, Class, TEXT("Cue ") + Id, Error, LDAudio::CueLoops(Expected))) { return false; }
+        if (!CheckTake(Entry.Sound, Class, TEXT("Cue ") + Id, Error, LDAudio::CueLoops(Expected), MaxSec)) { return false; }
         Takes.Add(Entry.Sound);
         for (const TObjectPtr<USoundWave>& Variant : Entry.Variants)
         {
-            if (!CheckTake(Variant, Class, TEXT("A take of cue ") + Id, Error, LDAudio::CueLoops(Expected))) { return false; }
+            if (!CheckTake(Variant, Class, TEXT("A take of cue ") + Id, Error, LDAudio::CueLoops(Expected), MaxSec)) { return false; }
             Takes.Add(Variant);
         }
     }

@@ -41,6 +41,10 @@ public:
     static constexpr int64 EndingWarnMs = 10000;
     // The rest's return countdown ticks on each of its last whole seconds.
     static constexpr int32 CountdownTicks = 3;
+    // A timed field segment and the final field tick on each of their last whole seconds, the first with the ending warning.
+    static constexpr int32 FieldCountdownTicks = 10;
+    // While any emblem is carried, the carrier ping sounds this often, the first one this long after the pickup.
+    static constexpr int64 CarrierPingMs = 5000;
 
     void Observe(const FLDAudioFrame& Frame, TArray<ELDAudioCue>& Out);
     void ObserveCombatReceipt(const FLDCombatActionReceipt& Receipt, uint32 OwnMatch, uint32 OwnLife, TArray<ELDAudioCue>& Out);
@@ -64,6 +68,7 @@ private:
     FGuid ResultId;
     uint32 ClockGeneration = 0;
     int64 ClockSeenAtMs = -1;
+    int64 CarrierPingAtMs = -1;     // the next carrier ping on the shared clock; -1 while no emblem is carried
     // The last sample's public facts (same match only).
     FLDTimelineView TimelineSeen;
     FLDAirdropView AirdropSeen;
@@ -78,7 +83,6 @@ private:
 
     uint32 LifeMatch = 0;
     uint32 LifeNumber = 0;
-    ELDLifePhase LifePhase = ELDLifePhase::Unspawned;
     uint32 HitMatch = 0;
     uint32 HitLife = 0;
     uint64 HitRevision = 0;
@@ -88,6 +92,10 @@ private:
     double LastHitAt = -1e9;
     double LastShieldBreakAt = -1e9;
     int64 PickupSeenAtMs = 0;       // the last own world pickup seen in this life; 0 when none was picked up
+    int64 RuneSeenAtMs = 0;         // the last own rune receipt seen in this life
+    FGuid PickTargetSeen;           // the own 掏兜 stacks seen last: their carrier, count and the knock-offs so far
+    int32 PickStacksSeen = 0;
+    uint32 PickKnockedSeen = 0;
     bool bProtectedSeen = false;    // the own respawn protection listed in the last sample of this life
     uint32 GrowthMatch = 0;
     uint8 GrowthLevel = 0;
