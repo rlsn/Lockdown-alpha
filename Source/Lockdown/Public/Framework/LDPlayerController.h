@@ -9,6 +9,7 @@
 #include "Development/LDDevTestProtocol.h"
 #include "Framework/LDPacingTypes.h"
 #include "Templates/PimplPtr.h"
+#include "Audio/LDMusicSelection.h"
 class FLDDemoContentSnapshot;
 #include "LDPlayerController.generated.h"
 
@@ -68,6 +69,8 @@ public:
     UFUNCTION(Client,Reliable) void ClientDemoSessionReceipt(const FLDSessionReceipt& Receipt);
     UFUNCTION(Client,Reliable) void ClientDemoRoomClosed(uint32 Generation,const FString& Reason);
     UFUNCTION(Client,Reliable) void ClientSeatDeparture(uint32 Generation,uint8 Seat,const FString& Name,bool bDisconnected);
+    // Another seat of this match reconnected (its sound only; the roster shows the seat again).
+    UFUNCTION(Client,Reliable) void ClientSeatReturn(uint32 Generation);
     // Local presentation queue, drained by the HUD once its match projection catches up.
     TArray<FLDSeatDepartureNotice> PendingSeatDepartures;
     // The Host's final admission check kicks a joiner that lost the race to the match start or the last slot.
@@ -316,8 +319,12 @@ private:
     // ---- end Growth ----
     FLDOwnerState LatestOwner;
     void UpdateLocalViewTarget();
-    // Local music (#94): the track for the frontend, or for the room-public phase and authority clock, handed to the audio output.
+    // Local music (#94): the track for the frontend, or for the room-public phase and authority clock, handed to the audio output;
+    // and the ambience bed of the part of the map the local view is in (LDAudio::SelectAmbience).
     void UpdateMusic();
+    // The level's ambience markers (ALDLayoutPoint with a place name or an ambience), read once in this world.
+    TArray<FLDAmbienceMarker> AmbienceMarkers;
+    bool bAmbienceMarkersRead=false;
     FTransform LastCameraPose;
     float LastCameraFOV=0.f;
     bool bHasCameraPose=false;

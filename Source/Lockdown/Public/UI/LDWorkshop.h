@@ -238,6 +238,8 @@ private:
     // card face first appeared (or gained a copy), installed or stored.
     struct FHostNumbers{int64 CostP2=0;int64 CooldownMs=0;int64 WindupMs=0;};
     TArray<FHostNumbers> LastNumbers;
+    // Each host's recipe as last built: a different named recipe forming sounds UIRecipe.
+    TArray<FString> LastRecipes;
     TArray<double> NumbersAt;
     TMap<FName,int32> KnownCopies;
     TMap<FName,double> BornAt;
@@ -272,6 +274,8 @@ private:
     uint64 RingAckRevision=0;
     uint32 RingStateMatch=0;
     TArray<uint8> RingKnownTiers;
+    // Whether the ring was active when its open or close cue last sounded.
+    bool bRingSounded=false;
     bool bRingPointsSeeded=false;
     double RingHubConfirmAt=-1.;
     double LastRingHoverCueAt=-1.;

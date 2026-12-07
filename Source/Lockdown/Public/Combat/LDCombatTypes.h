@@ -513,6 +513,10 @@ struct FLDCombatCueFacts
     // Owner-only timestamp of the last tactical world pickup (slipper drop or recovery orb) in this life.
     UPROPERTY() int64 LastPickupAtMs=0;
     UPROPERTY() int64 LastRecoveryPackAtMs=0;
+    // Owner-only receipt of the last rune taking effect on this body (a refresh of an active rune stamps it again) and its
+    // ELDFieldPickupKind.
+    UPROPERTY() int64 LastRuneAtMs=0;
+    UPROPERTY() uint8 LastRuneKind=0;
 };
 
 USTRUCT()

@@ -23,4 +23,8 @@ private:
 
     UPROPERTY() TObjectPtr<UNiagaraComponent> Effect;
     bool bRendering = false;
+    // Another body's death bursts audibly once, if it comes into sight within SplatWindowSeconds of the event; the own death
+    // has only the room-public KillNotice (a local player without a living body away from the burst stays silent).
+    bool bSplatPending = false;
+    static constexpr float SplatWindowSeconds = .5f;
 };

@@ -87,6 +87,8 @@ namespace LDBuildRing
         // "再 1 张 引力 → 「黑洞」"; each empty when there is none.
         FString Behavior;
         FString RecipeHint;
+        // The named recipe the installed cards form now (LDSkillCraft::MatchRecipe), empty when none.
+        FString Recipe;
     };
     struct FStat
     {

@@ -2130,6 +2130,34 @@ TArray<FString> LDHUD::MilestoneUnlockNotices(const FLDDemoContentParameters& P,
     }
     return Out;
 }
+ELDAudioCue LDHUD::MilestoneCue(const FLDMilestoneTiers& Before,const FLDMilestoneTiers& After)
+{
+    int32 Opened=0;bool bLost=false;
+    for(int32 Index=0;Index<LDMilestones::StatCount;++Index)
+    {
+        if(After.Tiers[Index]>Before.Tiers[Index]){Opened=FMath::Max<int32>(Opened,After.Tiers[Index]);}
+        bLost|=After.Tiers[Index]<Before.Tiers[Index];
+    }
+    if(Opened>=1&&Opened<=LDMilestones::TopTier){return ELDAudioCue(uint8(ELDAudioCue::MilestoneTier1)+Opened-1);}
+    return bLost?ELDAudioCue::MilestoneLost:ELDAudioCue::None;
+}
+ELDAudioCue LDHUD::BuildAppliedCue(ELDBuildCommandKind Kind)
+{
+    switch(Kind)
+    {
+    case ELDBuildCommandKind::PickCard: return ELDAudioCue::UIChoose;
+    case ELDBuildCommandKind::InstallCard: case ELDBuildCommandKind::UninstallCard: return ELDAudioCue::UIInstall;
+    case ELDBuildCommandKind::SellCard: return ELDAudioCue::UISell;
+    case ELDBuildCommandKind::TradeCards: return ELDAudioCue::UITradeIn;
+    case ELDBuildCommandKind::ShopBuy: return ELDAudioCue::UIBuy;
+    case ELDBuildCommandKind::ShopRefresh: return ELDAudioCue::UIShopRefresh;
+    case ELDBuildCommandKind::Undo: return ELDAudioCue::UIUndo;
+    case ELDBuildCommandKind::Respec: return ELDAudioCue::UIWash;
+    case ELDBuildCommandKind::SetDelivery: return ELDAudioCue::UISwapCard;
+    case ELDBuildCommandKind::SetNonAttack: return ELDAudioCue::UIToggleAttack;
+    default: return ELDAudioCue::None;
+    }
+}
 FString LDHUD::ShieldAside(double ShieldPoints,const FLDCombatOwnerView* Combat)
 {
     FString Out=FString::Printf(TEXT("%s %.0f"),LDTerms::Shield,FMath::CeilToDouble(ShieldPoints));
@@ -2150,6 +2178,12 @@ TArray<FString> LDHUD::MilestoneNotices(const FMilestoneNoticeCounts& Before,con
     if(After.Knocked>Before.Knocked){Out.Add(TEXT("【掏兜】徽章被你打落"));}
     if(After.KnockedOff>Before.KnockedOff){Out.Add(TEXT("你的徽章被【掏兜】打落"));}
     return Out;
+}
+ELDAudioCue LDHUD::MilestoneNoticeCue(const FMilestoneNoticeCounts& Before,const FMilestoneNoticeCounts& After)
+{
+    if(After.Takeovers>Before.Takeovers){return ELDAudioCue::MilestoneTakeover;}
+    if(After.Knocked>Before.Knocked){return ELDAudioCue::MilestonePickKnock;}
+    return ELDAudioCue::None;
 }
 FName LDHUD::ActiveInSlot(const FLDProgressionView& Progression,uint8 Slot)
 {

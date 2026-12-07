@@ -140,8 +140,8 @@ bool ULDAudioSubsystem::PushVolume(UWorld* World)
             Device->SetSoundMixClassOverride(Catalog->UserMix, BusClasses[Bus], BusVolumes[Bus], 1.f, 0.f, Bus == int32(ELDAudioBus::Master));
             AppliedVolumes[Bus] = BusVolumes[Bus];
         }
-        UE_LOG(LogLDContent, Display, TEXT("LD_AUDIO_MIX_APPLIED device=%u master=%.2f music=%.2f sfx=%.2f ui=%.2f"), DeviceId,
-            BusVolumes[0], BusVolumes[1], BusVolumes[2], BusVolumes[3]);
+        UE_LOG(LogLDContent, Display, TEXT("LD_AUDIO_MIX_APPLIED device=%u master=%.2f music=%.2f sfx=%.2f ui=%.2f ambience=%.2f"), DeviceId,
+            BusVolumes[0], BusVolumes[1], BusVolumes[2], BusVolumes[3], BusVolumes[4]);
     }
     if (bNewDevice)
     {
@@ -268,8 +268,7 @@ bool ULDAudioSubsystem::Play(ELDAudioCue Cue, float VolumeMultiplier, float Pitc
     const int32 Take = PickTake(CueTakes[int32(Cue)], LastCueTake[int32(Cue)]);
     if (Take == INDEX_NONE) { return false; }
     const bool bInterface = ULDAudioCatalog::BusOf(Cue) == ELDAudioBus::UI;
-    // The shield break reuses the punch body, pitched up so it reads as a brittle shell rather than flesh.
-    if (Cue == ELDAudioCue::SelfShieldBreak) { Pitch *= 1.35f; }
+    if (LDAudio::CuePitchJitters(Cue)) { Pitch *= 1.f + TakeRandom.FRandRange(-LDAudio::CuePitchJitter, LDAudio::CuePitchJitter); }
     return Emit(LDAudio::CueId(Cue), Take, false, FVector::ZeroVector, VolumeMultiplier, Pitch, bInterface);
 }
 
@@ -343,6 +342,53 @@ bool ULDAudioSubsystem::PlayBusPreview(ELDAudioBus Bus)
     }
 }
 
+void ULDAudioSubsystem::SetAmbience(ELDAmbience Ambience)
+{
+    UAudioComponent* Current = AmbienceComponent.Get();
+    if (Ambience == AmbienceBed && (Ambience == ELDAmbience::Count || (Current && Current->IsPlaying()))) { return; }
+    if (Current) { Current->FadeOut(LDAudio::AmbienceFadeSec, 0.f); }
+    AmbienceComponent.Reset();
+    AmbienceBed = Ambience;
+    const ELDAudioCue Cue = LDAudio::AmbienceCue(Ambience);
+    if (Cue != ELDAudioCue::None) { AmbienceComponent = StartBed(Cue); }
+}
+
+void ULDAudioSubsystem::SetWeather(TConstArrayView<ELDAudioCue> Beds)
+{
+    for (auto It = WeatherBeds.CreateIterator(); It; ++It)
+    {
+        UAudioComponent* Playing = It.Value().Get();
+        // Like the area bed, a listed bed that is not playing (its world ended, or it could not start) starts again.
+        if (Beds.Contains(It.Key()) && Playing && Playing->IsPlaying()) { continue; }
+        if (Playing) { Playing->FadeOut(LDAudio::AmbienceFadeSec, 0.f); }
+        It.RemoveCurrent();
+    }
+    for (const ELDAudioCue Cue : Beds)
+    {
+        if (!WeatherBeds.Contains(Cue) && LDAudio::IsBedCue(Cue)) { WeatherBeds.Add(Cue, StartBed(Cue)); }
+    }
+}
+
+UAudioComponent* ULDAudioSubsystem::StartBed(ELDAudioCue Cue)
+{
+    const FString What = LDAudio::CueId(Cue);
+    if (!CueTakes.IsValidIndex(int32(Cue))) { ReadyWorld(What); return nullptr; }
+    const int32 Take = PickTake(CueTakes[int32(Cue)], LastCueTake[int32(Cue)]);
+    UWorld* World = Take == INDEX_NONE ? nullptr : ReadyWorld(What);
+    if (!World) { return nullptr; }
+    USoundWave* Sound = Takes[Take];
+    const float StartSec = Sound->Duration > 0.f ? TakeRandom.FRandRange(0.f, Sound->Duration) : 0.f;
+    UAudioComponent* Playing = UGameplayStatics::CreateSound2D(World, Sound, 1.f, 1.f, StartSec, ConcurrencyOf(What, false), false, true);
+    if (!Playing)
+    {
+        UE_LOG(LogLDContent, Warning, TEXT("LD_AUDIO_AMBIENCE_UNAVAILABLE %s could not start."), *What);
+        return nullptr;
+    }
+    Playing->FadeIn(LDAudio::AmbienceFadeSec, 1.f, StartSec);
+    if (bEventLog) { UE_LOG(LogLDContent, Display, TEXT("LD_AUDIO_AMBIENCE to=%s start=%.2f"), *What, StartSec); }
+    return Playing;
+}
+
 void ULDAudioSubsystem::StopMusic()
 {
     for (UAudioComponent* Component : FadingMusic) { if (Component) { Component->Stop(); } }
@@ -370,10 +416,9 @@ bool ULDAudioSubsystem::SetMusic(const FLDMusicRequest& Request)
     const ELDMusicTrack Previous = MusicTrack;
     MusicTrack = Request.Track;
     USoundWave* Sound = Request.Track == ELDMusicTrack::None ? nullptr : MusicSounds[Index].Get();
-    // A one-shot track joined past its end has nothing left to play; a looping one joins at the same point of its loop.
-    const bool bPastEnd = Sound && !Sound->bLooping && Request.StartSec >= Sound->Duration;
-    const float StartSec = Sound && Sound->bLooping && Sound->Duration > 0.f ? FMath::Fmod(Request.StartSec, Sound->Duration) : Request.StartSec;
-    if (Sound && !bPastEnd)
+    // Every track loops: a late start joins at the same point of its loop.
+    const float StartSec = Sound && Sound->Duration > 0.f ? FMath::Fmod(Request.StartSec, Sound->Duration) : 0.f;
+    if (Sound)
     {
         // Persisting across level transitions lets the menu loop carry on from the main menu into the lobby and back.
         MusicComponent = UGameplayStatics::CreateSound2D(World, Sound, 1.f, 1.f, StartSec, nullptr, true, false);
@@ -384,7 +429,7 @@ bool ULDAudioSubsystem::SetMusic(const FLDMusicRequest& Request)
         }
         MusicComponent->Play(StartSec);
     }
-    UE_LOG(LogLDContent, Display, TEXT("LD_AUDIO_MUSIC from=%s to=%s start=%.2f%s"), *LDAudio::MusicTrackId(Previous),
-        *LDAudio::MusicTrackId(Request.Track), Request.StartSec, bPastEnd ? TEXT(" past-end") : TEXT(""));
+    UE_LOG(LogLDContent, Display, TEXT("LD_AUDIO_MUSIC from=%s to=%s start=%.2f"), *LDAudio::MusicTrackId(Previous),
+        *LDAudio::MusicTrackId(Request.Track), StartSec);
     return true;
 }

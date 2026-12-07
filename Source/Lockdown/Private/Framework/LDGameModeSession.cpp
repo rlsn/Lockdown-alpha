@@ -194,6 +194,23 @@ void ALDGameMode::NotifySeatDeparture(ALDPlayerController& Departing, bool bDisc
     }
 }
 
+void ALDGameMode::NotifySeatReturn(ALDPlayerController& Returning)
+{
+    const FLDContenderRecord* Record = Contenders.Find(&Returning);
+    if (!IsGameplayWriteOpen(MatchContext) || GetWorld()->bIsTearingDown || !Record || Record->Kind != ELDContenderKind::Human) { return; }
+    for (const auto& Pair : Contenders)
+    {
+        ALDPlayerController* Recipient = Pair.Key.Get();
+        const FLDContenderRecord& Member = Pair.Value;
+        if (Recipient && Member.Session != Record->Session && Member.Kind == ELDContenderKind::Human
+            && !Member.bDisconnected && !Member.bLeft && !Recipient->bExplicitRoomLeave
+            && (Recipient->IsLocalController() || Recipient->GetNetConnection()))
+        {
+            Recipient->ClientSeatReturn(MatchContext.Generation);
+        }
+    }
+}
+
 bool ALDGameMode::ParkDisconnectedMember(ALDPlayerController& Controller,FString& Error)
 {
     if(!CanParkDisconnectedMember(Controller))
@@ -292,6 +309,7 @@ bool ALDGameMode::ResumeRoomMember(ALDPlayerController& Controller,const FGuid& 
     SyncOwner(&Controller);
     Previous->Destroy();
     PublishLobby();
+    NotifySeatReturn(Controller);
     if(MatchPhase==ELDMatchPhase::Results){PublishBuildBlueprints();PublishDamageSummaries();}
     UE_LOG(LogLDMatch,Display,TEXT("LD_MEMBER_RECONNECTED contender=%s generation=%u life=%u build_next=%llu direct_through=%llu"),
         *LDLog::Id(Id),MatchContext.Generation,Contenders.FindChecked(&Controller).State.Life,BuildNext,DirectThrough);

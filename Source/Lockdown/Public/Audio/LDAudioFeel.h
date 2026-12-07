@@ -4,6 +4,7 @@
 #include "Vision/LDViewTypes.h"
 
 class UAudioComponent;
+class USceneComponent;
 class UObject;
 
 // Body sounds on the presentation hooks the body effects already use (AUDIO_AND_FEEL §2 sync table). The caller is the
@@ -30,6 +31,11 @@ namespace LDAudioFeel
     // The start of a cast windup long enough to charge; the returned sound is cut at the release (null = none plays).
     LOCKDOWN_API UAudioComponent* Charge(const UObject& Body, bool bOwnBody, const FVector& At);
     LOCKDOWN_API void CutCharge(UAudioComponent* Charge);
+    // A shield's loop while it shows on a visible body: 2D for the own body, else at OtherGain following Follow. StopLoop
+    // fades it out over LoopFadeSeconds (the component then destroys itself).
+    constexpr float LoopFadeSeconds = .25f;
+    LOCKDOWN_API UAudioComponent* ShieldLoop(const UObject& Body, bool bOwnBody, USceneComponent& Follow);
+    LOCKDOWN_API void StopLoop(UAudioComponent* Loop);
     // The recorded skill takes a cast's layers play (the audio catalog's keyed takes, by the number they were recorded under):
     // its delivery's release, its main element's release over it, and the hit of its weight (a heavy cast lands the heavy
     // hit; a strike its delivery's; 0 = none, the look's family cue plays). Module: one public module's existing cue under
@@ -55,8 +61,14 @@ namespace LDAudioFeel
     LOCKDOWN_API void Reaction(const UObject& Body, bool bOwnBody, uint8 Reaction, const FVector& At);
     // An element state starting on a visible body: Index in burn, wet, electrified, chilled, rotten order.
     LOCKDOWN_API void StateOnset(const UObject& Body, bool bOwnBody, int32 Index, const FVector& At);
-    // Another visible body knocked out, at its fall (the own death sounds from the owner tracker).
-    LOCKDOWN_API void Fall(const UObject& Body, const FVector& At);
+    // Another visible body knocked out, at its fall (the own death sounds from the owner tracker); a camp member's is MobDeath.
+    LOCKDOWN_API void Fall(const UObject& Body, const FVector& At, bool bCamp = false);
+    // A moment of a visible body (another body's dash, a hard control starting, a camp member's aggro or walk home, a
+    // visible unit's heal): 2D for the own body, else at the body at OtherGain.
+    LOCKDOWN_API void BodyCue(const UObject& Body, bool bOwnBody, ELDAudioCue Cue, const FVector& At);
+    // The hit cue of an impact without a skill hit of its own: its outcome, else its look; a magic hit of a chill or rot
+    // cast (its matched cast's main element) takes that element's hit.
+    LOCKDOWN_API ELDAudioCue ImpactCue(ELDObservedHitLook Look, uint8 HitFlags, bool bFinisher, ELDSkillVoice Element);
     // The owner's confirmation of its own landed hit (the receipt), by tier, at the trims of the effects tab.
     LOCKDOWN_API void Confirm(const UObject& Context, uint8 HitFlags, float Volume);
     // A visible bag or trap going off (the CreationBurst record): a low blast under its main element's hit (Elements in
@@ -66,4 +78,14 @@ namespace LDAudioFeel
     LOCKDOWN_API void CreationCue(const UObject& Context, bool bOwn, uint8 Cue, const FVector& At);
     // A body event on a visible body (LDObservation::EBodyEvent).
     LOCKDOWN_API void BodyEvent(const UObject& Body, bool bOwnBody, uint8 Event, const FVector& At);
+    // The marks of a resolved hit on a visible body that sound with it (LDObservation::EHitFlags): a basic attack's blood
+    // under its blow, a swap landing, a tape or line catching, and a critical hit unless the player struck it (bMine: the
+    // attacker hears its own SelfDealtCrit).
+    LOCKDOWN_API void HitMarks(const UObject& Body, bool bOwnBody, uint8 HitFlags, bool bMine, const FVector& At);
+    // A visible creation's appear (bEnd false) or natural end: shards bursting, a fire area catching, a bag landing,
+    // flyers armed, another's flying object appearing, a thrown object coming to rest. Looks without one stay silent.
+    LOCKDOWN_API void CreationEdge(const UObject& Context, bool bOwn, ELDObservedProjectileLook Look, bool bEnd, const FVector& At);
+    LOCKDOWN_API ELDAudioCue CreationEdgeCue(bool bOwn, ELDObservedProjectileLook Look, bool bEnd);
+    // A world moment the local player sees (a death burst, a breakable breaking), at its place.
+    LOCKDOWN_API void WorldCue(const UObject& Context, ELDAudioCue Cue, const FVector& At, float Gain = OtherDangerGain);
 }

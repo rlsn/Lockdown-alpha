@@ -57,5 +57,6 @@ private:
     bool Send(FLDBuildCommand Command);
     bool GiveUp(ELDBuildCommandKind Kind,const TArray<FName>& Components);
     void ShowFinal(const FLDBuildReceipt& Receipt);
-    void FinishRequest(const FString& Text,bool bRefused=false);
+    // An applied command sounds its kind's cue (LDHUD::BuildAppliedCue); an unconfirmed end (None) stays silent.
+    void FinishRequest(const FString& Text,bool bRefused=false,ELDBuildCommandKind Kind=ELDBuildCommandKind::None);
 };

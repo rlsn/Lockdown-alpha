@@ -1,6 +1,12 @@
 #include "LDDemoAudioImport.h"
+#include "LDEditorLog.h"
 #include "Audio/LDAudioCatalog.h"
 #include "Audio/LDAudioTypes.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraScript.h"
+#include "NiagaraSystem.h"
+#include "UObject/UObjectHash.h"
 #include "Framework/LDDemoEntry.h"
 #include "Dom/JsonObject.h"
 #include "EditorFramework/AssetImportData.h"
@@ -25,6 +31,7 @@ namespace
     const TCHAR* const AudioMusicClassPackage = TEXT("/Game/Lockdown/Audio/SC_DemoMusic");
     const TCHAR* const AudioSfxClassPackage = TEXT("/Game/Lockdown/Audio/SC_DemoSfx");
     const TCHAR* const AudioUIClassPackage = TEXT("/Game/Lockdown/Audio/SC_DemoUI");
+    const TCHAR* const AudioAmbienceClassPackage = TEXT("/Game/Lockdown/Audio/SC_DemoAmbience");
     const TCHAR* const AudioMusicPackageRoot = TEXT("/Game/Lockdown/Audio/Music/SW_");
     const TCHAR* const AudioCatalogPackage = TEXT("/Game/Lockdown/Audio/DA_DemoAudio");
     const TCHAR* const AudioCuePackageRoot = TEXT("/Game/Lockdown/Audio/Cues/SW_");
@@ -47,6 +54,8 @@ namespace
     {
         ELDMusicTrack Track = ELDMusicTrack::None;
         FString Source;
+        // The track's own gain under the player's music volume, so the music sits below the effects.
+        float Volume = 1.f;
     };
 
     struct FAudioManifest
@@ -126,16 +135,20 @@ namespace
             Listed.Add(LicenseFile);
             Reserved.Add(LicenseFile);
         }
-        // Original sounds made by the project's own generator script (no third-party content beyond the CC0 packs above).
+        // Original sounds: made by the project's own generator script (no third-party content beyond the CC0 packs above), or
+        // supplied by the project owner as finished files, like the music, with their provenance instead of a generator.
         for (const TSharedPtr<FJsonValue>& Value : *Originals)
         {
             const TSharedPtr<FJsonObject>* Pack = nullptr;
-            FString Id, Generator, GeneratorHash, License;
+            FString Id, Generator, GeneratorHash, Provenance, License;
             if (!Value->TryGetObject(Pack) || !(*Pack)->TryGetStringField(TEXT("id"), Id) || Id.IsEmpty() || PackIds.Contains(Id)
-                || !(*Pack)->TryGetStringField(TEXT("generator"), Generator) || !(*Pack)->TryGetStringField(TEXT("generator_sha256"), GeneratorHash)
-                || !(*Pack)->TryGetStringField(TEXT("license"), License) || License.TrimStartAndEnd().IsEmpty() || !AudioSafeRelative(Generator))
-            { return AudioFail(Error, TEXT("Every original sound set needs a unique id, its generator, the generator's sha256 and a license statement.")); }
-            if (!AudioCheckHash(Generator, GeneratorHash, Error)) { return false; }
+                || !(*Pack)->TryGetStringField(TEXT("license"), License) || License.TrimStartAndEnd().IsEmpty())
+            { return AudioFail(Error, TEXT("Every original sound set needs a unique id and a license statement.")); }
+            const bool bGenerated = (*Pack)->TryGetStringField(TEXT("generator"), Generator);
+            const bool bSupplied = (*Pack)->TryGetStringField(TEXT("provenance"), Provenance) && !Provenance.TrimStartAndEnd().IsEmpty();
+            if (bGenerated == bSupplied || (bGenerated && (!(*Pack)->TryGetStringField(TEXT("generator_sha256"), GeneratorHash) || !AudioSafeRelative(Generator))))
+            { return AudioFail(Error, FString::Printf(TEXT("Original set %s needs either its generator with the generator's sha256, or the provenance of its supplied files."), *Id)); }
+            if (bGenerated && !AudioCheckHash(Generator, GeneratorHash, Error)) { return false; }
             // The recorded layers a generator mixes: each from a declared pack and hashed (a CC0 file may also be a take).
             const TArray<TSharedPtr<FJsonValue>>* Inputs = nullptr;
             if ((*Pack)->TryGetArrayField(TEXT("inputs"), Inputs))
@@ -153,8 +166,11 @@ namespace
                 }
             }
             PackIds.Add(Id);
-            Listed.Add(Generator);
-            Reserved.Add(Generator);
+            if (bGenerated)
+            {
+                Listed.Add(Generator);
+                Reserved.Add(Generator);
+            }
         }
         // One sound: a pack, one or more hashed .ogg/.wav takes ("takes", or a single "source" with its "sha256") and a volume.
         const auto ReadSound = [&](const TSharedPtr<FJsonObject>& Entry, FAudioManifestSound& Sound, const FString& What) -> bool
@@ -235,19 +251,22 @@ namespace
             FAudioManifestTrack Track;
             FString Id, Hash, Provenance;
             bool bLoop = false;
+            double Volume = 0;
             const ELDMusicTrack Expected = ELDMusicTrack(Index + 1);
             if (!(*Music)[Index]->TryGetObject(Entry) || !(*Entry)->TryGetStringField(TEXT("track"), Id)
                 || !LDAudio::ParseMusicTrackId(Id, Track.Track) || Track.Track != Expected
                 || !(*Entry)->TryGetStringField(TEXT("source"), Track.Source) || !(*Entry)->TryGetStringField(TEXT("sha256"), Hash)
                 || !(*Entry)->TryGetBoolField(TEXT("loop"), bLoop) || bLoop != LDAudio::MusicTrackLoops(Expected)
+                || !(*Entry)->TryGetNumberField(TEXT("volume"), Volume) || !(Volume > 0 && Volume <= 1)
                 || !(*Entry)->TryGetStringField(TEXT("provenance"), Provenance) || Provenance.TrimStartAndEnd().IsEmpty()
                 || !AudioSafeRelative(Track.Source) || !Track.Source.StartsWith(TEXT("Music/")) || Listed.Contains(Track.Source)
                 || !(Track.Source.EndsWith(TEXT(".mp3")) || Track.Source.EndsWith(TEXT(".ogg")) || Track.Source.EndsWith(TEXT(".wav"))))
             {
-                return AudioFail(Error, FString::Printf(TEXT("Music entry %d must be %s with a Music/ .mp3/.ogg/.wav source of its own, its sha256, loop %s and a provenance."),
+                return AudioFail(Error, FString::Printf(TEXT("Music entry %d must be %s with a Music/ .mp3/.ogg/.wav source of its own, its sha256, loop %s, a volume in (0, 1] and a provenance."),
                     Index, *LDAudio::MusicTrackId(Expected), LDAudio::MusicTrackLoops(Expected) ? TEXT("true") : TEXT("false")));
             }
             if (!AudioCheckHash(Track.Source, Hash, Error)) { return false; }
+            Track.Volume = float(Volume);
             Listed.Add(Track.Source);
             Out.Tracks.Add(MoveTemp(Track));
         }
@@ -321,7 +340,7 @@ namespace
     // hurt first, then match events, blows and skills, element states, the interface last.
     float AudioPriorityOf(const FString& Name)
     {
-        if (Name.StartsWith(TEXT("SelfDealt")) || Name.StartsWith(TEXT("SelfHit")) || Name.StartsWith(TEXT("SelfShield")) || Name.StartsWith(TEXT("SelfDeath"))) { return 3.f; }
+        if (Name.StartsWith(TEXT("SelfDealt")) || Name.StartsWith(TEXT("SelfHit")) || Name.StartsWith(TEXT("SelfShield"))) { return 3.f; }
         if (Name.StartsWith(TEXT("Match")) || Name.StartsWith(TEXT("Kill")) || Name.StartsWith(TEXT("BodyFall")) || Name.StartsWith(TEXT("Capture")) || Name.StartsWith(TEXT("LevelUp"))) { return 2.5f; }
         if (Name.StartsWith(TEXT("State")) || Name.StartsWith(TEXT("Ground"))) { return 1.f; }
         if (Name.StartsWith(TEXT("UI"))) { return .8f; }
@@ -347,6 +366,93 @@ namespace
             Assets.Add(Wave);
         }
         return true;
+    }
+
+    // The effects the game plays: the editable effects folder, the Demo map and every package they reach (the pack systems an
+    // effect plays as its layers).
+    const TCHAR* const AudioEffectsFolder = TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects");
+    const TCHAR* const AudioDemoMapPackage = TEXT("/Game/Lockdown/Generated/Maps/L_Demo");
+
+    // A Niagara audio player slot that holds a sound: the data interface object and its SoundToPlay property.
+    struct FAudioEffectSlot
+    {
+        UObject* Slot = nullptr;
+        FObjectProperty* Sound = nullptr;
+        UNiagaraSystem* System = nullptr;
+    };
+
+    // The audio player data interfaces of a system: its own scripts' and every emitter's, both the compiled defaults the
+    // game reads and the ones the graph's inputs keep (they are copied into the compiled defaults on the next compile).
+    void AudioSystemPlayers(UNiagaraSystem& System, TArray<UObject*>& Out)
+    {
+        TArray<UNiagaraScript*> Scripts = { System.GetSystemSpawnScript(), System.GetSystemUpdateScript() };
+        for (FNiagaraEmitterHandle& Handle : System.GetEmitterHandles())
+        {
+            if (FVersionedNiagaraEmitterData* Data = Handle.GetEmitterData()) { Data->GetScripts(Scripts, false); }
+        }
+        for (UNiagaraScript* Script : Scripts)
+        {
+            if (!Script) { continue; }
+            for (const FNiagaraScriptDataInterfaceInfo& Info : Script->GetCachedDefaultDataInterfaces())
+            {
+                if (Info.DataInterface && Info.DataInterface->GetClass()->GetName() == TEXT("NiagaraDataInterfaceAudioPlayer")) { Out.AddUnique(Info.DataInterface); }
+            }
+        }
+        TArray<UObject*> Inner;
+        GetObjectsWithOuter(&System, Inner, EGetObjectsFlags::IncludeNestedObjects);
+        for (UObject* Object : Inner)
+        {
+            if (Object->GetClass()->GetName() == TEXT("NiagaraDataInterfaceAudioPlayer")) { Out.AddUnique(Object); }
+        }
+    }
+
+    // Every audio player slot with a sound in a Niagara system the game can play. Sound reaches the players only through
+    // the catalog (its bus, the user's volume and the visibility rules), so an effect never plays its own; the audio player
+    // class is not exported, so it is found by name and its sound through reflection.
+    void AudioEffectSlots(TArray<FAudioEffectSlot>& Out)
+    {
+        IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+        Registry.SearchAllAssets(true);
+        TArray<FAssetData> Roots;
+        Registry.GetAssetsByPath(FName(AudioEffectsFolder), Roots, true);
+        TArray<FName> Queue = { FName(AudioDemoMapPackage) };
+        for (const FAssetData& Root : Roots) { Queue.Add(Root.PackageName); }
+        TSet<FName> Seen(Queue);
+        while (!Queue.IsEmpty())
+        {
+            TArray<FName> Dependencies;
+            Registry.GetDependencies(Queue.Pop(), Dependencies, UE::AssetRegistry::EDependencyCategory::Package);
+            for (const FName Dependency : Dependencies)
+            {
+                if (Dependency.ToString().StartsWith(TEXT("/Game/")) && !Seen.Contains(Dependency)) { Seen.Add(Dependency); Queue.Add(Dependency); }
+            }
+        }
+        for (const FName Package : Seen)
+        {
+            TArray<FAssetData> Assets;
+            Registry.GetAssetsByPackageName(Package, Assets);
+            for (const FAssetData& Asset : Assets)
+            {
+                if (Asset.AssetClassPath != UNiagaraSystem::StaticClass()->GetClassPathName()) { continue; }
+                auto* System = Cast<UNiagaraSystem>(Asset.GetAsset());
+                if (!System) { continue; }
+                TArray<UObject*> Players;
+                AudioSystemPlayers(*System, Players);
+                for (UObject* Player : Players)
+                {
+                    FObjectProperty* Sound = FindFProperty<FObjectProperty>(Player->GetClass(), TEXT("SoundToPlay"));
+                    if (Sound && Sound->GetObjectPropertyValue_InContainer(Player)) { Out.Add({ Player, Sound, System }); }
+                }
+            }
+        }
+    }
+
+    FString AudioDescribeSlot(const FAudioEffectSlot& Slot)
+    {
+        const FBoolProperty* Looping = FindFProperty<FBoolProperty>(Slot.Slot->GetClass(), TEXT("bAllowLoopingOneShotSounds"));
+        return FString::Printf(TEXT("%s plays %s (looping one-shots %s)"), *Slot.Slot->GetPathName(),
+            *Slot.Sound->GetObjectPropertyValue_InContainer(Slot.Slot)->GetPathName(),
+            Looping && Looping->GetPropertyValue_InContainer(Slot.Slot) ? TEXT("allowed") : TEXT("refused"));
     }
 
     bool AudioValidateTakes(const TCHAR* Root, const FAudioManifestSound& Sound, TConstArrayView<USoundWave*> Takes, FString& Error)
@@ -377,14 +483,15 @@ bool LDDemoAudioImport::Import(FString& Error)
     auto* MusicClass = AudioLoadOrCreate<USoundClass>(AudioMusicClassPackage, true);
     auto* SfxClass = AudioLoadOrCreate<USoundClass>(AudioSfxClassPackage, true);
     auto* UIClass = AudioLoadOrCreate<USoundClass>(AudioUIClassPackage, true);
+    auto* AmbienceClass = AudioLoadOrCreate<USoundClass>(AudioAmbienceClassPackage, true);
     auto* Mix = AudioLoadOrCreate<USoundMix>(AudioMixPackage, true);
     auto* Catalog = AudioLoadOrCreate<ULDAudioCatalog>(AudioCatalogPackage, true);
-    if (!Master || !MusicClass || !SfxClass || !UIClass || !Mix || !Catalog)
+    if (!Master || !MusicClass || !SfxClass || !UIClass || !AmbienceClass || !Mix || !Catalog)
     { return AudioFail(Error, TEXT("An existing audio class, the user mix or the catalog cannot be loaded.")); }
-    // The three buses are the master class's only children: the master override reaches them, each bus override scales
+    // The four buses are the master class's only children: the master override reaches them, each bus override scales
     // its own class alone.
     Master->ChildClasses.Reset();
-    for (USoundClass* Bus : { MusicClass, SfxClass, UIClass })
+    for (USoundClass* Bus : { MusicClass, SfxClass, UIClass, AmbienceClass })
     {
         Bus->SetParentClass(Master);
         Bus->ChildClasses.Reset();
@@ -406,17 +513,19 @@ bool LDDemoAudioImport::Import(FString& Error)
     Catalog->MusicClass = MusicClass;
     Catalog->SfxClass = SfxClass;
     Catalog->UIClass = UIClass;
+    Catalog->AmbienceClass = AmbienceClass;
     Catalog->UserMix = Mix;
     Catalog->Cues.Reset();
     Catalog->SkillReleases.Reset();
     Catalog->SkillHits.Reset();
     Catalog->Music.Reset();
-    TArray<UObject*> Assets = { Master, MusicClass, SfxClass, UIClass, Mix };
+    TArray<UObject*> Assets = { Master, MusicClass, SfxClass, UIClass, AmbienceClass, Mix };
     bool bImported = true;
     for (const FAudioManifestCue& Cue : Loaded.Cues)
     {
         TArray<USoundWave*> Takes;
-        USoundClass* Class = ULDAudioCatalog::BusOf(Cue.Cue) == ELDAudioBus::UI ? UIClass : SfxClass;
+        const ELDAudioBus Bus = ULDAudioCatalog::BusOf(Cue.Cue);
+        USoundClass* Class = Bus == ELDAudioBus::UI ? UIClass : Bus == ELDAudioBus::Ambience ? AmbienceClass : SfxClass;
         if (!(bImported = AudioImportTakes(*Factory, AudioCuePackageRoot, Cue, Class, Takes, Assets, Error))) { break; }
         FLDAudioCueEntry& Entry = Catalog->Cues.AddDefaulted_GetRef();
         Entry.Cue = Cue.Cue;
@@ -442,11 +551,11 @@ bool LDDemoAudioImport::Import(FString& Error)
         if (!bImported) { break; }
         auto* Wave = AudioImportWave(*Factory, FString(AudioMusicPackageRoot) + LDAudio::MusicTrackId(Track.Track), Track.Source);
         if (!Wave) { bImported = AudioFail(Error, TEXT("Music import failed: ") + Track.Source); break; }
-        // Played at the source level; the player's music volume is the only gain.
+        // Played at the manifest volume; the player's music volume scales it.
         Wave->SoundClassObject = MusicClass;
         Wave->bLooping = LDAudio::MusicTrackLoops(Track.Track);
         Wave->AttenuationSettings = nullptr;
-        Wave->Volume = 1.f;
+        Wave->Volume = Track.Volume;
         Wave->MarkPackageDirty();
         FLDMusicTrackEntry& Entry = Catalog->Music.AddDefaulted_GetRef();
         Entry.Track = Track.Track;
@@ -455,6 +564,18 @@ bool LDDemoAudioImport::Import(FString& Error)
     }
     Factory->RemoveFromRoot();
     if (!bImported) { return false; }
+    // An effect's own sound would bypass the buses and the volume settings: its moment plays a catalog cue instead.
+    TArray<FAudioEffectSlot> Slots;
+    AudioEffectSlots(Slots);
+    TSet<UNiagaraSystem*> Silenced;
+    for (const FAudioEffectSlot& Slot : Slots)
+    {
+        UE_LOG(LogLDEditor, Display, TEXT("LD_AUDIO_EFFECT_SOUND_CLEARED %s"), *AudioDescribeSlot(Slot));
+        Slot.Slot->Modify();
+        Slot.Sound->SetObjectPropertyValue_InContainer(Slot.Slot, nullptr);
+        Silenced.Add(Slot.System);
+    }
+    for (UNiagaraSystem* System : Silenced) { System->MarkPackageDirty(); Assets.Add(System); }
     ULDAudioCatalog::FResolved Resolved;
     if (!Catalog->Resolve(Resolved, Error)) { return AudioFail(Error, TEXT("Imported audio catalog is invalid: ") + Error); }
     Catalog->MarkPackageDirty();
@@ -474,11 +595,13 @@ bool LDDemoAudioImport::Validate(FString& Error)
     if (!Catalog->Resolve(Resolved, Error)) { return AudioFail(Error, TEXT("Audio catalog is invalid: ") + Error); }
     if (Catalog->MasterClass->GetPathName() != ULDAudioCatalog::MasterClassPath || Catalog->UserMix->GetPathName() != ULDAudioCatalog::UserMixPath
         || Catalog->MusicClass->GetPathName() != ULDAudioCatalog::MusicClassPath || Catalog->SfxClass->GetPathName() != ULDAudioCatalog::SfxClassPath
-        || Catalog->UIClass->GetPathName() != ULDAudioCatalog::UIClassPath)
-    { return AudioFail(Error, TEXT("Audio catalog does not use the single SC_DemoMaster / SC_DemoMusic / SC_DemoSfx / SC_DemoUI / SMix_DemoUser chain.")); }
-    if (Catalog->MasterClass->ChildClasses.Num() != 3 || !Catalog->MusicClass->ChildClasses.IsEmpty()
-        || !Catalog->SfxClass->ChildClasses.IsEmpty() || !Catalog->UIClass->ChildClasses.IsEmpty())
-    { return AudioFail(Error, TEXT("SC_DemoMaster must have exactly the three bus classes as children, each without children; run ImportDemoAudio.ps1 -Mode Import.")); }
+        || Catalog->UIClass->GetPathName() != ULDAudioCatalog::UIClassPath
+        || Catalog->AmbienceClass->GetPathName() != ULDAudioCatalog::AmbienceClassPath)
+    { return AudioFail(Error, TEXT("Audio catalog does not use the single SC_DemoMaster / SC_DemoMusic / SC_DemoSfx / SC_DemoUI / SC_DemoAmbience / SMix_DemoUser chain.")); }
+    if (Catalog->MasterClass->ChildClasses.Num() != 4 || !Catalog->MusicClass->ChildClasses.IsEmpty()
+        || !Catalog->SfxClass->ChildClasses.IsEmpty() || !Catalog->UIClass->ChildClasses.IsEmpty()
+        || !Catalog->AmbienceClass->ChildClasses.IsEmpty())
+    { return AudioFail(Error, TEXT("SC_DemoMaster must have exactly the four bus classes as children, each without children; run ImportDemoAudio.ps1 -Mode Import.")); }
     for (const FAudioManifestTrack& Track : Loaded.Tracks)
     {
         const USoundWave* Wave = Resolved.Music[int32(Track.Track)];
@@ -486,8 +609,8 @@ bool LDDemoAudioImport::Validate(FString& Error)
         if (Wave->GetOutermost()->GetName() != Expected)
         { return AudioFail(Error, FString::Printf(TEXT("Music track %s uses %s instead of %s."), *LDAudio::MusicTrackId(Track.Track), *Wave->GetPathName(), *Expected)); }
         if (!AudioImportedFromCurrentBytes(*Wave, Track.Source, Error)) { return false; }
-        if (!FMath::IsNearlyEqual(Wave->Volume, 1.f, 1e-4f))
-        { return AudioFail(Error, FString::Printf(TEXT("Music track %s plays at volume %.3f instead of its source level; run ImportDemoAudio.ps1 -Mode Import."), *LDAudio::MusicTrackId(Track.Track), Wave->Volume)); }
+        if (!FMath::IsNearlyEqual(Wave->Volume, Track.Volume, 1e-4f))
+        { return AudioFail(Error, FString::Printf(TEXT("Music track %s plays at volume %.3f instead of the manifest's %.3f; run ImportDemoAudio.ps1 -Mode Import."), *LDAudio::MusicTrackId(Track.Track), Wave->Volume, Track.Volume)); }
     }
     for (const FAudioManifestCue& Cue : Loaded.Cues)
     {
@@ -503,6 +626,11 @@ bool LDDemoAudioImport::Validate(FString& Error)
     {
         if (!AudioValidateTakes(AudioSkillPackageRoot, Skill, Resolved.SkillHits[int32(Skill.Voice)], Error)) { return false; }
     }
+    TArray<FAudioEffectSlot> Slots;
+    AudioEffectSlots(Slots);
+    for (const FAudioEffectSlot& Slot : Slots) { UE_LOG(LogLDEditor, Display, TEXT("LD_AUDIO_EFFECT_SOUND %s"), *AudioDescribeSlot(Slot)); }
+    if (!Slots.IsEmpty())
+    { return AudioFail(Error, FString::Printf(TEXT("%d Niagara audio slots in the game's effects play a sound outside the audio catalog (LD_AUDIO_EFFECT_SOUND lines); run ImportDemoAudio.ps1 -Mode Import."), Slots.Num())); }
     Error.Reset();
     return true;
 }
