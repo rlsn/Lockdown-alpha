@@ -30,7 +30,7 @@ ALDVfxShowcase::ALDVfxShowcase()
 
     Sign = CreateDefaultSubobject<UWidgetComponent>(TEXT("ChineseSign"));
     Sign->SetupAttachment(RootComponent);
-    Sign->SetRelativeLocation(FVector(0, 0, 287));
+    Sign->SetRelativeLocation(FVector(0, 0, 430));
     Sign->SetRelativeScale3D(FVector(.56f));
     Sign->SetDrawSize(FVector2D(560, 220));
     Sign->SetBlendMode(EWidgetBlendMode::Opaque);
@@ -64,7 +64,17 @@ void ALDVfxShowcase::RefreshDisplay()
 #if WITH_EDITOR
     Performer->SetUpdateAnimationInEditor(true);
 #endif
-    if (Idle) { Performer->PlayAnimation(Idle, true); }
+    if (Idle)
+    {
+        Performer->PlayAnimation(Idle, true);
+#if WITH_EDITOR
+        if (GetWorld() && GetWorld()->WorldType == EWorldType::Editor && FApp::CanEverRender())
+        {
+            Performer->TickAnimation(0.f, false);
+            Performer->RefreshBoneTransforms();
+        }
+#endif
+    }
     if (!FApp::CanEverRender()) { return; }
     Sign->SetSlateWidget(
         SNew(SBorder)
@@ -218,7 +228,10 @@ void ALDVfxShowcase::AdvancePreview(float DeltaSeconds, TConstArrayView<FVector>
 void ALDVfxShowcase::StartLayer(int32 Index)
 {
     const FLDVfxShowcaseLayer& Layer = EffectLayers[Index];
-    if (!Layer.System || !Layer.System->IsReadyToRun()) { return; }
+    if (!Layer.System) { return; }
+#if WITH_EDITOR
+    if (!Layer.System->IsReadyToRun() && !Layer.System->PollForCompilationComplete()) { return; }
+#endif
 
     UNiagaraComponent* Effect = Previews[Index];
     if (!Effect)
@@ -296,7 +309,7 @@ void ALDVfxShowcase::ConfigureLayer(UNiagaraComponent& Component, const FLDVfxSh
     Vec3(TEXT("User.Start"), Start);
     Vec3(TEXT("User.End"), End);
     Float(TEXT("User.Width"), Layer.WidthCm);
-    Float(TEXT("User.Duration"), bContinuous ? 10000.f : EffectSeconds);
+    Float(TEXT("User.Duration"), (bContinuous || Layer.bDrainAfterEffect) ? 10000.f : EffectSeconds);
     Float(TEXT("User.Intensity"), 2.2f);
     Float(TEXT("User.Focus"), 1.f);
     if (Has(FNiagaraTypeDefinition::GetVec4Def(), TEXT("User.GroundLayout")))

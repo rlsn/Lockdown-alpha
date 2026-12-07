@@ -1260,9 +1260,9 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const LDHUD::FCardFormula One=LDHUD::CardFormula(&Content,FName(*HpDamageCard->Id),L1,1);
         const LDHUD::FCardFormula Two=LDHUD::CardFormula(&Content,FName(*HpDamageCard->Id),L1,2);
         TestTrue(TEXT("Health damage shows both target health terms and the non-contender cap"),
-            Line(One,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 3% + 目标当前生命 × 3% · 非参赛单位上限 80")));
+            Line(One,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 3% + 目标当前生命 × 3% · 非参赛单位上限 160")));
         TestTrue(TEXT("Health damage copies add both shares and the cap"),
-            Line(Two,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 6% + 目标当前生命 × 6% · 非参赛单位上限 160")));
+            Line(Two,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 6% + 目标当前生命 × 6% · 非参赛单位上限 320")));
     }
     const FLDDemoCardDefinition* CrashCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::PushCrash;},CrashCard);
