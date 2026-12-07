@@ -3138,6 +3138,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(Stack.bIsValid){Avoid.Add(Stack);}
             if(TurfBarView.bShown&&TurfBarAbsolute.bIsValid)
             {Avoid.Add(FBox2D(Area.AbsoluteToLocal(TurfBarAbsolute.Min),Area.AbsoluteToLocal(TurfBarAbsolute.Max)));}
+            // An open stat ring (and its callout) is a block too: the explanation takes a free side or the dock, never its wedges.
+            if(const FBox2D Ring=Workshop?Workshop->RingAbsoluteBounds():FBox2D(ForceInit);Ring.bIsValid)
+            {Avoid.Add(FBox2D(Area.AbsoluteToLocal(Ring.Min),Area.AbsoluteToLocal(Ring.Max)));}
             const FVector2D Dock(Screen.X-HudSafeSide-PopupSize.X,FMath::RoundToFloat(float(Screen.Y)*HudExplainDockTop));
             const LDHUD::FExplainPlace Placed=LDHUD::PlaceExplanation(Source,PopupSize,Screen,Avoid,8.f,HudSafeSide*.5f,Dock);
             const FVector2D Place(FMath::RoundToFloat(float(Placed.TopLeft.X)),FMath::RoundToFloat(float(Placed.TopLeft.Y)));

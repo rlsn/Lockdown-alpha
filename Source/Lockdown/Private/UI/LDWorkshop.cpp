@@ -763,6 +763,9 @@ void ULDWorkshop::ApplyVisibility()
         if(const TSharedPtr<SWidget> Widget=GetCachedWidget();Widget.IsValid()&&Widget->HasMouseCapture()
             &&FSlateApplication::IsInitialized()){FSlateApplication::Get().ReleaseMouseCapture();}
     }
+    // The veiled page lays nothing out, so a ring released under it would keep its latch and open state: the next ring
+    // would reuse the old centre and skip its own placement. The page's tab, page and selection stay.
+    if(Latest.bVeiled){bRingLatched=false;RingOpenLinear=0.f;}
 }
 void ULDWorkshop::Rebuild()
 {
@@ -1381,6 +1384,8 @@ void ULDWorkshop::LayoutCard()
             const float OtherX=X<float(L.RingCentre.X)?float(L.RingCentre.X)+L.RingOuter+Gap:float(L.RingCentre.X)-L.RingOuter-Gap-W;
             const float Foot=float(L.RingCentre.Y)+L.RingOuter-H,Head=float(L.RingCentre.Y)-L.RingOuter;
             const FVector2D Candidates[]={{X,Y},{OtherX,Y},{X,Foot},{OtherX,Foot},{X,Head},{OtherX,Head}};
+            // The ring itself counts like a HUD block: a candidate clamped back on screen must not sit on its wedges.
+            const FBox2D RingDisc(L.RingCentre-FVector2D(L.RingOuter),L.RingCentre+FVector2D(L.RingOuter));
             float BestArea=TNumericLimits<float>::Max();
             for(const FVector2D& Candidate:Candidates)
             {
@@ -1388,12 +1393,14 @@ void ULDWorkshop::LayoutCard()
                 const float CY=FMath::Clamp(float(Candidate.Y),Edge,FMath::Max(Edge,float(L.Size.Y)-Edge-H));
                 const FBox2D Box(FVector2D(CX,CY),FVector2D(CX+W,CY+H));
                 float Area=0.f;
-                for(const FBox2D& Other:L.Avoid)
+                const auto Cover=[&Box,&Area](const FBox2D& Other)
                 {
                     const float OW=FMath::Min(Box.Max.X,Other.Max.X)-FMath::Max(Box.Min.X,Other.Min.X);
                     const float OH=FMath::Min(Box.Max.Y,Other.Max.Y)-FMath::Max(Box.Min.Y,Other.Min.Y);
                     if(OW>0.f&&OH>0.f){Area+=OW*OH;}
-                }
+                };
+                for(const FBox2D& Other:L.Avoid){Cover(Other);}
+                Cover(RingDisc);
                 if(Area<BestArea){BestArea=Area;L.RingCallout=Box;}
                 if(Area<=0.f){break;}
             }
