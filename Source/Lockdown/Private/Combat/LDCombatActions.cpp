@@ -1913,6 +1913,14 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             }
         }
     }
+    // all_in, charge, low_hp_amp and tally_double multiply; the damage evaluator's package domain ends at x10
+    // (LDTacticalRules), so a stacked release settles at x10 instead of failing the authority step.
+    if (Terms.PackageScaleBp>100000)
+    {
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PACKAGE_CLAMP t=%lld src=%s active=%s scale_bp=%lld"),Now,*LDLog::Id(Body.Victim.EntityId),
+            *Source.DefinitionId.ToString(),Terms.PackageScaleBp);
+        Terms.PackageScaleBp=100000;
+    }
     GrantMomentum(Body,-PaidP2,ELDMomentumBook::Spent);
     const int32 EmpowerSerial=bEmpowerAsked ? PayEmpower(Body,Action,bEmpowered,Now) : 0;
     if (bHealthCost)

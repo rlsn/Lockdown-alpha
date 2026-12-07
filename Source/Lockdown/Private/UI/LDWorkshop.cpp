@@ -2483,7 +2483,9 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
     else if(Id==TEXT("card_thick_hide"))
     {
         const int64 Resist=Latest.Stats.ResistP2/100;
-        Line=FString::Printf(TEXT("现在 %lld 抗性 → 生命上限 +%lld"),Resist,Resist*6);
+        // armor_to_hp's authored HP per resist point (LDAttributeProjection reads the same BaseP2).
+        const int64 PerResistP2=Step&&Step->GetOp()==ELDDemoEffectOp::ArmorToHp?Step->BaseP2:0;
+        Line=FString::Printf(TEXT("现在 %lld 抗性 → 生命上限 +%lld"),Resist,Resist*PerResistP2/100);
     }
     else if(Id==TEXT("card_quick_hands")||Id==TEXT("card_slow_craft")||Id==TEXT("card_quick_brain")||Id==TEXT("card_run_hit"))
     {
