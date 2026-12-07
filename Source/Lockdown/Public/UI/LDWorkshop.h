@@ -195,6 +195,8 @@ private:
         float RingInner=0.f;
         float RingOuter=0.f;
         FBox2D RingCallout=FBox2D(ForceInit);
+        // FInput::Avoid in local space: the HUD blocks the ring and its callout keep clear of.
+        TArray<FBox2D> Avoid;
         // The library's group headings.
         struct FGroupHead
         {

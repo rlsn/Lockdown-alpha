@@ -1491,9 +1491,11 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     {Bottom=Other.Bottom+Entry.Height+2.f;bMoved=true;}
                 }
             }
-            if(Bottom>Size.Y){continue;}
+            if(!bKeep&&Bottom>Size.Y){continue;}
         }
         if(!bKeep&&OnChrome(Bottom)){continue;}
+        // A kept label pushed off the top by the labels above stays on screen, over them if need be.
+        if(bKeep){Bottom=FMath::Clamp(Bottom,Entry.Height,FMath::Max(Entry.Height,float(Size.Y)));}
         if(Bottom<Entry.Height){continue;}
         Placed.Add(FSlateRect(Left,Bottom-Entry.Height,Right,Bottom+Entry.Below));
         const LDWorldLabels::FLabel& Label=Entry.Label;

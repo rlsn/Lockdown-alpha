@@ -907,6 +907,12 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
     L.Chip=FBox2D(ForceInit);L.RingInner=0.f;L.RingOuter=0.f;L.RingCallout=FBox2D(ForceInit);L.Groups.Reset();
     L.Size=Geometry.GetLocalSize();
     if(L.Size.X<2.||L.Size.Y<2.){L.Size=FVector2D(1920.,1080.);}
+    L.Avoid.Reset();
+    for(const FSlateRect& R:Latest.Avoid)
+    {
+        const FVector2D A=Geometry.AbsoluteToLocal(FVector2D(R.Left,R.Top)),B=Geometry.AbsoluteToLocal(FVector2D(R.Right,R.Bottom));
+        L.Avoid.Add(FBox2D(FVector2D::Min(A,B),FVector2D::Max(A,B)));
+    }
     L.K=FMath::Max(.01f,Geometry.Scale);
     const FScale S=ScaleFor(float(L.Size.Y)*L.K,TextScale);
     L.U=S.Layout/L.K;L.F=S.Text/L.K;
@@ -960,14 +966,8 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             if(PinnedRingOrigin.X<0.||PinnedRingOrigin.Y<0.)
             {
                 // Opened clear of the HUD's standing blocks, then locked there while the ring stays open.
-                TArray<FBox2D,TInlineAllocator<12>> Avoid;
-                for(const FSlateRect& R:Latest.Avoid)
-                {
-                    const FVector2D A=Geometry.AbsoluteToLocal(FVector2D(R.Left,R.Top)),B=Geometry.AbsoluteToLocal(FVector2D(R.Right,R.Bottom));
-                    Avoid.Add(FBox2D(FVector2D::Min(A,B),FVector2D::Max(A,B)));
-                }
                 const float Reach=(RingOuter+RingEdgePad)*U;
-                RingAnchorRaw=LDHUD::AvoidingCentre(RingAnchorRaw,FVector2D(Reach),L.Size,Avoid,0.f,24.f*U);
+                RingAnchorRaw=LDHUD::AvoidingCentre(RingAnchorRaw,FVector2D(Reach),L.Size,L.Avoid,0.f,24.f*U);
             }
         }
         else if(!bRing)
@@ -1369,9 +1369,27 @@ void ULDWorkshop::LayoutCard()
             else if(!bPreferRight&&X<Edge){X=float(L.RingCentre.X)+L.RingOuter+Gap;}
             // The header row lines up with the petal it describes.
             float Y=Shown0.Index==0?float(L.RingCentre.Y)-L.RingOuter:float(Tip.Y)-(CalloutPadY*U+CalloutHeadRow*.5f*F);
-            X=FMath::Clamp(X,Edge,FMath::Max(Edge,float(L.Size.X)-Edge-W));
-            Y=FMath::Clamp(Y,Edge,FMath::Max(Edge,float(L.Size.Y)-Edge-H));
-            L.RingCallout=FBox2D(FVector2D(X,Y),FVector2D(X+W,Y+H));
+            // Clear of the HUD blocks too (the ring centre stays locked): the other side, then level with the ring's foot or
+            // top on either side; else the least covered of those.
+            const float OtherX=X<float(L.RingCentre.X)?float(L.RingCentre.X)+L.RingOuter+Gap:float(L.RingCentre.X)-L.RingOuter-Gap-W;
+            const float Foot=float(L.RingCentre.Y)+L.RingOuter-H,Head=float(L.RingCentre.Y)-L.RingOuter;
+            const FVector2D Candidates[]={{X,Y},{OtherX,Y},{X,Foot},{OtherX,Foot},{X,Head},{OtherX,Head}};
+            float BestArea=TNumericLimits<float>::Max();
+            for(const FVector2D& Candidate:Candidates)
+            {
+                const float CX=FMath::Clamp(float(Candidate.X),Edge,FMath::Max(Edge,float(L.Size.X)-Edge-W));
+                const float CY=FMath::Clamp(float(Candidate.Y),Edge,FMath::Max(Edge,float(L.Size.Y)-Edge-H));
+                const FBox2D Box(FVector2D(CX,CY),FVector2D(CX+W,CY+H));
+                float Area=0.f;
+                for(const FBox2D& Other:L.Avoid)
+                {
+                    const float OW=FMath::Min(Box.Max.X,Other.Max.X)-FMath::Max(Box.Min.X,Other.Min.X);
+                    const float OH=FMath::Min(Box.Max.Y,Other.Max.Y)-FMath::Max(Box.Min.Y,Other.Min.Y);
+                    if(OW>0.f&&OH>0.f){Area+=OW*OH;}
+                }
+                if(Area<BestArea){BestArea=Area;L.RingCallout=Box;}
+                if(Area<=0.f){break;}
+            }
         }
         return;
     }

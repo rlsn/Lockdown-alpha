@@ -2643,7 +2643,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         // The ring opens clear of the HUD's standing blocks (VISION_AND_UI.md 界面分区与共存).
         for(const UWidget* Other:{static_cast<const UWidget*>(BandStackBox.Get()),static_cast<const UWidget*>(TargetCard.Get()),
             static_cast<const UWidget*>(MapColumn.Get()),static_cast<const UWidget*>(EventFeedPanel.Get()),static_cast<const UWidget*>(PromptFrame.Get()),
-            static_cast<const UWidget*>(PhaseBanner.Get()),static_cast<const UWidget*>(DeathBanner.Get()),static_cast<const UWidget*>(ScoreWaitHint.Get())})
+            static_cast<const UWidget*>(PhaseBanner.Get()),static_cast<const UWidget*>(DeathBanner.Get()),static_cast<const UWidget*>(ScoreWaitHint.Get()),
+            static_cast<const UWidget*>(DiagnosticsPanel.Get()),static_cast<const UWidget*>(NetSpikePanel.Get()),static_cast<const UWidget*>(ArtPerformancePanel.Get())})
         {if(Other&&Other->IsVisible()){In.Avoid.Add(Other->GetCachedGeometry().GetLayoutBoundingRect());}}
         if(TurfBarView.bShown&&TurfBarAbsolute.bIsValid)
         {In.Avoid.Add(FSlateRect(TurfBarAbsolute.Min.X,TurfBarAbsolute.Min.Y,TurfBarAbsolute.Max.X,TurfBarAbsolute.Max.Y));}
@@ -3089,11 +3090,12 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             const FBox2D Stack=LocalBox(BandStackBox);
             const bool bOnStack=Stack.bIsValid&&Stack.Intersect(Over);
             if(bOnStack){Source.Min.Y=FMath::Min(Source.Min.Y,Stack.Min.Y);}
-            TArray<FBox2D,TInlineAllocator<12>> Avoid;
+            TArray<FBox2D,TInlineAllocator<14>> Avoid;
             for(const UWidget* Other:{static_cast<const UWidget*>(TargetCard.Get()),static_cast<const UWidget*>(MapColumn.Get()),
                 static_cast<const UWidget*>(EventFeedPanel.Get()),static_cast<const UWidget*>(PromptFrame.Get()),
                 static_cast<const UWidget*>(DeathBanner.Get()),static_cast<const UWidget*>(RestActionsPanel.Get()),
-                static_cast<const UWidget*>(PhaseBanner.Get()),static_cast<const UWidget*>(NetSpikePanel.Get()),static_cast<const UWidget*>(DiagnosticsPanel.Get())})
+                static_cast<const UWidget*>(PhaseBanner.Get()),static_cast<const UWidget*>(NetSpikePanel.Get()),static_cast<const UWidget*>(DiagnosticsPanel.Get()),
+                static_cast<const UWidget*>(ArtPerformancePanel.Get())})
             {const FBox2D Box=LocalBox(Other);if(Box.bIsValid){Avoid.Add(Box);}}
             // The whole stack stays blocked even for a source on it: a side placement must not cover a neighbouring slot.
             if(Stack.bIsValid){Avoid.Add(Stack);}
@@ -3619,6 +3621,22 @@ void ULDHUD::RefreshScoreboard(const ALDGameState& Public,const FLDOwnerState& O
     ScoreHold=LDHUD::ScoreboardHold(Key.IsValid()&&PC->IsInputKeyDown(Key),PC->IsWorldInputCaptured(),Workshop&&Workshop->IsRingActive());
     const bool bHeld=ScoreHold==LDHUD::EScoreboardHold::Board;
     HudSetShown(ScoreWaitHint,ScoreHold==LDHUD::EScoreboardHold::ReleaseRing,ESlateVisibility::HitTestInvisible);
+    if(UCanvasPanelSlot* HintSlot=ScoreHold==LDHUD::EScoreboardHold::ReleaseRing&&ScoreWaitHint?Cast<UCanvasPanelSlot>(ScoreWaitHint->Slot):nullptr)
+    {
+        // Under the latched ring (over it when there is no room below), never on it.
+        FVector2D Offset(0.,-40.);
+        if(const FBox2D Ring=Workshop->RingAbsoluteBounds();Ring.bIsValid)
+        {
+            const FGeometry& Geometry=GetCachedGeometry();
+            const FVector2D Size=Geometry.GetLocalSize();
+            const FVector2D A=Geometry.AbsoluteToLocal(Ring.Min),B=Geometry.AbsoluteToLocal(Ring.Max);
+            const float Half=float(ScoreWaitHint->GetDesiredSize().Y)*.5f,Gap=12.f;
+            const float Below=float(FMath::Max(A.Y,B.Y))+Gap+Half,Above=float(FMath::Min(A.Y,B.Y))-Gap-Half;
+            const float Y=Below+Half<=float(Size.Y)||Above-Half<0.f?Below:Above;
+            Offset=FVector2D((A.X+B.X)*.5-Size.X*.5,Y-Size.Y*.5);
+        }
+        HintSlot->SetPosition(Offset);
+    }
     if(WorkshopGround){HudSetShown(WorkshopGround,!bHeld,ESlateVisibility::HitTestInvisible);}
     HudSetShown(ScorePanel,bHeld,ESlateVisibility::HitTestInvisible);
     if(bHeld&&!bScoreboardSounded){LDWidgets::PlayCue(this,ELDAudioCue::UIScoreboard);}
