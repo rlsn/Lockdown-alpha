@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import CheckRuleReport as rules
+import CIChangeScope
 import LocalVerification as verify
 
 
@@ -142,6 +143,62 @@ class LocalVerificationTests(unittest.TestCase):
         self.assertNotIn("third-party", [item["id"] for item in
                                          verify.make_plan(self.root, ["docs/DEVELOPMENT.md"])["steps"]])
 
+    def test_unicode_git_paths_select_asset_check_in_worktree_and_commits(self):
+        def git(*args):
+            subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True)
+
+        git("init", "-q")
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "t")
+        git("config", "core.quotePath", "true")
+        self.write("README.md", "base")
+        git("add", "-A")
+        git("commit", "-q", "-m", "base")
+        staged = "Content/ThirdParty/Fab/测试/已暂存.uasset"
+        untracked = "Content/ThirdParty/Fab/测试/未跟踪.uasset"
+        self.write(staged, "staged")
+        git("add", "-A")
+        self.write(untracked, "untracked")
+        with mock.patch.object(CIChangeScope, "ROOT", self.root):
+            paths, deleted = CIChangeScope.changed_paths("HEAD", None)
+            self.assertEqual((paths, deleted), (sorted([staged, untracked]), set()))
+            step, = [item for item in verify.make_plan(self.root, paths)["steps"] if item["id"] == "third-party"]
+            self.assertEqual(step["reason"], sorted([staged, untracked]))
+            git("add", "-A")
+            git("commit", "-q", "-m", "head")
+            self.assertEqual(CIChangeScope.changed_paths("HEAD~1", "HEAD"), (sorted([staged, untracked]), set()))
+
+    def test_fixture_suites_do_not_fingerprint_installed_fab_assets(self):
+        graph = verify.Dependencies(verify.ROOT)
+        with mock.patch.object(verify, "Dependencies", return_value=graph):
+            steps = {}
+            for change in ("Scripts/CheckDocs.py", "Scripts/ThirdPartyAssets.py"):
+                plan = verify.make_plan(self.root, [change])
+                steps.update({step["id"]: step for step in plan["steps"] if step["kind"] == "python"})
+        suites = ("TestCheckDocs.py", "TestThirdPartyAssets.py", "TestLocalVerification.py")
+        asset = self.write("Content/ThirdParty/Fab/Pack/Asset.uasset", "first")
+        credits = self.write("Content/ThirdParty/CREDITS.md", "first")
+        scandir = verify.os.scandir
+
+        def scan(path):
+            if Path(path) == asset.parent.parent:
+                raise AssertionError("must not enumerate installed Fab assets")
+            return scandir(path)
+
+        with mock.patch.object(verify.os, "scandir", side_effect=scan):
+            before = {name: verify.cache_key(self.root, steps[name]) for name in suites}
+            asset.write_text("changed", encoding="utf-8")
+            self.assertEqual(before, {name: verify.cache_key(self.root, steps[name]) for name in suites})
+            credits.write_text("changed", encoding="utf-8")
+            self.assertNotEqual(before["TestCheckDocs.py"], verify.cache_key(self.root, steps["TestCheckDocs.py"]))
+
+        self.write("Scripts/TestReader.py", 'DATA = "Content/ThirdParty/Fab"\n')
+        reader, = [step for step in verify.make_plan(self.root, ["Scripts/TestReader.py"])["steps"]
+                   if step["id"] == "TestReader.py"]
+        first = verify.cache_key(self.root, reader)
+        asset.write_text("changed again", encoding="utf-8")
+        self.assertNotEqual(first, verify.cache_key(self.root, reader))
+
     def test_asset_check_runs_again_without_a_cached_git_index_result(self):
         plan = verify.make_plan(self.root, ["SourceData/ThirdParty/third_party_assets.json"])
         step, = [item for item in plan["steps"] if item["id"] == "third-party"]
@@ -220,6 +277,9 @@ class LocalVerificationTests(unittest.TestCase):
                                 filters=["Lockdown.Rules.DemoMatchIdentity"])
         steps = {step["id"]: step for step in plan["steps"]}
         build, rules = (verify.cache_key(self.root, steps[name]) for name in ("editor", "rules"))
+        self.write("Content/ThirdParty/Fab/Pack/Asset.uasset", "asset")
+        self.assertEqual(build, verify.cache_key(self.root, steps["editor"]))
+        self.assertNotEqual(rules, verify.cache_key(self.root, steps["rules"]))
         self.write("Content/Lockdown/Art/Wall.uasset", "asset")
         self.write("SourceData/Demo/content.json", "{}")
         self.assertEqual(build, verify.cache_key(self.root, steps["editor"]))

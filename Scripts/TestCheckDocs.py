@@ -1,6 +1,9 @@
 import contextlib
 import io
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,13 +16,34 @@ class CheckDocsTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
 
     def write(self, name: str, text: str) -> Path:
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         return path
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows short paths required")
+    def test_failure_checks_work_with_short_temporary_paths(self):
+        import ctypes
+
+        long_path = self.root / "Long temporary directory for documentation tests"
+        long_path.mkdir()
+        short = ctypes.create_unicode_buffer(32768)
+        length = ctypes.windll.kernel32.GetShortPathNameW(str(long_path), short, len(short))
+        if not length or short.value == str(long_path):
+            self.skipTest("8.3 short names unavailable")
+        env = os.environ.copy()
+        env["TEMP"] = env["TMP"] = short.value
+        result = subprocess.run(
+            [sys.executable, "-B", "-m", "unittest",
+             "TestCheckDocs.CheckDocsTests.test_document_resolution_failure_is_a_read_error",
+             "TestCheckDocs.CheckDocsTests.test_resolved_document_cannot_leave_repository",
+             "TestCheckDocs.CheckDocsTests.test_inaccessible_directory_fails_instead_of_skipping_its_documents"],
+            cwd=Path(__file__).parent, env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_valid_links_chinese_anchors_and_code_blocks_pass(self):
         self.write("AGENTS.md", "# AI 入口\n\n见 [开发指南](docs/DEVELOPMENT.md#任务管理issuemilestoneproject)。\n")

@@ -160,11 +160,13 @@ def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin
     common_inputs = ["Scripts/LocalVerification.py", "Scripts/Verify.ps1", "Scripts/CIChangeScope.py",
                      "Scripts/CheckRuleReport.py"]
 
-    def add(key, kind, command, inputs, reason, outputs=(), cacheable=True):
+    def add(key, kind, command, inputs, reason, outputs=(), cacheable=True, exclude_inputs=()):
         step = {"id": key, "kind": kind, "command": command, "inputs": sorted(set(inputs + common_inputs)),
                 "reason": sorted(set(reason)), "outputs": list(outputs)}
         if not cacheable:
             step["cacheable"] = False
+        if exclude_inputs:
+            step["exclude_inputs"] = sorted(set(exclude_inputs))
         steps.append(step)
 
     if changes:
@@ -201,7 +203,11 @@ def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin
     else:
         for test, reasons in sorted(python.items()):
             inputs = list(graph.python_inputs(test)) + ["Scripts/RunPythonTests.py"]
-            add(test, "python", [*python_command, "Scripts/RunPythonTests.py", "--pattern", test], inputs, reasons)
+            # These suites use Fab fixtures in temporary roots; the real docs walk also skips Fab.
+            exclusions = [ThirdPartyAssets.LOCAL] if test in (
+                "TestCheckDocs.py", "TestThirdPartyAssets.py", "TestLocalVerification.py") else []
+            add(test, "python", [*python_command, "Scripts/RunPythonTests.py", "--pattern", test], inputs, reasons,
+                exclude_inputs=exclusions)
     for path in changes:
         if path.startswith("Scripts/") and path.endswith(".py") and not any(path in hits for hits in python.values()):
             deferred.append(f"No statically reachable Python test for {path}; CI covers dynamic dependencies.")
@@ -247,14 +253,28 @@ def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin
     return {"changes": changes, "steps": steps, "suggested_rules": affected, "deferred": deferred}
 
 
-def fingerprint(root, inputs):
+def fingerprint(root, inputs, exclude_inputs=()):
     digest = hashlib.sha256()
     files = set()
+    excluded = [root / name for name in exclude_inputs]
+
+    def is_excluded(path):
+        return any(path == item or item in path.parents for item in excluded)
+
+    def walk_error(error):
+        raise error
+
     for name in sorted(set(inputs)):
         path = root / name
+        if is_excluded(path):
+            continue
         digest.update((name + "\0" + ("directory" if path.is_dir() else "file") + "\0").encode())
         if path.is_dir():
-            files.update(p for p in path.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+            for directory, dirs, names in os.walk(path, onerror=walk_error):
+                parent = Path(directory)
+                dirs[:] = [name for name in dirs if name != "__pycache__" and not is_excluded(parent / name)]
+                files.update(parent / name for name in names if (parent / name).is_file()
+                             and not is_excluded(parent / name))
         else:
             files.add(path)
     for path in sorted(files):
@@ -276,7 +296,8 @@ def environment_identity():
 
 def cache_key(root, step):
     identity = {"command": step["command"], "environment": environment_identity(),
-                "inputs": fingerprint(root, step["inputs"])}
+                "inputs": fingerprint(root, step["inputs"], step.get("exclude_inputs", ())),
+                "exclude_inputs": step.get("exclude_inputs", [])}
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
 

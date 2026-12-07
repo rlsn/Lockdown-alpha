@@ -180,6 +180,14 @@ class ImportInputsTest(unittest.TestCase):
                 paths, deleted = CIChangeScope.changed_paths('HEAD', None)
                 self.assertEqual((paths, deleted), (['Source/Kept.h', 'Source/Untracked.h'], {'Source/Kept.h'}))
 
+    def test_name_status_preserves_delimiters_inside_paths(self):
+        with mock.patch.object(CIChangeScope, 'git', return_value='M\0docs/tab\tand\nnewline.md\0'):
+            self.assertEqual(CIChangeScope.changed_paths('base', 'head'),
+                             (['docs/tab\tand\nnewline.md'], set()))
+        with mock.patch.object(CIChangeScope, 'git', return_value='M\0incomplete'):
+            with self.assertRaisesRegex(RuntimeError, 'malformed'):
+                CIChangeScope.changed_paths('base', 'head')
+
 
 if __name__ == '__main__':
     unittest.main()
