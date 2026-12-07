@@ -55,7 +55,8 @@ class ClassifyTest(unittest.TestCase):
     def test_documentation_only(self):
         for paths in (['README.md'], ['AGENTS.md', 'docs/DEVELOPMENT.md'],
                       ['docs/diagram.svg', 'docs/nested/data.json'], ['Source/Notes.md'],
-                      ['docs\\systems\\guide.md']):
+                      ['docs\\systems\\guide.md'], ['.cursor\\rules\\domain.mdc'],
+                      ['.cursorrules'], ['.claude/agents/reviewer.md']):
             with self.subTest(paths=paths):
                 self.assertEqual(CIChangeScope.classify(paths, self.native), ('docs', []))
 
@@ -178,6 +179,14 @@ class ImportInputsTest(unittest.TestCase):
                 (root / 'Source' / 'Untracked.h').write_text('x', encoding='utf-8')
                 paths, deleted = CIChangeScope.changed_paths('HEAD', None)
                 self.assertEqual((paths, deleted), (['Source/Kept.h', 'Source/Untracked.h'], {'Source/Kept.h'}))
+
+    def test_name_status_preserves_delimiters_inside_paths(self):
+        with mock.patch.object(CIChangeScope, 'git', return_value='M\0docs/tab\tand\nnewline.md\0'):
+            self.assertEqual(CIChangeScope.changed_paths('base', 'head'),
+                             (['docs/tab\tand\nnewline.md'], set()))
+        with mock.patch.object(CIChangeScope, 'git', return_value='M\0incomplete'):
+            with self.assertRaisesRegex(RuntimeError, 'malformed'):
+                CIChangeScope.changed_paths('base', 'head')
 
 
 if __name__ == '__main__':
