@@ -1,4 +1,4 @@
-"""Fast static checks for repository Markdown documentation."""
+"""Fast static checks for repository documentation and agent instructions."""
 
 import argparse
 import os
@@ -15,7 +15,7 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = Path(__file__).resolve().parents[1]
 MAX_AGENTS_LINES = 120
 IGNORED_DIRS = frozenset({
-    ".git", ".claude", ".codex", ".cursor", ".gemini", ".vs", ".idea", ".workbuddy",
+    ".git", ".vs", ".idea",
     "Artifacts", "Binaries", "DerivedDataCache", "Intermediate", "PackagedBuilds", "Saved", "TestResults",
     "__pycache__",
 })
@@ -37,11 +37,13 @@ def iter_markdown_files(root: Path) -> list[Path]:
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
         rel_posix = Path(dirpath).relative_to(root).as_posix()
+        if rel_posix == ".claude":
+            dirnames[:] = [d for d in dirnames if d != "worktrees"]
         if rel_posix == "Content/ThirdParty/Fab" or rel_posix.startswith("Content/ThirdParty/Fab/"):
             dirnames[:] = []
             continue
         for name in sorted(filenames):
-            if name.lower().endswith(".md"):
+            if name.lower().endswith((".md", ".mdc")) or name == ".cursorrules":
                 found.append(Path(dirpath) / name)
     return found
 
@@ -185,7 +187,9 @@ def check_repo(root: Path) -> tuple[list[str], int]:
             else:
                 dest = resolved_self
 
-            if sep and fragment and dest.is_file() and dest.suffix.lower() == ".md":
+            if sep and fragment and dest.is_file() and (
+                dest.suffix.lower() in (".md", ".mdc") or dest.name == ".cursorrules"
+            ):
                 if fragment not in slugs_for(dest):
                     rel_dest = dest.relative_to(root).as_posix()
                     errors.append(f"{rel_self}:{lineno}: missing heading anchor '#{fragment}' in {rel_dest}.")

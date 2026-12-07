@@ -79,13 +79,18 @@ def python_closure(scripts_dir: Path, roots: list[str], owner: str) -> set[str]:
     return dependency_closure(roots, dependencies)
 
 
+def is_documentation_path(path: str) -> bool:
+    path = path.replace('\\', '/')
+    return path.startswith('docs/') or path.endswith(('.md', '.mdc')) or path == '.cursorrules'
+
+
 def classify(paths: list[str], native_modules: set[str]) -> tuple[str, list[str]]:
     """Return the scope and the paths that forced the native gate."""
     native = []
     docs_only = True
     for raw in paths:
         path = raw.replace('\\', '/')
-        if path.startswith('docs/') or path.endswith('.md'):
+        if is_documentation_path(path):
             continue
         docs_only = False
         if path.startswith(('.github/', '.claude/')):

@@ -95,6 +95,15 @@ class LocalVerificationTests(unittest.TestCase):
         mixed = verify.make_plan(self.root, ["README.md", "Source/Game/Private/Combat.cpp"])
         self.assertEqual([step["id"] for step in mixed["steps"]], ["docs", "editor"])
 
+    def test_agent_rule_formats_use_the_documentation_gate(self):
+        for path in (".claude/rules/domain.md", ".cursor/rules/domain.mdc", ".cursorrules",
+                     ".github/skills/example/SKILL.md"):
+            with self.subTest(path=path):
+                plan = verify.make_plan(self.root, [path])
+                self.assertEqual([step["id"] for step in plan["steps"]], ["docs"])
+                self.assertIn(path, plan["steps"][0]["inputs"])
+                self.assertEqual(plan["deferred"], [])
+
     def test_fingerprint_covers_membership_and_missing_inputs(self):
         path = self.write("SourceData/Demo/a.json", "one")
         first = verify.fingerprint(self.root, ["SourceData"])

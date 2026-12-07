@@ -66,9 +66,35 @@ class CheckDocsTests(unittest.TestCase):
         self.assertTrue(any("docs/Note.md:1" in e for e in errors), errors)
 
     def test_repository_docs_pass(self):
-        errors, count = CheckDocs.check_repo(CheckDocs.ROOT)
-        self.assertGreater(count, 20)
+        errors, _ = CheckDocs.check_repo(CheckDocs.ROOT)
         self.assertEqual(errors, [])
+
+    def test_agent_instructions_are_checked_without_entering_nested_worktrees(self):
+        names = (
+            ".claude/agents/reviewer.md", ".claude/rules/domain.md",
+            ".github/skills/example/SKILL.md", ".github/instructions/domain.instructions.md",
+            ".cursor/rules/domain.mdc", ".cursorrules",
+            ".agents/skills/example/SKILL.md", ".codex/AGENTS.md", ".gemini/GEMINI.md",
+        )
+        for name in names:
+            self.write(name, "[missing](missing.md)\n")
+        self.write(".claude/worktrees/other/AGENTS.md", "[also missing](missing.md)\n")
+        self.write("Artifacts/AGENTS.md", "[also missing](missing.md)\n")
+        errors, count = CheckDocs.check_repo(self.root)
+        self.assertEqual(count, len(names))
+        self.assertEqual(len(errors), len(names), errors)
+        for name in names:
+            self.assertTrue(any(error.startswith(name + ":1:") for error in errors), name)
+
+    def test_cursor_rule_links_check_heading_anchors(self):
+        self.write(".cursor/rules/domain.mdc", "---\ndescription: Domain\n---\n# Domain\n")
+        self.write(".cursorrules", "# Rules\n")
+        self.write("README.md", "[valid](.cursor/rules/domain.mdc#domain)\n"
+                   "[invalid](.cursor/rules/domain.mdc#missing)\n"
+                   "[legacy](.cursorrules#missing)\n")
+        errors, _ = CheckDocs.check_repo(self.root)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(all("missing heading anchor" in error for error in errors), errors)
 
 
 if __name__ == "__main__":

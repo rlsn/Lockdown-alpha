@@ -55,7 +55,8 @@ class ClassifyTest(unittest.TestCase):
     def test_documentation_only(self):
         for paths in (['README.md'], ['AGENTS.md', 'docs/DEVELOPMENT.md'],
                       ['docs/diagram.svg', 'docs/nested/data.json'], ['Source/Notes.md'],
-                      ['docs\\systems\\guide.md']):
+                      ['docs\\systems\\guide.md'], ['.cursor\\rules\\domain.mdc'],
+                      ['.cursorrules'], ['.claude/agents/reviewer.md']):
             with self.subTest(paths=paths):
                 self.assertEqual(CIChangeScope.classify(paths, self.native), ('docs', []))
 

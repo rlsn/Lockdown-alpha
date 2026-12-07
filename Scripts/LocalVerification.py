@@ -12,7 +12,7 @@ import subprocess
 import sys
 import uuid
 
-from CIChangeScope import INCLUDE, changed_paths, dependency_closure, python_imports
+from CIChangeScope import INCLUDE, changed_paths, dependency_closure, is_documentation_path, python_imports
 from CheckRuleReport import REGISTRATION
 
 # UTF-8 for this process and every check it starts, whatever the system locale (a zh-CN Windows defaults to GBK).
@@ -153,7 +153,7 @@ class Dependencies:
 
 def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin/main"):
     changes = sorted({path.replace("\\", "/") for path in changes})
-    doc_changes = [p for p in changes if p.startswith("docs/") or p.endswith(".md")]
+    doc_changes = [p for p in changes if is_documentation_path(p)]
     steps, deferred = [], []
     python_command = [sys.executable, "-B"]
     common_inputs = ["Scripts/LocalVerification.py", "Scripts/Verify.ps1", "Scripts/CIChangeScope.py",
@@ -167,7 +167,7 @@ def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin
         doc_inputs = ["Scripts/CheckDocs.py", "AGENTS.md", "CLAUDE.md", "README.md", "docs", *doc_changes]
         add("docs", "docs", [*python_command, "Scripts/CheckDocs.py"], doc_inputs, doc_changes)
 
-    if not filters and all(path.startswith(("docs/", ".github/")) or path.endswith(".md") for path in changes):
+    if not filters and all(is_documentation_path(path) or path.startswith(".github/") for path in changes):
         return {"changes": changes, "steps": steps, "suggested_rules": {}, "deferred": []}
     graph = Dependencies(root)
     python = graph.python_tests(changes)
@@ -225,7 +225,7 @@ def make_plan(root, changes, rules="None", filters=(), engine=None, base="origin
     if native_changes and not affected:
         deferred.append("No registered rule reached by the include graph; report this coverage gap and use CI.")
     unchecked = [p for p in changes if not (p.startswith(("docs/", ".github/", ".claude/", *DATA_ROOTS, "Source/"))
-                                            or p.endswith((".md", ".uproject"))
+                                            or is_documentation_path(p) or p.endswith(".uproject")
                                             or (p.startswith("Scripts/") and p.endswith(".py")))]
     if unchecked:
         deferred.append("No automatic local check for: " + ", ".join(unchecked)
