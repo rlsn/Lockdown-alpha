@@ -652,8 +652,8 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
     Exact(FLDWorldView::StaticStruct(), {TEXT("Schema"), TEXT("MatchGeneration"), TEXT("ObserverLife"), TEXT("Generation"), TEXT("Revision"),
         TEXT("WorldMapId"), TEXT("WorldLayoutRevision"), TEXT("WorldGeometryRevision"), TEXT("SampledAtServerSec"), TEXT("Footprint"),
         TEXT("Units"), TEXT("RecentTerminations"), TEXT("Projectiles"), TEXT("GroundStates"), TEXT("RecoveryOrbs"), TEXT("WitnessedEmptyCamps"),
-        TEXT("IncomingLocks"), TEXT("OwnProtoFlags")});
-    Exact(FLDObservedRecoveryOrb::StaticStruct(), {TEXT("Serial"), TEXT("PositionCm")});
+        TEXT("IncomingLocks"), TEXT("OwnProtoFlags"), TEXT("OwnRuneFlags")});
+    Exact(FLDObservedRecoveryOrb::StaticStruct(), {TEXT("Serial"), TEXT("PositionCm"), TEXT("Kind")});
     // C-12: the observer's own incoming lock names a shown caster's handle, the windup left and the skill; no caster identity.
     Exact(FLDObservedIncomingLock::StaticStruct(), {TEXT("SourceHandle"), TEXT("RemainingMs"), TEXT("Ability")});
     // Spec §8.3: a ground state names its public id, kind, shape, the owner's roster seat and its footprint and time; no owner

@@ -77,7 +77,8 @@ namespace LDObservation
     // every other contender and the Boss; no hidden unit is dropped to fit this capacity.
     // BeginMatch also checks every other resting contender, one owned dummy per contender and all authored shared targets.
     // Lockdown.Rules.CampDecision fails when the approved camps outgrow this bound.
-    constexpr int32 MaxUnits = 192;
+    constexpr int32 MaxUnits = 224;
+    static_assert(MaxUnits <= MAX_uint8, "Unit and empty camp counts are encoded as uint8.");
     // Every public status a unit can show at once: each definition appears at most once, and each kind adds its marker
     // to the combat cues (Lockdown.Rules.DemoVision.FullStatusBound).
     constexpr int32 MaxStatuses = 19;
