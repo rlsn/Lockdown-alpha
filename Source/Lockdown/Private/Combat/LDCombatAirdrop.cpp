@@ -154,6 +154,8 @@ bool ALDCombatDirector::ApplyRune(const FLDCombatBodyRef& Ref, ELDFieldPickupKin
         }
         if (Kind == ELDFieldPickupKind::Stealth) { Body->bRuneStealthBroken = false; }
     }
+    Body->Cues.LastRuneAtMs = Now;
+    Body->Cues.LastRuneKind = uint8(Kind);
     ++Body->StateRevision;
     MarkViewChanged(Body->Victim.EntityId);
     Error.Reset();

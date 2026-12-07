@@ -393,14 +393,16 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
         // Audio
         {
             UScrollBox* Scroll=nullptr;UVerticalBox* Content=NewPage(Scroll);
-            // The four buses (AUDIO_AND_FEEL): one 0–100% slider each with its percentage beside it. Master scales the
-            // other three. Releasing a slider (or a keyboard step) plays that bus's own sample; music is heard as it plays.
+            // The five buses (AUDIO_AND_FEEL): one 0–100% slider each with its percentage beside it. Master scales the
+            // other four. Releasing a slider (or a keyboard step) plays that bus's own sample; music and ambience are heard as
+            // they play.
             struct FBusRow{ELDAudioBus Bus;const TCHAR* Widget;const TCHAR* Label;const TCHAR* Note;};
             static const FBusRow Rows[]={
                 {ELDAudioBus::Master,TEXT("MasterVolume"),TEXT("总音量"),TEXT("全部声音。")},
                 {ELDAudioBus::Music,TEXT("MusicVolume"),TEXT("音乐"),TEXT("背景音乐。")},
-                {ELDAudioBus::Sfx,TEXT("SfxVolume"),TEXT("音效"),TEXT("出手、命中、技能与环境。")},
-                {ELDAudioBus::UI,TEXT("UiVolume"),TEXT("界面"),TEXT("按钮、提示与播报。")}};
+                {ELDAudioBus::Sfx,TEXT("SfxVolume"),TEXT("音效"),TEXT("出手、命中、技能与场景事件。")},
+                {ELDAudioBus::UI,TEXT("UiVolume"),TEXT("界面"),TEXT("按钮、提示与播报。")},
+                {ELDAudioBus::Ambience,TEXT("AmbienceVolume"),TEXT("环境"),TEXT("街道、海浪、山鸟与校园背景声。")}};
             for(const FBusRow& Bus:Rows)
             {
                 const int32 Index=int32(Bus.Bus);
@@ -419,6 +421,7 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
                 case ELDAudioBus::Master:Slider->OnValueChanged.AddDynamic(this,&ULDControlsPanel::HandleMasterVolumeChanged);break;
                 case ELDAudioBus::Music:Slider->OnValueChanged.AddDynamic(this,&ULDControlsPanel::HandleMusicVolumeChanged);break;
                 case ELDAudioBus::Sfx:Slider->OnValueChanged.AddDynamic(this,&ULDControlsPanel::HandleSfxVolumeChanged);break;
+                case ELDAudioBus::Ambience:Slider->OnValueChanged.AddDynamic(this,&ULDControlsPanel::HandleAmbienceVolumeChanged);break;
                 default:Slider->OnValueChanged.AddDynamic(this,&ULDControlsPanel::HandleUiVolumeChanged);break;
                 }
                 Slider->OnMouseCaptureBegin.AddDynamic(this,&ULDControlsPanel::HandleVolumeMouseCaptureBegin);Slider->OnMouseCaptureEnd.AddDynamic(this,&ULDControlsPanel::HandleVolumeMouseCaptureEnd);
@@ -737,6 +740,7 @@ void ULDControlsPanel::HandleMasterVolumeChanged(float Value){ApplyBusVolume(ELD
 void ULDControlsPanel::HandleMusicVolumeChanged(float Value){ApplyBusVolume(ELDAudioBus::Music,Value);}
 void ULDControlsPanel::HandleSfxVolumeChanged(float Value){ApplyBusVolume(ELDAudioBus::Sfx,Value);}
 void ULDControlsPanel::HandleUiVolumeChanged(float Value){ApplyBusVolume(ELDAudioBus::UI,Value);}
+void ULDControlsPanel::HandleAmbienceVolumeChanged(float Value){ApplyBusVolume(ELDAudioBus::Ambience,Value);}
 void ULDControlsPanel::ApplyBusVolume(ELDAudioBus Bus,float Value)
 {
     auto* Instance=SettingsInstance.Get();auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
@@ -804,8 +808,8 @@ void ULDControlsPanel::AskReset()
         break;
     }
     case ECategory::Audio:
-        Scope=FString::Printf(TEXT("总音量 %d%%、音乐 %d%%、音效 %d%%、界面 %d%%。"),FMath::RoundToInt(100*Defaults->MasterVolume),FMath::RoundToInt(100*Defaults->MusicVolume),
-            FMath::RoundToInt(100*Defaults->SfxVolume),FMath::RoundToInt(100*Defaults->UiVolume));break;
+        Scope=FString::Printf(TEXT("总音量 %d%%、音乐 %d%%、音效 %d%%、界面 %d%%、环境 %d%%。"),FMath::RoundToInt(100*Defaults->MasterVolume),FMath::RoundToInt(100*Defaults->MusicVolume),
+            FMath::RoundToInt(100*Defaults->SfxVolume),FMath::RoundToInt(100*Defaults->UiVolume),FMath::RoundToInt(100*Defaults->AmbienceVolume));break;
     case ECategory::Controls:
         Scope=FString::Printf(TEXT("全部按键恢复为默认键，快速施法 %s，施法后自动攻击 %s。"),OnOff(Defaults->bQuickCast),OnOff(Defaults->bAutoAttackAfterCast));break;
     case ECategory::Camera:

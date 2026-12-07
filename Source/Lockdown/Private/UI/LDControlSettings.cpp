@@ -60,6 +60,8 @@ namespace
     constexpr uint32 BuslessSchema = 25;
     // Schema 26 has the current layout; its key list still holds the retired P stat toggle (Attributes).
     constexpr uint32 AttributeKeySchema = 26;
+    // Schema 27 has the current key list but predates the ambience volume (it starts at 100 %).
+    constexpr uint32 AmbiencelessSchema = 27;
     constexpr float LegacyMinZoom = 1100.f;
     constexpr float LegacyMaxZoom = 1700.f;
     constexpr float NearZoomMax = 1900.f;
@@ -328,6 +330,8 @@ bool ULDControlSettings::ValidatePreferences(FString& Error) const
     { Error = TEXT("音乐音量超出 0–100% 的支持范围。"); return false; }
     if (!FMath::IsFinite(SfxVolume) || SfxVolume < 0 || SfxVolume > 1 || !FMath::IsFinite(UiVolume) || UiVolume < 0 || UiVolume > 1)
     { Error = TEXT("音效或界面音量超出 0–100% 的支持范围。"); return false; }
+    if (!FMath::IsFinite(AmbienceVolume) || AmbienceVolume < 0 || AmbienceVolume > 1)
+    { Error = TEXT("环境音量超出 0–100% 的支持范围。"); return false; }
     if (!FMath::IsFinite(CameraPanCmPerSec) || CameraPanCmPerSec < MinCameraPanCmPerSec || CameraPanCmPerSec > MaxCameraPanCmPerSec)
     {
         Error = FString::Printf(TEXT("镜头平移速度超出 %.0f–%.0f cm/s 的支持范围。"), MinCameraPanCmPerSec, MaxCameraPanCmPerSec);
@@ -386,6 +390,7 @@ void ULDControlSettings::CopyPreferences(const ULDControlSettings& Other)
     MusicVolume = Other.MusicVolume;
     SfxVolume = Other.SfxVolume;
     UiVolume = Other.UiVolume;
+    AmbienceVolume = Other.AmbienceVolume;
     CameraPanCmPerSec = Other.CameraPanCmPerSec;
     MinimapOrientation = Other.MinimapOrientation;
     bQuickCast = Other.bQuickCast;
@@ -441,15 +446,16 @@ float ULDControlSettings::BusVolume(ELDAudioBus Bus) const
     case ELDAudioBus::Music: return MusicVolume;
     case ELDAudioBus::Sfx: return SfxVolume;
     case ELDAudioBus::UI: return UiVolume;
+    case ELDAudioBus::Ambience: return AmbienceVolume;
     default: return 0.f;
     }
 }
 
 bool ULDControlSettings::SetAppliedBusVolume(ELDAudioBus Bus, float Value, FString& Error)
 {
-    const TCHAR* const Names[] = { TEXT("主音量"), TEXT("音乐音量"), TEXT("音效音量"), TEXT("界面音量") };
+    const TCHAR* const Names[] = { TEXT("主音量"), TEXT("音乐音量"), TEXT("音效音量"), TEXT("界面音量"), TEXT("环境音量") };
     static_assert(UE_ARRAY_COUNT(Names) == LDAudio::BusCount, "Every bus needs its settings name.");
-    float* const Fields[] = { &MasterVolume, &MusicVolume, &SfxVolume, &UiVolume };
+    float* const Fields[] = { &MasterVolume, &MusicVolume, &SfxVolume, &UiVolume, &AmbienceVolume };
     const int32 Index = int32(Bus);
     if (Index < 0 || Index >= LDAudio::BusCount) { Error = TEXT("音量未应用：没有这个音量分轨。"); return false; }
     if (Phase == ELDLocalSettingsPhase::EditingDraft)
@@ -561,6 +567,7 @@ void ULDControlSettings::ResetPreferenceGroup(ELDPreferenceGroup Group)
         MusicVolume = CurrentDefaults->MusicVolume;
         SfxVolume = CurrentDefaults->SfxVolume;
         UiVolume = CurrentDefaults->UiVolume;
+        AmbienceVolume = CurrentDefaults->AmbienceVolume;
         break;
     case ELDPreferenceGroup::Controls:
         bQuickCast = CurrentDefaults->bQuickCast;
@@ -626,7 +633,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
             || SavedSchema == AutoAttacklessSchema || SavedSchema == SkillElessSchema || SavedSchema == MusiclessSchema
             || SavedSchema == DetailslessSchema || SavedSchema == CombatFeelLessSchema || SavedSchema == WorkshoplessSchema
             || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
-            || SavedSchema == AttributeKeySchema);
+            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema);
     if (Magic == LegacySaveGameMagic || (Magic == LocalSettingsMagic && SavedSchema != CurrentSchema && !RetiredRegistry && !Migrating))
     { return { ELDLocalSettingsLoadStatus::UnsupportedSchema, nullptr, nullptr, TEXT("不支持此本地设置格式。请在设置中使用恢复操作明确替换。") }; }
     if (Magic != LocalSettingsMagic || Checksum != FCrc::MemCrc32(Bytes.GetData() + 12, Bytes.Num() - 12))
@@ -658,6 +665,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
     if (SavedSchema >= CombatFeelSchema) { Reader << ReduceEffects << CameraShake; }
     if (SavedSchema > ColorblindlessSchema) { Reader << Colorblind; }
     if (SavedSchema > BuslessSchema) { Reader << Settings->SfxVolume << Settings->UiVolume; }
+    if (SavedSchema > AmbiencelessSchema) { Reader << Settings->AmbienceVolume; }
     Reader << Count;
     if (Reader.IsError() || Edge > 1 || Follow > 1 || Quick > 1 || Network > 1 || FPS > 1 || AutoAttack > 1
         || ReduceEffects > 1 || CameraShake > 1 || Colorblind > 1 || Count < 0 || Count > MaxBindingCount)
@@ -771,10 +779,11 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
         { MigrationNotes += FString::Printf(TEXT("音乐音量使用默认值 %d%%。"), FMath::RoundToInt(100 * Settings->MusicVolume)); }
         if (SavedSchema < CombatFeelSchema) { MigrationNotes += TEXT("降低战斗特效关闭、镜头震动开启。"); }
         if (SavedSchema <= BuslessSchema) { MigrationNotes += TEXT("音效与界面音量使用默认值 100%。"); }
+        if (SavedSchema <= AmbiencelessSchema) { MigrationNotes += TEXT("环境音量使用默认值 100%。"); }
         if (SavedSchema == AutoAttacklessSchema || SavedSchema == SkillElessSchema || SavedSchema == MusiclessSchema
             || SavedSchema == DetailslessSchema || SavedSchema == CombatFeelLessSchema || SavedSchema == WorkshoplessSchema
             || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
-            || SavedSchema == AttributeKeySchema)
+            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema)
         {
             const FString Preserved = SavedSchema >= WorkshoplessSchema
                 ? TEXT("已从旧版本设置迁移：全部偏好与按键已保留，下次保存时写入新格式。")
@@ -831,11 +840,11 @@ FLDLocalSettingsSaveResult ULDControlSettings::SaveLocalSettings()
     uint8 Network = bShowNetworkDiagnostics ? 1 : 0, FPS = bShowFPS ? 1 : 0, AutoAttack = bAutoAttackAfterCast ? 1 : 0;
     uint8 ReduceEffects = bReduceCombatEffects ? 1 : 0, CameraShake = bCameraShake ? 1 : 0, Colorblind = bColorblindMode ? 1 : 0;
     float SavedTextScale = TextScale, SavedZoom = Zoom, SavedVolume = MasterVolume, SavedPanSpeed = CameraPanCmPerSec, SavedMusic = MusicVolume;
-    float SavedSfx = SfxVolume, SavedUi = UiVolume;
+    float SavedSfx = SfxVolume, SavedUi = UiVolume, SavedAmbience = AmbienceVolume;
     FString SavedName = PlayerName;
     int32 Count = Definitions().Num();
     Payload << Edge << Follow << SavedTextScale << SavedZoom << SavedName << SavedVolume << SavedPanSpeed << SavedOrientation
-        << SavedQuick << Network << FPS << AutoAttack << SavedMusic << ReduceEffects << CameraShake << Colorblind << SavedSfx << SavedUi << Count;
+        << SavedQuick << Network << FPS << AutoAttack << SavedMusic << ReduceEffects << CameraShake << Colorblind << SavedSfx << SavedUi << SavedAmbience << Count;
     for (const auto& Binding : Definitions())
     {
         FString Action = Binding.Action.ToString(), KeyName = Key(Binding.Action).GetFName().ToString();

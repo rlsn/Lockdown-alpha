@@ -632,7 +632,7 @@ void ULDWorkshop::AllocationApplied(const FLDBuildReceipt& Receipt)
         RingAckRevision=FMath::Max<uint64>(RingAckRevision,Receipt.Header.Revisions.BuildRevision);
         for(int32 Stat=0;Stat<Count;++Stat){RingAckBonus[Stat]+=int32(Receipt.PointsSpent[Stat]);}
     }
-    bool bUnlockedTier=false;
+    // A tier opened here sounds from the HUD milestone notice (LDHUD::MilestoneCue), with its toast.
     for(int32 Stat=0;Stat<Count;++Stat)
     {
         if(Receipt.PointsSpent[Stat]==0){continue;}
@@ -642,10 +642,8 @@ void ULDWorkshop::AllocationApplied(const FLDBuildReceipt& Receipt)
         {
             RingKnownTiers[Stat]=uint8(Tier);
             RingTierAt[Stat]=Now;
-            bUnlockedTier=true;
         }
     }
-    if(bUnlockedTier){LDWidgets::PlayCue(this,ELDAudioCue::UIMedalFuse);}
 }
 
 void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
@@ -657,6 +655,7 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
         bRingLatched=false;RingAnchorRaw=FVector2D(-1.,-1.);RingOpenLinear=0.f;
         RingHover.Reset();RingShownPoints.Reset();RingConfirmAt.Reset();RingTierAt.Reset();RingAckBonus.Reset();
         RingAckRevision=0;RingKnownTiers.Reset();bRingPointsSeeded=false;RingHubConfirmAt=-1.;LastHoveredRingStat=INDEX_NONE;
+        bRingSounded=false;
     }
     // Points that arrive on the field fly from the own character to the chip: the earned total's rise, so an allocation in
     // the same view never hides a grant (a sale opens no flight: the page is open then).
@@ -665,6 +664,7 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     else if(LastEarned>=0&&Earned>LastEarned&&Input.bShown&&Input.Mode==EMode::Closed)
     {
         Flies.Add({Earned-LastEarned,UiNow(),Input.OwnScreen});
+        LDWidgets::PlayCue(this,ELDAudioCue::UIPointGain);
     }
     LastEarned=Earned;
     Mode=Input.bShown?Input.Mode:EMode::Closed;
@@ -693,6 +693,12 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
     const auto* PC=GetOwningPlayer<ALDPlayerController>();
     if(!Input.bShown||IsOpen()||!View0.bValid||(PC&&PC->IsWorldInputSuppressed())){FinishStatAllocation(false);}
     else if(!IsRingActive()){FinishStatAllocation(true);}
+    // The hold-C ring sounds as it opens and as it closes (held key, pinned or panel state alike).
+    if(const bool bRingNow=IsRingActive();bRingNow!=bRingSounded)
+    {
+        bRingSounded=bRingNow;
+        LDWidgets::PlayCue(this,bRingNow?ELDAudioCue::UIRadialOpen:ELDAudioCue::UIRadialClose);
+    }
     if(RingAckRevision!=0&&View0.bValid&&View0.BuildRevision>=RingAckRevision)
     {
         RingAckRevision=0;
@@ -836,10 +842,15 @@ void ULDWorkshop::TrackChanges()
     TrackMatch=Latest.Match;
     LastNumbers.SetNum(Ring.Hosts.Num());
     NumbersAt.SetNum(Ring.Hosts.Num());
+    LastRecipes.SetNum(Ring.Hosts.Num());
     bool bAny=false;
+    bool bRecipe=false;
     for(int32 Index=0;Index<Ring.Hosts.Num();++Index)
     {
         const FHost& Host=Ring.Hosts[Index];
+        // A skill forming a different named recipe than it had (not one losing its recipe).
+        bRecipe|=!bSeed&&!Host.Recipe.IsEmpty()&&Host.Recipe!=LastRecipes[Index];
+        LastRecipes[Index]=Host.Recipe;
         FHostNumbers& Last=LastNumbers[Index];
         if(bSeed){NumbersAt[Index]=-1.;}
         else if(Last.CostP2!=Host.CostP2||Last.CooldownMs!=Host.CooldownMs||Last.WindupMs!=Host.WindupMs){NumbersAt[Index]=Now;bAny=true;}
@@ -863,6 +874,7 @@ void ULDWorkshop::TrackChanges()
     }
     KnownCopies=MoveTemp(Copies);
     if(bAny){AnimUntil=FMath::Max(AnimUntil,Now+PulseTime);}
+    if(bRecipe){LDWidgets::PlayCue(this,ELDAudioCue::UIRecipe);}
 }
 void ULDWorkshop::SetTab(ETab Next,bool bManual)
 {
@@ -1844,7 +1856,7 @@ void ULDWorkshop::BeginDrag()
     default: break;
     }
     if(Selected.IsNone()&&DraggedOption.IsNone()){bDragging=false;bPressing=false;return;}
-    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+    LDWidgets::PlayCue(this,ELDAudioCue::UIPickup);
 }
 void ULDWorkshop::DropAt(const FHit& Target)
 {
@@ -1920,7 +1932,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     case EHit::Rules:
         return;
     case EHit::Tab:
-        if(Hit.Index>=0&&Hit.Index<=int32(ETab::Shop)){SetTab(ETab(Hit.Index),true);LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);}
+        if(Hit.Index>=0&&Hit.Index<=int32(ETab::Shop)){SetTab(ETab(Hit.Index),true);LDWidgets::PlayCue(this,ELDAudioCue::UITab);}
         return;
     case EHit::More:
         // The next page of the group's cards (back to the first after the last), so every card can be dragged or taken off.
@@ -1958,7 +1970,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
             const FGuid Id=Batch->Offer;
             Stashed.Remove(Id);Stashed.Add(Id);Folded.Add(Id,false);
             ModelKey.bBuilt=false;Rebuild();
-            LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+            LDWidgets::PlayCue(this,ELDAudioCue::UIStash);
         }
         return;
     case EHit::Option:

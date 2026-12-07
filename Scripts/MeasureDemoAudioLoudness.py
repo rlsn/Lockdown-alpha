@@ -7,7 +7,8 @@ Scripts/ImportDemoAudio.ps1 -Mode Import) and its measured "loudness_lufs" chang
 
 Loudness is the maximum momentary loudness (ITU-R BS.1770 K-weighting, 400 ms window, 10 ms hop,
 channel energies summed) so short cues are measured over the same window as long jingles. Every cue is
-brought to the median of all source files, and a boost is capped so the sample peak stays at or below PEAK_LIMIT.
+brought to SFX_LIFT_DB above the median of the CC0 source files (so the effects carry over the mastered music), and a
+boost is capped so the sample peak stays at or below PEAK_LIMIT.
 A cue may reuse another cue's file with an optional "level_db" offset (e.g. -6 for a quieter variant), applied
 after that normalization and cap.
 """
@@ -26,6 +27,7 @@ WINDOW_SEC = 0.4
 HOP_SEC = 0.01
 PEAK_LIMIT = 0.95
 MIN_VOLUME = 0.1
+SFX_LIFT_DB = 8.0
 
 
 def biquad(rate, kind, gain_db, q, fc):
@@ -84,7 +86,7 @@ def main():
     for cue, source, loudness, _ in measured:
         if cue["pack"].startswith("kenney"):
             first.setdefault(source, loudness)
-    target = float(np.median(list(first.values())))
+    target = float(np.median(list(first.values()))) + SFX_LIFT_DB
     print(f"target {target:.2f} LUFS (median max momentary loudness)")
     for cue, _, loudness, peak in measured:
         volume = min(10 ** ((target - loudness) / 20), PEAK_LIMIT / peak) * 10 ** (cue.get("level_db", 0.0) / 20)

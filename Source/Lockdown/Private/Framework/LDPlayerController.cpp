@@ -1,7 +1,9 @@
 #include "Framework/LDPlayerController.h"
 #include "Core/LDLog.h"
 #include "Audio/LDAudioSubsystem.h"
+#include "Audio/LDAudioFeel.h"
 #include "Audio/LDMusicSelection.h"
+#include "World/LDLayoutPoint.h"
 #include "Framework/LDBuildBlueprintComponent.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDGameInstance.h"
@@ -164,6 +166,8 @@ void ALDPlayerController::ClientFrostTickFx_Implementation(FVector_NetQuantize T
     {
         Effects->PlayBodyEvent(LDSliceVfx::EBodyEvent::FrostTick, Body ? Body->GetComponentLocation() : FVector(Torso), Anchor);
     }
+    // The tick sounds with its effect: 2D on the own body, at the shown body for another.
+    LDAudioFeel::BodyCue(*this, OwnLife != 0, ELDAudioCue::FrostTick, Body ? Body->GetComponentLocation() : FVector(Torso));
 }
 
 void ALDPlayerController::ClientPlayerSpawnFx_Implementation(FVector_NetQuantize Foot)
@@ -366,6 +370,21 @@ void ALDPlayerController::UpdateMusic()
     if (const auto* Public = GetWorld()->GetGameState<ALDGameState>()) { Input.Public = &Public->PublicMatch; }
     Input.bClock = ReadDemoAuthorityTimeMs(Input.NowMs);
     AudioOutput->SetMusic(LDAudio::SelectMusic(Input));
+    // The markers are presentation-only points of the saved level: read once, as the place names are.
+    if (!bAmbienceMarkersRead && !Input.bFrontend)
+    {
+        bAmbienceMarkersRead = true;
+        for (TActorIterator<ALDLayoutPoint> It(GetWorld()); It; ++It)
+        {
+            if (It->PlaceName.IsEmpty() && It->Ambience == ELDAmbience::Street) { continue; }
+            AmbienceMarkers.Add({ FVector2D(It->GetActorLocation()), It->Ambience });
+        }
+    }
+    const AActor* View = PlayerCameraManager ? PlayerCameraManager->GetViewTarget() : nullptr;
+    AudioOutput->SetAmbience(View ? LDAudio::SelectAmbience(Input, FVector2D(View->GetActorLocation()), AmbienceMarkers) : ELDAmbience::Count);
+    TArray<ELDAudioCue> Weather;
+    LDAudio::SelectWeather(Input, Weather);
+    AudioOutput->SetWeather(Weather);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

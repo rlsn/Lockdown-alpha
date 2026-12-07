@@ -1,4 +1,5 @@
 #include "Character/LDPlayerDeathFx.h"
+#include "Audio/LDAudioFeel.h"
 #include "Core/LDLog.h"
 #include "Engine/PrimaryAssetLabel.h"
 #include "Engine/World.h"
@@ -40,6 +41,9 @@ void ALDPlayerDeathFx::Play(UWorld& World, FVector Floor, FVector Normal, FVecto
     ALDPlayerDeathFx* PlayerDeath = World.SpawnActor<ALDPlayerDeathFx>(StaticClass(), Pose, Spawn);
     if (!PlayerDeath) { return; }
 
+    const auto* Local = Cast<ALDPlayerController>(World.GetFirstPlayerController());
+    const APawn* OwnBody = Local && Local->IsLocalController() ? Local->GetPawn() : nullptr;
+    PlayerDeath->bSplatPending = OwnBody && FVector::Dist2D(OwnBody->GetActorLocation(), Floor) > 30.;
     UNiagaraComponent* Component = PlayerDeath->Effect;
     Component->SetAsset(System);
     // The decal must keep aging even while it is outside the camera or behind fog.
@@ -62,6 +66,11 @@ void ALDPlayerDeathFx::UpdateRendering()
     const auto* Controller = Cast<ALDPlayerController>(GetWorld()->GetFirstPlayerController());
     const auto* View = Controller && Controller->IsLocalController() ? Controller->LocalView() : nullptr;
     const bool bVisibleNow = View && View->CoversAuthoredPoint(GetActorLocation());
+    if (bSplatPending && (bVisibleNow || GetGameTimeSinceCreation() >= SplatWindowSeconds))
+    {
+        bSplatPending = false;
+        if (bVisibleNow && GetGameTimeSinceCreation() < SplatWindowSeconds) { LDAudioFeel::WorldCue(*this, ELDAudioCue::DeathSplat, GetActorLocation()); }
+    }
     if (bVisibleNow == bRendering) { return; }
     bRendering = bVisibleNow;
     Effect->SetRenderingEnabled(bRendering);
