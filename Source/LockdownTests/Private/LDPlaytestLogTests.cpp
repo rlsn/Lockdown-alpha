@@ -133,22 +133,22 @@ bool FLDPlaytestLogSharedFileTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A commandlet never writes the shared log"),LDLogFile::ShouldWrite(TEXT("-run=cook"),true));
 
     const FDateTime Started(2026,12,2,8,5,9);
-    const FString Name=LDLogFile::FileName(TEXT("0.15.0"),Started,4242);
-    TestEqual(TEXT("The file name carries the product version, UTC start and process"),Name,FString(TEXT("Lockdown-0.15.0-20261202T080509Z-4242.log")));
-    TestEqual(TEXT("An invalid product reads unknown"),LDLogFile::FileName(TEXT("0.15"),Started,7),FString(TEXT("Lockdown-unknown-20261202T080509Z-7.log")));
+    const FString Name=LDLogFile::FileName(TEXT("0.16.0"),Started,4242);
+    TestEqual(TEXT("The file name carries the product version, UTC start and process"),Name,FString(TEXT("Lockdown-0.16.0-20261202T080509Z-4242.log")));
+    TestEqual(TEXT("An invalid product reads unknown"),LDLogFile::FileName(TEXT("0.16"),Started,7),FString(TEXT("Lockdown-unknown-20261202T080509Z-7.log")));
     TestTrue(TEXT("Its own names are owned"),LDLogFile::IsOwnedName(Name) && LDLogFile::IsOwnedName(TEXT("Lockdown-unknown-20261202T080509Z-7.log")));
-    TestFalse(TEXT("Other files are never owned"),LDLogFile::IsOwnedName(TEXT("Lockdown.log")) || LDLogFile::IsOwnedName(TEXT("Lockdown-0.15.0-20261202T080509Z-1.log.bak"))
+    TestFalse(TEXT("Other files are never owned"),LDLogFile::IsOwnedName(TEXT("Lockdown.log")) || LDLogFile::IsOwnedName(TEXT("Lockdown-0.16.0-20261202T080509Z-1.log.bak"))
         || LDLogFile::IsOwnedName(TEXT("notes.txt")));
 
     const FDateTime Now(2026,12,2);
     const TArray<LDLogFile::FEntry> Files{
         {TEXT("Lockdown-0.14.0-20261001T000000Z-1.log"),Now-FTimespan::FromDays(31)},
-        {TEXT("Lockdown-0.15.0-20261102T000000Z-2.log"),Now-FTimespan::FromDays(29)},
-        {TEXT("Lockdown-0.15.0-20261001T000000Z-3.log"),Now-FTimespan::FromDays(40)},
+        {TEXT("Lockdown-0.16.0-20261102T000000Z-2.log"),Now-FTimespan::FromDays(29)},
+        {TEXT("Lockdown-0.16.0-20261001T000000Z-3.log"),Now-FTimespan::FromDays(40)},
         {TEXT("notes.txt"),Now-FTimespan::FromDays(400)},
         {Name,Now-FTimespan::FromDays(60)}};
     TestEqual(TEXT("Only owned files older than 30 days, never the current one, expire"),LDLogFile::Expired(Files,Now,Name),
-        TArray<FString>{TEXT("Lockdown-0.14.0-20261001T000000Z-1.log"),TEXT("Lockdown-0.15.0-20261001T000000Z-3.log")});
+        TArray<FString>{TEXT("Lockdown-0.14.0-20261001T000000Z-1.log"),TEXT("Lockdown-0.16.0-20261001T000000Z-3.log")});
     return true;
 }
 #endif
