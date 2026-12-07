@@ -498,6 +498,8 @@ private:
     LDHUD::FTurfBarView TurfBarView;
     // 盾在人在 on the own spray or delivery bar of the top-centre turf bar.
     LDHUD::EChannelShield TurfChannelShield=LDHUD::EChannelShield::None;
+    // The own turf spray's playing loop.
+    TWeakObjectPtr<class UAudioComponent> SprayLoop;
     float StageBeat=0.f,StagePreCover=0.f;
     // Which of the eight beats of the match the title card names (R0, field 1, R1, field 2, R2, field 3, R3, final field).
     int32 StageWipeBeat=0;
@@ -612,6 +614,8 @@ private:
     uint64 ToldProtectionLifeRevision=0;
     // Stat milestones: the tiers the unlock line last spoke of (per match).
     FLDMilestoneTiers ToldMilestones;
+    // Whether the hold-Tab scoreboard was shown when its cue last sounded.
+    bool bScoreboardSounded=false;
     uint32 ToldMilestoneMatch=0;
     // The milestone notice counts already told this match (游斗, 接盘, 掏兜).
     LDHUD::FMilestoneNoticeCounts ToldNotices;

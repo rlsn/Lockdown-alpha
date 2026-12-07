@@ -16,7 +16,7 @@ class UWorld;
 struct FLDMusicRequest;
 
 // Local sound output for one game instance: resolves the whole cue, skill and music catalog once at startup and owns the
-// volume chain (SC_DemoMaster with its bus children SC_DemoMusic, SC_DemoSfx and SC_DemoUI, overridden in SMix_DemoUser;
+// volume chain (SC_DemoMaster with its bus children SC_DemoMusic, SC_DemoSfx, SC_DemoUI and SC_DemoAmbience, overridden in SMix_DemoUser;
 // AUDIO_AND_FEEL buses). It never reads gameplay state: callers pass cues derived from what they may already present.
 // Own and interface sounds play 2D; a visible other body's sounds play at its location (PlayAt), so a sound never comes
 // from a place the local player cannot see.
@@ -32,15 +32,22 @@ public:
     // audio device of every new world. The effective gain of a bus is Master x its own.
     void ApplyBusVolume(ELDAudioBus Bus, float Linear);
     float GetBusVolume(ELDAudioBus Bus) const;
-    // One short representative sound on Bus for the settings slider (Master and Sfx: a combo hit; UI: a click). Music has
-    // none (music already plays). False without a catalog or an audio device.
+    // One short representative sound on Bus for the settings slider (Master and Sfx: a combo hit; UI: a click). Music and
+    // ambience have none (they already play). False without a catalog or an audio device.
     bool PlayBusPreview(ELDAudioBus Bus);
     // Plays the requested track (LDAudio::SelectMusic). An undecided request or the track already playing changes nothing,
     // so the menu loop keeps playing across the travel between the main menu and the lobby; a different track starts at its
-    // offset while the previous one fades out over LDAudio::MusicFadeOutSec. A one-shot track requested past its end stays
-    // silent. False when the catalog or the audio device is unavailable (reported once, as for cues).
+    // offset into its loop while the previous one fades out over LDAudio::MusicFadeOutSec; None fades the current one out.
+    // False when the catalog or the audio device is unavailable (reported once, as for cues).
     bool SetMusic(const FLDMusicRequest& Request);
     ELDMusicTrack GetMusicTrack() const { return MusicTrack; }
+    // Plays the bed of Ambience (2D, looping, on the ambience bus) from a random point of its loop, fading in while the
+    // previous bed fades out over LDAudio::AmbienceFadeSec; Count fades the current one out. The same bed keeps playing.
+    void SetAmbience(ELDAmbience Ambience);
+    ELDAmbience GetAmbience() const { return AmbienceBed; }
+    // Layers the weather beds Beds (LDAudio::SelectWeather) over the area bed: each new one starts from a random point of
+    // its loop and fades in over LDAudio::AmbienceFadeSec, each one no longer listed fades out; those listed keep playing.
+    void SetWeather(TConstArrayView<ELDAudioCue> Beds);
     // A 2D take of Cue. The multiplier is clamped to 0..2 and the pitch to 0.5..2; false for a non-finite value, a
     // missing catalog or no audio device.
     bool Play(ELDAudioCue Cue, float VolumeMultiplier = 1.f, float Pitch = 1.f);
@@ -70,9 +77,16 @@ private:
     // One concurrency group per sound (a cue, a skill's release, a skill's hit), made on first use.
     UPROPERTY(Transient) TMap<FName, TObjectPtr<USoundConcurrency>> Concurrency;
     TMap<TObjectKey<AActor>, TWeakObjectPtr<UAudioComponent>> GroundLoops;
+    // The current ambience bed; it belongs to its world and ends with it, so a new world starts the bed again.
+    TWeakObjectPtr<UAudioComponent> AmbienceComponent;
+    ELDAmbience AmbienceBed = ELDAmbience::Count;
+    // The weather beds playing now, by cue; like the area bed they end with their world.
+    TMap<ELDAudioCue, TWeakObjectPtr<UAudioComponent>> WeatherBeds;
     // The current track's component and the outgoing ones still fading; all persist across level transitions.
     UPROPERTY(Transient) TObjectPtr<UAudioComponent> MusicComponent;
     UPROPERTY(Transient) TArray<TObjectPtr<UAudioComponent>> FadingMusic;
+    // A bed cue (LDAudio::IsBedCue) started from a random point of its loop, fading in; null when it cannot play.
+    UAudioComponent* StartBed(ELDAudioCue Cue);
     TArray<TArray<int32>> CueTakes;
     TArray<TArray<int32>> SkillTakes;
     TArray<TArray<int32>> SkillHitTakes;
@@ -82,9 +96,9 @@ private:
     USoundClass* BusClasses[LDAudio::BusCount] = {};
     ELDMusicTrack MusicTrack = ELDMusicTrack::None;
     FString CatalogError;
-    float BusVolumes[LDAudio::BusCount] = { 1.f, .6f, 1.f, 1.f };
+    float BusVolumes[LDAudio::BusCount] = { 1.f, .6f, 1.f, 1.f, 1.f };
     // Last volumes handed to the device's class overrides; -1 until the first push.
-    float AppliedVolumes[LDAudio::BusCount] = { -1.f, -1.f, -1.f, -1.f };
+    float AppliedVolumes[LDAudio::BusCount] = { -1.f, -1.f, -1.f, -1.f, -1.f };
     bool bMixPushed = false;
     uint32 PushedDevice = 0;
     bool bReportedUnavailable = false;

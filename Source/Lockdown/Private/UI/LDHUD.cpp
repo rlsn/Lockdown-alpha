@@ -52,6 +52,7 @@
 #include "Region/LDMapGeometry.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Audio/LDAudioSubsystem.h"
+#include "Components/AudioComponent.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateNoResource.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -2057,7 +2058,27 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         TurfBarView=bOwnMatch?LDHUD::TurfBar(Public,O.ContenderId,[&Lobby](const FGuid& Id){return LDHUD::SeatOf(Lobby,Id);},bClock,NowMs,
             OwnPawn?&OwnFeet:nullptr):LDHUD::FTurfBarView();
     }
-    TurfChannelShield=TurfBarView.bOwnChannel?LDHUD::ChannelShield(OwnCombat):LDHUD::EChannelShield::None;
+    {
+        // The own channel's hold shield breaking (盾在人在 lost) sounds once as it turns from held to broken.
+        const LDHUD::EChannelShield Was=TurfChannelShield;
+        TurfChannelShield=TurfBarView.bOwnChannel?LDHUD::ChannelShield(OwnCombat):LDHUD::EChannelShield::None;
+        if(Was==LDHUD::EChannelShield::Held&&TurfChannelShield==LDHUD::EChannelShield::Broken){LDWidgets::PlayCue(this,ELDAudioCue::MilestoneShieldBreak);}
+        // The own spray's can hisses while it runs; another contender's 画地 zone holding it chokes it (TurfPaused).
+        const bool bOwnSpray=TurfBarView.Goal==LDHUD::ETurfGoal::Spray&&TurfBarView.bOwnChannel&&!TurfBarView.bOwnFrozen;
+        const bool bOwnFrozen=TurfBarView.Goal==LDHUD::ETurfGoal::Spray&&TurfBarView.bOwnChannel&&TurfBarView.bOwnFrozen;
+        UAudioComponent* Spraying=SprayLoop.Get();
+        if(bOwnSpray&&!Spraying)
+        {
+            UGameInstance* Instance=GetWorld()?GetWorld()->GetGameInstance():nullptr;
+            if(auto* Audio=Instance?Instance->GetSubsystem<ULDAudioSubsystem>():nullptr){SprayLoop=Audio->Start(ELDAudioCue::TurfSprayLoop,false,FVector::ZeroVector);}
+        }
+        else if(!bOwnSpray&&Spraying)
+        {
+            Spraying->FadeOut(.12f,0.f);
+            SprayLoop.Reset();
+            if(bOwnFrozen){LDWidgets::PlayCue(this,ELDAudioCue::TurfPaused);}
+        }
+    }
     bReadModelLive|=TurfBarView.bShown;
     const bool bPhaseLine=!TurfBarView.bShown&&!bChoicesRestOpen&&(Public.Phase!=ELDMatchPhase::Development||Public.Showdown.bStarted)&&Public.Phase!=ELDMatchPhase::Rest;
     HudSetShown(PhaseText,bPhaseLine,ESlateVisibility::HitTestInvisible);
@@ -2534,6 +2555,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(ToldMilestoneMatch==O.Match)
         {
             for(const FString& Line:LDHUD::MilestoneUnlockNotices(Content->Parameters,ToldMilestones,Tiers)){PushNotice(Line,ENoticeTone::Milestone);}
+            LDWidgets::PlayCue(this,LDHUD::MilestoneCue(ToldMilestones,Tiers));
         }
         ToldMilestoneMatch=O.Match;
         ToldMilestones=Tiers;
@@ -2545,7 +2567,11 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         Counts.Takeovers=O.Pacing.TakeoverCount;
         if(OwnCombat){Counts.LeashHeld=OwnCombat->LeashHeldCount;Counts.Knocked=OwnCombat->KnockedCount;Counts.KnockedOff=OwnCombat->KnockedOffCount;}
         else if(ToldNoticeMatch==O.Match){Counts.LeashHeld=ToldNotices.LeashHeld;Counts.Knocked=ToldNotices.Knocked;Counts.KnockedOff=ToldNotices.KnockedOff;}
-        if(ToldNoticeMatch==O.Match){for(const FString& Line:LDHUD::MilestoneNotices(ToldNotices,Counts)){PushNotice(Line,ENoticeTone::Milestone);}}
+        if(ToldNoticeMatch==O.Match)
+        {
+            for(const FString& Line:LDHUD::MilestoneNotices(ToldNotices,Counts)){PushNotice(Line,ENoticeTone::Milestone);}
+            LDWidgets::PlayCue(this,LDHUD::MilestoneNoticeCue(ToldNotices,Counts));
+        }
         ToldNoticeMatch=O.Match;
         ToldNotices=Counts;
     }
@@ -2780,7 +2806,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const LDHUD::EActionLook Look=LDHUD::ActionLook(View,bArmed&&ArmedEntry==Wanted);
         const bool bCooling=View.CooldownRemainingMs>0;
         // A cooldown that runs out on a usable slot within the same life flashes that slot once.
-        if(Entry.bCooling&&!bCooling&&Entry.CoolingMatch==O.Match&&Entry.CoolingLife==O.Life&&Look==LDHUD::EActionLook::Ready){Entry.FlashAt=UiNow;}
+        if(Entry.bCooling&&!bCooling&&Entry.CoolingMatch==O.Match&&Entry.CoolingLife==O.Life&&Look==LDHUD::EActionLook::Ready)
+        {Entry.FlashAt=UiNow;LDWidgets::PlayCue(this,ELDAudioCue::UISlotReady);}
         Entry.bCooling=bCooling;Entry.CoolingMatch=O.Match;Entry.CoolingLife=O.Life;
         if(CancelledEntry!=ELDCombatEntry::None&&CancelledEntry==Wanted){Entry.CancelledAt=UiNow;if(bNoTarget){Entry.ShakeAt=UiNow;}}
         const FHudLookStyle Style=HudLookStyle(Look);
@@ -3289,6 +3316,8 @@ void ULDHUD::HandleRestReady(ELDRestReadyResult Result)
 {
     MarkReadModelDirty();
     bRestReadyInFlight=false;
+    if(Result==ELDRestReadyResult::Accepted||Result==ELDRestReadyResult::Withdrawn){LDWidgets::PlayCue(this,ELDAudioCue::UIReady);}
+    else{LDWidgets::PlayCue(this,ELDAudioCue::UIReject);}
     ShowRestAnswer(LDHUD::RestReadyText(Result));
 }
 void ULDHUD::ShowRestAnswer(const FString& Text)
@@ -3442,6 +3471,8 @@ void ULDHUD::SyncObjectiveRing(const FLDPublicMatchView& Public,bool bOwnMatch)
 }
 void ULDHUD::NativeDestruct()
 {
+    if(UAudioComponent* Spraying=SprayLoop.Get()){Spraying->Stop();}
+    SprayLoop.Reset();
     for(TWeakObjectPtr<ALDShowdownRingMarker>& Gate:GateRings){if(ALDShowdownRingMarker* Ring=Gate.Get()){Ring->Destroy();}}
     GateRings.Reset();
     for(TWeakObjectPtr<ALDShowdownRingMarker>* Weak:{&ObjectiveRing})
@@ -3487,6 +3518,8 @@ void ULDHUD::RefreshScoreboard(const ALDGameState& Public,const FLDOwnerState& O
     const FKey Key=PC->BindingKey(TEXT("Scoreboard"));
     const bool bHeld=Key.IsValid()&&PC->IsInputKeyDown(Key)&&!PC->IsWorldInputCaptured();
     HudSetShown(ScorePanel,bHeld,ESlateVisibility::HitTestInvisible);
+    if(bHeld&&!bScoreboardSounded){LDWidgets::PlayCue(this,ELDAudioCue::UIScoreboard);}
+    bScoreboardSounded=bHeld;
     if(!bHeld){return;}
     int64 NowMs=0;
     const bool bClock=PC->ReadDemoAuthorityTimeMs(NowMs);

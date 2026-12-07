@@ -159,6 +159,7 @@ void ULDCommandButton::PlayCue(ELDAudioCue Cue) const
 }
 void LDWidgets::PlayCue(const UObject* Context,ELDAudioCue Cue)
 {
+    if(Cue==ELDAudioCue::None){return;}
     const UWorld* World=Context?Context->GetWorld():nullptr;UGameInstance* Instance=World?World->GetGameInstance():nullptr;
     if(auto* Audio=Instance?Instance->GetSubsystem<ULDAudioSubsystem>():nullptr){Audio->Play(Cue);}
 }

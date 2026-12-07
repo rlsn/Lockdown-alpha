@@ -80,6 +80,7 @@ constexpr uint32 NearZoomFixtureSchema = 12;
     constexpr uint32 ColorblindlessFixtureSchema = 23;
     // Schema 25 predates the SFX and interface volumes.
     constexpr uint32 BuslessFixtureSchema = 25;
+    constexpr uint32 AmbiencelessFixtureSchema = 27;
 
     TArray<uint8> FixtureBytes(const ULDControlSettings& Values, uint32 Schema = ULDControlSettings::CurrentSchema, uint8 Edge = 1, bool Extra = false)
     {
@@ -113,6 +114,7 @@ constexpr uint32 NearZoomFixtureSchema = 12;
             Payload << Colorblind;
         }
         if (Schema > BuslessFixtureSchema) { float Sfx = Values.SfxVolume, Ui = Values.UiVolume; Payload << Sfx << Ui; }
+        if (Schema > AmbiencelessFixtureSchema) { float Ambience = Values.AmbienceVolume; Payload << Ambience; }
         Payload << Count;
         for (const auto& Pair : Values.Bindings)
         {
@@ -566,6 +568,18 @@ bool FLDLocalSettingsMusicVolumeTest::RunTest(const FString& Parameters)
     }
     Applied->ResetPreferenceGroup(ELDPreferenceGroup::Audio);
     TestTrue(TEXT("Restoring the audio page returns SFX and interface to 100%"), Applied->SfxVolume == 1.f && Applied->UiVolume == 1.f);
+    // The ambience bus: starts at 100 %, applies, saves and loads back on its own, restored with the audio page.
+    TestTrue(TEXT("The ambience volume starts at 100%"), Applied->AmbienceVolume == 1.f);
+    TestTrue(TEXT("The ambience volume applies"), Applied->SetAppliedBusVolume(ELDAudioBus::Ambience, .3f, Error)
+        && Applied->BusVolume(ELDAudioBus::Ambience) == .3f && Applied->SfxVolume == 1.f);
+    TestTrue(TEXT("The ambience volume saves"), Applied->SaveLocalSettings().IsSaved());
+    {
+        const FLDLocalSettingsLoadResult Ambience = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+        TestTrue(TEXT("The ambience volume loads back"), Ambience.Status == ELDLocalSettingsLoadStatus::Loaded && Ambience.Settings
+            && Ambience.Settings->AmbienceVolume == .3f);
+    }
+    Applied->ResetPreferenceGroup(ELDPreferenceGroup::Audio);
+    TestTrue(TEXT("Restoring the audio page returns the ambience to 100%"), Applied->AmbienceVolume == 1.f);
 
     // A saved music volume outside 0..1 rejects the whole file, which is left alone.
     auto* Values = NewObject<ULDControlSettings>();
@@ -2045,6 +2059,16 @@ bool FLDLocalSettingsSkillEMigrationTest::RunTest(const FString& Parameters)
         && !AttributeKeyRetired.Settings->Bindings.Contains(TEXT("Attributes"))
         && AttributeKeyRetired.Settings->Key(TEXT("Details")) == EKeys::C
         && AttributeKeyRetired.Message.Contains(TEXT("属性切换键已移除")));
+
+    Values->ResetBindings();
+    Values->SfxVolume = .5f;
+    Values->AmbienceVolume = .2f;
+    Write(FixtureBytes(*Values, AmbiencelessFixtureSchema, 0));
+    const auto AmbienceDefault = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    TestTrue(TEXT("Schema 27 migrates with the ambience volume at 100% and keeps the other volumes"),
+        AmbienceDefault.Status == ELDLocalSettingsLoadStatus::Migrated && AmbienceDefault.Settings
+        && AmbienceDefault.Settings->AmbienceVolume == 1.f && AmbienceDefault.Settings->SfxVolume == .5f
+        && AmbienceDefault.Message.Contains(TEXT("环境音量使用默认值 100%")));
     return true;
 }
 
@@ -2055,7 +2079,7 @@ bool FLDLocalSettingsCameraZoomTest::RunTest(const FString& Parameters)
     FLocalSettingsFixture Fixture(*this);
     auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
     const auto* Character = GetDefault<ALDCharacter>();
-    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 27);
+    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 28);
     TestEqual(TEXT("A new player starts at the approved 2250 cm"), Applied->Zoom, 2250.f);
     TestEqual(TEXT("The native body uses the same default arm"), Character->CameraArm->TargetArmLength, Applied->Zoom);
     TestEqual(TEXT("The FOV remains 55 degrees"), Character->Camera->FieldOfView, 55.f);

@@ -184,6 +184,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             Host.bNonAttack=LDHUD::IsNonAttack(*Progression,Host.Active);
             const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,In.Stats,Held,Host.bNonAttack,HeldElements);
             Host.Behavior=LDHUD::CraftBehavior(*Content,*Crafted,In.Stats,Held,Host.bNonAttack,HeldElements);
+            if(const FLDDemoRecipeDefinition* Matched=LDSkillCraft::MatchRecipe(Content->Recipes,Host.Mode,Held,HeldElements)){Host.Recipe=Matched->Id;}
             if(const LDHUD::FRecipeHint Hint=LDHUD::RecipeOneAway(*Content,Host.Mode,Held,HeldElements);Hint.IsValid())
             {
                 FString Card=LDHUD::ContentName(Content,Hint.Card.ToString());

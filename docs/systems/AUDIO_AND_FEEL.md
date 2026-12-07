@@ -12,6 +12,15 @@
 - **受击方不做受击动作（用户批准）**：普通命中只有闪白、特效、音效与飘字；身体位移只来自权威控制状态。打击感放在攻击方。
 - **打击感样板（用户批准）**：普攻三连 + 电你个哆嗦是节奏与分量的回归基准（风声峰值落在出手帧、命中在出手 +1 帧、终结更低更长、电链每跳瞬态在命中时刻、蓄能在出手时切断）。
   改 `SwingLight`、`SwingFinisher`、`HitBasic`、`HitFinisher`、`HitElectric`、`CastCharge`、`SelfDealt*` 时要与它对比。
+- **声音风格（用户批准）**：物理声音是街头实物（方向 A），音乐层是街头放克碎拍；新做或重做的声音都按它，经试听逐条确认。
+  - 物理：真实的东西认真地录，喜剧感来自选什么东西发声，不用卡通音效。打击是身体与衣物；投送是拿在手里的东西（拖鞋、书包、粉笔、水管）；
+    元素就是材料（烫 = 油锅滋啦与火苗窜起，湿 = 水管与泼水，麻 = 电线噼啪与插座打火，冻 = 可乐开罐的嘶与冰块，馊 = 黏糊糊的挤压与气泡）；世界物件按实物。
+  - 音乐层（界面音高、升级与档位、对局流程、结算）：约 111 BPM、A 多利亚（Am7 与 G）；干而稀疏的碎拍鼓、短促闭镲、克制的邦戈与沙锤，
+    温暖圆润的切分贝斯，短促闷音的和弦切奏回应贝斯，较长的提示用电钢琴九和弦；标志手法是搓碟（乐句过门、野外段开始）和结算时短暂的“全部打开”，落败是磁带停顿。
+    不要方波蜂鸣、8-bit、大段铺底、长混响和大落地。按钮按下保留鼓机边击。
+  - 一个空间、一条后期链：源素材干录，空间感由引擎总线加；所有物理声音过同一条链（高通、3.8 kHz 去刺、轻饱和、按层级截尾）。
+  - 来源只用 CC0、CC BY 4.0、自录、自己合成或项目所有者提供的成品（音乐与 `SourceData/Audio/Owner`，来源写在登记里）；第三方或 AI 生成的参考曲只作风格参考，不采样、不照抄。
+  - 特效不自带声音：游戏播放的 Niagara 系统（可编辑特效目录、Demo 地图和它们引用到的包内系统）里的音频播放槽由 `ImportDemoAudio.ps1 -Mode Import` 清空，Validate 拒绝仍带声音的特效。特效包原来的声音按包里 SoundCue 的音高与音量导出为 `Owner/vfx_*.wav`，作为对应时刻的线索进总线与音量设置。
 
 ## 2. 事件同步（契约）
 
@@ -20,30 +29,53 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 | 来源钩子 | 说明 |
 | --- | --- |
 | 前摇 / 出手 | `ULDHumanoidVisualComponent` 的 `ActionOnset` 与 `ActionImpactSeconds`（权威前摇） |
+| 命中标记 | 同一次命中的标志（`LDAudioFeel::HitMarks`）：普攻扣血的飞血、交换落位、胶带或连线、本人没打出的暴击；不受特效强度影响 |
+| 状态开始 | 增益（架势、强化普攻）、减益（减速、攻速降低、易伤）、缴械与沉默、嘲讽，和硬控同样一次一响；可见身体（含本人）升级随 `SetLevel` 上升响 `LevelUpOther`，本人另有升级提示 |
+| 造物与世界 | 造物出现或自然结束（`LDAudioFeel::CreationEdgeCue`：碎片、火场、书包、传单、他人的飞行物进入视野、投掷物落地）；破坏物开始爆开（`StartBurst`，按视野）；他人阵亡血爆在 0.5 s 内进入视野，本人没有活着的身体或就在血爆处时不响；电场每次咬人在第一个被咬的身体上响一下 |
+| 脚步 | 可见身体奔跑时按跑步片段的步频（片段长度 × 跑速 / 2 一步），冲刺、击退、定身与倒地不响 |
 | 命中 | 受击身体的已结算命中（`SetHitReaction` → `PendingImpacts`）；攻击者确认是本人回执 `LastDealtAtMs`。都由服务器结算，从不预测 |
-| 反应 / 击杀 | `SetReaction`；回执击杀标志与公开击杀播报 |
-| 升级、开局、胜负 | `FLDAudioCueTracker` 采样的本人成长与公开数据 |
+| 反应 / 击杀 | `SetReaction`；击杀只有公开击杀播报（`KillNotice`）：任何人被击杀，全场不分位置都响同一个声音，本人击杀与本人阵亡没有另外的声音 |
+| 冻 / 馊命中、他人冲刺、硬控、野怪 | 冻与馊命中取匹配施法的主元素（`LDAudioFeel::ImpactCue`）；他人冲刺在 `UpdateDash` 起步，本人冲刺仍由回执；定身、眩晕与野怪激怒、回家随公开状态开始，与元素状态同样一次一响；野怪倒地在 `PlayFall` |
+| 地面状态 | 新铺下的（`bFresh`）响开始声；离开视野时最后样本剩余不超过 `ExpiryWindowMs` 的算自然消散，响结束声；走出视野的不响 |
+| 治疗与护盾 | 世界反馈数字呈现时（`LDWorldFeedback::CueOf`）；他人治疗随延迟姿态在其位置空间化。他人护盾出现响 `ShieldGain`；可见身体身上有护盾时循环 `ShieldLoop`（本人 2D，他人跟随身体） |
+| 寒冷持续伤害 | 每一跳随它的特效（`ClientFrostTickFx`）响 `FrostTick` |
+| 升级、开局、胜负、场地流程、野外事件、终局地盘与徽章 | `FLDAudioCueTracker` 采样的本人成长、本人战斗投影（拾取血包或回复球、符文生效回执 `LastRuneAtMs`（同种刷新也响）、掏兜层数上升、复活保护结束、技能槽开放、二手贩子回执）与公开数据（`FLDPublicMatchView`、击杀播报里的悬赏），每场首个样本只做基线 |
+| Boss 起手 | 可见营地身体的施法起手，外观是 Boss 档怪物时加 `BossTell` |
+| 属性档位、构筑页与菜单 | HUD 的档位提示（`LDHUD::MilestoneCue`）、终局提示（`LDHUD::MilestoneNoticeCue`、盾在人在从有到破）、构筑回执（`LDHUD::BuildAppliedCue`）、工坊里技能凑成另一个配方（`UIRecipe`）、开局休息首次出现今日热点牌（`DailyReveal`）、冷却就绪的闪光、加点飞入、席位离开的 RPC 与界面本地状态 |
+| 本人喷漆 | 本人在终局地盘的喷漆推进期间循环 `TurfSprayLoop`；被他人画地停表时停下并响 `TurfPaused`（离圈、喷满不响） |
+| 阶段倒计时 | 按共享时钟：野外段与终局结束前 `EndingWarnMs` 响 `FieldEnding`，最后 `FieldCountdownTicks` 个整秒各响一次 `CountdownTick`（第一下与警告同时）；休息的返场倒计时最后 `CountdownTicks` 个整秒各一下，暂停时不响。两次样本间跨过的几秒只响一下 |
+| 携带者提示 | 终局里只要有人带着徽章，所有人按共享时钟每 `FLDAudioCueTracker::CarrierPingMs` 听一次 `CarrierPing`（拾取本身不响它）；样本间隔过长只补一声，从那一刻重新计时 |
 
 - 声音瞬态与 VFX、动作关键帧对齐在一帧内；对不齐的层宁可不播，也不延后。落空从不补造命中。
 - 停顿与推镜只是本人表现，不暂停输入、移动或权威时间（`ld.Feel.*`，设置页可调）；受击方从不推镜。
 - 他人的声音只来自视野授权的代理，空间化；本人声音 2D。降低战斗特效只减弱推镜与闪光，不去掉命中声。
 - 购买、安装、选择的界面声只在回执后播放。
+- 界面声每个线索一个 take：它是玩家学会的信号，不轮换素材；会快速重复的（悬停、点击、页签、选牌、安装、入袋、冷却就绪、加点飞入）只做 ±2.5% 的音高抖动（`LDAudio::CuePitchJitters`）。
 
 ## 3. 音频系统
 
-- **总线**（`ELDAudioBus`）：`SC_DemoMaster` 下恰好 `SC_DemoMusic`、`SC_DemoSfx`、`SC_DemoUI`，用户音量经 `SMix_DemoUser` 施加；线索名以 `UI` 开头归界面轨（`ULDAudioCatalog::BusOf`）。没有语音轨。
+- **总线**（`ELDAudioBus`）：`SC_DemoMaster` 下恰好 `SC_DemoMusic`、`SC_DemoSfx`、`SC_DemoUI`、`SC_DemoAmbience`，用户音量经 `SMix_DemoUser` 施加；线索名以 `UI` 开头归界面轨，环境声床归环境轨（`ULDAudioCatalog::BusOf`）。没有语音轨。
 - **设置 API**：`ULDGameInstance::SetAppliedBusVolume` / `GetAppliedBusVolume`，`ULDAudioSubsystem::PlayBusPreview`。
 - **播放**（`ULDAudioSubsystem`）：`Play`、`PlayAt`、`PlaySkillRelease`（按 `ELDSkillVoice` 声层）、`Start`（可切断的蓄能）。
   每个声音一个并发组，超出停最旧的，同一声音短时间内重触发合并；高频被动连锁只会顶掉自己。地面循环每种有数量上限，离听者最远的让位。
 - **技能声音按施法的公开组合分层**（`LDAudioFeel::VoiceOf`）：投送层 + 主元素层 + 一个模块层；模块到释放时刻才公开，所有人听到的层相同。不按牌或技能 id 做声音。
+- **背景音乐**（`LDAudio::SelectMusic`）：每个阶段只循环一首。菜单与大厅 `Menu`；休息 `Rest`；每个计时野外段从五首农场曲（`Farm`、`Escalation`、`Farm1`–`Farm3`）中按对局编号选一首（`LDAudio::FarmTrack`，所有客户端相同，同一局不重复）；终局 `Final`；结算不放。
+  有预定结束时刻的阶段（野外段、休息的返场倒计时、终局）在结束前 `MusicFadeOutSec` 开始淡出，下一阶段开始时上一首已经静音；中途加入从阶段开始后的时间接上循环。
+- **环境声**（`LDAudio::SelectAmbience`）：休息、野外段与终局时，听者（本地视角目标）听离它平面距离最近的地名或环境标记（`ALDLayoutPoint::Ambience`）的声床，没有标记时是街道；其他阶段与前端不放。
+  四张声床（街道、海边、山地、学校）各一条 64 s 无缝循环，热闹与安静成段交替；换区时 `AmbienceFadeSec` 交叉淡化，从循环里随机位置进入。
+- **天气声**（`LDAudio::SelectWeather`）：区域声床在放时，本局每个天气类今日热点（暴雨、寒潮、台风、高温）各叠一条天气声床，同在环境轨；其他热点没有。天气声床同样是 64 s 无缝循环，从随机位置淡入，热点结束或离开可放阶段时淡出。
 - `-LDAudioEventLog` 时每次播放记一行 `LD_AUDIO_EVENT`，用于证据对时。
 
 ## 4. 生产流程
 
 1. **分层声音**：`SourceData/Audio/Layered/build_layered_audio.py` 把真实录音层（瞬态 / 主体 / 尾音）对齐起音后混成游戏声音，每个声音 3 个 take；
-   程序合成 `SourceData/Audio/Lockdown/synth_demo_audio.py` 只剩比赛事件与本人确认层。输出 48 kHz 单声道 16-bit WAV（LFS）。
-2. **登记**：`SourceData/Audio/audio_cues.json`（`packs` 授权、`originals` 生成器与输入哈希、`cues`、`skills`、`skill_hits`、`music`）。
-3. **响度**：`python Scripts/MeasureDemoAudioLoudness.py --write`；混音意图写在 `level_db`，不改源文件。
+   程序合成 `SourceData/Audio/Lockdown/synth_demo_audio.py` 只剩比赛事件、已批准的电元素出手与 #86 的占位声（`purpose` 以「占位」开头，待录制的 Foley 与乐句按同名线索替换；同一配方换种子、略升降调得到第 2、3 个 take）。
+   按 §1 风格做的声音在 `SourceData/Audio/Style/build_style_audio.py`：物理声音混仓库里的录音层并过同一条后期链，音乐层现场合成；每个 take 单独播种，`--only` 与全量输出逐字节相同。
+   输出 48 kHz 单声道 16-bit WAV（LFS）；环境声床是 48 kHz 立体声 Ogg Vorbis，整条按循环构造（频域塑形的噪声、整周期的慢变化、越过结尾的事件绕回开头），首尾天然相接。
+   项目所有者提供的成品音效放 `SourceData/Audio/Owner`（`originals` 里写来源而不是生成器），音乐放 `SourceData/Audio/Music`；
+   音乐去掉首尾静音（-50 dBFS、10 ms 淡入、尾部 0.25 s 淡出）后存为 Ogg Vorbis，循环没有空档。
+2. **登记**：`SourceData/Audio/audio_cues.json`（`packs` 授权、`originals` 生成器与输入哈希或提供来源、`cues`、`skills`、`skill_hits`、`music`）。
+3. **响度**：`python Scripts/MeasureDemoAudioLoudness.py --write`；每条声音先对齐到 CC0 素材中位响度再抬高 `SFX_LIFT_DB`（让效果声压得过成品音乐），混音意图写在 `level_db`，不改源文件。音乐不参与响度测量，每首的增益是 `music` 条目的 `volume`（导入写进 SoundWave，压在效果声之下），玩家的音乐音量再乘在上面。
 4. **导入**：`Scripts/ImportDemoAudio.ps1 -Mode Import`；校验 `-Mode Validate`。
 5. **换一个声音**：新 WAV 放进 `SourceData/Audio`，改 `takes` 与 sha256，跑响度与导入；线索、钩子与混音规则不变，不改代码。
 6. **证据**：`Scripts/CaptureFeelSample.ps1` 与 `MakeFeelEvidence.py`；录像只用 `-LDRecordGame=<目录>`（`Probes/LDGameRecorder.h`）抓游戏自己的后台缓冲与主子混音，

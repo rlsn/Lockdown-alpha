@@ -1,4 +1,5 @@
 #include "Character/LDImpactFx.h"
+#include "Audio/LDAudioFeel.h"
 #include "Combat/LDCombatElements.h"
 #include "Character/LDCombatVfxCatalog.h"
 #include "Character/LDHitFeel.h"
@@ -1456,6 +1457,8 @@ void ULDImpactFxSubsystem::Bite(const UNiagaraComponent& Field)
         Look.Size *= .45f;
         Look.Glow *= FMath::Clamp(Strength / 2.2f, 0.f, 1.f);
         Chain(*Body, Centre + Side * Radius * .85f + FVector(0, 0, 10.f), At - FVector(0, 0, 45.f), true, Look, 0.f);
+        // One light snap per reach, at the first body it bites (the field's own loop carries the rest).
+        if (Bitten == 0) { LDAudioFeel::BodyCue(*Body, Body->IsOwnBody(), ELDAudioCue::FieldBite, At - FVector(0, 0, 45.f)); }
         ++Bitten;
     }
 }

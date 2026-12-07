@@ -1303,6 +1303,23 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
     const bool bOwnerCurrent=bCurrent&&Mine.Match==Lobby.Generation;
     const bool bHost=bOwnerCurrent&&Mine.bLobbyHost;
     if(!bLobbyRulesBuilt){BuildLobbyRules();}
+    // Lobby sounds: a member (human or AI) joining or leaving, and the own ready state once the server confirmed it.
+    // The first sample of a room only primes.
+    if(bCurrent)
+    {
+        TArray<FGuid> Members;
+        for(const FLDLobbyMember& Member:Lobby.Members){Members.Add(Member.ContenderId);}
+        if(Lobby.Generation==SoundLobbyGeneration)
+        {
+            if(Members.ContainsByPredicate([this](const FGuid& Id){return !SoundLobbyMembers.Contains(Id);})){LDWidgets::PlayCue(this,ELDAudioCue::UILobbyJoin);}
+            else if(SoundLobbyMembers.ContainsByPredicate([&Members](const FGuid& Id){return !Members.Contains(Id);})){LDWidgets::PlayCue(this,ELDAudioCue::UILobbyLeave);}
+            if(bOwnerCurrent&&bSoundLobbyOwner&&!bHost&&Mine.bReady!=bSoundLobbyReady){LDWidgets::PlayCue(this,ELDAudioCue::UIReady);}
+        }
+        SoundLobbyGeneration=Lobby.Generation;
+        SoundLobbyMembers=MoveTemp(Members);
+        bSoundLobbyOwner=bOwnerCurrent;
+        bSoundLobbyReady=bOwnerCurrent&&Mine.bReady;
+    }
     if(!bCurrent)
     {
         if(bRosterBuilt||LobbyStage->GetChildrenCount()==0)
@@ -2289,6 +2306,7 @@ void ULDUIRoot::OpenMenu()
 {
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(!PC||!MenuPage){return;}
+    if(!bMenuOpen){LDWidgets::PlayCue(this,ELDAudioCue::UIMenuOpen);}
     bMenuOpen=true;
     MenuPage->SetVisibility(ESlateVisibility::Visible);
     PC->SetMenuOpen(true);
