@@ -1032,7 +1032,9 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     if (!Track) { Error=TEXT("A held active source has no persistent cooldown track."); return false; }
     FLDActiveGateInput Gate;
     Gate.NowMs=Now;
-    Gate.ReadyAtMs=Record.bUnlimitedSkills ? Now : Track->ReadyAtMs;
+    // D05: an open later segment of the split dash is a free recast that keeps the first segment's cooldown (ReleaseAbility).
+    const bool bSplitSegment=Source.Kind==ELDCombatSourceKind::Innate && Body->SplitDashLeft>0 && Now<=Body->SplitDashUntilMs;
+    Gate.ReadyAtMs=Record.bUnlimitedSkills || bSplitSegment ? Now : Track->ReadyAtMs;
     if (Source.Kind!=ELDCombatSourceKind::Innate)
     {
         if (!SkillChargesOf(*Body,Source,*ValuesDef,Gate.Charges,Error)) { return false; }
@@ -2081,9 +2083,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 break;
             }
             if (!GrantShieldTo(Body,Amount,Effect.DurationMs,EffectId,Body.Victim.EntityId,Now,Error,Source)) { return false; }
-            // shield_store: this shield holds a copy of the release payload; normal delivery still occurs.
-            if (CastLedger->Route(ELDDemoEffectOp::ShieldStore)
-                && Body.ShieldLayers.ContainsByPredicate([&EffectId](const FLDBodyCombatState::FShieldLayer& Layer) { return Layer.EffectId==EffectId; }))
+            // shield_store: the shield this grant joined holds a copy of the release payload; normal delivery still occurs.
+            if (CastLedger->Route(ELDDemoEffectOp::ShieldStore) && Body.ShieldLive(Now) && Body.Shield->EffectId==EffectId)
             {
                 StoreInShield(Body,EffectId,CastLedger);
                 CastLedger->bStored=true;
@@ -2399,24 +2400,16 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     if (CastLedger->SelfYieldRoute() && !GrantYieldShare(CastLedger,10000,Now,Error)) { return false; }
     if (!ArmBranchRelease(Body,Source,Terms,CastLedger,Error)) { return false; }
     if (EmpowerSerial>0 && !EmpowerAfterRelease(Body,Action.EmpowerProcessor,Source,EffectId,CastLedger,Now,Error)) { return false; }
-    // shield_store: a release stores a copy into the caster's longest unused live shield, or grants its configured fallback.
+    // shield_store: a release stores a copy into the caster's live shield unless that shield already holds one, or grants its
+    // configured fallback.
     if (bHostile && !CastLedger->bStored && CastLedger->Route(ELDDemoEffectOp::ShieldStore))
     {
         const FLDDemoEffectDefinition* Store=CastLedger->Route(ELDDemoEffectOp::ShieldStore);
-        FGuid HeldId;
-        int64 HeldUntil=Now;
-        for (const FLDBodyCombatState::FShieldLayer& Layer : Body.ShieldLayers)
+        const bool bTaken=Body.Branch.ShieldBranches.ContainsByPredicate([&Body](const FLDCombatBranchState::FShieldBranch& Row)
+        { return Row.PoolSerial==Body.ShieldPoolSerial && Row.Stored; });
+        if (Body.ShieldLive(Now) && !bTaken)
         {
-            if (Layer.AmountP2<=0 || Layer.ExpiresAtMs<=HeldUntil) { continue; }
-            const bool bTaken=Body.Branch.ShieldBranches.ContainsByPredicate([&Layer](const FLDCombatBranchState::FShieldBranch& Row)
-            { return Row.EffectId==Layer.EffectId && Row.Stored; });
-            if (bTaken) { continue; }
-            HeldId=Layer.EffectId;
-            HeldUntil=Layer.ExpiresAtMs;
-        }
-        if (HeldId.IsValid())
-        {
-            StoreInShield(Body,HeldId,CastLedger);
+            StoreInShield(Body,Body.Shield->EffectId,CastLedger);
         }
         else if (Store && Store->MaxHPRatioBp>0 && Store->DurationMs>0)
         {

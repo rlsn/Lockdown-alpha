@@ -251,10 +251,10 @@ bool ALDCombatDirector::EmpowerAfterRelease(FLDBodyCombatState& Body, ELDEmpower
     switch (Processor)
     {
     case ELDEmpowerProcessor::Guard:
-        // The shield this release granted bursts for a share of its grant when it breaks or runs out.
-        if (Body.ShieldLayers.ContainsByPredicate([&EffectId](const FLDBodyCombatState::FShieldLayer& Layer) { return Layer.EffectId==EffectId; }))
+        // The shield this release granted (joined) bursts for a share of its grant when it breaks or runs out.
+        if (Body.Shield.IsSet() && Body.Resources.ShieldP2>0 && Body.Shield->EffectId==EffectId)
         {
-            FLDCombatBranchState::FShieldBranch& Row=Body.Branch.ShieldBranchFor(EffectId);
+            FLDCombatBranchState::FShieldBranch& Row=Body.Branch.ShieldBranchFor(EffectId,Body.ShieldPoolSerial);
             FLDDemoEffectDefinition Burst;
             Burst.Opcode=uint16(ELDDemoEffectOp::ShieldBurstBreak);
             Burst.RadiusCm=P->GuardBurstRadiusCm;
@@ -331,11 +331,13 @@ bool ALDCombatDirector::ReadEmpowerLedger(const FGuid& ContenderId, int32& OutEm
     return false;
 }
 
-int32 ALDCombatDirector::EmpowerSerialOfLayer(const FLDBodyCombatState& Body, const FGuid& LayerId)
+int32 ALDCombatDirector::EmpowerSerialOfShield(const FLDBodyCombatState& Body)
 {
-    const FLDCombatBranchState::FShieldBranch* Row=Body.Branch.ShieldBranches.FindByPredicate(
-        [&LayerId](const FLDCombatBranchState::FShieldBranch& Candidate) { return Candidate.EffectId==LayerId; });
-    return Row ? Row->EmpowerSerial : 0;
+    for (const FLDCombatBranchState::FShieldBranch& Row : Body.Branch.ShieldBranches)
+    {
+        if (Row.PoolSerial==Body.ShieldPoolSerial && Row.EmpowerSerial>0) { return Row.EmpowerSerial; }
+    }
+    return 0;
 }
 
 bool ALDCombatDirector::EmpowerGround(const FLDBodyCombatState& Body, const FLDCombatActiveTerms& Terms, const FLDCombatHit& Template,

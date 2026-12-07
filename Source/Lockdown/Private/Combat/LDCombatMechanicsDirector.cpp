@@ -92,59 +92,25 @@ bool ALDCombatDirector::HealBody(FLDBodyCombatState& Body, int64 AmountP2, const
     return true;
 }
 
-int32 ALDCombatDirector::SpendShieldLayers(FLDBodyCombatState& Body, int64 AmountP2, TArray<FGuid>* OutEmptied)
-{
-    int32 Emptied=0;
-    Body.ShieldLayers.Sort([](const FLDBodyCombatState::FShieldLayer& A, const FLDBodyCombatState::FShieldLayer& B)
-        { return A.ExpiresAtMs<B.ExpiresAtMs; });
-    for (FLDBodyCombatState::FShieldLayer& Layer : Body.ShieldLayers)
-    {
-        if (AmountP2<=0) { break; }
-        const int64 Taken=FMath::Min(AmountP2,Layer.AmountP2);
-        Layer.AmountP2-=Taken;
-        AmountP2-=Taken;
-        if (Layer.AmountP2<=0 && Taken>0)
-        {
-            ++Emptied;
-            if (OutEmptied) { OutEmptied->Add(Layer.EffectId); }
-        }
-    }
-    Body.ShieldLayers.RemoveAll([](const FLDBodyCombatState::FShieldLayer& Layer) { return Layer.AmountP2<=0; });
-    return Emptied;
-}
-
-bool ALDCombatDirector::ExpireShieldLayers(FLDBodyCombatState& Body, int64 NowMs)
-{
-    int64 Lapsed=0;
-    const int32 Before=Body.ShieldLayers.Num();
-    Body.ShieldLayers.RemoveAll([NowMs,&Lapsed](const FLDBodyCombatState::FShieldLayer& Layer)
-        { if (Layer.ExpiresAtMs>NowMs) { return false; } Lapsed+=Layer.AmountP2; return true; });
-    if (Body.ShieldLayers.Num()==Before) { return false; }
-    Body.Resources.ShieldP2=FMath::Max<int64>(0,Body.Resources.ShieldP2-Lapsed);
-    return true;
-}
-
 bool ALDCombatDirector::GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, int64 DurationMs, const FGuid& EffectId,
     const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource)
 {
     if (Body.bPendingDeath) { return true; }
-    // Spec §8.1: a live rot cuts the new shield before it enters the stack (a live received share then grows it); existing
-    // shields are untouched.
+    // Spec §8.1: a live rot cuts the new shield before it joins the shield (a live received share then grows it); the
+    // standing amount is untouched.
     AmountP2=Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,NowMs),NowMs);
-    // 千层: the holder's grant never expires and keeps the total under the layered cap.
-    int64 LayerDurationMs = DurationMs;
-    AmountP2=LayeredShieldGrant(Body,AmountP2,NowMs,LayerDurationMs);
-    if (EffectId != Body.RuneShieldLayer) { DurationMs = LayerDurationMs; }
+    // 千层: the holder's grant never expires and keeps the total under the cap.
+    AmountP2=LayeredShieldGrant(Body,AmountP2,NowMs,DurationMs);
     if (AmountP2<=0) { return true; }
     int64 Expires=0;
     if (!LDMatchLifecycle::AddDurationMs(NowMs,DurationMs,Expires,Error)) { return false; }
+    const bool bFresh=!Body.ShieldLive(NowMs);
     if (!LDTactical::ApplyShield(Body.Shield,Body.Resources.ShieldP2,FLDCombatShield{EffectId,SourceEntity,Expires},AmountP2,NowMs))
     { return true; }
+    // The grant joins the one shield; a grant after the previous shield ended starts a new one.
+    if (bFresh) { ++Body.ShieldPoolSerial; }
     Body.ShieldGrantedP2=Body.Resources.ShieldP2;
     Body.LastShieldGrantP2=AmountP2;
-    // Layers left over from an expired record are gone with it; this grant is its own layer.
-    if (Body.Resources.ShieldP2==AmountP2) { Body.ShieldLayers.Reset(); }
-    Body.ShieldLayers.Add({EffectId,Expires,AmountP2,GrantSource});
     ++Body.Resources.Revision;
     ++Body.StateRevision;
     MarkViewChanged(Body.Victim.EntityId);

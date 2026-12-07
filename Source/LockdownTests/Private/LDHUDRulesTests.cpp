@@ -3398,4 +3398,53 @@ bool FLDHUDScoreboardHoldTest::RunTest(const FString&)
     TestTrue(TEXT("Captured input (chat, menus): nothing"),LDHUD::ScoreboardHold(true,true,false)==EScoreboardHold::None);
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDHotspotResultPlaceTest,"Lockdown.Rules.HUDHotspotResultPlace",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDHotspotResultPlaceTest::RunTest(const FString&)
+{
+    using LDHUD::EDailyResultPlace;
+    const ELDDailyModifier Ice=ELDDailyModifier::Ice;
+    const double Moment=LDHUD::DailyResultCentreSec;
+    TestTrue(TEXT("Just closed: centred"),LDHUD::DailyResultPlace(true,false,Ice,0.,false)==EDailyResultPlace::Centre);
+    TestTrue(TEXT("After its moment: folded into the score bug's badge"),LDHUD::DailyResultPlace(true,false,Ice,Moment,false)==EDailyResultPlace::Badge);
+    TestTrue(TEXT("An open build folds it at once, clear of the wings"),LDHUD::DailyResultPlace(true,false,Ice,0.,true)==EDailyResultPlace::Badge);
+    TestTrue(TEXT("Never before the vote closes, outside a rest or without a result"),
+        LDHUD::DailyResultPlace(true,true,Ice,0.,false)==EDailyResultPlace::None&&LDHUD::DailyResultPlace(false,false,Ice,0.,false)==EDailyResultPlace::None
+        &&LDHUD::DailyResultPlace(true,false,ELDDailyModifier::None,0.,false)==EDailyResultPlace::None);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDTriggerFeedbackTest,"Lockdown.Rules.HUDTriggerFeedback",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDTriggerFeedbackTest::RunTest(const FString&)
+{
+    // Card triggers: each new receipt once, nothing stale, oldest first; the seen serial moves past all of them.
+    const TArray<FLDCardTriggerCue> Cues={{TEXT("card_hang_on"),NAME_None,1000,4},{TEXT("card_encore"),TEXT("craft_q_self"),1900,5},
+        {TEXT("card_bump_reset"),NAME_None,2000,6}};
+    uint32 Told=4;
+    TArray<FLDCardTriggerCue> Fresh=LDHUD::FreshCardTriggers(Cues,Told,2400,1500);
+    TestTrue(TEXT("Only new receipts, in order"),Fresh.Num()==2&&Fresh[0].Card==TEXT("card_encore")&&Fresh[0].Host==TEXT("craft_q_self")
+        &&Fresh[1].Card==TEXT("card_bump_reset")&&Told==6);
+    TestTrue(TEXT("Nothing is told twice"),LDHUD::FreshCardTriggers(Cues,Told,2400,1500).IsEmpty());
+    Told=0;
+    Fresh=LDHUD::FreshCardTriggers(Cues,Told,3200,1500);
+    TestTrue(TEXT("A late first view tells only what is still fresh"),Fresh.Num()==2&&Fresh[0].Serial==5&&Told==6);
+    // The arena's own line.
+    FLDOwnerPacingView Pacing;
+    TestTrue(TEXT("Outside the circle: no line"),LDHUD::ArenaLine(Pacing).IsEmpty());
+    Pacing.bArenaInside=true;
+    TestEqual(TEXT("Alone inside nothing scores"),LDHUD::ArenaLine(Pacing),FString(TEXT("擂台：圈内无对手，不计分")));
+    Pacing.bArenaRival=true;
+    TestEqual(TEXT("With a rival and no damage yet"),LDHUD::ArenaLine(Pacing),FString(TEXT("擂台：你 0 伤害 · 打圈内对手才计分")));
+    Pacing.ArenaDamageP2=12000;Pacing.ArenaRank=2;
+    TestEqual(TEXT("The own damage and place"),LDHUD::ArenaLine(Pacing),FString(TEXT("擂台：你 120 伤害 · 第 2 名")));
+    // D05: an open second segment reads ready through the cooldown and counts the segments left.
+    LDHUD::FActionInput Input;Input.Slot=LDHUD::EActionSlot::Dash;Input.bProjected=true;Input.bHasSource=true;
+    Input.ReadyAtMs=6000;Input.CooldownMs=5000;
+    LDHUD::FActionContext Context;Context.bOwnContext=true;Context.bPlaying=true;Context.bAlive=true;Context.bClock=true;Context.NowMs=1000;
+    TestTrue(TEXT("Without a segment the dash cools"),LDHUD::Action(Input,Context).CooldownRemainingMs>0);
+    Input.SplitLeft=1;Input.SplitUntilMs=1500;
+    const LDHUD::FActionView Split=LDHUD::Action(Input,Context);
+    TestTrue(TEXT("An open segment reads ready with its count"),Split.CooldownRemainingMs==0&&Split.Charges==TEXT("1"));
+    return true;
+}
 #endif

@@ -433,6 +433,9 @@ struct FLDCombatEntryView
     UPROPERTY() uint8 Charges=1;
     // blink_back: until this authority time the cooling key dashes back to the release's creation (free); 0 = no window.
     UPROPERTY() int64 BlinkUntilMs=0;
+    // D05 on the innate dash: the free later segments still open and until when (0 = none); D is ready for them meanwhile.
+    UPROPERTY() uint8 SplitLeft=0;
+    UPROPERTY() int64 SplitUntilMs=0;
     UPROPERTY() ELDCombatReject Unavailable=ELDCombatReject::None; // current blocking reason, display only
 };
 
@@ -475,6 +478,18 @@ struct FLDCombatAttributeRowView
 
 // Action-cue facts of one body life at authority ms: the last released action, the dash end and the last landed hit
 // (body state), plus the action winding up (filled when read). LDCombatCues selects the visible cue from them.
+// One build card trigger as its owner's receipt (owner-only): the card's key, the skill it rode where one did (an encore's
+// repeated skill), the authority instant and a director-wide serial so two triggers in one instant both arrive.
+USTRUCT()
+struct FLDCardTriggerCue
+{
+    GENERATED_BODY()
+    UPROPERTY() FName Card;
+    UPROPERTY() FName Host;
+    UPROPERTY() int64 AtMs=0;
+    UPROPERTY() uint32 Serial=0;
+};
+
 USTRUCT()
 struct FLDCombatCueFacts
 {
@@ -517,6 +532,9 @@ struct FLDCombatCueFacts
     // ELDFieldPickupKind.
     UPROPERTY() int64 LastRuneAtMs=0;
     UPROPERTY() uint8 LastRuneKind=0;
+    // Owner-only: the build cards that triggered for this contender recently (ALDCombatDirector::CardTriggerCueMs), oldest
+    // first; the HUD tells each new serial once.
+    UPROPERTY() TArray<FLDCardTriggerCue> CardTriggers;
 };
 
 USTRUCT()
@@ -568,10 +586,8 @@ struct FLDCombatOwnerView
     // 回本 (physique milestone): HP paid for an action that damage dealt before ReclaimUntilMs heals back (0 = none).
     UPROPERTY() int64 ReclaimP2=0;
     UPROPERTY() int64 ReclaimUntilMs=0;
-    // 存粮: the part of ShieldP2 held in the overflow layer (0 = none). 千层: the cap of the lasting shield at the current max
-    // HP and resistance (0 without the tier). 盾在人在: the shield a channel needs to hold against control (0 without the
-    // top tier).
-    UPROPERTY() int64 StockpileShieldP2=0;
+    // 千层: the cap of the lasting shield at the current max HP and resistance (0 without the tier). 盾在人在: the shield a
+    // channel needs to hold against control (0 without the top tier).
     UPROPERTY() int64 ShieldCapP2=0;
     UPROPERTY() int64 HoldShieldNeedP2=0;
     // 掏兜: the carrier this contender's stacks are on and how many, until PickpocketUntilMs (0 stacks = none).

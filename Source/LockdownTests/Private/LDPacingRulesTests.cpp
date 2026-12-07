@@ -132,6 +132,17 @@ bool FLDPacingArenaTest::RunTest(const FString& Parameters)
         At(1, Inside).Contender);
     bGood &= TestFalse(TEXT("Nobody alive inside: no winner"), State.ArenaWinner({At(1, Outside)}).IsValid());
     bGood &= TestFalse(TEXT("Damage alone without being inside never wins"), State.ArenaWinner({At(4, Inside)}).IsValid());
+    // The own line: standing in alone scores nothing; with a rival the own damage and its place as the close would judge now.
+    using FOwn = FLDObjectiveState::FOwnArena;
+    const FOwn Alone = State.OwnArena(At(1, Inside).Contender, {At(1, Inside), At(2, Outside)});
+    bGood &= TestTrue(TEXT("Alone inside: inside, no rival"), Alone.bInside && !Alone.bRival && Alone.DamageP2 == 500 && Alone.Rank == 1);
+    const FOwn Second = State.OwnArena(At(1, Inside).Contender, {At(1, Inside), At(2, Inside), At(3, Inside)});
+    bGood &= TestTrue(TEXT("With rivals: the own damage and its place"), Second.bInside && Second.bRival && Second.DamageP2 == 500
+        && Second.Rank == 2);
+    bGood &= TestTrue(TEXT("The tie order is the winner's (earlier last hit first)"),
+        State.OwnArena(At(2, Inside).Contender, {At(1, Inside), At(2, Inside)}).Rank == 2);
+    bGood &= TestTrue(TEXT("No damage yet: no place"), State.OwnArena(At(4, Inside).Contender, {At(4, Inside), At(1, Inside)}).Rank == 0);
+    bGood &= TestTrue(TEXT("Outside the circle: nothing"), State.OwnArena(At(1, Outside).Contender, {At(1, Outside), At(2, Inside)}) == FOwn());
     return bGood;
 }
 

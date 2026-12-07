@@ -304,8 +304,8 @@ constexpr float HudLaneWrap=560.f;
 constexpr double HudNoticeFade=.4;
 double HudNoticeSeconds(uint8 Tone)
 {
-    // Info, Gain, Milestone, Reject, Guide (ULDHUD::ENoticeTone order).
-    static const double Seconds[]={3.5,3.5,4.5,2.5,8.};
+    // Info, Gain, Milestone, Reject, Guide, Card (ULDHUD::ENoticeTone order).
+    static const double Seconds[]={3.5,3.5,4.5,2.5,8.,1.2+HudNoticeFade};
     return Tone<UE_ARRAY_COUNT(Seconds)?Seconds[Tone]:3.5;
 }
 // The lead block's ink: white for a plain line, orange for a gain (something to act on), gold for a milestone, live red
@@ -858,6 +858,12 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 DailyResultStrip->SetVisibility(ESlateVisibility::Collapsed);
                 auto* StripSlot=TopCentre->AddChildToVerticalBox(DailyResultStrip);StripSlot->SetHorizontalAlignment(HAlign_Center);StripSlot->SetPadding(FMargin(0,10,0,0));
             }
+            {
+                // The open arena's own line while the own foot stands in its circle (LDHUD::ArenaLine).
+                ArenaLineText=OneLine(TEXT(""),LDHUDStyle::TypeSmall,0);ArenaLineText->SetColorAndOpacity(LDBroadcast::White);
+                ArenaLinePanel=Panel(ArenaLineText,false);ArenaLinePanel->SetVisibility(ESlateVisibility::Collapsed);
+                auto* ArenaSlot=TopCentre->AddChildToVerticalBox(ArenaLinePanel);ArenaSlot->SetHorizontalAlignment(HAlign_Center);ArenaSlot->SetPadding(FMargin(0,6,0,0));
+            }
             UndoButton=LDWidgets::Button(WidgetTree,TEXT("↶ 撤回"),[this](){if(ChoicesPanel){ChoicesPanel->UndoLast();}},true,TEXT("HUDUndo"));
             UndoPanel=Panel(UndoButton,true);UndoPanel->SetVisibility(ESlateVisibility::Collapsed);
             auto* UndoSlot=TopCentre->AddChildToVerticalBox(UndoPanel);UndoSlot->SetHorizontalAlignment(HAlign_Center);UndoSlot->SetPadding(FMargin(0,6,0,0));
@@ -1223,14 +1229,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                     const double From=Box.Min.X+W*FMath::Clamp(StripPaint.Health,0.f,1.f);
                     const double To=Box.Min.X+W*FMath::Clamp(StripPaint.Health+StripPaint.Reclaim,0.f,1.f);
                     if(To>From+1.){LDUIPaint::Edge(P.Elements,P.Layer+3,P.Geometry,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(From,Box.Min.Y),FVector2D(To,Box.Max.Y)),0.f,LDBroadcast::LiveRed.CopyWithNewOpacity(.85f),1.f);}
-                }
-                // 存粮: the overflow layer, the tail of the shield run, ruled gold.
-                if(StripPaint.bHealth&&StripPaint.Overflow>0.f)
-                {
-                    const FBox2D Box=Whole(P);const double W=Box.GetSize().X;
-                    const double End=FMath::Clamp(double(StripPaint.Health)+double(StripPaint.Shield),0.,1.);
-                    const double From=Box.Min.X+W*FMath::Max(0.,End-double(StripPaint.Overflow)),To=Box.Min.X+W*End;
-                    if(To>From+1.){LDUIPaint::Edge(P.Elements,P.Layer+4,P.Geometry,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(From,Box.Min.Y),FVector2D(To,Box.Max.Y)),0.f,LDBroadcast::Gold,1.5f);}
                 }
             }),HudHealthW,HudHealthBarH);
             HealthCol->AddChildToVerticalBox(HealthBarSpot)->SetPadding(FMargin(0,0,0,0));
@@ -2231,9 +2229,22 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(Card->GetIsEnabled()!=DailyVoteShown.bCanVote){Card->SetIsEnabled(DailyVoteShown.bCanVote);}
         }
         bReadModelLive|=bVote;
-        // The result: from the vote's close until the field starts, under the ready button.
+        // The result: centred under the rest actions for a moment after the vote closes, then (or at once with the build open)
+        // folded into the score bug's badge until the field starts (LDHUD::DailyResultPlace).
         DailyResultShown=FDailyStrip();
-        if(bRest&&!Daily.bVoteOpen&&Daily.Result!=ELDDailyModifier::None)
+        const bool bResult=bRest&&!Daily.bVoteOpen&&Daily.Result!=ELDDailyModifier::None;
+        if(!bResult){DailyResultSeenAtS=-1.;DailyResultSeenSegment=INDEX_NONE;DailyResultSeenModifier=ELDDailyModifier::None;}
+        else if(DailyResultSeenSegment!=int32(Daily.Segment)||DailyResultSeenModifier!=Daily.Result)
+        {
+            DailyResultSeenSegment=int32(Daily.Segment);DailyResultSeenModifier=Daily.Result;
+            DailyResultSeenAtS=GetWorld()?GetWorld()->GetRealTimeSeconds():0.;
+        }
+        const double ResultShownFor=bResult&&GetWorld()?GetWorld()->GetRealTimeSeconds()-DailyResultSeenAtS:0.;
+        const LDHUD::EDailyResultPlace ResultPlace=LDHUD::DailyResultPlace(bRest,Daily.bVoteOpen,Daily.Result,ResultShownFor,bWorkshopOpen);
+        // A build opened during the moment ends it: the result does not come back to the centre when the build closes.
+        if(ResultPlace==LDHUD::EDailyResultPlace::Badge){DailyResultSeenAtS=-LDHUD::DailyResultCentreSec-1.;}
+        FString ResultTally;
+        if(bResult)
         {
             DailyResultShown.Modifier=Daily.Result;
             DailyResultShown.Head=LDHUD::DailySegmentLabel(Daily.Segment)+TEXT(" 的热点");
@@ -2241,16 +2252,30 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             DailyResultShown.Tally=DailyVoteShown.Tally;
             for(const LDHUD::FDailyCandidateView& Candidate:DailyVoteShown.Candidates)
             {if(Candidate.Modifier==Daily.Result){DailyResultShown.Seats=Candidate.VoterSeats;break;}}
+            ResultTally=DailyResultShown.Tally;
         }
-        HudSetShown(DailyResultStrip,DailyResultShown.Modifier!=ELDDailyModifier::None,ESlateVisibility::HitTestInvisible);
-        // The field: one badge beside the clock, the countdown to a periodic hotspot's next trigger.
+        HudSetShown(DailyResultStrip,ResultPlace==LDHUD::EDailyResultPlace::Centre,ESlateVisibility::HitTestInvisible);
+        // The badge beside the clock: the field's live hotspot, or in a rest the folded result of the closed vote; the name
+        // and rule (and in a rest the segment it rules and the tally) are its tooltip. The field shows the countdown to a
+        // periodic hotspot's next trigger.
+        const bool bFolded=ResultPlace==LDHUD::EDailyResultPlace::Badge;
         const ELDDailyModifier Active=bFieldPhase?Daily.Active:ELDDailyModifier::None;
-        HudSetShown(DailyBadge,Active!=ELDDailyModifier::None,ESlateVisibility::Visible);
-        if(Active!=ShownDailyBadge)
+        const ELDDailyModifier Badged=Active!=ELDDailyModifier::None?Active:bFolded?Daily.Result:ELDDailyModifier::None;
+        HudSetShown(DailyBadge,Badged!=ELDDailyModifier::None,ESlateVisibility::Visible);
+        const FString BadgeTip=Badged==ELDDailyModifier::None?FString()
+            :(Active==ELDDailyModifier::None?DailyResultShown.Head+TEXT("\n"):FString())+LDTerms::DailyName(Badged)+TEXT("\n")+Rule(Badged)
+                +(Active==ELDDailyModifier::None&&!ResultTally.IsEmpty()?TEXT("\n票数 ")+ResultTally:FString());
+        if(Badged!=ShownDailyBadge||BadgeTip!=ShownDailyBadgeTip)
         {
-            ShownDailyBadge=Active;
-            HudSetText(DailyBadgeGlyph,LDTerms::DailyGlyph(Active));
-            if(DailyBadge){DailyBadge->SetToolTipText(FText::FromString(FString(LDTerms::DailyName(Active))+TEXT("\n")+Rule(Active)));}
+            ShownDailyBadge=Badged;ShownDailyBadgeTip=BadgeTip;
+            HudSetText(DailyBadgeGlyph,LDTerms::DailyGlyph(Badged));
+            if(DailyBadge){DailyBadge->SetToolTipText(FText::FromString(BadgeTip));}
+        }
+        {
+            // The open arena's own line (owner-only figures) while the own foot stands in its circle; the build page covers it.
+            const FString Arena=bFieldPhase?LDHUD::ArenaLine(O.Pacing):FString();
+            HudSetText(ArenaLineText,Arena);
+            HudSetShown(ArenaLinePanel,!Arena.IsEmpty()&&!bWorkshopOpen,ESlateVisibility::HitTestInvisible);
         }
         const bool bTrigger=Active!=ELDDailyModifier::None&&bClock&&Daily.NextTriggerAtMs>NowMs;
         HudSetText(DailyBadgeClock,bTrigger?LDHUD::Clock(Daily.NextTriggerAtMs-NowMs):FString());
@@ -2465,8 +2490,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         StripPaint.Shield=Health.bKnown&&MaxP2>0?float(FMath::Clamp(ShieldPoints*100./double(MaxP2),0.,1.)):0.f;
         StripPaint.Reclaim=Health.bKnown&&MaxP2>0&&OwnCombat&&OwnCombat->bHasBody&&(!bClock||OwnCombat->ReclaimUntilMs>NowMs)
             ?float(FMath::Clamp(double(OwnCombat->ReclaimP2)/double(MaxP2),0.,1.)):0.f;
-        StripPaint.Overflow=Health.bKnown&&MaxP2>0&&OwnCombat&&OwnCombat->bHasBody
-            ?float(FMath::Clamp(double(OwnCombat->StockpileShieldP2)/double(MaxP2),0.,1.)):0.f;
         const bool bLow=Health.bKnown&&Health.Fraction<=.3f;
         StripPaint.HealthInk=bLow?(bColorblind?LDBroadcast::Gold:LDBroadcast::LiveRed):LDBroadcast::White;
         bOwnLowHealth=bLow&&bAlive&&Health.Fraction>0.f;OwnLowHealthInk=StripPaint.HealthInk;
@@ -2812,6 +2835,19 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
 #endif
     int32 DetailIndex=INDEX_NONE;LDHUD::FActionDetailView DetailView;
     LDHUD::FLiveSkillTooltip LiveSkillDetail;bool bHasLiveSkillDetail=false;
+    // A build card that triggered for the own life rides the personal lane by name (×N while it repeats); an encore's
+    // repeat also flashes its skill's slot gold.
+    FName EncoreHost;
+    if(OwnCombat&&bClock)
+    {
+        for(const FLDCardTriggerCue& Cue:LDHUD::FreshCardTriggers(OwnCombat->Cues.CardTriggers,CardTriggerTold,NowMs,1500))
+        {
+            FString Glyph;
+            const FString CardName=LDHUD::CardTriggerLine(Content,Cue.Card,Glyph);
+            if(!CardName.IsEmpty()){PushNotice(CardName,ENoticeTone::Card,Glyph);}
+            if(!Cue.Host.IsNone()){EncoreHost=Cue.Host;}
+        }
+    }
     for(int32 Index=0;Index<ActionSlots.Num();++Index)
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_ActionSlot);
@@ -2859,8 +2895,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const bool bCooling=View.CooldownRemainingMs>0;
         // A cooldown that runs out on a usable slot within the same life flashes that slot once.
         if(Entry.bCooling&&!bCooling&&Entry.CoolingMatch==O.Match&&Entry.CoolingLife==O.Life&&Look==LDHUD::EActionLook::Ready)
-        {Entry.FlashAt=UiNow;LDWidgets::PlayCue(this,ELDAudioCue::UISlotReady);}
+        {Entry.FlashAt=UiNow;Entry.bFlashGold=false;LDWidgets::PlayCue(this,ELDAudioCue::UISlotReady);}
         Entry.bCooling=bCooling;Entry.CoolingMatch=O.Match;Entry.CoolingLife=O.Life;
+        if(Index<3&&!EncoreHost.IsNone()&&Input.DefinitionId==EncoreHost){Entry.FlashAt=UiNow;Entry.bFlashGold=true;}
         if(CancelledEntry!=ELDCombatEntry::None&&CancelledEntry==Wanted){Entry.CancelledAt=UiNow;if(bNoTarget){Entry.ShakeAt=UiNow;}}
         const FHudLookStyle Style=HudLookStyle(Look);
         const EHudIconKind IconKind=(View.ExecutionBlocks&LDHUD::ActionEmpty)?EHudIconKind::Empty
@@ -2950,7 +2987,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(Entry.AppliedOpacity!=Opacity){Entry.AppliedOpacity=Opacity;Entry.Box->SetRenderOpacity(Opacity);}
         const double FlashAge=Entry.FlashAt>=0?UiNow-Entry.FlashAt:LDHUDStyle::ReadyFlashSeconds;
         const bool bFlash=FlashAge<LDHUDStyle::ReadyFlashSeconds;
-        if(!bFlash){Entry.FlashAt=-1;}
+        if(!bFlash){Entry.FlashAt=-1;Entry.bFlashGold=false;}
         // A cancelled aim flashes red and wins over the ready flash.
         const double CancelAge=Entry.CancelledAt>=0?UiNow-Entry.CancelledAt:LDHUDStyle::ReadyFlashSeconds;
         const bool bCancelFlash=CancelAge<LDHUDStyle::ReadyFlashSeconds;
@@ -2964,7 +3001,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         HudSetShown(Entry.Flash,bFlash||bCancelFlash||bEmpowerGlow,ESlateVisibility::HitTestInvisible);
         if(bCancelFlash||bFlash)
         {
-            const FLinearColor Tint=bCancelFlash?LDHUDStyle::EnemyHealth:LDHUDStyle::SlotReadyFlash;
+            const FLinearColor Tint=bCancelFlash?LDHUDStyle::EnemyHealth:Entry.bFlashGold?LDBroadcast::Gold:LDHUDStyle::SlotReadyFlash;
             const float Fade=1.f-LDTween::Progress(bCancelFlash?CancelAge:FlashAge,LDHUDStyle::ReadyFlashSeconds,LDTween::ECurve::EaseOut);
             Entry.Flash->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White,0.f,Tint.CopyWithNewOpacity(Fade),3.f));
             Entry.Flash->SetBrushColor(Tint.CopyWithNewOpacity(.35f*Fade));
@@ -3338,6 +3375,13 @@ void ULDHUD::PushNotice(const FString& Text,ENoticeTone Tone,const FString& Lead
     {
         ++Same->Count;Same->At=Now;
         return;
+    }
+    // A card trigger takes at most PersonalLaneCardRows rows: its oldest card line leaves first, never another line.
+    if(Tone==ENoticeTone::Card)
+    {
+        int32 Cards=0;for(const FPersonalNotice& Shown:PersonalNotices){Cards+=Shown.Tone==ENoticeTone::Card?1:0;}
+        for(int32 Row=0;Row<PersonalNotices.Num()&&Cards>=PersonalLaneCardRows;)
+        {if(PersonalNotices[Row].Tone==ENoticeTone::Card){PersonalNotices.RemoveAt(Row);--Cards;}else{++Row;}}
     }
     while(PersonalNotices.Num()>=PersonalLaneRows){PersonalNotices.RemoveAt(0);}
     FPersonalNotice& Added=PersonalNotices.AddDefaulted_GetRef();

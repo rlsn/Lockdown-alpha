@@ -57,7 +57,6 @@ int64 ALDCombatDirector::NextDueMs(int64 NowMs) const
         if (Proto.bAgency && !Body.Agency.Losses.IsEmpty()) { Consider(LDCombatControl::AgencyDueMs(Body.Agency,NowMs,Proto.Agency)); }
         if (Body.VoluntaryDash.IsSet()) { Consider(Body.VoluntaryDash->EndMs); }
         if (Body.Shield.IsSet()) { Consider(Body.Shield->ExpiresAtMs); }
-        for (const FLDBodyCombatState::FShieldLayer& Layer : Body.ShieldLayers) { Consider(Layer.ExpiresAtMs); }
         for (const auto& Tab : Body.Tabs) { Consider(Tab.UntilMs); }
         for (const FLDBodyCombatState::FStaggerBleed& Bleed : Body.StaggerBleeds) { Consider(Bleed.NextTickMs); }
         Consider(Body.EagleLingerUntilMs);

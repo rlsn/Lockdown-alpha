@@ -1227,7 +1227,10 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     // blink_back: inside the window the cooling key dashes back for free, so it reads ready.
     // Like the server, only while no charge is ready and the real cooldown runs; otherwise the press is a normal cast.
     const bool bBlink=bActive&&Context.bClock&&Input.BlinkUntilMs>Context.NowMs&&Input.ReadyAtMs>Context.NowMs&&ChargesReady<=0;
-    if(bActive&&Input.ReadyAtMs>0&&!bBlink)
+    // D05: an open later segment of the split dash is free and ready; the face counts the segments left.
+    const bool bSplit=bActive&&Context.bClock&&Input.SplitLeft>0&&Input.SplitUntilMs>=Context.NowMs;
+    if(bSplit){View.Charges=FString::FromInt(Input.SplitLeft);}
+    if(bActive&&Input.ReadyAtMs>0&&!bBlink&&!bSplit)
     {
         if(!Context.bClock){Block(ActionUnsynced,TEXT("冷却时间同步中"));}
         else if(Input.ReadyAtMs>Context.NowMs&&ChargesReady<=0)
@@ -2273,7 +2276,6 @@ FString LDHUD::ShieldAside(double ShieldPoints,const FLDCombatOwnerView* Combat)
 {
     FString Out=FString::Printf(TEXT("%s %.0f"),LDTerms::Shield,FMath::CeilToDouble(ShieldPoints));
     if(Combat&&Combat->ShieldCapP2>0){Out+=FString::Printf(TEXT("/%lld"),HudWholePoints(Combat->ShieldCapP2,false));}
-    if(Combat&&Combat->StockpileShieldP2>0){Out+=FString::Printf(TEXT(" · 溢出 %lld"),HudWholePoints(Combat->StockpileShieldP2,true));}
     return Out;
 }
 LDHUD::EChannelShield LDHUD::ChannelShield(const FLDCombatOwnerView* Combat)
@@ -4040,6 +4042,7 @@ LDHUD::FActionInput LDHUD::ActionInput(const FLDCombatEntryView& Entry,EActionSl
     Input.NextCooldownMs=Entry.NextCooldownMs;
     Input.MomentumCostP2=Entry.MomentumCostP2;
     Input.ReadyAtMs=Entry.ReadyAtMs;Input.CooldownMs=Entry.CooldownMs;Input.InstallmentMs=Entry.InstallmentMs;Input.Charges=Entry.Charges;Input.BlinkUntilMs=Entry.BlinkUntilMs;
+    Input.SplitLeft=Entry.SplitLeft;Input.SplitUntilMs=Entry.SplitUntilMs;
     Input.ServerReject=Entry.Unavailable;
     Input.ServerBlock=CombatRejectText(Entry.Unavailable);
     return Input;
@@ -4316,6 +4319,37 @@ LDHUD::FDailyVoteView LDHUD::DailyVote(const FLDDailyView& Daily,const FLDLobbyV
     return View;
 }
 
+LDHUD::EDailyResultPlace LDHUD::DailyResultPlace(bool bRest,bool bVoteOpen,ELDDailyModifier Result,double ShownForSec,bool bBuildOpen)
+{
+    if(!bRest||bVoteOpen||Result==ELDDailyModifier::None){return EDailyResultPlace::None;}
+    return !bBuildOpen&&ShownForSec>=0.&&ShownForSec<DailyResultCentreSec?EDailyResultPlace::Centre:EDailyResultPlace::Badge;
+}
+FString LDHUD::ArenaLine(const FLDOwnerPacingView& Pacing)
+{
+    if(!Pacing.bArenaInside){return FString();}
+    if(!Pacing.bArenaRival){return TEXT("擂台：圈内无对手，不计分");}
+    const FString Damage=FString::Printf(TEXT("擂台：你 %lld 伤害"),HudWholePoints(Pacing.ArenaDamageP2,false));
+    return Pacing.ArenaRank>0?Damage+FString::Printf(TEXT(" · 第 %d 名"),int32(Pacing.ArenaRank)):Damage+TEXT(" · 打圈内对手才计分");
+}
+FString LDHUD::CardTriggerLine(const FLDDemoContentDefinitions* Content,FName Key,FString& OutGlyph)
+{
+    const FString Name=ContentName(Content,CardDefinition(Key).ToString());
+    OutGlyph=IconGlyph(Name);
+    return Name;
+}
+TArray<FLDCardTriggerCue> LDHUD::FreshCardTriggers(TConstArrayView<FLDCardTriggerCue> CardTriggers,uint32& Told,int64 NowMs,int64 FreshMs)
+{
+    TArray<FLDCardTriggerCue> Out;
+    uint32 Newest=Told;
+    for(const FLDCardTriggerCue& Cue:CardTriggers)
+    {
+        if(Cue.Serial<=Told){continue;}
+        Newest=FMath::Max(Newest,Cue.Serial);
+        if(NowMs-Cue.AtMs<=FreshMs&&!Cue.Card.IsNone()){Out.Add(Cue);}
+    }
+    Told=Newest;
+    return Out;
+}
 FString LDHUD::DailyVoteText(ELDDailyVoteResult Result)
 {
     switch(Result)

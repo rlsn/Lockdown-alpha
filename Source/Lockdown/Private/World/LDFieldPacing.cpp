@@ -288,6 +288,30 @@ bool FLDObjectiveState::SettleArena(int64 NowT, TConstArrayView<LDFieldPacing::F
     return true;
 }
 
+FLDObjectiveState::FOwnArena FLDObjectiveState::OwnArena(const FGuid& Self, TConstArrayView<LDFieldPacing::FPresence> Living) const
+{
+    FOwnArena Out;
+    if (View.Kind != ELDObjectiveKind::Arena || View.Phase != ELDObjectivePhase::Open || !Self.IsValid()) { return Out; }
+    const LDFieldPacing::FPresence* Own = Living.FindByPredicate([&Self](const LDFieldPacing::FPresence& P) { return P.Contender == Self; });
+    if (!Own || !LDFieldPacingDetail::Inside(View.CentreCm, View.RadiusCm, Own->FootCm)) { return Out; }
+    Out.bInside = true;
+    Out.DamageP2 = ArenaDamageP2.FindRef(Self);
+    const int64 OwnLast = ArenaLastHitT.FindRef(Self);
+    int32 Ahead = 0;
+    for (const LDFieldPacing::FPresence& Presence : Living)
+    {
+        if (Presence.Contender == Self || !LDFieldPacingDetail::Inside(View.CentreCm, View.RadiusCm, Presence.FootCm)) { continue; }
+        Out.bRival = true;
+        const int64 Damage = ArenaDamageP2.FindRef(Presence.Contender);
+        if (Damage <= 0) { continue; }
+        const int64 Last = ArenaLastHitT.FindRef(Presence.Contender);
+        // The order ArenaWinner judges by: more damage, then the earlier last hit, then the smaller id.
+        if (Damage > Out.DamageP2 || (Damage == Out.DamageP2 && (Last < OwnLast || (Last == OwnLast && Presence.Contender < Self)))) { ++Ahead; }
+    }
+    Out.Rank = Out.DamageP2 > 0 ? uint8(FMath::Min(Ahead + 1, 255)) : 0;
+    return Out;
+}
+
 void LDFieldPacing::DrawCandidates(uint64 Seed, uint64 Salt, TConstArrayView<FName> Anchors, int32 Count, TArray<FName>& Out)
 {
     Out = TArray<FName>(Anchors.GetData(), Anchors.Num());

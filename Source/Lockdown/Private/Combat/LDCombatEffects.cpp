@@ -441,16 +441,12 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     const int64 HPAfterP2=Body->HealthAfterHit(Damage.RemainingHPP2);
     Body->Resources.HpP2=HPAfterP2;
     Body->Resources.ShieldP2=Damage.RemainingShieldP2;
-    // The absorbed amount spends the layers, earliest deadline first; each layer it empties is a break of its own.
-    TArray<FGuid> BrokenLayerIds;
-    const int32 BrokenLayers=Damage.ShieldAbsorbedP2>0 ? SpendShieldLayers(*Body,Damage.ShieldAbsorbedP2,&BrokenLayerIds) : 0;
     ++Body->Resources.Revision;
-    const bool bShieldBroken=BrokenLayers>0
-        || LDCombatMechanics::ShieldBroken(ShieldBeforeP2,Damage.RemainingShieldP2,Damage.ShieldAbsorbedP2);
+    // The shield is one pool: it breaks only when this hit empties all of it.
+    const bool bShieldBroken=LDCombatMechanics::ShieldBroken(ShieldBeforeP2,Damage.RemainingShieldP2,Damage.ShieldAbsorbedP2);
     // A barrier emptied by this hit ends by the same timed-status rule as an expired one.
     const FLDStatusExpiry Ended=LDTactical::ExpireTimedStatuses(Body->Roots,Body->Shield,Body->Resources.ShieldP2,NowMs);
-    if (!Body->Shield.IsSet()) { Body->ShieldLayers.Reset(); }
-    if (Ended.bRootsChanged || Ended.bShieldChanged || BrokenLayers>0) { ++Body->StateRevision; }
+    if (Ended.bRootsChanged || Ended.bShieldChanged || bShieldBroken) { ++Body->StateRevision; }
     // A positive mitigated hit is combat even when the barrier absorbed all of it.
     if (Damage.DamageP2>0) { MarkEngaged(*Body,NowMs); }
     // #198 build safe window: hostile positive damage marks its victim and the contender credited with it (burn ticks
@@ -675,20 +671,16 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         if (!bProtected && Hit.bCreationContact && Hit.bDirectAbilityDamage && Hit.SourceEntity!=Body->Victim.EntityId)
         { RefundReleaseCooldown(Hit,*Source,NowMs); }
     }
-    if (!bProtected && !OnBranchHitTaken(Hit,*Body,Damage.DamageP2,BrokenLayerIds,NowMs,Error)) { return false; }
+    if (!bProtected && !OnBranchHitTaken(Hit,*Body,Damage.DamageP2,bShieldBroken,NowMs,Error)) { return false; }
     // The re-routing cards on this committed hit (zone_attach, share_yield).
     if (!bProtected && !OnRouteHit(Hit,*Body,bNativeDirect,NowMs,Error)) { return false; }
     // Spec §6.5: the hit's damage joins its chain and its owner's strongest hit.
     if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId) { ChainDamage(Hit,*Body,Damage.DamageP2); }
-    // Issue #292 P5 / #330 §5.2.8: Y06 bursts once for every layer this hit broke (a stacked shield bursts layer by layer).
-    if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId)
+    // Issue #292 P5 / #330 §5.2.8: Y06 bursts once when this hit broke the shield.
+    if (!bProtected && bShieldBroken && Hit.SourceEntity!=Body->Victim.EntityId)
     {
-        for (int32 Layer=0;Layer<FMath::Max(BrokenLayers,bShieldBroken ? 1 : 0);++Layer)
-        {
-            // An empowered guard's layer bursts as part of its empowered action (rule E1).
-            const int32 Serial=BrokenLayerIds.IsValidIndex(Layer) ? EmpowerSerialOfLayer(*Body,BrokenLayerIds[Layer]) : 0;
-            if (!OnShieldBrokenCards(*Body,NowMs,Error,Serial)) { return false; }
-        }
+        // An empowered guard's shield bursts as part of its empowered action (rule E1).
+        if (!OnShieldBrokenCards(*Body,NowMs,Error,EmpowerSerialOfShield(*Body))) { return false; }
     }
     if (!bProtected && Source && bNativeDirect && !Hit.bDotTick
         && !OnDamageDealtCards(*Source,Hit,Damage.HPLostP2+Damage.ShieldAbsorbedP2,NowMs,Error)) { return false; }
@@ -1462,11 +1454,7 @@ void ALDCombatDirector::ExpireStatuses(int64 NowMs)
     for (TPair<TWeakObjectPtr<ALDCharacter>,FLDBodyCombatState>& Pair : Bodies)
     {
         FLDBodyCombatState& Body=Pair.Value;
-        // Layers lapse on their own deadlines; the record goes with the last of them.
-        const bool bLayers=ExpireShieldLayers(Body,NowMs);
         FLDStatusExpiry Expired=LDTactical::ExpireTimedStatuses(Body.Roots,Body.Shield,Body.Resources.ShieldP2,NowMs);
-        Expired.bShieldChanged|=bLayers;
-        if (!Body.Shield.IsSet()) { Body.ShieldLayers.Reset(); }
         const FLDStatusExpiry Control=LDControl::ExpireControlStatuses(Body.Taunt,NowMs);
         const bool bControls=LDCombatControl::ExpireDisarmsAndStuns(Body.Disarms,Body.Stuns,NowMs,&Body.Silences)
             | LDCombatKeywords::ExpireBreach(Body.SharedBreach,NowMs) | LDCombatKeywords::ExpireBurn(Body.Burn,NowMs);

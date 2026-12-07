@@ -662,6 +662,13 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     FLDActiveGateInput Gate;
     Gate.NowMs=NowMs;
     Gate.ReadyAtMs=View.ReadyAtMs;
+    // D05: while a later segment of the split dash is open, D is ready for it (free, keeping the cooldown).
+    if (Source.Kind==ELDCombatSourceKind::Innate && Body->SplitDashLeft>0 && NowMs<=Body->SplitDashUntilMs)
+    {
+        View.SplitLeft=uint8(FMath::Clamp(Body->SplitDashLeft,1,255));
+        View.SplitUntilMs=Body->SplitDashUntilMs;
+        Gate.ReadyAtMs=NowMs;
+    }
     if (Source.Kind!=ELDCombatSourceKind::Innate)
     {
         FString ChargeError;
@@ -1206,6 +1213,7 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
                 Out.ActionReleaseAtMs=Body->Action->ReleaseAtMs;
             }
             Out.Cues=CueFactsOf(*Body);
+            if (const TArray<FLDCardTriggerCue>* Triggers=CardTriggerCues.Find(Body->Victim.EntityId)) { Out.Cues.CardTriggers=*Triggers; }
             if (Out.Cues.LastHitId.IsValid())
             {
                 Out.Cues.LastHitId=LDObservation::ScopedHitId(Body->Identity,Out.Cues.LastHitId);
@@ -1373,7 +1381,6 @@ void ALDCombatDirector::ApplyCampReset(FLDPreparedCampReset&& Prepared, const FL
     Body->Knockbacks.Reset();
     AbandonAction(*Body,ELDCombatReject::Cancelled);
     Body->Resources.ShieldP2=0;
-    Body->ShieldLayers.Reset();
     // 游斗: a member that leashed away from a holder keeps its HP and regains at most RegainBp of its maximum.
     const int64 HpBeforeP2=Body->Resources.HpP2;
     Body->Resources.MaxHpP2=Prepared.MaxHPP2;

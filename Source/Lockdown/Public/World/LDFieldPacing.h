@@ -81,6 +81,13 @@ struct LOCKDOWN_API FLDOwnerPacingView
     UPROPERTY() TArray<FVector> SpawnCandidateCm;
     UPROPERTY() int8 SpawnChosen = INDEX_NONE;
     UPROPERTY() int64 SpawnChoiceEndsAtMs = 0;
+    // Arena, while it is open: whether the own foot stands in the circle, whether another living contender stands in it too
+    // (alone nothing scores), the own damage dealt inside and its place among the living inside who dealt any, as the close
+    // would judge them now (1 = winning; 0 = none dealt). Only the own figures; never another contender's.
+    UPROPERTY() bool bArenaInside = false;
+    UPROPERTY() bool bArenaRival = false;
+    UPROPERTY() int64 ArenaDamageP2 = 0;
+    UPROPERTY() uint8 ArenaRank = 0;
 };
 
 namespace LDFieldPacing
@@ -168,6 +175,18 @@ struct LOCKDOWN_API FLDObjectiveState
     FGuid ArenaWinner(TConstArrayView<LDFieldPacing::FPresence> Living) const;
     // Settles the open arena once NowT reaches its close: Won by ArenaWinner(Living), else Expired. True only at that change.
     bool SettleArena(int64 NowT, TConstArrayView<LDFieldPacing::FPresence> Living);
+    // The open arena as Self reads it now (FLDOwnerPacingView's arena fields); all false/zero outside an open arena or when
+    // Self is not among Living.
+    struct FOwnArena
+    {
+        bool bInside = false;
+        bool bRival = false;
+        int64 DamageP2 = 0;
+        uint8 Rank = 0;
+        bool operator==(const FOwnArena& Other) const
+        { return bInside == Other.bInside && bRival == Other.bRival && DamageP2 == Other.DamageP2 && Rank == Other.Rank; }
+    };
+    FOwnArena OwnArena(const FGuid& Self, TConstArrayView<LDFieldPacing::FPresence> Living) const;
     bool IsInside(const FVector& FootCm) const;
 };
 
