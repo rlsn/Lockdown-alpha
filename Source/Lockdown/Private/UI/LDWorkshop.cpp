@@ -756,6 +756,13 @@ void ULDWorkshop::ApplyVisibility()
 {
     const ESlateVisibility Wanted=!bWantShown||Latest.bVeiled?ESlateVisibility::Collapsed:bTakesPointer?ESlateVisibility::Visible:ESlateVisibility::HitTestInvisible;
     if(GetVisibility()!=Wanted){SetVisibility(Wanted);}
+    if(Latest.bVeiled&&(bPressing||bDragging))
+    {
+        // A press or drag under the veil is dropped, so its release cannot act on the hidden page; tab, page and selection stay.
+        bPressing=false;bDragging=false;bDragFromRow=false;DraggedOption=FHit();PressHit=FHit();
+        if(const TSharedPtr<SWidget> Widget=GetCachedWidget();Widget.IsValid()&&Widget->HasMouseCapture()
+            &&FSlateApplication::IsInitialized()){FSlateApplication::Get().ReleaseMouseCapture();}
+    }
 }
 void ULDWorkshop::Rebuild()
 {
@@ -1880,7 +1887,7 @@ FReply ULDWorkshop::NativeOnMouseMove(const FGeometry& Geometry,const FPointerEv
 }
 FReply ULDWorkshop::NativeOnMouseButtonUp(const FGeometry& Geometry,const FPointerEvent& Event)
 {
-    if(!bPressing||Event.GetEffectingButton()!=EKeys::LeftMouseButton){return Super::NativeOnMouseButtonUp(Geometry,Event);}
+    if(!bPressing||Latest.bVeiled||Event.GetEffectingButton()!=EKeys::LeftMouseButton){return Super::NativeOnMouseButtonUp(Geometry,Event);}
     bPressing=false;
     if(bDragging){DropAt(HitAt(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition())));}
     else{Click(PressHit,false);}
