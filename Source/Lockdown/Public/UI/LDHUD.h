@@ -231,6 +231,8 @@ private:
     // Top centre (on-air target card): the seat plate (a creature's tint block and first character for a camp), the name, the
     // public level and the health figure on one slab, the painted health bar with the public momentum under it.
     UPROPERTY() TObjectPtr<UBorder> TargetCard;
+    // Its slot: the card takes the second top-centre row while the final's guidance strip holds the first.
+    UPROPERTY() TObjectPtr<UCanvasPanelSlot> TargetCardSlot;
     UPROPERTY() TObjectPtr<UWidget> TargetPortrait;
     UPROPERTY() TObjectPtr<UTextBlock> TargetGlyph;
     UPROPERTY() TObjectPtr<UTextBlock> TargetTitle;
@@ -559,6 +561,12 @@ private:
     UPROPERTY() TObjectPtr<UBorder> ActionFormulaPanel;
     UPROPERTY() TObjectPtr<UTextBlock> ActionFormulaText;
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailFooter;
+    // The explanation's placed box (HUD local), invalid while none shows: the personal lane yields above it.
+    FBox2D ExplainBox=FBox2D(ForceInit);
+    // The TurfBar as last painted (absolute), so world labels keep off it; cleared whenever the bar is not shown.
+    mutable FBox2D TurfBarAbsolute=FBox2D(ForceInit);
+    // The hold-Tab board waiting for the C ring's release (LDHUD::EScoreboardHold::ReleaseRing): its one-line hint.
+    UPROPERTY() TObjectPtr<UWidget> ScoreWaitHint;
     UPROPERTY() TMap<FName,TObjectPtr<ULDCommandButton>> Commands;
     // The bottom-right key plate (测试 in a DEV test room); the stat rows and the batches' count are the build page's field chip.
     UPROPERTY() TObjectPtr<UBorder> PromptFrame;
@@ -617,6 +625,7 @@ private:
     FLDMilestoneTiers ToldMilestones;
     // Whether the hold-Tab scoreboard was shown when its cue last sounded.
     bool bScoreboardSounded=false;
+    LDHUD::EScoreboardHold ScoreHold=LDHUD::EScoreboardHold::None;
     uint32 ToldMilestoneMatch=0;
     // The milestone notice counts already told this match (游斗, 接盘, 掏兜).
     LDHUD::FMilestoneNoticeCounts ToldNotices;

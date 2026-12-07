@@ -242,6 +242,15 @@ constexpr float HudTargetBarW=170.f;
 constexpr float HudTargetBarH=16.f;
 constexpr float HudTargetActiveSide=30.f;
 constexpr float HudTargetStatusSide=26.f;
+// The target card's status row shows at most this many squares; the rest fold into one "+N" square (LDHUD::FoldStatusChips).
+constexpr int32 HudTargetStatusMax=6;
+// The final's guidance strip (PaintMoments): its top as a share of the screen height and its fixed height. The target card
+// stands on the second row under it.
+constexpr float HudTurfBarTop=.06f;
+constexpr float HudTurfBarH=14.f+40.f+6.f+4.f+2.f+30.f+2.f+4.f+14.f;
+constexpr float HudRowGap=8.f;
+// The explanation dock (VISION_AND_UI.md 界面分区与共存): right of the middle, under the feed's usual rows.
+constexpr float HudExplainDockTop=.30f;
 // The rest actions stand under the target card.
 constexpr float HudTopCentreY=HudSafeTop+HudTargetPlateH+14.f;
 // The hold-Tab board (1080p units; rows and header grow with the text size).
@@ -525,7 +534,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             return Border;
         };
         auto Place=[&](UWidget* Widget,FAnchors Anchors,FVector2D Alignment,FVector2D Position)
-        {auto* S=Canvas->AddChildToCanvas(Widget);S->SetAnchors(Anchors);S->SetAlignment(Alignment);S->SetPosition(Position);S->SetAutoSize(true);};
+        {auto* S=Canvas->AddChildToCanvas(Widget);S->SetAnchors(Anchors);S->SetAlignment(Alignment);S->SetPosition(Position);S->SetAutoSize(true);return S;};
         DiagnosticsText=LDWidgets::Text(WidgetTree,TEXT(""),LDHUDStyle::TypeSmall,TEXT("NetworkDiagnosticsText"));
         DiagnosticsText->SetAutoWrapText(false);
         DiagnosticsText->SetJustification(ETextJustify::Right);
@@ -668,7 +677,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             TargetCard=WidgetTree->ConstructWidget<UBorder>();TargetCard->SetBrush(FSlateNoResource());TargetCard->SetPadding(FMargin(0));
             TargetCard->SetContent(Head);TargetCard->SetVisibility(ESlateVisibility::Collapsed);
             // It keeps its hover details but is no click area: a world click or an armed skill's confirmation passes through it.
-            Place(TargetCard,FAnchors(.5f,0),FVector2D(.5f,0),FVector2D(0,HudSafeTop));
+            TargetCardSlot=Place(TargetCard,FAnchors(.5f,0),FVector2D(.5f,0),FVector2D(0,HudSafeTop));
         }
 
         // Top-left score bug (on air): LIVE · the beat's label · its clock · the day's modifiers, then the eight-beat match bar
@@ -1099,6 +1108,10 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             ScorePanel=WidgetTree->ConstructWidget<UBorder>();ScorePanel->SetBrush(FSlateNoResource());ScorePanel->SetPadding(FMargin(0));
             ScorePanel->SetContent(ScoreSpot);ScorePanel->SetVisibility(ESlateVisibility::Collapsed);
             Place(ScorePanel,FAnchors(.5f,.5f),FVector2D(.5f,.5f),FVector2D(0,-40));
+            // Tab while the stat ring is open: the board waits for the ring to close (its draft is neither dropped nor sent).
+            ScoreWaitHint=Panel(OneLine(TEXT("松开属性环后查看比分"),LDHUDStyle::TypeBody,0.f),false);
+            ScoreWaitHint->SetVisibility(ESlateVisibility::Collapsed);
+            Place(ScoreWaitHint,FAnchors(.5f,.5f),FVector2D(.5f,.5f),FVector2D(0,-40));
         }
 
         // Bottom-left corner: the minimap on an ink square with a 2 px white rule, the elapsed match time over its frame and
@@ -1416,7 +1429,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             DetailPanel->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.95f));DetailPanel->SetPadding(FMargin(14,12));DetailPanel->SetContent(DetailBox);
             auto* DetailWidth=WidgetTree->ConstructWidget<USizeBox>();DetailWidth->SetWidthOverride(HudDetailWidth);DetailWidth->SetContent(DetailPanel);
             DetailWidth->SetVisibility(ESlateVisibility::Collapsed);
-            ActionDetailSlot=Canvas->AddChildToCanvas(DetailWidth);ActionDetailSlot->SetAutoSize(true);ActionDetailSlot->SetAlignment(FVector2D(.5f,1));ActionDetailSlot->SetZOrder(20);
+            ActionDetailSlot=Canvas->AddChildToCanvas(DetailWidth);ActionDetailSlot->SetAutoSize(true);ActionDetailSlot->SetAlignment(FVector2D(0,0));ActionDetailSlot->SetZOrder(20);
         }
         // Bottom-right corner: in a DEV test room, the test panel as a key plate. The stat rows and the banked batches' count are
         // the build page's field chip beside the strip (ULDWorkshop); the HUD draws no second one.
@@ -1566,6 +1579,25 @@ TArray<FSlateRect> ULDHUD::WorldLabelReservedAreas(const FGeometry& PaintGeometr
     Add(DeathBanner);
     Add(EventFeedPanel);
     Add(PersonalLaneBox);
+    // The centre and corner blocks that came later: the scoreboard, an explanation, the vote, the diagnostics and the TurfBar.
+    Add(ScorePanel);
+    Add(ScoreWaitHint);
+    Add(ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr);
+    if(DailyVoteStage&&DailyVoteStage->IsVisible()){for(const ULDCommandButton* Card:DailyVoteCards){Add(Card);}}
+    Add(DailyResultStrip);
+    Add(ArtPerformancePanel);
+    Add(NetSpikePanel);
+    Add(DiagnosticsPanel);
+    if(TurfBarView.bShown&&TurfBarAbsolute.bIsValid)
+    {
+        const FVector2D TopLeft=PaintGeometry.AbsoluteToLocal(TurfBarAbsolute.Min),BottomRight=PaintGeometry.AbsoluteToLocal(TurfBarAbsolute.Max);
+        Areas.Add(FSlateRect(TopLeft.X,TopLeft.Y,BottomRight.X,BottomRight.Y));
+    }
+    if(const FBox2D Ring=Workshop?Workshop->RingAbsoluteBounds():FBox2D(ForceInit);Ring.bIsValid)
+    {
+        const FVector2D TopLeft=PaintGeometry.AbsoluteToLocal(Ring.Min),BottomRight=PaintGeometry.AbsoluteToLocal(Ring.Max);
+        Areas.Add(FSlateRect(TopLeft.X,TopLeft.Y,BottomRight.X,BottomRight.Y));
+    }
     return Areas;
 }
 bool ULDHUD::IsUIAt(FVector2D P) const
@@ -1789,22 +1821,29 @@ void ULDHUD::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     const double Previous=DiagnosticsTickAt;
     DiagnosticsTickAt=Now;
     if (Previous<0 || !FrameDiagnostics.AddFrame(Now-Previous)) { return; }
-    FString Text;
+    // Diagnostics yield first (VISION_AND_UI.md 界面分区与共存): while the event feed or an explanation shares the screen they
+    // shrink to one summary line; the full rows return once those clear.
+    const bool bCompact=(EventFeedPanel&&EventFeedPanel->IsVisible())||ExplainBox.bIsValid;
+    FString Text,Summary;
     if (FPS)
     {
         Text=FString::Printf(TEXT("FPS %.0f · 帧耗时 %.1f ms · 峰值 %.1f ms"),FrameDiagnostics.FPS,FrameDiagnostics.FrameMs,FrameDiagnostics.PeakMs);
+        Summary=FString::Printf(TEXT("FPS %.0f"),FrameDiagnostics.FPS);
     }
     if (Network)
     {
         if (!Text.IsEmpty()) { Text+=TEXT("\n"); }
+        if (!Summary.IsEmpty()) { Summary+=TEXT(" · "); }
         const auto* Driver=GetWorld()->GetNetDriver();
         const auto* Connection=Driver?Driver->ServerConnection.Get():nullptr;
-        if (GetWorld()->GetNetMode()==NM_ListenServer) { Text+=TEXT("本机房主 · 无远端往返延迟"); }
-        else if (!Connection) { Text+=TEXT("网络：未连接"); }
-        else if (Connection->GetLastRecvAckTime()<=0) { Text+=TEXT("网络：等待延迟样本"); }
+        if (GetWorld()->GetNetMode()==NM_ListenServer) { Text+=TEXT("本机房主 · 无远端往返延迟"); Summary+=TEXT("本机房主"); }
+        else if (!Connection) { Text+=TEXT("网络：未连接"); Summary+=TEXT("网络：未连接"); }
+        else if (Connection->GetLastRecvAckTime()<=0) { Text+=TEXT("网络：等待延迟样本"); Summary+=TEXT("网络：等待样本"); }
         else
         {
             const double Ping=Connection->AvgLag>0 ? Connection->AvgLag : Connection->RawPingInSeconds;
+            Summary+=FString::Printf(TEXT("RTT %.0f ms · 丢包 %.1f%%"),Ping*1000,
+                100*FMath::Max(Connection->GetInLossPercentage().GetLossPercentage(),Connection->GetOutLossPercentage().GetLossPercentage()));
             Text+=FString::Printf(TEXT("延迟 RTT %.0f ms · 抖动 %.1f ms\n丢包 收 %.1f%% / 发 %.1f%% · 未收包 %.1f s"),
                 Ping*1000,Connection->GetAverageJitterInMS(),
                 100*Connection->GetInLossPercentage().GetLossPercentage(),100*Connection->GetOutLossPercentage().GetLossPercentage(),
@@ -1824,7 +1863,7 @@ void ULDHUD::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     // Hidden network rows keep no correction baseline, so showing them again starts a fresh rate window.
     else { DiagnosticsBody.Reset(); DiagnosticsCorrections=0; }
     DiagnosticsSampleAt=Now;
-    HudSetText(DiagnosticsText,Text);
+    HudSetText(DiagnosticsText,bCompact?Summary:Text);
 }
 
 void ULDHUD::SampleReadModel()
@@ -2000,7 +2039,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(Storage){Storage->Present(nullptr,O.Match,LDProgression::EMatchStage::Closed,O.LifePhase,nullptr,false);}
         for(UWidget* Hidden:{static_cast<UWidget*>(TargetCard.Get()),static_cast<UWidget*>(DeathBanner.Get()),static_cast<UWidget*>(PersonalLaneBox.Get()),
             static_cast<UWidget*>(EventFeedPanel.Get()),static_cast<UWidget*>(RestActionsPanel.Get()),static_cast<UWidget*>(UndoPanel.Get()),
-            static_cast<UWidget*>(ScorePanel.Get()),DailyVoteStage.Get(),DailyResultStrip.Get(),ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr}){HudSetShown(Hidden,false,ESlateVisibility::Visible);}
+            static_cast<UWidget*>(ScorePanel.Get()),ScoreWaitHint.Get(),DailyVoteStage.Get(),DailyResultStrip.Get(),ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr}){HudSetShown(Hidden,false,ESlateVisibility::Visible);}
+        ExplainBox=FBox2D(ForceInit);ScoreHold=LDHUD::EScoreboardHold::None;
         // The winner moment, the result's entrance and the return countdown, and the showdown ring shrinking move with time.
         bReadModelLive=(bResults&&!Overlay&&(ResultShownAt>=0.||bResultTicking))||!GateRings.IsEmpty();
         return;
@@ -2600,6 +2640,12 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(PC->ProjectWorldLocationToScreen(Own->GetActorLocation(),Screen,true)){In.OwnScreen=Screen;}
         }
         In.Band=Band&&Band->IsVisible()?Band->GetCachedGeometry().GetLayoutBoundingRect():FSlateRect();
+        // The ring opens clear of the HUD's standing blocks (VISION_AND_UI.md 界面分区与共存).
+        for(const UWidget* Other:{static_cast<const UWidget*>(BandStackBox.Get()),static_cast<const UWidget*>(TargetCard.Get()),
+            static_cast<const UWidget*>(MapColumn.Get()),static_cast<const UWidget*>(EventFeedPanel.Get()),static_cast<const UWidget*>(PromptFrame.Get()),
+            static_cast<const UWidget*>(PhaseBanner.Get()),static_cast<const UWidget*>(DeathBanner.Get()),static_cast<const UWidget*>(ScoreWaitHint.Get())})
+        {if(Other&&Other->IsVisible()){In.Avoid.Add(Other->GetCachedGeometry().GetLayoutBoundingRect());}}
+        In.bVeiled=ScoreHold==LDHUD::EScoreboardHold::Board;
         Workshop->Present(In,&GetCachedGeometry());
     }
     if(ChoicesPanel&&PC->RootUI&&bOwnMatch)
@@ -2986,7 +3032,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     else if(!DetailOver&&!DetailMark&&StatBar){DetailOver=StatBar->Hovered(DetailView);}
     const bool bTrayOpen=ChoicesPanel&&ChoicesPanel->IsTrayOpen();
     if((PC->RootUI&&PC->RootUI->ActiveMainPanel()!=ELDUIMainPanel::None&&!(bTrayOpen&&PC->RootUI->ActiveMainPanel()==ELDUIMainPanel::Choices))
-        ||(PC->BuildBlueprints&&PC->BuildBlueprints->IsViewerOpen())){DetailOver=nullptr;DetailMark.Reset();}
+        ||(PC->BuildBlueprints&&PC->BuildBlueprints->IsViewerOpen())||ScoreHold==LDHUD::EScoreboardHold::Board){DetailOver=nullptr;DetailMark.Reset();}
     if(UWidget* Popup=ActionDetailSlot?ActionDetailSlot->Content:nullptr)
     {
         const bool bDetail=DetailOver!=nullptr||DetailMark.IsSet();
@@ -3017,19 +3063,44 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 HudSetShown(ActionDetailFooter,bSkillPopup&&!LiveSkillDetail.FooterHint.IsEmpty(),ESlateVisibility::HitTestInvisible);
                 if(bSkillPopup){HudSetText(ActionDetailFooter,LiveSkillDetail.FooterHint);}
             }
-            // Centred 8 units above the slot, icon or mark, read from last frame's layout; neither depends on the popup, so
-            // this never feeds back. The popup is only pushed sideways to stay on screen.
+            // One explanation zone (VISION_AND_UI.md 界面分区与共存): next to the slot, icon or mark when that covers no other
+            // HUD block, else the fixed dock right of the middle. Read from last frame's layout and the popup's own measured
+            // size; neither depends on where it is placed, so this never feeds back.
             const FGeometry& Area=GetCachedGeometry();
             FVector2D OverTopLeft,OverBottomRight;
             if(DetailOver){const FGeometry& Over=DetailOver->GetCachedGeometry();OverTopLeft=FVector2D(Over.GetAbsolutePosition());OverBottomRight=OverTopLeft+FVector2D(Over.GetAbsoluteSize());}
             else{OverTopLeft=FVector2D(DetailMark->Left,DetailMark->Top);OverBottomRight=FVector2D(DetailMark->Right,DetailMark->Bottom);}
-            const FVector2D Top=Area.AbsoluteToLocal(OverTopLeft);
-            const FVector2D Size=Area.AbsoluteToLocal(OverBottomRight)-Top;
-            const float Half=HudDetailWidth*.5f+8.f;const float Wide=float(Area.GetLocalSize().X);
-            const float X=Wide>2*Half?FMath::Clamp(float(Top.X+Size.X*.5),Half,Wide-Half):float(Top.X+Size.X*.5);
-            const FVector2D Place(FMath::RoundToFloat(X),FMath::RoundToFloat(float(Top.Y)-8.f));
+            const FBox2D Over(Area.AbsoluteToLocal(OverTopLeft),Area.AbsoluteToLocal(OverBottomRight));
+            Popup->ForceLayoutPrepass();
+            const FVector2D PopupSize=Popup->GetDesiredSize();
+            const FVector2D Screen=Area.GetLocalSize();
+            const auto LocalBox=[&Area](const UWidget* Other)
+            {
+                if(!Other||!Other->IsVisible()){return FBox2D(ForceInit);}
+                const FGeometry& G=Other->GetCachedGeometry();
+                const FVector2D A=Area.AbsoluteToLocal(G.LocalToAbsolute(FVector2D::ZeroVector)),B=Area.AbsoluteToLocal(G.LocalToAbsolute(G.GetLocalSize()));
+                return B.X-A.X>1.f&&B.Y-A.Y>1.f?FBox2D(A,B):FBox2D(ForceInit);
+            };
+            // A source on the action bar's stack (a slot, a stat icon) is read from the whole stack: the explanation stands
+            // above the stat bar and life line, never over them.
+            FBox2D Source=Over;
+            const FBox2D Stack=LocalBox(BandStackBox);
+            const bool bOnStack=Stack.bIsValid&&Stack.Intersect(Over);
+            if(bOnStack){Source.Min.Y=FMath::Min(Source.Min.Y,Stack.Min.Y);}
+            TArray<FBox2D,TInlineAllocator<10>> Avoid;
+            for(const UWidget* Other:{static_cast<const UWidget*>(TargetCard.Get()),static_cast<const UWidget*>(MapColumn.Get()),
+                static_cast<const UWidget*>(EventFeedPanel.Get()),static_cast<const UWidget*>(PromptFrame.Get()),
+                static_cast<const UWidget*>(DeathBanner.Get()),static_cast<const UWidget*>(RestActionsPanel.Get()),
+                static_cast<const UWidget*>(PhaseBanner.Get()),static_cast<const UWidget*>(NetSpikePanel.Get()),static_cast<const UWidget*>(DiagnosticsPanel.Get())})
+            {const FBox2D Box=LocalBox(Other);if(Box.bIsValid){Avoid.Add(Box);}}
+            if(!bOnStack&&Stack.bIsValid){Avoid.Add(Stack);}
+            const FVector2D Dock(Screen.X-HudSafeSide-PopupSize.X,FMath::RoundToFloat(float(Screen.Y)*HudExplainDockTop));
+            const LDHUD::FExplainPlace Placed=LDHUD::PlaceExplanation(Source,PopupSize,Screen,Avoid,8.f,HudSafeSide*.5f,Dock);
+            const FVector2D Place(FMath::RoundToFloat(float(Placed.TopLeft.X)),FMath::RoundToFloat(float(Placed.TopLeft.Y)));
             if(!ActionDetailSlot->GetPosition().Equals(Place,.5f)){ActionDetailSlot->SetPosition(Place);}
+            ExplainBox=FBox2D(Place,Place+PopupSize);
         }
+        else{ExplainBox=FBox2D(ForceInit);}
     }
 
     const ALDWorldViewRelay* Relay=PC->LocalView();
@@ -3098,10 +3169,19 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     const bool bShowTarget=(bSelected||bLostVisionGhost)&&!bWorkshopOpen;
     HudSetShown(TargetCard,bShowTarget,ESlateVisibility::Visible);
     bReadModelLive|=bLostVisionGhost;
+    if(TargetCardSlot)
+    {
+        // The final's guidance strip keeps the first top-centre row; the card stands on the second, never over it.
+        const float Top=TurfBarView.bShown
+            ?FMath::RoundToFloat(float(GetCachedGeometry().GetLocalSize().Y)*HudTurfBarTop+HudTurfBarH+HudRowGap):HudSafeTop;
+        const FVector2D Where(0.f,Top);
+        if(!TargetCardSlot->GetPosition().Equals(Where,.5f)){TargetCardSlot->SetPosition(Where);}
+    }
     if(bShowTarget)
     {
         TargetCard->SetRenderOpacity(bLostVisionGhost?.55f:1.f);
         const LDHUD::FObservedCard& Card=LastTargetCard;
+        const TArray<LDHUD::FObservedCard::FStatusChip> Chips=LDHUD::FoldStatusChips(Card.StatusChips,HudTargetStatusMax);
         // The name (with the lost-vision mark), the public level and the health figure; the plate, bar and momentum are
         // painted from TargetPaint.
         FString NameLine=Card.Name;
@@ -3127,7 +3207,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         TargetPaint.bMomentum=Card.bMomentum;TargetPaint.Momentum=Card.Momentum.Fraction;
         if(Card.bMomentum&&TargetBarSpot->GetToolTipText().ToString()!=Card.Momentum.Text){TargetBarSpot->SetToolTipText(FText::FromString(Card.Momentum.Text));}
         // The status squares: grown on demand, the unused ones collapsed.
-        while(TargetStatusTiles.Num()<Card.StatusChips.Num())
+        while(TargetStatusTiles.Num()<Chips.Num())
         {
             UTextBlock* Glyph=LDWidgets::Text(WidgetTree,TEXT(""),LDHUDStyle::TypeSmall);Glyph->SetAutoWrapText(false);HudFace(Glyph,true,0);Glyph->SetJustification(ETextJustify::Center);
             auto* Rim=WidgetTree->ConstructWidget<UBorder>();Rim->SetBrush(HudRound(0.f,LDHUDStyle::Rim,LDBroadcast::RuleWidth));
@@ -3143,20 +3223,21 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             TargetStatusRow->AddChildToWrapBox(Side);
             TargetStatusTiles.Add(Side);TargetStatusRims.Add(Rim);TargetStatusIcons.Add(Icon);TargetStatusGlyphs.Add(Glyph);TargetStatusStacks.Add(Stack);
         }
-        HudSetShown(TargetStatusRow,!Card.StatusChips.IsEmpty(),ESlateVisibility::SelfHitTestInvisible);
+        HudSetShown(TargetStatusRow,!Chips.IsEmpty(),ESlateVisibility::SelfHitTestInvisible);
         for(int32 Index=0;Index<TargetStatusTiles.Num();++Index)
         {
-            const bool bUsed=Card.StatusChips.IsValidIndex(Index);
+            const bool bUsed=Chips.IsValidIndex(Index);
             HudSetShown(TargetStatusTiles[Index],bUsed,ESlateVisibility::Visible);
             if(!bUsed){continue;}
-            const LDHUD::FObservedCard::FStatusChip& Chip=Card.StatusChips[Index];
+            const LDHUD::FObservedCard::FStatusChip& Chip=Chips[Index];
             if(!TargetStatusTiles[Index]->GetToolTipText().ToString().Equals(Chip.Tip,ESearchCase::CaseSensitive))
             {TargetStatusTiles[Index]->SetToolTipText(FText::FromString(Chip.Tip));}
             const FLinearColor Edge=Chip.bPositive?(bColorblind?FLinearColor(.25f,.68f,1.f):LDHUDStyle::StatusPositive)
                 :(bColorblind?FLinearColor(1.f,.52f,.10f):LDHUDStyle::StatusNegative);
             if(TargetStatusRims[Index]->Background.OutlineSettings.Color!=FSlateColor(Edge))
             {TargetStatusRims[Index]->SetBrush(HudRound(0.f,Edge,LDBroadcast::RuleWidth));TargetStatusRims[Index]->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.9f));}
-            const bool bPicture=LDUIIcons::Apply(TargetStatusIcons[Index],Chip.IconId,0.f);
+            const bool bPicture=!Chip.bFolded&&LDUIIcons::Apply(TargetStatusIcons[Index],Chip.IconId,0.f);
+            if(Chip.bFolded){TargetStatusIcons[Index]->SetVisibility(ESlateVisibility::Collapsed);}
             HudSetText(TargetStatusGlyphs[Index],bPicture?FString():Chip.Glyph);
             TargetStatusGlyphs[Index]->SetColorAndOpacity(FSlateColor(Edge));
             HudSetText(TargetStatusStacks[Index],Chip.Stacks>1?FString::FromInt(Chip.Stacks):FString());
@@ -3280,11 +3361,21 @@ void ULDHUD::PresentPersonalLane(double UiNow,bool bShown)
         HudSetShown(PersonalLaneLeadTexts[Row],!Item.Lead.IsEmpty(),ESlateVisibility::HitTestInvisible);
         HudSetText(PersonalLaneTexts[Row],Item.Count>1?Item.Text+TEXT(" ")+LDTerms::CopiesBadge(Item.Count):Item.Text);
     }
-    // The lane stands on the action bar's stack (stat bar, life line, band), whatever it shows.
+    // The lane stands on the action bar's stack (stat bar, life line, band), whatever it shows; over an explanation that
+    // reaches into its column it yields upward to stand on the explanation instead.
     if(PersonalLaneSlot&&BandStackBox)
     {
         const float StackH=float(BandStackBox->GetDesiredSize().Y);
-        const FVector2D Where(0.f,-FMath::RoundToFloat(HudSafeBottom+(StackH>1.f?StackH:HudStripH)+HudLaneGap));
+        float Lift=HudSafeBottom+(StackH>1.f?StackH:HudStripH)+HudLaneGap;
+        if(bLane&&ExplainBox.bIsValid)
+        {
+            const FVector2D Screen=GetCachedGeometry().GetLocalSize();
+            const FVector2D Lane=PersonalLaneBox->GetDesiredSize();
+            const float LaneBottom=float(Screen.Y)-Lift;
+            const FBox2D LaneBox(FVector2D(Screen.X*.5-Lane.X*.5,LaneBottom-Lane.Y),FVector2D(Screen.X*.5+Lane.X*.5,LaneBottom));
+            if(LaneBox.Intersect(ExplainBox)){Lift=float(Screen.Y-ExplainBox.Min.Y)+HudLaneGap;}
+        }
+        const FVector2D Where(0.f,-FMath::RoundToFloat(Lift));
         if(!PersonalLaneSlot->GetPosition().Equals(Where,.5f)){PersonalLaneSlot->SetPosition(Where);}
     }
 }
@@ -3519,7 +3610,11 @@ void ULDHUD::RefreshScoreboard(const ALDGameState& Public,const FLDOwnerState& O
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(!PC){return;}
     const FKey Key=PC->BindingKey(TEXT("Scoreboard"));
-    const bool bHeld=Key.IsValid()&&PC->IsInputKeyDown(Key)&&!PC->IsWorldInputCaptured();
+    // The board replaces the build page while held; over an open stat ring it waits for the ring to close.
+    ScoreHold=LDHUD::ScoreboardHold(Key.IsValid()&&PC->IsInputKeyDown(Key),PC->IsWorldInputCaptured(),Workshop&&Workshop->IsRingActive());
+    const bool bHeld=ScoreHold==LDHUD::EScoreboardHold::Board;
+    HudSetShown(ScoreWaitHint,ScoreHold==LDHUD::EScoreboardHold::ReleaseRing,ESlateVisibility::HitTestInvisible);
+    if(WorkshopGround){HudSetShown(WorkshopGround,!bHeld,ESlateVisibility::HitTestInvisible);}
     HudSetShown(ScorePanel,bHeld,ESlateVisibility::HitTestInvisible);
     if(bHeld&&!bScoreboardSounded){LDWidgets::PlayCue(this,ELDAudioCue::UIScoreboard);}
     bScoreboardSounded=bHeld;
@@ -4089,9 +4184,10 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             +(bLifeRow?Gap+LifeW:0.f)+(ClockW>0.f?Gap+ClockW:0.f);
         const float SeatsW=V.Seats.IsEmpty()?0.f:float(V.Seats.Num())*(PlateW+SeatGap)-SeatGap;
         const float W=Pad*2.f+FMath::Max(FirstW,SeatsW);
-        const float H=Pad+RowH+6.f+PipH+PipGap+PlateH+PipGap+MiniH+Pad;
-        const float X0=FMath::RoundToFloat(float(Size.X)*.5f-W*.5f),Y0=float(Size.Y)*.06f,Mid=Y0+Pad+RowH*.5f;
+        const float H=HudTurfBarH;
+        const float X0=FMath::RoundToFloat(float(Size.X)*.5f-W*.5f),Y0=float(Size.Y)*HudTurfBarTop,Mid=Y0+Pad+RowH*.5f;
         LDBroadcastPaint::FillSlab(P,P.Layer+6,FBox2D(FVector2D(X0,Y0),FVector2D(X0+W,Y0+H)),LDBroadcast::Ink.CopyWithNewOpacity(.94f));
+        TurfBarAbsolute=FBox2D(P.Geometry.LocalToAbsolute(FVector2D(X0,Y0)),P.Geometry.LocalToAbsolute(FVector2D(X0+W,Y0+H)));
         const float Pulse=.55f+.45f*float(FMath::Abs(FMath::Sin(FPlatformTime::Seconds()*4.)));
         // The emblem: a gold diamond on an ink rim.
         {

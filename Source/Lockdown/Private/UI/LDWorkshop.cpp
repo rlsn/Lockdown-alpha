@@ -16,6 +16,7 @@
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDChoicesPanel.h"
 #include "UI/LDComponentStorage.h"
+#include "UI/LDHUDModel.h"
 #include "UI/LDStatBar.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIFonts.h"
@@ -510,6 +511,7 @@ bool ULDWorkshop::IsRingActive() const
 {
     if(IsOpen()||!Latest.bShown||!Ring.bValid||Ring.Stats.IsEmpty()){return false;}
     if(bPinnedRing){return true;}
+    if(Latest.bVeiled){return false;}
     if(const ALDPlayerController* PC=GetOwningPlayer<ALDPlayerController>())
     {
         const FKey Key=PC->BindingKey(TEXT("Details"));
@@ -752,7 +754,7 @@ void ULDWorkshop::Present(const FInput& Input,const FGeometry*)
 }
 void ULDWorkshop::ApplyVisibility()
 {
-    const ESlateVisibility Wanted=!bWantShown?ESlateVisibility::Collapsed:bTakesPointer?ESlateVisibility::Visible:ESlateVisibility::HitTestInvisible;
+    const ESlateVisibility Wanted=!bWantShown||Latest.bVeiled?ESlateVisibility::Collapsed:bTakesPointer?ESlateVisibility::Visible:ESlateVisibility::HitTestInvisible;
     if(GetVisibility()!=Wanted){SetVisibility(Wanted);}
 }
 void ULDWorkshop::Rebuild()
@@ -955,6 +957,18 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                 else{RingAnchorRaw=L.Size*.5;}
             }
             else{RingAnchorRaw=L.Size*.5;}
+            if(PinnedRingOrigin.X<0.||PinnedRingOrigin.Y<0.)
+            {
+                // Opened clear of the HUD's standing blocks, then locked there while the ring stays open.
+                TArray<FBox2D,TInlineAllocator<12>> Avoid;
+                for(const FSlateRect& R:Latest.Avoid)
+                {
+                    const FVector2D A=Geometry.AbsoluteToLocal(FVector2D(R.Left,R.Top)),B=Geometry.AbsoluteToLocal(FVector2D(R.Right,R.Bottom));
+                    Avoid.Add(FBox2D(FVector2D::Min(A,B),FVector2D::Max(A,B)));
+                }
+                const float Reach=(RingOuter+RingEdgePad)*U;
+                RingAnchorRaw=LDHUD::AvoidingCentre(RingAnchorRaw,FVector2D(Reach),L.Size,Avoid,0.f,24.f*U);
+            }
         }
         else if(!bRing)
         {
@@ -1367,9 +1381,12 @@ void ULDWorkshop::LayoutCard()
     const float U=L.U,F=L.F;
     const FBoxHit* Over=L.Boxes.FindByPredicate([&Shown0](const FBoxHit& Each){return Each.Hit==Shown0;});
     if(!Over){return;}
-    // Its height: the name, the gain and cost lines (wrapped), the target and the numbers.
-    const float W=(Shown0.Kind==EHit::Rules?500.f:HoverWidth)*U,TextW=W-50.f*U;
+    // Its height at a width: the name, the gain and cost lines (wrapped), the target and the numbers.
     const FSlateFontInfo Body=Face(EFace::Regular,18.f,F);
+    const FSlateFontInfo Small=Face(EFace::Regular,15.f,F);
+    auto HeightAt=[&](float W)
+    {
+    const float TextW=W-50.f*U;
     float H=16.f*U+30.f*F;
     for(const FString& Line:Info.Gains){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
     for(const FString& Line:Info.Costs){H+=LDRingPaint::Wrap(Line,Body,TextW,FullLines).Num()*25.f*F;}
@@ -1378,17 +1395,23 @@ void ULDWorkshop::LayoutCard()
     if(!Info.Delta.IsEmpty()){H+=25.f*F;}
     if(!Info.Extra.IsEmpty()){H+=LDRingPaint::Wrap(Info.Extra,Body,TextW+18.f*U,FullLines).Num()*25.f*F;}
     // The formulas under a rule, then the copies line.
-    const FSlateFontInfo Small=Face(EFace::Regular,15.f,F);
     if(!Info.Formula.IsEmpty()){H+=10.f*U;}
     for(const FString& Line:Info.Formula){H+=LDRingPaint::Wrap(Line,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Inert.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(TEXT("在这个技能上不生效：")+Info.Inert,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Stack.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(Info.Stack,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Hint.IsEmpty()){H+=8.f*U+LDRingPaint::Wrap(Info.Hint,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
-    H+=14.f*U;
+    return H+14.f*U;
+    };
+    // Full text, no scrolling: a card taller than the room above the band widens into the centre corridor until it fits.
+    const float Floor=(L.Band.bIsValid?float(L.Band.Min.Y):float(L.Size.Y))-8.f*U;
+    const float Room=Floor-8.f*U;
+    const float Corridor=L.Left.bIsValid&&L.Right.bIsValid?float(L.Right.Min.X-L.Left.Max.X)-20.f*U:float(L.Size.X)-16.f*U;
+    float W=(Shown0.Kind==EHit::Rules?500.f:HoverWidth)*U;
+    float H=HeightAt(W);
+    while(H>Room&&W+40.f*U<=Corridor){W+=40.f*U;H=HeightAt(W);}
     // Beside the hovered part, towards the centre: left of the right wing, right of the left wing.
     const bool bLeft=Over->Box.GetCenter().X<L.Size.X*.5;
     const float X=bLeft?float(L.Left.Max.X)+12.f*U:float(L.Right.Min.X)-8.f*U-W;
-    const float Floor=(L.Band.bIsValid?float(L.Band.Min.Y):float(L.Size.Y))-8.f*U;
     const float PreferredY=Shown0.Kind==EHit::Rules?BodyTop*U:float(Over->Box.Min.Y);
     const float Y=FMath::Clamp(PreferredY,8.f*U,FMath::Max(8.f*U,Floor-H));
     L.Card=FBox2D(FVector2D(X,Y),FVector2D(X+W,Y+H));
@@ -1424,9 +1447,18 @@ int32 ULDWorkshop::RingStatAt(FVector2D Local) const
     if(LocalDeg<3.f||LocalDeg>Step-3.f){return INDEX_NONE;}
     return Index;
 }
+FBox2D ULDWorkshop::RingAbsoluteBounds() const
+{
+    const FLayout& L=Layout;
+    if(!IsRingActive()||L.RingOuter<=0.f||!GetCachedWidget().IsValid()){return FBox2D(ForceInit);}
+    FBox2D Local(L.RingCentre-FVector2D(L.RingOuter),L.RingCentre+FVector2D(L.RingOuter));
+    if(L.RingCallout.bIsValid){Local+=L.RingCallout;}
+    const FGeometry& G=GetCachedGeometry();
+    return FBox2D(G.LocalToAbsolute(Local.Min),G.LocalToAbsolute(Local.Max));
+}
 bool ULDWorkshop::IsHit(FVector2D Absolute) const
 {
-    if(!Ring.bValid||!Latest.bShown||!GetCachedWidget().IsValid()){return false;}
+    if(!Ring.bValid||!Latest.bShown||Latest.bVeiled||!GetCachedWidget().IsValid()){return false;}
     return !HitAt(GetCachedGeometry().AbsoluteToLocal(Absolute)).IsNone();
 }
 TArray<FString> ULDWorkshop::LayoutProblems() const
@@ -1471,6 +1503,7 @@ TArray<FString> ULDWorkshop::LayoutProblems() const
                 if(Touches(L.Card,Over->Box)){Out.Add(TEXT("the hover card covers the hovered part"));}
             }
             if(Touches(L.Card,L.Left)||Touches(L.Card,L.Right)){Out.Add(TEXT("the hover card covers a wing"));}
+            if(L.Band.bIsValid&&Touches(L.Card,L.Band)){Out.Add(TEXT("the hover card reaches the HUD band"));}
         }
     }
     return Out;

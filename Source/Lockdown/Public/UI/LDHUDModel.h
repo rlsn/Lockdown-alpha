@@ -604,6 +604,8 @@ namespace LDHUD
             FString Tip;
             bool bPositive=true;
             uint8 Stacks=1;
+            // FoldStatusChips' "+N" chip: Glyph is "+N", Tip lists every folded status.
+            bool bFolded=false;
         };
         TArray<FStatusChip> StatusChips;
         // A visible contender's Q/W/E actives (#112 §10, #198 single level): key, display name and icon; never cooldowns.
@@ -624,6 +626,31 @@ namespace LDHUD
     // SC-07 whitelist only: name, level, HP, MP, public statuses and the Q/W/E actives.
     LOCKDOWN_API FObservedCard ObservedCard(const FLDObservedUnitView& Unit,const FString& ContenderName,const FLDDemoContentDefinitions* Content,double SampledAtServerSec);
     LOCKDOWN_API FString ObservedUnit(const FLDObservedUnitView& Unit,const FString& ContenderName,const FLDDemoContentDefinitions* Content,double SampledAtServerSec);
+    // The target card's status row within MaxShown squares: harmful statuses (control among them) before helpful ones, each
+    // group in its own order; past the budget the rest fold into one "+N" square whose tooltip names them all. None is lost.
+    LOCKDOWN_API TArray<FObservedCard::FStatusChip> FoldStatusChips(TConstArrayView<FObservedCard::FStatusChip> Chips,int32 MaxShown);
+
+    // Screen zones (VISION_AND_UI.md 界面分区与共存): pure placement rules, in one screen space.
+    // An explanation of Size for Source: above it, below it, right of it, left of it (each kept on screen inside Edge), the first
+    // that covers neither Source nor any Avoid box; else Dock (a fixed explanation dock, its top-left) when that is clear;
+    // else whichever of them covers the least.
+    struct FExplainPlace
+    {
+        FVector2D TopLeft=FVector2D::ZeroVector;
+        bool bDocked=false;
+        // Some Avoid box is still covered (no candidate was clear).
+        bool bCovers=false;
+    };
+    LOCKDOWN_API FExplainPlace PlaceExplanation(const FBox2D& Source,const FVector2D& Size,const FVector2D& Screen,TConstArrayView<FBox2D> Avoid,
+        float Gap,float Edge,const FVector2D& Dock);
+    // The centre nearest Wanted for a body of HalfExtent that stays on screen inside Edge and covers no Avoid box, searched
+    // on rings of Step; Wanted (kept on screen) when nothing within the screen is clear.
+    LOCKDOWN_API FVector2D AvoidingCentre(const FVector2D& Wanted,const FVector2D& HalfExtent,const FVector2D& Screen,TConstArrayView<FBox2D> Avoid,
+        float Edge,float Step);
+    // Holding the scoreboard key: the board replaces the build page; while the C ring is open the board waits for C's
+    // release (the ring's draft is neither dropped nor committed early).
+    enum class EScoreboardHold : uint8 { None, Board, ReleaseRing };
+    LOCKDOWN_API EScoreboardHold ScoreboardHold(bool bKeyDown,bool bInputCaptured,bool bRingActive);
 
     // Typed parameters of approved content (CONTENT 12.5): prose comes from the display table, numbers only from the
     // immutable snapshot fields, formatted here without recomputing any battle formula.

@@ -3331,4 +3331,66 @@ bool FLDHUDCraftPayloadLinesTest::RunTest(const FString&)
     TestTrue(TEXT("The shield line"),Body.Contains(FString::Printf(TEXT("%s 70 · 3s"),LDTerms::Shield)));
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDStatusFoldTest,"Lockdown.Rules.HUDStatusFold",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDStatusFoldTest::RunTest(const FString&)
+{
+    using FChip=LDHUD::FObservedCard::FStatusChip;
+    const auto Make=[](const TCHAR* Tip,bool bPositive){FChip Chip;Chip.Tip=Tip;Chip.Glyph=Tip;Chip.bPositive=bPositive;return Chip;};
+    const TArray<FChip> Chips={Make(TEXT("A+"),true),Make(TEXT("B-"),false),Make(TEXT("C+"),true),Make(TEXT("D-"),false),Make(TEXT("E+"),true)};
+    const TArray<FChip> All=LDHUD::FoldStatusChips(Chips,8);
+    TestTrue(TEXT("Within the budget nothing folds; harmful first, each group in order"),All.Num()==5&&All[0].Tip==TEXT("B-")&&All[1].Tip==TEXT("D-")
+        &&All[2].Tip==TEXT("A+")&&All[4].Tip==TEXT("E+")&&!All[4].bFolded);
+    const TArray<FChip> Folded=LDHUD::FoldStatusChips(Chips,3);
+    TestEqual(TEXT("The row keeps its budget"),Folded.Num(),3);
+    TestTrue(TEXT("Harmful statuses stay in sight"),Folded[0].Tip==TEXT("B-")&&Folded[1].Tip==TEXT("D-"));
+    TestTrue(TEXT("The rest fold into one +N square"),Folded[2].bFolded&&Folded[2].Glyph==TEXT("+3")&&Folded[2].bPositive);
+    TestEqual(TEXT("The folded square names every folded status"),Folded[2].Tip,FString(TEXT("A+\nC+\nE+")));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDExplainPlacementTest,"Lockdown.Rules.HUDExplainPlacement",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDExplainPlacementTest::RunTest(const FString&)
+{
+    const FVector2D Screen(1920.,1080.),Size(400.,200.),Dock(1500.,280.);
+    const FBox2D Source(FVector2D(900.,800.),FVector2D(1000.,860.));
+    const LDHUD::FExplainPlace Clear=LDHUD::PlaceExplanation(Source,Size,Screen,{},8.f,16.f,Dock);
+    TestTrue(TEXT("Clear space: right above its source"),!Clear.bDocked&&!Clear.bCovers&&Clear.TopLeft.Equals(FVector2D(750.,592.)));
+    const TArray<FBox2D> Above={FBox2D(FVector2D(0.,500.),FVector2D(1920.,795.))};
+    const LDHUD::FExplainPlace Below=LDHUD::PlaceExplanation(Source,Size,Screen,Above,8.f,16.f,Dock);
+    TestTrue(TEXT("Blocked above: below, kept on screen"),!Below.bDocked&&!Below.bCovers&&Below.TopLeft.Y>=860.&&Below.TopLeft.Y+Size.Y<=Screen.Y-16.);
+    const TArray<FBox2D> Ring={FBox2D(FVector2D(0.,500.),FVector2D(1920.,1080.))};
+    const LDHUD::FExplainPlace Docked=LDHUD::PlaceExplanation(Source,Size,Screen,Ring,8.f,16.f,Dock);
+    TestTrue(TEXT("No room near the source: the fixed dock"),Docked.bDocked&&!Docked.bCovers&&Docked.TopLeft.Equals(Dock));
+    const TArray<FBox2D> Full={FBox2D(FVector2D(0.,0.),Screen)};
+    const LDHUD::FExplainPlace Least=LDHUD::PlaceExplanation(Source,Size,Screen,Full,8.f,16.f,Dock);
+    TestTrue(TEXT("Nothing clear: reported as covering, still on screen"),Least.bCovers&&Least.TopLeft.X>=16.&&Least.TopLeft.Y>=16.);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDAvoidingCentreTest,"Lockdown.Rules.HUDAvoidingCentre",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDAvoidingCentreTest::RunTest(const FString&)
+{
+    const FVector2D Screen(1920.,1080.),Half(170.,170.);
+    TestTrue(TEXT("A clear wish stays"),LDHUD::AvoidingCentre(FVector2D(960.,540.),Half,Screen,{},0.f,24.f).Equals(FVector2D(960.,540.)));
+    TestTrue(TEXT("Off-screen wishes are pulled in"),LDHUD::AvoidingCentre(FVector2D(10.,10.),Half,Screen,{},0.f,24.f).Equals(FVector2D(170.,170.)));
+    const TArray<FBox2D> Band={FBox2D(FVector2D(0.,880.),FVector2D(1920.,1080.))};
+    const FVector2D Moved=LDHUD::AvoidingCentre(FVector2D(960.,900.),Half,Screen,Band,0.f,24.f);
+    TestTrue(TEXT("The ring steps off the HUD band"),Moved.Y+170.<=880.+.01&&Moved.Y>=600.);
+    TestTrue(TEXT("To the nearest clear spot"),FMath::Abs(Moved.X-960.)<=48.);
+    const TArray<FBox2D> Full={FBox2D(FVector2D(0.,0.),Screen)};
+    TestTrue(TEXT("No clear spot: the wish, kept on screen"),LDHUD::AvoidingCentre(FVector2D(960.,540.),Half,Screen,Full,0.f,96.f).Equals(FVector2D(960.,540.)));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDScoreboardHoldTest,"Lockdown.Rules.HUDTabBoardHold",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDScoreboardHoldTest::RunTest(const FString&)
+{
+    using LDHUD::EScoreboardHold;
+    TestTrue(TEXT("Key up: nothing"),LDHUD::ScoreboardHold(false,false,false)==EScoreboardHold::None&&LDHUD::ScoreboardHold(false,false,true)==EScoreboardHold::None);
+    TestTrue(TEXT("Held: the board replaces the build page"),LDHUD::ScoreboardHold(true,false,false)==EScoreboardHold::Board);
+    TestTrue(TEXT("Held over an open C ring: wait for C's release"),LDHUD::ScoreboardHold(true,false,true)==EScoreboardHold::ReleaseRing);
+    TestTrue(TEXT("Captured input (chat, menus): nothing"),LDHUD::ScoreboardHold(true,true,false)==EScoreboardHold::None);
+    return true;
+}
 #endif

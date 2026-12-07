@@ -1458,7 +1458,19 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             }
             return false;
         };
-        if(OnChrome(Bottom)){continue;}
+        // The current target and the emblem carrier are never dropped for HUD chrome: they step to the nearest clear spot
+        // within a short reach of the body, else keep their own place under the HUD.
+        const bool bKeep=Entry.bFocused||!Entry.Carrier.IsEmpty();
+        if(OnChrome(Bottom))
+        {
+            if(!bKeep){continue;}
+            const float Reach=FMath::Max(120.f,Entry.Height*2.f);
+            for(float Step=8.f;Step<=Reach;Step+=8.f)
+            {
+                if(Bottom-Step>=Entry.Height&&!OnChrome(Bottom-Step)){Bottom-=Step;break;}
+                if(Bottom+Step<=Size.Y&&!OnChrome(Bottom+Step)){Bottom+=Step;break;}
+            }
+        }
         for(bool bMoved=true;bMoved;)
         {
             bMoved=false;
@@ -1481,7 +1493,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             }
             if(Bottom>Size.Y){continue;}
         }
-        if(OnChrome(Bottom)){continue;}
+        if(!bKeep&&OnChrome(Bottom)){continue;}
         if(Bottom<Entry.Height){continue;}
         Placed.Add(FSlateRect(Left,Bottom-Entry.Height,Right,Bottom+Entry.Below));
         const LDWorldLabels::FLabel& Label=Entry.Label;
