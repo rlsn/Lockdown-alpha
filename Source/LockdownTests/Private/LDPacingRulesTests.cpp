@@ -299,12 +299,12 @@ bool FLDPacingRespawnChoiceTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!LDPacingRulesTesting::Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
-    bool bGood = TestTrue(TEXT("Approved: 6 s + 0.5 s per level, three candidates, 6 s to choose"),
-        P.RespawnBaseMs == 6000 && P.RespawnPerLevelMs == 500 && P.SpawnChoiceCount == 3 && P.SpawnChoiceMs == 6000);
-    bGood &= TestEqual(TEXT("Level 1 waits 6.5 s"), LDPacing::FieldRespawnWaitMs(P, 1, false), int64(6500));
-    bGood &= TestEqual(TEXT("Level 10 waits 11 s"), LDPacing::FieldRespawnWaitMs(P, 10, false), int64(11000));
+    bool bGood = TestTrue(TEXT("Approved: 6 s + 0.8 s per level, three candidates, 6 s to choose"),
+        P.RespawnBaseMs == 6000 && P.RespawnPerLevelMs == 800 && P.SpawnChoiceCount == 3 && P.SpawnChoiceMs == 6000);
+    bGood &= TestEqual(TEXT("Level 1 waits 6.8 s"), LDPacing::FieldRespawnWaitMs(P, 1, false), int64(6800));
+    bGood &= TestEqual(TEXT("Level 10 waits 14 s"), LDPacing::FieldRespawnWaitMs(P, 10, false), int64(14000));
     bGood &= TestEqual(TEXT("Exam week adds its approved bonus"), LDPacing::FieldRespawnWaitMs(P, 10, true),
-        int64(11000) + P.Daily.ExamRespawnBonusMs);
+        int64(14000) + P.Daily.ExamRespawnBonusMs);
     const TArray<FName> Anchors = {TEXT("spawn_0"), TEXT("spawn_1"), TEXT("spawn_2"), TEXT("spawn_3"), TEXT("spawn_4"), TEXT("spawn_5")};
     TArray<FName> Drawn, Again;
     LDFieldPacing::DrawCandidates(42, 7, Anchors, P.SpawnChoiceCount, Drawn);

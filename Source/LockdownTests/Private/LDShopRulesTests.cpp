@@ -92,7 +92,7 @@ bool FLDGrowthShopStockTest::RunTest(const FString& Parameters)
         [](const FLDShopSlot& A, const FLDShopSlot& B) { return A.Kind == B.Kind && A.Definition == B.Definition; }));
     bGood &= TestEqual(TEXT("Prices: card, build-card offer"), FString::Printf(TEXT("%d/%d"),
         LDProgression::ShopPrice(Content.Parameters, ELDShopItemKind::Card, Progression.Shop),
-        LDProgression::ShopBuildCardPrice(Content.Parameters, Progression.Shop)), FString::Printf(TEXT("%d/%d"), 2, 3));
+        LDProgression::ShopBuildCardPrice(Content.Parameters, Progression.Shop)), FString::Printf(TEXT("%d/%d"), 3, 3));
     {
         // Spec §11.1 sale day: every price halves, rounded up; the free first refresh stays free.
         FLDShopState Sale = Progression.Shop;
@@ -100,7 +100,7 @@ bool FLDGrowthShopStockTest::RunTest(const FString& Parameters)
         bGood &= TestEqual(TEXT("Sale-day prices: card, build-card offer, first refresh"), FString::Printf(TEXT("%d/%d/%d"),
             LDProgression::ShopPrice(Content.Parameters, ELDShopItemKind::Card, Sale),
             LDProgression::ShopBuildCardPrice(Content.Parameters, Sale), LDProgression::ShopRefreshPrice(Content.Parameters, Sale)),
-            FString::Printf(TEXT("%d/%d/%d"), 1, 2, 0));
+            FString::Printf(TEXT("%d/%d/%d"), 2, 2, 0));
     }
     // The vocabulary weighting favours cards sharing the build's keys in the weighted slots (statistically over many seeds).
     int32 Weighted = 0, Plain = 0;
@@ -369,7 +369,7 @@ bool FLDGrowthElementDropsTest::RunTest(const FString& Parameters)
     // Approved rates: only level-ups and kills drop element offers (ELEMENT.*DropChance).
     const FLDDemoElementDropParameters& M = Content.Parameters.ElementDrop;
     bGood &= TestEqual(TEXT("Element drop chances"), FString::Printf(TEXT("%lld/%lld"), M.LevelChanceBp, M.KillChanceBp),
-        FString(TEXT("800/2500")));
+        FString(TEXT("1500/1500")));
     // With a card offer every two levels (L2, L4, L6), levels 3 and 5 of 1 -> 6 roll for an element drop.
     bGood &= TestTrue(TEXT("Non-offer levels roll for an element drop"),
         LDProgression::ElementDropLevels(Content.Parameters.Cards, 1, 6) == TArray<int32>({3, 5}));

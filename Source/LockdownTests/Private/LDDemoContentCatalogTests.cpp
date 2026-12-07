@@ -1331,9 +1331,9 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The timed fields last 180, 240 and 300 s"), Definitions.Parameters.FieldSegmentsMs == TArray<int64>({180000, 240000, 300000}));
     const FLDDemoContentParameters& P = Definitions.Parameters;
     TestTrue(TEXT("Growth points and the build safe window are the approved values"),
-        P.OpeningPoints == 3 && P.PointsPerLevel == 3 && P.MaxLevelPointsXP == 400 && P.MaxLevelPoints == 2 && P.BuildSafeWindowMs == 4000);
-    TestTrue(TEXT("Skill growth is G(L) = 1 + 0.04 (L - 1)"),
-        P.SkillGrowthPerLevelBp == 400 && P.SkillRanks.CooldownFloorMs == 300);
+        P.OpeningPoints == 3 && P.PointsPerLevel == 3 && P.MaxLevelPointsXP == 1350 && P.MaxLevelPoints == 2 && P.BuildSafeWindowMs == 4000);
+    TestTrue(TEXT("Skill growth is G(L) = 1 + 0.09 (L - 1)"),
+        P.SkillGrowthPerLevelBp == 900 && P.SkillRanks.CooldownFloorMs == 300);
 
     const FLDDemoAbilityDefinition* Targeted = nullptr;
     if (!TestTrue(TEXT("craft_q_targeted resolves: ") + Error, Snapshot->FindAbility(TEXT("craft_q_targeted"), Targeted, Error))) { return false; }
@@ -1343,8 +1343,8 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Level 1 uses the authored G=1 values"),
         First->Effects[0].BaseP2 == 7500 && First->Effects[0].APRatioBp == 7500 && First->Effects[0].ADRatioBp == 0
         && First->MomentumCostP2 == 3000 && First->CooldownMs == 6000);
-    TestTrue(TEXT("Level 16 grows the base by G(16)=1.6 and keeps ratios, cost and cooldown"),
-        Top->Effects[0].BaseP2 == 12000 && Top->Effects[0].APRatioBp == 7500 && Top->Effects[0].ADRatioBp == 0
+    TestTrue(TEXT("Level 16 grows the base by G(16)=2.35 and keeps ratios, cost and cooldown"),
+        Top->Effects[0].BaseP2 == 17625 && Top->Effects[0].APRatioBp == 7500 && Top->Effects[0].ADRatioBp == 0
         && Top->MomentumCostP2 == 3000 && Top->CooldownMs == 6000);
     const FLDDemoAbilityDefinition Detached = *Targeted;
     TestTrue(TEXT("Levels outside 1..16 and abilities outside the snapshot have no value set"),
@@ -1363,7 +1363,7 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The token reads one stat of a single point"),
         PerPoint.bValue && PerPoint.bPerPoint && PerPoint.Field == LDDemoCardText::EField::Stat && PerPoint.Stat == S::APFlat);
     const FLDDemoStatBonus* Bonus = LDDemoCardText::FindPerPoint(*Brains, PerPoint);
-    TestTrue(TEXT("stat_brains answers its own per-point AP"), Bonus && Bonus->Stat == S::APFlat && Bonus->Amount == 650);
+    TestTrue(TEXT("stat_brains answers its own per-point AP"), Bonus && Bonus->Stat == S::APFlat && Bonus->Amount == 600);
     TestNull(TEXT("Another stat does not answer it"), LDDemoCardText::FindPerPoint(*Strength, PerPoint));
     TestNull(TEXT("An active's value set does not answer a per-point token"), LDDemoCardText::FindEffect(*First, PerPoint));
     for (const TCHAR* Bad : {TEXT("[per_point.amount]"), TEXT("[dash_boost.ratio]"), TEXT("[damage.cooldown_cut]"), TEXT("[cower.ratio]")})
@@ -1403,14 +1403,14 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         return false;
     }
     const FLDDemoContentDefinitions& Definitions = Snapshot->Get();
-    if (!TestEqual(TEXT("Twenty-nine body and eighty-four build cards"), Definitions.Cards.Num(), 113)) { return false; }
+    if (!TestEqual(TEXT("Twenty-nine body and eighty-seven build cards"), Definitions.Cards.Num(), 116)) { return false; }
     int32 Forms[int32(ELDCardForm::Count)] = {};
     int32 Types[int32(ELDCardType::Count)] = {};
     uint16 Previous = 199;
     for (const FLDDemoCardDefinition& Row : Definitions.Cards)
     {
-        TestTrue(FString::Printf(TEXT("%s has an ascending native id in 200-412"), *Row.Id),
-            Row.NativeId > Previous && Row.NativeId <= 412);
+        TestTrue(FString::Printf(TEXT("%s has an ascending native id in 200-420"), *Row.Id),
+            Row.NativeId > Previous && Row.NativeId <= 420);
         Previous = Row.NativeId;
         ++Forms[int32(Row.Form)];
         ++Types[int32(Row.Type)];
@@ -1425,14 +1425,14 @@ bool FLDDemoContentCardCatalogTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("FindCard resolves %s to its own row: %s"), *Row.Id, *Error),
             Snapshot->FindCard(Row.Id, Found, Error) && Found == &Row);
     }
-    TestTrue(TEXT("Twenty-nine body and eighty-four build cards; no skill, dash or medal card"),
+    TestTrue(TEXT("Twenty-nine body and eighty-seven build cards; no skill, dash or medal card"),
         Forms[int32(ELDCardForm::Skill)] == 0 && Forms[int32(ELDCardForm::Dash)] == 0
-        && Forms[int32(ELDCardForm::Body)] == 29 && Forms[int32(ELDCardForm::Medal)] == 0 && Forms[int32(ELDCardForm::Build)] == 84);
+        && Forms[int32(ELDCardForm::Body)] == 29 && Forms[int32(ELDCardForm::Medal)] == 0 && Forms[int32(ELDCardForm::Build)] == 87);
     TestTrue(TEXT("Every card type has cards"), Algo::AllOf(Types, [](int32 Count) { return Count > 0; }));
     const FLDDemoCardParameters& Cards = Definitions.Parameters.Cards;
     TestTrue(TEXT("Capacity 6 plus one per level, three-card offers, three free rerolls plus one per rest, offer weights fading over two rerolls"),
         Cards.CapacityBase == 6 && Cards.LevelsPerSlot == 1 &&Cards.OfferSize == 3 && Cards.FreeRerolls == 3
-        && Cards.RerollsPerRest == 1 && Cards.VocabWeightBp == 12000 && Cards.OfferScoreWeightBp == 5000 && Cards.RerollWeightFade == 2);
+        && Cards.RerollsPerRest == 1 && Cards.VocabWeightBp == 12000 && Cards.OfferScoreWeightBp == 2000 && Cards.RerollWeightFade == 2);
     TestTrue(TEXT("The chain guard is read"), Definitions.Parameters.ChainMaxDepth > 0 && Definitions.Parameters.ChainMaxEffectsPerStep > 0);
     const FLDDemoCardDefinition* Missing = nullptr;
     TestFalse(TEXT("An absent card stays absent"), Snapshot->FindCard(TEXT("card_missing"), Missing, Error));

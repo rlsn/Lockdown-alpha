@@ -393,16 +393,16 @@ bool RunStatPoints(FAutomationTestBase& Test)
     };
     const FLDDemoRational Zero = MakeRational(0);
     const TArray<FStatCase> Stats = {
-        {TEXT("stat_physique"), [](FExpectedAttributes& E) { E.MaxHPP2 = 252500; E.HPRegenPerSec = MakeRational(82, 25); },
-            EAttribute::MaxHP, MakeRational(540), Zero},
-        {TEXT("stat_thick_skin"), [](FExpectedAttributes& E) { E.ResistP2 = 7100; },
-            EAttribute::Resist, MakeRational(35), Zero},
-        {TEXT("stat_strength"), [](FExpectedAttributes& E) { E.ADP2 = 13680; E.CritChanceBp = 650; },
-            EAttribute::AD, MakeRational(38), Zero},
-        {TEXT("stat_brains"), [](FExpectedAttributes& E) { E.APP2 = 6500; E.CooldownHasteP2 = 1000; E.MomentumRegenPerSec = MakeRational(28, 5); },
-            EAttribute::AP, MakeRational(65), Zero},
-        {TEXT("stat_agility"), [](FExpectedAttributes& E) { E.AttackSpeed = MakeRational(2601, 2000); E.MoveSpeedCmPerSec = MakeRational(1272, 5); },
-            EAttribute::AttackSpeed, Zero, MakeRational(7, 20)},
+        {TEXT("stat_physique"), [](FExpectedAttributes& E) { E.MaxHPP2 = 262500; E.HPRegenPerSec = MakeRational(82, 25); },
+            EAttribute::MaxHP, MakeRational(640), Zero},
+        {TEXT("stat_thick_skin"), [](FExpectedAttributes& E) { E.ResistP2 = 8100; },
+            EAttribute::Resist, MakeRational(45), Zero},
+        {TEXT("stat_strength"), [](FExpectedAttributes& E) { E.ADP2 = 13480; E.CritChanceBp = 650; },
+            EAttribute::AD, MakeRational(36), Zero},
+        {TEXT("stat_brains"), [](FExpectedAttributes& E) { E.APP2 = 6000; E.CooldownHasteP2 = 1000; E.MomentumRegenPerSec = MakeRational(31, 5); },
+            EAttribute::AP, MakeRational(60), Zero},
+        {TEXT("stat_agility"), [](FExpectedAttributes& E) { E.AttackSpeed = MakeRational(2771, 2000); E.MoveSpeedCmPerSec = MakeRational(1272, 5); },
+            EAttribute::AttackSpeed, Zero, MakeRational(9, 20)},
     };
     if (!Test.TestEqual(TEXT("The approved catalog holds the five point-bought stats"), Catalog->Get().Stats.Num(), Stats.Num()))
     {
@@ -432,11 +432,11 @@ bool RunStatPoints(FAutomationTestBase& Test)
 
     // Points of several stats at level 6 (max HP 910, AD 87, attack speed 0.75 x 1.1, HP regeneration 2.2).
     FExpectedAttributes Mixed = ApprovedLevel(6);
-    Mixed.MaxHPP2 = 164700;
+    Mixed.MaxHPP2 = 167700;
     Mixed.HPRegenPerSec = MakeRational(119, 50);
-    Mixed.ADP2 = 9360;
+    Mixed.ADP2 = 9320;
     Mixed.CritChanceBp = 130;
-    Mixed.AttackSpeed = MakeRational(3859, 4000);
+    Mixed.AttackSpeed = MakeRational(3893, 4000);
     Mixed.MoveSpeedCmPerSec = MakeRational(6036, 25);
     FLDAttributeProjection Reversed;
     if (!ProjectBuild(Test, TEXT("Level 6 mixed points"), MakeBuild(6, {FLDStatPointsValue(TEXT("stat_physique"), 3),
@@ -449,11 +449,11 @@ bool RunStatPoints(FAutomationTestBase& Test)
     bGood &= ExpectAttributes(Test, TEXT("Level 6 mixed points"), Projection.Final, Mixed);
     bGood &= Test.TestTrue(TEXT("Point order changes neither attributes nor explanations"), SameAttributes(Projection, Reversed));
     bGood &= ExpectTerms(Test, TEXT("Mixed AD permanent choices"), Projection.Contributions[int32(EAttribute::AD)].PermanentChoices,
-        MakeRational(38, 5), Zero);
+        MakeRational(36, 5), Zero);
     bGood &= ExpectTerms(Test, TEXT("Mixed attack-speed growth stays its own term"),
         Projection.Contributions[int32(EAttribute::AttackSpeed)].LevelGrowth, Zero, MakeRational(1, 10));
     bGood &= ExpectTerms(Test, TEXT("Mixed attack-speed points"), Projection.Contributions[int32(EAttribute::AttackSpeed)].PermanentChoices,
-        Zero, MakeRational(7, 200));
+        Zero, MakeRational(9, 200));
     FLDAttributeProjection Plain;
     if (!ProjectBuild(Test, TEXT("Level 6 without points"), MakeBuild(6), *Catalog, Plain))
     {
@@ -498,13 +498,13 @@ bool RunCardStatPoints(FAutomationTestBase& Test)
         return false;
     }
     const FLDDemoRational Zero = MakeRational(0);
-    bool bGood = Test.TestEqual(TEXT("A physique card adds one physique point of max HP"), One.Final.MaxHPP2, Plain.Final.MaxHPP2 + 5400);
+    bool bGood = Test.TestEqual(TEXT("A physique card adds one physique point of max HP"), One.Final.MaxHPP2, Plain.Final.MaxHPP2 + 6400);
     bGood &= ExpectTerms(Test, TEXT("The card point sits in the Cards term"), One.Contributions[int32(EAttribute::MaxHP)].Cards,
-        MakeRational(54), Zero);
+        MakeRational(64), Zero);
     bGood &= ExpectTerms(Test, TEXT("A card point is no allocated choice"), One.Contributions[int32(EAttribute::MaxHP)].PermanentChoices,
         Zero, Zero);
-    bGood &= Test.TestEqual(TEXT("Each installed copy adds its own point"), Two.Final.MaxHPP2, Plain.Final.MaxHPP2 + 10800);
-    bGood &= Test.TestEqual(TEXT("Card and allocated points add alike"), Mixed.Final.ADP2, Plain.Final.ADP2 + 3 * 380);
+    bGood &= Test.TestEqual(TEXT("Each installed copy adds its own point"), Two.Final.MaxHPP2, Plain.Final.MaxHPP2 + 12800);
+    bGood &= Test.TestEqual(TEXT("Card and allocated points add alike"), Mixed.Final.ADP2, Plain.Final.ADP2 + 3 * 360);
     bGood &= Test.TestEqual(TEXT("A strength card adds its crit share too"), Mixed.Final.CritChanceBp, Plain.Final.CritChanceBp + 3 * 65);
     return bGood;
 }
@@ -576,31 +576,31 @@ bool RunEnvelope(FAutomationTestBase& Test)
     // Level 16 holds 3 + 15 x 3 = 48 points; every stat stays inside its bound with all of them except max HP (base 2060, AD 118,
     // resistances 48, HP regeneration 3.4, momentum regeneration 5, attack speed 0.75 x 1.3).
     if (!Envelope(TEXT("Physique envelope"), TEXT("stat_physique"), 48)) { return false; }
-    bool bGood = Test.TestEqual(TEXT("HP envelope is 2735 + 48 x 54, under the 20000 maximum"), Projection.Final.MaxHPP2, int64(532700));
+    bool bGood = Test.TestEqual(TEXT("HP envelope is 2735 + 48 x 64, under the 20000 maximum"), Projection.Final.MaxHPP2, int64(580700));
     bGood &= ExpectRational(Test, TEXT("HP regeneration envelope is 3.4 + 48 x 0.06"), Projection.Final.HPRegenPerSec, MakeRational(157, 25));
     if (!Envelope(TEXT("Thick skin envelope"), TEXT("stat_thick_skin"), 48)) { return false; }
-    bGood &= Test.TestTrue(TEXT("Resistance envelope is 48 + 48 x 3.5"), Projection.Final.ResistP2 == 21600);
+    bGood &= Test.TestTrue(TEXT("Resistance envelope is 48 + 48 x 4.5"), Projection.Final.ResistP2 == 26400);
     if (!Envelope(TEXT("Strength envelope"), TEXT("stat_strength"), 48)) { return false; }
-    bGood &= Test.TestTrue(TEXT("AD envelope is 118 + 48 x 3.8 with 48 x 0.65% crit"),
-        Projection.Final.ADP2 == 30040 && Projection.Final.CritChanceBp == 3120);
+    bGood &= Test.TestTrue(TEXT("AD envelope is 118 + 48 x 3.6 with 48 x 0.65% crit"),
+        Projection.Final.ADP2 == 29080 && Projection.Final.CritChanceBp == 3120);
     if (!Envelope(TEXT("Brains envelope"), TEXT("stat_brains"), 48)) { return false; }
-    bGood &= Test.TestTrue(TEXT("AP envelope is 48 x 6.5 with 48 haste"), Projection.Final.APP2 == 31200 && Projection.Final.CooldownHasteP2 == 4800);
-    bGood &= ExpectRational(Test, TEXT("Momentum regeneration envelope is 5 + 48 x 0.06"), Projection.Final.MomentumRegenPerSec, MakeRational(197, 25));
+    bGood &= Test.TestTrue(TEXT("AP envelope is 48 x 6 with 48 haste"), Projection.Final.APP2 == 28800 && Projection.Final.CooldownHasteP2 == 4800);
+    bGood &= ExpectRational(Test, TEXT("Momentum regeneration envelope is 5 + 48 x 0.12"), Projection.Final.MomentumRegenPerSec, MakeRational(269, 25));
     if (!Envelope(TEXT("Agility envelope"), TEXT("stat_agility"), 48)) { return false; }
-    bGood &= ExpectRational(Test, TEXT("Attack-speed envelope is 0.85 x 2.98"), Projection.Final.AttackSpeed, MakeRational(2533, 1000));
+    bGood &= ExpectRational(Test, TEXT("Attack-speed envelope is 0.85 x 3.46"), Projection.Final.AttackSpeed, MakeRational(2941, 1000));
     bGood &= ExpectRational(Test, TEXT("Move-speed envelope is 240 x 1.288"), Projection.Final.MoveSpeedCmPerSec, MakeRational(7728, 25));
-    bGood &= ExpectBasicTiming(Test, TEXT("Attack-speed envelope"), *Catalog, Projection.Final.AttackSpeed, 395, 61);
+    bGood &= ExpectBasicTiming(Test, TEXT("Attack-speed envelope"), *Catalog, Projection.Final.AttackSpeed, 341, 53);
 
-    // Past level 16 every full 240 XP adds 3 points; with the raised caps 78 points of one stat still stay inside its bound.
+    // Past level 16 XP keeps adding points; with the raised caps 78 points of one stat still stay inside its bound.
     if (!Envelope(TEXT("Brains past level 16"), TEXT("stat_brains"), 78)) { return false; }
-    bGood &= Test.TestTrue(TEXT("78 brains: AP 507, 78 haste and 5 + 78 x 0.06 momentum/s, none clamped"), Projection.Final.APP2 == 50700
+    bGood &= Test.TestTrue(TEXT("78 brains: AP 468, 78 haste and 5 + 78 x 0.12 momentum/s, none clamped"), Projection.Final.APP2 == 46800
         && Projection.Final.CooldownHasteP2 == 7800
-        && Projection.Final.MomentumRegenPerSec.Numerator * 25 == 242 * Projection.Final.MomentumRegenPerSec.Denominator
+        && Projection.Final.MomentumRegenPerSec.Numerator * 25 == 359 * Projection.Final.MomentumRegenPerSec.Denominator
         && !Projection.Contributions[int32(EAttribute::AP)].bClamped
         && !Projection.Contributions[int32(EAttribute::CooldownHaste)].bClamped
         && !Projection.Contributions[int32(EAttribute::MomentumRegen)].bClamped);
     if (!Envelope(TEXT("Physique past level 16"), TEXT("stat_physique"), 78)) { return false; }
-    bGood &= Test.TestTrue(TEXT("78 physique: max HP 2735 + 78 x 54 under the 20000 maximum"), Projection.Final.MaxHPP2 == 694700
+    bGood &= Test.TestTrue(TEXT("78 physique: max HP 2735 + 78 x 64 under the 20000 maximum"), Projection.Final.MaxHPP2 == 772700
         && !Projection.Contributions[int32(EAttribute::MaxHP)].bClamped);
     return bGood;
 }
@@ -639,7 +639,7 @@ bool RunRefusals(FAutomationTestBase& Test)
     bGood &= ProjectBuild(Test, TEXT("A case-folded stat id names the same stat"), MakeBuild(2, {Points(TEXT("Stat_Strength"), 1)}),
         *Catalog, Projection);
     bGood &= Test.TestEqual(TEXT("The case-folded stat projects like its canonical id"), Projection.Final.ADP2,
-        ApprovedLevel(2).ADP2 + 380);
+        ApprovedLevel(2).ADP2 + 360);
     return bGood;
 }
 
