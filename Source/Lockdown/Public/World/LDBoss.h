@@ -14,6 +14,8 @@ struct FLDDemoWorldGeometry;
 // attacker_memory (the nearest such attacker first), otherwise the nearest visible contender within aggro_radius.
 // It never respawns; the last hit gets its ordinary kill reward and one build reward draw. Still alive at T = BOSS
 // leave_at (540 s, the third rest), it leaves the field without a death or any reward and never reaches the final field.
+// APP_SPEC §2.1 老板巡街: while that hotspot rules the segment a pending Boss appears at once, and instead of its waypoints it
+// walks toward the living contender of the highest level (ties: the earlier roster seat); it still fights as usual.
 namespace LDBoss
 {
     // A living contender as the Boss perceives it this step.
@@ -24,6 +26,9 @@ namespace LDBoss
         // The support height sight measured it at; unset falls back to FootCm.Z.
         TOptional<double> SightGroundZ;
         bool bVisible = false;
+        // The committed growth level and the roster seat, for the 老板巡街 hunt.
+        uint8 Level = 0;
+        int32 RosterIndex = 0;
     };
 }
 
@@ -43,7 +48,7 @@ struct LOCKDOWN_API FLDBossRules
     bool IsValid() const;
 };
 
-enum class ELDBossIntent : uint8 { None, Patrol, Chase, Attack };
+enum class ELDBossIntent : uint8 { None, Patrol, Hunt, Chase, Attack };
 
 struct FLDBossDecision
 {
@@ -72,8 +77,9 @@ struct LOCKDOWN_API FLDBossState
     bool IsActive() const { return Rules.IsValid() && EntityId.IsValid(); }
     int64 AppearAtMs() const { return Rules.StartedAtMs + Rules.AppearAtMs; }
     int64 LeaveAtMs() const { return Rules.StartedAtMs + Rules.LeaveAtMs; }
-    bool IsSpawnDue(int64 NowMs) const
-    { return IsActive() && Phase == ELDBossPhase::Pending && NowMs >= AppearAtMs() && NowMs < LeaveAtMs(); }
+    // bSummoned (老板巡街): due before its appear time too.
+    bool IsSpawnDue(int64 NowMs, bool bSummoned = false) const
+    { return IsActive() && Phase == ELDBossPhase::Pending && (bSummoned || NowMs >= AppearAtMs()) && NowMs < LeaveAtMs(); }
     // Still pending or alive at its leave instant: it leaves (a living body is retired by the owner first).
     bool IsLeaveDue(int64 NowMs) const
     { return IsActive() && (Phase == ELDBossPhase::Pending || Phase == ELDBossPhase::Alive) && NowMs >= LeaveAtMs(); }
@@ -84,7 +90,7 @@ struct LOCKDOWN_API FLDBossState
     }
     bool IsBody(const FLDCombatBodyRef& Ref) const { return Phase == ELDBossPhase::Alive && Ref == Body; }
     // Pending -> Alive with the core's registered body; false when not due or already spawned.
-    bool Spawned(const FLDCombatBodyRef& Ref, int64 NowMs);
+    bool Spawned(const FLDCombatBodyRef& Ref, int64 NowMs, bool bSummoned = false);
     // A committed hostile contact from a contender body; refreshes that body's memory.
     void NoteAttack(const FLDCombatBodyRef& Source, int64 AtMs);
     // Alive -> Down once; false for a duplicate or another body.
@@ -95,9 +101,10 @@ struct LOCKDOWN_API FLDBossState
     const FVector& PatrolGoal() const { return Rules.Waypoints[Waypoint]; }
     void ReachedWaypoint() { Waypoint = (Waypoint + 1) % Rules.Waypoints.Num(); }
     // Target choice for one Actions step; drops attackers older than the memory. SelfSightGroundZ is the support height
-    // sight measures the Boss at (unset falls back to SelfFootCm.Z).
+    // sight measures the Boss at (unset falls back to SelfFootCm.Z). With bHunt (老板巡街) a Boss with no target hunts
+    // instead of patrolling.
     FLDBossDecision Decide(int64 NowMs, const FVector& SelfFootCm, TConstArrayView<LDBoss::FCandidate> Living,
-        bool bMovementAllowed, bool bAttackReady, TOptional<double> SelfSightGroundZ = {});
+        bool bMovementAllowed, bool bAttackReady, TOptional<double> SelfSightGroundZ = {}, bool bHunt = false);
     FLDBossView View() const;
 };
 
@@ -106,5 +113,5 @@ namespace LDBoss
     // Rules from the approved Boss block (appear/leave T) and the four BossWaypoint anchors, for a match that started at
     // StartedAtMs.
     LOCKDOWN_API bool Resolve(const FLDDemoContentSnapshot& Content, const FLDDemoWorldGeometry& Geometry, int64 StartedAtMs,
-        bool bPatrolDay, FLDBossState& Out, FString& Error);
+        FLDBossState& Out, FString& Error);
 }

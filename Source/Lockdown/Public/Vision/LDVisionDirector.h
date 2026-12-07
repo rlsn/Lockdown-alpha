@@ -92,6 +92,8 @@ public:
     const FLDWorldRevision& Revision() const { return World; }
     double Radius() const { return RadiusCm; }
     double MaximumRadius() const { return RadiusCm * DownhillScale; }
+    // APP_SPEC 大雾: shortens every sight line by CutBp of the built radius (0 restores it); true when the radius changed.
+    bool SetRadiusCut(int64 CutBp);
     double RadiusForHeights(double SourceGroundZ, double TargetGroundZ) const;
     // The support-surface height a sight query uses for this foot point (the foot's own Z without native support).
     double GroundZ(const FVector& Foot) const;
@@ -179,6 +181,8 @@ private:
     FVector2D Min = FVector2D::ZeroVector;
     FVector2D Max = FVector2D::ZeroVector;
     double RadiusCm = 0;
+    double BuiltRadiusCm = 0;
+    int64 RadiusCutBp = 0;
     FLDDemoVisionRangeParameters RangeParameters;
     double DownhillScale = 0;
     TArray<TArray<FVector2D>> Blockers;

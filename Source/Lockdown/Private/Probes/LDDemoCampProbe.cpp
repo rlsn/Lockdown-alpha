@@ -68,11 +68,6 @@ bool CampLowClearReward(const ALDPlayerController& Owner, uint8 Segment, int64& 
     const auto& Parameters = Content->Get().Parameters;
     if (!LDCampGrowth::RewardXP(Parameters, *Monster, uint8(Segment * Parameters.CampGrowthStagesPerSegment), PerMonster))
     { return false; }
-    const ALDGameState* State = Owner.GetWorld()->GetGameState<ALDGameState>();
-    if (State && State->PublicMatch.DailyModifiers.Contains(ELDDailyModifier::Exam))
-    {
-        PerMonster = PerMonster * Parameters.Daily.ExamMonsterXPScaleBp / 10000;
-    }
     OutXP = PerMonster * Monster->CountPerCamp;
     return OutXP > 0;
 }

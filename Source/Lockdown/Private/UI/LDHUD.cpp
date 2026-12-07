@@ -25,6 +25,7 @@
 #include "UI/LDStatBar.h"
 #include "UI/LDDevTestPanel.h"
 #include "UI/LDMinimap.h"
+#include "UI/LDMinimapRaster.h"
 #include "UI/LDWidgets.h"
 #include "UI/LDControlSettings.h"
 #include "UI/LDControlsPanel.h"
@@ -452,6 +453,56 @@ void HudCampNames(const FLDDemoContentDefinitions* Content,FString& Low,FString&
     Low=LDTerms::CampLow;High=LDTerms::CampHigh;Elite=LDTerms::CampElite;Boss=LDTerms::Boss;
     if(Content){Boss=LDHUD::ContentName(Content,Content->Boss.Id);}
 }
+// ---- Hotspots (APP_SPEC §2.1), painted in the vote stage's proportions (1080p reference) ----
+// The hotspot cards lean 6 degrees (half the chrome's slab lean): the box's corners, the top edge shifted right.
+TArray<FVector2D> HudCardSkew(const FBox2D& Box)
+{
+    const double Half=Box.GetSize().Y*FMath::Tan(FMath::DegreesToRadians(6.))*.5;
+    return {FVector2D(Box.Min.X+Half,Box.Min.Y),FVector2D(Box.Max.X+Half,Box.Min.Y),FVector2D(Box.Max.X-Half,Box.Max.Y),FVector2D(Box.Min.X-Half,Box.Max.Y)};
+}
+// The leading hotspot's art: gold into orange.
+LDUIPaint::FFill HudHotFill()
+{
+    return LDUIPaint::FFill::Linear(160.f,{{0.f,LDBroadcast::Gold},{1.f,LDBroadcast::Orange}});
+}
+// Greedy line breaks at MaxW (CJK text breaks anywhere); a closing mark never starts a line. At most MaxLines, the last
+// ending in "…" when cut.
+TArray<FString> HudWrap(const FString& Text,const FSlateFontInfo& Font,double MaxW,int32 MaxLines)
+{
+    TArray<FString> Lines;FString Line;
+    const auto Closing=[](TCHAR C){return C==TEXT('，')||C==TEXT('。')||C==TEXT('、')||C==TEXT('）')||C==TEXT('；')||C==TEXT('：');};
+    for(int32 Index=0;Index<Text.Len();++Index)
+    {
+        const TCHAR C=Text[Index];
+        FString Next=Line;Next.AppendChar(C);
+        if(!Line.IsEmpty()&&!Closing(C)&&LDBroadcastPaint::Measure(Next,Font).X>MaxW)
+        {
+            Lines.Add(Line.TrimStartAndEnd());Line.Reset();Line.AppendChar(C);
+            if(Lines.Num()==MaxLines){Lines.Last()+=TEXT("…");return Lines;}
+            continue;
+        }
+        Line=Next;
+    }
+    if(!Line.TrimStartAndEnd().IsEmpty()){Lines.Add(Line.TrimStartAndEnd());}
+    return Lines;
+}
+// A row of voter avatars (seat plates) from Left at the vertical centre Mid; returns the right edge.
+double HudVoterRow(const LDUIPaint::FContext& P,int32 Layer,const TArray<int32>& Seats,double Left,double Mid,double Side,double Gap)
+{
+    double X=Left;
+    for(const int32 Seat:Seats)
+    {
+        LDBroadcastPaint::SeatPlate(P,Layer,FBox2D(FVector2D(X,Mid-Side*.5),FVector2D(X+Side,Mid+Side*.5)),Seat);
+        X+=Side+Gap;
+    }
+    return Seats.IsEmpty()?Left:X-Gap;
+}
+// A hotspot's glyph tile: the gold art square with the glyph in ink.
+void HudHotTile(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Box,ELDDailyModifier Modifier,float GlyphPx)
+{
+    P.Polygon(Layer,{Box.Min,FVector2D(Box.Max.X,Box.Min.Y),Box.Max,FVector2D(Box.Min.X,Box.Max.Y)},HudHotFill());
+    LDBroadcastPaint::Text(P,Layer+1,LDTerms::DailyGlyph(Modifier),LDBroadcastPaint::LabelFont(GlyphPx,true),Box.GetCenter(),LDBroadcast::Ink,FVector2D(.5,.5));
+}
 }
 
 TSharedRef<SWidget> ULDHUD::RebuildWidget()
@@ -639,16 +690,18 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             UOverlay* ClockSlab=Slabbed(ScoreClockText,[this](){return ShownBug.bUrgent?LDBroadcast::LiveRed:LDBroadcast::White;},FMargin(16,0,16,0));
             if(UOverlaySlot* ClockSlot=Cast<UOverlaySlot>(ScoreClockText->Slot)){ClockSlot->SetVerticalAlignment(VAlign_Center);ClockSlot->SetHorizontalAlignment(HAlign_Center);}
             Top->AddChildToHorizontalBox(Fixed(ClockSlab,HudBugClockW,HudBugRowH))->SetPadding(FMargin(-4,0,0,0));
-            // P6 spec §11.1: one square badge per daily modifier beside the clock; its name and numbers are the tooltip.
-            for(int32 Index=0;Index<4;++Index)
+            // APP_SPEC §2.1: the segment's hotspot as one gold slab beside the clock: its glyph, then the countdown to its next
+            // trigger for a periodic one; the name and rule are the tooltip.
             {
-                UTextBlock* Glyph=Words(TEXT(""),LDBroadcast::TypeBody,LDBroadcast::White,true);Glyph->SetJustification(ETextJustify::Center);
-                auto* Badge=WidgetTree->ConstructWidget<UBorder>();Badge->SetBrush(HudRound(0.f,LDBroadcast::Rule,LDBroadcast::RuleWidth));
-                Badge->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.85f));Badge->SetHorizontalAlignment(HAlign_Center);Badge->SetVerticalAlignment(VAlign_Center);
-                Badge->SetPadding(FMargin(0));Badge->SetContent(Glyph);Badge->SetVisibility(ESlateVisibility::Collapsed);
-                auto* BadgeAt=Top->AddChildToHorizontalBox(Fixed(Badge,HudBugBadge,HudBugBadge));BadgeAt->SetVerticalAlignment(VAlign_Center);
-                BadgeAt->SetPadding(FMargin(Index?4.f:10.f,0,0,0));
-                DailyBadges.Add(Badge);DailyBadgeGlyphs.Add(Glyph);
+                auto* Row=WidgetTree->ConstructWidget<UHorizontalBox>();Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+                DailyBadgeGlyph=Words(TEXT(""),28.f,LDBroadcast::Ink,true);
+                Row->AddChildToHorizontalBox(DailyBadgeGlyph)->SetVerticalAlignment(VAlign_Center);
+                DailyBadgeClock=Figure(TEXT(""),24.f,LDBroadcast::Ink);DailyBadgeClock->SetVisibility(ESlateVisibility::Collapsed);
+                auto* ClockAt=Row->AddChildToHorizontalBox(DailyBadgeClock);ClockAt->SetVerticalAlignment(VAlign_Center);ClockAt->SetPadding(FMargin(8,0,0,0));
+                UOverlay* Slab=Slabbed(Row,[](){return LDBroadcast::Gold;},FMargin(14,0,14,0));
+                if(UOverlaySlot* RowSlot=Cast<UOverlaySlot>(Row->Slot)){RowSlot->SetVerticalAlignment(VAlign_Center);RowSlot->SetHorizontalAlignment(HAlign_Center);}
+                DailyBadge=Fixed(Slab,0.f,HudBugRowH);DailyBadge->SetVisibility(ESlateVisibility::Collapsed);
+                Top->AddChildToHorizontalBox(DailyBadge)->SetPadding(FMargin(-4,0,0,0));
             }
             CircleBox->AddChildToVerticalBox(Top);
             // The eight beats: past white, now orange (a rest beat is narrower than a field beat), ahead dim.
@@ -765,6 +818,36 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             RestActionsPanel=Panel(RestLine,true);RestActionsPanel->SetBrush(FSlateNoResource());RestActionsPanel->SetVisibility(ESlateVisibility::Collapsed);
             auto* TopCentre=WidgetTree->ConstructWidget<UVerticalBox>();TopCentre->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
             auto* RestSlot=TopCentre->AddChildToVerticalBox(RestActionsPanel);RestSlot->SetHorizontalAlignment(HAlign_Center);RestSlot->SetPadding(FMargin(0,6,0,0));
+            {
+                // APP_SPEC §2.1 (mock b2): the closed vote's winner under the ready button until the field starts: a gold rule,
+                // the glyph tile, the segment it rules, its name and rule, then its voters over the tally.
+                constexpr float StripW=680.f,StripH=124.f,TileW=96.f;
+                DailyResultStrip=Fixed(Painted(nullptr,[this,Whole](const LDUIPaint::FContext& P)
+                {
+                    const FDailyStrip& S=DailyResultShown;
+                    if(S.Modifier==ELDDailyModifier::None){return;}
+                    const FBox2D Box=Whole(P);
+                    LDBroadcastPaint::Block(P,P.Layer,Box,LDBroadcast::Ink.CopyWithNewOpacity(.93f));
+                    LDBroadcastPaint::Block(P,P.Layer+1,FBox2D(Box.Min,FVector2D(Box.Min.X+6.,Box.Max.Y)),LDBroadcast::Gold);
+                    HudHotTile(P,P.Layer+1,FBox2D(FVector2D(Box.Min.X+6.,Box.Min.Y),FVector2D(Box.Min.X+6.+TileW,Box.Max.Y)),S.Modifier,62.f);
+                    // The voters and the tally on the right, the words between.
+                    const FSlateFontInfo TallyFont=LDBroadcastPaint::FigureFont(22.f);
+                    const double Side=30.,Gap=4.;
+                    const double VotersW=S.Seats.IsEmpty()?0.:S.Seats.Num()*(Side+Gap)-Gap;
+                    const double RightW=FMath::Max(VotersW,LDBroadcastPaint::Measure(S.Tally,TallyFont).X);
+                    const double Right=Box.Max.X-14.;
+                    if(!S.Seats.IsEmpty()){HudVoterRow(P,P.Layer+1,S.Seats,Right-VotersW,Box.GetCenter().Y-14.,Side,Gap);}
+                    LDBroadcastPaint::Text(P,P.Layer+1,S.Tally,TallyFont,FVector2D(Right,Box.GetCenter().Y+20.),LDBroadcast::Grey,FVector2D(1.,.5));
+                    const double Left=Box.Min.X+6.+TileW+18.,TextW=Right-RightW-14.-Left;
+                    LDBroadcastPaint::Text(P,P.Layer+1,S.Head,LDBroadcastPaint::LabelFont(17.f,true),FVector2D(Left,Box.Min.Y+10.),LDBroadcast::Grey);
+                    LDBroadcastPaint::Text(P,P.Layer+1,LDTerms::DailyName(S.Modifier),LDBroadcastPaint::LabelFont(34.f,true),FVector2D(Left,Box.Min.Y+30.),LDBroadcast::White);
+                    const FSlateFontInfo LineFont=LDBroadcastPaint::LabelFont(19.f,false);
+                    double Y=Box.Min.Y+74.;
+                    for(const FString& Line:HudWrap(S.Line,LineFont,TextW,2)){LDBroadcastPaint::Text(P,P.Layer+1,Line,LineFont,FVector2D(Left,Y),FLinearColor(FColor(0xD7,0xDB,0xE0)));Y+=24.;}
+                }),StripW,StripH);
+                DailyResultStrip->SetVisibility(ESlateVisibility::Collapsed);
+                auto* StripSlot=TopCentre->AddChildToVerticalBox(DailyResultStrip);StripSlot->SetHorizontalAlignment(HAlign_Center);StripSlot->SetPadding(FMargin(0,10,0,0));
+            }
             UndoButton=LDWidgets::Button(WidgetTree,TEXT("↶ 撤回"),[this](){if(ChoicesPanel){ChoicesPanel->UndoLast();}},true,TEXT("HUDUndo"));
             UndoPanel=Panel(UndoButton,true);UndoPanel->SetVisibility(ESlateVisibility::Collapsed);
             auto* UndoSlot=TopCentre->AddChildToVerticalBox(UndoPanel);UndoSlot->SetHorizontalAlignment(HAlign_Center);UndoSlot->SetPadding(FMargin(0,6,0,0));
@@ -772,6 +855,116 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             Place(TopCentre,FAnchors(.5f,0),FVector2D(.5f,0),FVector2D(0,HudTopCentreY));
             // Above the workshop (its rest actions stay usable in the full view), below the tray and the storage.
             TopCentreSlot=Cast<UCanvasPanelSlot>(TopCentre->Slot);if(TopCentreSlot){TopCentreSlot->SetZOrder(9);}
+        }
+        {
+            // APP_SPEC §2.1 vote stage (mock B, 1080p): the screen dims except the score bug; under the rest actions the head
+            // (title, the segment it decides, the countdown over its bar), three candidate cards and the foot line. A card is
+            // the ballot's button; the stage takes the pointer while it shows. Above the build page, below the rest actions.
+            constexpr float StageW=1180.f,HeadH=100.f,CardGap=30.f,CardH=476.f,TagH=44.f,ArtH=200.f,FootH=44.f;
+            constexpr float CardW=(StageW-2.f*CardGap)/3.f;
+            auto* Dim=WidgetTree->ConstructWidget<ULDPaintLayer>();Dim->SetVisibility(ESlateVisibility::HitTestInvisible);
+            Dim->Painter=[this](const LDUIPaint::FContext& P)
+            {
+                const FVector2D Size(P.Geometry.GetLocalSize());
+                // The hole over the score bug (its top rows, from the banner's corner to the seat plates' foot).
+                FBox2D Hole(FVector2D::ZeroVector,FVector2D::ZeroVector);
+                if(PhaseBanner&&ScorePlateSpot&&PhaseBanner->IsVisible())
+                {
+                    const FGeometry& Bug=PhaseBanner->GetCachedGeometry();const FGeometry& Plates=ScorePlateSpot->GetCachedGeometry();
+                    const FVector2D Min=P.Geometry.AbsoluteToLocal(Bug.LocalToAbsolute(FVector2D::ZeroVector))-FVector2D(8.,8.);
+                    const double Bottom=P.Geometry.AbsoluteToLocal(Plates.LocalToAbsolute(FVector2D(Plates.GetLocalSize()))).Y+8.;
+                    Hole=FBox2D(FVector2D(FMath::Max(0.,Min.X),FMath::Max(0.,Min.Y)),FVector2D(Min.X+HudBugWidth+76.,Bottom));
+                }
+                const FLinearColor Shade=LDBroadcast::Ink.CopyWithNewOpacity(.72f);
+                LDBroadcastPaint::Block(P,P.Layer,FBox2D(FVector2D(Hole.Max.X,0.),FVector2D(Size.X,Size.Y)),Shade);
+                LDBroadcastPaint::Block(P,P.Layer,FBox2D(FVector2D(0.,Hole.Max.Y),FVector2D(Hole.Max.X,Size.Y)),Shade);
+                if(Hole.Min.Y>0.){LDBroadcastPaint::Block(P,P.Layer,FBox2D(FVector2D::ZeroVector,FVector2D(Hole.Max.X,Hole.Min.Y)),Shade);}
+                if(Hole.Min.X>0.){LDBroadcastPaint::Block(P,P.Layer,FBox2D(FVector2D(0.,Hole.Min.Y),FVector2D(Hole.Min.X,Hole.Max.Y)),Shade);}
+            };
+            auto* Column=WidgetTree->ConstructWidget<UVerticalBox>();Column->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+            Column->AddChildToVerticalBox(Fixed(Painted(nullptr,[this,Whole](const LDUIPaint::FContext& P)
+            {
+                const FBox2D Box=Whole(P);
+                const LDHUD::FDailyVoteView& V=DailyVoteShown;
+                const double Base=Box.Max.Y-24.;
+                const FBox2D Title=LDBroadcastPaint::Text(P,P.Layer,LDTerms::DailyVoteTitle,LDBroadcastPaint::LabelFont(56.f,true),FVector2D(Box.Min.X,Base),LDBroadcast::White,FVector2D(0.,1.));
+                LDBroadcastPaint::Text(P,P.Layer,V.Subtitle,LDBroadcastPaint::LabelFont(24.f,true),FVector2D(Title.Max.X+22.,Base-6.),LDBroadcast::Grey,FVector2D(0.,1.));
+                if(!V.Countdown.IsEmpty())
+                {LDBroadcastPaint::Text(P,P.Layer,V.Countdown,LDBroadcastPaint::FigureFont(64.f),FVector2D(Box.Max.X,Base+4.),LDBroadcast::Orange,FVector2D(1.,1.));}
+                const FBox2D Track(FVector2D(Box.Min.X,Box.Max.Y-8.),FVector2D(Box.Max.X,Box.Max.Y-2.));
+                LDBroadcastPaint::Block(P,P.Layer,Track,LDBroadcast::Raised);
+                if(V.Left>0.f){LDBroadcastPaint::Block(P,P.Layer+1,FBox2D(Track.Min,FVector2D(Track.Min.X+Track.GetSize().X*V.Left,Track.Max.Y)),LDBroadcast::Orange);}
+            }),StageW,HeadH));
+            auto* Cards=WidgetTree->ConstructWidget<UHorizontalBox>();Cards->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+            DailyVoteCards.Reset();
+            for(int32 Index=0;Index<LDPacing::MaxDailyCandidates;++Index)
+            {
+                ULDCommandButton* Card=LDWidgets::Button(WidgetTree,TEXT(""),[this,Index](){SubmitDailyVote(Index);},true,FName(*FString::Printf(TEXT("HUDDailyVote%d"),Index)));
+                auto Style=Card->GetStyle();
+                Style.Normal=FSlateColorBrush(FLinearColor::Transparent);Style.Hovered=Style.Normal;Style.Pressed=Style.Normal;Style.Disabled=Style.Normal;
+                Style.NormalPadding=FMargin(0);Style.PressedPadding=FMargin(0);Card->SetStyle(Style);
+                TWeakObjectPtr<ULDCommandButton> Weak(Card);
+                Card->SetContent(Fixed(Painted(nullptr,[this,Weak,Index,Whole](const LDUIPaint::FContext& P)
+                {
+                    if(!DailyVoteShown.Candidates.IsValidIndex(Index)){return;}
+                    const LDHUD::FDailyCandidateView& C=DailyVoteShown.Candidates[Index];
+                    const FBox2D Box=Whole(P);
+                    const double Top=Box.Min.Y+TagH,H=Box.Max.Y-Top,Half=H*FMath::Tan(FMath::DegreesToRadians(6.))*.5;
+                    // A slice of the card's parallelogram between two heights.
+                    const auto Slice=[&Box,Top,H,Half](double Y0,double Y1)->TArray<FVector2D>
+                    {
+                        const auto Shift=[Top,H,Half](double Y){return Half*(1.-2.*(Y-Top)/H);};
+                        return {FVector2D(Box.Min.X+Shift(Y0),Y0),FVector2D(Box.Max.X+Shift(Y0),Y0),FVector2D(Box.Max.X+Shift(Y1),Y1),FVector2D(Box.Min.X+Shift(Y1),Y1)};
+                    };
+                    const bool bHot=DailyVoteShown.bCanVote&&Weak.IsValid()&&Weak->IsHovered();
+                    P.Polygon(P.Layer,Slice(Top,Box.Max.Y),LDUIPaint::FFill::Solid(bHot?LDBroadcast::Raised:LDBroadcast::Panel));
+                    const double ArtBottom=Top+ArtH;
+                    P.Polygon(P.Layer+1,Slice(Top,ArtBottom),C.bLead?HudHotFill():LDUIPaint::FFill::Solid(bHot?LDBroadcast::Mute:LDBroadcast::Raised));
+                    LDBroadcastPaint::Text(P,P.Layer+2,LDTerms::DailyGlyph(C.Modifier),LDBroadcastPaint::LabelFont(150.f,true),FVector2D(Box.GetCenter().X,Top+ArtH*.5),
+                        C.bLead?LDBroadcast::Ink:LDBroadcast::White,FVector2D(.5,.5));
+                    const double Left=Box.Min.X+26.;
+                    LDBroadcastPaint::Text(P,P.Layer+2,LDTerms::DailyName(C.Modifier),LDBroadcastPaint::LabelFont(42.f,true),FVector2D(Left,ArtBottom+20.),LDBroadcast::White);
+                    const FSlateFontInfo LineFont=LDBroadcastPaint::LabelFont(23.f,false);
+                    double Y=ArtBottom+82.;
+                    const FString Rule=DailyVoteLines.IsValidIndex(Index)?DailyVoteLines[Index]:FString();
+                    for(const FString& Line:HudWrap(Rule,LineFont,Box.GetSize().X-52.,3))
+                    {LDBroadcastPaint::Text(P,P.Layer+2,Line,LineFont,FVector2D(Left,Y),FLinearColor(FColor(0xD7,0xDB,0xE0)));Y+=33.;}
+                    // The voters (public) and their count.
+                    const double Mid=Box.Max.Y-40.;
+                    HudVoterRow(P,P.Layer+2,C.VoterSeats,Left-4.,Mid,38.,6.);
+                    LDBroadcastPaint::Text(P,P.Layer+2,FString::FromInt(C.VoterSeats.Num()),LDBroadcastPaint::FigureFont(44.f),FVector2D(Box.Max.X-30.,Mid),
+                        C.VoterSeats.IsEmpty()?LDBroadcast::Mute:LDBroadcast::White,FVector2D(1.,.5));
+                    if(C.bMine)
+                    {
+                        TArray<FVector2D> Rim=Slice(Top,Box.Max.Y);Rim.Add(Rim[0]);
+                        P.Stroke(P.Layer+3,Rim,LDBroadcast::Orange,5.f);
+                        const FSlateFontInfo TagFont=LDBroadcastPaint::LabelFont(22.f,true);
+                        const FVector2D TagSize=LDBroadcastPaint::Measure(LDTerms::DailyVoteMine,TagFont);
+                        const FBox2D Tag(FVector2D(Box.Min.X+Half-3.,Top-40.),FVector2D(Box.Min.X+Half-3.+TagSize.X+28.,Top-2.));
+                        LDBroadcastPaint::Block(P,P.Layer+3,Tag,LDBroadcast::Orange);
+                        LDBroadcastPaint::Text(P,P.Layer+4,LDTerms::DailyVoteMine,TagFont,Tag.GetCenter(),LDBroadcast::Ink,FVector2D(.5,.5));
+                    }
+                }),CardW,CardH));
+                Card->SetVisibility(ESlateVisibility::Collapsed);
+                Cards->AddChildToHorizontalBox(Card)->SetPadding(FMargin(Index?CardGap:0.f,0,0,0));
+                DailyVoteCards.Add(Card);
+            }
+            Column->AddChildToVerticalBox(Cards)->SetPadding(FMargin(0,14,0,0));
+            Column->AddChildToVerticalBox(Fixed(Painted(nullptr,[this,Whole](const LDUIPaint::FContext& P)
+            {
+                const FBox2D Box=Whole(P);
+                const FSlateFontInfo Font=LDBroadcastPaint::LabelFont(20.f,false);
+                if(DailyVoteShown.bCanVote){LDBroadcastPaint::Text(P,P.Layer,LDTerms::DailyVoteHow,Font,FVector2D(Box.Min.X,Box.GetCenter().Y),LDBroadcast::Grey,FVector2D(0.,.5));}
+                LDBroadcastPaint::Text(P,P.Layer,LDTerms::DailyVoteTie,Font,FVector2D(Box.Max.X,Box.GetCenter().Y),LDBroadcast::Grey,FVector2D(1.,.5));
+            }),StageW,FootH))->SetPadding(FMargin(0,16,0,0));
+            auto* Stack=WidgetTree->ConstructWidget<UOverlay>();Stack->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+            {auto* DimSlot=Stack->AddChildToOverlay(Dim);DimSlot->SetHorizontalAlignment(HAlign_Fill);DimSlot->SetVerticalAlignment(VAlign_Fill);}
+            {auto* ColumnSlot=Stack->AddChildToOverlay(Column);ColumnSlot->SetHorizontalAlignment(HAlign_Center);ColumnSlot->SetVerticalAlignment(VAlign_Top);ColumnSlot->SetPadding(FMargin(0,150,0,0));}
+            // The stage's own border takes the pointer (Visible), so neither the world nor the build page under it is clicked.
+            auto* Stage=WidgetTree->ConstructWidget<UBorder>();Stage->SetBrush(FSlateNoResource());Stage->SetPadding(FMargin(0));Stage->SetContent(Stack);
+            Stage->SetVisibility(ESlateVisibility::Collapsed);
+            HitPanels.Add(Stage);DailyVoteStage=Stage;
+            UCanvasPanelSlot* StageSlot=Canvas->AddChildToCanvas(Stage);StageSlot->SetAnchors(FAnchors(0,0,1,1));StageSlot->SetOffsets(FMargin(0));StageSlot->SetZOrder(8);
         }
         // APP_SPEC §6/§7 阵亡画面: one column left of centre, no mask over the world. The title, then the cause, the ring and its
         // countdown, the damage recap, the field spawn choice and 「构筑 [B]」. Placed per frame (a compact plate under the
@@ -1272,7 +1465,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         Workshop=CreateWidget<ULDWorkshop>(PC);
         if(Workshop)
         {
-            auto* WorkshopSlot=Canvas->AddChildToCanvas(Workshop);WorkshopSlot->SetAnchors(FAnchors(0,0,1,1));WorkshopSlot->SetOffsets(FMargin(0));WorkshopSlot->SetZOrder(8);
+            auto* WorkshopSlot=Canvas->AddChildToCanvas(Workshop);WorkshopSlot->SetAnchors(FAnchors(0,0,1,1));WorkshopSlot->SetOffsets(FMargin(0));WorkshopSlot->SetZOrder(7);
             Workshop->Notify=[this](const FString& Notice){PushNotice(Notice);};
             Workshop->OpenPage=[this](){ToggleWorkshop();};
             // The page's side scrims lie under the band, the minimap and the rest of the HUD chrome.
@@ -1336,6 +1529,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         PC->OnBuildReceipt.AddUObject(this,&ULDHUD::HandleBuildReceipt);
         PC->OnRestReady.AddUObject(this,&ULDHUD::HandleRestReady);
         PC->OnSpawnChoice.AddUObject(this,&ULDHUD::HandleSpawnChoice);
+        PC->OnDailyVote.AddUObject(this,&ULDHUD::HandleDailyVote);
         if(DevTestPanel)
         {
             // The controller's single DEV test entry; the authority admits and commits every command.
@@ -1805,7 +1999,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(Storage){Storage->Present(nullptr,O.Match,LDProgression::EMatchStage::Closed,O.LifePhase,nullptr,false);}
         for(UWidget* Hidden:{static_cast<UWidget*>(TargetCard.Get()),static_cast<UWidget*>(DeathBanner.Get()),static_cast<UWidget*>(PersonalLaneBox.Get()),
             static_cast<UWidget*>(EventFeedPanel.Get()),static_cast<UWidget*>(RestActionsPanel.Get()),static_cast<UWidget*>(UndoPanel.Get()),
-            static_cast<UWidget*>(ScorePanel.Get()),ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr}){HudSetShown(Hidden,false,ESlateVisibility::Visible);}
+            static_cast<UWidget*>(ScorePanel.Get()),DailyVoteStage.Get(),DailyResultStrip.Get(),ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr}){HudSetShown(Hidden,false,ESlateVisibility::Visible);}
         // The winner moment, the result's entrance and the return countdown, and the showdown ring shrinking move with time.
         bReadModelLive=(bResults&&!Overlay&&(ResultShownAt>=0.||bResultTicking))||!GateRings.IsEmpty();
         return;
@@ -1957,23 +2151,94 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(Button->GetBackgroundColor()!=Tint){Button->SetBackgroundColor(Tint);}
             if(Button->GetIsEnabled()==bSpawnChoiceInFlight){Button->SetIsEnabled(!bSpawnChoiceInFlight);}
         }
-        // The day's modifiers beside the match timer.
-        const bool bDaily=bOwnMatch&&Public.Phase!=ELDMatchPhase::Lobby;
-        const TArray<ELDDailyModifier> Daily=bDaily?Public.DailyModifiers:TArray<ELDDailyModifier>();
-        if(Daily!=ShownDaily)
+        bReadModelLive|=Choice.bVisible;
+    }
+    {
+        // APP_SPEC §2.1 hotspots: the vote stage, the closed vote's result strip, the field badge and its warnings.
+        const FLDDailyView& Daily=Public.Daily;
+        const auto Rule=[Content](ELDDailyModifier Modifier){return Content?LDHUD::DailyDescription(Modifier,Content->Parameters):FString();};
+        const bool bRest=Public.Phase==ELDMatchPhase::Rest;
+        const bool bVote=bRest&&Daily.bVoteOpen&&!Daily.Candidates.IsEmpty()&&!WinnerMomentActive();
+        DailyVoteShown=LDHUD::DailyVote(Daily,Lobby,O.ContenderId,bClock,NowMs,Content?Content->Parameters.Daily.VoteMs:0);
+        DailyVoteLines.Reset();
+        for(const LDHUD::FDailyCandidateView& Candidate:DailyVoteShown.Candidates){DailyVoteLines.Add(Rule(Candidate.Modifier));}
+        HudSetShown(DailyVoteStage,bVote,ESlateVisibility::Visible);
+        for(int32 Index=0;Index<DailyVoteCards.Num();++Index)
         {
-            ShownDaily=Daily;
-            for(int32 Index=0;Index<DailyBadges.Num();++Index)
+            ULDCommandButton* Card=DailyVoteCards[Index];
+            HudSetShown(Card,bVote&&DailyVoteShown.Candidates.IsValidIndex(Index),ESlateVisibility::Visible);
+            if(Card->GetIsEnabled()!=DailyVoteShown.bCanVote){Card->SetIsEnabled(DailyVoteShown.bCanVote);}
+        }
+        bReadModelLive|=bVote;
+        // The result: from the vote's close until the field starts, under the ready button.
+        DailyResultShown=FDailyStrip();
+        if(bRest&&!Daily.bVoteOpen&&Daily.Result!=ELDDailyModifier::None)
+        {
+            DailyResultShown.Modifier=Daily.Result;
+            DailyResultShown.Head=LDHUD::DailySegmentLabel(Daily.Segment)+TEXT(" 的热点");
+            DailyResultShown.Line=Rule(Daily.Result);
+            DailyResultShown.Tally=DailyVoteShown.Tally;
+            for(const LDHUD::FDailyCandidateView& Candidate:DailyVoteShown.Candidates)
+            {if(Candidate.Modifier==Daily.Result){DailyResultShown.Seats=Candidate.VoterSeats;break;}}
+        }
+        HudSetShown(DailyResultStrip,DailyResultShown.Modifier!=ELDDailyModifier::None,ESlateVisibility::HitTestInvisible);
+        // The field: one badge beside the clock, the countdown to a periodic hotspot's next trigger.
+        const ELDDailyModifier Active=bFieldPhase?Daily.Active:ELDDailyModifier::None;
+        HudSetShown(DailyBadge,Active!=ELDDailyModifier::None,ESlateVisibility::Visible);
+        if(Active!=ShownDailyBadge)
+        {
+            ShownDailyBadge=Active;
+            HudSetText(DailyBadgeGlyph,LDTerms::DailyGlyph(Active));
+            if(DailyBadge){DailyBadge->SetToolTipText(FText::FromString(FString(LDTerms::DailyName(Active))+TEXT("\n")+Rule(Active)));}
+        }
+        const bool bTrigger=Active!=ELDDailyModifier::None&&bClock&&Daily.NextTriggerAtMs>NowMs;
+        HudSetText(DailyBadgeClock,bTrigger?LDHUD::Clock(Daily.NextTriggerAtMs-NowMs):FString());
+        HudSetShown(DailyBadgeClock,bTrigger,ESlateVisibility::HitTestInvisible);
+        // The warnings, from WarnAtMs until the trigger: the typhoon's wind (public); the own swap partner.
+        DailyWarning=FDailyWarning();
+        const bool bWarn=bTrigger&&Daily.WarnAtMs>0&&NowMs>=Daily.WarnAtMs;
+        const int64 WarnSpan=FMath::Max<int64>(1,Daily.NextTriggerAtMs-Daily.WarnAtMs);
+        if(bWarn&&Active==ELDDailyModifier::Typhoon&&!Daily.Wind.IsNearlyZero())
+        {
+            DailyWarning.bTyphoon=true;DailyWarning.Wind=Daily.Wind.GetSafeNormal();
+            DailyWarning.Left=float(double(Daily.NextTriggerAtMs-NowMs)/double(WarnSpan));
+        }
+        const FGuid Partner=bWarn&&Active==ELDDailyModifier::Swap&&bAlive?LDHUD::SwapPartner(Daily,O.ContenderId):FGuid();
+        if(Partner.IsValid())
+        {
+            DailyWarning.bSwap=true;
+            DailyWarning.PartnerSeat=LDHUD::SeatOf(Lobby,Partner);
+            DailyWarning.PartnerName=LDHUD::RosterName(Lobby,Partner);
+            DailyWarning.Left=float(double(Daily.NextTriggerAtMs-NowMs)/double(WarnSpan));
+            DailyWarning.Seconds=FString::Printf(TEXT("%lld"),FMath::Max<int64>(1,(Daily.NextTriggerAtMs-NowMs+999)/1000));
+            // Where he is: his body while it is in sight, else where he stood at the public warning.
+            if(const ALDWorldViewRelay* Relay=PC->LocalView())
             {
-                const bool bShown=Daily.IsValidIndex(Index);
-                HudSetShown(DailyBadges[Index]->GetParent(),bShown,ESlateVisibility::Visible);
-                if(!bShown){continue;}
-                HudSetText(DailyBadgeGlyphs[Index],LDTerms::DailyGlyph(Daily[Index]));
-                const FString Tip=FString(LDTerms::DailyName(Daily[Index]))+(Content?TEXT("\n")+LDHUD::DailyDescription(Daily[Index],Content->Parameters):FString());
-                DailyBadges[Index]->SetToolTipText(FText::FromString(Tip));
+                const FLDObservedFrameRead Read=Relay->ReadObservedFrame();
+                if(const FLDWorldView* Frame=LDMinimapRaster::AuthorizedFrame(bAlive,O.Match,O.Life,Read))
+                {
+                    for(const FLDObservedUnitView& Unit:Frame->Units)
+                    {
+                        if(Unit.Kind!=ELDObservedUnitKind::Contender||Unit.ContenderId!=Partner){continue;}
+                        FVector Presented=FVector::ZeroVector;
+                        DailyWarning.PartnerAt=Relay->ReadPresentedLocation(Unit.Handle,Unit.ObservationEpoch,Presented)?Presented:FVector(Unit.FeetCm);
+                        DailyWarning.bPartnerAt=true;break;
+                    }
+                }
+            }
+            if(!DailyWarning.bPartnerAt)
+            {
+                const int32 At=Daily.SwapPairs.IndexOfByKey(Partner);
+                if(Daily.SwapAtCm.IsValidIndex(At)){DailyWarning.PartnerAt=Daily.SwapAtCm[At];DailyWarning.bPartnerAt=true;}
+            }
+            // 通知 ②: one personal line per swap.
+            if(SwapToldAtMs!=Daily.NextTriggerAtMs)
+            {
+                SwapToldAtMs=Daily.NextTriggerAtMs;
+                PushNotice(LDHUD::SwapWarning(DailyWarning.PartnerName,Daily.NextTriggerAtMs-NowMs),ENoticeTone::Milestone,LDTerms::DailyGlyph(ELDDailyModifier::Swap));
             }
         }
-        bReadModelLive|=Choice.bVisible;
+        bReadModelLive|=DailyWarning.bTyphoon||DailyWarning.bSwap;
     }
     {TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_EventFeed);RefreshEventFeed(*GS,O,Content,bClock,NowMs);}
     {TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_Scoreboard);RefreshScoreboard(*GS,O);}
@@ -1999,7 +2264,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             }
             SeenStage=Stage;SeenStageMatch=Public.Generation;
         }
-        StageCount.Reset();StageNextTitle.Reset();StageBeat=0.f;StagePreCover=0.f;StageDaily.Reset();
+        StageCount.Reset();StageNextTitle.Reset();StageBeat=0.f;StagePreCover=0.f;
         const bool bScheduled=Stage==ELDMatchStage::Field||(Stage==ELDMatchStage::Rest&&Timeline.Step==ELDRestStep::Return);
         // The rest's return step counts all the way (LDHUD::RestReturnCountdown holds "1" until the field has begun).
         if(Stage==ELDMatchStage::Rest&&Timeline.Step==ELDRestStep::Return)
@@ -2015,14 +2280,14 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             StagePreCover=Left<=350?1.f-float(Left)/350.f:0.f;
             StageNextTitle=Stage==ELDMatchStage::Field?Title(ELDMatchStage::Rest,Timeline.RestIndex+1,0):Title(ELDMatchStage::Field,0,Timeline.FieldSegment);
         }
-        // The opening rest (through its countdown into field 1) names the days this match drew.
-        if(Stage==ELDMatchStage::Rest&&Timeline.RestIndex==0&&Timeline.FieldSegment==0)
+        // A field's title card carries the hotspot that rules it (APP_SPEC §2.1) and who voted for it.
+        StageHot=FDailyStrip();
+        if((Stage==ELDMatchStage::Field||Stage==ELDMatchStage::FinalField)&&Public.Daily.Active!=ELDDailyModifier::None)
         {
-            for(const ELDDailyModifier Day:Public.DailyModifiers)
-            {
-                if(Day==ELDDailyModifier::None){continue;}
-                StageDaily.Add({LDTerms::DailyGlyph(Day),LDTerms::DailyName(Day),Content?LDHUD::DailyDescription(Day,Content->Parameters):FString()});
-            }
+            StageHot.Modifier=Public.Daily.Active;
+            StageHot.Line=Content?LDHUD::DailyDescription(Public.Daily.Active,Content->Parameters):FString();
+            for(const LDHUD::FDailyCandidateView& Candidate:DailyVoteShown.Candidates)
+            {if(Candidate.Modifier==Public.Daily.Active){StageHot.Seats=Candidate.VoterSeats;break;}}
         }
     }
     {
@@ -3091,6 +3356,20 @@ void ULDHUD::SubmitSpawnChoice(int32 Index)
     bSpawnChoiceInFlight=true;
     PC->SubmitSpawnChoice(uint8(Index));
 }
+void ULDHUD::SubmitDailyVote(int32 Index)
+{
+    MarkReadModelDirty();
+    auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
+    // Read-only viewers never send; the own ballot already on this card is not sent again.
+    if(!PC||!DailyVoteShown.bCanVote||!DailyVoteShown.Candidates.IsValidIndex(Index)||DailyVoteShown.Mine==Index){return;}
+    PC->SubmitDailyVote(uint8(Index));
+}
+void ULDHUD::HandleDailyVote(ELDDailyVoteResult Result)
+{
+    MarkReadModelDirty();
+    UE_LOG(LogLDUI,Log,TEXT("LD_HUD_DAILY_VOTE_RESULT %d"),int32(Result));
+    if(Result!=ELDDailyVoteResult::Accepted){PushNotice(LDHUD::DailyVoteText(Result),ENoticeTone::Reject);}
+}
 void ULDHUD::HandleSpawnChoice(ELDSpawnChoiceResult Result)
 {
     MarkReadModelDirty();
@@ -3691,6 +3970,29 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             Slab(X0,W+Lean,Y0,Y1,LDBroadcast::Ink.CopyWithNewOpacity(.94f),P.Layer+9);
             Slab(X0,W+Lean,Y1,Y1+10.f,LDBroadcast::Orange,P.Layer+9);
             Slab(X0-Edge*.5f,X0,Y0,Y1+10.f,LDBroadcast::Orange,P.Layer+9);
+            // The field's hotspot (mock card): a strip under the lip, centred: the gold glyph tile, the name, the rule, the voters.
+            const float HotTop=Y1+10.f,HotH=92.f;
+            if(StageHot.Modifier!=ELDDailyModifier::None)
+            {
+                Slab(X0,W+Lean,HotTop,HotTop+HotH,LDBroadcast::Ink.CopyWithNewOpacity(.93f),P.Layer+9);
+                if(Leave<=0.f)
+                {
+                    const FSlateFontInfo NameFont=LDBroadcastPaint::LabelFont(38.f,true),LineFont=LDBroadcastPaint::LabelFont(24.f,false);
+                    const FString Name=LDTerms::DailyName(StageHot.Modifier);
+                    const double Tile=70.,Gap=20.,Side=30.,SeatGap=4.;
+                    const double NameW=LDBroadcastPaint::Measure(Name,NameFont).X,LineW=LDBroadcastPaint::Measure(StageHot.Line,LineFont).X;
+                    const double VotersW=StageHot.Seats.IsEmpty()?0.:24.+StageHot.Seats.Num()*(Side+SeatGap)-SeatGap;
+                    const double Mid=HotTop+HotH*.5;
+                    double X=W*.5-(Tile+Gap+NameW+Gap+LineW+VotersW)*.5;
+                    HudHotTile(P,P.Layer+10,FBox2D(FVector2D(X,Mid-Tile*.5),FVector2D(X+Tile,Mid+Tile*.5)),StageHot.Modifier,46.f);
+                    X+=Tile+Gap;
+                    LDBroadcastPaint::Text(P,P.Layer+10,Name,NameFont,FVector2D(X,Mid),LDBroadcast::White,FVector2D(0.,.5));
+                    X+=NameW+Gap;
+                    LDBroadcastPaint::Text(P,P.Layer+10,StageHot.Line,LineFont,FVector2D(X,Mid),FLinearColor(FColor(0xD7,0xDB,0xE0)),FVector2D(0.,.5));
+                    X+=LineW+24.;
+                    HudVoterRow(P,P.Layer+10,StageHot.Seats,X,Mid,Side,SeatGap);
+                }
+            }
             if(Leave<=0.f)
             {
                 const float Mid=(Y0+Y1)*.5f;
@@ -3716,8 +4018,14 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
         {
             // Each second lands big and settles (no bounce); the stage it leads to sits on a small slab under it.
             const float Hit=FMath::Pow(StageBeat,6.f);
-            // With the day plates above it, the count sits lower, still clear of the own character.
-            const FVector2D At(Size.X*.5,FMath::Max(Size.Y*.21,!StageDaily.IsEmpty()&&DayPlates.bIsValid?DayPlates.Max.Y+64.:0.));
+            // Under the hotspot result strip while it shows, still clear of the own character.
+            double Below=0.;
+            if(DailyResultStrip&&DailyResultStrip->IsVisible())
+            {
+                const FGeometry& Strip=DailyResultStrip->GetCachedGeometry();
+                Below=P.Geometry.AbsoluteToLocal(Strip.LocalToAbsolute(FVector2D(Strip.GetLocalSize()))).Y+90.;
+            }
+            const FVector2D At(Size.X*.5,FMath::Max(Size.Y*.21,Below));
             const FSlateFontInfo Figure=LDBroadcastPaint::FigureFont(150.f*(1.f+.35f*Hit));
             LDBroadcastPaint::Text(P,P.Layer+6,StageCount,Figure,At+FVector2D(5.,5.),LDBroadcast::Ink,FVector2D(.5,.5));
             LDBroadcastPaint::Text(P,P.Layer+7,StageCount,Figure,At,StageCount==TEXT("1")||StageCount==TEXT("2")||StageCount==TEXT("3")?LDBroadcast::Orange:LDBroadcast::White,FVector2D(.5,.5));
@@ -3853,47 +4161,6 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             {HudPaintChannelShield(P,P.Layer+9,FVector2D(Track.Max.X+9.f,Track.GetCenter().Y-6.f),TurfChannelShield==LDHUD::EChannelShield::Broken);}
         }
     }
-    // The match's days through the opening rest: one plate each side by side across the top, under the rest's actions and
-    // above the countdown, clear of the own character: the in-match badge (white-ruled ink square, its glyph), the name, the
-    // effect line.
-    if(!bShown||StageDaily.IsEmpty()){DayPlates=FBox2D(ForceInit);}
-    if(bShown&&!StageDaily.IsEmpty())
-    {
-        const FSlateFontInfo DayName=LDBroadcastPaint::LabelFont(26.f,true),DayLine=LDBroadcastPaint::LabelFont(18.f,false),DayGlyph=LDBroadcastPaint::LabelFont(26.f,true);
-        // The top band between the score bug and the feed: under the top-centre block when it shows (the rest's lines and
-        // actions), on the top edge while the build ring is open (above its top marks; the block then sits at the foot).
-        float DayTop=HudTopCentreY;
-        if(Workshop&&Workshop->IsOpen()){DayTop=8.f;}
-        else if(const UWidget* Block=TopCentreSlot?TopCentreSlot->Content.Get():nullptr;Block&&Block->IsVisible()&&Block->GetCachedGeometry().GetLocalSize().Y>1.f)
-        {
-            const FGeometry& Over=Block->GetCachedGeometry();
-            DayTop=FMath::Max(DayTop,float(P.Geometry.AbsoluteToLocal(Over.LocalToAbsolute(FVector2D(Over.GetLocalSize()))).Y)+8.f);
-        }
-        const float PlateH=64.f,PlateGap=14.f;
-        TArray<float,TInlineAllocator<4>> Plates;float Row=0.f;
-        for(const FStageDaily& Day:StageDaily)
-        {
-            const float Wide=FMath::Max(float(LDBroadcastPaint::Measure(Day.Name,DayName).X),float(LDBroadcastPaint::Measure(Day.Line,DayLine).X));
-            Plates.Add(74.f+Wide+26.f);Row+=Plates.Last()+(Plates.Num()>1?PlateGap:0.f);
-        }
-        float DayLeft=float(Size.X)*.5f-Row*.5f;
-        DayPlates=FBox2D(FVector2D(DayLeft,DayTop),FVector2D(DayLeft+Row,DayTop+PlateH));
-        for(int32 DayIndex=0;DayIndex<StageDaily.Num();++DayIndex)
-        {
-            const FStageDaily& Day=StageDaily[DayIndex];
-            const float Plate=Plates[DayIndex];
-            const FBox2D Box(FVector2D(DayLeft,DayTop),FVector2D(DayLeft+Plate,DayTop+PlateH));
-            DayLeft+=Plate+PlateGap;
-            LDBroadcastPaint::FillSlab(P,P.Layer+6,Box,LDBroadcast::Ink.CopyWithNewOpacity(.94f));
-            LDBroadcastPaint::Block(P,P.Layer+7,FBox2D(Box.Min,FVector2D(Box.Max.X,Box.Min.Y+3.)),LDBroadcast::Orange);
-            const FBox2D Badge(FVector2D(Box.Min.X+16.,DayTop+10.),FVector2D(Box.Min.X+60.,DayTop+54.));
-            LDBroadcastPaint::Block(P,P.Layer+7,Badge,LDBroadcast::White);
-            LDBroadcastPaint::Block(P,P.Layer+8,FBox2D(Badge.Min+FVector2D(2.,2.),Badge.Max-FVector2D(2.,2.)),LDBroadcast::Ink);
-            LDBroadcastPaint::Text(P,P.Layer+9,Day.Glyph,DayGlyph,Badge.GetCenter(),LDBroadcast::White,FVector2D(.5,.5));
-            LDBroadcastPaint::Text(P,P.Layer+7,Day.Name,DayName,FVector2D(Badge.Max.X+14.,DayTop+22.),LDBroadcast::White,FVector2D(0.,.5));
-            LDBroadcastPaint::Text(P,P.Layer+7,Day.Line,DayLine,FVector2D(Badge.Max.X+14.,DayTop+47.),LDBroadcast::Grey,FVector2D(0.,.5));
-        }
-    }
     // Level-up: an orange card flips open over the level column (scale Y 0->1 in 120 ms), holds, then flips shut.
     const double FlipAge=AgeOf(LevelFlipAt);
     if(bShown&&LevelFlipAt>=0.&&FlipAge>=0.&&FlipAge<LevelFlipSeconds&&LevelBadgeText)
@@ -4025,6 +4292,71 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
     {
         return R.Denominator>0?double(R.Denominator?double(R.Numerator)/double(R.Denominator):0.):0.;
     };
+    // APP_SPEC §2.1 hotspot warnings on the ground at the own feet (until the trigger, from LDHUD's read model).
+    if(const auto* Body=Cast<ALDCharacter>(PC->GetPawn());Body&&Band->IsVisible()&&(DailyWarning.bTyphoon||DailyWarning.bSwap))
+    {
+        const FVector Feet=Body->PresentedLocation()-FVector(0,0,Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()-4.);
+        const float Pulse=.6f+.4f*float(FMath::Abs(FMath::Sin(FPlatformTime::Seconds()*5.)));
+        if(DailyWarning.bTyphoon)
+        {
+            // 台风: three gold chevrons downwind across the own feet.
+            const FVector Down(DailyWarning.Wind.X,DailyWarning.Wind.Y,0.),Across(-DailyWarning.Wind.Y,DailyWarning.Wind.X,0.);
+            const FLinearColor Gold=LDBroadcast::Gold.CopyWithNewOpacity(.85f*Pulse);
+            for(int32 Step=0;Step<3;++Step)
+            {
+                const FVector Tip=Feet+Down*(140.+Step*130.);
+                DrawWorldSegment(Tip-Down*90.+Across*90.,Tip,Gold,3.f);
+                DrawWorldSegment(Tip-Down*90.-Across*90.,Tip,Gold,3.f);
+            }
+        }
+        if(DailyWarning.bSwap)
+        {
+            // 串台: a gold ring on the own feet sweeping the warning still to run, its seconds beside it, and a dashed line
+            // toward the partner; off screen his avatar plate rides the edge where the line leaves.
+            const FLinearColor Ink=DailyWarning.PartnerSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(DailyWarning.PartnerSeat)):LDBroadcast::White;
+            FVector2D Centre,Rim;
+            if(Project(Feet,Centre)&&Project(Feet+FVector(90.,0.,0.),Rim))
+            {
+                const float Radius=FMath::Max(30.f,float(FVector2D::Distance(Centre,Rim)));
+                const LDUIPaint::FContext P(E,Layer,G);
+                P.Arc(Layer,Centre,Radius,FMath::Clamp(DailyWarning.Left,0.f,1.f),LDBroadcast::Gold,5.f);
+                LDBroadcastPaint::Text(P,Layer+1,DailyWarning.Seconds,LDBroadcastPaint::FigureFont(64.f),Centre+FVector2D(Radius+12.,-Radius),LDBroadcast::Gold,FVector2D(0.,.5));
+                FVector2D Partner;
+                if(DailyWarning.bPartnerAt&&Project(DailyWarning.PartnerAt,Partner))
+                {
+                    const FVector2D Inset(60.,60.);
+                    const bool bOn=Partner.X>=Inset.X&&Partner.Y>=Inset.Y&&Partner.X<=LocalSize.X-Inset.X&&Partner.Y<=LocalSize.Y-Inset.Y;
+                    FVector2D End=Partner;
+                    if(!bOn)
+                    {
+                        // Where the ray from the own feet leaves the inset screen.
+                        const FVector2D D=Partner-Centre;
+                        double T=1.;
+                        if(D.X>0.){T=FMath::Min(T,(LocalSize.X-Inset.X-Centre.X)/D.X);}else if(D.X<0.){T=FMath::Min(T,(Inset.X-Centre.X)/D.X);}
+                        if(D.Y>0.){T=FMath::Min(T,(LocalSize.Y-Inset.Y-Centre.Y)/D.Y);}else if(D.Y<0.){T=FMath::Min(T,(Inset.Y-Centre.Y)/D.Y);}
+                        End=Centre+D*FMath::Max(0.,T);
+                    }
+                    const FVector2D Dir=(End-Centre).GetSafeNormal();
+                    const FVector2D From=Centre+Dir*Radius;
+                    if(FVector2D::Distance(From,End)>8.)
+                    {
+                        TArray<FVector2f> Dash{FVector2f(From),FVector2f(End)};
+                        FSlateDrawElement::MakeDashedLines(E,Layer,G.ToPaintGeometry(),MoveTemp(Dash),ESlateDrawEffect::None,Ink,6.f,22.f);
+                    }
+                    if(!bOn)
+                    {
+                        const FBox2D Plate(End-FVector2D(28.,28.),End+FVector2D(28.,28.));
+                        LDBroadcastPaint::SeatPlate(P,Layer+1,Plate,DailyWarning.PartnerSeat);
+                        const FSlateFontInfo NameFont=LDBroadcastPaint::LabelFont(18.f,true);
+                        const FVector2D NameSize=LDBroadcastPaint::Measure(DailyWarning.PartnerName,NameFont);
+                        const FBox2D Chip(FVector2D(End.X-NameSize.X*.5-8.,Plate.Max.Y+4.),FVector2D(End.X+NameSize.X*.5+8.,Plate.Max.Y+8.+NameSize.Y));
+                        LDBroadcastPaint::Block(P,Layer+1,Chip,Ink);
+                        LDBroadcastPaint::Text(P,Layer+2,DailyWarning.PartnerName,NameFont,Chip.GetCenter(),LDBroadcast::Ink,FVector2D(.5,.5));
+                    }
+                }
+            }
+        }
+    }
     if(!PC->CanWorldCommand()){return;}
     ELDCombatEntry Armed=ELDCombatEntry::None;
     const bool bArmedEntry=PC->ReadArmedCombatEntry(Armed)&&PC->ShouldShowArmedPreview();

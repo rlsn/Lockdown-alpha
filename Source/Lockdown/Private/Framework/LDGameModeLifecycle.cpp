@@ -117,7 +117,7 @@ bool ALDGameMode::InitializeAuthorityCore(FString& Error)
         return false;
     }
     // D26 (#79): the airdrop schedule in field progress T (#198: T starts at 0 in the first field and pauses in rests).
-    if (!LDAirdrop::Resolve(*Registry, *DemoContent, 0, MatchContext.LedgerMatch, HasDaily(ELDDailyModifier::Delivery), Airdrop, Error))
+    if (!LDAirdrop::Resolve(*Registry, *DemoContent, 0, MatchContext.LedgerMatch, Airdrop, Error))
     {
         RetireMatchDomains();
         return false;
@@ -130,7 +130,7 @@ bool ALDGameMode::InitializeAuthorityCore(FString& Error)
         return false;
     }
     // D27 (#79): the leader notice refreshes in field progress T as well.
-    if (!LDLeaderNotice::Resolve(*DemoContent, 0, MatchContext.LedgerMatch, HasDaily(ELDDailyModifier::Rumor), LeaderNotice, Error))
+    if (!LDLeaderNotice::Resolve(*DemoContent, 0, MatchContext.LedgerMatch, LeaderNotice, Error))
     {
         RetireMatchDomains();
         return false;

@@ -93,12 +93,12 @@ int64 ALDGameMode::FieldDueAuthorityMs(int64 FieldAtMs) const
 
 int64 ALDGameMode::NextTimelineDueMs() const
 {
-    return IsGameplayWriteOpen(MatchContext) && Timeline.IsActive() ? Timeline.NextDueMs() : MAX_int64;
+    return IsGameplayWriteOpen(MatchContext) && Timeline.IsActive() ? FMath::Min(Timeline.NextDueMs(), NextDailyVoteDueMs()) : MAX_int64;
 }
 
 int64 ALDGameMode::FieldRespawnWaitMs(int32 Level) const
 {
-    return DemoContent ? LDPacing::FieldRespawnWaitMs(DemoContent->Get().Parameters, Level, HasDaily(ELDDailyModifier::Exam)) : 0;
+    return DemoContent ? LDPacing::FieldRespawnWaitMs(DemoContent->Get().Parameters, Level) : 0;
 }
 
 bool ALDGameMode::IsInRestSpace(const FGuid& Contender) const
@@ -181,6 +181,8 @@ bool ALDGameMode::AdvanceTimeline(const FLDGameplayWritePermit& Permit, FString&
         PublishTimeline();
     }
 #endif
+    // APP_SPEC §2.1: the planning window's hotspot vote opens with the window and closes on its own clock.
+    if (!AdvanceDailyVote(Error)) { return false; }
     bool bBodiesReady = true;
     TArray<FLDTimelineEvent> Events;
     if (!Timeline.IsCountdownPaused() && IsRestPhase(MatchContext) && Timeline.GetStep() == ELDRestStep::Build && AuthorityNowMs < Timeline.GetStepEndsAtMs())
@@ -299,12 +301,15 @@ bool ALDGameMode::ApplyTimelineEvents(const TArray<FLDTimelineEvent>& Events, co
             if (Event.Step == ELDRestStep::Build) { RestReady.Reset(); }
             break;
         case ELDTimelineEventKind::LockBuild:
+            if (!CloseDailyVote(Error)) { return false; }
             UE_LOG(LogLDMatch, Display, TEXT("LD_REST_LOCK generation=%u rest=%u at_ms=%lld"), MatchContext.Generation, Event.RestIndex,
                 Event.AtMs);
             break;
         case ELDTimelineEventKind::EnterField:
         {
             RestReady.Reset();
+            // A vote still open when its window ended early settles before the segment starts.
+            if (!CloseDailyVote(Error)) { return false; }
             const bool bFinal = Event.FieldSegment >= FLDTimelineParameters::TimedSegments;
             // Every field body was prepared jointly before the timeline entered the field; they stand together now, while
             // the phase is still Rest (the R0 return is every contender's spray-roster join).

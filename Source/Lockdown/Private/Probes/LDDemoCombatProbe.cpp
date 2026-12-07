@@ -596,11 +596,11 @@ public:
                 }
                 return true;
             }
-            // The match's daily modifiers are fixed to two that touch neither bodies nor combat (a shop sale and the
-            // monster XP scale): a drawn typhoon pushes the duelists off their routes and rain, cold or heat change hits.
+            // The hotspot is fixed to one that touches neither bodies nor combat (the livestream only publishes positions):
+            // a voted typhoon, swap, bumper or pinball would move the duelists off their routes.
             ALDGameMode* Mode = PC.GetWorld() ? PC.GetWorld()->GetAuthGameMode<ALDGameMode>() : nullptr;
-            if (!Mode) { return Fail(TEXT("Start"), TEXT("The Listen Host has no authority game mode to fix the daily modifiers")); }
-            Mode->DevDailyPreset = {ELDDailyModifier::Sale, ELDDailyModifier::Exam};
+            if (!Mode) { return Fail(TEXT("Start"), TEXT("The Listen Host has no authority game mode to fix the hotspot")); }
+            Mode->DevDailyPreset = ELDDailyModifier::Livestream;
             if (!Mark(TEXT("LobbyConfigured.json"))) { return Finish(); }
             bLobbyConfigured = true;
         }
@@ -807,8 +807,8 @@ public:
         {
             return false;
         }
-        // Spec §10.4: no field respawn waits longer than the approved wait at the top level on an exam day.
-        RespawnSeconds = double(LDPacing::FieldRespawnWaitMs(Defs.Parameters, Defs.Progression.MaxLevel, true)) / 1000.0;
+        // Spec §10.4: no field respawn waits longer than the approved wait at the top level.
+        RespawnSeconds = double(LDPacing::FieldRespawnWaitMs(Defs.Parameters, Defs.Progression.MaxLevel)) / 1000.0;
         if (!CaptureAnchor || CaptureReach <= 0 || BodyRadius <= 0 || AttackReach <= 0
             || RespawnSeconds <= 0 || Defs.Parameters.ProtectionMs <= 0
             || Gap <= AttackReach + 2.0 * BodyRadius || Gap >= SightReach - 2.0 * BodyRadius)

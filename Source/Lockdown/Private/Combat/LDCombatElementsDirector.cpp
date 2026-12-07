@@ -62,15 +62,6 @@ bool ALDCombatDirector::ElementTerms(FLDElementTerms& Out, FString& Error) const
     if (!Content) { Error=TEXT("Element rules require the approved Demo content."); return false; }
     Out=FLDElementTerms::From(Content->Get().Parameters);
     if (!Out.IsUsable()) { Error=TEXT("The approved Demo content has no usable element terms."); return false; }
-    // Spec §11.1 daily modifiers that change element terms for the whole match.
-    if (const ILDLifeAuthority* Mode=Authority())
-    {
-        const FLDDemoDailyParameters& Daily=Content->Get().Parameters.Daily;
-        if (Mode->HasDaily(ELDDailyModifier::Rain)) { Out.WetMs+=Daily.RainWetBonusMs; }
-        if (Mode->HasDaily(ELDDailyModifier::Cold)) { Out.ChillMs+=Daily.ColdChillBonusMs; }
-        if (Mode->HasDaily(ELDDailyModifier::Blackout)) { Out.ShockRatioBp=Out.ShockRatioBp*Daily.BlackoutShockScaleBp/10000; }
-        Out.bFogArea=!Mode->HasDaily(ELDDailyModifier::Heat);
-    }
     return true;
 }
 
@@ -474,7 +465,6 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     {
     case ELDCombatReaction::Fog:
     {
-        if (!Terms.bFogArea) { break; }
         Fogs.RemoveAll([&Applier](const FLDCombatFog& Fog) { return Fog.Owner.SourceEntity==Applier.SourceEntity; });
         FLDCombatFog& Fog=Fogs.AddDefaulted_GetRef();
         Fog.EffectId=ReactionId;
@@ -665,6 +655,7 @@ int64 ALDCombatDirector::NextElementsDueMs(int64 NowMs) const
         if (Body.ElementMark.Kind!=ELDCombatElement::None) { Consider(Body.ElementMark.ExpiresAtMs); }
         if (Body.ElementMark.Kind==ELDCombatElement::Rot) { Consider(Body.ElementMark.NextTickMs); }
         if (Body.ShatterUntilMs>0) { Consider(Body.ShatterUntilMs); }
+        Consider(Body.ContagionReadyAtMs);
     }
     Consider(NextGroundDueMs(NowMs));
     return Due;
@@ -815,6 +806,75 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
         // A lapsed mark ends (its slows end on the same deadline); a lapsed shatter is gone.
         if (Mark.Kind!=ELDCombatElement::None && Mark.ExpiresAtMs<=NowMs) { ClearMark(Body); }
         if (Body.ShatterUntilMs>0 && Body.ShatterUntilMs<=NowMs) { Body.ShatterBp=0; Body.ShatterUntilMs=0; }
+    }
+    return AdvanceContagion(NowMs,Error);
+}
+
+bool ALDCombatDirector::AdvanceContagion(int64 NowMs, FString& Error)
+{
+    const ILDLifeAuthority* Mode=Authority();
+    if (!Mode || !Mode->HasDaily(ELDDailyModifier::Contagion)) { return true; }
+    const FLDDemoContentSnapshot* Content=Catalog();
+    if (!Content) { Error=TEXT("The contagion hotspot requires the approved Demo content."); return false; }
+    const FLDDemoDailyParameters& Daily=Content->Get().Parameters.Daily;
+    const double RadiusCm=LDCombatElementsDirectorDetail::Cm(Daily.ContagionRadiusCm);
+    if (RadiusCm<=0. || Daily.ContagionCooldownMs<=0) { Error=TEXT("The contagion hotspot needs a positive radius and cooldown."); return false; }
+    // Field contenders in entity order (camp members neither carry nor take a passed element): living, unsuspended, outside
+    // the rest space and the respawn protection.
+    struct FCarrier { FLDCombatBodyRef Ref; FVector Foot; ELDCombatElement Kind=ELDCombatElement::None; FLDElementApplier Applier; int32 FireStacks=0; };
+    TArray<FCarrier> Field;
+    for (auto& Pair : Bodies)
+    {
+        const FLDBodyCombatState& Body=Pair.Value;
+        ALDCharacter* Actor=Pair.Key.Get();
+        if (!Actor || Body.bPendingDeath || Body.bSuspended || Body.Victim.Kind!=ELDVictimKind::Contender
+            || Mode->IsInRestSpace(Body.Victim.EntityId) || Mode->IsContenderProtected(Body.Victim.EntityId)) { continue; }
+        FCarrier& Row=Field.AddDefaulted_GetRef();
+        Row.Ref={Body.Victim,Body.Identity};
+        Row.Foot=FootOf(*Actor);
+        Row.Kind=ElementOfBody(Body,NowMs);
+        // The copy keeps its first applier's credit and snapshot, but no tie to the release that applied it.
+        if (Row.Kind==ELDCombatElement::Fire)
+        {
+            for (const FLDCombatBurnLayer& Layer : Body.Burn.Layers)
+            {
+                if (Layer.ExpiresAtMs<=NowMs) { continue; }
+                ++Row.FireStacks;
+                Row.Applier.SourceEntity=Layer.SourceEntity;
+                Row.Applier.SourceBody=Layer.SourceBody;
+                Row.Applier.CreditOwner=Layer.CreditOwner;
+                Row.Applier.Source=Layer.Source;
+                Row.Applier.Level=Layer.Level;
+                Row.Applier.SourceAPP2=Layer.SourceAPP2;
+            }
+            if (Row.FireStacks<=0) { Row.Kind=ELDCombatElement::None; }
+        }
+        else if (Row.Kind!=ELDCombatElement::None)
+        {
+            Row.Applier=Body.ElementMark.Applier;
+            Row.Applier.EffectId.Invalidate();
+            Row.Applier.CastLedger.Reset();
+        }
+    }
+    Field.Sort([](const FCarrier& A, const FCarrier& B) { return A.Ref.Victim.EntityId<B.Ref.Victim.EntityId; });
+    // Carriers pass what they held before this pass (a body that takes one now passes it on at a later step); a body takes
+    // at most one per cooldown, never its own element back (the applier), nor one it already holds.
+    for (const FCarrier& Carrier : Field)
+    {
+        if (Carrier.Kind==ELDCombatElement::None) { continue; }
+        for (const FCarrier& Receiver : Field)
+        {
+            if (Receiver.Ref.Victim.EntityId==Carrier.Ref.Victim.EntityId || Receiver.Ref.Victim.EntityId==Carrier.Applier.SourceEntity
+                || FVector::DistSquared2D(Carrier.Foot,Receiver.Foot)>FMath::Square(RadiusCm)) { continue; }
+            FLDBodyCombatState* Target=FindBody(Receiver.Ref);
+            if (!Target || Target->bPendingDeath || NowMs<Target->ContagionReadyAtMs || IsIsolated(Carrier.Ref.Victim.EntityId,*Target)
+                || ElementOfBody(*Target,NowMs)==Carrier.Kind) { continue; }
+            if (!ApplyElement(*Target,Carrier.Kind,Carrier.Applier,Carrier.FireStacks,FGuid::NewGuid(),NowMs,Error)) { return false; }
+            if (!bElementApplied) { continue; }
+            if (!LDMatchLifecycle::AddDurationMs(NowMs,Daily.ContagionCooldownMs,Target->ContagionReadyAtMs,Error)) { return false; }
+            UE_LOG(LogLDCombat,Log,TEXT("LD_DAILY_CONTAGION t=%lld from=%s to=%s element=%s"),NowMs,*LDLog::Id(Carrier.Ref.Victim.EntityId),
+                *LDLog::Id(Receiver.Ref.Victim.EntityId),LDCombatElements::ElementName(Carrier.Kind));
+        }
     }
     return true;
 }

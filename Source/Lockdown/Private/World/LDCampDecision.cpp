@@ -147,6 +147,17 @@ bool Evaluate(const FLDDemoContentSnapshot& Catalog,FName CampId,const FLDCampDe
         if(!Best||Distance<BestDistance||(Distance==BestDistance&&BodyLess(Candidate.Target,Best->Target)))
         {Best=&Candidate;BestDistance=Distance;}
     }
+    const bool bOvertime=Input.OvertimeTarget.IsSet()&&Input.Brain.Phase==ELDCampBrainPhase::Engaged;
+    if(bOvertime)
+    {
+        const FLDAuthorityTargetSample& Prey=Input.OvertimeTarget.GetValue();
+        if(!Prey.Target.IsValid()||Prey.Target.Victim.Kind!=ELDVictimKind::Contender||Prey.World!=Input.World
+            ||Prey.SampledAtSeconds!=Input.NowSeconds||Prey.FootCm.ContainsNaN())
+        {return Fail(TEXT("overtime target is not a current contender sample"));}
+        Best=&Prey;
+        BestDistance=FVector::DistSquared2D(Input.FootCm,Prey.FootCm);
+        if(!FMath::IsFinite(BestDistance)){return Fail(TEXT("target distance overflow"));}
+    }
     FLDCampDecision Result;
     Result.NextBrain=Input.Brain;
     auto Returning=[&]()
@@ -163,7 +174,7 @@ bool Evaluate(const FLDDemoContentSnapshot& Catalog,FName CampId,const FLDCampDe
     // dead end that would reset it again at full health.
     const bool bHoldGround=Input.bStrandedInPlace&&bBeyondLeash;
     if(Input.Brain.Phase==ELDCampBrainPhase::Returning
-        ||(Input.Brain.Phase==ELDCampBrainPhase::Engaged&&bBeyondLeash&&!bHoldGround))
+        ||(Input.Brain.Phase==ELDCampBrainPhase::Engaged&&bBeyondLeash&&!bHoldGround&&!bOvertime))
     {Returning();}
     else if(Input.Brain.Phase==ELDCampBrainPhase::Idle)
     {Result.NextBrain.LostTargetSinceSeconds.Reset();}
@@ -184,7 +195,7 @@ bool Evaluate(const FLDDemoContentSnapshot& Catalog,FName CampId,const FLDCampDe
         {
             if(Input.AttackAllowed&&Input.BasicAttackReady){Result.Intent=ELDCampIntent::RequestBasicAttack;}
         }
-        else if(Input.MovementAllowed&&!bHoldGround){Result.Intent=ELDCampIntent::Chase;}
+        else if(Input.MovementAllowed&&(!bHoldGround||bOvertime)){Result.Intent=ELDCampIntent::Chase;}
     }
     Out=MoveTemp(Result);
     return true;

@@ -531,6 +531,16 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                 Prompts.Add(ReactionAssistText(In.Content,Assist,Name(Assist.Trigger)));
             }
         }
+        // 台风 (APP_SPEC §2.1): every gust is announced to everyone once, from its warning until it blows.
+        {
+            const FLDDailyView& Daily=Public.Daily;
+            if(Daily.Active==ELDDailyModifier::Typhoon&&In.bClock&&Daily.NextTriggerAtMs>0&&Daily.WarnAtMs>0
+                &&In.NowMs>=Daily.WarnAtMs&&In.NowMs<Daily.NextTriggerAtMs&&TyphoonToldAtMs!=Daily.NextTriggerAtMs)
+            {
+                TyphoonToldAtMs=Daily.NextTriggerAtMs;
+                Add(TyphoonWarning(Daily.Wind,Daily.NextTriggerAtMs-In.NowMs),false);
+            }
+        }
         if(bPrimed)
         {
             if(Public.Phase!=Phase&&Public.Phase==ELDMatchPhase::CaptureOpen){Add(LDTerms::CaptureOpened,false);}
@@ -4110,23 +4120,111 @@ FString LDHUD::DailyDescription(ELDDailyModifier Modifier,const FLDDemoContentPa
     const auto& D=P.Daily;
     const auto Sec=[](int64 Ms){return FString::Printf(TEXT("%g"),double(Ms)/1000.);};
     const auto Pct=[](int64 Bp){return FString::Printf(TEXT("%g%%"),double(Bp)/100.);};
-    const auto Cm=[](const FLDDemoRational& R){return R.Denominator>0?double(R.Numerator)/double(R.Denominator):0.;};
+    const auto Metres=[](const FLDDemoRational& R){return FString::Printf(TEXT("%g"),R.Denominator>0?double(R.Numerator)/double(R.Denominator)/100.:0.);};
     switch(Modifier)
     {
-    case ELDDailyModifier::Rain: return FString::Printf(TEXT("每 %s 秒野外随机 %d 处出水洼（%s 秒）；湿持续 +%s 秒"),*Sec(D.RainIntervalMs),D.RainPuddles,*Sec(D.RainPuddleMs),*Sec(D.RainWetBonusMs));
-    case ELDDailyModifier::Cold: return FString::Printf(TEXT("水洼生成 %s 秒后变冰面；冻持续 +%s 秒"),*Sec(D.ColdFreezeMs),*Sec(D.ColdChillBonusMs));
-    case ELDDailyModifier::Blackout: return FString::Printf(TEXT("视野半径 -%s；麻的额外伤害 ×%g"),*Pct(D.BlackoutVisionCutBp),double(D.BlackoutShockScaleBp)/10000.);
-    case ELDDailyModifier::Typhoon: return FString::Printf(TEXT("每 %s 秒全图向同一方向吹 %g 米（人和地面状态都吹）"),*Sec(D.TyphoonIntervalMs),Cm(D.TyphoonPushCm)/100.);
-    case ELDDailyModifier::Heat: return FString::Printf(TEXT("灼烧每跳 +%s；起雾不生成雾区"),*Pct(D.HeatBurnTickScaleBp-10000));
-    case ELDDailyModifier::Sale: return FString::Printf(TEXT("商店价格 ×%g（向上取整）"),double(D.SalePriceScaleBp)/10000.);
-    case ELDDailyModifier::Delivery: return FString::Printf(TEXT("外卖 %d 份，每份 %s 秒后消失"),D.DeliveryLandMs.Num(),*Sec(D.DeliveryExpireMs));
-    case ELDDailyModifier::Patrol: return FString::Printf(TEXT("画饼老板第 %s 秒就出场"),*Sec(D.PatrolBossAppearMs));
-    case ELDDailyModifier::Exam: return FString::Printf(TEXT("野怪经验 +%s；复活等待 +%s 秒"),*Pct(D.ExamMonsterXPScaleBp-10000),*Sec(D.ExamRespawnBonusMs));
-    case ELDDailyModifier::Gym: return FString::Printf(TEXT("冲刺冷却 -%s"),*Pct(D.GymDashCooldownCutBp));
-    case ELDDailyModifier::Overtime: return TEXT("所有营地出生都带“加班”词条");
-    case ELDDailyModifier::Rumor: return FString::Printf(TEXT("上热搜每次公开前 %d 名"),D.RumorLeaders);
+    case ELDDailyModifier::Ice: return TEXT("全场按冰面走，起步慢、刹不住，击退滑得更远");
+    case ELDDailyModifier::Fog: return FString::Printf(TEXT("所有人的视野缩小 %s"),*Pct(D.FogVisionCutBp));
+    case ELDDailyModifier::Typhoon:
+        return FString::Printf(TEXT("每 %s 秒顺风刮一阵，人和地面状态吹走 %s 米，提前 %s 秒预告"),*Sec(D.TyphoonIntervalMs),*Metres(D.TyphoonPushCm),*Sec(D.TyphoonWarnMs));
+    case ELDDailyModifier::Bumper: return FString::Printf(TEXT("冲刺冷却 -%s，冲刺撞到人把他撞开 %s 米"),*Pct(D.BumperDashCooldownCutBp),*Metres(D.BumperPushCm));
+    case ELDDailyModifier::Pinball:
+        return FString::Printf(TEXT("击退撞墙反弹 %d 次（留 %s），撞到人连他一起撞走（留 %s）"),D.PinballBounceCount,*Pct(D.PinballBounceRatioBp),*Pct(D.PinballTransferRatioBp));
+    case ELDDailyModifier::Swap: return FString::Printf(TEXT("每 %s 秒全场两两换位置，换前 %s 秒告诉你和谁换"),*Sec(D.SwapIntervalMs),*Sec(D.SwapWarnMs));
+    case ELDDailyModifier::Livestream: return FString::Printf(TEXT("所有人的位置每 %s 秒在小地图上公开一次"),*Sec(D.LivestreamRefreshMs));
+    case ELDDailyModifier::Contagion:
+        return FString::Printf(TEXT("身上带元素的人贴近 %s 米内的人，元素就传过去（同一人 %s 秒一次）"),*Metres(D.ContagionRadiusCm),*Sec(D.ContagionCooldownMs));
+    case ELDDailyModifier::Littering: return TEXT("地面状态不会自己消失，留到段末，满了顶掉最早的");
+    case ELDDailyModifier::Overtime: return TEXT("野怪不回家，一直追离它最近的人");
+    case ELDDailyModifier::Patrol: return TEXT("画饼老板一开段就出场，一直走向等级最高的人");
     default: return FString();
     }
+}
+
+FString LDHUD::DailySegmentLabel(int32 Segment)
+{
+    constexpr int32 Timed=LDPacing::DailySegments-1;
+    return Segment>=0&&Segment<Timed?FString::Printf(TEXT("野外 %d/%d"),Segment+1,Timed):FString(TEXT("终局"));
+}
+
+LDHUD::FDailyVoteView LDHUD::DailyVote(const FLDDailyView& Daily,const FLDLobbyView& Lobby,const FGuid& Self,bool bClock,int64 NowMs,int64 VoteMs)
+{
+    FDailyVoteView View;
+    for(const ELDDailyModifier Candidate:Daily.Candidates){View.Candidates.AddDefaulted_GetRef().Modifier=Candidate;}
+    for(const FLDDailyBallotView& Ballot:Daily.Ballots)
+    {
+        if(!View.Candidates.IsValidIndex(Ballot.Choice)){continue;}
+        View.Candidates[Ballot.Choice].VoterSeats.Add(SeatOf(Lobby,Ballot.Contender));
+        if(Self.IsValid()&&Ballot.Contender==Self){View.Mine=Ballot.Choice;}
+    }
+    int32 Most=0;
+    for(const FDailyCandidateView& Candidate:View.Candidates){Most=FMath::Max(Most,Candidate.VoterSeats.Num());}
+    TArray<FString> Counts;
+    for(int32 Index=0;Index<View.Candidates.Num();++Index)
+    {
+        FDailyCandidateView& Candidate=View.Candidates[Index];
+        Candidate.bMine=Index==View.Mine;
+        Candidate.bLead=Most>0&&Candidate.VoterSeats.Num()==Most;
+        Counts.Add(FString::FromInt(Candidate.VoterSeats.Num()));
+    }
+    View.Tally=FString::Join(Counts,TEXT(" : "));
+    const FLDLobbyMember* Member=Self.IsValid()?Lobby.Members.FindByPredicate([&Self](const FLDLobbyMember& Each){return Each.ContenderId==Self;}):nullptr;
+    View.bCanVote=Daily.bVoteOpen&&Member&&Member->Kind==ELDContenderKind::Human;
+    if(Daily.bVoteOpen&&bClock&&Daily.VoteClosesAtMs>0)
+    {
+        const int64 Remaining=FMath::Max<int64>(0,Daily.VoteClosesAtMs-NowMs);
+        View.Countdown=Clock(Remaining);
+        if(VoteMs>0){View.Left=FMath::Clamp(float(double(Remaining)/double(VoteMs)),0.f,1.f);}
+    }
+    View.Subtitle=Daily.Segment>=LDPacing::DailySegments-1?FString(TEXT("终局的规矩，票多的算"))
+        :FString::Printf(TEXT("%s 的规矩，票多的算"),*DailySegmentLabel(Daily.Segment));
+    return View;
+}
+
+FString LDHUD::DailyVoteText(ELDDailyVoteResult Result)
+{
+    switch(Result)
+    {
+    case ELDDailyVoteResult::Accepted: return TEXT("已投票");
+    case ELDDailyVoteResult::NotContender: return TEXT("你这局没有票");
+    case ELDDailyVoteResult::StaleMatch: case ELDDailyVoteResult::StaleVote: return TEXT("这次投票已经过去");
+    case ELDDailyVoteResult::NotOpen: return TEXT("投票已截止");
+    case ELDDailyVoteResult::BadChoice: return TEXT("没有这个热点");
+    default: return TEXT("投票没有成功");
+    }
+}
+
+FString LDHUD::CompassWord(const FVector2D& Direction)
+{
+    if(Direction.IsNearlyZero()){return FString();}
+    // Clockwise from north: north is world -Y, east is +X.
+    static const TCHAR* const Words[8]={TEXT("北"),TEXT("东北"),TEXT("东"),TEXT("东南"),TEXT("南"),TEXT("西南"),TEXT("西"),TEXT("西北")};
+    const double Degrees=FMath::RadiansToDegrees(FMath::Atan2(Direction.X,-Direction.Y));
+    return Words[(FMath::RoundToInt(Degrees/45.)%8+8)%8];
+}
+
+FString LDHUD::TyphoonWarning(const FVector2D& Wind,int64 RemainingMs)
+{
+    const int64 Seconds=FMath::Max<int64>(1,(RemainingMs+999)/1000);
+    const FString Toward=CompassWord(Wind);
+    return Toward.IsEmpty()?FString::Printf(TEXT("台风 %lld 秒后刮"),Seconds):FString::Printf(TEXT("台风 %lld 秒后往%s刮"),Seconds,*Toward);
+}
+
+FString LDHUD::SwapWarning(const FString& Partner,int64 RemainingMs)
+{
+    const int64 Seconds=FMath::Max<int64>(1,(RemainingMs+999)/1000);
+    return FString::Printf(TEXT("%lld 秒后和 %s 换位置"),Seconds,*Partner);
+}
+
+FGuid LDHUD::SwapPartner(const FLDDailyView& Daily,const FGuid& Self)
+{
+    if(!Self.IsValid()){return FGuid();}
+    for(int32 Index=0;Index+1<Daily.SwapPairs.Num();Index+=2)
+    {
+        if(Daily.SwapPairs[Index]==Self){return Daily.SwapPairs[Index+1];}
+        if(Daily.SwapPairs[Index+1]==Self){return Daily.SwapPairs[Index];}
+    }
+    return FGuid();
 }
 
 FString LDHUD::AffixDescription(ELDCampAffix Affix,const FLDDemoContentParameters& P)

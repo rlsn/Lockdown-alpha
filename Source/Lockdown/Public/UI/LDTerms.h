@@ -242,46 +242,48 @@ inline FString FieldSegmentLine(int32 Segment,int32 Segments,const FString& Cloc
 inline constexpr TCHAR VFXTestField[]=TEXT("特效测试场");
 inline constexpr TCHAR FinalField[]=TEXT("最终野外 · 抢地盘");
 // P6 对局节奏与地图变量（APP_SPEC §5–§7）：今日热点、营地词条、中途目标、藏起来的东西与复活选点。
-// 热点和词条在格子里只显示一个字的图标与名称，完整效果放悬停说明（数值由 LDHUD::DailyDescription 从内容参数拼出）。
+// 热点（APP_SPEC §2.1）：一个字的图标与名称；规则一句话由 LDHUD::DailyDescription 从内容参数拼出。
 inline const TCHAR* DailyName(ELDDailyModifier Modifier)
 {
     switch(Modifier)
     {
-    case ELDDailyModifier::Rain: return TEXT("暴雨");
-    case ELDDailyModifier::Cold: return TEXT("寒潮");
-    case ELDDailyModifier::Blackout: return TEXT("停电");
+    case ELDDailyModifier::Ice: return TEXT("路面结冰");
+    case ELDDailyModifier::Fog: return TEXT("大雾");
     case ELDDailyModifier::Typhoon: return TEXT("台风");
-    case ELDDailyModifier::Heat: return TEXT("高温");
-    case ELDDailyModifier::Sale: return TEXT("大促");
-    case ELDDailyModifier::Delivery: return TEXT("外卖节");
-    case ELDDailyModifier::Patrol: return TEXT("城管巡逻");
-    case ELDDailyModifier::Exam: return TEXT("考试周");
-    case ELDDailyModifier::Gym: return TEXT("健身日");
-    case ELDDailyModifier::Overtime: return TEXT("加班");
-    case ELDDailyModifier::Rumor: return TEXT("谣言");
+    case ELDDailyModifier::Bumper: return TEXT("碰碰车");
+    case ELDDailyModifier::Pinball: return TEXT("弹球机");
+    case ELDDailyModifier::Swap: return TEXT("串台");
+    case ELDDailyModifier::Livestream: return TEXT("全城直播");
+    case ELDDailyModifier::Contagion: return TEXT("人传人");
+    case ELDDailyModifier::Littering: return TEXT("环卫罢工");
+    case ELDDailyModifier::Overtime: return TEXT("野怪加班");
+    case ELDDailyModifier::Patrol: return TEXT("老板巡街");
     default: return TEXT("");
     }
 }
-// 热点图标：一个字的徽章（形状与颜色由小地图绘制，不只靠颜色区分）。
 inline const TCHAR* DailyGlyph(ELDDailyModifier Modifier)
 {
     switch(Modifier)
     {
-    case ELDDailyModifier::Rain: return TEXT("雨");
-    case ELDDailyModifier::Cold: return TEXT("寒");
-    case ELDDailyModifier::Blackout: return TEXT("暗");
+    case ELDDailyModifier::Ice: return TEXT("滑");
+    case ELDDailyModifier::Fog: return TEXT("雾");
     case ELDDailyModifier::Typhoon: return TEXT("风");
-    case ELDDailyModifier::Heat: return TEXT("热");
-    case ELDDailyModifier::Sale: return TEXT("促");
-    case ELDDailyModifier::Delivery: return TEXT("餐");
-    case ELDDailyModifier::Patrol: return TEXT("管");
-    case ELDDailyModifier::Exam: return TEXT("考");
-    case ELDDailyModifier::Gym: return TEXT("健");
-    case ELDDailyModifier::Overtime: return TEXT("班");
-    case ELDDailyModifier::Rumor: return TEXT("谣");
+    case ELDDailyModifier::Bumper: return TEXT("撞");
+    case ELDDailyModifier::Pinball: return TEXT("弹");
+    case ELDDailyModifier::Swap: return TEXT("串");
+    case ELDDailyModifier::Livestream: return TEXT("播");
+    case ELDDailyModifier::Contagion: return TEXT("传");
+    case ELDDailyModifier::Littering: return TEXT("堆");
+    case ELDDailyModifier::Overtime: return TEXT("怪");
+    case ELDDailyModifier::Patrol: return TEXT("饼");
     default: return TEXT("");
     }
 }
+// 热点投票（休息的配装窗口开头）。
+inline constexpr TCHAR DailyVoteTitle[]=TEXT("投下一段的热点");
+inline constexpr TCHAR DailyVoteMine[]=TEXT("你的一票");
+inline constexpr TCHAR DailyVoteHow[]=TEXT("点一下投票，截止前可以改");
+inline constexpr TCHAR DailyVoteTie[]=TEXT("平票听等级最低的人");
 inline const TCHAR* AffixName(ELDCampAffix Affix)
 {
     switch(Affix)

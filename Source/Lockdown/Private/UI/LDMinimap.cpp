@@ -1308,6 +1308,42 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     for(int32 Step=0;Step<=24;++Step){const float Angle=float(UE_DOUBLE_TWO_PI*Step/24.);Ring.Add(At+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*18.f);}
                     Lines(7,Ring,LDHUD::MarkerColor(),2.5f);
                 }
+                // APP_SPEC §2.1 全城直播: every contender's published position is public by the hotspot's rule (an explicit
+                // exception to fog): a seat-ink dot ringed white, so it never reads as a live sighting.
+                const FLDDailyView& Daily=Public->PublicMatch.Daily;
+                if(Daily.Active==ELDDailyModifier::Livestream)
+                {
+                    for(const FLDDailyMarkView& Mark:Daily.Marks)
+                    {
+                        const FVector2f At=Spot(Mark.PositionCm);
+                        const int32 Seat=LDHUD::SeatOf(Public->DemoLobby,Mark.Contender);
+                        Disc(7,At,13.f,FLinearColor::White);
+                        Disc(8,At,9.f,Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Grey);
+                    }
+                }
+                if(const ULDHUD* Hud=PC->HUDUI.Get())
+                {
+                    const auto& Warning=Hud->GetDailyWarning();
+                    const APawn* Self=PC->GetPawn();
+                    // 台风: a gold arrow downwind through the map's centre while a gust is announced.
+                    if(Warning.bTyphoon)
+                    {
+                        const FVector2f Centre(float(Size.X*.5),float(Size.Y*.5));
+                        const FVector2f Down=(Spot(FVector(View.Centre.X+Warning.Wind.X*1000.,View.Centre.Y+Warning.Wind.Y*1000.,0.))-Centre).GetSafeNormal();
+                        const FVector2f Across(-Down.Y,Down.X);
+                        const float Reach=float(FMath::Min(Size.X,Size.Y))*.32f;
+                        Lines(12,{Centre-Down*Reach,Centre+Down*Reach},LDBroadcast::Gold,3.f);
+                        Lines(12,{Centre+Down*Reach-Down*12.f+Across*10.f,Centre+Down*Reach,Centre+Down*Reach-Down*12.f-Across*10.f},LDBroadcast::Gold,3.f);
+                    }
+                    // 串台: a dashed line from the own body to the partner's known position, his dot at its end.
+                    if(Warning.bSwap&&Warning.bPartnerAt&&Self)
+                    {
+                        const FLinearColor PartnerInk=Warning.PartnerSeat>=0&&Warning.PartnerSeat<8?LDBroadcast::SeatInk(uint8(Warning.PartnerSeat)):FLinearColor::White;
+                        const FVector2f To=Spot(Warning.PartnerAt);
+                        FSlateDrawElement::MakeDashedLines(E,Base+12,G.ToPaintGeometry(),TArray<FVector2f>{Spot(Self->GetActorLocation()),To},ESlateDrawEffect::None,PartnerInk,3.f,6.f);
+                        Disc(12,To,12.f,PartnerInk);
+                    }
+                }
             }
         }
         if(Frame)

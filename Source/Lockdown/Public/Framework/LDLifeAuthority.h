@@ -28,7 +28,7 @@ public:
     // D21 (#79): the public dorm disks of this match; empty outside a running match.
     // The match's vision director; null outside a match.
     virtual ALDVisionDirector* GetVisionAuthority() const = 0;
-    // Spec §11.1: whether the running match drew this daily modifier.
+    // APP_SPEC §2.1: whether this hotspot rules the running field segment (never in a rest).
     virtual bool HasDaily(ELDDailyModifier Modifier) const = 0;
 #if WITH_DEV_AUTOMATION_TESTS
     virtual bool IsDevPeaceful(const FGuid& Contender) const = 0;

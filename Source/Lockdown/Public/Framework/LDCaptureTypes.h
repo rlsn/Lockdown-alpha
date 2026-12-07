@@ -161,6 +161,53 @@ struct FLDTurfScoreView
     UPROPERTY() int32 Score = 0;
 };
 
+// One public hotspot ballot: who voted for which candidate (an index into FLDDailyView::Candidates).
+USTRUCT()
+struct FLDDailyBallotView
+{
+    GENERATED_BODY()
+    UPROPERTY() FGuid Contender;
+    UPROPERTY() uint8 Choice = 0;
+};
+
+// 全城直播: one contender's published position.
+USTRUCT()
+struct FLDDailyMarkView
+{
+    GENERATED_BODY()
+    UPROPERTY() FGuid Contender;
+    UPROPERTY() FVector PositionCm = FVector::ZeroVector;
+};
+
+// APP_SPEC §2.1 hotspots. The vote of the current (or last) rest stays published through the segment it decided, so its
+// voters can be shown there. Active rules the running field segment (None in a rest).
+USTRUCT()
+struct FLDDailyView
+{
+    GENERATED_BODY()
+    // The segment the vote decides: 0..2 timed fields, 3 the final.
+    UPROPERTY() uint8 Segment = 0;
+    UPROPERTY() TArray<ELDDailyModifier> Candidates;
+    UPROPERTY() TArray<FLDDailyBallotView> Ballots;
+    // While open: when the ballot closes (authority ms). 0 when no vote was held.
+    UPROPERTY() int64 VoteClosesAtMs = 0;
+    UPROPERTY() bool bVoteOpen = false;
+    // The vote's winner once closed.
+    UPROPERTY() ELDDailyModifier Result = ELDDailyModifier::None;
+    UPROPERTY() ELDDailyModifier Active = ELDDailyModifier::None;
+    // Typhoon and swap: when the next trigger fires (authority ms, 0 when none is due this segment) and its warning starts.
+    UPROPERTY() int64 NextTriggerAtMs = 0;
+    UPROPERTY() int64 WarnAtMs = 0;
+    // Typhoon: the segment's fixed wind (unit, XY).
+    UPROPERTY() FVector2D Wind = FVector2D::ZeroVector;
+    // Swap, from the warning to the swap: the announced pairs, two entries per pair, and where each stood at the warning
+    // (public by rule, so a pair can always find each other).
+    UPROPERTY() TArray<FGuid> SwapPairs;
+    UPROPERTY() TArray<FVector> SwapAtCm;
+    // Livestream: every living contender's position at the last refresh.
+    UPROPERTY() TArray<FLDDailyMarkView> Marks;
+};
+
 // Whole-room match state. The final turf lists every contender's spray (the turf is a public objective) and never hidden
 // positions, protection or private build data. Live time comes from DemoClock.
 USTRUCT()
@@ -194,9 +241,9 @@ struct FLDPublicMatchView
     UPROPERTY() TArray<FLDDeliveryGateView> Gates;
     UPROPERTY() TArray<FLDEmblemView> Emblems;
     UPROPERTY() TArray<FLDTurfScoreView> Scores;
-    // Spec §11.1/§10.3/§11.3 (P6): the match's daily modifiers, the current (or last) mid-field objective and the delivery
-    // lockers out now.
-    UPROPERTY() TArray<ELDDailyModifier> DailyModifiers;
+    // APP_SPEC §2.1/§10.3/§11.3 (P6): the hotspot vote and active hotspot, the current (or last) mid-field objective and the
+    // delivery lockers out now.
+    UPROPERTY() FLDDailyView Daily;
     UPROPERTY() FLDObjectiveView Objective;
     UPROPERTY() TArray<FLDLockerView> Lockers;
 };

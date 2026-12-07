@@ -191,6 +191,40 @@ bool FLDBossRulesTest::RunTest(const FString& Parameters)
 }
 // #276: the approved Boss appears once at field T=295 s and leaves unkilled at T=720 s; its last hit keeps the
 // monster_dean DeathReward (300 XP) and adds one build reward draw.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBossPatrolHotspotTest, "Lockdown.Rules.DemoBoss.PatrolHotspot",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDBossPatrolHotspotTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBossTests;
+    // APP_SPEC §2.1 老板巡街: a pending Boss is summoned early; with nobody to fight it hunts the highest level, seen or not.
+    FLDBossState State = MakeState();
+    const int64 Early = State.AppearAtMs() - 5000;
+    const FLDCombatBodyRef Self = BossBody(State);
+    bool bGood = TestTrue(TEXT("Not due early without the hotspot, due early with it"),
+        !State.IsSpawnDue(Early) && State.IsSpawnDue(Early, true) && !State.IsSpawnDue(State.LeaveAtMs(), true));
+    bGood &= TestTrue(TEXT("The summoned Boss spawns early"), State.Spawned(Self, Early, true) && State.Phase == ELDBossPhase::Alive);
+    const FVector Home = State.Rules.Waypoints[0];
+    auto Ranked = [](uint32 Id, const FVector& Foot, uint8 Level, int32 Seat)
+    {
+        LDBoss::FCandidate Out = Seen(Id, Foot, false);
+        Out.Level = Level;
+        Out.RosterIndex = Seat;
+        return Out;
+    };
+    const FVector A = Home + FVector(3000, 0, 0), B = Home + FVector(0, 3000, 0), C = Home + FVector(-3000, 0, 0);
+    FLDBossDecision Decision = State.Decide(Early, Home, {Ranked(1, A, 3, 0), Ranked(2, B, 5, 2), Ranked(3, C, 5, 1)}, true, true, {}, true);
+    bGood &= TestTrue(TEXT("It hunts the highest level, the earlier seat breaking the tie"),
+        Decision.Intent == ELDBossIntent::Hunt && Decision.Target == BodyOf(3) && Decision.GoalFootCm == C);
+    Decision = State.Decide(Early, Home, {Ranked(1, A, 3, 0)}, false, true, {}, true);
+    bGood &= TestTrue(TEXT("Controlled, it does not hunt"), Decision.Intent == ELDBossIntent::None);
+    const FVector Close = Home + FVector(150, 0, 0);
+    Decision = State.Decide(Early, Home, {Ranked(1, A, 9, 0), Seen(2, Close)}, true, true, {}, true);
+    bGood &= TestTrue(TEXT("It still fights the contender in reach first"), Decision.Intent == ELDBossIntent::Attack && Decision.Target == BodyOf(2));
+    Decision = State.Decide(Early, Home, {Ranked(1, A, 9, 0)}, true, true);
+    bGood &= TestTrue(TEXT("Without the hotspot it walks its waypoints"), Decision.Intent == ELDBossIntent::Patrol && Decision.GoalFootCm == Home);
+    return bGood;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBossFieldLifecycleTest, "Lockdown.Rules.DemoBossFieldLifecycle",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDBossFieldLifecycleTest::RunTest(const FString& Parameters)

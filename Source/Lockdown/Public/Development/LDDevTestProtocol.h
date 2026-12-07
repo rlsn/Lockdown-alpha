@@ -184,8 +184,8 @@ namespace LDDevTest
     // RefreshCamps, OpenCapture and SkipPreparation change the match; only the Listen Host may send them.
     LOCKDOWN_API bool IsMatchWide(ELDDevTestOp Op);
     LOCKDOWN_API bool IsResearchAI(const FLDLobbyView& Lobby, const FGuid& Target);
-    // SetDailyPreset's Amount: 0 (the ordinary draw, Out empty) or two different daily modifier ids; false when malformed.
-    LOCKDOWN_API bool DecodeDailyPreset(int64 Amount, TArray<ELDDailyModifier>* Out);
+    // SetDailyPreset's Amount: 0 (vote as usual, Out None) or one hotspot id; false when malformed.
+    LOCKDOWN_API bool DecodeDailyPreset(int64 Amount, ELDDailyModifier* Out);
     LOCKDOWN_API const TCHAR* OpName(ELDDevTestOp Op);
     // The player-facing name of the op in the test-mode notices and panel.
     LOCKDOWN_API const TCHAR* OpLabel(ELDDevTestOp Op);

@@ -248,7 +248,7 @@ bool LDAirdrop::SampleFieldPoint(const ULDMapRegistry& Registry, const FLDDemoCo
 }
 
 bool LDAirdrop::Resolve(const ULDMapRegistry& Registry, const FLDDemoContentSnapshot& Content, int64 StartedAtMs,
-    const FGuid& LedgerMatch, bool bDeliveryDay, FLDAirdropState& Out, FString& Error)
+    const FGuid& LedgerMatch, FLDAirdropState& Out, FString& Error)
 {
     Out = {};
     const auto* Geometry = Registry.GetGeometry();
@@ -261,10 +261,9 @@ bool LDAirdrop::Resolve(const ULDMapRegistry& Registry, const FLDDemoContentSnap
     FLDAirdropState Candidate;
     FLDAirdropSchedule& S = Candidate.Schedule;
     S.StartedAtMs = StartedAtMs;
-    // Spec §11.1 delivery day: the denser drop list, each gone sooner.
-    S.LandMs = bDeliveryDay ? P.Daily.DeliveryLandMs : P.AirdropLandMs;
+    S.LandMs = P.AirdropLandMs;
     S.AnnounceLeadMs = P.AirdropAnnounceLeadMs;
-    S.ExpireMs = bDeliveryDay ? P.Daily.DeliveryExpireMs : P.AirdropExpireMs;
+    S.ExpireMs = P.AirdropExpireMs;
     S.PickupRadiusCm = P.AirdropPickupRadiusCm.Denominator > 0
         ? double(P.AirdropPickupRadiusCm.Numerator) / double(P.AirdropPickupRadiusCm.Denominator) : 0.;
     for (const FLDDemoWorldAnchor& Anchor : Geometry->Anchors)

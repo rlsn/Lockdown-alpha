@@ -487,6 +487,20 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
         // bulk_shove: the skill dash shoves each body it touches (once per dash, Struck).
         if (!Dash.Shove.Shoves.IsEmpty() && Struck && !Struck->bPendingDeath
             && !ShoveOnContact(*Body, Dash.Shove, Dash.Source, Dash.EffectId, Contact.Target, NowMs, Error)) { return false; }
+        // 碰碰车: the D dash knocks each contender it touches DAILY.BumperPush along itself (walls stop it; no damage).
+        if (Dash.bBumper && Struck && !Struck->bPendingDeath && Struck->Victim.Kind==ELDVictimKind::Contender)
+        {
+            const FLDDemoContentSnapshot* Content=Catalog();
+            ALDCharacter* StruckActor=ActorOf(*Struck);
+            if (!Content) { Error=TEXT("A bumper push requires the approved Demo content."); return false; }
+            const double PushCm=Cm(Content->Get().Parameters.Daily.BumperPushCm);
+            if (StruckActor && PushCm>0.)
+            {
+                const FLDCombatHit Push=RoutePush(nullptr, Dash.EffectId, Contact.Target, Dash.Body, Body->Victim.EntityId, Dash.Source,
+                    PushCm, Content->Get().Parameters.Elements.PushMs);
+                if (!ForcedPush(*StruckActor, *Struck, Push, Dash.Direction, false, NowMs, Error)) { return false; }
+            }
+        }
         // D02: the hosted dash's first real contact cuts the holder's skills (once per action).
         if (!HasteOtherActives(*Body, Dash.Source, Dash.EffectId, NowMs, nullptr, Error)) { return false; }
         const ELDVictimKind ContactKind=Contact.Target.Victim.Kind;

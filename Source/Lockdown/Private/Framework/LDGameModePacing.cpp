@@ -14,8 +14,8 @@
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
 
-// P6 field pacing (spec §10-§11): the match's daily modifiers, the mid-field objectives (spray mini flags and the arena),
-// the death screen's spawn choice, delivery lockers, the second-hand dealer and the rain and typhoon.
+// P6 field pacing (spec §10-§11): the hotspot vote and its periodic triggers, the mid-field objectives (spray mini flags and
+// the arena), the death screen's spawn choice, delivery lockers and the second-hand dealer.
 // The rules are pure (World/LDFieldPacing.h); this file feeds them the committed feet and pays their rewards through the
 // growth composite. Every timer is field progress T, so a rest pauses them like the other field timers.
 
@@ -27,12 +27,6 @@ uint64 SeedOf(const FGuid& Match, uint64 Salt)
 }
 
 double Cm(const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; }
-
-// The next multiple of Interval strictly after NowT (field T); MAX_int64 for a bad interval.
-int64 NextMultiple(int64 NowT, int64 Interval)
-{
-    return Interval > 0 ? (NowT / Interval + 1) * Interval : MAX_int64;
-}
 
 // One line per objective phase change, its end included. At the arena's close: how many contenders stood alive inside and
 // how many had scored damage inside, so a winnerless arena tells an empty circle from one nobody fought in.
@@ -57,7 +51,16 @@ void LogObjective(const FLDObjectiveState& Objective, int64 T, const TArray<LDFi
 
 void ALDGameMode::ResetPacing()
 {
-    DailyModifiers.Reset();
+    SegmentDaily.Init(ELDDailyModifier::None, LDPacing::DailySegments);
+    DailyVote = FDailyVote();
+    DailyWind = FVector2D::ZeroVector;
+    DailySwapPairs.Reset();
+    DailySwapAtCm.Reset();
+    DailyMarks.Reset();
+    DailyMarksAtMs = -1;
+    DailyFiredT = -1;
+    DailyWarnedT = -1;
+    bDailyArmed = false;
     Objective = FLDObjectiveState();
     Lockers = FLDLockerState();
     Peddler = FLDPeddlerPlan();
@@ -86,14 +89,12 @@ bool ALDGameMode::InitializePacing(FString& Error)
     }
     const FLDDemoContentDefinitions& Content = DemoContent->Get();
     const auto& P = Content.Parameters;
+    bDailyArmed = true;
 #if WITH_DEV_AUTOMATION_TESTS
-    // Build evaluation (-LDBuildEvaluation only): an armed Case plays without daily modifiers. They change combat (wet,
-    // chill, shock, fog) and a typhoon pushes the duelists, so a drawn pair would be an uncontrolled factor of the Case.
-    if (LDEvaluationSeeds::Armed()) { DailyModifiers.Reset(); }
-    else if (!DevDailyPreset.IsEmpty()) { DailyModifiers = DevDailyPreset; }
-    else
+    // Build evaluation (-LDBuildEvaluation only): an armed Case plays without hotspots. They change movement, knockback,
+    // vision and positions, so a voted one would be an uncontrolled factor of the Case.
+    if (LDEvaluationSeeds::Armed()) { bDailyArmed = false; }
 #endif
-    LDPacing::DrawDailyModifiers(SeedOf(MatchContext.LedgerMatch, 0xDA11), P.Daily.Count, DailyModifiers);
     TArray<LDFieldPacing::FPoint> Flags, LockerPoints;
     TArray<FName> CampAnchors;
     for (const FLDDemoWorldAnchor& Anchor : Geometry->Anchors)
@@ -119,12 +120,10 @@ bool ALDGameMode::InitializePacing(FString& Error)
         if (Error.IsEmpty()) { Error = TEXT("Field pacing needs the flagpole anchor."); }
         return false;
     }
-    FString Ids;
-    for (const ELDDailyModifier Modifier : DailyModifiers) { Ids += FString(Ids.IsEmpty() ? TEXT("") : TEXT(",")) + LDPacing::DailyId(Modifier); }
     FString Stocked;
     for (const FLDLockerState::FLocker& Locker : Lockers.Lockers) { Stocked += (Stocked.IsEmpty() ? TEXT("") : TEXT(",")) + Locker.Point.Id.ToString(); }
-    UE_LOG(LogLDWorld, Display, TEXT("LD_PACING_BEGIN generation=%u daily=%s lockers=%s peddler_t_ms=%lld peddler_camp=%s"),
-        MatchContext.Generation, *Ids, *Stocked, Peddler.AppearT, *Peddler.CampAnchor.ToString());
+    UE_LOG(LogLDWorld, Display, TEXT("LD_PACING_BEGIN generation=%u hotspots=%d lockers=%s peddler_t_ms=%lld peddler_camp=%s"),
+        MatchContext.Generation, bDailyArmed ? 1 : 0, *Stocked, Peddler.AppearT, *Peddler.CampAnchor.ToString());
     Error.Reset();
     return true;
 }
@@ -134,12 +133,10 @@ int64 ALDGameMode::NextPacingDueMs() const
     using namespace LDGameModePacingDetail;
     if (!IsFieldRunning() || IsShowdown() || !DemoContent) { return MAX_int64; }
     const int64 T = GetFieldNowMs();
-    const auto& D = DemoContent->Get().Parameters.Daily;
     int64 Due = FMath::Min(Objective.NextDueT(T), Lockers.NextDueT(T));
     if (!Peddler.bSpawned && Peddler.AppearT > T) { Due = FMath::Min(Due, Peddler.AppearT); }
     if (Peddler.bSpawned && !Peddler.bGone && Peddler.LeaveT > T) { Due = FMath::Min(Due, Peddler.LeaveT); }
-    if (HasDaily(ELDDailyModifier::Rain)) { Due = FMath::Min(Due, NextMultiple(T, D.RainIntervalMs)); }
-    if (HasDaily(ELDDailyModifier::Typhoon)) { Due = FMath::Min(Due, NextMultiple(T, D.TyphoonIntervalMs)); }
+    Due = FMath::Min(Due, NextDailyTriggerT(T));
     return Due == MAX_int64 ? MAX_int64 : FieldDueAuthorityMs(Due);
 }
 
@@ -211,17 +208,7 @@ bool ALDGameMode::AdvanceFieldPacing(const FLDGameplayWritePermit& Permit, FStri
         if (!Camps->RetirePeddler(Permit, Error)) { return false; }
         Peddler.bGone = true;
     }
-    // Spec §11.1 rain: every DAILY.RainIntervalSec of field T, DAILY.RainPuddles puddles at random legal field points.
-    if (HasDaily(ELDDailyModifier::Rain) && P.Daily.RainIntervalMs > 0 && T > 0 && T % P.Daily.RainIntervalMs == 0)
-    {
-        if (!Combat->SpawnDailyRain(SeedOf(MatchContext.LedgerMatch, 0x4A1 + uint64(T)), P.Daily.RainPuddles, Permit, Error)) { return false; }
-    }
-    // Spec §11.1 typhoon: every DAILY.TyphoonIntervalSec of field T, everyone and every ground state is blown the same way.
-    if (HasDaily(ELDDailyModifier::Typhoon) && P.Daily.TyphoonIntervalMs > 0 && T > 0 && T % P.Daily.TyphoonIntervalMs == 0)
-    {
-        const double Angle = double(SeedOf(MatchContext.LedgerMatch, 0x7F0 + uint64(T)) % 3600) / 3600. * 2. * UE_DOUBLE_PI;
-        if (!Combat->ApplyTyphoon(FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)), Cm(P.Daily.TyphoonPushCm), Permit, Error)) { return false; }
-    }
+    if (!AdvanceDailyField(T, Permit, Error)) { return false; }
     // 摸底: the camp layer refreshes every MILESTONE.ScoutRefreshSec and reaches only the holders of the brains milestone.
     const int64 NowMs = Permit.GetBoundary().AtMs;
     RefreshZoneContestMasks(NowMs);
@@ -403,4 +390,283 @@ ELDSpawnChoiceResult ALDGameMode::SubmitSpawnChoice(ALDPlayerController& Control
     UE_LOG(LogLDMatch, Display, TEXT("LD_SPAWN_CHOICE contender=%s life=%u anchor=%s"), *LDLog::Id(Id), Life, *Choice->Candidates[Index].ToString());
     SyncOwner(&Controller);
     return ELDSpawnChoiceResult::Chosen;
+}
+
+// ---- APP_SPEC §2.1 hotspots ----
+// Each rest's planning window opens with a vote among DAILY.VoteCandidates hotspots for the next segment (R3 votes for the
+// final). The vote closes at DAILY.VoteSec, when every human voted, or when the window ends; its winner rules that segment
+// only. Typhoon gusts and swaps fire on the segment's own clock and are announced; livestream publishes every position.
+
+ELDDailyModifier ALDGameMode::ActiveDaily() const
+{
+    if (!Timeline.IsActive() || MatchPhase == ELDMatchPhase::Rest || !Timeline.IsFieldRunning()) { return ELDDailyModifier::None; }
+    const int32 Segment = Timeline.GetFieldSegment();
+    return SegmentDaily.IsValidIndex(Segment) ? SegmentDaily[Segment] : ELDDailyModifier::None;
+}
+
+void ALDGameMode::CountDailyVoters(int32& Humans, int32& Voted) const
+{
+    Humans = 0;
+    Voted = 0;
+    for (const auto& Pair : Contenders)
+    {
+        const FLDContenderRecord& Record = Pair.Value;
+        if (Record.bLeft || Record.Kind != ELDContenderKind::Human || !RosterOrder.Contains(Record.State.ContenderId)) { continue; }
+        ++Humans;
+        Voted += DailyVote.Ballots.Contains(Record.State.ContenderId) ? 1 : 0;
+    }
+}
+
+void ALDGameMode::OpenDailyVote(uint8 Segment)
+{
+    using namespace LDGameModePacingDetail;
+    const auto& D = DemoContent->Get().Parameters.Daily;
+    DailyVote = FDailyVote();
+    DailyVote.Segment = Segment;
+    DailyVote.bHeld = true;
+    TArray<ELDDailyModifier> Used;
+    for (const ELDDailyModifier Modifier : SegmentDaily) { if (Modifier != ELDDailyModifier::None) { Used.Add(Modifier); } }
+    // DEV panel: a preset hotspot is the only candidate wherever it is allowed, so the vote settles on it at once.
+    if (DevDailyPreset != ELDDailyModifier::None && LDPacing::DailyAllowed(DevDailyPreset, Segment)) { DailyVote.Candidates.Add(DevDailyPreset); }
+    else { LDPacing::DrawDailyCandidates(SeedOf(MatchContext.LedgerMatch, 0xD0E0 + Segment), Segment, D.VoteCandidates, Used, DailyVote.Candidates); }
+    DailyVote.ClosesAtMs = FMath::Min(AuthorityNowMs + D.VoteMs, Timeline.GetStepEndsAtMs());
+    DailyVote.bOpen = !DailyVote.Candidates.IsEmpty();
+    FString Ids;
+    for (const ELDDailyModifier Modifier : DailyVote.Candidates) { Ids += FString(Ids.IsEmpty() ? TEXT("") : TEXT(",")) + LDPacing::DailyId(Modifier); }
+    UE_LOG(LogLDMatch, Display, TEXT("LD_DAILY_VOTE_OPEN generation=%u segment=%u candidates=%s closes_at_ms=%lld"), MatchContext.Generation,
+        Segment, *Ids, DailyVote.ClosesAtMs);
+    bPublicMatchDirty = true;
+}
+
+bool ALDGameMode::CloseDailyVote(FString& Error)
+{
+    using namespace LDGameModePacingDetail;
+    if (!DailyVote.bOpen) { Error.Reset(); return true; }
+    if (!SegmentDaily.IsValidIndex(DailyVote.Segment))
+    {
+        Error = FString::Printf(TEXT("The hotspot vote names segment %u outside the match."), DailyVote.Segment);
+        return false;
+    }
+    TArray<LDPacing::FDailyBallot> Ballots;
+    for (int32 Order = 0; Order < RosterOrder.Num(); ++Order)
+    {
+        const FGuid& Id = RosterOrder[Order];
+        const uint8* Choice = DailyVote.Ballots.Find(Id);
+        if (!Choice) { continue; }
+        const FLDGrowthBuild* Build = Development ? Development->FindBuild(Id) : nullptr;
+        Ballots.Add({int32(*Choice), Build ? int32(Build->Level) : 0, Order});
+    }
+    DailyVote.Result = LDPacing::TallyDailyVote(DailyVote.Candidates, Ballots, SeedOf(MatchContext.LedgerMatch, 0xD0F0 + DailyVote.Segment));
+    DailyVote.bOpen = false;
+    SegmentDaily[DailyVote.Segment] = DailyVote.Result;
+    UE_LOG(LogLDMatch, Display, TEXT("LD_DAILY_VOTE_CLOSE generation=%u segment=%u result=%s ballots=%d at_ms=%lld"), MatchContext.Generation,
+        DailyVote.Segment, LDPacing::DailyId(DailyVote.Result), Ballots.Num(), AuthorityNowMs);
+    bPublicMatchDirty = true;
+    Error.Reset();
+    return true;
+}
+
+bool ALDGameMode::AdvanceDailyVote(FString& Error)
+{
+    Error.Reset();
+    if (!bDailyArmed || !DemoContent || !IsRestPhase(MatchContext)) { return true; }
+    const uint8 Segment = Timeline.GetRestIndex();
+    if (Timeline.IsRestBuildOpen() && (!DailyVote.bHeld || DailyVote.Segment != Segment) && SegmentDaily.IsValidIndex(Segment)
+        && SegmentDaily[Segment] == ELDDailyModifier::None)
+    {
+        OpenDailyVote(Segment);
+    }
+    if (!DailyVote.bOpen) { return true; }
+    int32 Humans = 0, Voted = 0;
+    CountDailyVoters(Humans, Voted);
+    const bool bDone = AuthorityNowMs >= DailyVote.ClosesAtMs || Humans == 0 || Voted >= Humans || DailyVote.Candidates.Num() == 1
+        || !Timeline.IsRestBuildOpen();
+    return bDone ? CloseDailyVote(Error) : true;
+}
+
+int64 ALDGameMode::NextDailyVoteDueMs() const
+{
+    if (!bDailyArmed || !IsRestPhase(MatchContext)) { return MAX_int64; }
+    const uint8 Segment = Timeline.GetRestIndex();
+    if (Timeline.IsRestBuildOpen() && (!DailyVote.bHeld || DailyVote.Segment != Segment) && SegmentDaily.IsValidIndex(Segment)
+        && SegmentDaily[Segment] == ELDDailyModifier::None)
+    {
+        return AuthorityNowMs;
+    }
+    if (!DailyVote.bOpen) { return MAX_int64; }
+    int32 Humans = 0, Voted = 0;
+    CountDailyVoters(Humans, Voted);
+    return Humans == 0 || Voted >= Humans || DailyVote.Candidates.Num() == 1 ? AuthorityNowMs : DailyVote.ClosesAtMs;
+}
+
+ELDDailyVoteResult ALDGameMode::SubmitDailyVote(ALDPlayerController& Controller, uint32 Generation, uint8 Segment, uint8 Choice)
+{
+    const FGuid Id = ContenderId(&Controller);
+    if (!Id.IsValid() || !IsMemberPresent(Id)) { return ELDDailyVoteResult::NotContender; }
+    if (Generation != MatchContext.Generation) { return ELDDailyVoteResult::StaleMatch; }
+    const FLDContenderRecord* Record = nullptr;
+    for (const auto& Pair : Contenders)
+    {
+        if (Pair.Value.State.ContenderId == Id) { Record = &Pair.Value; break; }
+    }
+    if (!Record || Record->bLeft || Record->Kind != ELDContenderKind::Human) { return ELDDailyVoteResult::NotContender; }
+    if (DailyVote.bHeld && Segment != DailyVote.Segment) { return ELDDailyVoteResult::StaleVote; }
+    if (!DailyVote.bOpen || !IsRestPhase(MatchContext) || AuthorityNowMs >= DailyVote.ClosesAtMs) { return ELDDailyVoteResult::NotOpen; }
+    if (Choice >= DailyVote.Candidates.Num()) { return ELDDailyVoteResult::BadChoice; }
+    const uint8* Before = DailyVote.Ballots.Find(Id);
+    if (!Before || *Before != Choice)
+    {
+        DailyVote.Ballots.Add(Id, Choice);
+        bPublicMatchDirty = true;
+        UE_LOG(LogLDMatch, Display, TEXT("LD_DAILY_VOTE contender=%s segment=%u choice=%s"), *LDLog::Id(Id), Segment,
+            LDPacing::DailyId(DailyVote.Candidates[Choice]));
+    }
+    return ELDDailyVoteResult::Accepted;
+}
+
+bool ALDGameMode::DailySegmentBounds(int64 T, int64& Start, int64& End) const
+{
+    if (!DemoContent) { return false; }
+    const auto& P = DemoContent->Get().Parameters;
+    for (int32 Segment = 0; Segment < FLDTimelineParameters::TimedSegments; ++Segment)
+    {
+        Start = LDPacing::FieldSegmentStartMs(P, Segment);
+        End = LDPacing::FieldSegmentEndMs(P, Segment);
+        if (End > Start && T >= Start && T < End) { return true; }
+    }
+    return false;
+}
+
+int64 ALDGameMode::NextDailyTriggerT(int64 T) const
+{
+    if (!DemoContent || IsShowdown()) { return MAX_int64; }
+    const auto& D = DemoContent->Get().Parameters.Daily;
+    const ELDDailyModifier Active = ActiveDaily();
+    if (Active == ELDDailyModifier::Livestream)
+    {
+        return DailyMarksAtMs < 0 ? T : DailyMarksAtMs + D.LivestreamRefreshMs;
+    }
+    const bool bTyphoon = Active == ELDDailyModifier::Typhoon;
+    if (!bTyphoon && Active != ELDDailyModifier::Swap) { return MAX_int64; }
+    const int64 Interval = bTyphoon ? D.TyphoonIntervalMs : D.SwapIntervalMs;
+    const int64 Warn = bTyphoon ? D.TyphoonWarnMs : D.SwapWarnMs;
+    int64 Start = 0, End = 0;
+    if (Interval <= 0 || !DailySegmentBounds(T, Start, End)) { return MAX_int64; }
+    // A trigger missed by a late step still fires; then the next one's warning, then the trigger itself.
+    const int64 Last = Start + (T - Start) / Interval * Interval;
+    if (Last > Start && Last > DailyFiredT) { return T; }
+    const int64 Next = Last + Interval;
+    if (Next >= End) { return MAX_int64; }
+    return Next > DailyWarnedT ? FMath::Max(T, Next - Warn) : Next;
+}
+
+bool ALDGameMode::AdvanceDailyField(int64 T, const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    using namespace LDGameModePacingDetail;
+    Error.Reset();
+    const ELDDailyModifier Active = ActiveDaily();
+    const auto& D = DemoContent->Get().Parameters.Daily;
+    int64 Start = 0, End = 0;
+    const bool bTimed = DailySegmentBounds(T, Start, End);
+    // Typhoon: one wind per segment, from the match seed.
+    const FVector2D Wind = [&]
+    {
+        if (Active != ELDDailyModifier::Typhoon || !bTimed) { return FVector2D::ZeroVector; }
+        const double Angle = double(SeedOf(MatchContext.LedgerMatch, 0x7F0 + uint64(Timeline.GetFieldSegment())) % 3600) / 3600. * 2. * UE_DOUBLE_PI;
+        return FVector2D(FMath::Cos(Angle), FMath::Sin(Angle));
+    }();
+    if (!Wind.Equals(DailyWind)) { DailyWind = Wind; bPublicMatchDirty = true; }
+    if (Active != ELDDailyModifier::Swap && !DailySwapPairs.IsEmpty()) { DailySwapPairs.Reset(); DailySwapAtCm.Reset(); bPublicMatchDirty = true; }
+    if (Active != ELDDailyModifier::Livestream && !DailyMarks.IsEmpty()) { DailyMarks.Reset(); DailyMarksAtMs = -1; bPublicMatchDirty = true; }
+    if (Active == ELDDailyModifier::Livestream && (DailyMarksAtMs < 0 || T >= DailyMarksAtMs + D.LivestreamRefreshMs))
+    {
+        TArray<LDAirdrop::FCandidate> Feet;
+        Combat->ReadLivingContenderFeet(Feet);
+        DailyMarks.Reset();
+        for (const LDAirdrop::FCandidate& Foot : Feet) { DailyMarks.Add({Foot.Contender, Foot.FootCm}); }
+        DailyMarksAtMs = T;
+        bPublicMatchDirty = true;
+    }
+    const bool bTyphoon = Active == ELDDailyModifier::Typhoon;
+    if (!bTimed || (!bTyphoon && Active != ELDDailyModifier::Swap)) { return true; }
+    const int64 Interval = bTyphoon ? D.TyphoonIntervalMs : D.SwapIntervalMs;
+    const int64 Warn = bTyphoon ? D.TyphoonWarnMs : D.SwapWarnMs;
+    if (Interval <= 0) { return true; }
+    const int64 Last = Start + (T - Start) / Interval * Interval;
+    if (Last > Start && Last > DailyFiredT)
+    {
+        DailyFiredT = Last;
+        bPublicMatchDirty = true;
+        if (bTyphoon)
+        {
+            if (!Combat->ApplyTyphoon(DailyWind, Cm(D.TyphoonPushCm), Permit, Error)) { return false; }
+        }
+        else
+        {
+            if (!Combat->ApplyDailySwap(DailySwapPairs, Permit, Error)) { return false; }
+            DailySwapPairs.Reset();
+            DailySwapAtCm.Reset();
+        }
+    }
+    const int64 Next = Last + Interval;
+    if (Next < End && Next > DailyWarnedT && T >= Next - Warn)
+    {
+        DailyWarnedT = Next;
+        bPublicMatchDirty = true;
+        if (!bTyphoon)
+        {
+            // Swap pairs: the living contenders in a seeded order, paired off; an odd one out stays put.
+            TArray<LDAirdrop::FCandidate> Feet;
+            Combat->ReadLivingContenderFeet(Feet);
+            Feet.Sort([](const LDAirdrop::FCandidate& A, const LDAirdrop::FCandidate& B) { return A.Contender < B.Contender; });
+            uint64 State = SeedOf(MatchContext.LedgerMatch, 0x5A9 + uint64(Next));
+            for (int32 Index = Feet.Num() - 1; Index > 0; --Index)
+            {
+                State = LDAirdrop::Mix(State + 0x9E3779B97F4A7C15ull);
+                Feet.Swap(Index, int32(State % uint64(Index + 1)));
+            }
+            DailySwapPairs.Reset();
+            DailySwapAtCm.Reset();
+            for (int32 Index = 0; Index + 1 < Feet.Num(); Index += 2)
+            {
+                DailySwapPairs.Add(Feet[Index].Contender);
+                DailySwapPairs.Add(Feet[Index + 1].Contender);
+                DailySwapAtCm.Add(Feet[Index].FootCm);
+                DailySwapAtCm.Add(Feet[Index + 1].FootCm);
+            }
+        }
+        UE_LOG(LogLDWorld, Display, TEXT("LD_DAILY_WARN t=%lld hotspot=%s fires_t=%lld pairs=%d"), T, LDPacing::DailyId(Active), Next,
+            DailySwapPairs.Num() / 2);
+    }
+    return true;
+}
+
+void ALDGameMode::BuildDailyView(FLDDailyView& Out) const
+{
+    Out = FLDDailyView();
+    Out.Segment = DailyVote.Segment;
+    Out.Candidates = DailyVote.Candidates;
+    for (const FGuid& Id : RosterOrder)
+    {
+        if (const uint8* Choice = DailyVote.Ballots.Find(Id)) { Out.Ballots.Add({Id, *Choice}); }
+    }
+    Out.bVoteOpen = DailyVote.bOpen;
+    Out.VoteClosesAtMs = DailyVote.bOpen ? DailyVote.ClosesAtMs : 0;
+    Out.Result = DailyVote.Result;
+    Out.Active = ActiveDaily();
+    Out.Wind = DailyWind;
+    Out.SwapPairs = DailySwapPairs;
+    Out.SwapAtCm = DailySwapAtCm;
+    Out.Marks = DailyMarks;
+    if (!DemoContent || !IsFieldRunning() || (Out.Active != ELDDailyModifier::Typhoon && Out.Active != ELDDailyModifier::Swap)) { return; }
+    const auto& D = DemoContent->Get().Parameters.Daily;
+    const bool bTyphoon = Out.Active == ELDDailyModifier::Typhoon;
+    const int64 Interval = bTyphoon ? D.TyphoonIntervalMs : D.SwapIntervalMs;
+    const int64 T = GetFieldNowMs();
+    int64 Start = 0, End = 0;
+    if (Interval <= 0 || !DailySegmentBounds(T, Start, End)) { return; }
+    const int64 Next = Start + ((T - Start) / Interval + 1) * Interval;
+    if (Next >= End) { return; }
+    Out.NextTriggerAtMs = FieldDueAuthorityMs(Next);
+    Out.WarnAtMs = FieldDueAuthorityMs(Next - (bTyphoon ? D.TyphoonWarnMs : D.SwapWarnMs));
 }

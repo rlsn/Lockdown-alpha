@@ -130,6 +130,12 @@ public:
     FLDOnRestReady OnRestReady;
     UFUNCTION(Server,Reliable) void ServerRestReady(uint32 Generation, uint8 RestIndex, int64 StartedAtMs, bool bReady);
     UFUNCTION(Client,Reliable) void ClientRestReady(ELDRestReadyResult Result);
+    // APP_SPEC §2.1: votes for hotspot candidate Choice (0-based) of the open vote; a later ballot replaces the earlier one.
+    void SubmitDailyVote(uint8 Choice);
+    DECLARE_MULTICAST_DELEGATE_OneParam(FLDOnDailyVote, ELDDailyVoteResult);
+    FLDOnDailyVote OnDailyVote;
+    UFUNCTION(Server,Reliable) void ServerDailyVote(uint32 Generation, uint8 Segment, uint8 Choice);
+    UFUNCTION(Client,Reliable) void ClientDailyVote(ELDDailyVoteResult Result);
     // ---- P6 (Framework/LDPlayerPacing.cpp): the death screen's spawn choice (spec §10.4). Results arrive as
     // OnSpawnChoice (a Listen Host inside the call). ----
     // Chooses candidate Index (0-based) of the own dead field life for its next life.

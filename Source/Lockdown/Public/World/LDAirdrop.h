@@ -99,5 +99,5 @@ namespace LDAirdrop
 
     // Creates the schedule and the optional registered fallback point pool with a private match seed.
     LOCKDOWN_API bool Resolve(const ULDMapRegistry& Registry, const FLDDemoContentSnapshot& Content, int64 StartedAtMs,
-        const FGuid& LedgerMatch, bool bDeliveryDay, FLDAirdropState& Out, FString& Error);
+        const FGuid& LedgerMatch, FLDAirdropState& Out, FString& Error);
 }

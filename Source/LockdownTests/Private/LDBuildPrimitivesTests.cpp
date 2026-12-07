@@ -162,8 +162,6 @@ struct FLDBuildPrimitivesAccess
     static bool ConvertGround(ALDCombatDirector& Driver, const FVector& Foot, ELDCombatElement Incoming, const FLDElementApplier& Applier,
         int64 NowMs, FString& Error) { return Driver.ConvertGroundAt(Foot, Incoming, Applier, NowMs, Error); }
     static bool AdvanceGround(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceGround(NowMs, Error); }
-    static void SetDaily(ALDGameMode& Mode, const TArray<ELDDailyModifier>& Daily) { Mode.DailyModifiers = Daily; }
-    static int64 NextGroundDueMs(const ALDCombatDirector& Driver, int64 NowMs) { return Driver.NextGroundDueMs(NowMs); }
     // Spec §5 N4 bags.
     static TArray<FLDCombatBag>& Bags(ALDCombatDirector& Driver) { return Driver.Bags; }
     // The r2 card library's runtime pieces.
@@ -3286,28 +3284,6 @@ bool FLDGroundStateTransitionsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Ice contact is read at the advance"), FAccess::AdvanceGround(*F.Driver, 1000, Error));
     TestTrue(TEXT("The enemy on A's ice has the inertia, A on its own ice does not"), F.Body(Enemy).bOnEnemyIce && !F.Body(A).bOnEnemyIce
         && FMath::IsNearlyEqual(F.Driver->ReadMoveAccelScale(F.Actor(Enemy)), .5f) && F.Driver->ReadMoveAccelScale(F.Actor(A)) == 1.f);
-    // Spec §11.1 cold day: a puddle turns to ice after DAILY.ColdFreezeSec, or at the end of its own life when that is sooner;
-    // it never dries up unfrozen.
-    Reset();
-    FAccess::SetDaily(*F.Mode, {ELDDailyModifier::Cold});
-    ON_SCOPE_EXIT { FAccess::SetDaily(*F.Mode, {}); };
-    FAccess::SpawnGround(*F.Driver, G::Puddle, ApplierOf(F, A), At, 1000, Error);
-    if (!TestEqual(TEXT("Cold day: one puddle"), Live.Num(), 1)) { return false; }
-    const int64 PuddleEnd = Live[0].ExpiresAtMs;
-    const int64 FreezeAt = FMath::Min<int64>(1000 + F.Catalog->Get().Parameters.Daily.ColdFreezeMs, PuddleEnd);
-    // Walk the ground's own due instants: the freeze must be one of them, never skipped by an expiry.
-    int64 At2 = 1000;
-    for (int32 Guard = 0; Guard < 256 && At2 < FreezeAt; ++Guard)
-    {
-        At2 = FAccess::NextGroundDueMs(*F.Driver, At2);
-        if (At2 > FreezeAt) { break; }
-        F.Now(At2);
-        if (!TestTrue(TEXT("Cold day: the ground advances: ") + Error, FAccess::AdvanceGround(*F.Driver, At2, Error))) { return false; }
-        TestTrue(TEXT("Cold day: the puddle never dries up before it freezes"), Live.Num() == 1);
-    }
-    TestEqual(TEXT("Cold day: the freeze is a ground due instant"), At2, FreezeAt);
-    TestTrue(TEXT("Cold day: the puddle became ice in place instead of drying up"), Live.Num() == 1 && Live[0].Kind == G::Ice
-        && Live[0].CentreCm.Equals(At, 0.01) && Live[0].ExpiresAtMs > FreezeAt);
     return true;
 }
 
@@ -9525,3 +9501,24 @@ bool FLDCardOpIndexParityTest::RunTest(const FString& Parameters)
         Builds, Carried, Skipped), bGood && Builds > 0 && Carried > 0 && Skipped > 0);
 }
 #endif
+
+// 弹球机: a push takes the stronger of its card's and the hotspot's rebound and transfer terms, once (its later legs keep
+// what is left of them).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDailyPinballMergeTest, "Lockdown.Rules.Combat.Daily.PinballMerge",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDailyPinballMergeTest::RunTest(const FString& Parameters)
+{
+    FLDCombatHit Bare;
+    ALDCombatDirector::MergePinball(Bare, 6000, 2, 5000);
+    TestTrue(TEXT("A push without cards takes the hotspot's terms and is marked"), Bare.KnockbackReboundBp == 6000
+        && Bare.KnockbackRebounds == 2 && Bare.KnockbackTransferBp == 5000 && Bare.bPinball);
+    FLDCombatHit Carded;
+    Carded.KnockbackReboundBp = 8000;
+    Carded.KnockbackRebounds = 1;
+    Carded.KnockbackTransferBp = 3000;
+    ALDCombatDirector::MergePinball(Carded, 6000, 2, 5000);
+    TestTrue(TEXT("Each term keeps the stronger of card and hotspot, never both"), Carded.KnockbackReboundBp == 8000
+        && Carded.KnockbackRebounds == 2 && Carded.KnockbackTransferBp == 5000);
+    return true;
+}

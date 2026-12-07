@@ -206,33 +206,36 @@ struct FLDDemoMilestoneParameters
     UPROPERTY() int64 GhostDelayMs = 0;
 };
 
-// Spec §11.1 (P6) daily modifiers (今日热点): Count of the twelve are drawn each match; these are their numbers.
+// APP_SPEC §2.1 hotspots (今日热点): the vote and the numbers of the hotspots that have any (DAILY.*).
 USTRUCT()
 struct FLDDemoDailyParameters
 {
     GENERATED_BODY()
 
-    UPROPERTY() int32 Count = 0;
-    UPROPERTY() int64 RainIntervalMs = 0;
-    UPROPERTY() int32 RainPuddles = 0;
-    UPROPERTY() int64 RainPuddleMs = 0;
-    UPROPERTY() int64 RainWetBonusMs = 0;
-    UPROPERTY() int64 ColdFreezeMs = 0;
-    UPROPERTY() int64 ColdChillBonusMs = 0;
-    UPROPERTY() int64 BlackoutVisionCutBp = 0;
-    UPROPERTY() int64 BlackoutShockScaleBp = 0;
+    // The vote: candidates offered and how long the ballot stays open from the start of the planning window.
+    UPROPERTY() int32 VoteCandidates = 0;
+    UPROPERTY() int64 VoteMs = 0;
+    // 大雾: the share of every vision radius cut.
+    UPROPERTY() int64 FogVisionCutBp = 0;
+    // 台风: one wind direction per segment; a gust every interval, announced WarnMs before, blows bodies and ground.
     UPROPERTY() int64 TyphoonIntervalMs = 0;
     UPROPERTY() FLDDemoRational TyphoonPushCm;
-    UPROPERTY() int64 HeatBurnTickScaleBp = 0;
-    UPROPERTY() int64 SalePriceScaleBp = 0;
-    // Delivery day: the airdrop schedule this day uses instead of AirdropLandMs, each drop gone DeliveryExpireMs after landing.
-    UPROPERTY() TArray<int64> DeliveryLandMs;
-    UPROPERTY() int64 DeliveryExpireMs = 0;
-    UPROPERTY() int64 PatrolBossAppearMs = 0;
-    UPROPERTY() int64 ExamMonsterXPScaleBp = 0;
-    UPROPERTY() int64 ExamRespawnBonusMs = 0;
-    UPROPERTY() int64 GymDashCooldownCutBp = 0;
-    UPROPERTY() int32 RumorLeaders = 0;
+    UPROPERTY() int64 TyphoonWarnMs = 0;
+    // 碰碰车: the D dash cooldown cut, and how far a dash that runs into a contender knocks him.
+    UPROPERTY() int64 BumperDashCooldownCutBp = 0;
+    UPROPERTY() FLDDemoRational BumperPushCm;
+    // 弹球机: every knockback bounces off walls (share kept, bounces) and passes on to the body it runs into (share kept).
+    UPROPERTY() int64 PinballBounceRatioBp = 0;
+    UPROPERTY() int32 PinballBounceCount = 0;
+    UPROPERTY() int64 PinballTransferRatioBp = 0;
+    // 串台: every interval the living contenders swap places in pairs, the pairs announced WarnMs before.
+    UPROPERTY() int64 SwapIntervalMs = 0;
+    UPROPERTY() int64 SwapWarnMs = 0;
+    // 人传人: an element on a contender passes to another within the radius; one body takes a passed element once per cooldown.
+    UPROPERTY() FLDDemoRational ContagionRadiusCm;
+    UPROPERTY() int64 ContagionCooldownMs = 0;
+    // 全城直播: every contender's position is published this often.
+    UPROPERTY() int64 LivestreamRefreshMs = 0;
 };
 
 // Spec §11.2 (P6) camp affixes: a High, Elite or Ancient camp spawn carries one of six with probability ChanceBp.

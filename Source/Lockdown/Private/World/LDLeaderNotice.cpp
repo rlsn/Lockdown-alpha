@@ -130,7 +130,7 @@ FLDLeaderView FLDLeaderState::View() const
 }
 
 bool LDLeaderNotice::Resolve(const FLDDemoContentSnapshot& Content, int64 StartedAtMs, const FGuid& LedgerMatch,
-    bool bRumorDay, FLDLeaderState& Out, FString& Error)
+    FLDLeaderState& Out, FString& Error)
 {
     Out = {};
     const auto& P = Content.Get().Parameters;
@@ -142,7 +142,6 @@ bool LDLeaderNotice::Resolve(const FLDDemoContentSnapshot& Content, int64 Starte
     R.CircleRadiusCm = Cm(P.LeaderCircleRadiusCm);
     R.CircleMaxOffsetCm = Cm(P.LeaderCircleMaxOffsetCm);
     R.Seed = LedgerMatch.A ^ LedgerMatch.B ^ LedgerMatch.C ^ LedgerMatch.D;
-    R.Leaders = bRumorDay ? P.Daily.RumorLeaders : 1;
     if (!LedgerMatch.IsValid() || !R.IsValid())
     {
         Out = {};
