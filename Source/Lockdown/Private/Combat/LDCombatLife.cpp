@@ -196,7 +196,14 @@ bool ALDCombatDirector::PrepareCampMemberBody(ALDCharacter& Body,const FLDVictim
             if (Error.IsEmpty()) { Error=FString::Printf(TEXT("%s is not a camp card."),*Card.CardId.ToString()); }
             return false;
         }
+        // Index the card operations as Project does, so effect lookups keep their fast skip on camp members.
+        for (const FLDDemoEffectDefinition& Effect : Definition->Effects)
+        {
+            if (Effect.Opcode < FLDAttributeProjection::CardOpWords * 64)
+            { State.AttributeProjection.CardOps[Effect.Opcode / 64] |= uint64(1) << (Effect.Opcode % 64); }
+        }
     }
+    State.AttributeProjection.bCardOpsIndexed=true;
     State.AttributeProjection.InstalledCards=LDCampGrowth::CardTerms(Content->Get().Parameters,Cards,CampStage);
     State.BuildProjection=State.AttributeProjection;
     // Camp members hold no momentum (POLICY.CampMomentumPolicy=NotApplicable): their skills cost nothing.
@@ -209,6 +216,8 @@ bool ALDCombatDirector::PrepareCampMemberBody(ALDCharacter& Body,const FLDVictim
     Facts.CreatureId=Monster->NativeId;
     State.PublicFacts=MoveTemp(Facts);
     State.LastCombatAtMs=State.RegenThroughMs=Mode->GetAuthorityNowMs();
+    // A camp card such as charge_up charges from the spawn, as a contender's new life does.
+    State.IdleSinceMs=State.LastCombatAtMs;
     Out=MoveTemp(State);
     Error.Reset();
     return true;
