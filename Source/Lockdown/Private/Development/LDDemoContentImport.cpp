@@ -1011,7 +1011,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("REWARD.PlayerXP.Base"), &P.PlayerXPBase, 0}, {TEXT("REWARD.PlayerXP.PerLevel"), &P.PlayerXPPerLevel, 0}, {TEXT("REWARD.BountyXP"), &P.BountyXP, 0}, {TEXT("REWARD.BountyCardOffer"), &P.BountyCardOffer, 1},
         {TEXT("REWARD.BountyPoints"), &P.BountyPoints, 0}, {TEXT("REWARD.AssistPoints"), &P.AssistPoints, 0},
         // The per-segment kill counter is a uint8.
-        {TEXT("REWARD.KillPointsPerSegment"), &P.KillPointsPerSegment, 0, MAX_uint8 - 1}, {TEXT("REWARD.BossStatPoints"), &P.BossStatPoints, 1},
+        {TEXT("REWARD.KillPointsPerSegment"), &P.KillPointsPerSegment, 0, MAX_uint8 - 1}, {TEXT("REWARD.BossStatPoints"), &P.BossStatPoints, 1, MAX_int32},
         {TEXT("AI.RetryPolicy.MaxAttempts"), &P.AI.RetryMaxAttempts, 1},
         {TEXT("CAMP.ReturnDeadEndPlans"), &P.CampReturnDeadEndPlans, 1},
         // Keep the deployment and the map pickup sampler bounded.
