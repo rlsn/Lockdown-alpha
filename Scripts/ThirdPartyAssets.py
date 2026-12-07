@@ -29,7 +29,8 @@ def git(*args):
 
 
 def is_local_only_path(path):
-    return isinstance(path, str) and posixpath.normpath(path.replace("\\", "/")).startswith(LOCAL + "/")
+    return (isinstance(path, str) and ":" not in path
+            and posixpath.normpath(path.replace("\\", "/")).startswith(LOCAL + "/"))
 
 
 def check():

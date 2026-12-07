@@ -216,6 +216,19 @@ class ThirdPartyManifestTests(unittest.TestCase):
         accepted, output = self.check_with([entry], {"packs": []})
         self.assertTrue(accepted, output)
 
+    def test_windows_drive_and_colon_segments_are_rejected(self):
+        for path in ("Content/ThirdParty/Fab/D:/Public/Pack",
+                     "Content/ThirdParty/Fab/C:relative/Pack",
+                     "Content\\ThirdParty\\Fab\\Pack:stream",
+                     "Content/ThirdParty/Fab/D:/../Pack"):
+            for field in ("original_path", "adapted_paths"):
+                with self.subTest(path=path, field=field):
+                    entry = self.asset(link=False, storage="local-only")
+                    entry[field] = [path] if field == "adapted_paths" else path
+                    accepted, output = self.check_with([entry], {"packs": []})
+                    self.assertFalse(accepted, output)
+                    self.assertIn("local-only", output)
+
     def test_invalid_adapted_path_shapes_do_not_become_empty_lists(self):
         for value in ("", False, {}):
             with self.subTest(value=value):
@@ -226,7 +239,8 @@ class ThirdPartyManifestTests(unittest.TestCase):
                 self.assertIn("adapted_paths", output)
 
     def test_link_rejects_escaping_paths_before_creating_a_store(self):
-        for path in ("Content/ThirdParty/Fab/../../Public/Pack", False):
+        for path in ("Content/ThirdParty/Fab/../../Public/Pack", "Content/ThirdParty/Fab/D:/Public/Pack",
+                     "Content/ThirdParty/Fab/C:relative/Pack", False):
             with self.subTest(path=path):
                 entry = self.asset(link=False, storage="local-only")
                 entry["original_path"] = path
@@ -234,9 +248,13 @@ class ThirdPartyManifestTests(unittest.TestCase):
                 with patch.object(assets, "load", return_value={"assets": [entry]}), \
                         patch.dict(os.environ, {"LD_THIRDPARTY_ROOT": "local-store"}), \
                         patch.object(assets.os, "makedirs") as mkdir, \
+                        patch.object(assets.os.path, "exists", return_value=True), \
+                        patch.object(assets.os.path, "isdir", return_value=False), \
+                        patch.object(assets.subprocess, "run") as run, \
                         contextlib.redirect_stdout(output):
                     self.assertFalse(assets.link())
                 mkdir.assert_not_called()
+                run.assert_not_called()
                 self.assertIn("PROBLEM", output.getvalue())
 
     def test_link_resolves_backslash_paths_consistently(self):
