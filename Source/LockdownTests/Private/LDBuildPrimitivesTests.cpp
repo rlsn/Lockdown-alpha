@@ -3686,6 +3686,14 @@ bool FLDMilestonePhysiqueTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("存粮's shield never expires"), Body.Shield.IsSet() && Body.Shield->ExpiresAtMs == MAX_int64);
     FAccess::HealSourced(*F.Driver, Body, CapP2 * 3, FLDCombatSourceRef(), Error);
     bGood &= TestEqual(TEXT("存粮 tops the one shield up to the cap"), Body.Resources.ShieldP2, CapP2);
+    // A live received share grows the grant before 存粮's room applies: the shield still stops at the cap.
+    Body.Resources.ShieldP2 = CapP2 / 2;
+    Body.Branch.ReceiveBp = 3000;
+    Body.Branch.ReceiveUntilMs = MAX_int64;
+    FAccess::HealSourced(*F.Driver, Body, CapP2 / 2, FLDCombatSourceRef(), Error);
+    bGood &= TestEqual(TEXT("A received share never carries 存粮 past its cap"), Body.Resources.ShieldP2, CapP2);
+    Body.Branch.ReceiveBp = 0;
+    Body.Branch.ReceiveUntilMs = 0;
     FLDBodyCombatState& Other = F.Body(Plain);
     FAccess::HealSourced(*F.Driver, Other, 10000, FLDCombatSourceRef(), Error);
     bGood &= TestEqual(TEXT("Without the tier the overflow is lost"), Other.Resources.ShieldP2, int64(0));

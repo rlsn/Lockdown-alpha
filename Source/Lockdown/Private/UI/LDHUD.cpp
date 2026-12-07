@@ -1583,6 +1583,7 @@ TArray<FSlateRect> ULDHUD::WorldLabelReservedAreas(const FGeometry& PaintGeometr
     Add(ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr);
     if(DailyVoteStage&&DailyVoteStage->IsVisible()){for(const ULDCommandButton* Card:DailyVoteCards){Add(Card);}}
     Add(DailyResultStrip);
+    Add(ArenaLinePanel);
     Add(ArtPerformancePanel);
     Add(NetSpikePanel);
     Add(DiagnosticsPanel);
@@ -2037,7 +2038,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(Storage){Storage->Present(nullptr,O.Match,LDProgression::EMatchStage::Closed,O.LifePhase,nullptr,false);}
         for(UWidget* Hidden:{static_cast<UWidget*>(TargetCard.Get()),static_cast<UWidget*>(DeathBanner.Get()),static_cast<UWidget*>(PersonalLaneBox.Get()),
             static_cast<UWidget*>(EventFeedPanel.Get()),static_cast<UWidget*>(RestActionsPanel.Get()),static_cast<UWidget*>(UndoPanel.Get()),
-            static_cast<UWidget*>(ScorePanel.Get()),ScoreWaitHint.Get(),DailyVoteStage.Get(),DailyResultStrip.Get(),ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr}){HudSetShown(Hidden,false,ESlateVisibility::Visible);}
+            static_cast<UWidget*>(ScorePanel.Get()),ScoreWaitHint.Get(),DailyVoteStage.Get(),DailyResultStrip.Get(),static_cast<UWidget*>(ArenaLinePanel.Get()),ActionDetailSlot?ActionDetailSlot->Content.Get():nullptr}){HudSetShown(Hidden,false,ESlateVisibility::Visible);}
         ExplainBox=FBox2D(ForceInit);ScoreHold=LDHUD::EScoreboardHold::None;
         // The winner moment, the result's entrance and the return countdown, and the showdown ring shrinking move with time.
         bReadModelLive=(bResults&&!Overlay&&(ResultShownAt>=0.||bResultTicking))||!GateRings.IsEmpty();
@@ -2840,6 +2841,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     FName EncoreHost;
     if(OwnCombat&&bClock)
     {
+        // A new match's director numbers its receipts from the start again.
+        if(CardTriggerToldMatch!=OwnCombat->Generation){CardTriggerToldMatch=OwnCombat->Generation;CardTriggerTold=0;}
         for(const FLDCardTriggerCue& Cue:LDHUD::FreshCardTriggers(OwnCombat->Cues.CardTriggers,CardTriggerTold,NowMs,1500))
         {
             FString Glyph;
@@ -3379,12 +3382,19 @@ void ULDHUD::PushNotice(const FString& Text,ENoticeTone Tone,const FString& Lead
         ++Same->Count;Same->At=Now;
         return;
     }
-    // A card trigger takes at most PersonalLaneCardRows rows: its oldest card line leaves first, never another line.
+    // A card trigger takes at most PersonalLaneCardRows rows and only ever displaces an older card line: with a full lane and
+    // no card line to replace it is not told.
     if(Tone==ENoticeTone::Card)
     {
         int32 Cards=0;for(const FPersonalNotice& Shown:PersonalNotices){Cards+=Shown.Tone==ENoticeTone::Card?1:0;}
-        for(int32 Row=0;Row<PersonalNotices.Num()&&Cards>=PersonalLaneCardRows;)
-        {if(PersonalNotices[Row].Tone==ENoticeTone::Card){PersonalNotices.RemoveAt(Row);--Cards;}else{++Row;}}
+        const auto DropOldestCard=[this,&Cards]()
+        {
+            const int32 Row=PersonalNotices.IndexOfByPredicate([](const FPersonalNotice& Shown){return Shown.Tone==ENoticeTone::Card;});
+            if(Row!=INDEX_NONE){PersonalNotices.RemoveAt(Row);--Cards;}
+        };
+        while(Cards>=PersonalLaneCardRows){DropOldestCard();}
+        if(PersonalNotices.Num()>=PersonalLaneRows&&Cards>0){DropOldestCard();}
+        if(PersonalNotices.Num()>=PersonalLaneRows){return;}
     }
     while(PersonalNotices.Num()>=PersonalLaneRows){PersonalNotices.RemoveAt(0);}
     FPersonalNotice& Added=PersonalNotices.AddDefaulted_GetRef();

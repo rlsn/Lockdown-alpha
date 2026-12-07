@@ -168,7 +168,7 @@ bool ALDCombatDirector::StockpileOverflow(FLDBodyCombatState& Body, int64 Overfl
     const int64 HeldP2=Body.ShieldLive(NowMs) ? Body.Resources.ShieldP2 : 0;
     const int64 AddP2=FMath::Min(OverflowP2,CapP2-HeldP2);
     if (AddP2<=0) { return true; }
-    return GrantShieldTo(Body,AddP2,MAX_int64-NowMs,FGuid::NewGuid(),Body.Victim.EntityId,NowMs,Error);
+    return GrantShieldTo(Body,AddP2,MAX_int64-NowMs,FGuid::NewGuid(),Body.Victim.EntityId,NowMs,Error,FLDCombatSourceRef(),CapP2);
 }
 
 void ALDCombatDirector::DamagedMomentum(FLDBodyCombatState& Body, int64 DamageP2, bool bHostile, int64 NowMs)

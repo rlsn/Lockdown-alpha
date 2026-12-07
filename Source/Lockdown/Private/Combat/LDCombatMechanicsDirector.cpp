@@ -93,7 +93,7 @@ bool ALDCombatDirector::HealBody(FLDBodyCombatState& Body, int64 AmountP2, const
 }
 
 bool ALDCombatDirector::GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, int64 DurationMs, const FGuid& EffectId,
-    const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource)
+    const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource, int64 TotalCapP2)
 {
     if (Body.bPendingDeath) { return true; }
     // Spec §8.1: a live rot cuts the new shield before it joins the shield (a live received share then grows it); the
@@ -101,14 +101,17 @@ bool ALDCombatDirector::GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, 
     AmountP2=Body.Branch.ReceivedP2(LDCombatElements::AfterRotP2(AmountP2,Body.ElementMark,NowMs),NowMs);
     // 千层: the holder's grant never expires and keeps the total under the cap.
     AmountP2=LayeredShieldGrant(Body,AmountP2,NowMs,DurationMs);
+    // A grant capped on the whole shield (存粮) takes its room after the received share grew it.
+    const bool bFresh=!Body.ShieldLive(NowMs);
+    AmountP2=FMath::Min(AmountP2,TotalCapP2-(bFresh ? 0 : Body.Resources.ShieldP2));
     if (AmountP2<=0) { return true; }
     int64 Expires=0;
     if (!LDMatchLifecycle::AddDurationMs(NowMs,DurationMs,Expires,Error)) { return false; }
-    const bool bFresh=!Body.ShieldLive(NowMs);
     if (!LDTactical::ApplyShield(Body.Shield,Body.Resources.ShieldP2,FLDCombatShield{EffectId,SourceEntity,Expires},AmountP2,NowMs))
     { return true; }
-    // The grant joins the one shield; a grant after the previous shield ended starts a new one.
-    if (bFresh) { ++Body.ShieldPoolSerial; }
+    // The grant joins the one shield; a grant after the previous shield ended starts a new one (an earlier rune's hold on
+    // the shield ended with it; ApplyRune sets its own again).
+    if (bFresh) { ++Body.ShieldPoolSerial; Body.RuneShieldUntilMs=0; }
     Body.ShieldGrantedP2=Body.Resources.ShieldP2;
     Body.LastShieldGrantP2=AmountP2;
     ++Body.Resources.Revision;

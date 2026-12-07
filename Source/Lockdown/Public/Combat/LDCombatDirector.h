@@ -1897,9 +1897,11 @@ private:
     bool HealBody(FLDBodyCombatState& Body, int64 AmountP2, const FLDCombatSourceRef& HealSource=FLDCombatSourceRef(),
         int64* OutApplied=nullptr, const FGuid& RootEffectId=FGuid(), FString* OutError=nullptr);
     // The single shield entry: live rot cuts the amount, then it applies StackToLatestExpiry; a granted shield
-    // records its amount (ShieldGrantedP2).
+    // records its amount (ShieldGrantedP2). TotalCapP2 caps the whole shield after the grant (存粮), applied after the rot
+    // cut and a live received share.
     bool GrantShieldTo(FLDBodyCombatState& Body, int64 AmountP2, int64 DurationMs, const FGuid& EffectId,
-        const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource=FLDCombatSourceRef());
+        const FGuid& SourceEntity, int64 NowMs, FString& Error, const FLDCombatSourceRef& GrantSource=FLDCombatSourceRef(),
+        int64 TotalCapP2=MAX_int64);
     // ---- Stat milestone rules on body records (LDCombatMilestoneDirector.cpp).
     static bool HasMilestone(const FLDBodyCombatState& Body, ELDMilestoneStat Stat, int32 Tier);
     // 存粮: the overflow of a heal tops up the holder's shield while it is under its share of max HP; the shield then lasts

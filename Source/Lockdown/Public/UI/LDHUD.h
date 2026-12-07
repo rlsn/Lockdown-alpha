@@ -587,8 +587,9 @@ private:
     enum class ENoticeTone : uint8 { Info, Gain, Milestone, Reject, Guide, Card };
     // A build card trigger: at most this many rows of the lane, so triggers never push other lines out.
     static constexpr int32 PersonalLaneCardRows=2;
-    // The newest card trigger receipt already told (LDHUD::FreshCardTriggers).
+    // The newest card trigger receipt already told (LDHUD::FreshCardTriggers), for the match generation that numbered it.
     uint32 CardTriggerTold=0;
+    uint32 CardTriggerToldMatch=0;
     struct FPersonalNotice
     {
         FString Text;
