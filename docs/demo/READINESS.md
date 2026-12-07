@@ -1,6 +1,6 @@
 # Demo 就绪评估
 
-v0.15.0 Demo 主流程已接通；多人打包版的实机总验收尚未完成。内容与数值按[平衡目标](CONTENT_AND_BALANCE.md#平衡目标)离线校准过，尚未经实机试玩验证。
+v0.16.0 Demo 主流程已接通；多人打包版的实机总验收尚未完成。内容与数值按[平衡目标](CONTENT_AND_BALANCE.md#平衡目标)离线校准过，尚未经实机试玩验证。
 自动化门禁是 `RunTests.ps1` 的 `REQUIRED_TESTS`（源码注册的全部规则测试，PR CI 全量）与 Python 测试；场景是 `RunDemo*Check.ps1`，只在同机回环连接上运行（入口见[验证手册](../systems/VERIFICATION.md#最小验证选择)）。
 
 下表只列**没有被自动化证明**的部分；表外的行为以对应规则测试与场景为准。
