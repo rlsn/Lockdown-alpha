@@ -52,8 +52,8 @@
   拆迁、连锁、交换、牵绳、天女散花仍不能装锁定（拆迁只作用于命中的摆件）；封条、空降、天女散花不能装自身。
 - **合并**：同一操作只保留一份，结果与获得、安装顺序无关；同名多份各算一次，收益与代价都叠；所有 `damage` 的基值与系数加进卡面的一个伤害包。规则在 `LDSkillCraft::AddCopy`。
   每张牌的区域按牌的原生编号各成一层，同层合并、异层并存。
-- **编译顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` → 非攻击 → `reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
-  `craft_cost` 不随等级成长；重放与再放不付。
+- **编译顺序**：等级成长（固定数值；回劲与属性转换步长如 `momentum_gain`、`momentum_steal`、`flop`、`armor_to_hp` 保持原值）→ 载荷合并与 `craft_cost` → 非攻击 → `reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
+  `craft_cost` 不随等级成长；重放与再放不付。灼烧与馊的每秒基础伤害同白板技能一样乘施法者等级成长 `G(L)`。
 - **非攻击**（槽的开关 `FLDLearnedActive::bNonAttack`，经 `FLDAttributeProjection::NonAttackActives` 进合成）：`LDSkillCraft::ApplyNonAttack`
   把合成后 `damage`、`zone_damage`、`hp_damage`、`bleed` 的基值与系数清零，`stat_scale` 也不再加伤害，命中与其余载荷照常；劲耗乘 `SKILL.NonAttackCostRatio`（向上取整）。
   补偿由 `AddNonAttack` 加进本次释放的通用放大项，与 `delivery_amp` 相加成一个倍率：锁定射程、方向射程与弹速、投掷范围、自身的护盾与治疗系数及 `self_buff` 属性值（含 `by_stat` 各维的属性与受疗比例）。

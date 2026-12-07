@@ -374,7 +374,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("CAMP.ResetArrivalRadiusCm", "cm", "100"),
             ("CAMP.ReturnDeadEndSec", "ms", "6"),
             ("CAMP.GrowthHPRatioPerStage", "ratio", ".3"), ("CAMP.GrowthAttackRatioPerStage", "ratio", ".16"),
-            ("CAMP.GrowthResistPerStage", "points", "2"), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", ".2"), ("CAMP.ClearHealMaxRatio", "ratio", ".15"), ("CAMP.ClearHealFlat", "hp", "60"), ("CAMP.ClearOrbRadiusCm", "cm", "95"), ("CAMP.ClearMomentum", "momentum", "25"), ("CAMP.ClearOrbSec", "ms", "20"),
+            ("CAMP.GrowthResistPerStage", "points", "2"), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", ".09"), ("CAMP.ClearHealMaxRatio", "ratio", ".15"), ("CAMP.ClearHealFlat", "hp", "60"), ("CAMP.ClearOrbRadiusCm", "cm", "95"), ("CAMP.ClearMomentum", "momentum", "25"), ("CAMP.ClearOrbSec", "ms", "20"),
             ("AIRDROP.ExpireSec", "ms", "30"), ("CAMPMARK.RevealSec", "ms", "11"),
             ("FIELD.SpawnSeparationCm", "cm", "2400"),
             ("FIELD.SpawnCaptureDistanceCm", "cm", "2000"),
@@ -482,7 +482,7 @@ class ApprovedDemoData(unittest.TestCase):
         ):
             expected[key] = (unit, value)
         for key, value in (
-            ("XP.BaseToNext", 50), ("XP.IncreasePerLevel", 40), ("XP.SteepFromLevel", 11), ("XP.SteepExtraPerLevel", 240),
+            ("XP.BaseToNext", 50), ("XP.IncreasePerLevel", 40), ("XP.SteepFromLevel", 11), ("XP.SteepExtraPerLevel", 300),
             ("TURF.WinScore", 2), ("TURF.SprayPoints", 1), ("TURF.SprayPointCap", 3),
             ("EMPOWER.Enabled", 0), ("EMPOWER.SkillHitTargets", 3), ("EMPOWER.DashContactCap", 3), ("EMPOWER.ExtraCount", 2),
             ("EMPOWER.ElementFireBurnStacks", 3),
@@ -499,7 +499,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("LEADER.MinLevel", 5),
             ("COMBAT.BreachMaxStacks", 5), ("COMBAT.BurnMaxStacks", 5), ("COMBAT.OverloadBreachStacks", 2),
             ("COMBAT.ShockEveryNthHit", 3), ("COMBAT.MethaneBurnStacks", 2), ("COMBAT.CorrodeBreachStacks", 3), ("GROUND.FireBurnStacks", 1), ("GROUND.MaxPerOwner", 6), ("GROUND.MaxTotal", 40),
-            ("GROWTH.OpeningPoints", 3), ("GROWTH.PointsPerLevel", 3), ("GROWTH.MaxLevelPointsXP", 1350), ("GROWTH.MaxLevelPoints", 2),
+            ("GROWTH.OpeningPoints", 3), ("GROWTH.PointsPerLevel", 3), ("GROWTH.MaxLevelPointsXP", 1500), ("GROWTH.MaxLevelPoints", 2),
             # Issue #287 spec §10-§11 (P6) counts.
             ("LIFE.SpawnChoiceCount", 3), ("OBJECTIVE.FlagPoints", 1), ("OBJECTIVE.ArenaPoints", 2),
             ("DAILY.VoteCandidates", 3), ("DAILY.PinballBounceCount", 1), ("AFFIX.FridgePoints", 1),
@@ -844,9 +844,9 @@ class ApprovedDemoData(unittest.TestCase):
 
     def test_monster_and_progression_values(self):
         self.assertEqual(self.data["progression"]["xp_thresholds"],
-                         (0, 50, 140, 270, 440, 650, 900, 1190, 1520, 1890, 2540, 3470, 4680, 6170, 7940, 9990))
+                         (0, 50, 140, 270, 440, 650, 900, 1190, 1520, 1890, 2600, 3650, 5040, 6770, 8840, 11250))
         self.assertEqual(self.data["progression"]["xp_to_next"],
-                         (50, 90, 130, 170, 210, 250, 290, 330, 370, 650, 930, 1210, 1490, 1770, 2050))
+                         (50, 90, 130, 170, 210, 250, 290, 330, 370, 710, 1050, 1390, 1730, 2070, 2410))
         self.assertEqual((self.data["progression"]["max_level"], self.data["progression"]["active_slots"]), (16, 3))
         for identity, tier, count, hp, resist, attack, rate, windup, reach, speed, leash, grace, xp, interval in (
             ("monster_scavenger", "Low", 3, 90, 8, 14, ".80", 350, 150, 192, 900, 3000, 12, 1250),
@@ -867,11 +867,11 @@ class ApprovedDemoData(unittest.TestCase):
     def test_approved_boss(self):
         boss = self.data["boss"]
         self.assertEqual(boss["id"], "monster_dean")
-        for key, expected in (("hp", 2800), ("resist", 30), ("attack", 210), ("attack_range", 250),
+        for key, expected in (("hp", 5500), ("resist", 30), ("attack", 210), ("attack_range", 250),
                               ("move_speed", 180), ("collision_radius", 40), ("aggro_radius", 400)):
             self.assertEqual(amount(boss[key]), expected, key)
         self.assertEqual((boss["attack_interval"]["ms"], boss["attack_windup"]["ms"], boss["attacker_memory"]["ms"],
-                          boss["appear_at"]["ms"], boss["leave_at"]["ms"], boss["reward_xp"]), (1500, 500, 5000, 255000, 720000, 320))
+                          boss["appear_at"]["ms"], boss["leave_at"]["ms"], boss["reward_xp"]), (1500, 500, 5000, 255000, 720000, 650))
         self.assertNotIn("approval", boss)
 
     def test_world_identity_and_shared_values(self):

@@ -757,6 +757,7 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
             Input.MemberHome = {Input.World, Spec.Members[Slot].HomeCm, Spec.SurfaceId};
             Input.Brain = Member.Brain;
             Input.MonsterId = Spec.MemberSpecies(Slot, State.FindCamp(Camp)->SelectedSpecies);
+            Input.AttackRangeCm = Body.AttackRangeCm;
             Input.bObservationComplete = true;
             Input.MovementAllowed = Body.bMovementAllowed && !Body.bActionInProgress;
             Input.AttackAllowed = Body.bAttackAllowed;
@@ -1502,14 +1503,8 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
     const int32 AffixPick = SpeciesRandom.RandRange(0, LDPacing::CampAffixes - 1);
     const ELDCampAffix Affix = LDPacing::RollAffix(Content->Get().Parameters, Spec.Tier == ELDDemoCampTier::Low, AffixRoll, AffixPick);
     // Camp cards: High, Elite and Ancient spawns carry distinct camp cards, drawn after the affix from the same stream.
-    TArray<uint32> CardPicks, ElementPicks;
-    for (int32 Index = 0; Index < LDCampGrowth::CardCount(Content->Get().Parameters, Spec.Tier); ++Index)
-    {
-        CardPicks.Add(uint32(SpeciesRandom.RandRange(0, MAX_int32 - 1)));
-        ElementPicks.Add(uint32(SpeciesRandom.RandRange(0, MAX_int32 - 1)));
-    }
     TArray<FLDCampCard> Cards;
-    if (!LDCampGrowth::RollCards(Content->Get(), Spec.Tier, CardPicks, ElementPicks, Cards, Error)) { return false; }
+    if (!LDCampGrowth::RollCards(Content->Get(), Spec.Tier, SpeciesRandom, Cards, Error)) { return false; }
     const bool bTeambuildSlot = !Spec.Members.IsEmpty() && Spec.Members.Last().bTeambuild;
     const int32 SlotCount = Spec.Members.Num() - (bTeambuildSlot && Affix != ELDCampAffix::Teambuild ? 1 : 0);
     // Each slot wears its tier pool's draw (a High camp's teambuild member too); an Elite or Ancient teambuild member

@@ -7,6 +7,7 @@
 #include "Algo/AllOf.h"
 #include "Development/LDDemoCardText.h"
 #include "Development/LDDemoContentText.h"
+#include "Development/LDSkillGrowth.h"
 #include "Framework/LDDemoEntry.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/StringTableCore.h"
@@ -1331,7 +1332,7 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The timed fields last 180, 240 and 300 s"), Definitions.Parameters.FieldSegmentsMs == TArray<int64>({180000, 240000, 300000}));
     const FLDDemoContentParameters& P = Definitions.Parameters;
     TestTrue(TEXT("Growth points and the build safe window are the approved values"),
-        P.OpeningPoints == 3 && P.PointsPerLevel == 3 && P.MaxLevelPointsXP == 1350 && P.MaxLevelPoints == 2 && P.BuildSafeWindowMs == 4000);
+        P.OpeningPoints == 3 && P.PointsPerLevel == 3 && P.MaxLevelPointsXP == 1500 && P.MaxLevelPoints == 2 && P.BuildSafeWindowMs == 4000);
     TestTrue(TEXT("Skill growth is G(L) = 1 + 0.09 (L - 1)"),
         P.SkillGrowthPerLevelBp == 900 && P.SkillRanks.CooldownFloorMs == 300);
 
@@ -1346,6 +1347,13 @@ bool FLDDemoContentGrowthCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Level 16 grows the base by G(16)=2.35 and keeps ratios, cost and cooldown"),
         Top->Effects[0].BaseP2 == 17625 && Top->Effects[0].APRatioBp == 7500 && Top->Effects[0].ADRatioBp == 0
         && Top->MomentumCostP2 == 3000 && Top->CooldownMs == 6000);
+    const FLDDemoCardDefinition* FlopCard = Definitions.Cards.FindByPredicate(
+        [](const FLDDemoCardDefinition& Row) { return Row.Id == TEXT("build_flop"); });
+    FLDDemoEffectDefinition GrownFlop;
+    TestTrue(TEXT("build_flop's momentum grant stays fixed under G(16)=2.35"),
+        FlopCard && !FlopCard->Effects.IsEmpty() && FlopCard->Effects[0].GetOp() == ELDDemoEffectOp::Flop
+        && LDSkillGrowth::GrowEffect(FlopCard->Effects[0], LDSkillGrowth::FactorBp(P.SkillGrowthPerLevelBp, 16), GrownFlop)
+        && GrownFlop.BaseP2 == FlopCard->Effects[0].BaseP2);
     const FLDDemoAbilityDefinition Detached = *Targeted;
     TestTrue(TEXT("Levels outside 1..16 and abilities outside the snapshot have no value set"),
         !Snapshot->FindValues(*Targeted, 0) && !Snapshot->FindValues(*Targeted, 17) && !Snapshot->FindValues(Detached, 1));

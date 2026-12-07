@@ -93,8 +93,9 @@ bool Evaluate(const FLDDemoContentSnapshot& Catalog,FName CampId,const FLDCampDe
     if(!Camp){return Fail(TEXT("camp is absent from the approved content"));}
     const FLDDemoMonsterDefinition* Monster=nullptr;
     if(Input.MonsterId.IsNone()?!Catalog.FindMonster(Camp->MonsterId,Monster,Error):!Catalog.FindMonsterByName(Input.MonsterId,Monster,Error)){return false;}
-    double AttackRange=0,Leash=0,Perception=0,SightRange=0,Arrival=0;
-    if(!PositiveDistance(Monster->AttackRangeCm,AttackRange)||!PositiveDistance(Monster->LeashRadiusCm,Leash)
+    double AttackRange=Input.AttackRangeCm.Get(0.),Leash=0,Perception=0,SightRange=0,Arrival=0;
+    if((Input.AttackRangeCm.IsSet()?!(FMath::IsFinite(AttackRange)&&AttackRange>0.):!PositiveDistance(Monster->AttackRangeCm,AttackRange))
+        ||!PositiveDistance(Monster->LeashRadiusCm,Leash)
         ||!PositiveDistance(Monster->PerceptionRadiusCm,Perception)
         ||!PositiveDistance(Content.Parameters.VisionRadiusCm,SightRange)
         ||!PositiveDistance(Content.Parameters.CampResetArrivalRadiusCm,Arrival)||Monster->LoseTargetGraceMs<0

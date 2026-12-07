@@ -776,7 +776,7 @@
       "unit": "cm"
     },
     "hp": {
-      "p2": 280000,
+      "p2": 550000,
       "unit": "hp"
     },
     "id": "monster_dean",
@@ -794,7 +794,7 @@
       "p2": 3000,
       "unit": "points"
     },
-    "reward_xp": 320
+    "reward_xp": 650
   },
   "camps": {
     "monsters": [
@@ -4386,7 +4386,7 @@
       "effects": [
         {
           "limit": {
-            "p2": 8000,
+            "p2": 16000,
             "unit": "points"
           },
           "max_hp_ratio": {
@@ -9063,7 +9063,7 @@
       "unit": "points"
     },
     "CAMP.GrowthRewardXPRatioPerStage": {
-      "bp": 2000,
+      "bp": 900,
       "unit": "ratio"
     },
     "CAMP.GrowthStagesPerSegment": 3,
@@ -9688,7 +9688,7 @@
       "unit": "ms"
     },
     "GROWTH.MaxLevelPoints": 2,
-    "GROWTH.MaxLevelPointsXP": 1350,
+    "GROWTH.MaxLevelPointsXP": 1500,
     "GROWTH.MilestoneTier1Points": 13,
     "GROWTH.MilestoneTier2Points": 26,
     "GROWTH.MilestoneTier3Points": 39,
@@ -10338,7 +10338,7 @@
     },
     "XP.BaseToNext": 50,
     "XP.IncreasePerLevel": 40,
-    "XP.SteepExtraPerLevel": 240,
+    "XP.SteepExtraPerLevel": 300,
     "XP.SteepFromLevel": 11
   },
   "policies": {
@@ -10381,12 +10381,12 @@
       1190,
       1520,
       1890,
-      2540,
-      3470,
-      4680,
-      6170,
-      7940,
-      9990
+      2600,
+      3650,
+      5040,
+      6770,
+      8840,
+      11250
     ],
     "xp_to_next": [
       50,
@@ -10398,12 +10398,12 @@
       290,
       330,
       370,
-      650,
-      930,
-      1210,
-      1490,
-      1770,
-      2050
+      710,
+      1050,
+      1390,
+      1730,
+      2070,
+      2410
     ]
   },
   "recipes": [

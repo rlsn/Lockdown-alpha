@@ -79,6 +79,8 @@ struct LOCKDOWN_API FLDElementTerms
     int64 CorrodeBreachMs = 0;
     int64 FrostbiteAttackSlowBp = 0;
     int64 FrostbiteMs = 0;
+    // Rot's fixed per-second base uses the same segmented skill growth as burn and learned abilities.
+    int64 SkillGrowthPerLevelBp = 0;
 
     static FLDElementTerms From(const FLDDemoContentParameters& Parameters);
     // Every term the rules divide or step by is positive.
@@ -228,8 +230,9 @@ namespace LDCombatElements
     // Shock: counts one more direct hit on a live shock mark; true when it is the ShockEveryNth-th since the mark landed (the
     // count starts again).
     LOCKDOWN_API bool CountShockHit(FLDCombatElementMark& Mark, int32 EveryNth, int64 AtMs);
-    // Rot: one tick of (RotPerSec + RotAPRatioPerSec x AP) x RotTick / 1 s, floored to P2.
-    LOCKDOWN_API int64 RotTickP2(int64 SourceAPP2, const FLDElementTerms& Terms);
+    // Rot: per-second damage G(L) x RotPerSec + RotAPRatioPerSec x AP, floored to P2, and one tick over RotTick / 1 s.
+    LOCKDOWN_API int64 RotPerSecondP2(int32 Level, int64 SourceAPP2, const FLDElementTerms& Terms);
+    LOCKDOWN_API int64 RotTickP2(int32 Level, int64 SourceAPP2, const FLDElementTerms& Terms);
     // A new heal or shield of AmountP2 under a live rot mark: floor(Amount x (1 - HealCut)).
     LOCKDOWN_API int64 AfterRotP2(int64 AmountP2, const FLDCombatElementMark& Mark, int64 AtMs);
     // Spec §8.3 "再加元素": what a ground state of Kind becomes when Incoming lands inside it. Same kind = None (no change);

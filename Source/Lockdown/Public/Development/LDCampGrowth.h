@@ -59,11 +59,10 @@ namespace LDCampGrowth
     LOCKDOWN_API int32 CardCount(const FLDDemoContentParameters& Parameters, ELDDemoCampTier Tier);
     // The level a camp spawn's cards take at its growth stage.
     LOCKDOWN_API uint8 CardLevel(const FLDDemoContentParameters& Parameters, uint8 Stage);
-    // Draws Tier's cards from the camp cards without repeats: Picks holds one number per card to draw, each indexing the cards
-    // still undrawn (taken modulo their count), and ElementPicks one per card for an element card's choice. False (Error set)
-    // when the content has too few camp cards or a pick list is short.
-    LOCKDOWN_API bool RollCards(const FLDDemoContentDefinitions& Content, ELDDemoCampTier Tier, const TArray<uint32>& Picks,
-        const TArray<uint32>& ElementPicks, TArray<FLDCampCard>& Out, FString& Error);
+    // Draws Tier's cards from the camp cards without repeats, each uniformly among the cards still undrawn, and an element
+    // card's element uniformly among its choices. False (Error set) when the content has too few camp cards.
+    LOCKDOWN_API bool RollCards(const FLDDemoContentDefinitions& Content, ELDDemoCampTier Tier, FRandomStream& Random,
+        TArray<FLDCampCard>& Out, FString& Error);
     // The installed-card rows a camp member holds for Cards at Stage (body rows, serials from 1).
     LOCKDOWN_API TArray<FLDInstalledCardTerm> CardTerms(const FLDDemoContentParameters& Parameters, const TArray<FLDCampCard>& Cards,
         uint8 Stage);

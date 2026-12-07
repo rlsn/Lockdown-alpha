@@ -109,6 +109,10 @@ bool FLDCampDecisionTest::RunTest(const FString& Parameters)
         Input.AttackAllowed=true;Candidates[0].FootCm.X=Attack+.01;
         TestTrue(TEXT("A current visible point beyond attack reach requests pursuit"),
             Evaluate()&&Out.Intent==ELDCampIntent::Chase&&Out.GoalFootCm.IsSet()&&Out.GoalFootCm.GetValue()==Candidates[0].FootCm);
+        Input.AttackRangeCm=Attack+100;
+        TestTrue(TEXT("The member's current range (an eagle_stance camp card) reaches past the catalog range"),
+            Evaluate()&&Out.Intent==ELDCampIntent::RequestBasicAttack&&Picked(Contender(3)));
+        Input.AttackRangeCm.Reset();
         Input.MovementAllowed=false;
         TestTrue(TEXT("Movement control pauses pursuit"),Evaluate()&&Out.Intent==ELDCampIntent::Hold);
         Input.MovementAllowed=true;
@@ -221,6 +225,8 @@ bool FLDCampDecisionTest::RunTest(const FString& Parameters)
     Bad=Good;Bad.Self.BodyIdentity.Invalidate();Reject(TEXT("Invalid self body refused"),Bad,Sources,{Seen},CampId);
     Bad=Good;++Bad.MemberHome.World.GeometryRevision;Reject(TEXT("Stale registered home refused"),Bad,Sources,{Seen},CampId);
     Bad=Good;Bad.NowSeconds=std::numeric_limits<double>::quiet_NaN();Reject(TEXT("Invalid clock refused"),Bad,Sources,{},CampId);
+    Bad=Good;Bad.AttackRangeCm=0;Reject(TEXT("Non-positive live attack range refused"),Bad,Sources,{Seen},CampId);
+    Bad=Good;Bad.AttackRangeCm=std::numeric_limits<double>::quiet_NaN();Reject(TEXT("Nonfinite live attack range refused"),Bad,Sources,{Seen},CampId);
     Bad=Good;Bad.FootCm.X=std::numeric_limits<double>::infinity();Reject(TEXT("Invalid self position refused"),Bad,Sources,{},CampId);
     Bad=Good;Bad.Brain.Phase=static_cast<ELDCampBrainPhase>(255);Reject(TEXT("Unknown brain phase refused"),Bad,Sources,{},CampId);
     Bad=Good;Bad.Brain.LostTargetSinceSeconds=Good.NowSeconds+1;Reject(TEXT("Future loss time refused"),Bad,Sources,{},CampId);

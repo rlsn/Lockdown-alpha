@@ -75,6 +75,13 @@ bool BuildEnvelope(const FLDDemoContentDefinitions& D, FNumbers& N, FCheck& Chec
     {
         return false;
     }
+    int64 RotBase = 0, RotAP = 0, RotTotal = 0;
+    if (!Grow(P.Elements.RotPerSecP2, RotBase, TEXT("COMBAT.RotPerSec"))
+        || !N.Mul64(P.AP.MaxP2, P.Elements.RotAPRatioPerSecBp, RotAP, TEXT("COMBAT.RotAPRatioPerSec"))
+        || !N.Add64(RotBase, RotAP / 10000, RotTotal, TEXT("COMBAT.RotPerSec")))
+    {
+        return false;
+    }
     return Check.Good;
 }
 

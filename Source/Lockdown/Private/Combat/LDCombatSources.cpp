@@ -1378,13 +1378,24 @@ void ALDCombatDirector::ApplyCampReset(FLDPreparedCampReset&& Prepared, const FL
     const int64 HpBeforeP2=Body->Resources.HpP2;
     Body->Resources.MaxHpP2=Prepared.MaxHPP2;
     Body->Resources.HpP2=LDMilestones::LeashReturnHpP2(HpBeforeP2,Prepared.MaxHPP2,Prepared.Input.RegainBp);
+    const int64 ResetNowMs=Mode->GetAuthorityNowMs();
     Body->HpRegenMicroP2=0;
-    Body->LastCombatAtMs=0;
+    Body->LastCombatAtMs=ResetNowMs;
+    Body->MomentumEngagedAtMs.Reset();
+    Body->FightStartedAtMs=0;
+    Body->IdleSinceMs=ResetNowMs;
+    Body->bLastStandUsed=false;
+    Body->LastStandUntilMs=0;
+    Body->FocusHits=0;
+    Body->FocusTarget=FLDCombatBodyRef();
+    Body->FocusUntilMs=0;
+    Body->EagleLingerUntilMs=0;
     Body->MonsterNextAttackAtMs=0;
     Body->MonsterAttackCount=0;Body->bMonsterEnraged=false;Body->MonsterGuardUntilMs=0;Body->MonsterRecoverUntilMs=0;
     Body->ResetThroughEpoch=Prepared.Input.ReturnEpoch;
     FString Error;
-    if (!RefreshTemporary(*Body,nullptr,Mode->GetAuthorityNowMs(),Error))
+    if ((Body->ChaseStacks>0 && !EndChase(*Body,ResetNowMs,Error))
+        || !RefreshTemporary(*Body,ActorOf(*Body),ResetNowMs,Error))
     {
         Mode->FaultAuthority(FString::Printf(TEXT("Combat camp reset of %s could not restore its attributes: %s"),
             *Prepared.Input.Body.Victim.EntityId.ToString(),*Error));

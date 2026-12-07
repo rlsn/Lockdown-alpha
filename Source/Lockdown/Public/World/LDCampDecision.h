@@ -39,6 +39,9 @@ struct FLDCampDecisionInput
     FLDCampHome MemberHome;
     FLDCampBrain Brain;
     FName MonsterId;
+    // The member's live attack reach in cm (ReadCombatBody, including camp body cards such as eagle_stance); unset falls back
+    // to Monster->AttackRangeCm.
+    TOptional<double> AttackRangeCm;
     bool bObservationComplete = false;
     bool MovementAllowed = false;
     bool AttackAllowed = false;

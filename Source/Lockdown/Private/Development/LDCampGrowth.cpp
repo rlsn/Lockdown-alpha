@@ -191,27 +191,27 @@ uint8 LDCampGrowth::CardLevel(const FLDDemoContentParameters& Parameters, uint8 
     return uint8(FMath::Clamp<int64>(Parameters.CampCardBaseLevel + Parameters.CampCardLevelsPerStage * Stage, 1, MaxCardLevel));
 }
 
-bool LDCampGrowth::RollCards(const FLDDemoContentDefinitions& Content, ELDDemoCampTier Tier, const TArray<uint32>& Picks,
-    const TArray<uint32>& ElementPicks, TArray<FLDCampCard>& Out, FString& Error)
+bool LDCampGrowth::RollCards(const FLDDemoContentDefinitions& Content, ELDDemoCampTier Tier, FRandomStream& Random,
+    TArray<FLDCampCard>& Out, FString& Error)
 {
     Out.Reset();
     const int32 Count = CardCount(Content.Parameters, Tier);
     TArray<const FLDDemoCardDefinition*> Undrawn;
     for (const FLDDemoCardDefinition& Card : Content.Cards) { if (Card.bCamp) { Undrawn.Add(&Card); } }
-    if (Count > Undrawn.Num() || Picks.Num() < Count || ElementPicks.Num() < Count)
+    if (Count > Undrawn.Num())
     {
-        Error = FString::Printf(TEXT("A camp spawn draws %d camp cards from %d with %d picks."), Count, Undrawn.Num(), Picks.Num());
+        Error = FString::Printf(TEXT("A camp spawn draws %d camp cards from %d."), Count, Undrawn.Num());
         return false;
     }
     for (int32 Index = 0; Index < Count; ++Index)
     {
-        const FLDDemoCardDefinition* Card = Undrawn[int32(Picks[Index] % uint32(Undrawn.Num()))];
+        const FLDDemoCardDefinition* Card = Undrawn[Random.RandRange(0, Undrawn.Num() - 1)];
         Undrawn.Remove(Card);
         FLDCampCard& Row = Out.AddDefaulted_GetRef();
         Row.CardId = FName(*Card->Id);
         if (!Card->ChooseElements.IsEmpty())
         {
-            Row.Element = Card->ChooseElements[int32(ElementPicks[Index] % uint32(Card->ChooseElements.Num()))];
+            Row.Element = Card->ChooseElements[Random.RandRange(0, Card->ChooseElements.Num() - 1)];
         }
     }
     Error.Reset();

@@ -469,6 +469,28 @@ struct FLDBuildPrimitivesAccess
         Mode.MatchContext.Generation = 1;
         Mode.MatchContext.LedgerMatch = FGuid::NewGuid();
     }
+    static bool CampReset(UWorld& World, ALDGameMode& Mode, ALDCombatDirector& Driver, const FLDCampResetInput& Input, int64 EndAtMs, FString& Error)
+    {
+        auto* Public = World.SpawnActor<ALDGameState>();
+        if (!Public) { Error = TEXT("GameState failed to spawn"); return false; }
+        Mode.bDemoWorld = Mode.bEntryAccepted = Mode.bAuthorityInitialized = true;
+        Mode.GameState = Public;
+        World.CopyGameState(&Mode, Public);
+        Mode.MatchContext = {1, FGuid::NewGuid()};
+        Mode.MatchPhase = ELDMatchPhase::Development;
+        Mode.AuthorityStep = {Mode.MatchContext, 1, 0, 0};
+        for (int32 Tick = 0; Tick < 30; ++Tick) { World.Tick(LEVELTICK_TimeOnly, .1f); }
+        return Mode.BeginAuthorityStep(Driver, Mode.MatchContext, EndAtMs) == ELDCommitReject::None
+            && Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::Motion, [](const auto&) { return true; }, Error)
+            && Mode.ExecuteAuthorityPhase(Driver, ELDCommitPhase::RespawnsAndWorld, [&](const FLDGameplayWritePermit& Permit)
+            {
+                FLDCampResetPrepareResult Prepared = Driver.PrepareCampReset(Input, Permit);
+                if (!Prepared.Value.IsSet()) { Error = Prepared.Message; return false; }
+                Driver.ApplyCampReset(MoveTemp(Prepared.Value.GetValue()), Permit);
+                return true;
+            }, Error)
+            && Mode.FinishAuthorityStep(Driver, Error);
+    }
 };
 
 namespace LDBuildPrimitivesTests
@@ -3200,6 +3222,17 @@ bool FLDElementsRotTest::RunTest(const FString& Parameters)
     F.Now(5500);
     TestTrue(TEXT("Eight more ticks through its end, then it lapses"), FAccess::AdvanceElements(*F.Driver, 5500, Error)
         && Pending.Num() == 1 + 8 && Body.ElementMark.Kind == ELDCombatElement::None);
+    Pending.Reset();
+    FAccess::Records(*F.Driver).FindChecked(A.Victim.EntityId).Build.Level = 16;
+    F.Now(6000);
+    FLDCombatHit L16Rot = ElementHit(A, T, ELDCombatElement::Rot);
+    L16Rot.ElementLevel = 16;
+    TestTrue(TEXT("A level-16 applier rots T with G(16)=2.35 base scaling"),
+        F.Apply(L16Rot, Error) && Body.ElementMark.Applier.Level == 16);
+    Pending.Reset();
+    F.Now(6500);
+    TestTrue(TEXT("Level-16 rot tick grows 3.00 -> 7.05/s (3.52 per 0.5 s tick)"),
+        FAccess::AdvanceElements(*F.Driver, 6500, Error) && Pending.Num() == 1 && Pending[0].BaseP2 == 352);
     return true;
 }
 
@@ -9600,17 +9633,17 @@ bool FLDCampCardsTest::RunTest(const FString& Parameters)
     for (const ELDDemoCampTier Tier : {ELDDemoCampTier::High, ELDDemoCampTier::Elite, ELDDemoCampTier::Ancient})
     {
         const int32 Count = LDCampGrowth::CardCount(Params, Tier);
-        for (uint32 Seed = 0; Seed < 16; ++Seed)
+        TSet<FName> FirstDraws;
+        for (int32 Seed = 0; Seed < 200; ++Seed)
         {
-            TArray<uint32> Picks;
-            TArray<uint32> ElementPicks;
-            for (int32 Index = 0; Index < Count; ++Index) { Picks.Add(Seed * 7 + Index); ElementPicks.Add(Seed + Index); }
+            FRandomStream Random(Seed);
             TArray<FLDCampCard> Cards;
             FString Error;
-            if (!TestTrue(TEXT("The roll succeeds: ") + Error, LDCampGrowth::RollCards(Content, Tier, Picks, ElementPicks, Cards, Error)))
+            if (!TestTrue(TEXT("The roll succeeds: ") + Error, LDCampGrowth::RollCards(Content, Tier, Random, Cards, Error)))
             {
                 return false;
             }
+            if (!Cards.IsEmpty()) { FirstDraws.Add(Cards[0].CardId); }
             TSet<FName> Ids;
             for (const FLDCampCard& Card : Cards)
             {
@@ -9621,11 +9654,11 @@ bool FLDCampCardsTest::RunTest(const FString& Parameters)
                         : Definition->ChooseElements.Contains(Card.Element));
             }
             bGood &= Cards.Num() == Count && Ids.Num() == Count;
-            Picks.Pop();
-            bGood &= !LDCampGrowth::RollCards(Content, Tier, Picks, ElementPicks, Cards, Error);
         }
+        // Over 200 spawns the first card lands on every camp card, not on one fixed card.
+        bGood &= FirstDraws.Num() == Algo::CountIf(Content.Cards, [](const FLDDemoCardDefinition& Card) { return Card.bCamp; });
     }
-    bGood &= TestTrue(TEXT("Each roll draws distinct camp cards with a valid element, and a short pick list refuses"), bGood);
+    bGood &= TestTrue(TEXT("Each roll draws distinct camp cards with a valid element, and the first draw covers the whole pool"), bGood);
     const uint8 Level = LDCampGrowth::CardLevel(Params, 2);
     const TArray<FLDInstalledCardTerm> Terms = LDCampGrowth::CardTerms(Params, {{FName(TEXT("card_spiky_hide"))}}, 2);
     bGood &= TestTrue(TEXT("Stage 2 cards take the base level plus two stage steps, as body rows"),
@@ -9641,9 +9674,64 @@ bool FLDCampCardsTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The contender's hit lands: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
     const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
     const FLDCombatHit* Reflect = Pending.FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
-    return TestTrue(TEXT("A camp member holding 扎手 reflects the hit at the contender"),
-        bGood && Reflect && Reflect->Target == Attacker && Reflect->BaseP2 > 0
+    bGood &= TestTrue(TEXT("A camp member holding 扎手 reflects the hit at the contender"),
+        Reflect && Reflect->Target == Attacker && Reflect->BaseP2 > 0
         && Reflect->Source.DefinitionId == FName(TEXT("card_spiky_hide")));
+
+    // Camp reset clears camp-card runtime state (last_stand, focus_attack_speed, chase_steal) and restores MaxWalkSpeed.
+    const FLDDemoMonsterDefinition* Guardian = nullptr;
+    if (!TestTrue(TEXT("monster_guardian exists"), F.Catalog->FindMonsterByName(TEXT("monster_guardian"), Guardian, Error) && Guardian))
+    {
+        return false;
+    }
+    FLDBodyCombatState& AttackerBody = F.Body(Attacker);
+    AttackerBody.BuildProjection.Final.MoveSpeedCmPerSec = Content.Parameters.MoveSpeedCmPerSec.Base;
+    AttackerBody.AttributeProjection = AttackerBody.BuildProjection;
+    Body.MonsterId = TEXT("monster_guardian");
+    Body.CampStage = 0;
+    Body.Resources.MaxHpP2 = Guardian->HPP2;
+    Body.Resources.HpP2 = Guardian->HPP2 / 10;
+    Body.BuildProjection.Final.MoveSpeedCmPerSec = Guardian->MoveSpeedCmPerSec;
+    Body.BuildProjection.Final.AttackSpeed = Guardian->AttackSpeed;
+    Body.BuildProjection.Final.AttackRangeCm = Guardian->AttackRangeCm;
+    Body.BuildProjection.InstalledCards = LDCampGrowth::CardTerms(Params,
+        {{FName(TEXT("card_hang_on"))}, {FName(TEXT("card_heated_up"))}, {FName(TEXT("card_sticky_fists"))}}, 0);
+    for (int32 Word = 0; Word < FLDAttributeProjection::CardOpWords; ++Word) { Body.BuildProjection.CardOps[Word] = ~uint64(0); }
+    Body.BuildProjection.bCardOpsIndexed = true;
+    Body.AttributeProjection = Body.BuildProjection;
+    ALDCharacter& CampActor = F.Actor(Holder);
+    CampActor.GetCharacterMovement()->MaxWalkSpeed = 208.f;
+    Body.bLastStandUsed = true;
+    Body.LastStandUntilMs = 9000;
+    Body.FocusHits = 4;
+    Body.FocusTarget = Attacker;
+    Body.FocusUntilMs = 9000;
+    Body.ChaseStacks = 5;
+    Body.ChaseTarget = Attacker;
+    Body.ChaseUntilMs = 9000;
+    Body.Slows.Add({Attacker.Victim.EntityId, FGuid::NewGuid(), 9000, 4000});
+    if (!TestTrue(TEXT("Pre-reset temporary terms apply: ") + Error,
+            FAccess::InstallBodyProjection(*F.Driver, Body, &CampActor, Body.BuildProjection, 1000, Error)
+            && FAccess::InstallBodyProjection(*F.Driver, AttackerBody, &F.Actor(Attacker), AttackerBody.BuildProjection, 1000, Error)))
+    {
+        return false;
+    }
+    bGood &= TestTrue(TEXT("Before reset the camp walk speed is altered and the contender is chase-slowed"),
+        !FMath::IsNearlyEqual(CampActor.GetCharacterMovement()->MaxWalkSpeed, 208.f, 0.1f)
+        && AttackerBody.AppliedTemporary.MoveSlowBp > 0);
+    FLDCampResetInput ResetInput;
+    ResetInput.Body = Holder;
+    ResetInput.ReturnEpoch = 1;
+    ResetInput.bInPlace = true;
+    ResetInput.ExpectedResourceRevision = Body.Resources.Revision;
+    ResetInput.ExpectedStateRevision = Body.StateRevision;
+    const bool bResetRan = FAccess::CampReset(*F.World, *F.Mode, *F.Driver, ResetInput, 2000, Error);
+    bGood &= TestTrue(TEXT("Camp reset commits cleanly: ") + Error, bResetRan);
+    bGood &= TestTrue(TEXT("Camp reset clears last_stand, focus and chase, unslows the contender and restores MaxWalkSpeed"),
+        !Body.bLastStandUsed && Body.LastStandUntilMs == 0 && Body.FocusHits == 0 && Body.ChaseStacks == 0
+        && AttackerBody.AppliedTemporary.MoveSlowBp == 0
+        && FMath::IsNearlyEqual(CampActor.GetCharacterMovement()->MaxWalkSpeed, 208.f, 0.01f));
+    return bGood;
 }
 #endif
 

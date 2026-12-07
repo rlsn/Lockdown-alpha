@@ -1454,7 +1454,8 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                     }
                     if (Target.ElementMark.Kind==ELDCombatElement::Rot && Target.ElementMark.ExpiresAtMs>NowMs)
                     {
-                        const int64 RotPerSecP2=ElTerms.RotPerSecP2+Share(Target.ElementMark.Applier.SourceAPP2,ElTerms.RotAPRatioPerSecBp);
+                        const int64 RotPerSecP2=LDCombatElements::RotPerSecondP2(Target.ElementMark.Applier.Level,
+                            Target.ElementMark.Applier.SourceAPP2,ElTerms);
                         SettleP2+=RotPerSecP2*SettleMs/1000;
                     }
                     // A bleed's rate is what it still holds over the ticks it has left, at most what it holds.

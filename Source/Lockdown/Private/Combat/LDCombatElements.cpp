@@ -1,6 +1,7 @@
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDCombatDirector.h"
 #include "Development/LDDemoContentDefinitions.h"
+#include "Development/LDSkillGrowth.h"
 
 namespace LDCombatElementsDetail
 {
@@ -64,6 +65,7 @@ FLDElementTerms FLDElementTerms::From(const FLDDemoContentParameters& Parameters
     Terms.CorrodeBreachMs=E.CorrodeBreachMs;
     Terms.FrostbiteAttackSlowBp=E.FrostbiteAttackSlowBp;
     Terms.FrostbiteMs=E.FrostbiteMs;
+    Terms.SkillGrowthPerLevelBp=Parameters.SkillGrowthPerLevelBp;
     return Terms;
 }
 
@@ -78,7 +80,8 @@ bool FLDElementTerms::IsUsable() const
         && ConductSlowMs>0 && OverloadRatioBp>0 && OverloadRadiusCm>0 && OverloadBreachStacks>0 && MeltRatioBp>0
         && MethaneRatioBp>0 && MethaneBurnStacks>0 && MethaneRadiusCm>0 && FreezeRootMs>0
         && FermentRotMs>0 && Ratio(FermentHealCutBp) && ShatterSkillDamageBp>0 && ShatterMs>0
-        && CorrodeBreachStacks>0 && CorrodeBreachMs>0 && Ratio(FrostbiteAttackSlowBp) && FrostbiteMs>0;
+        && CorrodeBreachStacks>0 && CorrodeBreachMs>0 && Ratio(FrostbiteAttackSlowBp) && FrostbiteMs>0
+        && SkillGrowthPerLevelBp>=0;
 }
 
 FLDGroundTerms FLDGroundTerms::From(const FLDDemoContentParameters& Parameters)
@@ -208,13 +211,21 @@ namespace LDCombatElements
         return true;
     }
 
-    int64 RotTickP2(int64 SourceAPP2, const FLDElementTerms& Terms)
+    int64 RotPerSecondP2(int32 Level, int64 SourceAPP2, const FLDElementTerms& Terms)
     {
         using namespace LDCombatElementsDetail;
-        const int64 PerSec=FMath::Max<int64>(Terms.RotPerSecP2,0);
+        int64 Base=0;
+        const int64 Factor=LDSkillGrowth::FactorBp(Terms.SkillGrowthPerLevelBp,
+            uint8(FMath::Clamp(Level,1,int32(MAX_uint8))));
+        if (!LDSkillGrowth::GrowP2(FMath::Max<int64>(Terms.RotPerSecP2,0),Factor,Base)) { Base=0; }
         const int64 FromAP=Share(FMath::Max<int64>(SourceAPP2,0),Terms.RotAPRatioPerSecBp);
-        if (FromAP>MAX_int64-PerSec || Terms.RotTickMs<=0) { return 0; }
-        const int64 Sum=PerSec+FromAP;
+        return FromAP>MAX_int64-Base ? MAX_int64 : Base+FromAP;
+    }
+
+    int64 RotTickP2(int32 Level, int64 SourceAPP2, const FLDElementTerms& Terms)
+    {
+        if (Terms.RotTickMs<=0) { return 0; }
+        const int64 Sum=RotPerSecondP2(Level,SourceAPP2,Terms);
         if (Sum>MAX_int64/Terms.RotTickMs) { return MAX_int64/1000; }
         return Sum*Terms.RotTickMs/1000;
     }

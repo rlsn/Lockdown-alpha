@@ -395,7 +395,7 @@
     },
     "GROWTH.OpeningPoints": 3,
     "GROWTH.PointsPerLevel": 3,
-    "GROWTH.MaxLevelPointsXP": 1350,
+    "GROWTH.MaxLevelPointsXP": 1500,
     "GROWTH.MaxLevelPoints": 2,
     "GROWTH.MilestoneTier1Points": 13,
     "GROWTH.MilestoneTier2Points": 26,
@@ -476,7 +476,7 @@
     },
     "CAMP.GrowthRewardXPRatioPerStage": {
       "unit": "ratio",
-      "value": 0.2
+      "value": 0.09
     },
     "CAMP.HighCards": 1,
     "CAMP.EliteCards": 2,
@@ -1217,7 +1217,7 @@
       }
     ],
     "XP.SteepFromLevel": 11,
-    "XP.SteepExtraPerLevel": 240
+    "XP.SteepExtraPerLevel": 300
   },
   "formulas": {
     "StatProjection": "AddFlatThenAdditivePercent",
@@ -3470,7 +3470,7 @@
           },
           "limit": {
             "unit": "points",
-            "value": 80
+            "value": 160
           }
         },
         {
@@ -7309,7 +7309,7 @@
     "id": "monster_dean",
     "hp": {
       "unit": "hp",
-      "value": 2800
+      "value": 5500
     },
     "resist": {
       "unit": "points",
@@ -7355,7 +7355,7 @@
       "unit": "s",
       "value": 720
     },
-    "reward_xp": 320
+    "reward_xp": 650
   },
   "progression": {
     "max_level": 16,
@@ -7372,12 +7372,12 @@
       1190,
       1520,
       1890,
-      2540,
-      3470,
-      4680,
-      6170,
-      7940,
-      9990
+      2600,
+      3650,
+      5040,
+      6770,
+      8840,
+      11250
     ]
   },
   "world": {
