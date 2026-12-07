@@ -20,7 +20,7 @@
     不要方波蜂鸣、8-bit、大段铺底、长混响和大落地。按钮按下保留鼓机边击。
   - 一个空间、一条后期链：源素材干录，空间感由引擎总线加；所有物理声音过同一条链（高通、3.8 kHz 去刺、轻饱和、按层级截尾）。
   - 来源只用 CC0、CC BY 4.0、自录、自己合成或项目所有者提供的成品（音乐与 `SourceData/Audio/Owner`，来源写在登记里）；第三方或 AI 生成的参考曲只作风格参考，不采样、不照抄。
-  - 特效不自带声音：游戏播放的 Niagara 系统（可编辑特效目录、Demo 地图和它们引用到的包内系统）里的音频播放槽由 `ImportDemoAudio.ps1 -Mode Import` 清空，Validate 拒绝仍带声音的特效。特效包原来的声音按包里 SoundCue 的音高与音量导出为 `Owner/vfx_*.wav`，作为对应时刻的线索进总线与音量设置。
+  - 特效不自带声音；[Niagara 音频槽校验](../../Source/LockdownEditor/Private/Audio/LDDemoAudioImport.cpp#L409)维护此约束。特效包原来的声音按包里 SoundCue 的音高与音量导出为 `Owner/vfx_*.wav`，作为对应时刻的线索进总线与音量设置。
 
 ## 2. 事件同步（契约）
 
@@ -55,12 +55,11 @@ t = 0 是客户端呈现的权威事件；表现只决定偏移。
 ## 3. 音频系统
 
 - **总线**（`ELDAudioBus`）：`SC_DemoMaster` 下恰好 `SC_DemoMusic`、`SC_DemoSfx`、`SC_DemoUI`、`SC_DemoAmbience`，用户音量经 `SMix_DemoUser` 施加；线索名以 `UI` 开头归界面轨，环境声床归环境轨（`ULDAudioCatalog::BusOf`）。没有语音轨。
-- **设置 API**：`ULDGameInstance::SetAppliedBusVolume` / `GetAppliedBusVolume`，`ULDAudioSubsystem::PlayBusPreview`。
-- **播放**（`ULDAudioSubsystem`）：`Play`、`PlayAt`、`PlaySkillRelease`（按 `ELDSkillVoice` 声层）、`Start`（可切断的蓄能）。
-  每个声音一个并发组，超出停最旧的，同一声音短时间内重触发合并；高频被动连锁只会顶掉自己。地面循环每种有数量上限，离听者最远的让位。
+- **接口**：[音量设置](../../Source/Lockdown/Public/Framework/LDGameInstance.h#L48)、[播放与试听](../../Source/Lockdown/Public/Audio/LDAudioSubsystem.h#L24)。
+- **并发**：每个声音一个并发组，超出停最旧的，同一声音短时间内重触发合并；高频被动连锁只会顶掉自己。地面循环每种有数量上限，离听者最远的让位。
 - **技能声音按施法的公开组合分层**（`LDAudioFeel::VoiceOf`）：投送层 + 主元素层 + 一个模块层；模块到释放时刻才公开，所有人听到的层相同。不按牌或技能 id 做声音。
-- **背景音乐**（`LDAudio::SelectMusic`）：每个阶段只循环一首。菜单与大厅 `Menu`；休息 `Rest`；每个计时野外段从五首农场曲（`Farm`、`Escalation`、`Farm1`–`Farm3`）中按对局编号选一首（`LDAudio::FarmTrack`，所有客户端相同，同一局不重复）；终局 `Final`；结算不放。
-  有预定结束时刻的阶段（野外段、休息的返场倒计时、终局）在结束前 `MusicFadeOutSec` 开始淡出，下一阶段开始时上一首已经静音；中途加入从阶段开始后的时间接上循环。
+- **背景音乐**：菜单与大厅共用一首，休息与终局各一首；每个计时野外段从农场曲池选一首，所有客户端相同、同局不重复；每阶段只循环一首，结算不放。
+  有预定结束时刻的阶段（野外段、休息的返场倒计时、终局）提前淡出，下阶段开始时上一首已静音；中途加入续播。曲目映射、选曲与时钟偏移见[实现](../../Source/Lockdown/Private/Audio/LDMusicSelection.cpp#L17)。
 - **环境声**（`LDAudio::SelectAmbience`）：休息、野外段与终局时，听者（本地视角目标）听离它平面距离最近的地名或环境标记（`ALDLayoutPoint::Ambience`）的声床，没有标记时是街道；其他阶段与前端不放。
   四张声床（街道、海边、山地、学校）各一条 64 s 无缝循环，热闹与安静成段交替；换区时 `AmbienceFadeSec` 交叉淡化，从循环里随机位置进入。
 - **天气声**（`LDAudio::SelectWeather`）：区域声床在放时，当前野外段的热点若是天气类（路面结冰放寒潮声床、台风放台风声床），叠一条天气声床，同在环境轨；其他热点和休整没有。天气声床同样是 64 s 无缝循环，从随机位置淡入，热点结束或离开可放阶段时淡出。

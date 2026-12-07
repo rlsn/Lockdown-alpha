@@ -1,6 +1,9 @@
-"""Fast static checks for repository Markdown documentation."""
+"""Fast static checks for repository documentation and agent instructions."""
 
 import argparse
+import codecs
+from dataclasses import dataclass
+import json
 import os
 from pathlib import Path
 import re
@@ -15,7 +18,7 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = Path(__file__).resolve().parents[1]
 MAX_AGENTS_LINES = 120
 IGNORED_DIRS = frozenset({
-    ".git", ".claude", ".codex", ".cursor", ".gemini", ".vs", ".idea", ".workbuddy",
+    ".git", ".vs", ".idea",
     "Artifacts", "Binaries", "DerivedDataCache", "Intermediate", "PackagedBuilds", "Saved", "TestResults",
     "__pycache__",
 })
@@ -32,16 +35,58 @@ LOCAL_PATH_RE = re.compile(
 )
 
 
-def iter_markdown_files(root: Path) -> list[Path]:
+JSON_SCHEMA_VERSION = 1
+
+
+@dataclass(frozen=True)
+class Diagnostic:
+    path: str
+    line: int
+    code: str
+    message: str
+
+    def format(self) -> str:
+        return f"{self.path}:{self.line}: {self.message}"
+
+    def sort_key(self) -> tuple[str, int, str, str]:
+        return self.path, self.line, self.code, self.message
+
+    def to_json(self) -> dict:
+        return {"path": self.path, "line": self.line, "code": self.code, "message": self.message}
+
+
+class DocumentReadError(Exception):
+    def __init__(self, line: int, reason: str):
+        super().__init__(reason)
+        self.line = line
+        self.reason = reason
+
+
+def read_document(path: Path) -> str:
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise DocumentReadError(1, f"cannot read file: {exc.strerror or exc}") from exc
+    bom_length = len(codecs.BOM_UTF8) if data.startswith(codecs.BOM_UTF8) else 0
+    data = data[bom_length:]
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        line = data.count(b"\n", 0, exc.start) + 1
+        raise DocumentReadError(line, f"file is not valid UTF-8 (byte offset {exc.start + bom_length}: {exc.reason}).") from exc
+
+
+def iter_markdown_files(root: Path, onerror=None) -> list[Path]:
     found = []
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root, onerror=onerror):
         dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
         rel_posix = Path(dirpath).relative_to(root).as_posix()
-        if rel_posix == "Content/ThirdParty/Fab" or rel_posix.startswith("Content/ThirdParty/Fab/"):
-            dirnames[:] = []
-            continue
+        if rel_posix == ".claude":
+            dirnames[:] = [d for d in dirnames if d != "worktrees"]
+        if rel_posix == "Content/ThirdParty":
+            dirnames[:] = [d for d in dirnames if d != "Fab"]
         for name in sorted(filenames):
-            if name.lower().endswith(".md"):
+            if name.lower().endswith((".md", ".mdc")) or name == ".cursorrules":
                 found.append(Path(dirpath) / name)
     return found
 
@@ -124,45 +169,104 @@ def iter_links(text: str):
             yield lineno, (raw[1:-1].strip() if raw.startswith("<") and raw.endswith(">") else raw)
 
 
-def check_repo(root: Path) -> tuple[list[str], int]:
-    root = root.resolve()
-    errors: list[str] = []
-    files = iter_markdown_files(root)
+def collect_diagnostics(root: Path) -> tuple[list[Diagnostic], int]:
+    """Return diagnostics in detection order plus the number of discovered document candidates."""
+    if not root.is_dir():
+        reason = "does not exist" if not root.exists() else "is not a directory"
+        return [Diagnostic(".", 1, "invalid-root", f"documentation root '{root}' {reason}.")], 0
+    try:
+        root = root.resolve()
+    except (OSError, RuntimeError) as exc:
+        return [Diagnostic(".", 1, "invalid-root", f"cannot resolve documentation root '{root}': {exc}")], 0
+    diagnostics: list[Diagnostic] = []
+
+    def report_walk_error(exc: OSError) -> None:
+        try:
+            path = Path(exc.filename).relative_to(root).as_posix() if exc.filename else "."
+        except ValueError:
+            path = "."
+        diagnostics.append(Diagnostic(path, 1, "read-error", f"cannot read directory: {exc.strerror or exc}"))
+
+    files = iter_markdown_files(root, onerror=report_walk_error)
     texts: dict[Path, str] = {}
+    unreadable: set[Path] = set()
+    resolved_documents: dict[Path, Path] = {}
+
+    def report_read_error(resolved: Path, exc: DocumentReadError) -> None:
+        unreadable.add(resolved)
+        diagnostics.append(Diagnostic(resolved.relative_to(root).as_posix(), exc.line, "read-error", exc.reason))
+
     for path in files:
-        texts[path.resolve()] = path.read_text(encoding="utf-8")
+        try:
+            resolved = path.resolve()
+        except (OSError, RuntimeError) as exc:
+            diagnostics.append(Diagnostic(path.relative_to(root).as_posix(), 1, "read-error",
+                                          f"cannot resolve document path: {exc}"))
+            continue
+        if not resolved.is_relative_to(root):
+            diagnostics.append(Diagnostic(
+                path.relative_to(root).as_posix(), 1, "outside-link",
+                "document resolves outside repository root.",
+            ))
+            continue
+        resolved_documents[path] = resolved
+        try:
+            texts[resolved] = read_document(path)
+        except DocumentReadError as exc:
+            report_read_error(resolved, exc)
 
     agents = root / "AGENTS.md"
     if agents.is_file():
-        line_count = len(texts[agents.resolve()].splitlines())
-        if line_count > MAX_AGENTS_LINES:
-            errors.append(
-                f"AGENTS.md:1: {line_count} lines exceeds budget {MAX_AGENTS_LINES}; keep entry routing concise and move domain details to docs/systems/."
-            )
+        agents_resolved = resolved_documents.get(agents)
+        agents_text = texts.get(agents_resolved) if agents_resolved is not None else None
+        if agents_text is not None:
+            line_count = len(agents_text.splitlines())
+            if line_count > MAX_AGENTS_LINES:
+                diagnostics.append(Diagnostic(
+                    "AGENTS.md", 1, "entry-budget",
+                    f"{line_count} lines exceeds budget {MAX_AGENTS_LINES}; keep entry routing concise and move domain details to docs/systems/.",
+                ))
         claude = root / "CLAUDE.md"
-        if claude.is_file() and texts[claude.resolve()].strip() != "@AGENTS.md":
-            errors.append("CLAUDE.md:1: must stay '@AGENTS.md' so AI entry instructions have a single source of truth.")
+        claude_resolved = resolved_documents.get(claude) if claude.is_file() else None
+        claude_text = texts.get(claude_resolved) if claude_resolved is not None else None
+        if claude_text is not None and claude_text.strip() != "@AGENTS.md":
+            diagnostics.append(Diagnostic(
+                "CLAUDE.md", 1, "entry-alias",
+                "must stay '@AGENTS.md' so AI entry instructions have a single source of truth.",
+            ))
 
-    slug_cache: dict[Path, set[str]] = {}
+    slug_cache: dict[Path, set[str] | None] = {}
 
-    def slugs_for(target: Path) -> set[str]:
-        resolved = target.resolve()
+    def text_for(resolved: Path) -> str | None:
+        if resolved not in texts and resolved not in unreadable:
+            try:
+                texts[resolved] = read_document(resolved)
+            except DocumentReadError as exc:
+                report_read_error(resolved, exc)
+        return texts.get(resolved)
+
+    def slugs_for(resolved: Path) -> set[str] | None:
         if resolved not in slug_cache:
-            body = texts.get(resolved)
-            if body is None:
-                body = resolved.read_text(encoding="utf-8")
-            slug_cache[resolved] = collect_slugs(body)
+            body = text_for(resolved)
+            slug_cache[resolved] = None if body is None else collect_slugs(body)
         return slug_cache[resolved]
 
     for path in files:
-        resolved_self = path.resolve()
+        resolved_self = resolved_documents.get(path)
+        if resolved_self is None:
+            continue
         rel_self = resolved_self.relative_to(root).as_posix()
-        body = texts[resolved_self]
+        body = texts.get(resolved_self)
+        if body is None:
+            continue
 
         if not rel_self.startswith("Content/ThirdParty/"):
             for lineno, line in enumerate(body.splitlines(), 1):
                 if LOCAL_PATH_RE.search(line):
-                    errors.append(f"{rel_self}:{lineno}: contains machine-specific user path; use repo-relative paths or placeholders.")
+                    diagnostics.append(Diagnostic(
+                        rel_self, lineno, "local-path",
+                        "contains machine-specific user path; use repo-relative paths or placeholders.",
+                    ))
 
         for lineno, target in iter_links(body):
             if not target or target.startswith(EXTERNAL_SCHEMES):
@@ -172,31 +276,75 @@ def check_repo(root: Path) -> tuple[list[str], int]:
             fragment = urllib.parse.unquote(fragment).strip().lower()
             if path_part:
                 if Path(path_part).is_absolute() or re.match(r"^[A-Za-z]:", path_part):
-                    errors.append(f"{rel_self}:{lineno}: absolute link path '{target}' is not portable.")
+                    diagnostics.append(Diagnostic(rel_self, lineno, "absolute-link", f"absolute link path '{target}' is not portable."))
                     continue
                 lexical_dest = resolve_lexical(resolved_self.parent, path_part)
                 if not lexical_dest.is_relative_to(root):
-                    errors.append(f"{rel_self}:{lineno}: link '{target}' escapes repository root.")
+                    diagnostics.append(Diagnostic(rel_self, lineno, "outside-link", f"link '{target}' escapes repository root."))
                     continue
-                if not exact_case_exists(root, lexical_dest):
-                    errors.append(f"{rel_self}:{lineno}: broken or wrong-case relative link '{target}'.")
+                try:
+                    if not exact_case_exists(root, lexical_dest):
+                        diagnostics.append(Diagnostic(rel_self, lineno, "missing-link", f"broken or wrong-case relative link '{target}'."))
+                        continue
+                    dest = lexical_dest.resolve()
+                except (OSError, RuntimeError) as exc:
+                    diagnostics.append(Diagnostic(rel_self, lineno, "read-error",
+                                                  f"cannot inspect link '{target}': {exc}"))
                     continue
-                dest = lexical_dest.resolve()
+                if not dest.is_relative_to(root):
+                    diagnostics.append(Diagnostic(rel_self, lineno, "outside-link", f"link '{target}' escapes repository root."))
+                    continue
             else:
                 dest = resolved_self
 
-            if sep and fragment and dest.is_file() and dest.suffix.lower() == ".md":
-                if fragment not in slugs_for(dest):
+            if not (sep and fragment and dest.is_file()):
+                continue
+            if dest.suffix.lower() in (".md", ".mdc") or dest.name == ".cursorrules":
+                slugs = slugs_for(dest)
+                if slugs is not None and fragment not in slugs:
                     rel_dest = dest.relative_to(root).as_posix()
-                    errors.append(f"{rel_self}:{lineno}: missing heading anchor '#{fragment}' in {rel_dest}.")
+                    diagnostics.append(Diagnostic(
+                        rel_self, lineno, "missing-anchor", f"missing heading anchor '#{fragment}' in {rel_dest}."
+                    ))
+            elif match := re.fullmatch(r"l([0-9]+)(?:-l([0-9]+))?", fragment):
+                source = text_for(dest)
+                if source is None:
+                    continue
+                line_count = len(source.splitlines())
+                try:
+                    valid_range = 1 <= int(match[1]) <= int(match[2] or match[1]) <= line_count
+                except ValueError:
+                    valid_range = False
+                if not valid_range:
+                    diagnostics.append(Diagnostic(
+                        rel_self, lineno, "missing-anchor",
+                        f"invalid source line anchor '#{fragment}' in {dest.relative_to(root).as_posix()} ({line_count} lines).",
+                    ))
 
-    return errors, len(files)
+    return diagnostics, len(files)
 
 
-def main() -> int:
+def check_repo(root: Path) -> tuple[list[str], int]:
+    diagnostics, count = collect_diagnostics(root)
+    return [item.format() for item in diagnostics], count
+
+
+def json_report(diagnostics: list[Diagnostic], count: int) -> str:
+    ordered = sorted(diagnostics, key=Diagnostic.sort_key)
+    report = {"version": JSON_SCHEMA_VERSION, "checked_files": count, "diagnostics": [d.to_json() for d in ordered]}
+    return json.dumps(report, ensure_ascii=False)
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
-    args = parser.parse_args()
+    parser.add_argument("--json", action="store_true", help="write one machine-readable JSON report to stdout")
+    args = parser.parse_args(argv)
+    if args.json:
+        diagnostics, count = collect_diagnostics(args.root)
+        sys.stdout.write(json_report(diagnostics, count) + "\n")
+        sys.stdout.flush()
+        return 1 if diagnostics else 0
     errors, count = check_repo(args.root)
     if errors:
         for item in errors:

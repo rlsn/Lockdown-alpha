@@ -1,20 +1,18 @@
 # Qingdao street and hillside park art
 
-This source library supplies eight reusable environment props and five ground meshes for the comparison area in `Content/Lockdown/Generated/Maps/L_Demo.umap`.
-
-The original gameplay area is separate. Comparison-area ground and props have no collision, navigation contribution, overlap events, or gameplay identity. They are ordinary independently editable actors, visible in a cooked scene. They do not generate themselves on Play.
+Reusable street and hillside art. Level placement follows the [authoring contract](../../docs/LEVEL_AUTHORING_CONTRACT.md).
 
 ## Editable source
 
-- `props/QD_Street_And_Hill_Park_8_Props.blend`: bench, heritage lamp, stone bollard, planter, cafe set, storefront canopy, shoulder wheel, and parallel bars. Each is below 2,000 triangles; all share one 512 x 512 PBR atlas.
+- `props/QD_Street_And_Hill_Park_8_Props.blend`: street and park furniture.
 - `ground/QD_City_Ground_And_Street_Regions.blend`: the retained terrain geometry for the three mountain regions and the Feicheng slope, plus a surface-only Parkson street overlay.
-- `ground/asset-manifest.json` and `props/asset-manifest.json`: exported triangle counts, dimensions, material assignments, and texture sizes.
+- [Ground manifest](ground/asset-manifest.json) and [props manifest](props/asset-manifest.json) contain the exported specifications.
 
-Ground geometry uses meters relative to the comparison origin at Unreal world `(0, 24000, 0)` centimeters. Props use a local origin at ground level. FBX import scale is 100 with legacy FBX import. FBX geometry includes the project's authored Y reflection; do not mirror it again.
+Ground geometry uses meters relative to `world_origin_cm` in the ground manifest. Props use a local origin at ground level. FBX import scale is 100 with legacy FBX import. FBX geometry includes the project's authored Y reflection; do not mirror it again.
 
 ## Materials and placement
 
-Feicheng paving uses one 1024 x 1024 street-section texture set, with rough grey setts and stone edge drainage. Parkson streets retain the authored road footprints and distinguish asphalt, pale markings, and stone pedestrian margins.
+Feicheng paving uses rough grey setts and stone edge drainage. Parkson streets retain the authored road footprints and distinguish asphalt, pale markings, and stone pedestrian margins.
 
 The mountain ground paint follows the authored terraces. It contains no generated route graph. The large northern park terrace has continuous quiet paving; its center has no decorative subdivision or furniture. Furniture stays at the perimeter. Mountain vegetation stays on rocks or in small pockets beside them; reseated vegetation remains within the original obstacle envelopes.
 

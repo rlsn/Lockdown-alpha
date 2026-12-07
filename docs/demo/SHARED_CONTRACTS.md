@@ -33,8 +33,7 @@
 
 ## SC-03：权威阶段序与同刻提交
 
-每步唯一顺序（`LDCombatDriver.cpp`）：
-`Motion → Session → Actions → Effects → DeathsAndRewards → RespawnsAndWorld → Transactions → Capture → Close → Publish`。
+每步唯一阶段序见 [`LDCombatDriver.cpp`](../../Source/Lockdown/Private/Combat/LDCombatDriver.cpp#L159)。
 
 - 截止与冷却用 `int64` 毫秒；客户端倒计时到零不自行触发复活、就绪或判胜。
 - 地盘喷漆与交章先结清同一时刻的进出、硬控、死亡与离局；喷满护盾在产章时当场发放，喷满属性点与欠付奖励结清前不锁定结果；结果锁定后立即关闭写闸，后续动作、效果或奖励不再改写胜负。

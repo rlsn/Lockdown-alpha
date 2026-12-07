@@ -23,9 +23,8 @@
 已退役的命令编号永不复用，入队即拒绝为 `CommandRetired`；命令清单见 `ELDBuildCommandKind`。
 
 - `Respec`、`ShopBuy`、`ShopRefresh` 只在休息规划窗（R0 不开商店）；选牌、装卸与加点在活动对局开放，其余规划命令在休息与阵亡等待开放。
-- `SetDelivery` 把本槽的白板卡面行放进槽：未解锁回 `SlotLocked`，能装在新卡面上的牌留下，其余退回牌库；槽的攻击/非攻击开关不变。
-- `SetNonAttack` 把本槽设为非攻击或改回攻击（`LDProgression::ApplySetNonAttack`），开放时机与 `SetDelivery` 相同：未解锁回 `SlotLocked`，
-  已是该状态回 `InvalidOption`。设为非攻击时需要“伤害”词条的牌从最后跟过去的起退回牌库；改回攻击不退牌，劲耗因此超过劲条时拒绝为 `InvalidOption`。
+- **换卡面与攻击模式**共用开放时机，只对已解锁槽开放。换卡面保留仍合法的牌，其余退回牌库，攻击/非攻击开关不变。
+  不能重复设置同一模式；设为非攻击时，需要“伤害”词条的牌从最后跟过去的起退回牌库；改回攻击不退牌，劲耗超过劲条则拒绝。命令与错误码见[实现](../../Source/Lockdown/Private/Development/LDProgressionRules.cpp#L713)。
 - 商店的构筑牌三选一项（`ShopSkillPointSlot`）整局超过 `SHOP.SkillPointMaxPerMatch` 次后拒绝为 `BuildCardLimit`。
 - 闲置牌出口：两者都在 `FLDBuildCommand::Serials` 里列出不同的牌库牌。`SellCard` 一张或多张，每张换 `CARDS.SellPoints`
   属性点（记入 `AwardedPoints`）；`TradeCards` 正好 `CardTradeCount` 张，换一组 `ELDCardOfferSource::BuildCard` 三选一。

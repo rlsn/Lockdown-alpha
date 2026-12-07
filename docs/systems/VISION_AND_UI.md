@@ -54,7 +54,7 @@
   角色头顶只画伤害数字与命中词，升级只剩脚下光圈（`ULDWorldFeedback` 不画横幅）。胜者时刻期间三层与阵亡画面让位（`ULDHUD::WinnerMomentActive` 读 `ALDPlayerController::ActiveWinnerMoment`）。
 - **阵亡画面**（`ULDHUD::DeathBanner`）：屏幕左侧居中一列，不压暗世界：标题、死因（选手击杀带凶手席位牌，`LDHUD::DeathCause` 给出席位）、红色环形倒计时与「N 秒后回场」、承伤复盘（`LDRecapChain`）、出生点（地名、`Shift+N`、方位与米数，悬停时小地图那个圈闪一下；终局列出地盘到交章点路线上的 5 个复活点）与「构筑 [B] · 牌包 ×N」。
   构筑页打开时收成顶部中间的紧凑牌（死因、倒计时、出生点）。
-- **首局引导**：`LDFirstMatchGuide` 读写 GameUserSettings 的 `[Lockdown.FirstMatch] bFinished`；HUD 在本机首次看到 Results 阶段时 `MarkMatchFinished`，设置页 `Reset`。
+- **首局引导**：完成状态存本机；首次看到结算后记为完成，设置的「界面」页可重置（[持久化实现](../../Source/Lockdown/Private/UI/LDFirstMatchGuide.cpp)）。
   未完成时每局各说一次：首次进入休息、首次有未分配点数、首次阵亡（野外与终局各一句），键位取当前绑定（`ALDPlayerController::BindingLabel`）。
 - **席位身份**：HUD 各处的席位牌都经 `LDBroadcastPaint::SeatPlate` 画成席位色框里的头像（`LDUIBackgrounds::AvatarAsset`，
   由 `Scripts/MakeLobbySeats.py --avatars` 从席位立绘裁出，经 `ImportDemoArt.ps1 -Mode ImportUI` 导入）；小地图标记太小，只画席位色。
@@ -64,8 +64,8 @@
   加点悬停与预览读 `LDHUD::StatHoverPreview`（进度、将解锁、将失去）；构筑页的洗点、卸牌与右键退回会失去档位时由 `ULDWorkshop::ConfirmLoss` 要求几秒内再点一次。
   解锁提示与左下角五维档位点由 `ULDHUD` 从本人投影的档位变化得出（`MilestoneUnlockNotices`）；对手名牌只读 `FLDObservedUnitView::MilestoneTopMask`（三档）。
   摸底营地层只在本人 `FLDOwnerPacingView::ScoutCamps` 里（GameMode 按 `MILESTONE.ScoutRefreshSec` 刷新，只发给持有者），回本的虚血读本人 `FLDCombatOwnerView::ReclaimP2`。
-  其余战斗反馈也只读本人投影：存粮层、千层上限与盾在人在的门槛是 `FLDCombatOwnerView::StockpileShieldP2` / `ShieldCapP2` / `HoldShieldNeedP2`（`LDHUD::ShieldAside`、`ChannelShield`），
-  不到期的护盾在本人状态与公开状态里都不带到期时间；分期是 `FLDCombatEntryView::InstallmentMs`；掏兜层数是 `PickpocketTarget` / `PickpocketStacks`，只画在本帧可见的那名携带者上；
+  其余战斗反馈（存粮层、千层上限、盾在人在的门槛、分期、掏兜层数）只读本人[战斗投影](../../Source/Lockdown/Public/Combat/LDCombatTypes.h)。
+  不到期的护盾在本人状态与公开状态里都不带到期时间；掏兜只画在本帧可见的那名携带者上；
   游斗、掏兜与接盘的一行提示由 `LDHUD::MilestoneNotices` 比对本局计数（`LeashHeldCount`、`KnockedCount`、`KnockedOffCount`、`FLDOwnerPacingView::TakeoverCount`）得出；
   画地读 `FLDOwnerPacingView::ZoneContestMask`，由本机 `ALDGameState::ShowViewerZoneContests` 与 `ALDShowdownRingMarker::ShowSafeTint` 改圈线材质色（不动光效）；补刀从本人档位与 `MILESTONE.FinisherHPRatio` 在本地给野怪血条换色。
 - **白板技能的显示**：名称由 `LDHUD::CraftedName` 给出（配方名，否则「投送·主构筑牌」）；说明由 `LDHUD::CraftDescription` 从投送与已装牌生成，不按技能 id 写死；
@@ -78,7 +78,7 @@
 - **房间页**（`ULDUIRoot::RebuildRoster`）：合影站位。本人立绘居中最大，其余按席位序左右交替向外、逐级变小变暗；每人脚下一块斜切名牌（房主与已准备的真人用席位色，未准备与 AI 用深色，本人加橙框）；
   房主在两端另见最多两个「+ AI」虚线位。顶栏是标题、房间地址与链接，底栏是规则、AI 加减、特效测试、准备人数与右下角的开始对局 / 准备。
 - **美术性能检测**：设置「界面」页诊断组的开关（`ToggleArtPerformance`，经 `ULDHUD::ToggleArtPerformance`），只在对局世界出现，每个新世界默认关闭、不存盘。开启后右上角显示本机每帧的 RHI Draw Calls（DP）、RHI 图元估算和当前视野内近期渲染的 Niagara 系统活跃粒子数。RHI 图元可包含多遍渲染，GPU 粒子读数有延迟。编辑器中 RHI 计数为进程总量。关闭后停止采样。
-- **设置页**（`ULDControlsPanel`）：画面草稿点“应用”才写盘并回读校验，关闭时丢弃未应用的草稿。应用改了窗口模式或分辨率时出「保留这些设置？N 秒后恢复」（`DisplayTrialSeconds` = 15 秒，界面计时），保留才留下；恢复、倒计时到点、返回键或关页都换回之前的值。「界面」页的「重置首局引导」调 `LDFirstMatchGuide::Reset`。
+- **设置页**（`ULDControlsPanel`）：画面草稿点“应用”才写盘并回读校验，关闭时丢弃未应用的草稿。应用改了窗口模式或分辨率时出「保留这些设置？N 秒后恢复」（`DisplayTrialSeconds` = 15 秒，界面计时），保留才留下；恢复、倒计时到点、返回键或关页都换回之前的值。
 - **主菜单与房间**（`ULDUIRoot`）：主菜单行右侧的灰字只读本机数据（`LDChainCodex`、`LDBuildBlueprintStore::ListViewable`）；主菜单的「构筑蓝图」打开 `ULDBlueprintPanel` 的只读文件列表（无本局记录）。房间左栏的规则行读 `MATCH.FieldSegmentSec`、`SHOWDOWN.DurationSec` 与 `TURF.WinScore`。
   失败提示只写一句话和下一步，句中只含 ASCII 的「（…）」（引擎枚举、拒绝码、配置键）收进「详情」。
 - **进场片花**（`ULDUIRoot::RefreshBumper`）：进房间世界、开局（`Starting`，或从 `Lobby` 直接进入野外）到本机投影到达、结算回房间（`Resetting`）与房间停止时盖在世界上，至少停留 1.2 秒后 0.3 秒淡出（界面计时）。

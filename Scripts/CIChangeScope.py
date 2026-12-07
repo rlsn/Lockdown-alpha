@@ -79,13 +79,18 @@ def python_closure(scripts_dir: Path, roots: list[str], owner: str) -> set[str]:
     return dependency_closure(roots, dependencies)
 
 
+def is_documentation_path(path: str) -> bool:
+    path = path.replace('\\', '/')
+    return path.startswith('docs/') or path.endswith(('.md', '.mdc')) or path == '.cursorrules'
+
+
 def classify(paths: list[str], native_modules: set[str]) -> tuple[str, list[str]]:
     """Return the scope and the paths that forced the native gate."""
     native = []
     docs_only = True
     for raw in paths:
         path = raw.replace('\\', '/')
-        if path.startswith('docs/') or path.endswith('.md'):
+        if is_documentation_path(path):
             continue
         docs_only = False
         if path.startswith(('.github/', '.claude/')):
@@ -150,10 +155,10 @@ def import_inputs(paths: list[str], native_modules: set[str], importer: set[str]
 
 
 def git(*args: str) -> str:
-    result = subprocess.run(['git', '-C', str(ROOT), *args], capture_output=True, text=True, encoding='utf-8')
+    result = subprocess.run(['git', '-C', str(ROOT), *args], capture_output=True)
     if result.returncode != 0:
-        raise RuntimeError(f'git {" ".join(args)} failed: {result.stderr.strip()}')
-    return result.stdout
+        raise RuntimeError(f'git {" ".join(args)} failed: {result.stderr.decode("utf-8", errors="replace").strip()}')
+    return result.stdout.decode('utf-8')
 
 
 def changed_paths(base: str, head: str | None) -> tuple[list[str], set[str]]:
@@ -161,11 +166,18 @@ def changed_paths(base: str, head: str | None) -> tuple[list[str], set[str]]:
     those of them that were deleted (a rename counts as a deletion of the old path)."""
     if head is None:
         merge_base = git('merge-base', base, 'HEAD').strip()
-        lines = git('diff', '--name-status', '--no-renames', merge_base).splitlines()
-        lines += [f'A\t{line}' for line in git('ls-files', '--others', '--exclude-standard').splitlines()]
+        output = git('diff', '--name-status', '-z', '--no-renames', merge_base)
+        untracked = git('ls-files', '-z', '--others', '--exclude-standard')
     else:
-        lines = git('diff', '--name-status', '--no-renames', base, head).splitlines()
-    rows = [line.split('\t', 1) for line in lines if line]
+        output = git('diff', '--name-status', '-z', '--no-renames', base, head)
+        untracked = ''
+    fields = output.split('\0')
+    if fields[-1] != '' or (len(fields) - 1) % 2:
+        raise RuntimeError('git diff returned malformed NUL-delimited name-status output.')
+    rows = list(zip(fields[0:-1:2], fields[1:-1:2]))
+    if untracked and not untracked.endswith('\0'):
+        raise RuntimeError('git ls-files returned malformed NUL-delimited output.')
+    rows.extend(('A', path) for path in untracked.split('\0') if path)
     return sorted({path for _, path in rows}), {path for status, path in rows if status.startswith('D')}
 
 

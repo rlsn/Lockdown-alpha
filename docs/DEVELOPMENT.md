@@ -25,7 +25,7 @@
 
 ## 环境与首次启动
 
-Windows 10/11、PowerShell 7、Python 3、Git LFS、Unreal **5.8.4** 与兼容的 MSVC / Windows SDK（精确基线在 `Config/PlatformLock.json`）；需要 .NET Framework SDK，只有现代 .NET runtime 不够。
+平台基线在 [PlatformLock.json](../Config/PlatformLock.json)，环境检查由 [Preflight.ps1](../Scripts/Preflight.ps1) 执行。
 
 ```powershell
 git lfs install
@@ -37,7 +37,7 @@ git lfs pull                     # 新工作区的 Content 只有 LFS 指针
 .\Scripts\OpenEditor.ps1        # 对当前工作区做增量构建，成功后再打开编辑器
 ```
 
-- 引擎查找顺序：`-EngineRoot` → 环境变量 `LD_UE_ROOT` → `.env` → 忽略的 `Config/Local/Environment.json` → 项目引擎关联。`.env` 只读这一个键的字面量，变化会使本地验证缓存失效。
+- 引擎解析与错误边界见 [Resolve-LDEngine](../Scripts/Common.ps1)。
 - 修改反射类前先关闭编辑器。`BuildGame.ps1` 只用于里程碑检查。
 - 仓库的 `unreal-mcp`（`.mcp.json`）由编辑器插件在 `127.0.0.1:8000` 提供，只在 `OpenEditor.ps1` 打开的编辑器运行时可连；它改的是那个编辑器打开的工作区。
 - 无头编辑器 Python 用于临时的地图与资产排查或批量处理，不需要重编 C++。`PythonScriptPlugin` 和 `EditorScriptingUtilities` 只在 Editor 目标启用，不进打包版。
@@ -58,7 +58,7 @@ git lfs pull                     # 新工作区的 Content 只有 LFS 指针
 
 ## 验证
 
-何时验证见 [AGENTS：验证与交付](../AGENTS.md#验证与交付)。一批改完后在根目录：
+在根目录运行：
 
 ```powershell
 .\Scripts\Verify.ps1                       # 按改动决定跑什么
@@ -66,19 +66,14 @@ git lfs pull                     # 新工作区的 Content 只有 LFS 指针
 .\Scripts\Verify.ps1 -Filter <测试全名>     # 另跑这些规则测试（只写本批新增或改过的测试全名）
 .\Scripts\Verify.ps1 -Rules Auto           # 按 include 闭包跑有界的受影响规则
 .\Scripts\RunChain.ps1 -Filter <测试全名> -Scenario Vision   # 构建 → 定向测试 → 场景，一条命令
+python -B .\Scripts\CheckDocs.py --json    # 机读文档诊断
 ```
 
-| 改动 | `Verify.ps1` 本地运行 |
-| --- | --- |
-| 只有 `docs`、`*.md`、工作流 | 不运行 |
-| `Scripts/*.py` | 反向导入闭包里的 Python 测试 |
-| `SourceData`、`Content/Lockdown/Data` | 两个 Sync `--check` 与引用该数据的 Python 测试 |
-| `Source`、`*.uproject` | 一次增量 `BuildEditor.ps1`（不要先单独构建再 Verify） |
-| 其他（`Config`、资产、PowerShell） | 不运行；按[验证手册](systems/VERIFICATION.md#最小验证选择)选 |
+实际选择以 `Verify.ps1 -Plan -Json` 的输出为准，不在文档维护第二份分流表。实现见[本地选择器](../Scripts/LocalVerification.py)和 [CI 选择器](../Scripts/CIChangeScope.py)；无法由改动路径决定的场景选择见[验证手册](systems/VERIFICATION.md#最小验证选择)。
 
 - 它比较工作区（含未提交与未跟踪文件）与 `origin/main` 的合并基点；局部选择是静态分析，CI 完整门禁兜底，局部通过不等于完整验收。
   超过本地上限的计划会标为交 CI，不自动跑全量。通过记录在忽略的 `Artifacts/Verification`；换了外部引擎或 SDK 后用 `-Force`。
-- 规则测试的门禁是 PR 的 CI；本地只在新增或改了规则测试时用全名 `-Filter`，不按领域前缀成组跑。新增原生测试不需要登记，在 PR 写明测试名。
+- 原生测试集合与报告规则由[检查器](../Scripts/CheckRuleReport.py)及其[回归](../Scripts/TestRuleReport.py)定义；在 PR 写明新增测试名。
 - Python 测试失败看输出末尾 `Log:`，修复后 `python -B .\Scripts\RunPythonTests.py --failed` 只重跑失败项。
 - 合并冲突涉及生成文件（`Content/Lockdown/Data`、生成资产、`*Contract.h`）时沿 Sync 入口重新生成，不手工拼接。
 - 场景、渲染运行、打包与帧率测量的选择与成本见[验证手册](systems/VERIFICATION.md)。新 worktree 不继承 `Binaries` / `Intermediate`，首次构建要几分钟；改广泛包含的头文件会重编大部分合并块，头文件改动尽量攒在一批。
@@ -147,8 +142,7 @@ AI 数量与地图沿大厅流程配置，局内仅控制现有 AI；不支持�
 - **工作区**：并行隔离用工具自带的 worktree（Claude Code `--worktree` / `isolation: worktree`，Copilot 应用 worktree 会话），创建与清理交给工具；
   新 worktree 的 `.env` 由 `.worktreeinclude`（Claude Code）与 `.github/github-app.yml` 的 `session.create`（Copilot 应用）带入。
   首次构建是冷构建（[成本](systems/VERIFICATION.md#verify-选择缓存与工作区成本)），串行任务在已构建的工作区切分支。
-- **只读角色**：`spec-reviewer` 审派单方存到 `Artifacts/` 并给出路径的 diff 文件，`log-summarizer` 读指定运行的日志，`code-locator` 定位符号（`.claude/agents`、`.github/agents`）；只有读与搜索权限。
-- **钩子**（`Scripts/GitHooks.py`）：`install` 在共享 Git `hooks/pre-push` 安装链式钩子，拦截非快进强推与覆盖已有远端标签后再透传给 `git lfs pre-push`，日常工具调用零开销；`.github/github-app.yml` 的 `session.create` 调用它同步新 worktree 的 `.env` / `Config/Local/Environment.json`、拉取 LFS 并确保 `pre-push` 就位。
+- **工作区与推送门禁**：[应用配置](../.github/github-app.yml)、[GitHooks](../Scripts/GitHooks.py)及其[真实推送回归](../Scripts/TestGitHooks.py)。
 - **可恢复**：长任务用独立会话与分支，定期提交；随父进程结束而中断的后台子代理只做短的只读检索。
 - **按任务选模型与推理强度**：架构、集成与疑难排查用高配；文档整理、机械改动与按明确失败修测试用中低配。
 - **交回**：一条消息写明分支、提交、验证结果（通过 / 失败 / 未运行）与阻塞项。

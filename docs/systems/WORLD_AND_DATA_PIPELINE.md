@@ -4,7 +4,7 @@
 | --- | --- |
 | 规则 | [App Spec](../APP_SPEC.md) §1、§5；数值只在 `SourceData/Demo/content.json`；关卡编辑约束见[关卡创作自由与开发约束](../LEVEL_AUTHORING_CONTRACT.md) |
 | 文件 | `SourceData\Demo\content.json`、`SourceData\World\demo_world.json`；`Scripts\SyncDemoContentData.py`、`SyncDemoWorldData`、`SyncDemoMap.ps1`、`ApplyDemoMapEdits.py`、`CatalogTools.py`、`DemoContent.py`、`BootstrapAssets.ps1`；`Region\LDMapRegistry`、`ULDMapDefinition`、`Navigation\LDDemoNavigationSystem`、`World\LDCampLifecycle`、`LDCampDecision`、`LDCampDirector`、`LDCaptureCircle`；`Source\LockdownEditor\...\LDDemoWorldBuilder.cpp` |
-| 入口函数 | `ULDMapRegistry::QueryGround` / `QueryCompletePath`、`FindApproach`、`TraceSight`、`QueryCircleMembership` / `ExtractCircleCrossings`、`QueryCombatContacts`；`ALDCampDirector::OnCombatHostileContact` / `AdvanceCamps` / `ResetForFieldSegment`、`LDFieldEcology::FGroundSampler`；`ULDDemoContentCatalog` 快照 |
+| 入口函数 | [地图查询](../../Source/Lockdown/Public/Region/LDMapRegistry.h)、[视线查询](../../Source/Lockdown/Public/Vision/LDVisionDirector.h)；`ALDCampDirector::OnCombatHostileContact` / `AdvanceCamps` / `ResetForFieldSegment`、`LDFieldEcology::FGroundSampler`；`ULDDemoContentCatalog` 快照 |
 | 不变量 | 一张地图、一个旗杆；SourceData 是生成输入、Content 是游戏读取的载荷，docs 不是构建输入；载荷只经 Sync 生成，不手改哈希；查询不授予观察或交易权限；营地不另存身体、生命、战斗或奖励真值；出生锚点等概率有放回抽样 |
 | 检查 | `Lockdown.Rules.FieldEcology.*`、对应 Sync `--check` 与 `Test*Import.py`、`BootstrapAssets.ps1 -Mode Validate`、`Lockdown.Rules.DemoWorld.*`、`StaticScene.*`、`DemoCamp.*`；场景 `RunDemoWorldRoomCheck.ps1`、`RunDemoCampCheck.ps1` |
 
@@ -38,7 +38,7 @@
 | 边界 | 编译器（`DemoContent.py` / `DemoWorld.py`）行为 |
 | --- | --- |
 | 严格解析 | `Decimal` 词法读取，拒绝重复键、未知字段/op/ID、错量纲、bool 冒充整数、NaN/Inf 与超精度小数；大整数不经 JSON double 往返 |
-| 定点投影 | P2 → `{unit, p2}`；比例 → `{unit, bp}`；秒 → `{unit: "ms", ms}`；距离/速率 → 约分有理数 `{numerator, denominator}` |
+| 定点投影 | 编码形状见[内容](../../Scripts/DemoContent.py#L472) / [世界](../../Scripts/DemoWorld.py#L84) |
 | 完整闭合 | 角色基值、12 行白板技能卡面、五维属性与里程碑参数、每张牌所带的五维、全部构筑牌与被动牌、29 条配方、四档 12 种野怪与 Boss、AI 参数及显示表全部进入不可变快照 |
 | 产物核对 | 必须读取真实 `world.json` 与 `LDDemoWorldContract.h` 字节，输出 `demo_content.json`、`manifest.json` 与 `LDDemoContentContract.h` |
 
