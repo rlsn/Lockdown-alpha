@@ -153,23 +153,14 @@ struct FLDProgressionState
     TArray<FLDFieldRewardView> FieldRewards;
     // Spec §3.13 the rest shop.
     FLDShopState Shop;
-    // Contender kills rewarded in each field segment: the first PvPKillOffers pay a card offer, the next
-    // PvPKillPoints pay one stat point each, later ones pay neither.
+    // Contender kills rewarded in each field segment: the first REWARD.KillPointsPerSegment pay one stat point each.
     uint8 PvPKillsInSegment[4] = {};
 };
 
 namespace LDProgression
 {
-    // App Spec §4.1: per field segment, the first five contender kills pay one stat point each (no card offer, so a lead
-    // in kills does not also widen the card supply).
-    inline constexpr uint8 PvPKillOffers = 0;
-    inline constexpr uint8 PvPKillPoints = 5;
-    // App Spec §6.4: each mid-match rest queues RestBuildOffers Rest offers and RestMechanismOffers RestMechanism offers.
-    inline constexpr int32 RestBuildOffers = 1;
-    inline constexpr int32 RestMechanismOffers = 1;
-    // The outlet for unused cards: a library card sells for CardSellPoints stat points; CardTradeCount of them trade for
-    // one build-card offer.
-    inline constexpr int64 CardSellPoints = 1;
+    // The outlet for unused cards: a library card sells for CARDS.SellPoints stat points; CardTradeCount of them (the
+    // 三换一 trade, named by its count) trade for one build-card offer.
     inline constexpr int32 CardTradeCount = 3;
 
     struct FRewardAmounts
@@ -407,7 +398,7 @@ namespace LDProgression
     // UninstallCard: the installed card back to the library. NotOwned, NotInstalled.
     LOCKDOWN_API ELDGrowthReason ApplyUninstallCard(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         uint16 Serial, const FBuildContext& Context, FLDGrowthBuild& Out);
-    // SellCard: one or more distinct library cards leave the build for CardSellPoints awarded points each.
+    // SellCard: one or more distinct library cards leave the build for CARDS.SellPoints awarded points each.
     // InvalidRequest (none or a repeat), NotOwned, AlreadyInstalled.
     LOCKDOWN_API ELDGrowthReason ApplySellCard(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         const TArray<uint16>& Serials, const FBuildContext& Context, FLDGrowthBuild& Out);

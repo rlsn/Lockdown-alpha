@@ -417,7 +417,7 @@ def card(row, stat_ids):
         "StatNativeId": stat_ids[row["stat"]],
         "VocabMask": vocab_mask(row["vocab"]), "ChooseElements": [ELEMENTS.index(element) for element in row.get("choose_element", [])],
         "HostHitTypes": sum(1 << HIT_TYPES.index(kind) for kind in row.get("host_hit_types", [])),
-        "bHostControl": bool(row.get("host_control", False)),
+        "bHostControl": bool(row.get("host_control", False)), "bCamp": bool(row.get("camp", False)),
         "RequiresMask": sum(1 << demo.SKILL_CLAUSES.index(key) for key in row.get("requires", [])),
         "ExclusiveKey": row.get("exclusive", "None"),
         "Effects": [effect(value) for value in row["effects"]],
@@ -542,7 +542,10 @@ def parameter_projection(parameters):
         ("XP.BaseToNext", "XPBaseToNext"), ("XP.IncreasePerLevel", "XPIncreasePerLevel"),
         ("XP.SteepFromLevel", "XPSteepFromLevel"), ("XP.SteepExtraPerLevel", "XPSteepExtraPerLevel"),
         ("REWARD.PlayerXP.Base", "PlayerXPBase"), ("REWARD.PlayerXP.PerLevel", "PlayerXPPerLevel"), ("REWARD.BountyXP", "BountyXP"), ("REWARD.BountyCardOffer", "BountyCardOffer"),
-        ("CAMP.ReturnDeadEndPlans", "CampReturnDeadEndPlans"), ("CAMP.GrowthStagesPerSegment", "CampGrowthStagesPerSegment"), ("CAMP.GrowthMaxStage", "CampGrowthMaxStage"),
+        ("REWARD.BountyPoints", "BountyPoints"), ("REWARD.AssistPoints", "AssistPoints"),
+        ("REWARD.KillPointsPerSegment", "KillPointsPerSegment"), ("REWARD.BossStatPoints", "BossStatPoints"),
+        ("CAMP.ReturnDeadEndPlans", "CampReturnDeadEndPlans"), ("CAMP.HighCards", "CampHighCards"), ("CAMP.EliteCards", "CampEliteCards"),
+        ("CAMP.AncientCards", "CampAncientCards"), ("CAMP.CardBaseLevel", "CampCardBaseLevel"), ("CAMP.CardLevelsPerStage", "CampCardLevelsPerStage"), ("CAMP.GrowthStagesPerSegment", "CampGrowthStagesPerSegment"), ("CAMP.GrowthMaxStage", "CampGrowthMaxStage"),
         ("CAMP.EliteOpenSegment", "CampEliteOpenSegment"), ("CAMP.AncientOpenSegment", "CampAncientOpenSegment"),
         ("AIRDROP.RewardXP", "AirdropRewardXP"), ("AIRDROP.RewardPoints", "AirdropRewardPoints"),
         ("CAMPMARK.HighPoints", "CampMarkHighPoints"), ("CAMPMARK.ElitePoints", "CampMarkElitePoints"), ("LEADER.MinLevel", "LeaderMinLevel"),
@@ -632,7 +635,9 @@ def parameter_projection(parameters):
     result["ChainEndMs"] = scalar(parameters["CHAIN.EndSec"])
     result["Cards"] = {dest: parameters["CARDS." + dest] for dest in (
         "CapacityBase", "LevelsPerSlot", "OfferSize", "FreeRerolls", "RerollsPerRest", "SkipPoints", "OfferEveryLevels",
-        "RerollWeightFade")}
+        "RerollWeightFade", "SellPoints", "HitGrowthContenderProgress", "HitGrowthMonsterProgress")}
+    result["Cards"]["RestBuildOffers"] = parameters["REST.BuildOffers"]
+    result["Cards"]["RestMechanismOffers"] = parameters["REST.MechanismOffers"]
     result["Cards"]["VocabWeightBp"] = scalar(parameters["CARDS.VocabWeight"])
     result["Cards"]["OfferScoreWeightBp"] = scalar(parameters["CARDS.OfferScoreWeight"])
     result["Cards"]["IdleCarryMs"] = scalar(parameters["CARDS.IdleCarrySec"])

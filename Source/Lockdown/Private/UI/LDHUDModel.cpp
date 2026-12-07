@@ -3673,7 +3673,7 @@ FString LDHUD::FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoC
     case ELDFieldRewardResult::None: break;
     case ELDFieldRewardResult::CardOffer: Parts.Add(LDTerms::FieldRewardCards()); break;
     case ELDFieldRewardResult::Points: Parts.Add(FString::Printf(TEXT("+%lld 属性点"),Reward.Points)); break;
-    case ELDFieldRewardResult::StatBonus: Parts.Add(TEXT("五维各 +2")); break;
+    case ELDFieldRewardResult::StatBonus: Parts.Add(Content?FString::Printf(TEXT("五维各 +%lld"),Content->Parameters.BossStatPoints):Missing); break;
     default: Parts.Add(FString::Printf(TEXT("未知奖励 #%d"),int32(Reward.Result))); break;
     }
     if(Parts.IsEmpty()){return FString();}

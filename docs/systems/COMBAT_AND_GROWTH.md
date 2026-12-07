@@ -52,8 +52,8 @@
   拆迁、连锁、交换、牵绳、天女散花仍不能装锁定（拆迁只作用于命中的摆件）；封条、空降、天女散花不能装自身。
 - **合并**：同一操作只保留一份，结果与获得、安装顺序无关；同名多份各算一次，收益与代价都叠；所有 `damage` 的基值与系数加进卡面的一个伤害包。规则在 `LDSkillCraft::AddCopy`。
   每张牌的区域按牌的原生编号各成一层，同层合并、异层并存。
-- **编译顺序**：等级成长（固定数值）→ 载荷合并与 `craft_cost` → 非攻击 → `reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
-  `craft_cost` 不随等级成长；重放与再放不付。
+- **编译顺序**：等级成长（固定数值；回劲与属性转换步长如 `momentum_gain`、`momentum_steal`、`flop`、`armor_to_hp` 保持原值）→ 载荷合并与 `craft_cost` → 非攻击 → `reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
+  `craft_cost` 不随等级成长；重放与再放不付。灼烧与馊的每秒基础伤害同白板技能一样乘施法者等级成长 `G(L)`。
 - **非攻击**（槽的开关 `FLDLearnedActive::bNonAttack`，经 `FLDAttributeProjection::NonAttackActives` 进合成）：`LDSkillCraft::ApplyNonAttack`
   把合成后 `damage`、`zone_damage`、`hp_damage`、`bleed` 的基值与系数清零，`stat_scale` 也不再加伤害，命中与其余载荷照常；劲耗乘 `SKILL.NonAttackCostRatio`（向上取整）。
   补偿由 `AddNonAttack` 加进本次释放的通用放大项，与 `delivery_amp` 相加成一个倍率：锁定射程、方向射程与弹速、投掷范围、自身的护盾与治疗系数及 `self_buff` 属性值（含 `by_stat` 各维的属性与受疗比例）。
@@ -64,6 +64,7 @@
   只作用于宿主技能（`HostedOn`）；放大只出在构筑牌上。同一宿主上的放大各份相加，每份每项至多 +100%，不触发事件，没有循环。
 - **释放的元素**：一次释放按灼烧、湿、麻、冻、馊的顺序取编译后载荷里的第一个元素，没有就取留痕的元素；它给咒刃回响的普攻，
   也记为本人最近用过的元素（`TrailElement`），一路留痕的冲刺轨迹用它。
+- **释放倍率的技术上限**：梭哈、蓄力、亡命之徒与揍一下记一笔的释放倍率相乘，到伤害求值域的 ×10 为止（`LDCombatActions` 释放时夹取，记 `LD_COMBAT_PACKAGE_CLAMP`），不让一次释放使权威步失败。
 - **单次释放回劲上限**：一次释放的牌与载荷回劲合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`）；基础命中得劲不计入。
 - **白板技能只有 1 格充能**（`SkillCharges`），冷却中装牌不会多出一次释放。
 - **配方命名**：`LDSkillCraft::MatchRecipe` 取总份数最多的匹配行，同分时指定投送的行优先于 `any`，再按行序；导入器拒绝非构筑牌、少于 2 份、无投送能装下或与前一行重复的配方。

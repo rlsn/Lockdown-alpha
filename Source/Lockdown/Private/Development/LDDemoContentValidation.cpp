@@ -3,6 +3,7 @@
 #include "Development/LDDemoContentMath.h"
 #include "Framework/LDMatchTimeline.h"
 #include "Framework/LDPacingTypes.h"
+#include "Development/LDCampGrowth.h"
 #include "../Region/LDMapGeometryJson.h"
 
 namespace LDDemoContent
@@ -71,6 +72,13 @@ bool BuildEnvelope(const FLDDemoContentDefinitions& D, FNumbers& N, FCheck& Chec
     int64 BurnBase = 0, BurnAP = 0, BurnTotal = 0;
     if (!Grow(P.BurnPerSecP2, BurnBase, TEXT("COMBAT.BurnPerSec")) || !N.Mul64(P.AP.MaxP2, P.BurnAPRatioBp, BurnAP, TEXT("COMBAT.BurnAPRatioPerSec"))
         || !N.Add64(BurnBase, BurnAP / 10000, BurnTotal, TEXT("COMBAT.BurnPerSec")))
+    {
+        return false;
+    }
+    int64 RotBase = 0, RotAP = 0, RotTotal = 0;
+    if (!Grow(P.Elements.RotPerSecP2, RotBase, TEXT("COMBAT.RotPerSec"))
+        || !N.Mul64(P.AP.MaxP2, P.Elements.RotAPRatioPerSecBp, RotAP, TEXT("COMBAT.RotAPRatioPerSec"))
+        || !N.Add64(RotBase, RotAP / 10000, RotTotal, TEXT("COMBAT.RotPerSec")))
     {
         return false;
     }
@@ -313,6 +321,20 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
         {
             return false;
         }
+    }
+    // Camp cards: body cards whose every operation runs on a camp member, enough of them for each tier's draw without repeats.
+    {
+        int32 CampCards = 0;
+        for (const FLDDemoCardDefinition& Card : D.Cards)
+        {
+            if (!Card.bCamp) { continue; }
+            ++CampCards;
+            bool bRuns = Card.Form == ELDCardForm::Body;
+            for (const FLDDemoEffectDefinition& Effect : Card.Effects) { bRuns = bRuns && LDCampGrowth::CampCardOp(Effect.GetOp()); }
+            if (!Check.Require(bRuns, Card.Id, TEXT("a camp card is a body card whose operations run on a camp member"))) { return false; }
+        }
+        if (!Check.Require(FMath::Max3(P.CampHighCards, P.CampEliteCards, P.CampAncientCards) <= CampCards, TEXT("CAMP"),
+            TEXT("every camp tier draws its cards from the camp cards without repeats"))) { return false; }
     }
     // D26 (#79): the Boss body is contender-sized, reaches past both radii, sees farther than it hits, winds up inside its
     // interval and stays inside the move speed clamp. It carries no kill buff (#198 outer §5 removed the approval buff).

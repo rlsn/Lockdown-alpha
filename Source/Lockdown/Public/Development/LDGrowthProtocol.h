@@ -45,7 +45,7 @@ enum class ELDBuildCommandKind : uint8
     // Put the crafted delivery row Option (craft_<slot>_<delivery>) into Slot 0..2 (LDProgression::ApplySetDelivery).
     SetDelivery = 40,
     // The outlet for unused cards, where cards are installed: sell the library cards Serials for
-    // LDProgression::CardSellPoints stat points each; trade LDProgression::CardTradeCount library cards (Serials) for one
+    // CARDS.SellPoints stat points each; trade LDProgression::CardTradeCount library cards (Serials) for one
     // build-card offer.
     SellCard = 41, TradeCards = 42,
     // Set Slot 0..2 to 非攻击 (bNonAttack) or back to 攻击 (LDProgression::ApplySetNonAttack).
@@ -79,13 +79,13 @@ enum class ELDCardOfferSource : uint8
     // An element drop (ELEMENT.*DropChance): a build-card offer of element cards only, any build card
     // when no element card has a host, an ordinary offer when no build card has.
     ElementCard = 16,
-    // Each mid-match rest: a build-card offer (Rest) and one drawn from the build cards that produce a base mechanic
+    // Each mid-match rest: REST.BuildOffers build-card offers (Rest) and REST.MechanismOffers drawn from the build cards that produce a base mechanic
     // (displace, creation, element or self gain; RestMechanism), each falling back like BuildCard.
     Rest = 17, RestMechanism = 18
 };
 
 // What a field reward's build part gave: a card offer queued for the recipient (only the bounty kill), attribute points
-// (Points), or the Boss's +2 in every stat (StatBonus). 1 and 6 (an active blueprint and a held one) and 2-5 (the #198
+// (Points), or the Boss's REWARD.BossStatPoints in every stat (StatBonus). 1 and 6 (an active blueprint and a held one) and 2-5 (the #198
 // component results) are retired.
 UENUM()
 enum class ELDFieldRewardResult : uint8 { None = 0, CardOffer = 7, Points = 8, StatBonus = 9 };

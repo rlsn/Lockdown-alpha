@@ -166,11 +166,11 @@ CRAFT_EFFECTS = {
 }
 # #198 five point-bought stats: native id and the bonuses of one point.
 STAT_POINTS = {
-    "stat_physique": (27, {"MaxHPFlat": 54, "HPRegenFlat": r(".06")}),
-    "stat_thick_skin": (28, {"ResistFlat": r("3.5")}),
-    "stat_strength": (29, {"ADFlat": r("3.8"), "CritChanceBonusRatio": r(".0065")}),
-    "stat_brains": (30, {"APFlat": r("6.5"), "CooldownHasteFlat": 1, "MomentumRegenFlat": r(".06")}),
-    "stat_agility": (31, {"AttackSpeedBonusRatio": r(".035"), "MoveSpeedBonusRatio": r(".006")}),
+    "stat_physique": (27, {"MaxHPFlat": 64, "HPRegenFlat": r(".06")}),
+    "stat_thick_skin": (28, {"ResistFlat": r("4.5")}),
+    "stat_strength": (29, {"ADFlat": r("3.6"), "CritChanceBonusRatio": r(".0065")}),
+    "stat_brains": (30, {"APFlat": 6, "CooldownHasteFlat": 1, "MomentumRegenFlat": r(".12")}),
+    "stat_agility": (31, {"AttackSpeedBonusRatio": r(".045"), "MoveSpeedBonusRatio": r(".006")}),
 }
 
 
@@ -244,10 +244,10 @@ class ApprovedDemoData(unittest.TestCase):
         cls.anchors = {row["id"]: row for row in cls.world.world["anchors"]}
 
     def test_showdown_rejects_impossible_objective_and_life_clocks(self):
-        for key, value in (("TURF.EmblemLifeSec", 300000),
-                           ("TURF.CooldownSec", 300000),
-                           ("CAPTURE.SpraySec", 300000),
-                           ("TURF.MintShieldSec", 300000),
+        for key, value in (("TURF.EmblemLifeSec", 330000),
+                           ("TURF.CooldownSec", 330000),
+                           ("CAPTURE.SpraySec", 330000),
+                           ("TURF.MintShieldSec", 330000),
                            ("TURF.WinScore", 10)):
             with self.subTest(key=key):
                 data = json.loads(self.root_bundle.outputs[content.CONTENT_OUTPUT])
@@ -301,13 +301,13 @@ class ApprovedDemoData(unittest.TestCase):
             ("STAT.CritChance.Base", "ratio", "0"), ("STAT.CritMultiplier", "ratio", "2"),
             ("STAT.CooldownHaste.Base", "points", "0"), ("STAT.CooldownHaste.Max", "points", "400"),
             # Momentum, combo and overdrive (issue #287 spec §3.3-§3.5, approved with every P1 number).
-            ("SKILL.GrowthPerLevel", "ratio", ".04"), ("SKILL.CooldownFloorSec", "ms", ".3"),
+            ("SKILL.GrowthPerLevel", "ratio", "0.09"), ("SKILL.CooldownFloorSec", "ms", ".3"),
             # A non-attack slot: its momentum share and the compensation of each delivery.
             ("SKILL.NonAttackCostRatio", "ratio", ".6"), ("SKILL.NonAttackUnitRangeRatio", "ratio", ".3"),
             ("SKILL.NonAttackDirectionRangeRatio", "ratio", ".25"), ("SKILL.NonAttackDirectionSpeedRatio", "ratio", ".6"),
             ("SKILL.NonAttackGroundAreaRatio", "ratio", ".35"), ("SKILL.NonAttackSelfGainRatio", "ratio", ".35"),
             ("MOMENTUM.Max", "momentum", "100"), ("MOMENTUM.Start", "momentum", "50"),
-            ("MOMENTUM.CombatPerSec", "momentum/s", "5"), ("MOMENTUM.BasicPerRefInterval", "momentum", "10"),
+            ("MOMENTUM.CombatPerSec", "momentum/s", "5"), ("MOMENTUM.BasicPerRefInterval", "momentum", "7.5"),
             ("MOMENTUM.BasicRefIntervalSec", "ms", "1.334"), ("MOMENTUM.SkillHit", "momentum", "5"),
             ("MOMENTUM.Reaction", "momentum", "10"),
             ("MOMENTUM.IdleDelaySec", "ms", "5"),
@@ -338,20 +338,20 @@ class ApprovedDemoData(unittest.TestCase):
             ("VISION.UphillRadiusScale", "ratio", ".75"), ("VISION.DownhillRadiusScale", "ratio", "1.25"),
             ("VISION.SightGraceSec", "ms", ".3"), ("CAPTURE.RadiusCm", "cm", "600"),
             ("CAPTURE.SpraySec", "ms", "8"),
-            ("SHOWDOWN.UnlockDelaySec", "ms", "10"), ("SHOWDOWN.DurationSec", "ms", "300"),
-            ("TURF.CooldownSec", "ms", "5"), ("TURF.DeliverSec", "ms", "1.5"), ("TURF.EmblemLifeSec", "ms", "60"),
-            ("TURF.RespawnSec", "ms", "8"), ("TURF.DeliveryRadiusCm", "cm", "250"), ("TURF.PickupRadiusCm", "cm", "150"),
-            ("TURF.MintShieldMaxHPRatio", "ratio", ".2"), ("TURF.MintShieldSec", "ms", "3"),
-            # APP_SPEC §2.1: the rest build windows (R0 60 s, R1-R3 180 s with the 3 s return).
-            ("REST.OpeningBuildSec", "ms", "57"), ("REST.BuildSec", "ms", "177"),
+            ("SHOWDOWN.UnlockDelaySec", "ms", "10"), ("SHOWDOWN.DurationSec", "ms", "330"),
+            ("TURF.CooldownSec", "ms", "3"), ("TURF.DeliverSec", "ms", "2.5"), ("TURF.EmblemLifeSec", "ms", "75"),
+            ("TURF.RespawnSec", "ms", "12"), ("TURF.DeliveryRadiusCm", "cm", "250"), ("TURF.PickupRadiusCm", "cm", "150"),
+            ("TURF.MintShieldMaxHPRatio", "ratio", "0.3"), ("TURF.MintShieldSec", "ms", "6"),
+            # APP_SPEC §2.1: the rest build windows (R0 60 s, R1-R3 120 s with the 3 s return).
+            ("REST.OpeningBuildSec", "ms", "57"), ("REST.BuildSec", "ms", "117"),
             ("REST.ReturnSec", "ms", "3"),
             ("REST.EntryReadyTimeoutSec", "ms", "30"),
             # APP_SPEC §7: the winner moment and the results page's automatic return to the room.
             ("MATCH.WinnerMomentSec", "ms", "4"), ("MATCH.RematchReturnSec", "ms", "20"),
             # The rest PK (R1 and R2): sign-up inside the build step, then draw+betting, ready, fight, and settlement+payout.
             # Issue #287 spec §10-§11 (P6): the showdown kill reward, respawn, objectives, hotspots, affixes and hidden things.
-            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", ".35"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
-            ("LIFE.RespawnBaseSec", "ms", "6"), ("LIFE.RespawnPerLevelSec", "ms", "0.5"), ("LIFE.SpawnChoiceSec", "ms", "6"),
+            ("SHOWDOWN.KillHealMaxHPRatio", "ratio", "0.25"), ("PRESENTATION.ThreatHeavyDamageRatio", "ratio", ".25"), ("PRESENTATION.ThreatAreaDamageRatio", "ratio", ".15"), ("PRESENTATION.ThreatWideAreaRadiusCm", "cm", "357"), ("PRESENTATION.ThreatDisplaceCm", "cm", "150"), ("SHOWDOWN.KillMomentum", "momentum", "50"),
+            ("LIFE.RespawnBaseSec", "ms", "6"), ("LIFE.RespawnPerLevelSec", "ms", "0.8"), ("LIFE.SpawnChoiceSec", "ms", "6"),
             ("OBJECTIVE.StartSec", "ms", "100"), ("OBJECTIVE.AnnounceLeadSec", "ms", "10"), ("OBJECTIVE.FlagWindowSec", "ms", "30"),
             ("OBJECTIVE.FlagRadiusCm", "cm", "200"), ("OBJECTIVE.FlagSpraySec", "ms", "3"), ("OBJECTIVE.ArenaSec", "ms", "40"),
             ("OBJECTIVE.ArenaRadiusCm", "cm", "900"), ("DAILY.VoteSec", "ms", "20"), ("DAILY.FogVisionCut", "ratio", "0.5"),
@@ -359,7 +359,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("DAILY.BumperDashCooldownCut", "ratio", "0.6"), ("DAILY.BumperPushCm", "cm", "300"), ("DAILY.PinballBounceRatio", "ratio", "0.6"),
             ("DAILY.PinballTransferRatio", "ratio", "0.7"), ("DAILY.SwapIntervalSec", "ms", "45"), ("DAILY.SwapWarnSec", "ms", "4"),
             ("DAILY.ContagionRadiusCm", "cm", "150"), ("DAILY.ContagionCooldownSec", "ms", "3"), ("DAILY.LivestreamRefreshSec", "ms", "2"),
-            ("AFFIX.Chance", "ratio", "0.3"), ("ELEMENT.LevelDropChance", "ratio", "0.08"),
+            ("AFFIX.Chance", "ratio", "0.3"), ("ELEMENT.LevelDropChance", "ratio", "0.15"),
             ("AFFIX.OvertimeAttackSpeed", "ratio", "0.3"), ("AFFIX.TeambuildXPScale", "ratio", "1.5"),
             ("AFFIX.BonusHP", "ratio", "0.4"), ("AFFIX.LayoffAttack", "ratio", "0.3"), ("AFFIX.AuditTelegraphCut", "ratio", "0.3"),
             ("EXPLORE.LockerRadiusCm", "cm", "150"), ("EXPLORE.LockerChannelSec", "ms", "3"),
@@ -373,8 +373,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("DORM.MaxHPRatioPerSec", "ratio", ".1"),
             ("CAMP.ResetArrivalRadiusCm", "cm", "100"),
             ("CAMP.ReturnDeadEndSec", "ms", "6"),
-            ("CAMP.GrowthHPRatioPerStage", "ratio", ".12"), ("CAMP.GrowthAttackRatioPerStage", "ratio", ".08"),
-            ("CAMP.GrowthResistPerStage", "points", "2"), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", ".06"), ("CAMP.ClearHealMaxRatio", "ratio", ".15"), ("CAMP.ClearHealFlat", "hp", "60"), ("CAMP.ClearOrbRadiusCm", "cm", "95"), ("CAMP.ClearMomentum", "momentum", "25"), ("CAMP.ClearOrbSec", "ms", "20"),
+            ("CAMP.GrowthHPRatioPerStage", "ratio", ".3"), ("CAMP.GrowthAttackRatioPerStage", "ratio", ".16"),
+            ("CAMP.GrowthResistPerStage", "points", "2"), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", ".09"), ("CAMP.ClearHealMaxRatio", "ratio", ".15"), ("CAMP.ClearHealFlat", "hp", "60"), ("CAMP.ClearOrbRadiusCm", "cm", "95"), ("CAMP.ClearMomentum", "momentum", "25"), ("CAMP.ClearOrbSec", "ms", "20"),
             ("AIRDROP.ExpireSec", "ms", "30"), ("CAMPMARK.RevealSec", "ms", "11"),
             ("FIELD.SpawnSeparationCm", "cm", "2400"),
             ("FIELD.SpawnCaptureDistanceCm", "cm", "2000"),
@@ -391,13 +391,13 @@ class ApprovedDemoData(unittest.TestCase):
             ("RUNE.DamageWeight", "ratio", "0.15"),
             ("RUNE.SpeedSec", "ms", "12"),
             ("RUNE.ArcaneSec", "ms", "16"),
-            ("RUNE.StealthSec", "ms", "30"),
+            ("RUNE.StealthSec", "ms", "20"),
             ("RUNE.ShieldSec", "ms", "16"),
             ("RUNE.DamageSec", "ms", "12"),
             ("RUNE.SpeedBonus", "ratio", "0.20"),
             ("RUNE.ArcaneCut", "ratio", "0.20"),
             ("RUNE.ShieldMaxHP", "ratio", "0.15"),
-            ("RUNE.DamageBaseAD", "ratio", "0.80"),
+            ("RUNE.DamageBaseAD", "ratio", "0.5"),
             ("RUNE.DamageSpellAmp", "ratio", "0.15"),
             ("FIELD.MapRecoverySeparationCm", "cm", "1400"),
             ("FIELD.MapRecoverySightCm", "cm", "1400"),
@@ -406,27 +406,27 @@ class ApprovedDemoData(unittest.TestCase):
             ("AIRDROP.AnnounceLeadSec", "ms", "15"), ("AIRDROP.PickupRadiusCm", "cm", "150"),
             ("AIRDROP.HealMaxHPRatio", "ratio", ".20"),
             ("AIRDROP.MoveSpeedRatio", "ratio", ".20"), ("AIRDROP.MoveSpeedSec", "ms", "6"),
-            ("LEADER.RefreshSec", "ms", "10"), ("LEADER.SurvivalPointSec", "ms", "60"), ("LEADER.CircleRadiusCm", "cm", "1500"),
+            ("LEADER.RefreshSec", "ms", "10"), ("LEADER.SurvivalPointSec", "ms", "120"), ("LEADER.CircleRadiusCm", "cm", "1500"),
             ("LEADER.CircleMaxOffsetCm", "cm", "1000"),
-            ("REWARD.AssistWindowSec", "ms", "15"), ("REWARD.AssistXPRatio", "ratio", ".5"), ("REWARD.LevelGapXPStep", "ratio", ".12"), ("REWARD.LevelGapXPMin", "ratio", ".4"), ("REWARD.LevelGapXPMax", "ratio", "1.6"), ("ELEMENT.KillDropChance", "ratio", ".25"), ("GROWTH.BuildSafeWindowSec", "ms", "4"),
+            ("REWARD.AssistWindowSec", "ms", "15"), ("REWARD.AssistXPRatio", "ratio", "0.3"), ("REWARD.LevelGapXPStep", "ratio", ".12"), ("REWARD.LevelGapXPMin", "ratio", ".4"), ("REWARD.LevelGapXPMax", "ratio", "1.6"), ("ELEMENT.KillDropChance", "ratio", "0.15"), ("GROWTH.BuildSafeWindowSec", "ms", "4"),
             ("AI.RetreatHPRatio", "ratio", ".25"), ("AI.ResumeFarmHPRatio", "ratio", ".45"),
             ("AI.HighCampEntryHPRatio", "ratio", ".80"), ("AI.HighCampReserveHPRatio", "ratio", ".35"),
             ("AI.LowCampReserveHPRatio", "ratio", ".15"), ("AI.CaptureReactionBudgetSec", "ms", "2"),
             ("AI.DecisionIntervalSec", "ms", ".25"), ("AI.RetryPolicy.InitialBackoffSec", "ms", ".25"),
             ("AI.RetryPolicy.MaxBackoffSec", "ms", ".50"), ("AI.ExploreRevisitIntervalSec", "ms", "20"),
             ("AI.EngagementBudgetSec", "ms", "40"),
-            ("COMBAT.BreachPerStack", "points", "3"), ("COMBAT.BreachSec", "ms", "4"),
+            ("COMBAT.BreachPerStack", "points", "5"), ("COMBAT.BreachSec", "ms", "4"),
             ("COMBAT.BurnPerSec", "points", "4.5"), ("COMBAT.BurnAPRatioPerSec", "ratio", ".03"),
             ("COMBAT.BurnTickSec", "ms", ".5"), ("COMBAT.BurnSec", "ms", "3"),
             ("MILESTONE.StockpileShieldMaxHPRatio", "ratio", ".2"), ("MILESTONE.DamagedMomentumRatio", "ratio", ".75"),
-            ("MILESTONE.DamagedMomentumIntervalSec", "ms", ".5"), ("MILESTONE.FinisherHPRatio", "ratio", ".15"),
-            ("MILESTONE.ScoutRefreshSec", "ms", "3"), ("MILESTONE.LeashRegainRatio", "ratio", ".1"), ("MILESTONE.ReclaimSec", "ms", "4"),
+            ("MILESTONE.DamagedMomentumIntervalSec", "ms", "1"), ("MILESTONE.FinisherHPRatio", "ratio", "0.25"),
+            ("MILESTONE.ScoutRefreshSec", "ms", "3"), ("MILESTONE.LeashRegainRatio", "ratio", "0.05"), ("MILESTONE.ReclaimSec", "ms", "6"),
             ("MILESTONE.LayersCapBaseRatio", "ratio", ".3"), ("MILESTONE.LayersCapPerResistRatio", "ratio", ".001"),
-            ("MILESTONE.LayersCapMaxRatio", "ratio", ".5"), ("MILESTONE.InstallmentSecPerMomentum", "ms", ".1"),
-            ("MILESTONE.MileageDistanceCm", "cm", "450"), ("MILESTONE.MileageCooldownCutSec", "ms", "1"),
+            ("MILESTONE.LayersCapMaxRatio", "ratio", ".5"), ("MILESTONE.InstallmentSecPerMomentum", "ms", "0.15"),
+            ("MILESTONE.MileageDistanceCm", "cm", "360"), ("MILESTONE.MileageCooldownCutSec", "ms", "1"),
             ("MILESTONE.TakeoverSprayRatio", "ratio", ".75"), ("MILESTONE.HoldShieldMaxHPRatio", "ratio", ".075"),
-            ("MILESTONE.PickpocketWindowSec", "ms", "4"), ("MILESTONE.PickpocketRegrabSec", "ms", "1.5"),
-            ("MILESTONE.GhostDelaySec", "ms", "4"),
+            ("MILESTONE.PickpocketWindowSec", "ms", "5"), ("MILESTONE.PickpocketRegrabSec", "ms", "1.5"),
+            ("MILESTONE.GhostDelaySec", "ms", "6"),
             # #198 elements and reactions (CONTENT_AND_BALANCE §4.4).
             ("COMBAT.WetSec", "ms", "4"), ("COMBAT.WetSlow", "ratio", ".15"),
             ("COMBAT.ReactionBase", "points", "30"), ("COMBAT.ReactionPerLevel", "points", "4"),
@@ -475,40 +475,44 @@ class ApprovedDemoData(unittest.TestCase):
             ("GROUND.FieldRadiusCm", "cm", "180"),
             ("GROUND.FieldSec", "ms", "4"),
             ("GROUND.FieldTickSec", "ms", ".5"),
-            ("GROUND.FieldRatio", "ratio", ".3"),
+            ("GROUND.FieldRatio", "ratio", "0.15"),
             ("CARDS.VocabWeight", "ratio", "1.2"),
             ("CARDS.OfferScoreWeight", "ratio", ".2"),
             ("SHOP.VocabWeight", "ratio", "1.8"),
         ):
             expected[key] = (unit, value)
         for key, value in (
-            ("XP.BaseToNext", 60), ("XP.IncreasePerLevel", 20), ("XP.SteepFromLevel", 5), ("XP.SteepExtraPerLevel", 30),
+            ("XP.BaseToNext", 50), ("XP.IncreasePerLevel", 40), ("XP.SteepFromLevel", 11), ("XP.SteepExtraPerLevel", 300),
             ("TURF.WinScore", 2), ("TURF.SprayPoints", 1), ("TURF.SprayPointCap", 3),
             ("EMPOWER.Enabled", 0), ("EMPOWER.SkillHitTargets", 3), ("EMPOWER.DashContactCap", 3), ("EMPOWER.ExtraCount", 2),
             ("EMPOWER.ElementFireBurnStacks", 3),
             ("REWARD.PlayerXP.Base", 70), ("REWARD.PlayerXP.PerLevel", 20), ("REWARD.BountyXP", 150), ("REWARD.BountyCardOffer", 3), ("AI.RetryPolicy.MaxAttempts", 3),
+            ("REWARD.BountyPoints", 3), ("REWARD.AssistPoints", 1), ("REWARD.KillPointsPerSegment", 5), ("REWARD.BossStatPoints", 2),
+            ("REST.BuildOffers", 1), ("REST.MechanismOffers", 1), ("CARDS.SellPoints", 1),
+            ("CARDS.HitGrowthContenderProgress", 2), ("CARDS.HitGrowthMonsterProgress", 1),
             ("RUNE.MapCount", 3),
             ("FIELD.SpawnPoolMin", 18), ("FIELD.MapRecoveryCount", 10),
-            ("CAMP.ReturnDeadEndPlans", 3), ("CAMP.GrowthStagesPerSegment", 3), ("CAMP.GrowthMaxStage", 10), ("AIRDROP.RewardXP", 200), ("AIRDROP.RewardPoints", 1),
+            ("CAMP.ReturnDeadEndPlans", 3), ("CAMP.HighCards", 1), ("CAMP.EliteCards", 2), ("CAMP.AncientCards", 2),
+            ("CAMP.CardBaseLevel", 4), ("CAMP.CardLevelsPerStage", 1), ("CAMP.GrowthStagesPerSegment", 3), ("CAMP.GrowthMaxStage", 10), ("AIRDROP.RewardXP", 100), ("AIRDROP.RewardPoints", 2),
             ("CAMP.EliteOpenSegment", 2), ("CAMP.AncientOpenSegment", 3),
-            ("CAMPMARK.HighPoints", 1), ("CAMPMARK.ElitePoints", 1),
-            ("LEADER.MinLevel", 3),
+            ("CAMPMARK.HighPoints", 1), ("CAMPMARK.ElitePoints", 2),
+            ("LEADER.MinLevel", 5),
             ("COMBAT.BreachMaxStacks", 5), ("COMBAT.BurnMaxStacks", 5), ("COMBAT.OverloadBreachStacks", 2),
-            ("COMBAT.ShockEveryNthHit", 3), ("COMBAT.MethaneBurnStacks", 2), ("COMBAT.CorrodeBreachStacks", 5), ("GROUND.FireBurnStacks", 1), ("GROUND.MaxPerOwner", 6), ("GROUND.MaxTotal", 40),
-            ("GROWTH.OpeningPoints", 3), ("GROWTH.PointsPerLevel", 3), ("GROWTH.MaxLevelPointsXP", 400), ("GROWTH.MaxLevelPoints", 2),
+            ("COMBAT.ShockEveryNthHit", 3), ("COMBAT.MethaneBurnStacks", 2), ("COMBAT.CorrodeBreachStacks", 3), ("GROUND.FireBurnStacks", 1), ("GROUND.MaxPerOwner", 6), ("GROUND.MaxTotal", 40),
+            ("GROWTH.OpeningPoints", 3), ("GROWTH.PointsPerLevel", 3), ("GROWTH.MaxLevelPointsXP", 1500), ("GROWTH.MaxLevelPoints", 2),
             # Issue #287 spec §10-§11 (P6) counts.
             ("LIFE.SpawnChoiceCount", 3), ("OBJECTIVE.FlagPoints", 1), ("OBJECTIVE.ArenaPoints", 2),
             ("DAILY.VoteCandidates", 3), ("DAILY.PinballBounceCount", 1), ("AFFIX.FridgePoints", 1),
             ("AFFIX.BonusPoints", 2), ("AFFIX.AuditSkillPointsMax", 1), ("AFFIX.AuditPoints", 1), ("EXPLORE.LockerCount", 4),
             ("EXPLORE.LockerPoints", 1), ("EXPLORE.PeddlerPoints", 2),
             ("GROWTH.MilestoneTier1Points", 13), ("GROWTH.MilestoneTier2Points", 26), ("GROWTH.MilestoneTier3Points", 39),
-            ("MILESTONE.PickpocketStacks", 3),
+            ("MILESTONE.PickpocketStacks", 2),
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
             ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 1), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
             ("CARDS.RerollsPerRest", 1), ("CARDS.RerollWeightFade", 2),
             ("CHAIN.MaxDepth", 16), ("CHAIN.MaxEffectsPerStep", 256), ("AI.CardVocabScore", 2), ("AI.LeaderHuntMaxLevelGap", 2), ("AI.BreakoutCardScore", 5),
             # Spec §3.13, §6.5 and §13 (P5): offer skips, the rest shop (in stat points), chain ends and the AI's skip.
-            ("CARDS.SkipPoints", 1), ("CARDS.OfferEveryLevels", 2), ("SHOP.CardSlots", 4), ("SHOP.VocabCardSlots", 2), ("SHOP.CardPrice", 2), ("SHOP.RefreshPrice", 0), ("SHOP.RefreshStep", 1), ("SHOP.SkillPointPrice", 3), ("SHOP.SkillPointMaxPerMatch", 2), ("CHAIN.MinKeySteps", 3),
+            ("CARDS.SkipPoints", 1), ("CARDS.OfferEveryLevels", 2), ("SHOP.CardSlots", 4), ("SHOP.VocabCardSlots", 2), ("SHOP.CardPrice", 3), ("SHOP.RefreshPrice", 0), ("SHOP.RefreshStep", 1), ("SHOP.SkillPointPrice", 3), ("SHOP.SkillPointMaxPerMatch", 2), ("CHAIN.MinKeySteps", 3),
         ):
             expected[key] = (None, value)
         expected["COMBO.StepRatios"] = ("ratio", (".75", ".75", "1.1"))
@@ -840,14 +844,14 @@ class ApprovedDemoData(unittest.TestCase):
 
     def test_monster_and_progression_values(self):
         self.assertEqual(self.data["progression"]["xp_thresholds"],
-                         (0, 60, 140, 240, 390, 590, 840, 1140, 1490, 1890, 2340, 2840, 3390, 3990, 4640, 5340))
+                         (0, 50, 140, 270, 440, 650, 900, 1190, 1520, 1890, 2600, 3650, 5040, 6770, 8840, 11250))
         self.assertEqual(self.data["progression"]["xp_to_next"],
-                         (60, 80, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700))
+                         (50, 90, 130, 170, 210, 250, 290, 330, 370, 710, 1050, 1390, 1730, 2070, 2410))
         self.assertEqual((self.data["progression"]["max_level"], self.data["progression"]["active_slots"]), (16, 3))
         for identity, tier, count, hp, resist, attack, rate, windup, reach, speed, leash, grace, xp, interval in (
-            ("monster_scavenger", "Low", 3, 90, 8, 14, ".80", 350, 150, 192, 900, 3000, 15, 1250),
-            ("monster_guardian", "High", 2, 315, 20, 50, ".65", 500, 175, 208, 1050, 4000, 44, 1539),
-            ("monster_advisor", "Elite", 1, 1350, 30, 126, ".60", 500, 175, 208, 1050, 4000, 196, 1667),
+            ("monster_scavenger", "Low", 3, 90, 8, 14, ".80", 350, 150, 192, 900, 3000, 12, 1250),
+            ("monster_guardian", "High", 2, 315, 20, 50, ".65", 500, 175, 208, 1050, 4000, 48, 1539),
+            ("monster_advisor", "Elite", 1, 1350, 30, 126, ".60", 500, 175, 208, 1050, 4000, 225, 1667),
             ("monster_director", "Ancient", 1, 2100, 40, 182, ".55", 500, 175, 208, 1050, 4000, 405, 1819),
         ):
             row = self.catalog.definition(identity)
@@ -863,11 +867,11 @@ class ApprovedDemoData(unittest.TestCase):
     def test_approved_boss(self):
         boss = self.data["boss"]
         self.assertEqual(boss["id"], "monster_dean")
-        for key, expected in (("hp", 2800), ("resist", 30), ("attack", 210), ("attack_range", 250),
+        for key, expected in (("hp", 5500), ("resist", 30), ("attack", 210), ("attack_range", 250),
                               ("move_speed", 180), ("collision_radius", 40), ("aggro_radius", 400)):
             self.assertEqual(amount(boss[key]), expected, key)
         self.assertEqual((boss["attack_interval"]["ms"], boss["attack_windup"]["ms"], boss["attacker_memory"]["ms"],
-                          boss["appear_at"]["ms"], boss["leave_at"]["ms"], boss["reward_xp"]), (1500, 500, 5000, 255000, 720000, 320))
+                          boss["appear_at"]["ms"], boss["leave_at"]["ms"], boss["reward_xp"]), (1500, 500, 5000, 255000, 720000, 650))
         self.assertNotIn("approval", boss)
 
     def test_world_identity_and_shared_values(self):

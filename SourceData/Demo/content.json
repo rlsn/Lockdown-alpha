@@ -119,7 +119,7 @@
     },
     "SKILL.GrowthPerLevel": {
       "unit": "ratio",
-      "value": 0.04
+      "value": 0.09
     },
     "SKILL.NonAttackCostRatio": {
       "unit": "ratio",
@@ -163,7 +163,7 @@
     },
     "MOMENTUM.BasicPerRefInterval": {
       "unit": "momentum",
-      "value": 10
+      "value": 7.5
     },
     "MOMENTUM.BasicRefIntervalSec": {
       "unit": "s",
@@ -250,26 +250,26 @@
     "CAPTURE.RadiusCm": {"unit": "cm", "value": 600},
     "CAPTURE.SpraySec": {"unit": "s", "value": 8},
     "SHOWDOWN.UnlockDelaySec": {"unit": "s", "value": 10},
-    "SHOWDOWN.DurationSec": {"unit": "s", "value": 300},
+    "SHOWDOWN.DurationSec": {"unit": "s", "value": 330},
     "SHOWDOWN.KillHealMaxHPRatio": {
       "unit": "ratio",
-      "value": 0.35
+      "value": 0.25
     },
     "SHOWDOWN.KillMomentum": {
       "unit": "momentum",
       "value": 50
     },
-    "TURF.CooldownSec": {"unit": "s", "value": 5},
+    "TURF.CooldownSec": {"unit": "s", "value": 3},
     "TURF.WinScore": 2,
-    "TURF.DeliverSec": {"unit": "s", "value": 1.5},
+    "TURF.DeliverSec": {"unit": "s", "value": 2.5},
     "TURF.DeliveryRadiusCm": {"unit": "cm", "value": 250},
-    "TURF.EmblemLifeSec": {"unit": "s", "value": 60},
+    "TURF.EmblemLifeSec": {"unit": "s", "value": 75},
     "TURF.PickupRadiusCm": {"unit": "cm", "value": 150},
-    "TURF.RespawnSec": {"unit": "s", "value": 8},
+    "TURF.RespawnSec": {"unit": "s", "value": 12},
     "TURF.SprayPoints": 1,
     "TURF.SprayPointCap": 3,
-    "TURF.MintShieldMaxHPRatio": {"unit": "ratio", "value": 0.2},
-    "TURF.MintShieldSec": {"unit": "s", "value": 3},
+    "TURF.MintShieldMaxHPRatio": {"unit": "ratio", "value": 0.3},
+    "TURF.MintShieldSec": {"unit": "s", "value": 6},
     "PRESENTATION.ThreatHeavyDamageRatio": {
       "unit": "ratio",
       "value": 0.25
@@ -314,7 +314,7 @@
     },
     "REST.BuildSec": {
       "unit": "s",
-      "value": 177
+      "value": 117
     },
     "REST.ReturnSec": {
       "unit": "s",
@@ -324,6 +324,8 @@
       "unit": "s",
       "value": 30
     },
+    "REST.BuildOffers": 1,
+    "REST.MechanismOffers": 1,
     "LIFE.ProtectionSec": {
       "unit": "s",
       "value": 3
@@ -334,7 +336,7 @@
     },
     "LIFE.RespawnPerLevelSec": {
       "unit": "s",
-      "value": 0.5
+      "value": 0.8
     },
     "LIFE.SpawnChoiceCount": 3,
     "LIFE.SpawnChoiceSec": {
@@ -393,7 +395,7 @@
     },
     "GROWTH.OpeningPoints": 3,
     "GROWTH.PointsPerLevel": 3,
-    "GROWTH.MaxLevelPointsXP": 400,
+    "GROWTH.MaxLevelPointsXP": 1500,
     "GROWTH.MaxLevelPoints": 2,
     "GROWTH.MilestoneTier1Points": 13,
     "GROWTH.MilestoneTier2Points": 26,
@@ -418,6 +420,9 @@
     },
     "CARDS.RerollWeightFade": 2,
     "CARDS.SkipPoints": 1,
+    "CARDS.SellPoints": 1,
+    "CARDS.HitGrowthContenderProgress": 2,
+    "CARDS.HitGrowthMonsterProgress": 1,
     "CARDS.IdleCarrySec": {
       "unit": "s",
       "value": 5
@@ -428,7 +433,7 @@
       "unit": "ratio",
       "value": 1.8
     },
-    "SHOP.CardPrice": 2,
+    "SHOP.CardPrice": 3,
     "SHOP.RefreshPrice": 0,
     "SHOP.RefreshStep": 1,
     "SHOP.SkillPointPrice": 3,
@@ -459,11 +464,11 @@
     "CAMP.AncientOpenSegment": 3,
     "CAMP.GrowthHPRatioPerStage": {
       "unit": "ratio",
-      "value": 0.12
+      "value": 0.3
     },
     "CAMP.GrowthAttackRatioPerStage": {
       "unit": "ratio",
-      "value": 0.08
+      "value": 0.16
     },
     "CAMP.GrowthResistPerStage": {
       "unit": "points",
@@ -471,8 +476,13 @@
     },
     "CAMP.GrowthRewardXPRatioPerStage": {
       "unit": "ratio",
-      "value": 0.06
+      "value": 0.09
     },
+    "CAMP.HighCards": 1,
+    "CAMP.EliteCards": 2,
+    "CAMP.AncientCards": 2,
+    "CAMP.CardBaseLevel": 4,
+    "CAMP.CardLevelsPerStage": 1,
     "CAMP.ClearHealMaxRatio": {
       "unit": "ratio",
       "value": 0.15
@@ -507,13 +517,13 @@
     "RUNE.DamageWeight": {"unit": "ratio", "value": 0.15},
     "RUNE.SpeedSec": {"unit": "s", "value": 12},
     "RUNE.ArcaneSec": {"unit": "s", "value": 16},
-    "RUNE.StealthSec": {"unit": "s", "value": 30},
+    "RUNE.StealthSec": {"unit": "s", "value": 20},
     "RUNE.ShieldSec": {"unit": "s", "value": 16},
     "RUNE.DamageSec": {"unit": "s", "value": 12},
     "RUNE.SpeedBonus": {"unit": "ratio", "value": 0.20},
     "RUNE.ArcaneCut": {"unit": "ratio", "value": 0.20},
     "RUNE.ShieldMaxHP": {"unit": "ratio", "value": 0.15},
-    "RUNE.DamageBaseAD": {"unit": "ratio", "value": 0.80},
+    "RUNE.DamageBaseAD": {"unit": "ratio", "value": 0.5},
     "RUNE.DamageSpellAmp": {"unit": "ratio", "value": 0.15},
     "FIELD.MapRecoveryCount": 10,
     "FIELD.SpawnSeparationCm": {
@@ -582,8 +592,8 @@
       "unit": "cm",
       "value": 150
     },
-    "AIRDROP.RewardXP": 200,
-    "AIRDROP.RewardPoints": 1,
+    "AIRDROP.RewardXP": 100,
+    "AIRDROP.RewardPoints": 2,
     "AIRDROP.HealMaxHPRatio": {
       "unit": "ratio",
       "value": 0.2
@@ -605,15 +615,15 @@
       "value": 11
     },
     "CAMPMARK.HighPoints": 1,
-    "CAMPMARK.ElitePoints": 1,
-    "LEADER.MinLevel": 3,
+    "CAMPMARK.ElitePoints": 2,
+    "LEADER.MinLevel": 5,
     "LEADER.RefreshSec": {
       "unit": "s",
       "value": 10
     },
     "LEADER.SurvivalPointSec": {
       "unit": "s",
-      "value": 60
+      "value": 120
     },
     "LEADER.CircleRadiusCm": {
       "unit": "cm",
@@ -711,7 +721,7 @@
     "AFFIX.AuditPoints": 1,
     "ELEMENT.LevelDropChance": {
       "unit": "ratio",
-      "value": 0.08
+      "value": 0.15
     },
     "EXPLORE.LockerCount": 4,
     "EXPLORE.LockerRadiusCm": {
@@ -760,19 +770,23 @@
       "value": 60
     },
     "EXPLORE.PeddlerPoints": 2,
-    "XP.BaseToNext": 60,
-    "XP.IncreasePerLevel": 20,
+    "XP.BaseToNext": 50,
+    "XP.IncreasePerLevel": 40,
     "REWARD.PlayerXP.Base": 70,
     "REWARD.PlayerXP.PerLevel": 20,
     "REWARD.BountyXP": 150,
     "REWARD.BountyCardOffer": 3,
+    "REWARD.BountyPoints": 3,
+    "REWARD.AssistPoints": 1,
+    "REWARD.KillPointsPerSegment": 5,
+    "REWARD.BossStatPoints": 2,
     "REWARD.AssistWindowSec": {
       "unit": "s",
       "value": 15
     },
     "REWARD.AssistXPRatio": {
       "unit": "ratio",
-      "value": 0.5
+      "value": 0.3
     },
     "REWARD.LevelGapXPStep": {
       "unit": "ratio",
@@ -788,7 +802,7 @@
     },
     "ELEMENT.KillDropChance": {
       "unit": "ratio",
-      "value": 0.25
+      "value": 0.15
     },
     "AI.RetreatHPRatio": {
       "unit": "ratio",
@@ -864,7 +878,7 @@
     },
     "COMBAT.BreachPerStack": {
       "unit": "points",
-      "value": 3
+      "value": 5
     },
     "COMBAT.BreachMaxStacks": 5,
     "COMBAT.BreachSec": {
@@ -898,11 +912,11 @@
     },
     "MILESTONE.DamagedMomentumIntervalSec": {
       "unit": "s",
-      "value": 0.5
+      "value": 1
     },
     "MILESTONE.FinisherHPRatio": {
       "unit": "ratio",
-      "value": 0.15
+      "value": 0.25
     },
     "MILESTONE.ScoutRefreshSec": {
       "unit": "s",
@@ -910,11 +924,11 @@
     },
     "MILESTONE.LeashRegainRatio": {
       "unit": "ratio",
-      "value": 0.1
+      "value": 0.05
     },
     "MILESTONE.ReclaimSec": {
       "unit": "s",
-      "value": 4
+      "value": 6
     },
     "MILESTONE.LayersCapBaseRatio": {
       "unit": "ratio",
@@ -930,11 +944,11 @@
     },
     "MILESTONE.InstallmentSecPerMomentum": {
       "unit": "s",
-      "value": 0.1
+      "value": 0.15
     },
     "MILESTONE.MileageDistanceCm": {
       "unit": "cm",
-      "value": 450
+      "value": 360
     },
     "MILESTONE.MileageCooldownCutSec": {
       "unit": "s",
@@ -948,10 +962,10 @@
       "unit": "ratio",
       "value": 0.075
     },
-    "MILESTONE.PickpocketStacks": 3,
+    "MILESTONE.PickpocketStacks": 2,
     "MILESTONE.PickpocketWindowSec": {
       "unit": "s",
-      "value": 4
+      "value": 5
     },
     "MILESTONE.PickpocketRegrabSec": {
       "unit": "s",
@@ -959,7 +973,7 @@
     },
     "MILESTONE.GhostDelaySec": {
       "unit": "s",
-      "value": 4
+      "value": 6
     },
     "COMBAT.WetSec": {
       "unit": "s",
@@ -1104,7 +1118,7 @@
       "unit": "s",
       "value": 4
     },
-    "COMBAT.CorrodeBreachStacks": 5,
+    "COMBAT.CorrodeBreachStacks": 3,
     "COMBAT.CorrodeBreachSec": {
       "unit": "s",
       "value": 6
@@ -1188,7 +1202,7 @@
     },
     "GROUND.FieldRatio": {
       "unit": "ratio",
-      "value": 0.3
+      "value": 0.15
     },
     "GROUND.MaxPerOwner": 6,
     "GROUND.MaxTotal": 40,
@@ -1202,8 +1216,8 @@
         "value": 6
       }
     ],
-    "XP.SteepFromLevel": 5,
-    "XP.SteepExtraPerLevel": 30
+    "XP.SteepFromLevel": 11,
+    "XP.SteepExtraPerLevel": 300
   },
   "formulas": {
     "StatProjection": "AddFlatThenAdditivePercent",
@@ -1928,7 +1942,7 @@
       "per_point": {
         "MaxHPFlat": {
           "unit": "hp",
-          "value": 54
+          "value": 64
         },
         "HPRegenFlat": {
           "unit": "hp/s",
@@ -1941,7 +1955,7 @@
       "per_point": {
         "ResistFlat": {
           "unit": "points",
-          "value": 3.5
+          "value": 4.5
         }
       }
     },
@@ -1950,7 +1964,7 @@
       "per_point": {
         "ADFlat": {
           "unit": "points",
-          "value": 3.8
+          "value": 3.6
         },
         "CritChanceBonusRatio": {
           "unit": "ratio",
@@ -1963,7 +1977,7 @@
       "per_point": {
         "APFlat": {
           "unit": "points",
-          "value": 6.5
+          "value": 6.0
         },
         "CooldownHasteFlat": {
           "unit": "points",
@@ -1971,7 +1985,7 @@
         },
         "MomentumRegenFlat": {
           "unit": "momentum/s",
-          "value": 0.06
+          "value": 0.12
         }
       }
     },
@@ -1980,7 +1994,7 @@
       "per_point": {
         "AttackSpeedBonusRatio": {
           "unit": "ratio",
-          "value": 0.035
+          "value": 0.045
         },
         "MoveSpeedBonusRatio": {
           "unit": "ratio",
@@ -2092,7 +2106,7 @@
         {
           "op": "hit_growth",
           "trigger": "BasicHit",
-          "count": 4,
+          "count": 12,
           "stats": {
             "ADFlat": {
               "unit": "points",
@@ -2120,7 +2134,7 @@
           "op": "hit_haste_other",
           "cooldown": {
             "unit": "s",
-            "value": 1.5
+            "value": 1.0
           }
         },
         {
@@ -2257,7 +2271,7 @@
           "op": "skill_growth",
           "ratio": {
             "unit": "ratio",
-            "value": 0.02
+            "value": 0.03
           }
         },
         {
@@ -2412,6 +2426,7 @@
     {
       "id": "card_hang_on",
       "form": "body",
+      "camp": true,
       "stat": "stat_physique",
       "type": "trigger",
       "vocab": [
@@ -2445,7 +2460,7 @@
           "op": "armor_to_hp",
           "max_hp": {
             "unit": "hp",
-            "value": 6
+            "value": 4
           }
         }
       ]
@@ -2453,6 +2468,7 @@
     {
       "id": "card_punch_heal",
       "form": "body",
+      "camp": true,
       "stat": "stat_physique",
       "type": "convert",
       "vocab": [
@@ -2500,6 +2516,7 @@
     {
       "id": "card_live_wire",
       "form": "body",
+      "camp": true,
       "stat": "stat_brains",
       "type": "element",
       "vocab": [
@@ -2540,7 +2557,7 @@
           "charges": 2,
           "ap_ratio": {
             "unit": "ratio",
-            "value": 0.25
+            "value": 0.4
           },
           "radius": {
             "unit": "cm",
@@ -2569,11 +2586,11 @@
           "op": "heavy_mallet",
           "threshold": {
             "unit": "attacks/s",
-            "value": 0.75
+            "value": 1.2
           },
           "convert_ratio": {
             "unit": "ratio",
-            "value": 0.004
+            "value": 0.003
           }
         }
       ]
@@ -3449,11 +3466,11 @@
           },
           "ratio": {
             "unit": "ratio",
-            "value": 0.06
+            "value": 0.03
           },
           "limit": {
             "unit": "points",
-            "value": 80
+            "value": 160
           }
         },
         {
@@ -3477,7 +3494,7 @@
       "effects": [
         {
           "op": "breach",
-          "stacks": 4
+          "stacks": 3
         },
         {
           "op": "craft_cost",
@@ -3591,7 +3608,7 @@
           },
           "resist_ratio": {
             "unit": "ratio",
-            "value": 1
+            "value": 0.8
           }
         },
         {
@@ -3610,7 +3627,7 @@
           },
           "resist_ratio": {
             "unit": "ratio",
-            "value": 1.5
+            "value": 1.2
           }
         },
         {
@@ -3728,7 +3745,7 @@
           "term": "momentum",
           "ratio": {
             "unit": "ratio",
-            "value": 0.6
+            "value": 0.25
           }
         },
         {
@@ -3759,7 +3776,7 @@
           "term": "damage",
           "ratio": {
             "unit": "ratio",
-            "value": 0.6
+            "value": 0.4
           }
         },
         {
@@ -3863,7 +3880,7 @@
           },
           "ratio": {
             "unit": "ratio",
-            "value": 0.8
+            "value": 0.4
           },
           "interval": {
             "unit": "s",
@@ -4027,7 +4044,7 @@
           "op": "hit_refund",
           "ratio": {
             "unit": "ratio",
-            "value": 0.95
+            "value": 0.8
           }
         },
         {
@@ -4456,7 +4473,7 @@
           "op": "all_in",
           "max_ratio": {
             "unit": "ratio",
-            "value": 3
+            "value": 2.5
           }
         }
       ],
@@ -4549,7 +4566,7 @@
           },
           "damage_ratio": {
             "unit": "ratio",
-            "value": 1.2
+            "value": 0.6
           },
           "shield_cap": {
             "unit": "ratio",
@@ -4748,7 +4765,7 @@
           "extra": 2,
           "angle": {
             "unit": "degrees",
-            "value": 30
+            "value": 75
           }
         },
         {
@@ -5095,7 +5112,7 @@
           },
           "fallback_shield": {
             "unit": "ratio",
-            "value": 0.1
+            "value": 0.05
           },
           "fallback_duration": {
             "unit": "s",
@@ -5186,7 +5203,7 @@
           "op": "share_yield",
           "ratio": {
             "unit": "ratio",
-            "value": 0.7
+            "value": 0.5
           },
           "pulse_ratio": {
             "unit": "ratio",
@@ -5263,7 +5280,7 @@
           },
           "ratio": {
             "unit": "ratio",
-            "value": 0.5
+            "value": 0.3
           }
         },
         {
@@ -5324,6 +5341,7 @@
     {
       "id": "card_spiky_hide",
       "form": "body",
+      "camp": true,
       "stat": "stat_thick_skin",
       "type": "trigger",
       "vocab": ["damaged", "max_hp"],
@@ -5359,6 +5377,7 @@
     {
       "id": "card_charge_up",
       "form": "body",
+      "camp": true,
       "stat": "stat_strength",
       "type": "grow",
       "vocab": ["basic_hit", "skill_hit"],
@@ -5369,6 +5388,7 @@
     {
       "id": "card_eagle_stance",
       "form": "body",
+      "camp": true,
       "stat": "stat_agility",
       "type": "modify",
       "vocab": ["range", "basic_hit"],
@@ -5379,6 +5399,7 @@
     {
       "id": "card_heated_up",
       "form": "body",
+      "camp": true,
       "stat": "stat_agility",
       "type": "grow",
       "vocab": ["attack_speed", "basic_hit"],
@@ -5389,11 +5410,12 @@
     {
       "id": "card_sticky_fists",
       "form": "body",
+      "camp": true,
       "stat": "stat_agility",
       "type": "trigger",
       "vocab": ["basic_hit", "move_speed", "attack_speed"],
       "effects": [
-        {"op": "chase_steal", "ratio": {"unit": "ratio", "value": 0.03}, "resist": {"unit": "points", "value": 3}, "max_stacks": 50, "radius": {"unit": "cm", "value": 600}, "duration": {"unit": "s", "value": 2}}
+        {"op": "chase_steal", "ratio": {"unit": "ratio", "value": 0.03}, "resist": {"unit": "points", "value": 1.5}, "max_stacks": 50, "radius": {"unit": "cm", "value": 600}, "duration": {"unit": "s", "value": 2}}
       ]
     },
     {
@@ -5403,7 +5425,7 @@
       "type": "trigger",
       "vocab": ["skill_hit", "basic_hit", "move_speed"],
       "effects": [
-        {"op": "chase_steal", "ratio": {"unit": "ratio", "value": 0.03}, "resist": {"unit": "points", "value": 3}, "max_stacks": 50, "radius": {"unit": "cm", "value": 600}, "duration": {"unit": "s", "value": 2}, "window": {"unit": "s", "value": 4}},
+        {"op": "chase_steal", "ratio": {"unit": "ratio", "value": 0.03}, "resist": {"unit": "points", "value": 1.5}, "max_stacks": 50, "radius": {"unit": "cm", "value": 600}, "duration": {"unit": "s", "value": 2}, "window": {"unit": "s", "value": 4}},
         {"op": "craft_cost", "momentum": {"unit": "momentum", "value": 6}}
       ]
     },
@@ -5414,7 +5436,7 @@
       "type": "convert",
       "vocab": ["attack_speed", "basic_hit"],
       "effects": [
-        {"op": "overcap_extra_hit", "threshold": {"unit": "attacks/s", "value": 1.6}, "step": {"unit": "attacks/s", "value": 0.1}, "ratio": {"unit": "ratio", "value": 0.05}}
+        {"op": "overcap_extra_hit", "threshold": {"unit": "attacks/s", "value": 1.9}, "step": {"unit": "attacks/s", "value": 0.1}, "ratio": {"unit": "ratio", "value": 0.025}}
       ]
     },
     {
@@ -5472,7 +5494,7 @@
       "type": "convert",
       "vocab": ["low_hp", "skill_hit"],
       "effects": [
-        {"op": "hp_paid_damage", "ratio": {"unit": "ratio", "value": 1.5}},
+        {"op": "hp_paid_damage", "ratio": {"unit": "ratio", "value": 1.0}},
         {"op": "craft_cost", "hp": {"unit": "ratio", "value": 0.03}}
       ],
       "requires": ["damage"]
@@ -5555,7 +5577,7 @@
           "unit": "s",
           "value": 3
         },
-        "reward_xp": 15,
+        "reward_xp": 12,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -5691,7 +5713,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 44,
+        "reward_xp": 48,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -5827,7 +5849,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 196,
+        "reward_xp": 225,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -5963,7 +5985,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 15,
+        "reward_xp": 12,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6099,7 +6121,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 15,
+        "reward_xp": 12,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6235,7 +6257,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 44,
+        "reward_xp": 48,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6371,7 +6393,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 44,
+        "reward_xp": 48,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6507,7 +6529,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 196,
+        "reward_xp": 225,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -6643,7 +6665,7 @@
           "unit": "s",
           "value": 4
         },
-        "reward_xp": 196,
+        "reward_xp": 225,
         "hp_regen": {
           "unit": "hp/s",
           "value": 0
@@ -7287,7 +7309,7 @@
     "id": "monster_dean",
     "hp": {
       "unit": "hp",
-      "value": 2800
+      "value": 5500
     },
     "resist": {
       "unit": "points",
@@ -7333,7 +7355,7 @@
       "unit": "s",
       "value": 720
     },
-    "reward_xp": 320
+    "reward_xp": 650
   },
   "progression": {
     "max_level": 16,
@@ -7341,21 +7363,21 @@
     "xp_start": 0,
     "xp_thresholds": [
       0,
-      60,
+      50,
       140,
-      240,
-      390,
-      590,
-      840,
-      1140,
-      1490,
+      270,
+      440,
+      650,
+      900,
+      1190,
+      1520,
       1890,
-      2340,
-      2840,
-      3390,
-      3990,
-      4640,
-      5340
+      2600,
+      3650,
+      5040,
+      6770,
+      8840,
+      11250
     ]
   },
   "world": {

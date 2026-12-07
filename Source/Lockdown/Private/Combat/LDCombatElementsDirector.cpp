@@ -797,7 +797,7 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
             && Mark.NextTickMs<=Mark.ExpiresAtMs)
         {
             FLDCombatHit Tick=SettleHit(Mark.Applier,{Body.Victim,Body.Identity},FGuid::NewGuid(),
-                LDCombatElements::RotTickP2(Mark.Applier.SourceAPP2,Terms));
+                LDCombatElements::RotTickP2(Mark.Applier.Level,Mark.Applier.SourceAPP2,Terms));
             Tick.bPeriodic=true;
             Tick.bDotTick=true;
             if (Tick.BaseP2>0) { PendingHits.Add(MoveTemp(Tick)); }

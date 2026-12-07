@@ -15,14 +15,14 @@
       "site": "capture",
       "duel_timeout_ms": 90000,
       "supply_xp": {
-        "subject": 1490,
-        "opponent": 1490
+        "subject": 1520,
+        "opponent": 1520
       }
     }
   },
   "sample_class": "diagnostic",
   "assumptions": [
-    "Both sides get 1490 XP (L9) by the DEV supply; only Q is open (R0).",
+    "Both sides get 1520 XP (L9) by the DEV supply; only Q is open (R0).",
     "Opponent: no cards, strength 14 / agility 13."
   ],
   "design": {

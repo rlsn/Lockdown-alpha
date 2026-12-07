@@ -27,11 +27,11 @@ bool FieldTestRunDraw(FAutomationTestBase& Test)
     Build.Level = 5;
     LDProgression::NormalizeBuild(Build);
     // Field offers come only from level-ups and kills: every field event and marked camp pays attribute points (placeholder
-    // values: a former three-card offer 1, a five-card offer 2, the airdrop 1), the Boss its stat bonus, and only the bounty
+    // values), the Boss its stat bonus, and only the bounty
     // kill still queues an offer.
     const FLDDemoContentParameters& P = Content.Parameters;
     const TPair<ELDFieldRewardKind, int64> Paying[] = {
-        {ELDFieldRewardKind::BuildDraw, 1}, {ELDFieldRewardKind::HighMarker, 1}, {ELDFieldRewardKind::CardOffer, 1},
+        {ELDFieldRewardKind::BuildDraw, 2}, {ELDFieldRewardKind::HighMarker, 1}, {ELDFieldRewardKind::CardOffer, 2},
         {ELDFieldRewardKind::BuildCardOffer, 1}, {ELDFieldRewardKind::MiniFlagOffer, 1}, {ELDFieldRewardKind::ArenaOffer, 2},
         {ELDFieldRewardKind::LockerOffer, 1}, {ELDFieldRewardKind::PeddlerOffer, 2}, {ELDFieldRewardKind::FridgeOffer, 1},
         {ELDFieldRewardKind::BonusOffer, 2}};
@@ -43,8 +43,8 @@ bool FieldTestRunDraw(FAutomationTestBase& Test)
         bGood &= Test.TestTrue(FString::Printf(TEXT("Field reward kind %u pays %lld points and no offer"), uint32(Row.Key), Row.Value),
             Grant.Result == ELDFieldRewardResult::Points && Grant.Points == Row.Value);
     }
-    bGood &= Test.TestTrue(TEXT("The approved placeholders sit in content"), P.AirdropRewardPoints == 1 && P.CampMarkHighPoints == 1
-        && P.CampMarkElitePoints == 1 && P.Affix.AuditPoints == 1);
+    bGood &= Test.TestTrue(TEXT("The approved placeholders sit in content"), P.AirdropRewardPoints == 2 && P.CampMarkHighPoints == 1
+        && P.CampMarkElitePoints == 2 && P.Affix.AuditPoints == 1);
     LDProgression::FFieldGrant Boss;
     LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::BossKill, 7, Boss);
     bGood &= Test.TestTrue(TEXT("The Boss kill keeps its stat bonus and gives no offer"), Boss.Result == ELDFieldRewardResult::StatBonus);
@@ -170,8 +170,13 @@ bool FieldTestRunBuildCardOffer(FAutomationTestBase& Test)
             SelfOptions.Num() == Size && FieldTestAllBuild(Content, SelfOptions) && FitsHost(SelfOnly, Self, SelfOptions));
         bGood &= FieldTestReason(Test, TEXT("A build-card offer without a learned skill draws"), LDProgression::DrawCardOfferForSource(Content,
             Plain, ESource::BuildCard, Seed, 0, Fallback), ELDGrowthReason::None);
+        // The only build cards a body can take are element cards, which also sit on the body (LDSkillCraft::SitsOnBody).
         bGood &= Test.TestTrue(TEXT("Without a learned skill it is an ordinary offer of the same size"),
-            Fallback.Num() == Size && !Fallback.ContainsByPredicate([&](FName Id) { return FieldTestAllBuild(Content, {Id}); }));
+            Fallback.Num() == Size && !Fallback.ContainsByPredicate([&](FName Id)
+            {
+                const FLDDemoCardDefinition* Card = Content.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return FName(*Row.Id) == Id; });
+                return FieldTestAllBuild(Content, {Id}) && !(Card && LDSkillCraft::SitsOnBody(*Card));
+            }));
     }
     // Only two build cards the host can carry: the offer shows those two.
     FLDDemoContentDefinitions Few = Content;
@@ -236,8 +241,8 @@ bool FieldTestRunBuildCardOfferSlots(FAutomationTestBase& Test)
         Legal.Add(FName(*Row.Id), &Row);
         if (Row.Form == ELDCardForm::Build) { LegalBuild.Add(FName(*Row.Id), &Row); }
     }
-    bool bGood = Test.TestTrue(TEXT("The approved weights: half a draw per point, gone by the second reroll"),
-        Cards.OfferScoreWeightBp == 5000 && Cards.RerollWeightFade == 2);
+    bool bGood = Test.TestTrue(TEXT("The approved weights: a fifth of a draw per point, gone by the second reroll"),
+        Cards.OfferScoreWeightBp == 2000 && Cards.RerollWeightFade == 2);
     // Each slot's weights for every reroll count up to the full fade: the base and the faded bonus, every legal card listed.
     int32 Wrong = 0, PassiveSynergy = 0, PassiveExplore = 0, BuildSynergy = 0;
     const int64 Fade = Cards.RerollWeightFade;
@@ -272,7 +277,9 @@ bool FieldTestRunBuildCardOfferSlots(FAutomationTestBase& Test)
     // Offers are three distinct usable build cards fixed by their seed; the first slot leans to synergy until the fade.
     Wrong = 0;
     int32 Leaning[2] = {0, 0};
-    for (uint64 Seed = 1; Seed <= 200; ++Seed)
+    // CARDS.OfferScoreWeight is small, so the lean is measured over enough seeds to stand above the draw noise.
+    constexpr uint64 LeanSeeds = 2000;
+    for (uint64 Seed = 1; Seed <= LeanSeeds; ++Seed)
     {
         for (int32 Pass = 0; Pass < 2; ++Pass)
         {
@@ -286,8 +293,8 @@ bool FieldTestRunBuildCardOfferSlots(FAutomationTestBase& Test)
             Leaning[Pass] += Synergy(*LegalBuild.FindChecked(Options[0])) > 0;
         }
     }
-    bGood &= Test.TestTrue(FString::Printf(TEXT("Each offer is three distinct usable build cards, fixed by its seed (%d of 400 wrong)"), Wrong), Wrong == 0);
-    bGood &= Test.TestTrue(FString::Printf(TEXT("The first slot shows a synergy card more often before the fade (%d of 200 vs %d)"), Leaning[0], Leaning[1]),
+    bGood &= Test.TestTrue(FString::Printf(TEXT("Each offer is three distinct usable build cards, fixed by its seed (%d of %llu wrong)"), Wrong, 2 * LeanSeeds), Wrong == 0);
+    bGood &= Test.TestTrue(FString::Printf(TEXT("The first slot shows a synergy card more often before the fade (%d of %llu vs %d)"), Leaning[0], LeanSeeds, Leaning[1]),
         Leaning[0] > Leaning[1]);
     // A pool of three legal build cards is offered whole, whatever their weights.
     FLDDemoContentDefinitions Plain = Content;

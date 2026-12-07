@@ -2358,6 +2358,9 @@ bool RunShopBuy(FAutomationTestBase& Test)
     if (!LDTestApprovedFixture::Read(Test, Catalog)) { return false; }
     const FLDDemoContentSnapshot& C = *Catalog;
     const FLDDemoShopParameters& Terms = C.Get().Parameters.Shop;
+    // The shelf prices a card under the build-card offer, so the cheaper-card fallbacks below stay reachable whatever the
+    // approved prices.
+    const int32 CardShelfPrice = FMath::Min<int32>(Terms.CardPrice, int32(Terms.SkillPointPrice) - 1);
     FLDOpponentDecisionFrame Mid;
     if (!RestFrame(Test, C, Mid)) { return false; }
     Mid.Self.Actives = {LDOpponentPolicyTests::DefaultSkill(C, 0)};
@@ -2375,7 +2378,7 @@ bool RunShopBuy(FAutomationTestBase& Test)
     Shop.Revision = 3;
     Shop.SkillPointPrice = Terms.SkillPointPrice;
     Shop.SkillPointsMax = Terms.SkillPointMaxPerMatch;
-    Shop.Slots = {{ELDShopItemKind::Card, Wanted[0], Terms.CardPrice, false}, {ELDShopItemKind::Card, Wanted[1], Terms.CardPrice, false}};
+    Shop.Slots = {{ELDShopItemKind::Card, Wanted[0], CardShelfPrice, false}, {ELDShopItemKind::Card, Wanted[1], CardShelfPrice, false}};
     Mid.Self.UnspentPoints = Terms.SkillPointPrice;
     uint8 Slot = 0;
     bool bGood = Test.TestTrue(TEXT("With the build-card offer's price the AI buys it"),
@@ -2389,11 +2392,11 @@ bool RunShopBuy(FAutomationTestBase& Test)
     Saving.Self.UnspentPoints = Terms.SkillPointPrice - 1;
     bGood &= Test.TestTrue(TEXT("Short of the build-card offer the AI buys an affordable card instead"),
         LDOpponentPolicy::SelectShopBuy(Saving.Self, C, NAME_None, Slot) && Slot <= 1);
-    Saving.Self.UnspentPoints = Terms.CardPrice - 1;
+    Saving.Self.UnspentPoints = CardShelfPrice - 1;
     bGood &= Test.TestFalse(TEXT("Short of every price the AI buys nothing"), LDOpponentPolicy::SelectShopBuy(Saving.Self, C, NAME_None, Slot));
     auto Cards = Mid;
     Cards.Self.Shop.SkillPointsBought = Terms.SkillPointMaxPerMatch;
-    Cards.Self.UnspentPoints = Terms.CardPrice;
+    Cards.Self.UnspentPoints = CardShelfPrice;
     bGood &= Test.TestTrue(TEXT("Once the build-card offers are bought out the AI buys a card"),
         LDOpponentPolicy::SelectShopBuy(Cards.Self, C, NAME_None, Slot) && Slot <= 1);
     // A sold slot is never chosen.
@@ -2427,13 +2430,12 @@ bool RunShopBuy(FAutomationTestBase& Test)
     auto CardOnly = Mid;
     CardOnly.Self.UnspentPoints = 0;
     CardOnly.Self.StatPoints = LDOpponentPolicyTests::StatRows(C,
-        {{Strength, TopPoints + int32(Terms.CardPrice)}});
+        {{Strength, TopPoints + int32(CardShelfPrice)}});
     bGood &= Test.TestTrue(TEXT("Spare points short of the build-card offer fund a wanted card: ") + Why,
-        Terms.CardPrice < Terms.SkillPointPrice
-        && LDOpponentPolicy::ShopRespecPoints(CardOnly.Self, C, NAME_None, Counts, Why) && Counts.IsValidIndex(StrengthIndex)
-        && Counts[StrengthIndex] == Terms.CardPrice && Algo::Accumulate(Counts, 0) == int32(Terms.CardPrice));
+        LDOpponentPolicy::ShopRespecPoints(CardOnly.Self, C, NAME_None, Counts, Why) && Counts.IsValidIndex(StrengthIndex)
+        && Counts[StrengthIndex] == CardShelfPrice && Algo::Accumulate(Counts, 0) == int32(CardShelfPrice));
     auto Affordable = Funded;
-    Affordable.Self.UnspentPoints = Terms.CardPrice;
+    Affordable.Self.UnspentPoints = CardShelfPrice;
     bGood &= Test.TestFalse(TEXT("With an affordable purchase there is no respec"),
         LDOpponentPolicy::ShopRespecPoints(Affordable.Self, C, NAME_None, Counts, Why));
     auto Field = Mid;

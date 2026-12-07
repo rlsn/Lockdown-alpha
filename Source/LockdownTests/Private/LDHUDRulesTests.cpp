@@ -1236,7 +1236,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const FString Text=Line(LDHUD::CardFormula(&Content,FName(*AllInCard->Id),L1,1),TEXT("载荷倍率"));
         TestTrue(TEXT("All-in detail explains its live cost ratio and cap: ")+Text,
             Text.Contains(TEXT("实际付出劲"))&&Text.Contains(TEXT("当前技能劲耗"))&&Text.Contains(TEXT("生命补的劲"))
-                &&Text.Contains(TEXT("300%"))&&AllIn.MultiplierBp==30000);
+                &&Text.Contains(TEXT("250%"))&&AllIn.MultiplierBp==25000);
     }
     const FLDDemoCardDefinition* HpCostCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::HpCost;},HpCostCard);
@@ -1260,9 +1260,9 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const LDHUD::FCardFormula One=LDHUD::CardFormula(&Content,FName(*HpDamageCard->Id),L1,1);
         const LDHUD::FCardFormula Two=LDHUD::CardFormula(&Content,FName(*HpDamageCard->Id),L1,2);
         TestTrue(TEXT("Health damage shows both target health terms and the non-contender cap"),
-            Line(One,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 3% + 目标当前生命 × 6% · 非参赛单位上限 80")));
+            Line(One,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 3% + 目标当前生命 × 3% · 非参赛单位上限 80")));
         TestTrue(TEXT("Health damage copies add both shares and the cap"),
-            Line(Two,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 6% + 目标当前生命 × 12% · 非参赛单位上限 160")));
+            Line(Two,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 6% + 目标当前生命 × 6% · 非参赛单位上限 160")));
     }
     const FLDDemoCardDefinition* CrashCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::PushCrash;},CrashCard);
@@ -1344,7 +1344,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             SpeedStats.AttackSpeedP2=12500;
             const FString Text=Line(LDHUD::CardFormula(&Content,FName(*ScaleCard->Id),SpeedStats,1),TEXT("额外伤害 = "));
             TestTrue(TEXT("Attack-speed damage shows its live coefficient result: ")+Text,
-                Text.Contains(TEXT("当前攻速（当前 1.25 次/秒） × 60% = 75")));
+                Text.Contains(TEXT("当前攻速（当前 1.25 次/秒） × 40% = 50")));
         }
     }
     // Rule A: a build card's term its host has no use for is named as inert there (泼水's larger area on a locked skill that leaves
@@ -2101,9 +2101,13 @@ bool FLDHUDFieldRewardNoticesTest::RunTest(const FString& Parameters)
     FLDFieldRewardView Airdrop=Reward(TEXT("airdrop"),1,200,ELDFieldRewardResult::Points);Airdrop.Points=1;
     TestEqualSensitive(TEXT("An airdrop names the event, the XP and its points"),LDHUD::FieldRewardNotice(Airdrop,nullptr),
         FString(LDTerms::Airdrop)+TEXT("：")+XP+TEXT("，+1 属性点"));
-    TestEqualSensitive(TEXT("A Boss kill names its stat bonus"),
+    FLDDemoContentDefinitions BossContent;BossContent.Parameters.BossStatPoints=3;
+    TestEqualSensitive(TEXT("A Boss kill names its stat bonus from REWARD.BossStatPoints"),
+        LDHUD::FieldRewardNotice(Reward(TEXT("boss"),1,0,ELDFieldRewardResult::StatBonus),&BossContent),
+        FString(LDTerms::Boss)+TEXT("：五维各 +3"));
+    TestEqualSensitive(TEXT("Without content the Boss bonus is not guessed"),
         LDHUD::FieldRewardNotice(Reward(TEXT("boss"),1,0,ELDFieldRewardResult::StatBonus),nullptr),
-        FString(LDTerms::Boss)+TEXT("：五维各 +2"));
+        FString(LDTerms::Boss)+TEXT("：奖励记录缺少内容，请以当前状态为准"));
     TestEqualSensitive(TEXT("A bounty offer readies its three-choice"),
         LDHUD::FieldRewardNotice(Reward(TEXT("camp_marker_elite"),4,0,ELDFieldRewardResult::CardOffer),nullptr),
         FString(LDTerms::FieldRewardEliteCamp)+TEXT("：")+LDTerms::FieldRewardCards());

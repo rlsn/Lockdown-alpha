@@ -1806,6 +1806,8 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
             Unit.CreatureId = CreatureId;
             Unit.CampAffix = Facts.CampAffix;
             Unit.bPeddler = Facts.bPeddler;
+            Unit.CampCards = Facts.CampCards;
+            Unit.CampCardElement = Facts.CampCardElement;
         }
         Out.Add(MoveTemp(Target));
     }

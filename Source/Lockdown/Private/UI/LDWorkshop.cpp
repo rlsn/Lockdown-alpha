@@ -2383,7 +2383,8 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         break;
     case EHit::Sell:
         Out.Name=TEXT("卖出");
-        Out.Body=FString::Printf(TEXT("勾选的闲置牌每张换 ◆%lld 属性点。"),LDProgression::CardSellPoints);
+        Out.Body=Content?FString::Printf(TEXT("勾选的闲置牌每张换 ◆%d 属性点。"),Content->Parameters.Cards.SellPoints)
+            :FString(TEXT("内容未就绪，卖出价未知。"));
         break;
     case EHit::Trade:
         Out.Name=TEXT("三换一");
@@ -2495,7 +2496,9 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
     else if(Id==TEXT("card_thick_hide"))
     {
         const int64 Resist=Latest.Stats.ResistP2/100;
-        Line=FString::Printf(TEXT("现在 %lld 抗性 → 生命上限 +%lld"),Resist,Resist*6);
+        // armor_to_hp's authored HP per resist point (LDAttributeProjection reads the same BaseP2).
+        const int64 PerResistP2=Step&&Step->GetOp()==ELDDemoEffectOp::ArmorToHp?Step->BaseP2:0;
+        Line=FString::Printf(TEXT("现在 %lld 抗性 → 生命上限 +%lld"),Resist,Resist*PerResistP2/100);
     }
     else if(Id==TEXT("card_quick_hands")||Id==TEXT("card_slow_craft")||Id==TEXT("card_quick_brain")||Id==TEXT("card_run_hit"))
     {
@@ -3171,7 +3174,8 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
         {
             const bool bSell=Each.Hit.Kind==EHit::Sell;
             const bool bReady=bSell?!Marked.IsEmpty():Marked.Num()==LDProgression::CardTradeCount;
-            const FString Label=bSell?FString::Printf(TEXT("卖出 +◆%lld"),LDProgression::CardSellPoints*Marked.Num())
+            const FString Label=bSell?(Latest.Content?FString::Printf(TEXT("卖出 +◆%lld"),int64(Latest.Content->Parameters.Cards.SellPoints)*Marked.Num())
+                    :FString(TEXT("卖出")))
                 :FString::Printf(TEXT("三换一 %d/%d"),Marked.Num(),LDProgression::CardTradeCount);
             const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Shown0==Each.Hit,!bReady,Glass::Ember,bReady);
             P.Text(Label,Each.Box.GetCenter(),Face(EFace::Bold,15.f,F),Ink,FVector2D(.5,.5));

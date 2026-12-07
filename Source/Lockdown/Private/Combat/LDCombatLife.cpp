@@ -135,7 +135,7 @@ bool ALDCombatDirector::PrepareContenderBody(ALDCharacter& Body,const FLDVictimK
 }
 
 bool ALDCombatDirector::PrepareCampMemberBody(ALDCharacter& Body,const FLDVictimKey& Victim,FName MonsterId,uint8 CampStage,ELDCampAffix Affix,bool bPeddler,
-    const FLDGameplayWritePermit& Permit,FLDBodyCombatState& Out,FString& Error) const
+    const TArray<FLDCampCard>& Cards,const FLDGameplayWritePermit& Permit,FLDBodyCombatState& Out,FString& Error) const
 {
     Out={};
     const auto* Mode=Authority();
@@ -187,6 +187,24 @@ bool ALDCombatDirector::PrepareCampMemberBody(ALDCharacter& Body,const FLDVictim
     Final.HPRegenPerSec=Monster->HPRegenPerSec;
     Final.CritChanceBp=Monster->CritChanceBp;
     Final.CooldownHasteP2=0;
+    // Camp cards act through the body rows alone: the card's stat point and projection-built terms need a contender build.
+    for (const FLDCampCard& Card : Cards)
+    {
+        const FLDDemoCardDefinition* Definition=nullptr;
+        if (!Content->FindCardByName(Card.CardId,Definition,Error) || !Definition || !Definition->bCamp)
+        {
+            if (Error.IsEmpty()) { Error=FString::Printf(TEXT("%s is not a camp card."),*Card.CardId.ToString()); }
+            return false;
+        }
+        // Index the card operations as Project does, so effect lookups keep their fast skip on camp members.
+        for (const FLDDemoEffectDefinition& Effect : Definition->Effects)
+        {
+            if (Effect.Opcode < FLDAttributeProjection::CardOpWords * 64)
+            { State.AttributeProjection.CardOps[Effect.Opcode / 64] |= uint64(1) << (Effect.Opcode % 64); }
+        }
+    }
+    State.AttributeProjection.bCardOpsIndexed=true;
+    State.AttributeProjection.InstalledCards=LDCampGrowth::CardTerms(Content->Get().Parameters,Cards,CampStage);
     State.BuildProjection=State.AttributeProjection;
     // Camp members hold no momentum (POLICY.CampMomentumPolicy=NotApplicable): their skills cost nothing.
     State.Resources.HpP2=State.Resources.MaxHpP2=Monster->HPP2;
@@ -198,6 +216,8 @@ bool ALDCombatDirector::PrepareCampMemberBody(ALDCharacter& Body,const FLDVictim
     Facts.CreatureId=Monster->NativeId;
     State.PublicFacts=MoveTemp(Facts);
     State.LastCombatAtMs=State.RegenThroughMs=Mode->GetAuthorityNowMs();
+    // A camp card such as charge_up charges from the spawn, as a contender's new life does.
+    State.IdleSinceMs=State.LastCombatAtMs;
     Out=MoveTemp(State);
     Error.Reset();
     return true;

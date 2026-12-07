@@ -216,6 +216,10 @@ struct FLDObservedUnitView
     // CampMember only (spec §11.2/§11.3): its camp spawn's affix (ELDCampAffix) and whether it is the second-hand dealer.
     UPROPERTY() uint8 CampAffix = 0;
     UPROPERTY() bool bPeddler = false;
+    // CampMember only: the native ids of its spawn's camp cards (at most LDCampGrowth::MaxCards) and the element its element
+    // card holds (ELDDemoElement, 0 none). Public like the affix: anyone who sees the member sees what it carries.
+    UPROPERTY() TArray<uint16> CampCards;
+    UPROPERTY() uint8 CampCardElement = 0;
     UPROPERTY() uint8 Level = 0;
     // Contenders, sent with the level: one bit per stat (design order) whose milestone top tier the contender holds. The
     // lower tiers stay private.
@@ -414,6 +418,9 @@ struct FLDObservedPublicFacts
     uint8 CreatureId = 0;
     uint8 CampAffix = 0;
     bool bPeddler = false;
+    // CampMember only: the native ids of the camp cards its spawn carries and the element its element card holds (0 none).
+    TArray<uint16> CampCards;
+    uint8 CampCardElement = 0;
     FLDObservedActivesView Actives;
     TArray<FLDObservedStatus> Statuses;
     // Combat's current action cue and the authority ms it started; None and 0 outside every cue window.

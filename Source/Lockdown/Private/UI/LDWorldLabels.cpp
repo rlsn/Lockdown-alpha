@@ -170,6 +170,16 @@ LDWorldLabels::FLabel LDWorldLabels::Build(const FLDObservedUnitView& Unit,const
             const ELDCampAffix Affix=ELDCampAffix(Unit.CampAffix);
             Label.Name=FString::Printf(TEXT("%s%s · %s"),LDTerms::AffixGlyph(Affix),LDTerms::AffixName(Affix),*Label.Name);
         }
+        // Camp cards follow the name, an element card with the element it holds.
+        TArray<FString> Cards;
+        for(const uint16 CardId:Unit.CampCards)
+        {
+            const FLDDemoCardDefinition* Card=Content?Content->Cards.FindByPredicate([CardId](const FLDDemoCardDefinition& C){return C.NativeId==CardId;}):nullptr;
+            FString Name=Card?LDHUD::ContentName(Content,Card->Id):FString::Printf(TEXT("未知牌 #%u"),uint32(CardId));
+            if(Card&&!Card->ChooseElements.IsEmpty()&&Unit.CampCardElement!=0){Name+=TEXT("·")+LDHUD::ElementName(ELDDemoElement(Unit.CampCardElement));}
+            Cards.Add(MoveTemp(Name));
+        }
+        if(!Cards.IsEmpty()){Label.Name+=TEXT(" · ")+FString::Join(Cards,TEXT("、"));}
         Label.CreatureId=Unit.CreatureId;
         const FLDDemoMonsterDefinition* Monster=Content&&!Unit.bPeddler?Content->Monsters.FindByPredicate([&Unit](const FLDDemoMonsterDefinition& M)
             {return M.NativeId==Unit.CreatureId;}):nullptr;

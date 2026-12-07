@@ -161,7 +161,7 @@ inline constexpr TCHAR ReactionMethaneRule[]=TEXT("烫 + 馊：目标受较高�
 inline constexpr TCHAR ReactionFreezeRule[]=TEXT("湿 + 冻：目标受伤害并被冻住，短时间定身。");
 inline constexpr TCHAR ReactionFermentRule[]=TEXT("湿 + 馊：目标受伤害，挂上更久、更狠的馊。");
 inline constexpr TCHAR ReactionShatterRule[]=TEXT("麻 + 冻：目标受伤害，下一次受到的技能伤害大幅提高。");
-inline constexpr TCHAR ReactionCorrodeRule[]=TEXT("麻 + 馊：目标受伤害，被叠满更久的破防。");
+inline constexpr TCHAR ReactionCorrodeRule[]=TEXT("麻 + 馊：目标受伤害，挂上几层更久的破防。");
 inline constexpr TCHAR ReactionFrostbiteRule[]=TEXT("冻 + 馊：目标受伤害，攻速大幅降低。");
 // Indexed by the reaction number; retired numbers stay empty.
 inline constexpr const TCHAR* ReactionNames[]={TEXT(""),ReactionFog,ReactionConduct,ReactionOverload,ReactionMelt,ReactionMethane,
@@ -406,8 +406,8 @@ inline constexpr FCardKeyword CardKeywords[]={
     {TEXT("嘲讽"),TEXT("被迫攻击嘲讽者，不能施法")},
     {TEXT("击退"),TEXT("被推开一段距离，期间不能行动")},
     {TEXT("控制"),TEXT("处于定身、眩晕、沉默、缴械、嘲讽、击退中的任意一种。不含减速")},
-    {TEXT("破防"),TEXT("每层抗性 -3，最多 5 层；新的一层刷新整组时间")},
-    {TEXT("灼烧"),TEXT("每层每秒造成伤害，最多 5 层；新的一层刷新整组时间")},
+    {TEXT("破防"),TEXT("每层抗性 -5，最多 5 层；新的一层刷新整组时间")},
+    {TEXT("灼烧"),TEXT("每层每秒造成伤害，最多 5 层；每层各自计时")},
     {TEXT("护盾"),TEXT("先于生命承受伤害；不同来源的护盾各成一层叠加，各自计时，先消耗最早到期的一层")},
     {TEXT("吸血"),TEXT("按实际扣掉的生命回复生命（不含护盾吸收）；多个吸血相加，没有上限")},
     {TEXT("冻"),TEXT("攻速和移速降低；遇烫融化，遇湿冻住")},

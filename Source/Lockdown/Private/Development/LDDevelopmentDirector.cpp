@@ -1136,7 +1136,8 @@ bool ALDDevelopmentDirector::GrantRestOffers(const FLDGameplayWritePermit& Permi
         Error = TEXT("rest offers need a world permit and the growth domain");
         return false;
     }
-    constexpr int32 Offers = LDProgression::RestBuildOffers + LDProgression::RestMechanismOffers;
+    const FLDDemoCardParameters& CardParameters = Content->Get().Parameters.Cards;
+    const int32 Offers = CardParameters.RestBuildOffers + CardParameters.RestMechanismOffers;
     for (TPair<FGuid, FRecord>& Pair : Records)
     {
         const FLDProgressionState& Progression = Pair.Value.Progression;
@@ -1150,10 +1151,10 @@ bool ALDDevelopmentDirector::GrantRestOffers(const FLDGameplayWritePermit& Permi
     {
         FLDProgressionState& Progression = Pair.Value.Progression;
         uint16 First = 0, Last = 0, MechanismFirst = 0, MechanismLast = 0;
-        const ELDGrowthReason Reason = LDProgression::QueueCardOffers(Progression, ELDCardOfferSource::Rest, LDProgression::RestBuildOffers,
+        const ELDGrowthReason Reason = LDProgression::QueueCardOffers(Progression, ELDCardOfferSource::Rest, CardParameters.RestBuildOffers,
             First, Last);
         const ELDGrowthReason MechanismReason = Reason == ELDGrowthReason::None
-            ? LDProgression::QueueCardOffers(Progression, ELDCardOfferSource::RestMechanism, LDProgression::RestMechanismOffers,
+            ? LDProgression::QueueCardOffers(Progression, ELDCardOfferSource::RestMechanism, CardParameters.RestMechanismOffers,
                 MechanismFirst, MechanismLast)
             : Reason;
         if (MechanismReason != ELDGrowthReason::None)
@@ -1599,12 +1600,12 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareDeathShare(const FGuid& Co
     if (PvPKillSegment >= 0 && PvPKillSegment < 4)
     {
         uint8& Kills = Prepared.NewProgression.PvPKillsInSegment[PvPKillSegment];
-        if (Kills < LDProgression::PvPKillOffers)
+        if (Kills < Definitions.Parameters.KillPointsPerSegment)
         {
-            QueuedOffers.Insert(ELDCardOfferSource::PvPKill, 0);
-        }
-        else if (Kills < LDProgression::PvPKillOffers + LDProgression::PvPKillPoints)
-        {
+            if (TotalBonusPoints == MAX_int64)
+            {
+                return DevelopmentPrepareFailure(ELDGrowthReason::ArithmeticOverflow, TEXT("Kill stat points overflowed."));
+            }
             TotalBonusPoints += 1;
         }
         if (Kills < MAX_uint8) { ++Kills; }

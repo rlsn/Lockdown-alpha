@@ -39,9 +39,9 @@ bool FLDRestTimelineTest::RunTest(const FString& Parameters)
 {
     FLDTimelineParameters P;
     if (!RestTimelineParameters(*this, P)) { return false; }
-    bool bGood = TestTrue(TEXT("The approved durations (s): fields 180/240/300, R0 build 57, rest build 177, return 3"),
+    bool bGood = TestTrue(TEXT("The approved durations (s): fields 180/240/300, R0 build 57, rest build 117, return 3"),
         P.FieldSegmentMs[0] == 180000 && P.FieldSegmentMs[1] == 240000 && P.FieldSegmentMs[2] == 300000
-        && P.OpeningBuildMs == 57000 && P.BuildMs == 177000 && P.ReturnMs == 3000);
+        && P.OpeningBuildMs == 57000 && P.BuildMs == 117000 && P.ReturnMs == 3000);
     bGood &= TestTrue(TEXT("Segment ends are cumulative"), P.SegmentEndT(0) == 180000 && P.SegmentEndT(1) == 420000
         && P.SegmentEndT(2) == 720000 && P.SegmentEndT(3) == 0);
     FString Error;
@@ -158,8 +158,8 @@ bool FLDRestTimelineTest::RunTest(const FString& Parameters)
     const FLDTimelineView View = Line.MakeView(3, 7);
     bGood &= TestTrue(TEXT("Clients derive the same T from the public view"),
         LDMatchTimeline::FieldNowFromView(View, Final + 60000) == TimedT + 60000 && View.FieldEndT == -1);
-    // R0 60 s, three fields 180/240/300 s and three 180 s rests: the final field starts 1320 s after match start.
-    bGood &= TestEqual(TEXT("The final field starts 1320 s after match start"), Final - Start, int64(1320000));
+    // R0 60 s, three fields 180/240/300 s and three 120 s rests: the final field starts 1140 s after match start.
+    bGood &= TestEqual(TEXT("The final field starts 1140 s after match start"), Final - Start, int64(1140000));
     return bGood;
 }
 
@@ -422,7 +422,7 @@ bool FLDRestCampTrainingTest::RunTest(const FString& Parameters)
         {
             FLDBodyCombatState S;
             if (!Driver->PrepareCampMemberBody(*CampActor, {ELDVictimKind::CampMember, Camp, 1}, MonsterId, 0, ELDCampAffix::None,
-                false, Permit, S, Error)) { return false; }
+                false, {}, Permit, S, Error)) { return false; }
             CampRef = {S.Victim, S.Identity};
             Driver->Bodies.Add(CampActor, MoveTemp(S));
             return Driver->SetRestIsolation(CampRef, true, Permit, Error);
@@ -475,7 +475,7 @@ bool FLDRestCampTrainingTest::RunTest(const FString& Parameters)
         {
             Driver->RetireBodyForPhase(CampRef);
             return Driver->PrepareCampMemberBody(*NextCampActor, {ELDVictimKind::CampMember, Camp, 2}, MonsterId, 0,
-                ELDCampAffix::None, false, Permit, Fresh, Error);
+                ELDCampAffix::None, false, {}, Permit, Fresh, Error);
         }, Error)
         && Mode->FinishAuthorityStep(*Driver, Error);
     bGood &= TestTrue(TEXT("The field reset stands the camp's next life full and out of the rest group: ") + Error,

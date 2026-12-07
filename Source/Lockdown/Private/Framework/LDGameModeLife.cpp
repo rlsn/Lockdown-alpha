@@ -1162,7 +1162,7 @@ bool ALDGameMode::SpawnCampMembers(const TArray<FLDCampMemberSpawn>& Spawns, con
             return false;
         }
         const FLDVictimKey Victim{ELDVictimKind::CampMember, Spawn.EntityId, (Life ? Life->Life : 0) + 1};
-        if (!Combat->PrepareCampMemberBody(*Body, Victim, Spawn.MonsterId, Spawn.CampStage, Spawn.Affix, Spawn.bPeddler, Permit, Prepared.Emplace_GetRef(), Error))
+        if (!Combat->PrepareCampMemberBody(*Body, Victim, Spawn.MonsterId, Spawn.CampStage, Spawn.Affix, Spawn.bPeddler, Spawn.Cards, Permit, Prepared.Emplace_GetRef(), Error))
         {
             return false;
         }
