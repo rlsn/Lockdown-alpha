@@ -373,7 +373,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("DORM.MaxHPRatioPerSec", "ratio", ".1"),
             ("CAMP.ResetArrivalRadiusCm", "cm", "100"),
             ("CAMP.ReturnDeadEndSec", "ms", "6"),
-            ("CAMP.GrowthHPRatioPerStage", "ratio", ".12"), ("CAMP.GrowthAttackRatioPerStage", "ratio", ".08"),
+            ("CAMP.GrowthHPRatioPerStage", "ratio", ".12"), ("CAMP.GrowthAttackRatioPerStage", "ratio", ".24"),
             ("CAMP.GrowthResistPerStage", "points", "2"), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", ".06"), ("CAMP.ClearHealMaxRatio", "ratio", ".15"), ("CAMP.ClearHealFlat", "hp", "60"), ("CAMP.ClearOrbRadiusCm", "cm", "95"), ("CAMP.ClearMomentum", "momentum", "25"), ("CAMP.ClearOrbSec", "ms", "20"),
             ("AIRDROP.ExpireSec", "ms", "30"), ("CAMPMARK.RevealSec", "ms", "11"),
             ("FIELD.SpawnSeparationCm", "cm", "2400"),

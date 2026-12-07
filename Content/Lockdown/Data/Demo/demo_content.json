@@ -9038,7 +9038,7 @@
     },
     "CAMP.EliteOpenSegment": 2,
     "CAMP.GrowthAttackRatioPerStage": {
-      "bp": 800,
+      "bp": 2400,
       "unit": "ratio"
     },
     "CAMP.GrowthHPRatioPerStage": {

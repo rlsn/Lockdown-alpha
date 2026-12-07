@@ -468,7 +468,7 @@
     },
     "CAMP.GrowthAttackRatioPerStage": {
       "unit": "ratio",
-      "value": 0.08
+      "value": 0.24
     },
     "CAMP.GrowthResistPerStage": {
       "unit": "points",
