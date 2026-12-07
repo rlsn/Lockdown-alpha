@@ -876,17 +876,17 @@ bool ALDCombatDirector::AdvanceContagion(int64 NowMs, FString& Error)
         for (const FCarrier& Receiver : Field)
         {
             if (Receiver.Ref.Victim.EntityId==Carrier.Ref.Victim.EntityId
-                || Carrier.Passed.ContainsByPredicate([&Receiver](const FPassed& P) { return P.Applier.SourceEntity==Receiver.Ref.Victim.EntityId; })
                 || FVector::DistSquared2D(Carrier.Foot,Receiver.Foot)>FMath::Square(RadiusCm)) { continue; }
             FLDBodyCombatState* Target=FindBody(Receiver.Ref);
             if (!Target || Target->bPendingDeath || NowMs<Target->ContagionReadyAtMs || IsIsolated(Carrier.Ref.Victim.EntityId,*Target)
                 || ElementOfBody(*Target,NowMs)==Carrier.Kind) { continue; }
-            // The first group settles any reaction; later groups only stack onto the element it left (one cooldown per pass).
+            // A group never returns to its own applier. The first group applied settles any reaction; later groups only
+            // stack onto the element it left (one cooldown per pass).
             bool bAnyApplied=false;
-            for (int32 Index=0; Index<Carrier.Passed.Num(); ++Index)
+            for (const FPassed& Group : Carrier.Passed)
             {
-                if (Index>0 && (Target->bPendingDeath || ElementOfBody(*Target,NowMs)!=Carrier.Kind)) { break; }
-                const FPassed& Group=Carrier.Passed[Index];
+                if (Group.Applier.SourceEntity==Receiver.Ref.Victim.EntityId) { continue; }
+                if (bAnyApplied && (Target->bPendingDeath || ElementOfBody(*Target,NowMs)!=Carrier.Kind)) { break; }
                 if (!ApplyElement(*Target,Carrier.Kind,Group.Applier,Group.Stacks,FGuid::NewGuid(),NowMs,Error)) { return false; }
                 if (!bElementApplied) { break; }
                 bAnyApplied=true;

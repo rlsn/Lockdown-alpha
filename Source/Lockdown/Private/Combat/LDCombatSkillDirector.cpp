@@ -488,7 +488,9 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
         if (!Dash.Shove.Shoves.IsEmpty() && Struck && !Struck->bPendingDeath
             && !ShoveOnContact(*Body, Dash.Shove, Dash.Source, Dash.EffectId, Contact.Target, NowMs, Error)) { return false; }
         // 碰碰车: the D dash knocks each contender it touches DAILY.BumperPush along itself (walls stop it; no damage).
-        if (Dash.bBumper && Struck && !Struck->bPendingDeath && Struck->Victim.Kind==ELDVictimKind::Contender)
+        const ILDLifeAuthority* Lives=Authority();
+        if (Dash.bBumper && Struck && !Struck->bPendingDeath && Struck->Victim.Kind==ELDVictimKind::Contender
+            && !(Lives && Lives->IsContenderProtected(Struck->Victim.EntityId)))
         {
             const FLDDemoContentSnapshot* Content=Catalog();
             ALDCharacter* StruckActor=ActorOf(*Struck);
