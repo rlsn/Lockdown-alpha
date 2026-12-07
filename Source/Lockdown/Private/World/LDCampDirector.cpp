@@ -775,7 +775,26 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
                     PreyDistance = Distance;
                 }
             }
-            if (Prey) { Input.OvertimeTarget = *Prey; }
+            if (Prey)
+            {
+                Input.OvertimeTarget = *Prey;
+                // The hunt ignores sight; the swing does not, so a wall between them keeps it walking round.
+                ALDCharacter* PreyBody = nullptr;
+                if (Mode->ResolveBody(State.GetMatch(), Prey->Target, PreyBody) != ELDCommitReject::None || !PreyBody)
+                {
+                    Error = TEXT("An overtime prey has no current registered body.");
+                    return false;
+                }
+                switch (Mode->Vision->TraceObservation(Self.FootCm, *PreyBody, Registry->Revision()))
+                {
+                case ELDSightResult::Visible: Input.bOvertimeTargetVisible = true; break;
+                case ELDSightResult::OutOfRange:
+                case ELDSightResult::Blocked: break;
+                default:
+                    Error = TEXT("The overtime hunt hit an invalid point or a stale world in TraceSight.");
+                    return false;
+                }
+            }
             FLDCampDecision Decision;
             bool bBeganReturn = false;
             if (!LDCampDecision::Evaluate(*Content, Spec.Members[Slot].DefinitionId, Input, Member.HostileSources, Candidates, Decision, Error)

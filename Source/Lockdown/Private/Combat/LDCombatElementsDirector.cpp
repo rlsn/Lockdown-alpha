@@ -821,7 +821,9 @@ bool ALDCombatDirector::AdvanceContagion(int64 NowMs, FString& Error)
     if (RadiusCm<=0. || Daily.ContagionCooldownMs<=0) { Error=TEXT("The contagion hotspot needs a positive radius and cooldown."); return false; }
     // Field contenders in entity order (camp members neither carry nor take a passed element): living, unsuspended, outside
     // the rest space and the respawn protection.
-    struct FCarrier { FLDCombatBodyRef Ref; FVector Foot; ELDCombatElement Kind=ELDCombatElement::None; FLDElementApplier Applier; int32 FireStacks=0; };
+    // A carried element as its appliers' snapshots: one for a mark, one per source group of live burn layers for fire.
+    struct FPassed { FLDElementApplier Applier; int32 Stacks=1; };
+    struct FCarrier { FLDCombatBodyRef Ref; FVector Foot; ELDCombatElement Kind=ELDCombatElement::None; TArray<FPassed, TInlineAllocator<4>> Passed; };
     TArray<FCarrier> Field;
     for (auto& Pair : Bodies)
     {
@@ -833,27 +835,36 @@ bool ALDCombatDirector::AdvanceContagion(int64 NowMs, FString& Error)
         Row.Ref={Body.Victim,Body.Identity};
         Row.Foot=FootOf(*Actor);
         Row.Kind=ElementOfBody(Body,NowMs);
-        // The copy keeps its first applier's credit and snapshot, but no tie to the release that applied it.
+        // Each copy keeps its own applier's credit and snapshot, but no tie to the release that applied it. Burn layers with the
+        // same source and snapshot pass as one group of stacks.
         if (Row.Kind==ELDCombatElement::Fire)
         {
             for (const FLDCombatBurnLayer& Layer : Body.Burn.Layers)
             {
                 if (Layer.ExpiresAtMs<=NowMs) { continue; }
-                ++Row.FireStacks;
-                Row.Applier.SourceEntity=Layer.SourceEntity;
-                Row.Applier.SourceBody=Layer.SourceBody;
-                Row.Applier.CreditOwner=Layer.CreditOwner;
-                Row.Applier.Source=Layer.Source;
-                Row.Applier.Level=Layer.Level;
-                Row.Applier.SourceAPP2=Layer.SourceAPP2;
+                FPassed* Group=Row.Passed.FindByPredicate([&Layer](const FPassed& P)
+                {
+                    return P.Applier.SourceEntity==Layer.SourceEntity && P.Applier.SourceBody==Layer.SourceBody
+                        && P.Applier.CreditOwner==Layer.CreditOwner && P.Applier.Source==Layer.Source
+                        && P.Applier.Level==Layer.Level && P.Applier.SourceAPP2==Layer.SourceAPP2;
+                });
+                if (Group) { ++Group->Stacks; continue; }
+                FPassed& Added=Row.Passed.AddDefaulted_GetRef();
+                Added.Applier.SourceEntity=Layer.SourceEntity;
+                Added.Applier.SourceBody=Layer.SourceBody;
+                Added.Applier.CreditOwner=Layer.CreditOwner;
+                Added.Applier.Source=Layer.Source;
+                Added.Applier.Level=Layer.Level;
+                Added.Applier.SourceAPP2=Layer.SourceAPP2;
             }
-            if (Row.FireStacks<=0) { Row.Kind=ELDCombatElement::None; }
+            if (Row.Passed.IsEmpty()) { Row.Kind=ELDCombatElement::None; }
         }
         else if (Row.Kind!=ELDCombatElement::None)
         {
-            Row.Applier=Body.ElementMark.Applier;
-            Row.Applier.EffectId.Invalidate();
-            Row.Applier.CastLedger.Reset();
+            FPassed& Added=Row.Passed.AddDefaulted_GetRef();
+            Added.Applier=Body.ElementMark.Applier;
+            Added.Applier.EffectId.Invalidate();
+            Added.Applier.CastLedger.Reset();
         }
     }
     Field.Sort([](const FCarrier& A, const FCarrier& B) { return A.Ref.Victim.EntityId<B.Ref.Victim.EntityId; });
@@ -864,13 +875,23 @@ bool ALDCombatDirector::AdvanceContagion(int64 NowMs, FString& Error)
         if (Carrier.Kind==ELDCombatElement::None) { continue; }
         for (const FCarrier& Receiver : Field)
         {
-            if (Receiver.Ref.Victim.EntityId==Carrier.Ref.Victim.EntityId || Receiver.Ref.Victim.EntityId==Carrier.Applier.SourceEntity
+            if (Receiver.Ref.Victim.EntityId==Carrier.Ref.Victim.EntityId
+                || Carrier.Passed.ContainsByPredicate([&Receiver](const FPassed& P) { return P.Applier.SourceEntity==Receiver.Ref.Victim.EntityId; })
                 || FVector::DistSquared2D(Carrier.Foot,Receiver.Foot)>FMath::Square(RadiusCm)) { continue; }
             FLDBodyCombatState* Target=FindBody(Receiver.Ref);
             if (!Target || Target->bPendingDeath || NowMs<Target->ContagionReadyAtMs || IsIsolated(Carrier.Ref.Victim.EntityId,*Target)
                 || ElementOfBody(*Target,NowMs)==Carrier.Kind) { continue; }
-            if (!ApplyElement(*Target,Carrier.Kind,Carrier.Applier,Carrier.FireStacks,FGuid::NewGuid(),NowMs,Error)) { return false; }
-            if (!bElementApplied) { continue; }
+            // The first group settles any reaction; later groups only stack onto the element it left (one cooldown per pass).
+            bool bAnyApplied=false;
+            for (int32 Index=0; Index<Carrier.Passed.Num(); ++Index)
+            {
+                if (Index>0 && (Target->bPendingDeath || ElementOfBody(*Target,NowMs)!=Carrier.Kind)) { break; }
+                const FPassed& Group=Carrier.Passed[Index];
+                if (!ApplyElement(*Target,Carrier.Kind,Group.Applier,Group.Stacks,FGuid::NewGuid(),NowMs,Error)) { return false; }
+                if (!bElementApplied) { break; }
+                bAnyApplied=true;
+            }
+            if (!bAnyApplied) { continue; }
             if (!LDMatchLifecycle::AddDurationMs(NowMs,Daily.ContagionCooldownMs,Target->ContagionReadyAtMs,Error)) { return false; }
             UE_LOG(LogLDCombat,Log,TEXT("LD_DAILY_CONTAGION t=%lld from=%s to=%s element=%s"),NowMs,*LDLog::Id(Carrier.Ref.Victim.EntityId),
                 *LDLog::Id(Receiver.Ref.Victim.EntityId),LDCombatElements::ElementName(Carrier.Kind));

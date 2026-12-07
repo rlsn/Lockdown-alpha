@@ -496,9 +496,13 @@ bool ALDCombatDirector::ResolveDashContacts(int64 NowMs, FString& Error)
             const double PushCm=Cm(Content->Get().Parameters.Daily.BumperPushCm);
             if (StruckActor && PushCm>0.)
             {
-                const FLDCombatHit Push=RoutePush(nullptr, Dash.EffectId, Contact.Target, Dash.Body, Body->Victim.EntityId, Dash.Source,
+                FLDCombatHit Push=RoutePush(nullptr, Dash.EffectId, Contact.Target, Dash.Body, Body->Victim.EntityId, Dash.Source,
                     PushCm, Content->Get().Parameters.Elements.PushMs);
-                if (!ForcedPush(*StruckActor, *Struck, Push, Dash.Direction, false, NowMs, Error)) { return false; }
+                // Along the dash, through the ordinary knockback: interruptions, diminishing and steady immunity all apply.
+                Push.bKnockbackFromAnchor=true;
+                Push.KnockbackAnchorCm=FootOf(*StruckActor)-Dash.Direction.GetSafeNormal2D()*100.;
+                bool bApplied=false;
+                if (!ApplyKnockback(*StruckActor, *Struck, Push, NowMs, bApplied, Error)) { return false; }
             }
         }
         // D02: the hosted dash's first real contact cuts the holder's skills (once per action).

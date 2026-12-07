@@ -287,6 +287,8 @@ public:
     UPROPERTY() TObjectPtr<class ALDCampDirector> Camps;
     // DEV panel: the hotspot every vote of the next match settles on where it is allowed (None: vote as usual).
     ELDDailyModifier DevDailyPreset = ELDDailyModifier::None;
+    // Scene probes: the next match opens no hotspot vote and plays every segment without a hotspot.
+    bool bDevDailyOff = false;
 #if WITH_DEV_AUTOMATION_TESTS
     void EnableRuntimeDevTest();
     bool IsRuntimeDevTestEnabled() const { return bRuntimeDevTest; }

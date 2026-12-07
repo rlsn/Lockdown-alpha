@@ -89,7 +89,7 @@ bool ALDGameMode::InitializePacing(FString& Error)
     }
     const FLDDemoContentDefinitions& Content = DemoContent->Get();
     const auto& P = Content.Parameters;
-    bDailyArmed = true;
+    bDailyArmed = !bDevDailyOff;
 #if WITH_DEV_AUTOMATION_TESTS
     // Build evaluation (-LDBuildEvaluation only): an armed Case plays without hotspots. They change movement, knockback,
     // vision and positions, so a voted one would be an uncontrolled factor of the Case.
@@ -668,5 +668,6 @@ void ALDGameMode::BuildDailyView(FLDDailyView& Out) const
     const int64 Next = Start + ((T - Start) / Interval + 1) * Interval;
     if (Next >= End) { return; }
     Out.NextTriggerAtMs = FieldDueAuthorityMs(Next);
-    Out.WarnAtMs = FieldDueAuthorityMs(Next - (bTyphoon ? D.TyphoonWarnMs : D.SwapWarnMs));
+    // From the converted trigger, so a warning already under way keeps its past start (a field time due now is never due).
+    if (Out.NextTriggerAtMs < MAX_int64) { Out.WarnAtMs = Out.NextTriggerAtMs - (bTyphoon ? D.TyphoonWarnMs : D.SwapWarnMs); }
 }

@@ -51,6 +51,8 @@ struct FLDCampDecisionInput
     // protected), sampled now. An engaged member then hunts it wherever it is and never leashes home; unset keeps the
     // ordinary rules. It never engages an idle member.
     TOptional<FLDAuthorityTargetSample> OvertimeTarget;
+    // The overtime target passed the camp's sight rule from this member now; out of sight it is chased, never swung at.
+    bool bOvertimeTargetVisible = false;
 };
 
 // #28: bounds one Returning cycle that finds no legal way home. Pure bookkeeping; the camp director reports

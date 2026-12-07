@@ -191,7 +191,7 @@ bool Evaluate(const FLDDemoContentSnapshot& Catalog,FName CampId,const FLDCampDe
     {
         Result.NextBrain.LostTargetSinceSeconds.Reset();
         Result.Target=Best->Target;Result.GoalFootCm=Best->FootCm;
-        if(BestDistance<=AttackRange*AttackRange)
+        if(BestDistance<=AttackRange*AttackRange&&(!bOvertime||Input.bOvertimeTargetVisible))
         {
             if(Input.AttackAllowed&&Input.BasicAttackReady){Result.Intent=ELDCampIntent::RequestBasicAttack;}
         }

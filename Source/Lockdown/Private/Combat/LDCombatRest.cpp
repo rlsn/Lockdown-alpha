@@ -108,11 +108,13 @@ int32 ALDCombatDirector::CancelAllForPhase(const FLDGameplayWritePermit& Permit)
     if (!Mode || Mode->ValidateWritePermit(Permit,ELDCommitPhase::RespawnsAndWorld)!=ELDCommitReject::None) { return INDEX_NONE; }
     const int64 NowMs=Mode->GetAuthorityNowMs();
     // Future effects end as CancelledByPhase: no hit, break, heal, repayment or death is produced for them.
-    const int32 Cancelled=Projectiles.Num()+PendingHits.Num()+Zones.Num()+GroundEffects.Num();
+    const int32 Cancelled=Projectiles.Num()+PendingHits.Num()+Zones.Num()+GroundEffects.Num()+GroundStates.Num();
     Projectiles.Reset();
     PendingHits.Reset();
     Zones.Reset();
     GroundEffects.Reset();
+    // Ground states end with the phase whatever their owner's fate (环卫罢工 keeps them to the segment's end, not past it).
+    GroundStates.Reset();
     MonsterStrikes.Reset();
     ContactMotion.Reset();
     PendingContacts.Reset();

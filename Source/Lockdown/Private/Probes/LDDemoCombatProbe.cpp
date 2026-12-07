@@ -596,11 +596,11 @@ public:
                 }
                 return true;
             }
-            // The hotspot is fixed to one that touches neither bodies nor combat (the livestream only publishes positions):
-            // a voted typhoon, swap, bumper or pinball would move the duelists off their routes.
+            // No hotspot in any segment: a voted fog, typhoon, swap, bumper or pinball would change the duelists' routes and
+            // fights under the asserted movement, combat, respawn and skills.
             ALDGameMode* Mode = PC.GetWorld() ? PC.GetWorld()->GetAuthGameMode<ALDGameMode>() : nullptr;
-            if (!Mode) { return Fail(TEXT("Start"), TEXT("The Listen Host has no authority game mode to fix the hotspot")); }
-            Mode->DevDailyPreset = ELDDailyModifier::Livestream;
+            if (!Mode) { return Fail(TEXT("Start"), TEXT("The Listen Host has no authority game mode to turn hotspots off")); }
+            Mode->bDevDailyOff = true;
             if (!Mark(TEXT("LobbyConfigured.json"))) { return Finish(); }
             bLobbyConfigured = true;
         }
