@@ -531,6 +531,7 @@ struct FLDBodyCombatState
     int64 MonsterNextAttackAtMs=0;         // contenders keep their cadence on the persistent record
     int64 DashUntilMs=0;
     FLDCombatBodyRef LastAttackTarget;
+    int64 LastAttackTargetAtMs=0;          // when the basic at LastAttackTarget started (CB-02: it pins a dash only while fresh)
     // Released action and last landed hit of this life for the visible action cue.
     FLDCombatCueFacts Cues;
     // Source of the last released action (the visible Cast cue's ability once its windup released).
@@ -1243,6 +1244,8 @@ public:
     // A self release's bag stands this far behind its caster (opposite the aim).
     static constexpr double SelfBagBehindCm=150.;
     static constexpr int64 LockMissCooldownMs=1000;
+    // The share of its momentum cost a locked miss pays (rounded up); the receipt text reads it (CB-04).
+    static constexpr int64 LockMissMomentumShareBp=5000;
     // A reflected flight: at most this many reflections, each keeping ReflectKeepBp of the payload.
     static constexpr int32 MaxFlightReflections=2;
     static constexpr int64 ReflectKeepBp=7000;

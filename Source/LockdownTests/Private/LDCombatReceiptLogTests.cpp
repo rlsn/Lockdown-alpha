@@ -1,5 +1,6 @@
 #include "Audio/LDAudioCueTracker.h"
 #include "Audio/LDAudioTypes.h"
+#include "Combat/LDCombatDirector.h"
 #include "Framework/LDCombatReceiptLog.h"
 #include "Misc/AutomationTest.h"
 #include "UI/LDHUDModel.h"
@@ -99,6 +100,42 @@ bool FLDCombatReceiptBurstTest::RunTest(const FString& Parameters)
     Full.Push(BurstReceipt(200,ELDCombatEntry::Q,ELDCombatPhase::Accepted,ELDCombatReject::None));
     Full.ReadSince(Behind,Arrived);
     TestTrue(TEXT("A receipt after Clear continues the serial"),Arrived.Num()==1&&Arrived[0].DirectSequence==200&&Behind==Full.Serial());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatRefusalFeedbackTest,"Lockdown.Rules.CombatRefusalFeedback",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDCombatRefusalFeedbackTest::RunTest(const FString& Parameters)
+{
+    // FB-05: a server refusal of a slot press sounds the reject cue, throttled so a held key cannot spam it.
+    FLDAudioCueTracker Tracker;
+    TArray<ELDAudioCue> Out;
+    Tracker.ObserveCombatRefusal(BurstReceipt(1,ELDCombatEntry::Q,ELDCombatPhase::Rejected,ELDCombatReject::Cooldown),4,1,10.,Out);
+    TestTrue(TEXT("A refused Q sounds the reject cue"),Out==TArray<ELDAudioCue>({ELDAudioCue::UIReject}));
+    Out.Reset();
+    Tracker.ObserveCombatRefusal(BurstReceipt(2,ELDCombatEntry::Q,ELDCombatPhase::Rejected,ELDCombatReject::Cooldown),4,1,10.1,Out);
+    TestTrue(TEXT("A held key's next refusal inside the repeat window stays quiet"),Out.IsEmpty());
+    Tracker.ObserveCombatRefusal(BurstReceipt(3,ELDCombatEntry::W,ELDCombatPhase::Rejected,ELDCombatReject::MomentumShort),4,1,
+        10.+FLDAudioCueTracker::RejectRepeatSeconds,Out);
+    TestTrue(TEXT("After the window a refusal sounds again"),Out==TArray<ELDAudioCue>({ELDAudioCue::UIReject}));
+    Out.Reset();
+    Tracker.ObserveCombatRefusal(BurstReceipt(4,ELDCombatEntry::Basic,ELDCombatPhase::Rejected,ELDCombatReject::OutOfRange),4,1,20.,Out);
+    Tracker.ObserveCombatRefusal(BurstReceipt(5,ELDCombatEntry::E,ELDCombatPhase::Rejected,ELDCombatReject::Cancelled),4,1,21.,Out);
+    Tracker.ObserveCombatRefusal(BurstReceipt(6,ELDCombatEntry::E,ELDCombatPhase::Accepted,ELDCombatReject::None),4,1,22.,Out);
+    Tracker.ObserveCombatRefusal(BurstReceipt(7,ELDCombatEntry::E,ELDCombatPhase::Rejected,ELDCombatReject::Cooldown),3,1,23.,Out);
+    TestTrue(TEXT("A basic, a cancel, an acceptance and another match's refusal stay quiet"),Out.IsEmpty());
+
+    // CB-04: a locked release that whiffed says so and what it cost, from the director's miss terms.
+    const FLDCombatActionReceipt Whiff=BurstReceipt(8,ELDCombatEntry::Q,ELDCombatPhase::Rejected,ELDCombatReject::LockMissOutOfRange);
+    const FString Notice=LDHUD::CombatReceiptNotice(Whiff);
+    const FString Seconds=FString::Printf(TEXT("冷却 %lld 秒"),ALDCombatDirector::LockMissCooldownMs/1000);
+    TestTrue(TEXT("The whiff notice names the whiff, the momentum paid and the cooldown"),Notice.Contains(TEXT("打空"))
+        &&Notice.Contains(TEXT("劲"))&&Notice.Contains(Seconds)&&!Notice.Contains(TEXT("未执行")));
+    TestTrue(TEXT("Each whiff cause reads differently from a plain range refusal"),
+        LDHUD::CombatRejectText(ELDCombatReject::LockMissOutOfRange)!=LDHUD::CombatRejectText(ELDCombatReject::OutOfRange)
+        &&LDHUD::CombatRejectText(ELDCombatReject::LockMissBlocked)!=LDHUD::CombatRejectText(ELDCombatReject::LockMissBroken)
+        &&!LDHUD::CombatRejectText(ELDCombatReject::LockMissBroken).StartsWith(TEXT("未知")));
+    TestTrue(TEXT("The slot flash of a whiff says it whiffed"),
+        LDHUD::CombatReceiptSlotNotice(Whiff,{},0).Contains(TEXT("打空")));
     return true;
 }
 #endif

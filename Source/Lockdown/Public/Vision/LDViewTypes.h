@@ -36,7 +36,8 @@ namespace LDObservation
     // 33 optionally carries damage for a visible hit on an unlimited-health VFX test target.
     // 34 carries a successful cleanse independently of other body events.
     // 35 carries field pickup kinds and the observer's active runes.
-    // 36 adds the ControlImmune/PushSteady cue flags (also own) and the Resisted body event (ST-01).
+    // 36 adds the ControlImmune/PushSteady cue flags (also own) and the Resisted body event (ST-01), and the Immune body
+    // event (ST-02).
     constexpr uint32 Schema = 36;
     constexpr uint8 RuneSightFlag = 1U << uint8(ELDFieldPickupKind::Stealth);
     constexpr uint8 RuneStealthBrokenFlag = 1U;
@@ -61,9 +62,10 @@ namespace LDObservation
     constexpr uint8 MaxCreationCue = CueZapped;
     // FLDObservedUnitView::EventCue, a body event without a hit: turned back by a reflect stance; claimed by an attaching
     // release; a hard control or push resisted (cut short or refused by diminishing returns, the control budget or a steady
-    // stance; ST-01). Each shows for RecentHitWindowMs.
-    enum EBodyEvent : uint8 { EventRebound = 1, EventAttached = 2, EventResisted = 4 };
-    constexpr uint8 MaxBodyEvent = EventResisted;
+    // stance; ST-01); a hostile hit nullified by respawn protection (ST-02: nothing harmed, so no hit cue). Each shows for
+    // RecentHitWindowMs.
+    enum EBodyEvent : uint8 { EventRebound = 1, EventAttached = 2, EventResisted = 4, EventImmune = 5 };
+    constexpr uint8 MaxBodyEvent = EventImmune;
     // Presented by SetBodyEvent with its own timestamp, so a rebound or attachment cannot hide a cleanse. Never an EventCue.
     constexpr uint8 EventCleansed = 3;
     // Square display cells sampled over the native ground bounds with padding as needed. Low bit first.

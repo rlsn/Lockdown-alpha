@@ -140,6 +140,11 @@ bool FLDControlFeelPreInputTest::RunTest(const FString& Parameters)
         FMath::IsNearlyEqual(ClampInnateDashDistance(450.0, FVector::ZeroVector, FVector(1, 0, 0), FVector(200, 0, 0), true), 450.0, 1e-4));
     TestTrue(TEXT("Dashing away into open ground preserves the full 450cm dash"),
         FMath::IsNearlyEqual(ClampInnateDashDistance(450.0, FVector::ZeroVector, FVector(-1, 0, 0), FVector(200, 0, 0), false), 450.0, 1e-4));
+    // CB-02: the last basic target pins the dash only while that swing is inside the combat window.
+    TestTrue(TEXT("A basic target attacked within the combat window still pins the dash"),
+        AttackTargetStillEngaged(1000, 6000, 5000) && AttackTargetStillEngaged(1000, 1000, 5000));
+    TestTrue(TEXT("A target abandoned past the combat window, or never attacked, no longer pins the dash"),
+        !AttackTargetStillEngaged(1000, 6001, 5000) && !AttackTargetStillEngaged(0, 10, 5000) && !AttackTargetStillEngaged(2000, 1000, 5000));
     return true;
 }
 
@@ -425,6 +430,27 @@ bool FLDControlFeelAutoAttackAfterCastTest::RunTest(const FString& Parameters)
     Remember(AutoAttack);
     Receive(AutoAttack,ELDOrderStatus::Rejected,ELDOrderFailure::TargetUnavailable);
     TestEqual(TEXT("An ordinary attack refusal still posts its notice"),PC->FeedbackSerial(),NoticeBefore+1);
+
+    // CB-01 review: a press that replaces a walk into cast range also drops the Shift steps behind that walk, as a newer
+    // non-Shift order does; none of them may start while the press winds up.
+    {
+        ULDNavigationComponent::FActiveOrder Walk;
+        Walk.Request.Kind=ELDSpatialOrderKind::CastPoint;
+        Walk.Request.Identity={1,1,8,1};
+        Nav.ActiveOrder=MoveTemp(Walk);
+        ULDNavigationComponent::FQueuedStep Behind;
+        Behind.Order.Kind=ELDSpatialOrderKind::MoveGround;
+        Behind.Order.Identity={1,1,9,1};
+        Behind.Serial=++Nav.QueueStepSerial;
+        Nav.Queue.Add(MoveTemp(Behind));
+        TestTrue(TEXT("The fixture walks into cast range with a Shift step behind it"),Nav.IsActiveCastOrderInFlight()&&Nav.QueuedSteps()==1);
+        Nav.SupersedeCastOrder();
+        TestTrue(TEXT("A superseded walk takes its Shift-queued steps with it"),!Nav.IsActiveCastOrderInFlight()&&Nav.QueuedSteps()==0);
+    }
+    // CB-01 review: a buffered step waits only behind a walk an earlier buffered step started; otherwise it goes.
+    TestTrue(TEXT("A step pressed before a walk its flush started waits behind that walk"),LDCombatPreInput::FlushWaitsForWalk(true,true));
+    TestTrue(TEXT("A step not behind such a walk, or a walk that already ended, does not wait"),
+        !LDCombatPreInput::FlushWaitsForWalk(false,true)&&!LDCombatPreInput::FlushWaitsForWalk(true,false));
     return true;
 }
 

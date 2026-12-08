@@ -45,9 +45,15 @@ public:
     static constexpr int32 FieldCountdownTicks = 10;
     // While any emblem is carried, the carrier ping sounds this often, the first one this long after the pickup.
     static constexpr int64 CarrierPingMs = 5000;
+    // FB-05: a server refusal of an own slot press sounds the reject cue at most this often, so a held key cannot spam it.
+    static constexpr double RejectRepeatSeconds = 0.5;
 
     void Observe(const FLDAudioFrame& Frame, TArray<ELDAudioCue>& Out);
     void ObserveCombatReceipt(const FLDCombatActionReceipt& Receipt, uint32 OwnMatch, uint32 OwnLife, TArray<ELDAudioCue>& Out);
+    // FB-05: the own Direct Q/W/E/dash press the server refused (the receipts the slot flashes for, LDHUD::CombatReceiptSlotNotice)
+    // sounds UIReject, at most once per RejectRepeatSeconds of local time.
+    void ObserveCombatRefusal(const FLDCombatActionReceipt& Receipt, uint32 OwnMatch, uint32 OwnLife, double LocalSeconds,
+        TArray<ELDAudioCue>& Out);
 private:
     void ObservePublic(const FLDAudioFrame& Frame, TArray<ELDAudioCue>& Out);
     // Each compares the public view with the last sample of the same match; Remember then keeps it for the next one.
@@ -106,6 +112,7 @@ private:
     uint32 CastMatch = 0;
     uint32 CastLife = 0;
     TArray<uint64, TInlineAllocator<16>> CastKeys;
+    double LastRejectAt = -1e9;
 };
 
 namespace LDAudio

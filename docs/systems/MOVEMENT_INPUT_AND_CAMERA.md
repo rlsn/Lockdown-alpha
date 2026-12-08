@@ -13,7 +13,9 @@
 - 预输入队列在客户端与服务器各一份，覆盖全部目标模式；死亡、换局、`S` 或过期清空并回执。
   过期回执为 `PreInputExpired`（技能格闪字并出提示），`S` 与被挤掉的仍是静默的 `Cancelled`。
 - 走向施法距离的施法订单不缓冲输入（`ShouldBufferPreInput`）：途中的冲刺与技能键立即判定，被接受即以 `Superseded`
-  结束这次走位施法（`SupersedeCastWalk` → `ULDNavigationComponent::SupersedeCastOrder`，正在冲刺时不刹停）；被拒的按键不动走位。
+  结束这次走位施法（`SupersedeCastWalk` → `ULDNavigationComponent::SupersedeCastOrder`，正在冲刺时不刹停），并像新的非 Shift
+  指令一样清掉排在走位后面的 Shift 步骤；被拒的按键不动走位。预输入队列里的前一步开始走位时，它后面早先按下的那一步
+  标记 `bBehindWalk`，等这次走位结束再判定，不在同一帧把刚开始的走位顶掉。
 
 ## 瞄准与寻路
 
@@ -60,6 +62,8 @@
   朝离开拐角的方向最多转 `DashSlipDegrees`，让胶囊绕过拐角至多一个半径，距离不变，新直线须畅通、不贴着台阶以上的落差、落点合法；
   否则保持原方向，撞上后沿墙滑行。根运动每帧只走一段直线、先快后慢的冲刺首帧就走完一大段，所以只转向不拐弯。
 - 贴脸截断（`ClampInnateDashDistance`）：D 冲刺方向锥内有钉住的目标时停在普攻舒适距离；已在距离内时跳过零距离根运动但照常结算冲刺触发。
+  没有钉住目标时用上一次普攻的目标，但只在那次普攻起手后的战斗窗口（`MOMENTUM.IdleDelayMs`）内算数，过期即清除（CB-02）；
+  截成零距离时本人头上飘“贴身，没冲出去”（`Cues.LastDashStoppedAtMs`）。
 - 冲刺途中下达的订单（含暂态 `InvalidGround` / `NoCompletePath`）保留到落地帧重规划。
 - **位移牌的方向**（`LDCombatSourceRules::CraftDashHeading`）：方向技能沿瞄准方向，地面与锁定技能朝落点或目标；对自身释放的技能取按下时光标的方向
   （`ALDPlayerController::PointerHeading`，只有会位移施法者的技能保留，见 `SelfReleaseAim`），接受时转身朝它，后撤牌朝它的反方向冲，

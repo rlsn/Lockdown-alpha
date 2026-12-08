@@ -446,3 +446,16 @@ void FLDAudioCueTracker::ObserveCombatReceipt(const FLDCombatActionReceipt& Rece
     CastKeys.Add(Key);
     LDAudio::AddUnique(Out, ELDAudioCue::SelfDash);
 }
+
+void FLDAudioCueTracker::ObserveCombatRefusal(const FLDCombatActionReceipt& Receipt, uint32 OwnMatch, uint32 OwnLife, double LocalSeconds,
+    TArray<ELDAudioCue>& Out)
+{
+    if (OwnMatch == 0 || OwnLife == 0 || Receipt.Generation != OwnMatch || Receipt.Life != OwnLife) { return; }
+    const bool bSlot = Receipt.Entry == ELDCombatEntry::Q || Receipt.Entry == ELDCombatEntry::W || Receipt.Entry == ELDCombatEntry::E
+        || Receipt.Entry == ELDCombatEntry::Dash;
+    if (!bSlot || Receipt.Phase != ELDCombatPhase::Rejected || Receipt.Origin != ELDCombatRequestOrigin::Direct
+        || Receipt.Reject == ELDCombatReject::None || Receipt.Reject == ELDCombatReject::Cancelled) { return; }
+    if (LocalSeconds - LastRejectAt < RejectRepeatSeconds) { return; }
+    LastRejectAt = LocalSeconds;
+    LDAudio::AddUnique(Out, ELDAudioCue::UIReject);
+}

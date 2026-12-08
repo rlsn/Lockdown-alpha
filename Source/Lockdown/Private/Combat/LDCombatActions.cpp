@@ -566,6 +566,7 @@ FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& 
     Action.BasicIntervalMs=Timing.Value->IntervalMs;
     Body->Action=Action;
     Body->LastAttackTarget=Target;
+    Body->LastAttackTargetAtMs=Now;
     Body->BasicTiming=Timing.Value.GetValue();
     MarkEngaged(*Body,Now);
     ++Body->StateRevision;
@@ -848,6 +849,9 @@ bool ALDCombatDirector::FlushPreInputQueues(const FLDGameplayWritePermit& Permit
             if (Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability) { break; }
             // CB-01: a walk into cast range does not hold the next buffered step; that step replaces the walk.
             auto* PC=Mode->FindContenderController(Entity);
+            // A step pressed before a walk an earlier buffered step started waits behind it instead of ending it unseen.
+            if (LDCombatPreInput::FlushWaitsForWalk(Record->PreInputQueue[0].bBehindWalk,
+                PC && PC->Navigation && PC->Navigation->IsActiveCastOrderInFlight())) { break; }
             FPendingCombatIntent Head=MoveTemp(Record->PreInputQueue[0]);
             Record->PreInputQueue.RemoveAt(0);
             if (Head.CastMode==ELDCombatPreInputMode::Direct)
@@ -863,6 +867,11 @@ bool ALDCombatDirector::FlushPreInputQueues(const FLDGameplayWritePermit& Permit
             else if (PC && PC->Navigation)
             {
                 if (!PC->Navigation->ActivateBufferedCast(Head.SpatialOrder,Head.Action,Permit,Error)) { return false; }
+                if (PC->Navigation->IsActiveCastOrderInFlight())
+                {
+                    if (auto* Waiting=FindRecord(Entity))
+                    { for (FPendingCombatIntent& Behind : Waiting->PreInputQueue) { Behind.bBehindWalk=true; } }
+                }
             }
             // Extend any second buffered step's expiry while the first popped step begins winding up or approaching.
             Record=FindRecord(Entity);
@@ -1366,6 +1375,9 @@ bool ALDCombatDirector::ReleaseBasic(ALDCharacter& Actor, FLDBodyCombatState& Bo
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_BASIC_RELEASE token=%llu outcome=refused reason=%u"),Action.Token,uint32(Outcome));
         // A Direct swing's refusal is counted when its receipt turns Rejected (StoreReceipt); a Nav-origin one only here.
         if (Action.Key.Origin!=ELDCombatRequestOrigin::Direct) { LedgerActionRefused(Body.Victim.EntityId,Outcome); }
+        // CB-05: a swing that lost sight of a standing target tells its owner it missed (owner-only cue).
+        if (Body.Victim.Kind==ELDVictimKind::Contender && LDCombatSourceRules::BasicReleaseMissed(Gate))
+        { Body.Cues.LastMissAtMs=Mode->GetAuthorityNowMs(); }
         FinishAction(Body,Outcome,false);
         return true;
     }
@@ -1733,7 +1745,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             Reject=bInReach ? ELDCombatReject::Blocked : ELDCombatReject::OutOfRange;
             if (bLockedBody)
             {
-                const int64 MissP2=FMath::Min(FMath::Max<int64>(Body.Resources.MomentumP2,0),(Gate.MomentumCostP2+1)/2);
+                // CB-04: the receipt says the release whiffed (and so paid), not that it never ran.
+                Reject=bBroken ? ELDCombatReject::LockMissBroken : bInReach ? ELDCombatReject::LockMissBlocked : ELDCombatReject::LockMissOutOfRange;
+                const int64 MissP2=FMath::Min(FMath::Max<int64>(Body.Resources.MomentumP2,0),(Gate.MomentumCostP2*LockMissMomentumShareBp+9999)/10000);
                 if (MissP2>0) { GrantMomentum(Body,-MissP2,ELDMomentumBook::Spent); }
                 if (!Record->bUnlimitedSkills) { Track->ReadyAtMs=FMath::Max(Track->ReadyAtMs,Now+LockMissCooldownMs); }
                 ++Body.StateRevision;
@@ -2161,6 +2175,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 {
                     bHasEnemy=PC->Navigation->ReadPinnedTargetFoot(EnemyCenterCm);
                 }
+                // CB-02: a basic target abandoned longer than the combat window no longer pins the dash.
+                if (!bHasEnemy && Body.LastAttackTarget.IsValid()
+                    && !LDCombatPreInput::AttackTargetStillEngaged(Body.LastAttackTargetAtMs,Now,Content->Get().Parameters.Momentum.IdleDelayMs))
+                { Body.LastAttackTarget=FLDCombatBodyRef(); }
                 if (!bHasEnemy && Body.LastAttackTarget.IsValid())
                 {
                     ALDCharacter* TargetActor=nullptr;
@@ -2177,6 +2195,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 }
             }
             const bool bClampedZeroStop=Distance<=0.;
+            // CB-02: the own body is told its dash stopped against the enemy right ahead (owner-only cue).
+            if (bClampedZeroStop && bInnate && PlannedDistance>0.) { Body.Cues.LastDashStoppedAtMs=Now; }
             int64 DashDurationMs=bClampedZeroStop ? 1
                 : PlannedDistance>0. && Distance<PlannedDistance
                     ? FMath::Max<int64>(1,FMath::RoundToInt64(double(Effect.DurationMs)*(Distance/PlannedDistance)))

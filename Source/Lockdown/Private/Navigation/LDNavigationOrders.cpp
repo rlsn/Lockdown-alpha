@@ -2083,5 +2083,7 @@ void ULDNavigationComponent::SupersedeCastOrder()
     const auto* PC=Controller();
     const auto* Body=PC?::Cast<ALDCharacter>(PC->GetPawn()):nullptr;
     const auto* Move=Body?::Cast<ULDCharacterMovementComponent>(Body->GetCharacterMovement()):nullptr;
+    // Like a newer non-Shift order, the press also replaces the Shift steps behind the walk: none starts while it winds up.
+    ClearQueue(ELDOrderFailure::Superseded);
     EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::Superseded,!(Move && Move->IsDashing()));
 }

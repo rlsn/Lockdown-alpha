@@ -142,7 +142,11 @@ enum class ELDCombatReject : uint8
     // K12: the release costs health the body cannot pay and live.
     HealthShort,
     // CB-01: a buffered pre-input press whose hold window ran out before the previous action let it start.
-    PreInputExpired
+    PreInputExpired,
+    // CB-04: a locked skill on a body whiffed at its release (it paid half its momentum and its cooldown runs
+    // ALDCombatDirector::LockMissCooldownMs): its target left the reach plus LockSlackCm, sight to it broke, or it broke
+    // the lock (lock_break) during the windup.
+    LockMissOutOfRange, LockMissBlocked, LockMissBroken
 };
 
 // Owner-only receipt. A Rejected receipt may still carry bProtectionRemoved: the intent broke protection.
@@ -530,6 +534,11 @@ struct FLDCombatCueFacts
     // Owner-only timestamp of the last tactical world pickup (slipper drop or recovery orb) in this life.
     UPROPERTY() int64 LastPickupAtMs=0;
     UPROPERTY() int64 LastRecoveryPackAtMs=0;
+    // Owner-only (CB-05): the last own basic that swung at nothing because its committed target left sight during the
+    // windup; 0 = none in this life.
+    UPROPERTY() int64 LastMissAtMs=0;
+    // Owner-only (CB-02): the last innate dash clamped to no distance by an enemy right ahead; 0 = none in this life.
+    UPROPERTY() int64 LastDashStoppedAtMs=0;
     // Owner-only receipt of the last rune taking effect on this body (a refresh of an active rune stamps it again) and its
     // ELDFieldPickupKind.
     UPROPERTY() int64 LastRuneAtMs=0;

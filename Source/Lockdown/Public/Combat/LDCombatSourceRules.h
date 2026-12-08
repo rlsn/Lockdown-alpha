@@ -118,6 +118,9 @@ namespace LDCombatSourceRules
     // gone (dead or dying, left the match, respawned as a new life or body) or no longer observed; Blocked when sight to it
     // is obstructed; None: the swing lands at any distance.
     LOCKDOWN_API ELDCombatReject BasicReleaseGate(const FLDBasicReleaseInput& Input);
+    // CB-05: the swing missed rather than being cancelled: the committed target life still stands and is present, and only
+    // sight to it (lost or obstructed during the windup) ended the swing. The attacker is told "未命中".
+    LOCKDOWN_API bool BasicReleaseMissed(const FLDBasicReleaseInput& Input);
 
     // A build change touches the skill DefinitionId winding up in Entry when the entry's learned active or its 非攻击 toggle
     // changes or the cards on that skill differ: its terms, read at cast start and again at release, would change in between.

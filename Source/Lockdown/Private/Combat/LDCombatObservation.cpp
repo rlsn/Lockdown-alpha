@@ -60,6 +60,10 @@ void ALDCombatDirector::CueCreation(const FGuid& Key, uint8 Cue, const FVector& 
 void ALDCombatDirector::CueBody(FLDBodyCombatState& Body, uint8 Event, int64 NowMs)
 {
     if (Event==0 || Event>LDObservation::MaxBodyEvent || Body.bPendingDeath) { return; }
+    // One slot: a resist (or an immune nullification) in the same tick never hides a rebound or attachment, whose cue
+    // carries its own effect and sound.
+    const auto Strong=[](uint8 Cue) { return Cue==LDObservation::EventRebound || Cue==LDObservation::EventAttached; };
+    if (!Strong(Event) && Body.Cues.LastEventCueAtMs==NowMs && Strong(Body.Cues.LastEventCue)) { return; }
     Body.Cues.LastEventCue=Event;
     Body.Cues.LastEventCueAtMs=NowMs;
     MarkViewChanged(Body.Victim.EntityId);

@@ -583,6 +583,9 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         // Committed positive damage (absorbed included) is the owner's assist contribution; controls record in CommitControl.
         if (Damage.DamageP2>0) { RecordAssistContribution(*Body,Hit.CreditOwner,NowMs); }
     }
+    // ST-02: a hostile hit that respawn protection nullified shows "免疫" on the body instead of nothing.
+    else if (bProtected && Hit.SourceEntity!=Body->Victim.EntityId && !Hit.bSilent && !Hit.bPeriodic)
+    { CueBody(*Body,LDObservation::EventImmune,NowMs); }
     // Camp retaliation consumes the committed hostile damage or control; misses and zero contact never aggro.
     if ((Damage.DamageP2>0 || bControlled) && Hit.Target.Victim.Kind==ELDVictimKind::CampMember)
     {

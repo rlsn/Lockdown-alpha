@@ -47,6 +47,16 @@ bool LDCombatPreInput::ShouldClearForHardControl(int64 ControlExpiresAtMs, int64
     return ControlExpiresAtMs > WindupReleaseAtMs && ControlExpiresAtMs - WindupReleaseAtMs > HoldWindowMs;
 }
 
+bool LDCombatPreInput::AttackTargetStillEngaged(int64 AttackedAtMs, int64 NowMs, int64 CombatWindowMs)
+{
+    return AttackedAtMs > 0 && NowMs >= AttackedAtMs && NowMs - AttackedAtMs <= FMath::Max<int64>(0, CombatWindowMs);
+}
+
+bool LDCombatPreInput::FlushWaitsForWalk(bool bHeadBehindWalk, bool bWalkInFlight)
+{
+    return bHeadBehindWalk && bWalkInFlight;
+}
+
 double LDCombatPreInput::ClampInnateDashDistance(double PlannedDistanceCm, const FVector& StartFootCm,
     const FVector& Direction, const FVector& EnemyCenterCm, bool bHasPassThroughCard)
 {

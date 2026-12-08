@@ -343,6 +343,13 @@ ELDCombatReject LDCombatSourceRules::BasicReleaseGate(const FLDBasicReleaseInput
     return ELDCombatReject::None;
 }
 
+bool LDCombatSourceRules::BasicReleaseMissed(const FLDBasicReleaseInput& Input)
+{
+    if (Input.bAttackBlocked || !Input.bTauntAllows || Input.bSelf || !Input.Committed.IsValid() || Input.Current!=Input.Committed
+        || Input.bCurrentPendingDeath || !Input.bTargetPresent) { return false; }
+    return !Input.bObserved || !Input.bClearSight;
+}
+
 int64 LDCombatSourceRules::ReduceReadyAt(int64 ReadyAtMs, int64 NowMs, int64 AmountMs)
 {
     if (AmountMs<=0 || ReadyAtMs<=NowMs) { return ReadyAtMs; }

@@ -1359,6 +1359,9 @@ bool FLDDemoVisionActionCueTest::RunTest(const FString& Parameters)
         Event.EventCue = LDObservation::EventAttached;
         Event.EventCueAgePlusOneMs = 1;
         TestTrue(TEXT("A body event is public with its age"), LDObservation::ValidateUnit(Event, Error));
+        Event.EventCue = LDObservation::EventImmune;
+        TestTrue(TEXT("A hit nullified by protection is a public body event (ST-02)"), LDObservation::ValidateUnit(Event, Error));
+        Event.EventCue = LDObservation::EventAttached;
         Event.RecentCleanseAgePlusOneMs = LDObservation::RecentHitWindowMs + 1;
         TestFalse(TEXT("A stale cleanse is rejected"), LDObservation::ValidateUnit(Event, Error));
         Event.RecentCleanseAgePlusOneMs = 0;
