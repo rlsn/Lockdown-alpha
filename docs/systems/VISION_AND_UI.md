@@ -75,6 +75,7 @@
   不到期的护盾在本人状态与公开状态里都不带到期时间；掏兜只画在本帧可见的那名携带者上；
   游斗、掏兜与接盘的一行提示由 `LDHUD::MilestoneNotices` 比对本局计数（`LeashHeldCount`、`KnockedCount`、`KnockedOffCount`、`FLDOwnerPacingView::TakeoverCount`）得出；
   画地读 `FLDOwnerPacingView::ZoneContestMask`，由本机 `ALDGameState::ShowViewerZoneContests` 与 `ALDShowdownRingMarker::ShowSafeTint` 改圈线材质色（不动光效）；补刀从本人档位与 `MILESTONE.FinisherHPRatio` 在本地给野怪血条换色。
+  个人委托（D3）只在本人 `FLDOwnerPacingView::Commission` 里（GameMode 在揭示、进度、被抢作废、完成、过期时刷新，只发给所属玩家）：小地图对每个未清未作废的委托营地画青色方框（大野再套一圈外框，区别于公开标记的紫环），世界标牌给它们挂青色「委」牌与段末倒计时，最近一处离屏的委托营地另有边缘箭头；揭示、高档进度、被抢作废与过期由 `FEventFeed` 比对本人委托视图写进②个人提示，完成由野外奖励提示（「委托完成：+N 经验」）写出，都不进公开事件流。
 - **白板技能的显示**：名称由 `LDHUD::CraftedName` 给出（配方名，否则「投送·主构筑牌」）；说明由 `LDHUD::CraftDescription` 从投送与已装牌生成，不按技能 id 写死；
   图标由 `LDHUD::ComposedIcon` 组合（配方或投送底图 + 主构筑牌徽记 + 元素角标）。
   对手只看到你的投送方式与元素（`FLDObservedActivesView::Elements`），看不到构筑牌；只有死亡回放的致命一行（`FLDDeathRecapView::FatalCards`，只发给死者）写出完整组合。

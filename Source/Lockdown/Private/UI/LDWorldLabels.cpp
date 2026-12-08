@@ -1768,6 +1768,21 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             }
             for(const FLDLockerView& Locker:Match.Lockers)
             {Plate(Locker.PositionCm,TEXT("柜"),LDTerms::Locker,LDBroadcast::Orange,Locker.ClosesAtT-T,Locker.bChanneling?2.f:-1.f,LDBroadcast::Orange);}
+            // D3 personal commission (owner view only): a teal 委 plate over each camp still to clear, and the nearest one off
+            // screen gets the edge arrow.
+            if(Own.Pacing.Commission.IsOpen())
+            {
+                const FLDCommissionView& Commission=Own.Pacing.Commission;
+                const FLinearColor Ink=LDHUD::CommissionColor();
+                const FLDCommissionCampView* Nearest=nullptr;
+                for(const FLDCommissionCampView& Camp:Commission.Camps)
+                {
+                    if(Camp.bDone||Camp.bVoid){continue;}
+                    Plate(Camp.PositionCm,LDTerms::CommissionGlyph,Camp.bElite?LDTerms::CommissionEliteCamp:LDTerms::CommissionMidCamp,Ink,Commission.EndsAtT-T,-1.f,Ink);
+                    if(!OnScreen(Camp.PositionCm)&&(!Nearest||FVector::DistSquared2D(OwnAt,Camp.PositionCm)<FVector::DistSquared2D(OwnAt,Nearest->PositionCm))){Nearest=&Camp;}
+                }
+                if(Nearest){EdgeMark(Nearest->PositionCm,LDTerms::CommissionGlyph,Ink,Commission.EndsAtT-T);}
+            }
             // Turf Rush (App Spec §2.2): the turf's block (orange while it is the goal) with the own spray bar in the own seat
             // ink and, while it is shut, the seconds until it opens; the gate's block, gold while the player carries; every
             // emblem out as a gold diamond at its public position, ringed in its carrier's seat ink, or struck with its

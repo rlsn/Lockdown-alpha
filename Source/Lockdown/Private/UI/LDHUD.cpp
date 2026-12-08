@@ -3813,6 +3813,7 @@ void ULDHUD::RefreshEventFeed(const ALDGameState& Public,const FLDOwnerState& Ow
     // The own claim only counts within this match; a previous match's serial never names this drop.
     Input.OwnAirdropClaimSerial=Own.Match==Public.PublicMatch.Generation?Own.Growth.AirdropClaimedSerial:0;
     Input.OwnFieldRewards=Own.Match==Public.PublicMatch.Generation?&Own.Growth.Progression.FieldRewards:nullptr;
+    Input.OwnCommission=Own.Match==Public.PublicMatch.Generation?&Own.Pacing.Commission:nullptr;
     ALDPlayerController* Owner=Cast<ALDPlayerController>(GetOwningPlayer());
     if(Owner){Input.OwnReactionAssists=&Owner->ReactionAssists;Input.SeatDepartures=&Owner->PendingSeatDepartures;}
     Input.OwnLife=Own.Match==Public.PublicMatch.Generation?Own.Life:0;

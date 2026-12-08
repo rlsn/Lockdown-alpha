@@ -353,6 +353,8 @@ FLDAISelfReadResult ALDGameMode::ReadAISelf(const FLDAIContenderBinding& Binding
         Result.Self = Pair.Value.State;
         if (!ProjectLife(*PC, Result.Self, Result.Error)) { return Result; }
         Result.Self.Match = MatchContext.Generation;
+        // D3: the own commission as of this read (the owner view's, refreshed).
+        FieldCommissions.View(Result.Self.ContenderId, Result.Self.Pacing.Commission);
         Result.Succeeded = true;
         return Result;
     }

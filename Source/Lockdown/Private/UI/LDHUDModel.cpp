@@ -440,6 +440,10 @@ FLinearColor LDHUD::MarkerColor()
 {
     return FLinearColor(.74f,.48f,1.f);
 }
+FLinearColor LDHUD::CommissionColor()
+{
+    return FLinearColor(.20f,.90f,.82f);
+}
 FString LDHUD::BossDownLine(const FLDBossView& Boss,const FGuid& Self,const FString& KillerName,const FString& BossName)
 {
     const FString Name=BossName.IsEmpty()?FString(LDTerms::Boss):BossName;
@@ -625,6 +629,23 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             // Each carrier is told once when he reaches match point with an emblem in hand, however many there are.
             for(const FGuid& Point:MatchPointCarriers(Public))
             {if(!MatchPointWas.Contains(Point)){Add(LDTerms::MatchPoint(Who(Point)),In.Self.IsValid()&&Point==In.Self);}}
+        }
+        // D3: the own personal commission, in the personal lane only: given, a Mid camp done, moved or void, expired.
+        if(In.OwnCommission)
+        {
+            const FLDCommissionView& Own=*In.OwnCommission;
+            TArray<FName> Camps;int32 MidDone=0,Void=0;
+            for(const FLDCommissionCampView& Camp:Own.Camps){Camps.Add(Camp.CampId);MidDone+=!Camp.bElite&&Camp.bDone?1:0;Void+=Camp.bVoid?1:0;}
+            if(bPrimed&&Own.Segment!=0)
+            {
+                if(Own.Segment!=CommissionSegment){if(Own.Phase==ELDCommissionPhase::Open){Prompts.Add(LDTerms::CommissionGiven(Own.EliteRewardXP,Own.MidRewardXP));}}
+                // A completion is told by its field reward (委托：+N 经验).
+                else if(Own.Phase==ELDCommissionPhase::Completed){}
+                else if(Own.Phase!=CommissionPhase&&Own.Phase==ELDCommissionPhase::Expired){Prompts.Add(LDTerms::CommissionExpired());}
+                else if(Own.Phase==ELDCommissionPhase::Open&&(Camps!=CommissionCamps||Void>CommissionVoid)){Prompts.Add(LDTerms::CommissionLost());}
+                else if(Own.Phase==ELDCommissionPhase::Open&&MidDone>CommissionMidDone){Prompts.Add(LDTerms::CommissionProgress(MidDone));}
+            }
+            CommissionSegment=Own.Segment;CommissionPhase=Own.Phase;CommissionCamps=MoveTemp(Camps);CommissionMidDone=MidDone;CommissionVoid=Void;
         }
         bPrimed=true;Phase=Public.Phase;AirdropSerial=Public.Airdrop.Serial;AirdropPhase=Public.Airdrop.Phase;BossPhase=Public.Boss.Phase;
         MarkerSegment=Public.Markers.IsEmpty()?0:Public.Markers[0].Segment;MarkerPhases[0]=MarkerPhases[1]=ELDFieldMarkerPhase::None;
@@ -3764,6 +3785,7 @@ FString LDHUD::FieldRewardEventName(FName Event)
     if(Event==FName(TEXT("arena"))){return LDTerms::Arena;}
     if(Event==FName(TEXT("locker"))){return LDTerms::Locker;}
     if(Event==FName(TEXT("peddler"))){return LDTerms::Peddler;}
+    if(Event==FName(TEXT("camp_commission"))){return LDTerms::Commission;}
     return FString::Printf(TEXT("未知事件 %s"),*Event.ToString());
 }
 FString LDHUD::FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoContentDefinitions* Content)

@@ -4,6 +4,8 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDGrowthDirector.h"
 #include "Development/LDGrowthProtocol.h"
+#include "Framework/LDPlayerController.h"
+#include "World/LDCampDirector.h"
 
 // #198 outer §5 camp markers and map event reward payment. The reveal schedule, draws and claim identity are the pure
 // FLDFieldMarkerState / LDFieldMarkers rules keyed to field progress T; this file only drives them: reveals at the
@@ -38,11 +40,95 @@ bool ALDGameMode::AdvanceFieldMarkers(const FLDGameplayWritePermit& Permit, FStr
     if (!IsFieldRunning()) { return true; }
     const int64 FieldMs = GetFieldNowMs();
     TArray<FLDFieldMarker> Revealed, Expired;
-    if (!FieldMarkers.Advance(FieldMs, Revealed, Expired)) { return true; }
-    for (const FLDFieldMarker& Marker : Expired) { LogMarker(TEXT("EXPIRE"), FieldMarkers, Marker, FieldMs); }
-    for (const FLDFieldMarker& Marker : Revealed) { LogMarker(TEXT("REVEAL"), FieldMarkers, Marker, FieldMs); }
-    bPublicMatchDirty = true;
+    if (FieldMarkers.Advance(FieldMs, Revealed, Expired))
+    {
+        for (const FLDFieldMarker& Marker : Expired) { LogMarker(TEXT("EXPIRE"), FieldMarkers, Marker, FieldMs); }
+        for (const FLDFieldMarker& Marker : Revealed) { LogMarker(TEXT("REVEAL"), FieldMarkers, Marker, FieldMs); }
+        bPublicMatchDirty = true;
+    }
+    // D3: the personal commissions come with the same reveal.
+    AdvanceFieldCommissions(FieldMs);
     return true;
+}
+
+bool ALDGameMode::IsCampDown(FName CampId) const
+{
+    const FLDCampMatchState* State = Camps ? &Camps->GetState() : nullptr;
+    const FLDCampRoster* Roster = State && State->IsActive() ? State->GetRoster() : nullptr;
+    const FLDCampGroupState* Camp = Roster ? State->FindCamp(Roster->FindCamp(CampId)) : nullptr;
+    return Camp && Camp->bRespawnPending;
+}
+
+TArray<FName> ALDGameMode::MarkedCampIds() const
+{
+    TArray<FName> Out;
+    for (const FLDFieldMarker* Marker : {&FieldMarkers.High, &FieldMarkers.Elite})
+    {
+        if (const LDFieldMarkers::FCandidate* Camp = FieldMarkers.CampOf(*Marker)) { Out.Add(Camp->CampId); }
+    }
+    return Out;
+}
+
+void ALDGameMode::AdvanceFieldCommissions(int64 FieldMs)
+{
+    if (!FieldCommissions.IsActive()) { return; }
+    TArray<FLDCommissionEvent> Events;
+    if (FieldCommissions.Segment > 0 && FieldMs >= FieldCommissions.EndAtMs) { FieldCommissions.EndSegment(Events); }
+    const uint8 Segment = FieldMarkers.Segment;
+    int64 EndAt = 0;
+    if (Segment > FieldCommissions.Segment && FieldCommissions.Offers(Segment) && FieldMarkers.Schedule.EndAtMs(Segment, EndAt)
+        && FieldMs < EndAt)
+    {
+        // Every present contender, seated by its roster position (the reward serial).
+        TArray<LDFieldCommissions::FContender> Present;
+        for (int32 Seat = 0; Seat < RosterOrder.Num() && Seat < LDFieldCommissions::MaxSeats; ++Seat)
+        {
+            if (IsMemberPresent(RosterOrder[Seat])) { Present.Add({RosterOrder[Seat], uint8(Seat)}); }
+        }
+        FieldCommissions.Assign(FieldMarkers.Schedule, Segment, EndAt, MarkedCampIds(), Present,
+            [this](FName CampId) { return IsCampDown(CampId); }, Events);
+    }
+    PublishCommissionEvents(Events, FieldMs);
+}
+
+void ALDGameMode::PublishCommissionEvents(TConstArrayView<FLDCommissionEvent> Events, int64 FieldMs)
+{
+    TArray<FGuid, TInlineAllocator<LDMatchLifecycle::MaxContenders>> Touched;
+    const uint32 Segment = FieldCommissions.Segment;
+    for (const FLDCommissionEvent& E : Events)
+    {
+        const FString Who = LDLog::Id(E.Contender);
+        const TCHAR* Route = LDFieldCommissions::RouteName(E.Route);
+        const FString Camp = E.Camp.IsNone() ? FString(TEXT("none")) : E.Camp.ToString();
+        switch (E.Kind)
+        {
+        case ELDCommissionEventKind::Assign:
+            UE_LOG(LogLDWorld, Display, TEXT("LD_COMMISSION_ASSIGN segment=%u contender=%s route=%s camp=%s need=%d xp=%lld field_t_ms=%lld"),
+                Segment, *Who, Route, *Camp, E.Need, E.RewardXP, FieldMs);
+            break;
+        case ELDCommissionEventKind::Progress:
+            UE_LOG(LogLDWorld, Display, TEXT("LD_COMMISSION_PROGRESS segment=%u contender=%s route=%s camp=%s done=%d need=%d field_t_ms=%lld"),
+                Segment, *Who, Route, *Camp, E.Done, E.Need, FieldMs);
+            break;
+        case ELDCommissionEventKind::Lost:
+            UE_LOG(LogLDWorld, Display, TEXT("LD_COMMISSION_LOST segment=%u contender=%s route=%s camp=%s by=%s done=%d need=%d field_t_ms=%lld"),
+                Segment, *Who, Route, *Camp, E.By.IsValid() ? *LDLog::Id(E.By) : TEXT("none"), E.Done, E.Need, FieldMs);
+            break;
+        case ELDCommissionEventKind::Complete:
+            UE_LOG(LogLDWorld, Display, TEXT("LD_COMMISSION_COMPLETE segment=%u contender=%s route=%s camp=%s xp=%lld serial=%llu field_t_ms=%lld"),
+                Segment, *Who, Route, *Camp, E.RewardXP, E.Serial, FieldMs);
+            break;
+        case ELDCommissionEventKind::Expire:
+            UE_LOG(LogLDWorld, Display, TEXT("LD_COMMISSION_EXPIRE segment=%u contender=%s camp=%s reason=%s mid_done=%d field_t_ms=%lld"),
+                Segment, *Who, *Camp, E.Reason, E.Done, FieldMs);
+            break;
+        }
+        Touched.AddUnique(E.Contender);
+    }
+    for (const FGuid& Contender : Touched)
+    {
+        if (ALDPlayerController* Controller = FindContenderController(Contender)) { SyncOwner(Controller); }
+    }
 }
 
 bool ALDGameMode::EndFieldMarkersForRest(const FLDGameplayWritePermit& Permit, FString& Error)
@@ -56,6 +142,10 @@ bool ALDGameMode::EndFieldMarkersForRest(const FLDGameplayWritePermit& Permit, F
     FieldMarkers.EndSegment(Expired);
     for (const FLDFieldMarker& Marker : Expired) { LogMarker(TEXT("EXPIRE"), FieldMarkers, Marker, GetFieldNowMs()); }
     if (!Expired.IsEmpty()) { bPublicMatchDirty = true; }
+    // D3: unfinished commissions expire with the segment.
+    TArray<FLDCommissionEvent> Ended;
+    FieldCommissions.EndSegment(Ended);
+    PublishCommissionEvents(Ended, GetFieldNowMs());
     return true;
 }
 
@@ -66,6 +156,22 @@ bool ALDGameMode::ConsumeCampClear(FName CampId, const FGuid& ClearOwner, int64 
     {
         Error = TEXT("A camp clear reaches the camp markers only with the current DeathsAndRewards permit of an active schedule.");
         return false;
+    }
+    // D3: the clear first advances (or voids) the personal commissions; a contender who is not present counts as nobody.
+    if (FieldCommissions.IsActive())
+    {
+        TArray<FLDCommissionEvent> Events;
+        const FGuid Clearer = ClearOwner.IsValid() && IsMemberPresent(ClearOwner) ? ClearOwner : FGuid();
+        FieldCommissions.OnClear(CampId, Clearer, FieldMs, Events);
+        for (const FLDCommissionEvent& E : Events)
+        {
+            if (E.Kind == ELDCommissionEventKind::Complete
+                && !PayFieldReward(E.Contender, LDFieldCommissions::RewardEvent(), E.Serial, E.RewardXP, ELDFieldRewardKind::None, Permit, Error))
+            {
+                return false;
+            }
+        }
+        PublishCommissionEvents(Events, FieldMs);
     }
     const FLDFieldMarker* Open = FieldMarkers.OpenMarkerFor(CampId, FieldMs);
     if (!Open) { return true; }

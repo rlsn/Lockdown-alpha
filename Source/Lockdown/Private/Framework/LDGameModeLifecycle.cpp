@@ -129,6 +129,12 @@ bool ALDGameMode::InitializeAuthorityCore(FString& Error)
         RetireMatchDomains();
         return false;
     }
+    // D3: the personal commissions follow the marker schedule (and its seed).
+    if (!LDFieldCommissions::Resolve(DemoContent->Get().Parameters, FieldMarkers.Schedule, FieldCommissions, Error))
+    {
+        RetireMatchDomains();
+        return false;
+    }
     // D27 (#79): the leader notice refreshes in field progress T as well.
     if (!LDLeaderNotice::Resolve(*DemoContent, 0, MatchContext.LedgerMatch, LeaderNotice, Error))
     {
@@ -171,6 +177,7 @@ void ALDGameMode::RetireMatchDomains()
 #endif
     Airdrop={};
     FieldMarkers={};
+    FieldCommissions={};
     OwedFieldRewards.Reset();
     LeaderNotice={};
     CaptureTracks.Reset();

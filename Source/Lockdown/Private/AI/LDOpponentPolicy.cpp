@@ -4,12 +4,14 @@
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDTacticalRules.h"
+#include "Combat/LDMomentum.h"
 #include "Combat/LDCombatElements.h"
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
 #include "Development/LDProgressionRules.h"
 #include "Development/LDBreakoutPresets.h"
+#include "Framework/LDPacingTypes.h"
 #include "Vision/LDVisionDirector.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -369,11 +371,21 @@ struct FContext
         const FLDOpponentPOI* Drop = Frame.Public.AirdropPOI.IsNone() ? nullptr : FindPOI(Frame.Public.AirdropPOI);
         return Drop && Drop->Kind == ELDOpponentPOIKind::Airdrop && CanAttempt(PathKey(Drop->Id)) ? Drop : nullptr;
     }
-    // B01 T04-03: the nearest camp-clear recovery orb in sight within the objective reach, for a body missing health or
-    // momentum, when its walk is not suppressed; nullptr otherwise.
+    // B01 T04-03: the nearest camp-clear recovery orb in sight within the objective reach, for a body short of health or of
+    // its resting momentum by AI.OrbDetourMissingRatio, when its walk is not suppressed; nullptr otherwise.
     const FLDOpponentPOI* RecoveryOrbTarget(bool bLimitToObjectiveReach = true) const
     {
         if (Self.HpP2 >= Self.MaxHpP2 && Self.MomentumP2 >= Self.MaxMomentumP2) { return nullptr; }
+        // A healthy body leaves its errand only for an orb worth the walk (AI.OrbDetourMissingRatio); a retreat takes any.
+        // Idle momentum drifts back to MOMENTUM.Start, so only the shortfall below that resting bar is worth a walk.
+        if (bLimitToObjectiveReach)
+        {
+            const bool bHpShort = !RatioAtLeast(Self.HpP2, Self.MaxHpP2, 10000 - AI.OrbDetourMissingBp);
+            const int64 RestP2 = FMath::Min(Catalog.Get().Parameters.Momentum.StartP2, Self.MaxMomentumP2);
+            const bool bMomentumShort = Self.MaxMomentumP2 > 0
+                && (RestP2 - Self.MomentumP2) * 10000 >= AI.OrbDetourMissingBp * Self.MaxMomentumP2;
+            if (!bHpShort && !bMomentumShort) { return nullptr; }
+        }
         const FLDOpponentPOI* Best = nullptr;
         for (const auto& POI : Frame.POIs)
         {
@@ -591,6 +603,17 @@ FLDOpponentBodyIntent ApproachPickup(const FContext& C, const FLDOpponentPOI& Dr
     Keep.POI = Drop.Id;
     Keep.Key = FContext::PathKey(Drop.Id);
     return Keep;
+}
+
+// An orb placed off the navmesh ends its walk short of the claim radius, so it is never claimed from there and the
+// body would halt beside it for the rest of the field. Its walk is suppressed and true returned so another goal is chosen.
+bool DropUnreachableOrb(const FContext& C, const FLDOpponentPOI& Orb)
+{
+    const auto& Order = C.Frame.Order;
+    if (Order.Kind != ELDOpponentOrderKind::MoveGround || Order.Status != ELDOpponentOrderStatus::Completed
+        || Order.POI != Orb.Id || C.Distance(Orb.FootCm) <= C.RecoveryRadiusCm) { return false; }
+    C.State.Failures.Suppress(FContext::PathKey(Orb.Id), C.Print(ELDOpponentFailure::Path));
+    return true;
 }
 
 // Keeps any live order without sending anything new.
@@ -1432,7 +1455,30 @@ FLDOpponentBodyIntent DisengageBody(const FContext& C)
     return MoveTo(C, *Retreat);
 }
 
-const FLDOpponentUnit* SelectEngageTarget(const FContext& C)
+// A new fight is opened only from at least AI.ResumeFarmHPBp of the own HP and against a rival whose visible health does not
+// exceed the own; a rival whose health is not authorized is judged by the own health alone.
+bool WorthOpening(const FContext& C, const FLDOpponentUnit& Unit)
+{
+    if (!RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, C.AI.ResumeFarmHPBp)) { return false; }
+    return !Unit.HpP2.IsSet() || Unit.HpP2.GetValue() <= C.Self.HpP2;
+}
+
+// A visible rival inside the acquisition radius that is stronger on both visible health bars (more health now and a larger
+// pool, which grows with level); nullptr otherwise.
+const FLDOpponentUnit* StrongerRival(const FContext& C)
+{
+    const FLDOpponentUnit* Best = nullptr;
+    for (const auto* Unit : C.Enemies)
+    {
+        if (!Unit->HpP2.IsSet() || !Unit->MaxHpP2.IsSet() || Unit->HpP2.GetValue() <= C.Self.HpP2
+            || Unit->MaxHpP2.GetValue() <= C.Self.MaxHpP2 || C.Distance(Unit->FootCm) > C.AcquireRadiusCm) { continue; }
+        if (!Best || C.Distance(Unit->FootCm) < C.Distance(Best->FootCm)) { Best = Unit; }
+    }
+    return Best;
+}
+
+// The current engage target while its engagement budget lasts; a spent budget suppresses it for this visibility interval.
+const FLDOpponentUnit* ContinuedTarget(const FContext& C)
 {
     for (const auto* Unit : C.Enemies)
     {
@@ -1443,13 +1489,7 @@ const FLDOpponentUnit* SelectEngageTarget(const FContext& C)
         ForgetTarget(C.State);
         break;
     }
-    const FLDOpponentUnit* Best = nullptr;
-    for (const auto* Unit : C.Enemies)
-    {
-        if (Unit->bProtected || C.Distance(Unit->FootCm) > C.AcquireRadiusCm || HandleSuppressed(C, *Unit)) { continue; }
-        if (!Best || UnitBefore(C, *Unit, *Best)) { Best = Unit; }
-    }
-    return Best;
+    return nullptr;
 }
 
 TArray<const FLDOpponentUnit*> CampMembers(const FContext& C, const FLDOpponentPOI& Camp)
@@ -1462,8 +1502,12 @@ TArray<const FLDOpponentUnit*> CampMembers(const FContext& C, const FLDOpponentP
     return Members;
 }
 
-const FLDOpponentPOI* SelectCamp(const FContext& C)
+// OutRate (optional): the chosen camp's XP per ms of walk and clear; 0 when none is chosen.
+double PointXP(const FContext& C);
+
+const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
 {
+    if (OutRate) { *OutRate = 0; }
     const auto& Self = C.Self;
     // The opening pick is part of the starting build; growth means a level gained.
     const bool bGrowth = Self.Level > 1;
@@ -1474,10 +1518,49 @@ const FLDOpponentPOI* SelectCamp(const FContext& C)
     Input.Attributes = Self.Attributes;
     Input.BasicReadyInMs = FMath::Max<int64>(0, Self.BasicReadyAtMs - C.Now);
     Input.EngagementBudgetMs = C.AI.EngagementBudgetMs;
-    TMap<FString, bool> Feasible;
+    // Per creature: feasible under the reserve, the slowest clear of its tier's species and its own camp's XP reward.
+    struct FCampValue
+    {
+        bool bOk = false;
+        int64 ClearMs = 0;
+        int64 RewardXP = 0;
+    };
+    TMap<FString, FCampValue> Feasible;
+    const double MoveSpeed = ToDouble(Self.Attributes.MoveSpeedCmPerSec);
+    // #198 outer §5: the first clear of a publicly marked camp also pays its tier's attribute points, valued like any point.
+    const auto& Params = C.Catalog.Get().Parameters;
+    const double Point = PointXP(C);
+    const auto MarkXP = [&C, &Params, Point](const FLDOpponentPOI& POI)
+    {
+        if (!C.Frame.Public.MarkedCamps.Contains(POI.Id)) { return 0.; }
+        const int64 Points = POI.Tier == ELDDemoCampTier::High ? Params.CampMarkHighPoints
+            : POI.Tier == ELDDemoCampTier::Elite ? Params.CampMarkElitePoints : 0;
+        return double(Points) * Point;
+    };
+    // D3: the own commission's camps still to clear add their route's reward: the Elite camp its whole reward, a Mid camp
+    // the Mid reward over the Mid camps the route still needs.
+    const auto CommissionXP = [&C, &Self](const FLDOpponentPOI& POI)
+    {
+        const FLDCommissionView& Own = Self.Commission;
+        if (!Own.IsOpen() || C.Frame.Public.FieldNowMs >= Own.EndsAtT) { return 0.; }
+        int32 MidLeft = 0;
+        for (const auto& Camp : Own.Camps) { MidLeft += !Camp.bElite && !Camp.bDone && !Camp.bVoid ? 1 : 0; }
+        for (const auto& Camp : Own.Camps)
+        {
+            if (Camp.CampId != POI.Id || Camp.bDone || Camp.bVoid) { continue; }
+            return Camp.bElite ? double(Own.EliteRewardXP) : double(Own.MidRewardXP) / FMath::Max(1, MidLeft);
+        }
+        return 0.;
+    };
+    // XP-equivalent per ms of the walk there plus the estimated clear; a zero speed ranks by the clear alone.
+    const auto Rate = [&C, MoveSpeed, &MarkXP, &CommissionXP](const FLDOpponentPOI& POI, const FCampValue& Value)
+    {
+        const double WalkMs = MoveSpeed > 0 ? C.Distance(POI.FootCm) / MoveSpeed * 1000. : 0.;
+        return (double(Value.RewardXP) + MarkXP(POI) + CommissionXP(POI)) / FMath::Max(1., WalkMs + double(Value.ClearMs));
+    };
     const FLDOpponentPOI* Best = nullptr;
+    double BestRate = 0;
     bool bBestVisible = false;
-    bool bBestMarked = false;
     for (const auto& POI : C.Frame.POIs)
     {
         // #97: the Elite tier takes the High tier's entry and reserve rules, with its own (higher) cost estimate.
@@ -1489,6 +1572,7 @@ const FLDOpponentPOI* SelectCamp(const FContext& C)
             const FLDDemoMonsterDefinition* Monster = nullptr;
             FString Error;
             bool bOk = false;
+            FCampValue Value;
             // #97: a living camp spawned no later than now, so the current public stage bounds its growth from above.
             FLDDemoMonsterDefinition Grown;
             if (C.Catalog.FindMonster(POI.MonsterId, Monster, Error) && Monster
@@ -1509,25 +1593,46 @@ const FLDOpponentPOI* SelectCamp(const FContext& C)
                     if(Skill.LowHPHasteBp>0)
                     {Grown.AttackP2=Grown.AttackP2/10000*(10000+Skill.LowHPHasteBp)+Grown.AttackP2%10000*(10000+Skill.LowHPHasteBp)/10000;}
                     if(Skill.Pattern==ELDMonsterPattern::Guard){Grown.HPP2+=Grown.HPP2/4;}
-                    const auto Estimate=LDOpponentPolicy::EstimateCampCost(Input,Grown,C.Catalog);
+                    // The own skills and build scale the basic-only clear, corrected by what the fights so far showed; the
+                    // tier's expected camp cards make the members tougher.
+                    FLDCampCostInput Scaled = Input;
+                    FLDOwnOutput Own;
+                    FString OwnError;
+                    Scaled.OutputScaleBp = LDOpponentPolicy::OwnOutput(Self, C.Catalog, Grown.ResistP2, Own, OwnError)
+                        ? Own.ScaleBp() * LDOpponentPolicy::OutputCorrectionBp(C.State) / 10000 : 10000;
+                    const FLDCampCardExpectation Cards =
+                        LDOpponentPolicy::CampCardExpectation(C.Catalog.Get(), Possible.Tier, Grown.ResistP2);
+                    Scaled.ReflectBp = Cards.ReflectBp;
+                    Scaled.LeechBp = Cards.LeechBp;
+                    Scaled.ExtraMsPerMember = Cards.ExtraMsPerMember;
+                    Scaled.AttackSpeedBp = Cards.AttackSpeedBp;
+                    Scaled.ChaseResistPerStackP2 = Cards.ChaseResistPerStackP2;
+                    Scaled.ChaseMaxStacks = Cards.ChaseMaxStacks;
+                    const auto Estimate=LDOpponentPolicy::EstimateCampCost(Scaled,Grown,C.Catalog);
                     const int64 Reserve=Monster->Tier==ELDDemoCampTier::Low?C.AI.LowCampReserveHPBp:C.AI.HighCampReserveHPBp;
                     bOk &= Estimate.Status==ELDCampCostStatus::Ok && RatioAtLeast(Estimate.RemainingHpP2,Self.MaxHpP2,Reserve);
+                    Value.ClearMs=FMath::Max(Value.ClearMs,Estimate.ClearMs);
                 }
+                int64 PerMember=0;
+                bOk &= LDCampGrowth::RewardXP(C.Catalog.Get().Parameters,*Monster,Stage,PerMember);
+                Value.RewardXP=PerMember*Monster->CountPerCamp;
             }
-            Feasible.Add(POI.MonsterId, bOk);
+            Value.bOk=bOk;
+            Feasible.Add(POI.MonsterId, Value);
         }
-        if (!Feasible.FindChecked(POI.MonsterId)) { continue; }
+        const FCampValue& Value = Feasible.FindChecked(POI.MonsterId);
+        if (!Value.bOk) { continue; }
+        const double PoiRate = Rate(POI, Value);
         bool bVisible = false;
         for (const auto* Member : CampMembers(C, POI)) { bVisible |= !Member->bReturning; }
-        // #198 outer §5: a publicly marked camp first (its first clear takes the marker), then visible attackable
-        // members, then the least recently visited, nearest, stable id.
-        const bool bMarked = C.Frame.Public.MarkedCamps.Contains(POI.Id);
+        // The most XP-equivalent per ms (a marker's points included), then visible attackable members, then the least
+        // recently visited, nearest, stable id.
         bool bBetter = !Best;
         if (Best)
         {
             const int64 Visited = C.VisitedAt(POI.Id), BestVisited = C.VisitedAt(Best->Id);
             const double Distance = C.Distance(POI.FootCm), BestDistance = C.Distance(Best->FootCm);
-            bBetter = bMarked != bBestMarked ? bMarked
+            bBetter = PoiRate != BestRate ? PoiRate > BestRate
                 : bVisible != bBestVisible ? bVisible
                 : Visited != BestVisited ? Visited < BestVisited
                 : Distance != BestDistance ? Distance < BestDistance
@@ -1536,10 +1641,11 @@ const FLDOpponentPOI* SelectCamp(const FContext& C)
         if (bBetter)
         {
             Best = &POI;
+            BestRate = PoiRate;
             bBestVisible = bVisible;
-            bBestMarked = bMarked;
         }
     }
+    if (OutRate && Best) { *OutRate = BestRate; }
     return Best;
 }
 
@@ -1612,6 +1718,229 @@ bool FarmBody(const FContext& C, FLDOpponentBodyIntent& Out)
     }
     Out = Halt(C);
     return true;
+}
+
+// Utility errands: every optional field errand is valued in XP-equivalent per ms from approved rewards only, and the one with
+// the most beats the best camp (SelectCamp's rate). An attribute point is worth the XP of the own level's step over the
+// points that level pays (at the top level, the XP per post-cap point grant).
+double PointXP(const FContext& C)
+{
+    const auto& Content = C.Catalog.Get();
+    const auto& P = Content.Parameters;
+    const int32 Index = int32(C.Self.Level) - 1;
+    if (Index >= 0 && Index < Content.Progression.XPToNext.Num() && P.PointsPerLevel > 0)
+    {
+        return double(Content.Progression.XPToNext[Index]) / double(P.PointsPerLevel);
+    }
+    return P.MaxLevelPoints > 0 ? double(P.MaxLevelPointsXP) / double(P.MaxLevelPoints) : 0.;
+}
+
+double WalkMs(const FContext& C, const FVector& Point, double StopCm = 0.)
+{
+    const double Speed = ToDouble(C.Self.Attributes.MoveSpeedCmPerSec);
+    return Speed > 0 ? FMath::Max(0., C.Distance(Point) - StopCm) / Speed * 1000. : 0.;
+}
+
+// The camp cost model on a single target: own basic attacks and skills (OwnOutput, with the observed correction) bring HpP2
+// to zero through ResistP2 within BudgetMs; unset when a hit deals nothing or the kill takes longer.
+TOptional<double> KillMs(const FContext& C, int64 HpP2, int64 ResistP2, int64 BudgetMs)
+{
+    if (HpP2 <= 0) { return 0.; }
+    FLDCampCostInput Input;
+    Input.CurrentHpP2 = C.Self.HpP2;
+    Input.MaxHpP2 = C.Self.MaxHpP2;
+    Input.Attributes = C.Self.Attributes;
+    Input.BasicReadyInMs = FMath::Max<int64>(0, C.Self.BasicReadyAtMs - C.Now);
+    Input.EngagementBudgetMs = BudgetMs;
+    FLDOwnOutput Own;
+    FString OwnError;
+    Input.OutputScaleBp = LDOpponentPolicy::OwnOutput(C.Self, C.Catalog, ResistP2, Own, OwnError)
+        ? Own.ScaleBp() * LDOpponentPolicy::OutputCorrectionBp(C.State) / 10000 : 10000;
+    FLDDemoMonsterDefinition Body;
+    Body.CountPerCamp = 1;
+    Body.HPP2 = HpP2;
+    Body.ResistP2 = ResistP2;
+    Body.AttackP2 = 0;
+    Body.AttackIntervalMs = 2;
+    Body.AttackWindupMs = 1;
+    const auto Estimate = LDOpponentPolicy::EstimateCampCost(Input, Body, C.Catalog);
+    return Estimate.Status == ELDCampCostStatus::Ok ? TOptional<double>(double(Estimate.ClearMs)) : TOptional<double>();
+}
+
+// A rival's build is hidden, so its damage is taken to scale with its max HP as the own does (a mirror): the chance to win a
+// straight fight is a / (a + b) with a = own HP x own max HP and b = rival HP x rival max HP.
+double WinChance(const FContext& C, double RivalHp, double RivalMax)
+{
+    const double A = double(C.Self.HpP2) * double(C.Self.MaxHpP2);
+    const double B = RivalHp * RivalMax;
+    return A + B > 0 ? A / (A + B) : 0.;
+}
+
+// The XP a contender kill pays this body for a victim of VictimLevel (plus the trending bounty), or 0 on invalid data.
+double KillGainXP(const FContext& C, uint8 VictimLevel, bool bBounty)
+{
+    const auto& Content = C.Catalog.Get();
+    const auto& P = Content.Parameters;
+    LDProgression::FRewardAmounts Base;
+    int64 Scaled = 0;
+    if (LDProgression::ContenderKillReward(P, uint8(Content.Progression.MaxLevel), VictimLevel, Base) != ELDGrowthReason::None
+        || LDProgression::LevelGapXP(P, Base.XP, C.Self.Level, VictimLevel, Scaled) != ELDGrowthReason::None) { return 0.; }
+    return double(Scaled) + (bBounty ? double(P.BountyXP) + double(P.BountyPoints) * PointXP(C) : 0.);
+}
+
+// A fight's rate: its expected gain minus the farm time a death would cost (the respawn wait at the farm rate), per ms of
+// walk and kill. Unset when it is not worth it at all or the kill does not fit the engagement budget.
+TOptional<double> FightRate(const FContext& C, double RivalHp, double RivalMax, double GainXP, double WalkTimeMs, double FarmRate)
+{
+    const TOptional<double> Kill = KillMs(C, int64(RivalHp), C.Self.Attributes.ResistP2, C.AI.EngagementBudgetMs);
+    if (!Kill.IsSet()) { return TOptional<double>(); }
+    const double Win = WinChance(C, RivalHp, RivalMax);
+    const double DeathXP = double(LDPacing::FieldRespawnWaitMs(C.Catalog.Get().Parameters, C.Self.Level)) * FarmRate;
+    const double Expected = Win * GainXP - (1. - Win) * DeathXP;
+    if (!(Expected > 0)) { return TOptional<double>(); }
+    return Expected / FMath::Max(1., WalkTimeMs + Kill.GetValue());
+}
+
+// The online correction of OwnOutput: while the own target is a camp member in reach, the HP it visibly lost between two
+// close decisions is weighed against what the analytic output predicted for that span. Both sums decay so the newest build
+// counts most. Other attackers on the same member and its leech blur the sample; OutputCorrectionBp bounds the result.
+void WatchOutput(const FContext& C)
+{
+    FLDOpponentPolicyState& State = C.State;
+    const FLDOpponentUnit* Target = nullptr;
+    for (const auto& Unit : C.Frame.Units)
+    {
+        if (Unit.Handle == State.TargetHandle && Unit.Kind == ELDOpponentUnitKind::CampMember && Unit.HpP2.IsSet()) { Target = &Unit; }
+    }
+    if (!Target || !State.TargetHandle.IsValid() || C.Distance(Target->FootCm) > C.AttackRangeCm || Target->bReturning)
+    {
+        State.OutputWatchHandle.Invalidate();
+        return;
+    }
+    const int64 Hp = Target->HpP2.GetValue();
+    const int64 SpanMs = C.Now - State.OutputWatchAtMs;
+    if (State.OutputWatchHandle == Target->Handle && SpanMs > 0 && SpanMs <= 2000 && Hp < State.OutputWatchHpP2)
+    {
+        const FLDDemoMonsterDefinition* Monster = nullptr;
+        FLDDemoMonsterDefinition Grown;
+        FLDOwnOutput Own;
+        FString Error;
+        const auto& Params = C.Catalog.Get().Parameters;
+        if (C.Catalog.FindMonster(Target->MonsterId, Monster, Error) && Monster
+            && LDCampGrowth::ScaleBody(Params, *Monster, LDCampGrowth::Stage(Params, C.Frame.Public.FieldNowMs), Grown, Error)
+            && LDOpponentPolicy::OwnOutput(C.Self, C.Catalog, Grown.ResistP2, Own, Error) && Own.TotalPerMs > 0)
+        {
+            State.OutputObservedP2 = State.OutputObservedP2 * .995 + double(State.OutputWatchHpP2 - Hp);
+            State.OutputPredictedP2 = State.OutputPredictedP2 * .995 + Own.TotalPerMs * double(SpanMs);
+        }
+    }
+    State.OutputWatchHandle = Target->Handle;
+    State.OutputWatchHpP2 = Hp;
+    State.OutputWatchAtMs = C.Now;
+}
+
+enum class EErrand : uint8 { None, Engage, Airdrop, Objective, Dealer, Locker, Hunt };
+
+struct FErrand
+{
+    EErrand Kind = EErrand::None;
+    double Rate = 0;
+    const FLDOpponentUnit* Unit = nullptr;
+    const FLDOpponentPOI* POI = nullptr;
+};
+
+// The errand worth more XP-equivalent per ms than farming the best camp, or None (farm, then explore). The approved entry
+// rules of each errand still decide whether it may be weighed at all; equal rates keep the former order (engage, airdrop,
+// objective, dealer, locker, hunt). Only a fight may break into a camp fight already begun, as before.
+FErrand ChooseErrand(const FContext& C)
+{
+    const auto& P = C.Catalog.Get().Parameters;
+    const auto& Public = C.Frame.Public;
+    double FarmRate = 0;
+    SelectCamp(C, &FarmRate);
+    FErrand Best;
+    Best.Rate = FarmRate;
+    const auto Offer = [&Best](EErrand Kind, double Rate, const FLDOpponentPOI* POI, const FLDOpponentUnit* Unit)
+    {
+        if (Rate > Best.Rate) { Best = FErrand{Kind, Rate, Unit, POI}; }
+    };
+
+    // A rival in reach that is worth fighting is fought whatever the farm pays: turning away from it gives it free hits.
+    const FLDOpponentUnit* Close = nullptr;
+    const FLDOpponentUnit* Rival = nullptr;
+    double RivalRate = 0;
+    for (const auto* Unit : C.Enemies)
+    {
+        if (Unit->bProtected || C.Distance(Unit->FootCm) > C.AcquireRadiusCm || HandleSuppressed(C, *Unit)
+            || !WorthOpening(C, *Unit)) { continue; }
+        const double Max = Unit->MaxHpP2.IsSet() ? double(Unit->MaxHpP2.GetValue()) : double(C.Self.MaxHpP2);
+        const double Hp = Unit->HpP2.IsSet() ? double(Unit->HpP2.GetValue()) : Max;
+        const bool bLeader = Public.Leader.IsValid() && Unit->ContenderId == Public.Leader;
+        const uint8 Victim = bLeader && Public.LeaderLevel > 0 ? Public.LeaderLevel : C.Self.Level;
+        const TOptional<double> Rate = FightRate(C, Hp, Max, KillGainXP(C, Victim, bLeader),
+            WalkMs(C, Unit->FootCm, C.AttackRangeCm), FarmRate);
+        if (!Rate.IsSet()) { continue; }
+        if (C.Distance(Unit->FootCm) <= C.AttackRangeCm && (!Close || UnitBefore(C, *Unit, *Close))) { Close = Unit; }
+        if (!Rival || Rate.GetValue() > RivalRate || (Rate.GetValue() == RivalRate && UnitBefore(C, *Unit, *Rival)))
+        {
+            Rival = Unit;
+            RivalRate = Rate.GetValue();
+        }
+    }
+    if (Close) { return FErrand{EErrand::Engage, TNumericLimits<double>::Max(), Close, nullptr}; }
+    if (Rival) { Offer(EErrand::Engage, RivalRate, nullptr, Rival); }
+    if (C.State.VisitEngagedAtMs != 0) { return Best; }
+
+    const double Point = PointXP(C);
+    if (const FLDOpponentPOI* Drop = C.AirdropTarget())
+    {
+        double Time = WalkMs(C, Drop->FootCm, C.AirdropRadiusCm);
+        if (!Public.bAirdropLanded)
+        {
+            for (const int64 Land : P.AirdropLandMs)
+            {
+                if (Land >= Public.FieldNowMs) { Time = FMath::Max(Time, double(Land - Public.FieldNowMs)); break; }
+            }
+        }
+        Offer(EErrand::Airdrop, (double(P.AirdropRewardXP) + double(P.AirdropRewardPoints) * Point) / FMath::Max(1., Time), Drop, nullptr);
+    }
+    if (const FLDOpponentPOI* Goal = C.ObjectiveTarget())
+    {
+        const FLDObjectiveView& View = Public.Objective;
+        const bool bArena = View.Kind == ELDObjectiveKind::Arena;
+        const double Wait = double(FMath::Max<int64>(0, View.OpensAtT - Public.FieldNowMs));
+        const double Hold = bArena ? double(FMath::Max<int64>(0, View.ClosesAtT - FMath::Max(Public.FieldNowMs, View.OpensAtT)))
+            : double(View.SprayNeedMs > 0 ? FMath::Max<int64>(0, View.SprayNeedMs - (View.Sprayer == C.Self.ContenderId ? View.SprayMs : 0))
+                : P.Objective.FlagSprayMs);
+        const double Time = FMath::Max(WalkMs(C, Goal->FootCm, double(View.RadiusCm) / 2.), Wait) + Hold;
+        Offer(EErrand::Objective, double(bArena ? P.Objective.ArenaPoints : P.Objective.FlagPoints) * Point / FMath::Max(1., Time), Goal, nullptr);
+    }
+    const FLDOpponentUnit* Dealer = C.DealerTarget();
+    if (Dealer && !HandleSuppressed(C, *Dealer))
+    {
+        // The dealer's body is a camp creature's; its resistance is not public, so it is weighed by its health alone.
+        if (const TOptional<double> Kill = KillMs(C, Dealer->HpP2.GetValue(), 0, MAX_int32))
+        {
+            Offer(EErrand::Dealer, double(P.Explore.PeddlerPoints) * Point
+                / FMath::Max(1., WalkMs(C, Dealer->FootCm, C.AttackRangeCm) + Kill.GetValue()), nullptr, Dealer);
+        }
+    }
+    if (const FLDOpponentPOI* Locker = C.LockerTarget())
+    {
+        Offer(EErrand::Locker, double(P.Explore.LockerPoints) * Point
+            / FMath::Max(1., WalkMs(C, Locker->FootCm, C.LockerStandCm) + double(P.Explore.LockerChannelMs)), Locker, nullptr);
+    }
+    if (const FLDOpponentPOI* Hunt = C.LeaderHuntTarget())
+    {
+        // The leader's health is hidden until seen; its public level stands for its pool (the own pool per own level).
+        const double Max = double(C.Self.MaxHpP2) * double(FMath::Max<uint8>(Public.LeaderLevel, 1)) / double(FMath::Max<uint8>(C.Self.Level, 1));
+        if (const TOptional<double> Rate = FightRate(C, Max, Max, KillGainXP(C, FMath::Max<uint8>(Public.LeaderLevel, 1), true),
+            WalkMs(C, Hunt->FootCm), FarmRate))
+        {
+            Offer(EErrand::Hunt, Rate.GetValue(), Hunt, nullptr);
+        }
+    }
+    return Best;
 }
 
 bool ExploreBody(const FContext& C, FLDOpponentBodyIntent& Out)
@@ -1687,13 +2016,26 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
     const uint64 Print = LDOpponentPolicy::Fingerprint(ELDOpponentFailure::Build, Self);
     const LDProgression::FBuildContext Context = BuildContext(Frame);
     FString Error;
-    // Spec §13: the match's breakout goal is drawn before the first build step, so the first card pick already follows it.
-    if (!State.bBreakoutDrawn)
+    // Spec §13: the match's breakout goal is decided at the first card offer the AI sees (DrawOfferBreakoutGoal), whose goal
+    // card is that offer's pick; an offer without a goal card, or a first offer resolved before the AI saw it, draws it from
+    // the presets (DrawBreakoutGoal). Until then the points follow the build's own weights.
+    if (!State.bBreakoutDrawn && (Self.CardOffer.IsSet() || !Self.Cards.IsEmpty()))
     {
-        State.BreakoutGoal = LDOpponentPolicy::DrawBreakoutGoal(Self.ContenderId, Frame.Generation, Frame.Public.Roster,
-            Catalog.Get().Parameters.AI);
+        const FLDDemoAIParameters& AI = Catalog.Get().Parameters.AI;
+        FString GoalCard;
+        if (LDOpponentPolicy::DrawOfferBreakoutGoal(Self, Frame.Generation, AI, GoalCard, State.BreakoutGoal))
+        {
+            State.BreakoutOfferId = Self.CardOffer->OfferId;
+            State.BreakoutCard = GoalCard;
+        }
+        else
+        {
+            State.BreakoutGoal = LDOpponentPolicy::DrawBreakoutGoal(Self.ContenderId, Frame.Generation, Frame.Public.Roster, AI);
+        }
         State.bBreakoutDrawn = true;
     }
+    const bool bGoalPick = Self.CardOffer.IsSet() && !State.BreakoutCard.IsEmpty() && Self.CardOffer->OfferId == State.BreakoutOfferId
+        && Self.CardOffer->Options.Contains(State.BreakoutCard);
     // Modular skill crafting: the Q/W/E skills are crafted. Every empty unlocked slot takes its best delivery, and once per
     // rest window or living field segment one slot may change to a delivery that carries clearly more of the owned build
     // cards (SelectDelivery).
@@ -1746,7 +2088,7 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
     }
     // Spec §13: the card offer is always resolved by a pick (installed on its default place when a slot is free).
     // Spec §13: an offer sharing nothing with the build goes for vouchers now and then.
-    if (Self.CardOffer.IsSet() && LDProgression::CommandGate(ELDBuildCommandKind::SkipCards, Context) == ELDGrowthReason::None
+    if (!bGoalPick && Self.CardOffer.IsSet() && LDProgression::CommandGate(ELDBuildCommandKind::SkipCards, Context) == ELDGrowthReason::None
         && LDOpponentPolicy::WantsCardSkip(Self, Catalog))
     {
         FLDOpponentRetryKey Key = BuildKey(ELDOpponentBuildKind::SkipCards);
@@ -1765,8 +2107,9 @@ bool DecideBuild(const FLDOpponentDecisionFrame& Frame, const FLDDemoContentSnap
     {
         FLDOpponentRetryKey Key = BuildKey(ELDOpponentBuildKind::PickCard);
         Key.Target = Self.CardOffer->OfferId;
-        FString Card;
-        if (State.Failures.CanAttempt(Key, Print, Now) && LDOpponentPolicy::SelectCard(Self, Catalog, State.BreakoutGoal, Card, Error))
+        FString Card = bGoalPick ? State.BreakoutCard : FString();
+        if (State.Failures.CanAttempt(Key, Print, Now)
+            && (bGoalPick || LDOpponentPolicy::SelectCard(Self, Catalog, State.BreakoutGoal, Card, Error)))
         {
             Out = FLDOpponentBuildIntent();
             Out.Kind = ELDOpponentBuildKind::PickCard;
@@ -2116,18 +2459,17 @@ bool RelevantStats(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Ca
         Weights.Add(bRel ? Weight : -1);
     }
 
+    // The primary milestone stat is the heaviest relevant stat; a goal naming a stat overrides it afterwards (ApplyGoalStat).
+    // The secondary is the heaviest other relevant stat.
     for (int32 Index = 0; Index < Weights.Num(); ++Index)
     {
         if (!OutRelevant[Index]) { continue; }
-        if (OutPrimaryStat == INDEX_NONE || Weights[Index] > Weights[OutPrimaryStat])
-        {
-            OutSecondaryStat = OutPrimaryStat;
-            OutPrimaryStat = Index;
-        }
-        else if (OutSecondaryStat == INDEX_NONE || Weights[Index] > Weights[OutSecondaryStat])
-        {
-            OutSecondaryStat = Index;
-        }
+        if (OutPrimaryStat == INDEX_NONE || Weights[Index] > Weights[OutPrimaryStat]) { OutPrimaryStat = Index; }
+    }
+    for (int32 Index = 0; Index < Weights.Num(); ++Index)
+    {
+        if (!OutRelevant[Index] || Index == OutPrimaryStat) { continue; }
+        if (OutSecondaryStat == INDEX_NONE || Weights[Index] > Weights[OutSecondaryStat]) { OutSecondaryStat = Index; }
     }
     return true;
 }
@@ -2456,7 +2798,8 @@ FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input, const FLDDem
     const auto PerRetaliation = LDTactical::EvaluateDamage(Taken, Catalog);
     if (!PerRetaliation.IsSuccess()) { return Unavailable(PerRetaliation.Error.Message); }
 
-    const int64 Damage = PerHit.Value->DamageP2;
+    const int64 Damage = Input.OutputScaleBp == 10000 ? PerHit.Value->DamageP2
+        : int64(double(PerHit.Value->DamageP2) * double(FMath::Max<int64>(Input.OutputScaleBp, 0)) / 10000.);
     if (Damage <= 0)
     {
         Out.Status = ELDCampCostStatus::NotFeasible;
@@ -2465,27 +2808,206 @@ FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input, const FLDDem
     }
     const int64 Interval = Basic.Value->IntervalMs;
     const int64 FirstHitMs = Input.BasicReadyInMs + Basic.Value->WindupMs;
-    const int64 HitsPerMember = (Monster.HPP2 - 1) / Damage + 1;
-    if (FirstHitMs > Input.EngagementBudgetMs || HitsPerMember > MAX_int64 / Monster.CountPerCamp
-        || HitsPerMember * Monster.CountPerCamp - 1 > (Input.EngagementBudgetMs - FirstHitMs) / Interval)
+    const int64 ExtraMs = FMath::Max<int64>(Input.ExtraMsPerMember, 0);
+    // A member's attack speed bonus shortens its swing (and its windup with it).
+    const int64 Hasted = 10000 + FMath::Max<int64>(Input.AttackSpeedBp, 0);
+    const int64 RetaliationInterval = FMath::Max<int64>(2, Monster.AttackIntervalMs * 10000 / Hasted);
+    const int64 RetaliationWindup = FMath::Clamp<int64>(Monster.AttackWindupMs * 10000 / Hasted, 1, RetaliationInterval - 1);
+    // The leech a member heals back from the retaliation it lands lengthens its kill once (no second round).
+    int64 MemberHpP2 = Monster.HPP2;
+    for (int32 Pass = 0; Pass < 2; ++Pass)
     {
-        Out.Status = ELDCampCostStatus::NotFeasible;
-        Out.Error = TEXT("Clearing this camp template exceeds the engagement budget.");
-        return Out;
+        const int64 HitsPerMember = (MemberHpP2 - 1) / Damage + 1;
+        if (FirstHitMs > Input.EngagementBudgetMs || HitsPerMember > MAX_int64 / Monster.CountPerCamp
+            || ExtraMs > (Input.EngagementBudgetMs - FirstHitMs) / Monster.CountPerCamp
+            || HitsPerMember * Monster.CountPerCamp - 1 > (Input.EngagementBudgetMs - FirstHitMs - ExtraMs * Monster.CountPerCamp) / Interval)
+        {
+            Out.Status = ELDCampCostStatus::NotFeasible;
+            Out.Error = TEXT("Clearing this camp template exceeds the engagement budget.");
+            return Out;
+        }
+        Out.PlayerHits = HitsPerMember * Monster.CountPerCamp;
+        Out.ClearMs = FirstHitMs + (Out.PlayerHits - 1) * Interval + ExtraMs * Monster.CountPerCamp;
+        Out.RetaliationHits = 0;
+        for (int64 Member = 0; Member < Monster.CountPerCamp; ++Member)
+        {
+            const int64 DeathMs = FirstHitMs + ((Member + 1) * HitsPerMember - 1) * Interval + (Member + 1) * ExtraMs;
+            Out.RetaliationHits += RetaliationHits(FirstHitMs, DeathMs, RetaliationInterval, RetaliationWindup);
+        }
+        if (Pass > 0 || Input.LeechBp <= 0) { break; }
+        const int64 PerMemberHits = Out.RetaliationHits / Monster.CountPerCamp;
+        MemberHpP2 = Monster.HPP2 + PerMemberHits * (PerRetaliation.Value->DamageP2 * Input.LeechBp / 10000);
     }
-    Out.PlayerHits = HitsPerMember * Monster.CountPerCamp;
-    Out.ClearMs = FirstHitMs + (Out.PlayerHits - 1) * Interval;
-    for (int64 Member = 0; Member < Monster.CountPerCamp; ++Member)
+    // chase_steal: a member's hits ignore its stacks' resistance; its stacks rise by one per own hit, so a member's mean is
+    // half its hits up to the cap.
+    int64 Received = PerRetaliation.Value->DamageP2;
+    if (Input.ChaseResistPerStackP2 > 0 && Input.ChaseMaxStacks > 0 && Out.RetaliationHits > 0)
     {
-        const int64 DeathMs = FirstHitMs + ((Member + 1) * HitsPerMember - 1) * Interval;
-        Out.RetaliationHits += RetaliationHits(FirstHitMs, DeathMs, Monster.AttackIntervalMs, Monster.AttackWindupMs);
+        const int64 PerMemberHits = FMath::Max<int64>(1, Out.RetaliationHits / Monster.CountPerCamp);
+        const int64 MeanStacks = FMath::Min<int64>(PerMemberHits, Input.ChaseMaxStacks) / 2;
+        FLDDamageEvaluationInput Chased = Taken;
+        Chased.TargetResistanceP2 = FMath::Max<int64>(0, Input.Attributes.ResistP2 - MeanStacks * Input.ChaseResistPerStackP2);
+        const auto Cut = LDTactical::EvaluateDamage(Chased, Catalog);
+        if (!Cut.IsSuccess()) { return Unavailable(Cut.Error.Message); }
+        Received = Cut.Value->DamageP2;
     }
-    const int64 Received = PerRetaliation.Value->DamageP2;
     Out.DamageTakenP2 = Received > 0 && Out.RetaliationHits > MAX_int64 / Received ? MAX_int64 : Out.RetaliationHits * Received;
+    // thorns: every direct hit reflects its share; the members' whole health (leech included) is dealt.
+    if (Input.ReflectBp > 0 && Out.DamageTakenP2 < MAX_int64)
+    {
+        FLDDamageEvaluationInput Reflected = Taken;
+        Reflected.Definition.Emplace(MemberHpP2 * Monster.CountPerCamp / 10000 * Input.ReflectBp
+            + MemberHpP2 * Monster.CountPerCamp % 10000 * Input.ReflectBp / 10000, 0, 0);
+        const auto Reflect = LDTactical::EvaluateDamage(Reflected, Catalog);
+        if (!Reflect.IsSuccess()) { return Unavailable(Reflect.Error.Message); }
+        Out.DamageTakenP2 = Detail::SaturatingAdd(Out.DamageTakenP2, Reflect.Value->DamageP2);
+    }
     Out.RemainingHpP2 = FMath::Max<int64>(0, Input.CurrentHpP2 - Out.DamageTakenP2);
     Out.Status = Out.RemainingHpP2 > 0 ? ELDCampCostStatus::Ok : ELDCampCostStatus::NotFeasible;
     if (Out.Status == ELDCampCostStatus::NotFeasible) { Out.Error = TEXT("The template's retaliation exhausts current HP."); }
     return Out;
+}
+
+bool OwnOutput(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, int64 TargetResistP2, FLDOwnOutput& Out,
+    FString& Error)
+{
+    Out = FLDOwnOutput();
+    const auto& Content = Catalog.Get();
+    const auto& P = Content.Parameters;
+    FLDBasicTimingInput Timing;
+    Timing.BaseAttackSpeed = P.AttackSpeed.Base;
+    Timing.CurrentAttackSpeed = Self.Attributes.AttackSpeed;
+    Timing.BaseWindupMs = P.BasicAttackWindupMs;
+    const auto Basic = LDTactical::EvaluateBasicTiming(Timing, Catalog);
+    if (!Basic.IsSuccess()) { Error = Basic.Error.Message; return false; }
+    const double Interval = double(Basic.Value->IntervalMs);
+    if (!(Interval > 0)) { Error = TEXT("The basic interval is not positive."); return false; }
+    const auto Evaluate = [&](const FLDDamageDefinitionValues& Definition, ELDCombatHitClass Class, double& OutP2)
+    {
+        FLDDamageEvaluationInput In;
+        In.Definition.Emplace(Definition);
+        In.HitClass = Class;
+        In.bCritical = false;
+        In.SourceADP2 = Self.Attributes.ADP2;
+        In.SourceAPP2 = Self.Attributes.APP2;
+        In.SourceMaxHPP2 = LDTactical::BonusMaxHPOf(P, Self.Level, Self.Attributes.MaxHPP2);
+        In.TargetResistanceP2 = FMath::Clamp(TargetResistP2, P.Resist.MinP2, P.Resist.MaxP2);
+        In.TargetHPP2 = MAX_int64;
+        In.TargetShieldP2 = int64(0);
+        In.bTargetProtected = false;
+        const auto Result = LDTactical::EvaluateDamage(In, Catalog);
+        if (!Result.IsSuccess()) { Error = Result.Error.Message; return false; }
+        OutP2 = double(Result.Value->DamageP2);
+        return true;
+    };
+    double PlainP2 = 0;
+    if (!Evaluate(FLDDamageDefinitionValues(0, Content.Character.BasicADRatioBp, 0), ELDCombatHitClass::BasicPrimary, PlainP2))
+    { return false; }
+    Out.PlainPerMs = PlainP2 / Interval;
+    // The three-step combo cycles evenly in a sustained fight; a primary basic crits once per attack.
+    double Combo = 1.;
+    if (!P.Combo.StepRatiosBp.IsEmpty())
+    {
+        double Sum = 0;
+        for (const int64 Step : P.Combo.StepRatiosBp) { Sum += double(Step); }
+        Combo = Sum / double(P.Combo.StepRatiosBp.Num()) / 10000.;
+    }
+    const double Crit = 1. + double(FMath::Clamp<int64>(Self.Attributes.CritChanceBp, 0, 10000)) / 10000.
+        * double(FMath::Max<int64>(P.CritMultiplierBp - 10000, 0)) / 10000.;
+    const double BasicPerMs = Out.PlainPerMs * Combo * Crit;
+    // Each attacking skill at its hasted cooldown: its damage, cost and windup per ms.
+    double SkillDamage = 0, SkillCost = 0, SkillWindup = 0, SkillHits = 0;
+    for (const FLDOpponentActive& Active : Self.Actives)
+    {
+        if (Active.bNonAttack) { continue; }
+        FLDOpponentActiveTerms Terms;
+        FString SkillError;
+        if (!EffectiveActive(Self, Active, Catalog, Terms, SkillError)) { continue; }
+        double Cast = 0;
+        for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+        {
+            const ELDDemoEffectOp Op = Effect.GetOp();
+            if (Op != ELDDemoEffectOp::Damage && Op != ELDDemoEffectOp::ZoneDamage) { continue; }
+            double HitP2 = 0;
+            if (!Evaluate(FLDDamageDefinitionValues(Effect.BaseP2, Effect.ADRatioBp, Effect.APRatioBp, Effect.MaxHPRatioBp),
+                ELDCombatHitClass::Ability, HitP2)) { return false; }
+            // A zone's damage beats once per pulse of its layer.
+            int32 Pulses = 1;
+            if (Op == ELDDemoEffectOp::ZoneDamage)
+            {
+                const FLDDemoEffectDefinition* Zone = Terms.Values.Effects.FindByPredicate([&Effect](const FLDDemoEffectDefinition& Row)
+                { return Row.GetOp() == ELDDemoEffectOp::Zone && Row.Layer == Effect.Layer; });
+                Pulses = Zone && Zone->Count > 0 ? Zone->Count : 1;
+            }
+            Cast += HitP2 * double(Pulses);
+        }
+        if (!(Cast > 0)) { continue; }
+        int64 CooldownMs = 0;
+        if (!LDTactical::CooldownDurationMs(Terms.Values.CooldownMs, Self.Attributes.CooldownHasteP2, Content.Formulas.HasteScaleP2,
+            CooldownMs, SkillError)) { continue; }
+        CooldownMs = FMath::Max3<int64>(CooldownMs, P.SkillRanks.CooldownFloorMs, Terms.WindupMs + 1);
+        int64 CostP2 = Terms.Values.MomentumCostP2;
+        for (const FLDOpponentSource& Source : Self.Sources)
+        {
+            if (uint8(Source.Slot) == Active.Slot && Source.DefinitionId == Active.DefinitionId) { CostP2 = Source.MomentumCostP2; }
+        }
+        const double Rate = 1. / double(CooldownMs);
+        SkillDamage += Rate * Cast;
+        SkillCost += Rate * double(FMath::Max<int64>(CostP2, 0));
+        SkillWindup += Rate * double(FMath::Max<int64>(Terms.WindupMs, 0));
+        SkillHits += Rate;
+    }
+    // The casts all slow together (share S) when the fight's momentum cannot pay them: in-combat regeneration plus the basic
+    // gain over the basic's share of the time plus a skill hit per cast.
+    const double RegenPerMs = Detail::ToDouble(Self.Attributes.MomentumRegenPerSec) * 100. / 1000.;
+    const double BasicGainPerMs = double(LDMomentum::BasicGainP2(P.Momentum, Basic.Value->IntervalMs)) / Interval;
+    // A cast's windup is basic time lost, so it also loses that time's basic gain.
+    const double Need = SkillCost + SkillWindup * BasicGainPerMs - SkillHits * double(P.Momentum.SkillHitP2);
+    double Share = Need > 0 ? FMath::Min(1., (RegenPerMs + BasicGainPerMs) / Need) : 1.;
+    Share = FMath::Min(Share, SkillWindup > 0 ? 1. / SkillWindup : 1.);
+    Out.TotalPerMs = (1. - Share * SkillWindup) * BasicPerMs + Share * SkillDamage;
+    return true;
+}
+
+FLDCampCardExpectation CampCardExpectation(const FLDDemoContentDefinitions& Content, ELDDemoCampTier Tier, int64 MemberResistP2)
+{
+    FLDCampCardExpectation Out;
+    int32 Pool = 0;
+    for (const FLDDemoCardDefinition& Card : Content.Cards) { Pool += Card.bCamp ? 1 : 0; }
+    const int32 Drawn = FMath::Min(LDCampGrowth::CardCount(Content.Parameters, Tier), Pool);
+    if (Pool <= 0 || Drawn <= 0) { return Out; }
+    // Each camp card is among a spawn's Drawn of Pool with chance Drawn / Pool; the chance terms are in bp of bp.
+    const auto Expected = [Drawn, Pool](int64 Value) { return Value * Drawn / Pool; };
+    for (const FLDDemoCardDefinition& Card : Content.Cards)
+    {
+        if (!Card.bCamp) { continue; }
+        for (const FLDDemoEffectDefinition& Effect : Card.Effects)
+        {
+            switch (Effect.GetOp())
+            {
+            case ELDDemoEffectOp::Thorns: Out.ReflectBp += Expected(Effect.RatioBp); break;
+            case ELDDemoEffectOp::IronHedgehog:
+                Out.ReflectBp += Expected(Effect.RatioBp * (FMath::Max<int64>(MemberResistP2, 0) / 100));
+                break;
+            case ELDDemoEffectOp::Lifesteal: Out.LeechBp += Expected(Effect.RatioBp); break;
+            case ELDDemoEffectOp::LastStand: Out.ExtraMsPerMember += Expected(Effect.DurationMs); break;
+            case ELDDemoEffectOp::FocusAttackSpeed: Out.AttackSpeedBp += Expected(Effect.RatioBp * Effect.Count / 2); break;
+            case ELDDemoEffectOp::ChaseSteal:
+                Out.ChaseResistPerStackP2 += Expected(Effect.BaseP2);
+                Out.ChaseMaxStacks = FMath::Max(Out.ChaseMaxStacks, Effect.Count);
+                break;
+            default: break;
+            }
+        }
+    }
+    return Out;
+}
+
+int64 OutputCorrectionBp(const FLDOpponentPolicyState& State)
+{
+    constexpr double PriorP2 = 30000.;
+    const double Ratio = (FMath::Max(State.OutputObservedP2, 0.) + PriorP2) / (FMath::Max(State.OutputPredictedP2, 0.) + PriorP2);
+    return int64(FMath::Clamp(Ratio, .5, 2.) * 10000.);
 }
 
 FLDOpponentUsage AbilityUsage(const FLDDemoAbilityDefinition& Ability)
@@ -2627,11 +3149,12 @@ bool AllocatePoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
         Out.Reset();
         return false;
     }
-    // Milestones count each stat's points with its installed cards' (LDMilestones): the primary stat reaches its second tier,
-    // the secondary its second, the primary its top tier, and only then does the surplus spread over the relevant stats.
+    // Milestones count each stat's points with its installed cards' (LDMilestones): the primary stat climbs to its top tier
+    // first, since experience ends with the last field segment and the top tier needs the most points; then the secondary
+    // takes its first and second tiers, and only then does the surplus spread over the relevant stats.
     TArray<int64> Progress = MilestonePoints(Self, Catalog, Points);
-    const TPair<int32, int32> Goals[] = {{PrimaryStat, 1}, {PrimaryStat, 2}, {SecondaryStat, 1},
-        {SecondaryStat, 2}, {PrimaryStat, LDMilestones::TopTier}};
+    const TPair<int32, int32> Goals[] = {{PrimaryStat, 1}, {PrimaryStat, 2}, {PrimaryStat, LDMilestones::TopTier},
+        {SecondaryStat, 1}, {SecondaryStat, 2}};
     for (const TPair<int32, int32>& Target : Goals)
     {
         const int32 Stat = Target.Key;
@@ -2698,6 +3221,36 @@ FName DrawBreakoutGoal(const FGuid& Contender, uint32 Generation, const TArray<F
     const uint32 Offset = HashCombine(GetTypeHash(Generation), 0x42524b4fu);
     const uint32 Pick = Seat == INDEX_NONE ? Hash / 10000 : Offset + uint32(Seat);
     return FName(Presets[Pick % uint32(Presets.Num())]->Id);
+}
+
+bool DrawOfferBreakoutGoal(const FLDOpponentSelf& Self, uint32 Generation, const FLDDemoAIParameters& AI, FString& OutCard,
+    FName& OutGoal)
+{
+    OutCard.Reset();
+    OutGoal = NAME_None;
+    if (!Self.CardOffer.IsSet() || AI.BreakoutChanceBp <= 0) { return false; }
+    // The same chance roll as DrawBreakoutGoal, so a contender without a goal there has none here either.
+    const uint32 Hash = HashCombine(GetTypeHash(Self.ContenderId), GetTypeHash(Generation));
+    if (int64(Hash % 10000) >= AI.BreakoutChanceBp) { return false; }
+    const auto GoalsWith = [](const FString& Card)
+    {
+        TArray<const FLDBreakoutPreset*> Out;
+        for (const FLDBreakoutPreset& Preset : LDBreakoutPresets::All())
+        {
+            if (Preset.bAIGoal && LDBreakoutPresets::HasCard(Preset, FName(*Card))) { Out.Add(&Preset); }
+        }
+        return Out;
+    };
+    TArray<FString> Cards;
+    for (const FString& Option : Self.CardOffer->Options)
+    {
+        if (!Cards.Contains(Option) && !GoalsWith(Option).IsEmpty()) { Cards.Add(Option); }
+    }
+    if (Cards.IsEmpty()) { return false; }
+    OutCard = Cards[HashCombine(Hash, 0x43415244u) % uint32(Cards.Num())];
+    const TArray<const FLDBreakoutPreset*> Goals = GoalsWith(OutCard);
+    OutGoal = FName(Goals[HashCombine(Hash, 0x474f414cu) % uint32(Goals.Num())]->Id);
+    return true;
 }
 
 void BreakoutProgress(const FLDOpponentSelf& Self, FName Goal, int32& OutCards, int32& OutCardsTotal)
@@ -3661,6 +4214,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         ForgetBody(State);
         return Finish(EMode::DeadWaiting, bBuilt ? EReason::ChooseOffer : EReason::DeadWaiting);
     }
+    WatchOutput(C);
     // While an accepted action owns the body, nothing new is sent that could cancel its windup.
     const bool bActionLive = Self.bChanneling || (Frame.Order.IsLive() && Frame.Order.Kind == ELDOpponentOrderKind::Action);
 
@@ -3752,13 +4306,29 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         return Finish(EMode::Disengage, EReason::AvoidBoss);
     }
     State.bEscapingBoss = false;
+    FErrand Errand;
     if (!State.bRecovering)
     {
-        if (const FLDOpponentUnit* Target = SelectEngageTarget(C))
+        if (const FLDOpponentUnit* Target = ContinuedTarget(C))
         {
             EndVisit(State, false);
             Body(EngageBody(C, *Target));
             return Finish(EMode::Engage, EReason::EngageTarget);
+        }
+        Errand = ChooseErrand(C);
+        if (Errand.Kind == EErrand::Engage)
+        {
+            EndVisit(State, false);
+            Body(EngageBody(C, *Errand.Unit));
+            return Finish(EMode::Engage, EReason::EngageTarget);
+        }
+        // A rival it would not fight that is stronger on both health bars is stepped away from, also out of a camp
+        // fight: staying in its reach only feeds it a kill.
+        if (StrongerRival(C))
+        {
+            EndVisit(State);
+            Body(DisengageBody(C));
+            return Finish(EMode::Disengage, EReason::AvoidStronger);
         }
     }
     if (State.bRecovering)
@@ -3776,7 +4346,9 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         // After escaping a threat, continue to recovery instead of turning back toward a charm at the sight edge.
         const FLDOpponentPOI* Drop = !State.RetreatPOI.IsNone() ? nullptr : C.AirdropTarget();
         // A visible recovery pack takes priority during retreat, even beyond the ordinary objective reach.
-        if (const FLDOpponentPOI* Orb = C.RecoveryOrbTarget(false))
+        const FLDOpponentPOI* Orb = C.RecoveryOrbTarget(false);
+        if (Orb && DropUnreachableOrb(C, *Orb)) { Orb = C.RecoveryOrbTarget(false); }
+        if (Orb)
         {
             Body(ApproachPickup(C, *Orb, C.RecoveryRadiusCm));
             return Finish(EMode::Disengage, EReason::Recover);
@@ -3794,15 +4366,19 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
     // D26 (#79): a healthy body goes for a public airdrop that is announced or on the ground; first come, first served.
     // It does not leave a camp fight it began.
     // On the point it waits for the landing instead of re-ordering the same walk.
-    // B01 T04-03: a recovery orb in sight is picked up first by a body missing health or momentum, out of a camp fight.
+    // B01 T04-03: a recovery orb in sight is picked up first by a body missing at least AI.OrbDetourMissingRatio of its health
+    // or momentum, out of a camp fight.
     // The pickup already chosen holds while it is still wanted, and its live walk holds while the point is out of sight
     // (an orb above a ledge drops out of sight as the body walks under it); otherwise the body turned back to the other
     // pickup at every decision and stood still between the two.
     if (!State.PickupPOI.IsNone() && State.VisitEngagedAtMs == 0)
     {
         const FLDOpponentPOI* Kept = C.FindPOI(State.PickupPOI);
+        // Idle momentum drifts back to MOMENTUM.Start, so a body at that resting bar and full health no longer wants the orb.
+        const int64 RestMomentumP2 = FMath::Min(C.Catalog.Get().Parameters.Momentum.StartP2, C.Self.MaxMomentumP2);
         const bool bOrb = Kept && Kept->Kind == ELDOpponentPOIKind::RecoveryOrb
-            && (C.Self.HpP2 < C.Self.MaxHpP2 || C.Self.MomentumP2 < C.Self.MaxMomentumP2) && C.CanAttempt(FContext::PathKey(Kept->Id));
+            && (C.Self.HpP2 < C.Self.MaxHpP2 || C.Self.MomentumP2 < RestMomentumP2)
+            && !DropUnreachableOrb(C, *Kept) && C.CanAttempt(FContext::PathKey(Kept->Id));
         const bool bDrop = Kept && Kept->Kind == ELDOpponentPOIKind::Airdrop && C.AirdropTarget() == Kept;
         if (bOrb || bDrop)
         {
@@ -3826,40 +4402,35 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         Body(ApproachPickup(C, *Orb, C.RecoveryRadiusCm));
         return Finish(EMode::Disengage, EReason::Recover);
     }
-    if (const FLDOpponentPOI* Drop = State.VisitEngagedAtMs == 0 ? C.AirdropTarget() : nullptr)
+    if (const FLDOpponentPOI* Drop = Errand.Kind == EErrand::Airdrop ? Errand.POI : nullptr)
     {
         EndVisit(State, false);
         State.PickupPOI = Drop->Id;
         Body(ApproachPickup(C, *Drop, C.AirdropRadiusCm));
         return Finish(EMode::Airdrop, EReason::ContestAirdrop);
     }
-    // P6 spec §10.3: a healthy body within reach goes for the live mini flag or the arena, below the airdrop and above
-    // farming, never out of a camp fight it began. It waits on the point (well inside the circle) for the opening; a
-    // contender seen there is engaged by the ordinary engage branch above.
-    if (const FLDOpponentPOI* Goal = State.VisitEngagedAtMs == 0 ? C.ObjectiveTarget() : nullptr)
+    // P6 spec §10.3 / #305 spec §11.3 / D27: the mini flag or arena, the dealer, a locker and the leader hunt are taken by
+    // their rate against the best camp (ChooseErrand), never out of a camp fight begun. On the objective's point the body
+    // waits (well inside the circle) for the opening; a contender seen there or on the hunt is weighed as a fight above.
+    if (const FLDOpponentPOI* Goal = Errand.Kind == EErrand::Objective ? Errand.POI : nullptr)
     {
         EndVisit(State, false);
         Body(C.Distance(Goal->FootCm) * 2. <= double(Frame.Public.Objective.RadiusCm) ? Halt(C) : MoveTo(C, *Goal));
         return Finish(EMode::Objective, EReason::ContestObjective);
     }
-    // #305 spec §11.3: below the objectives, a healthy body chases the visible dealer, then opens a seen locker (standing
-    // on it channels the pickup), never out of a camp fight it began.
-    const FLDOpponentUnit* Dealer = State.VisitEngagedAtMs == 0 ? C.DealerTarget() : nullptr;
-    if (Dealer && !HandleSuppressed(C, *Dealer))
+    if (const FLDOpponentUnit* Dealer = Errand.Kind == EErrand::Dealer ? Errand.Unit : nullptr)
     {
         EndVisit(State, false);
         Body(AttackBody(C, *Dealer));
         return Finish(EMode::Objective, EReason::ChaseDealer);
     }
-    if (const FLDOpponentPOI* Locker = State.VisitEngagedAtMs == 0 ? C.LockerTarget() : nullptr)
+    if (const FLDOpponentPOI* Locker = Errand.Kind == EErrand::Locker ? Errand.POI : nullptr)
     {
         EndVisit(State, false);
         Body(ApproachPickup(C, *Locker, C.LockerStandCm * 2.));
         return Finish(EMode::Objective, EReason::OpenLocker);
     }
-    // D27 (#79): a strong, healthy body hunts a named leader: below the airdrop, above farming, and never out of a camp
-    // fight it began. Once the leader is in sight the engage branch takes over.
-    if (const FLDOpponentPOI* Hunt = State.VisitEngagedAtMs == 0 ? C.LeaderHuntTarget() : nullptr)
+    if (const FLDOpponentPOI* Hunt = Errand.Kind == EErrand::Hunt ? Errand.POI : nullptr)
     {
         EndVisit(State, false);
         Body(MoveTo(C, *Hunt));
@@ -4071,6 +4642,25 @@ int32 LDOpponentPolicy::BlockingBody(TConstArrayView<FVector> Points, TConstArra
         }
         if (Best != INDEX_NONE) { return Best; }
         Walked += Length;
+    }
+    return Best;
+}
+
+int32 LDOpponentPolicy::StalledAgainstBody(const FVector& FootCm, const FVector& PreviousFootCm, const FVector& TowardCm,
+    TConstArrayView<FBodyDisc> Bodies, double WalkerRadiusCm)
+{
+    if (FVector::Dist2D(FootCm, PreviousFootCm) > BodyGrazeCm) { return INDEX_NONE; }
+    const FVector2D Foot(FootCm);
+    const FVector2D Toward = FVector2D(TowardCm) - Foot;
+    int32 Best = INDEX_NONE;
+    double BestGap = TNumericLimits<double>::Max();
+    for (int32 Index = 0; Index < Bodies.Num(); ++Index)
+    {
+        const FVector2D Offset = FVector2D(Bodies[Index].CentreCm) - Foot;
+        const double Gap = Offset.Size() - Bodies[Index].RadiusCm - WalkerRadiusCm;
+        if (Gap > BodyPressedCm || FVector2D::DotProduct(Offset, Toward) <= 0 || Gap >= BestGap) { continue; }
+        BestGap = Gap;
+        Best = Index;
     }
     return Best;
 }

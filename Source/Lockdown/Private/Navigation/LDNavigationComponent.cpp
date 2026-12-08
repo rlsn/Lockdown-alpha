@@ -266,6 +266,24 @@ bool ULDNavigationComponent::PlanFromBody(const FVector& Goal, FName Surface, LD
     return true;
 }
 
+bool ULDNavigationComponent::ProbeRouteFromBody(const FVector& Goal, FName Surface, ELDWorldQueryFailure& Failure,
+    FString& Error) const
+{
+    Failure = ELDWorldQueryFailure::MissingWorld;
+    const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
+    if (!Registry || !Registry->Enabled() || Goal.ContainsNaN())
+    {
+        Error = TEXT("No registered Demo world for the unstuck probe.");
+        return false;
+    }
+    FLDCompletePath Path;
+    FLDLegalGround To;
+    bool bStartKnown = false;
+    if (!PlanFromBody(Goal, Surface, LDPathSteering::EGoal::Body, Path, To, bStartKnown, Failure, Error)) { return false; }
+    Failure = ELDWorldQueryFailure::None;
+    return true;
+}
+
 bool ULDNavigationComponent::Plan(const FVector& Goal, FName SurfaceHint, LDPathSteering::EGoal GoalKind, TArray<FVector>& Out,
     FVector& Projected, ELDWorldQueryFailure& Failure, FString& Error)
 {

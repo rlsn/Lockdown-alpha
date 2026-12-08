@@ -106,6 +106,15 @@ FLDContenderRecord* ALDGameMode::FindContender(const FGuid& ContenderId)
     return nullptr;
 }
 
+bool ALDGameMode::IsOpponentAI(const FGuid& ContenderId) const
+{
+    for (const auto& Pair : Contenders)
+    {
+        if (Pair.Value.Session == ContenderId) { return Pair.Value.Kind == ELDContenderKind::OpponentAI; }
+    }
+    return false;
+}
+
 ELDCommitReject ALDGameMode::PublishCaptureMotion(const FLDGameplayWritePermit& Permit, const FLDNativeMotionBatch& Batch)
 {
     const auto Permission = ValidateWritePermit(Permit, ELDCommitPhase::Motion);

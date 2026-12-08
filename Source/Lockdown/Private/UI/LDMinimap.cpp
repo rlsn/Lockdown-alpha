@@ -1308,6 +1308,19 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     for(int32 Step=0;Step<=24;++Step){const float Angle=float(UE_DOUBLE_TWO_PI*Step/24.);Ring.Add(At+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*18.f);}
                     Lines(7,Ring,LDHUD::MarkerColor(),2.5f);
                 }
+                // D3: the own personal commission (owner view only), a commission-teal square around each camp still to clear;
+                // its Elite camp doubled. A ring is a public marker, a square is the player's own.
+                if(Own.Pacing.Commission.IsOpen())
+                {
+                    for(const FLDCommissionCampView& Camp:Own.Pacing.Commission.Camps)
+                    {
+                        if(Camp.bDone||Camp.bVoid){continue;}
+                        const FVector2f At=Spot(Camp.PositionCm);
+                        const auto Square=[&](float Half){return TArray<FVector2f>{At+FVector2f(-Half,-Half),At+FVector2f(Half,-Half),At+FVector2f(Half,Half),At+FVector2f(-Half,Half),At+FVector2f(-Half,-Half)};};
+                        Lines(7,Square(14.f),LDHUD::CommissionColor(),2.5f);
+                        if(Camp.bElite){Lines(7,Square(18.f),LDHUD::CommissionColor(),1.5f);}
+                    }
+                }
                 // APP_SPEC §2.1 全城直播: every contender's published position is public by the hotspot's rule (an explicit
                 // exception to fog): a seat-ink dot ringed white, so it never reads as a live sighting.
                 const FLDDailyView& Daily=Public->PublicMatch.Daily;

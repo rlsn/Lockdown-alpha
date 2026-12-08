@@ -9,6 +9,7 @@
 #include "Combat/LDSkillCraft.h"
 #include "Combat/LDCombatTypes.h"
 #include "Development/LDBreakoutPresets.h"
+#include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDGrowthProtocol.h"
 #include "Development/LDProgressionRules.h"
@@ -149,6 +150,92 @@ FLDOpponentActive DefaultSkill(const FLDDemoContentSnapshot& Catalog, uint8 Slot
     return Active(*LDProgression::DefaultDelivery(Catalog.Get(), Slot).ToString(), Slot);
 }
 
+// The camp cost counts the own skills and build (OwnOutput), the members' expected camp cards and the measured correction.
+bool RunCampCostBuild(FAutomationTestBase& Test)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(Test, Catalog)) { return false; }
+    FLDProjectedAttributes L10;
+    const auto* High = Monster(Test, *Catalog, TEXT("monster_guardian"));
+    if (!ProjectLevel(Test, *Catalog, 10, L10) || !High) { return false; }
+    FLDOpponentSelf Self;
+    Self.Level = 10;
+    Self.Attributes = L10;
+    Self.HpP2 = Self.MaxHpP2 = L10.MaxHPP2;
+    FString Error;
+    FLDOwnOutput Bare, Skilled, Idle;
+    bool bGood = Test.TestTrue(TEXT("A bare body's output resolves"), LDOpponentPolicy::OwnOutput(Self, *Catalog, High->ResistP2, Bare, Error))
+        && Test.TestTrue(TEXT("Its basic deals damage"), Bare.PlainPerMs > 0 && Bare.TotalPerMs > 0);
+    for (uint8 Slot = 0; Slot < 3; ++Slot) { Self.Actives.Add(DefaultSkill(*Catalog, Slot)); }
+    bGood &= Test.TestTrue(TEXT("Skills resolve"), LDOpponentPolicy::OwnOutput(Self, *Catalog, High->ResistP2, Skilled, Error));
+    bGood &= Test.TestEqual(TEXT("Skills leave the plain basic alone"), Skilled.PlainPerMs, Bare.PlainPerMs);
+    bGood &= Test.TestTrue(FString::Printf(TEXT("Attacking skills add output (%f > %f)"), Skilled.TotalPerMs, Bare.TotalPerMs),
+        Skilled.TotalPerMs > Bare.TotalPerMs && Skilled.ScaleBp() > Bare.ScaleBp());
+    for (FLDOpponentActive& Skill : Self.Actives) { Skill.bNonAttack = true; }
+    bGood &= Test.TestTrue(TEXT("Non-attack slots resolve"), LDOpponentPolicy::OwnOutput(Self, *Catalog, High->ResistP2, Idle, Error));
+    bGood &= Test.TestEqual(TEXT("Non-attack slots add nothing"), Idle.TotalPerMs, Bare.TotalPerMs);
+
+    FLDCampCostInput Ten;
+    Ten.CurrentHpP2 = Ten.MaxHpP2 = L10.MaxHPP2;
+    Ten.Attributes = L10;
+    Ten.EngagementBudgetMs = Catalog->Get().Parameters.AI.EngagementBudgetMs;
+    const auto Base = LDOpponentPolicy::EstimateCampCost(Ten, *High, *Catalog);
+    FLDCampCostInput Fast = Ten;
+    Fast.OutputScaleBp = Skilled.ScaleBp();
+    const auto Faster = LDOpponentPolicy::EstimateCampCost(Fast, *High, *Catalog);
+    bGood &= Test.TestTrue(TEXT("The build's output shortens the clear and the damage taken"), Base.Status == ELDCampCostStatus::Ok
+        && Faster.Status == ELDCampCostStatus::Ok && Faster.ClearMs < Base.ClearMs && Faster.DamageTakenP2 <= Base.DamageTakenP2);
+
+    FLDCampCostInput Reflect = Ten;
+    Reflect.ReflectBp = 2500;
+    const auto Reflected = LDOpponentPolicy::EstimateCampCost(Reflect, *High, *Catalog);
+    bGood &= Test.TestTrue(TEXT("Reflection adds damage taken, not clear time"),
+        Reflected.ClearMs == Base.ClearMs && Reflected.DamageTakenP2 > Base.DamageTakenP2);
+    FLDCampCostInput Leech = Ten;
+    Leech.LeechBp = 10000;
+    const auto Leeched = LDOpponentPolicy::EstimateCampCost(Leech, *High, *Catalog);
+    bGood &= Test.TestTrue(TEXT("Leech needs more hits"), Leeched.PlayerHits > Base.PlayerHits && Leeched.ClearMs > Base.ClearMs);
+    FLDCampCostInput Stand = Ten;
+    Stand.ExtraMsPerMember = 2000;
+    const auto Stood = LDOpponentPolicy::EstimateCampCost(Stand, *High, *Catalog);
+    bGood &= Test.TestEqual(TEXT("A last stand per member adds its duration per member"),
+        Stood.ClearMs, Base.ClearMs + 2000 * int64(High->CountPerCamp));
+    bGood &= Test.TestTrue(TEXT("Standing members keep retaliating"), Stood.DamageTakenP2 > Base.DamageTakenP2);
+    FLDCampCostInput Haste = Ten;
+    Haste.AttackSpeedBp = 10000;
+    bGood &= Test.TestTrue(TEXT("Member attack speed adds retaliations"),
+        LDOpponentPolicy::EstimateCampCost(Haste, *High, *Catalog).RetaliationHits > Base.RetaliationHits);
+
+    const FLDCampCardExpectation None = LDOpponentPolicy::CampCardExpectation(Catalog->Get(), ELDDemoCampTier::Low, High->ResistP2);
+    bGood &= Test.TestTrue(TEXT("A low camp draws no cards"), None.ReflectBp == 0 && None.LeechBp == 0 && None.ExtraMsPerMember == 0
+        && None.AttackSpeedBp == 0 && None.ChaseResistPerStackP2 == 0);
+    if (LDCampGrowth::CardCount(Catalog->Get().Parameters, ELDDemoCampTier::Elite) > 0)
+    {
+        const FLDCampCardExpectation Elite =
+            LDOpponentPolicy::CampCardExpectation(Catalog->Get(), ELDDemoCampTier::Elite, High->ResistP2);
+        bGood &= Test.TestTrue(TEXT("An elite camp expects reflection, leech and a last stand"),
+            Elite.ReflectBp > 0 && Elite.LeechBp > 0 && Elite.ExtraMsPerMember > 0);
+    }
+
+    FLDOpponentPolicyState State;
+    bGood &= Test.TestEqual(TEXT("No observation keeps the analytic output"), LDOpponentPolicy::OutputCorrectionBp(State), int64(10000));
+    State.OutputObservedP2 = State.OutputPredictedP2 = 60000;
+    bGood &= Test.TestEqual(TEXT("A matching observation keeps it"), LDOpponentPolicy::OutputCorrectionBp(State), int64(10000));
+    State.OutputObservedP2 = 1e9;
+    State.OutputPredictedP2 = 0;
+    bGood &= Test.TestEqual(TEXT("The correction stops at x2"), LDOpponentPolicy::OutputCorrectionBp(State), int64(20000));
+    State.OutputObservedP2 = 0;
+    State.OutputPredictedP2 = 1e9;
+    bGood &= Test.TestEqual(TEXT("The correction stops at x0.5"), LDOpponentPolicy::OutputCorrectionBp(State), int64(5000));
+    State.OutputObservedP2 = 30000;
+    State.OutputPredictedP2 = 0;
+    bGood &= Test.TestEqual(TEXT("The prior damps a short sample"), LDOpponentPolicy::OutputCorrectionBp(State), int64(20000));
+    State.OutputObservedP2 = 0;
+    State.OutputPredictedP2 = 30000;
+    bGood &= Test.TestEqual(TEXT("The prior damps a short miss"), LDOpponentPolicy::OutputCorrectionBp(State), int64(5000));
+    return bGood;
+}
+
 // The first passive (any card that is no build card) whose keys include one of Keys, or null.
 const FLDDemoCardDefinition* PassiveWith(const FLDDemoContentSnapshot& Catalog, uint32 Keys, const FString& Except = FString())
 {
@@ -199,8 +286,8 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
         LDProgression::DefaultDelivery(C.Get(), 0).IsNone() || LDProgression::DefaultDelivery(C.Get(), 1).IsNone()
         || LDProgression::DefaultDelivery(C.Get(), 2).IsNone());
 
-    // Points: the primary stat (the larger learned AD/AP damage coefficient) reaches its first and second milestone tiers,
-    // then the secondary its first and second, then the primary its top tier; installed cards' points count.
+    // Points: the primary stat (the larger learned AD/AP damage coefficient) reaches its first, second and top milestone
+    // tiers, then the secondary its first and second; installed cards' points count.
     const auto& Stats = C.Get().Stats;
     if (!Test.TestTrue(TEXT("The approved catalog has the five #198 stats"), Stats.Num() == 5)) { return false; }
     const FString Physique(TEXT("stat_physique")), Skin(TEXT("stat_thick_skin")), Strength(TEXT("stat_strength")),
@@ -210,7 +297,7 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
     Spender.UnspentPoints = 3;
     TArray<uint8> Counts;
     const FLDDemoMilestoneParameters& Tiers = C.Get().Parameters.Milestone;
-    const int32 T1 = int32(Tiers.Tier1Points), T2 = int32(Tiers.Tier2Points);
+    const int32 T1 = int32(Tiers.Tier1Points), T2 = int32(Tiers.Tier2Points), T3 = int32(Tiers.Tier3Points);
     bGood &= Test.TestTrue(TEXT("Without an AP active, pursue the basic-attack strength milestone"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && Counts.Num() == Stats.Num()
         && SameCounts(ById(C, Counts), {{Strength, 3}}));
@@ -222,12 +309,12 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
     bGood &= Test.TestTrue(TEXT("Past the first tier the primary goes on toward its second"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && SameCounts(ById(C, Counts), {{Strength, 2}}));
     Spender.StatPoints = StatRows(C, {{Strength, T2 - 1}});
-    bGood &= Test.TestTrue(TEXT("At the primary's second tier the secondary takes its first tier next"),
+    bGood &= Test.TestTrue(TEXT("At the primary's second tier the primary goes on toward its top tier"),
+        LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && SameCounts(ById(C, Counts), {{Strength, 2}}));
+    Spender.StatPoints = StatRows(C, {{Strength, T3 - 1}});
+    bGood &= Test.TestTrue(TEXT("Once the primary's top tier is held the secondary takes its first tier"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error)
         && SameCounts(ById(C, Counts), {{Physique, 1}, {Strength, 1}}));
-    Spender.StatPoints = StatRows(C, {{Physique, T2}, {Strength, T2}});
-    bGood &= Test.TestTrue(TEXT("With both second tiers held the primary pursues its top tier"),
-        LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && SameCounts(ById(C, Counts), {{Strength, 2}}));
     // An installed card's stat point counts toward the tier: one fewer point reaches it.
     {
         // Every vocabulary the policy weighs a stat by (RelevantStats).
@@ -249,8 +336,8 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
             Copy.Serial = 1;
             Copy.DefinitionId = Neutral->Id;
             Copy.TargetKind = ELDCardTargetKind::Body;
-            Carded.StatPoints = StatRows(C, {{Strength, T2 - 2}});
-            bGood &= Test.TestTrue(TEXT("A strength card's point completes the second tier with one allocated point"),
+            Carded.StatPoints = StatRows(C, {{Strength, T3 - 2}});
+            bGood &= Test.TestTrue(TEXT("A strength card's point completes the top tier with one allocated point"),
                 LDOpponentPolicy::AllocatePoints(Carded, C, Counts, Error)
                 && SameCounts(ById(C, Counts), {{Physique, 1}, {Strength, 1}}));
         }
@@ -379,9 +466,9 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
             && SameCounts(ById(C, DualCounts), {{Strength, 10}}));
         BasicArchetype.StatPoints = StatRows(C, {{Strength, T2}});
         BasicArchetype.UnspentPoints = 10;
-        bGood &= Test.TestTrue(TEXT("With Strength at its second tier, the basic/AS archetype puts all 10 points into Agility"),
+        bGood &= Test.TestTrue(TEXT("With its primary Strength at the second tier, the basic/AS archetype pushes Strength toward its third tier before Agility"),
             LDOpponentPolicy::AllocatePoints(BasicArchetype, C, DualCounts, Error)
-            && SameCounts(ById(C, DualCounts), {{Agility, 10}}));
+            && SameCounts(ById(C, DualCounts), {{Strength, 10}}));
 
         // A crafted skill scales with skill power alone, so its spender pursues the Brains milestone.
         const FLDDemoAbilityDefinition* AdaptiveAb = C.Get().Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& A)
@@ -560,6 +647,12 @@ bool BaseFrame(FAutomationTestBase& Test, const FLDDemoContentSnapshot& Catalog,
         POI(TEXT("h2"), ELDOpponentPOIKind::Camp, -2500, 2500, TEXT("monster_guardian"), ELDDemoCampTier::High),
         POI(TEXT("s00"), ELDOpponentPOIKind::Spawn, 4000, 4000)};
     return true;
+}
+
+// The frame without its camps, so an errand's mechanics are checked without a camp paying more per second.
+void WithoutCamps(FLDOpponentDecisionFrame& Frame)
+{
+    Frame.POIs.RemoveAll([](const FLDOpponentPOI& POI) { return POI.Kind == ELDOpponentPOIKind::Camp; });
 }
 
 // The final field over Base (App Spec §2.2): the open turf on the capture place (0, 3000) with radius 450, the delivery
@@ -814,6 +907,69 @@ bool RunPriorities(FAutomationTestBase& Test)
     Frame.Generation = 8;
     bGood &= Expect(Test, TEXT("A new match starts from clean strategy state"), LDOpponentPolicy::Decide(Frame, C, State),
         EMode::Engage, EBody::AttackUnit);
+    return bGood;
+}
+
+bool RunPickFights(FAutomationTestBase& Test)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(Test, Catalog)) { return false; }
+    const auto& C = *Catalog;
+    using EMode = ELDOpponentMode;
+    using EBody = ELDOpponentBodyKind;
+    FLDOpponentDecisionFrame Base;
+    if (!BaseFrame(Test, C, Base)) { return false; }
+    const auto Decide = [&C](const FLDOpponentDecisionFrame& Frame)
+    {
+        FLDOpponentPolicyState State;
+        return LDOpponentPolicy::Decide(Frame, C, State);
+    };
+    const int64 SelfHp = Base.Self.HpP2;
+
+    auto Frame = Base;
+    Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, 300, 0)};
+    Frame.Units[0].HpP2 = SelfHp + 1;
+    Frame.Units[0].MaxHpP2 = Frame.Self.MaxHpP2 - 1;
+    bool bGood = Expect(Test, TEXT("A rival with more health now but a smaller pool is neither fought nor fled"), Decide(Frame),
+        EMode::Farm, EBody::MoveGround, TEXT("l1"));
+    Frame.Units[0].MaxHpP2 = Frame.Self.MaxHpP2 * 2;
+    auto Decision = Decide(Frame);
+    bGood &= Expect(Test, TEXT("A rival stronger on both health bars is stepped away from"), Decision, EMode::Disengage,
+        EBody::MoveGround) && Test.TestTrue(TEXT("Avoid reason"), Decision.Reason == ELDOpponentReason::AvoidStronger);
+    Frame.Units[0].FootCm = FVector(1000, 0, 0);
+    bGood &= Expect(Test, TEXT("A stronger rival beyond the acquisition radius does not divert farming"), Decide(Frame),
+        EMode::Farm, EBody::MoveGround, TEXT("l1"));
+
+    Frame = Base;
+    Frame.Units = {Unit(2, ELDOpponentUnitKind::Contender, 300, 0)};
+    Frame.Units[0].HpP2 = SelfHp / 4;
+    bGood &= Expect(Test, TEXT("A weaker rival is engaged"), Decide(Frame), EMode::Engage, EBody::AttackUnit);
+    const int64 ResumeBp = C.Get().Parameters.AI.ResumeFarmHPBp;
+    Frame.Self.HpP2 = Frame.Self.MaxHpP2 * (ResumeBp - 1) / 10000;
+    Frame.Units[0].HpP2 = 1;
+    bGood &= Expect(Test, TEXT("Below the resume line no new fight is opened"), Decide(Frame), EMode::Farm, EBody::MoveGround,
+        TEXT("l1"));
+    return bGood;
+}
+
+bool RunCampValue(FAutomationTestBase& Test)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!ReadApprovedFixture(Test, Catalog)) { return false; }
+    const auto& C = *Catalog;
+    using EMode = ELDOpponentMode;
+    using EBody = ELDOpponentBodyKind;
+    FLDOpponentDecisionFrame Frame;
+    if (!BaseFrame(Test, C, Frame) || !ProjectLevel(Test, C, 10, Frame.Self.Attributes)) { return false; }
+    Frame.Self.Level = 10;
+    Frame.Self.HpP2 = Frame.Self.MaxHpP2 = Frame.Self.Attributes.MaxHPP2;
+    FLDOpponentPolicyState State;
+    bool bGood = Expect(Test, TEXT("A grown body takes the high camp worth more XP per second over a nearer low camp"),
+        LDOpponentPolicy::Decide(Frame, C, State), EMode::Farm, EBody::MoveGround, TEXT("h1"));
+    Frame.Self.Level = 1;
+    State = {};
+    bGood &= Expect(Test, TEXT("Without a level gained the high camps stay closed"), LDOpponentPolicy::Decide(Frame, C, State),
+        EMode::Farm, EBody::MoveGround, TEXT("l1"));
     return bGood;
 }
 
@@ -1687,6 +1843,19 @@ bool RunAirdrop(FAutomationTestBase& Test)
     FLDOpponentPolicyState Farmer;
     bool bGood = Expect(Test, TEXT("Without a public drop the healthy body farms"),
         LDOpponentPolicy::Decide(Frame, C, Farmer), EMode::Farm, EBody::MoveGround);
+    {
+        // Utility errands: on the point long before the landing, the camp next door pays more than standing there.
+        auto Early = Base;
+        Early.Public.AirdropPOI = TEXT("airdrop_s");
+        Early.Self.FootCm = FVector(20, -3300, 0);
+        Early.Public.FieldNowMs = 0;
+        FLDOpponentPolicyState Idle;
+        bGood &= Test.TestEqual(TEXT("Long before the landing the body farms the camp beside the point"),
+            LDOpponentPolicy::Decide(Early, C, Idle).Mode, EMode::Farm);
+    }
+    // The mechanics below hold a drop about to land, which pays more per second than any camp.
+    Base.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 1000;
+    Frame = Base;
     Frame.Public.AirdropPOI = TEXT("airdrop_s");
     FLDOpponentPolicyState Runner;
     const auto Run = LDOpponentPolicy::Decide(Frame, C, Runner);
@@ -1749,24 +1918,59 @@ bool RunAirdrop(FAutomationTestBase& Test)
     bGood &= Test.TestTrue(TEXT("A drop that names no public airdrop point is ignored"),
         LDOpponentPolicy::Decide(Frame, C, Stray).Reason != ELDOpponentReason::ContestAirdrop);
 
-    // #198 outer §5: an open camp marker makes its camp the first farm choice, under the ordinary camp entry rules.
+    // #198 outer §5: a camp marker adds its tier's attribute points (valued per PointXP) to its camp's farm rate, under the
+    // ordinary camp entry rules; it no longer outranks a better rate by itself.
     Frame = Base;
     FLDOpponentPolicyState Plain;
     bGood &= Expect(Test, TEXT("Without a marker the nearest camp is farmed"), LDOpponentPolicy::Decide(Frame, C, Plain),
         EMode::Farm, EBody::MoveGround, TEXT("l1"));
     Frame.Public.MarkedCamps = {TEXT("l3")};
     FLDOpponentPolicyState Marked;
-    bGood &= Expect(Test, TEXT("An open camp marker draws the farm to its camp"), LDOpponentPolicy::Decide(Frame, C, Marked),
-        EMode::Farm, EBody::MoveGround, TEXT("l3"));
+    bGood &= Expect(Test, TEXT("A marker on a Low camp pays no points, so it does not pull the farm off the best rate"),
+        LDOpponentPolicy::Decide(Frame, C, Marked), EMode::Farm, EBody::MoveGround, TEXT("l1"));
     Frame.Public.MarkedCamps = {TEXT("h2")};
     FLDOpponentPolicyState Weak;
     bGood &= Expect(Test, TEXT("A body below the high-camp entry does not enter a marked High camp"),
         LDOpponentPolicy::Decide(Frame, C, Weak), EMode::Farm, EBody::MoveGround, TEXT("l1"));
+    if (!ProjectLevel(Test, C, 10, Frame.Self.Attributes)) { return false; }
+    Frame.Self.Level = 10;
+    Frame.Self.HpP2 = Frame.Self.MaxHpP2 = Frame.Self.Attributes.MaxHPP2;
+    FLDOpponentPolicyState Grown;
+    bGood &= Expect(Test, TEXT("A marked High camp's points outweigh the walk past a nearer unmarked High camp"),
+        LDOpponentPolicy::Decide(Frame, C, Grown), EMode::Farm, EBody::MoveGround, TEXT("h2"));
+    Frame.Public.MarkedCamps.Reset();
+    FLDOpponentPolicyState Unmarked;
+    bGood &= Expect(Test, TEXT("Without the marker the nearer High camp pays more per second"),
+        LDOpponentPolicy::Decide(Frame, C, Unmarked), EMode::Farm, EBody::MoveGround, TEXT("h1"));
+    // D3: the own commission's camps add their route's reward the same way; a done, void or expired camp adds nothing.
+    {
+        auto Own = Frame;
+        Own.Self.Commission.Segment = 2;
+        Own.Self.Commission.Phase = ELDCommissionPhase::Open;
+        Own.Self.Commission.EliteRewardXP = 393;
+        Own.Self.Commission.MidRewardXP = 235;
+        Own.Self.Commission.EndsAtT = Own.Public.FieldNowMs + 60000;
+        FLDCommissionCampView Camp;
+        Camp.CampId = TEXT("h2");
+        Own.Self.Commission.Camps = {Camp};
+        FLDOpponentPolicyState Commissioned;
+        bGood &= Expect(Test, TEXT("A commissioned High camp's reward outweighs the walk past a nearer High camp"),
+            LDOpponentPolicy::Decide(Own, C, Commissioned), EMode::Farm, EBody::MoveGround, TEXT("h2"));
+        Own.Self.Commission.Camps[0].bDone = true;
+        FLDOpponentPolicyState Done;
+        bGood &= Expect(Test, TEXT("A commission camp already cleared adds nothing"),
+            LDOpponentPolicy::Decide(Own, C, Done), EMode::Farm, EBody::MoveGround, TEXT("h1"));
+        Own.Self.Commission.Camps[0].bDone = false;
+        Own.Self.Commission.EndsAtT = Own.Public.FieldNowMs;
+        FLDOpponentPolicyState Expired;
+        bGood &= Expect(Test, TEXT("A commission past its segment's end adds nothing"),
+            LDOpponentPolicy::Decide(Own, C, Expired), EMode::Farm, EBody::MoveGround, TEXT("h1"));
+    }
     Frame = Base;
     Frame.Public.AirdropPOI = TEXT("airdrop_s");
     Frame.Public.MarkedCamps = {TEXT("l3")};
     FLDOpponentPolicyState Both;
-    bGood &= Test.TestTrue(TEXT("A live airdrop outranks a camp marker"),
+    bGood &= Test.TestTrue(TEXT("A live airdrop outranks farming a marked camp"),
         LDOpponentPolicy::Decide(Frame, C, Both).Reason == ELDOpponentReason::ContestAirdrop);
 
     return bGood;
@@ -1844,8 +2048,10 @@ bool RunHuntLeader(FAutomationTestBase& Test)
         IsHunt(LDOpponentPolicy::Decide(Frame, C, Empty)));
     Frame = Base;
     Frame.Public.AirdropPOI = TEXT("airdrop_s");
+    Frame.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 1000;
+    Frame.Self.FootCm = FVector(0, -2800, 0);
     FLDOpponentPolicyState Both;
-    bGood &= Test.TestTrue(TEXT("A public airdrop outranks the hunt"),
+    bGood &= Test.TestTrue(TEXT("A drop beside the body about to land pays more per second than the hunt"),
         LDOpponentPolicy::Decide(Frame, C, Both).Reason == ELDOpponentReason::ContestAirdrop);
     Frame = Base;
     Frame.Public.Leader.Invalidate();
@@ -2068,6 +2274,7 @@ bool RunObjective(FAutomationTestBase& Test)
     if (!BaseFrame(Test, C, Base)) { return false; }
     Base.POIs.Add(POI(TEXT("mini_flag_0"), ELDOpponentPOIKind::MiniFlag, 1000, -1500));
     Base.Self.FootCm = FVector(500, -500, 0);
+    WithoutCamps(Base);
     bool bGood = Test.TestEqual(TEXT("The approved reach is 2500 cm"), double(C.Get().Parameters.AI.ObjectiveReachCm.Numerator)
         / double(FMath::Max<int64>(1, C.Get().Parameters.AI.ObjectiveReachCm.Denominator)), 2500.)
         && Test.TestEqual(TEXT("The approved entry health is 60 %"), C.Get().Parameters.AI.ObjectiveEntryHPBp, int64(6000));
@@ -2130,8 +2337,9 @@ bool RunObjective(FAutomationTestBase& Test)
         EMode::Objective, EBody::MoveGround, TEXT("capture"));
     Frame.Public.AirdropPOI = TEXT("airdrop_s");
     Frame.POIs.Add(POI(TEXT("airdrop_s"), ELDOpponentPOIKind::Airdrop, 0, 1000));
+    Frame.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 1000;
     FLDOpponentPolicyState Drop;
-    bGood &= Test.TestTrue(TEXT("A public airdrop outranks the objective"),
+    bGood &= Test.TestTrue(TEXT("A drop about to land pays more per second than holding the arena"),
         LDOpponentPolicy::Decide(Frame, C, Drop).Reason == ELDOpponentReason::ContestAirdrop);
     return bGood;
 }
@@ -2147,6 +2355,7 @@ bool RunExplore(FAutomationTestBase& Test)
     FLDOpponentDecisionFrame Base;
     if (!BaseFrame(Test, C, Base)) { return false; }
     Base.Self.FootCm = FVector(500, -500, 0);
+    WithoutCamps(Base);
     bool bGood = true;
 
     auto Frame = Base;
@@ -2278,6 +2487,14 @@ bool FLDDemoOpponentCampCostTest::RunTest(const FString& Parameters)
     return LDOpponentPolicyTests::RunCampCost(*this);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCampCostBuildTest, "Lockdown.Rules.DemoOpponentPolicy.CampCostBuild",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentCampCostBuildTest::RunTest(const FString& Parameters)
+{
+    return LDOpponentPolicyTests::RunCampCostBuild(*this);
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentChoiceOrderTest, "Lockdown.Rules.DemoOpponentPolicy.ChoiceOrder",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -2308,6 +2525,22 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentPrioritiesTest, "Lockdown.Rules.
 bool FLDDemoOpponentPrioritiesTest::RunTest(const FString& Parameters)
 {
     return LDOpponentPolicyTests::RunPriorities(*this);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentPickFightsTest, "Lockdown.Rules.DemoOpponentPolicy.PickFights",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentPickFightsTest::RunTest(const FString& Parameters)
+{
+    return LDOpponentPolicyTests::RunPickFights(*this);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentCampValueTest, "Lockdown.Rules.DemoOpponentPolicy.CampValue",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDemoOpponentCampValueTest::RunTest(const FString& Parameters)
+{
+    return LDOpponentPolicyTests::RunCampValue(*this);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentProjectionsTest, "Lockdown.Rules.DemoOpponentPolicy.Projections",
@@ -2634,6 +2867,24 @@ bool FLDDemoOpponentBodyDetoursTest::RunTest(const FString& Parameters)
         {FVector(0, 0, 0), FVector(600, 0, 0)}, {Touching}, Walker, LDOpponentPolicy::BodyLookaheadCm, Along), 0);
     TestEqual(TEXT("and a leg sliding past it to the side is not"), LDOpponentPolicy::BlockingBody(
         {FVector(0, 0, 0), FVector(80, 260, 0)}, {Touching}, Walker, LDOpponentPolicy::BodyLookaheadCm, Along), int32(INDEX_NONE));
+    // L_Demo telemetry 2026-12-08: a walker on a low ledge over a camp member at the ledge's foot, 36 cm from its centre,
+    // walks a straight route that turns only slightly from it. The route grazes past it, so no blocker is found, yet the
+    // native capsule never moves; a stalled walk pressed against a body ahead is walled off by it.
+    {
+        const FVector Foot(-1278.5, -5554.7, 1561.6), Goal(-562.2, -5651.9, 1516.6);
+        const TArray<FBody> Ledge = {{FVector(-1259, -5585, 1526), 40}, {FVector(-1400, -5480, 1526), 40}};
+        TestEqual(TEXT("The wedged walker's route grazes past the body"), LDOpponentPolicy::BlockingBody(
+            {Foot, Goal}, Ledge, Walker, LDOpponentPolicy::BodyLookaheadCm, Along), int32(INDEX_NONE));
+        TestEqual(TEXT("Stalled against it, the body ahead walls the walk"),
+            LDOpponentPolicy::StalledAgainstBody(Foot, Foot + FVector(3, -2, 0), Goal, Ledge, Walker), 0);
+        TestEqual(TEXT("A walker still moving is not stalled"), LDOpponentPolicy::StalledAgainstBody(
+            Foot, Foot - FVector(LDOpponentPolicy::BodyGrazeCm + 1, 0, 0), Goal, Ledge, Walker), int32(INDEX_NONE));
+        TestEqual(TEXT("A pressed body behind the walk does not wall it"), LDOpponentPolicy::StalledAgainstBody(
+            Foot, Foot, Foot - (Goal - Foot), {Ledge[0]}, Walker), int32(INDEX_NONE));
+        TestEqual(TEXT("A body beyond pressing distance does not wall it"), LDOpponentPolicy::StalledAgainstBody(
+            Foot, Foot, Goal, {FBody{Foot + FVector(40 + Walker + LDOpponentPolicy::BodyPressedCm + 1, 0, 0), 40}}, Walker),
+            int32(INDEX_NONE));
+    }
 
     // With no way round, the walk's walling camp member is fought through.
     using namespace LDOpponentPolicyTests;
@@ -2986,7 +3237,8 @@ bool FLDDemoOpponentTurfRushTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
-// B01 T04-03: a camp-clear recovery orb in sight is a place the AI walks onto when it misses health or momentum.
+// B01 T04-03: a camp-clear recovery orb in sight is a place the AI walks onto when it misses at least AI.OrbDetourMissingRatio
+// of its health or momentum.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoOpponentRecoveryOrbTest, "Lockdown.Rules.DemoOpponentPolicy.RecoveryOrb",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -3008,11 +3260,25 @@ bool FLDDemoOpponentRecoveryOrbTest::RunTest(const FString& Parameters)
     const FLDOpponentPOI& Place = Frame.POIs.Last();
     TestTrue(TEXT("on the given surface where the orb lies"), Place.Kind == ELDOpponentPOIKind::RecoveryOrb
         && Place.SurfaceId == FName(TEXT("demo_ground")) && Place.FootCm.Equals(Orb.PositionCm, 1.e-3));
-    Frame.Self.HpP2 = Frame.Self.MaxHpP2 * 9 / 10;
+    Frame.Self.HpP2 = Frame.Self.MaxHpP2 * 7 / 10;
     FLDOpponentPolicyState Hurt;
     const auto Walk = LDOpponentPolicy::Decide(Frame, *Catalog, Hurt);
     TestTrue(TEXT("A body missing health walks onto the orb"), Walk.Body.Kind == ELDOpponentBodyKind::MoveGround && Walk.Body.POI == Place.Id);
+    Frame.Self.HpP2 = Frame.Self.MaxHpP2 * 9 / 10;
+    FLDOpponentPolicyState Scratched;
+    TestTrue(TEXT("A body missing less than AI.OrbDetourMissingRatio keeps its errand"),
+        Catalog->Get().Parameters.AI.OrbDetourMissingBp == 2000 && LDOpponentPolicy::Decide(Frame, *Catalog, Scratched).Body.POI != Place.Id);
     Frame.Self.HpP2 = Frame.Self.MaxHpP2;
+    const int64 RestP2 = Catalog->Get().Parameters.Momentum.StartP2;
+    Frame.Self.MomentumP2 = RestP2 - Frame.Self.MaxMomentumP2 / 4;
+    FLDOpponentPolicyState Spent;
+    TestTrue(TEXT("A healthy body spent well below the resting momentum walks onto the orb"),
+        LDOpponentPolicy::Decide(Frame, *Catalog, Spent).Body.POI == Place.Id);
+    Frame.Self.MomentumP2 = RestP2;
+    FLDOpponentPolicyState Resting;
+    TestTrue(TEXT("Momentum at its resting bar is not worth the walk: it would drift back there"),
+        LDOpponentPolicy::Decide(Frame, *Catalog, Resting).Body.POI != Place.Id);
+    Frame.Self.MomentumP2 = Frame.Self.MaxMomentumP2;
     FLDOpponentPolicyState Whole;
     TestTrue(TEXT("A whole body leaves it"), LDOpponentPolicy::Decide(Frame, *Catalog, Whole).Body.POI != Place.Id);
     return true;
@@ -3035,7 +3301,8 @@ bool FLDDemoOpponentPickupCommitTest::RunTest(const FString& Parameters)
     if (!BaseFrame(*this, C, Base)) { return false; }
     Base.POIs.Add(POI(TEXT("airdrop_s"), ELDOpponentPOIKind::Airdrop, 0, -3300));
     Base.Public.AirdropPOI = TEXT("airdrop_s");
-    Base.Self.MomentumP2 = Base.Self.MaxMomentumP2 / 2;
+    Base.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 1000;
+    Base.Self.MomentumP2 = Base.Self.MaxMomentumP2 / 4;
     FLDWorldView View;
     FLDObservedRecoveryOrb Orb;
     Orb.Serial = 22;
@@ -3068,6 +3335,29 @@ bool FLDDemoOpponentPickupCommitTest::RunTest(const FString& Parameters)
     const auto Next = LDOpponentPolicy::Decide(Ended, C, State);
     bGood &= TestTrue(TEXT("Once that walk ended with the orb gone, the airdrop is next"),
         Next.Reason == ELDOpponentReason::ContestAirdrop && Next.Body.POI == FName(TEXT("airdrop_s")));
+
+    // The orb lies off the navmesh: its walk completed outside the pickup radius, so the server never grants it.
+    // The body gives that orb up instead of halting beside it forever.
+    const double OrbRadius = C.Get().Parameters.CampClearOrbRadiusCm.Numerator
+        / double(C.Get().Parameters.CampClearOrbRadiusCm.Denominator);
+    FLDOpponentPolicyState Stuck;
+    LDOpponentPolicy::Decide(Seen, C, Stuck);
+    auto Beside = Seen;
+    Beside.Order.Kind = ELDOpponentOrderKind::MoveGround;
+    Beside.Order.Status = ELDOpponentOrderStatus::Completed;
+    Beside.Order.POI = OrbId;
+    Beside.Self.FootCm = Orb.PositionCm - FVector(OrbRadius * 1.5, 0, 0);
+    const auto GiveUp = LDOpponentPolicy::Decide(Beside, C, Stuck);
+    bGood &= TestTrue(TEXT("An orb whose walk ended outside its pickup radius is given up for the next errand"),
+        GiveUp.Reason == ELDOpponentReason::ContestAirdrop && GiveUp.Body.POI == FName(TEXT("airdrop_s")));
+    // At resting momentum and full health a kept orb is no longer wanted (resting momentum is below the bar's maximum).
+    FLDOpponentPolicyState Rested;
+    LDOpponentPolicy::Decide(Seen, C, Rested);
+    auto Rest = Seen;
+    Rest.Order = Hidden.Order;
+    Rest.Self.MomentumP2 = FMath::Min(C.Get().Parameters.Momentum.StartP2, Rest.Self.MaxMomentumP2);
+    bGood &= TestTrue(TEXT("A body back at resting momentum lets the kept orb in sight go"),
+        LDOpponentPolicy::Decide(Rest, C, Rested).Reason == ELDOpponentReason::ContestAirdrop);
 
     // The drop point lies off the navmesh: its walk completed where the body stands, just outside the pickup radius.
     const double Radius = C.Get().Parameters.AirdropPickupRadiusCm.Numerator / double(C.Get().Parameters.AirdropPickupRadiusCm.Denominator);
@@ -3120,6 +3410,92 @@ bool FLDDemoOpponentBreakoutGoalTest::RunTest(const FString& Parameters)
     { bRotates = LDOpponentPolicy::DrawBreakoutGoal(Roster[0], Generation, Roster, Always) != LDOpponentPolicy::DrawBreakoutGoal(Roster[0], 3, Roster, Always); }
     TestTrue(TEXT("Another match can give a seat another goal when there are several"), bRotates == (GoalCount > 1));
     TestTrue(TEXT("A zero chance draws no goal"), LDOpponentPolicy::DrawBreakoutGoal(Roster[0], 3, Roster, FLDDemoAIParameters()).IsNone());
+
+    // The goal is decided at the first card offer: one offered goal card is drawn and picked, the goal a preset holding it.
+    const auto InGoal = [](const FString& Card)
+    {
+        return LDBreakoutPresets::All().ContainsByPredicate([&Card](const FLDBreakoutPreset& Preset)
+            { return Preset.bAIGoal && LDBreakoutPresets::HasCard(Preset, FName(*Card)); });
+    };
+    const auto Holds = [](FName Goal, const FString& Card)
+    {
+        const FLDBreakoutPreset* Preset = LDBreakoutPresets::Find(Goal);
+        return Preset && Preset->bAIGoal && LDBreakoutPresets::HasCard(*Preset, FName(*Card));
+    };
+    TArray<FString> GoalCards, PlainCards;
+    for (const FLDDemoCardDefinition& Row : C.Get().Cards) { (InGoal(Row.Id) ? GoalCards : PlainCards).Add(Row.Id); }
+    if (TestTrue(TEXT("The catalog has goal cards and other cards"), GoalCards.Num() >= 2 && PlainCards.Num() >= 3))
+    {
+        FLDOpponentCardOffer Offer;
+        Offer.OfferId = FGuid(0xB0, 0, 0, 1);
+        Offer.OfferRevision = 1;
+        Offer.Options = {PlainCards[0], GoalCards[0], PlainCards[1]};
+        FLDOpponentSelf Offered;
+        Offered.ContenderId = Roster[0];
+        Offered.CardOffer = Offer;
+        FString Card;
+        FName OfferGoal;
+        TestTrue(TEXT("An offer holding one goal card takes it and a goal holding it"),
+            LDOpponentPolicy::DrawOfferBreakoutGoal(Offered, 3, Always, Card, OfferGoal) && Card == GoalCards[0] && Holds(OfferGoal, Card));
+        TestFalse(TEXT("A zero chance takes no goal from the offer"),
+            LDOpponentPolicy::DrawOfferBreakoutGoal(Offered, 3, FLDDemoAIParameters(), Card, OfferGoal));
+        Offered.CardOffer->Options = {PlainCards[0], PlainCards[1], PlainCards[2]};
+        TestFalse(TEXT("An offer without goal cards leaves the goal to the preset draw"),
+            LDOpponentPolicy::DrawOfferBreakoutGoal(Offered, 3, Always, Card, OfferGoal) || !OfferGoal.IsNone());
+
+        // Several goal cards: the draw is fixed for a contender and match, and differs between contenders.
+        Offered.CardOffer->Options = {GoalCards[0], PlainCards[0], GoalCards[1]};
+        TSet<FString> Drawn;
+        bool bFixed = true, bHeld = true;
+        for (uint32 Seat = 0; Seat < 32; ++Seat)
+        {
+            Offered.ContenderId = FGuid(0xA2, Seat, 0, 1);
+            FString First, Again;
+            FName FirstGoal, AgainGoal;
+            const bool bFirst = LDOpponentPolicy::DrawOfferBreakoutGoal(Offered, 3, Always, First, FirstGoal);
+            const bool bAgain = LDOpponentPolicy::DrawOfferBreakoutGoal(Offered, 3, Always, Again, AgainGoal);
+            bFixed &= bFirst && bAgain && First == Again && FirstGoal == AgainGoal;
+            bHeld &= (First == GoalCards[0] || First == GoalCards[1]) && Holds(FirstGoal, First);
+            Drawn.Add(First);
+        }
+        TestTrue(TEXT("The offer draw is fixed for a contender and match"), bFixed);
+        TestTrue(TEXT("The offer draw takes a goal card and a goal holding it"), bHeld);
+        TestEqual(TEXT("Contenders draw different goal cards from the same offer"), Drawn.Num(), 2);
+
+        // DecideFollowUpBuild: the first offer's pick is the drawn goal card; an offer without one draws the fallback goal.
+        const FLDDemoAIParameters& AI = C.Get().Parameters.AI;
+        FLDOpponentDecisionFrame Frame;
+        if (BaseFrame(*this, C, Frame))
+        {
+            for (uint32 Id = 0; Id < 64 && LDOpponentPolicy::DrawBreakoutGoal(Frame.Self.ContenderId, Frame.Generation, {}, AI).IsNone(); ++Id)
+            { Frame.Self.ContenderId = FGuid(0xE0, 0, 1, Id); }
+            Frame.Public.Roster = {Frame.Self.ContenderId};
+            Frame.Self.StatPoints = StatRows(C, {});
+            Frame.Self.UnspentPoints = 3;
+            FLDOpponentPolicyState Waiting;
+            FLDOpponentBuildIntent Intent;
+            LDOpponentPolicy::DecideFollowUpBuild(Frame, C, Waiting, Intent);
+            TestFalse(TEXT("No goal is decided before the first offer"), Waiting.bBreakoutDrawn);
+
+            Offer.Options = {PlainCards[0], GoalCards[0], PlainCards[1]};
+            Frame.Self.CardOffer = Offer;
+            FLDOpponentPolicyState State;
+            bool bPicked = false;
+            for (int32 Step = 0; Step < 8 && !bPicked && LDOpponentPolicy::DecideFollowUpBuild(Frame, C, State, Intent); ++Step)
+            {
+                bPicked = Intent.Kind == ELDOpponentBuildKind::PickCard;
+                if (!bPicked) { LDOpponentPolicy::RecordOutcome(State, Intent.Key, ELDOpponentOutcome::Failed, Frame.Self, Frame.Public.NowMs, AI); }
+            }
+            TestTrue(TEXT("The first offer's pick is its goal card, the goal a preset holding it"),
+                bPicked && Intent.Option == GoalCards[0] && Holds(State.BreakoutGoal, GoalCards[0]));
+
+            Frame.Self.CardOffer->Options = {PlainCards[0], PlainCards[1], PlainCards[2]};
+            FLDOpponentPolicyState Fallback;
+            LDOpponentPolicy::DecideFollowUpBuild(Frame, C, Fallback, Intent);
+            TestTrue(TEXT("An offer without goal cards draws the preset goal"), Fallback.bBreakoutDrawn
+                && Fallback.BreakoutGoal == LDOpponentPolicy::DrawBreakoutGoal(Frame.Self.ContenderId, Frame.Generation, Frame.Public.Roster, AI));
+        }
+    }
 
     // 血牛: physique is its stat.
     const FName BloodBull(TEXT("breakout_blood_bull"));

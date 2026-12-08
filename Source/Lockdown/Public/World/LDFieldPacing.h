@@ -63,6 +63,42 @@ struct LOCKDOWN_API FLDScoutCampView
     UPROPERTY() bool bFighting = false;
 };
 
+// D3 personal commissions (World/LDFieldCommissions.h): owner-only, never in any public view.
+UENUM()
+enum class ELDCommissionPhase : uint8 { None = 0, Open = 1, Completed = 2, Expired = 3 };
+
+UENUM()
+enum class ELDCommissionRoute : uint8 { None = 0, Elite = 1, Mid = 2 };
+
+// One camp of the own commission: its anchor, whether it is the Elite route's camp (else one of the two High camps), whether
+// the owner already cleared it and whether its route is void.
+USTRUCT()
+struct LOCKDOWN_API FLDCommissionCampView
+{
+    GENERATED_BODY()
+    UPROPERTY() FName CampId;
+    UPROPERTY() FVector PositionCm = FVector::ZeroVector;
+    UPROPERTY() bool bElite = false;
+    UPROPERTY() bool bDone = false;
+    UPROPERTY() bool bVoid = false;
+};
+
+// The own commission of the current (or last) timed field segment; Segment 0 when none was ever given.
+USTRUCT()
+struct LOCKDOWN_API FLDCommissionView
+{
+    GENERATED_BODY()
+    UPROPERTY() uint8 Segment = 0;
+    UPROPERTY() ELDCommissionPhase Phase = ELDCommissionPhase::None;
+    UPROPERTY() ELDCommissionRoute Completed = ELDCommissionRoute::None;
+    UPROPERTY() TArray<FLDCommissionCampView> Camps;
+    UPROPERTY() int64 EliteRewardXP = 0;
+    UPROPERTY() int64 MidRewardXP = 0;
+    // Field progress T at which an unfinished commission expires (its segment's end).
+    UPROPERTY() int64 EndsAtT = 0;
+    bool IsOpen() const { return Phase == ELDCommissionPhase::Open; }
+};
+
 // Owner-only P6 projection: the death screen's spawn candidates and choice (spec §10.4) and, for a holder of the brains
 // milestone's first tier, the camp layer refreshed every MILESTONE.ScoutRefreshSec.
 USTRUCT()
@@ -88,6 +124,8 @@ struct LOCKDOWN_API FLDOwnerPacingView
     UPROPERTY() bool bArenaRival = false;
     UPROPERTY() int64 ArenaDamageP2 = 0;
     UPROPERTY() uint8 ArenaRank = 0;
+    // D3: the own personal commission (only this contender's).
+    UPROPERTY() FLDCommissionView Commission;
 };
 
 namespace LDFieldPacing

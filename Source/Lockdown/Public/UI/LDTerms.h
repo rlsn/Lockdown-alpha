@@ -64,6 +64,15 @@ inline constexpr TCHAR CampMarkElite[]=TEXT("精英营地挂牌 · 先清先得�
 inline FString CampMarkTaken(bool bHigh){return FString(bHigh?TEXT("高档营地标记"):TEXT("精英营地标记"))+TEXT("被人领走了");}
 inline FString CampMarkOwnClaim(bool bHigh){return bHigh?FString(TEXT("你领到高档营地标记 · 属性点到手")):FString(TEXT("你领到精英营地标记 · 属性点到手"));}
 inline FString CampMarkExpired(){return FString(TEXT("营地标记没人领，作废了"));}
+// 个人委托（D3）：只给自己看的营地委托，亲手清 1 个精英营地，或亲手清 2 个高档营地；被别人抢先清掉的那条路线作废（APP_SPEC §2.1）
+inline constexpr TCHAR CommissionGlyph[]=TEXT("委");
+inline constexpr TCHAR CommissionEliteCamp[]=TEXT("委托·精英");
+inline constexpr TCHAR CommissionMidCamp[]=TEXT("委托·高档");
+inline FString CommissionGiven(int64 EliteXP,int64 MidXP){return FString::Printf(TEXT("私人委托：亲手清 1 个精英营地 +%lld 经验，或亲手清 2 个高档营地 +%lld 经验（被人抢先清掉就作废）"),EliteXP,MidXP);}
+inline FString CommissionProgress(int32 Done){return FString::Printf(TEXT("委托高档营地 %d/2"),Done);}
+inline FString CommissionLost(){return FString(TEXT("委托营地被人抢先清了 · 这条路线作废"));}
+inline constexpr TCHAR Commission[]=TEXT("委托完成");
+inline FString CommissionExpired(){return FString(TEXT("委托过期了"));}
 inline constexpr TCHAR Leader[]=TEXT("上热搜");
 inline FString LeaderNamed(const FString& Name){return FString(Leader)+TEXT("：")+Name;}
 inline FString LeaderSelf(){return FString(TEXT("你"))+Leader+TEXT("了 · 小地图全场可见");}

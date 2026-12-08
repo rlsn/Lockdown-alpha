@@ -262,6 +262,10 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
                 return false;
             }
         }
+        if (Level >= P.XPTailFromLevel - 1 && !N.Add64(Increment, P.XPTailExtraPerLevel, Increment, TEXT("XP")))
+        {
+            return false;
+        }
         if (!N.Add64(TotalXP, Increment, TotalXP, TEXT("XP"))
             || !Check.Require(D.Progression.XPToNext[I] == Increment && D.Progression.XPThresholds[I + 1] == TotalXP,
                 TEXT("progression"), TEXT("threshold/derived increment does not match the XP formula")))
@@ -318,6 +322,14 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
                 && N.Add64(Monster.ResistP2, Factor, Product, Monster.Id);
         }
         if (!Check.Require(bGrowth, TEXT("CAMP.Growth"), TEXT("camp growth needs a positive stage, 1..255 stages and in-range scaled values")))
+        {
+            return false;
+        }
+        // D3 personal commissions: grown like a camp reward, so the full reward must fit the same scaling.
+        if (!Check.Require(P.CommissionFirstSegment >= 1 && P.CommissionFirstSegment <= FLDTimelineParameters::TimedSegments
+                && P.CommissionBaseXP > 0 && P.CommissionMidRewardBp > 0 && P.CommissionMidRewardBp <= 10000
+                && N.Mul64(P.CommissionBaseXP, 10000 + P.CampGrowthRewardXPPerStageBp * P.CampGrowthMaxStage, Product, TEXT("COMMISSION.BaseXP")),
+                TEXT("COMMISSION"), TEXT("commissions need a timed first segment, a positive reward and a share of it in (0, 1]")))
         {
             return false;
         }

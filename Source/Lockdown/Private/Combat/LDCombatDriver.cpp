@@ -193,7 +193,8 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
                 // #198: the timeline first (rest entry/exit moves every contender), then field respawns; the world only
                 // advances while a field segment runs.
                 if (!LD_TRACED(LDWorld_Timeline,Mode->AdvanceTimeline(Permit,Error)) || !LD_TRACED(LDWorld_Respawns,Mode->RespawnDueContenders(Permit,Error))
-                    || !LD_TRACED(LDWorld_InitialCamps,Mode->Camps->SpawnPendingInitialCamps(Permit,Error))) { return false; }
+                    || !LD_TRACED(LDWorld_InitialCamps,Mode->Camps->SpawnPendingInitialCamps(Permit,Error))
+                    || !Mode->AdvanceBodyUnstuck(Permit,Error)) { return false; }
                 // #406: in a rest only the training camps' home returns advance.
                 if (Mode->IsRestPhase(Mode->GetMatchContext())) { return Mode->Camps->AdvanceRestTraining(Permit,Error); }
                 if (!Mode->IsFieldRunning() || Mode->IsShowdown()) { return true; }
