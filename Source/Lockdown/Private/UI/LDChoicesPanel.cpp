@@ -112,6 +112,13 @@ bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex,
     if(!Options.IsValidIndex(Index)){return false;}
     const FName Id=Options[Index];
     if(!FLDDefinitionWire::Encode(Id,Command.Option)){Tell(TEXT("没有提交：这张牌的标识无效。"));return false;}
+    // A full build installs nothing new: the pick (an element card's too, after its choice) goes to the bag (FB-02).
+    if(LatestContent&&LDHUD::WorkshopFull(Latest,LatestContent))
+    {
+        PickedToBag=Id;
+        LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+        return Send(Command);
+    }
     if(SlotIndex==BodySlot)
     {
         Command.bInstallIfPossible=true;Command.CardTarget=ELDCardTargetKind::Body;Command.Element=Element;

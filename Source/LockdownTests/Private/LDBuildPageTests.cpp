@@ -577,7 +577,7 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
                 Lines.Reset();
                 Page->Click(ULDWorkshop::FHit{EHit::Installed,0,Index},false);
                 TestTrue(TEXT("A click that loses a tier asks first and sends nothing"),Sent.Num()==Before&&Lines.Num()==1&&Lines[0].Contains(TEXT("将失去")));
-                Page->ArmedLoss=NAME_None;
+                Page->ArmedLoss.Reset();
                 Lines.Reset();
                 Page->PressHit=ULDWorkshop::FHit{EHit::Installed,0,Index};Page->BeginDrag();
                 Page->DropAt(ULDWorkshop::FHit());
@@ -630,7 +630,7 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
                 &&Algo::AllOf(Replaces,[](const LDHUD::FCardDrop& Drop){return !Drop.Replacing.IsNone();}));
             // Review B: the click keeps it in hand; a click on an installed body card then sends the replace.
             const int32 Before=Sent.Num();
-            Page->Selected=NAME_None;Page->ArmedLoss=NAME_None;
+            Page->Selected=NAME_None;Page->ArmedLoss.Reset();
             Page->Click(ULDWorkshop::FHit{EHit::Hand,INDEX_NONE,Hand},false);
             TestTrue(TEXT("On a full build a library card's click keeps it in hand and sends nothing"),Page->Selected==Key&&Sent.Num()==Before);
             Page->Click(ULDWorkshop::FHit{EHit::Installed,0,0},false);

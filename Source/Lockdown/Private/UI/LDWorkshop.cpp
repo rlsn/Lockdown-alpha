@@ -584,11 +584,13 @@ FString ULDWorkshop::LostMilestones(const LDMilestones::FStatPoints& After) cons
 bool ULDWorkshop::ConfirmLoss(FName Action,const FString& Lost,const FString& Again)
 {
     // A change that loses a milestone tier asks once more: the first try names the tiers, the same action again within the
-    // window commits it.
+    // window commits it. Only the same change confirms: the action (with its target), the tiers it loses and the build it
+    // was judged on all match.
     constexpr double ConfirmWindow=4.;
     const double Now=UiNow();
-    if(Lost.IsEmpty()||(ArmedLoss==Action&&Now-ArmedLossAt<=ConfirmWindow)){ArmedLoss=NAME_None;ArmedLossAt=-1.;return true;}
-    ArmedLoss=Action;
+    const FString Key=FString::Printf(TEXT("%s|%llu|%s"),*Action.ToString(),(unsigned long long)(View0.bValid?View0.BuildRevision:0),*Lost);
+    if(Lost.IsEmpty()||(ArmedLoss==Key&&Now-ArmedLossAt<=ConfirmWindow)){ArmedLoss.Reset();ArmedLossAt=-1.;return true;}
+    ArmedLoss=Key;
     ArmedLossAt=Now;
     Tell(LDTerms::LossConfirm(Lost,Again));
     LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
@@ -2207,7 +2209,8 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
             }
         }
         // A put that loses a milestone tier (the card it replaces, the cards a move's old skill returns) asks once more.
-        if(!ConfirmChange(Selected,CardOnRowChange(Selected,Hit.Host,Replacing),TEXT("再放一次确认"))){return;}
+        const FName PutAction(*FString::Printf(TEXT("%s>%d>%s"),*Selected.ToString(),Hit.Host,*Replacing.ToString()));
+        if(!ConfirmChange(PutAction,CardOnRowChange(Selected,Hit.Host,Replacing),TEXT("再放一次确认"))){return;}
         if(AskElement(Hit.Host,Held->Definition,FGuid(),INDEX_NONE,Selected)){Tree.Replacing=Replacing;Selected=NAME_None;return;}
         Cards->DropOn(Selected,Host.Column,Replacing);
         return;

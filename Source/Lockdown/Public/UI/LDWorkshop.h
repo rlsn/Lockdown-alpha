@@ -305,7 +305,7 @@ private:
     LDProgression::FBuildContext ChangeContext() const;
     // The change a card put on Host (replacing Replacing, a card key or none) makes, as the card storage would send it.
     LDWorkshop::FBuildChange CardOnRowChange(FName Key,int32 Host,FName Replacing) const;
-    FName ArmedLoss;
+    FString ArmedLoss;
     double ArmedLossAt=-1.;
     int32 RingAllocateStep(int32 Stat) const;
     struct FRingGainRow
