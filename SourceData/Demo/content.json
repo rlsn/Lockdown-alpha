@@ -8632,6 +8632,60 @@
       "icon_id": "icon_rotten"
     },
     {
+      "id": "control_guarded",
+      "namespace": "DemoContent",
+      "name_key": "control_guarded.name",
+      "name_text": "控制抵挡",
+      "description_key": "control_guarded.description",
+      "description_text": "其他人打在你身上的眩晕、定身、缴械、沉默和嘲讽时间缩短；抵挡次数用完或时间到就结束。",
+      "icon_id": "icon_control_guarded"
+    },
+    {
+      "id": "push_resist",
+      "namespace": "DemoContent",
+      "name_key": "push_resist.name",
+      "name_text": "扎马步中",
+      "description_key": "push_resist.description",
+      "description_text": "其他人推不动、拉不动你。",
+      "icon_id": "icon_push_resist"
+    },
+    {
+      "id": "flop_ready",
+      "namespace": "DemoContent",
+      "name_key": "flop_ready.name",
+      "name_text": "碰瓷中",
+      "description_key": "flop_ready.description",
+      "description_text": "下一次被其他人直接打中或推动时不受影响，近处打你的人被眩晕。",
+      "icon_id": "icon_flop_ready"
+    },
+    {
+      "id": "lock_free",
+      "namespace": "DemoContent",
+      "name_key": "lock_free.name",
+      "name_text": "甩锁",
+      "description_key": "lock_free.description",
+      "description_text": "其他人暂时锁定不了你。",
+      "icon_id": "icon_lock_free"
+    },
+    {
+      "id": "juggled",
+      "namespace": "DemoContent",
+      "name_key": "juggled.name",
+      "name_text": "颠球",
+      "description_key": "juggled.description",
+      "description_text": "你正被打飞：打飞你的人用别的技能打中你，伤害更高并再飞一次。",
+      "icon_id": "icon_juggled"
+    },
+    {
+      "id": "shattered",
+      "namespace": "DemoContent",
+      "name_key": "shattered.name",
+      "name_text": "碎冰中",
+      "description_key": "shattered.description",
+      "description_text": "下一次受到的技能伤害提高。",
+      "icon_id": "icon_shattered"
+    },
+    {
       "id": "monster_scavenger",
       "namespace": "DemoContent",
       "name_key": "monster_scavenger.name",

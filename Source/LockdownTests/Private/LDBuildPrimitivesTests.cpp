@@ -469,6 +469,7 @@ struct FLDBuildPrimitivesAccess
         Driver.MarkEmpoweredChain();
     }
     static void SetChain(ALDCombatDirector& Driver, const FGuid& Chain) { Driver.CurrentChain = Chain; }
+    static TArray<FGuid>& Roster(ALDGameMode& Mode) { return Mode.RosterOrder; }
     static void SetMatch(ALDGameMode& Mode)
     {
         Mode.MatchContext.Generation = 1;
@@ -9774,6 +9775,111 @@ bool FLDCampCardsTest::RunTest(const FString& Parameters)
         && AttackerBody.AppliedTemporary.MoveSlowBp == 0
         && FMath::IsNearlyEqual(CampActor.GetCharacterMovement()->MaxWalkSpeed, 208.f, 0.01f));
     return bGood;
+}
+
+namespace LDBuildPrimitivesTests
+{
+    const FLDCombatStatusView* OwnRow(const FLDCombatOwnerView& View, ELDDemoStatusId Id)
+    { return View.Statuses.FindByPredicate([Id](const FLDCombatStatusView& Row) { return Row.StatusId == uint8(Id); }); }
+}
+
+// ST-03: each harmful own status names its applier's roster seat (the instance at the row's deadline); the owner itself, a
+// camp member and none read 255.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDOwnerStatusSourceSeatTest, "Lockdown.Rules.Combat.Owner.StatusSourceSeat",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDOwnerStatusSourceSeatTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody();
+    const FLDCombatBodyRef Foe = F.AddBody();
+    const FLDCombatBodyRef Camp = F.AddBody(ELDVictimKind::CampMember);
+    FAccess::SetMatch(*F.Mode);
+    FAccess::Roster(*F.Mode) = {Owner.Victim.EntityId, Foe.Victim.EntityId};
+    const FGuid FoeId = Foe.Victim.EntityId, CampId = Camp.Victim.EntityId, SelfId = Owner.Victim.EntityId;
+    FLDBodyCombatState& Body = F.Body(Owner);
+    // Overlapping roots: the camp's ends first, the contender's later one is shown. Overlapping stuns: the reverse.
+    Body.Roots = {{FGuid::NewGuid(), CampId, 3000}, {FGuid::NewGuid(), FoeId, 5000}};
+    Body.Stuns = {{FGuid::NewGuid(), FoeId, 2500}, {FGuid::NewGuid(), CampId, 4500}};
+    Body.Disarms = {{FGuid::NewGuid(), SelfId, 4000}};
+    // The strongest slow is the contender's, though the camp's weaker one lasts longer.
+    Body.Slows = {{FGuid::NewGuid(), FoeId, 3000, 4000}, {FGuid::NewGuid(), CampId, 2000, 6000}};
+    Body.Shield = FLDCombatShield{FGuid::NewGuid(), FoeId, 6000};
+    Body.Resources.ShieldP2 = 500;
+    FLDCombatCaller Caller;
+    Caller.Match = F.Mode->GetMatchContext();
+    Caller.EntityId = SelfId;
+    FLDCombatOwnerView View;
+    if (!TestTrue(TEXT("The owner view builds"), F.Driver->BuildOwnerView(Caller, View))) { return false; }
+    const auto SeatOf = [&View](ELDDemoStatusId Id) { const FLDCombatStatusView* Row = OwnRow(View, Id); return Row ? int32(Row->SourceSeat) : -1; };
+    TestEqual(TEXT("The latest root is the contender's seat"), SeatOf(ELDDemoStatusId::Root), 1);
+    TestEqual(TEXT("The latest stun is the camp's: no seat"), SeatOf(ELDDemoStatusId::Stun), 255);
+    TestEqual(TEXT("An own disarm names nobody"), SeatOf(ELDDemoStatusId::Disarm), 255);
+    TestEqual(TEXT("The shown slow is the strongest one's applier"), SeatOf(ELDDemoStatusId::Slow), 1);
+    TestEqual(TEXT("A shield another contender granted names it"), SeatOf(ELDDemoStatusId::Shield), 1);
+    // The applier leaving sight or dying keeps its seat: only the roster is read.
+    FAccess::Roster(*F.Mode) = {Owner.Victim.EntityId, CampId, FGuid::NewGuid(), FoeId};
+    TestTrue(TEXT("The seat follows the roster order"), F.Driver->BuildOwnerView(Caller, View) && SeatOf(ELDDemoStatusId::Root) == 3);
+    return true;
+}
+
+// ST-03: the owner-only guard, stance, flop, lock-break, juggle and shatter windows show while they hold and go when they end.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDOwnerStatusWindowsTest, "Lockdown.Rules.Combat.Owner.StatusWindows",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDOwnerStatusWindowsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody();
+    const FLDCombatBodyRef Foe = F.AddBody();
+    FAccess::SetMatch(*F.Mode);
+    FAccess::Roster(*F.Mode) = {Foe.Victim.EntityId, Owner.Victim.EntityId};
+    FLDBodyCombatState& Body = F.Body(Owner);
+    Body.GuardFromMs = 1000;
+    Body.GuardUntilMs = 3000;
+    Body.GuardLeft = 2;
+    Body.ResistUntilMs = 3100;
+    Body.FlopUntilMs = 3200;
+    Body.UnlockableUntilMs = 3300;
+    Body.JuggleHolder = Foe.Victim.EntityId;
+    Body.JuggleUntilMs = 3400;
+    Body.JuggleSerial = Body.KnockbackSerial;
+    Body.ShatterBp = 5000;
+    Body.ShatterUntilMs = 3500;
+    FLDCombatCaller Caller;
+    Caller.Match = F.Mode->GetMatchContext();
+    Caller.EntityId = Owner.Victim.EntityId;
+    FLDCombatOwnerView View;
+    if (!TestTrue(TEXT("The owner view builds"), F.Driver->BuildOwnerView(Caller, View))) { return false; }
+    const auto Shows = [&View](ELDDemoStatusId Id, int64 UntilMs)
+    { const FLDCombatStatusView* Row = OwnRow(View, Id); return Row && Row->ExpiresAtMs == UntilMs && Row->ControlBlocks == 0; };
+    TestTrue(TEXT("The guard shows its counts left"), Shows(ELDDemoStatusId::ControlGuarded, 3000)
+        && OwnRow(View, ELDDemoStatusId::ControlGuarded)->Stacks == 2);
+    TestTrue(TEXT("The stance, flop and lock-break windows show"), Shows(ELDDemoStatusId::PushResist, 3100)
+        && Shows(ELDDemoStatusId::FlopReady, 3200) && Shows(ELDDemoStatusId::LockFree, 3300));
+    TestTrue(TEXT("The juggle shows its holder's seat"), Shows(ELDDemoStatusId::Juggled, 3400)
+        && OwnRow(View, ELDDemoStatusId::Juggled)->SourceSeat == 0);
+    TestTrue(TEXT("The shatter shows with no seat"), Shows(ELDDemoStatusId::Shattered, 3500)
+        && OwnRow(View, ELDDemoStatusId::Shattered)->SourceSeat == 255);
+    // An unlimited guard has one square; a later knockback voids the juggle; a spent guard is gone.
+    Body.GuardLeft = -1;
+    ++Body.KnockbackSerial;
+    TestTrue(TEXT("An unlimited guard shows once and a voided juggle is gone"), F.Driver->BuildOwnerView(Caller, View)
+        && OwnRow(View, ELDDemoStatusId::ControlGuarded) && OwnRow(View, ELDDemoStatusId::ControlGuarded)->Stacks == 1
+        && !OwnRow(View, ELDDemoStatusId::Juggled));
+    Body.GuardLeft = 0;
+    TestTrue(TEXT("A spent guard is gone"), F.Driver->BuildOwnerView(Caller, View) && !OwnRow(View, ELDDemoStatusId::ControlGuarded));
+    Body.JuggleSerial = Body.KnockbackSerial;
+    Body.GuardLeft = 1;
+    F.Now(3500);
+    TestTrue(TEXT("Every window is gone once it ends"), F.Driver->BuildOwnerView(Caller, View)
+        && !OwnRow(View, ELDDemoStatusId::ControlGuarded) && !OwnRow(View, ELDDemoStatusId::PushResist) && !OwnRow(View, ELDDemoStatusId::FlopReady)
+        && !OwnRow(View, ELDDemoStatusId::LockFree) && !OwnRow(View, ELDDemoStatusId::Juggled) && !OwnRow(View, ELDDemoStatusId::Shattered));
+    return true;
 }
 #endif
 

@@ -113,6 +113,12 @@ const TCHAR* HudStatusContentId(uint8 Id)
     case ELDDemoStatusId::Braced: return TEXT("braced");
     case ELDDemoStatusId::Chilled: return TEXT("chilled");
     case ELDDemoStatusId::Rotten: return TEXT("rotten");
+    case ELDDemoStatusId::ControlGuarded: return TEXT("control_guarded");
+    case ELDDemoStatusId::PushResist: return TEXT("push_resist");
+    case ELDDemoStatusId::FlopReady: return TEXT("flop_ready");
+    case ELDDemoStatusId::LockFree: return TEXT("lock_free");
+    case ELDDemoStatusId::Juggled: return TEXT("juggled");
+    case ELDDemoStatusId::Shattered: return TEXT("shattered");
     default: return nullptr;
     }
 }
@@ -5255,6 +5261,10 @@ bool LDHUD::StatusIsPositive(uint8 StatusId)
     case ELDDemoStatusId::RespawnProtection:
     case ELDDemoStatusId::CampReturning:
     case ELDDemoStatusId::Braced:
+    case ELDDemoStatusId::ControlGuarded:
+    case ELDDemoStatusId::PushResist:
+    case ELDDemoStatusId::FlopReady:
+    case ELDDemoStatusId::LockFree:
         return true;
     case ELDDemoStatusId::Root:
     case ELDDemoStatusId::Slow:
@@ -5270,6 +5280,8 @@ bool LDHUD::StatusIsPositive(uint8 StatusId)
     case ELDDemoStatusId::Electrified:
     case ELDDemoStatusId::Chilled:
     case ELDDemoStatusId::Rotten:
+    case ELDDemoStatusId::Juggled:
+    case ELDDemoStatusId::Shattered:
         return false;
     }
     return false;
@@ -5278,7 +5290,8 @@ FString LDHUD::SelfIconsNotice(const FSelfIconsView& View,bool bShown)
 {
     return bShown&&View.bSyncing?FString(TEXT("状态同步中")):FString();
 }
-LDHUD::FSelfIconsView LDHUD::SelfIcons(const FLDCombatOwnerView* Combat,bool bClock,int64 NowMs,const FLDDemoContentDefinitions* Content)
+LDHUD::FSelfIconsView LDHUD::SelfIcons(const FLDCombatOwnerView* Combat,bool bClock,int64 NowMs,const FLDDemoContentDefinitions* Content,
+    const FLDLobbyView* Lobby)
 {
     FSelfIconsView View;
     View.bSyncing=!Combat;
@@ -5299,6 +5312,9 @@ LDHUD::FSelfIconsView LDHUD::SelfIcons(const FLDCombatOwnerView* Combat,bool bCl
             if(Status.Stacks>1){Icon.Tip+=FString::Printf(TEXT(" ×%d"),int32(Status.Stacks));}
             if(Status.AmountP2>0){Icon.Tip+=FString::Printf(TEXT(" %lld"),HudWholePoints(Status.AmountP2,true));}
             if(Status.ExpiresAtMs>0&&bClock){Icon.Tip+=TEXT(" ")+TenthsUp(Status.ExpiresAtMs-NowMs);}
+            // ST-03: the applier's seat names it (the roster seat is the lobby member index, as the seat plates read it).
+            if(Status.SourceSeat!=MAX_uint8&&Lobby&&Lobby->Members.IsValidIndex(Status.SourceSeat)&&Lobby->Members[Status.SourceSeat].ContenderId.IsValid())
+            {Icon.SourceSeat=Status.SourceSeat;Icon.SourceName=Lobby->Members[Status.SourceSeat].Name;}
             (Icon.Kind==ESelfIconKind::Control?Control:Temporary).Add(MoveTemp(Icon));
         }
         // D21 recoveries are conditional states: shown while they heal, without a remaining-time ring.
@@ -5326,6 +5342,7 @@ LDHUD::FActionDetailView LDHUD::SelfIconDetail(const FSelfIconView& Icon,const F
     TArray<FString> Lines;
     FString Description;
     if(!Icon.ContentId.IsEmpty()&&ContentText(Content,Icon.ContentId,true,Description)&&!Description.IsEmpty()){Lines.Add(Description);}
+    if(!Icon.SourceName.IsEmpty()){Lines.Add(TEXT("来自 ")+Icon.SourceName);}
     switch(Icon.Source)
     {
     case ESelfIconSource::Status:

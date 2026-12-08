@@ -74,6 +74,9 @@
   解锁与失去的提示和左下角五维档位点由 `ULDHUD` 从本人投影的档位变化得出（`MilestoneUnlockNotices` / `MilestoneLossNotices`）；对手名牌只读 `FLDObservedUnitView::MilestoneTopMask`（三档）。
   摸底营地层只在本人 `FLDOwnerPacingView::ScoutCamps` 里（GameMode 按 `MILESTONE.ScoutRefreshSec` 刷新，只发给持有者），回本的虚血读本人 `FLDCombatOwnerView::ReclaimP2`。
   其余战斗反馈（千层上限、盾在人在的门槛、分期、掏兜层数）只读本人[战斗投影](../../Source/Lockdown/Public/Combat/LDCombatTypes.h)。
+  本人状态另有只发给自己的窗口（控制抵挡、扎马步中、碰瓷中、甩锁、颠球、碎冰中），不进公开状态；每行的 `FLDCombatStatusView::SourceSeat`
+  是施加者在开局名单中的席位（取该行到期时刻那一份实例，自己、野怪与无来源为 255，施加者死亡或离开视野仍保留），
+  悬停弹窗按大厅同序号成员写「来自 名字」（与席位名牌一样按序号取名）。
   不到期的护盾在本人状态与公开状态里都不带到期时间；掏兜只画在本帧可见的那名携带者上；
   游斗、掏兜与接盘的一行提示由 `LDHUD::MilestoneNotices` 比对本局计数（`LeashHeldCount`、`KnockedCount`、`KnockedOffCount`、`FLDOwnerPacingView::TakeoverCount`）得出；
   画地读 `FLDOwnerPacingView::ZoneContestMask`，由本机 `ALDGameState::ShowViewerZoneContests` 与 `ALDShowdownRingMarker::ShowSafeTint` 改圈线材质色（不动光效）；补刀从本人档位与 `MILESTONE.FinisherHPRatio` 在本地给野怪血条换色。

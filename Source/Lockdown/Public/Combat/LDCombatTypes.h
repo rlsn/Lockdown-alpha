@@ -462,6 +462,7 @@ struct FLDCombatStatusView
     UPROPERTY() uint8 ControlBlocks=0;               // ELDCombatControlBlock bits
     UPROPERTY() bool bIsPassive=false;
     UPROPERTY() uint8 Stacks=1;                      // #147 breach and burn layers; 1 otherwise
+    UPROPERTY() uint8 SourceSeat=255;                // ST-03: the applier's roster seat; 255 for self, camps and none
 };
 
 USTRUCT()

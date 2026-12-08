@@ -1435,6 +1435,9 @@ namespace LDHUD
         // Timed temporary statuses only: the authority instant it ends; 0 for conditional states.
         int64 ExpiresAtMs=0;
         uint8 Stacks=1;
+        // ST-03: the applier's seat and lobby name when another contender put it there (INDEX_NONE and empty otherwise).
+        int32 SourceSeat=INDEX_NONE;
+        FString SourceName;
     };
     struct FSelfIconsView
     {
@@ -1446,13 +1449,15 @@ namespace LDHUD
     // Own temporary statuses (passive auras and respawn protection, which the life line shows, are left out; shield
     // points round up and a remainder needs the matching authority clock) and the active out-of-combat and dorm recoveries
     // (conditional, so no remaining time).
-    LOCKDOWN_API FSelfIconsView SelfIcons(const FLDCombatOwnerView* Combat,bool bClock,int64 NowMs,const FLDDemoContentDefinitions* Content);
+    // Lobby names each applier seat (FLDCombatStatusView::SourceSeat) by member index, as SeatPlates reads it.
+    LOCKDOWN_API FSelfIconsView SelfIcons(const FLDCombatOwnerView* Combat,bool bClock,int64 NowMs,const FLDDemoContentDefinitions* Content,
+        const FLDLobbyView* Lobby=nullptr);
     // The one line painted where the own status icons sit over the own overhead bars: "状态同步中" while the own projection
     // is missing and the band is shown (bShown false while the workshop hides it), empty otherwise.
     LOCKDOWN_API FString SelfIconsNotice(const FSelfIconsView& View,bool bShown);
     // The hover popup of one status square, laid out like the slot popup: the Tip line, the kind ("控制状态", "临时状态",
     // followed by its tone, " · 正面" or " · 负面"), then the full content description: a status's text or a recovery's rule
-    // with the REGEN/DORM parameters. Built only for the hovered square.
+    // with the REGEN/DORM parameters, and "来自 <名>" when another contender applied it. Built only for the hovered square.
     LOCKDOWN_API FActionDetailView SelfIconDetail(const FSelfIconView& Icon,const FLDDemoContentDefinitions* Content);
     // Whether a status helps its bearer (护盾, 增益, 强化普攻, 复活保护, 回位) rather than hurts it (every control, 减速,
     // 破防, 灼烧). A fixed property of the native status identity; an unknown id reads as negative.

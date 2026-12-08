@@ -1680,6 +1680,34 @@ bool FLDHUDCombatOwnerViewTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDSelfIconSourceTest,"Lockdown.Rules.HUDSelfIconSource",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDSelfIconSourceTest::RunTest(const FString& Parameters)
+{
+    // ST-03: a status another contender applied names it in the popup by its roster seat; self, camps and unknown seats do not.
+    FLDLobbyView Lobby;
+    for(const TCHAR* Each:{TEXT("玩家甲"),TEXT("玩家乙")}){FLDLobbyMember& Member=Lobby.Members.AddDefaulted_GetRef();Member.ContenderId=FGuid::NewGuid();Member.Name=Each;}
+    FLDCombatOwnerView Combat;
+    FLDCombatStatusView Root;Root.StatusId=uint8(ELDDemoStatusId::Root);Root.ControlBlocks=uint8(ELDCombatControlBlock::Move);Root.SourceSeat=1;
+    FLDCombatStatusView Shield;Shield.StatusId=uint8(ELDDemoStatusId::Shield);Shield.AmountP2=100;
+    FLDCombatStatusView Juggled;Juggled.StatusId=uint8(ELDDemoStatusId::Juggled);Juggled.SourceSeat=5;
+    FLDCombatStatusView Resist;Resist.StatusId=uint8(ELDDemoStatusId::PushResist);
+    Combat.Statuses={Root,Shield,Juggled,Resist};
+    const LDHUD::FSelfIconsView Named=LDHUD::SelfIcons(&Combat,false,0,nullptr,&Lobby);
+    if(!TestEqual(TEXT("Every row is a square"),Named.Items.Num(),4)){return true;}
+    TestTrue(TEXT("The applier's seat names it"),Named.Items[0].SourceSeat==1&&Named.Items[0].SourceName==TEXT("玩家乙")
+        &&LDHUD::SelfIconDetail(Named.Items[0],nullptr).Body.Contains(TEXT("来自 玩家乙")));
+    TestTrue(TEXT("Self and camp rows and a seat the lobby does not list name nobody"),
+        Named.Items[1].SourceName.IsEmpty()&&Named.Items[2].SourceName.IsEmpty()&&Named.Items[2].SourceSeat==INDEX_NONE
+        &&!LDHUD::SelfIconDetail(Named.Items[1],nullptr).Body.Contains(TEXT("来自")));
+    TestTrue(TEXT("Without the lobby no name is shown"),LDHUD::SelfIcons(&Combat,false,0,nullptr).Items[0].SourceName.IsEmpty());
+    TestTrue(TEXT("The new windows describe their own status and tone"),Named.Items[2].ContentId==TEXT("juggled")&&!Named.Items[2].bPositive
+        &&Named.Items[3].ContentId==TEXT("push_resist")&&Named.Items[3].bPositive);
+    TestTrue(TEXT("Guards and stances help, juggle and shatter hurt"),LDHUD::StatusIsPositive(uint8(ELDDemoStatusId::ControlGuarded))
+        &&LDHUD::StatusIsPositive(uint8(ELDDemoStatusId::FlopReady))&&LDHUD::StatusIsPositive(uint8(ELDDemoStatusId::LockFree))
+        &&!LDHUD::StatusIsPositive(uint8(ELDDemoStatusId::Shattered)));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDSelfIconsNoticeTest,"Lockdown.Rules.HUDSelfIconsNotice",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDSelfIconsNoticeTest::RunTest(const FString& Parameters)
 {

@@ -1544,6 +1544,42 @@
       "sha256": "48ac16aec247f498bf539555bb59891fa8ccb1a295a05aa1401c77ecfc3429a1",
       "width": 128,
       "height": 128
+    },
+    {
+      "id": "icon_control_guarded",
+      "sha256": "416444ed550f73560a599de7c083ec2140cfdb4ea5ec5f5a0034d49dbf0abf95",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_push_resist",
+      "sha256": "557ca87dc8c1de9a4657c37594c2b4f341a9caf61ee20589ee7e8bf56ec51cb1",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_flop_ready",
+      "sha256": "ba071c9854e31fe74505fdffa485d7b640ff81ed021eddca2bba78d9102aca34",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_lock_free",
+      "sha256": "0af7ac6d10218884b4cc69216dd7cc425e8395de097d3ca8bfe994305e4b0c77",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_juggled",
+      "sha256": "688d5999534c9190fea56fb6ec79ec59367058d6258d322fc8965e5b6ae9868c",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_shattered",
+      "sha256": "d05d7775a56db0eb0ca9a18496a658710b9dcabb642ff09e7d3c21d40cc7d379",
+      "width": 128,
+      "height": 128
     }
   ]
 }

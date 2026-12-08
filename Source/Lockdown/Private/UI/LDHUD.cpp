@@ -2577,7 +2577,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     HudSetText(LevelBadgeText,bLevelKnown?FString::FromInt(Progression->Level):FString(TEXT("—")));
     {
         // A missing projection still reads as syncing, never as "no status".
-        const LDHUD::FSelfIconsView Icons=LDHUD::SelfIcons(OwnCombat,bClock,NowMs,Content);
+        const LDHUD::FSelfIconsView Icons=LDHUD::SelfIcons(OwnCombat,bClock,NowMs,Content,&Lobby);
         SelfIconViews=Icons.Items;
         // The own statuses are painted over the own overhead bars (ULDWorldLabels); the HUD keeps their textures alive and
         // their remaining-time spans. Hidden with the band while the workshop covers it.
