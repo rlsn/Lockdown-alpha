@@ -7,7 +7,7 @@
 
 | 要找 | 在 `content.json` 的哪里 |
 | --- | --- |
-| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、非攻击的劲耗与补偿）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*` |
+| 基值、节奏、事件时刻、终局、AI 参数 | `parameters`，按前缀：`STAT.*`、`SKILL.*`（技能成长、冷却下限、非攻击的劲耗与补偿）、`MOMENTUM.*`、`MATCH.*`、`REST.*`、`SHOWDOWN.*`、`TURF.*`、`CAPTURE.*`、`OBJECTIVE.*`、`AIRDROP.*`、`DAILY.*`、`AFFIX.*`、`EXPLORE.*`、`RUNE.*`、`LEADER.*`、`CAMPMARK.*`、`COMMISSION.*`（个人委托）、`CAMP.*`、`FIELD.*`、`LIFE.*`、`REWARD.*`、`ELEMENT.*`、`CARDS.*`、`SHOP.*`、`COMBAT.*`、`MILESTONE.*`、`GROUND.*`、`AI.*`、`EMPOWER.*`、`PRESENTATION.*` |
 | 公式与跨域政策的选择 | `formulas`、`policies`（下节解释） |
 | 角色、白板卡面、五维 | `character`、`abilities`（12 行 `craft_<q|w|e>_<卡面>`）、`stats` |
 | 被动牌与构筑牌 | `cards`（`form: body` 被动牌，`form: build` 构筑牌；`vocab`、`requires`、`exclusive`、`craft_cost`、`effects`） |
@@ -38,7 +38,7 @@
 | `CooldownMs` | `ceil(1000 × BaseCD × 100 / (100 + 急速))`，只在成功释放时计算，不低于 `SKILL.CooldownFloorSec` |
 | `Regen` / `RegenIntegration` | 按权威时间积分，保留亚 P2 余数；先按旧速率积分到变更时刻再换新速率 |
 | `ResourceMaxChange` | 当前值 `floor(old × newMax / oldMax)`；活体正血缩到 0 时整笔拒绝（`NumericUnderflow`） |
-| `XPToNext` | 线性递增，从 `XP.SteepFromLevel` 级前一级起每级再加 `XP.SteepExtraPerLevel`；阈值表 `progression.xp_thresholds` 必须与参数一致 |
+| `XPToNext` | 线性递增，从 `XP.SteepFromLevel` 级前一级起每级再加 `XP.SteepExtraPerLevel`，升到 `XP.TailFromLevel` 级及以上时每级再固定加 `XP.TailExtraPerLevel`；阈值表 `progression.xp_thresholds` 必须与参数一致 |
 | `DeadChoiceCommit` | 阵亡中可选牌、加点、装牌，只改保留构筑 |
 | `ReleasedEffectSourceLoss` / `SourceLeave` | 施放者死亡后已释放效果按原期限继续；正式离局立即取消未结效果，已提交的不回滚 |
 | `InvalidAggressionProtection` | 进攻意图通过鉴权与去重后立即解除复活保护，之后即使被拒也不恢复 |
@@ -58,7 +58,7 @@
 - **威胁语法**（设计语言，不是运行时分类）：T1 接触 / 锁定、T2 预判、T3 反应、T4 高威胁 / 承诺（须留反制入口）、T5 区域 / 阵地（可绕开或拆除）。
 - **野怪**不学技能、没有劲；除小野 HR 外每第 3 次释放用锁定几何的预警技能替代普攻。所有小野种类都必须能被一级裸普攻打过。
 - **内容校验要求**：空投落地表严格递增、每份在下一份公告前消失、最后一份在第三段野外结束前消失；Boss 出现早于退场、退场不晚于终局；
-  热搜圆偏移不超过半径；标记营地公开时刻落在段内。
+  热搜圆偏移不超过半径；标记营地公开时刻落在段内；`COMMISSION.FirstSegment` 是 1 到限时野外段数之间的段号，`COMMISSION.BaseXP` 为正，`COMMISSION.MidRewardRatio` 在 (0, 1]；`AI.XPBonus` 在 [0, 1]，对手 AI 得到的每笔 XP（营地、委托、击杀、事件）按该比例放大（向下取整），真人不受影响。
 - **新增或调整数值**先提方案，经用户批准后只改 `content.json` 并沿 Sync 进入运行输入（[数据修改](../DEVELOPMENT.md#数据修改)）。
 
 ## 平衡目标
@@ -72,8 +72,8 @@
 | 对位 | 均衡加点的同级对位击杀时间随等级基本持平（各级与 L1 相差不超过 ±25%） |
 | 构筑 | 一张牌一份约 +20–50%；10 秒持续伤害落在中位流派的 0.6–1.6 倍。三份同名或多张乘区凑齐的“胡牌”可以超出，但不加上限，只按[上限只有三种](#设计约定)处理 |
 | 循环 | 冷却返还与回劲在单目标上不能自给自足；对多个身体可以 |
-| 成长 | 最强的刷野玩家在第三段野外后段（野外时间 T ≥ 620 s）才到 L16，中位玩家在 R1 / R2 / R3 约为 L4 / L8 / L10；满级后的点数只是零头 |
-| 野怪 | 每点有效生命给的经验随档位不下降；L1 裸普攻能打过任一小野；同一档营地对当时中位成型玩家造成的伤害（占其生命），到第三段野外仍不低于该档开放时的一半，落后的玩家在第三段面对的压力约等于第一段（`CAMP.GrowthAttackRatioPerStage` 与营地随身卡主管）；中位成型玩家清同档营地的用时到第三段不低于该档开放时的一半，每秒清野经验与第一段相当（`CAMP.GrowthHPRatioPerStage` 与 `CAMP.GrowthRewardXPRatioPerStage` 同步调整） |
+| 成长 | 8 人局在最后一段野外结束时（终局不给经验）至少 6 人 ≥ L13，最低者 ≥ L10–11，最高与最低相差 ≤ 4 级，每人至少一项三档里程碑；最强的刷野玩家仍在第三段野外后段（野外时间 T ≥ 620 s）才到 L16；满级后的点数只是零头 |
+| 野怪 | 每点有效生命给的经验随档位不下降；L1 裸普攻能打过任一小野；同一档营地对当时中位成型玩家造成的伤害（占其生命），到第三段野外仍不低于该档开放时的一半，落后的玩家在第三段面对的压力约等于第一段（`CAMP.GrowthAttackRatioPerStage` 与营地随身卡主管）；中位成型玩家清同档营地的用时到第三段不低于该档开放时的一半，后段每秒清野经验不低于第一段、且不超过约 1.5 倍（`CAMP.GrowthHPRatioPerStage` 与 `CAMP.GrowthRewardXPRatioPerStage` 同步调整） |
 | 终局 | 一波（开圈到交章）在有争抢时约 65–80 s；终局内的复活等待约占一波的 15–25% |
 
 ## 性能预算

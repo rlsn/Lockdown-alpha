@@ -8846,7 +8846,7 @@
   },
   "identity": {
     "approval": {
-      "decision": "Approvals: 2026-11-02 D01-D03; 2026-11-04 #82 D17-D24 and pointer dash; #79 dorm/camp return/airdrop/Boss/leader; 2026-11-05 #112 spray-guard D33, Boss patrol, camera 2250; 2026-11-07 movement -25%, flagpole 180s, guard 30s, airdrop 80s, loot -50%, vision/leash 1050, #147 build v7, #153 openings; 2026-11-08 #166 level 16/QWE, segmented growth, draft/quality and existing skill/attribute tuning; #97 camp growth stages, Elite camp tier, T2/T3 1.5x Boss 3x Equipment excluded; 2026-11-09 #144 equipment, gold and shops removed; 2026-11-10 #198 v0.11 workshop growth (stats/points/single-level actives) approved: 全部按当前规范批准，进入运行数据; #198 B base components B01-B18, level-up component category weights and empty-pool points from the same approval; #198 F mods M01-M12 and connectors C01-C12 from the same approval; #198 outer §5 field events (airdrop T=45..485 s, 40 s expiry, Boss T=240-540 s without approval buff, camp markers) approved: 批准整套方案，按票内参数实施. playtest input, not a balance test; #225: PK +50%, ceil and rotate.; 2026-11-13 Phase 4 workshop overhaul approved by user: brains AP 6/pt cap 300, mage/ranged active tuning, B04 own-share lifesteal, B13-B16 reworked as skill rules, new M13-M15 and C13-C16, host-legal level-up draws and category weights 45/30/25 35/35/30 25/35/40; 2026-11-15 Phase 5 skill-centric workshop approved by user: new bases B19-B21 (spell focus, low-HP escape, guard), mods M16-M20 (zone tether, shove, finisher, long empower, pull), connectors C17-C21 (zone relocate, stored force, empower spend, control widen, zone detonate); C02 hosts extended; #238 user approved four tiers, twelve species, HR x3 / trainer x2, fixed tier random species, 18/10/4/2 camps, and the proposed playtest combat/reward parameters: 采用这组试玩参数. Not balance acceptance. #287 P2 build cards and P4 elements, reactions, ground states and N1-N3 approved: 不用管schedule， fix doc and approve all numbers. #292 P5 cards, vouchers, rest shop, pick tickets and chains approved under the same decision. #293 P6 pacing, mid-field objectives, respawn choice, bounty, daily modifiers, camp affixes and hidden things approved under the same decision. #305 overhaul review follow-up approved (\"Start everything! Put them into one PR\"): actives at 2/4, skill cooldowns x0.7, combat momentum 5/s, overdrive at 60 (Y11 35), idle carry 5s, A09/A10/A13/K12 values, stat caps raised, reaction 4/level, cards 4 + 1 per 3 levels. #330 gameplay, build balance and pacing overhaul approved. #345 orthogonal 24-skill rework, 16 cross-axis synergy cards, -40% vocab draw weight, pacing & 4 core frameworks approved.",
+      "decision": "Approvals: 2026-11-02 D01-D03; 2026-11-04 #82 D17-D24 and pointer dash; #79 dorm/camp return/airdrop/Boss/leader; 2026-11-05 #112 spray-guard D33, Boss patrol, camera 2250; 2026-11-07 movement -25%, flagpole 180s, guard 30s, airdrop 80s, loot -50%, vision/leash 1050, #147 build v7, #153 openings; 2026-11-08 #166 level 16/QWE, segmented growth, draft/quality and existing skill/attribute tuning; #97 camp growth stages, Elite camp tier, T2/T3 1.5x Boss 3x Equipment excluded; 2026-11-09 #144 equipment, gold and shops removed; 2026-11-10 #198 v0.11 workshop growth (stats/points/single-level actives) approved: 全部按当前规范批准，进入运行数据; #198 B base components B01-B18, level-up component category weights and empty-pool points from the same approval; #198 F mods M01-M12 and connectors C01-C12 from the same approval; #198 outer §5 field events (airdrop T=45..485 s, 40 s expiry, Boss T=240-540 s without approval buff, camp markers) approved: 批准整套方案，按票内参数实施. playtest input, not a balance test; #225: PK +50%, ceil and rotate.; 2026-11-13 Phase 4 workshop overhaul approved by user: brains AP 6/pt cap 300, mage/ranged active tuning, B04 own-share lifesteal, B13-B16 reworked as skill rules, new M13-M15 and C13-C16, host-legal level-up draws and category weights 45/30/25 35/35/30 25/35/40; 2026-11-15 Phase 5 skill-centric workshop approved by user: new bases B19-B21 (spell focus, low-HP escape, guard), mods M16-M20 (zone tether, shove, finisher, long empower, pull), connectors C17-C21 (zone relocate, stored force, empower spend, control widen, zone detonate); C02 hosts extended; #238 user approved four tiers, twelve species, HR x3 / trainer x2, fixed tier random species, 18/10/4/2 camps, and the proposed playtest combat/reward parameters: 采用这组试玩参数. Not balance acceptance. #287 P2 build cards and P4 elements, reactions, ground states and N1-N3 approved: 不用管schedule， fix doc and approve all numbers. #292 P5 cards, vouchers, rest shop, pick tickets and chains approved under the same decision. #293 P6 pacing, mid-field objectives, respawn choice, bounty, daily modifiers, camp affixes and hidden things approved under the same decision. #305 overhaul review follow-up approved (\"Start everything! Put them into one PR\"): actives at 2/4, skill cooldowns x0.7, combat momentum 5/s, overdrive at 60 (Y11 35), idle carry 5s, A09/A10/A13/K12 values, stat caps raised, reaction 4/level, cards 4 + 1 per 3 levels. #330 gameplay, build balance and pacing overhaul approved. #345 orthogonal 24-skill rework, 16 cross-axis synergy cards, -40% vocab draw weight, pacing & 4 core frameworks approved. 2026-12-08 user-approved growth rework: XP curve C5 (steep 75 from L11, tail +525/level from L14: L13 3690, L16 8100), camp XP growth 0.25/stage, F2/F3 personal camp commissions (D3), late-field XP/s floor at F1 and about 1.5x cap. 2026-12-08 user-approved follow-up: owner-only commissions, AI XP +30%, XP curve E (base 90, +35/level, steep 40 from L11, tail +500 from L14: L10 2070, L13 3630, L16 7365).",
       "status": "approved"
     },
     "handler_revision": 18,
@@ -8938,6 +8938,10 @@
       "numerator": 2500,
       "unit": "cm"
     },
+    "AI.OrbDetourMissingRatio": {
+      "bp": 2000,
+      "unit": "ratio"
+    },
     "AI.ResumeFarmHPRatio": {
       "bp": 4500,
       "unit": "ratio"
@@ -8954,6 +8958,10 @@
     "AI.RetryPolicy.MaxBackoffSec": {
       "ms": 500,
       "unit": "ms"
+    },
+    "AI.XPBonus": {
+      "bp": 3000,
+      "unit": "ratio"
     },
     "AIRDROP.AnnounceLeadSec": {
       "ms": 15000,
@@ -9063,7 +9071,7 @@
       "unit": "points"
     },
     "CAMP.GrowthRewardXPRatioPerStage": {
-      "bp": 900,
+      "bp": 2500,
       "unit": "ratio"
     },
     "CAMP.GrowthStagesPerSegment": 3,
@@ -9333,6 +9341,12 @@
         "unit": "ratio"
       }
     ],
+    "COMMISSION.BaseXP": 225,
+    "COMMISSION.FirstSegment": 2,
+    "COMMISSION.MidRewardRatio": {
+      "bp": 6000,
+      "unit": "ratio"
+    },
     "DAILY.BumperDashCooldownCut": {
       "bp": 6000,
       "unit": "ratio"
@@ -10336,10 +10350,12 @@
       "bp": 7500,
       "unit": "ratio"
     },
-    "XP.BaseToNext": 50,
-    "XP.IncreasePerLevel": 40,
-    "XP.SteepExtraPerLevel": 300,
-    "XP.SteepFromLevel": 11
+    "XP.BaseToNext": 90,
+    "XP.IncreasePerLevel": 35,
+    "XP.SteepExtraPerLevel": 40,
+    "XP.SteepFromLevel": 11,
+    "XP.TailExtraPerLevel": 500,
+    "XP.TailFromLevel": 14
   },
   "policies": {
     "BasicSecondaryTriggers": "Disabled",
@@ -10372,38 +10388,38 @@
     "xp_start": 0,
     "xp_thresholds": [
       0,
-      50,
-      140,
-      270,
-      440,
-      650,
-      900,
-      1190,
-      1520,
-      1890,
-      2600,
-      3650,
-      5040,
-      6770,
-      8840,
-      11250
+      90,
+      215,
+      375,
+      570,
+      800,
+      1065,
+      1365,
+      1700,
+      2070,
+      2515,
+      3035,
+      3630,
+      4800,
+      6045,
+      7365
     ],
     "xp_to_next": [
-      50,
       90,
-      130,
-      170,
-      210,
-      250,
-      290,
-      330,
+      125,
+      160,
+      195,
+      230,
+      265,
+      300,
+      335,
       370,
-      710,
-      1050,
-      1390,
-      1730,
-      2070,
-      2410
+      445,
+      520,
+      595,
+      1170,
+      1245,
+      1320
     ]
   },
   "recipes": [

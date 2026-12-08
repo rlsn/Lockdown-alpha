@@ -326,7 +326,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("EMPOWER.ElementWaterSlow", "ratio", ".45"), ("EMPOWER.ElementWaterSlowSec", "ms", "1.5"),
             ("EMPOWER.ElementShockReactionRatio", "ratio", ".5"), ("EMPOWER.ElementRotDurationScale", "ratio", "2"),
             ("EMPOWER.ElementChillRootSec", "ms", ".6"),
-            ("AI.DodgeChance", "ratio", ".5"), ("AI.EnemyGroundPathCost", "ratio", "3"), ("AI.BreakoutChance", "ratio", "1"),
+            ("AI.DodgeChance", "ratio", ".5"), ("AI.EnemyGroundPathCost", "ratio", "3"), ("AI.BreakoutChance", "ratio", "1"), ("AI.XPBonus", "ratio", ".3"),
             ("AI.CardSkipChance", "ratio", ".3"),
             ("CHAIN.EndSec", "ms", "3"), ("CARDS.IdleCarrySec", "ms", "5"),
             ("DAMAGE.FactorTechCap", "ratio", "1000"), ("AIRDROP.Momentum", "momentum", "40"),
@@ -366,7 +366,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("EXPLORE.LockerEarliestSec", "ms", "34"), ("EXPLORE.LockerLatestSec", "ms", "608"), ("EXPLORE.LockerStaySec", "ms", "45"),
             ("EXPLORE.PeddlerEarliestSec", "ms", "135"), ("EXPLORE.PeddlerLatestSec", "ms", "570"), ("EXPLORE.PeddlerOffsetCm", "cm", "600"),
             ("EXPLORE.PeddlerHP", "hp", "1800"), ("EXPLORE.PeddlerMoveSpeed", "cm/s", "224"), ("EXPLORE.PeddlerStaySec", "ms", "60"),
-            ("AI.ObjectiveEntryHPRatio", "ratio", "0.6"), ("AI.ObjectiveReachCm", "cm", "2500"),
+            ("AI.ObjectiveEntryHPRatio", "ratio", "0.6"), ("AI.OrbDetourMissingRatio", "ratio", "0.2"), ("AI.ObjectiveReachCm", "cm", "2500"),
             ("LIFE.ProtectionSec", "ms", "3"),
             ("REGEN.OutOfCombatDelaySec", "ms", "5"), ("REGEN.OutOfCombatMaxHPRatioPerSec", "ratio", ".015"),
             ("DORM.RadiusCm", "cm", "400"), ("DORM.OutOfCombatDelaySec", "ms", "3"),
@@ -374,8 +374,8 @@ class ApprovedDemoData(unittest.TestCase):
             ("CAMP.ResetArrivalRadiusCm", "cm", "100"),
             ("CAMP.ReturnDeadEndSec", "ms", "6"),
             ("CAMP.GrowthHPRatioPerStage", "ratio", ".3"), ("CAMP.GrowthAttackRatioPerStage", "ratio", ".16"),
-            ("CAMP.GrowthResistPerStage", "points", "2"), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", ".09"), ("CAMP.ClearHealMaxRatio", "ratio", ".15"), ("CAMP.ClearHealFlat", "hp", "60"), ("CAMP.ClearOrbRadiusCm", "cm", "95"), ("CAMP.ClearMomentum", "momentum", "25"), ("CAMP.ClearOrbSec", "ms", "20"),
-            ("AIRDROP.ExpireSec", "ms", "30"), ("CAMPMARK.RevealSec", "ms", "11"),
+            ("CAMP.GrowthResistPerStage", "points", "2"), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", ".25"), ("CAMP.ClearHealMaxRatio", "ratio", ".15"), ("CAMP.ClearHealFlat", "hp", "60"), ("CAMP.ClearOrbRadiusCm", "cm", "95"), ("CAMP.ClearMomentum", "momentum", "25"), ("CAMP.ClearOrbSec", "ms", "20"),
+            ("AIRDROP.ExpireSec", "ms", "30"), ("CAMPMARK.RevealSec", "ms", "11"), ("COMMISSION.MidRewardRatio", "ratio", ".6"),
             ("FIELD.SpawnSeparationCm", "cm", "2400"),
             ("FIELD.SpawnCaptureDistanceCm", "cm", "2000"),
             ("FIELD.SpawnPatrolMarginCm", "cm", "600"),
@@ -482,7 +482,7 @@ class ApprovedDemoData(unittest.TestCase):
         ):
             expected[key] = (unit, value)
         for key, value in (
-            ("XP.BaseToNext", 50), ("XP.IncreasePerLevel", 40), ("XP.SteepFromLevel", 11), ("XP.SteepExtraPerLevel", 300),
+            ("XP.BaseToNext", 90), ("XP.IncreasePerLevel", 35), ("XP.SteepFromLevel", 11), ("XP.SteepExtraPerLevel", 40), ("XP.TailFromLevel", 14), ("XP.TailExtraPerLevel", 500),
             ("TURF.WinScore", 2), ("TURF.SprayPoints", 1), ("TURF.SprayPointCap", 3),
             ("EMPOWER.Enabled", 0), ("EMPOWER.SkillHitTargets", 3), ("EMPOWER.DashContactCap", 3), ("EMPOWER.ExtraCount", 2),
             ("EMPOWER.ElementFireBurnStacks", 3),
@@ -495,7 +495,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("CAMP.ReturnDeadEndPlans", 3), ("CAMP.HighCards", 1), ("CAMP.EliteCards", 2), ("CAMP.AncientCards", 2),
             ("CAMP.CardBaseLevel", 4), ("CAMP.CardLevelsPerStage", 1), ("CAMP.GrowthStagesPerSegment", 3), ("CAMP.GrowthMaxStage", 10), ("AIRDROP.RewardXP", 100), ("AIRDROP.RewardPoints", 2),
             ("CAMP.EliteOpenSegment", 2), ("CAMP.AncientOpenSegment", 3),
-            ("CAMPMARK.HighPoints", 1), ("CAMPMARK.ElitePoints", 2),
+            ("CAMPMARK.HighPoints", 1), ("CAMPMARK.ElitePoints", 2), ("COMMISSION.FirstSegment", 2), ("COMMISSION.BaseXP", 225),
             ("LEADER.MinLevel", 5),
             ("COMBAT.BreachMaxStacks", 5), ("COMBAT.BurnMaxStacks", 5), ("COMBAT.OverloadBreachStacks", 2),
             ("COMBAT.ShockEveryNthHit", 3), ("COMBAT.MethaneBurnStacks", 2), ("COMBAT.CorrodeBreachStacks", 3), ("GROUND.FireBurnStacks", 1), ("GROUND.MaxPerOwner", 6), ("GROUND.MaxTotal", 40),
@@ -844,9 +844,9 @@ class ApprovedDemoData(unittest.TestCase):
 
     def test_monster_and_progression_values(self):
         self.assertEqual(self.data["progression"]["xp_thresholds"],
-                         (0, 50, 140, 270, 440, 650, 900, 1190, 1520, 1890, 2600, 3650, 5040, 6770, 8840, 11250))
+                         (0, 90, 215, 375, 570, 800, 1065, 1365, 1700, 2070, 2515, 3035, 3630, 4800, 6045, 7365))
         self.assertEqual(self.data["progression"]["xp_to_next"],
-                         (50, 90, 130, 170, 210, 250, 290, 330, 370, 710, 1050, 1390, 1730, 2070, 2410))
+                         (90, 125, 160, 195, 230, 265, 300, 335, 370, 445, 520, 595, 1170, 1245, 1320))
         self.assertEqual((self.data["progression"]["max_level"], self.data["progression"]["active_slots"]), (16, 3))
         for identity, tier, count, hp, resist, attack, rate, windup, reach, speed, leash, grace, xp, interval in (
             ("monster_scavenger", "Low", 3, 90, 8, 14, ".80", 350, 150, 192, 900, 3000, 12, 1250),

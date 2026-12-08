@@ -10,6 +10,7 @@
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Framework/LDPacingTypes.h"
 #include "Vision/LDViewTypes.h"
+#include "World/LDFieldPacing.h"
 
 // Local presentation only. Other-subject formatting accepts an authorized observed unit plus public
 // roster/content labels, never a canonical actor or another player's owner state.
@@ -319,6 +320,8 @@ namespace LDHUD
     LOCKDOWN_API FString BossDownLine(const FLDBossView& Boss,const FGuid& Self,const FString& KillerName,const FString& BossName);
     // #198: the camp marker colour shared by the minimap ring and the world label.
     LOCKDOWN_API FLinearColor MarkerColor();
+    // D3: the personal commission colour (own camps only), kept apart from the public marker violet.
+    LOCKDOWN_API FLinearColor CommissionColor();
     // D27 (#79): the public 上热搜 line: who is named; the own player is told directly.
     // Empty when nobody is named.
     LOCKDOWN_API FString LeaderLine(const FGuid& Trending,const FGuid& Self,const FString& LeaderName);
@@ -1392,6 +1395,8 @@ namespace LDHUD
         uint64 OwnAirdropClaimSerial=0;
         // The own field reward history of this match (owner view); null when unknown.
         const TArray<FLDFieldRewardView>* OwnFieldRewards=nullptr;
+        // D3: the own personal commission of this match (owner view); null when unknown.
+        const FLDCommissionView* OwnCommission=nullptr;
         // The own reaction assist prompts (owner channel, newest last, client-local serials); null when unknown. Only those of
         // OwnLife (the own current life in this match; 0 when unknown) are told.
         const TArray<FLDReactionAssistView>* OwnReactionAssists=nullptr;
@@ -1473,6 +1478,12 @@ namespace LDHUD
         // The camp markers as last observed: their segment and the High / Elite phases.
         uint8 MarkerSegment=0;
         ELDFieldMarkerPhase MarkerPhases[2]={ELDFieldMarkerPhase::None,ELDFieldMarkerPhase::None};
+        // D3: the own commission as last observed: its segment, phase, camps, finished Mid camps and void slots.
+        uint8 CommissionSegment=0;
+        ELDCommissionPhase CommissionPhase=ELDCommissionPhase::None;
+        TArray<FName> CommissionCamps;
+        int32 CommissionMidDone=0;
+        int32 CommissionVoid=0;
         FGuid Leader;
         FGuid RunnerUp;
         // Turf Rush as last observed: each emblem's carrier (invalid on the ground) and every delivered score.

@@ -42,7 +42,9 @@ enum class ELDOpponentReason : uint8
     OpenLocker, ChaseDealer,
     // A rest on the city map: once nothing is left to build, the body walks toward the camp it would farm first, which is
     // where its next field life stands.
-    RestRoam
+    RestRoam,
+    // A visible rival stronger on both health bars is stepped away from instead of fought.
+    AvoidStronger
 };
 
 enum class ELDOpponentSourceSlot : uint8 { Q, W, E, Dash };
@@ -162,6 +164,8 @@ struct FLDOpponentSelf
     // #153: this adapter's own server-random opening timing (drawn once per match, never a hidden fact): the authority
     // ms from which it makes its countdown build decisions.
     int64 OpeningPickAtMs = 0;
+    // D3: the own personal commission (owner view only; Phase None when none was given).
+    FLDCommissionView Commission;
 };
 
 // Public match state shared with every participant; a sprayer never carries a position.
@@ -441,11 +445,20 @@ struct FLDOpponentPolicyState
     uint32 TargetEpoch = 0;
     int64 TargetEngagedAtMs = 0;
     TArray<FLDOpponentVisit> Visits;
+    // The own output as measured this match (OutputCorrectionBp): the HP observed lost and the analytic output predicted
+    // over the same in-reach intervals on the current target (P2, decayed per sample), and the last observation of it.
+    double OutputObservedP2 = 0;
+    double OutputPredictedP2 = 0;
+    FGuid OutputWatchHandle;
+    int64 OutputWatchHpP2 = 0;
+    int64 OutputWatchAtMs = 0;
     FLDOpponentRetryLedger Failures;
     // Spec §13 breakout goal: the breakout preset (LDBreakoutPresets) whose cards and stat this AI chases this match, None
-    // for none; drawn once.
+    // for none; decided once, at the first card offer seen (BreakoutCard: that offer's goal card, its pick).
     FName BreakoutGoal;
     bool bBreakoutDrawn = false;
+    FGuid BreakoutOfferId;
+    FString BreakoutCard;
     // Turf Rush: the ground point of the last walk this adapter sent in the final field.
     FVector TurfWalkCm = FVector::ZeroVector;
     // Modular skill crafting: the window in which a held delivery was last changed (a rest: 1 + RestIndex; a field segment
@@ -463,11 +476,47 @@ struct FLDCampCostInput
     // Wait before the AI's next basic AttackStart may begin; zero when ready.
     int64 BasicReadyInMs = 0;
     int64 EngagementBudgetMs = 0;
+    // The own sustained output against this template relative to one plain basic hit per basic interval (bp): the own
+    // skills, crit and combo with the build's cards and stats (LDOpponentPolicy::OwnOutput) times the AI's measured output
+    // correction. 10000 keeps the plain basic model.
+    int64 OutputScaleBp = 10000;
+    // The expected terms of the camp cards a member may carry (LDOpponentPolicy::CampCardExpectation); zero for none.
+    int64 ReflectBp = 0;
+    int64 LeechBp = 0;
+    int64 ExtraMsPerMember = 0;
+    int64 AttackSpeedBp = 0;
+    int64 ChaseResistPerStackP2 = 0;
+    int32 ChaseMaxStacks = 0;
 };
 
-// Conservative stand-still model of one full public camp template (§6.2, CONTENT_AND_BALANCE §7.2):
-// no crit, ability, shield, lifesteal, cleave or regeneration credit; retaliation starts at the first
-// confirmed hit and a retaliation landing at a member's death time still counts.
+// The expected camp-card terms of one member of a tier at a stage: each card of the public camp pool is drawn with chance
+// CardCount / pool size (LDCampGrowth::RollCards draws without repeats), so each term is that chance times the card's own
+// term. Reflection counts the hedgehog's share for the member's resistance; the focus attack speed counts half its stacks.
+struct FLDCampCardExpectation
+{
+    int64 ReflectBp = 0;
+    int64 LeechBp = 0;
+    int64 ExtraMsPerMember = 0;
+    int64 AttackSpeedBp = 0;
+    int64 ChaseResistPerStackP2 = 0;
+    int32 ChaseMaxStacks = 0;
+};
+
+// The own sustained single-target output against a resistance (per ms, P2): the plain basic hit per basic interval, and the
+// whole output with the combo's mean step, the crit expectation and every attacking Q/W/E skill as the build compiles it
+// (direct damage, zone pulses), each cast at its hasted cooldown, all of them slowed together when the momentum the fight
+// yields (combat regeneration, basic hits, skill hits) cannot pay them, and the basic attack losing the casts' windups.
+struct FLDOwnOutput
+{
+    double PlainPerMs = 0;
+    double TotalPerMs = 0;
+    int64 ScaleBp() const { return PlainPerMs > 0 ? int64(FMath::Clamp(TotalPerMs / PlainPerMs, 0., 100.) * 10000.) : 10000; }
+};
+
+// Stand-still model of one full public camp template (§6.2, CONTENT_AND_BALANCE §7.2): the own output scales with
+// OutputScaleBp, the members' expected camp cards add reflection, leech, a last stand per member, attack speed and the chase
+// resistance cut; no own shield, lifesteal, cleave or regeneration credit; retaliation starts at the first confirmed hit and
+// a retaliation landing at a member's death time still counts.
 struct FLDCampCostEstimate
 {
     ELDCampCostStatus Status = ELDCampCostStatus::EstimateUnavailable;
@@ -503,6 +552,14 @@ namespace LDOpponentPolicy
     LOCKDOWN_API int64 RetaliationHits(int64 RetaliateFromMs, int64 DeathMs, int64 IntervalMs, int64 WindupMs);
     LOCKDOWN_API FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input,
         const FLDDemoMonsterDefinition& Monster, const FLDDemoContentSnapshot& Catalog);
+    // False with Error when the basic timing, a skill or a damage evaluation is refused.
+    LOCKDOWN_API bool OwnOutput(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, int64 TargetResistP2,
+        FLDOwnOutput& Out, FString& Error);
+    LOCKDOWN_API FLDCampCardExpectation CampCardExpectation(const FLDDemoContentDefinitions& Content, ELDDemoCampTier Tier,
+        int64 MemberResistP2);
+    // The measured output correction (bp, 5000..20000): observed HP the own targets lost while in reach over the analytic
+    // output predicted for those same moments, both sides with a prior of 300 HP so a few samples move it little.
+    LOCKDOWN_API int64 OutputCorrectionBp(const FLDOpponentPolicyState& State);
     LOCKDOWN_API FLDOpponentUsage AbilityUsage(const FLDDemoAbilityDefinition& Ability);
     // The terms Active releases with as the own build makes them, compiled like Combat's ActiveOf: the row's target and windup
     // with the values grown for Self.Level, then LDCombatSourceRules::CompileCardActive over every installed card of
@@ -597,10 +654,16 @@ namespace LDOpponentPolicy
     // with PassiveGain 0 or less) is skipped for vouchers with AI.CardSkipChance (a deterministic draw of the offer).
     LOCKDOWN_API bool WantsCardSkip(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog);
     // Spec §13 breakout goal: with AI.BreakoutChance an AI takes one breakout preset (LDBreakoutPresets) as its goal for the
-    // match; None otherwise. The generation rotates the presets and each Roster seat takes the next, so the room's AIs take
-    // different goals; a contender off the Roster draws from its id and the generation.
+    // match; None otherwise. The AI decides it at its first card offer (DrawOfferBreakoutGoal); this draw is the fallback when
+    // that offer holds no goal card. The generation rotates the presets and each Roster seat takes the next, so the room's AIs
+    // take different goals; a contender off the Roster draws from its id and the generation.
     LOCKDOWN_API FName DrawBreakoutGoal(const FGuid& Contender, uint32 Generation, const TArray<FGuid>& Roster,
         const FLDDemoAIParameters& AI);
+    // Spec §13 breakout goal at the first card offer: after DrawBreakoutGoal's chance roll, one offered card (OutCard) that
+    // belongs to an AI-goal preset, and one such preset holding it (OutGoal), both drawn from the contender's id and the
+    // generation. False (None, empty) without an offer, on a failed roll, or when no offered card belongs to a preset.
+    LOCKDOWN_API bool DrawOfferBreakoutGoal(const FLDOpponentSelf& Self, uint32 Generation, const FLDDemoAIParameters& AI,
+        FString& OutCard, FName& OutGoal);
     // How far the build has come toward Goal: its cards installed (each copy).
     LOCKDOWN_API void BreakoutProgress(const FLDOpponentSelf& Self, FName Goal, int32& OutCards, int32& OutCardsTotal);
     // Spec §13 card pick: a build card scores its BuildCardGain (half its SwapHostGain without a host now, below every other
@@ -679,6 +742,15 @@ namespace LDOpponentPolicy
     constexpr int64 BodyRerouteIntervalMs = 1000;
     // A walker this much beyond touching distance of a walling body counts as pressed against it.
     constexpr double BodyPressedCm = 30.;
+    // A kept walk that has stalled (its walker at FootCm moved no more than BodyGrazeCm since PreviousFootCm, one body route
+    // check earlier) while pressed against a body on the side it walks toward (TowardCm): that body (index into Bodies),
+    // nearest first; INDEX_NONE otherwise. BlockingBody lets a walker already in contact graze past a body its route turns
+    // away from, and finds nothing when the route from the foot cannot be queried, yet the native capsule can be wedged
+    // against that body for good (a walker on a low ledge over a camp member at its foot, L_Demo telemetry 2026-12-08).
+    // A body whose foot is a walker height (WalkerHeightCm) or more above or below the walker's cannot overlap it vertically
+    // (another floor) and never walls the walk.
+    LOCKDOWN_API int32 StalledAgainstBody(const FVector& FootCm, const FVector& PreviousFootCm, const FVector& TowardCm,
+        TConstArrayView<FBodyDisc> Bodies, double WalkerRadiusCm, double WalkerHeightCm);
     // B01 T04-03: how far inside the final street ring a body keeps; one outside Radius - margin walks back to Radius - 2 x margin.
     // Issue #287 spec §13: an enemy warning on the own foot is dashed out of once it lands within this many ms.
     constexpr int64 DodgeLeadMs = 450;

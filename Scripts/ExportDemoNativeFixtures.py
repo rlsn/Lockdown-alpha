@@ -479,7 +479,7 @@ def parameter_projection(parameters):
         ("CAMP.ReturnDeadEndSec", "CampReturnDeadEndMs"),
         ("CAMP.GrowthHPRatioPerStage", "CampGrowthHPPerStageBp"), ("CAMP.GrowthAttackRatioPerStage", "CampGrowthAttackPerStageBp"),
         ("CAMP.GrowthResistPerStage", "CampGrowthResistPerStageP2"), ("CAMP.GrowthRewardXPRatioPerStage", "CampGrowthRewardXPPerStageBp"), ("CAMP.ClearHealMaxRatio", "CampClearHealMaxBp"), ("CAMP.ClearHealFlat", "CampClearHealFlatP2"), ("CAMP.ClearMomentum", "CampClearMomentumP2"), ("CAMP.ClearOrbSec", "CampClearOrbMs"),
-        ("AIRDROP.ExpireSec", "AirdropExpireMs"), ("CAMPMARK.RevealSec", "CampMarkRevealMs"),
+        ("AIRDROP.ExpireSec", "AirdropExpireMs"), ("CAMPMARK.RevealSec", "CampMarkRevealMs"), ("COMMISSION.MidRewardRatio", "CommissionMidRewardBp"),
         ("AIRDROP.AnnounceLeadSec", "AirdropAnnounceLeadMs"), ("LEADER.RefreshSec", "LeaderRefreshMs"), ("LEADER.SurvivalPointSec", "LeaderSurvivalPointMs"),
         ("RUNE.GroundSec", "RuneGroundMs"),
         ("RUNE.LowDrop", "RuneLowDropBp"),
@@ -540,7 +540,7 @@ def parameter_projection(parameters):
         result[dest] = rational(parameters[source])
     for source, dest in (
         ("XP.BaseToNext", "XPBaseToNext"), ("XP.IncreasePerLevel", "XPIncreasePerLevel"),
-        ("XP.SteepFromLevel", "XPSteepFromLevel"), ("XP.SteepExtraPerLevel", "XPSteepExtraPerLevel"),
+        ("XP.SteepFromLevel", "XPSteepFromLevel"), ("XP.SteepExtraPerLevel", "XPSteepExtraPerLevel"), ("XP.TailFromLevel", "XPTailFromLevel"), ("XP.TailExtraPerLevel", "XPTailExtraPerLevel"),
         ("REWARD.PlayerXP.Base", "PlayerXPBase"), ("REWARD.PlayerXP.PerLevel", "PlayerXPPerLevel"), ("REWARD.BountyXP", "BountyXP"), ("REWARD.BountyCardOffer", "BountyCardOffer"),
         ("REWARD.BountyPoints", "BountyPoints"), ("REWARD.AssistPoints", "AssistPoints"),
         ("REWARD.KillPointsPerSegment", "KillPointsPerSegment"), ("REWARD.BossStatPoints", "BossStatPoints"),
@@ -548,7 +548,7 @@ def parameter_projection(parameters):
         ("CAMP.AncientCards", "CampAncientCards"), ("CAMP.CardBaseLevel", "CampCardBaseLevel"), ("CAMP.CardLevelsPerStage", "CampCardLevelsPerStage"), ("CAMP.GrowthStagesPerSegment", "CampGrowthStagesPerSegment"), ("CAMP.GrowthMaxStage", "CampGrowthMaxStage"),
         ("CAMP.EliteOpenSegment", "CampEliteOpenSegment"), ("CAMP.AncientOpenSegment", "CampAncientOpenSegment"),
         ("AIRDROP.RewardXP", "AirdropRewardXP"), ("AIRDROP.RewardPoints", "AirdropRewardPoints"),
-        ("CAMPMARK.HighPoints", "CampMarkHighPoints"), ("CAMPMARK.ElitePoints", "CampMarkElitePoints"), ("LEADER.MinLevel", "LeaderMinLevel"),
+        ("CAMPMARK.HighPoints", "CampMarkHighPoints"), ("CAMPMARK.ElitePoints", "CampMarkElitePoints"), ("COMMISSION.FirstSegment", "CommissionFirstSegment"), ("COMMISSION.BaseXP", "CommissionBaseXP"), ("LEADER.MinLevel", "LeaderMinLevel"),
         ("FIELD.SpawnPoolMin", "FieldSpawnPoolMin"),
         ("RUNE.MapCount", "RuneMapCount"),
         ("FIELD.MapRecoveryCount", "FieldMapRecoveryCount"),
@@ -697,9 +697,11 @@ def parameter_projection(parameters):
     result["AI"]["LeaderHuntMaxLevelGap"] = parameters["AI.LeaderHuntMaxLevelGap"]
     result["AI"]["BreakoutChanceBp"] = scalar(parameters["AI.BreakoutChance"])
     result["AI"]["BreakoutCardScore"] = parameters["AI.BreakoutCardScore"]
+    result["AI"]["XPBonusBp"] = scalar(parameters["AI.XPBonus"])
     result["AI"]["DodgeChanceBp"] = scalar(parameters["AI.DodgeChance"])
     result["AI"]["EnemyGroundPathCostBp"] = scalar(parameters["AI.EnemyGroundPathCost"])
     result["AI"]["ObjectiveEntryHPBp"] = scalar(parameters["AI.ObjectiveEntryHPRatio"])
+    result["AI"]["OrbDetourMissingBp"] = scalar(parameters["AI.OrbDetourMissingRatio"])
     result["AI"]["ObjectiveReachCm"] = rational(parameters["AI.ObjectiveReachCm"])
     result["AI"]["CardSkipChanceBp"] = scalar(parameters["AI.CardSkipChance"])
     result["Momentum"] = {

@@ -484,7 +484,7 @@ ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FN
     {
         PaidEvents.Add(Key);
         UE_LOG(LogLDGrowth, Log, TEXT("LD_FIELD_REWARD t=%lld contender=%s event=%s serial=%llu xp=%lld result=%s"),
-            Permit.GetBoundary().AtMs, *LDLog::Id(Recipient), *Event.ToString(), Serial, XP, *LDLog::EnumName(Receipt.FieldResult));
+            Permit.GetBoundary().AtMs, *LDLog::Id(Recipient), *Event.ToString(), Serial, Receipt.XPDelta, *LDLog::EnumName(Receipt.FieldResult));
     }
     return Outcome;
 }
@@ -499,7 +499,7 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardParts(const FGuid& Recipient, in
     return CommitRewardShares(Shares, Cause, Permit, Receipt, Reason, LogDetail);
 }
 
-ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare>& Shares, const TCHAR* Cause,
+ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare>& InShares, const TCHAR* Cause,
     const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason, const FString& LogDetail)
 {
     Reason = ELDGrowthReason::None;
@@ -508,6 +508,20 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
     {
         Reason = ELDGrowthReason::AuthorityFault;
         return ELDRewardOutcome::PermanentlyRejected;
+    }
+    // AI.XPBonus: every gameplay XP part an opponent AI receives grows by this share (floored), before it is prepared and
+    // logged. Synthetic dev_fixture grants stay exact.
+    TArray<FRewardShare> Shares = InShares;
+    if (Content && Content->Get().Parameters.AI.XPBonusBp > 0 && FCString::Strcmp(Cause, TEXT("dev_fixture")) != 0)
+    {
+        const int64 BonusBp = Content->Get().Parameters.AI.XPBonusBp;
+        for (FRewardShare& Share : Shares)
+        {
+            if (Share.Amounts.XP <= 0 || !M->IsOpponentAI(Share.Recipient)) { continue; }
+            const int64 Bonus = Share.Amounts.XP / 10000 * BonusBp + Share.Amounts.XP % 10000 * BonusBp / 10000;
+            if (Share.Amounts.XP > MAX_int64 - Bonus) { Reason = ELDGrowthReason::ArithmeticOverflow; return ELDRewardOutcome::PermanentlyRejected; }
+            Share.Amounts.XP += Bonus;
+        }
     }
     // The final field pays only its spray reward (App Spec §2.2).
     if (M->GetTimeline().GetStage() == ELDMatchStage::FinalField

@@ -358,6 +358,8 @@ void ALDGameMode::SyncOwner(ALDPlayerController* PC)
             IsFieldRunning() && !IsShowdown(),ScoutCamps,State->Pacing.ScoutCamps);
         State->Pacing.TakeoverCount=TakeoversOf(State->ContenderId);
         State->Pacing.ZoneContestMask=ZoneContestMasks.FindRef(State->ContenderId);
+        // D3: the owner's own personal commission only.
+        FieldCommissions.View(State->ContenderId,State->Pacing.Commission);
         if (const FLDObjectiveState::FOwnArena* Arena=OwnArenas.Find(State->ContenderId))
         {
             State->Pacing.bArenaInside=Arena->bInside;

@@ -79,6 +79,9 @@ struct FLDDemoAIParameters
     // health is at least ObjectiveEntryHPBp of its maximum.
     UPROPERTY() int64 ObjectiveEntryHPBp = 0;
     UPROPERTY() FLDDemoRational ObjectiveReachCm;
+    // A healthy AI detours out of its errand for a recovery orb in sight only while it misses at least this share of its
+    // health or momentum (AI.OrbDetourMissingRatio); a retreating body takes any orb.
+    UPROPERTY() int64 OrbDetourMissingBp = 0;
     // An AI contender inside a visible telegraph with its D ready dodges out with this chance (AI.DodgeChance).
     UPROPERTY() int64 DodgeChanceBp = 0;
     // Spec §13: a planned walk weighs its length inside a visible enemy ground state by this (AI.EnemyGroundPathCost).
@@ -93,6 +96,8 @@ struct FLDDemoAIParameters
     UPROPERTY() int64 BreakoutCardScore = 0;
     // An offer sharing no vocabulary key with the AI's build is skipped for vouchers with this chance (AI.CardSkipChance).
     UPROPERTY() int64 CardSkipChanceBp = 0;
+    // Every XP grant an opponent AI receives (camps, commissions, kills, events) grows by this share (AI.XPBonus).
+    UPROPERTY() int64 XPBonusBp = 0;
 };
 
 // Build cards (spec §3.12): capacity CapacityBase + floor((level - 1) / LevelsPerSlot); every offer shows OfferSize cards
@@ -670,6 +675,12 @@ struct FLDDemoContentParameters
     // The attribute points the first clear of a marked High / Elite camp pays (CAMPMARK.HighPoints / ElitePoints).
     UPROPERTY() int64 CampMarkHighPoints = 0;
     UPROPERTY() int64 CampMarkElitePoints = 0;
+    // D3 personal commissions (World/LDFieldCommissions.h): from timed field segment CommissionFirstSegment on, each present
+    // contender is privately commissioned one Elite or two High camps at the marker reveal. The Elite route pays
+    // CommissionBaseXP grown like a camp reward for the segment's stage; the High route CommissionMidRewardBp of it.
+    UPROPERTY() int64 CommissionFirstSegment = 0;
+    UPROPERTY() int64 CommissionBaseXP = 0;
+    UPROPERTY() int64 CommissionMidRewardBp = 0;
     // D27 (#79) 上热搜: the leader is named every LeaderRefreshMs; see World/LDLeaderNotice.h.
     UPROPERTY() int64 LeaderMinLevel = 0;
     UPROPERTY() int64 LeaderRefreshMs = 0;
@@ -717,6 +728,9 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 XPIncreasePerLevel = 0;
     UPROPERTY() int64 XPSteepFromLevel = 5;
     UPROPERTY() int64 XPSteepExtraPerLevel = 0;
+    // Flat extra XP per level-up into TailFromLevel and above (the late-curve tail).
+    UPROPERTY() int64 XPTailFromLevel = 16;
+    UPROPERTY() int64 XPTailExtraPerLevel = 0;
     UPROPERTY() int64 PlayerXPBase = 0;
     // REWARD.BountyXP: extra XP for the killer of a contender shown trending (上热搜) at its death.
     UPROPERTY() int64 BountyXP = 0;

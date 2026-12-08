@@ -506,6 +506,43 @@ void ALDOpponentController::Tick(float DeltaSeconds)
         return LDOpponentPolicy::Decide(Frame, *Content, Policy);
 #endif
     }();
+    if (UE_LOG_ACTIVE(LogLDAI, Verbose))
+    {
+        int32 VisibleContenders = 0;
+        int32 VisibleCampMembers = 0;
+        int32 NearestContenderCm = MAX_int32;
+        int32 NearestCampMemberCm = MAX_int32;
+        for (const FLDOpponentUnit& Unit : Frame.Units)
+        {
+            const int32 DistanceCm = FMath::RoundToInt(FVector::Dist2D(Frame.Self.FootCm, Unit.FootCm));
+            if (Unit.Kind == ELDOpponentUnitKind::Contender)
+            {
+                ++VisibleContenders;
+                NearestContenderCm = FMath::Min(NearestContenderCm, DistanceCm);
+            }
+            else
+            {
+                ++VisibleCampMembers;
+                NearestCampMemberCm = FMath::Min(NearestCampMemberCm, DistanceCm);
+            }
+        }
+        const FString GoalPOI = Decision.Body.POI.IsNone() ? TEXT("-") : Decision.Body.POI.ToString();
+        const int64 MatchMs = FMath::Max<int64>(0, NowMs - Frame.Public.StartedAtMs);
+        UE_LOG(LogLDAI, Verbose,
+            TEXT("LD_AI_SAMPLE schema=1 contender=%s gen=%u life=%u view=%u t_ms=%lld phase=%u stage=%u level=%u xp=%lld ")
+            TEXT("hp_p2=%lld max_hp_p2=%lld momentum_p2=%lld max_momentum_p2=%lld visible_contenders=%d ")
+            TEXT("visible_camp_members=%d nearest_contender_cm=%d nearest_camp_member_cm=%d warnings=%d grounds=%d ")
+            TEXT("marked_camps=%d airdrop=%u leader_level=%u turf=%u mode=%u reason=%u body=%u build=%u poi=%s"),
+            *Binding.GetContender().ToString(), Frame.Generation, Frame.Self.Life, Frame.ViewRevision, MatchMs,
+            uint32(Frame.Public.Phase), uint32(Frame.Public.BuildStage()), uint32(Frame.Self.Level),
+            Reads.Owner.Growth.Progression.CumulativeXP, Frame.Self.HpP2, Frame.Self.MaxHpP2, Frame.Self.MomentumP2,
+            Frame.Self.MaxMomentumP2, VisibleContenders, VisibleCampMembers,
+            NearestContenderCm == MAX_int32 ? -1 : NearestContenderCm,
+            NearestCampMemberCm == MAX_int32 ? -1 : NearestCampMemberCm, Frame.Warnings.Num(), Frame.Grounds.Num(),
+            Frame.Public.MarkedCamps.Num(), Frame.Public.AirdropPOI.IsNone() ? 0u : 1u, uint32(Frame.Public.LeaderLevel),
+            uint32(Frame.Public.TurfState), uint32(Decision.Mode), uint32(Decision.Reason), uint32(Decision.Body.Kind),
+            uint32(Decision.Build.Kind), *GoalPOI);
+    }
     NoteContest(Frame, Decision);
     WatchDodges(Frame, Decision, NowMs);
     if (Policy.bBreakoutDrawn && !bGoalReported)
@@ -677,6 +714,7 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     }
     // The opening rest R0 starts at the match start; the drawn plan waits OpeningPickAfterMs into it.
     Me.OpeningPickAtMs = Public.StartedAtMs + OpeningPickAfterMs;
+    Me.Commission = Own.Pacing.Commission;
     if (Own.LifePhase == ELDLifePhase::Dead) { return true; }
     if (Reads.Combat.Generation != Generation || Reads.Combat.Life != Own.Life
         || !LDOpponentFrame::ReadOwnCombat(Reads.Combat, NowMs, Me, Error))
@@ -974,6 +1012,38 @@ void ALDOpponentController::KeepWalkClearOfBodies(const FReads& Reads, const FLD
         return;
     }
     NextBodyRouteAtMs = NowMs + LDOpponentPolicy::BodyRerouteIntervalMs;
+    // The same kept walk checked one interval ago: its foot then tells whether the walk has stalled since.
+    const bool bStallKnown = BodyRouteOrder == Incumbent.Request.Identity
+        && NowMs - BodyRouteAtMs <= 2 * LDOpponentPolicy::BodyRerouteIntervalMs;
+    const FVector PreviousFoot = BodyRouteFootCm;
+    BodyRouteOrder = Incumbent.Request.Identity;
+    BodyRouteFootCm = Foot;
+    BodyRouteAtMs = NowMs;
+    // No leg is sent: a walk that stalled pressed against a camp member ahead is walled off by it, even where the route
+    // check found no blocker (a first leg grazing past it, or no route queryable from the foot).
+    const auto WallIfStalled = [&]
+    {
+        FCollisionShape Capsule;
+        FString Why;
+        if (!bStallKnown || !ULDMapRegistry::ContentCapsule(*Content, Capsule, Why)) { return; }
+        TArray<LDOpponentPolicy::FBodyDisc> Bodies;
+        TArray<const FLDOpponentUnit*> BodyUnits;
+        for (const FLDOpponentUnit& Unit : Frame.Units)
+        {
+            const FLDDemoMonsterDefinition* Monster = nullptr;
+            if (Unit.Kind != ELDOpponentUnitKind::CampMember || !Content->FindMonster(Unit.MonsterId, Monster, Why) || !Monster
+                || Monster->CollisionRadiusCm.Denominator <= 0) { continue; }
+            Bodies.Add({Unit.FootCm, double(Monster->CollisionRadiusCm.Numerator) / double(Monster->CollisionRadiusCm.Denominator)});
+            BodyUnits.Add(&Unit);
+        }
+        const int32 Stalled = LDOpponentPolicy::StalledAgainstBody(Foot, PreviousFoot, Incumbent.Request.GroundCm, Bodies,
+            Capsule.GetCapsuleRadius(), 2. * Capsule.GetCapsuleHalfHeight());
+        if (Stalled == INDEX_NONE) { return; }
+        const FLDOpponentUnit& Wall = *BodyUnits[Stalled];
+        Walled = {Wall.Handle, Wall.Epoch, NowMs + 2 * LDOpponentPolicy::BodyRerouteIntervalMs};
+        UE_LOG(LogLDAI, Display, TEXT("LD_AI_BODY_STALLED contender=%s foot=%s body=%s goal=%s"), *Binding.GetContender().ToString(),
+            *LDLog::Cm(Foot), *LDLog::Cm(Wall.FootCm), *LDLog::Cm(Incumbent.Request.GroundCm));
+    };
     FVector Waypoint;
     const FLDOpponentUnit* Walling = nullptr;
     if (!RouteAroundGrounds(Frame, Foot, Incumbent.Request, Waypoint, true, &Walling))
@@ -993,11 +1063,17 @@ void ALDOpponentController::KeepWalkClearOfBodies(const FReads& Reads, const FLD
             if (FVector::Dist2D(Foot, Walling->FootCm) <= Reach)
             {
                 Walled = {Walling->Handle, Walling->Epoch, NowMs + 2 * LDOpponentPolicy::BodyRerouteIntervalMs};
+                return;
             }
         }
+        WallIfStalled();
         return;
     }
-    if (SpentDetourCm.IsSet() && LDOpponentControllerDetail::SameDetour(Waypoint, SpentDetourCm.GetValue())) { return; }
+    if (SpentDetourCm.IsSet() && LDOpponentControllerDetail::SameDetour(Waypoint, SpentDetourCm.GetValue()))
+    {
+        WallIfStalled();
+        return;
+    }
     FLDSpatialOrderRequest Leg = Incumbent.Request;
     const FVector FinalCm = Incumbent.Request.GroundCm;
     const FLDOpponentBodyIntent Intent = Incumbent.Intent;

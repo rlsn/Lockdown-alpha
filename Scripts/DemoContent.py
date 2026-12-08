@@ -1248,6 +1248,17 @@ def validate_numbers(data):
     # #198 outer §5 camp markers: one reveal per timed field segment, CAMPMARK.RevealSec after its start.
     require(p("CAMPMARK.RevealSec") < min(segments), "InvalidTiming", "CAMPMARK.RevealSec",
             "a camp marker must be revealed inside its field segment")
+    # D3 personal commissions: timed field segments FirstSegment..TIMED_FIELD_SEGMENTS, revealed with the camp markers.
+    require(1 <= params["COMMISSION.FirstSegment"] <= TIMED_FIELD_SEGMENTS, "NumericDomain", "COMMISSION.FirstSegment",
+            "commissions start in a timed field segment")
+    require(0 < p("COMMISSION.MidRewardRatio") <= 1, "NumericDomain", "COMMISSION.MidRewardRatio",
+            "the two-camp route pays a positive share of the full reward, never more")
+    # Camp growth never lowers a reward, so the base reward bounds every offering segment's floored two-camp payout.
+    require(params["COMMISSION.BaseXP"] * p("COMMISSION.MidRewardRatio") >= 1, "NumericDomain", "COMMISSION.MidRewardRatio",
+            "the two-camp route must pay at least 1 XP after rounding down")
+    # Mirrors the native catalog check: the full reward, grown to the camp-growth cap, must fit int64.
+    checked_mul(params["COMMISSION.BaseXP"],
+                10000 + params["CAMP.GrowthRewardXPRatioPerStage"]["bp"] * params["CAMP.GrowthMaxStage"], "COMMISSION.BaseXP")
     # #198 elements and reactions (CONTENT_AND_BALANCE §4.4).
     for key in ("COMBAT.FogRadiusCm", "COMBAT.ConductRadiusCm", "COMBAT.OverloadRadiusCm", "COMBAT.ShockSplashRadiusCm",
                 "COMBAT.MethaneRadiusCm", "GROUND.PuddleRadiusCm", "GROUND.IceRadiusCm", "GROUND.FireRadiusCm",
@@ -1294,6 +1305,8 @@ def validate_numbers(data):
                                 checked_mul(level - 1, params["XP.IncreasePerLevel"], "XP"), "XP")
         if level >= steep_from - 1:
             increment = checked_add(increment, checked_mul(level - (steep_from - 2), steep_extra, "XP"), "XP")
+        if level >= params["XP.TailFromLevel"] - 1:
+            increment = checked_add(increment, params["XP.TailExtraPerLevel"], "XP")
         thresholds.append(checked_add(thresholds[-1], increment, "XP"))
     require(data["progression"]["xp_thresholds"] == thresholds,
             "XPThresholds", "progression", "thresholds do not match the explicit XP parameters")

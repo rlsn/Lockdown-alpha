@@ -52,7 +52,7 @@ def content_fixture():
         ("EMPOWER.ElementWaterSlow", "ratio", 0.4), ("EMPOWER.ElementWaterSlowSec", "s", 1.25),
         ("EMPOWER.ElementShockReactionRatio", "ratio", 0.5), ("EMPOWER.ElementRotDurationScale", "ratio", 2),
         ("EMPOWER.ElementChillRootSec", "s", 0.5),
-        ("AI.DodgeChance", "ratio", 0.5), ("AI.EnemyGroundPathCost", "ratio", 3), ("AI.ObjectiveEntryHPRatio", "ratio", 0.6), ("AI.ObjectiveReachCm", "cm", 2500), ("AIRDROP.Momentum", "momentum", 30),
+        ("AI.DodgeChance", "ratio", 0.5), ("AI.EnemyGroundPathCost", "ratio", 3), ("AI.ObjectiveEntryHPRatio", "ratio", 0.6), ("AI.OrbDetourMissingRatio", "ratio", 0.2), ("AI.ObjectiveReachCm", "cm", 2500), ("AIRDROP.Momentum", "momentum", 30),
         ("UNIT.MoveSpeedCmPerSec", "cm/s", 500), ("STAT.MoveSpeed.Min", "cm/s", 100), ("STAT.MoveSpeed.Max", "cm/s", 1200),
         ("UNIT.CollisionRadiusCm", "cm", 20), ("UNIT.BasicAttackRangeCm", "cm", 100),
         ("STAT.AttackRange.Min", "cm", 40), ("STAT.AttackRange.Max", "cm", 1000),
@@ -91,7 +91,7 @@ def content_fixture():
         ("CAMP.ReturnDeadEndSec", "s", 4),
         ("CAMP.GrowthHPRatioPerStage", "ratio", 0.1), ("CAMP.GrowthAttackRatioPerStage", "ratio", 0.05),
         ("CAMP.GrowthResistPerStage", "points", 1), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", 0.25), ("CAMP.ClearHealMaxRatio", "ratio", 0.1), ("CAMP.ClearHealFlat", "hp", 20), ("CAMP.ClearOrbRadiusCm", "cm", 95), ("CAMP.ClearMomentum", "momentum", 10), ("CAMP.ClearOrbSec", "s", 15),
-        ("AIRDROP.ExpireSec", "s", 20), ("AIRDROP.AnnounceLeadSec", "s", 10), ("CAMPMARK.RevealSec", "s", 10),
+        ("AIRDROP.ExpireSec", "s", 20), ("AIRDROP.AnnounceLeadSec", "s", 10), ("CAMPMARK.RevealSec", "s", 10), ("COMMISSION.MidRewardRatio", "ratio", 0.5),
         ("AIRDROP.PickupRadiusCm", "cm", 150),
         ("FIELD.SpawnSeparationCm", "cm", 2400),
         ("FIELD.SpawnCaptureDistanceCm", "cm", 2000),
@@ -197,7 +197,7 @@ def content_fixture():
     parameters["COMBO.StepRatios"] = [q("ratio", 0.75), q("ratio", 1), q("ratio", 1.5)]
     parameters["SHOWDOWN.SprayRatchetSec"] = [q("s", 1), q("s", 2)]
     parameters.update({
-        "XP.BaseToNext": 50, "XP.IncreasePerLevel": 10, "XP.SteepFromLevel": 5, "XP.SteepExtraPerLevel": 0,
+        "XP.BaseToNext": 50, "XP.IncreasePerLevel": 10, "XP.SteepFromLevel": 5, "XP.SteepExtraPerLevel": 0, "XP.TailFromLevel": 16, "XP.TailExtraPerLevel": 0,
         "REWARD.PlayerXP.Base": 12, "REWARD.PlayerXP.PerLevel": 2, "REWARD.BountyXP": 20, "REWARD.BountyCardOffer": 4, "AI.RetryPolicy.MaxAttempts": 2,
         "REWARD.BountyPoints": 2, "REWARD.AssistPoints": 1, "REWARD.KillPointsPerSegment": 4, "REWARD.BossStatPoints": 1,
         "REST.BuildOffers": 1, "REST.MechanismOffers": 1, "CARDS.SellPoints": 2,
@@ -211,6 +211,7 @@ def content_fixture():
         "CAMP.CardBaseLevel": 1, "CAMP.CardLevelsPerStage": 0, "CAMP.GrowthStagesPerSegment": 3, "CAMP.GrowthMaxStage": 4, "AIRDROP.RewardXP": 150, "AIRDROP.RewardPoints": 2,
         "CAMP.EliteOpenSegment": 2, "CAMP.AncientOpenSegment": 3,
         "CAMPMARK.HighPoints": 2, "CAMPMARK.ElitePoints": 3,
+        "COMMISSION.FirstSegment": 2, "COMMISSION.BaseXP": 200,
         "LEADER.MinLevel": 2,
         "COMBAT.BreachMaxStacks": 4, "COMBAT.BurnMaxStacks": 3, "COMBAT.OverloadBreachStacks": 3,
         "COMBAT.ShockEveryNthHit": 2, "COMBAT.MethaneBurnStacks": 1, "COMBAT.CorrodeBreachStacks": 2, "GROUND.FireBurnStacks": 2, "GROUND.MaxPerOwner": 4, "GROUND.MaxTotal": 24,
@@ -228,7 +229,7 @@ def content_fixture():
         "SHOP.SkillPointMaxPerMatch": 2,
         "DAMAGE.FactorTechCap": q("ratio", 500), "CHAIN.MaxDepth": 8, "CHAIN.MaxEffectsPerStep": 64,
         "CHAIN.EndSec": q("s", 2), "CHAIN.MinKeySteps": 2,
-        "AI.CardVocabScore": 3, "AI.LeaderHuntMaxLevelGap": 1, "AI.BreakoutChance": q("ratio", 0.5), "AI.BreakoutCardScore": 4, "AI.CardSkipChance": q("ratio", 0.2),
+        "AI.CardVocabScore": 3, "AI.LeaderHuntMaxLevelGap": 1, "AI.BreakoutChance": q("ratio", 0.5), "AI.BreakoutCardScore": 4, "AI.XPBonus": q("ratio", 0.1), "AI.CardSkipChance": q("ratio", 0.2),
     })
     formulas = {
         "StatProjection": "AddFlatThenAdditivePercent", "Resistance": "PointsOverScalePlusPoints",

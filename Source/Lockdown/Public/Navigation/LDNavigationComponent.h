@@ -144,6 +144,9 @@ public:
     void ReplyBufferedCastCancelled(const FLDSpatialOrderRequest& Request, const FLDCombatActionRequest& Cast,
         ELDOrderFailure OrderFailure, ELDCombatReject DirectReason);
     bool ReadPinnedTargetFoot(FVector& OutFootCm) const;
+    // Server unstuck probe (LDBodyUnstuck): whether this owner's body can start a complete route to Goal, planned exactly
+    // like a move order from the body (including the terrain-exit fallback). Failure names why when it cannot.
+    bool ProbeRouteFromBody(const FVector& Goal, FName Surface, ELDWorldQueryFailure& Failure, FString& Error) const;
     bool IsActiveCastOrderInFlight() const;
     uint32 QueryCount=0,RejectedMoves=0,Replans=0;
     double QueryMilliseconds=0;

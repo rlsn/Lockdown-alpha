@@ -571,8 +571,10 @@ bool CoreParameters(FFields& F, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("AI.DodgeChance"), TEXT("ratio"), TEXT("bp"), &P.AI.DodgeChanceBp, 0, 10000},
         {TEXT("AI.EnemyGroundPathCost"), TEXT("ratio"), TEXT("bp"), &P.AI.EnemyGroundPathCostBp, 10000, 100000},
         {TEXT("AI.BreakoutChance"), TEXT("ratio"), TEXT("bp"), &P.AI.BreakoutChanceBp, 0, 10000},
+        {TEXT("AI.XPBonus"), TEXT("ratio"), TEXT("bp"), &P.AI.XPBonusBp, 0, 10000},
         {TEXT("AI.CardSkipChance"), TEXT("ratio"), TEXT("bp"), &P.AI.CardSkipChanceBp, 0, 10000},
         {TEXT("AI.ObjectiveEntryHPRatio"), TEXT("ratio"), TEXT("bp"), &P.AI.ObjectiveEntryHPBp, 0, 10000},
+        {TEXT("AI.OrbDetourMissingRatio"), TEXT("ratio"), TEXT("bp"), &P.AI.OrbDetourMissingBp, 0, 10000},
         {TEXT("DAMAGE.FactorTechCap"), TEXT("ratio"), TEXT("bp"), &P.DamageFactorTechCapBp, 10001, MAX_int64},
     };
     for (const auto& Field : Fixed)
@@ -887,6 +889,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("AIRDROP.MoveSpeedRatio"), TEXT("ratio"), TEXT("bp"), &P.AirdropMoveSpeedBp, 1, 10000},
         {TEXT("AIRDROP.MoveSpeedSec"), TEXT("ms"), TEXT("ms"), &P.AirdropMoveSpeedMs, 1, MAX_int64},
         {TEXT("CAMPMARK.RevealSec"), TEXT("ms"), TEXT("ms"), &P.CampMarkRevealMs, 1, MAX_int64},
+        {TEXT("COMMISSION.MidRewardRatio"), TEXT("ratio"), TEXT("bp"), &P.CommissionMidRewardBp, 1, 10000},
         {TEXT("LEADER.RefreshSec"), TEXT("ms"), TEXT("ms"), &P.LeaderRefreshMs, 1, MAX_int64},
         {TEXT("LEADER.SurvivalPointSec"), TEXT("ms"), TEXT("ms"), &P.LeaderSurvivalPointMs, 1, MAX_int64},
         {TEXT("REWARD.AssistWindowSec"), TEXT("ms"), TEXT("ms"), &P.AssistWindowMs, 1, MAX_int64},
@@ -1003,6 +1006,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
     for (const auto& Field : {
         FCountField{TEXT("XP.BaseToNext"), &P.XPBaseToNext, 1}, {TEXT("XP.IncreasePerLevel"), &P.XPIncreasePerLevel, 0},
         {TEXT("XP.SteepFromLevel"), &P.XPSteepFromLevel, 2}, {TEXT("XP.SteepExtraPerLevel"), &P.XPSteepExtraPerLevel, 0},
+        {TEXT("XP.TailFromLevel"), &P.XPTailFromLevel, 2}, {TEXT("XP.TailExtraPerLevel"), &P.XPTailExtraPerLevel, 0},
         {TEXT("TURF.WinScore"), &P.TurfWinScore, 1, 9},
         {TEXT("TURF.SprayPoints"), &P.TurfSprayPoints, 1, 9}, {TEXT("TURF.SprayPointCap"), &P.TurfSprayPointCap, 1, 9},
         {TEXT("REWARD.PlayerXP.Base"), &P.PlayerXPBase, 0}, {TEXT("REWARD.PlayerXP.PerLevel"), &P.PlayerXPPerLevel, 0}, {TEXT("REWARD.BountyXP"), &P.BountyXP, 0}, {TEXT("REWARD.BountyCardOffer"), &P.BountyCardOffer, 1},
@@ -1025,6 +1029,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("CAMP.AncientOpenSegment"), &P.CampAncientOpenSegment, 1, FLDTimelineParameters::TimedSegments},
         {TEXT("AIRDROP.RewardXP"), &P.AirdropRewardXP, 1}, {TEXT("AIRDROP.RewardPoints"), &P.AirdropRewardPoints, 1},
         {TEXT("CAMPMARK.HighPoints"), &P.CampMarkHighPoints, 1}, {TEXT("CAMPMARK.ElitePoints"), &P.CampMarkElitePoints, 1},
+        {TEXT("COMMISSION.FirstSegment"), &P.CommissionFirstSegment, 1, FLDTimelineParameters::TimedSegments},
+        {TEXT("COMMISSION.BaseXP"), &P.CommissionBaseXP, 1},
         {TEXT("LEADER.MinLevel"), &P.LeaderMinLevel, 1},
         {TEXT("COMBAT.BreachMaxStacks"), &P.BreachMaxStacks, 1}, {TEXT("COMBAT.BurnMaxStacks"), &P.BurnMaxStacks, 1},
         {TEXT("GROWTH.OpeningPoints"), &P.OpeningPoints, 1}, {TEXT("GROWTH.PointsPerLevel"), &P.PointsPerLevel, 1},
@@ -1074,6 +1080,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         || !Check.Require(P.ShowdownSprayRatchetMs.Num() == 2
             && P.ShowdownSprayRatchetMs[0] < P.ShowdownSprayRatchetMs[1] && P.ShowdownSprayRatchetMs[1] < P.CaptureSprayMs
             && P.XPSteepFromLevel <= LDDemoProgression::MaxLevel
+            && P.XPTailFromLevel <= LDDemoProgression::MaxLevel
             && 0 < P.Milestone.Tier1Points && P.Milestone.Tier1Points < P.Milestone.Tier2Points
             && P.Milestone.Tier2Points < P.Milestone.Tier3Points
             && P.Milestone.LayersCapBaseBp <= P.Milestone.LayersCapMaxBp, F.Path,

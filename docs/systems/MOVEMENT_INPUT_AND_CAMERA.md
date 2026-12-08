@@ -37,6 +37,16 @@
 - 野怪（`ALDCampDirector::AdvanceMemberMotion`）沿路线行走时绕开前方的其他野怪（`AvoidVisibleBodies`，只读野怪自己），
   追击时目标点被别的身体占住、自己已贴到它们（`BlockedAtHeldGoal`）就停下，阻挡不变不重新规划；停滞时先试一次 `TryBlockerDetour` 再放弃；被推到道具、台阶等非地形支撑上时像玩家一样先找回地形（`FindTerrainExit`）再规划。
 - 地面行走到达半径为 `GoalAcceptanceCm`（12 cm），停在点击点上而不是差一个身位。
+- **脱困兜底**（2026-12-08 用户批准，`LDBodyUnstuck` / `ALDGameMode::AdvanceBodyUnstuck`，RespawnsAndWorld 阶段）：野外与决赛场地运行期间，
+  服务器每 `ProbeIntervalMs`（1 s，按参赛者错开）用与移动订单相同的规划（`ProbeRouteFromBody` → `PlanFromBody`，含 `FindTerrainExit`）
+  从身体当前站姿规划一条到主连通网格参考点（野外占领点；野外与决赛出生点都按它校验可达）的完整路线。只有身体侧失败
+  （`NotGrounded`、`WrongSurface`、`Blocked`、`Unreachable`、`IncompletePath`）算“没有合法路线”；路线成功、冲刺/根运动中、
+  世界或导航不可用都会把计时清零，休息身体、待放置身体和换了新生命的身体不计。连续 `NoRouteRelocateMs`（5 s）没有合法路线时，
+  把身体移到身边最近的主网格合法站点（以 150 cm 为步长的环形采样，最远 30 m，候选须 `QueryGround` 合法且到参考点有完整路线；
+  优先 600 cm 内没有其他存活身体的点，不落在别的身体上；都没有时退到最近的野外出生点）。只改位置：同一生命、保护、序列不变，
+  订单按 S 结束，运动流与占领存在按 `RebaseBodyMotion` 重判。日志 `LD_BODY_UNSTUCK contender=… from=… to=… reason=NoRoute:<失败> noRouteMs=…`，
+  找不到落点记 `LD_BODY_UNSTUCK_FAILED` 并在下次探测重试；人类玩家收到提示“已脱困：移回可通行地面”。5 s 是命名常量而非内容参数：
+  当时内容管线文件正被其他工作修改，避免冲突；以后要调可再并入 `content.json`。
 
 ## 位移
 

@@ -34,6 +34,7 @@ namespace LDNavOrdersDetail
         switch (Failure)
         {
         case ELDWorldQueryFailure::IncompletePath:
+        case ELDWorldQueryFailure::SearchLimit:
         case ELDWorldQueryFailure::Unreachable:
         case ELDWorldQueryFailure::MissingNavigation:
         case ELDWorldQueryFailure::MissingWorld:

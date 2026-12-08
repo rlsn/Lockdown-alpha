@@ -12,6 +12,7 @@
 #include "World/LDCaptureCircle.h"
 #include "World/LDAirdrop.h"
 #include "World/LDFieldMarkers.h"
+#include "World/LDFieldCommissions.h"
 #include "World/LDWorldQueryTypes.h"
 #include "World/LDLeaderNotice.h"
 #include "World/LDFieldPacing.h"
@@ -19,6 +20,7 @@
 #include "Vision/LDViewTypes.h"
 #include "Core/LDLog.h"
 #include "Framework/LDTurfRush.h"
+#include "Navigation/LDBodyUnstuck.h"
 #include "LDGameMode.generated.h"
 
 class ALDVisionDirector;
@@ -175,6 +177,9 @@ public:
     int64 NextAirdropDueMs() const;
     // #198 outer §5 camp markers (World/LDFieldMarkers.h, Framework/LDGameModeFieldMarkers.cpp), keyed to field progress T.
     const FLDFieldMarkerState& GetFieldMarkers() const { return FieldMarkers; }
+    // D3 personal commissions (World/LDFieldCommissions.h), driven beside the markers: assigned at the F2/F3 marker reveal,
+    // advanced by the same camp clears, expired at the same rest entry. Owners read only their own (FLDOwnerPacingView).
+    const FLDFieldCommissionState& GetFieldCommissions() const { return FieldCommissions; }
     // RespawnsAndWorld, only while a field segment runs: reveals the segment's markers when due. False only on a fault.
     bool AdvanceFieldMarkers(const FLDGameplayWritePermit& Permit, FString& Error);
     // RespawnsAndWorld at a field-to-rest boundary: the segment's unclaimed markers expire without any reward.
@@ -230,6 +235,8 @@ public:
     ELDSpawnChoiceResult ChooseSpawnForAI(const FGuid& Contender);
     // Spec §10.4: whether a committed death was a trending contender's (its killer and assisters take the bounty).
     bool IsBountyDeath(const FLDDeathKey& Key) const { return BountyDeaths.Contains(Key); }
+    // Whether a contender of this match is an opponent AI (AI.XPBonus scales its XP).
+    bool IsOpponentAI(const FGuid& ContenderId) const;
     // A world owner (the camp director's Boss) changed what the public match view shows.
     void MarkPublicMatchDirty() { bPublicMatchDirty = true; }
     // Driver phase entries, called in order after Transactions with the matching permit.
@@ -315,6 +322,9 @@ public:
     // A body moved outside its native motion (a teleport such as a swap): its life's motion stream continues from the new
     // foot and support, and a contender's capture presence is judged again there. A failure is an authority fault.
     bool RebaseBodyMotion(const FLDCombatBodyRef& Body, int64 AtMs, ELDCommitPhase Phase, FString& Error);
+    // RespawnsAndWorld of a running field or final field: probes each living contender body's route to the main navmesh at
+    // LDBodyUnstuck::ProbeIntervalMs and relocates a body without any route for LDBodyUnstuck::NoRouteRelocateMs.
+    bool AdvanceBodyUnstuck(const FLDGameplayWritePermit& Permit, FString& Error);
 #if WITH_DEV_AUTOMATION_TESTS
     // DEV test session: queues the final rest/return under the next world permit; arena entry and unlock stay real.
     // bOutsideDevelopment when the match is in another phase; false with Detail when nothing changed.
@@ -584,6 +594,17 @@ private:
     uint64 RecoveryOrbSerial = 0;
     // #198 outer §5 camp markers of this match; inactive outside a running match.
     FLDFieldMarkerState FieldMarkers;
+    // D3 personal commissions of this match; inactive outside a running match.
+    FLDFieldCommissionState FieldCommissions;
+    // D3: assigns the revealed segment's commissions when due and expires the ended ones (RespawnsAndWorld).
+    void AdvanceFieldCommissions(int64 FieldMs);
+    // D3: logs the commission changes and republishes the owner views they touch.
+    void PublishCommissionEvents(TConstArrayView<FLDCommissionEvent> Events, int64 FieldMs);
+    // Whether the camp is cleared and waiting for its refresh now.
+    // LDFieldCommissions availability: 0 standing, 1 cleared awaiting its respawn, 2 empty for the rest of the segment.
+    uint8 CampAvailability(FName CampId) const;
+    // The current segment's public marker camps.
+    TArray<FName> MarkedCampIds() const;
     // Map event rewards refused as retryable, paid at the next Transactions boundaries.
     struct FLDOwedFieldReward
     {
@@ -712,6 +733,9 @@ private:
     TSet<FGuid> RestLives;
     // Contenders still waiting for a rest placement that was blocked at its boundary (retried every boundary of the rest).
     TSet<FGuid> PendingPhasePlacement;
+    // LDBodyUnstuck: per contender, the current body's continuous no-route run (RespawnsAndWorld of a running field).
+    TMap<FGuid, LDBodyUnstuck::FTracker> UnstuckTrackers;
+    bool RelocateStuckBody(const FGuid& Contender, const FString& Reason, const FLDGameplayWritePermit& Permit, FString& Error);
     // A phase body prepared but not committed: approved §8 joint allocation verifies every body of an entry before any
     // of them stands.
     struct FLDPhasePrepared

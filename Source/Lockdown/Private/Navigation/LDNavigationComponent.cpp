@@ -248,13 +248,20 @@ bool ULDNavigationComponent::PlanFromBody(const FVector& Goal, FName Surface, LD
     // point into the obstruction, so try a swept walk from the body to a genuinely usable start.
     if (Failure != ELDWorldQueryFailure::WrongSurface && Failure != ELDWorldQueryFailure::Blocked
         && Failure != ELDWorldQueryFailure::NotGrounded && Failure != ELDWorldQueryFailure::Unreachable
-        && Failure != ELDWorldQueryFailure::IncompletePath) { return false; }
+        && Failure != ELDWorldQueryFailure::IncompletePath && Failure != ELDWorldQueryFailure::SearchLimit) { return false; }
 
     const auto* PC = Controller();
     const auto* Body = PC ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;
     if (!Body || !LDPathSteering::FindTerrainExit(*Registry, *Body, Goal, GroundSurfaceHint(), Start)) { return false; }
     bStartKnown = true;
-    if (!LDPathSteering::PlanRoute(*Registry, Start, Goal, Surface, GoalKind, Capsule, Path, To, Failure, Error)) { return false; }
+    const ELDWorldQueryFailure Original = Failure;
+    const FString OriginalError = Error;
+    if (!LDPathSteering::PlanRoute(*Registry, Start, Goal, Surface, GoalKind, Capsule, Path, To, Failure, Error))
+    {
+        // An unresolved original search stays unresolved; the retry failing does not prove the route broken.
+        if (Original == ELDWorldQueryFailure::SearchLimit) { Failure = Original; Error = OriginalError; }
+        return false;
+    }
     if (!Path.Points[0].Equals(Start.SurfaceCm, .01))
     {
         Path.LengthCm += FVector::Dist(Start.SurfaceCm, Path.Points[0]);
@@ -263,6 +270,24 @@ bool ULDNavigationComponent::PlanFromBody(const FVector& Goal, FName Surface, LD
     const FVector Foot = Body->GetNavAgentLocation();
     Path.LengthCm += FVector::Dist(Foot, Path.Points[0]);
     Path.Points.Insert(Foot, 0);
+    return true;
+}
+
+bool ULDNavigationComponent::ProbeRouteFromBody(const FVector& Goal, FName Surface, ELDWorldQueryFailure& Failure,
+    FString& Error) const
+{
+    Failure = ELDWorldQueryFailure::MissingWorld;
+    const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
+    if (!Registry || !Registry->Enabled() || Goal.ContainsNaN())
+    {
+        Error = TEXT("No registered Demo world for the unstuck probe.");
+        return false;
+    }
+    FLDCompletePath Path;
+    FLDLegalGround To;
+    bool bStartKnown = false;
+    if (!PlanFromBody(Goal, Surface, LDPathSteering::EGoal::Body, Path, To, bStartKnown, Failure, Error)) { return false; }
+    Failure = ELDWorldQueryFailure::None;
     return true;
 }
 

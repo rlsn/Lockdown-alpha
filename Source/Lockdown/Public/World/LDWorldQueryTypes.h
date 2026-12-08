@@ -22,7 +22,9 @@ struct FLDWorldRevision
 enum class ELDWorldQueryFailure : uint8
 {
     None, MissingWorld, StaleWorld, InvalidPosition, InvalidCapsule, InvalidSurface, WrongSurface,
-    NotGrounded, Blocked, MissingNavigation, IncompletePath, Unreachable
+    NotGrounded, Blocked, MissingNavigation, IncompletePath, Unreachable,
+    // Recast stopped at its search node limit before finding a complete route: connectivity is unproven either way.
+    SearchLimit
 };
 
 struct FLDLegalGround

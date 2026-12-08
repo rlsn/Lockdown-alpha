@@ -20,8 +20,8 @@ import BuildEvaluationLockdown as lockdown  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 S, O, H, CAMP = "1" * 32, "2" * 32, "3" * 32, "4" * 32
 CONTENT_ROOT = hashlib.sha256((ROOT / "Content/Lockdown/Data/Demo/manifest.json").read_bytes()).hexdigest()
-# 1190 XP reaches level 8: Q from the start, W from level 2 and E from level 5.
-SUPPLY = 1190
+# 1365 XP reaches level 8: Q from the start, W from level 2 and E from level 5.
+SUPPLY = 1365
 # The stats' design order (ascending native id), the order of every per-stat row and points= list.
 STATS = ("stat_physique", "stat_thick_skin", "stat_strength", "stat_brains", "stat_agility")
 
@@ -110,9 +110,9 @@ def trace(*extra, drop=()):
         ("field", "LD_FIELD_ENTER generation=2 segment=0 at_ms=5000 field_t_ms=0 final=0"),
         ("s_spawn", f"LD_EVAL_FIELD_SPAWN t=5000 generation=2 contender={S} life=2 pos=100,0,0"),
         ("o_spawn", f"LD_EVAL_FIELD_SPAWN t=5000 generation=2 contender={O} life=2 pos=-100,5,0"),
-        ("s_reward", f"LD_REWARD t=60 contender={S} cause=dev_fixture role=recipient xp=1190 xp_after=1190 level=1->8 "),
+        ("s_reward", f"LD_REWARD t=60 contender={S} cause=dev_fixture role=recipient xp=1365 xp_after=1365 level=1->8 "),
         ("s_level", f"LD_LEVEL_UP t=60 contender={S} level=1->8 choices_earned=2 unspent_points=5"),
-        ("o_reward", f"LD_REWARD t=60 contender={O} cause=dev_fixture role=recipient xp=1190 xp_after=1190 level=1->8 "),
+        ("o_reward", f"LD_REWARD t=60 contender={O} cause=dev_fixture role=recipient xp=1365 xp_after=1365 level=1->8 "),
         ("o_level", f"LD_LEVEL_UP t=60 contender={O} level=1->8 choices_earned=2 unspent_points=5"),
         ("s_fill_w", delivery(5033, S, "W", DEFAULTS["W"], level=8)),
         ("o_fill_w", delivery(5033, O, "W", DEFAULTS["W"], level=8)),
@@ -140,7 +140,7 @@ NO_CASTS = ("s_cast", "o_cast")
 
 # Workshop: the subject owns its build. The level cards arrive with the supply in the opening rest, where Q changes to the
 # ground delivery, three points go to strength, build_blaze goes onto Q, comes off, Y25 goes onto the body with fire and
-# build_blaze goes back onto Q; on the field (points only) the other 21 go to physique: every one of the 24 points 1190 XP
+# build_blaze goes back onto Q; on the field (points only) the other 21 go to physique: every one of the 24 points 1365 XP
 # earns.
 WORKSHOP = {
     "level_cards": list(LEVEL8_CARDS),
@@ -154,7 +154,7 @@ WORKSHOP = {
         {"step": "allocate_points", "at": "field", "points": {"stat_physique": 21}},
     ],
 }
-REWARD_LINE = f"LD_REWARD t=60 contender={S} cause=dev_fixture role=recipient xp=1190 xp_after=1190 level=1->8 "
+REWARD_LINE = f"LD_REWARD t=60 contender={S} cause=dev_fixture role=recipient xp=1365 xp_after=1365 level=1->8 "
 PRESET_LINE = f"LD_EVAL_CARD_PRESET t=10 contender={S} ticket=1 cards={','.join(LEVEL8_CARDS)}"
 
 
@@ -264,8 +264,8 @@ class CapabilitiesTest(AdapterCase):
         self.assertEqual((duel["parameters"]["opening_points"], duel["parameters"]["points_per_level"]),
                          (self.content["parameters"]["GROWTH.OpeningPoints"], self.content["parameters"]["GROWTH.PointsPerLevel"]))
         self.assertEqual(duel["evidence_level"], "NativeSpatial")
-        self.assertEqual(lockdown.level_for(self.content["progression"], 270), 4)
-        self.assertEqual(lockdown.level_for(self.content["progression"], 179), 3)
+        self.assertEqual(lockdown.level_for(self.content["progression"], 375), 4)
+        self.assertEqual(lockdown.level_for(self.content["progression"], 250), 3)
 
 
 class PlanTest(AdapterCase):
@@ -382,7 +382,7 @@ class PlanTest(AdapterCase):
         locked = self.requirements({"build": [{"step": "allocate_points", "at": "opening_rest", "points": {"stat_strength": 3}},
                                               deliver("craft_e_self", "E"),
                                               {"step": "allocate_points", "at": "field", "points": {"stat_physique": 3}}]},
-                                   supply=140)["problems"]
+                                   supply=215)["problems"]
         self.assertTrue(any("slot E is not unlocked: the opening rest opens only Q" in item for item in locked), locked)
         # W and E open in the rests R1 and R2, never by level, and a living field body changes no delivery.
         problems = self.requirements({"build": [points[0], deliver("craft_q_ground", "Q", "field"), points[1]]})["problems"]
@@ -963,7 +963,7 @@ class EvidenceTest(AdapterCase):
         traces = (
             trace().replace("LD_DEATH_RECEIPT contender=", "LD_DEATH_RECEIPT missing=", 1).replace("t=20000 killer=", "t=bad killer=", 1),
             trace().replace("LD_HIT t=10000", "LD_HIT t=missing", 1),
-            trace().replace("cause=dev_fixture role=recipient xp=1190", "cause=dev_fixture role=recipient xp=bad", 1),
+            trace().replace("cause=dev_fixture role=recipient xp=1365", "cause=dev_fixture role=recipient xp=bad", 1),
         )
         for text in traces:
             with self.subTest(trace=text[:60]):
