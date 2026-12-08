@@ -425,6 +425,10 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> ResultSyncText;
     UPROPERTY() TObjectPtr<ULDCommandButton> ReturnButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> LeaveRoomButton;
+    // FL-01: the open personal commission's standing tracker under the phase lines.
+    UPROPERTY() TObjectPtr<UTextBlock> CommissionText;
+    // The Host's 「关闭房间」 ends the room for everyone: the first press arms it until this real time, the second closes.
+    double CloseRoomArmedUntil=-1.;
     // APP_SPEC §6/§7 阵亡画面: one column at the left of centre, no darkening mask: the title, the cause, the ring countdown
     // with its caption (a final-field death comes back at the own entrance), the damage recap, the field spawn choice and
     // 「构筑 [B]」 with the waiting card packs. With the build page open it is a compact plate under the top-centre block.

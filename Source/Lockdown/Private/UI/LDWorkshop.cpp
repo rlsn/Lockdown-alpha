@@ -17,6 +17,7 @@
 #include "UI/LDChoicesPanel.h"
 #include "UI/LDComponentStorage.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDHUDStyle.h"
 #include "UI/LDStatBar.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIFonts.h"
@@ -343,6 +344,15 @@ FLinearColor CardInk(LDHUD::ECardInk Ink)
     case LDHUD::ECardInk::Guard: return FLinearColor(FColor(0x6B,0xE3,0x8A));
     case LDHUD::ECardInk::Move: return FLinearColor(FColor(0x48,0xE0,0xE0));
     case LDHUD::ECardInk::Stat: return FLinearColor(FColor(0xFF,0xB8,0x70));
+    // A formula line's attributes (LDHUD::FormulaRuns), each in its own colour.
+    case LDHUD::ECardInk::AttackDamage: return LDHUDStyle::StatAttackDamage;
+    case LDHUD::ECardInk::AbilityPower: return LDHUDStyle::StatAbilityPower;
+    case LDHUD::ECardInk::Health: return LDHUDStyle::StatHealth;
+    case LDHUD::ECardInk::Resist: return LDHUDStyle::StatResist;
+    case LDHUD::ECardInk::AttackSpeed: return LDHUDStyle::StatAttackSpeed;
+    case LDHUD::ECardInk::MoveSpeed: return LDHUDStyle::StatMoveSpeed;
+    case LDHUD::ECardInk::Haste: return LDHUDStyle::StatHaste;
+    case LDHUD::ECardInk::Crit: return LDHUDStyle::StatCrit;
     default: return Glass::Ice;
     }
 }
@@ -380,19 +390,24 @@ void PaintCardLine(FPainter& P,const TArray<LDHUD::FCardRun>& Runs,FVector2D At,
         X+=float(Size.X)+(bThing?3.f*U:0.f);
     }
 }
-// A card sentence on at most MaxLines lines of Width: it breaks between glyphs of plain text and around whole terms, so a
-// term keeps its ink; closing punctuation never opens a line; what does not fit ends the last line with an ellipsis.
-void PaintCardSentence(FPainter& P,const FString& Text,FVector2D At,const FSlateFontInfo& Font,float Width,int32 MaxLines,float LineH,float U)
+// Runs on at most MaxLines lines of Width: it breaks between glyphs of plain text (a run of ASCII figures stays whole) and
+// around whole terms, so a term keeps its ink; closing punctuation never opens a line; what does not fit ends the last line
+// with an ellipsis.
+TArray<TArray<LDHUD::FCardRun>> WrapRuns(const TArray<LDHUD::FCardRun>& Runs,const FSlateFontInfo& Font,float Width,int32 MaxLines,float U)
 {
     struct FUnit{LDHUD::FCardRun Run;float W;};
     TArray<FUnit> Units;
-    for(const LDHUD::FCardRun& Run:LDHUD::CardRuns(Text))
+    for(const LDHUD::FCardRun& Run:Runs)
     {
         if(Run.bTerm){Units.Add({Run,float(LDRingPaint::Measure(Run.Text,Font).X)+(Run.Ink==LDHUD::ECardInk::Thing?6.f*U:0.f)});continue;}
-        for(int32 Glyph=0;Glyph<Run.Text.Len();++Glyph)
+        for(int32 Glyph=0;Glyph<Run.Text.Len();)
         {
-            LDHUD::FCardRun One;One.Text=Run.Text.Mid(Glyph,1);
+            int32 Span=1;
+            const auto IsAscii=[](TCHAR C){return C>TEXT(' ')&&C<128;};
+            if(IsAscii(Run.Text[Glyph])){while(Glyph+Span<Run.Text.Len()&&IsAscii(Run.Text[Glyph+Span])){++Span;}}
+            LDHUD::FCardRun One;One.Text=Run.Text.Mid(Glyph,Span);
             Units.Add({One,float(LDRingPaint::Measure(One.Text,Font).X)});
+            Glyph+=Span;
         }
     }
     TArray<TArray<LDHUD::FCardRun>> Lines;Lines.AddDefaulted();
@@ -414,6 +429,12 @@ void PaintCardSentence(FPainter& P,const FString& Text,FVector2D At,const FSlate
         else{Line.Add(Unit.Run);}
         LineW+=Unit.W;
     }
+    return Lines;
+}
+// A card sentence on at most MaxLines lines of Width (WrapRuns), its terms in their inks.
+void PaintCardSentence(FPainter& P,const FString& Text,FVector2D At,const FSlateFontInfo& Font,float Width,int32 MaxLines,float LineH,float U)
+{
+    const TArray<TArray<LDHUD::FCardRun>> Lines=WrapRuns(LDHUD::CardRuns(Text),Font,Width,MaxLines,U);
     for(int32 Index=0;Index<Lines.Num();++Index){PaintCardLine(P,Lines[Index],At+FVector2D(0.,LineH*Index),Font,U);}
 }
 // The small painted marks: a fold triangle (open points down), a check and a cross.
@@ -1428,7 +1449,7 @@ void ULDWorkshop::LayoutCard()
     if(!Info.Extra.IsEmpty()){H+=LDRingPaint::Wrap(Info.Extra,Body,TextW+18.f*U,FullLines).Num()*25.f*F;}
     // The formulas under a rule, then the copies line.
     if(!Info.Formula.IsEmpty()){H+=10.f*U;}
-    for(const FString& Line:Info.Formula){H+=LDRingPaint::Wrap(Line,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
+    for(const FString& Line:Info.Formula){H+=WrapRuns(LDHUD::FormulaRuns(Line),Small,TextW+18.f*U,FullLines,U).Num()*21.f*F;}
     if(!Info.Inert.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(TEXT("在这个技能上不生效：")+Info.Inert,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Stack.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(Info.Stack,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Hint.IsEmpty()){H+=8.f*U+LDRingPaint::Wrap(Info.Hint,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
@@ -1677,7 +1698,7 @@ void ULDWorkshop::Choose(int32 Index)
         else{Choices->PickCard(Picked.Offer,Picked.Option,true,Element);}
         return;
     }
-    if(Storage.IsValid()&&!Picked.Key.IsNone()){Storage->DropOn(Picked.Key,Ring.Hosts[Picked.Host].Column,NAME_None,Element);}
+    if(Storage.IsValid()&&!Picked.Key.IsNone()){Storage->DropOn(Picked.Key,Ring.Hosts[Picked.Host].Column,Picked.Replacing,Element);}
 }
 void ULDWorkshop::PaintTree(FPainter& P) const
 {
@@ -1947,8 +1968,8 @@ void ULDWorkshop::DropAt(const FHit& Target)
     if(bOnRow&&!(Target.Kind==EHit::Installed&&Ring.Hosts.IsValidIndex(Target.Host)&&Ring.Hosts[Target.Host].Cards.IsValidIndex(Target.Index)
         &&Ring.Hosts[Target.Host].Cards[Target.Index].Keys.Contains(Selected)))
     {
-        // A card goes through the row's own click path.
-        Click(FHit{EHit::Row,Target.Host,INDEX_NONE},false);
+        // A card goes through the row's own click path; dropped on an installed card it names that card to replace.
+        Click(FHit{EHit::Row,Target.Host,Target.Kind==EHit::Installed?Target.Index:INDEX_NONE},false);
     }
     else if(!bOnRow&&bDragFromRow&&Storage.IsValid()){Storage->DropInStorage(Selected);}
     Selected=NAME_None;bDragFromRow=false;
@@ -2080,14 +2101,23 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
             Tell(Host.bLocked?FString::Printf(TEXT("R%d 休息时解锁这个技能槽"),Host.UnlockRest):FString::Printf(TEXT("这张牌只能%s"),*FormPlace(Held->Form)));
             return;
         }
-        // A new build card on a Q/W/E skill: the preview's refusal (delivery, momentum, capacity) is told here.
+        // Put on an installed card (a click or a drop on it): that card is the one a full build replaces.
+        const FName Replacing=Host.Cards.IsValidIndex(Hit.Index)&&!Host.Cards[Hit.Index].Keys.Contains(Selected)
+            ?Host.Cards[Hit.Index].Keys.Last():FName();
+        // A new build card on a Q/W/E skill: the preview's refusal (delivery, momentum, capacity) is told here; a full build
+        // is no refusal when the card replaces one installed card.
         if(Held->Form==ELDCardForm::Build&&Ring.Hand.ContainsByPredicate([this](const FCard& Card){return Card.Key==Selected;}))
         {
             const LDHUD::FCraftSlotPreview* Row=PreviewOn(Held->Definition,Hit.Host);
-            if(Row&&Row->Fit!=LDHUD::ECraftFit::Fits&&Row->Fit!=LDHUD::ECraftFit::Empty){Tell(Row->Reason);return;}
+            const bool bReplaces=!Replacing.IsNone()&&Row&&Row->Fit==LDHUD::ECraftFit::Full;
+            if(Row&&!bReplaces&&Row->Fit!=LDHUD::ECraftFit::Fits&&Row->Fit!=LDHUD::ECraftFit::Empty)
+            {
+                Tell(Row->Fit==LDHUD::ECraftFit::Full?Row->Reason+TEXT(" · 放到一张已装的牌上替换它"):Row->Reason);
+                return;
+            }
         }
-        if(AskElement(Hit.Host,Held->Definition,FGuid(),INDEX_NONE,Selected)){Selected=NAME_None;return;}
-        Cards->DropOn(Selected,Host.Column,NAME_None);
+        if(AskElement(Hit.Host,Held->Definition,FGuid(),INDEX_NONE,Selected)){Tree.Replacing=Replacing;Selected=NAME_None;return;}
+        Cards->DropOn(Selected,Host.Column,Replacing);
         return;
     }
     case EHit::Deliveries:
@@ -2114,7 +2144,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     case EHit::Installed:
     {
         if(!Ring.Hosts.IsValidIndex(Hit.Host)||!Ring.Hosts[Hit.Host].Cards.IsValidIndex(Hit.Index)||!Cards){return;}
-        if(Held&&!bRight){Click(FHit{EHit::Row,Hit.Host,INDEX_NONE},false);return;}
+        if(Held&&!bRight){Click(FHit{EHit::Row,Hit.Host,Hit.Index},false);return;}
         // Without a card in hand a click takes one copy back to the library (asking once more when a milestone tier goes).
         const FName Key=Ring.Hosts[Hit.Host].Cards[Hit.Index].Keys.Last();
         if(Latest.Content&&View0.bValid)
@@ -2316,7 +2346,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             HostMode.IsSet()?&HostMode.GetValue():nullptr,HostShapeOf(TargetHost,Definition));
         Out.Formula=Formula.Lines;
         Out.Inert=Formula.Inert;
-        if(Copies>1){Out.Stack=FString::Printf(TEXT("装上后叠加 ×%d"),Copies)+(Formula.Lines.IsEmpty()?FString():FString(TEXT("：上面的数值已按份数相加")));}
+        if(Copies>1){Out.Stack=FString::Printf(TEXT("装上后叠加 ×%d"),Copies)+(Formula.Stack.Contains(TEXT("相加"))?FString(TEXT("：上面的数值已按份数相加")):FString());}
         // The card completes a recipe on its target skill: said once, after the stack line.
         if(Content&&Ring.Hosts.IsValidIndex(TargetHost)&&Ring.Hosts[TargetHost].Form==ELDCardForm::Skill)
         {
@@ -2357,6 +2387,11 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         }
         else if(Row){Out.Costs.Add(Row->Reason);}
         else if(!Target.IsEmpty()){Out.Target=Target;}
+        // The card's own flat costs when no preview states them (a shop card, a refused row), then what each release costs its
+        // caster (health, a self slow, a self vulnerability), all in red.
+        const bool bPreviewCosts=Row&&Row->Fit==LDHUD::ECraftFit::Fits&&!Out.Costs.IsEmpty();
+        if(!bPreviewCosts){Out.Costs.Append(Formula.FlatCosts);}
+        Out.Costs.Append(Formula.Costs);
         // A cost clause of the sentence (windup, cooldown, 劲) is written once, in red: dropped when the preview states the
         // costs, else moved from the gains to the costs (a shop card or one no row takes still reads its cost as a cost).
         // A mixed sentence ("冷却更短，更贵") is judged per comma part: a part naming a cost that goes down is a gain.
@@ -2366,7 +2401,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const bool bLower=Gain.Contains(TEXT("短"))||Gain.Contains(TEXT("少"))||Gain.Contains(TEXT("减"))||Gain.Contains(TEXT("低"))||Gain.Contains(TEXT("降"));
             return bCostTerm&&!bLower;
         };
-        const bool bCostsStated=Row&&Row->Fit==LDHUD::ECraftFit::Fits&&!Out.Costs.IsEmpty();
+        const bool bCostsStated=bPreviewCosts||!Formula.FlatCosts.IsEmpty();
         TArray<FString> Kept;
         for(const FString& Gain:Out.Gains)
         {
@@ -2422,6 +2457,8 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Card.Definition,Latest.Stats,Card.Copies,NonAttackOf(Hit.Host),
                 HostMode.IsSet()?&HostMode.GetValue():nullptr,HostShapeOf(Hit.Host,NAME_None));
             Out.Formula=Formula.Lines;Out.Stack=Formula.Stack;Out.Inert=Formula.Inert;
+            // What it adds to this skill's cost and what each release costs you, in red.
+            Out.Costs.Append(Formula.FlatCosts);Out.Costs.Append(Formula.Costs);
             Out.Hint=TEXT("点击：退回背包 · 拖到别的技能换位");
         }
         break;
@@ -3412,9 +3449,11 @@ void ULDWorkshop::PaintCard(FPainter& P) const
         P.Stroke({FVector2D(X,Y),FVector2D(Card.Max.X-16.f*U,Y)},1.f*U,Glass::Ice.CopyWithNewOpacity(.18f));
         Y+=6.f*U;
     }
+    // Each attribute and its share in that attribute's colour (LDHUD::FormulaRuns, LDHUDStyle::Stat*).
     for(const FString& Formula:Info.Formula)
     {
-        for(const FString& Line:LDRingPaint::Wrap(Formula,Small,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Small,Glass::Ice.CopyWithNewOpacity(.88f));Y+=21.f*F;}
+        for(const TArray<LDHUD::FCardRun>& Wrapped:WrapRuns(LDHUD::FormulaRuns(Formula),Small,TextW+18.f*U,FullLines,U))
+        {PaintCardLine(P,Wrapped,FVector2D(X,Y),Small,U);Y+=21.f*F;}
     }
     // Rule A: the card's parts this skill has no use for, greyed.
     if(!Info.Inert.IsEmpty())

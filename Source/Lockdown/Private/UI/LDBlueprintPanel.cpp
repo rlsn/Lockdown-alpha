@@ -305,8 +305,14 @@ void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDem
         const FString Name=BlueprintName(Local,Recorded.Card);
         const bool bHeld=Own&&LDHUD::OwnedCopies(*Own,FName(*Recorded.Card))>0;
         const LDHUD::FCardFaceView Card=LDHUD::CardFace(FName(*Recorded.Card),Local,CardStats);
+        // The hover tip names the card's numbers and costs too (LDHUD::CardFormula), as the build page's hover card does.
+        FString CardTip=Name+TEXT("\n安装位置：")+BlueprintPlace(Recorded,Local)+TEXT("\n")+Card.SentencePlain;
+        const LDHUD::FCardFormula CardNumbers=LDHUD::CardFormula(Local,FName(*Recorded.Card),CardStats,1);
+        for(const FString& Each:CardNumbers.Lines){CardTip+=TEXT("\n")+Each;}
+        for(const FString& Each:CardNumbers.FlatCosts){CardTip+=TEXT("\n代价：")+Each;}
+        for(const FString& Each:CardNumbers.Costs){CardTip+=TEXT("\n代价：")+Each;}
         Components->AddChildToWrapBox(Tile(Recorded.Card,Name,!Own?(bListOnly?TEXT(""):TEXT("本局持有状态不可用")):bHeld?TEXT("本局已有"):TEXT("本局缺少"),
-            Name+TEXT("\n安装位置：")+BlueprintPlace(Recorded,Local)+TEXT("\n")+Card.SentencePlain,138));
+            CardTip,138));
     }
 }
 void ULDBlueprintPanel::ShowMatch()

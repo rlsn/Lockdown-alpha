@@ -66,11 +66,18 @@ inline FString CampMarkOwnClaim(bool bHigh){return bHigh?FString(TEXT("你领到
 inline FString CampMarkExpired(){return FString(TEXT("营地标记没人领，作废了"));}
 // 个人委托（D3）：只给自己看的营地委托，亲手清 1 个精英营地，或亲手清 2 个高档营地；被别人抢先清掉的那条路线作废（APP_SPEC §2.1）
 inline constexpr TCHAR CommissionGlyph[]=TEXT("委");
+inline constexpr TCHAR CommissionTitle[]=TEXT("私人委托");
 inline constexpr TCHAR CommissionEliteCamp[]=TEXT("委托·精英");
 inline constexpr TCHAR CommissionMidCamp[]=TEXT("委托·高档");
 inline FString CommissionGiven(int64 EliteXP,int64 MidXP){return FString::Printf(TEXT("私人委托：亲手清 1 个精英营地 +%lld 经验，或亲手清 2 个高档营地 +%lld 经验（被人抢先清掉就作废）"),EliteXP,MidXP);}
 inline FString CommissionProgress(int32 Done){return FString::Printf(TEXT("委托高档营地 %d/2"),Done);}
-inline FString CommissionLost(){return FString(TEXT("委托营地被人抢先清了 · 这条路线作废"));}
+// Which route someone else's clear voided: one leaves the other open, both end the commission.
+inline FString CommissionLost(bool bEliteVoid,bool bMidVoid)
+{
+    if(bEliteVoid&&bMidVoid){return FString(TEXT("委托作废：两条路线的营地都被别人先清了"));}
+    return bEliteVoid?FString(TEXT("委托精英营地被别人先清了 · 精英路线作废，高档路线还能做"))
+        :FString(TEXT("委托高档营地被别人先清了 · 高档路线作废，精英路线还能做"));
+}
 inline constexpr TCHAR Commission[]=TEXT("委托完成");
 inline FString CommissionExpired(){return FString(TEXT("委托过期了"));}
 inline constexpr TCHAR Leader[]=TEXT("上热搜");
@@ -195,6 +202,8 @@ inline FString ChainCodexCount(int32 Count){return FString::Printf(TEXT("已发�
 inline FString ChainLongest(int32 Steps){return FString::Printf(TEXT("最长 %d 步"),Steps);}
 // #305: the float over the own body when a counted chain of its ends.
 inline FString ChainEndFloat(int32 Steps){return FString::Printf(TEXT("连锁 ×%d！"),Steps);}
+// ST-01: a control or push cut short or refused by diminishing returns, the control budget or steadiness.
+inline constexpr TCHAR Resisted[]=TEXT("抵抗");
 inline FString ShopRefresh(int32 Price){return Price>0?FString::Printf(TEXT("刷新 %d点"),Price):FString(TEXT("刷新 免费"));}
 inline FString ShopPrice(int32 Price){return FString::Printf(TEXT("%d点"),Price);}
 inline const TCHAR* const BuildCardOfferBought=TEXT("买到一个牌包");
@@ -380,7 +389,7 @@ inline FString GuideRest(const FString& BuildKey){return FString::Printf(TEXT("�
 inline FString GuidePoints(const FString& StatKey){return FString::Printf(TEXT("有点数没加 · 按住 [%s] 加点"),*StatKey);}
 inline FString GuideFieldDeath(const FString& BuildKey){return FString::Printf(TEXT("挑个复活点（Shift+1/2/3），等的时候按 [%s] 调整构筑"),*BuildKey);}
 inline FString GuideFinalDeath(const FString& BuildKey){return FString::Printf(TEXT("挑个路线上的复活点（Shift+1..5），等的时候按 [%s] 调整构筑"),*BuildKey);}
-inline constexpr TCHAR ReplacePickPrompt[]=TEXT("构筑满了 · 选一张已装的牌替换");
+inline constexpr TCHAR ReplacePickPrompt[]=TEXT("构筑满了 · 放到一张已装的牌上替换它");
 inline const TCHAR* MilestoneName(int32 StatIndex,int32 Tier)
 {
     static constexpr const TCHAR* Names[5][3]={
@@ -413,11 +422,12 @@ inline constexpr FCardKeyword CardKeywords[]={
     {TEXT("沉默"),TEXT("不能施放技能，可以移动、普攻和冲刺")},
     {TEXT("缴械"),TEXT("不能普攻，可以移动和施法")},
     {TEXT("嘲讽"),TEXT("被迫攻击嘲讽者，不能施法")},
-    {TEXT("击退"),TEXT("被推开一段距离，期间不能行动")},
-    {TEXT("控制"),TEXT("处于定身、眩晕、沉默、缴械、嘲讽、击退中的任意一种。不含减速")},
+    {TEXT("击退"),TEXT("被推开一段距离，期间不能行动。2 秒内连续被推，距离依次只剩 65%、35%，之后站稳 1 秒不再被推动（头顶显示“站稳”）")},
+    {TEXT("控制"),TEXT("处于定身、眩晕、沉默、缴械、嘲讽、击退中的任意一种。不含减速。上一个控制结束 2 秒内再被控，时长依次只剩 60%、30%；"
+        "5 秒内最多被别人控 2.5 秒，超出后免控 1.5 秒（头顶显示“免控”）。被缩短或挡下的控制会飘“抵抗”")},
     {TEXT("破防"),TEXT("每层抗性 -5，最多 5 层；新的一层刷新整组时间")},
     {TEXT("灼烧"),TEXT("每层每秒造成伤害，最多 5 层；每层各自计时")},
-    {TEXT("护盾"),TEXT("先于生命承受伤害；不同来源的护盾各成一层叠加，各自计时，先消耗最早到期的一层")},
+    {TEXT("护盾"),TEXT("先于生命承受伤害；身上只有一个护盾，新护盾的量直接加进去，持续时间取剩得更久的那个，到期时整个护盾一起消失")},
     {TEXT("吸血"),TEXT("按实际扣掉的生命回复生命（不含护盾吸收）；多个吸血相加，没有上限")},
     {TEXT("冻"),TEXT("攻速和移速降低；遇烫融化，遇湿冻住")},
     {TEXT("馊"),TEXT("受到的治疗和护盾减少，并持续受到少量伤害")},

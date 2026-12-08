@@ -788,6 +788,14 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             Foot->SetVisibility(ESlateVisibility::Collapsed);PhaseFootRow=Foot;
             CircleBox->AddChildToVerticalBox(Fixed(Foot,HudBugWidth,0.f))->SetPadding(FMargin(6,4,0,0));
         }
+        {
+            // The open personal commission stays readable for its whole segment (its notice only flashes by).
+            CommissionText=Words(TEXT(""),LDBroadcast::TypeSmall,LDHUD::CommissionColor(),true);
+            CommissionText->SetVisibility(ESlateVisibility::Collapsed);
+            auto* TrackerWidth=WidgetTree->ConstructWidget<USizeBox>();TrackerWidth->SetWidthOverride(HudBugWidth+60.f);TrackerWidth->SetContent(CommissionText);
+            TrackerWidth->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+            CircleBox->AddChildToVerticalBox(TrackerWidth)->SetPadding(FMargin(6,10,0,0));
+        }
         PhaseBanner=WidgetTree->ConstructWidget<UBorder>();PhaseBanner->SetBrush(FSlateNoResource());PhaseBanner->SetPadding(FMargin(0));PhaseBanner->SetContent(CircleBox);
         Place(PhaseBanner,FAnchors(0,0),FVector2D(0,0),FVector2D(HudSafeSide,HudSafeTop));
         {
@@ -1080,7 +1088,21 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 LDWidgets::SetLook(Link,LDUIPaint::EButton::Ghost);
                 if(auto* LinkSlot=ResultActions->AddChildToHorizontalBox(Link)){LinkSlot->SetVerticalAlignment(VAlign_Center);LinkSlot->SetPadding(FMargin(0,0,24,0));}
             };
-            LeaveRoomButton=LDWidgets::Button(WidgetTree,TEXT("离开房间"),[PC](){if(PC->RootUI){PC->RootUI->LeaveRoom();}},false,TEXT("ResultLeaveRoom"));
+            // A guest just leaves; the Host's press ends the room for everyone, so it asks once more (a second press within 4 s).
+            LeaveRoomButton=LDWidgets::Button(WidgetTree,TEXT("离开房间"),[this,PC]()
+            {
+                if(!PC->RootUI){return;}
+                const double Now=GetWorld()?GetWorld()->GetRealTimeSeconds():0.;
+                if(PC->OwnerState.bLobbyHost&&Now>CloseRoomArmedUntil)
+                {
+                    CloseRoomArmedUntil=Now+4.;
+                    HudSetText(Cast<UTextBlock>(LeaveRoomButton->GetContent()),TEXT("再点一次：所有人回主菜单"));
+                    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+                    return;
+                }
+                CloseRoomArmedUntil=-1.;
+                PC->RootUI->LeaveRoom();
+            },false,TEXT("ResultLeaveRoom"));
             AddLink(LeaveRoomButton);
             AddLink(LDWidgets::Button(WidgetTree,LDTerms::BuildBlueprint,[PC](){if(PC->BuildBlueprints){PC->BuildBlueprints->ToggleViewer();}},false,TEXT("ResultBuildBlueprint")));
             ReturnButton=LDWidgets::Button(WidgetTree,TEXT("现在回房间"),[PC](){PC->ReturnDemoToLobby();},false,TEXT("ResultReturnToLobby"));
@@ -2124,6 +2146,14 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     HudSetText(PhaseOwnerText,Circle.Owner);HudSetText(PhaseAsideText,Circle.Aside);
     HudSetShown(PhaseOwnerText,!Circle.Owner.IsEmpty(),ESlateVisibility::HitTestInvisible);HudSetShown(PhaseAsideText,!Circle.Aside.IsEmpty(),ESlateVisibility::HitTestInvisible);
     HudSetShown(PhaseFootRow,bPhaseLine&&!(Circle.Owner.IsEmpty()&&Circle.Aside.IsEmpty()),ESlateVisibility::HitTestInvisible);
+    {
+        const FLDCommissionView& OwnCommission=O.Pacing.Commission;
+        const bool bCommission=bOwnMatch&&bClock&&OwnCommission.IsOpen();
+        const FString Tracker=bCommission
+            ?LDHUD::CommissionTracker(OwnCommission,OwnCommission.EndsAtT-LDMatchTimeline::FieldNowFromView(Public.Timeline,NowMs)):FString();
+        HudSetText(CommissionText,Tracker);
+        HudSetShown(CommissionText,!Tracker.IsEmpty(),ESlateVisibility::HitTestInvisible);
+    }
     CircleFraction=Circle.Progress;
     HudSetText(DevMarkerText,!Lobby.DevTestSession&&!Lobby.DevContentReload?FString()
         :FString(Lobby.DevTestSession?TEXT("测试模式"):TEXT("开发房间"))+(Lobby.DevContentReload?TEXT(" · 内容热重载"):TEXT("")));
@@ -2532,7 +2562,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     }
     LDHUD::FLevelView Level;
     if(Progression)
-    {Level=LDHUD::Level(Progression->Level,Progression->MaxLevel,Progression->CumulativeXP,Progression->LevelThresholdXP,Progression->bHasNextThreshold,Progression->NextThresholdXP);}
+    {
+        Level=LDHUD::Level(Progression->Level,Progression->MaxLevel,Progression->CumulativeXP,Progression->LevelThresholdXP,Progression->bHasNextThreshold,
+            Progression->NextThresholdXP,Content?Content->Parameters.MaxLevelPointsXP:0,Content?int32(Content->Parameters.MaxLevelPoints):0);
+    }
     else{Level.Level=TEXT("等级 —");Level.Experience=TEXT("成长数据同步中");}
     LevelBar->SetPercent(Level.Fraction);
     {const FString Tip=Level.Level+TEXT(" · ")+Level.Experience;if(LevelTip!=Tip){LevelTip=Tip;LevelBar->SetToolTipText(FText::FromString(Tip));}}
@@ -3859,7 +3892,8 @@ void ULDHUD::RefreshResult(ALDPlayerController& PC,const ALDGameState& Public)
     const bool bReady=Result.Generation==Public.PublicMatch.Generation&&Result.ResultId.IsValid()&&Result.ResultId==Public.PublicMatch.ResultId;
     const bool bHost=PC.OwnerState.bLobbyHost;
     ReturnButton->SetVisibility(bHost?ESlateVisibility::Visible:ESlateVisibility::Collapsed);ReturnButton->SetIsEnabled(bReady);
-    HudSetText(Cast<UTextBlock>(LeaveRoomButton->GetContent()),bHost?TEXT("关闭房间"):TEXT("离开房间"));
+    const bool bCloseArmed=bHost&&GetWorld()&&GetWorld()->GetRealTimeSeconds()<=CloseRoomArmedUntil;
+    HudSetText(Cast<UTextBlock>(LeaveRoomButton->GetContent()),!bHost?TEXT("离开房间"):bCloseArmed?TEXT("再点一次：所有人回主菜单"):TEXT("关闭房间"));
     // Without the frozen result there is nothing to show yet: no zero-filled page.
     HudSetShown(ResultSyncText,!bReady,ESlateVisibility::HitTestInvisible);
     HudSetShown(ResultReport,bReady,ESlateVisibility::Visible);

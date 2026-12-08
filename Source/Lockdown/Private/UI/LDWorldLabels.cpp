@@ -183,7 +183,13 @@ LDWorldLabels::FLabel LDWorldLabels::Build(const FLDObservedUnitView& Unit,const
         Label.CreatureId=Unit.CreatureId;
         const FLDDemoMonsterDefinition* Monster=Content&&!Unit.bPeddler?Content->Monsters.FindByPredicate([&Unit](const FLDDemoMonsterDefinition& M)
             {return M.NativeId==Unit.CreatureId;}):nullptr;
-        if(Monster){Label.CampTier=int8(Monster->Tier);}
+        if(Monster)
+        {
+            Label.CampTier=int8(Monster->Tier);
+            // FL-03: a camp that grew since the opening says by how many stages (the rules page gives each stage's numbers).
+            const int32 Stage=LDHUD::CampStageOf(Content,*Monster,ELDCampAffix(Unit.CampAffix),Unit.bPeddler,Unit.Health.MaxP2);
+            if(Stage>0){Label.Name+=FString::Printf(TEXT(" · 强化 %d 级"),Stage);}
+        }
     }
     // As on the target card (LDHUD::ResourceP2), health without a known maximum or with a malformed current is unknown:
     // no bar rather than an empty one.
@@ -1232,24 +1238,27 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     }
 
     // C-10 prototype (only while the server runs -LDProtoAgency): "急眼了" over each body in its agency guard, the own one too.
+    // ST-01: "免控" while a body's control-budget immunity lasts and "站稳" while it ignores pushes, on every body kind.
     {
         const FSlateFontInfo GuardFont=WorldLabelFont(TEXT("Bold"),LDHUDStyle::TypeText,TextScale);
         const FLinearColor GuardInk(1.f,.55f,.05f);
-        auto GuardTag=[&](const FVector& Feet)
+        const FLinearColor WindowInk(.75f,.9f,1.f);
+        auto GuardTag=[&](const FVector& Feet,uint8 Flags)
         {
+            TArray<FString> Words;
+            if(Flags&LDObservation::ProtoAgencyGuard){Words.Add(TEXT("急眼了"));}
+            if(Flags&LDObservation::ControlImmune){Words.Add(TEXT("免控"));}
+            if(Flags&LDObservation::PushSteady){Words.Add(TEXT("站稳"));}
             FVector2D Screen;
-            if(!Projector.Project(Feet+FVector(0,0,OwnBarsHeadroomCm+95.),Screen)){return;}
+            if(Words.IsEmpty()||!Projector.Project(Feet+FVector(0,0,OwnBarsHeadroomCm+95.),Screen)){return;}
             float Bottom=float(Screen.Y)*ToLocalY;
-            Line(TEXT("急眼了"),GuardFont,GuardInk,float(Screen.X)*ToLocalX,Bottom);
+            Line(FString::Join(Words,TEXT(" · ")),GuardFont,(Flags&LDObservation::ProtoAgencyGuard)?GuardInk:WindowInk,
+                float(Screen.X)*ToLocalX,Bottom);
         };
         if(Frame)
         {
-            for(const FLDObservedUnitView& Unit:Frame->Units)
-            {
-                if(Unit.CueFlags&LDObservation::ProtoAgencyGuard){GuardTag(FVector(Unit.FeetCm));}
-            }
-            if((Frame->OwnProtoFlags&LDObservation::ProtoAgencyGuard)&&IsValid(OwnBody))
-            { GuardTag(OwnBody->PresentedLocation()); }
+            for(const FLDObservedUnitView& Unit:Frame->Units){GuardTag(FVector(Unit.FeetCm),Unit.CueFlags);}
+            if(IsValid(OwnBody)){GuardTag(OwnBody->PresentedLocation(),Frame->OwnProtoFlags);}
         }
     }
 

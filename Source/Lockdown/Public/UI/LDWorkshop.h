@@ -363,6 +363,8 @@ private:
         FGuid Offer;
         int32 Option=INDEX_NONE;
         FName Key;
+        // The installed card a library copy replaces on a full build (put on that card), or none.
+        FName Replacing;
         TArray<ELDDemoElement> Elements;
     };
     FTree Tree;

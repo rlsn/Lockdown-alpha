@@ -179,8 +179,18 @@ namespace LDHUD
         float Fraction=0.f;
         bool bMax=false;
     };
-    // Thresholds are cumulative XP from the approved progression; the cap shows MAX instead of an eleventh level.
-    LOCKDOWN_API FLevelView Level(int32 Level,int32 MaxLevel,int64 CumulativeXp,int64 LevelThresholdXp,bool bHasNext,int64 NextThresholdXp);
+    // Thresholds are cumulative XP from the approved progression; the cap shows MAX instead of an eleventh level. At the cap
+    // XP still buys GROWTH.MaxLevelPoints per full MaxLevelPointsXP past the top threshold: with both given, the bar is the
+    // progress to the next of those points.
+    LOCKDOWN_API FLevelView Level(int32 Level,int32 MaxLevel,int64 CumulativeXp,int64 LevelThresholdXp,bool bHasNext,int64 NextThresholdXp,
+        int64 MaxLevelPointsXp=0,int32 MaxLevelPoints=0);
+    // FL-03: a camp member's growth stage, read back from its public max health: the one stage whose grown body (with the
+    // spawn's affix terms) has exactly that health. INDEX_NONE when none matches (a camp card changed it) or data is missing.
+    LOCKDOWN_API int32 CampStageOf(const FLDDemoContentDefinitions* Content,const FLDDemoMonsterDefinition& Base,ELDCampAffix Affix,bool bPeddler,
+        int64 ObservedMaxHPP2);
+    // The open personal commission's standing tracker (FL-01): time left, each route with its progress and reward (a voided
+    // route says so), and the one rule that voids it. Empty unless the commission is open.
+    LOCKDOWN_API FString CommissionTracker(const FLDCommissionView& Own,int64 LeftMs);
 
     // Rounds a live remainder up to the next tenth, so it cannot read 0.0s while the deadline is still ahead.
     LOCKDOWN_API FString TenthsUp(int64 RemainingMs);
@@ -1138,6 +1148,12 @@ namespace LDHUD
         // Rule A: on a host of HostMode carrying HostShape (ELDSkillHost bits: a creation under a locked target, a self move),
         // the parts of a build card that do nothing there ("范围更大", "更快"), joined with 、 (empty: every part acts, or no host).
         FString Inert;
+        // What a build card adds to its skill's cost per copy (craft_cost): "劲耗 +6", "冷却 +1s", "前摇 +0.1s". The hover
+        // card shows them in red when no install preview states the costs already.
+        TArray<FString> FlatCosts;
+        // What the release costs its caster (craft_cost): the health paid, a self slow and a self vulnerability, with the
+        // copies stacked as the craft merge does. Always shown in red.
+        TArray<FString> Costs;
     };
     LOCKDOWN_API FCardFormula CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,
         const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF);
@@ -1147,7 +1163,9 @@ namespace LDHUD
     // an effect's by its family (damage, control, guard, movement), what it reads or changes of yours (生命上限, 移速, 劲,
     // 冷却, 范围, 更远, 刷新 …) as stats, the placed and flying things (书包, 陷阱, 飞行物 …) as things; a glossary keyword
     // (LDTerms::CardKeywords) is flagged so the face can mark it as explained on hover. Plain runs fill the rest.
-    enum class ECardInk : uint8 { Plain, Fire, Water, Shock, Chill, Rot, Element, Damage, Control, Guard, Move, Stat, Thing };
+    // The attribute inks (AttackDamage … Crit) are the formula lines' (FormulaRuns), one per attribute.
+    enum class ECardInk : uint8 { Plain, Fire, Water, Shock, Chill, Rot, Element, Damage, Control, Guard, Move, Stat, Thing,
+        AttackDamage, AbilityPower, Health, Resist, AttackSpeed, MoveSpeed, Haste, Crit };
     struct FCardRun
     {
         FString Text;
@@ -1156,6 +1174,9 @@ namespace LDHUD
         bool bKeyword=false;
     };
     LOCKDOWN_API TArray<FCardRun> CardRuns(const FString& Text);
+    // A formula line (CardFormula) in runs: each attribute name in its own ink together with its ratio and current value
+    // ("35% 攻击力 (120)", "4% × 最大生命 (500)", "移速 × 0.15"); plain runs fill the rest.
+    LOCKDOWN_API TArray<FCardRun> FormulaRuns(const FString& Text);
     struct FCraftSlotPreview
     {
         uint8 Slot=0;

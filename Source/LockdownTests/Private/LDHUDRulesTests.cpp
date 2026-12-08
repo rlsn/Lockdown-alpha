@@ -314,6 +314,9 @@ bool FLDHUDOwnResourcesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Experience shows progress inside the current level"),Mid.Level==TEXT("等级 3")&&Mid.Experience==Experience+TEXT(" 20/120")&&FMath::IsNearlyEqual(Mid.Fraction,1.f/6.f,.0001f)&&!Mid.bMax);
     const LDHUD::FLevelView Cap=LDHUD::Level(10,10,1500,1440,false,0);
     TestTrue(TEXT("The level cap shows MAX instead of an eleventh threshold"),Cap.bMax&&Cap.Level==TEXT("等级 10")&&Cap.Experience==Experience+TEXT(" MAX"));
+    const LDHUD::FLevelView CapPoints=LDHUD::Level(10,10,1500,1440,false,0,40,1);
+    TestTrue(TEXT("At the cap the bar is the way to the next point XP still buys"),CapPoints.bMax&&CapPoints.Experience==Experience+TEXT(" 20/40 → +1 点")
+        &&FMath::IsNearlyEqual(CapPoints.Fraction,.5f,.0001f));
     TestEqualSensitive(TEXT("Experience below the level threshold is a data error, not progress"),LDHUD::Level(3,10,100,180,true,300).Experience,Experience+TEXT("数据异常"));
     TestEqualSensitive(TEXT("An invalid level is not shown as level one"),LDHUD::Level(0,10,0,0,true,80).Level,FString(TEXT("等级 —")));
     TestEqualSensitive(TEXT("Zero remainder reads zero"),LDHUD::TenthsUp(0),FString(TEXT("0.0s")));
@@ -1362,6 +1365,49 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Self,Bare).Inert,FString(TEXT("更远、更快")));
     TestTrue(TEXT("站远点照样抽你 on a self skill that dashes: every part acts"),
         LDHUD::CardFormula(&Content,FName(TEXT("card_long_reach")),L1,1,nullptr,&Self,Moves).Inert.IsEmpty());
+    // TX-00: the hover detail names the numbers the face leaves out (gates, thresholds, shares, counts).
+    {
+        const auto Says=[&](const TCHAR* Card,const TCHAR* Needle)
+        {
+            const LDHUD::FCardFormula Numbers=LDHUD::CardFormula(&Content,FName(Card),L1,1);
+            const bool bFound=Numbers.Lines.ContainsByPredicate([Needle](const FString& Row){return Row.Contains(Needle);});
+            TestTrue(FString::Printf(TEXT("%s shows %s: %s"),Card,Needle,*FString::Join(Numbers.Lines,TEXT(" | "))),bFound);
+        };
+        Says(TEXT("card_heavy_mallet"),TEXT("1.2 次/秒"));
+        Says(TEXT("card_hands_first"),TEXT("1.9 次/秒"));
+        Says(TEXT("card_hang_on"),TEXT("15%"));
+        Says(TEXT("build_contagion"),TEXT("2 跳"));
+        Says(TEXT("build_refresh"),TEXT("80%"));
+        Says(TEXT("build_leech"),TEXT("35%"));
+        Says(TEXT("card_practice"),TEXT("3%"));
+    }
+    // TX-01: the self costs a release pays read as costs, stacked as the craft merge stacks them.
+    {
+        const auto CostSays=[&](const TCHAR* Card,int32 Copies,const TCHAR* Needle)
+        {
+            const LDHUD::FCardFormula Numbers=LDHUD::CardFormula(&Content,FName(Card),L1,Copies);
+            const bool bFound=Numbers.Costs.ContainsByPredicate([Needle](const FString& Row){return Row.Contains(Needle);});
+            TestTrue(FString::Printf(TEXT("%s ×%d costs %s: %s"),Card,Copies,Needle,*FString::Join(Numbers.Costs,TEXT(" | "))),bFound);
+        };
+        CostSays(TEXT("build_pump"),1,TEXT("生命 40 = 4% × 最大生命 (1000)"));
+        CostSays(TEXT("build_pump"),2,TEXT("8% × 最大生命"));
+        CostSays(TEXT("build_blood_money"),1,TEXT("3% × 最大生命"));
+        CostSays(TEXT("build_stance"),1,TEXT("移速 -30%，持续 3s"));
+        CostSays(TEXT("build_desperado"),1,TEXT("3s 内，自身受到别人的伤害 +15%"));
+        TestTrue(TEXT("A plain cost stays a flat cost"),
+            LDHUD::CardFormula(&Content,FName(TEXT("build_heavy")),L1,1).FlatCosts.Contains(FString(TEXT("劲耗 +10"))));
+    }
+    // Formula runs: each attribute with its share and current value in its own ink.
+    {
+        const TArray<LDHUD::FCardRun> Runs=LDHUD::FormulaRuns(TEXT("伤害 50 = 20 + 30% 攻击力 (100) + 25% 技能强度 (100) · 4% × 最大生命 (1000)"));
+        const auto Has=[&Runs](const TCHAR* Text,LDHUD::ECardInk Ink)
+        {return Runs.ContainsByPredicate([Text,Ink](const LDHUD::FCardRun& Run){return Run.Text==Text&&Run.Ink==Ink;});};
+        TestTrue(TEXT("Attack share in attack ink"),Has(TEXT("30% 攻击力 (100)"),LDHUD::ECardInk::AttackDamage));
+        TestTrue(TEXT("Power share in power ink"),Has(TEXT("25% 技能强度 (100)"),LDHUD::ECardInk::AbilityPower));
+        TestTrue(TEXT("Health share in health ink"),Has(TEXT("4% × 最大生命 (1000)"),LDHUD::ECardInk::Health));
+        FString Joined;for(const LDHUD::FCardRun& Run:Runs){Joined+=Run.Text;}
+        TestEqual(TEXT("The runs keep the whole line"),Joined,FString(TEXT("伤害 50 = 20 + 30% 攻击力 (100) + 25% 技能强度 (100) · 4% × 最大生命 (1000)")));
+    }
     return true;
 }
 
@@ -1699,6 +1745,9 @@ bool FLDHUDActionStatesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The basic attack has no slot to tell"),LDHUD::CombatReceiptSlotNotice(Receipt).IsEmpty());
     Receipt.Entry=ELDCombatEntry::Q;Receipt.Reject=ELDCombatReject::Cancelled;
     TestTrue(TEXT("A cancel tells the slot nothing"),LDHUD::CombatReceiptSlotNotice(Receipt).IsEmpty());
+    Receipt.Reject=ELDCombatReject::PreInputExpired;
+    TestTrue(TEXT("An expired pre-input press flashes its slot and posts a line (CB-01)"),
+        LDHUD::CombatReceiptSlotNotice(Receipt)==TEXT("前一个动作未结束")&&LDHUD::CombatReceiptNotice(Receipt).Contains(TEXT("前一个动作未结束")));
     Receipt.Reject=ELDCombatReject::Cooldown;Receipt.Origin=ELDCombatRequestOrigin::Nav;
     TestTrue(TEXT("A navigation-issued request tells the slot nothing"),LDHUD::CombatReceiptSlotNotice(Receipt).IsEmpty());
     Receipt.Origin=ELDCombatRequestOrigin::Direct;Receipt.Phase=ELDCombatPhase::Accepted;
