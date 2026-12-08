@@ -156,6 +156,8 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
             // and a steady or unmovable (扎马步) victim makes the whole swap fail, returning half of the skill's remaining cooldown.
             if (NowMs<Target.Displacement.SteadyUntilMs || DisplacementKeepBp(Target,NowMs)<=0)
             {
+                // ST-01: the refused swap floats "抵抗" over its victim.
+                CueBody(Target,LDObservation::EventResisted,NowMs);
                 if (FLDCombatEntityRecord* Record=Hit.Source.Kind==ELDCombatSourceKind::Learned ? FindRecord(Source.Victim.EntityId) : nullptr)
                 {
                     FLDCombatTrack* Track=Record->Tracks.FindByPredicate([&Hit](const FLDCombatTrack& Row)

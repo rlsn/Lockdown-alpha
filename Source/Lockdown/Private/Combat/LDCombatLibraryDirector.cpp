@@ -245,6 +245,8 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         const FVector CasterFoot=FootOf(*CasterActor), TargetFoot=FootOf(*TargetActor);
         const double CasterKeep=double(DisplacementKeepBp(*Caster,NowMs)), TargetKeep=double(DisplacementKeepBp(*Tied,NowMs));
         const double Excess=Apart-Tie.LengthCm;
+        // ST-01: a tied body that cannot be moved (扎马步) floats "抵抗" at each pull it refuses.
+        if (TargetKeep<=0. && Tied->Victim.EntityId!=Caster->Victim.EntityId) { CueBody(*Tied,LDObservation::EventResisted,NowMs); }
         const FVector Toward=FVector(TargetFoot.X-CasterFoot.X,TargetFoot.Y-CasterFoot.Y,0.).GetSafeNormal();
         const auto Drag=[&](ALDCharacter& Who, const FVector& Way, double Distance)
         {
