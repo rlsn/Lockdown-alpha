@@ -3709,6 +3709,20 @@ void ULDWorkshop::PaintSheet(FPainter& P) const
     static const TCHAR* const Groups[]={TEXT("生存"),TEXT("输出"),TEXT("机动与冷却")};
     const FSlateFontInfo NameFont=Face(EFace::Heavy,18.f,F),FigureFont=Face(EFace::Figure,26.f,F);
     float Bottom=float(L.BodyTop);
+    // One glass plate under the rows and the legend, like the other tabs' cards: the rows never sit on bare world.
+    {
+        float PlateTop=-1.f,PlateBottom=-1.f;
+        for(const FBoxHit& Each:L.Boxes)
+        {
+            if(Each.Hit.Kind!=EHit::Sheet){continue;}
+            PlateTop=PlateTop<0.f?float(Each.Box.Min.Y):FMath::Min(PlateTop,float(Each.Box.Min.Y));
+            PlateBottom=FMath::Max(PlateBottom,float(Each.Box.Max.Y));
+        }
+        if(PlateTop>=0.f)
+        {
+            Glass::Panel(P,FBox2D(FVector2D(RX-8.f*U,PlateTop-SheetHead*U-6.f*U),FVector2D(RX+RW+8.f*U,PlateBottom+SheetLegend*U+4.f*U)),U,0.f,8.f);
+        }
+    }
     for(const FBoxHit& Each:L.Boxes)
     {
         if(Each.Hit.Kind==EHit::SheetMode)
@@ -3726,7 +3740,7 @@ void ULDWorkshop::PaintSheet(FPainter& P) const
         const FLinearColor Ink=CardInk(Row.Ink);
         if(Each.Hit.Index==0||Model.Rows[Each.Hit.Index-1].Group!=Row.Group)
         {
-            P.Text(Groups[FMath::Min<int32>(Row.Group,2)],FVector2D(RX+4.f*U,float(Box.Min.Y)-SheetHead*.5f*U),Face(EFace::Regular,14.f,F),Glass::Dim,FVector2D(0.,.5));
+            P.Text(Groups[FMath::Min<int32>(Row.Group,2)],FVector2D(RX+4.f*U,float(Box.Min.Y)-SheetHead*.5f*U),Face(EFace::Regular,14.f,F),Glass::Mist,FVector2D(0.,.5));
         }
         if(Shown0==Each.Hit)
         {
