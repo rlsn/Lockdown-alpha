@@ -1494,7 +1494,7 @@ void ULDUIRoot::RefreshBumper(const ALDPlayerController& PC,const ALDGameState* 
     {
         bWant=true;bProblem=true;
         const FString Back=PC.Controls?PC.Controls->Label(TEXT("Back")):FString(TEXT("Esc"));
-        Status=FString::Printf(TEXT("房间出错停了 · 按 %s 离开"),*Back);
+        Status=FString::Printf(TEXT("房间出错停了 · 按 %s 打开菜单离开"),*Back);
     }
     else if(bPlaying&&!bOwnLoaded&&(bStarted||BumperShownAt>=0.)){bWant=true;}
     if(bWant||bStarted)

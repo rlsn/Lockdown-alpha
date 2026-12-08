@@ -565,6 +565,12 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("A later build command's view says the purchase can no longer be taken back"),
             LDWorkshop::UndoLapsedLine(Before,After,&Content).Contains(TEXT("已不能撤回")));
         TestTrue(TEXT("The same undo still offered lapses nothing"),LDWorkshop::UndoLapsedLine(Before,Before,&Content).IsEmpty());
+        // A second sale of an identical card replaces the first one's undo: the first one has lapsed.
+        {
+            FLDProgressionView Next=Before;Next.BuildRevision=Before.BuildRevision+1;Next.UndoSerial=Before.UndoSerial+1;
+            TestTrue(TEXT("An identical later step still says the earlier one lapsed"),
+                LDWorkshop::UndoLapsedLine(Before,Next,&Content).Contains(TEXT("已不能撤回")));
+        }
         // An undo that never went (the entry refused it) does not hide the later lapse notice.
         {
             const auto Kept=Tray->SubmitBuild;

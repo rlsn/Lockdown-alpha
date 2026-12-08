@@ -265,7 +265,8 @@ FString LDWorkshop::UndoLapsedLine(const FLDProgressionView& Before,const FLDPro
     if(!Before.bValid||!After.bValid||Before.UndoKind==ELDBuildCommandKind::None||Before.Generation!=After.Generation
         ||Before.Life!=After.Life||After.BuildRevision<=Before.BuildRevision){return FString();}
     // The same undo still offered (the view moved for another reason): nothing lapsed.
-    if(After.UndoKind==Before.UndoKind&&After.UndoPoints==Before.UndoPoints&&After.UndoCards==Before.UndoCards){return FString();}
+    if(After.UndoKind==Before.UndoKind&&After.UndoSerial==Before.UndoSerial&&After.UndoPoints==Before.UndoPoints
+        &&After.UndoCards==Before.UndoCards){return FString();}
     const FString First=Before.UndoCards.IsEmpty()?FString():LDHUD::ContentName(Content,Before.UndoCards[0].ToString());
     const FString What=Before.UndoKind==ELDBuildCommandKind::ShopBuy?FString::Printf(TEXT("购买「%s」"),*First)
         :Before.UndoCards.Num()==1?FString::Printf(TEXT("出售「%s」"),*First):FString::Printf(TEXT("出售 %d 张牌"),Before.UndoCards.Num());
