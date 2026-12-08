@@ -638,7 +638,15 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             for(const FLDCommissionCampView& Camp:Own.Camps){Camps.Add(Camp.CampId);MidDone+=!Camp.bElite&&Camp.bDone?1:0;Void+=Camp.bVoid?1:0;}
             if(bPrimed&&Own.Segment!=0)
             {
-                if(Own.Segment!=CommissionSegment){if(Own.Phase==ELDCommissionPhase::Open){Prompts.Add(LDTerms::CommissionGiven(Own.EliteRewardXP,Own.MidRewardXP));}}
+                if(Own.Segment!=CommissionSegment){if(Own.Phase==ELDCommissionPhase::Open)
+                {
+                    // Only the routes actually given are offered.
+                    const bool bElite=Own.Camps.ContainsByPredicate([](const FLDCommissionCampView& Camp){return Camp.bElite&&!Camp.bVoid;});
+                    const bool bMid=Own.Camps.ContainsByPredicate([](const FLDCommissionCampView& Camp){return !Camp.bElite&&!Camp.bVoid;});
+                    if(bElite&&bMid){Prompts.Add(LDTerms::CommissionGiven(Own.EliteRewardXP,Own.MidRewardXP));}
+                    else if(bElite){Prompts.Add(LDTerms::CommissionGivenElite(Own.EliteRewardXP));}
+                    else if(bMid){Prompts.Add(LDTerms::CommissionGivenMid(Own.MidRewardXP));}
+                }}
                 // A completion is told by its field reward (委托：+N 经验).
                 else if(Own.Phase==ELDCommissionPhase::Completed){}
                 else if(Own.Phase!=CommissionPhase&&Own.Phase==ELDCommissionPhase::Expired){Prompts.Add(LDTerms::CommissionExpired());}

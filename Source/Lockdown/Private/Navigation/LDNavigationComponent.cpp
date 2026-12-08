@@ -254,7 +254,14 @@ bool ULDNavigationComponent::PlanFromBody(const FVector& Goal, FName Surface, LD
     const auto* Body = PC ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;
     if (!Body || !LDPathSteering::FindTerrainExit(*Registry, *Body, Goal, GroundSurfaceHint(), Start)) { return false; }
     bStartKnown = true;
-    if (!LDPathSteering::PlanRoute(*Registry, Start, Goal, Surface, GoalKind, Capsule, Path, To, Failure, Error)) { return false; }
+    const ELDWorldQueryFailure Original = Failure;
+    const FString OriginalError = Error;
+    if (!LDPathSteering::PlanRoute(*Registry, Start, Goal, Surface, GoalKind, Capsule, Path, To, Failure, Error))
+    {
+        // An unresolved original search stays unresolved; the retry failing does not prove the route broken.
+        if (Original == ELDWorldQueryFailure::SearchLimit) { Failure = Original; Error = OriginalError; }
+        return false;
+    }
     if (!Path.Points[0].Equals(Start.SurfaceCm, .01))
     {
         Path.LengthCm += FVector::Dist(Start.SurfaceCm, Path.Points[0]);
