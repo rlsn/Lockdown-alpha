@@ -7767,7 +7767,7 @@
     },
     {
       "description_key": "camp_enraged.description",
-      "description_text": "野怪的当前战斗状态。",
+      "description_text": "同营地有同伴倒下，攻击更狠，直到它倒下或回位。",
       "icon_id": "icon_camp_enraged",
       "id": "camp_enraged",
       "name_key": "camp_enraged.name",
@@ -7776,7 +7776,7 @@
     },
     {
       "description_key": "camp_guarding.description",
-      "description_text": "野怪的当前战斗状态。",
+      "description_text": "从正面打它伤害降低，绕到背后不受影响。",
       "icon_id": "icon_camp_guarding",
       "id": "camp_guarding",
       "name_key": "camp_guarding.name",

@@ -319,7 +319,7 @@ FString LDHUD::CommissionTracker(const FLDCommissionView& Own,int64 LeftMs)
     TArray<FString> Routes;
     if(bElite){Routes.Add(bEliteVoid?FString(TEXT("精英 已作废")):FString::Printf(TEXT("精英 0/1 → +%lld 经验"),Own.EliteRewardXP));}
     if(bMid){Routes.Add(bMidVoid?FString(TEXT("高档 已作废")):FString::Printf(TEXT("高档 %d/2 → +%lld 经验"),MidDone,Own.MidRewardXP));}
-    return FString::Printf(TEXT("%s · 剩 %lld:%02lld\n%s%s\n亲手清才算；被别人先清，那条路线作废"),LDTerms::CommissionTitle,Seconds/60,Seconds%60,
+    return FString::Printf(TEXT("%s · 剩 %lld:%02lld\n%s%s"),LDTerms::CommissionTitle,Seconds/60,Seconds%60,
         *FString::Join(Routes,TEXT(" ｜ ")),Routes.Num()>1?TEXT("（二选一）"):TEXT(""));
 }
 
@@ -386,8 +386,8 @@ FString LDHUD::PhaseLine(ELDMatchPhase Phase)
     case ELDMatchPhase::Lobby: return TEXT("房间等待中");
     case ELDMatchPhase::Starting: return TEXT("对局即将开始");
     case ELDMatchPhase::Rest: return LDTerms::RestPhase;
-    case ELDMatchPhase::Development: return FString(LDTerms::Development)+TEXT(" · ")+LDTerms::CaptureAfterLastRest;
-    case ELDMatchPhase::CaptureOpen: return FString(LDTerms::CaptureOpened)+TEXT(" · ")+LDTerms::CaptureRule;
+    case ELDMatchPhase::Development: return LDTerms::Development;
+    case ELDMatchPhase::CaptureOpen: return LDTerms::CaptureOpened;
     case ELDMatchPhase::Results: return TEXT("对局结束");
     case ELDMatchPhase::Resetting: return TEXT("正在返回房间");
     case ELDMatchPhase::Closing: return TEXT("房间正在关闭");
@@ -457,7 +457,6 @@ LDHUD::FTimelineView LDHUD::TimelineBanner(const FLDPublicMatchView& Public,cons
         if(!Public.Showdown.bStarted){View.Headline=LDTerms::FinalField;return View;}
         View.Headline=FString(TEXT("抢地盘 · "))+(bClock?Clock(Public.Showdown.EndsAtMs-NowMs):FString(TEXT("时间同步中")));
         if(Timeline.bCountdownPaused){View.Headline+=TEXT(" · 计时已暂停");}
-        if(bClock&&NowMs>=Public.Showdown.EndsAtMs-10000){View.Detail=TEXT("最后十秒");}
         return View;
     case ELDMatchStage::Rest:
         break;
@@ -488,8 +487,8 @@ FString LDHUD::RestReadyText(ELDRestReadyResult Result)
 {
     switch(Result)
     {
-    case ELDRestReadyResult::Accepted: return TEXT("已准备。");
-    case ELDRestReadyResult::Withdrawn: return TEXT("已取消准备，可继续调整构筑。");
+    case ELDRestReadyResult::Accepted:
+    case ELDRestReadyResult::Withdrawn: return FString();
     case ELDRestReadyResult::NotContender: return TEXT("准备失败：你不是本局参赛者。");
     case ELDRestReadyResult::StaleMatch: return TEXT("准备失败：对局已变化，请等待同步。");
     case ELDRestReadyResult::StaleWindow: return TEXT("准备失败：本次配装窗口已结束。");
@@ -727,8 +726,6 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                         if(bEliteVoid||bMidVoid){Prompts.Add(LDTerms::CommissionLost(!bElite,!bMid));}
                     }
                     else if(Own.Phase==ELDCommissionPhase::Expired&&Void>0){Prompts.Add(LDTerms::CommissionLost(true,true));}
-                    // No camp could be assigned on either route: the commission expired as it was given.
-                    else if(Own.Phase==ELDCommissionPhase::Expired&&Own.Camps.IsEmpty()){Prompts.Add(LDTerms::CommissionNone());}
                 }
                 // A completion is told by its field reward (委托：+N 经验).
                 else if(Own.Phase==ELDCommissionPhase::Completed){}
@@ -837,7 +834,7 @@ FString LDHUD::DeathCause(const FLDKillFeedView& Feed,uint32 Generation,const FG
     case ELDKillCause::CampElite: return LDTerms::KilledBy(EliteCampName)+LDTerms::NoKillReward;
     case ELDKillCause::CampAncient: return LDTerms::KilledBy(TEXT("远古野怪"))+LDTerms::NoKillReward;
     case ELDKillCause::Boss: return LDTerms::KilledBy(BossName)+LDTerms::NoKillReward;
-    case ELDKillCause::Unowned: return FString(TEXT("无参赛者击杀"))+LDTerms::NoKillReward;
+    case ELDKillCause::Unowned: return TEXT("没人拿到击杀奖励");
     default: return TEXT("死因未知");
     }
 }
@@ -865,7 +862,6 @@ TArray<LDHUD::FScoreLine> LDHUD::Scoreboard(const FLDKillFeedView& Feed,uint32 G
         Line.Name=!Member?FString(TEXT("（已离开）")):Member->Name.IsEmpty()?FString(TEXT("未列名参赛者")):Member->Name;
         if(Member&&Member->Kind==ELDContenderKind::OpponentAI){Line.Name+=TEXT("（AI）");}
         Line.bSelf=Self.IsValid()&&Row.ContenderId==Self;
-        if(Line.bSelf){Line.Name+=TEXT("（你）");}
         Line.Kills=Row.Kills;Line.Deaths=Row.Deaths;Line.Assists=Row.Assists;Line.ContenderId=Row.ContenderId;
     }
     Lines.StableSort([](const FScoreLine& A,const FScoreLine& B){return A.Kills!=B.Kills?A.Kills>B.Kills:A.Deaths<B.Deaths;});
@@ -1323,7 +1319,6 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     FActionView View;
     View.Slot=Input.Slot;View.Key=Context.KeyLabel;
     const bool bLearned=Input.Slot==EActionSlot::Q||Input.Slot==EActionSlot::W||Input.Slot==EActionSlot::E;
-    View.Kind=bLearned?TEXT("角色主动"):TEXT("通用冲刺");
     View.Name=!Input.bHasSource?(bLearned?FString(TEXT("空槽")):FString(LDTerms::Dash)+TEXT("不可用")):Input.Name;
     // Only a current own context may send; a predicted execution failure never suppresses the intent itself.
     View.bCanSubmitIntent=Context.bOwnContext&&Input.bProjected&&Context.bPlaying&&Context.bAlive&&!Context.bInputCaptured;
@@ -1388,17 +1383,27 @@ LDHUD::FActionView LDHUD::Action(const FActionInput& Input,const FActionContext&
     return View;
 }
 namespace { FString HudMeters(double Cm); }
+namespace
+{
+// A slot popup's lead: the key, then the state unless the slot is simply ready.
+TArray<FString> HudActionHead(const LDHUD::FActionView& View)
+{
+    TArray<FString> Parts;
+    if(!View.Key.IsEmpty()){Parts.Add(FString::Printf(TEXT("[%s]"),*View.Key));}
+    if(View.State!=TEXT("就绪")){Parts.Add(View.State);}
+    return Parts;
+}
+}
 LDHUD::FActionDetailView LDHUD::ActionDetail(const FActionView& View,const FActionInput& Input,const FActionContext& Context,const FLDDemoContentDefinitions* Content)
 {
     FActionDetailView Detail;
     Detail.Name=View.Name;
-    Detail.Summary=View.Key.IsEmpty()?FString::Printf(TEXT("%s · %s"),*View.Kind,*View.State)
-        :FString::Printf(TEXT("%s [%s] · %s"),*View.Kind,*View.Key,*View.State);
+    Detail.Summary=FString::Join(HudActionHead(View),TEXT(" · "));
     const bool bLearned=Input.Slot==EActionSlot::Q||Input.Slot==EActionSlot::W||Input.Slot==EActionSlot::E;
     const bool bDash=Input.Slot==EActionSlot::Dash;
     TArray<FString> Lines;
     if(bDash&&Input.bHasSource)
-    {Lines.Add(FString::Printf(TEXT("朝方向%s出 %s 米，碰到阻挡就停下；%s时不能%s"),LDTerms::Dash,*HudMeters(Input.RangeCm),LDTerms::Root,LDTerms::Dash));}
+    {Lines.Add(FString::Printf(TEXT("%s %s 米"),LDTerms::Dash,*HudMeters(Input.RangeCm)));}
     else if(bLearned&&Input.bHasSource)
     {
         // #147/#198: the same card as the growth panel, with this level's numbers and stats.
@@ -1413,7 +1418,6 @@ LDHUD::FActionDetailView LDHUD::ActionDetail(const FActionView& View,const FActi
         }
         else if(Content){Lines.Add(Card.SentencePlain);}
     }
-    if(Context.bInputCaptured){Lines.Add(TEXT("当前输入暂不可用：界面占用或按键尚未松开"));}
     Detail.Body=FString::Join(Lines,TEXT("\n"));
     return Detail;
 }
@@ -1732,14 +1736,6 @@ FString LDHUD::DamageText(int64 DamageP2)
 {
     // Shown whole the way the damage recaps show a hit (HudWholePoints, up), never re-rounded per term.
     return FString::Printf(TEXT("%lld"),HudWholePoints(DamageP2,true));
-}
-FString LDHUD::HitMultiplierLine(const FLDDemoContentDefinitions& Content,const FCardStats& Stats)
-{
-    // What a hit still multiplies by after the numbers above: the crit (when it rolls) and the target's resistance.
-    const FLDDemoContentParameters& P=Content.Parameters;
-    const FString Scale=HudPoints(Content.Formulas.ResistanceScaleP2);
-    return FString::Printf(TEXT("命中时还会乘：%s ×%s（%s %s）· 对方%s R：× %s ÷ (%s + R)"),LDTerms::Crit,
-        *HudDecimal(double(P.CritMultiplierBp)/10000.),*LDTerms::CritChance(),*HudPercent(Stats.CritChanceBp),LDTerms::Resist,*Scale,*Scale);
 }
 FString LDHUD::StatLine(const FLDDemoStatBonus& Stat)
 {
@@ -2233,7 +2229,7 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
         const bool bSame=FromRow.Final.Denominator>0&&ToRow.Final.Denominator>0
             &&FMath::IsNearlyEqual(double(FromRow.Final.Numerator)/double(FromRow.Final.Denominator),
                 double(ToRow.Final.Numerator)/double(ToRow.Final.Denominator),1e-9);
-        return ToRow.bClamped?(bSame?FString(TEXT(" · 已到上限，再加不涨")):FString(TEXT(" · 到上限为止"))):FString();
+        return ToRow.bClamped?(bSame?FString(TEXT(" · 已到上限")):FString(TEXT(" · 到上限为止"))):FString();
     };
 
     auto FormatProjectedGain=[](ELDProjectedAttribute Attr,const FLDDemoRational& BeforeR,const FLDDemoRational& AfterR)->FString
@@ -2259,7 +2255,6 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
     };
 
     TArray<ELDProjectedAttribute,TInlineAllocator<6>> ShownAttrs;
-    TArray<FString> ShortGains;
     for(const FLDDemoStatBonus& Bonus:Stat.PerPoint)
     {
         const ELDProjectedAttribute AttrEnum=Target(Bonus.Stat);
@@ -2279,7 +2274,6 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
             AfterRow.Final=AuthAfter->Contributions[int32(AttrId)].Final;
             AfterRow.bClamped=AuthAfter->Contributions[int32(AttrId)].bClamped;
             const FString GainText=FormatProjectedGain(AttrEnum,BeforeRow.Final,AfterRow.Final);
-            ShortGains.Add(GainText+TEXT(" ")+AttrName);
             Out.AttributeLines.Add(FString::Printf(TEXT("%s：%s → %s（%s）%s"),
                 *AttrName,*AttributeRow(BeforeRow,&Content).Final,*AttributeRow(AfterRow,&Content).Final,*GainText,*CapNote(BeforeRow,AfterRow)));
             continue;
@@ -2295,7 +2289,6 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
             :CardRatioStat(Bonus.Stat)?HudPercent(ScaledAmount):HudPoints(ScaledAmount)+Unit);
         if(!Row)
         {
-            ShortGains.Add(RawGain+TEXT(" ")+AttrName);
             Out.AttributeLines.Add(FString::Printf(TEXT("%s：%s"),*AttrName,*RawGain));
             continue;
         }
@@ -2335,7 +2328,6 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
         // Clamped by a catalog bound (more than the storage-unit floor took off).
         Next.bClamped=Row->bClamped||NextVal<Unclamped-.01;
         const FString GainText=FormatProjectedGain(AttrEnum,Row->Final,Next.Final);
-        ShortGains.Add(GainText+TEXT(" ")+AttrName);
         Out.AttributeLines.Add(FString::Printf(TEXT("%s：%s → %s（%s）%s"),*AttrName,*AttributeRow(*Row,&Content).Final,*AttributeRow(Next,&Content).Final,*GainText,
             *CapNote(*Row,Next)));
     }
@@ -2350,11 +2342,10 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
         AfterRow.Final=AuthAfter->Contributions[HpIdx].Final;
         const FString AttrName=AttributeRow(BeforeRow).Name;
         const FString GainText=FormatProjectedGain(ELDProjectedAttribute::MaxHP,BeforeRow.Final,AfterRow.Final);
-        ShortGains.Add(GainText+TEXT(" ")+AttrName);
         Out.AttributeLines.Add(FString::Printf(TEXT("%s：%s → %s（%s）"),
             *AttrName,*AttributeRow(BeforeRow,&Content).Final,*AttributeRow(AfterRow,&Content).Final,*GainText));
     }
-    Out.DeltaSummary=FString::Printf(TEXT("%s %d → %d（%s）"),*StatName,CurrentPoints,CurrentPoints+Step,*FString::Join(ShortGains,TEXT(", ")));
+    Out.DeltaSummary=FString::Printf(TEXT("%s %d → %d"),*StatName,CurrentPoints,CurrentPoints+Step);
     // Milestones count the stat's allocated points and its installed cards (LDMilestones).
     ELDMilestoneStat Milestone=ELDMilestoneStat::Count;
     if(LDMilestones::StatOf(Stat.GetNativeId(),Milestone))
@@ -2587,7 +2578,7 @@ FString LDHUD::BuildReceiptText(const FLDBuildReceipt& Receipt,const FLDDemoCont
     {
         return TEXT("没有生效：")+BuildBlockedText(LDGrowthWire::Reason(Receipt.Header.Reason));
     }
-    const FString Missing(TEXT("回执缺少结果，请以当前状态为准。"));
+    const FString Missing(TEXT("回执缺少结果。"));
     switch(Receipt.Kind)
     {
     case ELDBuildCommandKind::ShopBuy:
@@ -3529,7 +3520,6 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
     const int64 N=FMath::Max(1,Copies);
     const auto Term=[](int64 RatioBp,int64 StatP2){return RatioBp>0&&StatP2>0?StatP2/10000*RatioBp+StatP2%10000*RatioBp/10000:int64(0);};
     const auto Whole=[](int64 P2){return FString::Printf(TEXT("%lld"),(P2+50)/100);};
-    bool bAdds=false;
     // A scaled amount: its live total, then base and each stat share with the stat's current value (copies add both).
     const auto Scaled=[&](const FLDDemoEffectDefinition& Effect,const TCHAR* Label,const FString& Tail)
     {
@@ -3557,9 +3547,6 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         Share(Effect.ResistRatioBp,LDTerms::Resist,Stats.ResistP2);
         if(Parts.IsEmpty()){return;}
         Out.Lines.Add(FString::Printf(TEXT("%s %s = %s%s"),Label,*(bDamage?DamageText(Total):Whole(Total)),*FString::Join(Parts,TEXT(" + ")),*Tail));
-        // PV-04: what a landed hit still multiplies by, under the damage line.
-        if(bDamage){Out.Lines.Add(HitMultiplierLine(*Content,Stats));}
-        bAdds=true;
     };
     const FLDKeywordTerms Burn=FLDKeywordTerms::From(Content->Parameters);
     // Formatting for the remaining terms: a factor (x0.35, 0.0002), a length times copies, a stat list, an AP share.
@@ -3600,7 +3587,6 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(FString::Printf(TEXT("灼烧每层每秒 %s = %s + %s %s (%s) · %lld 层 · %s"),*HudPoints(PerSecond),
                 *HudPoints(PerSecond-Term(Burn.BurnAPRatioBp,Stats.APP2)),*HudPercent(Burn.BurnAPRatioBp),LDTerms::AbilityPower,
                 *Whole(Stats.APP2),N*Effect.Count,*HudSeconds(Burn.BurnMs)));
-            bAdds=true;
             break;
         }
         case ELDDemoEffectOp::OverhealShield:
@@ -3609,14 +3595,12 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 const int64 CapBp=N*Effect.SecondaryRatioBp;
                 Out.Lines.Add(FString::Printf(TEXT("每次直接命中转盾 实扣生命与护盾 × %s · 上限 %s = %s × 最大生命 (%s) · 持续 %s；不计溢出与持续伤害"),*HudPercent(N*Effect.RatioBp),
                     *Whole(Term(CapBp,Stats.MaxHPP2)),*HudPercent(CapBp),*Whole(Stats.MaxHPP2),*HudSeconds(Effect.DurationMs)));
-                bAdds=true;
             }
             else if(Effect.MultiplierBp>0)
             {
                 const int64 CapBp=N*Effect.MultiplierBp;
                 Out.Lines.Add(FString::Printf(TEXT("溢出治疗转盾 · 上限 %s = %s × 最大生命 (%s)"),*Whole(Term(CapBp,Stats.MaxHPP2)),
                     *HudPercent(CapBp),*Whole(Stats.MaxHPP2)));
-                bAdds=true;
             }
             break;
         case ELDDemoEffectOp::ShieldDamage:
@@ -3626,39 +3610,32 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 Out.Lines.Add(FString::Printf(TEXT("当前减伤前额外伤害 %s = 护盾 %s × %s"),
                     *HudPoints(Stats.CurrentShieldP2.GetValue()*N*Effect.RatioBp/10000),*HudPoints(Stats.CurrentShieldP2.GetValue()),*HudPercent(N*Effect.RatioBp)));
             }
-            bAdds=true;
             break;
         case ELDDemoEffectOp::ContactTrap:
             Out.Lines.Add(FString::Printf(TEXT("地雷：触发半径 %s 米 · 爆炸半径 %s 米 · 延迟 %s · 伤害为技能载荷的 %s · 存在 %s"),
                 *HudRationalMeters(Effect.DistanceCm),*HudRationalMeters(Effect.RadiusCm),*HudSeconds(Effect.DelayMs),
                 *HudPercent(Effect.SecondaryRatioBp),*HudSeconds(N*Effect.DurationMs)));
-            bAdds=true;
             break;
         case ELDDemoEffectOp::ShieldStore:
             Out.Lines.Add(FString::Printf(TEXT("额外结算：破盾 %s · 到期 %s · 上限 %s · 范围 %s 米 · 无盾时护盾 %s = %s × 最大生命 (%s)，持续 %s"),
                 *HudPercent(N*Effect.RatioBp),*HudPercent(N*Effect.SecondaryRatioBp),*HudPercent(N*Effect.MultiplierBp),
                 *HudRationalMeters(Effect.RadiusCm),*Whole(Term(N*Effect.MaxHPRatioBp,Stats.MaxHPP2)),
                 *HudPercent(N*Effect.MaxHPRatioBp),*Whole(Stats.MaxHPP2),*HudSeconds(Effect.DurationMs)));
-            bAdds=true;
             break;
         case ELDDemoEffectOp::CreationBurst:
             Out.Lines.Add(FString::Printf(TEXT("摆件结束：最多 %d 个敌人 · 每个结算技能载荷的 %s · 范围 %s 米"),
                 N*Effect.Count,*HudPercent(Effect.RatioBp),*HudRationalMeters(Effect.RadiusCm)));
-            bAdds=true;
             break;
         case ELDDemoEffectOp::Demolish:
             Out.Lines.Add(TEXT("摆件按这个技能的完整载荷爆炸；爆炸只命中敌人"));
-            bAdds=true;
             break;
         case ELDDemoEffectOp::AllIn:
             Out.Lines.Add(FString::Printf(TEXT("载荷倍率 = min（实际付出劲 ÷ 当前技能劲耗，上限 %s）；生命补的劲也计入"),
                 *HudPercent(Effect.MultiplierBp)));
-            bAdds=true;
             break;
         case ELDDemoEffectOp::HpCost:
             Out.Lines.Add(FString::Printf(TEXT("技能成本每 1 劲改付生命 %s = %s × 最大生命 (%s)，不消耗劲"),
                 *HudPoints(Term(N*Effect.RatioBp,Stats.MaxHPP2)),*HudPercent(N*Effect.RatioBp),*Whole(Stats.MaxHPP2)));
-            bAdds=true;
             break;
         case ELDDemoEffectOp::HpDamage:
         {
@@ -3666,7 +3643,6 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *HudPercent(N*Effect.MaxHPRatioBp),*HudPercent(N*Effect.RatioBp));
             if(Effect.LimitP2>0){Line+=TEXT(" · 非参赛单位上限 ")+HudPoints(N*Effect.LimitP2);}
             Out.Lines.Add(MoveTemp(Line));
-            bAdds=true;
             break;
         }
         case ELDDemoEffectOp::PushCrash:
@@ -3685,14 +3661,12 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 Out.Lines.Add(FString::Printf(TEXT("当前减伤前追加伤害 %s = 护盾 %s × %s"),
                     *HudPoints(Stats.CurrentShieldP2.GetValue()*ShareBp/10000),*HudPoints(Stats.CurrentShieldP2.GetValue()),*HudPercent(ShareBp)));
             }
-            bAdds=true;
             break;
         }
         case ELDDemoEffectOp::ProjectileFlightAmp:
             Out.Lines.Add(FString::Printf(TEXT("飞行命中伤害：每完整飞行 %s 米 +%s · 每份上限 %s · %d 份合计上限 %s"),
                 *HudRationalMeters(Effect.DistanceCm),*HudPercent(Effect.RatioBp),*HudPercent(Effect.SecondaryRatioBp),int32(N),
                 *HudPercent(N*Effect.SecondaryRatioBp)));
-            bAdds=true;
             break;
         case ELDDemoEffectOp::TallyDouble:
         {
@@ -3703,7 +3677,6 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::LowHpAmp:
             Out.Lines.Add(FString::Printf(TEXT("每损失完整 10%% 生命，技能载荷与眩晕时长 +%s，最多 10 档"),
                 *HudPercent(N*Effect.RatioBp)));
-            bAdds=true;
             break;
         case ELDDemoEffectOp::Charge:
             Out.Lines.Add(FString::Printf(TEXT("蓄力完成：技能载荷倍率 = 100%% + %s = %s · 范围、距离与击退 +%s · 前摇期间移速 -%s"),
@@ -3720,7 +3693,6 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                     ?FString::Printf(TEXT("（当前 %.2f 次/秒）"),double(Stats.AttackSpeedP2)/10000.):FString();
                 const FString Amount=Stats.AttackSpeedP2>0?TEXT(" = ")+HudPoints(BonusP2):FString();
                 Out.Lines.Add(FString::Printf(TEXT("额外伤害 = 当前攻速%s × %s%s"),*Rate,*HudPercent(RatioBp),*Amount));
-                bAdds=true;
             }
             else
             {
@@ -3767,7 +3739,6 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                     break;
                 }
                 }
-                bAdds=true;
             }
             break;
         // The other terms each card states in data, named in the hover card's words.
@@ -3944,7 +3915,6 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 Buff.Add(TEXT("按加点最多的属性（同点数取靠前的）：")+FString::Join(Packages,TEXT("；")));
             }
             Out.Lines.Add(FString::Printf(TEXT("释放后 %s 内：%s"),*HudSeconds(bPureCut?N*Effect.DurationMs:Effect.DurationMs),*FString::Join(Buff,TEXT(" · "))));
-            bAdds=true;
             break;
         }
         case ELDDemoEffectOp::ControlGuard:
@@ -4198,9 +4168,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
     if(bDamageOff){Out.Lines.Add(TEXT("非攻击技能上：这张牌的伤害不生效"));}
     if(Copies>1)
     {
-        Out.Stack=bAdds?FString::Printf(TEXT("叠加 ×%d：上面的数值已按 %d 份相加 · 生效中"),Copies,Copies)
-            :bDamageOff?FString::Printf(TEXT("叠加 ×%d · 非攻击下伤害不生效"),Copies)
-            :FString::Printf(TEXT("叠加 ×%d · 生效中"),Copies);
+        Out.Stack=FString::Printf(TEXT("叠加 ×%d"),Copies);
     }
     if(Stats.bShowScalingFormula)
     {
@@ -4621,7 +4589,7 @@ FString LDHUD::FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoC
 {
     TArray<FString> Parts;
     if(Reward.XP>0){Parts.Add(FString::Printf(TEXT("+%lld %s"),Reward.XP,LDTerms::Experience));}
-    const FString Missing(TEXT("奖励记录缺少内容，请以当前状态为准"));
+    const FString Missing(TEXT("奖励记录缺少内容"));
     switch(Reward.Result)
     {
     case ELDFieldRewardResult::None: break;
@@ -4688,27 +4656,27 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
             }
             if(P.Momentum.IdleDelayMs>0)
             {
-                Lines.Add(FString::Printf(TEXT("劲：脱战 %s 后慢慢回到 %s（多了会往下掉，少了会往上涨）。"),*HudSeconds(P.Momentum.IdleDelayMs),*HudPoints(P.Momentum.StartP2)));
+                Lines.Add(FString::Printf(TEXT("劲：脱战 %s 后慢慢回到 %s。"),*HudSeconds(P.Momentum.IdleDelayMs),*HudPoints(P.Momentum.StartP2)));
             }
         }
         if(Content&&Content->Parameters.CampGrowthMaxStage>0)
         {
             // FL-03: why a camp hits harder later, with the numbers of one stage.
             const FLDDemoContentParameters& P=Content->Parameters;
-            Lines.Add(FString::Printf(TEXT("营地会变强：每过一段野外，之后刷出的营地强化 %lld 级（每级生命 +%s、攻击 +%s、抗性 +%s，最多 %lld 级），名牌上写着强化几级；精英营地从 F%lld 开放。"),
+            Lines.Add(FString::Printf(TEXT("营地会变强：每过一段野外，之后刷出的营地强化 %lld 级（每级生命 +%s、攻击 +%s、抗性 +%s，最多 %lld 级）；精英营地从 F%lld 开放。"),
                 P.CampGrowthStagesPerSegment,*HudPercent(P.CampGrowthHPPerStageBp),*HudPercent(P.CampGrowthAttackPerStageBp),*HudPoints(P.CampGrowthResistPerStageP2),
                 P.CampGrowthMaxStage,P.CampEliteOpenSegment));
         }
         if(Content&&Content->Parameters.CommissionFirstSegment>=1)
         {
-            Lines.Add(FString::Printf(TEXT("私人委托（F%d 起每段一次）：亲手清 1 个精英营地，或亲手清 2 个高档营地，二选一拿经验；别人（含 AI）先清掉委托营地，那条路线作废；本段结束没完成就过期。进度一直显示在左上角。"),
+            Lines.Add(FString::Printf(TEXT("私人委托（F%d 起每段一次）：亲手清 1 个精英营地，或亲手清 2 个高档营地，二选一拿经验；别人（含 AI）先清掉委托营地，那条路线作废；本段结束没完成就过期。"),
                 int32(Content->Parameters.CommissionFirstSegment)));
         }
         break;
     case ERulesTab::Build:
         Lines={TEXT("每个 Q/W/E 选一种投送（投掷 / 方向 / 锁定 / 自身），构筑牌装在技能上，被动牌装在本体。"),
             TEXT("所有已装牌共用一个容量，每升一级 +1；每张牌给它那一维 +1 点。"),
-            TEXT("点一张牌装到推荐位置，拖到别的技能换位置，右键只收进背包。"),
+            TEXT("右键只收进背包。"),
             TEXT("闲置牌可以卖点数或三张换一包构筑牌；商店买牌与卖牌在下一步操作前可撤回。")};
         break;
     case ERulesTab::Elements:
@@ -4725,7 +4693,7 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
             *HudPercent(E.ChillAttackSlowBp),*HudPercent(E.ChillMoveSlowBp),*HudSeconds(E.ChillMs)));
         Lines.Add(FString::Printf(TEXT("馊：受到的治疗与护盾降低 %s；每秒 %s + %s 技能强度伤害，每 %s 一跳；持续 %s。"),
             *HudPercent(E.RotHealCutBp),*HudPoints(E.RotPerSecP2),*HudPercent(E.RotAPRatioPerSecBp),*HudSeconds(E.RotTickMs),*HudSeconds(E.RotMs)));
-        Lines.Add(FString::Printf(TEXT("R = %s + %s ×（等级 − 1）+ %s 技能强度。伤害仍按目标抗性减伤；牌可改变时长与层数。"),
+        Lines.Add(FString::Printf(TEXT("R = %s + %s ×（等级 − 1）+ %s 技能强度。"),
             *HudPoints(P.ReactionBaseP2),*HudPoints(P.ReactionPerLevelP2),*HudPercent(P.ReactionAPRatioBp)));
         break;
     }
@@ -4920,11 +4888,6 @@ TArray<LDHUD::FTemporaryView> LDHUD::TemporaryViews(const FLDDemoContentDefiniti
     Slow(Combat.PreviewAttackSlows,ELDProjectedAttribute::AttackSpeed,LDTerms::AttackSpeed);
     return Out;
 }
-FString LDHUD::TemporaryClause(const TArray<FTemporaryView>& Temporary)
-{
-    if(Temporary.Num()==1){return FString::Printf(TEXT("含%s %s，%s 秒后"),*Temporary[0].Name,*Temporary[0].Effect,*HudWholeSeconds(Temporary[0].LeftMs));}
-    return TEXT("含临时加成，结束后");
-}
 LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const FLDProgressionView& View,const FLDCombatOwnerView* Combat,
     const TArray<FLDCombatAttributeRowView>& Current,int64 NowMs)
 {
@@ -4937,26 +4900,26 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
     if(Combat){Sheet.Temporary=TemporaryViews(&Definitions,*Combat,NowMs);}
     const int64 At=NowMs>=0?NowMs:Combat?Combat->AsOfMs:0;
     using A=ELDProjectedAttribute;
-    struct FPlace{A Attribute;uint8 Group;ECardInk Ink;const TCHAR* About;};
+    struct FPlace{A Attribute;uint8 Group;ECardInk Ink;};
     static const FPlace Order[]={
-        {A::MaxHP,0,ECardInk::Health,TEXT("掉到 0 就倒下")},
-        {A::HPRegen,0,ECardInk::Health,TEXT("每秒自己回的生命")},
-        {A::Resist,0,ECardInk::Resist,TEXT("按比例减少受到的伤害")},
-        {A::AD,1,ECardInk::AttackDamage,TEXT("影响普攻和按攻击力算的技能")},
-        {A::AP,1,ECardInk::AbilityPower,TEXT("影响按技能强度算的技能")},
-        {A::CritChance,1,ECardInk::Crit,TEXT("普攻打出暴击的机会")},
-        {A::AttackSpeed,1,ECardInk::AttackSpeed,TEXT("每秒普攻几次")},
-        {A::AttackRange,1,ECardInk::AttackDamage,TEXT("普攻够得着的距离")},
-        {A::MoveSpeed,2,ECardInk::MoveSpeed,TEXT("每秒走多远")},
-        {A::CooldownHaste,2,ECardInk::Haste,TEXT("技能冷却变短多少")},
-        {A::MomentumRegen,2,ECardInk::Haste,TEXT("交战时每秒回的劲")}};
+        {A::MaxHP,0,ECardInk::Health},
+        {A::HPRegen,0,ECardInk::Health},
+        {A::Resist,0,ECardInk::Resist},
+        {A::AD,1,ECardInk::AttackDamage},
+        {A::AP,1,ECardInk::AbilityPower},
+        {A::CritChance,1,ECardInk::Crit},
+        {A::AttackSpeed,1,ECardInk::AttackSpeed},
+        {A::AttackRange,1,ECardInk::AttackDamage},
+        {A::MoveSpeed,2,ECardInk::MoveSpeed},
+        {A::CooldownHaste,2,ECardInk::Haste},
+        {A::MomentumRegen,2,ECardInk::Haste}};
     const TArray<const FLDDemoStatDefinition*> StatDefs=Definitions.StatsInDesignOrder();
     const auto Signed=[](double Value){return FString(Value<0.?TEXT("−"):TEXT("+"))+HudDecimal(FMath::Abs(Value));};
     for(const FPlace& Place:Order)
     {
         const FLDAttributeContributions& Terms=Projection.Contributions[int32(Place.Attribute)];
         FStatSheetRow& Row=Sheet.Rows.AddDefaulted_GetRef();
-        Row.Attribute=uint8(Place.Attribute);Row.Group=Place.Group;Row.Ink=Place.Ink;Row.About=Place.About;
+        Row.Attribute=uint8(Place.Attribute);Row.Group=Place.Group;Row.Ink=Place.Ink;
         {FLDCombatAttributeRowView Named;Named.Attribute=Row.Attribute;Row.Name=Place.Attribute==A::CooldownHaste?FString(TEXT("冷却缩减")):AttributeRow(Named).Name;}
         // The shown unit: crit in percent, lengths and speeds in metres.
         const double Scale=Place.Attribute==A::CritChance?100.:Place.Attribute==A::AttackRange||Place.Attribute==A::MoveSpeed?.01:1.;
@@ -5062,7 +5025,7 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
         if(const FString Dev=TermText(Terms.Dev);!Dev.IsEmpty()){Row.Steps.Add({EStatSource::Dev,TEXT("测试"),Dev});}
         {
             const FString Bound=Row.bClamped?FString::Printf(TEXT("（已到%s %s）"),Unclamped*Scale>Row.Permanent?TEXT("上限"):TEXT("下限"),*Row.PermanentText)
-                :FString(TEXT("（未到上限）"));
+                :FString();
             FStatSheetStep Total;Total.Source=EStatSource::Base;Total.Label=TEXT("永久")+Bound;Total.Value=Row.PermanentText;Total.bTotal=true;
             Row.Steps.Add(Total);
         }
@@ -5094,7 +5057,6 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
             FStatSheetStep Total;Total.Source=EStatSource::Temporary;Total.Label=TEXT("现在");Total.Value=Row.CurrentText;Total.bTotal=true;
             Row.Steps.Add(Total);
         }
-        Row.Rule=FMath::Abs(Ratio)>1e-12?TEXT("（基础 + 各项加值）×（1 + 加成%），再夹在上下限内"):TEXT("基础 + 各项加值，再夹在上下限内");
         // The catalog bounds in the shown unit.
         const FString UnitTail=Row.Unit.IsEmpty()?FString():TEXT(" ")+Row.Unit;
         const auto Range=[&](double Low,double High){return FString::Printf(TEXT("范围 %s–%s%s"),*HudDecimal(Low*Scale),*HudDecimal(High*Scale),*UnitTail);};
@@ -5118,7 +5080,6 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
             break;
         case A::MoveSpeed: Row.Note=Range(HudValue(P.MoveSpeedCmPerSec.Min),HudValue(P.MoveSpeedCmPerSec.Max));break;
         case A::AttackRange: Row.Note=Range(HudValue(P.AttackRangeCm.Min),HudValue(P.AttackRangeCm.Max));break;
-        case A::CritChance: Row.Note=FString::Printf(TEXT("范围 0–100%% · %s伤害固定 ×%s"),LDTerms::Crit,*HudDecimal(double(P.CritMultiplierBp)/10000.));break;
         case A::CooldownHaste: Row.Note=FString::Printf(TEXT("%s上限 %s"),LDTerms::Haste,*HudPoints(P.CooldownHasteMaxP2));break;
         case A::MomentumRegen: Row.Note=Range(0.,double(P.Momentum.MaxP2)/100.);break;
         default: break;
@@ -5134,20 +5095,20 @@ FString LDHUD::GrowthReasonText(ELDGrowthReason Reason)
     case ELDGrowthReason::InvalidRequest: return TEXT("请求无效");
     case ELDGrowthReason::OldMatch: return TEXT("已不是当前对局");
     case ELDGrowthReason::OldLife: return TEXT("已不是当前生命");
-    case ELDGrowthReason::LifePhaseChanged: return TEXT("生死状态已变化，请重新确认");
+    case ELDGrowthReason::LifePhaseChanged: return TEXT("生死状态已变化");
     case ELDGrowthReason::LeftMatch: return TEXT("你已离开本局");
     case ELDGrowthReason::MatchClosed: return TEXT("对局已结束");
     case ELDGrowthReason::NotContender: return TEXT("不是本局参赛者");
     case ELDGrowthReason::CatalogMismatch: return TEXT("内容版本不一致");
     case ELDGrowthReason::NotAuthority: return TEXT("服务器不可用");
-    case ELDGrowthReason::Dead: return FString(LDTerms::Dead)+TEXT("，暂时不能操作");
-    case ELDGrowthReason::RequestConflict: return TEXT("请求冲突，未执行");
-    case ELDGrowthReason::OutOfOrder: return TEXT("请求顺序错误，未执行");
-    case ELDGrowthReason::ReceiptExpired: return TEXT("回执已过期，请以当前状态为准");
+    case ELDGrowthReason::Dead: return LDTerms::Dead;
+    case ELDGrowthReason::RequestConflict: return TEXT("请求冲突");
+    case ELDGrowthReason::OutOfOrder: return TEXT("请求顺序错误");
+    case ELDGrowthReason::ReceiptExpired: return TEXT("回执已过期");
     case ELDGrowthReason::RequestInFlight: return TEXT("上一个请求仍在处理中");
     case ELDGrowthReason::InvalidOption: return TEXT("该选项无效");
-    case ELDGrowthReason::OfferGuardStale: return TEXT("内容已更新，请重新确认");
-    case ELDGrowthReason::BuildStale: return TEXT("构筑已变化，请重新确认");
+    case ELDGrowthReason::OfferGuardStale: return TEXT("内容已更新");
+    case ELDGrowthReason::BuildStale: return TEXT("构筑已变化");
     case ELDGrowthReason::NotEnoughPoints: return TEXT("未分配点数不够");
     case ELDGrowthReason::PhaseClosed: return TEXT("现在不是成长时段");
     case ELDGrowthReason::BuildLocked: return TEXT("返回倒计时期间不能逛商店或洗点");
@@ -5168,13 +5129,13 @@ FString LDHUD::GrowthReasonText(ELDGrowthReason Reason)
     case ELDGrowthReason::NothingToUndo: return TEXT("这一步已经撤回不了了");
     case ELDGrowthReason::NoShop: return TEXT("商店还没开张");
     case ELDGrowthReason::DataNotReady: return TEXT("数据尚未就绪");
-    case ELDGrowthReason::StaleContext: return TEXT("状态已变化，请重新确认");
-    case ELDGrowthReason::NumericUnderflow: return TEXT("数值越界，本次没有提交");
-    case ELDGrowthReason::NumericDomain: return TEXT("数值非法，本次没有提交");
-    case ELDGrowthReason::ArithmeticOverflow: return TEXT("数值溢出，本次没有提交");
-    case ELDGrowthReason::DataInvalid: return TEXT("数据无效，本次没有提交");
-    case ELDGrowthReason::PrepareUnavailable: return TEXT("暂时无法提交，请稍后重试");
-    case ELDGrowthReason::AuthorityFault: return TEXT("服务器故障，本次没有提交");
+    case ELDGrowthReason::StaleContext: return TEXT("状态已变化");
+    case ELDGrowthReason::NumericUnderflow: return TEXT("数值越界");
+    case ELDGrowthReason::NumericDomain: return TEXT("数值非法");
+    case ELDGrowthReason::ArithmeticOverflow: return TEXT("数值溢出");
+    case ELDGrowthReason::DataInvalid: return TEXT("数据无效");
+    case ELDGrowthReason::PrepareUnavailable: return TEXT("暂时无法提交");
+    case ELDGrowthReason::AuthorityFault: return TEXT("服务器故障");
     case ELDGrowthReason::CapacityExceeded: return TEXT("服务器容量已满");
     case ELDGrowthReason::FieldRewardDuplicate: return TEXT("这份野外奖励已经领过了");
     case ELDGrowthReason::SlotLocked: return TEXT("这一格还没解锁");
@@ -5346,12 +5307,10 @@ LDHUD::FActionDetailView LDHUD::SelfIconDetail(const FSelfIconView& Icon,const F
     switch(Icon.Source)
     {
     case ESelfIconSource::Status:
-        Detail.Summary=FString(Icon.Kind==ESelfIconKind::Control?TEXT("控制状态"):TEXT("临时状态"))+(Icon.bPositive?TEXT(" · 正面"):TEXT(" · 负面"));
         break;
     case ESelfIconSource::OutOfCombatRegen:
     case ESelfIconSource::DormRegen:
     {
-        Detail.Summary=TEXT("临时状态 · 正面");
         if(!Content){break;}
         const FLDDemoContentParameters& P=Content->Parameters;
         const bool bDorm=Icon.Source==ESelfIconSource::DormRegen;
@@ -5359,8 +5318,7 @@ LDHUD::FActionDetailView LDHUD::SelfIconDetail(const FSelfIconView& Icon,const F
         const FString Rate=TEXT("每秒恢复 ")+HudPercent(HPBp)+TEXT(" 生命上限");
         Lines.Add(bDorm?FString(TEXT("站在"))+LDTerms::Dorm+TEXT("内且脱战 ")+HudSeconds(P.DormRegenDelayMs)+TEXT(" 后，")+Rate+TEXT("；与脱战回复叠加")
             :TEXT("脱战 ")+HudSeconds(P.OutOfCombatRegenDelayMs)+TEXT(" 后，")+Rate);
-        Lines.Add(bDorm?FString(TEXT("出手、释放伤害技能、受到伤害或离开"))+LDTerms::Dorm+TEXT("立即停止")
-            :FString(TEXT("出手、释放伤害技能或受到伤害立即停止")));
+        Lines.Add(bDorm?FString(TEXT("出手、挨打或离开"))+LDTerms::Dorm+TEXT("即停"):FString(TEXT("出手或挨打即停")));
         break;
     }
     }
@@ -5386,9 +5344,9 @@ FString LDHUD::EntryLabel(ELDCombatEntry Entry)
     switch(Entry)
     {
     case ELDCombatEntry::Basic: return LDTerms::BasicAttack;
-    case ELDCombatEntry::Q: return TEXT("角色技能 1");
-    case ELDCombatEntry::W: return TEXT("角色技能 2");
-    case ELDCombatEntry::E: return TEXT("角色技能 3");
+    case ELDCombatEntry::Q: return TEXT("Q");
+    case ELDCombatEntry::W: return TEXT("W");
+    case ELDCombatEntry::E: return TEXT("E");
     case ELDCombatEntry::Dash: return LDTerms::Dash;
     default: return TEXT("动作");
     }
@@ -5409,7 +5367,7 @@ FString LDHUD::CombatReceiptNotice(const FLDCombatActionReceipt& Receipt)
             const FString Paid=ShareBp==5000?FString(TEXT("一半")):FString::Printf(TEXT("%lld%%的"),ShareBp/100);
             Parts.Add(FString::Printf(TEXT("%s %s，扣了%s劲，冷却 %s 秒"),*EntryLabel(Receipt.Entry),*CombatRejectText(Receipt.Reject),*Paid,*Seconds));
         }
-        else{Parts.Add(EntryLabel(Receipt.Entry)+TEXT(" 未执行：")+CombatRejectText(Receipt.Reject));}
+        else{Parts.Add(EntryLabel(Receipt.Entry)+TEXT("：")+CombatRejectText(Receipt.Reject));}
     }
     if(Receipt.bProtectionRemoved){Parts.Add(LDTerms::ProtectionRemoved());}
     return FString::Join(Parts,TEXT(" · "));
@@ -5535,8 +5493,7 @@ LDHUD::FDailyVoteView LDHUD::DailyVote(const FLDDailyView& Daily,const FLDLobbyV
         View.Countdown=Clock(Remaining);
         if(VoteMs>0){View.Left=FMath::Clamp(float(double(Remaining)/double(VoteMs)),0.f,1.f);}
     }
-    View.Subtitle=Daily.Segment>=LDPacing::DailySegments-1?FString(TEXT("终局的规矩，票多的算"))
-        :FString::Printf(TEXT("%s 的规矩，票多的算"),*DailySegmentLabel(Daily.Segment));
+    View.Subtitle=Daily.Segment>=LDPacing::DailySegments-1?FString(TEXT("终局")):DailySegmentLabel(Daily.Segment);
     return View;
 }
 
@@ -5645,13 +5602,13 @@ LDHUD::FSpawnChoiceView LDHUD::SpawnChoice(const FLDOwnerState& Own,bool bClock,
         View.bLocked=true;
         View.bDefaulted=!Pacing.SpawnCandidates.IsValidIndex(Pacing.SpawnChosen);
         View.Locked=View.bDefaulted?0:Pacing.SpawnChosen;
-        View.Title=View.bDefaulted?FString(TEXT("复活点已定：没选，用第 1 个")):FString(TEXT("复活点已定"));
+        View.Title=TEXT("复活点已定");
         return View;
     }
     View.bVisible=true;
     View.Countdown=bClock?FString::Printf(TEXT("%lld"),FMath::Max<int64>(1,(Pacing.SpawnChoiceEndsAtMs-NowMs+999)/1000)):FString();
     View.Title=View.Countdown.IsEmpty()?FString(LDTerms::SpawnChoice)
-        :FString::Printf(TEXT("%s · %s 秒内（不选就用第 1 个）"),LDTerms::SpawnChoice,*View.Countdown);
+        :FString::Printf(TEXT("%s · %s"),LDTerms::SpawnChoice,*View.Countdown);
     return View;
 }
 
@@ -5717,16 +5674,14 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     const bool bUnlimited=OwnCombat && OwnCombat->bUnlimitedSkills;
     const int64 CooldownMs=bUnlimited || Input.NextCooldownMs>0 ? Input.NextCooldownMs : Craft.Numbers.CooldownMs;
     const int64 CostP2=bUnlimited || Input.MomentumCostP2>0 ? Input.MomentumCostP2 : Craft.Numbers.MomentumCostP2;
-    FString Head=View.Key.IsEmpty()?FString::Printf(TEXT("%s · %s"),*View.Kind,*View.State)
-        :FString::Printf(TEXT("%s [%s] · %s"),*View.Kind,*View.Key,*View.State);
-    Head+=FString::Printf(TEXT(" · 冷却 %.1f秒"),double(CooldownMs)/1000.);
-    if(CostP2>0){Head+=FString::Printf(TEXT(" · 耗劲 %lld"),HudWholePoints(CostP2,false));}
-    Result.Detail.Summary=Head;
+    TArray<FString> Head=HudActionHead(View);
+    Head.Add(FString::Printf(TEXT("冷却 %.1f秒"),double(CooldownMs)/1000.));
+    if(CostP2>0){Head.Add(FString::Printf(TEXT("耗劲 %lld"),HudWholePoints(CostP2,false)));}
+    Result.Detail.Summary=FString::Join(Head,TEXT(" · "));
     Result.Detail.Name=Craft.Name;
     TArray<FString> Lines;
     if(!Craft.Delivery.IsEmpty()){Lines.Add(Craft.Delivery);}
     Lines.Add(Craft.Body());
-    if(Context.bInputCaptured){Lines.Add(TEXT("当前输入暂不可用：界面占用或按键尚未松开"));}
     Result.Detail.Body=FString::Join(Lines,TEXT("\n"));
     Result.FinalPrimaryDamageP2=Craft.Numbers.DamageP2;
     Result.FinalCooldownMs=CooldownMs;Result.FinalMomentumCostP2=CostP2;

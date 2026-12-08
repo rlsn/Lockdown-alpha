@@ -36,9 +36,9 @@ void ULDResultReport::MomentLines(const FLDResultView& Result,FString& OutTitle,
     switch(Result.Decider)
     {
     case ELDResultDecider::Delivery: OutReason=FString::Printf(TEXT("交了第 %d 枚徽章"),Result.DecidingEmblem);break;
-    case ELDResultDecider::Score: OutReason=FString::Printf(TEXT("时间到 · 交了 %d 枚徽章，没人比他多"),Score);break;
+    case ELDResultDecider::Score: OutReason=FString::Printf(TEXT("时间到 · 徽章最多（%d 枚）"),Score);break;
     case ELDResultDecider::EarlierScore: OutReason=FString::Printf(TEXT("时间到 · 同是 %d 枚，他先交到"),Score);break;
-    case ELDResultDecider::Sprays: OutReason=FString::Printf(TEXT("时间到 · 交章打平，他喷满了 %u 次，最多"),Champion->CompletedSprays);break;
+    case ELDResultDecider::Sprays: OutReason=FString::Printf(TEXT("时间到 · 交章打平 · 喷满最多（%u 次）"),Champion->CompletedSprays);break;
     default: OutReason=Result.Reason==ELDMatchEndReason::ScoreTimeout?FString(TEXT("时间到 · 按徽章判他赢")):FString(TEXT("交够了徽章"));break;
     }
 }
@@ -184,7 +184,7 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
     const FSeat* Winner=WinnerSeat!=INDEX_NONE?&Seats[WinnerSeat]:nullptr;
     Verdict=VerdictOf(Result,Winner?Winner->Name:FString(),bCrowned);
     const int64 Seconds=FMath::Max<int64>(0,Result.DurationMs)/1000;
-    Duration=FString::Printf(TEXT("本局 %lld:%02lld · 击杀不决定胜负"),Seconds/60,Seconds%60);
+    Duration=FString::Printf(TEXT("本局 %lld:%02lld"),Seconds/60,Seconds%60);
     // Where the own damage came from: the own summary of exactly this result (its top four sources).
     const LDHUD::FDamageListView Damage=LDHUD::DamageSummary(Summary,Result,Content);
     bSources=Damage.bAvailable;
@@ -417,9 +417,8 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             if(!Seat){Text(Layer+2,TEXT("没有可对比的席位"),Label(20.f,false),At(X,680.f),LDBroadcast::Mute);return;}
             const FBox2D Named=Text(Layer+2,bSelfColumn?FString(TEXT("你")):Seat->Name,Label(22.f),At(X,680.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));
             if(bSelfColumn){return;}
-            float After=float((Named.Max.X-Origin.X)/FMath::Max(S,.01f))+10.f;
-            if(Seat->bWinner){const FBox2D Crown=Text(Layer+2,TEXT("· 冠军"),Label(22.f),At(After,680.f),LDBroadcast::Gold);After=float((Crown.Max.X-Origin.X)/FMath::Max(S,.01f))+10.f;}
-            Text(Layer+2,TEXT("点上表任一行换人"),Label(18.f,false),At(After,682.f),LDBroadcast::Grey);
+            const float After=float((Named.Max.X-Origin.X)/FMath::Max(S,.01f))+10.f;
+            if(Seat->bWinner){Text(Layer+2,TEXT("· 冠军"),Label(22.f),At(After,680.f),LDBroadcast::Gold);}
         };
         Head(ColA,Own,true);Head(ColB,Other,false);
         const auto HostRow=[&](float X,const FSeat* Seat,int32 Host,float Y)

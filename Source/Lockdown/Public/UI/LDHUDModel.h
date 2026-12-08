@@ -269,7 +269,7 @@ namespace LDHUD
         // Until it closes: the time left as m:ss and its share of DAILY.VoteSec (-1 without a clock or a length).
         FString Countdown;
         float Left=-1.f;
-        // "野外 2/3 的规矩，票多的算" / "终局的规矩，票多的算".
+        // "野外 2/3" / "终局".
         FString Subtitle;
         // The counts in candidate order, "3 : 1 : 0".
         FString Tally;
@@ -581,7 +581,6 @@ namespace LDHUD
     {
         EActionSlot Slot=EActionSlot::Q;
         FString Key;
-        FString Kind;
         FString Name;
         FString State;
         // Intent submission and execution limits are separate (MOVEMENT_INPUT_AND_CAMERA input ownership): blocks grey the slot and explain why, but an
@@ -1203,9 +1202,6 @@ namespace LDHUD
     // when bFactor, one floor), in P2; DamageText shows it whole the way a hit's recap does.
     LOCKDOWN_API int64 DamagePackageP2(const FLDDemoEffectDefinition& Effect,const FCardStats& Stats,bool bWholeMaxHP,bool bFactor);
     LOCKDOWN_API FString DamageText(int64 DamageP2);
-    // The line under a damage formula: what a landed hit still multiplies by ("命中时还会乘：暴击 ×2（暴击率 4.6%）· 对方抗性 R：
-    // × 100 ÷ (100 + R)"), from STAT.CritMultiplier and FORMULA.ResistanceScale.
-    LOCKDOWN_API FString HitMultiplierLine(const FLDDemoContentDefinitions& Content,const FCardStats& Stats);
     // The host terms a build card requires ("飞出去的东西"); empty for any other card or one that requires none.
     LOCKDOWN_API FString CardNeeds(const FLDDemoContentDefinitions* Content,FName Card);
     // A card sentence in runs for its face: an element's words in that element's ink and any element (元素, 反应) as Element,
@@ -1363,8 +1359,6 @@ namespace LDHUD
         bool bSlow=false;
     };
     LOCKDOWN_API TArray<FTemporaryView> TemporaryViews(const FLDDemoContentDefinitions* Content,const FLDCombatOwnerView& Combat,int64 NowMs);
-    // "含上头 攻击力 +20，4 秒后" for one source, "含临时加成，结束后" otherwise: the clause of a cyan "now" line.
-    LOCKDOWN_API FString TemporaryClause(const TArray<FTemporaryView>& Temporary);
     // PV-03 属性 tab: each projected attribute's permanent value by source and its current value. Permanent: the build
     // projection (PermanentProjection). Current: the owner view's Attributes (authority, temporary terms in); the temporary share
     // is Current - Permanent, never rebuilt here. Values are in the shown unit (metres, percent, attacks per second).
@@ -1455,9 +1449,8 @@ namespace LDHUD
     // The one line painted where the own status icons sit over the own overhead bars: "状态同步中" while the own projection
     // is missing and the band is shown (bShown false while the workshop hides it), empty otherwise.
     LOCKDOWN_API FString SelfIconsNotice(const FSelfIconsView& View,bool bShown);
-    // The hover popup of one status square, laid out like the slot popup: the Tip line, the kind ("控制状态", "临时状态",
-    // followed by its tone, " · 正面" or " · 负面"), then the full content description: a status's text or a recovery's rule
-    // with the REGEN/DORM parameters, and "来自 <名>" when another contender applied it. Built only for the hovered square.
+    // The hover popup of one status square, laid out like the slot popup: the Tip line, then the full content description: a
+    // status's text or a recovery's rule with the REGEN/DORM parameters, and "来自 <名>" when another contender applied it. Built only for the hovered square.
     LOCKDOWN_API FActionDetailView SelfIconDetail(const FSelfIconView& Icon,const FLDDemoContentDefinitions* Content);
     // Whether a status helps its bearer (护盾, 增益, 强化普攻, 复活保护, 回位) rather than hurts it (every control, 减速,
     // 破防, 灼烧). A fixed property of the native status identity; an unknown id reads as negative.

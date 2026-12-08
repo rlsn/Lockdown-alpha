@@ -787,7 +787,7 @@ bool FLDLocalSettingsMasterVolumeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Read the verified bytes"), FFileHelper::LoadFileToArray(Verified, *Fixture.Storage.Filename()));
     const auto Changed = Instance->SetAppliedBusVolume(ELDAudioBus::Master, .6f);
     TestTrue(TEXT("Without an audio subsystem the volume still applies to the live owner and marks it unsaved"),
-        Changed.Status == ELDLocalSettingsSaveStatus::NoChanges && Changed.Message.Contains(TEXT("60%"))
+        Changed.Status == ELDLocalSettingsSaveStatus::NoChanges && Changed.Message.IsEmpty()
         && Session->MasterVolume == .6f && Session->IsDirty());
     TestEqual(TEXT("The game instance reports the volume message"), Instance->GetLocalSettingsMessage(), Changed.Message);
     TestTrue(TEXT("A slider value waits for the debounced flush instead of writing the file"),

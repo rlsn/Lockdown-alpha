@@ -302,7 +302,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         FShopItem& Point=View.Shop.AddDefaulted_GetRef();
         Point.Slot=FLDBuildCommand::ShopSkillPointSlot;Point.Name=TEXT("构筑牌三选一");Point.Price=Shop.SkillPointPrice;
         Point.bSold=Shop.SkillPointsBought>=Shop.SkillPointsMax;
-        Point.Note=FString::Printf(TEXT("整局限购 %d · 买后不能撤回"),FMath::Max(0,Shop.SkillPointsMax-Shop.SkillPointsBought));
+        Point.Note=FString::Printf(TEXT("限购 %d"),FMath::Max(0,Shop.SkillPointsMax-Shop.SkillPointsBought));
         Point.bFinal=true;
         Point.bAffordable=Point.bSold||In.Unspent>=Point.Price;
     }

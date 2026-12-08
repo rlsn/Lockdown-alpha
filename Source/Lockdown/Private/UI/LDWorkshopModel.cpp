@@ -210,7 +210,7 @@ FString LDWorkshop::CopyStackNote(const FLDDemoContentDefinitions& Content,ELDDe
     {
         bSame=FLDDemoEffectDefinition::StaticStruct()->CompareScriptStruct(&From[Index],&To[Index],PPF_None);
     }
-    if(bSame){return TEXT("同名牌再装一份不会更强：这一份的效果只算一次，只多占一格、多付成本");}
+    if(bSame){return TEXT("再装一份不会更强，只多占一格、多付成本");}
     // Per-hit layers stop at the target's cap (LDCombatKeywords): the copy adds only what is left under it.
     const FLDDemoContentParameters& P=Content.Parameters;
     TArray<FString> Lines;

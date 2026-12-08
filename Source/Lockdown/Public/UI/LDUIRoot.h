@@ -177,7 +177,6 @@ private:
     // The in-match menu's rule reference (LDHUD::RulesPage): a panel right of the menu strip, its tabs and its lines.
     UPROPERTY() TObjectPtr<USizeBox> RulesPanel;
     UPROPERTY() TObjectPtr<UVerticalBox> RulesRows;
-    UPROPERTY() TObjectPtr<UTextBlock> RulesTitle;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> RulesTabCaptions;
     int32 RulesTab = 0;
     void ToggleRules();

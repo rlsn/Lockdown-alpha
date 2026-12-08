@@ -246,7 +246,7 @@ bool ULDChoicesPanel::Send(FLDBuildCommand Command)
     if(!SubmitBuild)
     {
         UE_LOG(LogLDUI,Error,TEXT("LD_GROWTH_SUBMIT_UNAVAILABLE The growth build entry is not connected to this panel."));
-        Tell(TEXT("成长入口不可用，本次没有提交。"));return false;
+        Tell(TEXT("没有提交：成长入口不可用。"));return false;
     }
     Command.ExpectedBuildRevision=Latest.BuildRevision;Command.CatalogDigest=Latest.CatalogDigest;
     // A Listen Host answers inside the submit call, so the pending entry is keyed to the id it will receive first.
@@ -298,9 +298,9 @@ void ULDChoicesPanel::HandleSubmit(const FLDSubmitResult& Result)
         if(Result.bSequenceReserved){Tell(ResultLine);ResultLine.Reset();return;}
         break;
     case ELDAdmissionStatus::Final:
-        if(Result.bHasBuildReceipt){ShowFinal(Result.BuildReceipt);}else{ResultLine=TEXT("请求已结束，请以当前状态为准。");}
+        if(Result.bHasBuildReceipt){ShowFinal(Result.BuildReceipt);}else{ResultLine=TEXT("请求已结束。");}
         break;
-    default: Tell(TEXT("无法识别服务器的答复，请以当前状态为准。"));return;
+    default: Tell(TEXT("无法识别服务器的答复。"));return;
     }
     FinishRequest();
 }
@@ -312,11 +312,11 @@ void ULDChoicesPanel::HandleReceipt(const FLDBuildReceiptQueryResult& Result)
     {
     case ELDReceiptLookup::Pending: return;
     case ELDReceiptLookup::Final:
-        if(Result.bHasReceipt){ShowFinal(Result.Receipt);}else{ResultLine=TEXT("回执缺少结果，请以当前状态为准。");}
+        if(Result.bHasReceipt){ShowFinal(Result.Receipt);}else{ResultLine=TEXT("回执缺少结果。");}
         break;
-    case ELDReceiptLookup::ReceiptExpired: ResultLine=TEXT("回执已过期，请以当前状态为准。");break;
-    case ELDReceiptLookup::NotFound: Tell(TEXT("服务器没有找到这次请求，请以当前状态为准。"));return;
-    default: Tell(TEXT("回执查询无效，请以当前状态为准。"));return;
+    case ELDReceiptLookup::ReceiptExpired: ResultLine=TEXT("回执已过期。");break;
+    case ELDReceiptLookup::NotFound: Tell(TEXT("服务器没有找到这次请求。"));return;
+    default: Tell(TEXT("回执查询无效。"));return;
     }
     FinishRequest();
 }

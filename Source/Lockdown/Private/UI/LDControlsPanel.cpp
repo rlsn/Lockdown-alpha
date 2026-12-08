@@ -66,15 +66,14 @@ namespace
     constexpr double DisplayTrialSeconds=15.;
     const TCHAR* const QualityNames[QualityLevels]={TEXT("低"),TEXT("中"),TEXT("高"),TEXT("极高"),TEXT("电影级")};
     constexpr ELDMinimapOrientation Orientations[]={ELDMinimapOrientation::Camera,ELDMinimapOrientation::Facing,ELDMinimapOrientation::North};
-    const TCHAR* const VSyncHint=TEXT("与显示器刷新同步，消除画面撕裂；帧率最高等于刷新率。一帧来不及画完就要等下一次刷新，显卡吃紧时帧率会明显下降并增加操作延迟，可降低画质缓解。");
-    // What each preset changes: the engine scalability groups (Engine\Config\BaseScalability.ini) and the fixed preset
-    // render scales of PerfIndexValues_ResolutionQuality (50/71/87/100/100).
+    const TCHAR* const VSyncHint=TEXT("帧率不超过刷新率；显卡吃紧时掉帧更多、操作延迟更高");
+    // Each preset's fixed render scale (PerfIndexValues_ResolutionQuality, 50/71/87/100/100) and its one tradeoff.
     const TCHAR* const QualityHints[QualityLevels]={
-        TEXT("按 50% 分辨率渲染再放大；关闭实时全局光照与反射、环境光遮蔽和体积雾，阴影、材质、特效与视距都最简。最省显卡，画面明显变糊变平。"),
-        TEXT("按 71% 分辨率渲染；简化的实时全局光照，屏幕空间反射，无体积雾，阴影与视距降低。"),
-        TEXT("按 87% 分辨率渲染；实时全局光照与反射、体积雾和较精细的阴影。"),
-        TEXT("按 100% 原生分辨率渲染；完整的实时全局光照与反射、更精细的阴影与特效。对显卡要求最高的常规档。"),
-        TEXT("在极高基础上再提高阴影、光照、视距与纹理预算，面向截图与录像，不建议对局使用。")};
+        TEXT("渲染比例 50% · 最省显卡，画面明显变糊"),
+        TEXT("渲染比例 71% · 光照与阴影简化"),
+        TEXT("渲染比例 87% · 完整实时光照"),
+        TEXT("渲染比例 100% · 对显卡要求最高的常规档"),
+        TEXT("渲染比例 100% · 面向截图录像，不建议对局使用")};
     // The unapplied-draft prompt names what Back does next, so it never just toggles the prompt away and back.
     const TCHAR* const CloseDraftText=TEXT("画面更改尚未应用；其他页已生效的更改会保留。再按“返回”或 Esc 将放弃画面更改并返回。");
     struct FWindowModeOption { EWindowMode::Type Mode; const TCHAR* Name; const TCHAR* Button; };
@@ -131,9 +130,9 @@ namespace
         {
             Scalability::FQualityLevels Uniform=Quality;Uniform.SetFromSingleQualityLevel(Min);Uniform.ResolutionQuality=0.f;
             if(Uniform==Quality)
-            {return FString::Printf(TEXT("默认：%s档效果，渲染分辨率由引擎按显示器分辨率自动选择（分辨率越高比例越低）；改选预设会改用该档的固定渲染比例。"),QualityNames[Min]);}
+            {return FString::Printf(TEXT("默认%s档 · 渲染比例随显示器分辨率自动定"),QualityNames[Min]);}
         }
-        return TEXT("各项画质不属于同一预设；用箭头改选一个预设。");
+        return FString();
     }
     FName OrientationButton(ELDMinimapOrientation Value)
     {return Value==ELDMinimapOrientation::Facing?FName(TEXT("MinimapFacing")):Value==ELDMinimapOrientation::North?FName(TEXT("MinimapNorth")):FName(TEXT("MinimapCamera"));}
@@ -326,8 +325,6 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
         {
             UScrollBox* Scroll=nullptr;UVerticalBox* Content=NewPage(Scroll);
             auto* Page=Tree->ConstructWidget<UVerticalBox>();Page->AddChildToVerticalBox(Scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-            Content->AddChildToVerticalBox(Text(Tree,TEXT("调整窗口模式、分辨率、帧率上限、垂直同步与整体画质；本页更改点击“应用”后生效。"),NoteSize,LDHUDStyle::TextSecondary))
-                ->SetPadding(FMargin(6,16,6,4));
             DisplayUnavailable=Text(Tree,TEXT(""),LabelSize,LDHUDStyle::TextWarning);DisplayUnavailable->SetVisibility(ESlateVisibility::Collapsed);
             Content->AddChildToVerticalBox(DisplayUnavailable)->SetPadding(FMargin(6,12));
             DisplayRows=Tree->ConstructWidget<UVerticalBox>();Content->AddChildToVerticalBox(DisplayRows);
@@ -350,8 +347,8 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
                     EditDisplayDraft();
                 });
             }
-            WindowModeNote=AddRow(Tree,DisplayRows,TEXT("窗口模式"),TEXT("无边框全屏切换窗口最快；独占全屏与窗口化可自由改选分辨率。"),ModeSegs);
-            ResolutionNote=AddRow(Tree,DisplayRows,TEXT("分辨率"),TEXT("窗口化与独占全屏下可选本机支持的分辨率；无边框全屏固定使用桌面分辨率。"),
+            WindowModeNote=AddRow(Tree,DisplayRows,TEXT("窗口模式"),TEXT(""),ModeSegs);
+            ResolutionNote=AddRow(Tree,DisplayRows,TEXT("分辨率"),TEXT(""),
                 Stepper(Tree,TEXT("ResolutionDraftLower"),TEXT("ResolutionDraftHigher"),TEXT("ResolutionDraftValue"),
                     [this](){StepResolution(-1);},[this](){StepResolution(1);}));
             auto* FpsSegs=Tree->ConstructWidget<UHorizontalBox>();
@@ -360,7 +357,7 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
                 const float Limit=Opt.Value;
                 AddSegment(Tree,FpsSegs,Opt.Button,Opt.Label,[this,Limit](){DisplayDraft.FrameRateLimit=Limit;EditDisplayDraft();});
             }
-            FrameRateNote=AddRow(Tree,DisplayRows,TEXT("帧率上限"),TEXT("限制最高帧率以稳定帧耗时与显卡负载；无限制则不主动限帧。"),FpsSegs);
+            FrameRateNote=AddRow(Tree,DisplayRows,TEXT("帧率上限"),TEXT(""),FpsSegs);
             VSyncNote=AddRow(Tree,DisplayRows,TEXT("垂直同步"),VSyncHint,
                 Switch(Tree,TEXT("VSyncDraft"),[this](){DisplayDraft.bVSync=!DisplayDraft.bVSync;EditDisplayDraft();}));
             QualityNote=AddRow(Tree,DisplayRows,TEXT("画质"),QualityHint(DisplayDraft.Quality),Stepper(Tree,TEXT("QualityDraftLower"),TEXT("QualityDraftHigher"),
@@ -382,9 +379,8 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
             });
             BarButton(TEXT("撤销更改"),TEXT("RevertDisplayDraft"),[this]()
             {
-                // A save that still failed keeps its own message beside its retry; otherwise the bar confirms the revert.
+                // A save that still failed keeps its own message beside its retry.
                 RefreshDisplayDraft();
-                if(bDisplayAvailable&&DisplayMessage.IsEmpty()){DisplayMessage=TEXT("已撤销未应用的画面更改。");bDisplayMessageProblem=false;PopulateDisplay();}
             });
             BarButton(TEXT("应用"),TEXT("ApplyDisplayDraft"),[this](){ApplyDisplay();});
             Page->AddChildToVerticalBox(DisplayBar)->SetPadding(FMargin(0,8,0,0));
@@ -398,11 +394,11 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
             // they play.
             struct FBusRow{ELDAudioBus Bus;const TCHAR* Widget;const TCHAR* Label;const TCHAR* Note;};
             static const FBusRow Rows[]={
-                {ELDAudioBus::Master,TEXT("MasterVolume"),TEXT("总音量"),TEXT("全部声音。")},
-                {ELDAudioBus::Music,TEXT("MusicVolume"),TEXT("音乐"),TEXT("背景音乐。")},
-                {ELDAudioBus::Sfx,TEXT("SfxVolume"),TEXT("音效"),TEXT("出手、命中、技能与场景事件。")},
-                {ELDAudioBus::UI,TEXT("UiVolume"),TEXT("界面"),TEXT("按钮、提示与播报。")},
-                {ELDAudioBus::Ambience,TEXT("AmbienceVolume"),TEXT("环境"),TEXT("街道、海浪、山鸟与校园背景声。")}};
+                {ELDAudioBus::Master,TEXT("MasterVolume"),TEXT("总音量"),TEXT("")},
+                {ELDAudioBus::Music,TEXT("MusicVolume"),TEXT("音乐"),TEXT("")},
+                {ELDAudioBus::Sfx,TEXT("SfxVolume"),TEXT("音效"),TEXT("")},
+                {ELDAudioBus::UI,TEXT("UiVolume"),TEXT("界面"),TEXT("")},
+                {ELDAudioBus::Ambience,TEXT("AmbienceVolume"),TEXT("环境"),TEXT("")}};
             for(const FBusRow& Bus:Rows)
             {
                 const int32 Index=int32(Bus.Bus);
@@ -435,14 +431,12 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
             UScrollBox* Scroll=nullptr;UVerticalBox* Content=NewPage(Scroll);
             AddSection(Tree,Content,TEXT("施法"));
             // Quick cast (on by default): < 0.18s tap casts immediately toward the pointer; >= 0.18s hold shows preview and casts on release.
-            AddRow(Tree,Content,TEXT("快速施法"),TEXT("短按不足 0.18 秒立即朝指针施放；按住满 0.18 秒显示瞄准预览并在松开时施放。"),
+            AddRow(Tree,Content,TEXT("快速施法"),TEXT("短按不足 0.18 秒立即施放；按住显示预览，松开施放"),
                 Switch(Tree,TEXT("ToggleQuickCast"),[this](){ChangePreference([](auto& S){S.bQuickCast=!S.bQuickCast;});}));
             // Auto attack after cast (on by default): a completed Q/W cast order continues with an ordinary attack order.
-            AddRow(Tree,Content,TEXT("施法后自动攻击"),TEXT("技能施放完成后继续攻击：对单位技能攻击其目标；对地面/方向技能恢复攻击施法前的可见目标。"),
+            AddRow(Tree,Content,TEXT("施法后自动攻击"),TEXT("对单位技能打其目标；地面/方向技能打施法前的目标"),
                 Switch(Tree,TEXT("ToggleAutoAttackAfterCast"),[this](){ChangePreference([](auto& S){S.bAutoAttackAfterCast=!S.bAutoAttackAfterCast;});}));
             AddSection(Tree,Content,TEXT("按键"));
-            Content->AddChildToVerticalBox(Text(Tree,TEXT("点击右侧按键框，再按下新的键盘按键或鼠标按键即可更改；Esc 取消。"),NoteSize,LDHUDStyle::TextSecondary))
-                ->SetPadding(FMargin(6,0,6,6));
             for(const FLDControlBinding& Binding:ULDControlSettings::Definitions())
             {
                 const FName Id=Binding.Action;
@@ -463,12 +457,12 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
             Distance->AddChildToHorizontalBox(ZoomBox)->SetVerticalAlignment(VAlign_Center);
             Distance->AddChildToHorizontalBox(MakeButton(Tree,TEXT("采用推荐镜头"),[this](){ChangePreference([](auto& S){S.UseRecommendedCameraZoom();});},
                 TEXT("UseRecommendedCameraZoom"),ActionSize))->SetVerticalAlignment(VAlign_Center);
-            AddRow(Tree,Content,TEXT("镜头距离"),FString::Printf(TEXT("推荐 %.1f 米，只修改距离；对局中用鼠标滚轮随时缩放。"),LDCamera::DefaultArmLength/100.f),Distance);
-            AddRow(Tree,Content,TEXT("边缘平移"),TEXT("鼠标移到屏幕边缘时平移镜头。"),
+            AddRow(Tree,Content,TEXT("镜头距离"),FString::Printf(TEXT("推荐 %.1f 米"),LDCamera::DefaultArmLength/100.f),Distance);
+            AddRow(Tree,Content,TEXT("边缘平移"),TEXT(""),
                 Switch(Tree,TEXT("ToggleEdgePan"),[this](){ChangePreference([](auto& S){S.bEdgePan=!S.bEdgePan;});}));
             FollowNote=AddRow(Tree,Content,TEXT("开局镜头跟随"),TEXT(""),
                 Switch(Tree,TEXT("ToggleStartFollow"),[this](){ChangePreference([](auto& S){S.bStartFollowing=!S.bStartFollowing;});}));
-            AddRow(Tree,Content,TEXT("镜头平移速度"),TEXT("键盘与边缘平移时镜头移动的速度，只影响镜头。"),Stepper(Tree,TEXT("SlowerCameraPan"),TEXT("FasterCameraPan"),TEXT("CameraPanValue"),
+            AddRow(Tree,Content,TEXT("镜头平移速度"),TEXT(""),Stepper(Tree,TEXT("SlowerCameraPan"),TEXT("FasterCameraPan"),TEXT("CameraPanValue"),
                 [this](){ChangePreference([](auto& S){S.CameraPanCmPerSec=FMath::Max(S.CameraPanCmPerSec-PanStepCmPerSec,ULDControlSettings::MinCameraPanCmPerSec);});},
                 [this](){ChangePreference([](auto& S){S.CameraPanCmPerSec=FMath::Min(S.CameraPanCmPerSec+PanStepCmPerSec,ULDControlSettings::MaxCameraPanCmPerSec);});}));
             AddPage(Scroll);
@@ -480,45 +474,43 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
             auto* EffectsScale=Tree->ConstructWidget<UHorizontalBox>();
             AddSegment(Tree,EffectsScale,TEXT("CombatEffectsFull"),TEXT("标准"),[this](){ChangePreference([](auto& S){S.bReduceCombatEffects=false;});});
             AddSegment(Tree,EffectsScale,TEXT("CombatEffectsReduced"),TEXT("降低"),[this](){ChangePreference([](auto& S){S.bReduceCombatEffects=true;});});
-            AddRow(Tree,Content,TEXT("战斗特效强度"),TEXT("降低临时冲击闪光、命中火花和施法光效；不影响角色动作、状态标记或战斗结果。"),EffectsScale);
-            AddRow(Tree,Content,TEXT("镜头震动"),TEXT("自己打中目标时镜头沿出手方向轻顿，只影响本地画面。"),
+            AddRow(Tree,Content,TEXT("战斗特效强度"),TEXT("只减闪光、火花和施法光效"),EffectsScale);
+            AddRow(Tree,Content,TEXT("镜头震动"),TEXT(""),
                 Switch(Tree,TEXT("ToggleCameraShake"),[this](){ChangePreference([](auto& S){S.bCameraShake=!S.bCameraShake;});}));
             AddSection(Tree,Content,TEXT("界面"));
             auto* Sizes=Tree->ConstructWidget<UHorizontalBox>();
             AddSegment(Tree,Sizes,TEXT("TextScale100"),TEXT("100%"),[this](){ChangePreference([](auto& S){S.TextScale=1;});});
             AddSegment(Tree,Sizes,TEXT("TextScale125"),TEXT("125%"),[this](){ChangePreference([](auto& S){S.TextScale=1.25f;});});
-            AddRow(Tree,Content,TEXT("文字大小"),TEXT("设置、菜单与 HUD 的文字大小。"),Sizes);
+            AddRow(Tree,Content,TEXT("文字大小"),TEXT(""),Sizes);
             auto* Orientation=Tree->ConstructWidget<UHorizontalBox>();
             for(const ELDMinimapOrientation Option:Orientations)
             {
                 AddSegment(Tree,Orientation,OrientationButton(Option),ULDControlSettings::MinimapOrientationLabel(Option),
                     [this,Option](){ChangePreference([Option](auto& S){S.MinimapOrientation=Option;});});
             }
-            AddRow(Tree,Content,TEXT("小地图朝向"),TEXT("小地图的上方朝向；只旋转显示，不改变能看到的内容。"),Orientation);
-            AddRow(Tree,Content,TEXT("色盲友好血条（红绿色弱）"),TEXT("将己方/友方血条改为高对比度蓝色，敌方血条改为琥珀橙色（Okabe-Ito 配色）。"),
+            AddRow(Tree,Content,TEXT("小地图朝向"),TEXT(""),Orientation);
+            AddRow(Tree,Content,TEXT("色盲友好血条（红绿色弱）"),TEXT("己方蓝、敌方橙"),
                 Switch(Tree,TEXT("ToggleColorblind"),[this](){ChangePreference([](auto& S){S.bColorblindMode=!S.bColorblindMode;});}));
-            AddRow(Tree,Content,TEXT("首局引导"),TEXT("打完第一局就不再提示；重置后下一局再提示一次。"),
+            AddRow(Tree,Content,TEXT("首局引导"),TEXT(""),
                 MakeButton(Tree,TEXT("重置首局引导"),[this]()
                 {
                     LDFirstMatchGuide::Reset();
-                    SetFeedback(TEXT("首局引导已重置，下一局再提示一次。"),false);
+                    SetFeedback(TEXT("下一局再提示一次"),false);
                 },TEXT("ResetFirstMatchGuide"),ActionSize));
             AddSection(Tree,Content,TEXT("诊断"));
-            AddRow(Tree,Content,TEXT("网络诊断"),TEXT("在右上角显示延迟、抖动、丢包与移动校正。"),
+            AddRow(Tree,Content,TEXT("网络诊断"),TEXT(""),
                 Switch(Tree,TEXT("ToggleNetworkDiagnostics"),[this](){ChangePreference([](auto& S){S.bShowNetworkDiagnostics=!S.bShowNetworkDiagnostics;});}));
-            AddRow(Tree,Content,TEXT("FPS 显示"),TEXT("在右上角显示帧率与帧耗时。"),
+            AddRow(Tree,Content,TEXT("FPS 显示"),TEXT(""),
                 Switch(Tree,TEXT("ToggleFPS"),[this](){ChangePreference([](auto& S){S.bShowFPS=!S.bShowFPS;});}));
             // Off in every new world and never saved; only a match world has the HUD that draws it.
             ArtPerformanceRow=RowOf(AddRow(Tree,Content,TEXT("美术性能检测"),
-                TEXT("右上角显示本机每帧 DP、面数估算和视野内粒子数；编辑器里是整个进程的总量，GPU 粒子读数有延迟。不保存。"),
+                TEXT("编辑器里是整个进程的总量，GPU 粒子读数有延迟；不保存"),
                 Switch(Tree,TEXT("ToggleArtPerformance"),[this](){ToggleArtPerformance();})));
             AddPage(Scroll);
         }
         // Effects: one stepper per hit-feel tunable, grouped by its section; a change shows on the next hit.
         {
             UScrollBox* Scroll=nullptr;UVerticalBox* Content=NewPage(Scroll);
-            Content->AddChildToVerticalBox(Text(Tree,TEXT("调整出手轨迹、命中停顿、推镜、闪光、粒子、音效与拟声字，下一次出手或命中即可看到或听到。数值只在本次运行有效，不写入设置文件。"),
-                NoteSize,LDHUDStyle::TextSecondary))->SetPadding(FMargin(6,16,6,4));
             const TConstArrayView<LDHitFeel::FField> Fields=LDHitFeel::Fields();
             const TCHAR* Section=nullptr;
             for(int32 Field=0;Field<Fields.Num();++Field)
@@ -569,7 +561,7 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
             Populate();
         },FMargin(0,0,8,0));
         FooterButton(TEXT("恢复设置文件"),TEXT("RecoverLocalSettings"),[this](){ShowRecoveryConfirmation();},FMargin(0,0,8,0));
-        FooterButton(TEXT("返回（Esc）"),TEXT("Close"),[this](){Close();},FMargin(0));
+        FooterButton(TEXT("返回"),TEXT("Close"),[this](){Close();},FMargin(0));
         RestStyle=Find(Tree,TEXT("Close"))->GetStyle();
         ShowCategory(Category);
     }
@@ -600,8 +592,8 @@ void ULDControlsPanel::ShowCategory(ECategory Next)
 
 void ULDControlsPanel::ShowPageHint()
 {
-    SetFeedback(Category==ECategory::Display?TEXT("本页更改点击“应用”后生效。")
-        :Category==ECategory::Effects?TEXT("本页更改立即生效，只在本次运行有效，不会保存。"):TEXT("本页更改立即生效并自动保存。"),false);
+    // Only the effects page differs from the rest in a way the page does not show: its values are never saved.
+    SetFeedback(Category==ECategory::Effects?TEXT("只在本次运行有效"):TEXT(""),false);
 }
 
 void ULDControlsPanel::SetFeedback(const FString& Message,bool bProblem)
@@ -647,7 +639,7 @@ void ULDControlsPanel::PopulatePreferences()
     {BusValues[Bus]->SetText(FText::FromString(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(100*Applied.BusVolume(ELDAudioBus(Bus))))));}
     ZoomValue->SetText(FText::FromString(FString::Printf(TEXT("%.1f 米"),Applied.Zoom/100.f)));
     Find(WidgetTree,TEXT("UseRecommendedCameraZoom"))->SetIsEnabled(Applied.Zoom!=LDCamera::DefaultArmLength);
-    SetNote(FollowNote,FString::Printf(TEXT("进入对局时镜头跟随自己的角色；对局中按 %s 随时切换。"),*Applied.Label(TEXT("Follow"))),LDHUDStyle::TextSecondary);
+    SetNote(FollowNote,FString::Printf(TEXT("对局中按 %s 切换"),*Applied.Label(TEXT("Follow"))),LDHUDStyle::TextSecondary);
     const float Pan=Applied.GetCameraPanCmPerSec();
     SetStepper(WidgetTree,TEXT("SlowerCameraPan"),TEXT("FasterCameraPan"),TEXT("CameraPanValue"),FString::Printf(TEXT("%.0f cm/s"),Pan),
         Pan>ULDControlSettings::MinCameraPanCmPerSec,Pan<ULDControlSettings::MaxCameraPanCmPerSec);
@@ -672,8 +664,7 @@ void ULDControlsPanel::PopulateEffects()
 
 void ULDControlsPanel::StepEffect(int32 Field,int32 Direction)
 {
-    if(LDHitFeel::Step(Field,Direction))
-    {SetFeedback(FString::Printf(TEXT("%s：%s，下一次出手或命中生效。"),LDHitFeel::Fields()[Field].Label,*LDHitFeel::Current(Field)),false);}
+    LDHitFeel::Step(Field,Direction);
     PopulateEffects();PopulateFooter();
 }
 
@@ -694,7 +685,7 @@ void ULDControlsPanel::PopulateBindings()
         // The row being captured, or the one that just ended a capture, states the result in place.
         if(bCapturing)
         {
-            SetNote(BindingNotes[Index],bCaptureProblem?CaptureResult:FString(TEXT("按下新的键盘按键或鼠标按键；Esc 取消。")),
+            SetNote(BindingNotes[Index],bCaptureProblem?CaptureResult:FString(),
                 bCaptureProblem?LDHUDStyle::TextWarning:LDHUDStyle::TextAccent);
         }
         else if(Id==LastCapture&&!CaptureResult.IsEmpty())
@@ -995,18 +986,19 @@ void ULDControlsPanel::PopulateDisplay()
     const bool bVSyncChanged=AppliedDisplay.bVSync!=DisplayDraft.bVSync;
     const bool bQualityChanged=!(AppliedDisplay.Quality==DisplayDraft.Quality);
     SetNote(WindowModeNote,bModeChanged?FString::Printf(TEXT("已更改，尚未应用（当前生效：%s）"),WindowModeName(AppliedDisplay.WindowMode))
-        :FString(TEXT("无边框全屏切换窗口最快；独占全屏与窗口化可自由改选分辨率。")),
+        :FString(),
         bModeChanged?LDHUDStyle::TextAccent:LDHUDStyle::TextSecondary);
     SetNote(ResolutionNote,bResChanged?FString::Printf(TEXT("已更改，尚未应用（当前生效：%d × %d）"),AppliedDisplay.Resolution.X,AppliedDisplay.Resolution.Y)
-        :FString(bBorderless?TEXT("无边框全屏固定使用桌面分辨率；切到窗口化或独占全屏即可更改。"):TEXT("窗口化与独占全屏下可选本机支持的分辨率。")),
+        :FString(bBorderless?TEXT("无边框全屏固定用桌面分辨率"):TEXT("")),
         bResChanged?LDHUDStyle::TextAccent:LDHUDStyle::TextSecondary);
     SetNote(FrameRateNote,bFpsChanged?FString::Printf(TEXT("已更改，尚未应用（当前生效：%s）"),*FrameRateLabel(AppliedDisplay.FrameRateLimit))
-        :FString(TEXT("限制最高帧率以稳定帧耗时与显卡负载；无限制则不主动限帧。")),
+        :FString(),
         bFpsChanged?LDHUDStyle::TextAccent:LDHUDStyle::TextSecondary);
     SetNote(VSyncNote,bVSyncChanged?FString::Printf(TEXT("已更改，尚未应用（当前生效：%s）"),OnOff(AppliedDisplay.bVSync)):FString(VSyncHint),
         bVSyncChanged?LDHUDStyle::TextAccent:LDHUDStyle::TextSecondary);
-    SetNote(QualityNote,bQualityChanged?FString::Printf(TEXT("已更改，尚未应用（当前生效：%s）\n%s"),*QualityName(AppliedDisplay.Quality),*QualityHint(DisplayDraft.Quality))
-        :QualityHint(DisplayDraft.Quality),
+    const FString Hint=QualityHint(DisplayDraft.Quality);
+    SetNote(QualityNote,bQualityChanged?FString::Printf(TEXT("已更改，尚未应用（当前生效：%s）%s%s"),*QualityName(AppliedDisplay.Quality),Hint.IsEmpty()?TEXT(""):TEXT("\n"),*Hint)
+        :Hint,
         bQualityChanged?LDHUDStyle::TextAccent:LDHUDStyle::TextSecondary);
     auto* Apply=Find(WidgetTree,TEXT("ApplyDisplayDraft"));Apply->SetIsEnabled(CanApply);MarkChosen(Apply,CanApply,RestStyle);
     Find(WidgetTree,TEXT("RevertDisplayDraft"))->SetIsEnabled(bDisplayDraftDirty);
@@ -1026,7 +1018,6 @@ void ULDControlsPanel::PopulateDisplay()
         Color=LDHUDStyle::TextAccent;
     }
     else if(!DisplayMessage.IsEmpty()){Line=DisplayMessage;Color=bDisplayMessageProblem?LDHUDStyle::TextWarning:LDHUDStyle::TextSecondary;}
-    else{Line=TEXT("没有未应用的更改。");}
     DisplayFeedback->SetText(FText::FromString(Line));DisplayFeedback->SetColorAndOpacity(Color);
     DisplayBar->SetBrush(Face(bDisplayDraftDirty?BarPendingFill:BarFill,bDisplayDraftDirty?ChosenEdge:HairlineColor));
     // A display reset's failure in the footer is answered once the bar no longer reports a display problem.
@@ -1095,7 +1086,7 @@ void ULDControlsPanel::KeepDisplayTrial()
 {
     if(Child!=EChildConfirmation::DisplayTrial){return;}
     TrialEndsAt=0;ShowChild(EChildConfirmation::None);
-    DisplayMessage=TEXT("新的画面设置已保留。");bDisplayMessageProblem=false;PopulateDisplay();
+    DisplayMessage.Reset();bDisplayMessageProblem=false;PopulateDisplay();
     if(bCloseAfterTrial){bCloseAfterTrial=false;ForceClose();}
 }
 void ULDControlsPanel::RevertDisplayTrial()
@@ -1122,7 +1113,7 @@ void ULDControlsPanel::ConfirmResetDefaults()
     if(ResetCategory==ECategory::Effects)
     {
         LDHitFeel::ResetAll();
-        SetFeedback(TEXT("恢复“特效”页默认值：已恢复试玩初值。"),false);
+        ShowPageHint();
         PopulateEffects();PopulateFooter();
         return;
     }
@@ -1132,7 +1123,8 @@ void ULDControlsPanel::ConfirmResetDefaults()
     if(ResetCategory==ECategory::Display)
     {
         RestoreDisplayDefaults(*Instance);
-        SetFeedback(Prefix+DisplayMessage,bDisplayMessageProblem);
+        // A verified save has no message of its own; only something to report gets the page prefix.
+        SetFeedback(DisplayMessage.IsEmpty()?FString():Prefix+DisplayMessage,bDisplayMessageProblem);
         bFeedbackFromDisplay=true;
         return;
     }
@@ -1145,7 +1137,7 @@ void ULDControlsPanel::ConfirmResetDefaults()
     Draft->ResetPreferenceGroup(Group);
     const auto Result=Instance->ApplyLocalSettings(*Draft);
     if(Group==ELDPreferenceGroup::Controls){LastCapture=NAME_None;CaptureResult.Reset();bCaptureProblem=false;}
-    SetFeedback(Prefix+Result.Message,!Result.IsSaved()&&Result.Status!=ELDLocalSettingsSaveStatus::NoChanges);
+    SetFeedback(Result.Message.IsEmpty()?FString():Prefix+Result.Message,!Result.IsSaved()&&Result.Status!=ELDLocalSettingsSaveStatus::NoChanges);
     Populate();
 }
 
@@ -1200,7 +1192,7 @@ void ULDControlsPanel::BeginCapture(FName Action)
 }
 void ULDControlsPanel::EndCapture()
 {
-    LastCapture=Capture;Capture=NAME_None;CaptureResult=TEXT("按键未更改。");bCaptureProblem=false;
+    LastCapture=Capture;Capture=NAME_None;CaptureResult.Reset();bCaptureProblem=false;
     PopulateBindings();
 }
 bool ULDControlsPanel::Close()
@@ -1325,20 +1317,16 @@ FReply ULDControlsPanel::CaptureKey(FKey Key)
         :FLDLocalSettingsSaveResult{ELDLocalSettingsSaveStatus::Invalid,TEXT("本地设置的所有者不可用。")};
     const bool bApplied=PC->Controls->Key(Action)==Key;
     bCaptureProblem=!bApplied;
+    // The key itself shows on the row; only a swap with another action, which changed a second row, is named.
     if(bApplied)
     {
-        CaptureResult=SwappedLabel.IsEmpty()
-            ?FString::Printf(TEXT("已改为 %s。"),*PC->Controls->Label(Action))
-            :FString::Printf(TEXT("已改为 %s（已与 [%s] 互换键位）。"),*PC->Controls->Label(Action),*SwappedLabel);
+        CaptureResult=SwappedLabel.IsEmpty()?FString():FString::Printf(TEXT("已与 [%s] 互换"),*SwappedLabel);
     }
     else
     {
         CaptureResult=TEXT("按键未更改：")+Result.Message;
     }
-    const FString FooterText=(!SwappedLabel.IsEmpty()&&bApplied&&Result.IsSaved())
-        ?FString::Printf(TEXT("已与 [%s] 互换键位 · %s"),*SwappedLabel,*Result.Message)
-        :Result.Message;
-    SetFeedback(FooterText,!Result.IsSaved()&&Result.Status!=ELDLocalSettingsSaveStatus::NoChanges);
+    SetFeedback(Result.Message,!Result.IsSaved()&&Result.Status!=ELDLocalSettingsSaveStatus::NoChanges);
     Populate();
     return FReply::Handled();
 }

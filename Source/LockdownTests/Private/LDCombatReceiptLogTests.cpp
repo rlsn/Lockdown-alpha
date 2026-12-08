@@ -76,12 +76,12 @@ bool FLDCombatReceiptBurstTest::RunTest(const FString& Parameters)
     Frame={Broke,Again,Foreign,Range};
     uint64 Told=0;
     TestEqualSensitive(TEXT("Each distinct notice of the frame is told once in arrival order"),LDHUD::CombatReceiptsNotice(Frame,4,1,Told),
-        TEXT("角色技能 1 未执行：")+LDHUD::CombatRejectText(ELDCombatReject::Cooldown)+TEXT(" · ")+LDTerms::ProtectionRemoved()+TEXT(" · 角色技能 2 未执行：")
+        TEXT("Q：")+LDHUD::CombatRejectText(ELDCombatReject::Cooldown)+TEXT(" · ")+LDTerms::ProtectionRemoved()+TEXT(" · W：")
         +LDHUD::CombatRejectText(ELDCombatReject::OutOfRange));
     TestEqual(TEXT("The told protection is remembered"),Told,uint64(5));
     Frame={Broke};
     TestEqualSensitive(TEXT("The same lost protection is not told twice"),LDHUD::CombatReceiptsNotice(Frame,4,1,Told),
-        TEXT("角色技能 1 未执行：")+LDHUD::CombatRejectText(ELDCombatReject::Cooldown));
+        TEXT("Q：")+LDHUD::CombatRejectText(ELDCombatReject::Cooldown));
     Frame={Foreign};
     TestTrue(TEXT("Another match's receipt tells nothing"),LDHUD::CombatReceiptsNotice(Frame,4,1,Told).IsEmpty());
 

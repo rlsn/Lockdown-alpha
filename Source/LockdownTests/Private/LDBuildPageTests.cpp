@@ -548,7 +548,7 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
         const int32 Shelf=Model.Shop.IndexOfByPredicate([](const LDBuildRing::FShopItem& Item){return Item.Kind==ELDShopItemKind::Card;});
         const int32 Offer=Model.Shop.IndexOfByPredicate([](const LDBuildRing::FShopItem& Item){return Item.Slot==FLDBuildCommand::ShopSkillPointSlot;});
         TestTrue(TEXT("A shelf card above the points is not affordable"),Shelf!=INDEX_NONE&&!Model.Shop[Shelf].bAffordable);
-        TestTrue(TEXT("The build-card offer is marked final"),Offer!=INDEX_NONE&&Model.Shop[Offer].bFinal&&Model.Shop[Offer].Note.Contains(TEXT("不能撤回")));
+        TestTrue(TEXT("The build-card offer is marked final"),Offer!=INDEX_NONE&&Model.Shop[Offer].bFinal&&Model.Shop[Offer].Note.Contains(TEXT("限购")));
         if(Shelf!=INDEX_NONE)
         {
             const ULDWorkshop::FInfo Info=Page->InfoOf(ULDWorkshop::FHit{EHit::Shop,INDEX_NONE,Shelf});
@@ -745,7 +745,7 @@ bool FLDBuildPageStatsTest::RunTest(const FString& Parameters)
     Show();
     const ULDWorkshop::FInfo Boosted=HitterInfo();
     TestTrue(TEXT("A raised damage gets a cyan line naming the bonus and its end"),!Boosted.NowLines.IsEmpty()&&Algo::AllOf(Boosted.NowLines,[&Boosted](int32 Line)
-        {return Boosted.Formula.IsValidIndex(Line)&&Boosted.Formula[Line].StartsWith(TEXT("现在 "))&&Boosted.Formula[Line].Contains(TEXT("4 秒后回到"));}));
+        {return Boosted.Formula.IsValidIndex(Line)&&Boosted.Formula[Line].StartsWith(TEXT("现在 "))&&Boosted.Formula[Line].Contains(TEXT("4 秒后回 "));}));
     TArray<FString> Kept=Boosted.Formula;
     for(int32 Line=Boosted.NowLines.Num()-1;Line>=0;--Line){Kept.RemoveAt(Boosted.NowLines[Line]);}
     TestEqual(TEXT("The card's own lines stay on the permanent build"),FString::Join(Kept,TEXT("\n")),FString::Join(Plain.Formula,TEXT("\n")));
@@ -758,7 +758,7 @@ bool FLDBuildPageStatsTest::RunTest(const FString& Parameters)
     const auto HasTemporary=[](const ULDWorkshop::FInfo& Info)
     {return Info.Steps.ContainsByPredicate([](const LDHUD::FStatSheetStep& Step){return Step.Source==LDHUD::EStatSource::Temporary;});};
     const ULDWorkshop::FInfo Row=Page->InfoOf(ULDWorkshop::FHit{EHit::Sheet,INDEX_NONE,AD});
-    TestTrue(TEXT("The row's popover is its waterfall down to 现在, with its rule"),Row.Name==Model.Rows[AD].Name&&Row.Steps.Num()>=3&&!Row.Rule.IsEmpty()
+    TestTrue(TEXT("The row's popover is its waterfall down to 现在"),Row.Name==Model.Rows[AD].Name&&Row.Steps.Num()>=3
         &&HasTemporary(Row)&&Row.Steps.Last().Label==TEXT("现在"));
     Page->Click(ULDWorkshop::FHit{EHit::SheetMode,INDEX_NONE,1},false);
     TestTrue(TEXT("只看永久 drops the temporary steps"),Page->bPermanentOnly&&!HasTemporary(Page->InfoOf(ULDWorkshop::FHit{EHit::Sheet,INDEX_NONE,AD})));

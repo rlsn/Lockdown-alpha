@@ -452,14 +452,15 @@ FLDLocalSettingsSaveResult ULDGameInstance::SetAppliedBusVolume(ELDAudioBus Bus,
     }
     ApplyAudioPreferences();
     RequestLocalSettingsFlush();
-    // Nothing is written yet; a recovery-gated file is not replaced by the coming flush either.
+    // Nothing is written yet; a recovery-gated file is not replaced by the coming flush either, which is the only case
+    // worth a message (the slider already shows the applied value).
     const TCHAR* const Names[] = { TEXT("主音量"), TEXT("音乐音量"), TEXT("音效音量"), TEXT("界面音量"), TEXT("环境音量") };
     static_assert(UE_ARRAY_COUNT(Names) == LDAudio::BusCount, "Every bus needs its settings name.");
     const TCHAR* Name = Names[int32(Bus)];
     const int32 Percent = FMath::RoundToInt(100 * LocalControlSettings->BusVolume(Bus));
     LocalSettingsMessage = LocalControlSettings->NeedsRecovery()
         ? FString::Printf(TEXT("%s %d%% 已在本次运行中应用；原设置文件保持不变，请先在设置中确认替换再保存。"), Name, Percent)
-        : FString::Printf(TEXT("%s %d%% 已应用，稍后自动保存。"), Name, Percent);
+        : FString();
     return { ELDLocalSettingsSaveStatus::NoChanges, LocalSettingsMessage };
 }
 

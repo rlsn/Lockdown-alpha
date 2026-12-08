@@ -91,7 +91,7 @@ constexpr float CalloutKsRow=19.f;
 constexpr float CalloutRuleRow=17.f;
 constexpr float CalloutRuleWrap=232.f;
 // The stat ring's keys, told once on its hover detail (ULDWorkshop::Click, EHit::Stat; ULDStatBar::Allocate's modifiers).
-const TCHAR* const RingKeysLine=TEXT("左键 +1 · 右键/Shift +5 · Ctrl 补到下一档");
+const TCHAR* const RingKeysLine=TEXT("右键/Shift +5 · Ctrl 补到下一档");
 constexpr int32 RingBurst=5;           // a right click on a wedge
 constexpr double RingOpenTime=.115;    // cursor-outward bloom
 constexpr double RingCloseTime=.082;   // inward collapse on key release
@@ -1871,9 +1871,13 @@ void ULDWorkshop::PaintTree(FPainter& P) const
             else{Glass::Rim(P,Icon,U,1.f,Glass::Ice.CopyWithNewOpacity(.3f),3.f);P.Text(Option.Name.Left(1),Icon.GetCenter(),Face(EFace::Heavy,15.f,F),Glass::Ice,FVector2D(.5,.5));}
             TX=float(Icon.Max.X)+10.f*U;
             TX+=float(P.Text(Option.Name,FVector2D(TX,MidY),Face(EFace::Heavy,17.f,F),Glass::Ice,FVector2D(0.,.5)).X)+10.f*U;
-            const float Right=float(Node.Max.X)-(Option.bCurrent?28.f:8.f)*U;
-            P.Text(OneLine(Option.Line(Content),Face(EFace::Regular,14.f,F),FMath::Max(20.f*U,Right-TX)),FVector2D(TX,MidY),Face(EFace::Regular,14.f,F),Glass::Mist,FVector2D(0.,.5));
+            // The current one shows only its ✓.
             if(Option.bCurrent){P.Text(TEXT("✓"),FVector2D(Node.Max.X-10.f*U,MidY),Face(EFace::Heavy,17.f,F),Glass::Ember,FVector2D(1.,.5));}
+            else
+            {
+                const float Right=float(Node.Max.X)-8.f*U;
+                P.Text(OneLine(Option.Line(Content),Face(EFace::Regular,14.f,F),FMath::Max(20.f*U,Right-TX)),FVector2D(TX,MidY),Face(EFace::Regular,14.f,F),Glass::Mist,FVector2D(0.,.5));
+            }
         }
         if(bHot){P.Fill(RectOf(FBox2D(FVector2D(Node.Min.X,Node.Min.Y+6.f*U),FVector2D(Node.Min.X+3.f*U,Node.Max.Y-6.f*U))),Accent);}
     }
@@ -2539,8 +2543,13 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
     {
         Out.Formula=Kept.Lines;
         if(Lasting==Latest.Stats||Kept.Lines.Num()!=Now.Lines.Num()){return;}
-        const FString Clause=Latest.Combat?LDHUD::TemporaryClause(LDHUD::TemporaryViews(Content,*Latest.Combat,Latest.NowMs))
-            :FString(TEXT("含临时加成，结束后"));
+        // "上头，4 秒后" for one source, "结束后" otherwise.
+        FString Clause=TEXT("结束后");
+        if(Latest.Combat)
+        {
+            const TArray<LDHUD::FTemporaryView> Bonuses=LDHUD::TemporaryViews(Content,*Latest.Combat,Latest.NowMs);
+            if(Bonuses.Num()==1){Clause=FString::Printf(TEXT("%s，%lld 秒后"),*Bonuses[0].Name,FMath::Max<int64>(1,(Bonuses[0].LeftMs+999)/1000));}
+        }
         // A formula's total: the last word before " = ".
         const auto TotalOf=[](const FString& Line)
         {
@@ -2554,7 +2563,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const FString From=TotalOf(Kept.Lines[Index]),To=TotalOf(Now.Lines[Index]);
             if(Kept.Lines[Index]==Now.Lines[Index]||From.IsEmpty()||To.IsEmpty()||From==To){continue;}
             Out.NowLines.Add(Out.Formula.Num());
-            Out.Formula.Add(FString::Printf(TEXT("现在 %s · %s回到 %s"),*To,*Clause,*From));
+            Out.Formula.Add(FString::Printf(TEXT("现在 %s（%s回 %s）"),*To,*Clause,*From));
         }
     };
     // A card: its sentence's parts as gain lines, the costs it adds on its suggested row, the row and the changed numbers.
@@ -2582,7 +2591,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         WithNow(Formula,LDHUD::CardFormula(Content,Definition,Latest.Stats,Copies,NonAttackOf(TargetHost),
             HostMode.IsSet()?&HostMode.GetValue():nullptr,HostShapeOf(TargetHost,Definition)));
         Out.Inert=Formula.Inert;
-        if(Copies>1){Out.Stack=FString::Printf(TEXT("装上后叠加 ×%d"),Copies)+(Formula.Stack.Contains(TEXT("相加"))?FString(TEXT("：上面的数值已按份数相加")):FString());}
+        if(Copies>1){Out.Stack=FString::Printf(TEXT("叠加 ×%d"),Copies);}
         // BD-03: what this copy adds by the craft merge itself (nothing, or only up to a per-hit layer cap).
         if(Copies>1&&Content&&HostMode.IsSet())
         {
@@ -2691,7 +2700,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
                 {Out.Costs.Add(LDTerms::WorkshopFullHint(Ring.Capacity));}
                 Out.Hint=TEXT("构筑满了：点击收进背包 · 再在背包里点它、点一张已装的牌替换");
             }
-            else{Out.Hint=Option->Target.IsEmpty()?FString(TEXT("右键：只收进背包")):FString::Printf(TEXT("点击：装到 %s · 拖到别的技能 · 右键：只收进背包"),*Option->Target);}
+            else{Out.Hint=TEXT("右键：只收进背包");}
         }
         break;
     case EHit::Hand:
@@ -2700,8 +2709,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const FCard& Card=Ring.Hand[Hit.Index];
             CardInfo(Card.Definition,Card.TargetHost,Card.Target);
             const bool bFull=Ring.Capacity>0&&Ring.Installed>=Ring.Capacity;
-            Out.Hint=bFull?FString(TEXT("构筑满了：点击拿起，再点一张已装的牌替换它 · 左上角勾选：卖出"))
-                :Card.Target.IsEmpty()?FString(TEXT("左上角勾选：卖出或三换一")):FString::Printf(TEXT("点击：装到 %s · 拖到别的技能 · 左上角勾选：卖出"),*Card.Target);
+            if(bFull){Out.Hint=TEXT("构筑满了：点击拿起，再点一张已装的牌替换它");}
         }
         break;
     case EHit::Installed:
@@ -2730,7 +2738,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             if(Content){Out.Formula.Append(LDWorkshop::CardTargetNotes(*Content,Card.Definition));}
             // What it adds to this skill's cost and what each release costs you, in red.
             Out.Costs.Append(Formula.FlatCosts);Out.Costs.Append(Formula.Costs);
-            Out.Hint=TEXT("点击：退回背包 · 拖到别的技能换位");
+            Out.Hint=TEXT("点击退回背包");
         }
         break;
     case EHit::Row:
@@ -2744,24 +2752,22 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
                 Out.Name=Craft.Name;Out.Kind=Host.Key;Out.Body=FString::Join(Craft.Lines,TEXT("\n"));
                 if(!Host.bCastable){Out.Costs.Add(FString::Printf(TEXT("劲耗超过劲条 %s，放不出来"),*Points(Content->Parameters.Momentum.MaxP2)));}
             }
-            else if(Host.bLocked){Out.Name=Host.Key;Out.Body=FString::Printf(TEXT("R%d 休息时解锁。"),Host.UnlockRest);}
         }
         break;
     case EHit::Reroll:
-        Out.Name=TEXT("重抽");Out.Kind=FString::Printf(TEXT("剩 %d 次"),Ring.Rerolls);
-        Out.Body=TEXT("只换这一批的候选牌；次数所有批次共用。");
+        Out.Name=TEXT("重抽");Out.Body=TEXT("次数所有批次共用");
         break;
     case EHit::Stash:
-        Out.Name=TEXT("暂存");Out.Body=TEXT("这一批移到最后并收起，牌不会丢，之后随时再领。");
+        Out.Name=TEXT("暂存");Out.Body=TEXT("移到最后，之后再领");
         break;
     case EHit::Sell:
         Out.Name=TEXT("卖出");
-        Out.Body=Content?FString::Printf(TEXT("勾选的闲置牌每张换 ◆%d 属性点。"),Content->Parameters.Cards.SellPoints)
+        Out.Body=Content?FString::Printf(TEXT("每张 ◆%d"),Content->Parameters.Cards.SellPoints)
             :FString(TEXT("内容未就绪，卖出价未知。"));
         break;
     case EHit::Trade:
         Out.Name=TEXT("三换一");
-        Out.Body=FString::Printf(TEXT("正好勾选 %d 张闲置牌，换一组构筑牌三选一（只出装得上的牌）。"),LDProgression::CardTradeCount);
+        Out.Body=TEXT("换一组装得上的构筑牌三选一");
         break;
     case EHit::More:
         if(Ring.Hosts.IsValidIndex(Hit.Host)&&Layout.Strips.IsValidIndex(Hit.Host)&&Hit.Index>=0&&Hit.Index<2)
@@ -2788,7 +2794,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const FRingCallout Callout=BuildRingCallout(Hit.Index);
             Out.Name=Callout.StatName+TEXT(" ")+Callout.FromPoints+Callout.ToPoints;
             Out.Kind=Callout.MilestoneHead;
-            if(Ring.Unspent<=0){Out.Changes.Add(TEXT("没有可用点；再得 1 点时："));}
+            if(Ring.Unspent<=0){Out.Changes.Add(TEXT("下 1 点："));}
             Out.Changes.Append(Callout.Lines);
             if(Callout.Lines.IsEmpty())
             {
@@ -2816,8 +2822,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
                 }
                 CardInfo(Item.Id,ShopHost,ShopTarget);
             }
-            else{Out.Name=Item.Name;Out.Body=TEXT("一组构筑牌三选一；没有能装的白板技能时改为普通牌。");}
-            if(!Ring.bShopOpen){Out.Costs.Add(TEXT("休息开放"));}
+            else{Out.Name=Item.Name;Out.Body=TEXT("没有能装的白板技能时改为普通牌");}
             // FB-06: the price against the points, and whether the purchase can be taken back.
             if(!Item.bSold)
             {
@@ -2836,11 +2841,9 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         }
         break;
     case EHit::ShopRefresh:
-        Out.Name=TEXT("刷新货架");Out.Kind=FString::Printf(TEXT("◆%d"),Ring.RefreshPrice);
-        Out.Body=TEXT("换一批货架上的牌。");
-        if(!Ring.bShopOpen){Out.Costs.Add(TEXT("休息开放"));}
-        else if(Ring.Unspent<Ring.RefreshPrice){Out.Costs.Add(FString::Printf(TEXT("点数不够：要 ◆%d，手上 ◆%lld"),Ring.RefreshPrice,Ring.Unspent));}
-        Out.Hint=TEXT("刷新后不能撤回，花掉的点数不退");
+        Out.Name=TEXT("刷新货架");
+        if(Ring.bShopOpen&&Ring.Unspent<Ring.RefreshPrice){Out.Costs.Add(FString::Printf(TEXT("点数不够：要 ◆%d，手上 ◆%lld"),Ring.RefreshPrice,Ring.Unspent));}
+        Out.Hint=TEXT("不能撤回");
         break;
     default: break;
     }
@@ -3497,7 +3500,6 @@ void ULDWorkshop::PaintPageBar(FPainter& P) const
             P.Text(Each.Hit.Index<0?TEXT("‹"):TEXT("›"),Each.Box.GetCenter(),Face(EFace::Heavy,20.f,F),Ink,FVector2D(.5,.5));
         }
         P.Text(FString::Printf(TEXT("%d / %d"),PageShown()+1,PageCount()),FVector2D(L.PageBar.Max.X-60.f*U,L.PageBar.GetCenter().Y),Face(EFace::Figure,18.f,F),Glass::Mist,FVector2D(.5,.5));
-        if(Tab==ETab::Offers){P.Text(FString::Printf(TEXT("共 %d 批"),Shown.Num()),FVector2D(L.PageBar.Min.X,L.PageBar.GetCenter().Y),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));}
     }
 }
 
@@ -3507,15 +3509,9 @@ void ULDWorkshop::PaintLibrary(FPainter& P) const
     const float U=L.U,F=L.F;
     const FHit Shown0=Focus();
     const double Now=UiNow();
-    const float Y0=L.BodyTop+ActionLine*.5f*U;
     if(Ring.Hand.IsEmpty())
     {
         P.Text(TEXT("背包空着"),FVector2D(L.Right.Min.X,L.BodyTop+(ActionLine+30.f)*U),Face(EFace::Regular,16.f,F),Glass::Dim,FVector2D(0.,.5));
-    }
-    else if(!Marked.IsEmpty())
-    {
-        // Only what is: how many are marked (the marks and the two buttons speak for themselves).
-        P.Text(FString::Printf(TEXT("已选 %d 张"),Marked.Num()),FVector2D(L.Right.Min.X,Y0),Face(EFace::Regular,15.f,F),Glass::Ice,FVector2D(0.,.5));
     }
     for(const FLayout::FGroupHead& Head:L.Groups){PaintGroupHead(P,Head.Box,Head.Group,Head.Count,U,F);}
     // The cells first, then the marks over them.
@@ -3777,7 +3773,7 @@ void ULDWorkshop::PaintSheet(FPainter& P) const
         P.Text(OneLine(FString::Join(Parts,TEXT(" · ")),Small,FMath::Max(20.f*U,RX+RW-SubX-4.f*U)),FVector2D(SubX,MidY+2.f*U),Small,
             bNow?SheetCyan.CopyWithNewOpacity(.85f):Glass::Mist,FVector2D(0.,.5));
     }
-    // The legend: the five sources, and what a row does on hover.
+    // The legend: the five sources.
     {
         const float Y=Bottom+SheetLegend*.5f*U;
         float X=RX;
@@ -3791,7 +3787,6 @@ void ULDWorkshop::PaintSheet(FPainter& P) const
             if(Legend[Index]==LDHUD::EStatSource::Temporary){Stripes(P,Swatch,5.f*U,1.5f*U,FLinearColor(FColor(0x1D,0x6A,0x73)));}
             X+=18.f*U+float(P.Text(Names[Index],FVector2D(X+18.f*U,Y),Small,Glass::Mist,FVector2D(0.,.5)).X)+16.f*U;
         }
-        P.Text(TEXT("悬停或点一行看来源"),FVector2D(RX+RW,Y),Small,Glass::Dim,FVector2D(1.,.5));
     }
 }
 

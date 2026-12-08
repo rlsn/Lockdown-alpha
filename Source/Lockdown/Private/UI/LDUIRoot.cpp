@@ -246,7 +246,7 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         Column->AddChildToVerticalBox(Logo(LDTerms::Winner,150.f,LDBroadcast::Orange))->SetPadding(FMargin(0,-8,0,0));
         FrontendLogo=Column;
     }
-    // The menu: 开始 is the only orange slab (its grey note says what it leads to); every other row is plain until the pointer
+    // The menu: 开始 is the only orange slab; every other row is plain until the pointer
     // or the keyboard focus turns it into the white block. A short grey state on a row's right is read from local data only.
     MainMenu=WidgetTree->ConstructWidget<UVerticalBox>();
     Column->AddChildToVerticalBox(MainMenu)->SetPadding(FMargin(0,16,0,0));
@@ -293,8 +293,8 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         return Side;
     };
     StartButton=MakeButton(TEXT("开始"),TEXT("Start"),[this](){ShowStartPage(true);});
-    Row(StartButton,TEXT("开房 · 加入"),true);
-    Row(MakeButton(LDTerms::HowTo,TEXT("HowTo"),[this](){OpenHowTo();}),FString::Printf(TEXT("%d 张卡"),LDTerms::HowToCards),false);
+    Row(StartButton,FString(),true);
+    Row(MakeButton(LDTerms::HowTo,TEXT("HowTo"),[this](){OpenHowTo();}),FString(),false);
     CodexState=Row(MakeButton(LDTerms::ChainCodex,TEXT("ChainCodex"),[this](){OpenCodex();}),FString(),false);
     BlueprintState=Row(MakeButton(LDTerms::BuildBlueprint,TEXT("MenuBuildBlueprint"),[this]()
     {
@@ -323,7 +323,7 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         Caption->RemoveFromParent();
         auto* Card=WidgetTree->ConstructWidget<UVerticalBox>();
         Card->AddChildToVerticalBox(Caption);
-        Card->AddChildToVerticalBox(DesignText(TEXT("断线前那局还在打 · 你的身体还在原地"),22.f,LDBroadcast::Grey,LDUIFonts::ERole::Body))->SetPadding(FMargin(0,6,0,0));
+        Card->AddChildToVerticalBox(DesignText(TEXT("你的身体还在场上"),22.f,LDBroadcast::Grey,LDUIFonts::ERole::Body))->SetPadding(FMargin(0,6,0,0));
         TWeakObjectPtr<ULDCommandButton> Weak(Reconnect);
         auto* Face=Painted(WidgetTree,Card,FMargin(36,22,28,22),[Weak](const LDUIPaint::FContext& Paint)
         {
@@ -439,7 +439,7 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
     Add(Content,StartPage,0);
     Add(StartPage,PageTitle(TEXT("开始")),6);
     Add(StartPage,Label(TEXT("名称"),LDHUDStyle::TypeText,LDBroadcast::Grey),2);
-    NameBox=MakeTextBox(FString::Printf(TEXT("输入你的名称（必填，最多 %d 个字符）"),ULDControlSettings::MaxPlayerNameChars),TEXT("PlayerName"));
+    NameBox=MakeTextBox(FString::Printf(TEXT("最多 %d 个字"),ULDControlSettings::MaxPlayerNameChars),TEXT("PlayerName"));
     if(PC.Controls){NameBox->SetText(FText::FromString(PC.Controls->PlayerName));}
     Add(StartPage,NameBox,4);
     // Two cards side by side, 我开房 and 我加入, each with its one primary button; while its attempt runs a ring turns on the card,
@@ -504,7 +504,6 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         UVerticalBox* Body=nullptr;
         UHorizontalBoxSlot* JoinSlot=Cards->AddChildToHorizontalBox(Card(TEXT("我加入"),nullptr,Body));
         JoinSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));JoinSlot->SetPadding(FMargin(16,0,0,0));
-        Add(Body,Label(TEXT("房主地址"),LDHUDStyle::TypeText,LDBroadcast::Grey),2);
         auto* EndpointRow=WidgetTree->ConstructWidget<UHorizontalBox>();
         Add(Body,EndpointRow,4);
         AddressBox=MakeTextBox(TEXT("房主 IP"),TEXT("JoinAddress"));
@@ -845,9 +844,6 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
         auto* Body=WidgetTree->ConstructWidget<UVerticalBox>();
         RulesPanel->SetContent(Painted(WidgetTree,Body,FMargin(28,22,28,24),[](const LDUIPaint::FContext& Paint)
         {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,FBox2D(FVector2D::ZeroVector,FVector2D(Paint.Geometry.GetLocalSize())),LDBroadcast::Ink.CopyWithNewOpacity(.94f));}));
-        RulesTitle=LDWidgets::Text(WidgetTree,TEXT("规则速查"),Scaled(30),NAME_None,LDUIFonts::ERole::Title);
-        RulesTitle->SetColorAndOpacity(LDBroadcast::White);
-        Body->AddChildToVerticalBox(RulesTitle)->SetPadding(FMargin(0,0,0,12));
         auto* Tabs=WidgetTree->ConstructWidget<UHorizontalBox>();
         for(int32 Tab=0;Tab<int32(LDHUD::ERulesTab::Count);++Tab)
         {
@@ -1196,8 +1192,8 @@ void ULDUIRoot::TickFrontend(ALDPlayerController& PC)
         }
         else if(Draft->Attempt!=ELDFrontendAttempt::None&&!TravelInFlight())
         {
-            Draft->Notice=Draft->Attempt==ELDFrontendAttempt::Join?TEXT("连接已结束，没收到原因。核对房主地址，再加入一次。")
-                :TEXT("房间没开起来，也没收到原因。再点一次「创建房间」；还不行就重启游戏。");
+            Draft->Notice=Draft->Attempt==ELDFrontendAttempt::Join?TEXT("连接已结束，没收到原因。核对房主地址。")
+                :TEXT("房间没开起来，也没收到原因。反复失败就重启游戏。");
             Draft->NoticeFor=Draft->Attempt;
             Draft->Attempt=ELDFrontendAttempt::None;
             Draft->Endpoint.Reset();
@@ -1408,7 +1404,7 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
     // The ready count over the action: guests only (the Host is exempt). A room without guests says who is in it.
     const bool bAlone=GuestTotal==0&&Lobby.AICount==0;
     SetLine(LobbyMeterFigure,bCurrent&&GuestTotal>0?FString::Printf(TEXT("%d/%d"),GuestReady,GuestTotal):FString());
-    SetLine(LobbyMeterLabel,!bCurrent?FString():GuestTotal>0?FString(TEXT("真人已准备")):bAlone?FString(TEXT("没有对手 · 练习模式")):FString(TEXT("只有你一位真人")));
+    SetLine(LobbyMeterLabel,!bCurrent?FString():GuestTotal>0?FString(TEXT("真人已准备")):bAlone?FString(TEXT("没有对手 · 练习模式")):FString());
     // What still blocks the start, named: the guests not ready yet, the server's own reason, or the Host's turn.
     FString ReasonLine;
     FLinearColor ReasonInk=LDBroadcast::Orange;
@@ -1498,7 +1494,7 @@ void ULDUIRoot::RefreshBumper(const ALDPlayerController& PC,const ALDGameState* 
     {
         bWant=true;bProblem=true;
         const FString Back=PC.Controls?PC.Controls->Label(TEXT("Back")):FString(TEXT("Esc"));
-        Status=FString::Printf(TEXT("房间出错停了。按 %s 打开菜单，离开房间回主菜单。"),*Back);
+        Status=FString::Printf(TEXT("房间出错停了 · 按 %s 离开"),*Back);
     }
     else if(bPlaying&&!bOwnLoaded&&(bStarted||BumperShownAt>=0.)){bWant=true;}
     if(bWant||bStarted)
@@ -1696,8 +1692,8 @@ void ULDUIRoot::RebuildRoster(const ALDGameState& Public,const FGuid& Self,bool 
         {
             const FLDResultRow* Row=LDCapture::PreviousLobbyResult(Public.MatchResult,Lobby,Member);
             UWidget* Previous=Row?LDResultBuild::Make(WidgetTree,Row->Build,ResultDefinitions(),180.f,40.f,AppliedTextScale)
-                :static_cast<UWidget*>(DesignText(bPreviousReady?TEXT("暂无上局构筑"):TEXT("上局构筑同步中…"),15.f,LDBroadcast::Grey,LDUIFonts::ERole::Body));
-            Place(LDWidgets::Fit(WidgetTree,Previous),X,-FeetLift-8.f,FVector2D(.5f,1.f),110);
+                :!bPreviousReady?static_cast<UWidget*>(DesignText(TEXT("上局构筑同步中…"),15.f,LDBroadcast::Grey,LDUIFonts::ERole::Body)):nullptr;
+            if(Previous){Place(LDWidgets::Fit(WidgetTree,Previous),X,-FeetLift-8.f,FVector2D(.5f,1.f),110);}
         }
         // The plate: the name and, under it, who this is (你 · 房主, 已准备 ✓, 未准备, AI).
         enum class EPlate : uint8 {Ready,Waiting,Host,AI};
@@ -1777,7 +1773,8 @@ void ULDUIRoot::OpenCodex()
     TArray<FLDChainCodexEntry> Entries=LDChainCodex::Load();
     Entries.Sort([](const FLDChainCodexEntry& A,const FLDChainCodexEntry& B){return A.FirstSeenUnix>B.FirstSeenUnix;});
     CodexRows->ClearChildren();
-    CodexCount->SetText(FText::FromString(LDTerms::ChainCodexCount(Entries.Num())));
+    // The empty state's own heading already says none is found; the count shows only once there is one.
+    CodexCount->SetText(Entries.IsEmpty()?FText::GetEmpty():FText::FromString(LDTerms::ChainCodexCount(Entries.Num())));
     // The saved key keeps the canonical step ids; each row names them like the new-chain line does.
     const FLDDemoContentDefinitions* Content=ResultDefinitions();
     for(const FLDChainCodexEntry& Entry:Entries)
@@ -1792,11 +1789,11 @@ void ULDUIRoot::OpenCodex()
     }
     if(Entries.IsEmpty())
     {
-        // The empty codex shows what a chain looks like, greyed, and when one is recorded.
+        // The empty codex shows what a chain looks like, greyed, and what counts as one.
         CodexRows->AddChildToVerticalBox(Label(TEXT("还没有发现连锁"),LDHUDStyle::TypeLead,LDBroadcast::White))->SetPadding(FMargin(0,6));
         CodexRows->AddChildToVerticalBox(Label(FString::Printf(TEXT("%s → %s → ？"),LDTerms::ElementWater,LDTerms::ElementElectric),
             LDHUDStyle::TypeLead,LDBroadcast::Grey))->SetPadding(FMargin(0,4));
-        CodexRows->AddChildToVerticalBox(Label(TEXT("一次攻击接连触发两种以上反应，就会记在这里"),LDHUDStyle::TypeText,LDBroadcast::Grey))->SetPadding(FMargin(0,4));
+        CodexRows->AddChildToVerticalBox(Label(TEXT("一次攻击接连触发两种以上反应"),LDHUDStyle::TypeText,LDBroadcast::Grey))->SetPadding(FMargin(0,4));
     }
     bCodexOpen=true;
     FrontendPage->SetVisibility(ESlateVisibility::Collapsed);
@@ -2098,7 +2095,7 @@ void ULDUIRoot::CopyRoomAddress()
 {
     if(CachedRoomEndpoint.IsEmpty()){CachedRoomEndpoint=ResolveRoomEndpoint();}
     FPlatformApplicationMisc::ClipboardCopy(*CachedRoomEndpoint);
-    CopiedAddressFeedback=FString::Printf(TEXT("已复制 %s，发给朋友粘进加入栏。"),*CachedRoomEndpoint);
+    CopiedAddressFeedback=FString::Printf(TEXT("已复制 %s"),*CachedRoomEndpoint);
     if(LobbyFeedback){LobbyFeedback->SetText(FText::FromString(CopiedAddressFeedback));LobbyFeedback->SetVisibility(ESlateVisibility::SelfHitTestInvisible);}
 }
 
@@ -2378,8 +2375,8 @@ void ULDUIRoot::OpenConfirm(ELDRootConfirm Kind)
     default:
         Message=bHost?TEXT("你是房主：离开将结束整个房间，所有玩家返回主菜单。")
             :bLobbyPhase?TEXT("离开后将返回主菜单；房间继续运行，其他成员仍留在房间里。")
-            :bResultsPhase?TEXT("离开后将返回主菜单，不能重新加入本局；结算已完成，你的记录会保留。")
-            :TEXT("离开后将返回主菜单，不能重新加入本局；你的离局记录会保留，其他玩家可以继续本局。");
+            :bResultsPhase?TEXT("离开后返回主菜单")
+            :TEXT("离开后不能重新加入本局");
         break;
     }
     ConfirmText->SetText(FText::FromString(Message));

@@ -2482,12 +2482,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         }
     }
 
-    const FString Name=LDHUD::RosterName(Lobby,O.ContenderId);
-    // The seat block shows only the jersey number; its tooltip names the own roster name.
-    {
-        const FString Tip=Name.IsEmpty()?FString(TEXT("名单同步中")):Name;
-        if(!Portrait->GetToolTipText().ToString().Equals(Tip,ESearchCase::CaseSensitive)){Portrait->SetToolTipText(FText::FromString(Tip));}
-    }
     StripPaint.Seat=LDHUD::SeatOf(Lobby,O.ContenderId);
     if(const auto* Body=Cast<ALDCharacter>(PC->GetPawn()))
     {
@@ -2533,7 +2527,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         HudSetText(HealthText,Health.bKnown?Health.Now:FString(TEXT("—")));
         HudSetText(HealthMaxText,Health.bKnown?TEXT("/")+Health.Max:FString(TEXT("同步中")));
         HudSetColor(HealthText,bLow?StripPaint.HealthInk:LDBroadcast::White);
-        if(HealthText->GetToolTipText().ToString()!=Health.Text){HealthText->SetToolTipText(FText::FromString(Health.Text));}
     }
     // The momentum bar has no rate text (momentum is no steady regeneration). Under the auto-empower experiment it carries
     // the EMPOWER.Threshold notch, glows gold while it holds it and its label names the host the empowered action takes.
@@ -2549,10 +2542,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     HudSetText(MomentumLabel,bEmpower?FString(LDTerms::Momentum)+TEXT("·")+HostName:FString(LDTerms::Momentum));
     HudSetColor(MomentumLabel,bEmpower&&bFullBar?LDBroadcast::Gold:LDBroadcast::Grey);
     {
-        const FString MomentumTip=bEmpower
-            ? Momentum.Text+(bFullBar?FString::Printf(TEXT(" · 强化就绪：下一次%s自动强化（消耗 %lld）"),*HostName,OwnCombat->EmpowerCostP2/100)
-                :FString::Printf(TEXT(" · 劲 ≥ %lld 时下一次%s自动强化"),ThresholdP2/100,*HostName))
-            : Momentum.Text;
+        // Only the empower rule; the figure is on the bar.
+        const FString MomentumTip=!bEmpower?FString()
+            :bFullBar?FString::Printf(TEXT("强化就绪：下一次%s自动强化（消耗 %lld）"),*HostName,OwnCombat->EmpowerCostP2/100)
+            :FString::Printf(TEXT("劲 ≥ %lld 时下一次%s自动强化"),ThresholdP2/100,*HostName);
         if(MomentumText->GetToolTipText().ToString()!=MomentumTip){MomentumText->SetToolTipText(FText::FromString(MomentumTip));}
     }
     {
@@ -3125,7 +3118,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         bReadModelLive|=DetailMark.IsSet();
         if(bDetail)
         {
-            HudSetText(ActionDetailName,DetailView.Name);HudSetText(ActionDetailSummary,DetailView.Summary);
+            HudSetText(ActionDetailName,DetailView.Name);HudSetText(ActionDetailSummary,DetailView.Summary);HudSetShown(ActionDetailSummary,!DetailView.Summary.IsEmpty(),ESlateVisibility::HitTestInvisible);
             HudSetText(ActionDetailBody,DetailView.Body);HudSetShown(ActionDetailBody,!DetailView.Body.IsEmpty(),ESlateVisibility::HitTestInvisible);
             const bool bSkillPopup=DetailIndex!=INDEX_NONE&&bHasLiveSkillDetail;
             if(ActionDetailBody)
@@ -3278,7 +3271,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         FString NameLine=Card.Name;
         if(bLostVisionGhost){NameLine+=TEXT(" · 视野丢失");}
         HudSetText(TargetTitle,NameLine);
-        if(TargetTitle->GetToolTipText().ToString()!=Card.Title){TargetTitle->SetToolTipText(FText::FromString(Card.Title));}
         HudSetText(TargetLevelText,bLastTargetContender&&Card.Level>0?FString::Printf(TEXT("LV%d"),Card.Level):FString());
         HudSetShown(TargetLevelText,bLastTargetContender&&Card.Level>0,ESlateVisibility::HitTestInvisible);
         HudSetText(TargetGlyph,bLastTargetContender?FString():Card.Name.Left(1));
@@ -3359,7 +3351,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         SeenIntent=PC->IntentFeedback;SeenFeedback=PC->FeedbackSerial();
         const bool bRefused=PC->IntentFeedback.Contains(TEXT("指针"))||PC->IntentFeedback.Contains(TEXT("无法到达"))
-            ||PC->IntentFeedback.Contains(TEXT("不能下达"))||PC->IntentFeedback.Contains(TEXT("目标"));
+            ||PC->IntentFeedback.Contains(TEXT("不能下达"))||PC->IntentFeedback.Contains(TEXT("不能移动"))||PC->IntentFeedback.Contains(TEXT("目标"));
         PushNotice(PC->IntentFeedback,bRefused?ENoticeTone::Reject:ENoticeTone::Info);
     }
     // 首局引导 (APP_SPEC §7): while this machine has never finished a match, three hints once each in this match, through
@@ -3523,7 +3515,7 @@ void ULDHUD::SubmitRestReady()
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(!PC||bRestReadyInFlight){return;}
     if(!PC->OwnerState.bCanRestReady)
-    {ShowRestAnswer(TEXT("当前不能提交准备，未改变准备状态。"));return;}
+    {ShowRestAnswer(TEXT("现在不能准备"));return;}
     bRestReadyInFlight=true;
     PC->SubmitRestReady(!PC->OwnerState.bRestReady);
 }

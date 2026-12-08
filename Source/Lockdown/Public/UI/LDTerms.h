@@ -46,7 +46,7 @@ inline constexpr TCHAR CampElite[]=TEXT("大野");
 // 地图事件（#79）
 inline constexpr TCHAR Dorm[]=TEXT("躺平角");
 inline constexpr TCHAR Airdrop[]=TEXT("天降外卖");
-inline constexpr TCHAR AirdropLanded[]=TEXT("外卖到了 · 先到先得");
+inline constexpr TCHAR AirdropLanded[]=TEXT("外卖到了");
 inline FString AirdropExpired(){return FString(Airdrop)+TEXT("没人领，消失了");}
 inline FString AirdropOwnClaim(){return FString(TEXT("你抢到了"))+Airdrop+TEXT(" · 流量、属性点和回血到手");}
 inline FString AirdropTaken(){return FString(Airdrop)+TEXT("被人抢走了");}
@@ -77,11 +77,10 @@ inline FString CommissionProgress(int32 Done){return FString::Printf(TEXT("委�
 inline FString CommissionLost(bool bEliteVoid,bool bMidVoid)
 {
     if(bEliteVoid&&bMidVoid){return FString(TEXT("委托作废：委托营地被别人先清了"));}
-    return bEliteVoid?FString(TEXT("委托精英营地被别人先清了 · 精英路线作废，高档路线还能做"))
-        :FString(TEXT("委托高档营地被别人先清了 · 高档路线作废，精英路线还能做"));
+    return bEliteVoid?FString(TEXT("委托精英营地被别人先清了 · 还能做高档"))
+        :FString(TEXT("委托高档营地被别人先清了 · 还能做精英"));
 }
 inline constexpr TCHAR Commission[]=TEXT("委托完成");
-inline FString CommissionNone(){return FString(TEXT("本段没有可用的委托营地，私人委托没有发放"));}
 inline FString CommissionExpired(){return FString(TEXT("委托过期了"));}
 inline constexpr TCHAR Leader[]=TEXT("上热搜");
 inline FString LeaderNamed(const FString& Name){return FString(Leader)+TEXT("：")+Name;}
@@ -107,7 +106,7 @@ inline constexpr TCHAR RespawnWait[]=TEXT("回场");
 // The death panel's countdown caption: whole seconds rounded up.
 inline FString RespawnIn(int64 Seconds){return FString::Printf(TEXT("%lld 秒后回场"),Seconds);}
 // A final-field death comes back at the own entrance (APP_SPEC §6): no spawn choice.
-inline constexpr TCHAR ProtectionRule[]=TEXT("一出手就没了，失手也没了");
+inline constexpr TCHAR ProtectionRule[]=TEXT("出手即失");
 inline constexpr TCHAR OutOfCombatRegen[]=TEXT("脱战回复中");
 // 成长面板的入口按钮（#198：主动三选一、待学图纸与五维加点，APP_SPEC §4.2）。
 inline constexpr TCHAR Choice[]=TEXT("构筑");
@@ -216,7 +215,7 @@ inline constexpr TCHAR Missed[]=TEXT("未命中");
 // CB-02: the own dash stopped where it stood because an enemy is right ahead (its cooldown still runs).
 inline constexpr TCHAR DashStopped[]=TEXT("贴身，没冲出去");
 // CB-07: appended to the death cause when no contender landed the last hit (a camp, the boss, nobody).
-inline constexpr TCHAR NoKillReward[]=TEXT(" · 最后一击不是玩家打的，没人拿到击杀奖励");
+inline constexpr TCHAR NoKillReward[]=TEXT(" · 没人拿到击杀奖励");
 inline FString ShopRefresh(int32 Price){return Price>0?FString::Printf(TEXT("刷新 %d点"),Price):FString(TEXT("刷新 免费"));}
 inline FString ShopPrice(int32 Price){return FString::Printf(TEXT("%d点"),Price);}
 inline const TCHAR* const BuildCardOfferBought=TEXT("买到一个牌包");
@@ -259,7 +258,7 @@ inline FString StatRefunded(int64 Refunded,int64 Left){return FString::Printf(TE
 inline FString ShopPaid(int64 Paid,int64 Left){return Paid>0?FString::Printf(TEXT(" · 花 ◆%lld，剩 ◆%lld"),Paid,Left):FString();}
 // A picked card that went to the bag because the build is full.
 inline FString CardStoredFull(const FString& Name,int32 Capacity)
-{return FString::Printf(TEXT("拿到 %s · 构筑满了 %d/%d，进了背包；在背包里把它放到一张已装的牌上可替换"),*Name,Capacity,Capacity);}
+{return FString::Printf(TEXT("拿到 %s · 构筑满了 %d/%d，进了背包"),*Name,Capacity,Capacity);}
 // The undo a later build command voided.
 inline FString UndoLapsed(const FString& What){return FString::Printf(TEXT("%s已不能撤回（之后又做了别的构筑操作）"),*What);}
 // The milestone confirm: "将失去【回本】 · 再点一次卸下".
@@ -324,7 +323,7 @@ inline const TCHAR* DailyGlyph(ELDDailyModifier Modifier)
 // 热点投票（休息的配装窗口开头）。
 inline constexpr TCHAR DailyVoteTitle[]=TEXT("投下一段的热点");
 inline constexpr TCHAR DailyVoteMine[]=TEXT("你的一票");
-inline constexpr TCHAR DailyVoteHow[]=TEXT("点一下投票，截止前可以改");
+inline constexpr TCHAR DailyVoteHow[]=TEXT("截止前可改票");
 inline constexpr TCHAR DailyVoteTie[]=TEXT("平票听等级最低的人");
 inline const TCHAR* AffixName(ELDCampAffix Affix)
 {
@@ -361,10 +360,8 @@ inline FString SpawnCandidate(int32 Index){return FString::Printf(TEXT("出生�
 // 阵亡等待的出生点键：Shift+数字。纯数字 1/2/3 只领构筑页第一批的牌，两件事从不抢同一个键。
 inline FString SpawnChoiceKey(int32 Index){return FString::Printf(TEXT("Shift+%d"),Index+1);}
 
-inline constexpr TCHAR CaptureAfterLastRest[]=TEXT("地盘在最后一次休息（R3）后开放");
 inline constexpr TCHAR Development[]=TEXT("野外发育");
 inline constexpr TCHAR CaptureOpened[]=TEXT("地盘开抢");
-inline constexpr TCHAR CaptureRule[]=TEXT("① 圈里先喷满拿徽章 → ② 送到栈桥 → ③ 先交够的人赢");
 // Turf Rush (App Spec §2.2) guidance: the one goal of the top strip.
 inline constexpr TCHAR TurfGoalSpray[]=TEXT("喷满拿章");
 inline constexpr TCHAR TurfGoalWait[]=TEXT("等开圈");
@@ -428,7 +425,7 @@ inline constexpr const TCHAR* MilestoneTierWords[]={TEXT(""),TEXT("一档"),TEXT
 
 inline constexpr TCHAR CopyRoomAddress[]=TEXT("复制房间地址");
 inline constexpr TCHAR RestReadyCommit[]=TEXT("准备完毕");
-inline constexpr TCHAR RestReadyCancel[]=TEXT("已准备（点击取消）");
+inline constexpr TCHAR RestReadyCancel[]=TEXT("已准备");
 inline constexpr TCHAR BlueprintBack[]=TEXT("返回本局");
 inline constexpr TCHAR NotCollected[]=TEXT("未采集");
 // 按构筑版本汇总的事实，顺序与 ELDBlueprintFact 一致（LDBlueprintPanel.cpp 静态核对数量）。
