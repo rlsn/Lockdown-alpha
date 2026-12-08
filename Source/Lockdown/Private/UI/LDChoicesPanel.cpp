@@ -105,9 +105,10 @@ bool ULDChoicesPanel::PickCard(const FGuid& Offer,int32 Index,bool bInstall,ELDD
 }
 bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex,ELDDemoElement Element)
 {
-    PickedToBag=NAME_None;
     FLDBuildCommand Command;
     if(!CardOfferCommand(ELDBuildCommandKind::PickCard,Offer,Command)){return false;}
+    // Only a pick that may go out resets the marker: a press refused while one is pending keeps that one's receipt line.
+    PickedToBag=NAME_None;
     const TArray<FName>& Options=OfferOf(Offer)->Options;
     if(!Options.IsValidIndex(Index)){return false;}
     const FName Id=Options[Index];
