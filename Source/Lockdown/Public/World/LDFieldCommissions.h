@@ -92,7 +92,7 @@ struct LOCKDOWN_API FLDFieldCommissionState
 
     bool IsActive() const { return FirstSegment > 0 && !FullXP.IsEmpty() && Seed != 0; }
     // Whether timed segment Segment (1-based) gives commissions.
-    bool Offers(uint8 InSegment) const { return InSegment >= FirstSegment && InSegment <= FullXP.Num() && FullXP[InSegment - 1] > 0; }
+    bool Offers(uint8 InSegment) const { return InSegment >= 1 && InSegment >= FirstSegment && InSegment <= FullXP.Num() && FullXP[InSegment - 1] > 0; }
     // The reward of Route in Segment (0 outside an offering segment).
     int64 RewardXP(uint8 InSegment, ELDCommissionRoute Route) const;
     // Gives Segment's commissions (ending any still open ones first) to Contenders (each with a distinct seat below
