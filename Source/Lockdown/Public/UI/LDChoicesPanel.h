@@ -101,4 +101,8 @@ private:
     void Tell(const FString& Text);
     // The latest result line, toasted when the request finishes.
     FString ResultLine;
+    // A pick that asked to install on a full build: the card goes to the bag, and its receipt says so (FB-02).
+    FName PickedToBag;
+    // The build revision an undo was sent from: the undo itself is no lapse of the undo (LDWorkshop::UndoLapsedLine).
+    uint64 UndoSentRevision=0;
 };

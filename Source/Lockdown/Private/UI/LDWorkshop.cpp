@@ -581,18 +581,54 @@ FString ULDWorkshop::LostMilestones(const LDMilestones::FStatPoints& After) cons
     if(!Latest.Content||!View0.bValid){return FString();}
     return LDHUD::MilestoneShift(Latest.Content->Parameters.Milestone,LDHUD::OwnMilestonePoints(View0,*Latest.Content),After,false);
 }
-bool ULDWorkshop::ConfirmLoss(FName Action,const FString& Lost,const TCHAR* Verb)
+bool ULDWorkshop::ConfirmLoss(FName Action,const FString& Lost,const FString& Again)
 {
-    // A change that loses a milestone tier asks once more: the first click names the tiers, a second one within the window
-    // commits it.
+    // A change that loses a milestone tier asks once more: the first try names the tiers, the same action again within the
+    // window commits it.
     constexpr double ConfirmWindow=4.;
     const double Now=UiNow();
     if(Lost.IsEmpty()||(ArmedLoss==Action&&Now-ArmedLossAt<=ConfirmWindow)){ArmedLoss=NAME_None;ArmedLossAt=-1.;return true;}
     ArmedLoss=Action;
     ArmedLossAt=Now;
-    Tell(FString::Printf(TEXT("将失去%s · 再点一次%s"),*Lost,Verb));
+    Tell(LDTerms::LossConfirm(Lost,Again));
     LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
     return false;
+}
+bool ULDWorkshop::ConfirmChange(FName Action,const LDWorkshop::FBuildChange& Change,const TCHAR* Again)
+{
+    // The cards going back with it are named in the same line (counted by growth's rule, not only the card clicked).
+    const FString Tail=LDWorkshop::ReturnedTail(Change.Returned);
+    return ConfirmLoss(Action,Change.bApplies?Change.Lost:FString(),(Tail.IsEmpty()?FString():Tail.Mid(3)+TEXT(" · "))+Again);
+}
+LDProgression::FBuildContext ULDWorkshop::ChangeContext() const
+{
+    LDProgression::FBuildContext Context;
+    Context.Stage=Latest.Stage;
+    Context.LifePhase=View0.bValid?View0.LifePhase:ELDLifePhase::Unspawned;
+    return Context;
+}
+LDWorkshop::FBuildChange ULDWorkshop::CardOnRowChange(FName Key,int32 Host,FName Replacing) const
+{
+    // The drop the card storage would commit (ULDComponentStorage::DropOn): a free place of the row, else on a full build the
+    // replace drop on the named installed card.
+    if(!Latest.Content||!View0.bValid||!Ring.Hosts.IsValidIndex(Host)){return LDWorkshop::FBuildChange();}
+    const FLDCardInstanceView* Owned=LDHUD::FindCard(View0,Key);
+    if(!Owned){return LDWorkshop::FBuildChange();}
+    const LDHUD::EStorageColumn Column=Ring.Hosts[Host].Column;
+    const TArray<LDHUD::FCardDrop> Drops=LDHUD::CardDrops(Key,View0,Latest.Content);
+    const LDHUD::FCardDrop* Drop=LDHUD::FindDrop(Drops,Column,NAME_None);
+    TArray<LDHUD::FCardDrop> Replaces;
+    if(!Drop&&!Replacing.IsNone()&&!Owned->IsInstalled())
+    {
+        Replaces=LDHUD::ColumnReplaceDrops(Key,Column,View0,Latest.Content);
+        Drop=Replaces.FindByPredicate([Replacing](const LDHUD::FCardDrop& Each){return Each.Replacing==Replacing;});
+    }
+    if(!Drop){return LDWorkshop::FBuildChange();}
+    FLDCardTarget Target;
+    Target.Kind=Drop->Kind;Target.Active=Drop->TargetId;
+    Target.Element=Drop->Elements.IsEmpty()?ELDDemoElement::None:Drop->Elements[0];
+    const uint16 ReplacedSerial=Drop->Replacing.IsNone()?0:LDHUD::CardSerial(Drop->Replacing);
+    return LDWorkshop::InstallChange(View0,*Latest.Content,ChangeContext(),Owned->Serial,Target,ReplacedSerial);
 }
 int32 ULDWorkshop::RingAllocateStep(int32 Stat) const
 {
@@ -1447,6 +1483,7 @@ void ULDWorkshop::LayoutCard()
     if(!Info.Target.IsEmpty()){H+=10.f*U+26.f*F;}
     if(!Info.Delta.IsEmpty()){H+=25.f*F;}
     if(!Info.Extra.IsEmpty()){H+=LDRingPaint::Wrap(Info.Extra,Body,TextW+18.f*U,FullLines).Num()*25.f*F;}
+    for(const FString& Line:Info.Changes){H+=LDRingPaint::Wrap(Line,Body,TextW+18.f*U,FullLines).Num()*25.f*F;}
     // The formulas under a rule, then the copies line.
     if(!Info.Formula.IsEmpty()){H+=10.f*U;}
     for(const FString& Line:Info.Formula){H+=WrapRuns(LDHUD::FormulaRuns(Line),Small,TextW+18.f*U,FullLines,U).Num()*21.f*F;}
@@ -1676,6 +1713,14 @@ bool ULDWorkshop::AskElement(int32 Host,FName Definition,const FGuid& Offer,int3
 }
 void ULDWorkshop::Choose(int32 Index)
 {
+    // A delivery that returns cards carrying a milestone tier asks once more; the tree stays open for the second choice.
+    if(Tree.Kind==FTree::EKind::Delivery&&Latest.Content)
+    {
+        const LDHUD::FDeliveryPicker* Picker=PickerOf(Tree.Host);
+        if(Picker&&Picker->Options.IsValidIndex(Index)&&!Picker->Options[Index].bCurrent
+            &&!ConfirmChange(Picker->Options[Index].Row,LDWorkshop::DeliveryChange(View0,*Latest.Content,ChangeContext(),Picker->Slot,Picker->Options[Index].Row),
+                TEXT("再选一次换投送"))){return;}
+    }
     const FTree Picked=Tree;
     CloseTree();
     if(Picked.Kind==FTree::EKind::Delivery)
@@ -1807,10 +1852,30 @@ const LDHUD::FCraftSlotPreview* ULDWorkshop::PreviewOn(FName Card,int32 HostInde
     if(PreviewMemoCard!=Card||PreviewMemoModel!=ModelSerial)
     {
         PreviewMemoCard=Card;PreviewMemoModel=ModelSerial;
-        PreviewMemo=LDHUD::CraftPreview(Card,View0,Latest.Content,Latest.Stats,Latest.Keys);
+        // The after numbers read the stats with the card's own point on (PV-01).
+        LDHUD::FStatHoverPreview Point;
+        const bool bPoint=CardPointPreview(Card,Point)&&!Point.AfterAttributes.IsEmpty();
+        LDHUD::FCardStats After=bPoint?LDHUD::CardStatsOf(Latest.Stats.Level,Point.AfterAttributes):Latest.Stats;
+        After.CurrentShieldP2=Latest.Stats.CurrentShieldP2;After.DamageFactorBp=Latest.Stats.DamageFactorBp;
+        After.bShowScalingFormula=Latest.Stats.bShowScalingFormula;
+        PreviewMemo=LDHUD::CraftPreview(Card,View0,Latest.Content,Latest.Stats,Latest.Keys,ELDDemoElement::None,bPoint?&After:nullptr);
     }
     if(!PreviewMemo.bBuild){return nullptr;}
     return PreviewMemo.Slots.FindByPredicate([HostIndex](const LDHUD::FCraftSlotPreview& Row){return Row.Slot==uint8(HostIndex-1);});
+}
+bool ULDWorkshop::CardPointPreview(FName Card,LDHUD::FStatHoverPreview& Out) const
+{
+    const FLDDemoContentDefinitions* Content=Latest.Content;
+    const FString StatId=Content?LDHUD::CardStatId(Content,Card):FString();
+    if(StatId.IsEmpty()||!View0.bValid){return false;}
+    const TArray<const FLDDemoStatDefinition*> StatDefs=Content->StatsInDesignOrder();
+    const int32 Index=Content->StatDesignIndex(StatId);
+    if(!StatDefs.IsValidIndex(Index)){return false;}
+    // An installed card's point counts like an allocated one (LDAttributeProjection's Cards term, LDMilestones::AddCard).
+    const int32 Points=Ring.Stats.IsValidIndex(Index)?Ring.Stats[Index].Points:LDHUD::StatPointsOf(View0,FName(*StatId));
+    Out=LDHUD::StatHoverPreview(*StatDefs[Index],Points,1,1,false,Latest.Attributes,*Content,
+        StatBar.IsValid()?StatBar->ContentSnapshot():nullptr,&View0,Latest.Combat);
+    return true;
 }
 uint8 ULDWorkshop::HeldTargets(FName& OutDefinition) const
 {
@@ -1971,7 +2036,14 @@ void ULDWorkshop::DropAt(const FHit& Target)
         // A card goes through the row's own click path; dropped on an installed card it names that card to replace.
         Click(FHit{EHit::Row,Target.Host,Target.Kind==EHit::Installed?Target.Index:INDEX_NONE},false);
     }
-    else if(!bOnRow&&bDragFromRow&&Storage.IsValid()){Storage->DropInStorage(Selected);}
+    else if(!bOnRow&&bDragFromRow&&Storage.IsValid())
+    {
+        // Dragged off its row: an uninstall, asking once more when a milestone tier goes (the cards returned with it counted).
+        const FLDCardInstanceView* Owned=View0.bValid?LDHUD::FindCard(View0,Selected):nullptr;
+        const LDWorkshop::FBuildChange Change=Owned&&Latest.Content?LDWorkshop::UninstallChange(View0,*Latest.Content,ChangeContext(),Owned->Serial)
+            :LDWorkshop::FBuildChange();
+        if(ConfirmChange(Selected,Change,TEXT("再拖出一次卸下"))){Storage->DropInStorage(Selected);}
+    }
     Selected=NAME_None;bDragFromRow=false;
 }
 FReply ULDWorkshop::NativeOnMouseWheel(const FGeometry& Geometry,const FPointerEvent& Event)
@@ -1991,7 +2063,12 @@ FReply ULDWorkshop::NativeOnMouseWheel(const FGeometry& Geometry,const FPointerE
         }
         else
         {
-            StatBar->Refund(Hit.Index);
+            // A refund that loses a milestone tier asks once more, like the right click.
+            const int32 Step=StatBar->RefundStep(Hit.Index);
+            const LDWorkshop::FBuildChange Change=Latest.Content&&Ring.Stats.IsValidIndex(Hit.Index)
+                ?LDWorkshop::RefundChange(View0,*Latest.Content,Ring.Stats[Hit.Index].Id,Step):LDWorkshop::FBuildChange();
+            if(ConfirmChange(Ring.Stats.IsValidIndex(Hit.Index)?Ring.Stats[Hit.Index].Id:FName(),Change,TEXT("再滚一次退点")))
+            {StatBar->Refund(Hit.Index,Step);}
         }
         return FReply::Handled();
     }
@@ -2072,7 +2149,16 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     case EHit::Hand:
         if(!Ring.Hand.IsValidIndex(Hit.Index)){return;}
         if(bRight){Selected=NAME_None;return;}
-        // A click installs it on its suggested place; with none, it stays selected for a row.
+        // A click installs it on its suggested place; with none, it stays selected for a row. On a full build nothing new
+        // installs: the card stays selected, so a click on an installed card replaces that card.
+        if(const FCard& Card=Ring.Hand[Hit.Index];Card.TargetHost!=INDEX_NONE&&Cards&&Ring.Capacity>0&&Ring.Installed>=Ring.Capacity)
+        {
+            Selected=Card.Key;
+            Cards->MarkSeen(Card.Key);
+            Tell(Latest.Content&&View0.bValid?LDHUD::StoredPlaceText(Card.Key,View0,Latest.Content):FString(LDTerms::ReplacePickPrompt));
+            LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+            return;
+        }
         if(const FCard& Card=Ring.Hand[Hit.Index];Card.TargetHost!=INDEX_NONE&&Cards)
         {
             Selected=Card.Key;
@@ -2109,13 +2195,19 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         if(Held->Form==ELDCardForm::Build&&Ring.Hand.ContainsByPredicate([this](const FCard& Card){return Card.Key==Selected;}))
         {
             const LDHUD::FCraftSlotPreview* Row=PreviewOn(Held->Definition,Hit.Host);
-            const bool bReplaces=!Replacing.IsNone()&&Row&&Row->Fit==LDHUD::ECraftFit::Full;
+            // A replace takes the named card off first (the server's InstallCard with ReplacingSerial): the install rule is
+            // judged without it (LDHUD::ColumnReplaceDrops), so a full build or an exclusive card it replaces is no refusal.
+            const bool bReplaces=!Replacing.IsNone()&&Latest.Content&&View0.bValid
+                &&LDHUD::ColumnReplaceDrops(Selected,Host.Column,View0,Latest.Content).ContainsByPredicate(
+                    [&Replacing](const LDHUD::FCardDrop& Each){return Each.Replacing==Replacing;});
             if(Row&&!bReplaces&&Row->Fit!=LDHUD::ECraftFit::Fits&&Row->Fit!=LDHUD::ECraftFit::Empty)
             {
-                Tell(Row->Fit==LDHUD::ECraftFit::Full?Row->Reason+TEXT(" · 放到一张已装的牌上替换它"):Row->Reason);
+                Tell(Row->Fit==LDHUD::ECraftFit::Full||Row->Fit==LDHUD::ECraftFit::Exclusive?Row->Reason+TEXT(" · 放到一张已装的牌上替换它"):Row->Reason);
                 return;
             }
         }
+        // A put that loses a milestone tier (the card it replaces, the cards a move's old skill returns) asks once more.
+        if(!ConfirmChange(Selected,CardOnRowChange(Selected,Hit.Host,Replacing),TEXT("再放一次确认"))){return;}
         if(AskElement(Hit.Host,Held->Definition,FGuid(),INDEX_NONE,Selected)){Tree.Replacing=Replacing;Selected=NAME_None;return;}
         Cards->DropOn(Selected,Host.Column,Replacing);
         return;
@@ -2138,7 +2230,12 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         // One click flips the slot between 攻击 and 非攻击.
         const LDHUD::FDeliveryPicker* Picker=PickerOf(Hit.Host);
         if(!Tray||bRight||!Picker||!Ring.Hosts.IsValidIndex(Hit.Host)){return;}
-        Tray->SetNonAttack(Picker->Slot,!Ring.Hosts[Hit.Host].bNonAttack);
+        const bool bTo=!Ring.Hosts[Hit.Host].bNonAttack;
+        // To 非攻击 the cards that need damage go back: a milestone tier they carry asks once more.
+        const LDWorkshop::FBuildChange Change=Latest.Content?LDWorkshop::NonAttackChange(View0,*Latest.Content,ChangeContext(),Picker->Slot,bTo)
+            :LDWorkshop::FBuildChange();
+        if(!ConfirmChange(FName(TEXT("non_attack"),int32(Picker->Slot)+1),Change,TEXT("再点一次切换"))){return;}
+        Tray->SetNonAttack(Picker->Slot,bTo);
         return;
     }
     case EHit::Installed:
@@ -2149,10 +2246,11 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         const FName Key=Ring.Hosts[Hit.Host].Cards[Hit.Index].Keys.Last();
         if(Latest.Content&&View0.bValid)
         {
-            LDMilestones::FStatPoints After=LDHUD::OwnMilestonePoints(View0,*Latest.Content);
-            ELDMilestoneStat Stat=ELDMilestoneStat::Count;
-            if(LDMilestones::StatOf(LDHUD::CardStatId(Latest.Content,Key),Stat)){--After.Points[int32(Stat)];}
-            if(!ConfirmLoss(Key,LostMilestones(After),TEXT("卸下"))){return;}
+            // Growth's uninstall rule: the cards that needed a term only this card gave go back with it, and count.
+            const FLDCardInstanceView* Owned=LDHUD::FindCard(View0,Key);
+            const LDWorkshop::FBuildChange Change=Owned?LDWorkshop::UninstallChange(View0,*Latest.Content,ChangeContext(),Owned->Serial)
+                :LDWorkshop::FBuildChange();
+            if(!ConfirmChange(Key,Change,TEXT("再点一次卸下"))){return;}
         }
         Cards->DropInStorage(Key);
         return;
@@ -2167,14 +2265,14 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         }
         else if(bRight)
         {
+            // The points this refund takes (Shift: up to 5), counted in the confirm.
+            const int32 Step=StatBar->RefundStep(Hit.Index);
             if(Latest.Content&&View0.bValid&&Ring.Stats.IsValidIndex(Hit.Index))
             {
-                LDMilestones::FStatPoints After=LDHUD::OwnMilestonePoints(View0,*Latest.Content);
-                ELDMilestoneStat Stat=ELDMilestoneStat::Count;
-                if(LDMilestones::StatOf(Ring.Stats[Hit.Index].Id.ToString(),Stat)){--After.Points[int32(Stat)];}
-                if(!ConfirmLoss(Ring.Stats[Hit.Index].Id,LostMilestones(After),TEXT("退点"))){return;}
+                if(!ConfirmChange(Ring.Stats[Hit.Index].Id,LDWorkshop::RefundChange(View0,*Latest.Content,Ring.Stats[Hit.Index].Id,Step),
+                    TEXT("再点一次退点"))){return;}
             }
-            StatBar->Refund(Hit.Index);
+            StatBar->Refund(Hit.Index,Step);
         }
         else{StatBar->Allocate(Hit.Index);}
         return;
@@ -2208,7 +2306,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
                     ELDMilestoneStat Stat=ELDMilestoneStat::Count;
                     if(LDMilestones::StatOf(Row.StatId.ToString(),Stat)){After.Points[int32(Stat)]-=Row.Points;}
                 }
-                if(!ConfirmLoss(FName(TEXT("respec")),LostMilestones(After),TEXT("洗点"))){return;}
+                if(!ConfirmLoss(FName(TEXT("respec")),LostMilestones(After),TEXT("再点一次洗点"))){return;}
             }
             Tray->Respec();
         }
@@ -2281,6 +2379,7 @@ ULDWorkshop::FRingCallout ULDWorkshop::BuildRingCallout(int32 Stat) const
             if(Row.Source==Stat){Out.Gains.Add({Row.Value,Row.Name});}
         }
     }
+    Out.Lines=Preview.AttributeLines;
     Out.Tier=Preview.Tier;
     Out.MilestoneHead=Preview.MilestoneProgress;
     // 将解锁 leads while points wait; otherwise the next (or top) tier's rule.
@@ -2347,6 +2446,14 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         Out.Formula=Formula.Lines;
         Out.Inert=Formula.Inert;
         if(Copies>1){Out.Stack=FString::Printf(TEXT("装上后叠加 ×%d"),Copies)+(Formula.Stack.Contains(TEXT("相加"))?FString(TEXT("：上面的数值已按份数相加")):FString());}
+        // BD-03: what this copy adds by the craft merge itself (nothing, or only up to a per-hit layer cap).
+        if(Copies>1&&Content&&HostMode.IsSet())
+        {
+            const FString Note=LDWorkshop::CopyStackNote(*Content,HostMode.GetValue(),Definition,Copies);
+            if(!Note.IsEmpty()){Out.Stack+=TEXT(" · ")+Note;}
+        }
+        // BD-04: whom its growth or takedown counts (players only, or players and monsters at their rates).
+        if(Content){Out.Formula.Append(LDWorkshop::CardTargetNotes(*Content,Definition));}
         // The card completes a recipe on its target skill: said once, after the stack line.
         if(Content&&Ring.Hosts.IsValidIndex(TargetHost)&&Ring.Hosts[TargetHost].Form==ELDCardForm::Skill)
         {
@@ -2375,18 +2482,26 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         const LDHUD::FCraftSlotPreview* Row=PreviewOn(Definition,TargetHost);
         if(Row&&Row->Fit==LDHUD::ECraftFit::Fits)
         {
-            // The costs read in red (more 劲, a longer cooldown or windup); the target row; its 劲 and the first other change.
+            // The costs read in red (more 劲, a longer cooldown or windup); the target row; its 劲 and every other change the
+            // preview computed, before → after (PV-01: damage, layers, control, shield, heal, area …, the card's own stat point in).
             for(const FString& Change:Row->Changes){if(IsCost(Change)){Out.Costs.Add(StepOf(Change));}}
             Out.Target=Target;
             Out.Delta=FString::Printf(TEXT("劲 %s"),*Points(Ring.Hosts[TargetHost].CostP2));
             for(const FString& Change:Row->Changes)
             {
                 if(Change.StartsWith(TEXT("劲耗"))){Out.Delta=Change.Replace(TEXT("劲耗"),TEXT("劲")).Replace(TEXT(" → "),TEXT("→"));}
-                else if(Out.Extra.IsEmpty()&&!IsCost(Change)&&!Change.StartsWith(TEXT("前摇"))){Out.Extra=StepOf(Change);}
+                else if(!IsCost(Change)&&!Change.StartsWith(TEXT("前摇"))){Out.Changes.Add(Change);}
             }
         }
         else if(Row){Out.Costs.Add(Row->Reason);}
         else if(!Target.IsEmpty()){Out.Target=Target;}
+        // Its own +1 stat point once on (PV-01): each value before → after, and the milestone tier it unlocks.
+        if(LDHUD::FStatHoverPreview Point;CardPointPreview(Definition,Point))
+        {
+            Out.Changes.Append(Point.AttributeLines);
+            if(!Point.UnlockNotice.IsEmpty()){Out.Changes.Add(Point.UnlockNotice);}
+        }
+        if(Row&&Row->Fit==LDHUD::ECraftFit::Fits&&Out.Changes.IsEmpty()){Out.Changes.Add(LDTerms::WorkshopPreviewNoChange);}
         // The card's own flat costs when no preview states them (a shop card, a refused row), then what each release costs its
         // caster (health, a self slow, a self vulnerability), all in red.
         const bool bPreviewCosts=Row&&Row->Fit==LDHUD::ECraftFit::Fits&&!Out.Costs.IsEmpty();
@@ -2431,7 +2546,15 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         if(const FOption* Option=OptionOf(Hit))
         {
             CardInfo(Option->Id,Option->TargetHost,Option->Target);
-            Out.Hint=Option->Target.IsEmpty()?FString(TEXT("右键：只收进背包")):FString::Printf(TEXT("点击：装到 %s · 拖到别的技能 · 右键：只收进背包"),*Option->Target);
+            // A full build installs nothing new: the click puts it in the bag (FB-02), and the bag is where a replace starts.
+            if(Option->bToBag)
+            {
+                Out.Target.Reset();
+                if(!Out.Costs.ContainsByPredicate([](const FString& Cost){return Cost.Contains(TEXT("已满"))||Cost.Contains(TEXT("满了"));}))
+                {Out.Costs.Add(LDTerms::WorkshopFullHint(Ring.Capacity));}
+                Out.Hint=TEXT("构筑满了：点击收进背包 · 再在背包里点它、点一张已装的牌替换");
+            }
+            else{Out.Hint=Option->Target.IsEmpty()?FString(TEXT("右键：只收进背包")):FString::Printf(TEXT("点击：装到 %s · 拖到别的技能 · 右键：只收进背包"),*Option->Target);}
         }
         break;
     case EHit::Hand:
@@ -2439,7 +2562,9 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         {
             const FCard& Card=Ring.Hand[Hit.Index];
             CardInfo(Card.Definition,Card.TargetHost,Card.Target);
-            Out.Hint=Card.Target.IsEmpty()?FString(TEXT("左上角勾选：卖出或三换一")):FString::Printf(TEXT("点击：装到 %s · 拖到别的技能 · 左上角勾选：卖出"),*Card.Target);
+            const bool bFull=Ring.Capacity>0&&Ring.Installed>=Ring.Capacity;
+            Out.Hint=bFull?FString(TEXT("构筑满了：点击拿起，再点一张已装的牌替换它 · 左上角勾选：卖出"))
+                :Card.Target.IsEmpty()?FString(TEXT("左上角勾选：卖出或三换一")):FString::Printf(TEXT("点击：装到 %s · 拖到别的技能 · 左上角勾选：卖出"),*Card.Target);
         }
         break;
     case EHit::Installed:
@@ -2457,6 +2582,13 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const LDHUD::FCardFormula Formula=LDHUD::CardFormula(Content,Card.Definition,Latest.Stats,Card.Copies,NonAttackOf(Hit.Host),
                 HostMode.IsSet()?&HostMode.GetValue():nullptr,HostShapeOf(Hit.Host,NAME_None));
             Out.Formula=Formula.Lines;Out.Stack=Formula.Stack;Out.Inert=Formula.Inert;
+            // BD-03: what the last copy adds by the craft merge; BD-04: whom its growth or takedown counts.
+            if(Content&&HostMode.IsSet()&&Card.Copies>1)
+            {
+                const FString Note=LDWorkshop::CopyStackNote(*Content,HostMode.GetValue(),Card.Definition,Card.Copies);
+                if(!Note.IsEmpty()){Out.Stack=Out.Stack.IsEmpty()?Note:Out.Stack+TEXT(" · ")+Note;}
+            }
+            if(Content){Out.Formula.Append(LDWorkshop::CardTargetNotes(*Content,Card.Definition));}
             // What it adds to this skill's cost and what each release costs you, in red.
             Out.Costs.Append(Formula.FlatCosts);Out.Costs.Append(Formula.Costs);
             Out.Hint=TEXT("点击：退回背包 · 拖到别的技能换位");
@@ -2512,12 +2644,16 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
     case EHit::Stat:
         if(IsOpen()&&Ring.Stats.IsValidIndex(Hit.Index)&&Content)
         {
+            // PV-02: the next point's change as before → after for every attribute (a capped one says so), with the points;
+            // without points to spend the same change reads as what the next point would do.
             const FRingCallout Callout=BuildRingCallout(Hit.Index);
-            Out.Name=Callout.StatName;
+            Out.Name=Callout.StatName+TEXT(" ")+Callout.FromPoints+Callout.ToPoints;
             Out.Kind=Callout.MilestoneHead;
-            for(const FRingGainRow& Row:Callout.Gains)
+            if(Ring.Unspent<=0){Out.Changes.Add(TEXT("没有可用点；再得 1 点时："));}
+            Out.Changes.Append(Callout.Lines);
+            if(Callout.Lines.IsEmpty())
             {
-                Out.Gains.Add(Row.Label.IsEmpty()?Row.Amount:(Row.Amount+TEXT(" ")+Row.Label));
+                for(const FRingGainRow& Row:Callout.Gains){Out.Gains.Add(Row.Label.IsEmpty()?Row.Amount:(Row.Amount+TEXT(" ")+Row.Label));}
             }
             if(!Callout.MilestoneRule.IsEmpty()){Out.Body=Callout.MilestoneRule;}
         }
@@ -2543,7 +2679,20 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             }
             else{Out.Name=Item.Name;Out.Body=TEXT("一组构筑牌三选一；没有能装的白板技能时改为普通牌。");}
             if(!Ring.bShopOpen){Out.Costs.Add(TEXT("休息开放"));}
+            // FB-06: the price against the points, and whether the purchase can be taken back.
+            if(!Item.bSold)
+            {
+                if(!Item.bAffordable){Out.Costs.Add(FString::Printf(TEXT("点数不够：要 ◆%d，手上 ◆%lld"),Item.Price,Ring.Unspent));}
+                Out.Hint=Item.bFinal?FString(TEXT("买后不能撤回")):FString(TEXT("买后可以撤回，直到下一次构筑操作"));
+            }
         }
+        break;
+    case EHit::ShopRefresh:
+        Out.Name=TEXT("刷新货架");Out.Kind=FString::Printf(TEXT("◆%d"),Ring.RefreshPrice);
+        Out.Body=TEXT("换一批货架上的牌。");
+        if(!Ring.bShopOpen){Out.Costs.Add(TEXT("休息开放"));}
+        else if(Ring.Unspent<Ring.RefreshPrice){Out.Costs.Add(FString::Printf(TEXT("点数不够：要 ◆%d，手上 ◆%lld"),Ring.RefreshPrice,Ring.Unspent));}
+        Out.Hint=TEXT("刷新后不能撤回，花掉的点数不退");
         break;
     default: break;
     }
@@ -3346,7 +3495,8 @@ void ULDWorkshop::PaintShop(FPainter& P) const
     {
         if(Each.Hit.Kind==EHit::ShopRefresh)
         {
-            const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Shown0==Each.Hit,!Ring.bShopOpen);
+            // Greyed when the points do not cover it (its hover says why).
+            const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Shown0==Each.Hit,!Ring.bShopOpen||Ring.Unspent<Ring.RefreshPrice);
             PaintIcon(P,EIcon::Reroll,FVector2D(Each.Box.Min.X+10.f*U,Each.Box.GetCenter().Y-9.f*U),18.f*U,Ink);
             P.Text(FString::Printf(TEXT("◆%d"),Ring.RefreshPrice),FVector2D(Each.Box.Min.X+32.f*U,Each.Box.GetCenter().Y),Face(EFace::Figure,18.f,F),Ink,FVector2D(0.,.5));
             continue;
@@ -3355,7 +3505,9 @@ void ULDWorkshop::PaintShop(FPainter& P) const
         const FShopItem& Item=Ring.Shop[Each.Hit.Index];
         const bool bHot=Shown0==Each.Hit;
         const float ItemSaved=P.Opacity;
+        // Sold greys most; one the points do not cover greys too, its price in red (FB-06).
         if(Item.bSold){P.Opacity*=.35f;}
+        else if(!Item.bAffordable){P.Opacity*=.55f;}
         Glass::Panel(P,Each.Box,U,bHot?1.f:0.f,7.f);
         const FBox2D Tile=BoxAt(Each.Box.Min+FVector2D(8.f,8.f)*U,FVector2D(42.f,42.f)*U);
         if(Item.Slot==FLDBuildCommand::ShopSkillPointSlot)
@@ -3371,7 +3523,7 @@ void ULDWorkshop::PaintShop(FPainter& P) const
         const float TW=float(Each.Box.Max.X)-TX-WidthOf(Price,PriceFont)-24.f*U;
         P.Text(OneLine(Item.Name,Face(EFace::Bold,17.f,F),TW),FVector2D(TX,Each.Box.Min.Y+7.f*U),Face(EFace::Bold,17.f,F),Glass::Ice);
         P.Text(OneLine(Item.Note,Face(EFace::Regular,15.f,F),TW),FVector2D(TX,Each.Box.Min.Y+32.f*U),Face(EFace::Regular,15.f,F),Glass::Mist);
-        P.Text(Price,FVector2D(Each.Box.Max.X-14.f*U,Each.Box.GetCenter().Y),PriceFont,Item.bSold?Glass::Dim:Glass::Ice,FVector2D(1.,.5));
+        P.Text(Price,FVector2D(Each.Box.Max.X-14.f*U,Each.Box.GetCenter().Y),PriceFont,Item.bSold?Glass::Dim:!Item.bAffordable?LDBroadcast::LiveRed:Glass::Ice,FVector2D(1.,.5));
         P.Opacity=ItemSaved;
     }
     P.Opacity=Saved;
@@ -3441,6 +3593,11 @@ void ULDWorkshop::PaintCard(FPainter& P) const
         Y+=25.f*F;
     }
     for(const FString& Line:LDRingPaint::Wrap(Info.Extra,Body,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Body,Glass::Ember);Y+=25.f*F;}
+    // Every change the preview computed, one per line (PV-01, PV-02).
+    for(const FString& Change:Info.Changes)
+    {
+        for(const FString& Line:LDRingPaint::Wrap(Change,Body,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Body,Glass::Ember);Y+=25.f*F;}
+    }
     // The live formulas under a hairline, then the copies line in ember (the card is working ×N).
     const FSlateFontInfo Small=Face(EFace::Regular,15.f,F);
     if(!Info.Formula.IsEmpty())

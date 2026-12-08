@@ -2,6 +2,7 @@
 #include "Core/LDLog.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDTerms.h"
+#include "UI/LDWorkshopModel.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Framework/LDPlayerController.h"
 #include "Framework/LDBuildBlueprintComponent.h"
@@ -56,6 +57,9 @@ void ULDChoicesPanel::Present(const FLDProgressionView& View,uint32 Match,uint32
     const FLDDemoContentDefinitions* Content,const LDHUD::FSlotKeys& Keys)
 {
     SlotKeys=Keys;
+    // A later build command voids the last purchase's or sale's undo (the server keeps one undo, spec §3.13): say so once.
+    if(UndoSentRevision!=0&&View.BuildRevision>UndoSentRevision){UndoSentRevision=0;}
+    else{Tell(LDWorkshop::UndoLapsedLine(Latest,View,Content));}
     Latest=View;LatestMatch=Match;LatestLife=Life;LatestStage=Stage;LatestContent=Content;
     Gate=Usable()?LDHUD::BuildGate(Stage,LifePhase):LDHUD::FBuildGateView();
 }
@@ -89,6 +93,7 @@ bool ULDChoicesPanel::PickCard(const FGuid& Offer,int32 Index,bool bInstall,ELDD
     if(!FLDDefinitionWire::Encode(Id,Command.Option)){Tell(TEXT("没有提交：这张牌的标识无效。"));return false;}
     // Installed in the same commit on its suggested place when there is one and a slot is free; the library keeps it otherwise.
     FLDCardTarget Target;
+    PickedToBag=bInstall&&LatestContent&&LDHUD::WorkshopFull(Latest,LatestContent)?Id:NAME_None;
     if(bInstall&&LatestContent&&!LDHUD::WorkshopFull(Latest,LatestContent)
         &&LDProgression::DefaultCardTarget(*LatestContent,LDProgression::BuildFromView(*LatestContent,Latest),Id,Target))
     {
@@ -100,6 +105,7 @@ bool ULDChoicesPanel::PickCard(const FGuid& Offer,int32 Index,bool bInstall,ELDD
 }
 bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex,ELDDemoElement Element)
 {
+    PickedToBag=NAME_None;
     FLDBuildCommand Command;
     if(!CardOfferCommand(ELDBuildCommandKind::PickCard,Offer,Command)){return false;}
     const TArray<FName>& Options=OfferOf(Offer)->Options;
@@ -225,6 +231,7 @@ bool ULDChoicesPanel::UndoLast()
     if(Latest.UndoKind==ELDBuildCommandKind::None){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::NothingToUndo));return false;}
     FLDBuildCommand Command;
     Command.Kind=ELDBuildCommandKind::Undo;
+    UndoSentRevision=Latest.BuildRevision;
     return Send(Command);
 }
 bool ULDChoicesPanel::Send(FLDBuildCommand Command)
@@ -259,6 +266,14 @@ void ULDChoicesPanel::FinishRequest()
 void ULDChoicesPanel::ShowFinal(const FLDBuildReceipt& Receipt)
 {
     ResultLine=LDHUD::BuildReceiptText(Receipt,LatestContent,SlotKeys);
+    // A pick meant for a place that went to the bag on a full build says why, and how a replace works (FB-02).
+    if(Receipt.Header.Outcome==ELDReceiptOutcome::Applied&&Receipt.Kind==ELDBuildCommandKind::PickCard&&!Receipt.bCardInstalled
+        &&!PickedToBag.IsNone()&&Receipt.CardId==PickedToBag&&Receipt.InstallStoredReason==0)
+    {
+        ResultLine=LDTerms::CardStoredFull(LDHUD::ContentName(LatestContent,Receipt.CardId.ToString()),Latest.CardCapacity);
+    }
+    PickedToBag=NAME_None;
+    if(Receipt.Kind==ELDBuildCommandKind::Undo&&Receipt.Header.Outcome!=ELDReceiptOutcome::Applied){UndoSentRevision=0;}
     // A refusal gets its cue; an applied command sounds its own now that the server confirmed it.
     LDWidgets::PlayCue(this,Receipt.Header.Outcome!=ELDReceiptOutcome::Applied?ELDAudioCue::UIReject:LDHUD::BuildAppliedCue(Receipt.Kind));
 }

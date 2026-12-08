@@ -124,6 +124,8 @@ namespace LDBuildRing
         bool bFits=false;
         TArray<FString> Changes;
         FString Miss;
+        // A click would install it, but the build is full: it goes to the bag (FB-02).
+        bool bToBag=false;
     };
     // One banked card batch (the head first, then the banked ones in queue order): its source (Lv6, 击杀 …), its kind (牌 or
     // 构筑牌) and its options. Each is taken, rerolled or stashed on its own.
@@ -145,6 +147,10 @@ namespace LDBuildRing
         FString Note;
         int32 Price=0;
         bool bSold=false;
+        // The points to spend cover the price (else the item greys and its hover says why).
+        bool bAffordable=true;
+        // Bought, it cannot be taken back (the build-card offer); a shelf card can, until the next build command.
+        bool bFinal=false;
     };
     struct FView
     {

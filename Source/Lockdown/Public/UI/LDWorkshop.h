@@ -5,6 +5,7 @@
 #include "UI/LDBuildRingModel.h"
 #include "UI/LDBuildRingPaint.h"
 #include "UI/LDHUDModel.h"
+#include "UI/LDWorkshopModel.h"
 #include "LDWorkshop.generated.h"
 
 class ULDChoicesPanel;
@@ -142,6 +143,7 @@ private:
     friend class FLDBuildPageLayoutTest;
     friend class FLDBuildPageIntentTest;
     friend class FLDHUDStatWheelTest;
+    friend class FLDBuildPagePredictableTest;
     struct FHit
     {
         EHit Kind=EHit::None;
@@ -295,7 +297,14 @@ private:
     int32 ConfirmedTier(int32 Stat) const;
     // 将失去: the tiers a change of the own milestone points would lose; a second click within ConfirmWindow commits it.
     FString LostMilestones(const LDMilestones::FStatPoints& After) const;
-    bool ConfirmLoss(FName Action,const FString& Lost,const TCHAR* Verb);
+    // Every path that can lose a tier asks here: Change judged by growth's own rule (LDWorkshop::*Change, the cards it returns
+    // counted); the first try names the tiers and the cards going back, the same action again within the window commits.
+    bool ConfirmLoss(FName Action,const FString& Lost,const FString& Again);
+    bool ConfirmChange(FName Action,const LDWorkshop::FBuildChange& Change,const TCHAR* Again);
+    // The context growth judges a change in (the build stage, the own life phase).
+    LDProgression::FBuildContext ChangeContext() const;
+    // The change a card put on Host (replacing Replacing, a card key or none) makes, as the card storage would send it.
+    LDWorkshop::FBuildChange CardOnRowChange(FName Key,int32 Host,FName Replacing) const;
     FName ArmedLoss;
     double ArmedLossAt=-1.;
     int32 RingAllocateStep(int32 Stat) const;
@@ -310,6 +319,8 @@ private:
         FString FromPoints;
         FString ToPoints;
         TArray<FRingGainRow> Gains;
+        // Each attribute a step changes, before → after with a cap reason (LDHUD::FStatHoverPreview::AttributeLines).
+        TArray<FString> Lines;
         FString MilestoneHead;
         FString MilestoneRule;
         int32 Tier=0;
@@ -381,6 +392,9 @@ private:
     mutable FName PreviewMemoCard;
     mutable uint32 PreviewMemoModel=0;
     mutable LDHUD::FCraftPreview PreviewMemo;
+    // What a card's own +1 stat point does once it is on (LDHUD::StatHoverPreview of one point of its stat over the own build):
+    // the before → after values, the tier it unlocks and the stats its skill's numbers scale with. False for a card naming no stat.
+    bool CardPointPreview(FName Card,LDHUD::FStatHoverPreview& Out) const;
     float TextScale=1.f;
     double OpenedAt=-1.;
     // The batches as last shown, for the deal.
@@ -436,6 +450,8 @@ private:
         TArray<FString> Gains,Costs;
         FString Target;
         FString Delta,Extra;
+        // Every change the install preview computed (PV-01), and for a stat card the +1 point's before → after values; ember.
+        TArray<FString> Changes;
         TArray<FString> Formula;
         FString Stack;
         // Rule A: the parts of the card that do nothing on this skill (LDHUD::FCardFormula::Inert), one dim line.

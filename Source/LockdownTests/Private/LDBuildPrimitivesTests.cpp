@@ -115,6 +115,7 @@ struct FLDBuildPrimitivesAccess
     { return Driver.LandBasic(Actor, Body, Action, Error); }
     static bool ApplyCleanses(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDDemoAbilityValues& Values, int64 NowMs)
     { return Driver.ApplyCleanses(Body, Values, NowMs); }
+    static void CueBody(ALDCombatDirector& Driver, FLDBodyCombatState& Body, uint8 Event, int64 NowMs) { Driver.CueBody(Body, Event, NowMs); }
     static void ExpireStatuses(ALDCombatDirector& Driver, int64 NowMs) { Driver.ExpireStatuses(NowMs); }
     static void CancelEntityEffects(ALDCombatDirector& Driver, const FGuid& Entity) { Driver.CancelEntityEffects(Entity); }
     static void KeywordStatuses(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, int64 NowMs, TArray<FLDObservedStatus>& Out)
@@ -1374,6 +1375,15 @@ bool FLDBuildCleansePresentationTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("An empty cleanse produces no event"), Body.Cues.LastCleanseAtMs, int64(-1));
 
     Body.Roots.Add({FGuid::NewGuid(), Source.Victim.EntityId, 2500});
+    Body.Cues.LastEventCue = LDObservation::EventAttached;
+    Body.Cues.LastEventCueAtMs = 1000;
+    // Review of ST-01: a resist in the same tick never overwrites a rebound or attachment cue (its effect and sound);
+    // a later tick's resist still shows.
+    FAccess::CueBody(*F.Driver, Body, LDObservation::EventResisted, 1000);
+    TestTrue(TEXT("A same-tick resist keeps the attachment cue"),
+        Body.Cues.LastEventCue == LDObservation::EventAttached && Body.Cues.LastEventCueAtMs == 1000);
+    FAccess::CueBody(*F.Driver, Body, LDObservation::EventResisted, 1001);
+    TestTrue(TEXT("A resist in a later tick takes the slot"), Body.Cues.LastEventCue == LDObservation::EventResisted);
     Body.Cues.LastEventCue = LDObservation::EventAttached;
     Body.Cues.LastEventCueAtMs = 1000;
     F.Now(1001);
