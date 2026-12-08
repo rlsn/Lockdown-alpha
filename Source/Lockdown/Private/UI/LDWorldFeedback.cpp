@@ -303,7 +303,7 @@ void LDWorldFeedback::FTracker::ObserveUnits(const FSample& Sample,TArray<FEvent
             }
             // ST-02: a new visible hit the shield took whole lost no health, so no number tells it; "吸收" does (also when
             // the target's regen between samples stayed under the heal tolerance).
-            else if(double(Delta)<=Tolerance&&!bNewDummyHit&&Next.RecentHitId.IsValid()&&Last->RecentHitId!=Next.RecentHitId
+            else if(Delta>=0&&double(Delta)<=Tolerance&&!bNewDummyHit&&Next.RecentHitId.IsValid()&&Last->RecentHitId!=Next.RecentHitId
                 &&(Unit.HitFlags&LDObservation::ShieldAbsorbed)!=0)
             {
                 FEvent& Event=Out.AddDefaulted_GetRef();

@@ -620,15 +620,18 @@ bool FLDWorldFeedbackOutcomeWordsTest::RunTest(const FString& Parameters)
     Frame.Revision=5;Frame.SampledAtServerSec=1.35;Frame.Units[0].RecentHitId=FGuid::NewGuid();Frame.Units[0].Health.CurrentP2=27200;
     TestTrue(TEXT("A hit the shield took whole while the target regenerated under the heal tolerance still floats the absorb word"),
         WorldFeedbackTestIs(WorldFeedbackTestObserve(Tracker,Sample),{{EKind::Absorbed,1}}));
+    Frame.Revision=6;Frame.SampledAtServerSec=1.37;Frame.Units[0].RecentHitId=FGuid::NewGuid();Frame.Units[0].Health.CurrentP2=27170;
+    TestTrue(TEXT("A partly shielded hit that still took health is no absorb word, however small the loss"),
+        WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
 
     // ST-02: a hit nullified by respawn protection floats "免疫" over the own body and over a visible unit.
     Combat.Cues.LastEventCue=LDObservation::EventImmune;Combat.Cues.LastEventCueAtMs=Sample.NowMs-50;
-    Frame.Revision=6;Frame.SampledAtServerSec=1.4;Frame.Units[0].EventCue=LDObservation::EventImmune;Frame.Units[0].EventCueAgePlusOneMs=40;
+    Frame.Revision=7;Frame.SampledAtServerSec=1.4;Frame.Units[0].EventCue=LDObservation::EventImmune;Frame.Units[0].EventCueAgePlusOneMs=40;
     const FWorldFeedbackTestEvents Immune=WorldFeedbackTestObserve(Tracker,Sample);
     TestTrue(TEXT("A nullified hit on the own body and on a visible unit floats the immune word"),
         WorldFeedbackTestIs(Immune,{{EKind::Immune,1},{EKind::Immune,1}})&&Immune[0].bOwn&&!Immune[1].bOwn
         &&LDWorldFeedback::Text(Immune[0])==LDTerms::Immune);
-    Frame.Revision=7;Frame.SampledAtServerSec=1.45;Frame.Units[0].EventCue=LDObservation::EventResisted;Frame.Units[0].EventCueAgePlusOneMs=10;
+    Frame.Revision=8;Frame.SampledAtServerSec=1.45;Frame.Units[0].EventCue=LDObservation::EventResisted;Frame.Units[0].EventCueAgePlusOneMs=10;
     TestTrue(TEXT("Another body event kind on the unit floats its own word"),
         WorldFeedbackTestIs(WorldFeedbackTestObserve(Tracker,Sample),{{EKind::Resisted,1}}));
 
