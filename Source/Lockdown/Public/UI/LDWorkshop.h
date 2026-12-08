@@ -41,8 +41,8 @@ class LOCKDOWN_API ULDWorkshop : public UUserWidget
     GENERATED_BODY()
 public:
     enum class EMode : uint8 { Closed, Open };
-    // The right wing's tabs: the banked batches, the library and the shop.
-    enum class ETab : uint8 { Offers, Library, Shop };
+    // The right wing's tabs: the banked batches, the library, the shop and the attribute sheet (PV-03 属性).
+    enum class ETab : uint8 { Offers, Library, Shop, Stats };
     struct FInput
     {
         EMode Mode=EMode::Closed;
@@ -52,7 +52,12 @@ public:
         uint32 Match=0;
         const FLDDemoContentDefinitions* Content=nullptr;
         const FLDCombatOwnerView* Combat=nullptr;
+        // The catalog snapshot (the 属性 tab and the permanent card numbers project the build with it; null: the stat bar's) and
+        // the authority clock (negative: unknown, the owner view's AsOfMs stands in).
+        const FLDDemoContentSnapshot* Snapshot=nullptr;
+        int64 NowMs=-1;
         LDProgression::EMatchStage Stage=LDProgression::EMatchStage::Closed;
+        // The current card stats (temporary terms in); the page's card numbers read the permanent ones (PV-04).
         LDHUD::FCardStats Stats;
         LDHUD::FSlotKeys Keys;
         FString DashKey;
@@ -80,6 +85,8 @@ public:
     };
     void Present(const FInput& Input,const FGeometry* HudGeometry=nullptr);
     bool IsOpen() const {return Mode==EMode::Open;}
+    // The open 属性 tab counts down a temporary bonus (the HUD keeps presenting while it does).
+    bool ShowsCountdown() const;
     // The page is still fading in or dealing its batches (the HUD keeps presenting every frame meanwhile).
     bool IsOpening() const;
     // Over a part of the page that takes the pointer (world clicks elsewhere still move the character).
@@ -99,9 +106,9 @@ public:
     // delivery, stat or shop item.
     // Index of a Tab is its ETab; of a More (+N) its strip group; of a Page the step (-1, +1). Toggle: the 攻击/非攻击 node
     // of an open delivery tree. Deliveries: a Q/W/E row's skill icon (opens its tree). Choice: a node of the open tree (Host
-    // its row, Index the option).
+    // its row, Index the option). Sheet: a row of the 属性 tab (Index its row); SheetMode: its 现在 (0) / 只看永久 (1) switch.
     enum class EHit : uint8 { None, Batch, Option, Reroll, Stash, Tab, Hand, Row, Deliveries, Installed, Stat, Respec, Shop,
-        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle, Choice, Rules };
+        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle, Choice, Rules, Sheet, SheetMode };
     // Back: closes the open tree (nothing is sent). False when none was open.
     bool CloseTree();
     // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, show a
@@ -144,6 +151,7 @@ private:
     friend class FLDBuildPageIntentTest;
     friend class FLDHUDStatWheelTest;
     friend class FLDBuildPagePredictableTest;
+    friend class FLDBuildPageStatsTest;
     struct FHit
     {
         EHit Kind=EHit::None;
@@ -437,8 +445,13 @@ private:
     FString BuildKeyChip() const;
     // A part whose click would change the build (refused on the read-only page).
     static bool ChangesBuild(EHit Kind);
-    // The hit currently drawn as hovered (the pin, else the pointer).
-    FHit Focus() const {return Pinned.IsNone()?Hovered:Pinned;}
+    // The hit currently drawn as hovered (the pin, else the pointer, else the 属性 row a click pinned).
+    FHit Focus() const
+    {
+        if(!Pinned.IsNone()){return Pinned;}
+        if(!Hovered.IsNone()){return Hovered;}
+        return Tab==ETab::Stats&&SheetPinned!=INDEX_NONE?FHit{EHit::Sheet,INDEX_NONE,SheetPinned}:FHit();
+    }
     const LDBuildRing::FCard* SelectedCard() const;
     const LDBuildRing::FOption* OptionOf(const FHit& Hit) const;
     const LDBuildRing::FBatch* BatchOf(int32 ShownIndex) const;
@@ -456,6 +469,12 @@ private:
         FString Stack;
         // Rule A: the parts of the card that do nothing on this skill (LDHUD::FCardFormula::Inert), one dim line.
         FString Inert;
+        // PV-04: the Formula lines that tell the current value under a permanent one (cyan, plain).
+        TArray<int32> NowLines;
+        // PV-03: a 属性 row's waterfall and its rule (the card then shows these instead of the other parts), in its ink.
+        TArray<LDHUD::FStatSheetStep> Steps;
+        FString Rule;
+        LDHUD::ECardInk Ink=LDHUD::ECardInk::Plain;
         // What the pointer does with this part (click, drag, right click): one dim line at the foot of the hover card.
         FString Hint;
     };
@@ -479,6 +498,24 @@ private:
     void PaintLibrary(LDRingPaint::FPainter& P) const;
     void PaintStats(LDRingPaint::FPainter& P) const;
     void PaintShop(LDRingPaint::FPainter& P) const;
+    void PaintSheet(LDRingPaint::FPainter& P) const;
+    // PV-03: the 属性 tab's model (LDHUD::StatSheet, memoized on the model, the owner view's revision and the clock's second),
+    // whether it shows the permanent values only, and the row a click pinned open (INDEX_NONE: none).
+    const LDHUD::FStatSheet& Sheet() const;
+    mutable LDHUD::FStatSheet SheetMemo;
+    mutable bool bSheetMemo=false;
+    mutable uint32 SheetMemoModel=0;
+    mutable uint64 SheetMemoRevision=0;
+    mutable int64 SheetMemoSecond=0;
+    bool bPermanentOnly=false;
+    int32 SheetPinned=INDEX_NONE;
+    // PV-04: the card stats on the permanent build (LDHUD::PermanentAttributes; the current stats where it cannot project),
+    // memoized on the model; the catalog snapshot the page projects with.
+    const LDHUD::FCardStats& LastingStats() const;
+    mutable LDHUD::FCardStats LastingMemo;
+    mutable bool bLastingMemo=false;
+    mutable uint32 LastingMemoModel=0;
+    const FLDDemoContentSnapshot* SnapshotOf() const;
     void PaintCard(LDRingPaint::FPainter& P) const;
     void PaintClosed(LDRingPaint::FPainter& P) const;
     void PaintStatCell(LDRingPaint::FPainter& P,const FBox2D& Cell,int32 Stat) const;

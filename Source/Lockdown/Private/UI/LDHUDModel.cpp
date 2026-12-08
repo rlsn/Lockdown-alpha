@@ -10,6 +10,8 @@
 #include "Development/LDCampGrowth.h"
 #include "Development/LDProgressionRules.h"
 #include "Development/LDSkillGrowth.h"
+#include "Development/LDDemoContentCatalog.h"
+#include "Development/LDDemoContentMath.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatSourceRules.h"
@@ -1690,6 +1692,48 @@ FString HudScaling(const FLDDemoEffectDefinition& Effect)
     if(Effect.ResistRatioBp>0){Text+=TEXT(" + ")+HudPercent(Effect.ResistRatioBp)+LDTerms::Resist;}
     return Text;
 }
+// The cooldown cut a haste gives as a whole percent ("23%"), read off LDTactical::CooldownDurationMs over a long base; empty
+// when the catalog's scale is unusable.
+FString HudCooldownCut(int64 HasteP2,int64 HasteScaleP2)
+{
+    constexpr int64 Probe=1000000;
+    int64 Ms=0;FString Error;
+    if(HasteScaleP2<=0||!LDTactical::CooldownDurationMs(Probe,FMath::Max<int64>(0,HasteP2),HasteScaleP2,Ms,Error)){return FString();}
+    return FString::FromInt(FMath::RoundToInt(100.*double(Probe-Ms)/double(Probe)))+TEXT("%");
+}
+}
+int64 LDHUD::DamagePackageP2(const FLDDemoEffectDefinition& Effect,const FCardStats& Stats,bool bWholeMaxHP,bool bFactor)
+{
+    // LDTactical::EvaluateDamage's raw hit before crit and resistance: the resist share enters the base truncated as the
+    // release builds its template; the AD, AP and max-HP shares stay exact, the damage factor multiplies the sum, one floor.
+    const int64 Resist=FMath::Max<int64>(0,Stats.ResistP2);
+    const int64 BaseP2=Effect.BaseP2+(Effect.ResistRatioBp>0?Resist/10000*Effect.ResistRatioBp+Resist%10000*Effect.ResistRatioBp/10000:0);
+    FString MathError;
+    LDDemoContent::FCheck Check(MathError);
+    LDDemoContent::FNumbers N(Check);
+    LDDemoContent::FExact Sum=N.Value(BaseP2);
+    const auto Share=[&](int64 RatioBp,int64 StatP2){if(RatioBp>0&&StatP2>0){Sum=N.Add(Sum,N.Mul(N.Value(StatP2),N.Value(RatioBp,10000)));}};
+    Share(Effect.ADRatioBp,Stats.ADP2);
+    Share(Effect.APRatioBp,Stats.APP2);
+    Share(Effect.MaxHPRatioBp,bWholeMaxHP?Stats.MaxHPP2:Stats.BonusMaxHPP2);
+    if(bFactor&&Stats.DamageFactorBp!=10000){Sum=N.Mul(Sum,N.Value(FMath::Max<int64>(0,Stats.DamageFactorBp),10000));}
+    if(!Check.Good||Sum.N.IsNegative()){return 0;}
+    LDDemoContent::FBig Quotient=Sum.N,Remainder;
+    Quotient.DivideWithRemainder(Sum.D,Remainder);
+    return Quotient<=LDDemoContent::FBig(MAX_int64)?Quotient.ToInt():MAX_int64;
+}
+FString LDHUD::DamageText(int64 DamageP2)
+{
+    // Shown whole the way the damage recaps show a hit (HudWholePoints, up), never re-rounded per term.
+    return FString::Printf(TEXT("%lld"),HudWholePoints(DamageP2,true));
+}
+FString LDHUD::HitMultiplierLine(const FLDDemoContentDefinitions& Content,const FCardStats& Stats)
+{
+    // What a hit still multiplies by after the numbers above: the crit (when it rolls) and the target's resistance.
+    const FLDDemoContentParameters& P=Content.Parameters;
+    const FString Scale=HudPoints(Content.Formulas.ResistanceScaleP2);
+    return FString::Printf(TEXT("命中时还会乘：%s ×%s（%s %s）· 对方%s R：× %s ÷ (%s + R)"),LDTerms::Crit,
+        *HudDecimal(double(P.CritMultiplierBp)/10000.),*LDTerms::CritChance(),*HudPercent(Stats.CritChanceBp),LDTerms::Resist,*Scale,*Scale);
 }
 FString LDHUD::StatLine(const FLDDemoStatBonus& Stat)
 {
@@ -1797,6 +1841,12 @@ LDHUD::FCardStats LDHUD::CardStatsOf(uint8 Level,const TArray<FLDCombatAttribute
     };
     Stats.ADP2=P2(ELDProjectedAttribute::AD);Stats.APP2=P2(ELDProjectedAttribute::AP);
     Stats.MaxHPP2=P2(ELDProjectedAttribute::MaxHP);Stats.ResistP2=P2(ELDProjectedAttribute::Resist);
+    if(const FLDCombatAttributeRowView* Crit=Attributes.FindByPredicate([](const FLDCombatAttributeRowView& R)
+        {return R.Attribute==uint8(ELDProjectedAttribute::CritChance);}))
+    {
+        const FLDDemoRational& Chance=Crit->Final;
+        Stats.CritChanceBp=Chance.Denominator>0&&Chance.Numerator>0&&Chance.Numerator<=MAX_int64/10000?Chance.Numerator*10000/Chance.Denominator:0;
+    }
     if(const FLDCombatAttributeRowView* AttackSpeed=Attributes.FindByPredicate([](const FLDCombatAttributeRowView& R)
         {return R.Attribute==uint8(ELDProjectedAttribute::AttackSpeed);}))
     {
@@ -1836,20 +1886,24 @@ bool CardValue(const LDDemoCardText::FToken& Token,const FLDDemoAbilityValues& V
         // A skill's damage (S16's answer too) takes its card factors (K09, K16, K17 ...) as it would release now; shields and
         // heals do not.
         const ELDDemoEffectOp DamageOp=Effect->GetOp();
-        const bool bFactored=Stats.DamageFactorBp!=10000&&(DamageOp==ELDDemoEffectOp::Damage||DamageOp==ELDDemoEffectOp::ZoneDamage);
-        if(Stats.bShowScalingFormula&&(Effect->ADRatioBp>0||Effect->APRatioBp>0||Effect->MaxHPRatioBp>0||Effect->ArmorRatioBp>0||Effect->ResistRatioBp>0))
+        const bool bDamage=DamageOp==ELDDemoEffectOp::Damage||DamageOp==ELDDemoEffectOp::ZoneDamage;
+        const bool bFactored=Stats.DamageFactorBp!=10000&&bDamage;
+        // The damage path never reads ArmorRatioBp (LDTactical::EvaluateDamage); a shield or heal keeps its own terms.
+        if(Stats.bShowScalingFormula&&(Effect->ADRatioBp>0||Effect->APRatioBp>0||Effect->MaxHPRatioBp>0||Effect->ResistRatioBp>0
+            ||(!bDamage&&Effect->ArmorRatioBp>0)))
         {
             Out=HudScaling(*Effect);
             if(bFactored){Out=TEXT("(")+Out+TEXT(") × ")+HudPercent(Stats.DamageFactorBp);}
             if(Token.Field==EField::Burst){Out=TEXT("(")+Out+TEXT(") × ")+HudPercent(Effect->SecondaryRatioBp);}
             return true;
         }
-        int64 P2=Effect->BaseP2+Term(Effect->ADRatioBp,Stats.ADP2)+Term(Effect->APRatioBp,Stats.APP2)
-            +Term(Effect->MaxHPRatioBp,HudWholeMaxHP(*Effect)?Stats.MaxHPP2:Stats.BonusMaxHPP2)+Term(Effect->ArmorRatioBp,Stats.ResistP2)
-            +Term(Effect->ResistRatioBp,Stats.ResistP2);
-        if(bFactored){P2=P2/10000*Stats.DamageFactorBp+P2%10000*Stats.DamageFactorBp/10000;}
+        // Damage is the server's raw hit (DamagePackageP2: exact shares, one floor); a shield or heal keeps its own sum.
+        int64 P2=bDamage?LDHUD::DamagePackageP2(*Effect,Stats,HudWholeMaxHP(*Effect),true)
+            :Effect->BaseP2+Term(Effect->ADRatioBp,Stats.ADP2)+Term(Effect->APRatioBp,Stats.APP2)
+                +Term(Effect->MaxHPRatioBp,HudWholeMaxHP(*Effect)?Stats.MaxHPP2:Stats.BonusMaxHPP2)+Term(Effect->ArmorRatioBp,Stats.ResistP2)
+                +Term(Effect->ResistRatioBp,Stats.ResistP2);
         if(Token.Field==EField::Burst){P2=Term(Effect->SecondaryRatioBp,P2);}
-        Out=FString::Printf(TEXT("%lld"),(P2+50)/100);return true;
+        Out=bDamage?LDHUD::DamageText(P2):FString::Printf(TEXT("%lld"),(P2+50)/100);return true;
     }
     case EField::BasicCount: Out=FString::FromInt(Effect->BasicCount);return true;
     case EField::Refund: Out=HudDecimal(double(Effect->AmountMs)/1000.);return true;
@@ -2051,7 +2105,7 @@ TArray<LDHUD::FStatEffectView> LDHUD::StatEffects(const FLDDemoStatDefinition& S
 }
 LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& Stat,int32 CurrentPoints,int32 AddStep,
     int32 RefundStep,bool bCanRespec,const TArray<FLDCombatAttributeRowView>& Attributes,const FLDDemoContentDefinitions& Content,
-    const FLDDemoContentSnapshot* ContentSnapshot,const FLDProgressionView* Progression,const FLDCombatOwnerView* Combat)
+    const FLDDemoContentSnapshot* ContentSnapshot,const FLDProgressionView* Progression,const FLDCombatOwnerView* Combat,bool bPermanent)
 {
     FStatHoverPreview Out;
     const int32 Step=FMath::Max(1,AddStep);
@@ -2108,7 +2162,7 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
             OutBuild=Projected.Value.GetValue();
             OutEffective=OutBuild;
             OutHpP2=OutBuild.Final.MaxHPP2;
-            if(!Combat||!Combat->bPreviewLiving){return true;}
+            if(!Combat||!Combat->bPreviewLiving||bPermanent){return true;}
             if(!PrevBuild)
             {
                 OutHpP2=Combat->MaxHPP2>0?FMath::Clamp<int64>(Combat->HPP2,0,OutBuild.Final.MaxHPP2):OutBuild.Final.MaxHPP2;
@@ -2221,7 +2275,7 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
             const FString GainText=FormatProjectedGain(AttrEnum,BeforeRow.Final,AfterRow.Final);
             ShortGains.Add(GainText+TEXT(" ")+AttrName);
             Out.AttributeLines.Add(FString::Printf(TEXT("%s：%s → %s（%s）%s"),
-                *AttrName,*AttributeRow(BeforeRow).Final,*AttributeRow(AfterRow).Final,*GainText,*CapNote(BeforeRow,AfterRow)));
+                *AttrName,*AttributeRow(BeforeRow,&Content).Final,*AttributeRow(AfterRow,&Content).Final,*GainText,*CapNote(BeforeRow,AfterRow)));
             continue;
         }
 
@@ -2276,7 +2330,7 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
         Next.bClamped=Row->bClamped||NextVal<Unclamped-.01;
         const FString GainText=FormatProjectedGain(AttrEnum,Row->Final,Next.Final);
         ShortGains.Add(GainText+TEXT(" ")+AttrName);
-        Out.AttributeLines.Add(FString::Printf(TEXT("%s：%s → %s（%s）%s"),*AttrName,*AttributeRow(*Row).Final,*AttributeRow(Next).Final,*GainText,
+        Out.AttributeLines.Add(FString::Printf(TEXT("%s：%s → %s（%s）%s"),*AttrName,*AttributeRow(*Row,&Content).Final,*AttributeRow(Next,&Content).Final,*GainText,
             *CapNote(*Row,Next)));
     }
     // Also surface indirect MaxHP gain from Y13 (ArmorToHp) when Resist increases under authoritative projection.
@@ -2292,7 +2346,7 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
         const FString GainText=FormatProjectedGain(ELDProjectedAttribute::MaxHP,BeforeRow.Final,AfterRow.Final);
         ShortGains.Add(GainText+TEXT(" ")+AttrName);
         Out.AttributeLines.Add(FString::Printf(TEXT("%s：%s → %s（%s）"),
-            *AttrName,*AttributeRow(BeforeRow).Final,*AttributeRow(AfterRow).Final,*GainText));
+            *AttrName,*AttributeRow(BeforeRow,&Content).Final,*AttributeRow(AfterRow,&Content).Final,*GainText));
     }
     Out.DeltaSummary=FString::Printf(TEXT("%s %d → %d（%s）"),*StatName,CurrentPoints,CurrentPoints+Step,*FString::Join(ShortGains,TEXT(", ")));
     // Milestones count the stat's allocated points and its installed cards (LDMilestones).
@@ -2944,13 +2998,13 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
     Out.MomentumCostP2=Terms.Values.MomentumCostP2;Out.CooldownMs=Terms.Values.CooldownMs;Out.WindupMs=Terms.WindupMs;
     Out.RangeCm=HudCm(Terms.Target.RangeCm);
     // A package as the card text reads it (CardValue): a shield or heal reads the whole max HP, damage only the part above the base.
+    // Damage is the server's raw hit (LDHUD::DamagePackageP2).
     const auto Package=[&Stats](const FLDDemoEffectDefinition& Effect,bool bWholeMaxHP,bool bFactor)
     {
-        int64 P2=Effect.BaseP2+HudRatioTerm(Effect.ADRatioBp,Stats.ADP2)+HudRatioTerm(Effect.APRatioBp,Stats.APP2)
+        if(bFactor){return LDHUD::DamagePackageP2(Effect,Stats,bWholeMaxHP,true);}
+        return Effect.BaseP2+HudRatioTerm(Effect.ADRatioBp,Stats.ADP2)+HudRatioTerm(Effect.APRatioBp,Stats.APP2)
             +HudRatioTerm(Effect.MaxHPRatioBp,bWholeMaxHP?Stats.MaxHPP2:Stats.BonusMaxHPP2)
             +HudRatioTerm(Effect.ArmorRatioBp,Stats.ResistP2)+HudRatioTerm(Effect.ResistRatioBp,Stats.ResistP2);
-        if(bFactor&&Stats.DamageFactorBp!=10000){P2=P2/10000*Stats.DamageFactorBp+P2%10000*Stats.DamageFactorBp/10000;}
-        return P2;
     };
     for(const FLDDemoEffectDefinition& Effect:Terms.Values.Effects)
     {
@@ -3002,7 +3056,7 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
 }
 FString HudCraftDamage(const LDHUD::FCraftNumbers& N)
 {
-    return FString::Printf(TEXT("%lld"),(N.DamageP2+50)/100);
+    return LDHUD::DamageText(N.DamageP2);
 }
 // One change from Before to After: "Label 45 → 75", or "Label +2" when the skill had none of it.
 void HudCraftChange(TArray<FString>& Out,const TCHAR* Label,const FString& Before,const FString& After,bool bHadNone)
@@ -3329,7 +3383,7 @@ LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions
     if(N.ZoneMs>0)
     {
         FString Zone=FString::Printf(TEXT("区域 %s 米 · %s · %d 跳"),*HudMeters(N.ZoneRadiusCm),*HudSeconds(N.ZoneMs),N.ZonePulses);
-        if(N.ZoneDamageP2>0){Zone+=FString::Printf(TEXT(" · 每跳 %lld"),(N.ZoneDamageP2+50)/100);}
+        if(N.ZoneDamageP2>0){Zone+=TEXT(" · 每跳 ")+LDHUD::DamageText(N.ZoneDamageP2);}
         if(N.ZoneSlowBp>0){Zone+=FString::Printf(TEXT(" · %s %s"),LDTerms::Slow,*HudPercent(N.ZoneSlowBp));}
         if(N.ZoneBurn>0){Zone+=FString::Printf(TEXT(" · %s %d 层"),LDTerms::Burn,N.ZoneBurn);}
         if(N.bZoneWet){Zone+=TEXT(" · ")+ElementName(ELDDemoElement::Water);}
@@ -3474,8 +3528,16 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
     const auto Scaled=[&](const FLDDemoEffectDefinition& Effect,const TCHAR* Label,const FString& Tail)
     {
         const int64 HP=HudWholeMaxHP(Effect)?Stats.MaxHPP2:Stats.BonusMaxHPP2;
-        const int64 Total=N*(Effect.BaseP2+Term(Effect.ADRatioBp,Stats.ADP2)+Term(Effect.APRatioBp,Stats.APP2)+Term(Effect.MaxHPRatioBp,HP)
-            +Term(Effect.ArmorRatioBp,Stats.ResistP2)+Term(Effect.ResistRatioBp,Stats.ResistP2));
+        // Damage: the copies merged into one package as the craft does, then the server's raw hit (one floor, no damage factor
+        // here: the formula names the card's own numbers). Other amounts keep their per-term sum.
+        const ELDDemoEffectOp Op=Effect.GetOp();
+        const bool bDamage=Op==ELDDemoEffectOp::Damage||Op==ELDDemoEffectOp::ZoneDamage;
+        FLDDemoEffectDefinition Merged=Effect;
+        Merged.BaseP2*=N;Merged.ADRatioBp*=N;Merged.APRatioBp*=N;Merged.MaxHPRatioBp*=N;Merged.ResistRatioBp*=N;
+        FCardStats Plain=Stats;Plain.DamageFactorBp=10000;
+        const int64 Total=bDamage?DamagePackageP2(Merged,Plain,HudWholeMaxHP(Effect),false)
+            :N*(Effect.BaseP2+Term(Effect.ADRatioBp,Stats.ADP2)+Term(Effect.APRatioBp,Stats.APP2)+Term(Effect.MaxHPRatioBp,HP)
+                +Term(Effect.ArmorRatioBp,Stats.ResistP2)+Term(Effect.ResistRatioBp,Stats.ResistP2));
         TArray<FString> Parts;
         if(Effect.BaseP2>0){Parts.Add(HudPoints(N*Effect.BaseP2));}
         const auto Share=[&](int64 Bp,const FString& Name,int64 StatP2)
@@ -3485,10 +3547,12 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         Share(Effect.ADRatioBp,LDTerms::AttackDamage,Stats.ADP2);
         Share(Effect.APRatioBp,LDTerms::AbilityPower,Stats.APP2);
         Share(Effect.MaxHPRatioBp,(HudWholeMaxHP(Effect)?FString(TEXT("")):FString(TEXT("额外")))+LDTerms::MaxHealth(),HP);
-        Share(Effect.ArmorRatioBp,LDTerms::Resist,Stats.ResistP2);
+        if(!bDamage){Share(Effect.ArmorRatioBp,LDTerms::Resist,Stats.ResistP2);}
         Share(Effect.ResistRatioBp,LDTerms::Resist,Stats.ResistP2);
         if(Parts.IsEmpty()){return;}
-        Out.Lines.Add(FString::Printf(TEXT("%s %s = %s%s"),Label,*Whole(Total),*FString::Join(Parts,TEXT(" + ")),*Tail));
+        Out.Lines.Add(FString::Printf(TEXT("%s %s = %s%s"),Label,*(bDamage?DamageText(Total):Whole(Total)),*FString::Join(Parts,TEXT(" + ")),*Tail));
+        // PV-04: what a landed hit still multiplies by, under the damage line.
+        if(bDamage){Out.Lines.Add(HitMultiplierLine(*Content,Stats));}
         bAdds=true;
     };
     const FLDKeywordTerms Burn=FLDKeywordTerms::From(Content->Parameters);
@@ -4694,7 +4758,7 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
     }
     return Lines;
 }
-LDHUD::FAttributeRowView LDHUD::AttributeRow(const FLDCombatAttributeRowView& Row)
+LDHUD::FAttributeRowView LDHUD::AttributeRow(const FLDCombatAttributeRowView& Row,const FLDDemoContentDefinitions* Content)
 {
     static const FString Names[]={LDTerms::MaxHealth(),LDTerms::AttackDamage,LDTerms::AbilityPower,LDTerms::Resist,
         LDTerms::AttackSpeed,LDTerms::MoveSpeed,TEXT("攻击距离"),LDTerms::HealthRegen(),LDTerms::MomentumRegen(),LDTerms::CritChance(),LDTerms::Haste};
@@ -4721,13 +4785,18 @@ LDHUD::FAttributeRowView LDHUD::AttributeRow(const FLDCombatAttributeRowView& Ro
     View.Final=View.Value+Units[Row.Attribute];
     if(Attribute==ELDProjectedAttribute::CooldownHaste&&Row.Final.Denominator>0)
     {
-        // Haste reads as the cooldown reduction it gives, FORMULA.CooldownMs: 1-100/(100+H); the popup keeps the haste points.
+        // Haste reads as the cooldown reduction it gives (FORMULA.CooldownMs over FORMULA.HasteScale); the popup keeps the haste
+        // points. Without the catalog only the points are known.
         const double H=FMath::Max(0.,double(Row.Final.Numerator)/double(Row.Final.Denominator));
-        View.Value=FString::FromInt(FMath::RoundToInt(100.*H/(100.+H)))+TEXT("%");
-        View.Final=TEXT("冷却缩减 ")+View.Value+TEXT("（")+LDTerms::Haste+TEXT(" ")+HudDecimal(H)+TEXT("）");
+        const FString Points=FString(LDTerms::Haste)+TEXT(" ")+HudDecimal(H);
+        const FString Cut=Content?HudCooldownCut(int64(FMath::FloorToDouble(H*100.+1e-9)),Content->Formulas.HasteScaleP2):FString();
+        View.Value=Cut.IsEmpty()?Points:Cut;
+        View.Final=Cut.IsEmpty()?Points:TEXT("冷却缩减 ")+Cut+TEXT("（")+Points+TEXT("）");
     }
     if(Row.bClamped){View.Final+=TEXT("（已达上下限）");}
     View.Breakdown=TEXT("基础 ")+Value(Row.Base)+TEXT(" · 等级 ")+Value(Row.Level)+TEXT(" · 属性点 ")+Value(Row.Choices);
+    // The installed cards' flat term (their stat points, Y13, grow cards).
+    if(Row.Cards.Denominator>0&&Row.Cards.Numerator!=0){View.Breakdown+=TEXT(" · 牌 ")+Value(Row.Cards);}
     if(Row.PercentBonus.Denominator>0&&Row.PercentBonus.Numerator!=0)
     {View.Breakdown+=TEXT(" · 百分比 +")+HudDecimal(100.*double(Row.PercentBonus.Numerator)/double(Row.PercentBonus.Denominator))+TEXT("%");}
     if(Row.Dev.Denominator>0&&Row.Dev.Numerator!=0){View.Breakdown+=TEXT(" · 测试 +")+Value(Row.Dev);}
@@ -4746,6 +4815,310 @@ TArray<uint8> LDHUD::AttributeViewOrder()
     using A=ELDProjectedAttribute;
     return {uint8(A::AD),uint8(A::AP),uint8(A::Resist),uint8(A::AttackSpeed),uint8(A::MoveSpeed),
         uint8(A::AttackRange),uint8(A::CritChance),uint8(A::CooldownHaste)};
+}
+namespace
+{
+// The projected attribute a stat bonus raises (Count for none).
+ELDProjectedAttribute HudBonusAttribute(ELDDemoBonusStat Bonus)
+{
+    switch(Bonus)
+    {
+    case ELDDemoBonusStat::ADFlat: case ELDDemoBonusStat::ADBonusRatio: return ELDProjectedAttribute::AD;
+    case ELDDemoBonusStat::APFlat: case ELDDemoBonusStat::APBonusRatio: return ELDProjectedAttribute::AP;
+    case ELDDemoBonusStat::MaxHPFlat: return ELDProjectedAttribute::MaxHP;
+    case ELDDemoBonusStat::ResistFlat: return ELDProjectedAttribute::Resist;
+    case ELDDemoBonusStat::CooldownHasteFlat: return ELDProjectedAttribute::CooldownHaste;
+    case ELDDemoBonusStat::AttackRangeCmFlat: return ELDProjectedAttribute::AttackRange;
+    case ELDDemoBonusStat::AttackSpeedBonusRatio: return ELDProjectedAttribute::AttackSpeed;
+    case ELDDemoBonusStat::MoveSpeedBonusRatio: return ELDProjectedAttribute::MoveSpeed;
+    case ELDDemoBonusStat::CritChanceBonusRatio: return ELDProjectedAttribute::CritChance;
+    case ELDDemoBonusStat::HPRegenFlat: return ELDProjectedAttribute::HPRegen;
+    case ELDDemoBonusStat::MomentumRegenFlat: return ELDProjectedAttribute::MomentumRegen;
+    default: return ELDProjectedAttribute::Count;
+    }
+}
+double HudValue(const FLDDemoRational& Value){return Value.Denominator>0?double(Value.Numerator)/double(Value.Denominator):0.;}
+// What granted a temporary bonus, by its display name (天降外卖 for the airdrop's speed); a generic word for anything else.
+FString HudTemporaryName(const FLDDemoContentDefinitions* Content,FName Source)
+{
+    if(Source==FName(TEXT("airdrop_move_speed"))){return LDTerms::Airdrop;}
+    const FString Id=Source.ToString();
+    return !Source.IsNone()&&Content&&Content->FindDisplay(Id)?LDHUD::ContentName(Content,Id):FString(TEXT("临时加成"));
+}
+// A bonus's amount without its attribute name ("+20", "+20%", "+0.5 米").
+FString HudBonusAmount(const FLDDemoStatBonus& Bonus)
+{
+    return LDHUD::StatLine(Bonus).Mid(HudBonusStatName(Bonus.Stat).Len()).TrimStart();
+}
+FString HudWholeSeconds(int64 Ms){return FString::Printf(TEXT("%lld"),FMath::Max<int64>(1,(Ms+999)/1000));}
+}
+bool LDHUD::PermanentProjection(const FLDDemoContentSnapshot& Content,const FLDProgressionView& View,const FLDCombatOwnerView* Combat,
+    FLDAttributeProjection& Out)
+{
+    if(!View.bValid){return false;}
+    const FLDDemoContentDefinitions& Definitions=Content.Get();
+    // As StatHoverPreview projects the own build: the view's points (a row without points is no allocation), Combat's DEV
+    // layer and grow-card growth.
+    FLDProgressionView Own=View;
+    Own.StatPoints.RemoveAll([](const FLDStatPointsView& Entry){return Entry.Points<=0;});
+    FLDBuildProjectionInput In=LDProgression::CombatProjectionInput(&Definitions,LDProgression::BuildFromView(Definitions,Own));
+    if(Combat){In.DevBonuses=Combat->PreviewDevBonuses;In.CardGrowth=Combat->CardGrowth;}
+    const FLDAttributeProjectionResult Projected=LDCombatSourceRules::ProjectBuildInput(In,Content);
+    if(!Projected.IsSuccess()||Projected.Value->Contributions.Num()!=int32(ELDProjectedAttribute::Count)){return false;}
+    Out=Projected.Value.GetValue();
+    return true;
+}
+TArray<FLDCombatAttributeRowView> LDHUD::PermanentAttributes(const FLDDemoContentSnapshot& Content,const FLDProgressionView& View,
+    const FLDCombatOwnerView* Combat)
+{
+    TArray<FLDCombatAttributeRowView> Rows;
+    FLDAttributeProjection Projection;
+    if(!PermanentProjection(Content,View,Combat,Projection)){return Rows;}
+    for(const FLDAttributeContributions& Each:Projection.Contributions)
+    {
+        FLDCombatAttributeRowView& Row=Rows.AddDefaulted_GetRef();
+        Row.Attribute=uint8(Each.Attribute);Row.Base=Each.Base;Row.Level=Each.LevelGrowth.Flat;Row.Choices=Each.PermanentChoices.Flat;
+        Row.Cards=Each.Cards.Flat;Row.Dev=Each.Dev.Flat;Row.DevPercent=Each.Dev.AdditiveRatio;Row.Final=Each.Final;Row.bClamped=Each.bClamped;
+    }
+    return Rows;
+}
+TArray<LDHUD::FTemporaryView> LDHUD::TemporaryViews(const FLDDemoContentDefinitions* Content,const FLDCombatOwnerView& Combat,int64 NowMs)
+{
+    TArray<FTemporaryView> Out;
+    const int64 At=NowMs>=0?NowMs:Combat.AsOfMs;
+    for(const FLDCombatPreviewBonus& Bonus:Combat.PreviewBonuses)
+    {
+        if(Bonus.ExpiresAtMs<=At||Bonus.Stats.IsEmpty()){continue;}
+        FTemporaryView& Row=Out.AddDefaulted_GetRef();
+        Row.Name=HudTemporaryName(Content,Bonus.SourceDefinition);
+        TArray<FString> Parts;
+        for(const FLDDemoStatBonus& Stat:Bonus.Stats){Parts.Add(StatLine(Stat));}
+        Row.Effect=FString::Join(Parts,TEXT("、"));
+        Row.LeftMs=Bonus.ExpiresAtMs-At;
+        Row.Attribute=uint8(HudBonusAttribute(Bonus.Stats[0].Stat));
+    }
+    // The strongest live slow of each kind (LDTactical::StrongestSlowBp), with the time its row has left.
+    const auto Slow=[&](const TArray<FLDCombatPreviewSlow>& Rows,ELDProjectedAttribute Attribute,const TCHAR* What)
+    {
+        TArray<FLDCombatSlow> Slows;
+        for(const FLDCombatPreviewSlow& Each:Rows){FLDCombatSlow& S=Slows.AddDefaulted_GetRef();S.RatioBp=Each.RatioBp;S.ExpiresAtMs=Each.ExpiresAtMs;}
+        const int64 Bp=LDTactical::StrongestSlowBp(Slows,At);
+        if(Bp<=0){return;}
+        int64 Until=At;
+        for(const FLDCombatPreviewSlow& Each:Rows){if(Each.RatioBp==Bp){Until=FMath::Max(Until,Each.ExpiresAtMs);}}
+        FTemporaryView& Row=Out.AddDefaulted_GetRef();
+        Row.Name=LDTerms::Slow;Row.Effect=FString::Printf(TEXT("%s −%s"),What,*HudPercent(Bp));
+        Row.LeftMs=Until-At;Row.Attribute=uint8(Attribute);Row.bSlow=true;
+    };
+    Slow(Combat.PreviewMoveSlows,ELDProjectedAttribute::MoveSpeed,LDTerms::MoveSpeed);
+    Slow(Combat.PreviewAttackSlows,ELDProjectedAttribute::AttackSpeed,LDTerms::AttackSpeed);
+    return Out;
+}
+FString LDHUD::TemporaryClause(const TArray<FTemporaryView>& Temporary)
+{
+    if(Temporary.Num()==1){return FString::Printf(TEXT("含%s %s，%s 秒后"),*Temporary[0].Name,*Temporary[0].Effect,*HudWholeSeconds(Temporary[0].LeftMs));}
+    return TEXT("含临时加成，结束后");
+}
+LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const FLDProgressionView& View,const FLDCombatOwnerView* Combat,
+    const TArray<FLDCombatAttributeRowView>& Current,int64 NowMs)
+{
+    FStatSheet Sheet;
+    FLDAttributeProjection Projection;
+    if(!PermanentProjection(Content,View,Combat,Projection)){return Sheet;}
+    const FLDDemoContentDefinitions& Definitions=Content.Get();
+    const FLDDemoContentParameters& P=Definitions.Parameters;
+    Sheet.bValid=true;
+    if(Combat){Sheet.Temporary=TemporaryViews(&Definitions,*Combat,NowMs);}
+    const int64 At=NowMs>=0?NowMs:Combat?Combat->AsOfMs:0;
+    using A=ELDProjectedAttribute;
+    struct FPlace{A Attribute;uint8 Group;ECardInk Ink;const TCHAR* About;};
+    static const FPlace Order[]={
+        {A::MaxHP,0,ECardInk::Health,TEXT("掉到 0 就倒下")},
+        {A::HPRegen,0,ECardInk::Health,TEXT("每秒自己回的生命")},
+        {A::Resist,0,ECardInk::Resist,TEXT("按比例减少受到的伤害")},
+        {A::AD,1,ECardInk::AttackDamage,TEXT("影响普攻和按攻击力算的技能")},
+        {A::AP,1,ECardInk::AbilityPower,TEXT("影响按技能强度算的技能")},
+        {A::CritChance,1,ECardInk::Crit,TEXT("普攻打出暴击的机会")},
+        {A::AttackSpeed,1,ECardInk::AttackSpeed,TEXT("每秒普攻几次")},
+        {A::AttackRange,1,ECardInk::AttackDamage,TEXT("普攻够得着的距离")},
+        {A::MoveSpeed,2,ECardInk::MoveSpeed,TEXT("每秒走多远")},
+        {A::CooldownHaste,2,ECardInk::Haste,TEXT("技能冷却变短多少")},
+        {A::MomentumRegen,2,ECardInk::Haste,TEXT("交战时每秒回的劲")}};
+    const TArray<const FLDDemoStatDefinition*> StatDefs=Definitions.StatsInDesignOrder();
+    const auto Signed=[](double Value){return FString(Value<0.?TEXT("−"):TEXT("+"))+HudDecimal(FMath::Abs(Value));};
+    for(const FPlace& Place:Order)
+    {
+        const FLDAttributeContributions& Terms=Projection.Contributions[int32(Place.Attribute)];
+        FStatSheetRow& Row=Sheet.Rows.AddDefaulted_GetRef();
+        Row.Attribute=uint8(Place.Attribute);Row.Group=Place.Group;Row.Ink=Place.Ink;Row.About=Place.About;
+        {FLDCombatAttributeRowView Named;Named.Attribute=Row.Attribute;Row.Name=Place.Attribute==A::CooldownHaste?FString(TEXT("冷却缩减")):AttributeRow(Named).Name;}
+        // The shown unit: crit in percent, lengths and speeds in metres.
+        const double Scale=Place.Attribute==A::CritChance?100.:Place.Attribute==A::AttackRange||Place.Attribute==A::MoveSpeed?.01:1.;
+        Row.Unit=Place.Attribute==A::HPRegen||Place.Attribute==A::MomentumRegen?TEXT("/秒"):Place.Attribute==A::AttackSpeed?TEXT("次/秒")
+            :Place.Attribute==A::AttackRange?TEXT("米"):Place.Attribute==A::MoveSpeed?TEXT("米/秒"):TEXT("");
+        // Segments: the base, then each source's flat term plus its ratio over the whole flat sum; they add up to the unclamped
+        // value and scale down (or up) to a clamped one.
+        const FLDAttributeTerms* Sources[]={&Terms.LevelGrowth,&Terms.PermanentChoices,&Terms.Cards,&Terms.Dev};
+        const EStatSource Kinds[]={EStatSource::Level,EStatSource::Points,EStatSource::Cards,EStatSource::Dev};
+        double Flat=HudValue(Terms.Base),Ratio=0.;
+        for(const FLDAttributeTerms* Each:Sources){Flat+=HudValue(Each->Flat);Ratio+=HudValue(Each->AdditiveRatio);}
+        const double Unclamped=Flat*(1.+Ratio);
+        Row.Permanent=HudValue(Terms.Final);Row.bClamped=Terms.bClamped;
+        Row.Segments[int32(EStatSource::Base)]=HudValue(Terms.Base);
+        for(int32 Index=0;Index<UE_ARRAY_COUNT(Sources);++Index)
+        {Row.Segments[int32(Kinds[Index])]=HudValue(Sources[Index]->Flat)+Flat*HudValue(Sources[Index]->AdditiveRatio);}
+        if(Row.bClamped)
+        {
+            if(Unclamped>0.){for(int32 Index=0;Index<int32(EStatSource::Temporary);++Index){Row.Segments[Index]*=Row.Permanent/Unclamped;}}
+            else{for(double& Each:Row.Segments){Each=0.;}Row.Segments[int32(EStatSource::Base)]=Row.Permanent;}
+        }
+        const FLDCombatAttributeRowView* Now=Current.FindByPredicate([&Row](const FLDCombatAttributeRowView& Each){return Each.Attribute==Row.Attribute;});
+        const FLDDemoRational NowValue=Now&&Now->Final.Denominator>0?Now->Final:Terms.Final;
+        Row.Current=HudValue(NowValue);
+        Row.bTemporary=!FMath::IsNearlyEqual(Row.Current,Row.Permanent,1e-9*FMath::Max(1.,FMath::Abs(Row.Permanent)));
+        Row.Segments[int32(EStatSource::Temporary)]=Row.bTemporary?Row.Current-Row.Permanent:0.;
+        for(double& Each:Row.Segments){Each*=Scale;}
+        Row.Permanent*=Scale;Row.Current*=Scale;
+        // A value as shown with its dim line: the cut a haste gives, the reduction a resistance gives, an attack interval.
+        const auto Describe=[&](const FLDDemoRational& Value,double Shown,FString& Text,FString& Sub)
+        {
+            Text=HudDecimal(Shown);
+            switch(Place.Attribute)
+            {
+            case A::Resist:
+            {
+                const double Points=FMath::Max(0.,Shown),ScalePoints=double(Definitions.Formulas.ResistanceScaleP2)/100.;
+                if(ScalePoints>0.){Sub=FString::Printf(TEXT("受到伤害 −%d%%"),FMath::RoundToInt(100.*Points/(ScalePoints+Points)));}
+                break;
+            }
+            case A::CritChance:
+                Text+=TEXT("%");
+                Sub=FString::Printf(TEXT("%s伤害 ×%s"),LDTerms::Crit,*HudDecimal(double(P.CritMultiplierBp)/10000.));
+                break;
+            case A::AttackSpeed:
+            {
+                FLDBasicTimingInput Timing;Timing.BaseAttackSpeed=P.AttackSpeed.Base;Timing.CurrentAttackSpeed=Value;Timing.BaseWindupMs=P.BasicAttackWindupMs;
+                const FLDBasicTimingResult Basic=LDTactical::EvaluateBasicTiming(Timing,Content);
+                if(Basic.IsSuccess()){Sub=FString::Printf(TEXT("间隔 %s 秒"),*HudDecimal(double(Basic.Value->IntervalMs)/1000.));}
+                break;
+            }
+            case A::CooldownHaste:
+            {
+                const int64 HasteP2=Value.Denominator>0&&Value.Numerator>=0&&Value.Numerator<=MAX_int64/100?Value.Numerator*100/Value.Denominator:0;
+                const FString Cut=HudCooldownCut(HasteP2,Definitions.Formulas.HasteScaleP2);
+                if(!Cut.IsEmpty()){Text=Cut;}
+                Sub=FString(LDTerms::Haste)+TEXT(" ")+HudPoints(HasteP2);
+                break;
+            }
+            default: break;
+            }
+        };
+        Describe(Terms.Final,Row.Permanent,Row.PermanentText,Row.PermanentSub);
+        Describe(NowValue,Row.Current,Row.CurrentText,Row.CurrentSub);
+        // The popover's waterfall: each nonzero source with its flat and percent terms in the shown unit.
+        const auto TermText=[&](const FLDAttributeTerms& Each)
+        {
+            TArray<FString> Parts;
+            if(const double V=HudValue(Each.Flat)*Scale;FMath::Abs(V)>1e-9){Parts.Add(Signed(V)+(Place.Attribute==A::CritChance?TEXT("%"):TEXT("")));}
+            if(const double R=HudValue(Each.AdditiveRatio)*100.;FMath::Abs(R)>1e-9){Parts.Add(Signed(R)+TEXT("%"));}
+            return FString::Join(Parts,TEXT(" · "));
+        };
+        Row.Steps.Add({EStatSource::Base,TEXT("基础"),HudDecimal(HudValue(Terms.Base)*Scale)});
+        if(const FString Level=TermText(Terms.LevelGrowth);!Level.IsEmpty()){Row.Steps.Add({EStatSource::Level,FString::Printf(TEXT("等级 Lv%d"),int32(View.Level)),Level});}
+        if(const FString Points=TermText(Terms.PermanentChoices);!Points.IsEmpty())
+        {
+            // Which stats' points feed it: "力道 6 × 3.6".
+            TArray<FString> Named;
+            for(const FLDDemoStatDefinition* Stat:StatDefs)
+            {
+                const int32 Count=StatPointsOf(View,FName(*Stat->Id));
+                const FLDDemoStatBonus* Bonus=Count>0?Stat->PerPoint.FindByPredicate([&Place](const FLDDemoStatBonus& Each){return HudBonusAttribute(Each.Stat)==Place.Attribute;}):nullptr;
+                if(Bonus){Named.Add(FString::Printf(TEXT("%s %d × %s"),*ContentName(&Definitions,Stat->Id),Count,*HudBonusAmount(*Bonus).Replace(TEXT("+"),TEXT(""))));}
+            }
+            Row.Steps.Add({EStatSource::Points,Named.IsEmpty()?FString(TEXT("加点")):TEXT("加点 ")+FString::Join(Named,TEXT("、")),Points});
+        }
+        if(const FString Cards=TermText(Terms.Cards);!Cards.IsEmpty())
+        {
+            // The installed cards' stat points that feed it ("力道 +1 点"); Y13 and grow cards stay in the term unnamed.
+            TMap<FString,int32> PerStat;
+            for(const FLDCardInstanceView& Card:View.Cards)
+            {
+                if(!Card.IsInstalled()){continue;}
+                const FString StatId=CardStatId(&Definitions,Card.DefinitionId);
+                const FLDDemoStatDefinition* const* Stat=StatId.IsEmpty()?nullptr:StatDefs.FindByPredicate([&StatId](const FLDDemoStatDefinition* Each){return Each->Id==StatId;});
+                if(Stat&&(*Stat)->PerPoint.ContainsByPredicate([&Place](const FLDDemoStatBonus& Each){return HudBonusAttribute(Each.Stat)==Place.Attribute;}))
+                {++PerStat.FindOrAdd(ContentName(&Definitions,StatId));}
+            }
+            TArray<FString> Named;
+            for(const TPair<FString,int32>& Each:PerStat){Named.Add(FString::Printf(TEXT("%s +%d 点"),*Each.Key,Each.Value));}
+            Row.Steps.Add({EStatSource::Cards,Named.IsEmpty()?FString(TEXT("牌")):TEXT("牌 ")+FString::Join(Named,TEXT("、")),Cards});
+        }
+        if(const FString Dev=TermText(Terms.Dev);!Dev.IsEmpty()){Row.Steps.Add({EStatSource::Dev,TEXT("测试"),Dev});}
+        {
+            const FString Bound=Row.bClamped?FString::Printf(TEXT("（已到%s %s）"),Unclamped*Scale>Row.Permanent?TEXT("上限"):TEXT("下限"),*Row.PermanentText)
+                :FString(TEXT("（未到上限）"));
+            FStatSheetStep Total;Total.Source=EStatSource::Base;Total.Label=TEXT("永久")+Bound;Total.Value=Row.PermanentText;Total.bTotal=true;
+            Row.Steps.Add(Total);
+        }
+        if(Row.bTemporary)
+        {
+            // Each named source of this attribute with its own amount and time; a term without a source (a slow, a low-health
+            // bonus) as the difference itself.
+            bool bNamed=false;
+            if(Combat)
+            {
+                for(const FLDCombatPreviewBonus& Bonus:Combat->PreviewBonuses)
+                {
+                    if(Bonus.ExpiresAtMs<=At){continue;}
+                    for(const FLDDemoStatBonus& Stat:Bonus.Stats)
+                    {
+                        if(HudBonusAttribute(Stat.Stat)!=Place.Attribute){continue;}
+                        Row.Steps.Add({EStatSource::Temporary,FString::Printf(TEXT("临时 %s · %s 秒后消失"),*HudTemporaryName(&Definitions,Bonus.SourceDefinition),
+                            *HudWholeSeconds(Bonus.ExpiresAtMs-At)),HudBonusAmount(Stat)});
+                        bNamed=true;
+                    }
+                }
+            }
+            for(const FTemporaryView& Each:Sheet.Temporary)
+            {
+                if(Each.bSlow&&Each.Attribute==Row.Attribute)
+                {Row.Steps.Add({EStatSource::Temporary,FString::Printf(TEXT("临时 %s · %s 秒后消失"),*Each.Name,*HudWholeSeconds(Each.LeftMs)),Each.Effect.Mid(Each.Effect.Find(TEXT(" "))+1)});bNamed=true;}
+            }
+            if(!bNamed){Row.Steps.Add({EStatSource::Temporary,TEXT("临时加成"),Signed(Row.Current-Row.Permanent)});}
+            FStatSheetStep Total;Total.Source=EStatSource::Temporary;Total.Label=TEXT("现在");Total.Value=Row.CurrentText;Total.bTotal=true;
+            Row.Steps.Add(Total);
+        }
+        Row.Rule=FMath::Abs(Ratio)>1e-12?TEXT("（基础 + 各项加值）×（1 + 加成%），再夹在上下限内"):TEXT("基础 + 各项加值，再夹在上下限内");
+        // The catalog bounds in the shown unit.
+        const FString UnitTail=Row.Unit.IsEmpty()?FString():TEXT(" ")+Row.Unit;
+        const auto Range=[&](double Low,double High){return FString::Printf(TEXT("范围 %s–%s%s"),*HudDecimal(Low*Scale),*HudDecimal(High*Scale),*UnitTail);};
+        switch(Place.Attribute)
+        {
+        case A::MaxHP: Row.Note=Range(double(P.MaxHP.MinP2)/100.,double(P.MaxHP.MaxP2)/100.);break;
+        case A::AD: Row.Note=Range(double(P.AD.MinP2)/100.,double(P.AD.MaxP2)/100.);break;
+        case A::AP: Row.Note=Range(double(P.AP.MinP2)/100.,double(P.AP.MaxP2)/100.);break;
+        case A::Resist:
+            Row.Note=Range(double(P.Resist.MinP2)/100.,double(P.Resist.MaxP2)/100.)+FString::Printf(TEXT(" · 减伤 = %s ÷ (%s + %s)"),LDTerms::Resist,
+                *HudPoints(Definitions.Formulas.ResistanceScaleP2),LDTerms::Resist);
+            break;
+        case A::HPRegen: Row.Note=Range(HudValue(P.HPRegen.Min),HudValue(P.HPRegen.Max));break;
+        case A::AttackSpeed:
+            Row.Note=Range(HudValue(P.AttackSpeed.Min),HudValue(P.AttackSpeed.Max));
+            {
+                FLDBasicTimingInput Timing;Timing.BaseAttackSpeed=P.AttackSpeed.Base;Timing.CurrentAttackSpeed=NowValue;Timing.BaseWindupMs=P.BasicAttackWindupMs;
+                const FLDBasicTimingResult Basic=LDTactical::EvaluateBasicTiming(Timing,Content);
+                if(Basic.IsSuccess()){Row.Note+=FString::Printf(TEXT(" · 前摇 %s 秒"),*HudDecimal(double(Basic.Value->WindupMs)/1000.));}
+            }
+            break;
+        case A::MoveSpeed: Row.Note=Range(HudValue(P.MoveSpeedCmPerSec.Min),HudValue(P.MoveSpeedCmPerSec.Max));break;
+        case A::AttackRange: Row.Note=Range(HudValue(P.AttackRangeCm.Min),HudValue(P.AttackRangeCm.Max));break;
+        case A::CritChance: Row.Note=FString::Printf(TEXT("范围 0–100%% · %s伤害固定 ×%s"),LDTerms::Crit,*HudDecimal(double(P.CritMultiplierBp)/10000.));break;
+        case A::CooldownHaste: Row.Note=FString::Printf(TEXT("%s上限 %s"),LDTerms::Haste,*HudPoints(P.CooldownHasteMaxP2));break;
+        case A::MomentumRegen: Row.Note=Range(0.,double(P.Momentum.MaxP2)/100.);break;
+        default: break;
+        }
+    }
+    return Sheet;
 }
 FString LDHUD::GrowthReasonText(ELDGrowthReason Reason)
 {
@@ -5280,7 +5653,7 @@ FString LDHUD::SpawnChoiceText(ELDSpawnChoiceResult Result)
 
 LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View,const FActionInput& Input,
     const FActionContext& Context,const FLDProgressionView* Build,const FLDCombatOwnerView* OwnCombat,
-    const FLDDemoContentDefinitions* Content,bool bExpandFormula,int32 SkillHitStacks)
+    const FLDDemoContentDefinitions* Content,bool bExpandFormula,int32 SkillHitStacks,const FLDDemoContentSnapshot* Snapshot,int64 NowMs)
 {
     FLiveSkillTooltip Result;
     Result.Detail=ActionDetail(View,Input,Context,Content);
@@ -5298,9 +5671,32 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     FCardStats CraftStats=OwnCombat&&!OwnCombat->Attributes.IsEmpty()
         ?CardStatsOf(Build&&Build->Level>0?Build->Level:Context.Card.Level,OwnCombat->Attributes):Context.Card;
     CraftStats.DamageFactorBp=Input.DamageFactorBp;
-    const FCraftDescription Craft=CraftDescription(*Content,*Ability,CraftStats,
-        Build?InstalledBuildCards(*Build,Input.DefinitionId,Content):TArray<FName>(),Build&&IsNonAttack(*Build,Input.DefinitionId),
-        Build?InstalledBuildElements(*Build,Input.DefinitionId,Content):TArray<ELDDemoElement>());
+    const TArray<FName> CraftCards=Build?InstalledBuildCards(*Build,Input.DefinitionId,Content):TArray<FName>();
+    const TArray<ELDDemoElement> CraftElements=Build?InstalledBuildElements(*Build,Input.DefinitionId,Content):TArray<ELDDemoElement>();
+    const bool bCraftQuiet=Build&&IsNonAttack(*Build,Input.DefinitionId);
+    FCraftDescription Craft=CraftDescription(*Content,*Ability,CraftStats,CraftCards,bCraftQuiet,CraftElements);
+    // PV-04: combat reads the current numbers; while a temporary term changes the damage, the damage line says so and the next
+    // line gives it on the permanent stats.
+    if(Snapshot&&Build&&OwnCombat&&Craft.Numbers.DamageP2>0)
+    {
+        const TArray<FLDCombatAttributeRowView> Permanent=PermanentAttributes(*Snapshot,*Build,OwnCombat);
+        if(!Permanent.IsEmpty())
+        {
+            FCardStats Lasting=CardStatsOf(CraftStats.Level,Permanent);
+            Lasting.DamageFactorBp=CraftStats.DamageFactorBp;Lasting.CurrentShieldP2=CraftStats.CurrentShieldP2;
+            const FCraftDescription After=CraftDescription(*Content,*Ability,Lasting,CraftCards,bCraftQuiet,CraftElements);
+            const int32 DamageLine=Craft.Lines.IndexOfByPredicate([](const FString& Line){return Line.Contains(LDTerms::Damage);});
+            if(After.Numbers.DamageP2!=Craft.Numbers.DamageP2&&DamageLine!=INDEX_NONE)
+            {
+                Craft.Lines[DamageLine]+=TEXT("（含临时）");
+                const TArray<FTemporaryView> Temporary=TemporaryViews(Content,*OwnCombat,NowMs);
+                const FString Ends=Temporary.Num()==1?FString::Printf(TEXT("%s %lld 秒后："),*Temporary[0].Name,FMath::Max<int64>(1,(Temporary[0].LeftMs+999)/1000))
+                    :FString(TEXT("临时结束后："));
+                Craft.Lines.Insert(Ends+DamageText(After.Numbers.DamageP2)+TEXT(" ")+LDTerms::Damage,DamageLine+1);
+                Result.bTemporaryDamage=true;Result.PermanentPrimaryDamageP2=After.Numbers.DamageP2;
+            }
+        }
+    }
     const bool bUnlimited=OwnCombat && OwnCombat->bUnlimitedSkills;
     const int64 CooldownMs=bUnlimited || Input.NextCooldownMs>0 ? Input.NextCooldownMs : Craft.Numbers.CooldownMs;
     const int64 CostP2=bUnlimited || Input.MomentumCostP2>0 ? Input.MomentumCostP2 : Craft.Numbers.MomentumCostP2;

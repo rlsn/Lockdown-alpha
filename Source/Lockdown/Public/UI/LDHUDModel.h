@@ -16,6 +16,7 @@
 // roster/content labels, never a canonical actor or another player's owner state.
 // Player-visible Chinese follows APP_SPEC 1.2; identifiers, enums and content keys keep their technical names.
 class FLDDemoContentSnapshot;
+struct FLDAttributeProjection;
 struct FLDDemoContentDefinitions;
 struct FLDDeathRecapView;
 struct FLDDamageSummaryView;
@@ -87,6 +88,8 @@ namespace LDHUD
         // Max HP above the character's own base and level growth: what damage coefficients read.
         int64 BonusMaxHPP2=0;
         int64 ResistP2=0;
+        // The hit line under a damage formula names the crit chance (PV-04).
+        int64 CritChanceBp=0;
         // A blueprint records a level but not the final projected attributes; show their coefficients instead.
         bool bShowScalingFormula=false;
         // A learned skill's current card damage factor (10000 = none), applied to its damage numbers.
@@ -791,10 +794,11 @@ namespace LDHUD
         // without a content snapshot): what a card's own stat point does to the stats its numbers scale with.
         TArray<FLDCombatAttributeRowView> AfterAttributes;
     };
+    // bPermanent: before and after on the permanent build alone (no timed bonus, slow or conditional term; PV-04).
     LOCKDOWN_API FStatHoverPreview StatHoverPreview(const FLDDemoStatDefinition& Stat,int32 CurrentPoints,int32 AddStep,int32 RefundStep,
         bool bCanRespec,const TArray<FLDCombatAttributeRowView>& Attributes,const FLDDemoContentDefinitions& Content,
         const FLDDemoContentSnapshot* ContentSnapshot=nullptr,const FLDProgressionView* Progression=nullptr,
-        const FLDCombatOwnerView* Combat=nullptr);
+        const FLDCombatOwnerView* Combat=nullptr,bool bPermanent=false);
     // ---- Stat milestones (APP_SPEC §4, §7): every rule's sentence reads its numbers from MILESTONE.*.
     // The own points per stat that count toward milestones: allocated plus one per installed card naming the stat.
     LOCKDOWN_API LDMilestones::FStatPoints OwnMilestonePoints(const FLDProgressionView& Progression,const FLDDemoContentDefinitions& Content);
@@ -1194,6 +1198,14 @@ namespace LDHUD
     };
     LOCKDOWN_API FCardFormula CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,
         const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF);
+    // PV-04 formula honesty: a damage package as LDTactical::EvaluateDamage forms the raw hit before crit and resistance (the
+    // resist share truncated into the base as the release builds it, the AD, AP and max-HP shares exact, times the damage factor
+    // when bFactor, one floor), in P2; DamageText shows it whole the way a hit's recap does.
+    LOCKDOWN_API int64 DamagePackageP2(const FLDDemoEffectDefinition& Effect,const FCardStats& Stats,bool bWholeMaxHP,bool bFactor);
+    LOCKDOWN_API FString DamageText(int64 DamageP2);
+    // The line under a damage formula: what a landed hit still multiplies by ("命中时还会乘：暴击 ×2（暴击率 4.6%）· 对方抗性 R：
+    // × 100 ÷ (100 + R)"), from STAT.CritMultiplier and FORMULA.ResistanceScale.
+    LOCKDOWN_API FString HitMultiplierLine(const FLDDemoContentDefinitions& Content,const FCardStats& Stats);
     // The host terms a build card requires ("飞出去的东西"); empty for any other card or one that requires none.
     LOCKDOWN_API FString CardNeeds(const FLDDemoContentDefinitions* Content,FName Card);
     // A card sentence in runs for its face: an element's words in that element's ink and any element (元素, 反应) as Element,
@@ -1325,11 +1337,77 @@ namespace LDHUD
         FString Breakdown;
         bool bClamped=false;
     };
-    // One combat-projected attribute with its sources; the HUD never recomputes the projection.
-    LOCKDOWN_API FAttributeRowView AttributeRow(const FLDCombatAttributeRowView& Row);
+    // One combat-projected attribute with its sources (the installed cards' term when there is one); the HUD never recomputes
+    // the projection. Haste reads as its cooldown cut over the catalog's FORMULA.HasteScale; without Content as its points.
+    LOCKDOWN_API FAttributeRowView AttributeRow(const FLDCombatAttributeRowView& Row,const FLDDemoContentDefinitions* Content=nullptr);
     // The attributes of the HUD's attribute view (ELDProjectedAttribute ids, in this order): every projected attribute the
     // HUD shows nowhere else. The health and momentum bars already carry their maxima and the health regeneration.
     LOCKDOWN_API TArray<uint8> AttributeViewOrder();
+
+    // ---- PV-03/PV-04: permanent and temporary values.
+    // The own build's permanent projection (no temporary term): LDCombatSourceRules::ProjectBuildInput over the own view with
+    // Combat's DEV layer and grow-card growth, as StatHoverPreview builds it. False without a valid view or when it refuses.
+    LOCKDOWN_API bool PermanentProjection(const FLDDemoContentSnapshot& Content,const FLDProgressionView& View,
+        const FLDCombatOwnerView* Combat,FLDAttributeProjection& Out);
+    // Its rows as the owner view lists them (Final and the flat terms), for CardStatsOf; empty when it cannot project.
+    LOCKDOWN_API TArray<FLDCombatAttributeRowView> PermanentAttributes(const FLDDemoContentSnapshot& Content,const FLDProgressionView& View,
+        const FLDCombatOwnerView* Combat);
+    // The owner's live timed bonuses and slows at NowMs (NowMs < 0: the view's AsOfMs): what granted each (its display name,
+    // 天降外卖 for the airdrop, else 临时加成), what it adds and the time left; Attribute is the first stat it raises.
+    struct FTemporaryView
+    {
+        FString Name;
+        FString Effect;
+        int64 LeftMs=0;
+        uint8 Attribute=0;
+        bool bSlow=false;
+    };
+    LOCKDOWN_API TArray<FTemporaryView> TemporaryViews(const FLDDemoContentDefinitions* Content,const FLDCombatOwnerView& Combat,int64 NowMs);
+    // "含上头 攻击力 +20，4 秒后" for one source, "含临时加成，结束后" otherwise: the clause of a cyan "now" line.
+    LOCKDOWN_API FString TemporaryClause(const TArray<FTemporaryView>& Temporary);
+    // PV-03 属性 tab: each projected attribute's permanent value by source and its current value. Permanent: the build
+    // projection (PermanentProjection). Current: the owner view's Attributes (authority, temporary terms in); the temporary share
+    // is Current - Permanent, never rebuilt here. Values are in the shown unit (metres, percent, attacks per second).
+    enum class EStatSource : uint8 { Base, Level, Points, Cards, Dev, Temporary, Count };
+    struct FStatSheetStep
+    {
+        EStatSource Source=EStatSource::Base;
+        FString Label;
+        FString Value;
+        // The 永久 and 现在 totals (drawn with a rule above).
+        bool bTotal=false;
+    };
+    struct FStatSheetRow
+    {
+        uint8 Attribute=0;
+        // 0 生存, 1 输出, 2 机动与冷却.
+        uint8 Group=0;
+        FString Name;
+        // What it does in play (the popover's dim line under the name).
+        FString About;
+        ECardInk Ink=ECardInk::Plain;
+        // The bar: each source's share of Permanent (a ratio term spread over the flat sum it multiplies, scaled down to a
+        // clamp), so they add up to Permanent; Temporary is Current - Permanent (negative under a slow).
+        double Segments[int32(EStatSource::Count)]={};
+        double Permanent=0.;
+        double Current=0.;
+        bool bTemporary=false;
+        bool bClamped=false;
+        // The figures, their unit and the dim line beside each (受到伤害 −28%, 间隔 0.93 秒, 技能急速 1 …).
+        FString PermanentText,CurrentText,Unit,PermanentSub,CurrentSub;
+        // The popover: 基础 → 等级 → 加点 → 牌 → 永久 → 临时 → 现在, the one-line rule and the catalog bounds.
+        TArray<FStatSheetStep> Steps;
+        FString Rule;
+        FString Note;
+    };
+    struct FStatSheet
+    {
+        bool bValid=false;
+        TArray<FStatSheetRow> Rows;
+        TArray<FTemporaryView> Temporary;
+    };
+    LOCKDOWN_API FStatSheet StatSheet(const FLDDemoContentSnapshot& Content,const FLDProgressionView& View,const FLDCombatOwnerView* Combat,
+        const TArray<FLDCombatAttributeRowView>& Current,int64 NowMs);
     LOCKDOWN_API FString GrowthReasonText(ELDGrowthReason Reason);
     LOCKDOWN_API FString CombatRejectText(ELDCombatReject Reject);
     // Owner combat entry -> action input; Unavailable stays a display-only server reason.
@@ -1607,6 +1685,9 @@ namespace LDHUD
         // By source: 0 neutral, 1 basic attack (#FF9F43), 2 skill (#38BDF8), 3 true (#FFFFFF), 4 shield/heal (#4ADE80).
         uint8 PrimaryTone=0;
         int64 FinalPrimaryDamageP2=0;
+        // PV-04: a temporary term changes the damage now; the damage on the permanent stats.
+        bool bTemporaryDamage=false;
+        int64 PermanentPrimaryDamageP2=0;
         int64 RiderDamageP2=0;
         int64 FinalCooldownMs=0;
         int64 FinalMomentumCostP2=0;
@@ -1614,9 +1695,12 @@ namespace LDHUD
         FString FooterHint;
         TArray<FString> FormulaLines;
     };
+    // PV-04: the numbers are current (temporary terms in); with the catalog Snapshot, while a temporary term changes the damage
+    // the damage line says 含临时 and the next line gives the damage on the permanent stats (临时结束后).
     LOCKDOWN_API FLiveSkillTooltip EvaluateLiveSkillTooltip(const FActionView& View,const FActionInput& Input,
         const FActionContext& Context,const FLDProgressionView* Build,const FLDCombatOwnerView* OwnCombat,
-        const FLDDemoContentDefinitions* Content,bool bExpandFormula,int32 SkillHitStacks=0);
+        const FLDDemoContentDefinitions* Content,bool bExpandFormula,int32 SkillHitStacks=0,const FLDDemoContentSnapshot* Snapshot=nullptr,
+        int64 NowMs=-1);
 
     // #328 §4.4: 6-player hold-Tab tactical scoreboard row (authorized public + sighted-in-vision facts only).
     struct FTacticalSighting

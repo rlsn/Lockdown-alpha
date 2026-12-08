@@ -236,7 +236,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             const uint8 Attribute=uint8(Pair.Y);
             const FLDCombatAttributeRowView* Row=In.Attributes->FindByPredicate([Attribute](const FLDCombatAttributeRowView& R){return R.Attribute==Attribute;});
             if(!Row){continue;}
-            const LDHUD::FAttributeRowView Shown=LDHUD::AttributeRow(*Row);
+            const LDHUD::FAttributeRowView Shown=LDHUD::AttributeRow(*Row,Content);
             FDerived& Derived=View.Derived.AddDefaulted_GetRef();
             Derived.Attribute=Attribute;Derived.Name=Shown.Name;Derived.Source=Pair.X;
             Derived.Value=Shown.Value;

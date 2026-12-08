@@ -40,6 +40,7 @@
 #include "Internationalization/StringTableRegistry.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Algo/AllOf.h"
 #include "LDTestApprovedDisplay.h"
 #include "LDTestApprovedFixture.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -2484,11 +2485,14 @@ bool FLDHUDAttributeViewTest::RunTest(const FString& Parameters)
     FLDCombatAttributeRowView Move;Move.Attribute=uint8(A::MoveSpeed);Move.Final.Numerator=300;Move.Final.Denominator=1;
     TestEqualSensitive(TEXT("Move speed has no unit anywhere"),LDHUD::AttributeRow(Move).Final,FString(TEXT("300")));
     FLDCombatAttributeRowView Haste;Haste.Attribute=uint8(A::CooldownHaste);Haste.Final.Numerator=30;Haste.Final.Denominator=1;
-    const LDHUD::FAttributeRowView HasteRow=LDHUD::AttributeRow(Haste);
+    // The cut is LDTactical::CooldownDurationMs at the catalog's haste scale (100 here: haste H cuts H / (100 + H)).
+    FLDDemoContentDefinitions Scale;Scale.Formulas.HasteScaleP2=10000;
+    const LDHUD::FAttributeRowView HasteRow=LDHUD::AttributeRow(Haste,&Scale);
     TestEqualSensitive(TEXT("Haste 30 reads as a 23% cooldown reduction"),HasteRow.Value,FString(TEXT("23%")));
     TestTrue(TEXT("The haste popup keeps the haste points"),HasteRow.Final.Contains(TEXT("23%"))&&HasteRow.Final.Contains(TEXT("30")));
+    TestEqualSensitive(TEXT("Without the catalog the haste entry shows its points alone"),LDHUD::AttributeRow(Haste).Value,LDHUD::AttributeRow(Haste).Final);
     FLDCombatAttributeRowView NoHaste;NoHaste.Attribute=uint8(A::CooldownHaste);NoHaste.Final.Denominator=1;
-    TestEqualSensitive(TEXT("No haste reads as 0%"),LDHUD::AttributeRow(NoHaste).Value,FString(TEXT("0%")));
+    TestEqualSensitive(TEXT("No haste reads as 0%"),LDHUD::AttributeRow(NoHaste,&Scale).Value,FString(TEXT("0%")));
     FLDCombatAttributeRowView Crit;Crit.Attribute=uint8(A::CritChance);Crit.Final.Numerator=1;Crit.Final.Denominator=4;
     TestEqualSensitive(TEXT("A ratio reads as a percentage"),LDHUD::AttributeRow(Crit).Value,FString(TEXT("25%")));
     return true;
@@ -3651,3 +3655,238 @@ bool FLDHUDTriggerFeedbackTest::RunTest(const FString&)
     return true;
 }
 #endif
+
+namespace
+{
+// HudDecimal's text (two decimals, trailing zeros dropped), for the sheet's expected strings.
+FString SheetDecimal(double Value)
+{
+    FString Text=FString::Printf(TEXT("%.2f"),Value);
+    while(Text.EndsWith(TEXT("0"))){Text.LeftChopInline(1);}
+    if(Text.EndsWith(TEXT("."))){Text.LeftChopInline(1);}
+    return Text;
+}
+double SheetValue(const FLDDemoRational& Value){return Value.Denominator>0?double(Value.Numerator)/double(Value.Denominator):0.;}
+// A level-8 own view over the approved catalog: two points in every stat and one installed body card naming a stat.
+FLDProgressionView SheetView(const FLDDemoContentDefinitions& Content)
+{
+    FLDProgressionView View;View.bValid=true;View.Generation=1;View.Life=1;View.LifePhase=ELDLifePhase::Alive;View.Level=8;View.MaxLevel=18;
+    View.CatalogDigest=Content.Identity.Root;
+    for(const FLDDemoStatDefinition* Stat:Content.StatsInDesignOrder()){View.StatPoints.Add({FName(*Stat->Id),2});}
+    for(const FLDDemoCardDefinition& Card:Content.Cards)
+    {
+        if(Card.Form!=ELDCardForm::Body||LDHUD::CardStatId(&Content,FName(*Card.Id)).IsEmpty()){continue;}
+        FLDCardInstanceView& Owned=View.Cards.AddDefaulted_GetRef();Owned.Serial=1;Owned.DefinitionId=FName(*Card.Id);Owned.Target.Kind=ELDCardTargetKind::Body;
+        break;
+    }
+    return View;
+}
+// The owner view's attribute rows of a projection.
+TArray<FLDCombatAttributeRowView> SheetRows(const FLDAttributeProjection& Projection)
+{
+    TArray<FLDCombatAttributeRowView> Rows;
+    for(const FLDAttributeContributions& Each:Projection.Contributions)
+    {
+        FLDCombatAttributeRowView& Row=Rows.AddDefaulted_GetRef();Row.Attribute=uint8(Each.Attribute);Row.Base=Each.Base;Row.Level=Each.LevelGrowth.Flat;
+        Row.Final=Each.Final;Row.bClamped=Each.bClamped;
+    }
+    return Rows;
+}
+FLDCombatPreviewBonus SheetBonus(ELDDemoBonusStat Stat,int64 Amount,FName Source,int64 ExpiresAtMs)
+{
+    FLDCombatPreviewBonus Row;FLDDemoStatBonus Bonus;Bonus.Stat=Stat;Bonus.Amount=Amount;
+    Row.Stats={Bonus};Row.SourceDefinition=Source;Row.ExpiresAtMs=ExpiresAtMs;
+    return Row;
+}
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDStatSheetTest,"Lockdown.Rules.HUDStatSheet",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDStatSheetTest::RunTest(const FString& Parameters)
+{
+    // PV-03: the 属性 sheet's permanent values are the build projection's, every source's share adding up to them; its
+    // current values are the owner view's, the difference is the temporary share, named with its time left; a clamp says so;
+    // the resistance and attack-speed lines read the tactical rules.
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    FName Table;
+    if(!HudRegisterApprovedNames(*this,Content,Table)){return false;}
+    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
+    using A=ELDProjectedAttribute;
+    using S=LDHUD::EStatSource;
+    const FLDProgressionView View=SheetView(Content);
+    FLDAttributeProjection Permanent;
+    if(!TestTrue(TEXT("The own build projects"),LDHUD::PermanentProjection(*Catalog,View,nullptr,Permanent))){return false;}
+    const FLDAttributeProjectionResult Direct=LDCombatSourceRules::ProjectBuildInput(
+        LDProgression::CombatProjectionInput(&Content,LDProgression::BuildFromView(Content,View)),*Catalog);
+    if(!TestTrue(TEXT("The combat projection input projects"),Direct.IsSuccess())){return false;}
+    const auto RowOf=[](const LDHUD::FStatSheet& Sheet,A Attribute)
+    {return Sheet.Rows.FindByPredicate([Attribute](const LDHUD::FStatSheetRow& Row){return Row.Attribute==uint8(Attribute);});};
+    const auto Unit=[](A Attribute){return Attribute==A::CritChance?100.:Attribute==A::AttackRange||Attribute==A::MoveSpeed?.01:1.;};
+    const auto Sum=[](const LDHUD::FStatSheetRow& Row,bool bTemporary)
+    {
+        double Total=0.;
+        for(int32 Index=0;Index<int32(S::Count);++Index){if(bTemporary||Index!=int32(S::Temporary)){Total+=Row.Segments[Index];}}
+        return Total;
+    };
+    const auto Near=[](double A0,double B0){return FMath::IsNearlyEqual(A0,B0,1e-6*FMath::Max(1.,FMath::Abs(B0)));};
+    const int64 Now=100000;
+    FLDCombatOwnerView Owner;Owner.Generation=1;Owner.Life=1;Owner.bHasBody=true;Owner.AsOfMs=Now;Owner.Revision=1;Owner.Attributes=SheetRows(Permanent);
+    {
+        const LDHUD::FStatSheet Sheet=LDHUD::StatSheet(*Catalog,View,&Owner,Owner.Attributes,Now);
+        TestTrue(TEXT("The sheet lists every projected attribute"),Sheet.bValid&&Sheet.Rows.Num()==int32(A::Count));
+        bool bCards=false;
+        for(const LDHUD::FStatSheetRow& Row:Sheet.Rows)
+        {
+            const double Want=SheetValue(Direct.Value->Contributions[Row.Attribute].Final)*Unit(A(Row.Attribute));
+            TestTrue(Row.Name+TEXT(": the permanent value is the build projection's final"),Near(Row.Permanent,Want));
+            TestTrue(Row.Name+TEXT(": the sources add up to the permanent value"),Near(Sum(Row,false),Row.Permanent));
+            TestTrue(Row.Name+TEXT(": no temporary share without a temporary term"),!Row.bTemporary&&Row.Segments[int32(S::Temporary)]==0.);
+            bCards|=Row.Segments[int32(S::Cards)]>0.;
+        }
+        TestTrue(TEXT("An installed card's point shows as the 牌 share"),bCards);
+        const LDHUD::FStatSheetRow* Speed=RowOf(Sheet,A::AttackSpeed);
+        if(TestNotNull(TEXT("The sheet has attack speed"),Speed)&&Content.Parameters.AttackSpeedPerLevelBp>0)
+        {
+            TestTrue(TEXT("Attack speed's level term reads as a percentage and the rule names the percent bonus"),
+                Speed->Steps.ContainsByPredicate([](const LDHUD::FStatSheetStep& Step){return Step.Source==S::Level&&Step.Value.EndsWith(TEXT("%"));})
+                &&Speed->Rule.Contains(TEXT("加成%")));
+        }
+        if(Speed)
+        {
+            FLDBasicTimingInput Timing;Timing.BaseAttackSpeed=Content.Parameters.AttackSpeed.Base;Timing.CurrentAttackSpeed=Permanent.Final.AttackSpeed;
+            Timing.BaseWindupMs=Content.Parameters.BasicAttackWindupMs;
+            const FLDBasicTimingResult Basic=LDTactical::EvaluateBasicTiming(Timing,*Catalog);
+            if(TestTrue(TEXT("The basic timing evaluates"),Basic.IsSuccess()))
+            {
+                TestEqual(TEXT("The attack interval is LDTactical::EvaluateBasicTiming's"),Speed->PermanentSub,
+                    FString::Printf(TEXT("间隔 %s 秒"),*SheetDecimal(double(Basic.Value->IntervalMs)/1000.)));
+            }
+        }
+        if(const LDHUD::FStatSheetRow* Resist=RowOf(Sheet,A::Resist))
+        {
+            FLDDamageEvaluationInput Hit;Hit.Definition.Emplace(1000000,0,0);Hit.HitClass=ELDCombatHitClass::Ability;Hit.bCritical=false;
+            Hit.TargetResistanceP2=Permanent.Final.ResistP2;Hit.TargetHPP2=Content.Parameters.MaxHP.MaxP2;Hit.TargetShieldP2=0;Hit.bTargetProtected=false;
+            const FLDDamageEvaluationResult Dealt=LDTactical::EvaluateDamage(Hit,*Catalog);
+            if(TestTrue(TEXT("A hit on that resistance evaluates"),Dealt.IsSuccess()))
+            {
+                TestEqual(TEXT("The damage cut is the one LDTactical::EvaluateDamage applies"),Resist->PermanentSub,
+                    FString::Printf(TEXT("受到伤害 −%d%%"),FMath::RoundToInt(100.*(1.-double(Dealt.Value->DamageP2)/1000000.))));
+            }
+        }
+    }
+    // Temporary: +20 攻击力 from a named card (4 s left), +10 from an unnamed source (1.5 s) and +20% 移速 from the airdrop (6 s);
+    // the authority's ApplyTemporary makes the current rows.
+    const FLDDemoCardDefinition* Named=Content.Cards.FindByPredicate([&Content](const FLDDemoCardDefinition& Card){return Content.FindDisplay(Card.Id)!=nullptr;});
+    if(!TestNotNull(TEXT("A card has a display name"),Named)){return false;}
+    const FString NamedName=LDHUD::ContentName(&Content,Named->Id);
+    Owner.PreviewBonuses={SheetBonus(ELDDemoBonusStat::ADFlat,2000,FName(*Named->Id),Now+4000),SheetBonus(ELDDemoBonusStat::ADFlat,1000,FName(TEXT("rune_damage")),Now+1500),
+        SheetBonus(ELDDemoBonusStat::MoveSpeedBonusRatio,2000,FName(TEXT("airdrop_move_speed")),Now+6000)};
+    FLDTemporaryAttributeTerms Terms;
+    for(const FLDCombatPreviewBonus& Each:Owner.PreviewBonuses){Terms.Bonuses.Append(Each.Stats);}
+    const FLDAttributeProjectionResult Applied=LDAttributeProjection::ApplyTemporary(Permanent,Terms,*Catalog);
+    if(!TestTrue(TEXT("The temporary terms apply"),Applied.IsSuccess())){return false;}
+    Owner.Attributes=SheetRows(Applied.Value.GetValue());++Owner.Revision;
+    {
+        const LDHUD::FStatSheet Sheet=LDHUD::StatSheet(*Catalog,View,&Owner,Owner.Attributes,Now);
+        const LDHUD::FStatSheetRow* AD=RowOf(Sheet,A::AD);
+        const LDHUD::FStatSheetRow* Move=RowOf(Sheet,A::MoveSpeed);
+        const LDHUD::FStatSheetRow* HP=RowOf(Sheet,A::MaxHP);
+        if(!TestTrue(TEXT("The sheet has 攻击力, 移速 and 生命上限"),AD&&Move&&HP)){return false;}
+        TestTrue(TEXT("攻击力 is current +30 over its permanent value, shown apart"),AD->bTemporary&&FMath::IsNearlyEqual(AD->Current-AD->Permanent,30.,.011)
+            &&AD->CurrentText!=AD->PermanentText);
+        TestTrue(TEXT("The bar with its temporary share adds up to the current value"),Near(Sum(*AD,true),AD->Current));
+        TestTrue(TEXT("移速 is raised for now; 生命上限 is not"),Move->bTemporary&&Move->Current>Move->Permanent&&!HP->bTemporary);
+        TestTrue(TEXT("The strip names each source with its time left"),Sheet.Temporary.Num()==3&&Sheet.Temporary[0].Name==NamedName
+            &&Sheet.Temporary[0].LeftMs==4000&&Sheet.Temporary[1].Name==TEXT("临时加成")&&Sheet.Temporary[2].Name==LDTerms::Airdrop);
+        int32 TemporarySteps=0;
+        for(const LDHUD::FStatSheetStep& Step:AD->Steps){TemporarySteps+=Step.Source==S::Temporary&&!Step.bTotal?1:0;}
+        TestEqual(TEXT("Two overlapping 攻击力 bonuses are two steps"),TemporarySteps,2);
+        TestTrue(TEXT("The named one says when it ends"),AD->Steps.ContainsByPredicate([&NamedName](const LDHUD::FStatSheetStep& Step)
+            {return Step.Label.Contains(NamedName)&&Step.Label.Contains(TEXT("4 秒后消失"))&&Step.Value==TEXT("+20");}));
+        TestTrue(TEXT("The waterfall ends with 现在"),AD->Steps.Last().bTotal&&AD->Steps.Last().Label==TEXT("现在")&&AD->Steps.Last().Value==AD->CurrentText);
+    }
+    // After expiry the owner view is back on the permanent values: no temporary share, step or strip entry remains.
+    Owner.Attributes=SheetRows(Permanent);++Owner.Revision;
+    {
+        const LDHUD::FStatSheet Sheet=LDHUD::StatSheet(*Catalog,View,&Owner,Owner.Attributes,Now+7000);
+        TestTrue(TEXT("Nothing temporary is left after expiry"),Sheet.Temporary.IsEmpty()&&Algo::AllOf(Sheet.Rows,[](const LDHUD::FStatSheetRow& Row)
+            {return !Row.bTemporary&&Row.Segments[int32(S::Temporary)]==0.&&!Row.Steps.ContainsByPredicate([](const LDHUD::FStatSheetStep& Step){return Step.Source==S::Temporary;});}));
+    }
+    // A clamp: a thousand points in the attack-speed stat hold it at the catalog maximum, and the waterfall says so.
+    {
+        const FLDDemoStatDefinition* const* Fast=Content.StatsInDesignOrder().FindByPredicate([](const FLDDemoStatDefinition* Stat)
+            {return Stat->PerPoint.ContainsByPredicate([](const FLDDemoStatBonus& Bonus){return Bonus.Stat==ELDDemoBonusStat::AttackSpeedBonusRatio;});});
+        if(TestNotNull(TEXT("A stat raises attack speed"),Fast))
+        {
+            FLDProgressionView Many=View;
+            for(FLDStatPointsView& Entry:Many.StatPoints){if(Entry.StatId==FName(*(*Fast)->Id)){Entry.Points=1000;}}
+            const LDHUD::FStatSheet Sheet=LDHUD::StatSheet(*Catalog,Many,nullptr,{},Now);
+            const LDHUD::FStatSheetRow* Speed=RowOf(Sheet,A::AttackSpeed);
+            TestTrue(TEXT("Attack speed stops at its maximum, its sources scaled to it, and the waterfall names the cap"),Speed&&Speed->bClamped
+                &&Near(Speed->Permanent,SheetValue(Content.Parameters.AttackSpeed.Max))&&Near(Sum(*Speed,false),Speed->Permanent)
+                &&Speed->Steps.ContainsByPredicate([](const LDHUD::FStatSheetStep& Step){return Step.bTotal&&Step.Label.Contains(TEXT("已到上限"));}));
+        }
+    }
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDPermanentNumbersTest,"Lockdown.Rules.HUDPermanentNumbers",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDPermanentNumbersTest::RunTest(const FString& Parameters)
+{
+    // PV-04: a damage total is the server's exact sum floored once (not each share truncated); the line under it names what a
+    // hit still multiplies by. The skill bar keeps the current numbers, tags a temporary damage and gives the permanent one.
+    {
+        FLDDemoContentDefinitions Content;
+        Content.Parameters.CritMultiplierBp=20000;Content.Formulas.ResistanceScaleP2=10000;
+        FLDDemoCardDefinition Card;Card.Id=TEXT("test_exact_hit");Card.Form=ELDCardForm::Build;
+        FLDDemoEffectDefinition Hit;Hit.Opcode=uint16(ELDDemoEffectOp::Damage);Hit.ADRatioBp=5000;Hit.APRatioBp=5000;
+        Card.Effects={Hit};Content.Cards.Add(Card);
+        LDHUD::FCardStats Stats;Stats.Level=1;Stats.ADP2=10101;Stats.APP2=10101;Stats.CritChanceBp=460;
+        const int64 Share=10101/10000*5000+10101%10000*5000/10000;
+        const int64 Exact=LDHUD::DamagePackageP2(Hit,Stats,false,false);
+        TestEqual(TEXT("Two half shares of 101.01 floor once to 101.01"),Exact,int64(10101));
+        TestEqual(TEXT("Truncating each share would lose one P2"),2*Share,Exact-1);
+        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(&Content,FName(TEXT("test_exact_hit")),Stats,1);
+        TestTrue(TEXT("The damage line's total is the exact one"),Formula.Lines.Num()>=2
+            &&Formula.Lines[0].StartsWith(FString(TEXT("伤害 "))+LDHUD::DamageText(Exact)+TEXT(" = ")));
+        TestTrue(TEXT("Under it: the crit and the target's resistance still multiply a hit"),Formula.Lines.Num()>=2
+            &&Formula.Lines[1].Contains(TEXT("命中时还会乘"))&&Formula.Lines[1].Contains(TEXT("×2"))&&Formula.Lines[1].Contains(TEXT("4.6%"))
+            &&Formula.Lines[1].Contains(TEXT("× 100 ÷ (100 + R)")));
+    }
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    FName Table;
+    if(!HudRegisterApprovedNames(*this,Content,Table)){return false;}
+    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
+    const FName SkillId(TEXT("craft_q_targeted"));
+    const FLDDemoAbilityDefinition* Ability=Content.Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& Each){return Each.Id==TEXT("craft_q_targeted");});
+    if(!TestNotNull(TEXT("The catalog has the targeted Q"),Ability)){return false;}
+    FLDProgressionView Build;Build.bValid=true;Build.Generation=1;Build.Life=1;Build.Level=5;Build.CatalogDigest=Content.Identity.Root;
+    FLDActiveSlotView SlotQ;SlotQ.Slot=0;SlotQ.DefinitionId=SkillId;Build.Actives={SlotQ};
+    FLDCombatOwnerView Own;Own.Generation=1;Own.Life=1;Own.bHasBody=true;Own.AsOfMs=5000;
+    Own.Attributes=LDHUD::PermanentAttributes(*Catalog,Build,nullptr);
+    if(!TestFalse(TEXT("The build has permanent rows"),Own.Attributes.IsEmpty())){return false;}
+    LDHUD::FActionInput In;In.Slot=LDHUD::EActionSlot::Q;In.bProjected=true;In.bHasSource=true;
+    In.DefinitionId=SkillId;In.Name=LDHUD::ContentName(&Content,SkillId.ToString());
+    In.MomentumCostP2=Ability->Values.MomentumCostP2;In.CooldownMs=Ability->Values.CooldownMs;In.NextCooldownMs=Ability->Values.CooldownMs;
+    LDHUD::FActionContext Ctx;Ctx.KeyLabel=TEXT("Q");Ctx.bOwnContext=true;Ctx.bPlaying=true;Ctx.bAlive=true;
+    Ctx.bClock=true;Ctx.NowMs=5000;Ctx.bMomentumKnown=true;Ctx.MomentumP2=10000;
+    Ctx.Card=LDHUD::CardStatsOf(Build.Level,Own.Attributes);
+    const LDHUD::FActionView Shown=LDHUD::Action(In,Ctx);
+    const LDHUD::FLiveSkillTooltip Plain=LDHUD::EvaluateLiveSkillTooltip(Shown,In,Ctx,&Build,&Own,&Content,false,0,Catalog.Get(),5000);
+    TestTrue(TEXT("Without a temporary term the skill's damage carries no tag"),Plain.FinalPrimaryDamageP2>0&&!Plain.bTemporaryDamage
+        &&!Plain.Detail.Body.Contains(TEXT("含临时")));
+    // +50 法强 (the targeted Q scales with it) from the airdrop's source for 4 more seconds.
+    for(FLDCombatAttributeRowView& Row:Own.Attributes)
+    {
+        if(Row.Attribute==uint8(ELDProjectedAttribute::AP)){Row.Final.Numerator+=50*Row.Final.Denominator;}
+    }
+    Own.PreviewBonuses={SheetBonus(ELDDemoBonusStat::APFlat,5000,FName(TEXT("airdrop_move_speed")),9000)};
+    Ctx.Card=LDHUD::CardStatsOf(Build.Level,Own.Attributes);
+    const LDHUD::FLiveSkillTooltip Boosted=LDHUD::EvaluateLiveSkillTooltip(Shown,In,Ctx,&Build,&Own,&Content,false,0,Catalog.Get(),5000);
+    TestTrue(TEXT("With it the damage is current and tagged 含临时"),Boosted.bTemporaryDamage&&Boosted.FinalPrimaryDamageP2>Plain.FinalPrimaryDamageP2
+        &&Boosted.Detail.Body.Contains(TEXT("（含临时）")));
+    TestTrue(TEXT("The next line gives the damage once it ends, on the permanent stats"),Boosted.PermanentPrimaryDamageP2==Plain.FinalPrimaryDamageP2
+        &&Boosted.Detail.Body.Contains(FString(LDTerms::Airdrop)+TEXT(" 4 秒后：")+LDHUD::DamageText(Plain.FinalPrimaryDamageP2)));
+    return true;
+}
