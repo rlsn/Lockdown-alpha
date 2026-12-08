@@ -1390,7 +1390,8 @@ TArray<FString> HudActionHead(const LDHUD::FActionView& View)
 {
     TArray<FString> Parts;
     if(!View.Key.IsEmpty()){Parts.Add(FString::Printf(TEXT("[%s]"),*View.Key));}
-    if(View.State!=TEXT("就绪")){Parts.Add(View.State);}
+    // 就绪 is the default, and a state that repeats the name (空槽) says nothing new.
+    if(View.State!=TEXT("就绪")&&View.State!=View.Name){Parts.Add(View.State);}
     return Parts;
 }
 }
@@ -4331,6 +4332,32 @@ TArray<LDHUD::FCardRun> LDHUD::FormulaRuns(const FString& Text)
         At=End;
     }
     return Runs;
+}
+const TCHAR* LDHUD::FormulaInkTag(ECardInk Ink)
+{
+    switch(Ink)
+    {
+    case ECardInk::AttackDamage: return TEXT("ad");
+    case ECardInk::AbilityPower: return TEXT("ap");
+    case ECardInk::Health: return TEXT("hp");
+    case ECardInk::Resist: return TEXT("mr");
+    case ECardInk::AttackSpeed: return TEXT("as");
+    case ECardInk::MoveSpeed: return TEXT("ms");
+    case ECardInk::Haste: return TEXT("ha");
+    case ECardInk::Crit: return TEXT("cr");
+    default: return nullptr;
+    }
+}
+FString LDHUD::FormulaMarkup(const FString& Text)
+{
+    FString Out;
+    for(const FCardRun& Run:FormulaRuns(Text))
+    {
+        const FString Escaped=Run.Text.Replace(TEXT("&"),TEXT("&amp;")).Replace(TEXT("<"),TEXT("&lt;")).Replace(TEXT(">"),TEXT("&gt;"));
+        const TCHAR* Tag=FormulaInkTag(Run.Ink);
+        Out+=Tag?FString::Printf(TEXT("<%s>%s</>"),Tag,*Escaped):Escaped;
+    }
+    return Out;
 }
 FString LDHUD::InstallFitReason(const LDProgression::FInstallCheck& Check,const FLDDemoContentDefinitions& Content,int32 Installed,int32 Capacity)
 {

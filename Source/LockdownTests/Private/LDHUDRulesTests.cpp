@@ -1454,6 +1454,9 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         FString Joined;for(const LDHUD::FCardRun& Run:Runs){Joined+=Run.Text;}
         TestEqual(TEXT("The runs keep the whole line"),Joined,FString(TEXT("伤害 50 = 20 + 30% 攻击力 (100) + 25% 技能强度 (100) · 4% × 最大生命 (1000)")));
     }
+    // The skill-bar popup's rich-text formula: the same runs as tagged markup, plain text escaped.
+    TestEqualSensitive(TEXT("Formula markup tags each attribute run"),LDHUD::FormulaMarkup(TEXT("伤害 = 30% 攻击力 (100) < 4% × 最大生命 (1000)")),
+        FString(TEXT("伤害 = <ad>30% 攻击力 (100)</> &lt; <hp>4% × 最大生命 (1000)</>")));
     return true;
 }
 

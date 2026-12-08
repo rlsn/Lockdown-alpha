@@ -14,6 +14,8 @@ class UBorder;
 class UHorizontalBox;
 class UCanvasPanelSlot;
 class UTextBlock;
+class URichTextBlock;
+class UDataTable;
 class UImage;
 class UProgressBar;
 class ULDPaintLayer;
@@ -573,7 +575,9 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailSummary;
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailBody;
     UPROPERTY() TObjectPtr<UBorder> ActionFormulaPanel;
-    UPROPERTY() TObjectPtr<UTextBlock> ActionFormulaText;
+    UPROPERTY() TObjectPtr<URichTextBlock> ActionFormulaText;
+    // The formula panel's attribute inks (LDHUD::FormulaInkTag rows), built at runtime.
+    UPROPERTY() TObjectPtr<UDataTable> ActionFormulaStyles;
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailFooter;
     // The explanation's placed box (HUD local), invalid while none shows: the personal lane yields above it.
     FBox2D ExplainBox=FBox2D(ForceInit);

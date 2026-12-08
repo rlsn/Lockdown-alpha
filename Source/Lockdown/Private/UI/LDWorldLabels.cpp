@@ -145,6 +145,13 @@ FLinearColor WorldStatusInk(uint8 StatusId)
     case ELDDemoStatusId::Braced: return FLinearColor(.7f,.8f,.95f);
     case ELDDemoStatusId::CampEnraged: return FLinearColor(1.f,.3f,.08f);
     case ELDDemoStatusId::CampGuarding: return FLinearColor(.55f,.8f,1.f);
+    // ST-03 own windows, each the hue its icon backdrop is tinted to.
+    case ELDDemoStatusId::ControlGuarded: return FLinearColor(1.f,.74f,.24f);
+    case ELDDemoStatusId::PushResist: return FLinearColor(.30f,.88f,.62f);
+    case ELDDemoStatusId::FlopReady: return FLinearColor(1.f,.68f,.50f);
+    case ELDDemoStatusId::LockFree: return FLinearColor(.70f,1.f,.30f);
+    case ELDDemoStatusId::Juggled: return FLinearColor(1.f,.25f,.45f);
+    case ELDDemoStatusId::Shattered: return FLinearColor(.75f,.75f,1.f);
     default: return WorldLabelStatusInk;
     }
 }

@@ -712,7 +712,10 @@ public:
             {
                 UWidget* Slot=PC.HUDUI&&PC.HUDUI->WidgetTree?PC.HUDUI->WidgetTree->FindWidget(TEXT("HUDActionQ")):nullptr;
                 if(!Slot){return false;}
-                if(Once(Now,0)){PC.HUDUI->ProbeHover(Slot);}
+                // A full build first, so Q is a learned skill whose formula has attribute terms to colour.
+                if(Once(Now,0)){HeldAt=Now;Dev(PC,ELDDevTestOp::ApplyBreakoutPreset,0,TEXT("breakout_blood_bull"));}
+                if(Now-HeldAt<1.5){return false;}
+                if(Once(Now,1)){PC.HUDUI->ProbeHover(Slot);}
                 return Settled(Now,1.2);
             },15.});
         Pages.Add({TEXT("Match_SkillHoverAlt"),[this](ALDPlayerController& PC,double Now)

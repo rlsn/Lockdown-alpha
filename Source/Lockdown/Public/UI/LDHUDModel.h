@@ -1222,6 +1222,10 @@ namespace LDHUD
     // A formula line (CardFormula) in runs: each attribute name in its own ink together with its ratio and current value
     // ("35% 攻击力 (120)", "4% × 最大生命 (500)", "移速 × 0.15"); plain runs fill the rest.
     LOCKDOWN_API TArray<FCardRun> FormulaRuns(const FString& Text);
+    // The rich-text style tag of a formula attribute ink ("ad", "ap", "hp", "mr", "as", "ms", "ha", "cr"); null for plain.
+    LOCKDOWN_API const TCHAR* FormulaInkTag(ECardInk Ink);
+    // A formula line as rich-text markup: each FormulaRuns attribute run wrapped in its ink's tag, the rest escaped.
+    LOCKDOWN_API FString FormulaMarkup(const FString& Text);
     struct FCraftSlotPreview
     {
         uint8 Slot=0;

@@ -27,6 +27,8 @@
 #include "UI/LDMinimap.h"
 #include "UI/LDMinimapRaster.h"
 #include "UI/LDWidgets.h"
+#include "Components/RichTextBlock.h"
+#include "Engine/DataTable.h"
 #include "UI/LDControlSettings.h"
 #include "UI/LDControlsPanel.h"
 #include "UI/LDUIRoot.h"
@@ -1431,8 +1433,24 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             ActionDetailSummary=FixedWrap(LDHUDStyle::TypeCaption);ActionDetailSummary->SetColorAndOpacity(LDBroadcast::Orange);DetailBox->AddChildToVerticalBox(ActionDetailSummary)->SetPadding(FMargin(0,2,0,0));
             ActionDetailBody=FixedWrap(LDHUDStyle::TypeBody);DetailBox->AddChildToVerticalBox(ActionDetailBody)->SetPadding(FMargin(0,8,0,0));
 
-            ActionFormulaText=FixedWrap(LDHUDStyle::TypeTiny);
-            ActionFormulaText->SetColorAndOpacity(FLinearColor(.86f,.91f,.96f));
+            {
+                // Each attribute of a formula line in its build-page ink (LDHUD::FormulaMarkup), the rest the panel grey.
+                const UTextBlock* Probe=Text(TEXT(""),LDHUDStyle::TypeTiny);
+                FTextBlockStyle Plain;Plain.SetFont(Probe->GetFont());Plain.SetColorAndOpacity(FSlateColor(FLinearColor(.86f,.91f,.96f)));
+                ActionFormulaStyles=NewObject<UDataTable>(this);ActionFormulaStyles->RowStruct=FRichTextStyleRow::StaticStruct();
+                const auto AddInk=[this,&Plain](const TCHAR* Tag,const FLinearColor& Ink)
+                {FRichTextStyleRow Row;Row.TextStyle=Plain;if(Tag){Row.TextStyle.SetColorAndOpacity(FSlateColor(Ink));}ActionFormulaStyles->AddRow(FName(Tag?Tag:TEXT("Default")),Row);};
+                AddInk(nullptr,FLinearColor::White);
+                using EInk=LDHUD::ECardInk;
+                for(const TPair<EInk,FLinearColor>& Each:TArray<TPair<EInk,FLinearColor>>{{EInk::AttackDamage,LDHUDStyle::StatAttackDamage},
+                    {EInk::AbilityPower,LDHUDStyle::StatAbilityPower},{EInk::Health,LDHUDStyle::StatHealth},{EInk::Resist,LDHUDStyle::StatResist},
+                    {EInk::AttackSpeed,LDHUDStyle::StatAttackSpeed},{EInk::MoveSpeed,LDHUDStyle::StatMoveSpeed},{EInk::Haste,LDHUDStyle::StatHaste},
+                    {EInk::Crit,LDHUDStyle::StatCrit}})
+                {AddInk(LDHUD::FormulaInkTag(Each.Key),Each.Value);}
+                ActionFormulaText=WidgetTree->ConstructWidget<URichTextBlock>();
+                ActionFormulaText->SetTextStyleSet(ActionFormulaStyles);
+                ActionFormulaText->SetAutoWrapText(false);ActionFormulaText->SetWrapTextAt(HudDetailWidth-28.f);
+            }
             ActionFormulaPanel=WidgetTree->ConstructWidget<UBorder>();
             ActionFormulaPanel->SetBrush(HudRound(0.f,FLinearColor(1.f,1.f,1.f,.14f),1.f));
             ActionFormulaPanel->SetBrushColor(LDBroadcast::Panel.CopyWithNewOpacity(.96f));
@@ -3133,7 +3151,12 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             {
                 const bool bShowFormula=bSkillPopup&&bExpandFormula&&!LiveSkillDetail.FormulaLines.IsEmpty();
                 HudSetShown(ActionFormulaPanel,bShowFormula,ESlateVisibility::HitTestInvisible);
-                if(bShowFormula){HudSetText(ActionFormulaText,FString::Join(LiveSkillDetail.FormulaLines,TEXT("\n")));}
+                if(bShowFormula)
+                {
+                    TArray<FString> Marked;for(const FString& Line:LiveSkillDetail.FormulaLines){Marked.Add(LDHUD::FormulaMarkup(Line));}
+                    const FText Shown=FText::FromString(FString::Join(Marked,TEXT("\n")));
+                    if(!ActionFormulaText->GetText().EqualTo(Shown)){ActionFormulaText->SetText(Shown);}
+                }
             }
             if(ActionDetailFooter)
             {
