@@ -1081,6 +1081,7 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
             FLDCombatPreviewBonus& Row=Out.PreviewBonuses.AddDefaulted_GetRef();
             Row.Stats=Bonus.Stats;
             Row.ExpiresAtMs=Bonus.ExpiresAtMs;
+            Row.SourceDefinition=Bonus.SourceDefinition;
         }
         const auto CopySlows=[NowMs](const TArray<FLDCombatSlow>& Source, TArray<FLDCombatPreviewSlow>& Destination)
         {

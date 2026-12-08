@@ -554,6 +554,8 @@ struct FLDCombatPreviewBonus
     GENERATED_BODY()
     UPROPERTY() TArray<FLDDemoStatBonus> Stats;
     UPROPERTY() int64 ExpiresAtMs=0;
+    // What granted it (a card, rune, airdrop or route exit id), so the owner can name a temporary bonus (PV-04).
+    UPROPERTY() FName SourceDefinition;
 };
 
 USTRUCT()
