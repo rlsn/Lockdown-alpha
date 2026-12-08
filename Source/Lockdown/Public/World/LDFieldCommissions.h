@@ -96,10 +96,11 @@ struct LOCKDOWN_API FLDFieldCommissionState
     // The reward of Route in Segment (0 outside an offering segment).
     int64 RewardXP(uint8 InSegment, ELDCommissionRoute Route) const;
     // Gives Segment's commissions (ending any still open ones first) to Contenders (each with a distinct seat below
-    // LDFieldCommissions::MaxSeats). Marked: the segment's public marker camps; IsCleared: whether a camp is cleared now.
-    // False (nothing changes) when Segment offers none or was already given.
+    // LDFieldCommissions::MaxSeats). Marked: the segment's public marker camps; Availability: a camp's state now, 0 standing,
+    // 1 down awaiting its respawn (drawn only when no standing camp is left), 2 empty for the rest of the segment (never
+    // drawn). False (nothing changes) when Segment offers none or was already given.
     bool Assign(const FLDFieldMarkerSchedule& Schedule, uint8 InSegment, int64 InEndAtMs, TConstArrayView<FName> Marked,
-        TConstArrayView<LDFieldCommissions::FContender> Contenders, TFunctionRef<bool(FName)> IsCleared,
+        TConstArrayView<LDFieldCommissions::FContender> Contenders, TFunctionRef<uint8(FName)> Availability,
         TArray<FLDCommissionEvent>& Out);
     // A committed camp clear credited to ClearOwner (invalid when no contender) at field progress FieldMs. Completed routes
     // list a Complete event carrying the reward and serial to pay. True when anything changed.

@@ -1037,7 +1037,7 @@ void ALDOpponentController::KeepWalkClearOfBodies(const FReads& Reads, const FLD
             BodyUnits.Add(&Unit);
         }
         const int32 Stalled = LDOpponentPolicy::StalledAgainstBody(Foot, PreviousFoot, Incumbent.Request.GroundCm, Bodies,
-            Capsule.GetCapsuleRadius());
+            Capsule.GetCapsuleRadius(), 2. * Capsule.GetCapsuleHalfHeight());
         if (Stalled == INDEX_NONE) { return; }
         const FLDOpponentUnit& Wall = *BodyUnits[Stalled];
         Walled = {Wall.Handle, Wall.Epoch, NowMs + 2 * LDOpponentPolicy::BodyRerouteIntervalMs};

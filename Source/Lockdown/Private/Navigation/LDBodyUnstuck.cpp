@@ -34,6 +34,7 @@ namespace LDBodyUnstuck
         case ELDWorldQueryFailure::MissingNavigation: return TEXT("MissingNavigation");
         case ELDWorldQueryFailure::IncompletePath: return TEXT("IncompletePath");
         case ELDWorldQueryFailure::Unreachable: return TEXT("Unreachable");
+        case ELDWorldQueryFailure::SearchLimit: return TEXT("SearchLimit");
         }
         return TEXT("Unknown");
     }

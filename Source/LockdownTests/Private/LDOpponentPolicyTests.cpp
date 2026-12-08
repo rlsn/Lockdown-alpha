@@ -309,9 +309,12 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
     bGood &= Test.TestTrue(TEXT("Past the first tier the primary goes on toward its second"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && SameCounts(ById(C, Counts), {{Strength, 2}}));
     Spender.StatPoints = StatRows(C, {{Strength, T2 - 1}});
-    bGood &= Test.TestTrue(TEXT("At the primary's second tier the primary goes on toward its top tier"),
+    bGood &= Test.TestTrue(TEXT("At the primary's second tier physique takes its first tier before the primary's top tier"),
+        LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && SameCounts(ById(C, Counts), {{Strength, 1}, {Physique, 1}}));
+    Spender.StatPoints = StatRows(C, {{Strength, T2}, {Physique, T1}});
+    bGood &= Test.TestTrue(TEXT("With physique's first tier held the primary goes on toward its top tier"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error) && SameCounts(ById(C, Counts), {{Strength, 2}}));
-    Spender.StatPoints = StatRows(C, {{Strength, T3 - 1}});
+    Spender.StatPoints = StatRows(C, {{Strength, T3 - 1}, {Physique, T1}});
     bGood &= Test.TestTrue(TEXT("Once the primary's top tier is held the secondary takes its first tier"),
         LDOpponentPolicy::AllocatePoints(Spender, C, Counts, Error)
         && SameCounts(ById(C, Counts), {{Physique, 1}, {Strength, 1}}));
@@ -336,7 +339,7 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
             Copy.Serial = 1;
             Copy.DefinitionId = Neutral->Id;
             Copy.TargetKind = ELDCardTargetKind::Body;
-            Carded.StatPoints = StatRows(C, {{Strength, T3 - 2}});
+            Carded.StatPoints = StatRows(C, {{Strength, T3 - 2}, {Physique, T1}});
             bGood &= Test.TestTrue(TEXT("A strength card's point completes the top tier with one allocated point"),
                 LDOpponentPolicy::AllocatePoints(Carded, C, Counts, Error)
                 && SameCounts(ById(C, Counts), {{Physique, 1}, {Strength, 1}}));
@@ -464,9 +467,9 @@ bool RunChoiceOrder(FAutomationTestBase& Test)
         bGood &= Test.TestTrue(TEXT("With Agility at its second tier, the basic/AS archetype puts all 10 points into Strength"),
             LDOpponentPolicy::AllocatePoints(BasicArchetype, C, DualCounts, Error)
             && SameCounts(ById(C, DualCounts), {{Strength, 10}}));
-        BasicArchetype.StatPoints = StatRows(C, {{Strength, T2}});
+        BasicArchetype.StatPoints = StatRows(C, {{Strength, T2}, {Physique, T1}});
         BasicArchetype.UnspentPoints = 10;
-        bGood &= Test.TestTrue(TEXT("With its primary Strength at the second tier, the basic/AS archetype pushes Strength toward its third tier before Agility"),
+        bGood &= Test.TestTrue(TEXT("With its primary Strength at the second tier and physique at its first, the basic/AS archetype pushes Strength toward its third tier before Agility"),
             LDOpponentPolicy::AllocatePoints(BasicArchetype, C, DualCounts, Error)
             && SameCounts(ById(C, DualCounts), {{Strength, 10}}));
 
@@ -2873,16 +2876,22 @@ bool FLDDemoOpponentBodyDetoursTest::RunTest(const FString& Parameters)
     {
         const FVector Foot(-1278.5, -5554.7, 1561.6), Goal(-562.2, -5651.9, 1516.6);
         const TArray<FBody> Ledge = {{FVector(-1259, -5585, 1526), 40}, {FVector(-1400, -5480, 1526), 40}};
+        const double WalkerHeight = 180.;
         TestEqual(TEXT("The wedged walker's route grazes past the body"), LDOpponentPolicy::BlockingBody(
             {Foot, Goal}, Ledge, Walker, LDOpponentPolicy::BodyLookaheadCm, Along), int32(INDEX_NONE));
         TestEqual(TEXT("Stalled against it, the body ahead walls the walk"),
-            LDOpponentPolicy::StalledAgainstBody(Foot, Foot + FVector(3, -2, 0), Goal, Ledge, Walker), 0);
+            LDOpponentPolicy::StalledAgainstBody(Foot, Foot + FVector(3, -2, 0), Goal, Ledge, Walker, WalkerHeight), 0);
+        TestEqual(TEXT("A body on a separate floor below does not wall the walk"), LDOpponentPolicy::StalledAgainstBody(
+            Foot, Foot, Goal, {FBody{Ledge[0].CentreCm - FVector(0, 0, WalkerHeight), 40}}, Walker, WalkerHeight), int32(INDEX_NONE));
+        TestEqual(TEXT("nor one on a separate floor above"), LDOpponentPolicy::StalledAgainstBody(
+            Foot, Foot, Goal, {FBody{FVector(Ledge[0].CentreCm.X, Ledge[0].CentreCm.Y, Foot.Z + WalkerHeight), 40}}, Walker,
+            WalkerHeight), int32(INDEX_NONE));
         TestEqual(TEXT("A walker still moving is not stalled"), LDOpponentPolicy::StalledAgainstBody(
-            Foot, Foot - FVector(LDOpponentPolicy::BodyGrazeCm + 1, 0, 0), Goal, Ledge, Walker), int32(INDEX_NONE));
+            Foot, Foot - FVector(LDOpponentPolicy::BodyGrazeCm + 1, 0, 0), Goal, Ledge, Walker, WalkerHeight), int32(INDEX_NONE));
         TestEqual(TEXT("A pressed body behind the walk does not wall it"), LDOpponentPolicy::StalledAgainstBody(
-            Foot, Foot, Foot - (Goal - Foot), {Ledge[0]}, Walker), int32(INDEX_NONE));
+            Foot, Foot, Foot - (Goal - Foot), {Ledge[0]}, Walker, WalkerHeight), int32(INDEX_NONE));
         TestEqual(TEXT("A body beyond pressing distance does not wall it"), LDOpponentPolicy::StalledAgainstBody(
-            Foot, Foot, Goal, {FBody{Foot + FVector(40 + Walker + LDOpponentPolicy::BodyPressedCm + 1, 0, 0), 40}}, Walker),
+            Foot, Foot, Goal, {FBody{Foot + FVector(40 + Walker + LDOpponentPolicy::BodyPressedCm + 1, 0, 0), 40}}, Walker, WalkerHeight),
             int32(INDEX_NONE));
     }
 

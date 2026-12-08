@@ -16,6 +16,9 @@ namespace LDBodyUnstuck
     inline constexpr int64 NoRouteRelocateMs = 5000;
     // Cadence of the route probe per body (one complete-route query each); bounds the per-step cost.
     inline constexpr int64 ProbeIntervalMs = 1000;
+    // At most this many destination searches (each up to a few hundred path queries) run per authority step; other due
+    // bodies keep their expired timer and are probed and relocated on a later step.
+    inline constexpr int32 MaxRelocationsPerStep = 1;
     // Destination search: rings around the stuck foot, nearest first.
     inline constexpr double RingStepCm = 150.;
     inline constexpr double MaxRingRadiusCm = 3000.;

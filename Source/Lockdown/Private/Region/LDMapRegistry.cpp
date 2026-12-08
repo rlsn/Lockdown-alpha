@@ -1103,7 +1103,8 @@ bool ULDMapRegistry::QueryCompletePath(const FLDWorldRevision& Expected, const F
         const FString Detail = FString::Printf(TEXT("IncompletePath: no complete native route; start=%s end=%s result=%d partial=%d search_limit=%d."),
             *CurrentFrom.SurfaceCm.ToString(), *CurrentTo.SurfaceCm.ToString(), int32(Result.Result), Result.IsPartial(),
             Result.Path.IsValid() && Result.Path->DidSearchReachedLimit());
-        return Reject(ELDWorldQueryFailure::IncompletePath, *Detail, Failure, Error);
+        const bool bSearchLimit = Result.Path.IsValid() && Result.Path->DidSearchReachedLimit();
+        return Reject(bSearchLimit ? ELDWorldQueryFailure::SearchLimit : ELDWorldQueryFailure::IncompletePath, *Detail, Failure, Error);
     }
     FLDCompletePath Candidate;
     Candidate.World = WorldRevision;

@@ -747,8 +747,10 @@ namespace LDOpponentPolicy
     // nearest first; INDEX_NONE otherwise. BlockingBody lets a walker already in contact graze past a body its route turns
     // away from, and finds nothing when the route from the foot cannot be queried, yet the native capsule can be wedged
     // against that body for good (a walker on a low ledge over a camp member at its foot, L_Demo telemetry 2026-12-08).
+    // A body whose foot is a walker height (WalkerHeightCm) or more above or below the walker's cannot overlap it vertically
+    // (another floor) and never walls the walk.
     LOCKDOWN_API int32 StalledAgainstBody(const FVector& FootCm, const FVector& PreviousFootCm, const FVector& TowardCm,
-        TConstArrayView<FBodyDisc> Bodies, double WalkerRadiusCm);
+        TConstArrayView<FBodyDisc> Bodies, double WalkerRadiusCm, double WalkerHeightCm);
     // B01 T04-03: how far inside the final street ring a body keeps; one outside Radius - margin walks back to Radius - 2 x margin.
     // Issue #287 spec §13: an enemy warning on the own foot is dashed out of once it lands within this many ms.
     constexpr int64 DodgeLeadMs = 450;

@@ -51,12 +51,14 @@ bool ALDGameMode::AdvanceFieldMarkers(const FLDGameplayWritePermit& Permit, FStr
     return true;
 }
 
-bool ALDGameMode::IsCampDown(FName CampId) const
+uint8 ALDGameMode::CampAvailability(FName CampId) const
 {
     const FLDCampMatchState* State = Camps ? &Camps->GetState() : nullptr;
     const FLDCampRoster* Roster = State && State->IsActive() ? State->GetRoster() : nullptr;
     const FLDCampGroupState* Camp = Roster ? State->FindCamp(Roster->FindCamp(CampId)) : nullptr;
-    return Camp && Camp->bRespawnPending;
+    if (!Camp || Camp->Members.ContainsByPredicate([](const FLDCampMemberState& Member) { return Member.bAlive; })) { return 0; }
+    // A full clear with no respawn pending (one inside this segment's last stretch) stays empty for the segment.
+    return Camp->bRespawnPending ? 1 : 2;
 }
 
 TArray<FName> ALDGameMode::MarkedCampIds() const
@@ -86,7 +88,7 @@ void ALDGameMode::AdvanceFieldCommissions(int64 FieldMs)
             if (IsMemberPresent(RosterOrder[Seat])) { Present.Add({RosterOrder[Seat], uint8(Seat)}); }
         }
         FieldCommissions.Assign(FieldMarkers.Schedule, Segment, EndAt, MarkedCampIds(), Present,
-            [this](FName CampId) { return IsCampDown(CampId); }, Events);
+            [this](FName CampId) { return CampAvailability(CampId); }, Events);
     }
     PublishCommissionEvents(Events, FieldMs);
 }

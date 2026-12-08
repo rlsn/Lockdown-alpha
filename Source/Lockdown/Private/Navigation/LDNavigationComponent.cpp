@@ -248,7 +248,7 @@ bool ULDNavigationComponent::PlanFromBody(const FVector& Goal, FName Surface, LD
     // point into the obstruction, so try a swept walk from the body to a genuinely usable start.
     if (Failure != ELDWorldQueryFailure::WrongSurface && Failure != ELDWorldQueryFailure::Blocked
         && Failure != ELDWorldQueryFailure::NotGrounded && Failure != ELDWorldQueryFailure::Unreachable
-        && Failure != ELDWorldQueryFailure::IncompletePath) { return false; }
+        && Failure != ELDWorldQueryFailure::IncompletePath && Failure != ELDWorldQueryFailure::SearchLimit) { return false; }
 
     const auto* PC = Controller();
     const auto* Body = PC ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;

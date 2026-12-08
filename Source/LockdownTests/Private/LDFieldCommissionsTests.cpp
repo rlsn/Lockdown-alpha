@@ -126,6 +126,12 @@ bool FLDFieldCommissionsTest::RunTest(const FString& Parameters)
         int32 Most = 0;
         for (const TPair<FName, int32>& Use : EliteUses) { Most = FMath::Max(Most, Use.Value); }
         bGood &= TestTrue(TEXT("Eight contenders share Elite camps"), Crowded.Commissions.Num() == 8 && Most >= 2);
+        FLDFieldCommissionState Empty = State;
+        Empty.Segment = 0;
+        Empty.Assign(Schedule, 2, EndAt, Marked, Contenders(1), [](FName) { return uint8(2); }, Ignored);
+        bGood &= TestTrue(TEXT("Camps empty for the segment are never drawn"), Empty.Commissions.Num() == 1
+            && Empty.Commissions[0].bEliteVoid && Empty.Commissions[0].bMidVoid
+            && Empty.Commissions[0].Phase == ELDCommissionPhase::Expired);
         bool bSameDraw = true;
         for (const FLDCommission& C : State.Commissions)
         {

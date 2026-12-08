@@ -644,7 +644,7 @@ namespace LDPathSteering
         // Only a clicked point that is not itself a legal, reachable stand: never a stale/missing world or a bad request.
         return Failure==ELDWorldQueryFailure::Blocked || Failure==ELDWorldQueryFailure::NotGrounded
             || Failure==ELDWorldQueryFailure::WrongSurface || Failure==ELDWorldQueryFailure::Unreachable
-            || Failure==ELDWorldQueryFailure::IncompletePath;
+            || Failure==ELDWorldQueryFailure::IncompletePath || Failure==ELDWorldQueryFailure::SearchLimit;
     }
 
     bool ProjectGroundGoal(const ULDMapRegistry& Registry, const FLDLegalGround& From, const FVector& Clicked, FName SurfaceId,

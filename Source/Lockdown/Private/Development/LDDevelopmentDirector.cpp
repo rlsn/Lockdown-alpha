@@ -1519,8 +1519,30 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareFieldReward(const FGuid& C
     FName Event, uint64 Serial) const
 {
     FLDPrepareGrowthResult Result = PrepareExperience(ContenderId, GrantXP);
-    if (!Result.IsSuccess() || Kind == ELDFieldRewardKind::None)
+    if (!Result.IsSuccess())
     {
+        return Result;
+    }
+    if (Kind == ELDFieldRewardKind::None)
+    {
+        // An XP-only map event (a personal commission) is still told to its owner through the field-reward history.
+        if (!Event.IsNone() && Serial != 0)
+        {
+            FLDPreparedGrowthChange& Prepared = Result.Value.GetValue();
+            FLDFieldRewardView& Record = Prepared.NewProgression.FieldRewards.AddDefaulted_GetRef();
+            Record.Event = Event;
+            Record.Serial = Serial;
+            Record.XP = GrantXP;
+            Record.Result = ELDFieldRewardResult::None;
+            if (Prepared.NewProgression.Revision == Prepared.ExpectedProgressionRevision)
+            {
+                if (Prepared.NewProgression.Revision == MAX_uint64)
+                {
+                    return DevelopmentPrepareFailure(ELDGrowthReason::ArithmeticOverflow, TEXT("The progression revision is exhausted."));
+                }
+                ++Prepared.NewProgression.Revision;
+            }
+        }
         return Result;
     }
     if (Event.IsNone() || Serial == 0)

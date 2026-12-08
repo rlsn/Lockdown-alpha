@@ -70,6 +70,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     output = args.output or args.log.with_name("DecisionSamples.jsonl")
     try:
+        if output.resolve() == args.log.resolve():
+            raise ValueError(f"--output {output} is the input log; choose another path")
         samples = collect(args.log)
         output.write_text("".join(json.dumps(row, separators=(",", ":")) + "\n" for row in samples), encoding="utf-8")
     except (OSError, ValueError) as error:

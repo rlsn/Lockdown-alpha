@@ -601,7 +601,8 @@ private:
     // D3: logs the commission changes and republishes the owner views they touch.
     void PublishCommissionEvents(TConstArrayView<FLDCommissionEvent> Events, int64 FieldMs);
     // Whether the camp is cleared and waiting for its refresh now.
-    bool IsCampDown(FName CampId) const;
+    // LDFieldCommissions availability: 0 standing, 1 cleared awaiting its respawn, 2 empty for the rest of the segment.
+    uint8 CampAvailability(FName CampId) const;
     // The current segment's public marker camps.
     TArray<FName> MarkedCampIds() const;
     // Map event rewards refused as retryable, paid at the next Transactions boundaries.

@@ -509,9 +509,10 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
         Reason = ELDGrowthReason::AuthorityFault;
         return ELDRewardOutcome::PermanentlyRejected;
     }
-    // AI.XPBonus: every XP part an opponent AI receives grows by this share (floored), before it is prepared and logged.
+    // AI.XPBonus: every gameplay XP part an opponent AI receives grows by this share (floored), before it is prepared and
+    // logged. Synthetic dev_fixture grants stay exact.
     TArray<FRewardShare> Shares = InShares;
-    if (Content && Content->Get().Parameters.AI.XPBonusBp > 0)
+    if (Content && Content->Get().Parameters.AI.XPBonusBp > 0 && FCString::Strcmp(Cause, TEXT("dev_fixture")) != 0)
     {
         const int64 BonusBp = Content->Get().Parameters.AI.XPBonusBp;
         for (FRewardShare& Share : Shares)

@@ -96,8 +96,15 @@ bool ALDGameMode::AdvanceBodyUnstuck(const FLDGameplayWritePermit& Permit, FStri
                 NowMs - Tracker->NoRouteSinceMs));
         }
     }
-    for (const TPair<FGuid, FString>& Stuck : Due)
+    for (int32 Index = 0; Index < Due.Num(); ++Index)
     {
+        const TPair<FGuid, FString>& Stuck = Due[Index];
+        if (Index >= LDBodyUnstuck::MaxRelocationsPerStep)
+        {
+            // Over this step's search budget: probe again next step, keeping the no-route run.
+            if (LDBodyUnstuck::FTracker* Deferred = UnstuckTrackers.Find(Stuck.Key)) { Deferred->NextProbeAtMs = NowMs; }
+            continue;
+        }
         if (!RelocateStuckBody(Stuck.Key, Stuck.Value, Permit, Error)) { return false; }
     }
     Error.Reset();

@@ -326,7 +326,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("EMPOWER.ElementWaterSlow", "ratio", ".45"), ("EMPOWER.ElementWaterSlowSec", "ms", "1.5"),
             ("EMPOWER.ElementShockReactionRatio", "ratio", ".5"), ("EMPOWER.ElementRotDurationScale", "ratio", "2"),
             ("EMPOWER.ElementChillRootSec", "ms", ".6"),
-            ("AI.DodgeChance", "ratio", ".5"), ("AI.EnemyGroundPathCost", "ratio", "3"), ("AI.BreakoutChance", "ratio", "1"), ("AI.XPBonus", "ratio", ".15"),
+            ("AI.DodgeChance", "ratio", ".5"), ("AI.EnemyGroundPathCost", "ratio", "3"), ("AI.BreakoutChance", "ratio", "1"), ("AI.XPBonus", "ratio", ".3"),
             ("AI.CardSkipChance", "ratio", ".3"),
             ("CHAIN.EndSec", "ms", "3"), ("CARDS.IdleCarrySec", "ms", "5"),
             ("DAMAGE.FactorTechCap", "ratio", "1000"), ("AIRDROP.Momentum", "momentum", "40"),
@@ -482,7 +482,7 @@ class ApprovedDemoData(unittest.TestCase):
         ):
             expected[key] = (unit, value)
         for key, value in (
-            ("XP.BaseToNext", 50), ("XP.IncreasePerLevel", 40), ("XP.SteepFromLevel", 11), ("XP.SteepExtraPerLevel", 75), ("XP.TailFromLevel", 14), ("XP.TailExtraPerLevel", 525),
+            ("XP.BaseToNext", 90), ("XP.IncreasePerLevel", 35), ("XP.SteepFromLevel", 11), ("XP.SteepExtraPerLevel", 40), ("XP.TailFromLevel", 14), ("XP.TailExtraPerLevel", 500),
             ("TURF.WinScore", 2), ("TURF.SprayPoints", 1), ("TURF.SprayPointCap", 3),
             ("EMPOWER.Enabled", 0), ("EMPOWER.SkillHitTargets", 3), ("EMPOWER.DashContactCap", 3), ("EMPOWER.ExtraCount", 2),
             ("EMPOWER.ElementFireBurnStacks", 3),
@@ -844,9 +844,9 @@ class ApprovedDemoData(unittest.TestCase):
 
     def test_monster_and_progression_values(self):
         self.assertEqual(self.data["progression"]["xp_thresholds"],
-                         (0, 50, 140, 270, 440, 650, 900, 1190, 1520, 1890, 2375, 2975, 3690, 5045, 6515, 8100))
+                         (0, 90, 215, 375, 570, 800, 1065, 1365, 1700, 2070, 2515, 3035, 3630, 4800, 6045, 7365))
         self.assertEqual(self.data["progression"]["xp_to_next"],
-                         (50, 90, 130, 170, 210, 250, 290, 330, 370, 485, 600, 715, 1355, 1470, 1585))
+                         (90, 125, 160, 195, 230, 265, 300, 335, 370, 445, 520, 595, 1170, 1245, 1320))
         self.assertEqual((self.data["progression"]["max_level"], self.data["progression"]["active_slots"]), (16, 3))
         for identity, tier, count, hp, resist, attack, rate, windup, reach, speed, leash, grace, xp, interval in (
             ("monster_scavenger", "Low", 3, 90, 8, 14, ".80", 350, 150, 192, 900, 3000, 12, 1250),

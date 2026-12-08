@@ -1253,6 +1253,9 @@ def validate_numbers(data):
             "commissions start in a timed field segment")
     require(0 < p("COMMISSION.MidRewardRatio") <= 1, "NumericDomain", "COMMISSION.MidRewardRatio",
             "the two-camp route pays a positive share of the full reward, never more")
+    # Camp growth never lowers a reward, so the base reward bounds every offering segment's floored two-camp payout.
+    require(params["COMMISSION.BaseXP"] * p("COMMISSION.MidRewardRatio") >= 1, "NumericDomain", "COMMISSION.MidRewardRatio",
+            "the two-camp route must pay at least 1 XP after rounding down")
     # #198 elements and reactions (CONTENT_AND_BALANCE §4.4).
     for key in ("COMBAT.FogRadiusCm", "COMBAT.ConductRadiusCm", "COMBAT.OverloadRadiusCm", "COMBAT.ShockSplashRadiusCm",
                 "COMBAT.MethaneRadiusCm", "GROUND.PuddleRadiusCm", "GROUND.IceRadiusCm", "GROUND.FireRadiusCm",

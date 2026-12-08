@@ -452,8 +452,8 @@ bool GrowthTestReadFixture(FAutomationTestBase& Test, TSharedPtr<const FLDDemoCo
     }
     const FLDDemoContentParameters& Tuning = OutCatalog->Get().Parameters;
     const FLDDemoProgressionDefinition& Curve = OutCatalog->Get().Progression;
-    const TArray<int64> ApprovedThresholds = {0, 50, 140, 270, 440, 650, 900, 1190, 1520, 1890,
-        2375, 2975, 3690, 5045, 6515, 8100};
+    const TArray<int64> ApprovedThresholds = {0, 90, 215, 375, 570, 800, 1065, 1365, 1700, 2070,
+        2515, 3035, 3630, 4800, 6045, 7365};
     bool bApproved = Test.TestTrue(TEXT("Fixture carries the approved 16-level cumulative XP thresholds"),
         Curve.XPStart == 0 && Curve.XPThresholds == ApprovedThresholds);
     bApproved &= Test.TestTrue(TEXT("Fixture carries MaxLevel 16 and three active slots"),
@@ -516,8 +516,8 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     const FLDDemoProgressionDefinition& Curve = Approved.Progression;
     bool bGood = true;
 
-    const TPair<int64, int32> LevelCases[] = {{0, 1}, {49, 1}, {50, 2}, {269, 3}, {270, 4}, {1889, 9},
-        {1890, 10}, {8099, 15}, {8100, 16}, {MAX_int64, 16}};
+    const TPair<int64, int32> LevelCases[] = {{0, 1}, {89, 1}, {90, 2}, {374, 3}, {375, 4}, {2069, 9},
+        {2070, 10}, {7364, 15}, {7365, 16}, {MAX_int64, 16}};
     for (const TPair<int64, int32>& LevelCase : LevelCases)
     {
         uint8 Level = 0;
@@ -540,17 +540,17 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
         bGood &= Test.TestEqual(FString::Printf(TEXT("Three slots open at level %d after R2"), Level),
             int32(LDProgression::UnlockedSlots(Approved, AtLevel)), 3);
     }
-    bGood &= GrowthTestPlan(Test, Curve, 0, 1, 49, 1, TEXT("49 XP at level 1 stays at level 1"));
-    bGood &= GrowthTestPlan(Test, Curve, 0, 1, 50, 2, TEXT("50 XP reaches level 2"));
-    bGood &= GrowthTestPlan(Test, Curve, 50, 2, 90, 3, TEXT("90 more XP reaches level 3"));
-    bGood &= GrowthTestPlan(Test, Curve, 0, 1, 650, 6, TEXT("650 XP crosses several levels at once"));
-    bGood &= GrowthTestPlan(Test, Curve, 1890, 10, 3150, 13, TEXT("3150 XP at level 10 reaches level 13"));
-    bGood &= GrowthTestPlan(Test, Curve, 8100, 16, 5000, 16, TEXT("XP keeps accumulating at the top level"));
+    bGood &= GrowthTestPlan(Test, Curve, 0, 1, 89, 1, TEXT("89 XP at level 1 stays at level 1"));
+    bGood &= GrowthTestPlan(Test, Curve, 0, 1, 90, 2, TEXT("90 XP reaches level 2"));
+    bGood &= GrowthTestPlan(Test, Curve, 90, 2, 125, 3, TEXT("125 more XP reaches level 3"));
+    bGood &= GrowthTestPlan(Test, Curve, 0, 1, 800, 6, TEXT("800 XP crosses several levels at once"));
+    bGood &= GrowthTestPlan(Test, Curve, 2070, 10, 1560, 13, TEXT("1560 XP at level 10 reaches level 13"));
+    bGood &= GrowthTestPlan(Test, Curve, 7365, 16, 5000, 16, TEXT("XP keeps accumulating at the top level"));
     LDProgression::FExperienceChange Change;
     bGood &= GrowthTestReason(Test, TEXT("1 XP past the int64 bound"), LDProgression::PlanExperience(Curve, MAX_int64, 16, 1, Change),
         ELDGrowthReason::ArithmeticOverflow);
     bGood &= Test.TestTrue(TEXT("An overflowing plan carries no partial result"), Change.NewXP == 0 && Change.LevelAfter == 0);
-    bGood &= GrowthTestReason(Test, TEXT("60 XP recorded as level 1"), LDProgression::PlanExperience(Curve, 60, 1, 20, Change),
+    bGood &= GrowthTestReason(Test, TEXT("100 XP recorded as level 1"), LDProgression::PlanExperience(Curve, 100, 1, 20, Change),
         ELDGrowthReason::DataInvalid);
     bGood &= GrowthTestReason(Test, TEXT("A negative XP grant"), LDProgression::PlanExperience(Curve, 0, 1, -1, Change),
         ELDGrowthReason::DataInvalid);
@@ -614,15 +614,15 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
 
     // ---- #198 points: derived from the level and XP, never stored ----
     bGood &= GrowthTestPoints(Test, Approved, 1, 0, 3, TEXT("The opening grants 3 points"));
-    bGood &= GrowthTestPoints(Test, Approved, 2, 50, 6, TEXT("Level 2 adds 3"));
-    bGood &= GrowthTestPoints(Test, Approved, 10, 1890, 30, TEXT("Level 10 holds 3 + 9 x 3"));
-    bGood &= GrowthTestPoints(Test, Approved, 15, 8099, 45, TEXT("Level 15 one XP short of the top earns no XP grant"));
-    bGood &= GrowthTestPoints(Test, Approved, 16, 8100, 48, TEXT("Level 16 at its threshold holds 3 + 15 x 3"));
-    bGood &= GrowthTestPoints(Test, Approved, 16, 9599, 48, TEXT("1499 XP past level 16 grants nothing yet"));
-    bGood &= GrowthTestPoints(Test, Approved, 16, 9600, 50, TEXT("Every full 1500 XP past level 16 grants 2"));
-    bGood &= GrowthTestPoints(Test, Approved, 16, 11099, 50, TEXT("A partial second 1500 XP grants nothing more"));
-    bGood &= GrowthTestPoints(Test, Approved, 16, 11100, 52, TEXT("The second full 1500 XP grants 2 more"));
-    bGood &= GrowthTestPoints(Test, Approved, 16, 23100, 68, TEXT("Ten full 1500 XP past level 16"));
+    bGood &= GrowthTestPoints(Test, Approved, 2, 90, 6, TEXT("Level 2 adds 3"));
+    bGood &= GrowthTestPoints(Test, Approved, 10, 2070, 30, TEXT("Level 10 holds 3 + 9 x 3"));
+    bGood &= GrowthTestPoints(Test, Approved, 15, 7364, 45, TEXT("Level 15 one XP short of the top earns no XP grant"));
+    bGood &= GrowthTestPoints(Test, Approved, 16, 7365, 48, TEXT("Level 16 at its threshold holds 3 + 15 x 3"));
+    bGood &= GrowthTestPoints(Test, Approved, 16, 8864, 48, TEXT("1499 XP past level 16 grants nothing yet"));
+    bGood &= GrowthTestPoints(Test, Approved, 16, 8865, 50, TEXT("Every full 1500 XP past level 16 grants 2"));
+    bGood &= GrowthTestPoints(Test, Approved, 16, 10364, 50, TEXT("A partial second 1500 XP grants nothing more"));
+    bGood &= GrowthTestPoints(Test, Approved, 16, 10365, 52, TEXT("The second full 1500 XP grants 2 more"));
+    bGood &= GrowthTestPoints(Test, Approved, 16, 22365, 68, TEXT("Ten full 1500 XP past level 16"));
     int64 Earned = -1;
     bGood &= GrowthTestReason(Test, TEXT("A level that does not match its XP"), LDProgression::EarnedPoints(Approved, 2, 0, Earned),
         ELDGrowthReason::DataInvalid);
@@ -1014,8 +1014,8 @@ bool GrowthTestRunBuildRules(FAutomationTestBase& Test)
         Allocate(Empty, 0, {0, 0, 0, 3, 0}, Dead) == ELDGrowthReason::None && Out.StatPoints == TArray<int32>({0, 0, 0, 3, 0}));
     const FLDGrowthBuild Top = GrowthTestBuild(Content, 16, {}, {40, 0, 0, 0, 8});
     bGood &= Test.TestTrue(TEXT("The XP grant past level 16 is allocated like any other point"),
-        Allocate(Top, 9600, {0, 2, 0, 0, 0}, Safe) == ELDGrowthReason::None && Out.StatPoints == TArray<int32>({40, 2, 0, 0, 8}));
-    bGood &= Refused(TEXT("Points not yet granted past level 16"), Allocate(Top, 9599, {0, 1, 0, 0, 0}, Safe),
+        Allocate(Top, 8865, {0, 2, 0, 0, 0}, Safe) == ELDGrowthReason::None && Out.StatPoints == TArray<int32>({40, 2, 0, 0, 8}));
+    bGood &= Refused(TEXT("Points not yet granted past level 16"), Allocate(Top, 8864, {0, 1, 0, 0, 0}, Safe),
         ELDGrowthReason::NotEnoughPoints, Top);
     bGood &= Refused(TEXT("An allocation on a build that spent more than it earned"),
         Allocate(GrowthTestBuild(Content, 1, {}, {4, 0, 0, 0, 0}), 0, {0, 1, 0, 0, 0}, Safe), ELDGrowthReason::AuthorityFault,

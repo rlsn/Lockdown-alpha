@@ -3149,11 +3149,15 @@ bool AllocatePoints(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& C
         Out.Reset();
         return false;
     }
-    // Milestones count each stat's points with its installed cards' (LDMilestones): the primary stat climbs to its top tier
-    // first, since experience ends with the last field segment and the top tier needs the most points; then the secondary
-    // takes its first and second tiers, and only then does the surplus spread over the relevant stats.
+    // Milestones count each stat's points with its installed cards' (LDMilestones): the primary stat takes its first two tiers,
+    // then physique takes its first tier so no build fights on base health alone, then the primary climbs to its top tier
+    // (experience ends with the last field segment and the top tier needs the most points); then the secondary takes its
+    // first and second tiers, and only then does the surplus spread over the relevant stats.
     TArray<int64> Progress = MilestonePoints(Self, Catalog, Points);
-    const TPair<int32, int32> Goals[] = {{PrimaryStat, 1}, {PrimaryStat, 2}, {PrimaryStat, LDMilestones::TopTier},
+    const TArray<const FLDDemoStatDefinition*> StatOrder = Catalog.Get().StatsInDesignOrder();
+    const int32 PhysiqueStat = StatOrder.IndexOfByPredicate(
+        [](const FLDDemoStatDefinition* Stat) { return Stat && Stat->GetNativeId() == ELDDemoStatId::StatPhysique; });
+    const TPair<int32, int32> Goals[] = {{PrimaryStat, 1}, {PrimaryStat, 2}, {PhysiqueStat, 1}, {PrimaryStat, LDMilestones::TopTier},
         {SecondaryStat, 1}, {SecondaryStat, 2}};
     for (const TPair<int32, int32>& Target : Goals)
     {
@@ -4647,7 +4651,7 @@ int32 LDOpponentPolicy::BlockingBody(TConstArrayView<FVector> Points, TConstArra
 }
 
 int32 LDOpponentPolicy::StalledAgainstBody(const FVector& FootCm, const FVector& PreviousFootCm, const FVector& TowardCm,
-    TConstArrayView<FBodyDisc> Bodies, double WalkerRadiusCm)
+    TConstArrayView<FBodyDisc> Bodies, double WalkerRadiusCm, double WalkerHeightCm)
 {
     if (FVector::Dist2D(FootCm, PreviousFootCm) > BodyGrazeCm) { return INDEX_NONE; }
     const FVector2D Foot(FootCm);
@@ -4658,7 +4662,8 @@ int32 LDOpponentPolicy::StalledAgainstBody(const FVector& FootCm, const FVector&
     {
         const FVector2D Offset = FVector2D(Bodies[Index].CentreCm) - Foot;
         const double Gap = Offset.Size() - Bodies[Index].RadiusCm - WalkerRadiusCm;
-        if (Gap > BodyPressedCm || FVector2D::DotProduct(Offset, Toward) <= 0 || Gap >= BestGap) { continue; }
+        if (Gap > BodyPressedCm || FVector2D::DotProduct(Offset, Toward) <= 0 || Gap >= BestGap
+            || FMath::Abs(Bodies[Index].CentreCm.Z - FootCm.Z) >= WalkerHeightCm) { continue; }
         BestGap = Gap;
         Best = Index;
     }

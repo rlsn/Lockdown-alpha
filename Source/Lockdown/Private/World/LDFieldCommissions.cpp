@@ -22,15 +22,16 @@ namespace
     }
 
     int32 PickCamp(TConstArrayView<LDFieldMarkers::FCandidate> Pool, TConstArrayView<FName> Excluded,
-        TFunctionRef<bool(FName)> IsCleared, uint64 Seed, uint8 Segment, uint8 Seat, bool bElite)
+        TFunctionRef<uint8(FName)> Availability, uint64 Seed, uint8 Segment, uint8 Seat, bool bElite)
     {
         int32 Best = INDEX_NONE;
         FPickKey BestKey;
         for (int32 Index = 0; Index < Pool.Num(); ++Index)
         {
             const FName CampId = Pool[Index].CampId;
-            if (Excluded.Contains(CampId)) { continue; }
-            const FPickKey Key{IsCleared(CampId) ? 1 : 0, TieRoll(Seed, Segment, Seat, bElite, Index)};
+            const uint8 State = Excluded.Contains(CampId) ? 2 : Availability(CampId);
+            if (State >= 2) { continue; }
+            const FPickKey Key{State, TieRoll(Seed, Segment, Seat, bElite, Index)};
             if (Best == INDEX_NONE || Key < BestKey) { Best = Index; BestKey = Key; }
         }
         return Best;
@@ -77,7 +78,7 @@ int64 FLDFieldCommissionState::RewardXP(uint8 InSegment, ELDCommissionRoute Rout
 }
 
 bool FLDFieldCommissionState::Assign(const FLDFieldMarkerSchedule& Schedule, uint8 InSegment, int64 InEndAtMs,
-    TConstArrayView<FName> Marked, TConstArrayView<LDFieldCommissions::FContender> Contenders, TFunctionRef<bool(FName)> IsCleared,
+    TConstArrayView<FName> Marked, TConstArrayView<LDFieldCommissions::FContender> Contenders, TFunctionRef<uint8(FName)> Availability,
     TArray<FLDCommissionEvent>& Out)
 {
     if (!IsActive() || !Offers(InSegment) || InSegment <= Segment) { return false; }
@@ -107,13 +108,13 @@ bool FLDFieldCommissionState::Assign(const FLDFieldMarkerSchedule& Schedule, uin
         C.Contender = Who.Id;
         C.Seat = Who.Seat;
         C.Phase = ELDCommissionPhase::Open;
-        const int32 Elite = PickCamp(ElitePool, Marked, IsCleared, Seed, Segment, Who.Seat, true);
+        const int32 Elite = PickCamp(ElitePool, Marked, Availability, Seed, Segment, Who.Seat, true);
         if (Elite != INDEX_NONE) { C.Elite.Camp = ElitePool[Elite]; }
         else { C.bEliteVoid = true; }
         TArray<FName> Excluded(Marked.GetData(), Marked.Num());
         for (FLDCommissionSlot& Slot : C.Mid)
         {
-            const int32 High = PickCamp(HighPool, Excluded, IsCleared, Seed, Segment, Who.Seat, false);
+            const int32 High = PickCamp(HighPool, Excluded, Availability, Seed, Segment, Who.Seat, false);
             if (High == INDEX_NONE) { break; }
             Slot.Camp = HighPool[High];
             Excluded.Add(Slot.Camp.CampId);
@@ -278,6 +279,12 @@ bool LDFieldCommissions::Resolve(const FLDDemoContentParameters& Parameters, con
                 || !LDCampGrowth::RewardXP(Parameters, Base, LDCampGrowth::Stage(Parameters, RevealMs), XP) || XP <= 0)
             {
                 Error = FString::Printf(TEXT("The commission reward of timed field segment %u is outside the approved camp growth curve."),
+                    uint32(Segment));
+                return false;
+            }
+            if (XP / 10000 * Candidate.MidRewardBp + XP % 10000 * Candidate.MidRewardBp / 10000 <= 0)
+            {
+                Error = FString::Printf(TEXT("The two-camp commission reward of timed field segment %u rounds down to zero XP."),
                     uint32(Segment));
                 return false;
             }

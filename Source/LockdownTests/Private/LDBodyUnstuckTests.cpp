@@ -80,6 +80,7 @@ bool FLDBodyUnstuckTimerTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("No native support is no route"), ClassifyProbe(false, ELDWorldQueryFailure::NotGrounded) == ERoute::None);
     TestTrue(TEXT("Missing navigation is not the body's fault"), ClassifyProbe(false, ELDWorldQueryFailure::MissingNavigation) == ERoute::Unknown);
     TestTrue(TEXT("A stale world is not the body's fault"), ClassifyProbe(false, ELDWorldQueryFailure::StaleWorld) == ERoute::Unknown);
+    TestTrue(TEXT("A search stopped at its node limit proves nothing"), ClassifyProbe(false, ELDWorldQueryFailure::SearchLimit) == ERoute::Unknown);
     TestTrue(TEXT("A planned route is connected"), ClassifyProbe(true, ELDWorldQueryFailure::None) == ERoute::Connected);
     return true;
 }
