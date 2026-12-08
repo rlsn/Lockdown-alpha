@@ -1,0 +1,270 @@
+craft_e_directional + card_long_reach x1
+  differs: range speed
+craft_e_directional + card_long_reach x2
+  differs: range speed
+craft_e_directional + card_long_reach x1 non-attack
+  differs: range speed
+craft_e_directional + build_bulk x1
+  differs: area
+craft_e_directional + build_bulk x2
+  differs: area
+craft_e_directional + build_bulk x1 non-attack
+  differs: area
+craft_e_directional + build_run_hit x1
+  differs: speed
+craft_e_directional + build_run_hit x2
+  differs: speed
+craft_e_directional + build_run_hit x1 non-attack
+  differs: speed
+craft_e_directional + build_charge x1
+  differs: range area
+craft_e_directional + build_charge x2
+  differs: range area
+craft_e_directional + build_charge x1 non-attack
+  differs: range area
+craft_e_ground + card_long_reach x1
+  differs: range
+craft_e_ground + card_long_reach x2
+  differs: range
+craft_e_ground + card_long_reach x1 non-attack
+  differs: range
+craft_e_ground + build_bulk x1
+  differs: area
+craft_e_ground + build_bulk x2
+  differs: area
+craft_e_ground + build_bulk x1 non-attack
+  differs: area
+craft_e_ground + build_run_hit x1
+  differs: speed
+craft_e_ground + build_run_hit x2
+  differs: speed
+craft_e_ground + build_run_hit x1 non-attack
+  differs: speed
+craft_e_ground + build_charge x1
+  differs: range area
+craft_e_ground + build_charge x2
+  differs: range area
+craft_e_ground + build_charge x1 non-attack
+  differs: range area
+craft_e_self + build_bulk x1
+  differs: area
+craft_e_self + build_bulk x2
+  differs: area
+craft_e_self + build_bulk x1 non-attack
+  differs: area
+craft_e_self + build_run_hit x1
+  differs: speed
+craft_e_self + build_run_hit x2
+  differs: speed
+craft_e_self + build_run_hit x1 non-attack
+  differs: speed
+craft_e_self + build_charge x1
+  differs: area
+craft_e_self + build_charge x2
+  differs: area
+craft_e_self + build_charge x1 non-attack
+  differs: area
+craft_e_targeted + card_long_reach x1
+  differs: range
+craft_e_targeted + card_long_reach x2
+  differs: range
+craft_e_targeted + card_long_reach x1 non-attack
+  differs: range
+craft_e_targeted + build_bulk x1
+  differs: area
+craft_e_targeted + build_bulk x2
+  differs: area
+craft_e_targeted + build_bulk x1 non-attack
+  differs: area
+craft_e_targeted + build_run_hit x1
+  differs: speed
+craft_e_targeted + build_run_hit x2
+  differs: speed
+craft_e_targeted + build_run_hit x1 non-attack
+  differs: speed
+craft_e_targeted + build_charge x1
+  differs: range area
+craft_e_targeted + build_charge x2
+  differs: range area
+craft_e_targeted + build_charge x1 non-attack
+  differs: range area
+craft_q_directional + card_long_reach x1
+  differs: range speed
+craft_q_directional + card_long_reach x2
+  differs: range speed
+craft_q_directional + card_long_reach x1 non-attack
+  differs: range speed
+craft_q_directional + build_bulk x1
+  differs: area
+craft_q_directional + build_bulk x2
+  differs: area
+craft_q_directional + build_bulk x1 non-attack
+  differs: area
+craft_q_directional + build_run_hit x1
+  differs: speed
+craft_q_directional + build_run_hit x2
+  differs: speed
+craft_q_directional + build_run_hit x1 non-attack
+  differs: speed
+craft_q_directional + build_charge x1
+  differs: range area
+craft_q_directional + build_charge x2
+  differs: range area
+craft_q_directional + build_charge x1 non-attack
+  differs: range area
+craft_q_ground + card_long_reach x1
+  differs: range
+craft_q_ground + card_long_reach x2
+  differs: range
+craft_q_ground + card_long_reach x1 non-attack
+  differs: range
+craft_q_ground + build_bulk x1
+  differs: area
+craft_q_ground + build_bulk x2
+  differs: area
+craft_q_ground + build_bulk x1 non-attack
+  differs: area
+craft_q_ground + build_run_hit x1
+  differs: speed
+craft_q_ground + build_run_hit x2
+  differs: speed
+craft_q_ground + build_run_hit x1 non-attack
+  differs: speed
+craft_q_ground + build_charge x1
+  differs: range area
+craft_q_ground + build_charge x2
+  differs: range area
+craft_q_ground + build_charge x1 non-attack
+  differs: range area
+craft_q_self + build_bulk x1
+  differs: area
+craft_q_self + build_bulk x2
+  differs: area
+craft_q_self + build_bulk x1 non-attack
+  differs: area
+craft_q_self + build_run_hit x1
+  differs: speed
+craft_q_self + build_run_hit x2
+  differs: speed
+craft_q_self + build_run_hit x1 non-attack
+  differs: speed
+craft_q_self + build_charge x1
+  differs: area
+craft_q_self + build_charge x2
+  differs: area
+craft_q_self + build_charge x1 non-attack
+  differs: area
+craft_q_targeted + card_long_reach x1
+  differs: range
+craft_q_targeted + card_long_reach x2
+  differs: range
+craft_q_targeted + card_long_reach x1 non-attack
+  differs: range
+craft_q_targeted + build_bulk x1
+  differs: area
+craft_q_targeted + build_bulk x2
+  differs: area
+craft_q_targeted + build_bulk x1 non-attack
+  differs: area
+craft_q_targeted + build_run_hit x1
+  differs: speed
+craft_q_targeted + build_run_hit x2
+  differs: speed
+craft_q_targeted + build_run_hit x1 non-attack
+  differs: speed
+craft_q_targeted + build_charge x1
+  differs: range area
+craft_q_targeted + build_charge x2
+  differs: range area
+craft_q_targeted + build_charge x1 non-attack
+  differs: range area
+craft_w_directional + card_long_reach x1
+  differs: range speed
+craft_w_directional + card_long_reach x2
+  differs: range speed
+craft_w_directional + card_long_reach x1 non-attack
+  differs: range speed
+craft_w_directional + build_bulk x1
+  differs: area
+craft_w_directional + build_bulk x2
+  differs: area
+craft_w_directional + build_bulk x1 non-attack
+  differs: area
+craft_w_directional + build_run_hit x1
+  differs: speed
+craft_w_directional + build_run_hit x2
+  differs: speed
+craft_w_directional + build_run_hit x1 non-attack
+  differs: speed
+craft_w_directional + build_charge x1
+  differs: range area
+craft_w_directional + build_charge x2
+  differs: range area
+craft_w_directional + build_charge x1 non-attack
+  differs: range area
+craft_w_ground + card_long_reach x1
+  differs: range
+craft_w_ground + card_long_reach x2
+  differs: range
+craft_w_ground + card_long_reach x1 non-attack
+  differs: range
+craft_w_ground + build_bulk x1
+  differs: area
+craft_w_ground + build_bulk x2
+  differs: area
+craft_w_ground + build_bulk x1 non-attack
+  differs: area
+craft_w_ground + build_run_hit x1
+  differs: speed
+craft_w_ground + build_run_hit x2
+  differs: speed
+craft_w_ground + build_run_hit x1 non-attack
+  differs: speed
+craft_w_ground + build_charge x1
+  differs: range area
+craft_w_ground + build_charge x2
+  differs: range area
+craft_w_ground + build_charge x1 non-attack
+  differs: range area
+craft_w_self + build_bulk x1
+  differs: area
+craft_w_self + build_bulk x2
+  differs: area
+craft_w_self + build_bulk x1 non-attack
+  differs: area
+craft_w_self + build_run_hit x1
+  differs: speed
+craft_w_self + build_run_hit x2
+  differs: speed
+craft_w_self + build_run_hit x1 non-attack
+  differs: speed
+craft_w_self + build_charge x1
+  differs: area
+craft_w_self + build_charge x2
+  differs: area
+craft_w_self + build_charge x1 non-attack
+  differs: area
+craft_w_targeted + card_long_reach x1
+  differs: range
+craft_w_targeted + card_long_reach x2
+  differs: range
+craft_w_targeted + card_long_reach x1 non-attack
+  differs: range
+craft_w_targeted + build_bulk x1
+  differs: area
+craft_w_targeted + build_bulk x2
+  differs: area
+craft_w_targeted + build_bulk x1 non-attack
+  differs: area
+craft_w_targeted + build_run_hit x1
+  differs: speed
+craft_w_targeted + build_run_hit x2
+  differs: speed
+craft_w_targeted + build_run_hit x1 non-attack
+  differs: speed
+craft_w_targeted + build_charge x1
+  differs: range area
+craft_w_targeted + build_charge x2
+  differs: range area
+craft_w_targeted + build_charge x1 non-attack
+  differs: range area

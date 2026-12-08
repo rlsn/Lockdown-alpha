@@ -1,0 +1,161 @@
+#include "Combat/LDSkillCraft.h"
+#include "Combat/LDAttributeProjection.h"
+#include "Combat/LDCombatDirector.h"
+#include "Combat/LDCombatSourceRules.h"
+#include "Development/LDDemoContentCatalog.h"
+#include "Development/LDProgressionRules.h"
+#include "UI/LDHUDModel.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "LDTestApprovedFixture.h"
+
+// The safety net of the skill architecture migration (docs/systems/SKILL_ARCHITECTURE.md, stage 0): every build card on
+// every crafted delivery compiles to exactly the terms recorded in Golden/*.txt, and every place the build page's preview
+// (LDHUD::CraftTerms) differs from that compile is recorded too. A change to either file must be deliberate: the failing
+// run writes the new text to Saved/Golden; review the diff and copy it over.
+namespace LDSkillCompileGoldenDetail
+{
+    constexpr uint8 GoldenLevel = 10;
+
+    // A struct's fields that differ from a default one, as UE writes them.
+    template <typename T>
+    FString Fields(const T& Value)
+    {
+        const T Default{};
+        FString Out;
+        T::StaticStruct()->ExportText(Out, &Value, &Default, nullptr, PPF_None, nullptr);
+        return Out;
+    }
+
+    FString Cm(const FLDDemoRational& Value) { return FString::Printf(TEXT("%lld/%lld"), Value.Numerator, Value.Denominator); }
+
+    // Fixed stats, so the stat_scale cards have something to grow from.
+    void GiveStats(FLDAttributeProjection& Projection)
+    {
+        Projection.Final.MaxHPP2 = 200000;
+        Projection.Final.ADP2 = 15000;
+        Projection.Final.APP2 = 15000;
+        Projection.Final.ResistP2 = 8000;
+        Projection.Final.MoveSpeedCmPerSec.Numerator = 400;
+        Projection.Final.MoveSpeedCmPerSec.Denominator = 1;
+    }
+
+    bool Compile(const FLDDemoContentSnapshot& Content, const FLDDemoAbilityDefinition& Blank, const FLDDemoCardDefinition& Card,
+        int32 Copies, bool bNonAttack, FLDCombatActiveTerms& Terms, FString& Error)
+    {
+        const FLDDemoAbilityValues* Base = Content.FindValues(Blank, GoldenLevel);
+        if (!Base) { Error = TEXT("no values"); return false; }
+        FLDAttributeProjection Projection;
+        GiveStats(Projection);
+        for (int32 Copy = 0; Copy < Copies; ++Copy)
+        {
+            FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
+            Term.CardId = FName(*Card.Id);
+            Term.Serial = uint16(Copy + 1);
+            Term.TargetKind = ELDCardTargetKind::Skill;
+            Term.Active = FName(*Blank.Id);
+            Term.Level = GoldenLevel;
+        }
+        if (bNonAttack) { Projection.NonAttackActives.Add(FName(*Blank.Id)); }
+        FLDCombatSourceRef Source;
+        Source.Kind = ELDCombatSourceKind::Learned;
+        Source.DefinitionId = FName(*Blank.Id);
+        Terms.Target = Blank.Target;
+        Terms.WindupMs = Blank.WindupMs;
+        Terms.Values = *Base;
+        return LDCombatSourceRules::CompileCardActive(Projection, Source, &Content, Terms, Error);
+    }
+
+    FString Describe(const FLDCombatActiveTerms& Terms)
+    {
+        FString Out = FString::Printf(TEXT("  target %s\n  cost=%lld cooldown=%lld windup=%lld"), *Fields(Terms.Target),
+            Terms.Values.MomentumCostP2, Terms.Values.CooldownMs, Terms.WindupMs);
+        // The multipliers the release still applies on its own; stage 4 folds them into the compile.
+        Out += FString::Printf(TEXT(" package=%lld dash=%lld cd=%lld area=%lld crit=%lld speed=%.2f push=%lld split=%d/%s recast=%d/%lld\n"),
+            Terms.PackageScaleBp, Terms.DashScaleBp, Terms.CooldownScaleBp, Terms.AreaBp, Terms.SkillCritChanceBp,
+            Terms.TravelSpeedBonusCmPerSec, Terms.TravelPushDeltaBp, Terms.SplitSegments, *Cm(Terms.SplitDistanceCm),
+            Terms.AutoRecasts, Terms.AutoRecastScaleBp);
+        for (const FLDDemoEffectDefinition& Effect : Terms.Values.Effects) { Out += TEXT("  effect ") + Fields(Effect) + TEXT("\n"); }
+        if (Terms.PullTerms.IsSet()) { Out += TEXT("  pull ") + Fields(Terms.PullTerms.GetValue()) + TEXT("\n"); }
+        return Out;
+    }
+
+    FString DashCm(const FLDDemoAbilityValues& Values)
+    {
+        FString Out;
+        for (const FLDDemoEffectDefinition& Effect : Values.Effects)
+        {
+            const ELDDemoEffectOp Op = Effect.GetOp();
+            if (Op == ELDDemoEffectOp::Dash || Op == ELDDemoEffectOp::DashBack || Op == ELDDemoEffectOp::Leap)
+            { Out += Cm(Effect.DistanceCm) + TEXT("@") + LexToString(Effect.DurationMs) + TEXT(";"); }
+        }
+        return Out;
+    }
+
+    // Compares Text with Golden/<Name> beside the tests; on a difference writes the new text to Saved/Golden.
+    bool MatchesGolden(FAutomationTestBase& Test, const TCHAR* Name, const FString& Text)
+    {
+        const FString Golden = FPaths::Combine(FPaths::ProjectDir(), TEXT("Source/LockdownTests/Golden"), Name);
+        FString Expected;
+        const bool bRead = FFileHelper::LoadFileToString(Expected, *Golden);
+        Expected.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
+        if (bRead && Expected.Equals(Text, ESearchCase::CaseSensitive)) { return true; }
+        const FString Fresh = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Golden"), Name);
+        FFileHelper::SaveStringToFile(Text, *Fresh, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+        Test.AddError(FString::Printf(TEXT("%s differs from %s. Review %s and copy it over if the change is intended."),
+            Name, *Golden, *Fresh));
+        return false;
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCompileGoldenTest, "Lockdown.Rules.SkillArchitecture.CompileGolden",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillCompileGoldenTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCompileGoldenDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    FString Compiled, Preview;
+    for (const FLDDemoAbilityDefinition& Blank : Content->Get().Abilities)
+    {
+        for (const FLDDemoCardDefinition& Card : Content->Get().Cards)
+        {
+            if (Card.Form != ELDCardForm::Build || !LDSkillCraft::Fits(Blank.Target.Mode, Card)) { continue; }
+            struct FCase { int32 Copies; bool bNonAttack; };
+            for (const FCase Case : {FCase{1, false}, FCase{2, false}, FCase{1, true}})
+            {
+                const FString Head = FString::Printf(TEXT("%s + %s x%d%s\n"), *Blank.Id, *Card.Id, Case.Copies,
+                    Case.bNonAttack ? TEXT(" non-attack") : TEXT(""));
+                FLDCombatActiveTerms Terms;
+                FString Error;
+                if (!Compile(*Content, Blank, Card, Case.Copies, Case.bNonAttack, Terms, Error))
+                {
+                    Compiled += Head + TEXT("  refused ") + Error + TEXT("\n");
+                    continue;
+                }
+                Compiled += Head + Describe(Terms);
+
+                TArray<FName> Cards;
+                for (int32 Copy = 0; Copy < Case.Copies; ++Copy) { Cards.Add(FName(*Card.Id)); }
+                const LDHUD::FCraftTerms Shown = LDHUD::CraftTerms(Content->Get(), Blank, GoldenLevel, Cards, Case.bNonAttack);
+                if (!Shown.bValid) { Preview += Head + TEXT("  preview refused\n"); continue; }
+                FString Differs;
+                if (Cm(Shown.Target.RangeCm) != Cm(Terms.Target.RangeCm)) { Differs += TEXT(" range"); }
+                if (Cm(Shown.Target.ProjectileSpeedCmPerSec) != Cm(Terms.Target.ProjectileSpeedCmPerSec)) { Differs += TEXT(" speed"); }
+                if (Shown.AreaBp != Terms.AreaBp) { Differs += TEXT(" area"); }
+                if (DashCm(Shown.Values) != DashCm(Terms.Values)) { Differs += TEXT(" dash"); }
+                if (!Differs.IsEmpty()) { Preview += Head + TEXT("  differs:") + Differs + TEXT("\n"); }
+            }
+        }
+    }
+    TestTrue(TEXT("Cards were compiled"), !Compiled.IsEmpty());
+    MatchesGolden(*this, TEXT("SkillCompile.txt"), Compiled);
+    MatchesGolden(*this, TEXT("SkillPreviewGaps.txt"), Preview);
+    return true;
+}
+
+#endif
