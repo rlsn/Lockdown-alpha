@@ -1616,10 +1616,13 @@ LDHUD::FEdgeMarkPlace LDHUD::EdgeMarkPlace(const FVector2D& To,const FVector2D& 
     Place.Tip=Screen*.5+To*Reach;
     const FVector2D Half=ChipSize*.5;
     const FVector2D Wanted=Place.Tip-Place.Dir*(Gap+Half.X*FMath::Abs(Place.Dir.X)+Half.Y*FMath::Abs(Place.Dir.Y));
-    // The chip with its arrow (Gap and the 14 px head beyond the chip's edge) moves as one body.
-    const FVector2D Ahead=Place.Dir*((Gap+14.)*.5);
-    const FVector2D BodyWanted=Wanted+Ahead;
-    const FVector2D Delta=AvoidingCentre(BodyWanted,Half+Ahead.GetAbs(),Screen,Avoid,0.f,8.f)-BodyWanted;
+    // The chip with its arrow moves as one body: the box around the chip and the arrow's three vertices as drawn
+    // (ULDWorldLabels: the head 14 px past the tip, the base 10 px behind it and 14 px to each side).
+    const FVector2D Across(-Place.Dir.Y,Place.Dir.X);
+    FBox2D Body(Wanted-Half,Wanted+Half);
+    for(const FVector2D& Vertex:{Place.Tip+Place.Dir*14.,Place.Tip-Place.Dir*10.+Across*14.,Place.Tip-Place.Dir*10.-Across*14.}){Body+=Vertex;}
+    const FVector2D BodyWanted=Body.GetCenter();
+    const FVector2D Delta=AvoidingCentre(BodyWanted,Body.GetExtent(),Screen,Avoid,0.f,8.f)-BodyWanted;
     Place.ChipCentre=Wanted+Delta;
     Place.Tip+=Delta;
     return Place;

@@ -3606,6 +3606,13 @@ bool FLDHUDEdgeMarkAvoidsChromeTest::RunTest(const FString&)
     TestTrue(TEXT("The arrow still points down"),Moved.Dir.Equals(FVector2D(0.,1.)));
     TestTrue(TEXT("The arrow keeps beside the chip"),(Moved.Tip-Moved.ChipCentre).Equals(Free.Tip-Free.ChipCentre));
     TestTrue(TEXT("The arrow's head clears the band too"),Moved.Tip.Y+14.<=Band.Min.Y+.01);
+    // A diagonal goal under a wide chip: every drawn vertex of the arrow, not only the chip, clears the band.
+    const LDHUD::FEdgeMarkPlace Slant=LDHUD::EdgeMarkPlace(FVector2D(400.,1000.),Screen,Chip,Chrome,46.f,30.f);
+    const FVector2D Across(-Slant.Dir.Y,Slant.Dir.X);
+    bool bClear=!FBox2D(Slant.ChipCentre-Chip*.5,Slant.ChipCentre+Chip*.5).Intersect(Band);
+    for(const FVector2D& Vertex:{Slant.Tip+Slant.Dir*14.,Slant.Tip-Slant.Dir*10.+Across*14.,Slant.Tip-Slant.Dir*10.-Across*14.})
+    {bClear&=!Band.IsInsideOrOn(Vertex)||FMath::IsNearlyEqual(Vertex.Y,Band.Min.Y,.01);}
+    TestTrue(TEXT("A diagonal arrow clears the band with its chip"),bClear);
     return true;
 }
 
