@@ -137,6 +137,15 @@ bool FLDWorldFeedbackPrimingTest::RunTest(const FString& Parameters)
     Combat.Revision=4;Combat.AsOfMs=800;Combat.HPP2=49000;
     TestTrue(TEXT("The next body change is reported against the new baseline"),
         WorldFeedbackTestIs(WorldFeedbackTestObserve(Tracker,Sample),{{EKind::DamageTaken,10}}));
+
+    // ST-01: a resisted control floats its word once over the own body and once over a visible unit.
+    Combat.Cues.LastEventCue=LDObservation::EventResisted;Combat.Cues.LastEventCueAtMs=Sample.NowMs-50;
+    Frame.Revision=3;Frame.Units[0].EventCue=LDObservation::EventResisted;Frame.Units[0].EventCueAgePlusOneMs=40;
+    const FWorldFeedbackTestEvents Resisted=WorldFeedbackTestObserve(Tracker,Sample);
+    TestTrue(TEXT("A resisted control on the own body and on a visible unit floats the resist word"),
+        WorldFeedbackTestIs(Resisted,{{EKind::Resisted,1},{EKind::Resisted,1}})&&Resisted[0].bOwn&&!Resisted[1].bOwn
+        &&LDWorldFeedback::Text(Resisted[0])==LDTerms::Resisted);
+    TestTrue(TEXT("The same resisted cue floats only once"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
     return true;
 }
 

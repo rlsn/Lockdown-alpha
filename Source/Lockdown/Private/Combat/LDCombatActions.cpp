@@ -694,12 +694,18 @@ bool ALDCombatDirector::ShouldBufferPreInput(const FGuid& Entity, ELDCombatEntry
     {
         return LDCombatPreInput::ServerHolds(Entry,true,Body->Action->ReleaseAtMs,Now);
     }
-    if (!Record->PreInputQueue.IsEmpty()) { return true; }
-    if (const auto* PC=Mode->FindContenderController(Entity))
-    {
-        if (PC->Navigation && PC->Navigation->IsActiveCastOrderInFlight()) { return true; }
-    }
-    return false;
+    // CB-01: a walk into cast range never holds a press; the press goes now and, once accepted, replaces the walk.
+    if (const auto* PC=Mode->FindContenderController(Entity); PC && PC->Navigation && PC->Navigation->IsActiveCastOrderInFlight())
+    { return false; }
+    return !Record->PreInputQueue.IsEmpty();
+}
+
+void ALDCombatDirector::SupersedeCastWalk(const FGuid& Entity, const FLDCombatActionReceipt& Receipt)
+{
+    // A refused press leaves the walk running, like a refused cast order (APP_SPEC pre-input).
+    const auto* Mode=Core();
+    if (!Mode || Receipt.Phase==ELDCombatPhase::Rejected) { return; }
+    if (auto* PC=Mode->FindContenderController(Entity); PC && PC->Navigation) { PC->Navigation->SupersedeCastOrder(); }
 }
 
 bool ALDCombatDirector::HasBufferedDirectSequence(const FGuid& Entity, uint64 DirectSequence) const
@@ -822,7 +828,8 @@ bool ALDCombatDirector::FlushPreInputQueues(const FLDGameplayWritePermit& Permit
                     Cancelled.DirectSequence=Expired.Action.DirectSequence;
                     Cancelled.Entry=Expired.Action.Entry;
                     Cancelled.Phase=ELDCombatPhase::Rejected;
-                    Cancelled.Reject=ELDCombatReject::Cancelled;
+                    // CB-01: an expired press is told to the player (a quiet Cancelled stays for S and replaced presses).
+                    Cancelled.Reject=ELDCombatReject::PreInputExpired;
                     StoreReceipt(*Record,Expired.Action,Cancelled);
                     if (const auto* Stored=Record->Recent.FindByPredicate([&Expired](const FLDCombatDirectEntry& Row)
                         { return Row.Request.DirectSequence==Expired.Action.DirectSequence; }))
@@ -832,14 +839,15 @@ bool ALDCombatDirector::FlushPreInputQueues(const FLDGameplayWritePermit& Permit
                 }
                 else if (auto* PC=Mode->FindContenderController(Entity); PC && PC->Navigation)
                 {
-                    PC->Navigation->ReplyBufferedCastCancelled(Expired.SpatialOrder,Expired.Action,ELDOrderFailure::Expired,
-                        ELDCombatReject::Cancelled);
+                    // The skill's own receipt explains it beside the slot; CastRefused keeps the order toast quiet.
+                    PC->Navigation->ReplyBufferedCastCancelled(Expired.SpatialOrder,Expired.Action,ELDOrderFailure::CastRefused,
+                        ELDCombatReject::PreInputExpired);
                 }
             }
             if (Record->PreInputQueue.IsEmpty()) { break; }
             if (Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability) { break; }
+            // CB-01: a walk into cast range does not hold the next buffered step; that step replaces the walk.
             auto* PC=Mode->FindContenderController(Entity);
-            if (PC && PC->Navigation && PC->Navigation->IsActiveCastOrderInFlight()) { break; }
             FPendingCombatIntent Head=MoveTemp(Record->PreInputQueue[0]);
             Record->PreInputQueue.RemoveAt(0);
             if (Head.CastMode==ELDCombatPreInputMode::Direct)
@@ -850,6 +858,7 @@ bool ALDCombatDirector::FlushPreInputQueues(const FLDGameplayWritePermit& Permit
                 if (!Record) { break; }
                 StoreReceipt(*Record,Head.Action,Receipt);
                 SendReceipt(*Record,Receipt);
+                SupersedeCastWalk(Entity,Receipt);
             }
             else if (PC && PC->Navigation)
             {

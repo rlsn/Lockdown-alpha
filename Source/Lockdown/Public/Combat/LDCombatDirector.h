@@ -1334,6 +1334,8 @@ public:
     // (a valid body: the taunter that replaced the order) is left to land, since the taunt still allows it.
     void CancelNavAttack(const FGuid& Entity, const FLDMoveIdentity& Move, const FLDCombatBodyRef& Keep=FLDCombatBodyRef());
     bool ShouldBufferPreInput(const FGuid& Entity, ELDCombatEntry Entry) const;
+    // CB-01: an accepted Direct press ends the owner's walk-to-cast order (it replaces the walk); a refused one keeps it.
+    void SupersedeCastWalk(const FGuid& Entity, const FLDCombatActionReceipt& Receipt);
     bool HasBufferedDirectSequence(const FGuid& Entity, uint64 DirectSequence) const;
     void BufferPreInputIntent(const FGuid& Entity, FPendingCombatIntent&& Intent);
     void ClearPreInputQueue(const FGuid& Entity, ELDCombatReject DirectReason, ELDOrderFailure OrderFailure);
@@ -2241,6 +2243,10 @@ private:
 public:
     // C-10 prototype: whether this contender is in its agency guard now (always false without -LDProtoAgency).
     bool IsProtoAgencyGuarded(const FGuid& Entity) const;
+    // ST-01: the observer's own LDObservation flags now (prototype guard, control immunity, push steadiness).
+    uint8 OwnObservedFlags(const FGuid& Entity) const;
+    // ST-01: ControlImmune / PushSteady while this body's budget immunity or push steadiness lasts.
+    static uint8 ControlWindowFlags(const FLDBodyCombatState& Body, int64 NowMs);
 private:
     bool ResolveEntry(const FLDCombatEntityRecord& Record, ELDCombatEntry Entry, FLDCombatSourceRef& OutSource,
         const FLDDemoAbilityDefinition*& OutAbility) const;

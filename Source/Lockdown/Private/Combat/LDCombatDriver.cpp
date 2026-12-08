@@ -329,6 +329,7 @@ bool ALDCombatDirector::RunActions(const FLDGameplayWritePermit& Permit, FString
             if (!Record) { break; }
             StoreReceipt(*Record,Request,Receipt);
             SendReceipt(*Record,Receipt);
+            SupersedeCastWalk(Entity,Receipt);
         }
     }
     TArray<TPair<FGuid,TWeakObjectPtr<ALDPlayerController>>> Owners;

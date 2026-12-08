@@ -140,7 +140,9 @@ enum class ELDCombatReject : uint8
     // Phase rejection code retained for combat receipt serialization.
     NotStarted,
     // K12: the release costs health the body cannot pay and live.
-    HealthShort
+    HealthShort,
+    // CB-01: a buffered pre-input press whose hold window ran out before the previous action let it start.
+    PreInputExpired
 };
 
 // Owner-only receipt. A Rejected receipt may still carry bProtectionRemoved: the intent broke protection.

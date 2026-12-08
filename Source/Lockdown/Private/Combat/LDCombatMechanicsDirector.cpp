@@ -158,6 +158,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     if (!Movement) { Error=TEXT("Knockback requires the Demo character movement."); return false; }
     // Crowd protection: another body's pushes and pulls diminish in a shared window and miss a steady body.
     FLDDisplacementChain Displacement=Body.Displacement;
+    bool bPushShortened=false;
     if (Hit.SourceEntity!=Body.Victim.EntityId)
     {
         // 扎马步: a body that cannot be moved takes no push or pull at all (no interruption either).
@@ -173,12 +174,15 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         {
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_STEADY t=%lld body=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
                 Displacement.SteadyUntilMs);
+            // ST-01: a push the steady body ignored floats "抵抗" over it.
+            CueBody(Body,LDObservation::EventResisted,NowMs);
             return true;
         }
         if (KeepBp<10000)
         {
             Hit.KnockbackCm*=double(KeepBp)/10000.;
             Hit.KnockbackMs=FMath::Max<int64>(1,Hit.KnockbackMs*KeepBp/10000);
+            bPushShortened=true;
         }
     }
     // flop: a flopping body voids another body's push.
@@ -199,6 +203,8 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     if (!CommitControl(Body,App,NowMs,bApplied,Error)) { return false; }
     if (!bApplied) { return true; }
     Body.Displacement=Displacement;
+    // ST-01: a push cut short by the displacement chain floats "抵抗".
+    if (bPushShortened) { CueBody(Body,LDObservation::EventResisted,NowMs); }
     Body.DashContact.Reset();
     // B12: a knocked-back dash is cancelled, never completed.
     Body.VoluntaryDash.Reset();

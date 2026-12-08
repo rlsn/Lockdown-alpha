@@ -69,6 +69,8 @@
 - **白板技能只有 1 格充能**（`SkillCharges`），冷却中装牌不会多出一次释放。
 - **配方命名**：`LDSkillCraft::MatchRecipe` 取总份数最多的匹配行，同分时指定投送的行优先于 `any`，再按行序；导入器拒绝非构筑牌、少于 2 份、无投送能装下或与前一行重复的配方。
 - **混战保护**（只对他人施加的控制）：强制位移在共享窗口内递减并有站稳期；硬控在递减之后还受滚动预算约束（`LDCombatControl`）；
+  被缩短或挡下的硬控与推动记身体事件 `EventResisted`（头上飘“抵抗”），免控期与站稳期作为公开 `CueFlags`（`ControlImmune`、`PushSteady`，
+  自己的走 `OwnProtoFlags`）显示“免控”“站稳”，各种身体都有。
   同一次释放对同一身体只结算一次眩晕与一次得劲。位移距离按体型保留一部分，有下限；`displace_resist`（扎马步）的窗口内，别人的推、拉、拖拽、换位与墙的推挤都推不动它（`DisplacementKeepBp` 为 0，`LD_COMBAT_PUSH_STANCE`）。
 - **锁定落空**：锁定卡面的目标在前摇结束时超出距离余量或断开视线，释放落空，只付一半劲耗并进入短冷却。
 - **书写约束**（`DemoContent._validate_build_card` 与原生 `BuildShape` 一致）：构筑牌的控制只有减速与眩晕；拉近必须带 `knockback`；区域与区域载荷同时出现，从生效起每跳直到结束；

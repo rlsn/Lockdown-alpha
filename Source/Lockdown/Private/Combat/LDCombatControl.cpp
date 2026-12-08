@@ -123,7 +123,14 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
             UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_CONTROL_BUDGET t=%lld victim=%s kept_ms=%lld immune_until=%lld"),NowMs,
                 *LDLog::Id(Victim.Victim.EntityId),DurationMs,Budget.ImmuneUntilMs);
         }
-        if (DurationMs<=0) { Victim.ControlBudget=Budget; return true; }
+        if (DurationMs<=0)
+        {
+            Victim.ControlBudget=Budget;
+            // ST-01: a hard control refused by the budget immunity floats "抵抗" over the body (camp members ignore taunts anyway).
+            if (App.Kind!=ELDControlKind::Taunt || Victim.Victim.Kind==ELDVictimKind::Contender)
+            { CueBody(Victim,LDObservation::EventResisted,NowMs); }
+            return true;
+        }
     }
     int64 ExpiresAtMs=0;
     if (!LDMatchLifecycle::AddDurationMs(NowMs,DurationMs,ExpiresAtMs,Error)) { return false; }
@@ -201,6 +208,8 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
     if (const int64 WeightBp=bAgency && !bRoll ? LDCombatControl::AgencyWeightBp(App.Kind,Proto.Agency) : 0; WeightBp>0)
     { Victim.Agency.Losses.Add({NowMs,ExpiresAtMs,WeightBp}); }
     if (bHard) { Victim.HardControl=Chain; Victim.ControlBudget=Budget; }
+    // ST-01: a hard control shortened by diminishing returns, the budget or a guard floats "抵抗" over the body.
+    if (bHard && DurationMs<BaseDurationMs && App.SourceEntity!=Victim.Victim.EntityId) { CueBody(Victim,LDObservation::EventResisted,NowMs); }
     if (bGuardedControl && Victim.GuardLeft>0 && --Victim.GuardLeft==0) { Victim.GuardUntilMs=NowMs; }
     // #198 build safe window: a hard control or a knockback received is a combat action of its victim; a slow is not.
     if (bHard || App.Kind==ELDControlKind::Knockback) { MarkBuildUnsafe(Victim.Victim.EntityId,NowMs); }

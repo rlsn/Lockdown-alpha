@@ -432,7 +432,12 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
     })));
     TestFalse(TEXT("A commit tell without a cue is refused"), Encodes(Mutated([](FLDWorldView& V)
     { V.Units[0].CueFlags = LDObservation::CommitWindup; })));
-    TestFalse(TEXT("Unknown cue flags are refused"), Encodes(Mutated([](FLDWorldView& V) { V.Units[0].CueFlags = 4; })));
+    TestFalse(TEXT("Unknown cue flags are refused"), Encodes(Mutated([](FLDWorldView& V) { V.Units[0].CueFlags = 16; })));
+    TestTrue(TEXT("Control immunity and push steadiness encode on any body kind (ST-01)"), Encodes(Mutated([](FLDWorldView& V)
+    {
+        V.Units[1].CueFlags = LDObservation::ControlImmune | LDObservation::PushSteady;
+        V.OwnProtoFlags = LDObservation::ControlImmune | LDObservation::PushSteady;
+    })));
     TestFalse(TEXT("A camp member has no prototype guard"), Encodes(Mutated([](FLDWorldView& V)
     { V.Units[1].CueFlags = LDObservation::ProtoAgencyGuard; })));
     TestFalse(TEXT("A frame without a living source has no own prototype flags"), Encodes(Mutated([](FLDWorldView& V)

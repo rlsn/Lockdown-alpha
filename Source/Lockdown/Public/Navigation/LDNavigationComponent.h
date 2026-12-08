@@ -148,6 +148,9 @@ public:
     // like a move order from the body (including the terrain-exit fallback). Failure names why when it cannot.
     bool ProbeRouteFromBody(const FVector& Goal, FName Surface, ELDWorldQueryFailure& Failure, FString& Error) const;
     bool IsActiveCastOrderInFlight() const;
+    // CB-01: an accepted press during a walk-to-cast replaces the walk (as a newer order would). The order ends Superseded;
+    // a body already dashing keeps its motion.
+    void SupersedeCastOrder();
     uint32 QueryCount=0,RejectedMoves=0,Replans=0;
     double QueryMilliseconds=0;
     TArray<double> AcknowledgementMs;

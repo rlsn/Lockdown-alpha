@@ -22,8 +22,10 @@ namespace LDWorldFeedback
 {
     // DealtConfirm: the own receipt of a hit the own body landed (LDHitFeel), shown as a short word in front of it.
     // ChainEnd (#305): the end of one of the own body's counted chains (Amount = its steps), a word over the own body.
+    // Resisted (ST-01): a hard control or push on a body (own or visible) cut short or refused by diminishing returns, the
+    // control budget or steadiness; the word "抵抗" over it.
     enum class EKind : uint8 { DamageTaken, Heal, ShieldGain, ShieldAbsorbed, UnitDamage, UnitHeal, Experience, LevelUp, Kill, UnitCast, DealtConfirm,
-        UnitReaction, ChainEnd, RecoveryPack };
+        UnitReaction, ChainEnd, RecoveryPack, Resisted };
     struct FEvent
     {
         EKind Kind=EKind::DamageTaken;
@@ -108,6 +110,9 @@ namespace LDWorldFeedback
             uint16 ReactionAgePlusOneMs=0;
             uint8 ReactionElement=0;
             uint8 Ability=0;
+            // The unit's resisted body event in that frame (ST-01): a new one floats "抵抗".
+            bool bResisted=false;
+            uint16 ResistedAgePlusOneMs=0;
         };
         void Reset(uint32 InMatch);
         void ObserveBody(const FSample& Sample,TArray<FEvent>& Out);
@@ -125,6 +130,7 @@ namespace LDWorldFeedback
         int64 ShieldEndsAtMs=0;    // end of the shield status listed with the baseline; 0 when none was listed
         int64 DealtAtMs=0;         // the own hit receipt of the baseline (LastDealtAtMs)
         int64 ReactionAtMs=0;      // the own body's last reaction of the baseline (Cues.LastReactionAtMs)
+        int64 ResistedAtMs=0;      // the own body's last resisted event of the baseline (Cues.LastEventCueAtMs, ST-01)
         int64 RecoveryPackAtMs=0;
         bool bChains=false;        // the chain ends of this match are primed
         uint64 ChainSerial=0;      // the newest own chain end already told

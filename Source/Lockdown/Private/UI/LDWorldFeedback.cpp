@@ -101,6 +101,17 @@ void LDWorldFeedback::FTracker::ObserveBody(const FSample& Sample,TArray<FEvent>
             Reaction.Element=Combat->Cues.LastReactionElement;Reaction.Name=LDTerms::ReactionTerm(Combat->Cues.LastReaction);
         }
     }
+    // ST-01: a control or push the own body resisted floats "抵抗" over it once, while fresh; the first view only primes.
+    if(bNewLife){ResistedAtMs=Combat->Cues.LastEventCueAtMs;}
+    else if(Sample.bClock&&Combat->Cues.LastEventCueAtMs>ResistedAtMs&&Combat->Cues.LastEventCueAtMs<=Sample.NowMs)
+    {
+        ResistedAtMs=Combat->Cues.LastEventCueAtMs;
+        if(Combat->Cues.LastEventCue==LDObservation::EventResisted&&Sample.NowMs-ResistedAtMs<LDObservation::RecentReactionWindowMs)
+        {
+            FEvent& Resisted=Out.AddDefaulted_GetRef();
+            Resisted.Kind=EKind::Resisted;Resisted.bOwn=true;Resisted.Amount=1;
+        }
+    }
     // #305: a newly ended counted chain floats a word; the first view only primes.
     // A chain that ended while this body was not shown (an interruption, the wait for the next life) only moves the
     // baseline: it never floats over the resumed or respawned body.
@@ -248,6 +259,16 @@ void LDWorldFeedback::FTracker::ObserveUnits(const FSample& Sample,TArray<FEvent
             Event.Kind=EKind::UnitReaction;Event.Amount=Next.Reaction;Event.bOwn=false;Event.Handle=Next.Handle;Event.Epoch=Next.Epoch;
             Event.SampledAtServerSec=Next.SampledAtSec;Event.Name=LDTerms::ReactionTerm(Next.Reaction);Event.Element=Next.ReactionElement;
         }
+        // ST-01: a resisted control or push on a visible unit floats "抵抗" once, when its event cue appears or restarts.
+        Next.bResisted=Unit.EventCue==LDObservation::EventResisted;
+        Next.ResistedAgePlusOneMs=Next.bResisted?Unit.EventCueAgePlusOneMs:0;
+        const auto ResistedAt=[](const FUnit& Row){return Row.SampledAtSec-double(Row.ResistedAgePlusOneMs-1)/1000.;};
+        if(Last&&Next.bResisted&&(!Last->bResisted||ResistedAt(Next)>ResistedAt(*Last)+.0005))
+        {
+            FEvent& Event=Out.AddDefaulted_GetRef();
+            Event.Kind=EKind::Resisted;Event.Amount=1;Event.bOwn=false;Event.Handle=Next.Handle;Event.Epoch=Next.Epoch;
+            Event.SampledAtServerSec=Next.SampledAtSec;
+        }
         if(Last&&Last->MaxP2==Next.MaxP2&&Last->bCamp==Next.bCamp)
         {
             // An unlimited-health target's cue carries its real damage while both HP snapshots stay full.
@@ -311,6 +332,7 @@ FString LDWorldFeedback::Text(const FEvent& Event)
     case EKind::UnitReaction: return Event.Name+TEXT("！");
     case EKind::DealtConfirm: return LDHitFeel::Word(Event.HitFlags);
     case EKind::ChainEnd: return LDTerms::ChainEndFloat(int32(Event.Amount));
+    case EKind::Resisted: return LDTerms::Resisted;
     }
     return FString();
 }
@@ -392,6 +414,7 @@ FWorldFeedbackLook WorldFeedbackLookOf(LDWorldFeedback::EKind Kind)
     case LDWorldFeedback::EKind::UnitCast: return {FLinearColor(.85f,.55f,1.f),LDHUDStyle::TypeTitle};
     case LDWorldFeedback::EKind::UnitReaction: return {FLinearColor(1.f,.85f,.35f),LDHUDStyle::TypeTitle};
     case LDWorldFeedback::EKind::ChainEnd: return {FLinearColor(1.f,.6f,.2f),LDHUDStyle::TypeTitle};
+    case LDWorldFeedback::EKind::Resisted: return {FLinearColor(.75f,.9f,1.f),LDHUDStyle::TypeLabel};
     default: return {LDHUDStyle::Celebration,LDHUDStyle::TypeBanner};
     }
 }

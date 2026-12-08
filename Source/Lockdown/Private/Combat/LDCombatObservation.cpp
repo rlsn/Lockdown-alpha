@@ -157,6 +157,7 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
     { InOut.CueFlags|=LDObservation::CommitWindup; }
     if (Proto.bAgency && State->Victim.Kind==ELDVictimKind::Contender && NowMs<State->Agency.GuardUntilMs)
     { InOut.CueFlags|=LDObservation::ProtoAgencyGuard; }
+    InOut.CueFlags|=ControlWindowFlags(*State,NowMs);
     if (State->Cues.LastHitAtMs>0 && NowMs>=State->Cues.LastHitAtMs
         && NowMs-State->Cues.LastHitAtMs<LDCombatCues::HitHoldMs)
     {
@@ -227,6 +228,31 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
         InOut.EventCueAtMs=State->Cues.LastEventCueAtMs;
     }
     return true;
+}
+
+uint8 ALDCombatDirector::ControlWindowFlags(const FLDBodyCombatState& Body, int64 NowMs)
+{
+    // ST-01: public while the window lasts, on every body kind.
+    uint8 Flags=0;
+    if (NowMs<Body.ControlBudget.ImmuneUntilMs) { Flags|=LDObservation::ControlImmune; }
+    if (NowMs<Body.Displacement.SteadyUntilMs) { Flags|=LDObservation::PushSteady; }
+    return Flags;
+}
+
+uint8 ALDCombatDirector::OwnObservedFlags(const FGuid& Entity) const
+{
+    const auto* Mode=Core();
+    if (!Mode) { return 0; }
+    const int64 NowMs=Mode->GetAuthorityNowMs();
+    for (const auto& Pair : Bodies)
+    {
+        const FLDBodyCombatState& Body=Pair.Value;
+        if (Body.Victim.EntityId!=Entity || Body.bPendingDeath) { continue; }
+        uint8 Flags=ControlWindowFlags(Body,NowMs);
+        if (Proto.bAgency && NowMs<Body.Agency.GuardUntilMs) { Flags|=LDObservation::ProtoAgencyGuard; }
+        return Flags;
+    }
+    return 0;
 }
 
 bool ALDCombatDirector::IsProtoAgencyGuarded(const FGuid& Entity) const

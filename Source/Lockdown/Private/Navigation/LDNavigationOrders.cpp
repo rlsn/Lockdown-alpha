@@ -2076,3 +2076,12 @@ bool ULDNavigationComponent::IsActiveCastOrderInFlight() const
         && (ActiveOrder->Request.Kind==ELDSpatialOrderKind::CastUnit
             || ActiveOrder->Request.Kind==ELDSpatialOrderKind::CastPoint);
 }
+
+void ULDNavigationComponent::SupersedeCastOrder()
+{
+    if (!IsActiveCastOrderInFlight()) { return; }
+    const auto* PC=Controller();
+    const auto* Body=PC?::Cast<ALDCharacter>(PC->GetPawn()):nullptr;
+    const auto* Move=Body?::Cast<ULDCharacterMovementComponent>(Body->GetCharacterMovement()):nullptr;
+    EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::Superseded,!(Move && Move->IsDashing()));
+}

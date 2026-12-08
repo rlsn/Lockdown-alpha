@@ -11,6 +11,9 @@
 - 快速施法的轻点 / 按住按槽独立跟踪（`QuickCastHolds`）；右键只取消已进入预览的槽（`CancelPreviewedQuickCastHolds`），且不吞掉这次右键移动。
 - 按住右键移动是节流重发，显式新单、排队施法、`S`、换命与立即施法使合并缓存失效（`InvalidateClickMoveCoalesce`）。
 - 预输入队列在客户端与服务器各一份，覆盖全部目标模式；死亡、换局、`S` 或过期清空并回执。
+  过期回执为 `PreInputExpired`（技能格闪字并出提示），`S` 与被挤掉的仍是静默的 `Cancelled`。
+- 走向施法距离的施法订单不缓冲输入（`ShouldBufferPreInput`）：途中的冲刺与技能键立即判定，被接受即以 `Superseded`
+  结束这次走位施法（`SupersedeCastWalk` → `ULDNavigationComponent::SupersedeCastOrder`，正在冲刺时不刹停）；被拒的按键不动走位。
 
 ## 瞄准与寻路
 
