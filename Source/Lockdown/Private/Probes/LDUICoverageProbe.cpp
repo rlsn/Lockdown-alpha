@@ -639,10 +639,23 @@ public:
                 if(Ring&&Ring->IsOpen()&&Once(Now,3,5.)){PC.HUDUI->ToggleWorkshop();}
                 return InPhase(PC,ELDMatchPhase::Development)&&Settled(Now,7.);
             },45.});
+        // The build page's stats tab in the field (PV-03): every attribute with its sources, the attack row's waterfall pinned.
+        Pages.Add({TEXT("Match_FieldStats"),[this](ALDPlayerController& PC,double Now)
+            {
+                ULDWorkshop* Workshop=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                if(!Workshop){return false;}
+                if(!Workshop->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
+                if(Workshop->IsOpen()&&Once(Now,1,.5)){Workshop->ProbeClick(ULDWorkshop::EHit::Tab,INDEX_NONE,int32(ULDWorkshop::ETab::Stats));}
+                // Row 3 is 攻击力 (生存 holds 生命, 回血, 抗性).
+                if(Workshop->IsOpen()&&Once(Now,2,1.)){Workshop->ProbeClick(ULDWorkshop::EHit::Sheet,INDEX_NONE,3);}
+                return Workshop->IsOpen()&&Settled(Now,2.);
+            },20.});
         // A real death: the level-1 host, not invulnerable, stands in DEV ownerless fire and miasma at its feet until it
         // falls; the death banner, the damage recap and the spawn choice follow from the authority.
         Pages.Add({TEXT("Match_Death"),[this](ALDPlayerController& PC,double Now)
             {
+                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                if(Ring&&Ring->IsOpen()&&Once(Now,40)){Ring->ProbeClick(ULDWorkshop::EHit::Tab,INDEX_NONE,int32(ULDWorkshop::ETab::Offers));PC.HUDUI->ToggleWorkshop();}
                 if(PC.OwnerState.LifePhase==ELDLifePhase::Dead){return Settled(Now,1.)&&Now-DeadAt>=1.5;}
                 DeadAt=Now;
                 for(int32 Try=0;Try<30;++Try)
