@@ -1256,6 +1256,9 @@ def validate_numbers(data):
     # Camp growth never lowers a reward, so the base reward bounds every offering segment's floored two-camp payout.
     require(params["COMMISSION.BaseXP"] * p("COMMISSION.MidRewardRatio") >= 1, "NumericDomain", "COMMISSION.MidRewardRatio",
             "the two-camp route must pay at least 1 XP after rounding down")
+    # Mirrors the native catalog check: the full reward, grown to the camp-growth cap, must fit int64.
+    checked_mul(params["COMMISSION.BaseXP"],
+                10000 + params["CAMP.GrowthRewardXPRatioPerStage"]["bp"] * params["CAMP.GrowthMaxStage"], "COMMISSION.BaseXP")
     # #198 elements and reactions (CONTENT_AND_BALANCE §4.4).
     for key in ("COMBAT.FogRadiusCm", "COMBAT.ConductRadiusCm", "COMBAT.OverloadRadiusCm", "COMBAT.ShockSplashRadiusCm",
                 "COMBAT.MethaneRadiusCm", "GROUND.PuddleRadiusCm", "GROUND.IceRadiusCm", "GROUND.FireRadiusCm",

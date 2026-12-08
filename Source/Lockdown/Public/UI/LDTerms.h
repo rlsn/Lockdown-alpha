@@ -70,11 +70,13 @@ inline constexpr TCHAR CommissionTitle[]=TEXT("私人委托");
 inline constexpr TCHAR CommissionEliteCamp[]=TEXT("委托·精英");
 inline constexpr TCHAR CommissionMidCamp[]=TEXT("委托·高档");
 inline FString CommissionGiven(int64 EliteXP,int64 MidXP){return FString::Printf(TEXT("私人委托：亲手清 1 个精英营地 +%lld 经验，或亲手清 2 个高档营地 +%lld 经验（被人抢先清掉就作废）"),EliteXP,MidXP);}
+inline FString CommissionGivenElite(int64 EliteXP){return FString::Printf(TEXT("私人委托：亲手清 1 个精英营地 +%lld 经验（被人抢先清掉就作废）"),EliteXP);}
+inline FString CommissionGivenMid(int64 MidXP){return FString::Printf(TEXT("私人委托：亲手清 2 个高档营地 +%lld 经验（被人抢先清掉就作废）"),MidXP);}
 inline FString CommissionProgress(int32 Done){return FString::Printf(TEXT("委托高档营地 %d/2"),Done);}
 // Which route someone else's clear voided: one leaves the other open, both end the commission.
 inline FString CommissionLost(bool bEliteVoid,bool bMidVoid)
 {
-    if(bEliteVoid&&bMidVoid){return FString(TEXT("委托作废：两条路线的营地都被别人先清了"));}
+    if(bEliteVoid&&bMidVoid){return FString(TEXT("委托作废：委托营地被别人先清了"));}
     return bEliteVoid?FString(TEXT("委托精英营地被别人先清了 · 精英路线作废，高档路线还能做"))
         :FString(TEXT("委托高档营地被别人先清了 · 高档路线作废，精英路线还能做"));
 }

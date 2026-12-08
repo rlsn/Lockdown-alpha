@@ -685,20 +685,25 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             }
             if(bPrimed&&Own.Segment!=0)
             {
-                // A route someone else cleared is told as lost (which one, or both), never as the clock running out.
+                // A route someone else cleared is told as lost (which one, or the whole commission), never as the clock running out.
                 if(Own.Segment!=CommissionSegment)
                 {
                     if(Own.Phase==ELDCommissionPhase::Open)
                     {
-                        Prompts.Add(LDTerms::CommissionGiven(Own.EliteRewardXP,Own.MidRewardXP));
-                        if(bEliteVoid||bMidVoid){Prompts.Add(LDTerms::CommissionLost(bEliteVoid,bMidVoid));}
+                        // Only the routes actually given are offered.
+                        const bool bElite=Own.Camps.ContainsByPredicate([](const FLDCommissionCampView& Camp){return Camp.bElite&&!Camp.bVoid;});
+                        const bool bMid=Own.Camps.ContainsByPredicate([](const FLDCommissionCampView& Camp){return !Camp.bElite&&!Camp.bVoid;});
+                        if(bElite&&bMid){Prompts.Add(LDTerms::CommissionGiven(Own.EliteRewardXP,Own.MidRewardXP));}
+                        else if(bElite){Prompts.Add(LDTerms::CommissionGivenElite(Own.EliteRewardXP));}
+                        else if(bMid){Prompts.Add(LDTerms::CommissionGivenMid(Own.MidRewardXP));}
+                        if(bEliteVoid||bMidVoid){Prompts.Add(LDTerms::CommissionLost(!bElite,!bMid));}
                     }
-                    else if(Own.Phase==ELDCommissionPhase::Expired&&Void>0){Prompts.Add(LDTerms::CommissionLost(bEliteVoid,bMidVoid));}
+                    else if(Own.Phase==ELDCommissionPhase::Expired&&Void>0){Prompts.Add(LDTerms::CommissionLost(true,true));}
                 }
                 // A completion is told by its field reward (委托：+N 经验).
                 else if(Own.Phase==ELDCommissionPhase::Completed){}
                 else if(Own.Phase!=CommissionPhase&&Own.Phase==ELDCommissionPhase::Expired)
-                {Prompts.Add(Void>CommissionVoid?LDTerms::CommissionLost(bEliteVoid,bMidVoid):LDTerms::CommissionExpired());}
+                {Prompts.Add(Void>CommissionVoid?LDTerms::CommissionLost(true,true):LDTerms::CommissionExpired());}
                 else if(Own.Phase==ELDCommissionPhase::Open&&Void>CommissionVoid){Prompts.Add(LDTerms::CommissionLost(bEliteVoid,bMidVoid));}
                 else if(Own.Phase==ELDCommissionPhase::Open&&MidDone>CommissionMidDone){Prompts.Add(LDTerms::CommissionProgress(MidDone));}
             }
