@@ -5010,11 +5010,11 @@
     {
       "track": "Final",
       "source": "Music/final.ogg",
-      "sha256": "1ed0f8c89f903e621fc15a948792d550f8ec9fd604655168c523ff18966bbf3a",
+      "sha256": "507f799f3348b387b9fc7ed03610e28025433c636387e0eaac88d743d0d4b3b2",
       "loop": true,
       "volume": 0.5,
       "purpose": "The final field, looped until the fade before it runs out",
-      "provenance": "Supplied by the project owner in the 2026-12-06 BGM request; not a third-party pack. The file is the supplied track with its leading and trailing silence trimmed (to -50 dBFS, a 10 ms fade-in and a 0.25 s tail faded out) and re-encoded to Ogg Vorbis, so its loop has no gap."
+      "provenance": "Supplied as theme final.mp3 in the 2026-12-08 BGM request. Leading silence trimmed at -50 dBFS, with a 10 ms fade-in and a 0.25 s fade-out, and encoded as Ogg Vorbis."
     },
     {
       "track": "Farm1",
