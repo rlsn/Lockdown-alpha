@@ -1660,6 +1660,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             // A goal off screen: an arrow on the screen's edge towards it, with its glyph block, the seconds it has left and how
             // far it is from the own body (the final's flag and the mid-field objective only).
             const FVector OwnAt=IsValid(OwnBody)?OwnBody->PresentedLocation():(PC->GetPawn()?PC->GetPawn()->GetActorLocation():FVector::ZeroVector);
+            TArray<FBox2D> EdgeAvoid;
+            for(const FSlateRect& Area:HudReserved){EdgeAvoid.Emplace(FVector2D(Area.Left,Area.Top),FVector2D(Area.Right,Area.Bottom));}
             const auto EdgeMark=[&](const FVector& SiteCm,const TCHAR* Glyph,const FLinearColor& Ink,int64 LeftMs)
             {
                 FVector2D Screen;
@@ -1667,20 +1669,17 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 FVector2f To(float(Screen.X)*ToLocalX-Size.X*.5f,float(Screen.Y)*ToLocalY-Size.Y*.5f);
                 if(!bFront){To=-To;}
                 if(To.IsNearlyZero()){return;}
-                const float Inset=46.f;
-                const float Reach=FMath::Min((Size.X*.5f-Inset)/FMath::Max(FMath::Abs(To.X),1e-3f),(Size.Y*.5f-Inset)/FMath::Max(FMath::Abs(To.Y),1e-3f));
-                const FVector2f Dir=To.GetSafeNormal();
-                const FVector2f Tip=FVector2f(Size.X*.5f,Size.Y*.5f)+To*Reach;
-                const FVector2f Across(-Dir.Y,Dir.X);
-                FSlateDrawElement::MakeLines(E,Base+4,G.ToPaintGeometry(),{Tip+Dir*14.f,Tip-Dir*10.f+Across*14.f,Tip-Dir*10.f-Across*14.f,Tip+Dir*14.f},
-                    ESlateDrawEffect::None,LDBroadcast::Orange,true,4.f);
                 const FString Far=FString::Printf(TEXT("%.0f m"),FVector::Dist2D(OwnAt,SiteCm)/100.);
                 const FString Seconds=LeftMs>0?FString::Printf(TEXT("%lld"),(LeftMs+999)/1000):FString();
                 const FVector2f FarExt=LDRingPaint::MeasureKept(Far,FigureFont),SecExt=LDRingPaint::MeasureKept(Seconds,FigureFont),GlyphExt=LDRingPaint::MeasureKept(Glyph,GlyphFont);
                 const float Side=FMath::RoundToFloat(32.f*TextScale);
                 const float W=Side+10.f+(Seconds.IsEmpty()?0.f:SecExt.X+12.f)+FarExt.X+12.f;
-                // The chip sits inward of the arrow.
-                const FVector2f Centre=Tip-Dir*(30.f+W*.5f*FMath::Abs(Dir.X)+Side*.5f*FMath::Abs(Dir.Y));
+                // The chip sits inward of the arrow, both moved off the HUD chrome (LDHUD::EdgeMarkPlace).
+                const LDHUD::FEdgeMarkPlace Place=LDHUD::EdgeMarkPlace(FVector2D(To),FVector2D(Size),FVector2D(W,Side),EdgeAvoid,46.f,30.f);
+                const FVector2f Dir(Place.Dir),Tip(Place.Tip),Centre(Place.ChipCentre);
+                const FVector2f Across(-Dir.Y,Dir.X);
+                FSlateDrawElement::MakeLines(E,Base+4,G.ToPaintGeometry(),{Tip+Dir*14.f,Tip-Dir*10.f+Across*14.f,Tip-Dir*10.f-Across*14.f,Tip+Dir*14.f},
+                    ESlateDrawEffect::None,LDBroadcast::Orange,true,4.f);
                 const FVector2f At(FMath::RoundToFloat(Centre.X-W*.5f),FMath::RoundToFloat(Centre.Y-Side*.5f));
                 Box(1,At-FVector2f(1.5f,1.5f),FVector2f(W+3.f,Side+3.f),WorldOuterRim);
                 Box(2,At,FVector2f(W,Side),FLinearColor(.02f,.035f,.055f,.92f));

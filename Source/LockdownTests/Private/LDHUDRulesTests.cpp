@@ -3551,6 +3551,46 @@ bool FLDHUDAvoidingCentreTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDEdgeMarkAvoidsChromeTest,"Lockdown.Rules.HUDEdgeMarkAvoidsChrome",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDEdgeMarkAvoidsChromeTest::RunTest(const FString&)
+{
+    const FVector2D Screen(1920.,1080.),Chip(180.,32.);
+    const FVector2D Below(0.,400.);
+    // Nothing reserved: the tip Inset above the bottom edge, the chip Gap inward of it (the old placement).
+    const LDHUD::FEdgeMarkPlace Free=LDHUD::EdgeMarkPlace(Below,Screen,Chip,{},46.f,30.f);
+    TestTrue(TEXT("Tip on the bottom edge"),Free.Tip.Equals(FVector2D(960.,1034.)));
+    TestTrue(TEXT("Chip inward of the tip"),Free.ChipCentre.Equals(FVector2D(960.,1034.-30.-16.)));
+    // A bottom band (the action bar's stack) over the chip's spot: the chip leaves it, stays on screen, the arrow follows.
+    const FBox2D Band(FVector2D(560.,860.),FVector2D(1360.,1080.));
+    const TArray<FBox2D> Chrome={Band};
+    const LDHUD::FEdgeMarkPlace Moved=LDHUD::EdgeMarkPlace(Below,Screen,Chip,Chrome,46.f,30.f);
+    const FBox2D ChipBox(Moved.ChipCentre-Chip*.5,Moved.ChipCentre+Chip*.5);
+    TestFalse(TEXT("The chip clears the band"),ChipBox.Intersect(Band));
+    TestTrue(TEXT("The chip stays on screen"),ChipBox.Min.X>=0.&&ChipBox.Min.Y>=0.&&ChipBox.Max.X<=Screen.X&&ChipBox.Max.Y<=Screen.Y);
+    TestTrue(TEXT("The arrow still points down"),Moved.Dir.Equals(FVector2D(0.,1.)));
+    TestTrue(TEXT("The arrow keeps beside the chip"),(Moved.Tip-Moved.ChipCentre).Equals(Free.Tip-Free.ChipCentre));
+    TestTrue(TEXT("The arrow's head clears the band too"),Moved.Tip.Y+14.<=Band.Min.Y+.01);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDNoticeLanePriorityTest,"Lockdown.Rules.HUDNoticeLanePriority",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDNoticeLanePriorityTest::RunTest(const FString&)
+{
+    // ULDHUD::ENoticeTone order.
+    constexpr uint8 Info=0,Gain=1,Milestone=2,Reject=3,Guide=4,Card=5;
+    TestEqual(TEXT("Four gains: an incoming refusal pushes the oldest gain out"),LDHUD::LaneEvictIndex(TArray<uint8>{Gain,Gain,Gain,Gain},Reject),0);
+    TestEqual(TEXT("Four gains: a fifth gain pushes the oldest out"),LDHUD::LaneEvictIndex(TArray<uint8>{Gain,Gain,Gain,Gain},Gain),0);
+    TestEqual(TEXT("Hints and refusals: an incoming gain is not told"),LDHUD::LaneEvictIndex(TArray<uint8>{Guide,Reject,Reject,Guide},Gain),int32(INDEX_NONE));
+    TestEqual(TEXT("Hints and refusals: a refusal pushes the oldest refusal out"),LDHUD::LaneEvictIndex(TArray<uint8>{Guide,Reject,Reject,Guide},Reject),1);
+    TestEqual(TEXT("Mixed: the oldest of the lowest rank leaves"),LDHUD::LaneEvictIndex(TArray<uint8>{Guide,Milestone,Gain,Gain},Reject),2);
+    TestEqual(TEXT("Mixed: plain lines and card triggers rank lowest"),LDHUD::LaneEvictIndex(TArray<uint8>{Reject,Gain,Card,Info},Milestone),2);
+    TestEqual(TEXT("A plain line never pushes a gain out"),LDHUD::LaneEvictIndex(TArray<uint8>{Gain,Milestone,Reject,Guide},Info),int32(INDEX_NONE));
+    TestTrue(TEXT("没有提交 lines are refusals"),LDHUD::NoticeIsRefusal(TEXT("没有提交：积分不够。")));
+    TestTrue(TEXT("The growth entry's refusal too"),LDHUD::NoticeIsRefusal(TEXT("成长入口不可用，本次没有提交。")));
+    TestFalse(TEXT("Receipts are not"),LDHUD::NoticeIsRefusal(TEXT("已装上：弹簧鞋。")));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDScoreboardHoldTest,"Lockdown.Rules.HUDTabBoardHold",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDScoreboardHoldTest::RunTest(const FString&)
 {

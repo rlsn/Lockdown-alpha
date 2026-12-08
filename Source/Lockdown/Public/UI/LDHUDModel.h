@@ -690,6 +690,25 @@ namespace LDHUD
     // on rings of Step; Wanted (kept on screen) when nothing within the screen is clear.
     LOCKDOWN_API FVector2D AvoidingCentre(const FVector2D& Wanted,const FVector2D& HalfExtent,const FVector2D& Screen,TConstArrayView<FBox2D> Avoid,
         float Edge,float Step);
+    // An off-screen goal's edge marker: the arrow's tip Inset inside the screen's edge along To (the goal's direction from the
+    // screen's middle, non-zero), Dir the arrow's direction, and the chip (ChipSize) Gap inward of the tip. A chip that would
+    // cover an Avoid box (the HUD chrome) moves to the nearest clear spot and the arrow moves with it, still along To.
+    struct FEdgeMarkPlace
+    {
+        FVector2D Tip=FVector2D::ZeroVector;
+        FVector2D Dir=FVector2D::ZeroVector;
+        FVector2D ChipCentre=FVector2D::ZeroVector;
+    };
+    LOCKDOWN_API FEdgeMarkPlace EdgeMarkPlace(const FVector2D& To,const FVector2D& Screen,const FVector2D& ChipSize,TConstArrayView<FBox2D> Avoid,
+        float Inset,float Gap);
+    // APP_SPEC §7 通知三层 ②: which row of a full personal lane gives way to an incoming line (tones in ULDHUD::ENoticeTone
+    // order, oldest row first). Keep ranks: a plain line or a card trigger 0, a gain 1, a milestone 2, a refusal 3, a
+    // first-match hint 4. The oldest row of the lowest rank present leaves when that rank is no higher than the incoming
+    // line's; otherwise INDEX_NONE (the incoming line is not told).
+    LOCKDOWN_API int32 NoticeKeepRank(uint8 Tone);
+    LOCKDOWN_API int32 LaneEvictIndex(TConstArrayView<uint8> Tones,uint8 Incoming);
+    // A build page's line that reports a command it did not submit (没有提交), told in the refusal tone.
+    LOCKDOWN_API bool NoticeIsRefusal(const FString& Text);
     // Holding the scoreboard key: the board replaces the build page; while the C ring is open the board waits for C's
     // release (the ring's draft is neither dropped nor committed early).
     enum class EScoreboardHold : uint8 { None, Board, ReleaseRing };

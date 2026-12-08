@@ -305,7 +305,7 @@ constexpr double HudNoticeFade=.4;
 double HudNoticeSeconds(uint8 Tone)
 {
     // Info, Gain, Milestone, Reject, Guide, Card (ULDHUD::ENoticeTone order).
-    static const double Seconds[]={3.5,3.5,4.5,2.5,8.,1.2+HudNoticeFade};
+    static const double Seconds[]={3.5,3.5,4.5,4.,8.,1.2+HudNoticeFade};
     return Tone<UE_ARRAY_COUNT(Seconds)?Seconds[Tone]:3.5;
 }
 // The lead block's ink: white for a plain line, orange for a gain (something to act on), gold for a milestone, live red
@@ -1501,7 +1501,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         if(Workshop)
         {
             auto* WorkshopSlot=Canvas->AddChildToCanvas(Workshop);WorkshopSlot->SetAnchors(FAnchors(0,0,1,1));WorkshopSlot->SetOffsets(FMargin(0));WorkshopSlot->SetZOrder(7);
-            Workshop->Notify=[this](const FString& Notice){PushNotice(Notice);};
+            Workshop->Notify=[this](const FString& Notice){PushBuildNotice(Notice);};
             Workshop->OpenPage=[this](){ToggleWorkshop();};
             // The page's side scrims lie under the band, the minimap and the rest of the HUD chrome.
             WorkshopGround=CreateWidget<ULDWorkshopGround>(PC);
@@ -1526,8 +1526,8 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         }
         // #227: the card storage's commands (installs, moves, replaces); the ring draws the library and the installed cards.
         Storage=NewObject<ULDComponentStorage>(this);
-        Storage->Notify=[this](const FString& Notice){PushNotice(Notice);};
-        if(ChoicesPanel){ChoicesPanel->Notify=[this](const FString& Notice){PushNotice(Notice);};}
+        Storage->Notify=[this](const FString& Notice){PushBuildNotice(Notice);};
+        if(ChoicesPanel){ChoicesPanel->Notify=[this](const FString& Notice){PushBuildNotice(Notice);};}
         // Growth's owning-connection entries; the panels only build commands from the views they showed.
         const TWeakObjectPtr<ALDPlayerController> WeakPC(PC);
         if(ChoicesPanel)
@@ -1544,7 +1544,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         }
         if(StatBar)
         {
-            StatBar->Notify=[this](const FString& Notice){PushNotice(Notice);};
+            StatBar->Notify=[this](const FString& Notice){PushBuildNotice(Notice);};
             StatBar->SubmitBuild=[WeakPC](const FLDBuildCommand& Command,ELDGrowthReason& Reason)->uint64
             {if(ALDPlayerController* Owner=WeakPC.Get()){return Owner->SubmitBuild(Command,Reason);}Reason=ELDGrowthReason::DataNotReady;return 0;};
             StatBar->PeekRequestId=[WeakPC]()->uint64{const ALDPlayerController* Owner=WeakPC.Get();return Owner?Owner->PeekGrowthRequestId(ELDGrowthFamily::Build):0;};
@@ -3415,10 +3415,13 @@ void ULDHUD::PushNotice(const FString& Text,ENoticeTone Tone,const FString& Lead
     MarkReadModelDirty();
     if(Text.IsEmpty()){return;}
     const double Now=GetWorld()?GetWorld()->GetRealTimeSeconds():0.;
-    // A line already in the lane counts up on its own row (×N) and starts its time again; it never takes a second row.
-    if(FPersonalNotice* Same=PersonalNotices.FindByPredicate([&Text,Tone](const FPersonalNotice& Shown){return Shown.Tone==Tone&&Shown.Text==Text;}))
+    // A line already in the lane counts up (×N), starts its time again and moves to the newest row; it never takes a second row.
+    if(const int32 SameRow=PersonalNotices.IndexOfByPredicate([&Text,Tone](const FPersonalNotice& Shown){return Shown.Tone==Tone&&Shown.Text==Text;});SameRow!=INDEX_NONE)
     {
-        ++Same->Count;Same->At=Now;
+        FPersonalNotice Same=MoveTemp(PersonalNotices[SameRow]);
+        PersonalNotices.RemoveAt(SameRow);
+        ++Same.Count;Same.At=Now;
+        PersonalNotices.Add(MoveTemp(Same));
         return;
     }
     // A card trigger takes at most PersonalLaneCardRows rows and only ever displaces an older card line: with a full lane and
@@ -3435,9 +3438,22 @@ void ULDHUD::PushNotice(const FString& Text,ENoticeTone Tone,const FString& Lead
         if(PersonalNotices.Num()>=PersonalLaneRows&&Cards>0){DropOldestCard();}
         if(PersonalNotices.Num()>=PersonalLaneRows){return;}
     }
-    while(PersonalNotices.Num()>=PersonalLaneRows){PersonalNotices.RemoveAt(0);}
+    // A full lane gives way by keep rank (LDHUD::LaneEvictIndex): refusals and first-match hints outlast gains and plain lines.
+    while(PersonalNotices.Num()>=PersonalLaneRows)
+    {
+        TArray<uint8,TInlineAllocator<PersonalLaneRows>> Tones;
+        for(const FPersonalNotice& Shown:PersonalNotices){Tones.Add(uint8(Shown.Tone));}
+        const int32 Leaving=LDHUD::LaneEvictIndex(Tones,uint8(Tone));
+        if(Leaving==INDEX_NONE){return;}
+        PersonalNotices.RemoveAt(Leaving);
+    }
     FPersonalNotice& Added=PersonalNotices.AddDefaulted_GetRef();
     Added.Text=Text;Added.Lead=Lead;Added.Tone=Tone;Added.BornAt=Now;Added.At=Now;
+}
+
+void ULDHUD::PushBuildNotice(const FString& Text)
+{
+    PushNotice(Text,LDHUD::NoticeIsRefusal(Text)?ENoticeTone::Reject:ENoticeTone::Info);
 }
 
 void ULDHUD::PresentPersonalLane(double UiNow,bool bShown)
@@ -4594,6 +4610,17 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                         if(D.Y>0.){T=FMath::Min(T,(LocalSize.Y-Inset.Y-Centre.Y)/D.Y);}else if(D.Y<0.){T=FMath::Min(T,(Inset.Y-Centre.Y)/D.Y);}
                         End=Centre+D*FMath::Max(0.,T);
                     }
+                    const FSlateFontInfo NameFont=LDBroadcastPaint::LabelFont(18.f,true);
+                    const FVector2D NameSize=LDBroadcastPaint::Measure(DailyWarning.PartnerName,NameFont);
+                    if(!bOn)
+                    {
+                        // The plate and its name chip keep off the HUD chrome; the dashed line follows.
+                        TArray<FBox2D> Chrome;
+                        for(const FSlateRect& Area:WorldLabelReservedAreas(G)){Chrome.Emplace(FVector2D(Area.Left,Area.Top),FVector2D(Area.Right,Area.Bottom));}
+                        const FVector2D Half(FMath::Max(28.,NameSize.X*.5+8.),(64.+NameSize.Y)*.5);
+                        const FVector2D Wanted(End.X,End.Y-28.+Half.Y);
+                        End+=LDHUD::AvoidingCentre(Wanted,Half,LocalSize,Chrome,0.f,8.f)-Wanted;
+                    }
                     const FVector2D Dir=(End-Centre).GetSafeNormal();
                     const FVector2D From=Centre+Dir*Radius;
                     if(FVector2D::Distance(From,End)>8.)
@@ -4605,8 +4632,6 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                     {
                         const FBox2D Plate(End-FVector2D(28.,28.),End+FVector2D(28.,28.));
                         LDBroadcastPaint::SeatPlate(P,Layer+1,Plate,DailyWarning.PartnerSeat);
-                        const FSlateFontInfo NameFont=LDBroadcastPaint::LabelFont(18.f,true);
-                        const FVector2D NameSize=LDBroadcastPaint::Measure(DailyWarning.PartnerName,NameFont);
                         const FBox2D Chip(FVector2D(End.X-NameSize.X*.5-8.,Plate.Max.Y+4.),FVector2D(End.X+NameSize.X*.5+8.,Plate.Max.Y+8.+NameSize.Y));
                         LDBroadcastPaint::Block(P,Layer+1,Chip,Ink);
                         LDBroadcastPaint::Text(P,Layer+2,DailyWarning.PartnerName,NameFont,Chip.GetCenter(),LDBroadcast::Ink,FVector2D(.5,.5));

@@ -1594,6 +1594,41 @@ FVector2D LDHUD::AvoidingCentre(const FVector2D& Wanted,const FVector2D& HalfExt
     }
     return Start;
 }
+LDHUD::FEdgeMarkPlace LDHUD::EdgeMarkPlace(const FVector2D& To,const FVector2D& Screen,const FVector2D& ChipSize,TConstArrayView<FBox2D> Avoid,
+    float Inset,float Gap)
+{
+    FEdgeMarkPlace Place;
+    const double Reach=FMath::Min((Screen.X*.5-Inset)/FMath::Max(FMath::Abs(To.X),1e-3),(Screen.Y*.5-Inset)/FMath::Max(FMath::Abs(To.Y),1e-3));
+    Place.Dir=To.GetSafeNormal();
+    Place.Tip=Screen*.5+To*Reach;
+    const FVector2D Half=ChipSize*.5;
+    const FVector2D Wanted=Place.Tip-Place.Dir*(Gap+Half.X*FMath::Abs(Place.Dir.X)+Half.Y*FMath::Abs(Place.Dir.Y));
+    // The chip with its arrow (Gap and the 14 px head beyond the chip's edge) moves as one body.
+    const FVector2D Ahead=Place.Dir*((Gap+14.)*.5);
+    const FVector2D BodyWanted=Wanted+Ahead;
+    const FVector2D Delta=AvoidingCentre(BodyWanted,Half+Ahead.GetAbs(),Screen,Avoid,0.f,8.f)-BodyWanted;
+    Place.ChipCentre=Wanted+Delta;
+    Place.Tip+=Delta;
+    return Place;
+}
+int32 LDHUD::NoticeKeepRank(uint8 Tone)
+{
+    // Info, Gain, Milestone, Reject, Guide, Card (ULDHUD::ENoticeTone order).
+    static const int32 Ranks[]={0,1,2,3,4,0};
+    return Tone<UE_ARRAY_COUNT(Ranks)?Ranks[Tone]:0;
+}
+int32 LDHUD::LaneEvictIndex(TConstArrayView<uint8> Tones,uint8 Incoming)
+{
+    int32 Row=INDEX_NONE;
+    for(int32 Index=0;Index<Tones.Num();++Index)
+    {if(Row==INDEX_NONE||NoticeKeepRank(Tones[Index])<NoticeKeepRank(Tones[Row])){Row=Index;}}
+    return Row!=INDEX_NONE&&NoticeKeepRank(Tones[Row])<=NoticeKeepRank(Incoming)?Row:INDEX_NONE;
+}
+bool LDHUD::NoticeIsRefusal(const FString& Text)
+{
+    // ChoicesPanel's Tell lines open with 没有提交; its one other refusal ends with 本次没有提交.
+    return Text.Contains(TEXT("没有提交"));
+}
 LDHUD::EScoreboardHold LDHUD::ScoreboardHold(bool bKeyDown,bool bInputCaptured,bool bRingActive)
 {
     if(!bKeyDown||bInputCaptured){return EScoreboardHold::None;}

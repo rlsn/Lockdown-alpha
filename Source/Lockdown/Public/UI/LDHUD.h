@@ -586,7 +586,8 @@ private:
     UPROPERTY() TObjectPtr<UBorder> PromptFrame;
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> PromptSlot;
     // APP_SPEC §7 通知三层 ②: the personal lane right above the action bar's stack. One column, the newest at the bottom; when
-    // it is full the oldest leaves first, and a line already shown counts up (×N) on its own row instead of a new one. Each
+    // it is full the oldest row of the lowest keep rank leaves (LDHUD::LaneEvictIndex) or the incoming line is not told, and a
+    // line already shown counts up (×N) and moves to the newest row instead of taking a new one. Each
     // row is a lead block (the tone's ink, or a first-match hint's key cap) and one line on an ink slab (local real time).
     // Layer ① is PaintMoments (stage title card, own K.O., the winner moment), layer ③ the event feed.
     enum class ENoticeTone : uint8 { Info, Gain, Milestone, Reject, Guide, Card };
@@ -616,6 +617,8 @@ private:
     // The action bar's stack (stat bar, life line, band): the lane stands on it.
     UPROPERTY() TObjectPtr<UWidget> BandStackBox;
     void PushNotice(const FString& Text,ENoticeTone Tone=ENoticeTone::Info,const FString& Lead=FString());
+    // The build page's lines (Workshop, Storage, Choices, StatBar): a 没有提交 line is a refusal, the rest plain.
+    void PushBuildNotice(const FString& Text);
     void PresentPersonalLane(double UiNow,bool bShown);
     // 首局引导 (LDFirstMatchGuide): each hint once per match while the guide is active; the Results phase seen once per match.
     uint32 GuideMatch=0;
