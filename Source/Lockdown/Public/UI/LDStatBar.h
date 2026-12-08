@@ -50,6 +50,8 @@ public:
     // The points Refund(Index) takes back now (Shift: up to 5), for a confirm that counts what will go.
     int32 RefundStep(int32 Index) const {return ResolveRefundStep(Index);}
     int32 EffectivePoints(int32 Index) const;
+    // The last view with every stat at its effective points (queued and in-flight changes in).
+    FLDProgressionView EffectiveView() const;
     int64 EffectiveUnspent() const {return Available();}
     // The content snapshot of the last present (the full build projection behind a stat's preview).
     const FLDDemoContentSnapshot* ContentSnapshot() const {return LatestSnapshot;}

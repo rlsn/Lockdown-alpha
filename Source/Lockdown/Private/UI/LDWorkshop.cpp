@@ -2068,7 +2068,7 @@ FReply ULDWorkshop::NativeOnMouseWheel(const FGeometry& Geometry,const FPointerE
             // A refund that loses a milestone tier asks once more, like the right click.
             const int32 Step=StatBar->RefundStep(Hit.Index);
             const LDWorkshop::FBuildChange Change=Latest.Content&&Ring.Stats.IsValidIndex(Hit.Index)
-                ?LDWorkshop::RefundChange(View0,*Latest.Content,Ring.Stats[Hit.Index].Id,Step):LDWorkshop::FBuildChange();
+                ?LDWorkshop::RefundChange(StatBar->EffectiveView(),*Latest.Content,Ring.Stats[Hit.Index].Id,Step):LDWorkshop::FBuildChange();
             if(ConfirmChange(Ring.Stats.IsValidIndex(Hit.Index)?Ring.Stats[Hit.Index].Id:FName(),Change,TEXT("再滚一次退点")))
             {StatBar->Refund(Hit.Index,Step);}
         }
@@ -2272,7 +2272,8 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
             const int32 Step=StatBar->RefundStep(Hit.Index);
             if(Latest.Content&&View0.bValid&&Ring.Stats.IsValidIndex(Hit.Index))
             {
-                if(!ConfirmChange(Ring.Stats[Hit.Index].Id,LDWorkshop::RefundChange(View0,*Latest.Content,Ring.Stats[Hit.Index].Id,Step),
+                // Judged on the points the queued and in-flight changes leave, so quick refunds cannot skip the ask.
+                if(!ConfirmChange(Ring.Stats[Hit.Index].Id,LDWorkshop::RefundChange(StatBar->EffectiveView(),*Latest.Content,Ring.Stats[Hit.Index].Id,Step),
                     TEXT("再点一次退点"))){return;}
             }
             StatBar->Refund(Hit.Index,Step);

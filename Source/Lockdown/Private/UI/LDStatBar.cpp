@@ -145,6 +145,17 @@ int32 ULDStatBar::EffectivePoints(int32 Index) const
     const int32 Pending=(Queued.IsValidIndex(Index)?Queued[Index]:0)+(InFlight.IsValidIndex(Index)?InFlight[Index]:0);
     return FMath::Max(0,Base+Pending);
 }
+FLDProgressionView ULDStatBar::EffectiveView() const
+{
+    FLDProgressionView Out=Latest;
+    Out.StatPoints.Reset();
+    for(int32 Idx=0;Idx<Cells.Num();++Idx)
+    {
+        const int32 Eff=EffectivePoints(Idx);
+        if(Eff>0){Out.StatPoints.Add({Cells[Idx].StatId,Eff});}
+    }
+    return Out;
+}
 int32 ULDStatBar::Waiting() const{return StatAbsSum(Queued)+StatAbsSum(InFlight);}
 int32 ULDStatBar::StagedTotal() const{return StatSum(Draft);}
 ULDCommandButton* ULDStatBar::PlusButton(int32 Index) const{return Cells.IsValidIndex(Index)?Cells[Index].Plus:nullptr;}
@@ -243,13 +254,7 @@ const UWidget* ULDStatBar::Hovered(LDHUD::FActionDetailView& Out) const
     const LDHUD::FStatRowView View=LDHUD::StatRow(*StatOrder[HoveredIndex],CurrentPts,LatestContent);
     const int32 AddStep=ResolveAllocateStep(HoveredIndex,CurrentPts,Available());
     const int32 RefundStep=FMath::Max(1,ResolveRefundStep(HoveredIndex));
-    FLDProgressionView EffectiveProg=Latest;
-    EffectiveProg.StatPoints.Reset();
-    for(int32 Idx=0;Idx<Cells.Num();++Idx)
-    {
-        const int32 Eff=EffectivePoints(Idx);
-        if(Eff>0){EffectiveProg.StatPoints.Add({Cells[Idx].StatId,Eff});}
-    }
+    const FLDProgressionView EffectiveProg=EffectiveView();
     const LDHUD::FStatHoverPreview Preview=LDHUD::StatHoverPreview(*StatOrder[HoveredIndex],CurrentPts,AddStep,RefundStep,
         Gate.bCanRespec,LatestAttributes,*LatestContent,LatestSnapshot,&EffectiveProg,LatestCombat);
     Out.Name=View.Name;

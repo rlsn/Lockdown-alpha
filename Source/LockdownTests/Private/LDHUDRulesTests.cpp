@@ -2745,6 +2745,12 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
                 Bar->PeekRequestId=[]()->uint64{return 0;}; // hold coalescing window so both queue together
                 TestTrue(TEXT("Refund 2 points on stat 0 queued"),Bar->Refund(0,2));
                 TestTrue(TEXT("Allocate 2 points on stat 1 funded by pending refund queued"),Bar->Allocate(1,2));
+                {
+                    // Refund confirms judge these points: the queued changes are in, the server view is not yet.
+                    const FLDProgressionView Effective=Bar->EffectiveView();
+                    TestTrue(TEXT("The effective view carries queued refunds and allocations"),
+                        LDHUD::StatPointsOf(Effective,FName(*StatOrder[0]->Id))==0&&LDHUD::StatPointsOf(Effective,FName(*StatOrder[1]->Id))==2);
+                }
                 Bar->PeekRequestId=[&]()->uint64{return Bar->HasPendingRequest()?0:NextReq;};
                 Bar->FlushNow();
                 if(TestEqual(TEXT("First dispatched command is Respec alone"),Dispatched.Num(),1))
