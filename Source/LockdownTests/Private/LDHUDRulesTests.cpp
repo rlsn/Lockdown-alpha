@@ -1687,9 +1687,9 @@ bool FLDHUDSelfIconSourceTest::RunTest(const FString& Parameters)
     FLDLobbyView Lobby;
     for(const TCHAR* Each:{TEXT("玩家甲"),TEXT("玩家乙")}){FLDLobbyMember& Member=Lobby.Members.AddDefaulted_GetRef();Member.ContenderId=FGuid::NewGuid();Member.Name=Each;}
     FLDCombatOwnerView Combat;
-    FLDCombatStatusView Root;Root.StatusId=uint8(ELDDemoStatusId::Root);Root.ControlBlocks=uint8(ELDCombatControlBlock::Move);Root.SourceSeat=1;
+    FLDCombatStatusView Root;Root.StatusId=uint8(ELDDemoStatusId::Root);Root.ControlBlocks=uint8(ELDCombatControlBlock::Move);Root.SourceContender=Lobby.Members[1].ContenderId;
     FLDCombatStatusView Shield;Shield.StatusId=uint8(ELDDemoStatusId::Shield);Shield.AmountP2=100;
-    FLDCombatStatusView Juggled;Juggled.StatusId=uint8(ELDDemoStatusId::Juggled);Juggled.SourceSeat=5;
+    FLDCombatStatusView Juggled;Juggled.StatusId=uint8(ELDDemoStatusId::Juggled);Juggled.SourceContender=FGuid::NewGuid();
     FLDCombatStatusView Resist;Resist.StatusId=uint8(ELDDemoStatusId::PushResist);
     Combat.Statuses={Root,Shield,Juggled,Resist};
     const LDHUD::FSelfIconsView Named=LDHUD::SelfIcons(&Combat,false,0,nullptr,&Lobby);
@@ -1700,6 +1700,10 @@ bool FLDHUDSelfIconSourceTest::RunTest(const FString& Parameters)
         Named.Items[1].SourceName.IsEmpty()&&Named.Items[2].SourceName.IsEmpty()&&Named.Items[2].SourceSeat==INDEX_NONE
         &&!LDHUD::SelfIconDetail(Named.Items[1],nullptr).Body.Contains(TEXT("来自")));
     TestTrue(TEXT("Without the lobby no name is shown"),LDHUD::SelfIcons(&Combat,false,0,nullptr).Items[0].SourceName.IsEmpty());
+    // A human ahead of the applier leaves (the lobby drops the member): the name still follows the applier, not a slot.
+    FLDLobbyView Left=Lobby;Left.Members.RemoveAt(0);
+    const LDHUD::FSelfIconsView After=LDHUD::SelfIcons(&Combat,false,0,nullptr,&Left);
+    TestTrue(TEXT("A leaver does not shift the name"),After.Items[0].SourceName==TEXT("玩家乙")&&After.Items[0].SourceSeat==0);
     TestTrue(TEXT("The new windows describe their own status and tone"),Named.Items[2].ContentId==TEXT("juggled")&&!Named.Items[2].bPositive
         &&Named.Items[3].ContentId==TEXT("push_resist")&&Named.Items[3].bPositive);
     TestTrue(TEXT("Guards and stances help, juggle and shatter hurt"),LDHUD::StatusIsPositive(uint8(ELDDemoStatusId::ControlGuarded))
@@ -3620,6 +3624,8 @@ bool FLDHUDNoticeLanePriorityTest::RunTest(const FString&)
     TestTrue(TEXT("没有提交 lines are refusals"),LDHUD::NoticeIsRefusal(TEXT("没有提交：积分不够。")));
     TestTrue(TEXT("The growth entry's refusal too"),LDHUD::NoticeIsRefusal(TEXT("成长入口不可用，本次没有提交。")));
     TestFalse(TEXT("Receipts are not"),LDHUD::NoticeIsRefusal(TEXT("已装上：弹簧鞋。")));
+    TestTrue(TEXT("Server refusals and receipts that did not apply are"),LDHUD::NoticeIsRefusal(TEXT("没有受理：积分不够。"))
+        &&LDHUD::NoticeIsRefusal(TEXT("没有生效：已经装满。")));
     return true;
 }
 

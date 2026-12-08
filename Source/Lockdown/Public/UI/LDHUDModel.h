@@ -710,7 +710,7 @@ namespace LDHUD
     // line's; otherwise INDEX_NONE (the incoming line is not told).
     LOCKDOWN_API int32 NoticeKeepRank(uint8 Tone);
     LOCKDOWN_API int32 LaneEvictIndex(TConstArrayView<uint8> Tones,uint8 Incoming);
-    // A build page's line that reports a command it did not submit (没有提交), told in the refusal tone.
+    // A build page's line that reports a command not submitted, refused or not applied, told in the refusal tone.
     LOCKDOWN_API bool NoticeIsRefusal(const FString& Text);
     // Holding the scoreboard key: the board replaces the build page; while the C ring is open the board waits for C's
     // release (the ring's draft is neither dropped nor committed early).
@@ -1449,7 +1449,7 @@ namespace LDHUD
     // Own temporary statuses (passive auras and respawn protection, which the life line shows, are left out; shield
     // points round up and a remainder needs the matching authority clock) and the active out-of-combat and dorm recoveries
     // (conditional, so no remaining time).
-    // Lobby names each applier seat (FLDCombatStatusView::SourceSeat) by member index, as SeatPlates reads it.
+    // Lobby names each applier (FLDCombatStatusView::SourceContender) by its member's contender id.
     LOCKDOWN_API FSelfIconsView SelfIcons(const FLDCombatOwnerView* Combat,bool bClock,int64 NowMs,const FLDDemoContentDefinitions* Content,
         const FLDLobbyView* Lobby=nullptr);
     // The one line painted where the own status icons sit over the own overhead bars: "状态同步中" while the own projection

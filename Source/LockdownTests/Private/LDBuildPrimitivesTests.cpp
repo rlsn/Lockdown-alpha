@@ -9813,15 +9813,15 @@ bool FLDOwnerStatusSourceSeatTest::RunTest(const FString& Parameters)
     Caller.EntityId = SelfId;
     FLDCombatOwnerView View;
     if (!TestTrue(TEXT("The owner view builds"), F.Driver->BuildOwnerView(Caller, View))) { return false; }
-    const auto SeatOf = [&View](ELDDemoStatusId Id) { const FLDCombatStatusView* Row = OwnRow(View, Id); return Row ? int32(Row->SourceSeat) : -1; };
-    TestEqual(TEXT("The latest root is the contender's seat"), SeatOf(ELDDemoStatusId::Root), 1);
-    TestEqual(TEXT("The latest stun is the camp's: no seat"), SeatOf(ELDDemoStatusId::Stun), 255);
-    TestEqual(TEXT("An own disarm names nobody"), SeatOf(ELDDemoStatusId::Disarm), 255);
-    TestEqual(TEXT("The shown slow is the strongest one's applier"), SeatOf(ELDDemoStatusId::Slow), 1);
-    TestEqual(TEXT("A shield another contender granted names it"), SeatOf(ELDDemoStatusId::Shield), 1);
-    // The applier leaving sight or dying keeps its seat: only the roster is read.
-    FAccess::Roster(*F.Mode) = {Owner.Victim.EntityId, CampId, FGuid::NewGuid(), FoeId};
-    TestTrue(TEXT("The seat follows the roster order"), F.Driver->BuildOwnerView(Caller, View) && SeatOf(ELDDemoStatusId::Root) == 3);
+    const auto SourceOf = [&View](ELDDemoStatusId Id) { const FLDCombatStatusView* Row = OwnRow(View, Id); return Row ? Row->SourceContender : FGuid::NewGuid(); };
+    TestTrue(TEXT("The latest root names the contender"), SourceOf(ELDDemoStatusId::Root) == FoeId);
+    TestFalse(TEXT("The latest stun is the camp's: nobody"), SourceOf(ELDDemoStatusId::Stun).IsValid());
+    TestFalse(TEXT("An own disarm names nobody"), SourceOf(ELDDemoStatusId::Disarm).IsValid());
+    TestTrue(TEXT("The shown slow is the strongest one's applier"), SourceOf(ELDDemoStatusId::Slow) == FoeId);
+    TestTrue(TEXT("A shield another contender granted names it"), SourceOf(ELDDemoStatusId::Shield) == FoeId);
+    // An applier outside the roster names nobody.
+    FAccess::Roster(*F.Mode) = {Owner.Victim.EntityId};
+    TestTrue(TEXT("Only roster contenders are named"), F.Driver->BuildOwnerView(Caller, View) && !SourceOf(ELDDemoStatusId::Root).IsValid());
     return true;
 }
 
@@ -9833,9 +9833,11 @@ bool FLDOwnerStatusWindowsTest::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
     FFixture F;
-    if (!F.Init(*this)) { return false; }
+    if (!F.Init(*this, true)) { return false; }
     const FLDCombatBodyRef Owner = F.AddBody();
     const FLDCombatBodyRef Foe = F.AddBody();
+    F.Place(Owner, 0, 0);
+    F.Place(Foe, 300, 0);
     FAccess::SetMatch(*F.Mode);
     FAccess::Roster(*F.Mode) = {Foe.Victim.EntityId, Owner.Victim.EntityId};
     FLDBodyCombatState& Body = F.Body(Owner);
@@ -9861,10 +9863,14 @@ bool FLDOwnerStatusWindowsTest::RunTest(const FString& Parameters)
         && OwnRow(View, ELDDemoStatusId::ControlGuarded)->Stacks == 2);
     TestTrue(TEXT("The stance, flop and lock-break windows show"), Shows(ELDDemoStatusId::PushResist, 3100)
         && Shows(ELDDemoStatusId::FlopReady, 3200) && Shows(ELDDemoStatusId::LockFree, 3300));
-    TestTrue(TEXT("The juggle shows its holder's seat"), Shows(ELDDemoStatusId::Juggled, 3400)
-        && OwnRow(View, ELDDemoStatusId::Juggled)->SourceSeat == 0);
-    TestTrue(TEXT("The shatter shows with no seat"), Shows(ELDDemoStatusId::Shattered, 3500)
-        && OwnRow(View, ELDDemoStatusId::Shattered)->SourceSeat == 255);
+    TestNull(TEXT("A juggle whose push has stopped is not shown"), OwnRow(View, ELDDemoStatusId::Juggled));
+    TestTrue(TEXT("The shatter shows with nobody named"), Shows(ELDDemoStatusId::Shattered, 3500)
+        && !OwnRow(View, ELDDemoStatusId::Shattered)->SourceContender.IsValid());
+    auto* Move = Cast<ULDCharacterMovementComponent>(F.Actor(Owner).GetCharacterMovement());
+    FString Error;
+    TestTrue(TEXT("The body is pushed: ") + Error, Move && Move->StartDemoDash(FVector(1., 0., 0.), 300., .3, Error, true));
+    TestTrue(TEXT("The juggle shows its holder while the push moves the body"), F.Driver->BuildOwnerView(Caller, View)
+        && Shows(ELDDemoStatusId::Juggled, 3400) && OwnRow(View, ELDDemoStatusId::Juggled)->SourceContender == Foe.Victim.EntityId);
     // An unlimited guard has one square; a later knockback voids the juggle; a spent guard is gone.
     Body.GuardLeft = -1;
     ++Body.KnockbackSerial;

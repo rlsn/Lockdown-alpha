@@ -1634,8 +1634,8 @@ int32 LDHUD::LaneEvictIndex(TConstArrayView<uint8> Tones,uint8 Incoming)
 }
 bool LDHUD::NoticeIsRefusal(const FString& Text)
 {
-    // ChoicesPanel's Tell lines open with 没有提交; its one other refusal ends with 本次没有提交.
-    return Text.Contains(TEXT("没有提交"));
+    // Not submitted (ChoicesPanel), refused by the server (没有受理) or a receipt that did not apply (没有生效).
+    return Text.Contains(TEXT("没有提交"))||Text.Contains(TEXT("没有受理："))||Text.Contains(TEXT("没有生效："));
 }
 LDHUD::EScoreboardHold LDHUD::ScoreboardHold(bool bKeyDown,bool bInputCaptured,bool bRingActive)
 {
@@ -5312,9 +5312,9 @@ LDHUD::FSelfIconsView LDHUD::SelfIcons(const FLDCombatOwnerView* Combat,bool bCl
             if(Status.Stacks>1){Icon.Tip+=FString::Printf(TEXT(" ×%d"),int32(Status.Stacks));}
             if(Status.AmountP2>0){Icon.Tip+=FString::Printf(TEXT(" %lld"),HudWholePoints(Status.AmountP2,true));}
             if(Status.ExpiresAtMs>0&&bClock){Icon.Tip+=TEXT(" ")+TenthsUp(Status.ExpiresAtMs-NowMs);}
-            // ST-03: the applier's seat names it (the roster seat is the lobby member index, as the seat plates read it).
-            if(Status.SourceSeat!=MAX_uint8&&Lobby&&Lobby->Members.IsValidIndex(Status.SourceSeat)&&Lobby->Members[Status.SourceSeat].ContenderId.IsValid())
-            {Icon.SourceSeat=Status.SourceSeat;Icon.SourceName=Lobby->Members[Status.SourceSeat].Name;}
+            // ST-03: the applier's contender id names it through the same lobby list the seat plates read.
+            if(const int32 Seat=Status.SourceContender.IsValid()&&Lobby?LDHUD::SeatOf(*Lobby,Status.SourceContender):INDEX_NONE;Seat!=INDEX_NONE)
+            {Icon.SourceSeat=Seat;Icon.SourceName=Lobby->Members[Seat].Name;}
             (Icon.Kind==ESelfIconKind::Control?Control:Temporary).Add(MoveTemp(Icon));
         }
         // D21 recoveries are conditional states: shown while they heal, without a remaining-time ring.

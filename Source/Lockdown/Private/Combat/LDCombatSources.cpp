@@ -11,18 +11,18 @@
 #include "Framework/LDGameMode.h"
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Vision/LDVisionDirector.h"
+#include "Character/LDCharacterMovementComponent.h"
 
 namespace LDCombatSourcesDetail
 {
     constexpr ELDCombatEntry LearnedEntries[]={ELDCombatEntry::Q,ELDCombatEntry::W,ELDCombatEntry::E};
     constexpr ELDCombatEntry OwnerEntries[]={ELDCombatEntry::Q,ELDCombatEntry::W,ELDCombatEntry::E,ELDCombatEntry::Dash};
 
-    // ST-03: an applier's seat in the locked start roster (as PresentationSlot); 255 for none, the owner itself, a body
-    // outside the roster (camps) or past the eight seats. A dead or unseen applier keeps its seat.
-    uint8 RosterSeatOf(const TArray<FGuid>& Roster, const FGuid& Entity, const FGuid& Self)
+    // ST-03: the applier when it is another contender of the locked start roster; invalid for none, the owner itself or a
+    // body outside the roster (camps). A dead, unseen or departed applier is still named: the client resolves it by id.
+    FGuid RosterSourceOf(const TArray<FGuid>& Roster, const FGuid& Entity, const FGuid& Self)
     {
-        const int32 Seat=Entity.IsValid() && Entity!=Self ? Roster.IndexOfByKey(Entity) : INDEX_NONE;
-        return Seat>=0 && Seat<LDMatchLifecycle::MaxContenders ? uint8(Seat) : MAX_uint8;
+        return Entity.IsValid() && Entity!=Self && Roster.Contains(Entity) ? Entity : FGuid();
     }
 
     // The applier of the instance a status row shows: the newest one ending at the row's deadline.
@@ -1068,7 +1068,8 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
     if (!Mode || !Content || !Caller.Match.IsValid() || Caller.Match!=Mode->GetMatchContext()
         || !Record || Record->Kind!=ELDVictimKind::Contender)
     { return false; }
-    const FLDBodyCombatState* Body=FindEntityBody(Caller.EntityId);
+    ALDCharacter* BodyActor=nullptr;
+    const FLDBodyCombatState* Body=FindEntityBody(Caller.EntityId,&BodyActor);
     const int64 NowMs=Mode->GetAuthorityNowMs();
     const FLDDemoPolicies& Policies=Content->Get().Policies;
     // A body explains its installed projection; a dead contender explains the persistent build of the next life.
@@ -1243,7 +1244,10 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
             if (Body->ResistUntilMs>NowMs) { AddWindow(ELDDemoStatusId::PushResist,Body->ResistUntilMs,1); }
             if (Body->FlopUntilMs>NowMs) { AddWindow(ELDDemoStatusId::FlopReady,Body->FlopUntilMs,1); }
             if (Body->UnlockableUntilMs>NowMs) { AddWindow(ELDDemoStatusId::LockFree,Body->UnlockableUntilMs,1); }
-            const bool bJuggled=Body->JuggleHolder.IsValid() && Body->JuggleUntilMs>NowMs && Body->JuggleSerial==Body->KnockbackSerial;
+            // The same test the hit applies (LDCombatEffects): the mark holds only while the push it rides still moves the body.
+            const auto* Flying=BodyActor ? Cast<ULDCharacterMovementComponent>(BodyActor->GetCharacterMovement()) : nullptr;
+            const bool bJuggled=Body->JuggleHolder.IsValid() && Body->JuggleUntilMs>NowMs && Body->JuggleSerial==Body->KnockbackSerial
+                && Flying && Flying->IsDashing();
             if (bJuggled) { AddWindow(ELDDemoStatusId::Juggled,Body->JuggleUntilMs,1); }
             if (Body->ShatterBp>0 && Body->ShatterUntilMs>NowMs) { AddWindow(ELDDemoStatusId::Shattered,Body->ShatterUntilMs,1); }
             // Who put each harmful row on the owner, by roster seat (self-buffs, the shared breach and shatter keep none).
@@ -1277,7 +1281,7 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
                 case ELDDemoStatusId::Juggled: Applier=Body->JuggleHolder; break;
                 default: break;
                 }
-                Row.SourceSeat=RosterSeatOf(Mode->GetRosterOrder(),Applier,Caller.EntityId);
+                Row.SourceContender=RosterSourceOf(Mode->GetRosterOrder(),Applier,Caller.EntityId);
             }
             if (Body->Action.IsSet())
             {
