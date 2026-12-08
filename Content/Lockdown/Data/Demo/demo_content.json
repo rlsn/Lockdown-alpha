@@ -8154,6 +8154,15 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "control_guarded.description",
+      "description_text": "其他人打在你身上的眩晕、定身、缴械、沉默和嘲讽时间缩短；抵挡次数用完或时间到就结束。",
+      "icon_id": "icon_control_guarded",
+      "id": "control_guarded",
+      "name_key": "control_guarded.name",
+      "name_text": "控制抵挡",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "craft_e_directional.description",
       "description_text": "向指定方向发射弹道，命中敌人造成 [damage.amount] 适应伤害。",
       "icon_id": "icon_craft_e_directional",
@@ -8298,12 +8307,39 @@
       "namespace": "DemoContent"
     },
     {
+      "description_key": "flop_ready.description",
+      "description_text": "下一次被其他人直接打中或推动时不受影响，近处打你的人被眩晕。",
+      "icon_id": "icon_flop_ready",
+      "id": "flop_ready",
+      "name_key": "flop_ready.name",
+      "name_text": "碰瓷中",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "juggled.description",
+      "description_text": "你正被打飞：打飞你的人用别的技能打中你，伤害更高并再飞一次。",
+      "icon_id": "icon_juggled",
+      "id": "juggled",
+      "name_key": "juggled.name",
+      "name_text": "颠球",
+      "namespace": "DemoContent"
+    },
+    {
       "description_key": "knockback.description",
       "description_text": "被一股力推出去：飞出去的这一小会儿不能移动、冲刺、普攻和放技能。",
       "icon_id": "icon_knockback",
       "id": "knockback",
       "name_key": "knockback.name",
       "name_text": "击退",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "lock_free.description",
+      "description_text": "其他人暂时锁定不了你。",
+      "icon_id": "icon_lock_free",
+      "id": "lock_free",
+      "name_key": "lock_free.name",
+      "name_text": "甩锁",
       "namespace": "DemoContent"
     },
     {
@@ -8421,6 +8457,15 @@
       "id": "monster_scavenger",
       "name_key": "monster_scavenger.name",
       "name_text": "已读不回的 HR",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "push_resist.description",
+      "description_text": "其他人推不动、拉不动你。",
+      "icon_id": "icon_push_resist",
+      "id": "push_resist",
+      "name_key": "push_resist.name",
+      "name_text": "扎马步中",
       "namespace": "DemoContent"
     },
     {
@@ -8709,6 +8754,15 @@
       "id": "rotten",
       "name_key": "rotten.name",
       "name_text": "馊",
+      "namespace": "DemoContent"
+    },
+    {
+      "description_key": "shattered.description",
+      "description_text": "下一次受到的技能伤害提高。",
+      "icon_id": "icon_shattered",
+      "id": "shattered",
+      "name_key": "shattered.name",
+      "name_text": "碎冰中",
       "namespace": "DemoContent"
     },
     {
