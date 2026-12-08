@@ -8308,7 +8308,7 @@
     },
     {
       "description_key": "flop_ready.description",
-      "description_text": "下一次被其他人直接打中或推动时不受影响，近处打你的人被眩晕。",
+      "description_text": "下一次被其他人的技能直接打中或推动时不受影响（普攻照常），近处出手的人被眩晕。",
       "icon_id": "icon_flop_ready",
       "id": "flop_ready",
       "name_key": "flop_ready.name",
