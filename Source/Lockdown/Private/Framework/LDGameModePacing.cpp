@@ -430,7 +430,7 @@ void ALDGameMode::CountDailyVoters(int32& Humans, int32& Voted) const
     for (const auto& Pair : Contenders)
     {
         const FLDContenderRecord& Record = Pair.Value;
-        if (Record.bLeft || Record.Kind != ELDContenderKind::Human || !RosterOrder.Contains(Record.State.ContenderId)) { continue; }
+        if (Record.bLeft || Record.bDisconnected || Record.Kind != ELDContenderKind::Human || !RosterOrder.Contains(Record.State.ContenderId)) { continue; }
         ++Humans;
         Voted += DailyVote.Ballots.Contains(Record.State.ContenderId) ? 1 : 0;
     }

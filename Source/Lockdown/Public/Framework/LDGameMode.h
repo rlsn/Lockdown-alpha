@@ -461,6 +461,9 @@ private:
     void ClearRematch();
     // Every present, connected human voted 再来一局 (and there is at least one).
     bool RematchAgreed() const;
+    // The rest build step ends early once every connected human on the roster is ready (FL-09: a disconnected human holds
+    // nobody); Humans counts them, false with none.
+    bool RestReadyAgreed(int32& Humans) const;
     // Takes the room back to the Lobby when Result is still the locked result (and, for bOnlyIfAgreed, every present
     // human still wants another round); anything older does nothing.
     void ReturnForRematch(FGuid Result, bool bOnlyIfAgreed);

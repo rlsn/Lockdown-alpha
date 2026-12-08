@@ -1,4 +1,5 @@
 #include "UI/LDHUDModel.h"
+#include "Development/LDCampGrowth.h"
 #include "UI/LDChoicesPanel.h"
 #include "Combat/LDChainRules.h"
 #include "Combat/LDDamageRecap.h"
@@ -314,6 +315,13 @@ bool FLDHUDOwnResourcesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Experience shows progress inside the current level"),Mid.Level==TEXT("等级 3")&&Mid.Experience==Experience+TEXT(" 20/120")&&FMath::IsNearlyEqual(Mid.Fraction,1.f/6.f,.0001f)&&!Mid.bMax);
     const LDHUD::FLevelView Cap=LDHUD::Level(10,10,1500,1440,false,0);
     TestTrue(TEXT("The level cap shows MAX instead of an eleventh threshold"),Cap.bMax&&Cap.Level==TEXT("等级 10")&&Cap.Experience==Experience+TEXT(" MAX"));
+    {
+        // FL-05: equal seats share a place; the winner never ties.
+        const TArray<int32> Places=LDHUD::StandingPlaces({{true,2,1},{false,0,0},{false,0,0},{false,0,0}});
+        TestTrue(TEXT("Seats tied on every key share their place"),Places==TArray<int32>({1,2,2,2}));
+        TestTrue(TEXT("A real difference still separates places"),LDHUD::StandingPlaces({{false,1,0},{false,0,3},{false,0,3},{false,0,1}})==TArray<int32>({1,2,2,4}));
+        TestTrue(TEXT("A winner and an equal non-winner do not tie"),LDHUD::StandingPlaces({{true,1,0},{false,1,0}})==TArray<int32>({1,2}));
+    }
     const LDHUD::FLevelView CapPoints=LDHUD::Level(10,10,1500,1440,false,0,40,1);
     TestTrue(TEXT("At the cap the bar is the way to the next point XP still buys"),CapPoints.bMax&&CapPoints.Experience==Experience+TEXT(" 20/40 → +1 点")
         &&FMath::IsNearlyEqual(CapPoints.Fraction,.5f,.0001f));
@@ -459,6 +467,14 @@ bool FLDHUDPacingViewTest::RunTest(const FString& Parameters)
     Own.Pacing.SpawnChosen=1;
     TestEqual(TEXT("The chosen candidate is lit"),LDHUD::SpawnChoice(Own,true,10200).Chosen,1);
     TestFalse(TEXT("After its window the choice is gone"),LDHUD::SpawnChoice(Own,true,14001).bVisible);
+    // FL-08: the settled place stays readable for the rest of the wait, and a missed choice says it took the default.
+    TestTrue(TEXT("After its window the chosen place shows as settled"),LDHUD::SpawnChoice(Own,true,14001).bLocked
+        &&LDHUD::SpawnChoice(Own,true,14001).Locked==1&&!LDHUD::SpawnChoice(Own,true,14001).bDefaulted);
+    TestTrue(TEXT("The open choice names its seconds and default"),LDHUD::SpawnChoice(Own,true,10200).Title.Contains(TEXT("不选就用第 1 个")));
+    Own.Pacing.SpawnChosen=INDEX_NONE;
+    TestTrue(TEXT("A missed choice is settled on the first candidate and says so"),LDHUD::SpawnChoice(Own,true,14001).bDefaulted
+        &&LDHUD::SpawnChoice(Own,true,14001).Locked==0&&LDHUD::SpawnChoice(Own,true,14001).Title.Contains(TEXT("没选")));
+    Own.Pacing.SpawnChosen=1;
     TestTrue(TEXT("Without the authority clock the choice shows without a guessed countdown"),
         LDHUD::SpawnChoice(Own,false,0).bVisible&&LDHUD::SpawnChoice(Own,false,0).Countdown.IsEmpty());
     Own.Pacing.SpawnLife=4;
@@ -684,6 +700,27 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
     FLDPublicMatchView Gone=Again;Gone.Emblems.Reset();
     Input.Public=&Gone;Input.LocalSeconds=7.;Feed.Observe(Input);
     TestTrue(TEXT("An emblem gone without a delivery is told as expired"),!Feed.Lines().IsEmpty()&&Feed.Lines().Last().Text==LDTerms::EmblemExpired);
+
+    // FL-02 and review on #467: a stolen route is told as lost (which one, or the whole commission), never as expired, and a
+    // commission no camp could be found for says so.
+    {
+        FLDCommissionView Commission;Commission.Segment=1;Commission.Phase=ELDCommissionPhase::Open;Commission.EliteRewardXP=300;Commission.MidRewardXP=200;
+        for(const TCHAR* Camp:{TEXT("camp_elite"),TEXT("camp_mid_a"),TEXT("camp_mid_b")})
+        {FLDCommissionCampView& Row=Commission.Camps.AddDefaulted_GetRef();Row.CampId=Camp;Row.bElite=Row.CampId==FName(TEXT("camp_elite"));}
+        Input.OwnCommission=&Commission;Input.LocalSeconds=8.;Feed.Observe(Input);
+        TestTrue(TEXT("A new commission is given with both routes"),Feed.AssistPrompts().Contains(LDTerms::CommissionGiven(300,200)));
+        Commission.Camps[0].bVoid=true;
+        Input.LocalSeconds=9.;Feed.Observe(Input);
+        TestTrue(TEXT("A stolen elite camp names the elite route and leaves the other"),Feed.AssistPrompts().Contains(LDTerms::CommissionLost(true,false)));
+        Commission.Camps[1].bVoid=Commission.Camps[2].bVoid=true;Commission.Phase=ELDCommissionPhase::Expired;
+        Input.LocalSeconds=10.;Feed.Observe(Input);
+        TestTrue(TEXT("The second stolen route ends the commission as lost, not expired"),Feed.AssistPrompts().Contains(LDTerms::CommissionLost(true,true))
+            &&!Feed.AssistPrompts().Contains(LDTerms::CommissionExpired()));
+        FLDCommissionView Empty;Empty.Segment=2;Empty.Phase=ELDCommissionPhase::Expired;
+        Input.OwnCommission=&Empty;Input.LocalSeconds=11.;Feed.Observe(Input);
+        TestTrue(TEXT("A segment with no commission camp says none was given"),Feed.AssistPrompts().Contains(LDTerms::CommissionNone()));
+        Input.OwnCommission=nullptr;
+    }
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDPublicMatchTest,"Lockdown.Rules.HUDPublicMatch",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -1394,6 +1431,17 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         CostSays(TEXT("build_blood_money"),1,TEXT("3% × 最大生命"));
         CostSays(TEXT("build_stance"),1,TEXT("移速 -30%，持续 3s"));
         CostSays(TEXT("build_desperado"),1,TEXT("3s 内，自身受到别人的伤害 +15%"));
+        // Review on #467: a self buff's numbers stack like the craft merge (a pure cut adds its window per copy).
+        const LDHUD::FCardFormula TwoStances=LDHUD::CardFormula(&Content,FName(TEXT("build_stance")),L1,2);
+        TestTrue(FString::Printf(TEXT("Two 扎马步 hold the cut twice as long: %s"),*FString::Join(TwoStances.Lines,TEXT(" | "))),
+            TwoStances.Lines.ContainsByPredicate([](const FString& Row){return Row.Contains(TEXT("释放后 6s 内"));}));
+        TestTrue(TEXT("Copies of one ground last longer rather than leaving more grounds"),
+            FString::Join(LDHUD::CardFormula(&Content,FName(TEXT("build_ice")),L1,1).Lines,TEXT(" ")).Contains(TEXT("多持续一倍")));
+        // Review on #467: a blueprint knows only the level, so its formula keeps coefficients without evaluated values.
+        LDHUD::FCardStats Scaling=L1;Scaling.bShowScalingFormula=true;
+        const FString Coefficients=FString::Join(LDHUD::CardFormula(&Content,FName(TEXT("build_pump")),Scaling,1).Costs,TEXT(" | "));
+        TestTrue(FString::Printf(TEXT("A blueprint cost keeps its share without a current value: %s"),*Coefficients),
+            Coefficients.Contains(TEXT("4% × 最大生命"))&&!Coefficients.Contains(TEXT("(1000)"))&&!Coefficients.Contains(TEXT("生命 40")));
         TestTrue(TEXT("A plain cost stays a flat cost"),
             LDHUD::CardFormula(&Content,FName(TEXT("build_heavy")),L1,1).FlatCosts.Contains(FString(TEXT("劲耗 +10"))));
     }
@@ -1773,14 +1821,17 @@ bool FLDHUDDeathCauseTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Before this life's notice arrives an older death never stands in"),CauseAt(7,60000).IsEmpty());
     TestTrue(TEXT("Without an own identity there is no cause"),LDHUD::DeathCause(Feed,7,FGuid(),0,Lobby,LDTerms::CampLow,LDTerms::CampHigh,LDTerms::CampElite,LDTerms::Boss).IsEmpty());
     Feed.Notices.RemoveAt(2);
-    TestEqualSensitive(TEXT("A camp death names the approved creature of its tier"),CauseAt(7,0),LDTerms::KilledBy(LDTerms::CampHigh));
+    TestEqualSensitive(TEXT("A camp death names the approved creature of its tier and why nobody got the kill reward (CB-07)"),CauseAt(7,0),
+        LDTerms::KilledBy(LDTerms::CampHigh)+LDTerms::NoKillReward);
     TestTrue(TEXT("Another contender's death is never the player's cause"),CauseAt(7,20000).IsEmpty());
     AddNotice(4,Self,FGuid(),ELDKillCause::CampLow,70000);
-    TestEqualSensitive(TEXT("The low camp tier has its own creature"),CauseAt(7,60000),LDTerms::KilledBy(LDTerms::CampLow));
+    TestEqualSensitive(TEXT("The low camp tier has its own creature"),CauseAt(7,60000),LDTerms::KilledBy(LDTerms::CampLow)+LDTerms::NoKillReward);
     AddNotice(5,Self,FGuid::NewGuid(),ELDKillCause::Contender,80000);
     TestEqualSensitive(TEXT("A killer missing from the roster is not given an invented name"),CauseAt(7,60000),LDTerms::KilledBy(TEXT("未列名参赛者")));
+    TestFalse(TEXT("A contender kill never claims the reward went to nobody"),CauseAt(7,60000).Contains(LDTerms::NoKillReward));
     AddNotice(6,Self,FGuid(),ELDKillCause::Unowned,90000);
-    TestEqualSensitive(TEXT("A death without a contender owner says so"),CauseAt(7,60000),FString(TEXT("无参赛者击杀")));
+    TestEqualSensitive(TEXT("A death without a contender owner says so and that nobody got the kill reward"),CauseAt(7,60000),
+        FString(TEXT("无参赛者击杀"))+LDTerms::NoKillReward);
     FLDOwnerState Own;Own.LifePhase=ELDLifePhase::Dead;Own.RespawnAtMs=12000;
     TestEqualSensitive(TEXT("The death countdown counts whole seconds to the return, no reassurance line"),LDHUD::Death(Own,true,0).Countdown,LDTerms::RespawnIn(12));
     return true;
@@ -2562,6 +2613,36 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
         const TArray<FString> Notices=LDHUD::MilestoneUnlockNotices(Content.Parameters,Before,After);
         TestEqual(TEXT("One unlock line per tier gained"),Notices.Num(),3);
         TestTrue(TEXT("Losing tiers raises no unlock line"),LDHUD::MilestoneUnlockNotices(Content.Parameters,After,Before).IsEmpty());
+        // FB-03: a tier lost is told in words, one line per tier, and gaining raises none.
+        const TArray<FString> Lost=LDHUD::MilestoneLossNotices(After,Before);
+        TestTrue(TEXT("One loss line per tier lost, naming the stat and tier"),Lost.Num()==3&&Lost[0].StartsWith(TEXT("失去 体格")));
+        TestTrue(TEXT("Gaining tiers raises no loss line"),LDHUD::MilestoneLossNotices(Before,After).IsEmpty());
+        // FB-04: a single-stat refund names what came back.
+        TestTrue(TEXT("A stat refund names the points returned and held"),LDTerms::StatRefunded(2,5).StartsWith(TEXT("退点了"))
+            &&LDTerms::StatRefunded(2,5).Contains(TEXT("2"))&&LDTerms::StatRefunded(2,5).Contains(TEXT("5")));
+        // BD-03: a build card whose second copy changes no effect says so (judged by the craft merge itself).
+        {
+            bool bSaid=false;
+            for(const FLDDemoCardDefinition& Card:Content.Cards)
+            {
+                if(Card.Form!=ELDCardForm::Build){continue;}
+                for(const ELDDemoTargetMode Mode:{ELDDemoTargetMode::GroundPoint,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::Unit,ELDDemoTargetMode::Self})
+                {
+                    bSaid|=LDWorkshop::CopyStackNote(Content,Mode,FName(*Card.Id),2).Contains(TEXT("不会更强"));
+                }
+            }
+            TestTrue(TEXT("Some build card's duplicate is named as adding nothing"),bSaid);
+            TestTrue(TEXT("A single copy makes no stacking claim"),LDWorkshop::CopyStackNote(Content,ELDDemoTargetMode::Self,FName(*Content.Cards[0].Id),1).IsEmpty());
+        }
+        // BD-04: the growth and takedown cards say whom they count (from their effect ops, as combat reads them).
+        for(const FLDDemoCardDefinition& Card:Content.Cards)
+        {
+            const bool bPlayersOnly=Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+                {const ELDDemoEffectOp Op=Effect.GetOp();return Op==ELDDemoEffectOp::SkillGrowth||Op==ELDDemoEffectOp::KillGrowth||Op==ELDDemoEffectOp::TakedownReset;});
+            if(!bPlayersOnly){continue;}
+            const TArray<FString> Notes=LDWorkshop::CardTargetNotes(Content,FName(*Card.Id));
+            TestTrue(FString::Printf(TEXT("%s says it counts only players"),*Card.Id),Notes.ContainsByPredicate([](const FString& Note){return Note.Contains(TEXT("玩家"));}));
+        }
 
         // CritChance from 0% adds probability points (0% -> >0%, never multiplying 0% * ratio = 0%).
         if(const FLDDemoStatDefinition* CritStat=Content.Stats.FindByPredicate([](const FLDDemoStatDefinition& S)
@@ -2582,6 +2663,9 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
             const LDHUD::FStatHoverPreview CappedMove=LDHUD::StatHoverPreview(*MoveStat,260,1,1,false,{},Content,Catalog.Get(),&CappedProg);
             TestTrue(TEXT("MoveSpeed at catalog cap reports +0 effective gain"),
                 CappedMove.DeltaSummary.Contains(TEXT("+0 "))||CappedMove.AttributeLines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("（+0）"));}));
+            // PV-02: a capped attribute says why it does not rise, never a bare +0.
+            TestTrue(TEXT("A capped attribute's line names the cap"),
+                CappedMove.AttributeLines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("（+0）"))&&L.Contains(TEXT("上限"));}));
         }
     }
 
@@ -3005,6 +3089,30 @@ bool FLDHUDRulesReferenceTest::RunTest(const FString&)
         &&Elements.Last().StartsWith(TEXT("R =")));
     TestTrue(TEXT("Every reaction is listed by its name"),Reactions.Num()==10&&Reactions[0].StartsWith(LDTerms::ReactionFog));
     TestEqual(TEXT("Fifteen milestone tiers"),LDHUD::RulesPage(LDHUD::ERulesTab::Stats,&Snapshot->Get()).Num(),15);
+    {
+        // FL-03: a camp member's growth stage is read back from its public max health, exactly or not at all.
+        {
+            const FLDDemoContentDefinitions& StageContent=Snapshot->Get();
+            const FLDDemoMonsterDefinition* StageCamp=StageContent.Monsters.FindByPredicate([](const FLDDemoMonsterDefinition& Each){return Each.Tier==ELDDemoCampTier::Elite;});
+            if(TestNotNull(TEXT("An elite camp monster exists"),StageCamp)&&StageContent.Parameters.CampGrowthMaxStage>=2)
+            {
+                FLDDemoMonsterDefinition StageGrown;FString StageError;
+                LDCampGrowth::ScaleBody(StageContent.Parameters,*StageCamp,2,StageGrown,StageError);
+                LDCampGrowth::ApplySpawnTerms(StageContent.Parameters,ELDCampAffix::None,false,StageGrown,StageError);
+                TestEqual(TEXT("Stage two's health reads back as stage two"),LDHUD::CampStageOf(&StageContent,*StageCamp,ELDCampAffix::None,false,StageGrown.HPP2),2);
+                TestEqual(TEXT("A health no stage gives reads as unknown"),LDHUD::CampStageOf(&StageContent,*StageCamp,ELDCampAffix::None,false,StageGrown.HPP2+1),int32(INDEX_NONE));
+            }
+        }
+        // FL-10/FL-01/FL-03: the flow page names the silent caps and drifts from the data, not hard-coded numbers.
+        const FLDDemoContentParameters& RulesParams=Snapshot->Get().Parameters;
+        const FString FlowText=FString::Join(LDHUD::RulesPage(LDHUD::ERulesTab::Flow,&Snapshot->Get()),TEXT("\n"));
+        TestTrue(TEXT("The flow page names the per-segment kill point cap"),RulesParams.KillPointsPerSegment<=0
+            ||FlowText.Contains(FString::Printf(TEXT("前 %lld 次击杀"),RulesParams.KillPointsPerSegment)));
+        TestTrue(TEXT("The flow page explains the momentum drift"),RulesParams.Momentum.IdleDelayMs<=0||FlowText.Contains(TEXT("脱战")));
+        TestTrue(TEXT("The flow page explains commissions and camp growth"),FlowText.Contains(TEXT("私人委托"))&&FlowText.Contains(TEXT("营地会变强")));
+        TestTrue(TEXT("The final page says only sprays pay"),
+            FString::Join(LDHUD::RulesPage(LDHUD::ERulesTab::Final,&Snapshot->Get()),TEXT("\n")).Contains(TEXT("不再给经验")));
+    }
     TestTrue(TEXT("The menu opens on the current phase's tab"),LDHUD::RulesTabFor(ELDMatchPhase::Rest,false)==LDHUD::ERulesTab::Build
         &&LDHUD::RulesTabFor(ELDMatchPhase::CaptureOpen,true)==LDHUD::ERulesTab::Final);
     return true;

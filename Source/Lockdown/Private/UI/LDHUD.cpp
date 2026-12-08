@@ -1049,6 +1049,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             // numbers alone take cards). Hovering a row flashes its circle on the minimap.
             auto* ChoiceList=WidgetTree->ConstructWidget<UVerticalBox>();
             auto* ChoiceTitle=OneLine(LDTerms::SpawnChoice,LDHUDStyle::TypeSmall,0);ChoiceTitle->SetColorAndOpacity(LDBroadcast::Grey);
+            SpawnChoiceTitle=ChoiceTitle;
             ChoiceList->AddChildToVerticalBox(ChoiceTitle)->SetHorizontalAlignment(HAlign_Left);
             for(int32 Index=0;Index<LDPacing::MaxSpawnChoices;++Index)
             {
@@ -2204,7 +2205,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         // take cards), the place and where it lies from the view's centre: a screen arrow and the distance in metres.
         const LDHUD::FSpawnChoiceView Choice=bOwnMatch?LDHUD::SpawnChoice(O,bClock,NowMs):LDHUD::FSpawnChoiceView();
         if(!Choice.bVisible){bSpawnChoiceInFlight=false;}
-        HudSetShown(SpawnChoicePanel,Choice.bVisible,ESlateVisibility::SelfHitTestInvisible);
+        HudSetShown(SpawnChoicePanel,Choice.bVisible||Choice.bLocked,ESlateVisibility::SelfHitTestInvisible);
+        HudSetText(SpawnChoiceTitle,Choice.Title);
         FVector ViewFocus=FVector::ZeroVector;float ViewYaw=0.f;bool bViewFocus=false;
         if(Choice.bVisible&&PC->PlayerCameraManager)
         {
@@ -2219,7 +2221,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         for(int32 Index=0;Index<SpawnChoiceButtons.Num();++Index)
         {
             ULDCommandButton* Button=SpawnChoiceButtons[Index];
-            const bool bShown=Choice.bVisible&&Index<Choice.Count;
+            // Settled: only the place it returns to, read-only.
+            const bool bShown=(Choice.bVisible&&Index<Choice.Count)||(Choice.bLocked&&Index==Choice.Locked);
             HudSetShown(Button,bShown,ESlateVisibility::Visible);
             if(!bShown){continue;}
             if(Button->IsHovered()){HoveredSpawn=Index;}
@@ -2237,11 +2240,12 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             const FString Place=O.Pacing.SpawnCandidateCm.IsValidIndex(Index)?HudPlaceName(GetWorld(),O.Pacing.SpawnCandidateCm[Index]):FString();
             HudSetText(Cast<UTextBlock>(Button->GetContent()),
                 FString::Printf(TEXT("[%s] %s%s"),*LDTerms::SpawnChoiceKey(Index),Place.IsEmpty()?*LDTerms::SpawnCandidate(Index):*Place,*Where));
-            const FLinearColor Tint=Index==Choice.Chosen?HudPromptFill:FLinearColor::White;
+            const FLinearColor Tint=Index==Choice.Chosen||Index==Choice.Locked?HudPromptFill:FLinearColor::White;
             if(Button->GetBackgroundColor()!=Tint){Button->SetBackgroundColor(Tint);}
-            if(Button->GetIsEnabled()==bSpawnChoiceInFlight){Button->SetIsEnabled(!bSpawnChoiceInFlight);}
+            const bool bEnabled=!bSpawnChoiceInFlight&&!Choice.bLocked;
+            if(Button->GetIsEnabled()!=bEnabled){Button->SetIsEnabled(bEnabled);}
         }
-        bReadModelLive|=Choice.bVisible;
+        bReadModelLive|=Choice.bVisible||Choice.bLocked;
     }
     {
         // APP_SPEC §2.1 hotspots: the vote stage, the closed vote's result strip, the field badge and its warnings.
@@ -2655,6 +2659,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(ToldMilestoneMatch==O.Match)
         {
             for(const FString& Line:LDHUD::MilestoneUnlockNotices(Content->Parameters,ToldMilestones,Tiers)){PushNotice(Line,ENoticeTone::Milestone);}
+            // A tier lost (a refund, an uninstall, a delivery change) is told in words, not only by its cue.
+            for(const FString& Line:LDHUD::MilestoneLossNotices(ToldMilestones,Tiers)){PushNotice(Line,ENoticeTone::Milestone);}
             LDWidgets::PlayCue(this,LDHUD::MilestoneCue(ToldMilestones,Tiers));
         }
         ToldMilestoneMatch=O.Match;
@@ -3691,7 +3697,12 @@ void ULDHUD::ObserveAudio(ALDPlayerController& PC,const ALDGameState& Public)
     {
         TArray<FLDCombatActionReceipt> Arrived;
         if(const uint32 Lost=PC.CombatReceipts.ReadSince(AudioCombatReceipt,Arrived)){UE_LOG(LogLDUI,Warning,TEXT("LD_AUDIO_COMBAT_RECEIPTS_MISSED %u"),Lost);}
-        for(const FLDCombatActionReceipt& Receipt:Arrived){AudioCues.ObserveCombatReceipt(Receipt,O.Match,O.Life,Cues);}
+        for(const FLDCombatActionReceipt& Receipt:Arrived)
+        {
+            AudioCues.ObserveCombatReceipt(Receipt,O.Match,O.Life,Cues);
+            // FB-05: a refused slot press sounds as well as flashing (throttled).
+            AudioCues.ObserveCombatRefusal(Receipt,O.Match,O.Life,Frame.LocalSeconds,Cues);
+        }
     }
     PlayAudioCues(Cues);
 }

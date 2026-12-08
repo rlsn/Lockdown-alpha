@@ -78,6 +78,8 @@ private:
     TArray<FSeat> Seats;
     // Seat indices in the match's own order: the champion, then delivered emblems, then completed sprays.
     TArray<int32> Order;
+    // The place of each row of Order (ties share one, LDHUD::StandingPlaces).
+    TArray<int32> Places;
     // The emblems that win (TURF.WinScore): the table's diamonds; none drawn without content.
     int32 WinScore=0;
     int32 Self=INDEX_NONE;

@@ -81,6 +81,7 @@ inline FString CommissionLost(bool bEliteVoid,bool bMidVoid)
         :FString(TEXT("委托高档营地被别人先清了 · 高档路线作废，精英路线还能做"));
 }
 inline constexpr TCHAR Commission[]=TEXT("委托完成");
+inline FString CommissionNone(){return FString(TEXT("本段没有可用的委托营地，私人委托没有发放"));}
 inline FString CommissionExpired(){return FString(TEXT("委托过期了"));}
 inline constexpr TCHAR Leader[]=TEXT("上热搜");
 inline FString LeaderNamed(const FString& Name){return FString(Leader)+TEXT("：")+Name;}
@@ -206,6 +207,16 @@ inline FString ChainLongest(int32 Steps){return FString::Printf(TEXT("最长 %d 
 inline FString ChainEndFloat(int32 Steps){return FString::Printf(TEXT("连锁 ×%d！"),Steps);}
 // ST-01: a control or push cut short or refused by diminishing returns, the control budget or steadiness.
 inline constexpr TCHAR Resisted[]=TEXT("抵抗");
+// ST-02: a hostile hit nullified by respawn protection, and a visible hit the shield took whole (the public shield bar is
+// quantized, so no amount).
+inline constexpr TCHAR Immune[]=TEXT("免疫");
+inline constexpr TCHAR Absorbed[]=TEXT("吸收");
+// CB-05: the own basic attack whose target left sight during its windup.
+inline constexpr TCHAR Missed[]=TEXT("未命中");
+// CB-02: the own dash stopped where it stood because an enemy is right ahead (its cooldown still runs).
+inline constexpr TCHAR DashStopped[]=TEXT("贴身，没冲出去");
+// CB-07: appended to the death cause when no contender landed the last hit (a camp, the boss, nobody).
+inline constexpr TCHAR NoKillReward[]=TEXT(" · 最后一击不是玩家打的，没人拿到击杀奖励");
 inline FString ShopRefresh(int32 Price){return Price>0?FString::Printf(TEXT("刷新 %d点"),Price):FString(TEXT("刷新 免费"));}
 inline FString ShopPrice(int32 Price){return FString::Printf(TEXT("%d点"),Price);}
 inline const TCHAR* const BuildCardOfferBought=TEXT("买到一个牌包");
@@ -242,6 +253,17 @@ inline FString PointsAdded(int64 Spent,int64 Left){return FString::Printf(TEXT("
 // 休息服务（#198，APP_SPEC §4.4/§5）：只在休息的配装窗口（配装与派奖）可用，服务器裁决每一条命令。
 inline constexpr TCHAR Respec[]=TEXT("洗点");
 inline FString Respecced(int64 Refunded,int64 Left){return FString::Printf(TEXT("洗点了 · 退回 %lld 点，手上 %lld 点"),Refunded,Left);}
+// A single stat's refund on the build page (the stat bar's 退点).
+inline FString StatRefunded(int64 Refunded,int64 Left){return FString::Printf(TEXT("退点了 · 退回 %lld 点，手上 %lld 点"),Refunded,Left);}
+// A shop receipt's price tail: " · 花 ◆3，剩 ◆5" (nothing when the receipt names no price).
+inline FString ShopPaid(int64 Paid,int64 Left){return Paid>0?FString::Printf(TEXT(" · 花 ◆%lld，剩 ◆%lld"),Paid,Left):FString();}
+// A picked card that went to the bag because the build is full.
+inline FString CardStoredFull(const FString& Name,int32 Capacity)
+{return FString::Printf(TEXT("拿到 %s · 构筑满了 %d/%d，进了背包；在背包里把它放到一张已装的牌上可替换"),*Name,Capacity,Capacity);}
+// The undo a later build command voided.
+inline FString UndoLapsed(const FString& What){return FString::Printf(TEXT("%s已不能撤回（之后又做了别的构筑操作）"),*What);}
+// The milestone confirm: "将失去【回本】 · 再点一次卸下".
+inline FString LossConfirm(const FString& Lost,const FString& Again){return FString::Printf(TEXT("将失去%s · %s"),*Lost,*Again);}
 // 野外奖励（天降外卖、画饼老板、高档/精英营地标记）的提示。
 inline constexpr TCHAR FieldRewardHighCamp[]=TEXT("高档营地标记");
 inline constexpr TCHAR FieldRewardEliteCamp[]=TEXT("精英营地标记");

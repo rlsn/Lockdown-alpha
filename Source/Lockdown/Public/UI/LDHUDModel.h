@@ -188,6 +188,10 @@ namespace LDHUD
     // spawn's affix terms) has exactly that health. INDEX_NONE when none matches (a camp card changed it) or data is missing.
     LOCKDOWN_API int32 CampStageOf(const FLDDemoContentDefinitions* Content,const FLDDemoMonsterDefinition& Base,ELDCampAffix Affix,bool bPeddler,
         int64 ObservedMaxHPP2);
+    // FL-05: the result order's places. Keys are in the result's sorted order (winner, delivered emblems, completed sprays);
+    // seats equal on all three share a place (1, 2, 2, 4), so a seat order is never shown as a rank.
+    struct FStandingKey { bool bWinner=false; int32 Score=0; int64 Sprays=0; };
+    LOCKDOWN_API TArray<int32> StandingPlaces(const TArray<FStandingKey>& Sorted);
     // The open personal commission's standing tracker (FL-01): time left, each route with its progress and reward (a voided
     // route says so), and the one rule that voids it. Empty unless the commission is open.
     LOCKDOWN_API FString CommissionTracker(const FLDCommissionView& Own,int64 LeftMs);
@@ -301,6 +305,13 @@ namespace LDHUD
         int32 Count=0;
         int32 Chosen=INDEX_NONE;
         FString Countdown;
+        // FL-08: once the choice window closes while the body still waits, the place is settled: the chosen candidate or,
+        // with none chosen, the first (the server's default). Shown read-only so the wait never hides where it returns.
+        bool bLocked=false;
+        int32 Locked=INDEX_NONE;
+        bool bDefaulted=false;
+        // The panel's title: the open choice with its seconds and default, or the settled place.
+        FString Title;
     };
     LOCKDOWN_API FSpawnChoiceView SpawnChoice(const FLDOwnerState& Own,bool bClock,int64 NowMs);
     // One-line answer to a refused spawn choice.
@@ -757,6 +768,9 @@ namespace LDHUD
         FString RefundWarning;
         int32 Tier=0;
         bool bMilestoneLossWarning=false;
+        // The own attribute rows (Attributes) with each final value the step projects to (the authoritative projection; empty
+        // without a content snapshot): what a card's own stat point does to the stats its numbers scale with.
+        TArray<FLDCombatAttributeRowView> AfterAttributes;
     };
     LOCKDOWN_API FStatHoverPreview StatHoverPreview(const FLDDemoStatDefinition& Stat,int32 CurrentPoints,int32 AddStep,int32 RefundStep,
         bool bCanRespec,const TArray<FLDCombatAttributeRowView>& Attributes,const FLDDemoContentDefinitions& Content,
@@ -781,6 +795,8 @@ namespace LDHUD
     // One line per tier gained between two tier sets, for the unlock toast: "体格二档【回本】：……".
     LOCKDOWN_API TArray<FString> MilestoneUnlockNotices(const FLDDemoContentParameters& Parameters,const FLDMilestoneTiers& Before,
         const FLDMilestoneTiers& After);
+    // One line per tier lost between two tier sets (a refund, an uninstall, a delivery change): "失去 体格二档【回本】".
+    LOCKDOWN_API TArray<FString> MilestoneLossNotices(const FLDMilestoneTiers& Before,const FLDMilestoneTiers& After);
     // The one cue of a tier change between two tier sets: the highest tier newly opened (MilestoneTier1..3), else MilestoneLost
     // when any tier closed, else None.
     LOCKDOWN_API ELDAudioCue MilestoneCue(const FLDMilestoneTiers& Before,const FLDMilestoneTiers& After);
@@ -959,7 +975,9 @@ namespace LDHUD
     // The atomic replace drops of a stored card on a full workshop (the server's InstallCard with ReplacingSerial): one on the
     // tile of each installed card in a column the card takes.
     LOCKDOWN_API TArray<FCardDrop> ReplaceDrops(FName Key,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content);
-    // Atomic replace drops in a specific column of a full workshop.
+    // Atomic replace drops in a specific column: one per installed card of the column that the stored card may replace, judged
+    // by the install rule with that card taken off first (as InstallCard with ReplacingSerial does), so a full build or an
+    // exclusive card it replaces is no refusal.
     LOCKDOWN_API TArray<FCardDrop> ColumnReplaceDrops(FName Key,EStorageColumn Column,const FLDProgressionView& Progression,
         const FLDDemoContentDefinitions* Content);
     // The learned skills and owned cards sharing a vocabulary key with the card (spec §6.3), for the popup's 联动 line and
@@ -1205,9 +1223,10 @@ namespace LDHUD
         LOCKDOWN_API TArray<FString> Lines() const;
     };
     // Card: a definition id or a card key. Element: the element picked for a choose_element card; None checks the card's first
-    // legal element (the install rule refuses such a card without one).
+    // legal element (the install rule refuses such a card without one). StatsAfter: the owner's stats with the card on (its own
+    // stat point projected, StatHoverPreview's AfterAttributes); null reads Stats for the after numbers too.
     LOCKDOWN_API FCraftPreview CraftPreview(FName Card,const FLDProgressionView& Progression,const FLDDemoContentDefinitions* Content,
-        const FCardStats& Stats,const FSlotKeys& Keys,ELDDemoElement Element=ELDDemoElement::None);
+        const FCardStats& Stats,const FSlotKeys& Keys,ELDDemoElement Element=ELDDemoElement::None,const FCardStats* StatsAfter=nullptr);
     // The element chip of a slot: the main element of its installed build cards (0 for none).
     LOCKDOWN_API uint8 SlotElement(const FLDDemoContentDefinitions* Content,const FLDProgressionView* Progression,FName DefinitionId);
     // Delivery picker (SetDelivery): the four deliveries a Q/W/E slot may hold, in the order 投掷, 方向, 锁定, 自身.

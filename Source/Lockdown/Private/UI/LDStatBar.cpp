@@ -511,6 +511,7 @@ bool ULDStatBar::Send(FLDBuildCommand Command)
         return false;
     }
     Command.ExpectedBuildRevision=Latest.BuildRevision;Command.CatalogDigest=Latest.CatalogDigest;
+    PendingKind=Command.Kind;
     // A Listen Host answers inside the submit call, so the pending entry is keyed to the id it will receive first.
     const uint64 Expected=PeekRequestId?PeekRequestId():0;
     const uint32 Before=Answers;PendingRequest=Expected;
@@ -521,7 +522,7 @@ bool ULDStatBar::Send(FLDBuildCommand Command)
         if(PendingRequest==Expected){PendingRequest=0;}
         DropWaiting();
         const FString Why=LDHUD::GrowthReasonText(Reason);
-        if(Notify){Notify(TEXT("加点：没有提交：")+(Why.IsEmpty()?FString(TEXT("原因未知")):Why));}
+        if(Notify){Notify(PendingPrefix()+TEXT("没有提交：")+(Why.IsEmpty()?FString(TEXT("原因未知")):Why));}
         return false;
     }
     if(Answers==Before){PendingRequest=Request;}
@@ -538,10 +539,13 @@ void ULDStatBar::ShowFinal(const FLDBuildReceipt& Receipt)
         AwaitSince=UiNow();
         if(AllocationApplied&&LDHUD::AppliedStatFeedback(Receipt,LatestMatch,LatestLife,Request,Cells.Num()))
         {AllocationApplied(Receipt);}
+        // A single-stat refund names what came back (a respec's own line, FB-04).
+        if(Receipt.Kind==ELDBuildCommandKind::Respec&&Receipt.PointsRefunded>0&&Notify)
+        {Notify(LDTerms::StatRefunded(Receipt.PointsRefunded,Receipt.UnspentPointsAfter));}
         return;
     }
     DropWaiting();
-    if(Notify){Notify(TEXT("加点：")+LDHUD::BuildReceiptText(Receipt,LatestContent));}
+    if(Notify){Notify((Receipt.Kind==ELDBuildCommandKind::Respec?FString(TEXT("退点：")):FString(TEXT("加点：")))+LDHUD::BuildReceiptText(Receipt,LatestContent));}
 }
 // The pending entry clears exactly when the controller releases its in-flight request (like the storage's).
 void ULDStatBar::HandleSubmit(const FLDSubmitResult& Result)
@@ -554,15 +558,15 @@ void ULDStatBar::HandleSubmit(const FLDSubmitResult& Result)
     case ELDAdmissionStatus::AdmissionRejected:
         if(Result.bSequenceReserved){return;}
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(TEXT("加点：没有受理：")+LDHUD::GrowthReasonText(LDGrowthWire::Reason(Result.Reason)));}
+        if(Notify){Notify(PendingPrefix()+TEXT("没有受理：")+LDHUD::GrowthReasonText(LDGrowthWire::Reason(Result.Reason)));}
         return;
     case ELDAdmissionStatus::Final:
         if(Result.bHasBuildReceipt){ShowFinal(Result.BuildReceipt);return;}
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(TEXT("加点：请求已结束，请以当前状态为准。"));}
+        if(Notify){Notify(PendingPrefix()+TEXT("请求已结束，请以当前状态为准。"));}
         return;
     default:
-        if(Notify){Notify(TEXT("加点：无法识别服务器的答复，请以当前状态为准。"));}
+        if(Notify){Notify(PendingPrefix()+TEXT("无法识别服务器的答复，请以当前状态为准。"));}
         return;
     }
 }
@@ -576,17 +580,17 @@ void ULDStatBar::HandleReceipt(const FLDBuildReceiptQueryResult& Result)
     case ELDReceiptLookup::Final:
         if(Result.bHasReceipt){ShowFinal(Result.Receipt);return;}
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(TEXT("加点：回执缺少结果，请以当前状态为准。"));}
+        if(Notify){Notify(PendingPrefix()+TEXT("回执缺少结果，请以当前状态为准。"));}
         return;
     case ELDReceiptLookup::ReceiptExpired:
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(TEXT("加点：回执已过期，请以当前状态为准。"));}
+        if(Notify){Notify(PendingPrefix()+TEXT("回执已过期，请以当前状态为准。"));}
         return;
     case ELDReceiptLookup::NotFound:
-        if(Notify){Notify(TEXT("加点：服务器没有找到这次请求，请以当前状态为准。"));}
+        if(Notify){Notify(PendingPrefix()+TEXT("服务器没有找到这次请求，请以当前状态为准。"));}
         return;
     default:
-        if(Notify){Notify(TEXT("加点：回执查询无效，请以当前状态为准。"));}
+        if(Notify){Notify(PendingPrefix()+TEXT("回执查询无效，请以当前状态为准。"));}
         return;
     }
 }

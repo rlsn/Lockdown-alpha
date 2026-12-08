@@ -48,7 +48,7 @@
   关闭时（野外）画点数徽章（本人 `UnspentPoints` 上涨时从本人角色屏幕投影起飞入动效）；按住 `Details` 键（默认 `C`）时以开启瞬间的光标位置为锚点（边缘自动内收防出屏）展开五向加点快捷菜单，
   扇区命中带中心死区与扇区间防误触缝隙（`RingStatAt`）。`ULDStatBar` 保存本次按住期间的正向草稿供菜单预览，松开按键将草稿并入已有加点队列。输入被取消或匹配到新的局、生命或生死状态时清空草稿。`AllocationApplied` 用服务器回执驱动确认声和进度弧动画（弧到三档门槛为满，`LDBuildRingModel::FView::TierPoints` 三个刻度）；松开按键当帧立即释放命中，收束残影不阻塞世界点击。
 - **通知三层**（App Spec §7）：①屏幕中央是 `ULDHUD::PaintMoments`：阶段标题卡、本人 K.O.（`PendingKillSeats` 排队，标题卡打断的 K.O. 之后重播）与胜者时刻，同时只出一个。
-  ②个人通道在操作条整列（`BandStackBox`）上方，`ULDHUD::PushNotice` 是唯一入口：构筑页、牌库、加点与面板的回执，拒绝原因（技能槽仍抖动并响拒绝音），升级、野外奖励、里程碑与游斗/接盘/掏兜、反应助攻和首局引导；
+  ②个人通道在操作条整列（`BandStackBox`）上方，`ULDHUD::PushNotice` 是唯一入口：构筑页、牌库、加点与面板的回执，拒绝原因（技能槽仍抖动并响拒绝音；服务器拒绝的 Q/W/E/D 也响，`FLDAudioCueTracker::ObserveCombatRefusal` 按 `RejectRepeatSeconds` 限频），升级、野外奖励、里程碑与游斗/接盘/掏兜、反应助攻和首局引导；
   最多四行，新行在最下，满了最旧的先走，同一行重复只在原行计数（×N）；引线色按语义（橙=得到可用的、金=里程碑、红=拒绝，首局引导是键帽）。
   ③右上事件流 `LDHUD::FEventFeed` 只收公开事件：本人击杀不进本机事件流，反应助攻只经 `AssistPrompts` 交给②；事件流已用本人口吻说出的野外奖励（`LDHUD::FieldRewardInFeed`：外卖、老板、营地标记）不再进②。
   角色头顶只画伤害数字与命中词，升级只剩脚下光圈（`ULDWorldFeedback` 不画横幅）。胜者时刻期间三层与阵亡画面让位（`ULDHUD::WinnerMomentActive` 读 `ALDPlayerController::ActiveWinnerMoment`）。
@@ -68,8 +68,9 @@
   头顶标签（`LDWorldLabels`）只给本帧 `FLDWorldView` 里的单位画：选手左侧是 `DrawLevelBadge` 的等级六边形，名字常驻并按血条块宽度截断，
   野怪名字仍只在悬停或选中时显示。
 - **属性里程碑的显示**：档名与那一句规则只由 `LDHUD::MilestoneName` / `MilestoneRule` 给出（数字读 `MILESTONE.*`），点数一律用 `LDHUD::OwnMilestonePoints`（已分配点 + 已装牌）。
-  加点悬停与预览读 `LDHUD::StatHoverPreview`（进度、将解锁、将失去）；构筑页的洗点、卸牌与右键退回会失去档位时由 `ULDWorkshop::ConfirmLoss` 要求几秒内再点一次。
-  解锁提示与左下角五维档位点由 `ULDHUD` 从本人投影的档位变化得出（`MilestoneUnlockNotices`）；对手名牌只读 `FLDObservedUnitView::MilestoneTopMask`（三档）。
+  加点悬停与预览读 `LDHUD::StatHoverPreview`（进度、将解锁、将失去、每项属性的当前 → 之后与上限原因）；构筑页凡会失去档位的操作（洗点、卸牌与拖出、右键与滚轮退点、移牌与替换、换投送与攻击/非攻击）
+  都经 `ULDWorkshop::ConfirmChange` 要求几秒内再做一次，失去的档位与连带退回的牌由 `LDWorkshop::*Change` 调服务器自己的 `LDProgression::Apply*` 规则算出。
+  解锁与失去的提示和左下角五维档位点由 `ULDHUD` 从本人投影的档位变化得出（`MilestoneUnlockNotices` / `MilestoneLossNotices`）；对手名牌只读 `FLDObservedUnitView::MilestoneTopMask`（三档）。
   摸底营地层只在本人 `FLDOwnerPacingView::ScoutCamps` 里（GameMode 按 `MILESTONE.ScoutRefreshSec` 刷新，只发给持有者），回本的虚血读本人 `FLDCombatOwnerView::ReclaimP2`。
   其余战斗反馈（千层上限、盾在人在的门槛、分期、掏兜层数）只读本人[战斗投影](../../Source/Lockdown/Public/Combat/LDCombatTypes.h)。
   不到期的护盾在本人状态与公开状态里都不带到期时间；掏兜只画在本帧可见的那名携带者上；

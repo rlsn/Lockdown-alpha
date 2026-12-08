@@ -96,7 +96,7 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
     const bool bNewResult=Result.ResultId!=ShownResult||Result.ResultSerial!=ShownSerial;
     ShownResult=Result.ResultId;ShownSerial=Result.ResultSerial;ShownSelf=SelfId;ShownSummary=SummaryKey;ShownContent=Content;
     if(bNewResult){ShownView=Result;}
-    Seats.Reset();Order.Reset();Self=INDEX_NONE;WinnerSeat=INDEX_NONE;Sources.Reset();StatNames.Reset();
+    Seats.Reset();Order.Reset();Places.Reset();Self=INDEX_NONE;WinnerSeat=INDEX_NONE;Sources.Reset();StatNames.Reset();
     WinScore=Content?int32(Content->Parameters.TurfWinScore):0;
     const TArray<const FLDDemoStatDefinition*> Stats=Content?Content->StatsInDesignOrder():TArray<const FLDDemoStatDefinition*>();
     for(const FLDDemoStatDefinition* Stat:Stats){StatNames.Add(LDHUD::ContentName(Content,Stat->Id));}
@@ -175,6 +175,12 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
         if(L.TurfScore!=R.TurfScore){return L.TurfScore>R.TurfScore;}
         return L.Sprays>R.Sprays;
     });
+    // FL-05: seats equal on every key share their place.
+    {
+        TArray<LDHUD::FStandingKey> Keys;
+        for(const int32 Index:Order){Keys.Add({Seats[Index].bWinner,Seats[Index].TurfScore,Seats[Index].Sprays});}
+        Places=LDHUD::StandingPlaces(Keys);
+    }
     const FSeat* Winner=WinnerSeat!=INDEX_NONE?&Seats[WinnerSeat]:nullptr;
     Verdict=VerdictOf(Result,Winner?Winner->Name:FString(),bCrowned);
     const int64 Seconds=FMath::Max<int64>(0,Result.DurationMs)/1000;
@@ -310,10 +316,13 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
         }
     }
     const FBox2D DurationBox=Text(Layer+2,Duration,Label(22.f,false),At(1856.f,72.f),LDBroadcast::Grey,FVector2D(1.,.5));
-    const int32 OwnPlace=Self!=INDEX_NONE?Order.IndexOfByKey(Self)+1:0;
+    const int32 OwnRow=Self!=INDEX_NONE?Order.IndexOfByKey(Self):INDEX_NONE;
+    const int32 OwnPlace=Places.IsValidIndex(OwnRow)?Places[OwnRow]:0;
+    const bool bOwnTied=OwnPlace>0&&Places.FilterByPredicate([OwnPlace](int32 Each){return Each==OwnPlace;}).Num()>1;
     if(Own)
     {
-        const FString Standing=Own->bWinner?FString(TEXT("你 冠军")):FString::Printf(TEXT("你 第 %d 名"),OwnPlace);
+        const FString Standing=Own->bWinner?FString(TEXT("你 冠军"))
+            :bOwnTied?FString::Printf(TEXT("你 并列第 %d 名"),OwnPlace):FString::Printf(TEXT("你 第 %d 名"),OwnPlace);
         const float Right=float((DurationBox.Min.X-Origin.X)/FMath::Max(S,.01f))-24.f;
         Text(Layer+2,Standing,Label(30.f),At(Right,72.f),Own->bWinner?LDBroadcast::Gold:LDBroadcast::White,FVector2D(1.,.5));
     }
@@ -359,7 +368,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
                 PickRects.Add({Design,Seat.Id});
             }
             LDBroadcastPaint::Block(P,Layer+1,Box(64.f,Y1-1.f,1856.f,Y1),Hair);
-            Text(Layer+2,FString::FromInt(Place+1),Figure(RankPx),At(88.f,Mid),Seat.bWinner?LDBroadcast::Gold:LDBroadcast::Grey);
+            Text(Layer+2,FString::FromInt(Places.IsValidIndex(Place)?Places[Place]:Place+1),Figure(RankPx),At(88.f,Mid),Seat.bWinner?LDBroadcast::Gold:LDBroadcast::Grey);
             LDBroadcastPaint::SeatPlate(P,Layer+2,Box(178.f,Mid-Avatar*.5f,178.f+Avatar*1.15f,Mid+Avatar*.5f),Seat.Seat);
             const FBox2D NameBox=Text(Layer+2,Seat.Name,Label(NamePx),At(252.f,Mid),LDBroadcast::SeatInk(uint8(Seat.Seat)));
             const float AfterName=float((NameBox.Max.X-Origin.X)/FMath::Max(S,.01f))+12.f;

@@ -321,6 +321,7 @@ private:
     // APP_SPEC §6: the field death's spawn choice inside the death panel, one row per candidate (the chosen one lit); an owner
     // intent the server decides (ALDPlayerController::SubmitSpawnChoice). The panel's ring counts the wait.
     UPROPERTY() TObjectPtr<UWidget> SpawnChoicePanel;
+    UPROPERTY() TObjectPtr<UTextBlock> SpawnChoiceTitle;
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> SpawnChoiceButtons;
     bool bSpawnChoiceInFlight=false;
     int32 HoveredSpawn=INDEX_NONE;
