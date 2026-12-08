@@ -832,7 +832,7 @@ bool GrowthTestRunPrivacy(FAutomationTestBase& Test)
          TEXT("ProgressionRevision"), TEXT("BuildRevision"), TEXT("CombatInstalledRevision"), TEXT("UnspentPoints"), TEXT("ShopSpentPoints"),
          TEXT("StatPoints"), TEXT("Actives"), TEXT("Cards"), TEXT("CardCapacity"),
          TEXT("QueuedCardOffers"), TEXT("bHasCardOffer"), TEXT("CardOffer"), TEXT("BankedOffers"), TEXT("CardRerolls"), TEXT("CatalogDigest"),
-         TEXT("Shop"), TEXT("FieldRewards"), TEXT("UndoKind"), TEXT("UndoCards"), TEXT("UndoPoints")});
+         TEXT("Shop"), TEXT("FieldRewards"), TEXT("UndoKind"), TEXT("UndoCards"), TEXT("UndoPoints"), TEXT("UndoSerial")});
     bGood &= GrowthTestExactFields(Test, FLDShopView::StaticStruct(), {TEXT("bStocked"), TEXT("Revision"), TEXT("Slots"),
         TEXT("RefreshPrice"), TEXT("SkillPointPrice"), TEXT("SkillPointsBought"), TEXT("SkillPointsMax")});
     bGood &= GrowthTestExactFields(Test, FLDShopSlotView::StaticStruct(), {TEXT("Kind"), TEXT("DefinitionId"), TEXT("Price"), TEXT("bSold")});

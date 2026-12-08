@@ -8267,7 +8267,7 @@
       "name_key": "build_flop.name",
       "name_text": "碰瓷",
       "description_key": "build_flop.description",
-      "description_text": "释放后，下一次被打时免伤倒地，打你的人眩晕。",
+      "description_text": "释放后，下一次被技能打中或推动时免伤倒地，近处出手的人眩晕；普攻照常。",
       "icon_id": "icon_build_flop"
     },
     {
