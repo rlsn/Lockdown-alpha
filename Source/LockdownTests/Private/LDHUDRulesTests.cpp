@@ -2664,7 +2664,7 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
                 if(Card.Form!=ELDCardForm::Build){continue;}
                 for(const ELDDemoTargetMode Mode:{ELDDemoTargetMode::GroundPoint,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::Unit,ELDDemoTargetMode::Self})
                 {
-                    bSaid|=LDWorkshop::CopyStackNote(Content,Mode,FName(*Card.Id),2).Contains(TEXT("不会更强"));
+                    bSaid|=LDWorkshop::CopyStackNote(Content,Mode,FName(*Card.Id),2).Contains(TEXT("技能效果不叠加，只多 1 点"));
                 }
             }
             TestTrue(TEXT("Some build card's duplicate is named as adding nothing"),bSaid);

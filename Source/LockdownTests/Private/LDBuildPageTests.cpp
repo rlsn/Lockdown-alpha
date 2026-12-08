@@ -565,6 +565,20 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("A later build command's view says the purchase can no longer be taken back"),
             LDWorkshop::UndoLapsedLine(Before,After,&Content).Contains(TEXT("已不能撤回")));
         TestTrue(TEXT("The same undo still offered lapses nothing"),LDWorkshop::UndoLapsedLine(Before,Before,&Content).IsEmpty());
+        // An undo that never went (the entry refused it) does not hide the later lapse notice.
+        {
+            const auto Kept=Tray->SubmitBuild;
+            Tray->SubmitBuild=[](const FLDBuildCommand&,ELDGrowthReason& Reason){Reason=ELDGrowthReason::None;return uint64(0);};
+            Tray->Present(Before,1,1,ELDLifePhase::Alive,LDProgression::EMatchStage::Rest,&Content,LDHUD::FSlotKeys());
+            Lines.Reset();
+            TestTrue(TEXT("A refused undo is told as not submitted"),!Tray->UndoLast()
+                &&Lines.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("没有提交"));}));
+            Lines.Reset();
+            Tray->Present(After,1,1,ELDLifePhase::Alive,LDProgression::EMatchStage::Rest,&Content,LDHUD::FSlotKeys());
+            TestTrue(TEXT("and the later lapse is still told"),Lines.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("已不能撤回"));}));
+            Tray->SubmitBuild=Kept;
+            Tray->Present(View,1,1,ELDLifePhase::Alive,LDProgression::EMatchStage::Rest,&Content,LDHUD::FSlotKeys());
+        }
         View.UnspentPoints=4;
     }
 

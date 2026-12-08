@@ -238,8 +238,10 @@ bool ULDChoicesPanel::UndoLast()
     if(Latest.UndoKind==ELDBuildCommandKind::None){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::NothingToUndo));return false;}
     FLDBuildCommand Command;
     Command.Kind=ELDBuildCommandKind::Undo;
+    // Set before the send: a Listen Host answers inside it. A send that does not go clears it again.
     UndoSentRevision=Latest.BuildRevision;
-    return Send(Command);
+    if(!Send(Command)){UndoSentRevision=0;return false;}
+    return true;
 }
 bool ULDChoicesPanel::Send(FLDBuildCommand Command)
 {
@@ -294,13 +296,15 @@ void ULDChoicesPanel::HandleSubmit(const FLDSubmitResult& Result)
     {
     case ELDAdmissionStatus::AcceptedPending: return;
     case ELDAdmissionStatus::AdmissionRejected:
+        // Only an undo that went through masks its own lapse notice.
+        UndoSentRevision=0;
         ResultLine=TEXT("没有受理：")+LDHUD::GrowthReasonText(LDGrowthWire::Reason(Result.Reason));
         if(Result.bSequenceReserved){Tell(ResultLine);ResultLine.Reset();return;}
         break;
     case ELDAdmissionStatus::Final:
-        if(Result.bHasBuildReceipt){ShowFinal(Result.BuildReceipt);}else{ResultLine=TEXT("请求已结束。");}
+        if(Result.bHasBuildReceipt){ShowFinal(Result.BuildReceipt);}else{UndoSentRevision=0;ResultLine=TEXT("请求已结束。");}
         break;
-    default: Tell(TEXT("无法识别服务器的答复。"));return;
+    default: UndoSentRevision=0;Tell(TEXT("无法识别服务器的答复。"));return;
     }
     FinishRequest();
 }
@@ -312,11 +316,11 @@ void ULDChoicesPanel::HandleReceipt(const FLDBuildReceiptQueryResult& Result)
     {
     case ELDReceiptLookup::Pending: return;
     case ELDReceiptLookup::Final:
-        if(Result.bHasReceipt){ShowFinal(Result.Receipt);}else{ResultLine=TEXT("回执缺少结果。");}
+        if(Result.bHasReceipt){ShowFinal(Result.Receipt);}else{UndoSentRevision=0;ResultLine=TEXT("回执缺少结果。");}
         break;
-    case ELDReceiptLookup::ReceiptExpired: ResultLine=TEXT("回执已过期。");break;
-    case ELDReceiptLookup::NotFound: Tell(TEXT("服务器没有找到这次请求。"));return;
-    default: Tell(TEXT("回执查询无效。"));return;
+    case ELDReceiptLookup::ReceiptExpired: UndoSentRevision=0;ResultLine=TEXT("回执已过期。");break;
+    case ELDReceiptLookup::NotFound: UndoSentRevision=0;Tell(TEXT("服务器没有找到这次请求。"));return;
+    default: UndoSentRevision=0;Tell(TEXT("回执查询无效。"));return;
     }
     FinishRequest();
 }

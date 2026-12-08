@@ -446,6 +446,22 @@ bool FLDControlFeelAutoAttackAfterCastTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("The fixture walks into cast range with a Shift step behind it"),Nav.IsActiveCastOrderInFlight()&&Nav.QueuedSteps()==1);
         Nav.SupersedeCastOrder();
         TestTrue(TEXT("A superseded walk takes its Shift-queued steps with it"),!Nav.IsActiveCastOrderInFlight()&&Nav.QueuedSteps()==0);
+        // A Shift step sent after the press (before Combat admits it) was meant to follow the press: it stays.
+        ULDNavigationComponent::FActiveOrder Again;
+        Again.Request.Kind=ELDSpatialOrderKind::CastPoint;
+        Again.Request.Identity={1,1,10,1};
+        Nav.ActiveOrder=MoveTemp(Again);
+        const auto Step=[&Nav](uint32 Order)
+        {
+            ULDNavigationComponent::FQueuedStep Each;Each.Order.Kind=ELDSpatialOrderKind::MoveGround;Each.Order.Identity={1,1,Order,1};
+            Each.Serial=++Nav.QueueStepSerial;Nav.Queue.Add(MoveTemp(Each));
+        };
+        Step(11);
+        Nav.AwaitDirectVerdict(77);
+        Step(12);
+        Nav.SupersedeCastOrder(77);
+        TestTrue(TEXT("Only the step sent before the press goes"),!Nav.IsActiveCastOrderInFlight()&&Nav.QueuedSteps()==1
+            &&Nav.Queue[0].Order.Identity.Order==12);
     }
     // CB-01 review: a buffered step waits only behind a walk an earlier buffered step started; otherwise it goes.
     TestTrue(TEXT("A step pressed before a walk its flush started waits behind that walk"),LDCombatPreInput::FlushWaitsForWalk(true,true));

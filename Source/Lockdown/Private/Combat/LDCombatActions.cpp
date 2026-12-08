@@ -706,7 +706,7 @@ void ALDCombatDirector::SupersedeCastWalk(const FGuid& Entity, const FLDCombatAc
     // A refused press leaves the walk running, like a refused cast order (APP_SPEC pre-input).
     const auto* Mode=Core();
     if (!Mode || Receipt.Phase==ELDCombatPhase::Rejected) { return; }
-    if (auto* PC=Mode->FindContenderController(Entity); PC && PC->Navigation) { PC->Navigation->SupersedeCastOrder(); }
+    if (auto* PC=Mode->FindContenderController(Entity); PC && PC->Navigation) { PC->Navigation->SupersedeCastOrder(Receipt.DirectSequence); }
 }
 
 bool ALDCombatDirector::HasBufferedDirectSequence(const FGuid& Entity, uint64 DirectSequence) const

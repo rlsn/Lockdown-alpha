@@ -5928,8 +5928,11 @@ bool FLDCombatDisplacementResistTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("A knockback lands: ") + Error, FAccess::Knockback(*F.Driver, F.Actor(Holder), Body, Push, 1000, Error));
     bGood &= TestTrue(TEXT("and 扎马步 does not move"), Move && !Move->KnockbackLeft(Velocity, Seconds) && Body.Knockbacks.IsEmpty()
         && FVector::Dist2D(F.Foot(Holder), Before) < 1.);
-    bGood &= TestTrue(TEXT("A forced push lands: ") + Error, FAccess::ForcedPush(*F.Driver, F.Actor(Holder), Body, Push, FVector(1, 0, 0), 1000, Error));
+    bGood &= TestTrue(TEXT("and floats 抵抗"), Body.Cues.LastEventCue == LDObservation::EventResisted);
+    Body.Cues.LastEventCue = 0;
+    bGood &= TestTrue(TEXT("A forced push lands: ") + Error, FAccess::ForcedPush(*F.Driver, F.Actor(Holder), Body, Push, FVector(1, 0, 0), 1001, Error));
     bGood &= TestTrue(TEXT("and does not move it either"), Move && !Move->KnockbackLeft(Velocity, Seconds));
+    bGood &= TestTrue(TEXT("and floats 抵抗 as well"), Body.Cues.LastEventCue == LDObservation::EventResisted);
     return bGood;
 }
 

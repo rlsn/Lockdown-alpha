@@ -166,6 +166,8 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         {
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_STANCE t=%lld body=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
                 Body.ResistUntilMs);
+            // ST-01: the stance's ignored push floats "抵抗" too.
+            CueBody(Body,LDObservation::EventResisted,NowMs);
             return true;
         }
         const int64 KeepBp=LDCombatControl::DiminishDisplacement(Displacement,NowMs,NowMs+FMath::Max<int64>(Hit.KnockbackMs,0),
@@ -226,6 +228,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     {
         const int64 KeepBp=DisplacementKeepBp(Body,NowMs);
         if (KeepBp<10000) { PushCm*=double(KeepBp)/10000.; }
+        if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs); }
     }
     if (Body.bOnEnemyIce)
     {

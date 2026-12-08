@@ -210,7 +210,14 @@ FString LDWorkshop::CopyStackNote(const FLDDemoContentDefinitions& Content,ELDDe
     {
         bSame=FLDDemoEffectDefinition::StaticStruct()->CompareScriptStruct(&From[Index],&To[Index],PPF_None);
     }
-    if(bSame){return TEXT("再装一份不会更强，只多占一格、多付成本");}
+    if(bSame)
+    {
+        // Only the skill terms stop stacking: every copy still adds a point of its card's stat (LDAttributeProjection).
+        const FLDDemoStatDefinition* Stat=Content.Stats.FindByPredicate([Definition](const FLDDemoStatDefinition& Row)
+            {return Row.GetNativeId()==Definition->GetStat();});
+        return Stat?FString::Printf(TEXT("再装一份技能效果不叠加，只多 1 点%s"),*LDHUD::ContentName(&Content,Stat->Id))
+            :FString(TEXT("再装一份技能效果不叠加"));
+    }
     // Per-hit layers stop at the target's cap (LDCombatKeywords): the copy adds only what is left under it.
     const FLDDemoContentParameters& P=Content.Parameters;
     TArray<FString> Lines;

@@ -149,8 +149,9 @@ public:
     bool ProbeRouteFromBody(const FVector& Goal, FName Surface, ELDWorldQueryFailure& Failure, FString& Error) const;
     bool IsActiveCastOrderInFlight() const;
     // CB-01: an accepted press during a walk-to-cast replaces the walk (as a newer order would). The order ends Superseded;
-    // a body already dashing keeps its motion.
-    void SupersedeCastOrder();
+    // a body already dashing keeps its motion. The Shift steps sent before the press go with it; a step sent after the
+    // press (DirectSequence's arrival cut) stays. An unknown press drops them all.
+    void SupersedeCastOrder(uint64 DirectSequence=0);
     uint32 QueryCount=0,RejectedMoves=0,Replans=0;
     double QueryMilliseconds=0;
     TArray<double> AcknowledgementMs;
@@ -471,6 +472,8 @@ private:
     uint64 QueueStepSerial=0;
     // Non-Shift Direct requests Combat took and has not judged yet; the queue waits for their verdicts.
     TArray<FAwaitedDirect> AwaitedDirect;
+    // Each taken press's arrival cut, kept past its verdict for SupersedeCastOrder (the newest few).
+    TArray<FAwaitedDirect> PressCuts;
     TOptional<FOwedAggression> QueueOwedAggression;
     TArray<FOrderRecord> Records;
     FLDOrderBook Book;

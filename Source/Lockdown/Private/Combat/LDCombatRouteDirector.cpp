@@ -109,7 +109,13 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
         bool bVoided=false;
         if (!TryFlop(Body,Push,NowMs,bVoided,Error)) { return false; }
         if (bVoided) { return true; }
-        if (!bKept) { PushCm*=double(DisplacementKeepBp(Body,NowMs))/10000.; }
+        if (!bKept)
+        {
+            const int64 KeepBp=DisplacementKeepBp(Body,NowMs);
+            PushCm*=double(KeepBp)/10000.;
+            // ST-01: a stance that refuses the push floats "抵抗".
+            if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs); }
+        }
     }
     if (Body.bOnEnemyIce)
     {
