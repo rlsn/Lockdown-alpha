@@ -104,6 +104,10 @@ namespace LDCombatSourceRules
     // The same compile over whatever holds the catalog: the build page's preview calls this one.
     LOCKDOWN_API bool CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
         const FLDCompileContent& Content, FLDCombatActiveTerms& Terms, FString& Error);
+    // "效果变大" / "效果 60%": every value of a release but its direct damage (the package multiplier carries that) times
+    // ShareBp: shields, heals, self buffs, bleeds and control times; with bDistances also pushes, pulls and the caster's own
+    // dash and recoil (their time with them, so the speed stays).
+    LOCKDOWN_API void ScaleReleaseEffects(FLDCombatActiveTerms& Terms, int64 ShareBp, bool bDistances);
     LOCKDOWN_API void ScaleInnateDash(FLDInnateDashTerms& Dash, const FLDCombatActiveTerms& Terms);
     LOCKDOWN_API void ApplyArcaneDiscount(ELDCombatSourceKind Kind, int64 CutBp, FLDCombatActiveTerms& Terms);
     // Grows a release's area by AreaBp: its flight or line width, a cone's reach, every area and creation radius (an impact's

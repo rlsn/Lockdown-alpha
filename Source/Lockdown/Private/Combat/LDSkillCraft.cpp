@@ -217,7 +217,8 @@ bool LDSkillCraft::ReachActs(ELDDemoTargetMode Mode, uint8 Host)
 
 bool LDSkillCraft::SpeedActs(ELDDemoTargetMode Mode, uint8 Host)
 {
-    return Mode==ELDDemoTargetMode::DirectionProjectile || (Mode==ELDDemoTargetMode::Self && (Host & uint8(ELDSkillHost::SelfMove))!=0);
+    // A flight, or the caster's own dash or recoil with any delivery.
+    return Mode==ELDDemoTargetMode::DirectionProjectile || (Host & uint8(ELDSkillHost::SelfMove))!=0;
 }
 
 uint8 LDSkillCraft::HostShape(TConstArrayView<FLDDemoEffectDefinition> Effects)
@@ -498,9 +499,8 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
     };
     LDQuantity::ForEachTarget(ELDQty::Reach,Target,[&GrowCm,&Terms](FLDDemoRational& Cm) { GrowCm(Cm,Terms.ReachBp); });
     if (Target.Mode==ELDDemoTargetMode::DirectionProjectile) { GrowCm(Target.ProjectileSpeedCmPerSec,Terms.FlightBp); }
-    // The caster's own moves go farther with every delivery; only a self release's also go faster with a speed term.
-    if (LDQuantity::MovesTakeReach(Target.Mode))
-    { StretchSelfMoves(Values,Terms.ReachBp,Target.Mode==ELDDemoTargetMode::Self ? Terms.FlightBp : 0); }
+    // The caster's own moves go farther and faster with every delivery.
+    if (LDQuantity::MovesTakeReach(Target.Mode)) { StretchSelfMoves(Values,Terms.ReachBp,Terms.FlightBp); }
     // A creation lives longer; a zone keeps its pulse spacing, so the added time holds whole extra pulses.
     const auto Lengthen=[&Grow](FLDDemoEffectDefinition& Effect, int64 Bp)
     {

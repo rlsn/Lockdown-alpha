@@ -225,4 +225,36 @@ bool FLDSkillReachAreaTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// "效果变大" / "效果 60%" scales every value but the direct damage the package multiplier carries.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillScaleEffectsTest, "Lockdown.Rules.SkillArchitecture.ScaleEffects",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillScaleEffectsTest::RunTest(const FString& Parameters)
+{
+    FLDCombatActiveTerms Terms;
+    const auto Add = [&Terms](ELDDemoEffectOp Op)
+    {
+        FLDDemoEffectDefinition& Effect = Terms.Values.Effects.AddDefaulted_GetRef();
+        Effect.Opcode = static_cast<uint16>(Op);
+        Effect.BaseP2 = 1000;
+        Effect.DurationMs = 1000;
+        Effect.DistanceCm.Numerator = 200;
+        Effect.DistanceCm.Denominator = 1;
+        return Terms.Values.Effects.Num() - 1;
+    };
+    const int32 Damage = Add(ELDDemoEffectOp::Damage), Shield = Add(ELDDemoEffectOp::Shield), Stun = Add(ELDDemoEffectOp::Stun),
+        Push = Add(ELDDemoEffectOp::Knockback), Dash = Add(ELDDemoEffectOp::Dash);
+    const auto Cm = [&Terms](int32 Index)
+    { return double(Terms.Values.Effects[Index].DistanceCm.Numerator) / double(Terms.Values.Effects[Index].DistanceCm.Denominator); };
+    LDCombatSourceRules::ScaleReleaseEffects(Terms, 6000, true);
+    TestEqual(TEXT("Direct damage is the package multiplier's"), Terms.Values.Effects[Damage].BaseP2, int64(1000));
+    TestEqual(TEXT("A shield scales"), Terms.Values.Effects[Shield].BaseP2, int64(600));
+    TestEqual(TEXT("A control time scales"), Terms.Values.Effects[Stun].DurationMs, int64(600));
+    TestTrue(TEXT("A push and a dash scale"), FMath::IsNearlyEqual(Cm(Push), 120., .01) && FMath::IsNearlyEqual(Cm(Dash), 120., .01)
+        && Terms.Values.Effects[Dash].DurationMs == 600);
+    LDCombatSourceRules::ScaleReleaseEffects(Terms, 15000, false);
+    TestTrue(TEXT("Without distances only the values grow"), Terms.Values.Effects[Shield].BaseP2 == 900
+        && FMath::IsNearlyEqual(Cm(Dash), 120., .01));
+    return true;
+}
+
 #endif

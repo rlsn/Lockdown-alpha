@@ -1663,7 +1663,11 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         // A pull a card carries outside the value set meets at its share too.
         if (Terms.PullTerms.IsSet()) { Share(Terms.PullTerms->BaseP2); Share(Terms.PullTerms->ADRatioBp); Share(Terms.PullTerms->DurationMs); }
     }
-    else if (Action.bAutoRecast) { Terms.PackageScaleBp=Terms.PackageScaleBp/10000*Action.AutoRecastScaleBp+Terms.PackageScaleBp%10000*Action.AutoRecastScaleBp/10000; }
+    else if (Action.bAutoRecast)
+    {
+        Terms.PackageScaleBp=Terms.PackageScaleBp/10000*Action.AutoRecastScaleBp+Terms.PackageScaleBp%10000*Action.AutoRecastScaleBp/10000;
+        LDCombatSourceRules::ScaleReleaseEffects(Terms,Action.AutoRecastScaleBp,true);
+    }
     ApplyArcaneRune(Body, Source, Now, Terms);
     const FLDDemoAbilityValues* ValuesDef=&Terms.Values;
     const FLDDemoTargetDefinition& TargetDef=Terms.Target;
@@ -1900,14 +1904,16 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         const int64 GrowBp=FMath::Min(AllIn->MultiplierBp,PaidP2<=MAX_int64/10000
             ? PaidP2*10000/ValuesDef->MomentumCostP2 : AllIn->MultiplierBp);
         Terms.PackageScaleBp=Terms.PackageScaleBp/10000*GrowBp+Terms.PackageScaleBp%10000*GrowBp/10000;
+        LDCombatSourceRules::ScaleReleaseEffects(Terms,GrowBp,true);
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_ALL_IN t=%lld src=%s active=%s paid=%s scale_bp=%lld"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),GrowBp);
     }
-    // charge: the charged release's package grows RatioBp (its range, areas and pushes grew when its terms compiled).
+    // charge: the charged release's values grow RatioBp (its range, areas, pushes and moves grew when its terms compiled).
     if (const FLDDemoEffectDefinition* Charge=bInnate || bRecast ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Charge))
     {
         const int64 GrowBp=10000+Charge->RatioBp;
         Terms.PackageScaleBp=Terms.PackageScaleBp/10000*GrowBp+Terms.PackageScaleBp%10000*GrowBp/10000;
+        LDCombatSourceRules::ScaleReleaseEffects(Terms,GrowBp,false);
     }
     // low_hp_amp: every tenth of missing health grows the package and the hard controls; tally_double: the marks of this skill
     // reached their threshold, so this release doubles them and starts over.

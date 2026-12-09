@@ -387,6 +387,12 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
                     if (Effect.GetOp()!=ELDDemoEffectOp::Knockback || Effect.DistanceCm.Numerator<=0 || AmountP2<=0) { continue; }
                     Effect.DistanceCm=Reduce(Effect.DistanceCm.Numerator*100+AmountP2*Effect.DistanceCm.Denominator,Effect.DistanceCm.Denominator*100);
                 }
+                // A pull turns the push, so it pulls that much farther instead of flinging the extra.
+                if (Terms.PullTerms.IsSet() && AmountP2>0 && Terms.PullTerms->DistanceCm.Numerator>0)
+                {
+                    FLDDemoRational& Pull=Terms.PullTerms->DistanceCm;
+                    Pull=Reduce(Pull.Numerator*100+AmountP2*Pull.Denominator,Pull.Denominator*100);
+                }
                 break;
             // The release's native hits crit at this share of the caster's crit chance (bp), with the usual crit multiplier.
             case ELDSkillScaleTerm::Crit: Terms.SkillCritChanceBp+=AmountP2; break;
@@ -451,6 +457,41 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         return false;
     }
     return true;
+}
+
+void LDCombatSourceRules::ScaleReleaseEffects(FLDCombatActiveTerms& Terms, int64 ShareBp, bool bDistances)
+{
+    using namespace LDCombatCardsDetail;
+    if (ShareBp<=0 || ShareBp==10000) { return; }
+    const auto Value=[ShareBp](int64& Out) { if (Out>0) { Out=Out/10000*ShareBp+Out%10000*ShareBp/10000; } };
+    // A time that was set stays at least a millisecond.
+    const auto Time=[&Value](int64& Out) { if (Out>0) { Value(Out); Out=FMath::Max<int64>(Out,1); } };
+    const auto Cm=[ShareBp](FLDDemoRational& Out) { if (Out.Numerator>0 && Out.Denominator>0) { Out=ScaleRational(Out,ShareBp); } };
+    for (FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+    {
+        const ELDDemoEffectOp Op=Effect.GetOp();
+        switch (Op)
+        {
+        case ELDDemoEffectOp::Shield: case ELDDemoEffectOp::Heal: case ELDDemoEffectOp::Bleed:
+            for (int64* Amount : {&Effect.BaseP2,&Effect.ADRatioBp,&Effect.APRatioBp,&Effect.MaxHPRatioBp,&Effect.ResistRatioBp})
+            { Value(*Amount); }
+            break;
+        case ELDDemoEffectOp::SelfBuff:
+            for (FLDDemoStatBonus& Stat : Effect.Stats) { Value(Stat.Amount); Cm(Stat.Cm); }
+            for (FLDDemoStatPackage& Package : Effect.ByStat)
+            {
+                Value(Package.ReceiveBp);
+                for (FLDDemoStatBonus& Stat : Package.Stats) { Value(Stat.Amount); Cm(Stat.Cm); }
+            }
+            break;
+        case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Slow: case ELDDemoEffectOp::ZoneSlow: Time(Effect.DurationMs); break;
+        default: break;
+        }
+        if (int64* Composed=Effect.ComposedControlMs()) { Time(*Composed); }
+        if (bDistances && Op==ELDDemoEffectOp::Knockback) { Cm(Effect.DistanceCm); Time(Effect.DurationMs); }
+        if (bDistances && !LDQuantity::EffectFields(Op,ELDQty::Reach).IsEmpty()) { Cm(Effect.DistanceCm); Time(Effect.DurationMs); }
+    }
+    if (bDistances && Terms.PullTerms.IsSet()) { Cm(Terms.PullTerms->DistanceCm); Time(Terms.PullTerms->DurationMs); }
 }
 
 void LDCombatSourceRules::ScaleInnateDash(FLDInnateDashTerms& Dash, const FLDCombatActiveTerms& Terms)
