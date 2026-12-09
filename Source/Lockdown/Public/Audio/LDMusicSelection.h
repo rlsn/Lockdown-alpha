@@ -3,10 +3,11 @@
 #include "Audio/LDAudioTypes.h"
 
 struct FLDPublicMatchView;
+struct FLDBossMusicView;
 enum class ELDDailyModifier : uint8;
 
-// What the local music should be this frame. Its only inputs are whether the local world is the frontend, the room-public
-// match view and the shared authority clock: no owner, unit or actor state.
+// Local music inputs: frontend, public match, shared clock and the hearing-authorized Boss projection.
+// No canonical gameplay state or visible-unit identity is needed.
 struct FLDMusicInput
 {
     bool bFrontend = false;
@@ -14,6 +15,8 @@ struct FLDMusicInput
     const FLDPublicMatchView* Public = nullptr;
     bool bClock = false;
     int64 NowMs = 0;
+    // Owner-directed acoustic projection, independent of visible units; absent when no relay is available.
+    const FLDBossMusicView* BossMusic = nullptr;
 };
 
 struct FLDMusicRequest
@@ -27,6 +30,14 @@ struct FLDMusicRequest
     float StartSec = 0.f;
     bool operator==(const FLDMusicRequest& Other) const
     { return bDecided == Other.bDecided && Track == Other.Track && StartSec == Other.StartSec; }
+};
+
+struct FLDBossMusicRequest
+{
+    uint32 Generation = 0;
+    int64 StartedAtMs = 0;
+    float StartSec = 0.f;
+    float Gain = 0.f;
 };
 
 // An ambience marker of the level (ALDLayoutPoint with a place name or an ambience): its plan position and its bed.
@@ -43,6 +54,8 @@ namespace LDAudio
     // A stage with a scheduled end (a field segment, the rest's return countdown, the final field) asks for no music
     // MusicFadeOutSec before it, so its track has faded out by the time the next stage starts.
     LOCKDOWN_API FLDMusicRequest SelectMusic(const FLDMusicInput& Input);
+    // Character-to-Boss distance, independent of camera zoom and fog: full through 10 m, linear to silence at 30 m.
+    LOCKDOWN_API FLDBossMusicRequest SelectBossMusic(const FLDMusicInput& Input, const FVector& Listener);
     // The farm loop of a timed field segment (0-2): one of Farm, Escalation and Farm1-3, picked from the match generation so
     // every client hears the same one, and never the same loop in two segments of a match.
     LOCKDOWN_API ELDMusicTrack FarmTrack(uint32 Generation, uint8 FieldSegment);

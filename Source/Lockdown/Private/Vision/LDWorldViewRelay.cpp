@@ -1,4 +1,5 @@
 #include "Vision/LDWorldViewRelay.h"
+#include "Net/UnrealNetwork.h"
 #include "Audio/LDAudioSubsystem.h"
 #include "Audio/LDAudioFeel.h"
 #include "UI/LDBroadcastStyle.h"
@@ -1517,6 +1518,18 @@ ALDWorldViewRelay::ALDWorldViewRelay()
     bAlwaysRelevant = false;
     SetNetUpdateFrequency(10);
     PrimaryActorTick.bCanEverTick = true;
+}
+
+void ALDWorldViewRelay::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME_CONDITION(ALDWorldViewRelay, BossMusic, COND_OwnerOnly);
+}
+
+void ALDWorldViewRelay::PublishBossMusic(const FLDBossMusicView& View)
+{
+    check(HasAuthority());
+    BossMusic = View;
 }
 
 void ALDWorldViewRelay::FreezeForWorldTeardown()

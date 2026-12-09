@@ -103,8 +103,27 @@ struct FLDLeaderView
     UPROPERTY() FVector RunnerUpCentreCm = FVector::ZeroVector;
 };
 
-// D26 (#79) 画饼老板 Boss, public to every connection: when it appears, when it leaves if still alive, and who landed the
-// last hit. Its body is seen only through the ordinary fog of war, never through this view. Times are field progress T.
+// The approved fog-independent Boss soundtrack. Only listeners in range receive its acoustic position;
+// this never authorizes a visible or targetable body. Audio times use authority ms, not field progress.
+USTRUCT()
+struct FLDBossMusicView
+{
+    GENERATED_BODY()
+    static constexpr int64 TimeoutMs = 5000;
+    static constexpr double InnerRadiusCm = 1000.;
+    static constexpr double OuterRadiusCm = 3000.;
+    UPROPERTY() uint32 Generation = 0;
+    UPROPERTY() int64 StartedAtMs = 0;
+    UPROPERTY() int64 LastHitAtMs = 0;
+    UPROPERTY() FVector PositionCm = FVector::ZeroVector;
+    bool IsPlayingAt(int64 NowMs) const
+    {
+        return StartedAtMs > 0 && LastHitAtMs >= StartedAtMs && NowMs >= LastHitAtMs && NowMs - LastHitAtMs < TimeoutMs;
+    }
+};
+
+// D26 (#79) 画饼老板 Boss, public to every connection: schedule, phase and last hit only.
+// Its body stays under ordinary fog of war. Times are field progress T.
 USTRUCT()
 struct FLDBossView
 {

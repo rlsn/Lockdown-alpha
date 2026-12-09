@@ -592,6 +592,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Contact.SourceBody=Hit.SourceBody;
         Contact.CreditOwner=Hit.CreditOwner;
         Contact.OccurredAtSeconds=Mode->GetAuthorityNowSeconds();
+        Contact.bDamaging=Damage.DamageP2>0;
     }
     MarkViewChanged(Hit.Target.Victim.EntityId);
     // Spec §10.3: the open arena counts contender-on-contender damage dealt inside it.

@@ -86,6 +86,8 @@ public:
     ELDCampAffix CampAffixOf(FName CampId) const { return CampAffixes.FindRef(CampId); }
     // D26: the public Boss view and state (read-only).
     FLDBossView BossView() const { return Boss.View(); }
+    // An acoustic-only projection for one living listener, even through fog; empty beyond 30 m or while silent.
+    FLDBossMusicView BossMusicView(int64 NowMs, const FVector& Listener) const;
     const FLDBossState& GetBoss() const { return Boss; }
     // Provider MatchReset: removes every camp body and forgets the match.
     void EndMatch();

@@ -60,7 +60,7 @@ namespace
     const TCHAR* AudioCueIdAt(int32 Index) { return Index >= 0 && Index < int32(ELDAudioCue::Count) ? AudioCueIds[Index] : nullptr; }
 
     constexpr const TCHAR* MusicTrackIds[] = { TEXT("None"), TEXT("Menu"), TEXT("Farm"), TEXT("Escalation"), TEXT("Rest"),
-        TEXT("Final"), TEXT("Farm1"), TEXT("Farm2"), TEXT("Farm3") };
+        TEXT("Final"), TEXT("Farm1"), TEXT("Farm2"), TEXT("Farm3"), TEXT("BossCombat") };
     static_assert(UE_ARRAY_COUNT(MusicTrackIds) == int32(ELDMusicTrack::Count), "Every music track needs exactly one stable id.");
 
     constexpr const TCHAR* SkillVoiceIds[] = { TEXT("None"), TEXT("Self"), TEXT("Unit"), TEXT("Flight"), TEXT("Landing"), TEXT("Fire"),

@@ -644,7 +644,7 @@ bool FLDAudioCatalogTest::RunTest(const FString& Parameters)
     ELDAudioCue Parsed=ELDAudioCue::None;
     TestFalse(TEXT("Cue ids are case-sensitive and None is not a cue"),LDAudio::ParseCueId(TEXT("killnotice"),Parsed)||LDAudio::ParseCueId(TEXT("None"),Parsed));
     TestTrue(TEXT("Music track numbering is stable"),uint8(ELDMusicTrack::Menu)==1&&uint8(ELDMusicTrack::Farm)==2&&uint8(ELDMusicTrack::Escalation)==3
-        &&uint8(ELDMusicTrack::Rest)==4&&uint8(ELDMusicTrack::Final)==5&&uint8(ELDMusicTrack::Farm3)==8&&LDAudio::MusicTrackCount==8);
+        &&uint8(ELDMusicTrack::Rest)==4&&uint8(ELDMusicTrack::Final)==5&&uint8(ELDMusicTrack::Farm3)==8&&LDAudio::MusicTrackCount==9);
     TestTrue(TEXT("The own death and the own kill accent are retired; a kill sounds only KillNotice"),
         !LDAudio::IsPlayableCue(ELDAudioCue(13))&&!LDAudio::IsPlayableCue(ELDAudioCue(51))&&uint8(ELDAudioCue::SelfRespawn)==14&&uint8(ELDAudioCue::ReactionFog)==52);
     for(int32 Index=1;Index<int32(ELDMusicTrack::Count);++Index)
@@ -805,6 +805,42 @@ bool FLDAudioMusicSelectionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The final loop fades out before the final field ends"),Is(Select(ELDMatchPhase::CaptureOpen,true,700000-FadeMs),ELDMusicTrack::None));
     for(const ELDMatchPhase Phase:{ELDMatchPhase::Results,ELDMatchPhase::Closing,ELDMatchPhase::Faulted})
     {TestTrue(FString::Printf(TEXT("Phase %d stops the music so the result jingle stands alone"),int32(Phase)),Is(Select(Phase),ELDMusicTrack::None));}
+
+    // The Boss loop is independent of fog and camera zoom; only the listener position and public acoustic facts matter.
+    Public.Phase=ELDMatchPhase::Development;Public.Timeline.Stage=ELDMatchStage::Field;Public.Boss.Phase=ELDBossPhase::Alive;
+    FLDBossMusicView BossMusic;BossMusic.Generation=Public.Generation;
+    BossMusic.StartedAtMs=100000;BossMusic.LastHitAtMs=102000;BossMusic.PositionCm=FVector(100,200,300);
+    FLDMusicInput BossInput;BossInput.Public=&Public;BossInput.BossMusic=&BossMusic;BossInput.bClock=true;BossInput.NowMs=106999;
+    auto BossAt=[&](double Distance) { return LDAudio::SelectBossMusic(BossInput,BossMusic.PositionCm+FVector(Distance,0,0)); };
+    TestEqual(TEXT("At the Boss the loop is full volume"),BossAt(0).Gain,1.f);
+    TestEqual(TEXT("Ten metres is still full volume"),BossAt(1000).Gain,1.f);
+    TestEqual(TEXT("Twenty metres is half volume"),BossAt(2000).Gain,.5f);
+    TestTrue(TEXT("Just inside thirty metres remains audible"),BossAt(2999).Gain>0.f);
+    TestEqual(TEXT("Thirty metres is silent"),BossAt(3000).Gain,0.f);
+    TestEqual(TEXT("Beyond thirty metres is silent"),BossAt(4000).Gain,0.f);
+    TestTrue(TEXT("Entering hearing range joins the same loop instead of starting it again"),
+        BossAt(2000).Generation==Public.Generation&&BossAt(2000).StartedAtMs==100000&&FMath::IsNearlyEqual(BossAt(2000).StartSec,6.999f));
+    BossInput.NowMs=107000;
+    TestEqual(TEXT("Exactly five seconds after the last hit the loop stops"),BossAt(0).Gain,0.f);
+    BossMusic.LastHitAtMs=107000;
+    TestEqual(TEXT("Another hit renews the audible window"),BossAt(0).Gain,1.f);
+    TestEqual(TEXT("Renewing the window does not restart the music"),BossAt(0).StartedAtMs,int64(100000));
+    BossInput.NowMs=106999;
+    TestEqual(TEXT("A future hit cannot start music"),BossAt(0).Gain,0.f);
+    BossInput.NowMs=107000;BossInput.bClock=false;
+    TestEqual(TEXT("No shared clock means no Boss music"),BossAt(0).Gain,0.f);
+    BossInput.bClock=true;BossInput.bFrontend=true;
+    TestEqual(TEXT("The frontend never plays Boss music"),BossAt(0).Gain,0.f);
+    BossInput.bFrontend=false;BossMusic.Generation++;
+    TestEqual(TEXT("An acoustic projection from another match is silent"),BossAt(0).Gain,0.f);
+    BossMusic.Generation=Public.Generation;
+    for (const ELDBossPhase Phase:{ELDBossPhase::Pending,ELDBossPhase::Down,ELDBossPhase::Left})
+    {Public.Boss.Phase=Phase;TestEqual(TEXT("An absent or dead Boss is silent"),BossAt(0).Gain,0.f);}
+    Public.Boss.Phase=ELDBossPhase::Alive;
+    for (const ELDMatchPhase Phase:{ELDMatchPhase::Rest,ELDMatchPhase::Results,ELDMatchPhase::Resetting})
+    {Public.Phase=Phase;TestEqual(TEXT("Leaving the field stops Boss music"),BossAt(0).Gain,0.f);}
+    Public.Phase=ELDMatchPhase::Development;Public.Timeline.Stage=ELDMatchStage::FinalField;
+    TestEqual(TEXT("The final field cannot play an old Boss loop"),BossAt(0).Gain,0.f);
 
     // Ambience: the nearest marker's bed in a rest or a field, Street without markers, none outside the match's stages.
     const TArray<FLDAmbienceMarker> Markers={{FVector2D(0,0),ELDAmbience::Street},{FVector2D(5000,0),ELDAmbience::Coast},

@@ -154,6 +154,25 @@ bool FLDBossRulesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Once the memory runs out the nearest contender in aggro is the target again"), Decision.Target == BodyOf(2)
         && State.Attackers.IsEmpty());
 
+    FLDBossState Sounding = MakeState();
+    Sounding.Spawned(BossBody(Sounding), Appear);
+    Sounding.NoteAttack(BodyOf(7),Appear+100,false);
+    TestFalse(TEXT("Control-only retaliation does not start the damage soundtrack"),Sounding.Music.IsPlayingAt(Appear+100));
+    Sounding.NoteAttack(BodyOf(7),Appear+1000,true);
+    TestTrue(TEXT("A damaging hit starts the Boss soundtrack"),Sounding.Music.IsPlayingAt(Appear+1000));
+    Sounding.NoteAttack(BodyOf(7),Appear+2000,true);
+    TestEqual(TEXT("Repeated hits keep the original loop start"),Sounding.Music.StartedAtMs,Appear+1000);
+    TestTrue(TEXT("The last hit keeps the soundtrack for 4999 ms"),Sounding.Music.IsPlayingAt(Appear+6999));
+    TestFalse(TEXT("The last hit times out at exactly 5000 ms"),Sounding.Music.IsPlayingAt(Appear+7000));
+    Sounding.NoteAttack(BodyOf(7),Appear+8000,true);
+    TestEqual(TEXT("A fresh engagement restarts the soundtrack"),Sounding.Music.StartedAtMs,Appear+8000);
+    Sounding.NoteAttack(BodyOf(7),Appear+7000,true);
+    TestEqual(TEXT("An older hit cannot move the audio clock backward"),Sounding.Music.LastHitAtMs,Appear+8000);
+    Sounding.Died(BossBody(Sounding),BodyOf(7).Victim.EntityId,Appear+8500);
+    TestEqual(TEXT("Death immediately clears the soundtrack"),Sounding.Music.StartedAtMs,int64(0));
+    Sounding.NoteAttack(BodyOf(7),Appear+9000,true);
+    TestEqual(TEXT("A late hit after death cannot start the soundtrack"),Sounding.Music.StartedAtMs,int64(0));
+
     // The public view follows the phase; the death happens once.
     FString Error;
     FLDBossState Pending = MakeState();

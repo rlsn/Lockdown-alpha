@@ -25,6 +25,24 @@ ELDMusicTrack LDAudio::FarmTrack(uint32 Generation, uint8 FieldSegment)
     return Farms[(First + Stride * FieldSegment) % Count];
 }
 
+FLDBossMusicRequest LDAudio::SelectBossMusic(const FLDMusicInput& Input, const FVector& Listener)
+{
+    FLDBossMusicRequest Out;
+    if (Input.bFrontend || !Input.Public || !Input.Public->Generation || !Input.bClock || Listener.ContainsNaN()
+        || Input.Public->Phase != ELDMatchPhase::Development || Input.Public->Timeline.Stage != ELDMatchStage::Field
+        || Input.Public->Boss.Phase != ELDBossPhase::Alive)
+    { return Out; }
+    if (!Input.BossMusic || Input.BossMusic->Generation != Input.Public->Generation) { return Out; }
+    const FLDBossMusicView& Music = *Input.BossMusic;
+    if (!Music.IsPlayingAt(Input.NowMs) || Music.PositionCm.ContainsNaN()) { return Out; }
+    Out.Generation = Input.Public->Generation;
+    Out.StartedAtMs = Music.StartedAtMs;
+    Out.StartSec = float(Input.NowMs - Music.StartedAtMs) / 1000.f;
+    Out.Gain = float(FMath::Clamp((FLDBossMusicView::OuterRadiusCm - FVector::Distance(Listener, Music.PositionCm))
+        / (FLDBossMusicView::OuterRadiusCm - FLDBossMusicView::InnerRadiusCm), 0., 1.));
+    return Out;
+}
+
 ELDAmbience LDAudio::SelectAmbience(const FLDMusicInput& Input, const FVector2D& Listener, TConstArrayView<FLDAmbienceMarker> Markers)
 {
     if (!BedsPlay(Input)) { return ELDAmbience::Count; }

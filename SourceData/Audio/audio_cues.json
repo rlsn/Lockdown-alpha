@@ -5042,6 +5042,15 @@
       "volume": 0.5,
       "purpose": "One of the five farm loops a timed field segment picks",
       "provenance": "Supplied by the project owner in the 2026-12-06 BGM request; not a third-party pack. The file is the supplied track with its leading and trailing silence trimmed (to -50 dBFS, a 10 ms fade-in and a 0.25 s tail faded out) and re-encoded to Ogg Vorbis, so its loop has no gap."
+    },
+    {
+      "track": "BossCombat",
+      "source": "Music/boss_combat.ogg",
+      "sha256": "c909545f3a669df89411b3367d2b2e513abd6b3cfbf833128876ac969da8f164",
+      "loop": true,
+      "volume": 0.333403,
+      "purpose": "Roaming Boss combat loop, audible through fog within 30 m; stops five seconds after its last hit",
+      "provenance": "Supplied by the project owner as X-2129928462798663753.mp3 in the 2026-12-09 Boss audio request. Leading and trailing silence trimmed at -50 dBFS, with a 10 ms fade-in and a 0.25 s fade-out, resampled to 48 kHz and encoded as Ogg Vorbis."
     }
   ]
 }

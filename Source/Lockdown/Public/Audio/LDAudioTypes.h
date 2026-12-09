@@ -264,9 +264,8 @@ enum class ELDAudioCue : uint8
     Count UMETA(Hidden)
 };
 
-// Background music tracks (#94). Like cues they are local 2D presentation, chosen only from the room-public match phase
-// and the shared authority clock. Numbers are stable technical identities, as for cues. Every track loops; a match stage
-// plays one track throughout (LDAudio::SelectMusic).
+// Music tracks (#94), local 2D presentation with stable technical identities. Every track loops; a match stage
+// plays one background track (LDAudio::SelectMusic). BossCombat is a separate, owner-directed proximity layer.
 UENUM()
 enum class ELDMusicTrack : uint8
 {
@@ -282,6 +281,8 @@ enum class ELDMusicTrack : uint8
     Farm1,
     Farm2,
     Farm3,
+    // Fog-independent proximity loop while the roaming Boss is being hit; not part of the farm pool.
+    BossCombat,
     Count UMETA(Hidden)
 };
 
