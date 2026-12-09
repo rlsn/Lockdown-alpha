@@ -3222,7 +3222,7 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
                 const float X=ChipX+(ChipX>NX?4.f:0.f)*U,Room=float(Row.Max.X)-14.f*U-X;
                 if(Room>40.f*U)
                 {
-                    const FString Line=OneLine(bRecipe?FString(TEXT("◆ "))+Host.RecipeHint:Host.Behavior,Font,Room-(bRecipe?12.f:0.f)*U);
+                    const FString Line=OneLine(bRecipe?FString(TEXT("＋ "))+Host.RecipeHint:Host.Behavior,Font,Room-(bRecipe?12.f:0.f)*U);
                     if(bRecipe)
                     {
                         const FBox2D Chip(FVector2D(X,Row.Min.Y+36.f*U),FVector2D(X+WidthOf(Line,Font)+12.f*U,Row.Min.Y+56.f*U));

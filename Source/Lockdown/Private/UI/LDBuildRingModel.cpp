@@ -138,6 +138,8 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
     const FLDDemoContentDefinitions* Content=In.Content;
     if(!Progression||!Progression->bValid||!In.Storage||!Content){return View;}
     View.bValid=true;
+    // PV-04: every figure on the build page reads the permanent stats; temporary terms belong to the fight.
+    const LDHUD::FCardStats& Lasting=In.Lasting?*In.Lasting:In.Stats;
     const LDHUD::FStorageView& Storage=*In.Storage;
     const FLDGrowthBuild Build=LDProgression::BuildFromView(*Content,*Progression);
     View.Level=Progression->Level;
@@ -183,8 +185,8 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             const LDHUD::FComposedIcon Composed=LDHUD::ComposedIcon(Content,Progression,Host.Active);
             if(!Composed.BaseIconId.IsEmpty()){Host.IconId=Composed.BaseIconId;}
             Host.bNonAttack=LDHUD::IsNonAttack(*Progression,Host.Active);
-            const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,In.Stats,Held,Host.bNonAttack,HeldElements);
-            Host.Behavior=LDHUD::CraftBehavior(*Content,*Crafted,In.Stats,Held,Host.bNonAttack,HeldElements);
+            const LDHUD::FCraftDescription Craft=LDHUD::CraftDescription(*Content,*Crafted,Lasting,Held,Host.bNonAttack,HeldElements);
+            Host.Behavior=LDHUD::CraftBehavior(*Content,*Crafted,Lasting,Held,Host.bNonAttack,HeldElements);
             if(const FLDDemoRecipeDefinition* Matched=LDSkillCraft::MatchRecipe(Content->Recipes,Host.Mode,Held,HeldElements)){Host.Recipe=Matched->Id;}
             if(const LDHUD::FRecipeHint Hint=LDHUD::RecipeOneAway(*Content,Host.Mode,Held,HeldElements);Hint.IsValid())
             {
@@ -205,14 +207,14 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
                 Host.bNonAttack?Content->Parameters.NonAttack.CostBp:10000);
         }
         if(!Column){continue;}
-        for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add(RingCard(Content,In.Stats,Entry.Card,Entry.Keys,Entry.Copies));}
+        for(const LDHUD::FEquippedView& Entry:Column->Entries){Host.Cards.Add(RingCard(Content,Lasting,Entry.Card,Entry.Keys,Entry.Copies));}
         // A skill row lists its element cards first; the page draws a rule before the other build cards.
         Host.Cards.StableSort([](const FCard& A,const FCard& B){return A.Group==ECardGroup::Element&&B.Group!=ECardGroup::Element;});
     }
     // The library: every stored definition once, by group, the storage's order within each.
     for(const LDHUD::FStoredView& Stored:Storage.Stored)
     {
-        FCard Card=RingCard(Content,In.Stats,Stored.Card,Stored.Keys,Stored.Copies);
+        FCard Card=RingCard(Content,Lasting,Stored.Card,Stored.Keys,Stored.Copies);
         Card.bFresh=Stored.bFresh;
         RingTarget(*Content,Build,*Progression,In.Keys,Card.Definition,Card.Target,Card.TargetHost);
         View.Hand.Add(MoveTemp(Card));
@@ -258,7 +260,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
         Batch.Offer=Offer.OfferId;Batch.Source=BatchSource(Offer);Batch.Kind=BatchKind(Offer.Source);
         for(const FName Id:Offer.Options)
         {
-            const LDHUD::FCardFaceView Face=LDHUD::CardFace(Id,Content,In.Stats);
+            const LDHUD::FCardFaceView Face=LDHUD::CardFace(Id,Content,Lasting);
             FOption& Option=Batch.Options.AddDefaulted_GetRef();
             Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Form=Face.Form;
             RingTarget(*Content,Build,*Progression,In.Keys,Id,Option.Target,Option.TargetHost);
@@ -272,7 +274,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
                 continue;
             }
             Option.Needs=LDHUD::CardNeeds(Content,Id);
-            const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,*Progression,Content,In.Lasting?*In.Lasting:In.Stats,In.Keys);
+            const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,*Progression,Content,Lasting,In.Keys);
             // The suggested row when it takes the card, else the first that does; with none, the suggested (or first open)
             // row's reason.
             const int32 Host=Option.TargetHost;
@@ -299,7 +301,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             if(Row.Kind==ELDShopItemKind::None){continue;}
             FShopItem& Item=View.Shop.AddDefaulted_GetRef();
             Item.Slot=Slot;Item.Kind=Row.Kind;Item.Id=Row.DefinitionId;Item.Price=Row.Price;Item.bSold=Row.bSold;
-            const LDHUD::FCardFaceView Face=LDHUD::CardFace(Row.DefinitionId,Content,In.Stats);
+            const LDHUD::FCardFaceView Face=LDHUD::CardFace(Row.DefinitionId,Content,Lasting);
             Item.Name=Face.bKnown?Face.Name:LDHUD::ContentName(Content,Row.DefinitionId.ToString());
             Item.IconId=Face.bKnown?Face.IconId:LDHUD::ContentIconId(Content,Row.DefinitionId.ToString());
             Item.Note=Face.SentencePlain;

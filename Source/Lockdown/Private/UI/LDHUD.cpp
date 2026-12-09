@@ -2116,8 +2116,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     // Local presentation time for fades, flashes and pulses; it is never compared with an authority deadline.
     const double UiNow=GetWorld()->GetRealTimeSeconds();
     if(bOwnMatch&&bAlive&&O.Life!=0&&bClock&&(LifeSeenMatch!=O.Match||LifeSeenLife!=O.Life)){LifeSeenMatch=O.Match;LifeSeenLife=O.Life;LifeSeenAliveMs=NowMs;}
-    // Settings draws below this widget, so the HUD steps aside while it is open; the in-match menu card keeps the play
-    // corners (ApplyMenuCover clears the centre after this build) and only the result screen gives way to it.
+    // Settings draws its scrim and page above this widget; like the in-match menu card it keeps the play corners
+    // (ApplyMenuCover clears the centre after this build) and only the result screen gives way.
     const LDHUD::FMenuCover Cover=LDHUD::MenuCover(PC->ControlsUI&&PC->ControlsUI->IsOpen(),PC->RootUI&&PC->RootUI->IsMenuOpen());
     const bool Overlay=!Cover.bResult;
     const bool bShow=Playing&&Cover.bPlayHud;
@@ -2224,7 +2224,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             const int64 PerSegment=Content?Content->Parameters.KillPointsPerSegment:0;
             // The final field pays no kill points at all (LDGrowthDirector), so it never says the cap was reached.
             const bool bFinalField=Public.Timeline.Stage==ELDMatchStage::FinalField||Public.Showdown.bStarted;
-            if(++OwnKillsInSegment==PerSegment&&PerSegment>0&&!bFinalField){PushNotice(LDTerms::KillPointsCapped(PerSegment),ENoticeTone::Info);}
+            if(++OwnKillsInSegment<=PerSegment&&!bFinalField)
+            {
+                PushNotice(OwnKillsInSegment==PerSegment?LDTerms::KillPointsCapped(PerSegment):LDTerms::KillPointsLeft(PerSegment-OwnKillsInSegment),ENoticeTone::Info);
+            }
         }
         else if(Event.Kind==LDWorldFeedback::EKind::LevelUp)
         {

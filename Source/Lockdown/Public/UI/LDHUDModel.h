@@ -61,7 +61,7 @@ namespace LDHUD
     };
     // The clock bucket of a sample: real seconds in steps of 1/ReadModelClockHz while timed text shows, otherwise -1.
     LOCKDOWN_API int64 ReadModelClock(double RealSeconds,bool bTimed);
-    // What an open menu or Settings leaves of the in-match HUD (UI-01, mock B3). Settings covers all of it. The in-match menu
+    // What an open menu or Settings leaves of the in-match HUD (UI-01, mock B3). Settings draws its scrim and page over the HUD: the play corners and world labels stay, dimmed. The in-match menu
     // is a card at the top centre with the match running on around it: the play corners (score bug and roster with the clock,
     // minimap, own band and its notices, the kill feed) and the world labels stay; the centre layers step aside, and so
     // does the result screen.
@@ -862,7 +862,7 @@ namespace LDHUD
     {
         FString DeltaSummary;
         TArray<FString> AttributeLines;
-        // "◆◆◇ 15/26 · 下一档【回本】", or the held top tier.
+        // "●●○ 15/26 · 下一档【回本】", or the held top tier.
         FString MilestoneProgress;
         // The next tier's rule, or the top tier's once all three are held: "【回本】用生命付出的代价……".
         FString MilestoneRule;

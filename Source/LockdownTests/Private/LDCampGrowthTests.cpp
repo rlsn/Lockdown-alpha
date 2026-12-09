@@ -117,9 +117,9 @@ bool FLDCampGrowthBandTest::RunTest(const FString& Parameters)
     // 3. The tier shows as diamonds before the name, never as colour.
     bGood &= TestTrue(TEXT("Low has no mark, High one diamond, Elite two, Ancient three, the Boss none"),
         FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Low))).IsEmpty()
-        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::High))) == TEXT("◆ ")
-        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Elite))) == TEXT("◆◆ ")
-        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Ancient))) == TEXT("◆◆◆ ")
+        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::High))) == TEXT("★ ")
+        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Elite))) == TEXT("★★ ")
+        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Ancient))) == TEXT("★★★ ")
         && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Boss))).IsEmpty());
     // 4. A segment's stage is the stage of every life spawned in it.
     for (const int64 SinceMs : {int64(1), int64(159999), int64(160000), int64(359999), int64(360000), int64(599999), int64(600000)})

@@ -425,6 +425,9 @@ inline constexpr TCHAR UnknownVictim[]=TEXT("对面");
 inline FString KillLine(const FString& Killer,const FString& Victim){return Killer+TEXT(" 把 ")+Victim+TEXT(" 淫了");}
 // The feed's kill row verb, between the cause cell and the victim ("A [技能] 淫了 B").
 inline constexpr TCHAR KillVerb[]=TEXT("淫了");
+// An earlier point-paying kill of the segment counts what is left.
+inline FString KillPointsLeft(int64 Left)
+{return FString::Printf(TEXT("人头加点到手 · 这段野外还能拿 %lld 次"),Left);}
 // The segment's last kill that pays a point (REWARD.KillPointsPerSegment): later kills this segment pay only 流量.
 inline FString KillPointsCapped(int64 PerSegment)
 {return FString::Printf(TEXT("这段野外前 %lld 个人头的加点拿满了 · 再淫只给%s"),PerSegment,Experience);}

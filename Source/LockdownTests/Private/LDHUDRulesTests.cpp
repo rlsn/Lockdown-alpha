@@ -1192,9 +1192,13 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     // The hover card's live formulas over the approved catalog: a bleed card's total (level-grown base + AD share) with its
     // ticks, doubled by a second copy and grown by level; the damage-to-shield cap from max HP; the burn layers; and a
     // 非攻击 place that zeroes the damage as the server does.
+    // A stat name missing from the display table shows its id and reports once per process, so whether this test sees the
+    // report depends on the test order. A probe id no other test reads makes it occur either way.
+    AddExpectedMessage(TEXT("LD_HUD_DISPLAY_TEXT_MISSING"),ELogVerbosity::Error,EAutomationExpectedMessageFlags::Contains,0,false);
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
+    {FString ProbeText;LDHUD::ContentText(&Content,TEXT("hud_card_formula_probe"),false,ProbeText);}
     // Round stats: 100 AD, 100 AP and 1000 max HP make each ratio's share its basis points in P2.
     LDHUD::FCardStats L1;L1.Level=1;L1.ADP2=10000;L1.APP2=10000;L1.MaxHPP2=100000;L1.BonusMaxHPP2=0;L1.ResistP2=0;
     LDHUD::FCardStats L10=L1;L10.Level=10;
@@ -2724,7 +2728,7 @@ bool FLDHUDAttributeViewTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// UI-01 (mock B3): the in-match menu card keeps the play corners and the world labels; only Settings covers the whole HUD.
+// UI-01 (mock B3): the in-match menu card and Settings keep the play corners and the world labels.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDMenuCoverTest,"Lockdown.Rules.HUDMenuCover",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDMenuCoverTest::RunTest(const FString&)
 {
@@ -2736,8 +2740,8 @@ bool FLDHUDMenuCoverTest::RunTest(const FString&)
     for(const bool bMenu:{false,true})
     {
         const LDHUD::FMenuCover FullCover=LDHUD::MenuCover(true,bMenu);
-        TestTrue(TEXT("Settings covers the whole HUD and the world labels"),
-            !FullCover.bPlayHud&&!FullCover.bWorldLabels&&!FullCover.bCentreLayers&&!FullCover.bResult);
+        TestTrue(TEXT("Settings keeps the play corners and the world labels, and clears the centre and the result"),
+            FullCover.bPlayHud&&FullCover.bWorldLabels&&!FullCover.bCentreLayers&&!FullCover.bResult);
     }
     return true;
 }

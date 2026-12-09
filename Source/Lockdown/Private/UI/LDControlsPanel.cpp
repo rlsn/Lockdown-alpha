@@ -286,7 +286,8 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
         auto* Canvas=Tree->ConstructWidget<UCanvasPanel>();Tree->RootWidget=Canvas;
         // The world keeps running under Settings (MOVEMENT_INPUT_AND_CAMERA input ownership); the scrim only separates the page from it.
         auto* Scrim=Tree->ConstructWidget<UBorder>();Scrim->SetBrush(FSlateColorBrush(FLinearColor::White));Scrim->SetBrushColor(ScrimColor);
-        Scrim->SetVisibility(ESlateVisibility::HitTestInvisible);
+        // The HUD stays drawn under the scrim; the scrim takes the pointer so nothing under it is clicked.
+        Scrim->SetVisibility(ESlateVisibility::Visible);
         auto* ScrimSlot=Canvas->AddChildToCanvas(Scrim);ScrimSlot->SetAnchors(FAnchors(0,0,1,1));ScrimSlot->SetOffsets(FMargin(0));
         auto* Main=Tree->ConstructWidget<UVerticalBox>();
         // A fixed reading width centred on any desktop aspect; the height follows the window and each page scrolls.

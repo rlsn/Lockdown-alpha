@@ -217,7 +217,7 @@ void ALDPlayerController::ToggleControlsPanel()
     {
         ControlsUI=CreateWidget<ULDControlsPanel>(this);
         if (!ControlsUI) { UE_LOG(LogLDUI,Error,TEXT("LD_DEMO_CONTROLS_CREATION_FAILED")); return; }
-        ControlsUI->AddToViewport(25);
+        ControlsUI->AddToViewport(35);
     }
     ControlsUI->Open();
 }

@@ -38,8 +38,6 @@ int64 LDHUD::ReadModelClock(double RealSeconds,bool bTimed)
 LDHUD::FMenuCover LDHUD::MenuCover(bool bSettingsOpen,bool bMenuOpen)
 {
     FMenuCover Cover;
-    Cover.bPlayHud=!bSettingsOpen;
-    Cover.bWorldLabels=!bSettingsOpen;
     Cover.bCentreLayers=!bSettingsOpen&&!bMenuOpen;
     Cover.bResult=!bSettingsOpen&&!bMenuOpen;
     return Cover;
@@ -2580,7 +2578,7 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
         const int32 Points=CurrentPoints+FMath::Max(0,CardPoints);
         Out.Tier=LDMilestones::TierFor(M,Points);
         FString Pips;
-        for(int32 Tier=1;Tier<=LDMilestones::TopTier;++Tier){Pips+=Tier<=Out.Tier?TEXT("◆"):TEXT("◇");}
+        for(int32 Tier=1;Tier<=LDMilestones::TopTier;++Tier){Pips+=Tier<=Out.Tier?TEXT("●"):TEXT("○");}
         const int32 Next=FMath::Min(Out.Tier+1,LDMilestones::TopTier);
         const int32 Shown=Out.Tier>=LDMilestones::TopTier?Out.Tier:Next;
         Out.MilestoneProgress=Out.Tier>=LDMilestones::TopTier
