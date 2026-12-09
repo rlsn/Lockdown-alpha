@@ -45,7 +45,7 @@ namespace LDMinimap
     // map grants no height and no target; a move is still validated against the ground surface below.
     LOCKDOWN_API FVector ClampToGround(const FVector& World,const FBox2D& Ground);
     // Death spawn-choice badges on the minimap: 14 px visual radius, 22 px click hit radius around each candidate centre.
-    constexpr double SpawnBadgeRadius=14.;
+    constexpr double SpawnBadgeRadius=8.;
     constexpr double SpawnBadgeHitRadius=22.;
     LOCKDOWN_API int32 HitSpawnCandidate(const FView& View,const FVector2D& Local,TConstArrayView<FVector> CandidatesCm);
     // The hover tag's mark: the index of the mark (centre, hit radius) nearest Local among those whose radius reaches it,

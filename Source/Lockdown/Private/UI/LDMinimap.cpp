@@ -1493,7 +1493,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 const FLinearColor Gold(FColor(0xFA,0xCC,0x15));
                 const FLinearColor Emerald(FColor(0x10,0xB9,0x81));
                 const FLinearColor DarkFill(FColor(0x0F,0x17,0x2A));
-                const FSlateFontInfo BadgeFont=LDUIFonts::Font(LDUIFonts::ERole::Number,14);
+                const FSlateFontInfo BadgeFont=LDUIFonts::Font(LDUIFonts::ERole::Number,10);
                 FSlateRenderer* Renderer=FSlateApplication::IsInitialized()?FSlateApplication::Get().GetRenderer():nullptr;
                 const TSharedPtr<FSlateFontMeasure> FontMeasure=Renderer?TSharedPtr<FSlateFontMeasure>(Renderer->GetFontMeasureService()):nullptr;
                 const int32 Count=FMath::Min(Choice.Count,Own.Pacing.SpawnCandidateCm.Num());
@@ -1505,18 +1505,18 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     // The spawn button under the pointer: a widening white ring around its candidate.
                     if(PC->HUDUI&&PC->HUDUI->HoveredSpawnCandidate()==Index)
                     {
-                        const float Ring=float(LDMinimap::SpawnBadgeRadius)+4.f+12.f*HaloPhase;
+                        const float Ring=float(LDMinimap::SpawnBadgeRadius)+3.f+7.f*HaloPhase;
                         TArray<FVector2f> Hover;Hover.Reserve(25);
                         for(int32 Step=0;Step<=24;++Step)
                         {
                             const float Angle=float(UE_DOUBLE_TWO_PI*Step/24.);
                             Hover.Add(At+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*Ring);
                         }
-                        Lines(14,Hover,FLinearColor::White.CopyWithNewOpacity(1.f-.7f*HaloPhase),3.f);
+                        Lines(14,Hover,FLinearColor::White.CopyWithNewOpacity(1.f-.7f*HaloPhase),2.f);
                     }
                     if(bChosen)
                     {
-                        const float HaloRadius=float(LDMinimap::SpawnBadgeRadius)+10.f*HaloPhase;
+                        const float HaloRadius=float(LDMinimap::SpawnBadgeRadius)+6.f*HaloPhase;
                         TArray<FVector2f> Halo;Halo.Reserve(25);
                         for(int32 Step=0;Step<=24;++Step)
                         {
@@ -1529,7 +1529,7 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     }
                     else
                     {
-                        const float PulseRim=Diameter+2.f*Breath;
+                        const float PulseRim=Diameter+1.f*Breath;
                         Disc(14,At,PulseRim+2.f,Ink);
                         Disc(15,At,PulseRim,Emerald.CopyWithNewOpacity(.82f+.18f*Breath));
                         Disc(16,At,Diameter-4.f,DarkFill.CopyWithNewOpacity(.96f));
@@ -1546,8 +1546,8 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             {
                 const int32 Locked=Own.Pacing.SpawnCandidateCm.IsValidIndex(Own.Pacing.SpawnChosen)?Own.Pacing.SpawnChosen:0;
                 const FVector2f At=Spot(Own.Pacing.SpawnCandidateCm[Locked]);
-                Disc(14,At,14.f,Ink);Disc(15,At,11.f,FLinearColor(FColor(0xFA,0xCC,0x15)));
-                Named(At,7.f,LDTerms::SpawnCandidate(Locked));
+                Disc(14,At,11.f,Ink);Disc(15,At,8.f,FLinearColor(FColor(0xFA,0xCC,0x15)));
+                Named(At,6.f,LDTerms::SpawnCandidate(Locked));
             }
         }
         // The hover tag: the mark under the pointer names itself on a small panel above it, kept inside the frame.
