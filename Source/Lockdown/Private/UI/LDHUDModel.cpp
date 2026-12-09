@@ -4465,16 +4465,21 @@ TArray<FString> LDHUD::WrapFormulaLine(const FString& Line,float MaxWidth,TFunct
         }
     }
     // Break points: the index the next piece starts at (a separator's space is dropped, a comma stays on its line).
-    TArray<int32> Breaks;
+    TArray<int32> Breaks,TermBreaks;
     for(int32 Index=1;Index+2<Line.Len();++Index)
     {
-        if(InTerm[Index]||Line[Index]!=TEXT(' ')||Line[Index+2]!=TEXT(' ')){continue;}
+        // Inside a term only its own " × " factor, and only when the term cannot fit whole: the stat keeps its "(5099)".
+        if(InTerm[Index]&&Line[Index]==TEXT(' ')&&Line[Index+1]==TCHAR(0x00D7)&&Line[Index+2]==TEXT(' ')){TermBreaks.Add(Index);}
+        // A line's own leading sign ("  + 15% ...") is not a break: nothing stands before it.
+        if(InTerm[Index]||Line[Index]!=TEXT(' ')||Line[Index+2]!=TEXT(' ')||Line.Left(Index).TrimStart().IsEmpty()){continue;}
         const TCHAR Mark=Line[Index+1];
         if(Mark==TEXT('+')||Mark==TEXT('=')||Mark==TCHAR(0x00D7)||Mark==TCHAR(0x00B7)||Mark==TCHAR(0x2192)){Breaks.Add(Index);}
     }
     for(int32 Index=0;Index+1<Line.Len();++Index)
     {
         if(!InTerm[Index]&&(Line[Index]==TCHAR(0xFF0C)||Line[Index]==TCHAR(0xFF1B))){Breaks.Add(Index+1);}
+        // In front of a full-width bracket that opens a group ("范围 +（生命上限 (5099) × 0.0002）").
+        if(Index>0&&!InTerm[Index]&&Line[Index]==TCHAR(0xFF08)&&Line[Index-1]!=TEXT(' ')){Breaks.Add(Index);}
     }
     Breaks.Sort();
     int32 Indent=0;
@@ -4493,12 +4498,21 @@ TArray<FString> LDHUD::WrapFormulaLine(const FString& Line,float MaxWidth,TFunct
             if(Measure(Piece)<=MaxWidth||Cut==INDEX_NONE){Cut=Break;}
             if(Measure(Piece)>MaxWidth){break;}
         }
+        if(Cut!=INDEX_NONE&&Measure(Line.Mid(Start,Cut-Start).TrimEnd())>MaxWidth)
+        {
+            for(const int32 Break:TermBreaks)
+            {
+                if(Break>Start&&Break<Cut&&Measure(Prefix+Line.Mid(Start,Break-Start).TrimEnd())<=MaxWidth){Cut=Break;}
+            }
+        }
         if(Cut==INDEX_NONE||Measure(Prefix+Line.Mid(Start))<=MaxWidth)
         {
             Out.Add(Prefix+Line.Mid(Start));
             break;
         }
-        Out.Add(Prefix+Line.Mid(Start,Cut-Start).TrimEnd());
+        const FString Piece=Line.Mid(Start,Cut-Start).TrimEnd();
+        // The continuation indent goes when only it would push the piece past the width.
+        Out.Add(Measure(Prefix+Piece)>MaxWidth&&Measure(Piece)<=MaxWidth?Piece:Prefix+Piece);
         Start=Cut;
         while(Start<Line.Len()&&Line[Start]==TEXT(' ')){++Start;}
         Prefix=Lead;
@@ -6007,11 +6021,12 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     }
     if(bDamage&&Craft.Numbers.DamageP2>0)
     {
-        Add(FString::Printf(TEXT("%s %s（暴击、对方抗性另算）"),LDTerms::Damage,*DamageText(Craft.Numbers.DamageP2)),EFormulaKind::Head);
+        Add(FString::Printf(TEXT("%s %s（暴击与减伤前）"),LDTerms::Damage,*DamageText(Craft.Numbers.DamageP2)),EFormulaKind::Head);
         if(BaseP2>0){Add(TEXT("  基础 ")+HudPoints(BaseP2),EFormulaKind::Plain);}
         const auto Share=[&](int64 RatioBp,const FString& Name,int64 NowP2,int64 LastingP2)
         {
-            if(RatioBp<=0){return;}
+            // A share of a stat the owner has none of adds nothing: no line.
+            if(RatioBp<=0||(NowP2<=0&&LastingP2<=0)){return;}
             FString Value=FString::Printf(TEXT("%lld"),(NowP2+50)/100);
             if(bLasting&&NowP2!=LastingP2)
             {

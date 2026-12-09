@@ -4070,8 +4070,12 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Every piece fits"),bFits);
         TestTrue(TEXT("A continuation keeps the indent and two more spaces"),Pieces.Num()>=2&&Pieces[1].StartsWith(TEXT("    "))&&!Pieces[1].StartsWith(TEXT("     ")));
         TestTrue(TEXT("A line that fits is untouched"),LDHUD::WrapFormulaLine(TEXT("伤害 50"),20.f,Count)==TArray<FString>({TEXT("伤害 50")}));
-        const TArray<FString> Comma=LDHUD::WrapFormulaLine(TEXT("范围 +（生命上限 (5099) × 0.0002），每份最多 +100%"),24.f,Count);
+        const TArray<FString> Comma=LDHUD::WrapFormulaLine(TEXT("范围 +（生命上限 (5099) × 0.0002），每份最多 +100%"),30.f,Count);
         TestTrue(TEXT("A full-width comma is a break, kept on its line"),Comma.Num()==2&&Comma[0].EndsWith(TEXT("，"))&&Comma[1].Contains(TEXT("每份最多")));
+        const TArray<FString> Factor=LDHUD::WrapFormulaLine(TEXT("范围 +（生命上限 (5099) × 0.0002），每份最多 +100%"),16.f,Count);
+        TestTrue(TEXT("A term too wide alone breaks only before its own factor"),Factor.ContainsByPredicate([](const FString& Piece){return Piece.TrimStart().StartsWith(TEXT("（生命上限 (5099)"))&&!Piece.Contains(TEXT("0.0002"));}));
+        const TArray<FString> Lead=LDHUD::WrapFormulaLine(TEXT("  + 15% 额外生命上限 (2364) → 354.6"),24.f,Count);
+        TestTrue(TEXT("A line's leading sign is no break: no empty piece"),Lead.Num()==2&&Lead[0].TrimStart().StartsWith(TEXT("+"))&&!Lead[1].TrimStart().IsEmpty());
         TestEqualSensitive(TEXT("A kind's plain runs take its tag, attributes keep theirs"),LDHUD::FormulaMarkup(TEXT("× 150% 蓄力 · 30% 攻击力 (100)"),TEXT("rel")),
             FString(TEXT("<rel>× 150% 蓄力 · </><ad>30% 攻击力 (100)</>")));
     }

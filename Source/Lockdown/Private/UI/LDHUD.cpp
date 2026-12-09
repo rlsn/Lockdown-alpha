@@ -1441,7 +1441,8 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 FormulaFont=Text(TEXT(""),LDHUDStyle::TypeTiny)->GetFont();
                 ActionFormulaText=WidgetTree->ConstructWidget<URichTextBlock>();
                 BuildFormulaStyles(1.f);
-                ActionFormulaText->SetAutoWrapText(false);ActionFormulaText->SetWrapTextAt(HudDetailWidth-48.f);
+                // Its lines are broken by LDHUD::WrapFormulaLine alone: a second wrap could still cut a term.
+                ActionFormulaText->SetAutoWrapText(false);ActionFormulaText->SetWrapTextAt(0.f);
             }
             ActionFormulaPanel=WidgetTree->ConstructWidget<UBorder>();
             ActionFormulaPanel->SetBrush(HudRound(0.f,FLinearColor(1.f,1.f,1.f,.14f),1.f));
@@ -2083,8 +2084,12 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         const float Previous=AppliedScale>0?AppliedScale:1;AppliedScale=TextScale;TArray<UWidget*> All;WidgetTree->GetAllWidgets(All);
         for(auto* W:All){if(auto* Label=Cast<UTextBlock>(W)){auto Font=Label->GetFont();Font.Size=FMath::RoundToInt(Font.Size*TextScale/Previous);Label->SetFont(Font);}}
-        // The formula panel is rich text: its styles follow the same scale.
+        // The formula panel is rich text: its styles follow the same scale. The hover popup grows with the text, so its lines
+        // keep their length.
         BuildFormulaStyles(TextScale);
+        if(USizeBox* PopupWidth=ActionDetailSlot?Cast<USizeBox>(ActionDetailSlot->Content):nullptr){PopupWidth->SetWidthOverride(HudDetailWidth*TextScale);}
+        for(UTextBlock* Line:{ActionDetailName.Get(),ActionDetailSummary.Get(),ActionDetailBody.Get(),ActionDetailFooter.Get()})
+        {if(Line){Line->SetWrapTextAt(HudDetailWidth*TextScale-28.f);}}
     }
     // The docked panels own separate widget trees and follow the same preference themselves.
     for(ULDPanel* Docked:MainPanels()){Docked->ApplyTextScale(TextScale);}
@@ -3150,8 +3155,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 {Out.Append(LDHUD::WrapFormulaLine(Line,Width,[&Measure,&Font](const FString& Piece){return float(Measure->Measure(Piece,Font).X);}));}
                 return FString::Join(Out,TEXT("\n"));
             };
-            HudSetText(ActionDetailName,DetailView.Name);HudSetText(ActionDetailSummary,Wrapped(DetailView.Summary,ActionDetailSummary,HudDetailWidth-30.f));HudSetShown(ActionDetailSummary,!DetailView.Summary.IsEmpty(),ESlateVisibility::HitTestInvisible);
-            HudSetText(ActionDetailBody,Wrapped(DetailView.Body,ActionDetailBody,HudDetailWidth-30.f));HudSetShown(ActionDetailBody,!DetailView.Body.IsEmpty(),ESlateVisibility::HitTestInvisible);
+            HudSetText(ActionDetailName,DetailView.Name);HudSetText(ActionDetailSummary,Wrapped(DetailView.Summary,ActionDetailSummary,(HudDetailWidth*(AppliedScale>0.f?AppliedScale:1.f)-28.f)*.95f));HudSetShown(ActionDetailSummary,!DetailView.Summary.IsEmpty(),ESlateVisibility::HitTestInvisible);
+            HudSetText(ActionDetailBody,Wrapped(DetailView.Body,ActionDetailBody,(HudDetailWidth*(AppliedScale>0.f?AppliedScale:1.f)-28.f)*.95f));HudSetShown(ActionDetailBody,!DetailView.Body.IsEmpty(),ESlateVisibility::HitTestInvisible);
             const bool bSkillPopup=DetailIndex!=INDEX_NONE&&bHasLiveSkillDetail;
             if(ActionDetailBody)
             {
@@ -3170,12 +3175,13 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                     // Each line broken only between terms at the panel's width (LDHUD::WrapFormulaLine), then marked up in its
                     // kind's ink with each attribute in its own.
                     TSharedRef<FSlateFontMeasure> Measure=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+                    const float PopupScale=AppliedScale>0.f?AppliedScale:1.f;
                     const auto Width=[&Measure,this](const FString& Piece){return float(Measure->Measure(Piece,FormulaFont).X);};
                     TArray<FString> Marked;
                     for(int32 Index=0;Index<LiveSkillDetail.FormulaLines.Num();++Index)
                     {
                         const TCHAR* Tag=LDHUD::FormulaKindTag(LiveSkillDetail.FormulaKinds.IsValidIndex(Index)?LiveSkillDetail.FormulaKinds[Index]:LDHUD::EFormulaKind::Plain);
-                        for(const FString& Piece:LDHUD::WrapFormulaLine(LiveSkillDetail.FormulaLines[Index],HudDetailWidth-52.f,Width))
+                        for(const FString& Piece:LDHUD::WrapFormulaLine(LiveSkillDetail.FormulaLines[Index],HudDetailWidth*PopupScale-52.f,Width))
                         {Marked.Add(LDHUD::FormulaMarkup(Piece,Tag));}
                     }
                     const FText Shown=FText::FromString(FString::Join(Marked,TEXT("\n")));
