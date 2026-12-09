@@ -242,11 +242,11 @@ const TArray<FLDControlBinding>& ULDControlSettings::Definitions()
         {TEXT("QuickPick1"),TEXT("快速拿三选一 1"),EKeys::One,false,ELDKeyChord::Alt,true},
         {TEXT("QuickPick2"),TEXT("快速拿三选一 2"),EKeys::Two,false,ELDKeyChord::Alt,true},
         {TEXT("QuickPick3"),TEXT("快速拿三选一 3"),EKeys::Three,false,ELDKeyChord::Alt,true},
-        {TEXT("Spawn1"),TEXT("复活时选出生点 1"),EKeys::One,false,ELDKeyChord::Shift,true},
-        {TEXT("Spawn2"),TEXT("复活时选出生点 2"),EKeys::Two,false,ELDKeyChord::Shift,true},
-        {TEXT("Spawn3"),TEXT("复活时选出生点 3"),EKeys::Three,false,ELDKeyChord::Shift,true},
-        {TEXT("Spawn4"),TEXT("复活时选出生点 4"),EKeys::Four,false,ELDKeyChord::Shift,true},
-        {TEXT("Spawn5"),TEXT("复活时选出生点 5"),EKeys::Five,false,ELDKeyChord::Shift,true}
+        {TEXT("Spawn1"),TEXT("选复活点 1"),EKeys::One,false,ELDKeyChord::Shift,true},
+        {TEXT("Spawn2"),TEXT("选复活点 2"),EKeys::Two,false,ELDKeyChord::Shift,true},
+        {TEXT("Spawn3"),TEXT("选复活点 3"),EKeys::Three,false,ELDKeyChord::Shift,true},
+        {TEXT("Spawn4"),TEXT("选复活点 4"),EKeys::Four,false,ELDKeyChord::Shift,true},
+        {TEXT("Spawn5"),TEXT("选复活点 5"),EKeys::Five,false,ELDKeyChord::Shift,true}
     };
     return Values;
 }
@@ -408,7 +408,7 @@ bool ULDControlSettings::ValidatePreferences(FString& Error) const
     { Error = TEXT("环境音量超出 0–100% 的支持范围。"); return false; }
     if (!FMath::IsFinite(CameraPanCmPerSec) || CameraPanCmPerSec < MinCameraPanCmPerSec || CameraPanCmPerSec > MaxCameraPanCmPerSec)
     {
-        Error = FString::Printf(TEXT("镜头平移速度超出 %.0f–%.0f cm/s 的支持范围。"), MinCameraPanCmPerSec, MaxCameraPanCmPerSec);
+        Error = FString::Printf(TEXT("镜头平移速度超出 %.0f–%.0f 米/秒 的支持范围。"), MinCameraPanCmPerSec / 100.f, MaxCameraPanCmPerSec / 100.f);
         return false;
     }
     if (!IsSupportedOrientation(MinimapOrientation))
@@ -551,7 +551,7 @@ bool ULDControlSettings::SetAppliedCameraPanSpeed(float Value, FString& Error)
     { Error = TEXT("镜头平移速度未应用：只能修改当前生效的本地设置，不能修改草稿。"); return false; }
     if (!FMath::IsFinite(Value) || Value < MinCameraPanCmPerSec || Value > MaxCameraPanCmPerSec)
     {
-        Error = FString::Printf(TEXT("镜头平移速度未应用：速度必须在 %.0f–%.0f cm/s 之间。"), MinCameraPanCmPerSec, MaxCameraPanCmPerSec);
+        Error = FString::Printf(TEXT("镜头平移速度未应用：速度必须在 %.0f–%.0f 米/秒 之间。"), MinCameraPanCmPerSec / 100.f, MaxCameraPanCmPerSec / 100.f);
         return false;
     }
     CameraPanCmPerSec = Value;
@@ -797,7 +797,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
         return { ELDLocalSettingsLoadStatus::UnsupportedSchema, nullptr, PreferencesValid ? Settings : nullptr, Message };
     }
     if (Migrating && !LegacyZoomValid)
-    { return { ELDLocalSettingsLoadStatus::Corrupt, nullptr, nullptr, FString::Printf(TEXT("旧版本镜头缩放超出原有 %.0f–%.0f cm 范围，无法迁移。文件未被替换。"), LegacyMinZoom, LegacyZoomMax) }; }
+    { return { ELDLocalSettingsLoadStatus::Corrupt, nullptr, nullptr, FString::Printf(TEXT("旧版本镜头缩放超出原有 %.1f–%.1f 米 范围，无法迁移。文件未被替换。"), LegacyMinZoom / 100.f, LegacyZoomMax / 100.f) }; }
     FString MigrationNotes;
     // Retired bindings no longer reserve keys when defaults for new actions are considered.
     if (Migrating && SavedSchema <= ItemKeysSchema)
@@ -909,7 +909,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
                 Preserved + MigrationNotes };
         }
         const FString OrientationDefault = TEXT("小地图朝向使用默认值“") + MinimapOrientationLabel(Settings->MinimapOrientation) + TEXT("”，快速施法默认关闭");
-        const FString PanDefault = FString::Printf(TEXT("镜头平移速度使用默认值 %.0f cm/s，"), Settings->CameraPanCmPerSec) + OrientationDefault;
+        const FString PanDefault = FString::Printf(TEXT("镜头平移速度使用默认值 %.0f 米/秒，"), Settings->CameraPanCmPerSec / 100.f) + OrientationDefault;
         const FString Message = SavedSchema == NamelessSchema
             ? TEXT("已从旧版本设置迁移：按键、镜头与文字偏好已保留，下次保存时写入新格式。主音量使用默认值 100%，") + PanDefault
                 + TEXT("。请在开始页设置名称后再建房或加入。")
@@ -930,10 +930,10 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
         if (SavedSchema == ScoreboardlessSchema)
         { return { ELDLocalSettingsLoadStatus::Migrated, Settings, nullptr, Message + MigrationNotes }; }
         const FString ZoomNote = ZoomRaised
-            ? FString::Printf(TEXT("旧镜头距离 %.0f cm 低于当前最小值，已调整为 %.0f cm"), StoredZoom, Settings->Zoom)
-            : FString::Printf(TEXT("旧镜头距离 %.0f cm 原样保留"), Settings->Zoom);
+            ? FString::Printf(TEXT("旧镜头距离 %.1f 米 低于当前最小值，已调整为 %.1f 米"), StoredZoom / 100.f, Settings->Zoom / 100.f)
+            : FString::Printf(TEXT("旧镜头距离 %.1f 米 原样保留"), Settings->Zoom / 100.f);
         return { ELDLocalSettingsLoadStatus::Migrated, Settings, nullptr, Message + MigrationNotes + ZoomNote
-            + FString::Printf(TEXT("；如需 %.0f cm，请在设置中选择“采用推荐镜头”，只修改距离。"), LDCamera::DefaultArmLength) };
+            + FString::Printf(TEXT("；如需 %.1f 米，请在设置中选择“采用推荐镜头”，只修改距离。"), LDCamera::DefaultArmLength / 100.f) };
     }
     Settings->Phase = ELDLocalSettingsPhase::PersistenceVerified;
     return { ELDLocalSettingsLoadStatus::Loaded, Settings, nullptr, TEXT("本地偏好已加载。") };

@@ -918,7 +918,7 @@ bool FLDLocalSettingsCameraPanSpeedTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Migrated values are applied and dirty, not persistence verified or recovery gated"), Migrated.Settings
         && Migrated.Settings->GetPhase() == ELDLocalSettingsPhase::ConfirmedApplied && !Migrated.Settings->NeedsRecovery());
     TestTrue(TEXT("The schema 7 migration message names the default pan speed"),
-        Migrated.Message.Contains(TEXT("迁移")) && Migrated.Message.Contains(TEXT("镜头平移速度使用默认值 1800 cm/s")));
+        Migrated.Message.Contains(TEXT("迁移")) && Migrated.Message.Contains(TEXT("镜头平移速度使用默认值 18 米/秒")));
     TestTrue(TEXT("Loading never rewrites the schema 7 file"), OnDisk(PanlessFile));
     TestTrue(TEXT("The next verified save writes the migrated values"), Migrated.Settings && Migrated.Settings->SaveLocalSettings().IsSaved());
     TestTrue(TEXT("The rewritten file declares the current schema"),
@@ -952,7 +952,7 @@ bool FLDLocalSettingsCameraPanSpeedTest::RunTest(const FString& Parameters)
             OlderLoad.Status == ELDLocalSettingsLoadStatus::Migrated && OlderLoad.Settings && OlderLoad.Settings->GetCameraPanCmPerSec() == DefaultPan
             && OlderLoad.Settings->MasterVolume == 1.f && OlderLoad.Settings->Key(TEXT("Skill1")) == EKeys::F6 && OlderLoad.Settings->IsDirty());
         TestTrue(TEXT("The older migration message names the default pan speed"),
-            OlderLoad.Message.Contains(TEXT("迁移")) && OlderLoad.Message.Contains(TEXT("镜头平移速度使用默认值 1800 cm/s")));
+            OlderLoad.Message.Contains(TEXT("迁移")) && OlderLoad.Message.Contains(TEXT("镜头平移速度使用默认值 18 米/秒")));
         TestTrue(TEXT("Loading never rewrites an older file"), OnDisk(OlderFile));
     }
 
@@ -2225,8 +2225,8 @@ bool FLDLocalSettingsZoomMigrationTest::RunTest(const FString& Parameters)
             const auto Raised = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
             TestTrue(TEXT("An old zoom below the current minimum is raised to 1300 cm and reported"),
                 Raised.Status == ELDLocalSettingsLoadStatus::Migrated && Raised.Settings && Raised.Settings->Zoom == 1300.f
-                && Raised.Settings->IsDirty() && Raised.Message.Contains(TEXT("\u5df2\u8c03\u6574\u4e3a 1300 cm"))
-                && Raised.Message.Contains(TEXT("2250")));
+                && Raised.Settings->IsDirty() && Raised.Message.Contains(TEXT("\u5df2\u8c03\u6574\u4e3a 13.0 \u7c73"))
+                && Raised.Message.Contains(TEXT("22.5 \u7c73")));
         }
         for (const float Zoom : Kept)
         {

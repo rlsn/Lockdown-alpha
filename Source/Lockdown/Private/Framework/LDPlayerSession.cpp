@@ -44,7 +44,7 @@ void ALDPlayerController::ReturnDemoToLobby()
     const auto* Public = GetWorld()->GetGameState<ALDGameState>();
     if (!Public || !Public->MatchResult.ResultId.IsValid() || Public->MatchResult.Generation != Public->DemoLobby.Generation)
     {
-        IntentFeedback = TEXT("没有已锁定的对局结果，无法带房间返回 Lobby。");
+        IntentFeedback = TEXT("没有已锁定的对局结果，无法带全员回房间。");
         ++IntentFeedbackSerial;
         return;
     }

@@ -266,7 +266,7 @@ const UWidget* ULDStatBar::Hovered(LDHUD::FActionDetailView& Out) const
     if(!Preview.MilestoneProgress.IsEmpty()){Lines.Add(Preview.MilestoneProgress);}
     if(!Preview.MilestoneRule.IsEmpty()){Lines.Add(Preview.MilestoneRule);}
     if(!Preview.UnlockNotice.IsEmpty()&&Available()>0){Lines.Add(Preview.UnlockNotice);}
-    Lines.Add(TEXT("Shift+点击：±5 点 · Ctrl+点击：补到下一档"));
+    Lines.Add(TEXT("Shift+点击：±5 属性点 · Ctrl+点击：补到下一档"));
     if(Preview.bMilestoneLossWarning&&!Preview.RefundWarning.IsEmpty()){Lines.Add(Preview.RefundWarning);}
     Out.Body=FString::Join(Lines,TEXT("\n"));
     if(Available()>0&&!Gate.bCanAllocate){Out.Body+=TEXT("\n\n现在不能加点：")+Gate.AllocateBlocked;}
@@ -342,7 +342,7 @@ bool ULDStatBar::AddAllocation(int32 Index,int32 RequestedCount,bool bStage)
     if(!Cells.IsValidIndex(Index)){return false;}
     if(!Gate.bCanAllocate){return Refuse(Gate.AllocateBlocked);}
     const int64 Free=Available()-(bStage?StagedTotal():0);
-    if(Free<=0){return Refuse(TEXT("没有未分配点数了。"));}
+    if(Free<=0){return Refuse(TEXT("没有属性点了。"));}
     const int32 Points=EffectivePoints(Index)+(bStage?StagedPoints(Index):0);
     const int32 Room=MAX_uint8-Points;
     if(Room<=0){return Refuse(TEXT("这一项加不下了。"));}

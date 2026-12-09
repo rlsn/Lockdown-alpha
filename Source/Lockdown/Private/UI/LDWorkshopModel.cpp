@@ -41,7 +41,7 @@ FString WorkshopWhole(int64 P2)
 }
 FString WorkshopSeconds(int64 Ms)
 {
-    return Ms%1000==0?FString::Printf(TEXT("%llds"),Ms/1000):FString::Printf(TEXT("%.1fs"),double(Ms)/1000.);
+    return Ms%1000==0?FString::Printf(TEXT("%lld 秒"),Ms/1000):FString::Printf(TEXT("%.1f 秒"),double(Ms)/1000.);
 }
 }
 
@@ -169,7 +169,7 @@ LDWorkshop::FBuildChange LDWorkshop::RefundChange(const FLDProgressionView& View
 }
 FString LDWorkshop::ReturnedTail(int32 Returned)
 {
-    return Returned>0?FString::Printf(TEXT(" · 连带 %d 张牌退回背包"),Returned):FString();
+    return Returned>0?FString::Printf(TEXT(" · 连带卸下 %d 张牌"),Returned):FString();
 }
 namespace
 {

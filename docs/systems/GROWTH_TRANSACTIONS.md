@@ -5,7 +5,7 @@
 
 ## 所有者与边界
 
-- `ALDDevelopmentDirector` 是每人本局成长状态（`FLDGrowthBuild`、XP、点数、候选队列、牌库与已装牌、`BuildRevision`、回执表）的唯一所有者。
+- `ALDDevelopmentDirector` 是每人本局成长状态（`FLDGrowthBuild`、XP、点数、候选队列、背包与已装牌、`BuildRevision`、回执表）的唯一所有者。
 - `ALDPlayerController` 只持有本人只读投影 `OwnerState.Progression` 与单在途请求；AI 经 `LDOpponentGateway` 提交同一套 `FLDBuildCommand`。
 - 公开通道只有名册、等级、K/D/A、目标贡献与可见对手 Q/W/E 的投送；不含冷却、点数、牌或候选。
 
@@ -23,10 +23,10 @@
 已退役的命令编号永不复用，入队即拒绝为 `CommandRetired`；命令清单见 `ELDBuildCommandKind`。
 
 - `Respec`、`ShopBuy`、`ShopRefresh` 只在休息规划窗（R0 不开商店）；选牌、装卸与加点在活动对局开放，其余规划命令在休息与阵亡等待开放。
-- **换卡面与攻击模式**共用开放时机，只对已解锁槽开放。换卡面保留仍合法的牌，其余退回牌库，攻击/非攻击开关不变。
-  不能重复设置同一模式；设为非攻击时，需要“伤害”词条的牌从最后跟过去的起退回牌库；改回攻击不退牌，劲耗超过劲条则拒绝。命令与错误码见[实现](../../Source/Lockdown/Private/Development/LDProgressionRules.cpp#L713)。
+- **换卡面与攻击模式**共用开放时机，只对已解锁槽开放。换卡面保留仍合法的牌，其余卸回背包，攻击/非攻击开关不变。
+  不能重复设置同一模式；设为非攻击时，需要“伤害”词条的牌从最后跟过去的起卸回背包；改回攻击不退牌，劲耗超过劲条则拒绝。命令与错误码见[实现](../../Source/Lockdown/Private/Development/LDProgressionRules.cpp#L713)。
 - 商店的构筑牌三选一项（`ShopSkillPointSlot`）整局超过 `SHOP.SkillPointMaxPerMatch` 次后拒绝为 `BuildCardLimit`。
-- 闲置牌出口：两者都在 `FLDBuildCommand::Serials` 里列出不同的牌库牌。`SellCard` 一张或多张，每张换 `CARDS.SellPoints`
+- 闲置牌出口：两者都在 `FLDBuildCommand::Serials` 里列出背包里不同的牌。`SellCard` 一张或多张，每张换 `CARDS.SellPoints`
   属性点（记入 `AwardedPoints`）；`TradeCards` 正好 `CardTradeCount` 张，换一组 `ELDCardOfferSource::BuildCard` 三选一。
   空列表或重复回 `InvalidRequest`，已装的牌回 `AlreadyInstalled`，开放时机同装牌。
 - 会改动正在前摇的本人技能的变更回 `SkillWindingUp`。每次改变构筑先调 `ALDCombatDirector::PrepareBuildChange` 算单次属性投影与生命同比换算
@@ -41,7 +41,7 @@
 - **休息发牌**（`GrantRestOffers`，每次中途休息与重抽同时发放）：每位参赛者排 `REST.BuildOffers` 组 `Rest`（任意构筑牌）与 `REST.MechanismOffers` 组 `RestMechanism`（第 1 张抽产出位移、造物、元素或自身增益条款的构筑牌，其余抽任意构筑牌）三选一，不足少给，再退到任意构筑牌、普通牌组。
 - **抽牌**（`LDProgression::DrawCardOfferForSource`，种子 `CardOfferSeed(…, Ordinal, Rerolls)`）：一条种子流逐位无放回加权抽取，各位权重见 `CardOfferWeights`；重抽把该组的 `Rerolls` 加一并以新种子按同一规则重抽。
 - **野外事件奖励**（`PayFieldReward` / `CommitOwedFieldReward`）按 `(EventKind, Serial)` 幂等记账，都给属性点（悬赏击杀仍排一组牌）；暂态锁定时进入待付队列由权威步重试，终局冻结后停止。
-- **DEV 质变预设**（`LDBreakoutPresets`）与 **DEV 发牌**（`ELDDevTestOp::GrantCard`，直接放入牌库）只在 DEV 测试会话开放，供手感验证。
+- **DEV 质变预设**（`LDBreakoutPresets`）与 **DEV 发牌**（`ELDDevTestOp::GrantCard`，直接放入背包）只在 DEV 测试会话开放，供手感验证。
   预设里的流派（`bAIGoal` 为假）只供测试菜单一键配出地形与构筑规则的满级构筑，不进 AI 的质变目标。
 - **DEV 自由构筑**（`SetSkill`、`InstallCard`、`UnlockSlots`、`ClearCards`）复用 `ApplySetDelivery`、`ReceiveCard`、`ApplyInstallCard` 与 `OpenSlots`，
   只把场内锁与技能槽锁视为已解除，经 `InstallBuild` 提交；卡与技能是否合法仍由同一套规则判断。

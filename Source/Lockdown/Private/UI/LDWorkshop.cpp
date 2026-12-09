@@ -91,7 +91,7 @@ constexpr float CalloutKsRow=19.f;
 constexpr float CalloutRuleRow=17.f;
 constexpr float CalloutRuleWrap=232.f;
 // The stat ring's keys, told once on its hover detail (ULDWorkshop::Click, EHit::Stat; ULDStatBar::Allocate's modifiers).
-const TCHAR* const RingKeysLine=TEXT("Shift +5 · Ctrl 补到下一档 · 右键退 1 点");
+const TCHAR* const RingKeysLine=TEXT("Shift +5 · Ctrl 补到下一档 · 右键退 1 属性点");
 constexpr int32 RingBurst=5;           // a Shift click on a wedge
 constexpr double RingOpenTime=.115;    // cursor-outward bloom
 constexpr double RingCloseTime=.082;   // inward collapse on key release
@@ -183,12 +183,12 @@ float LibraryHeight(const TArray<FCard>& Hand,int32 Columns,float Cell)
     }
     return H;
 }
-// A windup as the table writes it: 瞬发, 0.35s, 0.4s, 1s.
+// A windup as the table writes it: 瞬发, 0.35 秒, 0.4 秒, 1 秒.
 FString WindupText(int64 Ms)
 {
     if(Ms<=0){return TEXT("瞬发");}
-    if(Ms%1000==0){return FString::Printf(TEXT("%llds"),Ms/1000);}
-    return Ms%100==0?FString::Printf(TEXT("%.1fs"),double(Ms)/1000.):FString::Printf(TEXT("%.2fs"),double(Ms)/1000.);
+    if(Ms%1000==0){return FString::Printf(TEXT("%lld 秒"),Ms/1000);}
+    return Ms%100==0?FString::Printf(TEXT("%.1f 秒"),double(Ms)/1000.):FString::Printf(TEXT("%.2f 秒"),double(Ms)/1000.);
 }
 // Motion: an ease-out of the time since At over Duration (1 when At is unset or past).
 float EaseSince(double Now,double At,double Duration)
@@ -305,10 +305,10 @@ FString StatLine(TConstArrayView<FDerived> Derived,int32 Stat)
     for(const FDerived& Row:Derived){if(Row.Source==Stat){Parts.Add(Row.Name+TEXT(" ")+Row.Value);}}
     return FString::Join(Parts,TEXT(" "));
 }
-// Seconds as the table writes them: 7s, 6.5s.
+// Seconds as the table writes them: 7 秒, 6.5 秒.
 FString Seconds(int64 Ms)
 {
-    return Ms%1000==0?FString::Printf(TEXT("%llds"),Ms/1000):FString::Printf(TEXT("%.1fs"),double(Ms)/1000.);
+    return Ms%1000==0?FString::Printf(TEXT("%lld 秒"),Ms/1000):FString::Printf(TEXT("%.1f 秒"),double(Ms)/1000.);
 }
 FString Points(int64 P2){return FString::Printf(TEXT("%lld"),(P2+50)/100);}
 // A change line "伤害 45 → 79" as its step ("伤害 +34", "劲 +8", "冷却 +2s"); a line without two numbers stays as it is.
@@ -2779,7 +2779,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             BodyElementNote(Card.Definition,Hit.Host);
             // What it adds to this skill's cost and what each release costs you, in red.
             Out.Costs.Append(Formula.FlatCosts);Out.Costs.Append(Formula.Costs);
-            Out.Hint=TEXT("点击退回背包");
+            Out.Hint=TEXT("点击卸下");
         }
         break;
     case EHit::Row:
@@ -2838,7 +2838,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             const FRingCallout Callout=BuildRingCallout(Hit.Index);
             Out.Name=Callout.StatName+TEXT(" ")+Callout.FromPoints+Callout.ToPoints;
             Out.Kind=Callout.MilestoneHead;
-            if(Ring.Unspent<=0){Out.Changes.Add(TEXT("下 1 点："));}
+            if(Ring.Unspent<=0){Out.Changes.Add(TEXT("下 1 属性点："));}
             Out.Changes.Append(Callout.Lines);
             if(Callout.Lines.IsEmpty())
             {
@@ -2870,7 +2870,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             // FB-06: the price against the points, and whether the purchase can be taken back.
             if(!Item.bSold)
             {
-                if(!Item.bAffordable){Out.Costs.Add(FString::Printf(TEXT("点数不够：要 ◆%d，手上 ◆%lld"),Item.Price,Ring.Unspent));}
+                if(!Item.bAffordable){Out.Costs.Add(FString::Printf(TEXT("属性点不够：要 ◆%d，手上 ◆%lld"),Item.Price,Ring.Unspent));}
                 Out.Hint=Item.bFinal?FString(TEXT("买后不能撤回")):FString(TEXT("买后可以撤回，直到下一次构筑操作"));
             }
         }
@@ -2886,7 +2886,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         break;
     case EHit::ShopRefresh:
         Out.Name=TEXT("刷新货架");
-        if(Ring.bShopOpen&&Ring.Unspent<Ring.RefreshPrice){Out.Costs.Add(FString::Printf(TEXT("点数不够：要 ◆%d，手上 ◆%lld"),Ring.RefreshPrice,Ring.Unspent));}
+        if(Ring.bShopOpen&&Ring.Unspent<Ring.RefreshPrice){Out.Costs.Add(FString::Printf(TEXT("属性点不够：要 ◆%d，手上 ◆%lld"),Ring.RefreshPrice,Ring.Unspent));}
         Out.Hint=TEXT("不能撤回");
         break;
     default: break;
@@ -2979,8 +2979,8 @@ float PaintNumbers(FPainter& P,const FHost& Host,const LDHUD::FCraftSlotPreview*
             else if(Each.StartsWith(LDTerms::WorkshopCooldown)&&Each.Split(TEXT("→"),&From,&To)){CooldownTo=To.TrimStartAndEnd();}
             else if(Each.StartsWith(TEXT("前摇")))
             {
-                // "前摇 +0.15s": the windup after it.
-                FString Step=Each.Mid(2).TrimStartAndEnd();Step.RemoveFromEnd(TEXT("s"));
+                // "前摇 +0.15 秒": the windup after it.
+                FString Step=Each.Mid(2).TrimStartAndEnd();Step.RemoveFromEnd(TEXT("秒"));
                 const double Delta=FCString::Atod(*Step.Replace(TEXT("+"),TEXT("")));
                 if(Delta!=0.){WindupTo=WindupText(FMath::Max<int64>(0,Host.WindupMs+int64(FMath::RoundToDouble(Delta*1000.))));}
             }
@@ -4417,7 +4417,7 @@ void ULDWorkshop::PaintFlies(FPainter& P) const
         const float Saved=P.Opacity;
         P.Opacity*=T<.6f?1.f:1.f-(T-.6f)/.4f;
         const FSlateFontInfo Font=Face(EFace::Heavy,34.f*(1.f-.45f*float(E)),F);
-        const FString Text=FString::Printf(TEXT("+%lld 点"),Each.Gain);
+        const FString Text=FString::Printf(TEXT("+%lld 属性点"),Each.Gain);
         P.Text(Text,At+FVector2D(2.f,2.f)*U,Font,LDBroadcast::Ink,FVector2D(.5,.5));
         P.Text(Text,At,Font,LDBroadcast::Gold,FVector2D(.5,.5));
         P.Opacity=Saved;

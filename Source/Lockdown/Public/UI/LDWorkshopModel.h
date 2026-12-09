@@ -70,7 +70,7 @@ namespace LDWorkshop
         const LDProgression::FBuildContext& Context,uint8 Slot,bool bNonAttack);
     // A stat refund of Count points of StatId (ApplyRespec's single-point form).
     LOCKDOWN_API FBuildChange RefundChange(const FLDProgressionView& View,const FLDDemoContentDefinitions& Content,FName StatId,int32 Count);
-    // The confirm line's tail when cards go back with the change: " · 连带 2 张牌退回背包".
+    // The confirm line's tail when cards go back with the change: " · 连带卸下 2 张牌".
     LOCKDOWN_API FString ReturnedTail(int32 Returned);
 
     // What one more copy of a build card adds on a skill of delivery Mode, by the craft merge itself (LDSkillCraft::AddCopy of

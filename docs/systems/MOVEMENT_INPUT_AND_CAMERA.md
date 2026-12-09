@@ -81,6 +81,6 @@
 
 - `ULDControlSettings` 存 `Saved/ControlSettings.json`：原子写临时文件后回读校验，`-LDSettingsPath` 隔离多开实例；改字段要升 `CurrentSchema` 并写迁移。
   键位冲突自动互换，不留半套绑定。数字键动作也可改键：构筑页拿选项 `Pick1..3`（默认 `1/2/3`，小键盘同号也算）、快速拿三选一
-  `QuickPick1..3`（固定 `Alt+`，默认 `Alt+1/2/3`）、复活选出生点 `Spawn1..5`（固定 `Shift+`，默认 `Shift+1..5`）；它们由 HUD 的
+  `QuickPick1..3`（固定 `Alt+`，默认 `Alt+1/2/3`）、选复活点 `Spawn1..5`（固定 `Shift+`，默认 `Shift+1..5`）；它们由 HUD 的
   `HandleContextualKeyPress` 读取，不进 Enhanced Input。键只在同一修饰键内冲突（`FLDControlBinding::Chord`），带修饰键的动作只收键盘键。
 - 显示设置写 `GameUserSettings.ini` 后由 `VerifyDisplaySettingsFile` 逐项回读，不一致报 `ReadbackFailed`；面板关闭不隐式提交草稿。

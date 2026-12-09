@@ -1143,7 +1143,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             ScorePanel->SetContent(ScoreSpot);ScorePanel->SetVisibility(ESlateVisibility::Collapsed);
             Place(ScorePanel,FAnchors(.5f,.5f),FVector2D(.5f,.5f),FVector2D(0,-40));
             // Tab while the stat ring is open: the board waits for the ring to close (its draft is neither dropped nor sent).
-            ScoreWaitHint=Panel(OneLine(TEXT("松开属性环后查看比分"),LDHUDStyle::TypeBody,0.f),false);
+            ScoreWaitHint=Panel(OneLine(TEXT("松开加点环后查看排行榜"),LDHUDStyle::TypeBody,0.f),false);
             ScoreWaitHint->SetVisibility(ESlateVisibility::Collapsed);
             Place(ScoreWaitHint,FAnchors(.5f,.5f),FVector2D(.5f,.5f),FVector2D(0,-40));
         }
@@ -1878,7 +1878,7 @@ void ULDHUD::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
             const double Ping=Connection->AvgLag>0 ? Connection->AvgLag : Connection->RawPingInSeconds;
             Summary+=FString::Printf(TEXT("RTT %.0f ms · 丢包 %.1f%%"),Ping*1000,
                 100*FMath::Max(Connection->GetInLossPercentage().GetLossPercentage(),Connection->GetOutLossPercentage().GetLossPercentage()));
-            Text+=FString::Printf(TEXT("延迟 RTT %.0f ms · 抖动 %.1f ms\n丢包 收 %.1f%% / 发 %.1f%% · 未收包 %.1f s"),
+            Text+=FString::Printf(TEXT("延迟 RTT %.0f ms · 抖动 %.1f ms\n丢包 收 %.1f%% / 发 %.1f%% · 未收包 %.1f 秒"),
                 Ping*1000,Connection->GetAverageJitterInMS(),
                 100*Connection->GetInLossPercentage().GetLossPercentage(),100*Connection->GetOutLossPercentage().GetLossPercentage(),
                 FMath::Max(0.,Driver->GetElapsedTime()-Connection->LastReceiveTime));
@@ -1889,7 +1889,7 @@ void ULDHUD::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
         {
             const bool SameBody=DiagnosticsBody.Get()==Body && DiagnosticsSampleAt>0;
             const double Rate=SameBody ? double(Movement->CorrectionCount-DiagnosticsCorrections)/(Now-DiagnosticsSampleAt) : 0.;
-            Text+=FString::Printf(TEXT("\n移动校正 %.1f 次/s · 最近 %.1f cm"),Rate,Movement->LastCorrectionCm);
+            Text+=FString::Printf(TEXT("\n移动校正 %.1f 次/秒 · 最近 %.2f 米"),Rate,Movement->LastCorrectionCm/100.);
             DiagnosticsBody=Body; DiagnosticsCorrections=Movement->CorrectionCount;
         }
         else { DiagnosticsBody.Reset(); DiagnosticsCorrections=0; }
@@ -4552,7 +4552,7 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             {
                 // Above the card, never over the health figure beside it.
                 const FVector2D ChipAt(Card.Min.X,Card.Min.Y-Card.GetSize().Y-6.);
-                const FString Gain=FString::Printf(TEXT("+%lld 点"),LevelFlipPoints);
+                const FString Gain=FString::Printf(TEXT("+%lld 属性点"),LevelFlipPoints);
                 const FSlateFontInfo Font=LDBroadcastPaint::LabelFont(LDBroadcast::TypeBody,true);
                 const FVector2D GainSize=LDBroadcastPaint::Measure(Gain,Font);
                 LDBroadcastPaint::FillSlab(P,P.Layer+6,FBox2D(ChipAt,ChipAt+FVector2D(GainSize.X+28.,Card.GetSize().Y)),LDBroadcast::White);

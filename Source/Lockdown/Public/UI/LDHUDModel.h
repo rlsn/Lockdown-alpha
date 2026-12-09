@@ -1220,7 +1220,7 @@ namespace LDHUD
     enum class ECraftFit : uint8 { Fits, Empty, Fixed, Delivery, Refused, Terms, Exclusive, Momentum, Full };
     LOCKDOWN_API FString CraftFitText(ECraftFit Fit);
     // The slot fit of an install check, and its reason line: the missing terms ("缺少元素、位移"), the exclusive card held
-    // ("已装「血契」，同类只能装一张"), the cost past the bar ("装上后劲耗 120，超过劲条 100"), the capacity ("构筑格已满 6/6").
+    // ("已装「血契」，同类只能装一张"), the cost past the bar ("装上后劲耗 120，超过劲条 100"), the capacity ("构筑满了 6/6").
     LOCKDOWN_API ECraftFit CraftFitOf(const LDProgression::FInstallCheck& Check);
     LOCKDOWN_API FString InstallFitReason(const LDProgression::FInstallCheck& Check,const FLDDemoContentDefinitions& Content,
         int32 Installed,int32 Capacity);

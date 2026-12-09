@@ -651,7 +651,7 @@ void ULDControlsPanel::PopulatePreferences()
     Find(WidgetTree,TEXT("UseRecommendedCameraZoom"))->SetIsEnabled(Applied.Zoom!=LDCamera::DefaultArmLength);
     SetNote(FollowNote,FString::Printf(TEXT("对局中按 %s 切换"),*Applied.Label(TEXT("Follow"))),LDHUDStyle::TextSecondary);
     const float Pan=Applied.GetCameraPanCmPerSec();
-    SetStepper(WidgetTree,TEXT("SlowerCameraPan"),TEXT("FasterCameraPan"),TEXT("CameraPanValue"),FString::Printf(TEXT("%.0f cm/s"),Pan),
+    SetStepper(WidgetTree,TEXT("SlowerCameraPan"),TEXT("FasterCameraPan"),TEXT("CameraPanValue"),FString::Printf(TEXT("%.0f 米/秒"),Pan/100.f),
         Pan>ULDControlSettings::MinCameraPanCmPerSec,Pan<ULDControlSettings::MaxCameraPanCmPerSec);
     MarkChosen(Find(WidgetTree,TEXT("TextScale100")),Applied.TextScale<=1,RestStyle);
     MarkChosen(Find(WidgetTree,TEXT("TextScale125")),Applied.TextScale>1,RestStyle);

@@ -241,7 +241,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             FDerived& Derived=View.Derived.AddDefaulted_GetRef();
             Derived.Attribute=Attribute;Derived.Name=Shown.Name;Derived.Source=Pair.X;
             Derived.Value=Shown.Value;
-            if(Attribute==uint8(ELDProjectedAttribute::HPRegen)||Attribute==uint8(ELDProjectedAttribute::MomentumRegen)){Derived.Value+=TEXT("/s");}
+            if(Attribute==uint8(ELDProjectedAttribute::HPRegen)||Attribute==uint8(ELDProjectedAttribute::MomentumRegen)){Derived.Value+=TEXT("/秒");}
             else if(Attribute==uint8(ELDProjectedAttribute::AttackSpeed)){Derived.Value+=TEXT("/分");}
         }
     }

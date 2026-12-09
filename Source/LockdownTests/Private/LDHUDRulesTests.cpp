@@ -195,7 +195,7 @@ bool FLDHUDMaskTest::RunTest(const FString& Parameters)
     const FString Shown=LDHUD::ObservedUnit(Rival,TEXT("玩家甲"),&Content,10.);
     auto Has=[](const FString& Text,const TCHAR* Label){return Text.Contains(Label,ESearchCase::CaseSensitive);};
     TestEqualSensitive(TEXT("Observed card renders exactly the SC-07 whitelist with Q/W/E and approved display names"),Shown,
-        FString::Printf(TEXT("玩家甲 · 等级 3\n%s 451/600 · %s 60%%\n状态：%s 2.5s · %s 1.5s\n技能：Q 空槽 · W 空槽 · E 空槽"),LDTerms::Health,LDTerms::Momentum,
+        FString::Printf(TEXT("玩家甲 · 等级 3\n%s 451/600 · %s 60%%\n状态：%s 2.5 秒 · %s 1.5 秒\n技能：Q 空槽 · W 空槽 · E 空槽"),LDTerms::Health,LDTerms::Momentum,
             *HudName(TEXT("root")),*HudName(TEXT("respawn_protection"))));
     for(const TCHAR* Private:{LDTerms::Experience,TEXT("冷却"),TEXT("被动"),LDTerms::AttackDamage,LDTerms::Resist,TEXT("属性"),TEXT("98765")})
     {TestFalse(FString::Printf(TEXT("Observed card has no private category: %s"),Private),Has(Shown,Private));}
@@ -230,8 +230,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDLifeStatusTest,"Lockdown.Rules.HUDLifeSta
 bool FLDHUDLifeStatusTest::RunTest(const FString& Parameters)
 {
     FLDOwnerState Own;Own.LifePhase=ELDLifePhase::Alive;Own.ProtectedUntilMs=5000;
-    TestEqualSensitive(TEXT("Protection counts down from the matching authority clock"),LDHUD::LifeStatus(Own,true,3000),FString(LDTerms::RespawnProtection)+TEXT(" 2.0s · ")+LDTerms::ProtectionRule);
-    TestEqualSensitive(TEXT("A live protection never reads zero before the clock reaches its deadline"),LDHUD::LifeStatus(Own,true,4999),FString(LDTerms::RespawnProtection)+TEXT(" 0.1s · ")+LDTerms::ProtectionRule);
+    TestEqualSensitive(TEXT("Protection counts down from the matching authority clock"),LDHUD::LifeStatus(Own,true,3000),FString(LDTerms::RespawnProtection)+TEXT(" 2.0 秒 · ")+LDTerms::ProtectionRule);
+    TestEqualSensitive(TEXT("A live protection never reads zero before the clock reaches its deadline"),LDHUD::LifeStatus(Own,true,4999),FString(LDTerms::RespawnProtection)+TEXT(" 0.1 秒 · ")+LDTerms::ProtectionRule);
     TestEqualSensitive(TEXT("Protection ends once the authority clock reaches the deadline, before the field is cleared"),LDHUD::LifeStatus(Own,true,5000),FString(TEXT("存活")));
     TestEqualSensitive(TEXT("Without the matching clock protection time is unavailable, never local time or zero"),LDHUD::LifeStatus(Own,false,0),FString(LDTerms::RespawnProtection)+TEXT(" · 时间同步中"));
     TestEqualSensitive(TEXT("A time value is ignored while the clock is unavailable"),LDHUD::LifeStatus(Own,false,999999),FString(LDTerms::RespawnProtection)+TEXT(" · 时间同步中"));
@@ -240,9 +240,9 @@ bool FLDHUDLifeStatusTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A living owner has no death banner"),LDHUD::Death(Own,true,0).bVisible);
     Own.LifePhase=ELDLifePhase::Dead;Own.Match=2;Own.Life=3;Own.RespawnAtMs=12000;
     const FString Waiting=LDHUD::LifeStatus(Own,true,2350);
-    TestEqualSensitive(TEXT("Respawn waits on the Lives deadline"),Waiting,FString(LDTerms::Dead)+TEXT(" · ")+LDTerms::RespawnWait+TEXT(" 9.7s"));
+    TestEqualSensitive(TEXT("Respawn waits on the Lives deadline"),Waiting,FString(LDTerms::Dead)+TEXT(" · ")+LDTerms::RespawnWait+TEXT(" 9.7 秒"));
     TestFalse(TEXT("Death shows no growth loss"),Waiting.Contains(TEXT("损失")));
-    TestEqualSensitive(TEXT("The respawn countdown reads zero only once the authority clock reaches it"),LDHUD::LifeStatus(Own,true,12000),FString(LDTerms::Dead)+TEXT(" · ")+LDTerms::RespawnWait+TEXT(" 0.0s"));
+    TestEqualSensitive(TEXT("The respawn countdown reads zero only once the authority clock reaches it"),LDHUD::LifeStatus(Own,true,12000),FString(LDTerms::Dead)+TEXT(" · ")+LDTerms::RespawnWait+TEXT(" 0.0 秒"));
     TestEqualSensitive(TEXT("Respawn time without the matching clock is unavailable"),LDHUD::LifeStatus(Own,false,0),FString(LDTerms::Dead)+TEXT(" · ")+LDTerms::RespawnWait+TEXT("（时间同步中）"));
     FLDCombatOwnerView Combat;Combat.Generation=2;Combat.Life=3;Combat.RespawnDurationMs=10000;
     const LDHUD::FDeathView Death=LDHUD::Death(Own,true,2350,false,&Combat);
@@ -284,12 +284,12 @@ bool FLDHUDRegenDisplayTest::RunTest(const FString& Parameters)
     FLDCombatOwnerView View;View.Generation=2;View.Life=3;View.bHasBody=true;
     View.HPP2=View.MaxHPP2=62000;View.MomentumP2=View.MaxMomentumP2=30000;
     View.HPRegenPerSec=2.5;
-    TestEqualSensitive(TEXT("Full HP still displays regen capacity"),LDHUD::RegenText(Own,&View,true),FString(TEXT("+2.5/s")));
+    TestEqualSensitive(TEXT("Full HP still displays regen capacity"),LDHUD::RegenText(Own,&View,true),FString(TEXT("+2.5/秒")));
     TestTrue(TEXT("Momentum has no steady rate to display"),LDHUD::RegenText(Own,&View,false).IsEmpty());
     View.HPP2=100;View.HPRegenPerSec=12.345;
-    TestEqualSensitive(TEXT("Rate changes render to one decimal independent of HP deltas"),LDHUD::RegenText(Own,&View,true),FString(TEXT("+12.3/s")));
+    TestEqualSensitive(TEXT("Rate changes render to one decimal independent of HP deltas"),LDHUD::RegenText(Own,&View,true),FString(TEXT("+12.3/秒")));
     View.HPRegenPerSec=0;
-    TestEqualSensitive(TEXT("A known zero is explicit"),LDHUD::RegenText(Own,&View,true),FString(TEXT("+0.0/s")));View.HPRegenPerSec=12.345;
+    TestEqualSensitive(TEXT("A known zero is explicit"),LDHUD::RegenText(Own,&View,true),FString(TEXT("+0.0/秒")));View.HPRegenPerSec=12.345;
     TestTrue(TEXT("Missing projection does not invent zero"),LDHUD::RegenText(Own,nullptr,true).IsEmpty());
     View.Generation=1;TestTrue(TEXT("Old match is hidden"),LDHUD::RegenText(Own,&View,true).IsEmpty());View.Generation=2;
     View.Life=2;TestTrue(TEXT("Old life is hidden"),LDHUD::RegenText(Own,&View,true).IsEmpty());View.Life=3;
@@ -331,13 +331,13 @@ bool FLDHUDOwnResourcesTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Damage does not split the shared place"),LDHUD::StandingPlaces(Tied)==TArray<int32>({1,2,2,2}));
     }
     const LDHUD::FLevelView CapPoints=LDHUD::Level(10,10,1500,1440,false,0,40,1);
-    TestTrue(TEXT("At the cap the bar is the way to the next point XP still buys"),CapPoints.bMax&&CapPoints.Experience==Experience+TEXT(" 20/40 → +1 点")
+    TestTrue(TEXT("At the cap the bar is the way to the next point XP still buys"),CapPoints.bMax&&CapPoints.Experience==Experience+TEXT(" 20/40 → +1 属性点")
         &&FMath::IsNearlyEqual(CapPoints.Fraction,.5f,.0001f));
     TestEqualSensitive(TEXT("Experience below the level threshold is a data error, not progress"),LDHUD::Level(3,10,100,180,true,300).Experience,Experience+TEXT("数据异常"));
     TestEqualSensitive(TEXT("An invalid level is not shown as level one"),LDHUD::Level(0,10,0,0,true,80).Level,FString(TEXT("等级 —")));
-    TestEqualSensitive(TEXT("Zero remainder reads zero"),LDHUD::TenthsUp(0),FString(TEXT("0.0s")));
-    TestEqualSensitive(TEXT("Any live remainder reads at least a tenth"),LDHUD::TenthsUp(1),FString(TEXT("0.1s")));
-    TestEqualSensitive(TEXT("Remainders round up to the next tenth"),LDHUD::TenthsUp(101),FString(TEXT("0.2s")));
+    TestEqualSensitive(TEXT("Zero remainder reads zero"),LDHUD::TenthsUp(0),FString(TEXT("0.0 秒")));
+    TestEqualSensitive(TEXT("Any live remainder reads at least a tenth"),LDHUD::TenthsUp(1),FString(TEXT("0.1 秒")));
+    TestEqualSensitive(TEXT("Remainders round up to the next tenth"),LDHUD::TenthsUp(101),FString(TEXT("0.2 秒")));
     TestEqualSensitive(TEXT("Development names the phase"),LDHUD::PhaseLine(ELDMatchPhase::Development),FString(LDTerms::Development));
     TestEqualSensitive(TEXT("#198: a rest has its own phase line"),LDHUD::PhaseLine(ELDMatchPhase::Rest),FString(LDTerms::RestPhase));
     TestTrue(TEXT("An authority fault is stated explicitly"),LDHUD::PhaseLine(ELDMatchPhase::Faulted).Contains(TEXT("故障")));
@@ -351,7 +351,7 @@ bool FLDHUDActionViewTest::RunTest(const FString& Parameters)
     LDHUD::FActionView View=LDHUD::Action(Bolt,Context);
     TestTrue(TEXT("A ready learned active can be sent and shows its name without a skill level"),View.bCanSubmitIntent&&View.ExecutionBlocks==0&&View.State==TEXT("就绪")&&View.Name==TEXT("技能甲"));
     Bolt.ReadyAtMs=8000;Bolt.CooldownMs=8000;View=LDHUD::Action(Bolt,Context);
-    TestTrue(TEXT("Cooldown is an execution limit with its own track remainder"),(View.ExecutionBlocks&LDHUD::ActionCooldown)&&View.State==TEXT("冷却 3.2s")&&View.CooldownRemainingMs==3200&&FMath::IsNearlyEqual(View.CooldownFraction,.4f,.0001f));
+    TestTrue(TEXT("Cooldown is an execution limit with its own track remainder"),(View.ExecutionBlocks&LDHUD::ActionCooldown)&&View.State==TEXT("冷却 3.2 秒")&&View.CooldownRemainingMs==3200&&FMath::IsNearlyEqual(View.CooldownFraction,.4f,.0001f));
     TestTrue(TEXT("Cooldown does not suppress the explicit intent"),View.bCanSubmitIntent);
     Context.MomentumP2=4000;View=LDHUD::Action(Bolt,Context);
     TestTrue(TEXT("Several limits are all reported while the state shows the first"),(View.ExecutionBlocks&LDHUD::ActionCooldown)&&(View.ExecutionBlocks&LDHUD::ActionMomentum)&&View.State.StartsWith(TEXT("冷却")));
@@ -485,7 +485,7 @@ bool FLDHUDPacingViewTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("After its window the chosen place shows as settled"),LDHUD::SpawnChoice(Own,true,14001).bLocked
         &&LDHUD::SpawnChoice(Own,true,14001).Locked==1&&!LDHUD::SpawnChoice(Own,true,14001).bDefaulted
         &&LDHUD::SpawnChoice(Own,true,14001).Title==TEXT("复活点已定"));
-    TestEqual(TEXT("The open choice names its whole seconds left"),LDHUD::SpawnChoice(Own,true,10200).Title,FString(TEXT("选出生点 · 4")));
+    TestEqual(TEXT("The open choice names its whole seconds left"),LDHUD::SpawnChoice(Own,true,10200).Title,FString(TEXT("选复活点 · 4")));
     Own.Pacing.SpawnChosen=INDEX_NONE;
     TestTrue(TEXT("A missed choice is settled on the first candidate and its title says it was given"),LDHUD::SpawnChoice(Own,true,14001).bDefaulted
         &&LDHUD::SpawnChoice(Own,true,14001).Locked==0&&LDHUD::SpawnChoice(Own,true,14001).Title.Contains(TEXT("自动")));
@@ -673,7 +673,7 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
     const LDHUD::FTurfBarView Run=LDHUD::TurfBar(Carrying,Self,SeatOf,true,4000,&Feet);
     TestTrue(TEXT("Carrying: deliver to the gate, the arrow points at it"),Run.Goal==LDHUD::ETurfGoal::Deliver&&Run.Head==LDTerms::TurfGoalDeliver
         &&Run.bCarrying&&!Run.bDelivering&&Run.GoalCm.Equals(Gate.CentreCm)&&FMath::IsNearlyEqual(Run.GoalRadiusCm,300.f));
-    TestEqualSensitive(TEXT("The remaining way is metres to the gate's edge, rounded up"),Run.Distance,FString(TEXT("95 m")));
+    TestEqualSensitive(TEXT("The remaining way is metres to the gate's edge, rounded up"),Run.Distance,FString(TEXT("95 米")));
     TestTrue(TEXT("Carrying is no match point at zero and keeps the life countdown"),Run.MatchPointSeats.IsEmpty()&&Run.Countdown==TEXT("0:30")&&Run.OwnProgress<0.f);
     TestTrue(TEXT("Without the own feet no distance is guessed"),LDHUD::TurfBar(Carrying,Self,SeatOf,true,4000).Distance.IsEmpty());
     Carrying.Emblems[0].DeliverDueAtMs=5000;
@@ -808,13 +808,13 @@ bool FLDHUDPublicMatchTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Nobody named shows no leader line"),LDHUD::LeaderLine(Named.Leader,Me,FString()).IsEmpty());
     Named.Leader=FGuid::NewGuid();Named.RefreshedAtMs=20000;
     TestEqualSensitive(TEXT("Another contender's notice names the public roster name and his bounty"),LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲"),&BossRewards),
-        FString(TEXT("上热搜：甲 · 悬赏 +3 点")));
+        FString(TEXT("上热搜：甲 · 悬赏 +3 属性点")));
     TestTrue(TEXT("The notice is called 上热搜 and carries no gold"),LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲")).StartsWith(LDTerms::Leader)
         &&!LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲"),&BossRewards).Contains(TEXT("赏金")));
     TestEqualSensitive(TEXT("An unlisted leader is not given an invented name"),LDHUD::LeaderLine(Named.Leader,Me,FString()),LDTerms::LeaderNamed(TEXT("未列名参赛者"),0));
     Named.Leader=Me;
     TestEqualSensitive(TEXT("The leader is told its rough place is public, how often surviving pays and that its killer takes the bounty"),
-        LDHUD::LeaderLine(Named.Leader,Me,TEXT("我"),&BossRewards),FString(TEXT("你上热搜了 · 大概位置公开，活着每 120s +1 点；谁淫了你谁拿悬赏 +3 点")));
+        LDHUD::LeaderLine(Named.Leader,Me,TEXT("我"),&BossRewards),FString(TEXT("你上热搜了 · 大概位置公开，活着每 120 秒 +1 属性点；谁淫了你谁拿悬赏 +3 属性点")));
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCardTextTest,"Lockdown.Rules.HUDCardText",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -951,7 +951,7 @@ bool FLDHUDContentParametersTest::RunTest(const FString& Parameters)
     FLDDemoEffectDefinition Damage;Damage.Opcode=uint8(ELDDemoEffectOp::Damage);Damage.BaseP2=10000;Damage.ADRatioBp=8000;Damage.APRatioBp=6500;
     TestEqualSensitive(TEXT("Damage uses the approved term and its AD and AP scaling"),LDHUD::EffectLine(Damage),FString::Printf(TEXT("%s 100 + 80%%%s + 65%%%s"),LDTerms::Damage,LDTerms::AttackDamage,LDTerms::AbilityPower));
     FLDDemoEffectDefinition Daze;Daze.Opcode=uint8(ELDDemoEffectOp::Stun);Daze.DurationMs=1300;
-    TestEqualSensitive(TEXT("Control duration is shown in seconds"),LDHUD::EffectLine(Daze),FString(LDTerms::Stun)+TEXT(" 1.3s"));
+    TestEqualSensitive(TEXT("Control duration is shown in seconds"),LDHUD::EffectLine(Daze),FString(LDTerms::Stun)+TEXT(" 1.3 秒"));
     FLDDemoEffectDefinition Unknown;Unknown.Opcode=200;
     TestTrue(TEXT("An op with no line of its own shows no id or placeholder"),LDHUD::EffectLine(Unknown).IsEmpty());
     const TArray<LDHUD::FCardRun> Runs=LDHUD::CardRuns(TEXT("留下一片冰面，摆件被打破时减速。"));
@@ -965,7 +965,7 @@ bool FLDHUDContentParametersTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Both what a card does and what it reads of yours are inked"),Scaled.Num()==4
         &&Scaled[0].Ink==LDHUD::ECardInk::Damage&&Scaled[2].Text==TEXT("生命上限")&&Scaled[2].Ink==LDHUD::ECardInk::Stat);
     FLDDemoAbilityValues Cost;Cost.MomentumCostP2=4500;Cost.CooldownMs=6400;Cost.Effects.Add(Damage);
-    TestEqualSensitive(TEXT("An active's cost line carries momentum and cooldown"),LDHUD::CostLine(Cost),FString(LDTerms::Momentum)+TEXT(" 45 · 冷却 6.4s"));
+    TestEqualSensitive(TEXT("An active's cost line carries momentum and cooldown"),LDHUD::CostLine(Cost),FString(LDTerms::Momentum)+TEXT(" 45 · 冷却 6.4 秒"));
     FLDDemoContentDefinitions Content;FLDDemoAbilityDefinition Bolt;Bolt.Id=TEXT("hud_rules_fixture_bolt");
     Bolt.Target.Mode=ELDDemoTargetMode::DirectionProjectile;Bolt.Target.RangeCm.Numerator=650;Bolt.Target.RangeCm.Denominator=1;
     Bolt.Values=Cost;Content.Abilities.Add(Bolt);
@@ -1014,7 +1014,7 @@ bool FLDHUDContentParametersTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("A stat's popup lists each raised attribute with its current value and per-point gain"),Effects.Num()==3
             &&Effects[0].Attribute==LDTerms::Resist&&Effects[0].Current==TEXT("52.5")&&Effects[0].PerPoint==TEXT("+2.5")
             &&Effects[1].Attribute==LDTerms::CritChance()&&Effects[1].Current==TEXT("?")&&Effects[1].PerPoint==TEXT("+0.4%")
-            &&Effects[2].Attribute==LDTerms::HealthRegen()&&Effects[2].PerPoint==TEXT("+0.08/s"));
+            &&Effects[2].Attribute==LDTerms::HealthRegen()&&Effects[2].PerPoint==TEXT("+0.08/秒"));
     }
     FLDCombatAttributeRowView Crit;Crit.Attribute=uint8(ELDProjectedAttribute::CritChance);Crit.Final.Numerator=1;Crit.Final.Denominator=5;Crit.Base.Denominator=1;
     Crit.Level.Denominator=1;Crit.Choices.Numerator=1;Crit.Choices.Denominator=50;
@@ -1409,7 +1409,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const FString Text=Line(LDHUD::CardFormula(&Content,FName(*CrashCard->Id),L1,1),TEXT("撞击伤害 "));
         TestTrue(TEXT("Push-crash shows live damage and both stun durations: ")+Text,
             Text.Contains(TEXT("撞击伤害 60 = 30 + 30% 攻击力 (100)"))
-                &&Text.Contains(TEXT("撞人眩晕 0.6s"))&&Text.Contains(TEXT("撞墙眩晕 0.6s")));
+                &&Text.Contains(TEXT("撞人眩晕 0.6 秒"))&&Text.Contains(TEXT("撞墙眩晕 0.6 秒")));
     }
     const FLDDemoCardDefinition* ImpactCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::ImpactMagic;},ImpactCard);
@@ -1483,7 +1483,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             SpeedStats.AttackSpeedP2=12500;
             const FString Text=Line(LDHUD::CardFormula(&Content,FName(*ScaleCard->Id),SpeedStats,1),TEXT("额外伤害 = "));
             TestTrue(TEXT("Attack-speed damage shows its live coefficient result: ")+Text,
-                Text.Contains(TEXT("当前攻速（当前 1.25 次/秒） × 40% = 50")));
+                Text.Contains(TEXT("当前攻速（当前 75 次/分钟） × 40% = 50")));
         }
     }
     // Rule A: a build card's term its host has no use for is named as inert there (泼水's larger area on a locked skill that leaves
@@ -1509,8 +1509,8 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             const bool bFound=Numbers.Lines.ContainsByPredicate([Needle](const FString& Row){return Row.Contains(Needle);});
             TestTrue(FString::Printf(TEXT("%s shows %s: %s"),Card,Needle,*FString::Join(Numbers.Lines,TEXT(" | "))),bFound);
         };
-        Says(TEXT("card_heavy_mallet"),TEXT("1.2 次/秒"));
-        Says(TEXT("card_hands_first"),TEXT("1.9 次/秒"));
+        Says(TEXT("card_heavy_mallet"),TEXT("72 次/分钟"));
+        Says(TEXT("card_hands_first"),TEXT("114 次/分钟"));
         Says(TEXT("card_hang_on"),TEXT("15%"));
         Says(TEXT("build_contagion"),TEXT("2 跳"));
         Says(TEXT("build_refresh"),TEXT("80%"));
@@ -1526,7 +1526,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             const FString Text=All(Card,Copies);
             TestTrue(FString::Printf(TEXT("%s x%d shows %s: %s"),Card,Copies,*Needle,*Text),Text.Contains(Needle));
         };
-        Shows(TEXT("card_heated_up"),1,TEXT("目标在 6 米 内一直保留，离开后 2s 清空"));
+        Shows(TEXT("card_heated_up"),1,TEXT("目标在 6 米内一直保留，离开后 2 秒 清空"));
         Shows(TEXT("card_heated_up"),1,TEXT("打别的敌人从 1 层重新叠"));
         for(const TCHAR* Pulling:{TEXT("build_gravity"),TEXT("build_hook")})
         {
@@ -1536,12 +1536,12 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         }
         Shows(TEXT("build_double_stall"),1,TEXT("墙、雷和区域也在你身边再放一份"));
         Shows(TEXT("build_double_stall"),2,TEXT("冲刺路径的元素地面持续 ×3"));
-        Shows(TEXT("card_takedown"),1,FString::Printf(TEXT("助攻：回 30 %s，只刷新打中过他的技能 · 同一个技能 6s 内最多被助攻刷新一次"),LDTerms::Momentum));
-        Shows(TEXT("card_bump_reset"),1,TEXT("同一个目标 4s 内只算一次"));
+        Shows(TEXT("card_takedown"),1,FString::Printf(TEXT("助攻：回 30 %s，只刷新打中过他的技能 · 同一个技能 6 秒内最多被助攻刷新一次"),LDTerms::Momentum));
+        Shows(TEXT("card_bump_reset"),1,TEXT("同一个目标 4 秒内只算一次"));
         Shows(TEXT("card_bump_reset"),1,TEXT("技能冲刺只刷新冷却"));
         Shows(TEXT("card_pass_through"),1,TEXT("每个敌人每次冲刺只打一次 · 这一下普攻不算连击"));
         Shows(TEXT("card_heavy_mallet"),1,TEXT("（按不封顶的攻速算）"));
-        Shows(TEXT("build_wave"),1,TEXT("不受 0.5s 反应间隔限制"));
+        Shows(TEXT("build_wave"),1,TEXT("不受 0.5 秒 反应间隔限制"));
         Shows(TEXT("build_long_soak"),1,TEXT("反应照常触发"));
         Shows(TEXT("build_gift"),1,TEXT("被这一招直接打中的人最先粘上"));
     }
@@ -1556,12 +1556,12 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         CostSays(TEXT("build_pump"),1,TEXT("生命 40 = 4% × 最大生命 (1000)"));
         CostSays(TEXT("build_pump"),2,TEXT("8% × 最大生命"));
         CostSays(TEXT("build_blood_money"),1,TEXT("3% × 最大生命"));
-        CostSays(TEXT("build_stance"),1,TEXT("移速 -30%，持续 3s"));
-        CostSays(TEXT("build_desperado"),1,TEXT("3s 内，自身受到别人的伤害 +15%"));
+        CostSays(TEXT("build_stance"),1,TEXT("移速 -30%，持续 3 秒"));
+        CostSays(TEXT("build_desperado"),1,TEXT("3 秒内，自身受到别人的伤害 +15%"));
         // Review on #467: a self buff's numbers stack like the craft merge (a pure cut adds its window per copy).
         const LDHUD::FCardFormula TwoStances=LDHUD::CardFormula(&Content,FName(TEXT("build_stance")),L1,2);
         TestTrue(FString::Printf(TEXT("Two 扎马步 hold the cut twice as long: %s"),*FString::Join(TwoStances.Lines,TEXT(" | "))),
-            TwoStances.Lines.ContainsByPredicate([](const FString& Row){return Row.Contains(TEXT("释放后 6s 内"));}));
+            TwoStances.Lines.ContainsByPredicate([](const FString& Row){return Row.Contains(TEXT("释放后 6 秒内"));}));
         TestTrue(TEXT("Copies of one ground last longer rather than leaving more grounds"),
             FString::Join(LDHUD::CardFormula(&Content,FName(TEXT("build_ice")),L1,1).Lines,TEXT(" ")).Contains(TEXT("多持续一倍")));
         // Review on #467: a blueprint knows only the level, so its formula keeps coefficients without evaluated values.
@@ -1772,7 +1772,7 @@ bool FLDHUDCombatOwnerViewTest::RunTest(const FString& Parameters)
     auto Tips=[](const LDHUD::FSelfIconsView& View){TArray<FString> Out;for(const LDHUD::FSelfIconView& Icon:View.Items){Out.Add(Icon.Tip);}return FString::Join(Out,TEXT(" | "));};
     LDHUD::FSelfIconsView Icons=LDHUD::SelfIcons(&Combat,true,10000,&Content);
     TestEqualSensitive(TEXT("Control first; time and shield round up; passive auras and protection stay off the grid"),
-        Tips(Icons),HudName(TEXT("root"))+TEXT(" 1.3s | ")+HudName(TEXT("shield"))+TEXT(" 81 2.0s"));
+        Tips(Icons),HudName(TEXT("root"))+TEXT(" 1.3 秒 | ")+HudName(TEXT("shield"))+TEXT(" 81 2.0 秒"));
     TestTrue(TEXT("Timed statuses carry their end instant and kind"),Icons.Items.Num()==2&&Icons.Items[0].Kind==LDHUD::ESelfIconKind::Control
         &&Icons.Items[0].ExpiresAtMs==11201&&Icons.Items[1].Kind==LDHUD::ESelfIconKind::Temporary&&Icons.Items[1].ExpiresAtMs==12000&&!Icons.bSyncing);
     TestTrue(TEXT("The root square is negative and the shield square positive"),!Icons.Items[0].bPositive&&Icons.Items[1].bPositive
@@ -1793,7 +1793,7 @@ bool FLDHUDCombatOwnerViewTest::RunTest(const FString& Parameters)
     Content.Parameters.OutOfCombatRegenDelayMs=5000;Content.Parameters.OutOfCombatMaxHPRegenBp=150;
     const LDHUD::FActionDetailView Slow=LDHUD::SelfIconDetail(Icons.Items[0],&Content);
     TestTrue(TEXT("The out-of-combat popup states the REGEN delay and share"),Slow.Name==LDTerms::OutOfCombatRegen
-        &&Slow.Body==TEXT("脱战 5s 后，每秒恢复 1.5% 生命上限\n出手或挨打即停"));
+        &&Slow.Body==TEXT("脱战 5 秒后，每秒恢复 1.5% 生命上限\n出手或挨打即停"));
     Combat.bOutOfCombatRegenActive=false;
     Icons=LDHUD::SelfIcons(&Combat,true,10000,&Content);
     TestTrue(TEXT("A known projection without statuses or recoveries shows an empty strip"),Icons.Items.IsEmpty()&&!Icons.bSyncing);
@@ -2148,7 +2148,7 @@ bool FLDHUDEventFeedTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The own claim, arriving later, relabels the shown line with the receipt's numbers"),
         Feed.Lines().Last().Text==LDTerms::AirdropOwnClaim(100,2)&&Feed.Lines().Last().bSelf);
     TestEqualSensitive(TEXT("The own claim names its XP, points and the recovery"),LDTerms::AirdropOwnClaim(100,2),
-        FString(TEXT("你抢到了天降外卖 · +100 流量 +2 点，回血回劲加速")));
+        FString(TEXT("你抢到了天降外卖 · +100 流量 +2 属性点，回血回劲加速")));
     In.OwnFieldRewards=nullptr;
     Public.Boss.Phase=ELDBossPhase::Down;Public.Boss.KilledBy=Rival;In.LocalSeconds=104;Feed.Observe(In);
     TestEqualSensitive(TEXT("A downed Boss names its last hit"),Feed.Lines().Last().Text,LDTerms::BossDownBy(TEXT("甲"),LDTerms::Boss));
@@ -2181,14 +2181,14 @@ bool FLDHUDEventFeedTest::RunTest(const FString& Parameters)
     In.Content=&MarkContent;
     Public.Markers={HighMark,EliteMark};In.LocalSeconds=131;Feed.Observe(In);
     TestTrue(TEXT("A segment's reveal tells both markers with their points"),
-        Texts()==TArray<FString>({FString(TEXT("中野挂牌 · 先清 +1 点")),FString(TEXT("大野挂牌 · 先清 +2 点"))}));
+        Texts()==TArray<FString>({FString(TEXT("中野挂牌 · 先清 +1 属性点")),FString(TEXT("大野挂牌 · 先清 +2 属性点"))}));
     Public.Markers[0].Phase=ELDFieldMarkerPhase::Claimed;In.LocalSeconds=132;Feed.Observe(In);
     TestTrue(TEXT("A taken marker never names who took it"),Feed.Lines().Last().Text==LDTerms::CampMarkTaken(true)&&!Feed.Lines().Last().bSelf);
     TArray<FLDFieldRewardView> OwnRewards;
     {FLDFieldRewardView Mine;Mine.Event=TEXT("camp_marker_high");Mine.Serial=1;Mine.Result=ELDFieldRewardResult::Points;Mine.Points=1;OwnRewards.Add(Mine);}
     In.OwnFieldRewards=&OwnRewards;In.LocalSeconds=132.5;Feed.Observe(In);
     TestTrue(TEXT("The own marker reward, arriving later, relabels the shown line with its points"),
-        Feed.Lines().Last().Text==FString(TEXT("你领到中野挂牌 · +1 点"))&&Feed.Lines().Last().bSelf);
+        Feed.Lines().Last().Text==FString(TEXT("你领到中野挂牌 · +1 属性点"))&&Feed.Lines().Last().bSelf);
     Public.Markers[1].Phase=ELDFieldMarkerPhase::Expired;In.LocalSeconds=133;Feed.Observe(In);
     TestEqualSensitive(TEXT("An unclaimed marker expiring is told"),Feed.Lines().Last().Text,LDTerms::CampMarkExpired());
     const int32 Shown=Feed.Lines().Num();
@@ -2210,9 +2210,9 @@ bool FLDHUDEventFeedTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The own arena win is told with 你 before its receipt"),Feed.Lines().Last().Text==LDTerms::ArenaWon(TEXT("你"))&&Feed.Lines().Last().bSelf);
     {FLDFieldRewardView Mine;Mine.Event=TEXT("arena");Mine.Serial=2;Mine.Result=ELDFieldRewardResult::Points;Mine.Points=2;OwnRewards.Add(Mine);}
     In.LocalSeconds=143.5;Feed.Observe(In);
-    TestEqualSensitive(TEXT("The receipt adds the own points once"),Feed.Lines().Last().Text,FString(TEXT("你 拿下擂台 · +2 点")));
+    TestEqualSensitive(TEXT("The receipt adds the own points once"),Feed.Lines().Last().Text,FString(TEXT("你 拿下擂台 · +2 属性点")));
     In.LocalSeconds=144;Feed.Observe(In);
-    TestEqualSensitive(TEXT("The points are not added twice"),Feed.Lines().Last().Text,FString(TEXT("你 拿下擂台 · +2 点")));
+    TestEqualSensitive(TEXT("The points are not added twice"),Feed.Lines().Last().Text,FString(TEXT("你 拿下擂台 · +2 属性点")));
     TestTrue(TEXT("Mid-field wins stay out of the personal lane"),LDHUD::FieldRewardInFeed(TEXT("mini_flag"))&&LDHUD::FieldRewardInFeed(TEXT("arena"))
         &&!LDHUD::FieldRewardInFeed(TEXT("locker")));
     FLDPublicMatchView NoWinner=Public;NoWinner.Objective.Serial=3;NoWinner.Objective.Kind=ELDObjectiveKind::MiniFlag;NoWinner.Objective.Phase=ELDObjectivePhase::Expired;
@@ -2346,7 +2346,7 @@ bool FLDHUDBuildGateTest::RunTest(const FString& Parameters)
     Receipt.Kind=ELDBuildCommandKind::SkipCards;Receipt.PointsDelta=1;
     TestEqualSensitive(TEXT("A skipped card offer names the stat points paid"),LDHUD::BuildReceiptText(Receipt,nullptr),LDTerms::PointsGained(1));
     Receipt.Header.Outcome=ELDReceiptOutcome::Rejected;Receipt.Header.Reason=uint16(ELDGrowthReason::NotEnoughPoints);
-    TestEqualSensitive(TEXT("A refused command names its reason"),LDHUD::BuildReceiptText(Receipt,nullptr),FString(TEXT("没有生效：未分配点数不够")));
+    TestEqualSensitive(TEXT("A refused command names its reason"),LDHUD::BuildReceiptText(Receipt,nullptr),FString(TEXT("没有生效：属性点不够")));
     {
         // #198 rest services: each applied receipt names what it did; a missing field never reads as a success.
         FLDBuildReceipt Rest;Rest.Header.Outcome=ELDReceiptOutcome::Applied;
@@ -2473,7 +2473,7 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
     // Own state lines: an unprojected view reads as syncing, never as 0.
     TestEqualSensitive(TEXT("Nothing projected is syncing"),LDDevPanel::StatusLine(nullptr),FString(TEXT("等级 同步中")));
     TestEqualSensitive(TEXT("Level, XP and unspent points"),LDDevPanel::StatusLine(&Progression),
-        FString::Printf(TEXT("等级 3 · %s 450 · 未分配点数 4"),LDTerms::Experience));
+        FString::Printf(TEXT("等级 3 · %s 450 · 属性点 4"),LDTerms::Experience));
     TestEqualSensitive(TEXT("An attribute without a projected row is syncing"),LDDevPanel::AttributeLine(nullptr,uint8(ELDProjectedAttribute::AD)),FString(TEXT("同步中")));
     FLDCombatOwnerView Combat;FLDCombatAttributeRowView AD;AD.Attribute=uint8(ELDProjectedAttribute::AD);
     for(FLDDemoRational* Term:{&AD.Base,&AD.Level,&AD.Choices,&AD.PercentBonus,&AD.Dev,&AD.DevPercent,&AD.Temporary,&AD.TemporaryPercent,&AD.Final})
@@ -2680,7 +2680,7 @@ bool FLDHUDAttributeViewTest::RunTest(const FString& Parameters)
     FLDCombatAttributeRowView SlowSpeed;SlowSpeed.Attribute=uint8(A::AttackSpeed);SlowSpeed.Final.Numerator=9;SlowSpeed.Final.Denominator=10;
     TestEqualSensitive(TEXT("0.9 attacks per second reads as 54"),LDHUD::AttributeRow(SlowSpeed).Value,FString(TEXT("54")));
     FLDCombatAttributeRowView Move;Move.Attribute=uint8(A::MoveSpeed);Move.Final.Numerator=300;Move.Final.Denominator=1;
-    TestEqualSensitive(TEXT("Move speed has no unit anywhere"),LDHUD::AttributeRow(Move).Final,FString(TEXT("300")));
+    TestEqualSensitive(TEXT("Move speed reads in metres per second"),LDHUD::AttributeRow(Move).Final,FString(TEXT("3 米/秒")));
     FLDCombatAttributeRowView Haste;Haste.Attribute=uint8(A::CooldownHaste);Haste.Final.Numerator=30;Haste.Final.Denominator=1;
     // The cut is LDTactical::CooldownDurationMs at the catalog's haste scale (100 here: haste H cuts H / (100 + H)).
     FLDDemoContentDefinitions Scale;Scale.Formulas.HasteScaleP2=10000;
@@ -2880,10 +2880,10 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
             CappedProg.StatPoints={{FName(*MoveStat->Id),260}};
             const LDHUD::FStatHoverPreview CappedMove=LDHUD::StatHoverPreview(*MoveStat,260,1,1,false,{},Content,Catalog.Get(),&CappedProg);
             TestTrue(TEXT("MoveSpeed at catalog cap reports +0 effective gain"),
-                CappedMove.DeltaSummary.Contains(TEXT("+0 "))||CappedMove.AttributeLines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("（+0）"));}));
+                CappedMove.DeltaSummary.Contains(TEXT("+0 "))||CappedMove.AttributeLines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("（+0"));}));
             // PV-02: a capped attribute says why it does not rise, never a bare +0.
             TestTrue(TEXT("A capped attribute's line names the cap"),
-                CappedMove.AttributeLines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("（+0）"))&&L.Contains(TEXT("上限"));}));
+                CappedMove.AttributeLines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("（+0"))&&L.Contains(TEXT("上限"));}));
         }
     }
 
@@ -3118,7 +3118,7 @@ bool FLDHUDLiveSkillTooltipTest::RunTest(const FString& Parameters)
     const LDHUD::FLiveSkillTooltip Tip=LDHUD::EvaluateLiveSkillTooltip(ActView,In,Ctx,&Build,&OwnCombat,&Content,false);
     TestTrue(TEXT("The crafted tooltip names the composed skill"),!Tip.Detail.Name.IsEmpty()&&!Tip.Detail.Body.IsEmpty());
     TestEqual(TEXT("The crafted tooltip takes the server's next cooldown"),Tip.FinalCooldownMs,int64(4200));
-    TestTrue(TEXT("The summary shows that cooldown to 0.1 s"),Tip.Detail.Summary.Contains(TEXT("冷却 4.2秒")));
+    TestTrue(TEXT("The summary shows that cooldown to 0.1 s"),Tip.Detail.Summary.Contains(TEXT("冷却 4.2 秒")));
 
     OwnCombat.bUnlimitedSkills=true;
     In.NextCooldownMs=0;
@@ -3143,8 +3143,8 @@ bool FLDHUDLiveSkillTooltipTest::RunTest(const FString& Parameters)
     const TArray<LDHUD::FTacticalScoreRow> TacRows=LDHUD::BuildTacticalScoreboard(Public,Feed,Lobby,SelfId,Sightings,&Build,&Content,true,8000);
     TestTrue(TEXT("Tactical scoreboard lists contenders with crown, sighted level, live spray bar and sighted skill"),
         TacRows.Num()==2&&TacRows[1].bLeaderCrown&&TacRows[1].LevelText==TEXT("Lv.9")
-        &&FMath::IsNearlyEqual(TacRows[1].SprayFraction,.75f)&&TacRows[1].SprayText==TEXT("6.0s / 8s")&&!TacRows[1].ActiveNames[0].IsEmpty());
-    TestTrue(TEXT("A contender not spraying shows an empty spray bar"),TacRows[0].SprayFraction==0.f&&TacRows[0].SprayText==TEXT("0.0s / 8s"));
+        &&FMath::IsNearlyEqual(TacRows[1].SprayFraction,.75f)&&TacRows[1].SprayText==TEXT("6.0 / 8 秒")&&!TacRows[1].ActiveNames[0].IsEmpty());
+    TestTrue(TEXT("A contender not spraying shows an empty spray bar"),TacRows[0].SprayFraction==0.f&&TacRows[0].SprayText==TEXT("0.0 / 8 秒"));
     return true;
 }
 
@@ -3222,7 +3222,7 @@ bool FLDHUDCraftDescriptionTest::RunTest(const FString&)
     const FString GenericLine=LDHUD::EffectLine(Blank.Values.Effects[2]);
     TestTrue(TEXT("An unknown op degrades to its generic line"),Bare.Numbers.Other.Contains(GenericLine)&&Bare.Body().Contains(GenericLine));
     TestTrue(TEXT("No card installed is said"),Bare.Body().Contains(TEXT("未装牌")));
-    TestTrue(TEXT("The cost line ends the lines"),!Bare.Lines.IsEmpty()&&Bare.Lines.Last().Contains(TEXT("冷却 6s"))&&Bare.Lines.Last().Contains(TEXT("前摇 0.3s")));
+    TestTrue(TEXT("The cost line ends the lines"),!Bare.Lines.IsEmpty()&&Bare.Lines.Last().Contains(TEXT("冷却 6 秒"))&&Bare.Lines.Last().Contains(TEXT("前摇 0.3 秒")));
     const FName Fire(TEXT("test_build_fire"));
     const LDHUD::FCraftDescription Two=LDHUD::CraftDescription(Content,Blank,Stats,{Fire,Fire});
     TestTrue(TEXT("Two copies are described"),Two.bKnown);
@@ -3337,27 +3337,27 @@ bool FLDHUDRulesReferenceTest::RunTest(const FString&)
         // FL-08: the respawn wait grows with the level, from the content's base and per-level terms.
         TestTrue(TEXT("The flow page says the respawn wait grows with the level"),RulesParams.RespawnBaseMs<=0
             ||(FlowText.Contains(TEXT("级越高等越久"))&&RulesParams.RespawnBaseMs%1000!=0)
-            ||FlowText.Contains(FString::Printf(TEXT("阵亡：等 %llds + 每级 "),RulesParams.RespawnBaseMs/1000)));
+            ||FlowText.Contains(FString::Printf(TEXT("阵亡：等 %lld 秒 + 每级 "),RulesParams.RespawnBaseMs/1000)));
         // FL-06 A8: the 野外 page states every field event's rule with its numbers from content.
         const TArray<FString> Field=LDHUD::RulesPage(LDHUD::ERulesTab::Field,&Snapshot->Get());
         const FString FieldText=FString::Join(Field,TEXT("\n"));
         const auto Line=[&Field](const TCHAR* Lead){const FString* Hit=Field.FindByPredicate([Lead](const FString& Each){return Each.StartsWith(Lead);});return Hit?*Hit:FString();};
-        TestEqualSensitive(TEXT("The airdrop rule"),Line(LDTerms::Airdrop),FString::Printf(TEXT("%s：落地后 30s 内，落点 1.5 米内离得最近的人拿走（复活保护中不算）；+%lld 流量、+%lld 点，回 20%% 生命、+40 劲，移速 +20%% 持续 6s。"),
+        TestEqualSensitive(TEXT("The airdrop rule"),Line(LDTerms::Airdrop),FString::Printf(TEXT("%s：落地后 30 秒内，落点 1.5 米内离得最近的人拿走（复活保护中不算）；+%lld 流量、+%lld 属性点，回 20%% 生命、+40 劲，移速 +20%% 持续 6 秒。"),
             LDTerms::Airdrop,RulesParams.AirdropRewardXP,RulesParams.AirdropRewardPoints));
         TestTrue(TEXT("The mini flag rule says one sprays alone, two pause, leaving or control clears, and what it pays"),
             Line(LDTerms::MiniFlag).Contains(TEXT("只有一个人才喷得动"))&&Line(LDTerms::MiniFlag).Contains(TEXT("暂停"))&&Line(LDTerms::MiniFlag).Contains(TEXT("清零"))
-            &&Line(LDTerms::MiniFlag).EndsWith(FString::Printf(TEXT("+%d 点。"),RulesParams.Objective.FlagPoints)));
+            &&Line(LDTerms::MiniFlag).EndsWith(FString::Printf(TEXT("+%d 属性点。"),RulesParams.Objective.FlagPoints)));
         TestTrue(TEXT("The arena rule says the winner must stand alive in the circle at the close"),Line(LDTerms::Arena).Contains(TEXT("收圈时活着站在圈里"))
-            &&Line(LDTerms::Arena).Contains(FString::Printf(TEXT("+%d 点"),RulesParams.Objective.ArenaPoints)));
+            &&Line(LDTerms::Arena).Contains(FString::Printf(TEXT("+%d 属性点"),RulesParams.Objective.ArenaPoints)));
         TestTrue(TEXT("The locker rule says one opens at a time and what breaks it"),Line(LDTerms::Locker).Contains(TEXT("一次只能一个人开"))
             &&Line(LDTerms::Locker).Contains(TEXT("挨打或被硬控就断")));
         TestTrue(TEXT("The dealer rule says it flees, leaves and pays the last hit"),Line(LDTerms::Peddler).Contains(TEXT("不还手只逃"))
-            &&Line(LDTerms::Peddler).Contains(FString::Printf(TEXT("最后一击 +%d 点"),RulesParams.Explore.PeddlerPoints)));
+            &&Line(LDTerms::Peddler).Contains(FString::Printf(TEXT("最后一击 +%d 属性点"),RulesParams.Explore.PeddlerPoints)));
         TestTrue(TEXT("The Boss rule names its leave from the data"),Line(LDTerms::Boss).Contains(TEXT("F3 结束还没倒就走"))
             &&Line(LDTerms::Boss).Contains(FString::Printf(TEXT("五维各 +%lld"),RulesParams.BossStatPoints)));
-        TestTrue(TEXT("The trending rule names the survival point and the bounty"),Line(LDTerms::Leader).Contains(TEXT("每活 120s +1 点"))
-            &&Line(LDTerms::Leader).Contains(FString::Printf(TEXT("悬赏 +%lld 流量、+%lld 点"),RulesParams.BountyXP,RulesParams.BountyPoints)));
-        TestTrue(TEXT("The affix rule names the clear points and the audit's limit"),Line(TEXT("营地词条")).Contains(FString::Printf(TEXT("年终奖 +%d 点"),RulesParams.Affix.BonusPoints))
+        TestTrue(TEXT("The trending rule names the survival point and the bounty"),Line(LDTerms::Leader).Contains(TEXT("每活 120 秒 +1 属性点"))
+            &&Line(LDTerms::Leader).Contains(FString::Printf(TEXT("悬赏 +%lld 流量、+%lld 属性点"),RulesParams.BountyXP,RulesParams.BountyPoints)));
+        TestTrue(TEXT("The affix rule names the clear points and the audit's limit"),Line(TEXT("营地词条")).Contains(FString::Printf(TEXT("年终奖 +%d 属性点"),RulesParams.Affix.BonusPoints))
             &&Line(TEXT("营地词条")).Contains(TEXT("团建 流量 ×1.5")));
         TestTrue(TEXT("The marker rule says an uncredited clear voids it"),Line(TEXT("挂牌营地")).Contains(TEXT("当场作废")));
         TestTrue(TEXT("The field page names the per-segment kill point cap"),RulesParams.KillPointsPerSegment<=0
@@ -3370,7 +3370,7 @@ bool FLDHUDRulesReferenceTest::RunTest(const FString&)
                 &&Line(LDTerms::CommissionTitle).Contains(FString::Printf(TEXT("%lld%%"),RulesParams.CommissionMidRewardBp/100))));
         const FString FinalText=FString::Join(LDHUD::RulesPage(LDHUD::ERulesTab::Final,&Snapshot->Get()),TEXT("\n"));
         TestTrue(TEXT("The final page says only sprays pay points, per contender, and what a kill gives instead"),
-            FinalText.Contains(FString::Printf(TEXT("每人前 %lld 次喷满各 +%lld 点"),RulesParams.TurfSprayPointCap,RulesParams.TurfSprayPoints))
+            FinalText.Contains(FString::Printf(TEXT("每人前 %lld 次喷满各 +%lld 属性点"),RulesParams.TurfSprayPointCap,RulesParams.TurfSprayPoints))
             &&FinalText.Contains(TEXT("击杀者回 25% 最大生命和 50 劲")));
     }
     TestTrue(TEXT("The menu opens on the current phase's tab"),LDHUD::RulesTabFor(ELDMatchPhase::Rest,false)==LDHUD::ERulesTab::Build
@@ -3386,25 +3386,25 @@ bool FLDHUDFieldSitePlatesTest::RunTest(const FString&)
     P.AirdropRewardPoints=2;P.Objective.FlagPoints=1;P.Objective.ArenaPoints=2;P.Explore.LockerPoints=1;P.Explore.LockerChannelMs=3000;
     P.Explore.PeddlerPoints=2;P.CampMarkHighPoints=1;P.CampMarkElitePoints=2;
     FLDAirdropView Drop;Drop.Phase=ELDAirdropPhase::Landed;
-    TestEqualSensitive(TEXT("A drop names its points"),LDHUD::AirdropPlateName(Drop,&P,false),FString(TEXT("天降外卖 +2点")));
+    TestEqualSensitive(TEXT("A drop names its points"),LDHUD::AirdropPlateName(Drop,&P,false),FString(TEXT("天降外卖 +2 属性点")));
     TestEqualSensitive(TEXT("A protected foot at a landed drop is told it does not count"),LDHUD::AirdropPlateName(Drop,&P,true),FString(TEXT("天降外卖 · 保护中不算")));
     Drop.Phase=ELDAirdropPhase::Announced;
-    TestEqualSensitive(TEXT("Before it lands protection is not mentioned"),LDHUD::AirdropPlateName(Drop,&P,true),FString(TEXT("天降外卖 +2点")));
+    TestEqualSensitive(TEXT("Before it lands protection is not mentioned"),LDHUD::AirdropPlateName(Drop,&P,true),FString(TEXT("天降外卖 +2 属性点")));
     TestEqualSensitive(TEXT("Without content no number is guessed"),LDHUD::AirdropPlateName(Drop,nullptr,false),FString(LDTerms::Airdrop));
     FLDObjectiveView Goal;Goal.Kind=ELDObjectiveKind::MiniFlag;Goal.Phase=ELDObjectivePhase::Announced;
-    TestEqualSensitive(TEXT("An announced flag names its points"),LDHUD::ObjectivePlateName(Goal,&P,true),FString(TEXT("喷漆小旗 +1点")));
+    TestEqualSensitive(TEXT("An announced flag names its points"),LDHUD::ObjectivePlateName(Goal,&P,true),FString(TEXT("喷漆小旗 +1 属性点")));
     Goal.Phase=ELDObjectivePhase::Open;Goal.bContested=true;
     TestEqualSensitive(TEXT("A contested flag says it is paused"),LDHUD::ObjectivePlateName(Goal,&P,false),FString(LDTerms::FlagContested));
     TestEqualSensitive(TEXT("The own protected foot in the open flag is told first"),LDHUD::ObjectivePlateName(Goal,&P,true),FString(TEXT("喷漆小旗 · 保护中不算")));
     Goal.Kind=ELDObjectiveKind::Arena;
-    TestEqualSensitive(TEXT("An open arena names its points; contesting is a flag rule"),LDHUD::ObjectivePlateName(Goal,&P,false),FString(TEXT("擂台 +2点")));
+    TestEqualSensitive(TEXT("An open arena names its points; contesting is a flag rule"),LDHUD::ObjectivePlateName(Goal,&P,false),FString(TEXT("擂台 +2 属性点")));
     // B-1: everyone sees the real channel bar; only the opener reads 你在开.
     FLDLockerView Locker;Locker.PositionCm=FVector(100.,0.,0.);
     LDHUD::FSitePlate Site=LDHUD::LockerPlate(Locker,&P,50000,false,false);
-    TestTrue(TEXT("An idle locker names its points and has no bar"),Site.Name==TEXT("快递柜 +1点")&&Site.Progress<0.f);
+    TestTrue(TEXT("An idle locker names its points and has no bar"),Site.Name==TEXT("快递柜 +1 属性点")&&Site.Progress<0.f);
     Locker.bChanneling=true;Locker.ChannelSinceT=48500;
     Site=LDHUD::LockerPlate(Locker,&P,50000,false,false);
-    TestTrue(TEXT("Someone else's channel shows its real progress, not who"),Site.Name==TEXT("快递柜 +1点")&&FMath::IsNearlyEqual(Site.Progress,.5f));
+    TestTrue(TEXT("Someone else's channel shows its real progress, not who"),Site.Name==TEXT("快递柜 +1 属性点")&&FMath::IsNearlyEqual(Site.Progress,.5f));
     Site=LDHUD::LockerPlate(Locker,&P,50000,true,false);
     TestTrue(TEXT("The own channel reads 你在开 with the same bar"),Site.Name==LDTerms::LockerOwnOpening&&FMath::IsNearlyEqual(Site.Progress,.5f));
     TestTrue(TEXT("A protected foot at someone else's locker is told it does not count"),LDHUD::LockerPlate(Locker,&P,50000,false,true).Name==TEXT("快递柜 · 保护中不算"));
@@ -3415,10 +3415,10 @@ bool FLDHUDFieldSitePlatesTest::RunTest(const FString&)
     TestEqual(TEXT("The own channel is the channelling locker nearest the own foot"),LDHUD::OwnOpeningLocker(Out,true,FVector::ZeroVector),2);
     TestEqual(TEXT("Without the owner flag no locker is the own"),LDHUD::OwnOpeningLocker(Out,false,FVector::ZeroVector),int32(INDEX_NONE));
     FLDFieldMarkerView Marker;Marker.Kind=ELDFieldMarkerKind::Elite;Marker.Phase=ELDFieldMarkerPhase::Revealed;
-    TestEqualSensitive(TEXT("A revealed marker plate names its tier and points"),LDHUD::MarkerPlateName(Marker,&P),FString(TEXT("大野挂牌 +2点")));
+    TestEqualSensitive(TEXT("A revealed marker plate names its tier and points"),LDHUD::MarkerPlateName(Marker,&P),FString(TEXT("大野挂牌 +2 属性点")));
     Marker.Phase=ELDFieldMarkerPhase::Expired;
     TestTrue(TEXT("A marker no longer open has no plate"),LDHUD::MarkerPlateName(Marker,&P).IsEmpty());
-    TestEqualSensitive(TEXT("The dealer's plate names its points"),LDHUD::PeddlerName(&P),FString(TEXT("二手贩子 +2点")));
+    TestEqualSensitive(TEXT("The dealer's plate names its points"),LDHUD::PeddlerName(&P),FString(TEXT("二手贩子 +2 属性点")));
     FLDOwnerState Own;Own.LifePhase=ELDLifePhase::Alive;Own.ProtectedUntilMs=1000;
     TestTrue(TEXT("Protection counts only while it runs and the clock is known"),LDHUD::OwnProtected(Own,true,999)&&!LDHUD::OwnProtected(Own,true,1000)
         &&!LDHUD::OwnProtected(Own,false,999));
@@ -3791,8 +3791,8 @@ bool FLDHUDCraftPayloadLinesTest::RunTest(const FString&)
     TestTrue(TEXT("New payloads get their own lines"),N.Other.Num()==1&&N.Other[0]==LDHUD::EffectLine(Content.Abilities[0].Values.Effects[2]));
     const FString Body=Craft.Body();
     TestTrue(TEXT("The pull replaces the knockback"),Body.Contains(TEXT("拉向中心 1.8 米"))&&!Body.Contains(LDTerms::WorkshopKnockback));
-    TestTrue(TEXT("The zone line"),Body.Contains(TEXT("区域 2 米 · 2s · 4 跳 · 每跳 8")));
-    TestTrue(TEXT("The shield line"),Body.Contains(FString::Printf(TEXT("%s 70 · 3s"),LDTerms::Shield)));
+    TestTrue(TEXT("The zone line"),Body.Contains(TEXT("区域 2 米 · 2 秒 · 4 跳 · 每跳 8")));
+    TestTrue(TEXT("The shield line"),Body.Contains(FString::Printf(TEXT("%s 70 · 3 秒"),LDTerms::Shield)));
     return true;
 }
 
@@ -4027,7 +4027,7 @@ bool FLDHUDStatSheetTest::RunTest(const FString& Parameters)
     if(!TestTrue(TEXT("The combat projection input projects"),Direct.IsSuccess())){return false;}
     const auto RowOf=[](const LDHUD::FStatSheet& Sheet,A Attribute)
     {return Sheet.Rows.FindByPredicate([Attribute](const LDHUD::FStatSheetRow& Row){return Row.Attribute==uint8(Attribute);});};
-    const auto Unit=[](A Attribute){return Attribute==A::CritChance?100.:Attribute==A::AttackRange||Attribute==A::MoveSpeed?.01:1.;};
+    const auto Unit=[](A Attribute){return Attribute==A::CritChance?100.:Attribute==A::AttackSpeed?60.:Attribute==A::AttackRange||Attribute==A::MoveSpeed?.01:1.;};
     const auto Sum=[](const LDHUD::FStatSheetRow& Row,bool bTemporary)
     {
         double Total=0.;
@@ -4131,7 +4131,7 @@ bool FLDHUDStatSheetTest::RunTest(const FString& Parameters)
             const LDHUD::FStatSheet Sheet=LDHUD::StatSheet(*Catalog,Many,nullptr,{},Now);
             const LDHUD::FStatSheetRow* Speed=RowOf(Sheet,A::AttackSpeed);
             TestTrue(TEXT("Attack speed stops at its maximum, its sources scaled to it, and the waterfall names the cap"),Speed&&Speed->bClamped
-                &&Near(Speed->Permanent,SheetValue(Content.Parameters.AttackSpeed.Max))&&Near(Sum(*Speed,false),Speed->Permanent)
+                &&Near(Speed->Permanent,SheetValue(Content.Parameters.AttackSpeed.Max)*60.)&&Near(Sum(*Speed,false),Speed->Permanent)
                 &&Speed->Steps.ContainsByPredicate([](const LDHUD::FStatSheetStep& Step){return Step.bTotal&&Step.Label.Contains(TEXT("已到上限"));}));
         }
     }

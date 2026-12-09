@@ -573,7 +573,7 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
         {
             const ULDWorkshop::FInfo Info=Page->InfoOf(ULDWorkshop::FHit{EHit::Shop,INDEX_NONE,Shelf});
             TestTrue(TEXT("An unaffordable item's hover says how many points it needs"),
-                Info.Costs.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("点数不够"));})&&Info.Hint.Contains(TEXT("撤回")));
+                Info.Costs.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("属性点不够"));})&&Info.Hint.Contains(TEXT("撤回")));
         }
         TestTrue(TEXT("The shelf refresh says it cannot be taken back"),Page->InfoOf(ULDWorkshop::FHit{EHit::ShopRefresh,INDEX_NONE,INDEX_NONE}).Hint.Contains(TEXT("不能撤回")));
         FLDBuildReceipt Bought;Bought.Header.Outcome=ELDReceiptOutcome::Applied;Bought.Kind=ELDBuildCommandKind::ShopBuy;
