@@ -803,55 +803,88 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
     }
     BuildBumper(Canvas);
 
-    // The in-match menu (on air): a full-height ink strip on the left, like the title screen's menu column; the match keeps
-    // running to its right and still takes world clicks there. Only 继续, 设置, 规则速查 and 离开房间 (APP_SPEC 7); 继续 is
-    // the white primary row.
+    // The in-match menu (on air, UI-01 mock B3): one ink card at the top centre under an orange rule, the match running on
+    // around it with the world lightly shaded and the HUD's play corners above that shade. The head row is LIVE with whether
+    // the match pauses, then 继续 (the white primary), 设置, 规则速查 and 离开房间 (APP_SPEC 7); the rule reference opens
+    // under it in the same card.
     {
+        auto* Dim=WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(),TEXT("MenuDim"));
+        Dim->SetBrushColor(FLinearColor(0.f,0.f,0.f,.35f));
+        UCanvasPanelSlot* DimSlot=Canvas.AddChildToCanvas(Dim);
+        DimSlot->SetAnchors(FAnchors(0,0,1,1));DimSlot->SetOffsets(FMargin(0));DimSlot->SetZOrder(3);
+        Dim->SetVisibility(ESlateVisibility::Collapsed);
+        MenuDim=Dim;
         MenuPage=WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),TEXT("MenuPage"));
-        MenuPage->SetWidthOverride(600.f);
+        MenuPage->SetWidthOverride(880.f);
         UCanvasPanelSlot* PageSlot=Canvas.AddChildToCanvas(MenuPage);
-        PageSlot->SetAnchors(FAnchors(0,0,0,1));PageSlot->SetOffsets(FMargin(0,0,600,0));PageSlot->SetZOrder(5);
+        PageSlot->SetAnchors(FAnchors(.5f,0));PageSlot->SetAlignment(FVector2D(.5f,0));PageSlot->SetAutoSize(true);
+        PageSlot->SetPosition(FVector2D(0,120));PageSlot->SetZOrder(5);
         MenuPage->SetVisibility(ESlateVisibility::Collapsed);
         auto* Column=WidgetTree->ConstructWidget<UVerticalBox>();
-        MenuPage->SetContent(Painted(WidgetTree,Column,FMargin(96,0,40,0),[](const LDUIPaint::FContext& Paint)
+        MenuPage->SetContent(Painted(WidgetTree,Column,FMargin(34,31,34,30),[](const LDUIPaint::FContext& Paint)
         {
-            const FVector2D Size(Paint.Geometry.GetLocalSize());
-            Paint.Shape(Paint.Layer,LDUIPaint::EShape::Rounded,FBox2D(FVector2D::ZeroVector,Size),0.f,LDUIPaint::FFill::Linear(90.f,
-                {{0.f,LDBroadcast::Ink.CopyWithNewOpacity(.94f)},{.8f,LDBroadcast::Ink.CopyWithNewOpacity(.86f)},{1.f,LDBroadcast::Ink.CopyWithNewOpacity(0.f)}}));
+            const FBox2D Box=BoxOf(Paint);
+            LDBroadcastPaint::Block(Paint,Paint.Layer,Box,FLinearColor(FColor(0x0C,0x0E,0x12)).CopyWithNewOpacity(.96f));
+            LDBroadcastPaint::Block(Paint,Paint.Layer+1,FBox2D(Box.Min,FVector2D(Box.Max.X,Box.Min.Y+5.)),LDBroadcast::Orange);
         }));
-        if(auto* ColumnSlot=Cast<UOverlaySlot>(Column->Slot)){ColumnSlot->SetVerticalAlignment(VAlign_Center);ColumnSlot->SetHorizontalAlignment(HAlign_Left);}
         auto* Head=WidgetTree->ConstructWidget<UHorizontalBox>();
-        UTextBlock* Live=LDWidgets::Text(WidgetTree,TEXT("LIVE"),Scaled(16),NAME_None,LDUIFonts::ERole::Figure);Live->SetColorAndOpacity(LDBroadcast::White);
-        Head->AddChildToHorizontalBox(Painted(WidgetTree,Live,FMargin(16,3,14,3),[](const LDUIPaint::FContext& Paint)
+        UTextBlock* Live=LDWidgets::Text(WidgetTree,TEXT("LIVE"),Scaled(18),NAME_None,LDUIFonts::ERole::Figure);Live->SetColorAndOpacity(LDBroadcast::White);
+        Head->AddChildToHorizontalBox(Painted(WidgetTree,Live,FMargin(14,3,14,3),[](const LDUIPaint::FContext& Paint)
         {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,BoxOf(Paint),LDBroadcast::LiveRed);}))->SetVerticalAlignment(VAlign_Center);
         // Whether the match runs on under the menu: a solo room pauses (APP_SPEC 8), any other room does not.
-        MenuPause=Label(TEXT("对局不会暂停"),18,LDBroadcast::White);MenuPause->SetAutoWrapText(false);
-        UHorizontalBoxSlot* PauseSlot=Head->AddChildToHorizontalBox(MenuPause);PauseSlot->SetVerticalAlignment(VAlign_Center);PauseSlot->SetPadding(FMargin(16,0,0,0));
+        MenuPause=Label(TEXT("对局不会暂停"),17,LDBroadcast::White);MenuPause->SetAutoWrapText(false);
+        UHorizontalBoxSlot* PauseSlot=Head->AddChildToHorizontalBox(MenuPause);PauseSlot->SetVerticalAlignment(VAlign_Center);
+        PauseSlot->SetPadding(FMargin(14,0,0,0));PauseSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        // The card's buttons are leaning blocks in one row: 继续 white with an ink arrow, the others the panel block (raised
+        // under the pointer or focus); 规则速查 takes an orange rim over an orange-tinted block while the rules show.
+        const auto CardButton=[this,Head](ULDCommandButton* Button,bool bPrimary,bool bRules)
+        {
+            LDWidgets::SetLook(Button,LDUIPaint::EButton::Ghost);
+            auto* Text=CastChecked<UTextBlock>(Button->GetContent());
+            Text->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Strong,Scaled(bPrimary?18:17)));Text->SetAutoWrapText(false);
+            Text->SetColorAndOpacity(bPrimary?FSlateColor(LDBroadcast::Ink):FSlateColor(LDBroadcast::White));
+            FButtonStyle Style=Button->GetStyle();
+            Style.Normal=FSlateNoResource();Style.Hovered=FSlateNoResource();Style.Pressed=FSlateNoResource();Style.Disabled=FSlateNoResource();
+            Style.NormalPadding=Style.PressedPadding=FMargin(0);Button->SetStyle(Style);
+            Text->RemoveFromParent();
+            TWeakObjectPtr<ULDCommandButton> Weak(Button);
+            Button->SetContent(Painted(WidgetTree,Text,FMargin(bPrimary?26:20,9,bPrimary?50:20,9),[this,Weak,bPrimary,bRules](const LDUIPaint::FContext& Paint)
+            {
+                const bool bDown=Weak.IsValid()&&Weak->IsPressed()&&Weak->GetIsEnabled();
+                const bool bHot=Weak.IsValid()&&(Weak->IsHovered()||Weak->HasKeyboardFocus());
+                const FBox2D Box=BoxOf(Paint).ShiftBy(bDown?FVector2D(2.,2.):FVector2D::ZeroVector);
+                if(bPrimary)
+                {
+                    LDBroadcastPaint::FillSlab(Paint,Paint.Layer,Box,bDown||bHot?LDBroadcast::Grey:LDBroadcast::White);
+                    const FVector2D C(Box.Max.X-30.,Box.GetCenter().Y);
+                    Paint.Polygon(Paint.Layer+1,{C+FVector2D(-7.,-10.),C+FVector2D(9.,0.),C+FVector2D(-7.,10.)},LDUIPaint::FFill::Solid(LDBroadcast::Ink));
+                    return;
+                }
+                if(bRules&&RulesPanel&&RulesPanel->IsVisible())
+                {
+                    LDBroadcastPaint::FillSlab(Paint,Paint.Layer,Box,LDBroadcast::Orange);
+                    LDBroadcastPaint::FillSlab(Paint,Paint.Layer+1,FBox2D(Box.Min+FVector2D(3.,2.),Box.Max-FVector2D(3.,2.)),FLinearColor(FColor(0x49,0x25,0x14)));
+                    return;
+                }
+                LDBroadcastPaint::FillSlab(Paint,Paint.Layer,Box,bDown?LDBroadcast::Ink:bHot?LDBroadcast::Raised:LDBroadcast::Panel);
+            }));
+            UHorizontalBoxSlot* ButtonSlot=Head->AddChildToHorizontalBox(Button);
+            ButtonSlot->SetVerticalAlignment(VAlign_Center);ButtonSlot->SetPadding(FMargin(10,0,0,0));
+        };
+        CardButton(MakeButton(TEXT("继续"),TEXT("Resume"),[this](){Resume();}),true,false);
+        CardButton(MakeButton(TEXT("设置"),TEXT("MatchSettings"),[this](){ToggleMainPanel(ELDUIMainPanel::Settings);}),false,false);
+        CardButton(MakeButton(TEXT("规则速查"),TEXT("MatchRules"),[this](){ToggleRules();}),false,true);
+        CardButton(MakeButton(TEXT("离开房间"),TEXT("LeaveMatch"),[this](){OpenConfirm(ELDRootConfirm::LeaveRoom);}),false,false);
         Column->AddChildToVerticalBox(Head);
-        UTextBlock* Title=LDWidgets::Text(WidgetTree,TEXT("菜单"),Scaled(66),NAME_None,LDUIFonts::ERole::Title);
-        Title->SetColorAndOpacity(LDBroadcast::White);Title->SetAutoWrapText(false);
-        Column->AddChildToVerticalBox(Title)->SetPadding(FMargin(0,4,0,30));
-        const auto Stack=[Column](ULDCommandButton* Button,float Below)
-        {UVerticalBoxSlot* RowSlot=Column->AddChildToVerticalBox(Button);RowSlot->SetHorizontalAlignment(HAlign_Left);RowSlot->SetPadding(FMargin(0,0,0,Below));};
-        Stack(StyleRow(MakeButton(TEXT("继续"),TEXT("Resume"),[this](){Resume();}),true),10);
-        Stack(StyleRow(MakeButton(TEXT("设置"),TEXT("MatchSettings"),[this](){ToggleMainPanel(ELDUIMainPanel::Settings);}),false),4);
-        Stack(StyleRow(MakeButton(TEXT("规则速查"),TEXT("MatchRules"),[this](){ToggleRules();}),false),4);
-        Stack(StyleRow(MakeButton(TEXT("离开房间"),TEXT("LeaveMatch"),[this](){OpenConfirm(ELDRootConfirm::LeaveRoom);}),false),0);
         MenuFeedback=Label(FString(),16,LDBroadcast::Grey);
-        Column->AddChildToVerticalBox(MenuFeedback)->SetPadding(FMargin(0,18,0,0));
-    }
-    // The rule reference: an ink slab right of the menu strip (the match stays visible around it), its tabs as on-air blocks
-    // (the open one orange) and the page's lines, read from the content.
-    {
+        Column->AddChildToVerticalBox(MenuFeedback)->SetPadding(FMargin(0,14,0,0));
+        // The rule reference: the card's lower part, its tabs as on-air blocks (the open one orange) and the page's lines,
+        // read from the content.
         RulesPanel=WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(),TEXT("RulesPanel"));
-        RulesPanel->SetWidthOverride(760.f);
-        UCanvasPanelSlot* RulesSlot=Canvas.AddChildToCanvas(RulesPanel);
-        RulesSlot->SetAnchors(FAnchors(0,.5f));RulesSlot->SetAlignment(FVector2D(0,.5f));RulesSlot->SetAutoSize(true);
-        RulesSlot->SetPosition(FVector2D(620,0));RulesSlot->SetZOrder(6);
         RulesPanel->SetVisibility(ESlateVisibility::Collapsed);
+        Column->AddChildToVerticalBox(RulesPanel)->SetPadding(FMargin(0,24,0,0));
         auto* Body=WidgetTree->ConstructWidget<UVerticalBox>();
-        RulesPanel->SetContent(Painted(WidgetTree,Body,FMargin(28,22,28,24),[](const LDUIPaint::FContext& Paint)
-        {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,FBox2D(FVector2D::ZeroVector,FVector2D(Paint.Geometry.GetLocalSize())),LDBroadcast::Ink.CopyWithNewOpacity(.94f));}));
+        RulesPanel->SetContent(Body);
         auto* Tabs=WidgetTree->ConstructWidget<UHorizontalBox>();
         for(int32 Tab=0;Tab<int32(LDHUD::ERulesTab::Count);++Tab)
         {
@@ -873,9 +906,9 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
                     LDBroadcastPaint::FillSlab(Paint,Paint.Layer,Box,bOpen?LDBroadcast::Orange:bHot?LDBroadcast::Raised:LDBroadcast::Panel);
                 }));
             }
-            Tabs->AddChildToHorizontalBox(Button)->SetPadding(FMargin(0,0,6,0));
+            Tabs->AddChildToHorizontalBox(Button)->SetPadding(FMargin(0,0,8,0));
         }
-        Body->AddChildToVerticalBox(Tabs)->SetPadding(FMargin(0,0,0,14));
+        Body->AddChildToVerticalBox(Tabs)->SetPadding(FMargin(0,0,0,16));
         RulesRows=WidgetTree->ConstructWidget<UVerticalBox>();
         Body->AddChildToVerticalBox(RulesRows);
     }
@@ -1302,9 +1335,10 @@ void ULDUIRoot::TickWorld(ALDPlayerController& PC)
     bSettingsWasOpen=bSettings;
     if(WorldLabels||WorldFeedback)
     {
-        // Same condition that shows the in-match HUD (ULDHUD::RefreshReadModel): this owner's running match, no menu or
-        // Settings over it. Both world layers themselves draw only the owner's current authorized frame and own facts.
-        const bool bLabels=PC.HUDUI&&bPlaying&&PC.OwnerState.Match==Match->Generation&&!bMenuOpen&&!bSettings;
+        // Same condition that shows the in-match HUD (ULDHUD::RefreshReadModel): this owner's running match, no Settings over
+        // it; the in-match menu card leaves them up (LDHUD::MenuCover). Both world layers themselves draw only the owner's
+        // current authorized frame and own facts.
+        const bool bLabels=PC.HUDUI&&bPlaying&&PC.OwnerState.Match==Match->Generation&&LDHUD::MenuCover(bSettings,bMenuOpen).bWorldLabels;
         const ESlateVisibility Labels=bLabels?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed;
         if(WorldLabels&&WorldLabels->GetVisibility()!=Labels){WorldLabels->SetVisibility(Labels);}
         if(WorldFeedback&&WorldFeedback->GetVisibility()!=Labels){WorldFeedback->SetVisibility(Labels);}
@@ -1312,6 +1346,12 @@ void ULDUIRoot::TickWorld(ALDPlayerController& PC)
     RefreshBumper(PC,Public,Match);
     if(!bInLobby){CachedRoomEndpoint.Reset();CachedRoomGeneration=0;CachedRoomPort=-1;}
     if(bInLobby){RefreshLobby(PC,*Public);}
+    if(MenuDim)
+    {
+        // The world's light shade follows the menu card (every path that opens or closes it sets MenuPage).
+        const ESlateVisibility Shade=MenuPage&&MenuPage->IsVisible()?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed;
+        if(MenuDim->GetVisibility()!=Shade){MenuDim->SetVisibility(Shade);}
+    }
     if(!bMenuOpen){return;}
     SetLine(MenuPause,!bPlaying?FString():GetWorld()->IsPaused()?FString(TEXT("单人对局 · 已暂停")):FString(TEXT("对局不会暂停")));
     FString Notes=PC.IntentFeedback;
@@ -2389,7 +2429,7 @@ void ULDUIRoot::ShowRulesTab(int32 Tab)
             auto* Pair=WidgetTree->ConstructWidget<UHorizontalBox>();
             UTextBlock* Name=Label(Line.Left(Split),Size,LDBroadcast::Gold);Name->SetFont(LDUIFonts::Font(LDUIFonts::ERole::Strong,Scaled(Size)));
             Pair->AddChildToHorizontalBox(Name)->SetPadding(FMargin(0,0,10,0));
-            Row->SetText(FText::FromString(Line.Mid(Split+1)));Row->SetColorAndOpacity(LDBroadcast::Grey);
+            Row->SetText(FText::FromString(Line.Mid(Split+1)));
             Pair->AddChildToHorizontalBox(Row)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
             RulesRows->AddChildToVerticalBox(Pair)->SetPadding(FMargin(0,2));
         }

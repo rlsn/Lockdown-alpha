@@ -453,6 +453,9 @@ private:
     // One icon chain per recap row (LDRecapChain), rebuilt only when its row changes.
     UPROPERTY() TArray<TObjectPtr<UHorizontalBox>> DeathRecapRows;
     TArray<LDHUD::FRecapChain> DeathRecapShown;
+    // ST-03 (mock C1): the health-line timeline of the recap window, painted from DeathTimelineShown.
+    UPROPERTY() TObjectPtr<UWidget> DeathTimelineChart;
+    LDHUD::FDeathTimelineView DeathTimelineShown;
     UPROPERTY() TObjectPtr<UBorder> MapColumn;
     UPROPERTY() TObjectPtr<USizeBox> MapFrame;
     // The elapsed match time (LDHUD::MatchTimer), centred right above the minimap frame; click-through.
@@ -720,6 +723,10 @@ private:
     void PlayAudioCues(const TArray<ELDAudioCue>& Cues);
     // ---- Read model gate (SampleReadModel) ----
     void RebuildReadModel(class ALDPlayerController& PC,const class ALDGameState& GS);
+    // UI-01 (mock B3): after each build, the in-match menu card lets the centre layers step aside (LDHUD::MenuCover).
+    void ApplyMenuCover(const class ALDPlayerController& PC);
+    // Set while the in-match menu card covers the centre layers; the painted centre moments read it.
+    bool bMenuCardCover=false;
     LDHUD::FReadModelKey ReadModelKey(class ALDPlayerController& PC,const class ALDGameState& GS);
     LDHUD::FReadModelGate ReadModelGate;
     // Set by a build in which something on screen moves with time, so the next sample rebuilds as well.

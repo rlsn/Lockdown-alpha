@@ -61,7 +61,7 @@
   加点环只在按下瞬间按 `LDHUD::AvoidingCentre` 移到最近不压 HUD 块的位置，之后不跟随界面移动；构筑页悬停卡放不下时先加宽，`LayoutProblems()` 报告仍压到操作条的情况。
   诊断在事件流或说明显示时只留一行摘要。头顶标签避开 `ULDHUD::WorldLabelReservedAreas`（各 HUD 块、地盘条与打开的加点环），当前目标与持章者不被丢弃，只就近挪开。
   休息里热点开票结果只在居中停一会儿（`LDHUD::DailyResultPlace`），之后或构筑打开时收进比分条的热点徽章，不再常驻上中。
-- **阵亡画面**（`ULDHUD::DeathBanner`）：屏幕左侧居中一列，不压暗世界：标题、死因（选手击杀带凶手席位牌，`LDHUD::DeathCause` 给出席位）、红色环形倒计时与「N 秒后回场」、承伤复盘（`LDRecapChain`）、复活点（地名、按当前绑定的键（默认 `Shift+N`）、方位与米数，悬停时小地图那个圈闪一下；终局列出地盘到交章点路线上的 5 个复活点）与「构筑 [B] · 牌包 ×N」。
+- **阵亡画面**（`ULDHUD::DeathBanner`）：屏幕左侧居中一列，不压暗世界：标题、死因（选手击杀带凶手席位牌，`LDHUD::DeathCause` 给出席位）、红色环形倒计时与「N 秒后回场」、承伤复盘（ST-03 方案 C1：一行「近 15 秒　承受 X　护盾吸收 Y　被控 Z 秒」，被控时长重叠只算一次；下面一张时间线图（`LDHUD::DeathTimeline`），白线是生命、其上青色带是护盾，每次命中一根按攻击者席位色的竖线（野怪灰，大伤害标数值），受到的硬控与击退画成轴下色条并写「定身 1.5秒」；再下是每个攻击者一行（`LDRecapChain`，合计、来源、击杀/助攻）与致命技能的组合）、复活点（地名、按当前绑定的键（默认 `Shift+N`）、方位与米数，悬停时小地图那个圈闪一下；终局列出地盘到交章点路线上的 5 个复活点）与「构筑 [B] · 牌包 ×N」。
   构筑页打开时收成顶部中间的紧凑牌（死因、倒计时、复活点）。
 - **首局引导**：完成状态存本机；首次看到结算后记为完成，设置的「界面」页可重置（[持久化实现](../../Source/Lockdown/Private/UI/LDFirstMatchGuide.cpp)）。
   未完成时每局各说一次：首次进入休息、首次有属性点没加、首次阵亡（野外与终局各一句），键位取当前绑定（`ALDPlayerController::BindingLabel`）。
@@ -69,6 +69,14 @@
   由 `Scripts/MakeLobbySeats.py --avatars` 从席位立绘裁出，经 `ImportDemoArt.ps1 -Mode ImportUI` 导入），右下角叠一枚席位色小签写席位号（头像相同也分得清，AI 席写「AI」）；小地图标记太小，只画席位色。小地图上悬停任一标记（地盘、营地及其剩余血量或已清空、巡逻点、外卖、小旗/擂台、快递柜、挂牌、委托、徽章、交章点、复活点、选手与自己）在它上方出一枚小名牌（`LDMinimap::HoveredMark` 取最近的那个）。
   头顶标签（`LDWorldLabels`）只给本帧 `FLDWorldView` 里的单位画：选手左侧是 `DrawLevelBadge` 的等级六边形，名字常驻并按血条块宽度截断，
   野怪名字仍只在悬停或选中时显示。
+- **营地危险度＝成长色**（PO 2026-12-09 选定 A2）：营地成员的血条框、名字与小地图营地菱形都用成长档的颜色
+  （`LDHUDStyle::CampBand` / `CampBandInk`）：原样 `#D7DCE2` 灰、强化 1–3 级 `#FFB3A6` 浅红、4–6 级 `#FF5A47` 珊瑚红、7 级以上 `#E8002E` 直播红；
+  框宽随档加粗（1.5 / 2 / 2.5 / 3），顶档另有红色外发光。颜色避开可操作的橙、金与委托青。档次不再用颜色，改由菱形与血条大小和名字前的
+  菱形记号表达（`CampTierMark`：低级野怪无，高级 ◆，精英 ◆◆，远古 ◆◆◆；Boss 保留自己的框色与名字色）。头顶标签的成长级数从公开最大血量反推
+  （`LDHUD::CampStageOf`，名字后仍写「· 强化 N 级」）；反推不出（营地牌改了血量）时，以及小地图上看不见的营地，都用公开时间线推出的级数：
+  营地只在每段野外开场整体重刷、段内清空后的补刷仍在同一段，所以计时野外里所有在场营地同级（`LDHUD::StandingCampStage` →
+  `LDCampGrowth::SegmentStage`）。休息里训练营地新旧混杂、终局野外没有营地，推不出时按原样灰显示。委托营地的「委」牌与边缘标签：字块用成长色，
+  青色外框与倒计时不变，顶档同样外发光。
 - **属性里程碑的显示**：档名与那一句规则只由 `LDHUD::MilestoneName` / `MilestoneRule` 给出（数字读 `MILESTONE.*`），点数一律用 `LDHUD::OwnMilestonePoints`（已分配点 + 已装牌）。
   加点悬停与预览读 `LDHUD::StatHoverPreview`（进度、将解锁、将失去、每项属性的当前 → 之后与上限原因）；构筑页凡会失去档位的操作（洗点、卸牌与拖出、右键与滚轮退点、移牌与替换、换投送与攻击/非攻击）
   都经 `ULDWorkshop::ConfirmChange` 要求几秒内再做一次，失去的档位与连带卸下的牌由 `LDWorkshop::*Change` 调服务器自己的 `LDProgression::Apply*` 规则算出。
@@ -87,6 +95,8 @@
 - **白板技能的显示**：名称由 `LDHUD::CraftedName` 给出（配方名，否则「投送·主构筑牌」）；说明由 `LDHUD::CraftDescription` 从投送与已装牌生成，不按技能 id 写死；
   图标由 `LDHUD::ComposedIcon` 组合（配方或投送底图 + 主构筑牌徽记 + 元素角标）。
   对手只看到你的投送方式与元素（`FLDObservedActivesView::Elements`），看不到构筑牌；只有死亡回放的致命一行（`FLDDeathRecapView::FatalCards`，只发给死者）写出完整组合。
+- **承伤时间线的数据**：服务器在提交命中处（`ALDCombatDirector::RecapHitCommitted`）记下每次命中的护盾吸收与命中后的生命、护盾，在 `CommitControl` 记下别人落到身上的硬控与击退（`RecapControlCommitted`，翻滚掉的击退不算）；死亡锁定时 `LDDamageRecap::Timeline` 取同一 15 秒窗口，随 `FLDDeathRecapView::Hits/Controls/MaxHealthP2` 只经 `ClientDeathRecap` 发给死者。
+  上限：命中 48 个（同一攻击者同一来源 250 毫秒内并成一根，仍超出就按攻击者并、再把合并窗口翻倍，数值总和不变），控制 12 个；一次死亡约 4 KB。施控者既没在窗口里打过死者、也不是助攻者时不写名字。
 - **结算页**（`ULDResultReport`）：按 `1920×1080` 设计稿整体等比缩放，不重排、不滚动；只读冻结的 `FLDResultView`、本人 `FLDDamageSummaryView` 与显示目录。
   胜者时刻由 `ALDPlayerController::ActiveWinnerMoment` 判定（公开房间的 `WinnerMomentEndsAt` 对服务器世界时间，`Esc` 只跳过本机）：结算面板背景透明、只画横幅，
   本机镜头 `UpdateWinnerCamera` 从当前画面推向 `FLDResultView::WinnerAtCm`（冠军脚底）；视野流随结算停止，冠军以外的机器隐藏残留的观测代理，按结果行序（即锁定名单的身份槽）在该点放一个只在本机存在的冠军身体，时刻结束即删除。底部一条 UMG 动作：左边是离开 / 关闭房间、构筑蓝图与房主的「现在回房间」，
@@ -97,6 +107,9 @@
 - **设置页**（`ULDControlsPanel`）：画面草稿点“应用”才写盘并回读校验，关闭时丢弃未应用的草稿。应用改了窗口模式或分辨率时出「保留这些设置？N 秒后恢复」（`DisplayTrialSeconds` = 15 秒，界面计时），保留才留下；恢复、倒计时到点、返回键或关页都换回之前的值。
 - **主菜单与房间**（`ULDUIRoot`）：主菜单行右侧的灰字只读本机数据（`LDChainCodex`、`LDBuildBlueprintStore::ListViewable`）；主菜单的「构筑蓝图」打开 `ULDBlueprintPanel` 的只读文件列表（无本局记录）。房间左栏的规则行读 `MATCH.FieldSegmentSec`、`SHOWDOWN.DurationSec` 与 `TURF.WinScore`。
   失败提示只写一句话和下一步，句中只含 ASCII 的「（…）」（引擎枚举、拒绝码、配置键）收进「详情」。
+- **局内菜单**（`ULDUIRoot`，UI-01 定稿 B3）：顶部居中一张墨色卡片（顶边橙线），首行左边 LIVE 与是否暂停（「对局不会暂停」，单人房间写「单人对局 · 已暂停」），右边一排「继续」（白色主按钮）、设置、规则速查、离开房间；规则速查的页签与内容展开在同一张卡片下半部。
+  对局照常进行：世界压一层浅暗（35% 黑），比分条与席位、计时、小地图、本人技能条与其上的通知、右上事件流和世界头顶标记都留在上面；目标卡、休息与投票条、记分板、阵亡栏、悬停弹层、击杀牌与终局引导条让出上中区域，结算页仍让位（`LDHUD::MenuCover`，`ULDHUD::ApplyMenuCover`）。
+  菜单打开时世界指令与 HUD 快捷键仍被挡住；从菜单进设置仍是原来的设置页，HUD 整体让位。`Esc` 关菜单，离开房间先确认。
 - **进场片花**（`ULDUIRoot::RefreshBumper`）：进房间世界、开局（`Starting`，或从 `Lobby` 直接进入野外）到本机投影到达、结算回房间（`Resetting`）与房间停止时盖在世界上，至少停留 1.2 秒后 0.3 秒淡出（界面计时）。
   席位状态只写服务器真有的事实：本机「载入中 / 就绪」、其他真人「已连接」、AI「就绪」，不画逐人载入进度；「怎么玩」每 5 秒换一张卡，键位读当前绑定。
 - **研究工作台**（`ULDDevTestPanel`）：固定六页、零滚动，常驻无限技能、补满与重置冷却；整局与 AI 控件只向房主启用。

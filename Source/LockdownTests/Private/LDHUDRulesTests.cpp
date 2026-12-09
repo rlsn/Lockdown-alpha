@@ -2695,6 +2695,24 @@ bool FLDHUDAttributeViewTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// UI-01 (mock B3): the in-match menu card keeps the play corners and the world labels; only Settings covers the whole HUD.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDMenuCoverTest,"Lockdown.Rules.HUDMenuCover",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDMenuCoverTest::RunTest(const FString&)
+{
+    const LDHUD::FMenuCover NoCover=LDHUD::MenuCover(false,false);
+    TestTrue(TEXT("Nothing open covers nothing"),NoCover.bPlayHud&&NoCover.bWorldLabels&&NoCover.bCentreLayers&&NoCover.bResult);
+    const LDHUD::FMenuCover MenuCard=LDHUD::MenuCover(false,true);
+    TestTrue(TEXT("The menu card keeps the play corners and the world labels"),MenuCard.bPlayHud&&MenuCard.bWorldLabels);
+    TestTrue(TEXT("The menu card clears the centre layers and the result screen"),!MenuCard.bCentreLayers&&!MenuCard.bResult);
+    for(const bool bMenu:{false,true})
+    {
+        const LDHUD::FMenuCover FullCover=LDHUD::MenuCover(true,bMenu);
+        TestTrue(TEXT("Settings covers the whole HUD and the world labels"),
+            !FullCover.bPlayHud&&!FullCover.bWorldLabels&&!FullCover.bCentreLayers&&!FullCover.bResult);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDReadModelGateTest,"Lockdown.Rules.HUDReadModelGate",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDReadModelGateTest::RunTest(const FString&)
 {

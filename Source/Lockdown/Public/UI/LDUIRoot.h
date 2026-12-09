@@ -195,7 +195,9 @@ private:
     int32 HowToIndex = 0;
     UPROPERTY() TObjectPtr<UTextBlock> MenuPause;
     UPROPERTY() TObjectPtr<UTextBlock> MenuFeedback;
-    // The in-match menu's rule reference (LDHUD::RulesPage): a panel right of the menu strip, its tabs and its lines.
+    // UI-01 (mock B3): the light shade over the world while the in-match menu card is open; the HUD draws above it.
+    UPROPERTY() TObjectPtr<UWidget> MenuDim;
+    // The in-match menu's rule reference (LDHUD::RulesPage): the card's lower part, its tabs and its lines.
     UPROPERTY() TObjectPtr<USizeBox> RulesPanel;
     UPROPERTY() TObjectPtr<UVerticalBox> RulesRows;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> RulesTabCaptions;

@@ -35,6 +35,15 @@ int64 LDHUD::ReadModelClock(double RealSeconds,bool bTimed)
 {
     return bTimed?int64(FMath::FloorToDouble(RealSeconds*ReadModelClockHz)):int64(-1);
 }
+LDHUD::FMenuCover LDHUD::MenuCover(bool bSettingsOpen,bool bMenuOpen)
+{
+    FMenuCover Cover;
+    Cover.bPlayHud=!bSettingsOpen;
+    Cover.bWorldLabels=!bSettingsOpen;
+    Cover.bCentreLayers=!bSettingsOpen&&!bMenuOpen;
+    Cover.bResult=!bSettingsOpen&&!bMenuOpen;
+    return Cover;
+}
 bool LDHUD::ReadModelRingMoves(int64 StartedAtMs,int64 EndsAtMs)
 {
     return EndsAtMs>StartedAtMs&&EndsAtMs-StartedAtMs<ReadModelSmoothRingMs;
@@ -313,6 +322,11 @@ int32 LDHUD::CampStageOf(const FLDDemoContentDefinitions* Content,const FLDDemoM
     }
     Known.Add(Key,Found);
     return Found;
+}
+int32 LDHUD::StandingCampStage(const FLDDemoContentParameters* Parameters,const FLDTimelineView& Timeline)
+{
+    if(!Parameters||Timeline.Stage!=ELDMatchStage::Field||Timeline.FieldSegment>=FLDTimelineParameters::TimedSegments){return INDEX_NONE;}
+    return int32(LDCampGrowth::SegmentStage(*Parameters,Timeline.FieldSegment));
 }
 FString LDHUD::CommissionTracker(const FLDCommissionView& Own,int64 LeftMs)
 {
@@ -1172,15 +1186,123 @@ FString LDHUD::DamageSourceIcon(const FLDDemoContentDefinitions* Content,const F
 {
     return HudDamageSourceIcon(Content,Source);
 }
+namespace
+{
+// Seconds with at most one decimal: "2.3", "1".
+FString HudTimelineSeconds(int64 Ms)
+{
+    FString Text=FString::Printf(TEXT("%.1f"),double(Ms)/1000.);
+    if(Text.EndsWith(TEXT(".0"))){Text.LeftChopInline(2);}
+    return Text;
+}
+// ST-03 被控: the time inside the window under at least one received control (overlapping spans count once).
+int64 HudControlledMs(const FLDDeathRecapView& Recap)
+{
+    TArray<TPair<int64,int64>> Spans;
+    for(const FLDRecapControl& Control:Recap.Controls)
+    {
+        if(Control.DurationMs>0){Spans.Add({int64(Control.BeforeMs)-Control.DurationMs,int64(Control.BeforeMs)});}
+    }
+    Spans.Sort([](const TPair<int64,int64>& A,const TPair<int64,int64>& B){return A.Key<B.Key;});
+    int64 Total=0,From=0,To=0;bool bOpen=false;
+    for(const TPair<int64,int64>& Span:Spans)
+    {
+        if(bOpen&&Span.Key<=To){To=FMath::Max(To,Span.Value);continue;}
+        if(bOpen){Total+=To-From;}
+        From=Span.Key;To=Span.Value;bOpen=true;
+    }
+    return bOpen?Total+To-From:Total;
+}
+}
+FString LDHUD::RecapControlName(uint8 Kind)
+{
+    switch(ELDControlKind(Kind))
+    {
+    case ELDControlKind::Root: return TEXT("定身");
+    case ELDControlKind::Stun: return TEXT("眩晕");
+    case ELDControlKind::Disarm: return TEXT("缴械");
+    case ELDControlKind::Taunt: return TEXT("嘲讽");
+    case ELDControlKind::Knockback: return TEXT("击退");
+    case ELDControlKind::Silence: return TEXT("沉默");
+    default: return FString();
+    }
+}
+LDHUD::FDeathTimelineView LDHUD::DeathTimeline(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby)
+{
+    FDeathTimelineView View;
+    if(Own.LifePhase!=ELDLifePhase::Dead||Own.Match==0||Recap.Match!=Own.Match||Recap.Life!=Own.Life||Recap.WindowMs<=0
+        ||(Recap.Hits.IsEmpty()&&Recap.Controls.IsEmpty())){return View;}
+    View.bAvailable=true;
+    const double Window=double(Recap.WindowMs);
+    const auto X=[Window](int32 BeforeMs){return float(FMath::Clamp(1.-double(BeforeMs)/Window,0.,1.));};
+    const auto Paint=[&Lobby](const FGuid& Contender,FName MonsterId,int32& Seat,bool& bCamp)
+    {
+        Seat=Contender.IsValid()?SeatOf(Lobby,Contender):INDEX_NONE;
+        bCamp=!Contender.IsValid()&&!MonsterId.IsNone();
+    };
+    // The scale: the max health, or more when health and shield together stood above it.
+    int64 Scale=FMath::Max<int64>(Recap.MaxHealthP2,1);
+    for(const FLDRecapHit& Hit:Recap.Hits)
+    {
+        Scale=FMath::Max(Scale,Hit.HealthAfterP2+Hit.HealthP2+Hit.ShieldAfterP2+Hit.ShieldP2);
+        View.TakenP2+=Hit.HealthP2+Hit.ShieldP2;
+        View.ShieldP2+=Hit.ShieldP2;
+    }
+    const auto Share=[Scale](int64 P2){return float(FMath::Clamp(double(P2)/double(Scale),0.,1.));};
+    // Before the first hit the pools stood at what it found; each step then holds what a hit left until the next one.
+    if(!Recap.Hits.IsEmpty())
+    {
+        const FLDRecapHit& First=Recap.Hits[0];
+        View.Steps.Add({0.f,Share(First.HealthAfterP2+First.HealthP2),Share(First.ShieldAfterP2+First.ShieldP2)});
+    }
+    int64 Largest=0;
+    for(const FLDRecapHit& Hit:Recap.Hits){Largest=FMath::Max(Largest,Hit.HealthP2+Hit.ShieldP2);}
+    for(const FLDRecapHit& Hit:Recap.Hits)
+    {
+        View.Steps.Add({X(Hit.BeforeMs),Share(Hit.HealthAfterP2),Share(Hit.ShieldAfterP2)});
+        FDeathTimelineTick& Tick=View.Ticks.AddDefaulted_GetRef();
+        Tick.X=X(Hit.BeforeMs);
+        Paint(Hit.Contender,Hit.MonsterId,Tick.Seat,Tick.bCamp);
+        const int64 Amount=Hit.HealthP2+Hit.ShieldP2;
+        // The heavy hits (a tenth of the scale, or the largest one) carry their amount.
+        Tick.bHeavy=Amount*10>=Scale||Amount==Largest;
+        if(Tick.bHeavy){Tick.Label=FString::Printf(TEXT("-%lld"),HudWholePoints(Amount,true));}
+    }
+    for(const FLDRecapControl& Control:Recap.Controls)
+    {
+        const FString Name=RecapControlName(Control.Kind);
+        if(Name.IsEmpty()||Control.DurationMs<=0){continue;}
+        FDeathTimelineSpan& Span=View.Spans.AddDefaulted_GetRef();
+        Span.X=X(Control.BeforeMs);
+        Span.Width=FMath::Max(X(Control.BeforeMs-Control.DurationMs)-Span.X,0.f);
+        Paint(Control.Contender,Control.MonsterId,Span.Seat,Span.bCamp);
+        Span.Label=FString::Printf(TEXT("%s %s秒"),*Name,*HudTimelineSeconds(Control.DurationMs));
+    }
+    View.ControlledMs=HudControlledMs(Recap);
+    // The axis: every 5 seconds back from the fatal hit.
+    for(int64 Back=(Recap.WindowMs/5000)*5000;Back>=0;Back-=5000)
+    {
+        View.Axis.Add({X(int32(Back)),Back>0?FString::Printf(TEXT("-%lld秒"),Back/1000):FString(TEXT("0"))});
+        if(Back==0){break;}
+    }
+    return View;
+}
 LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby,const FLDDemoContentDefinitions* Content)
 {
     FDamageListView View;
     if(Own.LifePhase!=ELDLifePhase::Dead||Own.Match==0||Recap.Match!=Own.Match||Recap.Life!=Own.Life||Recap.WindowMs<=0){return View;}
     View.bAvailable=true;
     const FString Window=Recap.WindowMs%1000==0?FString::Printf(TEXT("%lld"),Recap.WindowMs/1000):FString::Printf(TEXT("%.1f"),double(Recap.WindowMs)/1000.);
+    // ST-03 header: 承受, then 护盾吸收 and 被控 when there were any.
+    int64 ShieldP2=0;
+    for(const FLDRecapHit& Hit:Recap.Hits){ShieldP2+=Hit.ShieldP2;}
+    const int64 ControlledMs=HudControlledMs(Recap);
+    FString Extra;
+    if(ShieldP2>0){Extra+=FString::Printf(TEXT("　护盾吸收 %lld"),HudWholePoints(ShieldP2,true));}
+    if(ControlledMs>0){Extra+=FString::Printf(TEXT("　被控 %s 秒"),*HudTimelineSeconds(ControlledMs));}
     if(Recap.Lines.IsEmpty())
     {
-        View.Heading=FString::Printf(TEXT("近 %s 秒没有受到其他单位的伤害"),*Window);
+        View.Heading=FString::Printf(TEXT("近 %s 秒没有受到其他单位的伤害"),*Window)+Extra;
         return View;
     }
     // The lines arrive grouped by attacker; each run of one attacker is one row.
@@ -1194,7 +1316,7 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
         FAttacker& Attacker=Attackers.Last();
         ++Attacker.Num;Attacker.TotalP2+=Line.DamageP2;AllP2+=Line.DamageP2;
     }
-    View.Heading=FString::Printf(TEXT("近 %s 秒承受伤害 %lld"),*Window,HudWholePoints(AllP2,true));
+    View.Heading=FString::Printf(TEXT("近 %s 秒　承受 %lld"),*Window,HudWholePoints(AllP2,true))+Extra;
     // The fatal cast's composition takes the last row, inside the same bound.
     const bool bComposition=!Recap.FatalCards.IsEmpty()&&Recap.FatalSource.Kind!=ELDCombatSourceKind::None;
     const int32 RowsMax=DeathRecapAttackersMax-(bComposition?1:0);
@@ -3244,7 +3366,8 @@ bool LDHUD::IsNonAttack(const FLDProgressionView& Progression,FName Active)
     return Row&&Row->bNonAttack;
 }
 LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,uint8 Level,
-    TConstArrayView<FName> Cards,bool bNonAttack,const FLDProjectedAttributes* Final,const LDCombatSourceRules::FLDReleaseGrowthInput* Release)
+    TConstArrayView<FName> Cards,bool bNonAttack,const FLDProjectedAttributes* Final,const LDCombatSourceRules::FLDReleaseGrowthInput* Release,
+    TConstArrayView<ELDDemoElement> Elements)
 {
     FCraftTerms Out;
     Out.Target=Delivery.Target;Out.WindupMs=Delivery.WindupMs;
@@ -3261,11 +3384,13 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
     if(Final){Projection.Final=*Final;}
     uint16 Serial=1;
     const FName Host(*Delivery.Id);
-    for(const FName Card:Cards)
+    for(int32 Index=0;Index<Cards.Num();++Index)
     {
+        const FName Card=Cards[Index];
         if(!CardDefinitionOf(&Content,Card)){Out.Error=FString::Printf(TEXT("Build card %s is not in the catalog."),*Card.ToString());return Out;}
         FLDInstalledCardTerm& Term=Projection.InstalledCards.AddDefaulted_GetRef();
         Term.CardId=Card;Term.Serial=Serial++;Term.TargetKind=ELDCardTargetKind::Skill;Term.Active=Host;Term.Level=Grown;
+        Term.Element=Elements.IsValidIndex(Index)?Elements[Index]:ELDDemoElement::None;
     }
     if(bNonAttack){Projection.NonAttackActives.Add(Host);}
     FLDCombatSourceRef Source;
@@ -3370,7 +3495,8 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     if(!Crafted||!Progression.bValid){return FLDObservedCastView();}
     const TArray<FName> Cards=InstalledBuildCards(Progression,DefinitionId,&Content);
     const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(Stats);
-    const FCraftTerms Terms=CraftTerms(Content,*Crafted,Progression.Level,Cards,IsNonAttack(Progression,DefinitionId),OwnerFinal.GetPtrOrNull());
+    const FCraftTerms Terms=CraftTerms(Content,*Crafted,Progression.Level,Cards,IsNonAttack(Progression,DefinitionId),OwnerFinal.GetPtrOrNull(),
+        nullptr,InstalledBuildElements(Progression,DefinitionId,&Content));
     if(!Terms.bValid){return FLDObservedCastView();}
     TArray<const FLDDemoCardDefinition*> Definitions;
     for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
@@ -3383,7 +3509,7 @@ FString LDHUD::CraftBehavior(const FLDDemoContentDefinitions& Content,const FLDD
 {
     if(Cards.IsEmpty()){return FString();}
     const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(Stats);
-    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack,OwnerFinal.GetPtrOrNull());
+    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack,OwnerFinal.GetPtrOrNull(),nullptr,Elements);
     if(!Terms.bValid){return FString();}
     const FCraftNumbers N=HudCraftNumbers(Terms,Stats);
     TArray<FString> Riders;
@@ -3453,7 +3579,7 @@ LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions
     Out.Name=CraftedName(Content,Delivery,Cards,Elements);
     Out.IconId=ContentIconId(&Content,Delivery.Id);
     const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(Stats);
-    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack,OwnerFinal.GetPtrOrNull(),Release);
+    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack,OwnerFinal.GetPtrOrNull(),Release,Elements);
     if(!Terms.bValid||!Content.FindDisplay(Delivery.Id))
     {
         Out.Lines.Add(Terms.bValid?FString(TEXT("内容目录中找不到该技能")):FString(TEXT("这个技能的构筑数据无效")));
@@ -3506,6 +3632,11 @@ LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions
     if(N.TrapMs>0){Made.Add(FString::Printf(TEXT("陷阱 %s · 半径 %s 米"),*HudSeconds(N.TrapMs),*HudMeters(N.TrapRadiusCm)));}
     if(!Made.IsEmpty()){Out.Lines.Add(FString::Join(Made,TEXT(" · ")));}
     Out.Lines.Add(FString::Printf(TEXT("%s %s · 冷却 %s · 前摇 %s"),LDTerms::Momentum,*HudPoints(N.MomentumCostP2),*HudSeconds(N.CooldownMs),*HudSeconds(N.WindupMs)));
+    // The recipe the cards complete: what it adds, every number of it (its payload is in the numbers above already).
+    if(const FLDDemoRecipeDefinition* Recipe=Cards.Num()<2?nullptr:LDSkillCraft::MatchRecipe(Content.Recipes,Delivery.Target.Mode,Cards,Elements))
+    {
+        Out.Lines.Append(RecipeLines(Content,*Recipe,Stats,Delivery.Target.Mode));
+    }
     // Copies of one card stack into one entry.
     TArray<FName> Seen;
     for(const FName Card:Cards)
@@ -3587,9 +3718,38 @@ FString LDHUD::CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card
 LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,
     const FLDDemoTargetDefinition* NonAttack,const ELDDemoTargetMode* HostMode,uint8 HostShape)
 {
-    FCardFormula Out;
     const FLDDemoCardDefinition* Definition=CardDefinitionOf(Content,Card);
-    if(!Definition){return Out;}
+    return Definition?CardFormula(Content,*Definition,Stats,Copies,NonAttack,HostMode,HostShape):FCardFormula();
+}
+TArray<FString> LDHUD::RecipeLines(const FLDDemoContentDefinitions& Content,const FLDDemoRecipeDefinition& Recipe,const FCardStats& Stats,
+    ELDDemoTargetMode HostMode)
+{
+    TArray<FString> Out;
+    FString Sentence;
+    ContentText(&Content,Recipe.Id,true,Sentence);
+    Out.Add(FString::Printf(TEXT("配方 · %s：%s"),*ContentName(&Content,Recipe.Id),*Sentence));
+    // The rows as the hover card states a build card's, the ones this delivery cannot deliver dimmed apart (RecipeRowActs).
+    FLDDemoCardDefinition Acting,Inert;
+    Acting.Form=Inert.Form=ELDCardForm::Build;
+    for(const FLDDemoEffectDefinition& Row:Recipe.Effects)
+    {
+        FLDDemoEffectDefinition& Into=(LDSkillCraft::RecipeRowActs(HostMode,Row)?Acting:Inert).Effects.Add_GetRef(Row);
+        if(Into.GetOp()==ELDDemoEffectOp::GroundMark){Into.Element=Recipe.GroundElement;}
+    }
+    if(!Acting.Effects.IsEmpty()){Out.Append(CardFormula(&Content,Acting,Stats,1,nullptr,&HostMode).Lines);}
+    if(!Inert.Effects.IsEmpty())
+    {
+        const FCardFormula Unused=CardFormula(&Content,Inert,Stats,1);
+        for(const FString& Line:Unused.Lines){Out.Add(TEXT("在这个技能上不生效：")+Line);}
+    }
+    return Out;
+}
+LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,const FLDDemoCardDefinition& Card,const FCardStats& Stats,
+    int32 Copies,const FLDDemoTargetDefinition* NonAttack,const ELDDemoTargetMode* HostMode,uint8 HostShape)
+{
+    FCardFormula Out;
+    const FLDDemoCardDefinition* Definition=&Card;
+    if(!Content){return Out;}
     // Rule A: the build card's terms its host has no use for, in the card's own words.
     if(HostMode&&Definition->Form==ELDCardForm::Build)
     {
@@ -3935,6 +4095,18 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::GroundMark:
         {
             const FLDDemoGroundParameters& G=Tuning.Ground;
+            // A row that names its element (a recipe's ground) states that ground alone.
+            if(Effect.Element==ELDDemoElement::Chill||Effect.Element==ELDDemoElement::Water||Effect.Element==ELDDemoElement::Fire
+                ||Effect.Element==ELDDemoElement::Rot)
+            {
+                const bool bIce=Effect.Element==ELDDemoElement::Chill,bPuddle=Effect.Element==ELDDemoElement::Water,
+                    bFire=Effect.Element==ELDDemoElement::Fire;
+                Out.Lines.Add(FString::Printf(TEXT("留下%s：半径 %s · 持续 %s"),
+                    bIce?TEXT("冰面"):bPuddle?TEXT("水洼"):bFire?TEXT("火场"):TEXT("毒雾"),
+                    *Meters(bIce?G.IceRadiusCm:bPuddle?G.PuddleRadiusCm:bFire?G.FireRadiusCm:G.MiasmaRadiusCm,1),
+                    *HudSeconds(bIce?G.IceMs:bPuddle?G.PuddleMs:bFire?G.FireMs:G.MiasmaMs)));
+                break;
+            }
             Out.Lines.Add(FString::Printf(TEXT("留下所选元素的地面：水洼 半径 %s %s · 冰面 半径 %s %s · 火场 半径 %s %s · 毒雾 半径 %s %s；同元素每多一份，那块地面多持续一倍时间"),
                 *Meters(G.PuddleRadiusCm,1),*HudSeconds(G.PuddleMs),*Meters(G.IceRadiusCm,1),*HudSeconds(G.IceMs),
                 *Meters(G.FireRadiusCm,1),*HudSeconds(G.FireMs),*Meters(G.MiasmaRadiusCm,1),*HudSeconds(G.MiasmaMs)));
@@ -4691,10 +4863,15 @@ LDHUD::FCraftPreview LDHUD::CraftPreview(FName Card,const FLDProgressionView& Pr
         Row.Fit=CraftFitOf(Check);
         if(Row.Fit!=ECraftFit::Fits){Row.Reason=InstallFitReason(Check,*Content,Installed,Progression.CardCapacity);continue;}
         TArray<FName> With=Held;With.Add(Id);
+        // The elements each copy holds, the new one with the element it would take: a recipe that asks for one completes here
+        // exactly as on the server.
+        TArray<ELDDemoElement> HeldElements=InstalledBuildElements(Progression,Row.Active,Content);
+        HeldElements.SetNum(Held.Num());
+        TArray<ELDDemoElement> WithElements=HeldElements;WithElements.Add(Picked);
         const bool bNonAttack=IsNonAttack(Progression,Row.Active);
-        const FCraftDescription Before=CraftDescription(*Content,*Host,Stats,Held,bNonAttack);
+        const FCraftDescription Before=CraftDescription(*Content,*Host,Stats,Held,bNonAttack,HeldElements);
         // The card's own stat point raises the stats the after numbers scale with.
-        const FCraftDescription After=CraftDescription(*Content,*Host,StatsAfter?*StatsAfter:Stats,With,bNonAttack);
+        const FCraftDescription After=CraftDescription(*Content,*Host,StatsAfter?*StatsAfter:Stats,With,bNonAttack,WithElements);
         if(!Before.bKnown||!After.bKnown){Row.Fit=ECraftFit::Refused;Row.Reason=CraftFitText(Row.Fit);continue;}
         Row.Changes=HudCraftChanges(Before.Numbers,After.Numbers);
         Row.After=FString::Printf(TEXT("装上后 %s %s · 冷却 %s · 前摇 %s"),LDTerms::Momentum,*HudPoints(After.Numbers.MomentumCostP2),
@@ -6197,7 +6374,7 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     Result.bHasFormula=true;
     const TArray<FName> HeldCards=Build?InstalledBuildCards(*Build,Input.DefinitionId,Content):TArray<FName>();
     const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(CraftStats);
-    const FCraftTerms Terms=CraftTerms(*Content,*Ability,CraftStats.Level,CraftCards,bCraftQuiet,OwnerFinal.GetPtrOrNull(),&Release);
+    const FCraftTerms Terms=CraftTerms(*Content,*Ability,CraftStats.Level,CraftCards,bCraftQuiet,OwnerFinal.GetPtrOrNull(),&Release,CraftElements);
     Result.ReleasePackageBp=Terms.PackageBp;
     const auto Add=[&Result](const FString& Line,EFormulaKind Kind){Result.FormulaLines.Add(Line);Result.FormulaKinds.Add(Kind);};
     // The damage's make-up (Alt): base, each attribute share at its value now (its temporary part named), the card damage

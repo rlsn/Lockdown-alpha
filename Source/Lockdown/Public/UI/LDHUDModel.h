@@ -20,6 +20,7 @@ struct FLDAttributeProjection;
 struct FLDProjectedAttributes;
 struct FLDDemoContentDefinitions;
 struct FLDDeathRecapView;
+struct FLDTimelineView;
 struct FLDDamageSummaryView;
 struct FLDReactionAssistView;
 struct FLDDemoStatBonus;
@@ -60,6 +61,18 @@ namespace LDHUD
     };
     // The clock bucket of a sample: real seconds in steps of 1/ReadModelClockHz while timed text shows, otherwise -1.
     LOCKDOWN_API int64 ReadModelClock(double RealSeconds,bool bTimed);
+    // What an open menu or Settings leaves of the in-match HUD (UI-01, mock B3). Settings covers all of it. The in-match menu
+    // is a card at the top centre with the match running on around it: the play corners (score bug and roster with the clock,
+    // minimap, own band and its notices, the kill feed) and the world labels stay; the centre layers step aside, and so
+    // does the result screen.
+    struct FMenuCover
+    {
+        bool bPlayHud=true;
+        bool bWorldLabels=true;
+        bool bCentreLayers=true;
+        bool bResult=true;
+    };
+    LOCKDOWN_API FMenuCover MenuCover(bool bSettingsOpen,bool bMenuOpen);
     // A countdown ring over a step this long or longer moves under half a pixel per clock bucket (the full workshop's
     // 23-unit step ring), so the clock bucket draws it as smoothly as every sample does.
     inline constexpr int64 ReadModelSmoothRingMs=30000;
@@ -196,6 +209,10 @@ namespace LDHUD
     // spawn's affix terms) has exactly that health. INDEX_NONE when none matches (a camp card changed it) or data is missing.
     LOCKDOWN_API int32 CampStageOf(const FLDDemoContentDefinitions* Content,const FLDDemoMonsterDefinition& Base,ELDCampAffix Affix,bool bPeddler,
         int64 ObservedMaxHPP2);
+    // The growth stage every standing camp has, from the public timeline: in a timed field segment every camp group stood
+    // up at that segment's entry or refilled within it, so all share the segment's stage (LDCampGrowth::SegmentStage).
+    // INDEX_NONE outside a timed field: a rest mixes stood and refilled training camps, the final field has none.
+    LOCKDOWN_API int32 StandingCampStage(const FLDDemoContentParameters* Parameters,const FLDTimelineView& Timeline);
     // FL-05: the result order's places. Keys are in the result's sorted order (winner, delivered emblems, completed sprays);
     // seats equal on all three share a place (1, 2, 2, 4), so a seat order is never shown as a rank.
     // Damage (dealt to players) and Seat only order the rows inside a shared place; they never split it.
@@ -478,7 +495,33 @@ namespace LDHUD
     // consumed nothing on this body: Source → Reaction). The setter node is 你 for the dead player's own state, the
     // setter's name (未列名参赛者 when unlisted) for another contender's, and absent when unnamed or the attacker itself.
     LOCKDOWN_API void ReactionChainNodes(const FLDDemoContentDefinitions* Content,const FLDDamageLine& Line,const FGuid& Self,const FString& SetterName,TArray<FRecapNode>& Out);
+    // The heading reads 近 N 秒　承受 X, then 　护盾吸收 Y and 　被控 Z 秒 when the timeline has any (Z: overlapping controls once).
     LOCKDOWN_API FDamageListView DeathRecap(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby,const FLDDemoContentDefinitions* Content);
+    // ST-03 (mock C1) timeline chart of the same recap. X runs 0 (the window's start) to 1 (the fatal hit); Health and Shield
+    // are shares of the chart height (the max health, or more when health and shield stood above it). Each step holds from
+    // its X until the next step. A tick is one (merged) hit in its attacker's seat colour (camp: grey, otherwise unnamed:
+    // white); heavy hits (a tenth of the scale, or the largest) carry -amount. A span is one received control under the axis.
+    struct FDeathTimelineStep{float X=0.f;float Health=0.f;float Shield=0.f;};
+    struct FDeathTimelineTick{float X=0.f;int32 Seat=INDEX_NONE;bool bCamp=false;bool bHeavy=false;FString Label;};
+    struct FDeathTimelineSpan{float X=0.f;float Width=0.f;int32 Seat=INDEX_NONE;bool bCamp=false;FString Label;};
+    struct FDeathTimelineMark{float X=0.f;FString Label;};
+    struct FDeathTimelineView
+    {
+        bool bAvailable=false;
+        TArray<FDeathTimelineStep> Steps;
+        TArray<FDeathTimelineTick> Ticks;
+        TArray<FDeathTimelineSpan> Spans;
+        TArray<FDeathTimelineMark> Axis;
+        int64 TakenP2=0;
+        int64 ShieldP2=0;
+        int64 ControlledMs=0;
+    };
+    // Rows of control spans the chart draws under its axis; later spans share the last row.
+    inline constexpr int32 DeathTimelineLanes=2;
+    // 定身, 眩晕, 缴械, 嘲讽, 击退, 沉默 (ELDControlKind); empty for a slow or an unknown kind.
+    LOCKDOWN_API FString RecapControlName(uint8 Kind);
+    // Available only for the recap of exactly the dead life shown, with at least one hit or control.
+    LOCKDOWN_API FDeathTimelineView DeathTimeline(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby);
     // The result page's own damage: available only for the summary of exactly the result shown. One row per source.
     LOCKDOWN_API FDamageListView DamageSummary(const FLDDamageSummaryView& Summary,const FLDResultView& Result,const FLDDemoContentDefinitions* Content);
     // Spec §6.5 chains: a step kind's display name (a card or skill name, a reaction, a ground state, 击杀) and a key as one line.
@@ -1097,10 +1140,12 @@ namespace LDHUD
     };
     // Final: the owner's final attributes, which the cards that grow with a stat (stat_scale: 膀大腰圆, 助跑) read; null
     // without them (those cards then add nothing). Release: the owner's state at release (momentum paid, health), which the
-    // release-time cards read; null for the compiled terms alone.
+    // release-time cards read; null for the compiled terms alone. Elements: the element each of Cards holds (as
+    // InstalledBuildElements; empty: none chose one), which a recipe asking for one reads, so the preview completes the same
+    // recipe (LDSkillCraft::SkillRecipe) the server compiles.
     LOCKDOWN_API FCraftTerms CraftTerms(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,uint8 Level,
         TConstArrayView<FName> Cards,bool bNonAttack=false,const FLDProjectedAttributes* Final=nullptr,
-        const LDCombatSourceRules::FLDReleaseGrowthInput* Release=nullptr);
+        const LDCombatSourceRules::FLDReleaseGrowthInput* Release=nullptr,TConstArrayView<ELDDemoElement> Elements={});
     // One release of a crafted skill against the owner's stats (zero where it has none).
     struct FCraftNumbers
     {
@@ -1248,6 +1293,13 @@ namespace LDHUD
     };
     LOCKDOWN_API FCardFormula CardFormula(const FLDDemoContentDefinitions* Content,FName Card,const FCardStats& Stats,int32 Copies,
         const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF);
+    // The same over a definition (a card, or the rows a recipe adds as one build card).
+    LOCKDOWN_API FCardFormula CardFormula(const FLDDemoContentDefinitions* Content,const FLDDemoCardDefinition& Card,const FCardStats& Stats,
+        int32 Copies,const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF);
+    // A completed recipe's section of its skill's hover card: "配方 · 黑洞：<its sentence>", then every number of the rows it
+    // adds (CardFormula), the rows a skill of HostMode cannot deliver last, each "在这个技能上不生效：…".
+    LOCKDOWN_API TArray<FString> RecipeLines(const FLDDemoContentDefinitions& Content,const FLDDemoRecipeDefinition& Recipe,
+        const FCardStats& Stats,ELDDemoTargetMode HostMode);
     // PV-04 formula honesty: a damage package as LDTactical::EvaluateDamage forms the raw hit before crit and resistance (the
     // resist share truncated into the base as the release builds it, the AD, AP and max-HP shares exact, times the damage factor
     // when bFactor, times the release's package multiplier PackageBp, one floor), in P2; DamageText shows it whole the way a
