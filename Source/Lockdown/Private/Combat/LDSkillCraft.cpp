@@ -332,6 +332,9 @@ uint8 LDSkillCraft::CarriedBy(const FLDDemoEffectDefinition& Effect)
     // What it strikes, by the distance it travelled: a dash crashes into the first body it meets (each one it passes with
     // 糖葫芦); a leap strikes where it lands.
     case ELDDemoEffectOp::ProjectileFlightAmp: return Flight|Knock|Bag|Dash|Leap;
+    // A flight or a kicked bag turns off a wall; a knocked body rebounds off one (a wall the skill raises bounces both).
+    case ELDDemoEffectOp::WallBounce: return Flight|Bag;
+    case ELDDemoEffectOp::PushRebound: return Knock|Bag;
     case ELDDemoEffectOp::StatScale:
         switch (ELDSkillScaleTerm(Effect.ScaleTerm))
         {
@@ -432,7 +435,10 @@ uint16 LDSkillCraft::Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues&
         if (!bActs && bWithArea) { Out|=uint16(1u<<uint8(ELDSkillClause::Zone)); }
         if (!bActs && bWithMove) { Out|=uint16(1u<<uint8(ELDSkillClause::SelfMove)); }
     }
-    if ((Card.RequiresMask & Flies)==0) { return Out; }
+    // A bounce card (弹弹乐) needs something to bounce off a wall as well, flies or not (CarriedBy).
+    const bool bBounces=Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+    { return Effect.GetOp()==ELDDemoEffectOp::WallBounce || Effect.GetOp()==ELDDemoEffectOp::PushRebound; });
+    if ((Card.RequiresMask & Flies)==0 && !bBounces) { return Out; }
     // A flies card needs something on the skill that each of its effects can ride, one of them at least (the rest stay inert,
     // rule A); a locked hit itself passes through its target (rule D).
     uint8 Carried=Carriers(Mode,Blank.Effects);

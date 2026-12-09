@@ -437,6 +437,23 @@ bool FLDSkillHitCardsNonAttackTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 弹弹乐 needs something that meets a wall: a flight, a push or a wall (a bag) of its own.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillBouncyHostTest, "Lockdown.Rules.SkillArchitecture.BouncyHost",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillBouncyHostTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCompileGoldenDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    uint16 Missing = 0;
+    TestTrue(TEXT("弹弹乐 is refused on a self area that sends nothing off"),
+        !LegalOn(*this, *Content, TEXT("craft_q_self"), {TEXT("build_bouncy")}, false, Missing) && Missing == ClauseBit(ELDSkillClause::Flies));
+    TestTrue(TEXT("弹弹乐 sits on a flight"), LegalOn(*this, *Content, TEXT("craft_q_directional"), {TEXT("build_bouncy")}, false, Missing));
+    TestTrue(TEXT("弹弹乐 sits beside a push"), LegalOn(*this, *Content, TEXT("craft_q_ground"), {TEXT("build_heavy"), TEXT("build_bouncy")}, false, Missing));
+    TestTrue(TEXT("弹弹乐 sits beside a wall"), LegalOn(*this, *Content, TEXT("craft_q_ground"), {TEXT("build_wall"), TEXT("build_bouncy")}, false, Missing));
+    return true;
+}
+
 // "效果变大" / "效果 60%" scales every value but the direct damage the package multiplier carries.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillScaleEffectsTest, "Lockdown.Rules.SkillArchitecture.ScaleEffects",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
