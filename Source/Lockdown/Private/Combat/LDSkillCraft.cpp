@@ -1084,7 +1084,7 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
     return true;
 }
 
-bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Active, const FLDDemoContentSnapshot& Content,
+bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Active, const FLDCompileContent& Content,
     ELDDemoTargetMode Mode, FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error)
 {
     const int64 PerLevelBp=Content.Get().Parameters.SkillGrowthPerLevelBp;

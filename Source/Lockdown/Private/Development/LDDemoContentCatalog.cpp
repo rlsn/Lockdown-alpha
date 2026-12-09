@@ -279,6 +279,24 @@ bool FLDDemoContentSnapshot::FindAbilityByName(FName Id, const FLDDemoAbilityDef
     return FindAbility(Id.ToString(), Out, Error);
 }
 
+bool FLDCompileContent::FindAbilityByName(FName Id, const FLDDemoAbilityDefinition*& Out, FString& Error) const
+{
+    if (Snapshot) { return Snapshot->FindAbilityByName(Id, Out, Error); }
+    const FString Name = Id.ToString();
+    Out = Definitions.Abilities.FindByPredicate([&Name](const FLDDemoAbilityDefinition& Row) { return Row.Id == Name; });
+    Error = Out ? FString() : Name + TEXT(" is not an ability of the catalog");
+    return Out != nullptr;
+}
+
+bool FLDCompileContent::FindCardByName(FName Id, const FLDDemoCardDefinition*& Out, FString& Error) const
+{
+    if (Snapshot) { return Snapshot->FindCardByName(Id, Out, Error); }
+    const FString Name = Id.ToString();
+    Out = Definitions.Cards.FindByPredicate([&Name](const FLDDemoCardDefinition& Row) { return Row.Id == Name; });
+    Error = Out ? FString() : Name + TEXT(" is not a card of the catalog");
+    return Out != nullptr;
+}
+
 bool FLDDemoContentSnapshot::FindCardByName(FName Id, const FLDDemoCardDefinition*& Out, FString& Error) const
 {
     if (const int32* Row = CardNameIndex.Find(Id))

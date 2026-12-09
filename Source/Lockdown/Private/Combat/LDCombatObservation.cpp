@@ -210,7 +210,7 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
             const auto& Final=State->AttributeProjection.Final;
             const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(CastContent->Get().Parameters,GrowthLevelOf(*State),
                 Final.ADP2,Final.APP2,Final.ResistP2);
-            InOut.ActionCast=LDCastLook::PublicAt(LDCastLook::Compose(CastTerms.Target,CastTerms.Values,CastTerms.AreaBp,
+            InOut.ActionCast=LDCastLook::PublicAt(LDCastLook::Compose(CastTerms.Target,CastTerms.Values,10000,
                 BuildCardsOn(CastSource.DefinitionId),Threat),NowMs,Cue.ImpactAtMs);
         }
         else { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_CAST_LOOK_UNAVAILABLE %s %s"),*CastSource.DefinitionId.ToString(),*CastError); }

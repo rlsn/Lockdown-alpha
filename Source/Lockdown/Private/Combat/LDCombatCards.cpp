@@ -92,7 +92,15 @@ bool LDCombatSourceRules::CardHasteBp(const FLDAttributeProjection& Build, int64
 }
 
 bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op,
-    const FLDDemoContentSnapshot* Content, TArray<FLDPassiveEffectRef>& Out, FString& Error)
+    const FLDDemoContentSnapshot* Snapshot, TArray<FLDPassiveEffectRef>& Out, FString& Error)
+{
+    if (!Snapshot) { return CollectCardEffects(Projection,Op,static_cast<const FLDCompileContent*>(nullptr),Out,Error); }
+    const FLDCompileContent Content(*Snapshot);
+    return CollectCardEffects(Projection,Op,&Content,Out,Error);
+}
+
+bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op,
+    const FLDCompileContent* Content, TArray<FLDPassiveEffectRef>& Out, FString& Error)
 {
     Out.Reset();
     Error.Reset();
@@ -219,10 +227,30 @@ void LDCombatSourceRules::ApplyHomeTurf(FLDCombatActiveTerms& Terms)
     ScaleReleaseArea(Terms,10000+Turf->RatioBp);
 }
 
-bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
-    const FLDDemoContentSnapshot* Content, FLDCombatActiveTerms& Terms, FString& Error)
+namespace LDCombatCardsDetail
 {
-    using namespace LDCombatCardsDetail;
+    bool CompileRelease(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
+        const FLDCompileContent* Content, FLDCombatActiveTerms& Terms, FString& Error);
+}
+
+bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
+    const FLDDemoContentSnapshot* Snapshot, FLDCombatActiveTerms& Terms, FString& Error)
+{
+    if (!Snapshot) { return LDCombatCardsDetail::CompileRelease(Projection,Source,nullptr,Terms,Error); }
+    const FLDCompileContent Content(*Snapshot);
+    return LDCombatCardsDetail::CompileRelease(Projection,Source,&Content,Terms,Error);
+}
+
+bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
+    const FLDCompileContent& Content, FLDCombatActiveTerms& Terms, FString& Error)
+{
+    return LDCombatCardsDetail::CompileRelease(Projection,Source,&Content,Terms,Error);
+}
+
+bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
+    const FLDCompileContent* Content, FLDCombatActiveTerms& Terms, FString& Error)
+{
+    using namespace LDCombatSourceRules;
     if (Source.Kind!=ELDCombatSourceKind::Learned && Source.Kind!=ELDCombatSourceKind::Innate) { return true; }
     FLDDemoAbilityValues& Values=Terms.Values;
     // A 非攻击 slot (Compose zeroed its direct damage and scaled its cost): no term below brings damage back, and its

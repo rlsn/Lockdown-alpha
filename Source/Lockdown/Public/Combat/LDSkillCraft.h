@@ -6,6 +6,7 @@
 struct FLDAttributeProjection;
 struct FLDProjectedAttributes;
 class FLDDemoContentSnapshot;
+class FLDCompileContent;
 
 // Modular skill crafting: a crafted Q/W/E skill is one delivery blank (an abilities row) plus the build
 // cards (ELDCardForm::Build) installed on it. Compose folds the cards' payload and bound costs into the blank's release
@@ -212,6 +213,6 @@ namespace LDSkillCraft
 
     // Folds every build card installed on Active (FLDAttributeProjection::InstalledCards) into the host's terms, then
     // ApplyNonAttack when Active is a 非攻击 slot (FLDAttributeProjection::NonAttackActives).
-    LOCKDOWN_API bool Compose(const FLDAttributeProjection& Projection, FName Active, const FLDDemoContentSnapshot& Content,
+    LOCKDOWN_API bool Compose(const FLDAttributeProjection& Projection, FName Active, const FLDCompileContent& Content,
         ELDDemoTargetMode Mode, FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error);
 }

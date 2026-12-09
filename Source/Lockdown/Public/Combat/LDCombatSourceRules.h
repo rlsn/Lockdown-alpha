@@ -14,6 +14,7 @@ struct FLDCombatActiveTerms;
 struct FLDPassiveEffectRef;
 struct FLDDemoPolicies;
 class FLDDemoContentSnapshot;
+class FLDCompileContent;
 
 // The executable terms of the innate D dash (D19).
 struct FLDInnateDashTerms
@@ -92,12 +93,17 @@ namespace LDCombatSourceRules
     // Card resolution and compilation are shared with the owner's read-only install preview (LDCombatCards.cpp).
     LOCKDOWN_API bool CollectCardEffects(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op,
         const FLDDemoContentSnapshot* Content, TArray<FLDPassiveEffectRef>& Out, FString& Error);
+    LOCKDOWN_API bool CollectCardEffects(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op,
+        const FLDCompileContent* Content, TArray<FLDPassiveEffectRef>& Out, FString& Error);
     // The cards' temporary attack speed of a body: Y15 per missing HP percent of Build, A12 per live focus stack up to each
     // copy's max stacks (copies add). Shared by the authority's temporary terms and the owner's install preview.
     LOCKDOWN_API bool CardHasteBp(const FLDAttributeProjection& Build, int64 HpP2, int64 MaxHpP2, int32 FocusHits,
         const FLDDemoContentSnapshot* Content, int64& Out, FString& Error);
     LOCKDOWN_API bool CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
         const FLDDemoContentSnapshot* Content, FLDCombatActiveTerms& Terms, FString& Error);
+    // The same compile over whatever holds the catalog: the build page's preview calls this one.
+    LOCKDOWN_API bool CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
+        const FLDCompileContent& Content, FLDCombatActiveTerms& Terms, FString& Error);
     LOCKDOWN_API void ScaleInnateDash(FLDInnateDashTerms& Dash, const FLDCombatActiveTerms& Terms);
     LOCKDOWN_API void ApplyArcaneDiscount(ELDCombatSourceKind Kind, int64 CutBp, FLDCombatActiveTerms& Terms);
     // Grows a release's area by AreaBp: its flight or line width, a cone's reach, every area and creation radius (an impact's

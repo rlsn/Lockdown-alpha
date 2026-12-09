@@ -3040,9 +3040,9 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
         case ELDDemoEffectOp::Slow: Out.SlowBp=Effect.RatioBp;Out.SlowMs=Effect.DurationMs;break;
         case ELDDemoEffectOp::Stun: Out.StunMs=Effect.DurationMs;break;
         case ELDDemoEffectOp::Knockback: Out.KnockbackCm=HudCm(Effect.DistanceCm);break;
-        case ELDDemoEffectOp::SelfArea: Out.RadiusCm=HudCm(Effect.RadiusCm)*double(Terms.AreaBp)/10000.;break;
+        case ELDDemoEffectOp::SelfArea: Out.RadiusCm=HudCm(Effect.RadiusCm);break;
         case ELDDemoEffectOp::GroundImpact:
-            Out.RadiusCm=HudCm(Effect.RadiusCm)*double(Terms.AreaBp)/10000.;Out.ImpactDelayMs=Effect.DelayMs;break;
+            Out.RadiusCm=HudCm(Effect.RadiusCm);Out.ImpactDelayMs=Effect.DelayMs;break;
         // The element ops are counted above; anything else keeps its generic line when it has one.
         default:
             if(HudCraftElement(Op)==ELDDemoElement::None)
@@ -3164,39 +3164,30 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
         Out.Error=FString::Printf(TEXT("%s does not grow for level %u."),*Delivery.Id,uint32(Grown));
         return Out;
     }
-    // A card's fixed amounts grow with the holder's level like the blank's (LDSkillCraft::Compose); its reshape grows the
-    // area like CompileCardActive's (copies add their deltas).
-    const int64 Factor=LDSkillGrowth::FactorBp(PerLevelBp,Grown);
-    int64 AreaDeltaBp=0;
+    // The server's own compile over these cards: every term the cards change is exactly what a release uses (the owner's
+    // stats and body cards are not part of this preview).
+    FLDAttributeProjection Projection;
+    uint16 Serial=1;
+    const FName Host(*Delivery.Id);
     for(const FName Card:Cards)
     {
-        const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Card);
-        if(!Definition){Out.Error=FString::Printf(TEXT("Build card %s is not in the catalog."),*Card.ToString());return Out;}
-        if(Definition->Form!=ELDCardForm::Build){continue;}
-        TArray<FLDDemoEffectDefinition> Effects;
-        Effects.Reserve(Definition->Effects.Num());
-        for(const FLDDemoEffectDefinition& Authored:Definition->Effects)
-        {
-            if(Factor<=0||!LDSkillGrowth::GrowEffect(Authored,Factor,Effects.AddDefaulted_GetRef()))
-            {
-                Out.Error=FString::Printf(TEXT("Build card %s does not grow for level %u."),*Card.ToString(),uint32(Grown));
-                return Out;
-            }
-            if(Authored.GetOp()==ELDDemoEffectOp::Reshape&&Authored.MultiplierBp>10000){AreaDeltaBp+=Authored.MultiplierBp-10000;}
-        }
-        if(!LDSkillCraft::AddCopy(Delivery.Target.Mode,Effects,Out.Values,Out.WindupMs,Out.Error,Definition->NativeId)){return Out;}
+        if(!CardDefinitionOf(&Content,Card)){Out.Error=FString::Printf(TEXT("Build card %s is not in the catalog."),*Card.ToString());return Out;}
+        FLDInstalledCardTerm& Term=Projection.InstalledCards.AddDefaulted_GetRef();
+        Term.CardId=Card;Term.Serial=Serial++;Term.TargetKind=ELDCardTargetKind::Skill;Term.Active=Host;Term.Level=Grown;
     }
-    if(bNonAttack)
-    {
-        // The server's 非攻击 terms: no direct damage, the cost share, the delivery's compensation in the passive terms.
-        LDSkillCraft::ApplyNonAttack(Content.Parameters.NonAttack,Out.Values);
-        FLDSkillPassiveTerms Passives;
-        LDSkillCraft::AddNonAttack(Content.Parameters.NonAttack,Delivery.Target.Mode,Passives);
-        AreaDeltaBp+=Passives.AreaBp;
-        TOptional<FLDDemoEffectDefinition> NoPull;
-        LDSkillCraft::ApplyPassives(Passives,Out.Target,Out.Values,NoPull);
-    }
-    Out.AreaBp=10000+AreaDeltaBp;
+    if(bNonAttack){Projection.NonAttackActives.Add(Host);}
+    FLDCombatSourceRef Source;
+    Source.Kind=ELDCombatSourceKind::Learned;
+    Source.DefinitionId=Host;
+    FLDCombatActiveTerms Terms;
+    Terms.Target=Out.Target;Terms.WindupMs=Out.WindupMs;Terms.Values=MoveTemp(Out.Values);
+    if(!LDCombatSourceRules::CompileCardActive(Projection,Source,FLDCompileContent(Content),Terms,Out.Error)){return Out;}
+    Out.Target=Terms.Target;Out.WindupMs=Terms.WindupMs;Out.Values=MoveTemp(Terms.Values);Out.AreaBp=Terms.AreaBp;
+    // Without the owner's stats a stat_scale rider is an empty row: nothing to list.
+    Out.Values.Effects.RemoveAll([](const FLDDemoEffectDefinition& Effect)
+        {return Effect.GetOp()==ELDDemoEffectOp::MomentumGain&&Effect.BaseP2<=0&&Effect.RatioBp<=0;});
+    // The compile turns a pull card into the release's pull; the preview lists it with the other effects, as before.
+    if(Terms.PullTerms.IsSet()){Out.Values.Effects.Add(Terms.PullTerms.GetValue());}
     Out.bValid=true;
     return Out;
 }
@@ -3267,7 +3258,7 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
     const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(Content.Parameters,Progression.Level,Stats.ADP2,Stats.APP2,
         Stats.ResistP2);
-    return LDCastLook::Compose(Terms.Target,Terms.Values,Terms.AreaBp,Definitions,Threat);
+    return LDCastLook::Compose(Terms.Target,Terms.Values,10000,Definitions,Threat);
 }
 FString LDHUD::CraftBehavior(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
     const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack,TConstArrayView<ELDDemoElement> Elements)
