@@ -225,10 +225,10 @@ uint8 LDSkillCraft::HostShape(TConstArrayView<FLDDemoEffectDefinition> Effects)
     uint8 Out=0;
     for (const FLDDemoEffectDefinition& Effect : Effects)
     {
+        // What ScaleReleaseArea grows under a locked target.
+        if (!LDQuantity::EffectFields(Effect.GetOp(),ELDQty::Area).IsEmpty()) { Out|=uint8(ELDSkillHost::Area); }
         switch (Effect.GetOp())
         {
-        // What ScaleReleaseArea grows under a locked target.
-        case ELDDemoEffectOp::Zone: case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap: Out|=uint8(ELDSkillHost::Area); break;
         case ELDDemoEffectOp::Dash: case ELDDemoEffectOp::Leap: Out|=uint8(ELDSkillHost::SelfMove)|uint8(ELDSkillHost::Ram); break;
         case ELDDemoEffectOp::DashBack: Out|=uint8(ELDSkillHost::SelfMove); break;
         default: break;
@@ -498,8 +498,9 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
     };
     LDQuantity::ForEachTarget(ELDQty::Reach,Target,[&GrowCm,&Terms](FLDDemoRational& Cm) { GrowCm(Cm,Terms.ReachBp); });
     if (Target.Mode==ELDDemoTargetMode::DirectionProjectile) { GrowCm(Target.ProjectileSpeedCmPerSec,Terms.FlightBp); }
-    // A self release reaches with its caster's own moves: they go farther and faster.
-    if (LDQuantity::MovesTakeReach(Target.Mode)) { StretchSelfMoves(Values,Terms.ReachBp,Terms.FlightBp); }
+    // The caster's own moves go farther with every delivery; only a self release's also go faster with a speed term.
+    if (LDQuantity::MovesTakeReach(Target.Mode))
+    { StretchSelfMoves(Values,Terms.ReachBp,Target.Mode==ELDDemoTargetMode::Self ? Terms.FlightBp : 0); }
     // A creation lives longer; a zone keeps its pulse spacing, so the added time holds whole extra pulses.
     const auto Lengthen=[&Grow](FLDDemoEffectDefinition& Effect, int64 Bp)
     {

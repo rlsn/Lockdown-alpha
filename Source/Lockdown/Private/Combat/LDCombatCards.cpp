@@ -430,8 +430,13 @@ void LDCombatSourceRules::ScaleInnateDash(FLDInnateDashTerms& Dash, const FLDCom
     Dash.DistanceCm.Numerator*=Terms.DashScaleBp;
     Dash.DistanceCm.Denominator*=10000;
     Dash.CooldownMs=Dash.CooldownMs/10000*Terms.CooldownScaleBp+Dash.CooldownMs%10000*Terms.CooldownScaleBp/10000;
-    // D05: each segment runs the card's distance.
-    if (Terms.SplitSegments>1 && Terms.SplitDistanceCm.Denominator>0) { Dash.DistanceCm=Terms.SplitDistanceCm; }
+    // D05: each segment runs the card's distance, grown by the dash's distance multiplier too.
+    if (Terms.SplitSegments>1 && Terms.SplitDistanceCm.Denominator>0)
+    {
+        Dash.DistanceCm=Terms.SplitDistanceCm;
+        Dash.DistanceCm.Numerator*=Terms.DashScaleBp;
+        Dash.DistanceCm.Denominator*=10000;
+    }
 }
 
 bool ALDCombatDirector::ReleaseFactors(const FLDBodyCombatState& Body, const FLDCombatEntityRecord& Record,

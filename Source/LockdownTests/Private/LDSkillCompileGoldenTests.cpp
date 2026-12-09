@@ -192,4 +192,37 @@ bool FLDSkillCompileGoldenTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillReachAreaTest, "Lockdown.Rules.SkillArchitecture.ReachAndArea",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillReachAreaTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCompileGoldenDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const auto Card = [&Content](const TCHAR* Id)
+    { return Content->Get().Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }); };
+    const auto Blank = [&Content](const TCHAR* Id)
+    { return Content->Get().Abilities.FindByPredicate([Id](const FLDDemoAbilityDefinition& Row) { return Row.Id == Id; }); };
+    const FLDDemoCardDefinition* Bolt = Card(TEXT("build_bolt"));
+    const FLDDemoCardDefinition* Reach = Card(TEXT("card_long_reach"));
+    const FLDDemoAbilityDefinition* Throw = Blank(TEXT("craft_q_directional"));
+    if (!TestTrue(TEXT("The fixture has the cards and the direction skill"), Bolt && Reach && Throw)) { return false; }
+    const auto DashOf = [](const FLDCombatActiveTerms& Terms)
+    {
+        const FLDDemoEffectDefinition* Dash = Terms.Values.Effects.FindByPredicate(
+            [](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::Dash; });
+        return Dash && Dash->DistanceCm.Denominator > 0 ? double(Dash->DistanceCm.Numerator) / double(Dash->DistanceCm.Denominator) : 0.;
+    };
+    FLDCombatActiveTerms Plain, Far;
+    FString Error;
+    const TArray<const FLDDemoCardDefinition*> One = {Bolt};
+    const TArray<const FLDDemoCardDefinition*> Both = {Bolt, Reach};
+    if (!TestTrue(TEXT("Both compile: ") + Error, Compile(*Content, *Throw, One, false, Plain, Error)
+        && Compile(*Content, *Throw, Both, false, Far, Error))) { return false; }
+    // 站远点照样抽你 lengthens the dash 开溜 brings to a direction skill, as well as the skill's range.
+    TestTrue(TEXT("The card dash grows with reach on a direction skill"),
+        DashOf(Plain) > 0. && FMath::IsNearlyEqual(DashOf(Far), DashOf(Plain) * 1.3, .01));
+    return true;
+}
+
 #endif

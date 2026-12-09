@@ -3873,7 +3873,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         {
             TArray<FString> Shape;
             if(Effect.MultiplierBp>10000){Shape.Add(FString::Printf(TEXT("范围 +%s"),*HudPercent(N*(Effect.MultiplierBp-10000))));}
-            if(Effect.RatioBp>0){Shape.Add(FString::Printf(TEXT("施法距离 +%s"),*HudPercent(N*Effect.RatioBp)));}
+            if(Effect.RatioBp>0){Shape.Add(FString::Printf(TEXT("射程 +%s"),*HudPercent(N*Effect.RatioBp)));}
             if(Effect.SecondaryRatioBp>0){Shape.Add(FString::Printf(TEXT("远于 %s 时 +%s"),*Meters(Effect.DistanceCm,1),*HudPercent(Effect.SecondaryRatioBp)));}
             if(Effect.CostRatioBp>0){Shape.Add(FString::Printf(TEXT("控制时长 +%s"),*HudPercent(N*Effect.CostRatioBp)));}
             Out.Lines.Add(FString::Join(Shape,TEXT(" · ")));
@@ -3883,7 +3883,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         {
             TArray<FString> Shape;
             if(Effect.RatioBp>0){Shape.Add(FString::Printf(TEXT("范围 +%s"),*HudPercent(N*Effect.RatioBp)));}
-            if(Effect.SecondaryRatioBp>0){Shape.Add(FString::Printf(TEXT("施法距离 +%s"),*HudPercent(N*Effect.SecondaryRatioBp)));}
+            if(Effect.SecondaryRatioBp>0){Shape.Add(FString::Printf(TEXT("射程 +%s"),*HudPercent(N*Effect.SecondaryRatioBp)));}
             if(Effect.MultiplierBp>0){Shape.Add(FString::Printf(TEXT("飞行速度 +%s"),*HudPercent(N*Effect.MultiplierBp)));}
             if(Effect.CostRatioBp>0){Shape.Add(FString::Printf(TEXT("持续 +%s"),*HudPercent(N*Effect.CostRatioBp)));}
             Out.Lines.Add(FString::Join(Shape,TEXT(" · ")));

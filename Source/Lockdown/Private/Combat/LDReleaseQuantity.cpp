@@ -13,9 +13,15 @@ TConstArrayView<LDQuantity::FCmField> LDQuantity::EffectFields(ELDDemoEffectOp O
     {
         return Op == ELDDemoEffectOp::Dash || Op == ELDDemoEffectOp::DashBack ? MakeArrayView(Move) : TConstArrayView<FCmField>();
     }
+    // A tape's length is its size.
+    static const FCmField Length[] = {&E::DistanceCm};
     switch (Op)
     {
     case ELDDemoEffectOp::SelfArea: case ELDDemoEffectOp::Zone: return MakeArrayView(Radius);
+    // The board, the stake and the reaches of what a shield or an ended creation releases.
+    case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::CreationBurst:
+    case ELDDemoEffectOp::ShieldStore: return MakeArrayView(Radius);
+    case ELDDemoEffectOp::Tape: return MakeArrayView(Length);
     case ELDDemoEffectOp::GroundImpact: case ELDDemoEffectOp::ContactTrap: return MakeArrayView(Ringed);
     case ELDDemoEffectOp::Bag: return MakeArrayView(Created);
     default: return {};
@@ -24,7 +30,8 @@ TConstArrayView<LDQuantity::FCmField> LDQuantity::EffectFields(ELDDemoEffectOp O
 
 bool LDQuantity::MovesTakeReach(ELDDemoTargetMode Mode)
 {
-    return Mode == ELDDemoTargetMode::Self;
+    // Every crafted delivery: a dash or recoil a card brings is part of the skill's reach, with or without a cast range.
+    return Mode == ELDDemoTargetMode::Self || CastRangeTakesReach(Mode);
 }
 
 bool LDQuantity::CastRangeTakesReach(ELDDemoTargetMode Mode)
