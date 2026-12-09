@@ -53,101 +53,62 @@ RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199
                   "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [282, 282], [285, 285], [292, 292], [297, 297], [299, 299], [302, 302], [306, 306], [314, 314], [316, 317], [328, 328], [330, 330]]}
 # #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
 CAMP_TIERS = frozenset(("Low", "High", "Elite", "Ancient"))
-# Every operation the importer accepts: the crafted deliveries' own operations, the build cards' payloads in their active
-# form and the card operations.
-EFFECT_OPS = frozenset(("damage", "shield", "dispel_slow", "slow", "self_area", "stun", "empower_basic", "knockback", "zone",
-                       "zone_slow", "zone_damage", "breach", "burn", "zone_burn", "ground_impact", "contact_trap", "wet",
-                       "electrify", "zone_wet", "chill", "rot", "bag", "pull", "momentum_gain", "momentum_steal", "dash_back",
-                       "shield_burst_break", "heal",
-                       # Build card atoms: position swap, cleanse, target health share, timed damage cut, bounce, pierce.
-                       "swap", "cleanse", "hp_damage", "self_buff", "chain_bounce", "projectile_pierce",
-                       # The innate D dash's move (the importer projects character.dash onto it; no row authors it).
-                       "dash"))
+# The effect op registry (docs/systems/SKILL_ARCHITECTURE.md, stage 5) is the one list of operations and what may carry them:
+# one row per op, one per line, read here for its name, flags and deliveries.
+EFFECT_OP_REGISTRY = Path("Source", "Lockdown", "Private", "Combat", "LDEffectOps.cpp")
+
+
+def effect_op_rows(root=ROOT):
+    """Every effect operation's registry row by data name: Flags (LDEffectOps::EFlag names) and, where the row names them,
+    Deliveries (the ELDDemoTargetMode names whose host delivers the payload; every crafted delivery otherwise)."""
+    text = (Path(root) / EFFECT_OP_REGISTRY).read_text(encoding="utf-8-sig")
+    rows = {}
+    for line in re.findall(r"^\s*\{(\.Op=Op::\w+, .*)\},\s*$", text, re.MULTILINE):
+        fields = dict(part.removeprefix(".").split("=", 1) for part in line.split(", "))
+        name = re.fullmatch(r'TEXT\("([a-z0-9_]+)"\)', fields["Name"])
+        if name is None or name[1] in rows:
+            raise RuntimeError(f"{EFFECT_OP_REGISTRY}: unreadable or repeated row {line}")
+        row = {"Flags": frozenset(fields.get("Flags", "0").split("|")) - {"0"}}
+        if "Deliveries" in fields:
+            row["Deliveries"] = frozenset(re.findall(r"M\((\w+)\)", fields["Deliveries"]))
+        rows[name[1]] = MappingProxyType(row)
+    if not rows:
+        raise RuntimeError(f"{EFFECT_OP_REGISTRY}: no rows")
+    return MappingProxyType(rows)
+
+
+EFFECT_OP_ROWS = effect_op_rows()
+EFFECT_OP_FLAGS = MappingProxyType({name: row["Flags"] for name, row in EFFECT_OP_ROWS.items()})
+
+
+def ops_with(flag):
+    return frozenset(name for name, flags in EFFECT_OP_FLAGS.items() if flag in flags)
+
+
+# Every operation the importer accepts: the crafted deliveries' own operations (dash: the innate D dash's move, which the
+# importer projects character.dash onto), the build cards' payloads in their active form and the card operations.
+EFFECT_OPS = frozenset(EFFECT_OP_FLAGS)
 # Card operations (issue #287 spec §7); burn, breach and empower_basic also have an active form.
-CARD_ONLY_OPS = frozenset(("thorns", "lifesteal", "triggered_shield", "basic_element", "idle_ready_amp",
-                           "knockback_impact", "skill_lifesteal", "hit_haste_other", "setup_mark", "reaction_haste",
-                           "combo_momentum", "basic_cooldown_cut", "combo_skill_hit", "combo_knockback", "combo_double",
-                           "overcap_extra_hit", "basic_ap_rider", "focus_attack_speed", "skill_hit_momentum", "auto_recast",
-                           "skill_damage_factor", "hp_cost", "skill_ad_rider", "skill_growth", "skill_element",
-                           "dash_contact_reset", "dash_split", "dash_phase", "takedown_reset",
-                           "last_stand", "reaction_momentum", "reaction_element", "skill_crit", "lifesteal_skills",
-                           "armor_to_hp", "overheal_shield", "missing_hp_attack_speed", "haste_momentum",
-                           "kill_growth", "control_growth", "idle_charge", "element_aura", "element_keep",
-                           "reaction_factor", "burn_cap", "dash_ice", "ground_relocate", "double_stall", "ground_growth",
-                           # Issue #292 P5 cards (spec §7).
-                           "basic_projectile", "combo_sweep", "combo_cast", "speed_factor", "hit_growth", "control_amp",
-                           "reshape", "shield_spend", "shield_damage", "recent_cast_amp", "dash_ram", "tally",
-                           # Issue #345 cross-axis synergy unlock cards.
-                           "brain_speed", "spellblade_echo", "heavy_mallet", "projectile_flight_amp", "eagle_stance",
-                           "runaway_train", "skate_blade", "tonnage_crush", "hulking_presence",
-                           "iron_hedgehog", "fuel_the_fire", "rogue_works", "martial_scholar",
-                           # Modular skill crafting: a build card's flat release costs.
-                           "craft_cost",
-                           # Modular skill crafting: the generic passives that read the composed skill terms.
-                           "delivery_amp", "bag_burst", "crit_heal", "armor_to_ad",
-                           # Modular skill crafting: a build card's own cooldown refund on hit and its stat scaling.
-                           "hit_refund", "stat_scale", "flight", "projectile_return", "projectile_carry", "wall_bounce",
-                           "reflect_stance", "displace_resist", "home_turf", "bleed",
-                           "control_guard", "all_in", "slide_on", "lock_break",
-                           # The r2 card library atoms.
-                           "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_mark", "charge",
-                           # Re-routing atoms: derived carriers settle the source skill's payload.
-                           "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back",
-                           # Build archetype cards: chase layers, element hand-off, juggling, size shove, paid health.
-                           "chase_steal", "element_handoff", "juggle", "bulk_shove", "hp_paid_damage"))
-EFFECT_OPS = EFFECT_OPS | CARD_ONLY_OPS
-# The operations a card of each form may carry: a passive (body) card the holder, its basic attack and its innate D dash
-# (DASH_CARD_OPS); a build card its crafted host. The skill, dash and medal forms are retired and carry nothing.
-DASH_CARD_OPS = frozenset(("dash_contact_reset", "empower_basic", "dash_split", "dash_phase", "dash_ice", "ground_relocate",
-                           "dash_ram", "runaway_train"))
+CARD_ONLY_OPS = ops_with("CardOnly")
 # Camp cards: body cards a monster may carry. Their operations read only the holder's hits, HP and final stats, which a camp
 # member has; momentum, combo, dash, skill, growth and milestone operations are contender-only (LDCombatLife.cpp
 # PrepareCampMemberBody).
 CAMP_CARD_OPS = frozenset(("last_stand", "lifesteal", "element_aura", "thorns", "iron_hedgehog", "idle_charge", "eagle_stance",
                            "focus_attack_speed", "chase_steal"))
-FORM_OPS = {
-    "skill": frozenset(),
-    "dash": frozenset(),
-    "body": DASH_CARD_OPS | frozenset(("thorns", "takedown_reset", "last_stand", "reaction_momentum", "reaction_element", "triggered_shield",
-                       "knockback_impact", "skill_crit", "lifesteal_skills", "armor_to_hp", "overheal_shield",
-                       "missing_hp_attack_speed", "haste_momentum", "lifesteal", "kill_growth",
-                       "control_growth", "idle_charge", "element_aura", "element_keep", "reaction_factor", "burn_cap",
-                       "double_stall", "ground_growth", "shield_burst_break", "speed_factor", "tally",
-                       "breach", "combo_momentum", "basic_cooldown_cut", "combo_skill_hit", "combo_knockback", "combo_double",
-                       "overcap_extra_hit", "basic_ap_rider", "focus_attack_speed", "basic_projectile", "combo_sweep",
-                       "combo_cast", "hit_growth", "brain_speed", "spellblade_echo", "heavy_mallet",
-                       "projectile_flight_amp", "eagle_stance", "skate_blade", "tonnage_crush", "hulking_presence",
-                       "iron_hedgehog", "rogue_works", "martial_scholar",
-                       "delivery_amp", "bag_burst", "crit_heal", "armor_to_ad",
-                       "control_amp", "chase_steal")),
-    "medal": frozenset(),
-}
 # A build card installs on a crafted delivery: its payload operations are authored in their active form (LDSkillCraft folds
 # them into the release), its modifiers change or answer the skill (their skill-card handlers: reshape,
 # health cost, lifesteal, repeats, marks, hit and cast triggers, growth), and craft_cost names the flat costs it adds.
-BUILD_PAYLOAD_OPS = frozenset(("damage", "burn", "breach", "wet", "electrify", "chill", "rot", "slow", "stun", "knockback",
-                               "pull", "momentum_gain", "momentum_steal", "dash_back", "shield", "heal", "dispel_slow",
-                               "zone", "zone_damage", "zone_slow", "zone_burn", "zone_wet", "bag",
-                               "contact_trap", "dash", "self_buff", "chain_bounce", "projectile_pierce", "swap", "cleanse",
-                               "hp_damage"))
-BUILD_MODIFIER_OPS = frozenset(("reshape", "craft_cost", "hp_cost", "skill_lifesteal", "hit_haste_other",
-                                "setup_mark", "control_amp", "auto_recast", "skill_damage_factor", "shield_spend", "shield_damage", "skill_growth",
-                                "recent_cast_amp", "reaction_haste", "fuel_the_fire", "delivery_amp",
-                                "takedown_reset", "hit_refund", "stat_scale",
-                                # Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
-                                "element_keep", "burn_cap", "reaction_factor", "reaction_momentum",
-                                "projectile_flight_amp", "double_stall",
-                                # Flight shape and paths, reflection, displacement resistance.
-                                "flight", "projectile_return", "projectile_carry", "wall_bounce", "reflect_stance",
-                                "displace_resist", "home_turf", "bleed", "control_guard", "all_in", "slide_on",
-                                "lock_break", "reaction_element", "overheal_shield",
-                                "impact_magic", "tally_double", "push_crash", "push_transfer", "push_rebound", "tether", "projectile_fan", "tape", "demolish", "escort_bag", "leap", "flop", "low_hp_amp", "ground_mark", "charge",
-                           # Re-routing atoms: derived carriers settle the source skill's payload.
-                           "shield_store", "zone_attach", "creation_burst", "share_yield", "link_line", "tab", "blink_back",
-                           "chase_steal", "element_handoff", "juggle", "bulk_shove", "hp_paid_damage",
-                           # An element card's element when it sits on the body (its other rows act only on a skill).
-                           "skill_element"))
-FORM_OPS["build"] = BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS
+BUILD_PAYLOAD_OPS = ops_with("BuildPayload")
+BUILD_MODIFIER_OPS = ops_with("BuildModifier")
+# The operations a card of each form may carry: a passive (body) card the holder, its basic attack and its innate D dash; a
+# build card its crafted host. The skill, dash and medal forms are retired and carry nothing.
+FORM_OPS = {
+    "skill": frozenset(),
+    "dash": frozenset(),
+    "body": ops_with("Body"),
+    "medal": frozenset(),
+    "build": BUILD_PAYLOAD_OPS | BUILD_MODIFIER_OPS,
+}
 # A build card's riders ride the release's native damaging hits, so the card carries that damage itself.
 BUILD_RIDER_OPS = frozenset(("momentum_gain", "momentum_steal", "dash_back", "skill_lifesteal", "swap"))
 CARD_FORMS = ("skill", "dash", "body", "medal", "build")
@@ -919,22 +880,17 @@ def _validate_cards(data):
 
 # The crafted deliveries a build card fits (LDSkillCraft::Fits): every payload it carries must reach the delivery, and one of
 # its effects must act on what such a skill could carry (rule A: a modifier term the delivery has no use for stays inert,
-# EffectActs; one that needs what the skill does not carry yet waits for it, Missing). Payload limits: a chain, a swap or a
-# tether needs a unit or a flight; a flight's shape and carry a flight; a fan a flight or a ground point; a tape a ground point,
-# a unit or a flight; a leap a ground point or a unit; a demolition anything but a unit; every other payload (zones, bags,
-# traps, centre pulls, stakes, bursts, pierces) rides any delivery. A reshape acts where one of its terms does
+# EffectActs; one that needs what the skill does not carry yet waits for it, Missing). Payload limits: the Deliveries of the
+# op's registry row (a chain, a swap or a tether needs a unit or a flight, a leap a ground point or a unit, ...); every other
+# payload rides any delivery. A reshape acts where one of its terms does
 # (LDSkillCraft::ReshapeActs): the area anywhere (a locked skill's creations under its target), the cast range anywhere (a self
 # skill's own dash or recoil), the far bonus on every delivery but a self area, the control time anywhere; a delivery_amp on the
 # deliveries it names where a term acts (area and range anywhere, speed on a flight or a self skill's own move, duration
 # anywhere); a stat_scale area anywhere; a craft_cost acts nowhere.
 CRAFT_MODES = ("GroundPoint", "DirectionProjectile", "Unit", "Self")
 _NOT_SELF = frozenset(CRAFT_MODES) - {"Self"}
-_PAYLOAD_MODES = {
-    "chain_bounce": {"Unit", "DirectionProjectile"}, "swap": {"Unit", "DirectionProjectile"},
-    "tether": {"Unit", "DirectionProjectile"}, "flight": {"DirectionProjectile"}, "projectile_carry": {"DirectionProjectile"},
-    "projectile_fan": {"DirectionProjectile", "GroundPoint"}, "tape": {"GroundPoint", "DirectionProjectile", "Unit"},
-    "leap": {"GroundPoint", "Unit"}, "demolish": frozenset(CRAFT_MODES) - {"Unit"},
-}
+# The payloads only some deliveries deliver (their registry rows' Deliveries).
+_PAYLOAD_MODES = MappingProxyType({name: row["Deliveries"] for name, row in EFFECT_OP_ROWS.items() if "Deliveries" in row})
 
 
 def build_card_deliveries(card):
