@@ -4,6 +4,7 @@
 #include "Core/LDLog.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDWorldProject.h"
+#include "UI/LDWorldLabels.h"
 #include "UI/LDResultReport.h"
 #include "UI/LDRecapChain.h"
 #include "UI/LDChainCodex.h"
@@ -2607,11 +2608,18 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 if(Picture){Brush.SetResourceObject(Picture);Brush.ImageSize=FVector2D(64,64);Brush.DrawAs=ESlateBrushDrawType::Image;}
             }
             FLDOwnStatusMark& Mark=OwnStatusMarks.AddDefaulted_GetRef();
-            Mark.Glyph=Icon.Glyph;Mark.bPositive=Icon.bPositive;Mark.Stacks=Icon.Stacks;Mark.ViewIndex=Index;
+            Mark.Glyph=Icon.Glyph;Mark.bPositive=Icon.bPositive;Mark.Stacks=Icon.Stacks;Mark.ViewIndex=Index;Mark.StatusId=Icon.StatusId;
             // The remaining-time bar needs the matching authority clock; without it the mark shows no remaining time.
             if(Icon.ExpiresAtMs>0&&bClock){Mark.Remaining=SelfIconRings.Fraction(Icon.Key,Icon.ExpiresAtMs,NowMs);LiveRings.Add(Icon.Key);}
         }
         SelfIconRings.Retain(LiveRings);
+        // The world row's order (LDWorldLabels' language): control, hurts, helps; the hover rects follow this order.
+        OwnStatusMarks.StableSort([](const FLDOwnStatusMark& A,const FLDOwnStatusMark& B)
+        {
+            const auto Rank=[](const FLDOwnStatusMark& Mark)
+            {return uint8(Mark.StatusId!=0?LDWorldLabels::StatusTone(Mark.StatusId):Mark.bPositive?LDWorldLabels::EStatusTone::Helps:LDWorldLabels::EStatusTone::Hurts);};
+            return Rank(A)<Rank(B);
+        });
         bReadModelLive|=!LiveRings.IsEmpty();
         const bool bShown=Band&&Band->IsVisible();
         if(!bShown){OwnStatusMarks.Reset();}

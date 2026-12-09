@@ -1471,6 +1471,8 @@ namespace LDHUD
         // ST-03: the applier's seat and lobby name when another contender put it there (INDEX_NONE and empty otherwise).
         int32 SourceSeat=INDEX_NONE;
         FString SourceName;
+        // The status shown (0 for a recovery).
+        uint8 StatusId=0;
     };
     struct FSelfIconsView
     {

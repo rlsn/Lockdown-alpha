@@ -38,11 +38,13 @@ struct FLDDemoContentDefinitions;
 class UTexture2D;
 
 // One own status as painted over the own overhead bars (ULDWorldLabels): its tone rim, glyph (shown without an imported
-// picture), stacks over 1, and the remaining fraction of a timed status (-1 for none). ViewIndex is its LDHUD::SelfIcons entry.
+// picture), stacks over 1, and the remaining fraction of a timed status (-1 for none). ViewIndex is its LDHUD::SelfIcons entry;
+// StatusId its status (0 for a recovery), which gives its tone and its element disc (LDWorldLabels::StatusTone).
 struct FLDOwnStatusMark
 {
     FString Glyph;
     bool bPositive=true;
+    uint8 StatusId=0;
     uint8 Stacks=1;
     float Remaining=-1.f;
     int32 ViewIndex=INDEX_NONE;

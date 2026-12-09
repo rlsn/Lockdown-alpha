@@ -423,4 +423,63 @@ bool FLDWorldLabelsSegmentedTrailTest::RunTest(const FString& Parameters)
     }
     return true;
 }
+// S4: one visual language for world marks. Each status's edge says what it does to its bearer (control white, hurts red,
+// helps green, milestone gold), an element held is a disc, the row puts control first and an unfocused crowd member shows
+// at most a few marks with a "+N" for the rest; the short windows (免控, 站稳) are marks too, never floating words.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsStatusLanguageTest,"Lockdown.Rules.WorldLabels.StatusLanguage",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDWorldLabelsStatusLanguageTest::RunTest(const FString& Parameters)
+{
+    using ETone=LDWorldLabels::EStatusTone;
+    const auto Tone=[](ELDDemoStatusId Id){return LDWorldLabels::StatusTone(uint8(Id));};
+    for(const ELDDemoStatusId Id:{ELDDemoStatusId::Stun,ELDDemoStatusId::Root,ELDDemoStatusId::Taunt,ELDDemoStatusId::Silence,ELDDemoStatusId::Disarm,ELDDemoStatusId::Knockback})
+    {TestTrue(FString::Printf(TEXT("Hard control %d reads as control"),int32(Id)),Tone(Id)==ETone::Control);}
+    // The six ST-03 own windows: four help their bearer, two hurt.
+    for(const ELDDemoStatusId Id:{ELDDemoStatusId::ControlGuarded,ELDDemoStatusId::PushResist,ELDDemoStatusId::FlopReady,ELDDemoStatusId::LockFree})
+    {TestTrue(FString::Printf(TEXT("Window %d helps"),int32(Id)),Tone(Id)==ETone::Helps);}
+    for(const ELDDemoStatusId Id:{ELDDemoStatusId::Juggled,ELDDemoStatusId::Shattered,ELDDemoStatusId::Burn,ELDDemoStatusId::Wet})
+    {TestTrue(FString::Printf(TEXT("Status %d hurts"),int32(Id)),Tone(Id)==ETone::Hurts);}
+    for(const bool bColorblind:{false,true})
+    {
+        const FLinearColor Inks[]={LDWorldLabels::ToneEdge(ETone::Control,bColorblind),LDWorldLabels::ToneEdge(ETone::Hurts,bColorblind),
+            LDWorldLabels::ToneEdge(ETone::Helps,bColorblind),LDWorldLabels::ToneEdge(ETone::Milestone,bColorblind),LDWorldLabels::ToneEdge(ETone::Overflow,bColorblind)};
+        for(int32 A=0;A<UE_ARRAY_COUNT(Inks);++A)
+        {
+            for(int32 B=A+1;B<UE_ARRAY_COUNT(Inks);++B)
+            {TestTrue(FString::Printf(TEXT("Edge inks %d and %d differ (colour blind %d)"),A,B,int32(bColorblind)),!Inks[A].Equals(Inks[B],.05f));}
+        }
+    }
+    // An element held is a disc with its character; any other status is not.
+    FString Glyph;FLinearColor Ink;
+    TestTrue(TEXT("Wet is a disc"),LDWorldLabels::ElementDisc(uint8(ELDDemoStatusId::Wet),Glyph,Ink)&&Glyph==TEXT("湿"));
+    TestFalse(TEXT("A shield is no disc"),LDWorldLabels::ElementDisc(uint8(ELDDemoStatusId::Shield),Glyph,Ink));
+    // Build marks each part with its tone and element shape.
+    FLDObservedUnitView Rival=WorldLabelRival();
+    Rival.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::Shield,11000));
+    Rival.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::Burn,11000,3));
+    Rival.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::Stun,10500));
+    Rival.MilestoneTopMask=1u;
+    const LDWorldLabels::FLabel Label=LDWorldLabels::Build(Rival,TEXT("玩家甲"),nullptr,10.);
+    if(!TestEqual(TEXT("Three statuses and a milestone"),Label.StatusParts.Num(),4)){return false;}
+    TestTrue(TEXT("The shield helps"),Label.StatusParts[0].Tone==ETone::Helps&&!Label.StatusParts[0].bElement);
+    TestTrue(TEXT("The burn is an element disc with its stacks"),Label.StatusParts[1].bElement&&Label.StatusParts[1].Stacks==3&&Label.StatusParts[1].Tone==ETone::Hurts);
+    TestTrue(TEXT("The stun is control"),Label.StatusParts[2].Tone==ETone::Control);
+    TestTrue(TEXT("The milestone is gold-edged and last in rank"),Label.StatusParts[3].bMilestone&&Label.StatusParts[3].Tone==ETone::Milestone);
+    // The row: control, hurts, helps, milestones; ties keep their frame order.
+    int32 Hidden=-1;
+    const TArray<int32> All=LDWorldLabels::ShownStatusOrder(Label.StatusParts,0,Hidden);
+    TestTrue(TEXT("The focused row shows every mark in priority order"),All==TArray<int32>({2,1,0,3})&&Hidden==0);
+    const TArray<int32> Fits=LDWorldLabels::ShownStatusOrder(Label.StatusParts,4,Hidden);
+    TestTrue(TEXT("Four marks fit an unfocused row whole"),Fits.Num()==4&&Hidden==0);
+    TArray<LDWorldLabels::FLabel::FStatusPart> Crowd=Label.StatusParts;
+    Crowd.Append(LDWorldLabels::CueParts(LDObservation::ControlImmune|LDObservation::PushSteady));
+    const TArray<int32> Cut=LDWorldLabels::ShownStatusOrder(Crowd,LDWorldLabels::UnfocusedStatusMax,Hidden);
+    TestTrue(TEXT("A crowded row keeps its most urgent marks and one +N for the rest"),
+        Cut.Num()==LDWorldLabels::UnfocusedStatusMax-1&&Hidden==Crowd.Num()-Cut.Num()&&Cut[0]==2&&Cut[1]==1);
+    // The short windows are helping marks with the character that says what they do, never a floating word.
+    const TArray<LDWorldLabels::FLabel::FStatusPart> Cues=LDWorldLabels::CueParts(LDObservation::ControlImmune|LDObservation::PushSteady);
+    TestTrue(TEXT("免控 and 站稳 are two helping marks"),Cues.Num()==2&&Cues[0].Glyph==TEXT("免")&&Cues[1].Glyph==TEXT("稳")
+        &&Cues[0].Tone==ETone::Helps&&Cues[1].Tone==ETone::Helps);
+    TestTrue(TEXT("No cue flag, no mark"),LDWorldLabels::CueParts(0).IsEmpty());
+    return true;
+}
 #endif
