@@ -728,6 +728,63 @@ public:
                 if(Once(Now,0)){Key(PC,EKeys::LeftAlt,false);if(PC.HUDUI){PC.HUDUI->ProbeHover(nullptr);}}
                 return Settled(Now,.6);
             },10.,false});
+        // A crowded fight with statuses on every side: the invulnerable host jumps into the middle of the nearest camp and
+        // strikes one member (the camp answers), then lays a puddle, a fire and a miasma under the crowd, so the camp members
+        // and the own body carry elements, burns and control; the pointer then rests on one camp member (its full label)
+        // while the others stay unfocused.
+        Pages.Add({TEXT("Match_Crowd"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){HeldAt=-1.;}
+                const APawn* Self=PC.GetPawn();
+                if(!Self||!PC.Navigation||!InPhase(PC,ELDMatchPhase::Development)){return false;}
+                const ALDCharacter* Nearest=nullptr;double Best=TNumericLimits<double>::Max();
+                for(TActorIterator<ALDCampMemberCharacter> It(PC.GetWorld());It;++It)
+                {
+                    if(It->IsHidden()){continue;}
+                    const double Distance=FVector::DistSquared2D(It->GetActorLocation(),Self->GetActorLocation());
+                    if(Distance<Best){Best=Distance;Nearest=*It;}
+                }
+                if(!Nearest){return false;}
+                // The camp's middle: its members within reach of the nearest one.
+                FVector Middle=FVector::ZeroVector;int32 Members=0;
+                for(TActorIterator<ALDCampMemberCharacter> It(PC.GetWorld());It;++It)
+                {
+                    if(!It->IsHidden()&&FVector::Dist2D(It->GetActorLocation(),Nearest->GetActorLocation())<700.){Middle+=It->GetActorLocation();++Members;}
+                }
+                Middle/=FMath::Max(1,Members);
+                if(HeldAt<0.)
+                {
+                    if(FVector::Dist2D(Self->GetActorLocation(),Middle)<=260.){HeldAt=Now;return false;}
+                    for(int32 Try=0;Try<4;++Try)
+                    {
+                        if(Once(Now,1+Try,.2+Try*1.5))
+                        {
+                            ELDGrowthReason Reason=ELDGrowthReason::None;
+                            PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,Middle+FVector(60,0,120));
+                        }
+                    }
+                    return false;
+                }
+                FVector2D Screen;
+                const bool bOnScreen=PC.ProjectWorldLocationToScreen(Nearest->GetActorLocation(),Screen);
+                if(Once(Now,10)&&bOnScreen){PC.Navigation->DevSetPointer(Screen);PC.Navigation->ClickMove();}
+                // One DEV command in flight at a time: each follows the last by its own delay.
+                if(Now-HeldAt>=1.f&&Once(Now,11)){Dev(PC,ELDDevTestOp::SpawnGroundState,int64(ELDGroundStateKind::Puddle));}
+                if(Now-HeldAt>=2.2f&&Once(Now,12)){Dev(PC,ELDDevTestOp::SpawnGroundState,int64(ELDGroundStateKind::Fire));}
+                if(Now-HeldAt>=3.4f&&Once(Now,13)){Dev(PC,ELDDevTestOp::SpawnGroundState,int64(ELDGroundStateKind::Miasma));}
+                if(Now-HeldAt>=4.6&&bOnScreen){PC.Navigation->DevSetPointer(Screen);}
+                return Now-HeldAt>=5.4;
+            },60.});
+        Pages.Add({TEXT("Match_CrowdEnd"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0))
+                {
+                    HeldAt=-1.;
+                    if(PC.Navigation){PC.Navigation->DevSetPointer(TOptional<FVector2D>());}
+                    Dev(PC,ELDDevTestOp::ClearGroundStates,0);
+                }
+                return Settled(Now,1.);
+            },10.,false});
         FieldSite(TEXT("Match_Airdrop"),[](const FLDPublicMatchView& View,FVector& Site)
             {Site=View.Airdrop.PositionCm;return View.Airdrop.Phase==ELDAirdropPhase::Announced||View.Airdrop.Phase==ELDAirdropPhase::Landed;},40.);
         FieldSite(TEXT("Match_Objective"),[](const FLDPublicMatchView& View,FVector& Site)
