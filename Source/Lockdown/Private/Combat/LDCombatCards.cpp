@@ -211,6 +211,14 @@ void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 Ar
     }
 }
 
+void LDCombatSourceRules::PierceFlightShape(const FLDDemoTargetDefinition& Flight, const FLDCombatActiveTerms& Terms,
+    double& OutSpeedCmPerSec, double& OutRadiusCm)
+{
+    using namespace LDCombatCardsDetail;
+    OutSpeedCmPerSec=Cm(Flight.ProjectileSpeedCmPerSec)+FMath::Max(Terms.TravelSpeedBonusCmPerSec,0.);
+    OutRadiusCm=Cm(Flight.ProjectileRadiusCm)*double(FMath::Max<int64>(Terms.AreaBp,1))/10000.;
+}
+
 ELDCombatElement LDCombatSourceRules::ReleaseElement(const FLDDemoAbilityValues& Values)
 {
     static constexpr TPair<ELDDemoEffectOp, ELDCombatElement> Order[] = {{ELDDemoEffectOp::Burn, ELDCombatElement::Fire},

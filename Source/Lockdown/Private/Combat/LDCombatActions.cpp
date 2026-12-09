@@ -2954,9 +2954,8 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
                 On.SourceMaxHPP2=Template.SourceMaxHPP2;
                 On.OriginCm=TargetFoot;
                 On.Direction=Through;
-                On.SpeedCmPerSec=LDCA::ToDouble(Flight->Target.ProjectileSpeedCmPerSec);
+                LDCombatSourceRules::PierceFlightShape(Flight->Target,Terms,On.SpeedCmPerSec,On.RadiusCm);
                 On.RangeCm=Left;
-                On.RadiusCm=LDCA::ToDouble(Flight->Target.ProjectileRadiusCm);
                 On.AdvancedThroughMs=NowMs;
                 On.SlowBp=Template.SlowBp;
                 On.SlowDurationMs=Template.SlowDurationMs;

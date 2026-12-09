@@ -113,6 +113,11 @@ namespace LDCombatSourceRules
     // Grows a release's area by AreaBp: its flight or line width, a cone's reach, every area and creation radius (an impact's
     // and a trap's inner ring, a bag's body and wall). Terms.AreaBp multiplies by it.
     LOCKDOWN_API void ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 AreaBp);
+    // 糖葫芦 on a locked release: the flight that goes on through its target takes the slot's directional flight (Flight) as
+    // this release grows it: its radius by the release's area (Terms.AreaBp), its speed by what the release sends travelling
+    // (Terms.TravelSpeedBonusCmPerSec).
+    LOCKDOWN_API void PierceFlightShape(const FLDDemoTargetDefinition& Flight, const FLDCombatActiveTerms& Terms, double& OutSpeedCmPerSec,
+        double& OutRadiusCm);
     // home_turf (a release whose caster stands in one of its own creations): knockback and pull distance, control time,
     // area and creation lives grow by its ratio.
     LOCKDOWN_API void ApplyHomeTurf(FLDCombatActiveTerms& Terms);

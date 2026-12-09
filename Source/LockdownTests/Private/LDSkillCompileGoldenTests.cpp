@@ -309,6 +309,40 @@ bool FLDSkillHomeTurfTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 糖葫芦 on a locked skill: the flight going on through the target is the slot's directional flight grown by this release's
+// area and travel speed, not the raw blank.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillPierceFlightTest, "Lockdown.Rules.SkillArchitecture.PierceFlight",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillPierceFlightTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCompileGoldenDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const auto Card = [&Content](const TCHAR* Id)
+    { return Content->Get().Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }); };
+    const auto Blank = [&Content](const TCHAR* Id)
+    { return Content->Get().Abilities.FindByPredicate([Id](const FLDDemoAbilityDefinition& Row) { return Row.Id == Id; }); };
+    const FLDDemoCardDefinition* Skewer = Card(TEXT("build_skewer"));
+    const FLDDemoCardDefinition* Contagion = Card(TEXT("build_contagion"));
+    const FLDDemoCardDefinition* Bulk = Card(TEXT("build_bulk"));
+    const FLDDemoAbilityDefinition* Locked = Blank(TEXT("craft_q_targeted"));
+    const FLDDemoAbilityDefinition* Flight = Blank(TEXT("craft_q_directional"));
+    if (!TestTrue(TEXT("The fixture has the cards and the skills"), Skewer && Contagion && Bulk && Locked && Flight)) { return false; }
+    FLDCombatActiveTerms Terms;
+    FString Error;
+    if (!TestTrue(TEXT("糖葫芦 with an area card compiles: ") + Error,
+        Compile(*Content, *Locked, {Skewer, Contagion, Bulk}, false, Terms, Error))) { return false; }
+    Terms.TravelSpeedBonusCmPerSec = 100.;
+    const auto CmOf = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    double Speed = 0., Radius = 0.;
+    LDCombatSourceRules::PierceFlightShape(Flight->Target, Terms, Speed, Radius);
+    TestTrue(FString::Printf(TEXT("The flight is as wide as the release's area grows it (%.1f cm, area %lld)"), Radius, Terms.AreaBp),
+        Terms.AreaBp > 10000 && FMath::IsNearlyEqual(Radius, CmOf(Flight->Target.ProjectileRadiusCm) * double(Terms.AreaBp) / 10000., .01));
+    TestTrue(TEXT("The flight goes as much faster as the release sends things"),
+        FMath::IsNearlyEqual(Speed, CmOf(Flight->Target.ProjectileSpeedCmPerSec) + 100., .01));
+    return true;
+}
+
 // "效果变大" / "效果 60%" scales every value but the direct damage the package multiplier carries.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillScaleEffectsTest, "Lockdown.Rules.SkillArchitecture.ScaleEffects",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
