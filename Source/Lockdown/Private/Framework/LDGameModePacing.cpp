@@ -272,7 +272,7 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
             Permit, Error)) { return false; }
     }
     if (bChanged) { bPublicMatchDirty = true; }
-    // The arena winner: a five-card offer.
+    // The arena winner's points.
     if (bObjectiveRewardOwed)
     {
         bObjectiveRewardOwed = false;
@@ -284,10 +284,10 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
     bool bLockerChanged = false;
     Lockers.Step(T, Living, Opened, bLockerChanged);
     if (bLockerChanged) { bPublicMatchDirty = true; }
+    RefreshLockerOpeners();
     for (const TPair<int32, FGuid>& Open : Opened)
     {
         const FLDLockerState::FLocker& Locker = Lockers.Lockers[Open.Key];
-        // Spec §11.3: every locker holds a card offer.
         UE_LOG(LogLDWorld, Display, TEXT("LD_LOCKER_OPEN locker=%s contender=%s prize=cards field_t_ms=%lld"), *Locker.Point.Id.ToString(),
             *LDLog::Id(Open.Value), T);
         if (!PayPacingReward(Open.Value, TEXT("locker"), uint64(Open.Key) + 1, ELDFieldRewardKind::LockerOffer, Permit, Error))
@@ -313,6 +313,23 @@ void ALDGameMode::RefreshOwnArenas()
         if (ALDPlayerController* Controller = FindContenderController(Id)) { SyncOwner(Controller); }
     }
     if (!bOpen) { OwnArenas.Reset(); }
+}
+
+void ALDGameMode::RefreshLockerOpeners()
+{
+    TArray<FGuid> Now;
+    if (IsFieldRunning() && !IsShowdown())
+    {
+        for (const FGuid& Id : RosterOrder) { if (Lockers.IsOpening(Id)) { Now.Add(Id); } }
+    }
+    TArray<FGuid> Changed;
+    for (const FGuid& Id : Now) { if (!LockerOpeners.Contains(Id)) { Changed.Add(Id); } }
+    for (const FGuid& Id : LockerOpeners) { if (!Now.Contains(Id)) { Changed.Add(Id); } }
+    LockerOpeners = MoveTemp(Now);
+    for (const FGuid& Id : Changed)
+    {
+        if (ALDPlayerController* Controller = FindContenderController(Id)) { SyncOwner(Controller); }
+    }
 }
 
 void ALDGameMode::NoteContenderDamage(const FGuid& Attacker, const FGuid& Victim, int64 DamageP2)

@@ -81,6 +81,7 @@ bool ALDGameMode::InitializeCaptureMatch(FString& Error)
     CarrierTrails.Reset();
     ZoneContestMasks.Reset();
     OwnArenas.Reset();
+    LockerOpeners.Reset();
     TurfMarkerAtMs = 0;
     Showdown = {};
     bShowdownClosePending = false;

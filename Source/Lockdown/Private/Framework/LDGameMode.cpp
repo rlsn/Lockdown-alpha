@@ -360,6 +360,7 @@ void ALDGameMode::SyncOwner(ALDPlayerController* PC)
         State->Pacing.ZoneContestMask=ZoneContestMasks.FindRef(State->ContenderId);
         // D3: the owner's own personal commission only.
         FieldCommissions.View(State->ContenderId,State->Pacing.Commission);
+        State->Pacing.bLockerOpening=IsFieldRunning()&&!IsShowdown()&&Lockers.IsOpening(State->ContenderId);
         if (const FLDObjectiveState::FOwnArena* Arena=OwnArenas.Find(State->ContenderId))
         {
             State->Pacing.bArenaInside=Arena->bInside;

@@ -378,6 +378,7 @@ bool ALDGameMode::EnterRestWorld(const FLDGameplayWritePermit& Permit, FString& 
         Locker.ChannelSinceT = 0;
         if (Locker.LeaveT <= GetFieldNowMs()) { Locker.bShown = false; }
     }
+    RefreshLockerOpeners();
     // #198 outer §5: the segment's unclaimed camp markers expire with it.
     if (!EndFieldMarkersForRest(Permit, Error)) { return false; }
     // #406: camps train in the mid rests R1-R3; the opening rest freezes them while they stand up.

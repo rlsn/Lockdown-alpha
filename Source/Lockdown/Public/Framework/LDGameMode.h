@@ -576,6 +576,10 @@ private:
     // whose row changes is synced (FLDOwnerPacingView's arena fields).
     void RefreshOwnArenas();
     TMap<FGuid, FLDObjectiveState::FOwnArena> OwnArenas;
+    // The contenders channelling a delivery locker as last projected (FLDOwnerPacingView::bLockerOpening); a contender who
+    // starts or stops channelling is synced.
+    void RefreshLockerOpeners();
+    TArray<FGuid> LockerOpeners;
     // 接盘: the takeovers each contender made this match on the turf and the mid-field objective.
     uint32 TakeoversOf(const FGuid& Contender) const;
     TMap<FGuid, uint32> ObjectiveTakeovers;

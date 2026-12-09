@@ -269,7 +269,7 @@ FGuid FLDObjectiveState::ArenaWinner(TConstArrayView<LDFieldPacing::FPresence> L
         const int64 Damage = ArenaDamageP2.FindRef(Presence.Contender);
         if (Damage <= 0) { continue; }
         const int64 Last = ArenaLastHitT.FindRef(Presence.Contender);
-        // Spec §10.3: the most damage; ties by the earlier last hit (then the smaller id, deterministic).
+        // APP_SPEC §2.1: the most damage; ties by the earlier last hit (then the smaller id, deterministic).
         if (Damage > BestDamage || (Damage == BestDamage && (Last < BestLast || (Last == BestLast && Presence.Contender < Best))))
         {
             Best = Presence.Contender;
@@ -452,7 +452,13 @@ void FLDLockerState::View(int64 NowT, TArray<FLDLockerView>& Out) const
         Row.PositionCm = Locker.Point.PositionCm;
         Row.ClosesAtT = Locker.LeaveT;
         Row.bChanneling = Locker.Opener.IsValid();
+        Row.ChannelSinceT = Row.bChanneling ? Locker.ChannelSinceT : 0;
     }
+}
+
+bool FLDLockerState::IsOpening(const FGuid& Contender) const
+{
+    return Contender.IsValid() && Lockers.ContainsByPredicate([&Contender](const FLocker& Locker) { return Locker.Opener == Contender; });
 }
 
 bool FLDPeddlerPlan::Plan(const FLDDemoContentParameters& Parameters, TConstArrayView<FName> Camps, uint64 Seed, FString& Error)

@@ -522,14 +522,27 @@ bool FLDPacingLockerTest::RunTest(const FString& Parameters)
         && State.Lockers[0].Opener == At(1, Spot).Contender
         && View.ContainsByPredicate([&](const FLDLockerView& Row) { return Row.AnchorId == First.Point.Id && Row.bChanneling; })
         && State.NextDueT(Out) == Out + 3000);
+    // FL-06 B-1: the public row carries the channel's start (a real bar for everyone) but never the opener; only the opener's
+    // own projection says it is him.
+    {
+        const FLDLockerView* Row = View.FindByPredicate([&](const FLDLockerView& Each) { return Each.AnchorId == First.Point.Id; });
+        bGood &= TestTrue(TEXT("The public row tells since when it is held"), Row && Row->ChannelSinceT == Out);
+        bGood &= TestTrue(TEXT("Only the opener is told he is opening"), State.IsOpening(At(1, Spot).Contender)
+            && !State.IsOpening(At(2, Spot).Contender) && !State.IsOpening(FGuid()));
+    }
     State.Step(Out + 1000, {At(1, Spot, false, true), At(2, Spot)}, Opened, bChanged);
     bGood &= TestTrue(TEXT("Damage interrupts it and the next one inside starts over"), State.Lockers[0].Opener == At(2, Spot).Contender
         && State.Lockers[0].ChannelSinceT == Out + 1000);
+    State.View(Out + 1000, View);
+    bGood &= TestTrue(TEXT("The restarted channel is public from its new start and moves the owner flag"),
+        View.ContainsByPredicate([&](const FLDLockerView& Row) { return Row.AnchorId == First.Point.Id && Row.ChannelSinceT == Out + 1000; })
+        && State.IsOpening(At(2, Spot).Contender) && !State.IsOpening(At(1, Spot).Contender));
     State.Step(Out + 3999, {At(2, Spot)}, Opened, bChanged);
     bGood &= TestTrue(TEXT("Not yet open before 3 s"), Opened.IsEmpty() && !State.Lockers[0].bOpened);
     State.Step(Out + 4000, {At(2, Spot)}, Opened, bChanged);
     bGood &= TestTrue(TEXT("3 s of channel open it for its opener"), Opened.Num() == 1 && Opened[0].Key == 0
         && Opened[0].Value == At(2, Spot).Contender && State.Lockers[0].bOpened);
+    bGood &= TestFalse(TEXT("An opened locker has no opener left"), State.IsOpening(At(2, Spot).Contender));
     State.Step(Out + 8000, {At(1, Spot)}, Opened, bChanged);
     bGood &= TestTrue(TEXT("An opened locker never opens again"), Opened.IsEmpty() && !State.Lockers[0].Opener.IsValid());
 
