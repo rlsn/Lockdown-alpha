@@ -1093,9 +1093,9 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                     for(const LDHUD::FDeathTimelineSpan& Span:V.Spans)
                     {
                         const double X0=At(Span.X),X1=FMath::Max(At(Span.X+Span.Width),X0+2.);
-                        const FVector2D LabelSize=LDBroadcastPaint::Measure(Span.Label,SpanFont);
-                        const bool bLabelLeft=X1+6.+LabelSize.X>Right;
-                        const double Begin=bLabelLeft?X0-6.-LabelSize.X:X0,End=bLabelLeft?X1:X1+6.+LabelSize.X;
+                        const FVector2D SpanLabelSize=LDBroadcastPaint::Measure(Span.Label,SpanFont);
+                        const bool bLabelLeft=X1+6.+SpanLabelSize.X>Right;
+                        const double Begin=bLabelLeft?X0-6.-SpanLabelSize.X:X0,End=bLabelLeft?X1:X1+6.+SpanLabelSize.X;
                         int32 Lane=LDHUD::DeathTimelineLanes-1;
                         for(int32 Each=0;Each<LDHUD::DeathTimelineLanes;++Each){if(LaneEnd[Each]<Begin){Lane=Each;break;}}
                         LaneEnd[Lane]=FMath::Max(LaneEnd[Lane],End);
