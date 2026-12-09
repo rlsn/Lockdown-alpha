@@ -108,6 +108,33 @@ namespace LDCombatSourceRules
     // ShareBp: shields, heals, self buffs, bleeds and control times; with bDistances also pushes, pulls and the caster's own
     // dash and recoil (their time with them, so the speed stays).
     LOCKDOWN_API void ScaleReleaseEffects(FLDCombatActiveTerms& Terms, int64 ShareBp, bool bDistances);
+    // A value grown by GrowBp the way every release multiplier composes (whole ten-thousandths exact, the rest truncated).
+    LOCKDOWN_API int64 GrowByBp(int64 Value, int64 GrowBp);
+    // The release-time growth of a compiled release (its Values), in the order the authority applies it: all_in by the paid
+    // share of the cost (bAllIn: a release that may go all in), charge (bCharge), low_hp_amp per missing tenth of health and
+    // tally_double (bTallyDue: this release reaches its marks). Each Bp is 10000 when its card is absent or does not act.
+    // The owner's skill popup reads the same numbers from the owner's current momentum and health.
+    struct FLDReleaseGrowthInput
+    {
+        bool bAllIn=false, bCharge=false, bTallyDue=false;
+        int64 PaidP2=0, HpP2=0, MaxHpP2=0;
+    };
+    struct FLDReleaseGrowth
+    {
+        int64 AllInBp=10000, ChargeBp=10000, LowHpBp=10000;
+        bool bTallyDouble=false;
+        // low_hp_amp and tally_double grow the package and the stuns together.
+        int64 AmpBp() const { return bTallyDouble ? LowHpBp*2 : LowHpBp; }
+    };
+    LOCKDOWN_API FLDReleaseGrowth ReleaseGrowth(const FLDDemoAbilityValues& Values, const FLDReleaseGrowthInput& Input);
+    // The damage package multiplier a release settles with: CompiledBp grown by each step in order, at most x10 (the damage
+    // evaluator's domain). bOutClamped: the x10 bound cut it.
+    LOCKDOWN_API int64 ReleasePackageBp(int64 CompiledBp, const FLDReleaseGrowth& Growth, bool* bOutClamped=nullptr);
+    constexpr int64 ReleasePackageCapBp = 100000;
+    // Growth applied to a release's compiled terms as the authority does it: all_in scales every value and distance
+    // (ScaleReleaseEffects), charge every value, the amp the stuns, and the package multiplier composes (ReleasePackageBp).
+    // True when the x10 bound cut the package.
+    LOCKDOWN_API bool ApplyReleaseGrowth(FLDCombatActiveTerms& Terms, const FLDReleaseGrowth& Growth);
     LOCKDOWN_API void ScaleInnateDash(FLDInnateDashTerms& Dash, const FLDCombatActiveTerms& Terms);
     LOCKDOWN_API void ApplyArcaneDiscount(ELDCombatSourceKind Kind, int64 CutBp, FLDCombatActiveTerms& Terms);
     // Grows a release's area by AreaBp: its flight or line width, a cone's reach, every area and creation radius (an impact's
