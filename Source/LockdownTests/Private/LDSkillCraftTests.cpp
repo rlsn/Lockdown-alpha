@@ -658,6 +658,8 @@ bool FLDSkillCraftLibraryMergeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Two traps compose"),
         Build(Ground,ELDDemoEffectOp::GroundImpact,{Trap(),Trap()},A,AWindup,Error));
     TestEqual(TEXT("Two traps keep one damage share"),Find(A,ELDDemoEffectOp::ContactTrap)->SecondaryRatioBp,int64(6000));
+    TestTrue(TEXT("Two traps are two mines, each with one copy's life"),
+        Find(A,ELDDemoEffectOp::ContactTrap)->Count==2&&Find(A,ELDDemoEffectOp::ContactTrap)->DurationMs==8000);
     FLDDemoAbilityValues Bolt = Blank(ELDDemoEffectOp::Damage);
     int64 BoltWindup = 0;
     TestTrue(TEXT("A locked release builds at its target's feet"), LDSkillCraft::AddCopy(ELDDemoTargetMode::Unit, Bag(), Bolt, BoltWindup, Error));

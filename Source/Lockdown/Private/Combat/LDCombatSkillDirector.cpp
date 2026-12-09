@@ -219,6 +219,21 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     TArray<FVector> GroundSpots;
     GroundFanSpots(SelfFoot, bSelf && !bLandingDelivery ? SelfFoot : Point, GroundFan, GroundSpots);
     if (!LandFanSpots(*Releaser, GroundSpots, nullptr, Error)) { return false; }
+    // One mine per copy (地雷阵 lays two), side by side across the throw with their trigger rings touching.
+    if (const int32 Mines=Trap && !Impact ? Trap->Count : 1; Mines>1)
+    {
+        const FVector Throw=FVector(Point.X-SelfFoot.X, Point.Y-SelfFoot.Y, 0.).GetSafeNormal2D();
+        const FVector Facing=Throw.IsNearlyZero() || bSelf ? Aim : Throw;
+        const FVector Side(-Facing.Y, Facing.X, 0.);
+        const double Spacing=2.*Cm(Trap->DistanceCm);
+        TArray<FVector> Laid;
+        for (const FVector& Spot : GroundSpots)
+        {
+            for (int32 Mine=0; Mine < Mines; ++Mine) { Laid.Add(Spot+Side*Spacing*(double(Mine)-double(Mines-1)/2.)); }
+        }
+        if (!LandFanSpots(*Releaser, Laid, nullptr, Error)) { return false; }
+        GroundSpots=MoveTemp(Laid);
+    }
     const int32 Fanned=GroundSpots.Num();
     if (bStall && Trap) { GroundSpots.Add(bSelf ? Front : SelfFoot); }
     for (int32 SpotIndex=0; SpotIndex < GroundSpots.Num(); ++SpotIndex)
@@ -252,12 +267,14 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
             || !LDMatchLifecycle::AddDurationMs(Ground.ReadyAtMs, Shape.DurationMs, Ground.ExpiresAtMs, Error)) { return false; }
         if (Trap)
         {
-            // A newer trap replaces the oldest armed or fusing trap by triggering it immediately.
+            // A newer trap replaces the oldest armed or fusing trap of the same skill by triggering it immediately; another
+            // skill's traps stay.
             const int32 Allowed=Stalls.Num()+Fanned;
             TArray<int32> Owned;
             for (int32 Index=0; Index < GroundEffects.Num(); ++Index)
             {
-                if (GroundEffects[Index].bTrap && GroundEffects[Index].Payload.SourceEntity == Body.Victim.EntityId) { Owned.Add(Index); }
+                const FLDCombatGroundEffect& Held=GroundEffects[Index];
+                if (Held.bTrap && Held.Payload.SourceEntity == Body.Victim.EntityId && Held.Payload.Source == Payload.Source) { Owned.Add(Index); }
             }
             Owned.Sort([this](int32 Left, int32 Right) { return GroundEffects[Left].CreatedSerial < GroundEffects[Right].CreatedSerial; });
             const int32 EvictCount=FMath::Max(0,Owned.Num()-Allowed+1);

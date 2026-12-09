@@ -9273,6 +9273,62 @@ bool FLDDashEngagedStopTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 地雷: each skill keeps its own mines (a new one never sets off another skill's), and 地雷阵 (two copies) lays two.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillMinesPerSkillTest, "Lockdown.Rules.Combat.Cards.MinesPerSkill",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillMinesPerSkillTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    using namespace LDBuildPrimitivesTests::ReleaseMatrix;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDDemoContentDefinitions& Defs = F.Catalog->Get();
+    FRun Run(F, Defs);
+    Run.Controller = F.World->SpawnActor<ALDPlayerController>();
+    Run.Level = uint8(FMath::Clamp(Defs.Progression.MaxLevel, 1, int32(MAX_uint8)));
+    const FLDDemoAbilityDefinition* Ground = nullptr;
+    FString Error;
+    const FLDDemoCardDefinition* Mine = Defs.Cards.FindByPredicate([](const FLDDemoCardDefinition& Row) { return Row.Id == TEXT("build_mine"); });
+    if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller) || !TestNotNull(TEXT("地雷"), Mine)
+        || !TestTrue(TEXT("The ground delivery"), F.Catalog->FindAbility(TEXT("craft_q_ground"), Ground, Error) && Ground)) { return false; }
+    const FLDCombatSourceRef Own = SourceOf(ELDCombatSourceKind::Learned, *Ground->Id);
+    const FLDCombatSourceRef Other = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_w_ground"));
+    int32 OwnMines = -1;
+    bool bOtherKept = false;
+    // Another skill of the caster already has a mine out when the release lays its own.
+    Run.Prime = [&]()
+    {
+        FLDCombatGroundEffect Older;
+        Older.bTrap = true;
+        Older.Origin = ELDCombatGroundOrigin::Trap;
+        Older.ObservedKey = FGuid::NewGuid();
+        Older.Payload.SourceEntity = Run.Caster.Victim.EntityId;
+        Older.Payload.SourceBody = Run.Caster;
+        Older.Payload.Source = Other;
+        Older.CentreCm = F.Foot(Run.Caster) + FVector(0., 600., 0.);
+        Older.RadiusCm = 180.;
+        Older.InnerRadiusCm = 100.;
+        Older.ReadyAtMs = Run.NowMs;
+        Older.ExpiresAtMs = Run.NowMs + 60000;
+        FAccess::Ground(*F.Driver).Add(MoveTemp(Older));
+    };
+    Run.Release(*Ground, TArray<const FLDDemoCardDefinition*>{Mine, Mine}, TEXT("mines"), ELDCombatReject::None, [&](int32 Step)
+    {
+        if (Step != -1) { return; }
+        OwnMines = 0;
+        for (const FLDCombatGroundEffect& Held : FAccess::Ground(*F.Driver))
+        {
+            if (!Held.bTrap) { continue; }
+            if (Held.Payload.Source == Own && !Held.bTriggered) { ++OwnMines; }
+            if (Held.Payload.Source == Other) { bOtherKept = !Held.bTriggered; }
+        }
+    });
+    for (const FString& Failure : Run.Failures) { AddError(Failure); }
+    TestEqual(TEXT("地雷阵 lays two mines"), OwnMines, 2);
+    TestTrue(TEXT("Another skill's mine is not set off"), bOtherKept);
+    return Run.Failures.IsEmpty();
+}
+
 // ---- The re-routing cards through the real release (docs/systems/COMBAT_AND_GROWTH.md#改道与派生结算): each card's own rule, and
 // combinations no preset build names (two linked creations per release that burst when they end, a fire zone riding its
 // victim, a pull card on a push skill flinging its victim, a blink back to the release's bag).

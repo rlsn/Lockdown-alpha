@@ -952,10 +952,11 @@ bool LDSkillCraft::AddCopy(ELDDemoTargetMode Mode, TConstArrayView<FLDDemoEffect
             Into.RatioBp=FMath::Max(Into.RatioBp,Effect.RatioBp);
             break;
         case ELDDemoEffectOp::ContactTrap:
-            bFits=AddInto(Into.DurationMs,Effect.DurationMs) && MaxCm(Into.RadiusCm,Effect.RadiusCm)
-                && MaxCm(Into.DistanceCm,Effect.DistanceCm);
+            // Every copy is a mine of its own (Count), each with one copy's life.
+            bFits=MaxCm(Into.RadiusCm,Effect.RadiusCm) && MaxCm(Into.DistanceCm,Effect.DistanceCm)
+                && AddCount(Into.Count,FMath::Max(Effect.Count,1));
+            Into.DurationMs=FMath::Max(Into.DurationMs,Effect.DurationMs);
             Into.DelayMs=FMath::Max(Into.DelayMs,Effect.DelayMs);
-            Into.Count=FMath::Max(Into.Count,Effect.Count);
             Into.SecondaryRatioBp=FMath::Max(Into.SecondaryRatioBp,Effect.SecondaryRatioBp);
             break;
         case ELDDemoEffectOp::Flight:
