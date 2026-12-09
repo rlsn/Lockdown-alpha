@@ -201,6 +201,8 @@ public:
     // DEV scenarios: every own reward line ("+60 <LDTerms::Experience>") this widget presented in the current match, in order.
     const TArray<FString>& DevPresentedRewards() const { return DevRewards; }
 #endif
+    // The world labels layer painted under this one; a float steps off its drawn site plates as off the HUD chrome.
+    void SetLabelLayer(const class ULDWorldLabels* UnderLayer);
 protected:
     virtual void NativeTick(const FGeometry& Geometry,float Delta) override;
     virtual int32 NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Culling,FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle& Style,bool Enabled) const override;
@@ -211,6 +213,7 @@ private:
     // Visible-unit numbers waiting for the presentation clock (UnitHold), in arrival order.
     TArray<LDWorldFeedback::FHeldNumber> Held;
     TArray<LDWorldFeedback::FFloater> Floaters;
+    TWeakObjectPtr<const class ULDWorldLabels> LabelLayer;
     // The level-up rings and streaks round the own feet; its words are the HUD's (ULDHUD personal lane), never a banner here.
     double LevelUpAt=-1;
     double LastTickAt=-1;

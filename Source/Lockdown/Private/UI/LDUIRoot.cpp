@@ -610,6 +610,7 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
         FeedbackSlot->SetOffsets(FMargin(0));
         FeedbackSlot->SetZOrder(-1);
         WorldFeedback->SetVisibility(ESlateVisibility::Collapsed);
+        WorldFeedback->SetLabelLayer(WorldLabels);
     }
     else{UE_LOG(LogLDUI,Error,TEXT("LD_WORLD_FEEDBACK_CREATION_FAILED Floating numbers, rewards and level-up and kill confirmations are unavailable in this world."));}
     // The lobby (approved candidate C, the group photo): the room's players stand together over the dimmed key art, the own

@@ -1,4 +1,5 @@
 #include "UI/LDWorldFeedback.h"
+#include "UI/LDWorldLabels.h"
 #include "UI/LDWorldProject.h"
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDBroadcastPaint.h"
@@ -518,6 +519,11 @@ FSlateFontInfo WorldFeedbackFont(int32 Size,float TextScale,int32 OutlineSize,fl
 }
 }
 
+void ULDWorldFeedback::SetLabelLayer(const ULDWorldLabels* UnderLayer)
+{
+    LabelLayer=UnderLayer;
+}
+
 void ULDWorldFeedback::ClearShown()
 {
     Held.Reset();
@@ -747,6 +753,8 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
     TArray<FBox2D> Chrome;
     if(PC->HUDUI)
     {for(const FSlateRect& Area:PC->HUDUI->WorldLabelReservedAreas(G)){Chrome.Emplace(FVector2D(Area.Left,Area.Top),FVector2D(Area.Right,Area.Bottom));}}
+    // The site plates and edge marks the world labels just drew (same full-viewport canvas, so the same local units).
+    if(const ULDWorldLabels* UnderLayer=LabelLayer.Get();UnderLayer&&UnderLayer->IsVisible()){Chrome.Append(UnderLayer->DrawnSitePlates());}
     auto SteppedOffChrome=[&](const LDWorldFeedback::FFloater& Floater,const FSlateFontInfo& Font,const FVector2f& Anchor,float AlignX,float PeakScale)
     {
         if(!Floater.ChromeStep.IsZero()){return Anchor+FVector2f(Floater.ChromeStep);}
