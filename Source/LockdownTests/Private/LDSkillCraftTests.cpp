@@ -4,6 +4,7 @@
 #include "Combat/LDCombatSourceRules.h"
 #include "Development/LDProgressionRules.h"
 #include "Development/LDSkillGrowth.h"
+#include "UI/LDHUDModel.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -1730,10 +1731,112 @@ bool FLDSkillCraftCommonSenseTest::RunTest(const FString& Parameters)
             Out.DistanceCm.Denominator > 0 && FMath::IsNearlyEqual(double(Out.DistanceCm.Numerator) / Out.DistanceCm.Denominator, 455., 1e-6)
             && Out.DurationMs == 260 * 10000 / 16000);
     }
-    // E: 串串电 forms wherever its cards fit.
+    // E: 串串电 needed an operation that does not exist; PO 2026-12-09 took it out with the other such recipes.
     const TArray<FName> Skewer{FName(TEXT("build_skewer")), FName(TEXT("build_spark"))};
-    const FLDDemoRecipeDefinition* Match = LDSkillCraft::MatchRecipe(Content->Get().Recipes, EMode::Unit, Skewer);
-    bGood &= TestTrue(TEXT("串串电 forms on a locked skill"), Match && Match->Id == TEXT("recipe_live_skewer"));
+    bGood &= TestNull(TEXT("串串电 is gone"), LDSkillCraft::MatchRecipe(Content->Get().Recipes, EMode::Unit, Skewer));
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftRecipeEffectsTest, "Lockdown.Rules.SkillCraft.RecipeEffects",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// A completed recipe adds its rows once to its skill's compile, free (no cost, no card, no capacity); the HUD preview compiles
+// the same; the recipes whose operations did not exist are gone; the AI weighs recipes.
+bool FLDSkillCraftRecipeEffectsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCraftTestDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Definitions = Content->Get();
+    const uint8 Level = 3;
+    FString Error;
+    const auto Projection = [&](FName Active, std::initializer_list<FName> Cards)
+    {
+        FLDAttributeProjection Out;
+        uint16 Serial = 1;
+        for (const FName Id : Cards)
+        {
+            FLDInstalledCardTerm& Term = Out.InstalledCards.AddDefaulted_GetRef();
+            Term.CardId = Id;
+            Term.Serial = Serial++;
+            Term.TargetKind = ELDCardTargetKind::Skill;
+            Term.Active = Active;
+            Term.Level = Level;
+        }
+        return Out;
+    };
+    const auto Compile = [&](FName Active, const FLDAttributeProjection& Build, FLDCombatActiveTerms& Terms)
+    {
+        const FLDDemoAbilityDefinition* Host = nullptr;
+        if (!Content->FindAbilityByName(Active, Host, Error) || !Host) { return false; }
+        const FLDDemoAbilityValues* Base = Content->FindValues(*Host, Level);
+        if (!Base) { return false; }
+        Terms = FLDCombatActiveTerms();
+        Terms.Target = Host->Target;
+        Terms.WindupMs = Host->WindupMs;
+        Terms.Values = *Base;
+        FLDCombatSourceRef Source;
+        Source.Kind = ELDCombatSourceKind::Learned;
+        Source.DefinitionId = Active;
+        return LDCombatSourceRules::CompileCardActive(Build, Source, Content.Get(), Terms, Error);
+    };
+    bool bGood = true;
+
+    // 地雷阵: two mines on a ground skill throw a fan of them; one mine does not.
+    const FName Ground(TEXT("craft_q_ground")), Self(TEXT("craft_q_self")), Mine(TEXT("build_mine")), Guard(TEXT("build_guard"));
+    const FLDAttributeProjection Mines = Projection(Ground, {Mine, Mine}), OneMine = Projection(Ground, {Mine});
+    FLDCombatActiveTerms Fan, Single;
+    if (!TestTrue(TEXT("The mine skills compile"), Compile(Ground, Mines, Fan) && Compile(Ground, OneMine, Single))) { AddError(Error); return false; }
+    const FLDDemoRecipeDefinition* Minefield = LDSkillCraft::SkillRecipe(Mines, Ground, Definitions, ELDDemoTargetMode::GroundPoint);
+    bGood &= TestTrue(TEXT("Two mines complete 地雷阵"), Minefield && Minefield->Id == TEXT("recipe_minefield"));
+    bGood &= TestNotNull(TEXT("地雷阵 adds its fan to the compile"), Find(Fan.Values, ELDDemoEffectOp::ProjectileFan));
+    bGood &= TestNull(TEXT("One mine throws no fan"), Find(Single.Values, ELDDemoEffectOp::ProjectileFan));
+    bGood &= TestEqual(TEXT("The recipe adds no installed card"), Mines.InstalledCards.Num(), 2);
+
+    // The HUD preview compiles the same skill (LDHUD::CraftTerms runs the server's compile).
+    const FLDDemoAbilityDefinition* GroundBlank = nullptr;
+    if (Content->FindAbilityByName(Ground, GroundBlank, Error) && GroundBlank)
+    {
+        const TArray<FName> Cards{Mine, Mine};
+        const LDHUD::FCraftTerms Preview = LDHUD::CraftTerms(Definitions, *GroundBlank, Level, Cards);
+        const FLDDemoEffectDefinition* Shown = Preview.bValid ? Find(Preview.Values, ELDDemoEffectOp::ProjectileFan) : nullptr;
+        const FLDDemoEffectDefinition* Runs = Find(Fan.Values, ELDDemoEffectOp::ProjectileFan);
+        bGood &= TestTrue(TEXT("The preview shows the fan the release throws"), Shown && Runs && Shown->Count == Runs->Count
+            && Preview.Values.MomentumCostP2 == Fan.Values.MomentumCostP2 && Preview.Values.CooldownMs == Fan.Values.CooldownMs);
+    }
+    else { bGood = false; AddError(Error); }
+
+    // 铁壁: two guards on a self skill stand firm; the recipe costs nothing more than the cards.
+    FLDCombatActiveTerms Firm;
+    if (!TestTrue(TEXT("The guard skill compiles"), Compile(Self, Projection(Self, {Guard, Guard}), Firm))) { AddError(Error); return false; }
+    bGood &= TestNotNull(TEXT("铁壁 adds its displacement guard"), Find(Firm.Values, ELDDemoEffectOp::DisplaceResist));
+
+    // 吸血鬼: a modifier row reaches its handler as one more build card on the skill, keyed by the recipe.
+    const FName Leech(TEXT("build_leech"));
+    TArray<FLDPassiveEffectRef> Steals;
+    if (!TestTrue(TEXT("The steal rows collect"), LDCombatSourceRules::CollectCardEffects(Projection(Ground, {Leech, Leech}),
+        ELDDemoEffectOp::ChaseSteal, Content.Get(), Steals, Error))) { AddError(Error); return false; }
+    const FLDPassiveEffectRef* Vampire = Steals.FindByPredicate([](const FLDPassiveEffectRef& Ref) { return Ref.Key == FName(TEXT("recipe_vampire")); });
+    bGood &= TestTrue(TEXT("吸血鬼 steals on its own skill"), Vampire && Vampire->Active == Ground && Vampire->Serial == 0
+        && Vampire->TargetKind == ELDCardTargetKind::Skill);
+    TArray<FLDPassiveEffectRef> NoSteal;
+    LDCombatSourceRules::CollectCardEffects(Projection(Ground, {Leech}), ELDDemoEffectOp::ChaseSteal, Content.Get(), NoSteal, Error);
+    bGood &= TestFalse(TEXT("One leech completes nothing"), NoSteal.ContainsByPredicate([](const FLDPassiveEffectRef& Ref)
+        { return Ref.Key == FName(TEXT("recipe_vampire")); }));
+
+    // Every recipe adds something and never a cost; the ones without an operation are gone; the AI weighs recipes.
+    for (const FLDDemoRecipeDefinition& Recipe : Definitions.Recipes)
+    {
+        bGood &= TestTrue(FString::Printf(TEXT("%s adds rows and no cost"), *Recipe.Id), !Recipe.Effects.IsEmpty()
+            && !Recipe.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Row) { return Row.GetOp() == ELDDemoEffectOp::CraftCost; }));
+    }
+    for (const TCHAR* Removed : {TEXT("recipe_inferno"), TEXT("recipe_meteor"), TEXT("recipe_spring"), TEXT("recipe_steam"),
+        TEXT("recipe_pickpocket"), TEXT("recipe_fire_and_water"), TEXT("recipe_switcheroo"), TEXT("recipe_live_skewer"), TEXT("recipe_blood_bull")})
+    {
+        bGood &= TestFalse(FString::Printf(TEXT("%s is gone"), Removed),
+            Definitions.Recipes.ContainsByPredicate([Removed](const FLDDemoRecipeDefinition& Recipe) { return Recipe.Id == Removed; }));
+    }
+    bGood &= TestTrue(TEXT("The AI weighs a recipe"), Definitions.Parameters.AI.RecipeScore > 0);
     return bGood;
 }
 

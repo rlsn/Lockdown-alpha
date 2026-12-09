@@ -3432,7 +3432,39 @@ static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoConte
         const double Synergy = .25 * double(FMath::Min(2, int32(FMath::CountBits64(uint64(HostVocab & Definition->VocabMask)))))
             + (bLeans ? .5 : 0.);
         const double Stack = .75 * double(FMath::Max(0, OnHost - 2));
-        const double Score = Unit * (double(Added + (bStronger ? 1 : 0)) - CostShare + Synergy - Stack);
+        // A recipe (LDSkillCraft::MatchRecipe) the card completes on this host scores AI.RecipeScore; one it leaves a single copy
+        // short of, half. The card is installed with its first offered element, as the AI installs it.
+        double RecipeBonus = 0.;
+        if (HostRow && !Content.Recipes.IsEmpty())
+        {
+            TArray<FName> Held;
+            TArray<ELDDemoElement> Elements;
+            for (const FLDOpponentCard& Owned : Without.Cards)
+            {
+                if (Owned.TargetKind != ELDCardTargetKind::Skill || Owned.TargetActive != Active->DefinitionId) { continue; }
+                Held.Add(FName(*Owned.DefinitionId));
+                Elements.Add(Owned.Element);
+            }
+            const FLDDemoRecipeDefinition* Had = LDSkillCraft::MatchRecipe(Content.Recipes, HostRow->Target.Mode, Held, Elements);
+            Held.Add(FName(*Card));
+            Elements.Add(Definition->ChooseElements.IsEmpty() ? ELDDemoElement::None : Definition->ChooseElements[0]);
+            const FLDDemoRecipeDefinition* Has = LDSkillCraft::MatchRecipe(Content.Recipes, HostRow->Target.Mode, Held, Elements);
+            if (Has && Has != Had) { RecipeBonus = double(Content.Parameters.AI.RecipeScore); }
+            else if (!Has)
+            {
+                const FName Name(*Card);
+                for (const FLDDemoRecipeDefinition& Recipe : Content.Recipes)
+                {
+                    const bool bNames = Recipe.Cards.ContainsByPredicate([&Name](const FLDDemoRecipeCard& Entry) { return Entry.Card == Name; });
+                    if (bNames && LDSkillCraft::RecipeMissing(Recipe, HostRow->Target.Mode, Held, Elements) == 1)
+                    {
+                        RecipeBonus = .5 * double(Content.Parameters.AI.RecipeScore);
+                        break;
+                    }
+                }
+            }
+        }
+        const double Score = Unit * (double(Added + (bStronger ? 1 : 0)) - CostShare + Synergy - Stack) + RecipeBonus;
         if (!bFound || Score > OutScore)
         {
             bFound = true;

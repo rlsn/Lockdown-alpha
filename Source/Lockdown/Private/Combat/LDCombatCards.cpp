@@ -142,6 +142,42 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
             }
         }
     }
+    // A completed recipe's rows of Op, once per skill, as one more build card on it (LDSkillCraft::SkillRecipe and RecipeRows,
+    // the rows Compose folds); Key and DefinitionId name the recipe, Serial 0 (no installed copy). Its payload rows are in the
+    // composed values already (LDSkillCraft::Compose), so only its modifier rows come here.
+    if (LDSkillCraft::IsPayloadOp(Op)) { return true; }
+    const FLDDemoContentDefinitions& Definitions=Content->Get();
+    const bool bRecipeOp=Definitions.Recipes.ContainsByPredicate([Op](const FLDDemoRecipeDefinition& Recipe)
+    {
+        return Recipe.Effects.ContainsByPredicate([Op](const FLDDemoEffectDefinition& Row) { return Row.GetOp()==Op; });
+    });
+    if (!bRecipeOp) { return true; }
+    TArray<FName, TInlineAllocator<4>> Skills;
+    for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
+    {
+        if (Term.TargetKind==ELDCardTargetKind::Skill && !Term.Active.IsNone()) { Skills.AddUnique(Term.Active); }
+    }
+    for (const FName Active : Skills)
+    {
+        const FLDDemoAbilityDefinition* Host=nullptr;
+        FString LookupError;
+        if (!Content->FindAbilityByName(Active,Host,LookupError) || !Host) { continue; }
+        uint8 Level=0;
+        const FLDDemoRecipeDefinition* Recipe=LDSkillCraft::SkillRecipe(Projection,Active,Definitions,Host->Target.Mode,&Level);
+        TArray<FLDDemoEffectDefinition> Rows;
+        if (!Recipe || !LDSkillCraft::RecipeRows(*Recipe,Host->Target.Mode,Parameters.SkillGrowthPerLevelBp,Level,Rows)) { continue; }
+        for (const FLDDemoEffectDefinition& Row : Rows)
+        {
+            if (Row.GetOp()!=Op) { continue; }
+            FLDPassiveEffectRef& Ref=Out.AddDefaulted_GetRef();
+            Ref.Key=FName(*Recipe->Id);
+            Ref.Source.Kind=ELDCombatSourceKind::Card;
+            Ref.Source.DefinitionId=Ref.Key;
+            Ref.TargetKind=ELDCardTargetKind::Skill;
+            Ref.Active=Active;
+            Ref.Effect=Row;
+        }
+    }
     return true;
 }
 

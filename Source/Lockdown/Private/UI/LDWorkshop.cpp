@@ -2658,7 +2658,10 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
                 HeldElements.Last()=Choice;
                 const FLDDemoRecipeDefinition* After=LDSkillCraft::MatchRecipe(Content->Recipes,Host.Mode,Held,HeldElements);
                 if(!After||After==Before){continue;}
-                FString Made=FString::Printf(TEXT("凑成「%s」"),*LDHUD::ContentName(Content,After->Id));
+                FString Adds;
+                LDHUD::ContentText(Content,After->Id,true,Adds);
+                Adds.RemoveFromEnd(TEXT("。"));
+                FString Made=FString::Printf(TEXT("凑成「%s」%s"),*LDHUD::ContentName(Content,After->Id),*(Adds.IsEmpty()?FString():TEXT("：")+Adds));
                 if(Choice!=ELDDemoElement::None){Made=FString(TEXT("选"))+LDHUD::ElementName(Choice)+TEXT(" ")+Made;}
                 Out.Stack=Out.Stack.IsEmpty()?Made:Out.Stack+TEXT(" · ")+Made;
                 break;

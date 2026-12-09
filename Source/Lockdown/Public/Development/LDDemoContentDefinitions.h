@@ -90,6 +90,9 @@ struct FLDDemoAIParameters
     // and learned skills; with BreakoutChance an AI takes one breakout preset as its goal at match start and its cards
     // score BreakoutCardScore more.
     UPROPERTY() int64 CardVocabScore = 0;
+    // A build card that completes a recipe on its host scores this more; one that leaves the host one copy short of a recipe
+    // it belongs to, half of it (AI.RecipeScore; LDOpponentPolicy::BuildCardGain).
+    UPROPERTY() int64 RecipeScore = 0;
     // An AI walks toward the trending leader only while the leader's public level is at most this far above its own.
     UPROPERTY() int64 LeaderHuntMaxLevelGap = 0;
     UPROPERTY() int64 BreakoutChanceBp = 0;
@@ -1252,7 +1255,7 @@ struct FLDDemoRecipeCard
 };
 
 // A recipe names a crafted skill that holds a signature combination of build cards (LDSkillCraft::MatchRecipe); its name
-// and icon are the display row of its id.
+// and icon are the display row of its id, its description the one sentence of what it adds.
 USTRUCT()
 struct FLDDemoRecipeDefinition
 {
@@ -1263,6 +1266,13 @@ struct FLDDemoRecipeDefinition
     UPROPERTY() bool bAnyDelivery = true;
     UPROPERTY() ELDDemoTargetMode Delivery = ELDDemoTargetMode::Self;
     UPROPERTY() TArray<FLDDemoRecipeCard> Cards;
+    // What the completed recipe adds to its skill, once (LDSkillCraft::RecipeRows): build-card rows, fixed amounts grown with
+    // the level like a card's; never a cost.
+    UPROPERTY() TArray<FLDDemoEffectDefinition> Effects;
+    // The native id of the recipe card whose ground layer its zone rows join (0: it has none).
+    UPROPERTY() uint16 LayerCard = 0;
+    // The element its ground_mark row leaves (None: it has none).
+    UPROPERTY() ELDDemoElement GroundElement = ELDDemoElement::None;
 };
 
 USTRUCT()

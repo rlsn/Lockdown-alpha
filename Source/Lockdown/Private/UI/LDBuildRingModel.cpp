@@ -190,7 +190,12 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             {
                 FString Card=LDHUD::ContentName(Content,Hint.Card.ToString());
                 if(Hint.Element!=ELDDemoElement::None){Card+=TEXT("（")+LDHUD::ElementName(Hint.Element)+TEXT("）");}
-                Host.RecipeHint=FString::Printf(TEXT("再 1 张 %s → 「%s」"),*Card,*LDHUD::ContentName(Content,Hint.Recipe.ToString()));
+                // What the recipe adds, its one sentence without the full stop.
+                FString Adds;
+                LDHUD::ContentText(Content,Hint.Recipe.ToString(),true,Adds);
+                Adds.RemoveFromEnd(TEXT("。"));
+                Host.RecipeHint=FString::Printf(TEXT("再 1 张 %s → 「%s」%s"),*Card,*LDHUD::ContentName(Content,Hint.Recipe.ToString()),
+                    *(Adds.IsEmpty()?FString():TEXT("：")+Adds));
             }
             Host.CostP2=Craft.Numbers.MomentumCostP2;Host.CooldownMs=Craft.Numbers.CooldownMs;Host.WindupMs=Craft.Numbers.WindupMs;
             TArray<const FLDDemoCardDefinition*> Cards;

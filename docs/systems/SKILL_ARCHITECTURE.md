@@ -38,6 +38,10 @@
 
 释放期倍率：技能冲刺的速度加成已并入编译（构筑页显示的用时就是释放跑的用时）。其余留在 `FLDCombatActiveTerms` 里的字段是命中或释放那一刻的输入，不是漏掉的修正：`PackageScaleBp`（直接伤害倍率，随命中带到伤害评估和区域脉冲）、`SkillCritChanceBp`（命中属性）、`DashScaleBp` 与 `CooldownScaleBp`（D 键冲刺自己的条款，不在技能数值里）、`TravelSpeedBonusCmPerSec` 的跳跃和滑动袋子部分与 `TravelPushDeltaBp`（距离或袋子要到释放时才知道）。构筑页和服务器读的是同一份。
 
+## 配方效果
+
+配成的配方（`LDSkillCraft::MatchRecipe`）给技能加一次自己的效果行，算作这个技能上多装的一张构筑牌，但不占容量、没有成本、不进条款和装配判断。入口只有 `LDSkillCraft::SkillRecipe`（按序号取这个技能上的牌和元素去匹配，等级取其中最低的）和 `RecipeRows`（按等级成长；`ground_mark` 用配方的 `ground_element`；这种投送送不出的载荷行不生效，不拒牌）。载荷行由 `Compose` 在所有牌之后用 `AddCopy` 合入（区域行进 `layer_card` 那张牌的地面层；合不进去时技能保持牌给的样子）；修正行由 `CollectCardEffects` 按技能补一条引用（`Key` 是配方 id，`Serial` 为 0）；`Project` 把配方的 op 并进 `CardOps`。服务器编译、构筑页预览（`LDHUD::CraftTerms` 带元素）、构筑环、工坊和 AI（`AI.RecipeScore`）读的都是这一处，所以预览和释放一致。数据见 `content.json` 的 `recipes[].effects`；导入器和 `DemoContent.py` 拒绝成本行、需要自己命中的附带行、没有 `layer_card` 的区域行和没有元素的 `ground_mark`。
+
 ## 效果注册表（阶段 5）
 
 `Source/Lockdown/Private/Combat/LDEffectOps.cpp` 每个 `ELDDemoEffectOp` 一行：数据名；标志（载荷、地面层、只在牌上、牌和主动技都有、构筑牌的主动形态或牌形态、本体牌）；能投送它的方式；它自带的条款；它给技能的自身位移与冲撞；它送出去的载体和它要搭的载体；射程和范围读它的哪些距离字段。

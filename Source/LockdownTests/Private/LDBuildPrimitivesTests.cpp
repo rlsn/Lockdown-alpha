@@ -9273,7 +9273,8 @@ bool FLDDashEngagedStopTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// 地雷: each skill keeps its own mines (a new one never sets off another skill's), and 地雷阵 (two copies) lays two.
+// 地雷: each skill keeps its own mines (a new one never sets off another skill's), and two copies make the 地雷阵
+// recipe: a three-landing fan, two mines at each landing (×3, like 天女散花).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillMinesPerSkillTest, "Lockdown.Rules.Combat.Cards.MinesPerSkill",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDSkillMinesPerSkillTest::RunTest(const FString& Parameters)
@@ -9324,7 +9325,7 @@ bool FLDSkillMinesPerSkillTest::RunTest(const FString& Parameters)
         }
     });
     for (const FString& Failure : Run.Failures) { AddError(Failure); }
-    TestEqual(TEXT("地雷阵 lays two mines"), OwnMines, 2);
+    TestEqual(TEXT("地雷阵 lays two mines at each of its three fan landings"), OwnMines, 6);
     TestTrue(TEXT("Another skill's mine is not set off"), bOtherKept);
     return Run.Failures.IsEmpty();
 }

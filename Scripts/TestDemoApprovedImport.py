@@ -119,34 +119,25 @@ BUILD_FRAMES = {
 # The recipe names of signature build card combinations, in author order.
 RECIPE_NAMES = {
     "recipe_event_horizon": "奇点",
-    "recipe_inferno": "炼狱",
     "recipe_black_hole": "黑洞",
     "recipe_whirlpool": "漩涡",
     "recipe_firewall": "火墙",
     "recipe_moat": "护城河",
     "recipe_minefield": "地雷阵",
     "recipe_pitfall": "陷坑",
-    "recipe_meteor": "陨石",
     "recipe_harpoon": "鱼叉",
     "recipe_cannonball": "炮弹",
     "recipe_grapple": "擒拿",
     "recipe_iron_wall": "铁壁",
-    "recipe_spring": "清泉",
     "recipe_frost_ring": "冰环",
-    "recipe_steam": "蒸汽",
     "recipe_thunderstorm": "雷暴",
     "recipe_shatter": "碎冰",
     "recipe_vampire": "吸血鬼",
     "recipe_bloodletting": "放血",
     "recipe_guerrilla": "游击",
-    "recipe_pickpocket": "扒手",
     "recipe_heavy_armor": "重甲",
-    "recipe_fire_and_water": "火水两重天",
     "recipe_battering_ram": "撞城锤",
-    "recipe_switcheroo": "调包",
-    "recipe_live_skewer": "串串电",
-    "recipe_fired_up": "杀红眼",
-    "recipe_blood_bull": "放血枪"}
+    "recipe_fired_up": "杀红眼"}
 # Each delivery's frame (target mode, range cm or None, windup s, momentum cost, cooldown s); every slot holds the same four.
 CRAFT_FRAMES = {"ground": ("GroundPoint", 650, r(".25"), 25, 5), "directional": ("DirectionProjectile", 800, r(".2"), 25, 5),
                 "targeted": ("Unit", 420, r(".15"), 30, 6), "self": ("Self", None, r(".15"), 25, 6)}
@@ -510,7 +501,7 @@ class ApprovedDemoData(unittest.TestCase):
             # Spec §3.8, §3.12 and §13 (P2): card capacity, offers, rerolls, lock, vocabulary weight, the chain guard and the AI.
             ("CARDS.CapacityBase", 6), ("CARDS.LevelsPerSlot", 1), ("CARDS.OfferSize", 3), ("CARDS.FreeRerolls", 3),
             ("CARDS.RerollsPerRest", 1), ("CARDS.RerollWeightFade", 2),
-            ("CHAIN.MaxDepth", 16), ("CHAIN.MaxEffectsPerStep", 256), ("AI.CardVocabScore", 2), ("AI.LeaderHuntMaxLevelGap", 2), ("AI.BreakoutCardScore", 5),
+            ("CHAIN.MaxDepth", 16), ("CHAIN.MaxEffectsPerStep", 256), ("AI.CardVocabScore", 2), ("AI.RecipeScore", 2), ("AI.LeaderHuntMaxLevelGap", 2), ("AI.BreakoutCardScore", 5),
             # Spec §3.13, §6.5 and §13 (P5): offer skips, the rest shop (in stat points), chain ends and the AI's skip.
             ("CARDS.SkipPoints", 1), ("CARDS.OfferEveryLevels", 2), ("SHOP.CardSlots", 4), ("SHOP.VocabCardSlots", 2), ("SHOP.CardPrice", 3), ("SHOP.RefreshPrice", 0), ("SHOP.RefreshStep", 1), ("SHOP.SkillPointPrice", 3), ("SHOP.SkillPointMaxPerMatch", 2), ("CHAIN.MinKeySteps", 3),
         ):
@@ -670,6 +661,15 @@ class ApprovedDemoData(unittest.TestCase):
         self.assertEqual([row["id"] for row in self.data["cards"]],
                          sorted([*CARD_FRAMES, *BUILD_FRAMES], key=lambda identity: self.catalog.definition(identity)["native_id"]))
         self.assertEqual([row["id"] for row in self.data["recipes"]], list(RECIPE_NAMES))
+        # PO 2026-12-09: every recipe has a real effect (no name-only recipe); the ones whose ops do not exist yet are out.
+        for row in self.data["recipes"]:
+            with self.subTest(recipe=row["id"]):
+                self.assertTrue(row["effects"] and all("opcode" in effect for effect in row["effects"]))
+                self.assertNotIn("craft_cost", {effect["op"] for effect in row["effects"]})
+        for removed in ("recipe_inferno", "recipe_meteor", "recipe_spring", "recipe_steam", "recipe_pickpocket",
+                        "recipe_fire_and_water", "recipe_switcheroo", "recipe_live_skewer", "recipe_blood_bull"):
+            self.assertNotIn(removed, {row["id"] for row in self.data["recipes"]})
+            self.assertNotIn(removed, {row["id"] for row in self.data["display"]})
         for identity, (_, form, kind) in BUILD_FRAMES.items():
             self.assertEqual((self.catalog.definition(identity)["form"], self.catalog.definition(identity)["type"]), (form, kind))
         previous = 199
