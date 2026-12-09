@@ -161,7 +161,7 @@ void ALDCharacter::Tick(float Delta)
         for (const FLDCombatStatusView& Status : View.Statuses)
         {
             if (!Status.bIsPassive && (Status.ExpiresAtMs==0 || NowMs<Status.ExpiresAtMs))
-            { Statuses.Add({Status.StatusId,1,Status.ExpiresAtMs}); }
+            { Statuses.Add({Status.StatusId,Status.Stacks,Status.ExpiresAtMs}); }
         }
         if (NowMs<PC->OwnerState.ProtectedUntilMs)
         { Statuses.Add({uint8(ELDDemoStatusId::RespawnProtection),1,PC->OwnerState.ProtectedUntilMs}); }

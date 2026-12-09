@@ -280,7 +280,6 @@ LDSliceVfx::ESystem LDSliceVfx::ReactionSystemOf(uint8 Reaction)
     case ELDCombatReaction::Melt: return ESystem::MeltReact;
     case ELDCombatReaction::Methane: return ESystem::MethaneReact;
     case ELDCombatReaction::Ferment: return ESystem::FermentReact;
-    case ELDCombatReaction::Shatter: return ESystem::ShatterReact;
     case ELDCombatReaction::Corrode: return ESystem::CorrodeReact;
     case ELDCombatReaction::Frostbite: return ESystem::FrostbiteReact;
     default: return ESystem::Count;
@@ -335,7 +334,6 @@ LDSliceVfx::FSkillSystems LDSliceVfx::SkillSystemsOf(const FLDObservedCastView& 
     switch (LDCastLook::Delivery(Cast))
     {
     case ELDDemoTargetMode::Unit: Out.Release = ESystem::ElbowRelease; Out.Hit = ESystem::ElbowHit; Out.HitDust = .32f; break;
-    case ELDDemoTargetMode::Self: Out.Release = ESystem::BraceRelease; break;
     default: break;
     }
     if (LDCastLook::Has(Cast, LDCastLook::Pull)) { Out.Hit = ESystem::GrabHit; Out.HitDust = .32f; }
@@ -395,14 +393,14 @@ TArray<LDSliceVfx::FCastLayer, TInlineAllocator<4>> LDSliceVfx::CastLayers(const
         }
         return Out;
     }
-    // The release: a self area's burst out to its radius, an electric strike's spark, or the delivery's own release
+    // The release: a self cast's authored burst at its feet, an electric strike's spark, or the delivery's own release
     // reaching out along the facing (a flight and a landing are their carriers, drawn from Combat's observed effects).
     FCastLayer Burst;
-    if (Mode == ELDDemoTargetMode::Self && Reach > 0.f) { Burst.System = ESystem::SeetheBurst; Burst.Width = Reach; Burst.Seconds = 1.8f; }
+    if (Mode == ELDDemoTargetMode::Self) { Burst.BodyEvent = EBodyEvent::SelfRelease; }
     else if (Mode == ELDDemoTargetMode::Unit && Main == ELDDemoElement::Electric) { Burst.bZapSpark = true; Burst.Anchor = ECastAnchor::Hand; }
     else if (const ESystem Release = SkillSystemsOf(Cast).Release; Release != ESystem::Count)
     { Burst.System = Release; Burst.Anchor = ECastAnchor::Chest; Burst.bAlong = true; Burst.Width = 70.f; Burst.bSized = true; Burst.Seconds = .9f; }
-    if (Burst.System != ESystem::Count || Burst.bZapSpark) { Out.Add(Burst); }
+    if (Burst.System != ESystem::Count || Burst.BodyEvent != EBodyEvent::Count || Burst.bZapSpark) { Out.Add(Burst); }
     if (!bOwn) { Out.SetNum(FMath::Min(Out.Num(), MaxReleaseLayersOther)); }
     return Out;
 }
@@ -618,6 +616,8 @@ FString LDSliceVfx::EditableSystemPackage(ESystem System)
 {
     switch (System)
     {
+    case ESystem::ShockState: return TEXT("/Game/ElectricFX/Niagara/Electric/NS_Electric_Orb");
+    case ESystem::ShieldState: return TEXT("/Game/__AoeVFX/NS/NS_AOE_Guardian");
 #define LD_EDITABLE_NIAGARA(Id, Label) case ESystem::Id: return FString(TEXT("/Game/Lockdown/Art/VFX/Niagara/Effects/NS_")) + TEXT(#Label);
 #include "LDEditableNiagara.inl"
 #undef LD_EDITABLE_NIAGARA

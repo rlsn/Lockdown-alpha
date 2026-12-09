@@ -3434,7 +3434,7 @@ bool FLDCastLayersTest::RunTest(const FString&)
     // geometry, from the public look alone.
     const ELDDemoTargetMode Modes[]={ELDDemoTargetMode::GroundPoint,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::Unit,ELDDemoTargetMode::Self};
     const uint8 ElementStates[]={0,1,2,3,4,5,uint8(1|(1<<4))};
-    bool bValid=true,bBudget=true,bGeometry=true,bOthers=true;
+    bool bValid=true,bBudget=true,bGeometry=true,bOthers=true,bSelfRelease=true;
     for(const ELDDemoTargetMode Mode:Modes)
     for(const uint8 Elements:ElementStates)
     for(uint8 Tier=0;Tier<=2;++Tier)
@@ -3449,7 +3449,18 @@ bool FLDCastLayersTest::RunTest(const FString&)
             bBudget&=!Tell.IsEmpty()&&Tell.Num()<=LDSliceVfx::MaxTelegraphLayers
                 &&Release.Num()<=(bOwn?LDSliceVfx::MaxReleaseLayersOwn:LDSliceVfx::MaxReleaseLayersOther);
             for(const auto& Layer:Tell){bValid&=Layer.System!=LDSliceVfx::ESystem::Count&&Layer.Width>0.f;}
-            for(const auto& Layer:Release){bValid&=Layer.bZapSpark||(Layer.System!=LDSliceVfx::ESystem::Count&&Layer.Width>0.f&&Layer.Seconds>0.f);}
+            for(const auto& Layer:Release)
+            {
+                bValid&=Layer.bZapSpark||Layer.BodyEvent!=LDSliceVfx::EBodyEvent::Count
+                    ||(Layer.System!=LDSliceVfx::ESystem::Count&&Layer.Width>0.f&&Layer.Seconds>0.f);
+            }
+            const auto IsSelfRelease=[](const LDSliceVfx::FCastLayer& Layer)
+            {
+                return Layer.BodyEvent==LDSliceVfx::EBodyEvent::SelfRelease&&Layer.Anchor==LDSliceVfx::ECastAnchor::Floor
+                    &&!Layer.bAlong&&Layer.System==LDSliceVfx::ESystem::Count;
+            };
+            bSelfRelease&=Mode==ELDDemoTargetMode::Self
+                ? Release.Num()==1&&IsSelfRelease(Release[0]) : !Release.ContainsByPredicate(IsSelfRelease);
             const LDSliceVfx::FCastLayer& Shape=Tell[0];
             if(Mode==ELDDemoTargetMode::DirectionProjectile){bGeometry&=Shape.System==LDSliceVfx::ESystem::HoseTell&&Shape.bAlong&&Shape.Width==45.f&&!Shape.bSized;}
             if(Mode==ELDDemoTargetMode::Self){bGeometry&=Shape.System==LDSliceVfx::ESystem::SeetheTell&&Shape.Width==320.f&&!Shape.bSized;}
@@ -3462,12 +3473,17 @@ bool FLDCastLayersTest::RunTest(const FString&)
             }
         }
     }
-    TestTrue(TEXT("Every layer names a system and a width"),bValid);
+    TestTrue(TEXT("Every layer names a generated system or an authored release"),bValid);
+    TestTrue(TEXT("Only self casts trigger the authored self release at the caster's feet"),bSelfRelease);
     TestTrue(TEXT("Every cast stays within its layer budget"),bBudget);
     TestTrue(TEXT("The warning takes the composed geometry, unscaled"),bGeometry);
     TestTrue(TEXT("Others' warnings equal the caster's own"),bOthers);
     // The heavy tier's ring carries its mark's ink; a displacing self area adds the danger ring at its radius.
     FLDObservedCastView Heavy;Heavy.Delivery=uint8(ELDDemoTargetMode::Self)+1;Heavy.Tier=uint8(LDCastLook::ETier::Heavy);Heavy.ReachCm=320;
+    FLDObservedCastView PlainSelf=Heavy;PlainSelf.ReachCm=0;PlainSelf.Tier=0;
+    const auto PlainRelease=LDSliceVfx::CastLayers(PlainSelf,LDSliceVfx::ECastPhase::Release,true);
+    TestTrue(TEXT("A self cast with zero area uses the same authored release"),PlainRelease.Num()==1
+        &&PlainRelease[0].BodyEvent==LDSliceVfx::EBodyEvent::SelfRelease);
     Heavy.Threat=LDCastLook::Displace;
     const auto Marked=LDSliceVfx::CastLayers(Heavy,LDSliceVfx::ECastPhase::Telegraph,false);
     TestTrue(TEXT("A displacing self area rings its radius with the danger ring"),Marked.ContainsByPredicate([](const LDSliceVfx::FCastLayer& L)

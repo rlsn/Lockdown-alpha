@@ -117,7 +117,11 @@ namespace LDSliceVfx
     // ahead along its heading, Width its radius. OutTint its ink. ESystem::Count for a look without one yet.
     LOCKDOWN_API ESystem EffectSystemOf(uint8 ProjectileLook, FLinearColor& OutTint);
     // Point-in-time events on a visible character. Each binding may play several Niagara systems.
-    enum class EBodyEvent : uint8 { LevelUp, Cleanse, Overload, ShieldBreak, Critical, BasicWound, PlayerSpawn, FreezeOrb, FreezeIce, FrostTick, Frostbite, Count };
+    enum class EBodyEvent : uint8
+    {
+        LevelUp, Cleanse, Overload, ShieldBreak, Critical, BasicWound, PlayerSpawn, FreezeOrb, FreezeIce,
+        FrostTick, Frostbite, SelfRelease, Shatter, Conduct, CorrodeFeet, CorrodeBody, Count
+    };
     // Third-party systems (Content/ThirdParty/CCBY, docs/systems/THIRD_PARTY_ASSETS.md) a project effect plays as one of its
     // layers, as shipped apart from its scale and exposed parameters: a ring of dust puffs with debris thrown out over the
     // floor, a compact fire blast with its smoke, and a crackle of lightning.
@@ -220,7 +224,7 @@ namespace LDSliceVfx
     // accent (LDBroadcast), and the HUD's element chips never change an effect. Shock keeps the approved chain's value.
     LOCKDOWN_API FLinearColor ElementInk(uint8 Element);
     // A cast's release and hit systems by its delivery and modules (LDCastLook): a targeted strike releases the elbow's hook
-    // and lands its hit, a self cast releases the brace; a push lands the ram's hit, a pull the grab's. ESystem::Count where
+    // and lands its hit; a push lands the ram's hit, a pull the grab's. ESystem::Count where
     // the carrier itself is the look (a flight, a landing) or the hit is the plain heavy hit. HitDust: the pack dust ring
     // under the struck body (0 = none).
     struct FSkillSystems { ESystem Release = ESystem::Count; ESystem Hit = ESystem::Count; ESystem Aura = ESystem::Count; float HitDust = 0.f; };
@@ -235,6 +239,7 @@ namespace LDSliceVfx
     struct FCastLayer
     {
         ESystem System = ESystem::Count;
+        EBodyEvent BodyEvent = EBodyEvent::Count;
         ECastAnchor Anchor = ECastAnchor::Floor;
         // End along the facing to the composed reach (else a short aim ahead of a hand, or the anchor itself).
         bool bAlong = false;
