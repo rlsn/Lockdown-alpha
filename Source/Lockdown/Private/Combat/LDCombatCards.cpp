@@ -245,6 +245,8 @@ void LDCombatSourceRules::ApplyHomeTurf(FLDCombatActiveTerms& Terms)
     FLDSkillPassiveTerms Grow;
     Grow.PushBp=Grow.HoldBp=Grow.LifeBp=Turf->RatioBp;
     LDSkillCraft::ApplyPassives(Grow,Terms.Target,Terms.Values,Terms.PullTerms);
+    Terms.PushScaleBp=LDCombatCardsDetail::Share(Terms.PushScaleBp,10000+Turf->RatioBp);
+    Terms.PushAddCm*=double(10000+Turf->RatioBp)/10000.;
     ScaleReleaseArea(Terms,10000+Turf->RatioBp);
 }
 
@@ -383,6 +385,7 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
                 const int64 PushBp=10000+LDSkillCraft::ScaleDeltaBp(StatP2,Ref.Effect.RatioBp);
                 // The kick of the bags this release leaves grows as a push would (rule B).
                 Terms.TravelPushDeltaBp+=PushBp-10000;
+                Terms.PushScaleBp=Share(Terms.PushScaleBp,PushBp);
                 for (FLDDemoEffectDefinition& Effect : Values.Effects)
                 {
                     if (Effect.GetOp()==ELDDemoEffectOp::Knockback && Effect.DistanceCm.Numerator>0)
@@ -410,6 +413,7 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
                 break;
             }
             case ELDSkillScaleTerm::KnockbackDistance:
+                if (AmountP2>0) { Terms.PushAddCm+=double(AmountP2)/100.; }
                 for (FLDDemoEffectDefinition& Effect : Values.Effects)
                 {
                     if (Effect.GetOp()!=ELDDemoEffectOp::Knockback || Effect.DistanceCm.Numerator<=0 || AmountP2<=0) { continue; }
@@ -473,6 +477,11 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         }
     }
     LDSkillCraft::ApplyPassives(Passives,Terms.Target,Values,Terms.PullTerms);
+    if (Passives.PushBp>0)
+    {
+        Terms.PushScaleBp=Share(Terms.PushScaleBp,10000+Passives.PushBp);
+        Terms.PushAddCm*=double(10000+Passives.PushBp)/10000.;
+    }
     // D07: the dash runs farther (the innate D through DashScaleBp; a learned skill's dash, each segment of a split one too,
     // in its values).
     if (!Rams.IsEmpty())
@@ -527,6 +536,7 @@ void LDCombatSourceRules::ScaleReleaseEffects(FLDCombatActiveTerms& Terms, int64
         if (bDistances && !LDQuantity::EffectFields(Op,ELDQty::Reach).IsEmpty()) { Cm(Effect.DistanceCm); Time(Effect.DurationMs); }
     }
     if (bDistances && Terms.PullTerms.IsSet()) { Cm(Terms.PullTerms->DistanceCm); Time(Terms.PullTerms->DurationMs); }
+    if (bDistances) { Terms.PushScaleBp=Share(Terms.PushScaleBp,ShareBp); Terms.PushAddCm*=double(ShareBp)/10000.; }
 }
 
 void LDCombatSourceRules::ScaleInnateDash(FLDInnateDashTerms& Dash, const FLDCombatActiveTerms& Terms)
@@ -2539,6 +2549,8 @@ bool ALDCombatDirector::ShoveOnContact(FLDBodyCombatState& Holder, const FLDComb
         ShoveCm+=Cm(Ref.Effect.DistanceCm)+double(Steps)*Cm(Ref.Effect.ExtraDistanceCm);
         HpBp+=Ref.Effect.MaxHPRatioBp;
     }
+    // The release's push modifiers push it as much farther.
+    if (ShoveCm>0) { ShoveCm=ShoveCm*double(FMath::Max<int64>(Shove.PushScaleBp,0))/10000.+FMath::Max(Shove.PushAddCm,0.); }
     const FLDCombatBodyRef HolderRef{Holder.Victim,Holder.Identity};
     if (ShoveCm>0)
     {

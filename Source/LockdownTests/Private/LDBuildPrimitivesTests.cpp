@@ -93,6 +93,15 @@ struct FLDBuildPrimitivesAccess
         return Driver.ShoveTermsOf(Holder, Source, Terms, Error)
             && Driver.ShoveOnContact(Holder, Terms, Source, FGuid::NewGuid(), Target, NowMs, Error);
     }
+    static bool ShoveScaled(ALDCombatDirector& Driver, FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source,
+        const FLDCombatBodyRef& Target, int64 NowMs, int64 ScaleBp, double AddCm, FString& Error)
+    {
+        FLDCombatShoveTerms Terms;
+        if (!Driver.ShoveTermsOf(Holder, Source, Terms, Error)) { return false; }
+        Terms.PushScaleBp = ScaleBp;
+        Terms.PushAddCm = AddCm;
+        return Driver.ShoveOnContact(Holder, Terms, Source, FGuid::NewGuid(), Target, NowMs, Error);
+    }
     static void Demolish(ALDCombatDirector& Driver, const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs)
     { Driver.DemolishInCircle(Centre, RadiusCm, Payload, NowMs, nullptr); }
     static bool Reflect(ALDCombatDirector& Driver, FLDCombatProjectile& Flight, const FLDBodyCombatState& By, const FVector& At, int64 NowMs)
@@ -5028,6 +5037,29 @@ bool FLDCardRuleShoveThroughTest::RunTest(const FString& Parameters)
         const bool bDamage = FAccess::PendingHits(*F.Driver).ContainsByPredicate([&](const FLDCombatHit& Hit)
         { return Hit.Target == Target && Hit.bAddedDamage && Hit.BaseP2 > 0; });
         if (bNonAttack) { bGood &= TestFalse(TEXT("挤开 on a 非攻击 skill adds no damage"), bDamage); }
+    }
+    // The release's push modifiers push the shoved body as much farther.
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const TCHAR* Host = TEXT("craft_e_targeted");
+        const auto Shoved = [&](int64 ScaleBp, double AddCm, double Y) -> double
+        {
+            const FLDCombatBodyRef Holder = F.AddBody(ELDVictimKind::Contender, 300000);
+            const FLDCombatBodyRef Target = F.AddBody(ELDVictimKind::Contender, 100000);
+            F.Place(Holder, 0, Y);
+            F.Place(Target, 80, Y);
+            if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_shove_through"), ELDCardTargetKind::Skill, FName(Host)}})
+                || !InstallCards(*this, F, Target, 6, {})) { return -1.; }
+            FString Error;
+            FVector Push;
+            return FAccess::ShoveScaled(*F.Driver, F.Body(Holder), SourceOf(ELDCombatSourceKind::Learned, Host), Target, 1000, ScaleBp, AddCm, Error)
+                && PushOf(F, Target, Push) ? Push.Size2D() : -1.;
+        };
+        F.Now(1000);
+        const double Plain = Shoved(10000, 0., 0.), Farther = Shoved(15000, 20., 600.);
+        bGood &= TestTrue(FString::Printf(TEXT("挤开 takes the push modifiers (%.1f -> %.1f cm)"), Plain, Farther),
+            Plain > 0. && FMath::IsNearlyEqual(Farther, Plain * 1.5 + 20., 1.));
     }
     return bGood;
 }

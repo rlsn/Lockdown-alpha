@@ -3431,8 +3431,14 @@ LDHUD::ECraftFit LDHUD::CraftFitOf(const LDProgression::FInstallCheck& Check)
 namespace
 {
     // One name per ELDSkillClause bit of Mask, joined with 、.
-    FString HudClauseNames(uint32 Mask)
+    FString HudClauseNames(uint32 Mask,bool bRam=false)
     {
+        // A card whose self move must carry its caster into bodies names that move (a recoil does not count).
+        if(bRam&&(Mask&(1u<<uint8(ELDSkillClause::SelfMove))))
+        {
+            const FString Rest=HudClauseNames(Mask&~(1u<<uint8(ELDSkillClause::SelfMove)));
+            return Rest.IsEmpty()?FString(TEXT("冲刺或跳跃")):Rest+TEXT("、冲刺或跳跃");
+        }
         // Player words for each clause: SelfGain is any shield, heal or buff; Anchor something the skill sends out to blink to (a
         // creation, a flight or a body it knocks); Flies anything it sends travelling (a flight, a knock, a kicked wall, a dash or
         // a leap).
@@ -3451,7 +3457,7 @@ FString LDHUD::CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card
     if(!Definition||Definition->Form!=ELDCardForm::Build){return FString();}
     // The card's own clauses: a flight host's projectile is the host's.
     const FString Gives=HudClauseNames(LDSkillCraft::Clauses(ELDDemoTargetMode::Self,Definition->Effects));
-    const FString Needs=HudClauseNames(Definition->RequiresMask);
+    const FString Needs=HudClauseNames(Definition->RequiresMask,LDSkillCraft::NeedsRam(*Definition));
     TArray<FString> Parts;
     if(!Gives.IsEmpty()){Parts.Add(TEXT("提供 ")+Gives);}
     if(!Needs.IsEmpty()){Parts.Add(TEXT("需要 ")+Needs);}
@@ -4359,7 +4365,7 @@ FString LDHUD::InstallFitReason(const LDProgression::FInstallCheck& Check,const 
     {
     case LDProgression::EInstallFit::MissingTerms:
     {
-        const FString Names=HudClauseNames(Check.MissingTerms);
+        const FString Names=HudClauseNames(Check.MissingTerms,Check.bNeedsRam);
         if(Names.IsEmpty()){break;}
         const FString Lacks=TEXT("缺少")+Names;
         // Another card on the skill that the new one leaves without its terms (a support card takes the damage away).

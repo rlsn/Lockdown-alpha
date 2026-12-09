@@ -2092,6 +2092,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             if (Effect.GetOp()==ELDDemoEffectOp::ZoneSlow) { Amp(Effect.DurationMs); }
             else if (Effect.GetOp()==ELDDemoEffectOp::Tape) { Amp(Effect.SecondaryDurationMs); Amp(Effect.ExtraDurationMs); }
         }
+        // Its knockback goes farther (the payload, below), and so does a shove its moves make.
+        Amp(Terms.PushScaleBp);
+        Terms.PushAddCm+=Terms.PushAddCm*double(ControlAmpBpNow)/10000.;
     }
     if (Source.Kind==ELDCombatSourceKind::Learned && !bRecast)
     {
@@ -2338,6 +2341,8 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             const bool bCrashDash=!FlightAmps.IsEmpty();
             FLDCombatShoveTerms Shove;
             if (!bInnate && !ShoveTermsOf(Body,Source,Shove,Error)) { return false; }
+            Shove.PushScaleBp=Terms.PushScaleBp;
+            Shove.PushAddCm=Terms.PushAddCm;
             const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Rams.IsEmpty() || !Trains.IsEmpty()
                 || !Shove.Shoves.IsEmpty();
             // 碰碰车: the innate D dash knocks the contenders it runs into (ResolveDashContacts).
@@ -2509,8 +2514,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             { LeapMs=FMath::Max<int64>(1,FMath::RoundToInt64(LeapCm*1000./(LeapCm*1000./double(LeapMs)+Terms.TravelSpeedBonusCmPerSec))); }
             const int64 ReturnMs=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ProjectileReturn) ? LeapMs : 0;
             FLDCombatShoveTerms Shove;
-            if (!ShoveTermsOf(Body,Source,Shove,Error)
-                || !StartLeap(Body,Actor,*To,LeapMs,Now,Error,ReturnMs,Source,EffectId,Shove)) { return false; }
+            if (!ShoveTermsOf(Body,Source,Shove,Error)) { return false; }
+            Shove.PushScaleBp=Terms.PushScaleBp;
+            Shove.PushAddCm=Terms.PushAddCm;
+            if (!StartLeap(Body,Actor,*To,LeapMs,Now,Error,ReturnMs,Source,EffectId,Shove)) { return false; }
             break;
         }
         case ELDDemoEffectOp::ControlGuard:

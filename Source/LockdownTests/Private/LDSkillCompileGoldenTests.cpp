@@ -343,6 +343,54 @@ bool FLDSkillPierceFlightTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 挤开: the release keeps the push modifiers its shove takes; a skill whose own move is a recoil (it leaves the body it
+// strikes) still refuses the card, naming the dash or leap it needs.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillShoveTermsTest, "Lockdown.Rules.SkillArchitecture.ShoveTerms",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillShoveTermsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCompileGoldenDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentDefinitions& Defs = Content->Get();
+    const auto Card = [&Defs](const TCHAR* Id) { return Defs.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }); };
+    const auto Blank = [&Defs](const TCHAR* Id) { return Defs.Abilities.FindByPredicate([Id](const FLDDemoAbilityDefinition& Row) { return Row.Id == Id; }); };
+    const FLDDemoCardDefinition* Bolt = Card(TEXT("build_bolt"));
+    const FLDDemoCardDefinition* Shove = Card(TEXT("build_shove_through"));
+    const FLDDemoCardDefinition* Run = Card(TEXT("build_run_hit"));
+    const FLDDemoAbilityDefinition* Throw = Blank(TEXT("craft_q_directional"));
+    const FLDDemoAbilityDefinition* Self = Blank(TEXT("craft_q_self"));
+    if (!TestTrue(TEXT("The fixture has the cards and the skills"), Bolt && Shove && Run && Throw && Self)) { return false; }
+    FLDCombatActiveTerms Terms;
+    FString Error;
+    if (!TestTrue(TEXT("开溜 + 挤开 + 助跑 compiles: ") + Error, Compile(*Content, *Throw, {Bolt, Shove, Run}, false, Terms, Error))) { return false; }
+    // 助跑's knockback term: 15% of 400 cm/s.
+    TestTrue(FString::Printf(TEXT("助跑's flat push joins the shove (%.1f cm)"), Terms.PushAddCm), FMath::IsNearlyEqual(Terms.PushAddCm, 60., .01));
+    LDCombatSourceRules::ScaleReleaseEffects(Terms, 15000, true);
+    TestTrue(TEXT("\"效果变大\" grows it too"), Terms.PushScaleBp == 15000 && FMath::IsNearlyEqual(Terms.PushAddCm, 90., .01));
+
+    FLDGrowthBuild Build = LDProgression::StartBuild(Defs);
+    Build.Level = uint8(FMath::Clamp(Defs.Progression.MaxLevel, 1, int32(MAX_uint8)));
+    Build.Actives = {{FName(*Self->Id), uint8(FMath::Max(LDProgression::CraftedSlot(*Self), 0))}};
+    FLDCardTarget On;
+    On.Kind = ELDCardTargetKind::Skill;
+    On.Active = FName(*Self->Id);
+    FLDCardInstance& Recoil = Build.Cards.AddDefaulted_GetRef();
+    Recoil.Serial = Build.NextCardSerial++;
+    Recoil.Id = FName(TEXT("build_recoil"));
+    Recoil.Target = On;
+    FLDCardInstance& Owned = Build.Cards.AddDefaulted_GetRef();
+    Owned.Serial = Build.NextCardSerial++;
+    Owned.Id = FName(TEXT("build_shove_through"));
+    const LDProgression::FInstallCheck Check = LDProgression::CheckInstall(Defs, Build, Owned.Id, On, Owned.Serial);
+    const FString Reason = LDHUD::InstallFitReason(Check, Defs, 1, 8);
+    TestTrue(TEXT("A recoil-only skill refuses 挤开 and asks for a dash or a leap: ") + Reason,
+        Check.Fit == LDProgression::EInstallFit::MissingTerms && Check.bNeedsRam && Reason.Contains(TEXT("冲刺或跳跃"))
+        && !Reason.Contains(TEXT("自身位移")));
+    TestTrue(TEXT("The card's own terms name a dash or a leap"), LDHUD::CardTermsLine(&Defs, FName(TEXT("build_shove_through"))).Contains(TEXT("冲刺或跳跃")));
+    return true;
+}
+
 // "效果变大" / "效果 60%" scales every value but the direct damage the package multiplier carries.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillScaleEffectsTest, "Lockdown.Rules.SkillArchitecture.ScaleEffects",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

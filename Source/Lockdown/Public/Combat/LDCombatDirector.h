@@ -248,6 +248,9 @@ struct FLDCombatShoveTerms
 {
     TArray<FLDPassiveEffectRef> Shoves;
     bool bNonAttack=false;
+    // The release's push modifiers (FLDCombatActiveTerms::PushScaleBp, PushAddCm): the shove goes as much farther.
+    int64 PushScaleBp=10000;
+    double PushAddCm=0;
 };
 
 struct FLDReleaseCardSnapshot
@@ -288,6 +291,10 @@ struct FLDCombatActiveTerms
     double TravelSpeedBonusCmPerSec=0;
     // stat_scale knockback (rule B): the kick of the bags it leaves grows by this much (bp over x1; FLDCombatHit::KickPushBp).
     int64 TravelPushDeltaBp=0;
+    // What grew this release's pushes (stat_scale knockback and its flat distance, charge, home_turf, "效果变大", K05): the
+    // push a card makes without a knockback of its own (bulk_shove) grows x PushScaleBp, then by PushAddCm.
+    int64 PushScaleBp=10000;
+    double PushAddCm=0;
     FLDEmpowerShape EmpowerShape;
 };
 

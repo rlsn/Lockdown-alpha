@@ -462,6 +462,18 @@ bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Bla
     return OutCard==INDEX_NONE;
 }
 
+bool LDSkillCraft::NeedsRam(const FLDDemoCardDefinition& Card)
+{
+    constexpr uint8 Move=uint8(ELDSkillHost::SelfMove), Ram=uint8(ELDSkillHost::Ram);
+    bool bActs=false, bRams=false;
+    for (const FLDDemoEffectDefinition& Effect : Card.Effects)
+    {
+        bActs|=EffectActs(ELDDemoTargetMode::Self,Effect,Move);
+        bRams|=EffectActs(ELDDemoTargetMode::Self,Effect,Move|Ram);
+    }
+    return Card.Form==ELDCardForm::Build && !bActs && bRams;
+}
+
 int64 LDSkillCraft::MomentumCostP2(const FLDDemoCardDefinition& Card)
 {
     int64 Out=0;

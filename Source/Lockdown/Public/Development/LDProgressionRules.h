@@ -318,6 +318,8 @@ namespace LDProgression
         EInstallFit Fit = EInstallFit::Fits;
         ELDGrowthReason Reason = ELDGrowthReason::None;
         uint16 MissingTerms = 0;
+        // The self move the offending card misses is a dash or a leap (LDSkillCraft::NeedsRam): a recoil does not carry it.
+        bool bNeedsRam = false;
         FName Broken;
         FName ExclusiveWith;
         // The composed momentum cost with the card on the skill (0 off a skill, or before the cost is reached).

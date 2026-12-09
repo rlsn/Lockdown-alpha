@@ -122,6 +122,10 @@ namespace LDSkillCraft
     LOCKDOWN_API uint16 Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, const FLDDemoCardDefinition& Card, bool bNonAttack=false);
 
+    // Whether Card acts only on a move that carries its caster into bodies (a dash, a leap): its self-move term is that
+    // move, which a recoil (it leaves the body it strikes) does not give.
+    LOCKDOWN_API bool NeedsRam(const FLDDemoCardDefinition& Card);
+
     // The flat momentum the copy's craft_cost adds to its host (0 without one).
     LOCKDOWN_API int64 MomentumCostP2(const FLDDemoCardDefinition& Card);
 
