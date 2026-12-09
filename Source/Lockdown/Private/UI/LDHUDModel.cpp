@@ -3633,7 +3633,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::ContactTrap:
             // One mine per copy, each with one copy's life.
-            Out.Lines.Add(FString::Printf(TEXT("地雷 %lld 颗：触发半径 %s 米 · 爆炸半径 %s 米 · 延迟 %s · 伤害为技能载荷的 %s · 每颗存在 %s"),
+            Out.Lines.Add(FString::Printf(TEXT("地雷：%lld 颗 · 触发半径 %s 米 · 爆炸半径 %s 米 · 延迟 %s · 伤害为技能载荷的 %s · 每颗存在 %s"),
                 int64(FMath::Max<int64>(N,1)),*HudRationalMeters(Effect.DistanceCm),*HudRationalMeters(Effect.RadiusCm),*HudSeconds(Effect.DelayMs),
                 *HudPercent(Effect.SecondaryRatioBp),*HudSeconds(Effect.DurationMs)));
             break;
