@@ -2272,9 +2272,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             // Spec §8.3: a dash from an enemy's ice goes GROUND.IceDisplacementScale as far.
             if (Body.bOnEnemyIce) { Distance*=double(Content->Get().Parameters.Ground.IceDisplacementScaleBp)/10000.; }
             const double PlannedDistance=Distance;
-            // Auto-empower: an empowered move passes through the bodies it meets (no stop short of the pinned enemy).
+            // Auto-empower: an empowered move passes through the bodies it meets (no stop short of the pinned enemy); so does a
+            // dash whose cards answer meeting a body (穿人而过, 撞着就刷新, 闷头撞到底).
             const bool bEmpowerMove=EmpowerSerial>0 && Action.EmpowerProcessor==ELDEmpowerProcessor::Move;
-            if (bInnate && Phases.IsEmpty() && !bEmpowerMove)
+            if (bInnate && Phases.IsEmpty() && Resets.IsEmpty() && Rams.IsEmpty() && !bEmpowerMove)
             {
                 FVector EnemyCenterCm=FVector::ZeroVector;
                 bool bHasEnemy=false;

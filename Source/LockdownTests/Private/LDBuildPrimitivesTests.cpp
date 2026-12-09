@@ -9202,6 +9202,77 @@ bool FLDSkillDashBodyCardsTest::RunTest(const FString& Parameters)
     });
     return bGood;
 }
+// The D dash stops short of the engaged enemy, except when a card answers its meeting a body: 穿人而过, 撞着就刷新 and
+// 闷头撞到底 run it on through.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDashEngagedStopTest, "Lockdown.Rules.Combat.Cards.DashEngagedStop",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDashEngagedStopTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    using namespace LDBuildPrimitivesTests::ReleaseMatrix;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDDemoContentDefinitions& Defs = F.Catalog->Get();
+    FRun Run(F, Defs);
+    Run.Controller = F.World->SpawnActor<ALDPlayerController>();
+    if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller)) { return false; }
+    // The D dash toward the engaged target 1.5 m ahead, with Card on the body: how long the dash runs (ms).
+    const auto Dash = [&](const TCHAR* Card) -> int64
+    {
+        Run.NowMs += 20000;
+        F.Now(Run.NowMs);
+        FGuid Handle;
+        uint32 Epoch = 0;
+        if (!Run.Bodies(TEXT("dash"), Handle, Epoch)) { return -1; }
+        FLDAttributeBuildValues Values(1, {});
+        if (Card)
+        {
+            FLDInstalledCardValue& Installed = Values.Cards.AddDefaulted_GetRef();
+            Installed.CardId = FName(Card);
+            Installed.Serial = 1;
+            Installed.TargetKind = ELDCardTargetKind::Body;
+        }
+        const FLDAttributeProjectionResult Projected = LDAttributeProjection::Project(Values, *F.Catalog);
+        if (!Projected.IsSuccess()) { AddError(TEXT("The build does not project: ") + Projected.Error.Message); return -1; }
+        FLDBodyCombatState& Body = F.Body(Run.Caster);
+        Body.BuildProjection = Body.AttributeProjection = Projected.Value.GetValue();
+        FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Run.Caster.Victim.EntityId);
+        Record.Projection = Body.AttributeProjection;
+        FLDCombatTrack& Track = Record.Tracks.AddDefaulted_GetRef();
+        Track.IssuedCooldownId = FGuid::NewGuid();
+        Track.Kind = ELDCombatSourceKind::Innate;
+        Track.DefinitionId = LDCombatSourceRules::InnateDashId();
+        Body.LastAttackTarget = Run.Target;
+        Body.LastAttackTargetAtMs = Run.NowMs;
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Entry = ELDCombatEntry::Dash;
+        Action.Source = SourceOf(ELDCombatSourceKind::Innate, *LDCombatSourceRules::InnateDashId().ToString());
+        Action.Token = uint64(Run.NowMs);
+        Action.StartedAtMs = Action.ReleaseAtMs = Run.NowMs;
+        Action.Target.Kind = ELDCombatTargetKind::Direction;
+        Action.Target.Direction = (F.Foot(Run.Target) - F.Foot(Run.Caster)).GetSafeNormal2D();
+        Action.Direction = FVector(Action.Target.Direction).GetSafeNormal2D();
+        Body.Action = Action;
+        ELDCombatReject Reject = ELDCombatReject::None;
+        FString Error;
+        if (!FAccess::ReleaseAbility(*F.Driver, F.Actor(Run.Caster), Body, Action, Reject, Error) || Reject != ELDCombatReject::None)
+        {
+            AddError(FString::Printf(TEXT("The D dash does not release (reject %d): %s"), int32(Reject), *Error));
+            return -1;
+        }
+        const int64 Out = Body.DashUntilMs - Run.NowMs;
+        FAccess::FinishAction(*F.Driver, Body, ELDCombatReject::None, true);
+        return Out;
+    };
+    const int64 Plain = Dash(nullptr), Phase = Dash(TEXT("card_pass_through")), Reset = Dash(TEXT("card_bump_reset")),
+        Ram = Dash(TEXT("card_head_down"));
+    TestTrue(FString::Printf(TEXT("A plain D stops short of the engaged enemy (%lld ms against %lld)"), Plain, Phase), Plain >= 0 && Plain < Phase);
+    TestTrue(FString::Printf(TEXT("撞着就刷新 runs on through like 穿人而过 (%lld ms)"), Reset), Reset > Plain);
+    TestTrue(FString::Printf(TEXT("闷头撞到底 runs on through (%lld ms)"), Ram), Ram > Plain);
+    return true;
+}
+
 // ---- The re-routing cards through the real release (docs/systems/COMBAT_AND_GROWTH.md#改道与派生结算): each card's own rule, and
 // combinations no preset build names (two linked creations per release that burst when they end, a fire zone riding its
 // victim, a pull card on a push skill flinging its victim, a blink back to the release's bag).
