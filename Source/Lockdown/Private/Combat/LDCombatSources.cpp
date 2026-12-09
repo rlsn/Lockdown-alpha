@@ -686,8 +686,10 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     FLDActiveGateInput Gate;
     Gate.NowMs=NowMs;
     Gate.ReadyAtMs=View.ReadyAtMs;
-    // D05: while a later segment of the split dash is open, D is ready for it (free, keeping the cooldown).
-    if (Source.Kind==ELDCombatSourceKind::Innate && Body->SplitDashLeft>0 && NowMs<=Body->SplitDashUntilMs)
+    // D05: while a later segment of the split dash is open, its key (D or the skill's) is ready for it (free, keeping the
+    // cooldown).
+    const bool bSplitOpen=Body->SplitOpenFor(Source,NowMs);
+    if (bSplitOpen)
     {
         View.SplitLeft=uint8(FMath::Clamp(Body->SplitDashLeft,1,255));
         View.SplitUntilMs=Body->SplitDashUntilMs;
@@ -712,6 +714,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     if (InstallmentApplies(*Body,Source.Kind==ELDCombatSourceKind::Innate,Terms.HPCostBpPerMomentum>0,
             Gate.MomentumCostP2))
     { Gate.MomentumCostP2=Gate.MomentumP2; }
+    if (bSplitOpen) { Gate.MomentumCostP2=0; }
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*Values);
     Gate.Roots=&Body->Roots;

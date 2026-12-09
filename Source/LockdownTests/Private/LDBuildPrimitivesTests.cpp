@@ -76,6 +76,9 @@ struct FLDBuildPrimitivesAccess
     static auto& Flings(ALDCombatDirector& Driver) { return Driver.Flings; }
     static bool TryBlinkBack(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
         int64 NowMs, bool& bBlinked, FString& Error) { return Driver.TryBlinkBack(Body, Actor, Source, NowMs, bBlinked, Error); }
+    static bool SkillDashSegment(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
+        const FLDCombatActiveTerms& Terms, const FVector& Heading, int64 NowMs, bool& bDashed, FString& Error)
+    { return Driver.TrySkillDashSegment(Body, Actor, Source, Terms, Heading, NowMs, bDashed, Error); }
     static bool AdvanceBranches(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceBranches(NowMs, Error); }
     static bool AdvanceRoutes(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceRoutes(NowMs, Error); }
     static auto& MonsterStrikes(ALDCombatDirector& Driver){return Driver.MonsterStrikes;}
@@ -8481,6 +8484,8 @@ struct FRun
     int32 Releases = 0, ExpectedRefusals = 0;
     // Optional: sets up the caster's state right before the release.
     TFunction<void()> Prime;
+    // Body cards the caster holds beside the release's skill cards.
+    TArray<const TCHAR*> BodyCards;
     TArray<FString> Failures;
     // Install refusals the rules require (Exclusive, MissingTerms, Uncastable, Full), by reason.
     TMap<FString, int32> InstallRefusals;
@@ -8700,6 +8705,13 @@ struct FRun
             Installed.TargetKind = ELDCardTargetKind::Skill;
             Installed.Active = FName(*Blank.Id);
             Installed.Element = Card->ChooseElements.IsEmpty() ? ELDDemoElement::None : Card->ChooseElements[0];
+        }
+        for (const TCHAR* Id : BodyCards)
+        {
+            FLDInstalledCardValue& Installed = Values.Cards.AddDefaulted_GetRef();
+            Installed.CardId = FName(Id);
+            Installed.Serial = ++Serial;
+            Installed.TargetKind = ELDCardTargetKind::Body;
         }
         const FLDAttributeProjectionResult Projected = LDAttributeProjection::Project(Values, *F.Catalog);
         if (!Projected.IsSuccess())
@@ -9041,6 +9053,118 @@ bool FLDSkillCraftSelfDashPointerTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("回旋镖 on 后撤: the recoil comes back to where it started, arming no dash card"), bBack);
         bGood &= TestTrue(TEXT("让子弹飞 on a dash: it crashes into the first body it meets with the payload, as far as it dashed"), bCrash);
     }
+    return bGood;
+}
+// Decision 4 (docs/systems/SKILL_ARCHITECTURE.md): the body's dash cards act on a learned skill's dash as they act on D, and never
+// on a skill whose release does not dash.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillDashBodyCardsTest, "Lockdown.Rules.Combat.Cards.SkillDash",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillDashBodyCardsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    using namespace LDBuildPrimitivesTests::ReleaseMatrix;
+    const TCHAR* const Host = TEXT("craft_q_directional");
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    bool bGood = true;
+    // Compile: 闷头撞到底 lengthens the skill's dash (and each segment of a split one); 两段冲刺 runs it as segments of its
+    // distance; a skill without a dash takes neither.
+    {
+        FFixture F;
+        if (!F.Init(*this)) { return false; }
+        const auto DashCm = [&](const TArray<FCard>& Rows, FLDCombatActiveTerms& Terms)
+        {
+            const FLDCombatBodyRef Holder = F.AddBody();
+            FString Error;
+            if (!InstallCards(*this, F, Holder, 6, Rows) || !ActiveTerms(*this, F, Host, Terms)
+                || !TestTrue(TEXT("The skill compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Holder).AttributeProjection, Source, Terms, Error)))
+            { return -1.; }
+            const FLDDemoEffectDefinition* Dash = FindEffect(Terms.Values, ELDDemoEffectOp::Dash);
+            return Dash ? CmOf(Dash->DistanceCm) : 0.;
+        };
+        const FCard Bolt{TEXT("build_bolt"), ELDCardTargetKind::Skill, FName(Host)};
+        const FCard Split{TEXT("card_double_dash")}, Ram{TEXT("card_head_down")}, Reset{TEXT("card_bump_reset")};
+        FLDCombatActiveTerms Plain, Rammed, Halves, RammedHalves, Bare;
+        const double PlainCm = DashCm({Bolt}, Plain), RammedCm = DashCm({Bolt, Ram}, Rammed), HalvesCm = DashCm({Bolt, Split}, Halves);
+        const double RammedHalvesCm = DashCm({Bolt, Split, Ram}, RammedHalves), BareCm = DashCm({Split, Ram, Reset}, Bare);
+        bGood &= TestTrue(FString::Printf(TEXT("闷头撞到底: 开溜 runs +60%% (%.1f -> %.1f cm)"), PlainCm, RammedCm),
+            PlainCm > 0. && FMath::IsNearlyEqual(RammedCm, PlainCm * 1.6, .5) && Rammed.DashScaleBp == 10000);
+        bGood &= TestTrue(FString::Printf(TEXT("两段冲刺: 开溜 runs two segments of the card's distance (%.1f cm), the ram's +60%% on each (%.1f cm)"),
+            HalvesCm, RammedHalvesCm), Halves.SplitSegments == 2 && FMath::IsNearlyEqual(HalvesCm, CmOf(Halves.SplitDistanceCm), .5)
+            && FMath::IsNearlyEqual(RammedHalvesCm, HalvesCm * 1.6, .5) && RammedHalves.SplitSegments == 2);
+        bGood &= TestTrue(TEXT("A skill without a dash takes no dash card"), BareCm == 0. && Bare.SplitSegments == 0 && Bare.DashScaleBp == 10000);
+        TArray<FLDPassiveEffectRef> Refs;
+        FString Error;
+        const FLDCombatBodyRef Holder = F.AddBody();
+        bGood &= InstallCards(*this, F, Holder, 6, {Split}) && FAccess::Collect(*F.Driver, F.Body(Holder).AttributeProjection, ELDDemoEffectOp::DashSplit, Refs, Error)
+            && TestTrue(TEXT("A body dash card sits on a learned skill only while its release dashes"), Refs.Num() == 1
+                && !Refs[0].Targets(Source) && Refs[0].Targets(Source, true)
+                && Refs[0].Targets(SourceOf(ELDCombatSourceKind::Innate, TEXT("innate_dash"))));
+    }
+    // Real releases of the directional skill toward a body 1.5 m ahead.
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDDemoContentDefinitions& Defs = F.Catalog->Get();
+    FRun Run(F, Defs);
+    Run.Controller = F.World->SpawnActor<ALDPlayerController>();
+    Run.Level = uint8(FMath::Clamp(Defs.Progression.MaxLevel, 1, int32(MAX_uint8)));
+    Run.Capacity = LDProgression::CardCapacity(Defs.Parameters, Run.Level);
+    const FLDDemoAbilityDefinition* Blank = nullptr;
+    FString Error;
+    const FLDDemoCardDefinition* Bolt = Defs.Cards.FindByPredicate([](const FLDDemoCardDefinition& Row) { return Row.Id == TEXT("build_bolt"); });
+    if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller) || !TestNotNull(TEXT("开溜"), Bolt)
+        || !TestTrue(TEXT("The directional delivery"), F.Catalog->FindAbility(Host, Blank, Error) && Blank)) { return false; }
+    const auto Record = [&]() -> FLDCombatEntityRecord& { return FAccess::Records(*F.Driver).FindChecked(Run.Caster.Victim.EntityId); };
+    const auto Track = [&]() { return Record().Tracks.FindByPredicate([Host](const FLDCombatTrack& Row) { return Row.DefinitionId == FName(Host); }); };
+    const auto ViewQ = [&]() { return FAccess::EntryView(*F.Driver, Record(), &F.Body(Run.Caster), ELDCombatEntry::Q, Run.NowMs); };
+    const auto Release = [&](const TCHAR* Kind, const TArray<const FLDDemoCardDefinition*>& Cards, const TArray<const TCHAR*>& BodyCards,
+        const TFunction<void()>& Probe)
+    {
+        Run.BodyCards = BodyCards;
+        const int32 Before = Run.Failures.Num();
+        Run.Release(*Blank, Cards, Kind, ELDCombatReject::None, [&Probe](int32 Step) { if (Step == -1) { Probe(); } });
+        for (int32 Index = Before; Index < Run.Failures.Num(); ++Index) { AddError(Run.Failures[Index]); bGood = false; }
+    };
+    // 两段冲刺: the release opens the skill's second segment; the key pressed again inside the window runs that segment only.
+    Release(TEXT("split"), {Bolt}, {TEXT("card_double_dash")}, [&]()
+    {
+        FLDBodyCombatState& Body = F.Body(Run.Caster);
+        const FLDCombatTrack* Cooling = Track();
+        const int64 ReadyAtMs = Cooling ? Cooling->ReadyAtMs : 0, MomentumP2 = Body.Resources.MomentumP2;
+        const FLDCombatEntryView Open = ViewQ();
+        bGood &= TestTrue(TEXT("The release opens its second segment and keeps the cooling key pressable"),
+            Cooling && ReadyAtMs > Run.NowMs && Body.SplitDashLeft == 1 && Body.SplitDashSkill == FName(Host)
+            && Open.Unavailable == ELDCombatReject::None && Open.SplitLeft == 1);
+        FLDCombatActiveTerms Terms;
+        FString StepError;
+        bool bDashed = false;
+        const int32 HitsBefore = FAccess::PendingHits(*F.Driver).Num();
+        const bool bRan = FAccess::ActiveOf(*F.Driver, Record(), Source, Blank, Terms)
+            && FAccess::SkillDashSegment(*F.Driver, Body, F.Actor(Run.Caster), Source, Terms, FVector(0, 1, 0), Run.NowMs, bDashed, StepError);
+        bGood &= TestTrue(TEXT("The second press dashes along its own aim: ") + StepError, bRan && bDashed && Body.DashUntilMs > Run.NowMs
+            && Body.VoluntaryDash.IsSet() && Body.VoluntaryDash->Source == Source
+            && FVector::DotProduct(F.Actor(Run.Caster).GetActorForwardVector().GetSafeNormal2D(), FVector(0, 1, 0)) > .99);
+        bGood &= TestTrue(TEXT("It pays nothing, starts no cooldown and releases nothing else"), Track() && Track()->ReadyAtMs == ReadyAtMs
+            && Body.Resources.MomentumP2 == MomentumP2 && FAccess::PendingHits(*F.Driver).Num() == HitsBefore);
+        bGood &= TestTrue(TEXT("Its segment used, the key cools again"), Body.SplitDashLeft == 0 && ViewQ().Unavailable == ELDCombatReject::Cooldown);
+    });
+    // 撞着就刷新: the skill's dash meeting a contender refreshes that skill's cooldown.
+    Release(TEXT("reset"), {Bolt}, {TEXT("card_bump_reset")}, [&]()
+    {
+        FLDBodyCombatState& Body = F.Body(Run.Caster);
+        const TSharedPtr<FLDCombatDashContact> Contact = Body.DashContact;
+        FString StepError;
+        const bool bArmed = Contact.IsValid() && Contact->bReset && Contact->Source == Source && Track() && Track()->ReadyAtMs > Run.NowMs;
+        bGood &= TestTrue(TEXT("The skill's dash carries the reset"), bArmed);
+        bGood &= bArmed && TestTrue(TEXT("Meeting a contender refreshes the skill: ") + StepError,
+            FAccess::DashContact(*F.Driver, Body, *Contact, Run.Target.Victim.EntityId, Run.NowMs, StepError) && Track()->ReadyAtMs == Run.NowMs);
+    });
+    // A skill whose release does not dash opens no segment and arms no dash contact.
+    Release(TEXT("no dash"), {}, {TEXT("card_double_dash"), TEXT("card_bump_reset"), TEXT("card_pass_through")}, [&]()
+    {
+        const FLDBodyCombatState& Body = F.Body(Run.Caster);
+        bGood &= TestTrue(TEXT("The bare skill takes no dash card"), Body.SplitDashLeft == 0 && !Body.DashContact.IsValid()
+            && ViewQ().Unavailable == ELDCombatReject::Cooldown);
+    });
     return bGood;
 }
 // ---- The re-routing cards through the real release (docs/systems/COMBAT_AND_GROWTH.md#改道与派生结算): each card's own rule, and

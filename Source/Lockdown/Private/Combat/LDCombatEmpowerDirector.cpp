@@ -152,7 +152,7 @@ ELDEmpowerProcessor ALDCombatDirector::AdmitEmpower(const FLDBodyCombatState& Bo
     else if (Entry==ELDCombatEntry::Dash)
     {
         // D's later split segments are never their own action; a D taken far from any fight (travel) is not empowered.
-        if (Body.SplitDashLeft>0 && NowMs<=Body.SplitDashUntilMs) { return ELDEmpowerProcessor::None; }
+        if (Body.SplitOpenFor({ELDCombatSourceKind::Innate,NAME_None},NowMs)) { return ELDEmpowerProcessor::None; }
         if (!EmpowerFoeNear(Body,false) && !EmpowerFoeNear(Body,true)) { return ELDEmpowerProcessor::None; }
     }
     else

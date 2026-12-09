@@ -34,7 +34,7 @@
 
 每个阶段单独一个 PR。快照有差异时必须在 PR 里说明每一处。
 
-阶段 4 进度：决定 3 已落实（`ScaleReleaseEffects`）；冲刺速度和拉近距离已覆盖。未做：决定 4、地头蛇覆盖面、糖葫芦穿出段、挤开的装配与距离、释放期旁路倍率并入编译。
+阶段 4 进度：决定 3 已落实（`ScaleReleaseEffects`）；决定 4 已落实（`FLDPassiveEffectRef::Targets` 的 `bExitDashes`、`TrySkillDashSegment`；后撤不算冲刺）；冲刺速度和拉近距离已覆盖。未做：地头蛇覆盖面、糖葫芦穿出段、挤开的装配与距离、释放期旁路倍率并入编译。
 
 ## 未核实
 

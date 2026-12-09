@@ -146,10 +146,10 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
 }
 
 bool ALDCombatDirector::CardsOn(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, const FLDCombatSourceRef& Exit,
-    TArray<FLDPassiveEffectRef>& Out, FString& Error) const
+    TArray<FLDPassiveEffectRef>& Out, FString& Error, bool bExitDashes) const
 {
     if (!CollectPassiveEffects(Projection,Op,Out,Error)) { return false; }
-    Out.RemoveAll([&Exit](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Exit); });
+    Out.RemoveAll([&Exit,bExitDashes](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Exit,bExitDashes); });
     return true;
 }
 
@@ -284,8 +284,10 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         || !CollectCardEffects(Projection,ELDDemoEffectOp::HpCost,Content,HPCosts,Error)
         || !CollectCardEffects(Projection,ELDDemoEffectOp::DashSplit,Content,Splits,Error))
     { return false; }
+    // The body's dash cards act on a learned skill only while its release dashes its caster.
+    const bool bSkillDash=Source.Kind==ELDCombatSourceKind::Learned && Has(ELDDemoEffectOp::Dash);
     for (TArray<FLDPassiveEffectRef>* Refs : {&Repeats,&HPCosts,&Splits})
-    { Refs->RemoveAll([&Source](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Source); }); }
+    { Refs->RemoveAll([&Source,bSkillDash](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Source,bSkillDash); }); }
     // K12: health instead of momentum (copies add their health per momentum).
     for (const FLDPassiveEffectRef& Ref : HPCosts) { Terms.HPCostBpPerMomentum+=Ref.Effect.RatioBp; }
     // K06: one repeat per copy, each at the card's share and after its delay.
@@ -295,12 +297,17 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         Terms.AutoRecastDelayMs=FMath::Max(Terms.AutoRecastDelayMs,Ref.Effect.DelayMs);
         Terms.AutoRecastScaleBp=FMath::Max(Terms.AutoRecastScaleBp,Ref.Effect.MultiplierBp);
     }
-    // D05: the innate dash splits into two segments (copies add a segment each).
-    if (Source.Kind==ELDCombatSourceKind::Innate && !Splits.IsEmpty())
+    // D05: the dash splits into two segments (copies add a segment each). The innate D's segments run the card's distance
+    // (ScaleInnateDash); a learned skill's dash takes it here, and the cards below grow it as they grow the skill's dash.
+    if ((Source.Kind==ELDCombatSourceKind::Innate || bSkillDash) && !Splits.IsEmpty())
     {
         Terms.SplitSegments=1+Splits.Num();
         Terms.SplitDistanceCm=Splits[0].Effect.DistanceCm;
         Terms.SplitWindowMs=Splits[0].Effect.DurationMs;
+        for (FLDDemoEffectDefinition& Effect : Values.Effects)
+        {
+            if (bSkillDash && Effect.GetOp()==ELDDemoEffectOp::Dash) { Effect.DistanceCm=Terms.SplitDistanceCm; }
+        }
     }
     // Issue #292 P5: K07 grows the host's areas, flight radius and line width; K10 its cast range; K11 its control times (still
     // diminished); D07 lengthens the D dash. Copies add their deltas into one multiplier each.
@@ -309,7 +316,7 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         || !CollectCardEffects(Projection,ELDDemoEffectOp::DashRam,Content,Rams,Error))
     { return false; }
     Reshapes.RemoveAll([&Source](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Source); });
-    Rams.RemoveAll([&Source](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Source); });
+    Rams.RemoveAll([&Source,bSkillDash](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Source,bSkillDash); });
     int64 AreaDeltaBp=0, RangeBp=0, ControlBp=0;
     for (const FLDPassiveEffectRef& Ref : Reshapes)
     {
@@ -445,11 +452,18 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
         }
     }
     LDSkillCraft::ApplyPassives(Passives,Terms.Target,Values,Terms.PullTerms);
-    if (Source.Kind==ELDCombatSourceKind::Innate && !Rams.IsEmpty())
+    // D07: the dash runs farther (the innate D through DashScaleBp; a learned skill's dash, each segment of a split one too,
+    // in its values).
+    if (!Rams.IsEmpty())
     {
         int64 RamBp=0;
         for (const FLDPassiveEffectRef& Ref : Rams) { RamBp+=Ref.Effect.RatioBp; }
-        Terms.DashScaleBp=Share(Terms.DashScaleBp,10000+RamBp);
+        if (Source.Kind==ELDCombatSourceKind::Innate) { Terms.DashScaleBp=Share(Terms.DashScaleBp,10000+RamBp); }
+        for (FLDDemoEffectDefinition& Effect : Values.Effects)
+        {
+            if (bSkillDash && Effect.GetOp()==ELDDemoEffectOp::Dash && Effect.DistanceCm.Numerator>0)
+            { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,10000+RamBp); }
+        }
     }
     if (Values.CooldownMs<0 || Terms.PackageScaleBp<=0 || Terms.DashScaleBp<=0 || Terms.CooldownScaleBp<0)
     {
@@ -1098,10 +1112,11 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         const ALDCharacter* Actor=Pair.Key.Get();
         // A dash that went nowhere (blocked at once) is no completed dash.
         if (!Actor || Body.bPendingDeath || !LDCombatControl::DashCompleted(Dash,NowMs,FootOf(*Actor))) { continue; }
-        // D10: the hosted D leaves a band of its latest skill element's ground along its path; D11: it moves the holder's newest ground state, zone or trap.
+        // D10: the dash (D or a skill's) leaves a band of its latest skill element's ground along its path; D11: it moves the
+        // holder's newest ground state, zone or trap.
         TArray<FLDPassiveEffectRef> Trails, Movers;
-        if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashIce,Dash.Source,Trails,Error)
-            || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::GroundRelocate,Dash.Source,Movers,Error)) { return false; }
+        if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashIce,Dash.Source,Trails,Error,true)
+            || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::GroundRelocate,Dash.Source,Movers,Error,true)) { return false; }
         // A 后撤 that only comes back (no dash) arms no dash card.
         if (!Dash.bDashTriggers) { Trails.Reset(); Movers.Reset(); }
         const FVector EndFoot=FootOf(*Actor);
@@ -1133,7 +1148,7 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         }
         // D03: the hosted D's completion arms one package per copy (a newer one replaces that copy's unused package).
         TArray<FLDPassiveEffectRef> Held;
-        if (Dash.bDashTriggers && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::EmpowerBasic,Dash.Source,Held,Error)) { return false; }
+        if (Dash.bDashTriggers && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::EmpowerBasic,Dash.Source,Held,Error,true)) { return false; }
         bool bArmed=false;
         for (const FLDPassiveEffectRef& Ref : Held)
         {
@@ -2245,9 +2260,9 @@ bool ALDCombatDirector::DashRamHit(FLDBodyCombatState& Body, const FLDCombatDash
             }
         }
     }
-    if (Dash.Source.Kind!=ELDCombatSourceKind::Innate) { return true; }
+    if (Dash.Source.Kind!=ELDCombatSourceKind::Innate && Dash.Source.Kind!=ELDCombatSourceKind::Learned) { return true; }
     TArray<FLDPassiveEffectRef> Rams;
-    if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashRam,Dash.Source,Rams,Error)) { return false; }
+    if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashRam,Dash.Source,Rams,Error,true)) { return false; }
     if (Rams.IsEmpty()) { return true; }
     // D07: copies add their damage terms; the first copy's push.
     FLDCombatHit Ram=MakeHit(Body,Rams[0].Source,Target,Dash.EffectId);
