@@ -859,8 +859,8 @@ struct FLDCombatHit
     bool bKnockbackPull=false;
     double KnockbackStopCm=0;
     // Slingshot (a pull card on a skill that also pushes): after the pull the body is flung FlingCm along FlingHeading, the
-    // release's aim as the caster pressed it (the pointer's heading; toward the clicked point or target for a ground or locked
-    // skill), or the caster's facing at release when the press carried none.
+    // way the pull carried it (on past the caster, or past the centre of a centre pull); set when the pull lands
+    // (ApplyKnockback).
     double FlingCm=0;
     FVector FlingHeading=FVector::ZeroVector;
     // A knocked body is a flight of its skill (the three-noun rule 1). projectile_return: once the push ends, the body flies back

@@ -2631,15 +2631,6 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             Body.DashContact->NativeHit=Template;
             Body.DashContact->NativeHitsRemaining=Pierce ? FMath::Max(Pierce->Count,1) : 1;
         }
-        // Slingshot: the fling heads where the press aimed (a self skill's raw pointer heading included), not where the
-        // caster happens to face once the pull ends.
-        if (Template.FlingCm>0)
-        {
-            const FVector PressAim=!Action.Direction.IsNearlyZero() ? FVector(Action.Direction)
-                : TargetDef.Mode==ELDDemoTargetMode::Self ? LDCombatSourceRules::PlanarHeading(Action.Target.Direction) : FVector::ZeroVector;
-            Template.FlingHeading=LDCombatSourceRules::CraftDashHeading(PressAim,TargetDef.Mode,ReleaseFoot,FVector(Action.TargetPoint),
-                TargetFoot,Actor.GetActorForwardVector());
-        }
         // Source inheritance: every carrier the release leaves settles from this payload (QueueDerived).
         {
             FLDCombatHit Inherited=Template;

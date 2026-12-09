@@ -143,6 +143,8 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
             // Slingshot: a body already at the pull's stop is flung at once.
             if (Hit.FlingCm>0)
             {
+                // It flies on the way it was pulled, past the caster (or the centre).
+                Hit.FlingHeading=Direction;
                 Flings.RemoveAll([&Body](const FLDCombatFling& Row) { return Row.Body.Victim.EntityId==Body.Victim.EntityId; });
                 Flings.Add({{Body.Victim,Body.Identity},Hit,NowMs});
             }
@@ -269,6 +271,8 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     // Slingshot: once the pull ends, the body is flung on (AdvanceRoutes).
     if (Hit.bKnockbackPull && Hit.FlingCm>0)
     {
+        // It flies on the way it was pulled, past the caster (or the centre): the pull's direction, never back along the aim.
+        Hit.FlingHeading=Direction;
         Flings.RemoveAll([&Body](const FLDCombatFling& Row) { return Row.Body.Victim.EntityId==Body.Victim.EntityId; });
         Flings.Add({{Body.Victim,Body.Identity},Hit,NowMs+PushMs});
     }

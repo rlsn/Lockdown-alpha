@@ -9715,8 +9715,8 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         });
         bGood &= TestTrue(TEXT("zone_attach: a bag rides beside the first body that touches it: ") + Seen, bCarried);
     }
-    // Slingshot: a pull card on a pushing skill pulls by its own distance, then flings by the push along the press's aim (here
-    // toward the locked target) even though the caster faces elsewhere.
+    // Slingshot: a pull card on a pushing skill pulls by its own distance, then flings by the rest of the push on the way it
+    // pulled: on past the caster (here away from the locked target), whatever the caster faces.
     {
         bool bSplit = false, bQueued = false, bFlung = false, bAimed = false;
         Run.CasterYaw = 90.;
@@ -9733,7 +9733,7 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
                 FString Error;
                 if (!F.Flush(Error)) { AddError(TEXT("slingshot: the pull faults: ") + Error); }
                 bQueued = FAccess::Flings(*F.Driver).Num() == 1;
-                bAimed = bQueued && FVector::DotProduct(FAccess::Flings(*F.Driver)[0].Push.FlingHeading, FVector(1, 0, 0)) > .99;
+                bAimed = bQueued && FVector::DotProduct(FAccess::Flings(*F.Driver)[0].Push.FlingHeading, FVector(-1, 0, 0)) > .99;
             }
             if (Step == 6) { bFlung = FAccess::Flings(*F.Driver).IsEmpty(); }
         });
@@ -9741,7 +9741,7 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("slingshot: the pull keeps the push apart"), bSplit);
         bGood &= TestTrue(TEXT("slingshot: the pulled body waits for its fling"), bQueued);
         bGood &= TestTrue(TEXT("slingshot: and is flung"), bFlung);
-        bGood &= TestTrue(TEXT("slingshot: along the press's aim, not the caster's facing"), bAimed);
+        bGood &= TestTrue(TEXT("slingshot: on past the caster, not back along the aim"), bAimed);
     }
     // blink_back: the release opens its window; the cooling key dashes the caster to the release's bag.
     {
