@@ -9329,6 +9329,40 @@ bool FLDSkillMinesPerSkillTest::RunTest(const FString& Parameters)
     return Run.Failures.IsEmpty();
 }
 
+// 地雷 on a throw: the throw's own impact still lands, and the mine is left there as well.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillMineKeepsImpactTest, "Lockdown.Rules.Combat.Cards.MineKeepsImpact",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillMineKeepsImpactTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    using namespace LDBuildPrimitivesTests::ReleaseMatrix;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDDemoContentDefinitions& Defs = F.Catalog->Get();
+    FRun Run(F, Defs);
+    Run.Controller = F.World->SpawnActor<ALDPlayerController>();
+    Run.Level = uint8(FMath::Clamp(Defs.Progression.MaxLevel, 1, int32(MAX_uint8)));
+    const FLDDemoAbilityDefinition* Ground = nullptr;
+    FString Error;
+    const FLDDemoCardDefinition* Mine = Defs.Cards.FindByPredicate([](const FLDDemoCardDefinition& Row) { return Row.Id == TEXT("build_mine"); });
+    if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller) || !TestNotNull(TEXT("地雷"), Mine)
+        || !TestTrue(TEXT("The ground delivery"), F.Catalog->FindAbility(TEXT("craft_q_ground"), Ground, Error) && Ground)) { return false; }
+    bool bImpact = false, bMine = false;
+    Run.Release(*Ground, TArray<const FLDDemoCardDefinition*>{Mine}, TEXT("mine on a throw"), ELDCombatReject::None, [&](int32 Step)
+    {
+        if (Step != -1) { return; }
+        for (const FLDCombatGroundEffect& Held : FAccess::Ground(*F.Driver))
+        {
+            bImpact |= !Held.bTrap && Held.Origin == ELDCombatGroundOrigin::Impact;
+            bMine |= Held.bTrap && Held.Origin == ELDCombatGroundOrigin::Trap;
+        }
+    });
+    for (const FString& Failure : Run.Failures) { AddError(Failure); }
+    TestTrue(TEXT("The throw's own impact lands"), bImpact);
+    TestTrue(TEXT("The mine is left as well"), bMine);
+    return Run.Failures.IsEmpty();
+}
+
 // ---- The re-routing cards through the real release (docs/systems/COMBAT_AND_GROWTH.md#改道与派生结算): each card's own rule, and
 // combinations no preset build names (two linked creations per release that burst when they end, a fire zone riding its
 // victim, a pull card on a push skill flinging its victim, a blink back to the release's bag).

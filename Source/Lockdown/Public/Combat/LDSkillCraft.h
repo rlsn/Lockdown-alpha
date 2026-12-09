@@ -202,8 +202,8 @@ namespace LDSkillCraft
     //   zone                 the largest radius; durations and pulse counts add at the one build-card interval;
     //   zone_slow            the strongest ratio, the longest duration, the shortest interval; zone_burn stacks add;
     //   bag                  lives and durations add, the largest body, blast, wall and live count;
-    //   contact_trap         durations add, the largest radii, fuse and live count;
-    //   bag/contact_trap     replace the host's ground_impact: the creation carries the release's hit payload;
+    //   contact_trap         one mine per copy (Count), the longest life, the largest radii and fuse;
+    //   bag/contact_trap     land beside the host's ground_impact, which stays: the creation carries the release's hit payload;
     //   craft_cost           momentum, cooldown and windup add into the host; its health and self slow fold into one
     //                        craft_cost row of the host (health shares add, the strongest slow, slow durations add).
     // False (with Error) when a payload operation cannot be delivered by Mode or an amount overflows.

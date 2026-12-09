@@ -253,8 +253,8 @@ bool FLDSkillCraftInvariantOrderTest::RunTest(const FString& Parameters)
 // (c) N copies of one card cost exactly N x its bound cost and follow each payload's merge rule (COMBAT_AND_GROWTH 白板技能合成):
 // damage, zone damage, shield and heal packages, burn/breach/zone-burn stacks, stun/slow durations, knockback, pull and
 // dash-back distances and momentum gains add N times; an area takes the largest radius with its duration and pulses N
-// times; a bag or trap adds its duration and keeps its largest radius; a bag keeps the throw's impact while a trap replaces
-// it; a shield keeps its longest duration; elements and the other once-only payloads stay one row. (d) The composed cost
+// times; a bag adds its duration, a trap lays one mine per copy with one copy's life, both keep their largest radius and
+// the throw's impact; a shield keeps its longest duration; elements and the other once-only payloads stay one row. (d) The composed cost
 // and times never fall below the blank's.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftInvariantCopiesTest, "Lockdown.Rules.SkillCraft.InvariantCopies",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -317,20 +317,23 @@ bool FLDSkillCraftInvariantCopiesTest::RunTest(const FString& Parameters)
                         break;
                     case ELDDemoEffectOp::Bag:
                     case ELDDemoEffectOp::ContactTrap:
-                        bGood &= TestEqual(Row + TEXT("creation duration"), Got->DurationMs, (Had ? Had->DurationMs : 0) + N * Authored.DurationMs);
-                        bGood &= TestTrue(Row + TEXT("creation radius is the largest"), !Had ? SameCm(Got->RadiusCm, Authored.RadiusCm)
-                            : Got->RadiusCm.Numerator * Authored.RadiusCm.Denominator >= Authored.RadiusCm.Numerator * Got->RadiusCm.Denominator);
                         if (Op == ELDDemoEffectOp::Bag)
                         {
-                            bGood &= TestEqual(Row + TEXT("a bag preserves the throw's impact"),
-                                Find(Composed.Values, ELDDemoEffectOp::GroundImpact) != nullptr,
-                                Find(*Base, ELDDemoEffectOp::GroundImpact) != nullptr);
+                            bGood &= TestEqual(Row + TEXT("creation duration"), Got->DurationMs, (Had ? Had->DurationMs : 0) + N * Authored.DurationMs);
                         }
                         else
                         {
-                            bGood &= TestNull(Row + TEXT("a trap replaces the throw's impact"),
-                                Find(Composed.Values, ELDDemoEffectOp::GroundImpact));
+                            const int64 Mines = int64(FMath::Max(Authored.Count, 1));
+                            bGood &= TestEqual(Row + TEXT("one mine per copy"), int64(Got->Count),
+                                int64(Had ? Had->Count : 0) + N * Mines);
+                            bGood &= TestEqual(Row + TEXT("each mine lives one copy's life"), Got->DurationMs,
+                                FMath::Max(Had ? Had->DurationMs : 0, Authored.DurationMs));
                         }
+                        bGood &= TestTrue(Row + TEXT("creation radius is the largest"), !Had ? SameCm(Got->RadiusCm, Authored.RadiusCm)
+                            : Got->RadiusCm.Numerator * Authored.RadiusCm.Denominator >= Authored.RadiusCm.Numerator * Got->RadiusCm.Denominator);
+                        bGood &= TestEqual(Row + TEXT("a creation keeps the throw's impact"),
+                            Find(Composed.Values, ELDDemoEffectOp::GroundImpact) != nullptr,
+                            Find(*Base, ELDDemoEffectOp::GroundImpact) != nullptr);
                         break;
                     case ELDDemoEffectOp::Pull:
                     case ELDDemoEffectOp::DashBack:

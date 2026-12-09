@@ -219,8 +219,65 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     TArray<FVector> GroundSpots;
     GroundFanSpots(SelfFoot, bSelf && !bLandingDelivery ? SelfFoot : Point, GroundFan, GroundSpots);
     if (!LandFanSpots(*Releaser, GroundSpots, nullptr, Error)) { return false; }
+    // Lays one ground effect of Shape (the throw's impact, or a trap) at each of Spots.
+    const auto Lay=[&](const FLDDemoEffectDefinition& Shape, bool bAsTrap, TConstArrayView<FVector> Spots, int32 Allowed) -> bool
+    {
+        for (int32 SpotIndex=0; SpotIndex < Spots.Num(); ++SpotIndex)
+        {
+            FLDCombatGroundEffect Ground;
+            Ground.Payload=Payload;
+            Ground.CentreCm=Spots[SpotIndex];
+            // C-12: an impact previewed through its windup lands on that landing and keeps its observed key.
+            if (!bAsTrap && SpotIndex == 0 && Action.Landing.IsSet())
+            {
+                Ground.CentreCm=Action.Landing->CentreCm;
+                Ground.ObservedKey=Action.Landing->ObservedKey;
+            }
+            // A trap keeps its own observed key (a crafted release may leave a zone under the same effect id), as does each
+            // fanned landing.
+            else if (bAsTrap || SpotIndex > 0) { Ground.ObservedKey=FGuid::NewGuid(); }
+            Ground.RadiusCm=Cm(Shape.RadiusCm);
+            Ground.InnerRadiusCm=Cm(Shape.DistanceCm);
+            Ground.OuterRatioBp=bAsTrap ? Shape.SecondaryRatioBp : Shape.RatioBp;
+            Ground.bTrap=bAsTrap;
+            Ground.Origin=bAsTrap ? ELDCombatGroundOrigin::Trap : ELDCombatGroundOrigin::Impact;
+            if (bAsTrap)
+            {
+                // S19 (spec §9): armed from its placement for its life; a trigger starts its own fuse (AdvanceSkillContent).
+                Ground.ReadyAtMs=NowMs;
+                Ground.FuseMs=Shape.DelayMs;
+                if (Ground.FuseMs < 0 || !LDMatchLifecycle::AddDurationMs(NowMs, Shape.DurationMs, Ground.ExpiresAtMs, Error)) { return false; }
+                // A newer trap replaces the oldest armed or fusing trap of the same skill by triggering it immediately;
+                // another skill's traps stay.
+                TArray<int32> Owned;
+                for (int32 Index=0; Index < GroundEffects.Num(); ++Index)
+                {
+                    const FLDCombatGroundEffect& Held=GroundEffects[Index];
+                    if (Held.bTrap && Held.Payload.SourceEntity == Body.Victim.EntityId && Held.Payload.Source == Payload.Source) { Owned.Add(Index); }
+                }
+                Owned.Sort([this](int32 Left, int32 Right) { return GroundEffects[Left].CreatedSerial < GroundEffects[Right].CreatedSerial; });
+                const int32 EvictCount=FMath::Max(0,Owned.Num()-Allowed+1);
+                for (int32 Drop=0; Drop<EvictCount; ++Drop)
+                {
+                    if (!GroundEffects.IsValidIndex(Owned[Drop])) { continue; }
+                    FLDCombatGroundEffect& Evicted=GroundEffects[Owned[Drop]];
+                    Evicted.bTriggered=true;
+                    Evicted.ReadyAtMs=NowMs;
+                }
+                Ground.CreatedSerial=++NextAreaSerial;
+            }
+            else if (!LDMatchLifecycle::AddDurationMs(NowMs, Shape.DelayMs, Ground.ReadyAtMs, Error)
+                || !LDMatchLifecycle::AddDurationMs(Ground.ReadyAtMs, Shape.DurationMs, Ground.ExpiresAtMs, Error)) { return false; }
+            GroundEffects.Add(MoveTemp(Ground));
+            bHandled=Target.Mode==ELDDemoTargetMode::GroundPoint;
+        }
+        return true;
+    };
+    // A throw's own impact lands; a trap on it is left there as well.
+    if (Impact && !Lay(*Impact, false, GroundSpots, 0)) { return false; }
+    if (!Trap) { return true; }
     // One mine per copy (地雷阵 lays two), side by side across the throw with their trigger rings touching.
-    if (const int32 Mines=Trap && !Impact ? Trap->Count : 1; Mines>1)
+    if (const int32 Mines=Trap->Count; Mines>1)
     {
         const FVector Throw=FVector(Point.X-SelfFoot.X, Point.Y-SelfFoot.Y, 0.).GetSafeNormal2D();
         const FVector Facing=Throw.IsNearlyZero() || bSelf ? Aim : Throw;
@@ -235,62 +292,8 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
         GroundSpots=MoveTemp(Laid);
     }
     const int32 Fanned=GroundSpots.Num();
-    if (bStall && Trap) { GroundSpots.Add(bSelf ? Front : SelfFoot); }
-    for (int32 SpotIndex=0; SpotIndex < GroundSpots.Num(); ++SpotIndex)
-    {
-        const auto& Shape=Impact ? *Impact : *Trap;
-        FLDCombatGroundEffect Ground;
-        Ground.Payload=Payload;
-        Ground.CentreCm=GroundSpots[SpotIndex];
-        // C-12: an impact previewed through its windup lands on that landing and keeps its observed key.
-        if (Impact && SpotIndex == 0 && Action.Landing.IsSet())
-        {
-            Ground.CentreCm=Action.Landing->CentreCm;
-            Ground.ObservedKey=Action.Landing->ObservedKey;
-        }
-        // A trap keeps its own observed key (a crafted release may leave a zone under the same effect id), as does each
-        // fanned landing.
-        else if (Trap || SpotIndex > 0) { Ground.ObservedKey=FGuid::NewGuid(); }
-        Ground.RadiusCm=Cm(Shape.RadiusCm);
-        Ground.InnerRadiusCm=Cm(Shape.DistanceCm);
-        Ground.OuterRatioBp=Impact ? Shape.RatioBp : Trap ? Trap->SecondaryRatioBp : 10000;
-        Ground.bTrap=Trap != nullptr;
-        Ground.Origin=Trap ? ELDCombatGroundOrigin::Trap : ELDCombatGroundOrigin::Impact;
-        if (Trap)
-        {
-            // S19 (spec §9): armed from its placement for its life; a trigger starts its own fuse (AdvanceSkillContent).
-            Ground.ReadyAtMs=NowMs;
-            Ground.FuseMs=Shape.DelayMs;
-            if (Ground.FuseMs < 0 || !LDMatchLifecycle::AddDurationMs(NowMs, Shape.DurationMs, Ground.ExpiresAtMs, Error)) { return false; }
-        }
-        else if (!LDMatchLifecycle::AddDurationMs(NowMs, Shape.DelayMs, Ground.ReadyAtMs, Error)
-            || !LDMatchLifecycle::AddDurationMs(Ground.ReadyAtMs, Shape.DurationMs, Ground.ExpiresAtMs, Error)) { return false; }
-        if (Trap)
-        {
-            // A newer trap replaces the oldest armed or fusing trap of the same skill by triggering it immediately; another
-            // skill's traps stay.
-            const int32 Allowed=Stalls.Num()+Fanned;
-            TArray<int32> Owned;
-            for (int32 Index=0; Index < GroundEffects.Num(); ++Index)
-            {
-                const FLDCombatGroundEffect& Held=GroundEffects[Index];
-                if (Held.bTrap && Held.Payload.SourceEntity == Body.Victim.EntityId && Held.Payload.Source == Payload.Source) { Owned.Add(Index); }
-            }
-            Owned.Sort([this](int32 Left, int32 Right) { return GroundEffects[Left].CreatedSerial < GroundEffects[Right].CreatedSerial; });
-            const int32 EvictCount=FMath::Max(0,Owned.Num()-Allowed+1);
-            for (int32 Drop=0; Drop<EvictCount; ++Drop)
-            {
-                if (!GroundEffects.IsValidIndex(Owned[Drop])) { continue; }
-                FLDCombatGroundEffect& Evicted=GroundEffects[Owned[Drop]];
-                Evicted.bTriggered=true;
-                Evicted.ReadyAtMs=NowMs;
-            }
-            Ground.CreatedSerial=++NextAreaSerial;
-        }
-        GroundEffects.Add(MoveTemp(Ground));
-        bHandled=Target.Mode==ELDDemoTargetMode::GroundPoint;
-    }
-    return true;
+    if (bStall) { GroundSpots.Add(bSelf ? Front : SelfFoot); }
+    return Lay(*Trap, true, GroundSpots, Stalls.Num()+Fanned);
 }
 
 bool ALDCombatDirector::LandProjectile(const FLDCombatProjectile& Flight, int64 NowMs, FString& Error)
