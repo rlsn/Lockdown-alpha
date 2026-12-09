@@ -480,15 +480,28 @@ bool LDSkillCraft::Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Bla
 {
     OutCard=INDEX_NONE;
     TSet<FName> Keys;
+    const bool bFree=CostsNothing(Blank,Cards);
     for (int32 Index=0; Index<Cards.Num(); ++Index)
     {
         const FLDDemoCardDefinition* Card=Cards[Index];
         if (!Card) { OutCard=Index; continue; }
         bool bDuplicate=false;
         if (!Card->ExclusiveKey.IsNone()) { Keys.Add(Card->ExclusiveKey,&bDuplicate); }
-        if (bDuplicate || Missing(Mode,Blank,Cards,*Card,bNonAttack)!=0) { OutCard=Index; }
+        if (bDuplicate || Missing(Mode,Blank,Cards,*Card,bNonAttack)!=0 || (bFree && PaysWithCost(*Card))) { OutCard=Index; }
     }
     return OutCard==INDEX_NONE;
+}
+
+bool LDSkillCraft::PaysWithCost(const FLDDemoCardDefinition& Card)
+{
+    return Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==ELDDemoEffectOp::AllIn; });
+}
+
+bool LDSkillCraft::CostsNothing(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards)
+{
+    if (Blank.MomentumCostP2>0) { return false; }
+    for (const FLDDemoCardDefinition* Card : Cards) { if (Card && MomentumCostP2(*Card)>0) { return false; } }
+    return true;
 }
 
 bool LDSkillCraft::NeedsRam(const FLDDemoCardDefinition& Card)

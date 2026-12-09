@@ -111,7 +111,7 @@ namespace LDSkillCraft
         TConstArrayView<const FLDDemoCardDefinition*> Cards, bool bNonAttack=false);
 
     // Whether this card set is legal on a skill of Blank (Mode): no card misses a term (Missing), and no two cards share an
-    // exclusive key. OutCard: the newest (last) offending card's index in Cards, INDEX_NONE when legal.
+    // exclusive key, and no card paid with the skill's cost sits on a skill that costs nothing (CostsNothing). OutCard: the newest (last) offending card's index in Cards, INDEX_NONE when legal.
     LOCKDOWN_API bool Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard, bool bNonAttack=false);
 
@@ -121,6 +121,11 @@ namespace LDSkillCraft
     // skill's area needs (a creation under its target) or the self-move term a self skill's reach and speed need.
     LOCKDOWN_API uint16 Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, const FLDDemoCardDefinition& Card, bool bNonAttack=false);
+
+    // Whether Card's effect is paid with its skill's momentum cost (all_in: 梭哈), and whether a skill of Blank with Cards
+    // costs no momentum at all (Legal refuses such a card there: it has nothing to pay).
+    LOCKDOWN_API bool PaysWithCost(const FLDDemoCardDefinition& Card);
+    LOCKDOWN_API bool CostsNothing(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards);
 
     // Whether Card acts only on a move that carries its caster into bodies (a dash, a leap): its self-move term is that
     // move, which a recoil (it leaves the body it strikes) does not give.

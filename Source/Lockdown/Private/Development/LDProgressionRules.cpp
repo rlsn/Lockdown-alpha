@@ -927,6 +927,7 @@ LDProgression::FInstallCheck LDProgression::CheckInstall(const FLDDemoContentDef
             }
             Out.MissingTerms = LDSkillCraft::Missing(Host->Target.Mode, Host->Values, Cards, *Bad, bNonAttack);
             Out.bNeedsRam = (Out.MissingTerms & (1u << uint8(ELDSkillClause::SelfMove))) != 0 && LDSkillCraft::NeedsRam(*Bad);
+            Out.bNoCost = Out.MissingTerms == 0 && LDSkillCraft::PaysWithCost(*Bad) && LDSkillCraft::CostsNothing(Host->Values, Cards);
             return Refuse(EInstallFit::MissingTerms, ELDGrowthReason::InvalidTarget);
         }
         if (!LDSkillCraft::Castable(Host->Values, Cards, Content.Parameters.Momentum.MaxP2, Out.CostP2,

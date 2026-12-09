@@ -473,6 +473,23 @@ bool FLDSkillDoubleStallHostTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 梭哈 pays the skill's momentum cost: a skill that costs none refuses it, with its own reason.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillAllInCostTest, "Lockdown.Rules.SkillArchitecture.AllInCost",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillAllInCostTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCompileGoldenDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    uint16 Missing = 0;
+    TestTrue(TEXT("梭哈 sits on a skill that costs momentum"), LegalOn(*this, *Content, TEXT("craft_q_ground"), {TEXT("build_all_in")}, false, Missing));
+    TestTrue(TEXT("梭哈 is refused on a skill that costs nothing"),
+        !LegalOn(*this, *Content, TEXT("craft_q_ground"), {TEXT("build_all_in")}, false, Missing, 0) && Missing == 0);
+    TestTrue(TEXT("A card that brings a momentum cost lets it sit"),
+        LegalOn(*this, *Content, TEXT("craft_q_ground"), {TEXT("build_gravity"), TEXT("build_all_in")}, false, Missing, 0));
+    return true;
+}
+
 // "效果变大" / "效果 60%" scales every value but the direct damage the package multiplier carries.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillScaleEffectsTest, "Lockdown.Rules.SkillArchitecture.ScaleEffects",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

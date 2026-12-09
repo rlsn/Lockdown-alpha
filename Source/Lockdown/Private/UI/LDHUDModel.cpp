@@ -4366,6 +4366,7 @@ FString LDHUD::InstallFitReason(const LDProgression::FInstallCheck& Check,const 
     {
     case LDProgression::EInstallFit::MissingTerms:
     {
+        if(Check.bNoCost){return FString::Printf(TEXT("这个技能不耗%s，没有可付的"),LDTerms::Momentum);}
         const FString Names=HudClauseNames(Check.MissingTerms,Check.bNeedsRam);
         if(Names.IsEmpty()){break;}
         const FString Lacks=TEXT("缺少")+Names;

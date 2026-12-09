@@ -320,6 +320,8 @@ namespace LDProgression
         uint16 MissingTerms = 0;
         // The self move the offending card misses is a dash or a leap (LDSkillCraft::NeedsRam): a recoil does not carry it.
         bool bNeedsRam = false;
+        // The offending card is paid with the skill's momentum cost (梭哈) and the skill costs none (LDSkillCraft::CostsNothing).
+        bool bNoCost = false;
         FName Broken;
         FName ExclusiveWith;
         // The composed momentum cost with the card on the skill (0 off a skill, or before the cost is reached).
