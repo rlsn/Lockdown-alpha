@@ -151,6 +151,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
     const LDMilestones::FStatPoints Own=LDHUD::OwnMilestonePoints(*Progression,*Content);
     View.Fresh=Storage.Fresh;
     View.Rerolls=Progression->CardRerolls;
+    View.SkipPoints=Content->Parameters.Cards.SkipPoints;
 
     // The rows, each with its installed cards in serial order.
     for(int32 Index=0;Index<LDHUD::StorageColumnCount;++Index)

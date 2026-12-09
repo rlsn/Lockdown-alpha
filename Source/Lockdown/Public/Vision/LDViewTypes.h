@@ -39,7 +39,8 @@ namespace LDObservation
     // 36 adds the ControlImmune/PushSteady cue flags (also own) and the Resisted body event (ST-01), and the Immune body
     // event (ST-02).
     // 37 adds the Relocated body event (CB-06).
-    constexpr uint32 Schema = 37;
+    // 38 makes the taunt and empowered statuses public (PO 2026-12-09).
+    constexpr uint32 Schema = 38;
     constexpr uint8 RuneSightFlag = 1U << uint8(ELDFieldPickupKind::Stealth);
     constexpr uint8 RuneStealthBrokenFlag = 1U;
     constexpr uint8 RuneFlagsMask = (1U << (uint8(ELDFieldPickupKind::Damage) + 1)) - 1;
@@ -86,7 +87,7 @@ namespace LDObservation
     static_assert(MaxUnits <= MAX_uint8, "Unit and empty camp counts are encoded as uint8.");
     // Every public status a unit can show at once: each definition appears at most once, and each kind adds its marker
     // to the combat cues (Lockdown.Rules.DemoVision.FullStatusBound).
-    constexpr int32 MaxStatuses = 19;
+    constexpr int32 MaxStatuses = 21;
     constexpr int32 MaxTerminations = 16;
     // Visible flights and skill areas per frame; the nearest are kept when more are in sight.
     constexpr int32 MaxProjectiles = 128;

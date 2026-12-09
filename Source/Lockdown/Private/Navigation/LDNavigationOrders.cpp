@@ -1212,9 +1212,23 @@ bool ULDNavigationComponent::AdmitOrder(ALDGameMode& Mode, ALDCharacter& Body, c
             FVector Projected;
             if (!Plan(Request.GroundCm,Request.SurfaceHint,LDPathSteering::EGoal::Ground,Order.Points,Projected,WorldFailure,Detail))
             {
-                Failure=LDNavOrdersDetail::FromWorld(WorldFailure);
-                UE_LOG(LogLDNav,Display,TEXT("LD_NAV_REJECT order=%u %s"),Request.Identity.Order,*Detail);
-                return false;
+                // CB-03: no route toward the point at all leaves the body as close as it gets, so it casts from where it
+                // stands (AdvanceCastPoint with no path). Mid-dash it is refused and retried after landing as before.
+                const auto* Move=Cast<ULDCharacterMovementComponent>(Body.GetCharacterMovement());
+                const bool bNoRoute=WorldFailure==ELDWorldQueryFailure::Unreachable || WorldFailure==ELDWorldQueryFailure::IncompletePath;
+                if (!bNoRoute || (Move && Move->IsDashing() && !Move->IsKnockbackMotion()))
+                {
+                    Failure=LDNavOrdersDetail::FromWorld(WorldFailure);
+                    UE_LOG(LogLDNav,Display,TEXT("LD_NAV_REJECT order=%u %s"),Request.Identity.Order,*Detail);
+                    return false;
+                }
+                UE_LOG(LogLDNav,Display,TEXT("LD_NAV_CAST_POINT_IN_PLACE order=%u %s"),Request.Identity.Order,*Detail);
+                Order.Points.Reset();
+                Order.Goal=ALDCombatDirector::FootOf(Body);
+                Order.Acceptance=float(LDPathSteering::WaypointToleranceCm);
+                Order.PointIndex=0;
+                Order.BestProgress=0;
+                return true;
             }
             Order.Goal=Projected;
             // The owner's prediction stops within Acceptance of the projected Goal; the server stops within reach of the
@@ -1734,12 +1748,17 @@ bool ULDNavigationComponent::AdvanceCastPoint(ALDGameMode& Mode, ALDCharacter& B
     const FVector Foot=ALDCombatDirector::FootOf(Body);
     if (FVector::DistSquared2D(Foot,Order.Destination)>FMath::Square(Order.RangeCm))
     {
-        // Still walking; an arrival at the planned end that is still short of reach (an off-mesh point) cannot get closer.
+        // Still walking. CB-03: an arrival at the planned end still short of reach (no complete path into reach) is as
+        // close as the body gets, so it casts from there toward the aimed point; Combat clamps a ground point to the
+        // authored reach and a direction skill flies its own range.
         if (!Order.Points.IsEmpty() && !LDPathSteering::AtGoal(Body,Order.Goal,LDPathSteering::WaypointToleranceCm)) { return true; }
-        EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::NoCompletePath,true);
-        return true;
+        if (!Order.bEngaged)
+        {
+            UE_LOG(LogLDNav,Display,TEXT("LD_NAV_CAST_POINT_SHORT order=%u short_by=%.0f"),Order.Request.Identity.Order,
+                FVector::Dist2D(Foot,Order.Destination)-Order.RangeCm);
+        }
     }
-    // In reach: aim from where the body stands now at the aimed point.
+    // In reach (or as close as it gets): aim from where the body stands now at the aimed point.
     FLDCombatActionRequest Request=Order.Cast;
     FVector Direction;
     if (Request.Target.Kind==ELDCombatTargetKind::Point) { Request.Target.Point=Order.Destination; }

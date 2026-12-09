@@ -1226,7 +1226,7 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
                 View.ExpiresAtMs=Status.ExpiresAtServerMs;
                 View.Stacks=Status.Stacks;
             }
-            // Owner-only: who taunts never reaches any other observer through this view.
+            // The taunt is public (AppendObservedStatuses); its control blocks and who taunts (SourceSeat) stay in this view.
             if (LDControl::IsTaunted(Body->Taunt,NowMs))
             {
                 FLDCombatStatusView& TauntStatus=Out.Statuses.AddDefaulted_GetRef();

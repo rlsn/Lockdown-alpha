@@ -68,8 +68,10 @@ bool IsPublicStatusId(uint8 Id)
     case ELDDemoStatusId::Slow:
     case ELDDemoStatusId::StatBoost:
     case ELDDemoStatusId::Exposed:
+    case ELDDemoStatusId::Taunt:
     case ELDDemoStatusId::Disarm:
     case ELDDemoStatusId::Stun:
+    case ELDDemoStatusId::Empowered:
     case ELDDemoStatusId::Knockback:
     case ELDDemoStatusId::Silence:
     case ELDDemoStatusId::Burn:

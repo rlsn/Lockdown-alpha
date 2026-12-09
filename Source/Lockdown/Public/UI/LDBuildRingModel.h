@@ -164,6 +164,8 @@ namespace LDBuildRing
         TArray<FBatch> Batches;
         // Rerolls left (one count for every batch).
         int32 Rerolls=0;
+        // The stat points a skipped batch pays (CARDS.SkipPoints).
+        int32 SkipPoints=0;
         // A stocked shop: open in a rest (bShopOpen), shown disabled in the death wait.
         bool bShop=false;
         bool bShopOpen=false;

@@ -167,18 +167,17 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
         Order.Add(Index);
     }
     // The match's own order: delivered emblems decide, completed sprays only separate equal scores; the authoritative winner
-    // is always first (a timeout tie goes to whoever reached the score first).
-    Order.StableSort([this](int32 A,int32 B)
+    // is always first (a timeout tie goes to whoever reached the score first). FL-05: tied seats list by damage dealt, then seat.
+    const auto KeyOf=[this](int32 Index)
     {
-        const FSeat& L=Seats[A];const FSeat& R=Seats[B];
-        if(L.bWinner!=R.bWinner){return L.bWinner;}
-        if(L.TurfScore!=R.TurfScore){return L.TurfScore>R.TurfScore;}
-        return L.Sprays>R.Sprays;
-    });
+        const FSeat& Each=Seats[Index];
+        return LDHUD::FStandingKey{Each.bWinner,Each.TurfScore,Each.Sprays,Each.Damage,Each.Seat};
+    };
+    Order.StableSort([&KeyOf](int32 A,int32 B){return LDHUD::StandsBefore(KeyOf(A),KeyOf(B));});
     // FL-05: seats equal on every key share their place.
     {
         TArray<LDHUD::FStandingKey> Keys;
-        for(const int32 Index:Order){Keys.Add({Seats[Index].bWinner,Seats[Index].TurfScore,Seats[Index].Sprays});}
+        for(const int32 Index:Order){Keys.Add(KeyOf(Index));}
         Places=LDHUD::StandingPlaces(Keys);
     }
     const FSeat* Winner=WinnerSeat!=INDEX_NONE?&Seats[WinnerSeat]:nullptr;
