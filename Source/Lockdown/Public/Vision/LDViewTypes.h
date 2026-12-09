@@ -225,6 +225,9 @@ struct FLDObservedUnitView
     // CampMember only (spec §11.2/§11.3): its camp spawn's affix (ELDCampAffix) and whether it is the second-hand dealer.
     UPROPERTY() uint8 CampAffix = 0;
     UPROPERTY() bool bPeddler = false;
+    // CampMember only: a cosmetic variant (1..255) fixed for the member's life, picking its head dye and build so a
+    // crowd of one creature reads apart from above. 0 = the base look (contenders, or a member without a variant).
+    UPROPERTY() uint8 LookVariant = 0;
     // CampMember only: the native ids of its spawn's camp cards (at most LDCampGrowth::MaxCards) and the element its element
     // card holds (ELDDemoElement, 0 none). Public like the affix: anyone who sees the member sees what it carries.
     UPROPERTY() TArray<uint16> CampCards;

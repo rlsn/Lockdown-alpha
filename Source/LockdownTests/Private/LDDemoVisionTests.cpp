@@ -636,7 +636,7 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
     Exact(FLDObservedUnitView::StaticStruct(), {TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("StateRevision"), TEXT("AuthorizedFieldMask"),
         TEXT("Kind"), TEXT("Presentation"), TEXT("FeetCm"), TEXT("Facing"), TEXT("ActionCue"), TEXT("ActionCueAgeMs"), TEXT("ActionCueImpactDelayMs"), TEXT("HitLook"), TEXT("RecentHitAgePlusOneMs"), TEXT("RecentHitId"), TEXT("HitFlags"), TEXT("ActionAbility"), TEXT("ActionCast"), TEXT("ContenderId"), TEXT("CreatureId"),
         TEXT("Level"), TEXT("MilestoneTopMask"), TEXT("Health"), TEXT("DummyHitDamageP2"), TEXT("ShieldBar"), TEXT("MomentumBar"), TEXT("ActionComboStep"), TEXT("Statuses"), TEXT("Actives"),
-        TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"), TEXT("CampCards"), TEXT("CampCardElement"),
+        TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"), TEXT("LookVariant"), TEXT("CampCards"), TEXT("CampCardElement"),
         TEXT("CueFlags"), TEXT("EmpowerReady"), TEXT("EventCue"), TEXT("EventCueAgePlusOneMs"), TEXT("RecentCleanseAgePlusOneMs")});
     Exact(FLDObservedHitReceipt::StaticStruct(), {TEXT("MatchGeneration"), TEXT("ObserverLife"), TEXT("Generation"),
         TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("HitId"), TEXT("OccurredAtMs"), TEXT("HitLook"), TEXT("HitFlags")});
@@ -1491,6 +1491,47 @@ bool FLDDemoVisionActionCueTest::RunTest(const FString& Parameters)
     }
     TestFalse(TEXT("The two camp tiers look different"), ULDHumanoidVisualComponent::MonsterTint(uint8(ELDDemoMonsterId::MonsterScavenger))
         .Equals(ULDHumanoidVisualComponent::MonsterTint(uint8(ELDDemoMonsterId::MonsterGuardian)), .05f));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionCampLookVariantTest, "Lockdown.Rules.DemoVision.CampLookVariants",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoVisionCampLookVariantTest::RunTest(const FString& Parameters)
+{
+    // A crowd of one creature must read apart from a top-down camera: members differ in head dye and build.
+    for (const ELDDemoMonsterId Monster : {ELDDemoMonsterId::MonsterScavenger, ELDDemoMonsterId::MonsterGuardian, ELDDemoMonsterId::MonsterAdvisor})
+    {
+        FLinearColor Dye;
+        FVector Scale;
+        ULDHumanoidVisualComponent::MonsterVariant(uint8(Monster), 0, Dye, Scale);
+        TestTrue(TEXT("Variant 0 keeps the source look"), Dye.A == 0.f && Scale.Equals(FVector::OneVector));
+        TSet<uint32> Dyes;
+        float MinBuild = 2.f, MaxBuild = 0.f, MinHeight = 2.f, MaxHeight = 0.f;
+        for (int32 Variant = 1; Variant <= 255; ++Variant)
+        {
+            ULDHumanoidVisualComponent::MonsterVariant(uint8(Monster), uint8(Variant), Dye, Scale);
+            Dyes.Add(GetTypeHash(Dye.ToFColor(false)));
+            TestTrue(TEXT("Build is the same across the ground plane"), FMath::IsNearlyEqual(Scale.X, Scale.Y));
+            MinBuild = FMath::Min(MinBuild, float(Scale.X)); MaxBuild = FMath::Max(MaxBuild, float(Scale.X));
+            MinHeight = FMath::Min(MinHeight, float(Scale.Z)); MaxHeight = FMath::Max(MaxHeight, float(Scale.Z));
+        }
+        TestTrue(*FString::Printf(TEXT("Creature %d members wear at least six head looks (%d)"), int32(Monster), Dyes.Num()), Dyes.Num() >= 6);
+        TestTrue(*FString::Printf(TEXT("Creature %d builds span about ±30%% (%.2f..%.2f)"), int32(Monster), MinBuild, MaxBuild),
+            MinBuild <= .75f && MaxBuild >= 1.25f && MinBuild >= .70f && MaxBuild <= 1.30f);
+        TestTrue(*FString::Printf(TEXT("Creature %d heights stay within ±8%% so the tiers still read by height (%.2f..%.2f)"), int32(Monster), MinHeight, MaxHeight),
+            MinHeight >= .92f && MaxHeight <= 1.08f);
+    }
+    FLinearColor Dye;
+    FVector Scale;
+    ULDHumanoidVisualComponent::MonsterVariant(uint8(ELDDemoMonsterId::MonsterDean), 77, Dye, Scale);
+    TestTrue(TEXT("The Boss never varies"), Dye.A == 0.f && Scale.Equals(FVector::OneVector));
+    FString Error;
+    FLDObservedUnitView Contender = ContenderUnit();
+    Contender.LookVariant = 7;
+    TestFalse(TEXT("A contender carries no camp look variant"), LDObservation::ValidateUnit(Contender, Error));
+    FLDObservedUnitView Member = CampUnit();
+    Member.LookVariant = 200;
+    TestTrue(TEXT("A camp member may carry its look variant: ") + Error, LDObservation::ValidateUnit(Member, Error));
     return true;
 }
 

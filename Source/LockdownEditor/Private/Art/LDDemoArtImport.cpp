@@ -1349,6 +1349,22 @@ namespace
         return true;
     }
 
+    // A skinned body or garment whose base material lacks the skeletal-mesh usage cooks without its GPU-skin shaders and
+    // draws black in a packaged build, though the editor compiles the usage on demand and looks right.
+    bool ArtCheckSkinnedUsage(const TArray<FSkeletalMaterial>& Slots, const FString& Owner, FString& Error)
+    {
+        for (const FSkeletalMaterial& Slot : Slots)
+        {
+            const UMaterial* Base = Slot.MaterialInterface ? Slot.MaterialInterface->GetMaterial() : nullptr;
+            if (!Base || !Base->GetUsageByFlag(MATUSAGE_SkeletalMesh))
+            {
+                return ArtFail(Error, FString::Printf(TEXT("%s slot %s material %s is not marked for skeletal meshes; a packaged build draws it black."),
+                    *Owner, *Slot.MaterialSlotName.ToString(), Base ? *Base->GetPathName() : TEXT("<none>")));
+            }
+        }
+        return true;
+    }
+
     bool ArtReadAuthored(const FArtCharacterSpec& Spec, FLDArtCharacter& Body, TArray<UObject*>* Assets, FString& Error)
     {
         const FString Folder = FString(ArtCharacterRoot) + Spec.Id;
@@ -1356,7 +1372,7 @@ namespace
         USkeletalMesh* Mesh = ArtLoadAuthored<USkeletalMesh>(Folder, Spec.Mesh);
         if (!Mesh || !Mesh->GetSkeleton()) { return ArtFail(Error, FString::Printf(TEXT("Authored body %s has no mesh %s with a skeleton%s"), *Spec.Id, *Spec.Mesh, *Hint)); }
         if (!Spec.Source.IsEmpty() && !ArtImportedFromCurrentBytes(Mesh->GetAssetImportData(), Spec.Source, Mesh->GetPathName(), Error)) { return false; }
-        if (!ArtCheckAuthoredMaterials(Mesh->GetMaterials(), Folder, Spec.Id, Error)) { return false; }
+        if (!ArtCheckAuthoredMaterials(Mesh->GetMaterials(), Folder, Spec.Id, Error) || !ArtCheckSkinnedUsage(Mesh->GetMaterials(), Spec.Id, Error)) { return false; }
         if (Assets)
         {
             for (int32 LOD = 0; LOD < Mesh->GetLODNum(); ++LOD) { Mesh->GetLODInfo(LOD)->bAllowCPUAccess = true; }
@@ -1406,7 +1422,8 @@ namespace
             if (Want.bSkinned)
             {
                 Part.SkinnedMesh = ArtLoadAuthored<USkeletalMesh>(Folder, Want.Asset);
-                if (!Part.SkinnedMesh || !ArtCheckAuthoredMaterials(Part.SkinnedMesh->GetMaterials(), Folder, Owner, Error))
+                if (!Part.SkinnedMesh || !ArtCheckAuthoredMaterials(Part.SkinnedMesh->GetMaterials(), Folder, Owner, Error)
+                    || !ArtCheckSkinnedUsage(Part.SkinnedMesh->GetMaterials(), Owner, Error))
                 {
                     return Error.IsEmpty() ? ArtFail(Error, FString::Printf(TEXT("Authored body %s has no skinned part %s%s"), *Spec.Id, *Want.Asset, *Hint)) : false;
                 }

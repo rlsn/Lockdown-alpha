@@ -8348,7 +8348,7 @@
       "icon_id": "icon_monster_advisor",
       "id": "monster_advisor",
       "name_key": "monster_advisor.name",
-      "name_text": "催毕设的导师",
+      "name_text": "雾港地头蛇",
       "namespace": "DemoContent"
     },
     {
@@ -8357,7 +8357,7 @@
       "icon_id": "icon_monster_agent",
       "id": "monster_agent",
       "name_key": "monster_agent.name",
-      "name_text": "带你看房的中介",
+      "name_text": "放高利贷的打手",
       "namespace": "DemoContent"
     },
     {
@@ -8366,7 +8366,7 @@
       "icon_id": "icon_monster_auditor",
       "id": "monster_auditor",
       "name_key": "monster_auditor.name",
-      "name_text": "突击检查的审计",
+      "name_text": "收保护费的二当家",
       "namespace": "DemoContent"
     },
     {
@@ -8375,7 +8375,7 @@
       "icon_id": "icon_monster_client",
       "id": "monster_client",
       "name_key": "monster_client.name",
-      "name_text": "要你改稿的甲方",
+      "name_text": "码头赌档老千",
       "namespace": "DemoContent"
     },
     {
@@ -8384,7 +8384,7 @@
       "icon_id": "icon_monster_courier",
       "id": "monster_courier",
       "name_key": "monster_courier.name",
-      "name_text": "催单的骑手",
+      "name_text": "偷外卖的摩的佬",
       "namespace": "DemoContent"
     },
     {
@@ -8402,7 +8402,7 @@
       "icon_id": "icon_monster_director",
       "id": "monster_director",
       "name_key": "monster_director.name",
-      "name_text": "年终绩效总监",
+      "name_text": "走私船大飞哥",
       "namespace": "DemoContent"
     },
     {
@@ -8411,7 +8411,7 @@
       "icon_id": "icon_monster_final_client",
       "id": "monster_final_client",
       "name_key": "monster_final_client.name",
-      "name_text": "终审大甲方",
+      "name_text": "黑市大庄家",
       "namespace": "DemoContent"
     },
     {
@@ -8420,16 +8420,16 @@
       "icon_id": "icon_monster_guard",
       "id": "monster_guard",
       "name_key": "monster_guard.name",
-      "name_text": "轮班的保安",
+      "name_text": "看场子的门神",
       "namespace": "DemoContent"
     },
     {
       "description_key": "monster_guardian.description",
-      "description_text": "更耐打、出手更重的大野怪，一拳一个办卡：不会主动出手，被打后反击；追得太远就回位。",
+      "description_text": "更耐打、出手更重的大野怪，一拳一个收账：不会主动出手，被打后反击；追得太远就回位。",
       "icon_id": "icon_monster_guardian",
       "id": "monster_guardian",
       "name_key": "monster_guardian.name",
-      "name_text": "追着办卡的私教",
+      "name_text": "光膀收账佬",
       "namespace": "DemoContent"
     },
     {
@@ -8438,7 +8438,7 @@
       "icon_id": "icon_monster_promoter",
       "id": "monster_promoter",
       "name_key": "monster_promoter.name",
-      "name_text": "拉群的地推",
+      "name_text": "贴牛皮癣的飞仔",
       "namespace": "DemoContent"
     },
     {
@@ -8447,16 +8447,16 @@
       "icon_id": "icon_monster_property",
       "id": "monster_property",
       "name_key": "monster_property.name",
-      "name_text": "坐镇的物业主任",
+      "name_text": "霸占码头的包租公",
       "namespace": "DemoContent"
     },
     {
       "description_key": "monster_scavenger.description",
-      "description_text": "三只一组的小野怪：不主动理你，你一打她们一起回你；追得太远就回位。",
+      "description_text": "三只一组的小野怪：不主动理你，你一打他们一起围上来干你；追得太远就回位。",
       "icon_id": "icon_monster_scavenger",
       "id": "monster_scavenger",
       "name_key": "monster_scavenger.name",
-      "name_text": "已读不回的 HR",
+      "name_text": "炸街鬼火仔",
       "namespace": "DemoContent"
     },
     {

@@ -1,0 +1,51 @@
+=== small_biker ===
+Model Information:
+* title:	Biker
+* source:	https://sketchfab.com/3d-models/biker-4f4409e8093f48b599416881b44cdab6
+* author:	artrobot (https://sketchfab.com/artrobot)
+
+Model License:
+* license type:	CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)
+* requirements:	Author must be credited. No commercial use.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Biker" (https://sketchfab.com/3d-models/biker-4f4409e8093f48b599416881b44cdab6) by artrobot (https://sketchfab.com/artrobot) licensed under CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)
+=== medium_musculo ===
+Model Information:
+* title:	Gangster Dealer Musculo
+* source:	https://sketchfab.com/3d-models/gangster-dealer-musculo-1eed0758ec3d45a7ae5613db8b59eb7b
+* author:	EntropyNine (https://sketchfab.com/entropy9ine)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Gangster Dealer Musculo" (https://sketchfab.com/3d-models/gangster-dealer-musculo-1eed0758ec3d45a7ae5613db8b59eb7b) by EntropyNine (https://sketchfab.com/entropy9ine) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+=== elite_street_gangster ===
+Model Information:
+* title:	Street Gangster | Realistic 3D Character Model
+* source:	https://sketchfab.com/3d-models/street-gangster-realistic-3d-character-model-ff784828aa0541a6a225711cd6230398
+* author:	PropShop™ (https://sketchfab.com/syedabbas0815)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Street Gangster | Realistic 3D Character Model" (https://sketchfab.com/3d-models/street-gangster-realistic-3d-character-model-ff784828aa0541a6a225711cd6230398) by PropShop™ (https://sketchfab.com/syedabbas0815) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+
+=== Use in Lockdown ===
+Imported as authored camp bodies under Content/Lockdown/Art/Characters/<id>/; the original downloads are not committed.
+* biker    -> low camp tier (CC-BY-NC-4.0: non-commercial only; a commercial release needs it replaced or relicensed)
+* musculo  -> high camp tier (CC-BY-4.0)
+* gangster -> elite camp tier (CC-BY-4.0)
+
+Modifications (2026-12-09/10):
+* All: exported from Blender with the bind pose kept and bone scale baked to centimetres; retargeted to Quaternius
+  Universal Animation Library clips (CC0) for the seven camp states; new materials with the camp Tint/Flash
+  parameters; a head-dye mask texture drawn over the source atlas (bandana, cap and face scarf, hair).
+* biker: numbered glTF bone suffixes removed (Hips_02 -> Hips).
+* musculo: decimated from 42.9k to 13.5k triangles; core CC_Base_* bones renamed to Mixamo names; sunglasses skinned
+  to the head.
+* gangster: the unrigged source mesh was bound to the Quaternius UE Manny skeleton with automatic weights.

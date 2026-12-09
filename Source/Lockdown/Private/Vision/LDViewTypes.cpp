@@ -237,7 +237,7 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
         if (Kind == uint8(ELDObservedUnitKind::Contender)) { Ar << Unit.ContenderId; }
         else
         {
-            Ar << Unit.CreatureId << Unit.CampAffix << Unit.bPeddler << Unit.CampCardElement;
+            Ar << Unit.CreatureId << Unit.CampAffix << Unit.bPeddler << Unit.LookVariant << Unit.CampCardElement;
             uint8 Cards = uint8(FMath::Min(Unit.CampCards.Num(), 255));
             Ar << Cards;
             if (Ar.IsError() || Cards > LDCampGrowth::MaxCards) { return false; }
@@ -452,7 +452,7 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
     { return FailObservation(Error, TEXT("Observed field authorization is not the complete applicable set for this unit kind.")); }
     if (Contender
         ? Unit.Presentation >= MaxPresentations || !Unit.ContenderId.IsValid() || Unit.CreatureId != 0 || Unit.Level == 0
-            || Unit.CampAffix != 0 || Unit.bPeddler || !Unit.CampCards.IsEmpty() || Unit.CampCardElement != 0
+            || Unit.CampAffix != 0 || Unit.bPeddler || Unit.LookVariant != 0 || !Unit.CampCards.IsEmpty() || Unit.CampCardElement != 0
         : Unit.Presentation != 0 || Unit.ContenderId.IsValid() || !IsPublicCreatureId(Unit.CreatureId) || Unit.Level != 0
             || Unit.CampAffix > uint8(ELDCampAffix::Audit) || (Unit.bPeddler && (Unit.CampAffix != 0 || !Unit.CampCards.IsEmpty()))
             || Unit.CampCards.Num() > LDCampGrowth::MaxCards || Unit.CampCards.Contains(uint16(0))
