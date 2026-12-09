@@ -225,6 +225,59 @@ bool FLDSkillReachAreaTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// Area grows what an area reaches: 引力's centre pull still reaches the centre from the grown edge (its fling stays), and
+// 传染's next jump looks as much farther.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillAreaReachTest, "Lockdown.Rules.SkillArchitecture.AreaReach",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillAreaReachTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCompileGoldenDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const auto Card = [&Content](const TCHAR* Id)
+    { return Content->Get().Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }); };
+    const auto Blank = [&Content](const TCHAR* Id)
+    { return Content->Get().Abilities.FindByPredicate([Id](const FLDDemoAbilityDefinition& Row) { return Row.Id == Id; }); };
+    const auto CmOf = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
+    const auto Row = [](const FLDCombatActiveTerms& Terms, ELDDemoEffectOp Op)
+    { return Terms.Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == Op; }); };
+    const FLDDemoCardDefinition* Gravity = Card(TEXT("build_gravity"));
+    const FLDDemoCardDefinition* Contagion = Card(TEXT("build_contagion"));
+    const FLDDemoCardDefinition* Bulk = Card(TEXT("build_bulk"));
+    const FLDDemoAbilityDefinition* Ground = Blank(TEXT("craft_q_ground"));
+    const FLDDemoAbilityDefinition* Locked = Blank(TEXT("craft_q_targeted"));
+    if (!TestTrue(TEXT("The fixture has the cards and the skills"), Gravity && Contagion && Bulk && Ground && Locked)) { return false; }
+    FString Error;
+    FLDCombatActiveTerms Plain, Grown;
+    if (!TestTrue(TEXT("引力 compiles with and without 膀大腰圆: ") + Error,
+        Compile(*Content, *Ground, {Gravity}, false, Plain, Error) && Compile(*Content, *Ground, {Gravity, Bulk}, false, Grown, Error))) { return false; }
+    const FLDDemoEffectDefinition* PlainZone = Row(Plain, ELDDemoEffectOp::Zone);
+    const FLDDemoEffectDefinition* GrownZone = Row(Grown, ELDDemoEffectOp::Zone);
+    const FLDDemoEffectDefinition* PlainPush = Row(Plain, ELDDemoEffectOp::Knockback);
+    const FLDDemoEffectDefinition* GrownPush = Row(Grown, ELDDemoEffectOp::Knockback);
+    if (!TestTrue(TEXT("Both carry the zone, the push and the centre pull"), PlainZone && GrownZone && PlainPush && GrownPush
+        && Plain.PullTerms.IsSet() && Grown.PullTerms.IsSet())) { return false; }
+    const double Ratio = CmOf(GrownZone->RadiusCm) / CmOf(PlainZone->RadiusCm);
+    TestTrue(FString::Printf(TEXT("The centre pull grows with the zone (x%.3f)"), Ratio), Ratio > 1.01
+        && FMath::IsNearlyEqual(CmOf(Grown.PullTerms->DistanceCm), CmOf(Plain.PullTerms->DistanceCm) * Ratio, .01));
+    TestTrue(TEXT("The push it turns grows by the same length (the fling stays)"),
+        FMath::IsNearlyEqual(CmOf(GrownPush->DistanceCm) - CmOf(Grown.PullTerms->DistanceCm),
+            CmOf(PlainPush->DistanceCm) - CmOf(Plain.PullTerms->DistanceCm), .01));
+
+    FLDCombatActiveTerms Chain, Wider;
+    if (!TestTrue(TEXT("传染 compiles with and without 膀大腰圆: ") + Error,
+        Compile(*Content, *Locked, {Contagion}, false, Chain, Error) && Compile(*Content, *Locked, {Contagion, Bulk}, false, Wider, Error))) { return false; }
+    const FLDDemoEffectDefinition* Jump = Row(Chain, ELDDemoEffectOp::ChainBounce);
+    const FLDDemoEffectDefinition* Far = Row(Wider, ELDDemoEffectOp::ChainBounce);
+    TestTrue(TEXT("传染 looks farther for its next body"), Jump && Far && CmOf(Far->RadiusCm) > CmOf(Jump->RadiusCm) * 1.01
+        && FMath::IsNearlyEqual(CmOf(Far->RadiusCm) / CmOf(Jump->RadiusCm), double(Wider.AreaBp) / double(Chain.AreaBp), .001));
+    int32 Offending = INDEX_NONE;
+    const FLDDemoAbilityValues* Values = Content->FindValues(*Locked, GoldenLevel);
+    TestTrue(TEXT("An area card acts on a locked skill that chains"), Values
+        && LDSkillCraft::Legal(Locked->Target.Mode, *Values, {Contagion, Bulk}, Offending));
+    return true;
+}
+
 // "效果变大" / "效果 60%" scales every value but the direct damage the package multiplier carries.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillScaleEffectsTest, "Lockdown.Rules.SkillArchitecture.ScaleEffects",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

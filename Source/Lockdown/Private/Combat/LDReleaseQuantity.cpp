@@ -21,6 +21,8 @@ TConstArrayView<LDQuantity::FCmField> LDQuantity::EffectFields(ELDDemoEffectOp O
     // The board, the stake and the reaches of what a shield or an ended creation releases.
     case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::CreationBurst:
     case ELDDemoEffectOp::ShieldStore: return MakeArrayView(Radius);
+    // How far a chain looks for its next body.
+    case ELDDemoEffectOp::ChainBounce: return MakeArrayView(Radius);
     case ELDDemoEffectOp::Tape: return MakeArrayView(Length);
     case ELDDemoEffectOp::GroundImpact: case ELDDemoEffectOp::ContactTrap: return MakeArrayView(Ringed);
     case ELDDemoEffectOp::Bag: return MakeArrayView(Created);

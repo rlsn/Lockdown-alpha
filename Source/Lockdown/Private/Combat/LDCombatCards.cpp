@@ -196,6 +196,19 @@ void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 Ar
     const auto Scale=[AreaBp](FLDDemoRational& Cm) { if (Cm.Numerator>0) { Cm=ScaleRational(Cm,AreaBp); } };
     LDQuantity::ForEachTarget(ELDQty::Area,Terms.Target,Scale);
     LDQuantity::ForEachEffect(ELDQty::Area,Terms.Values,[&Scale](FLDDemoEffectDefinition&, FLDDemoRational& Cm) { Scale(Cm); });
+    // A pull toward the centre still reaches the centre from the grown edge: it pulls as much farther, and the push it turns
+    // grows by the same length (what the push flings past the pull stays as it was).
+    if (Terms.PullTerms.IsSet() && Terms.PullTerms->bCenterOnly && Terms.PullTerms->DistanceCm.Numerator>0 && AreaBp>10000)
+    {
+        const FLDDemoRational Added=ScaleRational(Terms.PullTerms->DistanceCm,AreaBp-10000);
+        Terms.PullTerms->DistanceCm=ScaleRational(Terms.PullTerms->DistanceCm,AreaBp);
+        for (FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+        {
+            FLDDemoRational& Push=Effect.DistanceCm;
+            if (Effect.GetOp()!=ELDDemoEffectOp::Knockback || Push.Denominator<=0 || Added.Denominator<=0) { continue; }
+            Push=Reduce(Push.Numerator*Added.Denominator+Added.Numerator*Push.Denominator,Push.Denominator*Added.Denominator);
+        }
+    }
 }
 
 ELDCombatElement LDCombatSourceRules::ReleaseElement(const FLDDemoAbilityValues& Values)
