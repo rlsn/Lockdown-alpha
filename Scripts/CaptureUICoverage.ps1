@@ -13,7 +13,7 @@ param([string]$EngineRoot,[string]$PackageRoot,[ValidateSet('Frontend','Match','
     [string]$RecordGame)
 # Rendered review captures for the UI coverage list (docs/systems/VISION_AND_UI.md 表现层覆盖清单): the frontend pages
 # (main menu, how to play, codex, start page, settings tabs, exit confirmation) and a solo Listen Host room (Lobby, opening
-# rest, field HUD, held scoreboard, in-match menu, settings, final field, results and an inspected seat) at 1920x1080
+# rest, field HUD, own commission, held scoreboard, in-match menu, settings, final field, results and an inspected seat) at 1920x1080
 # with 100% text; -AllSizes adds 1280x720 and 125% text. The host skips stage countdowns with the DEV AdvanceCountdown op. Presentation evidence only: the images are for a person to look at; the
 # report only proves the run reached every page.
 . (Join-Path $PSScriptRoot 'Common.ps1')

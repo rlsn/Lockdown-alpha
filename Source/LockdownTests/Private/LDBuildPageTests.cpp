@@ -101,6 +101,37 @@ FLDProgressionView PageFixtureView(const FLDDemoContentDefinitions& Content)
     }
     return View;
 }
+// Adds an owned copy of the build card Card installed on the skill in Slot (its first element choice), as a new last serial
+// (OutSerial). False when growth's install rule refuses it there.
+bool PageAddOnSlot(const FLDDemoContentDefinitions& Content,FLDProgressionView& View,FName Card,uint8 Slot,uint16& OutSerial)
+{
+    const FLDActiveSlotView* Active=View.Actives.FindByPredicate([Slot](const FLDActiveSlotView& Each){return Each.Slot==Slot;});
+    const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(&Content,Card);
+    if(!Active||!Definition||Definition->Form!=ELDCardForm::Build){return false;}
+    FLDCardTarget Target;Target.Kind=ELDCardTargetKind::Skill;Target.Active=Active->DefinitionId;
+    Target.Element=Definition->ChooseElements.IsEmpty()?ELDDemoElement::None:Definition->ChooseElements[0];
+    if(LDProgression::CheckInstall(Content,LDProgression::BuildFromView(Content,View),Card,Target).Reason!=ELDGrowthReason::None){return false;}
+    uint16 Serial=1;
+    for(const FLDCardInstanceView& Each:View.Cards){Serial=FMath::Max<uint16>(Serial,uint16(Each.Serial+1));}
+    FLDCardInstanceView& Owned=View.Cards.AddDefaulted_GetRef();Owned.Serial=Serial;Owned.DefinitionId=Card;
+    Owned.Target.Kind=Target.Kind;Owned.Target.Active=Target.Active;Owned.Target.Element=Target.Element;
+    OutSerial=Serial;
+    return true;
+}
+// Sets the allocated points of the stat Card names so the view's own milestone points of that stat sit exactly on the first
+// tier: one point less loses it. False when its installed cards alone pass the tier.
+bool PageSitOnTier1(FLDProgressionView& View,const FLDDemoContentDefinitions& Content,FName Card)
+{
+    const FString StatId=LDHUD::CardStatId(&Content,Card);
+    ELDMilestoneStat Milestone=ELDMilestoneStat::Count;
+    FLDStatPointsView* Row=View.StatPoints.FindByPredicate([&StatId](const FLDStatPointsView& Each){return Each.StatId==FName(*StatId);});
+    if(!LDMilestones::StatOf(StatId,Milestone)||!Row){return false;}
+    const int32 Tier1=int32(Content.Parameters.Milestone.Tier1Points);
+    const int32 Points=Row->Points+Tier1-LDHUD::OwnMilestonePoints(View,Content).Of(Milestone);
+    if(Points<0){return false;}
+    Row->Points=Points;
+    return LDHUD::OwnMilestonePoints(View,Content).Of(Milestone)==Tier1;
+}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildPageLayoutTest,"Lockdown.Rules.BuildPageLayout",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -640,6 +671,111 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
                 Page->DropAt(ULDWorkshop::FHit());
                 TestTrue(TEXT("The same drag again commits the uninstall"),Sent.Num()==Before+1&&Sent.Last().Kind==ELDBuildCommandKind::UninstallCard);
                 Answer();
+            }
+        }
+    }
+
+    // FB-03, the other paths that return a card: a delivery Q cannot keep a card under, the 非攻击 toggle returning a card that
+    // needs damage, and a move to W leaving a card on Q without its term each ask first when that card's stat sits exactly on
+    // the tier. A stat refund (the open page's wheel and right click) is judged by the same rule.
+    {
+        LDProgression::FBuildContext RestContext;RestContext.Stage=LDProgression::EMatchStage::Rest;RestContext.LifePhase=ELDLifePhase::Alive;
+        TArray<FName> BuildCards;
+        for(const FLDDemoCardDefinition& Card:Content.Cards){if(Card.Form==ELDCardForm::Build){BuildCards.Add(FName(*Card.Id));}}
+        const auto AsksFirst=[&](const FString& What,const FLDProgressionView& Case,const LDWorkshop::FBuildChange& Change,const TFunction<void()>& Try)
+        {
+            TestTrue(What+TEXT(": growth's rule names the tier it loses and the card it returns"),Change.bApplies&&!Change.Lost.IsEmpty()&&Change.Returned>=1);
+            View=Case;Input.Progression=&View;Show();
+            Page->ArmedLoss.Reset();Lines.Reset();
+            const int32 Before=Sent.Num();
+            Try();
+            TestTrue(What+TEXT(": the first try asks and sends nothing"),Sent.Num()==Before
+                &&Lines.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("将失去"));}));
+            Page->ArmedLoss.Reset();
+        };
+        // A delivery for Q that cannot carry a build card Q holds.
+        bool bDelivery=false;
+        for(int32 Pick=0;Pick<BuildCards.Num()&&!bDelivery;++Pick)
+        {
+            FLDProgressionView Case=PageFixtureView(Content);uint16 Serial=0;
+            if(!PageAddOnSlot(Content,Case,BuildCards[Pick],0,Serial)){continue;}
+            const FLDGrowthBuild Current=LDProgression::BuildFromView(Content,Case);
+            for(const ELDDemoTargetMode Mode:{ELDDemoTargetMode::GroundPoint,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::Unit,ELDDemoTargetMode::Self})
+            {
+                const FName Delivery=LDProgression::CraftedRow(Content,0,Mode);
+                FLDGrowthBuild After;FName Replaced;TArray<uint16> Reclaimed;
+                if(Delivery.IsNone()||LDProgression::ApplySetDelivery(Content,Current,0,Delivery,RestContext,After,Replaced,Reclaimed)!=ELDGrowthReason::None
+                    ||!Reclaimed.Contains(Serial)||!PageSitOnTier1(Case,Content,BuildCards[Pick])){continue;}
+                bDelivery=true;
+                AsksFirst(TEXT("A delivery change"),Case,LDWorkshop::DeliveryChange(Case,Content,RestContext,0,Delivery),[&]()
+                {
+                    Page->Click(ULDWorkshop::FHit{EHit::Deliveries,1,INDEX_NONE},false);
+                    const LDHUD::FDeliveryPicker* Picker=Page->PickerOf(1);
+                    const int32 Choice=Picker?Picker->Options.IndexOfByPredicate([Delivery](const LDHUD::FDeliveryOption& Listed){return Listed.Row==Delivery;})
+                        :INDEX_NONE;
+                    if(TestTrue(TEXT("Q's delivery tree lists that delivery"),Choice!=INDEX_NONE)){Page->Click(ULDWorkshop::FHit{EHit::Choice,INDEX_NONE,Choice},false);}
+                });
+                Page->CloseTree();
+                break;
+            }
+        }
+        TestTrue(TEXT("The catalog has a delivery for Q that returns a build card Q can hold"),bDelivery);
+        // The 非攻击 toggle on Q returning a build card that needs damage.
+        bool bToggle=false;
+        for(int32 Pick=0;Pick<BuildCards.Num()&&!bToggle;++Pick)
+        {
+            FLDProgressionView Case=PageFixtureView(Content);uint16 Serial=0;
+            if(!PageAddOnSlot(Content,Case,BuildCards[Pick],0,Serial)){continue;}
+            FLDGrowthBuild After;TArray<uint16> Reclaimed;
+            if(LDProgression::ApplySetNonAttack(Content,LDProgression::BuildFromView(Content,Case),0,true,RestContext,After,Reclaimed)!=ELDGrowthReason::None
+                ||!Reclaimed.Contains(Serial)||!PageSitOnTier1(Case,Content,BuildCards[Pick])){continue;}
+            bToggle=true;
+            AsksFirst(TEXT("The 非攻击 toggle"),Case,LDWorkshop::NonAttackChange(Case,Content,RestContext,0,true),
+                [&](){Page->Click(ULDWorkshop::FHit{EHit::Toggle,1,INDEX_NONE},false);});
+        }
+        TestTrue(TEXT("The catalog has a build card Q returns when it turns 非攻击"),bToggle);
+        // A build card moved from Q to W whose term another card on Q needs: that card goes back.
+        bool bMove=false;
+        const FName WActive=PageFixtureView(Content).Actives[1].DefinitionId;
+        for(int32 Mover=0;Mover<BuildCards.Num()&&!bMove;++Mover)
+        {
+            FLDProgressionView WithMover=PageFixtureView(Content);uint16 MoverSerial=0;
+            if(!PageAddOnSlot(Content,WithMover,BuildCards[Mover],0,MoverSerial)){continue;}
+            const FLDDemoCardDefinition* MoverCard=LDHUD::CardDefinitionOf(&Content,BuildCards[Mover]);
+            FLDCardTarget OnW;OnW.Kind=ELDCardTargetKind::Skill;OnW.Active=WActive;
+            OnW.Element=MoverCard->ChooseElements.IsEmpty()?ELDDemoElement::None:MoverCard->ChooseElements[0];
+            for(int32 Left=0;Left<BuildCards.Num()&&!bMove;++Left)
+            {
+                const FLDDemoCardDefinition* LeftCard=LDHUD::CardDefinitionOf(&Content,BuildCards[Left]);
+                FLDProgressionView Case=WithMover;uint16 LeftSerial=0;
+                if(!LeftCard||LeftCard->RequiresMask==0||!PageAddOnSlot(Content,Case,BuildCards[Left],0,LeftSerial)){continue;}
+                FLDGrowthBuild After;
+                if(LDProgression::ApplyInstallCard(Content,LDProgression::BuildFromView(Content,Case),MoverSerial,OnW,RestContext,After)!=ELDGrowthReason::None){continue;}
+                const FLDCardInstance* Kept=After.FindCard(LeftSerial);
+                if((Kept&&Kept->IsInstalled())||!PageSitOnTier1(Case,Content,BuildCards[Left])){continue;}
+                bMove=true;
+                AsksFirst(TEXT("A move to another skill"),Case,LDWorkshop::InstallChange(Case,Content,RestContext,MoverSerial,OnW,0),[&]()
+                {
+                    const int32 WHost=Page->View().Hosts.IndexOfByPredicate([](const LDBuildRing::FHost& Each){return Each.Column==LDHUD::EStorageColumn::SlotW;});
+                    Page->Selected=LDHUD::CardKey(BuildCards[Mover],MoverSerial);
+                    Page->Click(ULDWorkshop::FHit{EHit::Row,WHost,INDEX_NONE},false);
+                });
+                Page->Selected=NAME_None;
+            }
+        }
+        TestTrue(TEXT("The catalog has a move from Q to W that returns a card left on Q"),bMove);
+        // A stat refund: one point off the tier names it; one point above the tier names none.
+        {
+            FLDProgressionView Case=PageFixtureView(Content);
+            if(TestTrue(TEXT("The fixture's body card stat sits on the first tier"),PageSitOnTier1(Case,Content,Body[1])))
+            {
+                const FName StatId(*LDHUD::CardStatId(&Content,Body[1]));
+                const LDWorkshop::FBuildChange Off=LDWorkshop::RefundChange(Case,Content,StatId,1);
+                TestTrue(TEXT("A refund off the tier names it"),Off.bApplies&&!Off.Lost.IsEmpty()&&Off.Returned==0);
+                FLDStatPointsView* Points=Case.StatPoints.FindByPredicate([&StatId](const FLDStatPointsView& Each){return Each.StatId==StatId;});
+                if(Points){++Points->Points;}
+                const LDWorkshop::FBuildChange Kept=LDWorkshop::RefundChange(Case,Content,StatId,1);
+                TestTrue(TEXT("A refund that keeps the tier names none"),Kept.bApplies&&Kept.Lost.IsEmpty());
             }
         }
     }
