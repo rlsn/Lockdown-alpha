@@ -634,6 +634,11 @@ bool FLDWorldFeedbackOutcomeWordsTest::RunTest(const FString& Parameters)
     Frame.Revision=8;Frame.SampledAtServerSec=1.45;Frame.Units[0].EventCue=LDObservation::EventResisted;Frame.Units[0].EventCueAgePlusOneMs=10;
     TestTrue(TEXT("Another body event kind on the unit floats its own word"),
         WorldFeedbackTestIs(WorldFeedbackTestObserve(Tracker,Sample),{{EKind::Resisted,1}}));
+    // CB-06: a visible body the server moved off stuck ground floats "脱困".
+    Frame.Revision=9;Frame.SampledAtServerSec=1.5;Frame.Units[0].EventCue=LDObservation::EventRelocated;Frame.Units[0].EventCueAgePlusOneMs=10;
+    const FWorldFeedbackTestEvents Moved=WorldFeedbackTestObserve(Tracker,Sample);
+    TestTrue(TEXT("A relocated visible body floats the unstuck word"),WorldFeedbackTestIs(Moved,{{EKind::Relocated,1}})&&!Moved[0].bOwn
+        &&LDWorldFeedback::Text(Moved[0])==LDTerms::Relocated);
 
     // CB-05: the own basic that lost sight of its target floats "未命中" once.
     Combat.Cues.LastMissAtMs=Sample.NowMs-30;
@@ -648,6 +653,19 @@ bool FLDWorldFeedbackOutcomeWordsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A dash clamped to nothing tells the own body why it did not move"),
         WorldFeedbackTestIs(Stopped,{{EKind::DashStopped,1}})&&Stopped[0].bOwn&&LDWorldFeedback::Text(Stopped[0])==LDTerms::DashStopped);
     TestTrue(TEXT("The same stop floats only once"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldFeedbackOffChromeTest,"Lockdown.Rules.WorldFeedback.OffChrome",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDWorldFeedbackOffChromeTest::RunTest(const FString& Parameters)
+{
+    // UI-18: a float on the HUD chrome takes the shortest straight step off it, within its reach; a clear one stays.
+    const TArray<FBox2D> Chrome={FBox2D(FVector2D(0.,900.),FVector2D(1920.,1080.))};
+    const FVector2D Screen(1920.,1080.);
+    TestEqual(TEXT("A float clear of the chrome stays"),LDWorldFeedback::OffChrome(FBox2D(FVector2D(900.,500.),FVector2D(960.,530.)),Chrome,140.,Screen),FVector2D::ZeroVector);
+    const FVector2D Up=LDWorldFeedback::OffChrome(FBox2D(FVector2D(900.,890.),FVector2D(960.,920.)),Chrome,140.,Screen);
+    TestTrue(TEXT("A float dipping into the bottom band steps up just above it"),Up.X==0.&&Up.Y<0.&&920.+Up.Y<=900.&&Up.Y>-40.);
+    TestEqual(TEXT("A float deep inside the chrome stays put rather than leave the screen or step past its reach"),
+        LDWorldFeedback::OffChrome(FBox2D(FVector2D(900.,1040.),FVector2D(960.,1070.)),Chrome,60.,Screen),FVector2D::ZeroVector);
     return true;
 }
 #endif

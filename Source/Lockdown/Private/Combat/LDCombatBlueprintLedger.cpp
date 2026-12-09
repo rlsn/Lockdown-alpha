@@ -34,6 +34,7 @@ bool IsGameplayRefusal(ELDCombatReject Reason)
     case ELDCombatReject::LockMissOutOfRange:
     case ELDCombatReject::LockMissBlocked:
     case ELDCombatReject::LockMissBroken:
+    case ELDCombatReject::TargetUnlockable:
         return true;
     default:
         return false;

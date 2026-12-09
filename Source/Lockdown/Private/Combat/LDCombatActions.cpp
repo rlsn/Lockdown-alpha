@@ -1149,7 +1149,7 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
         else if (!ResolveUnitTarget(Record,*Actor,Request.Target,Action.TargetBody,Action.TargetPoint,Reject)) { return Refuse(Reject); }
         // lock_break: an unlockable body cannot be locked.
         if (const FLDBodyCombatState* Locked=FindBody(Action.TargetBody); Locked && Locked->UnlockableUntilMs>Now)
-        { return Refuse(ELDCombatReject::TargetUnavailable); }
+        { return Refuse(ELDCombatReject::TargetUnlockable); }
         double RangeCm=0;
         if (!CastRangeCm(*Body,*TargetDef,RangeCm,Error)) { return false; }
         if (FVector::Dist2D(Foot,Action.TargetPoint)>RangeCm) { return Refuse(ELDCombatReject::OutOfRange); }

@@ -500,6 +500,8 @@ private:
     bool bOwnLowHealth=false;
     FLinearColor OwnLowHealthInk=FLinearColor::Transparent;
     int32 KillMomentVictimSeat=INDEX_NONE;
+    // The names under the K.O.'s two plates (the own name, the victim's).
+    FString KillMomentKillerName,KillMomentVictimName;
     double LevelFlipAt=-1.;
     int32 LevelFlipLevel=0;
     int64 LevelFlipPoints=0;
@@ -637,6 +639,11 @@ private:
     uint32 GuideFinishedMatch=0;
     // Layer ①: own K.O.s waiting for the centre (a stage title card or an earlier K.O. holds it), by victim seat.
     TArray<int32> PendingKillSeats;
+    // The victims' roster names, alongside PendingKillSeats.
+    TArray<FString> PendingKillNames;
+    // FL-10: the own kills seen in the current field segment (key: match << 8 | segment).
+    uint64 OwnKillSegmentKey=0;
+    int64 OwnKillsInSegment=0;
     // The winner moment (APP_SPEC §7 胜者时刻, ALDPlayerController::ActiveWinnerMoment) owns the screen: layers ①②③ and the
     // death panel stand aside while it runs.
     bool WinnerMomentActive() const;

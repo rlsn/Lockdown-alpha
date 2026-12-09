@@ -119,10 +119,15 @@ bool FLDCombatRefusalFeedbackTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("After the window a refusal sounds again"),Out==TArray<ELDAudioCue>({ELDAudioCue::UIReject}));
     Out.Reset();
     Tracker.ObserveCombatRefusal(BurstReceipt(4,ELDCombatEntry::Basic,ELDCombatPhase::Rejected,ELDCombatReject::OutOfRange),4,1,20.,Out);
+    TestTrue(TEXT("A refused basic attack the player pressed sounds the reject cue"),Out==TArray<ELDAudioCue>({ELDAudioCue::UIReject}));
+    Out.Reset();
     Tracker.ObserveCombatRefusal(BurstReceipt(5,ELDCombatEntry::E,ELDCombatPhase::Rejected,ELDCombatReject::Cancelled),4,1,21.,Out);
     Tracker.ObserveCombatRefusal(BurstReceipt(6,ELDCombatEntry::E,ELDCombatPhase::Accepted,ELDCombatReject::None),4,1,22.,Out);
     Tracker.ObserveCombatRefusal(BurstReceipt(7,ELDCombatEntry::E,ELDCombatPhase::Rejected,ELDCombatReject::Cooldown),3,1,23.,Out);
-    TestTrue(TEXT("A basic, a cancel, an acceptance and another match's refusal stay quiet"),Out.IsEmpty());
+    FLDCombatActionReceipt NavBasic=BurstReceipt(9,ELDCombatEntry::Basic,ELDCombatPhase::Rejected,ELDCombatReject::OutOfRange);
+    NavBasic.Origin=ELDCombatRequestOrigin::Nav;
+    Tracker.ObserveCombatRefusal(NavBasic,4,1,24.,Out);
+    TestTrue(TEXT("A cancel, an acceptance, another match's refusal and an order's basic attack stay quiet"),Out.IsEmpty());
 
     // CB-04: a locked release that whiffed says so and what it cost, from the director's miss terms.
     const FLDCombatActionReceipt Whiff=BurstReceipt(8,ELDCombatEntry::Q,ELDCombatPhase::Rejected,ELDCombatReject::LockMissOutOfRange);
@@ -134,6 +139,12 @@ bool FLDCombatRefusalFeedbackTest::RunTest(const FString& Parameters)
         LDHUD::CombatRejectText(ELDCombatReject::LockMissOutOfRange)!=LDHUD::CombatRejectText(ELDCombatReject::OutOfRange)
         &&LDHUD::CombatRejectText(ELDCombatReject::LockMissBlocked)!=LDHUD::CombatRejectText(ELDCombatReject::LockMissBroken)
         &&!LDHUD::CombatRejectText(ELDCombatReject::LockMissBroken).StartsWith(TEXT("未知")));
+    // A new lock refused inside the target's lock_break window names it, not a plain unavailable target, and is no whiff.
+    const FLDCombatActionReceipt Unlockable=BurstReceipt(9,ELDCombatEntry::Q,ELDCombatPhase::Rejected,ELDCombatReject::TargetUnlockable);
+    TestTrue(TEXT("A lock refused by lock_break says the target broke the lock"),
+        LDHUD::CombatRejectText(ELDCombatReject::TargetUnlockable).Contains(TEXT("甩开了锁定"))
+        &&LDHUD::CombatRejectText(ELDCombatReject::TargetUnlockable)!=LDHUD::CombatRejectText(ELDCombatReject::TargetUnavailable)
+        &&!LDHUD::CombatReceiptNotice(Unlockable).Contains(TEXT("打空")));
     TestTrue(TEXT("The slot flash of a whiff says it whiffed"),
         LDHUD::CombatReceiptSlotNotice(Whiff,{},0).Contains(TEXT("打空")));
     return true;

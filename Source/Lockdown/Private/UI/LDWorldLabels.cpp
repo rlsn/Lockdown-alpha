@@ -1694,7 +1694,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 if(!bFront){To=-To;}
                 if(To.IsNearlyZero()){return;}
                 const FString Far=FString::Printf(TEXT("%.0f m"),FVector::Dist2D(OwnAt,SiteCm)/100.);
-                const FString Seconds=LeftMs>0?FString::Printf(TEXT("%lld"),(LeftMs+999)/1000):FString();
+                // m:ss, so the time never reads as a second distance next to the metres.
+                const FString Seconds=LeftMs>0?LDHUD::Clock(LeftMs):FString();
                 const FVector2f FarExt=LDRingPaint::MeasureKept(Far,FigureFont),SecExt=LDRingPaint::MeasureKept(Seconds,FigureFont),GlyphExt=LDRingPaint::MeasureKept(Glyph,GlyphFont);
                 const float Side=FMath::RoundToFloat(32.f*TextScale);
                 const float W=Side+10.f+(Seconds.IsEmpty()?0.f:SecExt.X+12.f)+FarExt.X+12.f;

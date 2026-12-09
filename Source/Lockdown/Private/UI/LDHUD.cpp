@@ -1556,6 +1556,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         if(StatBar)
         {
             StatBar->Notify=[this](const FString& Notice){PushBuildNotice(Notice);};
+            StatBar->NotifyRefusal=[this](const FString& Notice){PushNotice(Notice,ENoticeTone::Reject);};
             StatBar->SubmitBuild=[WeakPC](const FLDBuildCommand& Command,ELDGrowthReason& Reason)->uint64
             {if(ALDPlayerController* Owner=WeakPC.Get()){return Owner->SubmitBuild(Command,Reason);}Reason=ELDGrowthReason::DataNotReady;return 0;};
             StatBar->PeekRequestId=[WeakPC]()->uint64{const ALDPlayerController* Owner=WeakPC.Get();return Owner?Owner->PeekGrowthRequestId(ELDGrowthFamily::Build):0;};
@@ -2115,7 +2116,19 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             // victim's seat comes from the newest public notice naming the own kill.
             const FLDKillNotice* Newest=nullptr;
             for(const FLDKillNotice& Notice:GS->KillFeed.Notices){if(Notice.Killer==O.ContenderId&&(!Newest||Notice.Serial>Newest->Serial)){Newest=&Notice;}}
-            if(PendingKillSeats.Num()<PersonalLaneRows){PendingKillSeats.Add(Newest?LDHUD::SeatOf(Lobby,Newest->Victim):INDEX_NONE);}
+            if(PendingKillSeats.Num()<PersonalLaneRows)
+            {
+                PendingKillSeats.Add(Newest?LDHUD::SeatOf(Lobby,Newest->Victim):INDEX_NONE);
+                PendingKillNames.Add(Newest?LDHUD::RosterName(Lobby,Newest->Victim):FString());
+            }
+            // FL-10: the segment's last point-paying kill says the rest pay only XP, once per segment. Counted from the own
+            // kills this screen saw, so a rejoin may stay silent but never tells it early.
+            const uint64 SegmentKey=(uint64(O.Match)<<8)|uint64(uint8(Public.Timeline.FieldSegment));
+            if(SegmentKey!=OwnKillSegmentKey){OwnKillSegmentKey=SegmentKey;OwnKillsInSegment=0;}
+            const int64 PerSegment=Content?Content->Parameters.KillPointsPerSegment:0;
+            // The final field pays no kill points at all (LDGrowthDirector), so it never says the cap was reached.
+            const bool bFinalField=Public.Timeline.Stage==ELDMatchStage::FinalField||Public.Showdown.bStarted;
+            if(++OwnKillsInSegment==PerSegment&&PerSegment>0&&!bFinalField){PushNotice(LDTerms::KillPointsCapped(PerSegment),ENoticeTone::Info);}
         }
         else if(Event.Kind==LDWorldFeedback::EKind::LevelUp)
         {
@@ -2329,7 +2342,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             HudSetText(ArenaLineText,Arena);
             HudSetShown(ArenaLinePanel,!Arena.IsEmpty()&&!bWorkshopOpen,ESlateVisibility::HitTestInvisible);
         }
-        const bool bTrigger=Active!=ELDDailyModifier::None&&bClock&&Daily.NextTriggerAtMs>NowMs;
+        // MAX_int64 is a paused field (no due time): no clock then.
+        const bool bTrigger=Active!=ELDDailyModifier::None&&bClock&&Daily.NextTriggerAtMs>NowMs&&Daily.NextTriggerAtMs<MAX_int64;
         HudSetText(DailyBadgeClock,bTrigger?LDHUD::Clock(Daily.NextTriggerAtMs-NowMs):FString());
         HudSetShown(DailyBadgeClock,bTrigger,ESlateVisibility::HitTestInvisible);
         // The warnings, from WarnAtMs until the trigger: the typhoon's wind (public); the own swap partner.
@@ -2439,11 +2453,14 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const bool bKillOn=KillMomentAt>=0.&&MomentNow-KillMomentAt<KillMomentSeconds;
         if(bCardOn&&bKillOn)
         {
-            PendingKillSeats.Insert(KillMomentVictimSeat,0);KillMomentAt=-1.;
+            PendingKillSeats.Insert(KillMomentVictimSeat,0);PendingKillNames.Insert(KillMomentVictimName,0);KillMomentAt=-1.;
         }
         else if(!bCardOn&&!bKillOn&&!PendingKillSeats.IsEmpty()&&!WinnerMomentActive())
         {
             KillMomentAt=MomentNow;KillMomentVictimSeat=PendingKillSeats[0];PendingKillSeats.RemoveAt(0);
+            KillMomentVictimName=PendingKillNames.IsEmpty()?FString():PendingKillNames[0];
+            if(!PendingKillNames.IsEmpty()){PendingKillNames.RemoveAt(0);}
+            KillMomentKillerName=LDHUD::RosterName(Lobby,O.ContenderId);
         }
         bReadModelLive|=!PendingKillSeats.IsEmpty();
     }
@@ -2941,7 +2958,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 }
             }
         }
-        LDHUD::FActionContext Context;Context.KeyLabel=PC->BindingLabel(HudActionBindings[Index]);
+        LDHUD::FActionContext Context;Context.KeyLabel=PC->BindingLabel(HudActionBindings[Index]);Context.BuildKey=PC->BindingLabel(TEXT("Workshop"));
         Context.bOwnContext=bOwnMatch&&O.Life!=0;
         Context.bPlaying=Playing;Context.bAlive=bAlive;Context.bClock=bClock;Context.NowMs=NowMs;
         Context.bInputCaptured=bInputSuppressed;
@@ -3412,8 +3429,11 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     if(bOwnMatch&&LDFirstMatchGuide::IsActive())
     {
         const FString BuildKey=PC->BindingLabel(TEXT("Workshop"));
+        // The page open (or about to open by itself): no key to press, so no keycap lead either.
+        const bool bPageUp=AutoOpenSince>=0||(ChoicesPanel&&ChoicesPanel->IsPanelOpen());
+        const FString BuildLead=bPageUp?FString():BuildKey;
         if(!bGuideRestTold&&bRestPlanning)
-        {bGuideRestTold=true;PushNotice(LDTerms::GuideRest(BuildKey),ENoticeTone::Guide,BuildKey);}
+        {bGuideRestTold=true;PushNotice(LDTerms::GuideRest(BuildKey,bPageUp),ENoticeTone::Guide,BuildLead);}
         if(!bGuidePointsTold&&Progression&&Progression->UnspentPoints>0&&bAlive)
         {
             const FString StatKey=PC->BindingLabel(TEXT("Details"));
@@ -3422,7 +3442,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(!bGuideDeathTold&&bDeathWait)
         {
             bGuideDeathTold=true;
-            PushNotice(Public.Showdown.bStarted?LDTerms::GuideFinalDeath(BuildKey):LDTerms::GuideFieldDeath(BuildKey),ENoticeTone::Guide,BuildKey);
+            PushNotice(Public.Showdown.bStarted?LDTerms::GuideFinalDeath(BuildKey,bPageUp):LDTerms::GuideFieldDeath(BuildKey,bPageUp),
+                ENoticeTone::Guide,BuildLead);
         }
     }
     PresentPersonalLane(UiNow,!WinnerMomentActive());
@@ -4081,7 +4102,10 @@ void ULDHUD::PaintFeed(const LDUIPaint::FContext& P) const
             const FString ReactionName=LDTerms::ReactionTerm(Line.Reaction);
             const FVector2D ReactionSize=ReactionName.IsEmpty()?FVector2D::ZeroVector:LDBroadcastPaint::Measure(ReactionName,NameFont);
             const float ReactionW=ReactionName.IsEmpty()?0.f:float(ReactionSize.X)+Pad*.5f;
-            const float Total=Pad+KillerW+CauseW+Pad*.5f+ReactionW+VictimW;
+            // The row reads as a sentence, "A [cause] verb B".
+            const FString Verb=LDTerms::KillVerb;
+            const float VerbW=float(LDBroadcastPaint::Measure(Verb,NameFont).X)+Pad*.5f;
+            const float Total=Pad+KillerW+CauseW+Pad*.5f+ReactionW+VerbW+VictimW;
             float X=Right-Total;
             LDBroadcastPaint::FillSlab(R,R.Layer,FBox2D(FVector2D(X,Top),FVector2D(Right,Top+RowH)),LDBroadcast::Ink.CopyWithNewOpacity(.88f));
             if(Line.bSelf){LDBroadcastPaint::FillSlab(R,R.Layer+1,FBox2D(FVector2D(X,Top),FVector2D(X+7.f,Top+RowH)),LDBroadcast::Orange);}
@@ -4119,6 +4143,8 @@ void ULDHUD::PaintFeed(const LDUIPaint::FContext& P) const
                 LDBroadcastPaint::Text(R,R.Layer+2,ReactionName,NameFont,FVector2D(X,Mid),LDBroadcast::Gold,FVector2D(0.,.5));
                 X+=ReactionW;
             }
+            LDBroadcastPaint::Text(R,R.Layer+2,Verb,NameFont,FVector2D(X,Mid),LDBroadcast::White,FVector2D(0.,.5));
+            X+=VerbW;
             const LDUIPaint::FContext Victim=R.WithOpacity(.85f);
             LDBroadcastPaint::SeatPlate(Victim,R.Layer+1,FBox2D(FVector2D(X,Mid-PlateH*.5f),FVector2D(X+PlateW,Mid+PlateH*.5f)),Line.VictimSeat);
             LDBroadcastPaint::Rule(R,R.Layer+4,FVector2D(X+3.f,Mid+PlateH*.5f-3.f),FVector2D(X+PlateW-3.f,Mid-PlateH*.5f+3.f),LDBroadcast::LiveRed,3.f);
@@ -4254,6 +4280,23 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             const FBox2D Victim(Left+FVector2D(PlateW+44.,0.),Left+FVector2D(PlateW*2.+44.,PlateH));
             LDBroadcastPaint::SeatPlate(Fade,P.Layer+3,Victim,KillMomentVictimSeat);
             LDBroadcastPaint::Block(Fade,P.Layer+4,FBox2D(FVector2D(Victim.Min.X,Victim.Max.Y+2.),FVector2D(Victim.Max.X,Victim.Max.Y+6.)),LDBroadcast::LiveRed);
+            // Who and whom: the names on an ink lip under the plates.
+            if(!KillMomentKillerName.IsEmpty()||!KillMomentVictimName.IsEmpty())
+            {
+                const FSlateFontInfo NameFont=LDBroadcastPaint::LabelFont(18.f,true);
+                const double LipTop=TopLeft.Y+H;
+                LDBroadcastPaint::FillSlab(Fade,P.Layer+1,FBox2D(FVector2D(TopLeft.X+WordW,LipTop),FVector2D(TopLeft.X+Open,LipTop+28.)),LDBroadcast::Ink.CopyWithNewOpacity(.92f));
+                // Each name keeps to its half of the lip, shortened with an ellipsis, so long names never overlap.
+                const double Half=(W-WordW)*.5,Room=Half-8.;
+                const auto Fit=[&NameFont,Room](FString Name)
+                {
+                    if(LDBroadcastPaint::Measure(Name,NameFont).X<=Room){return Name;}
+                    while(!Name.IsEmpty()&&LDBroadcastPaint::Measure(Name+TEXT("…"),NameFont).X>Room){Name.LeftChopInline(1);}
+                    return Name+TEXT("…");
+                };
+                LDBroadcastPaint::Text(Fade,P.Layer+3,Fit(KillMomentKillerName),NameFont,FVector2D(TopLeft.X+WordW+Half*.5,LipTop+14.),LDBroadcast::White,FVector2D(.5,.5));
+                LDBroadcastPaint::Text(Fade,P.Layer+3,Fit(KillMomentVictimName),NameFont,FVector2D(TopLeft.X+WordW+Half*1.5,LipTop+14.),LDBroadcast::White,FVector2D(.5,.5));
+            }
         }
     }
     // Stage change: the countdown; then two leaning panels (orange edge, ink body) close from the left over the cut and
@@ -4287,6 +4330,8 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             // The band: an ink slice with an orange lip under it, leaving to the right over the last 300 ms.
             const float Leave=LDTween::Progress(WipeAge-(StageCardSeconds-.3),.3,LDTween::ECurve::EaseIn);
             const float X0=-Lean+Travel*Leave,Y0=H*.37f,Y1=H*.60f;
+            // The band's content rides with it as it leaves, so it never slides out blank.
+            const float Shift=Travel*Leave;
             Slab(X0,W+Lean,Y0,Y1,LDBroadcast::Ink.CopyWithNewOpacity(.94f),P.Layer+9);
             Slab(X0,W+Lean,Y1,Y1+10.f,LDBroadcast::Orange,P.Layer+9);
             Slab(X0-Edge*.5f,X0,Y0,Y1+10.f,LDBroadcast::Orange,P.Layer+9);
@@ -4295,7 +4340,6 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
             if(StageHot.Modifier!=ELDDailyModifier::None)
             {
                 Slab(X0,W+Lean,HotTop,HotTop+HotH,LDBroadcast::Ink.CopyWithNewOpacity(.93f),P.Layer+9);
-                if(Leave<=0.f)
                 {
                     const FSlateFontInfo NameFont=LDBroadcastPaint::LabelFont(38.f,true),LineFont=LDBroadcastPaint::LabelFont(24.f,false);
                     const FString Name=LDTerms::DailyName(StageHot.Modifier);
@@ -4303,7 +4347,7 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
                     const double NameW=LDBroadcastPaint::Measure(Name,NameFont).X,LineW=LDBroadcastPaint::Measure(StageHot.Line,LineFont).X;
                     const double VotersW=StageHot.Seats.IsEmpty()?0.:24.+StageHot.Seats.Num()*(Side+SeatGap)-SeatGap;
                     const double Mid=HotTop+HotH*.5;
-                    double X=W*.5-(Tile+Gap+NameW+Gap+LineW+VotersW)*.5;
+                    double X=W*.5-(Tile+Gap+NameW+Gap+LineW+VotersW)*.5+Shift;
                     HudHotTile(P,P.Layer+10,FBox2D(FVector2D(X,Mid-Tile*.5),FVector2D(X+Tile,Mid+Tile*.5)),StageHot.Modifier,46.f);
                     X+=Tile+Gap;
                     LDBroadcastPaint::Text(P,P.Layer+10,Name,NameFont,FVector2D(X,Mid),LDBroadcast::White,FVector2D(0.,.5));
@@ -4313,10 +4357,9 @@ void ULDHUD::PaintMoments(const LDUIPaint::FContext& P) const
                     HudVoterRow(P,P.Layer+10,StageHot.Seats,X,Mid,Side,SeatGap);
                 }
             }
-            if(Leave<=0.f)
             {
                 const float Mid=(Y0+Y1)*.5f;
-                const float Left=W*.5f-430.f;
+                const float Left=W*.5f-430.f+Shift;
                 // LIVE tag, the title in the figure face, the go line, and the eight beats with this one lit.
                 const FBox2D Tag(FVector2D(Left,Mid-60.),FVector2D(Left+92.,Mid-24.));
                 LDBroadcastPaint::FillSlab(P,P.Layer+10,Tag,LDBroadcast::LiveRed);

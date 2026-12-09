@@ -146,7 +146,9 @@ enum class ELDCombatReject : uint8
     // CB-04: a locked skill on a body whiffed at its release (it paid half its momentum and its cooldown runs
     // ALDCombatDirector::LockMissCooldownMs): its target left the reach plus LockSlackCm, sight to it broke, or it broke
     // the lock (lock_break) during the windup.
-    LockMissOutOfRange, LockMissBlocked, LockMissBroken
+    LockMissOutOfRange, LockMissBlocked, LockMissBroken,
+    // CB-04: a new lock on a body inside its lock_break window (UnlockableUntilMs); nothing was paid.
+    TargetUnlockable
 };
 
 // Owner-only receipt. A Rejected receipt may still carry bProtectionRemoved: the intent broke protection.

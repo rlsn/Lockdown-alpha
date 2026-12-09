@@ -27,9 +27,10 @@ namespace LDWorldFeedback
     // ST-02: Immune, a hostile hit on a body (own or visible) nullified by respawn protection ("免疫"); Absorbed, a new
     // visible hit on a unit that its shield took whole, so no damage number shows ("吸收"; the public shield bar is
     // quantized, so no amount). CB-05: Missed, the own basic that lost sight of its target during the windup ("未命中").
-    // CB-02: DashStopped, the own dash clamped to no distance by an enemy right ahead.
+    // CB-02: DashStopped, the own dash clamped to no distance by an enemy right ahead. CB-06: Relocated, a visible body the
+    // server moved off stuck ground ("脱困").
     enum class EKind : uint8 { DamageTaken, Heal, ShieldGain, ShieldAbsorbed, UnitDamage, UnitHeal, Experience, LevelUp, Kill, UnitCast, DealtConfirm,
-        UnitReaction, ChainEnd, RecoveryPack, Resisted, Immune, Absorbed, Missed, DashStopped };
+        UnitReaction, ChainEnd, RecoveryPack, Resisted, Immune, Absorbed, Missed, DashStopped, Relocated };
     struct FEvent
     {
         EKind Kind=EKind::DamageTaken;
@@ -55,6 +56,9 @@ namespace LDWorldFeedback
     LOCKDOWN_API ELDAudioCue CueOf(EKind Kind);
     // The font scale of a tier (1 for tier 0).
     LOCKDOWN_API float DamageTierScale(int32 Tier);
+    // UI-18: the shortest straight step (up, down, left or right, at most Reach) that takes a float's Rect off every Chrome
+    // box (the HUD's reserved areas) and keeps it inside Screen; zero when it is already clear or no such step exists.
+    LOCKDOWN_API FVector2D OffChrome(const FBox2D& Rect,TConstArrayView<FBox2D> Chrome,double Reach,const FVector2D& Screen);
     // One sample of the SC-07 inputs: the owner's own projections, room-public DTOs and the current authorized frame of
     // this match and life (nullptr otherwise). The tracker re-checks every match, life and generation itself.
     struct FSample
@@ -180,6 +184,8 @@ namespace LDWorldFeedback
         // Own numbers: 0 centred over the own bars, then alternating right and left. Unit numbers: step*2+side (0 right,
         // 1 left) beside the body. Rewards: row beside the own body.
         int32 Lane=0;
+        // UI-18: the step off the HUD chrome once one was needed; kept for the float's life so it never jumps sides.
+        mutable FVector2D ChromeStep=FVector2D::ZeroVector;
     };
 }
 
