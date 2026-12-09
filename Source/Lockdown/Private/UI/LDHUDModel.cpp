@@ -321,8 +321,10 @@ FString LDHUD::CommissionTracker(const FLDCommissionView& Own,int64 LeftMs)
     {Routes.Add(bEliteVoid?FString::Printf(TEXT("%s 已作废"),LDTerms::CampElite):FString::Printf(TEXT("%s 0/1 → +%lld %s"),LDTerms::CampElite,Own.EliteRewardXP,LDTerms::Experience));}
     if(bMid)
     {Routes.Add(bMidVoid?FString::Printf(TEXT("%s 已作废"),LDTerms::CampHigh):FString::Printf(TEXT("%s %d/2 → +%lld %s"),LDTerms::CampHigh,MidDone,Own.MidRewardXP,LDTerms::Experience));}
+    // A choice only while two routes are still live.
+    const int32 Live=(bElite&&!bEliteVoid?1:0)+(bMid&&!bMidVoid?1:0);
     return FString::Printf(TEXT("%s · 剩 %lld:%02lld\n%s%s"),LDTerms::CommissionTitle,Seconds/60,Seconds%60,
-        *FString::Join(Routes,TEXT(" ｜ ")),Routes.Num()>1?TEXT("（二选一）"):TEXT(""));
+        *FString::Join(Routes,TEXT(" ｜ ")),Live>1?TEXT("（二选一）"):TEXT(""));
 }
 
 FString LDHUD::TenthsUp(int64 RemainingMs)
@@ -685,6 +687,13 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                     if(bOwn&&!Shown.IsEmpty())
                     {Shown.Last().RewardEvent=FName(bFlag?TEXT("mini_flag"):TEXT("arena"));Shown.Last().RewardSerial=Goal.Serial;}
                 }
+                // Its opening and a run-out with no winner, each told once.
+                else if(bKnown&&(Goal.Serial!=ObjectiveSerial||Goal.Phase!=ObjectivePhase))
+                {
+                    const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag;
+                    if(Goal.Phase==ELDObjectivePhase::Open){Add(LDTerms::ObjectiveOpened(bFlag),false);}
+                    else if(Goal.Phase==ELDObjectivePhase::Expired&&!Goal.Winner.IsValid()){Add(LDTerms::ObjectiveExpired(bFlag),false);}
+                }
             }
             // Each line keeps its words (the line's text) and is drawn as the actor's plate and the event's glyphs.
             const auto Emblem=[&](FEventLine::EEmblem Kind,const FGuid& Actor)
@@ -732,12 +741,16 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
         if(In.OwnCommission)
         {
             const FLDCommissionView& Own=*In.OwnCommission;
-            TArray<FName> Camps;int32 MidDone=0,Void=0;bool bEliteVoid=false,bMidVoid=false;
+            TArray<FName> Camps;int32 MidDone=0,Void=0;bool bEliteVoid=false,bMidVoid=false;FGuid EliteBy,MidBy;
             for(const FLDCommissionCampView& Camp:Own.Camps)
             {
                 Camps.Add(Camp.CampId);MidDone+=!Camp.bElite&&Camp.bDone?1:0;Void+=Camp.bVoid?1:0;
                 (Camp.bElite?bEliteVoid:bMidVoid)|=Camp.bVoid;
+                if(Camp.bVoid&&Camp.VoidedBy.IsValid()){(Camp.bElite?EliteBy:MidBy)=Camp.VoidedBy;}
             }
+            // The clearer of the route just lost, named from the public roster (empty when unknown).
+            const bool bEliteJustLost=bEliteVoid&&!(Own.Segment==CommissionSegment&&bCommissionEliteVoid);
+            const FString LostBy=Name(bEliteJustLost?EliteBy:MidBy);
             if(bPrimed&&Own.Segment!=0)
             {
                 // A route someone else cleared is told as lost (which one, or the whole commission), never as the clock running out.
@@ -754,15 +767,17 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                         if(bEliteVoid||bMidVoid){Prompts.Add(LDTerms::CommissionLost(!bElite,!bMid));}
                     }
                     else if(Own.Phase==ELDCommissionPhase::Expired&&Void>0){Prompts.Add(LDTerms::CommissionLost(true,true));}
+                    // FL-02: no camp could be given at all.
+                    else if(Own.Phase==ELDCommissionPhase::Expired&&Own.Camps.IsEmpty()){Prompts.Add(LDTerms::CommissionNone());}
                 }
                 // A completion is told by its field reward (委托：+N 经验).
                 else if(Own.Phase==ELDCommissionPhase::Completed){}
                 else if(Own.Phase!=CommissionPhase&&Own.Phase==ELDCommissionPhase::Expired)
-                {Prompts.Add(Void>CommissionVoid?LDTerms::CommissionLost(true,true):LDTerms::CommissionExpired());}
-                else if(Own.Phase==ELDCommissionPhase::Open&&Void>CommissionVoid){Prompts.Add(LDTerms::CommissionLost(bEliteVoid,bMidVoid));}
+                {Prompts.Add(Void>CommissionVoid?LDTerms::CommissionLost(true,true,LostBy):LDTerms::CommissionExpired());}
+                else if(Own.Phase==ELDCommissionPhase::Open&&Void>CommissionVoid){Prompts.Add(LDTerms::CommissionLost(bEliteVoid,bMidVoid,LostBy));}
                 else if(Own.Phase==ELDCommissionPhase::Open&&MidDone>CommissionMidDone){Prompts.Add(LDTerms::CommissionProgress(MidDone));}
             }
-            CommissionSegment=Own.Segment;CommissionPhase=Own.Phase;CommissionCamps=MoveTemp(Camps);CommissionMidDone=MidDone;CommissionVoid=Void;
+            CommissionSegment=Own.Segment;CommissionPhase=Own.Phase;CommissionCamps=MoveTemp(Camps);CommissionMidDone=MidDone;CommissionVoid=Void;bCommissionEliteVoid=bEliteVoid;
         }
         bPrimed=true;Phase=Public.Phase;AirdropSerial=Public.Airdrop.Serial;AirdropPhase=Public.Airdrop.Phase;BossPhase=Public.Boss.Phase;
         ObjectiveSerial=Public.Objective.Serial;ObjectivePhase=Public.Objective.Phase;
@@ -1465,6 +1480,12 @@ LDHUD::FActionDetailView LDHUD::ActionDetail(const FActionView& View,const FActi
         }
         else if(Content){Lines.Add(Card.SentencePlain);}
     }
+    else if(bLearned&&Input.bProjected)
+    {
+        // UI-11: an empty slot says how it gets a skill: a delivery chosen on the build page, once its rest has opened it.
+        if(Context.UnlockRest>0){Lines.Add(FString::Printf(TEXT("R%d 休息时解锁这个技能槽"),Context.UnlockRest));}
+        else if(!Context.BuildKey.IsEmpty()){Lines.Add(FString::Printf(TEXT("按 [%s] 给这个槽选投送"),*Context.BuildKey));}
+    }
     Detail.Body=FString::Join(Lines,TEXT("\n"));
     return Detail;
 }
@@ -1849,9 +1870,9 @@ FString LDHUD::EffectLine(const FLDDemoEffectDefinition& Effect)
         return TEXT("摆件按这个技能的完整载荷爆炸；爆炸只命中敌人");
     case ELDDemoEffectOp::AllIn:
         return TEXT("技能载荷倍率 = min（实际付出的劲 ÷ 技能劲耗，上限 ")+HudPercent(Effect.MultiplierBp)
-            +TEXT("）；生命补的劲也计入付出");
+            +TEXT("）；用生命付（血契）或劲不够走脑力「分期」时不生效");
     case ELDDemoEffectOp::HpCost:
-        return TEXT("技能成本每 1 劲改付最大生命的 ")+HudPercent(Effect.RatioBp)+TEXT("，不消耗劲");
+        return TEXT("技能成本每 1 劲改付最大生命的 ")+HudPercent(Effect.RatioBp)+TEXT("，不消耗劲；梭哈不生效");
     case ELDDemoEffectOp::DispelSlow: return FString(TEXT("解除自身全部"))+LDTerms::Slow;
     // An op with no line of its own: the card's sentence states it.
     default: return FString();
@@ -2057,12 +2078,23 @@ LDHUD::FCardText LDHUD::StatCardText(const FString& Template,const FLDDemoStatDe
 {
     return CardRender(Template,[&Stat](const LDDemoCardText::FToken& Token,FString& Out){return Token.bPerPoint&&CardPerPointValue(Token,Stat,Out);});
 }
-TArray<FString> LDHUD::KeywordLines(const TArray<FString>& Keywords)
+TArray<FString> LDHUD::KeywordLines(const TArray<FString>& Keywords,const FLDDemoContentParameters* Parameters)
 {
     TArray<FString> Lines;
     for(const LDTerms::FCardKeyword& Keyword:LDTerms::CardKeywords)
     {
-        if(Keywords.Contains(Keyword.Name)){Lines.Add(FString(TEXT("<b>"))+Keyword.Name+TEXT("</>：")+CardEscape(Keyword.Explain));}
+        if(!Keywords.Contains(Keyword.Name)){continue;}
+        FString Explain=Keyword.Explain;
+        // The tuned keywords state the content's numbers (the same parameters the combat keywords read).
+        if(Parameters&&Parameters->BreachMaxStacks>0&&FCString::Strcmp(Keyword.Name,LDTerms::Breach)==0)
+        {
+            Explain=LDTerms::BreachExplain(HudPoints(Parameters->BreachPerStackP2),int32(Parameters->BreachMaxStacks),HudSeconds(Parameters->BreachMs));
+        }
+        else if(Parameters&&Parameters->BurnMaxStacks>0&&FCString::Strcmp(Keyword.Name,LDTerms::Burn)==0)
+        {
+            Explain=LDTerms::BurnExplain(int32(Parameters->BurnMaxStacks),HudSeconds(Parameters->BurnMs));
+        }
+        Lines.Add(FString(TEXT("<b>"))+Keyword.Name+TEXT("</>：")+CardEscape(Explain));
     }
     return Lines;
 }
@@ -2084,7 +2116,7 @@ LDHUD::FActiveCardView LDHUD::ActiveCard(FName DefinitionId,const FLDDemoContent
     const FLDDemoAbilityValues& Values=Ability->Values;
     const FCardText Sentence=CardText(Display->DescriptionText,Values,Stats,Content->Parameters.SkillGrowthPerLevelBp);
     Card.Sentence=Sentence.Rich;Card.SentencePlain=Sentence.Plain;
-    Card.Keywords=KeywordLines(Sentence.Keywords);
+    Card.Keywords=KeywordLines(Sentence.Keywords,&Content->Parameters);
     Card.Target=TargetLine(Ability->Target);
     // A learned skill shows the cooldown its next release would really issue (haste and cards).
     if(CooldownMs>0){FLDDemoAbilityValues Hasted=Values;Hasted.CooldownMs=CooldownMs;Card.Cost=CostLine(Hasted);}
@@ -2755,7 +2787,7 @@ LDHUD::FCardFaceView LDHUD::CardFace(FName DefinitionId,const FLDDemoContentDefi
     FLDDemoAbilityValues Values;Values.Effects=Definition->Effects;
     const FCardText Sentence=CardText(Display->DescriptionText,Values,Stats,Content->Parameters.SkillGrowthPerLevelBp);
     Card.Sentence=Sentence.Rich;Card.SentencePlain=Sentence.Plain;
-    Card.Keywords=KeywordLines(Sentence.Keywords);
+    Card.Keywords=KeywordLines(Sentence.Keywords,&Content->Parameters);
     Card.bKnown=Sentence.bComplete;
     return Card;
 }
@@ -3261,7 +3293,8 @@ namespace
         Final.MaxHPP2=Stats.MaxHPP2;Final.ADP2=Stats.ADP2;Final.APP2=Stats.APP2;Final.ResistP2=Stats.ResistP2;
         Final.CritChanceBp=Stats.CritChanceBp;Final.CooldownHasteP2=Stats.CooldownHasteP2;
         Final.MoveSpeedCmPerSec.Numerator=Stats.MoveSpeedP2;Final.MoveSpeedCmPerSec.Denominator=100;
-        Final.AttackSpeed.Numerator=Stats.AttackSpeedP2;Final.AttackSpeed.Denominator=100;
+        // AttackSpeedP2 is attacks per second x 10000 (see the stat fill above).
+        Final.AttackSpeed.Numerator=Stats.AttackSpeedP2;Final.AttackSpeed.Denominator=10000;
         return Final;
     }
 }
@@ -3710,11 +3743,11 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(TEXT("摆件按这个技能的完整载荷爆炸；爆炸只命中敌人"));
             break;
         case ELDDemoEffectOp::AllIn:
-            Out.Lines.Add(FString::Printf(TEXT("载荷倍率 = min（实际付出劲 ÷ 当前技能劲耗，上限 %s）；生命补的劲也计入"),
+            Out.Lines.Add(FString::Printf(TEXT("载荷倍率 = min（实际付出劲 ÷ 当前技能劲耗，上限 %s）；用生命付（血契）或劲不够走脑力「分期」时不生效"),
                 *HudPercent(Effect.MultiplierBp)));
             break;
         case ELDDemoEffectOp::HpCost:
-            Out.Lines.Add(FString::Printf(TEXT("技能成本每 1 劲改付生命 %s = %s × 最大生命 (%s)，不消耗劲"),
+            Out.Lines.Add(FString::Printf(TEXT("技能成本每 1 劲改付生命 %s = %s × 最大生命 (%s)，不消耗劲；梭哈不生效"),
                 *HudPoints(Term(N*Effect.RatioBp,Stats.MaxHPP2)),*HudPercent(N*Effect.RatioBp),*Whole(Stats.MaxHPP2)));
             break;
         case ELDDemoEffectOp::HpDamage:
@@ -3751,7 +3784,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::TallyDouble:
         {
             const int32 Threshold=FMath::Max(3,int32(Effect.Count)-int32(N-1));
-            Out.Lines.Add(FString::Printf(TEXT("本技能累计命中 %d 次后，下一次释放伤害翻倍并清零"),Threshold));
+            // LDCombatSourceRules::FLDReleaseGrowth::AmpBp: the whole package and its stuns double.
+            Out.Lines.Add(FString::Printf(TEXT("本技能累计命中 %d 次后，下一次释放的技能载荷与眩晕时长翻倍并清零"),Threshold));
             break;
         }
         case ELDDemoEffectOp::LowHpAmp:
@@ -3839,6 +3873,9 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::Stun: Out.Lines.Add(FString::Printf(TEXT("%s %s（多份时长相加）"),LDTerms::Stun,*HudSeconds(N*Effect.DurationMs)));break;
         case ELDDemoEffectOp::Knockback:
+            // A card with a pull row turns this push into that pull (LDCombatCards' compile, the release's bKnockbackPull): the
+            // pull line says it.
+            if(Definition->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Row){return Row.GetOp()==ELDDemoEffectOp::Pull;})){break;}
             Out.Lines.Add(FString::Printf(TEXT("%s %s · 用时 %s"),LDTerms::WorkshopKnockback,*Meters(Effect.DistanceCm,N),*HudSeconds(Effect.DurationMs)));
             break;
         case ELDDemoEffectOp::Pull:
@@ -4020,7 +4057,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(FString::Printf(TEXT("这个技能每命中一次，本局效果 +%s，不设上限"),*HudPercent(Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::FuelTheFire:
-            Out.Lines.Add(FString::Printf(TEXT("目标身上的持续伤害在 %s 内提前结算完"),*HudSeconds(Effect.DurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("命中时目标身上的灼烧、馊和流血额外跳 %s 的量，原本的照常跳"),*HudSeconds(N*Effect.DurationMs)));
             break;
         case ELDDemoEffectOp::BurnCap: Out.Lines.Add(FString::Printf(TEXT("%s层数上限 %d"),LDTerms::Burn,Effect.Count));break;
         case ELDDemoEffectOp::ReactionFactor:
@@ -4059,8 +4096,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *HudPoints(Effect.BaseP2),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs),*HudPercent(N*Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::Tab:
-            Out.Lines.Add(FString::Printf(TEXT("命中只打伤害，其余效果在敌人身上记 %s；你的下一次普攻命中时结清，并追加这次伤害的 %s"),
-                *HudSeconds(Effect.DurationMs),*HudPercent(N*Effect.RatioBp)));
+            Out.Lines.Add(FString::Printf(TEXT("命中照常生效，另把这次伤害的 %s 记在每个敌人身上 %s；你普攻打中他时兑现，到期没打也自动兑现"),
+                *HudPercent(N*Effect.RatioBp),*HudSeconds(Effect.DurationMs)));
             break;
         case ELDDemoEffectOp::BlinkBack:
             Out.Lines.Add(FString::Printf(TEXT("释放后 %s 内再按一次，闪到这次留下的东西旁边"),*HudSeconds(N*Effect.DurationMs)));
@@ -4112,8 +4149,12 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         case ELDDemoEffectOp::DashIce:
             Out.Lines.Add(FString::Printf(TEXT("冲刺路径留下元素地面：宽 %s · 持续 %s"),*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs)));
             break;
+        // RelocateNewestGround: the newest own ground, zone, trap or wall not yet moved, to the dash's end; no range limit.
+        case ELDDemoEffectOp::GroundRelocate:
+            Out.Lines.Add(TEXT("冲刺结束时，把你最新放下、还没挪过的地面、区域、雷或墙搬到落脚处，不限距离"));
+            break;
         case ELDDemoEffectOp::LastStand:
-            Out.Lines.Add(FString::Printf(TEXT("生命低于 %s 时，%s 内几乎不掉血 · 每条命一次"),*HudPercent(Effect.RatioBp),*HudSeconds(Effect.DurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("生命低于 %s 时，%s 内别人每下最多打掉 1 点 · 每条命一次"),*HudPercent(Effect.RatioBp),*HudSeconds(Effect.DurationMs)));
             break;
         case ELDDemoEffectOp::ArmorToHp:
         {
@@ -4134,8 +4175,9 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         }
         case ELDDemoEffectOp::HeavyMallet:
-            Out.Lines.Add(FString::Printf(TEXT("第三拳必定暴击（同一拳的额外打击也暴击）· %s超过 %s 后，每超出门槛 1%% 普攻击退 +%s"),
-                LDTerms::AttackSpeed,*AttacksPerSecond(Effect.ExtraDistanceCm),*HudPercent(Effect.RatioBp)));
+            // The excess reads the attack speed before its cap (LDCombatCards' heavy_mallet); copies add their share.
+            Out.Lines.Add(FString::Printf(TEXT("第三拳必定暴击（同一拳的额外打击也暴击）· %s超过 %s 后，每超出门槛 1%% 普攻伤害和击退各 +%s（按不封顶的攻速算）"),
+                LDTerms::AttackSpeed,*AttacksPerSecond(Effect.ExtraDistanceCm),*HudPercent(N*Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::SkateBlade:
             Scaled(Effect,TEXT("冰面滑行伤害"),FString::Printf(TEXT(" · 被击退的敌人在冰面上每滑 %s 结算一次 · 你站在冰面上时 %s"),
@@ -4150,7 +4192,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         }
         case ELDDemoEffectOp::TonnageCrush:
-            Out.Lines.Add(FString::Printf(TEXT("第三拳追加伤害 %s = %s 额外%s (%s) · 打野怪按 %s"),*Whole(Term(N*Effect.RatioBp,Stats.BonusMaxHPP2)),
+            Out.Lines.Add(FString::Printf(TEXT("第三拳追加伤害 %s = %s 额外%s (%s) · 打野怪按 %s；以你为中心的范围技能命中也追加一次"),*Whole(Term(N*Effect.RatioBp,Stats.BonusMaxHPP2)),
                 *HudPercent(N*Effect.RatioBp),*LDTerms::MaxHealth(),*Whole(Stats.BonusMaxHPP2),*HudPercent(Effect.SecondaryRatioBp)));
             break;
         case ELDDemoEffectOp::Thorns:
@@ -4172,8 +4214,10 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *HudSeconds(Effect.DurationMs)));
             break;
         case ELDDemoEffectOp::FocusAttackSpeed:
-            Out.Lines.Add(FString::Printf(TEXT("连续普攻同一个敌人：每层%s +%s · 最多 %d 层 · %s 不打或目标离开 %s 就清空"),LDTerms::AttackSpeed,
-                *HudPercent(Effect.RatioBp),Effect.Count,*HudSeconds(Effect.DurationMs),*Meters(Effect.RadiusCm,1)));
+            // A12 (LDCombatCards' AdvanceCards): the stacks hold while the target stands within the radius, end the window after
+            // it leaves, and restart at one on another target.
+            Out.Lines.Add(FString::Printf(TEXT("连续普攻同一个敌人：每层%s +%s · 最多 %d 层 · 目标在 %s 内一直保留，离开后 %s 清空 · 打别的敌人从 1 层重新叠"),
+                LDTerms::AttackSpeed,*HudPercent(Effect.RatioBp),Effect.Count,*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs)));
             break;
         case ELDDemoEffectOp::ChaseSteal:
             Out.Lines.Add(FString::Printf(TEXT("每层偷目标 %s %s · 目标对你%s -%s · 最多 %d 层 · 目标在 %s 内一直保留，离开后保留 %s%s"),
@@ -4197,6 +4241,41 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *AttacksPerSecond(Effect.ExtraDistanceCm),*AttacksPerSecond(Effect.StepRate),*HudPercent(Effect.RatioBp),*Now));
             break;
         }
+        // The field-less ops: the runtime's own limits (ALDCombatDirector's constants, the reaction lock) in the hover's words.
+        case ELDDemoEffectOp::DashContactReset:
+            // OnDashContact: once per dash, one target once per DashTargetRefreshMs; only the D dash refunds its 劲.
+            Out.Lines.Add(FString::Printf(TEXT("每次冲刺最多刷新一次 · 同一个目标 %s 内只算一次 · 撞到玩家时冲刺(D)还返还付出的%s，技能冲刺只刷新冷却"),
+                *HudSeconds(ALDCombatDirector::DashTargetRefreshMs),LDTerms::Momentum));
+            break;
+        case ELDDemoEffectOp::DashPhase:
+            // D06: one basic per body per dash (Struck), no combo step.
+            Out.Lines.Add(TEXT("每个敌人每次冲刺只打一次 · 这一下普攻不算连击，打不出第三拳"));
+            break;
+        case ELDDemoEffectOp::TakedownReset:
+            // OnCardTakedown: an assist refreshes the skills that hit the victim, each once per AssistRefreshMs, and returns 劲.
+            Out.Lines.Add(FString::Printf(TEXT("助攻：回 %s %s，只刷新打中过他的技能 · 同一个技能 %s 内最多被助攻刷新一次"),
+                *HudPoints(ALDCombatDirector::AssistMomentumP2),LDTerms::Momentum,*HudSeconds(ALDCombatDirector::AssistRefreshMs)));
+            break;
+        case ELDDemoEffectOp::DoubleStall:
+            // Y12: bags, traps and zones also at the caster; one more live bag and ground per copy; a dash trail lasts x(1+copies).
+            Out.Lines.Add(FString::Printf(TEXT("墙、雷和区域也在你身边再放一份 · 每份让这个技能同时存在的墙和地面各多 1 个 · 冲刺路径的元素地面持续 ×%lld"),
+                1+N));
+            break;
+        case ELDDemoEffectOp::ZoneAttach:
+            // FollowAttachedCreations: a body the release strikes claims first; a self zone sticks to its caster; a bag on another
+            // body is no longer its owner's to kick; a dead rider leaves them where they are.
+            Out.Lines.Add(TEXT("被这一招直接打中的人最先粘上 · 自身释放的区域直接粘在你身上 · 墙粘到别人身上后你就踢不动了 · 粘着的人倒下后留在原地"));
+            break;
+        case ELDDemoEffectOp::ReactionElement:
+            // Y05: on the primary target, never the element just consumed, one per copy; its reaction skips the lock once per chain.
+            Out.Lines.Add(FString::Printf(TEXT("随机元素挂在主目标身上，不会是刚被反应掉的那种 · 每多一份多挂一个 · 这一挂引起的反应不受 %s 反应间隔限制（每串连锁一次）"),
+                *HudSeconds(Tuning.ReactionLockMs)));
+            break;
+        case ELDDemoEffectOp::ElementKeep:
+            // LDCombatElementsDirector: the reaction still fires; what this skill applied (its own burn layers) stays.
+            Out.Lines.Add(FString::Printf(TEXT("反应照常触发，这个技能挂上的元素留在目标身上（灼烧只留它挂的层）· 反应后 %s 内同一目标不再反应"),
+                *HudSeconds(Tuning.ReactionLockMs)));
+            break;
         default:
         {
             // Any other op: its authored numbers under readable names, so no number stays hidden.
@@ -4813,7 +4892,10 @@ FString LDHUD::LeaderLine(const FGuid& Trending,const FGuid& Self,const FString&
 {
     if(!Trending.IsValid()){return FString();}
     if(Self.IsValid()&&Trending==Self)
-    {return LDTerms::LeaderSelf(Content&&Content->Parameters.LeaderSurvivalPointMs>0?HudSeconds(Content->Parameters.LeaderSurvivalPointMs):FString());}
+    {
+        return LDTerms::LeaderSelf(Content&&Content->Parameters.LeaderSurvivalPointMs>0?HudSeconds(Content->Parameters.LeaderSurvivalPointMs):FString(),
+            Content?Content->Parameters.BountyPoints:0);
+    }
     return LDTerms::LeaderNamed(LeaderName.IsEmpty()?FString(TEXT("未列名参赛者")):LeaderName,Content?Content->Parameters.BountyPoints:0);
 }
 namespace
@@ -4833,8 +4915,10 @@ TArray<FString> FieldRulesPage(const FLDDemoContentDefinitions* Content)
         *HudSeconds(P.CampMarkRevealMs),LDTerms::CampHigh,P.CampEliteOpenSegment,LDTerms::CampElite,P.CampMarkHighPoints,P.CampMarkElitePoints));
     if(P.CommissionFirstSegment>=1)
     {
-        Lines.Add(FString::Printf(TEXT("%s（F%lld 起每段一次）：亲手清 1 个%s，或亲手清 2 个%s，二选一拿%s；别人（含 AI）先清掉委托营地，那条路线作废；本段结束没完成就过期。"),
-            LDTerms::CommissionTitle,P.CommissionFirstSegment,LDTerms::CampElite,LDTerms::CampHigh,XP));
+        // FL-01: the reward is COMMISSION.BaseXP grown like a camp reward for the segment, the two-camp route its MidRewardRatio
+        // (LDFieldCommissions::RewardXP).
+        Lines.Add(FString::Printf(TEXT("%s（F%lld 起每段一次）：亲手清 1 个%s拿满额 %s（%lld 起，随营地成长），或亲手清 2 个%s拿满额的 %s，二选一；别人（含 AI）先清掉委托营地，那条路线作废；本段结束没完成就过期。"),
+            LDTerms::CommissionTitle,P.CommissionFirstSegment,LDTerms::CampElite,XP,P.CommissionBaseXP,LDTerms::CampHigh,*HudPercent(P.CommissionMidRewardBp)));
     }
     const auto& O=P.Objective;
     Lines.Add(FString::Printf(TEXT("%s（F1、F3）：圈里只有一个人才喷得动，进来第二个人就暂停；离圈或被硬控清零，复活保护中不算；先喷满 %s 的人 +%d 点。"),
@@ -4949,6 +5033,12 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
         {
             // FL-10: the drifts that otherwise go silent.
             const FLDDemoContentParameters& P=Content->Parameters;
+            // FL-08: the wait grows with the level (spec §10.4).
+            if(P.RespawnBaseMs>0)
+            {
+                Lines[2]=FString::Printf(TEXT("阵亡：等 %s + 每级 %s 再复活，级越高等越久；等的时候从几个出生点选一处，也可以构筑。"),
+                    *HudSeconds(P.RespawnBaseMs),*HudSeconds(P.RespawnPerLevelMs));
+            }
             if(P.Momentum.IdleDelayMs>0)
             {
                 Lines.Add(FString::Printf(TEXT("劲：脱战 %s 后慢慢回到 %s。"),*HudSeconds(P.Momentum.IdleDelayMs),*HudPoints(P.Momentum.StartP2)));
@@ -5268,7 +5358,12 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
             {
                 FLDBasicTimingInput Timing;Timing.BaseAttackSpeed=P.AttackSpeed.Base;Timing.CurrentAttackSpeed=Value;Timing.BaseWindupMs=P.BasicAttackWindupMs;
                 const FLDBasicTimingResult Basic=LDTactical::EvaluateBasicTiming(Timing,Content);
-                if(Basic.IsSuccess()){Sub=FString::Printf(TEXT("间隔 %s 秒"),*HudDecimal(double(Basic.Value->IntervalMs)/1000.));}
+                // PV-03: the basic attack's interval and its windup at this speed (the same timing the authority evaluates).
+                if(Basic.IsSuccess())
+                {
+                    Sub=FString::Printf(TEXT("间隔 %s 秒 · 前摇 %s 秒"),*HudDecimal(double(Basic.Value->IntervalMs)/1000.),
+                        *HudDecimal(double(Basic.Value->WindupMs)/1000.));
+                }
                 break;
             }
             case A::CooldownHaste:
@@ -5484,6 +5579,7 @@ FString LDHUD::CombatRejectText(ELDCombatReject Reject)
     case ELDCombatReject::LockMissOutOfRange: return TEXT("打空：目标跑出射程");
     case ELDCombatReject::LockMissBlocked: return TEXT("打空：视线被挡住");
     case ELDCombatReject::LockMissBroken: return TEXT("打空：目标甩开了锁定");
+    case ELDCombatReject::TargetUnlockable: return TEXT("目标甩开了锁定，暂时锁不上");
     case ELDCombatReject::NotStarted: return LDTerms::NotStartedYet;
     default: return FString::Printf(TEXT("未知原因 #%d"),int32(Reject));
     }
@@ -5902,7 +5998,8 @@ LDHUD::FSpawnChoiceView LDHUD::SpawnChoice(const FLDOwnerState& Own,bool bClock,
         View.bLocked=true;
         View.bDefaulted=!Pacing.SpawnCandidates.IsValidIndex(Pacing.SpawnChosen);
         View.Locked=View.bDefaulted?0:Pacing.SpawnChosen;
-        View.Title=TEXT("复活点已定");
+        // FL-08: a missed choice says the place was given, not picked.
+        View.Title=View.bDefaulted?TEXT("没来得及选 · 复活点自动定了"):TEXT("复活点已定");
         return View;
     }
     View.bVisible=true;
@@ -5930,8 +6027,12 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     const FLDDemoContentDefinitions* Content,bool bExpandFormula,int32 SkillHitStacks,const FLDDemoContentSnapshot* Snapshot,int64 NowMs)
 {
     FLiveSkillTooltip Result;
-    Result.Detail=ActionDetail(View,Input,Context,Content);
     const bool bLearned=Input.Slot==EActionSlot::Q||Input.Slot==EActionSlot::W||Input.Slot==EActionSlot::E;
+    FActionContext DetailContext=Context;
+    if(bLearned&&!Input.bHasSource&&Content&&Build&&Build->bValid
+        &&uint8(Input.Slot)>=LDProgression::UnlockedSlots(*Content,LDProgression::BuildFromView(*Content,*Build)))
+    {DetailContext.UnlockRest=int32(Input.Slot);}
+    Result.Detail=ActionDetail(View,Input,DetailContext,Content);
     if(!bLearned||!Input.bHasSource||!Content)
     {
         return Result;

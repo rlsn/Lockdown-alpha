@@ -469,6 +469,8 @@ private:
         FString Stack;
         // Rule A: the parts of the card that do nothing on this skill (LDHUD::FCardFormula::Inert), one dim line.
         FString Inert;
+        // The card sentence's keywords, each "name：explanation" (LDHUD::KeywordLines without the markup), small and dim.
+        TArray<FString> Keywords;
         // PV-04: the Formula lines that tell the current value under a permanent one (cyan, plain).
         TArray<int32> NowLines;
         // PV-03: a 属性 row's waterfall and its rule (the card then shows these instead of the other parts), in its ink.

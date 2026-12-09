@@ -535,6 +535,19 @@ bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
             }
         }
         TestTrue(TEXT("A build option's hover draws every change its preview computed, not only the first"),bAllChanges);
+        // The card sentence's keywords reach the hover, explained and without rich markup.
+        for(int32 Batch=0;Batch<Model.Batches.Num();++Batch)
+        {
+            for(int32 Option=0;Option<Model.Batches[Batch].Options.Num();++Option)
+            {
+                const LDHUD::FCardFaceView Face=LDHUD::CardFace(Model.Batches[Batch].Options[Option].Id,&Content,LDHUD::FCardStats());
+                if(!Face.bKnown){continue;}
+                const ULDWorkshop::FInfo Info=Page->InfoOf(ULDWorkshop::FHit{EHit::Option,Batch,Option});
+                TestEqual(Face.Name+TEXT(": the hover explains each keyword of its sentence"),Info.Keywords.Num(),Face.Keywords.Num());
+                TestFalse(Face.Name+TEXT(": the keyword lines carry no markup"),
+                    Info.Keywords.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("<b>"))||Line.Contains(TEXT("</>"));}));
+            }
+        }
         // PV-02: the open page's stat hover reads before → after.
         const ULDWorkshop::FInfo Stat=Page->InfoOf(ULDWorkshop::FHit{EHit::Stat,INDEX_NONE,0});
         TestTrue(TEXT("A stat hover on the open page shows each attribute before → after"),
@@ -769,6 +782,29 @@ bool FLDBuildPageStatsTest::RunTest(const FString& Parameters)
     TArray<FString> Kept=Boosted.Formula;
     for(int32 Line=Boosted.NowLines.Num()-1;Line>=0;--Line){Kept.RemoveAt(Boosted.NowLines[Line]);}
     TestEqual(TEXT("The card's own lines stay on the permanent build"),FString::Join(Kept,TEXT("\n")),FString::Join(Plain.Formula,TEXT("\n")));
+    // BD-05: an element build card on the body lists only its element line and the note, not its idle damage.
+    {
+        Loose->DefinitionId=FName(TEXT("build_blaze"));Loose->Target.Kind=ELDCardTargetKind::Body;
+        Show();
+        const LDBuildRing::FView& Ring=Page->View();
+        int32 HostIndex=INDEX_NONE,CardIndex=INDEX_NONE;
+        for(int32 Each=0;Each<Ring.Hosts.Num()&&HostIndex==INDEX_NONE;++Each)
+        {
+            if(Ring.Hosts[Each].Form!=ELDCardForm::Body){continue;}
+            CardIndex=Ring.Hosts[Each].Cards.IndexOfByPredicate([](const LDBuildRing::FCard& Card){return Card.Definition==FName(TEXT("build_blaze"));});
+            if(CardIndex!=INDEX_NONE){HostIndex=Each;}
+        }
+        if(TestTrue(TEXT("build_blaze sits on the body"),HostIndex!=INDEX_NONE))
+        {
+            const ULDWorkshop::FInfo OnBody=Page->InfoOf(ULDWorkshop::FHit{EHit::Installed,HostIndex,CardIndex});
+            const FString Text=FString::Join(OnBody.Formula,TEXT(" | "));
+            TestTrue(TEXT("The body note stays: ")+Text,Text.Contains(TEXT("装在本体上")));
+            TestFalse(TEXT("No idle damage or burn formula on the body: ")+Text,Text.Contains(TEXT("伤害 "))||Text.Contains(TEXT("灼烧每层每秒")));
+            TestTrue(TEXT("No 现在 line points past the kept lines"),OnBody.NowLines.IsEmpty());
+        }
+        Loose->DefinitionId=FName(*Hitter->Id);Loose->Target.Kind=ELDCardTargetKind::None;
+        Show();
+    }
     // The 属性 tab.
     Page->ShowTab(ULDWorkshop::ETab::Stats);
     const LDHUD::FStatSheet& Model=Page->Sheet();

@@ -1549,6 +1549,8 @@ void ULDWorkshop::LayoutCard()
     if(!Info.Formula.IsEmpty()){H+=10.f*U;}
     for(const FString& Line:Info.Formula){H+=WrapRuns(LDHUD::FormulaRuns(Line),Small,TextW+18.f*U,FullLines,U).Num()*21.f*F;}
     if(!Info.Inert.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(TEXT("在这个技能上不生效：")+Info.Inert,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
+    if(!Info.Keywords.IsEmpty()){H+=4.f*U;}
+    for(const FString& Line:Info.Keywords){H+=LDRingPaint::Wrap(Line,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Stack.IsEmpty()){H+=4.f*U+LDRingPaint::Wrap(Info.Stack,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     if(!Info.Hint.IsEmpty()){H+=8.f*U+LDRingPaint::Wrap(Info.Hint,Small,TextW+18.f*U,FullLines).Num()*21.f*F;}
     // A 属性 row's waterfall: each step a line (a total with its rule above), then the rule.
@@ -2566,12 +2568,37 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             Out.Formula.Add(FString::Printf(TEXT("现在 %s（%s回 %s）"),*To,*Clause,*From));
         }
     };
+    // The face's keyword lines as plain text (the hover paints no rich markup).
+    const auto PlainKeywords=[](const TArray<FString>& RichLines)
+    {
+        TArray<FString> Plain;
+        for(const FString& Rich:RichLines)
+        {
+            Plain.Add(Rich.Replace(TEXT("<b>"),TEXT("")).Replace(TEXT("</>"),TEXT("")).Replace(TEXT("&lt;"),TEXT("<"))
+                .Replace(TEXT("&gt;"),TEXT(">")).Replace(TEXT("&amp;"),TEXT("&")));
+        }
+        return Plain;
+    };
+    // BD-05: an element build card on the body keeps only its skill_element row (LDCombatCards' body filter); its other rows idle.
+    const auto BodyElementNote=[&](FName Definition,int32 HostIndex)
+    {
+        if(!Ring.Hosts.IsValidIndex(HostIndex)||Ring.Hosts[HostIndex].Form!=ELDCardForm::Body){return;}
+        const FLDDemoCardDefinition* Rules=LDHUD::CardDefinitionOf(Content,Definition);
+        if(!Rules||Rules->Form!=ELDCardForm::Build
+            ||!Rules->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect){return Effect.GetOp()==ELDDemoEffectOp::SkillElement;}))
+        {return;}
+        // The idle rows' formulas (damage, slow, the element's own layers ...) are dropped: only the element line stays.
+        Out.Formula.RemoveAll([](const FString& Line){return !Line.StartsWith(TEXT("命中挂"));});
+        Out.NowLines.Reset();
+        Out.Formula.Add(TEXT("装在本体上：只从普攻第二拳起挂上这个元素，牌上其余数值都不生效"));
+    };
     // A card: its sentence's parts as gain lines, the costs it adds on its suggested row, the row and the changed numbers.
     const auto CardInfo=[&](FName Definition,int32 TargetHost,const FString& Target)
     {
         const LDHUD::FCardFaceView Card=LDHUD::CardFace(Definition,Content,Lasting);
         if(!Card.bKnown){return;}
         Out.Name=Card.Name;
+        Out.Keywords=PlainKeywords(Card.Keywords);
         Out.Kind=Card.Form==ELDCardForm::Build?FString(TEXT("构筑牌")):FString(LDTerms::CardTypeName(uint8(Card.Type)));
         if(!Card.StatId.IsEmpty()){Out.Kind+=FString::Printf(TEXT(" · +1 %s"),*LDHUD::ContentName(Content,Card.StatId));}
         TArray<FString> Parts;
@@ -2600,6 +2627,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         }
         // BD-04: whom its growth or takedown counts (players only, or players and monsters at their rates).
         if(Content){Out.Formula.Append(LDWorkshop::CardTargetNotes(*Content,Definition));}
+        BodyElementNote(Definition,TargetHost);
         // The card completes a recipe on its target skill: said once, after the stack line.
         if(Content&&Ring.Hosts.IsValidIndex(TargetHost)&&Ring.Hosts[TargetHost].Form==ELDCardForm::Skill)
         {
@@ -2721,6 +2749,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
             Out.Kind=Face0.Form==ELDCardForm::Build?FString(TEXT("构筑牌")):FString(LDTerms::CardTypeName(uint8(Face0.Type)));
             if(!Face0.StatId.IsEmpty()){Out.Kind+=FString::Printf(TEXT(" · +1 %s"),*LDHUD::ContentName(Content,Face0.StatId));}
             Out.Body=Face0.SentencePlain;
+            Out.Keywords=PlainKeywords(Face0.Keywords);
             int32 Badge=INDEX_NONE;FString Line;
             if(LiveOf(Card,Badge,Line)){Out.Extra=Line;}
             const TOptional<ELDDemoTargetMode> HostMode=HostModeOf(Hit.Host);
@@ -2736,6 +2765,7 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
                 if(!Note.IsEmpty()){Out.Stack=Out.Stack.IsEmpty()?Note:Out.Stack+TEXT(" · ")+Note;}
             }
             if(Content){Out.Formula.Append(LDWorkshop::CardTargetNotes(*Content,Card.Definition));}
+            BodyElementNote(Card.Definition,Hit.Host);
             // What it adds to this skill's cost and what each release costs you, in red.
             Out.Costs.Append(Formula.FlatCosts);Out.Costs.Append(Formula.Costs);
             Out.Hint=TEXT("点击退回背包");
@@ -2872,28 +2902,35 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
     const FLDDemoCardDefinition* Rules=LDHUD::CardDefinitionOf(Latest.Content,Definition);
     const FLDDemoEffectDefinition* Step=Rules&&!Rules->Effects.IsEmpty()?&Rules->Effects[0]:nullptr;
     const int32 StepPercent=Step?int32(Step->RatioBp/100):0;
-    // The grow cards' match growth, summed by stat (Y19 max HP, Y20 AD/AP, Y21 resistance, A13 attack speed, D09 move speed).
+    // The grow cards' match growth, summed by stat, and the card's own per-step amount of a stat (its first effect's stats).
     const auto Grown=[Own](ELDDemoBonusStat Stat){int64 Sum=0;for(const FLDDemoStatBonus& Row:Own->CardGrowth){if(Row.Stat==Stat){Sum+=Row.Amount;}}return Sum;};
+    const auto PerStep=[Step](ELDDemoBonusStat Stat)
+    {
+        const FLDDemoStatBonus* Bonus=Step?Step->Stats.FindByPredicate([Stat](const FLDDemoStatBonus& Each){return Each.Stat==Stat;}):nullptr;
+        return Bonus?Bonus->Amount:int64(0);
+    };
     const FString Id=Definition.ToString();
     if(Id==TEXT("card_heated_up"))
     {
         Badge=Own->PreviewFocusHits;
         Line=FString::Printf(TEXT("现在 %d / %d 层 · 攻速 +%d%%"),Own->PreviewFocusHits,Step?Step->Count:0,Own->PreviewFocusHits*StepPercent);
     }
-    else if(Id==TEXT("card_grow_fat"))
-    {
-        const int64 HP=Grown(ELDDemoBonusStat::MaxHPFlat)/100;
-        Badge=int32(HP/18);Line=FString::Printf(TEXT("本局已 +%lld 生命上限"),HP);
-    }
     else if(Id==TEXT("card_kill_streak"))
     {
-        const int64 AP=Grown(ELDDemoBonusStat::APFlat)/100;
-        Badge=int32(AP/6);Line=FString::Printf(TEXT("本局已 +%lld 攻击力、+%lld 技能强度"),AP*4/6,AP);
+        // kill_growth: each takedown adds the card's AD and AP (an assist its share), so the AD follows the AP grown.
+        const int64 APP2=Grown(ELDDemoBonusStat::APFlat),APStep=PerStep(ELDDemoBonusStat::APFlat),ADStep=PerStep(ELDDemoBonusStat::ADFlat);
+        if(APStep<=0){return false;}
+        Badge=int32(APP2/APStep);
+        Line=FString::Printf(TEXT("本局已 +%lld 攻击力、+%lld 技能强度"),APP2*ADStep/APStep/100,APP2/100);
     }
     else if(Id==TEXT("card_muscle_memory"))
     {
-        const int64 Bp=Grown(ELDDemoBonusStat::AttackSpeedBonusRatio);
-        Badge=int32(Bp/100);Line=FString::Printf(TEXT("本局已 +%d 攻击力、攻速 +%d%%"),int32(Bp/100)*2,int32(Bp/100));
+        // hit_growth: each tier adds the card's AD and attack speed.
+        const int64 Bp=Grown(ELDDemoBonusStat::AttackSpeedBonusRatio),SpeedStep=PerStep(ELDDemoBonusStat::AttackSpeedBonusRatio);
+        if(SpeedStep<=0){return false;}
+        const int64 Tiers=Bp/SpeedStep;
+        Badge=int32(Tiers);
+        Line=FString::Printf(TEXT("本局已 +%lld 攻击力、攻速 +%lld%%"),Tiers*PerStep(ELDDemoBonusStat::ADFlat)/100,Bp/100);
     }
     else if(Id==TEXT("card_thick_hide"))
     {
@@ -2902,70 +2939,9 @@ bool ULDWorkshop::LiveOf(const FCard& Card,int32& Badge,FString& Line) const
         const int64 PerResistP2=Step&&Step->GetOp()==ELDDemoEffectOp::ArmorToHp?Step->BaseP2:0;
         Line=FString::Printf(TEXT("现在 %lld 抗性 → 生命上限 +%lld"),Resist,Resist*PerResistP2/100);
     }
-    else if(Id==TEXT("card_quick_hands")||Id==TEXT("card_slow_craft")||Id==TEXT("card_quick_brain")||Id==TEXT("card_run_hit"))
-    {
-        // The projected attribute's final value (and base), as the authority projects it for this owner.
-        const auto Value=[this](ELDProjectedAttribute Attribute,bool bBase)
-        {
-            const FLDCombatAttributeRowView* Row=Latest.Attributes.FindByPredicate([Attribute](const FLDCombatAttributeRowView& Each){return Each.Attribute==uint8(Attribute);});
-            const FLDDemoRational* Number=Row?(bBase?&Row->Base:&Row->Final):nullptr;
-            return Number&&Number->Denominator>0?double(Number->Numerator)/double(Number->Denominator):0.;
-        };
-        if(Latest.Attributes.IsEmpty()){return false;}
-        if(Id==TEXT("card_quick_hands"))
-        {
-            const double Speed=Value(ELDProjectedAttribute::AttackSpeed,false);
-            Line=FString::Printf(TEXT("现在攻速 %.2f 次/秒 → 多打一下的概率 +%d%%"),Speed,int32(FMath::Max(0.,Speed-1.35)/.1*18.));
-        }
-        else if(Id==TEXT("card_slow_craft"))
-        {
-            const double Speed=Value(ELDProjectedAttribute::AttackSpeed,false);
-            Line=FString::Printf(TEXT("现在攻速 %.2f 次/秒 → 普攻伤害 +%d%%"),Speed,int32(FMath::Max(0.,1.2-Speed)/.1*8.));
-        }
-        else if(Id==TEXT("card_quick_brain"))
-        {
-            const int32 Haste=int32(Value(ELDProjectedAttribute::CooldownHaste,false));
-            Line=FString::Printf(TEXT("现在技能急速 %d → 每次技能命中多回 %d 劲"),Haste,Haste/10);
-        }
-        else
-        {
-            const double Base=Value(ELDProjectedAttribute::MoveSpeed,true),Now=Value(ELDProjectedAttribute::MoveSpeed,false);
-            const int32 Above=Base>0.?int32(FMath::Max(0.,Now/Base-1.)*100.):0;
-            Line=FString::Printf(TEXT("现在移速比基础高 %d%% → 伤害 +%d%%"),Above,Above/10*5);
-        }
-    }
-    else if(Id==TEXT("card_held_shot")){Badge=Stacked;Line=FString::Printf(TEXT("已闲置 %d 秒 · 下一次伤害 +%d%%"),Stacked,Stacked*StepPercent);}
     else if(Id==TEXT("card_charge_up")){Badge=Stacked;Line=FString::Printf(TEXT("蓄势 %d / %d 层 · 下一次伤害 +%d%%"),Stacked,Step?Step->Count:0,Stacked*StepPercent);}
     else if(Id==TEXT("card_practice")){Badge=Stacked;Line=FString::Printf(TEXT("本局命中选手 %d 次 · 伤害 +%d%%"),Stacked,Stacked*StepPercent);}
     else if(Id==TEXT("card_combo_chain")){Badge=Stacked;Line=FString::Printf(TEXT("最近放过 %d 个其他技能 · 这次伤害 +%d%%"),Stacked,Stacked*StepPercent);}
-    else if(Id==TEXT("card_turf_growth")){Badge=Stacked;Line=FString::Printf(TEXT("在自己的地面上站了 %d 秒 · 伤害 +%d%%"),Stacked,Stacked*StepPercent);}
-    else if(Id==TEXT("card_tally"))
-    {
-        Badge=Stacked;
-        Line=Step&&Step->Count>0?FString::Printf(TEXT("记了 %d / %d 笔"),Stacked,Step->Count):FString::Printf(TEXT("记了 %d 笔"),Stacked);
-    }
-    else if(Id==TEXT("card_breach_fist"))
-    {
-        // The breach this card stacks on targets: the most layers on a contender in view now (the own observed frame).
-        int32 Most=0;
-        const ALDPlayerController* PC=GetOwningPlayer<ALDPlayerController>();
-        const ALDWorldViewRelay* Relay=PC?PC->LocalView():nullptr;
-        const FLDObservedFrameRead Read=Relay?Relay->ReadObservedFrame():FLDObservedFrameRead();
-        if(Read.Frame)
-        {
-            for(const FLDObservedUnitView& Unit:Read.Frame->Units)
-            {
-                if(Unit.Kind!=ELDObservedUnitKind::Contender||Unit.ContenderId==PC->OwnerState.ContenderId){continue;}
-                for(const FLDObservedStatus& Status:Unit.Statuses){if(Status.StatusId==uint8(ELDDemoStatusId::Exposed)){Most=FMath::Max<int32>(Most,Status.Stacks);}}
-            }
-        }
-        Line=Most>0?FString::Printf(TEXT("看得见的对手身上最多 %d 层破防"),Most):FString(TEXT("看得见的对手身上没有破防"));
-    }
-    else if(Id==TEXT("card_berserk"))
-    {
-        const int32 Missing=Own->MaxHPP2>0?int32(FMath::Clamp(100-Own->HPP2*100/Own->MaxHPP2,int64(0),int64(100))):0;
-        Line=FString::Printf(TEXT("现在少 %d%% 生命 → 攻速 +%d%%"),Missing,Missing);
-    }
     else{return false;}
     return true;
 }
@@ -3919,6 +3895,12 @@ void ULDWorkshop::PaintCard(FPainter& P) const
         Y+=4.f*U;
         for(const FString& Line:LDRingPaint::Wrap(TEXT("在这个技能上不生效：")+Info.Inert,Small,TextW+18.f*U,FullLines))
         {P.Text(Line,FVector2D(X,Y),Small,Glass::Dim);Y+=21.f*F;}
+    }
+    // The keywords the card's sentence uses, each with its explanation.
+    if(!Info.Keywords.IsEmpty()){Y+=4.f*U;}
+    for(const FString& Keyword:Info.Keywords)
+    {
+        for(const FString& Line:LDRingPaint::Wrap(Keyword,Small,TextW+18.f*U,FullLines)){P.Text(Line,FVector2D(X,Y),Small,Glass::Mist);Y+=21.f*F;}
     }
     if(!Info.Stack.IsEmpty())
     {

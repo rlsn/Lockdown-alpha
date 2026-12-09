@@ -123,8 +123,8 @@ namespace LDHUD
         int64 GrowthPerLevelBp);
     // Renders a stat's card template: each [per_point.<Stat>] reads that per-point bonus of Stat, which never grows.
     LOCKDOWN_API FCardText StatCardText(const FString& Template,const FLDDemoStatDefinition& Stat);
-    // "<b>减速</>：…" for each keyword.
-    LOCKDOWN_API TArray<FString> KeywordLines(const TArray<FString>& Keywords);
+    // "<b>减速</>：…" for each keyword; with Parameters the tuned keywords (破防, 灼烧) state their content numbers.
+    LOCKDOWN_API TArray<FString> KeywordLines(const TArray<FString>& Keywords,const FLDDemoContentParameters* Parameters=nullptr);
     // Real local frame intervals over a window of at least WindowSeconds (a long frame is never cut; it closes its window
     // late). AddFrame is true when a window just closed; FPS, FrameMs and PeakMs then describe it, Frames counts its frames
     // and Hitches the frames of at least HitchSeconds (0 counts none). The HUD uses the half-second default; the playtest
@@ -598,6 +598,9 @@ namespace LDHUD
     struct FActionContext
     {
         FString KeyLabel;
+        FString BuildKey;         // the 构筑 key as bound, for the empty-slot popup
+        // The rest that opens an empty slot not unlocked yet (R1 W, R2 E); 0 when the slot is open (LDProgression::UnlockedSlots).
+        int32 UnlockRest=0;
         bool bOwnContext=false;   // the local owner projection belongs to the current match and life
         bool bPlaying=false;
         bool bAlive=false;
@@ -1689,6 +1692,8 @@ namespace LDHUD
         TArray<FName> CommissionCamps;
         int32 CommissionMidDone=0;
         int32 CommissionVoid=0;
+        // Whether the Elite route was already void (so a later loss names the Mid route's clearer).
+        bool bCommissionEliteVoid=false;
         FGuid Leader;
         FGuid RunnerUp;
         // Turf Rush as last observed: each emblem's carrier (invalid on the ground) and every delivered score.

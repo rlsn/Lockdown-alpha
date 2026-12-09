@@ -8164,7 +8164,7 @@
     },
     {
       "description_key": "craft_e_directional.description",
-      "description_text": "向指定方向发射弹道，命中敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "向指定方向发射弹道，命中敌人造成 [damage.amount] 伤害。",
       "icon_id": "icon_craft_e_directional",
       "id": "craft_e_directional",
       "name_key": "craft_e_directional.name",
@@ -8173,7 +8173,7 @@
     },
     {
       "description_key": "craft_e_ground.description",
-      "description_text": "向地面投掷，[ground_impact.delay] 秒后落下，对范围内敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "向地面投掷，[ground_impact.delay] 秒后落下，对范围内敌人造成 [damage.amount] 伤害。",
       "icon_id": "icon_craft_e_ground",
       "id": "craft_e_ground",
       "name_key": "craft_e_ground.name",
@@ -8182,7 +8182,7 @@
     },
     {
       "description_key": "craft_e_self.description",
-      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 伤害。",
       "icon_id": "icon_craft_e_self",
       "id": "craft_e_self",
       "name_key": "craft_e_self.name",
@@ -8191,7 +8191,7 @@
     },
     {
       "description_key": "craft_e_targeted.description",
-      "description_text": "锁定一个敌人，造成 [damage.amount] 适应伤害。",
+      "description_text": "锁定一个敌人，造成 [damage.amount] 伤害。",
       "icon_id": "icon_craft_e_targeted",
       "id": "craft_e_targeted",
       "name_key": "craft_e_targeted.name",
@@ -8200,7 +8200,7 @@
     },
     {
       "description_key": "craft_q_directional.description",
-      "description_text": "向指定方向发射弹道，命中敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "向指定方向发射弹道，命中敌人造成 [damage.amount] 伤害。",
       "icon_id": "icon_craft_q_directional",
       "id": "craft_q_directional",
       "name_key": "craft_q_directional.name",
@@ -8209,7 +8209,7 @@
     },
     {
       "description_key": "craft_q_ground.description",
-      "description_text": "向地面投掷，[ground_impact.delay] 秒后落下，对范围内敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "向地面投掷，[ground_impact.delay] 秒后落下，对范围内敌人造成 [damage.amount] 伤害。",
       "icon_id": "icon_craft_q_ground",
       "id": "craft_q_ground",
       "name_key": "craft_q_ground.name",
@@ -8218,7 +8218,7 @@
     },
     {
       "description_key": "craft_q_self.description",
-      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 伤害。",
       "icon_id": "icon_craft_q_self",
       "id": "craft_q_self",
       "name_key": "craft_q_self.name",
@@ -8227,7 +8227,7 @@
     },
     {
       "description_key": "craft_q_targeted.description",
-      "description_text": "锁定一个敌人，造成 [damage.amount] 适应伤害。",
+      "description_text": "锁定一个敌人，造成 [damage.amount] 伤害。",
       "icon_id": "icon_craft_q_targeted",
       "id": "craft_q_targeted",
       "name_key": "craft_q_targeted.name",
@@ -8236,7 +8236,7 @@
     },
     {
       "description_key": "craft_w_directional.description",
-      "description_text": "向指定方向发射弹道，命中敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "向指定方向发射弹道，命中敌人造成 [damage.amount] 伤害。",
       "icon_id": "icon_craft_w_directional",
       "id": "craft_w_directional",
       "name_key": "craft_w_directional.name",
@@ -8245,7 +8245,7 @@
     },
     {
       "description_key": "craft_w_ground.description",
-      "description_text": "向地面投掷，[ground_impact.delay] 秒后落下，对范围内敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "向地面投掷，[ground_impact.delay] 秒后落下，对范围内敌人造成 [damage.amount] 伤害。",
       "icon_id": "icon_craft_w_ground",
       "id": "craft_w_ground",
       "name_key": "craft_w_ground.name",
@@ -8254,7 +8254,7 @@
     },
     {
       "description_key": "craft_w_self.description",
-      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 适应伤害。",
+      "description_text": "以自身为中心，对 [self_area.radius] 米内的敌人造成 [damage.amount] 伤害。",
       "icon_id": "icon_craft_w_self",
       "id": "craft_w_self",
       "name_key": "craft_w_self.name",
@@ -8263,7 +8263,7 @@
     },
     {
       "description_key": "craft_w_targeted.description",
-      "description_text": "锁定一个敌人，造成 [damage.amount] 适应伤害。",
+      "description_text": "锁定一个敌人，造成 [damage.amount] 伤害。",
       "icon_id": "icon_craft_w_targeted",
       "id": "craft_w_targeted",
       "name_key": "craft_w_targeted.name",
