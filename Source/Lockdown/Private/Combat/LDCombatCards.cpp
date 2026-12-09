@@ -495,6 +495,19 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
             { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,10000+RamBp); }
         }
     }
+    // stat_scale flight_speed (rule B): a skill's dash covers its (final) distance that much faster. Folded in here so the build
+    // page shows the time a release runs; the release itself only clamps and scales the distance (ice, an enemy ahead).
+    if (Source.Kind==ELDCombatSourceKind::Learned && Terms.TravelSpeedBonusCmPerSec>0.)
+    {
+        for (FLDDemoEffectDefinition& Effect : Values.Effects)
+        {
+            if (Effect.GetOp()!=ELDDemoEffectOp::Dash || Effect.DurationMs<=0 || Effect.DistanceCm.Numerator<=0
+                || Effect.DistanceCm.Denominator<=0) { continue; }
+            const double Distance=double(Effect.DistanceCm.Numerator)/double(Effect.DistanceCm.Denominator);
+            const double Speed=Distance*1000./double(Effect.DurationMs);
+            Effect.DurationMs=FMath::Max<int64>(1,FMath::RoundToInt64(Distance*1000./(Speed+Terms.TravelSpeedBonusCmPerSec)));
+        }
+    }
     if (Values.CooldownMs<0 || Terms.PackageScaleBp<=0 || Terms.DashScaleBp<=0 || Terms.CooldownScaleBp<0)
     {
         Error=FString::Printf(TEXT("The cards on %s compile to a negative cooldown or a non-positive multiplier."),*LDLog::Source(Source));

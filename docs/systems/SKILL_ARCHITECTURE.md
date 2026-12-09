@@ -16,7 +16,7 @@
 - **量带标签**：`ELDQty { Reach, Area, Life, Control, Push, TravelSpeed, Restore, Magnitude }`。每个效果 op 用一张描述表声明哪个字段是哪种量。
 - **加成只写标签**：加成牌只向 `FLDQtyMods` 累加 bp，不再自己列要改哪些 op。
 - **一处应用**：`ApplyQuantityMods` 在 `CompileCardActive` 内按固定标签顺序执行一次，保证舍入确定。
-- **一个来源**：执行、构筑页预览、装配与“此处无效”提示、AI 都读同一份编译结果。释放时不再另乘旁路倍率。
+- **一个来源**：执行、构筑页预览、装配与“此处无效”提示、AI 都读同一份编译结果。技能自己的数值不再在释放时另乘（余下的命中输入见下）。
 - **效果注册表**：每个 op 一条描述（数据名、可携带的牌形态、可投送方式、条款、位移与载体、量字段），导入、装配、量表和 `DemoContent.py` 从表读取。处理器、公式和界面文字仍写在代码里。
 
 不使用类继承（加成是横切的），不引入 GAS。
@@ -34,7 +34,9 @@
 
 每个阶段单独一个 PR。快照有差异时必须在 PR 里说明每一处。
 
-阶段 4 进度：决定 3 已落实（`ScaleReleaseEffects`）；决定 4 已落实（`FLDPassiveEffectRef::Targets` 的 `bExitDashes`、`TrySkillDashSegment`；后撤不算冲刺）；冲刺速度和拉近距离已覆盖。未做：地头蛇覆盖面、糖葫芦穿出段、挤开的装配与距离、释放期旁路倍率并入编译。
+阶段 4 进度：决定 3 已落实（`ScaleReleaseEffects`）；决定 4 已落实（`FLDPassiveEffectRef::Targets` 的 `bExitDashes`、`TrySkillDashSegment`；后撤不算冲刺）；冲刺速度和拉近距离已覆盖；地头蛇覆盖面、糖葫芦穿出段、挤开的装配与距离已做。
+
+释放期倍率：技能冲刺的速度加成已并入编译（构筑页显示的用时就是释放跑的用时）。其余留在 `FLDCombatActiveTerms` 里的字段是命中或释放那一刻的输入，不是漏掉的修正：`PackageScaleBp`（直接伤害倍率，随命中带到伤害评估和区域脉冲）、`SkillCritChanceBp`（命中属性）、`DashScaleBp` 与 `CooldownScaleBp`（D 键冲刺自己的条款，不在技能数值里）、`TravelSpeedBonusCmPerSec` 的跳跃和滑动袋子部分与 `TravelPushDeltaBp`（距离或袋子要到释放时才知道）。构筑页和服务器读的是同一份。
 
 ## 效果注册表（阶段 5）
 

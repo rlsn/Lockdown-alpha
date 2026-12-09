@@ -525,4 +525,37 @@ bool FLDSkillScaleEffectsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 助跑 (stat_scale flight_speed) quickens the dash 开溜 brings: the compiled time already holds it, so the build page shows what
+// a release runs.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillDashSpeedFoldTest, "Lockdown.Rules.SkillArchitecture.DashSpeedFold",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillDashSpeedFoldTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCompileGoldenDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const auto Card = [&Content](const TCHAR* Id)
+    { return Content->Get().Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }); };
+    const FLDDemoCardDefinition* Bolt = Card(TEXT("build_bolt"));
+    const FLDDemoCardDefinition* Run = Card(TEXT("build_run_hit"));
+    const FLDDemoAbilityDefinition* Skill = Content->Get().Abilities.FindByPredicate(
+        [](const FLDDemoAbilityDefinition& Row) { return Row.Id == TEXT("craft_q_directional"); });
+    if (!TestTrue(TEXT("The fixture has the cards and the skill"), Bolt && Run && Skill)) { return false; }
+    FLDCombatActiveTerms Plain, Quick;
+    FString Error;
+    const TArray<const FLDDemoCardDefinition*> One = {Bolt};
+    const TArray<const FLDDemoCardDefinition*> Both = {Bolt, Run};
+    if (!TestTrue(TEXT("Both compile: ") + Error, Compile(*Content, *Skill, One, false, Plain, Error)
+        && Compile(*Content, *Skill, Both, false, Quick, Error))) { return false; }
+    const auto Dash = [](const FLDCombatActiveTerms& Terms)
+    { return Terms.Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& E) { return E.GetOp() == ELDDemoEffectOp::Dash; }); };
+    const FLDDemoEffectDefinition* Slow = Dash(Plain);
+    const FLDDemoEffectDefinition* Fast = Dash(Quick);
+    if (!TestTrue(TEXT("Both carry the dash"), Slow && Fast && Slow->DurationMs > 0 && Quick.TravelSpeedBonusCmPerSec > 0.)) { return false; }
+    const double Cm = double(Slow->DistanceCm.Numerator) / double(Slow->DistanceCm.Denominator);
+    const int64 Expected = FMath::Max<int64>(1, FMath::RoundToInt64(Cm * 1000. / (Cm * 1000. / double(Slow->DurationMs) + Quick.TravelSpeedBonusCmPerSec)));
+    TestTrue(TEXT("The compiled dash time holds the speed term"), Fast->DurationMs < Slow->DurationMs && Fast->DurationMs == Expected);
+    return true;
+}
+
 #endif

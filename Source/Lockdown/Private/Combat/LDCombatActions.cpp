@@ -1649,15 +1649,10 @@ bool ALDCombatDirector::TrySkillDashSegment(FLDBodyCombatState& Body, ALDCharact
     const FVector Way=(Dash->bReverse ? -Heading : Heading).GetSafeNormal2D();
     auto* Movement=Cast<ULDCharacterMovementComponent>(Actor.GetCharacterMovement());
     if (Way.IsNearlyZero() || !Movement || !Movement->CanStartDash(Way,LDCA::DashProbeCm)) { return true; }
-    // The segment's distance and time as the release compiled them (ReleaseAbility's dash: enemy ice, rule B's speed).
+    // The segment's distance and time as the release compiled them (ReleaseAbility's dash: enemy ice; rule B's speed is in the compiled time).
     double Distance=LDCA::ToDouble(Dash->DistanceCm);
     if (Body.bOnEnemyIce) { Distance*=double(Content->Get().Parameters.Ground.IceDisplacementScaleBp)/10000.; }
-    int64 DurationMs=FMath::Max<int64>(Dash->DurationMs,1);
-    if (Terms.TravelSpeedBonusCmPerSec>0. && Distance>0.)
-    {
-        const double Speed=Distance*1000./double(DurationMs);
-        DurationMs=FMath::Max<int64>(1,FMath::RoundToInt64(Distance*1000./(Speed+Terms.TravelSpeedBonusCmPerSec)));
-    }
+    const int64 DurationMs=FMath::Max<int64>(Dash->DurationMs,1);
     if (!Movement->StartDemoDash(Way,Distance,double(DurationMs)/1000.,Error)
         || !LDMatchLifecycle::AddDurationMs(NowMs,DurationMs,Body.DashUntilMs,Error)) { return false; }
     // The window stays open for a further segment (a second copy of the card), timed from this one.
@@ -2287,12 +2282,6 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 : PlannedDistance>0. && Distance<PlannedDistance
                     ? FMath::Max<int64>(1,FMath::RoundToInt64(double(Effect.DurationMs)*(Distance/PlannedDistance)))
                     : Effect.DurationMs;
-            // stat_scale flight_speed (rule B): a skill's dash covers its distance that much faster.
-            if (!bInnate && !bClampedZeroStop && Terms.TravelSpeedBonusCmPerSec>0. && DashDurationMs>0)
-            {
-                const double Speed=Distance*1000./double(DashDurationMs);
-                DashDurationMs=FMath::Max<int64>(1,FMath::RoundToInt64(Distance*1000./(Speed+Terms.TravelSpeedBonusCmPerSec)));
-            }
             if (!bClampedZeroStop)
             {
                 const double Seconds=double(DashDurationMs)/1000.;
