@@ -795,6 +795,21 @@ bool FLDDamageRecapTimelineTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("The merged fatal group ends the line at zero"), Hits.Num() == 2 && Hits.Last().Contender == Killer
             && Hits.Last().HealthAfterP2 == 0);
     }
+    // Interleaved attackers: the line starts before the earliest hit even when its group ends after another's.
+    {
+        TArray<FLDDamageSample> Mixed;
+        FLDDamageLine A, B;
+        A.Contender = Killer;
+        A.DamageP2 = 1000;
+        B.Contender = Helper;
+        B.DamageP2 = 1000;
+        LDDamageRecap::Record(Mixed, A, TimelineDeath - 200, TimelineWindow, 0, 9000, 0, 1000);
+        LDDamageRecap::Record(Mixed, B, TimelineDeath - 100, TimelineWindow, 0, 8000, 0, 1000);
+        LDDamageRecap::Record(Mixed, A, TimelineDeath, TimelineWindow, 0, 7000, 0, 1000);
+        LDDamageRecap::Timeline(Mixed, {}, TimelineDeath, TimelineWindow, TimelineVictim, {}, Hits, Received);
+        TestTrue(TEXT("The line starts from the pools before the earliest hit"), Hits.Num() == 2 && Hits[0].Contender == Helper
+            && Hits[0].HealthBeforeP2 == 10000);
+    }
     // A control that ended early (taunt dropped, root cleansed) is cut where it ended.
     {
         TArray<FLDControlSample> Cut;

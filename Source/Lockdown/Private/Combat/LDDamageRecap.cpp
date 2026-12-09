@@ -145,6 +145,14 @@ void LDDamageRecap::Timeline(const TArray<FLDDamageSample>& Log, const TArray<FL
         if (Points.Num()<=MaxHits || MergeMs>=WindowMs) { break; }
     }
     if (Points.Num()>MaxHits) { Points.RemoveAt(0,Points.Num()-MaxHits); }
+    // The line starts before the earliest kept hit: with attackers interleaved, that may open a later group than the first.
+    if (!Points.IsEmpty())
+    {
+        const FTimelinePoint* Earliest=&Points[0];
+        for (const FTimelinePoint& Point : Points) { if (Point.FirstMs<Earliest->FirstMs) { Earliest=&Point; } }
+        Points[0].Hit.HealthBeforeP2=Earliest->Hit.HealthBeforeP2;
+        Points[0].Hit.ShieldBeforeP2=Earliest->Hit.ShieldBeforeP2;
+    }
     for (FTimelinePoint& Point : Points)
     {
         Point.Hit.BeforeMs=int32(DeathAtMs-Point.AtMs);
