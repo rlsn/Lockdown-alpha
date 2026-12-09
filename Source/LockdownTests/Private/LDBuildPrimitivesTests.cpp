@@ -138,6 +138,9 @@ struct FLDBuildPrimitivesAccess
     static void AdvanceAgency(ALDCombatDirector& Driver, int64 NowMs) { Driver.AdvanceAgency(NowMs); }
     static bool ActiveOf(const ALDCombatDirector& Driver, const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source,
         const FLDDemoAbilityDefinition* Ability, FLDCombatActiveTerms& Out) { return Driver.ActiveOf(Record, Source, Ability, Out); }
+    static bool CardsOn(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, ELDDemoEffectOp Op, const FLDCombatSourceRef& Exit,
+        TArray<FLDPassiveEffectRef>& Out, FString& Error)
+    { return Driver.CardsOn(Body.AttributeProjection, Op, Exit, Out, Error); }
     static void FinishAction(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ELDCombatReject Reason, bool bReleased)
     { Driver.FinishAction(Body, Reason, bReleased); }
     static bool ReleaseMechanics(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,
@@ -5060,6 +5063,36 @@ bool FLDCardRuleShoveThroughTest::RunTest(const FString& Parameters)
         const double Plain = Shoved(10000, 0., 0.), Farther = Shoved(15000, 20., 600.);
         bGood &= TestTrue(FString::Printf(TEXT("挤开 takes the push modifiers (%.1f -> %.1f cm)"), Plain, Farther),
             Plain > 0. && FMath::IsNearlyEqual(Farther, Plain * 1.5 + 20., 1.));
+    }
+    return bGood;
+}
+
+// 卖血 and the 放血 recipe (血契 + 吸血): the health a release paid becomes damage, never on a 非攻击 skill.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRulePaidHealthNonAttackTest, "Lockdown.Rules.Combat.Cards.PaidHealthNonAttack",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRulePaidHealthNonAttackTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    bool bGood = true;
+    const TCHAR* Host = TEXT("craft_q_targeted");
+    for (const bool bRecipe : {false, true})
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Holder = F.AddBody(ELDVictimKind::Contender, 300000);
+        const TArray<FCard> Cards = bRecipe
+            ? TArray<FCard>{{TEXT("build_blood_pact"), ELDCardTargetKind::Skill, FName(Host)}, {TEXT("build_leech"), ELDCardTargetKind::Skill, FName(Host)}}
+            : TArray<FCard>{{TEXT("build_blood_money"), ELDCardTargetKind::Skill, FName(Host)}};
+        if (!InstallCards(*this, F, Holder, 6, Cards)) { return false; }
+        FLDBodyCombatState& Body = F.Body(Holder);
+        const FLDCombatSourceRef Exit = SourceOf(ELDCombatSourceKind::Learned, Host);
+        TArray<FLDPassiveEffectRef> Paid;
+        FString Error;
+        if (!TestTrue(TEXT("The paid-health rows collect: ") + Error, FAccess::CardsOn(*F.Driver, Body, ELDDemoEffectOp::HpPaidDamage, Exit, Paid, Error))) { return false; }
+        bGood &= TestTrue(bRecipe ? TEXT("放血: the recipe turns the paid health into damage") : TEXT("卖血 turns the paid health into damage"), !Paid.IsEmpty());
+        Body.AttributeProjection.NonAttackActives.Add(FName(Host));
+        if (!TestTrue(TEXT("The 非攻击 rows collect: ") + Error, FAccess::CardsOn(*F.Driver, Body, ELDDemoEffectOp::HpPaidDamage, Exit, Paid, Error))) { return false; }
+        bGood &= TestTrue(bRecipe ? TEXT("放血 on a 非攻击 skill adds no damage") : TEXT("卖血 on a 非攻击 skill adds no damage"), Paid.IsEmpty());
     }
     return bGood;
 }

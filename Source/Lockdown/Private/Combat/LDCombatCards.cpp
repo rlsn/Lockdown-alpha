@@ -184,6 +184,13 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
 bool ALDCombatDirector::CardsOn(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, const FLDCombatSourceRef& Exit,
     TArray<FLDPassiveEffectRef>& Out, FString& Error, bool bExitDashes) const
 {
+    // A 非攻击 skill deals no direct damage, so the health it paid adds none either (ApplyNonAttack zeroes only payload rows;
+    // this modifier, a card's or the 放血 recipe's, is collected apart from them).
+    if (Op==ELDDemoEffectOp::HpPaidDamage && Exit.Kind==ELDCombatSourceKind::Learned && Projection.NonAttackActives.Contains(Exit.DefinitionId))
+    {
+        Out.Reset();
+        return true;
+    }
     if (!CollectPassiveEffects(Projection,Op,Out,Error)) { return false; }
     Out.RemoveAll([&Exit,bExitDashes](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Exit,bExitDashes); });
     return true;
