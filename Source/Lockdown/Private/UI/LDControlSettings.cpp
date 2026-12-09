@@ -370,7 +370,8 @@ bool ULDControlSettings::Rebind(FName Action,FKey NewKey,FString& Error,FString*
         const FKey Other=Key(B.Action);
         const bool WheelOverlap=(NewKey==EKeys::MouseScrollUp||NewKey==EKeys::MouseScrollDown)&&Other==EKeys::MouseWheelAxis;
         if(B.Action!=Action&&WheelOverlap){Error=TEXT("该键已被“")+B.Label+TEXT("”使用，请选择其他键。");return false;}
-        if(B.Action!=Action&&SamePress(Other,NewKey))
+        // A number-key action (the ones SlotOf reads) also answers to its numpad twin.
+        if(B.Action!=Action&&(Other==NewKey||((B.Contextual||Definition->Contextual)&&SamePress(Other,NewKey))))
         {
             if(B.Axis||Definition->Axis||B.Action==TEXT("Back"))
             {
@@ -445,16 +446,22 @@ bool ULDControlSettings::ValidateLocalSettings(FString& Error) const
     {
         const FKey K=Key(B.Action);
         const TPair<uint8, FKey> Press(uint8(B.Chord), K);
-        // A digit also claims its numpad twin, the press SlotOf answers to.
-        const FKey Twin=NumPadTwin(K);
         if(!K.IsValid()||K.IsGamepadKey()||K.IsAxis2D()||K.IsAxis3D()||Seen.Contains(Press)
-            ||(Twin.IsValid()&&Seen.Contains(TPair<uint8, FKey>(uint8(B.Chord), Twin)))
             ||(!B.Axis&&K.IsAxis1D())||(B.Axis&&K!=EKeys::MouseWheelAxis)
             ||K==EKeys::MouseScrollUp||K==EKeys::MouseScrollDown||K==EKeys::LeftShift||K==EKeys::RightShift
             ||(B.Chord!=ELDKeyChord::None&&(K.IsMouseButton()||K.IsModifierKey())))
         { Error = TEXT("已保存的按键包含无效键、轴或冲突。请恢复默认按键。"); return false; }
         Seen.Add(Press);
-        if(Twin.IsValid()){Seen.Add(TPair<uint8, FKey>(uint8(B.Chord), Twin));}
+    }
+    // A number-key action answers to the numpad twin of its digit too (SlotOf): no other action of its chord may hold that.
+    for(const auto& A:Definitions())
+    {
+        if(!A.Contextual){continue;}
+        for(const auto& B:Definitions())
+        {
+            if(A.Action!=B.Action&&A.Chord==B.Chord&&Key(A.Action)!=Key(B.Action)&&SamePress(Key(A.Action),Key(B.Action)))
+            { Error = TEXT("已保存的按键包含无效键、轴或冲突。请恢复默认按键。"); return false; }
+        }
     }
     Error.Empty();
     return true;
@@ -854,8 +861,9 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
             {
                 return Definitions().ContainsByPredicate([Settings, &Added, &Candidate](const FLDControlBinding& B)
                 {
+                    // The added number key also answers to its numpad twin, so a held twin counts as held.
                     const FKey* Bound = B.Chord == Added.Chord ? Settings->Bindings.Find(B.Action) : nullptr;
-                    return Bound && *Bound == Candidate;
+                    return Bound && SamePress(*Bound, Candidate);
                 });
             };
             // A fallback also leaves the defaults of the number keys still to be added, so one taken default moves one key only.

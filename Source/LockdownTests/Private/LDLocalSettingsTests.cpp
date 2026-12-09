@@ -2085,6 +2085,20 @@ bool FLDLocalSettingsSkillEMigrationTest::RunTest(const FString& Parameters)
         && NumberKeys.Settings->Key(TEXT("Stop")) == EKeys::One && NumberKeys.Settings->Key(TEXT("Pick1")) == EKeys::Four
         && NumberKeys.Settings->Key(TEXT("Pick2")) == EKeys::Two && NumberKeys.Settings->Key(TEXT("QuickPick1")) == EKeys::One
         && NumberKeys.Settings->Key(TEXT("Spawn1")) == EKeys::One && NumberKeys.Settings->Key(TEXT("Spawn5")) == EKeys::Five);
+
+    // Older actions on a digit and its numpad twin stay valid; an added number key steps past a held numpad twin.
+    Values->ResetBindings();
+    for (TConstArrayView<FName> Group : { LDControlActions::Picks(), LDControlActions::QuickPicks(), LDControlActions::Spawns() })
+    { for (const FName& Action : Group) { Values->Bindings.Remove(Action); } }
+    Values->Bindings.Add(TEXT("Stop"), EKeys::Seven);
+    Values->Bindings.Add(TEXT("Follow"), EKeys::NumPadSeven);
+    Values->Bindings.Add(TEXT("Mark"), EKeys::NumPadOne);
+    Write(FixtureBytes(*Values, 28, 0));
+    const auto TwinKeys = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    TestTrue(TEXT("A legacy digit and numpad pair migrates, and the first pick avoids the held numpad 1"),
+        TwinKeys.Status == ELDLocalSettingsLoadStatus::Migrated && TwinKeys.Settings
+        && TwinKeys.Settings->Key(TEXT("Follow")) == EKeys::NumPadSeven && TwinKeys.Settings->Key(TEXT("Pick1")) != EKeys::One
+        && TwinKeys.Settings->Valid());
     return true;
 }
 
