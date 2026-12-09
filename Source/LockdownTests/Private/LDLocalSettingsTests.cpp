@@ -2099,6 +2099,15 @@ bool FLDLocalSettingsSkillEMigrationTest::RunTest(const FString& Parameters)
         TwinKeys.Status == ELDLocalSettingsLoadStatus::Migrated && TwinKeys.Settings
         && TwinKeys.Settings->Key(TEXT("Follow")) == EKeys::NumPadSeven && TwinKeys.Settings->Key(TEXT("Pick1")) != EKeys::One
         && TwinKeys.Settings->Valid());
+    if (TwinKeys.Settings)
+    {
+        FString RebindError;
+        const FKey PickBefore = TwinKeys.Settings->Key(TEXT("Pick1"));
+        TestFalse(TEXT("A number key clashing with a digit and its numpad twin is refused, not half swapped"),
+            TwinKeys.Settings->Rebind(TEXT("Pick1"), EKeys::Seven, RebindError));
+        TestTrue(TEXT("The refused rebind changes nothing"), TwinKeys.Settings->Key(TEXT("Pick1")) == PickBefore
+            && TwinKeys.Settings->Key(TEXT("Stop")) == EKeys::Seven && TwinKeys.Settings->Valid());
+    }
     return true;
 }
 

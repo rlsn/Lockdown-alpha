@@ -379,8 +379,17 @@ bool ULDControlSettings::Rebind(FName Action,FKey NewKey,FString& Error,FString*
                 return false;
             }
             const FKey Previous=Key(Action);
+            const auto Before=Bindings;
             Bindings.Add(B.Action,Previous);
             Bindings.Add(Action,NewKey);
+            // A key that clashes with more than one action (a digit and its numpad twin) cannot be settled by one swap.
+            FString Clash;
+            if(!ValidateLocalSettings(Clash))
+            {
+                Bindings=Before;
+                Error=TEXT("该键同时与多个动作冲突，请先改掉其中一个。");
+                return false;
+            }
             if(OutSwappedLabel){*OutSwappedLabel=B.Label;}
             if(Phase!=ELDLocalSettingsPhase::EditingDraft){Phase=ELDLocalSettingsPhase::ConfirmedApplied;}
             Error.Empty();
