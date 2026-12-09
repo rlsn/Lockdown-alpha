@@ -554,6 +554,20 @@ void ULDStatBar::ShowFinal(const FLDBuildReceipt& Receipt)
         // A single-stat refund names what came back (a respec's own line, FB-04).
         if(Receipt.Kind==ELDBuildCommandKind::Respec&&Receipt.PointsRefunded>0&&Notify)
         {Notify(LDTerms::StatRefunded(Receipt.PointsRefunded,Receipt.UnspentPointsAfter));}
+        // An allocation names each stat it raised and what is left, like the refund's line.
+        if(Receipt.Kind==ELDBuildCommandKind::AllocatePoints&&Notify&&LatestContent)
+        {
+            const TArray<const FLDDemoStatDefinition*> Design=LatestContent->StatsInDesignOrder();
+            TArray<FString> Gains;
+            for(int32 Index=0;Index<Receipt.PointsSpent.Num()&&Index<Design.Num();++Index)
+            {
+                if(Receipt.PointsSpent[Index]==0||!Design[Index]){continue;}
+                const FString StatTitle=LDHUD::StatRow(*Design[Index],0,LatestContent).Name;
+                Gains.Add(FString::Printf(TEXT("%s +%d"),StatTitle.IsEmpty()?*Design[Index]->Id:*StatTitle,int32(Receipt.PointsSpent[Index])));
+            }
+            if(!Gains.IsEmpty())
+            {Notify(FString::Printf(TEXT("加点了 · %s，手上 %lld 属性点"),*FString::Join(Gains,TEXT("、")),Receipt.UnspentPointsAfter));}
+        }
         return;
     }
     DropWaiting();

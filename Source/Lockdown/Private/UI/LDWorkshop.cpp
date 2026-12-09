@@ -92,6 +92,10 @@ constexpr float CalloutRuleRow=17.f;
 constexpr float CalloutRuleWrap=232.f;
 // The stat ring's keys, told once on its hover detail (ULDWorkshop::Click, EHit::Stat; ULDStatBar::Allocate's modifiers).
 const TCHAR* const RingKeysLine=TEXT("Shift +5 · Ctrl 补到下一档 · 右键退 1 属性点");
+// Outside a rest the refund is refused (LDProgression::CommandGate, Respec: the rest window only), so the line says so instead.
+const TCHAR* const RingKeysFieldLine=TEXT("Shift +5 · Ctrl 补到下一档 · 加的点要到休息时才能退");
+const TCHAR* RingKeysFor(LDProgression::EMatchStage MatchStage)
+{return MatchStage==LDProgression::EMatchStage::Rest?RingKeysLine:RingKeysFieldLine;}
 constexpr int32 RingBurst=5;           // a Shift click on a wedge
 constexpr double RingOpenTime=.115;    // cursor-outward bloom
 constexpr double RingCloseTime=.082;   // inward collapse on key release
@@ -884,8 +888,13 @@ void ULDWorkshop::Rebuild()
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDWorkshop_BuildModel);
         StorageView=Library?*Library:LDHUD::CardStorage(View0,Latest.Content);
+        // PV-04: the pending cards' cost preview reads the permanent stats, projected fresh from this view (the memo is
+        // keyed to the model serial, which moves only below) and kept for the new serial.
+        bLastingMemo=false;
+        In.Lasting=&LastingStats();
         Ring=Build(In);
         ++ModelSerial;
+        LastingMemoModel=ModelSerial;
         ModelKey.bBuilt=true;ModelKey.View=View0;ModelKey.Content=In.Content;ModelKey.Attributes=Latest.Attributes;ModelKey.Stats=In.Stats;
         ModelKey.Keys=In.Keys;ModelKey.DashKey=In.DashKey;ModelKey.Points=In.Points;ModelKey.Unspent=In.Unspent;ModelKey.RestIndex=In.RestIndex;
         ModelKey.bOwnStorage=Library==nullptr;
@@ -1489,7 +1498,7 @@ void ULDWorkshop::LayoutCard()
             MaxW=FMath::Max(MaxW,WidthOf(Callout.MilestoneHead,KsFont));
             const TArray<FString> RuleLines=Callout.MilestoneRule.IsEmpty()?TArray<FString>():LDRingPaint::Wrap(Callout.MilestoneRule,RuleFont,CalloutRuleWrap*U,2);
             for(const FString& Line:RuleLines){MaxW=FMath::Max(MaxW,WidthOf(Line,RuleFont));}
-            MaxW=FMath::Max(MaxW,WidthOf(RingKeysLine,RuleFont));
+            MaxW=FMath::Max(MaxW,WidthOf(RingKeysFor(Latest.Stage),RuleFont));
             // The spine and its gap sit before the text: half a pad plus 12 px.
             const float W=FMath::Clamp(MaxW+(CalloutPadX*1.5f+12.f)*U,190.f*U,300.f*U);
             const float H=CalloutPadY*2.f*U+(CalloutHeadRow+Callout.Gains.Num()*CalloutGainRow+CalloutKsRow+(RuleLines.Num()+1)*CalloutRuleRow)*F
@@ -4389,7 +4398,7 @@ void ULDWorkshop::PaintRing(FPainter& P) const
             {
                 // The ring's own keys, on hover only: the page itself carries no teaching text.
                 const FSlateFontInfo RuleFont=Face(EFace::Regular,12.5f,F);
-                Lit(OneLine(RingKeysLine,RuleFont,TextW),FVector2D(TextX,Y+CalloutRuleRow*.5f*F),RuleFont,Mist,FVector2D(0.,.5));
+                Lit(OneLine(RingKeysFor(Latest.Stage),RuleFont,TextW),FVector2D(TextX,Y+CalloutRuleRow*.5f*F),RuleFont,Mist,FVector2D(0.,.5));
                 Y+=CalloutRuleRow*F;
             }
             P.Opacity=CalloutSaved;

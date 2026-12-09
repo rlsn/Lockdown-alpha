@@ -272,7 +272,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
                 continue;
             }
             Option.Needs=LDHUD::CardNeeds(Content,Id);
-            const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,*Progression,Content,In.Stats,In.Keys);
+            const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,*Progression,Content,In.Lasting?*In.Lasting:In.Stats,In.Keys);
             // The suggested row when it takes the card, else the first that does; with none, the suggested (or first open)
             // row's reason.
             const int32 Host=Option.TargetHost;

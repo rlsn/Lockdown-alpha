@@ -186,6 +186,8 @@ namespace LDBuildRing
         const FLDDemoContentDefinitions* Content=nullptr;
         const TArray<FLDCombatAttributeRowView>* Attributes=nullptr;
         LDHUD::FCardStats Stats;
+        // The permanent stats (no temporary terms, PV-04) the pending cards' cost preview reads; null: Stats.
+        const LDHUD::FCardStats* Lasting=nullptr;
         LDHUD::FSlotKeys Keys;
         FString DashKey;
         // The stat points shown (the view's plus the allocations on their way), in design order; empty: the view's.
