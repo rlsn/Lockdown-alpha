@@ -391,6 +391,52 @@ bool FLDSkillShoveTermsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+namespace LDSkillCompileGoldenDetail
+{
+    // Whether the approved cards Ids (copies repeated) are a legal set on the approved blank BlankId (LDSkillCraft::Legal);
+    // OutMissing: what the newest offending card misses.
+    bool LegalOn(FAutomationTestBase& Test, const FLDDemoContentSnapshot& Content, const TCHAR* BlankId, TArray<const TCHAR*> Ids,
+        bool bNonAttack, uint16& OutMissing, int64 CostP2 = -1)
+    {
+        const FLDDemoAbilityDefinition* Blank = Content.Get().Abilities.FindByPredicate([BlankId](const FLDDemoAbilityDefinition& Row) { return Row.Id == BlankId; });
+        const FLDDemoAbilityValues* Base = Blank ? Content.FindValues(*Blank, GoldenLevel) : nullptr;
+        TArray<const FLDDemoCardDefinition*> Cards;
+        for (const TCHAR* Id : Ids)
+        {
+            Cards.Add(Content.Get().Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; }));
+            if (!Cards.Last()) { Test.AddError(FString(TEXT("No card ")) + Id); return false; }
+        }
+        if (!Base) { Test.AddError(FString(TEXT("No blank ")) + BlankId); return false; }
+        FLDDemoAbilityValues Values = *Base;
+        if (CostP2 >= 0) { Values.MomentumCostP2 = CostP2; }
+        int32 Offending = INDEX_NONE;
+        const bool bLegal = LDSkillCraft::Legal(Blank->Target.Mode, Values, Cards, Offending, bNonAttack);
+        OutMissing = Cards.IsValidIndex(Offending) ? LDSkillCraft::Missing(Blank->Target.Mode, Values, Cards, *Cards[Offending], bNonAttack) : 0;
+        return bLegal;
+    }
+
+    constexpr uint16 ClauseBit(ELDSkillClause Clause) { return uint16(1u << uint8(Clause)); }
+}
+
+// 接着来, 憋着的气 and 火上浇油 answer the skill's damaging hit: a 非攻击 skill has none, so they cannot sit there.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillHitCardsNonAttackTest, "Lockdown.Rules.SkillArchitecture.HitCardsNonAttack",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillHitCardsNonAttackTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCompileGoldenDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const TCHAR* const HitCards[] = {TEXT("card_next_up"), TEXT("card_held_breath"), TEXT("card_fuel_the_fire")};
+    for (const TCHAR* Id : HitCards)
+    {
+        uint16 Missing = 0;
+        TestTrue(FString::Printf(TEXT("%s sits on an attacking skill"), Id), LegalOn(*this, *Content, TEXT("craft_q_ground"), {Id}, false, Missing));
+        TestTrue(FString::Printf(TEXT("%s is refused on a 非攻击 skill for its missing damage"), Id),
+            !LegalOn(*this, *Content, TEXT("craft_q_ground"), {Id}, true, Missing) && Missing == ClauseBit(ELDSkillClause::Damage));
+    }
+    return true;
+}
+
 // "效果变大" / "效果 60%" scales every value but the direct damage the package multiplier carries.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillScaleEffectsTest, "Lockdown.Rules.SkillArchitecture.ScaleEffects",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
