@@ -2,6 +2,7 @@
 #include "Development/LDDemoContentMath.h"
 #include "Development/LDDemoCardText.h"
 #include "Combat/LDSkillCraft.h"
+#include "Combat/LDEffectOps.h"
 #include "Combat/LDMilestones.h"
 #include "Region/LDMapGeometry.h"
 #include "Vision/LDViewTypes.h"
@@ -200,161 +201,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("statuses", "lock_free", ELDDemoStatusId, LockFree),
     DEMO_ID("statuses", "juggled", ELDDemoStatusId, Juggled),
     DEMO_ID("statuses", "shattered", ELDDemoStatusId, Shattered),
-    DEMO_ID("effect_ops", "damage", ELDDemoEffectOp, Damage),
-    DEMO_ID("effect_ops", "shield", ELDDemoEffectOp, Shield),
-    DEMO_ID("effect_ops", "lifesteal", ELDDemoEffectOp, Lifesteal),
-    DEMO_ID("effect_ops", "dash", ELDDemoEffectOp, Dash),
-    DEMO_ID("effect_ops", "slow", ELDDemoEffectOp, Slow),
-    DEMO_ID("effect_ops", "self_area", ELDDemoEffectOp, SelfArea),
-    DEMO_ID("effect_ops", "stun", ELDDemoEffectOp, Stun),
-    DEMO_ID("effect_ops", "empower_basic", ELDDemoEffectOp, EmpowerBasic),
-    DEMO_ID("effect_ops", "thorns", ELDDemoEffectOp, Thorns),
-    DEMO_ID("effect_ops", "triggered_shield", ELDDemoEffectOp, TriggeredShield),
-    DEMO_ID("effect_ops", "dispel_slow", ELDDemoEffectOp, DispelSlow),
-    DEMO_ID("effect_ops", "knockback", ELDDemoEffectOp, Knockback),
-    DEMO_ID("effect_ops", "zone", ELDDemoEffectOp, Zone),
-    DEMO_ID("effect_ops", "zone_slow", ELDDemoEffectOp, ZoneSlow),
-    DEMO_ID("effect_ops", "zone_damage", ELDDemoEffectOp, ZoneDamage),
-    DEMO_ID("effect_ops", "breach", ELDDemoEffectOp, Breach),
-    DEMO_ID("effect_ops", "burn", ELDDemoEffectOp, Burn),
-    DEMO_ID("effect_ops", "zone_burn", ELDDemoEffectOp, ZoneBurn),
-    DEMO_ID("effect_ops", "ground_impact", ELDDemoEffectOp, GroundImpact),
-    DEMO_ID("effect_ops", "contact_trap", ELDDemoEffectOp, ContactTrap),
-    DEMO_ID("effect_ops", "wet", ELDDemoEffectOp, Wet),
-    DEMO_ID("effect_ops", "electrify", ELDDemoEffectOp, Electrify),
-    DEMO_ID("effect_ops", "chain_bounce", ELDDemoEffectOp, ChainBounce),
-    DEMO_ID("effect_ops", "zone_wet", ELDDemoEffectOp, ZoneWet),
-    DEMO_ID("effect_ops", "basic_element", ELDDemoEffectOp, BasicElement),
-    DEMO_ID("effect_ops", "idle_ready_amp", ELDDemoEffectOp, IdleReadyAmp),
-    DEMO_ID("effect_ops", "knockback_impact", ELDDemoEffectOp, KnockbackImpact),
-    DEMO_ID("effect_ops", "skill_lifesteal", ELDDemoEffectOp, SkillLifesteal),
-    DEMO_ID("effect_ops", "projectile_pierce", ELDDemoEffectOp, ProjectilePierce),
-    DEMO_ID("effect_ops", "hit_haste_other", ELDDemoEffectOp, HitHasteOther),
-    DEMO_ID("effect_ops", "setup_mark", ELDDemoEffectOp, SetupMark),
-    DEMO_ID("effect_ops", "reaction_haste", ELDDemoEffectOp, ReactionHaste),
-    DEMO_ID("effect_ops", "pull", ELDDemoEffectOp, Pull),
-    DEMO_ID("effect_ops", "momentum_gain", ELDDemoEffectOp, MomentumGain),
-    DEMO_ID("effect_ops", "momentum_steal", ELDDemoEffectOp, MomentumSteal),
-    DEMO_ID("effect_ops", "dash_back", ELDDemoEffectOp, DashBack),
-    DEMO_ID("effect_ops", "self_buff", ELDDemoEffectOp, SelfBuff),
-    DEMO_ID("effect_ops", "shield_burst_break", ELDDemoEffectOp, ShieldBurstBreak),
-    DEMO_ID("effect_ops", "combo_momentum", ELDDemoEffectOp, ComboMomentum),
-    DEMO_ID("effect_ops", "basic_cooldown_cut", ELDDemoEffectOp, BasicCooldownCut),
-    DEMO_ID("effect_ops", "combo_skill_hit", ELDDemoEffectOp, ComboSkillHit),
-    DEMO_ID("effect_ops", "combo_knockback", ELDDemoEffectOp, ComboKnockback),
-    DEMO_ID("effect_ops", "combo_double", ELDDemoEffectOp, ComboDouble),
-    DEMO_ID("effect_ops", "overcap_extra_hit", ELDDemoEffectOp, OvercapExtraHit),
-    DEMO_ID("effect_ops", "basic_ap_rider", ELDDemoEffectOp, BasicApRider),
-    DEMO_ID("effect_ops", "focus_attack_speed", ELDDemoEffectOp, FocusAttackSpeed),
-    DEMO_ID("effect_ops", "skill_hit_momentum", ELDDemoEffectOp, SkillHitMomentum),
-    DEMO_ID("effect_ops", "auto_recast", ELDDemoEffectOp, AutoRecast),
-    DEMO_ID("effect_ops", "skill_damage_factor", ELDDemoEffectOp, SkillDamageFactor),
-    DEMO_ID("effect_ops", "hp_cost", ELDDemoEffectOp, HpCost),
-    DEMO_ID("effect_ops", "skill_ad_rider", ELDDemoEffectOp, SkillAdRider),
-    DEMO_ID("effect_ops", "skill_growth", ELDDemoEffectOp, SkillGrowth),
-    DEMO_ID("effect_ops", "skill_element", ELDDemoEffectOp, SkillElement),
-    DEMO_ID("effect_ops", "dash_contact_reset", ELDDemoEffectOp, DashContactReset),
-    DEMO_ID("effect_ops", "dash_split", ELDDemoEffectOp, DashSplit),
-    DEMO_ID("effect_ops", "dash_phase", ELDDemoEffectOp, DashPhase),
-    DEMO_ID("effect_ops", "takedown_reset", ELDDemoEffectOp, TakedownReset),
-    DEMO_ID("effect_ops", "last_stand", ELDDemoEffectOp, LastStand),
-    DEMO_ID("effect_ops", "reaction_momentum", ELDDemoEffectOp, ReactionMomentum),
-    DEMO_ID("effect_ops", "reaction_element", ELDDemoEffectOp, ReactionElement),
-    DEMO_ID("effect_ops", "skill_crit", ELDDemoEffectOp, SkillCrit),
-    DEMO_ID("effect_ops", "lifesteal_skills", ELDDemoEffectOp, LifestealSkills),
-    DEMO_ID("effect_ops", "armor_to_hp", ELDDemoEffectOp, ArmorToHp),
-    DEMO_ID("effect_ops", "overheal_shield", ELDDemoEffectOp, OverhealShield),
-    DEMO_ID("effect_ops", "missing_hp_attack_speed", ELDDemoEffectOp, MissingHpAttackSpeed),
-    DEMO_ID("effect_ops", "haste_momentum", ELDDemoEffectOp, HasteMomentum),
-    DEMO_ID("effect_ops", "kill_growth", ELDDemoEffectOp, KillGrowth),
-    DEMO_ID("effect_ops", "control_growth", ELDDemoEffectOp, ControlGrowth),
-    DEMO_ID("effect_ops", "idle_charge", ELDDemoEffectOp, IdleCharge),
-    DEMO_ID("effect_ops", "element_aura", ELDDemoEffectOp, ElementAura),
-    DEMO_ID("effect_ops", "element_keep", ELDDemoEffectOp, ElementKeep),
-    DEMO_ID("effect_ops", "reaction_factor", ELDDemoEffectOp, ReactionFactor),
-    DEMO_ID("effect_ops", "burn_cap", ELDDemoEffectOp, BurnCap),
-    DEMO_ID("effect_ops", "rot", ELDDemoEffectOp, Rot),
-    DEMO_ID("effect_ops", "chill", ELDDemoEffectOp, Chill),
-    DEMO_ID("effect_ops", "dash_ice", ELDDemoEffectOp, DashIce),
-    DEMO_ID("effect_ops", "ground_relocate", ELDDemoEffectOp, GroundRelocate),
-    DEMO_ID("effect_ops", "double_stall", ELDDemoEffectOp, DoubleStall),
-    DEMO_ID("effect_ops", "ground_growth", ELDDemoEffectOp, GroundGrowth),
-    DEMO_ID("effect_ops", "bag", ELDDemoEffectOp, Bag),
-    DEMO_ID("effect_ops", "basic_projectile", ELDDemoEffectOp, BasicProjectile),
-    DEMO_ID("effect_ops", "combo_sweep", ELDDemoEffectOp, ComboSweep),
-    DEMO_ID("effect_ops", "combo_cast", ELDDemoEffectOp, ComboCast),
-    DEMO_ID("effect_ops", "speed_factor", ELDDemoEffectOp, SpeedFactor),
-    DEMO_ID("effect_ops", "hit_growth", ELDDemoEffectOp, HitGrowth),
-    DEMO_ID("effect_ops", "control_amp", ELDDemoEffectOp, ControlAmp),
-    DEMO_ID("effect_ops", "reshape", ELDDemoEffectOp, Reshape),
-    DEMO_ID("effect_ops", "shield_spend", ELDDemoEffectOp, ShieldSpend),
-    DEMO_ID("effect_ops", "shield_damage", ELDDemoEffectOp, ShieldDamage),
-    DEMO_ID("effect_ops", "chase_steal", ELDDemoEffectOp, ChaseSteal),
-    DEMO_ID("effect_ops", "element_handoff", ELDDemoEffectOp, ElementHandoff),
-    DEMO_ID("effect_ops", "juggle", ELDDemoEffectOp, Juggle),
-    DEMO_ID("effect_ops", "bulk_shove", ELDDemoEffectOp, BulkShove),
-    DEMO_ID("effect_ops", "hp_paid_damage", ELDDemoEffectOp, HpPaidDamage),
-    DEMO_ID("effect_ops", "recent_cast_amp", ELDDemoEffectOp, RecentCastAmp),
-    DEMO_ID("effect_ops", "dash_ram", ELDDemoEffectOp, DashRam),
-    DEMO_ID("effect_ops", "tally", ELDDemoEffectOp, Tally),
-    DEMO_ID("effect_ops", "brain_speed", ELDDemoEffectOp, BrainSpeed),
-    DEMO_ID("effect_ops", "spellblade_echo", ELDDemoEffectOp, SpellbladeEcho),
-    DEMO_ID("effect_ops", "heavy_mallet", ELDDemoEffectOp, HeavyMallet),
-    DEMO_ID("effect_ops", "projectile_flight_amp", ELDDemoEffectOp, ProjectileFlightAmp),
-    DEMO_ID("effect_ops", "eagle_stance", ELDDemoEffectOp, EagleStance),
-    DEMO_ID("effect_ops", "runaway_train", ELDDemoEffectOp, RunawayTrain),
-    DEMO_ID("effect_ops", "skate_blade", ELDDemoEffectOp, SkateBlade),
-    DEMO_ID("effect_ops", "tonnage_crush", ELDDemoEffectOp, TonnageCrush),
-    DEMO_ID("effect_ops", "hulking_presence", ELDDemoEffectOp, HulkingPresence),
-    DEMO_ID("effect_ops", "iron_hedgehog", ELDDemoEffectOp, IronHedgehog),
-    DEMO_ID("effect_ops", "fuel_the_fire", ELDDemoEffectOp, FuelTheFire),
-    DEMO_ID("effect_ops", "rogue_works", ELDDemoEffectOp, RogueWorks),
-    DEMO_ID("effect_ops", "martial_scholar", ELDDemoEffectOp, MartialScholar),
-    DEMO_ID("effect_ops", "craft_cost", ELDDemoEffectOp, CraftCost),
-    DEMO_ID("effect_ops", "heal", ELDDemoEffectOp, Heal),
-    DEMO_ID("effect_ops", "delivery_amp", ELDDemoEffectOp, DeliveryAmp),
-    DEMO_ID("effect_ops", "bag_burst", ELDDemoEffectOp, BagBurst),
-    DEMO_ID("effect_ops", "crit_heal", ELDDemoEffectOp, CritHeal),
-    DEMO_ID("effect_ops", "armor_to_ad", ELDDemoEffectOp, ArmorToAd),
-    DEMO_ID("effect_ops", "swap", ELDDemoEffectOp, Swap),
-    DEMO_ID("effect_ops", "cleanse", ELDDemoEffectOp, Cleanse),
-    DEMO_ID("effect_ops", "hp_damage", ELDDemoEffectOp, HpDamage),
-    DEMO_ID("effect_ops", "hit_refund", ELDDemoEffectOp, HitRefund),
-    DEMO_ID("effect_ops", "stat_scale", ELDDemoEffectOp, StatScale),
-    DEMO_ID("effect_ops", "flight", ELDDemoEffectOp, Flight),
-    DEMO_ID("effect_ops", "projectile_return", ELDDemoEffectOp, ProjectileReturn),
-    DEMO_ID("effect_ops", "wall_bounce", ELDDemoEffectOp, WallBounce),
-    DEMO_ID("effect_ops", "reflect_stance", ELDDemoEffectOp, ReflectStance),
-    DEMO_ID("effect_ops", "displace_resist", ELDDemoEffectOp, DisplaceResist),
-    DEMO_ID("effect_ops", "bleed", ELDDemoEffectOp, Bleed),
-    DEMO_ID("effect_ops", "control_guard", ELDDemoEffectOp, ControlGuard),
-    DEMO_ID("effect_ops", "all_in", ELDDemoEffectOp, AllIn),
-    DEMO_ID("effect_ops", "slide_on", ELDDemoEffectOp, SlideOn),
-    DEMO_ID("effect_ops", "lock_break", ELDDemoEffectOp, LockBreak),
-    DEMO_ID("effect_ops", "impact_magic", ELDDemoEffectOp, ImpactMagic),
-    DEMO_ID("effect_ops", "tally_double", ELDDemoEffectOp, TallyDouble),
-    DEMO_ID("effect_ops", "push_crash", ELDDemoEffectOp, PushCrash),
-    DEMO_ID("effect_ops", "push_transfer", ELDDemoEffectOp, PushTransfer),
-    DEMO_ID("effect_ops", "push_rebound", ELDDemoEffectOp, PushRebound),
-    DEMO_ID("effect_ops", "tether", ELDDemoEffectOp, Tether),
-    DEMO_ID("effect_ops", "projectile_fan", ELDDemoEffectOp, ProjectileFan),
-    DEMO_ID("effect_ops", "tape", ELDDemoEffectOp, Tape),
-    DEMO_ID("effect_ops", "demolish", ELDDemoEffectOp, Demolish),
-    DEMO_ID("effect_ops", "escort_bag", ELDDemoEffectOp, EscortBag),
-    DEMO_ID("effect_ops", "leap", ELDDemoEffectOp, Leap),
-    DEMO_ID("effect_ops", "flop", ELDDemoEffectOp, Flop),
-    DEMO_ID("effect_ops", "low_hp_amp", ELDDemoEffectOp, LowHpAmp),
-    DEMO_ID("effect_ops", "ground_mark", ELDDemoEffectOp, GroundMark),
-    DEMO_ID("effect_ops", "charge", ELDDemoEffectOp, Charge),
-    DEMO_ID("effect_ops", "shield_store", ELDDemoEffectOp, ShieldStore),
-    DEMO_ID("effect_ops", "zone_attach", ELDDemoEffectOp, ZoneAttach),
-    DEMO_ID("effect_ops", "creation_burst", ELDDemoEffectOp, CreationBurst),
-    DEMO_ID("effect_ops", "share_yield", ELDDemoEffectOp, ShareYield),
-    DEMO_ID("effect_ops", "link_line", ELDDemoEffectOp, LinkLine),
-    DEMO_ID("effect_ops", "tab", ELDDemoEffectOp, Tab),
-    DEMO_ID("effect_ops", "blink_back", ELDDemoEffectOp, BlinkBack),
-    DEMO_ID("effect_ops", "home_turf", ELDDemoEffectOp, HomeTurf),
-    DEMO_ID("effect_ops", "projectile_carry", ELDDemoEffectOp, ProjectileCarry),
 };
 #undef DEMO_ID
 
@@ -447,6 +293,18 @@ bool NativeMap(const FValue& Value, FCheck& Check)
             {
                 int64 Number;
                 if (!Group.Int(Entry.Id, Number, Entry.Number, Entry.Number))
+                {
+                    return false;
+                }
+            }
+        }
+        // The effect ops are the rows of the effect op registry.
+        if (FCString::Strcmp(Category, TEXT("effect_ops")) == 0)
+        {
+            for (const LDEffectOps::FFacts& Facts : LDEffectOps::All())
+            {
+                int64 Number;
+                if (!Group.Int(Facts.Name, Number, int64(Facts.Op), int64(Facts.Op)))
                 {
                     return false;
                 }
@@ -1460,147 +1318,33 @@ bool TriggerField(FFields& F, ELDDemoEffectTrigger& Out, std::initializer_list<E
     return F.Check.Require(false, F.Path + TEXT(".trigger"), TEXT("unsupported trigger for this effect"));
 }
 
-// Spec §7: the operations only a card carries (DemoContent.CARD_ONLY_OPS); burn, breach and empower_basic also have an
-// active form.
-constexpr FOpMask CardOnlyOps = OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEffectOp::Lifesteal) | OpBit(ELDDemoEffectOp::TriggeredShield) |
-    OpBit(ELDDemoEffectOp::BasicElement) | OpBit(ELDDemoEffectOp::IdleReadyAmp) |
-    OpBit(ELDDemoEffectOp::KnockbackImpact) |
-    OpBit(ELDDemoEffectOp::SkillLifesteal) | OpBit(ELDDemoEffectOp::HitHasteOther) |
-    OpBit(ELDDemoEffectOp::SetupMark) | OpBit(ELDDemoEffectOp::ReactionHaste) |
-    OpBit(ELDDemoEffectOp::ComboMomentum) | OpBit(ELDDemoEffectOp::BasicCooldownCut) |
-    OpBit(ELDDemoEffectOp::ComboSkillHit) | OpBit(ELDDemoEffectOp::ComboKnockback) |
-    OpBit(ELDDemoEffectOp::ComboDouble) | OpBit(ELDDemoEffectOp::OvercapExtraHit) |
-    OpBit(ELDDemoEffectOp::BasicApRider) | OpBit(ELDDemoEffectOp::FocusAttackSpeed) |
-    OpBit(ELDDemoEffectOp::SkillHitMomentum) | OpBit(ELDDemoEffectOp::AutoRecast) |
-    OpBit(ELDDemoEffectOp::SkillDamageFactor) | OpBit(ELDDemoEffectOp::HpCost) |
-    OpBit(ELDDemoEffectOp::SkillAdRider) | OpBit(ELDDemoEffectOp::SkillGrowth) |
-    OpBit(ELDDemoEffectOp::SkillElement) | OpBit(ELDDemoEffectOp::DashContactReset) |
-    OpBit(ELDDemoEffectOp::DashSplit) | OpBit(ELDDemoEffectOp::DashPhase) |
-    OpBit(ELDDemoEffectOp::TakedownReset) |
-    OpBit(ELDDemoEffectOp::LastStand) | OpBit(ELDDemoEffectOp::ReactionMomentum) |
-    OpBit(ELDDemoEffectOp::ReactionElement) | OpBit(ELDDemoEffectOp::SkillCrit) |
-    OpBit(ELDDemoEffectOp::LifestealSkills) | OpBit(ELDDemoEffectOp::ArmorToHp) |
-    OpBit(ELDDemoEffectOp::OverhealShield) | OpBit(ELDDemoEffectOp::MissingHpAttackSpeed) |
-    OpBit(ELDDemoEffectOp::HasteMomentum) |
-    OpBit(ELDDemoEffectOp::KillGrowth) | OpBit(ELDDemoEffectOp::ControlGrowth) |
-    OpBit(ELDDemoEffectOp::IdleCharge) | OpBit(ELDDemoEffectOp::ElementAura) |
-    OpBit(ELDDemoEffectOp::ElementKeep) | OpBit(ELDDemoEffectOp::ReactionFactor) |
-    OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::DashIce) | OpBit(ELDDemoEffectOp::GroundRelocate) |
-    OpBit(ELDDemoEffectOp::DoubleStall) | OpBit(ELDDemoEffectOp::GroundGrowth) |
-    OpBit(ELDDemoEffectOp::BasicProjectile) | OpBit(ELDDemoEffectOp::ComboSweep) | OpBit(ELDDemoEffectOp::ComboCast) |
-    OpBit(ELDDemoEffectOp::SpeedFactor) | OpBit(ELDDemoEffectOp::HitGrowth) | OpBit(ELDDemoEffectOp::ControlAmp) |
-    OpBit(ELDDemoEffectOp::Reshape) | OpBit(ELDDemoEffectOp::ShieldSpend) | OpBit(ELDDemoEffectOp::ShieldDamage) | OpBit(ELDDemoEffectOp::RecentCastAmp) |
-    OpBit(ELDDemoEffectOp::DashRam) | OpBit(ELDDemoEffectOp::Tally) | OpBit(ELDDemoEffectOp::BrainSpeed) | OpBit(ELDDemoEffectOp::SpellbladeEcho) |
-    OpBit(ELDDemoEffectOp::HeavyMallet) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::EagleStance) |
-    OpBit(ELDDemoEffectOp::RunawayTrain) | OpBit(ELDDemoEffectOp::SkateBlade) |
-    OpBit(ELDDemoEffectOp::TonnageCrush) | OpBit(ELDDemoEffectOp::HulkingPresence) | OpBit(ELDDemoEffectOp::IronHedgehog) |
-    OpBit(ELDDemoEffectOp::FuelTheFire) |
-    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) | OpBit(ELDDemoEffectOp::CraftCost) |
-    OpBit(ELDDemoEffectOp::DeliveryAmp) |
-    OpBit(ELDDemoEffectOp::BagBurst) |
-    OpBit(ELDDemoEffectOp::CritHeal) |
-    OpBit(ELDDemoEffectOp::ArmorToAd) |
-    OpBit(ELDDemoEffectOp::HitRefund) |
-    OpBit(ELDDemoEffectOp::StatScale) | OpBit(ELDDemoEffectOp::Flight) |
-    OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce) | OpBit(ELDDemoEffectOp::ReflectStance) |
-    OpBit(ELDDemoEffectOp::ProjectileCarry) |
-    OpBit(ELDDemoEffectOp::DisplaceResist) | OpBit(ELDDemoEffectOp::HomeTurf) |
-    OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::AllIn) |
-    OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak) |
-    // r2 card library atoms.
-    OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash) | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan) | OpBit(ELDDemoEffectOp::Tape) | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop) | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundMark) | OpBit(ELDDemoEffectOp::Charge) |
-    // Re-routing atoms.
-    OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack) |
-    // Build archetype cards: chase layers, element hand-off, juggling, size shove, paid health.
-    OpBit(ELDDemoEffectOp::ChaseSteal) | OpBit(ELDDemoEffectOp::ElementHandoff) | OpBit(ELDDemoEffectOp::Juggle) | OpBit(ELDDemoEffectOp::BulkShove) | OpBit(ELDDemoEffectOp::HpPaidDamage);
-// Y06 shares S13 A1's shield_burst_break.
-constexpr FOpMask CardOps = CardOnlyOps | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::EmpowerBasic)
-    | OpBit(ELDDemoEffectOp::ShieldBurstBreak);
+// The operations whose effect op registry row has any of Flags (LDEffectOps::EFlag).
+FOpMask OpsWith(uint16 Flags)
+{
+    FOpMask Out;
+    for (const LDEffectOps::FFacts& Facts : LDEffectOps::All())
+    {
+        if ((Facts.Flags & Flags) != 0) { Out |= OpBit(Facts.Op); }
+    }
+    return Out;
+}
+// Spec §7: the operations only a card carries (DemoContent.CARD_ONLY_OPS); burn, breach, empower_basic and (Y06 shares S13
+// A1's) shield_burst_break also have an active form.
+const FOpMask CardOnlyOps = OpsWith(LDEffectOps::CardOnly);
+const FOpMask CardOps = OpsWith(LDEffectOps::CardOnly | LDEffectOps::CardToo);
 // The build card operations that take their card form (DemoContent.BUILD_MODIFIER_OPS); every other build operation is a
 // payload in its active form.
-constexpr FOpMask BuildModifierOps = OpBit(ELDDemoEffectOp::Reshape)
-    | OpBit(ELDDemoEffectOp::CraftCost) | OpBit(ELDDemoEffectOp::HpCost) | OpBit(ELDDemoEffectOp::SkillLifesteal)
-    | OpBit(ELDDemoEffectOp::HitHasteOther) | OpBit(ELDDemoEffectOp::SetupMark) | OpBit(ELDDemoEffectOp::ControlAmp)
-    | OpBit(ELDDemoEffectOp::AutoRecast) | OpBit(ELDDemoEffectOp::SkillDamageFactor) | OpBit(ELDDemoEffectOp::ShieldSpend) | OpBit(ELDDemoEffectOp::ShieldDamage)
-    | OpBit(ELDDemoEffectOp::SkillGrowth) | OpBit(ELDDemoEffectOp::RecentCastAmp) | OpBit(ELDDemoEffectOp::ReactionHaste)
-    | OpBit(ELDDemoEffectOp::FuelTheFire) | OpBit(ELDDemoEffectOp::DeliveryAmp)
-    | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::HitRefund) | OpBit(ELDDemoEffectOp::StatScale)
-    // Passive rules a build card keeps to its own skill (ALDCombatDirector::HostedOn).
-    | OpBit(ELDDemoEffectOp::ElementKeep) | OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::ReactionFactor)
-    | OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::DoubleStall)
-    // Flight shape, return and wall bounces; a reflecting stance and bag; displacement resistance (a window, a zone).
-    | OpBit(ELDDemoEffectOp::Flight) | OpBit(ELDDemoEffectOp::ProjectileReturn) | OpBit(ELDDemoEffectOp::WallBounce)
-    | OpBit(ELDDemoEffectOp::ProjectileCarry)
-    | OpBit(ELDDemoEffectOp::ReflectStance) | OpBit(ELDDemoEffectOp::DisplaceResist)
-    | OpBit(ELDDemoEffectOp::HomeTurf)
-    // A build card's bleed; a control guard, an all-in payment, a slide after displacement and a lock break.
-    | OpBit(ELDDemoEffectOp::Bleed) | OpBit(ELDDemoEffectOp::ControlGuard) | OpBit(ELDDemoEffectOp::AllIn)
-    | OpBit(ELDDemoEffectOp::SlideOn) | OpBit(ELDDemoEffectOp::LockBreak)
-    // A build card's wave and burn guard on its own skill; the r2 atoms.
-    | OpBit(ELDDemoEffectOp::ReactionElement) | OpBit(ELDDemoEffectOp::OverhealShield)
-    | OpBit(ELDDemoEffectOp::ImpactMagic) | OpBit(ELDDemoEffectOp::TallyDouble) | OpBit(ELDDemoEffectOp::PushCrash)
-    | OpBit(ELDDemoEffectOp::PushTransfer) | OpBit(ELDDemoEffectOp::PushRebound) | OpBit(ELDDemoEffectOp::Tether) | OpBit(ELDDemoEffectOp::ProjectileFan)
-    | OpBit(ELDDemoEffectOp::Tape)
-    | OpBit(ELDDemoEffectOp::Demolish) | OpBit(ELDDemoEffectOp::EscortBag) | OpBit(ELDDemoEffectOp::Leap) | OpBit(ELDDemoEffectOp::Flop)
-    | OpBit(ELDDemoEffectOp::LowHpAmp) | OpBit(ELDDemoEffectOp::GroundMark) | OpBit(ELDDemoEffectOp::Charge)
-    // Re-routing atoms: derived carriers settle the source skill payload.
-    | OpBit(ELDDemoEffectOp::ShieldStore) | OpBit(ELDDemoEffectOp::ZoneAttach) | OpBit(ELDDemoEffectOp::CreationBurst) | OpBit(ELDDemoEffectOp::ShareYield) | OpBit(ELDDemoEffectOp::LinkLine) | OpBit(ELDDemoEffectOp::Tab) | OpBit(ELDDemoEffectOp::BlinkBack)
-    | OpBit(ELDDemoEffectOp::ChaseSteal) | OpBit(ELDDemoEffectOp::ElementHandoff) | OpBit(ELDDemoEffectOp::Juggle) | OpBit(ELDDemoEffectOp::BulkShove) | OpBit(ELDDemoEffectOp::HpPaidDamage)
-    // An element card's element when it sits on the body (its other rows act only on a skill).
-    | OpBit(ELDDemoEffectOp::SkillElement);
+const FOpMask BuildModifierOps = OpsWith(LDEffectOps::BuildModifier);
 // The operations each card form may carry (DemoContent.FORM_OPS), indexed by ELDCardForm (0 retired). The skill, dash and
-// medal forms are retired and carry nothing; a passive (body) card also carries the innate D dash's operations.
-constexpr FOpMask FormOps[] = {
+// medal forms are retired and carry nothing; a passive (body) card carries the holder's, its basic attack's and its innate D
+// dash's operations; a build card its active-form payloads, then its modifiers and flat costs.
+const FOpMask FormOps[] = {
     FOpMask(),
     FOpMask(),
     FOpMask(),
-    OpBit(ELDDemoEffectOp::DashContactReset) | OpBit(ELDDemoEffectOp::EmpowerBasic) | OpBit(ELDDemoEffectOp::DashSplit) |
-    OpBit(ELDDemoEffectOp::DashPhase) | OpBit(ELDDemoEffectOp::DashIce) | OpBit(ELDDemoEffectOp::GroundRelocate) |
-    OpBit(ELDDemoEffectOp::DashRam) | OpBit(ELDDemoEffectOp::RunawayTrain) |
-    OpBit(ELDDemoEffectOp::ControlAmp) | OpBit(ELDDemoEffectOp::ChaseSteal) |
-    OpBit(ELDDemoEffectOp::Thorns) | OpBit(ELDDemoEffectOp::TakedownReset) | OpBit(ELDDemoEffectOp::LastStand) |
-    OpBit(ELDDemoEffectOp::ReactionMomentum) | OpBit(ELDDemoEffectOp::ReactionElement) |
-    OpBit(ELDDemoEffectOp::TriggeredShield) | OpBit(ELDDemoEffectOp::KnockbackImpact) |
-    OpBit(ELDDemoEffectOp::SkillCrit) | OpBit(ELDDemoEffectOp::LifestealSkills) |
-    OpBit(ELDDemoEffectOp::ArmorToHp) | OpBit(ELDDemoEffectOp::OverhealShield) |
-    OpBit(ELDDemoEffectOp::MissingHpAttackSpeed) | OpBit(ELDDemoEffectOp::HasteMomentum) |
-    OpBit(ELDDemoEffectOp::Lifesteal) | OpBit(ELDDemoEffectOp::KillGrowth) |
-    OpBit(ELDDemoEffectOp::ControlGrowth) | OpBit(ELDDemoEffectOp::IdleCharge) |
-    OpBit(ELDDemoEffectOp::ElementAura) | OpBit(ELDDemoEffectOp::ElementKeep) |
-    OpBit(ELDDemoEffectOp::ReactionFactor) | OpBit(ELDDemoEffectOp::BurnCap) | OpBit(ELDDemoEffectOp::DoubleStall) |
-    OpBit(ELDDemoEffectOp::GroundGrowth) | OpBit(ELDDemoEffectOp::ShieldBurstBreak) |
-    OpBit(ELDDemoEffectOp::SpeedFactor) | OpBit(ELDDemoEffectOp::Tally) |
-    // The body also carries the basic attack's cards.
-    OpBit(ELDDemoEffectOp::Breach) | OpBit(ELDDemoEffectOp::ComboMomentum) | OpBit(ELDDemoEffectOp::BasicCooldownCut) |
-    OpBit(ELDDemoEffectOp::ComboSkillHit) | OpBit(ELDDemoEffectOp::ComboKnockback) |
-    OpBit(ELDDemoEffectOp::ComboDouble) | OpBit(ELDDemoEffectOp::OvercapExtraHit) |
-    OpBit(ELDDemoEffectOp::BasicApRider) | OpBit(ELDDemoEffectOp::FocusAttackSpeed) |
-    OpBit(ELDDemoEffectOp::BasicProjectile) | OpBit(ELDDemoEffectOp::ComboSweep) | OpBit(ELDDemoEffectOp::ComboCast) |
-    OpBit(ELDDemoEffectOp::HitGrowth) | OpBit(ELDDemoEffectOp::BrainSpeed) | OpBit(ELDDemoEffectOp::SpellbladeEcho) |
-    OpBit(ELDDemoEffectOp::HeavyMallet) | OpBit(ELDDemoEffectOp::ProjectileFlightAmp) | OpBit(ELDDemoEffectOp::EagleStance) |
-    OpBit(ELDDemoEffectOp::SkateBlade) | OpBit(ELDDemoEffectOp::TonnageCrush) | OpBit(ELDDemoEffectOp::HulkingPresence) |
-    OpBit(ELDDemoEffectOp::IronHedgehog) |
-    OpBit(ELDDemoEffectOp::RogueWorks) | OpBit(ELDDemoEffectOp::MartialScholar) |
-    // The generic passives that read the composed skill terms.
-    OpBit(ELDDemoEffectOp::DeliveryAmp) |
-    OpBit(ELDDemoEffectOp::BagBurst) |
-    OpBit(ELDDemoEffectOp::CritHeal) |
-    OpBit(ELDDemoEffectOp::ArmorToAd),
-    // The retired medal form carries no operation.
+    OpsWith(LDEffectOps::Body),
     FOpMask(),
-    // A build card (DemoContent.FORM_OPS["build"]): active-form payloads, then its modifiers and flat costs.
-    OpBit(ELDDemoEffectOp::Damage) | OpBit(ELDDemoEffectOp::Burn) | OpBit(ELDDemoEffectOp::Breach) |
-    OpBit(ELDDemoEffectOp::Wet) | OpBit(ELDDemoEffectOp::Electrify) | OpBit(ELDDemoEffectOp::Chill) | OpBit(ELDDemoEffectOp::Rot) |
-    OpBit(ELDDemoEffectOp::Slow) | OpBit(ELDDemoEffectOp::Stun) | OpBit(ELDDemoEffectOp::Knockback) |
-    OpBit(ELDDemoEffectOp::Pull) | OpBit(ELDDemoEffectOp::MomentumGain) | OpBit(ELDDemoEffectOp::MomentumSteal) |
-    OpBit(ELDDemoEffectOp::DashBack) | OpBit(ELDDemoEffectOp::Shield) | OpBit(ELDDemoEffectOp::Heal) |
-    OpBit(ELDDemoEffectOp::DispelSlow) | OpBit(ELDDemoEffectOp::Zone) |
-    OpBit(ELDDemoEffectOp::ZoneDamage) | OpBit(ELDDemoEffectOp::ZoneSlow) | OpBit(ELDDemoEffectOp::ZoneBurn) |
-    OpBit(ELDDemoEffectOp::ZoneWet) | OpBit(ELDDemoEffectOp::Bag) | OpBit(ELDDemoEffectOp::ContactTrap) |
-    OpBit(ELDDemoEffectOp::Dash) | OpBit(ELDDemoEffectOp::SelfBuff) | OpBit(ELDDemoEffectOp::ChainBounce) |
-    OpBit(ELDDemoEffectOp::ProjectilePierce) | OpBit(ELDDemoEffectOp::Swap) | OpBit(ELDDemoEffectOp::Cleanse) |
-    OpBit(ELDDemoEffectOp::HpDamage) |
-    BuildModifierOps,
+    OpsWith(LDEffectOps::BuildPayload | LDEffectOps::BuildModifier),
 };
 static_assert(UE_ARRAY_COUNT(FormOps) == int32(ELDCardForm::Count));
 bool ElementField(const FString& Name, ELDDemoElement& Out)
@@ -1629,8 +1373,8 @@ bool Effect(const FValue& Value, FLDDemoEffectDefinition& Out, bool bCard, FChec
     {
         return false;
     }
-    const FNativeId* Entry = Native(TEXT("effect_ops"), Op);
-    if (!Check.Require(Entry && Entry->Number == Opcode, Path, TEXT("unsupported or mismatched effect opcode")))
+    const LDEffectOps::FFacts* Entry = LDEffectOps::Find(Op);
+    if (!Check.Require(Entry && int64(Entry->Op) == Opcode, Path, TEXT("unsupported or mismatched effect opcode")))
     {
         return false;
     }
@@ -3680,13 +3424,10 @@ bool LDDemoCardText::Parse(const FString& Template, TArray<FToken>& Out, FString
         // #198 stat cards read one bonus of a single point: [per_point.<Stat>].
         Token.bPerPoint = Op.Equals(TEXT("per_point"), ESearchCase::CaseSensitive);
         bool bOp = Token.bPerPoint;
-        for (const LDDemoContent::FNativeId& Entry : LDDemoContent::NativeIds)
+        if (const LDEffectOps::FFacts* Facts = LDEffectOps::Find(Op))
         {
-            if (FCString::Strcmp(Entry.Category, TEXT("effect_ops")) == 0 && Op.Equals(Entry.Id, ESearchCase::CaseSensitive))
-            {
-                Token.Op = static_cast<ELDDemoEffectOp>(Entry.Number);
-                bOp = true;
-            }
+            Token.Op = Facts->Op;
+            bOp = true;
         }
         bool bField = false;
         for (const TPair<const TCHAR*, EField>& Pair : Fields)
