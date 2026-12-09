@@ -50,7 +50,7 @@
 - **通知三层**（App Spec §7）：①屏幕中央是 `ULDHUD::PaintMoments`：阶段标题卡、本人 K.O.（`PendingKillSeats` 排队，标题卡打断的 K.O. 之后重播）与胜者时刻，同时只出一个。
   ②个人通道在操作条整列（`BandStackBox`）上方，`ULDHUD::PushNotice` 是唯一入口：构筑页、牌库、加点与面板的回执，拒绝原因（技能槽仍抖动并响拒绝音；服务器拒绝的 Q/W/E/D 也响，`FLDAudioCueTracker::ObserveCombatRefusal` 按 `RejectRepeatSeconds` 限频），升级、野外奖励、里程碑与游斗/接盘/掏兜、反应助攻和首局引导；
   最多四行，新行在最下，满了按 `LDHUD::LaneEvictIndex` 让位（保留级：普通与牌行 0、得到 1、里程碑 2、拒绝 3、首局引导 4；最低一级最旧的先走，最低一级高于新行时新行不出），同一行重复计数（×N）并挪到最新一行；构筑页四处 `Notify` 经 `PushBuildNotice`，「没有提交」行（`LDHUD::NoticeIsRefusal`）按拒绝色调、停留 4 秒；引线色按语义（橙=得到可用的、金=里程碑、红=拒绝，首局引导是键帽）。
-  ③右上事件流 `LDHUD::FEventFeed` 只收公开事件：本人击杀不进本机事件流，反应助攻只经 `AssistPrompts` 交给②；事件流已用本人口吻说出的野外奖励（`LDHUD::FieldRewardInFeed`：外卖、老板、营地标记）不再进②。
+  ③右上事件流 `LDHUD::FEventFeed` 只收公开事件：本人击杀不进本机事件流，反应助攻只经 `AssistPrompts` 交给②；事件流已用本人口吻说出的野外奖励（`LDHUD::FieldRewardInFeed`：外卖、老板、挂牌、喷漆小旗、擂台）不再进②；本人的那一行等本人回执到了再补上实际点数。
   角色头顶只画伤害数字与命中词，升级只剩脚下光圈（`ULDWorldFeedback` 不画横幅）。胜者时刻期间三层与阵亡画面让位（`ULDHUD::WinnerMomentActive` 读 `ALDPlayerController::ActiveWinnerMoment`）。
 - **屏幕边缘标记**（旗/擂、委、喷、交、章）：箭头与标签由 `LDHUD::EdgeMarkPlace` 摆放，压到 HUD 区块（`WorldLabelReservedAreas`）时整体挪到最近的空位，箭头仍朝目标；串台对方头像牌同样避开。
 - **界面分区与共存**：各层只占自己的区，不靠叠放顺序互相盖住，纯规则在 `LDHUDModel.h`。
@@ -80,7 +80,8 @@
   不到期的护盾在本人状态与公开状态里都不带到期时间；掏兜只画在本帧可见的那名携带者上；
   游斗、掏兜与接盘的一行提示由 `LDHUD::MilestoneNotices` 比对本局计数（`LeashHeldCount`、`KnockedCount`、`KnockedOffCount`、`FLDOwnerPacingView::TakeoverCount`）得出；
   画地读 `FLDOwnerPacingView::ZoneContestMask`，由本机 `ALDGameState::ShowViewerZoneContests` 与 `ALDShowdownRingMarker::ShowSafeTint` 改圈线材质色（不动光效）；补刀从本人档位与 `MILESTONE.FinisherHPRatio` 在本地给野怪血条换色。
-  个人委托（D3）只在本人 `FLDOwnerPacingView::Commission` 里（GameMode 在揭示、进度、被抢作废、完成、过期时刷新，只发给所属玩家）：小地图对每个未清未作废的委托营地画青色方框（大野再套一圈外框，区别于公开标记的紫环），世界标牌给它们挂青色「委」牌与段末倒计时，最近一处离屏的委托营地另有边缘箭头；揭示、高档进度、被抢作废与过期由 `FEventFeed` 比对本人委托视图写进②个人提示，完成由野外奖励提示（「委托完成：+N 经验」）写出，都不进公开事件流。
+  个人委托（D3）只在本人 `FLDOwnerPacingView::Commission` 里（GameMode 在揭示、进度、被抢作废、完成、过期时刷新，只发给所属玩家）：小地图对每个未清未作废的委托营地画青色方框（大野再套一圈外框，区别于公开标记的紫环），世界标牌给它们挂青色「委」牌与段末倒计时，最近一处离屏的委托营地另有边缘箭头；揭示、中野进度、被抢作废与过期由 `FEventFeed` 比对本人委托视图写进②个人提示，完成由野外奖励提示（「委托完成：+N 流量」）写出，都不进公开事件流。
+  野外站点标牌（`LDHUD::AirdropPlateName`、`ObjectivePlateName`、`LockerPlate`、`MarkerPlateName`）在名字后写该站点给的属性点（读内容数据），或改写成玩家看不出来的那一个状态：本人复活保护中脚站在开着的圈里写「保护中不算」，小旗有两人争抢写「争抢中 · 暂停」，本人正在开的快递柜写「你在开」。快递柜的公开视图带 `ChannelSinceT`（不带身份），人人看到真实读条；谁在开只在开柜者自己的 `FLDOwnerPacingView::bLockerOpening` 里。公开挂牌的营地另挂紫色「牌」标牌，不写秒数。
 - **白板技能的显示**：名称由 `LDHUD::CraftedName` 给出（配方名，否则「投送·主构筑牌」）；说明由 `LDHUD::CraftDescription` 从投送与已装牌生成，不按技能 id 写死；
   图标由 `LDHUD::ComposedIcon` 组合（配方或投送底图 + 主构筑牌徽记 + 元素角标）。
   对手只看到你的投送方式与元素（`FLDObservedActivesView::Elements`），看不到构筑牌；只有死亡回放的致命一行（`FLDDeathRecapView::FatalCards`，只发给死者）写出完整组合。
