@@ -17,7 +17,7 @@
 - **加成只写标签**：加成牌只向 `FLDQtyMods` 累加 bp，不再自己列要改哪些 op。
 - **一处应用**：`ApplyQuantityMods` 在 `CompileCardActive` 内按固定标签顺序执行一次，保证舍入确定。
 - **一个来源**：执行、构筑页预览、装配与“此处无效”提示、AI 都读同一份编译结果。释放时不再另乘旁路倍率。
-- **效果注册表**：每个 op 一条描述（数据名、字段、标签、可投送方式、说明数值行），导入、装配和界面从表读取。
+- **效果注册表**：每个 op 一条描述（数据名、可携带的牌形态、可投送方式、条款、位移与载体、量字段），导入、装配、量表和 `DemoContent.py` 从表读取。处理器、公式和界面文字仍写在代码里。
 
 不使用类继承（加成是横切的），不引入 GAS。
 
@@ -30,11 +30,29 @@
 | 2 | 决定 2：技能位移吃射程加成；封条、反弹板、桩等吃范围加成 | 快照只出现预期差异 |
 | 3 | 预览改为调用编译函数 | 一致性测试全部通过 |
 | 4 | 其余标签；释放期旁路倍率并入编译；决定 3 和决定 4 | 快照差异逐条确认 |
-| 5 | 效果注册表 | 全量测试 |
+| 5 | 效果注册表（已完成） | 全量测试 |
 
 每个阶段单独一个 PR。快照有差异时必须在 PR 里说明每一处。
 
 阶段 4 进度：决定 3 已落实（`ScaleReleaseEffects`）；决定 4 已落实（`FLDPassiveEffectRef::Targets` 的 `bExitDashes`、`TrySkillDashSegment`；后撤不算冲刺）；冲刺速度和拉近距离已覆盖。未做：地头蛇覆盖面、糖葫芦穿出段、挤开的装配与距离、释放期旁路倍率并入编译。
+
+## 效果注册表（阶段 5）
+
+`Source/Lockdown/Private/Combat/LDEffectOps.cpp` 每个 `ELDDemoEffectOp` 一行：数据名；标志（载荷、地面层、只在牌上、牌和主动技都有、构筑牌的主动形态或牌形态、本体牌）；能投送它的方式；它自带的条款；它给技能的自身位移与冲撞；它送出去的载体和它要搭的载体；射程和范围读它的哪些距离字段。
+
+读表的地方：`LDSkillCraft` 的 `IsPayloadOp`、`Delivers`、`IsZoneOp`、`HostShape`、`Carriers`、`CarriedBy`、`Clauses`、`ApplyNonAttack`（直接伤害就是给「伤害」条款的 op）；`LDQuantity::EffectFields`；导入器的 op 名和编号、`CardOnlyOps`、`CardOps`、`BuildModifierOps`、`FormOps`、牌面占位符；`DemoContent.py` 的 `EFFECT_OPS`、`CARD_ONLY_OPS`、`BUILD_PAYLOAD_OPS`、`BUILD_MODIFIER_OPS`、`FORM_OPS`、`_PAYLOAD_MODES`（从这个文件逐行读取，所以每行必须单独一行）。
+
+不进表、留在代码里的：每个 op 的处理器和公式（`AddCopy`、`ApplyPassives`、`ScaleReleaseEffects`、AI 估值）、界面文字（`LDHUD::EffectLine`）、`EffectActs` 和 `Missing` 里针对具体 op 的规则（`BulkShove`、`DoubleStall`、`WallBounce` 等）、导入器 `Effect()` 的字段解析和 `BuildShape` 的组合校验、`DemoContent.py` 的营地牌和字段校验表、`content.schema.json` 的字段形状。
+
+测试：`Lockdown.Rules.SkillArchitecture.EffectOpRegistry.Complete`（`native_ids.json` 的每个 op 正好一行，名字和编号一致，无重复）、`...EffectOpRegistry.Consistent`（建表时已有的 op，表和读表函数的答案等于建表前的 switch 和掩码）、`Scripts/TestEffectOpRegistry.py`（每个枚举值一行，名字是枚举名的蛇形写法）。
+
+**新增一个 op 要改的文件**：
+1. `Source/Lockdown/Public/Development/LDDemoContentIds.h`：枚举值（新编号，不复用退役编号）。
+2. `Source/Lockdown/Private/Combat/LDEffectOps.cpp`：一行描述。
+3. `Source/Lockdown/Private/Development/LDDemoContentImport.cpp`：`Effect()` 里解析它的字段。
+4. 它的处理器（执行代码所在的 Combat 文件）；需要单独一行说明时再改 `LDHUDModel.cpp`。
+
+数据：`SourceData/Demo/native_ids.json`（编号）、`content.schema.json`（字段形状）、`content.json`（用它的牌）。只有带特殊字段规则的 op 才要改 `DemoContent.py` 的校验表或 `ExportDemoNativeFixtures.py`。
 
 ## 未核实
 
