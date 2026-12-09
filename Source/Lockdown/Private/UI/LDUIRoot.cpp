@@ -176,8 +176,8 @@ TSharedRef<SWidget> ULDUIRoot::RebuildWidget()
         SetIsFocusable(true);
         auto* Canvas=WidgetTree->ConstructWidget<UCanvasPanel>();
         WidgetTree->RootWidget=Canvas;
-        ConfirmRows.SetNum(int32(ELDRootConfirm::LeaveRoom)+1);
-        ConfirmCancels.SetNum(int32(ELDRootConfirm::LeaveRoom)+1);
+        ConfirmRows.SetNum(int32(ELDRootConfirm::Notice)+1);
+        ConfirmCancels.SetNum(int32(ELDRootConfirm::Notice)+1);
         const bool bFrontend=PC->IsFrontend();
         if(bFrontend){BuildFrontend(*PC,*Canvas);}else{BuildWorld(*Canvas);}
         BuildConfirm(*Canvas,bFrontend);
@@ -311,7 +311,12 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         ULDCommandButton* Reconnect=MakeButton(TEXT("重新连接本局"),TEXT("Reconnect"),[this]()
         {
             if(auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer()))
-            {if(auto* State=GetGameInstance<ULDGameInstance>()){State->ReconnectRoom(*Owner);}}
+            {
+                auto* State=GetGameInstance<ULDGameInstance>();
+                // A refused rejoin answers the player's own click: the line under the page, not the "returned" dialog.
+                if(State&&!State->ReconnectRoom(*Owner))
+                {if(ULDStartPageDraft* Draft=StartDraft()){Draft->SeenConnection=State->ConnectionMessage;Draft->Notice=State->ConnectionMessage;Draft->NoticeFor=ELDFrontendAttempt::None;}}
+            }
         });
         LDWidgets::SetLook(Reconnect,LDUIPaint::EButton::Ghost);
         UTextBlock* Caption=CastChecked<UTextBlock>(Reconnect->GetContent());
@@ -792,6 +797,9 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
         LobbyFeedback=DesignText(FString(),20.f,LDBroadcast::White,LDUIFonts::ERole::Body);LobbyFeedback->SetJustification(ETextJustify::Right);
         UOverlaySlot* FeedbackSlot=Stage->AddChildToOverlay(LobbyFeedback);FeedbackSlot->SetHorizontalAlignment(HAlign_Right);FeedbackSlot->SetVerticalAlignment(VAlign_Top);
         FeedbackSlot->SetPadding(FMargin(64.f,108.f,64.f,0.f));
+        // A fresh page starts from what the controller already said (e.g. in the match), so only new answers show here.
+        if(const auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer()))
+        {SeenLobbyIntentSerial=Owner->FeedbackSerial();SeenLobbyIntent=Owner->IntentFeedback;}
     }
     BuildBumper(Canvas);
 
@@ -881,7 +889,10 @@ void ULDUIRoot::BuildConfirm(UCanvasPanel& Canvas,bool bFrontend)
     auto AddChoice=[this,Dialog](ELDRootConfirm Kind,const TCHAR* Accept,FName AcceptName,TFunction<void()> Action,FName CancelName)
     {
         auto* Line=WidgetTree->ConstructWidget<UHorizontalBox>();
-        Line->AddChildToHorizontalBox(MakeButton(Accept,AcceptName,MoveTemp(Action)))->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        // Every answer here ends something (the game, the room), so it never takes the orange "recommended" slab: both stay
+        // the plain face and 取消 keeps the default focus.
+        ULDCommandButton* AcceptButton=MakeButton(Accept,AcceptName,MoveTemp(Action));
+        Line->AddChildToHorizontalBox(AcceptButton)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         ULDCommandButton* Cancel=MakeButton(TEXT("取消"),CancelName,[this](){CloseConfirm();});
         UHorizontalBoxSlot* CancelSlot=Line->AddChildToHorizontalBox(Cancel);
         CancelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -890,7 +901,18 @@ void ULDUIRoot::BuildConfirm(UCanvasPanel& Canvas,bool bFrontend)
         ConfirmRows[int32(Kind)]=Line;
         ConfirmCancels[int32(Kind)]=Cancel;
     };
-    if(bFrontend){AddChoice(ELDRootConfirm::Exit,TEXT("退出"),TEXT("ConfirmExit"),[this](){Exit();},TEXT("CancelExit"));}
+    if(bFrontend)
+    {
+        AddChoice(ELDRootConfirm::Exit,TEXT("退出"),TEXT("ConfirmExit"),[this](){Exit();},TEXT("CancelExit"));
+        // Why the room ended or the connection dropped: one 知道了 that closes it (also its Back target).
+        ULDCommandButton* Seen=MakeButton(TEXT("知道了"),TEXT("NoticeSeen"),[this](){CloseConfirm();});
+        LDWidgets::SetLook(Seen,LDUIPaint::EButton::Primary);
+        auto* Line=WidgetTree->ConstructWidget<UHorizontalBox>();
+        Line->AddChildToHorizontalBox(Seen)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        Dialog->AddChildToVerticalBox(Line);
+        ConfirmRows[int32(ELDRootConfirm::Notice)]=Line;
+        ConfirmCancels[int32(ELDRootConfirm::Notice)]=Seen;
+    }
     else
     {
         AddChoice(ELDRootConfirm::LeaveRoom,TEXT("确认离开"),TEXT("ConfirmLeave"),[this](){LeaveRoom();},TEXT("CancelLeave"));
@@ -1185,6 +1207,14 @@ void ULDUIRoot::TickFrontend(ALDPlayerController& PC)
                 const TCHAR* Prefix=Draft->Attempt==ELDFrontendAttempt::Join?TEXT("连接失败：")
                     :Draft->Attempt==ELDFrontendAttempt::Host?TEXT("无法创建房间："):TEXT("已返回主菜单：");
                 Draft->Notice=Prefix+Draft->SeenConnection;
+                // A room that ended or a connection that dropped outside an attempt of this page opens as its own notice
+                // dialog; the line under the page and its 详情 stay for after it closes.
+                if(Draft->Attempt==ELDFrontendAttempt::None)
+                {
+                    FString Unused;
+                    SplitNotice(Draft->Notice,ConfirmNotice,Unused);
+                    OpenConfirm(ELDRootConfirm::Notice);
+                }
                 Draft->NoticeFor=Draft->Attempt;
                 Draft->Attempt=ELDFrontendAttempt::None;
                 Draft->Endpoint.Reset();
@@ -1375,7 +1405,12 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
     SetLine(AIFigure,bCurrent?FString::FromInt(int32(Lobby.AICount)):FString());
     // 特效测试: the Host's switch; a guest sees the row only while it is on.
     if(PracticeRow){PracticeRow->SetVisibility(bCurrent&&(bHost||Lobby.PracticeSelected)?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);}
-    PracticeSwitch->SetIsEnabled(bHost&&(Lobby.PracticeSelected||Lobby.Members.Num()-Lobby.AICount<=LDMatchLifecycle::VFXMaxPlayers));
+    const bool bPracticeFits=Lobby.PracticeSelected||Lobby.Members.Num()-Lobby.AICount<=LDMatchLifecycle::VFXMaxPlayers;
+    PracticeSwitch->SetIsEnabled(bHost&&bPracticeFits);
+    // A switch that cannot be turned says why under the pointer.
+    const FString PracticeWhy=!bHost?FString(TEXT("只有房主能切换"))
+        :!bPracticeFits?FString::Printf(TEXT("真人超过 %d 个，开不了特效测试"),int32(LDMatchLifecycle::VFXMaxPlayers)):FString();
+    if(!PracticeSwitch->GetToolTipText().ToString().Equals(PracticeWhy,ESearchCase::CaseSensitive)){PracticeSwitch->SetToolTipText(FText::FromString(PracticeWhy));}
     PracticeSwitch->Tint=Lobby.PracticeSelected?LDBroadcast::Orange:FLinearColor::Transparent;
     SetLine(PracticeState,Lobby.PracticeSelected?TEXT("开"):TEXT("关"));
     // The one main action: the Host's 开始对局 (orange once the room can start, grey otherwise) or a guest's 准备 (orange) /
@@ -1418,7 +1453,17 @@ void ULDUIRoot::RefreshLobby(const ALDPlayerController& PC,const ALDGameState& P
     else if(bCurrent&&!bHost){ReasonLine=TEXT("等房主开局");ReasonInk=LDBroadcast::Grey;}
     SetLine(LobbyBlocker,ReasonLine);
     if(LobbyBlocker){LobbyBlocker->SetColorAndOpacity(ReasonInk);}
-    SetLine(LobbyFeedback,!PC.IntentFeedback.IsEmpty()?PC.IntentFeedback:CopiedAddressFeedback);
+    // The last answer (or the copied address) shows for a while: a refusal in orange and longer, an answer in white.
+    const double Now=FPlatformTime::Seconds();
+    if(PC.FeedbackSerial()!=SeenLobbyIntentSerial||!PC.IntentFeedback.Equals(SeenLobbyIntent,ESearchCase::CaseSensitive))
+    {
+        bLobbyLineRefused=LDLobbyLine::Refused(SeenLobbyIntentSerial,PC.FeedbackSerial(),PC.RefusedFeedbackSerial());
+        SeenLobbyIntentSerial=PC.FeedbackSerial();SeenLobbyIntent=PC.IntentFeedback;
+        LobbyLine=SeenLobbyIntent;LobbyLineAt=Now;
+    }
+    SetLine(LobbyFeedback,LDLobbyLine::Visible(Now-LobbyLineAt,bLobbyLineRefused,PC.IsRoomCommandPending())?LobbyLine:FString());
+    const FSlateColor LineInk(bLobbyLineRefused?LDBroadcast::Orange:LDBroadcast::White);
+    if(LobbyFeedback&&LobbyFeedback->GetColorAndOpacity()!=LineInk){LobbyFeedback->SetColorAndOpacity(LineInk);}
 }
 
 void ULDUIRoot::BuildLobbyRules()
@@ -2055,6 +2100,8 @@ void ULDUIRoot::AddressTextCommitted(const FText& Text,ETextCommit::Type Method)
     {
         LastAddressInput=Text.ToString();
     }
+    // Enter in the address box is the 加入房间 button.
+    if(Method==ETextCommit::OnEnter){Join();}
 }
 
 FString ULDUIRoot::ResolveRoomEndpoint() const
@@ -2095,8 +2142,10 @@ void ULDUIRoot::CopyRoomAddress()
 {
     if(CachedRoomEndpoint.IsEmpty()){CachedRoomEndpoint=ResolveRoomEndpoint();}
     FPlatformApplicationMisc::ClipboardCopy(*CachedRoomEndpoint);
-    CopiedAddressFeedback=FString::Printf(TEXT("已复制 %s"),*CachedRoomEndpoint);
-    if(LobbyFeedback){LobbyFeedback->SetText(FText::FromString(CopiedAddressFeedback));LobbyFeedback->SetVisibility(ESlateVisibility::SelfHitTestInvisible);}
+    LobbyLine=FString::Printf(TEXT("已复制 %s"),*CachedRoomEndpoint);
+    LobbyLineAt=FPlatformTime::Seconds();
+    bLobbyLineRefused=false;
+    if(LobbyFeedback){LobbyFeedback->SetText(FText::FromString(LobbyLine));LobbyFeedback->SetColorAndOpacity(LDBroadcast::White);LobbyFeedback->SetVisibility(ESlateVisibility::SelfHitTestInvisible);}
 }
 
 void ULDUIRoot::TextCommitted(const FText&,ETextCommit::Type Method)
@@ -2372,6 +2421,7 @@ void ULDUIRoot::OpenConfirm(ELDRootConfirm Kind)
     switch(Kind)
     {
     case ELDRootConfirm::Exit: Message=TEXT("确认退出游戏？");break;
+    case ELDRootConfirm::Notice: Message=ConfirmNotice;break;
     default:
         Message=bHost?TEXT("你是房主：离开将结束整个房间，所有玩家返回主菜单。")
             :bLobbyPhase?TEXT("离开后将返回主菜单；房间继续运行，其他成员仍留在房间里。")

@@ -233,6 +233,8 @@ void ALDPlayerController::V05Back()
     if (CancelArmedCombat()) { return; }
     if (HUDUI && HUDUI->CancelStorage()) { return; }
     if (RootUI->CloseTopPanel()) { return; }
+    // The results page, like the lobby, is a base page: Back with nothing open over it does nothing.
+    if (RootUI->IsResultsPage() && !RootUI->IsMenuOpen()) { return; }
     if (!StaleKeys.Contains(BindingKey(TEXT("Back")))) { RootUI->ToggleMainPanel(ELDUIMainPanel::Menu); }
 }
 
@@ -250,8 +252,15 @@ void ALDPlayerController::V05Pressed(FName Action)
     if (IsWorldInputCaptured()) { return; }
     // The 构筑 workshop opens and closes like its button, alive or dead.
     if (Action==TEXT("Workshop")) { if (HUDUI) { HUDUI->ToggleWorkshop(); } return; }
-    // The playtest mark works alive or dead: it only writes the logs and never commands the world.
-    if (Action==TEXT("Mark")) { PlaytestMark(); return; }
+    // The playtest mark works alive or dead: it only writes the logs and never commands the world. A development tool, so a
+    // shipping build (which hides its key row) drops it.
+    if (Action==TEXT("Mark"))
+    {
+#if !UE_BUILD_SHIPPING
+        PlaytestMark();
+#endif
+        return;
+    }
     if (Action==TEXT("Stop")) { StopCombatAndOrders(); return; }
     if (Action==TEXT("Recenter") || Action==TEXT("Follow"))
     {

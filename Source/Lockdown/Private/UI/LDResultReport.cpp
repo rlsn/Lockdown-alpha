@@ -427,6 +427,9 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             if(!Seat){return;}
             if(!Seat->bBuild){if(Host==0){Text(Layer+2,TEXT("构筑不可用"),Label(18.f,false),At(X+40.f,Y+20.f),LDBroadcast::Mute);}return;}
             float TX=X+40.f;
+            // A slot with nothing on it says so instead of standing blank beside its key.
+            if((Host>=3||Seat->HostActive[Host].IconId.IsEmpty())&&Seat->HostCards[Host].IsEmpty())
+            {Text(Layer+2,TEXT("没装"),Label(18.f,false),At(TX,Y+20.f),LDBroadcast::Mute);return;}
             if(Host<3&&!Seat->HostActive[Host].IconId.IsEmpty()){Tile(Layer+2,Seat->HostActive[Host],TX,Y,40.f);TX+=50.f;}
             for(int32 Card=0;Card<Seat->HostCards[Host].Num()&&TX+40.f<=X+410.f;++Card){Tile(Layer+2,Seat->HostCards[Host][Card],TX,Y,40.f);TX+=46.f;}
         };

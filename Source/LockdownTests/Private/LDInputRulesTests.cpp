@@ -1,5 +1,6 @@
 #include "UI/LDControlSettings.h"
 #include "Framework/LDCommandLiveness.h"
+#include "UI/LDUIRoot.h"
 #include "Misc/AutomationTest.h"
 #include "HAL/FileManager.h"
 #if WITH_DEV_AUTOMATION_TESTS
@@ -52,6 +53,22 @@ bool FLDIssuedLivenessTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Before the two-second edge"),LDCommandLiveness::Fresh(11.9999,10));
     TestFalse(TEXT("Expiry is strict at two seconds"),LDCommandLiveness::Fresh(12,10));
     TestFalse(TEXT("Future heartbeat cannot extend liveness"),LDCommandLiveness::Fresh(10,11));
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLobbyLineTest,"Lockdown.Rules.LobbyAnswerLine",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDLobbyLineTest::RunTest(const FString& Parameters)
+{
+    TestTrue(TEXT("A fresh answer shows"),LDLobbyLine::Visible(0.,false,false));
+    TestFalse(TEXT("An answer goes after its info time"),LDLobbyLine::Visible(LDLobbyLine::InfoSeconds,false,false));
+    TestTrue(TEXT("A refusal outlasts an answer"),LDLobbyLine::RefusalSeconds>LDLobbyLine::InfoSeconds
+        &&LDLobbyLine::Visible(LDLobbyLine::InfoSeconds,true,false));
+    TestFalse(TEXT("A refusal goes after its own time"),LDLobbyLine::Visible(LDLobbyLine::RefusalSeconds,true,false));
+    TestTrue(TEXT("A command still waiting keeps its line"),LDLobbyLine::Visible(1000.,false,true));
+    TestFalse(TEXT("A negative age never shows"),LDLobbyLine::Visible(-1.,false,false));
+    TestTrue(TEXT("A new serial marked refused is a refusal"),LDLobbyLine::Refused(4,5,5));
+    TestFalse(TEXT("The pending line under the refused serial is no refusal"),LDLobbyLine::Refused(5,5,5));
+    TestFalse(TEXT("A new serial that was answered is no refusal"),LDLobbyLine::Refused(5,6,5));
+    TestFalse(TEXT("Serial 0 is never a refusal"),LDLobbyLine::Refused(1,0,0));
     return true;
 }
 #endif

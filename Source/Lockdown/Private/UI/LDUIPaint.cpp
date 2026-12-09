@@ -396,6 +396,8 @@ void LDUIPaint::Button(FSlateWindowElementList& Elements,int32 Layer,const FGeom
     const FLinearColor Accent=LDBroadcast::Orange;
     // A press pushes the slab two units down and right, as if it gave way under the finger.
     const FBox2D Face=bDown?Box.ShiftBy(FVector2D(2.,2.)):Box;
+    // Keyboard focus: a white ring just outside the face, so it never covers the face's own hover or press rule.
+    if(State.bEnabled&&State.bFocused){Edge(Elements,Layer+1,Geometry,EShape::Rounded,Box.ExpandBy(4.),0.f,LDBroadcast::White.CopyWithNewOpacity(Opacity),2.f);}
     const auto Slab=[&](const FLinearColor& Fill,int32 At)
     {Polygon(Elements,At,Geometry,InnerSlab(Face),FFill::Solid(Fill),Opacity);};
     const auto Ruled=[&](const FLinearColor& Fill,const FLinearColor& Rule,float Width)

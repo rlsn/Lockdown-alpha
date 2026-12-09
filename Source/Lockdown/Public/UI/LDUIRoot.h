@@ -29,7 +29,26 @@ UENUM()
 enum class ELDUIMainPanel : uint8 { None, Menu, Settings, Choices, DevTest };
 enum class ELDUIInputLayer : uint8 { None, TextEditing, ChildConfirmation, MainPanel };
 enum class ELDFrontendAttempt : uint8 { None, Host, Join };
-enum class ELDRootConfirm : uint8 { None, Exit, LeaveRoom };
+// Notice: a frontend message with one 知道了 button (why the room ended or the connection dropped).
+enum class ELDRootConfirm : uint8 { None, Exit, LeaveRoom, Notice };
+
+// The lobby's answer line (UI-04): an answer shows for InfoSeconds, a refusal for RefusalSeconds; a room command still
+// waiting for its receipt keeps its line.
+namespace LDLobbyLine
+{
+    inline constexpr double InfoSeconds = 4.;
+    inline constexpr double RefusalSeconds = 9.;
+    inline bool Visible(double Age, bool bRefused, bool bPending)
+    {
+        return bPending || (Age >= 0. && Age < (bRefused ? RefusalSeconds : InfoSeconds));
+    }
+    // A new line is a refusal only when it came with a new serial the controller marked refused; text replaced under the
+    // same serial (the pending "处理中" line) never is.
+    inline bool Refused(uint32 SeenSerial, uint32 Serial, uint32 RefusedSerial)
+    {
+        return Serial != SeenSerial && Serial != 0 && RefusedSerial == Serial;
+    }
+}
 
 // UE reloads the frontend map after a failed join or host, so the typed endpoint, the open page and the attempt
 // outcome must outlive the root widget. Held by the GameInstance for this process only; never written to disk.
@@ -76,6 +95,8 @@ public:
     bool PointerOverUI() const;
     void DismissMenu();
     bool IsMenuOpen() const {return bMenuOpen;}
+    // The match's results phase: the HUD result screen owns the page and Back opens no menu over it (like the lobby).
+    bool IsResultsPage() const {return bInResults;}
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual void NativeTick(const FGeometry& Geometry, float Delta) override;
@@ -200,6 +221,8 @@ private:
     // Indexed by ELDRootConfirm: the button row of each confirmation and its safe (cancel) focus target.
     UPROPERTY() TArray<TObjectPtr<UWidget>> ConfirmRows;
     UPROPERTY() TArray<TObjectPtr<UWidget>> ConfirmCancels;
+    // The Notice confirmation's sentence.
+    FString ConfirmNotice;
     UPROPERTY() TArray<TObjectPtr<USizeBox>> Pages;
     TWeakObjectPtr<ULDPanel> MainPanels[2];
     ELDRootConfirm Confirm = ELDRootConfirm::None;
@@ -245,7 +268,13 @@ private:
     FString CachedRoomEndpoint;
     uint32 CachedRoomGeneration = 0;
     int32 CachedRoomPort = -1;
-    FString CopiedAddressFeedback;
+    // The lobby's answer line: the last room command's answer or the copied address, since when, and whether it is a
+    // refusal (orange, held longer); SeenLobbyIntent/Serial are the controller's last IntentFeedback it took.
+    FString LobbyLine;
+    double LobbyLineAt = -1.;
+    bool bLobbyLineRefused = false;
+    FString SeenLobbyIntent;
+    uint32 SeenLobbyIntentSerial = 0;
     void CancelJoin();
     void BuildFrontend(ALDPlayerController& PC, UCanvasPanel& Canvas);
     void BuildWorld(UCanvasPanel& Canvas);

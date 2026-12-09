@@ -172,7 +172,7 @@ void ALDPlayerController::SendDemoSessionCommand(ELDSessionCommand Command, bool
     const auto* Public = GetWorld()->GetGameState<ALDGameState>();
     if (!Public || !Public->DemoLobby.Generation)
     {
-        IntentFeedback = TEXT("房间尚未加载完成。");
+        PostRoomRefusal(TEXT("房间尚未加载完成。"));
         return;
     }
     if (DemoRequestGeneration != Public->DemoLobby.Generation)
@@ -182,12 +182,12 @@ void ALDPlayerController::SendDemoSessionCommand(ELDSessionCommand Command, bool
     }
     if (DemoPendingSequence)
     {
-        IntentFeedback = TEXT("请等待上一个房间命令完成。");
+        PostRoomRefusal(TEXT("请等待上一个房间命令完成。"));
         return;
     }
     if (DemoRequestSequence == MAX_uint64)
     {
-        IntentFeedback = TEXT("房间命令编号已用尽，请离开并重新创建房间。");
+        PostRoomRefusal(TEXT("房间命令编号已用尽，请离开并重新创建房间。"));
         return;
     }
     FLDSessionRequest Request;
@@ -228,8 +228,15 @@ void ALDPlayerController::ClientDemoSessionReceipt_Implementation(const FLDSessi
         return;
     }
     DemoPendingSequence = 0;
+    if (Receipt.Outcome != ELDSessionOutcome::Committed) { PostRoomRefusal(Receipt.Detail); return; }
     IntentFeedback = Receipt.Detail;
     ++IntentFeedbackSerial;
+}
+
+void ALDPlayerController::PostRoomRefusal(const FString& Reason)
+{
+    IntentFeedback = Reason;
+    IntentRefusedSerial = ++IntentFeedbackSerial;
 }
 
 void ALDPlayerController::ClientDemoRoomClosed_Implementation(uint32 Generation, const FString& Reason)

@@ -309,6 +309,8 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
             auto* Column=Tree->ConstructWidget<UVerticalBox>();Column->AddChildToVerticalBox(Tab);
             Column->AddChildToVerticalBox(Strip(Tree,3,FLinearColor::Transparent,Part(Categories[Index].Tab,TEXT("Line"))));
             Tabs->AddChildToHorizontalBox(Column)->SetPadding(FMargin(0,0,4,0));
+            // The hit-feel tuning page is a development tool: a shipping build has no 特效 tab.
+            if(UE_BUILD_SHIPPING&&Target==ECategory::Effects){Column->SetVisibility(ESlateVisibility::Collapsed);}
         }
         Main->AddChildToVerticalBox(Strip(Tree,1,HairlineColor));
 
@@ -444,6 +446,25 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
                 auto* KeyBox=Tree->ConstructWidget<USizeBox>();KeyBox->SetMinDesiredWidth(KeyWidth);KeyBox->SetContent(Key);
                 BindingKeys.Add(Key);
                 BindingNotes.Add(AddRow(Tree,Content,Binding.Label,TEXT(""),KeyBox,true));
+                // The playtest mark is a development tool: its row is not offered in a shipping build.
+                if(UE_BUILD_SHIPPING&&Id==TEXT("Mark"))
+                {
+                    // The row and the hairline under it.
+                    const int32 RowIndex=Content->GetChildIndex(RowOf(BindingNotes.Last()));
+                    for(int32 At=RowIndex;RowIndex!=INDEX_NONE&&At<=RowIndex+1;++At){Show(Content->GetChildAt(At),false);}
+                }
+            }
+            // The number keys the HUD reads itself: listed so they can be found, not rebound.
+            AddSection(Tree,Content,TEXT("固定键"));
+            struct FFixedKey {const TCHAR* Label;const TCHAR* Keys;};
+            static const FFixedKey FixedKeys[]={
+                {TEXT("快速拿三选一"),TEXT("Alt+1 / 2 / 3")},
+                {TEXT("构筑页拿选项"),TEXT("1 / 2 / 3")},
+                {TEXT("等复活时选出生点"),TEXT("Shift+1 ~ 5")}};
+            for(const FFixedKey& Fixed:FixedKeys)
+            {
+                auto* Keys=Text(Tree,Fixed.Keys,ValueSize,LDHUDStyle::TextPrimary);Keys->SetAutoWrapText(false);
+                AddRow(Tree,Content,Fixed.Label,TEXT(""),Keys,true);
             }
             AddPage(Scroll);
         }
@@ -632,7 +653,8 @@ void ULDControlsPanel::PopulatePreferences()
     SetSwitch(WidgetTree,TEXT("ToggleNetworkDiagnostics"),Applied.bShowNetworkDiagnostics);
     SetSwitch(WidgetTree,TEXT("ToggleFPS"),Applied.bShowFPS);
     SetSwitch(WidgetTree,TEXT("ToggleArtPerformance"),bArtPerformance);
-    if(ArtPerformanceRow){Show(ArtPerformanceRow,PC->HUDUI&&!PC->HUDUI->IsFrozenForTeardown());}
+    // A development diagnostic: never in a shipping build.
+    if(ArtPerformanceRow){Show(ArtPerformanceRow,!UE_BUILD_SHIPPING&&PC->HUDUI&&!PC->HUDUI->IsFrozenForTeardown());}
     SetSwitch(WidgetTree,TEXT("ToggleCameraShake"),Applied.bCameraShake);
     SetSwitch(WidgetTree,TEXT("ToggleColorblind"),Applied.bColorblindMode);
     for(int32 Bus=0;Bus<int32(ELDAudioBus::Count);++Bus)
@@ -711,8 +733,13 @@ void ULDControlsPanel::PopulateFooter()
     FooterActions(bShownRetrySave,bShownRecover);
     Show(Find(WidgetTree,TEXT("RetryLocalSave")),bShownRetrySave);
     Show(Find(WidgetTree,TEXT("RecoverLocalSettings")),bShownRecover);
-    Find(WidgetTree,TEXT("ResetCategoryDefaults"))->SetIsEnabled(Category==ECategory::Effects?!LDHitFeel::IsAllDefault()
-        :SettingsInstance.Get()&&(Category!=ECategory::Display||bDisplayAvailable));
+    // A reset that cannot run says why under the pointer.
+    const FString ResetWhy=Category==ECategory::Effects?(LDHitFeel::IsAllDefault()?TEXT("本页已经是默认值"):TEXT(""))
+        :!SettingsInstance.Get()?TEXT("本地设置不可用")
+        :Category==ECategory::Display&&!bDisplayAvailable?TEXT("画面设置现在改不了"):TEXT("");
+    UButton* ResetButton=Find(WidgetTree,TEXT("ResetCategoryDefaults"));
+    ResetButton->SetIsEnabled(ResetWhy.IsEmpty());
+    if(!ResetButton->GetToolTipText().ToString().Equals(ResetWhy,ESearchCase::CaseSensitive)){ResetButton->SetToolTipText(FText::FromString(ResetWhy));}
 }
 
 void ULDControlsPanel::ChangePreference(TFunction<void(ULDControlSettings&)> Change)

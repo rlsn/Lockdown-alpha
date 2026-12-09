@@ -184,10 +184,15 @@ TSharedRef<SWidget> ULDBlueprintPanel::RebuildWidget()
             if(ULDBuildBlueprintComponent* Owner=Channel()){SetAction(Owner->ExportCurrent());}
         },false,TEXT("BlueprintExport"));
         Actions->AddChildToHorizontalBox(ExportButton)->SetPadding(FMargin(0,0,10,0));
-        Actions->AddChildToHorizontalBox(LDWidgets::Button(WidgetTree,LDTerms::BlueprintOpenFolder,[this]()
+        ULDCommandButton* OpenFolderButton=LDWidgets::Button(WidgetTree,LDTerms::BlueprintOpenFolder,[this]()
         {
             if(ULDBuildBlueprintComponent* Owner=Channel()){SetAction(Owner->OpenFolder());}
-        },false,TEXT("BlueprintOpenFolder")))->SetPadding(FMargin(0,0,10,0));
+        },false,TEXT("BlueprintOpenFolder"));
+        Actions->AddChildToHorizontalBox(OpenFolderButton)->SetPadding(FMargin(0,0,10,0));
+        // Opening the folder and the in-match import view are development tools: a shipping build offers neither.
+#if UE_BUILD_SHIPPING
+        OpenFolderButton->SetVisibility(ESlateVisibility::Collapsed);
+#endif
         ImportButton=LDWidgets::Button(WidgetTree,LDTerms::BlueprintImport,[this](){ShowList();},false,TEXT("BlueprintImport"));
         Actions->AddChildToHorizontalBox(ImportButton)->SetPadding(FMargin(0,0,10,0));
         BackButton=LDWidgets::Button(WidgetTree,LDTerms::BlueprintBack,[this](){if(bListOnly){ShowList();}else{ShowMatch();}},false,TEXT("BlueprintBack"));
@@ -314,7 +319,7 @@ void ULDBlueprintPanel::ShowMatch()
 {
     Mode=EMode::Match;
     if(FileList){FileList->ClearChildren();}
-    BlueprintShow(FileList,false);BlueprintShow(BackButton,false);BlueprintShow(ImportButton,true);
+    BlueprintShow(FileList,false);BlueprintShow(BackButton,false);BlueprintShow(ImportButton,!UE_BUILD_SHIPPING);
     ShownState=MAX_uint8;
     RefreshMatch();
 }
@@ -394,7 +399,7 @@ void ULDBlueprintPanel::ShowImported(const FString& Path)
     Mode=EMode::Imported;
     TilePreviews.Reset();PinnedDetail.Reset();StructureList->ClearChildren();
     FileList->ClearChildren();
-    BlueprintShow(FileList,false);BlueprintShow(BackButton,true);BlueprintShow(ExportButton,false);BlueprintShow(ImportButton,!bListOnly);
+    BlueprintShow(FileList,false);BlueprintShow(BackButton,true);BlueprintShow(ExportButton,false);BlueprintShow(ImportButton,!UE_BUILD_SHIPPING&&!bListOnly);
     BlueprintText(Cast<UTextBlock>(BackButton->GetContent()),bListOnly?TEXT("返回列表"):LDTerms::BlueprintBack);
     BlueprintShow(BodyText,false);BlueprintShow(StructureList,false);BlueprintShow(PreviewText,false);BlueprintShow(HistoryButton,false);
     BlueprintText(SourceText,FString::Printf(TEXT("导入：%s"),*LDBuildBlueprintStore::DisplayPath(Path)));BlueprintShow(StatusText,true,ESlateVisibility::HitTestInvisible);

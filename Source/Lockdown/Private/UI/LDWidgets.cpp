@@ -65,6 +65,8 @@ namespace
             {
                 LDUIPaint::FButtonState State;
                 State.bHovered=IsHovered();State.bPressed=IsPressed();State.bEnabled=bParentEnabled&&IsEnabled();State.Tint=Button->Tint;
+                const TOptional<EFocusCause> FocusCause=HasAnyUserFocus();
+                State.bFocused=FocusCause.IsSet()&&FocusCause.GetValue()!=EFocusCause::Mouse;
                 State.Fade=WidgetStyle.GetColorAndOpacityTint().A;
                 LDUIPaint::Button(Elements,Layer,Geometry,FBox2D(FVector2D::ZeroVector,Geometry.GetLocalSize()),Button->Look,State);
                 Layer+=2;
