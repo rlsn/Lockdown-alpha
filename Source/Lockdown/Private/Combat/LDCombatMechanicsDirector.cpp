@@ -143,6 +143,8 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
             // Slingshot: a body already at the pull's stop is flung at once.
             if (Hit.FlingCm>0)
             {
+                // It flies on the way it was pulled, past the caster (or the centre).
+                Hit.FlingHeading=Direction;
                 Flings.RemoveAll([&Body](const FLDCombatFling& Row) { return Row.Body.Victim.EntityId==Body.Victim.EntityId; });
                 Flings.Add({{Body.Victim,Body.Identity},Hit,NowMs});
             }
@@ -158,6 +160,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     if (!Movement) { Error=TEXT("Knockback requires the Demo character movement."); return false; }
     // Crowd protection: another body's pushes and pulls diminish in a shared window and miss a steady body.
     FLDDisplacementChain Displacement=Body.Displacement;
+    bool bPushShortened=false;
     if (Hit.SourceEntity!=Body.Victim.EntityId)
     {
         // 扎马步: a body that cannot be moved takes no push or pull at all (no interruption either).
@@ -165,6 +168,8 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         {
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_STANCE t=%lld body=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
                 Body.ResistUntilMs);
+            // ST-01: the stance's ignored push floats "抵抗" too.
+            CueBody(Body,LDObservation::EventResisted,NowMs);
             return true;
         }
         const int64 KeepBp=LDCombatControl::DiminishDisplacement(Displacement,NowMs,NowMs+FMath::Max<int64>(Hit.KnockbackMs,0),
@@ -173,12 +178,15 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
         {
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_STEADY t=%lld body=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
                 Displacement.SteadyUntilMs);
+            // ST-01: a push the steady body ignored floats "抵抗" over it.
+            CueBody(Body,LDObservation::EventResisted,NowMs);
             return true;
         }
         if (KeepBp<10000)
         {
             Hit.KnockbackCm*=double(KeepBp)/10000.;
             Hit.KnockbackMs=FMath::Max<int64>(1,Hit.KnockbackMs*KeepBp/10000);
+            bPushShortened=true;
         }
     }
     // flop: a flopping body voids another body's push.
@@ -199,6 +207,8 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     if (!CommitControl(Body,App,NowMs,bApplied,Error)) { return false; }
     if (!bApplied) { return true; }
     Body.Displacement=Displacement;
+    // ST-01: a push cut short by the displacement chain floats "抵抗".
+    if (bPushShortened) { CueBody(Body,LDObservation::EventResisted,NowMs); }
     Body.DashContact.Reset();
     // B12: a knocked-back dash is cancelled, never completed.
     Body.VoluntaryDash.Reset();
@@ -220,6 +230,7 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     {
         const int64 KeepBp=DisplacementKeepBp(Body,NowMs);
         if (KeepBp<10000) { PushCm*=double(KeepBp)/10000.; }
+        if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs); }
     }
     if (Body.bOnEnemyIce)
     {
@@ -260,6 +271,8 @@ bool ALDCombatDirector::ApplyKnockback(ALDCharacter& Target, FLDBodyCombatState&
     // Slingshot: once the pull ends, the body is flung on (AdvanceRoutes).
     if (Hit.bKnockbackPull && Hit.FlingCm>0)
     {
+        // It flies on the way it was pulled, past the caster (or the centre): the pull's direction, never back along the aim.
+        Hit.FlingHeading=Direction;
         Flings.RemoveAll([&Body](const FLDCombatFling& Row) { return Row.Body.Victim.EntityId==Body.Victim.EntityId; });
         Flings.Add({{Body.Victim,Body.Identity},Hit,NowMs+PushMs});
     }

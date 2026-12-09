@@ -137,6 +137,15 @@ bool FLDWorldFeedbackPrimingTest::RunTest(const FString& Parameters)
     Combat.Revision=4;Combat.AsOfMs=800;Combat.HPP2=49000;
     TestTrue(TEXT("The next body change is reported against the new baseline"),
         WorldFeedbackTestIs(WorldFeedbackTestObserve(Tracker,Sample),{{EKind::DamageTaken,10}}));
+
+    // ST-01: a resisted control floats its word once over the own body and once over a visible unit.
+    Combat.Cues.LastEventCue=LDObservation::EventResisted;Combat.Cues.LastEventCueAtMs=Sample.NowMs-50;
+    Frame.Revision=3;Frame.Units[0].EventCue=LDObservation::EventResisted;Frame.Units[0].EventCueAgePlusOneMs=40;
+    const FWorldFeedbackTestEvents Resisted=WorldFeedbackTestObserve(Tracker,Sample);
+    TestTrue(TEXT("A resisted control on the own body and on a visible unit floats the resist word"),
+        WorldFeedbackTestIs(Resisted,{{EKind::Resisted,1},{EKind::Resisted,1}})&&Resisted[0].bOwn&&!Resisted[1].bOwn
+        &&LDWorldFeedback::Text(Resisted[0])==LDTerms::Resisted);
+    TestTrue(TEXT("The same resisted cue floats only once"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
     return true;
 }
 
@@ -583,6 +592,62 @@ bool FLDWorldFeedbackChainEndTest::RunTest(const FString& Parameters)
     Reborn.Chains={Posthumous,Living};
     const FWorldFeedbackTestEvents SecondLife=Only(WorldFeedbackTestObserve(Own,NextLife),EKind::ChainEnd);
     TestTrue(TEXT("A chain of the next life floats once"),SecondLife.Num()==1&&SecondLife[0].Amount==9);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldFeedbackOutcomeWordsTest,"Lockdown.Rules.WorldFeedback.OutcomeWords",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDWorldFeedbackOutcomeWordsTest::RunTest(const FString& Parameters)
+{
+    using LDWorldFeedback::EKind;
+    LDWorldFeedback::FTracker Tracker;
+    FLDCombatOwnerView Combat=WorldFeedbackTestBody(3,1,1,1000,50000);
+    FLDWorldView Frame=WorldFeedbackTestFrame(3,1,1,1,1.);
+    Frame.Units.Add(WorldFeedbackTestUnit(ELDObservedUnitKind::Contender,30000,60000));
+    LDWorldFeedback::FSample Sample=WorldFeedbackTestSample(3,1,FGuid::NewGuid());Sample.OwnCombat=&Combat;Sample.Frame=&Frame;
+    TestTrue(TEXT("The first sample only primes"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
+
+    // ST-02: a visible hit its shield took whole changes no health; it floats "吸收" instead of nothing.
+    Frame.Revision=2;Frame.SampledAtServerSec=1.1;
+    Frame.Units[0].RecentHitId=FGuid::NewGuid();Frame.Units[0].RecentHitAgePlusOneMs=20;Frame.Units[0].HitFlags=LDObservation::ShieldAbsorbed;
+    const FWorldFeedbackTestEvents Absorbed=WorldFeedbackTestObserve(Tracker,Sample);
+    TestTrue(TEXT("A visible hit the shield took whole floats the absorb word"),
+        WorldFeedbackTestIs(Absorbed,{{EKind::Absorbed,1}})&&!Absorbed[0].bOwn&&LDWorldFeedback::Text(Absorbed[0])==LDTerms::Absorbed);
+    Frame.Revision=3;Frame.SampledAtServerSec=1.2;
+    TestTrue(TEXT("The same hit floats it only once"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
+    Frame.Revision=4;Frame.SampledAtServerSec=1.3;Frame.Units[0].RecentHitId=FGuid::NewGuid();Frame.Units[0].Health.CurrentP2=27000;
+    TestTrue(TEXT("A hit that also took health shows its damage number, not the absorb word"),
+        WorldFeedbackTestIs(WorldFeedbackTestObserve(Tracker,Sample),{{EKind::UnitDamage,30}}));
+    Frame.Revision=5;Frame.SampledAtServerSec=1.35;Frame.Units[0].RecentHitId=FGuid::NewGuid();Frame.Units[0].Health.CurrentP2=27200;
+    TestTrue(TEXT("A hit the shield took whole while the target regenerated under the heal tolerance still floats the absorb word"),
+        WorldFeedbackTestIs(WorldFeedbackTestObserve(Tracker,Sample),{{EKind::Absorbed,1}}));
+    Frame.Revision=6;Frame.SampledAtServerSec=1.37;Frame.Units[0].RecentHitId=FGuid::NewGuid();Frame.Units[0].Health.CurrentP2=27170;
+    TestTrue(TEXT("A partly shielded hit that still took health is no absorb word, however small the loss"),
+        WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
+
+    // ST-02: a hit nullified by respawn protection floats "免疫" over the own body and over a visible unit.
+    Combat.Cues.LastEventCue=LDObservation::EventImmune;Combat.Cues.LastEventCueAtMs=Sample.NowMs-50;
+    Frame.Revision=7;Frame.SampledAtServerSec=1.4;Frame.Units[0].EventCue=LDObservation::EventImmune;Frame.Units[0].EventCueAgePlusOneMs=40;
+    const FWorldFeedbackTestEvents Immune=WorldFeedbackTestObserve(Tracker,Sample);
+    TestTrue(TEXT("A nullified hit on the own body and on a visible unit floats the immune word"),
+        WorldFeedbackTestIs(Immune,{{EKind::Immune,1},{EKind::Immune,1}})&&Immune[0].bOwn&&!Immune[1].bOwn
+        &&LDWorldFeedback::Text(Immune[0])==LDTerms::Immune);
+    Frame.Revision=8;Frame.SampledAtServerSec=1.45;Frame.Units[0].EventCue=LDObservation::EventResisted;Frame.Units[0].EventCueAgePlusOneMs=10;
+    TestTrue(TEXT("Another body event kind on the unit floats its own word"),
+        WorldFeedbackTestIs(WorldFeedbackTestObserve(Tracker,Sample),{{EKind::Resisted,1}}));
+
+    // CB-05: the own basic that lost sight of its target floats "未命中" once.
+    Combat.Cues.LastMissAtMs=Sample.NowMs-30;
+    const FWorldFeedbackTestEvents Missed=WorldFeedbackTestObserve(Tracker,Sample);
+    TestTrue(TEXT("A missed own basic floats the miss word over the own body"),
+        WorldFeedbackTestIs(Missed,{{EKind::Missed,1}})&&Missed[0].bOwn&&LDWorldFeedback::Text(Missed[0])==LDTerms::Missed);
+    TestTrue(TEXT("The same miss floats only once"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
+
+    // CB-02: the own dash an enemy right ahead stopped short floats its word once.
+    Combat.Cues.LastDashStoppedAtMs=Sample.NowMs-20;
+    const FWorldFeedbackTestEvents Stopped=WorldFeedbackTestObserve(Tracker,Sample);
+    TestTrue(TEXT("A dash clamped to nothing tells the own body why it did not move"),
+        WorldFeedbackTestIs(Stopped,{{EKind::DashStopped,1}})&&Stopped[0].bOwn&&LDWorldFeedback::Text(Stopped[0])==LDTerms::DashStopped);
+    TestTrue(TEXT("The same stop floats only once"),WorldFeedbackTestObserve(Tracker,Sample).IsEmpty());
     return true;
 }
 #endif

@@ -106,6 +106,21 @@ bool ALDGameMode::IsInRestSpace(const FGuid& Contender) const
     return RestLives.Contains(Contender);
 }
 
+bool ALDGameMode::RestReadyAgreed(int32& Humans) const
+{
+    // APP_SPEC: every connected human ready ends the build early; a disconnected one holds nobody (as RematchAgreed).
+    Humans = 0;
+    bool bAllReady = true;
+    for (const auto& Pair : Contenders)
+    {
+        const auto& Record = Pair.Value;
+        if (Record.bLeft || Record.bDisconnected || Record.Kind != ELDContenderKind::Human || !RosterOrder.Contains(Record.State.ContenderId)) { continue; }
+        ++Humans;
+        bAllReady &= RestReady.Contains(Record.State.ContenderId);
+    }
+    return Humans > 0 && bAllReady;
+}
+
 bool ALDGameMode::CanRestReady(const FGuid& Contender) const
 {
     const FLDContenderRecord* Record = nullptr;
@@ -188,16 +203,8 @@ bool ALDGameMode::AdvanceTimeline(const FLDGameplayWritePermit& Permit, FString&
     if (!Timeline.IsCountdownPaused() && IsRestPhase(MatchContext) && Timeline.GetStep() == ELDRestStep::Build && AuthorityNowMs < Timeline.GetStepEndsAtMs())
     {
         int32 Humans = 0;
-        bool bAllReady = true;
-        for (const auto& Pair : Contenders)
-        {
-            const auto& Record = Pair.Value;
-            if (Record.bLeft || Record.Kind != ELDContenderKind::Human || !RosterOrder.Contains(Record.State.ContenderId)) { continue; }
-            ++Humans;
-            bAllReady &= RestReady.Contains(Record.State.ContenderId);
-        }
         bool bChanged = false;
-        if (Humans > 0 && bAllReady)
+        if (RestReadyAgreed(Humans))
         {
             if (!Timeline.FinishBuildEarly(AuthorityNowMs, bChanged, Error)) { return false; }
             if (bChanged) { PublishTimeline(); }
@@ -371,6 +378,7 @@ bool ALDGameMode::EnterRestWorld(const FLDGameplayWritePermit& Permit, FString& 
         Locker.ChannelSinceT = 0;
         if (Locker.LeaveT <= GetFieldNowMs()) { Locker.bShown = false; }
     }
+    RefreshLockerOpeners();
     // #198 outer §5: the segment's unclaimed camp markers expire with it.
     if (!EndFieldMarkersForRest(Permit, Error)) { return false; }
     // #406: camps train in the mid rests R1-R3; the opening rest freezes them while they stand up.

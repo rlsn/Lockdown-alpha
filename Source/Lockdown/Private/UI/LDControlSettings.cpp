@@ -223,7 +223,7 @@ const TArray<FLDControlBinding>& ULDControlSettings::Definitions()
         {TEXT("AttackMove"),TEXT("攻击移动（再左键确认地面）"),EKeys::A},
         {TEXT("Skill1"),TEXT("角色主动 Q"),EKeys::Q},{TEXT("Skill2"),TEXT("角色主动 W"),EKeys::W},
         {TEXT("SkillE"),TEXT("角色主动 E"),EKeys::E},
-        {TEXT("Dash"),FString(LDTerms::Dash)+TEXT("（立即朝指针）"),EKeys::D},
+        {TEXT("Dash"),FString(LDTerms::Dash),EKeys::D},
         {TEXT("Stop"),TEXT("停止"),EKeys::S},
         {TEXT("Details"),TEXT("按住打开加点环"),EKeys::C},
         {TEXT("Workshop"),TEXT("打开/收起构筑"),EKeys::B},
@@ -887,7 +887,8 @@ FLDLocalSettingsSaveResult ULDControlSettings::SaveLocalSettings()
     if (!FFileHelper::LoadFileToArray(Readback, *Filename) || Readback != Bytes)
     { return { ELDLocalSettingsSaveStatus::ReadbackFailed, TEXT("偏好已应用，但回读已保存的文件失败。持久化未核验，请重试保存。") }; }
     Phase = ELDLocalSettingsPhase::PersistenceVerified;
-    return { ELDLocalSettingsSaveStatus::Saved, TEXT("本地偏好已保存，并已从磁盘核验。") };
+    // A verified save is the expected outcome and needs no message; only failures above carry one.
+    return { ELDLocalSettingsSaveStatus::Saved, FString() };
 }
 
 FLDDisplaySettings FLDDisplaySettings::Read(const UGameUserSettings& Settings)
@@ -1065,5 +1066,5 @@ FLDLocalSettingsSaveResult LDLocalSettings::VerifyDisplaySettingsFile(
     }
     if (!DisplayMatches || !QualityMatches || !ScaleMatches)
     { return { ELDLocalSettingsSaveStatus::ReadbackFailed, TEXT("显示改动已应用，但磁盘上的值不一致。持久化未核验，请重试保存。") }; }
-    return { ELDLocalSettingsSaveStatus::Saved, TEXT("显示设置已保存，并已从磁盘核验。") };
+    return { ELDLocalSettingsSaveStatus::Saved, FString() };
 }

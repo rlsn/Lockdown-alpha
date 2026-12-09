@@ -561,7 +561,6 @@ FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Contro
             Record->ReadyRosterRevision = RosterRevision;
             Receipt.Outcome = ELDSessionOutcome::Committed;
             Receipt.Reason = ELDSessionReject::None;
-            Receipt.Detail = Request.Ready ? TEXT("已准备。") : TEXT("已取消准备。");
         }
         else if (Request.Command == ELDSessionCommand::SetPracticeMode)
         {

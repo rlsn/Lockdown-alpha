@@ -432,7 +432,12 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
     })));
     TestFalse(TEXT("A commit tell without a cue is refused"), Encodes(Mutated([](FLDWorldView& V)
     { V.Units[0].CueFlags = LDObservation::CommitWindup; })));
-    TestFalse(TEXT("Unknown cue flags are refused"), Encodes(Mutated([](FLDWorldView& V) { V.Units[0].CueFlags = 4; })));
+    TestFalse(TEXT("Unknown cue flags are refused"), Encodes(Mutated([](FLDWorldView& V) { V.Units[0].CueFlags = 16; })));
+    TestTrue(TEXT("Control immunity and push steadiness encode on any body kind (ST-01)"), Encodes(Mutated([](FLDWorldView& V)
+    {
+        V.Units[1].CueFlags = LDObservation::ControlImmune | LDObservation::PushSteady;
+        V.OwnProtoFlags = LDObservation::ControlImmune | LDObservation::PushSteady;
+    })));
     TestFalse(TEXT("A camp member has no prototype guard"), Encodes(Mutated([](FLDWorldView& V)
     { V.Units[1].CueFlags = LDObservation::ProtoAgencyGuard; })));
     TestFalse(TEXT("A frame without a living source has no own prototype flags"), Encodes(Mutated([](FLDWorldView& V)
@@ -1354,6 +1359,9 @@ bool FLDDemoVisionActionCueTest::RunTest(const FString& Parameters)
         Event.EventCue = LDObservation::EventAttached;
         Event.EventCueAgePlusOneMs = 1;
         TestTrue(TEXT("A body event is public with its age"), LDObservation::ValidateUnit(Event, Error));
+        Event.EventCue = LDObservation::EventImmune;
+        TestTrue(TEXT("A hit nullified by protection is a public body event (ST-02)"), LDObservation::ValidateUnit(Event, Error));
+        Event.EventCue = LDObservation::EventAttached;
         Event.RecentCleanseAgePlusOneMs = LDObservation::RecentHitWindowMs + 1;
         TestFalse(TEXT("A stale cleanse is rejected"), LDObservation::ValidateUnit(Event, Error));
         Event.RecentCleanseAgePlusOneMs = 0;

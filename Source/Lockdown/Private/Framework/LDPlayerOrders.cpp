@@ -465,13 +465,16 @@ void ALDPlayerController::SendCombatAction(ELDCombatEntry Entry, const FLDCombat
 {
     if (!IsLocalController()) { return; }
     // blink_back: inside its window a cooling key with no ready charge dashes back, so the press goes out at once (the same
-    // receipt and sequence as any direct press) instead of walking into the skill's reach first.
+    // receipt and sequence as any direct press) instead of walking into the skill's reach first. A skill's open split dash
+    // segment goes out at once the same way.
     if (!bQueue && CombatView.Generation==OwnerState.Match && CombatView.Life==OwnerState.Life)
     {
         int64 NowMs=0;
         const FLDCombatEntryView* View=LDPlayerOrdersDetail::FindEntry(CombatView,Entry);
-        if (View && ReadDemoAuthorityTimeMs(NowMs) && View->BlinkUntilMs>NowMs && View->ReadyAtMs>NowMs
+        const bool bClock=View && ReadDemoAuthorityTimeMs(NowMs);
+        if ((bClock && View->BlinkUntilMs>NowMs && View->ReadyAtMs>NowMs
             && LDCombatSourceRules::ChargesReady(View->ReadyAtMs,NowMs,FMath::Max<int32>(View->Charges,1),View->CooldownMs)<=0)
+            || (bClock && Entry!=ELDCombatEntry::Dash && View->SplitLeft>0 && View->SplitUntilMs>=NowMs))
         {
             QueuedCombat={};
             SendCombatNow(Entry,Aim);

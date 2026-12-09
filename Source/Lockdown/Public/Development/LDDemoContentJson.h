@@ -56,6 +56,9 @@ struct LOCKDOWN_API FFields
     TSet<FString> Used;
 };
 
+// Reads Op's data fields from its effect op registry field rows (LDEffectOps::Fields) into Out, in row order; the caller
+// checks the rules between them and that nothing else is left (Done).
+LOCKDOWN_API bool EffectFields(FFields& F, ELDDemoEffectOp Op, FLDDemoEffectDefinition& Out);
 LOCKDOWN_API bool Project(const FLDDemoContentBundle& Bundle, const FLDDemoContentDigest& ExpectedRoot,
     FLDDemoContentDefinitions& Out, FString& Error);
 LOCKDOWN_API bool ValidateNumbers(const FLDDemoContentDefinitions& Definitions, FCheck& Check);

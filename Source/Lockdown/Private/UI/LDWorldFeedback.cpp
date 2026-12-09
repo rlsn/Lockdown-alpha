@@ -101,6 +101,34 @@ void LDWorldFeedback::FTracker::ObserveBody(const FSample& Sample,TArray<FEvent>
             Reaction.Element=Combat->Cues.LastReactionElement;Reaction.Name=LDTerms::ReactionTerm(Combat->Cues.LastReaction);
         }
     }
+    // ST-01/ST-02: a control or push the own body resisted floats "抵抗", a hit its protection nullified "免疫", once while
+    // fresh; the first view only primes.
+    if(bNewLife){ResistedAtMs=Combat->Cues.LastEventCueAtMs;}
+    else if(Sample.bClock&&Combat->Cues.LastEventCueAtMs>ResistedAtMs&&Combat->Cues.LastEventCueAtMs<=Sample.NowMs)
+    {
+        ResistedAtMs=Combat->Cues.LastEventCueAtMs;
+        const uint8 BodyEvent=Combat->Cues.LastEventCue;
+        if((BodyEvent==LDObservation::EventResisted||BodyEvent==LDObservation::EventImmune)
+            &&Sample.NowMs-ResistedAtMs<LDObservation::RecentReactionWindowMs)
+        {
+            FEvent& Word=Out.AddDefaulted_GetRef();
+            Word.Kind=BodyEvent==LDObservation::EventImmune?EKind::Immune:EKind::Resisted;Word.bOwn=true;Word.Amount=1;
+        }
+    }
+    // CB-05: the own basic that lost sight of its target floats "未命中" once, while fresh; the first view only primes.
+    if(bNewLife){MissAtMs=Combat->Cues.LastMissAtMs;}
+    else if(Sample.bClock&&Sample.LifePhase==ELDLifePhase::Alive&&LDHitFeel::TakeFreshReceipt(MissAtMs,Combat->Cues.LastMissAtMs,Sample.NowMs))
+    {
+        FEvent& Missed=Out.AddDefaulted_GetRef();
+        Missed.Kind=EKind::Missed;Missed.bOwn=true;Missed.Amount=1;
+    }
+    // CB-02: the own dash that an enemy right ahead stopped short floats its word once; the first view only primes.
+    if(bNewLife){DashStoppedAtMs=Combat->Cues.LastDashStoppedAtMs;}
+    else if(Sample.bClock&&Sample.LifePhase==ELDLifePhase::Alive&&LDHitFeel::TakeFreshReceipt(DashStoppedAtMs,Combat->Cues.LastDashStoppedAtMs,Sample.NowMs))
+    {
+        FEvent& Stopped=Out.AddDefaulted_GetRef();
+        Stopped.Kind=EKind::DashStopped;Stopped.bOwn=true;Stopped.Amount=1;
+    }
     // #305: a newly ended counted chain floats a word; the first view only primes.
     // A chain that ended while this body was not shown (an interruption, the wait for the next life) only moves the
     // baseline: it never floats over the resumed or respawned body.
@@ -248,6 +276,17 @@ void LDWorldFeedback::FTracker::ObserveUnits(const FSample& Sample,TArray<FEvent
             Event.Kind=EKind::UnitReaction;Event.Amount=Next.Reaction;Event.bOwn=false;Event.Handle=Next.Handle;Event.Epoch=Next.Epoch;
             Event.SampledAtServerSec=Next.SampledAtSec;Event.Name=LDTerms::ReactionTerm(Next.Reaction);Event.Element=Next.ReactionElement;
         }
+        // ST-01/ST-02: a resisted control or push on a visible unit floats "抵抗", a hit its protection nullified "免疫",
+        // once, when its event cue appears, restarts or changes kind.
+        Next.BodyEvent=Unit.EventCue==LDObservation::EventResisted||Unit.EventCue==LDObservation::EventImmune?Unit.EventCue:0;
+        Next.BodyEventAgePlusOneMs=Next.BodyEvent!=0?Unit.EventCueAgePlusOneMs:0;
+        const auto BodyEventAt=[](const FUnit& Row){return Row.SampledAtSec-double(Row.BodyEventAgePlusOneMs-1)/1000.;};
+        if(Last&&Next.BodyEvent!=0&&(Last->BodyEvent!=Next.BodyEvent||BodyEventAt(Next)>BodyEventAt(*Last)+.0005))
+        {
+            FEvent& Event=Out.AddDefaulted_GetRef();
+            Event.Kind=Next.BodyEvent==LDObservation::EventImmune?EKind::Immune:EKind::Resisted;Event.Amount=1;Event.bOwn=false;
+            Event.Handle=Next.Handle;Event.Epoch=Next.Epoch;Event.SampledAtServerSec=Next.SampledAtSec;
+        }
         if(Last&&Last->MaxP2==Next.MaxP2&&Last->bCamp==Next.bCamp)
         {
             // An unlimited-health target's cue carries its real damage while both HP snapshots stay full.
@@ -260,6 +299,15 @@ void LDWorldFeedback::FTracker::ObserveUnits(const FSample& Sample,TArray<FEvent
                 FEvent& Event=Out.AddDefaulted_GetRef();
                 Event.Kind=Delta<0?EKind::UnitDamage:EKind::UnitHeal;Event.Amount=Points;
                 Event.Tier=Delta<0?DamageTier(-Delta,Next.MaxP2):0;
+                Event.bOwn=false;Event.Handle=Next.Handle;Event.Epoch=Next.Epoch;Event.SampledAtServerSec=Next.SampledAtSec;
+            }
+            // ST-02: a new visible hit the shield took whole lost no health, so no number tells it; "吸收" does (also when
+            // the target's regen between samples stayed under the heal tolerance).
+            else if(Delta>=0&&double(Delta)<=Tolerance&&!bNewDummyHit&&Next.RecentHitId.IsValid()&&Last->RecentHitId!=Next.RecentHitId
+                &&(Unit.HitFlags&LDObservation::ShieldAbsorbed)!=0)
+            {
+                FEvent& Event=Out.AddDefaulted_GetRef();
+                Event.Kind=EKind::Absorbed;Event.Amount=1;
                 Event.bOwn=false;Event.Handle=Next.Handle;Event.Epoch=Next.Epoch;Event.SampledAtServerSec=Next.SampledAtSec;
             }
         }
@@ -311,6 +359,11 @@ FString LDWorldFeedback::Text(const FEvent& Event)
     case EKind::UnitReaction: return Event.Name+TEXT("！");
     case EKind::DealtConfirm: return LDHitFeel::Word(Event.HitFlags);
     case EKind::ChainEnd: return LDTerms::ChainEndFloat(int32(Event.Amount));
+    case EKind::Resisted: return LDTerms::Resisted;
+    case EKind::Immune: return LDTerms::Immune;
+    case EKind::Absorbed: return LDTerms::Absorbed;
+    case EKind::Missed: return LDTerms::Missed;
+    case EKind::DashStopped: return LDTerms::DashStopped;
     }
     return FString();
 }
@@ -392,6 +445,9 @@ FWorldFeedbackLook WorldFeedbackLookOf(LDWorldFeedback::EKind Kind)
     case LDWorldFeedback::EKind::UnitCast: return {FLinearColor(.85f,.55f,1.f),LDHUDStyle::TypeTitle};
     case LDWorldFeedback::EKind::UnitReaction: return {FLinearColor(1.f,.85f,.35f),LDHUDStyle::TypeTitle};
     case LDWorldFeedback::EKind::ChainEnd: return {FLinearColor(1.f,.6f,.2f),LDHUDStyle::TypeTitle};
+    case LDWorldFeedback::EKind::Resisted: case LDWorldFeedback::EKind::Immune: return {FLinearColor(.75f,.9f,1.f),LDHUDStyle::TypeLabel};
+    case LDWorldFeedback::EKind::Absorbed: return {LDHUDStyle::Shield,LDHUDStyle::TypeLabel};
+    case LDWorldFeedback::EKind::Missed: case LDWorldFeedback::EKind::DashStopped: return {FLinearColor(.8f,.8f,.8f),LDHUDStyle::TypeLabel};
     default: return {LDHUDStyle::Celebration,LDHUDStyle::TypeBanner};
     }
 }

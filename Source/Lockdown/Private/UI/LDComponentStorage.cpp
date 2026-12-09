@@ -157,7 +157,7 @@ bool ULDComponentStorage::Send(FLDBuildCommand Command)
     if(!SubmitBuild)
     {
         UE_LOG(LogLDUI,Error,TEXT("LD_STORAGE_SUBMIT_UNAVAILABLE The growth build entry is not connected to the card storage."));
-                if(Notify){Notify(TEXT("成长入口不可用，本次没有提交。"));}
+                if(Notify){Notify(TEXT("没有提交：成长入口不可用。"));}
         return false;
     }
     Command.ExpectedBuildRevision=Latest.BuildRevision;Command.CatalogDigest=Latest.CatalogDigest;
@@ -204,10 +204,10 @@ void ULDComponentStorage::HandleSubmit(const FLDSubmitResult& Result)
         return;
     case ELDAdmissionStatus::Final:
         if(Result.bHasBuildReceipt){ShowFinal(Result.BuildReceipt);return;}
-FinishRequest(TEXT("请求已结束，请以当前状态为准。"));
+FinishRequest(TEXT("请求已结束。"));
         return;
     default:
-        if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：无法识别服务器的答复，请以当前状态为准。"));}
+        if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：无法识别服务器的答复。"));}
         return;
     }
 }
@@ -220,14 +220,14 @@ void ULDComponentStorage::HandleReceipt(const FLDBuildReceiptQueryResult& Result
     case ELDReceiptLookup::Pending: return;
     case ELDReceiptLookup::Final:
         if(Result.bHasReceipt){ShowFinal(Result.Receipt);return;}
-FinishRequest(TEXT("回执缺少结果，请以当前状态为准。"));
+FinishRequest(TEXT("回执缺少结果。"));
         return;
-    case ELDReceiptLookup::ReceiptExpired: FinishRequest(TEXT("回执已过期，请以当前状态为准。"));return;
+    case ELDReceiptLookup::ReceiptExpired: FinishRequest(TEXT("回执已过期。"));return;
     case ELDReceiptLookup::NotFound:
-        if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：服务器没有找到这次请求，请以当前状态为准。"));}
+        if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：服务器没有找到这次请求。"));}
         return;
     default:
-        if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：回执查询无效，请以当前状态为准。"));}
+        if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：回执查询无效。"));}
         return;
     }
 }

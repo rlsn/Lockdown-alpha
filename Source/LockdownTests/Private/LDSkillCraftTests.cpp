@@ -644,12 +644,12 @@ bool FLDSkillCraftLibraryMergeTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Momentum gains add"), Find(A, ELDDemoEffectOp::MomentumGain)->BaseP2, int64(1200));
     TestEqual(TEXT("Momentum steals add"), Find(A, ELDDemoEffectOp::MomentumSteal)->BaseP2, int64(1600));
 
-    // Creations: a bag or trap replaces the impact and carries its hit; with both, the bag and the trap stand on the point.
+    // Creations: a bag or trap lands beside the throw's own impact; with both, the bag and the trap stand on the point.
     TestTrue(TEXT("A bag and a trap compose in either order"),
         Build(Ground, ELDDemoEffectOp::GroundImpact, {Bag(), Trap(), Bag()}, A, AWindup, Error)
         && Build(Ground, ELDDemoEffectOp::GroundImpact, {Trap(), Bag(), Bag()}, B, BWindup, Error));
     TestTrue(TEXT("The install order never changes the creations"), Same(A, B));
-    TestNull(TEXT("The creations replace the impact"), Find(A, ELDDemoEffectOp::GroundImpact));
+    TestNotNull(TEXT("The throw keeps its own impact beside the creations"), Find(A, ELDDemoEffectOp::GroundImpact));
     TestNotNull(TEXT("The blank's package rides the creations"), Find(A, ELDDemoEffectOp::Damage));
     TestEqual(TEXT("Bag lives add"), Find(A, ELDDemoEffectOp::Bag)->BaseP2, int64(40000));
     TestEqual(TEXT("Bag durations add"), Find(A, ELDDemoEffectOp::Bag)->DurationMs, int64(10000));
@@ -658,6 +658,8 @@ bool FLDSkillCraftLibraryMergeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Two traps compose"),
         Build(Ground,ELDDemoEffectOp::GroundImpact,{Trap(),Trap()},A,AWindup,Error));
     TestEqual(TEXT("Two traps keep one damage share"),Find(A,ELDDemoEffectOp::ContactTrap)->SecondaryRatioBp,int64(6000));
+    TestTrue(TEXT("Two traps are two mines, each with one copy's life"),
+        Find(A,ELDDemoEffectOp::ContactTrap)->Count==2&&Find(A,ELDDemoEffectOp::ContactTrap)->DurationMs==8000);
     FLDDemoAbilityValues Bolt = Blank(ELDDemoEffectOp::Damage);
     int64 BoltWindup = 0;
     TestTrue(TEXT("A locked release builds at its target's feet"), LDSkillCraft::AddCopy(ELDDemoTargetMode::Unit, Bag(), Bolt, BoltWindup, Error));

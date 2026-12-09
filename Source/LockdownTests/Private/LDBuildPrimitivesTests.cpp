@@ -76,6 +76,9 @@ struct FLDBuildPrimitivesAccess
     static auto& Flings(ALDCombatDirector& Driver) { return Driver.Flings; }
     static bool TryBlinkBack(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
         int64 NowMs, bool& bBlinked, FString& Error) { return Driver.TryBlinkBack(Body, Actor, Source, NowMs, bBlinked, Error); }
+    static bool SkillDashSegment(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
+        const FLDCombatActiveTerms& Terms, const FVector& Heading, int64 NowMs, bool& bDashed, FString& Error)
+    { return Driver.TrySkillDashSegment(Body, Actor, Source, Terms, Heading, NowMs, bDashed, Error); }
     static bool AdvanceBranches(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceBranches(NowMs, Error); }
     static bool AdvanceRoutes(ALDCombatDirector& Driver, int64 NowMs, FString& Error) { return Driver.AdvanceRoutes(NowMs, Error); }
     static auto& MonsterStrikes(ALDCombatDirector& Driver){return Driver.MonsterStrikes;}
@@ -89,6 +92,15 @@ struct FLDBuildPrimitivesAccess
         FLDCombatShoveTerms Terms;
         return Driver.ShoveTermsOf(Holder, Source, Terms, Error)
             && Driver.ShoveOnContact(Holder, Terms, Source, FGuid::NewGuid(), Target, NowMs, Error);
+    }
+    static bool ShoveScaled(ALDCombatDirector& Driver, FLDBodyCombatState& Holder, const FLDCombatSourceRef& Source,
+        const FLDCombatBodyRef& Target, int64 NowMs, int64 ScaleBp, double AddCm, FString& Error)
+    {
+        FLDCombatShoveTerms Terms;
+        if (!Driver.ShoveTermsOf(Holder, Source, Terms, Error)) { return false; }
+        Terms.PushScaleBp = ScaleBp;
+        Terms.PushAddCm = AddCm;
+        return Driver.ShoveOnContact(Holder, Terms, Source, FGuid::NewGuid(), Target, NowMs, Error);
     }
     static void Demolish(ALDCombatDirector& Driver, const FVector& Centre, double RadiusCm, const FLDCombatHit& Payload, int64 NowMs)
     { Driver.DemolishInCircle(Centre, RadiusCm, Payload, NowMs, nullptr); }
@@ -115,6 +127,7 @@ struct FLDBuildPrimitivesAccess
     { return Driver.LandBasic(Actor, Body, Action, Error); }
     static bool ApplyCleanses(ALDCombatDirector& Driver, FLDBodyCombatState& Body, const FLDDemoAbilityValues& Values, int64 NowMs)
     { return Driver.ApplyCleanses(Body, Values, NowMs); }
+    static void CueBody(ALDCombatDirector& Driver, FLDBodyCombatState& Body, uint8 Event, int64 NowMs) { Driver.CueBody(Body, Event, NowMs); }
     static void ExpireStatuses(ALDCombatDirector& Driver, int64 NowMs) { Driver.ExpireStatuses(NowMs); }
     static void CancelEntityEffects(ALDCombatDirector& Driver, const FGuid& Entity) { Driver.CancelEntityEffects(Entity); }
     static void KeywordStatuses(const ALDCombatDirector& Driver, const FLDBodyCombatState& Body, int64 NowMs, TArray<FLDObservedStatus>& Out)
@@ -468,6 +481,7 @@ struct FLDBuildPrimitivesAccess
         Driver.MarkEmpoweredChain();
     }
     static void SetChain(ALDCombatDirector& Driver, const FGuid& Chain) { Driver.CurrentChain = Chain; }
+    static TArray<FGuid>& Roster(ALDGameMode& Mode) { return Mode.RosterOrder; }
     static void SetMatch(ALDGameMode& Mode)
     {
         Mode.MatchContext.Generation = 1;
@@ -1374,6 +1388,15 @@ bool FLDBuildCleansePresentationTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("An empty cleanse produces no event"), Body.Cues.LastCleanseAtMs, int64(-1));
 
     Body.Roots.Add({FGuid::NewGuid(), Source.Victim.EntityId, 2500});
+    Body.Cues.LastEventCue = LDObservation::EventAttached;
+    Body.Cues.LastEventCueAtMs = 1000;
+    // Review of ST-01: a resist in the same tick never overwrites a rebound or attachment cue (its effect and sound);
+    // a later tick's resist still shows.
+    FAccess::CueBody(*F.Driver, Body, LDObservation::EventResisted, 1000);
+    TestTrue(TEXT("A same-tick resist keeps the attachment cue"),
+        Body.Cues.LastEventCue == LDObservation::EventAttached && Body.Cues.LastEventCueAtMs == 1000);
+    FAccess::CueBody(*F.Driver, Body, LDObservation::EventResisted, 1001);
+    TestTrue(TEXT("A resist in a later tick takes the slot"), Body.Cues.LastEventCue == LDObservation::EventResisted);
     Body.Cues.LastEventCue = LDObservation::EventAttached;
     Body.Cues.LastEventCueAtMs = 1000;
     F.Now(1001);
@@ -5015,6 +5038,29 @@ bool FLDCardRuleShoveThroughTest::RunTest(const FString& Parameters)
         { return Hit.Target == Target && Hit.bAddedDamage && Hit.BaseP2 > 0; });
         if (bNonAttack) { bGood &= TestFalse(TEXT("挤开 on a 非攻击 skill adds no damage"), bDamage); }
     }
+    // The release's push modifiers push the shoved body as much farther.
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const TCHAR* Host = TEXT("craft_e_targeted");
+        const auto Shoved = [&](int64 ScaleBp, double AddCm, double Y) -> double
+        {
+            const FLDCombatBodyRef Holder = F.AddBody(ELDVictimKind::Contender, 300000);
+            const FLDCombatBodyRef Target = F.AddBody(ELDVictimKind::Contender, 100000);
+            F.Place(Holder, 0, Y);
+            F.Place(Target, 80, Y);
+            if (!InstallCards(*this, F, Holder, 6, {{TEXT("build_shove_through"), ELDCardTargetKind::Skill, FName(Host)}})
+                || !InstallCards(*this, F, Target, 6, {})) { return -1.; }
+            FString Error;
+            FVector Push;
+            return FAccess::ShoveScaled(*F.Driver, F.Body(Holder), SourceOf(ELDCombatSourceKind::Learned, Host), Target, 1000, ScaleBp, AddCm, Error)
+                && PushOf(F, Target, Push) ? Push.Size2D() : -1.;
+        };
+        F.Now(1000);
+        const double Plain = Shoved(10000, 0., 0.), Farther = Shoved(15000, 20., 600.);
+        bGood &= TestTrue(FString::Printf(TEXT("挤开 takes the push modifiers (%.1f -> %.1f cm)"), Plain, Farther),
+            Plain > 0. && FMath::IsNearlyEqual(Farther, Plain * 1.5 + 20., 1.));
+    }
     return bGood;
 }
 
@@ -5917,8 +5963,11 @@ bool FLDCombatDisplacementResistTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("A knockback lands: ") + Error, FAccess::Knockback(*F.Driver, F.Actor(Holder), Body, Push, 1000, Error));
     bGood &= TestTrue(TEXT("and 扎马步 does not move"), Move && !Move->KnockbackLeft(Velocity, Seconds) && Body.Knockbacks.IsEmpty()
         && FVector::Dist2D(F.Foot(Holder), Before) < 1.);
-    bGood &= TestTrue(TEXT("A forced push lands: ") + Error, FAccess::ForcedPush(*F.Driver, F.Actor(Holder), Body, Push, FVector(1, 0, 0), 1000, Error));
+    bGood &= TestTrue(TEXT("and floats 抵抗"), Body.Cues.LastEventCue == LDObservation::EventResisted);
+    Body.Cues.LastEventCue = 0;
+    bGood &= TestTrue(TEXT("A forced push lands: ") + Error, FAccess::ForcedPush(*F.Driver, F.Actor(Holder), Body, Push, FVector(1, 0, 0), 1001, Error));
     bGood &= TestTrue(TEXT("and does not move it either"), Move && !Move->KnockbackLeft(Velocity, Seconds));
+    bGood &= TestTrue(TEXT("and floats 抵抗 as well"), Body.Cues.LastEventCue == LDObservation::EventResisted);
     return bGood;
 }
 
@@ -8467,6 +8516,8 @@ struct FRun
     int32 Releases = 0, ExpectedRefusals = 0;
     // Optional: sets up the caster's state right before the release.
     TFunction<void()> Prime;
+    // Body cards the caster holds beside the release's skill cards.
+    TArray<const TCHAR*> BodyCards;
     TArray<FString> Failures;
     // Install refusals the rules require (Exclusive, MissingTerms, Uncastable, Full), by reason.
     TMap<FString, int32> InstallRefusals;
@@ -8686,6 +8737,13 @@ struct FRun
             Installed.TargetKind = ELDCardTargetKind::Skill;
             Installed.Active = FName(*Blank.Id);
             Installed.Element = Card->ChooseElements.IsEmpty() ? ELDDemoElement::None : Card->ChooseElements[0];
+        }
+        for (const TCHAR* Id : BodyCards)
+        {
+            FLDInstalledCardValue& Installed = Values.Cards.AddDefaulted_GetRef();
+            Installed.CardId = FName(Id);
+            Installed.Serial = ++Serial;
+            Installed.TargetKind = ELDCardTargetKind::Body;
         }
         const FLDAttributeProjectionResult Projected = LDAttributeProjection::Project(Values, *F.Catalog);
         if (!Projected.IsSuccess())
@@ -9029,6 +9087,282 @@ bool FLDSkillCraftSelfDashPointerTest::RunTest(const FString& Parameters)
     }
     return bGood;
 }
+// Decision 4 (docs/systems/SKILL_ARCHITECTURE.md): the body's dash cards act on a learned skill's dash as they act on D, and never
+// on a skill whose release does not dash.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillDashBodyCardsTest, "Lockdown.Rules.Combat.Cards.SkillDash",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillDashBodyCardsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    using namespace LDBuildPrimitivesTests::ReleaseMatrix;
+    const TCHAR* const Host = TEXT("craft_q_directional");
+    const FLDCombatSourceRef Source = SourceOf(ELDCombatSourceKind::Learned, Host);
+    bool bGood = true;
+    // Compile: 闷头撞到底 lengthens the skill's dash (and each segment of a split one); 两段冲刺 runs it as segments of its
+    // distance; a skill without a dash takes neither.
+    {
+        FFixture F;
+        if (!F.Init(*this)) { return false; }
+        const auto DashCm = [&](const TArray<FCard>& Rows, FLDCombatActiveTerms& Terms)
+        {
+            const FLDCombatBodyRef Holder = F.AddBody();
+            FString Error;
+            if (!InstallCards(*this, F, Holder, 6, Rows) || !ActiveTerms(*this, F, Host, Terms)
+                || !TestTrue(TEXT("The skill compiles: ") + Error, FAccess::Compile(*F.Driver, F.Body(Holder).AttributeProjection, Source, Terms, Error)))
+            { return -1.; }
+            const FLDDemoEffectDefinition* Dash = FindEffect(Terms.Values, ELDDemoEffectOp::Dash);
+            return Dash ? CmOf(Dash->DistanceCm) : 0.;
+        };
+        const FCard Bolt{TEXT("build_bolt"), ELDCardTargetKind::Skill, FName(Host)};
+        const FCard Split{TEXT("card_double_dash")}, Ram{TEXT("card_head_down")}, Reset{TEXT("card_bump_reset")};
+        FLDCombatActiveTerms Plain, Rammed, Halves, RammedHalves, Bare;
+        const double PlainCm = DashCm({Bolt}, Plain), RammedCm = DashCm({Bolt, Ram}, Rammed), HalvesCm = DashCm({Bolt, Split}, Halves);
+        const double RammedHalvesCm = DashCm({Bolt, Split, Ram}, RammedHalves), BareCm = DashCm({Split, Ram, Reset}, Bare);
+        bGood &= TestTrue(FString::Printf(TEXT("闷头撞到底: 开溜 runs +60%% (%.1f -> %.1f cm)"), PlainCm, RammedCm),
+            PlainCm > 0. && FMath::IsNearlyEqual(RammedCm, PlainCm * 1.6, .5) && Rammed.DashScaleBp == 10000);
+        bGood &= TestTrue(FString::Printf(TEXT("两段冲刺: 开溜 runs two segments of the card's distance (%.1f cm), the ram's +60%% on each (%.1f cm)"),
+            HalvesCm, RammedHalvesCm), Halves.SplitSegments == 2 && FMath::IsNearlyEqual(HalvesCm, CmOf(Halves.SplitDistanceCm), .5)
+            && FMath::IsNearlyEqual(RammedHalvesCm, HalvesCm * 1.6, .5) && RammedHalves.SplitSegments == 2);
+        bGood &= TestTrue(TEXT("A skill without a dash takes no dash card"), BareCm == 0. && Bare.SplitSegments == 0 && Bare.DashScaleBp == 10000);
+        TArray<FLDPassiveEffectRef> Refs;
+        FString Error;
+        const FLDCombatBodyRef Holder = F.AddBody();
+        bGood &= InstallCards(*this, F, Holder, 6, {Split}) && FAccess::Collect(*F.Driver, F.Body(Holder).AttributeProjection, ELDDemoEffectOp::DashSplit, Refs, Error)
+            && TestTrue(TEXT("A body dash card sits on a learned skill only while its release dashes"), Refs.Num() == 1
+                && !Refs[0].Targets(Source) && Refs[0].Targets(Source, true)
+                && Refs[0].Targets(SourceOf(ELDCombatSourceKind::Innate, TEXT("innate_dash"))));
+    }
+    // Real releases of the directional skill toward a body 1.5 m ahead.
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDDemoContentDefinitions& Defs = F.Catalog->Get();
+    FRun Run(F, Defs);
+    Run.Controller = F.World->SpawnActor<ALDPlayerController>();
+    Run.Level = uint8(FMath::Clamp(Defs.Progression.MaxLevel, 1, int32(MAX_uint8)));
+    Run.Capacity = LDProgression::CardCapacity(Defs.Parameters, Run.Level);
+    const FLDDemoAbilityDefinition* Blank = nullptr;
+    FString Error;
+    const FLDDemoCardDefinition* Bolt = Defs.Cards.FindByPredicate([](const FLDDemoCardDefinition& Row) { return Row.Id == TEXT("build_bolt"); });
+    if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller) || !TestNotNull(TEXT("开溜"), Bolt)
+        || !TestTrue(TEXT("The directional delivery"), F.Catalog->FindAbility(Host, Blank, Error) && Blank)) { return false; }
+    const auto Record = [&]() -> FLDCombatEntityRecord& { return FAccess::Records(*F.Driver).FindChecked(Run.Caster.Victim.EntityId); };
+    const auto Track = [&]() { return Record().Tracks.FindByPredicate([Host](const FLDCombatTrack& Row) { return Row.DefinitionId == FName(Host); }); };
+    const auto ViewQ = [&]() { return FAccess::EntryView(*F.Driver, Record(), &F.Body(Run.Caster), ELDCombatEntry::Q, Run.NowMs); };
+    const auto Release = [&](const TCHAR* Kind, const TArray<const FLDDemoCardDefinition*>& Cards, const TArray<const TCHAR*>& BodyCards,
+        const TFunction<void()>& Probe)
+    {
+        Run.BodyCards = BodyCards;
+        const int32 Before = Run.Failures.Num();
+        Run.Release(*Blank, Cards, Kind, ELDCombatReject::None, [&Probe](int32 Step) { if (Step == -1) { Probe(); } });
+        for (int32 Index = Before; Index < Run.Failures.Num(); ++Index) { AddError(Run.Failures[Index]); bGood = false; }
+    };
+    // 两段冲刺: the release opens the skill's second segment; the key pressed again inside the window runs that segment only.
+    Release(TEXT("split"), {Bolt}, {TEXT("card_double_dash")}, [&]()
+    {
+        FLDBodyCombatState& Body = F.Body(Run.Caster);
+        const FLDCombatTrack* Cooling = Track();
+        const int64 ReadyAtMs = Cooling ? Cooling->ReadyAtMs : 0, MomentumP2 = Body.Resources.MomentumP2;
+        const FLDCombatEntryView Open = ViewQ();
+        bGood &= TestTrue(TEXT("The release opens its second segment and keeps the cooling key pressable"),
+            Cooling && ReadyAtMs > Run.NowMs && Body.SplitDashLeft == 1 && Body.SplitDashSkill == FName(Host)
+            && Open.Unavailable == ELDCombatReject::None && Open.SplitLeft == 1);
+        FLDCombatActiveTerms Terms;
+        FString StepError;
+        bool bDashed = false;
+        const int32 HitsBefore = FAccess::PendingHits(*F.Driver).Num();
+        const bool bRan = FAccess::ActiveOf(*F.Driver, Record(), Source, Blank, Terms)
+            && FAccess::SkillDashSegment(*F.Driver, Body, F.Actor(Run.Caster), Source, Terms, FVector(0, 1, 0), Run.NowMs, bDashed, StepError);
+        bGood &= TestTrue(TEXT("The second press dashes along its own aim: ") + StepError, bRan && bDashed && Body.DashUntilMs > Run.NowMs
+            && Body.VoluntaryDash.IsSet() && Body.VoluntaryDash->Source == Source
+            && FVector::DotProduct(F.Actor(Run.Caster).GetActorForwardVector().GetSafeNormal2D(), FVector(0, 1, 0)) > .99);
+        bGood &= TestTrue(TEXT("It pays nothing, starts no cooldown and releases nothing else"), Track() && Track()->ReadyAtMs == ReadyAtMs
+            && Body.Resources.MomentumP2 == MomentumP2 && FAccess::PendingHits(*F.Driver).Num() == HitsBefore);
+        bGood &= TestTrue(TEXT("Its segment used, the key cools again"), Body.SplitDashLeft == 0 && ViewQ().Unavailable == ELDCombatReject::Cooldown);
+    });
+    // 撞着就刷新: the skill's dash meeting a contender refreshes that skill's cooldown.
+    Release(TEXT("reset"), {Bolt}, {TEXT("card_bump_reset")}, [&]()
+    {
+        FLDBodyCombatState& Body = F.Body(Run.Caster);
+        const TSharedPtr<FLDCombatDashContact> Contact = Body.DashContact;
+        FString StepError;
+        const bool bArmed = Contact.IsValid() && Contact->bReset && Contact->Source == Source && Track() && Track()->ReadyAtMs > Run.NowMs;
+        bGood &= TestTrue(TEXT("The skill's dash carries the reset"), bArmed);
+        const int64 MomentumP2 = Body.Resources.MomentumP2;
+        if (Contact.IsValid()) { Contact->PaidMomentumP2 = 1000; }
+        bGood &= bArmed && TestTrue(TEXT("Meeting a contender refreshes the skill: ") + StepError,
+            FAccess::DashContact(*F.Driver, Body, *Contact, Run.Target.Victim.EntityId, Run.NowMs, StepError) && Track()->ReadyAtMs == Run.NowMs);
+        bGood &= TestEqual(TEXT("A skill's dash gets no momentum back"), Body.Resources.MomentumP2, MomentumP2);
+    });
+    // A skill whose release does not dash opens no segment and arms no dash contact.
+    Release(TEXT("no dash"), {}, {TEXT("card_double_dash"), TEXT("card_bump_reset"), TEXT("card_pass_through")}, [&]()
+    {
+        const FLDBodyCombatState& Body = F.Body(Run.Caster);
+        bGood &= TestTrue(TEXT("The bare skill takes no dash card"), Body.SplitDashLeft == 0 && !Body.DashContact.IsValid()
+            && ViewQ().Unavailable == ELDCombatReject::Cooldown);
+    });
+    return bGood;
+}
+// The D dash stops short of the engaged enemy, except when a card answers its meeting a body: 穿人而过, 撞着就刷新 and
+// 闷头撞到底 run it on through.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDashEngagedStopTest, "Lockdown.Rules.Combat.Cards.DashEngagedStop",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDashEngagedStopTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    using namespace LDBuildPrimitivesTests::ReleaseMatrix;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDDemoContentDefinitions& Defs = F.Catalog->Get();
+    FRun Run(F, Defs);
+    Run.Controller = F.World->SpawnActor<ALDPlayerController>();
+    if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller)) { return false; }
+    // The D dash toward the engaged target 1.5 m ahead, with Card on the body: how long the dash runs (ms).
+    const auto Dash = [&](const TCHAR* Card) -> int64
+    {
+        Run.NowMs += 20000;
+        F.Now(Run.NowMs);
+        FGuid Handle;
+        uint32 Epoch = 0;
+        if (!Run.Bodies(TEXT("dash"), Handle, Epoch)) { return -1; }
+        FLDAttributeBuildValues Values(1, {});
+        if (Card)
+        {
+            FLDInstalledCardValue& Installed = Values.Cards.AddDefaulted_GetRef();
+            Installed.CardId = FName(Card);
+            Installed.Serial = 1;
+            Installed.TargetKind = ELDCardTargetKind::Body;
+        }
+        const FLDAttributeProjectionResult Projected = LDAttributeProjection::Project(Values, *F.Catalog);
+        if (!Projected.IsSuccess()) { AddError(TEXT("The build does not project: ") + Projected.Error.Message); return -1; }
+        FLDBodyCombatState& Body = F.Body(Run.Caster);
+        Body.BuildProjection = Body.AttributeProjection = Projected.Value.GetValue();
+        FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Run.Caster.Victim.EntityId);
+        Record.Projection = Body.AttributeProjection;
+        FLDCombatTrack& Track = Record.Tracks.AddDefaulted_GetRef();
+        Track.IssuedCooldownId = FGuid::NewGuid();
+        Track.Kind = ELDCombatSourceKind::Innate;
+        Track.DefinitionId = LDCombatSourceRules::InnateDashId();
+        Body.LastAttackTarget = Run.Target;
+        Body.LastAttackTargetAtMs = Run.NowMs;
+        FLDCombatAction Action;
+        Action.Kind = ELDCombatActionKind::Ability;
+        Action.Entry = ELDCombatEntry::Dash;
+        Action.Source = SourceOf(ELDCombatSourceKind::Innate, *LDCombatSourceRules::InnateDashId().ToString());
+        Action.Token = uint64(Run.NowMs);
+        Action.StartedAtMs = Action.ReleaseAtMs = Run.NowMs;
+        Action.Target.Kind = ELDCombatTargetKind::Direction;
+        Action.Target.Direction = (F.Foot(Run.Target) - F.Foot(Run.Caster)).GetSafeNormal2D();
+        Action.Direction = FVector(Action.Target.Direction).GetSafeNormal2D();
+        Body.Action = Action;
+        ELDCombatReject Reject = ELDCombatReject::None;
+        FString Error;
+        if (!FAccess::ReleaseAbility(*F.Driver, F.Actor(Run.Caster), Body, Action, Reject, Error) || Reject != ELDCombatReject::None)
+        {
+            AddError(FString::Printf(TEXT("The D dash does not release (reject %d): %s"), int32(Reject), *Error));
+            return -1;
+        }
+        const int64 Out = Body.DashUntilMs - Run.NowMs;
+        FAccess::FinishAction(*F.Driver, Body, ELDCombatReject::None, true);
+        return Out;
+    };
+    const int64 Plain = Dash(nullptr), Phase = Dash(TEXT("card_pass_through")), Reset = Dash(TEXT("card_bump_reset")),
+        Ram = Dash(TEXT("card_head_down"));
+    TestTrue(FString::Printf(TEXT("A plain D stops short of the engaged enemy (%lld ms against %lld)"), Plain, Phase), Plain >= 0 && Plain < Phase);
+    TestTrue(FString::Printf(TEXT("撞着就刷新 runs on through like 穿人而过 (%lld ms)"), Reset), Reset > Plain);
+    TestTrue(FString::Printf(TEXT("闷头撞到底 runs on through (%lld ms)"), Ram), Ram > Plain);
+    return true;
+}
+
+// 地雷: each skill keeps its own mines (a new one never sets off another skill's), and 地雷阵 (two copies) lays two.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillMinesPerSkillTest, "Lockdown.Rules.Combat.Cards.MinesPerSkill",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillMinesPerSkillTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    using namespace LDBuildPrimitivesTests::ReleaseMatrix;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDDemoContentDefinitions& Defs = F.Catalog->Get();
+    FRun Run(F, Defs);
+    Run.Controller = F.World->SpawnActor<ALDPlayerController>();
+    Run.Level = uint8(FMath::Clamp(Defs.Progression.MaxLevel, 1, int32(MAX_uint8)));
+    const FLDDemoAbilityDefinition* Ground = nullptr;
+    FString Error;
+    const FLDDemoCardDefinition* Mine = Defs.Cards.FindByPredicate([](const FLDDemoCardDefinition& Row) { return Row.Id == TEXT("build_mine"); });
+    if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller) || !TestNotNull(TEXT("地雷"), Mine)
+        || !TestTrue(TEXT("The ground delivery"), F.Catalog->FindAbility(TEXT("craft_q_ground"), Ground, Error) && Ground)) { return false; }
+    const FLDCombatSourceRef Own = SourceOf(ELDCombatSourceKind::Learned, *Ground->Id);
+    const FLDCombatSourceRef Other = SourceOf(ELDCombatSourceKind::Learned, TEXT("craft_w_ground"));
+    int32 OwnMines = -1;
+    bool bOtherKept = false;
+    // Another skill of the caster already has a mine out when the release lays its own.
+    Run.Prime = [&]()
+    {
+        FLDCombatGroundEffect Older;
+        Older.bTrap = true;
+        Older.Origin = ELDCombatGroundOrigin::Trap;
+        Older.ObservedKey = FGuid::NewGuid();
+        Older.Payload.SourceEntity = Run.Caster.Victim.EntityId;
+        Older.Payload.SourceBody = Run.Caster;
+        Older.Payload.Source = Other;
+        Older.CentreCm = F.Foot(Run.Caster) + FVector(0., 600., 0.);
+        Older.RadiusCm = 180.;
+        Older.InnerRadiusCm = 100.;
+        Older.ReadyAtMs = Run.NowMs;
+        Older.ExpiresAtMs = Run.NowMs + 60000;
+        FAccess::Ground(*F.Driver).Add(MoveTemp(Older));
+    };
+    Run.Release(*Ground, TArray<const FLDDemoCardDefinition*>{Mine, Mine}, TEXT("mines"), ELDCombatReject::None, [&](int32 Step)
+    {
+        if (Step != -1) { return; }
+        OwnMines = 0;
+        for (const FLDCombatGroundEffect& Held : FAccess::Ground(*F.Driver))
+        {
+            if (!Held.bTrap) { continue; }
+            if (Held.Payload.Source == Own && !Held.bTriggered) { ++OwnMines; }
+            if (Held.Payload.Source == Other) { bOtherKept = !Held.bTriggered; }
+        }
+    });
+    for (const FString& Failure : Run.Failures) { AddError(Failure); }
+    TestEqual(TEXT("地雷阵 lays two mines"), OwnMines, 2);
+    TestTrue(TEXT("Another skill's mine is not set off"), bOtherKept);
+    return Run.Failures.IsEmpty();
+}
+
+// 地雷 on a throw: the throw's own impact still lands, and the mine is left there as well.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillMineKeepsImpactTest, "Lockdown.Rules.Combat.Cards.MineKeepsImpact",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillMineKeepsImpactTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    using namespace LDBuildPrimitivesTests::ReleaseMatrix;
+    FFixture F;
+    if (!F.Init(*this, true, true)) { return false; }
+    const FLDDemoContentDefinitions& Defs = F.Catalog->Get();
+    FRun Run(F, Defs);
+    Run.Controller = F.World->SpawnActor<ALDPlayerController>();
+    Run.Level = uint8(FMath::Clamp(Defs.Progression.MaxLevel, 1, int32(MAX_uint8)));
+    const FLDDemoAbilityDefinition* Ground = nullptr;
+    FString Error;
+    const FLDDemoCardDefinition* Mine = Defs.Cards.FindByPredicate([](const FLDDemoCardDefinition& Row) { return Row.Id == TEXT("build_mine"); });
+    if (!TestNotNull(TEXT("The caster has a controller"), Run.Controller) || !TestNotNull(TEXT("地雷"), Mine)
+        || !TestTrue(TEXT("The ground delivery"), F.Catalog->FindAbility(TEXT("craft_q_ground"), Ground, Error) && Ground)) { return false; }
+    bool bImpact = false, bMine = false;
+    Run.Release(*Ground, TArray<const FLDDemoCardDefinition*>{Mine}, TEXT("mine on a throw"), ELDCombatReject::None, [&](int32 Step)
+    {
+        if (Step != -1) { return; }
+        for (const FLDCombatGroundEffect& Held : FAccess::Ground(*F.Driver))
+        {
+            bImpact |= !Held.bTrap && Held.Origin == ELDCombatGroundOrigin::Impact;
+            bMine |= Held.bTrap && Held.Origin == ELDCombatGroundOrigin::Trap;
+        }
+    });
+    for (const FString& Failure : Run.Failures) { AddError(Failure); }
+    TestTrue(TEXT("The throw's own impact lands"), bImpact);
+    TestTrue(TEXT("The mine is left as well"), bMine);
+    return Run.Failures.IsEmpty();
+}
+
 // ---- The re-routing cards through the real release (docs/systems/COMBAT_AND_GROWTH.md#改道与派生结算): each card's own rule, and
 // combinations no preset build names (two linked creations per release that burst when they end, a fire zone riding its
 // victim, a pull card on a push skill flinging its victim, a blink back to the release's bag).
@@ -9381,8 +9715,8 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         });
         bGood &= TestTrue(TEXT("zone_attach: a bag rides beside the first body that touches it: ") + Seen, bCarried);
     }
-    // Slingshot: a pull card on a pushing skill pulls by its own distance, then flings by the push along the press's aim (here
-    // toward the locked target) even though the caster faces elsewhere.
+    // Slingshot: a pull card on a pushing skill pulls by its own distance, then flings by the rest of the push on the way it
+    // pulled: on past the caster (here away from the locked target), whatever the caster faces.
     {
         bool bSplit = false, bQueued = false, bFlung = false, bAimed = false;
         Run.CasterYaw = 90.;
@@ -9399,7 +9733,7 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
                 FString Error;
                 if (!F.Flush(Error)) { AddError(TEXT("slingshot: the pull faults: ") + Error); }
                 bQueued = FAccess::Flings(*F.Driver).Num() == 1;
-                bAimed = bQueued && FVector::DotProduct(FAccess::Flings(*F.Driver)[0].Push.FlingHeading, FVector(1, 0, 0)) > .99;
+                bAimed = bQueued && FVector::DotProduct(FAccess::Flings(*F.Driver)[0].Push.FlingHeading, FVector(-1, 0, 0)) > .99;
             }
             if (Step == 6) { bFlung = FAccess::Flings(*F.Driver).IsEmpty(); }
         });
@@ -9407,7 +9741,7 @@ bool FLDSkillCraftRerouteTest::RunTest(const FString& Parameters)
         bGood &= TestTrue(TEXT("slingshot: the pull keeps the push apart"), bSplit);
         bGood &= TestTrue(TEXT("slingshot: the pulled body waits for its fling"), bQueued);
         bGood &= TestTrue(TEXT("slingshot: and is flung"), bFlung);
-        bGood &= TestTrue(TEXT("slingshot: along the press's aim, not the caster's facing"), bAimed);
+        bGood &= TestTrue(TEXT("slingshot: on past the caster, not back along the aim"), bAimed);
     }
     // blink_back: the release opens its window; the cooling key dashes the caster to the release's bag.
     {
@@ -9764,6 +10098,117 @@ bool FLDCampCardsTest::RunTest(const FString& Parameters)
         && AttackerBody.AppliedTemporary.MoveSlowBp == 0
         && FMath::IsNearlyEqual(CampActor.GetCharacterMovement()->MaxWalkSpeed, 208.f, 0.01f));
     return bGood;
+}
+
+namespace LDBuildPrimitivesTests
+{
+    const FLDCombatStatusView* OwnRow(const FLDCombatOwnerView& View, ELDDemoStatusId Id)
+    { return View.Statuses.FindByPredicate([Id](const FLDCombatStatusView& Row) { return Row.StatusId == uint8(Id); }); }
+}
+
+// ST-03: each harmful own status names its applier's roster seat (the instance at the row's deadline); the owner itself, a
+// camp member and none read 255.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDOwnerStatusSourceSeatTest, "Lockdown.Rules.Combat.Owner.StatusSourceSeat",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDOwnerStatusSourceSeatTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody();
+    const FLDCombatBodyRef Foe = F.AddBody();
+    const FLDCombatBodyRef Camp = F.AddBody(ELDVictimKind::CampMember);
+    FAccess::SetMatch(*F.Mode);
+    FAccess::Roster(*F.Mode) = {Owner.Victim.EntityId, Foe.Victim.EntityId};
+    const FGuid FoeId = Foe.Victim.EntityId, CampId = Camp.Victim.EntityId, SelfId = Owner.Victim.EntityId;
+    FLDBodyCombatState& Body = F.Body(Owner);
+    // Overlapping roots: the camp's ends first, the contender's later one is shown. Overlapping stuns: the reverse.
+    Body.Roots = {{FGuid::NewGuid(), CampId, 3000}, {FGuid::NewGuid(), FoeId, 5000}};
+    Body.Stuns = {{FGuid::NewGuid(), FoeId, 2500}, {FGuid::NewGuid(), CampId, 4500}};
+    Body.Disarms = {{FGuid::NewGuid(), SelfId, 4000}};
+    // The strongest slow is the contender's, though the camp's weaker one lasts longer.
+    Body.Slows = {{FGuid::NewGuid(), FoeId, 3000, 4000}, {FGuid::NewGuid(), CampId, 2000, 6000}};
+    Body.Shield = FLDCombatShield{FGuid::NewGuid(), FoeId, 6000};
+    Body.Resources.ShieldP2 = 500;
+    FLDCombatCaller Caller;
+    Caller.Match = F.Mode->GetMatchContext();
+    Caller.EntityId = SelfId;
+    FLDCombatOwnerView View;
+    if (!TestTrue(TEXT("The owner view builds"), F.Driver->BuildOwnerView(Caller, View))) { return false; }
+    const auto SourceOf = [&View](ELDDemoStatusId Id) { const FLDCombatStatusView* Row = OwnRow(View, Id); return Row ? Row->SourceContender : FGuid::NewGuid(); };
+    TestTrue(TEXT("The latest root names the contender"), SourceOf(ELDDemoStatusId::Root) == FoeId);
+    TestFalse(TEXT("The latest stun is the camp's: nobody"), SourceOf(ELDDemoStatusId::Stun).IsValid());
+    TestFalse(TEXT("An own disarm names nobody"), SourceOf(ELDDemoStatusId::Disarm).IsValid());
+    TestTrue(TEXT("The shown slow is the strongest one's applier"), SourceOf(ELDDemoStatusId::Slow) == FoeId);
+    TestTrue(TEXT("A shield another contender granted names it"), SourceOf(ELDDemoStatusId::Shield) == FoeId);
+    // An applier outside the roster names nobody.
+    FAccess::Roster(*F.Mode) = {Owner.Victim.EntityId};
+    TestTrue(TEXT("Only roster contenders are named"), F.Driver->BuildOwnerView(Caller, View) && !SourceOf(ELDDemoStatusId::Root).IsValid());
+    return true;
+}
+
+// ST-03: the owner-only guard, stance, flop, lock-break, juggle and shatter windows show while they hold and go when they end.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDOwnerStatusWindowsTest, "Lockdown.Rules.Combat.Owner.StatusWindows",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDOwnerStatusWindowsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef Owner = F.AddBody();
+    const FLDCombatBodyRef Foe = F.AddBody();
+    F.Place(Owner, 0, 0);
+    F.Place(Foe, 300, 0);
+    FAccess::SetMatch(*F.Mode);
+    FAccess::Roster(*F.Mode) = {Foe.Victim.EntityId, Owner.Victim.EntityId};
+    FLDBodyCombatState& Body = F.Body(Owner);
+    Body.GuardFromMs = 1000;
+    Body.GuardUntilMs = 3000;
+    Body.GuardLeft = 2;
+    Body.ResistUntilMs = 3100;
+    Body.FlopUntilMs = 3200;
+    Body.UnlockableUntilMs = 3300;
+    Body.JuggleHolder = Foe.Victim.EntityId;
+    Body.JuggleUntilMs = 3400;
+    Body.JuggleSerial = Body.KnockbackSerial;
+    Body.ShatterBp = 5000;
+    Body.ShatterUntilMs = 3500;
+    FLDCombatCaller Caller;
+    Caller.Match = F.Mode->GetMatchContext();
+    Caller.EntityId = Owner.Victim.EntityId;
+    FLDCombatOwnerView View;
+    if (!TestTrue(TEXT("The owner view builds"), F.Driver->BuildOwnerView(Caller, View))) { return false; }
+    const auto Shows = [&View](ELDDemoStatusId Id, int64 UntilMs)
+    { const FLDCombatStatusView* Row = OwnRow(View, Id); return Row && Row->ExpiresAtMs == UntilMs && Row->ControlBlocks == 0; };
+    TestTrue(TEXT("The guard shows its counts left"), Shows(ELDDemoStatusId::ControlGuarded, 3000)
+        && OwnRow(View, ELDDemoStatusId::ControlGuarded)->Stacks == 2);
+    TestTrue(TEXT("The stance, flop and lock-break windows show"), Shows(ELDDemoStatusId::PushResist, 3100)
+        && Shows(ELDDemoStatusId::FlopReady, 3200) && Shows(ELDDemoStatusId::LockFree, 3300));
+    TestNull(TEXT("A juggle whose push has stopped is not shown"), OwnRow(View, ELDDemoStatusId::Juggled));
+    TestTrue(TEXT("The shatter shows with nobody named"), Shows(ELDDemoStatusId::Shattered, 3500)
+        && !OwnRow(View, ELDDemoStatusId::Shattered)->SourceContender.IsValid());
+    auto* Move = Cast<ULDCharacterMovementComponent>(F.Actor(Owner).GetCharacterMovement());
+    FString Error;
+    TestTrue(TEXT("The body is pushed: ") + Error, Move && Move->StartDemoDash(FVector(1., 0., 0.), 300., .3, Error, true));
+    TestTrue(TEXT("The juggle shows its holder while the push moves the body"), F.Driver->BuildOwnerView(Caller, View)
+        && Shows(ELDDemoStatusId::Juggled, 3400) && OwnRow(View, ELDDemoStatusId::Juggled)->SourceContender == Foe.Victim.EntityId);
+    // An unlimited guard has one square; a later knockback voids the juggle; a spent guard is gone.
+    Body.GuardLeft = -1;
+    ++Body.KnockbackSerial;
+    TestTrue(TEXT("An unlimited guard shows once and a voided juggle is gone"), F.Driver->BuildOwnerView(Caller, View)
+        && OwnRow(View, ELDDemoStatusId::ControlGuarded) && OwnRow(View, ELDDemoStatusId::ControlGuarded)->Stacks == 1
+        && !OwnRow(View, ELDDemoStatusId::Juggled));
+    Body.GuardLeft = 0;
+    TestTrue(TEXT("A spent guard is gone"), F.Driver->BuildOwnerView(Caller, View) && !OwnRow(View, ELDDemoStatusId::ControlGuarded));
+    Body.JuggleSerial = Body.KnockbackSerial;
+    Body.GuardLeft = 1;
+    F.Now(3500);
+    TestTrue(TEXT("Every window is gone once it ends"), F.Driver->BuildOwnerView(Caller, View)
+        && !OwnRow(View, ELDDemoStatusId::ControlGuarded) && !OwnRow(View, ELDDemoStatusId::PushResist) && !OwnRow(View, ELDDemoStatusId::FlopReady)
+        && !OwnRow(View, ELDDemoStatusId::LockFree) && !OwnRow(View, ELDDemoStatusId::Juggled) && !OwnRow(View, ELDDemoStatusId::Shattered));
+    return true;
 }
 #endif
 

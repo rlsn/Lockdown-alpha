@@ -14,6 +14,7 @@ struct FLDCombatActiveTerms;
 struct FLDPassiveEffectRef;
 struct FLDDemoPolicies;
 class FLDDemoContentSnapshot;
+class FLDCompileContent;
 
 // The executable terms of the innate D dash (D19).
 struct FLDInnateDashTerms
@@ -92,17 +93,58 @@ namespace LDCombatSourceRules
     // Card resolution and compilation are shared with the owner's read-only install preview (LDCombatCards.cpp).
     LOCKDOWN_API bool CollectCardEffects(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op,
         const FLDDemoContentSnapshot* Content, TArray<FLDPassiveEffectRef>& Out, FString& Error);
+    LOCKDOWN_API bool CollectCardEffects(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op,
+        const FLDCompileContent* Content, TArray<FLDPassiveEffectRef>& Out, FString& Error);
     // The cards' temporary attack speed of a body: Y15 per missing HP percent of Build, A12 per live focus stack up to each
     // copy's max stacks (copies add). Shared by the authority's temporary terms and the owner's install preview.
     LOCKDOWN_API bool CardHasteBp(const FLDAttributeProjection& Build, int64 HpP2, int64 MaxHpP2, int32 FocusHits,
         const FLDDemoContentSnapshot* Content, int64& Out, FString& Error);
     LOCKDOWN_API bool CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
         const FLDDemoContentSnapshot* Content, FLDCombatActiveTerms& Terms, FString& Error);
+    // The same compile over whatever holds the catalog: the build page's preview calls this one.
+    LOCKDOWN_API bool CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
+        const FLDCompileContent& Content, FLDCombatActiveTerms& Terms, FString& Error);
+    // "效果变大" / "效果 60%": every value of a release but its direct damage (the package multiplier carries that) times
+    // ShareBp: shields, heals, self buffs, bleeds and control times; with bDistances also pushes, pulls and the caster's own
+    // dash and recoil (their time with them, so the speed stays).
+    LOCKDOWN_API void ScaleReleaseEffects(FLDCombatActiveTerms& Terms, int64 ShareBp, bool bDistances);
+    // A value grown by GrowBp the way every release multiplier composes (whole ten-thousandths exact, the rest truncated).
+    LOCKDOWN_API int64 GrowByBp(int64 Value, int64 GrowBp);
+    // The release-time growth of a compiled release (its Values), in the order the authority applies it: all_in by the paid
+    // share of the cost (bAllIn: a release that may go all in), charge (bCharge), low_hp_amp per missing tenth of health and
+    // tally_double (bTallyDue: this release reaches its marks). Each Bp is 10000 when its card is absent or does not act.
+    // The owner's skill popup reads the same numbers from the owner's current momentum and health.
+    struct FLDReleaseGrowthInput
+    {
+        bool bAllIn=false, bCharge=false, bTallyDue=false;
+        int64 PaidP2=0, HpP2=0, MaxHpP2=0;
+    };
+    struct FLDReleaseGrowth
+    {
+        int64 AllInBp=10000, ChargeBp=10000, LowHpBp=10000;
+        bool bTallyDouble=false;
+        // low_hp_amp and tally_double grow the package and the stuns together.
+        int64 AmpBp() const { return bTallyDouble ? LowHpBp*2 : LowHpBp; }
+    };
+    LOCKDOWN_API FLDReleaseGrowth ReleaseGrowth(const FLDDemoAbilityValues& Values, const FLDReleaseGrowthInput& Input);
+    // The damage package multiplier a release settles with: CompiledBp grown by each step in order, at most x10 (the damage
+    // evaluator's domain). bOutClamped: the x10 bound cut it.
+    LOCKDOWN_API int64 ReleasePackageBp(int64 CompiledBp, const FLDReleaseGrowth& Growth, bool* bOutClamped=nullptr);
+    constexpr int64 ReleasePackageCapBp = 100000;
+    // Growth applied to a release's compiled terms as the authority does it: all_in scales every value and distance
+    // (ScaleReleaseEffects), charge every value, the amp the stuns, and the package multiplier composes (ReleasePackageBp).
+    // True when the x10 bound cut the package.
+    LOCKDOWN_API bool ApplyReleaseGrowth(FLDCombatActiveTerms& Terms, const FLDReleaseGrowth& Growth);
     LOCKDOWN_API void ScaleInnateDash(FLDInnateDashTerms& Dash, const FLDCombatActiveTerms& Terms);
     LOCKDOWN_API void ApplyArcaneDiscount(ELDCombatSourceKind Kind, int64 CutBp, FLDCombatActiveTerms& Terms);
     // Grows a release's area by AreaBp: its flight or line width, a cone's reach, every area and creation radius (an impact's
     // and a trap's inner ring, a bag's body and wall). Terms.AreaBp multiplies by it.
     LOCKDOWN_API void ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 AreaBp);
+    // 糖葫芦 on a locked release: the flight that goes on through its target takes the slot's directional flight (Flight) as
+    // this release grows it: its radius by the release's area (Terms.AreaBp), its speed by what the release sends travelling
+    // (Terms.TravelSpeedBonusCmPerSec).
+    LOCKDOWN_API void PierceFlightShape(const FLDDemoTargetDefinition& Flight, const FLDCombatActiveTerms& Terms, double& OutSpeedCmPerSec,
+        double& OutRadiusCm);
     // home_turf (a release whose caster stands in one of its own creations): knockback and pull distance, control time,
     // area and creation lives grow by its ratio.
     LOCKDOWN_API void ApplyHomeTurf(FLDCombatActiveTerms& Terms);
@@ -118,6 +160,9 @@ namespace LDCombatSourceRules
     // gone (dead or dying, left the match, respawned as a new life or body) or no longer observed; Blocked when sight to it
     // is obstructed; None: the swing lands at any distance.
     LOCKDOWN_API ELDCombatReject BasicReleaseGate(const FLDBasicReleaseInput& Input);
+    // CB-05: the swing missed rather than being cancelled: the committed target life still stands and is present, and only
+    // sight to it (lost or obstructed during the windup) ended the swing. The attacker is told "未命中".
+    LOCKDOWN_API bool BasicReleaseMissed(const FLDBasicReleaseInput& Input);
 
     // A build change touches the skill DefinitionId winding up in Entry when the entry's learned active or its 非攻击 toggle
     // changes or the cards on that skill differ: its terms, read at cast start and again at release, would change in between.

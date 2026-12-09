@@ -153,9 +153,8 @@ TSharedRef<SWidget> ULDBlueprintPanel::RebuildWidget()
         auto* Root=WidgetTree->ConstructWidget<UVerticalBox>();
         auto* Top=WidgetTree->ConstructWidget<UHorizontalBox>();Root->AddChildToVerticalBox(Top);
         UTextBlock* Title=MakeText(TEXT("构筑蓝图 · 对局记录"),LDHUDStyle::TypeHeading,BlueprintBright);Title->SetAutoWrapText(false);
-        Top->AddChildToHorizontalBox(Title)->SetVerticalAlignment(VAlign_Center);
-        UHorizontalBoxSlot* NoteSlot=Top->AddChildToHorizontalBox(MakeText(TEXT("只读"),LDHUDStyle::TypeCaption,BlueprintDim));
-        NoteSlot->SetPadding(FMargin(12,0,12,0));NoteSlot->SetVerticalAlignment(VAlign_Center);NoteSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        UHorizontalBoxSlot* TitleSlot=Top->AddChildToHorizontalBox(Title);
+        TitleSlot->SetPadding(FMargin(0,0,12,0));TitleSlot->SetVerticalAlignment(VAlign_Center);TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         Top->AddChildToHorizontalBox(LDWidgets::Button(WidgetTree,TEXT("关闭"),[this](){ClosePanel();},false,TEXT("BlueprintClose")));
         SourceText=MakeText(TEXT(""),LDHUDStyle::TypeBody,BlueprintBright);Root->AddChildToVerticalBox(SourceText)->SetPadding(FMargin(0,10,0,0));
         StatusText=MakeText(TEXT(""),LDHUDStyle::TypeSmall,LDHUDStyle::TextSecondary);Root->AddChildToVerticalBox(StatusText)->SetPadding(FMargin(0,4,0,0));
@@ -256,10 +255,6 @@ void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDem
     LDHUD::FCardStats CardStats;
     CardStats.Level=Record.FinalLevel;
     CardStats.bShowScalingFormula=true;
-    auto* Note=LDWidgets::Text(WidgetTree,FString::Printf(TEXT("说明按本机目录与蓝图 Lv%u 显示；属性加成按实际属性计算。"),
-        uint32(Record.FinalLevel)),LDHUDStyle::TypeTiny);
-    Note->SetColorAndOpacity(LDHUDStyle::TextSecondary);ScaleNewText(Note);
-    StructureList->AddChildToVerticalBox(Note)->SetPadding(FMargin(0,0,0,8));
     auto* Slots=WidgetTree->ConstructWidget<UHorizontalBox>();
     StructureList->AddChildToVerticalBox(Slots)->SetPadding(FMargin(0,0,0,12));
     auto Tile=[this,Local](const FString& Id,const FString& Caption,const FString& State,const FString& Detail,float Width)
@@ -305,8 +300,14 @@ void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDem
         const FString Name=BlueprintName(Local,Recorded.Card);
         const bool bHeld=Own&&LDHUD::OwnedCopies(*Own,FName(*Recorded.Card))>0;
         const LDHUD::FCardFaceView Card=LDHUD::CardFace(FName(*Recorded.Card),Local,CardStats);
+        // The hover tip names the card's numbers and costs too (LDHUD::CardFormula), as the build page's hover card does.
+        FString CardTip=Name+TEXT("\n安装位置：")+BlueprintPlace(Recorded,Local)+TEXT("\n")+Card.SentencePlain;
+        const LDHUD::FCardFormula CardNumbers=LDHUD::CardFormula(Local,FName(*Recorded.Card),CardStats,1);
+        for(const FString& Each:CardNumbers.Lines){CardTip+=TEXT("\n")+Each;}
+        for(const FString& Each:CardNumbers.FlatCosts){CardTip+=TEXT("\n代价：")+Each;}
+        for(const FString& Each:CardNumbers.Costs){CardTip+=TEXT("\n代价：")+Each;}
         Components->AddChildToWrapBox(Tile(Recorded.Card,Name,!Own?(bListOnly?TEXT(""):TEXT("本局持有状态不可用")):bHeld?TEXT("本局已有"):TEXT("本局缺少"),
-            Name+TEXT("\n安装位置：")+BlueprintPlace(Recorded,Local)+TEXT("\n")+Card.SentencePlain,138));
+            CardTip,138));
     }
 }
 void ULDBlueprintPanel::ShowMatch()
@@ -328,14 +329,14 @@ void ULDBlueprintPanel::RefreshMatch()
     if(ShownState==uint8(State)&&ShownResult==Result&&bShownSaved==bSaved&&ShownProblem==Problem){return;}
     ShownState=uint8(State);ShownResult=Result;bShownSaved=bSaved;ShownProblem=Problem;
     TilePreviews.Reset();PinnedDetail.Reset();StructureList->ClearChildren();
-    BlueprintText(SourceText,TEXT("本局（只给你自己看）"));
+    BlueprintText(SourceText,TEXT("本局"));BlueprintShow(StatusText,true,ESlateVisibility::HitTestInvisible);
     BlueprintShow(BodyText,false);BlueprintShow(StructureList,false);BlueprintShow(PreviewText,false);BlueprintShow(HistoryButton,false);
     BlueprintShow(ExportButton,State==ELDBlueprintDelivery::Received);
     TArray<FString> Notices;
     switch(State)
     {
     case ELDBlueprintDelivery::None:
-        BlueprintText(StatusText,TEXT("本局结束后，房主会把你自己的构筑蓝图单独发给你。"));
+        BlueprintText(StatusText,TEXT("本局结束后生成"));
         BlueprintText(BodyText,FString());
         break;
     case ELDBlueprintDelivery::Receiving:
@@ -373,8 +374,8 @@ void ULDBlueprintPanel::ShowList()
     TArray<FString> Files;LDBuildBlueprintStore::ListViewable(Directory,Files);
     BlueprintText(SourceText,bListOnly?TEXT("存下的蓝图"):LDTerms::BlueprintImport);
     BlueprintText(StatusText,Files.IsEmpty()
-        ?FString::Printf(TEXT("%s 里还没有蓝图文件。收到的文件放进 Imports 后再来。"),*LDBuildBlueprintStore::DisplayPath(Directory))
-        :FString(TEXT("选一个文件只读查看；读取前会严格校验格式、版本和大小。")));
+        ?FString::Printf(TEXT("%s 里还没有蓝图文件。收到的文件放进 Imports 后再来。"),*LDBuildBlueprintStore::DisplayPath(Directory)):FString());
+    BlueprintShow(StatusText,Files.IsEmpty(),ESlateVisibility::HitTestInvisible);
     FileList->ClearChildren();
     for(int32 Index=0;Index<Files.Num()&&Index<BlueprintListLimit;++Index)
     {
@@ -396,7 +397,7 @@ void ULDBlueprintPanel::ShowImported(const FString& Path)
     BlueprintShow(FileList,false);BlueprintShow(BackButton,true);BlueprintShow(ExportButton,false);BlueprintShow(ImportButton,!bListOnly);
     BlueprintText(Cast<UTextBlock>(BackButton->GetContent()),bListOnly?TEXT("返回列表"):LDTerms::BlueprintBack);
     BlueprintShow(BodyText,false);BlueprintShow(StructureList,false);BlueprintShow(PreviewText,false);BlueprintShow(HistoryButton,false);
-    BlueprintText(SourceText,FString::Printf(TEXT("导入（只读）：%s"),*LDBuildBlueprintStore::DisplayPath(Path)));
+    BlueprintText(SourceText,FString::Printf(TEXT("导入：%s"),*LDBuildBlueprintStore::DisplayPath(Path)));BlueprintShow(StatusText,true,ESlateVisibility::HitTestInvisible);
     FLDBlueprintRecord Record;FString Detail;
     const ELDBlueprintParseError Error=LDBuildBlueprintStore::ReadFile(Path,Record,Detail);
     TArray<FString> Notices;

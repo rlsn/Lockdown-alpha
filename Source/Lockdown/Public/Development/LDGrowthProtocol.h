@@ -388,6 +388,8 @@ struct LOCKDOWN_API FLDProgressionView
     UPROPERTY() ELDBuildCommandKind UndoKind = ELDBuildCommandKind::None;
     UPROPERTY() TArray<FName> UndoCards;
     UPROPERTY() int64 UndoPoints = 0;
+    // The instance behind that step (the bought card, or the first one sold): tells two identical sales apart.
+    UPROPERTY() uint16 UndoSerial = 0;
 };
 
 USTRUCT()

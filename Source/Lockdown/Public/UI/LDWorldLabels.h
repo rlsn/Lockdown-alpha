@@ -11,11 +11,30 @@ class FLDDemoContentSnapshot;
 // Overhead labels of currently visible units (APP_SPEC 7). A contender always shows its public roster name in its seat
 // ink, and a camp member its approved display name (only while targeted or under the pointer; the Boss and the dealer
 // always), tinted by its tier (white, blue, violet, gold; the Boss red) with a bar frame of the same colour. Under the
-// name sits a compact health bar (a contender's level badge, a hexagon rimmed in its seat ink, left of it) and above the name the unit's public statuses as icon squares (their picture, or the name's first character,
-// with a green or red rim), so no state relies on colour alone. A hard control draws its remaining time as a white bar
-// under the health bar.
+// name sits a compact health bar (a contender's level badge, a hexagon rimmed in its seat ink, left of it) and above the
+// name the unit's public statuses in one row of marks.
+//
+// One visual language for every world label (S4):
+// - Bare text is only ever a unit's name. Every other word over the field sits on a backdrop (a chip, a tile, a plate).
+// - A status is a dark square tile (its picture, else its name's first character); its edge says what it does to its
+//   bearer: green helps, red hurts, white controls (colour blind: blue, orange, white). A held element is the same mark
+//   as a disc in the element's ink. A held milestone top tier is a tile with a gold edge.
+// - A hard control also gets the white chip (its name) and the white bar of its time over the health bar.
+// - Order in the row: control, hurts, helps, milestones. Outside the current target and the unit under the pointer a
+//   row shows at most UnfocusedStatusMax marks, the last one a grey "+N" for the rest; the own body and the focused unit
+//   show every mark.
+// - Map objectives are wide plates with a filled glyph block, high over their site: never a unit mark.
 namespace LDWorldLabels
 {
+    // What a status mark's edge says (the order is the row's priority).
+    enum class EStatusTone : uint8 { Control, Hurts, Helps, Milestone, Overflow };
+    // A hard control is Control, a status that helps its bearer Helps, any other Hurts.
+    LOCKDOWN_API EStatusTone StatusTone(uint8 StatusId);
+    // The edge ink of a tone (colour blind: helps blue, hurts orange).
+    LOCKDOWN_API FLinearColor ToneEdge(EStatusTone Tone,bool bColorblind);
+    // An element status drawn as a disc: its glyph and ink; false for any other status.
+    LOCKDOWN_API bool ElementDisc(uint8 StatusId,FString& OutGlyph,FLinearColor& OutInk);
+    constexpr int32 UnfocusedStatusMax=4;
     struct FLabel
     {
         // One public status as shown: its text and its definition, so it can be drawn in that status's marker colour.
@@ -26,6 +45,9 @@ namespace LDWorldLabels
             FString IconId;      // the approved picture; empty paints the glyph
             FString Glyph;       // the name's first character
             bool bPositive=true; // the rim: green helps its bearer, red hurts
+            EStatusTone Tone=EStatusTone::Helps;
+            bool bElement=false; // an element held: painted as a disc in ElementInk
+            FLinearColor ElementInk=FLinearColor::White;
             uint8 Stacks=1;
             // A contender's held milestone top tier (its stat's vector glyph, LDRingPaint::StatGlyph, on a gold rim), shown
             // after the statuses; StatId names the stat.
@@ -54,6 +76,12 @@ namespace LDWorldLabels
     // cooldowns. A remaining time counts from the frame's own authority sample and rounds up to a
     // tenth, the same text as the target card.
     LOCKDOWN_API FLabel Build(const FLDObservedUnitView& Unit,const FString& RosterName,const FLDDemoContentDefinitions* Content,double SampledAtServerSec);
+    // The short windows a body shows with no status of their own (ST-01: 免控 while its control immunity lasts, 站稳 while
+    // it ignores pushes; the C-10 prototype's 急眼了), from its cue flags, as helping marks.
+    LOCKDOWN_API TArray<FLabel::FStatusPart> CueParts(uint8 CueFlags);
+    // The parts a row paints, as indices in priority order (EStatusTone, ties in their own order): every one when Max <= 0
+    // or they fit, else the first Max - 1 with OutHidden the number left out, which one more mark ("+N") stands for.
+    LOCKDOWN_API TArray<int32> ShownStatusOrder(TConstArrayView<FLabel::FStatusPart> Parts,int32 Max,int32& OutHidden);
 
     struct FOwnBars
     {

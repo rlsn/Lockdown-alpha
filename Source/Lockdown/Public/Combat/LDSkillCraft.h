@@ -6,6 +6,7 @@
 struct FLDAttributeProjection;
 struct FLDProjectedAttributes;
 class FLDDemoContentSnapshot;
+class FLDCompileContent;
 
 // Modular skill crafting: a crafted Q/W/E skill is one delivery blank (an abilities row) plus the build
 // cards (ELDCardForm::Build) installed on it. Compose folds the cards' payload and bound costs into the blank's release
@@ -110,7 +111,7 @@ namespace LDSkillCraft
         TConstArrayView<const FLDDemoCardDefinition*> Cards, bool bNonAttack=false);
 
     // Whether this card set is legal on a skill of Blank (Mode): no card misses a term (Missing), and no two cards share an
-    // exclusive key. OutCard: the newest (last) offending card's index in Cards, INDEX_NONE when legal.
+    // exclusive key, and no card paid with the skill's cost sits on a skill that costs nothing (CostsNothing). OutCard: the newest (last) offending card's index in Cards, INDEX_NONE when legal.
     LOCKDOWN_API bool Legal(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, int32& OutCard, bool bNonAttack=false);
 
@@ -120,6 +121,15 @@ namespace LDSkillCraft
     // skill's area needs (a creation under its target) or the self-move term a self skill's reach and speed need.
     LOCKDOWN_API uint16 Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Blank,
         TConstArrayView<const FLDDemoCardDefinition*> Cards, const FLDDemoCardDefinition& Card, bool bNonAttack=false);
+
+    // Whether Card's effect is paid with its skill's momentum cost (all_in: 梭哈), and whether a skill of Blank with Cards
+    // costs no momentum at all (Legal refuses such a card there: it has nothing to pay).
+    LOCKDOWN_API bool PaysWithCost(const FLDDemoCardDefinition& Card);
+    LOCKDOWN_API bool CostsNothing(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards);
+
+    // Whether Card acts only on a move that carries its caster into bodies (a dash, a leap): its self-move term is that
+    // move, which a recoil (it leaves the body it strikes) does not give.
+    LOCKDOWN_API bool NeedsRam(const FLDDemoCardDefinition& Card);
 
     // The flat momentum the copy's craft_cost adds to its host (0 without one).
     LOCKDOWN_API int64 MomentumCostP2(const FLDDemoCardDefinition& Card);
@@ -197,8 +207,8 @@ namespace LDSkillCraft
     //   zone                 the largest radius; durations and pulse counts add at the one build-card interval;
     //   zone_slow            the strongest ratio, the longest duration, the shortest interval; zone_burn stacks add;
     //   bag                  lives and durations add, the largest body, blast, wall and live count;
-    //   contact_trap         durations add, the largest radii, fuse and live count;
-    //   bag/contact_trap     replace the host's ground_impact: the creation carries the release's hit payload;
+    //   contact_trap         one mine per copy (Count), the longest life, the largest radii and fuse;
+    //   bag/contact_trap     land beside the host's ground_impact, which stays: the creation carries the release's hit payload;
     //   craft_cost           momentum, cooldown and windup add into the host; its health and self slow fold into one
     //                        craft_cost row of the host (health shares add, the strongest slow, slow durations add).
     // False (with Error) when a payload operation cannot be delivered by Mode or an amount overflows.
@@ -212,6 +222,6 @@ namespace LDSkillCraft
 
     // Folds every build card installed on Active (FLDAttributeProjection::InstalledCards) into the host's terms, then
     // ApplyNonAttack when Active is a 非攻击 slot (FLDAttributeProjection::NonAttackActives).
-    LOCKDOWN_API bool Compose(const FLDAttributeProjection& Projection, FName Active, const FLDDemoContentSnapshot& Content,
+    LOCKDOWN_API bool Compose(const FLDAttributeProjection& Projection, FName Active, const FLDCompileContent& Content,
         ELDDemoTargetMode Mode, FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error);
 }

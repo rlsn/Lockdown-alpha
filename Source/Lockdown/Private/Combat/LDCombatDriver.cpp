@@ -329,6 +329,7 @@ bool ALDCombatDirector::RunActions(const FLDGameplayWritePermit& Permit, FString
             if (!Record) { break; }
             StoreReceipt(*Record,Request,Receipt);
             SendReceipt(*Record,Receipt);
+            SupersedeCastWalk(Entity,Receipt);
         }
     }
     TArray<TPair<FGuid,TWeakObjectPtr<ALDPlayerController>>> Owners;
@@ -503,7 +504,16 @@ bool ALDCombatDirector::PublishOwnerViews(FString& Error)
             const FLDCombatCardStackView& Old=PC->CombatView.CardStacks[Index];
             bStacksChanged=New.Serial!=Old.Serial || New.CardId!=Old.CardId || New.Count!=Old.Count;
         }
-        if (bEntryTermsChanged || bStacksChanged || View.HPRegenPerSec!=PC->CombatView.HPRegenPerSec
+        // A status row that runs out (an ST-03 window ends, a guard is spent) changes nothing else the owner sees.
+        bool bStatusesChanged=View.Statuses.Num()!=PC->CombatView.Statuses.Num();
+        for (int32 Index=0; !bStatusesChanged && Index<View.Statuses.Num(); ++Index)
+        {
+            const FLDCombatStatusView& New=View.Statuses[Index];
+            const FLDCombatStatusView& Old=PC->CombatView.Statuses[Index];
+            bStatusesChanged=New.StatusId!=Old.StatusId || New.ExpiresAtMs!=Old.ExpiresAtMs || New.Stacks!=Old.Stacks
+                || New.SourceContender!=Old.SourceContender;
+        }
+        if (bEntryTermsChanged || bStacksChanged || bStatusesChanged || View.HPRegenPerSec!=PC->CombatView.HPRegenPerSec
             || View.bPreviewLiving!=PC->CombatView.bPreviewLiving || View.bPreviewFinalField!=PC->CombatView.bPreviewFinalField
             || View.RespawnDurationMs!=PC->CombatView.RespawnDurationMs)
         {

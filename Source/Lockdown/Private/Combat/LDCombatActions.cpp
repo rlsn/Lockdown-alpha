@@ -566,6 +566,7 @@ FLDCombatActionReceipt ALDCombatDirector::StartNavAttack(const FLDCombatCaller& 
     Action.BasicIntervalMs=Timing.Value->IntervalMs;
     Body->Action=Action;
     Body->LastAttackTarget=Target;
+    Body->LastAttackTargetAtMs=Now;
     Body->BasicTiming=Timing.Value.GetValue();
     MarkEngaged(*Body,Now);
     ++Body->StateRevision;
@@ -694,12 +695,18 @@ bool ALDCombatDirector::ShouldBufferPreInput(const FGuid& Entity, ELDCombatEntry
     {
         return LDCombatPreInput::ServerHolds(Entry,true,Body->Action->ReleaseAtMs,Now);
     }
-    if (!Record->PreInputQueue.IsEmpty()) { return true; }
-    if (const auto* PC=Mode->FindContenderController(Entity))
-    {
-        if (PC->Navigation && PC->Navigation->IsActiveCastOrderInFlight()) { return true; }
-    }
-    return false;
+    // CB-01: a walk into cast range never holds a press; the press goes now and, once accepted, replaces the walk.
+    if (const auto* PC=Mode->FindContenderController(Entity); PC && PC->Navigation && PC->Navigation->IsActiveCastOrderInFlight())
+    { return false; }
+    return !Record->PreInputQueue.IsEmpty();
+}
+
+void ALDCombatDirector::SupersedeCastWalk(const FGuid& Entity, const FLDCombatActionReceipt& Receipt)
+{
+    // A refused press leaves the walk running, like a refused cast order (APP_SPEC pre-input).
+    const auto* Mode=Core();
+    if (!Mode || Receipt.Phase==ELDCombatPhase::Rejected) { return; }
+    if (auto* PC=Mode->FindContenderController(Entity); PC && PC->Navigation) { PC->Navigation->SupersedeCastOrder(Receipt.DirectSequence); }
 }
 
 bool ALDCombatDirector::HasBufferedDirectSequence(const FGuid& Entity, uint64 DirectSequence) const
@@ -822,7 +829,8 @@ bool ALDCombatDirector::FlushPreInputQueues(const FLDGameplayWritePermit& Permit
                     Cancelled.DirectSequence=Expired.Action.DirectSequence;
                     Cancelled.Entry=Expired.Action.Entry;
                     Cancelled.Phase=ELDCombatPhase::Rejected;
-                    Cancelled.Reject=ELDCombatReject::Cancelled;
+                    // CB-01: an expired press is told to the player (a quiet Cancelled stays for S and replaced presses).
+                    Cancelled.Reject=ELDCombatReject::PreInputExpired;
                     StoreReceipt(*Record,Expired.Action,Cancelled);
                     if (const auto* Stored=Record->Recent.FindByPredicate([&Expired](const FLDCombatDirectEntry& Row)
                         { return Row.Request.DirectSequence==Expired.Action.DirectSequence; }))
@@ -832,14 +840,18 @@ bool ALDCombatDirector::FlushPreInputQueues(const FLDGameplayWritePermit& Permit
                 }
                 else if (auto* PC=Mode->FindContenderController(Entity); PC && PC->Navigation)
                 {
-                    PC->Navigation->ReplyBufferedCastCancelled(Expired.SpatialOrder,Expired.Action,ELDOrderFailure::Expired,
-                        ELDCombatReject::Cancelled);
+                    // The skill's own receipt explains it beside the slot; CastRefused keeps the order toast quiet.
+                    PC->Navigation->ReplyBufferedCastCancelled(Expired.SpatialOrder,Expired.Action,ELDOrderFailure::CastRefused,
+                        ELDCombatReject::PreInputExpired);
                 }
             }
             if (Record->PreInputQueue.IsEmpty()) { break; }
             if (Body->Action.IsSet() && Body->Action->Kind==ELDCombatActionKind::Ability) { break; }
+            // CB-01: a walk into cast range does not hold the next buffered step; that step replaces the walk.
             auto* PC=Mode->FindContenderController(Entity);
-            if (PC && PC->Navigation && PC->Navigation->IsActiveCastOrderInFlight()) { break; }
+            // A step pressed before a walk an earlier buffered step started waits behind it instead of ending it unseen.
+            if (LDCombatPreInput::FlushWaitsForWalk(Record->PreInputQueue[0].bBehindWalk,
+                PC && PC->Navigation && PC->Navigation->IsActiveCastOrderInFlight())) { break; }
             FPendingCombatIntent Head=MoveTemp(Record->PreInputQueue[0]);
             Record->PreInputQueue.RemoveAt(0);
             if (Head.CastMode==ELDCombatPreInputMode::Direct)
@@ -850,10 +862,16 @@ bool ALDCombatDirector::FlushPreInputQueues(const FLDGameplayWritePermit& Permit
                 if (!Record) { break; }
                 StoreReceipt(*Record,Head.Action,Receipt);
                 SendReceipt(*Record,Receipt);
+                SupersedeCastWalk(Entity,Receipt);
             }
             else if (PC && PC->Navigation)
             {
                 if (!PC->Navigation->ActivateBufferedCast(Head.SpatialOrder,Head.Action,Permit,Error)) { return false; }
+                if (PC->Navigation->IsActiveCastOrderInFlight())
+                {
+                    if (auto* Waiting=FindRecord(Entity))
+                    { for (FPendingCombatIntent& Behind : Waiting->PreInputQueue) { Behind.bBehindWalk=true; } }
+                }
             }
             // Extend any second buffered step's expiry while the first popped step begins winding up or approaching.
             Record=FindRecord(Entity);
@@ -1032,8 +1050,9 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     if (!Track) { Error=TEXT("A held active source has no persistent cooldown track."); return false; }
     FLDActiveGateInput Gate;
     Gate.NowMs=Now;
-    // D05: an open later segment of the split dash is a free recast that keeps the first segment's cooldown (ReleaseAbility).
-    const bool bSplitSegment=Source.Kind==ELDCombatSourceKind::Innate && Body->SplitDashLeft>0 && Now<=Body->SplitDashUntilMs;
+    // D05: an open later segment of the split dash is a free recast that keeps the first segment's cooldown (ReleaseAbility;
+    // a skill's, TrySkillDashSegment).
+    const bool bSplitSegment=Body->SplitOpenFor(Source,Now);
     Gate.ReadyAtMs=Record.bUnlimitedSkills || bSplitSegment ? Now : Track->ReadyAtMs;
     if (Source.Kind!=ELDCombatSourceKind::Innate)
     {
@@ -1046,6 +1065,7 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
     Gate.MomentumCostP2=bInnateEntry || Terms.HPCostBpPerMomentum>0 ? 0 : ValuesDef->MomentumCostP2;
     // 分期: a holder short of the cost starts the release; ReleaseAbility turns the shortfall into cooldown.
     if (InstallmentApplies(*Body,bInnateEntry,Terms.HPCostBpPerMomentum>0,Gate.MomentumCostP2)) { Gate.MomentumCostP2=Gate.MomentumP2; }
+    if (bSplitSegment) { Gate.MomentumCostP2=0; }
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*ValuesDef);
     Gate.Roots=&Body->Roots;
@@ -1070,6 +1090,27 @@ bool ALDCombatDirector::ProcessDirect(FLDCombatEntityRecord& Record, const FLDCo
             }
         }
         return Refuse(Blocked);
+    }
+    // D05 on a skill's dash: the press inside the open window is only the next dash segment, aimed as the press aims.
+    if (bSplitSegment && Source.Kind==ELDCombatSourceKind::Learned)
+    {
+        const FVector Foot=FootOf(*Actor);
+        FVector Heading=LDCombatSourceRules::PlanarHeading(FVector(Request.Target.Direction));
+        if (Heading.IsNearlyZero() && Request.Target.Kind==ELDCombatTargetKind::Point)
+        { Heading=(FVector(Request.Target.Point)-Foot).GetSafeNormal2D(); }
+        FLDCombatBodyRef UnitRef;
+        FVector UnitFoot=FVector::ZeroVector;
+        ELDCombatReject UnitReject=ELDCombatReject::None;
+        if (Heading.IsNearlyZero() && Request.Target.Kind==ELDCombatTargetKind::Unit
+            && ResolveUnitTarget(Record,*Actor,Request.Target,UnitRef,UnitFoot,UnitReject))
+        { Heading=(UnitFoot-Foot).GetSafeNormal2D(); }
+        if (Heading.IsNearlyZero()) { Heading=Actor->GetActorForwardVector().GetSafeNormal2D(); }
+        bool bDashed=false;
+        if (!TrySkillDashSegment(*Body,*Actor,Source,Terms,Heading,Now,bDashed,Error)) { return false; }
+        if (!bDashed) { return Refuse(ELDCombatReject::Blocked); }
+        Receipt.Phase=ELDCombatPhase::Finished;
+        Receipt.Reject=ELDCombatReject::None;
+        return true;
     }
     FLDCombatAction Action;
     Action.Kind=ELDCombatActionKind::Ability;
@@ -1357,6 +1398,9 @@ bool ALDCombatDirector::ReleaseBasic(ALDCharacter& Actor, FLDBodyCombatState& Bo
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_BASIC_RELEASE token=%llu outcome=refused reason=%u"),Action.Token,uint32(Outcome));
         // A Direct swing's refusal is counted when its receipt turns Rejected (StoreReceipt); a Nav-origin one only here.
         if (Action.Key.Origin!=ELDCombatRequestOrigin::Direct) { LedgerActionRefused(Body.Victim.EntityId,Outcome); }
+        // CB-05: a swing that lost sight of a standing target tells its owner it missed (owner-only cue).
+        if (Body.Victim.Kind==ELDVictimKind::Contender && LDCombatSourceRules::BasicReleaseMissed(Gate))
+        { Body.Cues.LastMissAtMs=Mode->GetAuthorityNowMs(); }
         FinishAction(Body,Outcome,false);
         return true;
     }
@@ -1594,6 +1638,65 @@ bool ALDCombatDirector::LandBasic(ALDCharacter& Actor, FLDBodyCombatState& Body,
     return true;
 }
 
+bool ALDCombatDirector::TrySkillDashSegment(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
+    const FLDCombatActiveTerms& Terms, const FVector& Heading, int64 NowMs, bool& bDashed, FString& Error)
+{
+    bDashed=false;
+    const FLDDemoEffectDefinition* Dash=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::Dash);
+    const FLDDemoContentSnapshot* Content=Catalog();
+    if (!Dash || !Content || Source.Kind!=ELDCombatSourceKind::Learned || !Body.SplitOpenFor(Source,NowMs)) { return true; }
+    // A backward dash card runs each segment against the aim, as its first one.
+    const FVector Way=(Dash->bReverse ? -Heading : Heading).GetSafeNormal2D();
+    auto* Movement=Cast<ULDCharacterMovementComponent>(Actor.GetCharacterMovement());
+    if (Way.IsNearlyZero() || !Movement || !Movement->CanStartDash(Way,LDCA::DashProbeCm)) { return true; }
+    // The segment's distance and time as the release compiled them (ReleaseAbility's dash: enemy ice; rule B's speed is in the compiled time).
+    double Distance=LDCA::ToDouble(Dash->DistanceCm);
+    if (Body.bOnEnemyIce) { Distance*=double(Content->Get().Parameters.Ground.IceDisplacementScaleBp)/10000.; }
+    const int64 DurationMs=FMath::Max<int64>(Dash->DurationMs,1);
+    if (!Movement->StartDemoDash(Way,Distance,double(DurationMs)/1000.,Error)
+        || !LDMatchLifecycle::AddDurationMs(NowMs,DurationMs,Body.DashUntilMs,Error)) { return false; }
+    // The window stays open for a further segment (a second copy of the card), timed from this one.
+    --Body.SplitDashLeft;
+    if (!LDMatchLifecycle::AddDurationMs(NowMs,Terms.SplitWindowMs+DurationMs,Body.SplitDashUntilMs,Error)) { return false; }
+    // The segment belongs to the release that opened it (its cooldown track's effect), so a reset refreshes that release.
+    const FLDCombatEntityRecord* Record=FindRecord(Body.Victim.EntityId);
+    const FLDCombatTrack* Track=Record ? Record->Tracks.FindByPredicate([&Source](const FLDCombatTrack& Row)
+    { return Row.Kind==Source.Kind && Row.DefinitionId==Source.DefinitionId; }) : nullptr;
+    const FGuid EffectId=Track && Track->LastEffectId.IsValid() ? Track->LastEffectId : FGuid::NewGuid();
+    FLDCombatVoluntaryDash& Voluntary=Body.VoluntaryDash.Emplace();
+    Voluntary.EffectId=EffectId;
+    Voluntary.Source=Source;
+    Voluntary.StartFootCm=FootOf(Actor);
+    Voluntary.EndMs=Body.DashUntilMs;
+    // The body's dash cards read its contacts (D01 reset, D06 phase strikes, D07 ram, runaway train); the skill's own payload,
+    // shove and cuts stay with its release.
+    TArray<FLDPassiveEffectRef> Resets, Phases, Rams, Trains;
+    if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashContactReset,Source,Resets,Error,true)
+        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashPhase,Source,Phases,Error,true)
+        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashRam,Source,Rams,Error,true)
+        || !CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::RunawayTrain,Trains,Error)) { return false; }
+    Body.DashContact.Reset();
+    if (!Resets.IsEmpty() || !Phases.IsEmpty() || !Rams.IsEmpty() || !Trains.IsEmpty())
+    {
+        Body.DashContact=MakeShared<FLDCombatDashContact>();
+        Body.DashContact->EffectId=EffectId;
+        Body.DashContact->Body={Body.Victim,Body.Identity};
+        Body.DashContact->Source=Source;
+        Body.DashContact->StartMs=NowMs;
+        Body.DashContact->EndMs=Body.DashUntilMs;
+        Body.DashContact->bPhase=!Phases.IsEmpty();
+        Body.DashContact->bReset=!Resets.IsEmpty();
+        Body.DashContact->Direction=Heading;
+    }
+    LDCA::FaceAlong(Actor,Heading);
+    bDashed=true;
+    ++Body.StateRevision;
+    MarkViewChanged(Body.Victim.EntityId);
+    UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_SPLIT_SEGMENT t=%lld body=%s via=%s cm=%.0f left=%d"),NowMs,*LDLog::Id(Body.Victim.EntityId),
+        *LDLog::Source(Source),Distance,Body.SplitDashLeft);
+    return true;
+}
+
 bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& Body, const FLDCombatAction& Action,
     ELDCombatReject& Reject, FString& Error)
 {
@@ -1642,7 +1745,11 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         // A pull a card carries outside the value set meets at its share too.
         if (Terms.PullTerms.IsSet()) { Share(Terms.PullTerms->BaseP2); Share(Terms.PullTerms->ADRatioBp); Share(Terms.PullTerms->DurationMs); }
     }
-    else if (Action.bAutoRecast) { Terms.PackageScaleBp=Terms.PackageScaleBp/10000*Action.AutoRecastScaleBp+Terms.PackageScaleBp%10000*Action.AutoRecastScaleBp/10000; }
+    else if (Action.bAutoRecast)
+    {
+        Terms.PackageScaleBp=Terms.PackageScaleBp/10000*Action.AutoRecastScaleBp+Terms.PackageScaleBp%10000*Action.AutoRecastScaleBp/10000;
+        LDCombatSourceRules::ScaleReleaseEffects(Terms,Action.AutoRecastScaleBp,true);
+    }
     ApplyArcaneRune(Body, Source, Now, Terms);
     const FLDDemoAbilityValues* ValuesDef=&Terms.Values;
     const FLDDemoTargetDefinition& TargetDef=Terms.Target;
@@ -1658,7 +1765,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     FLDActiveGateInput Gate;
     Gate.NowMs=Now;
     // A K06 repeat and an open D05 second segment cost nothing and issue no cooldown.
-    const bool bSplitSegment=bInnate && Body.SplitDashLeft>0 && Now<=Body.SplitDashUntilMs;
+    const bool bSplitSegment=bInnate && Body.SplitOpenFor(Source,Now);
     const bool bRecast=Action.bAutoRecast || bSplitSegment;
     // K12: the release pays health instead of momentum (refused while the body cannot pay it and live).
     const bool bHealthCost=!bInnate && !bRecast && Terms.HPCostBpPerMomentum>0;
@@ -1724,7 +1831,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             Reject=bInReach ? ELDCombatReject::Blocked : ELDCombatReject::OutOfRange;
             if (bLockedBody)
             {
-                const int64 MissP2=FMath::Min(FMath::Max<int64>(Body.Resources.MomentumP2,0),(Gate.MomentumCostP2+1)/2);
+                // CB-04: the receipt says the release whiffed (and so paid), not that it never ran.
+                Reject=bBroken ? ELDCombatReject::LockMissBroken : bInReach ? ELDCombatReject::LockMissBlocked : ELDCombatReject::LockMissOutOfRange;
+                const int64 MissP2=FMath::Min(FMath::Max<int64>(Body.Resources.MomentumP2,0),(Gate.MomentumCostP2*LockMissMomentumShareBp+9999)/10000);
                 if (MissP2>0) { GrantMomentum(Body,-MissP2,ELDMomentumBook::Spent); }
                 if (!Record->bUnlimitedSkills) { Track->ReadyAtMs=FMath::Max(Track->ReadyAtMs,Now+LockMissCooldownMs); }
                 ++Body.StateRevision;
@@ -1872,56 +1981,36 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const int64 PaidP2=AllIn && Gate.MomentumCostP2>0
         ? FMath::Max(Gate.MomentumCostP2,Body.Resources.MomentumP2)
         : Gate.MomentumCostP2;
-    if (AllIn && ValuesDef->MomentumCostP2>0)
+    // all_in, charge, low_hp_amp and tally_double (LDCombatSourceRules::ReleaseGrowth, which the owner's skill popup reads too).
+    // tally_double: the marks of this skill reached their threshold, so this release doubles and starts them over.
+    LDCombatSourceRules::FLDReleaseGrowthInput GrowthIn;
+    GrowthIn.bAllIn=AllIn!=nullptr;GrowthIn.bCharge=!bInnate && !bRecast;
+    GrowthIn.PaidP2=PaidP2;GrowthIn.HpP2=Body.Resources.HpP2;GrowthIn.MaxHpP2=Body.Resources.MaxHpP2;
+    int32* TallyMarks=nullptr;
+    if (const FLDDemoEffectDefinition* Tally=bRecast ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::TallyDouble))
     {
-        const int64 GrowBp=FMath::Min(AllIn->MultiplierBp,PaidP2<=MAX_int64/10000
-            ? PaidP2*10000/ValuesDef->MomentumCostP2 : AllIn->MultiplierBp);
-        Terms.PackageScaleBp=Terms.PackageScaleBp/10000*GrowBp+Terms.PackageScaleBp%10000*GrowBp/10000;
+        TallyMarks=&Body.TallyDoubleMarks.FindOrAdd(Source.DefinitionId);
+        GrowthIn.bTallyDue=*TallyMarks>=Tally->Count;
+    }
+    const LDCombatSourceRules::FLDReleaseGrowth Growth=LDCombatSourceRules::ReleaseGrowth(*ValuesDef,GrowthIn);
+    if (GrowthIn.bAllIn && ValuesDef->MomentumCostP2>0)
+    {
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_ALL_IN t=%lld src=%s active=%s paid=%s scale_bp=%lld"),Now,*LDLog::Id(Body.Victim.EntityId),
-            *Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),GrowBp);
+            *Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),Growth.AllInBp);
     }
-    // charge: the charged release's package grows RatioBp (its range, areas and pushes grew when its terms compiled).
-    if (const FLDDemoEffectDefinition* Charge=bInnate || bRecast ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Charge))
+    if (Growth.bTallyDouble && TallyMarks)
     {
-        const int64 GrowBp=10000+Charge->RatioBp;
-        Terms.PackageScaleBp=Terms.PackageScaleBp/10000*GrowBp+Terms.PackageScaleBp%10000*GrowBp/10000;
+        *TallyMarks=0;
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TALLY_DOUBLE t=%lld src=%s active=%s"),Now,*LDLog::Id(Body.Victim.EntityId),
+            *Source.DefinitionId.ToString());
     }
-    // low_hp_amp: every tenth of missing health grows the package and the hard controls; tally_double: the marks of this skill
-    // reached their threshold, so this release doubles them and starts over.
+    // The damage evaluator's package domain ends at x10 (LDTacticalRules), so a stacked release settles at x10 instead of
+    // failing the authority step.
+    const int64 CompiledPackageBp=Terms.PackageScaleBp;
+    if (LDCombatSourceRules::ApplyReleaseGrowth(Terms,Growth))
     {
-        int64 GrowBp=10000;
-        if (const FLDDemoEffectDefinition* Low=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::LowHpAmp); Low && Body.Resources.MaxHpP2>0)
-        {
-            const int64 MissingTenths=FMath::Clamp<int64>((Body.Resources.MaxHpP2-Body.Resources.HpP2)*10/Body.Resources.MaxHpP2,0,10);
-            GrowBp+=MissingTenths*Low->RatioBp;
-        }
-        if (const FLDDemoEffectDefinition* Tally=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::TallyDouble); Tally && !bRecast)
-        {
-            int32& Marks=Body.TallyDoubleMarks.FindOrAdd(Source.DefinitionId);
-            if (Marks>=Tally->Count)
-            {
-                Marks=0;
-                GrowBp=GrowBp*2;
-                UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TALLY_DOUBLE t=%lld src=%s active=%s"),Now,*LDLog::Id(Body.Victim.EntityId),
-                    *Source.DefinitionId.ToString());
-            }
-        }
-        if (GrowBp!=10000)
-        {
-            Terms.PackageScaleBp=Terms.PackageScaleBp/10000*GrowBp+Terms.PackageScaleBp%10000*GrowBp/10000;
-            for (FLDDemoEffectDefinition& Row : Terms.Values.Effects)
-            {
-                if (Row.GetOp()==ELDDemoEffectOp::Stun) { Row.DurationMs=Row.DurationMs/10000*GrowBp+Row.DurationMs%10000*GrowBp/10000; }
-            }
-        }
-    }
-    // all_in, charge, low_hp_amp and tally_double multiply; the damage evaluator's package domain ends at x10
-    // (LDTacticalRules), so a stacked release settles at x10 instead of failing the authority step.
-    if (Terms.PackageScaleBp>100000)
-    {
-        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PACKAGE_CLAMP t=%lld src=%s active=%s scale_bp=%lld"),Now,*LDLog::Id(Body.Victim.EntityId),
-            *Source.DefinitionId.ToString(),Terms.PackageScaleBp);
-        Terms.PackageScaleBp=100000;
+        UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PACKAGE_CLAMP t=%lld src=%s active=%s compiled_bp=%lld all_in_bp=%lld charge_bp=%lld amp_bp=%lld"),Now,
+            *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),CompiledPackageBp,Growth.AllInBp,Growth.ChargeBp,Growth.AmpBp());
     }
     GrantMomentum(Body,-PaidP2,ELDMomentumBook::Spent);
     const int32 EmpowerSerial=bEmpowerAsked ? PayEmpower(Body,Action,bEmpowered,Now) : 0;
@@ -1940,12 +2029,21 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     // 回本: the health this release paid stays reclaimable for a while.
     const int64 PaidHealthP2=HealthCostP2+CraftHealthP2;
     NoteHealthPaid(Body,PaidHealthP2,Now);
-    // D05: the first segment opens the next ones; each later segment uses one.
+    // D05: the first segment opens the next ones; each later segment uses one (a skill's, TrySkillDashSegment).
     if (bInnate && Terms.SplitSegments>1)
     {
         if (bSplitSegment) { --Body.SplitDashLeft; }
         else { Body.SplitDashLeft=Terms.SplitSegments-1; }
+        Body.SplitDashSkill=NAME_None;
         if (!LDMatchLifecycle::AddDurationMs(Now,Terms.SplitWindowMs+Innate.DurationMs,Body.SplitDashUntilMs,Error)) { return false; }
+    }
+    else if (Source.Kind==ELDCombatSourceKind::Learned && !bRecast && Terms.SplitSegments>1)
+    {
+        const FLDDemoEffectDefinition* SkillDash=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::Dash);
+        Body.SplitDashLeft=Terms.SplitSegments-1;
+        Body.SplitDashSkill=Source.DefinitionId;
+        if (!LDMatchLifecycle::AddDurationMs(Now,Terms.SplitWindowMs+(SkillDash ? SkillDash->DurationMs : 0),Body.SplitDashUntilMs,Error))
+        { return false; }
     }
     // K05: the next skill takes the control bonus (its payload's knockback and control, below); K18: this release joins the
     // recent ones (repeats and recasts do not).
@@ -1967,6 +2065,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             if (Effect.GetOp()==ELDDemoEffectOp::ZoneSlow) { Amp(Effect.DurationMs); }
             else if (Effect.GetOp()==ELDDemoEffectOp::Tape) { Amp(Effect.SecondaryDurationMs); Amp(Effect.ExtraDurationMs); }
         }
+        // Its knockback goes farther (the payload, below), and so does a shove its moves make.
+        Amp(Terms.PushScaleBp);
+        Terms.PushAddCm+=Terms.PushAddCm*double(ControlAmpBpNow)/10000.;
     }
     if (Source.Kind==ELDCombatSourceKind::Learned && !bRecast)
     {
@@ -2131,20 +2232,23 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         }
         case ELDDemoEffectOp::Dash:
         {
-            // The innate D dash. Dash cards that read a contact of this dash (D01 reset, D02 cuts, D06 phase strikes).
-            TArray<FLDPassiveEffectRef> Resets, Hastes, Phases, Trains;
-            if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashContactReset,Source,Resets,Error)
+            // The innate D dash or a skill's dash. Dash cards that read a contact of this dash (D01 reset, D02 cuts, D06 phase
+            // strikes, D07 ram).
+            TArray<FLDPassiveEffectRef> Resets, Hastes, Phases, Rams, Trains;
+            if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashContactReset,Source,Resets,Error,true)
                 || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HitHasteOther,Source,Hastes,Error)
-                || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashPhase,Source,Phases,Error)
+                || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashPhase,Source,Phases,Error,true)
+                || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashRam,Source,Rams,Error,true)
                 || !CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::RunawayTrain,Trains,Error))
             { return false; }
             double Distance=LDCA::ToDouble(bInnate ? Innate.DistanceCm : Effect.DistanceCm);
             // Spec §8.3: a dash from an enemy's ice goes GROUND.IceDisplacementScale as far.
             if (Body.bOnEnemyIce) { Distance*=double(Content->Get().Parameters.Ground.IceDisplacementScaleBp)/10000.; }
             const double PlannedDistance=Distance;
-            // Auto-empower: an empowered move passes through the bodies it meets (no stop short of the pinned enemy).
+            // Auto-empower: an empowered move passes through the bodies it meets (no stop short of the pinned enemy); so does a
+            // dash whose cards answer meeting a body (穿人而过, 撞着就刷新, 闷头撞到底).
             const bool bEmpowerMove=EmpowerSerial>0 && Action.EmpowerProcessor==ELDEmpowerProcessor::Move;
-            if (bInnate && Phases.IsEmpty() && !bEmpowerMove)
+            if (bInnate && Phases.IsEmpty() && Resets.IsEmpty() && Rams.IsEmpty() && !bEmpowerMove)
             {
                 FVector EnemyCenterCm=FVector::ZeroVector;
                 bool bHasEnemy=false;
@@ -2152,6 +2256,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 {
                     bHasEnemy=PC->Navigation->ReadPinnedTargetFoot(EnemyCenterCm);
                 }
+                // CB-02: a basic target abandoned longer than the combat window no longer pins the dash.
+                if (!bHasEnemy && Body.LastAttackTarget.IsValid()
+                    && !LDCombatPreInput::AttackTargetStillEngaged(Body.LastAttackTargetAtMs,Now,Content->Get().Parameters.Momentum.IdleDelayMs))
+                { Body.LastAttackTarget=FLDCombatBodyRef(); }
                 if (!bHasEnemy && Body.LastAttackTarget.IsValid())
                 {
                     ALDCharacter* TargetActor=nullptr;
@@ -2168,16 +2276,12 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
                 }
             }
             const bool bClampedZeroStop=Distance<=0.;
+            // CB-02: the own body is told its dash stopped against the enemy right ahead (owner-only cue).
+            if (bClampedZeroStop && bInnate && PlannedDistance>0.) { Body.Cues.LastDashStoppedAtMs=Now; }
             int64 DashDurationMs=bClampedZeroStop ? 1
                 : PlannedDistance>0. && Distance<PlannedDistance
                     ? FMath::Max<int64>(1,FMath::RoundToInt64(double(Effect.DurationMs)*(Distance/PlannedDistance)))
                     : Effect.DurationMs;
-            // stat_scale flight_speed (rule B): a skill's dash covers its distance that much faster.
-            if (!bInnate && !bClampedZeroStop && Terms.TravelSpeedBonusCmPerSec>0. && DashDurationMs>0)
-            {
-                const double Speed=Distance*1000./double(DashDurationMs);
-                DashDurationMs=FMath::Max<int64>(1,FMath::RoundToInt64(Distance*1000./(Speed+Terms.TravelSpeedBonusCmPerSec)));
-            }
             if (!bClampedZeroStop)
             {
                 const double Seconds=double(DashDurationMs)/1000.;
@@ -2205,7 +2309,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             const bool bCrashDash=!FlightAmps.IsEmpty();
             FLDCombatShoveTerms Shove;
             if (!bInnate && !ShoveTermsOf(Body,Source,Shove,Error)) { return false; }
-            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Trains.IsEmpty() || !Shove.Shoves.IsEmpty();
+            Shove.PushScaleBp=Terms.PushScaleBp;
+            Shove.PushAddCm=Terms.PushAddCm;
+            const bool bCards=!Resets.IsEmpty() || !Hastes.IsEmpty() || !Phases.IsEmpty() || !Rams.IsEmpty() || !Trains.IsEmpty()
+                || !Shove.Shoves.IsEmpty();
             // 碰碰车: the innate D dash knocks the contenders it runs into (ResolveDashContacts).
             const bool bBumper=bInnate && Mode->HasDaily(ELDDailyModifier::Bumper);
             if (bCards || bEmpowerMove || bPierceDash || bCrashDash || bBumper)
@@ -2375,8 +2482,10 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
             { LeapMs=FMath::Max<int64>(1,FMath::RoundToInt64(LeapCm*1000./(LeapCm*1000./double(LeapMs)+Terms.TravelSpeedBonusCmPerSec))); }
             const int64 ReturnMs=LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::ProjectileReturn) ? LeapMs : 0;
             FLDCombatShoveTerms Shove;
-            if (!ShoveTermsOf(Body,Source,Shove,Error)
-                || !StartLeap(Body,Actor,*To,LeapMs,Now,Error,ReturnMs,Source,EffectId,Shove)) { return false; }
+            if (!ShoveTermsOf(Body,Source,Shove,Error)) { return false; }
+            Shove.PushScaleBp=Terms.PushScaleBp;
+            Shove.PushAddCm=Terms.PushAddCm;
+            if (!StartLeap(Body,Actor,*To,LeapMs,Now,Error,ReturnMs,Source,EffectId,Shove)) { return false; }
             break;
         }
         case ELDDemoEffectOp::ControlGuard:
@@ -2488,15 +2597,6 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         {
             Body.DashContact->NativeHit=Template;
             Body.DashContact->NativeHitsRemaining=Pierce ? FMath::Max(Pierce->Count,1) : 1;
-        }
-        // Slingshot: the fling heads where the press aimed (a self skill's raw pointer heading included), not where the
-        // caster happens to face once the pull ends.
-        if (Template.FlingCm>0)
-        {
-            const FVector PressAim=!Action.Direction.IsNearlyZero() ? FVector(Action.Direction)
-                : TargetDef.Mode==ELDDemoTargetMode::Self ? LDCombatSourceRules::PlanarHeading(Action.Target.Direction) : FVector::ZeroVector;
-            Template.FlingHeading=LDCombatSourceRules::CraftDashHeading(PressAim,TargetDef.Mode,ReleaseFoot,FVector(Action.TargetPoint),
-                TargetFoot,Actor.GetActorForwardVector());
         }
         // Source inheritance: every carrier the release leaves settles from this payload (QueueDerived).
         {
@@ -2820,9 +2920,8 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
                 On.SourceMaxHPP2=Template.SourceMaxHPP2;
                 On.OriginCm=TargetFoot;
                 On.Direction=Through;
-                On.SpeedCmPerSec=LDCA::ToDouble(Flight->Target.ProjectileSpeedCmPerSec);
+                LDCombatSourceRules::PierceFlightShape(Flight->Target,Terms,On.SpeedCmPerSec,On.RadiusCm);
                 On.RangeCm=Left;
-                On.RadiusCm=LDCA::ToDouble(Flight->Target.ProjectileRadiusCm);
                 On.AdvancedThroughMs=NowMs;
                 On.SlowBp=Template.SlowBp;
                 On.SlowDurationMs=Template.SlowDurationMs;

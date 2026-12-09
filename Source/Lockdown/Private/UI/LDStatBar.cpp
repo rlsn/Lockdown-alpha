@@ -145,6 +145,17 @@ int32 ULDStatBar::EffectivePoints(int32 Index) const
     const int32 Pending=(Queued.IsValidIndex(Index)?Queued[Index]:0)+(InFlight.IsValidIndex(Index)?InFlight[Index]:0);
     return FMath::Max(0,Base+Pending);
 }
+FLDProgressionView ULDStatBar::EffectiveView() const
+{
+    FLDProgressionView Out=Latest;
+    Out.StatPoints.Reset();
+    for(int32 Idx=0;Idx<Cells.Num();++Idx)
+    {
+        const int32 Eff=EffectivePoints(Idx);
+        if(Eff>0){Out.StatPoints.Add({Cells[Idx].StatId,Eff});}
+    }
+    return Out;
+}
 int32 ULDStatBar::Waiting() const{return StatAbsSum(Queued)+StatAbsSum(InFlight);}
 int32 ULDStatBar::StagedTotal() const{return StatSum(Draft);}
 ULDCommandButton* ULDStatBar::PlusButton(int32 Index) const{return Cells.IsValidIndex(Index)?Cells[Index].Plus:nullptr;}
@@ -243,17 +254,14 @@ const UWidget* ULDStatBar::Hovered(LDHUD::FActionDetailView& Out) const
     const LDHUD::FStatRowView View=LDHUD::StatRow(*StatOrder[HoveredIndex],CurrentPts,LatestContent);
     const int32 AddStep=ResolveAllocateStep(HoveredIndex,CurrentPts,Available());
     const int32 RefundStep=FMath::Max(1,ResolveRefundStep(HoveredIndex));
-    FLDProgressionView EffectiveProg=Latest;
-    EffectiveProg.StatPoints.Reset();
-    for(int32 Idx=0;Idx<Cells.Num();++Idx)
-    {
-        const int32 Eff=EffectivePoints(Idx);
-        if(Eff>0){EffectiveProg.StatPoints.Add({Cells[Idx].StatId,Eff});}
-    }
+    const FLDProgressionView EffectiveProg=EffectiveView();
     const LDHUD::FStatHoverPreview Preview=LDHUD::StatHoverPreview(*StatOrder[HoveredIndex],CurrentPts,AddStep,RefundStep,
         Gate.bCanRespec,LatestAttributes,*LatestContent,LatestSnapshot,&EffectiveProg,LatestCombat);
     Out.Name=View.Name;
-    Out.Summary=Preview.DeltaSummary+TEXT(" · ")+LDTerms::UnspentPoints(FMath::Max<int64>(0,Available()));
+    // "力道 3 → 4" only: the gains are listed line by line below.
+    FString DeltaHead=Preview.DeltaSummary;
+    Preview.DeltaSummary.Split(TEXT("（"),&DeltaHead,nullptr);
+    Out.Summary=DeltaHead+TEXT(" · ")+LDTerms::UnspentPoints(FMath::Max<int64>(0,Available()));
     TArray<FString> Lines=Preview.AttributeLines;
     if(!Preview.MilestoneProgress.IsEmpty()){Lines.Add(Preview.MilestoneProgress);}
     if(!Preview.MilestoneRule.IsEmpty()){Lines.Add(Preview.MilestoneRule);}
@@ -364,7 +372,7 @@ void ULDStatBar::FinishAllocationDraft(bool bCommit)
     }
     if(!bFits)
     {
-        if(Notify){Notify(TEXT("加点：属性点已变化，本次没有提交。"));}
+        if(Notify){Notify(TEXT("加点：没有提交：属性点已变化。"));}
         return;
     }
     for(int32 Index=0;Index<Points.Num();++Index){Queued[Index]+=Points[Index];}
@@ -507,10 +515,11 @@ bool ULDStatBar::Send(FLDBuildCommand Command)
     {
         UE_LOG(LogLDUI,Error,TEXT("LD_STAT_SUBMIT_UNAVAILABLE The growth build entry is not connected to the stat bar."));
         DropWaiting();
-        if(Notify){Notify(TEXT("成长入口不可用，本次没有提交。"));}
+        if(Notify){Notify(TEXT("没有提交：成长入口不可用。"));}
         return false;
     }
     Command.ExpectedBuildRevision=Latest.BuildRevision;Command.CatalogDigest=Latest.CatalogDigest;
+    PendingKind=Command.Kind;
     // A Listen Host answers inside the submit call, so the pending entry is keyed to the id it will receive first.
     const uint64 Expected=PeekRequestId?PeekRequestId():0;
     const uint32 Before=Answers;PendingRequest=Expected;
@@ -521,7 +530,7 @@ bool ULDStatBar::Send(FLDBuildCommand Command)
         if(PendingRequest==Expected){PendingRequest=0;}
         DropWaiting();
         const FString Why=LDHUD::GrowthReasonText(Reason);
-        if(Notify){Notify(TEXT("加点：没有提交：")+(Why.IsEmpty()?FString(TEXT("原因未知")):Why));}
+        if(Notify){Notify(PendingPrefix()+TEXT("没有提交：")+(Why.IsEmpty()?FString(TEXT("原因未知")):Why));}
         return false;
     }
     if(Answers==Before){PendingRequest=Request;}
@@ -538,10 +547,13 @@ void ULDStatBar::ShowFinal(const FLDBuildReceipt& Receipt)
         AwaitSince=UiNow();
         if(AllocationApplied&&LDHUD::AppliedStatFeedback(Receipt,LatestMatch,LatestLife,Request,Cells.Num()))
         {AllocationApplied(Receipt);}
+        // A single-stat refund names what came back (a respec's own line, FB-04).
+        if(Receipt.Kind==ELDBuildCommandKind::Respec&&Receipt.PointsRefunded>0&&Notify)
+        {Notify(LDTerms::StatRefunded(Receipt.PointsRefunded,Receipt.UnspentPointsAfter));}
         return;
     }
     DropWaiting();
-    if(Notify){Notify(TEXT("加点：")+LDHUD::BuildReceiptText(Receipt,LatestContent));}
+    if(Notify){Notify((Receipt.Kind==ELDBuildCommandKind::Respec?FString(TEXT("退点：")):FString(TEXT("加点：")))+LDHUD::BuildReceiptText(Receipt,LatestContent));}
 }
 // The pending entry clears exactly when the controller releases its in-flight request (like the storage's).
 void ULDStatBar::HandleSubmit(const FLDSubmitResult& Result)
@@ -554,15 +566,15 @@ void ULDStatBar::HandleSubmit(const FLDSubmitResult& Result)
     case ELDAdmissionStatus::AdmissionRejected:
         if(Result.bSequenceReserved){return;}
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(TEXT("加点：没有受理：")+LDHUD::GrowthReasonText(LDGrowthWire::Reason(Result.Reason)));}
+        if(Notify){Notify(PendingPrefix()+TEXT("没有受理：")+LDHUD::GrowthReasonText(LDGrowthWire::Reason(Result.Reason)));}
         return;
     case ELDAdmissionStatus::Final:
         if(Result.bHasBuildReceipt){ShowFinal(Result.BuildReceipt);return;}
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(TEXT("加点：请求已结束，请以当前状态为准。"));}
+        if(Notify){Notify(PendingPrefix()+TEXT("请求已结束。"));}
         return;
     default:
-        if(Notify){Notify(TEXT("加点：无法识别服务器的答复，请以当前状态为准。"));}
+        if(Notify){Notify(PendingPrefix()+TEXT("无法识别服务器的答复。"));}
         return;
     }
 }
@@ -576,17 +588,17 @@ void ULDStatBar::HandleReceipt(const FLDBuildReceiptQueryResult& Result)
     case ELDReceiptLookup::Final:
         if(Result.bHasReceipt){ShowFinal(Result.Receipt);return;}
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(TEXT("加点：回执缺少结果，请以当前状态为准。"));}
+        if(Notify){Notify(PendingPrefix()+TEXT("回执缺少结果。"));}
         return;
     case ELDReceiptLookup::ReceiptExpired:
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(TEXT("加点：回执已过期，请以当前状态为准。"));}
+        if(Notify){Notify(PendingPrefix()+TEXT("回执已过期。"));}
         return;
     case ELDReceiptLookup::NotFound:
-        if(Notify){Notify(TEXT("加点：服务器没有找到这次请求，请以当前状态为准。"));}
+        if(Notify){Notify(PendingPrefix()+TEXT("服务器没有找到这次请求。"));}
         return;
     default:
-        if(Notify){Notify(TEXT("加点：回执查询无效，请以当前状态为准。"));}
+        if(Notify){Notify(PendingPrefix()+TEXT("回执查询无效。"));}
         return;
     }
 }

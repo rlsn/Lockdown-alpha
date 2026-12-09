@@ -2,6 +2,7 @@
 #include "Core/LDLog.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDTerms.h"
+#include "UI/LDWorkshopModel.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Framework/LDPlayerController.h"
 #include "Framework/LDBuildBlueprintComponent.h"
@@ -56,6 +57,9 @@ void ULDChoicesPanel::Present(const FLDProgressionView& View,uint32 Match,uint32
     const FLDDemoContentDefinitions* Content,const LDHUD::FSlotKeys& Keys)
 {
     SlotKeys=Keys;
+    // A later build command voids the last purchase's or sale's undo (the server keeps one undo, spec §3.13): say so once.
+    if(UndoSentRevision!=0&&View.BuildRevision>UndoSentRevision){UndoSentRevision=0;}
+    else{Tell(LDWorkshop::UndoLapsedLine(Latest,View,Content));}
     Latest=View;LatestMatch=Match;LatestLife=Life;LatestStage=Stage;LatestContent=Content;
     Gate=Usable()?LDHUD::BuildGate(Stage,LifePhase):LDHUD::FBuildGateView();
 }
@@ -89,6 +93,7 @@ bool ULDChoicesPanel::PickCard(const FGuid& Offer,int32 Index,bool bInstall,ELDD
     if(!FLDDefinitionWire::Encode(Id,Command.Option)){Tell(TEXT("没有提交：这张牌的标识无效。"));return false;}
     // Installed in the same commit on its suggested place when there is one and a slot is free; the library keeps it otherwise.
     FLDCardTarget Target;
+    PickedToBag=bInstall&&LatestContent&&LDHUD::WorkshopFull(Latest,LatestContent)?Id:NAME_None;
     if(bInstall&&LatestContent&&!LDHUD::WorkshopFull(Latest,LatestContent)
         &&LDProgression::DefaultCardTarget(*LatestContent,LDProgression::BuildFromView(*LatestContent,Latest),Id,Target))
     {
@@ -102,10 +107,19 @@ bool ULDChoicesPanel::PickCardOn(const FGuid& Offer,int32 Index,uint8 SlotIndex,
 {
     FLDBuildCommand Command;
     if(!CardOfferCommand(ELDBuildCommandKind::PickCard,Offer,Command)){return false;}
+    // Only a pick that may go out resets the marker: a press refused while one is pending keeps that one's receipt line.
+    PickedToBag=NAME_None;
     const TArray<FName>& Options=OfferOf(Offer)->Options;
     if(!Options.IsValidIndex(Index)){return false;}
     const FName Id=Options[Index];
     if(!FLDDefinitionWire::Encode(Id,Command.Option)){Tell(TEXT("没有提交：这张牌的标识无效。"));return false;}
+    // A full build installs nothing new: the pick (an element card's too, after its choice) goes to the bag (FB-02).
+    if(LatestContent&&LDHUD::WorkshopFull(Latest,LatestContent))
+    {
+        PickedToBag=Id;
+        LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+        return Send(Command);
+    }
     if(SlotIndex==BodySlot)
     {
         Command.bInstallIfPossible=true;Command.CardTarget=ELDCardTargetKind::Body;Command.Element=Element;
@@ -225,14 +239,17 @@ bool ULDChoicesPanel::UndoLast()
     if(Latest.UndoKind==ELDBuildCommandKind::None){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::NothingToUndo));return false;}
     FLDBuildCommand Command;
     Command.Kind=ELDBuildCommandKind::Undo;
-    return Send(Command);
+    // Set before the send: a Listen Host answers inside it. A send that does not go clears it again.
+    UndoSentRevision=Latest.BuildRevision;
+    if(!Send(Command)){UndoSentRevision=0;return false;}
+    return true;
 }
 bool ULDChoicesPanel::Send(FLDBuildCommand Command)
 {
     if(!SubmitBuild)
     {
         UE_LOG(LogLDUI,Error,TEXT("LD_GROWTH_SUBMIT_UNAVAILABLE The growth build entry is not connected to this panel."));
-        Tell(TEXT("成长入口不可用，本次没有提交。"));return false;
+        Tell(TEXT("没有提交：成长入口不可用。"));return false;
     }
     Command.ExpectedBuildRevision=Latest.BuildRevision;Command.CatalogDigest=Latest.CatalogDigest;
     // A Listen Host answers inside the submit call, so the pending entry is keyed to the id it will receive first.
@@ -259,6 +276,14 @@ void ULDChoicesPanel::FinishRequest()
 void ULDChoicesPanel::ShowFinal(const FLDBuildReceipt& Receipt)
 {
     ResultLine=LDHUD::BuildReceiptText(Receipt,LatestContent,SlotKeys);
+    // A pick meant for a place that went to the bag on a full build says why, and how a replace works (FB-02).
+    if(Receipt.Header.Outcome==ELDReceiptOutcome::Applied&&Receipt.Kind==ELDBuildCommandKind::PickCard&&!Receipt.bCardInstalled
+        &&!PickedToBag.IsNone()&&Receipt.CardId==PickedToBag&&Receipt.InstallStoredReason==0)
+    {
+        ResultLine=LDTerms::CardStoredFull(LDHUD::ContentName(LatestContent,Receipt.CardId.ToString()),Latest.CardCapacity);
+    }
+    PickedToBag=NAME_None;
+    if(Receipt.Kind==ELDBuildCommandKind::Undo&&Receipt.Header.Outcome!=ELDReceiptOutcome::Applied){UndoSentRevision=0;}
     // A refusal gets its cue; an applied command sounds its own now that the server confirmed it.
     LDWidgets::PlayCue(this,Receipt.Header.Outcome!=ELDReceiptOutcome::Applied?ELDAudioCue::UIReject:LDHUD::BuildAppliedCue(Receipt.Kind));
 }
@@ -272,13 +297,15 @@ void ULDChoicesPanel::HandleSubmit(const FLDSubmitResult& Result)
     {
     case ELDAdmissionStatus::AcceptedPending: return;
     case ELDAdmissionStatus::AdmissionRejected:
+        // Only an undo that went through masks its own lapse notice.
+        UndoSentRevision=0;
         ResultLine=TEXT("没有受理：")+LDHUD::GrowthReasonText(LDGrowthWire::Reason(Result.Reason));
         if(Result.bSequenceReserved){Tell(ResultLine);ResultLine.Reset();return;}
         break;
     case ELDAdmissionStatus::Final:
-        if(Result.bHasBuildReceipt){ShowFinal(Result.BuildReceipt);}else{ResultLine=TEXT("请求已结束，请以当前状态为准。");}
+        if(Result.bHasBuildReceipt){ShowFinal(Result.BuildReceipt);}else{UndoSentRevision=0;ResultLine=TEXT("请求已结束。");}
         break;
-    default: Tell(TEXT("无法识别服务器的答复，请以当前状态为准。"));return;
+    default: UndoSentRevision=0;Tell(TEXT("无法识别服务器的答复。"));return;
     }
     FinishRequest();
 }
@@ -290,11 +317,11 @@ void ULDChoicesPanel::HandleReceipt(const FLDBuildReceiptQueryResult& Result)
     {
     case ELDReceiptLookup::Pending: return;
     case ELDReceiptLookup::Final:
-        if(Result.bHasReceipt){ShowFinal(Result.Receipt);}else{ResultLine=TEXT("回执缺少结果，请以当前状态为准。");}
+        if(Result.bHasReceipt){ShowFinal(Result.Receipt);}else{UndoSentRevision=0;ResultLine=TEXT("回执缺少结果。");}
         break;
-    case ELDReceiptLookup::ReceiptExpired: ResultLine=TEXT("回执已过期，请以当前状态为准。");break;
-    case ELDReceiptLookup::NotFound: Tell(TEXT("服务器没有找到这次请求，请以当前状态为准。"));return;
-    default: Tell(TEXT("回执查询无效，请以当前状态为准。"));return;
+    case ELDReceiptLookup::ReceiptExpired: UndoSentRevision=0;ResultLine=TEXT("回执已过期。");break;
+    case ELDReceiptLookup::NotFound: UndoSentRevision=0;Tell(TEXT("服务器没有找到这次请求。"));return;
+    default: UndoSentRevision=0;Tell(TEXT("回执查询无效。"));return;
     }
     FinishRequest();
 }

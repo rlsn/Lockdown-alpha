@@ -639,10 +639,23 @@ public:
                 if(Ring&&Ring->IsOpen()&&Once(Now,3,5.)){PC.HUDUI->ToggleWorkshop();}
                 return InPhase(PC,ELDMatchPhase::Development)&&Settled(Now,7.);
             },45.});
+        // The build page's stats tab in the field (PV-03): every attribute with its sources, the attack row's waterfall pinned.
+        Pages.Add({TEXT("Match_FieldStats"),[this](ALDPlayerController& PC,double Now)
+            {
+                ULDWorkshop* Workshop=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                if(!Workshop){return false;}
+                if(!Workshop->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
+                if(Workshop->IsOpen()&&Once(Now,1,.5)){Workshop->ProbeClick(ULDWorkshop::EHit::Tab,INDEX_NONE,int32(ULDWorkshop::ETab::Stats));}
+                // Row 3 is 攻击力 (生存 holds 生命, 回血, 抗性).
+                if(Workshop->IsOpen()&&Once(Now,2,1.)){Workshop->ProbeClick(ULDWorkshop::EHit::Sheet,INDEX_NONE,3);}
+                return Workshop->IsOpen()&&Settled(Now,2.);
+            },20.});
         // A real death: the level-1 host, not invulnerable, stands in DEV ownerless fire and miasma at its feet until it
         // falls; the death banner, the damage recap and the spawn choice follow from the authority.
         Pages.Add({TEXT("Match_Death"),[this](ALDPlayerController& PC,double Now)
             {
+                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                if(Ring&&Ring->IsOpen()&&Once(Now,40)){Ring->ProbeClick(ULDWorkshop::EHit::Tab,INDEX_NONE,int32(ULDWorkshop::ETab::Offers));PC.HUDUI->ToggleWorkshop();}
                 if(PC.OwnerState.LifePhase==ELDLifePhase::Dead){return Settled(Now,1.)&&Now-DeadAt>=1.5;}
                 DeadAt=Now;
                 for(int32 Try=0;Try<30;++Try)
@@ -699,7 +712,10 @@ public:
             {
                 UWidget* Slot=PC.HUDUI&&PC.HUDUI->WidgetTree?PC.HUDUI->WidgetTree->FindWidget(TEXT("HUDActionQ")):nullptr;
                 if(!Slot){return false;}
-                if(Once(Now,0)){PC.HUDUI->ProbeHover(Slot);}
+                // A full build first, so Q is a learned skill whose formula has attribute terms to colour.
+                if(Once(Now,0)){HeldAt=Now;Dev(PC,ELDDevTestOp::ApplyBreakoutPreset,0,TEXT("breakout_blood_bull"));}
+                if(Now-HeldAt<1.5){return false;}
+                if(Once(Now,1)){PC.HUDUI->ProbeHover(Slot);}
                 return Settled(Now,1.2);
             },15.});
         Pages.Add({TEXT("Match_SkillHoverAlt"),[this](ALDPlayerController& PC,double Now)
@@ -711,6 +727,65 @@ public:
             {
                 if(Once(Now,0)){Key(PC,EKeys::LeftAlt,false);if(PC.HUDUI){PC.HUDUI->ProbeHover(nullptr);}}
                 return Settled(Now,.6);
+            },10.,false});
+        // A crowded fight with statuses on every side: the invulnerable host jumps into the middle of the nearest camp and
+        // strikes one member (the camp answers), then lays a puddle, a fire and a miasma under the crowd, so the camp members
+        // and the own body carry elements, burns and control; the pointer then rests on one camp member (its full label)
+        // while the others stay unfocused.
+        Pages.Add({TEXT("Match_Crowd"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)){HeldAt=-1.;}
+                const APawn* Self=PC.GetPawn();
+                if(!Self||!PC.Navigation||!InPhase(PC,ELDMatchPhase::Development)){return false;}
+                const ALDCharacter* Nearest=nullptr;double Best=TNumericLimits<double>::Max();
+                for(TActorIterator<ALDCampMemberCharacter> It(PC.GetWorld());It;++It)
+                {
+                    if(It->IsHidden()){continue;}
+                    const double Distance=FVector::DistSquared2D(It->GetActorLocation(),Self->GetActorLocation());
+                    if(Distance<Best){Best=Distance;Nearest=*It;}
+                }
+                if(!Nearest){return false;}
+                // The camp's middle: its members within reach of the nearest one.
+                FVector Middle=FVector::ZeroVector;int32 Members=0;
+                for(TActorIterator<ALDCampMemberCharacter> It(PC.GetWorld());It;++It)
+                {
+                    if(!It->IsHidden()&&FVector::Dist2D(It->GetActorLocation(),Nearest->GetActorLocation())<700.){Middle+=It->GetActorLocation();++Members;}
+                }
+                Middle/=FMath::Max(1,Members);
+                if(HeldAt<0.)
+                {
+                    if(FVector::Dist2D(Self->GetActorLocation(),Middle)<=420.){HeldAt=Now;return false;}
+                    // The middle itself may hold no standable surface (a camp prop): the next tries step around it.
+                    static const FVector Around[]={FVector(60,0,0),FVector(0,160,0),FVector(-160,0,0),FVector(0,-160,0),FVector(240,0,0),FVector(0,260,0)};
+                    for(int32 Try=0;Try<UE_ARRAY_COUNT(Around);++Try)
+                    {
+                        if(Once(Now,1+Try,.2+Try*1.5))
+                        {
+                            ELDGrowthReason Reason=ELDGrowthReason::None;
+                            PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,Middle+Around[Try]+FVector(0,0,120));
+                        }
+                    }
+                    return false;
+                }
+                FVector2D Screen;
+                const bool bOnScreen=PC.ProjectWorldLocationToScreen(Nearest->GetActorLocation(),Screen);
+                if(Once(Now,10)&&bOnScreen){PC.Navigation->DevSetPointer(Screen);PC.Navigation->ClickMove();}
+                // One DEV command in flight at a time: each follows the last by its own delay.
+                if(Now-HeldAt>=1.f&&Once(Now,11)){Dev(PC,ELDDevTestOp::SpawnGroundState,int64(ELDGroundStateKind::Puddle));}
+                if(Now-HeldAt>=2.2f&&Once(Now,12)){Dev(PC,ELDDevTestOp::SpawnGroundState,int64(ELDGroundStateKind::Fire));}
+                if(Now-HeldAt>=3.4f&&Once(Now,13)){Dev(PC,ELDDevTestOp::SpawnGroundState,int64(ELDGroundStateKind::Miasma));}
+                if(Now-HeldAt>=4.6&&bOnScreen){PC.Navigation->DevSetPointer(Screen);}
+                return Now-HeldAt>=5.4;
+            },60.});
+        Pages.Add({TEXT("Match_CrowdEnd"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0))
+                {
+                    HeldAt=-1.;
+                    if(PC.Navigation){PC.Navigation->DevSetPointer(TOptional<FVector2D>());}
+                    Dev(PC,ELDDevTestOp::ClearGroundStates,0);
+                }
+                return Settled(Now,1.);
             },10.,false});
         FieldSite(TEXT("Match_Airdrop"),[](const FLDPublicMatchView& View,FVector& Site)
             {Site=View.Airdrop.PositionCm;return View.Airdrop.Phase==ELDAirdropPhase::Announced||View.Airdrop.Phase==ELDAirdropPhase::Landed;},40.);

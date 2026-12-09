@@ -36,7 +36,9 @@ namespace LDObservation
     // 33 optionally carries damage for a visible hit on an unlimited-health VFX test target.
     // 34 carries a successful cleanse independently of other body events.
     // 35 carries field pickup kinds and the observer's active runes.
-    constexpr uint32 Schema = 35;
+    // 36 adds the ControlImmune/PushSteady cue flags (also own) and the Resisted body event (ST-01), and the Immune body
+    // event (ST-02).
+    constexpr uint32 Schema = 36;
     constexpr uint8 RuneSightFlag = 1U << uint8(ELDFieldPickupKind::Stealth);
     constexpr uint8 RuneStealthBrokenFlag = 1U;
     constexpr uint8 RuneFlagsMask = (1U << (uint8(ELDFieldPickupKind::Damage) + 1)) - 1;
@@ -59,10 +61,12 @@ namespace LDObservation
     enum ECreationCue : uint8 { CueMoved = 1, CueRebound = 2, CueAttached = 3, CueZapped = 4 };
     constexpr uint8 MaxCreationCue = CueZapped;
     // FLDObservedUnitView::EventCue, a body event without a hit: turned back by a reflect stance; claimed by an attaching
-    // release. Each shows for RecentHitWindowMs.
-    enum EBodyEvent : uint8 { EventRebound = 1, EventAttached = 2 };
-    constexpr uint8 MaxBodyEvent = EventAttached;
-    // Presented by SetBodyEvent with its own timestamp, so a rebound or attachment cannot hide a cleanse.
+    // release; a hard control or push resisted (cut short or refused by diminishing returns, the control budget or a steady
+    // stance; ST-01); a hostile hit nullified by respawn protection (ST-02: nothing harmed, so no hit cue). Each shows for
+    // RecentHitWindowMs.
+    enum EBodyEvent : uint8 { EventRebound = 1, EventAttached = 2, EventResisted = 4, EventImmune = 5 };
+    constexpr uint8 MaxBodyEvent = EventImmune;
+    // Presented by SetBodyEvent with its own timestamp, so a rebound or attachment cannot hide a cleanse. Never an EventCue.
     constexpr uint8 EventCleansed = 3;
     // Square display cells sampled over the native ground bounds with padding as needed. Low bit first.
     constexpr int32 CoverageWidth = 512;
@@ -100,8 +104,12 @@ namespace LDObservation
     enum EField : uint32 { Identity = 1, Level = 2, Health = 4, Momentum = 8, Statuses = 16, Actives = 64, DummyHitDamage = 128 };
     // FLDObservedUnitView::CueFlags. CommitWindup: the current cue is a windup with an approved committing start (C-09), shown
     // until its release. ProtoAgencyGuard: a contender in its C-10 prototype guard (only with -LDProtoAgency on the server).
-    enum ECueFlags : uint8 { CommitWindup = 1, ProtoAgencyGuard = 2 };
-    constexpr uint8 CueFlagsMask = CommitWindup | ProtoAgencyGuard;
+    // ControlImmune: the body is inside its hard-control budget immunity; PushSteady: it is steady against pushes after a
+    // displacement chain (ST-01). Any body kind; also the observer's own OwnProtoFlags.
+    enum ECueFlags : uint8 { CommitWindup = 1, ProtoAgencyGuard = 2, ControlImmune = 4, PushSteady = 8 };
+    constexpr uint8 CueFlagsMask = CommitWindup | ProtoAgencyGuard | ControlImmune | PushSteady;
+    // The bits FLDWorldView::OwnProtoFlags may carry about the observer's own body.
+    constexpr uint8 OwnFlagsMask = ProtoAgencyGuard | ControlImmune | PushSteady;
     // The public elements of one skill or cast in a byte: its main element (ELDDemoElement 1..5, 0 = none) in bits 0..2 and
     // every other element it carries at bit 2 + element. Never the cards that bring them (LDCastLook::ElementsOf).
     inline uint8 MainElementOf(uint8 Packed) { return Packed & 7; }
@@ -375,7 +383,7 @@ struct LOCKDOWN_API FLDWorldView
     UPROPERTY() TArray<FLDObservedRecoveryOrb> RecoveryOrbs;
     UPROPERTY() TArray<FName> WitnessedEmptyCamps;
     UPROPERTY() TArray<FLDObservedIncomingLock> IncomingLocks;
-    // The observer's own LDObservation::ProtoAgencyGuard (C-10 prototype only); 0 otherwise.
+    // The observer's own LDObservation::OwnFlagsMask bits: the C-10 prototype guard, control immunity, push steadiness.
     UPROPERTY() uint8 OwnProtoFlags = 0;
     UPROPERTY() uint8 OwnRuneFlags = 0;
     // Not on the wire: the bytes this view took when a connection delivered it; 0 for a view built or delivered locally.

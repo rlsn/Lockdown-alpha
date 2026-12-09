@@ -60,6 +60,22 @@ private:
     TMap<FName, int32> AbilityNameIndex, CardNameIndex, MonsterNameIndex, CampAnchorIndex;
 };
 
+// What the release compile reads from the catalog: the server's indexed snapshot, or the plain definitions the client's
+// preview holds (docs/systems/SKILL_ARCHITECTURE.md, one compile for execution and preview).
+class LOCKDOWN_API FLDCompileContent
+{
+public:
+    FLDCompileContent(const FLDDemoContentSnapshot& In) : Definitions(In.Get()), Snapshot(&In) {}
+    explicit FLDCompileContent(const FLDDemoContentDefinitions& In) : Definitions(In) {}
+    const FLDDemoContentDefinitions& Get() const { return Definitions; }
+    bool FindAbilityByName(FName Id, const FLDDemoAbilityDefinition*& Out, FString& Error) const;
+    bool FindCardByName(FName Id, const FLDDemoCardDefinition*& Out, FString& Error) const;
+
+private:
+    const FLDDemoContentDefinitions& Definitions;
+    const FLDDemoContentSnapshot* Snapshot = nullptr;
+};
+
 class LOCKDOWN_API FLDDemoPreparedContent
 {
 public:

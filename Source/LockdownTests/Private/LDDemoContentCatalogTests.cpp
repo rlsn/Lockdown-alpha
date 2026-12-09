@@ -1019,8 +1019,8 @@ bool FLDDemoContentDisplayStringTableTest::RunTest(const FString& Parameters)
     // One row per definition (character, actives, stats, cards, final mods, monsters, recipes) and per native status: statuses 1..6, 9, 10
     // and 12..14 (7, 8 and 11 are retired), the #112 C2 knockback (a breach shows as exposed), the two #147 statuses
     // (silence, burn), attack_slowed (#198 retires cowering and contact_guard), the wet, electrified (shock) and braced states,
-    // the P4 chilled and rotten, plus the two camp-only enrage and guarding states.
-    const int32 Statuses = 6 + 5 + 1 + 2 + 1 + 3 + 2 + 2;
+    // the P4 chilled and rotten, the two camp-only enrage and guarding states, and the six ST-03 owner-only windows.
+    const int32 Statuses = 6 + 5 + 1 + 2 + 1 + 3 + 2 + 2 + 6;
     TestEqual(TEXT("Every approved content and status identity is displayed"), Definitions.Display.Num(),
         1 + Definitions.Abilities.Num() + Definitions.Stats.Num() + Definitions.Cards.Num() + Definitions.Monsters.Num()
         + Definitions.Recipes.Num() + Statuses);

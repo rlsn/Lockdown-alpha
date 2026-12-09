@@ -14,6 +14,8 @@ class UBorder;
 class UHorizontalBox;
 class UCanvasPanelSlot;
 class UTextBlock;
+class URichTextBlock;
+class UDataTable;
 class UImage;
 class UProgressBar;
 class ULDPaintLayer;
@@ -36,11 +38,13 @@ struct FLDDemoContentDefinitions;
 class UTexture2D;
 
 // One own status as painted over the own overhead bars (ULDWorldLabels): its tone rim, glyph (shown without an imported
-// picture), stacks over 1, and the remaining fraction of a timed status (-1 for none). ViewIndex is its LDHUD::SelfIcons entry.
+// picture), stacks over 1, and the remaining fraction of a timed status (-1 for none). ViewIndex is its LDHUD::SelfIcons entry;
+// StatusId its status (0 for a recovery), which gives its tone and its element disc (LDWorldLabels::StatusTone).
 struct FLDOwnStatusMark
 {
     FString Glyph;
     bool bPositive=true;
+    uint8 StatusId=0;
     uint8 Stacks=1;
     float Remaining=-1.f;
     int32 ViewIndex=INDEX_NONE;
@@ -321,6 +325,7 @@ private:
     // APP_SPEC §6: the field death's spawn choice inside the death panel, one row per candidate (the chosen one lit); an owner
     // intent the server decides (ALDPlayerController::SubmitSpawnChoice). The panel's ring counts the wait.
     UPROPERTY() TObjectPtr<UWidget> SpawnChoicePanel;
+    UPROPERTY() TObjectPtr<UTextBlock> SpawnChoiceTitle;
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> SpawnChoiceButtons;
     bool bSpawnChoiceInFlight=false;
     int32 HoveredSpawn=INDEX_NONE;
@@ -425,6 +430,10 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> ResultSyncText;
     UPROPERTY() TObjectPtr<ULDCommandButton> ReturnButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> LeaveRoomButton;
+    // FL-01: the open personal commission's standing tracker under the phase lines.
+    UPROPERTY() TObjectPtr<UTextBlock> CommissionText;
+    // The Host's 「关闭房间」 ends the room for everyone: the first press arms it until this real time, the second closes.
+    double CloseRoomArmedUntil=-1.;
     // APP_SPEC §6/§7 阵亡画面: one column at the left of centre, no darkening mask: the title, the cause, the ring countdown
     // with its caption (a final-field death comes back at the own entrance), the damage recap, the field spawn choice and
     // 「构筑 [B]」 with the waiting card packs. With the build page open it is a compact plate under the top-centre block.
@@ -568,7 +577,12 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailSummary;
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailBody;
     UPROPERTY() TObjectPtr<UBorder> ActionFormulaPanel;
-    UPROPERTY() TObjectPtr<UTextBlock> ActionFormulaText;
+    UPROPERTY() TObjectPtr<URichTextBlock> ActionFormulaText;
+    // The formula panel's attribute inks (LDHUD::FormulaInkTag rows) and line kinds (LDHUD::FormulaKindTag rows), built at
+    // runtime at the local text scale (FormulaFont is that size's plain font, which the panel's wrapping measures).
+    UPROPERTY() TObjectPtr<UDataTable> ActionFormulaStyles;
+    FSlateFontInfo FormulaFont;
+    void BuildFormulaStyles(float TextScale);
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailFooter;
     // The explanation's placed box (HUD local), invalid while none shows: the personal lane yields above it.
     FBox2D ExplainBox=FBox2D(ForceInit);
@@ -581,7 +595,8 @@ private:
     UPROPERTY() TObjectPtr<UBorder> PromptFrame;
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> PromptSlot;
     // APP_SPEC §7 通知三层 ②: the personal lane right above the action bar's stack. One column, the newest at the bottom; when
-    // it is full the oldest leaves first, and a line already shown counts up (×N) on its own row instead of a new one. Each
+    // it is full the oldest row of the lowest keep rank leaves (LDHUD::LaneEvictIndex) or the incoming line is not told, and a
+    // line already shown counts up (×N) and moves to the newest row instead of taking a new one. Each
     // row is a lead block (the tone's ink, or a first-match hint's key cap) and one line on an ink slab (local real time).
     // Layer ① is PaintMoments (stage title card, own K.O., the winner moment), layer ③ the event feed.
     enum class ENoticeTone : uint8 { Info, Gain, Milestone, Reject, Guide, Card };
@@ -611,6 +626,8 @@ private:
     // The action bar's stack (stat bar, life line, band): the lane stands on it.
     UPROPERTY() TObjectPtr<UWidget> BandStackBox;
     void PushNotice(const FString& Text,ENoticeTone Tone=ENoticeTone::Info,const FString& Lead=FString());
+    // The build page's lines (Workshop, Storage, Choices, StatBar): a 没有提交 line is a refusal, the rest plain.
+    void PushBuildNotice(const FString& Text);
     void PresentPersonalLane(double UiNow,bool bShown);
     // 首局引导 (LDFirstMatchGuide): each hint once per match while the guide is active; the Results phase seen once per match.
     uint32 GuideMatch=0;

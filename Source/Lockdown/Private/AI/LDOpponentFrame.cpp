@@ -443,9 +443,10 @@ bool ReadOwnCombat(const FLDCombatOwnerView& Combat, int64 NowMs, FLDOpponentSel
         const bool bCharged = LDCombatSourceRules::ChargesReady(Entry.ReadyAtMs, NowMs, Entry.Charges, Entry.CooldownMs) > 0;
         const bool bSilenced = Entry.SourceKind == ELDCombatSourceKind::Learned && SilencedUntilMs > NowMs;
         Source.bReady = Entry.Unavailable == ELDCombatReject::None && bCharged && !bSilenced;
-        // The view keeps a cooling learned skill pressable only inside its blink_back window.
+        // The view keeps a cooling learned skill pressable inside its blink_back window (or its open split dash segment, which
+        // the policy does not press).
         Source.bBlinkBack = Entry.SourceKind == ELDCombatSourceKind::Learned && Entry.Unavailable == ELDCombatReject::None
-            && !bCharged && !bSilenced;
+            && !bCharged && !bSilenced && Entry.SplitLeft == 0;
         Source.RangeCm = Entry.RangeCm;
         Source.MomentumCostP2 = Entry.MomentumCostP2;
         Out.Sources.Add(MoveTemp(Source));

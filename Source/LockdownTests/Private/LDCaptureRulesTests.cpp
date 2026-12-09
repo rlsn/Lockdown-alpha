@@ -886,6 +886,19 @@ bool FLDCaptureSessionTest::RunTest(const FString& Parameters)
 
     // A guest still disconnected at the return cannot resume into the Lobby, so it must not hold a seat there.
     Mode->FindContender(GuestId)->bDisconnected = true;
+    // FL-09: a disconnected human holds neither the rest's early end nor the hotspot vote's.
+    {
+        int32 RestHumans = 0, VoteHumans = 0, Voted = 0;
+        Mode->RestReady.Reset();
+        Mode->RestReady.Add(Mode->ContenderId(Host));
+        Mode->CountDailyVoters(VoteHumans, Voted);
+        TestTrue(TEXT("A disconnected guest does not hold the rest's early end"), Mode->RestReadyAgreed(RestHumans) && RestHumans == 1);
+        TestEqual(TEXT("A disconnected guest is not counted as a voter"), VoteHumans, 1);
+        Mode->FindContender(GuestId)->bDisconnected = false;
+        TestFalse(TEXT("A connected guest still has to ready"), Mode->RestReadyAgreed(RestHumans));
+        Mode->FindContender(GuestId)->bDisconnected = true;
+        Mode->RestReady.Reset();
+    }
     Request.Key.RequestSequence = 6;
     Request.Command = ELDSessionCommand::ReturnToLobby;
     Request.ExpectedResult = FGuid::NewGuid();

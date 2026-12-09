@@ -16,9 +16,10 @@ struct FLDDemoWorldGeometry;
 // opposite the High camp (both coordinate signs flipped around the flagpole) other than the previous segment's Elite camp,
 // or among all Elite camps but the previous one when that quadrant has none. The draws come from a server-only seed and
 // are fixed once revealed. A marker binds the real camp: the first contender who
-// clears it (its clearing death's credit owner) while it is revealed takes it once; a camp already cleared at the reveal
-// waits for its ordinary refresh. Markers that nobody took expire at the segment end (the following rest); the final
-// field has none.
+// clears it (its clearing death's credit owner) while it is revealed takes it once; a clear that credits no contender of
+// the match voids the marker at once (it expires, like a commission route someone else cleared); a camp already cleared at
+// the reveal waits for its ordinary refresh. Markers that nobody took expire at the segment end (the following rest); the
+// final field has none.
 namespace LDFieldMarkers
 {
     struct FCandidate
@@ -95,6 +96,8 @@ struct LOCKDOWN_API FLDFieldMarkerState
     const FLDFieldMarker* OpenMarkerFor(FName CampId, int64 NowMs) const;
     // Revealed -> Claimed by Contender; false in any other phase.
     bool Claim(ELDFieldMarkerKind Kind, const FGuid& Contender, int64 NowMs);
+    // Revealed -> Expired: its camp was cleared without a contender to credit. False in any other phase.
+    bool Void(ELDFieldMarkerKind Kind);
     // Segment end (rest entry): every still revealed marker expires; OutExpired lists them.
     void EndSegment(TArray<FLDFieldMarker>& OutExpired);
     const LDFieldMarkers::FCandidate* CampOf(const FLDFieldMarker& Marker) const;

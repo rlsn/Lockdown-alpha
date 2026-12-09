@@ -24,8 +24,9 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
         TEXT("StartedAtMs"),TEXT("OpenAtMs"),TEXT("CircleState"),TEXT("CaptureEpoch"),TEXT("TurfCentreCm"),TEXT("TurfRadiusCm"),
         TEXT("Sprays"),TEXT("ReopenAtMs"),TEXT("ResultId"),TEXT("Airdrop"),TEXT("Leader"),TEXT("Boss"),TEXT("Markers"),TEXT("Timeline"),
         TEXT("Showdown"),TEXT("Gates"),TEXT("Emblems"),TEXT("Scores"),TEXT("Daily"),TEXT("Objective"),TEXT("Lockers")},TEXT("The public flagpole carries only public objective and timeline state"));
-    ExpectStruct(FLDLockerView::StaticStruct(),{TEXT("AnchorId"),TEXT("PositionCm"),TEXT("ClosesAtT"),TEXT("bChanneling")},
-        TEXT("A public locker carries its place, closing time and whether it is held, never who holds it"));
+    // FL-06 B-1: since when it is held gives everyone a real bar; who holds it stays owner-only (FLDOwnerPacingView::bLockerOpening).
+    ExpectStruct(FLDLockerView::StaticStruct(),{TEXT("AnchorId"),TEXT("PositionCm"),TEXT("ClosesAtT"),TEXT("bChanneling"),TEXT("ChannelSinceT")},
+        TEXT("A public locker carries its place, closing time and whether and since when it is held, never who holds it"));
     ExpectStruct(FLDShowdownView::StaticStruct(),{TEXT("bStarted"),TEXT("StartedAtMs"),TEXT("EndsAtMs"),
         TEXT("SprayMs"),TEXT("SprayFloorsMs"),TEXT("DeliverMs"),TEXT("EmblemLifeMs"),TEXT("WinScore")},
         TEXT("The public showdown exposes clocks and the winning score, never hidden contenders or builds"));

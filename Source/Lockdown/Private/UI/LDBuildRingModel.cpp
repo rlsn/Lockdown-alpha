@@ -114,8 +114,8 @@ FString LDBuildRing::BatchSource(const FLDCardOfferView& Offer)
     case ELDCardOfferSource::Rest: case ELDCardOfferSource::RestMechanism: return TEXT("休息");
     case ELDCardOfferSource::PvPKill: case ELDCardOfferSource::Bounty: case ELDCardOfferSource::LeaderBounty: return TEXT("击杀");
     case ELDCardOfferSource::BossKill: case ELDCardOfferSource::BossBuildCard: return TEXT("Boss");
-    case ELDCardOfferSource::Locker: return TEXT("外卖柜");
-    case ELDCardOfferSource::Peddler: return TEXT("货郎");
+    case ELDCardOfferSource::Locker: return LDTerms::Locker;
+    case ELDCardOfferSource::Peddler: return LDTerms::Peddler;
     case ELDCardOfferSource::Arena: return TEXT("擂台");
     case ELDCardOfferSource::MiniFlag: return TEXT("小旗");
     default: return TEXT("野外");
@@ -236,7 +236,7 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             const uint8 Attribute=uint8(Pair.Y);
             const FLDCombatAttributeRowView* Row=In.Attributes->FindByPredicate([Attribute](const FLDCombatAttributeRowView& R){return R.Attribute==Attribute;});
             if(!Row){continue;}
-            const LDHUD::FAttributeRowView Shown=LDHUD::AttributeRow(*Row);
+            const LDHUD::FAttributeRowView Shown=LDHUD::AttributeRow(*Row,Content);
             FDerived& Derived=View.Derived.AddDefaulted_GetRef();
             Derived.Attribute=Attribute;Derived.Name=Shown.Name;Derived.Source=Pair.X;
             Derived.Value=Shown.Value;
@@ -256,7 +256,15 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             FOption& Option=Batch.Options.AddDefaulted_GetRef();
             Option.Id=Id;Option.Name=Face.Name;Option.IconId=Face.IconId;Option.Text=Face.SentencePlain;Option.Form=Face.Form;
             RingTarget(*Content,Build,*Progression,In.Keys,Id,Option.Target,Option.TargetHost);
-            if(Face.Form!=ELDCardForm::Build){Option.bFits=Option.TargetHost!=INDEX_NONE;continue;}
+            // A full build installs nothing new: a click keeps the card in the bag (ULDChoicesPanel::PickCard), so the option
+            // says so instead of naming a place.
+            Option.bToBag=Option.TargetHost!=INDEX_NONE&&View.Capacity>0&&View.Installed>=View.Capacity;
+            if(Face.Form!=ELDCardForm::Build)
+            {
+                Option.bFits=Option.TargetHost!=INDEX_NONE&&!Option.bToBag;
+                if(Option.bToBag){Option.Miss=LDTerms::WorkshopFullHint(View.Capacity);}
+                continue;
+            }
             Option.Needs=LDHUD::CardNeeds(Content,Id);
             const LDHUD::FCraftPreview Preview=LDHUD::CraftPreview(Id,*Progression,Content,In.Stats,In.Keys);
             // The suggested row when it takes the card, else the first that does; with none, the suggested (or first open)
@@ -289,11 +297,14 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
             Item.Name=Face.bKnown?Face.Name:LDHUD::ContentName(Content,Row.DefinitionId.ToString());
             Item.IconId=Face.bKnown?Face.IconId:LDHUD::ContentIconId(Content,Row.DefinitionId.ToString());
             Item.Note=Face.SentencePlain;
+            Item.bAffordable=Item.bSold||In.Unspent>=Item.Price;
         }
         FShopItem& Point=View.Shop.AddDefaulted_GetRef();
         Point.Slot=FLDBuildCommand::ShopSkillPointSlot;Point.Name=TEXT("构筑牌三选一");Point.Price=Shop.SkillPointPrice;
         Point.bSold=Shop.SkillPointsBought>=Shop.SkillPointsMax;
-        Point.Note=FString::Printf(TEXT("整局限购 %d"),FMath::Max(0,Shop.SkillPointsMax-Shop.SkillPointsBought));
+        Point.Note=FString::Printf(TEXT("限购 %d"),FMath::Max(0,Shop.SkillPointsMax-Shop.SkillPointsBought));
+        Point.bFinal=true;
+        Point.bAffordable=Point.bSold||In.Unspent>=Point.Price;
     }
     return View;
 }

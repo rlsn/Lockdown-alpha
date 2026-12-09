@@ -1971,7 +1971,7 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
                 Seen.RemainingMs = uint32(FMath::Clamp<int64>(Lock.RemainingMs, 1, LDObservation::MaxIncomingLockMs));
                 Seen.Ability = Lock.Ability;
             }
-            View.OwnProtoFlags = Combat->IsProtoAgencyGuarded(Observer.ContenderId) ? uint8(LDObservation::ProtoAgencyGuard) : 0;
+            View.OwnProtoFlags = Combat->OwnObservedFlags(Observer.ContenderId);
         }
         Observer.Ledger.RecentTerminations(View.RecentTerminations);
         // Ground states: the observer's own ones, and every other whose centre (or a band's end) it sees, nearest first, at

@@ -10,6 +10,7 @@
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDControlRules.h"
 #include "Combat/LDMomentum.h"
+#include "Combat/LDReleaseQuantity.h"
 #include "Combat/LDTacticalRules.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
@@ -91,7 +92,15 @@ bool LDCombatSourceRules::CardHasteBp(const FLDAttributeProjection& Build, int64
 }
 
 bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op,
-    const FLDDemoContentSnapshot* Content, TArray<FLDPassiveEffectRef>& Out, FString& Error)
+    const FLDDemoContentSnapshot* Snapshot, TArray<FLDPassiveEffectRef>& Out, FString& Error)
+{
+    if (!Snapshot) { return CollectCardEffects(Projection,Op,static_cast<const FLDCompileContent*>(nullptr),Out,Error); }
+    const FLDCompileContent Content(*Snapshot);
+    return CollectCardEffects(Projection,Op,&Content,Out,Error);
+}
+
+bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op,
+    const FLDCompileContent* Content, TArray<FLDPassiveEffectRef>& Out, FString& Error)
 {
     Out.Reset();
     Error.Reset();
@@ -137,10 +146,10 @@ bool LDCombatSourceRules::CollectCardEffects(const FLDAttributeProjection& Proje
 }
 
 bool ALDCombatDirector::CardsOn(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, const FLDCombatSourceRef& Exit,
-    TArray<FLDPassiveEffectRef>& Out, FString& Error) const
+    TArray<FLDPassiveEffectRef>& Out, FString& Error, bool bExitDashes) const
 {
     if (!CollectPassiveEffects(Projection,Op,Out,Error)) { return false; }
-    Out.RemoveAll([&Exit](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Exit); });
+    Out.RemoveAll([&Exit,bExitDashes](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Exit,bExitDashes); });
     return true;
 }
 
@@ -184,28 +193,30 @@ void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 Ar
 {
     using namespace LDCombatCardsDetail;
     Terms.AreaBp=Terms.AreaBp/10000*AreaBp+Terms.AreaBp%10000*AreaBp/10000;
-    FLDDemoTargetDefinition& Target=Terms.Target;
-    if (Target.ProjectileRadiusCm.Numerator>0) { Target.ProjectileRadiusCm=ScaleRational(Target.ProjectileRadiusCm,AreaBp); }
-    if (Target.LineHalfWidthCm.Numerator>0) { Target.LineHalfWidthCm=ScaleRational(Target.LineHalfWidthCm,AreaBp); }
-    // A cone's area is its reach.
-    if (Target.Mode==ELDDemoTargetMode::DirectionCone) { Target.RangeCm=ScaleRational(Target.RangeCm,AreaBp); }
-    for (FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+    const auto Scale=[AreaBp](FLDDemoRational& Cm) { if (Cm.Numerator>0) { Cm=ScaleRational(Cm,AreaBp); } };
+    LDQuantity::ForEachTarget(ELDQty::Area,Terms.Target,Scale);
+    LDQuantity::ForEachEffect(ELDQty::Area,Terms.Values,[&Scale](FLDDemoEffectDefinition&, FLDDemoRational& Cm) { Scale(Cm); });
+    // A pull toward the centre still reaches the centre from the grown edge: it pulls as much farther, and the push it turns
+    // grows by the same length (what the push flings past the pull stays as it was).
+    if (Terms.PullTerms.IsSet() && Terms.PullTerms->bCenterOnly && Terms.PullTerms->DistanceCm.Numerator>0 && AreaBp>10000)
     {
-        const ELDDemoEffectOp Op=Effect.GetOp();
-        const bool bArea=Op==ELDDemoEffectOp::SelfArea || Op==ELDDemoEffectOp::Zone || Op==ELDDemoEffectOp::GroundImpact
-            || Op==ELDDemoEffectOp::ContactTrap || Op==ELDDemoEffectOp::Bag;
-        if (!bArea) { continue; }
-        if (Effect.RadiusCm.Numerator>0) { Effect.RadiusCm=ScaleRational(Effect.RadiusCm,AreaBp); }
-        // An impact's inner ring and a trap's trigger ring grow with it.
-        if ((Op==ELDDemoEffectOp::GroundImpact || Op==ELDDemoEffectOp::ContactTrap) && Effect.DistanceCm.Numerator>0)
-        { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
-        // A creation grows with its area: the bag's body and its length as a wall.
-        if (Op==ELDDemoEffectOp::Bag)
+        const FLDDemoRational Added=ScaleRational(Terms.PullTerms->DistanceCm,AreaBp-10000);
+        Terms.PullTerms->DistanceCm=ScaleRational(Terms.PullTerms->DistanceCm,AreaBp);
+        for (FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
         {
-            if (Effect.DistanceCm.Numerator>0) { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
-            if (Effect.ExtraDistanceCm.Numerator>0) { Effect.ExtraDistanceCm=ScaleRational(Effect.ExtraDistanceCm,AreaBp); }
+            FLDDemoRational& Push=Effect.DistanceCm;
+            if (Effect.GetOp()!=ELDDemoEffectOp::Knockback || Push.Denominator<=0 || Added.Denominator<=0) { continue; }
+            Push=Reduce(Push.Numerator*Added.Denominator+Added.Numerator*Push.Denominator,Push.Denominator*Added.Denominator);
         }
     }
+}
+
+void LDCombatSourceRules::PierceFlightShape(const FLDDemoTargetDefinition& Flight, const FLDCombatActiveTerms& Terms,
+    double& OutSpeedCmPerSec, double& OutRadiusCm)
+{
+    using namespace LDCombatCardsDetail;
+    OutSpeedCmPerSec=Cm(Flight.ProjectileSpeedCmPerSec)+FMath::Max(Terms.TravelSpeedBonusCmPerSec,0.);
+    OutRadiusCm=Cm(Flight.ProjectileRadiusCm)*double(FMath::Max<int64>(Terms.AreaBp,1))/10000.;
 }
 
 ELDCombatElement LDCombatSourceRules::ReleaseElement(const FLDDemoAbilityValues& Values)
@@ -234,13 +245,35 @@ void LDCombatSourceRules::ApplyHomeTurf(FLDCombatActiveTerms& Terms)
     FLDSkillPassiveTerms Grow;
     Grow.PushBp=Grow.HoldBp=Grow.LifeBp=Turf->RatioBp;
     LDSkillCraft::ApplyPassives(Grow,Terms.Target,Terms.Values,Terms.PullTerms);
+    Terms.PushScaleBp=LDCombatCardsDetail::Share(Terms.PushScaleBp,10000+Turf->RatioBp);
+    Terms.PushAddCm*=double(10000+Turf->RatioBp)/10000.;
     ScaleReleaseArea(Terms,10000+Turf->RatioBp);
 }
 
-bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
-    const FLDDemoContentSnapshot* Content, FLDCombatActiveTerms& Terms, FString& Error)
+namespace LDCombatCardsDetail
 {
-    using namespace LDCombatCardsDetail;
+    bool CompileRelease(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
+        const FLDCompileContent* Content, FLDCombatActiveTerms& Terms, FString& Error);
+}
+
+bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
+    const FLDDemoContentSnapshot* Snapshot, FLDCombatActiveTerms& Terms, FString& Error)
+{
+    if (!Snapshot) { return LDCombatCardsDetail::CompileRelease(Projection,Source,nullptr,Terms,Error); }
+    const FLDCompileContent Content(*Snapshot);
+    return LDCombatCardsDetail::CompileRelease(Projection,Source,&Content,Terms,Error);
+}
+
+bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
+    const FLDCompileContent& Content, FLDCombatActiveTerms& Terms, FString& Error)
+{
+    return LDCombatCardsDetail::CompileRelease(Projection,Source,&Content,Terms,Error);
+}
+
+bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
+    const FLDCompileContent* Content, FLDCombatActiveTerms& Terms, FString& Error)
+{
+    using namespace LDCombatSourceRules;
     if (Source.Kind!=ELDCombatSourceKind::Learned && Source.Kind!=ELDCombatSourceKind::Innate) { return true; }
     FLDDemoAbilityValues& Values=Terms.Values;
     // A 非攻击 slot (Compose zeroed its direct damage and scaled its cost): no term below brings damage back, and its
@@ -274,8 +307,10 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         || !CollectCardEffects(Projection,ELDDemoEffectOp::HpCost,Content,HPCosts,Error)
         || !CollectCardEffects(Projection,ELDDemoEffectOp::DashSplit,Content,Splits,Error))
     { return false; }
+    // The body's dash cards act on a learned skill only while its release dashes its caster.
+    const bool bSkillDash=Source.Kind==ELDCombatSourceKind::Learned && Has(ELDDemoEffectOp::Dash);
     for (TArray<FLDPassiveEffectRef>* Refs : {&Repeats,&HPCosts,&Splits})
-    { Refs->RemoveAll([&Source](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Source); }); }
+    { Refs->RemoveAll([&Source,bSkillDash](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Source,bSkillDash); }); }
     // K12: health instead of momentum (copies add their health per momentum).
     for (const FLDPassiveEffectRef& Ref : HPCosts) { Terms.HPCostBpPerMomentum+=Ref.Effect.RatioBp; }
     // K06: one repeat per copy, each at the card's share and after its delay.
@@ -285,12 +320,17 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         Terms.AutoRecastDelayMs=FMath::Max(Terms.AutoRecastDelayMs,Ref.Effect.DelayMs);
         Terms.AutoRecastScaleBp=FMath::Max(Terms.AutoRecastScaleBp,Ref.Effect.MultiplierBp);
     }
-    // D05: the innate dash splits into two segments (copies add a segment each).
-    if (Source.Kind==ELDCombatSourceKind::Innate && !Splits.IsEmpty())
+    // D05: the dash splits into two segments (copies add a segment each). The innate D's segments run the card's distance
+    // (ScaleInnateDash); a learned skill's dash takes it here, and the cards below grow it as they grow the skill's dash.
+    if ((Source.Kind==ELDCombatSourceKind::Innate || bSkillDash) && !Splits.IsEmpty())
     {
         Terms.SplitSegments=1+Splits.Num();
         Terms.SplitDistanceCm=Splits[0].Effect.DistanceCm;
         Terms.SplitWindowMs=Splits[0].Effect.DurationMs;
+        for (FLDDemoEffectDefinition& Effect : Values.Effects)
+        {
+            if (bSkillDash && Effect.GetOp()==ELDDemoEffectOp::Dash) { Effect.DistanceCm=Terms.SplitDistanceCm; }
+        }
     }
     // Issue #292 P5: K07 grows the host's areas, flight radius and line width; K10 its cast range; K11 its control times (still
     // diminished); D07 lengthens the D dash. Copies add their deltas into one multiplier each.
@@ -299,7 +339,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         || !CollectCardEffects(Projection,ELDDemoEffectOp::DashRam,Content,Rams,Error))
     { return false; }
     Reshapes.RemoveAll([&Source](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Source); });
-    Rams.RemoveAll([&Source](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Source); });
+    Rams.RemoveAll([&Source,bSkillDash](const FLDPassiveEffectRef& Ref) { return !Ref.Targets(Source,bSkillDash); });
     int64 AreaDeltaBp=0, RangeBp=0, ControlBp=0;
     for (const FLDPassiveEffectRef& Ref : Reshapes)
     {
@@ -345,6 +385,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
                 const int64 PushBp=10000+LDSkillCraft::ScaleDeltaBp(StatP2,Ref.Effect.RatioBp);
                 // The kick of the bags this release leaves grows as a push would (rule B).
                 Terms.TravelPushDeltaBp+=PushBp-10000;
+                Terms.PushScaleBp=Share(Terms.PushScaleBp,PushBp);
                 for (FLDDemoEffectDefinition& Effect : Values.Effects)
                 {
                     if (Effect.GetOp()==ELDDemoEffectOp::Knockback && Effect.DistanceCm.Numerator>0)
@@ -372,10 +413,17 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
                 break;
             }
             case ELDSkillScaleTerm::KnockbackDistance:
+                if (AmountP2>0) { Terms.PushAddCm+=double(AmountP2)/100.; }
                 for (FLDDemoEffectDefinition& Effect : Values.Effects)
                 {
                     if (Effect.GetOp()!=ELDDemoEffectOp::Knockback || Effect.DistanceCm.Numerator<=0 || AmountP2<=0) { continue; }
                     Effect.DistanceCm=Reduce(Effect.DistanceCm.Numerator*100+AmountP2*Effect.DistanceCm.Denominator,Effect.DistanceCm.Denominator*100);
+                }
+                // A pull turns the push, so it pulls that much farther instead of flinging the extra.
+                if (Terms.PullTerms.IsSet() && AmountP2>0 && Terms.PullTerms->DistanceCm.Numerator>0)
+                {
+                    FLDDemoRational& Pull=Terms.PullTerms->DistanceCm;
+                    Pull=Reduce(Pull.Numerator*100+AmountP2*Pull.Denominator,Pull.Denominator*100);
                 }
                 break;
             // The release's native hits crit at this share of the caster's crit chance (bp), with the usual crit multiplier.
@@ -413,13 +461,12 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         AreaDeltaBp+=Passives.AreaBp;
     }
     if (AreaDeltaBp>0) { ScaleReleaseArea(Terms,10000+AreaDeltaBp); }
-    if (RangeBp>0 && (Terms.Target.Mode==ELDDemoTargetMode::Unit || Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile
-        || Terms.Target.Mode==ELDDemoTargetMode::GroundPoint))
+    if (RangeBp>0)
     {
-        Terms.Target.RangeCm=ScaleRational(Terms.Target.RangeCm,10000+RangeBp);
+        LDQuantity::ForEachTarget(ELDQty::Reach,Terms.Target,[RangeBp](FLDDemoRational& Cm) { Cm=ScaleRational(Cm,10000+RangeBp); });
+        // A release without a cast range of its own reaches with its caster's moves (LDQuantity::MovesTakeReach).
+        if (LDQuantity::MovesTakeReach(Terms.Target.Mode)) { LDSkillCraft::StretchSelfMoves(Values,RangeBp,0); }
     }
-    // A self release reaches with its caster's own moves (its dash, its recoil).
-    else if (RangeBp>0 && Terms.Target.Mode==ELDDemoTargetMode::Self) { LDSkillCraft::StretchSelfMoves(Values,RangeBp,0); }
     if (ControlBp>0)
     {
         for (FLDDemoEffectDefinition& Effect : Values.Effects)
@@ -430,11 +477,36 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         }
     }
     LDSkillCraft::ApplyPassives(Passives,Terms.Target,Values,Terms.PullTerms);
-    if (Source.Kind==ELDCombatSourceKind::Innate && !Rams.IsEmpty())
+    if (Passives.PushBp>0)
+    {
+        Terms.PushScaleBp=Share(Terms.PushScaleBp,10000+Passives.PushBp);
+        Terms.PushAddCm*=double(10000+Passives.PushBp)/10000.;
+    }
+    // D07: the dash runs farther (the innate D through DashScaleBp; a learned skill's dash, each segment of a split one too,
+    // in its values).
+    if (!Rams.IsEmpty())
     {
         int64 RamBp=0;
         for (const FLDPassiveEffectRef& Ref : Rams) { RamBp+=Ref.Effect.RatioBp; }
-        Terms.DashScaleBp=Share(Terms.DashScaleBp,10000+RamBp);
+        if (Source.Kind==ELDCombatSourceKind::Innate) { Terms.DashScaleBp=Share(Terms.DashScaleBp,10000+RamBp); }
+        for (FLDDemoEffectDefinition& Effect : Values.Effects)
+        {
+            if (bSkillDash && Effect.GetOp()==ELDDemoEffectOp::Dash && Effect.DistanceCm.Numerator>0)
+            { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,10000+RamBp); }
+        }
+    }
+    // stat_scale flight_speed (rule B): a skill's dash covers its (final) distance that much faster. Folded in here so the build
+    // page shows the time a release runs; the release itself only clamps and scales the distance (ice, an enemy ahead).
+    if (Source.Kind==ELDCombatSourceKind::Learned && Terms.TravelSpeedBonusCmPerSec>0.)
+    {
+        for (FLDDemoEffectDefinition& Effect : Values.Effects)
+        {
+            if (Effect.GetOp()!=ELDDemoEffectOp::Dash || Effect.DurationMs<=0 || Effect.DistanceCm.Numerator<=0
+                || Effect.DistanceCm.Denominator<=0) { continue; }
+            const double Distance=double(Effect.DistanceCm.Numerator)/double(Effect.DistanceCm.Denominator);
+            const double Speed=Distance*1000./double(Effect.DurationMs);
+            Effect.DurationMs=FMath::Max<int64>(1,FMath::RoundToInt64(Distance*1000./(Speed+Terms.TravelSpeedBonusCmPerSec)));
+        }
     }
     if (Values.CooldownMs<0 || Terms.PackageScaleBp<=0 || Terms.DashScaleBp<=0 || Terms.CooldownScaleBp<0)
     {
@@ -444,13 +516,115 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
     return true;
 }
 
+void LDCombatSourceRules::ScaleReleaseEffects(FLDCombatActiveTerms& Terms, int64 ShareBp, bool bDistances)
+{
+    using namespace LDCombatCardsDetail;
+    if (ShareBp<=0 || ShareBp==10000) { return; }
+    const auto Value=[ShareBp](int64& Out) { if (Out>0) { Out=Out/10000*ShareBp+Out%10000*ShareBp/10000; } };
+    // A time that was set stays at least a millisecond.
+    const auto Time=[&Value](int64& Out) { if (Out>0) { Value(Out); Out=FMath::Max<int64>(Out,1); } };
+    const auto Cm=[ShareBp](FLDDemoRational& Out) { if (Out.Numerator>0 && Out.Denominator>0) { Out=ScaleRational(Out,ShareBp); } };
+    for (FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
+    {
+        const ELDDemoEffectOp Op=Effect.GetOp();
+        switch (Op)
+        {
+        case ELDDemoEffectOp::Shield: case ELDDemoEffectOp::Heal: case ELDDemoEffectOp::Bleed:
+            for (int64* Amount : {&Effect.BaseP2,&Effect.ADRatioBp,&Effect.APRatioBp,&Effect.MaxHPRatioBp,&Effect.ResistRatioBp})
+            { Value(*Amount); }
+            break;
+        case ELDDemoEffectOp::SelfBuff:
+            for (FLDDemoStatBonus& Stat : Effect.Stats) { Value(Stat.Amount); Cm(Stat.Cm); }
+            for (FLDDemoStatPackage& Package : Effect.ByStat)
+            {
+                Value(Package.ReceiveBp);
+                for (FLDDemoStatBonus& Stat : Package.Stats) { Value(Stat.Amount); Cm(Stat.Cm); }
+            }
+            break;
+        case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Slow: case ELDDemoEffectOp::ZoneSlow: Time(Effect.DurationMs); break;
+        default: break;
+        }
+        if (int64* Composed=Effect.ComposedControlMs()) { Time(*Composed); }
+        if (bDistances && Op==ELDDemoEffectOp::Knockback) { Cm(Effect.DistanceCm); Time(Effect.DurationMs); }
+        if (bDistances && !LDQuantity::EffectFields(Op,ELDQty::Reach).IsEmpty()) { Cm(Effect.DistanceCm); Time(Effect.DurationMs); }
+    }
+    if (bDistances && Terms.PullTerms.IsSet()) { Cm(Terms.PullTerms->DistanceCm); Time(Terms.PullTerms->DurationMs); }
+    if (bDistances) { Terms.PushScaleBp=Share(Terms.PushScaleBp,ShareBp); Terms.PushAddCm*=double(ShareBp)/10000.; }
+}
+
+int64 LDCombatSourceRules::GrowByBp(int64 Value, int64 GrowBp)
+{
+    return Value/10000*GrowBp+Value%10000*GrowBp/10000;
+}
+
+LDCombatSourceRules::FLDReleaseGrowth LDCombatSourceRules::ReleaseGrowth(const FLDDemoAbilityValues& Values, const FLDReleaseGrowthInput& Input)
+{
+    FLDReleaseGrowth Out;
+    const auto Find=[&Values](ELDDemoEffectOp Op)->const FLDDemoEffectDefinition*
+    {
+        return Values.Effects.FindByPredicate([Op](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==Op; });
+    };
+    // all_in pays the whole bar and grows the package by the paid share of the cost (at most its cap).
+    if (const FLDDemoEffectDefinition* AllIn=Input.bAllIn ? Find(ELDDemoEffectOp::AllIn) : nullptr; AllIn && Values.MomentumCostP2>0)
+    {
+        Out.AllInBp=FMath::Min(AllIn->MultiplierBp, Input.PaidP2<=MAX_int64/10000
+            ? Input.PaidP2*10000/Values.MomentumCostP2 : AllIn->MultiplierBp);
+    }
+    // charge: the charged release grows RatioBp.
+    if (const FLDDemoEffectDefinition* Charge=Input.bCharge ? Find(ELDDemoEffectOp::Charge) : nullptr)
+    {
+        Out.ChargeBp=10000+Charge->RatioBp;
+    }
+    // low_hp_amp: every whole tenth of missing health adds its ratio.
+    if (const FLDDemoEffectDefinition* Low=Find(ELDDemoEffectOp::LowHpAmp); Low && Input.MaxHpP2>0)
+    {
+        const int64 MissingTenths=FMath::Clamp<int64>((Input.MaxHpP2-Input.HpP2)*10/Input.MaxHpP2, 0, 10);
+        Out.LowHpBp+=MissingTenths*Low->RatioBp;
+    }
+    Out.bTallyDouble=Input.bTallyDue && Find(ELDDemoEffectOp::TallyDouble)!=nullptr;
+    return Out;
+}
+
+int64 LDCombatSourceRules::ReleasePackageBp(int64 CompiledBp, const FLDReleaseGrowth& Growth, bool* bOutClamped)
+{
+    int64 Bp=CompiledBp;
+    for (const int64 Step : {Growth.AllInBp, Growth.ChargeBp, Growth.AmpBp()})
+    {
+        if (Step!=10000) { Bp=GrowByBp(Bp, Step); }
+    }
+    const bool bClamped=Bp>ReleasePackageCapBp;
+    if (bOutClamped) { *bOutClamped=bClamped; }
+    return bClamped ? ReleasePackageCapBp : Bp;
+}
+
+bool LDCombatSourceRules::ApplyReleaseGrowth(FLDCombatActiveTerms& Terms, const FLDReleaseGrowth& Growth)
+{
+    ScaleReleaseEffects(Terms, Growth.AllInBp, true);
+    ScaleReleaseEffects(Terms, Growth.ChargeBp, false);
+    if (const int64 AmpBp=Growth.AmpBp(); AmpBp!=10000)
+    {
+        for (FLDDemoEffectDefinition& Row : Terms.Values.Effects)
+        {
+            if (Row.GetOp()==ELDDemoEffectOp::Stun) { Row.DurationMs=GrowByBp(Row.DurationMs, AmpBp); }
+        }
+    }
+    bool bClamped=false;
+    Terms.PackageScaleBp=ReleasePackageBp(Terms.PackageScaleBp, Growth, &bClamped);
+    return bClamped;
+}
+
 void LDCombatSourceRules::ScaleInnateDash(FLDInnateDashTerms& Dash, const FLDCombatActiveTerms& Terms)
 {
     Dash.DistanceCm.Numerator*=Terms.DashScaleBp;
     Dash.DistanceCm.Denominator*=10000;
     Dash.CooldownMs=Dash.CooldownMs/10000*Terms.CooldownScaleBp+Dash.CooldownMs%10000*Terms.CooldownScaleBp/10000;
-    // D05: each segment runs the card's distance.
-    if (Terms.SplitSegments>1 && Terms.SplitDistanceCm.Denominator>0) { Dash.DistanceCm=Terms.SplitDistanceCm; }
+    // D05: each segment runs the card's distance, grown by the dash's distance multiplier too.
+    if (Terms.SplitSegments>1 && Terms.SplitDistanceCm.Denominator>0)
+    {
+        Dash.DistanceCm=Terms.SplitDistanceCm;
+        Dash.DistanceCm.Numerator*=Terms.DashScaleBp;
+        Dash.DistanceCm.Denominator*=10000;
+    }
 }
 
 bool ALDCombatDirector::ReleaseFactors(const FLDBodyCombatState& Body, const FLDCombatEntityRecord& Record,
@@ -1043,10 +1217,11 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         const ALDCharacter* Actor=Pair.Key.Get();
         // A dash that went nowhere (blocked at once) is no completed dash.
         if (!Actor || Body.bPendingDeath || !LDCombatControl::DashCompleted(Dash,NowMs,FootOf(*Actor))) { continue; }
-        // D10: the hosted D leaves a band of its latest skill element's ground along its path; D11: it moves the holder's newest ground state, zone or trap.
+        // D10: the dash (D or a skill's) leaves a band of its latest skill element's ground along its path; D11: it moves the
+        // holder's newest ground state, zone or trap.
         TArray<FLDPassiveEffectRef> Trails, Movers;
-        if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashIce,Dash.Source,Trails,Error)
-            || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::GroundRelocate,Dash.Source,Movers,Error)) { return false; }
+        if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashIce,Dash.Source,Trails,Error,true)
+            || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::GroundRelocate,Dash.Source,Movers,Error,true)) { return false; }
         // A 后撤 that only comes back (no dash) arms no dash card.
         if (!Dash.bDashTriggers) { Trails.Reset(); Movers.Reset(); }
         const FVector EndFoot=FootOf(*Actor);
@@ -1078,7 +1253,7 @@ bool ALDCombatDirector::ResolveDashCompletions(int64 NowMs, FString& Error)
         }
         // D03: the hosted D's completion arms one package per copy (a newer one replaces that copy's unused package).
         TArray<FLDPassiveEffectRef> Held;
-        if (Dash.bDashTriggers && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::EmpowerBasic,Dash.Source,Held,Error)) { return false; }
+        if (Dash.bDashTriggers && !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::EmpowerBasic,Dash.Source,Held,Error,true)) { return false; }
         bool bArmed=false;
         for (const FLDPassiveEffectRef& Ref : Held)
         {
@@ -2190,9 +2365,9 @@ bool ALDCombatDirector::DashRamHit(FLDBodyCombatState& Body, const FLDCombatDash
             }
         }
     }
-    if (Dash.Source.Kind!=ELDCombatSourceKind::Innate) { return true; }
+    if (Dash.Source.Kind!=ELDCombatSourceKind::Innate && Dash.Source.Kind!=ELDCombatSourceKind::Learned) { return true; }
     TArray<FLDPassiveEffectRef> Rams;
-    if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashRam,Dash.Source,Rams,Error)) { return false; }
+    if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::DashRam,Dash.Source,Rams,Error,true)) { return false; }
     if (Rams.IsEmpty()) { return true; }
     // D07: copies add their damage terms; the first copy's push.
     FLDCombatHit Ram=MakeHit(Body,Rams[0].Source,Target,Dash.EffectId);
@@ -2448,6 +2623,8 @@ bool ALDCombatDirector::ShoveOnContact(FLDBodyCombatState& Holder, const FLDComb
         ShoveCm+=Cm(Ref.Effect.DistanceCm)+double(Steps)*Cm(Ref.Effect.ExtraDistanceCm);
         HpBp+=Ref.Effect.MaxHPRatioBp;
     }
+    // The release's push modifiers push it as much farther.
+    if (ShoveCm>0) { ShoveCm=ShoveCm*double(FMath::Max<int64>(Shove.PushScaleBp,0))/10000.+FMath::Max(Shove.PushAddCm,0.); }
     const FLDCombatBodyRef HolderRef{Holder.Victim,Holder.Identity};
     if (ShoveCm>0)
     {

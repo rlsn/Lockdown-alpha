@@ -69,8 +69,13 @@
 - **白板技能只有 1 格充能**（`SkillCharges`），冷却中装牌不会多出一次释放。
 - **配方命名**：`LDSkillCraft::MatchRecipe` 取总份数最多的匹配行，同分时指定投送的行优先于 `any`，再按行序；导入器拒绝非构筑牌、少于 2 份、无投送能装下或与前一行重复的配方。
 - **混战保护**（只对他人施加的控制）：强制位移在共享窗口内递减并有站稳期；硬控在递减之后还受滚动预算约束（`LDCombatControl`）；
+  被缩短或挡下的硬控与推动记身体事件 `EventResisted`（头上飘“抵抗”），免控期与站稳期作为公开 `CueFlags`（`ControlImmune`、`PushSteady`，
+  自己的走 `OwnProtoFlags`）显示“免控”“站稳”，各种身体都有。
   同一次释放对同一身体只结算一次眩晕与一次得劲。位移距离按体型保留一部分，有下限；`displace_resist`（扎马步）的窗口内，别人的推、拉、拖拽、换位与墙的推挤都推不动它（`DisplacementKeepBp` 为 0，`LD_COMBAT_PUSH_STANCE`）。
 - **锁定落空**：锁定卡面的目标在前摇结束时超出距离余量或断开视线，释放落空，只付一半劲耗并进入短冷却。
+  回执为 `LockMissOutOfRange` / `LockMissBlocked` / `LockMissBroken`（甩锁），提示写明“打空”和代价（读 `LockMissMomentumShareBp`、`LockMissCooldownMs`）。
+- **结果可见**（ST-02、CB-05）：被复活保护抵消的敌对命中记身体事件 `EventImmune`（飘“免疫”）；看得见的命中只被护盾吃掉时，世界反馈按 `HitFlags` 的
+  `ShieldAbsorbed` 飘“吸收”；普攻在释放时丢了仍在场目标的视野（`LDCombatSourceRules::BasicReleaseMissed`）记本人回执 `Cues.LastMissAtMs`，飘“未命中”。
 - **书写约束**（`DemoContent._validate_build_card` 与原生 `BuildShape` 一致）：构筑牌的控制只有减速与眩晕；拉近必须带 `knockback`；区域与区域载荷同时出现，从生效起每跳直到结束；
   宿主可能没有的条款（护盾、书包、击退、伤害、控制）必须由同一张牌自带。“飞的”（`flies`）只能由宿主提供：弹道、击退或拉近、书包与墙（被踢后滑行）、冲刺（`dash`）、空降、后撤（`dash_back`，`LDSkillCraft::Carriers`）。
   `projectile_return`、`projectile_flight_amp`、`projectile_pierce` 的牌必须 `requires` 它，`stat_scale` 的 `flight_speed`、`knockback_distance` 项也一样；

@@ -554,7 +554,9 @@ class ApprovedDemoData(unittest.TestCase):
                                            "taunt": 10, "disarm": 12, "stun": 13, "empowered": 14,
                                            "knockback": 20, "silence": 25, "burn": 26,
                                            "attack_slowed": 27, "wet": 30, "electrified": 31, "braced": 32,
-                                           "camp_enraged": 34, "camp_guarding": 35, "chilled": 36, "rotten": 37})
+                                           "camp_enraged": 34, "camp_guarding": 35, "chilled": 36, "rotten": 37,
+                                           "control_guarded": 38, "push_resist": 39, "flop_ready": 40, "lock_free": 41,
+                                           "juggled": 42, "shattered": 43})
         self.assertFalse({"root", "taunt", "silence", "recast", "brace", "parry_stance", "fan", "channel_cone",
                           "cordon_line", "timed_stat_bonus"} & set(ids["effect_ops"]))
         self.assertEqual((ids["effect_ops"]["damage"], ids["effect_ops"]["dash"], ids["effect_ops"]["heal"]), (1, 8, 280))
@@ -589,6 +591,8 @@ class ApprovedDemoData(unittest.TestCase):
             "taunt": "嘲讽", "disarm": "缴械", "stun": "眩晕", "empowered": "强化普攻",
             "knockback": "击退", "silence": "沉默", "burn": "灼烧", "attack_slowed": "攻速降低",
             "wet": "潮湿", "electrified": "感电", "braced": "顶着揍中", "chilled": "冻", "rotten": "馊",
+            "control_guarded": "控制抵挡", "push_resist": "扎马步中", "flop_ready": "碰瓷中", "lock_free": "甩锁",
+            "juggled": "颠球", "shattered": "碎冰中",
         })
         self.assertIn("「来打老子啊」", next(row for row in self.data["display"] if row["id"] == "taunt")["description_text"])
         for row in self.data["display"]:

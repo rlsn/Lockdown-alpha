@@ -47,7 +47,11 @@ public:
     bool CanAllocate(int32 Index) const;
     // Refunds points of the stat at Index back to unspent (Shift=-5 when Count<=0; rest build window only), coalesced smoothly.
     bool Refund(int32 Index,int32 RequestedCount=0);
+    // The points Refund(Index) takes back now (Shift: up to 5), for a confirm that counts what will go.
+    int32 RefundStep(int32 Index) const {return ResolveRefundStep(Index);}
     int32 EffectivePoints(int32 Index) const;
+    // The last view with every stat at its effective points (queued and in-flight changes in).
+    FLDProgressionView EffectiveView() const;
     int64 EffectiveUnspent() const {return Available();}
     // The content snapshot of the last present (the full build projection behind a stat's preview).
     const FLDDemoContentSnapshot* ContentSnapshot() const {return LatestSnapshot;}
@@ -117,6 +121,9 @@ private:
     // Positive deltas for the current radial-menu hold. Only release moves them to the submission queue.
     TArray<int32> Draft;
     uint64 PendingRequest=0;
+    // The kind of the request in flight (AllocatePoints or Respec): its lines say 加点 or 退点.
+    ELDBuildCommandKind PendingKind=ELDBuildCommandKind::None;
+    FString PendingPrefix() const {return PendingKind==ELDBuildCommandKind::Respec?FString(TEXT("退点：")):FString(TEXT("加点："));}
     uint32 Answers=0;
     // An applied allocation/respec waits for the own view to carry this build revision before the next batch goes out.
     uint64 AwaitRevision=0;

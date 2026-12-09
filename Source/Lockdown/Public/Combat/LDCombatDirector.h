@@ -209,7 +209,7 @@ struct FLDPassiveEffectRef
     FName Active;
     ELDDemoElement Element=ELDDemoElement::None;
 
-    // A passive (body) card's operations that act on the innate D dash (DemoContent.DASH_CARD_OPS).
+    // A passive (body) card's operations that act on every dash: the innate D and a learned skill's dash (DemoContent.DASH_CARD_OPS).
     static bool IsDashCardOp(ELDDemoEffectOp Op)
     {
         switch (Op)
@@ -224,16 +224,17 @@ struct FLDPassiveEffectRef
     }
 
     // Whether this card sits on Exit: a learned skill, the innate D, or the body, which carries the primary basic and, for its
-    // dash operations, the innate D.
+    // dash operations, the innate D and (bExitDashes: Exit is a learned skill whose release dashes) that skill's dash.
     // A passive rule's copy acts for Exit: a body (passive) copy for every source of its holder, a build card's copy only
     // for the skill it sits on (ALDCombatDirector::HostedOn).
     bool ActsFor(const FLDCombatSourceRef& Exit) const { return TargetKind!=ELDCardTargetKind::Skill || Targets(Exit); }
-    bool Targets(const FLDCombatSourceRef& Exit) const
+    bool Targets(const FLDCombatSourceRef& Exit, bool bExitDashes=false) const
     {
         switch (TargetKind)
         {
         case ELDCardTargetKind::Body:
-            return Exit.Kind==ELDCombatSourceKind::Basic || (Exit.Kind==ELDCombatSourceKind::Innate && IsDashCardOp(Effect.GetOp()));
+            return Exit.Kind==ELDCombatSourceKind::Basic || (IsDashCardOp(Effect.GetOp()) && (Exit.Kind==ELDCombatSourceKind::Innate
+                || (bExitDashes && Exit.Kind==ELDCombatSourceKind::Learned)));
         case ELDCardTargetKind::Skill: return Exit.Kind==ELDCombatSourceKind::Learned && Exit.DefinitionId==Active;
         case ELDCardTargetKind::Dash: return Exit.Kind==ELDCombatSourceKind::Innate;
         default: return false;
@@ -247,6 +248,9 @@ struct FLDCombatShoveTerms
 {
     TArray<FLDPassiveEffectRef> Shoves;
     bool bNonAttack=false;
+    // The release's push modifiers (FLDCombatActiveTerms::PushScaleBp, PushAddCm): the shove goes as much farther.
+    int64 PushScaleBp=10000;
+    double PushAddCm=0;
 };
 
 struct FLDReleaseCardSnapshot
@@ -287,6 +291,10 @@ struct FLDCombatActiveTerms
     double TravelSpeedBonusCmPerSec=0;
     // stat_scale knockback (rule B): the kick of the bags it leaves grows by this much (bp over x1; FLDCombatHit::KickPushBp).
     int64 TravelPushDeltaBp=0;
+    // What grew this release's pushes (stat_scale knockback and its flat distance, charge, home_turf, "效果变大", K05): the
+    // push a card makes without a knockback of its own (bulk_shove) grows x PushScaleBp, then by PushAddCm.
+    int64 PushScaleBp=10000;
+    double PushAddCm=0;
     FLDEmpowerShape EmpowerShape;
 };
 
@@ -531,6 +539,7 @@ struct FLDBodyCombatState
     int64 MonsterNextAttackAtMs=0;         // contenders keep their cadence on the persistent record
     int64 DashUntilMs=0;
     FLDCombatBodyRef LastAttackTarget;
+    int64 LastAttackTargetAtMs=0;          // when the basic at LastAttackTarget started (CB-02: it pins a dash only while fresh)
     // Released action and last landed hit of this life for the visible action cue.
     FLDCombatCueFacts Cues;
     // Source of the last released action (the visible Cast cue's ability once its windup released).
@@ -593,6 +602,13 @@ struct FLDBodyCombatState
     int64 IdleSinceMs=0;
     int32 SplitDashLeft=0;
     int64 SplitDashUntilMs=0;
+    // The learned skill whose dash opened the split (None: the innate D); the newest split dash replaces an older one.
+    FName SplitDashSkill;
+    bool SplitOpenFor(const FLDCombatSourceRef& Source, int64 NowMs) const
+    {
+        return SplitDashLeft>0 && NowMs<=SplitDashUntilMs && (Source.Kind==ELDCombatSourceKind::Innate ? SplitDashSkill.IsNone()
+            : Source.Kind==ELDCombatSourceKind::Learned && SplitDashSkill==Source.DefinitionId);
+    }
     // Issue #292 P5 cards: K05's next-skill bonus (its card and window), K18's recent releases (skill and
     // instant), Y24's open tally (marks and the last mark's instant) and K03's skill contributions on this contender life.
     FName ControlAmpCard;
@@ -843,8 +859,8 @@ struct FLDCombatHit
     bool bKnockbackPull=false;
     double KnockbackStopCm=0;
     // Slingshot (a pull card on a skill that also pushes): after the pull the body is flung FlingCm along FlingHeading, the
-    // release's aim as the caster pressed it (the pointer's heading; toward the clicked point or target for a ground or locked
-    // skill), or the caster's facing at release when the press carried none.
+    // way the pull carried it (on past the caster, or past the centre of a centre pull); set when the pull lands
+    // (ApplyKnockback).
     double FlingCm=0;
     FVector FlingHeading=FVector::ZeroVector;
     // A knocked body is a flight of its skill (the three-noun rule 1). projectile_return: once the push ends, the body flies back
@@ -1243,6 +1259,8 @@ public:
     // A self release's bag stands this far behind its caster (opposite the aim).
     static constexpr double SelfBagBehindCm=150.;
     static constexpr int64 LockMissCooldownMs=1000;
+    // The share of its momentum cost a locked miss pays (rounded up); the receipt text reads it (CB-04).
+    static constexpr int64 LockMissMomentumShareBp=5000;
     // A reflected flight: at most this many reflections, each keeping ReflectKeepBp of the payload.
     static constexpr int32 MaxFlightReflections=2;
     static constexpr int64 ReflectKeepBp=7000;
@@ -1334,6 +1352,8 @@ public:
     // (a valid body: the taunter that replaced the order) is left to land, since the taunt still allows it.
     void CancelNavAttack(const FGuid& Entity, const FLDMoveIdentity& Move, const FLDCombatBodyRef& Keep=FLDCombatBodyRef());
     bool ShouldBufferPreInput(const FGuid& Entity, ELDCombatEntry Entry) const;
+    // CB-01: an accepted Direct press ends the owner's walk-to-cast order (it replaces the walk); a refused one keeps it.
+    void SupersedeCastWalk(const FGuid& Entity, const FLDCombatActionReceipt& Receipt);
     bool HasBufferedDirectSequence(const FGuid& Entity, uint64 DirectSequence) const;
     void BufferPreInputIntent(const FGuid& Entity, FPendingCombatIntent&& Intent);
     void ClearPreInputQueue(const FGuid& Entity, ELDCombatReject DirectReason, ELDOrderFailure OrderFailure);
@@ -1746,6 +1766,10 @@ private:
     bool TryBlinkBack(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source, int64 NowMs, bool& bBlinked,
         FString& Error);
     bool HasBlinkBack(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
+    // D05 on a learned skill's dash: Body's press of Source inside its open split window runs only the next dash segment along
+    // Heading (no cost, no cooldown, none of the skill's other effects); bDashed when it started.
+    bool TrySkillDashSegment(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatSourceRef& Source,
+        const FLDCombatActiveTerms& Terms, const FVector& Heading, int64 NowMs, bool& bDashed, FString& Error);
     // blink_back: the window's end while the release still left a bag, trap or zone to return to; 0 otherwise.
     int64 BlinkUntilMs(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source, int64 NowMs) const;
     bool BlinkSpot(const FLDBodyCombatState& Body, const FGuid& EffectId, const FVector& Foot, FVector& OutSpot, double& OutStandOff) const;
@@ -2116,9 +2140,9 @@ private:
     bool LandFanSpots(const ALDCharacter& Caster, TArray<FVector>& Spots, TArray<double>* Yaws, FString& Error) const;
 
     // ---- Cards (LDCombatCards.cpp).
-    // The installed card copies of Op that sit on Exit (FLDPassiveEffectRef::Targets).
+    // The installed card copies of Op that sit on Exit (FLDPassiveEffectRef::Targets; bExitDashes: Exit's release dashes).
     bool CardsOn(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, const FLDCombatSourceRef& Exit,
-        TArray<FLDPassiveEffectRef>& Out, FString& Error) const;
+        TArray<FLDPassiveEffectRef>& Out, FString& Error, bool bExitDashes=false) const;
     // The installed copies of Op that act for Exit: a passive (body) copy acts for every source of its holder, a build
     // card's copy only for the skill it sits on.
     bool HostedOn(const FLDAttributeProjection& Projection, ELDDemoEffectOp Op, const FLDCombatSourceRef& Exit,
@@ -2156,7 +2180,7 @@ private:
     bool OnShieldBrokenCards(FLDBodyCombatState& Holder, int64 NowMs, FString& Error, int32 EmpowerSerial=0);
     bool OnDamageDealtCards(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 ActualDamageP2, int64 NowMs, FString& Error);
     bool OnTallyHit(FLDBodyCombatState& Source, const FLDCombatHit& Hit, int64 NowMs, FString& Error);
-    // D07: an innate dash ramming Target deals the card's damage and pushes it away.
+    // D07: a dash (the innate D or a learned skill's) ramming Target deals the card's damage and pushes it away.
     bool DashRamHit(FLDBodyCombatState& Body, const FLDCombatDashContact& Dash, const FLDCombatBodyRef& Target, FString& Error);
     // A08: a landed third basic step queues a free Q release toward its target at the card's share.
     bool QueueComboCast(FLDBodyCombatState& Body, const FLDCombatAction& Basic, const FLDCombatHit& Primary, int64 NowMs, FString& Error);
@@ -2241,6 +2265,10 @@ private:
 public:
     // C-10 prototype: whether this contender is in its agency guard now (always false without -LDProtoAgency).
     bool IsProtoAgencyGuarded(const FGuid& Entity) const;
+    // ST-01: the observer's own LDObservation flags now (prototype guard, control immunity, push steadiness).
+    uint8 OwnObservedFlags(const FGuid& Entity) const;
+    // ST-01: ControlImmune / PushSteady while this body's budget immunity or push steadiness lasts.
+    static uint8 ControlWindowFlags(const FLDBodyCombatState& Body, int64 NowMs);
 private:
     bool ResolveEntry(const FLDCombatEntityRecord& Record, ELDCombatEntry Entry, FLDCombatSourceRef& OutSource,
         const FLDDemoAbilityDefinition*& OutAbility) const;

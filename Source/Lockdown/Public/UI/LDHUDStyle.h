@@ -71,6 +71,17 @@ namespace LDHUDStyle
     inline const FLinearColor CardConvert=FLinearColor(FColor(0xB5,0x8C,0xFF));
     inline const FLinearColor CardGrow=FLinearColor(FColor(0x7E,0xE0,0x81));
     inline const FLinearColor CardElement=FLinearColor(FColor(0x10,0xB9,0x81));
+    // Card hover formulas (LDHUD::FormulaRuns): each attribute and its ratio term in its own colour, one hue apart, all light
+    // enough for the dark glass: attack orange, power violet, health green, resist yellow, attack speed pink, move speed teal,
+    // haste sky blue, crit red.
+    inline const FLinearColor StatAttackDamage=FLinearColor(FColor(0xFF,0x9F,0x43));
+    inline const FLinearColor StatAbilityPower=FLinearColor(FColor(0xC0,0x84,0xFC));
+    inline const FLinearColor StatHealth=FLinearColor(FColor(0x4A,0xDE,0x80));
+    inline const FLinearColor StatResist=FLinearColor(FColor(0xFA,0xCC,0x15));
+    inline const FLinearColor StatAttackSpeed=FLinearColor(FColor(0xF4,0x72,0xB6));
+    inline const FLinearColor StatMoveSpeed=FLinearColor(FColor(0x5E,0xEA,0xD4));
+    inline const FLinearColor StatHaste=FLinearColor(FColor(0x38,0xBD,0xF8));
+    inline const FLinearColor StatCrit=FLinearColor(FColor(0xFF,0x6B,0x6B));
 
     // Type scale calibrated for FontDPI=96 (1 pt = 4/3 px at 1080p; the UI scales by 2/3 at 720p): the smallest step is 14pt
     // (18.7px at 1080p, 12.4px at 720p), so no text drops under 12 px at 720p; key labels and numbers 14-15pt.

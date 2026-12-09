@@ -4,6 +4,7 @@
 #include "Combat/LDCombatTypes.h"
 #include "UI/LDChoicesPanel.h"
 #include "UI/LDComponentStorage.h"
+#include "UI/LDTerms.h"
 #include "UI/LDWorkshop.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Overlay.h"
@@ -126,7 +127,7 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     const TSharedRef<SWidget> Slate=Root->TakeWidget();
     FLDProgressionView View=PageFixtureView(Content);
     ULDWorkshop::FInput Input;Input.Mode=ULDWorkshop::EMode::Open;Input.bShown=true;Input.Progression=&View;Input.Match=1;Input.Content=&Content;
-    Input.Stage=LDProgression::EMatchStage::Rest;Input.RestIndex=1;
+    Input.Stage=LDProgression::EMatchStage::Rest;Input.RestIndex=1;Input.Snapshot=Catalog.Get();
     const FLDAttributeProjectionResult Projected=LDAttributeProjection::Project(FLDAttributeBuildValues(8,{}),*Catalog);
     if(!TestTrue(TEXT("The level-8 build projects"),Projected.IsSuccess())){return false;}
     for(const FLDAttributeContributions& Contribution:Projected.Value->Contributions)
@@ -157,19 +158,20 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     const auto Count=[Page](ULDWorkshop::EHit Kind){int32 N=0;for(const auto& Each:Page->Layout.Boxes){N+=Each.Hit.Kind==Kind&&(!Each.bBoard||Page->IsOpen());}return N;};
     for(const FCase& Case:{FCase{FVector2D(1920,1080),1.f},FCase{FVector2D(1920,1080),1.25f},FCase{FVector2D(1280,720),1.f},FCase{FVector2D(1280,720),1.25f}})
     // The build always on the left (the stats, a block per skill); one tab of the right workspace at a time.
-    for(const ULDWorkshop::ETab Shown:{ULDWorkshop::ETab::Offers,ULDWorkshop::ETab::Library,ULDWorkshop::ETab::Shop})
+    for(const ULDWorkshop::ETab Shown:{ULDWorkshop::ETab::Offers,ULDWorkshop::ETab::Library,ULDWorkshop::ETab::Shop,ULDWorkshop::ETab::Stats})
     {
         Page->ShowTab(Shown);
         Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
         Frame(Case);
-        const TCHAR* Name=Shown==ULDWorkshop::ETab::Offers?TEXT("offers"):Shown==ULDWorkshop::ETab::Library?TEXT("library"):TEXT("shop");
+        const TCHAR* Name=Shown==ULDWorkshop::ETab::Offers?TEXT("offers"):Shown==ULDWorkshop::ETab::Library?TEXT("library")
+            :Shown==ULDWorkshop::ETab::Shop?TEXT("shop"):TEXT("stats");
         const FString At=FString::Printf(TEXT("%s %.0fx%.0f text %.2f"),Name,Case.Pixels.X,Case.Pixels.Y,Case.Text);
         const TArray<FString> Problems=Page->LayoutProblems();
         TestTrue(At+TEXT(": the layout has no faults ")+FString::Join(Problems,TEXT("; ")),Problems.IsEmpty());
         const auto& L=Page->Layout;
         TestTrue(At+TEXT(": the build has the Q, W, E and 本体 blocks"),L.Rows.Num()>=4&&L.Rows[0].bIsValid&&L.Rows[1].bIsValid&&L.Rows[2].bIsValid&&L.Rows[3].bIsValid);
         TestEqual(At+TEXT(": the five stats"),Count(ULDWorkshop::EHit::Stat),Page->View().Stats.Num());
-        TestEqual(At+TEXT(": the three tabs"),Count(ULDWorkshop::EHit::Tab),3);
+        TestEqual(At+TEXT(": the four tabs"),Count(ULDWorkshop::EHit::Tab),4);
         TestEqual(At+TEXT(": element help is available without leaving the build"),Count(ULDWorkshop::EHit::Rules),2);
         for(int32 Reference=0;Reference<2;++Reference)
         {
@@ -196,6 +198,19 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
             TestTrue(At+TEXT(": the hover card stands left of the right wing"),L.Card.bIsValid&&L.Card.Max.X<=L.Right.Min.X);
         }
         else if(Shown==ULDWorkshop::ETab::Library){TestEqual(At+TEXT(": every library card shows"),Count(ULDWorkshop::EHit::Hand),Page->View().Hand.Num());}
+        else if(Shown==ULDWorkshop::ETab::Stats)
+        {
+            // PV-03: every attribute row and the 现在 / 只看永久 switch; a row's sources open beside the wing without faults.
+            TestEqual(At+TEXT(": every attribute row shows"),Count(ULDWorkshop::EHit::Sheet),Page->Sheet().Rows.Num());
+            TestTrue(At+TEXT(": the sheet has its eleven rows"),Page->Sheet().Rows.Num()==int32(ELDProjectedAttribute::Count));
+            TestEqual(At+TEXT(": the switch's two halves"),Count(ULDWorkshop::EHit::SheetMode),2);
+            Page->PinHover(ULDWorkshop::EHit::Sheet,INDEX_NONE,3);
+            Frame(Case);
+            const TArray<FString> Opened=Page->LayoutProblems();
+            TestTrue(At+TEXT(": a row's sources fit without faults ")+FString::Join(Opened,TEXT("; ")),Opened.IsEmpty());
+            TestTrue(At+TEXT(": the sources stand left of the right wing"),L.Card.bIsValid&&L.Card.Max.X<=L.Right.Min.X);
+            Page->PinHover(ULDWorkshop::EHit::None,INDEX_NONE,INDEX_NONE);
+        }
         else
         {
             TestEqual(At+TEXT(": the shelf and the build-card offer"),Count(ULDWorkshop::EHit::Shop),5);
@@ -436,5 +451,342 @@ bool FLDBuildPageIntentTest::RunTest(const FString& Parameters)
     Input.bDead=false;Input.Mode=ULDWorkshop::EMode::Closed;View.LifePhase=ELDLifePhase::Alive;View.Life=2;
     Page->Present(Input);
     TestFalse(TEXT("Respawn releases the closed build page's mouse capture without Escape"),PageWidget->HasMouseCapture());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildPagePredictableTest,"Lockdown.Rules.BuildPagePredictable",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDBuildPagePredictableTest::RunTest(const FString& Parameters)
+{
+    // Build changes say what they will do before they happen: a full build's pick says it goes to the bag (FB-02), every path
+    // that loses a milestone tier asks once more (FB-03), the shop greys what the points do not cover and names what cannot be
+    // taken back (FB-06), hover cards list every change (PV-01, PV-02), and a full build's replace goes through (review A/B).
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    FName Table;
+    if(!PageRegisterNames(*this,Content,Table)){return false;}
+    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("The fixture has a world"),World)){return false;}
+    ON_SCOPE_EXIT{World->DestroyWorld(false);};
+    ULDWorkshop* Page=NewObject<ULDWorkshop>(World);Page->Initialize();Page->TakeWidget();
+    ULDComponentStorage* Storage=NewObject<ULDComponentStorage>(World);
+    ULDChoicesPanel* Tray=NewObject<ULDChoicesPanel>(World);
+    TArray<FLDBuildCommand> Sent;
+    const auto Submit=[&Sent](const FLDBuildCommand& Command,ELDGrowthReason& Reason){Sent.Add(Command);Reason=ELDGrowthReason::None;return uint64(Sent.Num());};
+    Storage->SubmitBuild=Submit;Storage->PeekRequestId=[&Sent](){return uint64(Sent.Num()+1);};
+    Tray->SubmitBuild=Submit;Tray->PeekRequestId=[&Sent](){return uint64(Sent.Num()+1);};
+    TArray<FString> Lines;
+    Page->Notify=[&Lines](const FString& Line){Lines.Add(Line);};
+    Tray->Notify=[&Lines](const FString& Line){Lines.Add(Line);};
+    Storage->Notify=[&Lines](const FString& Line){Lines.Add(Line);};
+    Page->Storage=Storage;Page->Choices=Tray;
+    using EHit=ULDWorkshop::EHit;
+    TArray<FName> Body;
+    for(const FLDDemoCardDefinition& Card:Content.Cards){if(Card.Form!=ELDCardForm::Build){Body.Add(FName(*Card.Id));}}
+    FLDProgressionView View=PageFixtureView(Content);
+    ULDWorkshop::FInput Input;Input.Mode=ULDWorkshop::EMode::Open;Input.bShown=true;Input.Progression=&View;Input.Match=1;Input.Content=&Content;
+    Input.Stage=LDProgression::EMatchStage::Rest;Input.RestIndex=1;
+    const FLDAttributeProjectionResult Projected=LDAttributeProjection::Project(FLDAttributeBuildValues(8,{}),*Catalog);
+    if(!TestTrue(TEXT("The level-8 build projects"),Projected.IsSuccess())){return false;}
+    for(const FLDAttributeContributions& Contribution:Projected.Value->Contributions)
+    {
+        FLDCombatAttributeRowView& Row=Input.Attributes.AddDefaulted_GetRef();Row.Attribute=uint8(Contribution.Attribute);Row.Final=Contribution.Final;
+    }
+    const auto Show=[&]()
+    {
+        Storage->Present(&View,1,LDProgression::EMatchStage::Rest,ELDLifePhase::Alive,&Content,true);
+        Tray->Present(View,1,1,ELDLifePhase::Alive,LDProgression::EMatchStage::Rest,&Content,LDHUD::FSlotKeys());
+        Page->Present(Input);
+    };
+    const auto Answer=[&]()
+    {
+        FLDSubmitResult Result;Result.Family=ELDGrowthFamily::Build;Result.Generation=1;Result.RequestId=Sent.Num();Result.Status=ELDAdmissionStatus::AdmissionRejected;
+        Storage->HandleSubmit(Result);Tray->HandleSubmit(Result);
+    };
+    Show();
+
+    // PV-01: a hovered option lists the changes it makes; a stat card's own point reads before → after.
+    {
+        const LDBuildRing::FView& Model=Page->View();
+        const int32 BodyOption=Model.Batches[0].Options.IndexOfByPredicate([&Content](const LDBuildRing::FOption& Option)
+            {return !LDHUD::CardStatId(&Content,Option.Id).IsEmpty();});
+        if(TestTrue(TEXT("The first batch offers a card with a stat"),BodyOption!=INDEX_NONE))
+        {
+            const ULDWorkshop::FInfo Info=Page->InfoOf(ULDWorkshop::FHit{EHit::Option,0,BodyOption});
+            TestTrue(TEXT("A stat card's hover lists its point's values before → after"),
+                Info.Changes.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("→"));}));
+        }
+        bool bAllChanges=false;
+        for(int32 Batch=0;Batch<Model.Batches.Num();++Batch)
+        {
+            for(int32 Option=0;Option<Model.Batches[Batch].Options.Num();++Option)
+            {
+                const LDBuildRing::FOption& Each=Model.Batches[Batch].Options[Option];
+                const LDHUD::FCraftSlotPreview* Row=Page->PreviewOn(Each.Id,Each.TargetHost);
+                if(!Row||Row->Fit!=LDHUD::ECraftFit::Fits){continue;}
+                // Counted before the hover: the preview row is a memo the hover may refill.
+                int32 Others=0;
+                for(const FString& Change:Row->Changes){Others+=!Change.StartsWith(TEXT("劲耗"))&&!Change.StartsWith(LDTerms::WorkshopCooldown)&&!Change.StartsWith(TEXT("前摇"));}
+                if(Others<=0){continue;}
+                const ULDWorkshop::FInfo Info=Page->InfoOf(ULDWorkshop::FHit{EHit::Option,Batch,Option});
+                AddInfo(FString::Printf(TEXT("%s on host %d: %d preview changes, %d hover lines"),*Each.Id.ToString(),Each.TargetHost,Others,Info.Changes.Num()));
+                bAllChanges|=Info.Changes.Num()>=Others;
+            }
+        }
+        TestTrue(TEXT("A build option's hover draws every change its preview computed, not only the first"),bAllChanges);
+        // PV-02: the open page's stat hover reads before → after.
+        const ULDWorkshop::FInfo Stat=Page->InfoOf(ULDWorkshop::FHit{EHit::Stat,INDEX_NONE,0});
+        TestTrue(TEXT("A stat hover on the open page shows each attribute before → after"),
+            Stat.Changes.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("→"));}));
+    }
+
+    // FB-06: a price the points do not cover greys with its reason; the build-card offer says it cannot be taken back.
+    {
+        View.UnspentPoints=1;Input.Progression=&View;Show();
+        const LDBuildRing::FView& Model=Page->View();
+        const int32 Shelf=Model.Shop.IndexOfByPredicate([](const LDBuildRing::FShopItem& Item){return Item.Kind==ELDShopItemKind::Card;});
+        const int32 Offer=Model.Shop.IndexOfByPredicate([](const LDBuildRing::FShopItem& Item){return Item.Slot==FLDBuildCommand::ShopSkillPointSlot;});
+        TestTrue(TEXT("A shelf card above the points is not affordable"),Shelf!=INDEX_NONE&&!Model.Shop[Shelf].bAffordable);
+        TestTrue(TEXT("The build-card offer is marked final"),Offer!=INDEX_NONE&&Model.Shop[Offer].bFinal&&Model.Shop[Offer].Note.Contains(TEXT("限购")));
+        if(Shelf!=INDEX_NONE)
+        {
+            const ULDWorkshop::FInfo Info=Page->InfoOf(ULDWorkshop::FHit{EHit::Shop,INDEX_NONE,Shelf});
+            TestTrue(TEXT("An unaffordable item's hover says how many points it needs"),
+                Info.Costs.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("点数不够"));})&&Info.Hint.Contains(TEXT("撤回")));
+        }
+        TestTrue(TEXT("The shelf refresh says it cannot be taken back"),Page->InfoOf(ULDWorkshop::FHit{EHit::ShopRefresh,INDEX_NONE,INDEX_NONE}).Hint.Contains(TEXT("不能撤回")));
+        FLDBuildReceipt Bought;Bought.Header.Outcome=ELDReceiptOutcome::Applied;Bought.Kind=ELDBuildCommandKind::ShopBuy;
+        Bought.DefinitionId=Body[0];Bought.PointsDelta=-2;Bought.UnspentPointsAfter=3;
+        TestTrue(TEXT("A purchase receipt names its price and the points left"),LDHUD::BuildReceiptText(Bought,&Content).EndsWith(LDTerms::ShopPaid(2,3)));
+        FLDProgressionView Before=View,After=View;
+        Before.UndoKind=ELDBuildCommandKind::ShopBuy;Before.UndoCards={Body[0]};Before.UndoPoints=2;
+        After.BuildRevision=Before.BuildRevision+1;
+        TestTrue(TEXT("A later build command's view says the purchase can no longer be taken back"),
+            LDWorkshop::UndoLapsedLine(Before,After,&Content).Contains(TEXT("已不能撤回")));
+        TestTrue(TEXT("The same undo still offered lapses nothing"),LDWorkshop::UndoLapsedLine(Before,Before,&Content).IsEmpty());
+        // A second sale of an identical card replaces the first one's undo: the first one has lapsed.
+        {
+            FLDProgressionView Next=Before;Next.BuildRevision=Before.BuildRevision+1;Next.UndoSerial=Before.UndoSerial+1;
+            TestTrue(TEXT("An identical later step still says the earlier one lapsed"),
+                LDWorkshop::UndoLapsedLine(Before,Next,&Content).Contains(TEXT("已不能撤回")));
+        }
+        // An undo that never went (the entry refused it) does not hide the later lapse notice.
+        {
+            const auto Kept=Tray->SubmitBuild;
+            Tray->SubmitBuild=[](const FLDBuildCommand&,ELDGrowthReason& Reason){Reason=ELDGrowthReason::None;return uint64(0);};
+            Tray->Present(Before,1,1,ELDLifePhase::Alive,LDProgression::EMatchStage::Rest,&Content,LDHUD::FSlotKeys());
+            Lines.Reset();
+            TestTrue(TEXT("A refused undo is told as not submitted"),!Tray->UndoLast()
+                &&Lines.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("没有提交"));}));
+            Lines.Reset();
+            Tray->Present(After,1,1,ELDLifePhase::Alive,LDProgression::EMatchStage::Rest,&Content,LDHUD::FSlotKeys());
+            TestTrue(TEXT("and the later lapse is still told"),Lines.ContainsByPredicate([](const FString& Line){return Line.Contains(TEXT("已不能撤回"));}));
+            Tray->SubmitBuild=Kept;
+            Tray->Present(View,1,1,ELDLifePhase::Alive,LDProgression::EMatchStage::Rest,&Content,LDHUD::FSlotKeys());
+        }
+        View.UnspentPoints=4;
+    }
+
+    // FB-03: a body card whose stat sits exactly on the first tier: its uninstall, by a click or a drag off the row, asks first.
+    {
+        const int32 Tier1=int32(Content.Parameters.Milestone.Tier1Points);
+        const FString StatId=LDHUD::CardStatId(&Content,Body[1]);
+        ELDMilestoneStat Milestone=ELDMilestoneStat::Count;
+        if(TestTrue(TEXT("The fixture's body card names a milestone stat"),LDMilestones::StatOf(StatId,Milestone)))
+        {
+            const int32 Own=LDHUD::OwnMilestonePoints(View,Content).Of(Milestone);
+            FLDStatPointsView* Row=View.StatPoints.FindByPredicate([&StatId](const FLDStatPointsView& Each){return Each.StatId==FName(*StatId);});
+            if(Row&&Own<=Tier1){Row->Points+=Tier1-Own;}
+            View.UnspentPoints=40;
+            Show();
+            const LDBuildRing::FHost& Host=Page->View().Hosts[0];
+            const int32 Index=Host.Cards.IndexOfByPredicate([&Body](const LDBuildRing::FCard& Card){return Card.Definition==Body[1];});
+            if(TestTrue(TEXT("The body row shows the card"),Index!=INDEX_NONE))
+            {
+                const uint16 Serial=LDHUD::CardSerial(Host.Cards[Index].Keys.Last());
+                const LDWorkshop::FBuildChange Change=LDWorkshop::UninstallChange(View,Content,Page->ChangeContext(),Serial);
+                TestTrue(TEXT("Growth's uninstall rule names the tier it loses"),Change.bApplies&&!Change.Lost.IsEmpty());
+                const int32 Before=Sent.Num();
+                Lines.Reset();
+                Page->Click(ULDWorkshop::FHit{EHit::Installed,0,Index},false);
+                TestTrue(TEXT("A click that loses a tier asks first and sends nothing"),Sent.Num()==Before&&Lines.Num()==1&&Lines[0].Contains(TEXT("将失去")));
+                Page->ArmedLoss.Reset();
+                Lines.Reset();
+                Page->PressHit=ULDWorkshop::FHit{EHit::Installed,0,Index};Page->BeginDrag();
+                Page->DropAt(ULDWorkshop::FHit());
+                TestTrue(TEXT("Dragging it off its row asks first too"),Sent.Num()==Before&&Lines.Num()==1&&Lines[0].Contains(TEXT("将失去")));
+                Page->PressHit=ULDWorkshop::FHit{EHit::Installed,0,Index};Page->BeginDrag();
+                Page->DropAt(ULDWorkshop::FHit());
+                TestTrue(TEXT("The same drag again commits the uninstall"),Sent.Num()==Before+1&&Sent.Last().Kind==ELDBuildCommandKind::UninstallCard);
+                Answer();
+            }
+        }
+    }
+
+    // FB-02 and review A/B: a full build. A body option's click goes to the bag and says so; a library card stays in hand and
+    // its click on an installed card replaces that card.
+    {
+        View=PageFixtureView(Content);
+        const int32 Capacity=LDProgression::CardCapacity(Content.Parameters,View.Level);
+        uint16 Serial=200;
+        while(View.Cards.FilterByPredicate([](const FLDCardInstanceView& Card){return Card.IsInstalled();}).Num()<Capacity)
+        {
+            FLDCardInstanceView& Owned=View.Cards.AddDefaulted_GetRef();Owned.Serial=Serial++;Owned.DefinitionId=Body[0];Owned.Target.Kind=ELDCardTargetKind::Body;
+        }
+        View.CardCapacity=Capacity;
+        Input.Progression=&View;Show();
+        const LDBuildRing::FView& Model=Page->View();
+        const int32 Option=Model.Batches[0].Options.IndexOfByPredicate([](const LDBuildRing::FOption& Each){return Each.Form==ELDCardForm::Body&&Each.TargetHost!=INDEX_NONE;});
+        if(TestTrue(TEXT("The first batch offers a body card"),Option!=INDEX_NONE))
+        {
+            const LDBuildRing::FOption& Each=Model.Batches[0].Options[Option];
+            TestTrue(TEXT("On a full build a body option goes to the bag"),Each.bToBag&&!Each.bFits&&!Each.Miss.IsEmpty());
+            TestTrue(TEXT("Its hover says the click puts it in the bag"),Page->InfoOf(ULDWorkshop::FHit{EHit::Option,0,Option}).Hint.Contains(TEXT("构筑满了")));
+            Lines.Reset();
+            Page->Click(ULDWorkshop::FHit{EHit::Option,0,Option},false);
+            if(TestTrue(TEXT("The click picks it"),!Sent.IsEmpty()&&Sent.Last().Kind==ELDBuildCommandKind::PickCard))
+            {
+                FLDSubmitResult Result;Result.Family=ELDGrowthFamily::Build;Result.Generation=1;Result.RequestId=Sent.Num();Result.Status=ELDAdmissionStatus::Final;
+                Result.bHasBuildReceipt=true;Result.BuildReceipt.Header.Outcome=ELDReceiptOutcome::Applied;Result.BuildReceipt.Kind=ELDBuildCommandKind::PickCard;
+                Result.BuildReceipt.CardId=Each.Id;Result.BuildReceipt.bCardInstalled=false;
+                Tray->HandleSubmit(Result);
+                TestTrue(TEXT("The receipt says the full build sent it to the bag"),!Lines.IsEmpty()&&Lines.Last().Contains(TEXT("构筑满了")));
+            }
+        }
+        // Review A: the replace drops of a stored body card on the body row exist although the level's capacity is full.
+        const int32 Hand=Model.Hand.IndexOfByPredicate([](const LDBuildRing::FCard& Card){return Card.Form==ELDCardForm::Body;});
+        if(TestTrue(TEXT("The library holds a body card"),Hand!=INDEX_NONE))
+        {
+            const FName Key=Model.Hand[Hand].Key;
+            const TArray<LDHUD::FCardDrop> Replaces=LDHUD::ColumnReplaceDrops(Key,LDHUD::EStorageColumn::Body,View,&Content);
+            TestTrue(TEXT("A full build's stored card has a replace drop on each installed body card"),!Replaces.IsEmpty()
+                &&Algo::AllOf(Replaces,[](const LDHUD::FCardDrop& Drop){return !Drop.Replacing.IsNone();}));
+            // Review B: the click keeps it in hand; a click on an installed body card then sends the replace.
+            const int32 Before=Sent.Num();
+            Page->Selected=NAME_None;Page->ArmedLoss.Reset();
+            Page->Click(ULDWorkshop::FHit{EHit::Hand,INDEX_NONE,Hand},false);
+            TestTrue(TEXT("On a full build a library card's click keeps it in hand and sends nothing"),Page->Selected==Key&&Sent.Num()==Before);
+            Page->Click(ULDWorkshop::FHit{EHit::Installed,0,0},false);
+            if(!Lines.IsEmpty()&&Lines.Last().Contains(TEXT("将失去"))){Page->Click(ULDWorkshop::FHit{EHit::Installed,0,0},false);}
+            TestTrue(TEXT("The next click on an installed card sends an install that replaces it"),Sent.Num()==Before+1
+                &&Sent.Last().Kind==ELDBuildCommandKind::InstallCard&&Sent.Last().ReplacingSerial!=0);
+            Answer();
+        }
+        // Review A: an exclusive card replaces the one it excludes on a skill (when the catalog has such a pair Q carries).
+        const FName QActive=View.Actives[0].DefinitionId;
+        const FLDGrowthBuild Shape=LDProgression::BuildFromView(Content,PageFixtureView(Content));
+        bool bTested=false;
+        for(const FLDDemoCardDefinition& A:Content.Cards)
+        {
+            if(bTested||A.Form!=ELDCardForm::Build||A.ExclusiveKey.IsNone()){continue;}
+            const FLDDemoCardDefinition* B=Content.Cards.FindByPredicate([&A](const FLDDemoCardDefinition& Each)
+                {return &Each!=&A&&Each.Form==ELDCardForm::Build&&Each.ExclusiveKey==A.ExclusiveKey;});
+            FLDCardTarget OnQ;OnQ.Kind=ELDCardTargetKind::Skill;OnQ.Active=QActive;
+            OnQ.Element=A.ChooseElements.IsEmpty()?ELDDemoElement::None:A.ChooseElements[0];
+            if(!B||LDProgression::CheckInstall(Content,Shape,FName(*A.Id),OnQ).Reason!=ELDGrowthReason::None){continue;}
+            // B alone must fit Q too: then only A stands in its way.
+            FLDCardTarget BOnQ=OnQ;BOnQ.Element=B->ChooseElements.IsEmpty()?ELDDemoElement::None:B->ChooseElements[0];
+            if(LDProgression::CheckInstall(Content,Shape,FName(*B->Id),BOnQ).Reason!=ELDGrowthReason::None){continue;}
+            FLDProgressionView Exclusive=PageFixtureView(Content);
+            FLDCardInstanceView& Held=Exclusive.Cards.AddDefaulted_GetRef();Held.Serial=300;Held.DefinitionId=FName(*A.Id);
+            Held.Target.Kind=ELDCardTargetKind::Skill;Held.Target.Active=QActive;Held.Target.Element=OnQ.Element;
+            FLDCardInstanceView& Stored=Exclusive.Cards.AddDefaulted_GetRef();Stored.Serial=301;Stored.DefinitionId=FName(*B->Id);
+            const FName Key=LDHUD::CardKey(Stored.DefinitionId,Stored.Serial);
+            const TArray<LDHUD::FCardDrop> Replaces=LDHUD::ColumnReplaceDrops(Key,LDHUD::EStorageColumn::SlotQ,Exclusive,&Content);
+            bTested=true;
+            TestTrue(FString::Printf(TEXT("%s replaces the %s it excludes on Q"),*B->Id,*A.Id),Replaces.ContainsByPredicate([](const LDHUD::FCardDrop& Drop)
+                {return LDHUD::CardSerial(Drop.Replacing)==300;}));
+        }
+        if(!bTested){AddInfo(TEXT("No exclusive build-card pair fits Q in this catalog; the exclusive replace case was not exercised."));}
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDBuildPageStatsTest,"Lockdown.Rules.BuildPageStats",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDBuildPageStatsTest::RunTest(const FString& Parameters)
+{
+    // PV-03: the 属性 tab lists every attribute; a row's popover is its source waterfall and rule; 只看永久 hides the temporary
+    // steps; a click pins a row. PV-04: a library card's numbers read the permanent build, with a cyan 现在 line under a
+    // number a temporary bonus raises, and none without one.
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    FName Table;
+    if(!PageRegisterNames(*this,Content,Table)){return false;}
+    ON_SCOPE_EXIT{if(!Table.IsNone()){FStringTableRegistry::Get().UnregisterStringTable(Table);}};
+    UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("The stats fixture has a world"),World)){return false;}
+    ON_SCOPE_EXIT{World->DestroyWorld(false);};
+    ULDWorkshop* Page=NewObject<ULDWorkshop>(World);Page->Initialize();Page->TakeWidget();
+    FLDProgressionView View=PageFixtureView(Content);
+    // The library's build card is one whose damage scales with 攻击力.
+    const FLDDemoCardDefinition* Hitter=Content.Cards.FindByPredicate([](const FLDDemoCardDefinition& Card)
+    {
+        return Card.Form==ELDCardForm::Build&&Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+            {return Effect.Opcode==uint16(ELDDemoEffectOp::Damage)&&Effect.ADRatioBp>0;});
+    });
+    if(!TestNotNull(TEXT("A build card's damage scales with 攻击力"),Hitter)){return false;}
+    FLDCardInstanceView* Loose=View.Cards.FindByPredicate([&Content](const FLDCardInstanceView& Card)
+    {
+        const FLDDemoCardDefinition* Definition=LDHUD::CardDefinitionOf(&Content,Card.DefinitionId);
+        return Card.Target.Kind==ELDCardTargetKind::None&&Definition&&Definition->Form==ELDCardForm::Build;
+    });
+    if(!TestNotNull(TEXT("The fixture has a library build card"),Loose)){return false;}
+    Loose->DefinitionId=FName(*Hitter->Id);
+    const int64 Now=50000;
+    FLDCombatOwnerView Owner;Owner.Generation=1;Owner.Life=1;Owner.bHasBody=true;Owner.AsOfMs=Now;Owner.Revision=1;
+    Owner.Attributes=LDHUD::PermanentAttributes(*Catalog,View,nullptr);
+    if(!TestFalse(TEXT("The build projects"),Owner.Attributes.IsEmpty())){return false;}
+    ULDWorkshop::FInput Input;Input.Mode=ULDWorkshop::EMode::Open;Input.bShown=true;Input.Progression=&View;Input.Match=1;Input.Content=&Content;
+    Input.Stage=LDProgression::EMatchStage::Rest;Input.RestIndex=1;Input.Snapshot=Catalog.Get();Input.NowMs=Now;Input.Combat=&Owner;
+    const auto Show=[&]()
+    {
+        Input.Attributes=Owner.Attributes;Input.Stats=LDHUD::CardStatsOf(View.Level,Owner.Attributes);
+        Page->Present(Input);
+    };
+    using EHit=ULDWorkshop::EHit;
+    const auto HitterInfo=[&]()
+    {
+        const int32 Index=Page->View().Hand.IndexOfByPredicate([Hitter](const LDBuildRing::FCard& Card){return Card.Definition==FName(*Hitter->Id);});
+        return Index==INDEX_NONE?ULDWorkshop::FInfo():Page->InfoOf(ULDWorkshop::FHit{EHit::Hand,INDEX_NONE,Index});
+    };
+    Show();
+    const ULDWorkshop::FInfo Plain=HitterInfo();
+    TestTrue(TEXT("Without a temporary term the card's numbers have no 现在 line"),!Plain.Formula.IsEmpty()&&Plain.NowLines.IsEmpty());
+    // +50 攻击力 from the airdrop for 4 more seconds.
+    for(FLDCombatAttributeRowView& Row:Owner.Attributes)
+    {
+        if(Row.Attribute==uint8(ELDProjectedAttribute::AD)){Row.Final.Numerator+=50*Row.Final.Denominator;}
+    }
+    FLDCombatPreviewBonus Bonus;FLDDemoStatBonus Stat;Stat.Stat=ELDDemoBonusStat::ADFlat;Stat.Amount=5000;
+    Bonus.Stats={Stat};Bonus.SourceDefinition=FName(TEXT("airdrop_move_speed"));Bonus.ExpiresAtMs=Now+4000;
+    Owner.PreviewBonuses={Bonus};++Owner.Revision;
+    Show();
+    const ULDWorkshop::FInfo Boosted=HitterInfo();
+    TestTrue(TEXT("A raised damage gets a cyan line naming the bonus and its end"),!Boosted.NowLines.IsEmpty()&&Algo::AllOf(Boosted.NowLines,[&Boosted](int32 Line)
+        {return Boosted.Formula.IsValidIndex(Line)&&Boosted.Formula[Line].StartsWith(TEXT("现在 "))&&Boosted.Formula[Line].Contains(TEXT("4 秒后回 "));}));
+    TArray<FString> Kept=Boosted.Formula;
+    for(int32 Line=Boosted.NowLines.Num()-1;Line>=0;--Line){Kept.RemoveAt(Boosted.NowLines[Line]);}
+    TestEqual(TEXT("The card's own lines stay on the permanent build"),FString::Join(Kept,TEXT("\n")),FString::Join(Plain.Formula,TEXT("\n")));
+    // The 属性 tab.
+    Page->ShowTab(ULDWorkshop::ETab::Stats);
+    const LDHUD::FStatSheet& Model=Page->Sheet();
+    const int32 AD=Model.Rows.IndexOfByPredicate([](const LDHUD::FStatSheetRow& Row){return Row.Attribute==uint8(ELDProjectedAttribute::AD);});
+    if(!TestTrue(TEXT("The tab lists every attribute, 攻击力 raised for now"),Model.Rows.Num()==int32(ELDProjectedAttribute::Count)&&AD!=INDEX_NONE
+        &&Model.Rows[AD].bTemporary&&Model.Temporary.Num()==1)){return false;}
+    const auto HasTemporary=[](const ULDWorkshop::FInfo& Info)
+    {return Info.Steps.ContainsByPredicate([](const LDHUD::FStatSheetStep& Step){return Step.Source==LDHUD::EStatSource::Temporary;});};
+    const ULDWorkshop::FInfo Row=Page->InfoOf(ULDWorkshop::FHit{EHit::Sheet,INDEX_NONE,AD});
+    TestTrue(TEXT("The row's popover is its waterfall down to 现在"),Row.Name==Model.Rows[AD].Name&&Row.Steps.Num()>=3
+        &&HasTemporary(Row)&&Row.Steps.Last().Label==TEXT("现在"));
+    Page->Click(ULDWorkshop::FHit{EHit::SheetMode,INDEX_NONE,1},false);
+    TestTrue(TEXT("只看永久 drops the temporary steps"),Page->bPermanentOnly&&!HasTemporary(Page->InfoOf(ULDWorkshop::FHit{EHit::Sheet,INDEX_NONE,AD})));
+    Page->Click(ULDWorkshop::FHit{EHit::SheetMode,INDEX_NONE,0},false);
+    TestFalse(TEXT("现在 brings them back"),Page->bPermanentOnly);
+    Page->Click(ULDWorkshop::FHit{EHit::Sheet,INDEX_NONE,AD},false);
+    TestTrue(TEXT("A click pins the row's sources"),Page->SheetPinned==AD&&Page->Focus()==ULDWorkshop::FHit{EHit::Sheet,INDEX_NONE,AD});
+    Page->Click(ULDWorkshop::FHit{EHit::Sheet,INDEX_NONE,AD},false);
+    TestEqual(TEXT("Another click lets it go"),Page->SheetPinned,int32(INDEX_NONE));
     return true;
 }

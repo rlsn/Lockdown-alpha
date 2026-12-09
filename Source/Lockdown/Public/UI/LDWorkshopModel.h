@@ -37,4 +37,52 @@ namespace LDWorkshop
     // Whether the workshop opens full screen now: a rest's build and return steps, and the own death wait. Every
     // other moment (the field) keeps it to the bottom of the screen.
     LOCKDOWN_API bool FullScreen(bool bRest,ELDRestStep Step,bool bDeadWait);
+
+    // ---- Predictable build changes (APP_SPEC §7 将失去): every change is judged by growth's own rule function on the own
+    // view's build, so the cards the server returns with it (dependents, a replaced card, the cards a delivery cannot carry)
+    // count as they will.
+    // The milestone points of a growth build: allocated points plus one per installed card naming a stat (LDMilestones).
+    LOCKDOWN_API LDMilestones::FStatPoints BuildMilestonePoints(const FLDGrowthBuild& Build,const FLDDemoContentDefinitions& Content);
+    struct FBuildChange
+    {
+        // Growth's rule accepts the change now (else the server refuses it and nothing is lost).
+        bool bApplies=false;
+        // The tiers the change loses ("【回本】【千层】"), empty when none.
+        FString Lost;
+        // The installed cards that go back to the library with it, the moved or uninstalled card itself excluded.
+        int32 Returned=0;
+    };
+    // The change Apply makes to the own view's build (its arguments: the current build and the result to fill), judged as above.
+    LOCKDOWN_API FBuildChange JudgeChange(const FLDProgressionView& View,const FLDDemoContentDefinitions& Content,uint16 Moved,
+        TFunctionRef<ELDGrowthReason(const FLDGrowthBuild&,FLDGrowthBuild&)> Apply);
+    // UninstallCard of Serial (ApplyUninstallCard: the cards needing a term only it gave go back too).
+    LOCKDOWN_API FBuildChange UninstallChange(const FLDProgressionView& View,const FLDDemoContentDefinitions& Content,
+        const LDProgression::FBuildContext& Context,uint16 Serial);
+    // InstallCard of Serial onto Target, replacing Replacing (0: none) (ApplyInstallCard: a move's old host keeps only what is
+    // still legal without it).
+    LOCKDOWN_API FBuildChange InstallChange(const FLDProgressionView& View,const FLDDemoContentDefinitions& Content,
+        const LDProgression::FBuildContext& Context,uint16 Serial,const FLDCardTarget& Target,uint16 Replacing);
+    // SetDelivery and SetNonAttack of Slot (ApplySetDelivery, ApplySetNonAttack: the cards the new delivery or 非攻击 cannot
+    // carry go back).
+    LOCKDOWN_API FBuildChange DeliveryChange(const FLDProgressionView& View,const FLDDemoContentDefinitions& Content,
+        const LDProgression::FBuildContext& Context,uint8 Slot,FName Delivery);
+    LOCKDOWN_API FBuildChange NonAttackChange(const FLDProgressionView& View,const FLDDemoContentDefinitions& Content,
+        const LDProgression::FBuildContext& Context,uint8 Slot,bool bNonAttack);
+    // A stat refund of Count points of StatId (ApplyRespec's single-point form).
+    LOCKDOWN_API FBuildChange RefundChange(const FLDProgressionView& View,const FLDDemoContentDefinitions& Content,FName StatId,int32 Count);
+    // The confirm line's tail when cards go back with the change: " · 连带 2 张牌退回背包".
+    LOCKDOWN_API FString ReturnedTail(int32 Returned);
+
+    // What one more copy of a build card adds on a skill of delivery Mode, by the craft merge itself (LDSkillCraft::AddCopy of
+    // CopiesAfter-1 then CopiesAfter copies): a line when that copy changes no effect (only its cost and a slot), or when its
+    // breach or burn layers pass the per-hit cap (COMBAT.BreachMaxStacks, BurnMaxStacks); empty otherwise, or when the card
+    // carries a modifier the merge does not fold (no claim without the rule behind it).
+    LOCKDOWN_API FString CopyStackNote(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Mode,FName Card,int32 CopiesAfter);
+    // Whom a card's growth or takedown effect counts (the combat handlers' own conditions): K17 skill growth only on hits on
+    // players; A13 hit growth on players and monsters at CARDS.HitGrowth*Progress each; Y20 kill growth and takedown
+    // resets only on players' deaths (kills and assists).
+    LOCKDOWN_API TArray<FString> CardTargetNotes(const FLDDemoContentDefinitions& Content,FName Card);
+    // The undo a later build command voided: "购买「X」已不能撤回…" when Before offered an undo that After (same match and
+    // life, a later build revision) no longer offers; empty otherwise (an undo taken, a new life).
+    LOCKDOWN_API FString UndoLapsedLine(const FLDProgressionView& Before,const FLDProgressionView& After,const FLDDemoContentDefinitions* Content);
 }

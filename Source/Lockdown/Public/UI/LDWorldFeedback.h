@@ -22,8 +22,14 @@ namespace LDWorldFeedback
 {
     // DealtConfirm: the own receipt of a hit the own body landed (LDHitFeel), shown as a short word in front of it.
     // ChainEnd (#305): the end of one of the own body's counted chains (Amount = its steps), a word over the own body.
+    // Resisted (ST-01): a hard control or push on a body (own or visible) cut short or refused by diminishing returns, the
+    // control budget or steadiness; the word "抵抗" over it.
+    // ST-02: Immune, a hostile hit on a body (own or visible) nullified by respawn protection ("免疫"); Absorbed, a new
+    // visible hit on a unit that its shield took whole, so no damage number shows ("吸收"; the public shield bar is
+    // quantized, so no amount). CB-05: Missed, the own basic that lost sight of its target during the windup ("未命中").
+    // CB-02: DashStopped, the own dash clamped to no distance by an enemy right ahead.
     enum class EKind : uint8 { DamageTaken, Heal, ShieldGain, ShieldAbsorbed, UnitDamage, UnitHeal, Experience, LevelUp, Kill, UnitCast, DealtConfirm,
-        UnitReaction, ChainEnd, RecoveryPack };
+        UnitReaction, ChainEnd, RecoveryPack, Resisted, Immune, Absorbed, Missed, DashStopped };
     struct FEvent
     {
         EKind Kind=EKind::DamageTaken;
@@ -108,6 +114,9 @@ namespace LDWorldFeedback
             uint16 ReactionAgePlusOneMs=0;
             uint8 ReactionElement=0;
             uint8 Ability=0;
+            // The unit's floated body event in that frame (ST-01 resisted, ST-02 immune; else 0): a new one floats its word.
+            uint8 BodyEvent=0;
+            uint16 BodyEventAgePlusOneMs=0;
         };
         void Reset(uint32 InMatch);
         void ObserveBody(const FSample& Sample,TArray<FEvent>& Out);
@@ -125,6 +134,9 @@ namespace LDWorldFeedback
         int64 ShieldEndsAtMs=0;    // end of the shield status listed with the baseline; 0 when none was listed
         int64 DealtAtMs=0;         // the own hit receipt of the baseline (LastDealtAtMs)
         int64 ReactionAtMs=0;      // the own body's last reaction of the baseline (Cues.LastReactionAtMs)
+        int64 ResistedAtMs=0;      // the own body's last body event of the baseline (Cues.LastEventCueAtMs, ST-01/ST-02)
+        int64 MissAtMs=0;          // the own body's last missed basic of the baseline (Cues.LastMissAtMs, CB-05)
+        int64 DashStoppedAtMs=0;   // the own body's last dash clamped to nothing of the baseline (Cues.LastDashStoppedAtMs, CB-02)
         int64 RecoveryPackAtMs=0;
         bool bChains=false;        // the chain ends of this match are primed
         uint64 ChainSerial=0;      // the newest own chain end already told

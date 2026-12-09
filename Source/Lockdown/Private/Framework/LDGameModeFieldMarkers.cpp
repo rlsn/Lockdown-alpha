@@ -180,10 +180,11 @@ bool ALDGameMode::ConsumeCampClear(FName CampId, const FGuid& ClearOwner, int64 
     const ELDFieldMarkerKind Kind = Open->Kind;
     FLDContenderLifeRead Life;
     FString LifeError;
-    // Only a contender of this match can take a marker; a clear without one leaves it open for the next clear.
+    // Only a contender of this match can take a marker; a clear without one voids it, like a commission route.
     if (!ClearOwner.IsValid() || !IsMemberPresent(ClearOwner) || !ReadContenderLife(MatchContext, ClearOwner, Life, LifeError))
     {
-        UE_LOG(LogLDWorld, Display, TEXT("LD_MARKER_CLEAR_UNCLAIMED segment=%u kind=%s camp=%s owner=%s field_t_ms=%lld"),
+        if (FieldMarkers.Void(Kind)) { bPublicMatchDirty = true; }
+        UE_LOG(LogLDWorld, Display, TEXT("LD_MARKER_VOID segment=%u kind=%s camp=%s owner=%s field_t_ms=%lld"),
             uint32(FieldMarkers.Segment), LDFieldMarkers::KindName(Kind), *CampId.ToString(), *LDLog::Id(ClearOwner), FieldMs);
         return true;
     }

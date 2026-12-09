@@ -387,6 +387,18 @@ bool FLDCombatCommittedBasicReleaseTest::RunTest(const FString& Parameters)
     Walled.bClearSight = false;
     TestTrue(TEXT("A target behind a wall at the release ends the swing"),
         LDCombatSourceRules::BasicReleaseGate(Walled) == ELDCombatReject::Blocked);
+    // CB-05: losing sight of a standing target is a miss the attacker is told; a gone target or own control is not.
+    TestTrue(TEXT("A swing that lost sight of or was walled from a standing target missed"),
+        LDCombatSourceRules::BasicReleaseMissed(Unseen) && LDCombatSourceRules::BasicReleaseMissed(Walled)
+        && !LDCombatSourceRules::BasicReleaseMissed(Gate));
+    {
+        FLDBasicReleaseInput DeadUnseen = Unseen;
+        DeadUnseen.bCurrentPendingDeath = true;
+        FLDBasicReleaseInput BlockedUnseen = Unseen;
+        BlockedUnseen.bAttackBlocked = true;
+        TestTrue(TEXT("A target that died or an attacker under control is no miss"),
+            !LDCombatSourceRules::BasicReleaseMissed(DeadUnseen) && !LDCombatSourceRules::BasicReleaseMissed(BlockedUnseen));
+    }
     FLDBasicReleaseInput Camp = Gate;
     Camp.Committed.Victim.Kind = Camp.Current.Victim.Kind = ELDVictimKind::CampMember;
     TestTrue(TEXT("A camp member target lands the same way"), LDCombatSourceRules::BasicReleaseGate(Camp) == ELDCombatReject::None);

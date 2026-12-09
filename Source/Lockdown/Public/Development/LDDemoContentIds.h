@@ -61,13 +61,14 @@ enum class ELDDemoCardId : uint16
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13 };
 // Public status ids stay below 64 (the observation uniqueness check is a 64-bit mask; #112 C2 uses 20, #147 v7 25..26,
-// #198 elements 30..32, issue #287 P4 chill and rot 36..37).
+// #198 elements 30..32, issue #287 P4 chill and rot 36..37; ST-03 owner-only windows 38..43).
 // Retired status identities must never be reused: 7..8, 11, 15..19, 21..24, 28..29, 33 (native_ids.json retired_ranges).
 enum class ELDDemoStatusId : uint8 { Root=1, Shield=2, CampReturning=3, RespawnProtection=4,
     Slow=5, StatBoost=6, Exposed=9, Taunt=10,
     Disarm=12, Stun=13, Empowered=14,
     Knockback=20, Silence=25, Burn=26, AttackSlowed=27,
-    Wet=30, Electrified=31, Braced=32, CampEnraged=34, CampGuarding=35, Chilled=36, Rotten=37 };
+    Wet=30, Electrified=31, Braced=32, CampEnraged=34, CampGuarding=35, Chilled=36, Rotten=37,
+    ControlGuarded=38, PushResist=39, FlopReady=40, LockFree=41, Juggled=42, Shattered=43 };
 // Effect operations of the crafted deliveries and the build cards' payloads, the cards (196..232; issue #287 spec §7), the
 // P4 element/ground-state operations (233..242), the #292 P5 card operations (243..255) and the #345 card operations
 // (263..278), the build card cost (279), the build card heal (280), the generic passives (281..286) and the build card atoms (92, 153, 177, 287..291).

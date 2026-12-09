@@ -207,6 +207,15 @@ bool FLDFieldMarkerState::Claim(ELDFieldMarkerKind Kind, const FGuid& Contender,
     return true;
 }
 
+bool FLDFieldMarkerState::Void(ELDFieldMarkerKind Kind)
+{
+    if (Kind != ELDFieldMarkerKind::High && Kind != ELDFieldMarkerKind::Elite) { return false; }
+    FLDFieldMarker& Marker = MarkerOf(*this, Kind);
+    if (Marker.Phase != ELDFieldMarkerPhase::Revealed) { return false; }
+    Marker.Phase = ELDFieldMarkerPhase::Expired;
+    return true;
+}
+
 void FLDFieldMarkerState::EndSegment(TArray<FLDFieldMarker>& OutExpired)
 {
     for (FLDFieldMarker* Marker : {&High, &Elite})

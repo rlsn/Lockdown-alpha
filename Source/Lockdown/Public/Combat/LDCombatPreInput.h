@@ -22,6 +22,9 @@ struct LOCKDOWN_API FPendingCombatIntent
     int64 ExpiresAtMs = 0;
     FLDCombatActionRequest Action;
     FLDSpatialOrderRequest SpatialOrder;
+    // Pressed before a walk into cast range that a pre-input flush started for an earlier step: it waits behind that walk
+    // rather than replacing it unseen (CB-01 review); presses made during a walk the player sees are never queued here.
+    bool bBehindWalk = false;
 };
 
 namespace LDCombatPreInput
@@ -46,4 +49,10 @@ namespace LDCombatPreInput
     // Clamps an innate dash without card_pass_through to stop at 135cm from an engaged/hovered enemy within a 220cm, +-30 deg cone.
     LOCKDOWN_API double ClampInnateDashDistance(double PlannedDistanceCm, const FVector& StartFootCm,
         const FVector& Direction, const FVector& EnemyCenterCm, bool bHasPassThroughCard);
+    // CB-02: the body's last basic target still pins its dash only while that swing started within the combat window
+    // (MOMENTUM.IdleDelayMs, the same "still fighting" span momentum uses); an abandoned target never zeroes a dash.
+    LOCKDOWN_API bool AttackTargetStillEngaged(int64 AttackedAtMs, int64 NowMs, int64 CombatWindowMs);
+    // The buffered head waits only behind a walk into cast range that a flush started for an earlier buffered step and that
+    // is still walking; otherwise the next step goes (and an accepted one replaces a walk) (CB-01).
+    LOCKDOWN_API bool FlushWaitsForWalk(bool bHeadBehindWalk, bool bWalkInFlight);
 }

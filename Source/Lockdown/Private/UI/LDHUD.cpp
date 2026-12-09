@@ -4,6 +4,7 @@
 #include "Core/LDLog.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDWorldProject.h"
+#include "UI/LDWorldLabels.h"
 #include "UI/LDResultReport.h"
 #include "UI/LDRecapChain.h"
 #include "UI/LDChainCodex.h"
@@ -27,6 +28,8 @@
 #include "UI/LDMinimap.h"
 #include "UI/LDMinimapRaster.h"
 #include "UI/LDWidgets.h"
+#include "Components/RichTextBlock.h"
+#include "Engine/DataTable.h"
 #include "UI/LDControlSettings.h"
 #include "UI/LDControlsPanel.h"
 #include "UI/LDUIRoot.h"
@@ -80,6 +83,8 @@
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
+#include "Rendering/SlateRenderer.h"
 #include "Engine/World.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/NetConnection.h"
@@ -305,7 +310,7 @@ constexpr double HudNoticeFade=.4;
 double HudNoticeSeconds(uint8 Tone)
 {
     // Info, Gain, Milestone, Reject, Guide, Card (ULDHUD::ENoticeTone order).
-    static const double Seconds[]={3.5,3.5,4.5,2.5,8.,1.2+HudNoticeFade};
+    static const double Seconds[]={3.5,3.5,4.5,4.,8.,1.2+HudNoticeFade};
     return Tone<UE_ARRAY_COUNT(Seconds)?Seconds[Tone]:3.5;
 }
 // The lead block's ink: white for a plain line, orange for a gain (something to act on), gold for a milestone, live red
@@ -788,6 +793,14 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             Foot->SetVisibility(ESlateVisibility::Collapsed);PhaseFootRow=Foot;
             CircleBox->AddChildToVerticalBox(Fixed(Foot,HudBugWidth,0.f))->SetPadding(FMargin(6,4,0,0));
         }
+        {
+            // The open personal commission stays readable for its whole segment (its notice only flashes by).
+            CommissionText=Words(TEXT(""),LDBroadcast::TypeSmall,LDHUD::CommissionColor(),true);
+            CommissionText->SetVisibility(ESlateVisibility::Collapsed);
+            auto* TrackerWidth=WidgetTree->ConstructWidget<USizeBox>();TrackerWidth->SetWidthOverride(HudBugWidth+60.f);TrackerWidth->SetContent(CommissionText);
+            TrackerWidth->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+            CircleBox->AddChildToVerticalBox(TrackerWidth)->SetPadding(FMargin(6,10,0,0));
+        }
         PhaseBanner=WidgetTree->ConstructWidget<UBorder>();PhaseBanner->SetBrush(FSlateNoResource());PhaseBanner->SetPadding(FMargin(0));PhaseBanner->SetContent(CircleBox);
         Place(PhaseBanner,FAnchors(0,0),FVector2D(0,0),FVector2D(HudSafeSide,HudSafeTop));
         {
@@ -1041,6 +1054,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             // numbers alone take cards). Hovering a row flashes its circle on the minimap.
             auto* ChoiceList=WidgetTree->ConstructWidget<UVerticalBox>();
             auto* ChoiceTitle=OneLine(LDTerms::SpawnChoice,LDHUDStyle::TypeSmall,0);ChoiceTitle->SetColorAndOpacity(LDBroadcast::Grey);
+            SpawnChoiceTitle=ChoiceTitle;
             ChoiceList->AddChildToVerticalBox(ChoiceTitle)->SetHorizontalAlignment(HAlign_Left);
             for(int32 Index=0;Index<LDPacing::MaxSpawnChoices;++Index)
             {
@@ -1080,7 +1094,21 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 LDWidgets::SetLook(Link,LDUIPaint::EButton::Ghost);
                 if(auto* LinkSlot=ResultActions->AddChildToHorizontalBox(Link)){LinkSlot->SetVerticalAlignment(VAlign_Center);LinkSlot->SetPadding(FMargin(0,0,24,0));}
             };
-            LeaveRoomButton=LDWidgets::Button(WidgetTree,TEXT("离开房间"),[PC](){if(PC->RootUI){PC->RootUI->LeaveRoom();}},false,TEXT("ResultLeaveRoom"));
+            // A guest just leaves; the Host's press ends the room for everyone, so it asks once more (a second press within 4 s).
+            LeaveRoomButton=LDWidgets::Button(WidgetTree,TEXT("离开房间"),[this,PC]()
+            {
+                if(!PC->RootUI){return;}
+                const double Now=GetWorld()?GetWorld()->GetRealTimeSeconds():0.;
+                if(PC->OwnerState.bLobbyHost&&Now>CloseRoomArmedUntil)
+                {
+                    CloseRoomArmedUntil=Now+4.;
+                    HudSetText(Cast<UTextBlock>(LeaveRoomButton->GetContent()),TEXT("再点一次：所有人回主菜单"));
+                    LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+                    return;
+                }
+                CloseRoomArmedUntil=-1.;
+                PC->RootUI->LeaveRoom();
+            },false,TEXT("ResultLeaveRoom"));
             AddLink(LeaveRoomButton);
             AddLink(LDWidgets::Button(WidgetTree,LDTerms::BuildBlueprint,[PC](){if(PC->BuildBlueprints){PC->BuildBlueprints->ToggleViewer();}},false,TEXT("ResultBuildBlueprint")));
             ReturnButton=LDWidgets::Button(WidgetTree,TEXT("现在回房间"),[PC](){PC->ReturnDemoToLobby();},false,TEXT("ResultReturnToLobby"));
@@ -1408,8 +1436,14 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             ActionDetailSummary=FixedWrap(LDHUDStyle::TypeCaption);ActionDetailSummary->SetColorAndOpacity(LDBroadcast::Orange);DetailBox->AddChildToVerticalBox(ActionDetailSummary)->SetPadding(FMargin(0,2,0,0));
             ActionDetailBody=FixedWrap(LDHUDStyle::TypeBody);DetailBox->AddChildToVerticalBox(ActionDetailBody)->SetPadding(FMargin(0,8,0,0));
 
-            ActionFormulaText=FixedWrap(LDHUDStyle::TypeTiny);
-            ActionFormulaText->SetColorAndOpacity(FLinearColor(.86f,.91f,.96f));
+            {
+                // Each attribute of a formula line in its build-page ink (LDHUD::FormulaMarkup), the rest in its line kind's ink.
+                FormulaFont=Text(TEXT(""),LDHUDStyle::TypeTiny)->GetFont();
+                ActionFormulaText=WidgetTree->ConstructWidget<URichTextBlock>();
+                BuildFormulaStyles(1.f);
+                // Its lines are broken by LDHUD::WrapFormulaLine alone: a second wrap could still cut a term.
+                ActionFormulaText->SetAutoWrapText(false);ActionFormulaText->SetWrapTextAt(0.f);
+            }
             ActionFormulaPanel=WidgetTree->ConstructWidget<UBorder>();
             ActionFormulaPanel->SetBrush(HudRound(0.f,FLinearColor(1.f,1.f,1.f,.14f),1.f));
             ActionFormulaPanel->SetBrushColor(LDBroadcast::Panel.CopyWithNewOpacity(.96f));
@@ -1478,7 +1512,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         if(Workshop)
         {
             auto* WorkshopSlot=Canvas->AddChildToCanvas(Workshop);WorkshopSlot->SetAnchors(FAnchors(0,0,1,1));WorkshopSlot->SetOffsets(FMargin(0));WorkshopSlot->SetZOrder(7);
-            Workshop->Notify=[this](const FString& Notice){PushNotice(Notice);};
+            Workshop->Notify=[this](const FString& Notice){PushBuildNotice(Notice);};
             Workshop->OpenPage=[this](){ToggleWorkshop();};
             // The page's side scrims lie under the band, the minimap and the rest of the HUD chrome.
             WorkshopGround=CreateWidget<ULDWorkshopGround>(PC);
@@ -1503,8 +1537,8 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         }
         // #227: the card storage's commands (installs, moves, replaces); the ring draws the library and the installed cards.
         Storage=NewObject<ULDComponentStorage>(this);
-        Storage->Notify=[this](const FString& Notice){PushNotice(Notice);};
-        if(ChoicesPanel){ChoicesPanel->Notify=[this](const FString& Notice){PushNotice(Notice);};}
+        Storage->Notify=[this](const FString& Notice){PushBuildNotice(Notice);};
+        if(ChoicesPanel){ChoicesPanel->Notify=[this](const FString& Notice){PushBuildNotice(Notice);};}
         // Growth's owning-connection entries; the panels only build commands from the views they showed.
         const TWeakObjectPtr<ALDPlayerController> WeakPC(PC);
         if(ChoicesPanel)
@@ -1521,7 +1555,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         }
         if(StatBar)
         {
-            StatBar->Notify=[this](const FString& Notice){PushNotice(Notice);};
+            StatBar->Notify=[this](const FString& Notice){PushBuildNotice(Notice);};
             StatBar->SubmitBuild=[WeakPC](const FLDBuildCommand& Command,ELDGrowthReason& Reason)->uint64
             {if(ALDPlayerController* Owner=WeakPC.Get()){return Owner->SubmitBuild(Command,Reason);}Reason=ELDGrowthReason::DataNotReady;return 0;};
             StatBar->PeekRequestId=[WeakPC]()->uint64{const ALDPlayerController* Owner=WeakPC.Get();return Owner?Owner->PeekGrowthRequestId(ELDGrowthFamily::Build):0;};
@@ -2050,6 +2084,12 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         const float Previous=AppliedScale>0?AppliedScale:1;AppliedScale=TextScale;TArray<UWidget*> All;WidgetTree->GetAllWidgets(All);
         for(auto* W:All){if(auto* Label=Cast<UTextBlock>(W)){auto Font=Label->GetFont();Font.Size=FMath::RoundToInt(Font.Size*TextScale/Previous);Label->SetFont(Font);}}
+        // The formula panel is rich text: its styles follow the same scale. The hover popup grows with the text, so its lines
+        // keep their length.
+        BuildFormulaStyles(TextScale);
+        if(USizeBox* PopupWidth=ActionDetailSlot?Cast<USizeBox>(ActionDetailSlot->Content):nullptr){PopupWidth->SetWidthOverride(HudDetailWidth*TextScale);}
+        for(UTextBlock* Line:{ActionDetailName.Get(),ActionDetailSummary.Get(),ActionDetailBody.Get(),ActionDetailFooter.Get()})
+        {if(Line){Line->SetWrapTextAt(HudDetailWidth*TextScale-28.f);}}
     }
     // The docked panels own separate widget trees and follow the same preference themselves.
     for(ULDPanel* Docked:MainPanels()){Docked->ApplyTextScale(TextScale);}
@@ -2124,6 +2164,14 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     HudSetText(PhaseOwnerText,Circle.Owner);HudSetText(PhaseAsideText,Circle.Aside);
     HudSetShown(PhaseOwnerText,!Circle.Owner.IsEmpty(),ESlateVisibility::HitTestInvisible);HudSetShown(PhaseAsideText,!Circle.Aside.IsEmpty(),ESlateVisibility::HitTestInvisible);
     HudSetShown(PhaseFootRow,bPhaseLine&&!(Circle.Owner.IsEmpty()&&Circle.Aside.IsEmpty()),ESlateVisibility::HitTestInvisible);
+    {
+        const FLDCommissionView& OwnCommission=O.Pacing.Commission;
+        const bool bCommission=bOwnMatch&&bClock&&OwnCommission.IsOpen();
+        const FString Tracker=bCommission
+            ?LDHUD::CommissionTracker(OwnCommission,OwnCommission.EndsAtT-LDMatchTimeline::FieldNowFromView(Public.Timeline,NowMs)):FString();
+        HudSetText(CommissionText,Tracker);
+        HudSetShown(CommissionText,!Tracker.IsEmpty(),ESlateVisibility::HitTestInvisible);
+    }
     CircleFraction=Circle.Progress;
     HudSetText(DevMarkerText,!Lobby.DevTestSession&&!Lobby.DevContentReload?FString()
         :FString(Lobby.DevTestSession?TEXT("测试模式"):TEXT("开发房间"))+(Lobby.DevContentReload?TEXT(" · 内容热重载"):TEXT("")));
@@ -2174,7 +2222,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         // take cards), the place and where it lies from the view's centre: a screen arrow and the distance in metres.
         const LDHUD::FSpawnChoiceView Choice=bOwnMatch?LDHUD::SpawnChoice(O,bClock,NowMs):LDHUD::FSpawnChoiceView();
         if(!Choice.bVisible){bSpawnChoiceInFlight=false;}
-        HudSetShown(SpawnChoicePanel,Choice.bVisible,ESlateVisibility::SelfHitTestInvisible);
+        HudSetShown(SpawnChoicePanel,Choice.bVisible||Choice.bLocked,ESlateVisibility::SelfHitTestInvisible);
+        HudSetText(SpawnChoiceTitle,Choice.Title);
         FVector ViewFocus=FVector::ZeroVector;float ViewYaw=0.f;bool bViewFocus=false;
         if(Choice.bVisible&&PC->PlayerCameraManager)
         {
@@ -2189,7 +2238,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         for(int32 Index=0;Index<SpawnChoiceButtons.Num();++Index)
         {
             ULDCommandButton* Button=SpawnChoiceButtons[Index];
-            const bool bShown=Choice.bVisible&&Index<Choice.Count;
+            // Settled: only the place it returns to, read-only.
+            const bool bShown=(Choice.bVisible&&Index<Choice.Count)||(Choice.bLocked&&Index==Choice.Locked);
             HudSetShown(Button,bShown,ESlateVisibility::Visible);
             if(!bShown){continue;}
             if(Button->IsHovered()){HoveredSpawn=Index;}
@@ -2207,11 +2257,12 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             const FString Place=O.Pacing.SpawnCandidateCm.IsValidIndex(Index)?HudPlaceName(GetWorld(),O.Pacing.SpawnCandidateCm[Index]):FString();
             HudSetText(Cast<UTextBlock>(Button->GetContent()),
                 FString::Printf(TEXT("[%s] %s%s"),*LDTerms::SpawnChoiceKey(Index),Place.IsEmpty()?*LDTerms::SpawnCandidate(Index):*Place,*Where));
-            const FLinearColor Tint=Index==Choice.Chosen?HudPromptFill:FLinearColor::White;
+            const FLinearColor Tint=Index==Choice.Chosen||Index==Choice.Locked?HudPromptFill:FLinearColor::White;
             if(Button->GetBackgroundColor()!=Tint){Button->SetBackgroundColor(Tint);}
-            if(Button->GetIsEnabled()==bSpawnChoiceInFlight){Button->SetIsEnabled(!bSpawnChoiceInFlight);}
+            const bool bEnabled=!bSpawnChoiceInFlight&&!Choice.bLocked;
+            if(Button->GetIsEnabled()!=bEnabled){Button->SetIsEnabled(bEnabled);}
         }
-        bReadModelLive|=Choice.bVisible;
+        bReadModelLive|=Choice.bVisible||Choice.bLocked;
     }
     {
         // APP_SPEC §2.1 hotspots: the vote stage, the closed vote's result strip, the field badge and its warnings.
@@ -2448,12 +2499,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         }
     }
 
-    const FString Name=LDHUD::RosterName(Lobby,O.ContenderId);
-    // The seat block shows only the jersey number; its tooltip names the own roster name.
-    {
-        const FString Tip=Name.IsEmpty()?FString(TEXT("名单同步中")):Name;
-        if(!Portrait->GetToolTipText().ToString().Equals(Tip,ESearchCase::CaseSensitive)){Portrait->SetToolTipText(FText::FromString(Tip));}
-    }
     StripPaint.Seat=LDHUD::SeatOf(Lobby,O.ContenderId);
     if(const auto* Body=Cast<ALDCharacter>(PC->GetPawn()))
     {
@@ -2499,7 +2544,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         HudSetText(HealthText,Health.bKnown?Health.Now:FString(TEXT("—")));
         HudSetText(HealthMaxText,Health.bKnown?TEXT("/")+Health.Max:FString(TEXT("同步中")));
         HudSetColor(HealthText,bLow?StripPaint.HealthInk:LDBroadcast::White);
-        if(HealthText->GetToolTipText().ToString()!=Health.Text){HealthText->SetToolTipText(FText::FromString(Health.Text));}
     }
     // The momentum bar has no rate text (momentum is no steady regeneration). Under the auto-empower experiment it carries
     // the EMPOWER.Threshold notch, glows gold while it holds it and its label names the host the empowered action takes.
@@ -2515,10 +2559,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     HudSetText(MomentumLabel,bEmpower?FString(LDTerms::Momentum)+TEXT("·")+HostName:FString(LDTerms::Momentum));
     HudSetColor(MomentumLabel,bEmpower&&bFullBar?LDBroadcast::Gold:LDBroadcast::Grey);
     {
-        const FString MomentumTip=bEmpower
-            ? Momentum.Text+(bFullBar?FString::Printf(TEXT(" · 强化就绪：下一次%s自动强化（消耗 %lld）"),*HostName,OwnCombat->EmpowerCostP2/100)
-                :FString::Printf(TEXT(" · 劲 ≥ %lld 时下一次%s自动强化"),ThresholdP2/100,*HostName))
-            : Momentum.Text;
+        // Only the empower rule; the figure is on the bar.
+        const FString MomentumTip=!bEmpower?FString()
+            :bFullBar?FString::Printf(TEXT("强化就绪：下一次%s自动强化（消耗 %lld）"),*HostName,OwnCombat->EmpowerCostP2/100)
+            :FString::Printf(TEXT("劲 ≥ %lld 时下一次%s自动强化"),ThresholdP2/100,*HostName);
         if(MomentumText->GetToolTipText().ToString()!=MomentumTip){MomentumText->SetToolTipText(FText::FromString(MomentumTip));}
     }
     {
@@ -2532,7 +2576,10 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     }
     LDHUD::FLevelView Level;
     if(Progression)
-    {Level=LDHUD::Level(Progression->Level,Progression->MaxLevel,Progression->CumulativeXP,Progression->LevelThresholdXP,Progression->bHasNextThreshold,Progression->NextThresholdXP);}
+    {
+        Level=LDHUD::Level(Progression->Level,Progression->MaxLevel,Progression->CumulativeXP,Progression->LevelThresholdXP,Progression->bHasNextThreshold,
+            Progression->NextThresholdXP,Content?Content->Parameters.MaxLevelPointsXP:0,Content?int32(Content->Parameters.MaxLevelPoints):0);
+    }
     else{Level.Level=TEXT("等级 —");Level.Experience=TEXT("成长数据同步中");}
     LevelBar->SetPercent(Level.Fraction);
     {const FString Tip=Level.Level+TEXT(" · ")+Level.Experience;if(LevelTip!=Tip){LevelTip=Tip;LevelBar->SetToolTipText(FText::FromString(Tip));}}
@@ -2540,7 +2587,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     HudSetText(LevelBadgeText,bLevelKnown?FString::FromInt(Progression->Level):FString(TEXT("—")));
     {
         // A missing projection still reads as syncing, never as "no status".
-        const LDHUD::FSelfIconsView Icons=LDHUD::SelfIcons(OwnCombat,bClock,NowMs,Content);
+        const LDHUD::FSelfIconsView Icons=LDHUD::SelfIcons(OwnCombat,bClock,NowMs,Content,&Lobby);
         SelfIconViews=Icons.Items;
         // The own statuses are painted over the own overhead bars (ULDWorldLabels); the HUD keeps their textures alive and
         // their remaining-time spans. Hidden with the band while the workshop covers it.
@@ -2559,11 +2606,18 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 if(Picture){Brush.SetResourceObject(Picture);Brush.ImageSize=FVector2D(64,64);Brush.DrawAs=ESlateBrushDrawType::Image;}
             }
             FLDOwnStatusMark& Mark=OwnStatusMarks.AddDefaulted_GetRef();
-            Mark.Glyph=Icon.Glyph;Mark.bPositive=Icon.bPositive;Mark.Stacks=Icon.Stacks;Mark.ViewIndex=Index;
+            Mark.Glyph=Icon.Glyph;Mark.bPositive=Icon.bPositive;Mark.Stacks=Icon.Stacks;Mark.ViewIndex=Index;Mark.StatusId=Icon.StatusId;
             // The remaining-time bar needs the matching authority clock; without it the mark shows no remaining time.
             if(Icon.ExpiresAtMs>0&&bClock){Mark.Remaining=SelfIconRings.Fraction(Icon.Key,Icon.ExpiresAtMs,NowMs);LiveRings.Add(Icon.Key);}
         }
         SelfIconRings.Retain(LiveRings);
+        // The world row's order (LDWorldLabels' language): control, hurts, helps; the hover rects follow this order.
+        OwnStatusMarks.StableSort([](const FLDOwnStatusMark& A,const FLDOwnStatusMark& B)
+        {
+            const auto Rank=[](const FLDOwnStatusMark& Mark)
+            {return uint8(Mark.StatusId!=0?LDWorldLabels::StatusTone(Mark.StatusId):Mark.bPositive?LDWorldLabels::EStatusTone::Helps:LDWorldLabels::EStatusTone::Hurts);};
+            return Rank(A)<Rank(B);
+        });
         bReadModelLive|=!LiveRings.IsEmpty();
         const bool bShown=Band&&Band->IsVisible();
         if(!bShown){OwnStatusMarks.Reset();}
@@ -2622,6 +2676,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(ToldMilestoneMatch==O.Match)
         {
             for(const FString& Line:LDHUD::MilestoneUnlockNotices(Content->Parameters,ToldMilestones,Tiers)){PushNotice(Line,ENoticeTone::Milestone);}
+            // A tier lost (a refund, an uninstall, a delivery change) is told in words, not only by its cue.
+            for(const FString& Line:LDHUD::MilestoneLossNotices(ToldMilestones,Tiers)){PushNotice(Line,ENoticeTone::Milestone);}
             LDWidgets::PlayCue(this,LDHUD::MilestoneCue(ToldMilestones,Tiers));
         }
         ToldMilestoneMatch=O.Match;
@@ -2651,6 +2707,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         In.Mode=bWorkshopOpen?ULDWorkshop::EMode::Open:ULDWorkshop::EMode::Closed;
         In.bShown=bOwnMatch&&Progression!=nullptr;
         In.Progression=Progression;In.Match=O.Match;In.Content=Content;In.Combat=OwnCombat;
+        In.Snapshot=DisplayContent.Get();In.NowMs=bClock?NowMs:-1;
         In.Stage=BuildStage;In.Stats=ChoiceStats;In.Keys=HudSlotKeys(*PC);
         In.DashKey=PC->BindingLabel(TEXT("Dash"));In.StatKey=PC->BindingLabel(TEXT("Details"));In.BuildKey=PC->BindingLabel(TEXT("Workshop"));
         In.Attributes=OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>();
@@ -3044,7 +3101,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                     }
                 }
             }
-            LiveSkillDetail=LDHUD::EvaluateLiveSkillTooltip(View,Input,Context,Progression,OwnCombat,Content,bExpandFormula,PracticeStacks);
+            LiveSkillDetail=LDHUD::EvaluateLiveSkillTooltip(View,Input,Context,Progression,OwnCombat,Content,bExpandFormula,PracticeStacks,
+                DisplayContent.Get(),bClock?NowMs:-1);
             DetailView=LiveSkillDetail.Detail;
             bHasLiveSkillDetail=LiveSkillDetail.bHasFormula;
         }
@@ -3084,8 +3142,21 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         bReadModelLive|=DetailMark.IsSet();
         if(bDetail)
         {
-            HudSetText(ActionDetailName,DetailView.Name);HudSetText(ActionDetailSummary,DetailView.Summary);
-            HudSetText(ActionDetailBody,DetailView.Body);HudSetShown(ActionDetailBody,!DetailView.Body.IsEmpty(),ESlateVisibility::HitTestInvisible);
+            // The summary and body lines break between their " · " parts first (LDHUD::WrapFormulaLine), so a figure keeps its
+            // unit and a card name stays whole.
+            const auto Wrapped=[](const FString& Text,const UTextBlock* Block,float Width)
+            {
+                if(!Block||Text.IsEmpty()){return Text;}
+                TSharedRef<FSlateFontMeasure> Measure=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+                const FSlateFontInfo Font=Block->GetFont();
+                TArray<FString> Out,Lines;
+                Text.ParseIntoArray(Lines,TEXT("\n"),false);
+                for(const FString& Line:Lines)
+                {Out.Append(LDHUD::WrapFormulaLine(Line,Width,[&Measure,&Font](const FString& Piece){return float(Measure->Measure(Piece,Font).X);}));}
+                return FString::Join(Out,TEXT("\n"));
+            };
+            HudSetText(ActionDetailName,DetailView.Name);HudSetText(ActionDetailSummary,Wrapped(DetailView.Summary,ActionDetailSummary,(HudDetailWidth*(AppliedScale>0.f?AppliedScale:1.f)-28.f)*.95f));HudSetShown(ActionDetailSummary,!DetailView.Summary.IsEmpty(),ESlateVisibility::HitTestInvisible);
+            HudSetText(ActionDetailBody,Wrapped(DetailView.Body,ActionDetailBody,(HudDetailWidth*(AppliedScale>0.f?AppliedScale:1.f)-28.f)*.95f));HudSetShown(ActionDetailBody,!DetailView.Body.IsEmpty(),ESlateVisibility::HitTestInvisible);
             const bool bSkillPopup=DetailIndex!=INDEX_NONE&&bHasLiveSkillDetail;
             if(ActionDetailBody)
             {
@@ -3099,7 +3170,23 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             {
                 const bool bShowFormula=bSkillPopup&&bExpandFormula&&!LiveSkillDetail.FormulaLines.IsEmpty();
                 HudSetShown(ActionFormulaPanel,bShowFormula,ESlateVisibility::HitTestInvisible);
-                if(bShowFormula){HudSetText(ActionFormulaText,FString::Join(LiveSkillDetail.FormulaLines,TEXT("\n")));}
+                if(bShowFormula)
+                {
+                    // Each line broken only between terms at the panel's width (LDHUD::WrapFormulaLine), then marked up in its
+                    // kind's ink with each attribute in its own.
+                    TSharedRef<FSlateFontMeasure> Measure=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+                    const float PopupScale=AppliedScale>0.f?AppliedScale:1.f;
+                    const auto Width=[&Measure,this](const FString& Piece){return float(Measure->Measure(Piece,FormulaFont).X);};
+                    TArray<FString> Marked;
+                    for(int32 Index=0;Index<LiveSkillDetail.FormulaLines.Num();++Index)
+                    {
+                        const TCHAR* Tag=LDHUD::FormulaKindTag(LiveSkillDetail.FormulaKinds.IsValidIndex(Index)?LiveSkillDetail.FormulaKinds[Index]:LDHUD::EFormulaKind::Plain);
+                        for(const FString& Piece:LDHUD::WrapFormulaLine(LiveSkillDetail.FormulaLines[Index],HudDetailWidth*PopupScale-52.f,Width))
+                        {Marked.Add(LDHUD::FormulaMarkup(Piece,Tag));}
+                    }
+                    const FText Shown=FText::FromString(FString::Join(Marked,TEXT("\n")));
+                    if(!ActionFormulaText->GetText().EqualTo(Shown)){ActionFormulaText->SetText(Shown);}
+                }
             }
             if(ActionDetailFooter)
             {
@@ -3237,7 +3324,6 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         FString NameLine=Card.Name;
         if(bLostVisionGhost){NameLine+=TEXT(" · 视野丢失");}
         HudSetText(TargetTitle,NameLine);
-        if(TargetTitle->GetToolTipText().ToString()!=Card.Title){TargetTitle->SetToolTipText(FText::FromString(Card.Title));}
         HudSetText(TargetLevelText,bLastTargetContender&&Card.Level>0?FString::Printf(TEXT("LV%d"),Card.Level):FString());
         HudSetShown(TargetLevelText,bLastTargetContender&&Card.Level>0,ESlateVisibility::HitTestInvisible);
         HudSetText(TargetGlyph,bLastTargetContender?FString():Card.Name.Left(1));
@@ -3318,7 +3404,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         SeenIntent=PC->IntentFeedback;SeenFeedback=PC->FeedbackSerial();
         const bool bRefused=PC->IntentFeedback.Contains(TEXT("指针"))||PC->IntentFeedback.Contains(TEXT("无法到达"))
-            ||PC->IntentFeedback.Contains(TEXT("不能下达"))||PC->IntentFeedback.Contains(TEXT("目标"));
+            ||PC->IntentFeedback.Contains(TEXT("不能下达"))||PC->IntentFeedback.Contains(TEXT("不能移动"))||PC->IntentFeedback.Contains(TEXT("目标"));
         PushNotice(PC->IntentFeedback,bRefused?ENoticeTone::Reject:ENoticeTone::Info);
     }
     // 首局引导 (APP_SPEC §7): while this machine has never finished a match, three hints once each in this match, through
@@ -3340,7 +3426,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         }
     }
     PresentPersonalLane(UiNow,!WinnerMomentActive());
-    bReadModelLive|=AutoOpenSince>=0||(Workshop&&(Workshop->IsOpening()||(Workshop->IsOpen()&&bRestPhase
+    bReadModelLive|=AutoOpenSince>=0||(Workshop&&(Workshop->IsOpening()||Workshop->ShowsCountdown()||(Workshop->IsOpen()&&bRestPhase
         &&LDHUD::ReadModelRingMoves(Public.Timeline.StepStartedAtMs,Public.Timeline.StepEndsAtMs))));
     // The death panel: left of centre normally; under the top-centre block (the target card, the rest actions) while the
     // build page is open, so the page's wings keep their sides (last frame's layout; the block does not depend on it).
@@ -3376,10 +3462,13 @@ void ULDHUD::PushNotice(const FString& Text,ENoticeTone Tone,const FString& Lead
     MarkReadModelDirty();
     if(Text.IsEmpty()){return;}
     const double Now=GetWorld()?GetWorld()->GetRealTimeSeconds():0.;
-    // A line already in the lane counts up on its own row (×N) and starts its time again; it never takes a second row.
-    if(FPersonalNotice* Same=PersonalNotices.FindByPredicate([&Text,Tone](const FPersonalNotice& Shown){return Shown.Tone==Tone&&Shown.Text==Text;}))
+    // A line already in the lane counts up (×N), starts its time again and moves to the newest row; it never takes a second row.
+    if(const int32 SameRow=PersonalNotices.IndexOfByPredicate([&Text,Tone](const FPersonalNotice& Shown){return Shown.Tone==Tone&&Shown.Text==Text;});SameRow!=INDEX_NONE)
     {
-        ++Same->Count;Same->At=Now;
+        FPersonalNotice Same=MoveTemp(PersonalNotices[SameRow]);
+        PersonalNotices.RemoveAt(SameRow);
+        ++Same.Count;Same.At=Now;
+        PersonalNotices.Add(MoveTemp(Same));
         return;
     }
     // A card trigger takes at most PersonalLaneCardRows rows and only ever displaces an older card line: with a full lane and
@@ -3396,9 +3485,22 @@ void ULDHUD::PushNotice(const FString& Text,ENoticeTone Tone,const FString& Lead
         if(PersonalNotices.Num()>=PersonalLaneRows&&Cards>0){DropOldestCard();}
         if(PersonalNotices.Num()>=PersonalLaneRows){return;}
     }
-    while(PersonalNotices.Num()>=PersonalLaneRows){PersonalNotices.RemoveAt(0);}
+    // A full lane gives way by keep rank (LDHUD::LaneEvictIndex): refusals and first-match hints outlast gains and plain lines.
+    while(PersonalNotices.Num()>=PersonalLaneRows)
+    {
+        TArray<uint8,TInlineAllocator<PersonalLaneRows>> Tones;
+        for(const FPersonalNotice& Shown:PersonalNotices){Tones.Add(uint8(Shown.Tone));}
+        const int32 Leaving=LDHUD::LaneEvictIndex(Tones,uint8(Tone));
+        if(Leaving==INDEX_NONE){return;}
+        PersonalNotices.RemoveAt(Leaving);
+    }
     FPersonalNotice& Added=PersonalNotices.AddDefaulted_GetRef();
     Added.Text=Text;Added.Lead=Lead;Added.Tone=Tone;Added.BornAt=Now;Added.At=Now;
+}
+
+void ULDHUD::PushBuildNotice(const FString& Text)
+{
+    PushNotice(Text,LDHUD::NoticeIsRefusal(Text)?ENoticeTone::Reject:ENoticeTone::Info);
 }
 
 void ULDHUD::PresentPersonalLane(double UiNow,bool bShown)
@@ -3466,7 +3568,7 @@ void ULDHUD::SubmitRestReady()
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(!PC||bRestReadyInFlight){return;}
     if(!PC->OwnerState.bCanRestReady)
-    {ShowRestAnswer(TEXT("当前不能提交准备，未改变准备状态。"));return;}
+    {ShowRestAnswer(TEXT("现在不能准备"));return;}
     bRestReadyInFlight=true;
     PC->SubmitRestReady(!PC->OwnerState.bRestReady);
 }
@@ -3658,7 +3760,12 @@ void ULDHUD::ObserveAudio(ALDPlayerController& PC,const ALDGameState& Public)
     {
         TArray<FLDCombatActionReceipt> Arrived;
         if(const uint32 Lost=PC.CombatReceipts.ReadSince(AudioCombatReceipt,Arrived)){UE_LOG(LogLDUI,Warning,TEXT("LD_AUDIO_COMBAT_RECEIPTS_MISSED %u"),Lost);}
-        for(const FLDCombatActionReceipt& Receipt:Arrived){AudioCues.ObserveCombatReceipt(Receipt,O.Match,O.Life,Cues);}
+        for(const FLDCombatActionReceipt& Receipt:Arrived)
+        {
+            AudioCues.ObserveCombatReceipt(Receipt,O.Match,O.Life,Cues);
+            // FB-05: a refused slot press sounds as well as flashing (throttled).
+            AudioCues.ObserveCombatRefusal(Receipt,O.Match,O.Life,Frame.LocalSeconds,Cues);
+        }
     }
     PlayAudioCues(Cues);
 }
@@ -3859,7 +3966,8 @@ void ULDHUD::RefreshResult(ALDPlayerController& PC,const ALDGameState& Public)
     const bool bReady=Result.Generation==Public.PublicMatch.Generation&&Result.ResultId.IsValid()&&Result.ResultId==Public.PublicMatch.ResultId;
     const bool bHost=PC.OwnerState.bLobbyHost;
     ReturnButton->SetVisibility(bHost?ESlateVisibility::Visible:ESlateVisibility::Collapsed);ReturnButton->SetIsEnabled(bReady);
-    HudSetText(Cast<UTextBlock>(LeaveRoomButton->GetContent()),bHost?TEXT("关闭房间"):TEXT("离开房间"));
+    const bool bCloseArmed=bHost&&GetWorld()&&GetWorld()->GetRealTimeSeconds()<=CloseRoomArmedUntil;
+    HudSetText(Cast<UTextBlock>(LeaveRoomButton->GetContent()),!bHost?TEXT("离开房间"):bCloseArmed?TEXT("再点一次：所有人回主菜单"):TEXT("关闭房间"));
     // Without the frozen result there is nothing to show yet: no zero-filled page.
     HudSetShown(ResultSyncText,!bReady,ESlateVisibility::HitTestInvisible);
     HudSetShown(ResultReport,bReady,ESlateVisibility::Visible);
@@ -4549,6 +4657,17 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                         if(D.Y>0.){T=FMath::Min(T,(LocalSize.Y-Inset.Y-Centre.Y)/D.Y);}else if(D.Y<0.){T=FMath::Min(T,(Inset.Y-Centre.Y)/D.Y);}
                         End=Centre+D*FMath::Max(0.,T);
                     }
+                    const FSlateFontInfo NameFont=LDBroadcastPaint::LabelFont(18.f,true);
+                    const FVector2D NameSize=LDBroadcastPaint::Measure(DailyWarning.PartnerName,NameFont);
+                    if(!bOn)
+                    {
+                        // The plate and its name chip keep off the HUD chrome; the dashed line follows.
+                        TArray<FBox2D> Chrome;
+                        for(const FSlateRect& Area:WorldLabelReservedAreas(G)){Chrome.Emplace(FVector2D(Area.Left,Area.Top),FVector2D(Area.Right,Area.Bottom));}
+                        const FVector2D Half(FMath::Max(28.,NameSize.X*.5+8.),(64.+NameSize.Y)*.5);
+                        const FVector2D Wanted(End.X,End.Y-28.+Half.Y);
+                        End+=LDHUD::AvoidingCentre(Wanted,Half,LocalSize,Chrome,0.f,8.f)-Wanted;
+                    }
                     const FVector2D Dir=(End-Centre).GetSafeNormal();
                     const FVector2D From=Centre+Dir*Radius;
                     if(FVector2D::Distance(From,End)>8.)
@@ -4560,8 +4679,6 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
                     {
                         const FBox2D Plate(End-FVector2D(28.,28.),End+FVector2D(28.,28.));
                         LDBroadcastPaint::SeatPlate(P,Layer+1,Plate,DailyWarning.PartnerSeat);
-                        const FSlateFontInfo NameFont=LDBroadcastPaint::LabelFont(18.f,true);
-                        const FVector2D NameSize=LDBroadcastPaint::Measure(DailyWarning.PartnerName,NameFont);
                         const FBox2D Chip(FVector2D(End.X-NameSize.X*.5-8.,Plate.Max.Y+4.),FVector2D(End.X+NameSize.X*.5+8.,Plate.Max.Y+8.+NameSize.Y));
                         LDBroadcastPaint::Block(P,Layer+1,Chip,Ink);
                         LDBroadcastPaint::Text(P,Layer+2,DailyWarning.PartnerName,NameFont,Chip.GetCenter(),LDBroadcast::Ink,FVector2D(.5,.5));
@@ -4835,4 +4952,31 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             }
         }
     }
+}
+
+void ULDHUD::BuildFormulaStyles(float TextScale)
+{
+    if(!ActionFormulaText){return;}
+    FTextBlockStyle Plain;
+    FSlateFontInfo Font=FormulaFont;
+    Font.Size=FMath::Max(1.f,FMath::RoundToFloat(float(LDHUDStyle::TypeTiny)*TextScale));
+    FormulaFont=Font;
+    Plain.SetFont(Font);Plain.SetColorAndOpacity(FSlateColor(FLinearColor(.86f,.91f,.96f)));
+    ActionFormulaStyles=NewObject<UDataTable>(this);ActionFormulaStyles->RowStruct=FRichTextStyleRow::StaticStruct();
+    const auto AddInk=[this,&Plain](const TCHAR* Tag,const FLinearColor& Ink)
+    {FRichTextStyleRow Row;Row.TextStyle=Plain;if(Tag){Row.TextStyle.SetColorAndOpacity(FSlateColor(Ink));}ActionFormulaStyles->AddRow(FName(Tag?Tag:TEXT("Default")),Row);};
+    AddInk(nullptr,FLinearColor::White);
+    using EInk=LDHUD::ECardInk;
+    for(const TPair<EInk,FLinearColor>& Each:TArray<TPair<EInk,FLinearColor>>{{EInk::AttackDamage,LDHUDStyle::StatAttackDamage},
+        {EInk::AbilityPower,LDHUDStyle::StatAbilityPower},{EInk::Health,LDHUDStyle::StatHealth},{EInk::Resist,LDHUDStyle::StatResist},
+        {EInk::AttackSpeed,LDHUDStyle::StatAttackSpeed},{EInk::MoveSpeed,LDHUDStyle::StatMoveSpeed},{EInk::Haste,LDHUDStyle::StatHaste},
+        {EInk::Crit,LDHUDStyle::StatCrit}})
+    {AddInk(LDHUD::FormulaInkTag(Each.Key),Each.Value);}
+    // A line's kind: the section heads white, a card's own factor orange, release-time growth gold, the temporary part and
+    // what it becomes once it ends cyan, costs red.
+    using EKind=LDHUD::EFormulaKind;
+    for(const TPair<EKind,FLinearColor>& Each:TArray<TPair<EKind,FLinearColor>>{{EKind::Head,FLinearColor::White},{EKind::Card,LDBroadcast::Orange},
+        {EKind::Release,LDBroadcast::Gold},{EKind::Temporary,LDHUDStyle::Shield},{EKind::Cost,LDHUDStyle::StatusNegative}})
+    {AddInk(LDHUD::FormulaKindTag(Each.Key),Each.Value);}
+    ActionFormulaText->SetTextStyleSet(ActionFormulaStyles);
 }

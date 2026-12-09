@@ -297,6 +297,20 @@ bool FLDFieldMarkersTierOpeningTest::RunTest(const FString& Parameters)
         State.Advance(Seg + Reveal, Revealed, Expired) && State.Segment == 2 && Revealed.Num() == 2
         && State.Elite.Phase == ELDFieldMarkerPhase::Revealed && Elite2.Contains(CampOf(State, State.Elite))
         && High2.Contains(CampOf(State, State.High)));
+    // FL-06 B-3: a marked camp cleared with no contender to credit voids its marker at once; the other stays open.
+    bGood &= TestTrue(TEXT("An uncredited clear voids the marker at once"), State.Void(ELDFieldMarkerKind::Elite)
+        && State.Elite.Phase == ELDFieldMarkerPhase::Expired && State.High.Phase == ELDFieldMarkerPhase::Revealed);
+    bGood &= TestTrue(TEXT("A voided marker can no longer be taken or found open"),
+        !State.Claim(ELDFieldMarkerKind::Elite, FGuid(1, 0, 0, 0), Seg + Reveal + 1000)
+        && !State.OpenMarkerFor(CampOf(State, State.Elite), Seg + Reveal + 1000) && !State.Void(ELDFieldMarkerKind::Elite));
+    State.View(Rows);
+    bGood &= TestTrue(TEXT("The public view shows the voided marker as expired before the segment ends"),
+        Rows.ContainsByPredicate([](const FLDFieldMarkerView& Row) { return Row.Kind == ELDFieldMarkerKind::Elite
+            && Row.Phase == ELDFieldMarkerPhase::Expired; }));
+    Expired.Reset();
+    State.EndSegment(Expired);
+    bGood &= TestTrue(TEXT("The segment end expires only the marker still open"), Expired.Num() == 1
+        && Expired[0].Kind == ELDFieldMarkerKind::High);
     return bGood;
 }
 #endif

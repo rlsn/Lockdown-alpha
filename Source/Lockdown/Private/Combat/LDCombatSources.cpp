@@ -9,12 +9,29 @@
 #include "Development/LDProgressionRules.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDGameMode.h"
+#include "Framework/LDMatchLifecycleTypes.h"
 #include "Vision/LDVisionDirector.h"
+#include "Character/LDCharacterMovementComponent.h"
 
 namespace LDCombatSourcesDetail
 {
     constexpr ELDCombatEntry LearnedEntries[]={ELDCombatEntry::Q,ELDCombatEntry::W,ELDCombatEntry::E};
     constexpr ELDCombatEntry OwnerEntries[]={ELDCombatEntry::Q,ELDCombatEntry::W,ELDCombatEntry::E,ELDCombatEntry::Dash};
+
+    // ST-03: the applier when it is another contender of the locked start roster; invalid for none, the owner itself or a
+    // body outside the roster (camps). A dead, unseen or departed applier is still named: the client resolves it by id.
+    FGuid RosterSourceOf(const TArray<FGuid>& Roster, const FGuid& Entity, const FGuid& Self)
+    {
+        return Entity.IsValid() && Entity!=Self && Roster.Contains(Entity) ? Entity : FGuid();
+    }
+
+    // The applier of the instance a status row shows: the newest one ending at the row's deadline.
+    template<typename TRow>
+    FGuid SourceAt(const TArray<TRow>& Rows, int64 UntilMs)
+    {
+        for (int32 Index=Rows.Num()-1; Index>=0; --Index) { if (Rows[Index].ExpiresAtMs==UntilMs) { return Rows[Index].SourceEntity; } }
+        return FGuid();
+    }
 
     int32 LearnedSlot(ELDCombatEntry Entry)
     { return Entry==ELDCombatEntry::Q ? 0 : Entry==ELDCombatEntry::W ? 1 : Entry==ELDCombatEntry::E ? 2 : INDEX_NONE; }
@@ -343,6 +360,13 @@ ELDCombatReject LDCombatSourceRules::BasicReleaseGate(const FLDBasicReleaseInput
     return ELDCombatReject::None;
 }
 
+bool LDCombatSourceRules::BasicReleaseMissed(const FLDBasicReleaseInput& Input)
+{
+    if (Input.bAttackBlocked || !Input.bTauntAllows || Input.bSelf || !Input.Committed.IsValid() || Input.Current!=Input.Committed
+        || Input.bCurrentPendingDeath || !Input.bTargetPresent) { return false; }
+    return !Input.bObserved || !Input.bClearSight;
+}
+
 int64 LDCombatSourceRules::ReduceReadyAt(int64 ReadyAtMs, int64 NowMs, int64 AmountMs)
 {
     if (AmountMs<=0 || ReadyAtMs<=NowMs) { return ReadyAtMs; }
@@ -662,8 +686,10 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     FLDActiveGateInput Gate;
     Gate.NowMs=NowMs;
     Gate.ReadyAtMs=View.ReadyAtMs;
-    // D05: while a later segment of the split dash is open, D is ready for it (free, keeping the cooldown).
-    if (Source.Kind==ELDCombatSourceKind::Innate && Body->SplitDashLeft>0 && NowMs<=Body->SplitDashUntilMs)
+    // D05: while a later segment of the split dash is open, its key (D or the skill's) is ready for it (free, keeping the
+    // cooldown).
+    const bool bSplitOpen=Body->SplitOpenFor(Source,NowMs);
+    if (bSplitOpen)
     {
         View.SplitLeft=uint8(FMath::Clamp(Body->SplitDashLeft,1,255));
         View.SplitUntilMs=Body->SplitDashUntilMs;
@@ -688,6 +714,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     if (InstallmentApplies(*Body,Source.Kind==ELDCombatSourceKind::Innate,Terms.HPCostBpPerMomentum>0,
             Gate.MomentumCostP2))
     { Gate.MomentumCostP2=Gate.MomentumP2; }
+    if (bSplitOpen) { Gate.MomentumCostP2=0; }
     // Only an action that displaces its caster is a dash for the root matrix (a ground zone is not).
     Gate.bDash=LDCombatSourceRules::DisplacesCaster(*Values);
     Gate.Roots=&Body->Roots;
@@ -1044,7 +1071,8 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
     if (!Mode || !Content || !Caller.Match.IsValid() || Caller.Match!=Mode->GetMatchContext()
         || !Record || Record->Kind!=ELDVictimKind::Contender)
     { return false; }
-    const FLDBodyCombatState* Body=FindEntityBody(Caller.EntityId);
+    ALDCharacter* BodyActor=nullptr;
+    const FLDBodyCombatState* Body=FindEntityBody(Caller.EntityId,&BodyActor);
     const int64 NowMs=Mode->GetAuthorityNowMs();
     const FLDDemoPolicies& Policies=Content->Get().Policies;
     // A body explains its installed projection; a dead contender explains the persistent build of the next life.
@@ -1074,6 +1102,7 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
             FLDCombatPreviewBonus& Row=Out.PreviewBonuses.AddDefaulted_GetRef();
             Row.Stats=Bonus.Stats;
             Row.ExpiresAtMs=Bonus.ExpiresAtMs;
+            Row.SourceDefinition=Bonus.SourceDefinition;
         }
         const auto CopySlows=[NowMs](const TArray<FLDCombatSlow>& Source, TArray<FLDCombatPreviewSlow>& Destination)
         {
@@ -1204,6 +1233,58 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
                 TauntStatus.StatusId=static_cast<uint8>(ELDDemoStatusId::Taunt);
                 TauntStatus.ExpiresAtMs=Body->Taunt->ExpiresAtMs;
                 TauntStatus.ControlBlocks=uint8(ELDCombatControlBlock::Move)|uint8(ELDCombatControlBlock::Cast);
+            }
+            // ST-03 owner-only windows: guards, stances and marks the owner otherwise could not see.
+            const auto AddWindow=[&Out](ELDDemoStatusId Id, int64 UntilMs, int32 Stacks)
+            {
+                FLDCombatStatusView& Window=Out.Statuses.AddDefaulted_GetRef();
+                Window.StatusId=uint8(Id);
+                Window.ExpiresAtMs=UntilMs;
+                Window.Stacks=uint8(FMath::Clamp(Stacks,1,255));
+            };
+            if (NowMs>=Body->GuardFromMs && NowMs<Body->GuardUntilMs && Body->GuardLeft!=0)
+            { AddWindow(ELDDemoStatusId::ControlGuarded,Body->GuardUntilMs,Body->GuardLeft); }
+            if (Body->ResistUntilMs>NowMs) { AddWindow(ELDDemoStatusId::PushResist,Body->ResistUntilMs,1); }
+            if (Body->FlopUntilMs>NowMs) { AddWindow(ELDDemoStatusId::FlopReady,Body->FlopUntilMs,1); }
+            if (Body->UnlockableUntilMs>NowMs) { AddWindow(ELDDemoStatusId::LockFree,Body->UnlockableUntilMs,1); }
+            // The same test the hit applies (LDCombatEffects): the mark holds only while the push it rides still moves the body.
+            const auto* Flying=BodyActor ? Cast<ULDCharacterMovementComponent>(BodyActor->GetCharacterMovement()) : nullptr;
+            const bool bJuggled=Body->JuggleHolder.IsValid() && Body->JuggleUntilMs>NowMs && Body->JuggleSerial==Body->KnockbackSerial
+                && Flying && Flying->IsDashing();
+            if (bJuggled) { AddWindow(ELDDemoStatusId::Juggled,Body->JuggleUntilMs,1); }
+            if (Body->ShatterBp>0 && Body->ShatterUntilMs>NowMs) { AddWindow(ELDDemoStatusId::Shattered,Body->ShatterUntilMs,1); }
+            // Who put each harmful row on the owner, by roster seat (self-buffs, the shared breach and shatter keep none).
+            const int64 StrongestSlow=LDTactical::StrongestSlowBp(Body->Slows,NowMs);
+            for (FLDCombatStatusView& Row : Out.Statuses)
+            {
+                using namespace LDCombatSourcesDetail;
+                FGuid Applier;
+                switch (ELDDemoStatusId(Row.StatusId))
+                {
+                case ELDDemoStatusId::Root: Applier=SourceAt(Body->Roots,Row.ExpiresAtMs); break;
+                case ELDDemoStatusId::Disarm: Applier=SourceAt(Body->Disarms,Row.ExpiresAtMs); break;
+                case ELDDemoStatusId::Stun: Applier=SourceAt(Body->Stuns,Row.ExpiresAtMs); break;
+                case ELDDemoStatusId::Silence: Applier=SourceAt(Body->Silences,Row.ExpiresAtMs); break;
+                case ELDDemoStatusId::Knockback: Applier=SourceAt(Body->Knockbacks,Row.ExpiresAtMs); break;
+                case ELDDemoStatusId::AttackSlowed: Applier=SourceAt(Body->AttackSlows,Row.ExpiresAtMs); break;
+                case ELDDemoStatusId::Burn: Applier=SourceAt(Body->Burn.Layers,Row.ExpiresAtMs); break;
+                case ELDDemoStatusId::Slow:
+                    for (int32 Index=Body->Slows.Num()-1; Index>=0; --Index)
+                    {
+                        const FLDCombatSlow& Slow=Body->Slows[Index];
+                        if (Slow.ExpiresAtMs==Row.ExpiresAtMs && Slow.RatioBp==StrongestSlow) { Applier=Slow.SourceEntity; break; }
+                    }
+                    break;
+                case ELDDemoStatusId::Shield: Applier=Body->Shield.IsSet() ? Body->Shield->SourceEntity : FGuid(); break;
+                case ELDDemoStatusId::Taunt: Applier=Body->Taunt.IsSet() ? Body->Taunt->SourceEntity : FGuid(); break;
+                case ELDDemoStatusId::Wet:
+                case ELDDemoStatusId::Electrified:
+                case ELDDemoStatusId::Chilled:
+                case ELDDemoStatusId::Rotten: Applier=Body->ElementMark.Applier.SourceEntity; break;
+                case ELDDemoStatusId::Juggled: Applier=Body->JuggleHolder; break;
+                default: break;
+                }
+                Row.SourceContender=RosterSourceOf(Mode->GetRosterOrder(),Applier,Caller.EntityId);
             }
             if (Body->Action.IsSet())
             {

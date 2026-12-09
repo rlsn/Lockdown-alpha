@@ -440,7 +440,7 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
     if ((Unit.CueFlags & ~CueFlagsMask) != 0 || ((Unit.CueFlags & CommitWindup) != 0 && Unit.ActionCue == ELDObservedActionCue::None)
         || ((Unit.CueFlags & ProtoAgencyGuard) != 0 && !Contender))
     { return FailObservation(Error, TEXT("A commit tell needs a cue and a prototype guard a contender.")); }
-    if (Unit.EventCue > MaxBodyEvent || (Unit.EventCue != 0) != (Unit.EventCueAgePlusOneMs != 0)
+    if (Unit.EventCue > MaxBodyEvent || Unit.EventCue == EventCleansed || (Unit.EventCue != 0) != (Unit.EventCueAgePlusOneMs != 0)
         || Unit.EventCueAgePlusOneMs > RecentHitWindowMs || Unit.RecentCleanseAgePlusOneMs > RecentHitWindowMs)
     { return FailObservation(Error, TEXT("An observed body event needs a known kind and its recent age.")); }
     if (!Contender && Unit.Kind != ELDObservedUnitKind::CampMember) { return FailObservation(Error, TEXT("Unknown observed unit kind.")); }
@@ -711,8 +711,8 @@ bool LDObservation::ValidateView(const FLDWorldView& View, FString& Error)
     if ((View.OwnRuneFlags & ~RuneFlagsMask) != 0
         || ((View.OwnRuneFlags & RuneStealthBrokenFlag) && !(View.OwnRuneFlags & RuneSightFlag)))
     { return FailObservation(Error, TEXT("Observation frame carries invalid own rune flags.")); }
-    if ((View.OwnProtoFlags & ~uint8(ProtoAgencyGuard)) != 0)
-    { return FailObservation(Error, TEXT("The observer's own prototype flags are the prototype guard only.")); }
+    if ((View.OwnProtoFlags & ~OwnFlagsMask) != 0)
+    { return FailObservation(Error, TEXT("The observer's own flags are the prototype guard, control immunity and push steadiness only.")); }
     // Projectile handles share the observer's handle space with units and recent terminations.
     for (const FLDObservedProjectileView& Projectile : View.Projectiles)
     {

@@ -79,7 +79,9 @@ bool ALDCombatDirector::ReleaseLibrary(FLDBodyCombatState& Body, const FLDCombat
         Applier.SourceAPP2=FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0);
         Applier.EffectId=EffectId;
         const double Radius=Own.RadiusCm*double(FMath::Max<int64>(Terms.AreaBp,1))/10000.;
-        const int64 Life=Own.LifeMs*FMath::Max(Mark.Count,1);
+        // A release that lives longer (地头蛇) grows the ground's life by the row's RatioBp.
+        const int64 Copies=Own.LifeMs*FMath::Max(Mark.Count,1);
+        const int64 Life=Copies+Copies/10000*FMath::Max<int64>(Mark.RatioBp,0)+Copies%10000*FMath::Max<int64>(Mark.RatioBp,0)/10000;
         if (Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && !Aim.IsNearlyZero())
         {
             double Reach=0;
@@ -245,6 +247,8 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         const FVector CasterFoot=FootOf(*CasterActor), TargetFoot=FootOf(*TargetActor);
         const double CasterKeep=double(DisplacementKeepBp(*Caster,NowMs)), TargetKeep=double(DisplacementKeepBp(*Tied,NowMs));
         const double Excess=Apart-Tie.LengthCm;
+        // ST-01: a tied body that cannot be moved (扎马步) floats "抵抗" at each pull it refuses.
+        if (TargetKeep<=0. && Tied->Victim.EntityId!=Caster->Victim.EntityId) { CueBody(*Tied,LDObservation::EventResisted,NowMs); }
         const FVector Toward=FVector(TargetFoot.X-CasterFoot.X,TargetFoot.Y-CasterFoot.Y,0.).GetSafeNormal();
         const auto Drag=[&](ALDCharacter& Who, const FVector& Way, double Distance)
         {

@@ -109,7 +109,13 @@ bool ALDCombatDirector::ForcedPush(ALDCharacter& Target, FLDBodyCombatState& Bod
         bool bVoided=false;
         if (!TryFlop(Body,Push,NowMs,bVoided,Error)) { return false; }
         if (bVoided) { return true; }
-        if (!bKept) { PushCm*=double(DisplacementKeepBp(Body,NowMs))/10000.; }
+        if (!bKept)
+        {
+            const int64 KeepBp=DisplacementKeepBp(Body,NowMs);
+            PushCm*=double(KeepBp)/10000.;
+            // ST-01: a stance that refuses the push floats "抵抗".
+            if (KeepBp<=0) { CueBody(Body,LDObservation::EventResisted,NowMs); }
+        }
     }
     if (Body.bOnEnemyIce)
     {
@@ -415,7 +421,7 @@ bool ALDCombatDirector::AdvanceRoutes(int64 NowMs, FString& Error)
         }
         if (bChanged) { ++Target.StateRevision; }
     }
-    // Slingshot: a pulled body is flung on along the release's press aim (its caster's facing when it carried none).
+    // Slingshot: a pulled body is flung on the way it was pulled (its caster's facing when the pull carried no heading).
     for (int32 Index=Flings.Num()-1; Index>=0; --Index)
     {
         if (Flings[Index].AtMs>NowMs) { continue; }

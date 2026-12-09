@@ -72,8 +72,9 @@ UENUM()
 enum class ELDFieldMarkerPhase : uint8 { None = 0, Revealed = 1, Claimed = 2, Expired = 3 };
 
 // #198 outer §5: one camp marker of a timed field segment (Segment 1..3), public to every connection. The first contender
-// who clears the marked camp while it is Revealed takes it (High: an active blueprint; Elite: a known two-choice of common
-// materials); Claimed never says who. Expired: the segment ended first. RevealAtMs and EndAtMs are field progress T.
+// who clears the marked camp while it is Revealed takes it (CAMPMARK.HighPoints / ElitePoints attribute points); Claimed
+// never says who. Expired: the segment ended first, or the camp was cleared with no contender to credit. RevealAtMs and
+// EndAtMs are field progress T.
 USTRUCT()
 struct FLDFieldMarkerView
 {

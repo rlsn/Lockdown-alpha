@@ -474,7 +474,11 @@ bool ULDNavigationComponent::RefuseUnreadyDirect(const FLDCombatActionRequest& R
 
 void ULDNavigationComponent::AwaitDirectVerdict(uint64 DirectSequence)
 {
-    if (!DirectSequence || Queue.IsEmpty()) { return; }
+    if (!DirectSequence) { return; }
+    constexpr int32 MaxPressCuts=8;
+    if (PressCuts.Num()>=MaxPressCuts) { PressCuts.RemoveAt(0); }
+    PressCuts.Add({DirectSequence,QueueStepSerial+1});
+    if (Queue.IsEmpty()) { return; }
     // Combat judges a taken request in the next Actions phase; the bound only guards a verdict that never comes.
     constexpr int32 MaxAwaitedDirect=8;
     if (AwaitedDirect.Num()>=MaxAwaitedDirect) { AwaitedDirect.RemoveAt(0); }
@@ -783,6 +787,7 @@ void ULDNavigationComponent::EndLifeOrders(ELDOrderCancelReason Reason)
     // A running queued action belongs to Combat, which ends it with the life or match; the queue only stops waiting.
     RunningQueuedAction=0;
     AwaitedDirect.Reset();
+    PressCuts.Reset();
     if (PendingOrder)
     {
         const FPendingOrder Dropped=MoveTemp(PendingOrder.GetValue());
@@ -2075,4 +2080,18 @@ bool ULDNavigationComponent::IsActiveCastOrderInFlight() const
     return ActiveOrder.IsSet()
         && (ActiveOrder->Request.Kind==ELDSpatialOrderKind::CastUnit
             || ActiveOrder->Request.Kind==ELDSpatialOrderKind::CastPoint);
+}
+
+void ULDNavigationComponent::SupersedeCastOrder(uint64 DirectSequence)
+{
+    if (!IsActiveCastOrderInFlight()) { return; }
+    const auto* PC=Controller();
+    const auto* Body=PC?::Cast<ALDCharacter>(PC->GetPawn()):nullptr;
+    const auto* Move=Body?::Cast<ULDCharacterMovementComponent>(Body->GetCharacterMovement()):nullptr;
+    // Like a newer non-Shift order, the press also replaces the Shift steps behind the walk: none starts while it winds up.
+    // Only the steps sent before the press: one sent after it was meant to follow the press.
+    const FAwaitedDirect* Press=DirectSequence?PressCuts.FindByPredicate([DirectSequence](const FAwaitedDirect& Each)
+        {return Each.Sequence==DirectSequence;}):nullptr;
+    ClearQueue(ELDOrderFailure::Superseded,Press?Press->QueueCut:MAX_uint64);
+    EndActive(ELDOrderStatus::Cancelled,ELDOrderFailure::Superseded,!(Move && Move->IsDashing()));
 }

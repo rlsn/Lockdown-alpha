@@ -495,6 +495,7 @@ FLDProgressionView ALDDevelopmentDirector::ReadProgression(const FGuid& Contende
         {
             View.UndoKind = Build.Undo.Kind;
             View.UndoPoints = Build.Undo.Points;
+            View.UndoSerial = !Build.Undo.Sold.IsEmpty() ? Build.Undo.Sold[0].Serial : Build.Undo.BoughtSerial;
             if (const FLDCardInstance* Bought = Build.FindCard(Build.Undo.BoughtSerial);
                 Bought && Build.Undo.Kind == ELDBuildCommandKind::ShopBuy)
             {

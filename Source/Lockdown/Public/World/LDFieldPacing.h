@@ -7,7 +7,7 @@
 
 struct FLDDemoContentParameters;
 
-// Spec §10.3 (P6) mid-field objectives. Timed field segment 0 and 2 hold a spray mini flag at a mini_flag_* point drawn
+// APP_SPEC §2.1 mid-field objectives. Timed field segment 0 and 2 hold a spray mini flag at a mini_flag_* point drawn
 // uniformly; segment 1 holds the arena around the flagpole. Each opens OBJECTIVE.StartSec into its segment (field
 // progress T), announced OBJECTIVE.AnnounceLeadSec earlier, and closes after its window. Every instant is field progress T,
 // so a rest pauses it like every other field timer.
@@ -41,7 +41,8 @@ struct LOCKDOWN_API FLDObjectiveView
 };
 
 // Public view of one delivery locker that is out now (inside FLDPublicMatchView): where it stands, the field progress T at
-// which it leaves unopened, and whether someone is holding it (who is never named).
+// which it leaves unopened, and whether someone is holding it and since which field T (who is never named; the opener
+// learns it is him from FLDOwnerPacingView::bLockerOpening).
 USTRUCT()
 struct LOCKDOWN_API FLDLockerView
 {
@@ -50,6 +51,8 @@ struct LOCKDOWN_API FLDLockerView
     UPROPERTY() FVector PositionCm = FVector::ZeroVector;
     UPROPERTY() int64 ClosesAtT = 0;
     UPROPERTY() bool bChanneling = false;
+    // While channelling: the field T the channel started (0 otherwise).
+    UPROPERTY() int64 ChannelSinceT = 0;
 };
 
 // 摸底 (brains milestone, owner-only): one camp's living members' remaining HP share and whether any of them is fighting.
@@ -126,6 +129,8 @@ struct LOCKDOWN_API FLDOwnerPacingView
     UPROPERTY() uint8 ArenaRank = 0;
     // D3: the own personal commission (only this contender's).
     UPROPERTY() FLDCommissionView Commission;
+    // Whether this contender is the one channelling a delivery locker now (the public locker view never names its opener).
+    UPROPERTY() bool bLockerOpening = false;
 };
 
 namespace LDFieldPacing
@@ -200,7 +205,7 @@ struct LOCKDOWN_API FLDObjectiveState
     int64 NextDueT(int64 NowT) const;
     // Moves to the objective NowT falls in: announces, opens and expires at inclusive boundaries. True when the view changed.
     bool Advance(int64 NowT);
-    // Mini flag spray between the last step and NowT (spec §10.3: alone in the circle accumulates; two or more pause it;
+    // Mini flag spray between the last step and NowT (APP_SPEC §2.1: alone in the circle accumulates; two or more pause it;
     // leaving or a hard control clears it). True when the sprayer won at this step (View.Winner set).
     bool StepFlag(int64 NowT, TConstArrayView<LDFieldPacing::FPresence> Living, bool& bChanged);
     // 接盘: a contender killed inside the open mini flag or arena hands TakeoverBp of his progress (his unfinished spray, or
@@ -247,7 +252,7 @@ namespace LDFieldPacing
     LOCKDOWN_API int32 NearestCandidate(TConstArrayView<FVector> Candidates, TConstArrayView<FVector> Goals);
 }
 
-// Spec §11.3 delivery lockers: like the airdrop, a public random drop, but held rather than touched. EXPLORE.LockerCount of
+// APP_SPEC §2.1 delivery lockers (快递柜): like the airdrop, a public random drop, but held rather than touched. EXPLORE.LockerCount of
 // the locker_* points are drawn per match (server-only), each coming out at its own uniform field T in
 // [EXPLORE.LockerEarliestSec, EXPLORE.LockerLatestSec] and leaving unopened EXPLORE.LockerStaySec later. While it is out it
 // is public; standing within EXPLORE.LockerRadiusCm for EXPLORE.LockerChannelSec opens it; damage or a hard control
@@ -282,9 +287,11 @@ struct LOCKDOWN_API FLDLockerState
     int64 NextDueT(int64 NowT) const;
     // The lockers out at NowT.
     void View(int64 NowT, TArray<FLDLockerView>& Out) const;
+    // Whether Contender channels a locker now (its owner's FLDOwnerPacingView::bLockerOpening).
+    bool IsOpening(const FGuid& Contender) const;
 };
 
-// Spec §11.3 second-hand dealer: one per match at a uniform field T in [EXPLORE.PeddlerEarliestSec, PeddlerLatestSec], beside a
+// APP_SPEC §2.1 second-hand dealer (二手贩子): one per match at a uniform field T in [EXPLORE.PeddlerEarliestSec, PeddlerLatestSec], beside a
 // uniform camp anchor, leaving EXPLORE.PeddlerStaySec later.
 struct LOCKDOWN_API FLDPeddlerPlan
 {

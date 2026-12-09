@@ -7466,7 +7466,7 @@
       "name_key": "card_third_shove.name",
       "name_text": "第三拳滚蛋",
       "description_key": "card_third_shove.description",
-      "description_text": "第三拳命中时，击退敌人。",
+      "description_text": "第三拳命中时，击退你正打的那个敌人；横扫到的不退。",
       "icon_id": "icon_card_third_shove"
     },
     {
@@ -7511,7 +7511,7 @@
       "name_key": "card_encore.name",
       "name_text": "再来一遍",
       "description_key": "card_encore.description",
-      "description_text": "释放后，自动再放一次。",
+      "description_text": "释放后，自动再放一次，效果打折；这一下不回劲，也不触发接着来。",
       "icon_id": "icon_card_encore"
     },
     {
@@ -7547,7 +7547,7 @@
       "name_key": "card_practice.name",
       "name_text": "越用越顺手",
       "description_key": "card_practice.description",
-      "description_text": "命中时，这个技能本局永久成长。",
+      "description_text": "打中玩家时，这个技能的伤害本局永久变高。",
       "icon_id": "icon_card_practice"
     },
     {
@@ -7556,7 +7556,7 @@
       "name_key": "card_bump_reset.name",
       "name_text": "撞着就刷新",
       "description_key": "card_bump_reset.description",
-      "description_text": "冲刺撞到敌人时，冲刺冷却刷新。",
+      "description_text": "冲刺撞到玩家时，这次冲刺的冷却刷新，技能冲刺也算；撞野怪和摆件只减一半。",
       "icon_id": "icon_card_bump_reset"
     },
     {
@@ -7592,7 +7592,7 @@
       "name_key": "card_ice_trail.name",
       "name_text": "冲刺留痕",
       "description_key": "card_ice_trail.description",
-      "description_text": "冲刺路径留下元素地面。",
+      "description_text": "冲刺路径留下元素地面；元素跟你最近放的元素技能走，没放过就是冰。",
       "icon_id": "icon_card_ice_trail"
     },
     {
@@ -7601,7 +7601,7 @@
       "name_key": "card_move_turf.name",
       "name_text": "挪地盘",
       "description_key": "card_move_turf.description",
-      "description_text": "冲刺结束时，把最近的一个摆件移到你脚下。",
+      "description_text": "冲刺结束时，把你最新放下、还没挪过的摆件移到脚下。",
       "icon_id": "icon_card_move_turf"
     },
     {
@@ -7610,7 +7610,7 @@
       "name_key": "card_takedown.name",
       "name_text": "人头刷新",
       "description_key": "card_takedown.description",
-      "description_text": "击杀时，所有技能冷却刷新，劲回满。",
+      "description_text": "击杀玩家时，所有技能冷却刷新，劲回满；助攻时刷新出过力的技能。",
       "icon_id": "icon_card_takedown"
     },
     {
@@ -7619,7 +7619,7 @@
       "name_key": "card_hang_on.name",
       "name_text": "死扛",
       "description_key": "card_hang_on.description",
-      "description_text": "生命降到很低时，短时间内几乎不掉血；每条命一次。",
+      "description_text": "生命降到很低还没死时，短时间内几乎不掉血；一下被打死不算，每条命一次。",
       "icon_id": "icon_card_hang_on"
     },
     {
@@ -7628,7 +7628,7 @@
       "name_key": "card_thick_hide.name",
       "name_text": "皮糙肉厚",
       "description_key": "card_thick_hide.description",
-      "description_text": "抗性转为生命上限。",
+      "description_text": "抗性越高，生命上限越高；抗性本身不扣。",
       "icon_id": "icon_card_thick_hide"
     },
     {
@@ -7646,7 +7646,7 @@
       "name_key": "card_kill_streak.name",
       "name_text": "越杀越猛",
       "description_key": "card_kill_streak.description",
-      "description_text": "击杀时，本局永久成长；助攻算一半。",
+      "description_text": "击杀玩家时，本局永久成长；助攻算一半。",
       "icon_id": "icon_card_kill_streak"
     },
     {
@@ -7664,7 +7664,7 @@
       "name_key": "card_spellblade_echo.name",
       "name_text": "咒刃回响",
       "description_key": "card_spellblade_echo.description",
-      "description_text": "释放技能后，接下来的普攻附带这个技能的元素。",
+      "description_text": "释放技能后，接下来几下普攻会在目标周围炸一圈，带上这个技能的元素。",
       "icon_id": "icon_card_spellblade_echo"
     },
     {
@@ -7673,7 +7673,7 @@
       "name_key": "card_heavy_mallet.name",
       "name_text": "千斤重锤",
       "description_key": "card_heavy_mallet.description",
-      "description_text": "攻速越过一道线后，超出的部分还会加到普攻伤害上；第三拳必定暴击。",
+      "description_text": "攻速越过一道线后，超出的部分加到普攻伤害和击退上；第三拳必定暴击。",
       "icon_id": "icon_card_heavy_mallet"
     },
     {
@@ -7682,7 +7682,7 @@
       "name_key": "card_skate_blade.name",
       "name_text": "溜冰场",
       "description_key": "card_skate_blade.description",
-      "description_text": "被击退的敌人每滑一段距离受到伤害；你站在冰面上时攻速、移速提高。",
+      "description_text": "在冰上被推着滑、或走在别人冰上的人，每滑一段受到伤害，不管谁推的；你站在冰面上时攻速、移速提高。",
       "icon_id": "icon_card_skate_blade"
     },
     {
@@ -7691,7 +7691,7 @@
       "name_key": "card_hulking_presence.name",
       "name_text": "大块头有威慑",
       "description_key": "card_hulking_presence.description",
-      "description_text": "生命上限越高，体型越大、第三拳越重、越难被击退。",
+      "description_text": "生命上限越高，以你为中心的范围越大、第三拳越重、越难被击退。",
       "icon_id": "icon_card_hulking_presence"
     },
     {
@@ -7700,7 +7700,7 @@
       "name_key": "card_fuel_the_fire.name",
       "name_text": "火上浇油",
       "description_key": "card_fuel_the_fire.description",
-      "description_text": "命中时，目标身上的持续伤害立刻结算。",
+      "description_text": "命中时，目标身上的持续伤害额外跳一截，原本的照常跳。",
       "icon_id": "icon_card_fuel_the_fire"
     },
     {
@@ -7709,7 +7709,7 @@
       "name_key": "build_blaze.name",
       "name_text": "烈焰",
       "description_key": "build_blaze.description",
-      "description_text": "命中时，挂灼烧。装在本体上时，改为普攻挂上这个元素。",
+      "description_text": "命中时，挂灼烧。装在本体上时，改为普攻第二拳起挂上这个元素。",
       "icon_id": "icon_build_blaze"
     },
     {
@@ -7718,7 +7718,7 @@
       "name_key": "build_frost.name",
       "name_text": "寒霜",
       "description_key": "build_frost.description",
-      "description_text": "命中时，挂冻并减速。装在本体上时，改为普攻挂上这个元素。",
+      "description_text": "命中时，挂冻并减速。装在本体上时，改为普攻第二拳起挂上这个元素。",
       "icon_id": "icon_build_frost"
     },
     {
@@ -7736,7 +7736,7 @@
       "name_key": "build_soak.name",
       "name_text": "泼水",
       "description_key": "build_soak.description",
-      "description_text": "命中时，挂潮湿；范围变大。装在本体上时，改为普攻挂上这个元素。",
+      "description_text": "命中时，挂潮湿；范围变大。装在本体上时，改为普攻第二拳起挂上这个元素。",
       "icon_id": "icon_build_soak"
     },
     {
@@ -7754,7 +7754,7 @@
       "name_key": "build_spark.name",
       "name_text": "电弧",
       "description_key": "build_spark.description",
-      "description_text": "命中时，挂感电。装在本体上时，改为普攻挂上这个元素。",
+      "description_text": "命中时，挂感电。装在本体上时，改为普攻第二拳起挂上这个元素。",
       "icon_id": "icon_build_spark"
     },
     {
@@ -7763,7 +7763,7 @@
       "name_key": "build_gravity.name",
       "name_text": "引力",
       "description_key": "build_gravity.description",
-      "description_text": "留下引力区，把敌人拉向中心。",
+      "description_text": "留下引力区，把敌人拉向中心；带击退时，拉到中心再甩过去。",
       "icon_id": "icon_build_gravity"
     },
     {
@@ -7808,7 +7808,7 @@
       "name_key": "build_mine.name",
       "name_text": "地雷",
       "description_key": "build_mine.description",
-      "description_text": "留下一颗地雷，敌人踩到时炸开这个技能的效果。",
+      "description_text": "留下一颗地雷，敌人踩到时炸开这个技能的效果；同一技能放新雷，旧雷当场炸。",
       "icon_id": "icon_build_mine"
     },
     {
@@ -7817,7 +7817,7 @@
       "name_key": "build_hook.name",
       "name_text": "钩索",
       "description_key": "build_hook.description",
-      "description_text": "命中时，把敌人拉近。",
+      "description_text": "命中时，把敌人拉近；带击退时，拉过来再甩到你身后。",
       "icon_id": "icon_build_hook"
     },
     {
@@ -7826,7 +7826,7 @@
       "name_key": "build_drain.name",
       "name_text": "夺劲",
       "description_key": "build_drain.description",
-      "description_text": "命中时，造成额外伤害并偷劲。",
+      "description_text": "命中时，造成额外伤害并偷劲；回的劲最多回本。",
       "icon_id": "icon_build_drain"
     },
     {
@@ -7853,7 +7853,7 @@
       "name_key": "build_rot.name",
       "name_text": "馊掉",
       "description_key": "build_rot.description",
-      "description_text": "命中时，挂馊。装在本体上时，改为普攻挂上这个元素。",
+      "description_text": "命中时，挂馊。装在本体上时，改为普攻第二拳起挂上这个元素。",
       "icon_id": "icon_build_rot"
     },
     {
@@ -7916,7 +7916,7 @@
       "name_key": "build_hot_hand.name",
       "name_text": "手感火热",
       "description_key": "build_hot_hand.description",
-      "description_text": "这个技能可以暴击。",
+      "description_text": "这个技能可以暴击；封条、桩线和拆开还有补的伤害不暴击。",
       "icon_id": "icon_build_hot_hand"
     },
     {
@@ -7925,7 +7925,7 @@
       "name_key": "build_quick_brain.name",
       "name_text": "脑子转得快",
       "description_key": "build_quick_brain.description",
-      "description_text": "命中时，按你的技能急速回劲。",
+      "description_text": "命中时，按你的技能急速回劲，最多回本。",
       "icon_id": "icon_build_quick_brain"
     },
     {
@@ -7979,7 +7979,7 @@
       "name_key": "build_shake.name",
       "name_text": "抖一抖",
       "description_key": "build_shake.description",
-      "description_text": "释放时，清除自身的负面状态。",
+      "description_text": "释放时，解掉定身、减速和持续伤害，随后一次硬控减半；元素和破防清不掉。",
       "icon_id": "icon_build_shake"
     },
     {
@@ -8024,7 +8024,7 @@
       "name_key": "build_reaction_refund.name",
       "name_text": "炸了回本",
       "description_key": "build_reaction_refund.description",
-      "description_text": "触发反应时，回劲。",
+      "description_text": "触发反应时，回劲，最多回本。",
       "icon_id": "icon_build_reaction_refund"
     },
     {
@@ -8033,7 +8033,7 @@
       "name_key": "build_bleed.name",
       "name_text": "慢慢疼",
       "description_key": "build_bleed.description",
-      "description_text": "命中时，挂流血。",
+      "description_text": "命中时，挂流血；同一人身上最多叠几层。",
       "icon_id": "icon_build_bleed"
     },
     {
@@ -8051,7 +8051,7 @@
       "name_key": "build_turf.name",
       "name_text": "地头蛇",
       "description_key": "build_turf.description",
-      "description_text": "你站在自己的摆件或区域里时，这个技能效果更大。",
+      "description_text": "站在自己的摆件或区域里放时，范围、击退、控制都变大；不加伤害。",
       "icon_id": "icon_build_turf"
     },
     {
@@ -8069,7 +8069,7 @@
       "name_key": "build_boomerang.name",
       "name_text": "回旋镖",
       "description_key": "build_boomerang.description",
-      "description_text": "飞行物飞到头后飞回来。",
+      "description_text": "技能送出去的都会回来：飞行物、被推走的人，连你自己冲出去、跳出去也会回到起点。",
       "icon_id": "icon_build_boomerang"
     },
     {
@@ -8132,7 +8132,7 @@
       "name_key": "card_fist_skill.name",
       "name_text": "拳里带招",
       "description_key": "card_fist_skill.description",
-      "description_text": "第三拳命中时，顺带释放这一列的技能。",
+      "description_text": "第三拳命中时，顺带释放这一列的技能；照样付劲、进冷却，冷却中不放。",
       "icon_id": "icon_card_fist_skill"
     },
     {
@@ -8141,7 +8141,7 @@
       "name_key": "build_ice.name",
       "name_text": "留痕",
       "description_key": "build_ice.description",
-      "description_text": "命中处留下元素地面（装上时选元素）。",
+      "description_text": "释放就留下元素地面，不用打中；每个技能只留最新一块（装上时选元素）。",
       "icon_id": "icon_build_ice"
     },
     {
@@ -8177,7 +8177,7 @@
       "name_key": "build_tally.name",
       "name_text": "揍一下记一笔",
       "description_key": "build_tally.description",
-      "description_text": "命中攒满几笔后，下一次命中伤害翻倍。",
+      "description_text": "每打中一个敌人记一笔，攒满后下一次释放伤害和眩晕翻倍；打空也算用掉。",
       "icon_id": "icon_build_tally"
     },
     {
@@ -8240,7 +8240,7 @@
       "name_key": "build_escort.name",
       "name_text": "反弹板",
       "description_key": "build_escort.description",
-      "description_text": "释放时，身后跟一块板，把撞上来的东西弹回去。",
+      "description_text": "释放时，身后跟一块板，把飞来的东西弹回去；人能直接穿过。",
       "icon_id": "icon_build_escort"
     },
     {
@@ -8267,7 +8267,7 @@
       "name_key": "build_flop.name",
       "name_text": "碰瓷",
       "description_key": "build_flop.description",
-      "description_text": "释放后，下一次被打时免伤倒地，打你的人眩晕。",
+      "description_text": "释放后，下一次被技能打中或推动时免伤倒地，近处出手的人眩晕；普攻照常。",
       "icon_id": "icon_build_flop"
     },
     {
@@ -8321,7 +8321,7 @@
       "name_key": "build_unpack.name",
       "name_text": "拆开还有",
       "description_key": "build_unpack.description",
-      "description_text": "这个技能的摆件消失时，再放一次这个技能的效果。",
+      "description_text": "这个技能的摆件消失时，附近几个敌人再挨一次这个技能的效果，威力打折。",
       "icon_id": "icon_build_unpack"
     },
     {
@@ -8330,7 +8330,7 @@
       "name_key": "build_share.name",
       "name_text": "见者有份",
       "description_key": "build_share.description",
-      "description_text": "护盾、回血、增益改为每命中一个敌人给一份。",
+      "description_text": "护盾、回血、增益释放就给一份，每多打中一个敌人再加一些，有上限。",
       "icon_id": "icon_build_share"
     },
     {
@@ -8348,7 +8348,7 @@
       "name_key": "build_tab.name",
       "name_text": "记在账上",
       "description_key": "build_tab.description",
-      "description_text": "命中时，把这次效果记在敌人身上；你用普攻打他时结清，到期没结也会自动结清。",
+      "description_text": "命中照常生效，另把这次伤害记一部分在他身上；你普攻打他或到期时兑现。",
       "icon_id": "icon_build_tab"
     },
     {
@@ -8429,7 +8429,7 @@
       "name_key": "card_sticky_fists.name",
       "name_text": "黏上了",
       "description_key": "card_sticky_fists.description",
-      "description_text": "连续打同一个人，每拳偷他一点移速、破他一点防；甩不开你就不掉。",
+      "description_text": "连续打同一个人，每拳偷他一点移速，你打他越打越破防；甩不开你就不掉。",
       "icon_id": "icon_card_sticky_fists"
     },
     {
@@ -8438,7 +8438,7 @@
       "name_key": "build_latch_on.name",
       "name_text": "咬住",
       "description_key": "build_latch_on.description",
-      "description_text": "命中后一段时间里，你打他的每一拳都偷他移速、破他的防。",
+      "description_text": "命中后一段时间里，你每一拳都偷他移速，你打他也越打越破防。",
       "icon_id": "icon_build_latch_on"
     },
     {
@@ -8630,6 +8630,60 @@
       "description_key": "rotten.description",
       "description_text": "受到的治疗和护盾降低，并持续受到伤害。",
       "icon_id": "icon_rotten"
+    },
+    {
+      "id": "control_guarded",
+      "namespace": "DemoContent",
+      "name_key": "control_guarded.name",
+      "name_text": "控制抵挡",
+      "description_key": "control_guarded.description",
+      "description_text": "其他人打在你身上的眩晕、定身、缴械、沉默和嘲讽时间缩短；抵挡次数用完或时间到就结束。",
+      "icon_id": "icon_control_guarded"
+    },
+    {
+      "id": "push_resist",
+      "namespace": "DemoContent",
+      "name_key": "push_resist.name",
+      "name_text": "扎马步中",
+      "description_key": "push_resist.description",
+      "description_text": "其他人推不动、拉不动你。",
+      "icon_id": "icon_push_resist"
+    },
+    {
+      "id": "flop_ready",
+      "namespace": "DemoContent",
+      "name_key": "flop_ready.name",
+      "name_text": "碰瓷中",
+      "description_key": "flop_ready.description",
+      "description_text": "下一次被其他人的技能直接打中或推动时不受影响（普攻照常），近处出手的人被眩晕。",
+      "icon_id": "icon_flop_ready"
+    },
+    {
+      "id": "lock_free",
+      "namespace": "DemoContent",
+      "name_key": "lock_free.name",
+      "name_text": "甩锁",
+      "description_key": "lock_free.description",
+      "description_text": "其他人暂时锁定不了你。",
+      "icon_id": "icon_lock_free"
+    },
+    {
+      "id": "juggled",
+      "namespace": "DemoContent",
+      "name_key": "juggled.name",
+      "name_text": "颠球",
+      "description_key": "juggled.description",
+      "description_text": "你正被打飞：打飞你的人用别的技能打中你，伤害更高并再飞一次。",
+      "icon_id": "icon_juggled"
+    },
+    {
+      "id": "shattered",
+      "namespace": "DemoContent",
+      "name_key": "shattered.name",
+      "name_text": "碎冰中",
+      "description_key": "shattered.description",
+      "description_text": "下一次受到的技能伤害提高。",
+      "icon_id": "icon_shattered"
     },
     {
       "id": "monster_scavenger",
@@ -8853,7 +8907,7 @@
       "name_key": "camp_enraged.name",
       "name_text": "同事离职",
       "description_key": "camp_enraged.description",
-      "description_text": "野怪的当前战斗状态。",
+      "description_text": "同营地有同伴倒下，攻击更狠，直到它倒下或回位。",
       "icon_id": "icon_camp_enraged"
     },
     {
@@ -8862,7 +8916,7 @@
       "name_key": "camp_guarding.name",
       "name_text": "正面防守",
       "description_key": "camp_guarding.description",
-      "description_text": "野怪的当前战斗状态。",
+      "description_text": "从正面打它伤害降低，绕到背后不受影响。",
       "icon_id": "icon_camp_guarding"
     },
     {
@@ -8982,7 +9036,7 @@
     {"id": "recipe_minefield", "namespace": "DemoContent", "name_key": "recipe_minefield.name", "name_text": "地雷阵", "description_key": "recipe_minefield.description", "description_text": "两份地雷合成的投掷技能。", "icon_id": "icon_recipe_minefield"},
     {"id": "recipe_pitfall", "namespace": "DemoContent", "name_key": "recipe_pitfall.name", "name_text": "陷坑", "description_key": "recipe_pitfall.description", "description_text": "地雷与引力合成的投掷技能。", "icon_id": "icon_recipe_pitfall"},
     {"id": "recipe_meteor", "namespace": "DemoContent", "name_key": "recipe_meteor.name", "name_text": "陨石", "description_key": "recipe_meteor.description", "description_text": "烈焰与重击合成的投掷技能。", "icon_id": "icon_recipe_meteor"},
-    {"id": "recipe_harpoon", "namespace": "DemoContent", "name_key": "recipe_harpoon.name", "name_text": "鱼叉", "description_key": "recipe_harpoon.description", "description_text": "钩索与重击合成的方向技能。", "icon_id": "icon_recipe_harpoon"},
+    {"id": "recipe_harpoon", "namespace": "DemoContent", "name_key": "recipe_harpoon.name", "name_text": "鱼叉", "description_key": "recipe_harpoon.description", "description_text": "钩索与重击合成的方向技能；拉过来再甩到你身后。", "icon_id": "icon_recipe_harpoon"},
     {"id": "recipe_cannonball", "namespace": "DemoContent", "name_key": "recipe_cannonball.name", "name_text": "炮弹", "description_key": "recipe_cannonball.description", "description_text": "两份重击合成的方向技能。", "icon_id": "icon_recipe_cannonball"},
     {"id": "recipe_grapple", "namespace": "DemoContent", "name_key": "recipe_grapple.name", "name_text": "擒拿", "description_key": "recipe_grapple.description", "description_text": "钩索与绊索合成的锁定技能。", "icon_id": "icon_recipe_grapple"},
     {"id": "recipe_iron_wall", "namespace": "DemoContent", "name_key": "recipe_iron_wall.name", "name_text": "铁壁", "description_key": "recipe_iron_wall.description", "description_text": "两份护身合成的自身技能。", "icon_id": "icon_recipe_iron_wall"},

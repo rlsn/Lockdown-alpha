@@ -60,6 +60,10 @@ void ALDCombatDirector::CueCreation(const FGuid& Key, uint8 Cue, const FVector& 
 void ALDCombatDirector::CueBody(FLDBodyCombatState& Body, uint8 Event, int64 NowMs)
 {
     if (Event==0 || Event>LDObservation::MaxBodyEvent || Body.bPendingDeath) { return; }
+    // One slot: a resist (or an immune nullification) in the same tick never hides a rebound or attachment, whose cue
+    // carries its own effect and sound.
+    const auto Strong=[](uint8 Cue) { return Cue==LDObservation::EventRebound || Cue==LDObservation::EventAttached; };
+    if (!Strong(Event) && Body.Cues.LastEventCueAtMs==NowMs && Strong(Body.Cues.LastEventCue)) { return; }
     Body.Cues.LastEventCue=Event;
     Body.Cues.LastEventCueAtMs=NowMs;
     MarkViewChanged(Body.Victim.EntityId);
@@ -157,6 +161,7 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
     { InOut.CueFlags|=LDObservation::CommitWindup; }
     if (Proto.bAgency && State->Victim.Kind==ELDVictimKind::Contender && NowMs<State->Agency.GuardUntilMs)
     { InOut.CueFlags|=LDObservation::ProtoAgencyGuard; }
+    InOut.CueFlags|=ControlWindowFlags(*State,NowMs);
     if (State->Cues.LastHitAtMs>0 && NowMs>=State->Cues.LastHitAtMs
         && NowMs-State->Cues.LastHitAtMs<LDCombatCues::HitHoldMs)
     {
@@ -205,7 +210,7 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
             const auto& Final=State->AttributeProjection.Final;
             const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(CastContent->Get().Parameters,GrowthLevelOf(*State),
                 Final.ADP2,Final.APP2,Final.ResistP2);
-            InOut.ActionCast=LDCastLook::PublicAt(LDCastLook::Compose(CastTerms.Target,CastTerms.Values,CastTerms.AreaBp,
+            InOut.ActionCast=LDCastLook::PublicAt(LDCastLook::Compose(CastTerms.Target,CastTerms.Values,10000,
                 BuildCardsOn(CastSource.DefinitionId),Threat),NowMs,Cue.ImpactAtMs);
         }
         else { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_CAST_LOOK_UNAVAILABLE %s %s"),*CastSource.DefinitionId.ToString(),*CastError); }
@@ -227,6 +232,31 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
         InOut.EventCueAtMs=State->Cues.LastEventCueAtMs;
     }
     return true;
+}
+
+uint8 ALDCombatDirector::ControlWindowFlags(const FLDBodyCombatState& Body, int64 NowMs)
+{
+    // ST-01: public while the window lasts, on every body kind.
+    uint8 Flags=0;
+    if (NowMs<Body.ControlBudget.ImmuneUntilMs) { Flags|=LDObservation::ControlImmune; }
+    if (NowMs<Body.Displacement.SteadyUntilMs) { Flags|=LDObservation::PushSteady; }
+    return Flags;
+}
+
+uint8 ALDCombatDirector::OwnObservedFlags(const FGuid& Entity) const
+{
+    const auto* Mode=Core();
+    if (!Mode) { return 0; }
+    const int64 NowMs=Mode->GetAuthorityNowMs();
+    for (const auto& Pair : Bodies)
+    {
+        const FLDBodyCombatState& Body=Pair.Value;
+        if (Body.Victim.EntityId!=Entity || Body.bPendingDeath) { continue; }
+        uint8 Flags=ControlWindowFlags(Body,NowMs);
+        if (Proto.bAgency && NowMs<Body.Agency.GuardUntilMs) { Flags|=LDObservation::ProtoAgencyGuard; }
+        return Flags;
+    }
+    return 0;
 }
 
 bool ALDCombatDirector::IsProtoAgencyGuarded(const FGuid& Entity) const
