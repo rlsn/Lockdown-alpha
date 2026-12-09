@@ -41,6 +41,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Algo/AllOf.h"
+#include "Algo/Count.h"
 #include "LDTestApprovedDisplay.h"
 #include "LDTestApprovedFixture.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -322,6 +323,12 @@ bool FLDHUDOwnResourcesTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Seats tied on every key share their place"),Places==TArray<int32>({1,2,2,2}));
         TestTrue(TEXT("A real difference still separates places"),LDHUD::StandingPlaces({{false,1,0},{false,0,3},{false,0,3},{false,0,1}})==TArray<int32>({1,2,2,4}));
         TestTrue(TEXT("A winner and an equal non-winner do not tie"),LDHUD::StandingPlaces({{true,1,0},{false,1,0}})==TArray<int32>({1,2}));
+        // FL-05: tied seats list by damage dealt, then seat, and still share their place.
+        TArray<LDHUD::FStandingKey> Tied={{false,1,2,50.,0},{false,1,2,300.,1},{false,1,2,300.,2},{false,2,0,0.,3}};
+        Tied.StableSort([](const LDHUD::FStandingKey& L,const LDHUD::FStandingKey& R){return LDHUD::StandsBefore(L,R);});
+        TestTrue(TEXT("More damage lists first inside a tie, then the lower seat"),
+            Tied[0].Seat==3&&Tied[1].Seat==1&&Tied[2].Seat==2&&Tied[3].Seat==0);
+        TestTrue(TEXT("Damage does not split the shared place"),LDHUD::StandingPlaces(Tied)==TArray<int32>({1,2,2,2}));
     }
     const LDHUD::FLevelView CapPoints=LDHUD::Level(10,10,1500,1440,false,0,40,1);
     TestTrue(TEXT("At the cap the bar is the way to the next point XP still buys"),CapPoints.bMax&&CapPoints.Experience==Experience+TEXT(" 20/40 → +1 点")
@@ -1127,6 +1134,15 @@ bool FLDHUDStatWheelTest::RunTest(const FString& Parameters)
     Wheel(Workshop,Wedge2,-1.f);Wheel(Workshop,Wedge2,-1.f);
     TestTrue(TEXT("Wheel down only returns the staged points of the hovered stat"),Sent.Num()==2
         &&Workshop->View().Unspent==2&&Workshop->View().Stats[1].Points==3&&Workshop->View().Stats[2].Points==2);
+    // A right click takes one point back: the staged one first; with none staged it is a refund, which the field refuses.
+    Workshop->ProbeClick(ULDWorkshop::EHit::Stat,INDEX_NONE,1,true);
+    TestTrue(TEXT("A right click on a wedge returns one staged point"),Sent.Num()==2
+        &&Workshop->View().Unspent==3&&Workshop->View().Stats[1].Points==2);
+    Workshop->ProbeClick(ULDWorkshop::EHit::Stat,INDEX_NONE,2,true);
+    Workshop->ProbeClick(ULDWorkshop::EHit::Stat,INDEX_NONE,2,true);
+    Bar->FlushNow();
+    TestTrue(TEXT("A right click with nothing staged refunds nothing on the field"),Sent.Num()==2&&Workshop->View().Stats[2].Points==2);
+    Wheel(Workshop,Wedge1,1.f);
     Workshop->PinRing(false);
     Frame();
     TestTrue(TEXT("Release sends one allocation for the points left in the draft"),
@@ -2758,6 +2774,12 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
             LDMinimap::HitSpawnCandidate(View,Spot1+FVector2D(15.,12.),Candidates),1);
         TestEqual(TEXT("Click beyond 22px misses spawn badges"),
             LDMinimap::HitSpawnCandidate(View,Spot1+FVector2D(21.,12.),Candidates),INDEX_NONE);
+        // The hover tag names the nearest mark whose radius reaches the pointer; on a tie the later (drawn on top) one.
+        const TArray<FVector2f> Centres={FVector2f(50.f,50.f),FVector2f(60.f,50.f),FVector2f(50.f,50.f)};
+        const TArray<float> Radii={8.f,8.f,8.f};
+        TestEqual(TEXT("A hover names the nearest mark"),LDMinimap::HoveredMark(Centres,Radii,FVector2D(58.,50.)),1);
+        TestEqual(TEXT("Marks on one spot: the one drawn last"),LDMinimap::HoveredMark(Centres,Radii,FVector2D(51.,50.)),2);
+        TestEqual(TEXT("Beyond every radius names nothing"),LDMinimap::HoveredMark(Centres,Radii,FVector2D(90.,50.)),INDEX_NONE);
 
         const FVector HighGroundFoot(1200.,-800.,450.);
         const FVector CamDir=FRotator(-60.,-90.,0.).Vector();
@@ -4017,10 +4039,12 @@ bool FLDHUDStatSheetTest::RunTest(const FString& Parameters)
     FLDCombatOwnerView Owner;Owner.Generation=1;Owner.Life=1;Owner.bHasBody=true;Owner.AsOfMs=Now;Owner.Revision=1;Owner.Attributes=SheetRows(Permanent);
     {
         const LDHUD::FStatSheet Sheet=LDHUD::StatSheet(*Catalog,View,&Owner,Owner.Attributes,Now);
-        TestTrue(TEXT("The sheet lists every projected attribute"),Sheet.bValid&&Sheet.Rows.Num()==int32(A::Count));
+        TestTrue(TEXT("The sheet lists every projected attribute"),Sheet.bValid
+            &&Algo::CountIf(Sheet.Rows,[](const LDHUD::FStatSheetRow& Row){return Row.Extra==LDHUD::EStatExtra::None;})==int32(A::Count));
         bool bCards=false;
         for(const LDHUD::FStatSheetRow& Row:Sheet.Rows)
         {
+            if(Row.Extra!=LDHUD::EStatExtra::None){continue;}
             const double Want=SheetValue(Direct.Value->Contributions[Row.Attribute].Final)*Unit(A(Row.Attribute));
             TestTrue(Row.Name+TEXT(": the permanent value is the build projection's final"),Near(Row.Permanent,Want));
             TestTrue(Row.Name+TEXT(": the sources add up to the permanent value"),Near(Sum(Row,false),Row.Permanent));
@@ -4109,6 +4133,51 @@ bool FLDHUDStatSheetTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Attack speed stops at its maximum, its sources scaled to it, and the waterfall names the cap"),Speed&&Speed->bClamped
                 &&Near(Speed->Permanent,SheetValue(Content.Parameters.AttackSpeed.Max))&&Near(Sum(*Speed,false),Speed->Permanent)
                 &&Speed->Steps.ContainsByPredicate([](const LDHUD::FStatSheetStep& Step){return Step.bTotal&&Step.Label.Contains(TEXT("已到上限"));}));
+        }
+    }
+    // Lifesteal and thorns rows: only while installed cards provide them, their shares as the runtime sums them.
+    {
+        const auto Extra=[](const LDHUD::FStatSheet& Sheet,LDHUD::EStatExtra Kind)
+        {return Sheet.Rows.FindByPredicate([Kind](const LDHUD::FStatSheetRow& Row){return Row.Extra==Kind;});};
+        const auto BodyCardWith=[&Content](ELDDemoEffectOp Op)
+        {
+            return Content.Cards.FindByPredicate([Op](const FLDDemoCardDefinition& Card)
+            {return Card.Form==ELDCardForm::Body&&Card.Effects.ContainsByPredicate([Op](const FLDDemoEffectDefinition& Each){return Each.GetOp()==Op;});});
+        };
+        const auto RatioOf=[](const FLDDemoCardDefinition& Card,ELDDemoEffectOp Op)
+        {
+            int64 Bp=0;
+            for(const FLDDemoEffectDefinition& Each:Card.Effects){if(Each.GetOp()==Op){Bp+=Each.RatioBp;}}
+            return Bp;
+        };
+        FLDProgressionView Bare=View;Bare.Cards.Reset();
+        const LDHUD::FStatSheet Plain=LDHUD::StatSheet(*Catalog,Bare,nullptr,{},Now);
+        TestTrue(TEXT("Without such cards there is no lifesteal or thorns row"),
+            !Extra(Plain,LDHUD::EStatExtra::Lifesteal)&&!Extra(Plain,LDHUD::EStatExtra::Thorns));
+        const FLDDemoCardDefinition* Leech=BodyCardWith(ELDDemoEffectOp::Lifesteal);
+        const FLDDemoCardDefinition* Spiky=BodyCardWith(ELDDemoEffectOp::Thorns);
+        if(TestNotNull(TEXT("A body card steals life"),Leech)&&TestNotNull(TEXT("A body card reflects"),Spiky))
+        {
+            FLDProgressionView Held=Bare;
+            uint16 Serial=0;
+            for(const FLDDemoCardDefinition* Card:{Leech,Spiky})
+            {
+                FLDCardInstanceView& Owned=Held.Cards.AddDefaulted_GetRef();Owned.Serial=++Serial;Owned.DefinitionId=FName(*Card->Id);
+                Owned.Target.Kind=ELDCardTargetKind::Body;
+            }
+            FLDAttributeProjection HeldProjection;
+            const bool bProjects=LDHUD::PermanentProjection(*Catalog,Held,nullptr,HeldProjection);
+            const LDHUD::FStatSheet Sheet=LDHUD::StatSheet(*Catalog,Held,nullptr,{},Now);
+            const LDHUD::FStatSheetRow* Steal=Extra(Sheet,LDHUD::EStatExtra::Lifesteal);
+            const LDHUD::FStatSheetRow* Reflect=Extra(Sheet,LDHUD::EStatExtra::Thorns);
+            const int64 StealBp=RatioOf(*Leech,ELDDemoEffectOp::Lifesteal);
+            TestTrue(TEXT("The lifesteal row names the basic share and its card"),bProjects&&Steal&&Steal->Group==0
+                &&FMath::IsNearlyEqual(Steal->Permanent,double(StealBp)/100.)&&Steal->PermanentSub.Contains(LDTerms::BasicAttack)
+                &&Steal->Steps.ContainsByPredicate([&](const LDHUD::FStatSheetStep& Step){return Step.Label.Contains(LDHUD::ContentName(&Content,Leech->Id));}));
+            const int64 PerPointBp=RatioOf(*Spiky,ELDDemoEffectOp::IronHedgehog);
+            const int64 WantBp=RatioOf(*Spiky,ELDDemoEffectOp::Thorns)+PerPointBp*(FMath::Max<int64>(HeldProjection.Final.ResistP2,0)/100);
+            TestTrue(TEXT("The thorns row adds the per-resistance share at the current resistance"),bProjects&&Reflect&&Reflect->Group==0
+                &&FMath::IsNearlyEqual(Reflect->Permanent,double(WantBp)/100.)&&(PerPointBp==0||Reflect->PermanentSub.Contains(LDTerms::Resist)));
         }
     }
     return true;

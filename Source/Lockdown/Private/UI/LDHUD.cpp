@@ -2269,7 +2269,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             // The candidate is called after the nearest named place of the level (ALDLayoutPoint::PlaceName), else by number.
             const FString Place=O.Pacing.SpawnCandidateCm.IsValidIndex(Index)?HudPlaceName(GetWorld(),O.Pacing.SpawnCandidateCm[Index]):FString();
             HudSetText(Cast<UTextBlock>(Button->GetContent()),
-                FString::Printf(TEXT("[%s] %s%s"),*LDTerms::SpawnChoiceKey(Index),Place.IsEmpty()?*LDTerms::SpawnCandidate(Index):*Place,*Where));
+                FString::Printf(TEXT("[%s] %s%s"),PC->Controls&&LDControlActions::Spawns().IsValidIndex(Index)
+                    ?*PC->Controls->Label(LDControlActions::Spawns()[Index]):*LDTerms::SpawnChoiceKey(Index),Place.IsEmpty()?*LDTerms::SpawnCandidate(Index):*Place,*Where));
             const FLinearColor Tint=Index==Choice.Chosen||Index==Choice.Locked?HudPromptFill:FLinearColor::White;
             if(Button->GetBackgroundColor()!=Tint){Button->SetBackgroundColor(Tint);}
             const bool bEnabled=!bSpawnChoiceInFlight&&!Choice.bLocked;
@@ -3442,7 +3443,11 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         if(!bGuideDeathTold&&bDeathWait)
         {
             bGuideDeathTold=true;
-            PushNotice(Public.Showdown.bStarted?LDTerms::GuideFinalDeath(BuildKey,bPageUp):LDTerms::GuideFieldDeath(BuildKey,bPageUp),
+            // The spawn keys as bound: three candidates in the field, up to five on the final route.
+            const TConstArrayView<FName> SpawnActions=LDControlActions::Spawns();
+            const FString SpawnKeys=PC->Controls?PC->Controls->SlotsLabel(Public.Showdown.bStarted?SpawnActions:SpawnActions.Left(3))
+                :FString(Public.Showdown.bStarted?TEXT("Shift+1/2/3/4/5"):TEXT("Shift+1/2/3"));
+            PushNotice(Public.Showdown.bStarted?LDTerms::GuideFinalDeath(BuildKey,bPageUp,SpawnKeys):LDTerms::GuideFieldDeath(BuildKey,bPageUp,SpawnKeys),
                 ENoticeTone::Guide,BuildLead);
         }
     }
@@ -3632,25 +3637,28 @@ bool ULDHUD::HandleContextualKeyPress(const FKey& Key,bool bAlt,bool bCtrl,bool 
     if(PC->ControlsUI&&PC->ControlsUI->IsOpen()){return false;}
     if(PC->RootUI&&PC->RootUI->IsMenuOpen()){return false;}
 
-    // 1) Alt + 1 / 2 / 3: 3-choice offer quick-pick (works both expanded and combat-folded).
-    if(bAlt&&!bCtrl&&Workshop&&Workshop->HandleKey(Key,true))
+    // The keys as bound (ULDControlSettings: Pick*, QuickPick*, Spawn*; defaults 1/2/3, Alt+1/2/3, Shift+1..5).
+    const ULDControlSettings* Bound=PC->Controls.Get();
+    const auto SlotOf=[Bound,&Key](TConstArrayView<FName> Actions){return Bound?Bound->SlotOf(Actions,Key):INDEX_NONE;};
+    // 1) Alt + quick pick: 3-choice offer quick-pick (works both expanded and combat-folded).
+    if(bAlt&&!bCtrl&&Workshop&&Workshop->HandleKey(SlotOf(LDControlActions::QuickPicks()),true))
     {
         MarkReadModelDirty();
         return true;
     }
 
-    // 2) Active SpawnChoice during a death wait: Shift + 1..5 selects a spawn candidate + pans camera preview. Plain
-    //    1 / 2 / 3 stay with the build page's first batch, so the two death-wait choices never share a key.
+    // 2) Active SpawnChoice during a death wait: Shift + spawn key selects a spawn candidate + pans camera preview. The
+    //    plain pick keys stay with the build page's first batch, so the two death-wait choices never share a press.
     if(!bAlt&&!bCtrl&&bShift)
     {
-        const int32 SpawnIdx=Key==EKeys::One?0:Key==EKeys::Two?1:Key==EKeys::Three?2:Key==EKeys::Four?3:Key==EKeys::Five?4:INDEX_NONE;
+        const int32 SpawnIdx=SlotOf(LDControlActions::Spawns());
         if(SpawnIdx!=INDEX_NONE&&SelectSpawnCandidate(SpawnIdx))
         {
             return true;
         }
     }
-    // 3) The open build page: [1] / [2] / [3] take an option of the first open batch.
-    if(!bCtrl&&!bShift&&Workshop&&Workshop->HandleKey(Key,false))
+    // 3) The open build page: the pick keys take an option of the first open batch.
+    if(!bCtrl&&!bShift&&Workshop&&Workshop->HandleKey(SlotOf(LDControlActions::Picks()),false))
     {
         MarkReadModelDirty();
         return true;

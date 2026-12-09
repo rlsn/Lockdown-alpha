@@ -110,6 +110,20 @@ void LDBroadcastPaint::SeatPlate(const LDUIPaint::FContext& P,int32 Layer,const 
         const TArray<FVector2D> Clip=Slab(Inner);
         P.PicturePolygon(Layer+1,Clip,FBox2D(Clip),Avatar);
     }
+    if(Seat<LDMatchLifecycle::MaxContenders)
+    {
+        // Every human seat wears the same face: the seat number on a tab in the seat's colour, in the plate's lower right
+        // corner (its slanted side follows the plate's), tells them apart at any size.
+        const FString Number=FString::FromInt(Seat+1);
+        const float TabH=FMath::Min(Height,FMath::Max(10.f,FMath::RoundToFloat(Height*.46f)));
+        const FSlateFontInfo Font=FigureFont(TabH*.9f);
+        const float TabW=FMath::Max(TabH*.9f,float(Measure(Number,Font).X)+TabH*.4f);
+        const float Half=Lean(Height)*.5f;
+        const float Right=float(Box.Max.X)-Half+Half*TabH/FMath::Max(Height,1.f);
+        const FBox2D Tab(FVector2D(Right-TabW,Box.Max.Y-TabH),FVector2D(Right,Box.Max.Y));
+        FillSlab(P,Layer+2,Tab,Ink);
+        Text(P,Layer+3,Number,Font,Tab.GetCenter(),LDBroadcast::Ink,FVector2D(.5,.5));
+    }
 }
 UTexture2D* LDBroadcastPaint::SeatAvatar(int32 Seat)
 {

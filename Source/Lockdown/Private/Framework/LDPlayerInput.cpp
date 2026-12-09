@@ -144,6 +144,8 @@ void ALDPlayerController::RebuildV05Mappings()
     NavigationInputContext=NewObject<UInputMappingContext>(this);
     for (const auto& Binding : Controls->Definitions())
     {
+        // The number keys (picks, quick picks, spawn choice) are read by the HUD's contextual key press instead.
+        if (Binding.Contextual) { continue; }
         auto* Action=NewObject<UInputAction>(NavigationInputContext);
         Action->ValueType=Binding.Axis?EInputActionValueType::Axis1D:EInputActionValueType::Boolean;
         NavigationInputContext->MapKey(Action,Controls->Key(Binding.Action));

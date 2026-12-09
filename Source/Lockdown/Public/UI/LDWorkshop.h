@@ -91,8 +91,9 @@ public:
     bool IsOpening() const;
     // Over a part of the page that takes the pointer (world clicks elsewhere still move the character).
     bool IsHit(FVector2D Absolute) const;
-    // Keys 1/2/3 pick an option of the first open batch (Alt: only collect it); true when the key was taken.
-    bool HandleKey(const FKey& Key,bool bAlt);
+    // The pick key of slot Index (0..2, as bound; INDEX_NONE for none) picks an option of the first open batch (Alt: only
+    // collect it); true when the key was taken.
+    bool HandleKey(int32 Index,bool bAlt);
     TWeakObjectPtr<ULDComponentStorage> Storage;
     TWeakObjectPtr<ULDStatBar> StatBar;
     TWeakObjectPtr<ULDChoicesPanel> Choices;
@@ -108,7 +109,7 @@ public:
     // of an open delivery tree. Deliveries: a Q/W/E row's skill icon (opens its tree). Choice: a node of the open tree (Host
     // its row, Index the option). Sheet: a row of the 属性 tab (Index its row); SheetMode: its 现在 (0) / 只看永久 (1) switch.
     enum class EHit : uint8 { None, Batch, Option, Reroll, Stash, Tab, Hand, Row, Deliveries, Installed, Stat, Respec, Shop,
-        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle, Choice, Rules, Sheet, SheetMode };
+        ShopRefresh, Chip, Mark, Sell, Trade, More, Page, Toggle, Choice, Rules, Sheet, SheetMode, Skip };
     // Back: closes the open tree (nothing is sent). False when none was open.
     bool CloseTree();
     // Probes and tests: hover a part as if the pointer were over it (Kind None releases it), select a library card, show a

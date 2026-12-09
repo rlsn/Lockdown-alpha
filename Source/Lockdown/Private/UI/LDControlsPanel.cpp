@@ -454,18 +454,6 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
                     for(int32 At=RowIndex;RowIndex!=INDEX_NONE&&At<=RowIndex+1;++At){Show(Content->GetChildAt(At),false);}
                 }
             }
-            // The number keys the HUD reads itself: listed so they can be found, not rebound.
-            AddSection(Tree,Content,TEXT("固定键"));
-            struct FFixedKey {const TCHAR* Label;const TCHAR* Keys;};
-            static const FFixedKey FixedKeys[]={
-                {TEXT("快速拿三选一"),TEXT("Alt+1 / 2 / 3")},
-                {TEXT("构筑页拿选项"),TEXT("1 / 2 / 3")},
-                {TEXT("等复活时选出生点"),TEXT("Shift+1 ~ 5")}};
-            for(const FFixedKey& Fixed:FixedKeys)
-            {
-                auto* Keys=Text(Tree,Fixed.Keys,ValueSize,LDHUDStyle::TextPrimary);Keys->SetAutoWrapText(false);
-                AddRow(Tree,Content,Fixed.Label,TEXT(""),Keys,true);
-            }
             AddPage(Scroll);
         }
         // Camera
@@ -1326,6 +1314,8 @@ void ULDControlsPanel::NativeTick(const FGeometry& Geometry,float Delta)
 FReply ULDControlsPanel::CaptureKey(FKey Key)
 {
     if(Key==EKeys::Escape){EndCapture();return FReply::Handled();}
+    // A chord action keeps its modifier (Alt+ / Shift+): pressing the modifier itself while capturing waits for the key.
+    if(Key.IsModifierKey()&&ULDControlSettings::ChordOf(Capture)!=ELDKeyChord::None){return FReply::Handled();}
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(!PC||!PC->Controls){return FReply::Handled();}
     FString Error,SwappedLabel;auto* Draft=PC->Controls->CreateDraft();

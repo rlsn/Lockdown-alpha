@@ -198,8 +198,12 @@ namespace LDHUD
         int64 ObservedMaxHPP2);
     // FL-05: the result order's places. Keys are in the result's sorted order (winner, delivered emblems, completed sprays);
     // seats equal on all three share a place (1, 2, 2, 4), so a seat order is never shown as a rank.
-    struct FStandingKey { bool bWinner=false; int32 Score=0; int64 Sprays=0; };
+    // Damage (dealt to players) and Seat only order the rows inside a shared place; they never split it.
+    struct FStandingKey { bool bWinner=false; int32 Score=0; int64 Sprays=0; double Damage=0.; int32 Seat=0; };
     LOCKDOWN_API TArray<int32> StandingPlaces(const TArray<FStandingKey>& Sorted);
+    // The result order: the winner, more delivered emblems, more completed sprays, then (tied, still 并列) more damage
+    // dealt and the lower seat.
+    LOCKDOWN_API bool StandsBefore(const FStandingKey& L,const FStandingKey& R);
     // The open personal commission's standing tracker (FL-01): time left, each route with its progress and reward (a voided
     // route says so), and the one rule that voids it. Empty unless the commission is open.
     LOCKDOWN_API FString CommissionTracker(const FLDCommissionView& Own,int64 LeftMs);
@@ -1435,9 +1439,12 @@ namespace LDHUD
         // The 永久 and 现在 totals (drawn with a rule above).
         bool bTotal=false;
     };
+    // Rows that are no projected attribute: the installed cards' lifesteal and thorns (Attribute is ELDProjectedAttribute::Count).
+    enum class EStatExtra : uint8 { None, Lifesteal, Thorns };
     struct FStatSheetRow
     {
         uint8 Attribute=0;
+        EStatExtra Extra=EStatExtra::None;
         // 0 生存, 1 输出, 2 机动与冷却.
         uint8 Group=0;
         FString Name;

@@ -1142,18 +1142,20 @@ bool FLDLocalControlRegistryTest::RunTest(const FString& Parameters)
 {
     const TCHAR* const Expected[] = { TEXT("Select"), TEXT("Navigate"), TEXT("AttackMove"), TEXT("Skill1"), TEXT("Skill2"),
         TEXT("SkillE"), TEXT("Dash"), TEXT("Stop"), TEXT("Details"), TEXT("Workshop"), TEXT("Scoreboard"), TEXT("Mark"), TEXT("PanUp"), TEXT("PanDown"), TEXT("PanLeft"),
-        TEXT("PanRight"), TEXT("Recenter"), TEXT("Follow"), TEXT("Zoom"), TEXT("Back") };
+        TEXT("PanRight"), TEXT("Recenter"), TEXT("Follow"), TEXT("Zoom"), TEXT("Back"), TEXT("Pick1"), TEXT("Pick2"), TEXT("Pick3"),
+        TEXT("QuickPick1"), TEXT("QuickPick2"), TEXT("QuickPick3"), TEXT("Spawn1"), TEXT("Spawn2"), TEXT("Spawn3"), TEXT("Spawn4"), TEXT("Spawn5") };
     const auto& Registry = ULDControlSettings::Definitions();
     if (!TestEqual(TEXT("One Demo registry holds exactly the Spec action set"), Registry.Num(), int32(UE_ARRAY_COUNT(Expected)))) { return false; }
-    TSet<FKey> DefaultKeys;
+    TSet<TPair<uint8, FKey>> DefaultKeys;
     for (int32 Index = 0; Index < Registry.Num(); ++Index)
     {
         const auto& Binding = Registry[Index];
+        const TPair<uint8, FKey> Press(uint8(Binding.Chord), Binding.Key);
         TestTrue(TEXT("Registry order and action names are fixed"), Binding.Action == FName(Expected[Index]));
         TestFalse(TEXT("Every action has a visible label"), Binding.Label.IsEmpty());
-        TestFalse(TEXT("Default keys never collide"), DefaultKeys.Contains(Binding.Key));
+        TestFalse(TEXT("Default keys never collide within a chord"), DefaultKeys.Contains(Press));
         TestTrue(TEXT("Only Zoom is an axis"), Binding.Axis == (Binding.Action == TEXT("Zoom")));
-        DefaultKeys.Add(Binding.Key);
+        DefaultKeys.Add(Press);
     }
     auto* Settings = ULDControlSettings::CreateSessionSettings(FLDLocalSettingsStorage::Automation(FGuid::NewGuid()));
     TestTrue(TEXT("Default registry is complete and conflict free"), Settings->Valid());
@@ -2069,6 +2071,49 @@ bool FLDLocalSettingsSkillEMigrationTest::RunTest(const FString& Parameters)
         AmbienceDefault.Status == ELDLocalSettingsLoadStatus::Migrated && AmbienceDefault.Settings
         && AmbienceDefault.Settings->AmbienceVolume == 1.f && AmbienceDefault.Settings->SfxVolume == .5f
         && AmbienceDefault.Message.Contains(TEXT("环境音量使用默认值 100%")));
+
+    // Schema 28 predates the rebindable number keys: they take 1/2/3, Alt+1/2/3 and Shift+1..5; a default already held in
+    // its chord moves that one key to the first free one.
+    Values->ResetBindings();
+    for (TConstArrayView<FName> Group : { LDControlActions::Picks(), LDControlActions::QuickPicks(), LDControlActions::Spawns() })
+    { for (const FName& Action : Group) { Values->Bindings.Remove(Action); } }
+    Values->Bindings.Add(TEXT("Stop"), EKeys::One);
+    Write(FixtureBytes(*Values, 28, 0));
+    const auto NumberKeys = ULDControlSettings::LoadLocalSettings(Fixture.Storage);
+    TestTrue(TEXT("Schema 28 migrates with the number keys added"),
+        NumberKeys.Status == ELDLocalSettingsLoadStatus::Migrated && NumberKeys.Settings
+        && NumberKeys.Settings->Key(TEXT("Stop")) == EKeys::One && NumberKeys.Settings->Key(TEXT("Pick1")) == EKeys::Four
+        && NumberKeys.Settings->Key(TEXT("Pick2")) == EKeys::Two && NumberKeys.Settings->Key(TEXT("QuickPick1")) == EKeys::One
+        && NumberKeys.Settings->Key(TEXT("Spawn1")) == EKeys::One && NumberKeys.Settings->Key(TEXT("Spawn5")) == EKeys::Five);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLocalContextualKeysTest, "Lockdown.Rules.LocalContextualNumberKeys",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDLocalContextualKeysTest::RunTest(const FString& Parameters)
+{
+    auto* Settings = ULDControlSettings::CreateSessionSettings(FLDLocalSettingsStorage::Automation(FGuid::NewGuid()));
+    TestTrue(TEXT("Defaults: 1/2/3 pick, Alt+1/2/3 quick pick, Shift+1..5 spawn"),
+        Settings->SlotOf(LDControlActions::Picks(), EKeys::Two) == 1 && Settings->SlotOf(LDControlActions::QuickPicks(), EKeys::Three) == 2
+        && Settings->SlotOf(LDControlActions::Spawns(), EKeys::Five) == 4 && Settings->SlotOf(LDControlActions::Picks(), EKeys::Four) == INDEX_NONE);
+    TestEqual(TEXT("A bound digit also answers to its numpad twin"), Settings->SlotOf(LDControlActions::Picks(), EKeys::NumPadOne), 0);
+    TestEqual(TEXT("A chord action's label carries its modifier"), Settings->Label(TEXT("Spawn2")), FString(TEXT("Shift+2")));
+    TestEqual(TEXT("The death guide names the three field spawn keys"),
+        Settings->SlotsLabel(LDControlActions::Spawns().Left(3)), FString(TEXT("Shift+1/2/3")));
+    TestTrue(TEXT("The default death guide text is unchanged"),
+        LDTerms::GuideFieldDeath(TEXT("B"), false, Settings->SlotsLabel(LDControlActions::Spawns().Left(3))) == LDTerms::GuideFieldDeath(TEXT("B")));
+    FString Error;
+    TestTrue(TEXT("A pick key rebinds"), Settings->Rebind(TEXT("Pick1"), EKeys::Z, Error));
+    TestTrue(TEXT("The pick follows its key and the quick pick keeps its own"),
+        Settings->SlotOf(LDControlActions::Picks(), EKeys::Z) == 0 && Settings->SlotOf(LDControlActions::Picks(), EKeys::One) == INDEX_NONE
+        && Settings->Key(TEXT("QuickPick1")) == EKeys::One && Settings->Valid());
+    FString Swapped;
+    TestTrue(TEXT("A spawn key taken within its chord swaps"), Settings->Rebind(TEXT("Spawn1"), EKeys::Two, Error, &Swapped)
+        && Settings->Key(TEXT("Spawn2")) == EKeys::One && Settings->Key(TEXT("Pick2")) == EKeys::Two && !Swapped.IsEmpty());
+    TestFalse(TEXT("A chord action refuses a modifier key"), Settings->Rebind(TEXT("QuickPick1"), EKeys::LeftAlt, Error));
+    TestFalse(TEXT("A chord action refuses a mouse button"), Settings->Rebind(TEXT("Spawn3"), EKeys::ThumbMouseButton, Error));
+    Settings->ResetBindings();
+    TestEqual(TEXT("Restoring defaults brings 1 back to the first pick"), Settings->SlotOf(LDControlActions::Picks(), EKeys::One), 0);
     return true;
 }
 
@@ -2079,7 +2124,7 @@ bool FLDLocalSettingsCameraZoomTest::RunTest(const FString& Parameters)
     FLocalSettingsFixture Fixture(*this);
     auto* Applied = ULDControlSettings::CreateSessionSettings(Fixture.Storage);
     const auto* Character = GetDefault<ALDCharacter>();
-    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 28);
+    TestEqual(TEXT("The current local settings schema is explicit"), ULDControlSettings::CurrentSchema, 29);
     TestEqual(TEXT("A new player starts at the approved 2250 cm"), Applied->Zoom, 2250.f);
     TestEqual(TEXT("The native body uses the same default arm"), Character->CameraArm->TargetArmLength, Applied->Zoom);
     TestEqual(TEXT("The FOV remains 55 degrees"), Character->Camera->FieldOfView, 55.f);

@@ -284,6 +284,14 @@ TArray<int32> LDHUD::StandingPlaces(const TArray<FStandingKey>& Sorted)
     }
     return Places;
 }
+bool LDHUD::StandsBefore(const FStandingKey& L,const FStandingKey& R)
+{
+    if(L.bWinner!=R.bWinner){return L.bWinner;}
+    if(L.Score!=R.Score){return L.Score>R.Score;}
+    if(L.Sprays!=R.Sprays){return L.Sprays>R.Sprays;}
+    if(L.Damage!=R.Damage){return L.Damage>R.Damage;}
+    return L.Seat<R.Seat;
+}
 int32 LDHUD::CampStageOf(const FLDDemoContentDefinitions* Content,const FLDDemoMonsterDefinition& Base,ELDCampAffix Affix,bool bPeddler,
     int64 ObservedMaxHPP2)
 {
@@ -5478,6 +5486,85 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
         case A::CooldownHaste: Row.Note=FString::Printf(TEXT("%s上限 %s"),LDTerms::Haste,*HudPoints(P.CooldownHasteMaxP2));break;
         case A::MomentumRegen: Row.Note=Range(0.,double(P.Momentum.MaxP2)/100.);break;
         default: break;
+        }
+    }
+    // Lifesteal and thorns: rows only while installed cards provide them, each share with the condition the authority applies
+    // (ALDCombatDirector: SnapshotOnHit and ApplyHit for basics, ResolveCardsOnHit for skills, crit heals and the reflection).
+    {
+        const auto Collect=[&Projection,&Content](ELDDemoEffectOp Op)
+        {
+            TArray<FLDPassiveEffectRef> Out;FString Error;
+            if(!LDCombatSourceRules::CollectCardEffects(Projection,Op,&Content,Out,Error)){Out.Reset();}
+            return Out;
+        };
+        const auto SumBp=[](const TArray<FLDPassiveEffectRef>& Refs){int64 Bp=0;for(const FLDPassiveEffectRef& Ref:Refs){Bp+=FMath::Max<int64>(Ref.Effect.RatioBp,0);}return Bp;};
+        const auto CardName=[&Definitions](const FLDPassiveEffectRef& Ref){return ContentName(&Definitions,Ref.Key.ToString());};
+        int32 InsertAt=0;
+        while(Sheet.Rows.IsValidIndex(InsertAt)&&Sheet.Rows[InsertAt].Group==0){++InsertAt;}
+        const auto AddExtra=[&Sheet,&InsertAt](EStatExtra Extra,const TCHAR* Name,ECardInk Ink,double Shown)
+        {
+            FStatSheetRow& Row=Sheet.Rows.InsertDefaulted_GetRef(InsertAt++);
+            Row.Attribute=uint8(ELDProjectedAttribute::Count);Row.Extra=Extra;Row.Group=0;Row.Name=Name;Row.Ink=Ink;
+            Row.Permanent=Row.Current=Shown;Row.Segments[int32(EStatSource::Cards)]=Shown;Row.Unit=TEXT("");
+            return &Row;
+        };
+        // 吸血: a basic heals by every Lifesteal card; a skill by the SkillLifesteal cards on it, plus the Lifesteal cards while
+        // a LifestealSkills card is held; a critical hit by the CritHeal cards. Each share is of the health the hit took.
+        const TArray<FLDPassiveEffectRef> Basics=Collect(ELDDemoEffectOp::Lifesteal),Extends=Collect(ELDDemoEffectOp::LifestealSkills),
+            Crits=Collect(ELDDemoEffectOp::CritHeal);
+        // A skill heals by the copies on that skill only (FLDPassiveEffectRef::Targets).
+        TArray<FLDPassiveEffectRef> OnSkills=Collect(ELDDemoEffectOp::SkillLifesteal);
+        OnSkills.RemoveAll([](const FLDPassiveEffectRef& Ref){return Ref.TargetKind!=ELDCardTargetKind::Skill;});
+        const int64 BasicBp=SumBp(Basics),CritBp=SumBp(Crits);
+        const bool bSkills=!Extends.IsEmpty()&&BasicBp>0;
+        TMap<FName,int64> PerSkill;
+        for(const FLDPassiveEffectRef& Ref:OnSkills){if(Ref.Effect.RatioBp>0){PerSkill.FindOrAdd(Ref.Active)+=Ref.Effect.RatioBp;}}
+        struct FShare{int64 Bp;FString When;};
+        TArray<FShare> Shares;
+        for(const TPair<FName,int64>& Each:PerSkill)
+        {Shares.Add({Each.Value+(bSkills?BasicBp:0),Each.Key.IsNone()?FString(TEXT("技能")):ContentName(&Definitions,Each.Key.ToString())});}
+        if(bSkills){Shares.Add({BasicBp,PerSkill.IsEmpty()?FString(TEXT("技能")):FString(TEXT("其他技能"))});}
+        if(BasicBp>0){Shares.Add({BasicBp,FString(LDTerms::BasicAttack)});}
+        if(CritBp>0){Shares.Add({CritBp,FString(TEXT("暴击"))});}
+        Shares.StableSort([](const FShare& L,const FShare& R){return L.Bp>R.Bp;});
+        if(!Shares.IsEmpty())
+        {
+            FStatSheetRow& Row=*AddExtra(EStatExtra::Lifesteal,TEXT("吸血"),ECardInk::Health,double(Shares[0].Bp)/100.);
+            TArray<FString> Parts;
+            for(int32 Index=0;Index<Shares.Num();++Index)
+            {Parts.Add(FString::Printf(TEXT("%s（%s）"),Index==0?TEXT(""):*HudPercent(Shares[Index].Bp),*Shares[Index].When));}
+            Row.PermanentText=Row.CurrentText=HudPercent(Shares[0].Bp);
+            Row.PermanentSub=Row.CurrentSub=FString::Join(Parts,TEXT(" · "));
+            for(const FLDPassiveEffectRef& Ref:Basics)
+            {Row.Steps.Add({EStatSource::Cards,FString::Printf(TEXT("%s（%s%s）"),*CardName(Ref),LDTerms::BasicAttack,bSkills?TEXT("和技能"):TEXT("")),TEXT("+")+HudPercent(Ref.Effect.RatioBp)});}
+            for(const FLDPassiveEffectRef& Ref:OnSkills)
+            {
+                const FString Skill=Ref.Active.IsNone()?FString(TEXT("技能")):ContentName(&Definitions,Ref.Active.ToString());
+                Row.Steps.Add({EStatSource::Cards,FString::Printf(TEXT("%s（%s）"),*CardName(Ref),*Skill),TEXT("+")+HudPercent(Ref.Effect.RatioBp)});
+            }
+            for(const FLDPassiveEffectRef& Ref:Extends){Row.Steps.Add({EStatSource::Cards,CardName(Ref),BasicBp>0?TEXT("普攻吸血也算技能"):TEXT("还没有普攻吸血")});}
+            for(const FLDPassiveEffectRef& Ref:Crits){Row.Steps.Add({EStatSource::Cards,FString::Printf(TEXT("%s（暴击）"),*CardName(Ref)),TEXT("+")+HudPercent(Ref.Effect.RatioBp)});}
+            Row.Note=TEXT("按这一下打掉的生命回血；护盾挡掉的不算，反伤不回血");
+        }
+        // 反伤: a direct hit (no burn, tick, settle, rider or reflection) is reflected to its attacker by every Thorns card;
+        // each IronHedgehog card adds its share per point of resistance (only while a Thorns card reflects at all).
+        const TArray<FLDPassiveEffectRef> Thorns=Collect(ELDDemoEffectOp::Thorns),Hedgehogs=Collect(ELDDemoEffectOp::IronHedgehog);
+        const int64 ThornsBp=SumBp(Thorns),PerPointBp=SumBp(Hedgehogs);
+        if(ThornsBp>0)
+        {
+            const int64 ResistPoints=FMath::Max<int64>(Projection.Final.ResistP2,0)/100;
+            const int64 TotalBp=ThornsBp+PerPointBp*ResistPoints;
+            FStatSheetRow& Row=*AddExtra(EStatExtra::Thorns,TEXT("反伤"),ECardInk::Resist,double(TotalBp)/100.);
+            Row.PermanentText=Row.CurrentText=HudPercent(TotalBp);
+            if(PerPointBp>0)
+            {
+                Row.PermanentSub=Row.CurrentSub=FString::Printf(TEXT("%s + %s/%s（%s %lld）"),*HudPercent(ThornsBp),*HudPercent(PerPointBp),
+                    LDTerms::Resist,LDTerms::Resist,ResistPoints);
+            }
+            for(const FLDPassiveEffectRef& Ref:Thorns){Row.Steps.Add({EStatSource::Cards,CardName(Ref),TEXT("+")+HudPercent(Ref.Effect.RatioBp)});}
+            for(const FLDPassiveEffectRef& Ref:Hedgehogs)
+            {Row.Steps.Add({EStatSource::Cards,FString::Printf(TEXT("%s（每点%s）"),*CardName(Ref),LDTerms::Resist),TEXT("+")+HudPercent(Ref.Effect.RatioBp)});}
+            Row.Note=TEXT("按受到的直接伤害反给出手的人；持续伤害和反伤不再反");
         }
     }
     return Sheet;

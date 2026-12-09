@@ -159,6 +159,8 @@ inline FString CardStored(const FString& Name,const FString& Why)
 inline FString CardRemoved(const FString& Name){return FString::Printf(TEXT("拆下 %s"),*Name);}
 inline constexpr TCHAR CardsSkipped[]=TEXT("这组牌跳过了");
 inline constexpr TCHAR CardsTraded[]=TEXT("三张换来一组构筑牌");
+// FB-07: the offer batch's skip button.
+inline FString SkipOffer(int32 Points){return FString::Printf(TEXT("跳过 +%d 点"),Points);}
 inline FString CardsRerolled(int32 Left){return FString::Printf(TEXT("重抽了 · 还剩 %d 次"),Left);}
 // 升级那一行的后半：这次升级得到的属性点与牌包。
 inline FString LevelUpGains(int64 Points,int32 CardOffers)
@@ -397,7 +399,7 @@ inline constexpr TCHAR FlagContested[]=TEXT("争抢中 · 暂停");
 inline constexpr TCHAR LockerOwnOpening[]=TEXT("你在开");
 inline constexpr TCHAR SpawnChoice[]=TEXT("选出生点");
 inline FString SpawnCandidate(int32 Index){return FString::Printf(TEXT("出生点 %d"),Index+1);}
-// 阵亡等待的出生点键：Shift+数字。纯数字 1/2/3 只领构筑页第一批的牌，两件事从不抢同一个键。
+// 阵亡等待的出生点默认键：Shift+数字（可改键，ULDControlSettings Spawn1..5）。纯数字 1/2/3 只领构筑页第一批的牌。
 inline FString SpawnChoiceKey(int32 Index){return FString::Printf(TEXT("Shift+%d"),Index+1);}
 
 inline constexpr TCHAR Development[]=TEXT("野外发育");
@@ -455,10 +457,11 @@ inline FString DeathWorkshopPrompt(const FString& Key,int32 PendingBatches)
 inline FString GuideRest(const FString& BuildKey,bool bPageOpen=false)
 {return bPageOpen?FString(TEXT("调整构筑，好了点「准备完毕」")):FString::Printf(TEXT("按 [%s] 调整构筑，好了点「准备完毕」"),*BuildKey);}
 inline FString GuidePoints(const FString& StatKey){return FString::Printf(TEXT("有点数没加 · 按住 [%s] 加点"),*StatKey);}
-inline FString GuideFieldDeath(const FString& BuildKey,bool bPageOpen=false)
-{return bPageOpen?FString(TEXT("挑个复活点（Shift+1/2/3），等的时候调整构筑")):FString::Printf(TEXT("挑个复活点（Shift+1/2/3），等的时候按 [%s] 调整构筑"),*BuildKey);}
-inline FString GuideFinalDeath(const FString& BuildKey,bool bPageOpen=false)
-{return bPageOpen?FString(TEXT("挑个路线上的复活点（Shift+1..5），等的时候调整构筑")):FString::Printf(TEXT("挑个路线上的复活点（Shift+1..5），等的时候按 [%s] 调整构筑"),*BuildKey);}
+// SpawnKeys: the spawn-choice keys as bound (ULDControlSettings::SlotsLabel), e.g. "Shift+1/2/3".
+inline FString GuideFieldDeath(const FString& BuildKey,bool bPageOpen=false,const FString& SpawnKeys=TEXT("Shift+1/2/3"))
+{return bPageOpen?FString::Printf(TEXT("挑个复活点（%s），等的时候调整构筑"),*SpawnKeys):FString::Printf(TEXT("挑个复活点（%s），等的时候按 [%s] 调整构筑"),*SpawnKeys,*BuildKey);}
+inline FString GuideFinalDeath(const FString& BuildKey,bool bPageOpen=false,const FString& SpawnKeys=TEXT("Shift+1/2/3/4/5"))
+{return bPageOpen?FString::Printf(TEXT("挑个路线上的复活点（%s），等的时候调整构筑"),*SpawnKeys):FString::Printf(TEXT("挑个路线上的复活点（%s），等的时候按 [%s] 调整构筑"),*SpawnKeys,*BuildKey);}
 inline constexpr TCHAR ReplacePickPrompt[]=TEXT("构筑满了 · 放到一张已装的牌上替换它");
 inline const TCHAR* MilestoneName(int32 StatIndex,int32 Tier)
 {

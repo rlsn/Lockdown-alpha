@@ -401,6 +401,13 @@ bool FLDBuildPageIntentTest::RunTest(const FString& Parameters)
     Page->Click(ULDWorkshop::FHit{EHit::Reroll,3,INDEX_NONE},false);
     TestTrue(TEXT("A batch's reroll names that batch"),Sent.Num()==3&&Sent[2].Kind==ELDBuildCommandKind::RerollCards&&Sent[2].OfferId==View.BankedOffers[2].OfferId);
     Answer();
+    // FB-07: a batch's skip names that batch too (the rule pays CARDS.SkipPoints).
+    Page->Click(ULDWorkshop::FHit{EHit::Skip,3,INDEX_NONE},false);
+    TestTrue(TEXT("A batch's skip names that batch"),Sent.Num()==4&&Sent[3].Kind==ELDBuildCommandKind::SkipCards&&Sent[3].OfferId==View.BankedOffers[2].OfferId
+        &&Sent[3].OfferRevision==View.BankedOffers[2].OfferRevision&&Sent[3].Option==FLDDefinitionWire());
+    Answer();
+    // The skip is not counted below: drop it so the remaining indices stay as they were.
+    Sent.Pop();
     // An option of a build-card batch dragged onto the Q row: picked and installed there.
     Page->PressHit=ULDWorkshop::FHit{EHit::Option,1,0};Page->BeginDrag();
     Page->DropAt(ULDWorkshop::FHit{EHit::Row,1,INDEX_NONE});

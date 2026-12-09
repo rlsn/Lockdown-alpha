@@ -20,6 +20,9 @@
 ## 瞄准与寻路
 
 - 方向、直线、扇形与地面落点技能取光标下的真实可行走地面（`AimPoint` → `ULDMapRegistry::TraceGround`，跳过墙、屋顶与植被），取不到时才与施法者脚底平面求交。
+- 瞄准点超出施法距离时下 `CastPoint` 订单走过去（`AdvanceCastPoint`）。走不进施法距离（路径终点仍差一截，或根本没有通向它的路）时，
+  走到能到的最近处（没有路就原地）朝瞄准点放出：地面落点由战斗收进技能最大距离，方向技能按自己的射程飞；冲刺途中没有路仍按旧规则等落地再判定。
+  锁定单位的技能不变。
 - 放封条或墙的地面技能可拖动放线（`LineAimLengthCm`、`PinLineAnchor`）：普通施法左键按下定中点、松开发射，快速施法按键时定中点、松键发射；
   Q/W/E 各自记住自己的按下点，同时按住几个也互不覆盖。拖动不足 `LineDragDeadzoneCm` 时请求不带方向，墙与封条仍立在按下处。
   线长取服务器视图 `FLDCombatEntryView::WallLengthCm`/`TapeLengthCm`（已含叠加与范围缩放），HUD 沿将铺下的地面预览，按下点超出施法范围时预览与服务器一样收进范围；
@@ -77,5 +80,7 @@
 ## 本地设置
 
 - `ULDControlSettings` 存 `Saved/ControlSettings.json`：原子写临时文件后回读校验，`-LDSettingsPath` 隔离多开实例；改字段要升 `CurrentSchema` 并写迁移。
-  键位冲突自动互换，不留半套绑定。
+  键位冲突自动互换，不留半套绑定。数字键动作也可改键：构筑页拿选项 `Pick1..3`（默认 `1/2/3`，小键盘同号也算）、快速拿三选一
+  `QuickPick1..3`（固定 `Alt+`，默认 `Alt+1/2/3`）、复活选出生点 `Spawn1..5`（固定 `Shift+`，默认 `Shift+1..5`）；它们由 HUD 的
+  `HandleContextualKeyPress` 读取，不进 Enhanced Input。键只在同一修饰键内冲突（`FLDControlBinding::Chord`），带修饰键的动作只收键盘键。
 - 显示设置写 `GameUserSettings.ini` 后由 `VerifyDisplaySettingsFile` 逐项回读，不一致报 `ReadbackFailed`；面板关闭不隐式提交草稿。

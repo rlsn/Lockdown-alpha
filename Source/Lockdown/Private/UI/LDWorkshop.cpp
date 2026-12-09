@@ -91,8 +91,8 @@ constexpr float CalloutKsRow=19.f;
 constexpr float CalloutRuleRow=17.f;
 constexpr float CalloutRuleWrap=232.f;
 // The stat ring's keys, told once on its hover detail (ULDWorkshop::Click, EHit::Stat; ULDStatBar::Allocate's modifiers).
-const TCHAR* const RingKeysLine=TEXT("右键/Shift +5 · Ctrl 补到下一档");
-constexpr int32 RingBurst=5;           // a right click on a wedge
+const TCHAR* const RingKeysLine=TEXT("Shift +5 · Ctrl 补到下一档 · 右键退 1 点");
+constexpr int32 RingBurst=5;           // a Shift click on a wedge
 constexpr double RingOpenTime=.115;    // cursor-outward bloom
 constexpr double RingCloseTime=.082;   // inward collapse on key release
 constexpr double RingConfirmTime=.22;  // server-confirmed point pop & arc shimmer
@@ -700,7 +700,7 @@ bool ULDWorkshop::ChangesBuild(EHit Kind)
     // The read-only page (the field) still browses: tabs, pages, folds, trees, stash and the stat cells (field points are allowed).
     switch(Kind)
     {
-    case EHit::Reroll: case EHit::Option: case EHit::Hand: case EHit::Row: case EHit::Installed: case EHit::Choice:
+    case EHit::Reroll: case EHit::Skip: case EHit::Option: case EHit::Hand: case EHit::Row: case EHit::Installed: case EHit::Choice:
     case EHit::Toggle: case EHit::Mark: case EHit::Sell: case EHit::Trade: case EHit::Respec: case EHit::Shop: case EHit::ShopRefresh:
         return true;
     default: return false;
@@ -1280,7 +1280,14 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                 const float RerollW=(Open[Index]?30.f*U+WidthOf(TEXT("重抽"),PillFont)+6.f*U:30.f*U)+WidthOf(FString::FromInt(Ring.Rerolls),PillFigure)+12.f*U;
                 const FBox2D Stash(FVector2D(Plate.Max.X-StashW,BY),FVector2D(Plate.Max.X,BY+BH));
                 Add(EHit::Stash,Index,INDEX_NONE,Stash);
-                Add(EHit::Reroll,Index,INDEX_NONE,FBox2D(FVector2D(Stash.Min.X-6.f*U-RerollW,BY),FVector2D(Stash.Min.X-6.f*U,BY+BH)));
+                const float RerollX=Stash.Min.X-6.f*U-RerollW;
+                Add(EHit::Reroll,Index,INDEX_NONE,FBox2D(FVector2D(RerollX,BY),FVector2D(Stash.Min.X-6.f*U,BY+BH)));
+                // FB-07: an open batch can be skipped for points.
+                if(Open[Index])
+                {
+                    const float SkipW=WidthOf(LDTerms::SkipOffer(Ring.SkipPoints),PillFont)+24.f*U;
+                    Add(EHit::Skip,Index,INDEX_NONE,FBox2D(FVector2D(RerollX-6.f*U-SkipW,BY),FVector2D(RerollX-6.f*U,BY+BH)));
+                }
                 const float CellW=(RW-16.f*U)/3.f;
                 for(int32 Option=0;Option<Batch.Options.Num()&&Option<3;++Option)
                 {
@@ -2040,9 +2047,8 @@ ULDWorkshop::FRowPreview ULDWorkshop::PreviewOf() const
     Out.Slot=PreviewOn(Out.Card,Out.Host);
     return Out;
 }
-bool ULDWorkshop::HandleKey(const FKey& Key,bool bAlt)
+bool ULDWorkshop::HandleKey(int32 Index,bool bAlt)
 {
-    const int32 Index=Key==EKeys::One||Key==EKeys::NumPadOne?0:Key==EKeys::Two||Key==EKeys::NumPadTwo?1:Key==EKeys::Three||Key==EKeys::NumPadThree?2:INDEX_NONE;
     if(Index==INDEX_NONE||!Ring.bValid||!IsOpen()||Latest.bVeiled){return false;}
     // The first batch shown open on the batches tab's current page takes the key.
     if(Tab!=ETab::Offers){return false;}
@@ -2192,7 +2198,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     ULDChoicesPanel* Tray=Choices.Get();
     const FCard* Held=SelectedCard();
     if(Latest.bReadOnly&&ChangesBuild(Hit.Kind)){Tell(TEXT("当前只读"));return;}
-    const bool bRestricted=Hit.Kind==EHit::Reroll||Hit.Kind==EHit::Toggle||Hit.Kind==EHit::Sell||Hit.Kind==EHit::Trade
+    const bool bRestricted=Hit.Kind==EHit::Reroll||Hit.Kind==EHit::Skip||Hit.Kind==EHit::Toggle||Hit.Kind==EHit::Sell||Hit.Kind==EHit::Trade
         ||(Hit.Kind==EHit::Choice&&Tree.Kind==FTree::EKind::Delivery);
     if(bRestricted&&Latest.Stage==LDProgression::EMatchStage::Live&&!Latest.bDead)
     {Tell(TEXT("这项操作仅在休息或阵亡时开放"));return;}
@@ -2241,6 +2247,7 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         }
         return;
     case EHit::Reroll: if(const FBatch* Batch=BatchOf(Hit.Host);Batch&&Tray){Tray->RerollCards(Batch->Offer);}return;
+    case EHit::Skip: if(const FBatch* Batch=BatchOf(Hit.Host);Batch&&Tray){Tray->SkipCards(Batch->Offer);}return;
     case EHit::Stash:
         // Stash: the batch folds and goes to the end of the list; its cards wait.
         if(const FBatch* Batch=BatchOf(Hit.Host))
@@ -2373,12 +2380,16 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     }
     case EHit::Stat:
         if(!StatBar.IsValid()){return;}
-        // The marking menu previews the modifier step or a right-click burst until release.
-        if(!IsOpen())
+        // The marking menu previews the modifier step until release; a right click takes one point back everywhere: a point
+        // staged in this hold first, else a refund under the stat page's rules (rest only, asking once more when a tier goes).
+        if(!IsOpen()&&!bRight)
         {
-            if(IsRingActive()&&StatBar->StageAllocation(Hit.Index,bRight?RingBurst:0))
+            if(IsRingActive()&&StatBar->StageAllocation(Hit.Index,0))
             {Rebuild();LDWidgets::PlayCue(this,ELDAudioCue::UIClick);}
         }
+        else if(!IsOpen()&&!IsRingActive()){return;}
+        else if(!IsOpen()&&StatBar->UndoStagedAllocation(Hit.Index))
+        {Rebuild();LDWidgets::PlayCue(this,ELDAudioCue::UIClick);}
         else if(bRight)
         {
             // The points this refund takes (Shift: up to 5), counted in the confirm.
@@ -2786,6 +2797,9 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         break;
     case EHit::Reroll:
         Out.Name=TEXT("重抽");Out.Body=TEXT("次数所有批次共用");
+        break;
+    case EHit::Skip:
+        Out.Name=TEXT("跳过");Out.Body=FString::Printf(TEXT("这批不拿牌，得 %d 属性点"),Ring.SkipPoints);
         break;
     case EHit::Stash:
         Out.Name=TEXT("暂存");Out.Body=TEXT("移到最后，之后再领");
@@ -3386,6 +3400,11 @@ void ULDWorkshop::PaintBatches(FPainter& P) const
                 PaintIcon(P,EIcon::Reroll,FVector2D(X,Each.Box.GetCenter().Y-9.f*U),18.f*U,Ink);X+=24.f*U;
                 if(bOpen){X+=float(P.Text(TEXT("重抽"),FVector2D(X,Each.Box.GetCenter().Y),Face(EFace::Bold,15.f,F),Ink,FVector2D(0.,.5)).X)+6.f*U;}
                 P.Text(FString::FromInt(Ring.Rerolls),FVector2D(X,Each.Box.GetCenter().Y),Face(EFace::Figure,18.f,F),Ink,FVector2D(0.,.5));
+            }
+            else if(Each.Hit.Kind==EHit::Skip)
+            {
+                const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Shown0==Each.Hit,false);
+                P.Text(LDTerms::SkipOffer(Ring.SkipPoints),Each.Box.GetCenter(),Face(EFace::Bold,15.f,F),Ink,FVector2D(.5,.5));
             }
             else if(Each.Hit.Kind==EHit::Stash)
             {
