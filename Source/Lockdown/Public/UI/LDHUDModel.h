@@ -17,6 +17,7 @@
 // Player-visible Chinese follows APP_SPEC 1.2; identifiers, enums and content keys keep their technical names.
 class FLDDemoContentSnapshot;
 struct FLDAttributeProjection;
+struct FLDProjectedAttributes;
 struct FLDDemoContentDefinitions;
 struct FLDDeathRecapView;
 struct FLDDamageSummaryView;
@@ -88,6 +89,9 @@ namespace LDHUD
         // Max HP above the character's own base and level growth: what damage coefficients read.
         int64 BonusMaxHPP2=0;
         int64 ResistP2=0;
+        // Move speed (cm/s x 100) and cooldown haste: what the cards that grow with a stat read (LDHUD::CraftTerms).
+        int64 MoveSpeedP2=0;
+        int64 CooldownHasteP2=0;
         // The hit line under a damage formula names the crit chance (PV-04).
         int64 CritChanceBp=0;
         // A blueprint records a level but not the final projected attributes; show their coefficients instead.
@@ -1050,8 +1054,10 @@ namespace LDHUD
         int64 WindupMs=0;
         int64 AreaBp=10000;
     };
+    // Final: the owner's final attributes, which the cards that grow with a stat (stat_scale: 膀大腰圆, 助跑) read; null
+    // without them (those cards then add nothing).
     LOCKDOWN_API FCraftTerms CraftTerms(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,uint8 Level,
-        TConstArrayView<FName> Cards,bool bNonAttack=false);
+        TConstArrayView<FName> Cards,bool bNonAttack=false,const FLDProjectedAttributes* Final=nullptr);
     // One release of a crafted skill against the owner's stats (zero where it has none).
     struct FCraftNumbers
     {

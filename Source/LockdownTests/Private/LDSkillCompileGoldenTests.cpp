@@ -149,7 +149,10 @@ bool FLDSkillCompileGoldenTest::RunTest(const FString& Parameters)
 
                 TArray<FName> Cards;
                 for (int32 Copy = 0; Copy < Case.Copies; ++Copy) { Cards.Add(FName(*Card.Id)); }
-                const LDHUD::FCraftTerms Shown = LDHUD::CraftTerms(Content->Get(), Blank, GoldenLevel, Cards, Case.bNonAttack);
+                // The preview reads the owner's final attributes, as the compile does.
+                FLDAttributeProjection Owner;
+                GiveStats(Owner);
+                const LDHUD::FCraftTerms Shown = LDHUD::CraftTerms(Content->Get(), Blank, GoldenLevel, Cards, Case.bNonAttack, &Owner.Final);
                 if (!Shown.bValid) { Preview += Head + TEXT("  preview refused\n"); continue; }
                 FString Differs;
                 if (Cm(Shown.Target.RangeCm) != Cm(Terms.Target.RangeCm)) { Differs += TEXT(" range"); }

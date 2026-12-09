@@ -1847,6 +1847,7 @@ LDHUD::FCardStats LDHUD::CardStatsOf(uint8 Level,const TArray<FLDCombatAttribute
     };
     Stats.ADP2=P2(ELDProjectedAttribute::AD);Stats.APP2=P2(ELDProjectedAttribute::AP);
     Stats.MaxHPP2=P2(ELDProjectedAttribute::MaxHP);Stats.ResistP2=P2(ELDProjectedAttribute::Resist);
+    Stats.MoveSpeedP2=P2(ELDProjectedAttribute::MoveSpeed);Stats.CooldownHasteP2=P2(ELDProjectedAttribute::CooldownHaste);
     if(const FLDCombatAttributeRowView* Crit=Attributes.FindByPredicate([](const FLDCombatAttributeRowView& R)
         {return R.Attribute==uint8(ELDProjectedAttribute::CritChance);}))
     {
@@ -3153,7 +3154,7 @@ bool LDHUD::IsNonAttack(const FLDProgressionView& Progression,FName Active)
     return Row&&Row->bNonAttack;
 }
 LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,uint8 Level,
-    TConstArrayView<FName> Cards,bool bNonAttack)
+    TConstArrayView<FName> Cards,bool bNonAttack,const FLDProjectedAttributes* Final)
 {
     FCraftTerms Out;
     Out.Target=Delivery.Target;Out.WindupMs=Delivery.WindupMs;
@@ -3165,8 +3166,9 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
         return Out;
     }
     // The server's own compile over these cards: every term the cards change is exactly what a release uses (the owner's
-    // stats and body cards are not part of this preview).
+    // body cards are not part of this preview; its stats are when Final names them).
     FLDAttributeProjection Projection;
+    if(Final){Projection.Final=*Final;}
     uint16 Serial=1;
     const FName Host(*Delivery.Id);
     for(const FName Card:Cards)
@@ -3190,6 +3192,20 @@ LDHUD::FCraftTerms LDHUD::CraftTerms(const FLDDemoContentDefinitions& Content,co
     if(Terms.PullTerms.IsSet()){Out.Values.Effects.Add(Terms.PullTerms.GetValue());}
     Out.bValid=true;
     return Out;
+}
+namespace
+{
+    // The final attributes the owner's card stats hold, for CraftTerms; unset for a blueprint, which has none.
+    TOptional<FLDProjectedAttributes> HudFinalOf(const LDHUD::FCardStats& Stats)
+    {
+        if(Stats.bShowScalingFormula){return {};}
+        FLDProjectedAttributes Final;
+        Final.MaxHPP2=Stats.MaxHPP2;Final.ADP2=Stats.ADP2;Final.APP2=Stats.APP2;Final.ResistP2=Stats.ResistP2;
+        Final.CritChanceBp=Stats.CritChanceBp;Final.CooldownHasteP2=Stats.CooldownHasteP2;
+        Final.MoveSpeedCmPerSec.Numerator=Stats.MoveSpeedP2;Final.MoveSpeedCmPerSec.Denominator=100;
+        Final.AttackSpeed.Numerator=Stats.AttackSpeedP2;Final.AttackSpeed.Denominator=100;
+        return Final;
+    }
 }
 FString LDHUD::FCraftDescription::Body() const
 {
@@ -3252,7 +3268,8 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(&Content,DefinitionId);
     if(!Crafted||!Progression.bValid){return FLDObservedCastView();}
     const TArray<FName> Cards=InstalledBuildCards(Progression,DefinitionId,&Content);
-    const FCraftTerms Terms=CraftTerms(Content,*Crafted,Progression.Level,Cards,IsNonAttack(Progression,DefinitionId));
+    const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(Stats);
+    const FCraftTerms Terms=CraftTerms(Content,*Crafted,Progression.Level,Cards,IsNonAttack(Progression,DefinitionId),OwnerFinal.GetPtrOrNull());
     if(!Terms.bValid){return FLDObservedCastView();}
     TArray<const FLDDemoCardDefinition*> Definitions;
     for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
@@ -3264,7 +3281,8 @@ FString LDHUD::CraftBehavior(const FLDDemoContentDefinitions& Content,const FLDD
     const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack,TConstArrayView<ELDDemoElement> Elements)
 {
     if(Cards.IsEmpty()){return FString();}
-    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack);
+    const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(Stats);
+    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack,OwnerFinal.GetPtrOrNull());
     if(!Terms.bValid){return FString();}
     const FCraftNumbers N=HudCraftNumbers(Terms,Stats);
     TArray<FString> Riders;
@@ -3332,7 +3350,8 @@ LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions
     FCraftDescription Out;
     Out.Name=CraftedName(Content,Delivery,Cards,Elements);
     Out.IconId=ContentIconId(&Content,Delivery.Id);
-    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack);
+    const TOptional<FLDProjectedAttributes> OwnerFinal=HudFinalOf(Stats);
+    const FCraftTerms Terms=CraftTerms(Content,Delivery,Stats.Level,Cards,bNonAttack,OwnerFinal.GetPtrOrNull());
     if(!Terms.bValid||!Content.FindDisplay(Delivery.Id))
     {
         Out.Lines.Add(Terms.bValid?FString(TEXT("内容目录中找不到该技能")):FString(TEXT("这个技能的构筑数据无效")));
