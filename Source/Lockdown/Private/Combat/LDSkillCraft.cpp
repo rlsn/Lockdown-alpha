@@ -435,6 +435,22 @@ uint16 LDSkillCraft::Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues&
         if (!bActs && bWithArea) { Out|=uint16(1u<<uint8(ELDSkillClause::Zone)); }
         if (!bActs && bWithMove) { Out|=uint16(1u<<uint8(ELDSkillClause::SelfMove)); }
     }
+    // 双摊位 lays a second bag, trap or zone at its caster: it needs one of those (a tape, a stake or a ground mark has no
+    // second copy), and a zone a self release already lays at its caster's feet does not count.
+    if (Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==ELDDemoEffectOp::DoubleStall; }))
+    {
+        const auto Stalls=[Mode](TConstArrayView<FLDDemoEffectDefinition> Effects)
+        {
+            return Effects.ContainsByPredicate([Mode](const FLDDemoEffectDefinition& Effect)
+            {
+                const ELDDemoEffectOp Op=Effect.GetOp();
+                return Op==ELDDemoEffectOp::Bag || Op==ELDDemoEffectOp::ContactTrap || (Op==ELDDemoEffectOp::Zone && Mode!=ELDDemoTargetMode::Self);
+            });
+        };
+        bool bStalls=Stalls(Blank.Effects);
+        for (const FLDDemoCardDefinition* Other : Cards) { bStalls|=Other && Stalls(Other->Effects); }
+        if (!bStalls) { Out|=uint16(1u<<uint8(ELDSkillClause::Zone)); }
+    }
     // A bounce card (弹弹乐) needs something to bounce off a wall as well, flies or not (CarriedBy).
     const bool bBounces=Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
     { return Effect.GetOp()==ELDDemoEffectOp::WallBounce || Effect.GetOp()==ELDDemoEffectOp::PushRebound; });

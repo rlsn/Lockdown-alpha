@@ -454,6 +454,25 @@ bool FLDSkillBouncyHostTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 双摊位 needs a bag, a trap or a zone it can lay again at its caster: a tape alone or a self release's own zone is refused.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillDoubleStallHostTest, "Lockdown.Rules.SkillArchitecture.DoubleStallHost",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillDoubleStallHostTest::RunTest(const FString& Parameters)
+{
+    using namespace LDSkillCompileGoldenDetail;
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    uint16 Missing = 0;
+    TestTrue(TEXT("双摊位 sits beside a mine"), LegalOn(*this, *Content, TEXT("craft_q_ground"), {TEXT("build_mine"), TEXT("build_double_stall")}, false, Missing));
+    TestTrue(TEXT("双摊位 sits beside a thrown zone"), LegalOn(*this, *Content, TEXT("craft_q_ground"), {TEXT("build_gravity"), TEXT("build_double_stall")}, false, Missing));
+    TestTrue(TEXT("双摊位 is refused beside a tape alone"),
+        !LegalOn(*this, *Content, TEXT("craft_q_ground"), {TEXT("build_tape"), TEXT("build_double_stall")}, false, Missing) && Missing == ClauseBit(ELDSkillClause::Zone));
+    TestTrue(TEXT("双摊位 is refused beside a self release's own zone"),
+        !LegalOn(*this, *Content, TEXT("craft_q_self"), {TEXT("build_gravity"), TEXT("build_double_stall")}, false, Missing));
+    TestTrue(TEXT("双摊位 sits beside a self release's mine"), LegalOn(*this, *Content, TEXT("craft_q_self"), {TEXT("build_mine"), TEXT("build_double_stall")}, false, Missing));
+    return true;
+}
+
 // "效果变大" / "效果 60%" scales every value but the direct damage the package multiplier carries.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillScaleEffectsTest, "Lockdown.Rules.SkillArchitecture.ScaleEffects",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
