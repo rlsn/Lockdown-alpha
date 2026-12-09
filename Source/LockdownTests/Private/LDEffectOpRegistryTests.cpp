@@ -1,6 +1,7 @@
 #include "Combat/LDEffectOps.h"
 #include "Combat/LDReleaseQuantity.h"
 #include "Combat/LDSkillCraft.h"
+#include "Development/LDDemoContentJson.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -342,6 +343,159 @@ bool FLDEffectOpRegistryConsistentTest::RunTest(const FString& Parameters)
     Compare(*this, TEXT("Area"), TEXT("EffectFields"), Ops, Parse(TEXT("Area"), FieldKinds, true),
         [](EOp Op) { return FieldCode(LDQuantity::EffectFields(Op, ELDQty::Area)); });
     TestTrue(TEXT("Every known op was checked"), Ops.Num() > 100);
+    return true;
+}
+
+// The field rows (LDEffectOps::Fields): grouped by op in native id order, only for ops without CustomFields, one member of
+// the row's kind each, keys distinct per op, bounds that admit a value.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEffectOpFieldRowsTest, "Lockdown.Rules.SkillArchitecture.EffectOpRegistry.FieldRows",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDEffectOpFieldRowsTest::RunTest(const FString& Parameters)
+{
+    using LDEffectOps::EFieldKind;
+    int32 Previous = 0, Rows = 0;
+    for (const LDEffectOps::FFieldRow& Field : LDEffectOps::AllFields())
+    {
+        const LDEffectOps::FFacts& Facts = LDEffectOps::Of(Field.Op);
+        const FString Name = FString::Printf(TEXT("%s.%s"), Facts.Name ? Facts.Name : TEXT("?"), Field.Key);
+        TestTrue(Name + TEXT(": a registry op read from its rows"), Facts.Name != nullptr && (Facts.Flags & LDEffectOps::CustomFields) == 0);
+        TestTrue(Name + TEXT(": rows grouped by op in native id order"), int32(Field.Op) >= Previous);
+        Previous = int32(Field.Op);
+        const bool bFixed = LDEffectOps::FixedUnit(Field.Unit) != nullptr, bRational = LDEffectOps::RationalUnit(Field.Unit) != nullptr;
+        const bool bCount = Field.Unit == EFieldKind::Count, bFlag = Field.Unit == EFieldKind::Flag;
+        TestTrue(Name + TEXT(": exactly the member of its kind"), (Field.Fixed != nullptr) == bFixed && (Field.Rational != nullptr) == bRational
+            && (Field.Int != nullptr) == bCount && (Field.Bool != nullptr) == bFlag && int32(bFixed) + bRational + bCount + bFlag == 1);
+        TestTrue(Name + TEXT(": bounds admit a value"), Field.Min >= 0 && Field.Min <= Field.Max && (!bCount || Field.Max < MAX_int32)
+            && (Field.Unit != EFieldKind::PositiveSec || Field.Min >= 1) && (Field.Unit != EFieldKind::Sec || Field.Min == 0));
+        int32 Same = 0;
+        for (const LDEffectOps::FFieldRow& Other : LDEffectOps::Fields(Field.Op)) { Same += FCString::Strcmp(Other.Key, Field.Key) == 0; }
+        TestEqual(Name + TEXT(": one row per key"), Same, 1);
+        ++Rows;
+    }
+    int32 Viewed = 0;
+    for (const LDEffectOps::FFacts& Facts : LDEffectOps::All())
+    {
+        for (const LDEffectOps::FFieldRow& Field : LDEffectOps::Fields(Facts.Op))
+        {
+            TestTrue(FString::Printf(TEXT("%s: Fields returns its own rows"), Facts.Name), Field.Op == Facts.Op);
+            ++Viewed;
+        }
+    }
+    TestEqual(TEXT("Fields(Op) covers every row once"), Viewed, Rows);
+    TestTrue(TEXT("Most ops are read from rows"), Rows > 200);
+    return true;
+}
+
+// Every row-read op round-trips: each field lands in its member; a required field absent, an extra field, a bound, a unit
+// or a token of the wrong type is refused the way the importer always refused it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEffectOpFieldRoundTripTest, "Lockdown.Rules.SkillArchitecture.EffectOpRegistry.FieldRoundTrip",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDEffectOpFieldRoundTripTest::RunTest(const FString& Parameters)
+{
+    using LDEffectOps::EFieldKind;
+    using LDEffectOps::FFieldRow;
+    // A sample inside the bounds, distinct per row index so a swapped member shows.
+    const auto Sample = [](const FFieldRow& Field, int32 Index) { return FMath::Clamp<int64>(Field.Min + 1 + Index, Field.Min, Field.Max); };
+    const auto Token = [&Sample](const FFieldRow& Field, int32 Index) -> FString
+    {
+        if (const TCHAR* Unit = LDEffectOps::FixedUnit(Field.Unit))
+        {
+            return FString::Printf(TEXT("{\"unit\": \"%s\", \"%s\": %lld}"), Unit, LDEffectOps::FixedStorage(Field.Unit), Sample(Field, Index));
+        }
+        if (const TCHAR* Unit = LDEffectOps::RationalUnit(Field.Unit))
+        {
+            return FString::Printf(TEXT("{\"unit\": \"%s\", \"numerator\": %d, \"denominator\": 1}"), Unit, Index + 1);
+        }
+        return Field.Unit == EFieldKind::Count ? FString::Printf(TEXT("%lld"), Sample(Field, Index)) : FString(TEXT("true"));
+    };
+    // Reads Object (key -> token) for Op; Error holds the refusal.
+    const auto Read = [](ELDDemoEffectOp Op, const TArray<TPair<FString, FString>>& Object, FLDDemoEffectDefinition& Out, FString& Error)
+    {
+        FString Text = TEXT("{");
+        for (const TPair<FString, FString>& Pair : Object)
+        {
+            Text += FString::Printf(TEXT("%s\"%s\": %s"), Text.Len() > 1 ? TEXT(", ") : TEXT(""), *Pair.Key, *Pair.Value);
+        }
+        Text += TEXT("}");
+        FTCHARToUTF8 Utf8(*Text);
+        const TArray<uint8> Bytes(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+        Error.Reset();
+        LDDemoContent::FCheck Check(Error);
+        LDDemoContent::FValue Value;
+        if (!LDDemoContent::Parse(Bytes, Value, Check, TEXT("effect"), false)) { return false; }
+        LDDemoContent::FFields Fields(Check, Value, TEXT("effect"));
+        return LDDemoContent::EffectFields(Fields, Op, Out) && Fields.Done();
+    };
+    int32 Ops = 0;
+    for (const LDEffectOps::FFacts& Facts : LDEffectOps::All())
+    {
+        const TConstArrayView<FFieldRow> Rows = LDEffectOps::Fields(Facts.Op);
+        if (Rows.IsEmpty()) { continue; }
+        ++Ops;
+        TArray<TPair<FString, FString>> Full;
+        for (int32 Index = 0; Index < Rows.Num(); ++Index) { Full.Add({Rows[Index].Key, Token(Rows[Index], Index)}); }
+        FLDDemoEffectDefinition Out;
+        FString Error;
+        if (!TestTrue(FString::Printf(TEXT("%s reads every field: %s"), Facts.Name, *Error), Read(Facts.Op, Full, Out, Error))) { continue; }
+        for (int32 Index = 0; Index < Rows.Num(); ++Index)
+        {
+            const FFieldRow& Field = Rows[Index];
+            const FString Name = FString::Printf(TEXT("%s.%s"), Facts.Name, Field.Key);
+            if (Field.Fixed) { TestEqual(Name + TEXT(" lands in its member"), Out.*Field.Fixed, Sample(Field, Index)); }
+            if (Field.Rational) { TestTrue(Name + TEXT(" lands in its member"), (Out.*Field.Rational).Numerator == Index + 1 && (Out.*Field.Rational).Denominator == 1); }
+            if (Field.Int) { TestEqual(Name + TEXT(" lands in its member"), int64(Out.*Field.Int), Sample(Field, Index)); }
+            if (Field.Bool) { TestTrue(Name + TEXT(" lands in its member"), Out.*Field.Bool); }
+
+            TArray<TPair<FString, FString>> Without = Full;
+            Without.RemoveAt(Index);
+            FLDDemoEffectDefinition Absent;
+            const bool bRead = Read(Facts.Op, Without, Absent, Error);
+            if (Field.bOptional)
+            {
+                TestTrue(Name + TEXT(" may be absent and leaves its default"), bRead && (!Field.Fixed || Absent.*Field.Fixed == 0)
+                    && (!Field.Rational || (Absent.*Field.Rational).Numerator == 0) && (!Field.Int || Absent.*Field.Int == 0)
+                    && (!Field.Bool || !(Absent.*Field.Bool)));
+            }
+            else
+            {
+                TestTrue(FString::Printf(TEXT("%s is required: %s"), *Name, *Error), !bRead && Error.Contains(Field.Key));
+            }
+            const auto Refused = [&](const FString& Replacement, const TCHAR* Reason)
+            {
+                TArray<TPair<FString, FString>> Changed = Full;
+                Changed[Index].Value = Replacement;
+                FLDDemoEffectDefinition Ignored;
+                const bool bAccepted = Read(Facts.Op, Changed, Ignored, Error);
+                TestTrue(FString::Printf(TEXT("%s refuses %s: %s"), *Name, *Replacement, *Error), !bAccepted && Error.Contains(Reason));
+            };
+            if (const TCHAR* Unit = LDEffectOps::FixedUnit(Field.Unit))
+            {
+                const TCHAR* Storage = LDEffectOps::FixedStorage(Field.Unit);
+                if (Field.Min > 0) { Refused(FString::Printf(TEXT("{\"unit\": \"%s\", \"%s\": %lld}"), Unit, Storage, Field.Min - 1), TEXT("integer outside")); }
+                if (Field.Max < MAX_int64) { Refused(FString::Printf(TEXT("{\"unit\": \"%s\", \"%s\": %lld}"), Unit, Storage, Field.Max + 1), TEXT("integer outside")); }
+                Refused(FString::Printf(TEXT("{\"unit\": \"bogus\", \"%s\": %lld}"), Storage, Sample(Field, Index)), TEXT("unsupported constant"));
+            }
+            else if (const TCHAR* RationalUnit = LDEffectOps::RationalUnit(Field.Unit))
+            {
+                Refused(FString::Printf(TEXT("{\"unit\": \"%s\", \"numerator\": 0, \"denominator\": 1}"), RationalUnit), TEXT("integer outside"));
+            }
+            else if (Field.Unit == EFieldKind::Count)
+            {
+                if (Field.Min > 0) { Refused(FString::Printf(TEXT("%lld"), Field.Min - 1), TEXT("integer outside")); }
+                Refused(FString::Printf(TEXT("%lld"), Field.Max + 1), TEXT("integer outside"));
+            }
+            else
+            {
+                Refused(TEXT("1"), TEXT("expected boolean"));
+            }
+        }
+        TArray<TPair<FString, FString>> Extra = Full;
+        Extra.Add({TEXT("unexpected"), TEXT("1")});
+        FLDDemoEffectDefinition Ignored;
+        TestTrue(FString::Printf(TEXT("%s refuses an unknown field: %s"), Facts.Name, *Error),
+            !Read(Facts.Op, Extra, Ignored, Error) && Error.Contains(TEXT("unknown field")));
+    }
+    TestTrue(TEXT("Every op with field rows round-tripped"), Ops > 100);
     return true;
 }
 

@@ -1,4 +1,5 @@
 """Strict Demo author projection and file-byte identity; never supplies gameplay defaults."""
+from collections import namedtuple
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, DecimalException
@@ -63,7 +64,7 @@ def effect_op_rows(root=ROOT):
     Deliveries (the ELDDemoTargetMode names whose host delivers the payload; every crafted delivery otherwise)."""
     text = (Path(root) / EFFECT_OP_REGISTRY).read_text(encoding="utf-8-sig")
     rows = {}
-    for line in re.findall(r"^\s*\{(\.Op=Op::\w+, .*)\},\s*$", text, re.MULTILINE):
+    for line in re.findall(r"^\s*\{(\.Op=Op::\w+, \.Name=.*)\},\s*$", text, re.MULTILINE):
         fields = dict(part.removeprefix(".").split("=", 1) for part in line.split(", "))
         name = re.fullmatch(r'TEXT\("([a-z0-9_]+)"\)', fields["Name"])
         if name is None or name[1] in rows:
@@ -79,6 +80,40 @@ def effect_op_rows(root=ROOT):
 
 EFFECT_OP_ROWS = effect_op_rows()
 EFFECT_OP_FLAGS = MappingProxyType({name: row["Flags"] for name, row in EFFECT_OP_ROWS.items()})
+
+
+# An effect op's data field (LDEffectOps::FFieldRow): its JSON key, kind (LDEffectOps::EFieldKind: the content.schema.json
+# definition it takes), whether it may be absent, its bounds in stored units and the FLDDemoEffectDefinition member it fills.
+EffectField = namedtuple("EffectField", "key unit optional min max member")
+# Each fixed kind's JSON unit and stored key; each rational kind's JSON unit.
+FIXED_FIELD_UNITS = MappingProxyType({"Points": ("points", "p2"), "Hp": ("hp", "p2"), "Momentum": ("momentum", "p2"),
+                                      "Probability": ("ratio", "bp"), "Multiplier": ("ratio", "bp"),
+                                      "Sec": ("ms", "ms"), "PositiveSec": ("ms", "ms")})
+RATIONAL_FIELD_UNITS = MappingProxyType({"Cm": "cm", "Speed": "cm/s", "Angle": "degrees", "AttackRate": "attacks/s"})
+FIELD_UNITS = frozenset((*FIXED_FIELD_UNITS, *RATIONAL_FIELD_UNITS, "Count", "Flag"))
+
+
+def effect_field_rows(root=ROOT):
+    """The registry's field rows by op data name, in read order: every op without CustomFields has an entry (empty when it
+    has no data fields); a CustomFields op has none (its fields are read by its own importer hook)."""
+    text = (Path(root) / EFFECT_OP_REGISTRY).read_text(encoding="utf-8-sig")
+    names = dict(re.findall(r'\{\.Op=Op::(\w+), \.Name=TEXT\("([a-z0-9_]+)"\)', text))
+    rows = {names[op]: [] for op, flags in re.findall(r"\{\.Op=Op::(\w+), \.Name=[^,]+, \.Flags=([^,}]+)", text)
+            if "CustomFields" not in flags.split("|")}
+    for line in re.findall(r"^\s*\{(\.Op=Op::\w+, \.Key=.*)\},\s*$", text, re.MULTILINE):
+        fields = dict(part.removeprefix(".").split("=", 1) for part in line.split(", "))
+        op = names.get(fields["Op"].removeprefix("Op::"))
+        key = re.fullmatch(r'TEXT\("([a-z0-9_]+)"\)', fields["Key"])
+        member = [value.removeprefix("&D::") for kind, value in fields.items() if kind in ("Fixed", "Rational", "Int", "Bool")]
+        if op not in rows or key is None or fields["Unit"] not in FIELD_UNITS or len(member) != 1 \
+                or any(row.key == key[1] for row in rows[op]):
+            raise RuntimeError(f"{EFFECT_OP_REGISTRY}: unreadable, misplaced or repeated field row {line}")
+        rows[op].append(EffectField(key[1], fields["Unit"], fields.get("bOptional") == "true", int(fields.get("Min", 0)),
+                                    int(fields["Max"]) if "Max" in fields else INT64_MAX, member[0]))
+    return MappingProxyType({op: tuple(fields) for op, fields in rows.items()})
+
+
+EFFECT_FIELDS = effect_field_rows()
 
 
 def ops_with(flag):
@@ -547,6 +582,26 @@ def _effect_set(effects, path):
     require(len(set(keys)) == len(keys), "DuplicateEffect", path, "repeated operation")
     require(set(operations) <= EFFECT_OPS, "MissingHandler", path, "unsupported effect operation")
     return frozenset(operations)
+
+
+def _validate_effect_fields(effect, path):
+    """The bounds of an op's registry field rows (EFFECT_FIELDS), on the projected effect: the importer refuses the same
+    values. Checked after every rule with its own code, so this only catches what nothing else names."""
+    for field in EFFECT_FIELDS.get(effect["op"], ()):
+        if field.key not in effect:
+            continue
+        value = effect[field.key]
+        if field.unit in FIXED_FIELD_UNITS:
+            amount = value[FIXED_FIELD_UNITS[field.unit][1]]
+        elif field.unit == "Count":
+            amount = value
+        elif field.unit in RATIONAL_FIELD_UNITS:
+            require(value["numerator"] > 0, "NumericDomain", path, f"{effect['op']}.{field.key} must be positive")
+            continue
+        else:
+            continue
+        require(field.min <= amount <= field.max, "NumericDomain", path,
+                f"{effect['op']}.{field.key} outside [{field.min}, {field.max}]")
 
 
 def _positive_stats(stats, path):
@@ -1024,6 +1079,7 @@ def validate_definitions(data, ids):
     for row in (*data["abilities"], *data["cards"]):
         for effect in all_effects(row):
             effect["opcode"] = ids["effect_ops"][effect["op"]]
+            _validate_effect_fields(effect, row["id"])
 
     display = rows_by_id(data["display"], "display")
     recipe_ids = {row["id"] for row in data["recipes"]}
