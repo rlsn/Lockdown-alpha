@@ -1,31 +1,25 @@
 #include "Combat/LDReleaseQuantity.h"
 
+#include "Combat/LDEffectOps.h"
+
 TConstArrayView<LDQuantity::FCmField> LDQuantity::EffectFields(ELDDemoEffectOp Op, ELDQty Qty)
 {
     using E = FLDDemoEffectDefinition;
-    static const FCmField Move[] = {&E::DistanceCm};
+    static const FCmField Distance[] = {&E::DistanceCm};
     static const FCmField Radius[] = {&E::RadiusCm};
     // An impact's inner ring and a trap's trigger ring grow with it.
     static const FCmField Ringed[] = {&E::RadiusCm, &E::DistanceCm};
     // A creation grows with its area: the bag's body and its length as a wall.
     static const FCmField Created[] = {&E::RadiusCm, &E::DistanceCm, &E::ExtraDistanceCm};
-    if (Qty == ELDQty::Reach)
+    // Which fields carry the quantity: the Reach (the caster's own moves) or the Area of Op's LDEffectOps row. The area of a
+    // board, a stake, a shield's or an ended creation's release and a chain's next look is its radius; a tape's is its length.
+    const LDEffectOps::FFacts& Facts = LDEffectOps::Of(Op);
+    switch (Qty == ELDQty::Reach ? Facts.Reach : Facts.Area)
     {
-        return Op == ELDDemoEffectOp::Dash || Op == ELDDemoEffectOp::DashBack ? MakeArrayView(Move) : TConstArrayView<FCmField>();
-    }
-    // A tape's length is its size.
-    static const FCmField Length[] = {&E::DistanceCm};
-    switch (Op)
-    {
-    case ELDDemoEffectOp::SelfArea: case ELDDemoEffectOp::Zone: return MakeArrayView(Radius);
-    // The board, the stake and the reaches of what a shield or an ended creation releases.
-    case ELDDemoEffectOp::EscortBag: case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::CreationBurst:
-    case ELDDemoEffectOp::ShieldStore: return MakeArrayView(Radius);
-    // How far a chain looks for its next body.
-    case ELDDemoEffectOp::ChainBounce: return MakeArrayView(Radius);
-    case ELDDemoEffectOp::Tape: return MakeArrayView(Length);
-    case ELDDemoEffectOp::GroundImpact: case ELDDemoEffectOp::ContactTrap: return MakeArrayView(Ringed);
-    case ELDDemoEffectOp::Bag: return MakeArrayView(Created);
+    case LDEffectOps::EFields::Move: case LDEffectOps::EFields::Length: return MakeArrayView(Distance);
+    case LDEffectOps::EFields::Radius: return MakeArrayView(Radius);
+    case LDEffectOps::EFields::Ringed: return MakeArrayView(Ringed);
+    case LDEffectOps::EFields::Created: return MakeArrayView(Created);
     default: return {};
     }
 }

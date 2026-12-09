@@ -20,7 +20,8 @@ namespace LDEffectOpsDetail
     // and link) stands on the landed ground point, around the caster for a self delivery, under a locked target's feet or where
     // a flight stops. A flight's pierce, return and wall bounces also carry what else the skill sends travelling (the card
     // requires the flies term; LDSkillCraft::Missing checks the carrier), and a locked hit pierces its target.
-    const FFacts Table[] = {
+    // constexpr: constant-initialised, so the importer's static op masks may read it.
+    constexpr FFacts Table[] = {
         {.Op=Op::Damage, .Name=TEXT("damage"), .Flags=Payload|BuildPayload, .Clauses=C(Damage)},
         {.Op=Op::Shield, .Name=TEXT("shield"), .Flags=Payload|BuildPayload, .Clauses=C(Shield)|C(SelfGain)},
         {.Op=Op::Lifesteal, .Name=TEXT("lifesteal"), .Flags=CardOnly|Body},
@@ -50,6 +51,8 @@ namespace LDEffectOpsDetail
         {.Op=Op::IdleReadyAmp, .Name=TEXT("idle_ready_amp"), .Flags=CardOnly},
         {.Op=Op::KnockbackImpact, .Name=TEXT("knockback_impact"), .Flags=CardOnly|Body},
         {.Op=Op::SkillLifesteal, .Name=TEXT("skill_lifesteal"), .Flags=CardOnly|BuildModifier},
+        // Carried by: each goes on through the bodies it meets (a dash strikes each body it passes; a kicked bag already slides
+        // through them).
         {.Op=Op::ProjectilePierce, .Name=TEXT("projectile_pierce"), .Flags=Payload|BuildPayload, .CarriedBy=K(Flight)|K(Knock)|K(Dash)},
         {.Op=Op::HitHasteOther, .Name=TEXT("hit_haste_other"), .Flags=CardOnly|BuildModifier},
         {.Op=Op::SetupMark, .Name=TEXT("setup_mark"), .Flags=CardOnly|BuildModifier},
@@ -116,6 +119,8 @@ namespace LDEffectOpsDetail
         {.Op=Op::BrainSpeed, .Name=TEXT("brain_speed"), .Flags=CardOnly|Body},
         {.Op=Op::SpellbladeEcho, .Name=TEXT("spellblade_echo"), .Flags=CardOnly|Body},
         {.Op=Op::HeavyMallet, .Name=TEXT("heavy_mallet"), .Flags=CardOnly|Body},
+        // Carried by: what it strikes, by the distance it travelled: a dash crashes into the first body it meets (each one it
+        // passes with 糖葫芦); a leap strikes where it lands.
         {.Op=Op::ProjectileFlightAmp, .Name=TEXT("projectile_flight_amp"), .Flags=CardOnly|BuildModifier|Body, .CarriedBy=K(Flight)|K(Knock)|K(Bag)|K(Dash)|K(Leap)},
         {.Op=Op::EagleStance, .Name=TEXT("eagle_stance"), .Flags=CardOnly|Body},
         {.Op=Op::RunawayTrain, .Name=TEXT("runaway_train"), .Flags=CardOnly|Body},
@@ -140,7 +145,11 @@ namespace LDEffectOpsDetail
         {.Op=Op::StatScale, .Name=TEXT("stat_scale"), .Flags=CardOnly|BuildModifier},
         // A flight's shape and carry need a flight.
         {.Op=Op::Flight, .Name=TEXT("flight"), .Flags=Payload|CardOnly|BuildModifier, .Deliveries=M(DirectionProjectile)},
+        // Carried by: a flight, a knocked body or a kicked bag turns back at its end; a dash, a leap or a recoil travels back to
+        // where it started.
         {.Op=Op::ProjectileReturn, .Name=TEXT("projectile_return"), .Flags=Payload|CardOnly|BuildModifier, .CarriedBy=K(Flight)|K(Knock)|K(Bag)|K(Dash)|K(Leap)|K(Recoil)},
+        // Carried by: a flight or a kicked bag turns off a wall; a knocked body rebounds off one (a wall the skill raises bounces
+        // both).
         {.Op=Op::WallBounce, .Name=TEXT("wall_bounce"), .Flags=Payload|CardOnly|BuildModifier, .CarriedBy=K(Flight)|K(Bag)},
         {.Op=Op::ReflectStance, .Name=TEXT("reflect_stance"), .Flags=Payload|CardOnly|BuildModifier},
         {.Op=Op::DisplaceResist, .Name=TEXT("displace_resist"), .Flags=Payload|CardOnly|BuildModifier},
