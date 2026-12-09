@@ -83,6 +83,8 @@
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
+#include "Rendering/SlateRenderer.h"
 #include "Engine/World.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/NetConnection.h"
@@ -1435,22 +1437,11 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             ActionDetailBody=FixedWrap(LDHUDStyle::TypeBody);DetailBox->AddChildToVerticalBox(ActionDetailBody)->SetPadding(FMargin(0,8,0,0));
 
             {
-                // Each attribute of a formula line in its build-page ink (LDHUD::FormulaMarkup), the rest the panel grey.
-                const UTextBlock* Probe=Text(TEXT(""),LDHUDStyle::TypeTiny);
-                FTextBlockStyle Plain;Plain.SetFont(Probe->GetFont());Plain.SetColorAndOpacity(FSlateColor(FLinearColor(.86f,.91f,.96f)));
-                ActionFormulaStyles=NewObject<UDataTable>(this);ActionFormulaStyles->RowStruct=FRichTextStyleRow::StaticStruct();
-                const auto AddInk=[this,&Plain](const TCHAR* Tag,const FLinearColor& Ink)
-                {FRichTextStyleRow Row;Row.TextStyle=Plain;if(Tag){Row.TextStyle.SetColorAndOpacity(FSlateColor(Ink));}ActionFormulaStyles->AddRow(FName(Tag?Tag:TEXT("Default")),Row);};
-                AddInk(nullptr,FLinearColor::White);
-                using EInk=LDHUD::ECardInk;
-                for(const TPair<EInk,FLinearColor>& Each:TArray<TPair<EInk,FLinearColor>>{{EInk::AttackDamage,LDHUDStyle::StatAttackDamage},
-                    {EInk::AbilityPower,LDHUDStyle::StatAbilityPower},{EInk::Health,LDHUDStyle::StatHealth},{EInk::Resist,LDHUDStyle::StatResist},
-                    {EInk::AttackSpeed,LDHUDStyle::StatAttackSpeed},{EInk::MoveSpeed,LDHUDStyle::StatMoveSpeed},{EInk::Haste,LDHUDStyle::StatHaste},
-                    {EInk::Crit,LDHUDStyle::StatCrit}})
-                {AddInk(LDHUD::FormulaInkTag(Each.Key),Each.Value);}
+                // Each attribute of a formula line in its build-page ink (LDHUD::FormulaMarkup), the rest in its line kind's ink.
+                FormulaFont=Text(TEXT(""),LDHUDStyle::TypeTiny)->GetFont();
                 ActionFormulaText=WidgetTree->ConstructWidget<URichTextBlock>();
-                ActionFormulaText->SetTextStyleSet(ActionFormulaStyles);
-                ActionFormulaText->SetAutoWrapText(false);ActionFormulaText->SetWrapTextAt(HudDetailWidth-28.f);
+                BuildFormulaStyles(1.f);
+                ActionFormulaText->SetAutoWrapText(false);ActionFormulaText->SetWrapTextAt(HudDetailWidth-48.f);
             }
             ActionFormulaPanel=WidgetTree->ConstructWidget<UBorder>();
             ActionFormulaPanel->SetBrush(HudRound(0.f,FLinearColor(1.f,1.f,1.f,.14f),1.f));
@@ -2092,6 +2083,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         const float Previous=AppliedScale>0?AppliedScale:1;AppliedScale=TextScale;TArray<UWidget*> All;WidgetTree->GetAllWidgets(All);
         for(auto* W:All){if(auto* Label=Cast<UTextBlock>(W)){auto Font=Label->GetFont();Font.Size=FMath::RoundToInt(Font.Size*TextScale/Previous);Label->SetFont(Font);}}
+        // The formula panel is rich text: its styles follow the same scale.
+        BuildFormulaStyles(TextScale);
     }
     // The docked panels own separate widget trees and follow the same preference themselves.
     for(ULDPanel* Docked:MainPanels()){Docked->ApplyTextScale(TextScale);}
@@ -3144,8 +3137,21 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         bReadModelLive|=DetailMark.IsSet();
         if(bDetail)
         {
-            HudSetText(ActionDetailName,DetailView.Name);HudSetText(ActionDetailSummary,DetailView.Summary);HudSetShown(ActionDetailSummary,!DetailView.Summary.IsEmpty(),ESlateVisibility::HitTestInvisible);
-            HudSetText(ActionDetailBody,DetailView.Body);HudSetShown(ActionDetailBody,!DetailView.Body.IsEmpty(),ESlateVisibility::HitTestInvisible);
+            // The summary and body lines break between their " · " parts first (LDHUD::WrapFormulaLine), so a figure keeps its
+            // unit and a card name stays whole.
+            const auto Wrapped=[](const FString& Text,const UTextBlock* Block,float Width)
+            {
+                if(!Block||Text.IsEmpty()){return Text;}
+                TSharedRef<FSlateFontMeasure> Measure=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+                const FSlateFontInfo Font=Block->GetFont();
+                TArray<FString> Out,Lines;
+                Text.ParseIntoArray(Lines,TEXT("\n"),false);
+                for(const FString& Line:Lines)
+                {Out.Append(LDHUD::WrapFormulaLine(Line,Width,[&Measure,&Font](const FString& Piece){return float(Measure->Measure(Piece,Font).X);}));}
+                return FString::Join(Out,TEXT("\n"));
+            };
+            HudSetText(ActionDetailName,DetailView.Name);HudSetText(ActionDetailSummary,Wrapped(DetailView.Summary,ActionDetailSummary,HudDetailWidth-30.f));HudSetShown(ActionDetailSummary,!DetailView.Summary.IsEmpty(),ESlateVisibility::HitTestInvisible);
+            HudSetText(ActionDetailBody,Wrapped(DetailView.Body,ActionDetailBody,HudDetailWidth-30.f));HudSetShown(ActionDetailBody,!DetailView.Body.IsEmpty(),ESlateVisibility::HitTestInvisible);
             const bool bSkillPopup=DetailIndex!=INDEX_NONE&&bHasLiveSkillDetail;
             if(ActionDetailBody)
             {
@@ -3161,7 +3167,17 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 HudSetShown(ActionFormulaPanel,bShowFormula,ESlateVisibility::HitTestInvisible);
                 if(bShowFormula)
                 {
-                    TArray<FString> Marked;for(const FString& Line:LiveSkillDetail.FormulaLines){Marked.Add(LDHUD::FormulaMarkup(Line));}
+                    // Each line broken only between terms at the panel's width (LDHUD::WrapFormulaLine), then marked up in its
+                    // kind's ink with each attribute in its own.
+                    TSharedRef<FSlateFontMeasure> Measure=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+                    const auto Width=[&Measure,this](const FString& Piece){return float(Measure->Measure(Piece,FormulaFont).X);};
+                    TArray<FString> Marked;
+                    for(int32 Index=0;Index<LiveSkillDetail.FormulaLines.Num();++Index)
+                    {
+                        const TCHAR* Tag=LDHUD::FormulaKindTag(LiveSkillDetail.FormulaKinds.IsValidIndex(Index)?LiveSkillDetail.FormulaKinds[Index]:LDHUD::EFormulaKind::Plain);
+                        for(const FString& Piece:LDHUD::WrapFormulaLine(LiveSkillDetail.FormulaLines[Index],HudDetailWidth-52.f,Width))
+                        {Marked.Add(LDHUD::FormulaMarkup(Piece,Tag));}
+                    }
                     const FText Shown=FText::FromString(FString::Join(Marked,TEXT("\n")));
                     if(!ActionFormulaText->GetText().EqualTo(Shown)){ActionFormulaText->SetText(Shown);}
                 }
@@ -4930,4 +4946,31 @@ void ULDHUD::PaintWorldPreviews(const FGeometry& G,FSlateWindowElementList& E,in
             }
         }
     }
+}
+
+void ULDHUD::BuildFormulaStyles(float TextScale)
+{
+    if(!ActionFormulaText){return;}
+    FTextBlockStyle Plain;
+    FSlateFontInfo Font=FormulaFont;
+    Font.Size=FMath::Max(1.f,FMath::RoundToFloat(float(LDHUDStyle::TypeTiny)*TextScale));
+    FormulaFont=Font;
+    Plain.SetFont(Font);Plain.SetColorAndOpacity(FSlateColor(FLinearColor(.86f,.91f,.96f)));
+    ActionFormulaStyles=NewObject<UDataTable>(this);ActionFormulaStyles->RowStruct=FRichTextStyleRow::StaticStruct();
+    const auto AddInk=[this,&Plain](const TCHAR* Tag,const FLinearColor& Ink)
+    {FRichTextStyleRow Row;Row.TextStyle=Plain;if(Tag){Row.TextStyle.SetColorAndOpacity(FSlateColor(Ink));}ActionFormulaStyles->AddRow(FName(Tag?Tag:TEXT("Default")),Row);};
+    AddInk(nullptr,FLinearColor::White);
+    using EInk=LDHUD::ECardInk;
+    for(const TPair<EInk,FLinearColor>& Each:TArray<TPair<EInk,FLinearColor>>{{EInk::AttackDamage,LDHUDStyle::StatAttackDamage},
+        {EInk::AbilityPower,LDHUDStyle::StatAbilityPower},{EInk::Health,LDHUDStyle::StatHealth},{EInk::Resist,LDHUDStyle::StatResist},
+        {EInk::AttackSpeed,LDHUDStyle::StatAttackSpeed},{EInk::MoveSpeed,LDHUDStyle::StatMoveSpeed},{EInk::Haste,LDHUDStyle::StatHaste},
+        {EInk::Crit,LDHUDStyle::StatCrit}})
+    {AddInk(LDHUD::FormulaInkTag(Each.Key),Each.Value);}
+    // A line's kind: the section heads white, a card's own factor orange, release-time growth gold, the temporary part and
+    // what it becomes once it ends cyan, costs red.
+    using EKind=LDHUD::EFormulaKind;
+    for(const TPair<EKind,FLinearColor>& Each:TArray<TPair<EKind,FLinearColor>>{{EKind::Head,FLinearColor::White},{EKind::Card,LDBroadcast::Orange},
+        {EKind::Release,LDBroadcast::Gold},{EKind::Temporary,LDHUDStyle::Shield},{EKind::Cost,LDHUDStyle::StatusNegative}})
+    {AddInk(LDHUD::FormulaKindTag(Each.Key),Each.Value);}
+    ActionFormulaText->SetTextStyleSet(ActionFormulaStyles);
 }

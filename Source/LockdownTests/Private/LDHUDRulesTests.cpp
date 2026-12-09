@@ -4044,3 +4044,114 @@ bool FLDHUDPermanentNumbersTest::RunTest(const FString& Parameters)
         &&Boosted.Detail.Body.Contains(FString(LDTerms::Airdrop)+TEXT(" 4 秒后：")+LDHUD::DamageText(Plain.FinalPrimaryDamageP2)));
     return true;
 }
+
+// S4 skill formula honesty: the skill popup's numbers are a release's now. The release-time cards (蓄力, 梭哈, 背水, 记账) grow
+// the package exactly as the authority does (LDCombatSourceRules::ReleaseGrowth / ApplyReleaseGrowth), the shown damage is
+// the damage evaluator's raw hit with that package, and the Alt panel breaks it into base, attribute shares, the card factor
+// and each growth. A formula line only ever breaks between terms, so a figure like "(150)" never stands alone.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDReleaseFormulaTest,"Lockdown.Rules.HUDReleaseFormula",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
+{
+    // Wrapping: one character per unit of width.
+    {
+        const auto Count=[](const FString& Piece){return float(Piece.Len());};
+        const FString Line=TEXT("  伤害 170 = 94 + 50% 攻击力 (150)");
+        const TArray<FString> Pieces=LDHUD::WrapFormulaLine(Line,20.f,Count);
+        TestTrue(TEXT("A long formula line breaks"),Pieces.Num()>=2);
+        bool bWhole=false,bAlone=false,bFits=true;
+        for(const FString& Piece:Pieces)
+        {
+            bWhole|=Piece.Contains(TEXT("50% 攻击力 (150)"));
+            bAlone|=Piece.TrimStartAndEnd().StartsWith(TEXT("("));
+            bFits&=Piece.Len()<=20;
+        }
+        TestTrue(TEXT("The attribute term stays whole with its value"),bWhole);
+        TestFalse(TEXT("No piece starts with a lone figure"),bAlone);
+        TestTrue(TEXT("Every piece fits"),bFits);
+        TestTrue(TEXT("A continuation keeps the indent and two more spaces"),Pieces.Num()>=2&&Pieces[1].StartsWith(TEXT("    "))&&!Pieces[1].StartsWith(TEXT("     ")));
+        TestTrue(TEXT("A line that fits is untouched"),LDHUD::WrapFormulaLine(TEXT("伤害 50"),20.f,Count)==TArray<FString>({TEXT("伤害 50")}));
+        const TArray<FString> Comma=LDHUD::WrapFormulaLine(TEXT("范围 +（生命上限 (5099) × 0.0002），每份最多 +100%"),24.f,Count);
+        TestTrue(TEXT("A full-width comma is a break, kept on its line"),Comma.Num()==2&&Comma[0].EndsWith(TEXT("，"))&&Comma[1].Contains(TEXT("每份最多")));
+        TestEqualSensitive(TEXT("A kind's plain runs take its tag, attributes keep theirs"),LDHUD::FormulaMarkup(TEXT("× 150% 蓄力 · 30% 攻击力 (100)"),TEXT("rel")),
+            FString(TEXT("<rel>× 150% 蓄力 · </><ad>30% 攻击力 (100)</>")));
+    }
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    const FName SkillId(TEXT("craft_q_targeted"));
+    const FLDDemoAbilityDefinition* Ability=Content.Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& Each){return Each.Id==TEXT("craft_q_targeted");});
+    if(!TestNotNull(TEXT("The catalog has the targeted Q"),Ability)){return false;}
+    // The release-time growth on the compiled terms.
+    {
+        const TArray<FName> Cards={TEXT("build_all_in"),TEXT("build_desperado"),TEXT("build_charge")};
+        const LDHUD::FCraftTerms Plain=LDHUD::CraftTerms(Content,*Ability,5,Cards);
+        if(!TestTrue(TEXT("The cards compile on the targeted Q"),Plain.bValid&&Plain.Values.MomentumCostP2>0)){return false;}
+        TestEqual(TEXT("Without a release state the package is the compiled one"),Plain.PackageBp,int64(10000));
+        LDCombatSourceRules::FLDReleaseGrowthInput Release;
+        Release.bAllIn=true;Release.bCharge=true;Release.PaidP2=2*Plain.Values.MomentumCostP2;Release.HpP2=30000;Release.MaxHpP2=100000;
+        const LDHUD::FCraftTerms Grown=LDHUD::CraftTerms(Content,*Ability,5,Cards,false,nullptr,&Release);
+        TestEqual(TEXT("梭哈 paying twice the cost grows x2 (cap x2.5)"),Grown.AllInBp,int64(20000));
+        TestEqual(TEXT("蓄力 grows by its ratio"),Grown.ChargeBp,int64(18000));
+        TestEqual(TEXT("Seven missing tenths of health grow the amp 7 x 6%"),Grown.AmpBp,int64(14200));
+        TestEqual(TEXT("The package composes in the authority's order"),Grown.PackageBp,int64(51120));
+        TestFalse(TEXT("x5.1 stays under the x10 bound"),Grown.bPackageClamped);
+        Release.bTallyDue=true;
+        const TArray<FName> WithTally={TEXT("build_all_in"),TEXT("build_desperado"),TEXT("build_charge"),TEXT("build_tally")};
+        const LDHUD::FCraftTerms Capped=LDHUD::CraftTerms(Content,*Ability,5,WithTally,false,nullptr,&Release);
+        TestTrue(TEXT("A doubling tally past x10 settles at x10"),Capped.bValid&&Capped.bPackageClamped&&Capped.PackageBp==LDCombatSourceRules::ReleasePackageCapBp);
+    }
+    // The popup against the damage evaluator: 蓄力 on the targeted Q with a card damage factor.
+    FLDProgressionView Build;Build.bValid=true;Build.Generation=1;Build.Life=1;Build.Level=5;
+    FLDActiveSlotView SlotQ;SlotQ.Slot=0;SlotQ.DefinitionId=SkillId;Build.Actives={SlotQ};
+    FLDCardInstanceView Charge;Charge.Serial=1;Charge.DefinitionId=TEXT("build_charge");Charge.Target.Kind=ELDCardTargetKind::Skill;Charge.Target.Active=SkillId;
+    Build.Cards={Charge};
+    FLDCombatOwnerView Own;Own.Generation=1;Own.Life=1;Own.bHasBody=true;Own.HPP2=100000;Own.MaxHPP2=100000;Own.MomentumP2=5000;
+    const auto Attribute=[](ELDProjectedAttribute Which,int64 Whole)
+    {FLDCombatAttributeRowView Row;Row.Attribute=uint8(Which);Row.Final.Numerator=Whole;Row.Final.Denominator=1;return Row;};
+    Own.Attributes={Attribute(ELDProjectedAttribute::AD,137),Attribute(ELDProjectedAttribute::AP,91),Attribute(ELDProjectedAttribute::MaxHP,1000)};
+    LDHUD::FActionInput In;In.Slot=LDHUD::EActionSlot::Q;In.bProjected=true;In.bHasSource=true;In.DefinitionId=SkillId;
+    In.Name=LDHUD::ContentName(&Content,SkillId.ToString());In.DamageFactorBp=11500;
+    In.MomentumCostP2=Ability->Values.MomentumCostP2;In.CooldownMs=Ability->Values.CooldownMs;In.NextCooldownMs=Ability->Values.CooldownMs;
+    LDHUD::FActionContext Ctx;Ctx.KeyLabel=TEXT("Q");Ctx.bOwnContext=true;Ctx.bPlaying=true;Ctx.bAlive=true;Ctx.bClock=true;Ctx.NowMs=5000;
+    Ctx.bMomentumKnown=true;Ctx.MomentumP2=Own.MomentumP2;Ctx.Card=LDHUD::CardStatsOf(Build.Level,Own.Attributes);
+    const LDHUD::FActionView Shown=LDHUD::Action(In,Ctx);
+    const LDHUD::FLiveSkillTooltip Tip=LDHUD::EvaluateLiveSkillTooltip(Shown,In,Ctx,&Build,&Own,&Content,true);
+    TestEqual(TEXT("The popup's release settles with 蓄力's package"),Tip.ReleasePackageBp,int64(18000));
+    LDHUD::FCardStats Stats=LDHUD::CardStatsOf(Build.Level,Own.Attributes);Stats.DamageFactorBp=In.DamageFactorBp;
+    const LDHUD::FCraftTerms Terms=LDHUD::CraftTerms(Content,*Ability,Build.Level,{FName(TEXT("build_charge"))});
+    int64 EvaluatedP2=0;
+    for(const FLDDemoEffectDefinition& Effect:Terms.Values.Effects)
+    {
+        if(Effect.GetOp()!=ELDDemoEffectOp::Damage){continue;}
+        FLDDamageEvaluationInput Hit;
+        Hit.Definition.Emplace(Effect.BaseP2,Effect.ADRatioBp,Effect.APRatioBp,Effect.MaxHPRatioBp);
+        Hit.HitClass=ELDCombatHitClass::Ability;Hit.bCritical=false;
+        Hit.SourceADP2=Stats.ADP2;Hit.SourceAPP2=Stats.APP2;Hit.SourceMaxHPP2=Stats.BonusMaxHPP2;
+        Hit.TargetResistanceP2=0;Hit.TargetHPP2=MAX_int32;Hit.TargetShieldP2=0;Hit.bTargetProtected=false;
+        Hit.DamageFactorBp=In.DamageFactorBp;Hit.PackageScaleBp=Tip.ReleasePackageBp;
+        const FLDDamageEvaluationResult Result=LDTactical::EvaluateDamage(Hit,*Catalog);
+        if(!TestTrue(TEXT("The hit evaluates"),Result.IsSuccess())){return false;}
+        EvaluatedP2+=Result.Value->DamageP2;
+    }
+    TestTrue(TEXT("The targeted Q deals damage"),EvaluatedP2>0);
+    TestEqual(TEXT("The popup's damage is the evaluator's hit with the card factor and 蓄力"),Tip.FinalPrimaryDamageP2,EvaluatedP2);
+    TestTrue(TEXT("The body shows that damage"),Tip.Detail.Body.Contains(LDHUD::DamageText(EvaluatedP2)+TEXT(" ")+LDTerms::Damage));
+    // The Alt panel: the make-up first, each line with its kind.
+    if(!TestTrue(TEXT("The panel has lines with a kind each"),!Tip.FormulaLines.IsEmpty()&&Tip.FormulaLines.Num()==Tip.FormulaKinds.Num())){return false;}
+    TestTrue(TEXT("Its head is the damage now"),Tip.FormulaKinds[0]==LDHUD::EFormulaKind::Head
+        &&Tip.FormulaLines[0].StartsWith(FString(LDTerms::Damage)+TEXT(" ")+LDHUD::DamageText(EvaluatedP2)));
+    const auto Has=[&Tip](const FString& Part,LDHUD::EFormulaKind Kind)
+    {
+        for(int32 Index=0;Index<Tip.FormulaLines.Num();++Index){if(Tip.FormulaKinds[Index]==Kind&&Tip.FormulaLines[Index].Contains(Part)){return true;}}
+        return false;
+    };
+    TestTrue(TEXT("The card damage factor is a card line"),Has(TEXT("× 115% 牌的伤害加成"),LDHUD::EFormulaKind::Card));
+    TestTrue(TEXT("蓄力 is a release-time line"),Has(TEXT("× 180% "),LDHUD::EFormulaKind::Release));
+    TestTrue(TEXT("The attack share names its value now"),Has(FString(TEXT("% "))+LDTerms::AttackDamage+TEXT(" (137)"),LDHUD::EFormulaKind::Plain)
+        ||Has(FString(TEXT("% "))+LDTerms::AbilityPower+TEXT(" (91)"),LDHUD::EFormulaKind::Plain));
+    TestTrue(TEXT("The installed card follows under its name"),Has(TEXT("「"),LDHUD::EFormulaKind::Head));
+    const LDHUD::FLiveSkillTooltip Folded=LDHUD::EvaluateLiveSkillTooltip(Shown,In,Ctx,&Build,&Own,&Content,false);
+    TestTrue(TEXT("Folded, the panel is empty and the footer offers it"),Folded.FormulaLines.IsEmpty()&&!Folded.FooterHint.IsEmpty()
+        &&Folded.FinalPrimaryDamageP2==Tip.FinalPrimaryDamageP2);
+    return true;
+}

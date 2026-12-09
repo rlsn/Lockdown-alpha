@@ -25,6 +25,7 @@ struct FLDReactionAssistView;
 struct FLDDemoStatBonus;
 struct FLDDemoEffectDefinition;
 struct FLDDemoTargetDefinition;
+namespace LDCombatSourceRules { struct FLDReleaseGrowthInput; }
 struct FLDDemoAbilityValues;
 struct FLDDemoStatDefinition;
 struct FLDLobbyView;
@@ -1081,11 +1082,18 @@ namespace LDHUD
         FLDDemoTargetDefinition Target;
         int64 WindupMs=0;
         int64 AreaBp=10000;
+        // With a release state (CraftTerms' Release): its growth as the authority applies it at release
+        // (LDCombatSourceRules::ApplyReleaseGrowth): all_in, charge and the low-health amp, and the damage package multiplier
+        // the hits settle with (at most x10, bPackageClamped). 10000 each without one.
+        int64 AllInBp=10000,ChargeBp=10000,AmpBp=10000,PackageBp=10000;
+        bool bPackageClamped=false;
     };
     // Final: the owner's final attributes, which the cards that grow with a stat (stat_scale: 膀大腰圆, 助跑) read; null
-    // without them (those cards then add nothing).
+    // without them (those cards then add nothing). Release: the owner's state at release (momentum paid, health), which the
+    // release-time cards read; null for the compiled terms alone.
     LOCKDOWN_API FCraftTerms CraftTerms(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,uint8 Level,
-        TConstArrayView<FName> Cards,bool bNonAttack=false,const FLDProjectedAttributes* Final=nullptr);
+        TConstArrayView<FName> Cards,bool bNonAttack=false,const FLDProjectedAttributes* Final=nullptr,
+        const LDCombatSourceRules::FLDReleaseGrowthInput* Release=nullptr);
     // One release of a crafted skill against the owner's stats (zero where it has none).
     struct FCraftNumbers
     {
@@ -1166,9 +1174,11 @@ namespace LDHUD
     };
     LOCKDOWN_API FRecipeHint RecipeOneAway(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Delivery,TConstArrayView<FName> Cards,
         TConstArrayView<ELDDemoElement> Elements={});
-    // bNonAttack: the slot is set to 非攻击 (CraftTerms); the target line says so and no damage line shows.
+    // bNonAttack: the slot is set to 非攻击 (CraftTerms); the target line says so and no damage line shows. Release: as in
+    // CraftTerms (the numbers then are a release's now).
     LOCKDOWN_API FCraftDescription CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
-        const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack=false,TConstArrayView<ELDDemoElement> Elements={});
+        const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack=false,TConstArrayView<ELDDemoElement> Elements={},
+        const LDCombatSourceRules::FLDReleaseGrowthInput* Release=nullptr);
     // A crafted skill's shown name: its delivery's name and its main build card's ("投掷·烈焰"); the main card is the one with
     // the most copies installed, ties to the lowest card native id; no build card leaves the delivery's name. Cards are
     // definition ids, one per copy (InstalledBuildCards); an empty list (another contender's skill) names the delivery only.
@@ -1233,8 +1243,10 @@ namespace LDHUD
         const FLDDemoTargetDefinition* NonAttack=nullptr,const ELDDemoTargetMode* HostMode=nullptr,uint8 HostShape=0xFF);
     // PV-04 formula honesty: a damage package as LDTactical::EvaluateDamage forms the raw hit before crit and resistance (the
     // resist share truncated into the base as the release builds it, the AD, AP and max-HP shares exact, times the damage factor
-    // when bFactor, one floor), in P2; DamageText shows it whole the way a hit's recap does.
-    LOCKDOWN_API int64 DamagePackageP2(const FLDDemoEffectDefinition& Effect,const FCardStats& Stats,bool bWholeMaxHP,bool bFactor);
+    // when bFactor, times the release's package multiplier PackageBp, one floor), in P2; DamageText shows it whole the way a
+    // hit's recap does.
+    LOCKDOWN_API int64 DamagePackageP2(const FLDDemoEffectDefinition& Effect,const FCardStats& Stats,bool bWholeMaxHP,bool bFactor,
+        int64 PackageBp=10000);
     LOCKDOWN_API FString DamageText(int64 DamageP2);
     // The host terms a build card requires ("飞出去的东西"); empty for any other card or one that requires none.
     LOCKDOWN_API FString CardNeeds(const FLDDemoContentDefinitions* Content,FName Card);
@@ -1258,8 +1270,18 @@ namespace LDHUD
     LOCKDOWN_API TArray<FCardRun> FormulaRuns(const FString& Text);
     // The rich-text style tag of a formula attribute ink ("ad", "ap", "hp", "mr", "as", "ms", "ha", "cr"); null for plain.
     LOCKDOWN_API const TCHAR* FormulaInkTag(ECardInk Ink);
-    // A formula line as rich-text markup: each FormulaRuns attribute run wrapped in its ink's tag, the rest escaped.
-    LOCKDOWN_API FString FormulaMarkup(const FString& Text);
+    // A formula line as rich-text markup: each FormulaRuns attribute run wrapped in its ink's tag, the rest escaped (and
+    // wrapped in PlainTag when one is given).
+    LOCKDOWN_API FString FormulaMarkup(const FString& Text,const TCHAR* PlainTag=nullptr);
+    // A formula line broken to fit MaxWidth (Measure gives a piece's width): only in front of a " + ", " = ", " × ", " · " or
+    // " → " or after a full-width comma, never inside an attribute run (FormulaRuns), so a figure like "(150)" never stands
+    // alone. Continuation lines keep the line's indent and two more spaces. A piece no break can shorten stays whole.
+    LOCKDOWN_API TArray<FString> WrapFormulaLine(const FString& Line,float MaxWidth,TFunctionRef<float(const FString&)> Measure);
+    // What a skill popup formula line is, for its ink: the plain grey, a section head, a card's own factor, a release-time
+    // growth, the temporary part and what it becomes once it ends, a cost.
+    enum class EFormulaKind : uint8 { Plain, Head, Card, Release, Temporary, Cost };
+    // The rich-text style tag of a kind's plain runs ("head", "card", "rel", "tmp", "cost"); null for Plain.
+    LOCKDOWN_API const TCHAR* FormulaKindTag(EFormulaKind Kind);
     struct FCraftSlotPreview
     {
         uint8 Slot=0;
@@ -1739,7 +1761,13 @@ namespace LDHUD
         int64 FinalMomentumCostP2=0;
         bool bHasFormula=false;
         FString FooterHint;
+        // The Alt panel: the damage's make-up (base, each attribute share at its value now with its temporary part, the card
+        // damage factor, each release-time growth, the result and the result once the temporary terms end), then each
+        // installed card's numbers; FormulaKinds gives each line's EFormulaKind.
         TArray<FString> FormulaLines;
+        TArray<EFormulaKind> FormulaKinds;
+        // The package multiplier a release now settles with (CraftTerms' PackageBp).
+        int64 ReleasePackageBp=10000;
     };
     // PV-04: the numbers are current (temporary terms in); with the catalog Snapshot, while a temporary term changes the damage
     // the damage line says 含临时 and the next line gives the damage on the permanent stats (临时结束后).

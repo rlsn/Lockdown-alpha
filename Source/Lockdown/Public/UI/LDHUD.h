@@ -578,8 +578,11 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailBody;
     UPROPERTY() TObjectPtr<UBorder> ActionFormulaPanel;
     UPROPERTY() TObjectPtr<URichTextBlock> ActionFormulaText;
-    // The formula panel's attribute inks (LDHUD::FormulaInkTag rows), built at runtime.
+    // The formula panel's attribute inks (LDHUD::FormulaInkTag rows) and line kinds (LDHUD::FormulaKindTag rows), built at
+    // runtime at the local text scale (FormulaFont is that size's plain font, which the panel's wrapping measures).
     UPROPERTY() TObjectPtr<UDataTable> ActionFormulaStyles;
+    FSlateFontInfo FormulaFont;
+    void BuildFormulaStyles(float TextScale);
     UPROPERTY() TObjectPtr<UTextBlock> ActionDetailFooter;
     // The explanation's placed box (HUD local), invalid while none shows: the personal lane yields above it.
     FBox2D ExplainBox=FBox2D(ForceInit);
