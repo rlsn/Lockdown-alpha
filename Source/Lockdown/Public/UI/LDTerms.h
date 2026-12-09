@@ -53,7 +53,7 @@ inline FString AirdropOwnClaim(int64 XP,int64 Points)
 {
     FString Gains;
     if(XP>0){Gains+=FString::Printf(TEXT("+%lld %s "),XP,Experience);}
-    if(Points>0){Gains+=FString::Printf(TEXT("+%lld 点，"),Points);}
+    if(Points>0){Gains+=FString::Printf(TEXT("+%lld 属性点，"),Points);}
     return FString(TEXT("你抢到了"))+Airdrop+TEXT(" · ")+Gains+TEXT("回血回劲加速");
 }
 inline FString AirdropTaken(){return FString(Airdrop)+TEXT("被人抢走了");}
@@ -74,9 +74,9 @@ inline FString BossDown(const FString& Name){return Name+TEXT(" 倒了");}
 // 挂牌营地：每段野外公开一个中野挂牌（大野开放后再加一个大野挂牌），清空它那一击的人得属性点（APP_SPEC §2.1）。
 inline const TCHAR* CampMarkName(bool bHigh){return bHigh?TEXT("中野挂牌"):TEXT("大野挂牌");}
 inline FString CampMarkRevealed(bool bHigh,int64 Points)
-{return Points>0?FString::Printf(TEXT("%s · 先清 +%lld 点"),CampMarkName(bHigh),Points):FString(CampMarkName(bHigh));}
+{return Points>0?FString::Printf(TEXT("%s · 先清 +%lld 属性点"),CampMarkName(bHigh),Points):FString(CampMarkName(bHigh));}
 inline FString CampMarkTaken(bool bHigh){return FString(CampMarkName(bHigh))+TEXT("被人领走了");}
-inline FString CampMarkOwnClaim(bool bHigh,int64 Points){return FString::Printf(TEXT("你领到%s · +%lld 点"),CampMarkName(bHigh),Points);}
+inline FString CampMarkOwnClaim(bool bHigh,int64 Points){return FString::Printf(TEXT("你领到%s · +%lld 属性点"),CampMarkName(bHigh),Points);}
 inline FString CampMarkExpired(){return FString(TEXT("挂牌没人领，作废了"));}
 // 个人委托（D3）：只给自己看的营地委托，亲手清 1 个大野，或亲手清 2 个中野；被别人抢先清掉的那条路线作废（APP_SPEC §2.1）
 inline constexpr TCHAR CommissionGlyph[]=TEXT("委");
@@ -88,22 +88,30 @@ inline FString CommissionGiven(int64 EliteXP,int64 MidXP)
 inline FString CommissionGivenElite(int64 EliteXP){return FString::Printf(TEXT("个人委托：亲手清 1 个大野 +%lld %s（被人抢先清掉就作废）"),EliteXP,Experience);}
 inline FString CommissionGivenMid(int64 MidXP){return FString::Printf(TEXT("个人委托：亲手清 2 个中野 +%lld %s（被人抢先清掉就作废）"),MidXP,Experience);}
 inline FString CommissionProgress(int32 Done){return FString::Printf(TEXT("委托中野 %d/2"),Done);}
-// Which route someone else's clear voided: one leaves the other open, both end the commission.
-inline FString CommissionLost(bool bEliteVoid,bool bMidVoid)
+// Which route someone else's clear voided: one leaves the other open, both end the commission. By: the clearer's name, or
+// empty when unknown.
+inline FString CommissionLost(bool bEliteVoid,bool bMidVoid,const FString& By=FString())
 {
-    if(bEliteVoid&&bMidVoid){return FString(TEXT("委托作废：委托营地被别人先清了"));}
-    return bEliteVoid?FString(TEXT("委托大野被别人先清了 · 还能做中野"))
-        :FString(TEXT("委托中野被别人先清了 · 还能做大野"));
+    const FString Who=By.IsEmpty()?FString(TEXT("别人")):FString(TEXT(" "))+By+TEXT(" ");
+    if(bEliteVoid&&bMidVoid){return FString::Printf(TEXT("委托作废：委托营地被%s先清了"),*Who);}
+    return bEliteVoid?FString::Printf(TEXT("委托大野被%s先清了 · 还能做中野"),*Who)
+        :FString::Printf(TEXT("委托中野被%s先清了 · 还能做大野"),*Who);
 }
+// A segment whose commission found no camp to give.
+inline FString CommissionNone(){return FString(TEXT("这段没派个人委托：没剩能派的营地"));}
 inline constexpr TCHAR Commission[]=TEXT("委托完成");
 inline FString CommissionExpired(){return FString(TEXT("委托过期了"));}
 inline constexpr TCHAR Leader[]=TEXT("上热搜");
 // Another contender trending, with the bounty his killer takes (REWARD.BountyPoints; none when zero).
 inline FString LeaderNamed(const FString& Name,int64 BountyPoints)
-{return BountyPoints>0?FString::Printf(TEXT("%s：%s · 悬赏 +%lld 点"),Leader,*Name,BountyPoints):FString(Leader)+TEXT("：")+Name;}
-// The own notice: the fuzzy place is public, and each Every of unbroken life on the list pays a point (none when empty).
-inline FString LeaderSelf(const FString& Every)
-{return Every.IsEmpty()?FString(TEXT("你"))+Leader+TEXT("了 · 大概位置公开"):FString::Printf(TEXT("你%s了 · 大概位置公开，活着每 %s +1 点"),Leader,*Every);}
+{return BountyPoints>0?FString::Printf(TEXT("%s：%s · 悬赏 +%lld 属性点"),Leader,*Name,BountyPoints):FString(Leader)+TEXT("：")+Name;}
+// The own notice: the fuzzy place is public, and each Every of unbroken life on the list pays a point (none when empty);
+// whoever kills the leader takes BountyPoints (none when zero).
+inline FString LeaderSelf(const FString& Every,int64 BountyPoints=0)
+{
+    const FString Head=Every.IsEmpty()?FString(TEXT("你"))+Leader+TEXT("了 · 大概位置公开"):FString::Printf(TEXT("你%s了 · 大概位置公开，活着每 %s +1 属性点"),Leader,*Every);
+    return BountyPoints>0?Head+FString::Printf(TEXT("；谁淫了你谁拿悬赏 +%lld 属性点"),BountyPoints):Head;
+}
 
 // 状态名：与目录 display 行同名
 inline constexpr TCHAR Shield[]=TEXT("护盾");
@@ -148,9 +156,11 @@ inline FString CardTaken(const FString& Name){return FString::Printf(TEXT("拿�
 inline FString CardInstalled(const FString& Name){return FString::Printf(TEXT("装上 %s"),*Name);}
 inline FString CardStored(const FString& Name,const FString& Why)
 {return Why.IsEmpty()?CardTaken(Name):FString::Printf(TEXT("拿到 %s · 进背包（%s）"),*Name,*Why);}
-inline FString CardRemoved(const FString& Name){return FString::Printf(TEXT("拆下 %s"),*Name);}
+inline FString CardRemoved(const FString& Name){return FString::Printf(TEXT("卸下 %s"),*Name);}
 inline constexpr TCHAR CardsSkipped[]=TEXT("这组牌跳过了");
 inline constexpr TCHAR CardsTraded[]=TEXT("三张换来一组构筑牌");
+// FB-07: the offer batch's skip button.
+inline FString SkipOffer(int32 Points){return FString::Printf(TEXT("跳过 +%d 属性点"),Points);}
 inline FString CardsRerolled(int32 Left){return FString::Printf(TEXT("重抽了 · 还剩 %d 次"),Left);}
 // 升级那一行的后半：这次升级得到的属性点与牌包。
 inline FString LevelUpGains(int64 Points,int32 CardOffers)
@@ -163,9 +173,9 @@ inline FString LevelUpGains(int64 Points,int32 CardOffers)
 inline FString LearnedInto(const FString& Name,const FString& Key){return FString::Printf(TEXT("已学到 %s：%s"),*Key,*Name);}
 // 不能学习、加点或使用休息服务的原因（学习、加点与装牌随时可用，休息服务仍要活着、在配装窗口）。
 inline constexpr TCHAR DeadNoLearn[]=TEXT("阵亡中");
-inline FString UnspentPoints(int64 Count){return FString::Printf(TEXT("未分配点数 %lld"),Count);}
+inline FString UnspentPoints(int64 Count){return FString::Printf(TEXT("属性点 %lld"),Count);}
 // 牌库（HUD 右侧的牌堆）与展开后的安装列：Q/W/E、冲刺(D) 与本体（含普攻）各一列；元素勋章装在技能或本体的元素槽里。
-inline constexpr TCHAR Storage[]=TEXT("牌库");
+inline constexpr TCHAR Storage[]=TEXT("背包");
 // 技能列与本体列的元素槽：空槽写“元素槽”，装上的勋章占这一格。
 inline constexpr TCHAR ColumnBody[]=TEXT("本体");
 inline constexpr TCHAR ColumnEmptySlot[]=TEXT("空技能槽");
@@ -233,10 +243,12 @@ inline constexpr TCHAR Absorbed[]=TEXT("吸收");
 inline constexpr TCHAR Missed[]=TEXT("未命中");
 // CB-02: the own dash stopped where it stood because an enemy is right ahead (its cooldown still runs).
 inline constexpr TCHAR DashStopped[]=TEXT("贴身，没冲出去");
+// CB-06: the server moved a stuck body back onto walkable ground; floated over it for everyone who sees it.
+inline constexpr TCHAR Relocated[]=TEXT("脱困");
 // CB-07: appended to the death cause when no contender landed the last hit (a camp, the boss, nobody).
 inline constexpr TCHAR NoKillReward[]=TEXT(" · 没人拿到击杀奖励");
-inline FString ShopRefresh(int32 Price){return Price>0?FString::Printf(TEXT("刷新 %d点"),Price):FString(TEXT("刷新 免费"));}
-inline FString ShopPrice(int32 Price){return FString::Printf(TEXT("%d点"),Price);}
+inline FString ShopRefresh(int32 Price){return Price>0?FString::Printf(TEXT("刷新 ◆%d"),Price):FString(TEXT("刷新 免费"));}
+inline FString ShopPrice(int32 Price){return FString::Printf(TEXT("◆%d"),Price);}
 inline const TCHAR* const BuildCardOfferBought=TEXT("买到一个牌包");
 // 牌的形式与类型（APP_SPEC §4）。
 inline const TCHAR* CardFormName(uint8 Form)
@@ -266,13 +278,13 @@ inline FString HowToBody(int32 Index,const FHowToKeys& Keys)
     default: return FString();
     }
 }
-inline FString PointsAdded(int64 Spent,int64 Left){return FString::Printf(TEXT("加了 %lld 点 · 还剩 %lld 点"),Spent,Left);}
+inline FString PointsAdded(int64 Spent,int64 Left){return FString::Printf(TEXT("加了 %lld 属性点 · 还剩 %lld 属性点"),Spent,Left);}
 
 // 休息服务（#198，APP_SPEC §4.4/§5）：只在休息的配装窗口（配装与派奖）可用，服务器裁决每一条命令。
 inline constexpr TCHAR Respec[]=TEXT("洗点");
-inline FString Respecced(int64 Refunded,int64 Left){return FString::Printf(TEXT("洗点了 · 退回 %lld 点，手上 %lld 点"),Refunded,Left);}
+inline FString Respecced(int64 Refunded,int64 Left){return FString::Printf(TEXT("洗点了 · 退回 %lld 属性点，手上 %lld 属性点"),Refunded,Left);}
 // A single stat's refund on the build page (the stat bar's 退点).
-inline FString StatRefunded(int64 Refunded,int64 Left){return FString::Printf(TEXT("退点了 · 退回 %lld 点，手上 %lld 点"),Refunded,Left);}
+inline FString StatRefunded(int64 Refunded,int64 Left){return FString::Printf(TEXT("退点了 · 退回 %lld 属性点，手上 %lld 属性点"),Refunded,Left);}
 // A shop receipt's price tail: " · 花 ◆3，剩 ◆5" (nothing when the receipt names no price).
 inline FString ShopPaid(int64 Paid,int64 Left){return Paid>0?FString::Printf(TEXT(" · 花 ◆%lld，剩 ◆%lld"),Paid,Left):FString();}
 // A picked card that went to the bag because the build is full.
@@ -377,14 +389,17 @@ inline constexpr TCHAR Peddler[]=TEXT("二手贩子");
 // FL-06: the public mid-field results (APP_SPEC §7 ③), with the own points when the line is about the player.
 inline FString MiniFlagWon(const FString& Who){return Who+TEXT(" 喷下了小旗");}
 inline FString ArenaWon(const FString& Who){return Who+TEXT(" 拿下擂台");}
+// The mid-field objective opening, and running out with no winner.
+inline FString ObjectiveOpened(bool bFlag){return bFlag?FString(TEXT("喷漆小旗开喷了")):FString(TEXT("擂台开打了"));}
+inline FString ObjectiveExpired(bool bFlag){return bFlag?FString(TEXT("喷漆小旗没人喷下，作废了")):FString(TEXT("擂台没人拿下，散了"));}
 // A field site plate's name with the points it pays, and the states the player cannot read off the world.
-inline FString SitePoints(const FString& Name,int64 Points){return Points>0?FString::Printf(TEXT("%s +%lld点"),*Name,Points):Name;}
+inline FString SitePoints(const FString& Name,int64 Points){return Points>0?FString::Printf(TEXT("%s +%lld 属性点"),*Name,Points):Name;}
 inline constexpr TCHAR SiteProtected[]=TEXT("保护中不算");
 inline constexpr TCHAR FlagContested[]=TEXT("争抢中 · 暂停");
 inline constexpr TCHAR LockerOwnOpening[]=TEXT("你在开");
-inline constexpr TCHAR SpawnChoice[]=TEXT("选出生点");
-inline FString SpawnCandidate(int32 Index){return FString::Printf(TEXT("出生点 %d"),Index+1);}
-// 阵亡等待的出生点键：Shift+数字。纯数字 1/2/3 只领构筑页第一批的牌，两件事从不抢同一个键。
+inline constexpr TCHAR SpawnChoice[]=TEXT("选复活点");
+inline FString SpawnCandidate(int32 Index){return FString::Printf(TEXT("复活点 %d"),Index+1);}
+// 阵亡等待的出生点默认键：Shift+数字（可改键，ULDControlSettings Spawn1..5）。纯数字 1/2/3 只领构筑页第一批的牌。
 inline FString SpawnChoiceKey(int32 Index){return FString::Printf(TEXT("Shift+%d"),Index+1);}
 
 inline constexpr TCHAR Development[]=TEXT("野外发育");
@@ -408,6 +423,14 @@ inline FString MatchPoint(const FString& Who){return FString::Printf(TEXT("赛�
 inline constexpr TCHAR Winner[]=TEXT("淫人王");
 inline constexpr TCHAR UnknownVictim[]=TEXT("对面");
 inline FString KillLine(const FString& Killer,const FString& Victim){return Killer+TEXT(" 把 ")+Victim+TEXT(" 淫了");}
+// The feed's kill row verb, between the cause cell and the victim ("A [技能] 淫了 B").
+inline constexpr TCHAR KillVerb[]=TEXT("淫了");
+// An earlier point-paying kill of the segment counts what is left.
+inline FString KillPointsLeft(int64 Left)
+{return FString::Printf(TEXT("人头加点到手 · 这段野外还能拿 %lld 次"),Left);}
+// The segment's last kill that pays a point (REWARD.KillPointsPerSegment): later kills this segment pay only 流量.
+inline FString KillPointsCapped(int64 PerSegment)
+{return FString::Printf(TEXT("这段野外前 %lld 个人头的加点拿满了 · 再淫只给%s"),PerSegment,Experience);}
 inline constexpr TCHAR Assist[]=TEXT("助攻");
 inline FString AssistSuffix(const TArray<FString>& Assisters){return Assisters.IsEmpty()?FString():FString(TEXT("（"))+Assist+TEXT("：")+FString::Join(Assisters,TEXT("、"))+TEXT("）");}
 inline FString KilledByLine(const FString& Victim,const FString& By){return Victim+TEXT(" 被 ")+By+TEXT(" 淫了");}
@@ -433,10 +456,15 @@ inline FString DeathWorkshopPrompt(const FString& Key){return FString::Printf(TE
 inline FString DeathWorkshopPrompt(const FString& Key,int32 PendingBatches)
 {return PendingBatches>0?FString::Printf(TEXT("构筑 [%s] · 牌包 ×%d"),*Key,PendingBatches):DeathWorkshopPrompt(Key);}
 // 首局引导（APP_SPEC §7）：只在本机第一局，各出现一次，按当前键位写；每行前面的键帽就是它的图标。
-inline FString GuideRest(const FString& BuildKey){return FString::Printf(TEXT("按 [%s] 调整构筑，好了点「准备完毕」"),*BuildKey);}
-inline FString GuidePoints(const FString& StatKey){return FString::Printf(TEXT("有点数没加 · 按住 [%s] 加点"),*StatKey);}
-inline FString GuideFieldDeath(const FString& BuildKey){return FString::Printf(TEXT("挑个复活点（Shift+1/2/3），等的时候按 [%s] 调整构筑"),*BuildKey);}
-inline FString GuideFinalDeath(const FString& BuildKey){return FString::Printf(TEXT("挑个路线上的复活点（Shift+1..5），等的时候按 [%s] 调整构筑"),*BuildKey);}
+// bPageOpen: the build page is already up (it opens by itself), so the key is not asked for.
+inline FString GuideRest(const FString& BuildKey,bool bPageOpen=false)
+{return bPageOpen?FString(TEXT("调整构筑，好了点「准备完毕」")):FString::Printf(TEXT("按 [%s] 调整构筑，好了点「准备完毕」"),*BuildKey);}
+inline FString GuidePoints(const FString& StatKey){return FString::Printf(TEXT("有属性点没加 · 按住 [%s] 加点"),*StatKey);}
+// SpawnKeys: the spawn-choice keys as bound (ULDControlSettings::SlotsLabel), e.g. "Shift+1/2/3".
+inline FString GuideFieldDeath(const FString& BuildKey,bool bPageOpen=false,const FString& SpawnKeys=TEXT("Shift+1/2/3"))
+{return bPageOpen?FString::Printf(TEXT("挑个复活点（%s），等的时候调整构筑"),*SpawnKeys):FString::Printf(TEXT("挑个复活点（%s），等的时候按 [%s] 调整构筑"),*SpawnKeys,*BuildKey);}
+inline FString GuideFinalDeath(const FString& BuildKey,bool bPageOpen=false,const FString& SpawnKeys=TEXT("Shift+1/2/3/4/5"))
+{return bPageOpen?FString::Printf(TEXT("挑个路线上的复活点（%s），等的时候调整构筑"),*SpawnKeys):FString::Printf(TEXT("挑个路线上的复活点（%s），等的时候按 [%s] 调整构筑"),*SpawnKeys,*BuildKey);}
 inline constexpr TCHAR ReplacePickPrompt[]=TEXT("构筑满了 · 放到一张已装的牌上替换它");
 inline const TCHAR* MilestoneName(int32 StatIndex,int32 Tier)
 {
@@ -463,18 +491,24 @@ inline constexpr const TCHAR* BlueprintFactLabels[]={
 
 // 卡面关键词：卡面加粗，悬停卡片时在详情里逐个解释。卡面与关键词解释都不写喷漆或交章。
 struct FCardKeyword { const TCHAR* Name; const TCHAR* Explain; };
+// The tuned keywords with their content numbers (PerStack and Seconds already formatted).
+inline FString BreachExplain(const FString& PerStack,int32 MaxStacks,const FString& Seconds)
+{return FString::Printf(TEXT("每层抗性 -%s，最多 %d 层，持续 %s；新的一层刷新整组时间"),*PerStack,MaxStacks,*Seconds);}
+inline FString BurnExplain(int32 MaxStacks,const FString& Seconds)
+{return FString::Printf(TEXT("每层每秒造成伤害，最多 %d 层（有的牌能加上限）；每层各自计时，持续 %s"),MaxStacks,*Seconds);}
 inline constexpr FCardKeyword CardKeywords[]={
     {TEXT("减速"),TEXT("移速降低一定比例；同时有多个减速时只取最强的。减速不是控制")},
     {TEXT("定身"),TEXT("不能移动和冲刺，可以普攻和施法")},
     {TEXT("眩晕"),TEXT("什么都不能做")},
     {TEXT("沉默"),TEXT("不能施放技能，可以移动、普攻和冲刺")},
     {TEXT("缴械"),TEXT("不能普攻，可以移动和施法")},
-    {TEXT("嘲讽"),TEXT("被迫攻击嘲讽者，不能施法")},
+    {TEXT("嘲讽"),TEXT("被迫攻击嘲讽者，不能施法；对野怪无效")},
     {TEXT("击退"),TEXT("被推开一段距离，期间不能行动。2 秒内连续被推，距离依次只剩 65%、35%，之后站稳 1 秒不再被推动（头顶显示“站稳”）")},
     {TEXT("控制"),TEXT("处于定身、眩晕、沉默、缴械、嘲讽、击退中的任意一种。不含减速。上一个控制结束 2 秒内再被控，时长依次只剩 60%、30%；"
         "5 秒内最多被别人控 2.5 秒，超出后免控 1.5 秒（头顶显示“免控”）。被缩短或挡下的控制会飘“抵抗”")},
-    {TEXT("破防"),TEXT("每层抗性 -5，最多 5 层；新的一层刷新整组时间")},
-    {TEXT("灼烧"),TEXT("每层每秒造成伤害，最多 5 层；每层各自计时")},
+    // 破防 and 灼烧 read their numbers from content (BreachExplain, BurnExplain via LDHUD::KeywordLines); these are the fallbacks.
+    {TEXT("破防"),TEXT("每层降低抗性，层数有上限；新的一层刷新整组时间")},
+    {TEXT("灼烧"),TEXT("每层每秒造成伤害，层数有上限，有的牌能加上限；每层各自计时")},
     {TEXT("护盾"),TEXT("先于生命承受伤害；身上只有一个护盾，新护盾的量直接加进去，持续时间取剩得更久的那个，到期时整个护盾一起消失")},
     {TEXT("吸血"),TEXT("按实际扣掉的生命回复生命（不含护盾吸收）；多个吸血相加，没有上限")},
     {TEXT("冻"),TEXT("攻速和移速降低；遇烫融化，遇湿冻住")},

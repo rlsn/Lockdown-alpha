@@ -511,6 +511,8 @@ struct FLDBodyCombatState
     // Positive hits this contender life took from other bodies within the recap window (LDDamageRecap); summed into the
     // death fact when the life locks its death.
     TArray<FLDDamageSample> DamageLog;
+    // Hard controls and knockbacks other bodies landed on this contender life within the recap window (ST-03 timeline).
+    TArray<FLDControlSample> ControlLog;
     TOptional<FLDCombatShield> Shield;
     // The single shield: every grant adds to Resources.ShieldP2 and Shield keeps the newest grant with the latest deadline
     // (StackToLatestExpiry); damage spends it as one pool. The serial advances whenever a grant starts a new shield after
@@ -2291,6 +2293,8 @@ private:
     // Death recap and per-source damage totals (LDCombatBlueprintLedger.cpp): one committed positive hit on another body.
     // Private training records nothing, like the ledger.
     void RecapHitCommitted(const FLDCombatHit& Hit, FLDBodyCombatState& Victim, const FLDDamageEvaluation& Damage, int64 NowMs);
+    // ST-03 death recap timeline: a hard control or knockback another body landed on a contender life (CommitControl).
+    void RecapControlCommitted(FLDBodyCombatState& Victim, const FLDControlApplication& App, int64 DurationMs, int64 NowMs);
     // Right after ApplyBuildChange installed the contender's new build; Previous is the build it replaced.
     void LedgerBuildInstalled(const FGuid& Contender, const FLDBuildProjectionInput& Previous);
     // A contender body released an effect (a landed basic swing or an ability release): its hits belong to this version.

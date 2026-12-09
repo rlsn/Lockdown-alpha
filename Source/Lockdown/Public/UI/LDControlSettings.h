@@ -103,13 +103,29 @@ namespace LDLocalSettings
     LOCKDOWN_API void HoldBorderlessDesktop(UGameUserSettings& Settings);
 }
 
+// The fixed modifier an action's key is pressed with. Keys only collide within one chord: 1 (build-page pick), Alt+1
+// (quick pick) and Shift+1 (spawn choice) are three bindings.
+enum class ELDKeyChord : uint8 { None, Alt, Shift };
 struct FLDControlBinding
 {
     FName Action;
     FString Label;
     FKey Key;
     bool Axis=false;
+    ELDKeyChord Chord=ELDKeyChord::None;
+    // Read by the HUD's contextual key press (ULDHUD::HandleContextualKeyPress), not mapped as an Enhanced Input action.
+    bool Contextual=false;
 };
+// The contextual number-key actions in slot order (ULDHUD::HandleContextualKeyPress).
+namespace LDControlActions
+{
+    // 1/2/3: an option of the build page's first open batch.
+    LOCKDOWN_API TConstArrayView<FName> Picks();
+    // Alt+1/2/3: the same pick from the field (quick pick).
+    LOCKDOWN_API TConstArrayView<FName> QuickPicks();
+    // Shift+1..5: a spawn candidate during a death wait.
+    LOCKDOWN_API TConstArrayView<FName> Spawns();
+}
 // Which ground direction the minimap draws straight up (LDMinimap): the camera's ground forward, the own living body's
 // facing (the camera's while there is no body) or world -Y. Saved as this value; any other stored value is rejected.
 UENUM() enum class ELDMinimapOrientation : uint8 { Camera=0, Facing=1, North=2 };
@@ -127,7 +143,7 @@ class LOCKDOWN_API ULDControlSettings : public USaveGame
 {
     GENERATED_BODY()
 public:
-    static constexpr int32 CurrentSchema = 28;
+    static constexpr int32 CurrentSchema = 29;
     static constexpr int32 MaxPlayerNameChars = 16;
     // Camera-only pan speed domain in cm/s, defined by the UI settings module (MOVEMENT_INPUT_AND_CAMERA local settings).
     static constexpr float MinCameraPanCmPerSec = 900;
@@ -197,7 +213,13 @@ public:
     bool IsDirty() const { return Phase == ELDLocalSettingsPhase::ConfirmedApplied; }
     ELDLocalSettingsPhase GetPhase() const { return Phase; }
     FKey Key(FName Action) const;
+    // The bound key's name, with its chord ("Shift+1").
     FString Label(FName Action) const;
+    // The slot (index into Actions) whose bound key is Key; a bound digit also answers to its numpad twin. INDEX_NONE if none.
+    int32 SlotOf(TConstArrayView<FName> Actions,const FKey& Key) const;
+    // The keys of Actions in one label: "Shift+1/2/3" when they share a chord.
+    FString SlotsLabel(TConstArrayView<FName> Actions) const;
+    static ELDKeyChord ChordOf(FName Action);
     bool Rebind(FName Action,FKey NewKey,FString& Error,FString* OutSwappedLabel=nullptr);
     bool Valid() const;
     bool ValidateLocalSettings(FString& Error) const;

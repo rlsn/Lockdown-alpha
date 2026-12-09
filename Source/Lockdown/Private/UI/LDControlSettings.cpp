@@ -62,6 +62,8 @@ namespace
     constexpr uint32 AttributeKeySchema = 26;
     // Schema 27 has the current key list but predates the ambience volume (it starts at 100 %).
     constexpr uint32 AmbiencelessSchema = 27;
+    // Schema 28 has the current layout; its key list predates the rebindable number keys (picks, quick picks, spawn choice).
+    constexpr uint32 NumberKeylessSchema = 28;
     constexpr float LegacyMinZoom = 1100.f;
     constexpr float LegacyMaxZoom = 1700.f;
     constexpr float NearZoomMax = 1900.f;
@@ -233,9 +235,40 @@ const TArray<FLDControlBinding>& ULDControlSettings::Definitions()
         {TEXT("PanLeft"),TEXT("镜头左移"),EKeys::Left},{TEXT("PanRight"),TEXT("镜头右移"),EKeys::Right},
         {TEXT("Recenter"),TEXT("按住镜头回到自己"),EKeys::SpaceBar},{TEXT("Follow"),TEXT("切换镜头跟随"),EKeys::Y},
         {TEXT("Zoom"),TEXT("镜头缩放"),EKeys::MouseWheelAxis,true},
-        {TEXT("Back"),TEXT("返回 / 取消（保留键）"),EKeys::Escape}
+        {TEXT("Back"),TEXT("返回 / 取消（保留键）"),EKeys::Escape},
+        {TEXT("Pick1"),TEXT("构筑页拿选项 1"),EKeys::One,false,ELDKeyChord::None,true},
+        {TEXT("Pick2"),TEXT("构筑页拿选项 2"),EKeys::Two,false,ELDKeyChord::None,true},
+        {TEXT("Pick3"),TEXT("构筑页拿选项 3"),EKeys::Three,false,ELDKeyChord::None,true},
+        {TEXT("QuickPick1"),TEXT("快速拿三选一 1"),EKeys::One,false,ELDKeyChord::Alt,true},
+        {TEXT("QuickPick2"),TEXT("快速拿三选一 2"),EKeys::Two,false,ELDKeyChord::Alt,true},
+        {TEXT("QuickPick3"),TEXT("快速拿三选一 3"),EKeys::Three,false,ELDKeyChord::Alt,true},
+        {TEXT("Spawn1"),TEXT("选复活点 1"),EKeys::One,false,ELDKeyChord::Shift,true},
+        {TEXT("Spawn2"),TEXT("选复活点 2"),EKeys::Two,false,ELDKeyChord::Shift,true},
+        {TEXT("Spawn3"),TEXT("选复活点 3"),EKeys::Three,false,ELDKeyChord::Shift,true},
+        {TEXT("Spawn4"),TEXT("选复活点 4"),EKeys::Four,false,ELDKeyChord::Shift,true},
+        {TEXT("Spawn5"),TEXT("选复活点 5"),EKeys::Five,false,ELDKeyChord::Shift,true}
     };
     return Values;
+}
+TConstArrayView<FName> LDControlActions::Picks()
+{
+    static const FName Values[]={TEXT("Pick1"),TEXT("Pick2"),TEXT("Pick3")};
+    return Values;
+}
+TConstArrayView<FName> LDControlActions::QuickPicks()
+{
+    static const FName Values[]={TEXT("QuickPick1"),TEXT("QuickPick2"),TEXT("QuickPick3")};
+    return Values;
+}
+TConstArrayView<FName> LDControlActions::Spawns()
+{
+    static const FName Values[]={TEXT("Spawn1"),TEXT("Spawn2"),TEXT("Spawn3"),TEXT("Spawn4"),TEXT("Spawn5")};
+    return Values;
+}
+ELDKeyChord ULDControlSettings::ChordOf(FName Action)
+{
+    const FLDControlBinding* Found=Definitions().FindByPredicate([Action](const FLDControlBinding& B){return B.Action==Action;});
+    return Found?Found->Chord:ELDKeyChord::None;
 }
 namespace
 {
@@ -271,7 +304,47 @@ FKey ULDControlSettings::Key(FName Action) const
     const FKey* Key = Bindings.Find(Action);
     return Key ? *Key : FKey();
 }
-FString ULDControlSettings::Label(FName Action) const {return LocalizedKeyName(Key(Action));}
+namespace
+{
+    const TCHAR* ChordPrefix(ELDKeyChord Chord)
+    {return Chord==ELDKeyChord::Alt?TEXT("Alt+"):Chord==ELDKeyChord::Shift?TEXT("Shift+"):TEXT("");}
+    // The numpad twin of a top-row digit (the build page always took both), else an invalid key.
+    FKey NumPadTwin(const FKey& Key)
+    {
+        static const FKey Digits[]={EKeys::Zero,EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
+        static const FKey Pads[]={EKeys::NumPadZero,EKeys::NumPadOne,EKeys::NumPadTwo,EKeys::NumPadThree,EKeys::NumPadFour,EKeys::NumPadFive,
+            EKeys::NumPadSix,EKeys::NumPadSeven,EKeys::NumPadEight,EKeys::NumPadNine};
+        for(int32 Index=0;Index<UE_ARRAY_COUNT(Digits);++Index){if(Digits[Index]==Key){return Pads[Index];}}
+        return FKey();
+    }
+    // Two keys answer the same press when equal or one is the other's numpad twin (SlotOf takes both).
+    bool SamePress(const FKey& A,const FKey& B){return A==B||(A.IsValid()&&(NumPadTwin(A)==B||NumPadTwin(B)==A));}
+    // Two actions claim the same press only when they share a chord.
+    bool SameChord(const FLDControlBinding& A,const FLDControlBinding& B){return A.Chord==B.Chord;}
+}
+FString ULDControlSettings::Label(FName Action) const {return ChordPrefix(ChordOf(Action))+LocalizedKeyName(Key(Action));}
+int32 ULDControlSettings::SlotOf(TConstArrayView<FName> Actions,const FKey& Pressed) const
+{
+    if(!Pressed.IsValid()){return INDEX_NONE;}
+    for(int32 Index=0;Index<Actions.Num();++Index)
+    {
+        const FKey Bound=Key(Actions[Index]);
+        if(Bound.IsValid()&&(Bound==Pressed||NumPadTwin(Bound)==Pressed)){return Index;}
+    }
+    return INDEX_NONE;
+}
+FString ULDControlSettings::SlotsLabel(TConstArrayView<FName> Actions) const
+{
+    FString Keys;
+    bool bOneChord=true;
+    for(const FName& Action:Actions){bOneChord&=ChordOf(Action)==(Actions.Num()?ChordOf(Actions[0]):ELDKeyChord::None);}
+    for(int32 Index=0;Index<Actions.Num();++Index)
+    {
+        if(Index){Keys+=TEXT("/");}
+        Keys+=bOneChord?LocalizedKeyName(Key(Actions[Index])):Label(Actions[Index]);
+    }
+    return bOneChord&&Actions.Num()?ChordPrefix(ChordOf(Actions[0]))+Keys:Keys;
+}
 void ULDControlSettings::ResetBindings()
 {
     Bindings.Reset();
@@ -289,12 +362,16 @@ bool ULDControlSettings::Rebind(FName Action,FKey NewKey,FString& Error,FString*
     if(!NewKey.IsValid()||NewKey.IsGamepadKey()||NewKey.IsAxis2D()||NewKey.IsAxis3D()
         ||(Definition->Axis&&NewKey!=EKeys::MouseWheelAxis)||(!Definition->Axis&&NewKey.IsAxis1D()))
     {Error=Definition->Axis?TEXT("镜头缩放只能使用鼠标滚轮。"):TEXT("请选择键盘按键或鼠标按键。");return false;}
+    if(Definition->Chord!=ELDKeyChord::None&&(NewKey.IsMouseButton()||NewKey.IsModifierKey()))
+    {Error=TEXT("组合键只能配键盘按键。");return false;}
     for(const auto& B:Definitions())
     {
+        if(!SameChord(B,*Definition)){continue;}
         const FKey Other=Key(B.Action);
         const bool WheelOverlap=(NewKey==EKeys::MouseScrollUp||NewKey==EKeys::MouseScrollDown)&&Other==EKeys::MouseWheelAxis;
         if(B.Action!=Action&&WheelOverlap){Error=TEXT("该键已被“")+B.Label+TEXT("”使用，请选择其他键。");return false;}
-        if(B.Action!=Action&&Other==NewKey)
+        // A number-key action (the ones SlotOf reads) also answers to its numpad twin.
+        if(B.Action!=Action&&(Other==NewKey||((B.Contextual||Definition->Contextual)&&SamePress(Other,NewKey))))
         {
             if(B.Axis||Definition->Axis||B.Action==TEXT("Back"))
             {
@@ -302,8 +379,17 @@ bool ULDControlSettings::Rebind(FName Action,FKey NewKey,FString& Error,FString*
                 return false;
             }
             const FKey Previous=Key(Action);
+            const auto Before=Bindings;
             Bindings.Add(B.Action,Previous);
             Bindings.Add(Action,NewKey);
+            // A key that clashes with more than one action (a digit and its numpad twin) cannot be settled by one swap.
+            FString Clash;
+            if(!ValidateLocalSettings(Clash))
+            {
+                Bindings=Before;
+                Error=TEXT("该键同时与多个动作冲突，请先改掉其中一个。");
+                return false;
+            }
             if(OutSwappedLabel){*OutSwappedLabel=B.Label;}
             if(Phase!=ELDLocalSettingsPhase::EditingDraft){Phase=ELDLocalSettingsPhase::ConfirmedApplied;}
             Error.Empty();
@@ -334,7 +420,7 @@ bool ULDControlSettings::ValidatePreferences(FString& Error) const
     { Error = TEXT("环境音量超出 0–100% 的支持范围。"); return false; }
     if (!FMath::IsFinite(CameraPanCmPerSec) || CameraPanCmPerSec < MinCameraPanCmPerSec || CameraPanCmPerSec > MaxCameraPanCmPerSec)
     {
-        Error = FString::Printf(TEXT("镜头平移速度超出 %.0f–%.0f cm/s 的支持范围。"), MinCameraPanCmPerSec, MaxCameraPanCmPerSec);
+        Error = FString::Printf(TEXT("镜头平移速度超出 %.0f–%.0f 米/秒 的支持范围。"), MinCameraPanCmPerSec / 100.f, MaxCameraPanCmPerSec / 100.f);
         return false;
     }
     if (!IsSupportedOrientation(MinimapOrientation))
@@ -363,15 +449,28 @@ bool ULDControlSettings::ValidateLocalSettings(FString& Error) const
     }
     if (Key(TEXT("Back")) != EKeys::Escape)
     { Error = TEXT("返回 / 取消必须保持为 Esc。请恢复默认按键。"); return false; }
-    TSet<FKey> Seen;
+    // Keys are unique within a chord; a chord action takes a keyboard key only.
+    TSet<TPair<uint8, FKey>> Seen;
     for(const auto& B:Definitions())
     {
         const FKey K=Key(B.Action);
-        if(!K.IsValid()||K.IsGamepadKey()||K.IsAxis2D()||K.IsAxis3D()||Seen.Contains(K)
+        const TPair<uint8, FKey> Press(uint8(B.Chord), K);
+        if(!K.IsValid()||K.IsGamepadKey()||K.IsAxis2D()||K.IsAxis3D()||Seen.Contains(Press)
             ||(!B.Axis&&K.IsAxis1D())||(B.Axis&&K!=EKeys::MouseWheelAxis)
-            ||K==EKeys::MouseScrollUp||K==EKeys::MouseScrollDown||K==EKeys::LeftShift||K==EKeys::RightShift)
+            ||K==EKeys::MouseScrollUp||K==EKeys::MouseScrollDown||K==EKeys::LeftShift||K==EKeys::RightShift
+            ||(B.Chord!=ELDKeyChord::None&&(K.IsMouseButton()||K.IsModifierKey())))
         { Error = TEXT("已保存的按键包含无效键、轴或冲突。请恢复默认按键。"); return false; }
-        Seen.Add(K);
+        Seen.Add(Press);
+    }
+    // A number-key action answers to the numpad twin of its digit too (SlotOf): no other action of its chord may hold that.
+    for(const auto& A:Definitions())
+    {
+        if(!A.Contextual){continue;}
+        for(const auto& B:Definitions())
+        {
+            if(A.Action!=B.Action&&A.Chord==B.Chord&&Key(A.Action)!=Key(B.Action)&&SamePress(Key(A.Action),Key(B.Action)))
+            { Error = TEXT("已保存的按键包含无效键、轴或冲突。请恢复默认按键。"); return false; }
+        }
     }
     Error.Empty();
     return true;
@@ -474,7 +573,7 @@ bool ULDControlSettings::SetAppliedCameraPanSpeed(float Value, FString& Error)
     { Error = TEXT("镜头平移速度未应用：只能修改当前生效的本地设置，不能修改草稿。"); return false; }
     if (!FMath::IsFinite(Value) || Value < MinCameraPanCmPerSec || Value > MaxCameraPanCmPerSec)
     {
-        Error = FString::Printf(TEXT("镜头平移速度未应用：速度必须在 %.0f–%.0f cm/s 之间。"), MinCameraPanCmPerSec, MaxCameraPanCmPerSec);
+        Error = FString::Printf(TEXT("镜头平移速度未应用：速度必须在 %.0f–%.0f 米/秒 之间。"), MinCameraPanCmPerSec / 100.f, MaxCameraPanCmPerSec / 100.f);
         return false;
     }
     CameraPanCmPerSec = Value;
@@ -633,7 +732,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
             || SavedSchema == AutoAttacklessSchema || SavedSchema == SkillElessSchema || SavedSchema == MusiclessSchema
             || SavedSchema == DetailslessSchema || SavedSchema == CombatFeelLessSchema || SavedSchema == WorkshoplessSchema
             || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
-            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema);
+            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema);
     if (Magic == LegacySaveGameMagic || (Magic == LocalSettingsMagic && SavedSchema != CurrentSchema && !RetiredRegistry && !Migrating))
     { return { ELDLocalSettingsLoadStatus::UnsupportedSchema, nullptr, nullptr, TEXT("不支持此本地设置格式。请在设置中使用恢复操作明确替换。") }; }
     if (Magic != LocalSettingsMagic || Checksum != FCrc::MemCrc32(Bytes.GetData() + 12, Bytes.Num() - 12))
@@ -720,7 +819,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
         return { ELDLocalSettingsLoadStatus::UnsupportedSchema, nullptr, PreferencesValid ? Settings : nullptr, Message };
     }
     if (Migrating && !LegacyZoomValid)
-    { return { ELDLocalSettingsLoadStatus::Corrupt, nullptr, nullptr, FString::Printf(TEXT("旧版本镜头缩放超出原有 %.0f–%.0f cm 范围，无法迁移。文件未被替换。"), LegacyMinZoom, LegacyZoomMax) }; }
+    { return { ELDLocalSettingsLoadStatus::Corrupt, nullptr, nullptr, FString::Printf(TEXT("旧版本镜头缩放超出原有 %.1f–%.1f 米 范围，无法迁移。文件未被替换。"), LegacyMinZoom / 100.f, LegacyZoomMax / 100.f) }; }
     FString MigrationNotes;
     // Retired bindings no longer reserve keys when defaults for new actions are considered.
     if (Migrating && SavedSchema <= ItemKeysSchema)
@@ -760,6 +859,45 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
                 + (NewKey == Default->Key ? TEXT("”键使用默认值 ") : TEXT("”键使用 ")) + LocalizedKeyName(NewKey) + TEXT("。");
         }
     }
+    // The number-key actions (schema 29) take their defaults; one whose default is already held in its chord takes the first
+    // free key of that chord.
+    if (Migrating && SavedSchema <= NumberKeylessSchema)
+    {
+        for (const FLDControlBinding& Added : Definitions())
+        {
+            if (!Added.Contextual || Settings->Bindings.Contains(Added.Action)) { continue; }
+            const auto Held = [Settings, &Added](const FKey& Candidate)
+            {
+                return Definitions().ContainsByPredicate([Settings, &Added, &Candidate](const FLDControlBinding& B)
+                {
+                    // The added number key also answers to its numpad twin, so a held twin counts as held.
+                    const FKey* Bound = B.Chord == Added.Chord ? Settings->Bindings.Find(B.Action) : nullptr;
+                    return Bound && SamePress(*Bound, Candidate);
+                });
+            };
+            // A fallback also leaves the defaults of the number keys still to be added, so one taken default moves one key only.
+            const auto Reserved = [Settings, &Added](const FKey& Candidate)
+            {
+                return Definitions().ContainsByPredicate([Settings, &Added, &Candidate](const FLDControlBinding& B)
+                { return B.Contextual && B.Chord == Added.Chord && B.Key == Candidate && !Settings->Bindings.Contains(B.Action); });
+            };
+            FKey NewKey = Added.Key;
+            if (Held(NewKey))
+            {
+                NewKey = FKey();
+                for (const FKey& Candidate : {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven,
+                    EKeys::Eight, EKeys::Nine, EKeys::Zero, EKeys::F10, EKeys::F11, EKeys::F12, EKeys::F8, EKeys::F7, EKeys::F6, EKeys::F5,
+                    EKeys::F4, EKeys::F3, EKeys::F2, EKeys::F1})
+                {
+                    if (!Held(Candidate) && !Reserved(Candidate)) { NewKey = Candidate; break; }
+                }
+            }
+            if (!NewKey.IsValid()) { continue; }
+            Settings->Bindings.Add(Added.Action, NewKey);
+            if (NewKey != Added.Key)
+            { MigrationNotes += FString(TEXT("新增的“")) + Added.Label + TEXT("”键使用 ") + ChordPrefix(Added.Chord) + LocalizedKeyName(NewKey) + TEXT("。"); }
+        }
+    }
     const FString Origin = Migrating ? TEXT("旧版本设置无法迁移：") : TEXT("");
     if (!Settings->ValidatePreferences(Error))
     { return { ELDLocalSettingsLoadStatus::Corrupt, nullptr, nullptr, Origin + Error + TEXT("文件未被替换。") }; }
@@ -783,7 +921,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
         if (SavedSchema == AutoAttacklessSchema || SavedSchema == SkillElessSchema || SavedSchema == MusiclessSchema
             || SavedSchema == DetailslessSchema || SavedSchema == CombatFeelLessSchema || SavedSchema == WorkshoplessSchema
             || SavedSchema == ColorblindlessSchema || SavedSchema == PreDefaultQuickCastSchema || SavedSchema == BuslessSchema
-            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema)
+            || SavedSchema == AttributeKeySchema || SavedSchema == AmbiencelessSchema || SavedSchema == NumberKeylessSchema)
         {
             const FString Preserved = SavedSchema >= WorkshoplessSchema
                 ? TEXT("已从旧版本设置迁移：全部偏好与按键已保留，下次保存时写入新格式。")
@@ -794,7 +932,7 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
                 Preserved + MigrationNotes };
         }
         const FString OrientationDefault = TEXT("小地图朝向使用默认值“") + MinimapOrientationLabel(Settings->MinimapOrientation) + TEXT("”，快速施法默认关闭");
-        const FString PanDefault = FString::Printf(TEXT("镜头平移速度使用默认值 %.0f cm/s，"), Settings->CameraPanCmPerSec) + OrientationDefault;
+        const FString PanDefault = FString::Printf(TEXT("镜头平移速度使用默认值 %.0f 米/秒，"), Settings->CameraPanCmPerSec / 100.f) + OrientationDefault;
         const FString Message = SavedSchema == NamelessSchema
             ? TEXT("已从旧版本设置迁移：按键、镜头与文字偏好已保留，下次保存时写入新格式。主音量使用默认值 100%，") + PanDefault
                 + TEXT("。请在开始页设置名称后再建房或加入。")
@@ -815,10 +953,10 @@ FLDLocalSettingsLoadResult ULDControlSettings::LoadLocalSettings(const FLDLocalS
         if (SavedSchema == ScoreboardlessSchema)
         { return { ELDLocalSettingsLoadStatus::Migrated, Settings, nullptr, Message + MigrationNotes }; }
         const FString ZoomNote = ZoomRaised
-            ? FString::Printf(TEXT("旧镜头距离 %.0f cm 低于当前最小值，已调整为 %.0f cm"), StoredZoom, Settings->Zoom)
-            : FString::Printf(TEXT("旧镜头距离 %.0f cm 原样保留"), Settings->Zoom);
+            ? FString::Printf(TEXT("旧镜头距离 %.1f 米 低于当前最小值，已调整为 %.1f 米"), StoredZoom / 100.f, Settings->Zoom / 100.f)
+            : FString::Printf(TEXT("旧镜头距离 %.1f 米 原样保留"), Settings->Zoom / 100.f);
         return { ELDLocalSettingsLoadStatus::Migrated, Settings, nullptr, Message + MigrationNotes + ZoomNote
-            + FString::Printf(TEXT("；如需 %.0f cm，请在设置中选择“采用推荐镜头”，只修改距离。"), LDCamera::DefaultArmLength) };
+            + FString::Printf(TEXT("；如需 %.1f 米，请在设置中选择“采用推荐镜头”，只修改距离。"), LDCamera::DefaultArmLength / 100.f) };
     }
     Settings->Phase = ELDLocalSettingsPhase::PersistenceVerified;
     return { ELDLocalSettingsLoadStatus::Loaded, Settings, nullptr, TEXT("本地偏好已加载。") };

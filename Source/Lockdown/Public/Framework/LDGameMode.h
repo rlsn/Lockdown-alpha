@@ -691,7 +691,7 @@ private:
     bool InitializePacing(FString& Error);
     void ResetPacing();
     // Spec §10.4: draws the candidate spawns of a field death (RespawnsAndWorld/DeathsAndRewards, from the life commit).
-    void OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtMs);
+    void OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtMs, int64 RespawnAtMs);
     void BuildPacingPresence(TArray<LDFieldPacing::FPresence>& Out) const;
     bool PayPacingReward(const FGuid& Recipient, FName Event, uint64 Serial, ELDFieldRewardKind Offer,
         const FLDGameplayWritePermit& Permit, FString& Error);

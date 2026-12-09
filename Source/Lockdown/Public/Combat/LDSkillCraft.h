@@ -187,6 +187,28 @@ namespace LDSkillCraft
     LOCKDOWN_API const FLDDemoRecipeDefinition* MatchRecipe(TConstArrayView<FLDDemoRecipeDefinition> Recipes,
         ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed, TConstArrayView<ELDDemoElement> Elements = {});
 
+    // How many copies Installed (Elements as in MatchRecipe) still lacks of Recipe on a skill of Delivery; INDEX_NONE when the
+    // recipe names another delivery.
+    LOCKDOWN_API int32 RecipeMissing(const FLDDemoRecipeDefinition& Recipe, ELDDemoTargetMode Delivery,
+        TConstArrayView<FName> Installed, TConstArrayView<ELDDemoElement> Elements = {});
+
+    // The recipe the cards Projection installs on the learned skill Active (of Delivery) complete: MatchRecipe over their ids
+    // and elements, by serial. OutLevel: the lowest level among them (the recipe's rows grow with it). Null without a match. The
+    // one place the server's compile, the card-effect reads, the HUD preview, the build ring and the AI ask, so a preview never
+    // promises a recipe the release does not run.
+    LOCKDOWN_API const FLDDemoRecipeDefinition* SkillRecipe(const FLDAttributeProjection& Projection, FName Active,
+        const FLDDemoContentDefinitions& Content, ELDDemoTargetMode Delivery, uint8* OutLevel = nullptr);
+
+    // Whether one recipe row does something on a skill of Delivery: a payload only where the delivery delivers it (a row it
+    // cannot deliver stays inert, it never refuses a card); a modifier always.
+    LOCKDOWN_API bool RecipeRowActs(ELDDemoTargetMode Delivery, const FLDDemoEffectDefinition& Row);
+
+    // A completed recipe's rows on a skill of Delivery, once per skill however many copies its cards have: the authored rows
+    // that act there (RecipeRowActs), fixed amounts grown for Level, a ground_mark leaving the recipe's ground element. False
+    // when a row does not grow within the numeric domain.
+    LOCKDOWN_API bool RecipeRows(const FLDDemoRecipeDefinition& Recipe, ELDDemoTargetMode Delivery, int64 PerLevelBp, uint8 Level,
+        TArray<FLDDemoEffectDefinition>& Out);
+
     // Folds one installed copy's level-grown effects into the host's terms:
     //   damage               base and every ratio add into the face's one package, resolved as one hit;
     //   zone_damage          base and every ratio add into the one package;
@@ -220,8 +242,11 @@ namespace LDSkillCraft
     // Whether Op is a zone row (zone or one of its payloads), kept per ground layer.
     LOCKDOWN_API bool IsZoneOp(ELDDemoEffectOp Op);
 
-    // Folds every build card installed on Active (FLDAttributeProjection::InstalledCards) into the host's terms, then
-    // ApplyNonAttack when Active is a 非攻击 slot (FLDAttributeProjection::NonAttackActives).
+    // Folds every build card installed on Active (FLDAttributeProjection::InstalledCards) into the host's terms, then the
+    // payload rows of the recipe they complete (SkillRecipe, RecipeRows; its zone rows on its layer card's ground layer; a
+    // recipe row that does not merge leaves the skill as its cards made it), then ApplyNonAttack when Active is a 非攻击 slot
+    // (FLDAttributeProjection::NonAttackActives). The recipe's modifier rows reach their handlers through
+    // LDCombatSourceRules::CollectCardEffects.
     LOCKDOWN_API bool Compose(const FLDAttributeProjection& Projection, FName Active, const FLDCompileContent& Content,
         ELDDemoTargetMode Mode, FLDDemoAbilityValues& Values, int64& WindupMs, FString& Error);
 }

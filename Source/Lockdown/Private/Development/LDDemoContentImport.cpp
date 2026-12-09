@@ -902,7 +902,8 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("GROWTH.MilestoneTier1Points"), &P.Milestone.Tier1Points, 1}, {TEXT("GROWTH.MilestoneTier2Points"), &P.Milestone.Tier2Points, 1},
         {TEXT("GROWTH.MilestoneTier3Points"), &P.Milestone.Tier3Points, 1}, {TEXT("MILESTONE.PickpocketStacks"), &P.Milestone.PickpocketStacks, 2, 9},
         {TEXT("COMBAT.OverloadBreachStacks"), &P.OverloadBreachStacks, 1},
-        {TEXT("AI.CardVocabScore"), &P.AI.CardVocabScore, 1}, {TEXT("AI.BreakoutCardScore"), &P.AI.BreakoutCardScore, 1},
+        {TEXT("AI.CardVocabScore"), &P.AI.CardVocabScore, 1}, {TEXT("AI.RecipeScore"), &P.AI.RecipeScore, 1},
+        {TEXT("AI.BreakoutCardScore"), &P.AI.BreakoutCardScore, 1},
         {TEXT("AI.LeaderHuntMaxLevelGap"), &P.AI.LeaderHuntMaxLevelGap, 0}})
     {
         if (!F.Int(Field.Key, *Field.Out, Field.Min, Field.Max))
@@ -2102,6 +2103,14 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
     static const ELDDemoTargetMode Modes[] = {ELDDemoTargetMode::GroundPoint, ELDDemoTargetMode::DirectionProjectile,
         ELDDemoTargetMode::Unit, ELDDemoTargetMode::Self};
     static const TCHAR* ModeNames[] = {TEXT("GroundPoint"), TEXT("DirectionProjectile"), TEXT("Unit"), TEXT("Self")};
+    // The one interval every build card's zone pulses at (Cards); a recipe's own zone pulses at it too.
+    int64 BuildZoneIntervalMs = 0;
+    for (const FLDDemoCardDefinition& Card : Cards)
+    {
+        const FLDDemoEffectDefinition* Zone = Card.Form != ELDCardForm::Build ? nullptr
+            : Card.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::Zone; });
+        if (Zone && BuildZoneIntervalMs == 0) { BuildZoneIntervalMs = Zone->IntervalMs; }
+    }
     for (int32 I = 0; I < Rows->Num(); ++I)
     {
         const FString Path = FString::Printf(TEXT("content.recipes[%d]"), I);
@@ -2175,8 +2184,61 @@ bool Recipes(const FValue& Value, const TArray<FLDDemoCardDefinition>& Cards, TA
         });
         if (!Check.Require(Copies >= 2, Path, TEXT("a recipe names a combination of at least two copies"))
             || !Check.Require(!Fitting.IsEmpty(), Path, TEXT("no delivery fits every card of the recipe"))
-            || !Check.Require(!bSame, Path, TEXT("an earlier recipe has the same delivery and cards"))
-            || !F.Done())
+            || !Check.Require(!bSame, Path, TEXT("an earlier recipe has the same delivery and cards")))
+        {
+            return false;
+        }
+        // What the completed recipe adds (LDSkillCraft::RecipeRows): build-card rows in the plain forms the composer merges,
+        // free of cost. Its zone rows join the ground layer of one of its cards (layer_card): a zone payload joins that card's
+        // zone, a zone of its own stands on a card without one. Its ground_mark leaves its ground_element.
+        FString LayerName, GroundName;
+        if ((F.Has(TEXT("layer_card")) && !F.Identifier(TEXT("layer_card"), LayerName))
+            || (F.Has(TEXT("ground_element")) && (!F.Text(TEXT("ground_element"), GroundName)
+                || !Check.Require(ElementField(GroundName, Row.GroundElement), Path + TEXT(".ground_element"), TEXT("unknown element")))))
+        {
+            return false;
+        }
+        FOpMask Mask;
+        if (!Effects(F.Take(TEXT("effects")), Row.Effects, true, Mask, Check, Path + TEXT(".effects"), true)) { return false; }
+        const auto HasOp = [&Mask](ELDDemoEffectOp Op) { return (Mask & OpBit(Op)).Any(); };
+        const FOpMask ZonePayloads = OpBit(ELDDemoEffectOp::ZoneDamage) | OpBit(ELDDemoEffectOp::ZoneSlow)
+            | OpBit(ELDDemoEffectOp::ZoneBurn) | OpBit(ELDDemoEffectOp::ZoneWet);
+        const FOpMask Riders = OpBit(ELDDemoEffectOp::MomentumGain) | OpBit(ELDDemoEffectOp::MomentumSteal)
+            | OpBit(ELDDemoEffectOp::DashBack) | OpBit(ELDDemoEffectOp::SkillLifesteal) | OpBit(ELDDemoEffectOp::Swap)
+            | OpBit(ELDDemoEffectOp::Pull);
+        const auto IsZone = [](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp() == ELDDemoEffectOp::Zone; };
+        const FLDDemoCardDefinition* Layer = LayerName.IsEmpty() ? nullptr
+            : Cards.FindByPredicate([&LayerName](const FLDDemoCardDefinition& Item) { return Item.Id == LayerName; });
+        const FLDDemoEffectDefinition* LayerZone = Layer ? Layer->Effects.FindByPredicate(IsZone) : nullptr;
+        const FLDDemoEffectDefinition* OwnZone = Row.Effects.FindByPredicate(IsZone);
+        const FLDDemoEffectDefinition* Zone = OwnZone ? OwnZone : LayerZone;
+        const bool bZoneRows = HasOp(ELDDemoEffectOp::Zone) || (Mask & ZonePayloads).Any();
+        if (!Check.Require(!HasOp(ELDDemoEffectOp::CraftCost) && !(Mask & ~FormOps[int32(ELDCardForm::Build)]).Any(), Path + TEXT(".effects"),
+                TEXT("a recipe adds build-card operations and costs nothing"))
+            || !Check.Require(!(Mask & Riders).Any(), Path + TEXT(".effects"), TEXT("a recipe adds no rider that needs a hit or a push of its own"))
+            || !Check.Require(HasOp(ELDDemoEffectOp::GroundMark) == (Row.GroundElement != ELDDemoElement::None), Path,
+                TEXT("a recipe ground names its element and nothing else does"))
+            || !Check.Require(bZoneRows == !LayerName.IsEmpty(), Path, TEXT("a recipe's zone rows name the card whose ground they join, and only they do"))
+            || !Check.Require(LayerName.IsEmpty() || (Layer && Row.Cards.ContainsByPredicate([&LayerName](const FLDDemoRecipeCard& Item)
+                { return Item.Card == FName(*LayerName); })), Path + TEXT(".layer_card"), TEXT("a recipe's layer card is one of its cards"))
+            || !Check.Require(!Layer || ((OwnZone == nullptr) == (LayerZone != nullptr) && (Mask & ZonePayloads).Any()), Path,
+                TEXT("a recipe's zone payload joins its layer card's zone; a zone of its own stands on a layer without one")))
+        {
+            return false;
+        }
+        Row.LayerCard = Layer ? uint16(Layer->NativeId) : 0;
+        for (const FLDDemoEffectDefinition& Effect : Row.Effects)
+        {
+            const bool bPlain = Effect.GetOp() == ELDDemoEffectOp::Zone
+                ? Effect.DelayMs == 0 && int64(Effect.Count) * Effect.IntervalMs == Effect.DurationMs
+                    && (BuildZoneIntervalMs == 0 || Effect.IntervalMs == BuildZoneIntervalMs)
+                : Effect.GetOp() != ELDDemoEffectOp::ZoneBurn || (Zone && Effect.IntervalMs == Zone->IntervalMs);
+            if (!Check.Require(bPlain, Path + TEXT(".effects"), TEXT("a build card's effect takes the plain form the composer merges")))
+            {
+                return false;
+            }
+        }
+        if (!F.Done())
         {
             return false;
         }

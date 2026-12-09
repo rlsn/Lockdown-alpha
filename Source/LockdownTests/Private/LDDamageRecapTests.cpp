@@ -2,7 +2,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Combat/LDCombatControlRules.h"
 #include "Framework/LDCaptureTypes.h"
+#include "Framework/LDPlayerController.h"
 #include "Framework/LDMatchLifecycleTypes.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Internationalization/StringTableCore.h"
@@ -207,7 +209,7 @@ bool FLDDamageRecapChainDisplayTest::RunTest(const FString& Parameters)
     FLDDamageLine Other = Line(Third, Basic, 8000);
     Recap.Lines = {Fatal, Own2, Help, Other};
     const LDHUD::FDamageListView View = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
-    TestTrue(TEXT("The recap covers the assist window"), View.bAvailable && View.Heading == TEXT("近 15 秒承受伤害 680") && View.Rows.Num() == 3);
+    TestTrue(TEXT("The recap covers the assist window"), View.bAvailable && View.Heading == TEXT("近 15 秒　承受 680") && View.Rows.Num() == 3);
     TestTrue(TEXT("Reaction damage names its chain: someone else's setup, your own setup; the killer row is tagged"), View.Rows.Num() == 3
         && View.Rows[0] == FString::Printf(TEXT("老王 400 · zap → 阿强的wet → %s 300 · %s → 你的electrified → %s 100 · 击杀"),
             LDTerms::ReactionConduct, LDTerms::BasicAttack, LDTerms::ReactionOverload));
@@ -558,7 +560,7 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
         Line(Helper, Basic, 8000), Line(FGuid(), Basic, 4000, TEXT("monster_low"))};
     LDHUD::FDamageListView View = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
     TestTrue(TEXT("The recap of the dead life is shown with the window and the total"),
-        View.bAvailable && View.Heading == TEXT("近 15 秒承受伤害 616") && View.Rows.Num() == 3);
+        View.bAvailable && View.Heading == TEXT("近 15 秒　承受 616") && View.Rows.Num() == 3);
     TestTrue(TEXT("An attacker row names it, its total and its largest sources; the rest is one entry"), View.Rows.Num() == 3
         && View.Rows[0] == FString::Printf(TEXT("小红 496 · ability_bolt 301 · %s 120 · 其他 76"), LDTerms::BasicAttack));
     TestTrue(TEXT("A camp attacker reads its definition"), View.Rows.Num() == 3
@@ -627,6 +629,277 @@ bool FLDDamageRecapDisplayTest::RunTest(const FString& Parameters)
     View = LDHUD::DamageSummary(Many, Result, nullptr);
     TestTrue(TEXT("More sources than cells: the last cell sums the rest"), View.Rows.Num() == LDHUD::DamageSummarySourcesMax
         && View.Rows.Last() == TEXT("其他 36") && View.Heading == TEXT("你造成的伤害 155"));
+    return true;
+}
+
+// ST-03 (mock C1) fixture: one fight of 980 taken (860 health + a 120 shield) over the last 15 s before a death at 100 s.
+// A camp rider, Helper (credited assister) and Killer hit; Helper roots, Killer stuns, Third (never hit, no assist) roots.
+const FGuid TimelineVictim(0xD4, 0, 0, 0x99);
+constexpr int64 TimelineWindow = 15000, TimelineDeath = 100000;
+void TimelineFight(TArray<FLDDamageSample>& Log, TArray<FLDControlSample>& Controls)
+{
+    const FLDCombatSourceRef Basic = Source(ELDCombatSourceKind::Basic);
+    const FLDCombatSourceRef Lock = Source(ELDCombatSourceKind::Learned, TEXT("active_lock"));
+    const FLDCombatSourceRef Freeze = Source(ELDCombatSourceKind::Learned, TEXT("active_freeze"));
+    const auto Hit = [&Log](const FLDDamageLine& Each, int64 AtMs, int64 ShieldP2, int64 HealthAfterP2, int64 ShieldAfterP2)
+    { LDDamageRecap::Record(Log, Each, AtMs, TimelineWindow, ShieldP2, HealthAfterP2, ShieldAfterP2); };
+    Hit(Line(Killer, Basic, 5000), 80000, 0, 86000, 12000);
+    Hit(Line(FGuid(), Basic, 2000, TEXT("monster_rider")), 86000, 2000, 86000, 10000);
+    Hit(Line(FGuid(), Basic, 2000, TEXT("monster_rider")), 87400, 2000, 86000, 8000);
+    Hit(Line(FGuid(), Basic, 2000, TEXT("monster_rider")), 89000, 2000, 86000, 6000);
+    Hit(Line(Helper, Basic, 4400), 90200, 4400, 86000, 1600);
+    Hit(Line(Helper, Freeze, 15000), 91400, 1600, 72600, 0);
+    Hit(Line(Killer, Lock, 30000), 92400, 0, 42600, 0);
+    Hit(Line(Helper, Basic, 4400), 94000, 0, 38200, 0);
+    Hit(Line(Killer, Basic, 4800), 96000, 0, 33400, 0);
+    Hit(Line(Killer, Basic, 4800), 96200, 0, 28600, 0);
+    Hit(Line(Killer, Basic, 9600), 97800, 0, 19000, 0);
+    Hit(Line(Killer, Lock, 19000), 100000, 0, 0, 0);
+    const auto Control = [&Controls](const FGuid& Who, ELDControlKind Kind, int64 AtMs, int64 DurationMs)
+    {
+        FLDControlSample Sample;
+        Sample.AtMs = AtMs;
+        Sample.DurationMs = DurationMs;
+        Sample.Kind = uint8(Kind);
+        Sample.Contender = Who;
+        return LDDamageRecap::RecordControl(Controls, Sample, TimelineWindow);
+    };
+    Control(Helper, ELDControlKind::Root, 91400, 1500);
+    Control(Killer, ELDControlKind::Stun, 92400, 800);
+    Control(Third, ELDControlKind::Root, 95000, 500);
+}
+
+// The server keeps each hit's shield share and the pools it left, and every control received; the death's timeline holds
+// what fell inside the window, merges one attacker's quick repeats, names only readable appliers and stays in its bounds.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDamageRecapTimelineTest, "Lockdown.Rules.DamageRecap.Timeline",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDamageRecapTimelineTest::RunTest(const FString& Parameters)
+{
+    TArray<FLDDamageSample> Log;
+    TArray<FLDControlSample> Controls;
+    TimelineFight(Log, Controls);
+    FLDControlSample Empty;
+    Empty.AtMs = 99000;
+    TestFalse(TEXT("A control without duration is not recorded"), LDDamageRecap::RecordControl(Controls, Empty, TimelineWindow));
+    TArray<FLDRecapHit> Hits;
+    TArray<FLDRecapControl> Received;
+    LDDamageRecap::Timeline(Log, Controls, TimelineDeath, TimelineWindow, TimelineVictim, {Helper}, Hits, Received);
+    int64 TakenP2 = 0, ShieldP2 = 0;
+    for (const FLDRecapHit& Hit : Hits) { TakenP2 += Hit.HealthP2 + Hit.ShieldP2; ShieldP2 += Hit.ShieldP2; }
+    TestEqual(TEXT("Only hits inside the window, Killer's two basics 200 ms apart as one"), Hits.Num(), 10);
+    TestTrue(TEXT("Taken and shield-absorbed amounts add up"), TakenP2 == 98000 && ShieldP2 == 12000);
+    TestTrue(TEXT("The oldest hit comes first, counted back from the death"), Hits.Num() == 10 && Hits[0].BeforeMs == 14000
+        && Hits[0].MonsterId == FName(TEXT("monster_rider")) && Hits[0].HealthP2 == 0 && Hits[0].ShieldP2 == 2000 && Hits[0].ShieldAfterP2 == 10000);
+    TestTrue(TEXT("A merged tick sits at its latest hit with the pools that hit left"), Hits.Num() == 10 && Hits[7].Contender == Killer
+        && Hits[7].BeforeMs == 3800 && Hits[7].HealthP2 == 9600 && Hits[7].HealthAfterP2 == 28600);
+    TestTrue(TEXT("A hit through the shield splits into its shield and health parts"), Hits.Num() == 10 && Hits[4].Contender == Helper
+        && Hits[4].ShieldP2 == 1600 && Hits[4].HealthP2 == 13400 && Hits[4].HealthAfterP2 == 72600);
+    TestTrue(TEXT("The fatal hit ends the line at zero"), Hits.Num() == 10 && Hits.Last().BeforeMs == 0 && Hits.Last().HealthAfterP2 == 0);
+    TestTrue(TEXT("Every control received is captured, oldest first, with its applier"), Received.Num() == 3
+        && Received[0].Kind == uint8(ELDControlKind::Root) && Received[0].BeforeMs == 8600 && Received[0].DurationMs == 1500 && Received[0].Contender == Helper
+        && Received[1].Kind == uint8(ELDControlKind::Stun) && Received[1].BeforeMs == 7600 && Received[1].DurationMs == 800 && Received[1].Contender == Killer);
+    TestTrue(TEXT("A contender the victim never met in the window and that is no assister stays unnamed"), Received.Num() == 3
+        && Received[2].BeforeMs == 5000 && !Received[2].Contender.IsValid());
+
+    // Controls are clipped to the window and cut at the death; a camp applier keeps its definition.
+    TArray<FLDControlSample> Edges;
+    FLDControlSample Early;
+    Early.AtMs = 84000;
+    Early.DurationMs = 2000;
+    Early.Kind = uint8(ELDControlKind::Knockback);
+    Early.MonsterId = FName(TEXT("monster_rider"));
+    LDDamageRecap::RecordControl(Edges, Early, TimelineWindow);
+    FLDControlSample Late = Early;
+    Late.AtMs = 99500;
+    Late.Kind = uint8(ELDControlKind::Silence);
+    LDDamageRecap::RecordControl(Edges, Late, TimelineWindow);
+    LDDamageRecap::Timeline(Log, Edges, TimelineDeath, TimelineWindow, TimelineVictim, {}, Hits, Received);
+    TestTrue(TEXT("A control begun before the window starts at its edge; one running at the death ends there"), Received.Num() == 2
+        && Received[0].BeforeMs == 15000 && Received[0].DurationMs == 1000 && Received[0].MonsterId == FName(TEXT("monster_rider"))
+        && Received[1].BeforeMs == 500 && Received[1].DurationMs == 500);
+    for (int32 Index = 0; Index < LDDamageRecap::MaxControls + 3; ++Index) { Late.AtMs = 99000 + Index; LDDamageRecap::RecordControl(Edges, Late, TimelineWindow); }
+    TestEqual(TEXT("The server keeps the newest controls up to the cap"), Edges.Num(), LDDamageRecap::MaxControls);
+
+    // Many quick hits: the timeline widens its merge until it fits, and the amounts still add up.
+    TArray<FLDDamageSample> Burst;
+    for (int32 Index = 0; Index < 60; ++Index)
+    {
+        LDDamageRecap::Record(Burst, Line(Killer, Source(ELDCombatSourceKind::Card, *FString::Printf(TEXT("card_%02d"), Index)), 100),
+            88000 + 200 * Index, TimelineWindow, 0, 50000, 0);
+    }
+    LDDamageRecap::Timeline(Burst, {}, TimelineDeath, TimelineWindow, TimelineVictim, {}, Hits, Received);
+    int64 BurstP2 = 0;
+    for (const FLDRecapHit& Hit : Hits) { BurstP2 += Hit.HealthP2; }
+    TestTrue(TEXT("A burst above the bound merges into at most MaxHits ticks with nothing lost"), Hits.Num() <= LDDamageRecap::MaxHits
+        && Hits.Num() > 1 && BurstP2 == 6000);
+
+    FLDDeathRecapView View;
+    View.Match = 3;
+    View.Life = 2;
+    View.WindowMs = TimelineWindow;
+    View.MaxHealthP2 = 86000;
+    LDDamageRecap::Timeline(Log, Controls, TimelineDeath, TimelineWindow, TimelineVictim, {Helper}, View.Hits, View.Controls);
+    FString Error;
+    TestTrue(TEXT("A built timeline is valid"), LDDamageRecap::ValidateTimeline(View, Error));
+    FLDDeathRecapView Bad = View;
+    Swap(Bad.Hits[0], Bad.Hits[1]);
+    TestFalse(TEXT("Hits out of order are refused"), LDDamageRecap::ValidateTimeline(Bad, Error));
+    Bad = View;
+    Bad.Controls[0].Kind = uint8(ELDControlKind::Slow);
+    TestFalse(TEXT("A slow is no control of the timeline"), LDDamageRecap::ValidateTimeline(Bad, Error));
+    Bad = View;
+    Bad.MaxHealthP2 = 0;
+    TestFalse(TEXT("Hits without a max health are refused"), LDDamageRecap::ValidateTimeline(Bad, Error));
+    Bad = View;
+    Bad.Hits[0].BeforeMs = TimelineWindow + 1;
+    TestFalse(TEXT("A hit outside the window is refused"), LDDamageRecap::ValidateTimeline(Bad, Error));
+    Bad = View;
+    while (Bad.Hits.Num() <= LDDamageRecap::MaxHits) { const FLDRecapHit Copy = Bad.Hits.Last(); Bad.Hits.Add(Copy); }
+    TestFalse(TEXT("A timeline above its bound is refused"), LDDamageRecap::ValidateTimeline(Bad, Error));
+
+    // Overkill is not health: the line takes the health the hit really took.
+    {
+        TArray<FLDDamageSample> Over;
+        FLDDamageLine Fatal;
+        Fatal.Contender = Killer;
+        Fatal.DamageP2 = 100000;
+        LDDamageRecap::Record(Over, Fatal, TimelineDeath, TimelineWindow, 0, 0, 0, 2000);
+        LDDamageRecap::Timeline(Over, {}, TimelineDeath, TimelineWindow, TimelineVictim, {}, Hits, Received);
+        TestTrue(TEXT("A fatal overkill hit keeps its whole amount but starts the line at the health it took"), Hits.Num() == 1
+            && Hits[0].HealthP2 == 100000 && Hits[0].HealthBeforeP2 == 2000);
+    }
+    // A heal between two merged hits does not inflate where the line starts.
+    {
+        TArray<FLDDamageSample> Healed;
+        FLDDamageLine Bite;
+        Bite.Contender = Killer;
+        Bite.DamageP2 = 8000;
+        LDDamageRecap::Record(Healed, Bite, TimelineDeath - 100, TimelineWindow, 0, 2000, 0, 8000);
+        LDDamageRecap::Record(Healed, Bite, TimelineDeath, TimelineWindow, 0, 2000, 0, 8000);
+        LDDamageRecap::Timeline(Healed, {}, TimelineDeath, TimelineWindow, TimelineVictim, {}, Hits, Received);
+        TestTrue(TEXT("A merged group starts from the pools before its first hit"), Hits.Num() == 1 && Hits[0].HealthBeforeP2 == 10000
+            && Hits[0].HealthP2 == 16000 && Hits[0].HealthAfterP2 == 2000);
+    }
+    // At one timestamp the last committed hit stays last, even when an older group grows into it.
+    {
+        TArray<FLDDamageSample> Same;
+        FLDDamageLine A, B;
+        A.Contender = Killer;
+        A.DamageP2 = 1000;
+        B.Contender = Helper;
+        B.DamageP2 = 1000;
+        LDDamageRecap::Record(Same, A, TimelineDeath - 100, TimelineWindow, 0, 3000, 0, 1000);
+        LDDamageRecap::Record(Same, B, TimelineDeath, TimelineWindow, 0, 2000, 0, 1000);
+        LDDamageRecap::Record(Same, A, TimelineDeath, TimelineWindow, 0, 0, 0, 1000);
+        LDDamageRecap::Timeline(Same, {}, TimelineDeath, TimelineWindow, TimelineVictim, {}, Hits, Received);
+        TestTrue(TEXT("The merged fatal group ends the line at zero"), Hits.Num() == 2 && Hits.Last().Contender == Killer
+            && Hits.Last().HealthAfterP2 == 0);
+    }
+    // Interleaved attackers: the line starts before the earliest hit even when its group ends after another's.
+    {
+        TArray<FLDDamageSample> Mixed;
+        FLDDamageLine A, B;
+        A.Contender = Killer;
+        A.DamageP2 = 1000;
+        B.Contender = Helper;
+        B.DamageP2 = 1000;
+        LDDamageRecap::Record(Mixed, A, TimelineDeath - 200, TimelineWindow, 0, 9000, 0, 1000);
+        LDDamageRecap::Record(Mixed, B, TimelineDeath - 100, TimelineWindow, 0, 8000, 0, 1000);
+        LDDamageRecap::Record(Mixed, A, TimelineDeath, TimelineWindow, 0, 7000, 0, 1000);
+        LDDamageRecap::Timeline(Mixed, {}, TimelineDeath, TimelineWindow, TimelineVictim, {}, Hits, Received);
+        TestTrue(TEXT("The line starts from the pools before the earliest hit"), Hits.Num() == 2 && Hits[0].Contender == Helper
+            && Hits[0].HealthBeforeP2 == 10000);
+    }
+    // A control that ended early (taunt dropped, root cleansed) is cut where it ended.
+    {
+        TArray<FLDControlSample> Cut;
+        FLDControlSample Taunt;
+        Taunt.AtMs = TimelineDeath - 5000;
+        Taunt.DurationMs = 3000;
+        Taunt.Kind = uint8(ELDControlKind::Taunt);
+        LDDamageRecap::RecordControl(Cut, Taunt, TimelineWindow);
+        TestEqual(TEXT("Ending a running taunt cuts it"), LDDamageRecap::EndControls(Cut, uint8(ELDControlKind::Taunt), TimelineDeath - 4000), 1);
+        TestEqual(TEXT("Another kind is left alone"), LDDamageRecap::EndControls(Cut, uint8(ELDControlKind::Root), TimelineDeath - 4000), 0);
+        LDDamageRecap::Timeline({}, Cut, TimelineDeath, TimelineWindow, TimelineVictim, {}, Hits, Received);
+        TestTrue(TEXT("The cut taunt spans only the time it held"), Received.Num() == 1 && Received[0].DurationMs == 1000);
+    }
+    return true;
+}
+
+// The panel of the dead player only: the heading sums the timeline (taken, shield-absorbed, controlled with overlaps once),
+// the chart's line, ticks and spans follow it, its totals match the attacker rows, and the recap travels by a reliable
+// client RPC (the owning connection alone).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDamageRecapTimelineViewTest, "Lockdown.Rules.DamageRecap.TimelineView",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDamageRecapTimelineViewTest::RunTest(const FString& Parameters)
+{
+    TArray<FLDDamageSample> Log;
+    TArray<FLDControlSample> Controls;
+    TimelineFight(Log, Controls);
+    FLDLobbyView Lobby;
+    for (const TPair<FGuid, const TCHAR*>& Each : {TPair<FGuid, const TCHAR*>(TimelineVictim, TEXT("我")),
+        TPair<FGuid, const TCHAR*>(Killer, TEXT("老王")), TPair<FGuid, const TCHAR*>(Helper, TEXT("阿强"))})
+    {
+        FLDLobbyMember& Row = Lobby.Members.AddDefaulted_GetRef();
+        Row.ContenderId = Each.Key;
+        Row.Name = Each.Value;
+    }
+    FLDOwnerState Own;
+    Own.Match = 3;
+    Own.Life = 2;
+    Own.ContenderId = TimelineVictim;
+    Own.LifePhase = ELDLifePhase::Dead;
+    FLDDeathRecapView Recap;
+    Recap.Match = 3;
+    Recap.Life = 2;
+    Recap.WindowMs = TimelineWindow;
+    Recap.Killer = Killer;
+    Recap.Assisters = {Helper};
+    Recap.MaxHealthP2 = 86000;
+    LDDamageRecap::Summarize(Log, TimelineDeath, TimelineWindow, Recap.Lines);
+    LDDamageRecap::Timeline(Log, Controls, TimelineDeath, TimelineWindow, TimelineVictim, Recap.Assisters, Recap.Hits, Recap.Controls);
+
+    const LDHUD::FDamageListView List = LDHUD::DeathRecap(Recap, Own, Lobby, nullptr);
+    TestEqual(TEXT("The heading reads taken, shield-absorbed and controlled time (overlaps once)"), List.Heading,
+        FString(TEXT("近 15 秒　承受 980　护盾吸收 120　被控 2.3 秒")));
+    TestTrue(TEXT("Attacker rows: the killer and the assister tagged, the camp rider last"), List.Rows.Num() == 3
+        && List.Rows[0].StartsWith(TEXT("老王 682")) && List.Rows[0].EndsWith(TEXT("击杀"))
+        && List.Rows[1].StartsWith(TEXT("阿强 238")) && List.Rows[1].EndsWith(LDTerms::Assist) && List.Rows[2].StartsWith(TEXT("monster_rider 60")));
+
+    const LDHUD::FDeathTimelineView Chart = LDHUD::DeathTimeline(Recap, Own, Lobby);
+    int64 LinesP2 = 0;
+    for (const FLDDamageLine& Each : Recap.Lines) { LinesP2 += Each.DamageP2; }
+    TestTrue(TEXT("The chart's totals match the attacker rows"), Chart.bAvailable && Chart.TakenP2 == LinesP2 && Chart.TakenP2 == 98000
+        && Chart.ShieldP2 == 12000 && Chart.ControlledMs == 2300);
+    TestTrue(TEXT("The line starts at the pools the first hit found and ends at zero"), Chart.Steps.Num() == 11
+        && FMath::IsNearlyEqual(Chart.Steps[0].X, 0.f) && FMath::IsNearlyEqual(Chart.Steps[0].Health, 86000.f / 98000.f, 1e-4f)
+        && FMath::IsNearlyEqual(Chart.Steps[0].Shield, 12000.f / 98000.f, 1e-4f)
+        && FMath::IsNearlyEqual(Chart.Steps.Last().X, 1.f) && FMath::IsNearlyEqual(Chart.Steps.Last().Health, 0.f));
+    TestTrue(TEXT("Ticks take the attacker's seat (camp grey); heavy hits carry their amount"), Chart.Ticks.Num() == 10
+        && Chart.Ticks[0].bCamp && Chart.Ticks[0].Seat == INDEX_NONE && Chart.Ticks[0].Label.IsEmpty()
+        && Chart.Ticks[4].Seat == 2 && Chart.Ticks[4].Label == TEXT("-150")
+        && Chart.Ticks[5].Seat == 1 && Chart.Ticks[5].Label == TEXT("-300") && Chart.Ticks.Last().Label == TEXT("-190")
+        && !Chart.Ticks[7].bHeavy);
+    TestTrue(TEXT("Controls are spans with their name and seconds; an unnamed applier has no seat"), Chart.Spans.Num() == 3
+        && Chart.Spans[0].Label == TEXT("定身 1.5秒") && Chart.Spans[0].Seat == 2 && FMath::IsNearlyEqual(Chart.Spans[0].Width, .1f, 1e-4f)
+        && Chart.Spans[1].Label == TEXT("眩晕 0.8秒") && Chart.Spans[1].Seat == 1
+        && Chart.Spans[2].Seat == INDEX_NONE && !Chart.Spans[2].bCamp);
+    TestTrue(TEXT("The axis marks every 5 seconds back to the death"), Chart.Axis.Num() == 4 && Chart.Axis[0].Label == TEXT("-15秒")
+        && Chart.Axis.Last().Label == TEXT("0") && FMath::IsNearlyEqual(Chart.Axis[1].X, 1.f / 3.f, 1e-4f));
+
+    FLDOwnerState NextLife = Own;
+    NextLife.Life = 3;
+    FLDOwnerState Alive = Own;
+    Alive.LifePhase = ELDLifePhase::Alive;
+    TestTrue(TEXT("Another life's or a living player's timeline is never drawn"),
+        !LDHUD::DeathTimeline(Recap, NextLife, Lobby).bAvailable && !LDHUD::DeathTimeline(Recap, Alive, Lobby).bAvailable);
+    FLDDeathRecapView Quiet = Recap;
+    Quiet.Hits.Reset();
+    Quiet.Controls.Reset();
+    TestFalse(TEXT("A recap without hits or controls draws no chart"), LDHUD::DeathTimeline(Quiet, Own, Lobby).bAvailable);
+    const UFunction* Rpc = ALDPlayerController::StaticClass()->FindFunctionByName(TEXT("ClientDeathRecap"));
+    TestTrue(TEXT("The recap, timeline included, is a reliable client RPC to the owning connection only"),
+        Rpc && Rpc->HasAllFunctionFlags(FUNC_Net | FUNC_NetClient | FUNC_NetReliable) && !Rpc->HasAnyFunctionFlags(FUNC_NetMulticast));
     return true;
 }
 }

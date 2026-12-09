@@ -1,6 +1,7 @@
 #include "Combat/LDCombatDirector.h"
 #include "Core/LDLog.h"
 #include "Combat/LDCombatSourceRules.h"
+#include "Combat/LDControlRules.h"
 #include "Combat/LDTacticalRules.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
@@ -41,11 +42,17 @@ void ALDCombatDirector::AppendObservedStatuses(const ALDCharacter& Actor, int64 
     int64 BoostUntil=0;
     for (const auto& Bonus : Body->TimedBonuses) { if (Bonus.ExpiresAtMs>NowMs) { BoostUntil=FMath::Max(BoostUntil,Bonus.ExpiresAtMs); } }
     if (BoostUntil>0) { Out.Add({uint8(ELDDemoStatusId::StatBoost),1,BoostUntil}); }
-    // Disarm and stun are public control cues like Root (latest remaining deadline); the empowerment stays private.
+    // Disarm and stun are public control cues like Root (latest remaining deadline).
     if (const int64 DisarmUntil=LDTactical::ActiveRootUntilMs(Body->Disarms,NowMs); DisarmUntil>0)
     { Out.Add({uint8(ELDDemoStatusId::Disarm),1,DisarmUntil}); }
     if (const int64 StunUntil=LDTactical::ActiveRootUntilMs(Body->Stuns,NowMs); StunUntil>0)
     { Out.Add({uint8(ELDDemoStatusId::Stun),1,StunUntil}); }
+    // PO 2026-12-09: a taunt and a stored empowered basic are public too (the latest pending package's deadline); who
+    // taunts stays in the owner's own view only.
+    if (LDControl::IsTaunted(Body->Taunt,NowMs)) { Out.Add({uint8(ELDDemoStatusId::Taunt),1,Body->Taunt->ExpiresAtMs}); }
+    int64 EmpoweredUntil=0;
+    for (const FLDCombatEmpower& Package : Body->Empowers) { if (Package.ExpiresAtMs>NowMs) { EmpoweredUntil=FMath::Max(EmpoweredUntil,Package.ExpiresAtMs); } }
+    if (EmpoweredUntil>0) { Out.Add({uint8(ELDDemoStatusId::Empowered),1,EmpoweredUntil}); }
     // #112: knockback is a public cue too.
     AppendMechanicsStatuses(*Body,NowMs,Out);
     // #147: silence, breach x stacks (status exposed) and burn x stacks.

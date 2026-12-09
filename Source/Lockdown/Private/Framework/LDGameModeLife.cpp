@@ -526,7 +526,7 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     if (bRestLife) { PendingPhasePlacement.Add(Fact.Key.Victim.EntityId); }
     // Spec §10.4: a field death chooses its next spot among the drawn candidates on the death screen.
     // App Spec §2.2: a final death chooses among the route respawns the same way.
-    if (!TestMode && !bRestLife && RespawnAt > 0) { OpenSpawnChoice(Id, Life->Life, Fact.OccurredAtMs); }
+    if (!TestMode && !bRestLife && RespawnAt > 0) { OpenSpawnChoice(Id, Life->Life, Fact.OccurredAtMs, RespawnAt); }
     // Spec §10.4: a trending contender's death pays its killer and assisters the bounty (latched before LeaderDied clears LeaderNotice).
     if (bTrendingDeath) { BountyDeaths.Add(Fact.Key); }
     Life->Body = {};

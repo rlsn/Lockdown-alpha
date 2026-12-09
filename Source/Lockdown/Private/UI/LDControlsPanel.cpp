@@ -286,7 +286,8 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
         auto* Canvas=Tree->ConstructWidget<UCanvasPanel>();Tree->RootWidget=Canvas;
         // The world keeps running under Settings (MOVEMENT_INPUT_AND_CAMERA input ownership); the scrim only separates the page from it.
         auto* Scrim=Tree->ConstructWidget<UBorder>();Scrim->SetBrush(FSlateColorBrush(FLinearColor::White));Scrim->SetBrushColor(ScrimColor);
-        Scrim->SetVisibility(ESlateVisibility::HitTestInvisible);
+        // The HUD stays drawn under the scrim; the scrim takes the pointer so nothing under it is clicked.
+        Scrim->SetVisibility(ESlateVisibility::Visible);
         auto* ScrimSlot=Canvas->AddChildToCanvas(Scrim);ScrimSlot->SetAnchors(FAnchors(0,0,1,1));ScrimSlot->SetOffsets(FMargin(0));
         auto* Main=Tree->ConstructWidget<UVerticalBox>();
         // A fixed reading width centred on any desktop aspect; the height follows the window and each page scrolls.
@@ -309,6 +310,8 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
             auto* Column=Tree->ConstructWidget<UVerticalBox>();Column->AddChildToVerticalBox(Tab);
             Column->AddChildToVerticalBox(Strip(Tree,3,FLinearColor::Transparent,Part(Categories[Index].Tab,TEXT("Line"))));
             Tabs->AddChildToHorizontalBox(Column)->SetPadding(FMargin(0,0,4,0));
+            // The hit-feel tuning page is a development tool: a shipping build has no 特效 tab.
+            if(UE_BUILD_SHIPPING&&Target==ECategory::Effects){Column->SetVisibility(ESlateVisibility::Collapsed);}
         }
         Main->AddChildToVerticalBox(Strip(Tree,1,HairlineColor));
 
@@ -444,6 +447,13 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
                 auto* KeyBox=Tree->ConstructWidget<USizeBox>();KeyBox->SetMinDesiredWidth(KeyWidth);KeyBox->SetContent(Key);
                 BindingKeys.Add(Key);
                 BindingNotes.Add(AddRow(Tree,Content,Binding.Label,TEXT(""),KeyBox,true));
+                // The playtest mark is a development tool: its row is not offered in a shipping build.
+                if(UE_BUILD_SHIPPING&&Id==TEXT("Mark"))
+                {
+                    // The row and the hairline under it.
+                    const int32 RowIndex=Content->GetChildIndex(RowOf(BindingNotes.Last()));
+                    for(int32 At=RowIndex;RowIndex!=INDEX_NONE&&At<=RowIndex+1;++At){Show(Content->GetChildAt(At),false);}
+                }
             }
             AddPage(Scroll);
         }
@@ -632,7 +642,8 @@ void ULDControlsPanel::PopulatePreferences()
     SetSwitch(WidgetTree,TEXT("ToggleNetworkDiagnostics"),Applied.bShowNetworkDiagnostics);
     SetSwitch(WidgetTree,TEXT("ToggleFPS"),Applied.bShowFPS);
     SetSwitch(WidgetTree,TEXT("ToggleArtPerformance"),bArtPerformance);
-    if(ArtPerformanceRow){Show(ArtPerformanceRow,PC->HUDUI&&!PC->HUDUI->IsFrozenForTeardown());}
+    // A development diagnostic: never in a shipping build.
+    if(ArtPerformanceRow){Show(ArtPerformanceRow,!UE_BUILD_SHIPPING&&PC->HUDUI&&!PC->HUDUI->IsFrozenForTeardown());}
     SetSwitch(WidgetTree,TEXT("ToggleCameraShake"),Applied.bCameraShake);
     SetSwitch(WidgetTree,TEXT("ToggleColorblind"),Applied.bColorblindMode);
     for(int32 Bus=0;Bus<int32(ELDAudioBus::Count);++Bus)
@@ -641,7 +652,7 @@ void ULDControlsPanel::PopulatePreferences()
     Find(WidgetTree,TEXT("UseRecommendedCameraZoom"))->SetIsEnabled(Applied.Zoom!=LDCamera::DefaultArmLength);
     SetNote(FollowNote,FString::Printf(TEXT("对局中按 %s 切换"),*Applied.Label(TEXT("Follow"))),LDHUDStyle::TextSecondary);
     const float Pan=Applied.GetCameraPanCmPerSec();
-    SetStepper(WidgetTree,TEXT("SlowerCameraPan"),TEXT("FasterCameraPan"),TEXT("CameraPanValue"),FString::Printf(TEXT("%.0f cm/s"),Pan),
+    SetStepper(WidgetTree,TEXT("SlowerCameraPan"),TEXT("FasterCameraPan"),TEXT("CameraPanValue"),FString::Printf(TEXT("%.0f 米/秒"),Pan/100.f),
         Pan>ULDControlSettings::MinCameraPanCmPerSec,Pan<ULDControlSettings::MaxCameraPanCmPerSec);
     MarkChosen(Find(WidgetTree,TEXT("TextScale100")),Applied.TextScale<=1,RestStyle);
     MarkChosen(Find(WidgetTree,TEXT("TextScale125")),Applied.TextScale>1,RestStyle);
@@ -711,8 +722,13 @@ void ULDControlsPanel::PopulateFooter()
     FooterActions(bShownRetrySave,bShownRecover);
     Show(Find(WidgetTree,TEXT("RetryLocalSave")),bShownRetrySave);
     Show(Find(WidgetTree,TEXT("RecoverLocalSettings")),bShownRecover);
-    Find(WidgetTree,TEXT("ResetCategoryDefaults"))->SetIsEnabled(Category==ECategory::Effects?!LDHitFeel::IsAllDefault()
-        :SettingsInstance.Get()&&(Category!=ECategory::Display||bDisplayAvailable));
+    // A reset that cannot run says why under the pointer.
+    const FString ResetWhy=Category==ECategory::Effects?(LDHitFeel::IsAllDefault()?TEXT("本页已经是默认值"):TEXT(""))
+        :!SettingsInstance.Get()?TEXT("本地设置不可用")
+        :Category==ECategory::Display&&!bDisplayAvailable?TEXT("画面设置现在改不了"):TEXT("");
+    UButton* ResetButton=Find(WidgetTree,TEXT("ResetCategoryDefaults"));
+    ResetButton->SetIsEnabled(ResetWhy.IsEmpty());
+    if(!ResetButton->GetToolTipText().ToString().Equals(ResetWhy,ESearchCase::CaseSensitive)){ResetButton->SetToolTipText(FText::FromString(ResetWhy));}
 }
 
 void ULDControlsPanel::ChangePreference(TFunction<void(ULDControlSettings&)> Change)
@@ -1299,6 +1315,8 @@ void ULDControlsPanel::NativeTick(const FGeometry& Geometry,float Delta)
 FReply ULDControlsPanel::CaptureKey(FKey Key)
 {
     if(Key==EKeys::Escape){EndCapture();return FReply::Handled();}
+    // A chord action keeps its modifier (Alt+ / Shift+): pressing the modifier itself while capturing waits for the key.
+    if(Key.IsModifierKey()&&ULDControlSettings::ChordOf(Capture)!=ELDKeyChord::None){return FReply::Handled();}
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(!PC||!PC->Controls){return FReply::Handled();}
     FString Error,SwappedLabel;auto* Draft=PC->Controls->CreateDraft();

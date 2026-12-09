@@ -84,6 +84,8 @@ namespace LDUIPaint
         bool bHovered=false;
         bool bPressed=false;
         bool bEnabled=true;
+        // Keyboard or navigation focus (not a mouse click's): a white ring just outside the face.
+        bool bFocused=false;
         FLinearColor Tint=FLinearColor::Transparent;
         // The opacity inherited from the widget tree (render opacity and fading parents).
         float Fade=1.f;

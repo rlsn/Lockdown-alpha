@@ -76,6 +76,9 @@ public:
     TFunction<uint64(const FLDBuildCommand&,ELDGrowthReason&)> SubmitBuild;
     TFunction<uint64()> PeekRequestId;
     TFunction<void(const FString&)> Notify;
+    // Refusals (nothing was sent or the server turned it down); unbound, they go through Notify.
+    TFunction<void(const FString&)> NotifyRefusal;
+    void TellRefusal(const FString& Text) const;
     TFunction<void(const FLDBuildReceipt&)> AllocationApplied;
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;

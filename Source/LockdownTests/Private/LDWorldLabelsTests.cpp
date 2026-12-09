@@ -104,7 +104,7 @@ bool FLDWorldLabelsContenderNameTest::RunTest(const FString& Parameters)
     const FString Roster=LDHUD::RosterName(Lobby,Unlisted.ContenderId);
     const LDWorldLabels::FLabel Missing=LDWorldLabels::Build(Unlisted,Roster,&Content,10.);
     TestTrue(TEXT("A contender the public roster does not list gets an empty name, never an invented or placeholder one"),Roster.IsEmpty()&&Missing.Name.IsEmpty()&&Missing.bContender);
-    TestEqualSensitive(TEXT("The unlisted contender's public statuses are still labelled"),Missing.Status,WorldLabelName(TEXT("respawn_protection"))+TEXT(" 2.0s"));
+    TestEqualSensitive(TEXT("The unlisted contender's public statuses are still labelled"),Missing.Status,WorldLabelName(TEXT("respawn_protection"))+TEXT(" 2.0 秒"));
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsCampMemberNameTest,"Lockdown.Rules.WorldLabels.CampMemberName",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -132,19 +132,19 @@ bool FLDWorldLabelsStatusLineTest::RunTest(const FString& Parameters)
     const FLDDemoContentDefinitions Content=WorldLabelFixtureContent();
     auto Status=[&Content](const FLDObservedUnitView& Unit,double SampledAtServerSec){return LDWorldLabels::Build(Unit,TEXT("玩家甲"),&Content,SampledAtServerSec).Status;};
     FLDObservedUnitView Rival=WorldLabelRival();Rival.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::RespawnProtection,11401));
-    TestEqualSensitive(TEXT("Respawn protection shows its remaining time rounded up to a tenth"),Status(Rival,10.),WorldLabelName(TEXT("respawn_protection"))+TEXT(" 1.5s"));
+    TestEqualSensitive(TEXT("Respawn protection shows its remaining time rounded up to a tenth"),Status(Rival,10.),WorldLabelName(TEXT("respawn_protection"))+TEXT(" 1.5 秒"));
     Rival.Statuses[0].ExpiresAtServerMs=11400;
-    TestEqualSensitive(TEXT("An exact tenth is not rounded further"),Status(Rival,10.),WorldLabelName(TEXT("respawn_protection"))+TEXT(" 1.4s"));
+    TestEqualSensitive(TEXT("An exact tenth is not rounded further"),Status(Rival,10.),WorldLabelName(TEXT("respawn_protection"))+TEXT(" 1.4 秒"));
     Rival.Statuses[0].ExpiresAtServerMs=10001;
-    TestEqualSensitive(TEXT("A live protection never reads zero"),Status(Rival,10.),WorldLabelName(TEXT("respawn_protection"))+TEXT(" 0.1s"));
+    TestEqualSensitive(TEXT("A live protection never reads zero"),Status(Rival,10.),WorldLabelName(TEXT("respawn_protection"))+TEXT(" 0.1 秒"));
     Rival.Statuses[0].ExpiresAtServerMs=11500;
-    TestEqualSensitive(TEXT("The remainder counts from the frame's own authority sample"),Status(Rival,10.25),WorldLabelName(TEXT("respawn_protection"))+TEXT(" 1.3s"));
+    TestEqualSensitive(TEXT("The remainder counts from the frame's own authority sample"),Status(Rival,10.25),WorldLabelName(TEXT("respawn_protection"))+TEXT(" 1.3 秒"));
     FLDObservedUnitView Mixed=WorldLabelRival();
     Mixed.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::Root,12500));
     Mixed.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::Shield,11000,2));
     Mixed.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::RespawnProtection,11401));
     const FString MixedLine=Status(Mixed,10.);
-    TestEqualSensitive(TEXT("Public statuses keep frame order with approved names, stacks and remaining time"),MixedLine,WorldLabelName(TEXT("root"))+TEXT(" 2.5s · ")+WorldLabelName(TEXT("shield"))+TEXT(" ×2 1.0s · ")+WorldLabelName(TEXT("respawn_protection"))+TEXT(" 1.5s"));
+    TestEqualSensitive(TEXT("Public statuses keep frame order with approved names, stacks and remaining time"),MixedLine,WorldLabelName(TEXT("root"))+TEXT(" 2.5 秒 · ")+WorldLabelName(TEXT("shield"))+TEXT(" ×2 1.0 秒 · ")+WorldLabelName(TEXT("respawn_protection"))+TEXT(" 1.5 秒"));
     TestEqualSensitive(TEXT("The label reads exactly like the target card's status line"),TEXT("状态：")+MixedLine,LDHUD::ObservedCard(Mixed,TEXT("玩家甲"),&Content,10.).Statuses);
     const LDWorldLabels::FLabel MixedLabel=LDWorldLabels::Build(Mixed,TEXT("玩家甲"),&Content,10.);
     FString Joined;for(const LDWorldLabels::FLabel::FStatusPart& Part:MixedLabel.StatusParts){Joined+=(Joined.IsEmpty()?TEXT(""):TEXT(" · "))+Part.Text;}
@@ -154,7 +154,7 @@ bool FLDWorldLabelsStatusLineTest::RunTest(const FString& Parameters)
     FLDObservedUnitView Camp=WorldLabelCampMember(ELDDemoMonsterId::MonsterScavenger);Camp.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::CampReturning,0));
     TestEqualSensitive(TEXT("An untimed status shows just its approved name"),Status(Camp,10.),WorldLabelName(TEXT("camp_returning")));
     Camp.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::Root,10800));
-    TestEqualSensitive(TEXT("Untimed and timed statuses share one line in frame order"),Status(Camp,10.),WorldLabelName(TEXT("camp_returning"))+TEXT(" · ")+WorldLabelName(TEXT("root"))+TEXT(" 0.8s"));
+    TestEqualSensitive(TEXT("Untimed and timed statuses share one line in frame order"),Status(Camp,10.),WorldLabelName(TEXT("camp_returning"))+TEXT(" · ")+WorldLabelName(TEXT("root"))+TEXT(" 0.8 秒"));
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDWorldLabelsWhitelistTest,"Lockdown.Rules.WorldLabels.Whitelist",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -166,7 +166,7 @@ bool FLDWorldLabelsWhitelistTest::RunTest(const FString& Parameters)
     FLDObservedUnitView Rival=WorldLabelRival();Rival.Statuses.Add(WorldLabelStatus(ELDDemoStatusId::Root,12500));
     const LDWorldLabels::FLabel Label=LDWorldLabels::Build(Rival,TEXT("玩家甲"),&Content,10.);
     const FString Shown=Label.Name+TEXT("\n")+Label.Status;
-    TestEqualSensitive(TEXT("A label's text is the name and the public statuses only"),Shown,TEXT("玩家甲\n")+WorldLabelName(TEXT("root"))+TEXT(" 2.5s"));
+    TestEqualSensitive(TEXT("A label's text is the name and the public statuses only"),Shown,TEXT("玩家甲\n")+WorldLabelName(TEXT("root"))+TEXT(" 2.5 秒"));
     for(const TCHAR* Private:{TEXT("等级"),LDTerms::Health,LDTerms::Momentum,TEXT("空槽"),TEXT("451"),TEXT("600"),TEXT("120"),TEXT("200"),LDTerms::Experience,TEXT("冷却"),TEXT("技能")})
     {TestFalse(FString::Printf(TEXT("A world label shows no non-whitelisted field: %s"),Private),Shown.Contains(Private,ESearchCase::CaseSensitive));}
     TestTrue(TEXT("Beside its text a label carries only the level, the health fraction and shield presence"),

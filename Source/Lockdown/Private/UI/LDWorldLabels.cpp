@@ -85,6 +85,8 @@ const FLinearColor WorldEnemyHPFill=FLinearColor(FColor(0xE0,0x31,0x31));
 const FLinearColor WorldEnemyHPColorblind=FLinearColor(FColor(0xF9,0x73,0x16));
 const FLinearColor WorldCampHPFill=FLinearColor(FColor(0xB8,0x3B,0x3B));
 const FLinearColor WorldBossFrameInk=FLinearColor(FColor(0xD9,0x77,0x06));
+// The Boss's name keeps its own red; camp names take their growth band (LDHUDStyle::CampBandInk).
+const FLinearColor WorldBossNameInk(1.f,.30f,.22f);
 const FLinearColor WorldMomentumFill=FLinearColor(FColor(0xF5,0x9E,0x0B));
 const FLinearColor WorldShieldFill=FLinearColor(FColor(0x00,0xC7,0xFF));
 const FLinearColor WorldShieldRim=FLinearColor(FColor(0x00,0xC7,0xFF));
@@ -162,6 +164,9 @@ LDWorldLabels::FLabel LDWorldLabels::Build(const FLDObservedUnitView& Unit,const
             // FL-03: a camp that grew since the opening says by how many stages (the rules page gives each stage's numbers).
             const int32 Stage=LDHUD::CampStageOf(Content,*Monster,ELDCampAffix(Unit.CampAffix),Unit.bPeddler,Unit.Health.MaxP2);
             if(Stage>0){Label.Name+=FString::Printf(TEXT(" · 强化 %d 级"),Stage);}
+            Label.CampStage=int8(FMath::Clamp(Stage,-1,int32(MAX_int8)));
+            // The stage band colours the label; the tier shows as diamonds before the name.
+            Label.Name=LDHUDStyle::CampTierMark(uint8(Monster->Tier))+Label.Name;
         }
     }
     // As on the target card (LDHUD::ResourceP2), health without a known maximum or with a malformed current is unknown:
@@ -748,6 +753,7 @@ void ULDWorldLabels::NativeTick(const FGeometry& Geometry,float Delta)
 int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlateRect& C,FSlateWindowElementList& E,int32 L,const FWidgetStyle& S,bool Enabled) const
 {
     const int32 Base=Super::NativePaint(A,G,C,E,L,S,Enabled);
+    SitePlates.Reset();
     UWorld* World=GetWorld();
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     const ALDGameState* Public=World&&!World->bIsTearingDown?World->GetGameState<ALDGameState>():nullptr;
@@ -795,6 +801,9 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     const FLDDemoContentDefinitions* Content=DisplayContent?&DisplayContent->Get():nullptr;
     // 补刀: for a holder of the strength first tier (the own tiers only), a camp member's bar turns gold below the share of
     // its maximum where the basic attack is certain to crit. 掏兜: the own live stacks on a carrier ride over his bar.
+    // A camp's danger band: its own stage read from its health, else the stage every camp of this field segment has.
+    const int32 StandingStage=Public?LDHUD::StandingCampStage(Content?&Content->Parameters:nullptr,Public->PublicMatch.Timeline):INDEX_NONE;
+    const auto CampBandOf=[StandingStage](const LDWorldLabels::FLabel& Each){return LDHUDStyle::CampBand(Each.CampStage>=0?int32(Each.CampStage):StandingStage);};
     int64 FinisherBp=0;
     if(const FLDProgressionView* Progression=Content?PC->ReadOwnProgression():nullptr;Progression&&Progression->bValid
         &&LDMilestones::TiersOf(Content->Parameters.Milestone,LDHUD::OwnMilestonePoints(*Progression,*Content)).Has(ELDMilestoneStat::Strength,1))
@@ -813,7 +822,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     {FSlateDrawElement::MakeRotatedBox(E,Base+Layer,G.ToPaintGeometry(FVector2f(Edge,Edge),FSlateLayoutTransform(At-FVector2f(Edge*.5f,Edge*.5f))),White,ESlateDrawEffect::None,UE_PI*.25f,TOptional<FVector2f>(),FSlateDrawElement::RelativeToElement,Tint);};
     auto DrawSegmentedBar=[&](float BarLeft,float BarTop,float BarW,float BarH,int64 CurrentHPP2,int64 MaxHPP2,int64 ShieldP2,
         const FLinearColor& HPFill,const LDWorldLabels::FBarTrailState& Trail,bool bHasMomentum,float MomentumFrac,
-        const FLinearColor* AccentFrame,bool bEmpowerReady=false)
+        const FLinearColor* AccentFrame,bool bEmpowerReady=false,float AccentWidth=1.f,const FLinearColor& AccentGlow=FLinearColor::Transparent)
     {
         const float ShakeAge=float(UiNow-Trail.LastShakeAtSec);
         const float ShakeOffset=(ShakeAge>=0.f&&ShakeAge<.14f)?3.5f*(1.f-ShakeAge/.14f)*FMath::Sin(ShakeAge*95.f):0.f;
@@ -822,7 +831,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         const float TotalInnerH=BarH+(bHasMomentum?ContenderMomentumHeight+1.f:0.f);
         if(AccentFrame)
         {
-            Box(1,FVector2f(X0-2.5f,BarTop-2.5f),FVector2f(BarW+5.f,TotalInnerH+5.f),*AccentFrame);
+            // The accent shows AccentWidth outside the dark rim; a camp's top band also glows (LDHUDStyle::CampBandGlow).
+            const float AccentOut=1.5f+AccentWidth;
+            if(AccentGlow.A>0.f)
+            {
+                LDUIPaint::Halo(E,Base,G,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(X0-AccentOut,BarTop-AccentOut),FVector2D(X0+BarW+AccentOut,BarTop+TotalInnerH+AccentOut)),1.f,AccentGlow,10.f);
+            }
+            Box(1,FVector2f(X0-AccentOut,BarTop-AccentOut),FVector2f(BarW+2.f*AccentOut,TotalInnerH+2.f*AccentOut),*AccentFrame);
         }
         Box(1,FVector2f(X0-1.5f,BarTop-1.5f),FVector2f(BarW+3.f,TotalInnerH+3.f),bRimFlash?FLinearColor::White:WorldOuterRim);
         Box(2,FVector2f(X0,BarTop),FVector2f(BarW,BarH),LDHUDStyle::BarTrack);
@@ -1570,7 +1585,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const float BarLeft=CentreX-Dim.X*.5f;
             const float BarTop=Bottom-TotalInnerH-1.5f;
             const bool bBoss=Label.CampTier==int8(ELDDemoCampTier::Boss)||Label.CreatureId==uint8(ELDDemoMonsterId::MonsterDean);
-            const FLinearColor TierAccent=bBoss?WorldBossFrameInk:(Label.CampTier>=0?LDHUDStyle::CampTierInk(uint8(Label.CampTier)):FLinearColor::Transparent);
+            const int32 BarBand=bBoss||Label.CampTier<0?0:CampBandOf(Label);
+            const FLinearColor TierAccent=bBoss?WorldBossFrameInk:(Label.CampTier>=0?LDHUDStyle::CampBandInk(BarBand):FLinearColor::Transparent);
             const bool bFinisher=!Label.bContender&&FinisherBp>0&&Entry.MaxHPP2>0&&Entry.CurrentHPP2>0
                 &&Entry.CurrentHPP2<LDMilestones::ShareP2(Entry.MaxHPP2,FinisherBp);
             const FLinearColor HPFill=!Label.bContender?(bFinisher?LDBroadcast::Gold:WorldCampHPFill):Label.bPeaceful?LDHUDStyle::PeacefulHealth
@@ -1579,7 +1595,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const FLinearColor TargetFrame=Entry.Carrier.IsEmpty()?FLinearColor::White:LDBroadcast::Gold;
             DrawSegmentedBar(BarLeft,BarTop,Dim.X,Dim.Y,Entry.CurrentHPP2,Entry.MaxHPP2,Entry.ShieldP2,
                 HPFill,Entry.TrailSnapshot,Entry.bHasMomentum,Entry.MomentumFrac,
-                (bBoss||Label.CampTier>=0)?&TierAccent:bTargetFrame?&TargetFrame:nullptr,Entry.bEmpowerReady);
+                (bBoss||Label.CampTier>=0)?&TierAccent:bTargetFrame?&TargetFrame:nullptr,Entry.bEmpowerReady,
+                !bBoss&&Label.CampTier>=0?LDHUDStyle::CampBandFrame(BarBand):1.f,!bBoss&&Label.CampTier>=0?LDHUDStyle::CampBandGlow(BarBand):FLinearColor::Transparent);
             float RightTag=BarLeft+Dim.X+8.f;
             if(!Entry.Carrier.IsEmpty())
             {
@@ -1623,7 +1640,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         if(!Label.Name.IsEmpty())
         {
             const FLinearColor Ink=Label.bContender?(Label.Presentation<8?LDBroadcast::SeatInk(Label.Presentation):WorldLabelContenderInk)
-                :Label.CampTier>=0?LDHUDStyle::CampTierInk(uint8(Label.CampTier)):WorldLabelCampInk;
+                :Label.CampTier==int8(ELDDemoCampTier::Boss)?WorldBossNameInk
+                :Label.CampTier>=0?LDHUDStyle::CampBandInk(CampBandOf(Label)):WorldLabelCampInk;
             Line(Label.Name,Label.bContender?ContenderFont:CampFont,Ink,CentreX,Bottom);
         }
         if(const int32 Count=Entry.MarkOrder.Num()+(Entry.HiddenMarks>0?1:0);Count>0)
@@ -1686,15 +1704,16 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const FVector OwnAt=IsValid(OwnBody)?OwnBody->PresentedLocation():(PC->GetPawn()?PC->GetPawn()->GetActorLocation():FVector::ZeroVector);
             TArray<FBox2D> EdgeAvoid;
             for(const FSlateRect& Area:HudReserved){EdgeAvoid.Emplace(FVector2D(Area.Left,Area.Top),FVector2D(Area.Right,Area.Bottom));}
-            const auto EdgeMark=[&](const FVector& SiteCm,const TCHAR* Glyph,const FLinearColor& Ink,int64 LeftMs)
+            const auto EdgeMark=[&](const FVector& SiteCm,const TCHAR* Glyph,const FLinearColor& Ink,int64 LeftMs,const FLinearColor* GlyphFill=nullptr,const FLinearColor* Rim=nullptr)
             {
                 FVector2D Screen;
                 const bool bFront=Projector.Project(SiteCm,Screen);
                 FVector2f To(float(Screen.X)*ToLocalX-Size.X*.5f,float(Screen.Y)*ToLocalY-Size.Y*.5f);
                 if(!bFront){To=-To;}
                 if(To.IsNearlyZero()){return;}
-                const FString Far=FString::Printf(TEXT("%.0f m"),FVector::Dist2D(OwnAt,SiteCm)/100.);
-                const FString Seconds=LeftMs>0?FString::Printf(TEXT("%lld"),(LeftMs+999)/1000):FString();
+                const FString Far=FString::Printf(TEXT("%.0f 米"),FVector::Dist2D(OwnAt,SiteCm)/100.);
+                // m:ss, so the time never reads as a second distance next to the metres.
+                const FString Seconds=LeftMs>0?LDHUD::Clock(LeftMs):FString();
                 const FVector2f FarExt=LDRingPaint::MeasureKept(Far,FigureFont),SecExt=LDRingPaint::MeasureKept(Seconds,FigureFont),GlyphExt=LDRingPaint::MeasureKept(Glyph,GlyphFont);
                 const float Side=FMath::RoundToFloat(32.f*TextScale);
                 const float W=Side+10.f+(Seconds.IsEmpty()?0.f:SecExt.X+12.f)+FarExt.X+12.f;
@@ -1705,9 +1724,11 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 FSlateDrawElement::MakeLines(E,Base+4,G.ToPaintGeometry(),{Tip+Dir*14.f,Tip-Dir*10.f+Across*14.f,Tip-Dir*10.f-Across*14.f,Tip+Dir*14.f},
                     ESlateDrawEffect::None,LDBroadcast::Orange,true,4.f);
                 const FVector2f At(FMath::RoundToFloat(Centre.X-W*.5f),FMath::RoundToFloat(Centre.Y-Side*.5f));
+                SitePlates.Emplace(FVector2D(At)-FVector2D(3.5,3.5),FVector2D(At)+FVector2D(W+3.5f,Side+3.5f));
+                if(Rim){Box(1,At-FVector2f(3.5f,3.5f),FVector2f(W+7.f,Side+7.f),*Rim);}
                 Box(1,At-FVector2f(1.5f,1.5f),FVector2f(W+3.f,Side+3.f),WorldOuterRim);
                 Box(2,At,FVector2f(W,Side),FLinearColor(.02f,.035f,.055f,.92f));
-                Box(3,At,FVector2f(Side,Side),Ink);
+                Box(3,At,FVector2f(Side,Side),GlyphFill?*GlyphFill:Ink);
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(GlyphExt,FSlateLayoutTransform(At+FVector2f((Side-GlyphExt.X)*.5f,(Side-GlyphExt.Y)*.5f))),Glyph,GlyphFont,
                     ESlateDrawEffect::None,FLinearColor(FColor(0x0A,0x0C,0x10)));
                 float TX=At.X+Side+10.f;
@@ -1726,7 +1747,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 return X>=0.f&&Y>=0.f&&X<=Size.X&&Y<=Size.Y;
             };
             const auto Plate=[&](const FVector& SiteCm,const TCHAR* Glyph,const TCHAR* Name,const FLinearColor& Ink,int64 LeftMs,float Progress,const FLinearColor& ProgressInk,
-                LDHUD::EChannelShield Hold=LDHUD::EChannelShield::None,const FLinearColor* ZoneRim=nullptr)
+                LDHUD::EChannelShield Hold=LDHUD::EChannelShield::None,const FLinearColor* ZoneRim=nullptr,const FLinearColor* GlyphFill=nullptr,
+                const FLinearColor& Glow=FLinearColor::Transparent)
             {
                 FVector2D Screen;
                 // High enough to clear the own bars and status row when the own body stands on the site.
@@ -1737,11 +1759,14 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const FVector2f NameExt=LDRingPaint::MeasureKept(Name,NameFont),GlyphExt=LDRingPaint::MeasureKept(Glyph,GlyphFont),SecondsExt=LDRingPaint::MeasureKept(Seconds,FigureFont);
                 const float W=Side+10.f+NameExt.X+(Seconds.IsEmpty()?0.f:12.f+SecondsExt.X)+12.f;
                 const FVector2f At(FMath::RoundToFloat(X-W*.5f),FMath::RoundToFloat(Y-Side));
+                // The plate with its rims and, when shown, the progress bar under it.
+                SitePlates.Emplace(FVector2D(At)-FVector2D(3.5,3.5),FVector2D(At)+FVector2D(W+3.5f,Side+(Progress>=0.f?12.f:3.5f)));
                 // 画地: the own zone counts on this circle, so its plate is ruled in the own seat ink.
+                if(Glow.A>0.f){LDUIPaint::Halo(E,Base,G,LDUIPaint::EShape::Rounded,FBox2D(FVector2D(At)-FVector2D(3.5,3.5),FVector2D(At)+FVector2D(W+3.5f,Side+3.5f)),1.f,Glow,12.f);}
                 if(ZoneRim){Box(1,At-FVector2f(3.5f,3.5f),FVector2f(W+7.f,Side+7.f),*ZoneRim);}
                 Box(1,At-FVector2f(1.5f,1.5f),FVector2f(W+3.f,Side+3.f),WorldOuterRim);
                 Box(2,At,FVector2f(W,Side),FLinearColor(.02f,.035f,.055f,.92f));
-                Box(3,At,FVector2f(Side,Side),Ink);
+                Box(3,At,FVector2f(Side,Side),GlyphFill?*GlyphFill:Ink);
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(GlyphExt,FSlateLayoutTransform(At+FVector2f((Side-GlyphExt.X)*.5f,(Side-GlyphExt.Y)*.5f))),Glyph,GlyphFont,
                     ESlateDrawEffect::None,FLinearColor(FColor(0x0A,0x0C,0x10)));
                 FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(NameExt,FSlateLayoutTransform(At+FVector2f(Side+10.f,(Side-NameExt.Y)*.5f))),Name,NameFont,
@@ -1832,14 +1857,18 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             {
                 const FLDCommissionView& Commission=Own.Pacing.Commission;
                 const FLinearColor Ink=LDHUD::CommissionColor();
+                // The glyph square takes the camps' growth band; the teal rim and time stay the commission's.
+                const int32 CommissionBand=LDHUDStyle::CampBand(StandingStage);
+                const FLinearColor BandInk=LDHUDStyle::CampBandInk(CommissionBand);
                 const FLDCommissionCampView* Nearest=nullptr;
                 for(const FLDCommissionCampView& Camp:Commission.Camps)
                 {
                     if(Camp.bDone||Camp.bVoid){continue;}
-                    Plate(Camp.PositionCm,LDTerms::CommissionGlyph,Camp.bElite?LDTerms::CommissionEliteCamp:LDTerms::CommissionMidCamp,Ink,Commission.EndsAtT-T,-1.f,Ink);
+                    Plate(Camp.PositionCm,LDTerms::CommissionGlyph,Camp.bElite?LDTerms::CommissionEliteCamp:LDTerms::CommissionMidCamp,Ink,Commission.EndsAtT-T,-1.f,Ink,
+                        LDHUD::EChannelShield::None,&Ink,&BandInk,LDHUDStyle::CampBandGlow(CommissionBand));
                     if(!OnScreen(Camp.PositionCm)&&(!Nearest||FVector::DistSquared2D(OwnAt,Camp.PositionCm)<FVector::DistSquared2D(OwnAt,Nearest->PositionCm))){Nearest=&Camp;}
                 }
-                if(Nearest){EdgeMark(Nearest->PositionCm,LDTerms::CommissionGlyph,Ink,Commission.EndsAtT-T);}
+                if(Nearest){EdgeMark(Nearest->PositionCm,LDTerms::CommissionGlyph,Ink,Commission.EndsAtT-T,&BandInk,&Ink);}
             }
             // Turf Rush (App Spec §2.2): the turf's block (orange while it is the goal) with the own spray bar in the own seat
             // ink and, while it is shut, the seconds until it opens; the gate's block, gold while the player carries; every

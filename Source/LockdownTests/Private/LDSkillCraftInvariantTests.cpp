@@ -113,8 +113,10 @@ namespace LDSkillCraftInvariantDetail
         { return false; }
         for (const FLDDemoEffectDefinition& Left : A.Values.Effects)
         {
-            const FLDDemoEffectDefinition* Right = FindLike(B.Values, Left);
-            if (!Right || !SameRow(Left, *Right)) { return false; }
+            // Both sides are composed: rows pair by their whole content, since one op can hold several rows on one layer
+            // (a card's ground_mark and a recipe's ground_mark of another element).
+            if (!B.Values.Effects.ContainsByPredicate([&Left](const FLDDemoEffectDefinition& Effect) { return SameRow(Left, Effect); }))
+            { return false; }
         }
         return true;
     }

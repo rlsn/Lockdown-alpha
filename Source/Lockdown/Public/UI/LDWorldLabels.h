@@ -62,6 +62,7 @@ namespace LDWorldLabels
         uint8 Presentation=0;  // contender identity tint key; 0 for camp members
         uint8 CreatureId=0;    // camp member definition; 0 for contenders
         int8 CampTier=-1;      // camp member tier (ELDDemoCampTier); -1 for contenders, the dealer and unknown definitions
+        int8 CampStage=-1;     // camp member growth stage read from its health (LDHUD::CampStageOf); -1 when unknown
         uint8 Level=0;         // contender level; 0 for camp members, which have none
         bool bHealth=false;    // false without a known maximum or with a malformed current: no bar, never an empty one
         float HealthFraction=0.f;  // current over maximum, clamped to 0..1
@@ -149,10 +150,15 @@ UCLASS()
 class LOCKDOWN_API ULDWorldLabels : public UUserWidget
 {
     GENERATED_BODY()
+public:
+    // The field site plates and edge marks the last paint drew, in this full-viewport layer's local units. The floating
+    // feedback layer above (same canvas, painted after this one) steps its lines off them like off the HUD chrome.
+    const TArray<FBox2D>& DrawnSitePlates() const { return SitePlates; }
 protected:
     virtual void NativeTick(const FGeometry& Geometry,float Delta) override;
     virtual int32 NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& Culling,FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle& Style,bool Enabled) const override;
 private:
+    mutable TArray<FBox2D> SitePlates;
     // Approved public definitions used only for display names; loaded once per widget like the HUD's.
     TSharedPtr<const FLDDemoContentSnapshot> DisplayContent;
     bool bDisplayContentTried=false;

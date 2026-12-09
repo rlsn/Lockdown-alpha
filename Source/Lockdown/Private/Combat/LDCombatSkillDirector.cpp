@@ -276,7 +276,8 @@ bool ALDCombatDirector::StartSkillDelivery(FLDBodyCombatState& Body, const FLDCo
     // A throw's own impact lands; a trap on it is left there as well.
     if (Impact && !Lay(*Impact, false, GroundSpots, 0)) { return false; }
     if (!Trap) { return true; }
-    // One mine per copy (地雷阵 lays two), side by side across the throw with their trigger rings touching.
+    // One mine per copy, side by side across the throw with their trigger rings touching; a fan (天女散花, the 地雷阵
+    // recipe) repeats that at each of its landings.
     if (const int32 Mines=Trap->Count; Mines>1)
     {
         const FVector Throw=FVector(Point.X-SelfFoot.X, Point.Y-SelfFoot.Y, 0.).GetSafeNormal2D();

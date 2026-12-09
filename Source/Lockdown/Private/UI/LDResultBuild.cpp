@@ -202,7 +202,7 @@ UWidget* LDResultBuild::Make(UWidgetTree* Tree, const FLDResultBuild& Build, con
     {
         auto* StatRow = Tree->ConstructWidget<UHorizontalBox>();
         const TArray<const FLDDemoStatDefinition*> StatOrder = Content->StatsInDesignOrder();
-        // Milestone tiers count the allocated points and the installed cards' (LDMilestones); one ◆ per tier held.
+        // Milestone tiers count the allocated points and the installed cards' (LDMilestones); one ● per tier held.
         LDMilestones::FStatPoints Milestones;
         for (int32 StatIdx = 0; StatIdx < StatOrder.Num() && Build.StatPoints.IsValidIndex(StatIdx); ++StatIdx)
         {
@@ -216,7 +216,7 @@ UWidget* LDResultBuild::Make(UWidgetTree* Tree, const FLDResultBuild& Build, con
             const int32 Tier = LDMilestones::StatOf(StatOrder[StatIdx]->GetNativeId(), Stat)
                 ? LDMilestones::TierFor(Content->Parameters.Milestone, Milestones.Of(Stat)) : 0;
             const FString StatName = LDHUD::ContentName(Content, StatOrder[StatIdx]->Id);
-            const FString EntryText = FString::Printf(TEXT("%s %d%s"), *StatName, Pts, *FString::ChrN(Tier, TEXT('◆')));
+            const FString EntryText = FString::Printf(TEXT("%s %d%s"), *StatName, Pts, *FString::ChrN(Tier, TEXT('●')));
             UTextBlock* Chip = BoardText(Tree, EntryText, FMath::Max(10, FMath::RoundToInt(13 * TextScale)));
             Chip->SetColorAndOpacity(Tier > 0 ? LDBroadcast::Gold : LDBroadcast::White);
             StatRow->AddChildToHorizontalBox(Chip)->SetPadding(FMargin(StatIdx ? 14.f : 0.f, 0, 0, 0));

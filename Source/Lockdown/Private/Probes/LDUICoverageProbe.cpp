@@ -923,6 +923,19 @@ public:
                 }
                 return false;
             },60.,false});
+        // The own personal commission (D3): assigned at the second field's camp-marker reveal. The page waits for it with the
+        // stage clock running, then holds the clock and shoots the tracker line and the commission camps' edge plates.
+        Pages.Add({TEXT("Match_Commission"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0))
+                {
+                    Dev(PC,ELDDevTestOp::SetCountdownPaused,0);HeldAt=-1.;
+                    if(PC.Navigation){PC.Navigation->DevSetPointer(TOptional<FVector2D>());}
+                }
+                if(!InPhase(PC,ELDMatchPhase::Development)||!PC.OwnerState.Pacing.Commission.IsOpen()){return false;}
+                if(HeldAt<0.){HeldAt=Now;Dev(PC,ELDDevTestOp::SetCountdownPaused,1);}
+                return Now-HeldAt>=1.5;
+            },45.});
         FieldSite(TEXT("Match_Locker"),[](const FLDPublicMatchView& View,FVector& Site)
             {if(View.Lockers.IsEmpty()){return false;}Site=View.Lockers[0].PositionCm;return true;},85.,true);
         FieldSite(TEXT("Match_Arena"),[](const FLDPublicMatchView& View,FVector& Site)

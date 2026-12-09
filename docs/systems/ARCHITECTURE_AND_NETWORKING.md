@@ -37,7 +37,7 @@
 - 公开状态全部经 `ALDGameState::PublicMatch` 复制。
 - 结果锁定时 `FillResultDecider` 冻结胜者时刻的依据（`ELDResultDecider`：致胜交付的徽章号，或到时判胜先分出胜负的一项 `TimeoutDecidingCriterion`）与冠军位置；
   `OpenRematch` 按 `MATCH.WinnerMomentSec` 与 `MATCH.RematchReturnSec` 写出服务器世界时间的时刻结束与自动回房时刻（经 `FLDLobbyView` 公开），到点 `ReturnForRematch` 走 `RetireMatch`。
-- `VoteRematch` 会话命令（任何在场真人，结果阶段，必须指明当前结果）投票或撤回；在场且在线的真人全部投票后下一帧回房间，其间撤回则不回；旧结果的计时器不生效，回 Lobby 清空票。
+- `VoteRematch` 会话命令（任何在场真人，结果阶段，必须指明当前结果）投票或撤回；在场且在线的真人全部投票后下一帧回房间，其间撤回则不回；旧结果的计时器不生效，回房间清空票。
 
 ## 运行日志与试玩记录
 

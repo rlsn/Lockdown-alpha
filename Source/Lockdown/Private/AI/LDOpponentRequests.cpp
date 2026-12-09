@@ -399,7 +399,8 @@ ELDOpponentSettle SettleAction(const FLDCombatActionReceipt& Receipt)
     }
     switch (Receipt.Reject)
     {
-    case ELDCombatReject::TargetUnavailable: return ELDOpponentSettle::TargetLost;
+    case ELDCombatReject::TargetUnavailable:
+    case ELDCombatReject::TargetUnlockable: return ELDOpponentSettle::TargetLost;
     case ELDCombatReject::Cancelled:
     case ELDCombatReject::PreInputExpired:
     case ELDCombatReject::Dead:

@@ -53,6 +53,9 @@ struct FLDCommission
     FLDCommissionSlot Mid[2];
     bool bEliteVoid = false;
     bool bMidVoid = false;
+    // Whose clear voided each route (invalid when none, or an ownerless clear).
+    FGuid EliteVoidBy;
+    FGuid MidVoidBy;
     int32 MidDone() const { return int32(Mid[0].bDone) + int32(Mid[1].bDone); }
 };
 

@@ -66,6 +66,7 @@ bool ALDCombatDirector::RefreshTaunts(FString& Error)
         UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_TAUNT_END victim=%s alive=%d observed=%d"),
             *Body.Victim.EntityId.ToString(),int32(bAlive),int32(bObserved));
         Body.Taunt.Reset();
+        LDDamageRecap::EndControls(Body.ControlLog,uint8(ELDControlKind::Taunt),Now);
         ++Body.StateRevision;
         MarkViewChanged(Body.Victim.EntityId);
     }
@@ -205,6 +206,8 @@ bool ALDCombatDirector::CommitControl(FLDBodyCombatState& Victim, const FLDContr
         return false;
     }
     if (!bApplied) { return true; }
+    // ST-03: the owner's death recap shows each hard control and knockback that took its agency (a rolled push did not).
+    if (!bRoll) { RecapControlCommitted(Victim,App,DurationMs,NowMs); }
     if (const int64 WeightBp=bAgency && !bRoll ? LDCombatControl::AgencyWeightBp(App.Kind,Proto.Agency) : 0; WeightBp>0)
     { Victim.Agency.Losses.Add({NowMs,ExpiresAtMs,WeightBp}); }
     if (bHard) { Victim.HardControl=Chain; Victim.ControlBudget=Budget; }

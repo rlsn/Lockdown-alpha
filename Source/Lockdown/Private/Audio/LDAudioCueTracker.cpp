@@ -451,8 +451,9 @@ void FLDAudioCueTracker::ObserveCombatRefusal(const FLDCombatActionReceipt& Rece
     TArray<ELDAudioCue>& Out)
 {
     if (OwnMatch == 0 || OwnLife == 0 || Receipt.Generation != OwnMatch || Receipt.Life != OwnLife) { return; }
+    // FB-05: a refused basic attack the player pressed sounds too, like its shown text.
     const bool bSlot = Receipt.Entry == ELDCombatEntry::Q || Receipt.Entry == ELDCombatEntry::W || Receipt.Entry == ELDCombatEntry::E
-        || Receipt.Entry == ELDCombatEntry::Dash;
+        || Receipt.Entry == ELDCombatEntry::Dash || Receipt.Entry == ELDCombatEntry::Basic;
     if (!bSlot || Receipt.Phase != ELDCombatPhase::Rejected || Receipt.Origin != ELDCombatRequestOrigin::Direct
         || Receipt.Reject == ELDCombatReject::None || Receipt.Reject == ELDCombatReject::Cancelled) { return; }
     if (LocalSeconds - LastRejectAt < RejectRepeatSeconds) { return; }

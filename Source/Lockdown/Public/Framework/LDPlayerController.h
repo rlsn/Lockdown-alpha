@@ -186,6 +186,11 @@ public:
     class ALDWorldViewRelay* LocalView() const;
     FString IntentFeedback;
     uint32 FeedbackSerial() const { return IntentFeedbackSerial; }
+    // The FeedbackSerial of the last room command the server or this client refused (0 = none): IntentFeedback is a
+    // refusal while the two match.
+    uint32 RefusedFeedbackSerial() const { return IntentRefusedSerial; }
+    // A room command was sent and its receipt has not come back yet.
+    bool IsRoomCommandPending() const { return DemoPendingSequence != 0; }
     // ---- Combat and orders (combat-orders module, Framework/LDPlayerOrders.cpp and LDPlayerInput.cpp) ----
     // CanWorldCommand (orders, Q/W/D, A, S, world and minimap clicks) is IsWorldLifeValid && !IsWorldInputSuppressed.
     // Life half: the current PublicMatch generation is running (Development/CaptureOpen) and this owner's accepted life
@@ -299,6 +304,9 @@ private:
     void V05Zoom(const FInputActionValue& Value);
     TArray<TPair<uint32,FString>> SeenIntentResults;
     uint32 IntentFeedbackSerial=0;
+    uint32 IntentRefusedSerial=0;
+    // Posts a room command refusal as IntentFeedback under a new serial marked refused.
+    void PostRoomRefusal(const FString& Reason);
     bool bControlsSuppressed=false;
     UPROPERTY() TObjectPtr<class UInputMappingContext> NavigationInputContext;
     bool bNavigationContextActive=false;

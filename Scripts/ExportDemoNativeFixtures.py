@@ -529,6 +529,7 @@ def parameter_projection(parameters):
         result["AI"][dest] = scalar(parameters["AI." + source])
     result["AI"]["RetryMaxAttempts"] = parameters["AI.RetryPolicy.MaxAttempts"]
     result["AI"]["CardVocabScore"] = parameters["AI.CardVocabScore"]
+    result["AI"]["RecipeScore"] = parameters["AI.RecipeScore"]
     result["AI"]["LeaderHuntMaxLevelGap"] = parameters["AI.LeaderHuntMaxLevelGap"]
     result["AI"]["BreakoutChanceBp"] = scalar(parameters["AI.BreakoutChance"])
     result["AI"]["BreakoutCardScore"] = parameters["AI.BreakoutCardScore"]
@@ -649,6 +650,9 @@ def expected_projection(compilation):
             "Delivery": 0 if row["delivery"] == "any" else TARGETS.index(row["delivery"]),
             "Cards": [{"Card": entry["card"], "Copies": entry["copies"],
                        "Element": ELEMENTS.index(entry["element"]) if "element" in entry else 0} for entry in row["cards"]],
+            "Effects": [effect(value) for value in row["effects"]],
+            "LayerCard": next((card["native_id"] for card in data["cards"] if card["id"] == row.get("layer_card")), 0),
+            "GroundElement": ELEMENTS.index(row["ground_element"]) if "ground_element" in row else 0,
         } for row in data["recipes"]],
         "Monsters": [], "Camps": [{"AnchorId": row["anchor_id"], "MonsterId": row["monster_id"]} for row in data["camps"]["placements"]],
         "Progression": {dest: data["progression"][source] for source, dest in (

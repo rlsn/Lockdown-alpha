@@ -76,7 +76,7 @@ private:
     };
     struct FSource{FString IconId,Glyph,Name,Percent;float Share=0.f;};
     TArray<FSeat> Seats;
-    // Seat indices in the match's own order: the champion, then delivered emblems, then completed sprays.
+    // Seat indices in the match's own order: the champion, then delivered emblems, then completed sprays (LDHUD::StandsBefore).
     TArray<int32> Order;
     // The place of each row of Order (ties share one, LDHUD::StandingPlaces).
     TArray<int32> Places;

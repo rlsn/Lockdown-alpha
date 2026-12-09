@@ -72,7 +72,7 @@ bool ULDComponentStorage::GiveUp(ELDBuildCommandKind Kind,const TArray<FName>& C
     for(const FName Component:Components)
     {
         const FLDCardInstanceView* Owned=LDHUD::FindCard(Latest,Component);
-        if(!Owned||Owned->IsInstalled()){if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：选中的牌已经不在牌库里了。"));}return false;}
+        if(!Owned||Owned->IsInstalled()){if(Notify){Notify(FString(LDTerms::Storage)+TEXT("：选中的牌已经不在背包里了。"));}return false;}
         Command.Serials.Add(Owned->Serial);
     }
     return Send(Command);

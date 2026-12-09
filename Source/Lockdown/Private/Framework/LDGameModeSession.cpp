@@ -28,7 +28,7 @@ namespace
         switch (Reason)
         {
         case ELDSessionReject::NotOwner: return TEXT("这个连接不是房间成员。");
-        case ELDSessionReject::NotHost: return TEXT("只有房主可以调整 AI 对手、开始本局或带房间返回 Lobby。");
+        case ELDSessionReject::NotHost: return TEXT("只有房主可以调整 AI 对手、开始本局或带全员回房间。");
         case ELDSessionReject::WrongPhase: return TEXT("当前阶段不能执行这个房间命令。");
         case ELDSessionReject::RoomFull: return FString::Printf(TEXT("房间的 %d 个参赛名额已满。"), LDMatchLifecycle::MaxContenders);
         case ELDSessionReject::NotAllReady: return TEXT("所有在线真人（含房主）都准备后才能开始对局。");
@@ -38,8 +38,8 @@ namespace
         case ELDSessionReject::RequestInFlight: return TEXT("请等待上一个房间命令完成。");
         case ELDSessionReject::ReceiptExpired: return TEXT("这个请求早于已保留的回执，不会再次执行。");
         case ELDSessionReject::MatchClosed: return TEXT("本局结果已锁定。");
-        case ELDSessionReject::SpawnBlocked: return TEXT("开局出生位置无法放置，房间已回到 Lobby。");
-        case ELDSessionReject::MissingDemoDefinition: return TEXT("当前版本无法开始 Demo 对局，房间已回到 Lobby。");
+        case ELDSessionReject::SpawnBlocked: return TEXT("开局出生位置无法放置，已回到房间。");
+        case ELDSessionReject::MissingDemoDefinition: return TEXT("当前版本无法开始 Demo 对局，已回到房间。");
         case ELDSessionReject::AuthorityFault: return TEXT("房间因权威错误已停止，请离开房间并返回主菜单。");
         case ELDSessionReject::None: return TEXT("");
         default: return TEXT("无效的房间命令。");
@@ -343,7 +343,7 @@ bool ALDGameMode::BeginPracticeTravel(bool bEntering, FString& Detail)
         Detail = TEXT("无法切换地图，请重试。");
         return false;
     }
-    Detail = bEntering ? TEXT("正在进入测试场。") : TEXT("正在全员返回大厅。");
+    Detail = bEntering ? TEXT("正在进入测试场。") : TEXT("正在全员返回房间。");
     return true;
 }
 
@@ -667,7 +667,7 @@ FLDSessionReceipt ALDGameMode::ProcessSessionCommand(ALDPlayerController* Contro
             {
                 Receipt.Outcome = ELDSessionOutcome::Committed;
                 Receipt.Reason = ELDSessionReject::None;
-                Receipt.Detail = TEXT("房间已回到 Lobby，可以准备新的一局。");
+                Receipt.Detail = TEXT("已回到房间，可以准备新的一局。");
             }
         }
         else if (Request.Command == ELDSessionCommand::VoteRematch)

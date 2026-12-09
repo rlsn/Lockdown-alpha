@@ -56,10 +56,15 @@ uint8 LDCampGrowth::Stage(const FLDDemoContentParameters& Parameters, int64 Sinc
     {
         return 0;
     }
-    const int64 Segment = FieldSegment(Parameters, SinceMatchStartMs);
+    return SegmentStage(Parameters, FieldSegment(Parameters, SinceMatchStartMs));
+}
+
+uint8 LDCampGrowth::SegmentStage(const FLDDemoContentParameters& Parameters, uint8 Segment)
+{
+    if (Parameters.CampGrowthStagesPerSegment <= 0 || Parameters.CampGrowthMaxStage <= 0) { return 0; }
     const int64 Cap = FMath::Min<int64>(Parameters.CampGrowthMaxStage, MAX_uint8);
     const int64 Steps = Parameters.CampGrowthStagesPerSegment;
-    const int64 Reached = FMath::Min(Segment, Cap) * FMath::Min(Steps, Cap);
+    const int64 Reached = FMath::Min(int64(Segment), Cap) * FMath::Min(Steps, Cap);
     return uint8(FMath::Min(Reached, Cap));
 }
 

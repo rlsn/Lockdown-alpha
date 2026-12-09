@@ -1095,16 +1095,26 @@ class DemoContentImport(unittest.TestCase):
                                             "description_text": "TEST ONLY 合成说明", "icon_id": "icon_" + row["id"]})
             return change
 
-        good = {"id": "recipe_test", "delivery": "Self", "cards": [{"card": "build_blaze", "copies": 2}]}
+        good = {"id": "recipe_test", "delivery": "Self", "cards": [{"card": "build_blaze", "copies": 2}],
+                "effects": [{"op": "takedown_reset"}]}
         self.edit(recipes([good]))
         imported = demo.compile_content(self.root).catalog.data["recipes"]
         self.assertEqual([(row["id"], row["delivery"], row["cards"][0]["copies"]) for row in imported], [("recipe_test", "Self", 2)])
+        # A recipe's rows get their opcodes like a card's, so the native importer reads them the same way.
+        self.assertEqual([effect["op"] for effect in imported[0]["effects"]], ["takedown_reset"])
+        self.assertIn("opcode", imported[0]["effects"][0])
+        seconds = {"unit": "s", "value": 1}
         for rows, code in (
             ([{**good, "id": "test_recipe"}], "DuplicateId"),
             ([good, {**good, "id": "recipe_test_again"}], "DuplicateId"),
             ([{**good, "cards": [{"card": "build_blaze", "copies": 1}]}], "NumericDomain"),
             ([{**good, "cards": [{"card": "craft_q_self", "copies": 2}]}], "InvalidReference"),
             ([{**good, "cards": [{"card": "build_blaze", "copies": 1}, {"card": "build_blaze", "copies": 1}]}], "InvalidReference"),
+            # Recipes cost nothing, name the card whose ground their zone rows join, and the element their ground leaves.
+            ([{**good, "effects": [{"op": "craft_cost", "cooldown": seconds}]}], "CardForm"),
+            ([{**good, "effects": [{"op": "zone_wet"}]}], "InvalidReference"),
+            ([{**good, "effects": [{"op": "ground_mark"}]}], "CardElementChoice"),
+            ([{**good, "ground_element": "chill"}], "CardElementChoice"),
         ):
             (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
             with self.subTest(code=code, rows=rows):

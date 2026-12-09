@@ -167,18 +167,17 @@ void ULDResultReport::Present(const FLDResultView& Result,const FGuid& SelfId,co
         Order.Add(Index);
     }
     // The match's own order: delivered emblems decide, completed sprays only separate equal scores; the authoritative winner
-    // is always first (a timeout tie goes to whoever reached the score first).
-    Order.StableSort([this](int32 A,int32 B)
+    // is always first (a timeout tie goes to whoever reached the score first). FL-05: tied seats list by damage dealt, then seat.
+    const auto KeyOf=[this](int32 Index)
     {
-        const FSeat& L=Seats[A];const FSeat& R=Seats[B];
-        if(L.bWinner!=R.bWinner){return L.bWinner;}
-        if(L.TurfScore!=R.TurfScore){return L.TurfScore>R.TurfScore;}
-        return L.Sprays>R.Sprays;
-    });
+        const FSeat& Each=Seats[Index];
+        return LDHUD::FStandingKey{Each.bWinner,Each.TurfScore,Each.Sprays,Each.Damage,Each.Seat};
+    };
+    Order.StableSort([&KeyOf](int32 A,int32 B){return LDHUD::StandsBefore(KeyOf(A),KeyOf(B));});
     // FL-05: seats equal on every key share their place.
     {
         TArray<LDHUD::FStandingKey> Keys;
-        for(const int32 Index:Order){Keys.Add({Seats[Index].bWinner,Seats[Index].TurfScore,Seats[Index].Sprays});}
+        for(const int32 Index:Order){Keys.Add(KeyOf(Index));}
         Places=LDHUD::StandingPlaces(Keys);
     }
     const FSeat* Winner=WinnerSeat!=INDEX_NONE?&Seats[WinnerSeat]:nullptr;
@@ -321,7 +320,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     const bool bOwnTied=OwnPlace>0&&Places.FilterByPredicate([OwnPlace](int32 Each){return Each==OwnPlace;}).Num()>1;
     if(Own)
     {
-        const FString Standing=Own->bWinner?FString(TEXT("你 冠军"))
+        const FString Standing=Own->bWinner?FString(TEXT("你 淫人王"))
             :bOwnTied?FString::Printf(TEXT("你 并列第 %d 名"),OwnPlace):FString::Printf(TEXT("你 第 %d 名"),OwnPlace);
         const float Right=float((DurationBox.Min.X-Origin.X)/FMath::Max(S,.01f))-24.f;
         Text(Layer+2,Standing,Label(30.f),At(Right,72.f),Own->bWinner?LDBroadcast::Gold:LDBroadcast::White,FVector2D(1.,.5));
@@ -418,7 +417,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             const FBox2D Named=Text(Layer+2,bSelfColumn?FString(TEXT("你")):Seat->Name,Label(22.f),At(X,680.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));
             if(bSelfColumn){return;}
             const float After=float((Named.Max.X-Origin.X)/FMath::Max(S,.01f))+10.f;
-            if(Seat->bWinner){Text(Layer+2,TEXT("· 冠军"),Label(22.f),At(After,680.f),LDBroadcast::Gold);}
+            if(Seat->bWinner){Text(Layer+2,TEXT("· 淫人王"),Label(22.f),At(After,680.f),LDBroadcast::Gold);}
         };
         Head(ColA,Own,true);Head(ColB,Other,false);
         const auto HostRow=[&](float X,const FSeat* Seat,int32 Host,float Y)
@@ -427,6 +426,9 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             if(!Seat){return;}
             if(!Seat->bBuild){if(Host==0){Text(Layer+2,TEXT("构筑不可用"),Label(18.f,false),At(X+40.f,Y+20.f),LDBroadcast::Mute);}return;}
             float TX=X+40.f;
+            // A slot with nothing on it says so instead of standing blank beside its key.
+            if((Host>=3||Seat->HostActive[Host].IconId.IsEmpty())&&Seat->HostCards[Host].IsEmpty())
+            {Text(Layer+2,TEXT("没装"),Label(18.f,false),At(TX,Y+20.f),LDBroadcast::Mute);return;}
             if(Host<3&&!Seat->HostActive[Host].IconId.IsEmpty()){Tile(Layer+2,Seat->HostActive[Host],TX,Y,40.f);TX+=50.f;}
             for(int32 Card=0;Card<Seat->HostCards[Host].Num()&&TX+40.f<=X+410.f;++Card){Tile(Layer+2,Seat->HostCards[Host][Card],TX,Y,40.f);TX+=46.f;}
         };

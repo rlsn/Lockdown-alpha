@@ -16,12 +16,12 @@
   单次 `Decide` 内按构筑内容复用 `EffectiveActive`、`BuildCardGain`、`SwapHostGain` 的结果，结果与逐次计算逐位一致。
 - **构筑与玩家共用闸门**：接入见 [`DecideBuild`](../../Source/Lockdown/Private/AI/LDOpponentPolicy.cpp#L1748)。AI 从不按具体技能 id 判断：槽位条款由 `EffectiveActive` 给出，与战斗 `ActiveOf` 同起点，经 `CompileCardActive` 叠上本人全部牌。
 - **卡面**：`DeliveryScore` 只看本人构筑牌，槽上牌的倾向（`CardLean`：区域、书包、陷阱偏投掷，弹道形状偏方向，护盾、治疗、增益、位移偏自身，
-  控制与单体偏锁定）也计分，两张同向的牌才足以换；牌库里的牌只在新卡面提供它要的词条时才算能救活；至少高出 1 分才换，每个休息窗与每个野外段至多一次（`DeliverySwapRest`），不会来回切。
+  控制与单体偏锁定）也计分，两张同向的牌才足以换；背包里的牌只在新卡面提供它要的词条时才算能救活；至少高出 1 分才换，每个休息窗与每个野外段至多一次（`DeliverySwapRest`），不会来回切。
 - **攻击 / 非攻击**（`SelectNonAttack`）：槽上构筑牌至少三分之二是辅助牌（`IsSupportCard`）、没有需要“伤害”词条的牌，且另有槽在攻击时设为非攻击；
   辅助牌跌破一半或没有别的攻击槽时改回。只发 `ApplySetNonAttack` 在当前闸门下会接受的切换。
 - **选牌与装牌**：构筑牌按 `BuildCardGain`、被动牌按 `PassiveGain` 同一把尺比较，安装可行性只用玩家规则 `LDProgression::CheckInstall`；
   被动越多下一张越不值，容量自然留给构筑牌。`BuildCardGain` 另计与宿主共享的词汇和卡面倾向，宿主上已有两张以上构筑牌时每多一张递减，牌因此分散到各槽。
-- **闲置牌**（`IdleCards`：现在没有宿主、换卡面也装不上的牌库牌）：够 `CardTradeCount` 张就三换一；不足时在休息窗卖出，阵亡等待中留着。
+- **闲置牌**（`IdleCards`：现在没有宿主、换卡面也装不上的背包里的牌）：够 `CardTradeCount` 张就三换一；不足时在休息窗卖出，阵亡等待中留着。
 - **质变目标（流派）**（`DrawOfferBreakoutGoal` / `DrawBreakoutGoal`）：在 AI 第一次看到选牌（通常是开局 R0 的 `Opening` 选牌）时决定。先按 `AI.BreakoutChance` 掷一次（选手 id + 世代的确定性哈希）；通过后，从候选牌中挑出属于某套 `bAIGoal` 为真的 `LDBreakoutPresets` 样板的牌，按同一哈希确定性地选一张并直接选它（不跳过），流派取含这张牌的样板（多套时同样按哈希随机）。候选牌都不属于任何样板、或第一次选牌在 AI 看到前已结算时，退回旧规则：按 `AI.BreakoutChance` 抽一套样板，同房座位轮换使目标尽量不重复。之后选牌对流派牌加 `AI.BreakoutCardScore`，样板指定的属性成为主属性且不被洗点；流派决定前加点按构筑权重。
 - **加点**：按 `LDMilestones` 的点数（含已装牌的点）依次把主属性推到一档、二档，再把体格推到一档（不让任何流派只靠基础生命作战），然后主属性推到三档（经验只到最后一段野外为止），再把副属性推到一档、二档，之后均衡；没有指定属性的质变目标时，主属性取构筑权重最重的相关属性，副属性取次重的；
   商店差点时只退“备用点”：主副属性在三档之前一点不退，其他属性只退已达档位以上的点，从不跌破已达的档位。
