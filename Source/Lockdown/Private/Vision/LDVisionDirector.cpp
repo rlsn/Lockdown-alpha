@@ -2068,6 +2068,9 @@ bool ALDVisionDirector::SampleObserver(FObserver& Observer, const TArray<FLDObse
         const ALDPlayerController* Viewer = Observer.Controller.Get();
         if (bMeasureCoverageWire && Viewer && !Viewer->IsLocalController()) { NoteCoverageWire(Observer); }
         Relay->ClientFullView(Observer.Latest);
+        const APawn* Listener = Viewer ? Viewer->GetPawn() : nullptr;
+        Relay->PublishBossMusic(bAlive && Listener && Mode && Mode->Camps
+            ? Mode->Camps->BossMusicView(Mode->GetAuthorityNowMs(), Listener->GetActorLocation()) : FLDBossMusicView());
     }
     return true;
 }

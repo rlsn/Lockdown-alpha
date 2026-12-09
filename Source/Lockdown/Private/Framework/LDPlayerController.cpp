@@ -369,6 +369,7 @@ void ALDPlayerController::UpdateMusic()
     Input.bFrontend = IsFrontend();
     if (const auto* Public = GetWorld()->GetGameState<ALDGameState>()) { Input.Public = &Public->PublicMatch; }
     Input.bClock = ReadDemoAuthorityTimeMs(Input.NowMs);
+    if (const ALDWorldViewRelay* Relay = LocalView()) { Input.BossMusic = &Relay->ReadBossMusic(); }
     AudioOutput->SetMusic(LDAudio::SelectMusic(Input));
     // The markers are presentation-only points of the saved level: read once, as the place names are.
     if (!bAmbienceMarkersRead && !Input.bFrontend)
@@ -381,6 +382,7 @@ void ALDPlayerController::UpdateMusic()
         }
     }
     const AActor* View = PlayerCameraManager ? PlayerCameraManager->GetViewTarget() : nullptr;
+    AudioOutput->SetBossMusic(View ? LDAudio::SelectBossMusic(Input, View->GetActorLocation()) : FLDBossMusicRequest());
     AudioOutput->SetAmbience(View ? LDAudio::SelectAmbience(Input, FVector2D(View->GetActorLocation()), AmbienceMarkers) : ELDAmbience::Count);
     TArray<ELDAudioCue> Weather;
     LDAudio::SelectWeather(Input, Weather);

@@ -261,6 +261,7 @@ struct FLDCombatHostileContact
     FLDCombatBodyRef SourceBody;   // releasing body (may have died since)
     FGuid CreditOwner;             // contender owner if any
     double OccurredAtSeconds=0;
+    bool bDamaging=false;         // positive committed damage, including shield absorption; not control alone
 };
 
 // ---------------------------------------------------------------- build change (Growth compound commits -> Combat)

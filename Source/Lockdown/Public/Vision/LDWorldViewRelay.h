@@ -3,6 +3,7 @@
 #include "GameFramework/Actor.h"
 #include "World/LDWorldQueryTypes.h"
 #include "Vision/LDViewTypes.h"
+#include "Framework/LDCaptureTypes.h"
 #include "UObject/ObjectKey.h"
 #include "LDWorldViewRelay.generated.h"
 class ULDHumanoidVisualComponent;
@@ -400,6 +401,10 @@ public:
     void FreezeForWorldTeardown();
     virtual void Tick(float Delta) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+    // Server publishes only to this relay's owner after a hearing-range check; never authorizes a visible unit.
+    void PublishBossMusic(const FLDBossMusicView& View);
+    const FLDBossMusicView& ReadBossMusic() const { return BossMusic; }
     UFUNCTION(Client,Unreliable) void ClientFullView(const FLDWorldView& View);
     UFUNCTION(Client,Unreliable) void ClientPresentedHit(const FLDObservedHitReceipt& Hit);
     UFUNCTION(Client,Reliable) void ClientConceal(const FLDObservedConceal& Notice);
@@ -438,6 +443,7 @@ public:
     int32 TakePeakViewWireBytes() { const int32 Peak = PeakViewWireBytes; PeakViewWireBytes = 0; return Peak; }
 private:
     int32 PeakViewWireBytes = 0;
+    UPROPERTY(Replicated) FLDBossMusicView BossMusic;
     bool bFrozenForTeardown = false;
     bool IsShuttingDown() const;
     uint32 Timeouts = 0;

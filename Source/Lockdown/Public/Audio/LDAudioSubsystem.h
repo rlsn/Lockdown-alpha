@@ -14,12 +14,13 @@ class USoundConcurrency;
 class USoundWave;
 class UWorld;
 struct FLDMusicRequest;
+struct FLDBossMusicRequest;
 
 // Local sound output for one game instance: resolves the whole cue, skill and music catalog once at startup and owns the
 // volume chain (SC_DemoMaster with its bus children SC_DemoMusic, SC_DemoSfx, SC_DemoUI and SC_DemoAmbience, overridden in SMix_DemoUser;
 // AUDIO_AND_FEEL buses). It never reads gameplay state: callers pass cues derived from what they may already present.
-// Own and interface sounds play 2D; a visible other body's sounds play at its location (PlayAt), so a sound never comes
-// from a place the local player cannot see.
+// Own and interface sounds play 2D; a visible other body's sounds play at its location (PlayAt).
+// Boss music alone uses a fog-independent, owner-directed acoustic projection filtered to hearing range by the server.
 UCLASS()
 class LOCKDOWN_API ULDAudioSubsystem : public UGameInstanceSubsystem
 {
@@ -40,6 +41,8 @@ public:
     // offset into its loop while the previous one fades out over LDAudio::MusicFadeOutSec; None fades the current one out.
     // False when the catalog or the audio device is unavailable (reported once, as for cues).
     bool SetMusic(const FLDMusicRequest& Request);
+    // Fog-independent proximity music. Only the background track is ducked; the music bus still controls both.
+    bool SetBossMusic(const FLDBossMusicRequest& Request);
     ELDMusicTrack GetMusicTrack() const { return MusicTrack; }
     // Plays the bed of Ambience (2D, looping, on the ambience bus) from a random point of its loop, fading in while the
     // previous bed fades out over LDAudio::AmbienceFadeSec; Count fades the current one out. The same bed keeps playing.
@@ -85,6 +88,11 @@ private:
     // The current track's component and the outgoing ones still fading; all persist across level transitions.
     UPROPERTY(Transient) TObjectPtr<UAudioComponent> MusicComponent;
     UPROPERTY(Transient) TArray<TObjectPtr<UAudioComponent>> FadingMusic;
+    TWeakObjectPtr<UAudioComponent> BossMusicComponent;
+    uint32 BossMusicGeneration = 0;
+    int64 BossMusicStartedAtMs = 0;
+    float BackgroundMusicGain = 1.f;
+    void ApplyMusicDuck(float BossGain);
     // A bed cue (LDAudio::IsBedCue) started from a random point of its loop, fading in; null when it cannot play.
     UAudioComponent* StartBed(ELDAudioCue Cue);
     TArray<TArray<int32>> CueTakes;
