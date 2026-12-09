@@ -812,8 +812,7 @@ void ALDObservedGroundProxy::Present(double AtServerSec)
         Impacts && bShown && ParticleScale >= 0.f && Impacts->LocalEffectScale() != ParticleScale) { ShowParticles(); }
     if (!bShown) { return; }
     const double Left = FMath::Clamp((ExpiresAtServerSec - AtServerSec) / LifeSeconds, 0., 1.);
-    // Miasma emits across the observed shape through expiry.
-    // The other ground systems fade over the last third and use an inscribed disc for shaped ground.
+    // Miasma and fire use the observed footprint. The other systems use an inscribed disc for shaped ground.
     if (ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
         Impacts && ULDImpactFxSubsystem::GroundSystem(Shown.Kind) != LDSliceVfx::ESystem::Count)
     {
@@ -821,9 +820,9 @@ void ALDObservedGroundProxy::Present(double AtServerSec)
         FVector Offset = FVector::ZeroVector;
         FVector4 Layout(0, 0, 0, 0);
         const bool bMiasma = Shown.Kind == uint8(ELDGroundStateKind::Miasma);
-        if (bMiasma)
+        if (bMiasma || Shown.Kind == uint8(ELDGroundStateKind::Fire))
         {
-            if (Left <= 0.) { Impacts->FinishMiasma(*this); }
+            if (bMiasma && Left <= 0.) { Impacts->FinishMiasma(*this); }
             const FVector Axis = Shown.Shape == ELDObservedGroundShape::Band ? GetActorForwardVector() * Shown.ExtentCm : FVector::ZeroVector;
             Layout = FVector4(Axis.X, Axis.Y, Shown.Shape == ELDObservedGroundShape::Sector ? FMath::DegreesToRadians(.5 * Shown.ExtentCm) : 0.,
                 FMath::DegreesToRadians(GetActorRotation().Yaw));

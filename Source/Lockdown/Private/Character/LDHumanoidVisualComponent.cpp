@@ -411,8 +411,9 @@ void ULDHumanoidVisualComponent::UpdateStates(bool bFalling, float EffectScale)
         }
         // Stacks raise the strength (others' bodies a little dimmer); the radius follows the body's height.
         const float Strength = 2.2f * FMath::Min(1.f + .25f * (StateStacks[Index] - 1), 1.75f) * (bOwnBody ? 1.f : .75f) * FMath::Clamp(EffectScale, .45f, 1.f);
-        // The chill system samples triangles on its attach parent, including the current animation pose.
-        USceneComponent* Anchor = Systems[Index] == LDSliceVfx::ESystem::ChillState ? static_cast<USceneComponent*>(Mesh.Get()) : Pivot.Get();
+        // Both effects sample the posed triangles of their skeletal mesh parent.
+        const bool bSamplesMesh = Systems[Index] == LDSliceVfx::ESystem::ChillState || Systems[Index] == LDSliceVfx::ESystem::BurnState;
+        USceneComponent* Anchor = bSamplesMesh ? static_cast<USceneComponent*>(Mesh.Get()) : Pivot.Get();
         if (!Anchor) { LDHumanoidVisualDetail::Rest(StateEffects[Index]); continue; }
         StateEffects[Index] = Impacts->ShowLoop(*Anchor, StateEffects[Index], Systems[Index], Feet, Head,
             LDSliceVfx::ElementInk(uint8(Index == 0 ? ELDCombatElement::Fire : Index == 1 ? ELDCombatElement::Water : Index == 2 ? ELDCombatElement::Shock
@@ -507,7 +508,7 @@ void ULDHumanoidVisualComponent::UpdateRelease(float EffectScale)
     // Its hits take the main element's attachment: a water cast's splash, an electric cast's arc, any other a skill hit.
     const LDSliceVfx::EStrike Strike = Main == ELDDemoElement::Water ? LDSliceVfx::EStrike::Hose
         : Main == ELDDemoElement::Electric ? LDSliceVfx::EStrike::Zap : LDSliceVfx::EStrike::Skill;
-    // The release layers its public look composes (LDSliceVfx::CastLayers): a self area's burst at its radius, an electric
+    // The release layers its public look composes (LDSliceVfx::CastLayers): a self cast's burst at the feet, an electric
     // strike's spark (each hit it lands draws its arc from here or the previous body struck), the delivery's own release out
     // along the facing to its composed reach (a flight and a landing are their carriers, drawn from Combat's observed effects).
     const FVector Floor = Impacts->FloorUnder(Pivot->GetComponentTransform().TransformPosition(FVector(0, 0, -HalfHeight)));
@@ -517,6 +518,11 @@ void ULDHumanoidVisualComponent::UpdateRelease(float EffectScale)
         if (Layer.bZapSpark) { Impacts->PlayZapRelease(At, Look, Late); continue; }
         if (Layer.bAlong && Ahead.IsNearlyZero()) { continue; }
         const FVector Start = Layer.Anchor == LDSliceVfx::ECastAnchor::Chest ? Chest : Layer.Anchor == LDSliceVfx::ECastAnchor::Hand ? At : Floor;
+        if (Layer.BodyEvent != LDSliceVfx::EBodyEvent::Count)
+        {
+            Impacts->PlayBodyEvent(Layer.BodyEvent, Start, nullptr, this, Late);
+            continue;
+        }
         const FVector End = Layer.bAlong ? Start + Ahead * (Reach > 0.f ? Reach : 200.f) : Start;
         Impacts->Play(Layer.System, *this, Start, End, LDSliceVfx::CastInkOf(Layer.Ink, ShownCast, Look),
             Layer.bSized ? Layer.Width * Look.Size : Layer.Width, Layer.Seconds * Look.Seconds, Look, Late, false, LDImpactFx::EBudget::Release,
@@ -1433,12 +1439,7 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 const FVector Chest = Space.TransformPosition(FVector(0, 0, -HalfHeight + .6f * HeightCm));
                 if (ShownReaction == uint8(ELDCombatReaction::Conduct))
                 {
-                    // Conduct (wet + shock): the electric field flashes out to the splash radius round the body (its hit is
-                    // the zap's). It is the local player's fight when it happens to the own body or right after the own
-                    // strike landed here.
-                    const bool bMine = OwnStrikeAt >= 0 && Clock - OwnStrikeAt < .6;
-                    Impacts->FieldPulse(*this, Space.TransformPosition(Feet), Impacts->ConductRadiusCm(),
-                        Impacts->SliceLook(ULDImpactFxSubsystem::ESliceTuning::Impact, bMine, bOwnBody || bMine), float(Clock - ReactionOnset));
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Conduct, Space.TransformPosition(Feet));
                 }
                 else if (ShownReaction == uint8(ELDCombatReaction::Overload))
                 {
@@ -1447,6 +1448,16 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 else if (ShownReaction == uint8(ELDCombatReaction::Frostbite))
                 {
                     Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Frostbite, Space.TransformPosition(Feet));
+                }
+                else if (ShownReaction == uint8(ELDCombatReaction::Shatter))
+                {
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Shatter, Space.TransformPosition(Feet));
+                }
+                else if (ShownReaction == uint8(ELDCombatReaction::Corrode))
+                {
+                    const FVector BodyCenter = Space.TransformPosition(Feet + FVector(0, 0, .5f * HeightCm));
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::CorrodeFeet, Space.TransformPosition(Feet));
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::CorrodeBody, BodyCenter);
                 }
                 else if (ShownReaction == uint8(ELDCombatReaction::Freeze))
                 {

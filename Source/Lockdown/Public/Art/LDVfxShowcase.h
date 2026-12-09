@@ -67,6 +67,7 @@ public:
 
 private:
     void RefreshDisplay();
+    void RebuildSign();
     void AdvancePreview(float DeltaSeconds, TConstArrayView<FVector> Views);
     void StopPreview();
     void RestartCycle();

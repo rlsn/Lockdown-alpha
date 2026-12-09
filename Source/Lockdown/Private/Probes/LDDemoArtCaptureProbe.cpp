@@ -39,6 +39,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/PackageName.h"
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystemInstanceController.h"
@@ -634,15 +635,17 @@ namespace
                 if (LDDemoEntry::LoadRuntimeContent(Content, Ignored) && Content && Content->Get().Parameters.BasicAttackWindupMs > 0)
                 { BasicWindupSeconds = float(Content->Get().Parameters.BasicAttackWindupMs) / 1000.f; }
             }
-            // A skill without a windup of its own shows its family's (a thrown shoe: the hand gather and the aim line), bound to
-            // the caster: hiding the caster clears it at once.
-            const int32 BeforeCast = Impacts ? Impacts->LiveCount() : 0;
+            // The HUD paints this cue from the presented body and the delivery's telegraph layers.
             VfxAttacker->SetCast(CastFlight);
             VfxAttacker->SetCue(2, .05f, .18f);
             VfxAttacker->Animate(FVector::ZeroVector, .02f);
-            Check(Impacts && Impacts->LiveCount() > BeforeCast, TEXT("A visible cast starts its family windup"));
+            ULDHumanoidVisualComponent::FGroundWindup Tell;
+            Check(VfxAttacker->ReadGroundWindup(Tell) && Tell.Cast.Delivery == CastFlight.Delivery
+                && Tell.Progress > 0.f && Tell.Progress < 1.f
+                && !LDSliceVfx::CastLayers(Tell.Cast, LDSliceVfx::ECastPhase::Telegraph, true).IsEmpty(),
+                TEXT("A visible cast starts its family windup"));
             VfxAttacker->SetVisibility(false, true);
-            Check(Impacts && Impacts->LiveCount() == BeforeCast, TEXT("Hiding the caster immediately clears its windup"));
+            Check(!VfxAttacker->ReadGroundWindup(Tell), TEXT("Hiding the caster immediately clears its windup"));
             VfxAttacker->SetVisibility(true, true);
             VfxAttacker->SetCue(0);
             VfxAttacker->SetCast(CastNone);
@@ -1145,8 +1148,13 @@ namespace
                     TEXT("fire"),
                     TEXT("chill"),
                     TEXT("states"),
+                    TEXT("lifecycle"),
+                    TEXT("shock-state"),
+                    TEXT("shatter"), TEXT("conduct"), TEXT("corrode"),
+                    TEXT("freezeorder"), TEXT("reactionlife"),
                     TEXT("feel"),
                     TEXT("grounds"),
+                    TEXT("fire-ground"),
                     TEXT("reel"),
                     TEXT("bodyevents"),
                     TEXT("poses"),
@@ -1287,7 +1295,7 @@ namespace
                 else if (Look == TEXT("field"))
                 {
                     // The persistent electric field at its authoritative radius from its start to its end (1.2 s here), with
-                    // bodies standing in it; on the sunlit floor; the conduct reaction's splash field; two fields with an
+                    // bodies standing in it; on the sunlit floor; the conduct reaction; two fields with an
                     // exchange over them.
                     ChainJobs.Add({Look, TEXT("field-ground"), {{.05f, Field(V1, 220.f, 1200, 21, OwnSeat)}}, nullptr, ClearGrounds, false, .6f, 0.f, 48});
                     ChainJobs.Add({Look, TEXT("field-sunlit"), {{.05f, Field(V1, 220.f, 1200, 22, OwnSeat)}}, Sunlit, [Home, ClearGrounds]() { ClearGrounds(); Home(); }, false, .6f, 0.f, 48});
@@ -1605,6 +1613,209 @@ namespace
                     for (int32 Frame = 1; Frame <= 30; ++Frame) { Warnings.Add({Frame / 30.f, Hold(Frame / 30.f)}); }
                     ChainJobs.Add({Look, TEXT("flights-warnings"), Warnings, nullptr, ClearProxies, false, .5f, 0.f, 30});
                 }
+                else if (Look == TEXT("reactionlife"))
+                {
+                    struct FSourceLife
+                    {
+                        FString Package;
+                        TWeakObjectPtr<UNiagaraComponent> Effect;
+                        double Finished = -1.;
+                        int32 PeakParticles = 0;
+                    };
+                    const auto Lifetimes = MakeShared<TArray<FSourceLife>>();
+                    const auto EventLayers = MakeShared<TArray<FSourceLife>>();
+                    const auto Start = [this, A, Lifetimes, EventLayers]()
+                    {
+                        if (!A.IsValid()) { return; }
+                        for (const TCHAR* Source : {
+                            TEXT("/Game/__AoeVFX/NS/NS_AOE_PoisonCarousel1"),
+                            TEXT("/Game/Coloso001/Particles/Ex_04_Thunder_Explosion/Exp_01"),
+                            TEXT("/Game/Coloso001/Particles/Ex_03_Ice_Explosion/Exp_01"),
+                            TEXT("/Game/__AoeVFX/NS/NS_AOE_LightningHoop"),
+                            TEXT("/Game/Coloso001/Particles/Ex_06_Water_Explosion/Exp_02"),
+                            TEXT("/Game/_IceTsunamiVFX/NS/NS_AOE_IcicleBoom"),
+                            TEXT("/Game/_IceTsunamiVFX/NS/NS_SleepInFreeze"),
+                            TEXT("/Game/_IceTsunamiVFX/NS/NS_Hit_Frost"),
+                            TEXT("/Game/_IceTsunamiVFX/NS/NS_IcebergDragon"),
+                            TEXT("/Game/ElectricFX/Niagara/Projectile/NS_Electric_Explosion"),
+                            TEXT("/Game/GrenadeEMP_vfx/Niagara/EMP_Lightning/NS_EMP_Lightning1"),
+                            TEXT("/Game/ElectricFX/Niagara/Projectile/NS_Electric_Explosion_Grenade1"),
+                            TEXT("/Game/GrenadeEMP_vfx/Niagara/EMP_Vortex/NS_EMP_Cast_Vortex"),
+                        })
+                        {
+                            const FString Package(Source);
+                            UNiagaraSystem* Asset = LoadObject<UNiagaraSystem>(nullptr, *(Package + TEXT(".") + FPackageName::GetShortName(Package)));
+                            UNiagaraComponent* Effect = Asset ? UNiagaraFunctionLibrary::SpawnSystemAtLocation(A->GetWorld(), Asset,
+                                A->GetComponentLocation(), FRotator::ZeroRotator, FVector::OneVector, true, true, ENCPoolMethod::None, false) : nullptr;
+                            Check(IsValid(Effect), FString::Printf(TEXT("Unmodified reaction system spawns: %s"), Source));
+                            if (Effect) { Lifetimes->Add({Package, Effect}); }
+                        }
+                        UWorld* InWorld = A->GetWorld();
+                        ULDImpactFxSubsystem* Impacts = InWorld->GetSubsystem<ULDImpactFxSubsystem>();
+                        if (!Check(Impacts != nullptr, TEXT("Reaction lifetime fixture has a presentation subsystem"))) { return; }
+                        const auto Before = ActiveSystems(*InWorld);
+                        const FVector At = A->GetComponentLocation() + FVector(190., 0., -75.);
+                        Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Shatter, At);
+                        Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::FreezeIce, At);
+                        for (UNiagaraComponent* Effect : ActiveSystems(*InWorld))
+                        {
+                            if (Before.Contains(Effect)) { continue; }
+                            const FName Name = Effect->GetAsset()->GetFName();
+                            if (Name == TEXT("NS_IcebergDragon") || Name == TEXT("NS_AOE_LightningHoop") || Name == TEXT("NS_SleepInFreeze"))
+                            { EventLayers->Add({Name.ToString(), Effect}); }
+                        }
+                        Check(EventLayers->Num() == 3, TEXT("All three looping reaction layers were triggered through gameplay"));
+                    };
+                    TArray<FSeqStep> Steps{{.1f, Start}};
+                    for (int32 Index = 1; Index <= 180; ++Index)
+                    {
+                        const float Time = Index * .25f;
+                        Steps.Add({Time, [Lifetimes, EventLayers, Time]()
+                        {
+                            for (const auto& Series : {Lifetimes, EventLayers})
+                            {
+                                for (FSourceLife& Life : *Series)
+                                {
+                                    if (Life.Finished >= 0.) { continue; }
+                                    if (UNiagaraComponent* Effect = Life.Effect.Get())
+                                    { Life.PeakParticles = FMath::Max(Life.PeakParticles, ParticlesOf(*Effect)); }
+                                    else { Life.Finished = Time - .1; }
+                                }
+                            }
+                        }});
+                    }
+                    const auto End = [this, Lifetimes, EventLayers]()
+                    {
+                        for (const FSourceLife& Life : *EventLayers)
+                        {
+                            Check(Life.Finished > 0. && Life.PeakParticles > 0, FString::Printf(
+                                TEXT("Gameplay %s produced %d particles and destroyed its instance after %.2fs"), *Life.Package, Life.PeakParticles, Life.Finished));
+                        }
+                        for (FSourceLife& Life : *Lifetimes)
+                        {
+                            UE_LOG(LogLDTest, Display, TEXT("LD_REACTION_NATIVE_LIFETIME package=%s destruction_seconds=%.2f peak_particles=%d"),
+                                *Life.Package, Life.Finished, Life.PeakParticles);
+                            ChainCheck->SetNumberField(Life.Package, Life.Finished);
+                            if (UNiagaraComponent* Effect = Life.Effect.Get()) { Effect->DestroyComponent(); }
+                        }
+                    };
+                    ChainJobs.Add({Look, TEXT("uncapped-sources"), MoveTemp(Steps), nullptr, End, false, 45.f, 45.f, 1});
+                }
+                else if (Look == TEXT("freezeorder"))
+                {
+                    struct FFreezeSample
+                    {
+                        bool bBothOrbs = false, bBothIce = false, bOverlapped = false, bHiddenIce = false;
+                        FVector HiddenFeet = FVector::ZeroVector;
+                    };
+                    const auto Sample = MakeShared<FFreezeSample>();
+                    const auto Start = [this, A, V1, Sample]()
+                    {
+                        for (const auto& Body : {A, V1})
+                        {
+                            if (!Body.IsValid()) { continue; }
+                            Body->SetReaction(uint8(ELDCombatReaction::Freeze), uint8(ELDCombatElement::Chill), 0.f, 6000. + ChainJob);
+                            Body->Animate(FVector::ZeroVector, 0.f);
+                        }
+                        if (!A.IsValid() || !V1.IsValid()) { return; }
+                        const auto OrbOn = [&](const ULDHumanoidVisualComponent* Body)
+                        {
+                            FVector Feet, Top;
+                            double Radius;
+                            if (!Body->PresentedPickVolume(Feet, Top, Radius)) { return false; }
+                            for (const UNiagaraComponent* Effect : ActiveSystems(*Body->GetWorld()))
+                            {
+                                if (Effect->GetAttachParent() == Body && Effect->GetAsset()->GetFName() == TEXT("NS_EMP_Cast_Vortex")
+                                    && Effect->GetComponentLocation().Equals(FMath::Lerp(Feet, Top, .6), 2.)) { return true; }
+                            }
+                            return false;
+                        };
+                        Sample->bBothOrbs = OrbOn(A.Get()) && OrbOn(V1.Get());
+                        FVector Top;
+                        double Radius;
+                        V1->PresentedPickVolume(Sample->HiddenFeet, Top, Radius);
+                        A->GetOwner()->AddActorWorldOffset(FVector(145., 0., 0.));
+                        V1->SetVisibility(false, true);
+                    };
+                    const auto Observe = [A, V1, Sample]()
+                    {
+                        if (!A.IsValid() || !V1.IsValid()) { return; }
+                        FVector Feet, Top;
+                        double Radius;
+                        if (!A->PresentedPickVolume(Feet, Top, Radius)) { return; }
+                        bool bOrb = false, bIcicle = false, bSleep = false;
+                        for (const UNiagaraComponent* Effect : ActiveSystems(*A->GetWorld()))
+                        {
+                            const FName Name = Effect->GetAsset()->GetFName();
+                            if (Name == TEXT("NS_EMP_Cast_Vortex") && Effect->GetAttachParent() == A.Get()) { bOrb = true; }
+                            if (Name != TEXT("NS_AOE_IcicleBoom") && Name != TEXT("NS_SleepInFreeze")) { continue; }
+                            const FVector At = Effect->GetComponentLocation();
+                            Sample->bHiddenIce |= At.Equals(Sample->HiddenFeet, 2.);
+                            if (!At.Equals(Feet, 2.)) { continue; }
+                            bIcicle |= Name == TEXT("NS_AOE_IcicleBoom");
+                            bSleep |= Name == TEXT("NS_SleepInFreeze");
+                        }
+                        Sample->bBothIce |= bIcicle && bSleep;
+                        Sample->bOverlapped |= bOrb && (bIcicle || bSleep);
+                    };
+                    TArray<FSeqStep> Steps{{.1f, Start}};
+                    for (int32 Frame = 4; Frame < 300; ++Frame) { Steps.Add({Frame / 30.f, Observe}); }
+                    Steps.Add({10.f, [this, Sample]()
+                    {
+                        Check(Sample->bBothOrbs, TEXT("Freeze begins with one water orb attached to each target's torso"));
+                        Check(Sample->bBothIce && !Sample->bOverlapped, TEXT("Both ice systems follow the orb at the moving target's new feet"));
+                        Check(!Sample->bHiddenIce, TEXT("A target hidden during the orb does not spawn ice"));
+                    }});
+                    const auto Restore = [V1, Home]() { if (V1.IsValid()) { V1->SetVisibility(true, true); } Home(); };
+                    ChainJobs.Add({Look, TEXT("orb-to-ice"), MoveTemp(Steps), nullptr, Restore, false, 10.f, 10.f, 2});
+                }
+                else if (Look == TEXT("shatter") || Look == TEXT("conduct") || Look == TEXT("corrode"))
+                {
+                    struct FReactionLayer { const TCHAR* AssetPath; float HeightFraction; };
+                    ELDCombatReaction Reaction = ELDCombatReaction::Shatter;
+                    TArray<FReactionLayer> Layers = {{TEXT("/Game/_IceTsunamiVFX/NS/NS_IcebergDragon.NS_IcebergDragon"), 0.f}, {TEXT("/Game/__AoeVFX/NS/NS_AOE_LightningHoop.NS_AOE_LightningHoop"), 0.f}};
+                    if (Look == TEXT("conduct"))
+                    {
+                        Reaction = ELDCombatReaction::Conduct;
+                        Layers = {{TEXT("/Game/ElectricFX/Niagara/Projectile/NS_Electric_Explosion.NS_Electric_Explosion"), 0.f}, {TEXT("/Game/Coloso001/Particles/Ex_06_Water_Explosion/Exp_02.Exp_02"), 0.f}};
+                    }
+                    else if (Look == TEXT("corrode"))
+                    {
+                        Reaction = ELDCombatReaction::Corrode;
+                        Layers = {{TEXT("/Game/__AoeVFX/NS/NS_AOE_PoisonCarousel1.NS_AOE_PoisonCarousel1"), 0.f}, {TEXT("/Game/GrenadeEMP_vfx/Niagara/EMP_Lightning/NS_EMP_Lightning1.NS_EMP_Lightning1"), .5f}, {TEXT("/Game/ElectricFX/Niagara/Projectile/NS_Electric_Explosion_Grenade1.NS_Electric_Explosion_Grenade1"), .5f}};
+                    }
+                    const auto Trigger = [A2, Reaction]()
+                    {
+                        if (auto* Body = A2.Get())
+                        { Body->SetReaction(uint8(Reaction), uint8(ELDCombatElement::Shock), 0.f, 1000.); }
+                    };
+                    const auto CheckLayers = [this, A2, Layers, Look]()
+                    {
+                        const auto* Body = A2.Get();
+                        FVector Feet, Top;
+                        double Radius;
+                        if (!Check(Body && Body->PresentedPickVolume(Feet, Top, Radius),
+                            FString::Printf(TEXT("%s capture has a visible body"), *Look))) { return; }
+                        for (const FReactionLayer& Layer : Layers)
+                        {
+                            const FVector Anchor = FMath::Lerp(Feet, Top, Layer.HeightFraction);
+                            int32 ActiveCount = 0, AtAnchor = 0;
+                            for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+                            {
+                                const UNiagaraComponent* Effect = *It;
+                                if (Effect->GetWorld() != Body->GetWorld() || !Effect->IsActive() || !Effect->GetAsset()
+                                    || Effect->GetAsset()->GetPathName() != Layer.AssetPath) { continue; }
+                                ++ActiveCount;
+                                AtAnchor += Effect->GetComponentLocation().Equals(Anchor, 2.);
+                            }
+                            Check(ActiveCount == 1 && AtAnchor == 1, FString::Printf(TEXT("%s plays one %s at the target's %s"),
+                                *Look, Layer.AssetPath, Layer.HeightFraction == 0.f ? TEXT("feet") : TEXT("body center")));
+                        }
+                    };
+                    const FString Scenario = Look == TEXT("corrode") ? TEXT("corrode-feet-and-body") : Look + TEXT("-at-feet");
+                    ChainJobs.Add({Look, Scenario, {{.2f, Trigger}, {.45f, CheckLayers}},
+                        nullptr, Home, false, .65f, .05f, 84});
+                }
                 else if (Look == TEXT("reactions"))
                 {
                     // The reactions with their own event, each on V1 in the own fight (right after A's strike lands on it) and
@@ -1826,14 +2037,15 @@ namespace
                     ChainJobs.Add({Look, TEXT("kill-own"), {{.05f, OwnFall.Get<1>()}}, OwnFall.Get<0>(), OwnFall.Get<2>(), false, .3f, 0.f, 60});
                     ChainJobs.Add({Look, TEXT("kill-other"), {{.05f, OtherFall.Get<1>()}}, OtherFall.Get<0>(), OtherFall.Get<2>(), false, .3f, 0.f, 40});
                 }
-                else if (Look == TEXT("grounds"))
+                else if (Look == TEXT("grounds") || Look == TEXT("fire-ground"))
                 {
                     // The four other ground states at their usual 220 cm radius under four bodies, own and others' seats,
                     // judged in the middle of a 2.4 s life (so the fade-out is captured at the end): a puddle under V1 and ice
                     // under V2 (own), a fire floor under V3 and miasma under A2 (another player's).
-                    const auto GroundOf = [this](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, ELDGroundStateKind Kind, uint32 Id, uint8 Seat)
+                    const auto GroundOf = [this](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, ELDGroundStateKind Kind, uint32 Id, uint8 Seat,
+                        float RadiusCm = 220.f, float HalfLengthCm = 0.f, int32 LifeMs = 2400)
                     {
-                        return [this, Body, Kind, Id, Seat]()
+                        return [this, Body, Kind, Id, Seat, RadiusCm, HalfLengthCm, LifeMs]()
                         {
                             FActorSpawnParameters Spawn;
                             Spawn.ObjectFlags |= RF_Transient;
@@ -1843,19 +2055,212 @@ namespace
                             State.Id = Id;
                             State.Kind = uint8(Kind);
                             State.CentreCm = Body->GetOwner()->GetActorLocation() - FVector(0, 0, 90);
-                            State.RadiusCm = 220.f;
+                            State.RadiusCm = RadiusCm;
+                            if (HalfLengthCm > 0.f)
+                            {
+                                State.Shape = ELDObservedGroundShape::Band;
+                                State.ExtentCm = HalfLengthCm;
+                                State.Heading = 32;
+                            }
                             State.OwnerSeat = Seat;
-                            State.RemainingMs = State.TotalMs = 2400;
+                            State.RemainingMs = State.TotalMs = LifeMs;
                             Ground->Apply(State, 100.);
                             ProofGrounds.Add(Ground);
                             ProofGroundsAt.Add(ChainClock);
                         };
                     };
+                    if (Look == TEXT("fire-ground"))
+                    {
+                        const auto CheckFire = [this](float RadiusCm, float HalfLengthCm, bool bExpired = false)
+                        {
+                            return [this, RadiusCm, HalfLengthCm, bExpired]()
+                            {
+                                const ALDObservedGroundProxy* Ground = ProofGrounds.IsEmpty() ? nullptr : ProofGrounds.Last().Get();
+                                if (!Check(Ground != nullptr, TEXT("Fire proof has a ground proxy"))) { return; }
+                                const auto* Fx = World->GetSubsystem<ULDImpactFxSubsystem>();
+                                const FVector At = Fx->FloorUnder(Ground->GetActorLocation()) + FVector(0, 0, 87.5);
+                                const FVector Axis = Ground->GetActorForwardVector() * HalfLengthCm;
+                                int32 Active = 0;
+                                for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+                                {
+                                    if (It->GetWorld() != World.Get() || !It->IsActive() || !It->GetAsset()
+                                        || It->GetAsset()->GetFName() != TEXT("NS_Fire_Jet")) { continue; }
+                                    ++Active;
+                                    const FNiagaraParameterStore& Params = It->GetOverrideParameters();
+                                    const float Width = Params.GetParameterValue<float>(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Width")));
+                                    const FVector4f Layout = Params.GetParameterValue<FVector4f>(FNiagaraVariable(FNiagaraTypeDefinition::GetVec4Def(), TEXT("User.GroundLayout")));
+                                    Check(FMath::IsNearlyEqual(Width, RadiusCm), FString::Printf(TEXT("Fire uses the observed %.0f cm radius"), RadiusCm));
+                                    Check(FVector2D(Layout.X, Layout.Y).Equals(FVector2D(Axis), 1.), TEXT("Fire uses the observed band axis"));
+                                    Check(It->GetComponentLocation().Equals(At, 1.), TEXT("Fire starts at half a body height above the floor"));
+                                }
+                                Check(Active == (bExpired ? 0 : 1), bExpired ? TEXT("Fire stops when the state expires") : TEXT("One looping fire jet per ground state"));
+                            };
+                        };
+                        ChainJobs.Add({Look, TEXT("circle-small"), {{.05f, GroundOf(V1, ELDGroundStateKind::Fire, 37, OwnSeat, 150.f, 0.f, 1200)},
+                            {.5f, CheckFire(150.f, 0.f)}}, nullptr, ClearGrounds, false, .55f, .2f, 24});
+                        ChainJobs.Add({Look, TEXT("circle-large"), {{.05f, GroundOf(V1, ELDGroundStateKind::Fire, 38, OwnSeat, 330.f, 0.f, 1200)},
+                            {.5f, CheckFire(330.f, 0.f)}, {1.35f, CheckFire(330.f, 0.f, true)}}, nullptr, ClearGrounds, false, .55f, .2f, 39});
+                        ChainJobs.Add({Look, TEXT("band"), {{.05f, GroundOf(V1, ELDGroundStateKind::Fire, 39, OwnSeat, 115.f, 240.f, 1200)},
+                            {.5f, CheckFire(115.f, 240.f)}}, nullptr, ClearGrounds, false, .55f, .2f, 24});
+                        continue;
+                    }
                     ChainJobs.Add({Look, TEXT("grounds-four"), {{.05f, GroundOf(V1, ELDGroundStateKind::Puddle, 31, OwnSeat)}, {.05f, GroundOf(V2, ELDGroundStateKind::Ice, 32, OwnSeat)},
                         {.05f, GroundOf(V3, ELDGroundStateKind::Fire, 33, OtherSeat)}, {.05f, GroundOf(A2, ELDGroundStateKind::Miasma, 34, OtherSeat)}},
                         nullptr, ClearGrounds, false, 1.2f, 0.f, 75});
                     ChainJobs.Add({Look, TEXT("grounds-sunlit"), {{.05f, GroundOf(V1, ELDGroundStateKind::Fire, 35, OwnSeat)}, {.05f, GroundOf(A, ELDGroundStateKind::Miasma, 36, OwnSeat)}},
                         Sunlit, [Home, ClearGrounds]() { ClearGrounds(); Home(); }, false, 1.2f, .6f, 30});
+                }
+                else if (Look == TEXT("lifecycle"))
+                {
+                    const auto Shield = [this, A]()
+                    {
+                        for (UNiagaraComponent* Fx : ActiveSystems(*World.Get()))
+                        {
+                            if (Fx->GetOwner() == A->GetOwner() && Fx->GetAsset()->GetFName() == TEXT("NS_AOE_Guardian"))
+                            { return Fx; }
+                        }
+                        return static_cast<UNiagaraComponent*>(nullptr);
+                    };
+                    auto Held = MakeShared<TWeakObjectPtr<UNiagaraComponent>>();
+                    ChainJobs.Add({Look, TEXT("shield-through-break"), {
+                        {.05f, [A] { A->SetCue(ULDHumanoidVisualComponent::Shielded); }},
+                        {.5f, [this, Held, Shield] { *Held = Shield(); Check(Held->IsValid(), TEXT("Shield status starts its guardian")); }},
+                        {12.f, [this, Held, Shield]
+                        {
+                            UNiagaraComponent* Fx = Shield();
+                            const int32 Particles = Fx ? ParticlesOf(*Fx) : 0;
+                            ChainCheck->SetNumberField(TEXT("shield_particles_at_12s"), Particles);
+                            Check(Fx && Fx == Held->Get() && !Fx->IsComplete() && Particles > 0, TEXT("The same guardian still contains particles twelve seconds later"));
+                        }},
+                        {12.1f, [A] { A->SetCue(0); A->SetHitReaction(0.f, ELDObservedHitLook::None, LDObservation::ShieldBroken, FGuid::NewGuid()); }},
+                        {12.3f, [this, Shield] { Check(!Shield(), TEXT("The spent shield no longer renders its guardian")); }}
+                    }, nullptr, [A] { A->SetCue(0); }, false, 12.f, 12.f, 13});
+
+                    auto Miasma = MakeShared<TWeakObjectPtr<UNiagaraComponent>>();
+                    auto State = MakeShared<FLDObservedGroundState>();
+                    const auto ApplyGround = [this, State](float Radius)
+                    {
+                        if (ProofGrounds.IsEmpty()) { return; }
+                        if (auto* Ground = ProofGrounds.Last().Get())
+                        {
+                            State->RadiusCm = Radius;
+                            // All observations describe the same expiry time on the harness server clock.
+                            const double Age = ChainClock - ProofGroundsAt.Last();
+                            State->RemainingMs = FMath::Max(1, int32(State->TotalMs) - FMath::RoundToInt(Age * 1000.));
+                            Ground->Apply(*State, 100. + Age);
+                        }
+                    };
+                    const auto CheckGround = [this, Miasma](float Radius)
+                    {
+                        int32 Count = 0;
+                        for (UNiagaraComponent* Fx : ActiveSystems(*World.Get()))
+                        {
+                            if (Fx->GetAsset()->GetFName() != TEXT("NS_AOE_PoisonCarousel")) { continue; }
+                            const float Width = Fx->GetOverrideParameters().GetParameterValue<float>(
+                                FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Width")));
+                            Check(FMath::IsNearlyEqual(Width, Radius), FString::Printf(TEXT("Miasma uses its reported %.0f cm radius"), Radius));
+                            if (Miasma->IsValid()) { Check(Miasma->Get() == Fx, TEXT("The same cloud handles the changed radius")); }
+                            *Miasma = Fx;
+                            ++Count;
+                        }
+                        Check(Count == 1, TEXT("Exactly one miasma system is emitting"));
+                    };
+                    ChainJobs.Add({Look, TEXT("miasma-resize-and-expire"), {
+                        {.05f, [this, V1, State, ApplyGround, OwnSeat]
+                        {
+                            ALDObservedGroundProxy* Ground = World->SpawnActor<ALDObservedGroundProxy>();
+                            if (!Check(Ground != nullptr, TEXT("Spawn the miasma ground proxy"))) { return; }
+                            ProofGrounds.Add(Ground);
+                            ProofGroundsAt.Add(ChainClock);
+                            State->Id = 69;
+                            State->Kind = uint8(ELDGroundStateKind::Miasma);
+                            State->OwnerSeat = OwnSeat;
+                            State->CentreCm = V1->GetComponentLocation() - FVector(0, 0, 90.);
+                            State->TotalMs = 2400;
+                            ApplyGround(145.f);
+                        }},
+                        {.55f, [CheckGround] { CheckGround(145.f); }},
+                        {.7f, [ApplyGround] { ApplyGround(325.f); }},
+                        {1.25f, [CheckGround] { CheckGround(325.f); }},
+                        {2.55f, [this, Miasma]
+                        {
+                            const UNiagaraComponent* Fx = Miasma->Get();
+                            Check(Fx && Fx->IsRegistered() && !Fx->IsComplete(), TEXT("Expired miasma keeps its tail alive"));
+                        }},
+                        {8.f, [this, Miasma]
+                        {
+                            const UNiagaraComponent* Fx = Miasma->Get();
+                            Check(!Fx || !Fx->IsRegistered() || Fx->IsComplete(), TEXT("The miasma tail finishes and releases"));
+                        }}
+                    }, nullptr, ClearGrounds, false, 8.f, 8.f, 2});
+
+                    const auto SpawnAtFeet = [this](const FVector& Foot)
+                    {
+                        auto* PC = ::Cast<ALDPlayerController>(World->GetFirstPlayerController());
+                        if (!Check(PC != nullptr, TEXT("The local player receives the spawn cue"))) { return; }
+                        const auto Before = ActiveSystems(*World.Get());
+                        PC->ClientPlayerSpawnFx(Foot);
+                        int32 Count = 0;
+                        for (UNiagaraComponent* Fx : ActiveSystems(*World.Get()))
+                        {
+                            if (Before.Contains(Fx) || Fx->GetAsset()->GetOutermost()->GetName() !=
+                                TEXT("/Game/Coloso001/Particles/Ex_08_Constellation/Exp_02")) { continue; }
+                            Check(Fx->GetComponentLocation().Equals(Foot, 2.), TEXT("Spawn constellation plays at the reported feet"));
+                            ++Count;
+                        }
+                        Check(Count == 1, TEXT("One new constellation per spawn notification"));
+                    };
+                    const FVector First = AHome - FVector(0, 0, 90.);
+                    ChainJobs.Add({Look, TEXT("spawn-notification-twice"), {
+                        {.1f, [SpawnAtFeet, First] { SpawnAtFeet(First); }},
+                        {.5f, [SpawnAtFeet, First] { SpawnAtFeet(First + FVector(270., 0, 0)); }}
+                    }, nullptr, nullptr, false, .55f, .55f, 2});
+                }
+
+                else if (Look == TEXT("shock-state"))
+                {
+                    const auto SetShock = [A2](bool bOn)
+                    {
+                        if (auto* Body = A2.Get())
+                        {
+                            TArray<FLDObservedStatus> States;
+                            if (bOn)
+                            {
+                                FLDObservedStatus& Shock = States.AddDefaulted_GetRef();
+                                Shock.StatusId = uint8(ELDDemoStatusId::Electrified);
+                                Shock.Stacks = 1;
+                            }
+                            Body->SetElementStates(States);
+                        }
+                    };
+                    const auto CheckOrb = [this, A2](const TCHAR* Phase, bool bOn)
+                    {
+                        auto* Body = A2.Get();
+                        if (!Check(Body && Body->GetOwner(), TEXT("Electrified capture has a body"))) { return; }
+                        const TInlineComponentArray<UNiagaraComponent*> Components(Body->GetOwner());
+                        const UNiagaraComponent* Orb = nullptr;
+                        for (const UNiagaraComponent* Effect : Components)
+                        {
+                            if (Effect->IsActive() && Effect->GetAsset() && Effect->GetAsset()->GetFName() == TEXT("NS_Electric_Orb"))
+                            { Orb = Effect; break; }
+                        }
+                        FVector Feet, Top;
+                        double Radius;
+                        Check(bOn ? Orb && Body->PresentedPickVolume(Feet, Top, Radius)
+                            && Orb->GetComponentLocation().Equals((Feet + Top) * .5, 2.) : !Orb, Phase);
+                    };
+                    const FVector HomeLocation = A2.IsValid() ? A2->GetOwner()->GetActorLocation() : FVector::ZeroVector;
+                    const auto Move = [A2, HomeLocation](const FVector& Offset)
+                    { if (auto* Body = A2.Get()) { Body->GetOwner()->SetActorLocation(HomeLocation + Offset); } };
+                    ChainJobs.Add({Look, TEXT("electrified-centre"), {
+                        {0.f, [SetShock]() { SetShock(true); }},
+                        {.8f, [CheckOrb]() { CheckOrb(TEXT("Electrified orb starts at the body centre"), true); }},
+                        {1.2f, [Move]() { Move(FVector(0., 175., 0.)); }},
+                        {1.5f, [CheckOrb]() { CheckOrb(TEXT("Electrified orb follows the moved body centre"), true); }},
+                        {3.8f, [CheckOrb]() { CheckOrb(TEXT("Electrified orb stays active while the status holds"), true); }},
+                        {4.f, [SetShock]() { SetShock(false); }},
+                        {4.25f, [CheckOrb]() { CheckOrb(TEXT("Removing electrified stops the orb"), false); }}},
+                        nullptr, [Move, SetShock]() { SetShock(false); Move(FVector::ZeroVector); }, false, 1.f, .7f, 114});
                 }
                 else if (Look == TEXT("states"))
                 {
@@ -2166,6 +2571,7 @@ namespace
                 }
                 // New categories are judged on their looks first; their frame cost is measured once a look is chosen.
                 static const TCHAR* const LookOnly[] = {
+                    TEXT("freezeorder"), TEXT("reactionlife"),
                     TEXT("water"),
                     TEXT("fire"),
                     TEXT("chill"),

@@ -58,6 +58,7 @@ void ALDVfxShowcase::BeginPlay()
 void ALDVfxShowcase::RefreshDisplay()
 {
     StopPreview();
+    if (Sign->GetSlateWidget().IsValid()) { Sign->SetSlateWidget(nullptr); }
     bDisplayInitialized = true;
     Performer->SetSkeletalMeshAsset(Mesh);
     Performer->SetRelativeTransform(BodyTransform);
@@ -75,7 +76,10 @@ void ALDVfxShowcase::RefreshDisplay()
         }
 #endif
     }
-    if (!FApp::CanEverRender()) { return; }
+}
+
+void ALDVfxShowcase::RebuildSign()
+{
     Sign->SetSlateWidget(
         SNew(SBorder)
         .Padding(FMargin(19, 10))
@@ -182,6 +186,8 @@ void ALDVfxShowcase::AdvancePreview(float DeltaSeconds, TConstArrayView<FVector>
         return;
     }
 
+    // Level streaming can release the widget while the exhibit actor stays loaded.
+    if (!Sign->GetSlateWidget().IsValid()) { RebuildSign(); }
     FVector SignFacing = Closest.GetValue() - Sign->GetComponentLocation();
     SignFacing.Z *= .48;
     if (!SignFacing.IsNearlyZero()) { Sign->SetWorldRotation(SignFacing.Rotation()); }
