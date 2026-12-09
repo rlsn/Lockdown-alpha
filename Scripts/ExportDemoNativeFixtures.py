@@ -162,82 +162,59 @@ def effect(value):
         "bCenterOnly": False, "bReverse": False, "bAsDash": False, "bAlwaysCrit": False, "DeliveryMask": 0, "ScaleStat": 0, "ScaleTerm": 0,
         "ByStat": [],
     }
+    # An op read from its registry field rows lands each field in the member its row names.
+    fields = demo.EFFECT_FIELDS.get(value.get("op"))
+    if fields is not None:
+        for field in fields:
+            if field.key in value:
+                result[field.member] = (rational(value[field.key]) if field.unit in demo.RATIONAL_FIELD_UNITS
+                                        else value[field.key] if field.unit in ("Count", "Flag") else scalar(value[field.key]))
+        return result
+    # The ops with their own importer hook (CustomFields), into the slots it reads them into.
+    op = value.get("op")
     if "by_stat" in value:
         result["ByStat"] = [{"Stats": stats(value["by_stat"][stat].get("stats", {})),
                              "ReceiveBp": scalar(value["by_stat"][stat]["receive"]) if "receive" in value["by_stat"][stat] else 0}
                             for stat in MILESTONE_STATS]
     for source, dest in (
         ("base", "BaseP2"), ("ad_ratio", "ADRatioBp"), ("ap_ratio", "APRatioBp"), ("max_hp_ratio", "MaxHPRatioBp"),
-        ("resist_ratio", "ResistRatioBp"), ("monster_multiplier", "CostRatioBp"),
-        ("duration", "DurationMs"), ("delay", "DelayMs"), ("ratio", "RatioBp"), ("threshold", "RatioBp"),
-        ("armor_ratio", "ArmorRatioBp"), ("interval", "IntervalMs"), ("critical_multiplier", "CriticalMultiplierBp"),
-        ("cooldown", "AmountMs"), ("momentum", "BaseP2"),
-        # #112 handlers.
-        ("slow", "SecondaryRatioBp"), ("slow_duration", "SecondaryDurationMs"), ("internal_cooldown", "IntervalMs"),
-        # #147 build v7 terms.
-        ("hp_below", "SecondaryRatioBp"), ("burst_ratio", "SecondaryRatioBp"), ("low_hp_multiplier", "MultiplierBp"),
-        ("lifesteal", "SecondaryRatioBp"), ("outer_ratio", "RatioBp"),
-        ("momentum_ratio", "SecondaryRatioBp"), ("momentum_cap", "LimitP2"), ("slow_resistance", "SecondaryRatioBp"),
-        # #198 brace: the record cap and the record's share of the release.
-        ("limit", "LimitP2"), ("record_ratio", "SecondaryRatioBp"),
-        ("stun_duration", "SecondaryDurationMs"), ("root_duration", "SecondaryDurationMs"), ("cap_ratio", "MultiplierBp"),
-        ("shield_cap", "SecondaryRatioBp"),
-        # Y09's own skill crit chance.
-        ("chance", "RatioBp"),
+        ("duration", "DurationMs"), ("delay", "DelayMs"), ("ratio", "RatioBp"), ("interval", "IntervalMs"),
+        ("cooldown", "AmountMs"), ("momentum", "BaseP2"), ("slow", "SecondaryRatioBp"), ("slow_duration", "SecondaryDurationMs"),
+        ("burst_ratio", "SecondaryRatioBp"), ("outer_ratio", "RatioBp"), ("stun_duration", "SecondaryDurationMs"),
+        ("chance", "RatioBp"), ("damage_ratio", "SecondaryRatioBp"), ("last_stun", "ExtraDurationMs"),
     ):
-        # A05/A10 rates are rationals (card_terms places them).
-        if source in value and not (value.get("op") in ("speed_factor", "overcap_extra_hit", "heavy_mallet") and source == "threshold"):
+        if source in value:
             result[dest] = scalar(value[source])
-    if "damage_ratio" in value:
-        destination = {"contact_trap": "SecondaryRatioBp", "overheal_shield": "RatioBp"}.get(value["op"], "MultiplierBp")
-        result[destination] = scalar(value["damage_ratio"])
-    for source in ("count", "stacks", "charges", "max_stacks"):
+    for source in ("count", "stacks", "charges"):
         if source in value:
             result["Count"] = value[source]
-    if "basic_stacks" in value:
-        result["BasicCount"] = value["basic_stacks"]
     for source, dest in (("distance", "DistanceCm"), ("radius", "RadiusCm"), ("burst_radius", "RadiusCm"),
-                         ("inner_radius", "DistanceCm"), ("trigger_radius", "DistanceCm"), ("range_cap", "RadiusCm"),
-                         ("angle", "AngleDegrees")):
+                         ("inner_radius", "DistanceCm"), ("trigger_radius", "DistanceCm")):
         if source in value:
             result[dest] = rational(value[source])
-    # Mods: their fields land in the shared slots the native importer reads them into.
-    if value.get("op") == "zone_tether":
-        result["RatioBp"] = scalar(value["radius_ratio"])
-    elif value.get("op") == "defense_shove":
-        result["RatioBp"] = scalar(value["shield_ratio"])
-    elif value.get("op") == "empower_reach":
-        result["DistanceCm"] = rational(value["range"])
-    elif value.get("op") == "pull":
-        result["RadiusCm"] = rational(value["min_distance"])
     if "stats" in value:
         result["Stats"] = stats(value["stats"])
-    # A reflection answers primary basics only; its trigger names no native selector.
-    if "trigger" in value and value.get("op") != "thorns":
+    if "trigger" in value:
         result["Trigger"] = TRIGGERS.index(value["trigger"])
     if "element" in value:
-        # A dash's "recent" element names none: it borrows the caster's latest skill element at contact.
-        result["Element"] = 0 if value["element"] == "recent" else ELEMENTS.index(value["element"])
-    branch_terms(value, result)
-    card_terms(value, result)
-    element_terms(value, result)
-    return result
-
-
-def card_terms(value, result):
-    """Card fields (spec §7) whose slot differs from the shared mapping, as the native importer reads them."""
-    op = value.get("op")
-    if op in ("combo_momentum", "skill_hit_momentum", "reaction_momentum"):
-        result["BaseP2"] = 0
-        result["LimitP2"] = scalar(value["momentum"])
-    elif op == "haste_momentum":
-        result["BaseP2"] = scalar(value["haste"])
-        result["LimitP2"] = scalar(value["momentum"])
-    elif op == "armor_to_hp":
-        result["BaseP2"] = scalar(value["max_hp"])
-    elif op == "overcap_extra_hit":
-        result["ExtraDistanceCm"] = rational(value["threshold"])
-        result["StepRate"] = rational(value["step"])
+        result["Element"] = ELEMENTS.index(value["element"])
+    if "crit" in value:
+        result["bAlwaysCrit"] = value["crit"]
+    if op == "empower_basic":
+        if "momentum" in value:
+            result["LimitP2"] = scalar(value["momentum"])
+            result["BaseP2"] = scalar(value["base"])
+        if "breach" in value:
+            result["BasicCount"] = value["breach"]
+        if "windup_scale" in value:
+            result["MultiplierBp"] = scalar(value["windup_scale"])
+    elif op == "self_buff" and "cut" in value:
+        result["RatioBp"] = scalar(value["cut"])
+    elif op == "craft_cost":
+        result["DelayMs"] = scalar(value["windup"]) if "windup" in value else 0
+        result["RatioBp"] = scalar(value["hp"]) if "hp" in value else 0
+        result["MultiplierBp"] = scalar(value["vulnerable"]) if "vulnerable" in value else 0
+        result["ExtraDurationMs"] = scalar(value["vulnerable_duration"]) if "vulnerable_duration" in value else 0
     elif op == "delivery_amp":
         result["DeliveryMask"] = 255 if value["delivery"] == "any" else 1 << TARGETS.index(value["delivery"])
         for source, dest in (("area_ratio", "RatioBp"), ("range_ratio", "SecondaryRatioBp"), ("speed_ratio", "MultiplierBp"),
@@ -247,159 +224,17 @@ def card_terms(value, result):
         result["ScaleStat"] = ["MaxHP", "Resist", "MoveSpeed", "AD", "AP", "CritChance", "CooldownHaste", "AttackSpeed"].index(value["stat"])
         result["ScaleTerm"] = ["damage", "shield", "impact_damage", "momentum", "area", "control", "knockback",
                                 "flight_speed", "knockback_distance", "crit"].index(value["term"])
-    elif op == "craft_cost":
-        result["DelayMs"] = scalar(value["windup"]) if "windup" in value else 0
-        result["RatioBp"] = scalar(value["hp"]) if "hp" in value else 0
-        result["MultiplierBp"] = scalar(value["vulnerable"]) if "vulnerable" in value else 0
-        result["ExtraDurationMs"] = scalar(value["vulnerable_duration"]) if "vulnerable_duration" in value else 0
     elif op == "kill_growth" and "assist_ratio" in value:
         result["RatioBp"] = scalar(value["assist_ratio"])
-    # Issue #292 P5 cards.
-    elif op == "basic_projectile":
-        result["ExtraDistanceCm"] = rational(value["speed"])
     elif op == "speed_factor":
-        result["RatioBp"] = scalar(value["ratio"])
         if "threshold" in value:
             result["ExtraDistanceCm"] = rational(value["threshold"])
             result["StepRate"] = rational(value["step"])
         if "step_ratio" in value:
             result["SecondaryRatioBp"] = scalar(value["step_ratio"])
-    elif op == "reshape":
-        result["MultiplierBp"] = scalar(value["area"]) if "area" in value else 0
-        result["RatioBp"] = scalar(value["range"]) if "range" in value else 0
-        result["DistanceCm"] = rational(value["far"]) if "far" in value else rational()
-        result["SecondaryRatioBp"] = scalar(value["far_ratio"]) if "far_ratio" in value else 0
-        result["CostRatioBp"] = scalar(value["control"]) if "control" in value else 0
-    elif op == "brain_speed":
-        result["LimitP2"] = scalar(value["ap_step"])
-        result["RatioBp"] = scalar(value["attack_speed_ratio"])
-        result["Count"] = value["haste_step"]
-    elif op == "spellblade_echo":
-        result["RatioBp"] = scalar(value["ap_ratio"])
-        result["APRatioBp"] = 0
-    elif op == "heavy_mallet":
-        result["ExtraDistanceCm"] = rational(value["threshold"])
-        result["RatioBp"] = scalar(value["convert_ratio"])
-    elif op == "projectile_flight_amp":
-        result["SecondaryRatioBp"] = scalar(value["max_ratio"])
-    elif op == "runaway_train":
-        result["RatioBp"] = scalar(value["speed_ratio"])
-        result["SecondaryRatioBp"] = scalar(value["distance_ratio"])
-        result["CostRatioBp"] = scalar(value["wall_refund"])
-    elif op == "tonnage_crush":
-        result["RatioBp"] = scalar(value["max_hp_ratio"])
-        result["MaxHPRatioBp"] = 0
-        result["SecondaryRatioBp"] = scalar(value["monster_ratio"])
-    elif op == "hulking_presence":
-        result["LimitP2"] = scalar(value["hp_step"])
-        result["RatioBp"] = scalar(value["area_ratio"])
-        result["SecondaryRatioBp"] = scalar(value["knockback_cut"])
-    elif op == "iron_hedgehog":
-        result["RatioBp"] = scalar(value["resist_ratio"])
-        result["ResistRatioBp"] = 0
-    elif op == "fuel_the_fire":
-        result["DurationMs"] = scalar(value["settle_duration"])
-    elif op == "rogue_works":
-        result["RatioBp"] = scalar(value["hp_share"])
-    elif op == "self_buff" and "cut" in value:
-        result["RatioBp"] = scalar(value["cut"])
-    elif op == "bleed":
-        result["Count"] = value["ticks"]
-    elif op == "flight":
-        for source, dest in (("speed_ratio", "MultiplierBp"), ("radius_ratio", "RatioBp"), ("range_ratio", "SecondaryRatioBp")):
-            if source in value:
-                result[dest] = scalar(value[source])
-    elif op == "all_in":
-        result["MultiplierBp"] = scalar(value["max_ratio"])
-    elif op == "push_crash":
-        result["DurationMs"] = scalar(value["body_stun"])
-        result["SecondaryDurationMs"] = scalar(value["wall_stun"])
-        result["ExtraDurationMs"] = 0
-    elif op == "tether":
-        result["DistanceCm"] = rational(value["length"])
-        result["RadiusCm"] = rational(value["break"])
-    elif op == "projectile_fan":
-        result["BasicCount"] = value["extra"]
-    elif op == "tape":
-        result["DistanceCm"] = rational(value["length"])
-        result["SecondaryDurationMs"] = scalar(value["stun"])
-        result["RatioBp"] = scalar(value["slow"])
-        result["SecondaryRatioBp"] = 0
-        result["ExtraDurationMs"] = scalar(value["slow_duration"])
-    elif op == "shield_store":
-        result["MultiplierBp"] = scalar(value["cap"])
-        result["SecondaryRatioBp"] = scalar(value["expiry_ratio"])
-        result["MaxHPRatioBp"] = scalar(value["fallback_shield"])
-        result["DurationMs"] = scalar(value["fallback_duration"])
-    elif op == "share_yield":
-        result["SecondaryRatioBp"] = scalar(value["pulse_ratio"])
-    elif op == "blink_back":
-        result["DurationMs"] = scalar(value["window"])
-    elif op == "chase_steal":
-        result["BaseP2"] = scalar(value["resist"])
-        result["ExtraDurationMs"] = scalar(value["window"]) if "window" in value else 0
-    elif op == "element_handoff":
-        result["DurationMs"] = scalar(value["window"])
-    elif op == "bulk_shove":
-        result["LimitP2"] = scalar(value["hp_step"])
-        result["ExtraDistanceCm"] = rational(value["step_distance"])
-    elif op == "demolish":
-        result["MultiplierBp"] = 0
-        result["RatioBp"] = 0
-    elif op == "contact_trap":
-        result["SecondaryRatioBp"] = scalar(value["damage_ratio"])
-    elif op == "escort_bag":
-        result["BaseP2"] = scalar(value["hp"])
-        result["DistanceCm"] = rational(value["offset"])
-    elif op == "link_line":
-        result["BaseP2"] = scalar(value["hp"])
-    elif op == "lock_break":
-        result["DurationMs"] = scalar(value["unlockable"])
-    elif op == "flop":
-        result["DistanceCm"] = rational(value["reach"])
-        result["SecondaryDurationMs"] = scalar(value["stun"])
-    elif op == "martial_scholar":
-        result["LimitP2"] = scalar(value["ad_threshold"])
-        result["Count"] = value["ap_threshold"]
-        result["BaseP2"] = scalar(value["momentum_steal"])
-        result["RatioBp"] = scalar(value["skill_bonus"])
+    return result
 
 
-def element_terms(value, result):
-    """Issue #287 spec §8 element and ground-state fields, into the slots the native importer reads them into."""
-    op = value.get("op")
-    if op == "dash_ice":
-        result["RadiusCm"] = rational(value["width"])
-    elif op == "bag":
-        result["BaseP2"] = scalar(value["hp_base"])
-        result["LimitP2"] = scalar(value["hp_per_level"])
-        result["RatioBp"] = scalar(value["hp_ratio"]) if "hp_ratio" in value else 0
-        result["DistanceCm"] = rational(value["size"])
-        result["ExtraDistanceCm"] = rational(value["length"]) if "length" in value else rational()
-def branch_terms(value, result):
-    """Skill branch fields (issue #287 spec §5.1), into the slots the native importer reads them into."""
-    op = value.get("op")
-    for source in ("wall_stun", "ghost", "last_stun", "center_stun", "same_target_stun", "free_cast"):
-        if source in value:
-            result["ExtraDurationMs"] = scalar(value[source])
-    for source, flag in (("center", "bCenterOnly"), ("backward", "bReverse"), ("as_dash", "bAsDash"), ("crit", "bAlwaysCrit")):
-        if source in value:
-            result[flag] = value[source]
-    if "electrify" in value and value["electrify"]:
-        result["Element"] = ELEMENTS.index("electric")
-    if "wet" in value and value["wet"]:
-        result["Element"] = ELEMENTS.index("water")
-    if op == "momentum_steal":
-        result["MultiplierBp"] = scalar(value["ratio"])
-        result["RatioBp"] = 0
-    elif op == "empower_basic":
-        if "momentum" in value:
-            result["LimitP2"] = scalar(value["momentum"])
-            result["BaseP2"] = scalar(value["base"])
-        if "breach" in value:
-            result["BasicCount"] = value["breach"]
-        if "windup_scale" in value:
-            result["MultiplierBp"] = scalar(value["windup_scale"])
 def values(value):
     return {
         "MomentumCostP2": scalar(value["momentum_cost"]) if "momentum_cost" in value else 0, "CooldownMs": scalar(value["cooldown"]),
@@ -1241,6 +1076,18 @@ def _export_cases(output, index, base, value_mutations, valid, written):
     bad_content("unexpected_slow", lambda d: d["abilities"][0]["effects"].append(deepcopy(slow)), "missing or extra effect")
     bad_content("full_slow", lambda d: d["abilities"][0]["effects"].append(
         {**deepcopy(slow), "ratio": {"unit": "ratio", "bp": 10000}}), "integer outside")
+    # Fields read from the effect op registry's field rows: a required field, a bound, a unit, a positive distance, a count
+    # and an unknown field are refused as the importer's per-op code refused them (flags: EffectOpRegistry.FieldRoundTrip).
+    card_effect = lambda d, identity: piece(d, identity)["effects"][0]
+    bad_content("effect_row_missing_field", lambda d: bolt(d)["effects"][0].pop("ap_ratio"), "missing or multiply consumed field")
+    bad_content("effect_row_bound", lambda d: card_effect(d, "card_encore")["damage_ratio"].update({"bp": 10001}), "integer outside")
+    bad_content("effect_row_unit", lambda d: card_effect(d, "card_ice_trail")["duration"].update({"unit": "ratio"}),
+                "unsupported constant")
+    bad_content("effect_row_zero_distance", lambda d: card_effect(d, "card_live_wire")["radius"].update({"numerator": 0}),
+                "integer outside")
+    bad_content("effect_row_count", lambda d: card_effect(d, "card_third_breath").update({"basic_stacks": 11}), "integer outside")
+    bad_content("effect_row_unknown_field", lambda d: card_effect(d, "card_ice_trail").update({"ghost": {"unit": "ms", "ms": 1}}),
+                "unknown field")
     bad_content("nonreduced_rational", lambda d: d["parameters"]["UNIT.MoveSpeedCmPerSec"].update({"numerator": 1000, "denominator": 2}), "not reduced")
     bad_content("zero_denominator", lambda d: d["parameters"]["UNIT.MoveSpeedCmPerSec"].update({"denominator": 0}), "integer outside")
     bad_content("wrong_monster", lambda d: d["camps"]["placements"][0].update({"monster_id": "monster_missing"}), "camp/monster")
