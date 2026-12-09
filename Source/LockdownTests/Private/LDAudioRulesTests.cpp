@@ -826,7 +826,14 @@ bool FLDAudioMusicSelectionTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Another hit renews the audible window"),BossAt(0).Gain,1.f);
     TestEqual(TEXT("Renewing the window does not restart the music"),BossAt(0).StartedAtMs,int64(100000));
     BossInput.NowMs=106999;
-    TestEqual(TEXT("A future hit cannot start music"),BossAt(0).Gain,0.f);
+    TestEqual(TEXT("A hit renewal ahead of the sampled clock keeps the loop audible"),BossAt(0).Gain,1.f);
+    TestTrue(TEXT("An ahead-of-clock renewal preserves the engagement and playback offset"),
+        BossAt(0).StartedAtMs==100000&&FMath::IsNearlyEqual(BossAt(0).StartSec,6.999f));
+    BossMusic.StartedAtMs=107000;
+    TestEqual(TEXT("A future engagement cannot start music"),BossAt(0).Gain,0.f);
+    BossInput.NowMs=107000;
+    TestEqual(TEXT("An engagement starts when the sampled clock reaches its start"),BossAt(0).Gain,1.f);
+    BossMusic.StartedAtMs=100000;
     BossInput.NowMs=107000;BossInput.bClock=false;
     TestEqual(TEXT("No shared clock means no Boss music"),BossAt(0).Gain,0.f);
     BossInput.bClock=true;BossInput.bFrontend=true;

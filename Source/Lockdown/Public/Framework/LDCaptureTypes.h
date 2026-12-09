@@ -118,7 +118,8 @@ struct FLDBossMusicView
     UPROPERTY() FVector PositionCm = FVector::ZeroVector;
     bool IsPlayingAt(int64 NowMs) const
     {
-        return StartedAtMs > 0 && LastHitAtMs >= StartedAtMs && NowMs >= LastHitAtMs && NowMs - LastHitAtMs < TimeoutMs;
+        // Renewals can arrive before the independently sampled client clock; only the engagement start gates onset.
+        return StartedAtMs > 0 && LastHitAtMs >= StartedAtMs && NowMs >= StartedAtMs && NowMs - LastHitAtMs < TimeoutMs;
     }
 };
 
