@@ -754,13 +754,15 @@ public:
                 Middle/=FMath::Max(1,Members);
                 if(HeldAt<0.)
                 {
-                    if(FVector::Dist2D(Self->GetActorLocation(),Middle)<=260.){HeldAt=Now;return false;}
-                    for(int32 Try=0;Try<4;++Try)
+                    if(FVector::Dist2D(Self->GetActorLocation(),Middle)<=420.){HeldAt=Now;return false;}
+                    // The middle itself may hold no standable surface (a camp prop): the next tries step around it.
+                    static const FVector Around[]={FVector(60,0,0),FVector(0,160,0),FVector(-160,0,0),FVector(0,-160,0),FVector(240,0,0),FVector(0,260,0)};
+                    for(int32 Try=0;Try<UE_ARRAY_COUNT(Around);++Try)
                     {
                         if(Once(Now,1+Try,.2+Try*1.5))
                         {
                             ELDGrowthReason Reason=ELDGrowthReason::None;
-                            PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,Middle+FVector(60,0,120));
+                            PC.SubmitDevTest(ELDDevTestOp::TeleportToCamera,0,Reason,NAME_None,0,0,Middle+Around[Try]+FVector(0,0,120));
                         }
                     }
                     return false;
