@@ -624,6 +624,9 @@ const FLDDemoRecipeDefinition* LDSkillCraft::SkillRecipe(const FLDAttributeProje
 
 bool LDSkillCraft::RecipeRowActs(ELDDemoTargetMode Delivery, const FLDDemoEffectDefinition& Row)
 {
+    // blink_back needs somewhere to return to (the anchor a card asks for with requires): a recipe has no requires, so its
+    // row acts only where the delivery itself always leaves one, a flight.
+    if (Row.GetOp()==ELDDemoEffectOp::BlinkBack && Delivery!=ELDDemoTargetMode::DirectionProjectile) { return false; }
     return !IsPayloadOp(Row.GetOp()) || DeliversEffect(Delivery,Row);
 }
 

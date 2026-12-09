@@ -1837,6 +1837,11 @@ bool FLDSkillCraftRecipeEffectsTest::RunTest(const FString& Parameters)
             Definitions.Recipes.ContainsByPredicate([Removed](const FLDDemoRecipeDefinition& Recipe) { return Recipe.Id == Removed; }));
     }
     bGood &= TestTrue(TEXT("The AI weighs a recipe"), Definitions.Parameters.AI.RecipeScore > 0);
+    // 游击's blink_back needs somewhere to return to: it acts on a flight and nowhere else, in the hover and the composed skill.
+    FLDDemoEffectDefinition Blink;
+    Blink.Opcode = uint16(ELDDemoEffectOp::BlinkBack);
+    bGood &= TestTrue(TEXT("A recipe blink_back acts on a flight"), LDSkillCraft::RecipeRowActs(ELDDemoTargetMode::DirectionProjectile, Blink));
+    bGood &= TestFalse(TEXT("A recipe blink_back is inert on a self delivery"), LDSkillCraft::RecipeRowActs(ELDDemoTargetMode::Self, Blink));
     return bGood;
 }
 
