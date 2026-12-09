@@ -435,8 +435,8 @@ uint16 LDSkillCraft::Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues&
         if (!bActs && bWithArea) { Out|=uint16(1u<<uint8(ELDSkillClause::Zone)); }
         if (!bActs && bWithMove) { Out|=uint16(1u<<uint8(ELDSkillClause::SelfMove)); }
     }
-    // 双摊位 lays a second bag, trap or zone at its caster: it needs one of those (a tape, a stake or a ground mark has no
-    // second copy), and a zone a self release already lays at its caster's feet does not count.
+    // 双摊位 keeps one more bag, trap or ground mark and lays a second zone at its caster: it needs one of those (a tape or a
+    // stake has no second copy), and a zone a self release already lays at its caster's feet does not count.
     if (Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==ELDDemoEffectOp::DoubleStall; }))
     {
         const auto Stalls=[Mode](TConstArrayView<FLDDemoEffectDefinition> Effects)
@@ -444,7 +444,8 @@ uint16 LDSkillCraft::Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues&
             return Effects.ContainsByPredicate([Mode](const FLDDemoEffectDefinition& Effect)
             {
                 const ELDDemoEffectOp Op=Effect.GetOp();
-                return Op==ELDDemoEffectOp::Bag || Op==ELDDemoEffectOp::ContactTrap || (Op==ELDDemoEffectOp::Zone && Mode!=ELDDemoTargetMode::Self);
+                return Op==ELDDemoEffectOp::Bag || Op==ELDDemoEffectOp::ContactTrap || Op==ELDDemoEffectOp::GroundMark
+                    || (Op==ELDDemoEffectOp::Zone && Mode!=ELDDemoTargetMode::Self);
             });
         };
         bool bStalls=Stalls(Blank.Effects);
