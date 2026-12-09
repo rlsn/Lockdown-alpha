@@ -756,6 +756,45 @@ bool FLDDamageRecapTimelineTest::RunTest(const FString& Parameters)
     Bad = View;
     while (Bad.Hits.Num() <= LDDamageRecap::MaxHits) { const FLDRecapHit Copy = Bad.Hits.Last(); Bad.Hits.Add(Copy); }
     TestFalse(TEXT("A timeline above its bound is refused"), LDDamageRecap::ValidateTimeline(Bad, Error));
+
+    // Overkill is not health: the line takes the health the hit really took.
+    {
+        TArray<FLDDamageSample> Over;
+        FLDDamageLine Fatal;
+        Fatal.Contender = Killer;
+        Fatal.DamageP2 = 100000;
+        LDDamageRecap::Record(Over, Fatal, TimelineDeath, TimelineWindow, 0, 0, 0, 2000);
+        LDDamageRecap::Timeline(Over, {}, TimelineDeath, TimelineWindow, TimelineVictim, {}, Hits, Received);
+        TestTrue(TEXT("A fatal overkill hit draws only the health it took"), Hits.Num() == 1 && Hits[0].HealthP2 == 2000);
+    }
+    // At one timestamp the last committed hit stays last, even when an older group grows into it.
+    {
+        TArray<FLDDamageSample> Same;
+        FLDDamageLine A, B;
+        A.Contender = Killer;
+        A.DamageP2 = 1000;
+        B.Contender = Helper;
+        B.DamageP2 = 1000;
+        LDDamageRecap::Record(Same, A, TimelineDeath - 100, TimelineWindow, 0, 3000, 0, 1000);
+        LDDamageRecap::Record(Same, B, TimelineDeath, TimelineWindow, 0, 2000, 0, 1000);
+        LDDamageRecap::Record(Same, A, TimelineDeath, TimelineWindow, 0, 0, 0, 1000);
+        LDDamageRecap::Timeline(Same, {}, TimelineDeath, TimelineWindow, TimelineVictim, {}, Hits, Received);
+        TestTrue(TEXT("The merged fatal group ends the line at zero"), Hits.Num() == 2 && Hits.Last().Contender == Killer
+            && Hits.Last().HealthAfterP2 == 0);
+    }
+    // A control that ended early (taunt dropped, root cleansed) is cut where it ended.
+    {
+        TArray<FLDControlSample> Cut;
+        FLDControlSample Taunt;
+        Taunt.AtMs = TimelineDeath - 5000;
+        Taunt.DurationMs = 3000;
+        Taunt.Kind = uint8(ELDControlKind::Taunt);
+        LDDamageRecap::RecordControl(Cut, Taunt, TimelineWindow);
+        TestEqual(TEXT("Ending a running taunt cuts it"), LDDamageRecap::EndControls(Cut, uint8(ELDControlKind::Taunt), TimelineDeath - 4000), 1);
+        TestEqual(TEXT("Another kind is left alone"), LDDamageRecap::EndControls(Cut, uint8(ELDControlKind::Root), TimelineDeath - 4000), 0);
+        LDDamageRecap::Timeline({}, Cut, TimelineDeath, TimelineWindow, TimelineVictim, {}, Hits, Received);
+        TestTrue(TEXT("The cut taunt spans only the time it held"), Received.Num() == 1 && Received[0].DurationMs == 1000);
+    }
     return true;
 }
 

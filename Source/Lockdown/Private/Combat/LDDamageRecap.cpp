@@ -31,11 +31,12 @@ bool AttackerLess(const FLDDamageLine& A, const FLDDamageLine& B)
 }
 
 bool LDDamageRecap::Record(TArray<FLDDamageSample>& Log, const FLDDamageLine& Hit, int64 NowMs, int64 WindowMs,
-    int64 ShieldP2, int64 HealthAfterP2, int64 ShieldAfterP2)
+    int64 ShieldP2, int64 HealthAfterP2, int64 ShieldAfterP2, int64 HealthLostP2)
 {
     if (Hit.DamageP2<=0 || WindowMs<=0) { return false; }
     Log.RemoveAll([NowMs,WindowMs](const FLDDamageSample& Sample) { return Sample.AtMs>NowMs || NowMs-Sample.AtMs>WindowMs; });
-    Log.Add({NowMs,Hit,FMath::Clamp<int64>(ShieldP2,0,Hit.DamageP2),FMath::Max<int64>(HealthAfterP2,0),FMath::Max<int64>(ShieldAfterP2,0)});
+    Log.Add({NowMs,Hit,FMath::Clamp<int64>(ShieldP2,0,Hit.DamageP2),FMath::Max<int64>(HealthAfterP2,0),FMath::Max<int64>(ShieldAfterP2,0),
+        HealthLostP2<0 ? -1 : FMath::Min<int64>(HealthLostP2,Hit.DamageP2)});
     return true;
 }
 
@@ -47,6 +48,19 @@ bool LDDamageRecap::RecordControl(TArray<FLDControlSample>& Log, const FLDContro
     Log.Add(Control);
     if (Log.Num()>MaxControls) { Log.RemoveAt(0,Log.Num()-MaxControls); }
     return true;
+}
+
+int32 LDDamageRecap::EndControls(TArray<FLDControlSample>& Log, uint8 Kind, int64 NowMs)
+{
+    int32 Cut=0;
+    for (FLDControlSample& Each : Log)
+    {
+        if (Each.Kind!=Kind || Each.AtMs>NowMs || Each.AtMs+Each.DurationMs<=NowMs) { continue; }
+        Each.DurationMs=NowMs-Each.AtMs;
+        ++Cut;
+    }
+    Log.RemoveAll([](const FLDControlSample& Each) { return Each.DurationMs<=0; });
+    return Cut;
 }
 
 namespace LDDamageRecapDetail
@@ -74,11 +88,15 @@ TArray<FTimelinePoint> MergeTimeline(const TArray<FTimelinePoint>& In, int64 Mer
         }
         if (Group && Point.AtMs-Group->FirstMs<=MergeMs)
         {
-            Group->AtMs=Point.AtMs;
-            Group->Hit.HealthP2+=Point.Hit.HealthP2;
-            Group->Hit.ShieldP2+=Point.Hit.ShieldP2;
-            Group->Hit.HealthAfterP2=Point.Hit.HealthAfterP2;
-            Group->Hit.ShieldAfterP2=Point.Hit.ShieldAfterP2;
+            // The grown group moves to the end: at one timestamp the output keeps the commit order of the last hits.
+            FTimelinePoint Grown=*Group;
+            Out.RemoveAt(int32(Group-Out.GetData()));
+            Grown.AtMs=Point.AtMs;
+            Grown.Hit.HealthP2+=Point.Hit.HealthP2;
+            Grown.Hit.ShieldP2+=Point.Hit.ShieldP2;
+            Grown.Hit.HealthAfterP2=Point.Hit.HealthAfterP2;
+            Grown.Hit.ShieldAfterP2=Point.Hit.ShieldAfterP2;
+            Out.Add(MoveTemp(Grown));
         }
         else { Out.Add(Point); }
     }
@@ -108,7 +126,8 @@ void LDDamageRecap::Timeline(const TArray<FLDDamageSample>& Log, const TArray<FL
         Point.Hit.MonsterId=Sample.Line.MonsterId;
         Point.Hit.Source=Sample.Line.Source;
         Point.Hit.ShieldP2=FMath::Clamp<int64>(Sample.ShieldP2,0,Sample.Line.DamageP2);
-        Point.Hit.HealthP2=Sample.Line.DamageP2-Point.Hit.ShieldP2;
+        // The health line uses the health the hit really took; overkill past zero is not health.
+        Point.Hit.HealthP2=Sample.HealthLostP2>=0 ? Sample.HealthLostP2 : Sample.Line.DamageP2-Point.Hit.ShieldP2;
         Point.Hit.HealthAfterP2=FMath::Max<int64>(Sample.HealthAfterP2,0);
         Point.Hit.ShieldAfterP2=FMath::Max<int64>(Sample.ShieldAfterP2,0);
         if (Sample.Line.Contender.IsValid()) { Readable.AddUnique(Sample.Line.Contender); }

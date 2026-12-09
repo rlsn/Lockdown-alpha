@@ -203,7 +203,7 @@ void ALDCombatDirector::RecapHitCommitted(const FLDCombatHit& Hit, FLDBodyCombat
     }
     // The pools are already committed: the ST-03 timeline keeps what this hit left.
     LDDamageRecap::Record(Victim.DamageLog,Line,NowMs,Content->Get().Parameters.AssistWindowMs,Damage.ShieldAbsorbedP2,
-        Victim.Resources.HpP2,Victim.Resources.ShieldP2);
+        Victim.Resources.HpP2,Victim.Resources.ShieldP2,Damage.HPLostP2);
 }
 
 // ST-03: a hard control or knockback another body landed on a contender life, with its committed (diminished) duration.

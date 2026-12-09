@@ -66,6 +66,7 @@ bool ALDCombatDirector::RefreshTaunts(FString& Error)
         UE_LOG(LogLDCombat,Display,TEXT("LD_COMBAT_TAUNT_END victim=%s alive=%d observed=%d"),
             *Body.Victim.EntityId.ToString(),int32(bAlive),int32(bObserved));
         Body.Taunt.Reset();
+        LDDamageRecap::EndControls(Body.ControlLog,uint8(ELDControlKind::Taunt),Now);
         ++Body.StateRevision;
         MarkViewChanged(Body.Victim.EntityId);
     }

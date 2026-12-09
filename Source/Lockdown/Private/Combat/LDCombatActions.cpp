@@ -2968,6 +2968,7 @@ bool ALDCombatDirector::ApplyCleanses(FLDBodyCombatState& Body, const FLDDemoAbi
                     { return Bleed.TicksLeft>0 && Bleed.RemainingP2>0; })
                 || (Body.ElementMark.Kind==ELDCombatElement::Rot && Body.ElementMark.ExpiresAtMs>NowMs);
             int32 Held=LDTactical::DispelRoots(Body.Roots)+Body.Burn.Layers.Num()+Body.StaggerBleeds.Num();
+            LDDamageRecap::EndControls(Body.ControlLog,uint8(ELDControlKind::Root),NowMs);
             Body.StaggerBleeds.Reset();
             Body.Burn.Layers.Reset();
             if (Body.ElementMark.Kind==ELDCombatElement::Rot) { Body.ElementMark=FLDCombatElementMark(); ++Held; }

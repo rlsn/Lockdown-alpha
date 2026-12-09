@@ -87,6 +87,8 @@ struct FLDDamageSample
     int64 ShieldP2 = 0;
     int64 HealthAfterP2 = 0;
     int64 ShieldAfterP2 = 0;
+    // Health the hit actually took (overkill excluded); negative when unknown, then DamageP2 - ShieldP2 stands in.
+    int64 HealthLostP2 = -1;
 };
 
 // One hard control or knockback another body landed on a contender life, kept while any of it can fall inside the window.
@@ -119,11 +121,15 @@ namespace LDDamageRecap
     // records nothing. Returns true when the sample was added. ShieldP2 is the absorbed part of Hit.DamageP2 (clamped to
     // it); HealthAfterP2/ShieldAfterP2 the victim's pools right after the hit.
     LOCKDOWN_API bool Record(TArray<FLDDamageSample>& Log, const FLDDamageLine& Hit, int64 NowMs, int64 WindowMs,
-        int64 ShieldP2 = 0, int64 HealthAfterP2 = 0, int64 ShieldAfterP2 = 0);
+        int64 ShieldP2 = 0, int64 HealthAfterP2 = 0, int64 ShieldAfterP2 = 0, int64 HealthLostP2 = -1);
 
     // Appends one control received at Control.AtMs (a positive duration and window only) and drops controls that ended more
     // than WindowMs before it; beyond MaxControls the oldest go. Returns true when it was added.
     LOCKDOWN_API bool RecordControl(TArray<FLDControlSample>& Log, const FLDControlSample& Control, int64 WindowMs);
+
+    // A control of Kind that ended early at NowMs (a taunt dropped, a root cleansed): every sample of it still running is
+    // cut to end there. Returns the number cut.
+    LOCKDOWN_API int32 EndControls(TArray<FLDControlSample>& Log, uint8 Kind, int64 NowMs);
 
     // The ST-03 timeline of a death at DeathAtMs over WindowMs, from the same samples as Summarize (the same inclusive
     // window): hits oldest first, merged per attacker and source within HitMergeMs; while above MaxHits, per attacker at
