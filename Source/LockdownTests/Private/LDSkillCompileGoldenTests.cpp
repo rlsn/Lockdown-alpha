@@ -44,18 +44,19 @@ namespace LDSkillCompileGoldenDetail
         Projection.Final.MoveSpeedCmPerSec.Denominator = 1;
     }
 
-    bool Compile(const FLDDemoContentSnapshot& Content, const FLDDemoAbilityDefinition& Blank, const FLDDemoCardDefinition& Card,
-        int32 Copies, bool bNonAttack, FLDCombatActiveTerms& Terms, FString& Error)
+    bool Compile(const FLDDemoContentSnapshot& Content, const FLDDemoAbilityDefinition& Blank,
+        TConstArrayView<const FLDDemoCardDefinition*> Cards, bool bNonAttack, FLDCombatActiveTerms& Terms, FString& Error)
     {
         const FLDDemoAbilityValues* Base = Content.FindValues(Blank, GoldenLevel);
         if (!Base) { Error = TEXT("no values"); return false; }
         FLDAttributeProjection Projection;
         GiveStats(Projection);
-        for (int32 Copy = 0; Copy < Copies; ++Copy)
+        uint16 Serial = 1;
+        for (const FLDDemoCardDefinition* Card : Cards)
         {
             FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
-            Term.CardId = FName(*Card.Id);
-            Term.Serial = uint16(Copy + 1);
+            Term.CardId = FName(*Card->Id);
+            Term.Serial = Serial++;
             Term.TargetKind = ELDCardTargetKind::Skill;
             Term.Active = FName(*Blank.Id);
             Term.Level = GoldenLevel;
@@ -96,6 +97,11 @@ namespace LDSkillCompileGoldenDetail
         return Out;
     }
 
+    bool Carries(const FLDDemoCardDefinition& Card, TConstArrayView<ELDDemoEffectOp> Ops)
+    {
+        return Card.Effects.ContainsByPredicate([Ops](const FLDDemoEffectDefinition& Effect) { return Ops.Contains(Effect.GetOp()); });
+    }
+
     // Compares Text with Golden/<Name> beside the tests; on a difference writes the new text to Saved/Golden.
     bool MatchesGolden(FAutomationTestBase& Test, const TCHAR* Name, const FString& Text)
     {
@@ -132,7 +138,9 @@ bool FLDSkillCompileGoldenTest::RunTest(const FString& Parameters)
                     Case.bNonAttack ? TEXT(" non-attack") : TEXT(""));
                 FLDCombatActiveTerms Terms;
                 FString Error;
-                if (!Compile(*Content, Blank, Card, Case.Copies, Case.bNonAttack, Terms, Error))
+                TArray<const FLDDemoCardDefinition*> Installed;
+                Installed.Init(&Card, Case.Copies);
+                if (!Compile(*Content, Blank, Installed, Case.bNonAttack, Terms, Error))
                 {
                     Compiled += Head + TEXT("  refused ") + Error + TEXT("\n");
                     continue;
@@ -152,9 +160,35 @@ bool FLDSkillCompileGoldenTest::RunTest(const FString& Parameters)
             }
         }
     }
-    TestTrue(TEXT("Cards were compiled"), !Compiled.IsEmpty());
+    // Modifier cards together with the cards that bring a move or an area: the combinations the migration changes.
+    const ELDDemoEffectOp Modifiers[] = {ELDDemoEffectOp::Reshape, ELDDemoEffectOp::DeliveryAmp, ELDDemoEffectOp::Charge,
+        ELDDemoEffectOp::HomeTurf};
+    const ELDDemoEffectOp Carried[] = {ELDDemoEffectOp::Dash, ELDDemoEffectOp::DashBack, ELDDemoEffectOp::Leap, ELDDemoEffectOp::Zone,
+        ELDDemoEffectOp::GroundImpact, ELDDemoEffectOp::ContactTrap, ELDDemoEffectOp::Bag, ELDDemoEffectOp::SelfArea};
+    FString Pairs;
+    for (const FLDDemoAbilityDefinition& Blank : Content->Get().Abilities)
+    {
+        for (const FLDDemoCardDefinition& Modifier : Content->Get().Cards)
+        {
+            if (Modifier.Form != ELDCardForm::Build || !Carries(Modifier, Modifiers)) { continue; }
+            for (const FLDDemoCardDefinition& Other : Content->Get().Cards)
+            {
+                if (&Other == &Modifier || Other.Form != ELDCardForm::Build || !Carries(Other, Carried)) { continue; }
+                const FLDDemoAbilityValues* Base = Content->FindValues(Blank, GoldenLevel);
+                const TArray<const FLDDemoCardDefinition*> Installed = {&Other, &Modifier};
+                if (!Base || !LDSkillCraft::Composes(Blank.Target.Mode, *Base, Installed)) { continue; }
+                const FString Head = FString::Printf(TEXT("%s + %s + %s\n"), *Blank.Id, *Other.Id, *Modifier.Id);
+                FLDCombatActiveTerms Terms;
+                FString Error;
+                Pairs += Compile(*Content, Blank, Installed, false, Terms, Error)
+                    ? Head + Describe(Terms) : Head + TEXT("  refused ") + Error + TEXT("\n");
+            }
+        }
+    }
+    TestTrue(TEXT("Cards were compiled"), !Compiled.IsEmpty() && !Pairs.IsEmpty());
     MatchesGolden(*this, TEXT("SkillCompile.txt"), Compiled);
     MatchesGolden(*this, TEXT("SkillPreviewGaps.txt"), Preview);
+    MatchesGolden(*this, TEXT("SkillCompilePairs.txt"), Pairs);
     return true;
 }
 

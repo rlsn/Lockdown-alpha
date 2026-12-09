@@ -10,6 +10,7 @@
 #include "Combat/LDCombatSourceRules.h"
 #include "Combat/LDControlRules.h"
 #include "Combat/LDMomentum.h"
+#include "Combat/LDReleaseQuantity.h"
 #include "Combat/LDTacticalRules.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
@@ -184,28 +185,9 @@ void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 Ar
 {
     using namespace LDCombatCardsDetail;
     Terms.AreaBp=Terms.AreaBp/10000*AreaBp+Terms.AreaBp%10000*AreaBp/10000;
-    FLDDemoTargetDefinition& Target=Terms.Target;
-    if (Target.ProjectileRadiusCm.Numerator>0) { Target.ProjectileRadiusCm=ScaleRational(Target.ProjectileRadiusCm,AreaBp); }
-    if (Target.LineHalfWidthCm.Numerator>0) { Target.LineHalfWidthCm=ScaleRational(Target.LineHalfWidthCm,AreaBp); }
-    // A cone's area is its reach.
-    if (Target.Mode==ELDDemoTargetMode::DirectionCone) { Target.RangeCm=ScaleRational(Target.RangeCm,AreaBp); }
-    for (FLDDemoEffectDefinition& Effect : Terms.Values.Effects)
-    {
-        const ELDDemoEffectOp Op=Effect.GetOp();
-        const bool bArea=Op==ELDDemoEffectOp::SelfArea || Op==ELDDemoEffectOp::Zone || Op==ELDDemoEffectOp::GroundImpact
-            || Op==ELDDemoEffectOp::ContactTrap || Op==ELDDemoEffectOp::Bag;
-        if (!bArea) { continue; }
-        if (Effect.RadiusCm.Numerator>0) { Effect.RadiusCm=ScaleRational(Effect.RadiusCm,AreaBp); }
-        // An impact's inner ring and a trap's trigger ring grow with it.
-        if ((Op==ELDDemoEffectOp::GroundImpact || Op==ELDDemoEffectOp::ContactTrap) && Effect.DistanceCm.Numerator>0)
-        { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
-        // A creation grows with its area: the bag's body and its length as a wall.
-        if (Op==ELDDemoEffectOp::Bag)
-        {
-            if (Effect.DistanceCm.Numerator>0) { Effect.DistanceCm=ScaleRational(Effect.DistanceCm,AreaBp); }
-            if (Effect.ExtraDistanceCm.Numerator>0) { Effect.ExtraDistanceCm=ScaleRational(Effect.ExtraDistanceCm,AreaBp); }
-        }
-    }
+    const auto Scale=[AreaBp](FLDDemoRational& Cm) { if (Cm.Numerator>0) { Cm=ScaleRational(Cm,AreaBp); } };
+    LDQuantity::ForEachTarget(ELDQty::Area,Terms.Target,Scale);
+    LDQuantity::ForEachEffect(ELDQty::Area,Terms.Values,[&Scale](FLDDemoEffectDefinition&, FLDDemoRational& Cm) { Scale(Cm); });
 }
 
 ELDCombatElement LDCombatSourceRules::ReleaseElement(const FLDDemoAbilityValues& Values)
@@ -413,13 +395,12 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
         AreaDeltaBp+=Passives.AreaBp;
     }
     if (AreaDeltaBp>0) { ScaleReleaseArea(Terms,10000+AreaDeltaBp); }
-    if (RangeBp>0 && (Terms.Target.Mode==ELDDemoTargetMode::Unit || Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile
-        || Terms.Target.Mode==ELDDemoTargetMode::GroundPoint))
+    if (RangeBp>0)
     {
-        Terms.Target.RangeCm=ScaleRational(Terms.Target.RangeCm,10000+RangeBp);
+        LDQuantity::ForEachTarget(ELDQty::Reach,Terms.Target,[RangeBp](FLDDemoRational& Cm) { Cm=ScaleRational(Cm,10000+RangeBp); });
+        // A release without a cast range of its own reaches with its caster's moves (LDQuantity::MovesTakeReach).
+        if (LDQuantity::MovesTakeReach(Terms.Target.Mode)) { LDSkillCraft::StretchSelfMoves(Values,RangeBp,0); }
     }
-    // A self release reaches with its caster's own moves (its dash, its recoil).
-    else if (RangeBp>0 && Terms.Target.Mode==ELDDemoTargetMode::Self) { LDSkillCraft::StretchSelfMoves(Values,RangeBp,0); }
     if (ControlBp>0)
     {
         for (FLDDemoEffectDefinition& Effect : Values.Effects)

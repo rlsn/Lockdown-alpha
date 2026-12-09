@@ -1,4 +1,5 @@
 #include "Combat/LDSkillCraft.h"
+#include "Combat/LDReleaseQuantity.h"
 
 #include "Combat/LDAttributeProjection.h"
 #include "Development/LDDemoContentCatalog.h"
@@ -495,12 +496,10 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
         Value.Numerator*=10000+Bp;
         Value.Denominator*=10000;
     };
-    if (Target.Mode==ELDDemoTargetMode::Unit || Target.Mode==ELDDemoTargetMode::DirectionProjectile
-        || Target.Mode==ELDDemoTargetMode::GroundPoint)
-    { GrowCm(Target.RangeCm,Terms.ReachBp); }
+    LDQuantity::ForEachTarget(ELDQty::Reach,Target,[&GrowCm,&Terms](FLDDemoRational& Cm) { GrowCm(Cm,Terms.ReachBp); });
     if (Target.Mode==ELDDemoTargetMode::DirectionProjectile) { GrowCm(Target.ProjectileSpeedCmPerSec,Terms.FlightBp); }
     // A self release reaches with its caster's own moves: they go farther and faster.
-    if (Target.Mode==ELDDemoTargetMode::Self) { StretchSelfMoves(Values,Terms.ReachBp,Terms.FlightBp); }
+    if (LDQuantity::MovesTakeReach(Target.Mode)) { StretchSelfMoves(Values,Terms.ReachBp,Terms.FlightBp); }
     // A creation lives longer; a zone keeps its pulse spacing, so the added time holds whole extra pulses.
     const auto Lengthen=[&Grow](FLDDemoEffectDefinition& Effect, int64 Bp)
     {
@@ -549,18 +548,18 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
 
 void LDSkillCraft::StretchSelfMoves(FLDDemoAbilityValues& Values, int64 FartherBp, int64 FasterBp)
 {
-    for (FLDDemoEffectDefinition& Effect : Values.Effects)
+    // The moves are the effects that carry Reach.
+    LDQuantity::ForEachEffect(ELDQty::Reach,Values,[FartherBp,FasterBp](FLDDemoEffectDefinition& Effect, FLDDemoRational& Cm)
     {
-        if (Effect.GetOp()!=ELDDemoEffectOp::Dash && Effect.GetOp()!=ELDDemoEffectOp::DashBack) { continue; }
-        if (FartherBp>0 && Effect.DistanceCm.Numerator>0 && Effect.DistanceCm.Denominator>0)
+        if (FartherBp>0 && Cm.Numerator>0 && Cm.Denominator>0)
         {
-            Effect.DistanceCm.Numerator*=10000+FartherBp;
-            Effect.DistanceCm.Denominator*=10000;
+            Cm.Numerator*=10000+FartherBp;
+            Cm.Denominator*=10000;
             if (Effect.DurationMs>0)
             { Effect.DurationMs=Effect.DurationMs/10000*(10000+FartherBp)+Effect.DurationMs%10000*(10000+FartherBp)/10000; }
         }
         if (FasterBp>0 && Effect.DurationMs>0) { Effect.DurationMs=FMath::Max<int64>(1,Effect.DurationMs*10000/(10000+FasterBp)); }
-    }
+    });
 }
 
 int64 LDSkillCraft::ShareP2(int64 AmountP2, int64 Bp)
