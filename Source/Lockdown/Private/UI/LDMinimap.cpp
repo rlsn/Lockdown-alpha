@@ -1153,6 +1153,19 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             const ALDGameState* SitesPublic=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
             const bool bFinalField=SitesPublic&&SitesPublic->PublicMatch.Showdown.bStarted;
             const uint8 CampSegment=SitesPublic?SitesPublic->PublicMatch.Timeline.FieldSegment:0;
+            // Every standing camp of a timed field segment has that segment's growth stage (LDHUD::StandingCampStage), so an
+            // unseen camp's band is known; outside a timed field it reads as base.
+            const int32 SiteBand=LDHUDStyle::CampBand(SitesPublic?LDHUD::StandingCampStage(Cache.Content?&Cache.Content->Get().Parameters:nullptr,
+                SitesPublic->PublicMatch.Timeline):INDEX_NONE);
+            const FLinearColor CampInk=LDHUDStyle::CampBandInk(SiteBand);
+            const FLinearColor CampGlowInk=LDHUDStyle::CampBandGlow(SiteBand);
+            const auto CampGlow=[&](const FVector2f& SiteAt,float SiteEdge)
+            {
+                if(CampGlowInk.A<=0.f){return;}
+                const double GlowRadius=double(SiteEdge)*.72;
+                LDUIPaint::Halo(E,Base+5,G,LDUIPaint::EShape::Circle,FBox2D(FVector2D(SiteAt)-FVector2D(GlowRadius,GlowRadius),FVector2D(SiteAt)+FVector2D(GlowRadius,GlowRadius)),
+                    float(GlowRadius),CampGlowInk,6.f);
+            };
             for(FLDMinimapStatic::FSite Site:bFinalField?TArray<FLDMinimapStatic::FSite>():Cache.Sites)
             {
                 // App Spec §5: an Elite or Ancient camp stands as a High camp until its tier opens.
@@ -1184,11 +1197,12 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 switch(Site.Kind)
                 {
                 case FLDMinimapStatic::ESite::Capture:Box(5,At+FVector2f(-.75f,-9.f),FVector2f(1.5f,9.5f),FLinearColor(.94f,.94f,.90f));Box(6,At+FVector2f(.75f,-9.f),FVector2f(6.f,4.f),FLinearColor(.92f,.20f,.16f));break;
-                // Camps grow with their tier and wear its colour (white, blue, violet, gold), the same as their world labels.
-                case FLDMinimapStatic::ESite::LowCamp:Diamond(5,At,6.5f,Ink);Diamond(6,At,4.5f,LDHUDStyle::CampTierInk(uint8(ELDDemoCampTier::Low)));break;
-                case FLDMinimapStatic::ESite::HighCamp:Diamond(5,At,11.f,Ink);Diamond(6,At,8.5f,LDHUDStyle::CampTierInk(uint8(ELDDemoCampTier::High)));Diamond(7,At,3.f,Ink);break;
-                case FLDMinimapStatic::ESite::EliteCamp:Diamond(5,At,14.f,Ink);Diamond(6,At,11.f,LDHUDStyle::CampTierInk(uint8(ELDDemoCampTier::Elite)));Diamond(7,At,4.5f,FLinearColor(1.f,.93f,.76f));break;
-                case FLDMinimapStatic::ESite::AncientCamp:Diamond(5,At,17.f,Ink);Diamond(6,At,14.f,LDHUDStyle::CampTierInk(uint8(ELDDemoCampTier::Ancient)));Diamond(7,At,8.f,Ink);Diamond(8,At,4.f,LDHUDStyle::CampTierInk(uint8(ELDDemoCampTier::Ancient)));break;
+                // Camps grow with their tier and wear their growth band's colour, the same as their world labels; the top band
+                // glows red.
+                case FLDMinimapStatic::ESite::LowCamp:CampGlow(At,6.5f);Diamond(5,At,6.5f,Ink);Diamond(6,At,4.5f,CampInk);break;
+                case FLDMinimapStatic::ESite::HighCamp:CampGlow(At,11.f);Diamond(5,At,11.f,Ink);Diamond(6,At,8.5f,CampInk);Diamond(7,At,3.f,Ink);break;
+                case FLDMinimapStatic::ESite::EliteCamp:CampGlow(At,14.f);Diamond(5,At,14.f,Ink);Diamond(6,At,11.f,CampInk);Diamond(7,At,4.5f,FLinearColor(1.f,.93f,.76f));break;
+                case FLDMinimapStatic::ESite::AncientCamp:CampGlow(At,17.f);Diamond(5,At,17.f,Ink);Diamond(6,At,14.f,CampInk);Diamond(7,At,8.f,Ink);Diamond(8,At,4.f,CampInk);break;
                 // Dorm: a small bed, a white pillow on a blue frame.
                 case FLDMinimapStatic::ESite::Dorm:Box(5,At-FVector2f(6.f,4.f),FVector2f(12.f,8.f),Ink);Box(6,At-FVector2f(5.f,3.f),FVector2f(10.f,6.f),FLinearColor(.25f,.62f,1.f));Box(7,At-FVector2f(5.f,3.f),FVector2f(3.f,6.f),FLinearColor(.95f,.96f,.98f));break;
                 // Boss patrol point: a gold dot on an ink disc.

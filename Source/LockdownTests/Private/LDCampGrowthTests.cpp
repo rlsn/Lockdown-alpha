@@ -1,5 +1,8 @@
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentDefinitions.h"
+#include "Framework/LDMatchTimeline.h"
+#include "UI/LDHUDModel.h"
+#include "UI/LDHUDStyle.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -85,6 +88,66 @@ bool FLDCampGrowthTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("Stage 3 XP is +30% floored"), LDCampGrowth::RewardXP(P, Base, 3, XP) && XP == 27);
     bGood &= TestTrue(TEXT("The cap stage XP doubles"), LDCampGrowth::RewardXP(P, Base, 10, XP) && XP == 42);
     bGood &= TestFalse(TEXT("XP past the cap is refused"), LDCampGrowth::RewardXP(P, Base, 11, XP));
+    return bGood;
+}
+// A2 (PO 2026-12-09): a camp's danger shows as its growth band; every standing camp of a timed field segment has that
+// segment's stage, so the minimap and the commission plate know it without seeing the camp.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCampGrowthBandTest, "Lockdown.Rules.DemoCamp.GrowthBand",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCampGrowthBandTest::RunTest(const FString& Parameters)
+{
+    using namespace LDCampGrowthTests;
+    const FLDDemoContentParameters P = MakeParameters();
+    bool bGood = true;
+    // 1. Stage to band: base, 1-3, 4-6, 7 and up; an unknown stage reads as base.
+    for (const auto& [Stage, Band] : TArray<TTuple<int32, int32>>{
+        {INDEX_NONE, 0}, {0, 0}, {1, 1}, {3, 1}, {4, 2}, {6, 2}, {7, 3}, {9, 3}, {10, 3}, {40, 3}})
+    {
+        bGood &= TestEqual(FString::Printf(TEXT("Stage %d is band %d"), Stage, Band), LDHUDStyle::CampBand(Stage), Band);
+    }
+    // 2. Each band its own colour, a thicker frame up the scale, and only the top band glows.
+    TSet<uint32> Inks;
+    for (int32 Band = 0; Band < LDHUDStyle::CampBands; ++Band) { Inks.Add(LDHUDStyle::CampBandInk(Band).ToFColor(true).ToPackedARGB()); }
+    bGood &= TestEqual(TEXT("Four bands, four colours"), Inks.Num(), LDHUDStyle::CampBands);
+    bGood &= TestTrue(TEXT("The bands run grey to the live red"), LDHUDStyle::CampBandInk(0).ToFColor(true) == FColor(0xD7, 0xDC, 0xE2)
+        && LDHUDStyle::CampBandInk(3).ToFColor(true) == FColor(0xE8, 0x00, 0x2E));
+    bGood &= TestTrue(TEXT("The frame thickens band by band"), LDHUDStyle::CampBandFrame(0) == 1.5f && LDHUDStyle::CampBandFrame(1) == 2.f
+        && LDHUDStyle::CampBandFrame(2) == 2.5f && LDHUDStyle::CampBandFrame(3) == 3.f);
+    bGood &= TestTrue(TEXT("Only the top band glows"), LDHUDStyle::CampBandGlow(2).A == 0.f && LDHUDStyle::CampBandGlow(3).A > 0.f);
+    // 3. The tier shows as diamonds before the name, never as colour.
+    bGood &= TestTrue(TEXT("Low has no mark, High one diamond, Elite two, Ancient three, the Boss none"),
+        FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Low))).IsEmpty()
+        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::High))) == TEXT("◆ ")
+        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Elite))) == TEXT("◆◆ ")
+        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Ancient))) == TEXT("◆◆◆ ")
+        && FString(LDHUDStyle::CampTierMark(uint8(ELDDemoCampTier::Boss))).IsEmpty());
+    // 4. A segment's stage is the stage of every life spawned in it.
+    for (const int64 SinceMs : {int64(1), int64(159999), int64(160000), int64(359999), int64(360000), int64(599999), int64(600000)})
+    {
+        bGood &= TestEqual(FString::Printf(TEXT("A life spawned %lld ms after T=0 has its segment's stage"), SinceMs),
+            LDCampGrowth::SegmentStage(P, LDCampGrowth::FieldSegment(P, SinceMs)), LDCampGrowth::Stage(P, SinceMs));
+    }
+    bGood &= TestEqual(TEXT("The stage stops at the cap"), LDCampGrowth::SegmentStage(P, 200), uint8(10));
+    bGood &= TestEqual(TEXT("Without an approved curve a segment stays at stage 0"), LDCampGrowth::SegmentStage(FLDDemoContentParameters(), 2), uint8(0));
+    // 5. Standing camps: known in a timed field from the public timeline only; a rest mixes old and refilled camps, the final
+    // field has none.
+    FLDTimelineView Timeline;
+    Timeline.Stage = ELDMatchStage::Field;
+    for (const auto& [Segment, Stage] : TArray<TTuple<uint8, int32>>{{0, 0}, {1, 3}, {2, 6}})
+    {
+        Timeline.FieldSegment = Segment;
+        bGood &= TestEqual(FString::Printf(TEXT("Every camp standing in segment %u has stage %d"), Segment, Stage), LDHUD::StandingCampStage(&P, Timeline), Stage);
+    }
+    bGood &= TestEqual(TEXT("Without content the stage is unknown"), LDHUD::StandingCampStage(nullptr, Timeline), int32(INDEX_NONE));
+    Timeline.Stage = ELDMatchStage::Rest;
+    Timeline.FieldSegment = 2;
+    bGood &= TestEqual(TEXT("In a rest the stage is unknown"), LDHUD::StandingCampStage(&P, Timeline), int32(INDEX_NONE));
+    Timeline.Stage = ELDMatchStage::FinalField;
+    Timeline.FieldSegment = 3;
+    bGood &= TestEqual(TEXT("In the final field the stage is unknown"), LDHUD::StandingCampStage(&P, Timeline), int32(INDEX_NONE));
+    Timeline.Stage = ELDMatchStage::None;
+    Timeline.FieldSegment = 0;
+    bGood &= TestEqual(TEXT("Before the match the stage is unknown"), LDHUD::StandingCampStage(&P, Timeline), int32(INDEX_NONE));
     return bGood;
 }
 #endif

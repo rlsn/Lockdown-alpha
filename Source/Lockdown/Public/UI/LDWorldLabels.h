@@ -62,6 +62,7 @@ namespace LDWorldLabels
         uint8 Presentation=0;  // contender identity tint key; 0 for camp members
         uint8 CreatureId=0;    // camp member definition; 0 for contenders
         int8 CampTier=-1;      // camp member tier (ELDDemoCampTier); -1 for contenders, the dealer and unknown definitions
+        int8 CampStage=-1;     // camp member growth stage read from its health (LDHUD::CampStageOf); -1 when unknown
         uint8 Level=0;         // contender level; 0 for camp members, which have none
         bool bHealth=false;    // false without a known maximum or with a malformed current: no bar, never an empty one
         float HealthFraction=0.f;  // current over maximum, clamped to 0..1

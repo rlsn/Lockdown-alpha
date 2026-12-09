@@ -32,6 +32,8 @@ namespace LDCampGrowth
     LOCKDOWN_API uint8 FieldSegment(const FLDDemoContentParameters& Parameters, int64 SinceMatchStartMs);
     // Stage of a camp spawned at this field progress. Progress within the same segment leaves it unchanged.
     LOCKDOWN_API uint8 Stage(const FLDDemoContentParameters& Parameters, int64 SinceMatchStartMs);
+    // Stage of a camp spawned in field segment Segment (Stage is this of FieldSegment).
+    LOCKDOWN_API uint8 SegmentStage(const FLDDemoContentParameters& Parameters, uint8 Segment);
     // Whether camps of Tier stand as themselves in field segment Segment (0-based); Low and High always do.
     LOCKDOWN_API bool TierOpen(const FLDDemoContentParameters& Parameters, ELDDemoCampTier Tier, uint8 Segment);
     // The approved opening (1-based segment) of every gated tier names a timed field segment.

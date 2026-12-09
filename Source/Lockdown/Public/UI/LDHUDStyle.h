@@ -28,18 +28,46 @@ namespace LDHUDStyle
     // A contender who cannot be attacked right now (anyone in a rest): never the hostile red.
     inline const FLinearColor PeacefulHealth(.16f,.42f,.78f);
     inline const FLinearColor CampHealth(.85f,.32f,.03f);
-    // A camp member's tier (ELDDemoCampTier as uint8): Low white, High blue, Elite violet, Ancient gold, the Boss red. The world
-    // label's name and bar frame and the minimap's camp diamond share it.
-    inline FLinearColor CampTierInk(uint8 Tier)
+    // A camp's danger is its growth stage, shown in one of four bands: base, stages 1-3, 4-6 and 7 and up (an unknown stage
+    // reads as base). The world label's name and bar frame, the minimap's camp diamond and a commission camp's glyph square
+    // share the band's colour, grey to pale red to coral to the live red; the frame thickens with the band and the top band
+    // glows red. The tier shows by size and by CampTierMark, never by colour. Clear of the actionable orange, gold and the
+    // commission teal.
+    constexpr int32 CampBands=4;
+    inline int32 CampBand(int32 Stage)
+    {
+        return Stage<=0?0:Stage<=3?1:Stage<=6?2:3;
+    }
+    inline FLinearColor CampBandInk(int32 Band)
+    {
+        switch(Band)
+        {
+        case 1: return FLinearColor(FColor(0xFF,0xB3,0xA6));
+        case 2: return FLinearColor(FColor(0xFF,0x5A,0x47));
+        case 3: return FLinearColor(FColor(0xE8,0x00,0x2E));
+        default: return FLinearColor(FColor(0xD7,0xDC,0xE2));
+        }
+    }
+    // The bar frame's width in Slate units at 1080p.
+    inline float CampBandFrame(int32 Band)
+    {
+        return 1.5f+.5f*float(FMath::Clamp(Band,0,CampBands-1));
+    }
+    // The top band's red glow; transparent below it.
+    inline FLinearColor CampBandGlow(int32 Band)
+    {
+        return Band>=CampBands-1?FLinearColor(FColor(0xE8,0x00,0x2E)).CopyWithNewOpacity(.55f):FLinearColor::Transparent;
+    }
+    // The mark before a camp member's name (ELDDemoCampTier as uint8: Low 0, High 1, Boss 2, Elite 3, Ancient 4): none for Low
+    // and the Boss (its own frame says it), one diamond for High, two for Elite, three for Ancient.
+    inline const TCHAR* CampTierMark(uint8 Tier)
     {
         switch(Tier)
         {
-        case 0: return FLinearColor(.94f,.95f,.96f);
-        case 1: return FLinearColor(.26f,.58f,1.f);
-        case 2: return FLinearColor(1.f,.30f,.22f);
-        case 3: return FLinearColor(.70f,.38f,1.f);
-        case 4: return FLinearColor(1.f,.76f,.16f);
-        default: return FLinearColor(1.f,.8f,.42f);
+        case 1: return TEXT("◆ ");
+        case 3: return TEXT("◆◆ ");
+        case 4: return TEXT("◆◆◆ ");
+        default: return TEXT("");
         }
     }
     // Momentum: a hot orange bar.
