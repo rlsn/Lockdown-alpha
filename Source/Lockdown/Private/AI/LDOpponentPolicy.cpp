@@ -3452,11 +3452,13 @@ static bool ComputeBuildCardGain(const FLDOpponentSelf& Self, const FLDDemoConte
             if (Has && Has != Had) { RecipeBonus = double(Content.Parameters.AI.RecipeScore); }
             else if (!Has)
             {
-                const FName Name(*Card);
+                // Only when this copy moves the recipe one short: a surplus copy leaves the same card missing and earns nothing.
+                TArray<FName> HeldBefore(Held.GetData(), Held.Num() - 1);
+                TArray<ELDDemoElement> ElementsBefore(Elements.GetData(), Elements.Num() - 1);
                 for (const FLDDemoRecipeDefinition& Recipe : Content.Recipes)
                 {
-                    const bool bNames = Recipe.Cards.ContainsByPredicate([&Name](const FLDDemoRecipeCard& Entry) { return Entry.Card == Name; });
-                    if (bNames && LDSkillCraft::RecipeMissing(Recipe, HostRow->Target.Mode, Held, Elements) == 1)
+                    if (LDSkillCraft::RecipeMissing(Recipe, HostRow->Target.Mode, Held, Elements) == 1
+                        && LDSkillCraft::RecipeMissing(Recipe, HostRow->Target.Mode, HeldBefore, ElementsBefore) == 2)
                     {
                         RecipeBonus = .5 * double(Content.Parameters.AI.RecipeScore);
                         break;

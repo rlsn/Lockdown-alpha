@@ -2114,6 +2114,9 @@ bool FLDLocalContextualKeysTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A chord action refuses a mouse button"), Settings->Rebind(TEXT("Spawn3"), EKeys::ThumbMouseButton, Error));
     Settings->ResetBindings();
     TestEqual(TEXT("Restoring defaults brings 1 back to the first pick"), Settings->SlotOf(LDControlActions::Picks(), EKeys::One), 0);
+    // A numpad key whose top-row twin another action holds is the same press: it swaps, never a binding that cannot fire.
+    TestTrue(TEXT("A numpad twin of a held digit swaps"), Settings->Rebind(TEXT("Pick2"), EKeys::NumPadOne, Error, &Swapped)
+        && Settings->Key(TEXT("Pick1")) == EKeys::Two && Settings->SlotOf(LDControlActions::Picks(), EKeys::NumPadOne) == 1 && Settings->Valid());
     return true;
 }
 

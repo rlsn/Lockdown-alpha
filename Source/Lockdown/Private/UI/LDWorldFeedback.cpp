@@ -348,9 +348,9 @@ FVector2D LDWorldFeedback::OffChrome(const FBox2D& Rect,TConstArrayView<FBox2D> 
     FVector2D Best=FVector2D::ZeroVector;
     double BestSize=Reach;
     bool bFound=false;
+    // Every region's edges are candidates: clearing one region can mean stepping past a neighbour it does not touch.
     for(const FBox2D& Box:Chrome)
     {
-        if(!Overlaps(Rect,Box)){continue;}
         for(const FVector2D& Step:{FVector2D(0.,Box.Min.Y-Rect.Max.Y-Margin),FVector2D(0.,Box.Max.Y-Rect.Min.Y+Margin),
             FVector2D(Box.Min.X-Rect.Max.X-Margin,0.),FVector2D(Box.Max.X-Rect.Min.X+Margin,0.)})
         {

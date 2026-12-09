@@ -666,6 +666,10 @@ bool FLDWorldFeedbackOffChromeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A float dipping into the bottom band steps up just above it"),Up.X==0.&&Up.Y<0.&&920.+Up.Y<=900.&&Up.Y>-40.);
     TestEqual(TEXT("A float deep inside the chrome stays put rather than leave the screen or step past its reach"),
         LDWorldFeedback::OffChrome(FBox2D(FVector2D(900.,1040.),FVector2D(960.,1070.)),Chrome,60.,Screen),FVector2D::ZeroVector);
+    // A neighbour the float does not touch: stepping above the bottom band hits the bar above it, so it steps past both.
+    const TArray<FBox2D> Stacked={Chrome[0],FBox2D(FVector2D(0.,850.),FVector2D(1920.,880.))};
+    const FVector2D Past=LDWorldFeedback::OffChrome(FBox2D(FVector2D(900.,890.),FVector2D(960.,920.)),Stacked,140.,Screen);
+    TestTrue(TEXT("A float steps past a neighbouring bar when the near edge is blocked"),Past.X==0.&&920.+Past.Y<=850.&&Past.Y>=-140.);
     return true;
 }
 #endif
