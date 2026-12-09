@@ -278,6 +278,37 @@ bool FLDSkillAreaReachTest::RunTest(const FString& Parameters)
     return true;
 }
 
+// 地头蛇 covers the controls 按住了就放大 lengthens (a tape's stun and slow, a crash's stuns, a composed wall stun) and every
+// creation's life (a tape, a stake, an escort board, a ground mark).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillHomeTurfTest, "Lockdown.Rules.SkillArchitecture.HomeTurf",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDSkillHomeTurfTest::RunTest(const FString& Parameters)
+{
+    FLDCombatActiveTerms Terms;
+    const auto Add = [&Terms](ELDDemoEffectOp Op) -> int32
+    {
+        FLDDemoEffectDefinition& Effect = Terms.Values.Effects.AddDefaulted_GetRef();
+        Effect.Opcode = static_cast<uint16>(Op);
+        Effect.DurationMs = 1000;
+        Effect.SecondaryDurationMs = 1000;
+        Effect.ExtraDurationMs = 1000;
+        return Terms.Values.Effects.Num() - 1;
+    };
+    Terms.Values.Effects.AddDefaulted_GetRef().Opcode = static_cast<uint16>(ELDDemoEffectOp::HomeTurf);
+    Terms.Values.Effects.Last().RatioBp = 5000;
+    const int32 Tape = Add(ELDDemoEffectOp::Tape), Stake = Add(ELDDemoEffectOp::LinkLine), Board = Add(ELDDemoEffectOp::EscortBag),
+        Crash = Add(ELDDemoEffectOp::PushCrash), Push = Add(ELDDemoEffectOp::Knockback), Mark = Add(ELDDemoEffectOp::GroundMark);
+    LDCombatSourceRules::ApplyHomeTurf(Terms);
+    const auto& E = Terms.Values.Effects;
+    TestTrue(TEXT("A tape lives longer and its stun and slow hold longer"),
+        E[Tape].DurationMs == 1500 && E[Tape].SecondaryDurationMs == 1500 && E[Tape].ExtraDurationMs == 1500);
+    TestTrue(TEXT("A stake and an escort board live longer"), E[Stake].DurationMs == 1500 && E[Board].DurationMs == 1500);
+    TestTrue(TEXT("A crash's wall and body stuns hold longer"), E[Crash].DurationMs == 1500 && E[Crash].SecondaryDurationMs == 1500);
+    TestEqual(TEXT("A push's composed wall stun holds longer"), E[Push].ExtraDurationMs, int64(1500));
+    TestEqual(TEXT("A ground mark keeps the share its life grows by"), E[Mark].RatioBp, int64(5000));
+    return true;
+}
+
 // "效果变大" / "效果 60%" scales every value but the direct damage the package multiplier carries.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillScaleEffectsTest, "Lockdown.Rules.SkillArchitecture.ScaleEffects",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

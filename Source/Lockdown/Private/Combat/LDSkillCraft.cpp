@@ -515,11 +515,26 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
         switch (Effect.GetOp())
         {
         case ELDDemoEffectOp::Zone: Lengthen(Effect,Terms.LifeBp+Terms.ZoneBp); break;
-        case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap: Lengthen(Effect,Terms.LifeBp); break;
-        case ELDDemoEffectOp::Knockback: GrowCm(Effect.DistanceCm,Terms.PushBp); break;
+        case ELDDemoEffectOp::Bag: case ELDDemoEffectOp::ContactTrap: case ELDDemoEffectOp::LinkLine: case ELDDemoEffectOp::EscortBag:
+            Lengthen(Effect,Terms.LifeBp);
+            break;
+        // A tape lives longer, and its stun and slow hold longer.
+        case ELDDemoEffectOp::Tape:
+            Lengthen(Effect,Terms.LifeBp);
+            Effect.SecondaryDurationMs=Grow(Effect.SecondaryDurationMs,Terms.HoldBp);
+            Effect.ExtraDurationMs=Grow(Effect.ExtraDurationMs,Terms.HoldBp);
+            break;
+        // A ground mark's life is its ground's own (GROUND.*): the row keeps the extra share (RatioBp) its life grows by.
+        case ELDDemoEffectOp::GroundMark: Effect.RatioBp+=FMath::Max<int64>(Terms.LifeBp,0); break;
+        // The stuns a crash gives (a pushed body or a kicked bag striking a wall or a body).
+        case ELDDemoEffectOp::PushCrash:
+            Effect.DurationMs=Grow(Effect.DurationMs,Terms.HoldBp);
+            Effect.SecondaryDurationMs=Grow(Effect.SecondaryDurationMs,Terms.HoldBp);
+            break;
         case ELDDemoEffectOp::Stun: case ELDDemoEffectOp::Slow: case ELDDemoEffectOp::ZoneSlow:
             Effect.DurationMs=Grow(Effect.DurationMs,Terms.HoldBp);
             break;
+        case ELDDemoEffectOp::Knockback: GrowCm(Effect.DistanceCm,Terms.PushBp); break;
         case ELDDemoEffectOp::Shield: case ELDDemoEffectOp::Heal:
             for (int64* Amount : {&Effect.BaseP2,&Effect.ADRatioBp,&Effect.APRatioBp,&Effect.MaxHPRatioBp,&Effect.ResistRatioBp})
             { *Amount=Grow(*Amount,Terms.RestoreBp); }
@@ -542,6 +557,8 @@ void LDSkillCraft::ApplyPassives(const FLDSkillPassiveTerms& Terms, FLDDemoTarge
             break;
         default: break;
         }
+        // A control another delivery carries (a wall stun, a centre stun, a last-charge stun) holds longer too.
+        if (int64* Composed=Effect.ComposedControlMs()) { *Composed=Grow(*Composed,Terms.HoldBp); }
     }
     // The pull turns the knockback, so it travels the longer distance too.
     if (PullTerms.IsSet()) { GrowCm(PullTerms->DistanceCm,Terms.PushBp); }

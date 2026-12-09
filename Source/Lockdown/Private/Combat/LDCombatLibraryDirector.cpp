@@ -79,7 +79,9 @@ bool ALDCombatDirector::ReleaseLibrary(FLDBodyCombatState& Body, const FLDCombat
         Applier.SourceAPP2=FMath::Max<int64>(Body.AttributeProjection.Final.APP2,0);
         Applier.EffectId=EffectId;
         const double Radius=Own.RadiusCm*double(FMath::Max<int64>(Terms.AreaBp,1))/10000.;
-        const int64 Life=Own.LifeMs*FMath::Max(Mark.Count,1);
+        // A release that lives longer (地头蛇) grows the ground's life by the row's RatioBp.
+        const int64 Copies=Own.LifeMs*FMath::Max(Mark.Count,1);
+        const int64 Life=Copies+Copies/10000*FMath::Max<int64>(Mark.RatioBp,0)+Copies%10000*FMath::Max<int64>(Mark.RatioBp,0)/10000;
         if (Terms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && !Aim.IsNearlyZero())
         {
             double Reach=0;
