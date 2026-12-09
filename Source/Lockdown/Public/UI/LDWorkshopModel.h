@@ -74,8 +74,8 @@ namespace LDWorkshop
     LOCKDOWN_API FString ReturnedTail(int32 Returned);
 
     // What one more copy of a build card adds on a skill of delivery Mode, by the craft merge itself (LDSkillCraft::AddCopy of
-    // CopiesAfter-1 then CopiesAfter copies): a line when that copy changes no effect (only its cost and a slot), or when its
-    // breach or burn layers pass the per-hit cap (COMBAT.BreachMaxStacks, BurnMaxStacks); empty otherwise, or when the card
+    // CopiesAfter-1 then CopiesAfter copies): a line when that copy changes no effect (only its cost and a slot), when some of
+    // its rows stay as they were (a swap, a cleanse: named), or when its breach or burn layers pass the per-hit cap (COMBAT.BreachMaxStacks, BurnMaxStacks); empty otherwise, or when the card
     // carries a modifier the merge does not fold (no claim without the rule behind it).
     LOCKDOWN_API FString CopyStackNote(const FLDDemoContentDefinitions& Content,ELDDemoTargetMode Mode,FName Card,int32 CopiesAfter);
     // Whom a card's growth or takedown effect counts (the combat handlers' own conditions): K17 skill growth only on hits on

@@ -4010,8 +4010,11 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                         *Reading,*Times(FactorBp)));
                     break;
                 case ELDSkillScaleTerm::FlightSpeed: case ELDSkillScaleTerm::KnockbackDistance:
-                    Out.Lines.Add(FString::Printf(TEXT("%s +（%s × %s）厘米%s"),
-                        ScaleOf==ELDSkillScaleTerm::FlightSpeed?TEXT("飞行速度"):TEXT("击退距离"),*StatName,*Times(FactorBp),
+                    // The rule adds stat x factor in cm (cm/s). Move speed itself reads in m/s, so its factor already reads in metres;
+                    // any other stat's factor is shown per metre.
+                    Out.Lines.Add(FString::Printf(TEXT("%s +（%s × %s）米%s"),
+                        ScaleOf==ELDSkillScaleTerm::FlightSpeed?TEXT("飞行速度"):TEXT("击退距离"),*StatName,
+                        ScaleBy==ELDSkillScaleStat::MoveSpeed?*Times(FactorBp):*FString::SanitizeFloat(double(FactorBp)/1000000.,0),
                         ScaleOf==ELDSkillScaleTerm::FlightSpeed?TEXT("/秒；冲刺、后撤等随之变快"):TEXT("")));
                     break;
                 default:
@@ -4505,6 +4508,30 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         {
             Out.Costs.Add(FString::Printf(TEXT("释放后 %s内，自身受到别人的伤害 +%s"),*HudSeconds(N*Cost.ExtraDurationMs),*HudPercent(Cost.MultiplierBp)));
         }
+    }
+    // A release's refunds go through its cast ledger (GrantCastRefund): together they stop at the momentum it cost, and a free
+    // auto recast or the innate dash refunds none (RefundCapP2).
+    if(Definition->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Row)
+    {
+        const ELDDemoEffectOp Op=Row.GetOp();
+        return Op==ELDDemoEffectOp::MomentumGain||Op==ELDDemoEffectOp::MomentumSteal||Op==ELDDemoEffectOp::SkillHitMomentum
+            ||Op==ELDDemoEffectOp::HasteMomentum||Op==ELDDemoEffectOp::ReactionMomentum
+            ||(Op==ELDDemoEffectOp::StatScale&&ELDSkillScaleTerm(Row.ScaleTerm)==ELDSkillScaleTerm::Momentum);
+    }))
+    {
+        Out.Lines.Add(FString::Printf(TEXT("一次释放回的%s合计不超过这次的耗%s；自动再放的那次不回%s"),LDTerms::Momentum,LDTerms::Momentum,LDTerms::Momentum));
+    }
+    // The host-hit triggers run on a native direct hit only (IsNativeDirectHit): riders, derived and added hits, reflections
+    // and damage over time never trigger them, so no card triggers itself again.
+    if(Definition->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Row)
+    {
+        const ELDDemoEffectOp Op=Row.GetOp();
+        return Op==ELDDemoEffectOp::SetupMark||Op==ELDDemoEffectOp::SkillHitMomentum||Op==ELDDemoEffectOp::SkillGrowth
+            ||Op==ELDDemoEffectOp::ShieldDamage||Op==ELDDemoEffectOp::ShieldSpend||Op==ELDDemoEffectOp::OverhealShield
+            ||Op==ELDDemoEffectOp::HitHasteOther||Op==ELDDemoEffectOp::HasteMomentum||Op==ELDDemoEffectOp::FuelTheFire;
+    }))
+    {
+        Out.Lines.Add(TEXT("只有技能本身的命中才触发：牌追加的打击、反弹和持续伤害都不算"));
     }
     if(bDamageOff){Out.Lines.Add(TEXT("非攻击技能上：这张牌的伤害不生效"));}
     if(Copies>1)
@@ -5649,9 +5676,14 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
         case A::AD: Row.Note=Range(double(P.AD.MinP2)/100.,double(P.AD.MaxP2)/100.);break;
         case A::AP: Row.Note=Range(double(P.AP.MinP2)/100.,double(P.AP.MaxP2)/100.);break;
         case A::Resist:
+        {
             Row.Note=Range(double(P.Resist.MinP2)/100.,double(P.Resist.MaxP2)/100.)+FString::Printf(TEXT(" · 减伤 = %s ÷ (%s + %s)"),LDTerms::Resist,
                 *HudPoints(Definitions.Formulas.ResistanceScaleP2),LDTerms::Resist);
+            // The cut the current resistance gives, as the row's own figure reads it (LDTactical::EvaluateDamage's scale).
+            const double ResistNow=FMath::Max(0.,Row.Current),ResistScale=double(Definitions.Formulas.ResistanceScaleP2)/100.;
+            if(ResistScale>0.){Row.Note+=FString::Printf(TEXT("，现在 %d%%"),FMath::RoundToInt(100.*ResistNow/(ResistScale+ResistNow)));}
             break;
+        }
         case A::HPRegen: Row.Note=Range(HudValue(P.HPRegen.Min),HudValue(P.HPRegen.Max));break;
         case A::AttackSpeed:
             Row.Note=Range(HudValue(P.AttackSpeed.Min),HudValue(P.AttackSpeed.Max));
@@ -5663,7 +5695,19 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
             break;
         case A::MoveSpeed: Row.Note=Range(HudValue(P.MoveSpeedCmPerSec.Min),HudValue(P.MoveSpeedCmPerSec.Max));break;
         case A::AttackRange: Row.Note=Range(HudValue(P.AttackRangeCm.Min),HudValue(P.AttackRangeCm.Max));break;
-        case A::CooldownHaste: Row.Note=FString::Printf(TEXT("%s上限 %s"),LDTerms::Haste,*HudPoints(P.CooldownHasteMaxP2));break;
+        case A::CooldownHaste:
+        {
+            Row.Note=FString::Printf(TEXT("%s上限 %s"),LDTerms::Haste,*HudPoints(P.CooldownHasteMaxP2));
+            // LDTactical::CooldownDurationMs: cooldown x scale / (scale + haste); the cut the current haste gives.
+            const int64 HasteNowP2=NowValue.Denominator>0&&NowValue.Numerator>=0&&NowValue.Numerator<=MAX_int64/100?NowValue.Numerator*100/NowValue.Denominator:0;
+            const FString CutNow=HudCooldownCut(HasteNowP2,Definitions.Formulas.HasteScaleP2);
+            if(!CutNow.IsEmpty())
+            {
+                Row.Note+=FString::Printf(TEXT(" · 冷却 = 原冷却 × %s ÷ (%s + %s)，现在 −%s"),*HudPoints(Definitions.Formulas.HasteScaleP2),
+                    *HudPoints(Definitions.Formulas.HasteScaleP2),LDTerms::Haste,*CutNow);
+            }
+            break;
+        }
         case A::MomentumRegen: Row.Note=Range(0.,double(P.Momentum.MaxP2)/100.);break;
         default: break;
         }

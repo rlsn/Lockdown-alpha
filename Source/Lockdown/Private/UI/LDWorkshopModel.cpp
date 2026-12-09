@@ -227,6 +227,33 @@ FString LDWorkshop::CopyStackNote(const FLDDemoContentDefinitions& Content,ELDDe
         const TCHAR* What=bElement?TEXT("再装一份元素和技能效果都不叠加"):TEXT("再装一份技能效果不叠加");
         return Stat?FString::Printf(TEXT("%s，只多 1 点%s"),What,*LDHUD::ContentName(&Content,Stat->Id)):FString(What);
     }
+    // A row the merge leaves as it was (AddCopy's "present once" ops, or one whose terms only keep the strongest): that part of
+    // the card does not stack. The element rows are already covered by the element line above.
+    TArray<FString> Unstacked;
+    for(const FLDDemoEffectDefinition& Row:To)
+    {
+        const ELDDemoEffectOp Op=Row.GetOp();
+        const FLDDemoEffectDefinition* Was=From.FindByPredicate([&Row,Op](const FLDDemoEffectDefinition& Each)
+            {return Each.GetOp()==Op&&Each.Layer==Row.Layer;});
+        if(!Was||!FLDDemoEffectDefinition::StaticStruct()->CompareScriptStruct(Was,&Row,PPF_None)){continue;}
+        const TCHAR* Part=nullptr;
+        switch(Op)
+        {
+        case ELDDemoEffectOp::Swap: Part=TEXT("换位置");break;
+        case ELDDemoEffectOp::Cleanse: Part=TEXT("解控");break;
+        case ELDDemoEffectOp::DispelSlow: Part=TEXT("解除减速");break;
+        case ELDDemoEffectOp::ZoneSlow: Part=TEXT("区域减速");break;
+        case ELDDemoEffectOp::LockBreak: Part=TEXT("甩掉锁定");break;
+        case ELDDemoEffectOp::Tether: Part=TEXT("拴人");break;
+        case ELDDemoEffectOp::Wet: case ELDDemoEffectOp::ZoneWet: if(!bElement){Part=TEXT("弄湿");}break;
+        case ELDDemoEffectOp::Electrify: if(!bElement){Part=TEXT("带电");}break;
+        case ELDDemoEffectOp::Chill: if(!bElement){Part=TEXT("寒冷");}break;
+        case ELDDemoEffectOp::Rot: if(!bElement){Part=LDTerms::ElementRot;}break;
+        default: break;
+        }
+        if(Part){Unstacked.AddUnique(Part);}
+    }
+    if(!Unstacked.IsEmpty()){Lines.Add(FString::Printf(TEXT("再装一份%s不叠加"),*FString::Join(Unstacked,TEXT("、"))));}
     // Per-hit layers stop at the target's cap (LDCombatKeywords): the copy adds only what is left under it.
     const FLDDemoContentParameters& P=Content.Parameters;
     const auto Capped=[&](ELDDemoEffectOp Op,int64 Cap,const TCHAR* Word,const TCHAR* Extra)

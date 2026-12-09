@@ -320,7 +320,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
     const bool bOwnTied=OwnPlace>0&&Places.FilterByPredicate([OwnPlace](int32 Each){return Each==OwnPlace;}).Num()>1;
     if(Own)
     {
-        const FString Standing=Own->bWinner?FString(TEXT("你 冠军"))
+        const FString Standing=Own->bWinner?FString(TEXT("你 淫人王"))
             :bOwnTied?FString::Printf(TEXT("你 并列第 %d 名"),OwnPlace):FString::Printf(TEXT("你 第 %d 名"),OwnPlace);
         const float Right=float((DurationBox.Min.X-Origin.X)/FMath::Max(S,.01f))-24.f;
         Text(Layer+2,Standing,Label(30.f),At(Right,72.f),Own->bWinner?LDBroadcast::Gold:LDBroadcast::White,FVector2D(1.,.5));
@@ -417,7 +417,7 @@ int32 ULDResultReport::NativePaint(const FPaintArgs& Args,const FGeometry& Geome
             const FBox2D Named=Text(Layer+2,bSelfColumn?FString(TEXT("你")):Seat->Name,Label(22.f),At(X,680.f),LDBroadcast::SeatInk(uint8(Seat->Seat)));
             if(bSelfColumn){return;}
             const float After=float((Named.Max.X-Origin.X)/FMath::Max(S,.01f))+10.f;
-            if(Seat->bWinner){Text(Layer+2,TEXT("· 冠军"),Label(22.f),At(After,680.f),LDBroadcast::Gold);}
+            if(Seat->bWinner){Text(Layer+2,TEXT("· 淫人王"),Label(22.f),At(After,680.f),LDBroadcast::Gold);}
         };
         Head(ColA,Own,true);Head(ColB,Other,false);
         const auto HostRow=[&](float X,const FSeat* Seat,int32 Host,float Y)

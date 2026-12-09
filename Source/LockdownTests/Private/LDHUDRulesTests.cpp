@@ -1464,6 +1464,35 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             Text.Contains(TEXT("技能载荷倍率 = 100% + 80% = 180%"))&&Text.Contains(TEXT("范围、距离与击退 +80%"))
                 &&Text.Contains(TEXT("前摇期间移速 -40%")));
     }
+    // A flight speed or push distance scaled by move speed reads in metres (move speed itself reads in m/s).
+    const FLDDemoCardDefinition* FlightScaleCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::StatScale&&ELDSkillScaleStat(E.ScaleStat)==ELDSkillScaleStat::MoveSpeed
+        &&(ELDSkillScaleTerm(E.ScaleTerm)==ELDSkillScaleTerm::FlightSpeed||ELDSkillScaleTerm(E.ScaleTerm)==ELDSkillScaleTerm::KnockbackDistance);},FlightScaleCard);
+    if(TestNotNull(TEXT("The catalog has a move-speed flight or push scaling card"),FlightScaleCard))
+    {
+        const LDHUD::FCardFormula Formula=LDHUD::CardFormula(&Content,FName(*FlightScaleCard->Id),L1,1);
+        const FString Flight=Line(Formula,TEXT("飞行速度 +")),Push=Line(Formula,TEXT("击退距离 +"));
+        TestTrue(TEXT("The scaled flight or push names metres, never centimetres: ")+Flight+Push,
+            (Flight+Push).Contains(TEXT("米"))&&!(Flight+Push).Contains(TEXT("厘米")));
+        if(!Flight.IsEmpty()){TestTrue(TEXT("Flight speed reads per second: ")+Flight,Flight.Contains(TEXT("）米/秒")));}
+    }
+    // A momentum refund card states the per-release cap; an on-hit trigger card states that only the skill's own hit counts.
+    const FLDDemoCardDefinition* RefundCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::MomentumSteal||E.GetOp()==ELDDemoEffectOp::ReactionMomentum;},RefundCard);
+    if(TestNotNull(TEXT("The catalog has a momentum refund card"),RefundCard))
+    {
+        TestFalse(TEXT("A refund card says its refunds stop at the momentum the release cost"),
+            Line(LDHUD::CardFormula(&Content,FName(*RefundCard->Id),L1,1),TEXT("一次释放回的劲合计不超过这次的耗劲")).IsEmpty());
+    }
+    const FLDDemoCardDefinition* HitTriggerCard=nullptr;
+    Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::SetupMark||E.GetOp()==ELDDemoEffectOp::HitHasteOther;},HitTriggerCard);
+    if(TestNotNull(TEXT("The catalog has an on-hit trigger card"),HitTriggerCard))
+    {
+        TestFalse(TEXT("An on-hit trigger card says extra hits do not trigger it"),
+            Line(LDHUD::CardFormula(&Content,FName(*HitTriggerCard->Id),L1,1),TEXT("只有技能本身的命中才触发")).IsEmpty());
+    }
+    TestTrue(TEXT("The taunt keyword says camp monsters ignore it"),
+        LDHUD::KeywordLines({FString(LDTerms::Taunt)},nullptr).ContainsByPredicate([](const FString& Each){return Each.Contains(TEXT("对野怪无效"));}));
     {
         FLDCombatAttributeRowView AttackSpeed;
         AttackSpeed.Attribute=uint8(ELDProjectedAttribute::AttackSpeed);
@@ -2466,7 +2495,7 @@ bool FLDHUDDevTestPanelTest::RunTest(const FString& Parameters)
     const LDDevTest::FStatField* Crit=Fields.FindByPredicate([](const LDDevTest::FStatField& F){return F.Stat==uint8(ELDDemoBonusStat::CritChanceBonusRatio);});
     const LDDevTest::FStatField* Range=Fields.FindByPredicate([](const LDDevTest::FStatField& F){return F.Stat==uint8(ELDDemoBonusStat::AttackRangeCmFlat);});
     TestTrue(TEXT("Fields name the stat in player terms with the entry unit"),Crit&&Range&&LDDevPanel::StatLabel(*Crit)==LDTerms::CritChance()+TEXT("（百分点）")
-        &&LDDevPanel::StatLabel(*Range).EndsWith(TEXT("（厘米）")));
+        &&LDDevPanel::StatLabel(*Range).EndsWith(TEXT("（米）")));
 
     FLDProgressionView Progression;Progression.bValid=true;Progression.Level=3;Progression.CumulativeXP=450;Progression.UnspentPoints=4;
 
@@ -2868,6 +2897,23 @@ bool FLDHUDFlowSmoothnessTest::RunTest(const FString&)
             {
                 const FString Note=LDWorkshop::CopyStackNote(Content,ELDDemoTargetMode::DirectionProjectile,FName(*ElementCard->Id),2);
                 TestTrue(ElementCard->Id+TEXT(": a duplicate's element is named as not stacking: ")+Note,Note.Contains(TEXT("元素")));
+            }
+            // A card whose second copy leaves only some rows as they were names that part (a swap, a cleanse).
+            for(const ELDDemoEffectOp Once:{ELDDemoEffectOp::Swap,ELDDemoEffectOp::Cleanse})
+            {
+                const FLDDemoCardDefinition* PartCard=Content.Cards.FindByPredicate([Once](const FLDDemoCardDefinition& Card)
+                {
+                    return Card.Form==ELDCardForm::Build&&Card.Effects.Num()>2&&Card.Effects.ContainsByPredicate([Once](const FLDDemoEffectDefinition& Effect)
+                        {return Effect.GetOp()==Once;});
+                });
+                if(!TestNotNull(TEXT("The catalog has a build card with a present-once row beside others"),PartCard)){continue;}
+                const TCHAR* Part=Once==ELDDemoEffectOp::Swap?TEXT("再装一份换位置不叠加"):TEXT("再装一份解控不叠加");
+                bool bNamed=false;
+                for(const ELDDemoTargetMode PartMode:{ELDDemoTargetMode::GroundPoint,ELDDemoTargetMode::DirectionProjectile,ELDDemoTargetMode::Unit,ELDDemoTargetMode::Self})
+                {
+                    bNamed|=LDWorkshop::CopyStackNote(Content,PartMode,FName(*PartCard->Id),2).Contains(Part);
+                }
+                TestTrue(PartCard->Id+TEXT(": a duplicate names the part that does not stack"),bNamed);
             }
         }
         // BD-04: the growth and takedown cards say whom they count (from their effect ops, as combat reads them).
@@ -4097,7 +4143,14 @@ bool FLDHUDStatSheetTest::RunTest(const FString& Parameters)
             {
                 TestEqual(TEXT("The damage cut is the one LDTactical::EvaluateDamage applies"),Resist->PermanentSub,
                     FString::Printf(TEXT("受到伤害 −%d%%"),FMath::RoundToInt(100.*(1.-double(Dealt.Value->DamageP2)/1000000.))));
+                TestTrue(TEXT("The resistance note states the current cut: ")+Resist->Note,
+                    Resist->Note.EndsWith(FString::Printf(TEXT("，现在 %d%%"),FMath::RoundToInt(100.*(1.-double(Dealt.Value->DamageP2)/1000000.)))));
             }
+        }
+        if(const LDHUD::FStatSheetRow* Haste=RowOf(Sheet,A::CooldownHaste))
+        {
+            TestTrue(TEXT("The haste note states the cooldown formula and the current cut: ")+Haste->Note,
+                Haste->Note.Contains(TEXT("冷却 = 原冷却 × "))&&Haste->Note.EndsWith(TEXT("，现在 −")+Haste->CurrentText));
         }
     }
     // Temporary: +20 攻击力 from a named card (4 s left), +10 from an unnamed source (1.5 s) and +20% 移速 from the airdrop (6 s);
