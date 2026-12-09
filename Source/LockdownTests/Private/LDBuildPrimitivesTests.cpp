@@ -9155,8 +9155,11 @@ bool FLDSkillDashBodyCardsTest::RunTest(const FString& Parameters)
         FString StepError;
         const bool bArmed = Contact.IsValid() && Contact->bReset && Contact->Source == Source && Track() && Track()->ReadyAtMs > Run.NowMs;
         bGood &= TestTrue(TEXT("The skill's dash carries the reset"), bArmed);
+        const int64 MomentumP2 = Body.Resources.MomentumP2;
+        if (Contact.IsValid()) { Contact->PaidMomentumP2 = 1000; }
         bGood &= bArmed && TestTrue(TEXT("Meeting a contender refreshes the skill: ") + StepError,
             FAccess::DashContact(*F.Driver, Body, *Contact, Run.Target.Victim.EntityId, Run.NowMs, StepError) && Track()->ReadyAtMs == Run.NowMs);
+        bGood &= TestEqual(TEXT("A skill's dash gets no momentum back"), Body.Resources.MomentumP2, MomentumP2);
     });
     // A skill whose release does not dash opens no segment and arms no dash contact.
     Release(TEXT("no dash"), {}, {TEXT("card_double_dash"), TEXT("card_bump_reset"), TEXT("card_pass_through")}, [&]()

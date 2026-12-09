@@ -572,7 +572,8 @@ bool ALDCombatDirector::OnDashContact(FLDBodyCombatState& Body, FLDCombatDashCon
             if (TargetKind==ELDVictimKind::Contender)
             {
                 Track->ReadyAtMs=NowMs;
-                if (Dash.PaidMomentumP2>0)
+                // Only the D dash gets its momentum back; a skill's dash gets its cooldown back and nothing else.
+                if (Dash.Source.Kind==ELDCombatSourceKind::Innate && Dash.PaidMomentumP2>0)
                 {
                     GrantMomentum(Body,Dash.PaidMomentumP2,ELDMomentumBook::Reaction);
                 }
