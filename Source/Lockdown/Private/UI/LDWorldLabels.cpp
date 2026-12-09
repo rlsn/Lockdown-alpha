@@ -171,7 +171,7 @@ LDWorldLabels::FLabel LDWorldLabels::Build(const FLDObservedUnitView& Unit,const
     else
     {
         // P6 spec §11.2/§11.3: the dealer goes by its own name; an affixed camp member wears its affix glyph and name.
-        Label.Name=Unit.bPeddler?FString(LDTerms::Peddler):LDHUD::CreatureName(Content,Unit.CreatureId);
+        Label.Name=Unit.bPeddler?LDHUD::PeddlerName(Content?&Content->Parameters:nullptr):LDHUD::CreatureName(Content,Unit.CreatureId);
         if(!Unit.bPeddler&&Unit.CampAffix!=0)
         {
             const ELDCampAffix Affix=ELDCampAffix(Unit.CampAffix);
@@ -1650,8 +1650,9 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     // Field sites (the airdrop, the mid-field objective, the delivery lockers out now): one plate over each, so a ring on
     // the ground says what it is and how long it lasts. A one-character block in the site's state colour (white: coming,
     // orange: open to take, gold: the airdrop), its name, the seconds left as a figure. A mini flag carries its spray under
-    // the plate in the sprayer's seat colour (live red while contested); a locker someone is opening shows a running bar,
-    // since the public view tells that it is being opened but not by whom or how far.
+    // the plate in the sprayer's seat colour (live red while contested); a locker someone is opening shows its channel's
+    // progress (FL-06: the own channel reads 你在开). Each name carries the points the site pays, or instead the state the
+    // player cannot see (LDHUD::ObjectivePlateName and its kin).
     {
         const FLDPublicMatchView& Match=Public->PublicMatch;
         int64 NowMs=0;
@@ -1761,9 +1762,20 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                     }
                 }
             };
+            const FLDDemoContentParameters* Params=Content?&Content->Parameters:nullptr;
+            // 保护中不算: the own protected foot inside an open circle counts for nothing there.
+            const bool bOwnProtected=LDHUD::OwnProtected(Own,true,NowMs);
+            const auto OwnInside=[&](const FVector& CentreCm,double RadiusCm)
+            {return bOwnProtected&&RadiusCm>0.&&FVector::DistSquared2D(CentreCm,OwnAt)<=RadiusCm*RadiusCm;};
+            const auto RationalCm=[](const FLDDemoRational& Value){return Value.Denominator>0?double(Value.Numerator)/double(Value.Denominator):0.;};
             const FLDAirdropView& Drop=Match.Airdrop;
-            if(Drop.Phase==ELDAirdropPhase::Announced){Plate(Drop.PositionCm,TEXT("外"),LDTerms::Airdrop,LDBroadcast::White,Drop.LandAtMs-T,-1.f,LDBroadcast::White);}
-            else if(Drop.Phase==ELDAirdropPhase::Landed){Plate(Drop.PositionCm,TEXT("外"),LDTerms::Airdrop,LDBroadcast::Gold,Drop.ExpireAtMs-T,-1.f,LDBroadcast::Gold);}
+            if(Drop.Phase==ELDAirdropPhase::Announced||Drop.Phase==ELDAirdropPhase::Landed)
+            {
+                const bool bLanded=Drop.Phase==ELDAirdropPhase::Landed;
+                const FString Name=LDHUD::AirdropPlateName(Drop,Params,bLanded&&Params&&OwnInside(Drop.PositionCm,RationalCm(Params->AirdropPickupRadiusCm)));
+                const FLinearColor Ink=bLanded?LDBroadcast::Gold:LDBroadcast::White;
+                Plate(Drop.PositionCm,TEXT("外"),*Name,Ink,(bLanded?Drop.ExpireAtMs:Drop.LandAtMs)-T,-1.f,Ink);
+            }
             const FLDObjectiveView& Goal=Match.Objective;
             const int32 OwnSeat=LDHUD::SeatOf(Public->DemoLobby,Own.ContenderId);
             const FLinearColor OwnZoneInk=OwnSeat!=INDEX_NONE?LDBroadcast::SeatInk(uint8(OwnSeat)):LDBroadcast::Orange;
@@ -1776,13 +1788,28 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 const float Spray=bFlag&&bOpen&&Goal.SprayNeedMs>0?FMath::Clamp(float(double(Goal.SprayMs)/double(Goal.SprayNeedMs)),0.f,1.f):-1.f;
                 const LDHUD::EChannelShield Hold=bFlag&&bOpen&&bOwnCombat&&Goal.Sprayer==Own.ContenderId&&!Goal.bContested
                     ?LDHUD::ChannelShield(&OwnCombatView):LDHUD::EChannelShield::None;
-                Plate(Goal.CentreCm,bFlag?TEXT("旗"):TEXT("擂"),bFlag?LDTerms::MiniFlag:LDTerms::Arena,bOpen?LDBroadcast::Orange:LDBroadcast::White,
+                const FString Name=LDHUD::ObjectivePlateName(Goal,Params,bOpen&&OwnInside(Goal.CentreCm,Goal.RadiusCm));
+                Plate(Goal.CentreCm,bFlag?TEXT("旗"):TEXT("擂"),*Name,bOpen?LDBroadcast::Orange:LDBroadcast::White,
                     (bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T,Spray,Goal.bContested?LDBroadcast::LiveRed:Seat>=0?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::White,
                     Hold,(ZoneMask&FLDOwnerPacingView::ZoneObjectiveBit)!=0?&OwnZoneInk:nullptr);
                 if(!OnScreen(Goal.CentreCm)){EdgeMark(Goal.CentreCm,bFlag?TEXT("旗"):TEXT("擂"),bOpen?LDBroadcast::Orange:LDBroadcast::White,(bOpen?Goal.ClosesAtT:Goal.OpensAtT)-T);}
             }
-            for(const FLDLockerView& Locker:Match.Lockers)
-            {Plate(Locker.PositionCm,TEXT("柜"),LDTerms::Locker,LDBroadcast::Orange,Locker.ClosesAtT-T,Locker.bChanneling?2.f:-1.f,LDBroadcast::Orange);}
+            const int32 OwnLocker=LDHUD::OwnOpeningLocker(Match.Lockers,Own.Pacing.bLockerOpening,OwnAt);
+            for(int32 Index=0;Index<Match.Lockers.Num();++Index)
+            {
+                const FLDLockerView& Locker=Match.Lockers[Index];
+                const LDHUD::FSitePlate Site=LDHUD::LockerPlate(Locker,Params,T,Index==OwnLocker,
+                    Params&&OwnInside(Locker.PositionCm,RationalCm(Params->Explore.LockerRadiusCm)));
+                // Without content the channel's length is unknown: the bar only runs.
+                const float Progress=Site.Progress>=0.f?Site.Progress:Locker.bChanneling?2.f:-1.f;
+                Plate(Locker.PositionCm,TEXT("柜"),*Site.Name,LDBroadcast::Orange,Locker.ClosesAtT-T,Progress,LDBroadcast::Orange);
+            }
+            // FL-06: a revealed camp marker gets a plate over its camp (no seconds: the segment's clock already shows them).
+            for(const FLDFieldMarkerView& Marker:Match.Markers)
+            {
+                const FString Name=LDHUD::MarkerPlateName(Marker,Params);
+                if(!Name.IsEmpty()){Plate(Marker.PositionCm,TEXT("牌"),*Name,LDHUD::MarkerColor(),0,-1.f,LDHUD::MarkerColor());}
+            }
             // D3 personal commission (owner view only): a teal 委 plate over each camp still to clear, and the nearest one off
             // screen gets the edge arrow.
             if(Own.Pacing.Commission.IsOpen())
@@ -1811,7 +1838,9 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 {
                     const int64 ShutMs=Match.CircleState==ELDCircleState::NotOpen?Match.OpenAtMs-NowMs
                         :Match.CircleState==ELDCircleState::Closed&&Match.ReopenAtMs>0?Match.ReopenAtMs-NowMs:0;
-                    Plate(Match.TurfCentreCm,TEXT("喷"),TEXT(""),Turf.Goal==LDHUD::ETurfGoal::Spray?LDBroadcast::Orange:LDBroadcast::White,ShutMs,
+                    const bool bTurfOpen=Match.CircleState==ELDCircleState::Empty||Match.CircleState==ELDCircleState::Spraying;
+                    Plate(Match.TurfCentreCm,TEXT("喷"),bTurfOpen&&OwnInside(Match.TurfCentreCm,Match.TurfRadiusCm)?LDTerms::SiteProtected:TEXT(""),
+                        Turf.Goal==LDHUD::ETurfGoal::Spray?LDBroadcast::Orange:LDBroadcast::White,ShutMs,
                         Turf.Goal==LDHUD::ETurfGoal::Spray?Turf.OwnProgress:-1.f,Turf.bOwnFrozen?LDBroadcast::Grey:OwnZoneInk,
                         Turf.Goal==LDHUD::ETurfGoal::Spray&&Turf.bOwnChannel&&bOwnCombat?LDHUD::ChannelShield(&OwnCombatView):LDHUD::EChannelShield::None,
                         (ZoneMask&1u)!=0?&OwnZoneInk:nullptr);

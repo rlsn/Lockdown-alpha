@@ -114,8 +114,8 @@ FString LDBuildRing::BatchSource(const FLDCardOfferView& Offer)
     case ELDCardOfferSource::Rest: case ELDCardOfferSource::RestMechanism: return TEXT("休息");
     case ELDCardOfferSource::PvPKill: case ELDCardOfferSource::Bounty: case ELDCardOfferSource::LeaderBounty: return TEXT("击杀");
     case ELDCardOfferSource::BossKill: case ELDCardOfferSource::BossBuildCard: return TEXT("Boss");
-    case ELDCardOfferSource::Locker: return TEXT("外卖柜");
-    case ELDCardOfferSource::Peddler: return TEXT("货郎");
+    case ELDCardOfferSource::Locker: return LDTerms::Locker;
+    case ELDCardOfferSource::Peddler: return LDTerms::Peddler;
     case ELDCardOfferSource::Arena: return TEXT("擂台");
     case ELDCardOfferSource::MiniFlag: return TEXT("小旗");
     default: return TEXT("野外");

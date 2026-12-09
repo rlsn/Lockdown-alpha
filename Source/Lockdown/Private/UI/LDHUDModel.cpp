@@ -317,8 +317,10 @@ FString LDHUD::CommissionTracker(const FLDCommissionView& Own,int64 LeftMs)
     }
     const int64 Seconds=FMath::Max<int64>(0,(LeftMs+999)/1000);
     TArray<FString> Routes;
-    if(bElite){Routes.Add(bEliteVoid?FString(TEXT("精英 已作废")):FString::Printf(TEXT("精英 0/1 → +%lld 经验"),Own.EliteRewardXP));}
-    if(bMid){Routes.Add(bMidVoid?FString(TEXT("高档 已作废")):FString::Printf(TEXT("高档 %d/2 → +%lld 经验"),MidDone,Own.MidRewardXP));}
+    if(bElite)
+    {Routes.Add(bEliteVoid?FString::Printf(TEXT("%s 已作废"),LDTerms::CampElite):FString::Printf(TEXT("%s 0/1 → +%lld %s"),LDTerms::CampElite,Own.EliteRewardXP,LDTerms::Experience));}
+    if(bMid)
+    {Routes.Add(bMidVoid?FString::Printf(TEXT("%s 已作废"),LDTerms::CampHigh):FString::Printf(TEXT("%s %d/2 → +%lld %s"),LDTerms::CampHigh,MidDone,Own.MidRewardXP,LDTerms::Experience));}
     return FString::Printf(TEXT("%s · 剩 %lld:%02lld\n%s%s"),LDTerms::CommissionTitle,Seconds/60,Seconds%60,
         *FString::Join(Routes,TEXT(" ｜ ")),Routes.Num()>1?TEXT("（二选一）"):TEXT(""));
 }
@@ -514,10 +516,17 @@ FLinearColor LDHUD::CommissionColor()
 {
     return FLinearColor(.20f,.90f,.82f);
 }
-FString LDHUD::BossDownLine(const FLDBossView& Boss,const FGuid& Self,const FString& KillerName,const FString& BossName)
+FString LDHUD::BossDownLine(const FLDBossView& Boss,const FGuid& Self,const FString& KillerName,const FString& BossName,
+    const FLDDemoContentDefinitions* Content)
 {
     const FString Name=BossName.IsEmpty()?FString(LDTerms::Boss):BossName;
-    if(Self.IsValid()&&Boss.KilledBy==Self){return LDTerms::BossDownSelf(Name);}
+    if(Self.IsValid()&&Boss.KilledBy==Self)
+    {
+        // The last hit's ordinary kill XP is the Boss row's; the stat bonus is REWARD.BossStatPoints.
+        const FLDDemoMonsterDefinition* Row=Content?Content->Monsters.FindByPredicate([Content](const FLDDemoMonsterDefinition& Each)
+            {return Each.Tier==ELDDemoCampTier::Boss&&Each.Id==Content->Boss.Id;}):nullptr;
+        return LDTerms::BossDownSelf(Name,Row?Row->RewardXP:0,Content?Content->Parameters.BossStatPoints:0);
+    }
     if(!Boss.KilledBy.IsValid()){return LDTerms::BossDown(Name);}
     return LDTerms::BossDownBy(KillerName.IsEmpty()?FString(TEXT("未列名参赛者")):KillerName,Name);
 }
@@ -628,9 +637,9 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             if(Public.Boss.Phase!=BossPhase)
             {
                 const FString Boss=In.BossName.IsEmpty()?FString(LDTerms::Boss):In.BossName;
-                if(Public.Boss.Phase==ELDBossPhase::Alive){Add(LDTerms::BossAppeared(Boss),false);}
+                if(Public.Boss.Phase==ELDBossPhase::Alive){Add(LDTerms::BossAppeared(Boss,In.Content?In.Content->Parameters.BossStatPoints:0),false);}
                 else if(Public.Boss.Phase==ELDBossPhase::Down)
-                {Add(BossDownLine(Public.Boss,In.Self,Name(Public.Boss.KilledBy),Boss),In.Self.IsValid()&&Public.Boss.KilledBy==In.Self);}
+                {Add(BossDownLine(Public.Boss,In.Self,Name(Public.Boss.KilledBy),Boss,In.Content),In.Self.IsValid()&&Public.Boss.KilledBy==In.Self);}
                 else if(Public.Boss.Phase==ELDBossPhase::Left){Add(LDTerms::BossLeft(Boss),false);}
             }
             // #198 outer §5 camp markers: a new segment's reveal, then each marker's claim or expiry once.
@@ -643,7 +652,11 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
                     const ELDFieldMarkerPhase Before=Marker.Segment==MarkerSegment?MarkerPhases[Slot]:ELDFieldMarkerPhase::None;
                     if(Marker.Phase==Before){continue;}
                     const bool bHigh=Slot==0;
-                    if(Marker.Phase==ELDFieldMarkerPhase::Revealed){Add(FString(bHigh?LDTerms::CampMarkHigh:LDTerms::CampMarkElite),false);}
+                    if(Marker.Phase==ELDFieldMarkerPhase::Revealed)
+                    {
+                        const int64 Points=In.Content?(bHigh?In.Content->Parameters.CampMarkHighPoints:In.Content->Parameters.CampMarkElitePoints):0;
+                        Add(LDTerms::CampMarkRevealed(bHigh,Points),false);
+                    }
                     // Labelled below from the own field rewards; the public view never says who took it.
                     else if(Marker.Phase==ELDFieldMarkerPhase::Claimed){Add(LDTerms::CampMarkTaken(bHigh),false,0,Marker.Kind,Marker.Segment);}
                     else if(Marker.Phase==ELDFieldMarkerPhase::Expired){bExpired=true;}
@@ -654,10 +667,25 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             for(const FGuid& Named:{Public.Leader.Leader,Public.Leader.RunnerUp})
             {
                 if(Named.IsValid()&&Named!=Leader&&Named!=RunnerUp)
-                {Add(LeaderLine(Named,In.Self,Name(Named)),In.Self.IsValid()&&Named==In.Self);}
+                {Add(LeaderLine(Named,In.Self,Name(Named),In.Content),In.Self.IsValid()&&Named==In.Self);}
             }
             // Turf Rush: the emblem minted, picked up, dropped, delivered or expired (App Spec §2.2).
             const auto Who=[&](const FGuid& Id){const FString N=In.Self.IsValid()&&Id==In.Self?FString(TEXT("你")):Name(Id);return N.IsEmpty()?FString(TEXT("未列名参赛者")):N;};
+            // FL-06: the mini flag's and the arena's winner, told once from the public view; the own win gets its points
+            // from the own receipt below.
+            {
+                const FLDObjectiveView& Goal=Public.Objective;
+                const bool bKnown=Goal.Kind==ELDObjectiveKind::MiniFlag||Goal.Kind==ELDObjectiveKind::Arena;
+                if(bKnown&&Goal.Phase==ELDObjectivePhase::Won&&Goal.Winner.IsValid()
+                    &&(Goal.Serial!=ObjectiveSerial||ObjectivePhase!=ELDObjectivePhase::Won))
+                {
+                    const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag;
+                    const bool bOwn=In.Self.IsValid()&&Goal.Winner==In.Self;
+                    Add(bFlag?LDTerms::MiniFlagWon(Who(Goal.Winner)):LDTerms::ArenaWon(Who(Goal.Winner)),bOwn);
+                    if(bOwn&&!Shown.IsEmpty())
+                    {Shown.Last().RewardEvent=FName(bFlag?TEXT("mini_flag"):TEXT("arena"));Shown.Last().RewardSerial=Goal.Serial;}
+                }
+            }
             // Each line keeps its words (the line's text) and is drawn as the actor's plate and the event's glyphs.
             const auto Emblem=[&](FEventLine::EEmblem Kind,const FGuid& Actor)
             {
@@ -737,6 +765,7 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
             CommissionSegment=Own.Segment;CommissionPhase=Own.Phase;CommissionCamps=MoveTemp(Camps);CommissionMidDone=MidDone;CommissionVoid=Void;
         }
         bPrimed=true;Phase=Public.Phase;AirdropSerial=Public.Airdrop.Serial;AirdropPhase=Public.Airdrop.Phase;BossPhase=Public.Boss.Phase;
+        ObjectiveSerial=Public.Objective.Serial;ObjectivePhase=Public.Objective.Phase;
         MarkerSegment=Public.Markers.IsEmpty()?0:Public.Markers[0].Segment;MarkerPhases[0]=MarkerPhases[1]=ELDFieldMarkerPhase::None;
         for(const FLDFieldMarkerView& Marker:Public.Markers)
         {
@@ -748,29 +777,46 @@ void LDHUD::FEventFeed::Observe(const FEventFeedInput& In)
         for(const FLDEmblemView& Emblem:Public.Emblems){EmblemCarriers.Add(Emblem.Serial,Emblem.Carrier);}
         for(const FLDTurfScoreView& Row:Public.Scores){TurfScores.Add(Row.Contender,Row.Score);}
     }
+    // The own receipt of a public event (its business event and serial), when the owner view already lists it.
+    const auto OwnReward=[&In](FName Event,uint64 Serial)->const FLDFieldRewardView*
+    {
+        return In.OwnFieldRewards?In.OwnFieldRewards->FindByPredicate([Event,Serial](const FLDFieldRewardView& Reward)
+            {return Reward.Event==Event&&Reward.Serial==Serial;}):nullptr;
+    };
     for(FEventLine& Line:Shown)
     {
         if(Line.MarkerKind!=ELDFieldMarkerKind::None)
         {
             const FName Event=Line.MarkerKind==ELDFieldMarkerKind::High?FName(TEXT("camp_marker_high")):FName(TEXT("camp_marker_elite"));
-            const bool bOwn=In.OwnFieldRewards&&In.OwnFieldRewards->ContainsByPredicate([&Line,Event](const FLDFieldRewardView& Reward)
-                {return Reward.Event==Event&&Reward.Serial==Line.MarkerSegment;});
+            const FLDFieldRewardView* Reward=OwnReward(Event,Line.MarkerSegment);
             const bool bHigh=Line.MarkerKind==ELDFieldMarkerKind::High;
-            Line.Text=bOwn?LDTerms::CampMarkOwnClaim(bHigh):LDTerms::CampMarkTaken(bHigh);Line.bSelf=bOwn;
+            Line.Text=Reward?LDTerms::CampMarkOwnClaim(bHigh,Reward->Points):LDTerms::CampMarkTaken(bHigh);Line.bSelf=Reward!=nullptr;
+            continue;
+        }
+        if(!Line.RewardEvent.IsNone())
+        {
+            // The own win's points, once, when its receipt arrives.
+            if(const FLDFieldRewardView* Reward=Line.bRewardTold?nullptr:OwnReward(Line.RewardEvent,Line.RewardSerial))
+            {
+                if(Reward->Points>0){Line.Text+=FString::Printf(TEXT(" · +%lld 点"),Reward->Points);}
+                Line.bRewardTold=true;
+            }
             continue;
         }
         if(Line.AirdropClaimSerial==0){continue;}
         const bool bOwn=In.OwnAirdropClaimSerial==Line.AirdropClaimSerial;
-        Line.Text=bOwn?LDTerms::AirdropOwnClaim():LDTerms::AirdropTaken();Line.bSelf=bOwn;
+        if(bOwn)
+        {
+            // The receipt's own numbers; until it is seen, the content's.
+            const FLDFieldRewardView* Reward=OwnReward(FName(TEXT("airdrop")),Line.AirdropClaimSerial);
+            const FLDDemoContentParameters* P=In.Content?&In.Content->Parameters:nullptr;
+            Line.Text=LDTerms::AirdropOwnClaim(Reward?Reward->XP:P?P->AirdropRewardXP:0,Reward?Reward->Points:P?P->AirdropRewardPoints:0);
+        }
+        else{Line.Text=LDTerms::AirdropTaken();}
+        Line.bSelf=bOwn;
     }
     Shown.RemoveAll([Now](const FEventLine& Line){return Now-Line.At>=LineSeconds;});
     if(Shown.Num()>MaxLines){Shown.RemoveAt(0,Shown.Num()-MaxLines);}
-}
-FString LDHUD::LeaderLine(const FGuid& Trending,const FGuid& Self,const FString& LeaderName)
-{
-    if(!Trending.IsValid()){return FString();}
-    if(Self.IsValid()&&Trending==Self){return LDTerms::LeaderSelf();}
-    return LDTerms::LeaderNamed(LeaderName.IsEmpty()?FString(TEXT("未列名参赛者")):LeaderName);
 }
 FString LDHUD::KillLine(const FLDKillNotice& Notice,const FString& VictimName,const FString& KillerName,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const TArray<FString>& AssisterNames)
 {
@@ -4651,7 +4697,8 @@ FString LDHUD::FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoC
 }
 bool LDHUD::FieldRewardInFeed(FName Event)
 {
-    return Event==FName(TEXT("airdrop"))||Event==FName(TEXT("boss"))||Event==FName(TEXT("camp_marker_high"))||Event==FName(TEXT("camp_marker_elite"));
+    return Event==FName(TEXT("airdrop"))||Event==FName(TEXT("boss"))||Event==FName(TEXT("camp_marker_high"))||Event==FName(TEXT("camp_marker_elite"))
+        ||Event==FName(TEXT("mini_flag"))||Event==FName(TEXT("arena"));
 }
 TArray<FLDFieldRewardView> LDHUD::NewFieldRewards(const FLDProgressionView& Progression,int32 Known)
 {
@@ -4668,11 +4715,121 @@ TArray<FLDFieldRewardView> LDHUD::FFieldRewardWatch::Observe(const FLDProgressio
     Known=Progression->FieldRewards.Num();
     return Out;
 }
+FString LDHUD::LeaderLine(const FGuid& Trending,const FGuid& Self,const FString& LeaderName,const FLDDemoContentDefinitions* Content)
+{
+    if(!Trending.IsValid()){return FString();}
+    if(Self.IsValid()&&Trending==Self)
+    {return LDTerms::LeaderSelf(Content&&Content->Parameters.LeaderSurvivalPointMs>0?HudSeconds(Content->Parameters.LeaderSurvivalPointMs):FString());}
+    return LDTerms::LeaderNamed(LeaderName.IsEmpty()?FString(TEXT("未列名参赛者")):LeaderName,Content?Content->Parameters.BountyPoints:0);
+}
+namespace
+{
+FString ProtectedName(const TCHAR* Name){return FString(Name)+TEXT(" · ")+LDTerms::SiteProtected;}
+// FL-06 (APP_SPEC §2.1): the field events' rules as the server runs them, every number from content.
+TArray<FString> FieldRulesPage(const FLDDemoContentDefinitions* Content)
+{
+    TArray<FString> Lines;
+    if(!Content){Lines.Add(TEXT("内容数据同步中"));return Lines;}
+    const FLDDemoContentParameters& P=Content->Parameters;
+    const TCHAR* XP=LDTerms::Experience;
+    Lines.Add(FString::Printf(TEXT("%s：落地后 %s 内，落点 %s 米内离得最近的人拿走（复活保护中不算）；+%lld %s、+%lld 点，回 %s 生命、+%s 劲，移速 +%s 持续 %s。"),
+        LDTerms::Airdrop,*HudSeconds(P.AirdropExpireMs),*HudRationalMeters(P.AirdropPickupRadiusCm),P.AirdropRewardXP,XP,P.AirdropRewardPoints,
+        *HudPercent(P.AirdropHealMaxHPBp),*HudPoints(P.AirdropMomentumP2),*HudPercent(P.AirdropMoveSpeedBp),*HudSeconds(P.AirdropMoveSpeedMs)));
+    Lines.Add(FString::Printf(TEXT("挂牌营地：每段野外开段 %s 公开一个%s挂牌，F%lld 起再挂一个%s；清空它那一击的人 +%lld / +%lld 点；清空时没算到任何人头上就当场作废，段末没人领也作废。"),
+        *HudSeconds(P.CampMarkRevealMs),LDTerms::CampHigh,P.CampEliteOpenSegment,LDTerms::CampElite,P.CampMarkHighPoints,P.CampMarkElitePoints));
+    if(P.CommissionFirstSegment>=1)
+    {
+        Lines.Add(FString::Printf(TEXT("%s（F%lld 起每段一次）：亲手清 1 个%s，或亲手清 2 个%s，二选一拿%s；别人（含 AI）先清掉委托营地，那条路线作废；本段结束没完成就过期。"),
+            LDTerms::CommissionTitle,P.CommissionFirstSegment,LDTerms::CampElite,LDTerms::CampHigh,XP));
+    }
+    const auto& O=P.Objective;
+    Lines.Add(FString::Printf(TEXT("%s（F1、F3）：圈里只有一个人才喷得动，进来第二个人就暂停；离圈或被硬控清零，复活保护中不算；先喷满 %s 的人 +%d 点。"),
+        LDTerms::MiniFlag,*HudSeconds(O.FlagSprayMs),O.FlagPoints));
+    Lines.Add(FString::Printf(TEXT("%s（F2）：只算双方都在圈里时打选手的伤害；收圈时活着站在圈里、伤害最高的人 +%d 点，平手看谁的最后一击更早。"),
+        LDTerms::Arena,O.ArenaPoints));
+    const auto& X=P.Explore;
+    Lines.Add(FString::Printf(TEXT("%s：在柜旁 %s 米内站 %s 打开，离开、挨打或被硬控就断；一次只能一个人开，开的人 +%d 点。"),
+        LDTerms::Locker,*HudRationalMeters(X.LockerRadiusCm),*HudSeconds(X.LockerChannelMs),X.LockerPoints));
+    Lines.Add(FString::Printf(TEXT("%s：每局一个，随机出现在某座营地旁，不还手只逃，%s 后离开；最后一击 +%d 点。"),
+        LDTerms::Peddler,*HudSeconds(X.PeddlerStayMs),X.PeddlerPoints));
+    {
+        const FLDDemoMonsterDefinition* Row=Content->Monsters.FindByPredicate([Content](const FLDDemoMonsterDefinition& Each)
+            {return Each.Tier==ELDDemoCampTier::Boss&&Each.Id==Content->Boss.Id;});
+        FString Leave=FString::Printf(TEXT("野外 %s 时"),*HudSeconds(Content->Boss.LeaveAtMs));
+        for(int32 Segment=0;Segment<FLDTimelineParameters::TimedSegments;++Segment)
+        {if(LDPacing::FieldSegmentEndMs(P,Segment)==Content->Boss.LeaveAtMs){Leave=FString::Printf(TEXT("F%d 结束"),Segment+1);}}
+        Lines.Add(FString::Printf(TEXT("%s：只认最后一击，+%lld %s、五维各 +%lld；%s还没倒就走。"),
+            LDTerms::Boss,Row?Row->RewardXP:0,XP,P.BossStatPoints,*Leave));
+    }
+    Lines.Add(FString::Printf(TEXT("%s：%lld 级以上、等级唯一最高的人公开大概位置；在榜上每活 %s +1 点；淫掉他的人拿悬赏 +%lld %s、+%lld 点和一组 %lld 选一的牌。"),
+        LDTerms::Leader,P.LeaderMinLevel,*HudSeconds(P.LeaderSurvivalPointMs),P.BountyXP,XP,P.BountyPoints,P.BountyCardOffer));
+    const auto& A=P.Affix;
+    Lines.Add(FString::Printf(TEXT("营地词条（清空那一击的人拿）：%s +%d 点；%s +%d 点；%s +%d 点（每人每局限 %d 次）；%s %s ×%s；%s、%s只变强。"),
+        LDTerms::AffixName(ELDCampAffix::Fridge),A.FridgePoints,LDTerms::AffixName(ELDCampAffix::Bonus),A.BonusPoints,
+        LDTerms::AffixName(ELDCampAffix::Audit),A.AuditPoints,A.AuditSkillPointsMax,LDTerms::AffixName(ELDCampAffix::Teambuild),XP,
+        *HudDecimal(double(A.TeambuildXPScaleBp)/10000.),LDTerms::AffixName(ELDCampAffix::Overtime),LDTerms::AffixName(ELDCampAffix::Layoff)));
+    if(P.KillPointsPerSegment>0)
+    {
+        Lines.Add(FString::Printf(TEXT("击杀选手：每段野外的前 %lld 次击杀各 +1 点，之后只给%s；助攻 +%lld 点。"),P.KillPointsPerSegment,XP,P.AssistPoints));
+    }
+    return Lines;
+}
+}
+bool LDHUD::OwnProtected(const FLDOwnerState& Own,bool bClock,int64 NowMs)
+{
+    return bClock&&Own.LifePhase==ELDLifePhase::Alive&&Own.ProtectedUntilMs>NowMs;
+}
+FString LDHUD::AirdropPlateName(const FLDAirdropView& Drop,const FLDDemoContentParameters* Parameters,bool bOwnProtectedInside)
+{
+    if(Drop.Phase==ELDAirdropPhase::Landed&&bOwnProtectedInside){return ProtectedName(LDTerms::Airdrop);}
+    return LDTerms::SitePoints(LDTerms::Airdrop,Parameters?Parameters->AirdropRewardPoints:0);
+}
+FString LDHUD::ObjectivePlateName(const FLDObjectiveView& Goal,const FLDDemoContentParameters* Parameters,bool bOwnProtectedInside)
+{
+    const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag,bOpen=Goal.Phase==ELDObjectivePhase::Open;
+    const TCHAR* Name=bFlag?LDTerms::MiniFlag:LDTerms::Arena;
+    if(bOpen&&bOwnProtectedInside){return ProtectedName(Name);}
+    if(bFlag&&bOpen&&Goal.bContested){return LDTerms::FlagContested;}
+    return LDTerms::SitePoints(Name,Parameters?(bFlag?Parameters->Objective.FlagPoints:Parameters->Objective.ArenaPoints):0);
+}
+LDHUD::FSitePlate LDHUD::LockerPlate(const FLDLockerView& Locker,const FLDDemoContentParameters* Parameters,int64 FieldT,
+    bool bOwnOpening,bool bOwnProtectedInside)
+{
+    FSitePlate Plate;
+    const int64 ChannelMs=Parameters?Parameters->Explore.LockerChannelMs:0;
+    if(Locker.bChanneling&&ChannelMs>0){Plate.Progress=FMath::Clamp(float(double(FieldT-Locker.ChannelSinceT)/double(ChannelMs)),0.f,1.f);}
+    if(bOwnOpening&&Locker.bChanneling){Plate.Name=LDTerms::LockerOwnOpening;}
+    else if(bOwnProtectedInside){Plate.Name=ProtectedName(LDTerms::Locker);}
+    else{Plate.Name=LDTerms::SitePoints(LDTerms::Locker,Parameters?Parameters->Explore.LockerPoints:0);}
+    return Plate;
+}
+int32 LDHUD::OwnOpeningLocker(TConstArrayView<FLDLockerView> Lockers,bool bLockerOpening,const FVector& OwnFootCm)
+{
+    if(!bLockerOpening){return INDEX_NONE;}
+    int32 Best=INDEX_NONE;
+    for(int32 Index=0;Index<Lockers.Num();++Index)
+    {
+        if(!Lockers[Index].bChanneling){continue;}
+        if(Best==INDEX_NONE||FVector::DistSquared2D(Lockers[Index].PositionCm,OwnFootCm)<FVector::DistSquared2D(Lockers[Best].PositionCm,OwnFootCm)){Best=Index;}
+    }
+    return Best;
+}
+FString LDHUD::MarkerPlateName(const FLDFieldMarkerView& Marker,const FLDDemoContentParameters* Parameters)
+{
+    if(Marker.Phase!=ELDFieldMarkerPhase::Revealed||Marker.Kind==ELDFieldMarkerKind::None){return FString();}
+    const bool bHigh=Marker.Kind==ELDFieldMarkerKind::High;
+    return LDTerms::SitePoints(LDTerms::CampMarkName(bHigh),Parameters?(bHigh?Parameters->CampMarkHighPoints:Parameters->CampMarkElitePoints):0);
+}
+FString LDHUD::PeddlerName(const FLDDemoContentParameters* Parameters)
+{
+    return LDTerms::SitePoints(LDTerms::Peddler,Parameters?Parameters->Explore.PeddlerPoints:0);
+}
 FString LDHUD::RulesTabName(ERulesTab Tab)
 {
     switch(Tab)
     {
     case ERulesTab::Flow: return TEXT("流程");
+    case ERulesTab::Field: return TEXT("野外");
     case ERulesTab::Build: return TEXT("构筑");
     case ERulesTab::Elements: return TEXT("元素");
     case ERulesTab::Reactions: return TEXT("元素反应");
@@ -4684,7 +4841,7 @@ FString LDHUD::RulesTabName(ERulesTab Tab)
 LDHUD::ERulesTab LDHUD::RulesTabFor(ELDMatchPhase Phase,bool bFinal)
 {
     if(bFinal){return ERulesTab::Final;}
-    return Phase==ELDMatchPhase::Rest?ERulesTab::Build:ERulesTab::Flow;
+    return Phase==ELDMatchPhase::Rest?ERulesTab::Build:Phase==ELDMatchPhase::Development?ERulesTab::Field:ERulesTab::Flow;
 }
 TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* Content)
 {
@@ -4692,16 +4849,12 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
     switch(Tab)
     {
     case ERulesTab::Flow:
-        Lines={TEXT("野外 ×3 → 每段后休息 R1–R3 → 终局抢地盘。"),TEXT("野外：打野怪、抢空投与迷你旗升级，随时选牌和装卸。"),
+        Lines={TEXT("野外 ×3 → 每段后休息 R1–R3 → 终局抢地盘。"),TEXT("野外：打野怪升级，抢野外事件拿属性点，随时选牌和装卸。"),
             TEXT("阵亡：等待后从几个出生点选一处复活，等待中可以构筑。"),TEXT("休息：装牌、换投送、逛商店、洗点；全员准备后提前结束。")};
         if(Content)
         {
-            // FL-10: the caps and drifts that otherwise go silent.
+            // FL-10: the drifts that otherwise go silent.
             const FLDDemoContentParameters& P=Content->Parameters;
-            if(P.KillPointsPerSegment>0)
-            {
-                Lines.Add(FString::Printf(TEXT("击杀玩家：每段野外的前 %lld 次击杀各给 1 属性点，之后只给经验；终局击杀不给经验。"),P.KillPointsPerSegment));
-            }
             if(P.Momentum.IdleDelayMs>0)
             {
                 Lines.Add(FString::Printf(TEXT("劲：脱战 %s 后慢慢回到 %s。"),*HudSeconds(P.Momentum.IdleDelayMs),*HudPoints(P.Momentum.StartP2)));
@@ -4711,15 +4864,13 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
         {
             // FL-03: why a camp hits harder later, with the numbers of one stage.
             const FLDDemoContentParameters& P=Content->Parameters;
-            Lines.Add(FString::Printf(TEXT("营地会变强：每过一段野外，之后刷出的营地强化 %lld 级（每级生命 +%s、攻击 +%s、抗性 +%s，最多 %lld 级）；精英营地从 F%lld 开放。"),
+            Lines.Add(FString::Printf(TEXT("营地会变强：每过一段野外，之后刷出的营地强化 %lld 级（每级生命 +%s、攻击 +%s、抗性 +%s，最多 %lld 级）；%s从 F%lld 开放。"),
                 P.CampGrowthStagesPerSegment,*HudPercent(P.CampGrowthHPPerStageBp),*HudPercent(P.CampGrowthAttackPerStageBp),*HudPoints(P.CampGrowthResistPerStageP2),
-                P.CampGrowthMaxStage,P.CampEliteOpenSegment));
+                P.CampGrowthMaxStage,LDTerms::CampElite,P.CampEliteOpenSegment));
         }
-        if(Content&&Content->Parameters.CommissionFirstSegment>=1)
-        {
-            Lines.Add(FString::Printf(TEXT("私人委托（F%d 起每段一次）：亲手清 1 个精英营地，或亲手清 2 个高档营地，二选一拿经验；别人（含 AI）先清掉委托营地，那条路线作废；本段结束没完成就过期。"),
-                int32(Content->Parameters.CommissionFirstSegment)));
-        }
+        break;
+    case ERulesTab::Field:
+        Lines=FieldRulesPage(Content);
         break;
     case ERulesTab::Build:
         Lines={TEXT("每个 Q/W/E 选一种投送（投掷 / 方向 / 锁定 / 自身），构筑牌装在技能上，被动牌装在本体。"),
@@ -4765,7 +4916,7 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
         break;
     case ERulesTab::Final:
         Lines={TEXT("喷满拿章：圈里人人各喷各的，人多不变慢；硬控、离圈、阵亡退回已越过的台阶。"),
-            TEXT("第一个喷满的拿到徽章、属性点和一层护盾，其他人清零，地盘关到这枚徽章没了。"),
+            TEXT("第一个喷满的拿到徽章和一层护盾，其他人清零，地盘关到这枚徽章没了。"),
             TEXT("送到栈桥：带着徽章在栈桥尽头的交章点站满读条交章 +1；死了或被掏兜，徽章掉在原地谁捡谁送。"),
             TEXT("徽章从喷满起走表，到点作废。先交满的人赢；时间到比交章数、谁先交到、喷成次数。")};
         if(Content&&Content->Parameters.TurfWinScore>0&&Content->Parameters.TurfEmblemLifeMs>0)
@@ -4773,8 +4924,15 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
             Lines.Last()=FString::Printf(TEXT("徽章喷满起 %s 作废。先交满 %lld 枚的人赢；时间到比交章数、谁先交到、喷成次数。"),
                 *HudSeconds(Content->Parameters.TurfEmblemLifeMs),Content->Parameters.TurfWinScore);
         }
-        // FL-10: rewards the final field no longer pays.
-        Lines.Add(TEXT("终局只有喷满给奖励：击杀、助攻和打野都不再给经验。"));
+        if(Content&&Content->Parameters.TurfSprayPointCap>0&&Content->Parameters.TurfSprayPoints>0)
+        {
+            Lines[1]=FString::Printf(TEXT("第一个喷满的拿到徽章和一层护盾，其他人清零，地盘关到这枚徽章没了；每人前 %lld 次喷满各 +%lld 点。"),
+                Content->Parameters.TurfSprayPointCap,Content->Parameters.TurfSprayPoints);
+        }
+        // FL-10: rewards the final field no longer pays, and what a kill gives instead.
+        Lines.Add(Content?FString::Printf(TEXT("终局只有喷满给属性点；击杀、助攻都不给%s，击杀者回 %s 最大生命和 %s 劲。"),LDTerms::Experience,
+                *HudPercent(Content->Parameters.ShowdownKillHealMaxHPBp),*HudPoints(Content->Parameters.ShowdownKillMomentumP2))
+            :FString::Printf(TEXT("终局只有喷满给属性点；击杀、助攻都不给%s。"),LDTerms::Experience));
         break;
     default: break;
     }
@@ -5629,11 +5787,11 @@ FString LDHUD::AffixDescription(ELDCampAffix Affix,const FLDDemoContentParameter
     switch(Affix)
     {
     case ELDCampAffix::Overtime: return FString::Printf(TEXT("攻速 +%s"),*Pct(A.OvertimeAttackSpeedBp));
-    case ELDCampAffix::Teambuild: return FString::Printf(TEXT("经验 +%s"),*Pct(A.TeambuildXPScaleBp-10000));
+    case ELDCampAffix::Teambuild: return FString::Printf(TEXT("%s +%s"),LDTerms::Experience,*Pct(A.TeambuildXPScaleBp-10000));
     case ELDCampAffix::Fridge: return FString::Printf(TEXT("攻击挂冻，脚下常驻冰面 · 清营得 %d 属性点"),A.FridgePoints);
     case ELDCampAffix::Bonus: return FString::Printf(TEXT("生命 +%s · 清营得 %d 属性点"),*Pct(A.BonusHPBp),A.BonusPoints);
     case ELDCampAffix::Layoff: return FString::Printf(TEXT("同营倒下一个，其余攻击 +%s（可叠）"),*Pct(A.LayoffAttackBp));
-    case ELDCampAffix::Audit: return FString::Printf(TEXT("技能预警缩短 %s · 清营得一组构筑牌三选一（每局最多 %d 组）"),*Pct(A.AuditTelegraphCutBp),A.AuditSkillPointsMax);
+    case ELDCampAffix::Audit: return FString::Printf(TEXT("技能预警缩短 %s · 清营得 %d 属性点（每人每局最多 %d 次）"),*Pct(A.AuditTelegraphCutBp),A.AuditPoints,A.AuditSkillPointsMax);
     default: return FString();
     }
 }

@@ -9,11 +9,12 @@
 class FLDDemoContentSnapshot;
 struct FLDDemoWorldGeometry;
 
-// D26 (#79) 画饼老板 Boss. One body per match appears at field progress T = BOSS appear_at (#198 outer §5: 240 s) on the
-// first public waypoint and walks the four waypoints in id order on legal navigation. It attacks anyone who hit it within
-// attacker_memory (the nearest such attacker first), otherwise the nearest visible contender within aggro_radius.
-// It never respawns; the last hit gets its ordinary kill reward and one build reward draw. Still alive at T = BOSS
-// leave_at (540 s, the third rest), it leaves the field without a death or any reward and never reaches the final field.
+// D26 (#79) 画饼老板 Boss. One body per match appears at field progress T = BOSS appear_at on the first public waypoint
+// and walks the four waypoints in id order on legal navigation. It attacks anyone who hit it within attacker_memory (the
+// nearest such attacker first), otherwise the nearest visible contender within aggro_radius. It never respawns; the last
+// hit of a living contender gets its ordinary kill XP and REWARD.BossStatPoints on every stat. Still alive at T = BOSS
+// leave_at (the end of the third timed field segment), it leaves the field without a death or any reward and never
+// reaches the final field.
 // APP_SPEC §2.1 老板巡街: while that hotspot rules the segment a pending Boss appears at once, and instead of its waypoints it
 // walks toward the living contender of the highest level (ties: the earlier roster seat); it still fights as usual.
 namespace LDBoss

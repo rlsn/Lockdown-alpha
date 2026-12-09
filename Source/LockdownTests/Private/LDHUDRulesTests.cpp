@@ -758,23 +758,31 @@ bool FLDHUDPublicMatchTest::RunTest(const FString& Parameters)
     // D26: the event feed names the Boss's last hit.
     FLDBossView Dean;
     Dean.Phase=ELDBossPhase::Down;Dean.KilledBy=Me;Dean.DownAtMs=90000;
-    TestEqualSensitive(TEXT("The last hit is told of its build reward"),LDHUD::BossDownLine(Dean,Me,FString(),LDTerms::Boss),
-        LDTerms::BossDownSelf(LDTerms::Boss));
-    TestTrue(TEXT("No 吃到大饼 buff is promised any more"),LDHUD::BossDownLine(Dean,Me,FString(),LDTerms::Boss).Contains(LDTerms::BossReward)
-        &&!LDHUD::BossDownLine(Dean,Me,FString(),LDTerms::Boss).Contains(TEXT("吃到大饼")));
+    // FL-06 A2: the own last hit reads its XP (the Boss row) and stat bonus (REWARD.BossStatPoints) from content.
+    FLDDemoContentDefinitions BossRewards;BossRewards.Boss.Id=TEXT("monster_dean");BossRewards.Parameters.BossStatPoints=2;
+    BossRewards.Parameters.BountyPoints=3;BossRewards.Parameters.LeaderSurvivalPointMs=120000;
+    {FLDDemoMonsterDefinition& BossRow=BossRewards.Monsters.AddDefaulted_GetRef();BossRow.Id=TEXT("monster_dean");BossRow.Tier=ELDDemoCampTier::Boss;BossRow.RewardXP=650;}
+    TestEqualSensitive(TEXT("The last hit is told its XP and stat bonus"),LDHUD::BossDownLine(Dean,Me,FString(),LDTerms::Boss,&BossRewards),
+        FString(TEXT("你放倒了 "))+LDTerms::Boss+TEXT(" · +650 流量，五维各 +2"));
+    TestEqualSensitive(TEXT("Without content the numbers are left out, never guessed"),LDHUD::BossDownLine(Dean,Me,FString(),LDTerms::Boss),
+        FString(TEXT("你放倒了 "))+LDTerms::Boss);
+    TestFalse(TEXT("No 吃到大饼 buff is promised any more"),LDHUD::BossDownLine(Dean,Me,FString(),LDTerms::Boss,&BossRewards).Contains(TEXT("吃到大饼")));
+    TestEqualSensitive(TEXT("The Boss's appearance names the last hit's stat bonus"),LDTerms::BossAppeared(LDTerms::Boss,2),
+        FString(LDTerms::Boss)+TEXT(" 出场了 · 最后一击五维各 +2"));
     TestEqualSensitive(TEXT("Others see the public roster name"),LDHUD::BossDownLine(Dean,FGuid::NewGuid(),TEXT("甲"),LDTerms::Boss),
         LDTerms::BossDownBy(TEXT("甲"),LDTerms::Boss));
     // D27: the 上热搜 line names the leader (#144: no bounty); the leader is told directly.
     FLDLeaderView Named;
     TestTrue(TEXT("Nobody named shows no leader line"),LDHUD::LeaderLine(Named.Leader,Me,FString()).IsEmpty());
     Named.Leader=FGuid::NewGuid();Named.RefreshedAtMs=20000;
-    TestEqualSensitive(TEXT("Another contender's notice names the public roster name"),LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲")),
-        LDTerms::LeaderNamed(TEXT("甲")));
-    TestTrue(TEXT("The notice is called 上热搜 and carries no bounty"),LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲")).StartsWith(LDTerms::Leader)
-        &&!LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲")).Contains(TEXT("赏金")));
-    TestEqualSensitive(TEXT("An unlisted leader is not given an invented name"),LDHUD::LeaderLine(Named.Leader,Me,FString()),LDTerms::LeaderNamed(TEXT("未列名参赛者")));
+    TestEqualSensitive(TEXT("Another contender's notice names the public roster name and his bounty"),LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲"),&BossRewards),
+        FString(TEXT("上热搜：甲 · 悬赏 +3 点")));
+    TestTrue(TEXT("The notice is called 上热搜 and carries no gold"),LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲")).StartsWith(LDTerms::Leader)
+        &&!LDHUD::LeaderLine(Named.Leader,Me,TEXT("甲"),&BossRewards).Contains(TEXT("赏金")));
+    TestEqualSensitive(TEXT("An unlisted leader is not given an invented name"),LDHUD::LeaderLine(Named.Leader,Me,FString()),LDTerms::LeaderNamed(TEXT("未列名参赛者"),0));
     Named.Leader=Me;
-    TestEqualSensitive(TEXT("The leader is told its place is public"),LDHUD::LeaderLine(Named.Leader,Me,TEXT("我")),LDTerms::LeaderSelf());
+    TestEqualSensitive(TEXT("The leader is told its rough place is public and how often surviving pays"),LDHUD::LeaderLine(Named.Leader,Me,TEXT("我"),&BossRewards),
+        FString(TEXT("你上热搜了 · 大概位置公开，活着每 120s +1 点")));
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCardTextTest,"Lockdown.Rules.HUDCardText",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -1995,8 +2003,8 @@ bool FLDHUDEventFeedTest::RunTest(const FString& Parameters)
     Public.Leader.Leader=Self;
     {FLDEmblemView& Minted=Public.Emblems.AddDefaulted_GetRef();Minted.Serial=1;Minted.Carrier=Rival;Minted.ExpireAtMs=80000;}
     In.LocalSeconds=101;Feed.Observe(In);
-    const TArray<FString> Told={LDTerms::KillLine(TEXT("甲"),TEXT("你")),FString(LDTerms::CaptureOpened),FString(LDTerms::AirdropLanded),LDTerms::BossAppeared(LDTerms::Boss),
-        LDTerms::LeaderSelf(),LDTerms::EmblemMinted(TEXT("甲"))};
+    const TArray<FString> Told={LDTerms::KillLine(TEXT("甲"),TEXT("你")),FString(LDTerms::CaptureOpened),FString(LDTerms::AirdropLanded),LDTerms::BossAppeared(LDTerms::Boss,0),
+        LDTerms::LeaderSelf(FString()),LDTerms::EmblemMinted(TEXT("甲"))};
     TestTrue(TEXT("Each change is told once, oldest first so the newest sits at the bottom"),Texts()==Told);
     TestTrue(TEXT("Lines about the player are highlighted"),Feed.Lines()[0].bSelf&&!Feed.Lines()[1].bSelf&&Feed.Lines()[4].bSelf&&!Feed.Lines()[5].bSelf);
     {
@@ -2012,12 +2020,19 @@ bool FLDHUDEventFeedTest::RunTest(const FString& Parameters)
     Public.Airdrop.Phase=ELDAirdropPhase::Claimed;In.LocalSeconds=103;Feed.Observe(In);
     TestEqual(TEXT("Beyond the row limit the oldest line leaves early"),Feed.Lines().Num(),LDHUD::FEventFeed::MaxLines);
     TestEqualSensitive(TEXT("A claim without the own serial only says the drop is gone"),Feed.Lines().Last().Text,LDTerms::AirdropTaken());
-    In.OwnAirdropClaimSerial=2;In.LocalSeconds=103.5;Feed.Observe(In);
-    TestTrue(TEXT("The own claim, arriving later, relabels the shown line"),Feed.Lines().Last().Text==LDTerms::AirdropOwnClaim()&&Feed.Lines().Last().bSelf);
+    // FL-06 A2: the own claim reads its receipt's XP and points.
+    TArray<FLDFieldRewardView> DropRewards;
+    {FLDFieldRewardView Mine;Mine.Event=TEXT("airdrop");Mine.Serial=2;Mine.XP=100;Mine.Result=ELDFieldRewardResult::Points;Mine.Points=2;DropRewards.Add(Mine);}
+    In.OwnAirdropClaimSerial=2;In.OwnFieldRewards=&DropRewards;In.LocalSeconds=103.5;Feed.Observe(In);
+    TestTrue(TEXT("The own claim, arriving later, relabels the shown line with the receipt's numbers"),
+        Feed.Lines().Last().Text==LDTerms::AirdropOwnClaim(100,2)&&Feed.Lines().Last().bSelf);
+    TestEqualSensitive(TEXT("The own claim names its XP, points and the recovery"),LDTerms::AirdropOwnClaim(100,2),
+        FString(TEXT("你抢到了天降外卖 · +100 流量 +2 点，回血回劲加速")));
+    In.OwnFieldRewards=nullptr;
     Public.Boss.Phase=ELDBossPhase::Down;Public.Boss.KilledBy=Rival;In.LocalSeconds=104;Feed.Observe(In);
     TestEqualSensitive(TEXT("A downed Boss names its last hit"),Feed.Lines().Last().Text,LDTerms::BossDownBy(TEXT("甲"),LDTerms::Boss));
     In.LocalSeconds=106.2;Feed.Observe(In);
-    TestTrue(TEXT("Each line leaves after its five seconds"),Feed.Lines().Num()==2&&Feed.Lines()[0].Text==LDTerms::AirdropOwnClaim());
+    TestTrue(TEXT("Each line leaves after its five seconds"),Feed.Lines().Num()==2&&Feed.Lines()[0].Text.StartsWith(TEXT("你抢到了")));
     In.LocalSeconds=110;Feed.Observe(In);
     TestTrue(TEXT("All lines are gone once their time is up"),Feed.Lines().IsEmpty());
     // Sprays starting and freezing on the turf are the strip's, never feed lines; the emblem running out is told once.
@@ -2041,20 +2056,47 @@ bool FLDHUDEventFeedTest::RunTest(const FString& Parameters)
     FLDFieldMarkerView HighMark;HighMark.Segment=1;HighMark.Kind=ELDFieldMarkerKind::High;HighMark.CampId=TEXT("h03");
     HighMark.Phase=ELDFieldMarkerPhase::Revealed;HighMark.RevealAtMs=15000;HighMark.EndAtMs=180000;
     FLDFieldMarkerView EliteMark=HighMark;EliteMark.Kind=ELDFieldMarkerKind::Elite;EliteMark.CampId=TEXT("e03");
+    FLDDemoContentDefinitions MarkContent;MarkContent.Parameters.CampMarkHighPoints=1;MarkContent.Parameters.CampMarkElitePoints=2;
+    In.Content=&MarkContent;
     Public.Markers={HighMark,EliteMark};In.LocalSeconds=131;Feed.Observe(In);
-    TestTrue(TEXT("A segment's reveal tells both markers"),Texts()==TArray<FString>({FString(LDTerms::CampMarkHigh),FString(LDTerms::CampMarkElite)}));
+    TestTrue(TEXT("A segment's reveal tells both markers with their points"),
+        Texts()==TArray<FString>({FString(TEXT("中野挂牌 · 先清 +1 点")),FString(TEXT("大野挂牌 · 先清 +2 点"))}));
     Public.Markers[0].Phase=ELDFieldMarkerPhase::Claimed;In.LocalSeconds=132;Feed.Observe(In);
     TestTrue(TEXT("A taken marker never names who took it"),Feed.Lines().Last().Text==LDTerms::CampMarkTaken(true)&&!Feed.Lines().Last().bSelf);
     TArray<FLDFieldRewardView> OwnRewards;
-    {FLDFieldRewardView Mine;Mine.Event=TEXT("camp_marker_high");Mine.Serial=1;OwnRewards.Add(Mine);}
+    {FLDFieldRewardView Mine;Mine.Event=TEXT("camp_marker_high");Mine.Serial=1;Mine.Result=ELDFieldRewardResult::Points;Mine.Points=1;OwnRewards.Add(Mine);}
     In.OwnFieldRewards=&OwnRewards;In.LocalSeconds=132.5;Feed.Observe(In);
-    TestTrue(TEXT("The own marker reward, arriving later, relabels the shown line"),
-        Feed.Lines().Last().Text==LDTerms::CampMarkOwnClaim(true)&&Feed.Lines().Last().bSelf);
+    TestTrue(TEXT("The own marker reward, arriving later, relabels the shown line with its points"),
+        Feed.Lines().Last().Text==FString(TEXT("你领到中野挂牌 · +1 点"))&&Feed.Lines().Last().bSelf);
     Public.Markers[1].Phase=ELDFieldMarkerPhase::Expired;In.LocalSeconds=133;Feed.Observe(In);
     TestEqualSensitive(TEXT("An unclaimed marker expiring is told"),Feed.Lines().Last().Text,LDTerms::CampMarkExpired());
     const int32 Shown=Feed.Lines().Num();
     In.LocalSeconds=133.5;Feed.Observe(In);
     TestEqual(TEXT("Marker changes are told once"),Feed.Lines().Num(),Shown);
+    // FL-06 B-2: the mini flag's and the arena's winners are public results, told once; the own win waits for its receipt's
+    // points, and its receipt then stays out of the personal lane.
+    In.LocalSeconds=140;Feed.Observe(In);
+    Public.Objective.Serial=1;Public.Objective.Kind=ELDObjectiveKind::MiniFlag;Public.Objective.Phase=ELDObjectivePhase::Open;
+    In.LocalSeconds=141;Feed.Observe(In);
+    TestTrue(TEXT("An open flag is no event line"),Feed.Lines().IsEmpty());
+    Public.Objective.Phase=ELDObjectivePhase::Won;Public.Objective.Winner=Rival;In.LocalSeconds=142;Feed.Observe(In);
+    TestTrue(TEXT("Another contender's flag win names him"),Feed.Lines().Num()==1&&Feed.Lines()[0].Text==LDTerms::MiniFlagWon(TEXT("甲"))
+        &&Feed.Lines()[0].Text==FString(TEXT("甲 喷下了小旗"))&&!Feed.Lines()[0].bSelf);
+    In.LocalSeconds=142.5;Feed.Observe(In);
+    TestEqual(TEXT("A win is told once"),Feed.Lines().Num(),1);
+    Public.Objective=FLDObjectiveView();Public.Objective.Serial=2;Public.Objective.Kind=ELDObjectiveKind::Arena;Public.Objective.Phase=ELDObjectivePhase::Won;
+    Public.Objective.Winner=Self;In.LocalSeconds=143;Feed.Observe(In);
+    TestTrue(TEXT("The own arena win is told with 你 before its receipt"),Feed.Lines().Last().Text==LDTerms::ArenaWon(TEXT("你"))&&Feed.Lines().Last().bSelf);
+    {FLDFieldRewardView Mine;Mine.Event=TEXT("arena");Mine.Serial=2;Mine.Result=ELDFieldRewardResult::Points;Mine.Points=2;OwnRewards.Add(Mine);}
+    In.LocalSeconds=143.5;Feed.Observe(In);
+    TestEqualSensitive(TEXT("The receipt adds the own points once"),Feed.Lines().Last().Text,FString(TEXT("你 拿下擂台 · +2 点")));
+    In.LocalSeconds=144;Feed.Observe(In);
+    TestEqualSensitive(TEXT("The points are not added twice"),Feed.Lines().Last().Text,FString(TEXT("你 拿下擂台 · +2 点")));
+    TestTrue(TEXT("Mid-field wins stay out of the personal lane"),LDHUD::FieldRewardInFeed(TEXT("mini_flag"))&&LDHUD::FieldRewardInFeed(TEXT("arena"))
+        &&!LDHUD::FieldRewardInFeed(TEXT("locker")));
+    FLDPublicMatchView NoWinner=Public;NoWinner.Objective.Serial=3;NoWinner.Objective.Kind=ELDObjectiveKind::MiniFlag;NoWinner.Objective.Phase=ELDObjectivePhase::Expired;
+    NoWinner.Objective.Winner.Invalidate();In.Public=&NoWinner;In.LocalSeconds=150;Feed.Observe(In);
+    TestTrue(TEXT("A flag nobody sprayed is no event line"),Feed.Lines().IsEmpty());
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDChoicesFoldTest,"Lockdown.Rules.HUDChoicesFold",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
@@ -3148,15 +3190,90 @@ bool FLDHUDRulesReferenceTest::RunTest(const FString&)
         // FL-10/FL-01/FL-03: the flow page names the silent caps and drifts from the data, not hard-coded numbers.
         const FLDDemoContentParameters& RulesParams=Snapshot->Get().Parameters;
         const FString FlowText=FString::Join(LDHUD::RulesPage(LDHUD::ERulesTab::Flow,&Snapshot->Get()),TEXT("\n"));
-        TestTrue(TEXT("The flow page names the per-segment kill point cap"),RulesParams.KillPointsPerSegment<=0
-            ||FlowText.Contains(FString::Printf(TEXT("前 %lld 次击杀"),RulesParams.KillPointsPerSegment)));
         TestTrue(TEXT("The flow page explains the momentum drift"),RulesParams.Momentum.IdleDelayMs<=0||FlowText.Contains(TEXT("脱战")));
-        TestTrue(TEXT("The flow page explains commissions and camp growth"),FlowText.Contains(TEXT("私人委托"))&&FlowText.Contains(TEXT("营地会变强")));
-        TestTrue(TEXT("The final page says only sprays pay"),
-            FString::Join(LDHUD::RulesPage(LDHUD::ERulesTab::Final,&Snapshot->Get()),TEXT("\n")).Contains(TEXT("不再给经验")));
+        TestTrue(TEXT("The flow page explains camp growth in the camp terms"),FlowText.Contains(TEXT("营地会变强"))
+            &&FlowText.Contains(FString::Printf(TEXT("%s从 F%lld 开放"),LDTerms::CampElite,RulesParams.CampEliteOpenSegment))
+            &&!FlowText.Contains(TEXT("迷你旗"))&&!FlowText.Contains(TEXT("空投")));
+        // FL-06 A8: the 野外 page states every field event's rule with its numbers from content.
+        const TArray<FString> Field=LDHUD::RulesPage(LDHUD::ERulesTab::Field,&Snapshot->Get());
+        const FString FieldText=FString::Join(Field,TEXT("\n"));
+        const auto Line=[&Field](const TCHAR* Lead){const FString* Hit=Field.FindByPredicate([Lead](const FString& Each){return Each.StartsWith(Lead);});return Hit?*Hit:FString();};
+        TestEqualSensitive(TEXT("The airdrop rule"),Line(LDTerms::Airdrop),FString::Printf(TEXT("%s：落地后 30s 内，落点 1.5 米内离得最近的人拿走（复活保护中不算）；+%lld 流量、+%lld 点，回 20%% 生命、+40 劲，移速 +20%% 持续 6s。"),
+            LDTerms::Airdrop,RulesParams.AirdropRewardXP,RulesParams.AirdropRewardPoints));
+        TestTrue(TEXT("The mini flag rule says one sprays alone, two pause, leaving or control clears, and what it pays"),
+            Line(LDTerms::MiniFlag).Contains(TEXT("只有一个人才喷得动"))&&Line(LDTerms::MiniFlag).Contains(TEXT("暂停"))&&Line(LDTerms::MiniFlag).Contains(TEXT("清零"))
+            &&Line(LDTerms::MiniFlag).EndsWith(FString::Printf(TEXT("+%d 点。"),RulesParams.Objective.FlagPoints)));
+        TestTrue(TEXT("The arena rule says the winner must stand alive in the circle at the close"),Line(LDTerms::Arena).Contains(TEXT("收圈时活着站在圈里"))
+            &&Line(LDTerms::Arena).Contains(FString::Printf(TEXT("+%d 点"),RulesParams.Objective.ArenaPoints)));
+        TestTrue(TEXT("The locker rule says one opens at a time and what breaks it"),Line(LDTerms::Locker).Contains(TEXT("一次只能一个人开"))
+            &&Line(LDTerms::Locker).Contains(TEXT("挨打或被硬控就断")));
+        TestTrue(TEXT("The dealer rule says it flees, leaves and pays the last hit"),Line(LDTerms::Peddler).Contains(TEXT("不还手只逃"))
+            &&Line(LDTerms::Peddler).Contains(FString::Printf(TEXT("最后一击 +%d 点"),RulesParams.Explore.PeddlerPoints)));
+        TestTrue(TEXT("The Boss rule names its leave from the data"),Line(LDTerms::Boss).Contains(TEXT("F3 结束还没倒就走"))
+            &&Line(LDTerms::Boss).Contains(FString::Printf(TEXT("五维各 +%lld"),RulesParams.BossStatPoints)));
+        TestTrue(TEXT("The trending rule names the survival point and the bounty"),Line(LDTerms::Leader).Contains(TEXT("每活 120s +1 点"))
+            &&Line(LDTerms::Leader).Contains(FString::Printf(TEXT("悬赏 +%lld 流量、+%lld 点"),RulesParams.BountyXP,RulesParams.BountyPoints)));
+        TestTrue(TEXT("The affix rule names the clear points and the audit's limit"),Line(TEXT("营地词条")).Contains(FString::Printf(TEXT("年终奖 +%d 点"),RulesParams.Affix.BonusPoints))
+            &&Line(TEXT("营地词条")).Contains(TEXT("团建 流量 ×1.5")));
+        TestTrue(TEXT("The marker rule says an uncredited clear voids it"),Line(TEXT("挂牌营地")).Contains(TEXT("当场作废")));
+        TestTrue(TEXT("The field page names the per-segment kill point cap"),RulesParams.KillPointsPerSegment<=0
+            ||Line(TEXT("击杀选手")).Contains(FString::Printf(TEXT("前 %lld 次击杀"),RulesParams.KillPointsPerSegment)));
+        TestTrue(TEXT("The field page explains commissions in the camp and XP terms"),Line(LDTerms::CommissionTitle).Contains(LDTerms::CampElite)
+            &&!FieldText.Contains(TEXT("经验"))&&!FieldText.Contains(TEXT("精英"))&&!FieldText.Contains(TEXT("高档")));
+        const FString FinalText=FString::Join(LDHUD::RulesPage(LDHUD::ERulesTab::Final,&Snapshot->Get()),TEXT("\n"));
+        TestTrue(TEXT("The final page says only sprays pay points, per contender, and what a kill gives instead"),
+            FinalText.Contains(FString::Printf(TEXT("每人前 %lld 次喷满各 +%lld 点"),RulesParams.TurfSprayPointCap,RulesParams.TurfSprayPoints))
+            &&FinalText.Contains(TEXT("击杀者回 25% 最大生命和 50 劲")));
     }
     TestTrue(TEXT("The menu opens on the current phase's tab"),LDHUD::RulesTabFor(ELDMatchPhase::Rest,false)==LDHUD::ERulesTab::Build
-        &&LDHUD::RulesTabFor(ELDMatchPhase::CaptureOpen,true)==LDHUD::ERulesTab::Final);
+        &&LDHUD::RulesTabFor(ELDMatchPhase::Development,false)==LDHUD::ERulesTab::Field
+        &&LDHUD::RulesTabFor(ELDMatchPhase::CaptureOpen,true)==LDHUD::ERulesTab::Final&&LDHUD::RulesTabName(LDHUD::ERulesTab::Field)==TEXT("野外"));
+    return true;
+}
+// FL-06: the field site plates name the points each site pays, or the one state the player cannot read off the world.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDFieldSitePlatesTest,"Lockdown.Rules.HUDFieldSitePlates",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDFieldSitePlatesTest::RunTest(const FString&)
+{
+    FLDDemoContentParameters P;
+    P.AirdropRewardPoints=2;P.Objective.FlagPoints=1;P.Objective.ArenaPoints=2;P.Explore.LockerPoints=1;P.Explore.LockerChannelMs=3000;
+    P.Explore.PeddlerPoints=2;P.CampMarkHighPoints=1;P.CampMarkElitePoints=2;
+    FLDAirdropView Drop;Drop.Phase=ELDAirdropPhase::Landed;
+    TestEqualSensitive(TEXT("A drop names its points"),LDHUD::AirdropPlateName(Drop,&P,false),FString(TEXT("天降外卖 +2点")));
+    TestEqualSensitive(TEXT("A protected foot at a landed drop is told it does not count"),LDHUD::AirdropPlateName(Drop,&P,true),FString(TEXT("天降外卖 · 保护中不算")));
+    Drop.Phase=ELDAirdropPhase::Announced;
+    TestEqualSensitive(TEXT("Before it lands protection is not mentioned"),LDHUD::AirdropPlateName(Drop,&P,true),FString(TEXT("天降外卖 +2点")));
+    TestEqualSensitive(TEXT("Without content no number is guessed"),LDHUD::AirdropPlateName(Drop,nullptr,false),FString(LDTerms::Airdrop));
+    FLDObjectiveView Goal;Goal.Kind=ELDObjectiveKind::MiniFlag;Goal.Phase=ELDObjectivePhase::Announced;
+    TestEqualSensitive(TEXT("An announced flag names its points"),LDHUD::ObjectivePlateName(Goal,&P,true),FString(TEXT("喷漆小旗 +1点")));
+    Goal.Phase=ELDObjectivePhase::Open;Goal.bContested=true;
+    TestEqualSensitive(TEXT("A contested flag says it is paused"),LDHUD::ObjectivePlateName(Goal,&P,false),FString(LDTerms::FlagContested));
+    TestEqualSensitive(TEXT("The own protected foot in the open flag is told first"),LDHUD::ObjectivePlateName(Goal,&P,true),FString(TEXT("喷漆小旗 · 保护中不算")));
+    Goal.Kind=ELDObjectiveKind::Arena;
+    TestEqualSensitive(TEXT("An open arena names its points; contesting is a flag rule"),LDHUD::ObjectivePlateName(Goal,&P,false),FString(TEXT("擂台 +2点")));
+    // B-1: everyone sees the real channel bar; only the opener reads 你在开.
+    FLDLockerView Locker;Locker.PositionCm=FVector(100.,0.,0.);
+    LDHUD::FSitePlate Site=LDHUD::LockerPlate(Locker,&P,50000,false,false);
+    TestTrue(TEXT("An idle locker names its points and has no bar"),Site.Name==TEXT("快递柜 +1点")&&Site.Progress<0.f);
+    Locker.bChanneling=true;Locker.ChannelSinceT=48500;
+    Site=LDHUD::LockerPlate(Locker,&P,50000,false,false);
+    TestTrue(TEXT("Someone else's channel shows its real progress, not who"),Site.Name==TEXT("快递柜 +1点")&&FMath::IsNearlyEqual(Site.Progress,.5f));
+    Site=LDHUD::LockerPlate(Locker,&P,50000,true,false);
+    TestTrue(TEXT("The own channel reads 你在开 with the same bar"),Site.Name==LDTerms::LockerOwnOpening&&FMath::IsNearlyEqual(Site.Progress,.5f));
+    TestTrue(TEXT("A protected foot at someone else's locker is told it does not count"),LDHUD::LockerPlate(Locker,&P,50000,false,true).Name==TEXT("快递柜 · 保护中不算"));
+    TestTrue(TEXT("Without content the bar has no length"),LDHUD::LockerPlate(Locker,nullptr,50000,false,false).Progress<0.f);
+    FLDLockerView Far=Locker;Far.PositionCm=FVector(5000.,0.,0.);
+    FLDLockerView Idle=Locker;Idle.bChanneling=false;Idle.PositionCm=FVector(0.,0.,0.);
+    const TArray<FLDLockerView> Out={Far,Idle,Locker};
+    TestEqual(TEXT("The own channel is the channelling locker nearest the own foot"),LDHUD::OwnOpeningLocker(Out,true,FVector::ZeroVector),2);
+    TestEqual(TEXT("Without the owner flag no locker is the own"),LDHUD::OwnOpeningLocker(Out,false,FVector::ZeroVector),int32(INDEX_NONE));
+    FLDFieldMarkerView Marker;Marker.Kind=ELDFieldMarkerKind::Elite;Marker.Phase=ELDFieldMarkerPhase::Revealed;
+    TestEqualSensitive(TEXT("A revealed marker plate names its tier and points"),LDHUD::MarkerPlateName(Marker,&P),FString(TEXT("大野挂牌 +2点")));
+    Marker.Phase=ELDFieldMarkerPhase::Expired;
+    TestTrue(TEXT("A marker no longer open has no plate"),LDHUD::MarkerPlateName(Marker,&P).IsEmpty());
+    TestEqualSensitive(TEXT("The dealer's plate names its points"),LDHUD::PeddlerName(&P),FString(TEXT("二手贩子 +2点")));
+    FLDOwnerState Own;Own.LifePhase=ELDLifePhase::Alive;Own.ProtectedUntilMs=1000;
+    TestTrue(TEXT("Protection counts only while it runs and the clock is known"),LDHUD::OwnProtected(Own,true,999)&&!LDHUD::OwnProtected(Own,true,1000)
+        &&!LDHUD::OwnProtected(Own,false,999));
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDCastLookTest,"Lockdown.Rules.HUDCastLook",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)

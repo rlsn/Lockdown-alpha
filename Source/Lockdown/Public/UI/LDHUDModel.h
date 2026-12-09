@@ -288,6 +288,29 @@ namespace LDHUD
     // The open arena's own line under the top centre while the own foot stands in the circle: "擂台：你 120 伤害 · 第 1 名",
     // alone "擂台：圈内无对手，不计分"; empty outside the circle or any open arena.
     LOCKDOWN_API FString ArenaLine(const FLDOwnerPacingView& Pacing);
+    // FL-06 field site plates (world labels): each names what it is and the attribute points it pays (from content), or
+    // instead the one state the player cannot read off the world: the own protected foot in an open circle (保护中不算), a
+    // contested mini flag (争抢中 · 暂停) or the own locker channel (你在开). Points come from content; none without it.
+    struct FSitePlate
+    {
+        FString Name;
+        // < 0: no bar; 0..1: the bar's fill.
+        float Progress=-1.f;
+    };
+    // Whether the own body is under respawn protection now (never without the authority clock).
+    LOCKDOWN_API bool OwnProtected(const FLDOwnerState& Own,bool bClock,int64 NowMs);
+    LOCKDOWN_API FString AirdropPlateName(const FLDAirdropView& Drop,const FLDDemoContentParameters* Parameters,bool bOwnProtectedInside);
+    LOCKDOWN_API FString ObjectivePlateName(const FLDObjectiveView& Goal,const FLDDemoContentParameters* Parameters,bool bOwnProtectedInside);
+    // A locker out now: its bar runs from ChannelSinceT over EXPLORE.LockerChannelSec for everyone; bOwnOpening is the own
+    // owner flag (FLDOwnerPacingView::bLockerOpening) for this locker.
+    LOCKDOWN_API FSitePlate LockerPlate(const FLDLockerView& Locker,const FLDDemoContentParameters* Parameters,int64 FieldT,
+        bool bOwnOpening,bool bOwnProtectedInside);
+    // The locker the own channel holds: the channelling one nearest the own foot (INDEX_NONE when the owner flag is off).
+    LOCKDOWN_API int32 OwnOpeningLocker(TConstArrayView<FLDLockerView> Lockers,bool bLockerOpening,const FVector& OwnFootCm);
+    // A revealed camp marker's plate (中野挂牌 +1点); empty for any other phase.
+    LOCKDOWN_API FString MarkerPlateName(const FLDFieldMarkerView& Marker,const FLDDemoContentParameters* Parameters);
+    // The dealer's name plate with its points.
+    LOCKDOWN_API FString PeddlerName(const FLDDemoContentParameters* Parameters);
     // The personal-lane line of one build card trigger: the card's name, its glyph in OutGlyph (LDHUD::IconGlyph).
     LOCKDOWN_API FString CardTriggerLine(const FLDDemoContentDefinitions* Content,FName Key,FString& OutGlyph);
     // The receipts of CardTriggers to tell now: serial above Told and no older than FreshMs at NowMs (a late view or a
@@ -344,15 +367,19 @@ namespace LDHUD
     // remainder to OpenAtMs; otherwise the phase line. Never announces a spray or a winner.
     LOCKDOWN_API FCircleView Circle(const FLDPublicMatchView& Public,bool bClock,int64 NowMs);
     // #198: a charm's map colour (heal green, momentum orange, move speed gold).
-    // The event feed's line for a downed Boss: the own last hit is told it got a build reward, others see the public roster name.
-    LOCKDOWN_API FString BossDownLine(const FLDBossView& Boss,const FGuid& Self,const FString& KillerName,const FString& BossName);
+    // The event feed's line for a downed Boss: the own last hit is told its XP and stat bonus (from content; left out
+    // without it), others see the public roster name.
+    LOCKDOWN_API FString BossDownLine(const FLDBossView& Boss,const FGuid& Self,const FString& KillerName,const FString& BossName,
+        const FLDDemoContentDefinitions* Content=nullptr);
     // #198: the camp marker colour shared by the minimap ring and the world label.
     LOCKDOWN_API FLinearColor MarkerColor();
     // D3: the personal commission colour (own camps only), kept apart from the public marker violet.
     LOCKDOWN_API FLinearColor CommissionColor();
-    // D27 (#79): the public 上热搜 line: who is named; the own player is told directly.
+    // D27 (#79): the public 上热搜 line: who is named and the bounty points his killer takes; the own player is told that his
+    // place is public and how often staying alive on the list pays a point (numbers from content, left out without it).
     // Empty when nobody is named.
-    LOCKDOWN_API FString LeaderLine(const FGuid& Trending,const FGuid& Self,const FString& LeaderName);
+    LOCKDOWN_API FString LeaderLine(const FGuid& Trending,const FGuid& Self,const FString& LeaderName,
+        const FLDDemoContentDefinitions* Content=nullptr);
     // Public contender death notice; names come from the public roster and camp tiers from approved display text.
     // A contender kill lists its assisters after the line (AssisterNames in the notice's order).
     LOCKDOWN_API FString KillLine(const FLDKillNotice& Notice,const FString& VictimName,const FString& KillerName,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const TArray<FString>& AssisterNames=TArray<FString>());
@@ -810,8 +837,9 @@ namespace LDHUD
     // That tier's one sentence.
     LOCKDOWN_API FString MilestoneRule(const FLDDemoContentParameters& Parameters,ELDMilestoneStat Stat,int32 Tier);
     // The in-match menu's rule reference (APP_SPEC §7): one page per tab, each a few short lines; reactions and milestone
-    // tiers read the content and terms, never a written number. OpenOn picks the tab of the current phase.
-    enum class ERulesTab : uint8 { Flow, Build, Elements, Reactions, Stats, Final, Count };
+    // tiers read the content and terms, never a written number. RulesTabFor picks the tab of the current phase (a timed field
+    // segment opens on 野外, the field events' rules).
+    enum class ERulesTab : uint8 { Flow, Field, Build, Elements, Reactions, Stats, Final, Count };
     LOCKDOWN_API FString RulesTabName(ERulesTab Tab);
     LOCKDOWN_API ERulesTab RulesTabFor(ELDMatchPhase Phase,bool bFinal);
     LOCKDOWN_API TArray<FString> RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* Content);
@@ -1318,7 +1346,8 @@ namespace LDHUD
     LOCKDOWN_API FString FieldRewardEventName(FName Event);
     LOCKDOWN_API FString FieldRewardNotice(const FLDFieldRewardView& Reward,const FLDDemoContentDefinitions* Content);
     // A field reward whose event the event feed already tells this machine as its own claim (the drop, the Boss, the camp
-    // markers): the HUD's personal lane leaves it to the feed, so one event reaches one notice layer (APP_SPEC §7).
+    // markers, the mini flag and the arena): the HUD's personal lane leaves it to the feed, so one event reaches one notice
+    // layer (APP_SPEC §7).
     LOCKDOWN_API bool FieldRewardInFeed(FName Event);
     // The field rewards listed past the first Known entries of the own view (the list only grows within a match).
     LOCKDOWN_API TArray<FLDFieldRewardView> NewFieldRewards(const FLDProgressionView& Progression,int32 Known);
@@ -1559,6 +1588,10 @@ namespace LDHUD
         bool bSelf=false;   // the line is about the player (said with 你), so the feed can highlight it
         double At=0;        // local presentation time it was first shown
         uint64 AirdropClaimSerial=0;  // a drop claim line: relabelled while shown, as the owner view may arrive later
+        // The own mid-field win (mini_flag / arena and its serial): its points are added once the own receipt is seen.
+        FName RewardEvent;
+        uint64 RewardSerial=0;
+        bool bRewardTold=false;
         // A camp marker claim line (its kind and segment): relabelled the same way from the own field rewards.
         ELDFieldMarkerKind MarkerKind=ELDFieldMarkerKind::None;
         uint8 MarkerSegment=0;
@@ -1592,7 +1625,7 @@ namespace LDHUD
     // event is a change between two observations of the same match: the first observation of a match only records the
     // state, so a screen that joins mid-match never replays what already happened. Told events: the flagpole opening, a
     // drop landing, being claimed and expiring, the Boss appearing, going down and leaving, camp markers being revealed,
-    // claimed and expiring, a new 上热搜 leader, each typhoon gust's warning (once, while it runs), and the final's emblem minted, picked up, dropped, delivered or expired and
+    // claimed and expiring, a new 上热搜 leader, the mini flag's and the arena's winner, each typhoon gust's warning (once, while it runs), and the final's emblem minted, picked up, dropped, delivered or expired and
     // each match point. An own reaction prompt of this match and the own current life is told
     // like a kill (but only as AssistPrompt, for the HUD's personal lane, never as a feed line), also on the first observation
     // of a match and when it was kept before the feed's first observation;
@@ -1620,6 +1653,9 @@ namespace LDHUD
         uint64 AirdropSerial=0;
         ELDAirdropPhase AirdropPhase=ELDAirdropPhase::None;
         ELDBossPhase BossPhase=ELDBossPhase::None;
+        // The mid-field objective as last observed.
+        uint8 ObjectiveSerial=0;
+        ELDObjectivePhase ObjectivePhase=ELDObjectivePhase::None;
         // The camp markers as last observed: their segment and the High / Elite phases.
         uint8 MarkerSegment=0;
         ELDFieldMarkerPhase MarkerPhases[2]={ELDFieldMarkerPhase::None,ELDFieldMarkerPhase::None};
