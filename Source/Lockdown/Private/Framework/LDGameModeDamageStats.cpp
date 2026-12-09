@@ -30,10 +30,14 @@ void ALDGameMode::SendDeathRecap(const FLDCommittedDeath& Fact)
     View.Assisters = Fact.Assisters;
     View.FatalSource = Fact.FatalSource;
     View.FatalCards = Fact.FatalCards;
+    // ST-03 timeline, already bounded by LDDamageRecap::Timeline (MaxHits, MaxControls).
+    View.MaxHealthP2 = Fact.RecapMaxHealthP2;
+    View.Hits = Fact.RecapHits;
+    View.Controls = Fact.RecapControls;
     int64 TotalP2 = 0;
     for (const FLDDamageLine& Line : View.Lines) { TotalP2 += Line.DamageP2; }
-    UE_LOG(LogLDMatch, Display, TEXT("LD_DEATH_RECAP generation=%u contender=%s life=%u window_ms=%lld lines=%d damage_p2=%lld"),
-        View.Match, *LDLog::Id(Fact.Key.Victim.EntityId), View.Life, View.WindowMs, View.Lines.Num(), TotalP2);
+    UE_LOG(LogLDMatch, Display, TEXT("LD_DEATH_RECAP generation=%u contender=%s life=%u window_ms=%lld lines=%d damage_p2=%lld hits=%d controls=%d"),
+        View.Match, *LDLog::Id(Fact.Key.Victim.EntityId), View.Life, View.WindowMs, View.Lines.Num(), TotalP2, View.Hits.Num(), View.Controls.Num());
     Controller->ClientDeathRecap(View);
 }
 

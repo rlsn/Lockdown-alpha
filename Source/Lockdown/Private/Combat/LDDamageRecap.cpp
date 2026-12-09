@@ -1,5 +1,6 @@
 #include "Combat/LDDamageRecap.h"
 #include "Combat/LDCombatElements.h"
+#include "Combat/LDCombatControlRules.h"
 
 namespace LDDamageRecapDetail
 {
@@ -29,11 +30,159 @@ bool AttackerLess(const FLDDamageLine& A, const FLDDamageLine& B)
 }
 }
 
-bool LDDamageRecap::Record(TArray<FLDDamageSample>& Log, const FLDDamageLine& Hit, int64 NowMs, int64 WindowMs)
+bool LDDamageRecap::Record(TArray<FLDDamageSample>& Log, const FLDDamageLine& Hit, int64 NowMs, int64 WindowMs,
+    int64 ShieldP2, int64 HealthAfterP2, int64 ShieldAfterP2)
 {
     if (Hit.DamageP2<=0 || WindowMs<=0) { return false; }
     Log.RemoveAll([NowMs,WindowMs](const FLDDamageSample& Sample) { return Sample.AtMs>NowMs || NowMs-Sample.AtMs>WindowMs; });
-    Log.Add({NowMs,Hit});
+    Log.Add({NowMs,Hit,FMath::Clamp<int64>(ShieldP2,0,Hit.DamageP2),FMath::Max<int64>(HealthAfterP2,0),FMath::Max<int64>(ShieldAfterP2,0)});
+    return true;
+}
+
+bool LDDamageRecap::RecordControl(TArray<FLDControlSample>& Log, const FLDControlSample& Control, int64 WindowMs)
+{
+    if (Control.DurationMs<=0 || WindowMs<=0) { return false; }
+    const int64 NowMs=Control.AtMs;
+    Log.RemoveAll([NowMs,WindowMs](const FLDControlSample& Each) { return Each.AtMs>NowMs || NowMs-(Each.AtMs+Each.DurationMs)>WindowMs; });
+    Log.Add(Control);
+    if (Log.Num()>MaxControls) { Log.RemoveAt(0,Log.Num()-MaxControls); }
+    return true;
+}
+
+namespace LDDamageRecapDetail
+{
+struct FTimelinePoint
+{
+    int64 AtMs=0;
+    int64 FirstMs=0;
+    FLDRecapHit Hit;
+};
+
+// Folds each point into the latest earlier group of its attacker (and source unless bAnySource) begun at most MergeMs
+// before it; a group sits at its latest hit and keeps the pools after it. Oldest first.
+TArray<FTimelinePoint> MergeTimeline(const TArray<FTimelinePoint>& In, int64 MergeMs, bool bAnySource)
+{
+    TArray<FTimelinePoint> Out;
+    for (const FTimelinePoint& Point : In)
+    {
+        FTimelinePoint* Group=nullptr;
+        for (int32 Index=Out.Num()-1; Index>=0; --Index)
+        {
+            FTimelinePoint& Candidate=Out[Index];
+            if (Candidate.Hit.Contender==Point.Hit.Contender && Candidate.Hit.MonsterId==Point.Hit.MonsterId
+                && (bAnySource || Candidate.Hit.Source==Point.Hit.Source)) { Group=&Candidate; break; }
+        }
+        if (Group && Point.AtMs-Group->FirstMs<=MergeMs)
+        {
+            Group->AtMs=Point.AtMs;
+            Group->Hit.HealthP2+=Point.Hit.HealthP2;
+            Group->Hit.ShieldP2+=Point.Hit.ShieldP2;
+            Group->Hit.HealthAfterP2=Point.Hit.HealthAfterP2;
+            Group->Hit.ShieldAfterP2=Point.Hit.ShieldAfterP2;
+        }
+        else { Out.Add(Point); }
+    }
+    Out.StableSort([](const FTimelinePoint& A, const FTimelinePoint& B) { return A.AtMs<B.AtMs; });
+    return Out;
+}
+}
+
+void LDDamageRecap::Timeline(const TArray<FLDDamageSample>& Log, const TArray<FLDControlSample>& Controls, int64 DeathAtMs,
+    int64 WindowMs, const FGuid& Victim, const TArray<FGuid>& Assisters, TArray<FLDRecapHit>& OutHits,
+    TArray<FLDRecapControl>& OutControls)
+{
+    using LDDamageRecapDetail::FTimelinePoint;
+    OutHits.Reset();
+    OutControls.Reset();
+    WindowMs=FMath::Min<int64>(WindowMs,MAX_int32);
+    if (WindowMs<=0) { return; }
+    TArray<FGuid> Readable=Assisters;
+    if (Victim.IsValid()) { Readable.AddUnique(Victim); }
+    TArray<FTimelinePoint> Raw;
+    for (const FLDDamageSample& Sample : Log)
+    {
+        if (Sample.Line.DamageP2<=0 || Sample.AtMs>DeathAtMs || DeathAtMs-Sample.AtMs>WindowMs) { continue; }
+        FTimelinePoint& Point=Raw.AddDefaulted_GetRef();
+        Point.AtMs=Point.FirstMs=Sample.AtMs;
+        Point.Hit.Contender=Sample.Line.Contender;
+        Point.Hit.MonsterId=Sample.Line.MonsterId;
+        Point.Hit.Source=Sample.Line.Source;
+        Point.Hit.ShieldP2=FMath::Clamp<int64>(Sample.ShieldP2,0,Sample.Line.DamageP2);
+        Point.Hit.HealthP2=Sample.Line.DamageP2-Point.Hit.ShieldP2;
+        Point.Hit.HealthAfterP2=FMath::Max<int64>(Sample.HealthAfterP2,0);
+        Point.Hit.ShieldAfterP2=FMath::Max<int64>(Sample.ShieldAfterP2,0);
+        if (Sample.Line.Contender.IsValid()) { Readable.AddUnique(Sample.Line.Contender); }
+    }
+    Raw.StableSort([](const FTimelinePoint& A, const FTimelinePoint& B) { return A.AtMs<B.AtMs; });
+    // The narrowest merge window that fits wins; within one window, hits keep their source when they can.
+    TArray<FTimelinePoint> Points;
+    for (int64 MergeMs=HitMergeMs; ; MergeMs=FMath::Min(MergeMs*2,WindowMs))
+    {
+        Points=LDDamageRecapDetail::MergeTimeline(Raw,MergeMs,false);
+        if (Points.Num()<=MaxHits) { break; }
+        Points=LDDamageRecapDetail::MergeTimeline(Raw,MergeMs,true);
+        if (Points.Num()<=MaxHits || MergeMs>=WindowMs) { break; }
+    }
+    if (Points.Num()>MaxHits) { Points.RemoveAt(0,Points.Num()-MaxHits); }
+    for (FTimelinePoint& Point : Points)
+    {
+        Point.Hit.BeforeMs=int32(DeathAtMs-Point.AtMs);
+        OutHits.Add(Point.Hit);
+    }
+    const int64 StartMs=DeathAtMs-WindowMs;
+    for (const FLDControlSample& Control : Controls)
+    {
+        if (Control.DurationMs<=0 || Control.AtMs>DeathAtMs) { continue; }
+        const int64 BeginMs=FMath::Max(Control.AtMs,StartMs);
+        const int64 EndMs=FMath::Min(Control.AtMs+Control.DurationMs,DeathAtMs);
+        if (EndMs<=BeginMs) { continue; }
+        FLDRecapControl& Row=OutControls.AddDefaulted_GetRef();
+        Row.BeforeMs=int32(DeathAtMs-BeginMs);
+        Row.DurationMs=int32(EndMs-BeginMs);
+        Row.Kind=Control.Kind;
+        if (Control.Contender.IsValid() && Readable.Contains(Control.Contender)) { Row.Contender=Control.Contender; }
+        Row.MonsterId=Control.MonsterId;
+    }
+    OutControls.StableSort([](const FLDRecapControl& A, const FLDRecapControl& B) { return A.BeforeMs>B.BeforeMs; });
+    if (OutControls.Num()>MaxControls) { OutControls.RemoveAt(0,OutControls.Num()-MaxControls); }
+}
+
+bool LDDamageRecap::ValidateTimeline(const FLDDeathRecapView& Recap, FString& Error)
+{
+    if (Recap.Hits.Num()>MaxHits || Recap.Controls.Num()>MaxControls)
+    {
+        Error=FString::Printf(TEXT("A recap timeline has %d hits and %d controls, above the bounds of %d and %d."),
+            Recap.Hits.Num(),Recap.Controls.Num(),MaxHits,MaxControls);
+        return false;
+    }
+    if (Recap.MaxHealthP2<0 || (!Recap.Hits.IsEmpty() && Recap.MaxHealthP2==0))
+    {
+        Error=TEXT("A recap timeline has no max health.");
+        return false;
+    }
+    for (int32 Index=0; Index<Recap.Hits.Num(); ++Index)
+    {
+        const FLDRecapHit& Hit=Recap.Hits[Index];
+        if (Hit.BeforeMs<0 || Hit.BeforeMs>Recap.WindowMs || (Index>0 && Hit.BeforeMs>Recap.Hits[Index-1].BeforeMs)
+            || Hit.HealthP2<0 || Hit.ShieldP2<0 || Hit.HealthP2+Hit.ShieldP2<=0 || Hit.HealthAfterP2<0 || Hit.ShieldAfterP2<0)
+        {
+            Error=TEXT("A recap timeline hit is out of its window, order or amounts.");
+            return false;
+        }
+    }
+    for (int32 Index=0; Index<Recap.Controls.Num(); ++Index)
+    {
+        const FLDRecapControl& Control=Recap.Controls[Index];
+        const ELDControlKind Kind=ELDControlKind(Control.Kind);
+        const bool bKind=Control.Kind<=uint8(ELDControlKind::Silence) && Kind!=ELDControlKind::Slow;
+        if (!bKind || Control.DurationMs<=0 || Control.BeforeMs>Recap.WindowMs || Control.DurationMs>Control.BeforeMs
+            || (Index>0 && Control.BeforeMs>Recap.Controls[Index-1].BeforeMs))
+        {
+            Error=TEXT("A recap timeline control is malformed.");
+            return false;
+        }
+    }
+    Error.Reset();
     return true;
 }
 

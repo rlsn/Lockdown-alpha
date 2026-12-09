@@ -21,6 +21,11 @@ struct FLDDeathRecapView
     // The fatal hit's crafted skill and its build cards (FLDCommittedDeath::FatalCards); empty for any other fatal hit.
     UPROPERTY() FLDCombatSourceRef FatalSource;
     UPROPERTY() TArray<FName> FatalCards;
+    // ST-03 timeline of the same window (LDDamageRecap::Timeline), oldest first: at most MaxHits hits and MaxControls
+    // controls received. MaxHealthP2 is the dead life's max health at the fatal hit (the chart's scale).
+    UPROPERTY() int64 MaxHealthP2 = 0;
+    UPROPERTY() TArray<FLDRecapHit> Hits;
+    UPROPERTY() TArray<FLDRecapControl> Controls;
 };
 
 // Owner-only reaction assist prompt: a reaction consumed an element this contender had applied (Consumed,
@@ -78,6 +83,20 @@ struct FLDDamageSample
 {
     int64 AtMs = 0;
     FLDDamageLine Line;
+    // The part of Line.DamageP2 the shield absorbed, and the victim's pools right after the hit (the ST-03 timeline).
+    int64 ShieldP2 = 0;
+    int64 HealthAfterP2 = 0;
+    int64 ShieldAfterP2 = 0;
+};
+
+// One hard control or knockback another body landed on a contender life, kept while any of it can fall inside the window.
+struct FLDControlSample
+{
+    int64 AtMs = 0;
+    int64 DurationMs = 0;
+    uint8 Kind = 0;
+    FGuid Contender;
+    FName MonsterId;
 };
 
 // Pure rules of the death recap and the per-source damage totals; ALDCombatDirector feeds them from committed hits.
@@ -87,10 +106,38 @@ namespace LDDamageRecap
     inline constexpr int32 MaxLines = 96;
     // The transport bound of a recap's fatal composition (FLDDeathRecapView::FatalCards).
     inline constexpr int32 MaxFatalCards = 16;
+    // ST-03 timeline bounds. The chart is ~440 px for 15 s (~29 px per second): 48 ticks still average ~9 px apart, and
+    // one hit costs ~80 bytes, so a full timeline is ~4 KB once per death on the owner's reliable
+    // channel. Hits of one attacker and source within HitMergeMs (~7 px) share one tick; past MaxHits the merge widens
+    // (see Timeline; amounts always add up). Controls: the newest MaxControls (a 15 s window holds a few at most
+    // under diminishing returns and the hard-control budget).
+    inline constexpr int32 MaxHits = 48;
+    inline constexpr int32 MaxControls = 12;
+    inline constexpr int64 HitMergeMs = 250;
 
     // Appends one hit taken at NowMs and drops samples older than WindowMs before it. A non-positive amount or window
-    // records nothing. Returns true when the sample was added.
-    LOCKDOWN_API bool Record(TArray<FLDDamageSample>& Log, const FLDDamageLine& Hit, int64 NowMs, int64 WindowMs);
+    // records nothing. Returns true when the sample was added. ShieldP2 is the absorbed part of Hit.DamageP2 (clamped to
+    // it); HealthAfterP2/ShieldAfterP2 the victim's pools right after the hit.
+    LOCKDOWN_API bool Record(TArray<FLDDamageSample>& Log, const FLDDamageLine& Hit, int64 NowMs, int64 WindowMs,
+        int64 ShieldP2 = 0, int64 HealthAfterP2 = 0, int64 ShieldAfterP2 = 0);
+
+    // Appends one control received at Control.AtMs (a positive duration and window only) and drops controls that ended more
+    // than WindowMs before it; beyond MaxControls the oldest go. Returns true when it was added.
+    LOCKDOWN_API bool RecordControl(TArray<FLDControlSample>& Log, const FLDControlSample& Control, int64 WindowMs);
+
+    // The ST-03 timeline of a death at DeathAtMs over WindowMs, from the same samples as Summarize (the same inclusive
+    // window): hits oldest first, merged per attacker and source within HitMergeMs; while above MaxHits, per attacker at
+    // that window, then both again at twice the window (up to the whole window, then the oldest go). Amounts always add
+    // up. Controls are clipped to the window and cut at the death, the newest MaxControls kept.
+    // A control's contender stays named only when the victim may read it: the victim, an attacker inside the window or a
+    // frozen assister (as HideUnreadableSetters).
+    LOCKDOWN_API void Timeline(const TArray<FLDDamageSample>& Log, const TArray<FLDControlSample>& Controls, int64 DeathAtMs,
+        int64 WindowMs, const FGuid& Victim, const TArray<FGuid>& Assisters, TArray<FLDRecapHit>& OutHits,
+        TArray<FLDRecapControl>& OutControls);
+
+    // Receiver-side shape check of a recap's timeline: within its bounds and the window, oldest first, non-negative pools,
+    // positive damage per hit, a known hard control or knockback with a positive duration.
+    LOCKDOWN_API bool ValidateTimeline(const FLDDeathRecapView& Recap, FString& Error);
 
     // The samples at most WindowMs before DeathAtMs (inclusive, as LDAssist::SelectAssisters), summed per attacker, source
     // and rule chain (setter, consumed element, reaction).

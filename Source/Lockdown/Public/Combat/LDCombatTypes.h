@@ -58,6 +58,38 @@ struct FLDDamageLine
     }
 };
 
+// One point of a death recap's timeline (ST-03): hits of one attacker and source landing within LDDamageRecap's merge
+// window, placed at the latest of them, BeforeMs before the fatal hit. HealthP2 + ShieldP2 is the committed damage
+// (FLDDamageLine::DamageP2, overkill included), ShieldP2 the part the shield absorbed. HealthAfterP2/ShieldAfterP2 are the
+// victim's pools right after the latest hit. Contender/MonsterId name the attacker as FLDDamageLine does.
+USTRUCT()
+struct FLDRecapHit
+{
+    GENERATED_BODY()
+    UPROPERTY() int32 BeforeMs = 0;
+    UPROPERTY() FGuid Contender;
+    UPROPERTY() FName MonsterId;
+    UPROPERTY() FLDCombatSourceRef Source;
+    UPROPERTY() int64 HealthP2 = 0;
+    UPROPERTY() int64 ShieldP2 = 0;
+    UPROPERTY() int64 HealthAfterP2 = 0;
+    UPROPERTY() int64 ShieldAfterP2 = 0;
+};
+
+// One hard control or knockback the dead life received inside the recap window, clipped to it: it began BeforeMs before
+// the fatal hit and lasted DurationMs (diminished as committed, cut at the death). Kind is ELDControlKind. Contender is
+// the credited contender (invalid when the victim may not read it), MonsterId the camp member that applied it.
+USTRUCT()
+struct FLDRecapControl
+{
+    GENERATED_BODY()
+    UPROPERTY() int32 BeforeMs = 0;
+    UPROPERTY() int32 DurationMs = 0;
+    UPROPERTY() uint8 Kind = 0;
+    UPROPERTY() FGuid Contender;
+    UPROPERTY() FName MonsterId;
+};
+
 // Server-only, never serialized. Resolved from the owning connection, the registered AI or a registered camp member.
 struct FLDCombatCaller
 {
@@ -245,6 +277,10 @@ struct FLDCommittedDeath
     // before the fatal hit (LDDamageRecap::Summarize); the camp member definition of a fatal camp hit names that killer.
     TArray<FLDDamageLine> Recap;
     int64 RecapWindowMs=0;
+    // ST-03 timeline of the same window (LDDamageRecap::Timeline): hits, controls received and the victim's max health.
+    TArray<FLDRecapHit> RecapHits;
+    TArray<FLDRecapControl> RecapControls;
+    int64 RecapMaxHealthP2=0;
     // Contender victims killed by another contender's crafted skill only: that skill and the build cards installed on it
     // at the fatal hit (one per copy), the composition the public cast look never shows.
     FLDCombatSourceRef FatalSource;

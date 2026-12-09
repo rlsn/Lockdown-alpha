@@ -219,6 +219,7 @@ bool ALDCombatDirector::ClearBodyForPhase(FLDBodyCombatState& Body, ALDCharacter
     AutoRecasts.RemoveAll([&Entity](const FLDCombatAutoRecast& Row) { return Row.Body.Victim.EntityId==Entity; });
     Body.AssistContributions.Reset();
     Body.DamageLog.Reset();
+    Body.ControlLog.Reset();
     Body.Taunt.Reset();
     Body.SharedBreach={};
     Body.Burn={};
