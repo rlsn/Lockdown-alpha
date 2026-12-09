@@ -765,7 +765,20 @@ bool FLDDamageRecapTimelineTest::RunTest(const FString& Parameters)
         Fatal.DamageP2 = 100000;
         LDDamageRecap::Record(Over, Fatal, TimelineDeath, TimelineWindow, 0, 0, 0, 2000);
         LDDamageRecap::Timeline(Over, {}, TimelineDeath, TimelineWindow, TimelineVictim, {}, Hits, Received);
-        TestTrue(TEXT("A fatal overkill hit draws only the health it took"), Hits.Num() == 1 && Hits[0].HealthP2 == 2000);
+        TestTrue(TEXT("A fatal overkill hit keeps its whole amount but starts the line at the health it took"), Hits.Num() == 1
+            && Hits[0].HealthP2 == 100000 && Hits[0].HealthBeforeP2 == 2000);
+    }
+    // A heal between two merged hits does not inflate where the line starts.
+    {
+        TArray<FLDDamageSample> Healed;
+        FLDDamageLine Bite;
+        Bite.Contender = Killer;
+        Bite.DamageP2 = 8000;
+        LDDamageRecap::Record(Healed, Bite, TimelineDeath - 100, TimelineWindow, 0, 2000, 0, 8000);
+        LDDamageRecap::Record(Healed, Bite, TimelineDeath, TimelineWindow, 0, 2000, 0, 8000);
+        LDDamageRecap::Timeline(Healed, {}, TimelineDeath, TimelineWindow, TimelineVictim, {}, Hits, Received);
+        TestTrue(TEXT("A merged group starts from the pools before its first hit"), Hits.Num() == 1 && Hits[0].HealthBeforeP2 == 10000
+            && Hits[0].HealthP2 == 16000 && Hits[0].HealthAfterP2 == 2000);
     }
     // At one timestamp the last committed hit stays last, even when an older group grows into it.
     {

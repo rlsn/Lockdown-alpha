@@ -74,6 +74,9 @@ struct FLDRecapHit
     UPROPERTY() int64 ShieldP2 = 0;
     UPROPERTY() int64 HealthAfterP2 = 0;
     UPROPERTY() int64 ShieldAfterP2 = 0;
+    // The pools right before the first hit of the group (the line's start; overkill and heals between merged hits excluded).
+    UPROPERTY() int64 HealthBeforeP2 = 0;
+    UPROPERTY() int64 ShieldBeforeP2 = 0;
 };
 
 // One hard control or knockback the dead life received inside the recap window, clipped to it: it began BeforeMs before

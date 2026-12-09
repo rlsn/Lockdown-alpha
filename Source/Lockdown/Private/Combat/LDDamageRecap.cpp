@@ -126,10 +126,12 @@ void LDDamageRecap::Timeline(const TArray<FLDDamageSample>& Log, const TArray<FL
         Point.Hit.MonsterId=Sample.Line.MonsterId;
         Point.Hit.Source=Sample.Line.Source;
         Point.Hit.ShieldP2=FMath::Clamp<int64>(Sample.ShieldP2,0,Sample.Line.DamageP2);
-        // The health line uses the health the hit really took; overkill past zero is not health.
-        Point.Hit.HealthP2=Sample.HealthLostP2>=0 ? Sample.HealthLostP2 : Sample.Line.DamageP2-Point.Hit.ShieldP2;
+        Point.Hit.HealthP2=Sample.Line.DamageP2-Point.Hit.ShieldP2;
         Point.Hit.HealthAfterP2=FMath::Max<int64>(Sample.HealthAfterP2,0);
         Point.Hit.ShieldAfterP2=FMath::Max<int64>(Sample.ShieldAfterP2,0);
+        // The line starts from the health the hit really took (overkill past zero is not health); the amounts stay whole.
+        Point.Hit.HealthBeforeP2=Point.Hit.HealthAfterP2+(Sample.HealthLostP2>=0 ? Sample.HealthLostP2 : Point.Hit.HealthP2);
+        Point.Hit.ShieldBeforeP2=Point.Hit.ShieldAfterP2+Point.Hit.ShieldP2;
         if (Sample.Line.Contender.IsValid()) { Readable.AddUnique(Sample.Line.Contender); }
     }
     Raw.StableSort([](const FTimelinePoint& A, const FTimelinePoint& B) { return A.AtMs<B.AtMs; });
@@ -183,7 +185,8 @@ bool LDDamageRecap::ValidateTimeline(const FLDDeathRecapView& Recap, FString& Er
     {
         const FLDRecapHit& Hit=Recap.Hits[Index];
         if (Hit.BeforeMs<0 || Hit.BeforeMs>Recap.WindowMs || (Index>0 && Hit.BeforeMs>Recap.Hits[Index-1].BeforeMs)
-            || Hit.HealthP2<0 || Hit.ShieldP2<0 || Hit.HealthP2+Hit.ShieldP2<=0 || Hit.HealthAfterP2<0 || Hit.ShieldAfterP2<0)
+            || Hit.HealthP2<0 || Hit.ShieldP2<0 || Hit.HealthP2+Hit.ShieldP2<=0 || Hit.HealthAfterP2<0 || Hit.ShieldAfterP2<0
+            || Hit.HealthBeforeP2<0 || Hit.ShieldBeforeP2<0)
         {
             Error=TEXT("A recap timeline hit is out of its window, order or amounts.");
             return false;

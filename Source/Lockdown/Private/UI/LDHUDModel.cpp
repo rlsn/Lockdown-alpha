@@ -1244,7 +1244,7 @@ LDHUD::FDeathTimelineView LDHUD::DeathTimeline(const FLDDeathRecapView& Recap,co
     int64 Scale=FMath::Max<int64>(Recap.MaxHealthP2,1);
     for(const FLDRecapHit& Hit:Recap.Hits)
     {
-        Scale=FMath::Max(Scale,Hit.HealthAfterP2+Hit.HealthP2+Hit.ShieldAfterP2+Hit.ShieldP2);
+        Scale=FMath::Max(Scale,Hit.HealthBeforeP2+Hit.ShieldBeforeP2);
         View.TakenP2+=Hit.HealthP2+Hit.ShieldP2;
         View.ShieldP2+=Hit.ShieldP2;
     }
@@ -1253,7 +1253,7 @@ LDHUD::FDeathTimelineView LDHUD::DeathTimeline(const FLDDeathRecapView& Recap,co
     if(!Recap.Hits.IsEmpty())
     {
         const FLDRecapHit& First=Recap.Hits[0];
-        View.Steps.Add({0.f,Share(First.HealthAfterP2+First.HealthP2),Share(First.ShieldAfterP2+First.ShieldP2)});
+        View.Steps.Add({0.f,Share(First.HealthBeforeP2),Share(First.ShieldBeforeP2)});
     }
     int64 Largest=0;
     for(const FLDRecapHit& Hit:Recap.Hits){Largest=FMath::Max(Largest,Hit.HealthP2+Hit.ShieldP2);}
