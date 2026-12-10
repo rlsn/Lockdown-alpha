@@ -2071,15 +2071,14 @@ namespace
                     };
                     if (Look == TEXT("fire-ground"))
                     {
-                        const auto CheckFire = [this](float RadiusCm, float HalfLengthCm, bool bExpired = false)
+                        const auto CheckFire = [this](bool bExpired = false)
                         {
-                            return [this, RadiusCm, HalfLengthCm, bExpired]()
+                            return [this, bExpired]()
                             {
                                 const ALDObservedGroundProxy* Ground = ProofGrounds.IsEmpty() ? nullptr : ProofGrounds.Last().Get();
                                 if (!Check(Ground != nullptr, TEXT("Fire proof has a ground proxy"))) { return; }
                                 const auto* Fx = World->GetSubsystem<ULDImpactFxSubsystem>();
                                 const FVector At = Fx->FloorUnder(Ground->GetActorLocation()) + FVector(0, 0, 87.5);
-                                const FVector Axis = Ground->GetActorForwardVector() * HalfLengthCm;
                                 int32 Active = 0;
                                 for (TObjectIterator<UNiagaraComponent> It; It; ++It)
                                 {
@@ -2087,21 +2086,22 @@ namespace
                                         || It->GetAsset()->GetFName() != TEXT("NS_Fire_Jet")) { continue; }
                                     ++Active;
                                     const FNiagaraParameterStore& Params = It->GetOverrideParameters();
-                                    const float Width = Params.GetParameterValue<float>(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Width")));
-                                    const FVector4f Layout = Params.GetParameterValue<FVector4f>(FNiagaraVariable(FNiagaraTypeDefinition::GetVec4Def(), TEXT("User.GroundLayout")));
-                                    Check(FMath::IsNearlyEqual(Width, RadiusCm), FString::Printf(TEXT("Fire uses the observed %.0f cm radius"), RadiusCm));
-                                    Check(FVector2D(Layout.X, Layout.Y).Equals(FVector2D(Axis), 1.), TEXT("Fire uses the observed band axis"));
+                                    Check(Params.IndexOf(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Width"))) == INDEX_NONE
+                                        && Params.IndexOf(FNiagaraVariable(FNiagaraTypeDefinition::GetVec4Def(), TEXT("User.GroundLayout"))) == INDEX_NONE,
+                                        TEXT("Fire plays without skill radius or shape overrides"));
+                                    Check(It->GetComponentScale().Equals(FVector::OneVector), TEXT("Fire uses authored scale"));
+                                    Check(ParticlesOf(**It) > 0, TEXT("The authored fire jet emits visible particles"));
                                     Check(It->GetComponentLocation().Equals(At, 1.), TEXT("Fire starts at half a body height above the floor"));
                                 }
                                 Check(Active == (bExpired ? 0 : 1), bExpired ? TEXT("Fire stops when the state expires") : TEXT("One looping fire jet per ground state"));
                             };
                         };
                         ChainJobs.Add({Look, TEXT("circle-small"), {{.05f, GroundOf(V1, ELDGroundStateKind::Fire, 37, OwnSeat, 150.f, 0.f, 1200)},
-                            {.5f, CheckFire(150.f, 0.f)}}, nullptr, ClearGrounds, false, .55f, .2f, 24});
+                            {.5f, CheckFire()}}, nullptr, ClearGrounds, false, .55f, .2f, 24});
                         ChainJobs.Add({Look, TEXT("circle-large"), {{.05f, GroundOf(V1, ELDGroundStateKind::Fire, 38, OwnSeat, 330.f, 0.f, 1200)},
-                            {.5f, CheckFire(330.f, 0.f)}, {1.35f, CheckFire(330.f, 0.f, true)}}, nullptr, ClearGrounds, false, .55f, .2f, 39});
+                            {.5f, CheckFire()}, {1.35f, CheckFire(true)}}, nullptr, ClearGrounds, false, .55f, .2f, 39});
                         ChainJobs.Add({Look, TEXT("band"), {{.05f, GroundOf(V1, ELDGroundStateKind::Fire, 39, OwnSeat, 115.f, 240.f, 1200)},
-                            {.5f, CheckFire(115.f, 240.f)}}, nullptr, ClearGrounds, false, .55f, .2f, 24});
+                            {.5f, CheckFire()}}, nullptr, ClearGrounds, false, .55f, .2f, 24});
                         continue;
                     }
                     ChainJobs.Add({Look, TEXT("grounds-four"), {{.05f, GroundOf(V1, ELDGroundStateKind::Puddle, 31, OwnSeat)}, {.05f, GroundOf(V2, ELDGroundStateKind::Ice, 32, OwnSeat)},

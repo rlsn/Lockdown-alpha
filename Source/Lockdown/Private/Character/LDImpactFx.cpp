@@ -1364,9 +1364,7 @@ void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVe
     const LDSliceVfx::ESystem System = GroundSystem(Kind);
     const bool bMiasma = System == LDSliceVfx::ESystem::MiasmaGround;
     const bool bFire = System == LDSliceVfx::ESystem::FireGround;
-    const bool bUsesLayout = bMiasma || bFire;
     UNiagaraSystem* Asset = bFire ? FireGroundJet.Get() : bMiasma ? MiasmaCloud.Get() : GetSystem(System);
-    const FVector HeightOffset(0, 0, bFire ? LDImpactFxDetail::FireGroundHeightCm : 0.f);
     int32 Found = Live.IndexOfByPredicate([&Owner](const FLive& Shown) { return Shown.Ground != 0 && Shown.OwnerActor.Get() == &Owner; });
     // A hidden owner shows nothing, like a state that ended.
     if (Found != INDEX_NONE && (!Asset || Live[Found].Ground != Kind || !Live[Found].Effect.IsValid() || Owner.IsHidden()))
@@ -1380,7 +1378,29 @@ void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVe
         if (Found != INDEX_NONE) { Release(Found); }
         return;
     }
-    // The reduced-effects setting dims a ground state like every other effect.
+    // The authored fire jet has its own emission and scale. Only its anchor and lifetime follow the ground.
+    if (bFire)
+    {
+        if (Found == INDEX_NONE || !Live[Found].GroundCentre.Equals(Centre, 1.))
+        {
+            FVector Normal;
+            const FVector At = GroundUnder(Centre, Normal) + FVector(0, 0, LDImpactFxDetail::FireGroundHeightCm);
+            if (Found == INDEX_NONE)
+            {
+                MakeRoom();
+                UNiagaraComponent* Jet = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Asset, At,
+                    FRotator::ZeroRotator, FVector::OneVector, false, true, ENCPoolMethod::ManualRelease, false);
+                if (!Jet) { return; }
+                Track(Jet, nullptr, 0.f, &Owner);
+                Found = Live.Num() - 1;
+                Live[Found].Ground = Kind;
+            }
+            else { Live[Found].Effect->SetWorldLocation(At); }
+            Live[Found].GroundCentre = Centre;
+        }
+        return;
+    }
+    // The reduced-effects setting dims the parameter-driven ground states.
     const float Strength = 2.2f * FMath::Clamp(Alpha, 0.f, 1.f) * (.55f + .45f * LocalEffectScale());
     if (Found == INDEX_NONE)
     {
@@ -1394,7 +1414,7 @@ void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVe
             : Kind == uint8(ELDGroundStateKind::Fire) ? uint8(ELDCombatElement::Fire) : uint8(ELDCombatElement::Rot);
         FVector Normal;
         const FVector Floor = GroundUnder(Centre, Normal);
-        UNiagaraComponent* Effect = SpawnConfigured(Asset, Floor, Floor + HeightOffset, LDSliceVfx::ElementInk(Element), RadiusCm, Strength, 1.e4f, bOwn, Layout);
+        UNiagaraComponent* Effect = SpawnConfigured(Asset, Floor, Floor, LDSliceVfx::ElementInk(Element), RadiusCm, Strength, 1.e4f, bOwn, Layout);
         if (!Effect) { return; }
         Track(Effect, nullptr, 0.f, &Owner);
         FLive& Laid = Live.Last();
@@ -1412,11 +1432,11 @@ void ULDImpactFxSubsystem::ShowGround(const AActor& Owner, uint8 Kind, const FVe
     {
         FVector Normal;
         const FVector Floor = GroundUnder(Centre, Normal);
-        if (bUsesLayout) { Effect->SetWorldLocation(Floor + HeightOffset); }
+        if (bMiasma) { Effect->SetWorldLocation(Floor); }
         Effect->SetVariableVec3(LDImpactFxDetail::UserStart, Floor);
         Shown.GroundCentre = Centre;
     }
-    if (bUsesLayout && Shown.GroundLayout != Layout)
+    if (bMiasma && Shown.GroundLayout != Layout)
     {
         Effect->SetVariableVec4(TEXT("User.GroundLayout"), Layout);
         Shown.GroundLayout = Layout;
@@ -1486,7 +1506,7 @@ UNiagaraComponent* ULDImpactFxSubsystem::SpawnConfigured(UNiagaraSystem* Asset, 
     Effect->SetVariableFloat(LDImpactFxDetail::UserIntensity, Intensity);
     Effect->SetVariableFloat(LDImpactFxDetail::UserDuration, Seconds);
     Effect->SetVariableFloat(LDImpactFxDetail::UserFocus, bFocus ? 1.f : 0.f);
-    if (Asset == MiasmaCloud || Asset == FireGroundJet) { Effect->SetVariableVec4(TEXT("User.GroundLayout"), Layout); }
+    if (Asset == MiasmaCloud) { Effect->SetVariableVec4(TEXT("User.GroundLayout"), Layout); }
     Effect->Activate(true);
     return Effect;
 }
@@ -1648,7 +1668,8 @@ UNiagaraComponent* ULDImpactFxSubsystem::ShowLoop(USceneComponent& Owner, UNiaga
         Effect->SetVariableFloat(LDImpactFxDetail::UserDuration, Seconds);
         Effect->SetVariableFloat(LDImpactFxDetail::UserFocus, bFocus ? 1.f : 0.f);
     }
-    if (!Effect->IsActive() || (bAtBodyCentre && Effect->IsComplete())) { Effect->Activate(true); }
+    // A worn effect must last for the status even if an authored Niagara cycle completes first.
+    if (!Effect->IsActive() || (bBodyStatus && Effect->IsComplete())) { Effect->Activate(true); }
     return Effect;
 }
 

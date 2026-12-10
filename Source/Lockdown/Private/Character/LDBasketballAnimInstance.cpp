@@ -151,7 +151,7 @@ void ULDBasketballAnimInstance::Prepare(double Clock,float Speed,float FacingYaw
     const int32 IdleChoice=&IdleBank==&Motion->Handling?int32(IdleAge/10.f)%IdleBank.Num():
         (GetCurveValue(TEXT("BallLeft"))>.5f&&IdleBank.Num()>1?1:0);
     const auto& Loop=Speed>=15?Motion->Run[0]:IdleBank[IdleChoice];
-    const float Rate=Speed>=15?FMath::Clamp(Speed/Motion->RunSpeedCmPerSec,.45f,3.f):1.f;
+    const float Rate=Speed>=15?LDBodyMotion::RunPlaybackMultiplier*FMath::Clamp(Speed/Motion->RunSpeedCmPerSec,.45f,3.f):1.f;
     if(BaseSequence!=Loop.Animation)
     {PreviousSequence=BaseSequence;PreviousTime=BaseTime;BaseSequence=Loop.Animation;BaseTime=0;BaseBlend=PreviousSequence?0:1;}
     const auto Advance=[](UAnimSequence* Sequence,float Time,float Dt){return Sequence&&Sequence->GetPlayLength()>0?FMath::Fmod(Time+Dt,Sequence->GetPlayLength()):0;};
