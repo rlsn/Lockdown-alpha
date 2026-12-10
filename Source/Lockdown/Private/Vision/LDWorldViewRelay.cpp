@@ -813,7 +813,7 @@ void ALDObservedGroundProxy::Present(double AtServerSec)
         Impacts && bShown && ParticleScale >= 0.f && Impacts->LocalEffectScale() != ParticleScale) { ShowParticles(); }
     if (!bShown) { return; }
     const double Left = FMath::Clamp((ExpiresAtServerSec - AtServerSec) / LifeSeconds, 0., 1.);
-    // Miasma and fire use the observed footprint. The other systems use an inscribed disc for shaped ground.
+    // Miasma uses the observed footprint. Fire uses its centre. Other systems use an inscribed disc for shaped ground.
     if (ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
         Impacts && ULDImpactFxSubsystem::GroundSystem(Shown.Kind) != LDSliceVfx::ESystem::Count)
     {

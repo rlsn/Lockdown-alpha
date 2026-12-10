@@ -8,6 +8,8 @@
 // state.
 namespace LDBodyMotion
 {
+    constexpr float RunPlaybackMultiplier = 1.3f;
+
     // A struck body has no action of its own: being hit never replaces, pauses or pushes the victim's pose.
     enum class EAction : uint8 { None, Attack, Cast };
 
