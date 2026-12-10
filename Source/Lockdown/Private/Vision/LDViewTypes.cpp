@@ -298,6 +298,7 @@ bool SerializeObservedProjectile(FArchive& Ar, UPackageMap* Map, FLDObservedProj
     if(Ar.IsLoading()){Projectile.bOwn=Own!=0;}
     Ar << Projectile.Heading << Look << Projectile.RadiusCm << Projectile.InnerRadiusCm << Projectile.AngleDegrees << Projectile.LengthCm
         << Projectile.WarningRemainingMs << Projectile.Elements << Projectile.Cue;
+    if (Look == uint8(ELDObservedProjectileLook::SkillProjectile)) { Ar.SerializeBits(&Projectile.FlightVisual, 2); }
     bool bFrom = true;
     if (Projectile.Cue != 0)
     {
@@ -547,6 +548,9 @@ FLDObservedGroundState LDObservation::GroundView(const FLDObservedGroundFact& Fa
 bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projectile, FString& Error)
 {
     if (!Projectile.Handle.IsValid()) { return FailObservation(Error, TEXT("An observed projectile requires an opaque handle.")); }
+    if (Projectile.FlightVisual > (ExtendedSkillFlight | OngoingSkillFlight)
+        || (Projectile.FlightVisual != 0 && Projectile.Look != ELDObservedProjectileLook::SkillProjectile))
+    { return FailObservation(Error, TEXT("Flight presentation flags require a visible directional skill.")); }
     if (!IsFiniteObservedPoint(Projectile.PositionCm)) { return FailObservation(Error, TEXT("An observed projectile position is outside the finite world range.")); }
     // A road, line warning, wall or tape lies along its length; a wall's blast (CreationBurst) along its line.
     if (!FMath::IsFinite(Projectile.LengthCm) || Projectile.LengthCm<0
@@ -585,6 +589,7 @@ bool LDObservation::ValidateProjectile(const FLDObservedProjectileView& Projecti
             || Projectile.AngleDegrees!=0 || Projectile.WarningRemainingMs!=0)
         {return FailObservation(Error,TEXT("A road needs its walked length and half-width, without a landing warning."));}
         break;
+    case ELDObservedProjectileLook::SkillProjectile:
     case ELDObservedProjectileLook::Chalk:
     case ELDObservedProjectileLook::Sock:
     case ELDObservedProjectileLook::ChalkReturn:

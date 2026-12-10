@@ -120,7 +120,7 @@ public:
     // facing it is what stopped it short. False only on a query error.
     static bool LandedDashDistance(const class ULDMapRegistry& Registry, const FVector& Foot, const FVector& Direction,
         double DistanceCm, const FCollisionShape& Capsule, double& OutCm, FString& Error, bool bPush = false,
-        TWeakObjectPtr<AActor>* OutWall = nullptr);
+        TWeakObjectPtr<AActor>* OutWall = nullptr, FHitResult* OutWallContact = nullptr);
     // Where a voluntary dash lands, as a planar offset from Foot: LandedDashDistance's landing along the aim. When a walking
     // capsule along that line would meet static geometry its centre line (followed the same way) passes clear of (a corner the
     // dash only grazes; a wall the centre line meets, head-on or oblique, is none), the dash
@@ -199,6 +199,7 @@ protected:
     // DurationSeconds that stops against blocking geometry and ends with zero velocity. Only StartDemoDash and the
     // isolated native probes call it.
     bool ApplyDashRootMotion(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error);
+    virtual void HandleImpact(const FHitResult& Hit, float TimeSlice, const FVector& MoveDelta) override;
     virtual bool MoveUpdatedComponentImpl(const FVector& Delta, const FQuat& Rotation, bool Sweep,
         FHitResult* Hit=nullptr, ETeleportType Teleport=ETeleportType::None) override;
 #if WITH_DEV_AUTOMATION_TESTS
@@ -206,7 +207,13 @@ protected:
     bool EndIsolatedNativeMotionProbe(TSharedPtr<const FLDNativeMotionBatch>& Out, FString& Error);
 #endif
 private:
+    friend class FLDPlayerWallContactProbe;
     void RememberStationarySupport();
+    void PublishWallContacts(class ALDGameMode& Mode, const FLDCombatBodyRef& Body, const ALDCharacter& Actor);
+    TArray<FHitResult, TInlineAllocator<2>> StepWallHits;
+    TArray<FHitResult, TInlineAllocator<2>> TouchingWalls;
+    TOptional<FHitResult> PlannedWallHit;
+    FVector PlannedWallFoot = FVector::ZeroVector;
     bool bKnockbackMotion=false;
     bool bWatchKnockbackBlock=false;
     double BodyPassThroughUntilSeconds=0;

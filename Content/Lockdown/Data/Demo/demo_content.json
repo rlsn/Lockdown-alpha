@@ -45,7 +45,7 @@
         },
         "projectile_speed": {
           "denominator": 1,
-          "numerator": 1400,
+          "numerator": 9000,
           "unit": "cm/s"
         },
         "range": {
@@ -291,7 +291,7 @@
         },
         "projectile_speed": {
           "denominator": 1,
-          "numerator": 1400,
+          "numerator": 9000,
           "unit": "cm/s"
         },
         "range": {
@@ -537,7 +537,7 @@
         },
         "projectile_speed": {
           "denominator": 1,
-          "numerator": 1400,
+          "numerator": 9000,
           "unit": "cm/s"
         },
         "range": {

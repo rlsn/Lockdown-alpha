@@ -1213,6 +1213,12 @@ bool FLDObserverLedger::Sample(const TArray<const FLDObservedTarget*>& Visible, 
     return true;
 }
 
+FGuid FLDObserverLedger::ProjectileHandle(const FGuid& Flight) const
+{
+    const FProjectileBinding* Binding = ProjectileBindings.FindByPredicate([&Flight](const FProjectileBinding& Row) { return Row.Key == Flight; });
+    return Binding ? Binding->Handle : FGuid();
+}
+
 bool FLDObserverLedger::SampleProjectiles(const TArray<const FLDObservedProjectileFact*>& Visible, TArray<FGuid>& Removed,
     TArray<FLDObservedProjectileView>& Out, FString& Error, const FGuid& ObserverEntity,
     const TSet<const FLDObservedProjectileFact*>* HiddenCueOrigins)
@@ -1257,6 +1263,7 @@ bool FLDObserverLedger::SampleProjectiles(const TArray<const FLDObservedProjecti
         View.bOwn=ObserverEntity.IsValid()&&Fact->SourceEntity==ObserverEntity;
         View.WarningRemainingMs = Fact->WarningRemainingMs;
         View.Elements = Fact->Elements;
+        View.FlightVisual = Fact->FlightVisual;
         View.Cue = Fact->Cue;
         View.CueAgePlusOneMs = Fact->Cue != 0 ? Fact->CueAgePlusOneMs : 0;
         View.CueFromCm = Fact->Cue == 0 ? FVector::ZeroVector
@@ -2108,6 +2115,19 @@ void ALDVisionDirector::ReportCoverageWire(const FObserver& Observer) const
         Observer.CoverageDeltaBytes);
 }
 
+void ALDVisionDirector::RequestSkillFlightLaunchSample(int64 NowMs)
+{
+    if (!bActive || !bSampled || (NextSampleMs<=NowMs && NextPublishMs<=NowMs)) { return; }
+    // PublishAuthority runs after combat on this boundary. Coalesce all simultaneous casts and let it apply its normal
+    // observer-specific sight filters. The following periodic deadlines remain one full interval after this publication.
+    NextSampleMs=FMath::Min(NextSampleMs,NowMs);
+    NextPublishMs=FMath::Min(NextPublishMs,NowMs);
+#if WITH_DEV_AUTOMATION_TESTS
+    if (FParse::Param(FCommandLine::Get(),TEXT("LDFanDuel")))
+    { UE_LOG(LogLDNet,Log,TEXT("LD_FAN_RELEASE_SAMPLE t=%lld frame=%llu"),NowMs,GFrameCounter); }
+#endif
+}
+
 bool ALDVisionDirector::PublishAuthority(const FLDMatchContext& InMatch, FString& Error)
 {
     auto* Core = AuthorityMode();
@@ -2461,6 +2481,15 @@ ELDSightResult ALDVisionDirector::CurrentObservation(const FVector& SourceFootCm
 {
     const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     return Registry ? TraceObservation(SourceFootCm, Target, Registry->Revision()) : ELDSightResult::StaleWorld;
+}
+
+bool ALDVisionDirector::SendConsumedImpact(ALDPlayerController& Viewer, const FGuid& Flight, const FVector& Centre, const FGuid& Body, uint32 Epoch, uint32 OwnLife)
+{
+    FObserver* Observer = FindObserver(Viewer);
+    if (!bActive || !Observer || !Observer->Relay.IsValid()) { return false; }
+    const FGuid Handle = Observer->Ledger.ProjectileHandle(Flight);
+    Observer->Relay->ClientConsumedImpact(Handle, Centre, Body, Epoch, OwnLife);
+    return true;
 }
 
 bool ALDVisionDirector::FindObservedHandle(const ALDPlayerController& Caller, const FLDCombatBodyRef& Body, FGuid& OutHandle,

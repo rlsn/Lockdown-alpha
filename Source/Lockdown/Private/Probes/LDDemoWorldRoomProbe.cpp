@@ -125,10 +125,10 @@ struct FPlayerWornFxProbe
     {
         struct FCase { ELDCombatElement Element; ELDDemoStatusId Status; const TCHAR* Asset; };
         static const FCase Cases[] = {
-            {ELDCombatElement::Rot, ELDDemoStatusId::Rotten, TEXT("/Game/_LevelUpSpawn/NS/NS_Spawn_Ninja_Root")},
+            {ELDCombatElement::Rot, ELDDemoStatusId::Rotten, TEXT("/Game/Lockdown/Art/VFX/Niagara/Trials/NS_Spawn_Ninja_Root_Trial")},
             {ELDCombatElement::Shock, ELDDemoStatusId::Electrified, TEXT("/Game/ElectricFX/Niagara/Electric/NS_Electric_Orb")},
             {ELDCombatElement::Chill, ELDDemoStatusId::Chilled, TEXT("/Game/_IceTsunamiVFX/NS/NS_AttachIceChill")},
-            {ELDCombatElement::Fire, ELDDemoStatusId::Burn, TEXT("/Game/CharacterBodyFX_NiagaraFluids/FX/NS_BodyFire_NF")}
+            {ELDCombatElement::Fire, ELDDemoStatusId::Burn, TEXT("/Game/Lockdown/Art/VFX/Niagara/Trials/NS_BodyFire_NF_Trial")}
         };
         if (Index == UE_ARRAY_COUNT(Cases)) { return Finish(true, TEXT("All four statuses refreshed on the possessed player and cleared at expiry")); }
         const FCase& Test = Cases[Index];

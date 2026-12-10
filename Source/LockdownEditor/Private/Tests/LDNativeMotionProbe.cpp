@@ -22,6 +22,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "AssetCompilingManager.h"
 #include "FileHelpers.h"
+#include "Framework/LDGameMode.h"
 #include "Framework/LDDemoEntry.h"
 #include "Misc/PackageName.h"
 #include "Region/LDMapRegistry.h"
@@ -255,7 +256,7 @@ namespace
     struct FNativeWorld
     {
         UWorld* World=nullptr;
-        FNativeWorld()
+        explicit FNativeWorld(bool StartPlay=true)
         {
             const auto Values=UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
                 .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(true).CreateFXSystem(false);
@@ -264,9 +265,12 @@ namespace
             {
                 GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
                 World->InitializeActorsForPlay(FURL(),false);
-                World->BeginPlay();
-                World->GetWorldSettings()->NotifyBeginPlay();
-                for (int32 Tick=0; Tick<8; ++Tick) { World->Tick(LEVELTICK_TimeOnly,.25f); }
+                if (StartPlay)
+                {
+                    World->BeginPlay();
+                    World->GetWorldSettings()->NotifyBeginPlay();
+                    for (int32 Tick=0; Tick<8; ++Tick) { World->Tick(LEVELTICK_TimeOnly,.25f); }
+                }
             }
         }
         ~FNativeWorld()
@@ -1009,6 +1013,74 @@ bool FLDNativeDashProbe::RunTest(const FString& Parameters)
         Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor() && Move->Velocity.Size2D()<1.);
     TestFalse(TEXT("A heading straight into touching geometry is refused before release"),Move->CanStartDash(FVector(1,0,0),20));
     TestTrue(TEXT("Turning away from the wall the dash may start"),Move->CanStartDash(FVector(-1,0,0),20));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPlayerWallContactProbe, "Lockdown.Rules.DemoMotionProbe.PlayerWallContacts",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPlayerWallContactProbe::RunTest(const FString& Parameters)
+{
+    // The production character enters play only in a registered Demo match. Its capsule and movement are usable before play.
+    FNativeWorld Fixture(false);
+    if (!TestNotNull(TEXT("Physics world"),Fixture.World)) { return false; }
+    UBoxComponent* Floor=Fixture.Box({0,0,-10},{800,800,10});
+    UBoxComponent* Wall=Fixture.Box({150,0,175},{10,320,175});
+    auto* GameMode=Fixture.World->SpawnActor<ALDGameMode>();
+    FActorSpawnParameters Spawn;
+    Spawn.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    ALDCharacter* Player=Fixture.World->SpawnActor<ALDCharacter>(FVector(0,0,120),FRotator::ZeroRotator,Spawn);
+    if (!Floor || !Wall || !GameMode || !TestNotNull(TEXT("Production player capsule"),Player)) { return false; }
+    auto* Move=CastChecked<ULDCharacterMovementComponent>(Player->GetCharacterMovement());
+    const FLDCombatBodyRef Body{{ELDVictimKind::Contender,FGuid::NewGuid(),1},FGuid::NewGuid()};
+    const FCollisionShape Shape=Player->GetCapsuleComponent()->GetCollisionShape();
+    const FVector Start(0.,0.,Shape.GetCapsuleHalfHeight()+3.);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(LDPlayerWallContactProbe),false,Player);
+    const auto Sweep=[&](const FVector& Delta, FHitResult& Hit)
+    {
+        return Fixture.World->SweepSingleByChannel(Hit,Start,Start+Delta,FQuat::Identity,ECC_Visibility,Shape,Query);
+    };
+    const FVector Straight(280.,0.,0.), Diagonal(280.,130.,0.), Down(0.,0.,-20.);
+    FHitResult HeadOn, Oblique, Ground;
+    if (!TestTrue(TEXT("Real capsule sweeps hit the wall head-on, diagonally, and the floor vertically"),
+        Sweep(Straight,HeadOn) && HeadOn.GetComponent()==Wall && Sweep(Diagonal,Oblique) && Oblique.GetComponent()==Wall
+        && Sweep(Down,Ground) && Ground.GetComponent()==Floor)) { return false; }
+    TGuardValue<bool> Authority(Move->bAuthorityMovementRunning,true);
+    TGuardValue<FLDCombatBodyRef> Binding(Move->NativeBody,Body);
+    const auto Process=[&](const FVector& Centre,const FHitResult* Hit,const FVector& Delta)
+    {
+        Player->SetActorLocation(Centre,false,nullptr,ETeleportType::TeleportPhysics);
+        Move->StepWallHits.Reset();
+        if (Hit) { Move->HandleImpact(*Hit,.016f,Delta); }
+        Move->PublishWallContacts(*GameMode,Body,*Player);
+    };
+    Process(Start,&Ground,Down);
+    TestTrue(TEXT("Walkable ground creates no wall contact"),Move->StepWallHits.IsEmpty() && Move->TouchingWalls.IsEmpty());
+    Process(HeadOn.Location,&HeadOn,Straight);
+    if (!TestEqual(TEXT("A head-on impact begins one wall contact"),Move->TouchingWalls.Num(),1)) { return false; }
+    const FVector FirstPoint=Move->TouchingWalls[0].ImpactPoint;
+    TestTrue(TEXT("The effect contact lies on the front wall surface"),FMath::IsNearlyEqual(FirstPoint.X,140.,1.));
+    for (int32 Frame=0;Frame<6;++Frame) { Process(HeadOn.Location,&HeadOn,Straight); }
+    Process(Oblique.Location,&Oblique,Diagonal);
+    TestTrue(TEXT("Pressing and sliding along the same face retain only the original contact"),
+        Move->TouchingWalls.Num()==1 && FVector(Move->TouchingWalls[0].ImpactPoint).Equals(FirstPoint,.1));
+    Process(Start,nullptr,FVector::ZeroVector);
+    TestTrue(TEXT("Moving away releases the previous wall"),Move->TouchingWalls.IsEmpty());
+    Process(Oblique.Location,&Oblique,Diagonal);
+    TestTrue(TEXT("Hitting again begins a new contact at the actual diagonal strike point"),
+        Move->TouchingWalls.Num()==1 && FVector(Move->TouchingWalls[0].ImpactPoint).Equals(Oblique.ImpactPoint,.1)
+        && FVector::Dist2D(Oblique.ImpactPoint,FirstPoint)>10.);
+    // A push can stop a sampling step before physical contact and must stay latched while stationary.
+    Process(Start,nullptr,FVector::ZeroVector);
+    const FVector Clamped=HeadOn.Location+HeadOn.ImpactNormal*8.;
+    Player->SetActorLocation(Clamped,false,nullptr,ETeleportType::TeleportPhysics);
+    Move->PlannedWallHit=HeadOn;
+    Move->PlannedWallFoot=Move->GetActorFeetLocation();
+    Process(Clamped,nullptr,FVector::ZeroVector);
+    TestEqual(TEXT("The planned push emits at the accepted stop"),Move->TouchingWalls.Num(),1);
+    Process(Clamped,nullptr,FVector::ZeroVector);
+    TestEqual(TEXT("Standing at that stop preserves the contact"),Move->TouchingWalls.Num(),1);
+    Process(Start,nullptr,FVector::ZeroVector);
+    TestTrue(TEXT("Leaving the short landing releases its wall contact"),Move->TouchingWalls.IsEmpty());
     return true;
 }
 

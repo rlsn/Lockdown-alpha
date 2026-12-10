@@ -1397,7 +1397,7 @@
         },
         "projectile_speed": {
           "unit": "cm/s",
-          "value": 1400
+          "value": 9000
         }
       },
       "windup": {
@@ -1611,7 +1611,7 @@
         },
         "projectile_speed": {
           "unit": "cm/s",
-          "value": 1400
+          "value": 9000
         }
       },
       "windup": {
@@ -1825,7 +1825,7 @@
         },
         "projectile_speed": {
           "unit": "cm/s",
-          "value": 1400
+          "value": 9000
         }
       },
       "windup": {

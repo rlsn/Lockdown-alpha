@@ -1,4 +1,6 @@
 #include "Framework/LDPlayerController.h"
+#include "Containers/Ticker.h"
+#include "UnrealClient.h"
 #include "Core/LDLog.h"
 #include "Audio/LDAudioSubsystem.h"
 #include "Audio/LDAudioFeel.h"
@@ -146,20 +148,74 @@ void ALDPlayerController::OnRep_OwnerState()
     }
 }
 
-void ALDPlayerController::ClientFrostTickFx_Implementation(FVector_NetQuantize Torso, const FGuid& Handle, uint32 Epoch, uint32 OwnLife)
+void ALDPlayerController::ClientBodyHitFx_Implementation(ELDObservedBodyHitFx Kind, FVector_NetQuantize Torso, const FGuid& Handle, uint32 Epoch, uint32 OwnLife)
 {
+    PresentBodyHitFx(Kind, Torso, Handle, Epoch, OwnLife);
+}
+
+void ALDPlayerController::PresentBodyHitFx(ELDObservedBodyHitFx Kind, const FVector& Torso, const FGuid& Handle, uint32 Epoch, uint32 OwnLife)
+{
+    if (Kind == ELDObservedBodyHitFx::PlayerWallImpact)
+    {
+        if (ULDImpactFxSubsystem* Effects = GetWorld()->GetSubsystem<ULDImpactFxSubsystem>())
+        {
+            Effects->PlayBodyEvent(LDSliceVfx::EBodyEvent::PlayerWallImpact, Torso);
+        }
+        return;
+    }
     const ULDHumanoidVisualComponent* Body = nullptr;
     if (OwnLife)
     {
         const ALDCharacter* Victim = Cast<ALDCharacter>(GetPawn());
-        if (!Victim || OwnerState.Life != OwnLife) { return; }
-        Body = Victim->Body;
+        if (Victim && OwnerState.Life == OwnLife) { Body = Victim->Body; }
+        else if (Kind == ELDObservedBodyHitFx::FrostTick) { return; }
     }
     else if (Handle.IsValid())
     {
         const ALDWorldViewRelay* Relay = LocalView();
         Body = Relay ? Relay->ReadPresentedBody(Handle, Epoch) : nullptr;
-        if (!Body) { return; }
+        if (!Body && Kind == ELDObservedBodyHitFx::FrostTick) { return; }
+    }
+    if (Kind == ELDObservedBodyHitFx::SkillProjectileImpact)
+    {
+        FVector Centre = Torso;
+        FVector Foot, Top;
+        double Radius;
+        if (Body && Body->PresentedPickVolume(Foot, Top, Radius)) { Centre = (Foot + Top) * .5; }
+        if (ULDImpactFxSubsystem* Effects = GetWorld()->GetSubsystem<ULDImpactFxSubsystem>())
+        {
+#if WITH_DEV_AUTOMATION_TESTS
+            if (FParse::Param(FCommandLine::Get(), TEXT("LDFanDuel")))
+            {
+                UE_LOG(LogLDMatch, Log, TEXT("LD_FAN_IMPACT frame=%llu centre=%s authority=%s own=%u body=%d handle=%s"), GFrameCounter, *Centre.ToString(), *Torso.ToString(), OwnLife, int32(Body != nullptr), *Handle.ToString());
+            }
+            if (FParse::Param(FCommandLine::Get(), TEXT("LDFanScreenshots")))
+            {
+                FString Folder, ProbeRole;
+                FParse::Value(FCommandLine::Get(), TEXT("LDDemoCombatOutput="), Folder);
+                FParse::Value(FCommandLine::Get(), TEXT("LDDemoCombatRole="), ProbeRole);
+                const FString Prefix = FPaths::Combine(Folder, FString::Printf(TEXT("%s-%llu"), *ProbeRole, GFrameCounter));
+                if (!FScreenshotRequest::IsScreenshotRequested()) { FScreenshotRequest::RequestScreenshot(Prefix+TEXT("-Impact.png"), false, false); }
+                const double Until = FPlatformTime::Seconds() + .65;
+                TWeakObjectPtr<const ULDHumanoidVisualComponent> Shown(Body);
+                FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Shown, Until, Prefix, Centre, Moved=false](float) mutable
+                {
+                    FVector Bottom, Head;
+                    double Width;
+                    if (!Shown.IsValid() || !Shown->PresentedPickVolume(Bottom, Head, Width)) { return false; }
+                    UE_LOG(LogLDMatch, Log, TEXT("LD_FAN_BODY frame=%llu centre=%s"), GFrameCounter, *((Bottom+Head)*.5).ToString());
+                    if (!Moved && FVector::Dist2D((Bottom+Head)*.5, Centre) > 15. && !FScreenshotRequest::IsScreenshotRequested())
+                    {
+                        Moved = true;
+                        FScreenshotRequest::RequestScreenshot(Prefix+TEXT("-Displaced.png"), false, false);
+                    }
+                    return FPlatformTime::Seconds() < Until;
+                }));
+            }
+#endif
+            Effects->PlayBodyEvent(LDSliceVfx::EBodyEvent::SkillProjectileImpact, Centre);
+        }
+        return;
     }
     USceneComponent* Anchor = Body && Body->GetOwner() ? Body->GetOwner()->GetRootComponent() : nullptr;
     if (ULDImpactFxSubsystem* Effects = GetWorld()->GetSubsystem<ULDImpactFxSubsystem>())

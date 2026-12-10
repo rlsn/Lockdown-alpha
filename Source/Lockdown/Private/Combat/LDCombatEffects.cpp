@@ -49,6 +49,7 @@ namespace LDCombatEffectsDetail
 
     struct FProjectileTarget
     {
+        const ALDCharacter* Actor=nullptr;
         FLDCombatBodyRef Body;
         FVector FootCm=FVector::ZeroVector;
         double RadiusCm=0;
@@ -727,7 +728,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         && !NotifyReactionAssists(Hit,Error)) { return false; }
     if (bShowFrostTick)
     {
-        if (ALDGameMode* GameMode = Core()) { GameMode->ShowFrostTick(Hit.Target, *Actor); }
+        if (ALDGameMode* GameMode = Core()) { GameMode->ShowBodyHitFx(Hit.Target, *Actor, ELDObservedBodyHitFx::FrostTick); }
     }
     if (bSendOwnHit)
     {
@@ -869,6 +870,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         const ALDCharacter* Candidate=Pair.Key.Get();
         if (!Candidate || Pair.Value.bPendingDeath) { continue; }
         LDCombatEffectsDetail::FProjectileTarget& Target=Targets.AddDefaulted_GetRef();
+        Target.Actor=Candidate;
         Target.Body={Pair.Value.Victim,Pair.Value.Identity};
         Target.FootCm=FootOf(*Candidate);
         Target.RadiusCm=Candidate->GetCapsuleComponent()->GetScaledCapsuleRadius();
@@ -996,6 +998,21 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             FLDCombatHit Contact=Projectile.Payload;
             Contact.HitId=FGuid::NewGuid();
             Contact.Target=Targets[Struck].Body;
+            if (Projectile.bSkillProjectile)
+            {
+                if (ALDGameMode* GameMode=Core())
+                {
+                    GameMode->ShowBodyHitFx(Contact.Target, *Targets[Struck].Actor, ELDObservedBodyHitFx::SkillProjectileImpact,
+                        !Projectile.bCarry && Projectile.PierceRemaining == 0 ? Projectile.FlightId : FGuid());
+                }
+            }
+#if WITH_DEV_AUTOMATION_TESTS
+            if (Projectile.bSkillProjectile && FParse::Param(FCommandLine::Get(), TEXT("LDFanDuel")))
+            {
+                UE_LOG(LogLDCombat, Log, TEXT("LD_FAN_CONTACT t=%lld flight=%s victim=%s at=%s centre=%s"), NowMs, *Projectile.FlightId.ToString(),
+                    *Contact.Target.Victim.EntityId.ToString(), *HitAt.ToString(), *Targets[Struck].Actor->GetActorLocation().ToString());
+            }
+#endif
             Contact.FlightDistanceCm=Projectile.PriorTravelCm+Projectile.TravelledCm+FVector::Dist2D(From,HitAt);
             // A centre pull gathers on the body the flight strikes (the zone it leaves where it stops pulls toward its own centre).
             if (Contact.bKnockbackFromAnchor) { Contact.KnockbackAnchorCm=Targets[Struck].FootCm; }
@@ -1067,6 +1084,13 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             bEnded=true;
             break;
         }
+#if WITH_DEV_AUTOMATION_TESTS
+        if (Projectile.bSkillProjectile && FParse::Param(FCommandLine::Get(), TEXT("LDFanDuel")))
+        {
+            UE_LOG(LogLDCombat, Log, TEXT("LD_FAN_STEP t=%lld dt=%lld flight=%s from=%s to=%s ended=%d"),
+                NowMs, ElapsedMs, *Projectile.FlightId.ToString(), *From.ToString(), *(bEnded ? EndAt : Stop).ToString(), int32(bEnded));
+        }
+#endif
         if (bTurned) { Projectile.AdvancedThroughMs=NowMs; continue; }
         if (bEnded)
         {
@@ -1164,6 +1188,12 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             Finished.Add(Index);
             continue;
         }
+#if WITH_DEV_AUTOMATION_TESTS
+        if ((ClearFraction<1 || bReachesRange) && Projectile.bSkillProjectile && FParse::Param(FCommandLine::Get(), TEXT("LDFanDuel")))
+        {
+            UE_LOG(LogLDCombat, Log, TEXT("LD_FAN_END t=%lld flight=%s clear=%.3f at=%s flown=%.2f"), NowMs, *Projectile.FlightId.ToString(), ClearFraction, *Stop.ToString(), Projectile.TravelledCm+FVector::Dist2D(From,Stop));
+        }
+#endif
         if (ClearFraction<1 || bReachesRange)
         {
             Finished.Add(Index);

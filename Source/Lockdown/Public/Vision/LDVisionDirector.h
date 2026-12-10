@@ -291,6 +291,7 @@ public:
         TArray<FLDObservedUnitView>& Units, FString& Error);
     // Visible effects: a fresh opaque handle per visibility interval, keyed by the server-only effect key.
     // Removed lists handles of effects that left sight or ended; output order is observer-local.
+    FGuid ProjectileHandle(const FGuid& Flight) const;
     bool SampleProjectiles(const TArray<const FLDObservedProjectileFact*>& Visible, TArray<FGuid>& Removed,
         TArray<FLDObservedProjectileView>& Out, FString& Error, const FGuid& ObserverEntity = FGuid(),
         const TSet<const FLDObservedProjectileFact*>* HiddenCueOrigins = nullptr);
@@ -384,10 +385,13 @@ public:
     // The support height sight scales its radius by for a foot point; perception radii use it, never the body foot Z.
     double SightGroundZ(const FVector& FootCm) const;
     // The caller's current observer-local handle of Body, only while Body is bound in its latest sample.
+    bool SendConsumedImpact(ALDPlayerController& Viewer, const FGuid& Flight, const FVector& Centre, const FGuid& Body, uint32 Epoch, uint32 OwnLife);
     bool FindObservedHandle(const ALDPlayerController& Caller, const FLDCombatBodyRef& Body, FGuid& OutHandle, uint32& OutEpoch) const;
     // Sends only to the attacking life, after revalidating its current presentation permission.
     void SendOwnHit(const FLDCombatBodyRef& Attacker, const FLDCombatBodyRef& Target, const FGuid& HitId,
         int64 OccurredAtMs, ELDObservedHitLook HitLook, uint8 HitFlags);
+    // A fast skill can hit before the next periodic sample. Bring the release boundary's regular sight check forward once.
+    void RequestSkillFlightLaunchSample(int64 NowMs);
     static constexpr int64 SamplePeriodMs = 50;
     // Movement coverage rescans left in the current sample (FLDObserverCoverage::MovingRescansPerSample at its start).
     int32 CoverageMoveBudget = 0;

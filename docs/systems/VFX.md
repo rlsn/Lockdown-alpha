@@ -12,18 +12,20 @@
 
 验收时，从真实玩法或关卡入口触发，核对正在播放的系统与中文标签引用的资产路径。分别调整 Niagara 的可观察参数与关联蓝图的绑定或公开配置，保存后重新触发，确认两种编辑都能影响最终效果。
 
-在内容浏览器打开 `特效_实战状态与地面` 可查到六个可直接调整的原件。
+在内容浏览器打开 `特效_实战状态与地面` 可查到六个当前绑定的系统。
 
-| 触发情况 | 正式 Niagara 原件 | 播放位置与时机 |
+| 触发情况 | 运行时 Niagara 系统 | 播放位置与时机 |
 | --- | --- | --- |
 | 角色持有护盾 | `NS_AOE_Guardian` | 从脚底包住角色，随护盾持续，护盾消失时收起 |
-| 角色附着毒、馊或腐 | `NS_Spawn_Ninja_Root` | 在角色脚下持续冒烟，状态解除时停止 |
+| 角色附着毒、馊或腐 | `NS_Spawn_Ninja_Root_Trial` | 在角色脚下持续冒烟，状态解除时停止 |
 | 角色附着寒气 | `NS_AttachIceChill` | 从当前角色的骨骼网格表面采样，状态解除时停止 |
 | 角色带电 | `NS_Electric_Orb` | 电球随角色身体中心移动，状态解除时停止 |
 | 技能生成瘴气地面 | `NS_AOE_PoisonCarousel` | 贴地覆盖玩法给出的范围，地面到期后已有粒子自然消散 |
-| 技能生成火焰地面 | `NS_Fire_Jet` | 在地面中心上方 87.5 厘米（约半身高）按原件大小持续喷发，地面消失时停止 |
+| 技能生成火焰地面 | `NS_Fire_Jet_Trial` | 在地面中心上方 87.5 厘米（约半身高）按原件大小持续喷发，地面消失时停止 |
 
 角色战斗事件的绑定放在 `/Game/Lockdown/Art/VFX/Niagara/Effects` 下的 `特效_角色升级`、`特效_净化`、`特效_过载`、`特效_破盾`、`特效_暴击`。每个资产的 Explicit Assets 列表直接引用原始 Niagara System，并将其纳入烘焙。升级从角色脚底播放，其余从目标胶囊中心播放。同一列表中的所有层在同一帧、同一位置启动。`特效_普攻受击` 在普攻扣除玩家生命时播放 `飞血1`，落点是躯干或头部网格在当前姿势下的一个随机顶点。普攻的特效显示在受击者身上。
+
+火＋毒在角色身上触发沼气爆时，同时在目标脚下播放 `N_ExplosionGround_012`，在身体中央播放 `NS_AOE_PoisonCarousel2`。
 
 回归暴击和过载时，用开发编辑器打开 `/Game/测试关卡?listen` 并传入 `-game -RenderOffScreen -LDPracticeHitVfxProbe -LDPracticeHitVfxOutput="<工程目录>/Artifacts/PracticeHitVfx"`。该场景通过测试菜单使用的正式指令装配火雷 Q，攻击实际假人，并将命中回执、Niagara 实例的中心坐标、帧号和截图保存到指定目录。
 
@@ -79,7 +81,7 @@ User 参数：`User.Start`、`User.End`、`User.Tint`、`User.Width`、`User.Int
 2. **清单**：`python -B SourceData/VFX/Blender/slice_manifest.py SourceData/VFX` 重算 `vfx_slice_assets.json`；导入器只接受清单里登记、且列在 `LDSliceVfx::ETex` 里的贴图。
 3. **导入**：`.\Scripts\ImportDemoArt.ps1 -Mode ImportVFX`（导入贴图 → 生成材质 → `LDDemoVfxNiagara.cpp` 生成系统）。`Validate` 检查引用、清单登记与混合模式。
    资产字节每次不同（引擎随机命名 SetParameters 模块），可复现性看导入日志的结构摘要 CRC。
-4. **运行时资产**。查看 `/Game/Lockdown/Art/VFX/Niagara/Effects/` 下中文标签的 Explicit Assets，可以找到事件使用的原件。燃烧状态直接用「火人」`/Game/CharacterBodyFX_NiagaraFluids/FX/NS_BodyFire_NF`，火焰从当前角色的骨骼网格表面生成。修改并保存原件后，可在新开的游戏会话里验证。`Niagara/Generated/` 归生成器所有，每次导入重建并清理；
+4. **运行时资产**。查看 `/Game/Lockdown/Art/VFX/Niagara/Effects/` 下中文标签的 Explicit Assets，可以找到事件使用的系统。火人、毒烟、火焰地面和雷冰的两层使用 `/Game/Lockdown/Art/VFX/Niagara/Trials/` 下已验收的优化副本作为正式对局默认效果；后续调整这些副本，原件留作对照。火人从当前角色骨骼网格表面生成。火人与毒烟在激活时选档，本地玩家或近景使用原分辨率 120 / 128，其他角色投影身高低于视口高度 5% 时使用 112 / 120。已激活的模拟会持续到状态结束。火焰地面外烟寿命为 0.85–1.70 秒，雷环用 `User.EmissionDurationSeconds` 控制停发时间，默认 3.5 秒。`Niagara/Generated/` 归生成器所有，每次导入重建并清理；
    生成器拒绝写入该目录以外。第三方素材与其改造副本不得放进 `Generated/`；CC-BY 改造副本放 `Content/Lockdown/Art/VFX/Adapted/`。`DA_CombatVfx` 登记运行时绑定与 User 参数。
 5. **实机验证**：`.\Scripts\CaptureDemoArt.ps1 -Width 1920 -Height 1080 -CombatVfx -VfxProof <chain,hit,swing,field,cast,packs> -ProofLabel <名字>`，
    `python Scripts/MakeVfxProofEvidence.py` 生成对比图与实时 / 慢放 mp4。以正常速度、游戏尺度判断；同一台机器同一时间只跑一个渲染采集。

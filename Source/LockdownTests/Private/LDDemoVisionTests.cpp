@@ -649,7 +649,7 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
     // creation, what just happened to it and from where).
     Exact(FLDObservedProjectileView::StaticStruct(), {TEXT("Handle"), TEXT("PositionCm"), TEXT("Heading"), TEXT("Look"),
         TEXT("RadiusCm"), TEXT("InnerRadiusCm"), TEXT("AngleDegrees"), TEXT("LengthCm"), TEXT("bOwn"), TEXT("WarningRemainingMs"), TEXT("Elements"),
-        TEXT("Cue"), TEXT("CueAgePlusOneMs"), TEXT("CueFromCm")});
+        TEXT("Cue"), TEXT("CueAgePlusOneMs"), TEXT("CueFromCm"), TEXT("FlightVisual")});
     Exact(FLDObservedResource::StaticStruct(), {TEXT("CurrentP2"), TEXT("MaxP2")});
     Exact(FLDObservedStatus::StaticStruct(), {TEXT("StatusId"), TEXT("Stacks"), TEXT("ExpiresAtServerMs")});
     // #112 §10, #198: the Q/W/E active ids only; no rank, cooldown or momentum field.
@@ -1560,6 +1560,21 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
     for (int32 Index = 0; Index < LDObservation::MaxProjectiles; ++Index)
     { Full.Projectiles.Add(Flight(FVector(10.37 + Index * 50, -20.62, 2.04), uint16(4000 * Index))); }
     FLDWorldView Read;
+    {
+        FLDWorldView Sent = Full;
+        auto& Bolt = Sent.Projectiles[0];
+        Bolt.Look = ELDObservedProjectileLook::SkillProjectile;
+        Bolt.FlightVisual = LDObservation::ExtendedSkillFlight | LDObservation::OngoingSkillFlight;
+        FLDWorldView Received;
+        TestTrue(TEXT("Visible directional flight retains both visual flags on the wire"),
+            Wire(Sent, Received) && !Received.Projectiles.IsEmpty() && Received.Projectiles[0].FlightVisual == Bolt.FlightVisual);
+        FString Reason;
+        Bolt.Look = ELDObservedProjectileLook::Chalk;
+        TestFalse(TEXT("Other flight looks decline directional visual flags"), LDObservation::ValidateProjectile(Bolt, Reason));
+        Bolt.Look = ELDObservedProjectileLook::SkillProjectile;
+        Bolt.FlightVisual = 4;
+        TestFalse(TEXT("Unknown flight presentation bits are refused"), LDObservation::ValidateProjectile(Bolt, Reason));
+    }
     TestTrue(TEXT("A full set of flights round-trips"), Wire(Full, Read) && Read.Projectiles.Num() == LDObservation::MaxProjectiles);
     bool bSame = Read.Projectiles.Num() == Full.Projectiles.Num();
     for (int32 Index = 0; bSame && Index < Full.Projectiles.Num(); ++Index)
@@ -1604,7 +1619,7 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
         Bag.Cue = 0;
         TestFalse(TEXT("No cue carries no origin"), LDObservation::ValidateProjectile(Bag, CueError));
     }
-    for (const auto Look : {ELDObservedProjectileLook::Sock, ELDObservedProjectileLook::ChalkReturn,
+    for (const auto Look : {ELDObservedProjectileLook::SkillProjectile, ELDObservedProjectileLook::Sock, ELDObservedProjectileLook::ChalkReturn,
         ELDObservedProjectileLook::SockReturn, ELDObservedProjectileLook::BookShadow,
         ELDObservedProjectileLook::FlyerArming, ELDObservedProjectileLook::FlyerArmed, ELDObservedProjectileLook::SpeechCone,
         ELDObservedProjectileLook::AreaPlain, ELDObservedProjectileLook::AreaMagic, ELDObservedProjectileLook::AreaFire,
@@ -1631,7 +1646,7 @@ bool FLDDemoVisionProjectileTest::RunTest(const FString& Parameters)
             Effect.RadiusCm=240.f;
             Effect.WarningRemainingMs=Look==ELDObservedProjectileLook::AreaFire ? 900 : 0;
         }
-        else if (Look!=ELDObservedProjectileLook::Sock && Look!=ELDObservedProjectileLook::ChalkReturn
+        else if (Look!=ELDObservedProjectileLook::SkillProjectile && Look!=ELDObservedProjectileLook::Sock && Look!=ELDObservedProjectileLook::ChalkReturn
             && Look!=ELDObservedProjectileLook::SockReturn)
         {
             Effect.RadiusCm=Look==ELDObservedProjectileLook::SpeechCone ? 450.f : 180.f;

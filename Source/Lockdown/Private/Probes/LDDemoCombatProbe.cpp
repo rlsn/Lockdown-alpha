@@ -4,8 +4,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Probes/LDScenarioWalk.h"
 #include "Vision/LDVisionDirector.h"
+#include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDCharacter.h"
-#include "Character/LDFlightTrailComponent.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "Combat/LDCombatCues.h"
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDAttributeProjection.h"
@@ -152,8 +154,14 @@ FName CombatProbeSnare()
     return FName(TEXT("craft_q_targeted"));
 }
 
+bool ThreePlayerFan()
+{
+    return FParse::Param(FCommandLine::Get(), TEXT("LDThreePlayerFan"));
+}
+
 TArray<FName> CombatProbeSkillPlan(bool bHost)
 {
+    if (ThreePlayerFan()) { return {TEXT("craft_q_directional")}; }
     return bHost ? TArray<FName>{CombatProbeSnare()}
         : TArray<FName>{FName(TEXT("craft_q_self")), FName(TEXT("craft_w_directional"))};
 }
@@ -170,6 +178,11 @@ struct FCombatProbeCard
 
 TArray<FCombatProbeCard> CombatProbeCardPlan(bool bHost)
 {
+    if (ThreePlayerFan())
+    {
+        return {{TEXT("build_fan_shot"), TEXT("craft_q_directional")},
+            {FParse::Param(FCommandLine::Get(), TEXT("LDFanPull")) ? FName(TEXT("build_hook")) : FName(TEXT("build_heavy")), TEXT("craft_q_directional")}};
+    }
     return bHost ? TArray<FCombatProbeCard>{{FName(TEXT("build_frost")), CombatProbeSnare()}}
         : TArray<FCombatProbeCard>{{FName(TEXT("build_guard")), FName(TEXT("craft_q_self"))},
             {FName(TEXT("build_shake")), FName(TEXT("craft_q_self"))}};
@@ -248,6 +261,11 @@ public:
     TWeakObjectPtr<UWorld> World;
     FString Output, Role, Error, CatalogDigest;
     double Deadline = 0, StageAt = 0, NextCommandAt = 0, NextReadyAt = 0, BlockedSince = 0;
+    int32 FanRound = 0;
+    bool bFanPlaced = false, bFanCast = false;
+    double FanGoAt = 0., FanNextCastAt = 0.;
+    TArray<uint64> FanGrants;
+    bool ThreePlayers() const { return LDDemoCombatScenario::ThreePlayerFan(); }
     EStage Stage = EStage::Join;
     bool Passed = true, Written = false, bJoined = false, bLobbyConfigured = false, bStartIssued = false, bSitesReady = false;
     bool bPresetsStaged = false;
@@ -473,7 +491,7 @@ public:
         const UNetDriver* Driver = Current->GetNetDriver();
         if (Stage != EStage::Join)
         {
-            const bool bConnected = IsHost() ? Driver && Driver->ClientConnections.Num() == 1
+            const bool bConnected = IsHost() ? Driver && Driver->ClientConnections.Num() == (ThreePlayers() ? 2 : 1)
                 : Driver && Driver->ServerConnection != nullptr;
             if (!bConnected) { return Fail(TEXT("Net"), TEXT("The owning connection dropped before the scenario finished")); }
         }
@@ -494,6 +512,33 @@ public:
             PC->Controls->bReduceCombatEffects = CaptureFeel == TEXT("Reduced");
         }
         const FLDTimelineView& Timeline = Public->PublicMatch.Timeline;
+        if (ThreePlayers() && Stage == EStage::Spawned)
+        {
+            if (PC->OwnerState.Life < 2 || !PC->CanWorldCommand()) { return true; }
+            if (!PrepareSites(*Registry)) { return Finish(); }
+            if (IsHost())
+            {
+                if (FanGrants.IsEmpty())
+                {
+                    for (const FLDLobbyMember& Member : Lobby.Members)
+                    {
+                        auto* Owner = Mode->FindContenderController(Member.ContenderId);
+                        const uint64 Ticket = QueueLevelCards(Member.ContenderId, Owner, 0, *Mode);
+                        if (!Ticket) { return Finish(); }
+                        FanGrants.Add(Ticket);
+                    }
+                }
+                for (uint64 Ticket : FanGrants)
+                {
+                    FString Detail;
+                    const auto Status = Mode->Growth->DevGrantStatus(Ticket, Detail);
+                    if (Status == ELDDevGrantStatus::Pending) { return true; }
+                    if (Status != ELDDevGrantStatus::Granted) { return Fail(TEXT("Skills"), Detail); }
+                }
+            }
+            SetStage(EStage::Learn);
+        }
+        if (ThreePlayers() && Stage == EStage::Return) { return TickFanRound(Now, *PC); }
         const bool bLearnRest = Stage == EStage::Learn && Timeline.RestIndex == 1;
         if (Stage > EStage::Spawned && Timeline.Stage == ELDMatchStage::Rest && Timeline.RestIndex > 0 && !bLearnRest)
         {
@@ -540,6 +585,105 @@ public:
         }
     }
 
+    bool SampleFanView(float)
+    {
+        auto* PC = Controller.Get();
+        UWorld* Current = World.Get();
+        if (Written || !PC || !Current) { return false; }
+        if (!bFanPlaced) { return true; }
+        for (TActorIterator<ALDObservedProjectileProxy> It(Current); It; ++It)
+        {
+            if (It->IsHidden()) { continue; }
+            TInlineComponentArray<UNiagaraComponent*> Layers(*It);
+            for (const auto* Layer : Layers)
+            {
+                if (!Layer->IsActive() || !Layer->IsVisible() || !Layer->GetAsset() || Layer->GetAsset()->GetFName() != TEXT("NS_Perfect_Projectile1")) { continue; }
+                UE_LOG(LogLDTest, Log, TEXT("LD_FAN_DRAW round=%d frame=%llu handle=%s at=%s head=%s age=%.5f"), FanRound, GFrameCounter, *It->ObservedHandle.ToString(), *Layer->GetComponentLocation().ToString(), *It->GetActorLocation().ToString(), Layer->GetDesiredAge());
+            }
+        }
+        const auto LogPose = [this](FGuid Handle, const ULDHumanoidVisualComponent* Body)
+        {
+            FVector Foot, Top;
+            double Radius;
+            if (Body && Body->PresentedPickVolume(Foot, Top, Radius))
+            {
+                UE_LOG(LogLDTest, Log, TEXT("LD_FAN_POSE round=%d frame=%llu handle=%s centre=%s"), FanRound, GFrameCounter, *Handle.ToString(), *((Foot+Top)*.5).ToString());
+            }
+        };
+        if (const auto* Own = Cast<ALDCharacter>(PC->GetPawn())) { LogPose(FGuid(), Own->Body); }
+        for (TActorIterator<ALDObservedEntityProxy> It(Current); It; ++It) { LogPose(It->ObservedHandle, It->PresentedBody()); }
+        return true;
+    }
+
+    bool TickFanRound(double Now, ALDPlayerController& PC)
+    {
+        const bool bSecond = Role == TEXT("Client2");
+        const FVector Along = (ClientSite-HostSite).GetSafeNormal2D();
+        const FVector Across(-Along.Y, Along.X, 0.);
+        const FVector Middle = (ClientSite+HostSite)*.5;
+        const double Gap = FanRound == 2 ? 135. : 480.;
+        const FVector Site = IsHost() ? Middle : bSecond ? (FanRound == 2 ? Middle-Gap*Along : HostSite) : Middle+Gap*Along;
+        const FString Prefix = FString::Printf(TEXT("Fan%d-"), FanRound);
+        const bool bShoots = FanRound == 2 ? !IsHost() : !bSecond;
+        if (!bFanPlaced)
+        {
+            bool bPlaced = false;
+            if (!Teleport(Now, PC, Site, 25., bPlaced)) { return false; }
+            if (!bPlaced || PC.OwnerState.ProtectedUntilMs > 0) { return true; }
+            const auto* Entry = PC.CombatView.Entries.FindByPredicate([](const FLDCombatEntryView& Row) { return Row.Entry == ELDCombatEntry::Q; });
+            if (bShoots && (!Entry || Now < FanNextCastAt)) { return true; }
+            UE_LOG(LogLDTest, Log, TEXT("LD_FAN_READY round=%d role=%s id=%s site=%s"), FanRound, *Role, *PC.OwnerState.ContenderId.ToString(), *Site.ToString());
+            if (!Mark(Prefix+Role+TEXT(".json"))) { return Finish(); }
+            if (!FanRound) { FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(AsShared(), &FLDDemoCombatProbe::SampleFanView)); }
+            bFanPlaced = true;
+        }
+        if (!Exists(Prefix+TEXT("Host.json")) || !Exists(Prefix+TEXT("Client1.json")) || !Exists(Prefix+TEXT("Client2.json"))) { return true; }
+        if (!FanGoAt)
+        {
+            // Each role runs in a separate process on this machine. Use its common performance
+            // counter to align input to a future frame, after all owners have reached their sites.
+            const FString ClockFile = FPaths::Combine(Output, Prefix+TEXT("fire-time.txt"));
+            if (IsHost())
+            {
+                FanGoAt = Now+1.;
+                if (!FFileHelper::SaveStringToFile(FString::Printf(TEXT("%.6f"), FanGoAt), *ClockFile)) { return Fail(TEXT("Net"), TEXT("Could not write the volley start time")); }
+                FanGoAt += .015;
+            }
+            else
+            {
+                FString ClockText;
+                if (!Exists(Prefix+TEXT("fire-time.txt")) || !FFileHelper::LoadFileToString(ClockText,*ClockFile)) { return true; }
+                FanGoAt = FCString::Atod(*ClockText);
+                if (!FanGoAt) { return true; }
+            }
+        }
+        if (Now < FanGoAt) { return true; }
+        if (!bFanCast)
+        {
+            if (bShoots)
+            {
+                FVector Dir = IsHost() || bSecond ? Along : -Along;
+                if (FanRound == 0) { Dir = (Dir*.5+Across*.8660254).GetSafeNormal2D(); }
+                const FVector Point = Site + Dir*400.;
+                FLDCombatTarget Aim;
+                Aim.Kind = ELDCombatTargetKind::Direction;
+                Aim.Direction = Dir;
+                if (!ArmAndConfirm(PC, ELDCombatEntry::Q, Aim, &Point)) { return Finish(); }
+                const auto* Entry = PC.CombatView.Entries.FindByPredicate([](const FLDCombatEntryView& Row) { return Row.Entry == ELDCombatEntry::Q; });
+                if (!Entry) { return Fail(TEXT("Skills"), TEXT("Equipped Q is missing from the owning projection")); }
+                FanNextCastAt = Now + FMath::Max(12., double(Entry->CooldownMs)/1000. + 2.);
+            }
+            bFanCast = true;
+        }
+        if (Now < FanGoAt+2.) { return true; }
+        if (bShoots && Refusal(PC)) { return Fail(TEXT("Skills"), TEXT("Fan cast refused")); }
+        ++FanRound;
+        bFanPlaced = bFanCast = false;
+        FanGoAt = 0.;
+        return FanRound == 3 ? Finish() : true;
+    }
+
+
     bool TickJoin(const UWorld& InWorld, ALDPlayerController& PC, const FLDLobbyView& Lobby, const UNetDriver* Driver)
     {
         if (!PC.IsLocalController() || !PC.GetLocalPlayer() || !Lobby.Generation) { return true; }
@@ -550,7 +694,7 @@ public:
         }
         if (IsHost())
         {
-            if (!Exists(TEXT("Client1Joined.json")) || Lobby.Members.Num() != 2 || !Driver || Driver->ClientConnections.Num() != 1)
+            if (!Exists(TEXT("Client1Joined.json")) || Lobby.Members.Num() != (ThreePlayers() ? 3 : 2) || !Driver || Driver->ClientConnections.Num() != (ThreePlayers() ? 2 : 1))
             {
                 return true;
             }
@@ -578,6 +722,11 @@ public:
             }
             SetStage(EStage::Spawned);
             return Passed ? true : Finish();
+        }
+        if (ThreePlayers() && Lobby.Phase == ELDMatchPhase::Rest && PC.OwnerState.bCanRestReady && !PC.OwnerState.bRestReady && Now >= NextReadyAt)
+        {
+            PC.SubmitRestReady(true);
+            NextReadyAt = Now+1.;
         }
         if (Lobby.Phase == ELDMatchPhase::Starting || Lobby.Phase == ELDMatchPhase::Rest) { return true; }
         if (Lobby.Phase != ELDMatchPhase::Lobby)
@@ -611,7 +760,7 @@ public:
             NextReadyAt = Now + 1;
         }
         if (!IsHost()) { return true; }
-        const bool bAllReady = Lobby.Members.Num() == 2 && !Lobby.Members.ContainsByPredicate([](const FLDLobbyMember& LobbyMember)
+        const bool bAllReady = Lobby.Members.Num() == (ThreePlayers() ? 3 : 2) && !Lobby.Members.ContainsByPredicate([](const FLDLobbyMember& LobbyMember)
         {
             return LobbyMember.Kind != ELDContenderKind::Human || !LobbyMember.Ready;
         });
@@ -1577,7 +1726,7 @@ public:
             // The R1 rest and the second field each began a new life.
             DuelLife = PC.OwnerState.Life;
             NavigateAttempts = 0;
-            SetStage(IsHost() ? EStage::Return : EStage::ToSkillSite);
+            SetStage(ThreePlayers() || IsHost() ? EStage::Return : EStage::ToSkillSite);
             return true;
         }
         if (Now - StageAt <= 4 * LDDemoCombatScenario::CombatProbeKillSeconds) { return true; }
@@ -2522,7 +2671,7 @@ public:
             HitBeforeMs = Own->Cues.LastHitAtMs;
             PoolBeforeP2 = Own->Resources.HpP2 + Own->Resources.ShieldP2;
             FlightFromMs = Mode.GetAuthorityNowMs();
-            BeginShot(TEXT("HostSees-ChalkFlight.png"), [this](FString& Facts) { return ShowsFlight(Facts); },
+            BeginShot(TEXT("HostSees-SkillProjectile.png"), [this](FString& Facts) { return ShowsFlight(Facts); },
                 LDDemoCombatScenario::CombatProbeStepSeconds);
             if (!Mark(TEXT("HostSawShield.json"))) { return Finish(); }
             SetStage(EStage::BoltFlight);
@@ -2562,7 +2711,7 @@ public:
             ? (ALDCombatDirector::FootOf(*Own) - ALDCombatDirector::FootOf(*Other)).GetSafeNormal2D() : FVector::ZeroVector;
         for (const FLDObservedProjectileFact& Fact : Flying)
         {
-            if (Fact.Look != ELDObservedProjectileLook::Chalk) { continue; }
+            if (Fact.Look != ELDObservedProjectileLook::SkillProjectile) { continue; }
             ++ProjectileSamples;
             BoltKey = Fact.Key;
             bBoltHeading &= !Toward.IsNearlyZero() && FVector2D::DotProduct(Fact.Heading, FVector2D(Toward)) > 0.99;
@@ -2603,7 +2752,7 @@ public:
                 ProjectileSamples, int32(bBoltHeading), PoolBeforeP2, PoolP2, int32(bCastCueSeen), int32(Struck.ActionCue),
                 Own->Cues.LastHitAtMs, Struck.LastHitAtMs, HitAgeMs, *FlyingError, *StruckError);
             Check(ProjectileSamples > 0 && bBoltHeading, TEXT("Skills"),
-                TEXT("Client1's directional bolt (craft_w_directional) flies as a Chalk projectile fact from Client1 toward the Host"), Detail);
+                TEXT("Client1's directional bolt (craft_w_directional) flies as a direction skill projectile from Client1 toward the Host"), Detail);
             Check(bRead && PoolP2 < PoolBeforeP2
                 && !Flying.ContainsByPredicate([this](const FLDObservedProjectileFact& Fact) { return Fact.Key == BoltKey; }),
                 TEXT("Skills"), TEXT("Client1's directional bolt hits the Host and ends its flight"), Detail);
@@ -2713,11 +2862,15 @@ public:
             const FVector Drawn = It->GetActorLocation();
             const double ClearCm = FVector::Dist2D(Drawn, FVector(Unit->FeetCm));
             if (It->IsHidden() || ClearCm < LDDemoCombatScenario::CombatProbeFlightClearCm) { continue; }
-            // The flight trail is drawn behind the bolt in the same frame.
-            const ULDFlightTrailComponent* Trail = It->GetTrail();
-            if (!Trail || Trail->ShownPuffs() == 0) { continue; }
-            Facts = FString::Printf(TEXT("flights=%d bolt_drawn_at=%s bolt_clear_of_client1_cm=%.0f trail_puffs=%d trail_cm=%.0f "),
-                Frame->Projectiles.Num(), *Drawn.ToCompactString(), ClearCm, Trail->ShownPuffs(), Trail->LengthCm()) + SeenFacts(*Unit);
+            TInlineComponentArray<UNiagaraComponent*> Effects(*It);
+            const bool bVisibleBolt = Effects.ContainsByPredicate([](const UNiagaraComponent* Effect)
+            {
+                return Effect->IsActive() && Effect->IsVisible() && Effect->GetAsset()
+                    && Effect->GetAsset()->GetFName() == TEXT("NS_Perfect_Projectile1");
+            });
+            if (!bVisibleBolt) { continue; }
+            Facts = FString::Printf(TEXT("flights=%d bolt_drawn_at=%s bolt_clear_of_client1_cm=%.0f system=NS_Perfect_Projectile1 "),
+                Frame->Projectiles.Num(), *Drawn.ToCompactString(), ClearCm) + SeenFacts(*Unit);
             return true;
         }
         return false;
@@ -3187,7 +3340,7 @@ public:
     bool Finish()
     {
         if (Written) { return true; }
-        const TSharedPtr<FJsonObject> FeelFields = Passed ? CheckFeel().ToSharedPtr() : TSharedPtr<FJsonObject>();
+        const TSharedPtr<FJsonObject> FeelFields = Passed && !ThreePlayers() ? CheckFeel().ToSharedPtr() : TSharedPtr<FJsonObject>();
         const TSharedRef<FJsonObject> Report = MakeShared<FJsonObject>();
         Report->SetBoolField(TEXT("passed"), Passed);
         Report->SetStringField(TEXT("role"), Role);
@@ -3196,7 +3349,7 @@ public:
         Report->SetNumberField(TEXT("capture_tolerated_failures"), ToleratedFailures);
         Report->SetStringField(TEXT("capture_feel"), CaptureFeel.IsEmpty() ? TEXT("Default") : CaptureFeel);
         Report->SetBoolField(TEXT("normal_start"), true);
-        Report->SetStringField(TEXT("scope"), IsHost()
+        Report->SetStringField(TEXT("scope"), ThreePlayers() ? TEXT("Three-player directional fan: crossing misses, mutual shots, concentrated fire.") : IsHost()
             ? TEXT("DEV-only owned-connection combat/orders scenario, target and killer role: a participating Listen Host that is attacked, audits the hits, kills with a right-click order and audits the respawn; then, through its DEV growth fixture's XP grants with named level cards, installs build_frost on its craft_q_targeted snare and Client1's build cards by ordinary build commands, slows Client1, observes its shield and cleansed slow, is hit by Client1's directional bolt and lands a basic hit after a chase. It renders its main view and keeps captures of the observed slow, shield and bolt flight for presentation review (not compared by pixels). Not camps, AI, capture or full-match acceptance.")
             : TEXT("DEV-only owned-connection combat/orders scenario, attacker and victim role: attack-move, S, death, the random protected respawn and an empty Q through the owning connection; then sets craft_q_self and craft_w_directional and installs the fixture's build_guard and build_shake level cards on craft_q_self by ordinary build commands, shields itself and cleanses the Host's slow, and throws the bolt at the Host. Not camps, AI, capture or full-match acceptance."));
         Report->SetBoolField(TEXT("growth_fixture"), LDDevGrowthFixture::IsSwitchPresent());
@@ -3264,7 +3417,7 @@ void LDDemoTests::StartCombatProbe(ALDPlayerController& Controller)
     FParse::Value(FCommandLine::Get(), TEXT("LDDemoCombatTimeout="), Timeout);
     if (!FParse::Value(FCommandLine::Get(), TEXT("LDDemoCombatOutput="), Probe->Output)
         || !FParse::Value(FCommandLine::Get(), TEXT("LDDemoCombatRole="), Probe->Role)
-        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1")) || Timeout < 300 || Timeout > 1500
+        || (Probe->Role != TEXT("Host") && Probe->Role != TEXT("Client1") && !(Probe->ThreePlayers() && Probe->Role == TEXT("Client2"))) || Timeout < 300 || Timeout > 1500
         || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Probe->Output),
             FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts"))))
     {
@@ -3277,6 +3430,6 @@ void LDDemoTests::StartCombatProbe(ALDPlayerController& Controller)
     Probe->bCaptureOnly = FParse::Param(FCommandLine::Get(), TEXT("LDDemoCombatCaptureOnly"));
     FParse::Value(FCommandLine::Get(), TEXT("LDDemoCombatFeel="), Probe->CaptureFeel);
     Probe->Deadline = FPlatformTime::Seconds() + Timeout;
-    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float) { return Probe->Tick(); }), .1f);
+    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float) { return Probe->Tick(); }), Probe->ThreePlayers() ? 0.f : .1f);
 }
 #endif

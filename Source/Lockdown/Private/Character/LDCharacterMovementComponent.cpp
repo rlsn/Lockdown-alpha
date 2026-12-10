@@ -319,6 +319,7 @@ float ULDCharacterMovementComponent::GetMaxBrakingDeceleration() const { return 
 bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error,
     bool bKnockback)
 {
+    PlannedWallHit.Reset();
     bKnockbackMotion=bKnockback;
     StopKnockbackWatch();
     if (!CharacterOwner || !CharacterOwner->HasAuthority() || !UpdatedComponent
@@ -350,8 +351,9 @@ bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, doub
     }
     double LandedCm=0;
     TWeakObjectPtr<AActor> Wall;
+    FHitResult WallHit;
     if (!LandedDashDistance(*Registry,GetActorFeetLocation(),Direction,DistanceCm,Capsule->GetCollisionShape(),LandedCm,Error,
-        bKnockback,&Wall))
+        bKnockback,&Wall,&WallHit))
     { return false; }
     if (Wall.IsValid())
     {
@@ -364,21 +366,33 @@ bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, doub
     if (LandedCm<1.)
     {
         StopDemoDash();
+        if (Wall.IsValid())
+        {
+            PlannedWallHit = WallHit;
+            PlannedWallFoot = GetActorFeetLocation();
+        }
         Error.Reset();
         return true;
     }
-    return ApplyDashRootMotion(Direction,LandedCm,DurationSeconds*LandedCm/DistanceCm,Error);
+    if (!ApplyDashRootMotion(Direction,LandedCm,DurationSeconds*LandedCm/DistanceCm,Error)) { return false; }
+    if (Wall.IsValid())
+    {
+        PlannedWallHit = WallHit;
+        PlannedWallFoot = GetActorFeetLocation() + Direction.GetSafeNormal2D() * LandedCm;
+    }
+    return true;
 }
 
 bool ULDCharacterMovementComponent::LandedDashDistance(const ULDMapRegistry& Registry, const FVector& Foot, const FVector& Direction,
-    double DistanceCm, const FCollisionShape& Capsule, double& OutCm, FString& Error, bool bPush, TWeakObjectPtr<AActor>* OutWall)
+    double DistanceCm, const FCollisionShape& Capsule, double& OutCm, FString& Error, bool bPush, TWeakObjectPtr<AActor>* OutWall, FHitResult* OutWallContact)
 {
     OutCm=0;
     if (OutWall) { OutWall->Reset(); }
+    if (OutWallContact) { *OutWallContact=FHitResult(); }
     if (bPush)
     {
         if (!LDGroundLanding::ResolvePush(Registry,Foot,Direction,DistanceCm,Capsule,OutCm,Error)) { return false; }
-        if (!OutWall || OutCm>=DistanceCm-1.) { return true; }
+        if ((!OutWall && !OutWallContact) || OutCm>=DistanceCm-1.) { return true; }
         // Stopped short: static geometry facing the push within the last samples is the wall it was pushed into.
         const FVector Planar=FVector(Direction.X,Direction.Y,0).GetSafeNormal();
         const FVector Centre=Foot+FVector(0,0,Capsule.GetCapsuleHalfHeight()+1.);
@@ -387,7 +401,10 @@ bool ULDCharacterMovementComponent::LandedDashDistance(const ULDMapRegistry& Reg
         if (Registry.GetTerrain().SweepScene(Centre,Centre+Planar*DistanceCm,Capsule,Hit) && Hit.bBlockingHit
             && Hit.ImpactNormal.Z<WalkableZ && Hit.Distance<=OutCm+3.*LDGroundLanding::PushStepCm
             && FVector::DotProduct(FVector(Hit.Normal.X,Hit.Normal.Y,0).GetSafeNormal(),Planar)<=-.1)
-        { *OutWall=Hit.GetActor(); }
+        {
+            if (OutWall) { *OutWall=Hit.GetActor(); }
+            if (OutWallContact) { *OutWallContact=Hit; }
+        }
         return true;
     }
     const FVector Planar=FVector(Direction.X,Direction.Y,0).GetSafeNormal();
@@ -566,6 +583,7 @@ bool ULDCharacterMovementComponent::KnockbackLeft(FVector& OutVelocity, double& 
 
 void ULDCharacterMovementComponent::StopDemoDash()
 {
+    PlannedWallHit.Reset();
     RemoveRootMotionSource(LDCharacterMovementDetail::DashSourceName);
     StopMovementImmediately();
 }
@@ -667,6 +685,50 @@ bool ULDCharacterMovementComponent::ServerExceedsAllowablePositionError(float Cl
     return false;
 }
 
+void ULDCharacterMovementComponent::HandleImpact(const FHitResult& Hit, float TimeSlice, const FVector& MoveDelta)
+{
+    Super::HandleImpact(Hit, TimeSlice, MoveDelta);
+    if (!bAuthorityMovementRunning || NativeBody.Victim.Kind != ELDVictimKind::Contender
+        || !Hit.IsValidBlockingHit() || !Hit.GetComponent() || !Hit.GetActor() || Hit.GetActor()->IsA<APawn>()
+        || IsWalkable(Hit) || FVector::DotProduct(MoveDelta.GetSafeNormal2D(), Hit.ImpactNormal) >= -.01)
+    { return; }
+    StepWallHits.Add(Hit);
+}
+
+void ULDCharacterMovementComponent::PublishWallContacts(ALDGameMode& Mode, const FLDCombatBodyRef& Body, const ALDCharacter& Actor)
+{
+    if (Body.Victim.Kind != ELDVictimKind::Contender) { return; }
+    const FVector Centre = Actor.GetActorLocation();
+    if (PlannedWallHit)
+    {
+        // Navigation can stop a push one ground sample before the physics capsule hits the wall.
+        // Publish the original swept surface point only when the character reaches that landing.
+        if (PlannedWallHit->GetComponent() && FVector::DistSquared2D(GetActorFeetLocation(), PlannedWallFoot) <= 4.)
+        {
+            StepWallHits.Add(*PlannedWallHit);
+            PlannedWallHit.Reset();
+        }
+        else if (!IsDashing()) { PlannedWallHit.Reset(); }
+    }
+    TouchingWalls.RemoveAll([&Centre, &Actor](const FHitResult& Last)
+    {
+        const UPrimitiveComponent* Wall = Last.GetComponent();
+        if (!Wall || FVector::DotProduct(Centre - Last.Location, Last.ImpactNormal) > 2.) { return true; }
+        // A sampled push may stop short of the face. Keep the gap accepted on first contact while still on that face.
+        const FVector Extent = Actor.GetCapsuleComponent()->Bounds.BoxExtent.ComponentMax((Last.Location - Last.ImpactPoint).GetAbs());
+        return !Wall->Bounds.GetBox().ExpandBy(Extent + FVector(2.)).IsInsideOrOn(Centre);
+    });
+    for (const FHitResult& Hit : StepWallHits)
+    {
+        if (TouchingWalls.ContainsByPredicate([&Hit](const FHitResult& Last)
+            { return Last.GetComponent() == Hit.GetComponent() && FVector::DotProduct(Last.ImpactNormal, Hit.ImpactNormal) > .95; }))
+        { continue; }
+        FHitResult& Last = TouchingWalls.Add_GetRef(Hit);
+        Last.Location = Centre;
+        Mode.ShowPlayerWallImpact(Body, Actor, Hit.ImpactPoint);
+    }
+}
+
 bool ULDCharacterMovementComponent::AdvanceAuthorityMovement(const FLDAuthorityStep& Step, const FLDCombatBodyRef& Body,
     const FVector& Input, const FLDGameplayWritePermit& Permit, FString& Error)
 {
@@ -689,6 +751,7 @@ bool ULDCharacterMovementComponent::AdvanceAuthorityMovement(const FLDAuthorityS
     TGuardValue<bool> StationaryInput(bStationaryAuthorityInput,Input.IsZero());
     TGuardValue<const FLDGameplayWritePermit*> Scope(NativeWritePermit,&Permit);
     TGuardValue<FLDCombatBodyRef> Binding(NativeBody,Body);
+    StepWallHits.Reset();
     const uint64 Before=AuthorityIntegrationCount;
     CharacterOwner->ConsumeMovementInputVector();
     if (!Input.IsNearlyZero()) { CharacterOwner->SetActorRotation(FRotator(0,Input.Rotation().Yaw,0)); }
@@ -716,6 +779,7 @@ bool ULDCharacterMovementComponent::AdvanceAuthorityMovement(const FLDAuthorityS
         Error=TEXT("Native movement did not commit exactly once for its issued body step.");
         return false;
     }
+    PublishWallContacts(*Mode, Body, *Current);
     Error.Reset();
     return true;
 }

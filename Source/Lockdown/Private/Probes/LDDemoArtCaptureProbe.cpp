@@ -40,6 +40,7 @@
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystemInstanceController.h"
@@ -1150,7 +1151,7 @@ namespace
                     TEXT("states"),
                     TEXT("lifecycle"),
                     TEXT("shock-state"),
-                    TEXT("shatter"), TEXT("conduct"), TEXT("corrode"),
+                    TEXT("shatter"), TEXT("conduct"), TEXT("corrode"), TEXT("methane"),
                     TEXT("freezeorder"), TEXT("reactionlife"),
                     TEXT("feel"),
                     TEXT("grounds"),
@@ -1166,6 +1167,7 @@ namespace
                     TEXT("packs"),
                     TEXT("reactions"),
                     TEXT("flights"),
+                    TEXT("perfectshot"),
                     TEXT("world"),
                     TEXT("load"),
                 };
@@ -1492,7 +1494,7 @@ namespace
                         {.3f, Flagged(A2, LDObservation::ShieldAbsorbed)}, {.3f, Flagged(A3, LDObservation::Parried)}},
                         nullptr, ClearMarks, false, .4f, .25f, 20});
                 }
-                else if (Look == TEXT("flights"))
+                else if (Look == TEXT("flights") || Look == TEXT("perfectshot"))
                 {
                     // Visible flights and placed skill areas on their real proxies. Three flights leave three bodies and fly
                     // straight at 900 cm/s for a second (chalk, the takeout, a fist wind); then five areas stand on the stage
@@ -1506,9 +1508,9 @@ namespace
                         Proxies->Reset();
                         Views->Reset();
                     };
-                    const auto Place = [FlightWorld, Proxies, Views](TWeakObjectPtr<ULDHumanoidVisualComponent> At, ELDObservedProjectileLook ProxyLook, float Radius, float YawDegrees, double Ahead)
+                    const auto Place = [FlightWorld, Proxies, Views](TWeakObjectPtr<ULDHumanoidVisualComponent> At, ELDObservedProjectileLook ProxyLook, float Radius, float YawDegrees, double Ahead, uint8 FlightVisual = 0)
                     {
-                        return [FlightWorld, Proxies, Views, At, ProxyLook, Radius, YawDegrees, Ahead]()
+                        return [FlightWorld, Proxies, Views, At, ProxyLook, Radius, YawDegrees, Ahead, FlightVisual]()
                         {
                             const ULDHumanoidVisualComponent* Body = At.Get();
                             if (!Body) { return; }
@@ -1519,6 +1521,7 @@ namespace
                             FLDObservedProjectileView View;
                             View.Handle = FGuid::NewGuid();
                             View.Look = ProxyLook;
+                            View.FlightVisual = FlightVisual;
                             View.RadiusCm = Radius;
                             View.Heading = uint16(YawDegrees / 360.f * 65536.f);
                             View.PositionCm = Body->GetOwner()->GetActorLocation() - FVector(0, 0, 90) + FRotator(0, YawDegrees, 0).Vector() * Ahead;
@@ -1528,21 +1531,128 @@ namespace
                             Views->Add(View);
                         };
                     };
-                    const auto Fly = [Proxies, Views](float Seconds)
+                    const auto Fly = [Proxies, Views](float Seconds, double SkillSpeed = 9000.)
                     {
-                        return [Proxies, Views, Seconds]()
+                        return [Proxies, Views, Seconds, SkillSpeed]()
                         {
                             for (int32 Index = 0; Index < Proxies->Num(); ++Index)
                             {
                                 ALDObservedProjectileProxy* Proxy = (*Proxies)[Index].Get();
                                 if (!Proxy) { continue; }
                                 FLDObservedProjectileView Next = (*Views)[Index];
-                                Next.PositionCm = FVector(Next.PositionCm) + FRotator(0, float(Next.Heading) / 65536.f * 360.f, 0).Vector() * 900. * Seconds;
+                                const double Speed = Next.Look == ELDObservedProjectileLook::SkillProjectile ? SkillSpeed : 900.;
+                                Next.PositionCm = FVector(Next.PositionCm) + FRotator(0, float(Next.Heading) / 65536.f * 360.f, 0).Vector() * Speed * Seconds;
                                 Proxy->Apply(Next, 300. + Seconds);
                                 Proxy->Present(300. + Seconds);
                             }
                         };
                     };
+                    if (Look == TEXT("perfectshot"))
+                    {
+                        const auto CheckFlight = [this, FlightWorld, Proxies]()
+                        {
+                            ALDObservedProjectileProxy* Bolt = Proxies->Num() ? (*Proxies)[0].Get() : nullptr;
+                            if (!Check(Bolt != nullptr, TEXT("Direction projectile has a presentation proxy"))) { return; }
+                            UNiagaraSystem* Flight = FlightWorld->GetSubsystem<ULDImpactFxSubsystem>()->GetSkillProjectileFlight();
+                            TInlineComponentArray<UNiagaraComponent*> Effects(Bolt);
+                            Check(Flight && Flight->GetFName() == TEXT("NS_Perfect_Projectile1") &&
+                                Effects.ContainsByPredicate([Flight](UNiagaraComponent* C)
+                                { return C->GetAsset() == Flight && C->IsActive() && C->IsVisible() && ParticlesOf(*C) > 0; }),
+                                TEXT("The authored Niagara produces visible particles during the eight-metre skill flight"));
+                            TInlineComponentArray<UStaticMeshComponent*> Meshes(Bolt);
+                            Check(!Meshes.ContainsByPredicate([](const UStaticMeshComponent* Mesh)
+                            {
+                                const auto* Instances = ::Cast<UInstancedStaticMeshComponent>(Mesh);
+                                return Mesh->IsVisible() && (!Instances || Instances->GetInstanceCount() > 0);
+                            }),
+                                TEXT("The legacy flight meshes stay hidden"));
+                        };
+                        TArray<FSeqStep> Steps{{0.f, Place(A, ELDObservedProjectileLook::SkillProjectile, 0.f, 0.f, 60.)}};
+                        // Default linear skill: 800 cm at the authored core's 9000 cm/s.
+                        constexpr float EndTime = 800.f / 9000.f;
+                        Steps.Add({1.f / 30.f, Fly(1.f / 30.f)});
+                        Steps.Add({2.f / 30.f, Fly(2.f / 30.f)});
+                        Steps.Add({2.f / 30.f, CheckFlight});
+                        Steps.Add({EndTime, Fly(EndTime)});
+                        const auto ExistingImpacts = MakeShared<TSet<UNiagaraComponent*>>();
+                        Steps.Add({EndTime, [Proxies, FlightWorld, ExistingImpacts]()
+                        {
+                            *ExistingImpacts = ActiveSystems(*FlightWorld);
+                        }});
+                        Steps.Add({EndTime, [Proxies]()
+                        {
+                            if (Proxies->Num() && (*Proxies)[0].IsValid())
+                            {
+                                (*Proxies)[0]->End(300. + 800. / 9000., true);
+                                (*Proxies)[0]->PlayBurst(true);
+                                (*Proxies)[0]->Park();
+                            }
+                        }});
+                        Steps.Add({.12f, [this, FlightWorld, Proxies, ExistingImpacts]()
+                        {
+                            const auto Active = ActiveSystems(*FlightWorld);
+                            const bool bParked = !Proxies->IsEmpty() && (*Proxies)[0].IsValid() && (*Proxies)[0]->IsHidden();
+                            const bool bEmitted = Active.Array().ContainsByPredicate([&](UNiagaraComponent* C)
+                            {
+                                const FName Name = C->GetAsset()->GetFName();
+                                return (Name == TEXT("NS_Perfect_Projectile1") && !Proxies->IsEmpty() && C->GetOwner() == (*Proxies)[0].Get())
+                                    || (Name == TEXT("NS_Perfect_Shot_Impact1") && !ExistingImpacts->Contains(C));
+                            });
+                            Check(bParked && !bEmitted,
+                                TEXT("A missed direction projectile releases its flight without an impact"));
+                        }});
+                        ChainJobs.Add({Look, TEXT("perfect-shot-flight"), MoveTemp(Steps), nullptr, ClearProxies, false, .04f, 0.f, 24});
+                        // The slow-flight modifier can keep a skill in the air beyond the stock core lifetime.
+                        TArray<FSeqStep> LongFlight{{0.f, Place(A, ELDObservedProjectileLook::SkillProjectile, 0.f, 0.f, 60., LDObservation::ExtendedSkillFlight)}};
+                        for (int32 Frame = 1; Frame <= 15; ++Frame)
+                        { LongFlight.Add({Frame / 30.f, Fly(Frame / 30.f, 3150.)}); }
+                        LongFlight.Add({.50f, [this, Proxies]()
+                        {
+                            bool bCoreAlive = false;
+                            if (!Proxies->IsEmpty() && (*Proxies)[0].IsValid())
+                            {
+                                TInlineComponentArray<UNiagaraComponent*> Systems((*Proxies)[0].Get());
+                                for (UNiagaraComponent* System : Systems)
+                                {
+                                    if (!System->IsActive() || !System->GetAsset() || System->GetAsset()->GetFName() != TEXT("NS_Perfect_Projectile1_Extended")) { continue; }
+                                    const auto Controller = System->GetSystemInstanceController();
+                                    const auto* Instance = Controller ? Controller->GetSystemInstance_Unsafe() : nullptr;
+                                    if (!Instance) { continue; }
+                                    UE_LOG(LogLDTest, Display, TEXT("LD_LONG_FLIGHT system=%s current_age=%.5f requested_age=%.5f"), *System->GetName(), Instance->GetAge(), System->GetDesiredAge());
+                                    if (Instance->GetAge() < .45f) { continue; }
+                                    for (const auto& Emitter : Instance->GetEmitters())
+                                    {
+                                        if (Emitter->GetEmitterHandle().GetName() == TEXT("Core_Mesh"))
+                                        {
+                                            UE_LOG(LogLDTest, Display, TEXT("LD_LONG_FLIGHT core_particles=%d"), Emitter->GetNumParticles());
+                                            bCoreAlive = Emitter->GetNumParticles() > 0;
+                                        }
+                                    }
+                                }
+                            }
+                            Check(bCoreAlive, TEXT("The slow-flight variant preserves a live primary core beyond the authored lifetime"));
+                        }});
+                        LongFlight.Add({.51f, [Proxies]() { if (!Proxies->IsEmpty() && (*Proxies)[0].IsValid()) { (*Proxies)[0]->Park(); } }});
+                        ChainJobs.Add({Look, TEXT("perfect-shot-long-flight"), MoveTemp(LongFlight), nullptr, ClearProxies, false, .46f, 0.f, 24});
+                        const auto Impact = [this, FlightWorld, V1]()
+                        {
+                            if (!Check(V1.IsValid(), TEXT("Impact fixture target exists"))) { return; }
+                            const FVector Centre = V1->GetOwner()->GetActorLocation();
+                            const auto Before = ActiveSystems(*FlightWorld);
+                            auto* PC = ::Cast<ALDPlayerController>(FlightWorld->GetFirstPlayerController());
+                            if (!Check(PC != nullptr, TEXT("Impact fixture has a local receiver"))) { return; }
+                            PC->ClientBodyHitFx(ELDObservedBodyHitFx::SkillProjectileImpact, Centre, FGuid(), 0, 0);
+                            int32 Count = 0;
+                            for (UNiagaraComponent* Effect : ActiveSystems(*FlightWorld))
+                            {
+                                if (!Before.Contains(Effect) && Effect->GetAsset()->GetFName() == TEXT("NS_Perfect_Shot_Impact1")
+                                    && Effect->GetComponentLocation().Equals(Centre, 1.)) { ++Count; }
+                            }
+                            Check(Count == 1, TEXT("A confirmed hit plays one Perfect Shot impact at the target centre"));
+                        };
+                        ChainJobs.Add({Look, TEXT("perfect-shot-impact"), {{.2f, Impact}}, nullptr, nullptr, false, .29f, .05f, 30});
+                        continue;
+                    }
                     TArray<FSeqStep> Flying{{0.f, Place(A, ELDObservedProjectileLook::Chalk, 20.f, 20.f, 60.)}, {0.f, Place(A2, ELDObservedProjectileLook::Sock, 30.f, -20.f, 60.)},
                         {0.f, Place(A3, ELDObservedProjectileLook::FistWind, 65.f, 60.f, 60.)}};
                     for (int32 Frame = 1; Frame <= 30; ++Frame) { Flying.Add({Frame / 30.f, Fly(Frame / 30.f)}); }
@@ -1661,7 +1771,7 @@ namespace
                         {
                             if (Before.Contains(Effect)) { continue; }
                             const FName Name = Effect->GetAsset()->GetFName();
-                            if (Name == TEXT("NS_IcebergDragon") || Name == TEXT("NS_AOE_LightningHoop") || Name == TEXT("NS_SleepInFreeze"))
+                            if (Name == TEXT("NS_IcebergDragon_Trial") || Name == TEXT("NS_AOE_LightningHoop_Trial") || Name == TEXT("NS_SleepInFreeze"))
                             { EventLayers->Add({Name.ToString(), Effect}); }
                         }
                         Check(EventLayers->Num() == 3, TEXT("All three looping reaction layers were triggered through gameplay"));
@@ -1769,11 +1879,11 @@ namespace
                     const auto Restore = [V1, Home]() { if (V1.IsValid()) { V1->SetVisibility(true, true); } Home(); };
                     ChainJobs.Add({Look, TEXT("orb-to-ice"), MoveTemp(Steps), nullptr, Restore, false, 10.f, 10.f, 2});
                 }
-                else if (Look == TEXT("shatter") || Look == TEXT("conduct") || Look == TEXT("corrode"))
+                else if (Look == TEXT("shatter") || Look == TEXT("conduct") || Look == TEXT("corrode") || Look == TEXT("methane"))
                 {
                     struct FReactionLayer { const TCHAR* AssetPath; float HeightFraction; };
                     ELDCombatReaction Reaction = ELDCombatReaction::Shatter;
-                    TArray<FReactionLayer> Layers = {{TEXT("/Game/_IceTsunamiVFX/NS/NS_IcebergDragon.NS_IcebergDragon"), 0.f}, {TEXT("/Game/__AoeVFX/NS/NS_AOE_LightningHoop.NS_AOE_LightningHoop"), 0.f}};
+                    TArray<FReactionLayer> Layers = {{TEXT("/Game/Lockdown/Art/VFX/Niagara/Trials/NS_IcebergDragon_Trial.NS_IcebergDragon_Trial"), 0.f}, {TEXT("/Game/Lockdown/Art/VFX/Niagara/Trials/NS_AOE_LightningHoop_Trial.NS_AOE_LightningHoop_Trial"), 0.f}};
                     if (Look == TEXT("conduct"))
                     {
                         Reaction = ELDCombatReaction::Conduct;
@@ -1784,10 +1894,22 @@ namespace
                         Reaction = ELDCombatReaction::Corrode;
                         Layers = {{TEXT("/Game/__AoeVFX/NS/NS_AOE_PoisonCarousel1.NS_AOE_PoisonCarousel1"), 0.f}, {TEXT("/Game/GrenadeEMP_vfx/Niagara/EMP_Lightning/NS_EMP_Lightning1.NS_EMP_Lightning1"), .5f}, {TEXT("/Game/ElectricFX/Niagara/Projectile/NS_Electric_Explosion_Grenade1.NS_Electric_Explosion_Grenade1"), .5f}};
                     }
-                    const auto Trigger = [A2, Reaction]()
+                    else if (Look == TEXT("methane"))
+                    {
+                        Reaction = ELDCombatReaction::Methane;
+                        Layers = {
+                            {TEXT("/Game/NiagaraExplosion01/Niagaras/Ground/N_ExplosionGround_012.N_ExplosionGround_012"), 0.f},
+                            {TEXT("/Game/__AoeVFX/NS/NS_AOE_PoisonCarousel2.NS_AOE_PoisonCarousel2"), .5f}
+                        };
+                    }
+                    const auto Trigger = [A2, Reaction](double Stamp)
                     {
                         if (auto* Body = A2.Get())
-                        { Body->SetReaction(uint8(Reaction), uint8(ELDCombatElement::Shock), 0.f, 1000.); }
+                        {
+                            const ELDCombatElement Element = Reaction == ELDCombatReaction::Methane
+                                ? ELDCombatElement::Fire : ELDCombatElement::Shock;
+                            Body->SetReaction(uint8(Reaction), uint8(Element), 0.f, Stamp);
+                        }
                     };
                     const auto CheckLayers = [this, A2, Layers, Look]()
                     {
@@ -1812,9 +1934,29 @@ namespace
                                 *Look, Layer.AssetPath, Layer.HeightFraction == 0.f ? TEXT("feet") : TEXT("body center")));
                         }
                     };
-                    const FString Scenario = Look == TEXT("corrode") ? TEXT("corrode-feet-and-body") : Look + TEXT("-at-feet");
-                    ChainJobs.Add({Look, Scenario, {{.2f, Trigger}, {.45f, CheckLayers}},
-                        nullptr, Home, false, .65f, .05f, 84});
+                    const bool bMethane = Look == TEXT("methane");
+                    const bool bHasBodyLayer = bMethane || Look == TEXT("corrode");
+                    const FString Scenario = Look + (bHasBodyLayer ? TEXT("-feet-and-body") : TEXT("-at-feet"));
+                    ChainJobs.Add({Look, Scenario, {{.2f, [Trigger] { Trigger(1000.); }}, {.45f, CheckLayers}},
+                        nullptr, Home, false, .65f, .05f, bMethane ? 24 : 84});
+                    if (bMethane)
+                    {
+                        const auto CheckFinished = [this, Layers]
+                        {
+                            for (const FReactionLayer& Layer : Layers)
+                            {
+                                bool bActive = false;
+                                for (const UNiagaraComponent* Effect : ActiveSystems(*World.Get()))
+                                {
+                                    bActive |= Effect->GetAsset()->GetPathName() == Layer.AssetPath;
+                                }
+                                Check(!bActive, FString::Printf(TEXT("Methane one-shot %s finishes"), Layer.AssetPath));
+                            }
+                        };
+                        ChainJobs.Add({Look, TEXT("methane-finished"), {{.2f, [Trigger] { Trigger(1001.); }}, {12.f, CheckFinished}},
+                            nullptr, Home, false, 12.f, 12.f, 2});
+                    }
+
                 }
                 else if (Look == TEXT("reactions"))
                 {
@@ -2083,7 +2225,7 @@ namespace
                                 for (TObjectIterator<UNiagaraComponent> It; It; ++It)
                                 {
                                     if (It->GetWorld() != World.Get() || !It->IsActive() || !It->GetAsset()
-                                        || It->GetAsset()->GetFName() != TEXT("NS_Fire_Jet")) { continue; }
+                                        || It->GetAsset()->GetFName() != TEXT("NS_Fire_Jet_Trial")) { continue; }
                                     ++Active;
                                     const FNiagaraParameterStore& Params = It->GetOverrideParameters();
                                     Check(Params.IndexOf(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Width"))) == INDEX_NONE
@@ -2586,6 +2728,7 @@ namespace
                     TEXT("packs"),
                     TEXT("reactions"),
                     TEXT("flights"),
+                    TEXT("perfectshot"),
                     TEXT("world"),
                     TEXT("load"),
                 };
