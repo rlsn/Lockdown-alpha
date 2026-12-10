@@ -111,7 +111,7 @@ bool SameObservedPresentation(const FLDObservedUnitView& A, const FLDObservedUni
         && (A.RecentHitAgePlusOneMs != 0) == (B.RecentHitAgePlusOneMs != 0) && A.RecentReaction == B.RecentReaction
         && A.RecentHitId == B.RecentHitId && A.CueFlags == B.CueFlags && A.EventCue == B.EventCue
         && (A.EventCueAgePlusOneMs != 0) == (B.EventCueAgePlusOneMs != 0)
-        && A.ContenderId == B.ContenderId && A.CreatureId == B.CreatureId && A.Level == B.Level
+        && A.ContenderId == B.ContenderId && A.CreatureId == B.CreatureId && A.LookVariant == B.LookVariant && A.Level == B.Level
         && A.MilestoneTopMask == B.MilestoneTopMask
         && A.DummyHitDamageP2 == B.DummyHitDamageP2
         && A.Health.CurrentP2 == B.Health.CurrentP2 && A.Health.MaxP2 == B.Health.MaxP2 && A.ShieldBar == B.ShieldBar
@@ -1557,7 +1557,7 @@ bool ALDVisionDirector::BeginMatch(const FLDMatchContext& InMatch, FString& Erro
         nullptr, true)) { return false; }
     int64 CampMembers = 0;
     FLDCampRoster CampRoster;
-    if (!Core->IsVFXTestMode() && !LDCamp::BuildRoster(Loaded->Get(), *Registry->GetGeometry(), CampRoster, Error)) { return false; }
+    if (!LDCamp::BuildMatchRoster(Loaded->Get(), *Registry->GetGeometry(), Core->IsVFXTestMode(), CampRoster, Error)) { return false; }
     for (int32 Camp = 0; Camp < CampRoster.Camps.Num(); ++Camp) { CampMembers += CampRoster.SlotCount(Camp); }
     // The roaming dealer is independent of the authored camp roster.
     ++CampMembers;
@@ -1803,9 +1803,17 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
             }
             Unit.Kind = ELDObservedUnitKind::CampMember;
             Unit.AuthorizedFieldMask = LDObservation::CampFields;
+            // The test field's monster dummies under infinite life show their hit numbers as its contender dummies do.
+            if (Unit.RecentHitId.IsValid() && State->LastDummyHitP2 > 0)
+            {
+                Unit.AuthorizedFieldMask |= LDObservation::DummyHitDamage;
+                Unit.DummyHitDamageP2 = State->LastDummyHitP2;
+            }
             Unit.CreatureId = CreatureId;
             Unit.CampAffix = Facts.CampAffix;
             Unit.bPeddler = Facts.bPeddler;
+            // Cosmetic only: a byte of the member's identity hash, never the identity itself.
+            Unit.LookVariant = uint8(1 + GetTypeHash(Ref.Victim.EntityId) % 255);
             Unit.CampCards = Facts.CampCards;
             Unit.CampCardElement = Facts.CampCardElement;
         }

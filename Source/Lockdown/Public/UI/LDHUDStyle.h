@@ -58,13 +58,16 @@ namespace LDHUDStyle
     {
         return Band>=CampBands-1?FLinearColor(FColor(0xE8,0x00,0x2E)).CopyWithNewOpacity(.55f):FLinearColor::Transparent;
     }
-    // The mark before a camp member's name (ELDDemoCampTier as uint8: Low 0, High 1, Boss 2, Elite 3, Ancient 4): none for Low
-    // and the Boss (its own frame says it), one star for High, two for Elite, three for Ancient (the diamond is the attribute point alone).
+    // The mark before a camp member's name (ELDDemoCampTier as uint8: Low 0, High 1, Boss 2, Elite 3, Ancient 4, Mid 5, Upper 6):
+    // none for Low and the Boss (its own frame says it); a hollow star for Mid, one star for High, a star and a hollow one for
+    // Upper, two for Elite, three for Ancient (the diamond is the attribute point alone).
     inline const TCHAR* CampTierMark(uint8 Tier)
     {
         switch(Tier)
         {
+        case 5: return TEXT("☆ ");
         case 1: return TEXT("★ ");
+        case 6: return TEXT("★☆ ");
         case 3: return TEXT("★★ ");
         case 4: return TEXT("★★★ ");
         default: return TEXT("");

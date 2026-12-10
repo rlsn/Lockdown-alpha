@@ -844,6 +844,43 @@
         "Angry_Point.fbx",
         "Stomp.fbx"
       ]
+    },
+    {
+      "id": "sketchfab-monsters",
+      "name": "Sketchfab street monsters (Biker, Gangster Dealer Musculo, Street Gangster, Thugs, Employee, Bodyguard)",
+      "author": "artrobot, EntropyNine, PropShop, DJMaesen, dotflare, Teabrew (see SketchfabMonsters/LICENSE.txt)",
+      "domains": [
+        "art"
+      ],
+      "source": {
+        "kind": "web",
+        "url": "https://sketchfab.com/",
+        "acquired": "2026-12-09"
+      },
+      "license": {
+        "name": "CC BY-NC 4.0 (biker); CC BY 4.0 (all others)",
+        "file": "SketchfabMonsters/LICENSE.txt"
+      },
+      "rights": {
+        "acquisition_cost": "free (Sketchfab download)",
+        "commercial_use": "no (biker is CC BY-NC 4.0; the other bodies are CC BY 4.0)",
+        "ai_input": "allowed",
+        "ai_training": "not evaluated",
+        "public_source_redistribution": "yes, with attribution (CC BY / CC BY-NC)",
+        "private_collaborator_sharing": "yes"
+      },
+      "storage": "tracked",
+      "adapted_paths": [
+        "Content/Lockdown/Art/Characters/biker",
+        "Content/Lockdown/Art/Characters/musculo",
+        "Content/Lockdown/Art/Characters/gangster",
+        "Content/Lockdown/Art/Characters/thug",
+        "Content/Lockdown/Art/Characters/punk",
+        "Content/Lockdown/Art/Characters/hazmat",
+        "Content/Lockdown/Art/Characters/bodyguard"
+      ],
+      "modifications": "See SourceData/Art/SketchfabMonsters/LICENSE.txt.",
+      "domain_manifest": "SourceData/Art/art_assets.json#packs/sketchfab-monsters"
     }
   ]
 }

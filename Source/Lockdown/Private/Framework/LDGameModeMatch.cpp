@@ -86,7 +86,6 @@ bool ALDGameMode::StartDemoMatch(ELDSessionReject& Reject, FString& Detail)
     }
     for (int32 Index = 0; Index < int32(ELDMatchProvider::Count); ++Index)
     {
-        if (IsVFXTestMode() && ELDMatchProvider(Index) == ELDMatchProvider::Camps) { continue; }
         const FLDMatchProviderHooks* Hooks = LDMatchProviders::Find(ELDMatchProvider(Index));
         TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("LDStart_Prepare_%s"), LDMatchProviders::Name(ELDMatchProvider(Index))));
         if (Hooks && Hooks->Prepare && !Hooks->Prepare(*this, Start, Error))

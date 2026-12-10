@@ -12,7 +12,7 @@ namespace LDModelPickingDetail
 {
     using namespace LDModelPicking;
     // Triangles per leaf: few enough that a hit skins little, enough that posing every leaf's bounds stays cheap.
-    constexpr int32 MaxLeafTriangles = 64;
+    constexpr int32 MaxLeafTriangles = 32;
     // Float rounding of posed positions, far below a pointer pixel.
     constexpr float PoseSlackCm = .1f;
 

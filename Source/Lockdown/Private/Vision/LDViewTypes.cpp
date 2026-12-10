@@ -107,6 +107,12 @@ bool IsPublicCreatureId(uint8 Id)
     case ELDDemoMonsterId::MonsterDirector:
     case ELDDemoMonsterId::MonsterFinalClient:
     case ELDDemoMonsterId::MonsterProperty:
+    case ELDDemoMonsterId::MonsterRider:
+    case ELDDemoMonsterId::MonsterDebtRunner:
+    case ELDDemoMonsterId::MonsterTout:
+    case ELDDemoMonsterId::MonsterCook:
+    case ELDDemoMonsterId::MonsterDumper:
+    case ELDDemoMonsterId::MonsterFumigator:
         return true;
     default:
         return false;
@@ -239,7 +245,7 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
         if (Kind == uint8(ELDObservedUnitKind::Contender)) { Ar << Unit.ContenderId; }
         else
         {
-            Ar << Unit.CreatureId << Unit.CampAffix << Unit.bPeddler << Unit.CampCardElement;
+            Ar << Unit.CreatureId << Unit.CampAffix << Unit.bPeddler << Unit.LookVariant << Unit.CampCardElement;
             uint8 Cards = uint8(FMath::Min(Unit.CampCards.Num(), 255));
             Ar << Cards;
             if (Ar.IsError() || Cards > LDCampGrowth::MaxCards) { return false; }
@@ -450,11 +456,11 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
     const bool bDummyHit = (Mask & DummyHitDamage) != 0;
     if (Unit.DummyHitDamageP2 < 0 || bDummyHit != (Unit.DummyHitDamageP2 > 0) || (bDummyHit && !Unit.RecentHitId.IsValid()))
     { return FailObservation(Error, TEXT("A dummy damage number requires a positive recent visible hit.")); }
-    if (Contender ? (Mask & ~uint32(DummyHitDamage)) != ContenderFields : Mask != CampFields)
+    if ((Mask & ~uint32(DummyHitDamage)) != (Contender ? ContenderFields : CampFields))
     { return FailObservation(Error, TEXT("Observed field authorization is not the complete applicable set for this unit kind.")); }
     if (Contender
         ? Unit.Presentation >= MaxPresentations || !Unit.ContenderId.IsValid() || Unit.CreatureId != 0 || Unit.Level == 0
-            || Unit.CampAffix != 0 || Unit.bPeddler || !Unit.CampCards.IsEmpty() || Unit.CampCardElement != 0
+            || Unit.CampAffix != 0 || Unit.bPeddler || Unit.LookVariant != 0 || !Unit.CampCards.IsEmpty() || Unit.CampCardElement != 0
         : Unit.Presentation != 0 || Unit.ContenderId.IsValid() || !IsPublicCreatureId(Unit.CreatureId) || Unit.Level != 0
             || Unit.CampAffix > uint8(ELDCampAffix::Audit) || (Unit.bPeddler && (Unit.CampAffix != 0 || !Unit.CampCards.IsEmpty()))
             || Unit.CampCards.Num() > LDCampGrowth::MaxCards || Unit.CampCards.Contains(uint16(0))

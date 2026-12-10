@@ -274,6 +274,11 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
     Full.Units[0].RecentHitAgePlusOneMs = 1;
     Full.Units[0].HitLook = ELDObservedHitLook::Fire;
     Full.Units[0].DummyHitDamageP2 = 6754;
+    // A test field monster dummy under infinite life carries its hit number too.
+    Full.Units[3].AuthorizedFieldMask |= LDObservation::DummyHitDamage;
+    Full.Units[3].RecentHitId = FGuid::NewGuid();
+    Full.Units[3].RecentHitAgePlusOneMs = 1;
+    Full.Units[3].DummyHitDamageP2 = 1234;
     Full.Units[0].ActionCue = ELDObservedActionCue::Cast;
     Full.Units[0].ActionCueAgeMs = 40;
     Full.Units[0].ActionCueImpactDelayMs = 300;
@@ -312,8 +317,8 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
             && Read.IncomingLocks[Index].Ability == Full.IncomingLocks[Index].Ability;
     }
     TestTrue(TEXT("Incoming locks round-trip exactly"), bLocksKept);
-    TestTrue(TEXT("Only the struck test target carries the optional damage number"),
-        Read.Units[0].DummyHitDamageP2 == 6754 && Read.Units[1].DummyHitDamageP2 == 0);
+    TestTrue(TEXT("Only the struck test targets carry the optional damage number"),
+        Read.Units[0].DummyHitDamageP2 == 6754 && Read.Units[1].DummyHitDamageP2 == 0 && Read.Units[3].DummyHitDamageP2 == 1234);
     TestTrue(TEXT("Cue flags and the own prototype flags round-trip"), Read.Units[0].CueFlags == Full.Units[0].CueFlags
         && Read.Units[1].CueFlags == 0 && Read.OwnProtoFlags == Full.OwnProtoFlags);
     TestTrue(TEXT("Coverage is the exact fixed bitmap"), Read.Footprint.CurrentBits == Full.Footprint.CurrentBits
@@ -636,7 +641,7 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
     Exact(FLDObservedUnitView::StaticStruct(), {TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("StateRevision"), TEXT("AuthorizedFieldMask"),
         TEXT("Kind"), TEXT("Presentation"), TEXT("FeetCm"), TEXT("Facing"), TEXT("ActionCue"), TEXT("ActionCueAgeMs"), TEXT("ActionCueImpactDelayMs"), TEXT("HitLook"), TEXT("RecentHitAgePlusOneMs"), TEXT("RecentHitId"), TEXT("HitFlags"), TEXT("ActionAbility"), TEXT("ActionCast"), TEXT("ContenderId"), TEXT("CreatureId"),
         TEXT("Level"), TEXT("MilestoneTopMask"), TEXT("Health"), TEXT("DummyHitDamageP2"), TEXT("ShieldBar"), TEXT("MomentumBar"), TEXT("ActionComboStep"), TEXT("Statuses"), TEXT("Actives"),
-        TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"), TEXT("CampCards"), TEXT("CampCardElement"),
+        TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"), TEXT("LookVariant"), TEXT("CampCards"), TEXT("CampCardElement"),
         TEXT("CueFlags"), TEXT("EmpowerReady"), TEXT("EventCue"), TEXT("EventCueAgePlusOneMs"), TEXT("RecentCleanseAgePlusOneMs")});
     Exact(FLDObservedHitReceipt::StaticStruct(), {TEXT("MatchGeneration"), TEXT("ObserverLife"), TEXT("Generation"),
         TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("HitId"), TEXT("OccurredAtMs"), TEXT("HitLook"), TEXT("HitFlags")});
@@ -1491,6 +1496,48 @@ bool FLDDemoVisionActionCueTest::RunTest(const FString& Parameters)
     }
     TestFalse(TEXT("The two camp tiers look different"), ULDHumanoidVisualComponent::MonsterTint(uint8(ELDDemoMonsterId::MonsterScavenger))
         .Equals(ULDHumanoidVisualComponent::MonsterTint(uint8(ELDDemoMonsterId::MonsterGuardian)), .05f));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionCampLookVariantTest, "Lockdown.Rules.DemoVision.CampLookVariants",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDDemoVisionCampLookVariantTest::RunTest(const FString& Parameters)
+{
+    // A crowd of one creature must read apart from a top-down camera: members differ in head dye and build.
+    for (const ELDDemoMonsterId Monster : {ELDDemoMonsterId::MonsterScavenger, ELDDemoMonsterId::MonsterGuardian, ELDDemoMonsterId::MonsterAdvisor})
+    {
+        FLinearColor Dye;
+        FVector Scale;
+        ULDHumanoidVisualComponent::MonsterVariant(uint8(Monster), 0, Dye, Scale);
+        TestTrue(TEXT("Variant 0 keeps the source look"), Dye.A == 0.f && Scale.Equals(FVector::OneVector));
+        TSet<uint32> Dyes;
+        float MinBuild = 2.f, MaxBuild = 0.f, MinHeight = 2.f, MaxHeight = 0.f;
+        for (int32 Variant = 1; Variant <= 255; ++Variant)
+        {
+            ULDHumanoidVisualComponent::MonsterVariant(uint8(Monster), uint8(Variant), Dye, Scale);
+            Dyes.Add(GetTypeHash(Dye.ToFColor(false)));
+            TestTrue(TEXT("Build is the same across the ground plane"), FMath::IsNearlyEqual(Scale.X, Scale.Y));
+            MinBuild = FMath::Min(MinBuild, float(Scale.X)); MaxBuild = FMath::Max(MaxBuild, float(Scale.X));
+            MinHeight = FMath::Min(MinHeight, float(Scale.Z)); MaxHeight = FMath::Max(MaxHeight, float(Scale.Z));
+        }
+        TestTrue(*FString::Printf(TEXT("Creature %d members wear at least six head looks (%d)"), int32(Monster), Dyes.Num()), Dyes.Num() >= 6);
+        TestTrue(*FString::Printf(TEXT("Creature %d builds span about ±30%% (%.2f..%.2f)"), int32(Monster), MinBuild, MaxBuild),
+            MinBuild <= .75f && MaxBuild >= 1.25f && MinBuild >= .70f && MaxBuild <= 1.30f);
+        // Tier bodies stand 13 cm apart (168..233 cm): ±2.5% keeps neighbouring tiers from overlapping.
+        TestTrue(*FString::Printf(TEXT("Creature %d heights stay within ±2.5%% so the tiers still read by height (%.3f..%.3f)"), int32(Monster), MinHeight, MaxHeight),
+            MinHeight >= .975f && MaxHeight <= 1.025f);
+    }
+    FLinearColor Dye;
+    FVector Scale;
+    ULDHumanoidVisualComponent::MonsterVariant(uint8(ELDDemoMonsterId::MonsterDean), 77, Dye, Scale);
+    TestTrue(TEXT("The Boss never varies"), Dye.A == 0.f && Scale.Equals(FVector::OneVector));
+    FString Error;
+    FLDObservedUnitView Contender = ContenderUnit();
+    Contender.LookVariant = 7;
+    TestFalse(TEXT("A contender carries no camp look variant"), LDObservation::ValidateUnit(Contender, Error));
+    FLDObservedUnitView Member = CampUnit();
+    Member.LookVariant = 200;
+    TestTrue(TEXT("A camp member may carry its look variant: ") + Error, LDObservation::ValidateUnit(Member, Error));
     return true;
 }
 

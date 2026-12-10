@@ -70,7 +70,7 @@ struct FLDBuildPrimitivesAccess
     static TMap<TWeakObjectPtr<ALDCharacter>, FLDBodyCombatState>& Bodies(ALDCombatDirector& Driver) { return Driver.Bodies; }
     static TMap<FGuid, FLDCombatEntityRecord>& Records(ALDCombatDirector& Driver) { return Driver.Records; }
     static bool StartLeap(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs,
-        int64 NowMs, FString& Error) { return Driver.StartLeap(Body, Actor, To, DurationMs, NowMs, Error); }
+        int64 NowMs, FString& Error, int64 ReturnMs=0) { return Driver.StartLeap(Body, Actor, To, DurationMs, NowMs, Error, ReturnMs); }
     static TArray<FLDCombatHit>& PendingHits(ALDCombatDirector& Driver) { return Driver.PendingHits; }
     static int64 NextDueMs(const ALDCombatDirector& Driver, int64 NowMs) { return Driver.NextDueMs(NowMs); }
     static auto& Flings(ALDCombatDirector& Driver) { return Driver.Flings; }
@@ -321,6 +321,8 @@ struct FLDBuildPrimitivesAccess
         Life.MotionBody = Body;
         Life.MotionStreamId = FGuid::NewGuid();
     }
+    static void BindMotionWorld(ULDMapRegistry& Registry)
+    { Registry.WorldRevision = {TEXT("motion_fixture"), 1, 1}; }
     static bool BagRiders(ALDCombatDirector& Driver, FLDCombatBag& Bag, const FLDCombatHit& Hit, int64 NowMs, FString& Error)
     { return Driver.OwnBagRiders(Bag, Hit, NowMs, Error); }
     static bool StartChain(ALDCombatDirector& Driver, const FLDCombatHit& Payload, const FLDCombatBodyRef& First, const FVector& FirstFoot,
@@ -4365,6 +4367,7 @@ bool LDTestRunSwapMotionRebase(FAutomationTestBase& Test, bool bLeap)
     // One authority step whose Motion phase sends a still batch from where the body stands (Out). With bRebase a refused
     // batch is followed by the rebase and a second batch (Rebased) in the same phase, so the step still covers the body.
     auto* Registry = World->GetSubsystem<ULDMapRegistry>();
+    FLDBuildPrimitivesAccess::BindMotionWorld(*Registry);
     int64 EndMs = 0;
     FString StepErr, RebaseErr;
     const auto StillBatch = [&]()
@@ -4412,10 +4415,12 @@ bool LDTestRunSwapMotionRebase(FAutomationTestBase& Test, bool bLeap)
     {
         // The release starts the leap inside an Effects phase and the director moves the body along the arc in that phase and
         // the following ones; every next step's native batch then starts from the arc's foot.
+        auto* NativeMove = CastChecked<ULDCharacterMovementComponent>(Move);
+        NativeMove->bRunPhysicsWithNoController = true;
         FString LeapErr;
         const FVector From = Move->GetActorFeetLocation();
         constexpr int64 StepMs = 30, ArcDurationMs = 300;
-        const auto ArcStep = [&](bool bStart, ELDCommitReject& Motion)
+        const auto ArcStep = [&](bool bStart, ELDCommitReject& Motion, int64 ReturnMs=0)
         {
             EndMs += StepMs;
             World->Tick(LEVELTICK_TimeOnly, .035f);
@@ -4428,15 +4433,16 @@ bool LDTestRunSwapMotionRebase(FAutomationTestBase& Test, bool bLeap)
             return Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [&](const FLDGameplayWritePermit& Permit)
                 {
                     Mode->Lives[Ref.Victim.EntityId].NativeMotion.Reset();
-                    Motion = Mode->CompleteNativeMotion(Mode->AuthorityStep, Ref, Permit, StillBatch());
-                    return true;
+                    const bool bMoved = NativeMove->AdvanceAuthorityMovement(Mode->AuthorityStep, Ref, FVector::ZeroVector, Permit, StepErr);
+                    Motion = bMoved ? ELDCommitReject::None : ELDCommitReject::GeometryUnavailable;
+                    return bMoved;
                 }, StepErr)
                 && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Actions, [](const FLDGameplayWritePermit&) { return true; }, StepErr)
                 && Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Effects, [&](const FLDGameplayWritePermit&)
                     {
                         const int64 Now = Mode->GetAuthorityNowMs();
-                        return (!bStart || FLDBuildPrimitivesAccess::StartLeap(*Driver, State, *Body, From + FVector(400., 0., 0.), ArcDurationMs, Now,
-                            LeapErr)) && FLDBuildPrimitivesAccess::AdvanceLibrary(*Driver, Now, LeapErr);
+                        return (!bStart || FLDBuildPrimitivesAccess::StartLeap(*Driver, State, *Body, Move->GetActorFeetLocation() + FVector(400., 0., 0.), ArcDurationMs, Now,
+                            LeapErr, ReturnMs)) && FLDBuildPrimitivesAccess::AdvanceLibrary(*Driver, Now, LeapErr);
                     }, StepErr)
                 && Mode->FinishAuthorityStep(*Driver, StepErr);
         };
@@ -4456,6 +4462,26 @@ bool LDTestRunSwapMotionRebase(FAutomationTestBase& Test, bool bLeap)
         const bool bRanAfterLanding = ArcStep(false, Motion);
         bGood &= Test.TestTrue(TEXT("The first step after landing commits without another rebase: ") + StepErr + LeapErr,
             bRanAfterLanding && Motion == ELDCommitReject::None);
+        const FVector ReturnFrom = Move->GetActorFeetLocation();
+        bGood &= Test.TestTrue(TEXT("A returning leap starts: ") + StepErr + LeapErr,
+            ArcStep(true, Motion, ArcDurationMs) && Motion == ELDCommitReject::None);
+        for (int32 Index = 0; Index <= 2 * ArcDurationMs / StepMs; ++Index)
+        {
+            Motion = ELDCommitReject::GeometryUnavailable;
+            const bool bRan = ArcStep(false, Motion);
+            bGood &= Test.TestTrue(FString::Printf(TEXT("Returning leap step %d commits across landing and immediate takeoff: "), Index)
+                + StepErr + LeapErr, bRan && Motion == ELDCommitReject::None);
+            if (!bRan || Motion != ELDCommitReject::None) { return false; }
+            bGood &= Test.TestEqual(TEXT("Recorded support agrees with the body after the leap's effects"),
+                Mode->Lives[Ref.Victim.EntityId].MotionGrounded,
+                Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor());
+            bGood &= Test.TestTrue(TEXT("Recorded foot agrees with the body after the leap's effects"),
+                Mode->Lives[Ref.Victim.EntityId].MotionLastFoot.Equals(Move->GetActorFeetLocation(), .000001));
+        }
+        bGood &= Test.TestTrue(TEXT("The returning leap ends walking at its origin with matching recorded support"),
+            Move->IsMovingOnGround() && Mode->Lives[Ref.Victim.EntityId].MotionGrounded
+            && Move->GetActorFeetLocation().Equals(ReturnFrom, .01)
+            && Mode->Lives[Ref.Victim.EntityId].MotionLastFoot.Equals(Move->GetActorFeetLocation(), .000001));
         return bGood;
     }
     Body->SetActorLocation(Body->GetActorLocation() + FVector(300., 0., 0.), false, nullptr, ETeleportType::TeleportPhysics);
@@ -10029,8 +10055,18 @@ bool FLDCampCardsTest::RunTest(const FString& Parameters)
     bool bGood = TestTrue(TEXT("Low and Boss spawns carry no cards; the others carry some"),
         LDCampGrowth::CardCount(Params, ELDDemoCampTier::Low) == 0 && LDCampGrowth::CardCount(Params, ELDDemoCampTier::Boss) == 0
         && LDCampGrowth::CardCount(Params, ELDDemoCampTier::High) > 0 && LDCampGrowth::CardCount(Params, ELDDemoCampTier::Elite) > 0
-        && LDCampGrowth::CardCount(Params, ELDDemoCampTier::Ancient) > 0);
-    for (const ELDDemoCampTier Tier : {ELDDemoCampTier::High, ELDDemoCampTier::Elite, ELDDemoCampTier::Ancient})
+        && LDCampGrowth::CardCount(Params, ELDDemoCampTier::Ancient) > 0 && LDCampGrowth::CardCount(Params, ELDDemoCampTier::Upper) > 0);
+    {
+        // Each tier reads its own CAMP.<Tier>Cards.
+        FLDDemoContentParameters Distinct;
+        Distinct.CampMidCards = 1; Distinct.CampHighCards = 2; Distinct.CampUpperCards = 3; Distinct.CampEliteCards = 4; Distinct.CampAncientCards = 5;
+        bGood &= TestTrue(TEXT("Mid, High, Upper, Elite and Ancient spawns carry their own tier's card count"),
+            LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::Low) == 0 && LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::Mid) == 1
+            && LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::High) == 2 && LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::Upper) == 3
+            && LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::Elite) == 4 && LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::Ancient) == 5
+            && LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::Boss) == 0);
+    }
+    for (const ELDDemoCampTier Tier : {ELDDemoCampTier::High, ELDDemoCampTier::Upper, ELDDemoCampTier::Elite, ELDDemoCampTier::Ancient})
     {
         const int32 Count = LDCampGrowth::CardCount(Params, Tier);
         TSet<FName> FirstDraws;

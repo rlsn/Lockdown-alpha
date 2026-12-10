@@ -261,10 +261,7 @@ bool ALDGameMode::KillCauseOf(const FLDCommittedDeath& Fact, ELDKillCause& OutCa
             if (Error.IsEmpty()) { Error = TEXT("A camp kill has no recorded monster definition."); }
             return false;
         }
-        OutCause = Monster->Tier == ELDDemoCampTier::Boss ? ELDKillCause::Boss
-            : Monster->Tier == ELDDemoCampTier::Ancient ? ELDKillCause::CampAncient
-            : Monster->Tier == ELDDemoCampTier::Elite ? ELDKillCause::CampElite
-            : Monster->Tier == ELDDemoCampTier::High ? ELDKillCause::CampHigh : ELDKillCause::CampLow;
+        OutCause = LDCapture::CampKillCause(Monster->Tier);
     }
     Error.Reset();
     return true;
@@ -989,15 +986,16 @@ bool ALDGameMode::SpawnInitialContenders(const FLDGameplayWritePermit& Permit, F
         }
         NotifyLife(Body, ELDLifeChange::Joined, Revision, AuthorityNowMs);
     }
-    // At a direct field start these Joined facts precede the first Motion boundary.
-    if (IsVFXTestMode()) { return CaptureReducer.CloseBoundary(AuthorityNowMs, Error); }
-    // The camps populate the world after every contender stands; a refusal aborts this start explicitly.
+    // The camps populate the world after every contender stands; a refusal aborts this start explicitly. In the test field
+    // they are its monster dummies.
     if (!Camps)
     {
         Error = TEXT("The initial world has no camp owner for this match.");
         return false;
     }
     if (!Camps->SpawnInitialCamps(Permit, Error)) { return false; }
+    // At a direct field start these Joined facts precede the first Motion boundary.
+    if (IsVFXTestMode()) { return CaptureReducer.CloseBoundary(AuthorityNowMs, Error); }
     Error.Reset();
     return true;
 }

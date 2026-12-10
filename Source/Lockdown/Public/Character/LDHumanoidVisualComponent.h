@@ -38,10 +38,13 @@ public:
     static FLinearColor ContenderTint(uint8 Slot);
     // Camp NPC clothing; never one of the contender tints.
     static FLinearColor MonsterTint(uint8 CreatureId);
+    // A camp member's cosmetic variant (FLDObservedUnitView::LookVariant): the dye its head-dye material slots take (alpha
+    // 0 = the source look) and its body scale (x/y build, z height). The Boss and variant 0 keep the base look.
+    static void MonsterVariant(uint8 CreatureId, uint8 LookVariant, FLinearColor& Dye, FVector& BodyScale);
     // Contender look: the catalog's seat body in the roster-slot tint.
     void ApplyPalette(uint8 Slot);
-    // Camp NPC look (APP_SPEC 1.1): the catalog's body of the camp tier (discipline monitor, PE teacher) in its tint.
-    void ApplyMonsterLook(uint8 CreatureId);
+    // Camp NPC look (APP_SPEC 1.1): the catalog's body of the camp tier, varied by its cosmetic LookVariant (MonsterVariant).
+    void ApplyMonsterLook(uint8 CreatureId, uint8 LookVariant = 0);
 #if WITH_EDITOR
     void ApplyEditorPreview(const FLDArtCharacter& Look, const FLinearColor& Identity);
 #endif
@@ -181,6 +184,8 @@ private:
     ELDArtAnim Clip = ELDArtAnim::Count;
     double Clock = 0, ActionOnset = 0, AppearAt = -1, FallAt = -1, HitOnset = -1, KnockbackAt = -1, ConfirmOnset = -1, RetractAt = -1;
     float HalfHeight = 0, HeightCm = 0, ActionImpactSeconds = LDBodyMotion::StrikeAt;
+    // A camp variant's horizontal build: its run stride is that many times the authored one.
+    float StrideScale = 1.f;
     float ConfirmStopSeconds = 0, ConfirmSparkScale = 0, HoldSeconds = -1, RetractFrom = 0, RetractImpact = LDBodyMotion::StrikeAt;
     float VisualYaw = 0, LeanPitch = 0, LeanRoll = 0;
     FVector PreviousVelocity = FVector::ZeroVector;
@@ -236,6 +241,7 @@ private:
     int64 LatestHitAtMs = 0;
     TArray<FGuid, TInlineAllocator<16>> SeenHitIds;
     uint8 LookSlot = MAX_uint8, LookCreature = 0;
+    uint8 LookVariant = 0;
     bool bCueSeen = false, bFlashing = false, bHitSeen = false, bVisualPoseInitialized = false, bKnockback = false;
     struct FPendingImpact
     {

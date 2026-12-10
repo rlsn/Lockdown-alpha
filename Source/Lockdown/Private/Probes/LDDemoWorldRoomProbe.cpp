@@ -33,6 +33,7 @@
 #include "Development/LDDemoContentCatalog.h"
 #include "Navigation/LDDemoNavigationSystem.h"
 #include "Region/LDMapRegistry.h"
+#include "World/LDCampDirector.h"
 #include "Containers/Ticker.h"
 #include "Dom/JsonObject.h"
 #include "Engine/NetConnection.h"
@@ -605,6 +606,10 @@ struct FPracticeRoomProbe
     bool bSawOwnBlood = false, bSawTargetBlood = false, bDeathPairScreenshotRequested = false;
     int64 IncomingBefore = 0, OutgoingBefore = 0;
     double FirstAttackAt = -1., AllDeathDecalsAt = -1.;
+    int32 MonsterStep = 0, MonsterCamp = INDEX_NONE;
+    double MonsterDeadline = 0., MonsterDeathAt = 0., MonsterArrivedAt = 0., NextMonsterOrder = 0.;
+    bool bMonsterEngaged = false, bMonsterStruck = false, bMonsterAttackCue = false, bMonsterCastCue = false;
+    bool bMonsterShotRequested = false, bMonstersChecked = false;
 
     bool IsHost() const { return Role == TEXT("Host"); }
     bool IsCaster() const { return Role == TEXT("Client1"); }
@@ -795,6 +800,132 @@ struct FPracticeRoomProbe
         return !FPlatformProperties::RequiresCookedData()
             || (!PC.ToggleDevTestMenu() && PC.RootUI->ActiveMainPanel() != ELDUIMainPanel::DevTest);
     }
+    // App Spec §8 (host only): one monster dummy per camp species stands at its home; the nearest one, provoked, chases and
+    // strikes back, dies and stands again after the test dummies' wait. With -LDPracticeCapture the host then walks into
+    // the grid for PracticeMonsters.png. False only once End reported a failure; bMonstersChecked when done.
+    bool CheckMonsterDummies(ALDPlayerController& PC, double Now)
+    {
+        UWorld* World = PC.GetWorld();
+        auto* Mode = World->GetAuthGameMode<ALDVFXTestGameMode>();
+        const ALDCampDirector* Camps = Mode ? Mode->Camps.Get() : nullptr;
+        const FLDCampMatchState* State = Camps ? &Camps->GetState() : nullptr;
+        if (!State || !State->IsActive() || !PC.GetPawn()) { return End(false, TEXT("The test field has no monster dummies.")); }
+        if (Now >= MonsterDeadline && MonsterStep > 0) { return End(false, FString::Printf(TEXT("Monster dummy step %d timed out."), MonsterStep)); }
+        const FVector Here = PC.GetPawn()->GetActorLocation();
+        if (MonsterStep == 0)
+        {
+            if (Camps->HasPendingInitialCamps()) { return true; }
+            TSharedPtr<const FLDDemoContentSnapshot> Content;
+            FString Error;
+            if (!LDDemoEntry::LoadRuntimeContent(Content, Error)) { return End(false, Error); }
+            TSet<FName> Species;
+            for (const FLDDemoMonsterDefinition& Monster : Content->Get().Monsters)
+            {
+                if (Monster.Tier != ELDDemoCampTier::Boss) { Species.Add(FName(*Monster.Id)); }
+            }
+            TArray<TSharedPtr<FJsonValue>> Names;
+            for (int32 Camp = 0; Camp < State->NumCamps(); ++Camp)
+            {
+                const FLDCampSpec& Spec = State->GetRoster()->Camps[Camp];
+                const FLDCampGroupState& Group = *State->FindCamp(Camp);
+                ALDCharacter* Body = nullptr;
+                if (Group.Members.Num() != 1 || !Group.Members[0].bAlive || Group.SelectedSpecies != TArray<FName>{Spec.MonsterId}
+                    || Mode->ResolveBody(Mode->GetMatchContext(), Group.Members[0].Body, Body) != ELDCommitReject::None || !Body
+                    || FVector::Dist2D(Body->GetActorLocation(), Spec.AnchorCm) > 300. || Species.Remove(Spec.MonsterId) != 1)
+                { return End(false, FString::Printf(TEXT("Monster dummy %s is not one living body of its species at home."), *Spec.CampId.ToString())); }
+                Names.Add(MakeShared<FJsonValueString>(Spec.MonsterId.ToString()));
+                if (MonsterCamp == INDEX_NONE || FVector::DistSquared2D(Here, Spec.AnchorCm)
+                    < FVector::DistSquared2D(Here, State->GetRoster()->Camps[MonsterCamp].AnchorCm)) { MonsterCamp = Camp; }
+            }
+            if (!Species.IsEmpty() || State->NumCamps() == 0) { return End(false, TEXT("A camp species has no monster dummy.")); }
+            Report->SetArrayField(TEXT("monster_dummies"), Names);
+            Report->SetStringField(TEXT("monster_target"), State->GetRoster()->Camps[MonsterCamp].MonsterId.ToString());
+            MonsterStep = 1;
+            MonsterDeadline = Now + 90.;
+        }
+        const FLDCampSpec& Spec = State->GetRoster()->Camps[MonsterCamp];
+        const FLDCampMemberState& Member = State->FindCamp(MonsterCamp)->Members[0];
+        if (MonsterStep == 1)
+        {
+            bMonsterEngaged |= Member.bAlive && Member.Brain.Phase == ELDCampBrainPhase::Engaged;
+            bMonsterStruck |= bMonsterEngaged && PC.OwnerState.Hp < PC.OwnerState.MaxHp;
+            const FLDObservedUnitView* Target = nullptr;
+            if (const auto* Relay = PC.LocalView())
+            {
+                const auto Read = Relay->ReadObservedFrame();
+                for (int32 Index = 0; Read.Frame && Index < Read.Frame->Units.Num(); ++Index)
+                {
+                    const FLDObservedUnitView& U = Read.Frame->Units[Index];
+                    if (U.Kind != ELDObservedUnitKind::CampMember || U.CreatureId != Spec.CreatureId) { continue; }
+                    if (!Target || FVector::DistSquared2D(U.FeetCm, Spec.AnchorCm) < FVector::DistSquared2D(Target->FeetCm, Spec.AnchorCm)) { Target = &U; }
+                }
+            }
+            if (Target)
+            {
+                bMonsterAttackCue |= Target->ActionCue == ELDObservedActionCue::Attack;
+                bMonsterCastCue |= Target->ActionCue == ELDObservedActionCue::Cast;
+            }
+            if (!Member.bAlive)
+            {
+                if (!bMonsterEngaged || !bMonsterAttackCue)
+                { return End(false, TEXT("The provoked monster dummy died without chasing and striking back.")); }
+                PC.StopCombatAndOrders();
+                MonsterDeathAt = Now;
+                MonsterStep = 2;
+                return true;
+            }
+            if (Now >= NextMonsterOrder)
+            {
+                NextMonsterOrder = Now + 1.;
+                if (Target) { PC.Navigation->AttackUnit(Target->Handle, Target->ObservationEpoch); }
+                else { PC.Navigation->Navigate(Spec.AnchorCm); }
+            }
+            return true;
+        }
+        if (MonsterStep == 2)
+        {
+            if (!Member.bAlive) { return true; }
+            const double Respawn = Now - MonsterDeathAt;
+            if (Member.Life != 2 || Respawn < 2.5 || Respawn > 8.)
+            { return End(false, FString::Printf(TEXT("The monster dummy stood again as life %u after %.2f s."), Member.Life, Respawn)); }
+            Report->SetBoolField(TEXT("monster_engaged"), bMonsterEngaged);
+            Report->SetBoolField(TEXT("monster_attack_cue"), bMonsterAttackCue);
+            Report->SetBoolField(TEXT("monster_cast_cue"), bMonsterCastCue);
+            Report->SetBoolField(TEXT("monster_struck_host"), bMonsterStruck);
+            Report->SetNumberField(TEXT("monster_respawn_s"), Respawn);
+            Report->SetBoolField(TEXT("monster_respawned"), true);
+            MonsterStep = FParse::Param(FCommandLine::Get(), TEXT("LDPracticeCapture")) ? 3 : 4;
+            MonsterArrivedAt = 0;
+        }
+        if (MonsterStep == 3)
+        {
+            // The middle of the grid: the Mid and High columns' middle row.
+            const FLDCampSpec& First = State->GetRoster()->Camps[0];
+            const FVector Centre(First.AnchorCm.X + 2.5 * LDCamp::TestFieldColumnSpacingCm, First.AnchorCm.Y + LDCamp::TestFieldRowSpacingCm,
+                First.AnchorCm.Z);
+            const FString Shot = FPaths::Combine(Output, TEXT("PracticeMonsters.png"));
+            if (MonsterArrivedAt == 0.)
+            {
+                if (FVector::Dist2D(Here, Centre) > 300.)
+                {
+                    if (Now >= NextMonsterOrder) { NextMonsterOrder = Now + 2.; PC.Navigation->Navigate(Centre); }
+                    return true;
+                }
+                MonsterArrivedAt = Now;
+            }
+            if (Now - MonsterArrivedAt < 1.5) { return true; }
+            if (!bMonsterShotRequested)
+            {
+                FScreenshotRequest::RequestScreenshot(Shot, true, false, false, FIntRect(), true);
+                bMonsterShotRequested = true;
+            }
+            if (!FPaths::FileExists(Shot)) { return true; }
+            Report->SetStringField(TEXT("monster_screenshot"), Shot);
+            MonsterStep = 4;
+        }
+        bMonstersChecked = MonsterStep == 4;
+        return true;
+    }
 
     bool Tick()
     {
@@ -918,6 +1049,11 @@ struct FPracticeRoomProbe
             Mark(TEXT("Menu"));
         }
         if (!All(TEXT("Menu"))) { return true; }
+        if (IsHost() && !bMonstersChecked)
+        {
+            if (!CheckMonsterDummies(*PC, Now)) { return false; }
+            if (!bMonstersChecked) { return true; }
+        }
         ELDGrowthReason Reason;
         if (!Lobby.bVFXDummyInfiniteHealth)
         {

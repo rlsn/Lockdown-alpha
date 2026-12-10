@@ -44,17 +44,24 @@
 
 namespace
 {
+// The Elite and Ancient species (advisor, auditor..property), and the Upper species.
+bool EliteOrAncientCreature(uint8 Id)
+{return Id==uint8(ELDDemoMonsterId::MonsterAdvisor)||(Id>=uint8(ELDDemoMonsterId::MonsterAuditor)&&Id<=uint8(ELDDemoMonsterId::MonsterProperty));}
+bool UpperCreature(uint8 Id)
+{return Id==uint8(ELDDemoMonsterId::MonsterCook)||Id==uint8(ELDDemoMonsterId::MonsterDumper)||Id==uint8(ELDDemoMonsterId::MonsterFumigator);}
 // Anchor height above the presented body centre, clear of the head and its status markers. The proxy draws the
 // high-tier camp body larger, so its label sits higher; the own body's bars sit at a contender label's height.
 double WorldLabelHeadroomCm(const LDWorldLabels::FLabel& Label)
 {return Label.bContender?120.:Label.CreatureId==uint8(ELDDemoMonsterId::MonsterDean)?175.
-    :(Label.CreatureId==uint8(ELDDemoMonsterId::MonsterAdvisor)||Label.CreatureId>=uint8(ELDDemoMonsterId::MonsterAuditor))?160.
-    :(Label.CreatureId==uint8(ELDDemoMonsterId::MonsterGuardian)||Label.CreatureId==uint8(ELDDemoMonsterId::MonsterAgent)||Label.CreatureId==uint8(ELDDemoMonsterId::MonsterGuard))?150.:120.;}
+    :EliteOrAncientCreature(Label.CreatureId)?160.
+    :(Label.CreatureId==uint8(ELDDemoMonsterId::MonsterGuardian)||Label.CreatureId==uint8(ELDDemoMonsterId::MonsterAgent)||Label.CreatureId==uint8(ELDDemoMonsterId::MonsterGuard)
+        ||UpperCreature(Label.CreatureId))?150.:120.;}
 constexpr double OwnBarsHeadroomCm=120.;
 // #328 §1.1: LoL-style overhead bar dimensions & palette at 1080p reference.
 constexpr float WorldLabelCullMargin=180.f;
 constexpr float ContenderBarWidth=108.f,ContenderBarHeight=12.f,ContenderMomentumHeight=4.f;
 constexpr float CampLowHighWidth=74.f,CampLowHighHeight=8.f;
+constexpr float CampUpperWidth=89.f,CampUpperHeight=9.f;
 constexpr float CampEliteWidth=104.f,CampEliteHeight=10.f;
 constexpr float CampBossWidth=156.f,CampBossHeight=14.f;
 constexpr float WorldBadgeSide=22.f,WorldBadgeGap=4.f,WorldRowGap=2.f;
@@ -69,8 +76,10 @@ FVector2f WorldBarDimensions(const LDWorldLabels::FLabel& Label)
     if(Label.CampTier==int8(ELDDemoCampTier::Boss)||Label.CreatureId==uint8(ELDDemoMonsterId::MonsterDean))
     {return FVector2f(CampBossWidth,CampBossHeight);}
     if(Label.CampTier==int8(ELDDemoCampTier::Elite)||Label.CampTier==int8(ELDDemoCampTier::Ancient)
-        ||Label.CreatureId==uint8(ELDDemoMonsterId::MonsterAdvisor)||Label.CreatureId>=uint8(ELDDemoMonsterId::MonsterAuditor))
+        ||EliteOrAncientCreature(Label.CreatureId))
     {return FVector2f(CampEliteWidth,CampEliteHeight);}
+    if(Label.CampTier==int8(ELDDemoCampTier::Upper)||UpperCreature(Label.CreatureId))
+    {return FVector2f(CampUpperWidth,CampUpperHeight);}
     return FVector2f(CampLowHighWidth,CampLowHighHeight);
 }
 

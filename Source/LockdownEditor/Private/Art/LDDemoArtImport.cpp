@@ -418,9 +418,10 @@ namespace
         const TArray<TSharedPtr<FJsonValue>>* Seats = nullptr;
         const TArray<TSharedPtr<FJsonValue>>* Monsters = nullptr;
         if (!Json->TryGetArrayField(TEXT("seats"), Seats) || Seats->Num() != LDArt::SeatCount
-            || !Json->TryGetArrayField(TEXT("monsters"), Monsters) || Monsters->Num() != 4)
+            || !Json->TryGetArrayField(TEXT("monsters"), Monsters) || Monsters->Num() != LDArt::MonsterLookCount)
         {
-            return ArtFail(Error, TEXT("art_assets.json needs six seats, the Low and High camp tiers, the Boss and the Elite tier."));
+            return ArtFail(Error, FString::Printf(TEXT("art_assets.json needs %d seats and %d camp looks (LDArt::MonsterLooks)."),
+                LDArt::SeatCount, LDArt::MonsterLookCount));
         }
         for (const TSharedPtr<FJsonValue>& Seat : *Seats)
         {
@@ -428,19 +429,17 @@ namespace
             if (!Seat->TryGetString(Character)) { return ArtFail(Error, TEXT("Every seat names a character.")); }
             Out.Seats.Add(Character);
         }
-        const TPair<const TCHAR*, ELDDemoMonsterId> Tiers[] = {
-            {TEXT("monster_scavenger"), ELDDemoMonsterId::MonsterScavenger}, {TEXT("monster_guardian"), ELDDemoMonsterId::MonsterGuardian},
-            {TEXT("monster_dean"), ELDDemoMonsterId::MonsterDean}, {TEXT("monster_advisor"), ELDDemoMonsterId::MonsterAdvisor} };
         for (int32 Index = 0; Index < Monsters->Num(); ++Index)
         {
+            const LDArt::FMonsterLookSlot& Slot = LDArt::MonsterLooks[Index];
             const TSharedPtr<FJsonObject>* Look = nullptr;
             FString Creature, Character;
             if (!(*Monsters)[Index]->TryGetObject(Look) || !(*Look)->TryGetStringField(TEXT("creature"), Creature)
-                || !Creature.Equals(Tiers[Index].Key, ESearchCase::CaseSensitive) || !(*Look)->TryGetStringField(TEXT("character"), Character))
+                || !Creature.Equals(Slot.Creature, ESearchCase::CaseSensitive) || !(*Look)->TryGetStringField(TEXT("character"), Character))
             {
-                return ArtFail(Error, FString::Printf(TEXT("Camp tier look %d must be %s with a character."), Index, Tiers[Index].Key));
+                return ArtFail(Error, FString::Printf(TEXT("Camp look %d must be %s with a character."), Index, Slot.Creature));
             }
-            Out.Monsters.Add({uint8(Tiers[Index].Value), Character});
+            Out.Monsters.Add({uint8(Slot.Id), Character});
         }
         return true;
     }
@@ -1349,6 +1348,22 @@ namespace
         return true;
     }
 
+    // A skinned body or garment whose base material lacks the skeletal-mesh usage cooks without its GPU-skin shaders and
+    // draws black in a packaged build, though the editor compiles the usage on demand and looks right.
+    bool ArtCheckSkinnedUsage(const TArray<FSkeletalMaterial>& Slots, const FString& Owner, FString& Error)
+    {
+        for (const FSkeletalMaterial& Slot : Slots)
+        {
+            const UMaterial* Base = Slot.MaterialInterface ? Slot.MaterialInterface->GetMaterial() : nullptr;
+            if (!Base || !Base->GetUsageByFlag(MATUSAGE_SkeletalMesh))
+            {
+                return ArtFail(Error, FString::Printf(TEXT("%s slot %s material %s is not marked for skeletal meshes; a packaged build draws it black."),
+                    *Owner, *Slot.MaterialSlotName.ToString(), Base ? *Base->GetPathName() : TEXT("<none>")));
+            }
+        }
+        return true;
+    }
+
     bool ArtReadAuthored(const FArtCharacterSpec& Spec, FLDArtCharacter& Body, TArray<UObject*>* Assets, FString& Error)
     {
         const FString Folder = FString(ArtCharacterRoot) + Spec.Id;
@@ -1356,7 +1371,7 @@ namespace
         USkeletalMesh* Mesh = ArtLoadAuthored<USkeletalMesh>(Folder, Spec.Mesh);
         if (!Mesh || !Mesh->GetSkeleton()) { return ArtFail(Error, FString::Printf(TEXT("Authored body %s has no mesh %s with a skeleton%s"), *Spec.Id, *Spec.Mesh, *Hint)); }
         if (!Spec.Source.IsEmpty() && !ArtImportedFromCurrentBytes(Mesh->GetAssetImportData(), Spec.Source, Mesh->GetPathName(), Error)) { return false; }
-        if (!ArtCheckAuthoredMaterials(Mesh->GetMaterials(), Folder, Spec.Id, Error)) { return false; }
+        if (!ArtCheckAuthoredMaterials(Mesh->GetMaterials(), Folder, Spec.Id, Error) || !ArtCheckSkinnedUsage(Mesh->GetMaterials(), Spec.Id, Error)) { return false; }
         if (Assets)
         {
             for (int32 LOD = 0; LOD < Mesh->GetLODNum(); ++LOD) { Mesh->GetLODInfo(LOD)->bAllowCPUAccess = true; }
@@ -1406,7 +1421,8 @@ namespace
             if (Want.bSkinned)
             {
                 Part.SkinnedMesh = ArtLoadAuthored<USkeletalMesh>(Folder, Want.Asset);
-                if (!Part.SkinnedMesh || !ArtCheckAuthoredMaterials(Part.SkinnedMesh->GetMaterials(), Folder, Owner, Error))
+                if (!Part.SkinnedMesh || !ArtCheckAuthoredMaterials(Part.SkinnedMesh->GetMaterials(), Folder, Owner, Error)
+                    || !ArtCheckSkinnedUsage(Part.SkinnedMesh->GetMaterials(), Owner, Error))
                 {
                     return Error.IsEmpty() ? ArtFail(Error, FString::Printf(TEXT("Authored body %s has no skinned part %s%s"), *Spec.Id, *Want.Asset, *Hint)) : false;
                 }

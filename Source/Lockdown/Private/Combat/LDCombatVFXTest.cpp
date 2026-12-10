@@ -49,7 +49,8 @@ bool ALDCombatDirector::SetTestDummyHealth(bool bEnabled, const FLDGameplayWrite
     for (auto& Pair : Bodies)
     {
         FLDBodyCombatState& Body = Pair.Value;
-        if (Body.bPendingDeath || !Range->IsDummy(Body.Victim.EntityId)) { continue; }
+        // Contender dummies and the camps, which are the test field's monster dummies.
+        if (Body.bPendingDeath || (Body.Victim.Kind != ELDVictimKind::CampMember && !Range->IsDummy(Body.Victim.EntityId))) { continue; }
         Body.bInfiniteDummyHealth = bEnabled;
         if (bEnabled && Body.Resources.HpP2 != Body.Resources.MaxHpP2)
         {

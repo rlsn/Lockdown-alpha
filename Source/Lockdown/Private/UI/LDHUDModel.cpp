@@ -869,6 +869,8 @@ FString LDHUD::KillLine(const FLDKillNotice& Notice,const FString& VictimName,co
     case ELDKillCause::CampHigh: return LDTerms::KilledByLine(Victim,HighCampName);
     case ELDKillCause::CampElite: return LDTerms::KilledByLine(Victim,EliteCampName);
     case ELDKillCause::CampAncient: return LDTerms::KilledByLine(Victim,TEXT("远古野怪"));
+    case ELDKillCause::CampMid: return LDTerms::KilledByLine(Victim,LDTerms::CampMid);
+    case ELDKillCause::CampUpper: return LDTerms::KilledByLine(Victim,LDTerms::CampUpper);
     case ELDKillCause::Boss: return LDTerms::KilledByLine(Victim,BossName);
     case ELDKillCause::Unowned: return Victim+TEXT(" ")+LDTerms::Dead+TEXT("（无参赛者击杀）");
     default: return Victim+TEXT(" ")+LDTerms::Dead+TEXT("（死因未知）");
@@ -914,6 +916,8 @@ FString LDHUD::DeathCause(const FLDKillFeedView& Feed,uint32 Generation,const FG
     case ELDKillCause::CampHigh: return LDTerms::KilledBy(HighCampName)+LDTerms::NoKillReward;
     case ELDKillCause::CampElite: return LDTerms::KilledBy(EliteCampName)+LDTerms::NoKillReward;
     case ELDKillCause::CampAncient: return LDTerms::KilledBy(TEXT("远古野怪"))+LDTerms::NoKillReward;
+    case ELDKillCause::CampMid: return LDTerms::KilledBy(LDTerms::CampMid)+LDTerms::NoKillReward;
+    case ELDKillCause::CampUpper: return LDTerms::KilledBy(LDTerms::CampUpper)+LDTerms::NoKillReward;
     case ELDKillCause::Boss: return LDTerms::KilledBy(BossName)+LDTerms::NoKillReward;
     case ELDKillCause::Unowned: return TEXT("没人拿到击杀奖励");
     default: return TEXT("死因未知");
@@ -5260,9 +5264,9 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
         {
             // FL-03: why a camp hits harder later, with the numbers of one stage.
             const FLDDemoContentParameters& P=Content->Parameters;
-            Lines.Add(FString::Printf(TEXT("营地会变强：每过一段野外，之后刷出的营地强化 %lld 级（每级生命 +%s、攻击 +%s、抗性 +%s，最多 %lld 级）；%s从 F%lld 开放。"),
+            Lines.Add(FString::Printf(TEXT("营地会变强：每过一段野外，之后刷出的营地强化 %lld 级（每级生命 +%s、攻击 +%s、抗性 +%s，最多 %lld 级）；%s从 F%lld、%s从 F%lld 开放。"),
                 P.CampGrowthStagesPerSegment,*HudPercent(P.CampGrowthHPPerStageBp),*HudPercent(P.CampGrowthAttackPerStageBp),*HudPoints(P.CampGrowthResistPerStageP2),
-                P.CampGrowthMaxStage,LDTerms::CampElite,P.CampEliteOpenSegment));
+                P.CampGrowthMaxStage,LDTerms::CampUpper,P.CampUpperOpenSegment,LDTerms::CampElite,P.CampEliteOpenSegment));
         }
         break;
     case ERulesTab::Field:
@@ -6611,6 +6615,8 @@ FString LDHUD::KillerLabel(const FLDKillNotice& Notice,const FString& LowCampNam
     case ELDKillCause::CampHigh: return HighCampName;
     case ELDKillCause::CampElite: return EliteCampName;
     case ELDKillCause::CampAncient: return TEXT("远古野怪");
+    case ELDKillCause::CampMid: return LDTerms::CampMid;
+    case ELDKillCause::CampUpper: return LDTerms::CampUpper;
     case ELDKillCause::Boss: return BossName;
     default: return FString();
     }

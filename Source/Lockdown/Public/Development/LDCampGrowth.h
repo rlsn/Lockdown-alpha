@@ -23,8 +23,9 @@ struct FLDCampCard
 // min(CAMP.GrowthMaxStage, field segment index * CAMP.GrowthStagesPerSegment) when it spawns and keeps it for that whole life,
 // through return resets, until it dies. Each stage adds a fixed share of the base HP, attack and XP reward
 // (floor in their stored units) and a flat resist bonus. The Boss is not a camp and stays at stage 0.
-// App Spec §5 tier opening: Elite camps first stand in timed field segment CAMP.EliteOpenSegment and Ancient camps in
-// CAMP.AncientOpenSegment (1-based); before that their anchors stand as High camps (World/LDCampLifecycle.h lineups).
+// App Spec §5 tier opening: Upper camps first stand in timed field segment CAMP.UpperOpenSegment, Elite camps in
+// CAMP.EliteOpenSegment and Ancient camps in CAMP.AncientOpenSegment (1-based); before that their anchors stand as High camps
+// (World/LDCampLifecycle.h lineups).
 namespace LDCampGrowth
 {
     // The field segment index of a camp spawned at this field progress: the timed segments it has ended (0..2), the final
@@ -34,10 +35,20 @@ namespace LDCampGrowth
     LOCKDOWN_API uint8 Stage(const FLDDemoContentParameters& Parameters, int64 SinceMatchStartMs);
     // Stage of a camp spawned in field segment Segment (Stage is this of FieldSegment).
     LOCKDOWN_API uint8 SegmentStage(const FLDDemoContentParameters& Parameters, uint8 Segment);
-    // Whether camps of Tier stand as themselves in field segment Segment (0-based); Low and High always do.
+    // Whether camps of Tier stand as themselves in field segment Segment (0-based); Low, Mid and High always do.
     LOCKDOWN_API bool TierOpen(const FLDDemoContentParameters& Parameters, ELDDemoCampTier Tier, uint8 Segment);
+    // Whether Tier opens in a later segment (Upper, Elite, Ancient) and stands as High before it.
+    LOCKDOWN_API bool Gated(ELDDemoCampTier Tier);
+    // Spec §11.2: whether a spawn of Tier may carry an affix and so reserves a teambuild slot (High and above; Low, Mid and
+    // the Boss never).
+    LOCKDOWN_API bool CarriesAffix(ELDDemoCampTier Tier);
     // The approved opening (1-based segment) of every gated tier names a timed field segment.
     LOCKDOWN_API bool ValidOpenings(const FLDDemoContentParameters& Parameters);
+    // A camp tier's difficulty rank, Low 0 < Mid < High < Upper < Elite < Ancient 5 (the enum values are append-only, not
+    // ordered); INDEX_NONE for the Boss.
+    LOCKDOWN_API int32 TierRank(ELDDemoCampTier Tier);
+    // The camp tier the content names (case-sensitive Low, Mid, High, Upper, Elite or Ancient); false for anything else.
+    LOCKDOWN_API bool ParseTier(const FString& Text, ELDDemoCampTier& Out);
 
     // Base monster combat values at Stage. False (Error set) for a stage past the cap or an arithmetic overflow.
     LOCKDOWN_API bool ScaleBody(const FLDDemoContentParameters& Parameters, const FLDDemoMonsterDefinition& Base, uint8 Stage,

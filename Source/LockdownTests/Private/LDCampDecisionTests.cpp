@@ -1,6 +1,8 @@
 #include "World/LDCampDecision.h"
 #include "World/LDCampMember.h"
+#include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
+#include "Framework/LDDemoEntry.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -65,10 +67,10 @@ bool FLDCampDecisionTest::RunTest(const FString& Parameters)
         {
             const FLDDemoMonsterDefinition* Monster=nullptr;
             if(!Catalog->FindMonster(Camp.MonsterId,Monster,Error)||!Monster){AddError(Error);return false;}
-            // Spec §11.2/§11.3: the teambuild member of a High, Elite or Ancient camp, then the dealer below. App Spec §5: an
-            // Elite or Ancient camp stands as a High camp before its tier opens, so it keeps slots for either count.
-            const bool bGated=Monster->Tier==ELDDemoCampTier::Elite||Monster->Tier==ELDDemoCampTier::Ancient;
-            Members+=(bGated?FMath::Max(Monster->CountPerCamp,High->CountPerCamp):Monster->CountPerCamp)+(Monster->Tier==ELDDemoCampTier::Low?0:1);
+            // Spec §11.2/§11.3: the teambuild member of a High, Upper, Elite or Ancient camp, then the dealer below. App Spec §5:
+            // an Upper, Elite or Ancient camp stands as a High camp before its tier opens, so it keeps slots for either count.
+            const bool bGated=LDCampGrowth::Gated(Monster->Tier);
+            Members+=(bGated?FMath::Max(Monster->CountPerCamp,High->CountPerCamp):Monster->CountPerCamp)+(LDCampGrowth::CarriesAffix(Monster->Tier)?1:0);
         }
         ++Members;
         if(!TestTrue(FString::Printf(TEXT("A full roster, %lld approved camp members and the Boss fit the %d-unit observation bound"),
@@ -102,6 +104,16 @@ bool FLDCampDecisionTest::RunTest(const FString& Parameters)
         Input.Brain.Phase=ELDCampBrainPhase::Engaged;
         TestTrue(TEXT("Approved attack boundary is inclusive"),
             Evaluate()&&Out.Intent==ELDCampIntent::RequestBasicAttack&&Picked(Contender(3)));
+        {
+            // App Spec §8: the effects test field's camps are its monster dummies and decide there as on the approved field.
+            FLDCampDecisionInput Field=Input;
+            Field.World.MapId=LDDemoEntry::VFXTestWorldId;Field.MemberHome.World=Field.World;
+            TArray<FLDAuthorityTargetSample> Seen={Sample(Field,Contender(3),Anchor+FVector(Attack,0,0))};
+            TestTrue(TEXT("A test field monster dummy strikes back as its camp does"),
+                LDCampDecision::Evaluate(*Catalog,CampId,Field,Hostile,Seen,Out,Error)&&Out.Intent==ELDCampIntent::RequestBasicAttack);
+            Field.World.MapId=TEXT("other_world");Field.MemberHome.World=Field.World;Seen[0].World=Field.World;
+            TestFalse(TEXT("Any other world is refused"),LDCampDecision::Evaluate(*Catalog,CampId,Field,Hostile,Seen,Out,Error));
+        }
         Input.BasicAttackReady=false;
         TestTrue(TEXT("Cooldown readiness is not invented"),Evaluate()&&Out.Intent==ELDCampIntent::Hold&&Picked(Contender(3)));
         Input.BasicAttackReady=true;Input.AttackAllowed=false;

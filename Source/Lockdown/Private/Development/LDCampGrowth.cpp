@@ -70,18 +70,59 @@ uint8 LDCampGrowth::SegmentStage(const FLDDemoContentParameters& Parameters, uin
 
 bool LDCampGrowth::TierOpen(const FLDDemoContentParameters& Parameters, ELDDemoCampTier Tier, uint8 Segment)
 {
-    const int64 Opens = Tier == ELDDemoCampTier::Elite ? Parameters.CampEliteOpenSegment
+    const int64 Opens = Tier == ELDDemoCampTier::Upper ? Parameters.CampUpperOpenSegment
+        : Tier == ELDDemoCampTier::Elite ? Parameters.CampEliteOpenSegment
         : Tier == ELDDemoCampTier::Ancient ? Parameters.CampAncientOpenSegment : 1;
     return int64(Segment) + 1 >= Opens;
 }
 
+bool LDCampGrowth::Gated(ELDDemoCampTier Tier)
+{
+    return Tier == ELDDemoCampTier::Upper || Tier == ELDDemoCampTier::Elite || Tier == ELDDemoCampTier::Ancient;
+}
+
+bool LDCampGrowth::CarriesAffix(ELDDemoCampTier Tier)
+{
+    return TierRank(Tier) >= TierRank(ELDDemoCampTier::High);
+}
+
 bool LDCampGrowth::ValidOpenings(const FLDDemoContentParameters& Parameters)
 {
-    for (const int64 Opens : {Parameters.CampEliteOpenSegment, Parameters.CampAncientOpenSegment})
+    for (const int64 Opens : {Parameters.CampUpperOpenSegment, Parameters.CampEliteOpenSegment, Parameters.CampAncientOpenSegment})
     {
         if (Opens < 1 || Opens > FLDTimelineParameters::TimedSegments) { return false; }
     }
     return true;
+}
+
+int32 LDCampGrowth::TierRank(ELDDemoCampTier Tier)
+{
+    switch (Tier)
+    {
+    case ELDDemoCampTier::Low: return 0;
+    case ELDDemoCampTier::Mid: return 1;
+    case ELDDemoCampTier::High: return 2;
+    case ELDDemoCampTier::Upper: return 3;
+    case ELDDemoCampTier::Elite: return 4;
+    case ELDDemoCampTier::Ancient: return 5;
+    default: return INDEX_NONE;
+    }
+}
+
+bool LDCampGrowth::ParseTier(const FString& Text, ELDDemoCampTier& Out)
+{
+    static const TPair<const TCHAR*, ELDDemoCampTier> Names[] = {
+        {TEXT("Low"), ELDDemoCampTier::Low}, {TEXT("Mid"), ELDDemoCampTier::Mid}, {TEXT("High"), ELDDemoCampTier::High},
+        {TEXT("Upper"), ELDDemoCampTier::Upper}, {TEXT("Elite"), ELDDemoCampTier::Elite}, {TEXT("Ancient"), ELDDemoCampTier::Ancient}};
+    for (const auto& Name : Names)
+    {
+        if (Text.Equals(Name.Key, ESearchCase::CaseSensitive))
+        {
+            Out = Name.Value;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool LDCampGrowth::ScaleBody(const FLDDemoContentParameters& Parameters, const FLDDemoMonsterDefinition& Base, uint8 Stage,
@@ -184,7 +225,9 @@ int32 LDCampGrowth::CardCount(const FLDDemoContentParameters& Parameters, ELDDem
 {
     switch (Tier)
     {
+    case ELDDemoCampTier::Mid: return int32(Parameters.CampMidCards);
     case ELDDemoCampTier::High: return int32(Parameters.CampHighCards);
+    case ELDDemoCampTier::Upper: return int32(Parameters.CampUpperCards);
     case ELDDemoCampTier::Elite: return int32(Parameters.CampEliteCards);
     case ELDDemoCampTier::Ancient: return int32(Parameters.CampAncientCards);
     default: return 0;

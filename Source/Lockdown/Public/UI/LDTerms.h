@@ -42,6 +42,9 @@ inline constexpr TCHAR CapturePoint[]=TEXT("地盘");
 inline constexpr TCHAR CampLow[]=TEXT("小野");
 inline constexpr TCHAR CampHigh[]=TEXT("中野");
 inline constexpr TCHAR CampElite[]=TEXT("大野");
+// The Mid tier sits between 小野 and 中野, the Upper tier between 中野 and 大野.
+inline constexpr TCHAR CampMid[]=TEXT("准中野");
+inline constexpr TCHAR CampUpper[]=TEXT("准大野");
 
 // 地图事件（#79）
 inline constexpr TCHAR Dorm[]=TEXT("躺平角");

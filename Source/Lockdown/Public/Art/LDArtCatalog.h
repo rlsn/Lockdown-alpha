@@ -2,12 +2,30 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "Art/LDArtTypes.h"
+#include "Development/LDDemoContentIds.h"
 #include "LDArtCatalog.generated.h"
 
 class UAnimSequence;
 class USkeletalMesh;
 class UStaticMesh;
 class ULDBasketballMotionSet;
+
+namespace LDArt
+{
+    // The camp looks in art_assets.json order, one distinct body each; FLDArtResolved::ForMonster maps every species onto
+    // one of them. Low has two bodies (scavenger, promoter); each other tier one; the Boss its own.
+    struct FMonsterLookSlot
+    {
+        const TCHAR* Creature;
+        ELDDemoMonsterId Id;
+    };
+    inline constexpr FMonsterLookSlot MonsterLooks[] = {
+        {TEXT("monster_scavenger"), ELDDemoMonsterId::MonsterScavenger}, {TEXT("monster_guardian"), ELDDemoMonsterId::MonsterGuardian},
+        {TEXT("monster_dean"), ELDDemoMonsterId::MonsterDean}, {TEXT("monster_advisor"), ELDDemoMonsterId::MonsterAdvisor},
+        {TEXT("monster_promoter"), ELDDemoMonsterId::MonsterPromoter}, {TEXT("monster_rider"), ELDDemoMonsterId::MonsterRider},
+        {TEXT("monster_cook"), ELDDemoMonsterId::MonsterCook}, {TEXT("monster_director"), ELDDemoMonsterId::MonsterDirector} };
+    inline constexpr int32 MonsterLookCount = UE_ARRAY_COUNT(MonsterLooks);
+}
 
 USTRUCT()
 struct LOCKDOWN_API FLDArtAnimation

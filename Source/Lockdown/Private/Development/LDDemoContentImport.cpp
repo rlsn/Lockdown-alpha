@@ -173,6 +173,12 @@ const FNativeId NativeIds[] =
     DEMO_ID("monsters", "monster_director", ELDDemoMonsterId, MonsterDirector),
     DEMO_ID("monsters", "monster_final_client", ELDDemoMonsterId, MonsterFinalClient),
     DEMO_ID("monsters", "monster_property", ELDDemoMonsterId, MonsterProperty),
+    DEMO_ID("monsters", "monster_rider", ELDDemoMonsterId, MonsterRider),
+    DEMO_ID("monsters", "monster_debt_runner", ELDDemoMonsterId, MonsterDebtRunner),
+    DEMO_ID("monsters", "monster_tout", ELDDemoMonsterId, MonsterTout),
+    DEMO_ID("monsters", "monster_cook", ELDDemoMonsterId, MonsterCook),
+    DEMO_ID("monsters", "monster_dumper", ELDDemoMonsterId, MonsterDumper),
+    DEMO_ID("monsters", "monster_fumigator", ELDDemoMonsterId, MonsterFumigator),
     DEMO_ID("statuses", "root", ELDDemoStatusId, Root),
     DEMO_ID("statuses", "shield", ELDDemoStatusId, Shield),
     DEMO_ID("statuses", "camp_returning", ELDDemoStatusId, CampReturning),
@@ -729,7 +735,9 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("CAMP.ClearOrbSec"), TEXT("ms"), TEXT("ms"), &P.CampClearOrbMs, 1, MAX_int64},
         {TEXT("RUNE.GroundSec"), TEXT("ms"), TEXT("ms"), &P.RuneGroundMs, 1, MAX_int32},
         {TEXT("RUNE.LowDrop"), TEXT("ratio"), TEXT("bp"), &P.RuneLowDropBp, 1, 10000},
+        {TEXT("RUNE.MidDrop"), TEXT("ratio"), TEXT("bp"), &P.RuneMidDropBp, 1, 10000},
         {TEXT("RUNE.HighDrop"), TEXT("ratio"), TEXT("bp"), &P.RuneHighDropBp, 1, 10000},
+        {TEXT("RUNE.UpperDrop"), TEXT("ratio"), TEXT("bp"), &P.RuneUpperDropBp, 1, 10000},
         {TEXT("RUNE.EliteDrop"), TEXT("ratio"), TEXT("bp"), &P.RuneEliteDropBp, 1, 10000},
         {TEXT("RUNE.AncientDrop"), TEXT("ratio"), TEXT("bp"), &P.RuneAncientDropBp, 1, 10000},
         {TEXT("RUNE.SpeedWeight"), TEXT("ratio"), TEXT("bp"), &P.RuneSpeedWeightBp, 1, 10000},
@@ -885,10 +893,12 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("FIELD.MapRecoveryCount"), &P.FieldMapRecoveryCount, 1, 48},
         {TEXT("CAMP.GrowthStagesPerSegment"), &P.CampGrowthStagesPerSegment, 1},
         {TEXT("CAMP.GrowthMaxStage"), &P.CampGrowthMaxStage, 1},
+        {TEXT("CAMP.MidCards"), &P.CampMidCards, 0, LDCampGrowth::MaxCards}, {TEXT("CAMP.UpperCards"), &P.CampUpperCards, 0, LDCampGrowth::MaxCards},
         {TEXT("CAMP.HighCards"), &P.CampHighCards, 0, LDCampGrowth::MaxCards}, {TEXT("CAMP.EliteCards"), &P.CampEliteCards, 0, LDCampGrowth::MaxCards},
         {TEXT("CAMP.AncientCards"), &P.CampAncientCards, 0, LDCampGrowth::MaxCards},
         {TEXT("CAMP.CardBaseLevel"), &P.CampCardBaseLevel, 1, LDCampGrowth::MaxCardLevel},
         {TEXT("CAMP.CardLevelsPerStage"), &P.CampCardLevelsPerStage, 0, LDCampGrowth::MaxCardLevel},
+        {TEXT("CAMP.UpperOpenSegment"), &P.CampUpperOpenSegment, 1, FLDTimelineParameters::TimedSegments},
         {TEXT("CAMP.EliteOpenSegment"), &P.CampEliteOpenSegment, 1, FLDTimelineParameters::TimedSegments},
         {TEXT("CAMP.AncientOpenSegment"), &P.CampAncientOpenSegment, 1, FLDTimelineParameters::TimedSegments},
         {TEXT("AIRDROP.RewardXP"), &P.AirdropRewardXP, 1}, {TEXT("AIRDROP.RewardPoints"), &P.AirdropRewardPoints, 1},
@@ -2294,14 +2304,10 @@ bool Monster(const FValue& Value, FLDDemoMonsterDefinition& Out, FCheck& Check, 
     FFields F(Check, Value, Path);
     FString Tier;
     if (!NativeIdentity(F, TEXT("monsters"), Out.Id, Out.NativeId) || !F.Text(TEXT("tier"), Tier)
-        || !Check.Require(Tier.Equals(TEXT("Low"), ESearchCase::CaseSensitive)
-            || Tier.Equals(TEXT("High"), ESearchCase::CaseSensitive) || Tier.Equals(TEXT("Elite"), ESearchCase::CaseSensitive) || Tier==TEXT("Ancient"),
-            Path, TEXT("unknown camp tier")))
+        || !Check.Require(LDCampGrowth::ParseTier(Tier, Out.Tier), Path, TEXT("unknown camp tier")))
     {
         return false;
     }
-    Out.Tier = Tier.Equals(TEXT("Low"), ESearchCase::CaseSensitive) ? ELDDemoCampTier::Low
-        : Tier.Equals(TEXT("High"), ESearchCase::CaseSensitive) ? ELDDemoCampTier::High : Tier==TEXT("Elite") ? ELDDemoCampTier::Elite : ELDDemoCampTier::Ancient;
     return MonsterSkill(F.Take(TEXT("skill")), Out.Skill, Check, Path+TEXT(".skill"))
         && F.Int(TEXT("count_per_camp"), Out.CountPerCamp, 1)
         && F.Fixed(TEXT("hp"), TEXT("hp"), TEXT("p2"), Out.HPP2, 1)
@@ -2490,7 +2496,7 @@ bool Content(const FValue& Value, FLDDemoContentDefinitions& Out, FCheck& Check)
         return false;
     }
     FFields Camps(Check, F.Take(TEXT("camps")), TEXT("content.camps"));
-    if (!Definitions(Camps.Take(TEXT("monsters")), Out.Monsters, Check, TEXT("content.camps.monsters"), 12, 12, Monster))
+    if (!Definitions(Camps.Take(TEXT("monsters")), Out.Monsters, Check, TEXT("content.camps.monsters"), 18, 18, Monster))
     {
         return false;
     }

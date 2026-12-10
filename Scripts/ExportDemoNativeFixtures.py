@@ -318,7 +318,9 @@ def parameter_projection(parameters):
         ("AIRDROP.AnnounceLeadSec", "AirdropAnnounceLeadMs"), ("LEADER.RefreshSec", "LeaderRefreshMs"), ("LEADER.SurvivalPointSec", "LeaderSurvivalPointMs"),
         ("RUNE.GroundSec", "RuneGroundMs"),
         ("RUNE.LowDrop", "RuneLowDropBp"),
+        ("RUNE.MidDrop", "RuneMidDropBp"),
         ("RUNE.HighDrop", "RuneHighDropBp"),
+        ("RUNE.UpperDrop", "RuneUpperDropBp"),
         ("RUNE.EliteDrop", "RuneEliteDropBp"),
         ("RUNE.AncientDrop", "RuneAncientDropBp"),
         ("RUNE.SpeedWeight", "RuneSpeedWeightBp"),
@@ -379,9 +381,9 @@ def parameter_projection(parameters):
         ("REWARD.PlayerXP.Base", "PlayerXPBase"), ("REWARD.PlayerXP.PerLevel", "PlayerXPPerLevel"), ("REWARD.BountyXP", "BountyXP"), ("REWARD.BountyCardOffer", "BountyCardOffer"),
         ("REWARD.BountyPoints", "BountyPoints"), ("REWARD.AssistPoints", "AssistPoints"),
         ("REWARD.KillPointsPerSegment", "KillPointsPerSegment"), ("REWARD.BossStatPoints", "BossStatPoints"),
-        ("CAMP.ReturnDeadEndPlans", "CampReturnDeadEndPlans"), ("CAMP.HighCards", "CampHighCards"), ("CAMP.EliteCards", "CampEliteCards"),
+        ("CAMP.ReturnDeadEndPlans", "CampReturnDeadEndPlans"), ("CAMP.MidCards", "CampMidCards"), ("CAMP.UpperCards", "CampUpperCards"), ("CAMP.HighCards", "CampHighCards"), ("CAMP.EliteCards", "CampEliteCards"),
         ("CAMP.AncientCards", "CampAncientCards"), ("CAMP.CardBaseLevel", "CampCardBaseLevel"), ("CAMP.CardLevelsPerStage", "CampCardLevelsPerStage"), ("CAMP.GrowthStagesPerSegment", "CampGrowthStagesPerSegment"), ("CAMP.GrowthMaxStage", "CampGrowthMaxStage"),
-        ("CAMP.EliteOpenSegment", "CampEliteOpenSegment"), ("CAMP.AncientOpenSegment", "CampAncientOpenSegment"),
+        ("CAMP.UpperOpenSegment", "CampUpperOpenSegment"), ("CAMP.EliteOpenSegment", "CampEliteOpenSegment"), ("CAMP.AncientOpenSegment", "CampAncientOpenSegment"),
         ("AIRDROP.RewardXP", "AirdropRewardXP"), ("AIRDROP.RewardPoints", "AirdropRewardPoints"),
         ("CAMPMARK.HighPoints", "CampMarkHighPoints"), ("CAMPMARK.ElitePoints", "CampMarkElitePoints"), ("COMMISSION.FirstSegment", "CommissionFirstSegment"), ("COMMISSION.BaseXP", "CommissionBaseXP"), ("LEADER.MinLevel", "LeaderMinLevel"),
         ("FIELD.SpawnPoolMin", "FieldSpawnPoolMin"),
@@ -669,7 +671,7 @@ def expected_projection(compilation):
         } for row in data["display"]],
     }
     for row in data["camps"]["monsters"]:
-        monster = {"Id": row["id"], "NativeId": row["native_id"], "Tier": {"Low": 0, "High": 1, "Elite": 3, "Ancient": 4}[row["tier"]]}
+        monster = {"Id": row["id"], "NativeId": row["native_id"], "Tier": {"Low": 0, "High": 1, "Elite": 3, "Ancient": 4, "Mid": 5, "Upper": 6}[row["tier"]]}
         for source, dest in (
             ("count_per_camp", "CountPerCamp"), ("attack_interval_ms", "AttackIntervalMs"), ("reward_xp", "RewardXP"),
         ):
@@ -1218,7 +1220,7 @@ def _export_cases(output, index, base, value_mutations, valid, written):
         ("world_missing_anchor", lambda w: w["anchors"].pop(last_waypoint(w)), "four Boss waypoints"),
         ("world_wrong_surface", lambda w: w["anchors"][0].update({"surface_id": "missing_surface"}), "unknown surface"),
         ("world_duplicate_home", lambda w: low_camp(w)["members"].__setitem__(1, deepcopy(low_camp(w)["members"][0])), "duplicate"),
-        ("world_member_count", lambda w: low_camp(w)["members"].pop(), "member-home count"),
+        ("world_member_count", lambda w: low_camp(w)["members"].pop(), "fewer member homes"),
         ("world_out_of_bounds", lambda w: w["anchors"][0]["position_cm"]["y"].update({"numerator": 6000}), "outside"),
         ("world_bad_bounds", lambda w: w["geometry"]["surfaces"][0]["max_cm"]["x"].update({"numerator": -5000}), "nonempty"),
         ("world_bad_flags", lambda w: w["geometry"]["blockers"][0].update({"blocks_movement": False, "blocks_sight": False}), "stops movement"),

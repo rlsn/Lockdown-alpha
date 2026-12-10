@@ -39,6 +39,20 @@ bool FLDCaptureEventTime::FromSeconds(double RawSeconds, FLDCaptureEventTime& Ou
     return true;
 }
 
+ELDKillCause LDCapture::CampKillCause(ELDDemoCampTier Tier)
+{
+    switch (Tier)
+    {
+    case ELDDemoCampTier::Boss: return ELDKillCause::Boss;
+    case ELDDemoCampTier::Mid: return ELDKillCause::CampMid;
+    case ELDDemoCampTier::High: return ELDKillCause::CampHigh;
+    case ELDDemoCampTier::Upper: return ELDKillCause::CampUpper;
+    case ELDDemoCampTier::Elite: return ELDKillCause::CampElite;
+    case ELDDemoCampTier::Ancient: return ELDKillCause::CampAncient;
+    default: return ELDKillCause::CampLow;
+    }
+}
+
 bool LDCapture::ValidatePublicMatchView(const FLDPublicMatchView& View, FString& Error)
 {
     if (!View.Generation || !View.PublicRevision || !LDMatchLifecycle::IsKnownPhase(View.Phase)

@@ -40,7 +40,8 @@ namespace LDObservation
     // event (ST-02).
     // 37 adds the Relocated body event (CB-06).
     // 38 makes the taunt and empowered statuses public (PO 2026-12-09).
-    constexpr uint32 Schema = 38;
+    // 39 adds a camp unit's LookVariant (head dye and build) after bPeddler.
+    constexpr uint32 Schema = 39;
     constexpr uint8 RuneSightFlag = 1U << uint8(ELDFieldPickupKind::Stealth);
     constexpr uint8 RuneStealthBrokenFlag = 1U;
     constexpr uint8 RuneFlagsMask = (1U << (uint8(ELDFieldPickupKind::Damage) + 1)) - 1;
@@ -227,6 +228,9 @@ struct FLDObservedUnitView
     // CampMember only (spec §11.2/§11.3): its camp spawn's affix (ELDCampAffix) and whether it is the second-hand dealer.
     UPROPERTY() uint8 CampAffix = 0;
     UPROPERTY() bool bPeddler = false;
+    // CampMember only: a cosmetic variant (1..255) fixed for the member's life, picking its head dye and build so a
+    // crowd of one creature reads apart from above. 0 = the base look (contenders, or a member without a variant).
+    UPROPERTY() uint8 LookVariant = 0;
     // CampMember only: the native ids of its spawn's camp cards (at most LDCampGrowth::MaxCards) and the element its element
     // card holds (ELDDemoElement, 0 none). Public like the affix: anyone who sees the member sees what it carries.
     UPROPERTY() TArray<uint16> CampCards;

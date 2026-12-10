@@ -555,7 +555,7 @@ void ALDObservedEntityProxy::Apply(const FLDObservedUnitView& Unit, double Visua
     if (Look != NextLook)
     {
         Look = NextLook;
-        if (bCamp) { Body->ApplyMonsterLook(Unit.CreatureId); }
+        if (bCamp) { Body->ApplyMonsterLook(Unit.CreatureId, Unit.LookVariant); }
         else { Body->ApplyPalette(Unit.Presentation); }
     }
     // Body height comes from the art catalog's mesh transform (Combat's visual); the proxy never rescales it.

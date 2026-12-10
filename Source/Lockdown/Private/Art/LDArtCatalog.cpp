@@ -183,11 +183,12 @@ const FLDArtCharacter* FLDArtResolved::ForMonster(uint8 CreatureId) const
 {
     switch(static_cast<ELDDemoMonsterId>(CreatureId))
     {
-    case ELDDemoMonsterId::MonsterPromoter:case ELDDemoMonsterId::MonsterCourier: CreatureId=uint8(ELDDemoMonsterId::MonsterScavenger);break;
+    case ELDDemoMonsterId::MonsterCourier: CreatureId=uint8(ELDDemoMonsterId::MonsterScavenger);break;
+    case ELDDemoMonsterId::MonsterDebtRunner:case ELDDemoMonsterId::MonsterTout: CreatureId=uint8(ELDDemoMonsterId::MonsterRider);break;
     case ELDDemoMonsterId::MonsterAgent:case ELDDemoMonsterId::MonsterGuard: CreatureId=uint8(ELDDemoMonsterId::MonsterGuardian);break;
-    case ELDDemoMonsterId::MonsterAuditor:case ELDDemoMonsterId::MonsterClient:
-    case ELDDemoMonsterId::MonsterDirector:case ELDDemoMonsterId::MonsterFinalClient:case ELDDemoMonsterId::MonsterProperty:
-        CreatureId=uint8(ELDDemoMonsterId::MonsterAdvisor);break;
+    case ELDDemoMonsterId::MonsterDumper:case ELDDemoMonsterId::MonsterFumigator: CreatureId=uint8(ELDDemoMonsterId::MonsterCook);break;
+    case ELDDemoMonsterId::MonsterAuditor:case ELDDemoMonsterId::MonsterClient: CreatureId=uint8(ELDDemoMonsterId::MonsterAdvisor);break;
+    case ELDDemoMonsterId::MonsterFinalClient:case ELDDemoMonsterId::MonsterProperty: CreatureId=uint8(ELDDemoMonsterId::MonsterDirector);break;
     default:break;
     }
     return Monsters.FindRef(CreatureId);
@@ -214,18 +215,16 @@ bool ULDArtCatalog::Resolve(FLDArtResolved& Out, FString& Error) const
         { return ArtFail(Error, FString::Printf(TEXT("Seat look %d must be seat %d with a catalog character, found seat %d '%s'."), Seat, Seat, Seats[Seat].Seat, *Seats[Seat].Character)); }
         Out.Seats[Seat] = Body;
     }
-    // The Low and High camp tiers, the D26 Boss (its own taller body, so it reads apart from the tier it resembles),
-    // then the #97 Elite tier (a taller body of its own).
-    const uint8 Tiers[] = { uint8(ELDDemoMonsterId::MonsterScavenger), uint8(ELDDemoMonsterId::MonsterGuardian),
-        uint8(ELDDemoMonsterId::MonsterDean), uint8(ELDDemoMonsterId::MonsterAdvisor) };
-    if (Monsters.Num() != UE_ARRAY_COUNT(Tiers))
-    { return ArtFail(Error, FString::Printf(TEXT("Expected %d monster looks, found %d."), int32(UE_ARRAY_COUNT(Tiers)), Monsters.Num())); }
+    // One distinct body per camp look (LDArt::MonsterLooks): the Low pair, each other tier and the Boss (its own taller body).
+    if (Monsters.Num() != LDArt::MonsterLookCount)
+    { return ArtFail(Error, FString::Printf(TEXT("Expected %d monster looks, found %d."), LDArt::MonsterLookCount, Monsters.Num())); }
     for (int32 Index = 0; Index < Monsters.Num(); ++Index)
     {
         const FLDArtMonsterLook& Look = Monsters[Index];
         const FLDArtCharacter* Body = Bodies.FindRef(Look.Character);
-        if (Look.CreatureId != Tiers[Index] || !Body)
-        { return ArtFail(Error, FString::Printf(TEXT("Camp tier look %d must be creature %d with a catalog character, found %d '%s'."), Index, Tiers[Index], Look.CreatureId, *Look.Character)); }
+        const uint8 Expected = uint8(LDArt::MonsterLooks[Index].Id);
+        if (Look.CreatureId != Expected || !Body)
+        { return ArtFail(Error, FString::Printf(TEXT("Camp look %d must be creature %d with a catalog character, found %d '%s'."), Index, Expected, Look.CreatureId, *Look.Character)); }
         // Camp NPCs must read apart from every contender and from the other tier at a glance (APP_SPEC 1.1, 8).
         for (const FLDArtCharacter* Seat : Out.Seats)
         {

@@ -685,7 +685,7 @@ FLinearColor ULDHumanoidVisualComponent::MonsterTint(uint8 CreatureId)
     case ELDDemoMonsterId::MonsterGuardian: return FLinearColor(.42f,.03f,.05f);
     // D26 画饼老板: a dark gold that reads apart from both camp tiers.
     case ELDDemoMonsterId::MonsterDean: return FLinearColor(.55f,.38f,.04f);
-    // #97 Elite 催毕设的导师: a deep violet, apart from the navy Low suit and the red High hoodie.
+    // #97 Elite 雾港地头蛇: a deep violet, apart from the navy Low and the red High ink.
     case ELDDemoMonsterId::MonsterAdvisor: return FLinearColor(.22f,.04f,.38f);
     case ELDDemoMonsterId::MonsterPromoter:return FLinearColor(.04f,.30f,.14f);
     case ELDDemoMonsterId::MonsterCourier:return FLinearColor(.55f,.40f,.02f);
@@ -696,8 +696,35 @@ FLinearColor ULDHumanoidVisualComponent::MonsterTint(uint8 CreatureId)
     case ELDDemoMonsterId::MonsterDirector:return FLinearColor(.60f,.27f,.02f);
     case ELDDemoMonsterId::MonsterFinalClient:return FLinearColor(.50f,.04f,.08f);
     case ELDDemoMonsterId::MonsterProperty:return FLinearColor(.30f,.34f,.04f);
+    case ELDDemoMonsterId::MonsterRider:return FLinearColor(.30f,.12f,.02f);
+    case ELDDemoMonsterId::MonsterDebtRunner:return FLinearColor(.06f,.22f,.30f);
+    case ELDDemoMonsterId::MonsterTout:return FLinearColor(.28f,.06f,.20f);
+    case ELDDemoMonsterId::MonsterCook:return FLinearColor(.10f,.34f,.06f);
+    case ELDDemoMonsterId::MonsterDumper:return FLinearColor(.34f,.20f,.08f);
+    case ELDDemoMonsterId::MonsterFumigator:return FLinearColor(.08f,.10f,.32f);
     default: return FLinearColor(.3f,.3f,.3f);
     }
+}
+
+void ULDHumanoidVisualComponent::MonsterVariant(uint8 CreatureId, uint8 InLookVariant, FLinearColor& Dye, FVector& BodyScale)
+{
+    // Alpha 0: the head-dye slots keep their source texture.
+    Dye = FLinearColor(1.f, 1.f, 1.f, 0.f);
+    BodyScale = FVector::OneVector;
+    if (InLookVariant == 0 || static_cast<ELDDemoMonsterId>(CreatureId) == ELDDemoMonsterId::MonsterDean) { return; }
+    // Head dyes (bandana, cap and face scarf, dyed hair): the head is what a top-down camera sees first. The last entry
+    // keeps the source colours.
+    static const FLinearColor Dyes[] =
+    {
+        {.85f, .05f, .05f, 1.f}, {.95f, .70f, .05f, 1.f}, {1.f, 1.f, 1.f, 1.f}, {.25f, .90f, .10f, 1.f},
+        {.10f, .35f, 1.f, 1.f}, {1.f, .15f, .55f, 1.f}, {1.f, .40f, .02f, 1.f}, {.50f, .12f, .90f, 1.f},
+        {1.f, 1.f, 1.f, 0.f},
+    };
+    const uint32 Seed = HashCombineFast(uint32(InLookVariant) * 2654435761u, uint32(CreatureId));
+    Dye = Dyes[Seed % UE_ARRAY_COUNT(Dyes)];
+    const float Build = float((Seed >> 8) % 101u) / 100.f;
+    const float Height = float((Seed >> 16) % 101u) / 100.f;
+    BodyScale = FVector(.70f + .60f * Build, .70f + .60f * Build, .975f + .05f * Height);
 }
 
 void ULDHumanoidVisualComponent::ApplyPalette(uint8 Slot)
@@ -709,10 +736,11 @@ void ULDHumanoidVisualComponent::ApplyPalette(uint8 Slot)
     ApplyLook(Catalog ? Catalog->ForSeat(Slot) : nullptr, ContenderTint(Slot), FString::Printf(TEXT("Seat %u"), uint32(Slot)));
 }
 
-void ULDHumanoidVisualComponent::ApplyMonsterLook(uint8 CreatureId)
+void ULDHumanoidVisualComponent::ApplyMonsterLook(uint8 CreatureId, uint8 InLookVariant)
 {
     LookSlot = MAX_uint8;
     LookCreature = CreatureId;
+    LookVariant = InLookVariant;
     bBossBody = false;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     FString Error;
@@ -723,8 +751,25 @@ void ULDHumanoidVisualComponent::ApplyMonsterLook(uint8 CreatureId)
         bBossBody = Monster && Monster->Tier == ELDDemoCampTier::Boss;
     }
     const FLDArtResolved* Catalog = ULDArtSubsystem::Get(this);
-    ApplyLook(Catalog ? Catalog->ForMonster(CreatureId) : nullptr, MonsterTint(CreatureId),
-        FString::Printf(TEXT("Camp tier %u"), uint32(CreatureId)));
+    // The Boss body keeps its multiplied clothing tint; every street body's tint slots take the variant's head dye.
+    FLinearColor Dye;
+    FVector BodyScale;
+    MonsterVariant(CreatureId, bBossBody ? 0 : InLookVariant, Dye, BodyScale);
+    ApplyLook(Catalog ? Catalog->ForMonster(CreatureId) : nullptr, bBossBody || static_cast<ELDDemoMonsterId>(CreatureId) == ELDDemoMonsterId::MonsterDean
+        ? MonsterTint(CreatureId) : Dye, FString::Printf(TEXT("Camp tier %u"), uint32(CreatureId)));
+    if (Art && !BodyScale.Equals(FVector::OneVector))
+    {
+        // Display only, about the feet: the capsule and every gameplay size stay as they are.
+        FTransform Varied = Art->MeshTransform;
+        Varied.SetScale3D(Varied.GetScale3D() * BodyScale);
+        FVector Loc = Varied.GetLocation();
+        Loc.Z = -HalfHeight + (Loc.Z + HalfHeight) * BodyScale.Z;
+        Varied.SetLocation(Loc);
+        Mesh->SetRelativeTransform(Varied);
+        HeightCm = Art->HeightCm * BodyScale.Z;
+        // The run clip's stride scales with the horizontal build, so playback and footsteps follow it.
+        StrideScale = BodyScale.X;
+    }
 }
 
 bool ULDHumanoidVisualComponent::HoldPose(UAnimSequence* Still, float TimeSeconds, bool bHideBall)
@@ -737,7 +782,7 @@ bool ULDHumanoidVisualComponent::HoldPose(UAnimSequence* Still, float TimeSecond
 
 void ULDHumanoidVisualComponent::CopyLook(const ULDHumanoidVisualComponent& Source)
 {
-    if (Source.LookCreature != 0) { ApplyMonsterLook(Source.LookCreature); }
+    if (Source.LookCreature != 0) { ApplyMonsterLook(Source.LookCreature, Source.LookVariant); }
     else if (Source.LookSlot != MAX_uint8) { ApplyPalette(Source.LookSlot); }
 }
 
@@ -792,6 +837,7 @@ void ULDHumanoidVisualComponent::ApplyLook(const FLDArtCharacter* Look, const FL
     }
     HalfHeight = GetDefault<ALDCharacter>()->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
     HeightCm = Art->HeightCm;
+    StrideScale = 1.f;
     Mesh->SetSkeletalMeshAsset(Art->Mesh);
     Mesh->SetRelativeTransform(Art->MeshTransform);
     Mesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
@@ -1165,7 +1211,7 @@ void ULDHumanoidVisualComponent::UpdateFootsteps(const FVector& Velocity, float 
 {
     // Two steps per run cycle, shortened by the presentation playback multiplier.
     const FLDArtAnimation* Run = Art ? Art->Find(ELDArtAnim::Run) : nullptr;
-    const float StrideCm = Run ? .5f * Art->RunSpeedCmPerSec * LDHumanoidVisualDetail::LengthOf(Run) / LDBodyMotion::RunPlaybackMultiplier : 0.f;
+    const float StrideCm = Run ? .5f * Art->RunSpeedCmPerSec * StrideScale * LDHumanoidVisualDetail::LengthOf(Run) / LDBodyMotion::RunPlaybackMultiplier : 0.f;
     const float Speed = float(Velocity.Size2D());
     if (bStill || StrideCm <= 0.f || Speed < LDHumanoidVisualDetail::RunFromCmPerSec || LDHitVfx::IsDashing(Speed, bKnockback, false)
         || !CanShowImpact())
@@ -1276,7 +1322,7 @@ void ULDHumanoidVisualComponent::PlayClip(bool bFalling, float Speed)
         Mesh->SetPosition(Time, false);
         return;
     }
-    Mesh->SetPlayRate(State == ELDArtAnim::Run ? LDBodyMotion::RunPlaybackMultiplier * Speed / FMath::Max(Art->RunSpeedCmPerSec, 1.f) : Entry->PlayRate);
+    Mesh->SetPlayRate(State == ELDArtAnim::Run ? LDBodyMotion::RunPlaybackMultiplier * Speed / FMath::Max(Art->RunSpeedCmPerSec * StrideScale, 1.f) : Entry->PlayRate);
     if (!Mesh->IsPlaying()) { Mesh->Play(true); }
 }
 

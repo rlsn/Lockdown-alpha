@@ -15,6 +15,10 @@ def q(unit, value):
     return {"unit": unit, "value": value}
 
 
+# The approved anchors that hold the Mid and Upper tiers (content.json camps.placements).
+MID_ANCHORS = ("l14", "l15", "l18", "l20", "l21", "l22")
+UPPER_ANCHORS = ("h01", "h02", "h10", "h12")
+
 
 def content_fixture():
     parameters = {}
@@ -98,7 +102,9 @@ def content_fixture():
         ("FIELD.SpawnPatrolMarginCm", "cm", 600),
         ("RUNE.GroundSec", "s", 20),
         ("RUNE.LowDrop", "ratio", 0.08),
+        ("RUNE.MidDrop", "ratio", 0.12),
         ("RUNE.HighDrop", "ratio", 0.16),
+        ("RUNE.UpperDrop", "ratio", 0.20),
         ("RUNE.EliteDrop", "ratio", 0.24),
         ("RUNE.AncientDrop", "ratio", 0.32),
         ("RUNE.SpeedWeight", "ratio", 0.25),
@@ -207,9 +213,9 @@ def content_fixture():
         "EMPOWER.ElementFireBurnStacks": 2,
         "RUNE.MapCount": 3,
         "FIELD.SpawnPoolMin": 18, "FIELD.MapRecoveryCount": 10,
-        "CAMP.ReturnDeadEndPlans": 2, "CAMP.HighCards": 0, "CAMP.EliteCards": 0, "CAMP.AncientCards": 0,
+        "CAMP.ReturnDeadEndPlans": 2, "CAMP.MidCards": 0, "CAMP.UpperCards": 0, "CAMP.HighCards": 0, "CAMP.EliteCards": 0, "CAMP.AncientCards": 0,
         "CAMP.CardBaseLevel": 1, "CAMP.CardLevelsPerStage": 0, "CAMP.GrowthStagesPerSegment": 3, "CAMP.GrowthMaxStage": 4, "AIRDROP.RewardXP": 150, "AIRDROP.RewardPoints": 2,
-        "CAMP.EliteOpenSegment": 2, "CAMP.AncientOpenSegment": 3,
+        "CAMP.UpperOpenSegment": 2, "CAMP.EliteOpenSegment": 2, "CAMP.AncientOpenSegment": 3,
         "CAMPMARK.HighPoints": 2, "CAMPMARK.ElitePoints": 3,
         "COMMISSION.FirstSegment": 2, "COMMISSION.BaseXP": 200,
         "LEADER.MinLevel": 2,
@@ -290,7 +296,9 @@ def content_fixture():
     monsters = []
     for identity, tier, count, hp, attack, armor, speed in (
         ("monster_scavenger", "Low", 3, 25, 3, 2, 1),
+        ("monster_rider", "Mid", 2, 50, 6, 3, 0.9),
         ("monster_guardian", "High", 2, 80, 9, 4, 0.75),
+        ("monster_cook", "Upper", 2, 120, 11, 5, 0.7),
         ("monster_advisor", "Elite", 1, 160, 14, 6, 0.6),
         ("monster_director", "Ancient", 1, 220, 18, 8, 0.5),
     ):
@@ -300,7 +308,7 @@ def content_fixture():
             "attack_speed": q("attacks/s", speed), "attack_windup": q("s", 0.125),
             "attack_range": q("cm", 80), "move_speed": q("cm/s", 250), "collision_radius": q("cm", 20),
             "leash_radius": q("cm", 300), "lose_target_grace": q("s", 1),
-            "reward_xp": {"Low": 8, "High": 20, "Elite": 40, "Ancient": 60}[tier],
+            "reward_xp": {"Low": 8, "Mid": 14, "High": 20, "Upper": 30, "Elite": 40, "Ancient": 60}[tier],
             "hp_regen": q("hp/s", 0),
             "ap": q("points", 0), "crit_chance": q("ratio", 0),
         })
@@ -312,16 +320,20 @@ def content_fixture():
                           evolved_slow=q("ratio",.15),evolved_slow_duration=q("s",.6),projectile_speed=q("cm/s",400),low_hp_threshold=q("ratio",0),low_hp_haste=q("ratio",0))
     roots={m["tier"]:m for m in monsters}
     for id,tier in [("monster_promoter","Low"),("monster_courier","Low"),("monster_agent","High"),("monster_guard","High"),
-                    ("monster_auditor","Elite"),("monster_client","Elite"),("monster_final_client","Ancient"),("monster_property","Ancient")]:
+                    ("monster_auditor","Elite"),("monster_client","Elite"),("monster_final_client","Ancient"),("monster_property","Ancient"),
+                    ("monster_debt_runner","Mid"),("monster_tout","Mid"),("monster_dumper","Upper"),("monster_fumigator","Upper")]:
         m=deepcopy(roots[tier]);m["id"]=id;monsters.append(m)
     # The world references follow the approved world source, so a layout change needs no fixture edit.
     world_anchors = demo.parse_json((demo.ROOT / demo.WORLD_SOURCE).read_bytes(), "test world source")["anchors"]
     named = {kind: sorted(row["id"] for row in world_anchors if row["kind"] == kind) for kind in ("Spawn", "Camp")}
     camps = {
         "monsters": monsters,
-        # Two member homes hold the Low pair; single-member camps are Elite when their id says so (e01..), else High.
-        "placements": [{"anchor_id": identity, "monster_id": "monster_scavenger" if identity.startswith("l") else "monster_advisor" if identity.startswith("e")
-                        else "monster_director" if identity in ("h09","h11") else "monster_guardian"} for identity in named["Camp"]],
+        # Three-member homes hold the Low camps, or a Mid pair on the approved Mid anchors; single-member camps are Elite when
+        # their id says so (e01..), else Ancient; the other pairs are High, or Upper on the approved Upper anchors.
+        "placements": [{"anchor_id": identity, "monster_id": ("monster_rider" if identity in MID_ANCHORS else "monster_scavenger")
+                        if identity.startswith("l") else "monster_advisor" if identity.startswith("e")
+                        else "monster_director" if identity in ("h09","h11") else "monster_cook" if identity in UPPER_ANCHORS
+                        else "monster_guardian"} for identity in named["Camp"]],
     }
     boss = {"id": "monster_dean", "hp": q("hp", 200), "resist": q("points", 5), "attack": q("points", 12),
             "attack_interval": q("s", 1.25), "attack_windup": q("s", 0.25), "attack_range": q("cm", 90), "move_speed": q("cm/s", 200),

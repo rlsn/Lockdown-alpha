@@ -582,6 +582,24 @@ class DemoContentImport(unittest.TestCase):
             with self.subTest(code=code):
                 self.assert_refused(mutation, code)
 
+    def test_mid_and_upper_tiers_parse_and_refuse_unknown_tiers_misordered_runes_and_late_openings(self):
+        def tier_of(data, identity):
+            return next(row for row in data["camps"]["monsters"] if row["id"] == identity)
+
+        catalog = demo.compile_author(self.root).catalog
+        self.assertEqual((catalog.definition("monster_rider")["tier"], catalog.definition("monster_cook")["tier"]), ("Mid", "Upper"))
+        for mutation, code in (
+            (lambda d: tier_of(d, "monster_rider").update(tier="Middle"), "UnknownEnum"),
+            (lambda d: tier_of(d, "monster_cook").update(tier="upper"), "UnknownEnum"),
+            (lambda d: d["parameters"]["RUNE.MidDrop"].update(value=0.2), "NumericDomain"),
+            (lambda d: d["parameters"]["RUNE.UpperDrop"].update(value=0.1), "NumericDomain"),
+            (lambda d: d["parameters"].update({"CAMP.UpperOpenSegment": 4}), "NumericDomain"),
+            (lambda d: d["parameters"].update({"CAMP.UpperCards": 9}), "NumericOverflow"),
+        ):
+            (self.root / demo.CONTENT_SOURCE).write_bytes(encode(self.author))
+            with self.subTest(code=code):
+                self.assert_refused(mutation, code)
+
     def test_each_stat_declares_exactly_its_positive_per_point_bonuses(self):
         for mutation in (
             lambda data: data["stats"][0].update(per_point={"CritChanceBonusRatio": {"unit": "ratio", "value": 0.5}}),

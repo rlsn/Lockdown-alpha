@@ -183,6 +183,9 @@ bool ALDCombatDirector::PrepareCampMemberBody(ALDCharacter& Body,const FLDVictim
     State.CampStage=CampStage;
     State.CampAffix=Affix;
     State.bPeddler=bPeddler;
+    // The test field's camps are its monster dummies: the host's infinite life covers them too.
+    const auto* TestMode=Cast<ALDVFXTestGameMode>(Core());
+    State.bInfiniteDummyHealth=TestMode && TestMode->HasInfiniteDummyHealth();
     auto& Final=State.AttributeProjection.Final;
     Final.MaxHPP2=Monster->HPP2;
     Final.ADP2=Monster->AttackP2;

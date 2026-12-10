@@ -52,8 +52,9 @@ NATIVE_ENUMS = {
 RETIRED_RANGES = {"abilities": [[0, 136]], "stats": [[0, 26]], "cards": [[0, 199], [201, 202], [205, 205], [207, 211], [213, 218], [220, 223], [226, 227], [229, 231], [233, 234], [236, 243], [245, 247], [251, 252], [255, 256], [259, 267], [269, 271], [273, 274], [276, 279], [281, 290], [293, 296], [298, 298], [300, 302], [304, 305], [314, 315], [322, 322], [338, 339], [341, 341], [344, 349], [351, 351], [356, 356], [364, 364], [368, 368], [370, 370], [374, 374], [379, 379], [382, 382], [384, 385], [392, 392], [398, 398], [400, 400], [404, 404], [407, 407]],
                   "statuses": [[7, 8], [11, 11], [15, 19], [21, 24], [28, 29], [33, 33]],
                   "effect_ops": [[3, 6], [9, 11], [13, 13], [15, 20], [23, 23], [25, 30], [32, 36], [38, 39], [41, 49], [51, 51], [53, 53], [55, 69], [72, 76], [78, 78], [80, 80], [82, 89], [93, 93], [95, 96], [100, 100], [102, 102], [104, 104], [120, 137], [139, 145], [147, 152], [154, 155], [159, 163], [165, 171], [174, 175], [178, 183], [185, 195], [214, 214], [225, 225], [235, 237], [252, 252], [254, 254], [256, 262], [269, 269], [274, 275], [282, 282], [285, 285], [292, 292], [297, 297], [299, 299], [302, 302], [306, 306], [314, 314], [316, 317], [328, 328], [330, 330]]}
-# #97: three camp difficulty tiers, one monster definition each; the Boss is its own block.
-CAMP_TIERS = frozenset(("Low", "High", "Elite", "Ancient"))
+# #97: the camp difficulty tiers (Low < Mid < High < Upper < Elite < Ancient), three species each; the Boss is its own
+# block.
+CAMP_TIERS = frozenset(("Low", "Mid", "High", "Upper", "Elite", "Ancient"))
 # The effect op registry (docs/systems/SKILL_ARCHITECTURE.md, stage 5) is the one list of operations and what may carry them:
 # one row per op, one per line, read here for its name, flags and deliveries.
 EFFECT_OP_REGISTRY = Path("Source", "Lockdown", "Private", "Combat", "LDEffectOps.cpp")
@@ -1255,7 +1256,8 @@ def validate_numbers(data):
     require(all(p("RUNE." + name + "Weight") > 0 for name in rune_weights)
             and sum(p("RUNE." + name + "Weight") for name in rune_weights) == 1,
             "NumericDomain", "RUNE", "rune weights must be positive and sum to one")
-    require(0 < p("RUNE.LowDrop") < p("RUNE.HighDrop") < p("RUNE.EliteDrop") < p("RUNE.AncientDrop") <= 1
+    require(0 < p("RUNE.LowDrop") < p("RUNE.MidDrop") < p("RUNE.HighDrop") < p("RUNE.UpperDrop") < p("RUNE.EliteDrop")
+            < p("RUNE.AncientDrop") <= 1
             and 0 < p("RUNE.ArcaneCut") < 1
             and all(p("RUNE." + name) > 0 for name in ("SpeedBonus", "ShieldMaxHP", "DamageBaseAD", "DamageSpellAmp"))
             and 1 <= params["RUNE.MapCount"] <= 48 - params["FIELD.MapRecoveryCount"],
@@ -1403,18 +1405,18 @@ def validate_numbers(data):
 
     monsters = rows_by_id(data["camps"]["monsters"], "monsters")
     require({monster["tier"] for monster in monsters.values()} == CAMP_TIERS and all(sum(m["tier"] == tier for m in monsters.values()) == 3 for tier in CAMP_TIERS),
-            "CampTiers", "monsters", "exactly three species per camp tier (Low, High, Elite, Ancient) are required")
+            "CampTiers", "monsters", "exactly three species per camp tier (Low, Mid, High, Upper, Elite, Ancient) are required")
     # #97 camp growth: a camp life takes stage min(MaxStage, floor(spawn time / StageSec)) at spawn and keeps it; the
     # native stage is one byte. Scaled values stay integral in their stored units (P2, bp) at the cap.
     max_stage = params["CAMP.GrowthMaxStage"]
     camp_cards = sum(1 for card in data["cards"] if card.get("camp"))
-    require(max(params["CAMP.HighCards"], params["CAMP.EliteCards"], params["CAMP.AncientCards"]) <= camp_cards, "CampCards",
-            "CAMP", "every camp tier draws its cards from the camp cards without repeats")
+    require(max(params["CAMP." + tier + "Cards"] for tier in ("Mid", "High", "Upper", "Elite", "Ancient")) <= camp_cards,
+            "CampCards", "CAMP", "every camp tier draws its cards from the camp cards without repeats")
     require(1 <= params["CAMP.GrowthStagesPerSegment"] <= max_stage <= 255, "NumericDomain", "CAMP.Growth",
             "camp growth needs a positive stage length and 1..255 stages")
-    # App Spec §5: Elite and Ancient camps first stand in these timed field segments (1-based); before that their anchors
-    # stand as High camps.
-    for key in ("CAMP.EliteOpenSegment", "CAMP.AncientOpenSegment"):
+    # App Spec §5: Upper, Elite and Ancient camps first stand in these timed field segments (1-based); before that their
+    # anchors stand as High camps.
+    for key in ("CAMP.UpperOpenSegment", "CAMP.EliteOpenSegment", "CAMP.AncientOpenSegment"):
         require(1 <= params[key] <= TIMED_FIELD_SEGMENTS, "NumericDomain", key, "a camp tier opens in one of the timed field segments")
     for key in ("CAMP.GrowthHPRatioPerStage", "CAMP.GrowthAttackRatioPerStage", "CAMP.GrowthRewardXPRatioPerStage"):
         checked_add(10000, checked_mul(params[key]["bp"], max_stage, key), key)
@@ -1651,8 +1653,9 @@ def validate_world_references(data, world, anchors):
     require(set(placements) == set(refs["camp_ids"]), "InvalidReference", "camps", "camp placement set differs from world")
     monsters = rows_by_id(data["camps"]["monsters"], "monsters")
     for identity, row in placements.items():
-        require(len(anchors[identity]["members"]) == monsters[row["monster_id"]]["count_per_camp"],
-                "WorldAnchors", identity, "member-home count differs from content")
+        # A camp may place a smaller tier than its anchor was drawn for; the surplus member homes stay unused.
+        require(len(anchors[identity]["members"]) >= monsters[row["monster_id"]]["count_per_camp"],
+                "WorldAnchors", identity, "fewer member homes than the placed tier's members")
 
 
 def definition_to_wire(identity):

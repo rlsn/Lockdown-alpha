@@ -59,7 +59,7 @@ enum class ELDDemoCardId : uint16
     CardStickyFists=413, BuildLatchOn=414, CardHandsFirst=415, BuildPassItOn=416, BuildJuggle=417, BuildNoLoitering=418,
     BuildShoveThrough=419, BuildBloodMoney=420
 };
-enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13 };
+enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13, MonsterRider=14, MonsterDebtRunner=15, MonsterTout=16, MonsterCook=17, MonsterDumper=18, MonsterFumigator=19 };
 // Public status ids stay below 64 (the observation uniqueness check is a 64-bit mask; #112 C2 uses 20, #147 v7 25..26,
 // #198 elements 30..32, issue #287 P4 chill and rot 36..37; ST-03 owner-only windows 38..43).
 // Retired status identities must never be reused: 7..8, 11, 15..19, 21..24, 28..29, 33 (native_ids.json retired_ranges).

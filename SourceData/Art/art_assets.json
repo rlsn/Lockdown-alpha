@@ -152,6 +152,17 @@
       "license": "Project-owned",
       "license_file": "ChefNinja/LICENSE.txt",
       "license_sha256": "c25236e3634ddecb4be45fb4b1d7186c0f8dadbfc92b734c89bb13eb9b39c696"
+    },
+    {
+      "id": "sketchfab-monsters",
+      "name": "Sketchfab Street Monsters (Biker, Gangster Dealer Musculo, Street Gangster, Thugs, Employee, Bodyguard)",
+      "author": "artrobot, EntropyNine, PropShop, DJMaesen, dotflare, Teabrew (see SketchfabMonsters/LICENSE.txt)",
+      "page_url": "https://sketchfab.com/",
+      "download_url": "",
+      "downloaded": "2026-12-09",
+      "license": "CC-BY-NC-4.0",
+      "license_file": "SketchfabMonsters/LICENSE.txt",
+      "license_sha256": "74ecae28c5889ccef145b7a5d3278c27786e4ff7a1f760ce119c6835b2ac9bc9"
     }
   ],
   "files": [
@@ -888,6 +899,461 @@
           "substitute": "No appear clip in the pack; a wave greets the field on arrival."
         }
       ]
+    },
+    {
+      "id": "biker",
+      "kind": "authored",
+      "pack": "sketchfab-monsters",
+      "mesh": "SK_Biker",
+      "height_cm": 181,
+      "run_speed_cm_per_sec": 513.3,
+      "hand_bone": "RightHand",
+      "hip_bone": "Hips",
+      "foot_bone": "LeftFoot",
+      "forward_bones": [
+        "LeftToeBase",
+        "RightToeBase"
+      ],
+      "tint_slots": [
+        "Biker_002"
+      ],
+      "animations": [
+        {
+          "state": "Idle",
+          "asset": "Biker_Idle",
+          "origin": "Quaternius UAL1 Idle_Loop retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Run",
+          "asset": "Biker_Run",
+          "origin": "Quaternius UAL1 Jog_Fwd_Loop retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Attack",
+          "asset": "Biker_Attack",
+          "origin": "Quaternius UAL1 Punch_Cross retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0,
+          "impact_sec": 0.3
+        },
+        {
+          "state": "Cast",
+          "asset": "Biker_Cast",
+          "origin": "Quaternius UAL2 OverhandThrow retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0,
+          "impact_sec": 0.383
+        },
+        {
+          "state": "Hit",
+          "asset": "Biker_Hit",
+          "origin": "Quaternius UAL1 Hit_Chest retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.8
+        },
+        {
+          "state": "Death",
+          "asset": "Biker_Death",
+          "origin": "Quaternius UAL1 Death01 retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Spawn",
+          "asset": "Biker_Spawn",
+          "origin": "Quaternius UAL2 Yes retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0,
+          "substitute": "No appear clip in the pack; a nod greets the field on arrival."
+        }
+      ]
+    },
+    {
+      "id": "musculo",
+      "kind": "authored",
+      "pack": "sketchfab-monsters",
+      "mesh": "SK_Musculo",
+      "height_cm": 194,
+      "run_speed_cm_per_sec": 533.3,
+      "hand_bone": "RightHand",
+      "hip_bone": "Hips",
+      "foot_bone": "LeftFoot",
+      "forward_bones": [
+        "LeftToeBase",
+        "RightToeBase"
+      ],
+      "tint_slots": [
+        "Dealer_Musculo_Head_002"
+      ],
+      "animations": [
+        {
+          "state": "Idle",
+          "asset": "Musculo_Idle",
+          "origin": "Quaternius UAL1 Idle_Loop retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Run",
+          "asset": "Musculo_Run",
+          "origin": "Quaternius UAL1 Jog_Fwd_Loop retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Attack",
+          "asset": "Musculo_Attack",
+          "origin": "Quaternius UAL1 Punch_Cross retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0,
+          "impact_sec": 0.3
+        },
+        {
+          "state": "Cast",
+          "asset": "Musculo_Cast",
+          "origin": "Quaternius UAL2 OverhandThrow retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0,
+          "impact_sec": 0.379
+        },
+        {
+          "state": "Hit",
+          "asset": "Musculo_Hit",
+          "origin": "Quaternius UAL1 Hit_Chest retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.8
+        },
+        {
+          "state": "Death",
+          "asset": "Musculo_Death",
+          "origin": "Quaternius UAL1 Death01 retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Spawn",
+          "asset": "Musculo_Spawn",
+          "origin": "Quaternius UAL2 Yes retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0,
+          "substitute": "No appear clip in the pack; a nod greets the field on arrival."
+        }
+      ]
+    },
+    {
+      "id": "gangster",
+      "kind": "authored",
+      "pack": "sketchfab-monsters",
+      "mesh": "SK_Gangster",
+      "height_cm": 220,
+      "run_speed_cm_per_sec": 673.3,
+      "hand_bone": "hand_r",
+      "hip_bone": "pelvis",
+      "foot_bone": "foot_l",
+      "forward_bones": [
+        "clavicle_l",
+        "clavicle_r"
+      ],
+      "tint_slots": [
+        "PackedMaterial0_001"
+      ],
+      "animations": [
+        {
+          "state": "Idle",
+          "asset": "Gangster_Idle",
+          "origin": "Quaternius UAL2 Idle_FoldArms_Loop retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Run",
+          "asset": "Gangster_Run",
+          "origin": "Quaternius UAL1 Jog_Fwd_Loop retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Attack",
+          "asset": "Gangster_Attack",
+          "origin": "Quaternius UAL2 Melee_Hook retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0,
+          "impact_sec": 0.267
+        },
+        {
+          "state": "Cast",
+          "asset": "Gangster_Cast",
+          "origin": "Quaternius UAL1 Spell_Simple_Shoot retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0,
+          "impact_sec": 0.200
+        },
+        {
+          "state": "Hit",
+          "asset": "Gangster_Hit",
+          "origin": "Quaternius UAL1 Hit_Chest retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.8
+        },
+        {
+          "state": "Death",
+          "asset": "Gangster_Death",
+          "origin": "Quaternius UAL1 Death01 retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Spawn",
+          "asset": "Gangster_Spawn",
+          "origin": "Quaternius UAL2 Yes retargeted (IK Retargeter, 2026-12-09)",
+          "play_rate": 1.0,
+          "substitute": "No appear clip in the pack; a nod greets the field on arrival."
+        }
+      ]
+    },
+    {
+      "id": "thug",
+      "kind": "authored",
+      "pack": "sketchfab-monsters",
+      "mesh": "SK_Thug",
+      "height_cm": 168,
+      "run_speed_cm_per_sec": 361.2,
+      "hand_bone": "RightHand",
+      "hip_bone": "Hips",
+      "foot_bone": "LeftFoot",
+      "forward_bones": [
+        "LeftToe_End",
+        "RightToe_End"
+      ],
+      "tint_slots": [
+        "hat1"
+      ],
+      "animations": [
+        {
+          "state": "Idle",
+          "asset": "Thug_Idle",
+          "origin": "Quaternius UAL1 Idle_Loop retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Run",
+          "asset": "Thug_Run",
+          "origin": "Quaternius UAL1 Jog_Fwd_Loop retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Attack",
+          "asset": "Thug_Attack",
+          "origin": "Quaternius UAL1 Punch_Cross retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0,
+          "impact_sec": 0.267
+        },
+        {
+          "state": "Cast",
+          "asset": "Thug_Cast",
+          "origin": "Quaternius UAL2 OverhandThrow retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0,
+          "impact_sec": 0.371
+        },
+        {
+          "state": "Hit",
+          "asset": "Thug_Hit",
+          "origin": "Quaternius UAL1 Hit_Chest retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.8
+        },
+        {
+          "state": "Death",
+          "asset": "Thug_Death",
+          "origin": "Quaternius UAL1 Death01 retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Spawn",
+          "asset": "Thug_Spawn",
+          "origin": "Quaternius UAL2 Yes retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0,
+          "substitute": "No appear clip in the pack; a nod greets the field on arrival."
+        }
+      ]
+    },
+    {
+      "id": "punk",
+      "kind": "authored",
+      "pack": "sketchfab-monsters",
+      "mesh": "SK_Punk",
+      "height_cm": 168,
+      "run_speed_cm_per_sec": 423.5,
+      "hand_bone": "RightHand",
+      "hip_bone": "Hips",
+      "foot_bone": "LeftFoot",
+      "forward_bones": [
+        "LeftToe_End",
+        "RightToe_End"
+      ],
+      "tint_slots": [
+        "hair1"
+      ],
+      "animations": [
+        {
+          "state": "Idle",
+          "asset": "Punk_Idle",
+          "origin": "Quaternius UAL1 Idle_Loop retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Run",
+          "asset": "Punk_Run",
+          "origin": "Quaternius UAL1 Jog_Fwd_Loop retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Attack",
+          "asset": "Punk_Attack",
+          "origin": "Quaternius UAL1 Punch_Cross retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0,
+          "impact_sec": 0.3
+        },
+        {
+          "state": "Cast",
+          "asset": "Punk_Cast",
+          "origin": "Quaternius UAL1 Spell_Simple_Shoot retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0,
+          "impact_sec": 0.200
+        },
+        {
+          "state": "Hit",
+          "asset": "Punk_Hit",
+          "origin": "Quaternius UAL1 Hit_Chest retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.8
+        },
+        {
+          "state": "Death",
+          "asset": "Punk_Death",
+          "origin": "Quaternius UAL1 Death01 retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Spawn",
+          "asset": "Punk_Spawn",
+          "origin": "Quaternius UAL2 Yes retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0,
+          "substitute": "No appear clip in the pack; a nod greets the field on arrival."
+        }
+      ]
+    },
+    {
+      "id": "hazmat",
+      "kind": "authored",
+      "pack": "sketchfab-monsters",
+      "mesh": "SK_Hazmat",
+      "height_cm": 207,
+      "run_speed_cm_per_sec": 515.8,
+      "hand_bone": "RightHand",
+      "hip_bone": "Hips",
+      "foot_bone": "LeftFoot",
+      "forward_bones": [
+        "LeftToeBase",
+        "RightToeBase"
+      ],
+      "tint_slots": [
+        "LCBase"
+      ],
+      "animations": [
+        {
+          "state": "Idle",
+          "asset": "Hazmat_Idle",
+          "origin": "Quaternius UAL1 Idle_Loop retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Run",
+          "asset": "Hazmat_Run",
+          "origin": "Quaternius UAL1 Jog_Fwd_Loop retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Attack",
+          "asset": "Hazmat_Attack",
+          "origin": "Quaternius UAL2 Melee_Hook retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0,
+          "impact_sec": 0.263
+        },
+        {
+          "state": "Cast",
+          "asset": "Hazmat_Cast",
+          "origin": "Quaternius UAL1 Spell_Simple_Shoot retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0,
+          "impact_sec": 0.200
+        },
+        {
+          "state": "Hit",
+          "asset": "Hazmat_Hit",
+          "origin": "Quaternius UAL1 Hit_Chest retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.8
+        },
+        {
+          "state": "Death",
+          "asset": "Hazmat_Death",
+          "origin": "Quaternius UAL1 Death01 retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Spawn",
+          "asset": "Hazmat_Spawn",
+          "origin": "Quaternius UAL2 Yes retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0,
+          "substitute": "No appear clip in the pack; a nod greets the field on arrival."
+        }
+      ]
+    },
+    {
+      "id": "bodyguard",
+      "kind": "authored",
+      "pack": "sketchfab-monsters",
+      "mesh": "SK_Bodyguard",
+      "height_cm": 233,
+      "run_speed_cm_per_sec": 765.7,
+      "hand_bone": "RightHand",
+      "hip_bone": "Hips",
+      "foot_bone": "LeftFoot",
+      "forward_bones": [
+        "Tit_L",
+        "Tit_R"
+      ],
+      "tint_slots": [
+        "AB"
+      ],
+      "animations": [
+        {
+          "state": "Idle",
+          "asset": "Bodyguard_Idle",
+          "origin": "Quaternius UAL2 Idle_FoldArms_Loop retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Run",
+          "asset": "Bodyguard_Run",
+          "origin": "Quaternius UAL1 Jog_Fwd_Loop retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Attack",
+          "asset": "Bodyguard_Attack",
+          "origin": "Quaternius UAL1 Punch_Cross retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0,
+          "impact_sec": 0.3
+        },
+        {
+          "state": "Cast",
+          "asset": "Bodyguard_Cast",
+          "origin": "Quaternius UAL1 Spell_Simple_Shoot retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0,
+          "impact_sec": 0.200
+        },
+        {
+          "state": "Hit",
+          "asset": "Bodyguard_Hit",
+          "origin": "Quaternius UAL1 Hit_Chest retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.8
+        },
+        {
+          "state": "Death",
+          "asset": "Bodyguard_Death",
+          "origin": "Quaternius UAL1 Death01 retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0
+        },
+        {
+          "state": "Spawn",
+          "asset": "Bodyguard_Spawn",
+          "origin": "Quaternius UAL2 Yes retargeted (IK Retargeter, 2026-12-10)",
+          "play_rate": 1.0,
+          "substitute": "No appear clip in the pack; a nod greets the field on arrival."
+        }
+      ]
     }
   ],
   "seats": [
@@ -903,11 +1369,11 @@
   "monsters": [
     {
       "creature": "monster_scavenger",
-      "character": "monitor"
+      "character": "thug"
     },
     {
       "creature": "monster_guardian",
-      "character": "teacher"
+      "character": "musculo"
     },
     {
       "creature": "monster_dean",
@@ -915,7 +1381,23 @@
     },
     {
       "creature": "monster_advisor",
-      "character": "advisor"
+      "character": "gangster"
+    },
+    {
+      "creature": "monster_promoter",
+      "character": "punk"
+    },
+    {
+      "creature": "monster_rider",
+      "character": "biker"
+    },
+    {
+      "creature": "monster_cook",
+      "character": "hazmat"
+    },
+    {
+      "creature": "monster_director",
+      "character": "bodyguard"
     }
   ],
   "props": [

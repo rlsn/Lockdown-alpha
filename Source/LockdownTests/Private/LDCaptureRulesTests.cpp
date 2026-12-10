@@ -680,6 +680,21 @@ bool FLDCaptureViewsTest::RunTest(const FString& Parameters)
     BadFeed([](FLDKillFeedView& View) { View.Notices[0].Killer = View.Notices[0].Victim; }, TEXT("A suicide names no killer"));
     BadFeed([](FLDKillFeedView& View) { View.Notices[1].Cause = ELDKillCause(uint8(LDCapture::LastKillCause) + 1); },
         TEXT("A kill cause past the last wire value is rejected"));
+    TestTrue(TEXT("Each camp tier and the Boss name their own public kill cause"),
+        LDCapture::CampKillCause(ELDDemoCampTier::Low) == ELDKillCause::CampLow && LDCapture::CampKillCause(ELDDemoCampTier::Mid) == ELDKillCause::CampMid
+        && LDCapture::CampKillCause(ELDDemoCampTier::High) == ELDKillCause::CampHigh && LDCapture::CampKillCause(ELDDemoCampTier::Upper) == ELDKillCause::CampUpper
+        && LDCapture::CampKillCause(ELDDemoCampTier::Elite) == ELDKillCause::CampElite
+        && LDCapture::CampKillCause(ELDDemoCampTier::Ancient) == ELDKillCause::CampAncient
+        && LDCapture::CampKillCause(ELDDemoCampTier::Boss) == ELDKillCause::Boss);
+    {
+        FLDKillFeedView Tiers = Feed;
+        Tiers.Generation = 5;
+        Tiers.Notices.Add({4, Sprayer, FGuid(), ELDKillCause::CampMid, 4000});
+        Tiers.Notices.Add({5, Sprayer, FGuid(), ELDKillCause::CampUpper, 5000});
+        FLDKillFeedView Scratch = LatestFeed;
+        TestEqual(TEXT("Mid and Upper camp kill notices are valid wire values"), LDCapture::AcceptKillFeed(Tiers, Scratch, Error),
+            ELDLobbyProjectionResult::Accepted);
+    }
     FLDKillFeedView Scored = Feed;
     Scored.Generation = 4;
     Scored.Scores = {{Sprayer, 1, 1, 0}, {Result.Rows[1].ContenderId, 0, 1, 0}};

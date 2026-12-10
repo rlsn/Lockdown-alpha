@@ -2997,20 +2997,25 @@ namespace
             const FVector Across(UE_INV_SQRT_2, UE_INV_SQRT_2, 0.);
             const float FaceCamera = 135.f;
             const FVector Identity(0., -1100., 0.), States(0., -3300., 0.);
-            const uint8 Tiers[] = { uint8(ELDDemoMonsterId::MonsterScavenger), uint8(ELDDemoMonsterId::MonsterGuardian),
-                uint8(ELDDemoMonsterId::MonsterDean), uint8(ELDDemoMonsterId::MonsterAdvisor) };
             int32 Slot = 0;
+            const float Centre = .5f * float(LDArt::SeatCount + LDArt::MonsterLookCount - 1);
             for (uint8 Seat = 0; Seat < LDArt::SeatCount; ++Seat, ++Slot)
             {
-                SpawnBody(Target, *Art->ForSeat(Seat), ULDHumanoidVisualComponent::ContenderTint(Seat), Identity + Across * ((Slot - 4.5f) * 125.f), FaceCamera, ELDArtAnim::Idle);
+                SpawnBody(Target, *Art->ForSeat(Seat), ULDHumanoidVisualComponent::ContenderTint(Seat), Identity + Across * ((Slot - Centre) * 125.f), FaceCamera, ELDArtAnim::Idle);
             }
-            for (const uint8 Tier : Tiers)
+            for (const LDArt::FMonsterLookSlot& Look : LDArt::MonsterLooks)
             {
-                SpawnBody(Target, *Art->ForMonster(Tier), ULDHumanoidVisualComponent::MonsterTint(Tier), Identity + Across * ((Slot++ - 4.5f) * 125.f), FaceCamera, ELDArtAnim::Idle);
+                const uint8 Tier = uint8(Look.Id);
+                SpawnBody(Target, *Art->ForMonster(Tier), ULDHumanoidVisualComponent::MonsterTint(Tier), Identity + Across * ((Slot++ - Centre) * 125.f), FaceCamera, ELDArtAnim::Idle);
             }
-            const FLDArtCharacter* Rows[] = { Art->ForSeat(0), Art->ForMonster(Tiers[0]), Art->ForMonster(Tiers[1]), Art->ForMonster(Tiers[2]) };
-            const FLinearColor RowTints[] = { ULDHumanoidVisualComponent::ContenderTint(0), ULDHumanoidVisualComponent::MonsterTint(Tiers[0]),
-                ULDHumanoidVisualComponent::MonsterTint(Tiers[1]), ULDHumanoidVisualComponent::MonsterTint(Tiers[2]) };
+            // Every clip of a contender and of the camp bodies retargeted onto their own skeletons.
+            const uint8 RowCreatures[] = { uint8(ELDDemoMonsterId::MonsterScavenger), uint8(ELDDemoMonsterId::MonsterPromoter),
+                uint8(ELDDemoMonsterId::MonsterCook), uint8(ELDDemoMonsterId::MonsterDirector) };
+            const FLDArtCharacter* Rows[] = { Art->ForSeat(0), Art->ForMonster(RowCreatures[0]), Art->ForMonster(RowCreatures[1]),
+                Art->ForMonster(RowCreatures[2]), Art->ForMonster(RowCreatures[3]) };
+            const FLinearColor RowTints[] = { ULDHumanoidVisualComponent::ContenderTint(0), ULDHumanoidVisualComponent::MonsterTint(RowCreatures[0]),
+                ULDHumanoidVisualComponent::MonsterTint(RowCreatures[1]), ULDHumanoidVisualComponent::MonsterTint(RowCreatures[2]),
+                ULDHumanoidVisualComponent::MonsterTint(RowCreatures[3]) };
             const FVector Down(UE_INV_SQRT_2, -UE_INV_SQRT_2, 0.);
             for (int32 Row = 0; Row < UE_ARRAY_COUNT(Rows); ++Row)
             {
@@ -3036,7 +3041,7 @@ namespace
             }
             Shots = {
                 {TEXT("Characters-Identity"), Identity, LDCamera::MinArmLength},
-                {TEXT("Characters-States"), States + Down * 260.f, 1300.f},
+                {TEXT("Characters-States"), States + Down * 520.f, 1600.f},
                 {TEXT("Characters-GameZoom"), Identity, LDCamera::DefaultArmLength},
                 {TEXT("Route-Capture"), FVector(0., 0., 0.), LDCamera::DefaultArmLength},
                 {TEXT("Route-NorthEastCar"), FVector(778., 778., 0.), LDCamera::DefaultArmLength},

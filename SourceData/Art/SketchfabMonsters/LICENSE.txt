@@ -1,0 +1,92 @@
+=== small_biker ===
+Model Information:
+* title:	Biker
+* source:	https://sketchfab.com/3d-models/biker-4f4409e8093f48b599416881b44cdab6
+* author:	artrobot (https://sketchfab.com/artrobot)
+
+Model License:
+* license type:	CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)
+* requirements:	Author must be credited. No commercial use.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Biker" (https://sketchfab.com/3d-models/biker-4f4409e8093f48b599416881b44cdab6) by artrobot (https://sketchfab.com/artrobot) licensed under CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)
+=== medium_musculo ===
+Model Information:
+* title:	Gangster Dealer Musculo
+* source:	https://sketchfab.com/3d-models/gangster-dealer-musculo-1eed0758ec3d45a7ae5613db8b59eb7b
+* author:	EntropyNine (https://sketchfab.com/entropy9ine)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Gangster Dealer Musculo" (https://sketchfab.com/3d-models/gangster-dealer-musculo-1eed0758ec3d45a7ae5613db8b59eb7b) by EntropyNine (https://sketchfab.com/entropy9ine) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+=== elite_street_gangster ===
+Model Information:
+* title:	Street Gangster | Realistic 3D Character Model
+* source:	https://sketchfab.com/3d-models/street-gangster-realistic-3d-character-model-ff784828aa0541a6a225711cd6230398
+* author:	PropShop™ (https://sketchfab.com/syedabbas0815)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Street Gangster | Realistic 3D Character Model" (https://sketchfab.com/3d-models/street-gangster-realistic-3d-character-model-ff784828aa0541a6a225711cd6230398) by PropShop™ (https://sketchfab.com/syedabbas0815) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+=== thugs ===
+Model Information:
+* title:	Thugs
+* source:	https://sketchfab.com/3d-models/thugs-ee6139403e5c4840a93c63b66340a781
+* author:	DJMaesen (https://sketchfab.com/bumstrum)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Thugs" (https://sketchfab.com/3d-models/thugs-ee6139403e5c4840a93c63b66340a781) by DJMaesen (https://sketchfab.com/bumstrum) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+=== employee ===
+Model Information:
+* title:	Employee
+* source:	https://sketchfab.com/3d-models/employee-9d1098bc72a74bb1b6371aef4b987100
+* author:	dotflare (https://sketchfab.com/Dotflare)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Employee" (https://sketchfab.com/3d-models/employee-9d1098bc72a74bb1b6371aef4b987100) by dotflare (https://sketchfab.com/Dotflare) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/); fan art of the Lethal Company player model.
+=== bodyguard ===
+Model Information:
+* title:	Bodyguard
+* source:	https://sketchfab.com/3d-models/bodyguard-07d36320ffc842b9ae20e5a65621289a
+* author:	Teabrew (https://sketchfab.com/teabrew)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+This work is based on "Bodyguard" (https://sketchfab.com/3d-models/bodyguard-07d36320ffc842b9ae20e5a65621289a) by Teabrew (https://sketchfab.com/teabrew) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+=== Use in Lockdown ===
+Imported as authored camp bodies under Content/Lockdown/Art/Characters/<id>/; the original downloads are not committed.
+* thug, punk -> low camp tier (the two Thugs characters; CC-BY-4.0)
+* biker      -> mid camp tier (CC-BY-NC-4.0: non-commercial only; a commercial release needs it replaced or relicensed)
+* musculo    -> high camp tier (CC-BY-4.0)
+* hazmat     -> upper camp tier (Employee; CC-BY-4.0)
+* gangster   -> elite camp tier (CC-BY-4.0)
+* bodyguard  -> ancient camp tier (CC-BY-4.0)
+
+Modifications (2026-12-09/10):
+* All: exported from Blender with the bind pose kept and bone scale baked to centimetres; retargeted to Quaternius
+  Universal Animation Library clips (CC0) for the seven camp states; new materials with the camp Tint/Flash
+  parameters; a head-dye mask texture drawn over the source atlas (bandana, cap and face scarf, hair).
+* biker: numbered glTF bone suffixes removed (Hips_02 -> Hips).
+* musculo: decimated from 42.9k to 13.5k triangles; core CC_Base_* bones renamed to Mixamo names; sunglasses skinned
+  to the head.
+* gangster: the unrigged source mesh was bound to the Quaternius UE Manny skeleton with automatic weights.
+* thug, punk (2026-12-10): the two Thugs characters split into separate bodies; guns removed; cap and cigarette skinned
+  to the head; bones renamed to Mixamo names.
+* hazmat (2026-12-10): built from the author's source FBX; IK and control bones removed, hands parented to the
+  forearms; bones renamed to Mixamo names; decimated from 31.3k to 18.3k faces; helmet dye mask.
+* bodyguard (2026-12-10): built from the author's source FBX; bones renamed to Mixamo names (digitigrade shin kept as an
+  extra leg bone); cape dye mask.

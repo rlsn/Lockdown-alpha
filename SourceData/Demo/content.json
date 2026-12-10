@@ -460,6 +460,7 @@
     },
     "CAMP.GrowthStagesPerSegment": 3,
     "CAMP.GrowthMaxStage": 10,
+    "CAMP.UpperOpenSegment": 2,
     "CAMP.EliteOpenSegment": 2,
     "CAMP.AncientOpenSegment": 3,
     "CAMP.GrowthHPRatioPerStage": {
@@ -478,7 +479,9 @@
       "unit": "ratio",
       "value": 0.25
     },
+    "CAMP.MidCards": 0,
     "CAMP.HighCards": 1,
+    "CAMP.UpperCards": 1,
     "CAMP.EliteCards": 2,
     "CAMP.AncientCards": 2,
     "CAMP.CardBaseLevel": 4,
@@ -507,7 +510,9 @@
     "RUNE.MapCount": 3,
     "RUNE.GroundSec": {"unit": "s", "value": 20},
     "RUNE.LowDrop": {"unit": "ratio", "value": 0.08},
+    "RUNE.MidDrop": {"unit": "ratio", "value": 0.12},
     "RUNE.HighDrop": {"unit": "ratio", "value": 0.16},
+    "RUNE.UpperDrop": {"unit": "ratio", "value": 0.20},
     "RUNE.EliteDrop": {"unit": "ratio", "value": 0.24},
     "RUNE.AncientDrop": {"unit": "ratio", "value": 0.32},
     "RUNE.SpeedWeight": {"unit": "ratio", "value": 0.25},
@@ -7172,6 +7177,822 @@
           },
           "name": "本区禁行"
         }
+      },
+      {
+        "id": "monster_rider",
+        "tier": "Mid",
+        "count_per_camp": 2,
+        "hp": {
+          "unit": "hp",
+          "value": 210
+        },
+        "resist": {
+          "unit": "points",
+          "value": 14
+        },
+        "attack": {
+          "unit": "points",
+          "value": 28
+        },
+        "attack_speed": {
+          "unit": "attacks/s",
+          "value": 0.7
+        },
+        "attack_windup": {
+          "unit": "s",
+          "value": 0.45
+        },
+        "attack_range": {
+          "unit": "cm",
+          "value": 160
+        },
+        "move_speed": {
+          "unit": "cm/s",
+          "value": 200
+        },
+        "collision_radius": {
+          "unit": "cm",
+          "value": 40
+        },
+        "leash_radius": {
+          "unit": "cm",
+          "value": 975
+        },
+        "lose_target_grace": {
+          "unit": "s",
+          "value": 3.5
+        },
+        "reward_xp": 30,
+        "hp_regen": {
+          "unit": "hp/s",
+          "value": 0
+        },
+        "ap": {
+          "unit": "points",
+          "value": 0
+        },
+        "crit_chance": {
+          "unit": "ratio",
+          "value": 0
+        },
+        "skill": {
+          "pattern": "Enrage",
+          "every": 3,
+          "windup": {
+            "unit": "s",
+            "value": 0.8
+          },
+          "recovery": {
+            "unit": "s",
+            "value": 0.6
+          },
+          "ratio": {
+            "unit": "ratio",
+            "value": 1.5
+          },
+          "range": {
+            "unit": "cm",
+            "value": 600
+          },
+          "radius": {
+            "unit": "cm",
+            "value": 80
+          },
+          "angle": 60,
+          "pulses": 1,
+          "pulse_interval": {
+            "unit": "s",
+            "value": 0.5
+          },
+          "pulse_angle": 30,
+          "offset": {
+            "unit": "cm",
+            "value": 250
+          },
+          "passive": {
+            "unit": "ratio",
+            "value": 0.25
+          },
+          "evolved_passive": {
+            "unit": "ratio",
+            "value": 0.5
+          },
+          "guard_duration": {
+            "unit": "s",
+            "value": 1
+          },
+          "evolve_stage": 3,
+          "echo_stage": 6,
+          "echo_delay": {
+            "unit": "s",
+            "value": 0.8
+          },
+          "echo_ratio": {
+            "unit": "ratio",
+            "value": 0.5
+          },
+          "evolved_slow": {
+            "unit": "ratio",
+            "value": 0.2
+          },
+          "evolved_slow_duration": {
+            "unit": "s",
+            "value": 1
+          },
+          "projectile_speed": {
+            "unit": "cm/s",
+            "value": 900
+          },
+          "low_hp_threshold": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "low_hp_haste": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "name": "同事离职"
+        }
+      },
+      {
+        "id": "monster_debt_runner",
+        "tier": "Mid",
+        "count_per_camp": 2,
+        "hp": {
+          "unit": "hp",
+          "value": 210
+        },
+        "resist": {
+          "unit": "points",
+          "value": 14
+        },
+        "attack": {
+          "unit": "points",
+          "value": 28
+        },
+        "attack_speed": {
+          "unit": "attacks/s",
+          "value": 0.7
+        },
+        "attack_windup": {
+          "unit": "s",
+          "value": 0.45
+        },
+        "attack_range": {
+          "unit": "cm",
+          "value": 175
+        },
+        "move_speed": {
+          "unit": "cm/s",
+          "value": 208
+        },
+        "collision_radius": {
+          "unit": "cm",
+          "value": 40
+        },
+        "leash_radius": {
+          "unit": "cm",
+          "value": 1050
+        },
+        "lose_target_grace": {
+          "unit": "s",
+          "value": 4
+        },
+        "reward_xp": 30,
+        "hp_regen": {
+          "unit": "hp/s",
+          "value": 0
+        },
+        "ap": {
+          "unit": "points",
+          "value": 0
+        },
+        "crit_chance": {
+          "unit": "ratio",
+          "value": 0
+        },
+        "skill": {
+          "pattern": "Projectile",
+          "every": 3,
+          "windup": {
+            "unit": "s",
+            "value": 0.8
+          },
+          "recovery": {
+            "unit": "s",
+            "value": 0.6
+          },
+          "ratio": {
+            "unit": "ratio",
+            "value": 1.5
+          },
+          "range": {
+            "unit": "cm",
+            "value": 600
+          },
+          "radius": {
+            "unit": "cm",
+            "value": 80
+          },
+          "angle": 60,
+          "pulses": 1,
+          "pulse_interval": {
+            "unit": "s",
+            "value": 0.5
+          },
+          "pulse_angle": 30,
+          "offset": {
+            "unit": "cm",
+            "value": 250
+          },
+          "passive": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "evolved_passive": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "guard_duration": {
+            "unit": "s",
+            "value": 1
+          },
+          "evolve_stage": 3,
+          "echo_stage": 6,
+          "echo_delay": {
+            "unit": "s",
+            "value": 0.8
+          },
+          "echo_ratio": {
+            "unit": "ratio",
+            "value": 0.5
+          },
+          "evolved_slow": {
+            "unit": "ratio",
+            "value": 0.2
+          },
+          "evolved_slow_duration": {
+            "unit": "s",
+            "value": 1
+          },
+          "projectile_speed": {
+            "unit": "cm/s",
+            "value": 900
+          },
+          "low_hp_threshold": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "low_hp_haste": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "name": "看房合同"
+        }
+      },
+      {
+        "id": "monster_tout",
+        "tier": "Mid",
+        "count_per_camp": 2,
+        "hp": {
+          "unit": "hp",
+          "value": 210
+        },
+        "resist": {
+          "unit": "points",
+          "value": 14
+        },
+        "attack": {
+          "unit": "points",
+          "value": 28
+        },
+        "attack_speed": {
+          "unit": "attacks/s",
+          "value": 0.7
+        },
+        "attack_windup": {
+          "unit": "s",
+          "value": 0.45
+        },
+        "attack_range": {
+          "unit": "cm",
+          "value": 175
+        },
+        "move_speed": {
+          "unit": "cm/s",
+          "value": 208
+        },
+        "collision_radius": {
+          "unit": "cm",
+          "value": 40
+        },
+        "leash_radius": {
+          "unit": "cm",
+          "value": 1050
+        },
+        "lose_target_grace": {
+          "unit": "s",
+          "value": 4
+        },
+        "reward_xp": 30,
+        "hp_regen": {
+          "unit": "hp/s",
+          "value": 0
+        },
+        "ap": {
+          "unit": "points",
+          "value": 0
+        },
+        "crit_chance": {
+          "unit": "ratio",
+          "value": 0
+        },
+        "skill": {
+          "pattern": "Charge",
+          "every": 3,
+          "windup": {
+            "unit": "s",
+            "value": 0.8
+          },
+          "recovery": {
+            "unit": "s",
+            "value": 0.6
+          },
+          "ratio": {
+            "unit": "ratio",
+            "value": 1.5
+          },
+          "range": {
+            "unit": "cm",
+            "value": 400
+          },
+          "radius": {
+            "unit": "cm",
+            "value": 80
+          },
+          "angle": 60,
+          "pulses": 1,
+          "pulse_interval": {
+            "unit": "s",
+            "value": 0.5
+          },
+          "pulse_angle": 30,
+          "offset": {
+            "unit": "cm",
+            "value": 250
+          },
+          "passive": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "evolved_passive": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "guard_duration": {
+            "unit": "s",
+            "value": 1
+          },
+          "evolve_stage": 3,
+          "echo_stage": 6,
+          "echo_delay": {
+            "unit": "s",
+            "value": 0.8
+          },
+          "echo_ratio": {
+            "unit": "ratio",
+            "value": 0.5
+          },
+          "evolved_slow": {
+            "unit": "ratio",
+            "value": 0.2
+          },
+          "evolved_slow_duration": {
+            "unit": "s",
+            "value": 1
+          },
+          "projectile_speed": {
+            "unit": "cm/s",
+            "value": 900
+          },
+          "low_hp_threshold": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "low_hp_haste": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "name": "催单冲刺"
+        }
+      },
+      {
+        "id": "monster_cook",
+        "tier": "Upper",
+        "count_per_camp": 2,
+        "hp": {
+          "unit": "hp",
+          "value": 470
+        },
+        "resist": {
+          "unit": "points",
+          "value": 25
+        },
+        "attack": {
+          "unit": "points",
+          "value": 62
+        },
+        "attack_speed": {
+          "unit": "attacks/s",
+          "value": 0.6
+        },
+        "attack_windup": {
+          "unit": "s",
+          "value": 0.5
+        },
+        "attack_range": {
+          "unit": "cm",
+          "value": 175
+        },
+        "move_speed": {
+          "unit": "cm/s",
+          "value": 208
+        },
+        "collision_radius": {
+          "unit": "cm",
+          "value": 40
+        },
+        "leash_radius": {
+          "unit": "cm",
+          "value": 1050
+        },
+        "lose_target_grace": {
+          "unit": "s",
+          "value": 4
+        },
+        "reward_xp": 75,
+        "hp_regen": {
+          "unit": "hp/s",
+          "value": 0
+        },
+        "ap": {
+          "unit": "points",
+          "value": 0
+        },
+        "crit_chance": {
+          "unit": "ratio",
+          "value": 0
+        },
+        "skill": {
+          "pattern": "Guard",
+          "every": 3,
+          "windup": {
+            "unit": "s",
+            "value": 0.8
+          },
+          "recovery": {
+            "unit": "s",
+            "value": 0.6
+          },
+          "ratio": {
+            "unit": "ratio",
+            "value": 1.5
+          },
+          "range": {
+            "unit": "cm",
+            "value": 600
+          },
+          "radius": {
+            "unit": "cm",
+            "value": 80
+          },
+          "angle": 60,
+          "pulses": 1,
+          "pulse_interval": {
+            "unit": "s",
+            "value": 0.5
+          },
+          "pulse_angle": 30,
+          "offset": {
+            "unit": "cm",
+            "value": 250
+          },
+          "passive": {
+            "unit": "ratio",
+            "value": 0.5
+          },
+          "evolved_passive": {
+            "unit": "ratio",
+            "value": 0.5
+          },
+          "guard_duration": {
+            "unit": "s",
+            "value": 1
+          },
+          "evolve_stage": 3,
+          "echo_stage": 6,
+          "echo_delay": {
+            "unit": "s",
+            "value": 0.8
+          },
+          "echo_ratio": {
+            "unit": "ratio",
+            "value": 0.5
+          },
+          "evolved_slow": {
+            "unit": "ratio",
+            "value": 0.2
+          },
+          "evolved_slow_duration": {
+            "unit": "s",
+            "value": 1
+          },
+          "projectile_speed": {
+            "unit": "cm/s",
+            "value": 900
+          },
+          "low_hp_threshold": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "low_hp_haste": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "name": "禁止通行"
+        }
+      },
+      {
+        "id": "monster_dumper",
+        "tier": "Upper",
+        "count_per_camp": 2,
+        "hp": {
+          "unit": "hp",
+          "value": 470
+        },
+        "resist": {
+          "unit": "points",
+          "value": 25
+        },
+        "attack": {
+          "unit": "points",
+          "value": 62
+        },
+        "attack_speed": {
+          "unit": "attacks/s",
+          "value": 0.6
+        },
+        "attack_windup": {
+          "unit": "s",
+          "value": 0.5
+        },
+        "attack_range": {
+          "unit": "cm",
+          "value": 175
+        },
+        "move_speed": {
+          "unit": "cm/s",
+          "value": 208
+        },
+        "collision_radius": {
+          "unit": "cm",
+          "value": 40
+        },
+        "leash_radius": {
+          "unit": "cm",
+          "value": 1050
+        },
+        "lose_target_grace": {
+          "unit": "s",
+          "value": 4
+        },
+        "reward_xp": 75,
+        "hp_regen": {
+          "unit": "hp/s",
+          "value": 0
+        },
+        "ap": {
+          "unit": "points",
+          "value": 0
+        },
+        "crit_chance": {
+          "unit": "ratio",
+          "value": 0
+        },
+        "skill": {
+          "pattern": "SweepLine",
+          "every": 3,
+          "windup": {
+            "unit": "s",
+            "value": 1
+          },
+          "recovery": {
+            "unit": "s",
+            "value": 0.6
+          },
+          "ratio": {
+            "unit": "ratio",
+            "value": 0.75
+          },
+          "range": {
+            "unit": "cm",
+            "value": 800
+          },
+          "radius": {
+            "unit": "cm",
+            "value": 80
+          },
+          "angle": 60,
+          "pulses": 3,
+          "pulse_interval": {
+            "unit": "s",
+            "value": 0.5
+          },
+          "pulse_angle": 30,
+          "offset": {
+            "unit": "cm",
+            "value": 250
+          },
+          "passive": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "evolved_passive": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "guard_duration": {
+            "unit": "s",
+            "value": 1
+          },
+          "evolve_stage": 3,
+          "echo_stage": 6,
+          "echo_delay": {
+            "unit": "s",
+            "value": 0.8
+          },
+          "echo_ratio": {
+            "unit": "ratio",
+            "value": 0.5
+          },
+          "evolved_slow": {
+            "unit": "ratio",
+            "value": 0.2
+          },
+          "evolved_slow_duration": {
+            "unit": "s",
+            "value": 1
+          },
+          "projectile_speed": {
+            "unit": "cm/s",
+            "value": 900
+          },
+          "low_hp_threshold": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "low_hp_haste": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "name": "突击抽查"
+        }
+      },
+      {
+        "id": "monster_fumigator",
+        "tier": "Upper",
+        "count_per_camp": 2,
+        "hp": {
+          "unit": "hp",
+          "value": 470
+        },
+        "resist": {
+          "unit": "points",
+          "value": 25
+        },
+        "attack": {
+          "unit": "points",
+          "value": 62
+        },
+        "attack_speed": {
+          "unit": "attacks/s",
+          "value": 0.6
+        },
+        "attack_windup": {
+          "unit": "s",
+          "value": 0.5
+        },
+        "attack_range": {
+          "unit": "cm",
+          "value": 175
+        },
+        "move_speed": {
+          "unit": "cm/s",
+          "value": 208
+        },
+        "collision_radius": {
+          "unit": "cm",
+          "value": 40
+        },
+        "leash_radius": {
+          "unit": "cm",
+          "value": 1050
+        },
+        "lose_target_grace": {
+          "unit": "s",
+          "value": 4
+        },
+        "reward_xp": 75,
+        "hp_regen": {
+          "unit": "hp/s",
+          "value": 0
+        },
+        "ap": {
+          "unit": "points",
+          "value": 0
+        },
+        "crit_chance": {
+          "unit": "ratio",
+          "value": 0
+        },
+        "skill": {
+          "pattern": "Circle",
+          "every": 3,
+          "windup": {
+            "unit": "s",
+            "value": 1
+          },
+          "recovery": {
+            "unit": "s",
+            "value": 0.6
+          },
+          "ratio": {
+            "unit": "ratio",
+            "value": 1.5
+          },
+          "range": {
+            "unit": "cm",
+            "value": 800
+          },
+          "radius": {
+            "unit": "cm",
+            "value": 180
+          },
+          "angle": 60,
+          "pulses": 1,
+          "pulse_interval": {
+            "unit": "s",
+            "value": 0.5
+          },
+          "pulse_angle": 30,
+          "offset": {
+            "unit": "cm",
+            "value": 250
+          },
+          "passive": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "evolved_passive": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "guard_duration": {
+            "unit": "s",
+            "value": 1
+          },
+          "evolve_stage": 3,
+          "echo_stage": 6,
+          "echo_delay": {
+            "unit": "s",
+            "value": 0.8
+          },
+          "echo_ratio": {
+            "unit": "ratio",
+            "value": 0.5
+          },
+          "evolved_slow": {
+            "unit": "ratio",
+            "value": 0.2
+          },
+          "evolved_slow_duration": {
+            "unit": "s",
+            "value": 1
+          },
+          "projectile_speed": {
+            "unit": "cm/s",
+            "value": 900
+          },
+          "low_hp_threshold": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "low_hp_haste": {
+            "unit": "ratio",
+            "value": 0
+          },
+          "name": "限时交稿"
+        }
       }
     ],
     "placements": [
@@ -7193,11 +8014,11 @@
       },
       {
         "anchor_id": "h01",
-        "monster_id": "monster_guardian"
+        "monster_id": "monster_cook"
       },
       {
         "anchor_id": "h02",
-        "monster_id": "monster_guardian"
+        "monster_id": "monster_cook"
       },
       {
         "anchor_id": "h03",
@@ -7229,7 +8050,7 @@
       },
       {
         "anchor_id": "h10",
-        "monster_id": "monster_guardian"
+        "monster_id": "monster_cook"
       },
       {
         "anchor_id": "h11",
@@ -7237,7 +8058,7 @@
       },
       {
         "anchor_id": "h12",
-        "monster_id": "monster_guardian"
+        "monster_id": "monster_cook"
       },
       {
         "anchor_id": "l03",
@@ -7277,11 +8098,11 @@
       },
       {
         "anchor_id": "l14",
-        "monster_id": "monster_scavenger"
+        "monster_id": "monster_rider"
       },
       {
         "anchor_id": "l15",
-        "monster_id": "monster_scavenger"
+        "monster_id": "monster_rider"
       },
       {
         "anchor_id": "l16",
@@ -7293,7 +8114,7 @@
       },
       {
         "anchor_id": "l18",
-        "monster_id": "monster_scavenger"
+        "monster_id": "monster_rider"
       },
       {
         "anchor_id": "l19",
@@ -7301,15 +8122,15 @@
       },
       {
         "anchor_id": "l20",
-        "monster_id": "monster_scavenger"
+        "monster_id": "monster_rider"
       },
       {
         "anchor_id": "l21",
-        "monster_id": "monster_scavenger"
+        "monster_id": "monster_rider"
       },
       {
         "anchor_id": "l22",
-        "monster_id": "monster_scavenger"
+        "monster_id": "monster_rider"
       }
     ]
   },
@@ -8681,25 +9502,25 @@
       "id": "monster_scavenger",
       "namespace": "DemoContent",
       "name_key": "monster_scavenger.name",
-      "name_text": "已读不回的 HR",
+      "name_text": "叼烟的街口马仔",
       "description_key": "monster_scavenger.description",
-      "description_text": "三只一组的小野怪：不主动理你，你一打她们一起回你；追得太远就回位。",
+      "description_text": "三只一组的小野怪：不主动理你，你一打他们一起围上来干你；追得太远就回位。",
       "icon_id": "icon_monster_scavenger"
     },
     {
       "id": "monster_guardian",
       "namespace": "DemoContent",
       "name_key": "monster_guardian.name",
-      "name_text": "追着办卡的私教",
+      "name_text": "光膀收账佬",
       "description_key": "monster_guardian.description",
-      "description_text": "更耐打、出手更重的大野怪，一拳一个办卡：不会主动出手，被打后反击；追得太远就回位。",
+      "description_text": "更耐打、出手更重的大野怪，一拳一个收账：不会主动出手，被打后反击；追得太远就回位。",
       "icon_id": "icon_monster_guardian"
     },
     {
       "id": "monster_advisor",
       "namespace": "DemoContent",
       "name_key": "monster_advisor.name",
-      "name_text": "催毕设的导师",
+      "name_text": "雾港地头蛇",
       "description_key": "monster_advisor.description",
       "description_text": "守在外圈高台的最强野怪，血厚手重：不会主动出手，被打后反击；追得太远就回位。",
       "icon_id": "icon_monster_advisor"
@@ -8816,7 +9637,7 @@
       "id": "monster_promoter",
       "namespace": "DemoContent",
       "name_key": "monster_promoter.name",
-      "name_text": "拉群的地推",
+      "name_text": "贴牛皮癣的飞仔",
       "description_key": "monster_promoter.description",
       "description_text": "营地野怪，受击后反击。",
       "icon_id": "icon_monster_promoter"
@@ -8825,7 +9646,7 @@
       "id": "monster_courier",
       "namespace": "DemoContent",
       "name_key": "monster_courier.name",
-      "name_text": "催单的骑手",
+      "name_text": "偷外卖的摩的佬",
       "description_key": "monster_courier.description",
       "description_text": "营地野怪，受击后反击。",
       "icon_id": "icon_monster_courier"
@@ -8834,7 +9655,7 @@
       "id": "monster_agent",
       "namespace": "DemoContent",
       "name_key": "monster_agent.name",
-      "name_text": "带你看房的中介",
+      "name_text": "放高利贷的打手",
       "description_key": "monster_agent.description",
       "description_text": "营地野怪，受击后反击。",
       "icon_id": "icon_monster_agent"
@@ -8843,7 +9664,7 @@
       "id": "monster_guard",
       "namespace": "DemoContent",
       "name_key": "monster_guard.name",
-      "name_text": "轮班的保安",
+      "name_text": "看场子的门神",
       "description_key": "monster_guard.description",
       "description_text": "营地野怪，受击后反击。",
       "icon_id": "icon_monster_guard"
@@ -8852,7 +9673,7 @@
       "id": "monster_auditor",
       "namespace": "DemoContent",
       "name_key": "monster_auditor.name",
-      "name_text": "突击检查的审计",
+      "name_text": "收保护费的二当家",
       "description_key": "monster_auditor.description",
       "description_text": "营地野怪，受击后反击。",
       "icon_id": "icon_monster_auditor"
@@ -8861,7 +9682,7 @@
       "id": "monster_client",
       "namespace": "DemoContent",
       "name_key": "monster_client.name",
-      "name_text": "要你改稿的甲方",
+      "name_text": "码头赌档老千",
       "description_key": "monster_client.description",
       "description_text": "营地野怪，受击后反击。",
       "icon_id": "icon_monster_client"
@@ -8870,7 +9691,7 @@
       "id": "monster_director",
       "namespace": "DemoContent",
       "name_key": "monster_director.name",
-      "name_text": "年终绩效总监",
+      "name_text": "走私船大飞哥",
       "description_key": "monster_director.description",
       "description_text": "营地野怪，受击后反击。",
       "icon_id": "icon_monster_director"
@@ -8879,7 +9700,7 @@
       "id": "monster_final_client",
       "namespace": "DemoContent",
       "name_key": "monster_final_client.name",
-      "name_text": "终审大甲方",
+      "name_text": "黑市大庄家",
       "description_key": "monster_final_client.description",
       "description_text": "营地野怪，受击后反击。",
       "icon_id": "icon_monster_final_client"
@@ -8888,10 +9709,64 @@
       "id": "monster_property",
       "namespace": "DemoContent",
       "name_key": "monster_property.name",
-      "name_text": "坐镇的物业主任",
+      "name_text": "霸占码头的包租公",
       "description_key": "monster_property.description",
       "description_text": "营地野怪，受击后反击。",
       "icon_id": "icon_monster_property"
+    },
+    {
+      "id": "monster_rider",
+      "namespace": "DemoContent",
+      "name_key": "monster_rider.name",
+      "name_text": "炸街鬼火仔",
+      "description_key": "monster_rider.description",
+      "description_text": "两只一组的准中野怪，骑着改装鬼火满街轰：不主动理你，挨打后越打越凶；追得太远就回位。",
+      "icon_id": "icon_monster_rider"
+    },
+    {
+      "id": "monster_debt_runner",
+      "namespace": "DemoContent",
+      "name_key": "monster_debt_runner.name",
+      "name_text": "上门收数的烂仔",
+      "description_key": "monster_debt_runner.description",
+      "description_text": "两只一组的准中野怪，上门追债的烂仔：不主动理你，挨打后隔老远拿东西砸你；追得太远就回位。",
+      "icon_id": "icon_monster_debt_runner"
+    },
+    {
+      "id": "monster_tout",
+      "namespace": "DemoContent",
+      "name_key": "monster_tout.name",
+      "name_text": "夜市拉客的黄牛党",
+      "description_key": "monster_tout.description",
+      "description_text": "两只一组的准中野怪，夜市拉客的黄牛：不主动理你，挨打后猛地冲过来撞人；追得太远就回位。",
+      "icon_id": "icon_monster_tout"
+    },
+    {
+      "id": "monster_cook",
+      "namespace": "DemoContent",
+      "name_key": "monster_cook.name",
+      "name_text": "地下药厂的毒师",
+      "description_key": "monster_cook.description",
+      "description_text": "两只一组的准大野怪，躲在地下药厂的毒师：不主动理你，挨打后摆好架势硬扛；追得太远就回位。",
+      "icon_id": "icon_monster_cook"
+    },
+    {
+      "id": "monster_dumper",
+      "namespace": "DemoContent",
+      "name_key": "monster_dumper.name",
+      "name_text": "偷排废料的化工佬",
+      "description_key": "monster_dumper.description",
+      "description_text": "两只一组的准大野怪，偷排废料的化工佬：不主动理你，挨打后横着泼一道废料；追得太远就回位。",
+      "icon_id": "icon_monster_dumper"
+    },
+    {
+      "id": "monster_fumigator",
+      "namespace": "DemoContent",
+      "name_key": "monster_fumigator.name",
+      "name_text": "戴防毒面具的清道夫",
+      "description_key": "monster_fumigator.description",
+      "description_text": "两只一组的准大野怪，戴防毒面具的清道夫：不主动理你，挨打后喷出一圈毒雾；追得太远就回位。",
+      "icon_id": "icon_monster_fumigator"
     },
     {
       "id": "camp_enraged",
