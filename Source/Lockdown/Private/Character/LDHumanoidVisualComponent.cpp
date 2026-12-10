@@ -767,6 +767,8 @@ void ULDHumanoidVisualComponent::ApplyMonsterLook(uint8 CreatureId, uint8 InLook
         Varied.SetLocation(Loc);
         Mesh->SetRelativeTransform(Varied);
         HeightCm = Art->HeightCm * BodyScale.Z;
+        // The run clip's stride scales with the horizontal build, so playback and footsteps follow it.
+        StrideScale = BodyScale.X;
     }
 }
 
@@ -835,6 +837,7 @@ void ULDHumanoidVisualComponent::ApplyLook(const FLDArtCharacter* Look, const FL
     }
     HalfHeight = GetDefault<ALDCharacter>()->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
     HeightCm = Art->HeightCm;
+    StrideScale = 1.f;
     Mesh->SetSkeletalMeshAsset(Art->Mesh);
     Mesh->SetRelativeTransform(Art->MeshTransform);
     Mesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
@@ -1209,7 +1212,7 @@ void ULDHumanoidVisualComponent::UpdateFootsteps(const FVector& Velocity, float 
     // A visible running body steps at its run clip's cadence: the clip covers RunSpeedCmPerSec times its length per cycle,
     // two steps a cycle, so one step per half of that distance at any speed. A dash or a knock-back carries it, not its feet.
     const FLDArtAnimation* Run = Art ? Art->Find(ELDArtAnim::Run) : nullptr;
-    const float StrideCm = Run ? .5f * Art->RunSpeedCmPerSec * LDHumanoidVisualDetail::LengthOf(Run) : 0.f;
+    const float StrideCm = Run ? .5f * Art->RunSpeedCmPerSec * StrideScale * LDHumanoidVisualDetail::LengthOf(Run) : 0.f;
     const float Speed = float(Velocity.Size2D());
     if (bStill || StrideCm <= 0.f || Speed < LDHumanoidVisualDetail::RunFromCmPerSec || LDHitVfx::IsDashing(Speed, bKnockback, false)
         || !CanShowImpact())
@@ -1320,7 +1323,7 @@ void ULDHumanoidVisualComponent::PlayClip(bool bFalling, float Speed)
         Mesh->SetPosition(Time, false);
         return;
     }
-    Mesh->SetPlayRate(State == ELDArtAnim::Run ? Speed / FMath::Max(Art->RunSpeedCmPerSec, 1.f) : Entry->PlayRate);
+    Mesh->SetPlayRate(State == ELDArtAnim::Run ? Speed / FMath::Max(Art->RunSpeedCmPerSec * StrideScale, 1.f) : Entry->PlayRate);
     if (!Mesh->IsPlaying()) { Mesh->Play(true); }
 }
 

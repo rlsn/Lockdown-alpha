@@ -1178,7 +1178,9 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 const FVector2f At=Spot(FVector(Site.Cm.X,Site.Cm.Y,0.));
                 const FString SiteName=Site.Kind==FLDMinimapStatic::ESite::Capture?FString(LDTerms::CapturePoint)
                     :Site.Kind==FLDMinimapStatic::ESite::LowCamp?FString(LDTerms::CampLow)
+                    :Site.Kind==FLDMinimapStatic::ESite::MidCamp?FString(LDTerms::CampMid)
                     :Site.Kind==FLDMinimapStatic::ESite::HighCamp?FString(LDTerms::CampHigh)
+                    :Site.Kind==FLDMinimapStatic::ESite::UpperCamp?FString(LDTerms::CampUpper)
                     :Site.Kind==FLDMinimapStatic::ESite::EliteCamp?FString(LDTerms::CampElite)
                     :Site.Kind==FLDMinimapStatic::ESite::AncientCamp?FString(TEXT("远古野怪"))
                     :Site.Kind==FLDMinimapStatic::ESite::BossWaypoint?FString::Printf(TEXT("%s巡逻点"),

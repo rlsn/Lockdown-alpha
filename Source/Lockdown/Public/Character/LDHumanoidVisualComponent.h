@@ -184,6 +184,8 @@ private:
     ELDArtAnim Clip = ELDArtAnim::Count;
     double Clock = 0, ActionOnset = 0, AppearAt = -1, FallAt = -1, HitOnset = -1, KnockbackAt = -1, ConfirmOnset = -1, RetractAt = -1;
     float HalfHeight = 0, HeightCm = 0, ActionImpactSeconds = LDBodyMotion::StrikeAt;
+    // A camp variant's horizontal build: its run stride is that many times the authored one.
+    float StrideScale = 1.f;
     float ConfirmStopSeconds = 0, ConfirmSparkScale = 0, HoldSeconds = -1, RetractFrom = 0, RetractImpact = LDBodyMotion::StrikeAt;
     float VisualYaw = 0, LeanPitch = 0, LeanRoll = 0;
     FVector PreviousVelocity = FVector::ZeroVector;

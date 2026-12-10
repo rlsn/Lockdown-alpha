@@ -40,7 +40,8 @@ namespace LDObservation
     // event (ST-02).
     // 37 adds the Relocated body event (CB-06).
     // 38 makes the taunt and empowered statuses public (PO 2026-12-09).
-    constexpr uint32 Schema = 38;
+    // 39 adds a camp unit's LookVariant (head dye and build) after bPeddler.
+    constexpr uint32 Schema = 39;
     constexpr uint8 RuneSightFlag = 1U << uint8(ELDFieldPickupKind::Stealth);
     constexpr uint8 RuneStealthBrokenFlag = 1U;
     constexpr uint8 RuneFlagsMask = (1U << (uint8(ELDFieldPickupKind::Damage) + 1)) - 1;
