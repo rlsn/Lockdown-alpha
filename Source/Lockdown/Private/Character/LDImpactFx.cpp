@@ -1648,7 +1648,8 @@ UNiagaraComponent* ULDImpactFxSubsystem::ShowLoop(USceneComponent& Owner, UNiaga
         Effect->SetVariableFloat(LDImpactFxDetail::UserDuration, Seconds);
         Effect->SetVariableFloat(LDImpactFxDetail::UserFocus, bFocus ? 1.f : 0.f);
     }
-    if (!Effect->IsActive() || (bAtBodyCentre && Effect->IsComplete())) { Effect->Activate(true); }
+    // A worn effect must last for the status even if an authored Niagara cycle completes first.
+    if (!Effect->IsActive() || (bBodyStatus && Effect->IsComplete())) { Effect->Activate(true); }
     return Effect;
 }
 

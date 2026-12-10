@@ -4,6 +4,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Combat/LDCombatElements.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDHumanoidVisualComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Character/LDHitFeel.h"
 #include "Character/LDPlayerDeathFx.h"
 #include "Components/CapsuleComponent.h"
@@ -94,6 +96,131 @@ FDeathParticleCounts ReadDeathParticles(UNiagaraComponent& Fx)
     }
     return Counts;
 }
+
+// Exercise the possessed player's combat projection, including refresh and natural expiry.
+struct FPlayerWornFxProbe
+{
+    TWeakObjectPtr<ALDPlayerController> Controller;
+    FString Output;
+    int32 Index = 0;
+    double Deadline = 0., RequestedAt = -1.;
+    bool bRefreshed = false;
+    int64 FirstExpiry = 0, LastExpiry = 0;
+    double NextLobbyRequest = 0.;
+    TWeakObjectPtr<UNiagaraComponent> Worn;
+    TSharedRef<FJsonObject> Report = MakeShared<FJsonObject>();
+
+    bool Finish(bool bPassed, const FString& Detail)
+    {
+        Report->SetBoolField(TEXT("passed"), bPassed);
+        Report->SetStringField(TEXT("detail"), Detail);
+        const bool bSaved = Save(Report, FPaths::Combine(Output, TEXT("PlayerStates.json")));
+        UE_LOG(LogLDTest, Display, TEXT("LD_PLAYER_STATES passed=%d detail=%s"), bPassed, *Detail);
+        FPlatformMisc::RequestExitWithStatus(false, bPassed && bSaved ? 0 : 2);
+        return false;
+    }
+
+    bool Tick()
+    {
+        struct FCase { ELDCombatElement Element; ELDDemoStatusId Status; const TCHAR* Asset; };
+        static const FCase Cases[] = {
+            {ELDCombatElement::Rot, ELDDemoStatusId::Rotten, TEXT("/Game/_LevelUpSpawn/NS/NS_Spawn_Ninja_Root")},
+            {ELDCombatElement::Shock, ELDDemoStatusId::Electrified, TEXT("/Game/ElectricFX/Niagara/Electric/NS_Electric_Orb")},
+            {ELDCombatElement::Chill, ELDDemoStatusId::Chilled, TEXT("/Game/_IceTsunamiVFX/NS/NS_AttachIceChill")},
+            {ELDCombatElement::Fire, ELDDemoStatusId::Burn, TEXT("/Game/CharacterBodyFX_NiagaraFluids/FX/NS_BodyFire_NF")}
+        };
+        if (Index == UE_ARRAY_COUNT(Cases)) { return Finish(true, TEXT("All four statuses refreshed on the possessed player and cleared at expiry")); }
+        const FCase& Test = Cases[Index];
+        const double Now = FPlatformTime::Seconds();
+        if (Now >= Deadline) { return Finish(false, FString::Printf(TEXT("Timed out waiting for %s"), Test.Asset)); }
+        auto* PC = Controller.Get();
+        UWorld* World = PC ? PC->GetWorld() : nullptr;
+        const auto* GS = World ? World->GetGameState<ALDGameState>() : nullptr;
+        if (!GS) { return true; }
+        if (GS->DemoLobby.Phase == ELDMatchPhase::Lobby)
+        {
+            if (Now < NextLobbyRequest) { return true; }
+            NextLobbyRequest = Now + .5;
+            if (GS->DemoLobby.AICount != 1) { PC->SetDemoAICount(1); }
+            else if (!PC->OwnerState.bReady) { PC->SetDemoReady(true); }
+            else if (GS->DemoLobby.CanStart) { PC->StartDemoMatch(); }
+            return true;
+        }
+        if (GS->DemoLobby.Phase == ELDMatchPhase::Rest && PC->OwnerState.bCanRestReady && !PC->OwnerState.bRestReady)
+        { PC->SubmitRestReady(true); }
+        if (GS->DemoLobby.Phase != ELDMatchPhase::Development) { return true; }
+        auto* Player = PC ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;
+        int64 ServerMs;
+        if (!Player || !PC->CanWorldCommand() || !PC->ReadDemoAuthorityTimeMs(ServerMs)) { return true; }
+        ELDGrowthReason Reason = ELDGrowthReason::None;
+        if (!PC->bDevInvulnerable)
+        {
+            if (Now >= NextLobbyRequest)
+            {
+                PC->SubmitDevTest(ELDDevTestOp::SetInvulnerable, 1, Reason);
+                NextLobbyRequest = Now + .5;
+            }
+            return true;
+        }
+        const auto Apply = [&]() { return PC->SubmitDevTest(ELDDevTestOp::ApplyElement, int64(Test.Element), Reason) != 0; };
+        if (RequestedAt < 0.)
+        {
+            if (Apply()) { RequestedAt = Now; }
+            return true;
+        }
+        const auto* Status = PC->CombatView.Statuses.FindByPredicate([&](const FLDCombatStatusView& Row)
+        { return Row.StatusId == uint8(Test.Status) && Row.ExpiresAtMs > ServerMs; });
+        TInlineComponentArray<UNiagaraComponent*> Components(Player);
+        UNiagaraComponent* Active = nullptr;
+        for (auto* Fx : Components)
+        {
+            if (!Fx->IsActive() || !Fx->GetAsset() || Fx->GetAsset()->GetPackage()->GetName() != Test.Asset) { continue; }
+            if (Active) { return Finish(false, FString(TEXT("Duplicate worn system ")) + Test.Asset); }
+            Active = Fx;
+        }
+        if (LastExpiry && ServerMs < LastExpiry && (!Status || !Active))
+        {
+            return Finish(false, FString(TEXT("Lost a worn effect before expiry: ")) + Test.Asset);
+        }
+        if (Status && Active)
+        {
+            if (Worn.IsValid() && Worn.Get() != Active) { return Finish(false, FString(TEXT("Instance replaced during status ")) + Test.Asset); }
+            auto* Body = Player->FindComponentByClass<ULDHumanoidVisualComponent>();
+            FVector Feet, Head;
+            double Radius = 0.;
+            if (!Body || !Active->GetAttachParent() || !Body->PresentedPickVolume(Feet, Head, Radius))
+            { return Finish(false, FString(TEXT("Missing visible body or attachment: ")) + Test.Asset); }
+            if (Test.Element == ELDCombatElement::Shock || Test.Element == ELDCombatElement::Rot)
+            {
+                const FVector At = Test.Element == ELDCombatElement::Shock ? (Feet + Head) * .5 : Feet;
+                if (!Active->GetComponentLocation().Equals(At, 3.)) { return Finish(false, FString(TEXT("Wrong anchor: ")) + Test.Asset); }
+            }
+            else if (!Cast<USkeletalMeshComponent>(Active->GetAttachParent()))
+            { return Finish(false, FString(TEXT("Expected player's skeletal mesh: ")) + Test.Asset); }
+            LastExpiry = Status->ExpiresAtMs;
+            Worn = Active;
+            if (!FirstExpiry) { FirstExpiry = Status->ExpiresAtMs; }
+            if (!bRefreshed && Now - RequestedAt >= 1.)
+            {
+                FScreenshotRequest::RequestScreenshot(FPaths::Combine(Output, FString::Printf(TEXT("%d.png"), Index)), false, false);
+                bRefreshed = Apply();
+            }
+            if (Status->ExpiresAtMs > FirstExpiry)
+            {
+                Report->SetStringField(Test.Asset, Active->GetAttachParent()->GetPathName());
+            }
+        }
+        if (!Status && !Active && bRefreshed && Report->HasField(Test.Asset))
+        {
+            ++Index;
+            Worn.Reset();
+            FirstExpiry = LastExpiry = 0;
+            RequestedAt = -1.;
+            bRefreshed = false;
+        }
+        return true;
+    }
+};
 
 // Real practice-map attacks. The only fixtures are build choices available in the practice menu.
 struct FPracticeHitVfxProbe
@@ -999,18 +1126,31 @@ bool TickRoom(const TSharedRef<FRoomProbe>& Probe)
 
 void LDDemoTests::StartWorldRoomProbe(ALDPlayerController& Controller)
 {
-    if (FParse::Param(FCommandLine::Get(), TEXT("LDPracticeHitVfxProbe")))
+    const bool bWorn = FParse::Param(FCommandLine::Get(), TEXT("LDPlayerWornVfxProbe"));
+    if (bWorn || FParse::Param(FCommandLine::Get(), TEXT("LDPracticeHitVfxProbe")))
     {
-        if (!Controller.IsLocalController() || !Controller.GetLocalPlayer() || !ALDVFXTestGameMode::IsTestWorld(Controller.GetWorld())) { return; }
-        auto Hit = MakeShared<FPracticeHitVfxProbe>();
-        if (!FParse::Value(FCommandLine::Get(), TEXT("LDPracticeHitVfxOutput="), Hit->Output)
-            || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Hit->Output), FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts")))
-            || !IFileManager::Get().MakeDirectory(*Hit->Output, true))
+        if (!Controller.IsLocalController() || !Controller.GetLocalPlayer()) { return; }
+        if (!bWorn && !ALDVFXTestGameMode::IsTestWorld(Controller.GetWorld())) { return; }
+        FString Output;
+        if (!FParse::Value(FCommandLine::Get(), bWorn ? TEXT("LDPlayerWornVfxOutput=") : TEXT("LDPracticeHitVfxOutput="), Output)
+            || !FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Output), FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), TEXT("Artifacts")))
+            || !IFileManager::Get().MakeDirectory(*Output, true))
         {
-            UE_LOG(LogLDTest, Error, TEXT("LD_PRACTICE_HIT_VFX requires a project Artifacts output directory."));
+            UE_LOG(LogLDTest, Error, TEXT("The player VFX probe requires a project Artifacts output directory."));
             FPlatformMisc::RequestExitWithStatus(false, 2);
             return;
         }
+        if (bWorn)
+        {
+            auto States = MakeShared<FPlayerWornFxProbe>();
+            States->Output = Output;
+            States->Controller = &Controller;
+            States->Deadline = FPlatformTime::Seconds() + 120.;
+            FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([States](float){ return States->Tick(); }));
+            return;
+        }
+        auto Hit = MakeShared<FPracticeHitVfxProbe>();
+        Hit->Output = Output;
         Hit->Controller = &Controller;
         Hit->Deadline = FPlatformTime::Seconds() + 120.;
         FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Hit](float){ return Hit->Tick(); }));
