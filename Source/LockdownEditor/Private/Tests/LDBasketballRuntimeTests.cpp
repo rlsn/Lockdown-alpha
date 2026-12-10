@@ -130,12 +130,20 @@ bool FLDBasketballRuntimeTest::RunTest(const FString& Parameters)
     const FName RightHand(TEXT("hand_r"));
     int32 FloorSamples=0, PalmSamples=0;
     double MaxPalmGap=0, SmallestLead=MAX_dbl, LowestBall=MAX_dbl;
+    // Start the running clip on a known frame, then compare its live pose curve to the authored sequence.
+    Animation->Prepare(7,0,Owner->GetActorRotation().Yaw,LDBodyMotion::EAction::None,0,.3f,0,nullptr,0,false,true);
+    float MaxRunCurveError=0.f;
     for(int32 Frame=0;Frame<120;++Frame)
     {
         Animation->Prepare(7+Frame/60.,Motion->RunSpeedCmPerSec,Owner->GetActorRotation().Yaw,
             LDBodyMotion::EAction::None,0,.3f,0,nullptr,0,false,true);
         Evaluate();
         if(Frame<12){continue;}
+        const UAnimSequence* RunClip=Motion->Run[0].Animation;
+        const double ClipTime=FMath::Fmod(Frame/60.*1.3, double(RunClip->GetPlayLength()));
+        const FName BallZ(TEXT("BallZ"));
+        const float ExpectedZ=RunClip->EvaluateCurveData(BallZ,FAnimExtractContext(ClipTime,false));
+        MaxRunCurveError=FMath::Max(MaxRunCurveError,FMath::Abs(Animation->GetCurveValue(BallZ)-ExpectedZ));
         const FVector Centre=Ball->GetComponentLocation();
         const double Height=Centre.Z-FloorZ;
         LowestBall=FMath::Min(LowestBall,Height);
@@ -155,6 +163,7 @@ bool FLDBasketballRuntimeTest::RunTest(const FString& Parameters)
     }
     AddInfo(FString::Printf(TEXT("RUN_DRIBBLE contacts=%d max_palm_gap_cm=%.2f bounces=%d forward_lead_cm=%.2f min_height_cm=%.2f"),
         PalmSamples,MaxPalmGap,FloorSamples,SmallestLead,LowestBall));
+    TestTrue(TEXT("The live running pose advances at 1.3 times its authored cadence at reference speed"),MaxRunCurveError<.1f);
     TestTrue(TEXT("Contact samples keep the ball at the animated palm"),PalmSamples>10&&MaxPalmGap<8.);
     TestTrue(TEXT("The ball reaches the floor ahead of the old bounce position"),
         FloorSamples>1&&SmallestLead>8.&&LowestBall>=Motion->BallRadiusCm-.1);
