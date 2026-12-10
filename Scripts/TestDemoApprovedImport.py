@@ -272,7 +272,7 @@ class ApprovedDemoData(unittest.TestCase):
                      "2026-11-09 #144 equipment, gold and shops removed", "#225: PK +50%",
                      "2026-11-10 #198 v0.11 workshop growth (stats/points/single-level actives) approved: 全部按当前规范批准，进入运行数据"):
             self.assertIn(text, approval["decision"])
-        self.assertEqual((len(self.data["abilities"]), len(self.data["stats"]), len(self.data["camps"]["monsters"])), (12, 5, 12))
+        self.assertEqual((len(self.data["abilities"]), len(self.data["stats"]), len(self.data["camps"]["monsters"])), (12, 5, 18))
         self.assertEqual([row["id"] for row in self.data["abilities"]], sorted(CRAFTED_NAMES))
         self.assertFalse({"attributes", "opening_cards"} & set(self.data))
         self.assertEqual((self.data["identity"]["schema_version"], self.data["identity"]["handler_revision"],
@@ -381,7 +381,9 @@ class ApprovedDemoData(unittest.TestCase):
             ("FIELD.SpawnPatrolMarginCm", "cm", "600"),
             ("RUNE.GroundSec", "ms", "20"),
             ("RUNE.LowDrop", "ratio", "0.08"),
+            ("RUNE.MidDrop", "ratio", "0.12"),
             ("RUNE.HighDrop", "ratio", "0.16"),
+            ("RUNE.UpperDrop", "ratio", "0.20"),
             ("RUNE.EliteDrop", "ratio", "0.24"),
             ("RUNE.AncientDrop", "ratio", "0.32"),
             ("RUNE.SpeedWeight", "ratio", "0.25"),
@@ -492,9 +494,9 @@ class ApprovedDemoData(unittest.TestCase):
             ("CARDS.HitGrowthContenderProgress", 2), ("CARDS.HitGrowthMonsterProgress", 1),
             ("RUNE.MapCount", 3),
             ("FIELD.SpawnPoolMin", 18), ("FIELD.MapRecoveryCount", 10),
-            ("CAMP.ReturnDeadEndPlans", 3), ("CAMP.HighCards", 1), ("CAMP.EliteCards", 2), ("CAMP.AncientCards", 2),
+            ("CAMP.ReturnDeadEndPlans", 3), ("CAMP.MidCards", 0), ("CAMP.UpperCards", 1), ("CAMP.HighCards", 1), ("CAMP.EliteCards", 2), ("CAMP.AncientCards", 2),
             ("CAMP.CardBaseLevel", 4), ("CAMP.CardLevelsPerStage", 1), ("CAMP.GrowthStagesPerSegment", 3), ("CAMP.GrowthMaxStage", 10), ("AIRDROP.RewardXP", 100), ("AIRDROP.RewardPoints", 2),
-            ("CAMP.EliteOpenSegment", 2), ("CAMP.AncientOpenSegment", 3),
+            ("CAMP.UpperOpenSegment", 2), ("CAMP.EliteOpenSegment", 2), ("CAMP.AncientOpenSegment", 3),
             ("CAMPMARK.HighPoints", 1), ("CAMPMARK.ElitePoints", 2), ("COMMISSION.FirstSegment", 2), ("COMMISSION.BaseXP", 225),
             ("LEADER.MinLevel", 5),
             ("COMBAT.BreachMaxStacks", 5), ("COMBAT.BurnMaxStacks", 5), ("COMBAT.OverloadBreachStacks", 2),
@@ -580,11 +582,13 @@ class ApprovedDemoData(unittest.TestCase):
             # Spec §7 P2 cards.
             **{identity: frame[0] for identity, frame in CARD_FRAMES.items()},
             **CRAFTED_NAMES, **{identity: frame[0] for identity, frame in BUILD_FRAMES.items()}, **RECIPE_NAMES,
-            "monster_scavenger": "炸街鬼火仔", "monster_guardian": "光膀收账佬", "monster_dean": "画饼老板",
+            "monster_scavenger": "叼烟的街口马仔", "monster_guardian": "光膀收账佬", "monster_dean": "画饼老板",
             "monster_advisor": "雾港地头蛇",
             "monster_promoter":"贴牛皮癣的飞仔", "monster_courier":"偷外卖的摩的佬", "monster_agent":"放高利贷的打手", "monster_guard":"看场子的门神",
             "monster_auditor":"收保护费的二当家", "monster_client":"码头赌档老千", "monster_director":"走私船大飞哥",
             "monster_final_client":"黑市大庄家", "monster_property":"霸占码头的包租公",
+            "monster_rider":"炸街鬼火仔", "monster_debt_runner":"上门收数的烂仔", "monster_tout":"夜市拉客的黄牛党",
+            "monster_cook":"地下药厂的毒师", "monster_dumper":"偷排废料的化工佬", "monster_fumigator":"戴防毒面具的清道夫",
             "camp_enraged":"同事离职", "camp_guarding":"正面防守",
             "root": "定身", "shield": "护盾", "camp_returning": "回位", "respawn_protection": "复活保护",
             "slow": "减速", "stat_boost": "增益", "exposed": "破防",
@@ -854,7 +858,9 @@ class ApprovedDemoData(unittest.TestCase):
         self.assertEqual((self.data["progression"]["max_level"], self.data["progression"]["active_slots"]), (16, 3))
         for identity, tier, count, hp, resist, attack, rate, windup, reach, speed, leash, grace, xp, interval in (
             ("monster_scavenger", "Low", 3, 90, 8, 14, ".80", 350, 150, 192, 900, 3000, 12, 1250),
+            ("monster_rider", "Mid", 2, 210, 14, 28, ".70", 450, 160, 200, 975, 3500, 30, 1429),
             ("monster_guardian", "High", 2, 315, 20, 50, ".65", 500, 175, 208, 1050, 4000, 48, 1539),
+            ("monster_cook", "Upper", 2, 470, 25, 62, ".60", 500, 175, 208, 1050, 4000, 75, 1667),
             ("monster_advisor", "Elite", 1, 1350, 30, 126, ".60", 500, 175, 208, 1050, 4000, 225, 1667),
             ("monster_director", "Ancient", 1, 2100, 40, 182, ".55", 500, 175, 208, 1050, 4000, 405, 1819),
         ):

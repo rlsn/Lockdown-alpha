@@ -57,6 +57,9 @@ const TCHAR* CauseName(ELDKillCause Cause)
     case ELDKillCause::CampLow: return TEXT("CampLow");
     case ELDKillCause::CampHigh: return TEXT("CampHigh");
     case ELDKillCause::CampElite: return TEXT("CampElite");
+    case ELDKillCause::CampMid: return TEXT("CampMid");
+    case ELDKillCause::CampUpper: return TEXT("CampUpper");
+    case ELDKillCause::CampAncient: return TEXT("CampAncient");
     default: return TEXT("Unowned");
     }
 }

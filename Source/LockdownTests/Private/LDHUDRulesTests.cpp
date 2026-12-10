@@ -1873,6 +1873,10 @@ bool FLDHUDDeathCauseTest::RunTest(const FString& Parameters)
     AddNotice(6,Self,FGuid(),ELDKillCause::Unowned,90000);
     TestEqualSensitive(TEXT("A death without a contender owner says so and that nobody got the kill reward"),CauseAt(7,60000),
         FString(TEXT("没人拿到击杀奖励")));
+    AddNotice(7,Self,FGuid(),ELDKillCause::CampMid,95000);
+    TestEqualSensitive(TEXT("The Mid camp tier has its own name"),CauseAt(7,60000),LDTerms::KilledBy(LDTerms::CampMid)+LDTerms::NoKillReward);
+    AddNotice(8,Self,FGuid(),ELDKillCause::CampUpper,96000);
+    TestEqualSensitive(TEXT("The Upper camp tier has its own name"),CauseAt(7,60000),LDTerms::KilledBy(LDTerms::CampUpper)+LDTerms::NoKillReward);
     FLDOwnerState Own;Own.LifePhase=ELDLifePhase::Dead;Own.RespawnAtMs=12000;
     TestEqualSensitive(TEXT("The death countdown counts whole seconds to the return, no reassurance line"),LDHUD::Death(Own,true,0).Countdown,LDTerms::RespawnIn(12));
     return true;

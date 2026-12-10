@@ -105,6 +105,12 @@ bool IsPublicCreatureId(uint8 Id)
     case ELDDemoMonsterId::MonsterDirector:
     case ELDDemoMonsterId::MonsterFinalClient:
     case ELDDemoMonsterId::MonsterProperty:
+    case ELDDemoMonsterId::MonsterRider:
+    case ELDDemoMonsterId::MonsterDebtRunner:
+    case ELDDemoMonsterId::MonsterTout:
+    case ELDDemoMonsterId::MonsterCook:
+    case ELDDemoMonsterId::MonsterDumper:
+    case ELDDemoMonsterId::MonsterFumigator:
         return true;
     default:
         return false;

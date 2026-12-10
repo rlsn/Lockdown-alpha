@@ -1046,7 +1046,9 @@ bool Anchors(FFields& Root, const FLDDemoContentDefinitions& Content, FLDDemoWor
         const auto* Anchor = Out.Anchors.FindByPredicate([&](const auto& A) { return A.Id == Placement.AnchorId; });
         if (!Check.Require(Monster && Monster->Tier!=ELDDemoCampTier::Boss && Anchor && Anchor->Kind == ELDDemoWorldAnchorKind::Camp && !Placed.Contains(Placement.AnchorId),
                 Placement.AnchorId, TEXT("invalid camp/monster reference"))
-            || !Check.Require(Monster->CountPerCamp == Anchor->Members.Num(), Placement.AnchorId, TEXT("member-home count differs from content")))
+            // A camp may place a smaller tier than its anchor was drawn for; the surplus member homes stay unused.
+            || !Check.Require(Monster->CountPerCamp <= Anchor->Members.Num(), Placement.AnchorId,
+                TEXT("fewer member homes than the placed tier's members")))
         {
             return false;
         }

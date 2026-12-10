@@ -74,7 +74,7 @@ bool BuildLineup(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeo
             || Anchor->Kind != ELDDemoWorldAnchorKind::Camp || Anchor->SurfaceId.IsEmpty()
             || Monster->NativeId == 0 || Monster->CountPerCamp <= 0
             || Anchor->Members.IsEmpty()
-            || (Anchor->Members.Num() != Monster->CountPerCamp
+            || (Anchor->Members.Num() < Monster->CountPerCamp
                 && !(World.bSceneLayout && Anchor->Members.ContainsByPredicate([](const auto& Home) { return !Home.PrototypeId.IsEmpty(); }))))
         {
             Error = FString::Printf(TEXT("Camp %s has no unique approved placement, monster, world anchor and member homes."), *CampText);
@@ -123,14 +123,16 @@ bool BuildLineup(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeo
             Members.Add(Member.MemberId);
             Spec.Members.Add(MoveTemp(Member));
         }
-        // Spec §11.2: every High, Elite and Ancient camp reserves one teambuild member at its anchor.
-        if (!Spec.bAuthoredMembers && Spec.Tier != ELDDemoCampTier::Low)
+        // Spec §11.2: every High, Upper, Elite and Ancient camp reserves one teambuild member at its anchor (Low and Mid
+        // camps carry no affix).
+        if (!Spec.bAuthoredMembers && LDCampGrowth::CarriesAffix(Spec.Tier))
         {
-            // A High camp's teambuild member is of the species each spawn selects; Elite and Ancient camps bring one fixed
-            // High-tier species.
-            const FLDDemoMonsterDefinition* High = Spec.Tier == ELDDemoCampTier::High ? nullptr
+            // A High or Upper camp's teambuild member is of the species each spawn selects; Elite and Ancient camps bring one
+            // fixed High-tier species.
+            const bool bOwnDraw = Spec.Tier == ELDDemoCampTier::High || Spec.Tier == ELDDemoCampTier::Upper;
+            const FLDDemoMonsterDefinition* High = bOwnDraw ? nullptr
                 : Content.Monsters.FindByPredicate([](const FLDDemoMonsterDefinition& M) { return M.Tier == ELDDemoCampTier::High; });
-            if (!High && Spec.Tier != ELDDemoCampTier::High)
+            if (!High && !bOwnDraw)
             {
                 Error = FString::Printf(TEXT("Camp %s has no approved High-tier member for its teambuild slot."), *CampText);
                 return false;
@@ -195,12 +197,11 @@ bool BuildRoster(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeo
     }
     const bool bGated = Candidate.Camps.ContainsByPredicate([](const FLDCampSpec& Spec)
     {
-        return Spec.Pools.ContainsByPredicate([](const FLDCampSpeciesPool& Pool)
-            { return Pool.Tier == ELDDemoCampTier::Elite || Pool.Tier == ELDDemoCampTier::Ancient; });
+        return Spec.Pools.ContainsByPredicate([](const FLDCampSpeciesPool& Pool) { return LDCampGrowth::Gated(Pool.Tier); });
     });
     if (bGated && !LDCampGrowth::ValidOpenings(Content.Parameters))
     {
-        Error = TEXT("Elite and Ancient camps need CAMP.EliteOpenSegment and CAMP.AncientOpenSegment within the timed field segments.");
+        Error = TEXT("Upper, Elite and Ancient camps need CAMP.UpperOpenSegment, CAMP.EliteOpenSegment and CAMP.AncientOpenSegment within the timed field segments.");
         return false;
     }
     for (uint8 Segment = 0; Segment < FLDTimelineParameters::TimedSegments; ++Segment)

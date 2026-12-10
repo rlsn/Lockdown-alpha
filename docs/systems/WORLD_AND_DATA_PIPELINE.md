@@ -39,11 +39,11 @@
 | --- | --- |
 | 严格解析 | `Decimal` 词法读取，拒绝重复键、未知字段/op/ID、错量纲、bool 冒充整数、NaN/Inf 与超精度小数；大整数不经 JSON double 往返 |
 | 定点投影 | 编码形状见[内容](../../Scripts/DemoContent.py#L472) / [世界](../../Scripts/DemoWorld.py#L84) |
-| 完整闭合 | 角色基值、12 行白板技能卡面、五维属性与里程碑参数、每张牌所带的五维、全部构筑牌与被动牌、29 条配方、四档 12 种野怪与 Boss、AI 参数及显示表全部进入不可变快照 |
+| 完整闭合 | 角色基值、12 行白板技能卡面、五维属性与里程碑参数、每张牌所带的五维、全部构筑牌与被动牌、29 条配方、六档 18 种野怪与 Boss、AI 参数及显示表全部进入不可变快照 |
 | 产物核对 | 必须读取真实 `world.json` 与 `LDDemoWorldContract.h` 字节，输出 `demo_content.json`、`manifest.json` 与 `LDDemoContentContract.h` |
 
 `camps.placements.monster_id` 仅代表营地固定档位；运行时 `FLDCampSpec::Pools` 按档位聚合 3 种候选并在每次整组生成时独立抽样（`SpawnBlocked` 重试保留原抽签，提交后才切换种类）。
 
-`FLDCampRoster::Camps` 是各营地自身档位的阵容，`FLDCampRoster::Segments` 是每段野外的阵容：档位未开放（`LDCampGrowth::TierOpen`）的大野、远古模板按中野生成，生成式营地取中野数量与中野团建位规则、按槽位循环复用自身成员点，作者自定成员保留槽数、未开放档位的槽改抽中野。整组新生命按生成时刻的野外段（与成长阶段同一 $T$）选定阵容；成员实体按各段阵容的最大槽数分配，空出的槽不生成。标记营地、对手 AI 的营地地点与小地图图标都按当段阵容读取档位。
+`FLDCampRoster::Camps` 是各营地自身档位的阵容，`FLDCampRoster::Segments` 是每段野外的阵容：档位未开放（`LDCampGrowth::TierOpen`）的准大野、大野、远古模板按中野生成，生成式营地取中野数量与中野团建位规则、按槽位循环复用自身成员点，作者自定成员保留槽数、未开放档位的槽改抽中野。整组新生命按生成时刻的野外段（与成长阶段同一 $T$）选定阵容；成员实体按各段阵容的最大槽数分配，空出的槽不生成。标记营地、对手 AI 的营地地点与小地图图标都按当段阵容读取档位。
 
 营地随身卡：`ALDCampDirector` 在抽词条后用营地物种随机流为每名成员抽卡（`LDCampGrowth::RollCards`），随生成请求交给 `PrepareCampMemberBody`，写入成员投影的 `InstalledCards`（`LDCampGrowth::CardTerms`）。只有效果全在 `LDCampGrowth::CampCardOp` 内的身体卡可标 `camp`：动量、连段、冲刺、技能、成长与里程碑操作依赖竞争者状态。营地成员不走 `Project`，所以卡的属性点与 `armor_to_hp` 不生效。卡名经 `FLDObservedUnitView::CampCards` 公开复制；对手 AI 的选营估算与词条一样不计随身卡。

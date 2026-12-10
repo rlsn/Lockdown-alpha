@@ -239,22 +239,36 @@ bool FLDArtCatalogAssetTest::RunTest(const FString& Parameters)
     FString Error;
     if (!TestTrue(TEXT("The imported Demo art catalog resolves: ") + Error, Catalog->Resolve(Art, Error))) { return false; }
     const FLDArtCharacter* Contender = Art.ForSeat(0);
-    const FLDArtCharacter* Monitor = Art.ForMonster(uint8(ELDDemoMonsterId::MonsterScavenger));
-    const FLDArtCharacter* Teacher = Art.ForMonster(uint8(ELDDemoMonsterId::MonsterGuardian));
     const FLDArtCharacter* Dean = Art.ForMonster(uint8(ELDDemoMonsterId::MonsterDean));
-    const FLDArtCharacter* Advisor = Art.ForMonster(uint8(ELDDemoMonsterId::MonsterAdvisor));
-    TestTrue(TEXT("Every seat, the four camp tiers and the Boss resolve"), Contender && Monitor && Teacher && Dean
-        && Advisor && !Art.ForSeat(LDArt::SeatCount) && !Art.ForMonster(0) && !Art.ForMonster(255));
-    for(const auto Id:{ELDDemoMonsterId::MonsterPromoter,ELDDemoMonsterId::MonsterCourier,ELDDemoMonsterId::MonsterAgent,
-        ELDDemoMonsterId::MonsterGuard,ELDDemoMonsterId::MonsterAuditor,ELDDemoMonsterId::MonsterClient,
-        ELDDemoMonsterId::MonsterDirector,ELDDemoMonsterId::MonsterFinalClient,ELDDemoMonsterId::MonsterProperty})
-    {TestNotNull(TEXT("Every added species has an explicit reusable character look"),Art.ForMonster(uint8(Id)));}
-    TestTrue(TEXT("The teacher stands taller than the Low tier and every contender"), Contender && Monitor && Teacher
-        && Teacher->HeightCm > Contender->HeightCm && Teacher->HeightCm > Monitor->HeightCm);
-    TestTrue(TEXT("#97: the Elite advisor is its own body and the tallest camp body"), Advisor && Teacher && Monitor
-        && Advisor != Teacher && Advisor != Monitor && Advisor->HeightCm > Teacher->HeightCm);
-    TestTrue(TEXT("D26: the Boss is its own body, taller than every other"), Dean && Teacher && Advisor && Dean != Teacher
-        && Dean != Advisor && Dean->HeightCm > Advisor->HeightCm);
+    TestTrue(TEXT("Every seat and the Boss resolve; unknown ids do not"), Contender && Dean && !Art.ForSeat(LDArt::SeatCount)
+        && !Art.ForMonster(0) && !Art.ForMonster(255));
+    // Camp tiers read by body and height: every species of a tier shares its tier's height, which rises tier by tier to the Boss.
+    const TArray<TArray<ELDDemoMonsterId>> TierSpecies = {
+        {ELDDemoMonsterId::MonsterScavenger, ELDDemoMonsterId::MonsterPromoter, ELDDemoMonsterId::MonsterCourier},
+        {ELDDemoMonsterId::MonsterRider, ELDDemoMonsterId::MonsterDebtRunner, ELDDemoMonsterId::MonsterTout},
+        {ELDDemoMonsterId::MonsterGuardian, ELDDemoMonsterId::MonsterAgent, ELDDemoMonsterId::MonsterGuard},
+        {ELDDemoMonsterId::MonsterCook, ELDDemoMonsterId::MonsterDumper, ELDDemoMonsterId::MonsterFumigator},
+        {ELDDemoMonsterId::MonsterAdvisor, ELDDemoMonsterId::MonsterAuditor, ELDDemoMonsterId::MonsterClient},
+        {ELDDemoMonsterId::MonsterDirector, ELDDemoMonsterId::MonsterFinalClient, ELDDemoMonsterId::MonsterProperty}};
+    float Below = 0.f;
+    for (int32 Tier = 0; Tier < TierSpecies.Num(); ++Tier)
+    {
+        const FLDArtCharacter* First = Art.ForMonster(uint8(TierSpecies[Tier][0]));
+        for (const ELDDemoMonsterId Id : TierSpecies[Tier])
+        {
+            const FLDArtCharacter* Body = Art.ForMonster(uint8(Id));
+            TestTrue(FString::Printf(TEXT("Species %d resolves to a body of its tier's height"), int32(Id)),
+                Body && First && Body->HeightCm == First->HeightCm && Body != Contender && Body != Dean);
+        }
+        TestTrue(FString::Printf(TEXT("Camp tier %d stands taller than the tier below (%.0f > %.0f cm)"), Tier, First ? First->HeightCm : 0.f, Below),
+            First && First->HeightCm > Below);
+        Below = First ? First->HeightCm : Below;
+        if (Tier == 2)
+        {
+            TestTrue(TEXT("The High tier stands taller than every contender"), First && Contender && First->HeightCm > Contender->HeightCm);
+        }
+    }
+    TestTrue(TEXT("D26: the Boss is its own body, taller than every camp tier"), Dean && Dean->HeightCm > Below);
     const float HalfHeight = GetDefault<ALDCharacter>()->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
     for (const FLDArtCharacter& Body : Catalog->Characters)
     {

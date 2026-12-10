@@ -1059,14 +1059,15 @@ bool RunProjections(FAutomationTestBase& Test)
         Anchor(TEXT("rest_spawn_0"), ELDDemoWorldAnchorKind::RestSpawn, 6500, -500),
         Anchor(TEXT("rest_service_1"), ELDDemoWorldAnchorKind::RestService, 6700, 700),
         Anchor(TEXT("dorm_nw"), ELDDemoWorldAnchorKind::Dorm, -4400, 4400), Anchor(TEXT("dorm_se"), ELDDemoWorldAnchorKind::Dorm, 4400, -4400)};
-    FString HighId, LowId, EliteId, AncientId;
+    FString HighId, LowId, EliteId, AncientId, MidId, UpperId;
     for (int32 Index = 0; Index < C.Get().Camps.Num(); ++Index)
     {
         const FLDDemoCampPlacement& Camp = C.Get().Camps[Index];
         const auto* Definition=Monster(Test,C,*Camp.MonsterId);
         if(!Definition){return false;}
         FString& Seen = Definition->Tier==ELDDemoCampTier::Low ? LowId : Definition->Tier==ELDDemoCampTier::Elite ? EliteId
-            : Definition->Tier==ELDDemoCampTier::Ancient ? AncientId : HighId;
+            : Definition->Tier==ELDDemoCampTier::Ancient ? AncientId : Definition->Tier==ELDDemoCampTier::Mid ? MidId
+            : Definition->Tier==ELDDemoCampTier::Upper ? UpperId : HighId;
         if (Seen.IsEmpty()) { Seen = Camp.AnchorId; }
         World.Anchors.Add(Anchor(*Camp.AnchorId, ELDDemoWorldAnchorKind::Camp, 300 * Index, -2000, int32(Definition->CountPerCamp)));
     }
@@ -1086,12 +1087,16 @@ bool RunProjections(FAutomationTestBase& Test)
     const auto* Low = POIs.FindByPredicate([&LowId](const FLDOpponentPOI& P) { return P.Id == FName(*LowId); });
     const auto* Elite = POIs.FindByPredicate([&EliteId](const FLDOpponentPOI& P) { return P.Id == FName(*EliteId); });
     const auto* Ancient=POIs.FindByPredicate([&AncientId](const FLDOpponentPOI& P){return P.Id==FName(*AncientId);});
+    const auto* Mid=POIs.FindByPredicate([&MidId](const FLDOpponentPOI& P){return P.Id==FName(*MidId);});
+    const auto* Upper=POIs.FindByPredicate([&UpperId](const FLDOpponentPOI& P){return P.Id==FName(*UpperId);});
     const auto* Spawn = POIs.FindByPredicate([&Refs](const FLDOpponentPOI& P) { return P.Id == FName(*Refs.SpawnIds[0]); });
     bGood &= Test.TestTrue(TEXT("Camp tier and creature come from the public catalog"),
         High && High->Kind == ELDOpponentPOIKind::Camp && High->Tier == ELDDemoCampTier::High && High->MonsterId == TEXT("monster_guardian")
         && Low && Low->Tier == ELDDemoCampTier::Low && Low->MonsterId == TEXT("monster_scavenger")
         && Elite && Elite->Tier == ELDDemoCampTier::Elite && Elite->MonsterId == TEXT("monster_advisor")
         && Ancient && Ancient->Tier==ELDDemoCampTier::Ancient && Ancient->MonsterId==TEXT("monster_director")
+        && Mid && Mid->Tier==ELDDemoCampTier::Mid && Mid->MonsterId==TEXT("monster_rider")
+        && Upper && Upper->Tier==ELDDemoCampTier::Upper && Upper->MonsterId==TEXT("monster_cook")
         && Spawn && Spawn->Kind == ELDOpponentPOIKind::Spawn && Spawn->FootCm.Equals(FVector(10, 20, 0)) && Spawn->SurfaceId == TEXT("ground"));
     const auto Without = [&World](ELDDemoWorldAnchorKind Kind, int32 Count)
     {

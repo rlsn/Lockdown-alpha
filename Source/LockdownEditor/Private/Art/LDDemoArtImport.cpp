@@ -418,9 +418,10 @@ namespace
         const TArray<TSharedPtr<FJsonValue>>* Seats = nullptr;
         const TArray<TSharedPtr<FJsonValue>>* Monsters = nullptr;
         if (!Json->TryGetArrayField(TEXT("seats"), Seats) || Seats->Num() != LDArt::SeatCount
-            || !Json->TryGetArrayField(TEXT("monsters"), Monsters) || Monsters->Num() != 4)
+            || !Json->TryGetArrayField(TEXT("monsters"), Monsters) || Monsters->Num() != LDArt::MonsterLookCount)
         {
-            return ArtFail(Error, TEXT("art_assets.json needs six seats, the Low and High camp tiers, the Boss and the Elite tier."));
+            return ArtFail(Error, FString::Printf(TEXT("art_assets.json needs %d seats and %d camp looks (LDArt::MonsterLooks)."),
+                LDArt::SeatCount, LDArt::MonsterLookCount));
         }
         for (const TSharedPtr<FJsonValue>& Seat : *Seats)
         {
@@ -428,19 +429,17 @@ namespace
             if (!Seat->TryGetString(Character)) { return ArtFail(Error, TEXT("Every seat names a character.")); }
             Out.Seats.Add(Character);
         }
-        const TPair<const TCHAR*, ELDDemoMonsterId> Tiers[] = {
-            {TEXT("monster_scavenger"), ELDDemoMonsterId::MonsterScavenger}, {TEXT("monster_guardian"), ELDDemoMonsterId::MonsterGuardian},
-            {TEXT("monster_dean"), ELDDemoMonsterId::MonsterDean}, {TEXT("monster_advisor"), ELDDemoMonsterId::MonsterAdvisor} };
         for (int32 Index = 0; Index < Monsters->Num(); ++Index)
         {
+            const LDArt::FMonsterLookSlot& Slot = LDArt::MonsterLooks[Index];
             const TSharedPtr<FJsonObject>* Look = nullptr;
             FString Creature, Character;
             if (!(*Monsters)[Index]->TryGetObject(Look) || !(*Look)->TryGetStringField(TEXT("creature"), Creature)
-                || !Creature.Equals(Tiers[Index].Key, ESearchCase::CaseSensitive) || !(*Look)->TryGetStringField(TEXT("character"), Character))
+                || !Creature.Equals(Slot.Creature, ESearchCase::CaseSensitive) || !(*Look)->TryGetStringField(TEXT("character"), Character))
             {
-                return ArtFail(Error, FString::Printf(TEXT("Camp tier look %d must be %s with a character."), Index, Tiers[Index].Key));
+                return ArtFail(Error, FString::Printf(TEXT("Camp look %d must be %s with a character."), Index, Slot.Creature));
             }
-            Out.Monsters.Add({uint8(Tiers[Index].Value), Character});
+            Out.Monsters.Add({uint8(Slot.Id), Character});
         }
         return true;
     }

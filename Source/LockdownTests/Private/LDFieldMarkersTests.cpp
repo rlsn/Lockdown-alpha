@@ -255,8 +255,8 @@ bool FLDFieldMarkersTest::RunTest(const FString& Parameters)
 }
 
 // App Spec §5 tier opening: a marker draws among the camps standing as its tier in the segment, so F1 (no Elite camp open)
-// marks only a High camp, drawn among the High, Elite and Ancient anchors; from F2 the Elite marker draws among the Elite
-// anchors only, and in F3 the Ancient anchors no longer stand as High.
+// marks only a High camp, drawn among the High, Upper, Elite and Ancient anchors; from F2 the Elite marker draws among the
+// Elite anchors only and the open Upper anchors are never marked, and in F3 the Ancient anchors no longer stand as High.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDFieldMarkersTierOpeningTest, "Lockdown.Rules.DemoFieldMarkersTierOpening",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDFieldMarkersTierOpeningTest::RunTest(const FString& Parameters)
@@ -273,9 +273,11 @@ bool FLDFieldMarkersTierOpeningTest::RunTest(const FString& Parameters)
     const TSet<FName> High1 = CampIds(S.Candidates(ELDFieldMarkerKind::High, 1)), Elite1 = CampIds(S.Candidates(ELDFieldMarkerKind::Elite, 1));
     const TSet<FName> High2 = CampIds(S.Candidates(ELDFieldMarkerKind::High, 2)), Elite2 = CampIds(S.Candidates(ELDFieldMarkerKind::Elite, 2));
     const TSet<FName> High3 = CampIds(S.Candidates(ELDFieldMarkerKind::High, 3)), Elite3 = CampIds(S.Candidates(ELDFieldMarkerKind::Elite, 3));
-    const FName EliteAnchor(TEXT("e01")), AncientAnchor(TEXT("h09")), HighAnchor(TEXT("h01"));
-    bool bGood = TestTrue(TEXT("F1 has no Elite candidate; its High candidates include the High, Elite and Ancient anchors"),
-        Elite1.IsEmpty() && High1.Contains(HighAnchor) && High1.Contains(EliteAnchor) && High1.Contains(AncientAnchor));
+    const FName EliteAnchor(TEXT("e01")), AncientAnchor(TEXT("h09")), HighAnchor(TEXT("h05")), UpperAnchor(TEXT("h01"));
+    bool bGood = TestTrue(TEXT("F1 has no Elite candidate; its High candidates include the High, Upper, Elite and Ancient anchors"),
+        Elite1.IsEmpty() && High1.Contains(HighAnchor) && High1.Contains(UpperAnchor) && High1.Contains(EliteAnchor) && High1.Contains(AncientAnchor));
+    bGood &= TestTrue(TEXT("From F2 an open Upper camp is never a marker candidate"),
+        !High2.Contains(UpperAnchor) && !Elite2.Contains(UpperAnchor) && !High3.Contains(UpperAnchor) && !Elite3.Contains(UpperAnchor));
     bGood &= TestTrue(TEXT("F2 draws Elite among the Elite anchors only; the Ancient anchors still stand High"),
         Elite2.Num() == 4 && Elite2.Contains(EliteAnchor) && !High2.Contains(EliteAnchor) && High2.Contains(AncientAnchor)
         && High2.Contains(HighAnchor));

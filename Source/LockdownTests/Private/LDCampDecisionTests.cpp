@@ -1,5 +1,6 @@
 #include "World/LDCampDecision.h"
 #include "World/LDCampMember.h"
+#include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Misc/AutomationTest.h"
 
@@ -65,10 +66,10 @@ bool FLDCampDecisionTest::RunTest(const FString& Parameters)
         {
             const FLDDemoMonsterDefinition* Monster=nullptr;
             if(!Catalog->FindMonster(Camp.MonsterId,Monster,Error)||!Monster){AddError(Error);return false;}
-            // Spec §11.2/§11.3: the teambuild member of a High, Elite or Ancient camp, then the dealer below. App Spec §5: an
-            // Elite or Ancient camp stands as a High camp before its tier opens, so it keeps slots for either count.
-            const bool bGated=Monster->Tier==ELDDemoCampTier::Elite||Monster->Tier==ELDDemoCampTier::Ancient;
-            Members+=(bGated?FMath::Max(Monster->CountPerCamp,High->CountPerCamp):Monster->CountPerCamp)+(Monster->Tier==ELDDemoCampTier::Low?0:1);
+            // Spec §11.2/§11.3: the teambuild member of a High, Upper, Elite or Ancient camp, then the dealer below. App Spec §5:
+            // an Upper, Elite or Ancient camp stands as a High camp before its tier opens, so it keeps slots for either count.
+            const bool bGated=LDCampGrowth::Gated(Monster->Tier);
+            Members+=(bGated?FMath::Max(Monster->CountPerCamp,High->CountPerCamp):Monster->CountPerCamp)+(LDCampGrowth::CarriesAffix(Monster->Tier)?1:0);
         }
         ++Members;
         if(!TestTrue(FString::Printf(TEXT("A full roster, %lld approved camp members and the Boss fit the %d-unit observation bound"),

@@ -9995,8 +9995,18 @@ bool FLDCampCardsTest::RunTest(const FString& Parameters)
     bool bGood = TestTrue(TEXT("Low and Boss spawns carry no cards; the others carry some"),
         LDCampGrowth::CardCount(Params, ELDDemoCampTier::Low) == 0 && LDCampGrowth::CardCount(Params, ELDDemoCampTier::Boss) == 0
         && LDCampGrowth::CardCount(Params, ELDDemoCampTier::High) > 0 && LDCampGrowth::CardCount(Params, ELDDemoCampTier::Elite) > 0
-        && LDCampGrowth::CardCount(Params, ELDDemoCampTier::Ancient) > 0);
-    for (const ELDDemoCampTier Tier : {ELDDemoCampTier::High, ELDDemoCampTier::Elite, ELDDemoCampTier::Ancient})
+        && LDCampGrowth::CardCount(Params, ELDDemoCampTier::Ancient) > 0 && LDCampGrowth::CardCount(Params, ELDDemoCampTier::Upper) > 0);
+    {
+        // Each tier reads its own CAMP.<Tier>Cards.
+        FLDDemoContentParameters Distinct;
+        Distinct.CampMidCards = 1; Distinct.CampHighCards = 2; Distinct.CampUpperCards = 3; Distinct.CampEliteCards = 4; Distinct.CampAncientCards = 5;
+        bGood &= TestTrue(TEXT("Mid, High, Upper, Elite and Ancient spawns carry their own tier's card count"),
+            LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::Low) == 0 && LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::Mid) == 1
+            && LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::High) == 2 && LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::Upper) == 3
+            && LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::Elite) == 4 && LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::Ancient) == 5
+            && LDCampGrowth::CardCount(Distinct, ELDDemoCampTier::Boss) == 0);
+    }
+    for (const ELDDemoCampTier Tier : {ELDDemoCampTier::High, ELDDemoCampTier::Upper, ELDDemoCampTier::Elite, ELDDemoCampTier::Ancient})
     {
         const int32 Count = LDCampGrowth::CardCount(Params, Tier);
         TSet<FName> FirstDraws;

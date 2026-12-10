@@ -194,8 +194,8 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
     }
     if (!Check.Require(P.RuneSpeedWeightBp + P.RuneArcaneWeightBp + P.RuneStealthWeightBp
             + P.RuneShieldWeightBp + P.RuneDamageWeightBp == 10000
-        && P.RuneLowDropBp < P.RuneHighDropBp && P.RuneHighDropBp < P.RuneEliteDropBp
-        && P.RuneEliteDropBp < P.RuneAncientDropBp
+        && P.RuneLowDropBp < P.RuneMidDropBp && P.RuneMidDropBp < P.RuneHighDropBp && P.RuneHighDropBp < P.RuneUpperDropBp
+        && P.RuneUpperDropBp < P.RuneEliteDropBp && P.RuneEliteDropBp < P.RuneAncientDropBp
         && P.RuneMapCount + P.FieldMapRecoveryCount <= 48,
         TEXT("RUNE"), TEXT("invalid rune weights, tier chances or map count")))
     {
@@ -282,13 +282,14 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
     // Three species per camp tier in any order, then the Boss row appended by the importer.
     TSet<ELDDemoCampTier> CampTiers;
     for (int32 Index = 0; Index < D.Monsters.Num() - 1; ++Index) { CampTiers.Add(D.Monsters[Index].Tier); }
-    if (!Check.Require(D.Monsters.Num() == 13 && CampTiers.Num() == 4 && !CampTiers.Contains(ELDDemoCampTier::Boss)
+    if (!Check.Require(D.Monsters.Num() == 19 && CampTiers.Num() == 6 && !CampTiers.Contains(ELDDemoCampTier::Boss)
         && D.Monsters.Last().Tier == ELDDemoCampTier::Boss && D.Monsters.Last().Id == D.Boss.Id, TEXT("camps"),
-        TEXT("four camp tiers with three species each and exactly one Boss are required")))
+        TEXT("six camp tiers with three species each and exactly one Boss are required")))
     {
         return false;
     }
-    for (const ELDDemoCampTier Tier : {ELDDemoCampTier::Low,ELDDemoCampTier::High,ELDDemoCampTier::Elite,ELDDemoCampTier::Ancient})
+    for (const ELDDemoCampTier Tier : {ELDDemoCampTier::Low,ELDDemoCampTier::Mid,ELDDemoCampTier::High,ELDDemoCampTier::Upper,
+        ELDDemoCampTier::Elite,ELDDemoCampTier::Ancient})
     {
         const FLDDemoMonsterDefinition* First=nullptr;
         int32 Count=0;
@@ -345,7 +346,8 @@ bool ValidateNumbers(const FLDDemoContentDefinitions& D, FCheck& Check)
             for (const FLDDemoEffectDefinition& Effect : Card.Effects) { bRuns = bRuns && LDCampGrowth::CampCardOp(Effect.GetOp()); }
             if (!Check.Require(bRuns, Card.Id, TEXT("a camp card is a body card whose operations run on a camp member"))) { return false; }
         }
-        if (!Check.Require(FMath::Max3(P.CampHighCards, P.CampEliteCards, P.CampAncientCards) <= CampCards, TEXT("CAMP"),
+        if (!Check.Require(FMath::Max(FMath::Max3(P.CampHighCards, P.CampEliteCards, P.CampAncientCards),
+                FMath::Max(P.CampMidCards, P.CampUpperCards)) <= CampCards, TEXT("CAMP"),
             TEXT("every camp tier draws its cards from the camp cards without repeats"))) { return false; }
     }
     // D26 (#79): the Boss body is contender-sized, reaches past both radii, sees farther than it hits, winds up inside its

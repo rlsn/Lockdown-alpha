@@ -1512,6 +1512,8 @@ const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
     // The opening pick is part of the starting build; growth means a level gained.
     const bool bGrowth = Self.Level > 1;
     const bool bHighEntry = bGrowth && RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.HighCampEntryHPBp);
+    // The Mid tier sits between: it also waits for growth, at half the High entry HP.
+    const bool bMidEntry = bGrowth && RatioAtLeast(Self.HpP2, Self.MaxHpP2, C.AI.HighCampEntryHPBp / 2);
     FLDCampCostInput Input;
     Input.CurrentHpP2 = Self.HpP2;
     Input.MaxHpP2 = Self.MaxHpP2;
@@ -1563,8 +1565,10 @@ const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
     bool bBestVisible = false;
     for (const auto& POI : C.Frame.POIs)
     {
-        // #97: the Elite tier takes the High tier's entry and reserve rules, with its own (higher) cost estimate.
-        if (POI.Kind != ELDOpponentPOIKind::Camp || (POI.Tier != ELDDemoCampTier::Low && !bHighEntry)
+        // #97: the Upper, Elite and Ancient tiers take the High tier's entry and reserve rules, with their own (higher) cost
+        // estimates.
+        const bool bEntry = POI.Tier == ELDDemoCampTier::Low || (POI.Tier == ELDDemoCampTier::Mid ? bMidEntry : bHighEntry);
+        if (POI.Kind != ELDOpponentPOIKind::Camp || !bEntry
             || !C.CanAttempt(FContext::PathKey(POI.Id)) || C.Suppressed(FContext::EngagementKey(POI.Id, FGuid()))
             || C.RecentlyVisited(POI.Id)) { continue; }
         if (!Feasible.Contains(POI.MonsterId))
@@ -1609,7 +1613,8 @@ const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
                     Scaled.ChaseResistPerStackP2 = Cards.ChaseResistPerStackP2;
                     Scaled.ChaseMaxStacks = Cards.ChaseMaxStacks;
                     const auto Estimate=LDOpponentPolicy::EstimateCampCost(Scaled,Grown,C.Catalog);
-                    const int64 Reserve=Monster->Tier==ELDDemoCampTier::Low?C.AI.LowCampReserveHPBp:C.AI.HighCampReserveHPBp;
+                    const int64 Reserve=Monster->Tier==ELDDemoCampTier::Low?C.AI.LowCampReserveHPBp
+                        :Monster->Tier==ELDDemoCampTier::Mid?(C.AI.LowCampReserveHPBp+C.AI.HighCampReserveHPBp)/2:C.AI.HighCampReserveHPBp;
                     bOk &= Estimate.Status==ELDCampCostStatus::Ok && RatioAtLeast(Estimate.RemainingHpP2,Self.MaxHpP2,Reserve);
                     Value.ClearMs=FMath::Max(Value.ClearMs,Estimate.ClearMs);
                 }

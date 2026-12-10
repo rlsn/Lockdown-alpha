@@ -1497,17 +1497,18 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
     else { Draw.SetNumZeroed(State.Lineup(Camp).Pools.Num()); }
     if (!State.SelectSpecies(Camp, Segment, Draw, Selected, Error)) { return false; }
     const FLDCampSpec& Spec = State.Lineup(Camp);
-    // Spec §11.2: each High, Elite or Ancient spawn may carry one affix. It is drawn
+    // Spec §11.2: each High, Upper, Elite or Ancient spawn may carry one affix. It is drawn
     // first because the teambuild affix decides whether the reserved last slot spawns.
     const int64 AffixRoll = SpeciesRandom.RandRange(0, 9999);
     const int32 AffixPick = SpeciesRandom.RandRange(0, LDPacing::CampAffixes - 1);
-    const ELDCampAffix Affix = LDPacing::RollAffix(Content->Get().Parameters, Spec.Tier == ELDDemoCampTier::Low, AffixRoll, AffixPick);
-    // Camp cards: High, Elite and Ancient spawns carry distinct camp cards, drawn after the affix from the same stream.
+    const ELDCampAffix Affix = LDPacing::RollAffix(Content->Get().Parameters, !LDCampGrowth::CarriesAffix(Spec.Tier), AffixRoll, AffixPick);
+    // Camp cards: Mid, High, Upper, Elite and Ancient spawns carry their tier's count of distinct camp cards, drawn after
+    // the affix from the same stream.
     TArray<FLDCampCard> Cards;
     if (!LDCampGrowth::RollCards(Content->Get(), Spec.Tier, SpeciesRandom, Cards, Error)) { return false; }
     const bool bTeambuildSlot = !Spec.Members.IsEmpty() && Spec.Members.Last().bTeambuild;
     const int32 SlotCount = Spec.Members.Num() - (bTeambuildSlot && Affix != ELDCampAffix::Teambuild ? 1 : 0);
-    // Each slot wears its tier pool's draw (a High camp's teambuild member too); an Elite or Ancient teambuild member
+    // Each slot wears its tier pool's draw (a High or Upper camp's teambuild member too); an Elite or Ancient teambuild member
     // wears its fixed High species.
     TArray<FName> SlotSpecies;
     TArray<const FLDDemoMonsterDefinition*> SlotMonsters;

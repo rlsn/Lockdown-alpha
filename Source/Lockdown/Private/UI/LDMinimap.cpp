@@ -61,7 +61,7 @@
 struct FLDMinimapStatic
 {
     enum class EArea : uint8 { SightOnlyBlocker, FullBlocker, LowBlocker, Ramp, CaptureZone, DormZone };
-    enum class ESite : uint8 { Capture, LowCamp, HighCamp, Dorm, BossWaypoint, EliteCamp, AncientCamp };
+    enum class ESite : uint8 { Capture, LowCamp, HighCamp, Dorm, BossWaypoint, EliteCamp, AncientCamp, MidCamp, UpperCamp };
     // D27: the approved leader circle radius, read with the static map.
     double LeaderRadiusCm=0;
     struct FArea { EArea Style=EArea::FullBlocker; TArray<FVector2D> Cm; };
@@ -625,7 +625,8 @@ bool MinimapResolveStatic(FLDMinimapStatic& Cache,const UWorld* World,const FLDD
             const FLDDemoMonsterDefinition* Monster=Camp?Approved.Monsters.FindByPredicate([Camp](const FLDDemoMonsterDefinition& Definition){return Definition.Id.Equals(Camp->MonsterId,ESearchCase::CaseSensitive);}):nullptr;
             if(!Monster){Error=Anchor.Id+TEXT(": camp has no approved placement or monster tier.");return false;}
             Site.Kind=Monster->Tier==ELDDemoCampTier::Ancient?FLDMinimapStatic::ESite::AncientCamp:Monster->Tier==ELDDemoCampTier::Elite?FLDMinimapStatic::ESite::EliteCamp
-                :Monster->Tier==ELDDemoCampTier::High?FLDMinimapStatic::ESite::HighCamp:FLDMinimapStatic::ESite::LowCamp;
+                :Monster->Tier==ELDDemoCampTier::Upper?FLDMinimapStatic::ESite::UpperCamp:Monster->Tier==ELDDemoCampTier::High?FLDMinimapStatic::ESite::HighCamp
+                :Monster->Tier==ELDDemoCampTier::Mid?FLDMinimapStatic::ESite::MidCamp:FLDMinimapStatic::ESite::LowCamp;
         }
         else if(Anchor.Kind==ELDDemoWorldAnchorKind::Dorm){continue;}
         // D26 (#79): an airdrop point is drawn only while it holds the current public drop (see NativePaint).
@@ -1141,16 +1142,19 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             const uint8 CampSegment=SitesPublic?SitesPublic->PublicMatch.Timeline.FieldSegment:0;
             for(FLDMinimapStatic::FSite Site:bFinalField?TArray<FLDMinimapStatic::FSite>():Cache.Sites)
             {
-                // App Spec §5: an Elite or Ancient camp stands as a High camp until its tier opens.
+                // App Spec §5: an Upper, Elite or Ancient camp stands as a High camp until its tier opens.
                 const ELDDemoCampTier SiteTier=Site.Kind==FLDMinimapStatic::ESite::EliteCamp?ELDDemoCampTier::Elite
-                    :Site.Kind==FLDMinimapStatic::ESite::AncientCamp?ELDDemoCampTier::Ancient:ELDDemoCampTier::Low;
-                if(SiteTier!=ELDDemoCampTier::Low&&Cache.Content&&!LDCampGrowth::TierOpen(Cache.Content->Get().Parameters,SiteTier,CampSegment))
+                    :Site.Kind==FLDMinimapStatic::ESite::AncientCamp?ELDDemoCampTier::Ancient
+                    :Site.Kind==FLDMinimapStatic::ESite::UpperCamp?ELDDemoCampTier::Upper:ELDDemoCampTier::Low;
+                if(LDCampGrowth::Gated(SiteTier)&&Cache.Content&&!LDCampGrowth::TierOpen(Cache.Content->Get().Parameters,SiteTier,CampSegment))
                 {Site.Kind=FLDMinimapStatic::ESite::HighCamp;}
                 const FVector2f At=Spot(FVector(Site.Cm.X,Site.Cm.Y,0.));
                 if (Frame && !Site.CampId.IsNone() && Frame->WitnessedEmptyCamps.Contains(Site.CampId))
                 {
                     const float Radius = Site.Kind == FLDMinimapStatic::ESite::LowCamp ? 4.5f
+                        : Site.Kind == FLDMinimapStatic::ESite::MidCamp ? 6.5f
                         : Site.Kind == FLDMinimapStatic::ESite::HighCamp ? 8.5f
+                        : Site.Kind == FLDMinimapStatic::ESite::UpperCamp ? 9.75f
                         : Site.Kind == FLDMinimapStatic::ESite::EliteCamp ? 11.f : 14.f;
                     TArray<FVector2f> Outline{At+FVector2f(0.f,-Radius), At+FVector2f(Radius,0.f),
                         At+FVector2f(0.f,Radius), At+FVector2f(-Radius,0.f), At+FVector2f(0.f,-Radius)};
@@ -1160,9 +1164,12 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 switch(Site.Kind)
                 {
                 case FLDMinimapStatic::ESite::Capture:Box(5,At+FVector2f(-.75f,-9.f),FVector2f(1.5f,9.5f),FLinearColor(.94f,.94f,.90f));Box(6,At+FVector2f(.75f,-9.f),FVector2f(6.f,4.f),FLinearColor(.92f,.20f,.16f));break;
-                // Camps grow with their tier and wear its colour (white, blue, violet, gold), the same as their world labels.
+                // Camps grow with their tier and wear its colour (white, green, blue, indigo, violet, gold), the same as their
+                // world labels.
                 case FLDMinimapStatic::ESite::LowCamp:Diamond(5,At,6.5f,Ink);Diamond(6,At,4.5f,LDHUDStyle::CampTierInk(uint8(ELDDemoCampTier::Low)));break;
+                case FLDMinimapStatic::ESite::MidCamp:Diamond(5,At,8.75f,Ink);Diamond(6,At,6.5f,LDHUDStyle::CampTierInk(uint8(ELDDemoCampTier::Mid)));break;
                 case FLDMinimapStatic::ESite::HighCamp:Diamond(5,At,11.f,Ink);Diamond(6,At,8.5f,LDHUDStyle::CampTierInk(uint8(ELDDemoCampTier::High)));Diamond(7,At,3.f,Ink);break;
+                case FLDMinimapStatic::ESite::UpperCamp:Diamond(5,At,12.5f,Ink);Diamond(6,At,9.75f,LDHUDStyle::CampTierInk(uint8(ELDDemoCampTier::Upper)));Diamond(7,At,3.75f,Ink);break;
                 case FLDMinimapStatic::ESite::EliteCamp:Diamond(5,At,14.f,Ink);Diamond(6,At,11.f,LDHUDStyle::CampTierInk(uint8(ELDDemoCampTier::Elite)));Diamond(7,At,4.5f,FLinearColor(1.f,.93f,.76f));break;
                 case FLDMinimapStatic::ESite::AncientCamp:Diamond(5,At,17.f,Ink);Diamond(6,At,14.f,LDHUDStyle::CampTierInk(uint8(ELDDemoCampTier::Ancient)));Diamond(7,At,8.f,Ink);Diamond(8,At,4.f,LDHUDStyle::CampTierInk(uint8(ELDDemoCampTier::Ancient)));break;
                 // Dorm: a small bed, a white pillow on a blue frame.

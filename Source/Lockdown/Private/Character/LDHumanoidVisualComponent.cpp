@@ -690,6 +690,12 @@ FLinearColor ULDHumanoidVisualComponent::MonsterTint(uint8 CreatureId)
     case ELDDemoMonsterId::MonsterDirector:return FLinearColor(.60f,.27f,.02f);
     case ELDDemoMonsterId::MonsterFinalClient:return FLinearColor(.50f,.04f,.08f);
     case ELDDemoMonsterId::MonsterProperty:return FLinearColor(.30f,.34f,.04f);
+    case ELDDemoMonsterId::MonsterRider:return FLinearColor(.30f,.12f,.02f);
+    case ELDDemoMonsterId::MonsterDebtRunner:return FLinearColor(.06f,.22f,.30f);
+    case ELDDemoMonsterId::MonsterTout:return FLinearColor(.28f,.06f,.20f);
+    case ELDDemoMonsterId::MonsterCook:return FLinearColor(.10f,.34f,.06f);
+    case ELDDemoMonsterId::MonsterDumper:return FLinearColor(.34f,.20f,.08f);
+    case ELDDemoMonsterId::MonsterFumigator:return FLinearColor(.08f,.10f,.32f);
     default: return FLinearColor(.3f,.3f,.3f);
     }
 }
@@ -712,7 +718,7 @@ void ULDHumanoidVisualComponent::MonsterVariant(uint8 CreatureId, uint8 InLookVa
     Dye = Dyes[Seed % UE_ARRAY_COUNT(Dyes)];
     const float Build = float((Seed >> 8) % 101u) / 100.f;
     const float Height = float((Seed >> 16) % 101u) / 100.f;
-    BodyScale = FVector(.70f + .60f * Build, .70f + .60f * Build, .92f + .16f * Height);
+    BodyScale = FVector(.70f + .60f * Build, .70f + .60f * Build, .975f + .05f * Height);
 }
 
 void ULDHumanoidVisualComponent::ApplyPalette(uint8 Slot)

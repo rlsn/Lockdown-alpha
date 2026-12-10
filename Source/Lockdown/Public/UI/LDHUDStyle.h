@@ -28,8 +28,8 @@ namespace LDHUDStyle
     // A contender who cannot be attacked right now (anyone in a rest): never the hostile red.
     inline const FLinearColor PeacefulHealth(.16f,.42f,.78f);
     inline const FLinearColor CampHealth(.85f,.32f,.03f);
-    // A camp member's tier (ELDDemoCampTier as uint8): Low white, High blue, Elite violet, Ancient gold, the Boss red. The world
-    // label's name and bar frame and the minimap's camp diamond share it.
+    // A camp member's tier (ELDDemoCampTier as uint8): Low white, Mid green, High blue, Upper indigo, Elite violet, Ancient
+    // gold, the Boss red. The world label's name and bar frame and the minimap's camp diamond share it.
     inline FLinearColor CampTierInk(uint8 Tier)
     {
         switch(Tier)
@@ -39,6 +39,8 @@ namespace LDHUDStyle
         case 2: return FLinearColor(1.f,.30f,.22f);
         case 3: return FLinearColor(.70f,.38f,1.f);
         case 4: return FLinearColor(1.f,.76f,.16f);
+        case 5: return FLinearColor(.44f,.88f,.40f);
+        case 6: return FLinearColor(.32f,.36f,.98f);
         default: return FLinearColor(1.f,.8f,.42f);
         }
     }

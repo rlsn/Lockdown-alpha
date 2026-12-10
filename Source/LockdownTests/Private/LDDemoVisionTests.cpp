@@ -1518,8 +1518,9 @@ bool FLDDemoVisionCampLookVariantTest::RunTest(const FString& Parameters)
         TestTrue(*FString::Printf(TEXT("Creature %d members wear at least six head looks (%d)"), int32(Monster), Dyes.Num()), Dyes.Num() >= 6);
         TestTrue(*FString::Printf(TEXT("Creature %d builds span about ±30%% (%.2f..%.2f)"), int32(Monster), MinBuild, MaxBuild),
             MinBuild <= .75f && MaxBuild >= 1.25f && MinBuild >= .70f && MaxBuild <= 1.30f);
-        TestTrue(*FString::Printf(TEXT("Creature %d heights stay within ±8%% so the tiers still read by height (%.2f..%.2f)"), int32(Monster), MinHeight, MaxHeight),
-            MinHeight >= .92f && MaxHeight <= 1.08f);
+        // Tier bodies stand 13 cm apart (168..233 cm): ±2.5% keeps neighbouring tiers from overlapping.
+        TestTrue(*FString::Printf(TEXT("Creature %d heights stay within ±2.5%% so the tiers still read by height (%.3f..%.3f)"), int32(Monster), MinHeight, MaxHeight),
+            MinHeight >= .975f && MaxHeight <= 1.025f);
     }
     FLinearColor Dye;
     FVector Scale;

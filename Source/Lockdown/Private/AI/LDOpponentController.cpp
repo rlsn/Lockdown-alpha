@@ -620,7 +620,7 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     // #198: the public timeline; camp growth and the build stage read it like a human client does.
     Frame.Public.Timeline = Public.Timeline;
     Frame.Public.FieldNowMs = LDMatchTimeline::FieldNowFromView(Public.Timeline, NowMs);
-    // App Spec §5: before its tier opens an Elite or Ancient camp stands as a High camp; the public field progress tells
+    // App Spec §5: before its tier opens an Upper, Elite or Ancient camp stands as a High camp; the public field progress tells
     // which, as it tells a human reading the map.
     {
         const FLDDemoContentDefinitions& Approved = Content->Get();

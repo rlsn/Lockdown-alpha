@@ -136,7 +136,9 @@ void ALDGameMode::DropCampPickups(const FVector& PositionCm, FName CampId, ELDDe
     switch (Tier)
     {
     case ELDDemoCampTier::Low: ChanceBp = P.RuneLowDropBp; break;
+    case ELDDemoCampTier::Mid: ChanceBp = P.RuneMidDropBp; break;
     case ELDDemoCampTier::High: ChanceBp = P.RuneHighDropBp; break;
+    case ELDDemoCampTier::Upper: ChanceBp = P.RuneUpperDropBp; break;
     case ELDDemoCampTier::Elite: ChanceBp = P.RuneEliteDropBp; break;
     case ELDDemoCampTier::Ancient: ChanceBp = P.RuneAncientDropBp; break;
     default: return;

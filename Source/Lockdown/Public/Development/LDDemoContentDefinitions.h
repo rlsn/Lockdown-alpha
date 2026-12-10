@@ -606,15 +606,18 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CampGrowthAttackPerStageBp = 0;
     UPROPERTY() int64 CampGrowthResistPerStageP2 = 0;
     UPROPERTY() int64 CampGrowthRewardXPPerStageBp = 0;
-    // Camp cards (Development/LDCampGrowth.h): each High / Elite / Ancient spawn carries this many distinct camp cards, at
-    // level CardBaseLevel + CardLevelsPerStage * its growth stage (capped at the top level).
+    // Camp cards (Development/LDCampGrowth.h): each Mid / High / Upper / Elite / Ancient spawn carries this many distinct camp
+    // cards, at level CardBaseLevel + CardLevelsPerStage * its growth stage (capped at the top level).
+    UPROPERTY() int64 CampMidCards = 0;
+    UPROPERTY() int64 CampUpperCards = 0;
     UPROPERTY() int64 CampHighCards = 0;
     UPROPERTY() int64 CampEliteCards = 0;
     UPROPERTY() int64 CampAncientCards = 0;
     UPROPERTY() int64 CampCardBaseLevel = 0;
     UPROPERTY() int64 CampCardLevelsPerStage = 0;
-    // App Spec §5 (Development/LDCampGrowth.h): the timed field segment (1-based) in which Elite / Ancient camps first stand;
-    // before it their anchors stand as High camps.
+    // App Spec §5 (Development/LDCampGrowth.h): the timed field segment (1-based) in which Upper / Elite / Ancient camps
+    // first stand; before it their anchors stand as High camps.
+    UPROPERTY() int64 CampUpperOpenSegment = 0;
     UPROPERTY() int64 CampEliteOpenSegment = 0;
     UPROPERTY() int64 CampAncientOpenSegment = 0;
     // Recovery packs share the same maximum-HP ratio, flat heal and pickup radius.
@@ -625,7 +628,9 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 RuneMapCount = 0;
     UPROPERTY() int64 RuneGroundMs = 0;
     UPROPERTY() int64 RuneLowDropBp = 0;
+    UPROPERTY() int64 RuneMidDropBp = 0;
     UPROPERTY() int64 RuneHighDropBp = 0;
+    UPROPERTY() int64 RuneUpperDropBp = 0;
     UPROPERTY() int64 RuneEliteDropBp = 0;
     UPROPERTY() int64 RuneAncientDropBp = 0;
     UPROPERTY() int64 RuneSpeedWeightBp = 0;
@@ -920,8 +925,10 @@ enum class ELDFieldPickupKind : uint8 { Recovery, Speed, Arcane, Stealth, Shield
 
 UENUM()
 // Boss is the D26 画饼老板's monster row: one roaming body, never placed in a camp. Elite (#97) is the third camp tier,
-// appended after Boss so existing values keep their numbers.
-enum class ELDDemoCampTier : uint8 { Low, High, Boss, Elite, Ancient };
+// appended after Boss so existing values keep their numbers. Mid (between Low and High) and Upper (between High and Elite)
+// are appended likewise; the difficulty order Low < Mid < High < Upper < Elite < Ancient is LDCampGrowth::TierRank, never
+// the raw value.
+enum class ELDDemoCampTier : uint8 { Low, High, Boss, Elite, Ancient, Mid, Upper };
 
 UENUM()
 enum class ELDMonsterPattern : uint8 { Basic, Enrage, Cone, Charge, Projectile, Guard, Circle, SweepLine, EchoCircle, Fan, DoubleCircle, RotatingCone };
