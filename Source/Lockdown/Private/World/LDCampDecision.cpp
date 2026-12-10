@@ -1,5 +1,6 @@
 #include "World/LDCampDecision.h"
 #include "Development/LDDemoContentCatalog.h"
+#include "Framework/LDDemoEntry.h"
 
 void FLDCampReturnWatch::Observe(uint64 InEpoch,double NowSeconds)
 {
@@ -70,7 +71,9 @@ bool Evaluate(const FLDDemoContentSnapshot& Catalog,FName CampId,const FLDCampDe
     if(!Input.Match.IsValid()||!Input.World.IsValid()||!Input.Self.IsValid()
         ||Input.Self.Victim.Kind!=ELDVictimKind::CampMember||CampId.IsNone())
     {return Fail(TEXT("invalid match, world, camp or body identity"));}
-    if(Input.World.MapId!=FName(*Content.World.MapId)||Input.MemberHome.World!=Input.World
+    // The approved field, or the effects test field whose camps are its monster dummies.
+    if((Input.World.MapId!=FName(*Content.World.MapId)&&Input.World.MapId!=FName(LDDemoEntry::VFXTestWorldId))
+        ||Input.MemberHome.World!=Input.World
         ||Input.MemberHome.SurfaceId.IsNone()||(Input.Grounded&&Input.SurfaceId.IsNone()))
     {return Fail(TEXT("home/current surface or world revision does not match"));}
     if(!FMath::IsFinite(Input.NowSeconds)||Input.NowSeconds<0

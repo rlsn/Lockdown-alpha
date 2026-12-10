@@ -274,6 +274,11 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
     Full.Units[0].RecentHitAgePlusOneMs = 1;
     Full.Units[0].HitLook = ELDObservedHitLook::Fire;
     Full.Units[0].DummyHitDamageP2 = 6754;
+    // A test field monster dummy under infinite life carries its hit number too.
+    Full.Units[3].AuthorizedFieldMask |= LDObservation::DummyHitDamage;
+    Full.Units[3].RecentHitId = FGuid::NewGuid();
+    Full.Units[3].RecentHitAgePlusOneMs = 1;
+    Full.Units[3].DummyHitDamageP2 = 1234;
     Full.Units[0].ActionCue = ELDObservedActionCue::Cast;
     Full.Units[0].ActionCueAgeMs = 40;
     Full.Units[0].ActionCueImpactDelayMs = 300;
@@ -312,8 +317,8 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
             && Read.IncomingLocks[Index].Ability == Full.IncomingLocks[Index].Ability;
     }
     TestTrue(TEXT("Incoming locks round-trip exactly"), bLocksKept);
-    TestTrue(TEXT("Only the struck test target carries the optional damage number"),
-        Read.Units[0].DummyHitDamageP2 == 6754 && Read.Units[1].DummyHitDamageP2 == 0);
+    TestTrue(TEXT("Only the struck test targets carry the optional damage number"),
+        Read.Units[0].DummyHitDamageP2 == 6754 && Read.Units[1].DummyHitDamageP2 == 0 && Read.Units[3].DummyHitDamageP2 == 1234);
     TestTrue(TEXT("Cue flags and the own prototype flags round-trip"), Read.Units[0].CueFlags == Full.Units[0].CueFlags
         && Read.Units[1].CueFlags == 0 && Read.OwnProtoFlags == Full.OwnProtoFlags);
     TestTrue(TEXT("Coverage is the exact fixed bitmap"), Read.Footprint.CurrentBits == Full.Footprint.CurrentBits

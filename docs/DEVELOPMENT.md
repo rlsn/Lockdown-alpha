@@ -109,6 +109,7 @@ python -B .\Scripts\CheckDocs.py --json    # 机读文档诊断
 遥测复用本人 Combat ledger，以权威模拟时间计算区间 DPS，支持测量起点、A/B 区间与复制 CSV；不计休息训练和隔离组，不是逐击录像或确定性回放。
 测量起点不会清除旧构筑已释放的效果；“期间未改构筑”不代表区间内所有效果都由该构筑释放。CSV 带内容目录、地图、配方与计量单位。
 AI 数量与地图沿大厅流程配置，局内仅控制现有 AI；不支持任意生成参赛者、障碍或全世界状态快照。特效测试场保留发行练习白名单，不开放完整工作台。
+特效测试场的野怪假人是测试专用营地（`LDCamp::BuildTestFieldRoster`），走普通营地的生成、仇恨、技能与死亡流程；`RunPracticeRoomCheck.ps1` 由房主挑一只验证反击与三秒复活，`-CaptureHost` 另存 `PracticeMonsters.png`。
 控制台仍可用 `` ` `` 打开：`ld.Dev.Cards [关键字]` 查牌、`ld.Dev.Card <id> [份数]` 入库，`ld.Dev.Reset` 恢复开局。
 
 ## 试玩问题排查

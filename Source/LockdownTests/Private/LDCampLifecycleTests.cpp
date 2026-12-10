@@ -1,6 +1,7 @@
 #include "World/LDCampLifecycle.h"
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentIds.h"
+#include "Framework/LDVFXTestGameMode.h"
 #include "Region/LDMapGeometry.h"
 #include "Vision/LDViewTypes.h"
 #include "Misc/AutomationTest.h"
@@ -201,6 +202,14 @@ bool FLDCampRosterTest::RunTest(const FString& Parameters)
             && Wide.Camps[0].Members.Num() == 2 && Wide.Camps[0].Members[1].MemberId == TEXT("l1_1"));
     }
     Reject(TEXT("Repeated member home refused"), [](FFixture& F) { F.World.Anchors[2].Members[0].Id = TEXT("l1_0"); });
+    {
+        // A member placed beyond its leash would reset at full health on every engagement.
+        FFixture Leashed = MakeFixture();
+        Leashed.Content.Monsters[0].LeashRadiusCm = Cm(75);
+        FLDCampRoster OnLeash;
+        TestTrue(TEXT("A member home on its leash compiles"), LDCamp::BuildRoster(Leashed.Content, Leashed.World, OnLeash, Error));
+    }
+    Reject(TEXT("A member home beyond its tier's leash refused"), [](FFixture& F) { F.Content.Monsters[0].LeashRadiusCm = Cm(74); });
     Reject(TEXT("Repeated camp refused"), [](FFixture& F) { F.Content.World.CampIds[4] = TEXT("l1"); });
     Reject(TEXT("Both tiers are required"), [](FFixture& F)
     {
@@ -752,6 +761,92 @@ bool FLDCampTierOpeningTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("The Elite member takes the next life of the first slot; the High stand-in's extra slot stays empty: ") + Error,
         State.CommitSpawn(EliteCamp, Elites, 200., Error) && !State.FindCamp(EliteCamp)->Members[1].bAlive
         && State.BuildPublicViews()[EliteCamp].Tier == ELDDemoCampTier::Elite);
+    return bGood;
+}
+
+// App Spec §8 effects test field: one monster dummy per approved camp species in a readable grid beside the host's start,
+// only in the test field, and a cleared dummy stands again after the test dummies' wait.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCampTestFieldRosterTest, "Lockdown.Rules.DemoCamp.TestFieldDummies",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCampTestFieldRosterTest::RunTest(const FString& Parameters)
+{
+    using namespace LDCampLifecycleTests;
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if (!LDTestApprovedFixture::Read(*this, Catalog)) { return false; }
+    const FLDDemoContentDefinitions& Content = Catalog->Get();
+    FLDDemoWorldGeometry World = ApprovedCampRow(Content);
+    FLDDemoWorldAnchor Start;
+    Start.Id = LDCamp::TestFieldOriginAnchor; Start.Kind = ELDDemoWorldAnchorKind::Spawn; Start.SurfaceId = TEXT("vfx_floor");
+    Start.PositionCm = Point(-3650, 36600);
+    World.Anchors.Add(Start);
+    FString Error;
+    FLDCampRoster Field, Test;
+    if (!TestTrue(TEXT("The ordinary roster compiles: ") + Error, LDCamp::BuildMatchRoster(Content, World, false, Field, Error))
+        || !TestTrue(TEXT("The test field roster compiles: ") + Error, LDCamp::BuildMatchRoster(Content, World, true, Test, Error)))
+    { return false; }
+    bool bGood = TestTrue(TEXT("An ordinary match stands the approved camps and no test dummy"), Field.Camps.Num() == Content.Camps.Num()
+        && !Field.Camps.ContainsByPredicate([](const FLDCampSpec& Spec) { return Spec.CampId.ToString().StartsWith(TEXT("vfx_")); }));
+    const int32 Species = Content.Monsters.FilterByPredicate([](const FLDDemoMonsterDefinition& M) { return M.Tier != ELDDemoCampTier::Boss; }).Num();
+    bGood &= TestTrue(TEXT("The approved content has eighteen camp species"), Species == 18);
+    bGood &= TestTrue(TEXT("The test field stands one camp per camp species and no field segment lineups"),
+        Test.Camps.Num() == Species && Test.Segments.IsEmpty());
+    const ELDDemoCampTier Order[] = {ELDDemoCampTier::Low, ELDDemoCampTier::Mid, ELDDemoCampTier::High, ELDDemoCampTier::Upper,
+        ELDDemoCampTier::Elite, ELDDemoCampTier::Ancient};
+    TSet<FName> Seen;
+    bool bShape = true, bGrid = true;
+    for (const FLDCampSpec& Spec : Test.Camps)
+    {
+        const FLDDemoMonsterDefinition* Monster = Content.Monsters.FindByPredicate(
+            [&Spec](const FLDDemoMonsterDefinition& M) { return FName(*M.Id) == Spec.MonsterId; });
+        const FLDDemoCampPlacement* Placement = Content.Camps.FindByPredicate(
+            [&Spec](const FLDDemoCampPlacement& Row) { return FName(*Row.AnchorId) == Spec.DefinitionId; });
+        Seen.Add(Spec.MonsterId);
+        // A single member of exactly its species at its anchor: no teambuild slot, so a whole clear is one death.
+        bShape &= Monster && Placement && Monster->Tier == Spec.Tier && Spec.CreatureId == Monster->NativeId
+            && Spec.SurfaceId == TEXT("vfx_floor") && Spec.Members.Num() == 1 && !Spec.Members[0].bTeambuild
+            && Spec.Members[0].HomeCm == Spec.AnchorCm && Spec.Members[0].DefinitionId == Spec.DefinitionId
+            && Spec.Pools.Num() == 1 && Spec.Pools[0].Species == TArray<FName>{Spec.MonsterId}
+            && Spec.MemberSpecies(0, {Spec.MonsterId}) == Spec.MonsterId && Test.SlotCount(Test.FindCamp(Spec.CampId)) == 1;
+        // A column per tier from Low to Ancient beside the host's start, three species rows centred on it.
+        int32 TierIndex = INDEX_NONE;
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(Order); ++Index) { if (Order[Index] == Spec.Tier) { TierIndex = Index; } }
+        bGrid &= TierIndex != INDEX_NONE
+            && FMath::IsNearlyEqual(Spec.AnchorCm.X, -3650. + LDCamp::TestFieldFirstColumnCm + TierIndex * LDCamp::TestFieldColumnSpacingCm)
+            && FMath::Abs(Spec.AnchorCm.Y - 36600.) <= LDCamp::TestFieldRowSpacingCm;
+    }
+    bGood &= TestTrue(TEXT("Every dummy is a single member of its own species and tier with an approved decision row"), bShape);
+    bGood &= TestTrue(TEXT("Every camp species has exactly one dummy"), Seen.Num() == Species);
+    bGood &= TestTrue(TEXT("The dummies stand in a tier-by-column grid beside the host's start"), bGrid);
+    bool bApart = true;
+    for (int32 A = 0; A < Test.Camps.Num(); ++A)
+    {
+        for (int32 B = A + 1; B < Test.Camps.Num(); ++B)
+        { bApart &= FVector::Dist2D(Test.Camps[A].AnchorCm, Test.Camps[B].AnchorCm) >= LDCamp::TestFieldColumnSpacingCm; }
+    }
+    bGood &= TestTrue(TEXT("Neighbouring dummies stand at least a column apart"), bApart);
+    World.Anchors.Pop();
+    FLDCampRoster Missing;
+    bGood &= TestFalse(TEXT("The test field roster needs the host's start"), LDCamp::BuildMatchRoster(Content, World, true, Missing, Error));
+
+    FLDCampMatchState State;
+    const FLDMatchContext Match{5, FGuid(5, 5, 5, 5)};
+    if (!TestTrue(TEXT("A test field match begins"), State.Begin(Match, MakeShared<const FLDCampRoster>(Test), Error))) { return false; }
+    TArray<FName> Draw;
+    bGood &= TestTrue(TEXT("The single-species pool draws its species"), State.SelectSpecies(0, 0, {0}, Draw, Error) && Draw == TArray<FName>{Test.Camps[0].MonsterId});
+    bGood &= TestFalse(TEXT("An unspawned dummy schedules no refresh"), State.ScheduleRefresh(0, 3000));
+    TArray<FLDCombatBodyRef> First = Spawned(State, 0);
+    bGood &= TestTrue(TEXT("The dummy stands"), State.CommitSpawn(0, First, 0, Error));
+    bGood &= TestFalse(TEXT("A living dummy schedules no refresh"), State.ScheduleRefresh(0, 3000));
+    bGood &= TestEqual(TEXT("Its single death clears it"), State.RecordDeath({Match.LedgerMatch, First[0].Victim}, 10000, Error),
+        ELDCampDeathResult::CampCleared);
+    bGood &= TestFalse(TEXT("A refresh before the clear is refused"), State.ScheduleRefresh(0, 9999));
+    const int64 Due = 10000 + ALDVFXTestGameMode::DummyRespawnWaitMs;
+    bGood &= TestTrue(TEXT("The cleared dummy waits the test dummies' respawn"), State.ScheduleRefresh(0, Due)
+        && !State.IsRespawnDue(0, Due - 1) && State.IsRespawnDue(0, Due) && State.NextRespawnDueMs() == Due);
+    bGood &= TestFalse(TEXT("A waiting dummy is not scheduled twice"), State.ScheduleRefresh(0, Due + 1));
+    bGood &= TestTrue(TEXT("It stands again as its next life of the same species"), State.SelectSpecies(0, 0, {0}, Draw, Error)
+        && State.CommitSpawn(0, Spawned(State, 0), 13., Error) && State.FindCamp(0)->Members[0].Life == 2
+        && State.FindCamp(0)->SelectedSpecies == TArray<FName>{Test.Camps[0].MonsterId} && !State.FindCamp(0)->bRespawnPending);
     return bGood;
 }
 

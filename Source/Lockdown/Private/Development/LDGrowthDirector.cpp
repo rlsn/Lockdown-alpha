@@ -317,6 +317,14 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
     }
 
     LDProgression::FRewardAmounts Amounts;
+    // App Spec §8: the test field's monster dummies are for watching; their deaths pay nothing.
+    if (!bContenderVictim && M->IsVFXTestMode())
+    {
+        Receipt.Recipient = Recipient;
+        Finish(ELDRewardOutcome::NoReward, ELDGrowthReason::PhaseClosed);
+        RecordReward(Receipt);
+        return Receipt;
+    }
     const ELDGrowthReason AmountReason = bContenderVictim
         ? (Basis.RewardDefinitionId == FName(*Content->Get().Character.Id)
             ? LDProgression::ContenderKillReward(Content->Get().Parameters, uint8(Content->Get().Progression.MaxLevel),

@@ -206,6 +206,10 @@ private:
     uint64 InitialBatchFrame = MAX_uint64;
     // RequestEvaluationClear: the clear waits for the initial camps.
     bool bEvaluationClearPending = false;
+    // App Spec §8 effects test field: the camps are its monster dummies (LDCamp::BuildTestFieldRoster). Each stands at stage
+    // 0 without affix or cards, pays nothing when it dies and stands again ALDVFXTestGameMode::DummyRespawnWaitMs later;
+    // there is no Boss.
+    bool bTestField = false;
     bool RetireCampForReset(int32 Camp, const FLDGameplayWritePermit& Permit, FString& Error);
     // Stands one pending group of the reset up suspended; bBlocked when its placement must wait.
     bool StandResetGroup(int32 Camp, const FLDGameplayWritePermit& Permit, bool& bBlocked, FString& Error, bool bTraining = false);

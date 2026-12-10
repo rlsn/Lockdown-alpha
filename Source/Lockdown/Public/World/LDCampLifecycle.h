@@ -171,6 +171,9 @@ public:
     bool IsRespawnDue(int32 Camp, int64 NowMs) const;
     // Called after the authority has retired surviving bodies, including partially cleared camps.
     void QueueFieldReset(int32 Camp);
+    // The effects test field's monster dummies: a cleared camp (every member dead, no refresh pending) refreshes at DueMs.
+    // False for a camp that is unspawned, still living or already waiting.
+    bool ScheduleRefresh(int32 Camp, int64 DueMs);
     // Earliest pending whole-group refresh deadline in authority ms, for the driver's exact step boundaries;
     // MAX_int64 when no camp is waiting. A deadline that already passed stays reported until its refresh commits.
     int64 NextRespawnDueMs() const;
@@ -214,6 +217,18 @@ private:
 namespace LDCamp
 {
     LOCKDOWN_API bool BuildRoster(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeometry& World,
+        FLDCampRoster& Out, FString& Error);
+    // App Spec §8 effects test field: one single-member camp per approved camp species (the Boss excluded), a column per
+    // tier from Low to Ancient and a row per species of that tier, beside the host's start (TestFieldOriginAnchor) so every
+    // body's actions can be watched. Each stands as its own species and tier; there are no field segment lineups.
+    inline constexpr TCHAR TestFieldOriginAnchor[] = TEXT("VFXPlayer");
+    inline constexpr double TestFieldFirstColumnCm = 2100.;
+    inline constexpr double TestFieldColumnSpacingCm = 900.;
+    inline constexpr double TestFieldRowSpacingCm = 1200.;
+    LOCKDOWN_API bool BuildTestFieldRoster(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeometry& World,
+        FLDCampRoster& Out, FString& Error);
+    // The roster a match stands: the test field's monster dummies there, the approved camps everywhere else.
+    LOCKDOWN_API bool BuildMatchRoster(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeometry& World, bool bTestField,
         FLDCampRoster& Out, FString& Error);
     // App Spec §5: the monster a camp prototype stands as in field segment Segment: itself once its tier opens
     // (LDCampGrowth::TierOpen), before that the High tier's first species. Null without an approved High species.

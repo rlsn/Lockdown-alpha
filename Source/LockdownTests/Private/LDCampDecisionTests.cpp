@@ -2,6 +2,7 @@
 #include "World/LDCampMember.h"
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
+#include "Framework/LDDemoEntry.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -103,6 +104,16 @@ bool FLDCampDecisionTest::RunTest(const FString& Parameters)
         Input.Brain.Phase=ELDCampBrainPhase::Engaged;
         TestTrue(TEXT("Approved attack boundary is inclusive"),
             Evaluate()&&Out.Intent==ELDCampIntent::RequestBasicAttack&&Picked(Contender(3)));
+        {
+            // App Spec §8: the effects test field's camps are its monster dummies and decide there as on the approved field.
+            FLDCampDecisionInput Field=Input;
+            Field.World.MapId=LDDemoEntry::VFXTestWorldId;Field.MemberHome.World=Field.World;
+            TArray<FLDAuthorityTargetSample> Seen={Sample(Field,Contender(3),Anchor+FVector(Attack,0,0))};
+            TestTrue(TEXT("A test field monster dummy strikes back as its camp does"),
+                LDCampDecision::Evaluate(*Catalog,CampId,Field,Hostile,Seen,Out,Error)&&Out.Intent==ELDCampIntent::RequestBasicAttack);
+            Field.World.MapId=TEXT("other_world");Field.MemberHome.World=Field.World;Seen[0].World=Field.World;
+            TestFalse(TEXT("Any other world is refused"),LDCampDecision::Evaluate(*Catalog,CampId,Field,Hostile,Seen,Out,Error));
+        }
         Input.BasicAttackReady=false;
         TestTrue(TEXT("Cooldown readiness is not invented"),Evaluate()&&Out.Intent==ELDCampIntent::Hold&&Picked(Contender(3)));
         Input.BasicAttackReady=true;Input.AttackAllowed=false;

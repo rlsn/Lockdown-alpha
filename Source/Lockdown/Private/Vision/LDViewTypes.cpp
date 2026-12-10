@@ -456,7 +456,7 @@ bool LDObservation::ValidateUnit(const FLDObservedUnitView& Unit, FString& Error
     const bool bDummyHit = (Mask & DummyHitDamage) != 0;
     if (Unit.DummyHitDamageP2 < 0 || bDummyHit != (Unit.DummyHitDamageP2 > 0) || (bDummyHit && !Unit.RecentHitId.IsValid()))
     { return FailObservation(Error, TEXT("A dummy damage number requires a positive recent visible hit.")); }
-    if (Contender ? (Mask & ~uint32(DummyHitDamage)) != ContenderFields : Mask != CampFields)
+    if ((Mask & ~uint32(DummyHitDamage)) != (Contender ? ContenderFields : CampFields))
     { return FailObservation(Error, TEXT("Observed field authorization is not the complete applicable set for this unit kind.")); }
     if (Contender
         ? Unit.Presentation >= MaxPresentations || !Unit.ContenderId.IsValid() || Unit.CreatureId != 0 || Unit.Level == 0

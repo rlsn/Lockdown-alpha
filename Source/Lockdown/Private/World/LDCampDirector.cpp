@@ -15,6 +15,7 @@
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDMatchProviders.h"
+#include "Framework/LDVFXTestGameMode.h"
 #include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Navigation/LDPathSteering.h"
@@ -358,9 +359,10 @@ bool ALDCampDirector::BeginMatch(const FLDMatchContext& Match, int64 StartedAtMs
         return false;
     }
     FLDCampRoster Roster;
-    if (!LDCamp::BuildRoster(Loaded->Get(), *Registry->GetGeometry(), Roster, Error)
+    bTestField = Mode->IsVFXTestMode();
+    if (!LDCamp::BuildMatchRoster(Loaded->Get(), *Registry->GetGeometry(), bTestField, Roster, Error)
         || !State.Begin(Match, MakeShared<const FLDCampRoster>(MoveTemp(Roster)), Error)
-        || !LDBoss::Resolve(*Loaded, *Registry->GetGeometry(), StartedAtMs, Boss, Error))
+        || (!bTestField && !LDBoss::Resolve(*Loaded, *Registry->GetGeometry(), StartedAtMs, Boss, Error)))
     {
         return false;
     }
@@ -406,9 +408,18 @@ bool ALDCampDirector::SpawnInitialBatch(int32 Count, const FLDGameplayWritePermi
         const int32 Camp = NextInitialCamp;
         bool bBlocked = false;
         if (!State.CanSpawnInitial(Camp, Error) || !SpawnGroup(Camp, Permit, bBlocked, Error)) { return false; }
-        // An initial placement never waits: a blocked camp aborts the match explicitly.
-        if (bBlocked) { return false; }
         ++NextInitialCamp;
+        if (bBlocked)
+        {
+            // An initial placement never waits: a blocked camp aborts the match explicitly. A test field dummy only
+            // retries as a refresh, so one crowded spot never closes the test field.
+            if (!bTestField) { return false; }
+            UE_LOG(LogLDWorld, Warning, TEXT("LD_CAMP_REFRESH_BLOCKED camp=%s %s"), *State.GetRoster()->Camps[Camp].CampId.ToString(), *Error);
+            BlockedRefresh.Add(Camp);
+            State.QueueFieldReset(Camp);
+            Error.Reset();
+            continue;
+        }
         if (!bRestFrozen) { continue; }
         for (const FLDCampMemberState& Member : State.FindCamp(Camp)->Members)
         {
@@ -1139,6 +1150,18 @@ bool ALDCampDirector::ConsumeMemberDeath(const FLDCommittedDeath& Fact, const FL
     UE_LOG(LogLDWorld, Display, TEXT("LD_CAMP_DEATH camp=%s life=%u owner=%s cleared=%d due_ms=%lld"),
         *Spec.CampId.ToString(), Fact.Key.Victim.Life, *Fact.CreditOwner.ToString(),
         Result == ELDCampDeathResult::CampCleared, State.FindCamp(Camp)->RespawnDueMs);
+    // A test field dummy drops and pays nothing; it stands again after the test dummies' wait.
+    if (bTestField)
+    {
+        if (Result == ELDCampDeathResult::CampCleared
+            && !State.ScheduleRefresh(Camp, FieldMs + ALDVFXTestGameMode::DummyRespawnWaitMs))
+        {
+            Error = TEXT("A cleared test field dummy could not schedule its refresh.");
+            return false;
+        }
+        Error.Reset();
+        return true;
+    }
     // #198 outer §5: the first clear of a marked camp takes its segment's marker; its affix pays its clear reward.
     if (Result == ELDCampDeathResult::CampCleared)
     {
@@ -1502,11 +1525,12 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
     // first because the teambuild affix decides whether the reserved last slot spawns.
     const int64 AffixRoll = SpeciesRandom.RandRange(0, 9999);
     const int32 AffixPick = SpeciesRandom.RandRange(0, LDPacing::CampAffixes - 1);
-    const ELDCampAffix Affix = LDPacing::RollAffix(Content->Get().Parameters, !LDCampGrowth::CarriesAffix(Spec.Tier), AffixRoll, AffixPick);
+    const ELDCampAffix Affix = bTestField ? ELDCampAffix::None
+        : LDPacing::RollAffix(Content->Get().Parameters, !LDCampGrowth::CarriesAffix(Spec.Tier), AffixRoll, AffixPick);
     // Camp cards: Mid, High, Upper, Elite and Ancient spawns carry their tier's count of distinct camp cards, drawn after
     // the affix from the same stream.
     TArray<FLDCampCard> Cards;
-    if (!LDCampGrowth::RollCards(Content->Get(), Spec.Tier, SpeciesRandom, Cards, Error)) { return false; }
+    if (!bTestField && !LDCampGrowth::RollCards(Content->Get(), Spec.Tier, SpeciesRandom, Cards, Error)) { return false; }
     const bool bTeambuildSlot = !Spec.Members.IsEmpty() && Spec.Members.Last().bTeambuild;
     const int32 SlotCount = Spec.Members.Num() - (bTeambuildSlot && Affix != ELDCampAffix::Teambuild ? 1 : 0);
     // Each slot wears its tier pool's draw (a High or Upper camp's teambuild member too); an Elite or Ancient teambuild member
@@ -1555,8 +1579,8 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
         if (Body) { Spawned.Add(Body); }
         if (!bCreated) { return false; }
     }
-    // #97: the whole group takes the growth stage of this spawn moment and keeps it for these lives.
-    const uint8 Stage = LDCampGrowth::Stage(Content->Get().Parameters, Mode->GetFieldNowMs());
+    // #97: the whole group takes the growth stage of this spawn moment and keeps it for these lives (test dummies: stage 0).
+    const uint8 Stage = bTestField ? 0 : LDCampGrowth::Stage(Content->Get().Parameters, Mode->GetFieldNowMs());
     TArray<FLDCampMemberSpawn> Requests;
     for (int32 Slot = 0; Slot < Spawned.Num(); ++Slot)
     {
@@ -1643,6 +1667,7 @@ void ALDCampDirector::EndMatch()
     Stranded.Reset();
     BlockedRefresh.Reset();
     bEvaluationClearPending = false;
+    bTestField = false;
     BossPathRefusal.Reset();
     BossPathRetryAt = 0;
     Boss = {};

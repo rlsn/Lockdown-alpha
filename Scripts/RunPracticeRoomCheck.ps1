@@ -34,6 +34,9 @@ try {
         if ($ConcurrentVfx -and (!$r.mutual_basic_blood -or $r.concurrent_death_fx -ne 4 -or $r.concurrent_death_decals -ne 4)) {
             throw "Concurrent combat VFX verification failed on $role. Evidence $output"
         }
+        if ($role -eq 'Host' -and (@($r.monster_dummies).Count -ne 18 -or !$r.monster_engaged -or !$r.monster_attack_cue -or !$r.monster_respawned)) {
+            throw "Monster dummy verification failed on $role. Evidence $output"
+        }
         $r
     }
     $baseline = $reports[0]
@@ -49,6 +52,7 @@ try {
         $width = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($png, 16))
         $height = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($png, 20))
         if ($width -ne 1600 -or $height -ne 900) { throw "Unexpected host menu capture size ${width}x${height}. Evidence $output" }
+        if (!(Test-Path -LiteralPath (Join-Path $launch.ProbeOutput 'PracticeMonsters.png'))) { throw "Missing monster dummy capture. Evidence $output" }
     }
     Stop-LDDemoHost -Harness $harness
     foreach ($client in @($harness.Processes | Select-Object -Skip 1)) {
@@ -56,7 +60,7 @@ try {
     }
     $errors = @(Get-LDDemoLogErrors -Harness $harness -Pattern 'Fatal error|Assertion failed|LD_DEMO_AUTHORITY_FAULT|LD_LOBBY_PROJECTION_REJECTED|LD_PUBLIC_MATCH_INVALID|LD_KILL_FEED_INVALID')
     if ($errors.Count) { throw "Practice run logged $($errors[0].Line). Evidence $output" }
-    Write-Host "Three owners, six dummies, isolated skill costs and cooldowns, and round-trip travel verified. Evidence $output"
+    Write-Host "Three owners, six dummies, eighteen monster dummies that fight back and respawn, isolated skill costs and cooldowns, and round-trip travel verified. Evidence $output"
 }
 finally {
     Close-LDDemoHarness -Harness $harness
