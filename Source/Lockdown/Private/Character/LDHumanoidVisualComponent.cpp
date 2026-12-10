@@ -1504,6 +1504,12 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                     Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::CorrodeFeet, Space.TransformPosition(Feet));
                     Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::CorrodeBody, BodyCenter);
                 }
+                else if (ShownReaction == uint8(ELDCombatReaction::Methane))
+                {
+                    const FVector BodyCenter = Space.TransformPosition(Feet + FVector(0, 0, .5f * HeightCm));
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::MethaneFeet, Space.TransformPosition(Feet));
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::MethaneBody, BodyCenter);
+                }
                 else if (ShownReaction == uint8(ELDCombatReaction::Freeze))
                 {
                     Impacts->PlayFreezeOrb(*this, Chest);

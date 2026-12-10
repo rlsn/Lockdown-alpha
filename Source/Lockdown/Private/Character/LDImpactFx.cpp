@@ -37,11 +37,11 @@
 
 namespace LDImpactFxDetail
 {
-    constexpr TCHAR RotBodySmokePath[] = TEXT("/Game/_LevelUpSpawn/NS/NS_Spawn_Ninja_Root.NS_Spawn_Ninja_Root");
-    constexpr TCHAR BurnBodyPath[] = TEXT("/Game/CharacterBodyFX_NiagaraFluids/FX/NS_BodyFire_NF.NS_BodyFire_NF");
+    constexpr TCHAR RotBodySmokePath[] = TEXT("/Game/Lockdown/Art/VFX/Niagara/Trials/NS_Spawn_Ninja_Root_Trial.NS_Spawn_Ninja_Root_Trial");
+    constexpr TCHAR BurnBodyPath[] = TEXT("/Game/Lockdown/Art/VFX/Niagara/Trials/NS_BodyFire_NF_Trial.NS_BodyFire_NF_Trial");
     constexpr TCHAR ChillBodyPath[] = TEXT("/Game/_IceTsunamiVFX/NS/NS_AttachIceChill.NS_AttachIceChill");
     constexpr TCHAR MiasmaCloudPath[] = TEXT("/Game/__AoeVFX/NS/NS_AOE_PoisonCarousel.NS_AOE_PoisonCarousel");
-    constexpr TCHAR FireGroundJetPath[] = TEXT("/Game/Realistic_Starter_VFX_Pack_Niagara/Niagara/Fire/NS_Fire_Jet.NS_Fire_Jet");
+    constexpr TCHAR FireGroundJetPath[] = TEXT("/Game/Lockdown/Art/VFX/Niagara/Trials/NS_Fire_Jet_Trial.NS_Fire_Jet_Trial");
     constexpr float FireGroundHeightCm = 87.5f;
     constexpr float MaxWaitSeconds = .5f;
     // Each runtime label owns all Niagara layers of one event and cooks their authored dependencies.
@@ -49,7 +49,9 @@ namespace LDImpactFxDetail
         TEXT("特效_角色升级"), TEXT("特效_净化"), TEXT("特效_过载"), TEXT("特效_破盾"), TEXT("特效_暴击"), TEXT("特效_普攻受击"), TEXT("特效_玩家出生"),
         TEXT("特效_冻结_水球"), TEXT("特效_冻结_脚底凝冰"), TEXT("特效_冰属性持续受击"), TEXT("特效_冰毒反应_冻伤"),
         TEXT("特效_技能自身_默认释放"), TEXT("特效_雷冰反应_碎裂"), TEXT("特效_水电反应_导电"),
-        TEXT("特效_电毒反应_腐蚀脚底"), TEXT("特效_电毒反应_腐蚀身体")
+        TEXT("特效_电毒反应_腐蚀脚底"), TEXT("特效_电毒反应_腐蚀身体"),
+        TEXT("特效_火毒反应_沼气爆脚底"), TEXT("特效_火毒反应_沼气爆身体"),
+        TEXT("特效_方向技能_飞行"), TEXT("特效_方向技能_命中"), TEXT("特效_玩家撞墙")
     };
     static_assert(UE_ARRAY_COUNT(BodyEventNames) == int32(LDSliceVfx::EBodyEvent::Count));
 
@@ -1668,6 +1670,30 @@ UNiagaraComponent* ULDImpactFxSubsystem::ShowLoop(USceneComponent& Owner, UNiaga
         Effect->SetVariableFloat(LDImpactFxDetail::UserDuration, Seconds);
         Effect->SetVariableFloat(LDImpactFxDetail::UserFocus, bFocus ? 1.f : 0.f);
     }
+    if ((bBurn || bRotSmoke) && (!Effect->IsActive() || Effect->IsComplete()))
+    {
+        // The gas emitter reads grid resolution on spawn. Keep the live volume and trail through camera moves.
+        static const FNiagaraVariable Resolution(FNiagaraTypeDefinition::GetIntDef(), TEXT("User.ResolutionMaxAxis"));
+        const int32 Authored = Wanted->GetExposedParameters().GetParameterValue<int32>(Resolution);
+        int32 Previous = Authored;
+        Effect->GetOverrideParameters().GetParameterValue(Previous, Resolution);
+        int32 Next = Authored;
+        const APlayerController* View = !bFocus && GEngine ? GEngine->GetFirstLocalPlayerController(GetWorld()) : nullptr;
+        if (View)
+        {
+            int32 ViewWidth = 0, ViewHeight = 0;
+            View->GetViewportSize(ViewWidth, ViewHeight);
+            FVector2D FootPixel, HeadPixel;
+            if (ViewHeight > 0 && View->ProjectWorldLocationToScreen(Start, FootPixel) && View->ProjectWorldLocationToScreen(End, HeadPixel))
+            {
+                const double ScreenHeight = FVector2D::Distance(HeadPixel, FootPixel) / ViewHeight;
+                const double Limit = Previous < Authored ? .065 : .05;
+                if (ScreenHeight < Limit) { Next = FMath::Min(bBurn ? 112 : 120, Authored); }
+            }
+        }
+        if (Next != Previous) { Effect->SetVariableInt(Resolution.GetName(), Next); }
+        UE_LOG(LogLDContent, Verbose, TEXT("Body %s grid activation owner=%s own=%d resolution=%d"), bBurn ? TEXT("fire") : TEXT("rot"), *GetNameSafe(Owner.GetOwner()), bFocus, Next);
+    }
     // A worn effect must last for the status even if an authored Niagara cycle completes first.
     if (!Effect->IsActive() || (bBodyStatus && Effect->IsComplete())) { Effect->Activate(true); }
     return Effect;
@@ -1705,6 +1731,13 @@ UNiagaraSystem* ULDImpactFxSubsystem::LoadPack(LDSliceVfx::EPack Pack)
     return PackSystems[Index];
 }
 
+UNiagaraSystem* ULDImpactFxSubsystem::GetSkillProjectileFlight() const
+{
+    EnsureLoaded();
+    const UPrimaryAssetLabel* Label = BodyEventLabels[int32(LDSliceVfx::EBodyEvent::SkillProjectileFlight)];
+    return Label && Label->ExplicitAssets.Num() == 1 ? Cast<UNiagaraSystem>(Label->ExplicitAssets[0].Get()) : nullptr;
+}
+
 void ULDImpactFxSubsystem::PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const FVector& Chest)
 {
     if (!FApp::CanEverRender() || !Body.CanShowImpact() || Chest.ContainsNaN()) { return; }
@@ -1737,8 +1770,8 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
         {
             using EEvent = LDSliceVfx::EBodyEvent;
             const FName AssetName = System->GetFName();
-            const bool bDragon = Event == EEvent::Shatter && AssetName == TEXT("NS_IcebergDragon");
-            const bool bHoop = Event == EEvent::Shatter && AssetName == TEXT("NS_AOE_LightningHoop");
+            const bool bDragon = Event == EEvent::Shatter && (AssetName == TEXT("NS_IcebergDragon") || AssetName == TEXT("NS_IcebergDragon_Trial"));
+            const bool bHoop = Event == EEvent::Shatter && (AssetName == TEXT("NS_AOE_LightningHoop") || AssetName == TEXT("NS_AOE_LightningHoop_Trial"));
             const bool bSleep = Event == EEvent::FreezeIce && AssetName == TEXT("NS_SleepInFreeze");
             const auto AuthoredSeconds = [System](FName Parameter, float Default)
             {
@@ -1746,7 +1779,7 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
                 System->GetExposedParameters().GetParameterValue(Value, FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), Parameter));
                 return FMath::IsFinite(Value) && Value >= 0.f ? Value : Default;
             };
-            float EmissionSeconds = Event == EEvent::Cleanse ? 1.f : Event == EEvent::Overload ? 5.f : 0.f;
+            float EmissionSeconds = Event == EEvent::Cleanse ? 1.f : (Event == EEvent::Overload || Event == EEvent::MethaneFeet) ? 5.f : 0.f;
             if (bDragon)
             {
                 // The dragon's System State defines one cycle as twice its exposed travel time.
@@ -1754,8 +1787,8 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
             }
             else if (bHoop)
             {
-                // Allow the glow bursts and the authored aura and remaining layer to finish before stopping the infinite source.
-                EmissionSeconds = FMath::Max(5.f, FMath::Max3(AuthoredSeconds(TEXT("User.AoeDuration"), 2.f),
+                // The trial stops new emission after the ring and delayed glow. Existing particles finish naturally.
+                EmissionSeconds = FMath::Max(AuthoredSeconds(TEXT("User.EmissionDurationSeconds"), 5.f), FMath::Max3(AuthoredSeconds(TEXT("User.AoeDuration"), 2.f),
                     AuthoredSeconds(TEXT("User.AoeVfxDuration"), 2.f),
                     AuthoredSeconds(TEXT("User.RemainVfx_Delay"), 0.f) + AuthoredSeconds(TEXT("User.RemainVFX_Duration"), 2.f)));
             }
@@ -1772,6 +1805,12 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
             UNiagaraComponent* Effect = Anchor ? UNiagaraFunctionLibrary::SpawnSystemAttached(System, Anchor, NAME_None, At,
                 FRotator::ZeroRotator, Scale, EAttachLocation::KeepWorldPosition, !CastSource, Pool, true, false)
                 : UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, FRotator::ZeroRotator, Scale, !CastSource, true, Pool, false);
+#if WITH_DEV_AUTOMATION_TESTS
+            if (Effect && Event == EEvent::SkillProjectileImpact && FParse::Param(FCommandLine::Get(), TEXT("LDFanDuel")))
+            {
+                UE_LOG(LogTemp, Log, TEXT("LD_FAN_BURST frame=%llu asset=%s at=%s attached=%d"), GFrameCounter, *AssetName.ToString(), *Effect->GetComponentLocation().ToString(), int32(Effect->GetAttachParent()!=nullptr));
+            }
+#endif
             if (Effect && Event == EEvent::Shatter)
             {
                 // Reaction audio is played by LDAudioFeel. Mute the pack's audio layers before the first simulation tick.
@@ -1805,7 +1844,7 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
             {
                 FTimerHandle StopEmission;
                 GetWorld()->GetTimerManager().SetTimer(StopEmission, Effect, &UNiagaraComponent::Deactivate, EmissionSeconds, false);
-                if (bDragon || bHoop || bSleep)
+                if (bDragon || bHoop || bSleep || Event == EEvent::MethaneFeet)
                 {
                     // These systems can keep an infinite emitter even after the visuals end. Bound the last particle tails.
                     FTimerHandle FinishTails;

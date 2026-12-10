@@ -201,15 +201,25 @@ void ALDGameMode::NotifyLife(const FLDCombatBodyRef& Body, ELDLifeChange Change,
     { Recipient.ClientPlayerSpawnFx(Foot); });
 }
 
-void ALDGameMode::ShowFrostTick(const FLDCombatBodyRef& Body, const ALDCharacter& Actor)
+void ALDGameMode::ShowPlayerWallImpact(const FLDCombatBodyRef& Body, const ALDCharacter& Actor, const FVector& Contact)
 {
-    ForEachBodyFxViewer(Body, Actor, [this, &Body, Centre = Actor.GetActorLocation()](ALDPlayerController& Recipient)
+    if (Body.Victim.Kind != ELDVictimKind::Contender) { return; }
+    ForEachBodyFxViewer(Body, Actor, [&Contact](ALDPlayerController& Recipient)
+    {
+        Recipient.ClientBodyHitFx(ELDObservedBodyHitFx::PlayerWallImpact, Contact, FGuid(), 0, 0);
+    });
+}
+
+void ALDGameMode::ShowBodyHitFx(const FLDCombatBodyRef& Body, const ALDCharacter& Actor, ELDObservedBodyHitFx Kind, const FGuid& ConsumedFlight)
+{
+    ForEachBodyFxViewer(Body, Actor, [this, &Body, &ConsumedFlight, Kind, Centre = Actor.GetActorLocation()](ALDPlayerController& Recipient)
     {
         const bool bOwn = Recipient.OwnerState.ContenderId == Body.Victim.EntityId;
         FGuid Handle;
         uint32 Epoch = 0;
         if (!bOwn && Vision) { Vision->FindObservedHandle(Recipient, Body, Handle, Epoch); }
-        Recipient.ClientFrostTickFx(Centre, Handle, Epoch, bOwn ? Body.Victim.Life : 0);
+        if (ConsumedFlight.IsValid() && Vision && Vision->SendConsumedImpact(Recipient, ConsumedFlight, Centre, Handle, Epoch, bOwn ? Body.Victim.Life : 0)) { return; }
+        Recipient.ClientBodyHitFx(Kind, Centre, Handle, Epoch, bOwn ? Body.Victim.Life : 0);
     });
 }
 

@@ -43,7 +43,7 @@ $fixtureSwitch = '-LDDevGrowthFixture'
 # The Host's rendered captures of its own body and the observed skill moments, kept for presentation review and never
 # pixel-compared. The first (the duel site) also absorbs the stall of the process's first read-back.
 $screenshots = @('HostSees-DuelSite.png','HostSees-MoveMarker.png','HostSees-OwnHit.png','HostSees-Hover.png',
-    'HostSees-AttackMarker.png','HostSees-Slow.png','HostSees-Shield.png','HostSees-ChalkFlight.png','HostSees-OwnStrike.png')
+    'HostSees-AttackMarker.png','HostSees-Slow.png','HostSees-Shield.png','HostSees-SkillProjectile.png','HostSees-OwnStrike.png')
 
 function Start-CombatRole {
     param([string]$Role,[string]$Url)

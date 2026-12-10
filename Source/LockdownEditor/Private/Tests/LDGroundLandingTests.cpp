@@ -396,17 +396,18 @@ bool FLDGroundPushLandingTest::RunTest(const FString& Parameters)
     const FVector Foot = Registry->Sites()[0].Position;
     constexpr double PushCm = 700., BlockAt = 320., BlockHalf = 90.;
     TWeakObjectPtr<AActor> Wall;
+    FHitResult Contact;
     FVector Direction = FVector::ZeroVector;
     for (int32 Turn = 0; Turn < 16 && Direction.IsZero(); ++Turn)
     {
         const FVector Candidate = FVector(1, 0, 0).RotateAngleAxis(Turn * 22.5, FVector::UpVector);
         double Open = 0;
-        if (!ULDCharacterMovementComponent::LandedDashDistance(*Registry, Foot, Candidate, PushCm, Capsule, Open, Error, true, &Wall))
+        if (!ULDCharacterMovementComponent::LandedDashDistance(*Registry, Foot, Candidate, PushCm, Capsule, Open, Error, true, &Wall, &Contact))
         { return TestTrue(TEXT("Push query: ") + Error, false); }
         if (Open >= PushCm - .5) { Direction = Candidate; }
     }
     if (!TestFalse(TEXT("Some direction from the site keeps a full open push"), Direction.IsZero())) { return false; }
-    TestFalse(TEXT("A full push names no wall"), Wall.IsValid());
+    TestFalse(TEXT("A full push over the walkable ground has no wall or contact"), Wall.IsValid() || Contact.bBlockingHit);
 
     AActor* Block = World->SpawnActor<AActor>();
     auto* Box = NewObject<UBoxComponent>(Block);
@@ -429,11 +430,32 @@ bool FLDGroundPushLandingTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("The block binds as ordinary scene support: ") + Error, Registry->Rebuild(Error))) { return false; }
     double Pushed = 0;
     if (!TestTrue(TEXT("Push into the block: ") + Error,
-        ULDCharacterMovementComponent::LandedDashDistance(*Registry, Foot, Direction, PushCm, Capsule, Pushed, Error, true, &Wall)))
+        ULDCharacterMovementComponent::LandedDashDistance(*Registry, Foot, Direction, PushCm, Capsule, Pushed, Error, true, &Wall, &Contact)))
     { return false; }
     TestTrue(FString::Printf(TEXT("The push stops before the block (%.0f cm)"), Pushed),
         Pushed > 0. && Pushed + Capsule.GetCapsuleRadius() <= BlockAt - BlockHalf + 1.);
     TestTrue(TEXT("and names the block as its wall"), Wall.Get() == Block);
+    const auto OnFrontFace = [&](const FHitResult& Hit)
+    {
+        const FVector Local = Block->GetTransform().InverseTransformPosition(Hit.ImpactPoint);
+        return Hit.IsValidBlockingHit() && Hit.GetComponent() == Box && Hit.GetActor() == Block
+            && FVector::DotProduct(Hit.ImpactNormal, -Direction) > .98
+            && FMath::IsNearlyEqual(Local.X, -BlockHalf, 1.) && FMath::Abs(Local.Y) < BlockHalf
+            && FMath::Abs(Local.Z) < 200.;
+    };
+    TestTrue(TEXT("The head-on hit supplies the actual box face, distinct from the capsule centre"),
+        OnFrontFace(Contact) && FVector::Dist2D(Contact.Location, Contact.ImpactPoint) > Capsule.GetCapsuleRadius() * .85);
+    const FVector Oblique = Direction.RotateAngleAxis(12., FVector::UpVector);
+    double ObliquePush = 0.;
+    FHitResult Slanted;
+    TestTrue(TEXT("An oblique push also identifies the wall face at the shifted contact point"),
+        ULDCharacterMovementComponent::LandedDashDistance(*Registry, Foot, Oblique, PushCm, Capsule, ObliquePush,
+            Error, true, nullptr, &Slanted) && ObliquePush < PushCm && OnFrontFace(Slanted)
+        && FVector::Dist2D(Slanted.ImpactPoint, Contact.ImpactPoint) > 15.);
+    double Clear = 0.;
+    TestTrue(TEXT("A later short push over open ground clears both prior outputs"),
+        ULDCharacterMovementComponent::LandedDashDistance(*Registry, Foot, Direction, 30., Capsule, Clear,
+            Error, true, &Wall, &Contact) && Clear >= 29. && !Wall.IsValid() && !Contact.bBlockingHit);
     FVector End = Foot + Direction * Pushed;
     Registry->ResolveWalkableGround(FVector2D(End.X, End.Y), End);
     FLDLegalGround Ground;

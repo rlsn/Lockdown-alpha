@@ -248,7 +248,7 @@ ELDAudioCue LDAudioFeel::CreationEdgeCue(bool bOwn, ELDObservedProjectileLook Lo
         : Look == ELook::Bag ? ELDAudioCue::BagLand
         : Look == ELook::FlyerArmed ? ELDAudioCue::FlyerArmed
         // The own flight sounds from its release; another's whizzes as it comes into view, its caster seen or not.
-        : !bOwn && (Look == ELook::Chalk || Look == ELook::Sock || Look == ELook::FistWind || Look == ELook::ChalkReturn
+        : !bOwn && (Look == ELook::SkillProjectile || Look == ELook::Chalk || Look == ELook::Sock || Look == ELook::FistWind || Look == ELook::ChalkReturn
             || Look == ELook::SockReturn) ? ELDAudioCue::FlightPass : ELDAudioCue::None;
 }
 

@@ -655,7 +655,7 @@ class ApprovedDemoData(unittest.TestCase):
                 self.assertEqual((amount(row["momentum_cost"]), amount(row["cooldown"])), (momentum, cooldown))
                 self.assertEqual([(effect["op"], author_units(effect)) for effect in row["effects"]], CRAFT_EFFECTS[delivery])
         bolt = self.catalog.definition("craft_q_directional")["target"]
-        self.assertEqual((amount(bolt["projectile_radius"]), amount(bolt["projectile_speed"])), (55, 1400))
+        self.assertEqual((amount(bolt["projectile_radius"]), amount(bolt["projectile_speed"])), (55, 9000))
 
     def test_progression_fields(self):
         # Q, W and E open in the rests R0-R2 (no level opens a slot).

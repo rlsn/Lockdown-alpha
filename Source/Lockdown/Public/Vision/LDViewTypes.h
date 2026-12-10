@@ -41,7 +41,13 @@ namespace LDObservation
     // 37 adds the Relocated body event (CB-06).
     // 38 makes the taunt and empowered statuses public (PO 2026-12-09).
     // 39 adds a camp unit's LookVariant (head dye and build) after bPeddler.
-    constexpr uint32 Schema = 39;
+    // 40 adds the directional skill flight look.
+    // 41 distinguishes a flight already under way and one that outlives the authored pulse.
+    constexpr uint32 Schema = 41;
+    constexpr double SkillFlightCoreSpeedCmPerSecond = 9000.;
+    constexpr double SkillFlightCoreLifetimeSeconds = .35;
+    constexpr double SkillFlightEntryAgeSeconds = .05;
+    enum EFlightVisual : uint8 { ExtendedSkillFlight = 1, OngoingSkillFlight = 2 };
     constexpr uint8 RuneSightFlag = 1U << uint8(ELDFieldPickupKind::Stealth);
     constexpr uint8 RuneStealthBrokenFlag = 1U;
     constexpr uint8 RuneFlagsMask = (1U << (uint8(ELDFieldPickupKind::Damage) + 1)) - 1;
@@ -130,6 +136,7 @@ UENUM() enum class ELDObservedUnitKind : uint8 { Contender = 1, CampMember = 2 }
 // 3 (the retired Hit reaction cue) is a hole: a landed hit is only the RecentHit fields and never poses the body.
 UENUM() enum class ELDObservedActionCue : uint8 { None = 0, Attack = 1, Cast = 2 };
 UENUM() enum class ELDObservedHitLook : uint8 { None = 0, Magic = 1, Fire = 2, Water = 3, Electric = 4 };
+UENUM() enum class ELDObservedBodyHitFx : uint8 { FrostTick, SkillProjectileImpact, PlayerWallImpact };
 // Declared before the wire projectile record that carries it; Combat maps each projectile source to one look.
 UENUM() enum class ELDObservedProjectileLook : uint8
 {
@@ -144,7 +151,7 @@ UENUM() enum class ELDObservedProjectileLook : uint8
     // A release area of a chilling or rotting hit.
     AreaChill = 25, AreaRot = 26,
     // A bag or a trap going off, for a moment at its point (RadiusCm = its blast, Elements = its release's).
-    CreationBurst = 27
+    CreationBurst = 27, SkillProjectile = 28
 };
 // Spec §8.3 ground-state footprints: a circle, D10's band (ExtentCm = half length) or N1's sector (ExtentCm = angle).
 UENUM() enum class ELDObservedGroundShape : uint8 { Circle = 0, Band = 1, Sector = 2 };
@@ -311,6 +318,7 @@ struct FLDObservedProjectileView
     UPROPERTY() uint32 WarningRemainingMs = 0; // time to the authoritative landing/first pulse; 0 when no warning is pending
     // A crafted flight's elements (LDObservation::MainElementOf packing); 0 for every other look.
     UPROPERTY() uint8 Elements = 0;
+    UPROPERTY() uint8 FlightVisual = 0; // Only presentation flags for an authorized directional flight.
     // LDObservation::ECreationCue and 1 + its age; 0 = none within the window. CueFromCm: where a move or a bounce came from.
     UPROPERTY() uint8 Cue = 0;
     UPROPERTY() uint16 CueAgePlusOneMs = 0;
@@ -495,6 +503,7 @@ struct FLDObservedProjectileFact
     float LengthCm = 0;
     uint32 WarningRemainingMs = 0;
     uint8 Elements = 0;
+    uint8 FlightVisual = 0;
     // LDObservation::ECreationCue within RecentHitWindowMs, 1 + its age and where it came from (0 = none).
     uint8 Cue = 0;
     uint16 CueAgePlusOneMs = 0;

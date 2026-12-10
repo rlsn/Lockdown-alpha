@@ -358,7 +358,6 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         const bool bMonster=!bFlyingBasic && Projectile.Source.Kind==ELDCombatSourceKind::Basic
             && Content->FindMonsterByName(Projectile.Source.DefinitionId,Monster,LookupError)
             && Monster->Skill.Pattern==ELDMonsterPattern::Projectile;
-        // A crafted directional skill flies with the plain projectile look (its element shows on the hit).
         if ((!bFlyingBasic && !bSpellWave && !bMonster && !Content->FindAbilityByName(Projectile.Source.DefinitionId,Ability,LookupError))
             || Heading.IsNearlyZero())
         {
@@ -381,6 +380,17 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         }
         Fact.Heading=Heading;
         Fact.Look=bSpellWave ? ELDObservedProjectileLook::FistWind : ELDObservedProjectileLook::Chalk;
+        if (Projectile.bSkillProjectile)
+        {
+            Fact.Look=ELDObservedProjectileLook::SkillProjectile;
+            // A rebound resets RangeCm and TravelledCm for the new leg. The same visible flight keeps its animation.
+            const double OutwardDistance=Projectile.PriorTravelCm+Projectile.RangeCm;
+            const double PathDistance=OutwardDistance * (Projectile.bReturn && !Projectile.bReturned ? 2. : 1.);
+            if (PathDistance > Projectile.SpeedCmPerSec * LDObservation::SkillFlightCoreLifetimeSeconds)
+            { Fact.FlightVisual |= LDObservation::ExtendedSkillFlight; }
+            if (Projectile.PriorTravelCm+Projectile.TravelledCm >= Projectile.SpeedCmPerSec * LDObservation::SkillFlightEntryAgeSeconds)
+            { Fact.FlightVisual |= LDObservation::OngoingSkillFlight; }
+        }
         // A crafted flight carries its hit's elements, so its body takes their ink.
         if (!bSpellWave && !bMonster && !bFlyingBasic) { Fact.Elements=ElementsOfHit(Projectile.Payload); }
     }

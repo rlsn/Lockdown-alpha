@@ -2802,6 +2802,7 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
     if (TargetDef.Mode==ELDDemoTargetMode::DirectionProjectile)
     {
         FLDCombatProjectile Projectile;
+        Projectile.bSkillProjectile=Body.Victim.Kind==ELDVictimKind::Contender;
         Projectile.EffectId=Template.EffectId;
         Projectile.FlightId=FGuid::NewGuid();
         Projectile.Token=Template.Token;
@@ -2865,7 +2866,20 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
                 const double Yaw=-SpreadDeg*.5+SpreadDeg*double(Shot)/double(Flights-1);
                 Copy.Direction=Projectile.Direction.RotateAngleAxis(Yaw,FVector::UpVector).GetSafeNormal2D();
             }
+#if WITH_DEV_AUTOMATION_TESTS
+            if (FParse::Param(FCommandLine::Get(), TEXT("LDFanDuel")))
+            {
+                UE_LOG(LogLDCombat, Log, TEXT("LD_FAN_LAUNCH t=%lld flight=%s owner=%s origin=%s dir=%s speed=%.2f range=%.2f"),
+                    NowMs, *Copy.FlightId.ToString(), *Copy.SourceEntity.ToString(), *Copy.OriginCm.ToString(), *Copy.Direction.ToString(), Copy.SpeedCmPerSec, Copy.RangeCm);
+            }
+#endif
             Projectiles.Add(MoveTemp(Copy));
+        }
+        if (Projectile.bSkillProjectile)
+        {
+            const ILDLifeAuthority* Mode=Authority();
+            if (ALDVisionDirector* Vision=Mode ? Mode->GetVisionAuthority() : nullptr)
+            { Vision->RequestSkillFlightLaunchSample(NowMs); }
         }
     }
     else if (TargetDef.Mode==ELDDemoTargetMode::Unit)

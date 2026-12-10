@@ -70,6 +70,10 @@ public:
     void Reset(ELDObservedClearReason Reason, TArray<FLDObservedClear>& Cleared);
     FLDObservedFrameRead Read() const;
     bool FindUnit(const FGuid& Handle, uint32 ObservationEpoch, FLDObservedUnitView& Out) const;
+    void RemoveConsumedFlight(const FGuid& Handle)
+    {
+        if (Frame.Projectiles.RemoveAll([&Handle](const FLDObservedProjectileView& Row) { return Row.Handle == Handle; })) { ++Serial; }
+    }
     uint32 CursorMatch() const { return Match; }
 private:
     bool Advance(uint32 InMatch, uint32 InGeneration, uint32 InRevision, TArray<FLDObservedClear>& Cleared);
@@ -316,6 +320,10 @@ private:
     UPROPERTY() TObjectPtr<class UNiagaraComponent> Particles;
     // The local effect scale the particles were built with; a change of the reduced-effects setting rebuilds them.
     float ParticleScale = -1.f;
+    double FlightVisualStartSec = 0.;
+    double FlightPresentationOffset = -1.;
+    float FlightSimulatedAge = 0.f;
+    UPROPERTY() TObjectPtr<class UNiagaraSystem> ExtendedFlightSystem;
     FRotator ShownHeading = FRotator::ZeroRotator;
     bool bNaturalEnd = false;
     void ApplyLook(const FLDObservedProjectileView& Effect);
@@ -406,6 +414,7 @@ public:
     void PublishBossMusic(const FLDBossMusicView& View);
     const FLDBossMusicView& ReadBossMusic() const { return BossMusic; }
     UFUNCTION(Client,Unreliable) void ClientFullView(const FLDWorldView& View);
+    UFUNCTION(Client,Reliable) void ClientConsumedImpact(const FGuid& Flight, FVector_NetQuantize Centre, const FGuid& Body, uint32 Epoch, uint32 OwnLife);
     UFUNCTION(Client,Unreliable) void ClientPresentedHit(const FLDObservedHitReceipt& Hit);
     UFUNCTION(Client,Reliable) void ClientConceal(const FLDObservedConceal& Notice);
     UFUNCTION(Client,Reliable) void ClientTermination(const FLDObservedTerminationNotice& Notice);

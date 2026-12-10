@@ -1649,7 +1649,7 @@ bool FLDFlightLookTest::RunTest(const FString& Parameters)
     FFixture F;
     if (!F.Init(*this)) { return false; }
     const auto Source=F.AddBody();
-    const auto Fly=[&](ELDCombatSourceKind Kind, const TCHAR* Definition)
+    const auto Fly=[&](ELDCombatSourceKind Kind, const TCHAR* Definition, bool bSkillFlight=false)
     {
         FLDCombatProjectile Flight;
         Flight.EffectId=FGuid::NewGuid();
@@ -1658,6 +1658,7 @@ bool FLDFlightLookTest::RunTest(const FString& Parameters)
         Flight.SourceEntity=Source.Victim.EntityId;
         Flight.Source.Kind=Kind;
         Flight.Source.DefinitionId=Definition ? FName(Definition) : NAME_None;
+        Flight.bSkillProjectile=bSkillFlight;
         Flight.OriginCm=FVector::ZeroVector;
         Flight.Direction=FVector(1,0,0);
         Flight.SpeedCmPerSec=1800;
@@ -1667,7 +1668,7 @@ bool FLDFlightLookTest::RunTest(const FString& Parameters)
         return Flight.FlightId;
     };
     const FGuid Basic=Fly(ELDCombatSourceKind::Basic,nullptr);
-    const FGuid Shoe=Fly(ELDCombatSourceKind::Learned,TEXT("craft_q_directional"));
+    const FGuid Shoe=Fly(ELDCombatSourceKind::Learned,TEXT("craft_q_directional"),true);
     TArray<FLDObservedProjectileFact> Facts;
     FString Error;
     if (!TestTrue(TEXT("Every contender flight is observable: ")+Error,F.Driver->ReadObservedProjectiles(Facts,Error))) { return false; }
@@ -1677,7 +1678,7 @@ bool FLDFlightLookTest::RunTest(const FString& Parameters)
         return Fact ? Fact->Look : ELDObservedProjectileLook(0);
     };
     TestEqual(TEXT("A05's flying basic is drawn as a chalk throw"),LookOf(Basic),ELDObservedProjectileLook::Chalk);
-    TestEqual(TEXT("A directional delivery flies with the chalk look"),LookOf(Shoe),ELDObservedProjectileLook::Chalk);
+    TestEqual(TEXT("A directional skill uses the dedicated Perfect Shot look"),LookOf(Shoe),ELDObservedProjectileLook::SkillProjectile);
     // Any learned skill's flight is the plain carrier (a build card may make a non-directional delivery fly); a flight
     // whose source the catalog does not know still stops the observation.
     const FGuid Strike=Fly(ELDCombatSourceKind::Learned,TEXT("craft_q_targeted"));

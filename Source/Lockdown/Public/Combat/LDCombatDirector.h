@@ -1122,6 +1122,8 @@ struct FLDCombatProjectile
     bool bEmpowerPunch=false;
     // projectile_return: at the end of its reach the flight turns back toward its caster once and strikes again in full.
     bool bReturn=false, bReturned=false;
+    // Set only on a contender's directional skill at release; preserved on turns and reflections.
+    bool bSkillProjectile=false;
     // projectile_carry: the flight goes on through every body it strikes (each takes the full package) and pushes it, and
     // each own creation it touches, along to the end of its reach.
     bool bCarry=false;
