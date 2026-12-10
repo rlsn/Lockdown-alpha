@@ -453,6 +453,9 @@ private:
     // One icon chain per recap row (LDRecapChain), rebuilt only when its row changes.
     UPROPERTY() TArray<TObjectPtr<UHorizontalBox>> DeathRecapRows;
     TArray<LDHUD::FRecapChain> DeathRecapShown;
+    // ST-03 (mock C1): the health-line timeline of the recap window, painted from DeathTimelineShown.
+    UPROPERTY() TObjectPtr<UWidget> DeathTimelineChart;
+    LDHUD::FDeathTimelineView DeathTimelineShown;
     UPROPERTY() TObjectPtr<UBorder> MapColumn;
     UPROPERTY() TObjectPtr<USizeBox> MapFrame;
     // The elapsed match time (LDHUD::MatchTimer), centred right above the minimap frame; click-through.
@@ -500,6 +503,8 @@ private:
     bool bOwnLowHealth=false;
     FLinearColor OwnLowHealthInk=FLinearColor::Transparent;
     int32 KillMomentVictimSeat=INDEX_NONE;
+    // The names under the K.O.'s two plates (the own name, the victim's).
+    FString KillMomentKillerName,KillMomentVictimName;
     double LevelFlipAt=-1.;
     int32 LevelFlipLevel=0;
     int64 LevelFlipPoints=0;
@@ -637,6 +642,11 @@ private:
     uint32 GuideFinishedMatch=0;
     // Layer ①: own K.O.s waiting for the centre (a stage title card or an earlier K.O. holds it), by victim seat.
     TArray<int32> PendingKillSeats;
+    // The victims' roster names, alongside PendingKillSeats.
+    TArray<FString> PendingKillNames;
+    // FL-10: the own kills seen in the current field segment (key: match << 8 | segment).
+    uint64 OwnKillSegmentKey=0;
+    int64 OwnKillsInSegment=0;
     // The winner moment (APP_SPEC §7 胜者时刻, ALDPlayerController::ActiveWinnerMoment) owns the screen: layers ①②③ and the
     // death panel stand aside while it runs.
     bool WinnerMomentActive() const;
@@ -713,6 +723,10 @@ private:
     void PlayAudioCues(const TArray<ELDAudioCue>& Cues);
     // ---- Read model gate (SampleReadModel) ----
     void RebuildReadModel(class ALDPlayerController& PC,const class ALDGameState& GS);
+    // UI-01 (mock B3): after each build, the in-match menu card lets the centre layers step aside (LDHUD::MenuCover).
+    void ApplyMenuCover(const class ALDPlayerController& PC);
+    // Set while the in-match menu card covers the centre layers; the painted centre moments read it.
+    bool bMenuCardCover=false;
     LDHUD::FReadModelKey ReadModelKey(class ALDPlayerController& PC,const class ALDGameState& GS);
     LDHUD::FReadModelGate ReadModelGate;
     // Set by a build in which something on screen moves with time, so the next sample rebuilds as well.

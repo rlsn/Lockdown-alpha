@@ -125,6 +125,7 @@ craft_e_directional + build_heavy x2
   cost=4500 cooldown=5000 windup=200 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=32580,ADRatioBp=10000,APRatioBp=10000)
   effect (Opcode=40,DurationMs=200,DistanceCm=(Numerator=400))
+  effect (Opcode=335)
 craft_e_directional + build_heavy x1 non-attack
   target (Mode=DirectionProjectile,RangeCm=(Numerator=10000000,Denominator=10000),ProjectileRadiusCm=(Numerator=55),ProjectileSpeedCmPerSec=(Numerator=22400000,Denominator=10000))
   cost=2100 cooldown=5000 windup=200 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -1576,6 +1577,7 @@ craft_e_ground + build_mine x2
   effect (Opcode=79,DelayMs=350,RatioBp=6000,DistanceCm=(Numerator=220),RadiusCm=(Numerator=220))
   effect (Opcode=1,BaseP2=14661,APRatioBp=9000)
   effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=2,SecondaryRatioBp=6000)
+  effect (Opcode=313,Count=3,BasicCount=2,AngleDegrees=(Numerator=75))
 craft_e_ground + build_mine x1 non-attack
   target (Mode=GroundPoint,RangeCm=(Numerator=650))
   cost=1500 cooldown=6000 windup=400 package=10000 dash=10000 cd=10000 area=13500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -2974,6 +2976,7 @@ craft_e_self + build_guard x2
   effect (Opcode=14,RadiusCm=(Numerator=300))
   effect (Opcode=1,BaseP2=14661,APRatioBp=9000)
   effect (Opcode=2,BaseP2=25340,APRatioBp=5000,DurationMs=3000)
+  effect (Opcode=298,DurationMs=3000)
 craft_e_self + build_guard x1 non-attack
   target ()
   cost=1500 cooldown=7500 windup=150 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -5444,6 +5447,7 @@ craft_q_directional + build_heavy x2
   cost=4500 cooldown=5000 windup=200 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=32580,ADRatioBp=10000,APRatioBp=10000)
   effect (Opcode=40,DurationMs=200,DistanceCm=(Numerator=400))
+  effect (Opcode=335)
 craft_q_directional + build_heavy x1 non-attack
   target (Mode=DirectionProjectile,RangeCm=(Numerator=10000000,Denominator=10000),ProjectileRadiusCm=(Numerator=55),ProjectileSpeedCmPerSec=(Numerator=22400000,Denominator=10000))
   cost=2100 cooldown=5000 windup=200 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -6895,6 +6899,7 @@ craft_q_ground + build_mine x2
   effect (Opcode=79,DelayMs=350,RatioBp=6000,DistanceCm=(Numerator=220),RadiusCm=(Numerator=220))
   effect (Opcode=1,BaseP2=14661,APRatioBp=9000)
   effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=2,SecondaryRatioBp=6000)
+  effect (Opcode=313,Count=3,BasicCount=2,AngleDegrees=(Numerator=75))
 craft_q_ground + build_mine x1 non-attack
   target (Mode=GroundPoint,RangeCm=(Numerator=650))
   cost=1500 cooldown=6000 windup=400 package=10000 dash=10000 cd=10000 area=13500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -8293,6 +8298,7 @@ craft_q_self + build_guard x2
   effect (Opcode=14,RadiusCm=(Numerator=300))
   effect (Opcode=1,BaseP2=14661,APRatioBp=9000)
   effect (Opcode=2,BaseP2=25340,APRatioBp=5000,DurationMs=3000)
+  effect (Opcode=298,DurationMs=3000)
 craft_q_self + build_guard x1 non-attack
   target ()
   cost=1500 cooldown=7500 windup=150 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -10763,6 +10769,7 @@ craft_w_directional + build_heavy x2
   cost=4500 cooldown=5000 windup=200 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
   effect (Opcode=1,BaseP2=32580,ADRatioBp=10000,APRatioBp=10000)
   effect (Opcode=40,DurationMs=200,DistanceCm=(Numerator=400))
+  effect (Opcode=335)
 craft_w_directional + build_heavy x1 non-attack
   target (Mode=DirectionProjectile,RangeCm=(Numerator=10000000,Denominator=10000),ProjectileRadiusCm=(Numerator=55),ProjectileSpeedCmPerSec=(Numerator=22400000,Denominator=10000))
   cost=2100 cooldown=5000 windup=200 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -12214,6 +12221,7 @@ craft_w_ground + build_mine x2
   effect (Opcode=79,DelayMs=350,RatioBp=6000,DistanceCm=(Numerator=220),RadiusCm=(Numerator=220))
   effect (Opcode=1,BaseP2=14661,APRatioBp=9000)
   effect (Opcode=81,DurationMs=8000,DelayMs=400,DistanceCm=(Numerator=100),RadiusCm=(Numerator=180),Count=2,SecondaryRatioBp=6000)
+  effect (Opcode=313,Count=3,BasicCount=2,AngleDegrees=(Numerator=75))
 craft_w_ground + build_mine x1 non-attack
   target (Mode=GroundPoint,RangeCm=(Numerator=650))
   cost=1500 cooldown=6000 windup=400 package=10000 dash=10000 cd=10000 area=13500 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0
@@ -13612,6 +13620,7 @@ craft_w_self + build_guard x2
   effect (Opcode=14,RadiusCm=(Numerator=300))
   effect (Opcode=1,BaseP2=14661,APRatioBp=9000)
   effect (Opcode=2,BaseP2=25340,APRatioBp=5000,DurationMs=3000)
+  effect (Opcode=298,DurationMs=3000)
 craft_w_self + build_guard x1 non-attack
   target ()
   cost=1500 cooldown=7500 windup=150 package=10000 dash=10000 cd=10000 area=10000 crit=0 speed=0.00 push=0 split=0/0/1 recast=0/0

@@ -84,6 +84,8 @@ struct LOCKDOWN_API FLDCommissionCampView
     UPROPERTY() bool bElite = false;
     UPROPERTY() bool bDone = false;
     UPROPERTY() bool bVoid = false;
+    // The contender whose clear voided this camp's route (owner-only like the rest; invalid when unknown).
+    UPROPERTY() FGuid VoidedBy;
 };
 
 // The own commission of the current (or last) timed field segment; Segment 0 when none was ever given.

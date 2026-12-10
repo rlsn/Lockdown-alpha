@@ -102,7 +102,7 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
             {TEXT("build_ice"), ET::Skill, 1, ELDDemoElement::Fire}, {TEXT("build_bulldozer"), ET::Skill, 2}, {TEXT("build_heavy"), ET::Skill, 2},
             {TEXT("card_move_turf"), ET::Body}, {TEXT("card_third_shove"), ET::Body}},
         TEXT("stat_strength"), {{TEXT("stat_physique"), 13}, {TEXT("stat_agility"), 6}, {TEXT("stat_thick_skin"), 3}});
-    // 封条手: a tape on every delivery. Q ground 警戒封条 with 烈焰 and 泼水 (蒸汽); W directional 警戒封条 with 电弧 and 寒霜 (碎冰);
+    // 封条手: a tape on every delivery. Q ground 警戒封条 with 烈焰 and 泼水; W directional 警戒封条 with 电弧 and 寒霜 (碎冰);
     // E targeted 警戒封条 at the target's feet with 拉帮结派; passives 咒刃回响 and 浑身带电 (electric).
     Style(TEXT("breakout_tape_layer"), TEXT("封条手"),
         {{TEXT("craft_q_ground")}, {TEXT("craft_w_directional")}, {TEXT("craft_e_targeted")}},
@@ -112,7 +112,7 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
             {TEXT("card_spellblade_echo"), ET::Body}, {TEXT("card_live_wire"), ET::Body, INDEX_NONE, ELDDemoElement::Electric}},
         TEXT("stat_brains"), {{TEXT("stat_physique"), 13}, {TEXT("stat_thick_skin"), 6}, {TEXT("stat_agility"), 3}});
     // 锁定造物: every slot locked. Q 筑墙 at the target's feet with 一群人一起挨 and 送你个礼物; W 地雷 and 引力 under the target;
-    // E 糖葫芦 and 电弧 (串串电 through the target); passives 按住了就放大 and 皮糙肉厚.
+    // E 糖葫芦 and 电弧 through the target; passives 按住了就放大 and 皮糙肉厚.
     Style(TEXT("breakout_lock_maker"), TEXT("锁定造物"),
         {{TEXT("craft_q_targeted")}, {TEXT("craft_w_targeted")}, {TEXT("craft_e_targeted")}},
         {{TEXT("build_wall"), ET::Skill, 0}, {TEXT("card_crowd_hit"), ET::Skill, 0}, {TEXT("build_gift"), ET::Skill, 0},
@@ -130,7 +130,7 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
             {TEXT("build_leap"), ET::Skill, 2}, {TEXT("build_let_fly"), ET::Skill, 2}, {TEXT("build_heavy"), ET::Skill, 2},
             {TEXT("card_double_dash"), ET::Body}, {TEXT("card_pass_through"), ET::Body}},
         TEXT("stat_agility"), {{TEXT("stat_strength"), 13}, {TEXT("stat_physique"), 6}, {TEXT("stat_thick_skin"), 3}});
-    // 拆迁队: Q ground 筑墙 with 拉帮结派 (the stake at the caster) and 拆开还有; W ground 拆迁队 with 重击 and 烈焰 (陨石); E directional
+    // 拆迁队: Q ground 筑墙 with 拉帮结派 (the stake at the caster) and 拆开还有; W ground 拆迁队 with 重击 and 烈焰; E directional
     // 推土机 and 拆迁队; passives 挪地盘 and 大块头有威慑.
     Style(TEXT("breakout_wrecker"), TEXT("拆迁队"),
         {{TEXT("craft_q_ground")}, {TEXT("craft_w_ground")}, {TEXT("craft_e_directional")}},

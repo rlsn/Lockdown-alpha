@@ -50,9 +50,10 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
     // Spec §11.1 rumor day: the runner-up is named the same way, with its own fuzzy circle.
     ExpectStruct(FLDLeaderView::StaticStruct(),{TEXT("Leader"),TEXT("LeaderLevel"),TEXT("CircleCentreCm"),TEXT("RefreshedAtMs"),TEXT("RunnerUp"),
         TEXT("RunnerUpCentreCm")},TEXT("The public leader notice names only the trending contenders, the leader's level and their fuzzy circles"));
-    // D26: the Boss view names only its phase, its appearance and leave times and the last hit; its body is under fog of war.
     ExpectStruct(FLDBossView::StaticStruct(),{TEXT("Phase"),TEXT("AppearAtMs"),TEXT("LeaveAtMs"),TEXT("KilledBy"),TEXT("DownAtMs")},
-        TEXT("The public Boss view never carries the Boss's position or health"));
+        TEXT("The room-public Boss view never carries the Boss position or health"));
+    ExpectStruct(FLDBossMusicView::StaticStruct(),{TEXT("Generation"),TEXT("StartedAtMs"),TEXT("LastHitAtMs"),TEXT("PositionCm")},
+        TEXT("Owner-directed Boss music carries only its match, timing and acoustic position"));
     ExpectStruct(FLDResultView::StaticStruct(),{TEXT("Generation"),TEXT("ResultId"),TEXT("ResultSerial"),TEXT("Reason"),
         TEXT("Winner"),TEXT("StartedAtMs"),TEXT("EndedAtMs"),TEXT("DurationMs"),TEXT("Rows"),
         // The winner moment's public facts: what decided it, the winning emblem, where the champion stood at the end.

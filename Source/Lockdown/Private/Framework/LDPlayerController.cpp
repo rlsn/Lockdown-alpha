@@ -190,7 +190,8 @@ void ALDPlayerController::ClientDeathRecap_Implementation(const FLDDeathRecapVie
 {
     FString Error;
     if (Recap.FatalCards.Num()>LDDamageRecap::MaxFatalCards) { Error=TEXT("fatal composition above its bound"); }
-    if (!Error.IsEmpty() || Recap.Match==0 || Recap.Life==0 || Recap.WindowMs<=0 || !LDDamageRecap::ValidateLines(Recap.Lines,Error))
+    if (!Error.IsEmpty() || Recap.Match==0 || Recap.Life==0 || Recap.WindowMs<=0 || !LDDamageRecap::ValidateLines(Recap.Lines,Error)
+        || !LDDamageRecap::ValidateTimeline(Recap,Error))
     {
         UE_LOG(LogLDMatch,Warning,TEXT("LD_DEATH_RECAP_REJECTED match=%u life=%u reason=%s"),Recap.Match,Recap.Life,
             Error.IsEmpty() ? TEXT("missing match, life or window") : *Error);
@@ -369,6 +370,7 @@ void ALDPlayerController::UpdateMusic()
     Input.bFrontend = IsFrontend();
     if (const auto* Public = GetWorld()->GetGameState<ALDGameState>()) { Input.Public = &Public->PublicMatch; }
     Input.bClock = ReadDemoAuthorityTimeMs(Input.NowMs);
+    if (const ALDWorldViewRelay* Relay = LocalView()) { Input.BossMusic = &Relay->ReadBossMusic(); }
     AudioOutput->SetMusic(LDAudio::SelectMusic(Input));
     // The markers are presentation-only points of the saved level: read once, as the place names are.
     if (!bAmbienceMarkersRead && !Input.bFrontend)
@@ -381,6 +383,7 @@ void ALDPlayerController::UpdateMusic()
         }
     }
     const AActor* View = PlayerCameraManager ? PlayerCameraManager->GetViewTarget() : nullptr;
+    AudioOutput->SetBossMusic(View ? LDAudio::SelectBossMusic(Input, View->GetActorLocation()) : FLDBossMusicRequest());
     AudioOutput->SetAmbience(View ? LDAudio::SelectAmbience(Input, FVector2D(View->GetActorLocation()), AmbienceMarkers) : ELDAmbience::Count);
     TArray<ELDAudioCue> Weather;
     LDAudio::SelectWeather(Input, Weather);

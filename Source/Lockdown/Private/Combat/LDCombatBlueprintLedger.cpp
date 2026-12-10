@@ -34,6 +34,7 @@ bool IsGameplayRefusal(ELDCombatReject Reason)
     case ELDCombatReject::LockMissOutOfRange:
     case ELDCombatReject::LockMissBlocked:
     case ELDCombatReject::LockMissBroken:
+    case ELDCombatReject::TargetUnlockable:
         return true;
     default:
         return false;
@@ -200,7 +201,29 @@ void ALDCombatDirector::RecapHitCommitted(const FLDCombatHit& Hit, FLDBodyCombat
         // The attacker's definition outlives its body through the persistent Combat record.
         if (const FLDCombatEntityRecord* Monster=FindRecord(Hit.SourceBody.Victim.EntityId)) { Line.MonsterId=Monster->MonsterAtLife(Hit.SourceBody.Victim.Life); }
     }
-    LDDamageRecap::Record(Victim.DamageLog,Line,NowMs,Content->Get().Parameters.AssistWindowMs);
+    // The pools are already committed: the ST-03 timeline keeps what this hit left.
+    LDDamageRecap::Record(Victim.DamageLog,Line,NowMs,Content->Get().Parameters.AssistWindowMs,Damage.ShieldAbsorbedP2,
+        Victim.Resources.HpP2,Victim.Resources.ShieldP2,Damage.HPLostP2);
+}
+
+// ST-03: a hard control or knockback another body landed on a contender life, with its committed (diminished) duration.
+void ALDCombatDirector::RecapControlCommitted(FLDBodyCombatState& Victim, const FLDControlApplication& App, int64 DurationMs, int64 NowMs)
+{
+    if (Victim.Victim.Kind!=ELDVictimKind::Contender || Victim.bPendingDeath || App.SourceEntity==Victim.Victim.EntityId
+        || App.Kind==ELDControlKind::Slow || DurationMs<=0 || LDCombatBlueprintLedgerDetail::IsRestLife(Victim)) { return; }
+    const FLDDemoContentSnapshot* Content=Catalog();
+    if (!Content) { return; }
+    FLDControlSample Sample;
+    Sample.AtMs=NowMs;
+    Sample.DurationMs=DurationMs;
+    Sample.Kind=uint8(App.Kind);
+    const FLDCombatEntityRecord* Credited=App.CreditOwner.IsValid() && App.CreditOwner!=Victim.Victim.EntityId ? FindRecord(App.CreditOwner) : nullptr;
+    if (Credited && Credited->Kind==ELDVictimKind::Contender) { Sample.Contender=App.CreditOwner; }
+    else if (App.SourceBody.Victim.Kind==ELDVictimKind::CampMember)
+    {
+        if (const FLDCombatEntityRecord* Monster=FindRecord(App.SourceBody.Victim.EntityId)) { Sample.MonsterId=Monster->MonsterAtLife(App.SourceBody.Victim.Life); }
+    }
+    LDDamageRecap::RecordControl(Victim.ControlLog,Sample,Content->Get().Parameters.AssistWindowMs);
 }
 
 bool ALDCombatDirector::CardTriggersOf(const FGuid& Contender, TArray<FLDCardTriggerRow>& Out) const

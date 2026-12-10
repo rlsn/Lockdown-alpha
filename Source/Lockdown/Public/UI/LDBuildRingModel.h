@@ -164,6 +164,8 @@ namespace LDBuildRing
         TArray<FBatch> Batches;
         // Rerolls left (one count for every batch).
         int32 Rerolls=0;
+        // The stat points a skipped batch pays (CARDS.SkipPoints).
+        int32 SkipPoints=0;
         // A stocked shop: open in a rest (bShopOpen), shown disabled in the death wait.
         bool bShop=false;
         bool bShopOpen=false;
@@ -184,6 +186,8 @@ namespace LDBuildRing
         const FLDDemoContentDefinitions* Content=nullptr;
         const TArray<FLDCombatAttributeRowView>* Attributes=nullptr;
         LDHUD::FCardStats Stats;
+        // The permanent stats (no temporary terms, PV-04) the pending cards' cost preview reads; null: Stats.
+        const LDHUD::FCardStats* Lasting=nullptr;
         LDHUD::FSlotKeys Keys;
         FString DashKey;
         // The stat points shown (the view's plus the allocations on their way), in design order; empty: the view's.

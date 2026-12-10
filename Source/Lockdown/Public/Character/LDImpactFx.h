@@ -149,7 +149,8 @@ public:
         float Seconds, const LDSliceVfx::FLook& Look);
     // The event's editable Niagara layers all start at the same world-space point in this frame.
     void PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const FVector& Chest);
-    void PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At, USceneComponent* Anchor = nullptr);
+    void PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At, USceneComponent* Anchor = nullptr,
+        const ULDHumanoidVisualComponent* CastSource = nullptr, float AgeSeconds = 0.f);
     // A third-party pack system at At, scaled; it plays out and frees itself. Loaded on first use: a missing pack is logged
     // once and the layer is skipped (the game runs without it). Scale follows the local effect strength.
     UNiagaraComponent* PlayPack(LDSliceVfx::EPack Pack, const FVector& At, float Scale, const FRotator& Rotation = FRotator::ZeroRotator);
@@ -172,10 +173,6 @@ public:
     bool IsField(const UNiagaraComponent* Effect) const;
     // Whether an effect is a ground state's standing effect (the field or another kind's).
     bool IsGround(const UNiagaraComponent* Effect) const;
-    // The conduct reaction's splash field round Source's feet at the authoritative radius, for 0.8 s.
-    void FieldPulse(const ULDHumanoidVisualComponent& Source, const FVector& Feet, float RadiusCm, const LDSliceVfx::FLook& Look, float AgeSeconds);
-    // The conduct reaction's splash radius; 0 when the content is unavailable.
-    float ConductRadiusCm();
     // The approved radius of a reaction's splash or zone (fog, overload, methane; cm) and the freeze's root time (s); 0 when the
     // reaction has none or the content is unavailable.
     float ReactionRadiusCm(uint8 Reaction);
@@ -283,7 +280,9 @@ private:
     UPROPERTY() TObjectPtr<UNiagaraSystem> ZapReleaseSystem;
     UPROPERTY() TObjectPtr<UNiagaraSystem> RotBodySmoke;
     UPROPERTY() TObjectPtr<UNiagaraSystem> ChillBody;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> BurnBody;
     UPROPERTY() TObjectPtr<UNiagaraSystem> MiasmaCloud;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> FireGroundJet;
     bool LoadSliceAssets();
     bool bSliceAssetsTried = false, bSliceAssetsReady = false;
     UPROPERTY() TObjectPtr<UMaterialInterface> SliceMaterial;

@@ -166,6 +166,12 @@ bool ULDChoicesPanel::RerollCards(const FGuid& Offer)
     if(Latest.CardRerolls<=0){Tell(TEXT("没有提交：")+LDHUD::GrowthReasonText(ELDGrowthReason::NoReroll));return false;}
     return Send(Command);
 }
+bool ULDChoicesPanel::SkipCards(const FGuid& Offer)
+{
+    FLDBuildCommand Command;
+    if(!CardOfferCommand(ELDBuildCommandKind::SkipCards,Offer,Command)){return false;}
+    return Send(Command);
+}
 FString ULDChoicesPanel::RespecRefusal() const
 {
     if(!Gate.bCanRespec){return Gate.RespecBlocked;}

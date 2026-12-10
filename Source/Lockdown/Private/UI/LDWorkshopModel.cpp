@@ -41,7 +41,7 @@ FString WorkshopWhole(int64 P2)
 }
 FString WorkshopSeconds(int64 Ms)
 {
-    return Ms%1000==0?FString::Printf(TEXT("%llds"),Ms/1000):FString::Printf(TEXT("%.1fs"),double(Ms)/1000.);
+    return Ms%1000==0?FString::Printf(TEXT("%lld 秒"),Ms/1000):FString::Printf(TEXT("%.1f 秒"),double(Ms)/1000.);
 }
 }
 
@@ -169,7 +169,7 @@ LDWorkshop::FBuildChange LDWorkshop::RefundChange(const FLDProgressionView& View
 }
 FString LDWorkshop::ReturnedTail(int32 Returned)
 {
-    return Returned>0?FString::Printf(TEXT(" · 连带 %d 张牌退回背包"),Returned):FString();
+    return Returned>0?FString::Printf(TEXT(" · 连带卸下 %d 张牌"),Returned):FString();
 }
 namespace
 {
@@ -191,18 +191,27 @@ FString LDWorkshop::CopyStackNote(const FLDDemoContentDefinitions& Content,ELDDe
     const FString Id=Card.ToString();
     const FLDDemoCardDefinition* Definition=Content.Cards.FindByPredicate([&Id](const FLDDemoCardDefinition& Row){return Row.Id==Id;});
     if(!Definition||Definition->Form!=ELDCardForm::Build||CopiesAfter<2){return FString();}
-    // A modifier (reshape, hp_cost …) is read by its own handler, not folded by the merge: no claim about it.
+    // A modifier (reshape, hp_cost …) is read by its own handler, not folded by the merge: no claim about the payload then.
+    // The skill's element (skill_element) is one per skill, so a second copy's element row adds nothing.
+    TArray<FLDDemoEffectDefinition> Folded;
+    bool bModifier=false,bElement=false;
     for(const FLDDemoEffectDefinition& Effect:Definition->Effects)
     {
-        if(Effect.GetOp()!=ELDDemoEffectOp::CraftCost&&!LDSkillCraft::IsPayloadOp(Effect.GetOp())){return FString();}
+        const ELDDemoEffectOp Op=Effect.GetOp();
+        if(Op==ELDDemoEffectOp::SkillElement){bElement=true;}
+        else if(Op==ELDDemoEffectOp::CraftCost||LDSkillCraft::IsPayloadOp(Op)){Folded.Add(Effect);}
+        else{bModifier=true;}
     }
+    TArray<FString> Lines;
+    if(bElement){Lines.Add(TEXT("再装一份元素不叠加"));}
+    if(bModifier){return FString::Join(Lines,TEXT(" · "));}
     FLDDemoAbilityValues Before,After;
     int64 WindupBefore=0,WindupAfter=0;
     FString Error;
     for(int32 Copy=0;Copy<CopiesAfter;++Copy)
     {
-        if(Copy<CopiesAfter-1&&!LDSkillCraft::AddCopy(Mode,Definition->Effects,Before,WindupBefore,Error,Definition->NativeId)){return FString();}
-        if(!LDSkillCraft::AddCopy(Mode,Definition->Effects,After,WindupAfter,Error,Definition->NativeId)){return FString();}
+        if((Copy<CopiesAfter-1&&!LDSkillCraft::AddCopy(Mode,Folded,Before,WindupBefore,Error,Definition->NativeId))
+            ||!LDSkillCraft::AddCopy(Mode,Folded,After,WindupAfter,Error,Definition->NativeId)){return FString::Join(Lines,TEXT(" · "));}
     }
     const TArray<FLDDemoEffectDefinition> From=WorkshopEffectsOf(Before),To=WorkshopEffectsOf(After);
     bool bSame=From.Num()==To.Num();
@@ -215,12 +224,38 @@ FString LDWorkshop::CopyStackNote(const FLDDemoContentDefinitions& Content,ELDDe
         // Only the skill terms stop stacking: every copy still adds a point of its card's stat (LDAttributeProjection).
         const FLDDemoStatDefinition* Stat=Content.Stats.FindByPredicate([Definition](const FLDDemoStatDefinition& Row)
             {return Row.GetNativeId()==Definition->GetStat();});
-        return Stat?FString::Printf(TEXT("再装一份技能效果不叠加，只多 1 点%s"),*LDHUD::ContentName(&Content,Stat->Id))
-            :FString(TEXT("再装一份技能效果不叠加"));
+        const TCHAR* What=bElement?TEXT("再装一份元素和技能效果都不叠加"):TEXT("再装一份技能效果不叠加");
+        return Stat?FString::Printf(TEXT("%s，只多 1 点%s"),What,*LDHUD::ContentName(&Content,Stat->Id)):FString(What);
     }
+    // A row the merge leaves as it was (AddCopy's "present once" ops, or one whose terms only keep the strongest): that part of
+    // the card does not stack. The element rows are already covered by the element line above.
+    TArray<FString> Unstacked;
+    for(const FLDDemoEffectDefinition& Row:To)
+    {
+        const ELDDemoEffectOp Op=Row.GetOp();
+        const FLDDemoEffectDefinition* Was=From.FindByPredicate([&Row,Op](const FLDDemoEffectDefinition& Each)
+            {return Each.GetOp()==Op&&Each.Layer==Row.Layer;});
+        if(!Was||!FLDDemoEffectDefinition::StaticStruct()->CompareScriptStruct(Was,&Row,PPF_None)){continue;}
+        const TCHAR* Part=nullptr;
+        switch(Op)
+        {
+        case ELDDemoEffectOp::Swap: Part=TEXT("换位置");break;
+        case ELDDemoEffectOp::Cleanse: Part=TEXT("解控");break;
+        case ELDDemoEffectOp::DispelSlow: Part=TEXT("解除减速");break;
+        case ELDDemoEffectOp::ZoneSlow: Part=TEXT("区域减速");break;
+        case ELDDemoEffectOp::LockBreak: Part=TEXT("甩掉锁定");break;
+        case ELDDemoEffectOp::Tether: Part=TEXT("拴人");break;
+        case ELDDemoEffectOp::Wet: case ELDDemoEffectOp::ZoneWet: if(!bElement){Part=TEXT("弄湿");}break;
+        case ELDDemoEffectOp::Electrify: if(!bElement){Part=TEXT("带电");}break;
+        case ELDDemoEffectOp::Chill: if(!bElement){Part=TEXT("寒冷");}break;
+        case ELDDemoEffectOp::Rot: if(!bElement){Part=LDTerms::ElementRot;}break;
+        default: break;
+        }
+        if(Part){Unstacked.AddUnique(Part);}
+    }
+    if(!Unstacked.IsEmpty()){Lines.Add(FString::Printf(TEXT("再装一份%s不叠加"),*FString::Join(Unstacked,TEXT("、"))));}
     // Per-hit layers stop at the target's cap (LDCombatKeywords): the copy adds only what is left under it.
     const FLDDemoContentParameters& P=Content.Parameters;
-    TArray<FString> Lines;
     const auto Capped=[&](ELDDemoEffectOp Op,int64 Cap,const TCHAR* Word,const TCHAR* Extra)
     {
         const int32 A=WorkshopCount(From,Op),B=WorkshopCount(To,Op);

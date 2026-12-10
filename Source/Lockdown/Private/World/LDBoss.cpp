@@ -19,11 +19,17 @@ bool FLDBossState::Spawned(const FLDCombatBodyRef& Ref, int64 NowMs, bool bSummo
     AppearedAtMs = NowMs;
     Waypoint = 0;
     Attackers.Reset();
+    Music = {};
     return true;
 }
 
-void FLDBossState::NoteAttack(const FLDCombatBodyRef& Source, int64 AtMs)
+void FLDBossState::NoteAttack(const FLDCombatBodyRef& Source, int64 AtMs, bool bDamaging)
 {
+    if (Phase == ELDBossPhase::Alive && bDamaging && AtMs > 0 && AtMs >= Music.LastHitAtMs)
+    {
+        if (!Music.IsPlayingAt(AtMs)) { Music.StartedAtMs = AtMs; }
+        Music.LastHitAtMs = AtMs;
+    }
     if (Phase != ELDBossPhase::Alive || !Source.IsValid() || Source.Victim.Kind != ELDVictimKind::Contender) { return; }
     if (FAttacker* Known = Attackers.FindByPredicate([&Source](const FAttacker& A) { return A.Source == Source; }))
     {
@@ -37,6 +43,7 @@ bool FLDBossState::Died(const FLDCombatBodyRef& Ref, const FGuid& Killer, int64 
 {
     if (!IsBody(Ref)) { return false; }
     Phase = ELDBossPhase::Down;
+    Music = {};
     Body = {};
     Attackers.Reset();
     KilledBy = Killer;
@@ -48,6 +55,7 @@ bool FLDBossState::Leave(int64 NowMs)
 {
     if (!IsLeaveDue(NowMs)) { return false; }
     Phase = ELDBossPhase::Left;
+    Music = {};
     Body = {};
     Attackers.Reset();
     return true;

@@ -408,6 +408,25 @@ bool FLDGroundBossBodyTest::RunTest(const FString& Parameters)
     bool Passed = TestTrue(TEXT("Core resolves the Boss, despite its absence from the camp roster"),
         Mode->ResolveBody(Mode->GetMatchContext(), Ref, Resolved) == ELDCommitReject::None
         && Resolved == Body && !Camps->State.FindLiving(Ref) && Camps->Boss.IsBody(Ref));
+    const FVector SoundAt = Body->GetActorLocation();
+    const int64 HitAt = Camps->Boss.Rules.AppearAtMs + 1000;
+    Passed &= TestEqual(TEXT("An unhit Boss publishes no acoustic position"),Camps->BossMusicView(HitAt,SoundAt).Generation,uint32(0));
+    Camps->Boss.NoteAttack({},HitAt,true);
+    const FLDBossMusicView Nearby = Camps->BossMusicView(HitAt,SoundAt+FVector(2999,0,0));
+    Passed &= TestTrue(TEXT("A listener inside thirty metres receives only the active acoustic projection"),
+        Nearby.Generation==1&&Nearby.PositionCm==SoundAt&&Nearby.StartedAtMs==HitAt&&Nearby.LastHitAtMs==HitAt);
+    const FLDBossMusicView Outside = Camps->BossMusicView(HitAt,SoundAt+FVector(3000,0,0));
+    Passed &= TestTrue(TEXT("At thirty metres the server withholds both position and engagement times"),
+        Outside.Generation==0&&Outside.PositionCm.IsZero()&&Outside.StartedAtMs==0&&Outside.LastHitAtMs==0);
+    Passed &= TestEqual(TEXT("At the five-second timeout even a nearby listener gets no source"),
+        Camps->BossMusicView(HitAt+5000,SoundAt).Generation,uint32(0));
+    Body->SetActorLocation(SoundAt+FVector(100,0,0));
+    Passed &= TestTrue(TEXT("The acoustic source follows the real moving Boss"),
+        Camps->BossMusicView(HitAt+100,SoundAt).PositionCm==Body->GetActorLocation());
+    Body->SetActorLocation(SoundAt);
+    Camps->bRestFrozen=true;
+    Passed &= TestEqual(TEXT("A frozen Boss never publishes music"),Camps->BossMusicView(HitAt,SoundAt).Generation,uint32(0));
+    Camps->bRestFrozen=false;
     for (int32 Repeat = 0; Repeat < 2; ++Repeat)
     {
         ALDCampDirector::FMemberRead Read;

@@ -3,12 +3,14 @@
 #include "AI/LDOpponentController.h"
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
+#include "Combat/LDCombatDirector.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Engine/World.h"
 #include "Framework/LDPlayerController.h"
 #include "Navigation/LDBodyUnstuck.h"
 #include "Navigation/LDNavigationComponent.h"
 #include "Region/LDMapRegistry.h"
+#include "Vision/LDViewTypes.h"
 #include "World/LDSpawnPlacement.h"
 
 namespace
@@ -175,6 +177,14 @@ bool ALDGameMode::RelocateStuckBody(const FGuid& Contender, const FString& Reaso
         return false;
     }
     LDBodyUnstuck::Reset(*Tracker);
+    // CB-06: everyone who sees the body gets its public body event ("脱困"), not only its owner.
+    if (Combat)
+    {
+        if (FLDBodyCombatState* Moved = Combat->FindBody(Life->Body))
+        {
+            Combat->CueBody(*Moved, LDObservation::EventRelocated, Permit.GetBoundary().AtMs);
+        }
+    }
     UE_LOG(LogLDNav, Log, TEXT("LD_BODY_UNSTUCK contender=%s from=%s to=%s reason=%s"),
         *Contender.ToString(EGuidFormats::Digits), *From.ToCompactString(), *To.FootCm.ToCompactString(), *Reason);
     if (Controller) { SyncOwner(Controller); }

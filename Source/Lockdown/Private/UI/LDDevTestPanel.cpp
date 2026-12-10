@@ -47,7 +47,8 @@ void ResearchShow(UWidget* Widget,bool bShow)
 }
 const TCHAR* Unit(const LDDevTest::FStatField& Field)
 {
-    if(Field.Decimals==0){return TEXT("厘米");}
+    // Whole-centimetre fields are entered in metres (two decimals); SendStat scales them back to centimetres.
+    if(Field.Decimals==0){return TEXT("米");}
     if(Field.Stat==uint8(ELDDemoBonusStat::CritChanceBonusRatio)){return TEXT("百分点");}
     if(Field.Stat==uint8(ELDDemoBonusStat::AttackSpeedBonusRatio)||Field.Stat==uint8(ELDDemoBonusStat::MoveSpeedBonusRatio)){return TEXT("% 基础值");}
     return TEXT("点");
@@ -89,7 +90,7 @@ bool LDDevPanel::CaptureDraft(const FLDResearchBuild& Sample,FLDResearchBuild& D
     if(!LDResearch::Shape(Sample))
     {
         Error=Sample.Cards.Num()>LDResearch::MaxCards
-            ?TEXT("本人牌库超过 128 张，无法载入草稿；原草稿未改变。")
+            ?TEXT("本人背包超过 128 张，无法载入草稿；原草稿未改变。")
             :TEXT("本人构筑不符合草稿格式；原草稿未改变。");
         return false;
     }
@@ -185,7 +186,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         if(const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer())){Send(ELDDevTestOp::SetNoCooldown,PC->CombatView.bUnlimitedSkills?0:1);}
     },TEXT("DevTestNoCooldown"));
     NoCooldownLabel=CastChecked<UTextBlock>(Unlimited->GetContent());
-    ReturnFromPracticeButton=Button(Quick,TEXT("全员返回大厅"),[this]()
+    ReturnFromPracticeButton=Button(Quick,TEXT("全员返回房间"),[this]()
     {if(auto* PC=Cast<ALDPlayerController>(GetOwningPlayer())){PC->ReturnFromPractice();}},TEXT("VFXTestReturnToLobby"));
 
     VFXSection=WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(),TEXT("VFXPracticeSection"));Root->AddChildToVerticalBox(VFXSection);
@@ -308,7 +309,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Button(Line,TEXT("设置所选属性"),[this](){SendStat(AttributePicker->GetSelectedIndex(),AttributeValue->GetText().ToString());});
         Button(Line,TEXT("清除全部"),[this](){Send(ELDDevTestOp::ClearAttributes);});
         AttributeDetails=Text(TEXT("同步中"),14,true);R->AddChildToVerticalBox(AttributeDetails);
-        Note(R,TEXT("输入 0 移除该项；百分比和厘米按所选字段的单位输入。"));
+        Note(R,TEXT("输入 0 移除该项；百分比和米按所选字段的单位输入。"));
         FeelControls(R,false);
         Note(R,TEXT("停止前摇后再应用构筑；已释放的投射物和持续效果不会被构筑切换取消。"));
     }
@@ -349,7 +350,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         PresetPicker->SetSelectedIndex(0);Line->AddChildToHorizontalBox(PresetPicker);
         Button(Line,TEXT("保存草稿＋地点"),[this](){Preset(true);},TEXT("ResearchSavePreset"));
         Button(Line,TEXT("加载到草稿"),[this](){Preset(false);},TEXT("ResearchLoadPreset"));
-        Heading(R,TEXT("牌库与安装目标"));
+        Heading(R,TEXT("背包与安装目标"));
         Line=Row(R);CardSearch=Field(TEXT(""),TEXT("ResearchCardSearch"));CardSearch->SetHintText(FText::FromString(TEXT("名称或 ID")));
         Line->AddChildToHorizontalBox(CardSearch)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         Button(Line,TEXT("筛选"),[this](){FilterCards();});
@@ -400,13 +401,13 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Note(R,TEXT("野怪沿地图注册营地刷新；对手使用 AI 页的已注册席位。脚下水、火、冰等测试效果在战斗页。"));
         Heading(R,TEXT("场景预设的边界"));
         Note(R,TEXT("预设保存构筑配方和地点书签，加载只替换草稿；应用构筑、返回地点分别显式执行。不会声称还原随机数、野怪生命、事件或已释放效果。"));
-        Note(R,TEXT("地图切换和 AI 数量沿大厅开局流程配置；不在进行中的对局替换世界，不直接生成没有权威身份的参赛者。"));
+        Note(R,TEXT("地图切换和 AI 数量沿房间开局流程配置；不在进行中的对局替换世界，不直接生成没有权威身份的参赛者。"));
     }
     {
-        auto* L=Left[3];auto* R=Right[3];Heading(L,TEXT("等级、经验与阶段"));
+        auto* L=Left[3];auto* R=Right[3];Heading(L,TEXT("等级、流量与阶段"));
         PacingDetails=Text(TEXT("等待公开对局时钟"),15,true);L->AddChildToVerticalBox(PacingDetails);
         auto* Line=Row(L);XPBox=Field(TEXT("1"),TEXT("DevTestXPAmount"));Line->AddChildToHorizontalBox(XPBox);
-        Button(Line,TEXT("给予经验"),[this](){SendAmount(ELDDevTestOp::GrantExperience,XPBox->GetText().ToString());},TEXT("DevTestXP"));
+        Button(Line,TEXT("给予流量"),[this](){SendAmount(ELDDevTestOp::GrantExperience,XPBox->GetText().ToString());},TEXT("DevTestXP"));
         Line=Row(L);MomentumBox=Field(TEXT("0"),TEXT("DevTestMomentumAmount"));Line->AddChildToHorizontalBox(MomentumBox);
         Button(Line,TEXT("设置劲"),[this]()
         {int64 N=0;if(LDDevTest::ParseScaled(MomentumBox->GetText().ToString(),0,N)){Send(ELDDevTestOp::SetMomentum,N);}else{ShowFeedback(TEXT("劲需要不小于 0 的整数。"));}});
@@ -445,7 +446,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         Note(L,TEXT("席位来自公开名单，服务器再次验证 AI 身份与房主权限。暂停停止决策、移动和前摇，不撤销已释放效果。"));
         Heading(R,TEXT("受控对手实验"));
         Note(R,TEXT("暂停对手 → 应用构筑 → 召到附近 → 复测。恢复时继续使用原有公平策略，不读取玩家隐藏构筑与视野外坐标。"));
-        Note(R,TEXT("AI 数量在大厅设置，开局冻结；不支持中途新增参赛者。此页不伪造运行时人格、策略树或确定性回放开关。"));
+        Note(R,TEXT("AI 数量在房间设置，开局冻结；不支持中途新增参赛者。此页不伪造运行时人格、策略树或确定性回放开关。"));
     }
     {
         auto* L=Left[5];auto* R=Right[5];Heading(L,TEXT("本人权威遥测 · 每秒采样"));
@@ -586,15 +587,15 @@ void ULDDevTestPanel::Present(const FLDProgressionView* P,const FLDCombatOwnerVi
     if(C&&C->bHasBody)
     {
         int64 NowMs=0;const bool bClock=PC&&PC->ReadDemoAuthorityTimeMs(NowMs);
-        FString Value=FString::Printf(TEXT("生命 %.2f / %.2f    护盾 %.2f\n劲 %.2f / %.2f    移速 %.0f cm/s\n"),
-            C->HPP2/100.,C->MaxHPP2/100.,C->ShieldP2/100.,C->MomentumP2/100.,C->MaxMomentumP2/100.,C->MoveSpeedCmPerSec);
+        FString Value=FString::Printf(TEXT("生命 %.2f / %.2f    护盾 %.2f\n劲 %.2f / %.2f    移速 %.2f 米/秒\n"),
+            C->HPP2/100.,C->MaxHPP2/100.,C->ShieldP2/100.,C->MomentumP2/100.,C->MaxMomentumP2/100.,C->MoveSpeedCmPerSec/100.);
         for(const auto& E:C->Entries)
         {
             FLDCombatSourceRef Source;
             Source.Kind=E.SourceKind;Source.DefinitionId=E.DefinitionId;
             const FString Name=Source.Kind==ELDCombatSourceKind::None?TEXT("未装技能"):LDHUD::DamageSourceName(Content,Source);
-            Value+=FString::Printf(TEXT("%s  冷却 %s  劲 %.2f  距离 %dcm\n"),
-                *Name,*LDDevPanel::CooldownRemaining(E.ReadyAtMs,bClock,NowMs),E.MomentumCostP2/100.,E.RangeCm);
+            Value+=FString::Printf(TEXT("%s  冷却 %s  劲 %.2f  距离 %.2f 米\n"),
+                *Name,*LDDevPanel::CooldownRemaining(E.ReadyAtMs,bClock,NowMs),E.MomentumCostP2/100.,E.RangeCm/100.);
         }
         Value+=FString::Printf(TEXT("状态 %d 项 · 行动阶段 %u · 和平 %s"),C->Statuses.Num(),uint32(C->ActionPhase),PC&&PC->bDevPeaceful?TEXT("开"):TEXT("关"));
         SetText(CombatDetails,Value);
@@ -618,7 +619,7 @@ void ULDDevTestPanel::Present(const FLDProgressionView* P,const FLDCombatOwnerVi
                 const auto& M=State->DemoLobby.Members[I];
                 if(M.Kind==ELDContenderKind::OpponentAI){AIPicker->AddOption(FString::Printf(TEXT("席位 %d · %s"),I+1,*M.Name));AIIds.Add(M.ContenderId);}
             }
-            if(AIIds.IsEmpty()){AIPicker->AddOption(TEXT("本局没有 AI，请在大厅配置"));AIPicker->SetSelectedIndex(0);}
+            if(AIIds.IsEmpty()){AIPicker->AddOption(TEXT("本局没有 AI，请在房间配置"));AIPicker->SetSelectedIndex(0);}
             else if(First){AIPicker->SetSelectedIndex(0);}
             else if(const int32 I=AIIds.IndexOfByKey(Previous);I!=INDEX_NONE){AIPicker->SetSelectedIndex(I);}
             else{AIPicker->ClearSelection();}
@@ -651,7 +652,8 @@ bool ULDDevTestPanel::SendStat(int32 I,const FString& Text)
 {
     const auto Fields=LDDevTest::StatFields();
     if(!Fields.IsValidIndex(I)){ShowFeedback(TEXT("先选择测试属性。"));return false;}
-    int64 N=0;if(!LDDevTest::ParseScaled(Text,Fields[I].Decimals,N)){ShowFeedback(TEXT("属性值无效，按字段单位输入非负数。"));return false;}
+    // A whole-centimetre field is typed in metres with up to two decimals, so it parses straight to centimetres.
+    int64 N=0;if(!LDDevTest::ParseScaled(Text,Fields[I].Decimals==0?2:Fields[I].Decimals,N)){ShowFeedback(TEXT("属性值无效，按字段单位输入非负数。"));return false;}
     return Send(ELDDevTestOp::SetAttribute,N,NAME_None,0,Fields[I].Stat);
 }
 bool ULDDevTestPanel::ResearchCommand(ELDDevTestOp Op,int64 Amount,FGuid Target,const FLDResearchBuild& Recipe)

@@ -1,4 +1,5 @@
 #include "UI/LDWorldFeedback.h"
+#include "UI/LDWorldLabels.h"
 #include "UI/LDWorldProject.h"
 #include "UI/LDBroadcastStyle.h"
 #include "UI/LDBroadcastPaint.h"
@@ -6,6 +7,7 @@
 #include "Character/LDHitFeel.h"
 #include "Character/LDImpactFx.h"
 #include "Combat/LDCombatCues.h"
+#include "UI/LDHUD.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDTerms.h"
@@ -278,13 +280,16 @@ void LDWorldFeedback::FTracker::ObserveUnits(const FSample& Sample,TArray<FEvent
         }
         // ST-01/ST-02: a resisted control or push on a visible unit floats "抵抗", a hit its protection nullified "免疫",
         // once, when its event cue appears, restarts or changes kind.
-        Next.BodyEvent=Unit.EventCue==LDObservation::EventResisted||Unit.EventCue==LDObservation::EventImmune?Unit.EventCue:0;
+        // CB-06: a body the server moved off stuck ground floats "脱困" the same way.
+        Next.BodyEvent=Unit.EventCue==LDObservation::EventResisted||Unit.EventCue==LDObservation::EventImmune
+            ||Unit.EventCue==LDObservation::EventRelocated?Unit.EventCue:0;
         Next.BodyEventAgePlusOneMs=Next.BodyEvent!=0?Unit.EventCueAgePlusOneMs:0;
         const auto BodyEventAt=[](const FUnit& Row){return Row.SampledAtSec-double(Row.BodyEventAgePlusOneMs-1)/1000.;};
         if(Last&&Next.BodyEvent!=0&&(Last->BodyEvent!=Next.BodyEvent||BodyEventAt(Next)>BodyEventAt(*Last)+.0005))
         {
             FEvent& Event=Out.AddDefaulted_GetRef();
-            Event.Kind=Next.BodyEvent==LDObservation::EventImmune?EKind::Immune:EKind::Resisted;Event.Amount=1;Event.bOwn=false;
+            Event.Kind=Next.BodyEvent==LDObservation::EventImmune?EKind::Immune:Next.BodyEvent==LDObservation::EventRelocated?EKind::Relocated:EKind::Resisted;
+            Event.Amount=1;Event.bOwn=false;
             Event.Handle=Next.Handle;Event.Epoch=Next.Epoch;Event.SampledAtServerSec=Next.SampledAtSec;
         }
         if(Last&&Last->MaxP2==Next.MaxP2&&Last->bCamp==Next.bCamp)
@@ -330,6 +335,34 @@ int64 LDWorldFeedback::PointsEarned(const FLDProgressionView& Progression)
     for(const FLDStatPointsView& Stat:Progression.StatPoints){Earned+=FMath::Max(0,Stat.Points);}
     return Earned;
 }
+FVector2D LDWorldFeedback::OffChrome(const FBox2D& Rect,TConstArrayView<FBox2D> Chrome,double Reach,const FVector2D& Screen)
+{
+    const auto Overlaps=[](const FBox2D& A,const FBox2D& B){return A.Min.X<B.Max.X&&A.Max.X>B.Min.X&&A.Min.Y<B.Max.Y&&A.Max.Y>B.Min.Y;};
+    const auto Clear=[&](const FVector2D& Delta)
+    {
+        const FBox2D Moved(Rect.Min+Delta,Rect.Max+Delta);
+        for(const FBox2D& Box:Chrome){if(Overlaps(Moved,Box)){return false;}}
+        return true;
+    };
+    if(Clear(FVector2D::ZeroVector)){return FVector2D::ZeroVector;}
+    constexpr double Margin=2.;
+    FVector2D Best=FVector2D::ZeroVector;
+    double BestSize=Reach;
+    bool bFound=false;
+    // Every region's edges are candidates: clearing one region can mean stepping past a neighbour it does not touch.
+    for(const FBox2D& Box:Chrome)
+    {
+        for(const FVector2D& Step:{FVector2D(0.,Box.Min.Y-Rect.Max.Y-Margin),FVector2D(0.,Box.Max.Y-Rect.Min.Y+Margin),
+            FVector2D(Box.Min.X-Rect.Max.X-Margin,0.),FVector2D(Box.Max.X-Rect.Min.X+Margin,0.)})
+        {
+            const double StepSize=Step.Size();
+            const FBox2D Moved(Rect.Min+Step,Rect.Max+Step);
+            const bool bOnScreen=Moved.Min.X>=0.&&Moved.Min.Y>=0.&&Moved.Max.X<=Screen.X&&Moved.Max.Y<=Screen.Y;
+            if(StepSize<=BestSize&&bOnScreen&&Clear(Step)){Best=Step;BestSize=StepSize;bFound=true;}
+        }
+    }
+    return bFound?Best:FVector2D::ZeroVector;
+}
 int32 LDWorldFeedback::DamageTier(int64 DamageP2,int64 MaxHpP2)
 {
     if(DamageP2<=0||MaxHpP2<=0){return 0;}
@@ -364,6 +397,7 @@ FString LDWorldFeedback::Text(const FEvent& Event)
     case EKind::Absorbed: return LDTerms::Absorbed;
     case EKind::Missed: return LDTerms::Missed;
     case EKind::DashStopped: return LDTerms::DashStopped;
+    case EKind::Relocated: return LDTerms::Relocated;
     }
     return FString();
 }
@@ -425,6 +459,8 @@ constexpr double WorldFeedbackStreakRadiusCm=55.;
 constexpr int32 WorldFeedbackStreaks=6;
 constexpr double WorldFeedbackEffectSeconds=1.2;
 constexpr float WorldFeedbackEffectThickness=3.f;
+// UI-18: the longest step a float takes off the HUD chrome (Slate units at the 1080p reference, times the text scale).
+constexpr double WorldFeedbackChromeReach=140.;
 
 struct FWorldFeedbackLook
 {
@@ -447,7 +483,8 @@ FWorldFeedbackLook WorldFeedbackLookOf(LDWorldFeedback::EKind Kind)
     case LDWorldFeedback::EKind::ChainEnd: return {FLinearColor(1.f,.6f,.2f),LDHUDStyle::TypeTitle};
     case LDWorldFeedback::EKind::Resisted: case LDWorldFeedback::EKind::Immune: return {FLinearColor(.75f,.9f,1.f),LDHUDStyle::TypeLabel};
     case LDWorldFeedback::EKind::Absorbed: return {LDHUDStyle::Shield,LDHUDStyle::TypeLabel};
-    case LDWorldFeedback::EKind::Missed: case LDWorldFeedback::EKind::DashStopped: return {FLinearColor(.8f,.8f,.8f),LDHUDStyle::TypeLabel};
+    case LDWorldFeedback::EKind::Missed: case LDWorldFeedback::EKind::DashStopped: case LDWorldFeedback::EKind::Relocated:
+        return {FLinearColor(.8f,.8f,.8f),LDHUDStyle::TypeLabel};
     default: return {LDHUDStyle::Celebration,LDHUDStyle::TypeBanner};
     }
 }
@@ -480,6 +517,11 @@ FSlateFontInfo WorldFeedbackFont(int32 Size,float TextScale,int32 OutlineSize,fl
     FFontOutlineSettings Outline;Outline.OutlineSize=OutlineSize;Outline.OutlineColor=LDHUDStyle::Rim;Outline.OutlineColor.A*=Alpha;
     return LDUIFonts::Font(LDUIFonts::ERole::Number,float(FMath::Max(1,FMath::RoundToInt(float(Size)*TextScale))),Outline);
 }
+}
+
+void ULDWorldFeedback::SetLabelLayer(const ULDWorldLabels* UnderLayer)
+{
+    LabelLayer=UnderLayer;
 }
 
 void ULDWorldFeedback::ClearShown()
@@ -705,6 +747,23 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
         FSlateDrawElement::MakeText(E,Base+Layer,G.ToPaintGeometry(Extent,FSlateLayoutTransform(Scale,Corner)),Line,Font,ESlateDrawEffect::None,Ink);
         return Extent;
     };
+    // UI-18: a float that would sit on the HUD chrome (the reserved areas the world labels and edge marks avoid) steps
+    // just off it, when a short step does. Measured at the pop's peak scale, and the first step taken is kept for the
+    // float's life, so a popping or rising float never flips sides.
+    TArray<FBox2D> Chrome;
+    if(PC->HUDUI)
+    {for(const FSlateRect& Area:PC->HUDUI->WorldLabelReservedAreas(G)){Chrome.Emplace(FVector2D(Area.Left,Area.Top),FVector2D(Area.Right,Area.Bottom));}}
+    // The site plates and edge marks the world labels just drew (same full-viewport canvas, so the same local units).
+    if(const ULDWorldLabels* UnderLayer=LabelLayer.Get();UnderLayer&&UnderLayer->IsVisible()){Chrome.Append(UnderLayer->DrawnSitePlates());}
+    auto SteppedOffChrome=[&](const LDWorldFeedback::FFloater& Floater,const FSlateFontInfo& Font,const FVector2f& Anchor,float AlignX,float PeakScale)
+    {
+        if(!Floater.ChromeStep.IsZero()){return Anchor+FVector2f(Floater.ChromeStep);}
+        if(Chrome.IsEmpty()){return Anchor;}
+        const FVector2f Extent=FontMeasure->Measure(Floater.Text,Font)*PeakScale;
+        const FVector2D Min(Anchor.X-Extent.X*AlignX,Anchor.Y-Extent.Y);
+        Floater.ChromeStep=LDWorldFeedback::OffChrome(FBox2D(Min,Min+FVector2D(Extent)),Chrome,WorldFeedbackChromeReach*TextScale,FVector2D(Size));
+        return Anchor+FVector2f(Floater.ChromeStep);
+    };
     const ACharacter* Body=Cast<ACharacter>(PC->GetPawn());
     FVector2f NumberAt=FVector2f::ZeroVector,RewardAt=FVector2f::ZeroVector,WordAt=FVector2f::ZeroVector;
     bool bNumbers=false,bRewards=false,bWords=false;
@@ -789,7 +848,8 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
                 const float Shake=float(1.-Age/WorldFeedbackWordShakeSeconds)*5.f*TextScale;
                 WordAnchor.X+=Shake*FMath::Sin(float(Age)*157.f);WordAnchor.Y+=Shake*FMath::Cos(float(Age)*131.f);
             }
-            Draw(3,Floater.Text,WordFont,WordInk,WordAnchor,.5f,WorldFeedbackPop(Age,WorldFeedbackWordPopSeconds,bHeavy?1.8f:1.35f));
+            const float WordPeak=bHeavy?1.8f:1.35f;
+            Draw(3,Floater.Text,WordFont,WordInk,SteppedOffChrome(Floater,WordFont,WordAnchor,.5f,WordPeak),.5f,WorldFeedbackPop(Age,WorldFeedbackWordPopSeconds,WordPeak));
             continue;
         }
         if(Age<0.||Age>=LDHUDStyle::FloatSeconds){continue;}
@@ -845,7 +905,7 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
             const float Shake=float(1.-Age/.35)*4.f*TextScale;
             Anchor.X+=Shake*FMath::Sin(float(Age)*90.f);Anchor.Y+=Shake*FMath::Cos(float(Age)*70.f);
         }
-        Draw(2,Floater.Text,Font,Ink,Anchor,AlignX,WorldFeedbackPop(Now-Floater.PopAt,WorldFeedbackPopSeconds,1.3f));
+        Draw(2,Floater.Text,Font,Ink,SteppedOffChrome(Floater,Font,Anchor,AlignX,1.3f),AlignX,WorldFeedbackPop(Now-Floater.PopAt,WorldFeedbackPopSeconds,1.3f));
     }
     // Text outlines draw one layer under their fill.
     return Base+6;

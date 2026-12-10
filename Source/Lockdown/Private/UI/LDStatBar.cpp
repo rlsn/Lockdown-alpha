@@ -266,7 +266,7 @@ const UWidget* ULDStatBar::Hovered(LDHUD::FActionDetailView& Out) const
     if(!Preview.MilestoneProgress.IsEmpty()){Lines.Add(Preview.MilestoneProgress);}
     if(!Preview.MilestoneRule.IsEmpty()){Lines.Add(Preview.MilestoneRule);}
     if(!Preview.UnlockNotice.IsEmpty()&&Available()>0){Lines.Add(Preview.UnlockNotice);}
-    Lines.Add(TEXT("Shift+点击：±5 点 · Ctrl+点击：补到下一档"));
+    Lines.Add(TEXT("Shift+点击：±5 属性点 · Ctrl+点击：补到下一档"));
     if(Preview.bMilestoneLossWarning&&!Preview.RefundWarning.IsEmpty()){Lines.Add(Preview.RefundWarning);}
     Out.Body=FString::Join(Lines,TEXT("\n"));
     if(Available()>0&&!Gate.bCanAllocate){Out.Body+=TEXT("\n\n现在不能加点：")+Gate.AllocateBlocked;}
@@ -318,6 +318,10 @@ int32 ULDStatBar::ResolveRefundStep(int32 Index) const
     return 1;
 }
 
+void ULDStatBar::TellRefusal(const FString& Text) const
+{
+    if(NotifyRefusal){NotifyRefusal(Text);}else if(Notify){Notify(Text);}
+}
 bool ULDStatBar::CanAllocate(int32 Index) const
 {
     return Usable()&&Cells.IsValidIndex(Index)&&Gate.bCanAllocate&&Available()>0
@@ -333,12 +337,12 @@ bool ULDStatBar::StageAllocation(int32 Index,int32 RequestedCount)
 }
 bool ULDStatBar::AddAllocation(int32 Index,int32 RequestedCount,bool bStage)
 {
-    const auto Refuse=[this](const FString& Why){if(Notify){Notify(FString(TEXT("加点："))+Why);}return false;};
+    const auto Refuse=[this](const FString& Why){TellRefusal(FString(TEXT("加点："))+Why);return false;};
     if(!Usable()){return Refuse(TEXT("属性数据同步中。"));}
     if(!Cells.IsValidIndex(Index)){return false;}
     if(!Gate.bCanAllocate){return Refuse(Gate.AllocateBlocked);}
     const int64 Free=Available()-(bStage?StagedTotal():0);
-    if(Free<=0){return Refuse(TEXT("没有未分配点数了。"));}
+    if(Free<=0){return Refuse(TEXT("没有属性点了。"));}
     const int32 Points=EffectivePoints(Index)+(bStage?StagedPoints(Index):0);
     const int32 Room=MAX_uint8-Points;
     if(Room<=0){return Refuse(TEXT("这一项加不下了。"));}
@@ -372,7 +376,7 @@ void ULDStatBar::FinishAllocationDraft(bool bCommit)
     }
     if(!bFits)
     {
-        if(Notify){Notify(TEXT("加点：没有提交：属性点已变化。"));}
+        TellRefusal(TEXT("加点：没有提交：属性点已变化。"));
         return;
     }
     for(int32 Index=0;Index<Points.Num();++Index){Queued[Index]+=Points[Index];}
@@ -381,7 +385,7 @@ void ULDStatBar::FinishAllocationDraft(bool bCommit)
 }
 bool ULDStatBar::Refund(int32 Index,int32 RequestedCount)
 {
-    const auto Refuse=[this](const FString& Why){if(Notify){Notify(FString(TEXT("退点："))+Why);}return false;};
+    const auto Refuse=[this](const FString& Why){TellRefusal(FString(TEXT("退点："))+Why);return false;};
     if(!Usable()){return Refuse(TEXT("属性数据同步中。"));}
     if(!Cells.IsValidIndex(Index)){return false;}
     if(!Gate.bCanRespec){return Refuse(Gate.RespecBlocked);}
@@ -443,13 +447,13 @@ void ULDStatBar::Flush(bool bIgnoreWindow)
     // funded by those refunded points goes out; cap each refund batch at MAX_uint8 (255) and retain any owned remainder.
     if(bHasNegative)
     {
-        if(!Gate.bCanRespec){if(Notify){Notify(FString(TEXT("退点："))+Gate.RespecBlocked);}DropWaiting();return;}
+        if(!Gate.bCanRespec){TellRefusal(FString(TEXT("退点："))+Gate.RespecBlocked);DropWaiting();return;}
         FLDBuildCommand Command;Command.Kind=ELDBuildCommandKind::Respec;
         for(int32 Index=0;Index<Cells.Num();++Index)
         {
             if(!StatOrder.IsValidIndex(Index)||Latest.StatPoints[Index].StatId!=FName(*StatOrder[Index]->Id))
             {
-                if(Notify){Notify(TEXT("退点：没有提交：属性数据与内容目录不一致。"));}
+                TellRefusal(TEXT("退点：没有提交：属性数据与内容目录不一致。"));
                 DropWaiting();return;
             }
             const int32 MaxOwned=LDHUD::StatPointsOf(Latest,Cells[Index].StatId);
@@ -482,13 +486,13 @@ void ULDStatBar::Flush(bool bIgnoreWindow)
     }
     if(bHasPositive)
     {
-        if(!Gate.bCanAllocate){if(Notify){Notify(FString(TEXT("加点："))+Gate.AllocateBlocked);}DropWaiting();return;}
+        if(!Gate.bCanAllocate){TellRefusal(FString(TEXT("加点："))+Gate.AllocateBlocked);DropWaiting();return;}
         FLDBuildCommand Command;Command.Kind=ELDBuildCommandKind::AllocatePoints;
         for(int32 Index=0;Index<Cells.Num();++Index)
         {
             if(!StatOrder.IsValidIndex(Index)||Latest.StatPoints[Index].StatId!=FName(*StatOrder[Index]->Id))
             {
-                if(Notify){Notify(TEXT("加点：没有提交：属性数据与内容目录不一致。"));}
+                TellRefusal(TEXT("加点：没有提交：属性数据与内容目录不一致。"));
                 DropWaiting();return;
             }
             const int32 SendCount=FMath::Clamp(Queued[Index],0,int32(MAX_uint8));
@@ -515,7 +519,7 @@ bool ULDStatBar::Send(FLDBuildCommand Command)
     {
         UE_LOG(LogLDUI,Error,TEXT("LD_STAT_SUBMIT_UNAVAILABLE The growth build entry is not connected to the stat bar."));
         DropWaiting();
-        if(Notify){Notify(TEXT("没有提交：成长入口不可用。"));}
+        TellRefusal(TEXT("没有提交：成长入口不可用。"));
         return false;
     }
     Command.ExpectedBuildRevision=Latest.BuildRevision;Command.CatalogDigest=Latest.CatalogDigest;
@@ -530,7 +534,7 @@ bool ULDStatBar::Send(FLDBuildCommand Command)
         if(PendingRequest==Expected){PendingRequest=0;}
         DropWaiting();
         const FString Why=LDHUD::GrowthReasonText(Reason);
-        if(Notify){Notify(PendingPrefix()+TEXT("没有提交：")+(Why.IsEmpty()?FString(TEXT("原因未知")):Why));}
+        TellRefusal(PendingPrefix()+TEXT("没有提交：")+(Why.IsEmpty()?FString(TEXT("原因未知")):Why));
         return false;
     }
     if(Answers==Before){PendingRequest=Request;}
@@ -550,10 +554,24 @@ void ULDStatBar::ShowFinal(const FLDBuildReceipt& Receipt)
         // A single-stat refund names what came back (a respec's own line, FB-04).
         if(Receipt.Kind==ELDBuildCommandKind::Respec&&Receipt.PointsRefunded>0&&Notify)
         {Notify(LDTerms::StatRefunded(Receipt.PointsRefunded,Receipt.UnspentPointsAfter));}
+        // An allocation names each stat it raised and what is left, like the refund's line.
+        if(Receipt.Kind==ELDBuildCommandKind::AllocatePoints&&Notify&&LatestContent)
+        {
+            const TArray<const FLDDemoStatDefinition*> Design=LatestContent->StatsInDesignOrder();
+            TArray<FString> Gains;
+            for(int32 Index=0;Index<Receipt.PointsSpent.Num()&&Index<Design.Num();++Index)
+            {
+                if(Receipt.PointsSpent[Index]==0||!Design[Index]){continue;}
+                const FString StatTitle=LDHUD::StatRow(*Design[Index],0,LatestContent).Name;
+                Gains.Add(FString::Printf(TEXT("%s +%d"),StatTitle.IsEmpty()?*Design[Index]->Id:*StatTitle,int32(Receipt.PointsSpent[Index])));
+            }
+            if(!Gains.IsEmpty())
+            {Notify(FString::Printf(TEXT("加点了 · %s，手上 %lld 属性点"),*FString::Join(Gains,TEXT("、")),Receipt.UnspentPointsAfter));}
+        }
         return;
     }
     DropWaiting();
-    if(Notify){Notify((Receipt.Kind==ELDBuildCommandKind::Respec?FString(TEXT("退点：")):FString(TEXT("加点：")))+LDHUD::BuildReceiptText(Receipt,LatestContent));}
+    TellRefusal((Receipt.Kind==ELDBuildCommandKind::Respec?FString(TEXT("退点：")):FString(TEXT("加点：")))+LDHUD::BuildReceiptText(Receipt,LatestContent));
 }
 // The pending entry clears exactly when the controller releases its in-flight request (like the storage's).
 void ULDStatBar::HandleSubmit(const FLDSubmitResult& Result)
@@ -566,7 +584,7 @@ void ULDStatBar::HandleSubmit(const FLDSubmitResult& Result)
     case ELDAdmissionStatus::AdmissionRejected:
         if(Result.bSequenceReserved){return;}
         PendingRequest=0;DropWaiting();
-        if(Notify){Notify(PendingPrefix()+TEXT("没有受理：")+LDHUD::GrowthReasonText(LDGrowthWire::Reason(Result.Reason)));}
+        TellRefusal(PendingPrefix()+TEXT("没有受理：")+LDHUD::GrowthReasonText(LDGrowthWire::Reason(Result.Reason)));
         return;
     case ELDAdmissionStatus::Final:
         if(Result.bHasBuildReceipt){ShowFinal(Result.BuildReceipt);return;}

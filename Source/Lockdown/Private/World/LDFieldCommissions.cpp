@@ -166,6 +166,7 @@ bool FLDFieldCommissionState::OnClear(FName CampId, const FGuid& ClearOwner, int
             else
             {
                 C.bEliteVoid = true;
+                C.EliteVoidBy = ClearOwner;
                 Out.Add({ELDCommissionEventKind::Lost, C.Contender, ELDCommissionRoute::Elite, CampId, ClearOwner, TEXT("stolen"), 0, 1});
             }
         }
@@ -185,6 +186,7 @@ bool FLDFieldCommissionState::OnClear(FName CampId, const FGuid& ClearOwner, int
                 else
                 {
                     C.bMidVoid = true;
+                    C.MidVoidBy = ClearOwner;
                     Out.Add({ELDCommissionEventKind::Lost, C.Contender, ELDCommissionRoute::Mid, CampId, ClearOwner, TEXT("stolen"),
                         C.MidDone(), 2});
                 }
@@ -238,7 +240,7 @@ void FLDFieldCommissionState::View(const FGuid& Contender, FLDCommissionView& Ou
     Out.EliteRewardXP = RewardXP(Segment, ELDCommissionRoute::Elite);
     Out.MidRewardXP = RewardXP(Segment, ELDCommissionRoute::Mid);
     Out.EndsAtT = EndAtMs;
-    const auto Add = [&Out](const FLDCommissionSlot& Slot, bool bElite, bool bVoid)
+    const auto Add = [&Out](const FLDCommissionSlot& Slot, bool bElite, bool bVoid, const FGuid& VoidBy)
     {
         FLDCommissionCampView& Camp = Out.Camps.AddDefaulted_GetRef();
         Camp.CampId = Slot.Camp.CampId;
@@ -246,11 +248,12 @@ void FLDFieldCommissionState::View(const FGuid& Contender, FLDCommissionView& Ou
         Camp.bElite = bElite;
         Camp.bDone = Slot.bDone;
         Camp.bVoid = bVoid;
+        Camp.VoidedBy = bVoid ? VoidBy : FGuid();
     };
-    if (C->Elite.IsSet()) { Add(C->Elite, true, C->bEliteVoid); }
+    if (C->Elite.IsSet()) { Add(C->Elite, true, C->bEliteVoid, C->EliteVoidBy); }
     for (const FLDCommissionSlot& Slot : C->Mid)
     {
-        if (Slot.IsSet()) { Add(Slot, false, C->bMidVoid); }
+        if (Slot.IsSet()) { Add(Slot, false, C->bMidVoid, C->MidVoidBy); }
     }
 }
 

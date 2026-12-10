@@ -343,7 +343,7 @@ void ALDGameMode::NoteContenderDamage(const FGuid& Attacker, const FGuid& Victim
     Objective.NoteArenaDamage(Attacker, DamageP2, GetFieldNowMs());
 }
 
-void ALDGameMode::OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtMs)
+void ALDGameMode::OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtMs, int64 RespawnAtMs)
 {
     using namespace LDGameModePacingDetail;
     const auto* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
@@ -364,7 +364,8 @@ void ALDGameMode::OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtM
     {
         LDFieldPacing::DrawCandidates(SeedOf(MatchContext.LedgerMatch, 0x5BA7), uint64(Contender.A ^ Contender.D) * 1315423911ull + Life,
             Registry->FieldSpawnAnchors(), Content.Parameters.SpawnChoiceCount, Choice.Candidates);
-        Choice.DeadlineMs = AtMs + Content.Parameters.SpawnChoiceMs;
+        // The choice stays open, and can be changed, until the body stands up (never shorter than LIFE.SpawnChoiceSec).
+        Choice.DeadlineMs = FMath::Max(AtMs + Content.Parameters.SpawnChoiceMs, RespawnAtMs);
     }
     // Spec §13: an opponent AI chooses at once.
     for (const auto& Pair : Contenders)

@@ -50,6 +50,8 @@ public:
     // delivery change is.
     bool SetNonAttack(uint8 Slot,bool bNonAttack);
     bool RerollCards(const FGuid& Offer);
+    // FB-07: the batch resolves without a card for CARDS.SkipPoints stat points (the reroll's rest/death window).
+    bool SkipCards(const FGuid& Offer);
     // Spec §3.13 rest shop (a stocked shop in a rest while the ring is open): buying a slot, the skill point and a refresh send
     // at once, paid in unspent stat points. Each refuses locally with the reason it toasts.
     bool BuyShopSlot(int32 Index);

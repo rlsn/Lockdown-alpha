@@ -2160,6 +2160,9 @@ bool FLDDemoVisionFullStatusBoundTest::RunTest(const FString& Parameters)
     { return Rows.ContainsByPredicate([Id](const FLDObservedStatus& Row) { return Row.StatusId == uint8(Id); }); };
     TestTrue(TEXT("Silence and burn are public on both kinds"), Has(ContenderAll, ELDDemoStatusId::Silence) && Has(ContenderAll, ELDDemoStatusId::Burn)
         && Has(CampAll, ELDDemoStatusId::Silence) && Has(CampAll, ELDDemoStatusId::Burn));
+    // PO 2026-12-09: taunt and the stored empowered basic are public on both kinds.
+    TestTrue(TEXT("Taunt and empowered are public on both kinds"), Has(ContenderAll, ELDDemoStatusId::Taunt) && Has(ContenderAll, ELDDemoStatusId::Empowered)
+        && Has(CampAll, ELDDemoStatusId::Taunt) && Has(CampAll, ELDDemoStatusId::Empowered));
     TestEqual(TEXT("The bound is exactly the most public statuses one unit can show at once"),
         FMath::Max(ContenderAll.Num(), CampAll.Num()), LDObservation::MaxStatuses);
 

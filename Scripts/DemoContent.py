@@ -980,6 +980,8 @@ def _validate_recipes(data):
     and the build cards a skill must hold, each at least its copies (a card with element choices may name the chosen element
     its copies must hold). Row order breaks specificity ties."""
     cards = {row["id"]: row for row in data["cards"]}
+    zone_interval = next((effect["interval"]["ms"] for row in data["cards"] if row["form"] == "build"
+                          for effect in row["effects"] if effect["op"] == "zone"), None)
     seen = set()
     signatures = set()
     for row in data["recipes"]:
@@ -1005,6 +1007,56 @@ def _validate_recipes(data):
         signature = (row["delivery"], frozenset((entry["card"], entry.get("element"), entry["copies"]) for entry in row["cards"]))
         require(signature not in signatures, "DuplicateId", identity, "an earlier recipe has the same delivery and cards")
         signatures.add(signature)
+        _validate_recipe_effects(row, cards, zone_interval)
+
+
+def _validate_recipe_effects(row, cards, zone_interval):
+    """What a completed recipe adds to its skill (LDSkillCraft::RecipeRows): build-card rows in the plain forms the composer
+    merges, free of cost. Its zone rows join the ground layer of one of its cards (layer_card): a zone payload joins that
+    card's zone, a zone of its own stands on a card without one. A ground_mark leaves the recipe's ground_element. The native
+    importer (Recipes) refuses the same rows."""
+    identity = row["id"]
+    effects = row["effects"]
+    ops = _effect_set(effects, identity)
+    require(ops <= FORM_OPS["build"] - {"craft_cost"}, "CardForm", identity, "a recipe adds build-card operations and costs nothing")
+    require(not ops & (BUILD_RIDER_OPS | {"pull"}), "MissingHandler", identity,
+            "a recipe adds no rider that needs a hit or a push of its own")
+    require(("ground_mark" in ops) == ("ground_element" in row), "CardElementChoice", identity,
+            "a recipe ground names its element and nothing else does")
+    layer = row.get("layer_card")
+    require(bool(ops & ({"zone"} | ZONE_PAYLOAD_OPS)) == (layer is not None), "InvalidReference", identity,
+            "a recipe's zone rows name the card whose ground they join, and only they do")
+    zone = next((effect for effect in effects if effect["op"] == "zone"), None)
+    if layer is not None:
+        require(layer in {entry["card"] for entry in row["cards"]}, "InvalidReference", identity,
+                "a recipe's layer card is one of its cards")
+        layer_zone = next((effect for effect in cards[layer]["effects"] if effect["op"] == "zone"), None)
+        require((zone is None) == (layer_zone is not None), "MissingHandler", identity,
+                "a recipe's zone payload joins its layer card's zone; a zone of its own stands on a layer without one")
+        zone = zone or layer_zone
+        require(zone is not None and bool(ops & ZONE_PAYLOAD_OPS), "MissingHandler", identity,
+                "a recipe's zone carries a payload")
+    for effect in effects:
+        op = effect["op"]
+        if op == "zone":
+            require(effect["delay"]["ms"] == 0 and effect["count"] * effect["interval"]["ms"] == effect["duration"]["ms"],
+                    "ObjectShape", identity, "a build card's effect takes the plain form the composer merges")
+            require(zone_interval is None or effect["interval"]["ms"] == zone_interval, "InvalidTiming", identity,
+                    "build card zones pulse at one interval")
+        elif op == "zone_burn":
+            require(effect["interval"]["ms"] == zone["interval"]["ms"], "ObjectShape", identity,
+                    "a build card's effect takes the plain form the composer merges")
+        fields = _CARD_MAGNITUDES.get(op)
+        if fields is not None:
+            require(all(quantity(effect[key]) > 0 for key in fields), "IneffectiveEffect", identity,
+                    f"{op} needs positive {', '.join(fields)}")
+        if op in BUILD_PAYLOAD_OPS:
+            _validate_active_effect(effect, identity)
+        if op == "tether":
+            require(0 < quantity(effect["length"]) < quantity(effect["break"]), "NumericDomain", identity,
+                    "a tether breaks beyond its length")
+        if op in ("push_transfer", "push_rebound", "low_hp_amp"):
+            require(0 < quantity(effect["ratio"]) <= 1, "NumericDomain", identity, "a push share is a positive part")
 
 
 def ability_vocab(ability):
@@ -1077,7 +1129,7 @@ def validate_definitions(data, ids):
     for ability in data["abilities"]:
         ability["vocab"] = ability_vocab(ability)
 
-    for row in (*data["abilities"], *data["cards"]):
+    for row in (*data["abilities"], *data["cards"], *data["recipes"]):
         for effect in all_effects(row):
             effect["opcode"] = ids["effect_ops"][effect["op"]]
             _validate_effect_fields(effect, row["id"])
@@ -1510,7 +1562,7 @@ def _validate_build_envelope(data):
                            "COMBAT.ReactionBase")
     checked_add(reaction, checked_mul(max_ap, params["COMBAT.ReactionAPRatio"]["bp"], "COMBAT.ReactionAPRatio") // 10000,
                 "COMBAT.ReactionAPRatio")
-    for row in (*data["abilities"], *data["cards"]):
+    for row in (*data["abilities"], *data["cards"], *data["recipes"]):
         for effect in all_effects(row):
             base = effect["base"]["p2"] if "base" in effect else 0
             base = grow(base, row["id"])

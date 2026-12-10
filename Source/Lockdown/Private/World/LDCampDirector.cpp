@@ -129,6 +129,7 @@ bool ALDCampDirector::FreezeForRest(bool bTraining, const FLDGameplayWritePermit
     // #198 outer §5: the rest that reaches the Boss's leave instant (R3 at T=540) ends its stay before anything freezes.
     if (!LeaveBossIfDue(Permit, Error)) { return false; }
     // The field's aggro never carries into the rest.
+    Boss.Music = {};
     State.ForgetTargetsForRest(Mode->GetAuthorityNowSeconds());
     Returns.Reset();
     RestTrainees.Reset();
@@ -1066,7 +1067,7 @@ bool ALDCampDirector::OnCombatHostileContact(const FLDCombatHostileContact& Fact
     {
         int64 AtMs = 0;
         if (!LDMatchLifecycle::DeadlineFromSeconds(Fact.OccurredAtSeconds, 0, AtMs, Error)) { return false; }
-        Boss.NoteAttack(Fact.SourceBody, AtMs);
+        Boss.NoteAttack(Fact.SourceBody, AtMs, Fact.bDamaging);
         Error.Reset();
         return true;
     }
@@ -1660,6 +1661,25 @@ void ALDCampDirector::EndMatch()
     PreparedFieldSegment = 0;
     State.End();
     Content.Reset();
+}
+
+FLDBossMusicView ALDCampDirector::BossMusicView(int64 NowMs, const FVector& Listener) const
+{
+    FLDBossMusicView Out;
+    if (Boss.Phase == ELDBossPhase::Alive && !bRestFrozen && Boss.Music.IsPlayingAt(NowMs))
+    {
+        if (const ALDCampMemberCharacter* Body = Bodies.FindRef(Boss.EntityId).Get())
+        {
+            if (!Listener.ContainsNaN()
+                && FVector::DistSquared(Listener, Body->GetActorLocation()) < FMath::Square(FLDBossMusicView::OuterRadiusCm))
+            {
+                Out = Boss.Music;
+                Out.Generation = State.GetMatch().Generation;
+                Out.PositionCm = Body->GetActorLocation();
+            }
+        }
+    }
+    return Out;
 }
 
 bool ALDCampDirector::AppendObservedFacts(const FLDMatchContext& Match, const FLDCombatBodyRef& Body,

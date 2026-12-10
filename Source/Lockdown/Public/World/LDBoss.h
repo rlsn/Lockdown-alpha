@@ -76,6 +76,7 @@ struct LOCKDOWN_API FLDBossState
     int64 DownAtMs = 0;
     // The field instant it really appeared (earlier than AppearAtMs() when summoned by 老板巡街); 0 while pending.
     int64 AppearedAtMs = 0;
+    FLDBossMusicView Music;
 
     bool IsActive() const { return Rules.IsValid() && EntityId.IsValid(); }
     int64 AppearAtMs() const { return Rules.StartedAtMs + Rules.AppearAtMs; }
@@ -95,7 +96,7 @@ struct LOCKDOWN_API FLDBossState
     // Pending -> Alive with the core's registered body; false when not due or already spawned.
     bool Spawned(const FLDCombatBodyRef& Ref, int64 NowMs, bool bSummoned = false);
     // A committed hostile contact from a contender body; refreshes that body's memory.
-    void NoteAttack(const FLDCombatBodyRef& Source, int64 AtMs);
+    void NoteAttack(const FLDCombatBodyRef& Source, int64 AtMs, bool bDamaging = false);
     // Alive -> Down once; false for a duplicate or another body.
     bool Died(const FLDCombatBodyRef& Ref, const FGuid& Killer, int64 AtMs);
     // Pending or Alive -> Left once at or after the leave instant; false otherwise. No killer, no reward.

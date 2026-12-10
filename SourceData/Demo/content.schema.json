@@ -98,7 +98,7 @@
         "REWARD.AssistWindowSec", "REWARD.AssistXPRatio", "REWARD.LevelGapXPStep", "REWARD.LevelGapXPMin", "REWARD.LevelGapXPMax",
         "AI.RetreatHPRatio", "AI.ResumeFarmHPRatio", "AI.HighCampEntryHPRatio", "AI.HighCampReserveHPRatio", "AI.LowCampReserveHPRatio",
         "AI.CaptureReactionBudgetSec", "AI.DecisionIntervalSec", "AI.RetryPolicy.MaxAttempts",
-        "AI.RetryPolicy.InitialBackoffSec", "AI.RetryPolicy.MaxBackoffSec", "AI.ExploreRevisitIntervalSec", "AI.EngagementBudgetSec", "AI.LeaderHuntMaxLevelGap", "AI.DodgeChance", "AI.EnemyGroundPathCost", "AI.CardVocabScore", "AI.CardSkipChance", "AI.BreakoutChance", "AI.BreakoutCardScore", "AI.XPBonus", "AI.ObjectiveEntryHPRatio", "AI.OrbDetourMissingRatio", "AI.ObjectiveReachCm",
+        "AI.RetryPolicy.InitialBackoffSec", "AI.RetryPolicy.MaxBackoffSec", "AI.ExploreRevisitIntervalSec", "AI.EngagementBudgetSec", "AI.LeaderHuntMaxLevelGap", "AI.DodgeChance", "AI.EnemyGroundPathCost", "AI.CardVocabScore", "AI.RecipeScore", "AI.CardSkipChance", "AI.BreakoutChance", "AI.BreakoutCardScore", "AI.XPBonus", "AI.ObjectiveEntryHPRatio", "AI.OrbDetourMissingRatio", "AI.ObjectiveReachCm",
         "COMBAT.BreachPerStack", "COMBAT.BreachMaxStacks", "COMBAT.BreachSec",
         "COMBAT.BurnPerSec", "COMBAT.BurnAPRatioPerSec", "COMBAT.BurnTickSec", "COMBAT.BurnSec", "COMBAT.BurnMaxStacks",
         "MILESTONE.StockpileShieldMaxHPRatio", "MILESTONE.DamagedMomentumRatio", "MILESTONE.DamagedMomentumIntervalSec", "MILESTONE.FinisherHPRatio", "MILESTONE.ScoutRefreshSec", "MILESTONE.LeashRegainRatio", "MILESTONE.ReclaimSec", "MILESTONE.LayersCapBaseRatio", "MILESTONE.LayersCapPerResistRatio", "MILESTONE.LayersCapMaxRatio", "MILESTONE.InstallmentSecPerMomentum", "MILESTONE.MileageDistanceCm", "MILESTONE.MileageCooldownCutSec", "MILESTONE.TakeoverSprayRatio", "MILESTONE.HoldShieldMaxHPRatio", "MILESTONE.PickpocketStacks", "MILESTONE.PickpocketWindowSec", "MILESTONE.PickpocketRegrabSec", "MILESTONE.GhostDelaySec",
@@ -311,7 +311,7 @@
         "AI.CaptureReactionBudgetSec": {"$ref": "#/$defs/positive_sec"}, "AI.DecisionIntervalSec": {"$ref": "#/$defs/positive_sec"},
         "AI.RetryPolicy.MaxAttempts": {"$ref": "#/$defs/positive_count"}, "AI.RetryPolicy.InitialBackoffSec": {"$ref": "#/$defs/positive_sec"},
         "AI.RetryPolicy.MaxBackoffSec": {"$ref": "#/$defs/positive_sec"}, "AI.ExploreRevisitIntervalSec": {"$ref": "#/$defs/positive_sec"}, "AI.EngagementBudgetSec": {"$ref": "#/$defs/positive_sec"}, "AI.DodgeChance": {"$ref": "#/$defs/probability"},
-        "AI.EnemyGroundPathCost": {"$ref": "#/$defs/multiplier"}, "AI.CardVocabScore": {"$ref": "#/$defs/positive_count"}, "AI.LeaderHuntMaxLevelGap": {"$ref": "#/$defs/count"}, "AI.BreakoutChance": {"$ref": "#/$defs/probability"}, "AI.XPBonus": {"$ref": "#/$defs/probability"},
+        "AI.EnemyGroundPathCost": {"$ref": "#/$defs/multiplier"}, "AI.CardVocabScore": {"$ref": "#/$defs/positive_count"}, "AI.RecipeScore": {"$ref": "#/$defs/positive_count"}, "AI.LeaderHuntMaxLevelGap": {"$ref": "#/$defs/count"}, "AI.BreakoutChance": {"$ref": "#/$defs/probability"}, "AI.XPBonus": {"$ref": "#/$defs/probability"},
         "AI.CardSkipChance": {"$ref": "#/$defs/probability"},
         "AI.ObjectiveEntryHPRatio": {"$ref": "#/$defs/probability"}, "AI.OrbDetourMissingRatio": {"$ref": "#/$defs/probability"}, "AI.ObjectiveReachCm": {"$ref": "#/$defs/cm"},
         "AI.BreakoutCardScore": {"$ref": "#/$defs/positive_count"},
@@ -467,7 +467,7 @@
       }
     },
     "cards": {"type": "array", "minItems": 1, "maxItems": 160, "items": {"$ref": "#/$defs/card"}},
-    "recipes": {"type": "array", "minItems": 0, "maxItems": 64, "items": {"type": "object", "additionalProperties": false, "required": ["id", "delivery", "cards"], "properties": {"id": {"$ref": "#/$defs/id"}, "delivery": {"enum": ["any", "GroundPoint", "DirectionProjectile", "Unit", "Self"]}, "cards": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "object", "additionalProperties": false, "required": ["card", "copies"], "properties": {"card": {"$ref": "#/$defs/id"}, "copies": {"type": "integer", "minimum": 1, "maximum": 6}, "element": {"$ref": "#/$defs/element"}}}}}}},
+    "recipes": {"type": "array", "minItems": 0, "maxItems": 64, "items": {"type": "object", "additionalProperties": false, "required": ["id", "delivery", "cards", "effects"], "properties": {"id": {"$ref": "#/$defs/id"}, "delivery": {"enum": ["any", "GroundPoint", "DirectionProjectile", "Unit", "Self"]}, "cards": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "object", "additionalProperties": false, "required": ["card", "copies"], "properties": {"card": {"$ref": "#/$defs/id"}, "copies": {"type": "integer", "minimum": 1, "maximum": 6}, "element": {"$ref": "#/$defs/element"}}}}, "layer_card": {"$ref": "#/$defs/id"}, "ground_element": {"$ref": "#/$defs/element"}, "effects": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/effect"}}}}},
     "camps": {
       "type": "object", "additionalProperties": false, "required": ["monsters", "placements"],
       "properties": {

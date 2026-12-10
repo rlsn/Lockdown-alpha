@@ -595,6 +595,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         Contact.SourceBody=Hit.SourceBody;
         Contact.CreditOwner=Hit.CreditOwner;
         Contact.OccurredAtSeconds=Mode->GetAuthorityNowSeconds();
+        Contact.bDamaging=Damage.DamageP2>0;
     }
     MarkViewChanged(Hit.Target.Victim.EntityId);
     // Spec §10.3: the open arena counts contender-on-contender damage dealt inside it.
@@ -1627,6 +1628,10 @@ bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& B
         TArray<FLDDamageSample> Readable=Body.DamageLog;
         LDDamageRecap::HideUnreadableSetters(Readable,Mode->GetAuthorityNowMs(),Death.RecapWindowMs,Body.Victim.EntityId,Death.Assisters);
         LDDamageRecap::Summarize(Readable,Mode->GetAuthorityNowMs(),Death.RecapWindowMs,Death.Recap);
+        // ST-03: the same window as a timeline of hits and controls received.
+        LDDamageRecap::Timeline(Body.DamageLog,Body.ControlLog,Mode->GetAuthorityNowMs(),Death.RecapWindowMs,Body.Victim.EntityId,
+            Death.Assisters,Death.RecapHits,Death.RecapControls);
+        Death.RecapMaxHealthP2=Body.Resources.MaxHpP2;
         // The fatal cast's composition, for the dead player alone: the killer's crafted skill and its installed build cards.
         if (Hit.Source.Kind==ELDCombatSourceKind::Learned && Hit.SourceBody.Victim.Kind==ELDVictimKind::Contender
             && Hit.CreditOwner.IsValid() && Hit.CreditOwner!=Death.VictimContender)

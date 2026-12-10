@@ -584,6 +584,71 @@ const FLDDemoRecipeDefinition* LDSkillCraft::MatchRecipe(TConstArrayView<FLDDemo
     return Best;
 }
 
+int32 LDSkillCraft::RecipeMissing(const FLDDemoRecipeDefinition& Recipe, ELDDemoTargetMode Delivery, TConstArrayView<FName> Installed,
+    TConstArrayView<ELDDemoElement> Elements)
+{
+    if (!Recipe.bAnyDelivery && Recipe.Delivery!=Delivery) { return INDEX_NONE; }
+    int32 Missing=0;
+    for (const FLDDemoRecipeCard& Card : Recipe.Cards)
+    {
+        int32 Held=0;
+        for (int32 Index=0; Index<Installed.Num(); ++Index)
+        {
+            const ELDDemoElement Chosen=Elements.IsValidIndex(Index) ? Elements[Index] : ELDDemoElement::None;
+            Held+=Installed[Index]==Card.Card && (Card.Element==ELDDemoElement::None || Card.Element==Chosen) ? 1 : 0;
+        }
+        Missing+=FMath::Max(0,Card.Copies-Held);
+    }
+    return Missing;
+}
+
+const FLDDemoRecipeDefinition* LDSkillCraft::SkillRecipe(const FLDAttributeProjection& Projection, FName Active,
+    const FLDDemoContentDefinitions& Content, ELDDemoTargetMode Delivery, uint8* OutLevel)
+{
+    if (Content.Recipes.IsEmpty() || Active.IsNone()) { return nullptr; }
+    TArray<FName, TInlineAllocator<16>> Ids;
+    TArray<ELDDemoElement, TInlineAllocator<16>> Elements;
+    uint8 Level=MAX_uint8;
+    for (const FLDInstalledCardTerm& Term : Projection.InstalledCards)
+    {
+        if (Term.TargetKind!=ELDCardTargetKind::Skill || Term.Active!=Active) { continue; }
+        Ids.Add(Term.CardId);
+        Elements.Add(Term.Element);
+        Level=FMath::Min(Level,Term.Level);
+    }
+    if (Ids.Num()<2) { return nullptr; }
+    const FLDDemoRecipeDefinition* Recipe=MatchRecipe(Content.Recipes,Delivery,Ids,Elements);
+    if (Recipe && OutLevel) { *OutLevel=Level; }
+    return Recipe;
+}
+
+bool LDSkillCraft::RecipeRowActs(ELDDemoTargetMode Delivery, const FLDDemoEffectDefinition& Row)
+{
+    // blink_back needs somewhere to return to (the anchor a card asks for with requires): a recipe has no requires, so its
+    // row acts only where the delivery itself always leaves one, a flight.
+    if (Row.GetOp()==ELDDemoEffectOp::BlinkBack && Delivery!=ELDDemoTargetMode::DirectionProjectile) { return false; }
+    return !IsPayloadOp(Row.GetOp()) || DeliversEffect(Delivery,Row);
+}
+
+bool LDSkillCraft::RecipeRows(const FLDDemoRecipeDefinition& Recipe, ELDDemoTargetMode Delivery, int64 PerLevelBp, uint8 Level,
+    TArray<FLDDemoEffectDefinition>& Out)
+{
+    Out.Reset();
+    const int64 Factor=LDSkillGrowth::FactorBp(PerLevelBp,FMath::Max<uint8>(Level,1));
+    for (const FLDDemoEffectDefinition& Authored : Recipe.Effects)
+    {
+        if (!RecipeRowActs(Delivery,Authored)) { continue; }
+        FLDDemoEffectDefinition& Row=Out.AddDefaulted_GetRef();
+        if (Factor<=0 || !LDSkillGrowth::GrowEffect(Authored,Factor,Row))
+        {
+            Out.Reset();
+            return false;
+        }
+        if (Row.GetOp()==ELDDemoEffectOp::GroundMark) { Row.Element=Recipe.GroundElement; }
+    }
+    return true;
+}
+
 bool LDSkillCraft::Castable(const FLDDemoAbilityValues& Blank, TConstArrayView<const FLDDemoCardDefinition*> Cards,
     int64 MaxMomentumP2, int64& OutCostP2, int64 CostShareBp)
 {
@@ -1053,6 +1118,25 @@ bool LDSkillCraft::Compose(const FLDAttributeProjection& Projection, FName Activ
         {
             Error=FString::Printf(TEXT("%s on %s: %s"),*Term.CardId.ToString(),*Active.ToString(),*Error);
             return false;
+        }
+    }
+    // The recipe the cards complete adds its payload rows once (its modifier rows reach their handlers through
+    // CollectCardEffects). Recipes are free and never refuse a card: rows that do not merge leave the skill as its cards made it.
+    uint8 RecipeLevel=0;
+    if (const FLDDemoRecipeDefinition* Recipe=SkillRecipe(Projection,Active,Content.Get(),Mode,&RecipeLevel))
+    {
+        TArray<FLDDemoEffectDefinition> Rows;
+        if (RecipeRows(*Recipe,Mode,PerLevelBp,RecipeLevel,Rows))
+        {
+            Rows.RemoveAll([](const FLDDemoEffectDefinition& Row) { return !IsPayloadOp(Row.GetOp()); });
+            FLDDemoAbilityValues Merged=Values;
+            int64 MergedWindupMs=WindupMs;
+            FString Unmerged;
+            if (!Rows.IsEmpty() && AddCopy(Mode,Rows,Merged,MergedWindupMs,Unmerged,Recipe->LayerCard))
+            {
+                Values=MoveTemp(Merged);
+                WindupMs=MergedWindupMs;
+            }
         }
     }
     if (Projection.NonAttackActives.Contains(Active)) { ApplyNonAttack(Content.Get().Parameters.NonAttack,Values); }

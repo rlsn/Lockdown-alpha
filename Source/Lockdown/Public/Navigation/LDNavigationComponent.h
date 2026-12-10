@@ -380,7 +380,8 @@ private:
     // Reject says why it must close in (OutOfRange/Blocked) or wait (Busy).
     bool TryNavCast(ALDGameMode& Mode, const FLDCombatActionRequest& Request, const FLDGameplayWritePermit& Permit,
         bool& bRetry, ELDCombatReject& Reject, FString& Error);
-    // CastPoint: walks toward the aimed point and casts once it lies within reach.
+    // CastPoint: walks toward the aimed point and casts once it lies within reach, or from the end of its walk toward the
+    // point when no complete path leads into reach (CB-03).
     bool AdvanceCastPoint(ALDGameMode& Mode, ALDCharacter& Body, const FLDGameplayWritePermit& Permit, FString& Error);
     FVector AvoidObservedRestBodies(const ALDCharacter& Body, const FVector& Waypoint, const FVector& Preferred,
         const FLDWorldView& View, const FGuid& Self) const;

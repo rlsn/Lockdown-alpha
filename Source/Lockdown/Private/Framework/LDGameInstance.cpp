@@ -87,6 +87,14 @@ namespace
             + (Type == ETravelFailure::PendingNetGameCreateFailure ? TEXT("。核对房主地址，确认房主还开着房间，再加入一次。")
                 : Type == ETravelFailure::PackageVersion ? TEXT("。换成和房主同一个版本再加入。") : TEXT("。再试一次；还不行就重启游戏。"));
     }
+
+    // A start that reaches no screen at all says why in a system dialog before the process ends; an unattended run
+    // (automation, commandlets, CI, -nullrhi) only logs.
+    void ShowFatalStart(const FString& Reason)
+    {
+        if (FApp::IsUnattended() || IsRunningCommandlet() || GIsAutomationTesting || !FApp::CanEverRender()) { return; }
+        FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *(FString(TEXT("游戏没能启动：")) + Reason), FApp::GetProjectName());
+    }
 }
 
 void ULDGameInstance::RecordEntryRejectionBeforeWorld(const FString& URL, const FString& Reason)
@@ -106,6 +114,7 @@ void ULDGameInstance::StartGameInstance()
     if (!Engine || !Engine->IsA<ULDGameEngine>() || !WorldContext)
     {
         UE_LOG(LogLDMatch, Error, TEXT("LD_DEMO_ENTRY_REJECTED Missing configured Demo game engine or world context."));
+        ShowFatalStart(TEXT("游戏引擎配置缺失。重新安装游戏后再试。"));
         FPlatformMisc::RequestExitWithStatus(false, 1);
         return;
     }
@@ -120,6 +129,7 @@ void ULDGameInstance::StartGameInstance()
         if (Recovery != EBrowseReturnVal::Success)
         {
             UE_LOG(LogLDMatch, Error, TEXT("LD_DEMO_FRONTEND_RECOVERY_FAILED %s"), *RecoveryError);
+            ShowFatalStart(FString::Printf(TEXT("主菜单加载失败（%s）。重新安装游戏后再试。"), *RecoveryError));
             FPlatformMisc::RequestExitWithStatus(false, 1);
             return;
         }

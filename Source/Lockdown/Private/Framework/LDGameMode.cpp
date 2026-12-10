@@ -126,7 +126,7 @@ void ALDGameMode::PreLogin(const FString& Options,const FString& Address,const F
 #endif
     const bool bResume=UGameplayStatics::ParseOption(Options,TEXT("LDReconnect"))==TEXT("1");
     if (bRoomTravelPending || (IsVFXTestMode() && !bResume))
-    { ErrorMessage=MakeJoinRefusal(JoinRefusal::MatchAlreadyStarted,TEXT("请在大厅加入并准备后一起进入测试场。")); return; }
+    { ErrorMessage=MakeJoinRefusal(JoinRefusal::MatchAlreadyStarted,TEXT("请在房间里准备后一起进入测试场。")); return; }
     if (!bResume && bPracticeRoomSelected && Contenders.Num() >= LDMatchLifecycle::VFXMaxPlayers)
     { ErrorMessage=MakeJoinRefusal(JoinRefusal::RoomFull,TEXT("特效测试最多容纳三名真人。")); return; }
     bool bHasResume=false;

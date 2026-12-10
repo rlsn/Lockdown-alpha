@@ -1,4 +1,5 @@
 #include "Vision/LDWorldViewRelay.h"
+#include "Net/UnrealNetwork.h"
 #include "Audio/LDAudioSubsystem.h"
 #include "Audio/LDAudioFeel.h"
 #include "UI/LDBroadcastStyle.h"
@@ -812,8 +813,7 @@ void ALDObservedGroundProxy::Present(double AtServerSec)
         Impacts && bShown && ParticleScale >= 0.f && Impacts->LocalEffectScale() != ParticleScale) { ShowParticles(); }
     if (!bShown) { return; }
     const double Left = FMath::Clamp((ExpiresAtServerSec - AtServerSec) / LifeSeconds, 0., 1.);
-    // Miasma emits across the observed shape through expiry.
-    // The other ground systems fade over the last third and use an inscribed disc for shaped ground.
+    // Miasma and fire use the observed footprint. The other systems use an inscribed disc for shaped ground.
     if (ULDImpactFxSubsystem* Impacts = GetWorld() ? GetWorld()->GetSubsystem<ULDImpactFxSubsystem>() : nullptr;
         Impacts && ULDImpactFxSubsystem::GroundSystem(Shown.Kind) != LDSliceVfx::ESystem::Count)
     {
@@ -821,9 +821,9 @@ void ALDObservedGroundProxy::Present(double AtServerSec)
         FVector Offset = FVector::ZeroVector;
         FVector4 Layout(0, 0, 0, 0);
         const bool bMiasma = Shown.Kind == uint8(ELDGroundStateKind::Miasma);
-        if (bMiasma)
+        if (bMiasma || Shown.Kind == uint8(ELDGroundStateKind::Fire))
         {
-            if (Left <= 0.) { Impacts->FinishMiasma(*this); }
+            if (bMiasma && Left <= 0.) { Impacts->FinishMiasma(*this); }
             const FVector Axis = Shown.Shape == ELDObservedGroundShape::Band ? GetActorForwardVector() * Shown.ExtentCm : FVector::ZeroVector;
             Layout = FVector4(Axis.X, Axis.Y, Shown.Shape == ELDObservedGroundShape::Sector ? FMath::DegreesToRadians(.5 * Shown.ExtentCm) : 0.,
                 FMath::DegreesToRadians(GetActorRotation().Yaw));
@@ -1517,6 +1517,18 @@ ALDWorldViewRelay::ALDWorldViewRelay()
     bAlwaysRelevant = false;
     SetNetUpdateFrequency(10);
     PrimaryActorTick.bCanEverTick = true;
+}
+
+void ALDWorldViewRelay::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME_CONDITION(ALDWorldViewRelay, BossMusic, COND_OwnerOnly);
+}
+
+void ALDWorldViewRelay::PublishBossMusic(const FLDBossMusicView& View)
+{
+    check(HasAuthority());
+    BossMusic = View;
 }
 
 void ALDWorldViewRelay::FreezeForWorldTeardown()

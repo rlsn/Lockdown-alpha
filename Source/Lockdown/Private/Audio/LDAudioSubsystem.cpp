@@ -119,7 +119,11 @@ void ULDAudioSubsystem::Deinitialize()
 
 void ULDAudioSubsystem::HandleWorldReady(UWorld* World)
 {
-    if (World && World->GetGameInstance() == GetGameInstance()) { PushVolume(World); }
+    if (World && World->GetGameInstance() == GetGameInstance())
+    {
+        SetBossMusic({});
+        PushVolume(World);
+    }
 }
 
 bool ULDAudioSubsystem::PushVolume(UWorld* World)
@@ -391,6 +395,7 @@ UAudioComponent* ULDAudioSubsystem::StartBed(ELDAudioCue Cue)
 
 void ULDAudioSubsystem::StopMusic()
 {
+    SetBossMusic({});
     for (UAudioComponent* Component : FadingMusic) { if (Component) { Component->Stop(); } }
     FadingMusic.Reset();
     if (MusicComponent) { MusicComponent->Stop(); }
@@ -421,7 +426,7 @@ bool ULDAudioSubsystem::SetMusic(const FLDMusicRequest& Request)
     if (Sound)
     {
         // Persisting across level transitions lets the menu loop carry on from the main menu into the lobby and back.
-        MusicComponent = UGameplayStatics::CreateSound2D(World, Sound, 1.f, 1.f, StartSec, nullptr, true, false);
+        MusicComponent = UGameplayStatics::CreateSound2D(World, Sound, BackgroundMusicGain, 1.f, StartSec, nullptr, true, false);
         if (!MusicComponent)
         {
             UE_LOG(LogLDContent, Warning, TEXT("LD_AUDIO_MUSIC_UNAVAILABLE %s could not start."), *LDAudio::MusicTrackId(Request.Track));
@@ -431,5 +436,65 @@ bool ULDAudioSubsystem::SetMusic(const FLDMusicRequest& Request)
     }
     UE_LOG(LogLDContent, Display, TEXT("LD_AUDIO_MUSIC from=%s to=%s start=%.2f"), *LDAudio::MusicTrackId(Previous),
         *LDAudio::MusicTrackId(Request.Track), StartSec);
+    return true;
+}
+
+void ULDAudioSubsystem::ApplyMusicDuck(float BossGain)
+{
+    const float Gain = FMath::Lerp(1.f, .25f, BossGain);
+    if (Gain == BackgroundMusicGain) { return; }
+    BackgroundMusicGain = Gain;
+    if (MusicComponent) { MusicComponent->SetVolumeMultiplier(Gain); }
+    for (UAudioComponent* Component : FadingMusic) { if (Component) { Component->SetVolumeMultiplier(Gain); } }
+}
+
+bool ULDAudioSubsystem::SetBossMusic(const FLDBossMusicRequest& Request)
+{
+    if (!FMath::IsFinite(Request.Gain) || !FMath::IsFinite(Request.StartSec) || Request.Gain < 0.f || Request.Gain > 1.f
+        || Request.StartSec < 0.f || (Request.Gain > 0.f && (!Request.Generation || Request.StartedAtMs <= 0)))
+    {
+        UE_LOG(LogLDContent, Warning, TEXT("LD_AUDIO_BOSS_REJECTED Invalid proximity music request."));
+        return false;
+    }
+    UAudioComponent* Playing = BossMusicComponent.Get();
+    const bool bSame = Request.Generation == BossMusicGeneration && Request.StartedAtMs == BossMusicStartedAtMs;
+    if (Playing && (Request.Gain == 0.f || !bSame))
+    {
+        Playing->Stop();
+        BossMusicComponent.Reset();
+        Playing = nullptr;
+        if (bEventLog) { UE_LOG(LogLDContent, Display, TEXT("LD_AUDIO_BOSS_STOP")); }
+    }
+    if (Request.Gain == 0.f)
+    {
+        BossMusicGeneration = 0;
+        BossMusicStartedAtMs = 0;
+        ApplyMusicDuck(0.f);
+        return true;
+    }
+    if (!Playing || !Playing->IsPlaying())
+    {
+        ApplyMusicDuck(0.f);
+        UWorld* World = ReadyWorld(TEXT("BossCombat"));
+        if (!World) { return false; }
+        USoundWave* Sound = MusicSounds[int32(ELDMusicTrack::BossCombat)];
+        const float StartSec = FMath::Fmod(Request.StartSec, Sound->Duration);
+        Playing = UGameplayStatics::SpawnSound2D(World, Sound, Request.Gain, 1.f, StartSec, nullptr, false, true);
+        if (!Playing)
+        {
+            UE_LOG(LogLDContent, Warning, TEXT("LD_AUDIO_BOSS_UNAVAILABLE BossCombat could not start."));
+            return false;
+        }
+        BossMusicComponent = Playing;
+        BossMusicGeneration = Request.Generation;
+        BossMusicStartedAtMs = Request.StartedAtMs;
+        if (bEventLog)
+        {
+            UE_LOG(LogLDContent, Display, TEXT("LD_AUDIO_BOSS_START generation=%u since_ms=%lld start=%.3f gain=%.3f"),
+                Request.Generation, Request.StartedAtMs, StartSec, Request.Gain);
+        }
+    }
+    Playing->SetVolumeMultiplier(Request.Gain);
+    ApplyMusicDuck(Request.Gain);
     return true;
 }
