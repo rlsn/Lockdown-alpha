@@ -912,6 +912,9 @@ bool ALDCombatDirector::StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor,
     Leaps.RemoveAll([&Ref](const FLDCombatLeap& Row) { return Row.Body==Ref; });
     Move->StopMovementImmediately();
     Move->SetMovementMode(MOVE_Flying);
+    // A return takes off after the landing's rebase; its airborne support must continue that stream too.
+    if (ALDGameMode* Mode=Core(); Mode && !Mode->RebaseBodyMotion(Ref,NowMs,ELDCommitPhase::Effects,Error))
+    { Error=TEXT("Leap: ")+Error; return false; }
     FLDCombatLeap& Arc=Leaps.AddDefaulted_GetRef();
     Arc.Body=Ref;
     Arc.From=FootOf(Actor);
