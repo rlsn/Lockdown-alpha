@@ -4244,11 +4244,11 @@
           "op": "bleed",
           "base": {
             "unit": "points",
-            "value": 4
+            "value": 5
           },
           "ad_ratio": {
             "unit": "ratio",
-            "value": 0.04
+            "value": 0.06
           },
           "ticks": 4,
           "interval": {
@@ -8882,7 +8882,7 @@
       "name_key": "build_bleed.name",
       "name_text": "慢慢疼",
       "description_key": "build_bleed.description",
-      "description_text": "普攻命中时，挂一层流血，身上已有的流血重新计时；同一人身上最多叠几层。",
+      "description_text": "普攻每打中一下挂一层流血，每层自己跳完；攻速越快身上层数越多，攻击力越高每层越疼。",
       "icon_id": "icon_build_bleed"
     },
     {

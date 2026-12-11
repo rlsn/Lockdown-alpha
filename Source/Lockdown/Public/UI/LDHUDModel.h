@@ -1318,7 +1318,7 @@ namespace LDHUD
     // empty for any other card or one with neither.
     LOCKDOWN_API FString CardTermsLine(const FLDDemoContentDefinitions* Content,FName Card);
     // A card's live formulas for its hover card: each scaled amount as its total = base + stat shares with the stats' current
-    // values ("流血总伤害 29 = 20 + 20% 攻击力 (44) · 分 4 跳，每 1s"), a burn's per-layer rate and a damage-to-shield share with
+    // values ("流血每层每跳 29 = 20 + 20% 攻击力 (44) · 分 4 跳，每 1s"), a burn's per-layer rate and a damage-to-shield share with
     // its live cap; Copies (installed or after the install) add as the craft merge does. Stack: a line naming the copies
     // when there are more than one; empty otherwise. NonAttack: the delivery target of a 非攻击 place (null: an attack place);
     // its terms apply as in CraftTerms (damage zeroed with one line saying so, then the delivery's compensation).

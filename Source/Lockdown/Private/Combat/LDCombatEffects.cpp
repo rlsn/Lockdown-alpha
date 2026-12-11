@@ -371,22 +371,18 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     }
     if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && Hit.CastLedger
         && Hit.CastLedger->Route(ELDDemoEffectOp::Tab)) { WithholdTab(Hit,*Body,NowMs,Damage.DamageP2); }
-    // A bleed card's layer on a body that took the punch: the punch's snapshot over its ticks, at most BleedMaxLayers. The
-    // source's layers already on the body restart at the new snapshot and their full ticks.
+    // A bleed card's layer on a body that took the punch: its per-tick damage (base + the punch's AD share) snapshotted for
+    // each of its ticks. Every layer runs its own ticks; a new layer leaves the older ones as they are (BleedMaxLayers bounds
+    // the count only).
     const bool bSurvivesHit=Body->HealthAfterHit(Damage.RemainingHPP2)>0;
     if (Hit.BleedTicks>0 && Hit.BleedIntervalMs>0 && !bProtected && bSurvivesHit)
     {
         const int64 AD=FMath::Max<int64>(Hit.SourceADP2,0);
-        const int64 TotalP2=Hit.BleedBaseP2+(AD>0 && Hit.BleedADRatioBp>MAX_int64/AD ? 0 : AD*Hit.BleedADRatioBp/10000);
+        const int64 TickP2=Hit.BleedBaseP2+(AD>0 && Hit.BleedADRatioBp>MAX_int64/AD ? 0 : AD*Hit.BleedADRatioBp/10000);
+        const int64 TotalP2=TickP2>MAX_int64/FMath::Max(Hit.BleedTicks,1) ? 0 : TickP2*Hit.BleedTicks;
         const int64 ScaledP2=TotalP2/10000*Hit.DeliveryScaleBp+TotalP2%10000*Hit.DeliveryScaleBp/10000;
         if (ScaledP2>0)
         {
-            for (FLDBodyCombatState::FStaggerBleed& Held : Body->StaggerBleeds)
-            {
-                if (Held.SourceEntity!=Hit.SourceEntity) { continue; }
-                Held.RemainingP2=ScaledP2;
-                Held.TicksLeft=Hit.BleedTicks;
-            }
             if (Body->StaggerBleeds.Num()>=BleedMaxLayers) { Body->StaggerBleeds.RemoveAt(0); }
             FLDBodyCombatState::FStaggerBleed& Bleed=Body->StaggerBleeds.AddDefaulted_GetRef();
             Bleed.RemainingP2=ScaledP2;

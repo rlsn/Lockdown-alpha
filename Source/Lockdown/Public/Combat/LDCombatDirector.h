@@ -1287,7 +1287,7 @@ public:
     // A leap's arc peaks this high over the line between its feet.
     static constexpr double LeapApexCm=250.;
     // A body bleeds at most this many build card bleeds at once (the oldest gives way).
-    static constexpr int32 BleedMaxLayers=3;
+    static constexpr int32 BleedMaxLayers=20;
     static constexpr int32 TechPendingHitsCap=16384;
     ALDCombatDirector();
     virtual void Tick(float Delta) override;

@@ -4062,10 +4062,13 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
     for(const FHeld* Row:With(ELDDemoEffectOp::SpellbladeEcho)){EchoBp+=Row->Effect.RatioBp;EchoPunches=FMath::Max(EchoPunches,Row->Effect.Count);}
     const int64 Echo=Share(Stats.APP2,EchoBp);
     const TArray<const FHeld*> Bleeds=With(ELDDemoEffectOp::Bleed);
-    int64 Layer=0;int32 Ticks=0;int64 IntervalMs=0;
-    for(const FHeld* Row:Bleeds){Layer+=Row->Effect.BaseP2+Share(FMath::Max<int64>(Stats.ADP2,0),Row->Effect.ADRatioBp);}
+    // A layer: base + the AD share every tick, over its ticks; the layers alive at once are the punches of one layer's span
+    // at the attack speed (at least one, at most BleedMaxLayers).
+    int64 BleedTick=0;int32 Ticks=0;int64 IntervalMs=0;
+    for(const FHeld* Row:Bleeds){BleedTick+=Row->Effect.BaseP2+Share(FMath::Max<int64>(Stats.ADP2,0),Row->Effect.ADRatioBp);}
     if(!Bleeds.IsEmpty()){Ticks=Bleeds[0]->Effect.Count;IntervalMs=Bleeds[0]->Effect.IntervalMs;}
-    const int32 Layers=3;
+    const int64 Layer=BleedTick*Ticks;
+    const int32 Layers=FMath::Clamp(int32(FMath::FloorToDouble(Speed*double(int64(Ticks)*IntervalMs)/1000.+1e-9)),1,ALDCombatDirector::BleedMaxLayers);
     int64 SettleMs=0;
     for(const FHeld* Row:With(ELDDemoEffectOp::FuelTheFire)){SettleMs+=Row->Effect.DurationMs;}
     const int64 SpanMs=int64(Ticks)*FMath::Max<int64>(IntervalMs,1);
@@ -4114,8 +4117,8 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
     }
     if(Layer>0)
     {
-        AddRow(EBreakdownKind::CardDamage,Bleeds[0]->Card,Name(Bleeds[0]->Card),10000,Layer,FString::Printf(TEXT("每拳一层，每层每跳 %s · %d 跳 · 最多 %d 层"),
-            *LDHUD::DamageText(Ticks>0?Layer/Ticks:Layer),Ticks,Layers));
+        AddRow(EBreakdownKind::CardDamage,Bleeds[0]->Card,Name(Bleeds[0]->Card),10000,Layer,FString::Printf(TEXT("每拳一层：每跳 %s × %d 跳 · 这个攻速下身上约 %d 层"),
+            *LDHUD::DamageText(BleedTick),Ticks,Layers));
     }
     if(Fuel>0)
     {
@@ -4361,7 +4364,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::Heal: Scaled(Effect,TEXT("治疗"),TEXT(" · 释放时回复自身"));break;
         case ELDDemoEffectOp::Bleed:
-            Scaled(Effect,TEXT("流血总伤害"),FString::Printf(TEXT(" · 分 %d 跳，每 %s · 普攻每拳挂一层，同一人最多 %d 层，你已挂上的层重新计时"),
+            Scaled(Effect,TEXT("流血每层每跳"),FString::Printf(TEXT(" · 每层跳 %d 次、每 %s · 普攻每打中一下挂一层，新的一层不重置旧的 · 同一人最多 %d 层"),
                 Effect.Count,*HudSeconds(Effect.IntervalMs),ALDCombatDirector::BleedMaxLayers));
             break;
         case ELDDemoEffectOp::Burn:

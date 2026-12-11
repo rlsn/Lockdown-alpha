@@ -1234,7 +1234,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         for(const FString& Each:Formula.Lines){if(Each.StartsWith(Prefix)){return Each;}}
         return FString();
     };
-    // Bleed: total = base + AD share; ticks named; two copies add; level 10 grows the base.
+    // Bleed: per tick = base + AD share; ticks named; two copies add; level 10 grows the base.
     const FLDDemoCardDefinition* BleedCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::Bleed&&E.ADRatioBp>0&&E.APRatioBp==0&&E.MaxHPRatioBp==0
         &&E.ArmorRatioBp==0&&E.ResistRatioBp==0;},BleedCard);
@@ -1247,23 +1247,23 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
             const int64 Total=Bleed.BaseP2+Bleed.ADRatioBp;
             const FString At=FString::Printf(TEXT("%s L%d"),*BleedCard->Id,int32(Stats.Level));
             const LDHUD::FCardFormula One=LDHUD::CardFormula(&Content,Id,Stats,1);
-            const FString OneLine=Line(One,TEXT("流血总伤害 "));
-            TestTrue(At+TEXT(": one copy totals base + AD share: ")+OneLine,OneLine.StartsWith(FString(TEXT("流血总伤害 "))+Whole(Total)+TEXT(" = ")));
-            TestTrue(At+TEXT(": the line names the ticks"),OneLine.Contains(FString::Printf(TEXT("分 %d 跳"),Bleed.Count)));
+            const FString OneLine=Line(One,TEXT("流血每层每跳 "));
+            TestTrue(At+TEXT(": one copy ticks base + AD share: ")+OneLine,OneLine.StartsWith(FString(TEXT("流血每层每跳 "))+Whole(Total)+TEXT(" = ")));
+            TestTrue(At+TEXT(": the line names the ticks"),OneLine.Contains(FString::Printf(TEXT("每层跳 %d 次"),Bleed.Count)));
             TestTrue(At+TEXT(": one copy has no stack line"),One.Stack.IsEmpty());
             const LDHUD::FCardFormula Two=LDHUD::CardFormula(&Content,Id,Stats,2);
-            const FString TwoLine=Line(Two,TEXT("流血总伤害 "));
-            TestTrue(At+TEXT(": two copies add: ")+TwoLine,TwoLine.StartsWith(FString(TEXT("流血总伤害 "))+Whole(2*Total)+TEXT(" = ")));
+            const FString TwoLine=Line(Two,TEXT("流血每层每跳 "));
+            TestTrue(At+TEXT(": two copies add: ")+TwoLine,TwoLine.StartsWith(FString(TEXT("流血每层每跳 "))+Whole(2*Total)+TEXT(" = ")));
             TestTrue(At+TEXT(": two copies say ×2 in effect"),Two.Stack==TEXT("叠加 ×2"));
             const LDHUD::FCardFormula Off=LDHUD::CardFormula(&Content,Id,Stats,2,&SelfTarget);
-            TestTrue(At+TEXT(": a 非攻击 place shows no bleed number"),Line(Off,TEXT("流血总伤害")).IsEmpty());
+            TestTrue(At+TEXT(": a 非攻击 place shows no bleed number"),Line(Off,TEXT("流血每层每跳")).IsEmpty());
             TestTrue(At+TEXT(": a 非攻击 place says the damage does not apply"),
                 Off.Lines.ContainsByPredicate([](const FString& L){return L.Contains(TEXT("伤害不生效"));})&&!Off.Stack.Contains(TEXT("生效中")));
         }
         if(Content.Parameters.SkillGrowthPerLevelBp>0&&Grown(*BleedCard,1,ELDDemoEffectOp::Bleed).BaseP2>0)
         {
-            TestNotEqual(TEXT("Level 10 grows the bleed total"),Line(LDHUD::CardFormula(&Content,Id,L1,1),TEXT("流血总伤害 ")),
-                Line(LDHUD::CardFormula(&Content,Id,L10,1),TEXT("流血总伤害 ")));
+            TestNotEqual(TEXT("Level 10 grows the bleed per tick"),Line(LDHUD::CardFormula(&Content,Id,L1,1),TEXT("流血每层每跳 ")),
+                Line(LDHUD::CardFormula(&Content,Id,L10,1),TEXT("流血每层每跳 ")));
         }
     }
     // Damage to shield: the cap is its share of max HP, doubled by a second copy.

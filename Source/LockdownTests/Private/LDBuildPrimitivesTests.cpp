@@ -4701,8 +4701,8 @@ bool FLDCardRuleU14Test::RunTest(const FString& Parameters)
         });
 }
 
-// The basic-punch body cards: 剜肉 adds its share of the target's health to the punch, 慢慢疼 lays a layer per punch and
-// restarts the holder's older layers, 揍一下记一笔 counts the punches; a skill hit does none of it.
+// The basic-punch body cards: 剜肉 adds its share of the target's health to the punch, 慢慢疼 lays an independent layer per
+// punch (older layers run on), 揍一下记一笔 counts the punches; a skill hit does none of it.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleBasicPunchBodyCardsTest, "Lockdown.Rules.Combat.Cards.BasicPunchBodyCards",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleBasicPunchBodyCardsTest::RunTest(const FString& Parameters)
@@ -4746,7 +4746,7 @@ bool FLDCardRuleBasicPunchBodyCardsTest::RunTest(const FString& Parameters)
     FString Error;
     if (!TestTrue(TEXT("The second punch lands: ") + Error, Carded.Apply(Punch(Holder, Struck), Error))) { return false; }
     bGood &= TestEqual(TEXT("A second punch adds a layer"), Target.StaggerBleeds.Num(), 2);
-    bGood &= TestTrue(TEXT("The older layer restarts its ticks"), Target.StaggerBleeds.Num() == 2 && Target.StaggerBleeds[0].TicksLeft > 1);
+    bGood &= TestTrue(TEXT("The older layer keeps its own ticks"), Target.StaggerBleeds.Num() == 2 && Target.StaggerBleeds[0].TicksLeft == 1);
     bGood &= TestEqual(TEXT("The tally counts every punch"), Carded.Body(Holder).TallyHits, 2);
     // A skill hit lays no layer and counts nothing.
     FLDCombatHit Skill = FFixture::Hit(Holder, Struck, 1000);

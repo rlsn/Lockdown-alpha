@@ -6041,11 +6041,11 @@
       "effects": [
         {
           "ad_ratio": {
-            "bp": 400,
+            "bp": 600,
             "unit": "ratio"
           },
           "base": {
-            "p2": 400,
+            "p2": 500,
             "unit": "points"
           },
           "interval": {
@@ -7919,7 +7919,7 @@
     },
     {
       "description_key": "build_bleed.description",
-      "description_text": "普攻命中时，挂一层流血，身上已有的流血重新计时；同一人身上最多叠几层。",
+      "description_text": "普攻每打中一下挂一层流血，每层自己跳完；攻速越快身上层数越多，攻击力越高每层越疼。",
       "icon_id": "icon_build_bleed",
       "id": "build_bleed",
       "name_key": "build_bleed.name",
