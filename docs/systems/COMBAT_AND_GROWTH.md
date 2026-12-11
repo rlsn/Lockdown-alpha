@@ -105,7 +105,7 @@
 
 - **等级生命**：参赛者最大生命整体乘 `1 + STAT.MaxHP.LevelAmpPerLevel × (等级 − 1)`（在上限截断前，`LDAttributeProjection` 的 `Finish`）；野怪与 Boss 不受影响。
 - **技能的属性加伤**：技能上每张不同名的构筑牌按其属性给该技能的伤害行加基础伤害（`CARDS.SkillScale*`：力气 × 攻击力、脑子 × 技能强度、体格 × 自身最大生命、皮厚 × 自身抗性、
-  灵活 × 高于基础的攻速比例，含等级攻速成长）。它是基础伤害的一部分（吃倍率、暴击与效果大小），不乘等级成长；没有伤害行的技能不加（`LDCombatSourceRules::CardScaleTermP2`）。
+  灵活 × 高于基础的攻速比例，含等级攻速成长；2026-12-11 起系数为力气 0.20、脑子 0.20、体格 0.010、皮厚 0.22、灵活 24，普攻的 `CARDS.BasicScale*` 不变）。它是基础伤害的一部分（吃倍率、暴击与效果大小），不乘等级成长；没有伤害行的技能不加（`LDCombatSourceRules::CardScaleTermP2`）。
 - **本体的属性追加**：本体上每张不同名的牌让每次命中的主普攻多结算一次追加伤害（`CARDS.BasicScale*`，各项相加成一次），按抗性减免，不暴击、不吃连击倍率、不被追加打击重复；只对参赛者生效。
 - **破防**：每层减去 max(`COMBAT.BreachPerStack`, `COMBAT.BreachResistRatio` × 目标抗性)（`LDCombatKeywords::BreachPerStackP2`）。
 - **大锤与先上手同装**：大锤的转换比例与追加打击比例都乘 `CARDS.MalletHandsShare`，不封顶。
