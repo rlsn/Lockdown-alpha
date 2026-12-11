@@ -46,6 +46,7 @@ constexpr float ContentX=60.f;
 constexpr float SkillBlock=106.f;     // summary (0..56) over the card strip (62..98)
 constexpr float StripTop=62.f;
 constexpr float LockedBlock=44.f;
+constexpr float CompactBlock=58.f;    // a skill block's summary alone, while the body's breakdown is open
 constexpr float BodyBlock=58.f;
 constexpr float StripTile=36.f;
 // The damage breakdown under an open skill row (design px): rule, title, bar, rows.
@@ -56,7 +57,7 @@ constexpr float BreakdownGap=10.f;
 constexpr float BreakdownLine=26.f;
 constexpr float BreakdownAmount=250.f;
 float BreakdownBlock(const LDHUD::FDamageBreakdown& Shown)
-{return BreakdownPad+BreakdownTitle+BreakdownBar+BreakdownGap+BreakdownLine*float(Shown.Rows.Num())+8.f;}
+{return BreakdownPad+BreakdownTitle+BreakdownBar+BreakdownGap+BreakdownLine*float(Shown.Rows.Num()+(Shown.PerSecondP2>0?1:0))+8.f;}
 constexpr float StripPitch=40.f;
 constexpr float StripRule=18.f;
 constexpr float TabHeight=40.f;
@@ -1214,15 +1215,18 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
         float Y=TableTop*U;
         L.Rows.Init(FBox2D(ForceInit),Ring.Hosts.Num());
         L.Strips.Init(FLayout::FStrip(),Ring.Hosts.Num());
+        L.bCompactSkills=BreakdownHost==0&&BreakdownOf(0)!=nullptr;
         for(const int32 HostIndex:{1,2,3,0})
         {
             if(!Ring.Hosts.IsValidIndex(HostIndex)){continue;}
             const FHost& Host=Ring.Hosts[HostIndex];
             const bool bLocked=HostIndex!=0&&(Host.bLocked||Host.Active.IsNone());
-            float H=(bLocked?LockedBlock:HostIndex==0?BodyBlock:SkillBlock)*U;
-            // The open skill's damage breakdown hangs under its card strip: the row grows by it.
-            const LDHUD::FDamageBreakdown* Open=!bLocked&&HostIndex!=0&&HostIndex==BreakdownHost?BreakdownOf(HostIndex):nullptr;
-            if(Open){H+=BreakdownBlock(*Open)*U;L.Breakdown=FBox2D(FVector2D(LX,Y+SkillBlock*U),FVector2D(LX+LW,Y+H));}
+            const bool bCompact=L.bCompactSkills&&HostIndex!=0;
+            float H=(bLocked?LockedBlock:HostIndex==0?BodyBlock:bCompact?CompactBlock:SkillBlock)*U;
+            // The open skill's (or the body's basic attack's) damage breakdown hangs under its row: the row grows by it.
+            const float Own=HostIndex==0?BodyBlock:SkillBlock;
+            const LDHUD::FDamageBreakdown* Open=!bLocked&&HostIndex==BreakdownHost?BreakdownOf(HostIndex):nullptr;
+            if(Open){H+=BreakdownBlock(*Open)*U;L.Breakdown=FBox2D(FVector2D(LX,Y+Own*U),FVector2D(LX+LW,Y+H));}
             const FBox2D Row(FVector2D(LX,Y),FVector2D(LX+LW,Y+H));
             L.Rows[HostIndex]=Row;
             Add(EHit::Row,HostIndex,INDEX_NONE,Row);
@@ -1235,9 +1239,9 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
                     Add(EHit::Deliveries,HostIndex,INDEX_NONE,BoxAt(FVector2D(LX+ContentX*U,Y+8.f*U),FVector2D(44.f,44.f)*U));
                 }
             }
-            if(!bLocked)
+            if(!bLocked&&!bCompact)
             {
-                const float Top=HostIndex==0?float(Row.GetCenter().Y)-StripTile*.5f*U:Y+StripTop*U;
+                const float Top=HostIndex==0?Y+(BodyBlock-StripTile)*.5f*U:Y+StripTop*U;
                 LayStrip(HostIndex,LX+ContentX*U,LX+LW-12.f*U,Top);
             }
             Y+=H+RowGap*U;
@@ -2323,9 +2327,10 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         const FHost& Host=Ring.Hosts[Hit.Host];
         if(!Held)
         {
-            // Empty-handed: a locked slot names its rest; an attack skill opens or closes its damage breakdown.
+            // Empty-handed: a locked slot names its rest; an attack skill (or the body, for the basic attack) opens or closes
+            // its damage breakdown.
             if(Host.bLocked){Tell(FString::Printf(TEXT("R%d 休息时解锁这个技能槽"),Host.UnlockRest));return;}
-            if(Hit.Host!=0&&!Host.Active.IsNone()&&(BreakdownHost==Hit.Host||BreakdownOf(Hit.Host)))
+            if((Hit.Host==0||!Host.Active.IsNone())&&(BreakdownHost==Hit.Host||BreakdownOf(Hit.Host)))
             {
                 BreakdownHost=BreakdownHost==Hit.Host?INDEX_NONE:Hit.Host;
                 LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
@@ -3289,9 +3294,9 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
             }
             if(Strip->RuleX>0.f){P.Stroke({FVector2D(Strip->RuleX,Strip->Top+4.f*U),FVector2D(Strip->RuleX,Strip->Top+(StripTile-4.f)*U)},1.f*U,Glass::Ice.CopyWithNewOpacity(.2f));}
         }
-        if(!bAnyGroup)
+        if(!bAnyGroup&&!(bSkill&&L.bCompactSkills))
         {
-            const float Y=bSkill?Row.Min.Y+(StripTop+StripTile*.5f)*U:float(Row.GetCenter().Y);
+            const float Y=float(Row.Min.Y)+(bSkill?StripTop+StripTile*.5f:BodyBlock*.5f)*U;
             P.Text(bSkill?TEXT("还没装牌"):TEXT("没有被动牌"),FVector2D(X0,Y),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));
         }
         P.Opacity=Saved;
@@ -3300,12 +3305,13 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
 
 const LDHUD::FDamageBreakdown* ULDWorkshop::BreakdownOf(int32 HostIndex) const
 {
-    if(!Ring.Hosts.IsValidIndex(HostIndex)||Ring.Hosts[HostIndex].Active.IsNone()||!Latest.Content||!View0.bValid){return nullptr;}
+    if(!Ring.Hosts.IsValidIndex(HostIndex)||(HostIndex!=0&&Ring.Hosts[HostIndex].Active.IsNone())||!Latest.Content||!View0.bValid){return nullptr;}
     const uint64 Revision=Latest.Combat?Latest.Combat->Revision:0;
     if(BreakdownMemoHost!=HostIndex||BreakdownMemoModel!=ModelSerial||BreakdownMemoRevision!=Revision)
     {
         BreakdownMemoHost=HostIndex;BreakdownMemoModel=ModelSerial;BreakdownMemoRevision=Revision;
-        BreakdownMemo=LDHUD::SkillDamageBreakdown(*Latest.Content,View0,Ring.Hosts[HostIndex].Active,LastingStats(),Latest.Combat);
+        BreakdownMemo=HostIndex==0?LDHUD::BasicDamageBreakdown(*Latest.Content,View0,LastingStats())
+            :LDHUD::SkillDamageBreakdown(*Latest.Content,View0,Ring.Hosts[HostIndex].Active,LastingStats(),Latest.Combat);
     }
     return BreakdownMemo.bValid?&BreakdownMemo:nullptr;
 }
@@ -3375,6 +3381,14 @@ void ULDWorkshop::PaintBreakdown(FPainter& P) const
         }
         if(!Row.Detail.IsEmpty()){P.Text(OneLine(Row.Detail,DetailFont,X1-DetailX),FVector2D(DetailX,Mid),DetailFont,Glass::Dim,FVector2D(0.,.5));}
         Y+=BreakdownLine*U;
+    }
+    // The basic attack's sustained damage under its rows.
+    if(Open->PerSecondP2>0)
+    {
+        const float Mid=Y+BreakdownLine*.5f*U;
+        P.Text(TEXT("每秒"),FVector2D(X0+18.f*U,Mid),NameFont,Glass::Mist,FVector2D(0.,.5));
+        P.Text(LDHUD::DamageText(Open->PerSecondP2),FVector2D(AmountX,Mid),AmountFont,Glass::Ice,FVector2D(1.,.5));
+        P.Text(OneLine(Open->PerSecondDetail,DetailFont,X1-DetailX),FVector2D(DetailX,Mid),DetailFont,Glass::Dim,FVector2D(0.,.5));
     }
 }
 

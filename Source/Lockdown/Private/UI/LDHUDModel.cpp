@@ -15,6 +15,7 @@
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatSourceRules.h"
+#include "Combat/LDMomentum.h"
 #include "Combat/LDTacticalRules.h"
 #include "Combat/LDDamageRecap.h"
 #include "Combat/LDSkillCraft.h"
@@ -3970,6 +3971,186 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
     }
     Out.TotalP2=Total;
     Out.bValid=true;
+    return Out;
+}
+LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Build,
+    const FCardStats& Stats)
+{
+    FDamageBreakdown Out;
+    const TOptional<FLDProjectedAttributes> Final=HudFinalOf(Stats);
+    if(!Build.bValid||Stats.ADP2<=0||!Final.IsSet()){return Out;}
+    const FLDDemoContentParameters& P=Content.Parameters;
+    const auto Share=[](int64 Value,int64 Bp){return Value/10000*Bp+Value%10000*Bp/10000;};
+    const auto Rate=[](const FLDDemoRational& V){return V.Denominator>0?double(V.Numerator)/double(V.Denominator):0.;};
+    const auto Name=[&Content](FName Id){return ContentName(&Content,Id.ToString());};
+    // The installed body cards, one entry per copy, their fixed amounts grown with the level as the authority grows them.
+    struct FHeld{FName Card;const FLDDemoCardDefinition* Definition=nullptr;FLDDemoEffectDefinition Effect;};
+    TArray<FHeld> Held;
+    TArray<FName,TInlineAllocator<16>> Distinct;
+    const int64 GrowBp=LDSkillGrowth::FactorBp(P.SkillGrowthPerLevelBp,Stats.Level);
+    for(const FLDCardInstanceView& Instance:Build.Cards)
+    {
+        if(!Instance.IsInstalled()||Instance.Target.Kind!=ELDCardTargetKind::Body){continue;}
+        const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Instance.DefinitionId);
+        if(!Definition){continue;}
+        Distinct.AddUnique(Instance.DefinitionId);
+        for(const FLDDemoEffectDefinition& Authored:Definition->Effects)
+        {
+            FHeld& Row=Held.AddDefaulted_GetRef();
+            Row.Card=Instance.DefinitionId;Row.Definition=Definition;
+            if(GrowBp<=0||!LDSkillGrowth::GrowEffect(Authored,GrowBp,Row.Effect)){Row.Effect=Authored;}
+        }
+    }
+    const auto With=[&Held](ELDDemoEffectOp Op){TArray<const FHeld*> Rows;for(const FHeld& Row:Held){if(Row.Effect.GetOp()==Op){Rows.Add(&Row);}}return Rows;};
+    const double Speed=double(Stats.AttackSpeedP2)/10000.;
+    // A punch of a combo step before any card: AD x the basic ratio x the step's ratio.
+    const auto Punch=[&](uint8 Step)
+    {
+        const int64 RatioBp=Content.Character.BasicADRatioBp*LDMomentum::ComboRatioBp(P.Combo,Step)/10000;
+        return Share(Stats.ADP2,RatioBp);
+    };
+    // 剜肉 on the reference target: a contender with the holder's own max HP at full health (no monster limit).
+    int64 GougeBp=0;
+    for(const FHeld* Row:With(ELDDemoEffectOp::HpDamage)){GougeBp+=Row->Effect.MaxHPRatioBp+Row->Effect.RatioBp;}
+    const int64 Gouge=Share(Stats.MaxHPP2,GougeBp);
+    // 千斤重锤 and 先出手 together keep CARDS.MalletHandsShare of their conversions.
+    const TArray<const FHeld*> Mallets=With(ELDDemoEffectOp::HeavyMallet),Hands=With(ELDDemoEffectOp::OvercapExtraHit);
+    const int64 PairBp=!Mallets.IsEmpty()&&!Hands.IsEmpty()?FMath::Clamp<int64>(P.Cards.MalletHandsShareBp,0,10000):10000;
+    int64 MalletBp=0;
+    for(const FHeld* Row:Mallets)
+    {
+        const double Threshold=Rate(Row->Effect.ExtraDistanceCm);
+        if(Threshold>0.&&Speed>Threshold){MalletBp+=int64(FMath::FloorToDouble((Speed-Threshold)/Threshold*100.+1e-9))*Row->Effect.RatioBp;}
+    }
+    MalletBp=Share(MalletBp,PairBp);
+    int64 ExtraBp=0;
+    for(const FHeld* Row:Hands)
+    {
+        const double Step=Rate(Row->Effect.StepRate),Threshold=Rate(Row->Effect.ExtraDistanceCm);
+        if(Step>0.&&Threshold>0.&&Speed>Threshold){ExtraBp+=int64(FMath::FloorToDouble((Speed-Threshold)/Step+1e-9))*Row->Effect.RatioBp;}
+    }
+    ExtraBp=Share(ExtraBp,PairBp);
+    int64 ChargeBp=0;FString ChargeDetail;
+    for(const FHeld* Row:With(ELDDemoEffectOp::IdleCharge))
+    {ChargeBp+=Row->Effect.RatioBp*Row->Effect.Count;ChargeDetail=FString::Printf(TEXT("%s没出手"),*HudSeconds(Row->Effect.IntervalMs*Row->Effect.Count));}
+    const int64 CritBp=FMath::Max<int64>(P.CritMultiplierBp,10000);
+    // What lands beside the punch: the body cards' stat term, 吨位碾压 (third step), 咒刃回响, a bleed layer, 火上浇油.
+    TArray<FString> Split;
+    int64 CardTerm=0;
+    {
+        int32 Counts[5]={0,0,0,0,0};int64 Parts[5]={0,0,0,0,0};
+        for(const FName Card:Distinct)
+        {
+            const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Card);
+            ELDMilestoneStat Stat=ELDMilestoneStat::Count;
+            if(!Definition||!LDMilestones::StatOf(Definition->GetStat(),Stat)||int32(Stat)>=5){continue;}
+            const int64 Part=LDCombatSourceRules::CardStatTermP2(Final.GetValue(),P,Stat,true);
+            ++Counts[int32(Stat)];Parts[int32(Stat)]+=Part;CardTerm+=Part;
+        }
+        // ELDMilestoneStat order.
+        static const TCHAR* const StatNames[]={TEXT("体格"),TEXT("皮厚"),TEXT("力气"),TEXT("脑子"),TEXT("灵活")};
+        for(const ELDMilestoneStat Stat:{ELDMilestoneStat::Strength,ELDMilestoneStat::Brains,ELDMilestoneStat::Physique,ELDMilestoneStat::ThickSkin,ELDMilestoneStat::Agility})
+        {
+            const int32 At=int32(Stat);
+            if(At<5&&Parts[At]>0){Split.Add(FString::Printf(TEXT("%s牌 %d 张 +%lld"),StatNames[At],Counts[At],HudWholePoints(Parts[At],true)));}
+        }
+    }
+    int64 CrushBp=0;
+    for(const FHeld* Row:With(ELDDemoEffectOp::TonnageCrush)){CrushBp+=Row->Effect.RatioBp;}
+    const int64 Crush=Share(Stats.BonusMaxHPP2,CrushBp);
+    int64 EchoBp=0;int32 EchoPunches=0;
+    for(const FHeld* Row:With(ELDDemoEffectOp::SpellbladeEcho)){EchoBp+=Row->Effect.RatioBp;EchoPunches=FMath::Max(EchoPunches,Row->Effect.Count);}
+    const int64 Echo=Share(Stats.APP2,EchoBp);
+    const TArray<const FHeld*> Bleeds=With(ELDDemoEffectOp::Bleed);
+    int64 Layer=0;int32 Ticks=0;int64 IntervalMs=0;
+    for(const FHeld* Row:Bleeds){Layer+=Row->Effect.BaseP2+Share(FMath::Max<int64>(Stats.ADP2,0),Row->Effect.ADRatioBp);}
+    if(!Bleeds.IsEmpty()){Ticks=Bleeds[0]->Effect.Count;IntervalMs=Bleeds[0]->Effect.IntervalMs;}
+    const int32 Layers=3;
+    int64 SettleMs=0;
+    for(const FHeld* Row:With(ELDDemoEffectOp::FuelTheFire)){SettleMs+=Row->Effect.DurationMs;}
+    const int64 SpanMs=int64(Ticks)*FMath::Max<int64>(IntervalMs,1);
+    const int64 Fuel=Layer>0&&Ticks>0&&SettleMs>0?Layers*FMath::Min(Layer,Layer*FMath::Min(SettleMs,SpanMs)/SpanMs):0;
+    const auto AddRow=[&Out](EBreakdownKind Kind,FName Card,const FString& RowName,int64 FactorBp,int64 AmountP2,const FString& Detail)
+    {if(AmountP2!=0){Out.Rows.Add({Kind,Card,RowName,FactorBp,AmountP2,Detail});}};
+    // The waterfall of the third punch.
+    const int64 RatioOne=Content.Character.BasicADRatioBp*LDMomentum::ComboRatioBp(P.Combo,1)/10000;
+    const int64 RatioThree=Content.Character.BasicADRatioBp*LDMomentum::ComboRatioBp(P.Combo,3)/10000;
+    const int64 First=Punch(1),Third=Punch(3);
+    AddRow(EBreakdownKind::Skill,NAME_None,TEXT("普攻"),10000,First,FString::Printf(TEXT("%s × %s (%lld)"),*HudPercent(RatioOne),
+        LDTerms::AttackDamage,HudWholePoints(Stats.ADP2,false)));
+    AddRow(EBreakdownKind::Skill,NAME_None,TEXT("第三拳"),10000,Third-First,FString::Printf(TEXT("第三拳 %s × %s"),*HudPercent(RatioThree),LDTerms::AttackDamage));
+    if(Gouge>0)
+    {
+        const FHeld* Row=With(ELDDemoEffectOp::HpDamage)[0];
+        AddRow(EBreakdownKind::CardDamage,Row->Card,Name(Row->Card),10000,Gouge,
+            FString::Printf(TEXT("%s × 目标生命 (%lld)，按满血、上限同你"),*HudPercent(GougeBp),HudWholePoints(Stats.MaxHPP2,false)));
+    }
+    int64 Running=Third+Gouge;
+    const auto Grow=[&](FName Card,const FString& RowName,int64 FactorBp,const FString& Detail)
+    {
+        if(FactorBp==10000){return;}
+        const int64 Next=Running/10000*FactorBp+Running%10000*FactorBp/10000;
+        AddRow(EBreakdownKind::Multiplier,Card,RowName,FactorBp,Next-Running,Detail);
+        Running=Next;
+    };
+    if(MalletBp>0)
+    {Grow(Mallets[0]->Card,Name(Mallets[0]->Card),10000+MalletBp,FString::Printf(TEXT("攻速 %.2f 超过 %.2f"),Speed,Rate(Mallets[0]->Effect.ExtraDistanceCm)));}
+    if(ChargeBp>0){Grow(With(ELDDemoEffectOp::IdleCharge)[0]->Card,Name(With(ELDDemoEffectOp::IdleCharge)[0]->Card),10000+ChargeBp,ChargeDetail);}
+    const bool bSureCrit=!Mallets.IsEmpty();
+    if((bSureCrit||Stats.CritChanceBp>0)&&CritBp>10000)
+    {Grow(NAME_None,TEXT("暴击"),CritBp,bSureCrit?FString::Printf(TEXT("第三拳必定暴击（%s）"),*Name(Mallets[0]->Card)):FString::Printf(TEXT("暴击时（暴击率 %s）"),*HudPercent(Stats.CritChanceBp)));}
+    if(ExtraBp>0)
+    {AddRow(EBreakdownKind::CardDamage,Hands[0]->Card,Name(Hands[0]->Card),10000,Share(Running,ExtraBp),FString::Printf(TEXT("多打一下 %s 的期望"),*HudPercent(ExtraBp)));}
+    if(CardTerm>0){AddRow(EBreakdownKind::CardTerm,NAME_None,FString::Printf(TEXT("卡牌加成 · %d 张"),Distinct.Num()),10000,CardTerm,FString::Join(Split,TEXT("  ")));}
+    if(Crush>0)
+    {
+        const FHeld* Row=With(ELDDemoEffectOp::TonnageCrush)[0];
+        AddRow(EBreakdownKind::CardDamage,Row->Card,Name(Row->Card),10000,Crush,FString::Printf(TEXT("第三拳 %s × 额外生命上限 (%lld)"),*HudPercent(CrushBp),HudWholePoints(Stats.BonusMaxHPP2,false)));
+    }
+    if(Echo>0)
+    {
+        const FHeld* Row=With(ELDDemoEffectOp::SpellbladeEcho)[0];
+        AddRow(EBreakdownKind::CardDamage,Row->Card,Name(Row->Card),10000,Echo,FString::Printf(TEXT("%s × %s (%lld)，放技能后的 %d 拳"),*HudPercent(EchoBp),LDTerms::AbilityPower,HudWholePoints(Stats.APP2,false),EchoPunches));
+    }
+    if(Layer>0)
+    {
+        AddRow(EBreakdownKind::CardDamage,Bleeds[0]->Card,Name(Bleeds[0]->Card),10000,Layer,FString::Printf(TEXT("每拳一层，每层每跳 %s · %d 跳 · 最多 %d 层"),
+            *LDHUD::DamageText(Ticks>0?Layer/Ticks:Layer),Ticks,Layers));
+    }
+    if(Fuel>0)
+    {
+        const FHeld* Row=With(ELDDemoEffectOp::FuelTheFire)[0];
+        AddRow(EBreakdownKind::CardDamage,Row->Card,Name(Row->Card),10000,Fuel,FString::Printf(TEXT("%s · 目标身上 %d 层流血"),*HudSeconds(SettleMs),Layers));
+    }
+    int64 Total=0;
+    for(const FBreakdownRow& Row:Out.Rows){Total+=Row.AmountP2;}
+    {
+        int64 Sum=0,Shown=0;
+        for(FBreakdownRow& Row:Out.Rows)
+        {
+            Sum+=Row.AmountP2;
+            const int64 Up=HudWholePoints(Sum,true);
+            Row.AmountP2=(Up-Shown)*100;
+            Shown=Up;
+        }
+    }
+    // The sustained rate: each step's punch with the cards that act on it, the crit at its chance (certain on the third
+    // step with 千斤重锤), 先出手's expected extra punch, plus what lands beside every punch, at the attack speed.
+    const int64 ChanceBp=FMath::Clamp<int64>(Stats.CritChanceBp,0,10000);
+    int64 Cycle=0;
+    for(uint8 Step=1;Step<=3;++Step)
+    {
+        int64 Hit=Punch(Step)+Gouge;
+        if(MalletBp>0){Hit=Share(Hit,10000+MalletBp);}
+        const int64 StepCritBp=Step==3&&bSureCrit?CritBp:10000+Share(CritBp-10000,ChanceBp);
+        Hit=Share(Hit,StepCritBp);
+        Hit+=Share(Hit,ExtraBp);
+        Cycle+=Hit+CardTerm+Layer+Fuel+(Step==3?Crush:0);
+    }
+    Out.PerSecondP2=int64(double(Cycle)/3.*Speed);
+    Out.PerSecondDetail=FString::Printf(TEXT("攻速 %.2f 次/秒 · 三拳平均 · 暴击按暴击率 %s"),Speed,*HudPercent(ChanceBp));
+    Out.TotalP2=Total;
+    Out.bValid=Total>0;
     return Out;
 }
 FString LDHUD::CraftFitText(ECraftFit Fit)

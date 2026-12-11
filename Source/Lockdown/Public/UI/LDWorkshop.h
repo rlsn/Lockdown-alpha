@@ -179,6 +179,9 @@ private:
         FBox2D Right=FBox2D(ForceInit);
         // Each skill block (by host), each batch shown (by shown place), the batches' page bar, the tab body's top.
         TArray<FBox2D> Rows;
+        // The body's breakdown is open: the Q/W/E rows show their summary alone (no card strip), so the table stays above
+        // the minimap.
+        bool bCompactSkills=false;
         TArray<FBox2D> Batches;
         FBox2D PageBar=FBox2D(ForceInit);
         float BodyTop=0.f;

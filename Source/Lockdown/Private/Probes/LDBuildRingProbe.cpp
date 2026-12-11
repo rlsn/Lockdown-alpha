@@ -208,10 +208,13 @@ public:
             Check(View->bHasCardOffer&&View->BankedOffers.Num()>=2,TEXT("The grant banks several card batches, all drawn"),
                 FString::Printf(TEXT("head %d banked %d queued %d"),View->bHasCardOffer?1:0,View->BankedOffers.Num(),int32(View->QueuedCardOffers)));
             Open(*PC,false);
-            // -LDBuildRingBreakdown: only the damage breakdown shot (a breakout build, Q's breakdown open).
+            // -LDBuildRingBreakdown: only the damage breakdown shots (拳师, a breakout build with punch cards: Q's breakdown,
+            // then the body's basic attack).
             if(FParse::Param(FCommandLine::Get(),TEXT("LDBuildRingBreakdown"))&&!LDBreakoutPresets::All().IsEmpty())
             {
-                Dev(*PC,ELDDevTestOp::ApplyBreakoutPreset,0,FName(LDBreakoutPresets::All()[0].Id));
+                const TArray<FLDBreakoutPreset>& Presets=LDBreakoutPresets::All();
+                const FLDBreakoutPreset* Boxer=Presets.FindByPredicate([](const FLDBreakoutPreset& Each){return FString(Each.Id)==TEXT("breakout_boxer");});
+                Dev(*PC,ELDDevTestOp::ApplyBreakoutPreset,0,FName(Boxer?Boxer->Id:Presets[0].Id));
                 Stage=12;Step=0;At=Now;return true;
             }
             Stage=6;Step=0;Shot=0;Due=Now+1.;
@@ -329,6 +332,8 @@ public:
             {
                 FShot& Breakdown=Plan.AddDefaulted_GetRef();Breakdown.Name=TEXT("Page_Breakdown_1920x1080.png");
                 Breakdown.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.ProbeClick(EHit::Row,1,INDEX_NONE);};
+                FShot& Basic=Plan.AddDefaulted_GetRef();Basic.Name=TEXT("Page_Breakdown_Basic_1920x1080.png");
+                Basic.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.ProbeClick(EHit::Row,0,INDEX_NONE);};
             }
             return true;
         case 13:

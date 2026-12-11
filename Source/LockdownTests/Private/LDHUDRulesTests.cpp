@@ -1,4 +1,5 @@
 #include "UI/LDHUDModel.h"
+#include "Combat/LDMomentum.h"
 #include "Development/LDCampGrowth.h"
 #include "UI/LDChoicesPanel.h"
 #include "Combat/LDChainRules.h"
@@ -4410,6 +4411,51 @@ bool FLDHUDSkillBreakdownTest::RunTest(const FString& Parameters)
         &&Practice->AmountP2>0);
     const LDHUD::FBreakdownRow* AllIn=Grown.Rows.FindByPredicate([](const LDHUD::FBreakdownRow& Row){return Row.Card==FName(TEXT("build_all_in"));});
     TestTrue(TEXT("all_in multiplies at a full momentum bar"),AllIn&&AllIn->FactorBp>10000&&AllIn->AmountP2>0);
+    return true;
+}
+
+// The body row's basic-attack breakdown: the first punch, the third step's extra, the punch cards, rows adding up to the
+// total shown, and the sustained rate at the attack speed.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDBasicBreakdownTest,"Lockdown.Rules.HUDBasicBreakdown",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDBasicBreakdownTest::RunTest(const FString& Parameters)
+{
+    AddExpectedMessage(TEXT("LD_HUD_DISPLAY_TEXT_MISSING"),ELogVerbosity::Error,EAutomationExpectedMessageFlags::Contains,0,false);
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    LDHUD::ContentName(&Content,FGuid::NewGuid().ToString());
+    FLDProgressionView Build;Build.bValid=true;Build.Generation=1;Build.Life=1;Build.Level=8;
+    uint16 Serial=1;
+    const auto Install=[&Build,&Serial](const TCHAR* Card)
+    {
+        FLDCardInstanceView Each;Each.Serial=Serial++;Each.DefinitionId=Card;Each.Target.Kind=ELDCardTargetKind::Body;
+        Build.Cards.Add(Each);
+    };
+    const auto Attribute=[](ELDProjectedAttribute Which,int64 Numerator,int64 Denominator)
+    {FLDCombatAttributeRowView Row;Row.Attribute=uint8(Which);Row.Final.Numerator=Numerator;Row.Final.Denominator=Denominator;return Row;};
+    const TArray<FLDCombatAttributeRowView> Attributes={Attribute(ELDProjectedAttribute::AD,180,1),Attribute(ELDProjectedAttribute::AP,140,1),
+        Attribute(ELDProjectedAttribute::MaxHP,2000,1),Attribute(ELDProjectedAttribute::AttackSpeed,3,2)};
+    const LDHUD::FCardStats Stats=LDHUD::CardStatsOf(Build.Level,Attributes,&Content.Parameters);
+    const auto RowsSum=[](const LDHUD::FDamageBreakdown& Shown){int64 Sum=0;for(const LDHUD::FBreakdownRow& Row:Shown.Rows){Sum+=Row.AmountP2;}return Sum;};
+    const auto Card=[](const LDHUD::FDamageBreakdown& Shown,const TCHAR* Id)
+    {return Shown.Rows.FindByPredicate([Id](const LDHUD::FBreakdownRow& Row){return Row.Card==FName(Id);});};
+    const LDHUD::FDamageBreakdown Plain=LDHUD::BasicDamageBreakdown(Content,Build,Stats);
+    if(!TestTrue(TEXT("The basic attack has a breakdown"),Plain.bValid&&Plain.Rows.Num()>=1)){return false;}
+    const int64 FirstBp=Content.Character.BasicADRatioBp*LDMomentum::ComboRatioBp(Content.Parameters.Combo,1)/10000;
+    TestTrue(TEXT("The first punch is AD x the basic ratio x the first step"),Plain.Rows[0].Kind==LDHUD::EBreakdownKind::Skill
+        &&Plain.Rows[0].AmountP2==(18000*FirstBp/10000+99)/100*100);
+    TestEqual(TEXT("The rows shown add up to the total shown"),RowsSum(Plain),(Plain.TotalP2+99)/100*100);
+    TestTrue(TEXT("The sustained rate reads the attack speed"),Plain.PerSecondP2>0&&Plain.PerSecondDetail.Contains(TEXT("1.50")));
+    Install(TEXT("build_gouge"));Install(TEXT("build_bleed"));Install(TEXT("card_fuel_the_fire"));Install(TEXT("card_heavy_mallet"));
+    const LDHUD::FDamageBreakdown Carded=LDHUD::BasicDamageBreakdown(Content,Build,Stats);
+    if(!TestTrue(TEXT("The carded basic attack has a breakdown"),Carded.bValid)){return false;}
+    TestEqual(TEXT("The carded rows shown add up to the total shown"),RowsSum(Carded),(Carded.TotalP2+99)/100*100);
+    for(const TCHAR* Id:{TEXT("build_gouge"),TEXT("build_bleed"),TEXT("card_fuel_the_fire"),TEXT("card_heavy_mallet")})
+    {TestTrue(FString::Printf(TEXT("%s has its own positive row"),Id),Card(Carded,Id)&&Card(Carded,Id)->AmountP2>0);}
+    TestTrue(TEXT("千斤重锤 makes the third punch a certain crit"),Carded.Rows.ContainsByPredicate([](const LDHUD::FBreakdownRow& Row)
+        {return Row.Kind==LDHUD::EBreakdownKind::Multiplier&&Row.Name==TEXT("暴击")&&Row.Detail.Contains(TEXT("必定"));}));
+    TestTrue(TEXT("The body cards add a card term"),Carded.Rows.ContainsByPredicate([](const LDHUD::FBreakdownRow& Row){return Row.Kind==LDHUD::EBreakdownKind::CardTerm;}));
+    TestTrue(TEXT("Cards raise both the punch and the rate"),Carded.TotalP2>Plain.TotalP2&&Carded.PerSecondP2>Plain.PerSecondP2);
     return true;
 }
 

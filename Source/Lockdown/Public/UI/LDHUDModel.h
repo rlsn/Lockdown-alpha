@@ -1259,10 +1259,23 @@ namespace LDHUD
         bool bValid=false;
         int64 TotalP2=0;
         TArray<FBreakdownRow> Rows;
+        // The basic attack's sustained damage: the three combo steps' average punch (crit at its chance) times the attack
+        // speed; 0 for a skill.
+        int64 PerSecondP2=0;
+        FString PerSecondDetail;
     };
     // Stats: the owner's permanent card stats; Combat (optional): max momentum and the server's current card factors.
     LOCKDOWN_API FDamageBreakdown SkillDamageBreakdown(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Build,
         FName Active,const FCardStats& Stats,const FLDCombatOwnerView* Combat);
+    // The build page's 理论最高伤害 of the basic attack (the 本体 row), laid out like SkillDamageBreakdown and before the
+    // target's resistance: the third punch at its largest, in order: the first punch (AD x the basic ratio x the first combo
+    // step), the third step's extra, 剜肉 on a target with the holder's own max HP at full health, the multipliers on the
+    // punch (千斤重锤 past its threshold, 蓄势 at its full charge, the crit: certain on the third step with 千斤重锤), 先出手's
+    // extra punches at their expected value, then what lands beside the punch: the CARDS.BasicScale* term of the distinct body
+    // cards, 吨位碾压, 咒刃回响, one bleed layer and 火上浇油 on the holder's full bleed. PerSecondP2: the three steps'
+    // average punch at the crit chance (no 蓄势, no 咒刃回响) times the attack speed. Rows add up to TotalP2.
+    LOCKDOWN_API FDamageBreakdown BasicDamageBreakdown(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Build,
+        const FCardStats& Stats);
     // A crafted skill's shown name: its delivery's name and its main build card's ("投掷·烈焰"); the main card is the one with
     // the most copies installed, ties to the lowest card native id; no build card leaves the delivery's name. Cards are
     // definition ids, one per copy (InstalledBuildCards); an empty list (another contender's skill) names the delivery only.
