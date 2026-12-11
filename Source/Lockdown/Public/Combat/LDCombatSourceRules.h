@@ -107,13 +107,17 @@ namespace LDCombatSourceRules
     LOCKDOWN_API int64 CardStatTermP2(const FLDProjectedAttributes& Final, const FLDDemoContentParameters& Parameters,
         ELDMilestoneStat Stat, bool bBasic);
     // The sum of CardStatTermP2 over the distinct cards installed on Target (a skill: on Active; the body: its body cards),
-    // copies of one card counted once.
+    // copies of one card counted once. Final, when given, is the holder's attributes now (temporary terms included);
+    // otherwise Projection.Final.
     LOCKDOWN_API bool CardScaleTermP2(const FLDAttributeProjection& Projection, FName Active, ELDCardTargetKind Target,
-        const FLDCompileContent& Content, int64& OutP2, FString& Error);
+        const FLDCompileContent& Content, int64& OutP2, FString& Error, const FLDProjectedAttributes* Final=nullptr);
     LOCKDOWN_API bool CardHasteBp(const FLDAttributeProjection& Build, int64 HpP2, int64 MaxHpP2, int32 FocusHits,
         const FLDDemoContentSnapshot* Content, int64& Out, FString& Error);
+    // ScaleFinal: the attributes the CARDS.SkillScale* term reads (the caster's current ones at release); every other term
+    // compiles from Projection.
     LOCKDOWN_API bool CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
-        const FLDDemoContentSnapshot* Content, FLDCombatActiveTerms& Terms, FString& Error);
+        const FLDDemoContentSnapshot* Content, FLDCombatActiveTerms& Terms, FString& Error,
+        const FLDProjectedAttributes* ScaleFinal=nullptr);
     // The same compile over whatever holds the catalog: the build page's preview calls this one.
     LOCKDOWN_API bool CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
         const FLDCompileContent& Content, FLDCombatActiveTerms& Terms, FString& Error);

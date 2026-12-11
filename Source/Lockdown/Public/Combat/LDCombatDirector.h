@@ -831,6 +831,9 @@ struct FLDCombatHit
     FGuid ChainId;
     // A rider of another hit (A11, K13): its own damage type, the parent's crit and factors, never a trigger or a hit count.
     bool bRider=false;
+    // Lands with the struck body's first contact only: a piercing flight never repeats it on the bodies past the first
+    // (CARDS.BasicScale*, one extra instance per landed basic).
+    bool bPrimaryOnly=false;
     // A primary basic's extra strike (A06, A09): a basic hit for triggers, no combo advance.
     bool bExtraStrike=false;
     // An A09 strike converted from attack speed: an added hit of the same attack, never a new step of the attack-speed growth
@@ -2156,7 +2159,7 @@ private:
         FString& Error) const;
     // Compiles one learned active's (or the innate D's) terms with the cards installed on it.
     bool CompileActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source, FLDCombatActiveTerms& InOut,
-        FString& Error) const;
+        FString& Error, const FLDProjectedAttributes* ScaleFinal=nullptr) const;
     // The damage factors a release of Source locks now (K09/K12 skill_damage_factor, K16 idle on Track, K17 growth).
     bool ReleaseFactors(const FLDBodyCombatState& Body, const FLDCombatEntityRecord& Record, const FLDCombatSourceRef& Source,
         const FLDCombatTrack* Track, int64 NowMs, TArray<FLDDamageFactor>& Out, FString& Error) const;

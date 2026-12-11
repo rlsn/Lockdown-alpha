@@ -1050,7 +1050,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
             for (const FLDCombatHit& Rider : Projectile.Riders)
             {
                 const bool bOnPrimary=Rider.Target==Projectile.Payload.Target;
-                if (!bOnPrimary && !bFirstContact) { continue; }
+                if ((!bOnPrimary || Rider.bPrimaryOnly) && !bFirstContact) { continue; }
                 FLDCombatHit Landed=Rider;
                 Landed.HitId=FGuid::NewGuid();
                 if (bOnPrimary) { Landed.Target=Targets[Struck].Body; }

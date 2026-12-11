@@ -119,7 +119,7 @@ int64 LDCombatSourceRules::CardStatTermP2(const FLDProjectedAttributes& Final, c
 }
 
 bool LDCombatSourceRules::CardScaleTermP2(const FLDAttributeProjection& Projection, FName Active, ELDCardTargetKind Target,
-    const FLDCompileContent& Content, int64& OutP2, FString& Error)
+    const FLDCompileContent& Content, int64& OutP2, FString& Error, const FLDProjectedAttributes* Final)
 {
     OutP2=0;
     TArray<FName, TInlineAllocator<8>> Seen;
@@ -136,7 +136,7 @@ bool LDCombatSourceRules::CardScaleTermP2(const FLDAttributeProjection& Projecti
         }
         ELDMilestoneStat Stat=ELDMilestoneStat::Count;
         if (!LDMilestones::StatOf(Card->GetStat(),Stat)) { continue; }
-        const int64 PartP2=CardStatTermP2(Projection.Final,Content.Get().Parameters,Stat,Target!=ELDCardTargetKind::Skill);
+        const int64 PartP2=CardStatTermP2(Final ? *Final : Projection.Final,Content.Get().Parameters,Stat,Target!=ELDCardTargetKind::Skill);
         OutP2=PartP2>MAX_int64-OutP2 ? MAX_int64 : OutP2+PartP2;
     }
     return true;
@@ -278,9 +278,9 @@ bool ALDCombatDirector::ChainAllows(const FLDCombatHit& Hit, const TCHAR* What) 
 // ---------------------------------------------------------------- release terms
 
 bool ALDCombatDirector::CompileActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
-    FLDCombatActiveTerms& Terms, FString& Error) const
+    FLDCombatActiveTerms& Terms, FString& Error, const FLDProjectedAttributes* ScaleFinal) const
 {
-    return LDCombatSourceRules::CompileCardActive(Projection,Source,Catalog(),Terms,Error);
+    return LDCombatSourceRules::CompileCardActive(Projection,Source,Catalog(),Terms,Error,ScaleFinal);
 }
 
 void LDCombatSourceRules::ScaleReleaseArea(FLDCombatActiveTerms& Terms, int64 AreaBp)
@@ -347,15 +347,15 @@ void LDCombatSourceRules::ApplyHomeTurf(FLDCombatActiveTerms& Terms)
 namespace LDCombatCardsDetail
 {
     bool CompileRelease(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
-        const FLDCompileContent* Content, FLDCombatActiveTerms& Terms, FString& Error);
+        const FLDCompileContent* Content, FLDCombatActiveTerms& Terms, FString& Error, const FLDProjectedAttributes* ScaleFinal=nullptr);
 }
 
 bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
-    const FLDDemoContentSnapshot* Snapshot, FLDCombatActiveTerms& Terms, FString& Error)
+    const FLDDemoContentSnapshot* Snapshot, FLDCombatActiveTerms& Terms, FString& Error, const FLDProjectedAttributes* ScaleFinal)
 {
-    if (!Snapshot) { return LDCombatCardsDetail::CompileRelease(Projection,Source,nullptr,Terms,Error); }
+    if (!Snapshot) { return LDCombatCardsDetail::CompileRelease(Projection,Source,nullptr,Terms,Error,ScaleFinal); }
     const FLDCompileContent Content(*Snapshot);
-    return LDCombatCardsDetail::CompileRelease(Projection,Source,&Content,Terms,Error);
+    return LDCombatCardsDetail::CompileRelease(Projection,Source,&Content,Terms,Error,ScaleFinal);
 }
 
 bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
@@ -365,7 +365,7 @@ bool LDCombatSourceRules::CompileCardActive(const FLDAttributeProjection& Projec
 }
 
 bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,
-    const FLDCompileContent* Content, FLDCombatActiveTerms& Terms, FString& Error)
+    const FLDCompileContent* Content, FLDCombatActiveTerms& Terms, FString& Error, const FLDProjectedAttributes* ScaleFinal)
 {
     using namespace LDCombatSourceRules;
     if (Source.Kind!=ELDCombatSourceKind::Learned && Source.Kind!=ELDCombatSourceKind::Innate) { return true; }
@@ -532,7 +532,7 @@ bool LDCombatCardsDetail::CompileRelease(const FLDAttributeProjection& Projectio
     {
         FLDDemoEffectDefinition* Row=Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& E) { return E.GetOp()==ELDDemoEffectOp::Damage; });
         int64 TermP2=0;
-        if (Row && !CardScaleTermP2(Projection,Source.DefinitionId,ELDCardTargetKind::Skill,*Content,TermP2,Error)) { return false; }
+        if (Row && !CardScaleTermP2(Projection,Source.DefinitionId,ELDCardTargetKind::Skill,*Content,TermP2,Error,ScaleFinal)) { return false; }
         if (Row && TermP2>0 && Row->BaseP2<=MAX_int64-TermP2) { Row->BaseP2+=TermP2; }
     }
     // The generic passives (body cards) read this learned release's composed delivery and effects, never its ability id:
@@ -1261,6 +1261,7 @@ bool ALDCombatDirector::OnBasicLanded(FLDBodyCombatState& Body, FLDCombatHit& Pr
             FLDCombatHit Scaled=MakeHit(Body,Basic,Primary.Target,Primary.EffectId);
             Scaled.BaseP2=TermP2;
             Scaled.bRider=true;
+            Scaled.bPrimaryOnly=true;
             OutExtra.Add(MoveTemp(Scaled));
         }
     }

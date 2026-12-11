@@ -545,7 +545,9 @@ bool ALDCombatDirector::ActiveOf(const FLDCombatEntityRecord& Record, const FLDC
         Live.Final.AttackSpeed=Body->AttributeProjection.Final.AttackSpeed;
         Compiled=&Live;
     }
-    if (!CompileActive(*Compiled,Source,Out,Error))
+    // CARDS.SkillScale* reads the caster's attributes now (temporary AD, AP, resistance and max HP included), as its hover does.
+    const FLDProjectedAttributes* ScaleFinal=Body && !Body->bPendingDeath ? &Body->AttributeProjection.Final : nullptr;
+    if (!CompileActive(*Compiled,Source,Out,Error,ScaleFinal))
     {
         UE_LOG(LogLDCombat,Error,TEXT("LD_COMBAT_WORKSHOP_COMPILE_FAILED entity=%s source=%s error=%s"),*LDLog::Id(Record.Entity),
             *LDLog::Source(Source),*Error);
