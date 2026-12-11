@@ -283,7 +283,7 @@ inline FString HowToBody(int32 Index,const FHowToKeys& Keys)
 }
 inline FString PointsAdded(int64 Spent,int64 Left){return FString::Printf(TEXT("加了 %lld 属性点 · 还剩 %lld 属性点"),Spent,Left);}
 
-// 休息服务（#198，APP_SPEC §4.4/§5）：只在休息的配装窗口（配装与派奖）可用，服务器裁决每一条命令。
+// 休整规划窗与终局服务，服务器裁决每一条命令。
 inline constexpr TCHAR Respec[]=TEXT("洗点");
 inline FString Respecced(int64 Refunded,int64 Left){return FString::Printf(TEXT("洗点了 · 退回 %lld 属性点，手上 %lld 属性点"),Refunded,Left);}
 // A single stat's refund on the build page (the stat bar's 退点).
@@ -460,8 +460,11 @@ inline FString DeathWorkshopPrompt(const FString& Key,int32 PendingBatches)
 {return PendingBatches>0?FString::Printf(TEXT("构筑 [%s] · 牌包 ×%d"),*Key,PendingBatches):DeathWorkshopPrompt(Key);}
 // 首局引导（APP_SPEC §7）：只在本机第一局，各出现一次，按当前键位写；每行前面的键帽就是它的图标。
 // bPageOpen: the build page is already up (it opens by itself), so the key is not asked for.
-inline FString GuideRest(const FString& BuildKey,bool bPageOpen=false)
-{return bPageOpen?FString(TEXT("调整构筑，好了点「准备完毕」")):FString::Printf(TEXT("按 [%s] 调整构筑，好了点「准备完毕」"),*BuildKey);}
+inline FString GuideRest(const FString& BuildKey,bool bPageOpen,int64 WinScore)
+{
+    const FString Goal=FString::Printf(TEXT("终局先交 %lld 枚徽章获胜"),WinScore);
+    return Goal+(bPageOpen?FString(TEXT(" · 构筑好了点准备")):FString::Printf(TEXT(" · [%s] 调整构筑"),*BuildKey));
+}
 inline FString GuidePoints(const FString& StatKey){return FString::Printf(TEXT("有属性点没加 · 按住 [%s] 加点"),*StatKey);}
 // SpawnKeys: the spawn-choice keys as bound (ULDControlSettings::SlotsLabel), e.g. "Shift+1/2/3".
 inline FString GuideFieldDeath(const FString& BuildKey,bool bPageOpen=false,const FString& SpawnKeys=TEXT("Shift+1/2/3"))

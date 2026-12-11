@@ -9,6 +9,8 @@
 #include "World/LDCaptureMarker.h"
 #include "LDGameState.generated.h"
 
+class ALDArenaFenceMarker;
+
 UCLASS()
 class LOCKDOWN_API ALDPlayerState : public APlayerState
 {
@@ -49,6 +51,9 @@ private:
     void SyncCaptureMarker();
     TWeakObjectPtr<ALDCaptureMarker> CaptureMarker;
     uint32 CaptureMarkerFailedGeneration = 0;
+    void SyncArenaFence();
+    TWeakObjectPtr<ALDArenaFenceMarker> ArenaFence;
+    uint32 ArenaFenceFailedGeneration = 0;
     // The airdrop ring and crate, rebuilt for each drop serial.
     void SyncAirdropMarker();
     TWeakObjectPtr<ALDAirdropMarker> AirdropMarker;

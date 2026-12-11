@@ -734,7 +734,10 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     {
         ALDGameMode* GameMode=Core();
         if (GameMode && GameMode->Vision)
-        { GameMode->Vision->SendOwnHit(Hit.SourceBody,Hit.Target,Hit.HitId,NowMs,OwnHitLook,OwnHitFlags); }
+        {
+            GameMode->Vision->SendVisibleHit(Hit.SourceBody,Hit.Target,Hit.HitId,NowMs,OwnHitLook,OwnHitFlags,false);
+            GameMode->Vision->SendVisibleHit(Hit.Target,Hit.SourceBody,Hit.HitId,NowMs,OwnHitLook,OwnHitFlags,true);
+        }
     }
     return true;
 }

@@ -471,10 +471,10 @@ bool ULDMapRegistry::Rebuild(FString& Error)
             // The field life ledger uses a registered circle to account for damage and deaths. It never opens here.
             if (Start->PlayerStartTag == TEXT("VFXPlayer"))
             {
-                FLDDemoWorldAnchor Capture = Anchor;
-                Capture.Id = CandidateContent->Get().World.CaptureId;
-                Capture.Kind = ELDDemoWorldAnchorKind::Capture;
-                Current->Anchors.Add(MoveTemp(Capture));
+                FLDDemoWorldAnchor CaptureAnchor = Anchor;
+                CaptureAnchor.Id = CandidateContent->Get().World.CaptureId;
+                CaptureAnchor.Kind = ELDDemoWorldAnchorKind::Capture;
+                Current->Anchors.Add(MoveTemp(CaptureAnchor));
             }
         }
         Current->Anchors.Sort([](const FLDDemoWorldAnchor& A, const FLDDemoWorldAnchor& B) { return A.Id < B.Id; });

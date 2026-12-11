@@ -73,7 +73,7 @@ LDProgression::EMatchStage ALDGameMode::ReadBuildStage(const FLDMatchContext& Ma
     {
         return Timeline.IsRestBuildOpen() ? LDProgression::EMatchStage::Rest : LDProgression::EMatchStage::RestLocked;
     }
-    return LDProgression::EMatchStage::Live;
+    return Timeline.GetStage() == ELDMatchStage::FinalField ? LDProgression::EMatchStage::FinalField : LDProgression::EMatchStage::Live;
 }
 
 int64 ALDGameMode::GetFieldNowMs() const
@@ -326,6 +326,11 @@ bool ALDGameMode::ApplyTimelineEvents(const TArray<FLDTimelineEvent>& Events, co
             }
             else if (!ExitRestWorld(Permit, Error)) { return false; }
             if (!CommitFieldReturn(bFinal, Permit, Error)) { return false; }
+            if (bFinal)
+            {
+                if (!Development) { Error = TEXT("final field without a development domain"); return false; }
+                if (!Development->StockRestShops(Permit, Error)) { return false; }
+            }
             MatchPhase = ELDMatchPhase::Development;
             UE_LOG(LogLDMatch, Display, TEXT("LD_FIELD_ENTER generation=%u segment=%u at_ms=%lld field_t_ms=%lld final=%d"),
                 MatchContext.Generation, Event.FieldSegment, Event.AtMs, Event.Value, bFinal ? 1 : 0);

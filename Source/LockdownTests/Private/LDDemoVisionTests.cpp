@@ -644,7 +644,7 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
         TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"), TEXT("LookVariant"), TEXT("CampCards"), TEXT("CampCardElement"),
         TEXT("CueFlags"), TEXT("EmpowerReady"), TEXT("EventCue"), TEXT("EventCueAgePlusOneMs"), TEXT("RecentCleanseAgePlusOneMs")});
     Exact(FLDObservedHitReceipt::StaticStruct(), {TEXT("MatchGeneration"), TEXT("ObserverLife"), TEXT("Generation"),
-        TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("HitId"), TEXT("OccurredAtMs"), TEXT("HitLook"), TEXT("HitFlags")});
+        TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("HitId"), TEXT("OccurredAtMs"), TEXT("HitLook"), TEXT("HitFlags"), TEXT("bIncoming")});
     // A flight names no caster, effect, source or target: only its handle, ground point, heading and look (and, for a
     // creation, what just happened to it and from where).
     Exact(FLDObservedProjectileView::StaticStruct(), {TEXT("Handle"), TEXT("PositionCm"), TEXT("Heading"), TEXT("Look"),
@@ -1466,6 +1466,12 @@ bool FLDDemoVisionActionCueTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("An immediate hit needs an identity"), LDObservedPresentation::ImmediateHitAge(Current,Wrong,12.52,Age));
     TestFalse(TEXT("An expired immediate hit is not replayed"), LDObservedPresentation::ImmediateHitAge(Current,Receipt,12.81,Age));
     TestFalse(TEXT("A future hit is not shown"), LDObservedPresentation::ImmediateHitAge(Current,Receipt,12.4,Age));
+    Receipt.bIncoming=true;
+    TestTrue(TEXT("A visible attacker mark has only the remainder of its 1.5 seconds"),
+        LDObservedPresentation::ImmediateHitAge(Current,Receipt,13.7,Age)&&FMath::IsNearlyEqual(Age,1.2f)
+        &&!LDObservedPresentation::ImmediateHitAge(Current,Receipt,14.,Age));
+    ++Receipt.ObservationEpoch;
+    TestFalse(TEXT("An attacker mark cannot carry over a concealment"),LDObservedPresentation::ImmediateHitAge(Current,Receipt,12.6,Age));
     // A cast may name its public ability at that moment (user-approved CB-P10 amendment); nothing else may.
     FLDObservedUnitView Named = ContenderUnit();
     Named.ActionCue = ELDObservedActionCue::Cast;

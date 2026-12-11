@@ -1517,7 +1517,7 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::DevPrepareEvaluationExperience(co
 #endif
 
 FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareFieldReward(const FGuid& ContenderId, int64 GrantXP, ELDFieldRewardKind Kind,
-    FName Event, uint64 Serial) const
+    FName Event, uint64 Serial, int32 PointScale) const
 {
     FLDPrepareGrowthResult Result = PrepareExperience(ContenderId, GrantXP);
     if (!Result.IsSuccess())
@@ -1554,7 +1554,7 @@ FLDPrepareGrowthResult ALDDevelopmentDirector::PrepareFieldReward(const FGuid& C
     const FLDDemoContentDefinitions& Definitions = Content->Get();
     LDProgression::FFieldGrant Grant;
     const ELDGrowthReason DrawReason = LDProgression::DrawFieldReward(Definitions, Prepared.NewBuild, Kind,
-        LDProgression::FieldRewardSeed(MatchSecret, ContenderId, Event, Serial), Grant);
+        LDProgression::FieldRewardSeed(MatchSecret, ContenderId, Event, Serial), Grant, PointScale);
     if (DrawReason != ELDGrowthReason::None)
     {
         return DevelopmentPrepareFailure(DrawReason, TEXT("The field reward does not draw from the approved supply."));

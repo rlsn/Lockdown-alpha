@@ -166,7 +166,7 @@ namespace LDBuildRing
         int32 Rerolls=0;
         // The stat points a skipped batch pays (CARDS.SkipPoints).
         int32 SkipPoints=0;
-        // A stocked shop: open in a rest (bShopOpen), shown disabled in the death wait.
+        // A stocked shop can be used in a planning window or in the final field.
         bool bShop=false;
         bool bShopOpen=false;
         TArray<FShopItem> Shop;
@@ -193,8 +193,9 @@ namespace LDBuildRing
         // The stat points shown (the view's plus the allocations on their way), in design order; empty: the view's.
         TArray<int32> Points;
         int64 Unspent=0;
-        // The rest's index (R0..R3) while in a rest, else INDEX_NONE; the shop opens only then.
+        // The rest's index (R0..R3) while in a rest, else INDEX_NONE.
         int32 RestIndex=INDEX_NONE;
+        bool bCanShop=false;
     };
     LOCKDOWN_API FView Build(const FInputs& In);
     // The five-stat rows' mapping, from the catalog's per-point bonuses (the attribute projection's own inputs): every

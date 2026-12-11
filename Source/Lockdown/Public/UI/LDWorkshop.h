@@ -66,9 +66,8 @@ public:
         // The build page's key (B): the closed chip names it where the build can change.
         FString BuildKey;
         TArray<FLDCombatAttributeRowView> Attributes;
-        // The rest's index (R0..R3) in a rest, else INDEX_NONE; the death wait.
+        // The rest's index (R0..R3) in a rest, else INDEX_NONE.
         int32 RestIndex=INDEX_NONE;
-        bool bDead=false;
         // A closed match is read-only; individual commands retain their authority-stage gates.
         bool bReadOnly=false;
         // The ring key is held: the field's stat ring shows.
@@ -426,6 +425,7 @@ private:
         int64 Unspent=0;
         int32 RestIndex=INDEX_NONE;
         bool bOwnStorage=false;
+        bool bCanShop=false;
         TArray<FName> StoredCards;
         TBitArray<> StoredFresh;
     };

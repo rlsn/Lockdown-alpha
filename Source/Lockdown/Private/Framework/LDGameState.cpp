@@ -6,6 +6,7 @@
 #include "Framework/LDVFXTestGameMode.h"
 #include "Region/LDMapRegistry.h"
 #include "World/LDAirdrop.h"
+#include "World/LDArenaFenceMarker.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 
@@ -49,6 +50,36 @@ void ALDGameState::OnRep_PublicMatch()
     }
     SyncCaptureMarker();
     SyncAirdropMarker();
+    SyncArenaFence();
+}
+
+void ALDGameState::SyncArenaFence()
+{
+    const FLDObjectiveView& View = PublicMatch.Objective;
+    ALDArenaFenceMarker* Fence = ArenaFence.Get();
+    if (View.Kind != ELDObjectiveKind::Arena || View.RadiusCm <= 0
+        || (View.Phase != ELDObjectivePhase::Announced && View.Phase != ELDObjectivePhase::Open)
+        || (PublicMatch.Phase != ELDMatchPhase::Development && PublicMatch.Phase != ELDMatchPhase::CaptureOpen)
+        || !ShowsWorldEvents())
+    {
+        if (Fence) { Fence->Destroy(); ArenaFence.Reset(); }
+        return;
+    }
+    if (!Fence)
+    {
+        if (ArenaFenceFailedGeneration == PublicMatch.Generation) { return; }
+        FActorSpawnParameters Spawn;
+        Spawn.ObjectFlags |= RF_Transient;
+        Fence = GetWorld()->SpawnActor<ALDArenaFenceMarker>(Spawn);
+        ArenaFence = Fence;
+    }
+    FString Error;
+    if (!Fence || !Fence->Show(View, Error))
+    {
+        if (Fence) { Fence->Destroy(); ArenaFence.Reset(); }
+        ArenaFenceFailedGeneration = PublicMatch.Generation;
+        UE_LOG(LogLDMatch, Error, TEXT("LD_ARENA_FENCE_UNAVAILABLE generation=%u %s"), PublicMatch.Generation, *Error);
+    }
 }
 
 void ALDGameState::ShowViewerZoneContests(uint8 Mask, const FLinearColor& Ink) const

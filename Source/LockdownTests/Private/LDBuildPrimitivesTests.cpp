@@ -30,10 +30,12 @@
 #include "Combat/LDGroundLanding.h"
 #include "World/LDWorldQueryTypes.h"
 #include "World/LDSpawnPlacement.h"
+#include "World/LDArenaFenceMarker.h"
 #include "Vision/LDVisionDirector.h"
 #include "Vision/LDWorldViewRelay.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/RootMotionSource.h"
 #include "Misc/PackageName.h"
@@ -67,6 +69,8 @@
 
 struct FLDBuildPrimitivesAccess
 {
+    enum class EMotionCase { Swap, Leap, Arena };
+    static bool RunNativeMotion(FAutomationTestBase& Test, EMotionCase Case);
     static TMap<TWeakObjectPtr<ALDCharacter>, FLDBodyCombatState>& Bodies(ALDCombatDirector& Driver) { return Driver.Bodies; }
     static TMap<FGuid, FLDCombatEntityRecord>& Records(ALDCombatDirector& Driver) { return Driver.Records; }
     static bool StartLeap(ALDCombatDirector& Driver, FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs,
@@ -4290,9 +4294,8 @@ bool LDTestRunDashOrderRetention(FAutomationTestBase& Test)
 
 // 乾坤大挪移 teleports both bodies outside their native motion: without a rebase the next native batch (which starts at the
 // new foot) is refused and faults the authority; RebaseBodyMotion continues the life's motion stream from there.
-// With bLeap the same world runs a combat leap instead: the director's arc moves the body in the Effects phase, and the next
-// step's batch from the arc's foot must commit without any rebase of its own.
-bool LDTestRunSwapMotionRebase(FAutomationTestBase& Test, bool bLeap)
+// The same world can run a combat leap, or real contender movement across an open arena's rail.
+bool FLDBuildPrimitivesAccess::RunNativeMotion(FAutomationTestBase& Test, EMotionCase Case)
 {
     using namespace LDBuildPrimitivesTests;
     LDMatchProviders::FScopedTestTable Providers({});
@@ -4348,9 +4351,10 @@ bool LDTestRunSwapMotionRebase(FAutomationTestBase& Test, bool bLeap)
     Move->SetMovementMode(MOVE_Walking);
     Move->FindFloor(Body->GetActorLocation(), Move->CurrentFloor, false);
     Move->SetBaseFromFloor(Move->CurrentFloor);
-    const FLDCombatBodyRef Ref{{ELDVictimKind::CampMember, FGuid::NewGuid(), 1}, FGuid::NewGuid()};
+    const FLDCombatBodyRef Ref{{Case == EMotionCase::Arena ? ELDVictimKind::Contender : ELDVictimKind::CampMember,
+        FGuid::NewGuid(), 1}, FGuid::NewGuid()};
     auto& Life = Mode->Lives.FindOrAdd(Ref.Victim.EntityId);
-    Life.Kind = ELDVictimKind::CampMember;
+    Life.Kind = Ref.Victim.Kind;
     Life.Phase = ELDLifePhase::Alive;
     Life.Life = 1;
     Life.Revision = 1;
@@ -4412,7 +4416,59 @@ bool LDTestRunSwapMotionRebase(FAutomationTestBase& Test, bool bLeap)
     ELDCommitReject Out = ELDCommitReject::GeometryUnavailable, Rebased = ELDCommitReject::GeometryUnavailable;
     bool bGood = Test.TestTrue(TEXT("A standing body commits its still batch: ") + StepErr,
         Step(false, Out, Rebased) && Out == ELDCommitReject::None);
-    if (bLeap)
+    if (Case == EMotionCase::Arena)
+    {
+        FLDTimelineParameters Timing;
+        if (!FLDTimelineParameters::FromContent(Catalog->Get().Parameters, Timing, StepErr)
+            || !Mode->Timeline.Begin(Timing, EndMs, StepErr, true)) { Test.AddError(StepErr); return false; }
+        FLDObjectiveView& Ring = Mode->Objective.View;
+        Ring.Kind = ELDObjectiveKind::Arena;
+        Ring.Phase = ELDObjectivePhase::Open;
+        Ring.RadiusCm = 90;
+        Ring.CentreCm = Move->GetActorFeetLocation() + FVector(140,0,0);
+        auto* Marker = World->SpawnActor<ALDArenaFenceMarker>();
+        if (!Marker || !Marker->Show(Ring, StepErr)) { Test.AddError(TEXT("Arena fence: ") + StepErr); return false; }
+        TInlineComponentArray<UInstancedStaticMeshComponent*> Pieces(Marker);
+        bGood &= Test.TestTrue(TEXT("Raised posts and rails exist but block no weapon trace or nav path"),
+            Pieces.Num() == 2 && Algo::AllOf(Pieces, [](const UInstancedStaticMeshComponent* Piece)
+            { return Piece->GetInstanceCount() > 0 && Piece->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Piece->CanEverAffectNavigation(); }));
+        State.AttributeProjection = LDAttributeProjection::Project(FLDAttributeBuildValues(1, {}), *Catalog).Value.GetValue();
+        auto* Native = CastChecked<ULDCharacterMovementComponent>(Move);
+        Native->bRunPhysicsWithNoController = true;
+        const auto Run = [&](const FVector& Input, int32 Steps)
+        {
+            for (int32 I = 0; I < Steps; ++I)
+            {
+                EndMs += 30;
+                World->Tick(LEVELTICK_TimeOnly, .035f);
+                if (Mode->BeginAuthorityStep(*Driver, Mode->MatchContext, EndMs) != ELDCommitReject::None
+                    || !Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Motion, [&](const FLDGameplayWritePermit& Permit)
+                    {
+                        Mode->Lives[Ref.Victim.EntityId].NativeMotion.Reset();
+                        return Native->AdvanceAuthorityMovement(Mode->AuthorityStep, Ref, Input, Permit, StepErr);
+                    }, StepErr)
+                    || !Mode->ExecuteAuthorityPhase(*Driver, ELDCommitPhase::Actions, [](const FLDGameplayWritePermit&) { return true; }, StepErr)
+                    || !Mode->FinishAuthorityStep(*Driver, StepErr))
+                { Test.AddError(TEXT("Arena native step: ") + StepErr); return false; }
+            }
+            return true;
+        };
+        const FVector East = FVector::ForwardVector;
+        if (!Native->StartDemoDash(East, 460., .18, StepErr) || !Run(East, 12)) { return false; }
+        const FVector Far = Native->GetActorFeetLocation();
+        bGood &= Test.TestTrue(TEXT("A real dash enters from outside and continuing outward walk stops at the far rail"),
+            Ring.ContainsFoot(Far) && Far.X > Ring.CentreCm.X + Ring.RadiusCm - 1. && Mode->Objective.ArenaEntrants.Contains(Ref.Victim.EntityId));
+        if (!Native->StartDemoDash(-East, 460., .18, StepErr, true) || !Run(-East, 12)) { return false; }
+        const FVector Near = Native->GetActorFeetLocation();
+        bGood &= Test.TestTrue(TEXT("Neither forced knockback nor subsequent walk crosses back out through the entry rail"),
+            Ring.ContainsFoot(Near) && Near.X < Ring.CentreCm.X - Ring.RadiusCm + 1.);
+        Ring.Phase = ELDObjectivePhase::Won;
+        if (!Run(-East, 12)) { return false; }
+        bGood &= Test.TestTrue(TEXT("On settlement the same authority walk crosses the former rail"),
+            Native->GetActorFeetLocation().X < Near.X - 15.);
+        return bGood;
+    }
+    if (Case == EMotionCase::Leap)
     {
         // The release starts the leap inside an Effects phase and the director moves the body along the arc in that phase and
         // the following ones; every next step's native batch then starts from the arc's foot.
@@ -4502,14 +4558,21 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSwapMotionRebaseTest, "Lockdown.Rules.Combat
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDSwapMotionRebaseTest::RunTest(const FString& Parameters)
 {
-    return LDTestRunSwapMotionRebase(*this, false);
+    return FLDBuildPrimitivesAccess::RunNativeMotion(*this, FLDBuildPrimitivesAccess::EMotionCase::Swap);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDLeapMotionRebaseTest, "Lockdown.Rules.Combat.Leap.MotionRebase",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDLeapMotionRebaseTest::RunTest(const FString& Parameters)
 {
-    return LDTestRunSwapMotionRebase(*this, true);
+    return FLDBuildPrimitivesAccess::RunNativeMotion(*this, FLDBuildPrimitivesAccess::EMotionCase::Leap);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDArenaNativeMotionTest, "Lockdown.Rules.DemoRest.Objective.ArenaNativeMotion",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDArenaNativeMotionTest::RunTest(const FString& Parameters)
+{
+    return FLDBuildPrimitivesAccess::RunNativeMotion(*this, FLDBuildPrimitivesAccess::EMotionCase::Arena);
 }
 
 // ---- Issue #345: 16 cross-axis synergy unlock cards (U01..U16) + Batch 2/3 frameworks & reworked/new skills ----

@@ -463,11 +463,12 @@ FLDRewardReceipt ALDGrowthDirector::CommitDeathReward(const FLDCommittedDeath& D
 }
 
 ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FName Event, uint64 Serial, int64 XP,
-    ELDFieldRewardKind Kind, const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason)
+    ELDFieldRewardKind Kind, const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason, int32 PointScale)
 {
     Reason = ELDGrowthReason::None;
     const bool bKnownKind = uint8(Kind) <= uint8(ELDFieldRewardKind::FinalSpray);
-    if (!Recipient.IsValid() || Event.IsNone() || !Serial || XP < 0 || !bKnownKind || (Kind == ELDFieldRewardKind::None && XP == 0))
+    if (!Recipient.IsValid() || Event.IsNone() || !Serial || XP < 0 || !bKnownKind || PointScale < 1
+        || (Kind == ELDFieldRewardKind::None && XP == 0))
     {
         Reason = ELDGrowthReason::DataInvalid;
         return ELDRewardOutcome::PermanentlyRejected;
@@ -484,6 +485,7 @@ ELDRewardOutcome ALDGrowthDirector::CommitFieldReward(const FGuid& Recipient, FN
     Share.Recipient = Recipient;
     Share.Amounts.XP = XP;
     Share.FieldKind = Kind;
+    Share.FieldPointScale = PointScale;
     Share.Event = Event;
     Share.Serial = Serial;
     const ELDRewardOutcome Outcome = CommitRewardShares(Shares, TEXT("map_event"), Permit, Receipt, Reason,
@@ -568,7 +570,8 @@ ELDRewardOutcome ALDGrowthDirector::CommitRewardShares(const TArray<FRewardShare
             (Share.BonusStatPoints > 0 || !Share.ExtraOffers.IsEmpty() || Share.PvPKillSegment != INDEX_NONE)
                 ? M->Development->PrepareDeathShare(Share.Recipient, Share.Amounts.XP, Share.BonusStatPoints,
                     Share.ExtraOffers, Share.PvPKillSegment)
-                : M->Development->PrepareFieldReward(Share.Recipient, Share.Amounts.XP, Share.FieldKind, Share.Event, Share.Serial);
+                : M->Development->PrepareFieldReward(Share.Recipient, Share.Amounts.XP, Share.FieldKind, Share.Event, Share.Serial,
+                    Share.FieldPointScale);
         if (!Growth.IsSuccess())
         {
             Reason = Growth.Reason;
@@ -907,7 +910,9 @@ bool ALDGrowthDirector::ReadResultBuild(const FGuid& ContenderId, FLDResultBuild
         {
         case ELDCardTargetKind::Skill: Row.Target = ELDResultBuildTarget::Active; break;
         case ELDCardTargetKind::Dash: Row.Target = ELDResultBuildTarget::Dash; break;
-        case ELDCardTargetKind::Body: Row.Target = ELDResultBuildTarget::Body; break;
+        case ELDCardTargetKind::Body:
+            Row.Target = Card.Target.Active.IsNone() ? ELDResultBuildTarget::Body : ELDResultBuildTarget::BodySkill;
+            break;
         default: Error = TEXT("An installed card has an unknown target."); return false;
         }
     }

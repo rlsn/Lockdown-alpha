@@ -260,6 +260,17 @@ bool FLDGrowthShopRefreshTest::RunTest(const FString& Parameters)
     bGood &= Reason(*this, TEXT("The next rest restocks"), LDProgression::StockShop(Content, Of, State, Secret, Contender, true), ELDGrowthReason::None);
     bGood &= TestEqual(TEXT("A new rest starts at the base refresh price"), LDProgression::ShopRefreshPrice(Content.Parameters, State.Shop),
         Terms.RefreshPrice);
+    const uint64 PreviousRevision = State.Shop.Revision;
+    Paying.BoughtBuildCards = Terms.SkillPointMaxPerMatch;
+    bGood &= Reason(*this,TEXT("Final entry opens a new shopping round"),LDProgression::StockShop(Content,Paying,State,Secret,Contender,true),ELDGrowthReason::None);
+    LDProgression::FShopOutcome Purchase;
+    const auto Final = Context(EStage::FinalField,ELDLifePhase::Dead);
+    bGood &= Reason(*this,TEXT("A late R3 order cannot buy the new shelf"),LDProgression::ApplyShopBuy(Content,Paying,State,0,PreviousRevision,
+        Final,StaleBuild,Stale,Purchase),ELDGrowthReason::ShopStale);
+    bGood &= Reason(*this,TEXT("Final does not restore the match-wide pack allowance"),LDProgression::ApplyShopBuy(Content,Paying,State,
+        FLDBuildCommand::ShopSkillPointSlot,State.Shop.Revision,Final,StaleBuild,Stale,Purchase),ELDGrowthReason::BuildCardLimit);
+    bGood &= Reason(*this,TEXT("A dead finalist can actually buy a shelf card"),LDProgression::ApplyShopBuy(Content,Paying,State,0,State.Shop.Revision,
+        Final,StaleBuild,Stale,Purchase),ELDGrowthReason::None);
     return bGood;
 }
 

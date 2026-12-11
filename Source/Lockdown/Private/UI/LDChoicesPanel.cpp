@@ -26,8 +26,7 @@ bool ULDChoicesPanel::ClosePanel()
 }
 bool ULDChoicesPanel::IsServiceShown() const
 {
-    // Only a rest's build windows (build and settlement/payout) offer the rest services; the locked steps and the return take them away.
-    return bOpen&&LatestStage==LDProgression::EMatchStage::Rest;
+    return bOpen&&Gate.bCanShop;
 }
 double ULDChoicesPanel::UiNow() const{const UWorld* World=GetWorld();return World?World->GetRealTimeSeconds():0.;}
 void ULDChoicesPanel::MarkOpenedAutomatically()
@@ -190,7 +189,7 @@ bool ULDChoicesPanel::Respec()
 }
 bool ULDChoicesPanel::IsShopOffered() const
 {
-    return bOpen&&Usable()&&LatestStage==LDProgression::EMatchStage::Rest&&Latest.Shop.bStocked;
+    return IsServiceShown()&&Usable()&&Latest.Shop.bStocked;
 }
 bool ULDChoicesPanel::ShopCommand(ELDBuildCommandKind Kind,FLDBuildCommand& Out)
 {

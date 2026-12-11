@@ -7,6 +7,8 @@
 #include "Character/LDHitFeel.h"
 #include "Character/LDImpactFx.h"
 #include "Combat/LDCombatCues.h"
+#include "Combat/LDCombatElements.h"
+#include "UI/LDFirstMatchGuide.h"
 #include "UI/LDHUD.h"
 #include "UI/LDHUDModel.h"
 #include "UI/LDHUDStyle.h"
@@ -402,6 +404,22 @@ FString LDWorldFeedback::Text(const FEvent& Event)
     return FString();
 }
 
+FString LDWorldFeedback::ReactionText(const FEvent& Event,bool bFirstMatch,uint16& SeenReactions)
+{
+    static_assert(LDCombatReactionCount<=16);
+    if(bFirstMatch&&Event.Amount>0&&Event.Amount<LDCombatReactionCount&&Event.Element>0&&Event.Element<LDCombatElementCount
+        &&!(SeenReactions&(1u<<Event.Amount)))
+    {
+        for(uint8 Previous=1;Previous<LDCombatElementCount;++Previous)
+        {
+            if(int64(LDCombatElements::ReactionOf(ELDCombatElement(Previous),ELDCombatElement(Event.Element)))!=Event.Amount){continue;}
+            SeenReactions|=uint16(1u<<Event.Amount);
+            return LDHUD::ElementGlyph(Previous)+TEXT(" + ")+LDHUD::ElementGlyph(Event.Element)+TEXT(" → ")+Event.Name;
+        }
+    }
+    return Text(Event);
+}
+
 LDWorldFeedback::EUnitHold LDWorldFeedback::UnitHold(bool bPresented,bool bPresentationClock,double PresentationAtServerSec,double SampledAtServerSec,double HeldSeconds)
 {
     if(!bPresented){return EUnitHold::Drop;}
@@ -601,7 +619,9 @@ void ULDWorldFeedback::Present(const LDWorldFeedback::FEvent& Event,double Now)
         if(Lane==WorldFeedbackLanes){Lane=0;}
     }
     LDWorldFeedback::FFloater& Floater=Floaters.AddDefaulted_GetRef();
-    Floater.Event=Event;Floater.Text=LDWorldFeedback::Text(Event);Floater.BornAt=Now;Floater.PopAt=Now;Floater.Lane=Lane;
+    Floater.Event=Event;Floater.BornAt=Now;Floater.PopAt=Now;Floater.Lane=Lane;
+    Floater.Text=Event.Kind==EKind::UnitReaction?LDWorldFeedback::ReactionText(Event,LDFirstMatchGuide::IsActive(),GuidedReactions)
+        :LDWorldFeedback::Text(Event);
 #if WITH_DEV_AUTOMATION_TESTS
     if(bReward){DevRewards.Add(Floater.Text);}
 #endif
@@ -651,6 +671,7 @@ void ULDWorldFeedback::NativeTick(const FGeometry& Geometry,float Delta)
     if(Own.Match!=DevRewardsMatch){DevRewardsMatch=Own.Match;DevRewards.Reset();}
 #endif
     // Shown feedback belongs to one match and life; a new one starts clean.
+    if(Own.Match!=ShownMatch){GuidedReactions=0;}
     if(Own.Match!=ShownMatch||Own.Life!=ShownLife){ShownMatch=Own.Match;ShownLife=Own.Life;ClearShown();}
     const ALDWorldViewRelay* Relay=Own.LifePhase==ELDLifePhase::Alive?PC->LocalView():nullptr;
     LDWorldFeedback::FSample Sample;

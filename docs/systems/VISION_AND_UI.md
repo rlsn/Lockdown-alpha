@@ -48,7 +48,7 @@
   牌的分组是 `LDBuildRing::ECardGroup`（元素看卡型，其余看 `Form`）；背包的勾选只在本页，卖出与三换一经 `ULDComponentStorage::SellCards` / `TradeCards` 提交。
   属性页签（`LDHUD::StatSheet`）在生存组末尾另列「吸血」「反伤」两行，只在已装牌提供时出现，按运行时同一套规则合计：吸血分普攻（`lifesteal`）、各技能（`skill_lifesteal`，持有 `lifesteal_skills` 时再加普攻那份）与暴击（`crit_heal`），写成「35%（技能）· 15%（普攻）」；反伤写当前总值与「25% + 0.1%/抗性」（`thorns` 与 `iron_hedgehog`）。
   关闭时（野外）画属性点徽章（本人 `UnspentPoints` 上涨时从本人角色屏幕投影起飞入动效）；按住 `Details` 键（默认 `C`）时以开启瞬间的光标位置为锚点（边缘自动内收防出屏）展开五向加点快捷菜单，
-  扇区命中带中心死区与扇区间防误触缝隙（`RingStatAt`）。`ULDStatBar` 保存本次按住期间的正向草稿供菜单预览，松开按键将草稿并入已有加点队列；右键先退本次草稿的 1 点，没有草稿时走属性页同一套退点（只在休息或阵亡时，跌破门槛再点一次确认）。输入被取消或匹配到新的局、生命或生死状态时清空草稿。`AllocationApplied` 用服务器回执驱动确认声和进度弧动画（弧到三档门槛为满，`LDBuildRingModel::FView::TierPoints` 三个刻度）；松开按键当帧立即释放命中，收束残影不阻塞世界点击。
+  扇区命中带中心死区与扇区间防误触缝隙（`RingStatAt`）。`ULDStatBar` 保存本次按住期间的正向草稿供菜单预览，松开按键将草稿并入已有加点队列；右键先退本次草稿的 1 点，没有草稿时走属性页同一套退点（休息规划窗或终局，跌破门槛再点一次确认）。输入被取消或匹配到新的局、生命或生死状态时清空草稿。`AllocationApplied` 用服务器回执驱动确认声和进度弧动画（弧到三档门槛为满，`LDBuildRingModel::FView::TierPoints` 三个刻度）；松开按键当帧立即释放命中，收束残影不阻塞世界点击。
 - **通知三层**（App Spec §7）：①屏幕中央是 `ULDHUD::PaintMoments`：阶段标题卡、本人 K.O.（`PendingKillSeats` 排队，标题卡打断的 K.O. 之后重播）与胜者时刻，同时只出一个。
   ②个人通道在操作条整列（`BandStackBox`）上方，`ULDHUD::PushNotice` 是唯一入口：构筑页、背包、加点与面板的回执，拒绝原因（技能槽仍抖动并响拒绝音；服务器拒绝的 Q/W/E/D 也响，`FLDAudioCueTracker::ObserveCombatRefusal` 按 `RejectRepeatSeconds` 限频），升级、野外奖励、里程碑与游斗/接盘/掏兜、反应助攻和首局引导；
   最多四行，新行在最下，满了按 `LDHUD::LaneEvictIndex` 让位（保留级：普通与牌行 0、得到 1、里程碑 2、拒绝 3、首局引导 4；最低一级最旧的先走，最低一级高于新行时新行不出），同一行重复计数（×N）并挪到最新一行；构筑页四处 `Notify` 经 `PushBuildNotice`，「没有提交」行（`LDHUD::NoticeIsRefusal`）按拒绝色调、停留 4 秒；引线色按语义（橙=得到可用的、金=里程碑、红=拒绝，首局引导是键帽）。
@@ -65,7 +65,7 @@
 - **阵亡画面**（`ULDHUD::DeathBanner`）：屏幕左侧居中一列，不压暗世界：标题、死因（选手击杀带凶手席位牌，`LDHUD::DeathCause` 给出席位）、红色环形倒计时与「N 秒后回场」、承伤复盘（ST-03 方案 C1：一行「近 15 秒　承受 X　护盾吸收 Y　被控 Z 秒」，被控时长重叠只算一次；下面一张时间线图（`LDHUD::DeathTimeline`），白线是生命、其上青色带是护盾，每次命中一根按攻击者席位色的竖线（野怪灰，大伤害标数值），受到的硬控与击退画成轴下色条并写「定身 1.5秒」；再下是每个攻击者一行（`LDRecapChain`，合计、来源、击杀/助攻）与致命技能的组合）、复活点（地名、按当前绑定的键（默认 `Shift+N`）、方位与米数，悬停时小地图那个圈闪一下；终局列出地盘到交章点路线上的 5 个复活点）与「构筑 [B] · 牌包 ×N」。
   构筑页打开时收成顶部中间的紧凑牌（死因、倒计时、复活点）。
 - **首局引导**：完成状态存本机；首次看到结算后记为完成，设置的「界面」页可重置（[持久化实现](../../Source/Lockdown/Private/UI/LDFirstMatchGuide.cpp)）。
-  未完成时每局各说一次：首次进入休息、首次有属性点没加、首次阵亡（野外与终局各一句），键位取当前绑定（`ALDPlayerController::BindingLabel`）。
+  未完成时每局各说一次：首次休整避开投票、用本局交章门槛说明胜法；首次有属性点没加；首次阵亡。键位取当前绑定（`ALDPlayerController::BindingLabel`）。首次看到一种元素反应时，在原反应名上写出两种元素，不另开教程；打完首局后仍只显示反应名。
 - **席位身份**：HUD 各处的席位牌都经 `LDBroadcastPaint::SeatPlate` 画成席位色框里的头像（`LDUIBackgrounds::AvatarAsset`，
   由 `Scripts/MakeLobbySeats.py --avatars` 从席位立绘裁出，经 `ImportDemoArt.ps1 -Mode ImportUI` 导入），右下角叠一枚席位色小签写席位号（头像相同也分得清，AI 席写「AI」）；小地图标记太小，只画席位色。小地图上悬停任一标记（地盘、营地及其剩余血量或已清空、巡逻点、外卖、小旗/擂台、快递柜、挂牌、委托、徽章、交章点、复活点、选手与自己）在它上方出一枚小名牌（`LDMinimap::HoveredMark` 取最近的那个）。
   头顶标签（`LDWorldLabels`）只给本帧 `FLDWorldView` 里的单位画：选手左侧是 `DrawLevelBadge` 的等级六边形，名字常驻并按血条块宽度截断，
@@ -92,7 +92,7 @@
   游斗、掏兜与接盘的一行提示由 `LDHUD::MilestoneNotices` 比对本局计数（`LeashHeldCount`、`KnockedCount`、`KnockedOffCount`、`FLDOwnerPacingView::TakeoverCount`）得出；
   画地读 `FLDOwnerPacingView::ZoneContestMask`，由本机 `ALDGameState::ShowViewerZoneContests` 与 `ALDShowdownRingMarker::ShowSafeTint` 改圈线材质色（不动光效）；补刀从本人档位与 `MILESTONE.FinisherHPRatio` 在本地给野怪血条换色。
   个人委托（D3）只在本人 `FLDOwnerPacingView::Commission` 里（GameMode 在揭示、进度、被抢作废、完成、过期时刷新，只发给所属玩家）：小地图对每个未清未作废的委托营地画青色方框（大野再套一圈外框，区别于公开标记的紫环），世界标牌给它们挂青色「委」牌与段末倒计时，最近一处离屏的委托营地另有边缘箭头；揭示、中野进度、被抢作废与过期由 `FEventFeed` 比对本人委托视图写进②个人提示，完成由野外奖励提示（「委托完成：+N 流量」）写出，都不进公开事件流。
-  野外站点标牌（`LDHUD::AirdropPlateName`、`ObjectivePlateName`、`LockerPlate`、`MarkerPlateName`）在名字后写该站点给的属性点（读内容数据），或改写成玩家看不出来的那一个状态：本人复活保护中脚站在开着的圈里写「保护中不算」，小旗有两人争抢写「争抢中 · 暂停」，本人正在开的快递柜写「你在开」。快递柜的公开视图带 `ChannelSinceT`（不带身份），人人看到真实读条；谁在开只在开柜者自己的 `FLDOwnerPacingView::bLockerOpening` 里。公开挂牌的营地另挂紫色「牌」标牌，不写秒数。
+  野外站点标牌（`LDHUD::AirdropPlateName`、`ObjectivePlateName`、`LockerPlate`、`MarkerPlateName`）在名字后写该站点给的属性点（读内容数据），或改写成玩家看不出来的那一个状态：本人复活保护中站在不计自己的目标圈里写「保护中不算」；擂台进场即受围栏约束，即使有保护也写「只进不出」。小旗有两人争抢写「争抢中 · 暂停」，本人正在开的快递柜写「你在开」。快递柜的公开视图带 `ChannelSinceT`（不带身份），人人看到真实读条；谁在开只在开柜者自己的 `FLDOwnerPacingView::bLockerOpening` 里。公开挂牌的营地另挂紫色「牌」标牌，不写秒数。
 - **白板技能的显示**：名称由 `LDHUD::CraftedName` 给出（配方名，否则「投送·主构筑牌」）；说明由 `LDHUD::CraftDescription` 从投送与已装牌生成，不按技能 id 写死；
   图标由 `LDHUD::ComposedIcon` 组合（配方或投送底图 + 主构筑牌徽记 + 元素角标）。
   对手只看到你的投送方式与元素（`FLDObservedActivesView::Elements`），看不到构筑牌；只有死亡回放的致命一行（`FLDDeathRecapView::FatalCards`，只发给死者）写出完整组合。
