@@ -1,3 +1,4 @@
+#include "Navigation/LDPathSteering.h"
 #include "World/LDCampDecision.h"
 #include "World/LDCampMember.h"
 #include "Development/LDCampGrowth.h"
@@ -327,6 +328,29 @@ bool FLDCampReturnDeadEndTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Free time short of the span keeps the return going"),C.Stalled(T,Limit));
     T+=.25;C.Tick(T,true);
     TestTrue(TEXT("The free time accumulated across control windows ends the return at the span"),C.Stalled(T,Limit));
+
+    // PO playtest 2026-12-11: a member wedged on a prop replanned every stall (about 2 s) for 134 s and never reached the
+    // dead end. Its fresh path starts among corners round the foot, so the standing foot already measures past them; the
+    // walk's progress counts from that measure, so replanning without moving is no progress and the span still fills.
+    {
+        const TArray<FVector> Path{FVector(-20,0,0),FVector(0,0,0),FVector(5,30,0),FVector(200,30,0)};
+        const FVector Foot(3,22,0);
+        TestTrue(TEXT("The standing foot measures past the path's first corners"),LDPathSteering::AlongPath(Path,Foot)>=10.);
+        FLDCampReturnWatch R;R.Observe(7,0);
+        bool bProgressed=false;
+        double Now2=0;
+        while(Now2<Limit)
+        {
+            FLDCampPathProgress Walk;Walk.Start(Path,Foot,Now2);
+            for(double Tick=.1;Tick<2.2&&Now2+Tick<Limit;Tick+=.1)
+            {if(Walk.Observe(Path,Foot+FVector(0,0,.05),Now2+Tick)){bProgressed=true;R.Progressed(Now2+Tick);}}
+            Now2+=2.2;
+        }
+        TestFalse(TEXT("Replanning a member that never moves is never path progress"),bProgressed);
+        TestTrue(TEXT("A member that never moves reaches the dead end at the approved span despite replanning"),R.Stalled(Limit,Limit));
+        FLDCampPathProgress Walk;Walk.Start(Path,Foot,0);
+        TestTrue(TEXT("Walking on along the path is progress"),Walk.Observe(Path,FVector(40,30,0),1)&&Walk.LastSeconds==1);
+    }
 
     FString Error;
     const auto& Camp=Catalog->Get().Camps[0];

@@ -1,6 +1,22 @@
 #include "World/LDCampDecision.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Framework/LDDemoEntry.h"
+#include "Navigation/LDPathSteering.h"
+
+void FLDCampPathProgress::Start(const TArray<FVector>& Path,const FVector& FootCm,double NowSeconds)
+{
+    Best=LDPathSteering::AlongPath(Path,FootCm);
+    LastSeconds=NowSeconds;
+}
+
+bool FLDCampPathProgress::Observe(const TArray<FVector>& Path,const FVector& FootCm,double NowSeconds,double MinStepCm)
+{
+    const double Progress=LDPathSteering::AlongPath(Path,FootCm);
+    if(Progress<Best+MinStepCm){return false;}
+    Best=Progress;
+    LastSeconds=NowSeconds;
+    return true;
+}
 
 void FLDCampReturnWatch::Observe(uint64 InEpoch,double NowSeconds)
 {

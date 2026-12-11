@@ -116,8 +116,7 @@ private:
         int32 Index = 0;
         FVector Goal = FVector::ZeroVector;
         bool bActive = false;
-        double BestProgress = 0;
-        double LastProgressSeconds = 0;
+        FLDCampPathProgress Progress;
         // A stalled walk tries one short detour round what blocks it before it gives up (LDPathSteering::TryBlockerDetour).
         bool bDetoured = false;
         // A chase ends beside the crowd that already holds its target's spot (LDPathSteering::BlockedAtHeldGoal).

@@ -586,8 +586,7 @@ bool ALDCampDirector::PlanPath(const FMemberRead& Self, FName SurfaceId, const F
     Out.Index = Out.Points.Num() > 1 ? 1 : 0;
     Out.Goal = Goal;
     Out.bActive = true;
-    Out.BestProgress = 0;
-    Out.LastProgressSeconds = NowSeconds;
+    Out.Progress.Start(Out.Points, Self.FootCm, NowSeconds);
     Error.Reset();
     return true;
 }
@@ -652,20 +651,16 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
         StopMotion(Ref.Victim.EntityId);
         return true;
     }
-    const double Progress = LDPathSteering::AlongPath(Track.Points, Body->GetNavAgentLocation());
-    if (Progress >= Track.BestProgress + 10)
+    if (Track.Progress.Observe(Track.Points, Body->GetNavAgentLocation(), Step.EndServerSeconds))
     {
-        Track.BestProgress = Progress;
-        Track.LastProgressSeconds = Step.EndServerSeconds;
         if (FLDCampReturnWatch* Watch = Returns.Find(Ref.Victim.EntityId)) { Watch->Progressed(Step.EndServerSeconds); }
     }
-    if (Step.EndServerSeconds - Track.LastProgressSeconds >= CampStallSeconds)
+    if (Step.EndServerSeconds - Track.Progress.LastSeconds >= CampStallSeconds)
     {
         if (!Track.bDetoured && LDPathSteering::TryBlockerDetour(Track.Points, Track.Index, *Body))
         {
             Track.bDetoured = true;
-            Track.BestProgress = LDPathSteering::AlongPath(Track.Points, Body->GetNavAgentLocation());
-            Track.LastProgressSeconds = Step.EndServerSeconds;
+            Track.Progress.Start(Track.Points, Body->GetNavAgentLocation(), Step.EndServerSeconds);
             return true;
         }
         // What stops it: the first blocking thing a capsule sweep finds toward its next point.

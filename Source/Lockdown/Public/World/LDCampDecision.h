@@ -86,6 +86,19 @@ struct LOCKDOWN_API FLDCampReturnWatch
     bool Stalled(double NowSeconds, double LimitSeconds);
 };
 
+// How far a camp walk has come along its path, counted from where the body stood when the path was planned or detoured.
+// A fresh path from a body standing among its first corners already measures past them, so the baseline is the foot's
+// own measure, never 0: otherwise every replan reads as progress and a member that never moves is never found stalled.
+struct LOCKDOWN_API FLDCampPathProgress
+{
+    double Best = 0;
+    double LastSeconds = 0;
+
+    void Start(const TArray<FVector>& Path, const FVector& FootCm, double NowSeconds);
+    // True when the foot has gone at least MinStepCm further along the path than ever before.
+    bool Observe(const TArray<FVector>& Path, const FVector& FootCm, double NowSeconds, double MinStepCm = 10.);
+};
+
 struct FLDCampDecision
 {
     FLDCampBrain NextBrain;
