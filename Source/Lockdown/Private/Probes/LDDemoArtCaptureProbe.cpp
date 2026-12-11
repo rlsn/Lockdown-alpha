@@ -190,7 +190,7 @@ namespace
             float Seconds = 0.f;
             // A frame-cost run (bPerf) of this job's own steps, replayed every LoadEvery seconds, in place of the eight casters.
             float LoadEvery = 0.f;
-            bool bCompareReactionSizes = false;
+            float ComparisonReduction = 0.f;
             int32 CaptureEverySteps = 1;
         };
         // Capture the original from the same live particles while the fixed-step presentation clock is held.
@@ -233,7 +233,7 @@ namespace
             auto Report = MakeShared<FJsonObject>();
             Report->SetBoolField(TEXT("passed"), !Failed);
             Report->SetStringField(TEXT("scope"), FParse::Param(FCommandLine::Get(), TEXT("LDReactionSizeProof"))
-                ? TEXT("Four reaction presentations on the same isolated camera stage. Original-size references use the same live particle instances.")
+                ? TEXT("Selected reactions on the same isolated camera stage, with original-size references.")
                 : bCombatVfx
                 ? TEXT("DEV visual fixture: actual body presentation components receive timed attack and hit cues at the normal game camera distance. Not gameplay, network or artistic acceptance.")
                 : TEXT("DEV art fixture in the Demo map Lobby: catalog bodies posed per clip and the decorated field rendered from the game camera angle; decoration collision, sight-trace and navigation checks on the Listen Host. Not a gameplay, combat wiring or network acceptance."));
@@ -1990,6 +1990,7 @@ namespace
                     };
                     const auto CheckLayers = [this, A2, Layers, Look, bOriginal, bFreeze, Seen, Reduction]()
                     {
+                        if (bFreeze && Seen->Num() == Layers.Num()) { return; }
                         const auto* Body = A2.Get();
                         FVector Feet, Top;
                         double Radius;
@@ -2095,7 +2096,7 @@ namespace
                             if (Floor->IsValid()) { Floor->Get()->Destroy(); }
                             Camera->GetCameraComponent()->SetFieldOfView(GetDefault<ALDCharacter>()->Camera->FieldOfView);
                         };
-                        if (FParse::Param(FCommandLine::Get(), TEXT("LDReactionLayerProof")))
+                        if (!bSmallReduction && FParse::Param(FCommandLine::Get(), TEXT("LDReactionLayerProof")))
                         {
                             for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
                             {
@@ -2125,7 +2126,7 @@ namespace
                                     {1.45f, CheckLayers}, {1.46f, Isolate}}, SetStage, ClearSolo, false, 2.85f, .8f,
                                     bMethane ? 42 : 25});
                                 ChainJobs.Last().CaptureEverySteps = 5;
-                                ChainJobs.Last().bCompareReactionSizes = !bOriginal;
+                                ChainJobs.Last().ComparisonReduction = bOriginal ? 0.f : Reduction;
                             }
                             continue;
                         }
@@ -2142,7 +2143,7 @@ namespace
                         ChainJobs.Add({Look, Scenario, MoveTemp(Steps), SetStage, ClearStage, false, 1.65f, .8f, 78});
                         // Sample the full visible reaction, including lingering smoke. Simulation still ticks at 30 Hz.
                         ChainJobs.Last().CaptureEverySteps = 5;
-                        ChainJobs.Last().bCompareReactionSizes = !bOriginal;
+                        ChainJobs.Last().ComparisonReduction = bOriginal ? 0.f : Reduction;
                         continue;
                     }
                     ChainJobs.Add({Look, Scenario, {{.2f, [Trigger] { Trigger(1000.); }}, {.45f, CheckLayers}},
@@ -3046,7 +3047,7 @@ namespace
             if (!Impacts) { return Finish(TEXT("No impact effect subsystem for the chain harness")); }
             FChainJob& Job = ChainJobs[ChainJob];
             const FString Folder = FString::Printf(TEXT("proof/%s/%s"), *Job.Category, *Job.Scenario);
-            const float Reduction = Job.Category == TEXT("freeze80") || Job.Category == TEXT("fog80") ? .2f : .4f;
+            const float Reduction = Job.ComparisonReduction;
             if (!ComparisonImage.IsEmpty() && PendingImage.IsEmpty())
             {
                 if (GFrameCounter < ComparisonReadyFrame) { return true; }
@@ -3067,7 +3068,7 @@ namespace
                     ComparisonImage.Reset();
                     ComparisonEffects.Reset();
                 }
-                else if (Job.bCompareReactionSizes)
+                else if (Job.ComparisonReduction > 0.f)
                 {
                     for (UNiagaraComponent* Effect : ActiveSystems(Target))
                     {

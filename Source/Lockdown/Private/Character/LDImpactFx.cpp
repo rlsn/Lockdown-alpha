@@ -721,7 +721,7 @@ void ULDImpactFxSubsystem::Tick(float DeltaTime)
         }
         if (Burst.bFreezeOrb)
         {
-            ApplyFogAndFreezeVisualSize(*Effect);
+            Effect->SetCustomPrimitiveDataVector3(28, Effect->GetComponentLocation());
         }
         if (!Burst.bStarted)
         {
