@@ -4366,6 +4366,8 @@ bool FLDHUDSkillBreakdownTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
     const FLDDemoContentDefinitions& Content=Catalog->Get();
+    // The fallback logs once per id per process: a fresh id makes the expected message occur whatever ran before.
+    LDHUD::ContentName(&Content,FGuid::NewGuid().ToString());
     const FName SkillId(TEXT("craft_q_targeted"));
     const FLDDemoAbilityDefinition* Ability=Content.Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& Each){return Each.Id==TEXT("craft_q_targeted");});
     if(!TestNotNull(TEXT("The catalog has the targeted Q"),Ability)){return false;}
