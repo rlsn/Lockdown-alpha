@@ -527,7 +527,13 @@ void ULDCharacterMovementComponent::OnMovementModeChanged(EMovementMode Previous
 void ULDCharacterMovementComponent::FindFloor(const FVector& CapsuleLocation, FFindFloorResult& OutFloorResult,
     bool UseCachedLocation, const FHitResult* DownwardSweepResult) const
 {
+    // Soft body collision (PO 2026-12-11): another body is never a floor, wherever the floor is read (a placement, a
+    // teleport, the movement step); a forced push still meets bodies.
+    UPrimitiveComponent* const Capsule=UpdatedPrimitive;
+    const bool bSoft=Capsule && !(IsDashing()&&bKnockbackMotion) && Capsule->GetCollisionResponseToChannel(ECC_Pawn)==ECR_Block;
+    if (bSoft) { Capsule->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore); }
     Super::FindFloor(CapsuleLocation,OutFloorResult,UseCachedLocation,DownwardSweepResult);
+    if (bSoft) { Capsule->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block); }
     if (&OutFloorResult==&CurrentFloor) { CaptureNativeSupport(); }
 }
 

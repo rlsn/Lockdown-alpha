@@ -433,12 +433,9 @@ bool ULDMapRegistry::ValidateSpawnReservation(const TSharedPtr<const FLDSpawnRes
     { Error=TEXT("Spawn reservation is no longer held by this request."); return false; }
     FCollisionShape Capsule;
     if (!ContentCapsule(*Content,Capsule,Error)) { return false; }
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(DemoSpawnCommit));
-    if (PreparedBody) { Query.AddIgnoredActor(PreparedBody); }
     const FVector Origin=PreparedBody ? PreparedBody->GetActorLocation() : Reservation->Origin;
-    if (LDSpawnPlacement::OverlapsStatic(*GetWorld(),Origin,Capsule)
-        || GetWorld()->OverlapAnyTestByObjectType(Origin,FQuat::Identity,
-        FCollisionObjectQueryParams(ECC_Pawn),Capsule,Query))
+    // Another body overlapping the prepared one is no obstruction (soft collision, PO 2026-12-11).
+    if (LDSpawnPlacement::OverlapsStatic(*GetWorld(),Origin,Capsule))
     { Error=TEXT("SpawnBlocked: the prepared capsule overlaps physical collision before commit."); return false; }
     Error.Reset();
     return true;
