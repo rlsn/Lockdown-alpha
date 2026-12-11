@@ -638,6 +638,9 @@ struct FLDDemoContentParameters
     // The owner's camp threat read (LDCampThreat): HP lost at or above these shares of the max reads risky / cannot.
     UPROPERTY() int64 CampThreatRiskyHPLossBp = 0;
     UPROPERTY() int64 CampThreatCannotHPLossBp = 0;
+    // Walking bodies pass each other; two that overlap are pushed apart at up to this share of the base move speed (full
+    // overlap), linear in the overlap depth (UNIT.BodySeparationSpeedRatio).
+    UPROPERTY() int64 BodySeparationSpeedBp = 0;
     // Camp cards (Development/LDCampGrowth.h): each Mid / High / Upper / Elite / Ancient spawn carries this many distinct camp
     // cards, at level CardBaseLevel + CardLevelsPerStage * its growth stage (capped at the top level).
     UPROPERTY() int64 CampMidCards = 0;

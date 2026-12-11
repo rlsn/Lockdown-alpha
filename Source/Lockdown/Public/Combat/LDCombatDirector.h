@@ -1374,6 +1374,10 @@ public:
         const FGuid& Observed, uint32 ObservationEpoch);
     // Voluntary movement blocked by Root or Stun (LDCombatControl matrix); a taunt forces movement instead.
     bool IsMoveBlocked(const ALDCharacter& Body) const;
+    // Soft body collision: a rooted or stunned body, or one in an action (a windup), is not moved apart from another.
+    bool HoldsGround(const ALDCharacter& Body) const;
+    // The separation speed of two fully overlapping bodies: UNIT.BodySeparationSpeedRatio of the base move speed; 0 without content.
+    double BodySeparationCapCmPerSec() const;
     // The control matrix for one registered body at the current authority time: Root/Disarm/Stun (LDCombatControl)
     // and a taunt's ban on abilities and displacement (LDControl::TauntBlocks).
     bool IsActionBlocked(const FLDBodyCombatState& Body, ELDCombatControlAction Action) const;

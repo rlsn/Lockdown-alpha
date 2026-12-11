@@ -6,10 +6,13 @@
 #include "Components/SceneComponent.h"
 #include "Combat/LDCombatDirector.h"
 #include "Framework/LDPlayerController.h"
+#include "Navigation/LDPathSteering.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDGameState.h"
 #include "Character/LDCharacter.h"
 #include "Engine/World.h"
+#include "Engine/OverlapResult.h"
+#include "Misc/ScopeExit.h"
 #include "Framework/LDDemoEntry.h"
 #include "Region/LDMapRegistry.h"
 #include "Combat/LDGroundLanding.h"
@@ -184,6 +187,12 @@ bool ULDCharacterMovementComponent::ForcePositionUpdate(float DeltaTime)
 
 void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
 {
+    // Soft body collision (PO 2026-12-11): a body's own movement step (moves, floor and step-up sweeps) ignores other bodies;
+    // a forced push keeps colliding with them (#198 F). Server and owning client run the same rule.
+    UPrimitiveComponent* const Capsule=UpdatedPrimitive;
+    const bool bSoft=Capsule && !(IsDashing()&&bKnockbackMotion) && Capsule->GetCollisionResponseToChannel(ECC_Pawn)==ECR_Block;
+    if (bSoft) { Capsule->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore); }
+    ON_SCOPE_EXIT { if (bSoft && IsValid(Capsule)) { Capsule->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block); } };
     if (CharacterOwner && CharacterOwner->HasAuthority() && LDCharacterMovementDetail::IsDemoMovement(GetWorld()))
     {
         const auto* Mode=GetWorld()->GetAuthGameMode<ALDGameMode>();
@@ -198,16 +207,26 @@ void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
         TGuardValue<bool> NativeScope(bNativeIntegrationActive,true);
         TGuardValue<const FLDObjectiveView*> FenceScope(MovementFence, Mode->ArenaFenceFor(NativeBody));
         const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
-        const bool CanSleep=bStationaryAuthorityInput && NativeBody.Victim.Kind==ELDVictimKind::CampMember && Registry
+        PendingSeparation=BodySeparation(*Mode);
+        AppliedSeparation=FVector::ZeroVector;
+        const bool CanSleep=PendingSeparation.IsZero() && bStationaryAuthorityInput && NativeBody.Victim.Kind==ELDVictimKind::CampMember && Registry
             && StationaryWorld==Registry->Revision() && StationaryBody==NativeBody;
         if (CanSleep && TryAdvanceStationaryMovement(DeltaSeconds)) { ++AuthorityStationarySteps; }
         else
         {
             Super::PerformMovement(DeltaSeconds);
+            // The separation moved this step only; the body's own velocity carries on.
+            if (!AppliedSeparation.IsZero() && IsMovingOnGround())
+            {
+                Velocity-=AppliedSeparation;
+                if (Acceleration.IsNearlyZero() && Velocity.SizeSquared2D()<1.) { Velocity=FVector::ZeroVector; }
+            }
             RememberStationarySupport();
             if (Registry) { StationaryWorld=Registry->Revision(); }
             StationaryBody=NativeBody;
         }
+        PendingSeparation=FVector::ZeroVector;
+        AppliedSeparation=FVector::ZeroVector;
         ++AuthorityIntegrationCount;
         AuthorityIntegratedSeconds+=DeltaSeconds;
         return;
@@ -226,6 +245,63 @@ void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
     TGuardValue<const FLDObjectiveView*> FenceScope(MovementFence, Fence);
     Super::PerformMovement(DeltaSeconds);
     RememberStationarySupport();
+}
+
+namespace LDCharacterMovementDetail
+{
+    // Soft body collision: a body the separation does not move. A body its remote client predicts is never moved apart by
+    // the authority (the other body takes the whole share), so its owner's prediction and the server agree; rooted, stunned
+    // and acting bodies, and bodies in the air or under root motion (a dash, a push) stay put too.
+    bool HoldsSeparation(const ALDCharacter& Body, const ALDCombatDirector& Combat)
+    {
+        const auto* Movement=Body.GetCharacterMovement();
+        return Body.GetRemoteRole()==ROLE_AutonomousProxy
+            || !Movement || !Movement->IsMovingOnGround() || Movement->HasRootMotionSources() || Combat.HoldsGround(Body);
+    }
+}
+
+FVector ULDCharacterMovementComponent::BodySeparation(const ALDGameMode& Mode) const
+{
+    const auto* Self=Cast<ALDCharacter>(CharacterOwner);
+    if (!Self || !Mode.Combat || !UpdatedPrimitive || LDCharacterMovementDetail::HoldsSeparation(*Self,*Mode.Combat)) { return FVector::ZeroVector; }
+    const double Cap=Mode.Combat->BodySeparationCapCmPerSec();
+    const auto* Capsule=Self->GetCapsuleComponent();
+    if (!(Cap>0.) || !Capsule) { return FVector::ZeroVector; }
+    TRACE_CPUPROFILER_EVENT_SCOPE(LDMotion_BodySeparation);
+    const double Radius=Capsule->GetScaledCapsuleRadius(), Half=Capsule->GetScaledCapsuleHalfHeight();
+    const FVector Centre=UpdatedComponent->GetComponentLocation();
+    TArray<FOverlapResult> Overlaps;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(LDBodySeparation),false,Self);
+    GetWorld()->OverlapMultiByObjectType(Overlaps,Centre,FQuat::Identity,FCollisionObjectQueryParams(ECC_Pawn),
+        FCollisionShape::MakeCapsule(float(Radius+1.),float(Half)),Query);
+    TArray<LDPathSteering::FSeparationBody, TInlineAllocator<8>> Others;
+    for (const FOverlapResult& Overlap : Overlaps)
+    {
+        const auto* Other=Cast<ALDCharacter>(Overlap.GetActor());
+        const auto* OtherCapsule=Other?Other->GetCapsuleComponent():nullptr;
+        if (!Other || Other==Self || !OtherCapsule || OtherCapsule!=Overlap.GetComponent()) { continue; }
+        const FVector At=OtherCapsule->GetComponentLocation();
+        // Bodies on different levels (one on a ledge above the other) do not touch.
+        if (FMath::Abs(At.Z-Centre.Z)>=Half+OtherCapsule->GetScaledCapsuleHalfHeight()) { continue; }
+        Others.Add({FVector2D(At.X,At.Y),OtherCapsule->GetScaledCapsuleRadius(),
+            LDCharacterMovementDetail::HoldsSeparation(*Other,*Mode.Combat),Other->GetUniqueID()});
+    }
+    const FVector2D Push=LDPathSteering::SeparationVelocity(FVector2D(Centre.X,Centre.Y),Radius,Self->GetUniqueID(),Others,Cap);
+    return FVector(Push.X,Push.Y,0.);
+}
+
+void ULDCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
+{
+    Super::CalcVelocity(DeltaTime,Friction,bFluid,BrakingDeceleration);
+    if (PendingSeparation.IsZero() || !bNativeIntegrationActive || !IsMovingOnGround()) { return; }
+    Velocity+=PendingSeparation;
+    AppliedSeparation+=PendingSeparation;
+    PendingSeparation=FVector::ZeroVector;
+}
+
+bool ULDCharacterMovementComponent::CanWalkOffLedges() const
+{
+    return (AppliedSeparation.IsZero() || !Acceleration.IsNearlyZero()) && Super::CanWalkOffLedges();
 }
 
 void ULDCharacterMovementComponent::RememberStationarySupport()

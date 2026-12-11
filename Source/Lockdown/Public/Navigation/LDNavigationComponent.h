@@ -383,8 +383,6 @@ private:
     // CastPoint: walks toward the aimed point and casts once it lies within reach, or from the end of its walk toward the
     // point when no complete path leads into reach (CB-03).
     bool AdvanceCastPoint(ALDGameMode& Mode, ALDCharacter& Body, const FLDGameplayWritePermit& Permit, FString& Error);
-    FVector AvoidObservedRestBodies(const ALDCharacter& Body, const FVector& Waypoint, const FVector& Preferred,
-        const FLDWorldView& View, const FGuid& Self) const;
     FVector AuthoritySteering(const ALDCharacter& Body);
     void TrackProgress(const ALDCharacter& Body, double Now, bool bMoving);
     bool GroundArrived(const ALDCharacter& Body, const FActiveOrder& Order) const;

@@ -127,11 +127,12 @@ void ULDNativeMotionProbeMovement::TraceUnrecordedMove()
 }
 
 bool ULDNativeMotionProbeMovement::TraceDash(const FVector& Direction, double DistanceCm, double DurationSeconds,
-    float StepSeconds, int32 Steps, FString& Error)
+    float StepSeconds, int32 Steps, FString& Error, bool bKnockback)
 {
     Trace.Reset();
     Velocity=FVector::ZeroVector;
     Acceleration=FVector::ZeroVector;
+    SetKnockbackMotionForProbe(bKnockback);
     if (!ApplyDashRootMotion(Direction,DistanceCm,DurationSeconds,Error)) { return false; }
     for (int32 Step=0; Step<Steps; ++Step) { PerformMovement(StepSeconds); }
     return true;
@@ -510,6 +511,45 @@ bool FLDNativeStationaryProbe::RunTest(const FString& Parameters)
     TestTrue(TEXT("Respawn support prepared"),Move->PrepareGround());
     TestFalse(TEXT("Repositioned respawn must run full CMC"),Move->TraceStationary());
     TestTrue(TEXT("Respawn settles normally"),Move->TraceStationary());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDNativeSoftBodyProbe, "Lockdown.Rules.DemoMotionProbe.SoftBodies",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+// PO 2026-12-11 soft body collision: walking passes through other bodies; a forced push still stops at them.
+bool FLDNativeSoftBodyProbe::RunTest(const FString& Parameters)
+{
+    FNativeWorld Fixture;
+    if (!TestNotNull(TEXT("Native physics world"),Fixture.World)
+        || !TestNotNull(TEXT("Ground box"),Fixture.Box({0,0,-10},{1000,1000,10}))) { return false; }
+    auto* WalkerBody=Fixture.Body({-200,0,0});
+    auto* OtherBody=Fixture.Body({200,0,0});
+    auto* Walker=Prepare(*this,WalkerBody);
+    auto* Other=Prepare(*this,OtherBody);
+    if (!Walker || !Other) { return false; }
+    // Production capsules block each other (the probe character ignores bodies by default).
+    WalkerBody->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block);
+    OtherBody->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block);
+    // Head-on: both walk toward each other; neither stalls on the other.
+    for (int32 Step=0; Step<20; ++Step)
+    {
+        Walker->TraceWalking({600,0,0},.05f);
+        Other->TraceWalking({-600,0,0},.05f);
+    }
+    TestTrue(TEXT("Two bodies walking head-on pass each other without a stall"),
+        WalkerBody->GetActorLocation().X>350 && OtherBody->GetActorLocation().X<-350);
+    TestTrue(TEXT("Both still walk on the ground"),Walker->IsMovingOnGround() && Other->IsMovingOnGround());
+    // A forced push (knockback) into a standing body stops at it.
+    Walker->StopMovementImmediately();
+    Other->StopMovementImmediately();
+    WalkerBody->SetActorLocation({-200,0,92.15},false,nullptr,ETeleportType::TeleportPhysics);
+    OtherBody->SetActorLocation({0,0,92.15},false,nullptr,ETeleportType::TeleportPhysics);
+    Walker->PrepareGround();
+    Other->PrepareGround();
+    FString Error;
+    TestTrue(TEXT("Knockback source"),Walker->TraceDash({1,0,0},400,.4,.05f,10,Error,true));
+    const double Gap=OtherBody->GetActorLocation().X-WalkerBody->GetActorLocation().X;
+    TestTrue(FString::Printf(TEXT("A knockback into a body still collides (gap %.1f cm)"),Gap),Gap>=79 && Gap<=82);
     return true;
 }
 

@@ -165,6 +165,10 @@ public:
     void SetBodyPassThroughSeconds(double Seconds);
     virtual void StartFalling(int32 Iterations, float RemainingTime, float TimeTick, const FVector& Delta, const FVector& SubLocation) override;
     virtual void PhysWalking(float DeltaSeconds, int32 Iterations) override;
+    // Soft body collision: the authority adds the separation from overlapping bodies (LDPathSteering::SeparationVelocity) to
+    // this step's walking velocity once, and a body only being separated never walks off a ledge.
+    virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
+    virtual bool CanWalkOffLedges() const override;
     virtual void PhysFalling(float DeltaSeconds, int32 Iterations) override;
     // MOVE_Flying is only the combat leap (ALDCombatDirector::StartLeap), whose arc the director places every tick; under
     // native capture the flying physics never integrates input or velocity, so a steering body cannot sweep unwitnessed.
@@ -207,6 +211,7 @@ protected:
 #if WITH_DEV_AUTOMATION_TESTS
     bool BeginIsolatedNativeMotionProbe(float DeltaSeconds, FString& Error);
     bool EndIsolatedNativeMotionProbe(TSharedPtr<const FLDNativeMotionBatch>& Out, FString& Error);
+    void SetKnockbackMotionForProbe(bool bKnockback) { bKnockbackMotion=bKnockback; }
 #endif
 private:
     friend class FLDPlayerWallContactProbe;
@@ -219,6 +224,10 @@ private:
     bool bKnockbackMotion=false;
     bool bWatchKnockbackBlock=false;
     double BodyPassThroughUntilSeconds=0;
+    // This authority step's separation still to add, and what was added (taken off the velocity after the step).
+    FVector PendingSeparation=FVector::ZeroVector;
+    FVector AppliedSeparation=FVector::ZeroVector;
+    FVector BodySeparation(const class ALDGameMode& Mode) const;
     TOptional<FKnockbackBlock> KnockbackBlock;
     TOptional<FKnockbackBlock> ClampedBlock;
     TWeakObjectPtr<UPrimitiveComponent> StationaryFloor;

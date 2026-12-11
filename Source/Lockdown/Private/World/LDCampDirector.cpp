@@ -619,26 +619,8 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
     FMotion& Track = Motion.FindOrAdd(Ref.Victim.EntityId);
     if (Track.bActive) { LDPathSteering::RouteAroundCreations(Track.Points, Track.Index, *Body); }
     FVector Input = Track.bActive ? LDPathSteering::Steering(Track.Points, Track.Index, *Body) : FVector::ZeroVector;
-    // The route runs through other monsters (navigation does not go round bodies): a member chasing behind another, or
-    // returning past its camp mates, steps round the nearest one ahead instead of pushing into it until its walk stalls.
-    if (!Input.IsNearlyZero() && Track.Points.IsValidIndex(Track.Index))
-    {
-        const FVector Foot = Body->GetNavAgentLocation();
-        const double Radius = Body->GetCapsuleComponent()->GetScaledCapsuleRadius();
-        TArray<LDPathSteering::FBodyDisc, TInlineAllocator<8>> Mates;
-        for (const TPair<FGuid, TWeakObjectPtr<ALDCampMemberCharacter>>& Pair : Bodies)
-        {
-            const ALDCampMemberCharacter* Other = Pair.Value.Get();
-            if (!Other || Other == Body || Other->IsPendingKillPending()) { continue; }
-            const FVector OtherFoot = Other->GetNavAgentLocation();
-            const double OtherRadius = Other->GetCapsuleComponent()->GetScaledCapsuleRadius();
-            if (FMath::Abs(OtherFoot.Z - Foot.Z) > Body->GetCharacterMovement()->MaxStepHeight
-                || FVector::DistSquared2D(OtherFoot, Foot) > FMath::Square((Radius + OtherRadius + LDPathSteering::WaypointToleranceCm) * 3.))
-            { continue; }
-            Mates.Add({FVector2D(OtherFoot.X, OtherFoot.Y), OtherRadius});
-        }
-        if (!Mates.IsEmpty()) { Input = LDPathSteering::AvoidVisibleBodies(Foot, Track.Points[Track.Index], Input, Radius, Mates); }
-    }
+    // Bodies pass each other while walking (soft collision) and separate when they overlap, so a member walks its route
+    // through camp mates instead of steering round them.
     auto* Movement = CastChecked<ULDCharacterMovementComponent>(Body->GetCharacterMovement());
     if (Input.IsZero())
     {

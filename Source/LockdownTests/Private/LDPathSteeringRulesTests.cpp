@@ -33,35 +33,52 @@ bool FLDPathSteeringHeldGoalTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPathSteeringRestCrowdTest, "Lockdown.Rules.DemoPathSteering.RestCrowd",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPathSteeringSeparationTest, "Lockdown.Rules.DemoPathSteering.Separation",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FLDPathSteeringRestCrowdTest::RunTest(const FString& Parameters)
+// PO 2026-12-11 soft body collision: overlapping bodies are pushed apart along the line between their centres.
+bool FLDPathSteeringSeparationTest::RunTest(const FString& Parameters)
 {
     using namespace LDPathSteering;
-    const FVector Start(6727,-841,0), Goal(8100,-200,0);
-    const FBodyDisc Blocker{FVector2D(7300,-500),40};
-    const TArray<FBodyDisc> Others{Blocker};
-    const auto ReachesDisk = [&](bool bAvoid)
+    const double R = 40, Cap = 120;
+    TestTrue(TEXT("Apart bodies do not push"), SeparationVelocity({0, 0}, R, 1, {{{81, 0}, R, false, 2}}, Cap).IsZero());
+    const FVector2D Half = SeparationVelocity({0, 0}, R, 1, {{{40, 0}, R, false, 2}}, Cap);
+    TestTrue(TEXT("Half overlap: half the cap, half of it to each body, away from the other"),
+        Half.Equals(FVector2D(-Cap * .5 * .5, 0), .001));
+    TestTrue(TEXT("Against an anchored body this one takes the whole share"),
+        SeparationVelocity({0, 0}, R, 1, {{{40, 0}, R, true, 2}}, Cap).Equals(FVector2D(-Cap * .5, 0), .001));
+    const FVector2D A = SeparationVelocity({0, 0}, R, 1, {{{0, 0}, R, false, 2}}, Cap);
+    const FVector2D B = SeparationVelocity({0, 0}, R, 2, {{{0, 0}, R, false, 1}}, Cap);
+    TestTrue(TEXT("Bodies on the same spot split in opposite directions"), A.X * B.X < 0 && (A + B).IsNearlyZero());
+    TestTrue(TEXT("A crowd never pushes faster than the cap"),
+        SeparationVelocity({0, 0}, R, 1, {{{-1, 0}, R, true, 2}, {{0, -1}, R, true, 3}, {{1, 1}, R, true, 4}}, Cap).Size() <= Cap + .001);
+    TestTrue(TEXT("No cap, no push"), SeparationVelocity({0, 0}, R, 1, {{{10, 0}, R, false, 2}}, 0).IsZero());
+
+    // Two bodies ordered to the same point: each walks there until it arrives (within 12 cm, or touching a body that holds the
+    // point, BlockedAtHeldGoal) and is separated every step. Started stacked on it (a dash, a spawn) they separate too.
+    const double Speed = 240, Dt = .05;
+    const auto Run = [&](FVector2D P0, FVector2D P1, bool bWalk)
     {
-        FVector Foot=Start;
-        for (int32 Step=0; Step<200; ++Step)
+        FVector2D P[2] = {P0, P1};
+        bool Arrived[2] = {!bWalk, !bWalk};
+        for (int32 Step = 0; Step < 200; ++Step)
         {
-            if (FVector::Dist2D(Foot,Goal)<145) { return true; }
-            FVector Input=(Goal-Foot).GetSafeNormal2D();
-            if (bAvoid) { Input=AvoidVisibleBodies(Foot,Goal,Input,40,Others); }
-            const FVector Next=Foot+Input*15;
-            if (FVector2D::Distance(FVector2D(Next.X,Next.Y),Blocker.Foot)>=80) { Foot=Next; }
+            FVector2D Next[2];
+            for (int32 I = 0; I < 2; ++I)
+            {
+                Arrived[I] |= P[I].Size() <= WaypointToleranceCm || BlockedAtHeldGoal(P[I], R, FVector2D::ZeroVector, {{P[1 - I], R}});
+                const FVector2D Walk = Arrived[I] ? FVector2D::ZeroVector : -P[I].GetSafeNormal() * Speed;
+                Next[I] = P[I] + (Walk + SeparationVelocity(P[I], R, uint32(I), {{P[1 - I], R, false, uint32(1 - I)}}, Speed * .5)) * Dt;
+            }
+            P[0] = Next[0];
+            P[1] = Next[1];
         }
-        return false;
+        return FVector2D::Distance(P[0], P[1]);
     };
-    TestFalse(TEXT("The captured direct route is blocked by the idle player's capsule"),ReachesDisk(false));
-    TestTrue(TEXT("A visible blocking player can be passed before the sign-up lock"),ReachesDisk(true));
-    const FVector Direct(1,0,0);
-    TestTrue(TEXT("A body behind the walker does not change the route"),
-        AvoidVisibleBodies(FVector::ZeroVector,FVector(1000,0,0),Direct,40,{{FVector2D(-50,0),40}}).Equals(Direct));
-    TestTrue(TEXT("A body beyond the waypoint does not change the route"),
-        AvoidVisibleBodies(FVector::ZeroVector,FVector(100,0,0),Direct,40,{{FVector2D(150,0),40}}).Equals(Direct));
+    const double Walked = Run({-300, 0}, {500, 10}, true);
+    TestTrue(FString::Printf(TEXT("Two bodies sent to one point end separated (%.1f cm apart)"), Walked), Walked >= 2 * R - 1);
+    const double Stacked = Run({0, 0}, {0, 0}, false);
+    TestTrue(FString::Printf(TEXT("Two stacked bodies are pushed apart (%.1f cm apart)"), Stacked), Stacked >= 2 * R - 1);
     return true;
 }
 #endif

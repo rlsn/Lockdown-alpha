@@ -313,7 +313,7 @@ def parameter_projection(parameters):
         ("DORM.MaxHPRatioPerSec", "DormMaxHPRegenBp"),
         ("CAMP.ReturnDeadEndSec", "CampReturnDeadEndMs"),
         ("CAMP.GrowthHPRatioPerStage", "CampGrowthHPPerStageBp"), ("CAMP.GrowthAttackRatioPerStage", "CampGrowthAttackPerStageBp"),
-        ("CAMP.GrowthResistPerStage", "CampGrowthResistPerStageP2"), ("CAMP.GrowthRewardXPRatioPerStage", "CampGrowthRewardXPPerStageBp"), ("CAMP.ThornsShare", "CampThornsShareBp"), ("CAMP.ThreatRiskyHPLoss", "CampThreatRiskyHPLossBp"), ("CAMP.ThreatCannotHPLoss", "CampThreatCannotHPLossBp"), ("CAMP.ClearHealMaxRatio", "CampClearHealMaxBp"), ("CAMP.ClearHealFlat", "CampClearHealFlatP2"), ("CAMP.ClearMomentum", "CampClearMomentumP2"), ("CAMP.ClearOrbSec", "CampClearOrbMs"),
+        ("CAMP.GrowthResistPerStage", "CampGrowthResistPerStageP2"), ("CAMP.GrowthRewardXPRatioPerStage", "CampGrowthRewardXPPerStageBp"), ("CAMP.ThornsShare", "CampThornsShareBp"), ("CAMP.ThreatRiskyHPLoss", "CampThreatRiskyHPLossBp"), ("CAMP.ThreatCannotHPLoss", "CampThreatCannotHPLossBp"), ("UNIT.BodySeparationSpeedRatio", "BodySeparationSpeedBp"), ("CAMP.ClearHealMaxRatio", "CampClearHealMaxBp"), ("CAMP.ClearHealFlat", "CampClearHealFlatP2"), ("CAMP.ClearMomentum", "CampClearMomentumP2"), ("CAMP.ClearOrbSec", "CampClearOrbMs"),
         ("AIRDROP.ExpireSec", "AirdropExpireMs"), ("CAMPMARK.RevealSec", "CampMarkRevealMs"), ("COMMISSION.MidRewardRatio", "CommissionMidRewardBp"),
         ("AIRDROP.AnnounceLeadSec", "AirdropAnnounceLeadMs"), ("LEADER.RefreshSec", "LeaderRefreshMs"), ("LEADER.SurvivalPointSec", "LeaderSurvivalPointMs"),
         ("RUNE.GroundSec", "RuneGroundMs"),

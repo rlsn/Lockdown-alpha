@@ -3043,6 +3043,22 @@ bool ALDCombatDirector::IsMoveBlocked(const ALDCharacter& Actor) const
     return Body && IsActionBlocked(*Body,ELDCombatControlAction::Move);
 }
 
+bool ALDCombatDirector::HoldsGround(const ALDCharacter& Actor) const
+{
+    const auto* Body=Bodies.Find(const_cast<ALDCharacter*>(&Actor));
+    return Body && (Body->Action.IsSet() || IsActionBlocked(*Body,ELDCombatControlAction::Move));
+}
+
+double ALDCombatDirector::BodySeparationCapCmPerSec() const
+{
+    const auto* Content=Catalog();
+    if (!Content) { return 0.; }
+    const auto& P=Content->Get().Parameters;
+    const FLDDemoRational& Base=P.MoveSpeedCmPerSec.Base;
+    const double Speed=Base.Denominator>0 ? double(Base.Numerator)/double(Base.Denominator) : 0.;
+    return FMath::Max(0.,Speed)*double(FMath::Clamp<int64>(P.BodySeparationSpeedBp,0,10000))/10000.;
+}
+
 bool ALDCombatDirector::IsActionBlocked(const FLDBodyCombatState& Body, ELDCombatControlAction Action) const
 {
     const auto* Mode=Core();

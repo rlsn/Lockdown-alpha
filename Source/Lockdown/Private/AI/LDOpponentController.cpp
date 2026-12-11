@@ -910,21 +910,10 @@ bool ALDOpponentController::RouteAroundGrounds(const FLDOpponentDecisionFrame& F
     if (Request.Kind != ELDSpatialOrderKind::MoveGround) { return false; }
     const bool bEnemyGrounds = !bOnlyBodies
         && Frame.Grounds.ContainsByPredicate([](const FLDOpponentGround& Ground) { return Ground.bEnemy; });
-    // B01 T03-02: a visible camp member stays at its home and the navigation path does not go round bodies, so a walk
-    // whose route runs into one is pushed against it for good (seed c001). Only the walk's own reading of what it sees.
+    // Bodies pass each other while walking (soft collision, PO 2026-12-11, superseding B01 T03-02's body routing): no camp
+    // member walls a walk, so no body is routed round.
     TArray<LDOpponentPolicy::FBodyDisc> Bodies;
     TArray<const FLDOpponentUnit*> BodyUnits;
-    for (const FLDOpponentUnit& Unit : Frame.Units)
-    {
-        if (Unit.Kind != ELDOpponentUnitKind::CampMember) { continue; }
-        const FLDDemoMonsterDefinition* Monster = nullptr;
-        FString Why;
-        if (!Content->FindMonster(Unit.MonsterId, Monster, Why) || !Monster) { continue; }
-        const auto& Radius = Monster->CollisionRadiusCm;
-        if (Radius.Denominator <= 0) { continue; }
-        Bodies.Add({Unit.FootCm, double(Radius.Numerator) / double(Radius.Denominator)});
-        BodyUnits.Add(&Unit);
-    }
     if (!bEnemyGrounds && Bodies.IsEmpty()) { return false; }
     const ULDMapRegistry* Registry = GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr;
     FCollisionShape Capsule;
@@ -993,95 +982,6 @@ bool ALDOpponentController::RouteAroundGrounds(const FLDOpponentDecisionFrame& F
             Detours.Num(), NoLeg, LegBlocked, NoFinal, *LastWhy);
     }
     return bDetour;
-}
-
-void ALDOpponentController::KeepWalkClearOfBodies(const FReads& Reads, const FLDOpponentDecisionFrame& Frame, int64 NowMs,
-    FString& Problem)
-{
-    // A kept walk was routed when it was sent; a camp member it meets later (beyond the lookahead then, or out of sight)
-    // is gone round from here. A detour leg is left to finish; its final leg is routed again on arrival.
-    if (!Incumbent.bHas || Incumbent.bFinal || Incumbent.bDetour || Candidate.bHas || NowMs < NextBodyRouteAtMs
-        || Incumbent.Request.Kind != ELDSpatialOrderKind::MoveGround
-        || (Incumbent.Status != ELDOpponentOrderStatus::Pending && Incumbent.Status != ELDOpponentOrderStatus::Active))
-    {
-        return;
-    }
-    const FVector Foot = Frame.Self.FootCm;
-    if (!Frame.Units.ContainsByPredicate([&Foot](const FLDOpponentUnit& Unit)
-        { return Unit.Kind == ELDOpponentUnitKind::CampMember && FVector::Dist2D(Unit.FootCm, Foot) <= LDOpponentPolicy::BodyLookaheadCm; }))
-    {
-        return;
-    }
-    NextBodyRouteAtMs = NowMs + LDOpponentPolicy::BodyRerouteIntervalMs;
-    // The same kept walk checked one interval ago: its foot then tells whether the walk has stalled since.
-    const bool bStallKnown = BodyRouteOrder == Incumbent.Request.Identity
-        && NowMs - BodyRouteAtMs <= 2 * LDOpponentPolicy::BodyRerouteIntervalMs;
-    const FVector PreviousFoot = BodyRouteFootCm;
-    BodyRouteOrder = Incumbent.Request.Identity;
-    BodyRouteFootCm = Foot;
-    BodyRouteAtMs = NowMs;
-    // No leg is sent: a walk that stalled pressed against a camp member ahead is walled off by it, even where the route
-    // check found no blocker (a first leg grazing past it, or no route queryable from the foot).
-    const auto WallIfStalled = [&]
-    {
-        FCollisionShape Capsule;
-        FString Why;
-        if (!bStallKnown || !ULDMapRegistry::ContentCapsule(*Content, Capsule, Why)) { return; }
-        TArray<LDOpponentPolicy::FBodyDisc> Bodies;
-        TArray<const FLDOpponentUnit*> BodyUnits;
-        for (const FLDOpponentUnit& Unit : Frame.Units)
-        {
-            const FLDDemoMonsterDefinition* Monster = nullptr;
-            if (Unit.Kind != ELDOpponentUnitKind::CampMember || !Content->FindMonster(Unit.MonsterId, Monster, Why) || !Monster
-                || Monster->CollisionRadiusCm.Denominator <= 0) { continue; }
-            Bodies.Add({Unit.FootCm, double(Monster->CollisionRadiusCm.Numerator) / double(Monster->CollisionRadiusCm.Denominator)});
-            BodyUnits.Add(&Unit);
-        }
-        const int32 Stalled = LDOpponentPolicy::StalledAgainstBody(Foot, PreviousFoot, Incumbent.Request.GroundCm, Bodies,
-            Capsule.GetCapsuleRadius(), 2. * Capsule.GetCapsuleHalfHeight());
-        if (Stalled == INDEX_NONE) { return; }
-        const FLDOpponentUnit& Wall = *BodyUnits[Stalled];
-        Walled = {Wall.Handle, Wall.Epoch, NowMs + 2 * LDOpponentPolicy::BodyRerouteIntervalMs};
-        UE_LOG(LogLDAI, Display, TEXT("LD_AI_BODY_STALLED contender=%s foot=%s body=%s goal=%s"), *Binding.GetContender().ToString(),
-            *LDLog::Cm(Foot), *LDLog::Cm(Wall.FootCm), *LDLog::Cm(Incumbent.Request.GroundCm));
-    };
-    FVector Waypoint;
-    const FLDOpponentUnit* Walling = nullptr;
-    if (!RouteAroundGrounds(Frame, Foot, Incumbent.Request, Waypoint, true, &Walling))
-    {
-        // No way round: once pressed against the walling member (a body only grazing past it still slides by), the next
-        // decisions fight through it.
-        if (Walling)
-        {
-            const FLDDemoMonsterDefinition* Monster = nullptr;
-            FString Why;
-            FCollisionShape Capsule;
-            const double Reach = Content->FindMonster(Walling->MonsterId, Monster, Why) && Monster
-                && Monster->CollisionRadiusCm.Denominator > 0 && ULDMapRegistry::ContentCapsule(*Content, Capsule, Why)
-                ? double(Monster->CollisionRadiusCm.Numerator) / double(Monster->CollisionRadiusCm.Denominator)
-                    + Capsule.GetCapsuleRadius() + LDOpponentPolicy::BodyPressedCm
-                : 0.;
-            if (FVector::Dist2D(Foot, Walling->FootCm) <= Reach)
-            {
-                Walled = {Walling->Handle, Walling->Epoch, NowMs + 2 * LDOpponentPolicy::BodyRerouteIntervalMs};
-                return;
-            }
-        }
-        WallIfStalled();
-        return;
-    }
-    if (SpentDetourCm.IsSet() && LDOpponentControllerDetail::SameDetour(Waypoint, SpentDetourCm.GetValue()))
-    {
-        WallIfStalled();
-        return;
-    }
-    FLDSpatialOrderRequest Leg = Incumbent.Request;
-    const FVector FinalCm = Incumbent.Request.GroundCm;
-    const FLDOpponentBodyIntent Intent = Incumbent.Intent;
-    Leg.GroundCm = Waypoint;
-    UE_LOG(LogLDAI, Display, TEXT("LD_AI_BODY_DETOUR contender=%s foot=%s waypoint=%s goal=%s"), *Binding.GetContender().ToString(),
-        *LDLog::Cm(Foot), *LDLog::Cm(Waypoint), *LDLog::Cm(FinalCm));
-    SubmitWalk(Reads, Intent, Leg, true, FinalCm, Frame.Self, NowMs, Problem);
 }
 
 bool ALDOpponentController::SubmitWalk(const FReads& Reads, const FLDOpponentBodyIntent& Intent, FLDSpatialOrderRequest Request,
@@ -1218,7 +1118,7 @@ void ALDOpponentController::DispatchBody(ALDGameMode& Mode, const FReads& Reads,
     TRACE_CPUPROFILER_EVENT_SCOPE(LDAI_DispatchBody);
     if (Intent.Kind == ELDOpponentBodyKind::None || Intent.Kind == ELDOpponentBodyKind::Keep)
     {
-        if (Reads.bCombat && Navigation) { KeepWalkClearOfBodies(Reads, Frame, NowMs, Problem); }
+        // Bodies pass each other while walking (soft collision): a kept walk needs no routing round camp members.
         return;
     }
     const FLDOpponentSelf& Self = Frame.Self;
