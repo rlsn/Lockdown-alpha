@@ -215,6 +215,11 @@ bool RunCampCostBuild(FAutomationTestBase& Test)
             LDOpponentPolicy::CampCardExpectation(Catalog->Get(), ELDDemoCampTier::Elite, High->ResistP2);
         bGood &= Test.TestTrue(TEXT("An elite camp expects reflection, leech and a last stand"),
             Elite.ReflectBp > 0 && Elite.LeechBp > 0 && Elite.ExtraMsPerMember > 0);
+        FLDDemoContentDefinitions Whole = Catalog->Get();
+        Whole.Parameters.CampThornsShareBp = 10000;
+        const int64 Full = LDOpponentPolicy::CampCardExpectation(Whole, ELDDemoCampTier::Elite, High->ResistP2).ReflectBp;
+        bGood &= Test.TestEqual(TEXT("Camp reflection is scaled by CAMP.ThornsShare"), Elite.ReflectBp,
+            Full * Catalog->Get().Parameters.CampThornsShareBp / 10000);
     }
 
     FLDOpponentPolicyState State;

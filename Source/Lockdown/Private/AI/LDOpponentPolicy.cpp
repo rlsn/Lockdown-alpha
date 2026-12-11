@@ -3068,6 +3068,8 @@ FLDCampCardExpectation CampCardExpectation(const FLDDemoContentDefinitions& Cont
             }
         }
     }
+    // A camp member reflects only CAMP.ThornsShare of its thorns (LDCombatCards).
+    Out.ReflectBp = Out.ReflectBp * FMath::Clamp<int64>(Content.Parameters.CampThornsShareBp, 0, 10000) / 10000;
     return Out;
 }
 
