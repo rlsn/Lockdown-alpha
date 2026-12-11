@@ -111,7 +111,7 @@ void ALDCombatDirector::LedgerHitCommitted(const FLDCombatHit& Hit, const FLDBod
     const int32 Version=LedgerVersion(Contender);
     if (Version==INDEX_NONE) { return; }
     BuildLedger.Add(Contender,Version,ELDBlueprintFact::DamageTaken,Damage.DamageP2);
-    BuildLedger.Add(Contender,Version,ELDBlueprintFact::ShieldAbsorbed,Damage.ShieldAbsorbedP2);
+    BuildLedger.Add(Contender,Version,ELDBlueprintFact::ShieldAbsorbed,Damage.ShieldMitigatedP2);
     BuildLedger.Add(Contender,Version,ELDBlueprintFact::HealthLost,Damage.HPLostP2);
 }
 
@@ -202,7 +202,7 @@ void ALDCombatDirector::RecapHitCommitted(const FLDCombatHit& Hit, FLDBodyCombat
         if (const FLDCombatEntityRecord* Monster=FindRecord(Hit.SourceBody.Victim.EntityId)) { Line.MonsterId=Monster->MonsterAtLife(Hit.SourceBody.Victim.Life); }
     }
     // The pools are already committed: the ST-03 timeline keeps what this hit left.
-    LDDamageRecap::Record(Victim.DamageLog,Line,NowMs,Content->Get().Parameters.AssistWindowMs,Damage.ShieldAbsorbedP2,
+    LDDamageRecap::Record(Victim.DamageLog,Line,NowMs,Content->Get().Parameters.AssistWindowMs,Damage.ShieldMitigatedP2,
         Victim.Resources.HpP2,Victim.Resources.ShieldP2,Damage.HPLostP2);
 }
 

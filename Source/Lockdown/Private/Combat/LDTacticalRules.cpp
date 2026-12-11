@@ -210,13 +210,20 @@ namespace LDTactical
         {
             return Fail(EError::Overflow, TEXT("DamageP2"), MathError);
         }
+        // The reported damage keeps its mitigated meaning: the shield's share (absorbed x resistance) plus the rest sums to
+        // the whole hit x resistance, so a shield changes only where the damage goes, never how large it reads.
+        if (!QuantizeEvaluation(Numbers.Mul(Damage, ResistanceScale), false, Value.DamageP2, Check, TEXT("DamageP2")))
+        {
+            return Fail(EError::Overflow, TEXT("DamageP2"), MathError);
+        }
         // Protection cannot hide missing input, an invalid domain or arithmetic overflow.
         if (Input.bTargetProtected.GetValue())
         {
+            Value.DamageP2 = 0;
             Value.ShieldAbsorbedP2 = 0;
             AfterShieldP2 = 0;
         }
-        Value.DamageP2 = Value.ShieldAbsorbedP2 + AfterShieldP2;
+        Value.ShieldMitigatedP2 = FMath::Max<int64>(0, Value.DamageP2 - AfterShieldP2);
         Value.HPLostP2 = FMath::Min(AfterShieldP2, Input.TargetHPP2.GetValue());
         Value.OverkillP2 = AfterShieldP2 - Value.HPLostP2;
         Value.RemainingHPP2 = Input.TargetHPP2.GetValue() - Value.HPLostP2;

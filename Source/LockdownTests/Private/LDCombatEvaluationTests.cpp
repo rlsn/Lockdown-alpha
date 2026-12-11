@@ -70,10 +70,12 @@ bool CheckDamage(FAutomationTestBase& Test, const FString& Label, const FLDDamag
     Good &= Test.TestEqual(Label + TEXT(": overkill P2"), Value.OverkillP2, Expected.OverkillP2);
     Good &= Test.TestEqual(Label + TEXT(": remaining HP P2"), Value.RemainingHPP2, Expected.RemainingHPP2);
     Good &= Test.TestEqual(Label + TEXT(": remaining shield P2"), Value.RemainingShieldP2, Expected.RemainingShieldP2);
+    Good &= Test.TestEqual(Label + TEXT(": shield's share of the damage P2"), Value.ShieldMitigatedP2, Expected.ShieldMitigatedP2);
     Good &= Test.TestTrue(Label + TEXT(": damage partition conserves P2 without an overflowing resource sum"),
-        Value.DamageP2 >= 0 && Value.ShieldAbsorbedP2 >= 0 && Value.ShieldAbsorbedP2 <= Value.DamageP2
-        && Value.HPLostP2 >= 0 && Value.HPLostP2 <= Value.DamageP2 - Value.ShieldAbsorbedP2
-        && Value.OverkillP2 == Value.DamageP2 - Value.ShieldAbsorbedP2 - Value.HPLostP2);
+        Value.DamageP2 >= 0 && Value.ShieldMitigatedP2 >= 0 && Value.ShieldMitigatedP2 <= Value.DamageP2
+        && (Value.ShieldAbsorbedP2 > 0 || Value.ShieldMitigatedP2 == 0)
+        && Value.HPLostP2 >= 0 && Value.HPLostP2 <= Value.DamageP2 - Value.ShieldMitigatedP2
+        && Value.OverkillP2 == Value.DamageP2 - Value.ShieldMitigatedP2 - Value.HPLostP2);
     Good &= Test.TestTrue(Label + TEXT(": resources conserve P2"),
         Value.HPLostP2 <= Input.TargetHPP2.GetValue() && Value.ShieldAbsorbedP2 <= Input.TargetShieldP2.GetValue()
         && Value.RemainingHPP2 == Input.TargetHPP2.GetValue() - Value.HPLostP2
@@ -168,12 +170,15 @@ bool FLDDemoDamageDomainTest::RunTest(const FString& Parameters)
     Input.TargetHPP2 = int64(3000);
     Input.TargetShieldP2 = int64(1000);
     // The shield drains by the unmitigated 70 before resistance; only the 60 past it meet the 18 resistance (60 x 100/118).
+    // The reported damage stays the mitigated 59.32 an unshielded target takes; the shield's share of it is 59.32 - 50.84.
     if (!CheckDamage(*this, TEXT("Shield takes the unmitigated hit, resistance cuts the rest, then HP, then overkill"), Input, *Catalog,
-        {6084, 1000, 3000, 2084, 0, 0})) { return false; }
+        {5932, 1000, 3000, 2084, 0, 0, 848})) { return false; }
     Input.TargetShieldP2 = int64(6000);
-    if (!CheckDamage(*this, TEXT("What gets past a shield is mitigated"), Input, *Catalog, {6847, 6000, 847, 0, 2153, 0})) { return false; }
+    if (!CheckDamage(*this, TEXT("What gets past a shield is mitigated"), Input, *Catalog, {5932, 6000, 847, 0, 2153, 0, 5085})) { return false; }
     Input.TargetShieldP2 = int64(8000);
-    if (!CheckDamage(*this, TEXT("A full shield absorption is not HP loss"), Input, *Catalog, {7000, 7000, 0, 0, 3000, 1000})) { return false; }
+    // An unbroken shield: the same reported damage as an unshielded hit, while the shield loses the unmitigated 70.
+    if (!CheckDamage(*this, TEXT("An unbroken shield reports the unshielded damage and drains the unmitigated hit"), Input, *Catalog,
+        {5932, 7000, 0, 0, 3000, 1000, 5932})) { return false; }
     Input.bTargetProtected = true;
     if (!CheckDamage(*this, TEXT("Protection preserves HP and shield"), Input, *Catalog, {0, 0, 0, 0, 3000, 8000})) { return false; }
     Input.bTargetProtected = false;

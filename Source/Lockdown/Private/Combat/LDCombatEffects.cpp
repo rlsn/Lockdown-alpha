@@ -342,6 +342,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     {
         Damage.DamageP2=100;
         Damage.ShieldAbsorbedP2=FMath::Min<int64>(100,ShieldBeforeP2);
+        Damage.ShieldMitigatedP2=Damage.ShieldAbsorbedP2;
         Damage.HPLostP2=FMath::Min<int64>(100-Damage.ShieldAbsorbedP2,Body->Resources.HpP2);
         Damage.OverkillP2=100-Damage.ShieldAbsorbedP2-Damage.HPLostP2;
         Damage.RemainingHPP2=Body->Resources.HpP2-Damage.HPLostP2;
@@ -557,7 +558,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         {
             Body->Cues.LastHitAtMs=NowMs;
             Body->Cues.LastHitId=Hit.HitId;
-            Body->LastDummyHitP2=Body->bInfiniteDummyHealth ? Damage.DamageP2-Damage.ShieldAbsorbedP2 : 0;
+            Body->LastDummyHitP2=Body->bInfiniteDummyHealth ? Damage.HPLostP2+Damage.OverkillP2 : 0;
             Body->Cues.LastHitLook=uint8(LDCombatCues::ClassifyHit(Hit));
             Body->Cues.LastHitFlags=LDCombatCues::ClassifyImpact(bCritical,ShieldBeforeP2,Damage);
             if (bShieldBroken) { Body->Cues.LastHitFlags|=LDObservation::ShieldBroken; }
@@ -691,7 +692,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         if (!OnShieldBrokenCards(*Body,NowMs,Error,EmpowerSerialOfShield(*Body))) { return false; }
     }
     if (!bProtected && Source && bNativeDirect && !Hit.bDotTick
-        && !OnDamageDealtCards(*Source,Hit,Damage.HPLostP2+Damage.ShieldAbsorbedP2,NowMs,Error)) { return false; }
+        && !OnDamageDealtCards(*Source,Hit,Damage.HPLostP2+Damage.ShieldMitigatedP2,NowMs,Error)) { return false; }
     if (!bProtected && bNativeDirect && Damage.DamageP2>0 && Body->Victim.Kind==ELDVictimKind::Contender && Hit.CreditOwner.IsValid()
         && Hit.CreditOwner!=Body->Victim.EntityId)
     {
