@@ -25,6 +25,9 @@ namespace LDSceneTags
     // attached model/collision actors, so a linked collision body cannot outlive the author's model policy.
     LOCKDOWN_API bool NoCollision(const UPrimitiveComponent& Component);
     LOCKDOWN_API bool NoViewBlock(const UPrimitiveComponent& Component);
+    // A solid prop nothing should walk over (a reef rock whose steep faces the capsule cannot climb): the navigation bake
+    // carves its footprint out as an obstacle instead of laying walkable polygons over it.
+    LOCKDOWN_API bool NoWalk(const UPrimitiveComponent& Component);
     LOCKDOWN_API void ApplyRuntimePolicy(AActor& Actor);
     LOCKDOWN_API void ApplyRuntimePolicy(UWorld& World);
     LOCKDOWN_API void PrepareEditorNavigation(UWorld& World);

@@ -3,6 +3,9 @@
 #include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 
 namespace
 {
@@ -24,6 +27,12 @@ bool LDSceneTags::NoCollision(const UPrimitiveComponent& Component)
 bool LDSceneTags::NoViewBlock(const UPrimitiveComponent& Component)
 {
     static const FName Tag(TEXT("NoViewBlock"));
+    return HasModelTag(Component, Tag);
+}
+
+bool LDSceneTags::NoWalk(const UPrimitiveComponent& Component)
+{
+    static const FName Tag(TEXT("NoWalk"));
     return HasModelTag(Component, Tag);
 }
 
@@ -78,6 +87,30 @@ void LDSceneTags::PrepareEditorNavigation(UWorld& World)
                 Part->RemoveUserDataOfClass(ULDSceneTagNavigationState::StaticClass());
                 Part->SetCanEverAffectNavigation(bRestore);
             }
+        }
+        // NoWalk: a collision-free obstacle box over each tagged mesh's local bounds (the default obstacle area has no
+        // walkable polygons), added once and kept with the map.
+        static const FName ObstacleTag(TEXT("LDNoWalkObstacle"));
+        for (auto* Part : Parts)
+        {
+            auto* Mesh = Cast<UStaticMeshComponent>(Part);
+            if (!Mesh || !Mesh->GetStaticMesh() || !NoWalk(*Mesh)) { continue; }
+            const bool bHas = Mesh->GetAttachChildren().ContainsByPredicate([](const USceneComponent* Child)
+            { return Child && Child->ComponentHasTag(ObstacleTag); });
+            if (bHas) { continue; }
+            const FBox Local = Mesh->GetStaticMesh()->GetBoundingBox();
+            It->Modify();
+            auto* Box = NewObject<UBoxComponent>(*It, NAME_None, RF_Transactional);
+            Box->ComponentTags.Add(ObstacleTag);
+            Box->SetupAttachment(Mesh);
+            Box->SetMobility(EComponentMobility::Static);
+            Box->SetRelativeLocation(Local.GetCenter());
+            Box->SetBoxExtent(Local.GetExtent(), false);
+            Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Box->SetCanEverAffectNavigation(true);
+            Box->bDynamicObstacle = true;
+            It->AddInstanceComponent(Box);
+            Box->RegisterComponent();
         }
     }
 #endif

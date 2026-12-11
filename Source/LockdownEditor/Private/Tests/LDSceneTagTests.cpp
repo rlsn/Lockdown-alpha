@@ -2,6 +2,7 @@
 #include "World/LDNativeGround.h"
 #include "Vision/LDVisionDirector.h"
 #include "Region/LDMapGeometry.h"
+#include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -46,6 +47,11 @@ bool FLDSceneTagCollision::RunTest(const FString& Parameters)
     Model->Tags.Reset(); LDSceneTags::PrepareEditorNavigation(*World);
     TestTrue(TEXT("Removing the tag restores authored navigation"), Part->CanEverAffectNavigation());
     TestNull(TEXT("A removed tag leaves no stale policy metadata"), Part->GetAssetUserDataOfClass(ULDSceneTagNavigationState::StaticClass()));
+    Model->Tags.Add(TEXT("NoWalk")); LDSceneTags::PrepareEditorNavigation(*World); LDSceneTags::PrepareEditorNavigation(*World);
+    const auto Boxes = [Part]() { int32 N = 0; for (const USceneComponent* Child : Part->GetAttachChildren())
+        { if (const auto* Box = Cast<UBoxComponent>(Child); Box && Box->bDynamicObstacle && Box->GetCollisionEnabled() == ECollisionEnabled::NoCollision) { ++N; } } return N; };
+    TestEqual(TEXT("A NoWalk model gets one collision-free navigation obstacle over its mesh"), Boxes(), 1);
+    Model->Tags.Reset();
     auto* Group = World->SpawnActor<AActor>(); Group->SetRootComponent(NewObject<USceneComponent>(Group));
     Group->GetRootComponent()->SetMobility(EComponentMobility::Static);
     Group->GetRootComponent()->RegisterComponent();
