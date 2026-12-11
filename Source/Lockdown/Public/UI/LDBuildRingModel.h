@@ -51,8 +51,8 @@ namespace LDBuildRing
         FString IconId;
         // The card's effect sentence (one line on the library row).
         FString Text;
-        // The suggested place's tag (Q, W, E or 体; empty for none) and that host's index.
-        FString Target;
+        // Where a plain click installs a stored card (LDProgression::DefaultCardTarget's host; INDEX_NONE: none takes it now).
+        // Never drawn: a card relates to a skill only once installed.
         int32 TargetHost=INDEX_NONE;
         bool bFresh=false;
     };
@@ -115,14 +115,13 @@ namespace LDBuildRing
         FString IconId;
         FString Text;
         ELDCardForm Form=ELDCardForm::Body;
-        // The suggested place's tag (Q, W, E or 体) and that host's index (INDEX_NONE: none takes it now).
-        FString Target;
+        // Where a plain click installs it (LDProgression::DefaultCardTarget's host; INDEX_NONE: none takes it now). Never drawn:
+        // an offered card assumes no skill.
         int32 TargetHost=INDEX_NONE;
-        // A build card: the host terms it requires ("飞出去的东西"); whether any row takes it, with the changes on the suggested row
-        // (else the first that takes it), or, when none does, the suggested row's reason ("缺少飞出去的东西").
+        // A build card: the host terms it requires ("飞出去的东西"); whether any row takes it, or, when none does, why
+        // ("缺少飞出去的东西").
         FString Needs;
         bool bFits=false;
-        TArray<FString> Changes;
         FString Miss;
         // A click would install it, but the build is full: it goes to the bag (FB-02).
         bool bToBag=false;

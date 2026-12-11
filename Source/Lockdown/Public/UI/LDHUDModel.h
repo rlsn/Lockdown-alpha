@@ -230,9 +230,16 @@ namespace LDHUD
     // The result order: the winner, more delivered emblems, more completed sprays, then (tied, still 并列) more damage
     // dealt and the lower seat.
     LOCKDOWN_API bool StandsBefore(const FStandingKey& L,const FStandingKey& R);
-    // The open personal commission's standing tracker (FL-01): time left, each route with its progress and reward (a voided
-    // route says so), and the one rule that voids it. Empty unless the commission is open.
-    LOCKDOWN_API FString CommissionTracker(const FLDCommissionView& Own,int64 LeftMs);
+    // The open personal commission's strip on the minimap's top edge (FL-01): the time left as m:ss, each route's progress
+    // ("大野 0/1 · 中野 0/2", a voided route "大野 作废"), and the tooltip with each route's reward. Empty unless open.
+    struct FCommissionStrip
+    {
+        FString Clock;
+        FString Progress;
+        FString Tip;
+        bool IsShown() const {return !Clock.IsEmpty();}
+    };
+    LOCKDOWN_API FCommissionStrip CommissionStrip(const FLDCommissionView& Own,int64 LeftMs);
 
     // Rounds a live remainder up to the next tenth, so it cannot read 0.0s while the deadline is still ahead.
     LOCKDOWN_API FString TenthsUp(int64 RemainingMs);

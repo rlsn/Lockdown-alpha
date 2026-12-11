@@ -451,7 +451,14 @@ public:
                 if(InPhase(PC,ELDMatchPhase::Lobby)&&Once(Now,2,4.)){PC.StartDemoMatch();}
                 return InPhase(PC,ELDMatchPhase::Rest)&&Settled(Now,8.);
             },60.});
-        // The same vote with the build page closed: the band runs across the top centre, three cards side by side.
+        // The Workshop key during the open vote: the build page replaces the band; only the vote chip stays by the score clock.
+        Pages.Add({TEXT("Match_VoteChip"),[this](ALDPlayerController& PC,double Now)
+            {
+                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                if(Ring&&!Ring->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
+                return Ring&&Ring->IsOpen()&&Settled(Now,1.);
+            }});
+        // The key again while the vote is open: back to the band across the top centre, three cards side by side.
         Pages.Add({TEXT("Match_VoteClosed"),[this](ALDPlayerController& PC,double Now)
             {
                 ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
@@ -974,7 +981,7 @@ public:
                 return false;
             },60.,false});
         // The own personal commission (D3): assigned at the second field's camp-marker reveal. The page waits for it with the
-        // stage clock running, then holds the clock and shoots the tracker line and the commission camps' edge plates.
+        // stage clock running, then holds the clock and shoots the minimap's commission strip and the camps' plates and arrow.
         Pages.Add({TEXT("Match_Commission"),[this](ALDPlayerController& PC,double Now)
             {
                 if(Once(Now,0))
@@ -1093,6 +1100,21 @@ public:
             {
                 if(Once(Now,0)){Click(PC.RootUI,TEXT("MatchRules"));}
                 return Settled(Now,.8);
+            }});
+        // The rule reference's 元素 and 元素反应 tables (the menu and the panel opened first when a page runs alone).
+        Pages.Add({TEXT("Match_MenuRulesElements"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)&&PC.RootUI&&!PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}
+                if(Once(Now,1,.2)&&PC.RootUI&&!PC.RootUI->IsRulesOpen()){Click(PC.RootUI,TEXT("MatchRules"));}
+                if(Once(Now,2,.4)){Click(PC.RootUI,TEXT("RulesTab3"));}
+                return Settled(Now,1.2);
+            }});
+        Pages.Add({TEXT("Match_MenuRulesReactions"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0)&&PC.RootUI&&!PC.RootUI->IsMenuOpen()){PC.RootUI->ToggleMenu();}
+                if(Once(Now,1,.2)&&PC.RootUI&&!PC.RootUI->IsRulesOpen()){Click(PC.RootUI,TEXT("MatchRules"));}
+                if(Once(Now,2,.4)){Click(PC.RootUI,TEXT("RulesTab4"));}
+                return Settled(Now,1.2);
             }});
         Pages.Add({TEXT("Match_MenuPressed"),[this](ALDPlayerController& PC,double Now)
             {

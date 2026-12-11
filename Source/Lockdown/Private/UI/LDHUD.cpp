@@ -315,16 +315,14 @@ constexpr float HudCornerH=46.f;
 constexpr float HudVoteWidth=1000.f;
 constexpr float HudVoteTop=120.f;
 constexpr float HudVoteGap=12.f;
-constexpr float HudVoteCardW=(HudVoteWidth-2.f*HudVoteGap)/3.f-1.f;
+// Three cards across; the ballot button adds a few pixels around its card, so each keeps ten pixels of slack.
+constexpr float HudVoteCardW=float(int32((HudVoteWidth-2.f*HudVoteGap)/3.f))-10.f;
 constexpr float HudVoteRuleH=84.f;
 constexpr float HudVoterSide=26.f;
-// Three cards side by side need at least this width each; narrower, they stack.
-constexpr float HudVoteCardMinW=290.f;
 const FLinearColor HudVoteGlyphFill(FColor(0xFF,0xD2,0x3F));
 const FLinearColor HudVoteFaceHot=FLinearColor(FColor(0x1C,0x20,0x2A)).CopyWithNewOpacity(.95f);
-// The build page's wings reach this far in from each side (LDWorkshop WingEdge + WingWidth, design px at 1080p, scaled by
-// the screen height like the page): the vote band keeps to the gap between them while the page is open.
-constexpr float HudPageWing=636.f;
+// The personal commission strip on the minimap's top edge: its height.
+constexpr float HudCommissionH=30.f;
 // The death plate over the open build page (after/DeathBuild): width, top and the page's own translucent grey.
 constexpr float HudPlateWidth=320.f;
 constexpr float HudPlateTop=130.f;
@@ -842,6 +840,14 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 DailyBadge=Fixed(Slab,0.f,HudBugRowH);DailyBadge->SetVisibility(ESlateVisibility::Collapsed);
                 Top->AddChildToHorizontalBox(DailyBadge)->SetPadding(FMargin(-4,0,0,0));
             }
+            {
+                // The build page over an open vote leaves only this: "投票 0:17" on a gold slab beside the clock.
+                DailyVoteChipText=Words(TEXT(""),24.f,LDBroadcast::Ink,true);
+                UOverlay* ChipSlab=Slabbed(DailyVoteChipText,[](){return LDBroadcast::Gold;},FMargin(14,0,14,0));
+                if(UOverlaySlot* ChipAt=Cast<UOverlaySlot>(DailyVoteChipText->Slot)){ChipAt->SetVerticalAlignment(VAlign_Center);ChipAt->SetHorizontalAlignment(HAlign_Center);}
+                DailyVoteChip=Fixed(ChipSlab,0.f,HudBugRowH);DailyVoteChip->SetVisibility(ESlateVisibility::Collapsed);
+                Top->AddChildToHorizontalBox(DailyVoteChip)->SetPadding(FMargin(-4,0,0,0));
+            }
             CircleBox->AddChildToVerticalBox(Top);
             // The eight beats: past white, now orange (a rest beat is narrower than a field beat), ahead dim.
             ScoreBeatSpot=Fixed(Painted(nullptr,[this,Whole](const LDUIPaint::FContext& P)
@@ -923,14 +929,6 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             for(UTextBlock* Line:{PhaseOwnerText.Get(),PhaseAsideText.Get()}){Line->SetClipping(EWidgetClipping::ClipToBounds);Foot->AddChildToVerticalBox(Line)->SetHorizontalAlignment(HAlign_Fill);}
             Foot->SetVisibility(ESlateVisibility::Collapsed);PhaseFootRow=Foot;
             CircleBox->AddChildToVerticalBox(Fixed(Foot,HudBugWidth,0.f))->SetPadding(FMargin(6,4,0,0));
-        }
-        {
-            // The open personal commission stays readable for its whole segment (its notice only flashes by).
-            CommissionText=Words(TEXT(""),LDBroadcast::TypeSmall,LDHUD::CommissionColor(),true);
-            CommissionText->SetVisibility(ESlateVisibility::Collapsed);
-            auto* TrackerWidth=WidgetTree->ConstructWidget<USizeBox>();TrackerWidth->SetWidthOverride(HudBugWidth+60.f);TrackerWidth->SetContent(CommissionText);
-            TrackerWidth->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-            CircleBox->AddChildToVerticalBox(TrackerWidth)->SetPadding(FMargin(6,10,0,0));
         }
         PhaseBanner=WidgetTree->ConstructWidget<UBorder>();PhaseBanner->SetBrush(FSlateNoResource());PhaseBanner->SetPadding(FMargin(0));PhaseBanner->SetContent(CircleBox);
         Place(PhaseBanner,FAnchors(0,0),FVector2D(0,0),FVector2D(HudSafeSide,HudSafeTop));
@@ -1018,9 +1016,8 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         }
         {
             // The vote band (menus redesign 2026-12-12, after/Vote; 1080p px): no shade. The head (title, the segment it
-            // decides, the countdown), the time bar, then the candidate cards, each the ballot's button. Only the cards take
-            // the pointer, so the build page under it stays usable. Placed and sized per frame: with the page open it keeps
-            // to the page's centre gap.
+            // decides, the countdown), the time bar, then the three candidate cards across, each the ballot's button. Only
+            // the cards take the pointer. It shows only while the build page is closed.
             const auto Shadowed=[](UTextBlock* Label){Label->SetShadowOffset(FVector2D(0.,2.));Label->SetShadowColorAndOpacity(FLinearColor(0.f,0.f,0.f,.85f));return Label;};
             auto* VoteColumn=WidgetTree->ConstructWidget<UVerticalBox>();VoteColumn->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
             auto* VoteHead=WidgetTree->ConstructWidget<UHorizontalBox>();VoteHead->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -1045,8 +1042,8 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             VoteColumn->AddChildToVerticalBox(TimeBar)->SetPadding(FMargin(0.f,0.f,0.f,10.f));
             DailyVoteRow=WidgetTree->ConstructWidget<UWrapBox>();DailyVoteRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
             DailyVoteRow->SetInnerSlotPadding(FVector2D(HudVoteGap,HudVoteGap));
-            DailyVoteCards.Reset();DailyVoteCardBoxes.Reset();DailyVoteGlyphs.Reset();DailyVoteNames.Reset();DailyVoteKeys.Reset();
-            DailyVoteRules.Reset();DailyVoteRuleBoxes.Reset();DailyVoteCounts.Reset();
+            DailyVoteCards.Reset();DailyVoteGlyphs.Reset();DailyVoteNames.Reset();DailyVoteKeys.Reset();
+            DailyVoteRules.Reset();DailyVoteCounts.Reset();
             for(int32 Index=0;Index<LDPacing::MaxDailyCandidates;++Index)
             {
                 ULDCommandButton* Ballot=LDWidgets::Button(WidgetTree,TEXT(""),[this,Index](){SubmitDailyVote(Index);},true,FName(*FString::Printf(TEXT("HUDDailyVote%d"),Index)));
@@ -1107,14 +1104,14 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 Ballot->SetContent(CardBox);
                 Ballot->SetVisibility(ESlateVisibility::Collapsed);
                 DailyVoteRow->AddChildToWrapBox(Ballot);
-                DailyVoteCards.Add(Ballot);DailyVoteCardBoxes.Add(CardBox);DailyVoteGlyphs.Add(GlyphText);DailyVoteNames.Add(NameText);
-                DailyVoteKeys.Add(KeyCap);DailyVoteRules.Add(RuleLine);DailyVoteRuleBoxes.Add(RuleBox);DailyVoteCounts.Add(CountText);
+                DailyVoteCards.Add(Ballot);DailyVoteGlyphs.Add(GlyphText);DailyVoteNames.Add(NameText);
+                DailyVoteKeys.Add(KeyCap);DailyVoteRules.Add(RuleLine);DailyVoteCounts.Add(CountText);
             }
             VoteColumn->AddChildToVerticalBox(DailyVoteRow);
             DailyVoteWidth=Fixed(VoteColumn,HudVoteWidth,0.f);
             DailyVoteWidth->SetVisibility(ESlateVisibility::Collapsed);
             DailyVoteStage=DailyVoteWidth;
-            // Above the build page, below the rest actions.
+            // Below the rest actions.
             Place(DailyVoteWidth,FAnchors(.5f,0.f),FVector2D(.5f,0.f),FVector2D(0.f,HudVoteTop))->SetZOrder(8);
         }
         {
@@ -1354,8 +1351,8 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
             Place(ScoreWaitHint,FAnchors(.5f,.5f),FVector2D(.5f,.5f),FVector2D(0,-40));
         }
 
-        // Bottom-left corner: the minimap on an ink square with a 2 px white rule, the elapsed match time over its frame and
-        // nothing else; the map's own markers carry the public events (2026-11-12 user decision: no text lines above it).
+        // Bottom-left corner: the minimap right on the screen corner, no frame; over it the open personal commission's strip
+        // and the elapsed match time; the map's own markers carry the public events (2026-11-12 user decision).
         auto* MapBox=WidgetTree->ConstructWidget<UVerticalBox>();
         // A square frame: the minimap fits either the field or the rest room (ULDMinimap), each with one uniform scale.
         Minimap=CreateWidget<ULDMinimap>(PC);MapFrame=WidgetTree->ConstructWidget<USizeBox>();MapFrame->SetWidthOverride(HudMapSize);MapFrame->SetHeightOverride(HudMapSize);MapFrame->SetContent(Minimap);
@@ -1363,13 +1360,32 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
         MatchTimerText=Figure(TEXT(""),LDBroadcast::TypeBody,LDBroadcast::Grey);
         MatchTimerText->SetVisibility(ESlateVisibility::Collapsed);
         MapStack->AddChildToVerticalBox(MatchTimerText)->SetHorizontalAlignment(HAlign_Left);
-        auto* MapRim=WidgetTree->ConstructWidget<UBorder>();MapRim->SetBrush(HudRound(0.f,LDBroadcast::Rule,LDBroadcast::RuleWidth));
-        MapRim->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.92f));MapRim->SetPadding(FMargin(LDBroadcast::RuleWidth));MapRim->SetContent(MapFrame);
-        auto* FrameSlot=MapStack->AddChildToVerticalBox(MapRim);FrameSlot->SetHorizontalAlignment(HAlign_Left);FrameSlot->SetPadding(FMargin(0,2,0,0));
+        {
+            // FL-01: the commission strip: the 委 square, the time left and each route's progress; the rewards are its
+            // tooltip. It belongs to the minimap, so it hides with it.
+            auto* CommissionRow=WidgetTree->ConstructWidget<UHorizontalBox>();CommissionRow->SetVisibility(ESlateVisibility::HitTestInvisible);
+            UTextBlock* MarkText=Words(LDTerms::CommissionGlyph,18.f,LDBroadcast::Ink,true);MarkText->SetJustification(ETextJustify::Center);
+            UOverlay* MarkSlab=Painted(MarkText,[Whole](const LDUIPaint::FContext& P){LDBroadcastPaint::Block(P,P.Layer,Whole(P),LDHUD::CommissionColor());});
+            if(UOverlaySlot* MarkAt=Cast<UOverlaySlot>(MarkText->Slot)){MarkAt->SetVerticalAlignment(VAlign_Center);}
+            CommissionRow->AddChildToHorizontalBox(Fixed(MarkSlab,HudCommissionH,HudCommissionH));
+            CommissionClockText=Figure(TEXT(""),20.f,LDHUD::CommissionColor());
+            UHorizontalBoxSlot* ClockAt=CommissionRow->AddChildToHorizontalBox(CommissionClockText);
+            ClockAt->SetVerticalAlignment(VAlign_Center);ClockAt->SetPadding(FMargin(8,0,0,0));
+            CommissionProgressText=Words(TEXT(""),LDBroadcast::TypeSmall,LDBroadcast::White);
+            UHorizontalBoxSlot* ProgressAt=CommissionRow->AddChildToHorizontalBox(CommissionProgressText);
+            ProgressAt->SetSize(FSlateChildSize(ESlateSizeRule::Fill));ProgressAt->SetVerticalAlignment(VAlign_Center);ProgressAt->SetPadding(FMargin(10,0,6,0));
+            UOverlay* CommissionSlab=Painted(CommissionRow,[Whole](const LDUIPaint::FContext& P)
+            {LDBroadcastPaint::Block(P,P.Layer,Whole(P),LDBroadcast::Ink.CopyWithNewOpacity(.88f));});
+            // At least the map's width, wider when the progress needs it (small screens, large text): never cut.
+            auto* StripBox=WidgetTree->ConstructWidget<USizeBox>();StripBox->SetMinDesiredWidth(HudMapSize);StripBox->SetHeightOverride(HudCommissionH);
+            StripBox->SetContent(CommissionSlab);StripBox->SetVisibility(ESlateVisibility::Collapsed);CommissionBar=StripBox;
+            MapStack->AddChildToVerticalBox(CommissionBar)->SetHorizontalAlignment(HAlign_Left);
+        }
+        MapStack->AddChildToVerticalBox(MapFrame)->SetHorizontalAlignment(HAlign_Left);
         MapBox->AddChildToVerticalBox(MapStack)->SetHorizontalAlignment(HAlign_Left);
         MapColumn=WidgetTree->ConstructWidget<UBorder>();MapColumn->SetBrush(FSlateNoResource());MapColumn->SetPadding(FMargin(0));MapColumn->SetContent(MapBox);
         HitPanels.Add(MapColumn);
-        Place(MapColumn,FAnchors(0,1),FVector2D(0,1),FVector2D(HudSafeSide,-HudSafeBottom));
+        Place(MapColumn,FAnchors(0,1),FVector2D(0,1),FVector2D(0,0));
         // Top-right corner: the room's event feed (LDHUD::FEventFeed) painted as lower thirds, newest at the bottom. It takes
         // no pointer input; the DEV marker and the network diagnostics stand under it.
         EventFeedSpot=WidgetTree->ConstructWidget<USizeBox>();EventFeedSpot->SetWidthOverride(HudFeedWidth);EventFeedSpot->SetHeightOverride(0.f);
@@ -2448,10 +2464,11 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         const FLDCommissionView& OwnCommission=O.Pacing.Commission;
         const bool bCommission=bOwnMatch&&bClock&&OwnCommission.IsOpen();
-        const FString Tracker=bCommission
-            ?LDHUD::CommissionTracker(OwnCommission,OwnCommission.EndsAtT-LDMatchTimeline::FieldNowFromView(Public.Timeline,NowMs)):FString();
-        HudSetText(CommissionText,Tracker);
-        HudSetShown(CommissionText,!Tracker.IsEmpty(),ESlateVisibility::HitTestInvisible);
+        const LDHUD::FCommissionStrip StripNow=bCommission
+            ?LDHUD::CommissionStrip(OwnCommission,OwnCommission.EndsAtT-LDMatchTimeline::FieldNowFromView(Public.Timeline,NowMs)):LDHUD::FCommissionStrip();
+        HudSetText(CommissionClockText,StripNow.Clock);HudSetText(CommissionProgressText,StripNow.Progress);
+        HudSetShown(CommissionBar,StripNow.IsShown(),ESlateVisibility::Visible);
+        if(CommissionBar&&StripNow.Tip!=ShownCommissionTip){ShownCommissionTip=StripNow.Tip;CommissionBar->SetToolTipText(FText::FromString(StripNow.Tip));}
     }
     CircleFraction=Circle.Progress;
     HudSetText(DevMarkerText,!Lobby.DevTestSession&&!Lobby.DevContentReload?FString()
@@ -2510,28 +2527,22 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         for(const LDHUD::FDailyCandidateView& Candidate:DailyVoteShown.Candidates){DailyVoteLines.Add(Rule(Candidate.Modifier));}
         // A ballot on its way ends once the own ballot shows, a refusal comes back or the vote closes.
         if(!bVote||DailyVoteShown.Mine!=INDEX_NONE){bDailyBallotPending=false;}
-        bDailyVoteKeys=DailyVoteShown.KeysVote(bVote,bDailyBallotPending);
-        HudSetShown(DailyVoteStage,bVote,ESlateVisibility::SelfHitTestInvisible);
-        if(bVote)
+        // The vote and the build page never show together: the band while the page is closed, over the open page only the
+        // chip by the score clock (the Workshop key swaps them while the vote is open).
+        const bool bVoteBand=bVote&&!bWorkshopOpen;
+        bDailyOpenShown=bVote;bDailyBandShown=bVoteBand;
+        bDailyHoldsPage=bVote&&DailyVoteShown.bCanVote&&DailyVoteShown.Mine==INDEX_NONE;
+        bDailyVoteKeys=DailyVoteShown.KeysVote(bVoteBand,bDailyBallotPending);
+        HudSetShown(DailyVoteStage,bVoteBand,ESlateVisibility::SelfHitTestInvisible);
+        const bool bVoteChip=bVote&&bWorkshopOpen;
+        HudSetText(DailyVoteChipText,!bVoteChip?FString():DailyVoteShown.Countdown.IsEmpty()?FString(LDTerms::DailyVoteChip)
+            :FString::Printf(TEXT("%s %s"),LDTerms::DailyVoteChip,*DailyVoteShown.Countdown));
+        HudSetShown(DailyVoteChip,bVoteChip,ESlateVisibility::HitTestInvisible);
+        if(bVoteBand)
         {
             HudSetText(DailyVoteSegment,DailyVoteShown.Subtitle);
             HudSetText(DailyVoteClock,DailyVoteShown.Countdown);
-            // The band keeps to the build page's centre gap while the page is open; three cards side by side need room for
-            // their names, so a narrow band stacks them (the rule then takes only the lines it needs).
-            const FVector2D Screen=GetCachedGeometry().GetLocalSize();
-            const float Gap=bWorkshopOpen&&Screen.Y>1.?float(Screen.X)-2.f*(HudPageWing*float(Screen.Y)/1080.f+HudVoteGap):HudVoteWidth;
-            const float BandW=FMath::Clamp(FMath::FloorToFloat(Gap),HudVoteCardMinW,HudVoteWidth);
-            // The row's own width (the band less the column's padding) decides what fits; the wrap box breaks a line on any
-            // shortfall; the ballot button adds a few pixels around its card, so the cards keep ten pixels of slack.
-            const float RowW=DailyVoteRow&&DailyVoteRow->GetCachedGeometry().GetLocalSize().X>1.?FMath::Min(BandW,float(DailyVoteRow->GetCachedGeometry().GetLocalSize().X)):BandW;
-            const float RowCardW=FMath::FloorToFloat((RowW-2.f*HudVoteGap)/3.f)-10.f;
-            const bool bSideBySide=RowCardW>=HudVoteCardMinW;
-            const float CardW=bSideBySide?RowCardW:BandW;
-            if(DailyVoteWidth&&!FMath::IsNearlyEqual(DailyVoteWidth->GetWidthOverride(),BandW)){DailyVoteWidth->SetWidthOverride(BandW);}
-            for(USizeBox* CardBox:DailyVoteCardBoxes){if(CardBox&&!FMath::IsNearlyEqual(CardBox->GetWidthOverride(),CardW)){CardBox->SetWidthOverride(CardW);}}
-            const float RuleH=bSideBySide?HudVoteRuleH:0.f;
-            for(USizeBox* RuleBox:DailyVoteRuleBoxes){if(RuleBox&&!FMath::IsNearlyEqual(RuleBox->GetMinDesiredHeight(),RuleH)){RuleBox->SetMinDesiredHeight(RuleH);}}
-            // Under the score bug and under the top-centre block (the rest's ready button), page open or closed.
+            // Under the score bug and under the top-centre block (the rest's ready button).
             float Top=HudVoteTop;
             if(const UWidget* Block=TopCentreSlot?TopCentreSlot->Content.Get():nullptr;Block&&Block->IsVisible())
             {
@@ -2545,7 +2556,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         for(int32 Index=0;Index<DailyVoteCards.Num();++Index)
         {
             ULDCommandButton* Ballot=DailyVoteCards[Index];
-            const bool bCard=bVote&&DailyVoteShown.Candidates.IsValidIndex(Index);
+            const bool bCard=bVoteBand&&DailyVoteShown.Candidates.IsValidIndex(Index);
             HudSetShown(Ballot,bCard,ESlateVisibility::Visible);
             if(!bCard){continue;}
             if(Ballot->GetIsEnabled()!=DailyVoteShown.bCanVote){Ballot->SetIsEnabled(DailyVoteShown.bCanVote);}
@@ -3156,6 +3167,13 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         {
             AutoOpenSince=GetWorld()->GetRealTimeSeconds();
         }
+        // The rest opens on the hotspot vote alone: the page waits for the own ballot (an opening that came just before the
+        // vote is folded again), then opens once the ballot lands or the shown vote ends.
+        if(bRestPlanning&&bDailyHoldsPage&&!bDailyHeldSeen&&bWorkshopAutoOpened&&ChoicesPanel->IsTrayOpen())
+        {PC->RootUI->ToggleMainPanel(ELDUIMainPanel::Choices);bWorkshopAutoOpened=false;}
+        if(bRestPlanning&&!ChoicesPanel->IsPanelOpen()&&((bDailyHeldSeen&&!bDailyHoldsPage)||(bDailyBandSeen&&!bDailyOpenShown)))
+        {AutoOpenSince=GetWorld()->GetRealTimeSeconds();}
+        bDailyHeldSeen=bDailyHoldsPage;bDailyBandSeen=bDailyBandShown;
         bWorkshopSeenDead=bFieldDead;
         bWorkshopSeenRestBuild=bRestPlanning;
         bWasAutoWorkshopPhase=bAutoWorkshopPhase;
@@ -3180,7 +3198,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     }
     if(ChoicesPanel&&PC->RootUI&&AutoOpenSince>=0)
     {
-        if(bFieldPhase&&!bDeathWait){AutoOpenSince=-1;}
+        if((bFieldPhase&&!bDeathWait)||bDailyHoldsPage){AutoOpenSince=-1;}
         else
         {
             const bool bPlayerUI=PC->RootUI->ActiveMainPanel()!=ELDUIMainPanel::None||PC->IsWorldInputCaptured();

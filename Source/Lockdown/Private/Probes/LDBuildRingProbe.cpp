@@ -321,7 +321,19 @@ public:
             Dev(*PC,ELDDevTestOp::ApplyBreakoutPreset,0,FName(LDBreakoutPresets::All()[0].Id));
             Stage=12;Step=0;At=Now;return true;
         case 12:
-            if(Now-At<3.){return true;}
+            // The R1 hotspot vote closes first, so its band never covers the hover shots.
+            if(Now-At<9.){return true;}
+            // Three library cards for the hover shots (a build card, a growing body card, an element card), one DEV request
+            // at a time.
+            {
+                static const TCHAR* const HoverCards[]={TEXT("build_heavy"),TEXT("card_kill_streak"),TEXT("build_blaze")};
+                if(Step<UE_ARRAY_COUNT(HoverCards))
+                {
+                    if(Now-At>=9.+Step*.8&&Dev(*PC,ELDDevTestOp::GrantCard,1,FName(HoverCards[Step]))){++Step;}
+                    return true;
+                }
+                if(Now-At<9.+Step*.8+.8){return true;}
+            }
             Open(*PC,true);
             Stage=13;Step=0;Shot=0;Due=Now+1.;
             Plan.Reset();
@@ -330,6 +342,19 @@ public:
                 Breakdown.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.ProbeClick(EHit::Row,1,INDEX_NONE);};
                 FShot& Basic=Plan.AddDefaulted_GetRef();Basic.Name=TEXT("Page_Breakdown_Basic_1920x1080.png");
                 Basic.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.ProbeClick(EHit::Row,0,INDEX_NONE);};
+                // The three granted cards' hovers in the library (the PO's card-hover review: build, body, element).
+                for(const TCHAR* Card:{TEXT("build_heavy"),TEXT("card_kill_streak"),TEXT("build_blaze")})
+                {
+                    FShot& Hover=Plan.AddDefaulted_GetRef();Hover.Name=FString::Printf(TEXT("Hover_%s_1920x1080.png"),Card);
+                    const FName Id(Card);
+                    Hover.Setup=[Id](ALDPlayerController&,ULDWorkshop& Page)
+                    {
+                        Page.ShowTab(ULDWorkshop::ETab::Library);
+                        for(int32 Index=0;Index<Page.View().Batches.Num();++Index){Page.ExpandBatch(Index,false);}
+                        const int32 At=Page.View().Hand.IndexOfByPredicate([&Id](const LDBuildRing::FCard& Each){return Each.Definition==Id;});
+                        Page.PinHover(At==INDEX_NONE?EHit::None:EHit::Hand,INDEX_NONE,At);
+                    };
+                }
             }
             return true;
         case 13:
@@ -348,6 +373,9 @@ public:
             FShot& Rest=Plan.AddDefaulted_GetRef();Rest.Name=TEXT("Page_Rest_Batches_")+Suffix+TEXT(".png");Rest.Width=Case.X;Rest.Height=Case.Y;Rest.Text=Case.Z/100.f;
             Rest.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowTab(ULDWorkshop::ETab::Offers);W.PinHover(EHit::Option,0,1);};
         }
+        // The card installed on Q hovered: it keeps its skill's real numbers.
+        FShot& Installed=Plan.AddDefaulted_GetRef();Installed.Name=TEXT("Hover_installed_q0_1920x1080.png");
+        Installed.Setup=[](ALDPlayerController&,ULDWorkshop& W){W.ShowTab(ULDWorkshop::ETab::Offers);W.PinHover(EHit::Installed,1,0);};
         // Two batches open to compare, the last one's first option hovered.
         FShot& Two=Plan.AddDefaulted_GetRef();Two.Name=TEXT("Page_Rest_TwoOpen_1920x1080_100.png");
         Two.Setup=[](ALDPlayerController&,ULDWorkshop& W)

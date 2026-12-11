@@ -353,19 +353,18 @@ private:
     // The vote band (menus redesign 2026-12-12, after/Vote): a band at the top centre while the vote of a rest's planning
     // window is open: the head (title, the segment it decides, the countdown), the time bar and the candidate cards (each
     // the ballot's button: glyph, name, key, rule with its numbers lit, voters and count). No shade: only the cards take the
-    // pointer and the build page stays usable. With the build page open it fits the page's centre gap, cards stacked.
+    // pointer. The rest opens on the band alone; the build page comes once the own ballot is in or the vote ends, and the
+    // Workshop key swaps between the two while the vote is open. Over the page only DailyVoteChip stays.
     UPROPERTY() TObjectPtr<UWidget> DailyVoteStage;
     UPROPERTY() TObjectPtr<USizeBox> DailyVoteWidth;
     UPROPERTY() TObjectPtr<UTextBlock> DailyVoteSegment;
     UPROPERTY() TObjectPtr<UTextBlock> DailyVoteClock;
     UPROPERTY() TObjectPtr<class UWrapBox> DailyVoteRow;
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> DailyVoteCards;
-    UPROPERTY() TArray<TObjectPtr<USizeBox>> DailyVoteCardBoxes;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyVoteGlyphs;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyVoteNames;
     UPROPERTY() TArray<TObjectPtr<UWidget>> DailyVoteKeys;
     UPROPERTY() TArray<TObjectPtr<URichTextBlock>> DailyVoteRules;
-    UPROPERTY() TArray<TObjectPtr<USizeBox>> DailyVoteRuleBoxes;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyVoteCounts;
     // The rule lines' style set (LDPopup::NumberStyles), rebuilt with the text scale (ApplyRichScale).
     UPROPERTY() TObjectPtr<UDataTable> DailyVoteStyles;
@@ -376,6 +375,13 @@ private:
     bool bDailyVoteKeys=false;
     // A ballot sent by key and not yet seen in the public vote (cleared by a refusal, the own ballot or the vote's end).
     bool bDailyBallotPending=false;
+    // The build page over an open vote: "投票 0:17" beside the score clock.
+    UPROPERTY() TObjectPtr<UWidget> DailyVoteChip;
+    UPROPERTY() TObjectPtr<UTextBlock> DailyVoteChipText;
+    // This frame: the vote is open, it waits for the own ballot (the page does not open by itself), the band shows; and
+    // the same of the last frame. The page opens once the ballot lands or the shown vote ends.
+    bool bDailyOpenShown=false,bDailyHoldsPage=false,bDailyBandShown=false;
+    bool bDailyHeldSeen=false,bDailyBandSeen=false;
     void SubmitDailyVote(int32 Index);
     void HandleDailyVote(ELDDailyVoteResult Result);
     // One hotspot as a strip (the closed vote's result under the rest actions, the field's stage title card): the glyph, the
@@ -460,8 +466,12 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> ResultSyncText;
     UPROPERTY() TObjectPtr<ULDCommandButton> ReturnButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> LeaveRoomButton;
-    // FL-01: the open personal commission's standing tracker under the phase lines.
-    UPROPERTY() TObjectPtr<UTextBlock> CommissionText;
+    // FL-01: the open personal commission's strip on the minimap's top edge (LDHUD::CommissionStrip); the rewards are its
+    // tooltip. It hides with the minimap.
+    UPROPERTY() TObjectPtr<UWidget> CommissionBar;
+    UPROPERTY() TObjectPtr<UTextBlock> CommissionClockText;
+    UPROPERTY() TObjectPtr<UTextBlock> CommissionProgressText;
+    FString ShownCommissionTip;
     // The Host's 「关闭房间」 ends the room for everyone: the first press arms it until this real time, the second closes.
     double CloseRoomArmedUntil=-1.;
     // APP_SPEC §6/§7 阵亡画面 (menus redesign 2026-12-12). With the build page open (it opens by itself on death) only a

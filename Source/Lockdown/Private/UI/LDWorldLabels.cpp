@@ -2046,7 +2046,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                         LDHUD::EChannelShield::None,&Ink,&BandInk,LDHUDStyle::CampBandGlow(CommissionBand));
                     if(!OnScreen(Camp.PositionCm)&&(!Nearest||FVector::DistSquared2D(OwnAt,Camp.PositionCm)<FVector::DistSquared2D(OwnAt,Nearest->PositionCm))){Nearest=&Camp;}
                 }
-                if(Nearest){EdgeMark(Nearest->PositionCm,LDTerms::CommissionGlyph,Ink,Commission.EndsAtT-T,&BandInk,&Ink);}
+                // The arrow gives the distance only: the time left is on the minimap's commission strip.
+                if(Nearest){EdgeMark(Nearest->PositionCm,LDTerms::CommissionGlyph,Ink,0,&BandInk,&Ink);}
             }
             // Turf Rush (App Spec §2.2): the turf's block (orange while it is the goal) with the own spray bar in the own seat
             // ink and, while it is shut, the seconds until it opens; the gate's block, gold while the player carries; every

@@ -764,11 +764,16 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
         FLDCommissionView Track;Track.Segment=3;Track.Phase=ELDCommissionPhase::Open;Track.EliteRewardXP=300;Track.MidRewardXP=200;
         for(const TCHAR* Camp:{TEXT("camp_elite"),TEXT("camp_mid_a"),TEXT("camp_mid_b")})
         {FLDCommissionCampView& Row=Track.Camps.AddDefaulted_GetRef();Row.CampId=Camp;Row.bElite=Row.CampId==FName(TEXT("camp_elite"));}
-        const FString Both=LDHUD::CommissionTracker(Track,146000);
-        TestTrue(TEXT("Two live routes are a choice, with the time as m:ss"),Both.Contains(TEXT("（二选一）"))&&Both.Contains(TEXT("2:26")));
+        const LDHUD::FCommissionStrip Both=LDHUD::CommissionStrip(Track,146000);
+        TestEqualSensitive(TEXT("The strip's time reads m:ss"),Both.Clock,FString(TEXT("2:26")));
+        TestEqualSensitive(TEXT("The strip shows each route's progress and no reward"),Both.Progress,
+            FString::Printf(TEXT("%s 0/1 · %s 0/2"),LDTerms::CampElite,LDTerms::CampHigh));
+        TestTrue(TEXT("Two live routes are a choice; the rewards are in the tooltip"),Both.Tip.Contains(TEXT("（二选一）"))&&Both.Tip.Contains(TEXT("+300"))&&Both.Tip.Contains(TEXT("+200")));
         Track.Camps[0].bVoid=true;
-        const FString One=LDHUD::CommissionTracker(Track,146000);
-        TestTrue(TEXT("One void route leaves no choice to offer"),!One.Contains(TEXT("（二选一）"))&&One.Contains(TEXT("已作废")));
+        const LDHUD::FCommissionStrip One=LDHUD::CommissionStrip(Track,146000);
+        TestTrue(TEXT("One void route leaves no choice to offer"),!One.Tip.Contains(TEXT("（二选一）"))&&One.Progress.Contains(TEXT("作废")));
+        Track.Phase=ELDCommissionPhase::Expired;
+        TestFalse(TEXT("A closed commission shows no strip"),LDHUD::CommissionStrip(Track,146000).IsShown());
         Input.OwnCommission=nullptr;
     }
     return true;

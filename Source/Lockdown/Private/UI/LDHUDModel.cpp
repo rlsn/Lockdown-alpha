@@ -328,9 +328,10 @@ int32 LDHUD::StandingCampStage(const FLDDemoContentParameters* Parameters,const 
     if(!Parameters||Timeline.Stage!=ELDMatchStage::Field||Timeline.FieldSegment>=FLDTimelineParameters::TimedSegments){return INDEX_NONE;}
     return int32(LDCampGrowth::SegmentStage(*Parameters,Timeline.FieldSegment));
 }
-FString LDHUD::CommissionTracker(const FLDCommissionView& Own,int64 LeftMs)
+LDHUD::FCommissionStrip LDHUD::CommissionStrip(const FLDCommissionView& Own,int64 LeftMs)
 {
-    if(!Own.IsOpen()){return FString();}
+    FCommissionStrip Out;
+    if(!Own.IsOpen()){return Out;}
     bool bElite=false,bEliteVoid=false,bMid=false,bMidVoid=false;int32 MidDone=0;
     for(const FLDCommissionCampView& Camp:Own.Camps)
     {
@@ -338,15 +339,25 @@ FString LDHUD::CommissionTracker(const FLDCommissionView& Own,int64 LeftMs)
         else{bMid=true;bMidVoid|=Camp.bVoid;MidDone+=Camp.bDone?1:0;}
     }
     const int64 Seconds=FMath::Max<int64>(0,(LeftMs+999)/1000);
-    TArray<FString> Routes;
+    Out.Clock=FString::Printf(TEXT("%lld:%02lld"),Seconds/60,Seconds%60);
+    TArray<FString> Routes,Rewards;
     if(bElite)
-    {Routes.Add(bEliteVoid?FString::Printf(TEXT("%s 已作废"),LDTerms::CampElite):FString::Printf(TEXT("%s 0/1 → +%lld %s"),LDTerms::CampElite,Own.EliteRewardXP,LDTerms::Experience));}
+    {
+        Routes.Add(bEliteVoid?FString::Printf(TEXT("%s 作废"),LDTerms::CampElite):FString::Printf(TEXT("%s 0/1"),LDTerms::CampElite));
+        Rewards.Add(bEliteVoid?FString::Printf(TEXT("%s 已作废"),LDTerms::CampElite)
+            :FString::Printf(TEXT("%s 0/1 → +%lld %s"),LDTerms::CampElite,Own.EliteRewardXP,LDTerms::Experience));
+    }
     if(bMid)
-    {Routes.Add(bMidVoid?FString::Printf(TEXT("%s 已作废"),LDTerms::CampHigh):FString::Printf(TEXT("%s %d/2 → +%lld %s"),LDTerms::CampHigh,MidDone,Own.MidRewardXP,LDTerms::Experience));}
+    {
+        Routes.Add(bMidVoid?FString::Printf(TEXT("%s 作废"),LDTerms::CampHigh):FString::Printf(TEXT("%s %d/2"),LDTerms::CampHigh,MidDone));
+        Rewards.Add(bMidVoid?FString::Printf(TEXT("%s 已作废"),LDTerms::CampHigh)
+            :FString::Printf(TEXT("%s %d/2 → +%lld %s"),LDTerms::CampHigh,MidDone,Own.MidRewardXP,LDTerms::Experience));
+    }
+    Out.Progress=FString::Join(Routes,TEXT(" · "));
     // A choice only while two routes are still live.
     const int32 Live=(bElite&&!bEliteVoid?1:0)+(bMid&&!bMidVoid?1:0);
-    return FString::Printf(TEXT("%s · 剩 %lld:%02lld\n%s%s"),LDTerms::CommissionTitle,Seconds/60,Seconds%60,
-        *FString::Join(Routes,TEXT(" ｜ ")),Live>1?TEXT("（二选一）"):TEXT(""));
+    Out.Tip=FString(LDTerms::CommissionTitle)+(Live>1?TEXT("（二选一）"):TEXT(""))+TEXT("\n")+FString::Join(Rewards,TEXT("\n"));
+    return Out;
 }
 
 FString LDHUD::TenthsUp(int64 RemainingMs)

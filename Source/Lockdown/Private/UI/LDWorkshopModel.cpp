@@ -307,3 +307,23 @@ FString LDWorkshop::UndoLapsedLine(const FLDProgressionView& Before,const FLDPro
         :Before.UndoCards.Num()==1?FString::Printf(TEXT("出售「%s」"),*First):FString::Printf(TEXT("出售 %d 张牌"),Before.UndoCards.Num());
     return LDTerms::UndoLapsed(What);
 }
+FString LDWorkshop::CardRecipeLine(const FLDDemoContentDefinitions& Content,FName Card)
+{
+    TArray<FString> Lines;
+    for(const FLDDemoRecipeDefinition& Recipe:Content.Recipes)
+    {
+        if(!Recipe.Cards.ContainsByPredicate([Card](const FLDDemoRecipeCard& Row){return Row.Card==Card;})){continue;}
+        TArray<FString> Parts;
+        for(const FLDDemoRecipeCard& Row:Recipe.Cards)
+        {
+            FString Part=LDHUD::ContentName(&Content,Row.Card.ToString());
+            if(Row.Element!=ELDDemoElement::None){Part+=TEXT("（")+LDHUD::ElementName(Row.Element)+TEXT("）");}
+            if(Row.Copies>1){Part+=FString::Printf(TEXT(" ×%d"),Row.Copies);}
+            Parts.Add(MoveTemp(Part));
+        }
+        FString Line=FString::Printf(TEXT("配方「%s」= %s"),*LDHUD::ContentName(&Content,Recipe.Id),*FString::Join(Parts,TEXT(" + ")));
+        if(!Recipe.bAnyDelivery){Line+=TEXT(" · ")+LDHUD::DeliveryName(Recipe.Delivery);}
+        Lines.Add(MoveTemp(Line));
+    }
+    return FString::Join(Lines,TEXT("；"));
+}

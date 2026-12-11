@@ -461,17 +461,16 @@ private:
     const LDBuildRing::FCard* SelectedCard() const;
     const LDBuildRing::FOption* OptionOf(const FHit& Hit) const;
     const LDBuildRing::FBatch* BatchOf(int32 ShownIndex) const;
-    // The hover card for the focused part (empty name: none): the name and its kind, the gain and cost lines, the target and
-    // the numbers it changes there; a card's live formulas (LDHUD::CardFormula) and the line naming its copies.
+    // The hover card for the focused part (empty name: none). A card's, wherever it is hovered: its name and kind, its
+    // sentence's parts, the number block (Formula: only what the sentence does not state), the cost line, its recipes.
     struct FInfo
     {
         FString Name,Kind,Body;
         TArray<FString> Gains,Costs;
-        FString Target;
-        FString Delta,Extra;
-        // Every change the install preview computed (PV-01), and for a stat card the +1 point's before → after values; ember.
+        // A stat hover's before → after values (PV-02); ember.
         TArray<FString> Changes;
         TArray<FString> Formula;
+        // A card: the recipes it belongs to (LDWorkshop::CardRecipeLine), last.
         FString Stack;
         // Rule A: the parts of the card that do nothing on this skill (LDHUD::FCardFormula::Inert), one dim line.
         FString Inert;

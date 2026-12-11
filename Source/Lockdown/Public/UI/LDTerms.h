@@ -371,6 +371,8 @@ inline const TCHAR* DailyGlyph(ELDDailyModifier Modifier)
 }
 // 热点投票（休息的配装窗口开头）。
 inline constexpr TCHAR DailyVoteTitle[]=TEXT("投下一段的热点");
+// 配装页盖住投票时比分条旁的小签："投票 0:17"。
+inline constexpr TCHAR DailyVoteChip[]=TEXT("投票");
 inline const TCHAR* AffixName(ELDCampAffix Affix)
 {
     switch(Affix)
@@ -541,4 +543,11 @@ inline constexpr FCardKeyword CardKeywords[]={
     {ReactionCorrode,ReactionCorrodeRule},
     {ReactionFrostbite,ReactionFrostbiteRule},
 };
+
+// 规则速查「元素反应」表格的格内短句（ReactionRules 的缩写），按 ELDCombatReaction 编号。
+inline constexpr const TCHAR* ReactionBriefs[]={TEXT(""),TEXT("结算灼烧，起雾弄湿"),TEXT("较高伤害、减速，连带湿的"),
+    TEXT("较高伤害、破防，波及周围"),TEXT("双倍伤害，留下水洼"),TEXT("较高伤害、复燃，波及周围"),TEXT(""),TEXT("短时定身"),
+    TEXT("挂上更久更狠的馊"),TEXT(""),TEXT("下次技能伤害大增"),TEXT("挂上几层持久破防"),TEXT(""),TEXT("攻速大幅降低")};
+// 规则速查「元素」表格的「效果」列：烫、湿、麻、冻、馊。
+inline constexpr const TCHAR* ElementBriefs[]={TEXT("灼烧，可叠层"),TEXT("减移速"),TEXT("挨打放电"),TEXT("减攻速和移速"),TEXT("减治疗护盾，持续伤害")};
 }

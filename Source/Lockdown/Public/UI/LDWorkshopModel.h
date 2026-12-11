@@ -82,6 +82,8 @@ namespace LDWorkshop
     // players; A13 hit growth on players and monsters at CARDS.HitGrowth*Progress each; Y20 kill growth and takedown
     // resets only on players' deaths (kills and assists).
     LOCKDOWN_API TArray<FString> CardTargetNotes(const FLDDemoContentDefinitions& Content,FName Card);
+    // The recipes a build card belongs to, one line for its hover: "配方「黑洞」= 引力 ×2 + 烈焰（火）· 投掷"; empty for none.
+    LOCKDOWN_API FString CardRecipeLine(const FLDDemoContentDefinitions& Content,FName Card);
     // The undo a later build command voided: "购买「X」已不能撤回…" when Before offered an undo that After (same match and
     // life, a later build revision) no longer offers; empty otherwise (an undo taken, a new life).
     LOCKDOWN_API FString UndoLapsedLine(const FLDProgressionView& Before,const FLDProgressionView& After,const FLDDemoContentDefinitions* Content);
