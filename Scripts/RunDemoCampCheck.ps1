@@ -28,7 +28,7 @@ function Start-CampRole {
         param($user, $log)
         $portArgument = if ($Role -eq 'Host') { "-port=$port" } else { '' }
         # Client2 is the one rendered owner and takes the screenshots; the other roles need no renderer.
-        $render = if ($Role -eq 'Client2') { '-windowed -RenderOffScreen -ResX=1280 -ResY=720' } else { '-nullrhi' }
+        $render = if ($Role -eq 'Client2') { '-windowed -RenderOffScreen -ExecCmds="t.MaxFPS 15" -ResX=1280 -ResY=720' } else { '-nullrhi' }
         $arguments = '-unattended -nop4 -nosound {6} -multihome=127.0.0.1 {0} -UserDir="{1}" -LDDemoCampProbe -LDDemoCampRole={2} -LDDemoCampTimeout={3} -LDDemoCampOutput="{4}" -abslog="{5}"' -f $portArgument,$user,$Role,$TimeoutSeconds,$evidence,$log,$render
         $arguments
     }

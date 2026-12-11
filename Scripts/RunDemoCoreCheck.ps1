@@ -23,7 +23,7 @@ function Start-CoreRole {
         param($user, $log)
         $portArgument = if ($Role -eq 'Host') { "-port=$port" } else { '' }
         # The NPC service is part of the laid-out workshop, so its owning client needs real Slate geometry.
-        $render = if ($EarlyRestReady -and $Role -eq 'Client1') { '-windowed -RenderOffScreen -ResX=1280 -ResY=720' } else { '-nullrhi' }
+        $render = if ($EarlyRestReady -and $Role -eq 'Client1') { '-windowed -RenderOffScreen -ExecCmds="t.MaxFPS 15" -ResX=1280 -ResY=720' } else { '-nullrhi' }
         $arguments = '-unattended -nop4 -nosound {0} -multihome=127.0.0.1 {1} -UserDir="{2}" -LDDemoCoreProbe -LDDemoCoreRole={3} -LDDemoCoreTimeout={4} -LDDemoCoreOutput="{5}" -abslog="{6}"' -f $render,$portArgument,$user,$Role,$TimeoutSeconds,$evidence,$log
         if ($EarlyRestReady) { $arguments += ' -LDDemoCoreReady' }
         if ($NetEmulation) { $arguments += " $NetEmulation" }

@@ -9,7 +9,7 @@ $project=Join-Path (Get-LDProjectRoot) 'Lockdown.uproject'
 $output=New-LDArtifactDirectory ('InputUI-'+$Width+'x'+$Height+'-Frontend')
 $user=Join-Path $output 'User'
 New-Item -ItemType Directory -Path $user | Out-Null
-$arguments='"{0}" /Game/Lockdown/Generated/Maps/L_Frontend -game -windowed -RenderOffScreen -ForceRes -ResX={1} -ResY={2} -nosound -nop4 -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -DisablePython -UserDir="{3}" -LDDemoFrontendUIProbe -LDDemoFrontendUIOutput="{4}" -abslog="{5}"' -f $project,$Width,$Height,$user,$output,(Join-Path $output 'Visual.log')
+$arguments='"{0}" /Game/Lockdown/Generated/Maps/L_Frontend -game -windowed -RenderOffScreen -ExecCmds="t.MaxFPS 15" -ForceRes -ResX={1} -ResY={2} -nosound -nop4 -DisablePlugins=AllToolsets,ModelContextProtocol,Fab -DisablePython -UserDir="{3}" -LDDemoFrontendUIProbe -LDDemoFrontendUIOutput="{4}" -abslog="{5}"' -f $project,$Width,$Height,$user,$output,(Join-Path $output 'Visual.log')
 @{display=(Get-LDDisplayEnvironment);sourceRevision=(git rev-parse HEAD);sourceDirty=[bool](git status --porcelain);width=$Width;height=$Height;method='Existing Demo frontend RHI/UMG fixture, isolated UserDir, native screenshots at 100/125 percent text scale; synthetic delegate clicks, not OS input or gameplay acceptance'}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $output 'Environment.json') -Encoding utf8
 $process=Start-Process -FilePath $binary -ArgumentList $arguments -WindowStyle Hidden -PassThru
 try {

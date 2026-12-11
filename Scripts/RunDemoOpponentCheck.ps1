@@ -73,7 +73,12 @@ function Start-OpponentRole {
         if ($NetEmulation) { $arguments += " $NetEmulation" }
         if ($UIOnly) { $arguments += ' -LDDemoOpponentUIOnly' }
         if ($LogCmds) { $arguments += " -LogCmds=""$LogCmds""" }
-        if ($ExtraArguments -and $Role -in 'Host','Telemetry') { $arguments += " $ExtraArguments" }
+        # The offscreen Host renders at most 15 fps (no window, no vsync); a caller's -ExecCmds joins the same argument.
+        $exec = if ($Role -eq 'Host') { @('t.MaxFPS 15') } else { @() }
+        $extra = if ($ExtraArguments -and $Role -in 'Host','Telemetry') { $ExtraArguments } else { '' }
+        if ($extra -match '-ExecCmds="([^"]*)"') { $exec += $Matches[1]; $extra = $extra -replace '-ExecCmds="[^"]*"', '' }
+        if ($exec.Count) { $arguments += ' -ExecCmds="' + ($exec -join ',') + '"' }
+        if ($extra.Trim()) { $arguments += " $($extra.Trim())" }
         if ($Trace -and $Role -in 'Host','Telemetry') { $arguments += ' -trace=cpu,frame,bookmark,counters -statnamedevents -tracefile="{0}"' -f (Join-Path $output 'HostMatch.utrace') }
         $arguments
     }

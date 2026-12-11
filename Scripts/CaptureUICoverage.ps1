@@ -29,7 +29,7 @@ if($Pages){
     $front=@($Pages | Where-Object {$_ -like 'Front*'})
     if($Part -eq 'All'){$Part=if($front.Count -eq $Pages.Count){'Frontend'}elseif($front.Count -eq 0){'Match'}else{'All'}}
 }
-if($Part -in 'Frontend','All'){$runs+=[pscustomobject]@{Name='Frontend';Url='/Game/Lockdown/Generated/Maps/L_Frontend';Extra='-LDUICoverageFrontend'+$probe}}
+if($Part -in 'Frontend','All'){$runs+=[pscustomobject]@{Name='Frontend';Url='/Game/Lockdown/Generated/Maps/L_Frontend';Extra='-LDUICoverageFrontend'+$probe;Exec=@()}}
 # The guest joins with the handshake a real client sends (wire protocol, product version, catalog digest) on a free port.
 $socket=[Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Loopback,0))
 try{$port=$socket.Client.LocalEndPoint.Port}finally{$socket.Dispose()}
@@ -42,17 +42,22 @@ $guestUrl='127.0.0.1:{0}?LDName=Guest?LDWire={1}?LDProduct={2}?LDCatalog={3}' -f
 # The host: the DEV growth fixture, its port, the page filter, and optionally the foot trace and the game recorder.
 $hostExtra="-LDDevGrowthFixture -port=$port -multihome=127.0.0.1"
 $hostExtra+=$probe
-if($TraceFoot){$hostExtra+=' -ExecCmds="ld.Motion.TraceRecordedFoot 1"'}
+$hostExec=if($TraceFoot){@('ld.Motion.TraceRecordedFoot 1')}else{@()}
 # A recorded run keeps one window size (the recorder's frame is the window's back buffer).
 if($RecordGame){$hostExtra+=(' -LDRecordGame="{0}" -LDRecordGameWidth=1600' -f $RecordGame)}
-if($Part -in 'Match','All'){$runs+=[pscustomobject]@{Name='Match';Url='/Game/Lockdown/Generated/Maps/L_Demo?listen?LDName=UICoverage';Extra=$hostExtra}}
+if($Part -in 'Match','All'){$runs+=[pscustomobject]@{Name='Match';Url='/Game/Lockdown/Generated/Maps/L_Demo?listen?LDName=UICoverage';Extra=$hostExtra;Exec=$hostExec}}
 $failed=@()
 $research=($Pages -and @($Pages | Where-Object {$_ -notlike 'Match_Research*'}).Count -eq 0)
 foreach($run in $runs){
     $log=Join-Path $output "$($run.Name).log"
     $user=Join-Path $output "User-$($run.Name)"
     New-Item -ItemType Directory -Path $user | Out-Null
+    # Offscreen there is no window and no vsync: at most 15 fps keeps the GPU free (the probe waits in seconds). A recorded
+    # run keeps its frame rate. One -ExecCmds argument carries every command.
     $render=if($OnScreen){''}else{'-RenderOffScreen '}
+    $exec=@($run.Exec|Where-Object {$_})
+    if(-not $OnScreen -and -not $RecordGame){$exec=@('t.MaxFPS 15')+$exec}
+    if($exec.Count){$render+='-ExecCmds="'+($exec -join ',')+'" '}
     $arguments='-unattended -nop4 -nosound -windowed '+$render+'-ForceRes -ResX=1920 -ResY=1080 -UserDir="{0}" -LDUICoverageProbe {1} -LDUICoverageOutput="{2}" -abslog="{3}"' -f $user,$run.Extra,$launch.ProbeOutput,$log
     $process=$null;$client=$null
     try {

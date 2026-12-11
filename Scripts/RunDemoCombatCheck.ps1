@@ -50,8 +50,8 @@ function Start-CombatRole {
     Start-LDDemoRole -Harness $harness -Role $Role -Url $Url -Arguments {
         param($user, $log)
         # The Host always renders. RenderClient also exercises the cooked skeletal data on the real owning client.
-        $render = if ($Role -eq 'Host') { "-windowed -RenderOffScreen $resolutionArguments -port=$port $fixtureSwitch" }
-            elseif ($RenderClient) { "-windowed -RenderOffScreen $resolutionArguments" } else { '-nullrhi' }
+        $render = if ($Role -eq 'Host') { "-windowed -RenderOffScreen -ExecCmds=""t.MaxFPS 15"" $resolutionArguments -port=$port $fixtureSwitch" }
+            elseif ($RenderClient) { "-windowed -RenderOffScreen -ExecCmds=""t.MaxFPS 15"" $resolutionArguments" } else { '-nullrhi' }
         $arguments = '-unattended -nop4 -nosound -multihome=127.0.0.1 {0} -UserDir="{1}" -LDDemoCombatProbe -LDDemoCombatRole={2} -LDDemoCombatTimeout={3} -LDDemoCombatOutput="{4}" -abslog="{5}"' -f $render,$user,$Role,$TimeoutSeconds,$evidence,$log
         if ($NetEmulation) { $arguments += " $NetEmulation" }
         if ($ExtraArguments) { $arguments += " $ExtraArguments" }

@@ -59,7 +59,7 @@ function Start-GrowthLinkRole {
         param($user, $log)
         # The Host renders (1280x720 offscreen) so its HUD is real, and carries the DEV growth fixture that admits DEV test
         # commands on this authority; the owning client is headless and never carries the fixture.
-        $mode = if ($Role -eq 'Host') { "-windowed -RenderOffScreen -ResX=1280 -ResY=720 -port=$($harness.Port) -LDDevGrowthFixture" } else { '-nullrhi' }
+        $mode = if ($Role -eq 'Host') { "-windowed -RenderOffScreen -ExecCmds=""t.MaxFPS 15"" -ResX=1280 -ResY=720 -port=$($harness.Port) -LDDevGrowthFixture" } else { '-nullrhi' }
         ('-unattended -nop4 -nosound -multihome=127.0.0.1 {0} -UserDir="{1}" -LDDemoGrowthLinkProbe -LDDemoGrowthLinkRole={2} -LDDemoGrowthLinkTimeout={3} -LDDemoGrowthLinkOutput="{4}" -abslog="{5}"' -f $mode,$user,$Role,$TimeoutSeconds,$evidence,$log) + $(if ($ExtraArguments) { " $ExtraArguments" } else { '' })
     }
 }

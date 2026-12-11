@@ -11,7 +11,7 @@ $launch=Get-LDGameLaunch -EngineRoot $EngineRoot -PackageRoot $PackageRoot -Outp
 $log=Join-Path $output 'BuildRing.log'
 $user=Join-Path $output 'User'
 New-Item -ItemType Directory -Path $user | Out-Null
-$arguments='-unattended -nop4 -nosound -windowed -RenderOffScreen -ForceRes -ResX=1920 -ResY=1080 -UserDir="{0}" -LDDevGrowthFixture -LDBuildRingProbe -LDBuildRingOutput="{1}" -abslog="{2}"' -f $user,$launch.ProbeOutput,$log
+$arguments='-unattended -nop4 -nosound -windowed -RenderOffScreen -ExecCmds="t.MaxFPS 15" -ForceRes -ResX=1920 -ResY=1080 -UserDir="{0}" -LDDevGrowthFixture -LDBuildRingProbe -LDBuildRingOutput="{1}" -abslog="{2}"' -f $user,$launch.ProbeOutput,$log
 if($BreakdownOnly){$arguments+=' -LDBuildRingBreakdown'}
 $process=$null
 try {
