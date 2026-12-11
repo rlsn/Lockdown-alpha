@@ -7,13 +7,17 @@ from collections import defaultdict
 from pathlib import Path
 
 folder = Path(sys.argv[1])
+requested_speed = float(sys.argv[2]) if len(sys.argv) > 2 else None
 catalog = json.loads((folder / "FanCatalog.json").read_text(encoding="utf-8-sig"))
 skill = next(row for row in catalog["abilities"] if row["id"] == "craft_q_directional")
-def quantity(name):
-    value = skill["target"][name]
+
+def centimeters(value):
+    if value["unit"] != "cm":
+        raise ValueError(f"Expected centimetres, got {value}")
     return value["numerator"] / value["denominator"]
-speed = quantity("projectile_speed")
-reach = quantity("range")
+
+reach = centimeters(skill["target"]["range"])
+basic_reach = centimeters(catalog["parameters"]["UNIT.BasicAttackRangeCm"])
 roles = ("Host", "Client1", "Client2")
 errors = []
 
@@ -41,6 +45,8 @@ def xyz(row, field):
 def identity(value):
     return value.replace("-", "").upper()
 
+check(math.isclose(reach, 800), f"Expected unmodified directional skill reach 800 cm, catalog says {reach}")
+check(math.isclose(basic_reach, 250), f"Expected base basic attack reach 250 cm, catalog says {basic_reach}")
 views = {role: events(role) for role in roles}
 ids = {identity(json.loads((folder / (role + ".json")).read_text(encoding="utf-8-sig"))["entity"]): role for role in roles}
 arena = views["Host"]
@@ -61,6 +67,14 @@ shots = []
 round_hits = defaultdict(list)
 for index, ((start, owner), volley) in enumerate(sorted(batches.items())):
     trial = index // 2
+    ready = next((r for r in views.get(owner, []) if r["event"] == "READY" and int(r["round"]) == trial), None)
+    if not ready:
+        errors.append(f"{owner}: missing setup for round {trial}")
+        continue
+    speed = float(ready["authored"])
+    check(speed > 0 and (requested_speed is None or math.isclose(speed, requested_speed)), f"{owner}: authored speed {speed}")
+    check(math.isclose(float(ready["basicrange"]), basic_reach, abs_tol=.1), f"{owner}: unexpected current basic attack reach")
+    check(abs(float(ready["hudrange"]) - reach) <= .5, f"{owner}: HUD skill reach must equal authored skill reach {reach}")
     check(len(volley) == 3, f"{owner} at {start}: fan count")
     angles = []
     for row in volley:
@@ -68,7 +82,7 @@ for index, ((start, owner), volley) in enumerate(sorted(batches.items())):
         direction = xy(row,"dir")
         angles.append(math.degrees(math.atan2(direction[1], direction[0])))
         origin = xy(row,"origin")
-        check(float(row["speed"]) == 9000 and float(row["range"]) == 800, f"{key}: flight configuration")
+        check(math.isclose(float(row["speed"]), speed, abs_tol=.01) and math.isclose(float(row["range"]), reach, abs_tol=.1), f"{key}: flight configuration")
         end = endings[key]
         check(len(end) == 1, f"{key}: expected exactly one outcome")
         if not end:
@@ -100,6 +114,8 @@ check(not round_hits[0], "Crossing volleys must miss all bodies")
 check(sorted((a,b) for a,b,_ in round_hits[1]) == [("Client1","Host"),("Host","Client1")], "Round one requires mutual hits")
 if len(round_hits[1]) == 2:
     check(abs(round_hits[1][0][2]-round_hits[1][1][2]) <= 150, "Mutual hits more than 150 ms apart")
+    check(all(r["distance"] > basic_reach for r in shots if r["trial"] == 1 and r["victim"]),
+          "The mutual skills should actually hit beyond basic attack reach")
 check({a for a,_,_ in round_hits[2]}=={"Client1","Client2"} and all(b=="Host" for _,b,_ in round_hits[2]), "Concentrated fire must reach Host from both clients")
 # The authority supplies a contact-time centre. With stationary duelists the recipient
 # must still be on that spot when the burst appears and then move in the card direction.
@@ -107,6 +123,7 @@ mutual = [row for row in shots if row["trial"] == 1 and row["victim"]]
 focus = [row for row in shots if row["trial"] == 2 and row["victim"]]
 check(len(focus) >= 3 and len({r["finish"] for r in focus}) < len(focus), "No overlapping fan contacts in focused fire")
 pull = folder.name.endswith("-Pull")
+expected_assets = {"NS_Perfect_Projectile1"}
 views_summary = {}
 for role, rows in views.items():
     bursts = [r for r in rows if r["event"]=="BURST"]
@@ -117,7 +134,13 @@ for role, rows in views.items():
     for r in retired:
         check(r["hidden"]=="1" and not any(draw["event"]=="DRAW" and draw["handle"]==r["handle"] and int(draw["frame"])>int(r["frame"]) for draw in rows), f"{role}: consumed projectile reappeared")
     draws = [r for r in rows if r["event"]=="DRAW"]
+    seen_assets = {r.get("asset", "") for r in draws}
+    check(seen_assets == expected_assets, f"{role}: drawn flight assets {seen_assets}, expected {expected_assets}")
     miss_handles = {r["handle"] for r in draws if r["round"]=="0"}
+    origins = [xy(r, "origin") for _, volley in sorted(batches.items())[:2] for r in volley]
+    moving_handles = {r["handle"] for r in draws if r["round"] == "0" and origins
+                      and min(math.dist(xy(r, "head"), origin) for origin in origins) > 5.}
+    check(bool(moving_handles), f"{role}: no missed flight was drawn away from its release point")
     check(len(miss_handles)==6, f"{role}: did not render six independent crossing projectiles")
     check(not any(r["handle"] in miss_handles for r in draws if r["round"]!="0"), f"{role}: missed projectile survived into next volley")
     signed_motion = []
@@ -129,7 +152,7 @@ for role, rows in views.items():
         before=[r for r in poses if int(r["frame"]) < frame]
         after=[r for r in poses if frame < int(r["frame"]) <= frame+15]
         if len(signed_motion) < len(mutual):
-            # The two victims stand at least 450 cm apart, even with quantization.
+            # Match the two stationary victims by their distinct contact centres.
             contacts_on_server = [r for r in arena if r["event"] == "CONTACT" and r["flight"] in {m["flight"] for m in mutual}]
             contact = min(contacts_on_server, key=lambda r: math.dist(xy(r, "centre"), xy(hit, "authority")))
             direction = next(m["heading"] for m in mutual if m["flight"] == contact["flight"])
@@ -143,8 +166,8 @@ for role, rows in views.items():
         if before and after:
             shifts.append(round(max(math.dist(xy(hit,"centre"),xy(r,"centre")) for r in after),2))
     check(any(s>15 for s in shifts), f"{role}: displacement after contact was not observed")
-    views_summary[role]=dict(bursts=len(bursts),retired=len(retired),motion_cm=shifts, mutual_signed_motion_cm=signed_motion, crossing_rendered=len(miss_handles))
-result=dict(passed=not errors,shots=shots,views=views_summary,errors=errors)
+    views_summary[role]=dict(bursts=len(bursts),retired=len(retired),motion_cm=shifts, mutual_signed_motion_cm=signed_motion, crossing_rendered=len(miss_handles), crossing_moved=len(moving_handles), flight_assets=sorted(seen_assets))
+result=dict(passed=not errors, skill_range_cm=reach, basic_range_cm=basic_reach, shots=shots, views=views_summary, errors=errors)
 (folder/"FanVerification.json").write_text(json.dumps(result,indent=2), encoding="utf-8")
 print(json.dumps(dict(views=views_summary,errors=errors),indent=2))
 sys.exit(bool(errors))

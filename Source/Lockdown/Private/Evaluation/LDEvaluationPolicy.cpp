@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Development/LDDemoContentCatalog.h"
 #include "Evaluation/LDEvaluationSeeds.h"
+#include "Character/LDImpactFx.h"
 #include "Hash/CityHash.h"
 
 namespace LDEvaluationPolicyDetail
@@ -908,8 +909,6 @@ void LDEvaluationPolicy::Lead(const FLDOpponentDecisionFrame& Frame, const FLDDe
     FLDOpponentActiveTerms Terms;
     FString Error;
     if (!Learned || !LDOpponentPolicy::EffectiveActive(Frame.Self, *Learned, Catalog, Terms, Error)) { return; }
-    const FLDDemoTargetDefinition& Target = Terms.Target;
-    const auto Ratio = [](const FLDDemoRational& Value) { return Value.Denominator > 0 ? double(Value.Numerator) / double(Value.Denominator) : 0.; };
     // The time from the decision to the landing: the windup, a ground effect's delay, then a projectile's flight.
     int64 FixedMs = Terms.WindupMs;
     if (bPoint)
@@ -923,7 +922,7 @@ void LDEvaluationPolicy::Lead(const FLDOpponentDecisionFrame& Frame, const FLDDe
         }
         FixedMs += Delay;
     }
-    const double Speed = bProjectile ? Ratio(Target.ProjectileSpeedCmPerSec) : 0.;
+    const double Speed = bProjectile ? ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec() : 0.;
     const FVector Foot = Frame.Self.FootCm;
     FVector Predicted = Rival.FootCm;
     // A projectile's flight depends on where it meets the rival: two refinements settle it.

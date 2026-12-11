@@ -1,5 +1,6 @@
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDSkillCraft.h"
+#include "Character/LDImpactFx.h"
 #include "World/LDBreakableProp.h"
 #include "LDPropHits.h"
 #include "Combat/LDCombatCues.h"
@@ -2821,6 +2822,7 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         Projectile.Direction=Action.Direction;
         Projectile.SpeedCmPerSec=LDCA::ToDouble(TargetDef.ProjectileSpeedCmPerSec);
         if (!CastRangeCm(Body,TargetDef,Projectile.RangeCm,Error)) { return false; }
+        Projectile.RangeCm=LDCombatSourceRules::FlightRangeCm(TargetDef.Mode,Terms.Values,Projectile.RangeCm);
         Projectile.RadiusCm=LDCA::ToDouble(TargetDef.ProjectileRadiusCm);
         Projectile.AdvancedThroughMs=NowMs;
         Projectile.SlowBp=Template.SlowBp;
@@ -2842,8 +2844,9 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         {
             Projectile.SpeedCmPerSec*=double(Shape->MultiplierBp)/10000.;
             Projectile.RadiusCm*=double(Shape->RatioBp)/10000.;
-            Projectile.RangeCm*=double(Shape->SecondaryRatioBp)/10000.;
         }
+        // All shots in this cast share the speed chosen on the original Niagara system.
+        if (Projectile.bSkillProjectile) { Projectile.SpeedCmPerSec=ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec(); }
         Projectile.bReturn=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileReturn)!=nullptr;
         Projectile.bCarry=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::ProjectileCarry)!=nullptr;
         if (const FLDDemoEffectDefinition* Walls=LDCA::FindEffect(Terms.Values,ELDDemoEffectOp::WallBounce)) { Projectile.WallBounces=Walls->Count; }
@@ -2879,7 +2882,7 @@ bool ALDCombatDirector::DeliverReleasePayload(const ALDCharacter& Actor, const F
         {
             const ILDLifeAuthority* Mode=Authority();
             if (ALDVisionDirector* Vision=Mode ? Mode->GetVisionAuthority() : nullptr)
-            { Vision->RequestSkillFlightLaunchSample(NowMs); }
+            { Vision->RequestSkillFlightSample(NowMs); }
         }
     }
     else if (TargetDef.Mode==ELDDemoTargetMode::Unit)

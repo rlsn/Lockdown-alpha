@@ -223,6 +223,11 @@ bool ResolveSource(const FLDOpponentSource& Source, const FLDOpponentSelf& Self,
         Out.Element = uint8(Terms.Element);
         Out.bCrafted = Terms.bCrafted;
         ReadEffects(Terms.Values.Effects, Out);
+        if (Out.Mode == ELDDemoTargetMode::DirectionProjectile)
+        {
+            Out.RangeCm = Source.RangeCm > 0 ? Source.RangeCm
+                : LDCombatSourceRules::FlightRangeCm(Out.Mode, Terms.Values, ToDouble(Terms.Target.RangeCm));
+        }
         return true;
     }
     const FLDDemoAbilityDefinition* Ability = nullptr;
@@ -232,6 +237,11 @@ bool ResolveSource(const FLDOpponentSource& Source, const FLDOpponentSelf& Self,
     Out.RangeCm = ToDouble(Ability->Target.RangeCm);
     Out.Element = uint8(Ability->Element);
     ReadEffects(Ability->Values.Effects, Out);
+    if (Out.Mode == ELDDemoTargetMode::DirectionProjectile)
+    {
+        Out.RangeCm = Source.RangeCm > 0 ? Source.RangeCm
+            : LDCombatSourceRules::FlightRangeCm(Out.Mode, Ability->Values, ToDouble(Ability->Target.RangeCm));
+    }
     return true;
 }
 

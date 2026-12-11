@@ -151,6 +151,8 @@ namespace LDCombatSourceRules
     // A release's element: the first of fire, water, shock, chill and rot that its compiled payload applies (burn, wet,
     // electrify, chill, rot) or any of its element ground marks leaves; None without either. Card order never matters.
     LOCKDOWN_API ELDCombatElement ReleaseElement(const FLDDemoAbilityValues& Values);
+    // Apply a directional projectile's compiled flight shape to its current cast reach.
+    LOCKDOWN_API double FlightRangeCm(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Values, double CastReachCm);
     LOCKDOWN_API bool CastRangeCm(const FLDDemoContentSnapshot& Content, const FLDAttributeProjection& Projection,
         const FLDDemoTargetDefinition& Target, double& OutCm);
     // ControlBlocked for the entry's own action, Busy (admission only), Cooldown, MomentumShort, then ControlBlocked
