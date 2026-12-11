@@ -208,6 +208,12 @@ public:
             Check(View->bHasCardOffer&&View->BankedOffers.Num()>=2,TEXT("The grant banks several card batches, all drawn"),
                 FString::Printf(TEXT("head %d banked %d queued %d"),View->bHasCardOffer?1:0,View->BankedOffers.Num(),int32(View->QueuedCardOffers)));
             Open(*PC,false);
+            // -LDBuildRingBreakdown: only the damage breakdown shot (a breakout build, Q's breakdown open).
+            if(FParse::Param(FCommandLine::Get(),TEXT("LDBuildRingBreakdown"))&&!LDBreakoutPresets::All().IsEmpty())
+            {
+                Dev(*PC,ELDDevTestOp::ApplyBreakoutPreset,0,FName(LDBreakoutPresets::All()[0].Id));
+                Stage=12;Step=0;At=Now;return true;
+            }
             Stage=6;Step=0;Shot=0;Due=Now+1.;
             Plan.Reset();
             {
