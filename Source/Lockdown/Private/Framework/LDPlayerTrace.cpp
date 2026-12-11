@@ -103,6 +103,8 @@ void FLDPlaytestTrace::Tick(ALDPlayerController& PC)
 
 void FLDPlaytestTrace::TickPerformance(ALDPlayerController& PC, double Now)
 {
+    // A paused world is not measured (the frame after it starts the clock over).
+    if (PC.GetWorld()->IsPaused()) { LastFrameAt = -1; return; }
     const double Previous = LastFrameAt;
     LastFrameAt = Now;
     if (Previous < 0) { return; }

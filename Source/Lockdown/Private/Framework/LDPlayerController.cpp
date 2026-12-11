@@ -2,6 +2,7 @@
 #include "Containers/Ticker.h"
 #include "UnrealClient.h"
 #include "Core/LDLog.h"
+#include "GameFramework/PlayerState.h"
 #include "Audio/LDAudioSubsystem.h"
 #include "Audio/LDAudioFeel.h"
 #include "Audio/LDMusicSelection.h"
@@ -371,7 +372,15 @@ void ALDPlayerController::SetMenuOpen(bool bOpen)
     {
         const auto* Authority=GetWorld()->GetAuthGameMode<ALDGameMode>();
         const bool bPause=bOpen && Authority && Authority->IsSoloPlay();
-        if (bPause!=GetWorld()->IsPaused()) { UGameplayStatics::SetGamePaused(this,bPause); }
+        if (bPause!=GetWorld()->IsPaused())
+        {
+            UGameplayStatics::SetGamePaused(this,bPause);
+            int64 NowMs=-1;
+            ReadDemoAuthorityTimeMs(NowMs);
+            UE_LOG(LogLDNet,Log,TEXT("LD_PAUSE state=%s t=%lld by=%s"),bPause ? TEXT("on") : TEXT("off"),NowMs,
+                PlayerState ? *PlayerState->GetPlayerName() : TEXT("-"));
+            Trace().OnPauseChanged();
+        }
     }
 }
 
