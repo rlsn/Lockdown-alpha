@@ -167,14 +167,18 @@ bool FLDDemoDamageDomainTest::RunTest(const FString& Parameters)
     auto Input = PrimaryInput(*Catalog);
     Input.TargetHPP2 = int64(3000);
     Input.TargetShieldP2 = int64(1000);
-    if (!CheckDamage(*this, TEXT("Shield then HP then overkill"), Input, *Catalog, {5932, 1000, 3000, 1932, 0, 0})) { return false; }
+    // The shield drains by the unmitigated 70 before resistance; only the 60 past it meet the 18 resistance (60 x 100/118).
+    if (!CheckDamage(*this, TEXT("Shield takes the unmitigated hit, resistance cuts the rest, then HP, then overkill"), Input, *Catalog,
+        {6084, 1000, 3000, 2084, 0, 0})) { return false; }
     Input.TargetShieldP2 = int64(6000);
-    if (!CheckDamage(*this, TEXT("A full shield absorption is not HP loss"), Input, *Catalog, {5932, 5932, 0, 0, 3000, 68})) { return false; }
+    if (!CheckDamage(*this, TEXT("What gets past a shield is mitigated"), Input, *Catalog, {6847, 6000, 847, 0, 2153, 0})) { return false; }
+    Input.TargetShieldP2 = int64(8000);
+    if (!CheckDamage(*this, TEXT("A full shield absorption is not HP loss"), Input, *Catalog, {7000, 7000, 0, 0, 3000, 1000})) { return false; }
     Input.bTargetProtected = true;
-    if (!CheckDamage(*this, TEXT("Protection preserves HP and shield"), Input, *Catalog, {0, 0, 0, 0, 3000, 6000})) { return false; }
+    if (!CheckDamage(*this, TEXT("Protection preserves HP and shield"), Input, *Catalog, {0, 0, 0, 0, 3000, 8000})) { return false; }
     Input.bTargetProtected = false;
     Input.SourceADP2 = int64(0);
-    if (!CheckDamage(*this, TEXT("Explicit zero AD does not imply a minimum hit"), Input, *Catalog, {0, 0, 0, 0, 3000, 6000})) { return false; }
+    if (!CheckDamage(*this, TEXT("Explicit zero AD does not imply a minimum hit"), Input, *Catalog, {0, 0, 0, 0, 3000, 8000})) { return false; }
     Input = PrimaryInput(*Catalog);
     Input.TargetHPP2 = int64(0);
     if (!CheckDamage(*this, TEXT("Zero HP is a numeric value, not a second death event"), Input, *Catalog, {5932, 0, 0, 5932, 0, 0})) { return false; }

@@ -2,6 +2,7 @@
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDCombatSourceRules.h"
+#include "Combat/LDMilestones.h"
 #include "Development/LDProgressionRules.h"
 #include "Development/LDSkillGrowth.h"
 #include "UI/LDHUDModel.h"
@@ -1843,6 +1844,59 @@ bool FLDSkillCraftRecipeEffectsTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("A recipe blink_back acts on a flight"), LDSkillCraft::RecipeRowActs(ELDDemoTargetMode::DirectionProjectile, Blink));
     bGood &= TestFalse(TEXT("A recipe blink_back is inert on a self delivery"), LDSkillCraft::RecipeRowActs(ELDDemoTargetMode::Self, Blink));
     return bGood;
+}
+
+// CARDS.SkillScale* and CARDS.BasicScale*: every distinct card adds its stat's term once (copies count once); a build card to
+// the skill it sits on, a body card to the extra hit of each landed basic.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDSkillCraftCardStatScaleTest, "Lockdown.Rules.SkillCraft.CardStatScale",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDSkillCraftCardStatScaleTest::RunTest(const FString& Parameters)
+{
+    TSharedPtr<const FLDDemoContentSnapshot> Content;
+    if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
+    const FLDDemoContentParameters& P = Content->Get().Parameters;
+    FLDAttributeProjection Projection;
+    Projection.Final.ADP2 = 20000;
+    Projection.Final.APP2 = 10000;
+    Projection.Final.MaxHPP2 = 300000;
+    Projection.Final.ResistP2 = 10000;
+    // 1.7 attacks per second is +100% over the 0.85 base.
+    Projection.Final.AttackSpeed = {17, 10};
+    TestEqual(TEXT("Attack speed above the base rate"), LDCombatSourceRules::AttackSpeedBonusBp(Projection.Final, P), int64(10000));
+    TestEqual(TEXT("An agility build card adds its whole per-100% term at +100%"),
+        LDCombatSourceRules::CardStatTermP2(Projection.Final, P, ELDMilestoneStat::Agility, false), P.Cards.SkillScaleAgilityP2);
+    TestEqual(TEXT("A thick-skin body card adds its share of resistance"),
+        LDCombatSourceRules::CardStatTermP2(Projection.Final, P, ELDMilestoneStat::ThickSkin, true),
+        int64(10000 / 10000 * P.Cards.BasicScaleThickSkinResistBp));
+    const FName Host(TEXT("craft_q_targeted")), Other(TEXT("craft_w_targeted"));
+    uint16 Serial = 1;
+    const auto Install = [&](const TCHAR* Card, ELDCardTargetKind Kind, FName Active)
+    {
+        FLDInstalledCardTerm& Term = Projection.InstalledCards.AddDefaulted_GetRef();
+        Term.CardId = FName(Card); Term.Serial = Serial++; Term.TargetKind = Kind; Term.Active = Active; Term.Level = 10;
+    };
+    Install(TEXT("build_heavy"), ELDCardTargetKind::Skill, Host);
+    Install(TEXT("build_heavy"), ELDCardTargetKind::Skill, Host);
+    Install(TEXT("card_next_up"), ELDCardTargetKind::Skill, Host);
+    Install(TEXT("build_hook"), ELDCardTargetKind::Skill, Other);
+    Install(TEXT("card_bump_reset"), ELDCardTargetKind::Body, NAME_None);
+    Install(TEXT("card_bump_reset"), ELDCardTargetKind::Body, NAME_None);
+    Install(TEXT("card_hang_on"), ELDCardTargetKind::Body, NAME_None);
+    const FLDCompileContent Compile(*Content);
+    int64 SkillP2 = 0, BodyP2 = 0;
+    FString Error;
+    if (!TestTrue(TEXT("The skill term reads the catalog: ") + Error,
+        LDCombatSourceRules::CardScaleTermP2(Projection, Host, ELDCardTargetKind::Skill, Compile, SkillP2, Error))
+        || !TestTrue(TEXT("The body term reads the catalog: ") + Error,
+        LDCombatSourceRules::CardScaleTermP2(Projection, NAME_None, ELDCardTargetKind::Body, Compile, BodyP2, Error)))
+    { return false; }
+    const auto Share = [](int64 P2, int64 Bp) { return P2 / 10000 * Bp + P2 % 10000 * Bp / 10000; };
+    TestEqual(TEXT("Two strength copies count once, the brains card adds its own, another skill's card none"), SkillP2,
+        Share(20000, P.Cards.SkillScaleStrengthADBp) + Share(10000, P.Cards.SkillScaleBrainsAPBp));
+    TestEqual(TEXT("Two agility body copies count once, the physique card adds its own"), BodyP2,
+        P.Cards.BasicScaleAgilityP2 + Share(300000, P.Cards.BasicScalePhysiqueMaxHPBp));
+    return true;
 }
 
 #endif

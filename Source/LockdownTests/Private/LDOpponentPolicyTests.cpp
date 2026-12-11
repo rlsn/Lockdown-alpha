@@ -208,7 +208,7 @@ bool RunCampCostBuild(FAutomationTestBase& Test)
 
     const FLDCampCardExpectation None = LDOpponentPolicy::CampCardExpectation(Catalog->Get(), ELDDemoCampTier::Low, High->ResistP2);
     bGood &= Test.TestTrue(TEXT("A low camp draws no cards"), None.ReflectBp == 0 && None.LeechBp == 0 && None.ExtraMsPerMember == 0
-        && None.AttackSpeedBp == 0 && None.ChaseResistPerStackP2 == 0);
+        && None.AttackSpeedBp == 0 && None.ChaseResistPerStackBp == 0);
     if (LDCampGrowth::CardCount(Catalog->Get().Parameters, ELDDemoCampTier::Elite) > 0)
     {
         const FLDCampCardExpectation Elite =

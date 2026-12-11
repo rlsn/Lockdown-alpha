@@ -933,6 +933,13 @@ bool FLDBuildKeywordRulesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A new stack after a lapse starts over"), ApplyBreach(Breach, 1, 8000, T) && Breach.Stacks == 1);
     TestEqual(TEXT("A stack takes its flat off the resistance"), BreachedResistanceP2(2000, Breach, 8000, T), int64(1700));
     TestEqual(TEXT("and never drives a resistance below zero"), BreachedResistanceP2(200, Breach, 8000, T), int64(0));
+    // COMBAT.BreachResistRatio: a stack takes max(flat, 12% of the resistance).
+    FLDKeywordTerms Percent = T;
+    Percent.BreachResistRatioBp = 1200;
+    TestEqual(TEXT("On 200 resistance a stack takes 12% (24), not 3"), BreachedResistanceP2(20000, Breach, 8000, Percent), int64(17600));
+    TestEqual(TEXT("On 20 resistance the flat 3 is larger"), BreachedResistanceP2(2000, Breach, 8000, Percent), int64(1700));
+    TestTrue(TEXT("Five stacks on 200 resistance take 5 x 24"), ApplyBreach(Breach, 4, 8000, Percent) && Breach.Stacks == 5
+        && BreachedResistanceP2(20000, Breach, 8000, Percent) == 8000);
 
     // #198 fire: every layer keeps its applier, snapshot and own three-second timer; same-instant ticks of one applier merge.
     const FGuid A = FGuid::NewGuid(), B = FGuid::NewGuid();
@@ -1530,7 +1537,7 @@ bool FLDExpandedMitigationTest::RunTest(const FString& Parameters)
     const auto Result=LDTactical::EvaluateDamage(Hit,*Catalog);
     if (!TestTrue(TEXT("Exact mitigation evaluates"),Result.IsSuccess())) { return false; }
     TestEqual(TEXT("The delivery scale applies to the mitigated amount"),Result.Value->DamageP2,int64(4800));
-    TestEqual(TEXT("Shield absorbs only after mitigation"),Result.Value->HPLostP2,int64(2800));
+    TestEqual(TEXT("The shield takes the delivery-scaled hit"),Result.Value->HPLostP2,int64(2800));
     Hit.DeliveryScaleBp=-1;
     TestFalse(TEXT("A negative delivery share is refused"),LDTactical::EvaluateDamage(Hit,*Catalog).IsSuccess());
 
@@ -2995,10 +3002,12 @@ bool FLDCardRuleY13Test::RunTest(const FString& Parameters)
     const FLDAttributeProjectionResult Plain = ProjectCards(*F.Catalog, 6, {});
     const FLDAttributeProjection& With = F.Body(Holder).AttributeProjection;
     if (!TestTrue(TEXT("Y13: the bare build projects"), Plain.IsSuccess())) { return false; }
-    // Four max HP per resistance point per copy (P2 units on both sides), the copies' own thick-skin points included.
-    const int64 Expected = Plain.Value->Final.MaxHPP2 + With.Final.ResistP2 * 4 * Copies;
+    // One max HP per resistance point per copy (P2 units on both sides), the copies' own thick-skin points included; the whole
+    // max HP then takes the level-6 amp.
+    const int64 AmpBp = 10000 + F.Catalog->Get().Parameters.MaxHPLevelAmpBp * 5;
+    const int64 Expected = Plain.Value->Final.MaxHPP2 + With.Final.ResistP2 * Copies * AmpBp / 10000;
     return TestTrue(FString::Printf(TEXT("Y13 x%d: max HP %lld -> %lld (want %lld)"), Copies, Plain.Value->Final.MaxHPP2,
-        With.Final.MaxHPP2, Expected), FMath::Abs(With.Final.MaxHPP2 - Expected) <= Copies);
+        With.Final.MaxHPP2, Expected), FMath::Abs(With.Final.MaxHPP2 - Expected) <= Copies + 1);
 });
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleY17Test, "Lockdown.Rules.Combat.Cards.Y17",
@@ -4951,8 +4960,8 @@ bool FLDOwnerCardStacksTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// #450 扎手: a direct hit on the holder queues one reflection at the attacker; each copy reflects 25% plus 0.1% per
-// point of the holder's resistance.
+// #450 扎手: a direct hit on the holder queues one reflection at the attacker; each copy reflects 25%, and 0.1% per point
+// of the holder's resistance joins once whatever the copies.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleSpikyHideTest, "Lockdown.Rules.Combat.Cards.SpikyHide",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDCardRuleSpikyHideTest::RunTest(const FString& Parameters)
@@ -4967,7 +4976,7 @@ bool FLDCardRuleSpikyHideTest::RunTest(const FString& Parameters)
     FString Error;
     if (!TestTrue(TEXT("The attacker's hit lands: ") + Error, F.Apply(FFixture::Hit(Attacker, Holder, 20000), Error))) { return false; }
     const int64 DamageP2 = BeforeP2 - Body.Resources.HpP2;
-    const int64 ShareBp = 2500 * Copies + ResistP2 / 100 * 10 * Copies;
+    const int64 ShareBp = 2500 * Copies + ResistP2 / 100 * 10;
     const int64 Want = DamageP2 / 10000 * ShareBp + DamageP2 % 10000 * ShareBp / 10000;
     const TArray<FLDCombatHit>& Pending = FAccess::PendingHits(*F.Driver);
     const FLDCombatHit* Reflect = Pending.FindByPredicate([](const FLDCombatHit& Hit) { return Hit.bReflect; });
@@ -5024,6 +5033,12 @@ bool FLDCardRuleStickyFistsTest::RunTest(const FString& Parameters)
     Body.ChaseStacks = Layers;
     bGood &= TestTrue(FString::Printf(TEXT("黏上了 x%d: the holder's hit through the layers takes more (%lld > %lld)"), Copies, Chased, Plain),
         Plain > 0 && Chased > Plain);
+    // Each layer ignores resist_ratio (1.2%) of the resistance per copy: three layers on 50 resistance ignore 1.8 per copy, so the
+    // hit meets 100 / (100 + 50 - 1.8 x copies) instead of 100 / 150.
+    const int64 MetP2 = 15000 - 180 * Copies;
+    const int64 Want = Plain * 15000 / MetP2;
+    bGood &= TestTrue(FString::Printf(TEXT("黏上了 x%d: the layers ignore 1.2%% of the resistance each (%lld, want %lld)"), Copies, Chased, Want),
+        FMath::Abs(Chased - Want) <= 2);
     // Another target starts over and frees the first.
     if (!Basic(*this, F, Holder, Other) || !Drain(*this, F)) { return false; }
     bGood &= TestTrue(TEXT("黏上了: a basic on another target starts one layer on it"), Body.ChaseStacks == 1 && Body.ChaseTarget == Other);
