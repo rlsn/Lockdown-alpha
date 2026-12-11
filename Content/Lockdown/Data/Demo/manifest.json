@@ -1,8 +1,8 @@
 {
-  "author_schema_sha256": "55f904e18dc05247d5e839588f3ad395471226a7972439cfdbc1e5b0186ea6f7",
+  "author_schema_sha256": "66d12c2bdba0fa704474af83eb813587700733a5405cfbc91ae11f9840d44d05",
   "content": {
     "file": "demo_content.json",
-    "sha256": "971b3f02f72358fd7724f37059862f431058976e35c181ff4a6f3d7ca3698c20"
+    "sha256": "379576fa56db05427fef4b05347414aade15fdfb58ed9299752693c01ecc9d48"
   },
   "display_sha256": "e1bea17dc4db8368b7d666fd0bf47d54616f9fb328784f141c7824f5a4de3cba",
   "format": "lockdown-demo-content",

@@ -629,6 +629,9 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CampGrowthAttackPerStageBp = 0;
     UPROPERTY() int64 CampGrowthResistPerStageP2 = 0;
     UPROPERTY() int64 CampGrowthRewardXPPerStageBp = 0;
+    // Camp rebalance v3 (PO 2026-12-11): the share of its thorns (flat copies and the iron_hedgehog resistance part) a camp
+    // member reflects (bp); contenders reflect in full.
+    UPROPERTY() int64 CampThornsShareBp = 0;
     // Camp cards (Development/LDCampGrowth.h): each Mid / High / Upper / Elite / Ancient spawn carries this many distinct camp
     // cards, at level CardBaseLevel + CardLevelsPerStage * its growth stage (capped at the top level).
     UPROPERTY() int64 CampMidCards = 0;

@@ -729,6 +729,7 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
         {TEXT("CAMP.GrowthAttackRatioPerStage"), TEXT("ratio"), TEXT("bp"), &P.CampGrowthAttackPerStageBp, 0, MAX_int64},
         {TEXT("CAMP.GrowthResistPerStage"), TEXT("points"), TEXT("p2"), &P.CampGrowthResistPerStageP2, 0, MAX_int64},
         {TEXT("CAMP.GrowthRewardXPRatioPerStage"), TEXT("ratio"), TEXT("bp"), &P.CampGrowthRewardXPPerStageBp, 0, MAX_int64},
+        {TEXT("CAMP.ThornsShare"), TEXT("ratio"), TEXT("bp"), &P.CampThornsShareBp, 0, 10000},
         {TEXT("CAMP.ClearHealMaxRatio"), TEXT("ratio"), TEXT("bp"), &P.CampClearHealMaxBp, 1, 10000},
         {TEXT("CAMP.ClearHealFlat"), TEXT("hp"), TEXT("p2"), &P.CampClearHealFlatP2, 1, MAX_int64},
         {TEXT("CAMP.ClearMomentum"), TEXT("momentum"), TEXT("p2"), &P.CampClearMomentumP2, 1, MAX_int64},

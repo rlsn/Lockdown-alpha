@@ -1575,6 +1575,8 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                 ReflectBp+=PerPointBp>0 && ResistPoints>MAX_int64/PerPointBp ? MAX_int64-ReflectBp : ResistPoints*PerPointBp;
                 LedgerCardTriggered(Target,Hedgehogs[0].Key);
             }
+            // CAMP.ThornsShare: a camp member reflects only this share of its whole thorns (the camp's HP pool is far larger).
+            if (Target.Victim.Kind==ELDVictimKind::CampMember) { ReflectBp=Share(ReflectBp,Content->Get().Parameters.CampThornsShareBp); }
             FLDCombatHit Reflect=MakeHit(Target,{ELDCombatSourceKind::Card,FName(TEXT("card_spiky_hide"))},Hit.SourceBody,FGuid());
             Reflect.BaseP2=Share(Damage.DamageP2,ReflectBp);
             Reflect.bReflect=true;

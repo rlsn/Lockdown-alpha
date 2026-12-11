@@ -10192,6 +10192,25 @@ bool FLDCampCardsTest::RunTest(const FString& Parameters)
     bGood &= TestTrue(TEXT("A camp member holding 扎手 reflects the hit at the contender"),
         Reflect && Reflect->Target == Attacker && Reflect->BaseP2 > 0
         && Reflect->Source.DefinitionId == FName(TEXT("card_spiky_hide")));
+    // CAMP.ThornsShare (camp rebalance v3): a contender with the same cards and resistance, struck by the same hit, reflects
+    // in full; the camp member reflects that share of it (a few P2 apart at most: the share floors the ratio, then the damage).
+    {
+        const int64 CampReflectP2 = Reflect ? Reflect->BaseP2 : 0;
+        const FLDCombatBodyRef Peer = F.AddBody(ELDVictimKind::Contender, 200000);
+        const FLDCombatBodyRef PeerAttacker = F.AddBody(ELDVictimKind::Contender, 200000);
+        FLDBodyCombatState& PeerBody = F.Body(Peer);
+        PeerBody.AttributeProjection = Body.AttributeProjection;
+        PeerBody.BuildProjection = Body.BuildProjection;
+        if (!TestTrue(TEXT("The hit on the contender holder lands: ") + Error, F.Apply(FFixture::Hit(PeerAttacker, Peer, 20000), Error))) { return false; }
+        const FLDCombatHit* Full = FAccess::PendingHits(*F.Driver).FindByPredicate([&PeerAttacker](const FLDCombatHit& Hit)
+            { return Hit.bReflect && Hit.Target == PeerAttacker; });
+        const int64 ShareBp = Content.Parameters.CampThornsShareBp;
+        const int64 WantP2 = Full ? Full->BaseP2 * ShareBp / 10000 : -1;
+        bGood &= TestTrue(FString::Printf(TEXT("A camp member reflects CAMP.ThornsShare of a contender's thorns (camp %lld, contender %lld, want %lld)"),
+            CampReflectP2, Full ? Full->BaseP2 : -1, WantP2),
+            ShareBp > 0 && ShareBp < 10000 && Full && CampReflectP2 > 0 && CampReflectP2 < Full->BaseP2
+            && FMath::Abs(CampReflectP2 - WantP2) <= 3);
+    }
 
     // Camp reset clears camp-card runtime state (last_stand, focus_attack_speed, chase_steal) and restores MaxWalkSpeed.
     const FLDDemoMonsterDefinition* Guardian = nullptr;
