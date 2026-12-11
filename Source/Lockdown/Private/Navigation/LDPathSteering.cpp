@@ -334,7 +334,11 @@ namespace LDPathSteering
         const FVector Ahead = Foot + Forward * FMath::Min(Distance, Radius * 3.);
         FHitResult Blocker, BodyBlocker;
         const bool bStatic = LDNativeGround::Sweep(*World, Blocker, Foot + Height, Ahead + Height, Shape, Query) && !Move->IsWalkable(Blocker);
-        const bool bBody = BodySweep(BodyBlocker, Foot, Ahead) && !BodyBlocker.bStartPenetrating;
+        // A body already pressed into this one (two camp members shoving each other) starts the sweep inside it: that body is
+        // the blocker, right at the contact, and the departure leg leaves it (it may still overlap where the leg starts).
+        const bool bBody = BodySweep(BodyBlocker, Foot, Ahead);
+        const AActor* Pressed = bBody && BodyBlocker.bStartPenetrating ? BodyBlocker.GetActor() : nullptr;
+        if (Pressed) { BodyBlocker.Distance = 0.f; }
         if (!bStatic && !bBody) { return false; }
         const bool bBodyBlocks = bBody && (!bStatic || BodyBlocker.Distance < Blocker.Distance);
         if (bBodyBlocks) { Blocker = BodyBlocker; }
@@ -350,8 +354,11 @@ namespace LDPathSteering
         const auto Clear = [&](const FVector& Start, const FVector& End, bool bDeparture)
         {
             FHitResult Hit;
+            FCollisionQueryParams Leaving = Query;
+            if (bDeparture && Pressed) { Leaving.AddIgnoredActor(Pressed); }
             if (LDNativeGround::Sweep(*World, Hit, Start + Height, End + Height, bDeparture ? Shape : Whole, Query)
-                || BodySweep(Hit, Start, End)) { return false; }
+                || World->SweepSingleByObjectType(Hit, Start + Height, End + Height, FQuat::Identity, Bodies, Shape, Leaving))
+            { return false; }
             const int32 Steps = FMath::Max(1, FMath::CeilToInt(FVector::Dist2D(Start, End) / Radius));
             for (int32 Step = 1; Step <= Steps; ++Step)
             {

@@ -50,6 +50,9 @@ struct FLDCampDecisionInput
     // Beyond the leash it then holds its ground: it fights back from where it stands instead of returning or chasing,
     // and heads home again only once its target is lost and the grace has run out.
     bool bStrandedInPlace = false;
+    // An engaged member's chase has made no path progress for CAMP.ReturnDeadEndSec (it was not attacking or held up at its
+    // goal meanwhile): it gives the chase up and returns, as a leash would.
+    bool bChaseStalled = false;
     // APP_SPEC §2.1 野怪加班: the nearest living contender the caller found eligible (out of the rest space, not respawn
     // protected), sampled now. An engaged member then hunts it wherever it is and never leashes home; unset keeps the
     // ordinary rules. It never engages an idle member.

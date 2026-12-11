@@ -19,6 +19,7 @@
 #include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Navigation/LDPathSteering.h"
+#include "Navigation/LDBodyUnstuck.h"
 #include "Region/LDMapGeometry.h"
 #include "Region/LDMapRegistry.h"
 #include "Components/CapsuleComponent.h"
@@ -654,6 +655,7 @@ bool ALDCampDirector::AdvanceMemberMotion(const FLDAuthorityStep& Step, const FL
     if (Track.Progress.Observe(Track.Points, Body->GetNavAgentLocation(), Step.EndServerSeconds))
     {
         if (FLDCampReturnWatch* Watch = Returns.Find(Ref.Victim.EntityId)) { Watch->Progressed(Step.EndServerSeconds); }
+        if (Track.bChase) { ChaseProgressAt.Add(Ref.Victim.EntityId, Step.EndServerSeconds); }
     }
     if (Step.EndServerSeconds - Track.Progress.LastSeconds >= CampStallSeconds)
     {
@@ -770,6 +772,8 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
             Input.AttackAllowed = Body.bAttackAllowed;
             Input.BasicAttackReady = Body.bBasicAttackReady;
             Input.bStrandedInPlace = Stranded.Contains(Entity);
+            if (const double* ChaseAt = ChaseProgressAt.Find(Entity))
+            { Input.bChaseStalled = Member.Brain.Phase == ELDCampBrainPhase::Engaged && Now - *ChaseAt >= DeadEndSeconds; }
             // The nearest prey, then the lower entity id, so the order of the inputs never decides.
             const FLDAuthorityTargetSample* Prey = nullptr;
             double PreyDistance = 0;
@@ -833,6 +837,9 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
                 UE_LOG(LogLDWorld, Warning, TEXT("LD_CAMP_RETURN_DEAD_END camp=%s slot=%d epoch=%llu cause=%s refused=%d"),
                     *Spec.CampId.ToString(), Slot, Epoch, Cause, Watch->RefusedPlans);
             };
+            // The chase clock runs only while it chases; anything else (an attack, a return) ends it.
+            if (Decision.Intent != ELDCampIntent::Chase) { ChaseProgressAt.Remove(Entity); }
+            else if (!ChaseProgressAt.Contains(Entity)) { ChaseProgressAt.Add(Entity, Now); }
             switch (Decision.Intent)
             {
             case ELDCampIntent::Chase:
@@ -860,6 +867,7 @@ bool ALDCampDirector::ProcessAuthorityIntents(const FLDGameplayWritePermit& Perm
                 // A chase held up by the group at its goal stays stopped until the group or the goal moves (AdvanceMemberMotion).
                 if (!bReturn && Self.Body && LDPathSteering::BlockedAtHeldGoal(*Self.Body, Goal))
                 {
+                    ChaseProgressAt.Add(Entity, Now);
                     StopMotion(Entity);
                     break;
                 }
@@ -1191,6 +1199,57 @@ void ALDCampDirector::ReadScoutCamps(TArray<FLDScoutCampView>& Out) const
     }
 }
 
+bool ALDCampDirector::RelocateStranded(const FLDCampSpec& Spec, int32 Slot, const FLDCombatBodyRef& Ref, const FMemberRead& Self,
+    const FLDGameplayWritePermit& Permit, bool& bOutMoved, FString& Error)
+{
+    bOutMoved = false;
+    ALDGameMode* Mode = AuthorityMode();
+    auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
+    ALDCampMemberCharacter* Body = Self.Body;
+    auto* Movement = Body ? Cast<ULDCharacterMovementComponent>(Body->GetCharacterMovement()) : nullptr;
+    FCollisionShape Capsule;
+    FString QueryError;
+    if (!Registry || !Movement || !ULDMapRegistry::ContentCapsule(*Content, Capsule, QueryError)) { Error.Reset(); return true; }
+    const FLDWorldRevision& Revision = Registry->Revision();
+    FLDLegalGround Home;
+    ELDWorldQueryFailure Failure = ELDWorldQueryFailure::None;
+    if (!Registry->QueryGround(Revision, Spec.Members[Slot].HomeCm, Capsule, Spec.SurfaceId, Home, Failure, QueryError))
+    { Error.Reset(); return true; }
+    TArray<FVector> Others;
+    for (const TPair<FGuid, TWeakObjectPtr<ALDCampMemberCharacter>>& Pair : Bodies)
+    {
+        if (Pair.Key != Ref.Victim.EntityId && Pair.Value.IsValid()) { Others.Add(Pair.Value->GetNavAgentLocation()); }
+    }
+    const FVector From = Self.FootCm;
+    const auto Ground = [&](const FVector& Hint, FLDLegalGround& Out)
+    {
+        FVector Surface;
+        FLDCompletePath Path;
+        return Registry->ResolveWalkableGround(FVector2D(Hint), Surface, nullptr, false)
+            && Registry->QueryGround(Revision, Surface, Capsule, Spec.SurfaceId, Out, Failure, QueryError)
+            && FVector::DistSquared2D(Out.FootCm, From) > FMath::Square(LDPathSteering::WaypointToleranceCm)
+            && Registry->QueryCompletePath(Revision, Out, Home, Capsule, Path, Failure, QueryError);
+    };
+    FLDLegalGround To;
+    if (!LDBodyUnstuck::ChooseDestination(From, Others, {Spec.Members[Slot].HomeCm}, Ground, To)
+        || !Body->TeleportTo(LDSpawnPlacement::StandingOrigin(To), Body->GetActorRotation(), false, true))
+    {
+        Error.Reset();
+        return true;
+    }
+    Movement->StopMovementImmediately();
+    Movement->SetMovementMode(MOVE_Walking);
+    if (!Mode->RebaseBodyMotion(Ref, Permit.GetBoundary().AtMs, ELDCommitPhase::RespawnsAndWorld, Error)) { return false; }
+    StopMotion(Ref.Victim.EntityId);
+    // The same return goes on from there with a fresh no-progress clock.
+    Returns.Remove(Ref.Victim.EntityId);
+    UE_LOG(LogLDWorld, Warning, TEXT("LD_CAMP_RELOCATED camp=%s slot=%d from=%s to=%s"), *Spec.CampId.ToString(), Slot,
+        *From.ToCompactString(), *To.FootCm.ToCompactString());
+    bOutMoved = true;
+    Error.Reset();
+    return true;
+}
+
 bool ALDCampDirector::TryReset(int32 Camp, int32 Slot, const FLDGameplayWritePermit& Permit, FString& Error)
 {
     ALDGameMode* Mode = AuthorityMode();
@@ -1215,6 +1274,12 @@ bool ALDCampDirector::TryReset(int32 Camp, int32 Slot, const FLDGameplayWritePer
     {
         Error.Reset();
         return true;
+    }
+    if (bInPlace)
+    {
+        bool bMoved = false;
+        if (!RelocateStranded(Spec, Slot, Ref, Self, Permit, bMoved, Error)) { return false; }
+        if (bMoved) { return true; }
     }
     FLDCampResetKey Key;
     FLDCombatBodyRead Body;

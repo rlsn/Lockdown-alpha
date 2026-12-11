@@ -194,7 +194,7 @@ bool Evaluate(const FLDDemoContentSnapshot& Catalog,FName CampId,const FLDCampDe
     // dead end that would reset it again at full health.
     const bool bHoldGround=Input.bStrandedInPlace&&bBeyondLeash;
     if(Input.Brain.Phase==ELDCampBrainPhase::Returning
-        ||(Input.Brain.Phase==ELDCampBrainPhase::Engaged&&bBeyondLeash&&!bHoldGround&&!bOvertime))
+        ||(Input.Brain.Phase==ELDCampBrainPhase::Engaged&&!bHoldGround&&((bBeyondLeash&&!bOvertime)||Input.bChaseStalled)))
     {Returning();}
     else if(Input.Brain.Phase==ELDCampBrainPhase::Idle)
     {Result.NextBrain.LostTargetSinceSeconds.Reset();}

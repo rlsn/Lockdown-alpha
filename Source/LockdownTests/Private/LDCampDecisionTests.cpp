@@ -123,6 +123,11 @@ bool FLDCampDecisionTest::RunTest(const FString& Parameters)
         Input.AttackAllowed=true;Candidates[0].FootCm.X=Attack+.01;
         TestTrue(TEXT("A current visible point beyond attack reach requests pursuit"),
             Evaluate()&&Out.Intent==ELDCampIntent::Chase&&Out.GoalFootCm.IsSet()&&Out.GoalFootCm.GetValue()==Candidates[0].FootCm);
+        // A chase without path progress for the dead-end span gives up and returns, inside the leash too.
+        Input.bChaseStalled=true;
+        TestTrue(TEXT("A stalled chase returns home"),Evaluate()&&Out.NextBrain.Phase==ELDCampBrainPhase::Returning
+            &&(Out.Intent==ELDCampIntent::ReturnHome||Out.Intent==ELDCampIntent::ResetReady));
+        Input.bChaseStalled=false;
         Input.AttackRangeCm=Attack+100;
         TestTrue(TEXT("The member's current range (an eagle_stance camp card) reaches past the catalog range"),
             Evaluate()&&Out.Intent==ELDCampIntent::RequestBasicAttack&&Picked(Contender(3)));
