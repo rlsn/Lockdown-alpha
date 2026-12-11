@@ -593,15 +593,15 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     bGood &= Test.TestEqual(TEXT("monster_scavenger XP"), Reward.XP, int64(16));
     bGood &= GrowthTestReason(Test, TEXT("A monster_guardian kill"),
         LDProgression::MonsterKillReward(*Catalog, FName(TEXT("monster_guardian")), 0, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("monster_guardian XP"), Reward.XP, int64(144));
+    bGood &= Test.TestEqual(TEXT("monster_guardian XP"), Reward.XP, int64(96));
     bGood &= GrowthTestReason(Test, TEXT("A monster_advisor kill"),
         LDProgression::MonsterKillReward(*Catalog, FName(TEXT("monster_advisor")), 0, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("monster_advisor XP"), Reward.XP, int64(675));
+    bGood &= Test.TestEqual(TEXT("monster_advisor XP"), Reward.XP, int64(450));
     // #97/#345 camp growth: +25% of the base XP per stage that life spawned with, floored.
     for (const auto& [Monster, Stage, XP] : TArray<TTuple<const TCHAR*, uint8, int64>>{
-        {TEXT("monster_scavenger"), 3, 28}, {TEXT("monster_guardian"), 5, 324},
-        {TEXT("monster_advisor"), 10, 2362}, {TEXT("monster_scavenger"), 10, 56},
-        {TEXT("monster_director"), 0, 1215}, {TEXT("monster_director"), 6, 3037}, {TEXT("monster_property"), 10, 4252}})
+        {TEXT("monster_scavenger"), 3, 28}, {TEXT("monster_guardian"), 5, 216},
+        {TEXT("monster_advisor"), 10, 1575}, {TEXT("monster_scavenger"), 10, 56},
+        {TEXT("monster_director"), 0, 810}, {TEXT("monster_director"), 6, 2025}, {TEXT("monster_property"), 10, 2835}})
     {
         bGood &= GrowthTestReason(Test, FString::Printf(TEXT("A stage %u %s kill"), Stage, Monster),
             LDProgression::MonsterKillReward(*Catalog, FName(Monster), Stage, Reward), ELDGrowthReason::None);

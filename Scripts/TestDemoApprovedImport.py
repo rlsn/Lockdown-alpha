@@ -866,10 +866,10 @@ class ApprovedDemoData(unittest.TestCase):
         for identity, tier, count, hp, resist, attack, rate, windup, reach, speed, leash, grace, xp, interval in (
             ("monster_scavenger", "Low", 3, 120, 8, 14, ".80", 350, 150, 192, 900, 3000, 16, 1250),
             ("monster_rider", "Mid", 2, 630, 14, 20, ".70", 450, 160, 200, 975, 3500, 60, 1429),
-            ("monster_guardian", "High", 2, 945, 20, 35, ".65", 500, 175, 208, 1050, 4000, 144, 1539),
-            ("monster_cook", "Upper", 2, 1410, 25, 62, ".60", 500, 175, 208, 1050, 4000, 225, 1667),
-            ("monster_advisor", "Elite", 1, 4050, 30, 126, ".60", 500, 175, 208, 1050, 4000, 675, 1667),
-            ("monster_director", "Ancient", 1, 6300, 40, 182, ".55", 500, 175, 208, 1050, 4000, 1215, 1819),
+            ("monster_guardian", "High", 2, 945, 20, 35, ".65", 500, 175, 208, 1050, 4000, 96, 1539),
+            ("monster_cook", "Upper", 2, 1410, 25, 62, ".60", 500, 175, 208, 1050, 4000, 150, 1667),
+            ("monster_advisor", "Elite", 1, 4050, 30, 126, ".60", 500, 175, 208, 1050, 4000, 450, 1667),
+            ("monster_director", "Ancient", 1, 6300, 40, 182, ".55", 500, 175, 208, 1050, 4000, 810, 1819),
         ):
             row = self.catalog.definition(identity)
             self.assertEqual((row["tier"], row["count_per_camp"], row["reward_xp"]), (tier, count, xp))
