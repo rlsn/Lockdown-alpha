@@ -635,6 +635,9 @@ struct FLDDemoContentParameters
     // Camp rebalance v3 (PO 2026-12-11): the share of its thorns (flat copies and the iron_hedgehog resistance part) a camp
     // member reflects (bp); contenders reflect in full.
     UPROPERTY() int64 CampThornsShareBp = 0;
+    // The owner's camp threat read (LDCampThreat): HP lost at or above these shares of the max reads risky / cannot.
+    UPROPERTY() int64 CampThreatRiskyHPLossBp = 0;
+    UPROPERTY() int64 CampThreatCannotHPLossBp = 0;
     // Camp cards (Development/LDCampGrowth.h): each Mid / High / Upper / Elite / Ancient spawn carries this many distinct camp
     // cards, at level CardBaseLevel + CardLevelsPerStage * its growth stage (capped at the top level).
     UPROPERTY() int64 CampMidCards = 0;

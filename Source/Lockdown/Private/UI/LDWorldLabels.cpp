@@ -16,6 +16,8 @@
 #include "Combat/LDCombatTypes.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
+#include "Development/LDCampGrowth.h"
+#include "Region/LDMapRegistry.h"
 #include "Framework/LDDemoEntry.h"
 #include "Framework/LDGameState.h"
 #include "Framework/LDMatchTimeline.h"
@@ -94,7 +96,7 @@ const FLinearColor WorldEnemyHPFill=FLinearColor(FColor(0xE0,0x31,0x31));
 const FLinearColor WorldEnemyHPColorblind=FLinearColor(FColor(0xF9,0x73,0x16));
 const FLinearColor WorldCampHPFill=FLinearColor(FColor(0xB8,0x3B,0x3B));
 const FLinearColor WorldBossFrameInk=FLinearColor(FColor(0xD9,0x77,0x06));
-// The Boss's name keeps its own red; camp names take their growth band (LDHUDStyle::CampBandInk).
+// The Boss's name keeps its own red; camp names are white (their badge carries the own verdict).
 const FLinearColor WorldBossNameInk(1.f,.30f,.22f);
 const FLinearColor WorldMomentumFill=FLinearColor(FColor(0xF5,0x9E,0x0B));
 const FLinearColor WorldShieldFill=FLinearColor(FColor(0x00,0xC7,0xFF));
@@ -174,8 +176,6 @@ LDWorldLabels::FLabel LDWorldLabels::Build(const FLDObservedUnitView& Unit,const
             const int32 Stage=LDHUD::CampStageOf(Content,*Monster,ELDCampAffix(Unit.CampAffix),Unit.bPeddler,Unit.Health.MaxP2);
             if(Stage>0){Label.Name+=FString::Printf(TEXT(" · 强化 %d 级"),Stage);}
             Label.CampStage=int8(FMath::Clamp(Stage,-1,int32(MAX_int8)));
-            // The stage band colours the label; the tier shows as diamonds before the name.
-            Label.Name=LDHUDStyle::CampTierMark(uint8(Monster->Tier))+Label.Name;
         }
     }
     // As on the target card (LDHUD::ResourceP2), health without a known maximum or with a malformed current is unknown:
@@ -454,6 +454,14 @@ namespace
         FBox Bounds;
     };
 
+    // A camp's leash on the ground in the own verdict's colour (LDCampThreat): a dashed ring over a faint fill.
+    struct FCampRingMark
+    {
+        FVector Centre = FVector::ZeroVector;
+        double Radius = 0.;
+        FLinearColor Color = FLinearColor::White;
+    };
+
     // Keep continuous strokes batched and break them at the viewport edge or the edge of observed sight.
     struct FGroundInk
     {
@@ -595,6 +603,30 @@ namespace
             Arc(Mark.Centre, Mark.Radius, 0., UE_DOUBLE_PI, Mark.Color, Mark.Thickness, false, Mark.bUnderBodies);
         }
 
+        // A flat disc on the ground, filled; nothing when any rim point leaves the view.
+        void Fill(const FVector& Centre, double Radius, const FLinearColor& Color) const
+        {
+            TArray<FVector2D> Points;
+            for (int32 Step = 0; Step < 48; ++Step)
+            {
+                const double Angle = UE_DOUBLE_TWO_PI * Step / 48.;
+                FVector2D Screen;
+                if (!Projector.Project(Centre + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Radius, Screen) || Screen.ContainsNaN()) { return; }
+                Points.Add(Screen * Scale);
+            }
+            LDUIPaint::Polygon(Elements, Layer, Geometry, Points, LDUIPaint::FFill::Solid(Color));
+        }
+
+        void CampRing(const FCampRingMark& Mark) const
+        {
+            Fill(Mark.Centre, Mark.Radius, Mark.Color.CopyWithNewOpacity(.09f));
+            constexpr int32 Dashes = 36;
+            for (int32 Dash = 0; Dash < Dashes; ++Dash)
+            {
+                Arc(Mark.Centre, Mark.Radius, UE_DOUBLE_TWO_PI * Dash / Dashes, UE_DOUBLE_PI / Dashes * .55, Mark.Color.CopyWithNewOpacity(.85f), 2.2f);
+            }
+        }
+
         void Corridor(const FVector& Start, const FVector& Direction, double Length, double Width,
             const FLinearColor& Color, float Thickness, bool bClipToSight) const
         {
@@ -694,10 +726,12 @@ namespace
         Ink.Path(Drop, Color, 1.9f, bClipToSight);
     }
 
-    void PaintGroundIndicators(FGroundInk Ink, const ALDPlayerController& PC, const ALDCharacter* OwnBody)
+    void PaintGroundIndicators(FGroundInk Ink, const ALDPlayerController& PC, const ALDCharacter* OwnBody,
+        TConstArrayView<FCampRingMark> CampRings)
     {
         FRotator ViewRotation;
         PC.GetPlayerViewPoint(Ink.Camera, ViewRotation);
+        for (const FCampRingMark& Ring : CampRings) { Ink.CampRing(Ring); }
         TArray<FGroundOccluder, TInlineAllocator<16>> Occluders;
         const auto PaintBody = [&](const ULDHumanoidVisualComponent* Body, bool bOwn)
         {
@@ -795,7 +829,49 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     const FLDWorldProjector Projector(PC);
     const ALDCharacter* MarkerBody = Own.LifePhase==ELDLifePhase::Alive && Own.BodyRef.IsValid() ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;
     const FGroundInk GroundInk{G, E, Projector, Relay, Frame, LDObservation::MapCoverageBounds(World), FVector2D(ToLocalX, ToLocalY), Base+1};
-    PaintGroundIndicators(GroundInk, *PC, MarkerBody);
+    // Camp rings (LDCampThreat): each standing camp near the own body, its leash in the own verdict's colour; hidden while the
+    // own body fights inside it.
+    TArray<FCampRingMark> CampRings;
+    if(Frame&&IsValid(OwnBody)&&DisplayContent)
+    {
+        const FLDProgressionView* RingProgression=PC->ReadOwnProgression();
+        const auto* Registry=World?World->GetSubsystem<ULDMapRegistry>():nullptr;
+        const FLDDemoWorldGeometry* Geometry=Registry?Registry->GetGeometry():nullptr;
+        if(RingProgression&&Geometry&&PC->CombatView.Generation==Own.Match&&CampThreat.Observe(*RingProgression,PC->CombatView,*DisplayContent))
+        {
+            const FLDDemoContentDefinitions& Approved=DisplayContent->Get();
+            const uint8 RingStage=uint8(FMath::Max(0,LDHUD::StandingCampStage(&Approved.Parameters,Public->PublicMatch.Timeline)));
+            const FVector OwnFeet=OwnBody->PresentedLocation();
+            int64 RingNowMs=0;
+            const bool bFighting=PC->ReadDemoAuthorityTimeMs(RingNowMs)&&PC->CombatView.BuildSafeAtMs>RingNowMs;
+            for(const FLDDemoWorldAnchor& Anchor:Geometry->Anchors)
+            {
+                if(Anchor.Kind!=ELDDemoWorldAnchorKind::Camp||Frame->WitnessedEmptyCamps.Contains(FName(*Anchor.Id))){continue;}
+                const FString& DefinitionId=Anchor.PrototypeId.IsEmpty()?Anchor.Id:Anchor.PrototypeId;
+                const FLDDemoCampPlacement* Placement=Approved.Camps.FindByPredicate([&DefinitionId](const FLDDemoCampPlacement& Row){return Row.AnchorId.Equals(DefinitionId,ESearchCase::CaseSensitive);});
+                const FLDDemoMonsterDefinition* Placed=Placement?Approved.Monsters.FindByPredicate([Placement](const FLDDemoMonsterDefinition& M){return M.Id.Equals(Placement->MonsterId,ESearchCase::CaseSensitive);}):nullptr;
+                FVector Centre;FString AnchorError;
+                if(!Placed||!Anchor.PositionCm.ToVector(Centre,AnchorError)){continue;}
+                const FLDDemoRational& Leash=Placed->LeashRadiusCm;
+                const double Radius=Leash.Denominator>0?double(Leash.Numerator)/double(Leash.Denominator):0.;
+                const double Apart=FVector::Dist2D(OwnFeet,Centre);
+                if(Radius<=0.||Apart>2.*Radius||(bFighting&&Apart<=Radius)){continue;}
+                // An unopened tier stands as its stand-in (LDCampGrowth::StandInTier); a member in sight names the species.
+                ELDDemoCampTier Tier=Placed->Tier;
+                if(LDCampGrowth::Gated(Tier)&&!LDCampGrowth::TierOpen(Approved.Parameters,Tier,Public->PublicMatch.Timeline.FieldSegment)){Tier=LDCampGrowth::StandInTier(Tier);}
+                ELDCampThreat Verdict=ELDCampThreat::Unknown;
+                for(const FLDObservedUnitView& Unit:Frame->Units)
+                {
+                    const FLDDemoMonsterDefinition* Seen=Unit.CreatureId==0?nullptr:Approved.Monsters.FindByPredicate([&Unit](const FLDDemoMonsterDefinition& M){return M.NativeId==Unit.CreatureId;});
+                    if(Seen&&Seen->Tier==Tier&&FVector::Dist2D(FVector(Unit.FeetCm),Centre)<=Radius){Verdict=CampThreat.Verdict(*Seen,RingStage);break;}
+                }
+                if(Verdict==ELDCampThreat::Unknown){Verdict=CampThreat.TierVerdict(Tier,RingStage);}
+                if(Verdict==ELDCampThreat::Unknown){continue;}
+                CampRings.Add({Centre+FVector(0,0,2),Radius,LDCampThreat::Ink(Verdict)});
+            }
+        }
+    }
+    PaintGroundIndicators(GroundInk, *PC, MarkerBody, CampRings);
     auto Culled=[&Size](float X,float Y)
     {
         return X<-WorldLabelCullMargin||X>Size.X+WorldLabelCullMargin||Y<0.f||Y>Size.Y+WorldLabelCullMargin;
@@ -810,9 +886,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     const FLDDemoContentDefinitions* Content=DisplayContent?&DisplayContent->Get():nullptr;
     // 补刀: for a holder of the strength first tier (the own tiers only), a camp member's bar turns gold below the share of
     // its maximum where the basic attack is certain to crit. 掏兜: the own live stacks on a carrier ride over his bar.
-    // A camp's danger band: its own stage read from its health, else the stage every camp of this field segment has.
+    // A camp's stage: its own read from its health, else the stage every camp of this field segment has.
     const int32 StandingStage=Public?LDHUD::StandingCampStage(Content?&Content->Parameters:nullptr,Public->PublicMatch.Timeline):INDEX_NONE;
-    const auto CampBandOf=[StandingStage](const LDWorldLabels::FLabel& Each){return LDHUDStyle::CampBand(Each.CampStage>=0?int32(Each.CampStage):StandingStage);};
     int64 FinisherBp=0;
     if(const FLDProgressionView* Progression=Content?PC->ReadOwnProgression():nullptr;Progression&&Progression->bValid
         &&LDMilestones::TiersOf(Content->Parameters.Milestone,LDHUD::OwnMilestonePoints(*Progression,*Content)).Has(ELDMilestoneStat::Strength,1))
@@ -820,6 +895,10 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     int64 LabelNowMs=0;
     const bool bLabelClock=PC->ReadDemoAuthorityTimeMs(LabelNowMs);
     const FLDCombatOwnerView& OwnCombatView=PC->CombatView;
+    // The own camp read: recomputed only when the own build, level or max HP changed (FLDCampThreatCache).
+    const FLDProgressionView* ThreatProgression=DisplayContent?PC->ReadOwnProgression():nullptr;
+    const bool bThreat=ThreatProgression&&OwnCombatView.Generation==Own.Match
+        &&CampThreat.Observe(*ThreatProgression,OwnCombatView,*DisplayContent);
     const bool bPickpocket=bLabelClock&&Content&&OwnCombatView.PickpocketStacks>0&&OwnCombatView.PickpocketUntilMs>LabelNowMs
         &&OwnCombatView.Generation==Own.Match&&OwnCombatView.Life==Own.Life;
 
@@ -1155,7 +1234,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     // centre: layout and the text rows over it use those edges.
     const float LevelRadius=FMath::RoundToFloat(BadgeRim*.56f);
     const FSlateFontInfo LevelFigureFont=LDBroadcastPaint::FigureFont(LevelRadius*1.1f);
-    auto DrawLevelBadge=[&](float BarLeft,float BarTop,float BarH,int32 Seat,uint8 Level)
+    auto DrawHexBadge=[&](float BarLeft,float BarTop,float BarH,const FLinearColor& Rim,const FString& Figure,const FLinearColor& FigureInk)
     {
         const float HalfW=LevelRadius*.866f;
         const FVector2D Centre(BarLeft-3.f-HalfW,BarTop+BarH*.5f);
@@ -1166,13 +1245,17 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             {const double Angle=FMath::DegreesToRadians(30.+60.*Corner);Points.Add(Centre+FVector2D(FMath::Cos(Angle),FMath::Sin(Angle))*Radius);}
             return Points;
         };
-        LDUIPaint::Polygon(E,Base+2,G,Hex(LevelRadius),LDUIPaint::FFill::Solid(Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Raised));
+        LDUIPaint::Polygon(E,Base+2,G,Hex(LevelRadius),LDUIPaint::FFill::Solid(Rim));
         LDUIPaint::Polygon(E,Base+3,G,Hex(LevelRadius-3.f),LDUIPaint::FFill::Solid(WorldLevelBadgeFill));
-        const FString Figure=Level>0?FString::FromInt(Level):FString(TEXT("?"));
         const FVector2f Extent=LDRingPaint::MeasureKept(Figure,LevelFigureFont);
         FSlateDrawElement::MakeText(E,Base+5,G.ToPaintGeometry(Extent,FSlateLayoutTransform(FVector2f(Centre)-Extent*.5f)),Figure,LevelFigureFont,
-            ESlateDrawEffect::None,FLinearColor::White);
+            ESlateDrawEffect::None,FigureInk);
         return float(Centre.X)-HalfW;
+    };
+    auto DrawLevelBadge=[&](float BarLeft,float BarTop,float BarH,int32 Seat,uint8 Level)
+    {
+        return DrawHexBadge(BarLeft,BarTop,BarH,Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Raised,
+            Level>0?FString::FromInt(Level):FString(TEXT("?")),FLinearColor::White);
     };
 
     // Own body segmented LoL bar (108x12 + 108x4 momentum + hex level badge).
@@ -1595,8 +1678,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const float BarLeft=CentreX-Dim.X*.5f;
             const float BarTop=Bottom-TotalInnerH-1.5f;
             const bool bBoss=Label.CampTier==int8(ELDDemoCampTier::Boss)||Label.CreatureId==uint8(ELDDemoMonsterId::MonsterDean);
-            const int32 BarBand=bBoss||Label.CampTier<0?0:CampBandOf(Label);
-            const FLinearColor TierAccent=bBoss?WorldBossFrameInk:(Label.CampTier>=0?LDHUDStyle::CampBandInk(BarBand):FLinearColor::Transparent);
+            const FLinearColor TierAccent=WorldBossFrameInk;
             const bool bFinisher=!Label.bContender&&FinisherBp>0&&Entry.MaxHPP2>0&&Entry.CurrentHPP2>0
                 &&Entry.CurrentHPP2<LDMilestones::ShareP2(Entry.MaxHPP2,FinisherBp);
             const FLinearColor HPFill=!Label.bContender?(bFinisher?LDBroadcast::Gold:WorldCampHPFill):Label.bPeaceful?LDHUDStyle::PeacefulHealth
@@ -1605,8 +1687,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
             const FLinearColor TargetFrame=Entry.Carrier.IsEmpty()?FLinearColor::White:LDBroadcast::Gold;
             DrawSegmentedBar(BarLeft,BarTop,Dim.X,Dim.Y,Entry.CurrentHPP2,Entry.MaxHPP2,Entry.ShieldP2,
                 HPFill,Entry.TrailSnapshot,Entry.bHasMomentum,Entry.MomentumFrac,
-                (bBoss||Label.CampTier>=0)?&TierAccent:bTargetFrame?&TargetFrame:nullptr,Entry.bEmpowerReady,
-                !bBoss&&Label.CampTier>=0?LDHUDStyle::CampBandFrame(BarBand):1.f,!bBoss&&Label.CampTier>=0?LDHUDStyle::CampBandGlow(BarBand):FLinearColor::Transparent);
+                bBoss?&TierAccent:bTargetFrame?&TargetFrame:nullptr,Entry.bEmpowerReady,1.f,FLinearColor::Transparent);
             float RightTag=BarLeft+Dim.X+8.f;
             if(!Entry.Carrier.IsEmpty())
             {
@@ -1635,6 +1716,20 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 DrawLevelBadge(BarLeft,BarTop,TotalInnerH,Label.Presentation,Label.Level);
                 UpperY=FMath::Min(UpperY,FMath::Min(BarTop-3.f,BarTop+TotalInnerH*.5f-LevelRadius-1.f));
             }
+            else if(!bBoss&&Label.CampTier>=0&&DisplayContent)
+            {
+                // A camp member: the level the camp is recommended for, rimmed and figured in the own verdict's colour.
+                const FLDDemoMonsterDefinition* Species=Content->Monsters.FindByPredicate([&Label](const FLDDemoMonsterDefinition& M)
+                    {return M.NativeId==Label.CreatureId;});
+                if(Species)
+                {
+                    const uint8 Stage=uint8(FMath::Clamp(Label.CampStage>=0?int32(Label.CampStage):StandingStage,0,int32(MAX_uint8)));
+                    const FLinearColor Verdict=LDCampThreat::Ink(bThreat?CampThreat.Verdict(*Species,Stage):ELDCampThreat::Unknown);
+                    DrawHexBadge(BarLeft,BarTop,TotalInnerH,Verdict,
+                        LDCampThreat::LevelText(LDCampThreat::CachedRecommendedLevel(*Species,Stage,*DisplayContent),*DisplayContent),Verdict);
+                    UpperY=FMath::Min(UpperY,FMath::Min(BarTop-3.f,BarTop+TotalInnerH*.5f-LevelRadius-1.f));
+                }
+            }
             if(Entry.CCFrac>0.f)
             {
                 // A hard control: the white bar of its time and its name on a white chip.
@@ -1651,7 +1746,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         {
             const FLinearColor Ink=Label.bContender?(Label.Presentation<8?LDBroadcast::SeatInk(Label.Presentation):WorldLabelContenderInk)
                 :Label.CampTier==int8(ELDDemoCampTier::Boss)?WorldBossNameInk
-                :Label.CampTier>=0?LDHUDStyle::CampBandInk(CampBandOf(Label)):WorldLabelCampInk;
+                :Label.CampTier>=0?FLinearColor::White:WorldLabelCampInk;
             Line(Label.Name,Label.bContender?ContenderFont:CampFont,Ink,CentreX,Bottom);
         }
         if(const int32 Count=Entry.MarkOrder.Num()+(Entry.HiddenMarks>0?1:0);Count>0)

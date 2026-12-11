@@ -39,8 +39,11 @@ public:
     // Camp NPC clothing; never one of the contender tints.
     static FLinearColor MonsterTint(uint8 CreatureId);
     // A camp member's cosmetic variant (FLDObservedUnitView::LookVariant): the dye its head-dye material slots take (alpha
-    // 0 = the source look) and its body scale (x/y build, z height). The Boss and variant 0 keep the base look.
+    // 0 = the source look) and its body scale (z height within ±2.5%; the build stays). The Boss and variant 0 keep the base look.
     static void MonsterVariant(uint8 CreatureId, uint8 LookVariant, FLinearColor& Dye, FVector& BodyScale);
+    // A camp member's display size by its tier (Tier as ELDDemoCampTier): Low 0.90, Mid 1.00, High 1.10, Upper 1.20, Elite
+    // 1.35, Ancient 1.50; anything else 1. Display only: the capsule and every gameplay size stay.
+    static float TierBodyScale(uint8 Tier);
     // Contender look: the catalog's seat body in the roster-slot tint.
     void ApplyPalette(uint8 Slot);
     // Camp NPC look (APP_SPEC 1.1): the catalog's body of the camp tier, varied by its cosmetic LookVariant (MonsterVariant).

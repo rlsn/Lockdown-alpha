@@ -28,11 +28,10 @@ namespace LDHUDStyle
     // A contender who cannot be attacked right now (anyone in a rest): never the hostile red.
     inline const FLinearColor PeacefulHealth(.16f,.42f,.78f);
     inline const FLinearColor CampHealth(.85f,.32f,.03f);
-    // A camp's danger is its growth stage, shown in one of four bands: base, stages 1-3, 4-6 and 7 and up (an unknown stage
-    // reads as base). The world label's name and bar frame, the minimap's camp diamond and a commission camp's glyph square
-    // share the band's colour, grey to pale red to coral to the live red; the frame thickens with the band and the top band
-    // glows red. The tier shows by size and by CampTierMark, never by colour. Clear of the actionable orange, gold and the
-    // commission teal.
+    // A camp's growth stage in one of four bands: base, stages 1-3, 4-6 and 7 and up (an unknown stage reads as base). A
+    // commission camp's glyph square takes the band's colour, grey to pale red to coral to the live red, and the top band
+    // glows red. Camp members and minimap camps show the own verdict instead (LDCampThreat). Clear of the actionable orange,
+    // gold and the commission teal.
     constexpr int32 CampBands=4;
     inline int32 CampBand(int32 Stage)
     {
@@ -57,21 +56,6 @@ namespace LDHUDStyle
     inline FLinearColor CampBandGlow(int32 Band)
     {
         return Band>=CampBands-1?FLinearColor(FColor(0xE8,0x00,0x2E)).CopyWithNewOpacity(.55f):FLinearColor::Transparent;
-    }
-    // The mark before a camp member's name (ELDDemoCampTier as uint8: Low 0, High 1, Boss 2, Elite 3, Ancient 4, Mid 5, Upper 6):
-    // none for Low and the Boss (its own frame says it); a hollow star for Mid, one star for High, a star and a hollow one for
-    // Upper, two for Elite, three for Ancient (the diamond is the attribute point alone).
-    inline const TCHAR* CampTierMark(uint8 Tier)
-    {
-        switch(Tier)
-        {
-        case 5: return TEXT("☆ ");
-        case 1: return TEXT("★ ");
-        case 6: return TEXT("★☆ ");
-        case 3: return TEXT("★★ ");
-        case 4: return TEXT("★★★ ");
-        default: return TEXT("");
-        }
     }
     // Momentum: a hot orange bar.
     inline const FLinearColor Momentum(.95f,.30f,.02f);

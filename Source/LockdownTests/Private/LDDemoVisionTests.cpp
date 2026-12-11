@@ -1509,7 +1509,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDemoVisionCampLookVariantTest, "Lockdown.Rul
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FLDDemoVisionCampLookVariantTest::RunTest(const FString& Parameters)
 {
-    // A crowd of one creature must read apart from a top-down camera: members differ in head dye and build.
+    // A crowd of one creature must read apart from a top-down camera: members differ in head dye (and slightly in height).
     for (const ELDDemoMonsterId Monster : {ELDDemoMonsterId::MonsterScavenger, ELDDemoMonsterId::MonsterGuardian, ELDDemoMonsterId::MonsterAdvisor})
     {
         FLinearColor Dye;
@@ -1517,18 +1517,15 @@ bool FLDDemoVisionCampLookVariantTest::RunTest(const FString& Parameters)
         ULDHumanoidVisualComponent::MonsterVariant(uint8(Monster), 0, Dye, Scale);
         TestTrue(TEXT("Variant 0 keeps the source look"), Dye.A == 0.f && Scale.Equals(FVector::OneVector));
         TSet<uint32> Dyes;
-        float MinBuild = 2.f, MaxBuild = 0.f, MinHeight = 2.f, MaxHeight = 0.f;
+        float MinHeight = 2.f, MaxHeight = 0.f;
         for (int32 Variant = 1; Variant <= 255; ++Variant)
         {
             ULDHumanoidVisualComponent::MonsterVariant(uint8(Monster), uint8(Variant), Dye, Scale);
             Dyes.Add(GetTypeHash(Dye.ToFColor(false)));
-            TestTrue(TEXT("Build is the same across the ground plane"), FMath::IsNearlyEqual(Scale.X, Scale.Y));
-            MinBuild = FMath::Min(MinBuild, float(Scale.X)); MaxBuild = FMath::Max(MaxBuild, float(Scale.X));
+            TestTrue(TEXT("A variant keeps the build (the tier sets the size)"), Scale.X == 1. && Scale.Y == 1.);
             MinHeight = FMath::Min(MinHeight, float(Scale.Z)); MaxHeight = FMath::Max(MaxHeight, float(Scale.Z));
         }
         TestTrue(*FString::Printf(TEXT("Creature %d members wear at least six head looks (%d)"), int32(Monster), Dyes.Num()), Dyes.Num() >= 6);
-        TestTrue(*FString::Printf(TEXT("Creature %d builds span about ±30%% (%.2f..%.2f)"), int32(Monster), MinBuild, MaxBuild),
-            MinBuild <= .75f && MaxBuild >= 1.25f && MinBuild >= .70f && MaxBuild <= 1.30f);
         // Tier bodies stand 13 cm apart (168..233 cm): ±2.5% keeps neighbouring tiers from overlapping.
         TestTrue(*FString::Printf(TEXT("Creature %d heights stay within ±2.5%% so the tiers still read by height (%.3f..%.3f)"), int32(Monster), MinHeight, MaxHeight),
             MinHeight >= .975f && MaxHeight <= 1.025f);
@@ -1537,6 +1534,14 @@ bool FLDDemoVisionCampLookVariantTest::RunTest(const FString& Parameters)
     FVector Scale;
     ULDHumanoidVisualComponent::MonsterVariant(uint8(ELDDemoMonsterId::MonsterDean), 77, Dye, Scale);
     TestTrue(TEXT("The Boss never varies"), Dye.A == 0.f && Scale.Equals(FVector::OneVector));
+    TestTrue(TEXT("Camp bodies grow by tier: 0.90 / 1.00 / 1.10 / 1.20 / 1.35 / 1.50"),
+        ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::Low)) == .90f
+        && ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::Mid)) == 1.f
+        && ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::High)) == 1.10f
+        && ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::Upper)) == 1.20f
+        && ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::Elite)) == 1.35f
+        && ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::Ancient)) == 1.50f
+        && ULDHumanoidVisualComponent::TierBodyScale(uint8(ELDDemoCampTier::Boss)) == 1.f);
     FString Error;
     FLDObservedUnitView Contender = ContenderUnit();
     Contender.LookVariant = 7;

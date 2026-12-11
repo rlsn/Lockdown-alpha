@@ -552,6 +552,11 @@ namespace LDOpponentPolicy
     LOCKDOWN_API int64 RetaliationHits(int64 RetaliateFromMs, int64 DeathMs, int64 IntervalMs, int64 WindupMs);
     LOCKDOWN_API FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input,
         const FLDDemoMonsterDefinition& Monster, const FLDDemoContentSnapshot& Catalog);
+    // One species' full camp at Stage against Self: its grown body, its skill pattern's average swing and a guard's extra
+    // health, the tier's expected camp cards, and the own output (OwnOutput) times CorrectionBp. Base carries the own HP,
+    // attributes, readiness and budget.
+    LOCKDOWN_API FLDCampCostEstimate EstimateSpeciesCost(const FLDCampCostInput& Base, const FLDOpponentSelf& Self,
+        const FLDDemoMonsterDefinition& Species, uint8 Stage, int64 CorrectionBp, const FLDDemoContentSnapshot& Catalog);
     // False with Error when the basic timing, a skill or a damage evaluation is refused.
     LOCKDOWN_API bool OwnOutput(const FLDOpponentSelf& Self, const FLDDemoContentSnapshot& Catalog, int64 TargetResistP2,
         FLDOwnOutput& Out, FString& Error);

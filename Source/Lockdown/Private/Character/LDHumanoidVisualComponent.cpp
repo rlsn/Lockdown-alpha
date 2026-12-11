@@ -722,9 +722,22 @@ void ULDHumanoidVisualComponent::MonsterVariant(uint8 CreatureId, uint8 InLookVa
     };
     const uint32 Seed = HashCombineFast(uint32(InLookVariant) * 2654435761u, uint32(CreatureId));
     Dye = Dyes[Seed % UE_ARRAY_COUNT(Dyes)];
-    const float Build = float((Seed >> 8) % 101u) / 100.f;
     const float Height = float((Seed >> 16) % 101u) / 100.f;
-    BodyScale = FVector(.70f + .60f * Build, .70f + .60f * Build, .975f + .05f * Height);
+    BodyScale = FVector(1.f, 1.f, .975f + .05f * Height);
+}
+
+float ULDHumanoidVisualComponent::TierBodyScale(uint8 Tier)
+{
+    switch (static_cast<ELDDemoCampTier>(Tier))
+    {
+    case ELDDemoCampTier::Low: return .90f;
+    case ELDDemoCampTier::Mid: return 1.f;
+    case ELDDemoCampTier::High: return 1.10f;
+    case ELDDemoCampTier::Upper: return 1.20f;
+    case ELDDemoCampTier::Elite: return 1.35f;
+    case ELDDemoCampTier::Ancient: return 1.50f;
+    default: return 1.f;
+    }
 }
 
 void ULDHumanoidVisualComponent::ApplyPalette(uint8 Slot)
@@ -744,17 +757,21 @@ void ULDHumanoidVisualComponent::ApplyMonsterLook(uint8 CreatureId, uint8 InLook
     bBossBody = false;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     FString Error;
+    float TierScale = 1.f;
     if (LDDemoEntry::LoadRuntimeContent(Content, Error) && Content)
     {
         const FLDDemoMonsterDefinition* Monster = Content->Get().Monsters.FindByPredicate(
             [CreatureId](const FLDDemoMonsterDefinition& Row) { return Row.NativeId == CreatureId; });
         bBossBody = Monster && Monster->Tier == ELDDemoCampTier::Boss;
+        if (Monster && !bBossBody) { TierScale = TierBodyScale(uint8(Monster->Tier)); }
     }
     const FLDArtResolved* Catalog = ULDArtSubsystem::Get(this);
     // The Boss body keeps its multiplied clothing tint; every street body's tint slots take the variant's head dye.
     FLinearColor Dye;
     FVector BodyScale;
     MonsterVariant(CreatureId, bBossBody ? 0 : InLookVariant, Dye, BodyScale);
+    // The tier reads by size.
+    BodyScale *= TierScale;
     ApplyLook(Catalog ? Catalog->ForMonster(CreatureId) : nullptr, bBossBody || static_cast<ELDDemoMonsterId>(CreatureId) == ELDDemoMonsterId::MonsterDean
         ? MonsterTint(CreatureId) : Dye, FString::Printf(TEXT("Camp tier %u"), uint32(CreatureId)));
     if (Art && !BodyScale.Equals(FVector::OneVector))

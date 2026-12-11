@@ -1591,31 +1591,8 @@ const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
                 for(const auto& Possible:C.Catalog.Get().Monsters)
                 {
                     if(Possible.Tier!=Monster->Tier){continue;}
-                    if(!LDCampGrowth::ScaleBody(C.Catalog.Get().Parameters,Possible,Stage,Grown,Error)){bOk=false;break;}
-                    const auto& Skill=Possible.Skill;
-                    const int64 DamageBp=Skill.Pattern==ELDMonsterPattern::Enrage
-                        ?10000+(Stage>=Skill.EvolveStage?Skill.EvolvedPassiveBp:Skill.PassiveBp)
-                        :((Skill.Every-1)*10000+Skill.RatioBp*Skill.Pulses+(Stage>=Skill.EchoStage?Skill.EchoRatioBp:0))/Skill.Every;
-                    Grown.AttackP2=Grown.AttackP2/10000*DamageBp+Grown.AttackP2%10000*DamageBp/10000;
-                    if(Skill.LowHPHasteBp>0)
-                    {Grown.AttackP2=Grown.AttackP2/10000*(10000+Skill.LowHPHasteBp)+Grown.AttackP2%10000*(10000+Skill.LowHPHasteBp)/10000;}
-                    if(Skill.Pattern==ELDMonsterPattern::Guard){Grown.HPP2+=Grown.HPP2/4;}
-                    // The own skills and build scale the basic-only clear, corrected by what the fights so far showed; the
-                    // tier's expected camp cards make the members tougher.
-                    FLDCampCostInput Scaled = Input;
-                    FLDOwnOutput Own;
-                    FString OwnError;
-                    Scaled.OutputScaleBp = LDOpponentPolicy::OwnOutput(Self, C.Catalog, Grown.ResistP2, Own, OwnError)
-                        ? Own.ScaleBp() * LDOpponentPolicy::OutputCorrectionBp(C.State) / 10000 : 10000;
-                    const FLDCampCardExpectation Cards =
-                        LDOpponentPolicy::CampCardExpectation(C.Catalog.Get(), Possible.Tier, Grown.ResistP2);
-                    Scaled.ReflectBp = Cards.ReflectBp;
-                    Scaled.LeechBp = Cards.LeechBp;
-                    Scaled.ExtraMsPerMember = Cards.ExtraMsPerMember;
-                    Scaled.AttackSpeedBp = Cards.AttackSpeedBp;
-                    Scaled.ChaseResistPerStackBp = Cards.ChaseResistPerStackBp;
-                    Scaled.ChaseMaxStacks = Cards.ChaseMaxStacks;
-                    const auto Estimate=LDOpponentPolicy::EstimateCampCost(Scaled,Grown,C.Catalog);
+                    const auto Estimate=LDOpponentPolicy::EstimateSpeciesCost(Input,Self,Possible,Stage,
+                        LDOpponentPolicy::OutputCorrectionBp(C.State),C.Catalog);
                     const int64 Reserve=Monster->Tier==ELDDemoCampTier::Low?C.AI.LowCampReserveHPBp
                         :Monster->Tier==ELDDemoCampTier::Mid?(C.AI.LowCampReserveHPBp+C.AI.HighCampReserveHPBp)/2:C.AI.HighCampReserveHPBp;
                     bOk &= Estimate.Status==ELDCampCostStatus::Ok && RatioAtLeast(Estimate.RemainingHpP2,Self.MaxHpP2,Reserve);
@@ -2794,6 +2771,44 @@ int64 RetaliationHits(int64 RetaliateFromMs, int64 DeathMs, int64 IntervalMs, in
 {
     if (IntervalMs <= 0 || WindupMs < 0 || RetaliateFromMs > DeathMs || DeathMs - RetaliateFromMs < WindupMs) { return 0; }
     return (DeathMs - RetaliateFromMs - WindupMs) / IntervalMs + 1;
+}
+
+FLDCampCostEstimate EstimateSpeciesCost(const FLDCampCostInput& Base, const FLDOpponentSelf& Self,
+    const FLDDemoMonsterDefinition& Species, uint8 Stage, int64 CorrectionBp, const FLDDemoContentSnapshot& Catalog)
+{
+    FLDDemoMonsterDefinition Grown;
+    FString Error;
+    if (!LDCampGrowth::ScaleBody(Catalog.Get().Parameters, Species, Stage, Grown, Error))
+    {
+        FLDCampCostEstimate Failed;
+        Failed.Error = Error;
+        return Failed;
+    }
+    // The skill pattern's average weight on each swing; a guard's extra health.
+    const auto& Skill = Species.Skill;
+    const int64 DamageBp = Skill.Pattern == ELDMonsterPattern::Enrage
+        ? 10000 + (Stage >= Skill.EvolveStage ? Skill.EvolvedPassiveBp : Skill.PassiveBp)
+        : ((Skill.Every - 1) * 10000 + Skill.RatioBp * Skill.Pulses + (Stage >= Skill.EchoStage ? Skill.EchoRatioBp : 0)) / Skill.Every;
+    Grown.AttackP2 = Grown.AttackP2 / 10000 * DamageBp + Grown.AttackP2 % 10000 * DamageBp / 10000;
+    if (Skill.LowHPHasteBp > 0)
+    {
+        Grown.AttackP2 = Grown.AttackP2 / 10000 * (10000 + Skill.LowHPHasteBp) + Grown.AttackP2 % 10000 * (10000 + Skill.LowHPHasteBp) / 10000;
+    }
+    if (Skill.Pattern == ELDMonsterPattern::Guard) { Grown.HPP2 += Grown.HPP2 / 4; }
+    // The own skills and build scale the basic-only clear, corrected by what the fights so far showed; the tier's expected
+    // camp cards make the members tougher.
+    FLDCampCostInput Scaled = Base;
+    FLDOwnOutput Own;
+    FString OwnError;
+    Scaled.OutputScaleBp = OwnOutput(Self, Catalog, Grown.ResistP2, Own, OwnError) ? Own.ScaleBp() * CorrectionBp / 10000 : 10000;
+    const FLDCampCardExpectation Cards = CampCardExpectation(Catalog.Get(), Species.Tier, Grown.ResistP2);
+    Scaled.ReflectBp = Cards.ReflectBp;
+    Scaled.LeechBp = Cards.LeechBp;
+    Scaled.ExtraMsPerMember = Cards.ExtraMsPerMember;
+    Scaled.AttackSpeedBp = Cards.AttackSpeedBp;
+    Scaled.ChaseResistPerStackBp = Cards.ChaseResistPerStackBp;
+    Scaled.ChaseMaxStacks = Cards.ChaseMaxStacks;
+    return EstimateCampCost(Scaled, Grown, Catalog);
 }
 
 FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input, const FLDDemoMonsterDefinition& Monster,

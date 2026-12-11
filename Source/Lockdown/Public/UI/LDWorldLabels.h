@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "AI/LDCampThreat.h"
 #include "LDWorldLabels.generated.h"
 struct FLDObservedUnitView;
 struct FLDOwnerState;
@@ -10,8 +11,8 @@ class FLDDemoContentSnapshot;
 
 // Overhead labels of currently visible units (APP_SPEC 7). A contender always shows its public roster name in its seat
 // ink, and a camp member its approved display name (only while targeted or under the pointer; the Boss and the dealer
-// always), tinted by its tier (white, blue, violet, gold; the Boss red) with a bar frame of the same colour. Under the
-// name sits a compact health bar (a contender's level badge, a hexagon rimmed in its seat ink, left of it) and above the
+// always) in white (the Boss red). Under the name sits a compact health bar with a hexagon badge left of it: a contender's
+// level rimmed in its seat ink, a camp member's recommended level rimmed and figured in the own verdict (LDCampThreat); above the
 // name the unit's public statuses in one row of marks.
 //
 // One visual language for every world label (S4):
@@ -162,6 +163,8 @@ private:
     // Approved public definitions used only for display names; loaded once per widget like the HUD's.
     TSharedPtr<const FLDDemoContentSnapshot> DisplayContent;
     bool bDisplayContentTried=false;
+    // The own verdict of each camp species and stage (a camp member's level badge colour).
+    mutable FLDCampThreatCache CampThreat;
     mutable LDWorldLabels::FBarTrailState OwnTrail;
     mutable uint32 OwnTrailMatch=0,OwnTrailLife=0;
     mutable TMap<FGuid,LDWorldLabels::FBarTrailState> UnitTrails;

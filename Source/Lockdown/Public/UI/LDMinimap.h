@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "UI/LDControlSettings.h"
+#include "AI/LDCampThreat.h"
 #include "LDMinimap.generated.h"
 struct FLDMinimapStatic;
 
@@ -114,6 +115,8 @@ private:
     // Public terrain raster and owner-local current coverage texture. Units are read from the authorized frame at paint.
     mutable TSharedPtr<FLDMinimapStatic> StaticMap;
     // The mid-field objective's last seen serial and phase, and when it last turned announced or open: its ring flashes once.
+    // The own verdict of each camp tier at the standing stage (the camp diamonds' colour).
+    mutable FLDCampThreatCache CampThreat;
     mutable uint16 ObjectiveFlashKey=0;
     mutable double ObjectiveFlashAt=-1.;
     FVector2D Fraction(const FGeometry& Geometry,const FPointerEvent& Event) const;

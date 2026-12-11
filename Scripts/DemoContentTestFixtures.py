@@ -94,7 +94,7 @@ def content_fixture():
         ("CAMP.ResetArrivalRadiusCm", "cm", 50),
         ("CAMP.ReturnDeadEndSec", "s", 4),
         ("CAMP.GrowthHPRatioPerStage", "ratio", 0.1), ("CAMP.GrowthAttackRatioPerStage", "ratio", 0.05),
-        ("CAMP.GrowthResistPerStage", "points", 1), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", 0.25), ("CAMP.ThornsShare", "ratio", 0.3333), ("CAMP.ClearHealMaxRatio", "ratio", 0.1), ("CAMP.ClearHealFlat", "hp", 20), ("CAMP.ClearOrbRadiusCm", "cm", 95), ("CAMP.ClearMomentum", "momentum", 10), ("CAMP.ClearOrbSec", "s", 15),
+        ("CAMP.GrowthResistPerStage", "points", 1), ("CAMP.GrowthRewardXPRatioPerStage", "ratio", 0.25), ("CAMP.ThornsShare", "ratio", 0.3333), ("CAMP.ThreatRiskyHPLoss", "ratio", 0.4), ("CAMP.ThreatCannotHPLoss", "ratio", 0.8), ("CAMP.ClearHealMaxRatio", "ratio", 0.1), ("CAMP.ClearHealFlat", "hp", 20), ("CAMP.ClearOrbRadiusCm", "cm", 95), ("CAMP.ClearMomentum", "momentum", 10), ("CAMP.ClearOrbSec", "s", 15),
         ("AIRDROP.ExpireSec", "s", 20), ("AIRDROP.AnnounceLeadSec", "s", 10), ("CAMPMARK.RevealSec", "s", 10), ("COMMISSION.MidRewardRatio", "ratio", 0.5),
         ("AIRDROP.PickupRadiusCm", "cm", 150),
         ("FIELD.SpawnSeparationCm", "cm", 2400),
