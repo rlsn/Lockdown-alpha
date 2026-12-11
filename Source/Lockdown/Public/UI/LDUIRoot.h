@@ -98,6 +98,7 @@ public:
     bool PointerOverUI() const;
     void DismissMenu();
     bool IsMenuOpen() const {return bMenuOpen;}
+    bool IsRulesOpen() const;
     // The match's results phase: the HUD result screen owns the page and Back opens no menu over it (like the lobby).
     bool IsResultsPage() const {return bInResults;}
 protected:
@@ -219,10 +220,15 @@ private:
     UPROPERTY() TObjectPtr<UVerticalBox> RulesRows;
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> RulesTabButtons;
     UPROPERTY() TObjectPtr<UDataTable> RulesStyles;
+    // The smaller number styles of the 元素 and 元素反应 tables.
+    UPROPERTY() TObjectPtr<UDataTable> RulesTableStyles;
     float RulesStylesScale = 0.f;
     int32 RulesTab = 0;
     void ToggleRules();
     void ShowRulesTab(int32 Tab);
+    // The 元素 tab as a table (one row per element, its numbers from content) and the 元素反应 tab as a grid (elements on both axes).
+    void ShowElementsTable(const FLDDemoContentDefinitions& Content);
+    void ShowReactionsGrid();
     // 进场片花 (APP_SPEC 7): the screen over a room-to-match start, a results-to-room return and the arrival in a room world.
     // It names the map, the head count and the format, every seat with its real state (connected, loading, ready) and one
     // rotating 怎么玩 line in the current keys; a stopped room says why in one sentence.

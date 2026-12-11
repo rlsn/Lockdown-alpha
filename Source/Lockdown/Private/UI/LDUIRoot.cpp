@@ -70,6 +70,33 @@ namespace
 {
     constexpr int32 MainPanelCount=2;
 
+    // The rules tables' number text (the HUD's formatting: two decimals without trailing zeros); display only.
+    FString RulesDecimal(double Value)
+    {
+        FString Out=FString::Printf(TEXT("%.2f"),Value);
+        while(Out.EndsWith(TEXT("0"))){Out.LeftChopInline(1);}
+        if(Out.EndsWith(TEXT("."))){Out.LeftChopInline(1);}
+        return Out==TEXT("-0")?FString(TEXT("0")):Out;
+    }
+    FString RulesPoints(int64 P2){return RulesDecimal(double(P2)/100.);}
+    FString RulesPercent(int64 Bp){return RulesDecimal(double(Bp)/100.)+TEXT("%");}
+    FString RulesSeconds(int64 Ms){return RulesDecimal(double(Ms)/1000.)+TEXT(" 秒");}
+    FString RulesMeters(const FLDDemoRational& Cm){return Cm.Denominator>0?RulesDecimal(double(Cm.Numerator)/double(Cm.Denominator)/100.):FString(TEXT("?"));}
+    // The five elements in the rules' order (烫 湿 麻 冻 馊): their term and the HUD's element ink.
+    const TCHAR* RulesElementTerm(int32 Element)
+    {
+        const TCHAR* Terms[]={LDTerms::ElementFire,LDTerms::ElementWater,LDTerms::ElementElectric,LDTerms::ElementChill,LDTerms::ElementRot};
+        return Terms[FMath::Clamp(Element,0,4)];
+    }
+    FLinearColor RulesElementInk(int32 Element)
+    {
+        const ELDDemoStatusId Ids[]={ELDDemoStatusId::Burn,ELDDemoStatusId::Wet,ELDDemoStatusId::Electrified,ELDDemoStatusId::Chilled,ELDDemoStatusId::Rotten};
+        FString Glyph;
+        FLinearColor Ink=LDPopup::TextInk;
+        LDWorldLabels::ElementDisc(uint8(Ids[FMath::Clamp(Element,0,4)]),Glyph,Ink);
+        return Ink;
+    }
+
     int32 MainPanelIndex(ELDUIMainPanel Panel)
     {
         const int32 Index=int32(Panel)-int32(ELDUIMainPanel::Choices);
@@ -2426,10 +2453,15 @@ void ULDUIRoot::ShowRulesTab(int32 Tab)
             Name.TextStyle.SetFont(LDPopup::BodyFont(22.f,AppliedTextScale,true));
             RulesStyles->AddRow(TEXT("k"),Name);
         }
+        RulesTableStyles=LDPopup::NumberStyles(this,17.f,LDPopup::TextInk,AppliedTextScale);
         RulesStylesScale=AppliedTextScale;
     }
     RulesRows->ClearChildren();
-    for(const FString& Line:LDHUD::RulesPage(LDHUD::ERulesTab(RulesTab),ResultDefinitions()))
+    // 元素 and 元素反应 are tables that fit the panel without scrolling.
+    const FLDDemoContentDefinitions* Content=ResultDefinitions();
+    if(RulesTab==int32(LDHUD::ERulesTab::Elements)&&Content){ShowElementsTable(*Content);return;}
+    if(RulesTab==int32(LDHUD::ERulesTab::Reactions)){ShowReactionsGrid();return;}
+    for(const FString& Line:LDHUD::RulesPage(LDHUD::ERulesTab(RulesTab),Content))
     {
         FString Markup;
         int32 Split=INDEX_NONE;
@@ -2445,6 +2477,101 @@ void ULDUIRoot::ShowRulesTab(int32 Tab)
         Rich->SetAutoWrapText(true);
         Rich->SetText(FText::FromString(Markup));
         RulesRows->AddChildToVerticalBox(Rich)->SetPadding(FMargin(0,14,0,14));
+        RulesRows->AddChildToVerticalBox(LDPopup::Hairline(WidgetTree,LDPopup::RowRule));
+    }
+}
+
+bool ULDUIRoot::IsRulesOpen() const
+{
+    return RulesPanel&&RulesPanel->IsVisible();
+}
+
+void ULDUIRoot::ShowElementsTable(const FLDDemoContentDefinitions& Content)
+{
+    // One row per element: its name in its colour, what it does, its numbers (content); then R, the reaction base 麻 uses.
+    const FLDDemoContentParameters& P=Content.Parameters;
+    const FLDDemoElementParameters& E=P.Elements;
+    const float Scale=AppliedTextScale;
+    const FString Numbers[]={
+        FString::Printf(TEXT("每层每秒 %s + %s 技能强度，每 %s 一跳；每层持续 %s，最多 %lld 层；技能挂上的前 %lld 层每层每秒至少 %s × 技能伤害"),
+            *RulesPoints(P.BurnPerSecP2),*RulesPercent(P.BurnAPRatioBp),*RulesSeconds(P.BurnTickMs),*RulesSeconds(P.BurnMs),P.BurnMaxStacks,
+            P.BurnMaxStacks,*RulesPercent(E.BurnSkillRatioPerSecBp)),
+        FString::Printf(TEXT("移速降低 %s，持续 %s"),*RulesPercent(P.WetSlowBp),*RulesSeconds(P.WetMs)),
+        FString::Printf(TEXT("每受到 %lld 次直接命中，对自己和 %s 米内其他敌人造成 %s × R；持续 %s"),
+            E.ShockEveryNthHit,*RulesMeters(E.ShockSplashRadiusCm),*RulesPercent(E.ShockRatioBp),*RulesSeconds(E.ShockMs)),
+        FString::Printf(TEXT("攻速降低 %s、移速降低 %s，持续 %s"),*RulesPercent(E.ChillAttackSlowBp),*RulesPercent(E.ChillMoveSlowBp),*RulesSeconds(E.ChillMs)),
+        FString::Printf(TEXT("治疗与护盾降低 %s；每秒 %s + %s 技能强度，每 %s 一跳，持续 %s；技能挂上的每秒至少 %s × 技能伤害"),
+            *RulesPercent(E.RotHealCutBp),*RulesPoints(E.RotPerSecP2),*RulesPercent(E.RotAPRatioPerSecBp),*RulesSeconds(E.RotTickMs),*RulesSeconds(E.RotMs),
+            *RulesPercent(E.RotSkillRatioPerSecBp)),
+        FString::Printf(TEXT("%s + %s ×（等级 − 1）+ %s 技能强度；技能挂上的元素至少 %s × 技能伤害"),
+            *RulesPoints(P.ReactionBaseP2),*RulesPoints(P.ReactionPerLevelP2),*RulesPercent(P.ReactionAPRatioBp),*RulesPercent(E.ElementSkillRatioBp))};
+    const auto AddRow=[this](UWidget* First,UWidget* Second,UWidget* Third,const FMargin& Pad)
+    {
+        auto* RowBox=WidgetTree->ConstructWidget<UHorizontalBox>();
+        auto* FirstWidth=WidgetTree->ConstructWidget<USizeBox>();FirstWidth->SetWidthOverride(64.f);FirstWidth->SetContent(First);
+        auto* SecondWidth=WidgetTree->ConstructWidget<USizeBox>();SecondWidth->SetWidthOverride(180.f);SecondWidth->SetContent(Second);
+        RowBox->AddChildToHorizontalBox(FirstWidth)->SetVerticalAlignment(VAlign_Center);
+        UHorizontalBoxSlot* SecondSlot=RowBox->AddChildToHorizontalBox(SecondWidth);SecondSlot->SetVerticalAlignment(VAlign_Center);SecondSlot->SetPadding(FMargin(0,0,20,0));
+        UHorizontalBoxSlot* ThirdSlot=RowBox->AddChildToHorizontalBox(Third);ThirdSlot->SetVerticalAlignment(VAlign_Center);ThirdSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        RulesRows->AddChildToVerticalBox(RowBox)->SetPadding(Pad);
+    };
+    AddRow(LDPopup::Line(WidgetTree,TEXT("元素"),16.f,LDPopup::Sub,Scale),LDPopup::Line(WidgetTree,TEXT("效果"),16.f,LDPopup::Sub,Scale),
+        LDPopup::Line(WidgetTree,TEXT("数值"),16.f,LDPopup::Sub,Scale),FMargin(0,0,0,6));
+    RulesRows->AddChildToVerticalBox(LDPopup::Hairline(WidgetTree,LDPopup::Divider));
+    for(int32 Index=0;Index<UE_ARRAY_COUNT(Numbers);++Index)
+    {
+        const bool bBase=Index==5;
+        UTextBlock* NameCell=LDPopup::Line(WidgetTree,bBase?FString(TEXT("R")):FString(RulesElementTerm(Index)),22.f,
+            bBase?LDPopup::TextInk:RulesElementInk(Index),Scale,LDUIFonts::ERole::Title);
+        UTextBlock* EffectCell=LDPopup::Line(WidgetTree,bBase?FString(TEXT("反应伤害")):FString(LDTerms::ElementBriefs[Index]),17.f,LDPopup::Soft,Scale,
+            LDUIFonts::ERole::Body,true);
+        URichTextBlock* NumberCell=LDPopup::RichLine(WidgetTree,RulesTableStyles,Numbers[Index]);
+        NumberCell->SetAutoWrapText(true);
+        AddRow(NameCell,EffectCell,NumberCell,FMargin(0,7,0,7));
+        RulesRows->AddChildToVerticalBox(LDPopup::Hairline(WidgetTree,LDPopup::RowRule));
+    }
+}
+
+void ULDUIRoot::ShowReactionsGrid()
+{
+    // The elements on both axes, each pair once (the upper triangle): the reaction's name and one short line of what it does.
+    // ELDCombatReaction numbers by element pair, in the rules' element order.
+    static const uint8 PairReaction[5][5]={{0,1,3,4,5},{1,0,2,7,8},{3,2,0,10,11},{4,7,10,0,13},{5,8,11,13,0}};
+    const float Scale=AppliedTextScale;
+    const auto NewRow=[this](UWidget* Head,const FMargin& Pad)
+    {
+        auto* RowBox=WidgetTree->ConstructWidget<UHorizontalBox>();
+        auto* HeadWidth=WidgetTree->ConstructWidget<USizeBox>();HeadWidth->SetWidthOverride(56.f);
+        if(Head){HeadWidth->SetContent(Head);}
+        RowBox->AddChildToHorizontalBox(HeadWidth)->SetVerticalAlignment(VAlign_Center);
+        RulesRows->AddChildToVerticalBox(RowBox)->SetPadding(Pad);
+        return RowBox;
+    };
+    const auto AddCell=[](UHorizontalBox* RowBox,UWidget* Cell)
+    {
+        UHorizontalBoxSlot* CellSlot=RowBox->AddChildToHorizontalBox(Cell);
+        CellSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));CellSlot->SetVerticalAlignment(VAlign_Center);CellSlot->SetPadding(FMargin(0,0,18,0));
+    };
+    UHorizontalBox* HeadRow=NewRow(nullptr,FMargin(0,0,0,6));
+    for(int32 Column=1;Column<5;++Column)
+    {AddCell(HeadRow,LDPopup::Line(WidgetTree,RulesElementTerm(Column),22.f,RulesElementInk(Column),Scale,LDUIFonts::ERole::Title));}
+    RulesRows->AddChildToVerticalBox(LDPopup::Hairline(WidgetTree,LDPopup::Divider));
+    for(int32 RowIndex=0;RowIndex<4;++RowIndex)
+    {
+        UHorizontalBox* RowBox=NewRow(LDPopup::Line(WidgetTree,RulesElementTerm(RowIndex),22.f,RulesElementInk(RowIndex),Scale,LDUIFonts::ERole::Title),
+            FMargin(0,9,0,9));
+        for(int32 Column=1;Column<5;++Column)
+        {
+            const uint8 Reaction=Column>RowIndex?PairReaction[RowIndex][Column]:0;
+            auto* Cell=WidgetTree->ConstructWidget<UVerticalBox>();
+            if(Reaction>0)
+            {
+                Cell->AddChildToVerticalBox(LDPopup::Line(WidgetTree,LDTerms::ReactionNames[Reaction],20.f,LDPopup::TextInk,Scale,LDUIFonts::ERole::Strong));
+                Cell->AddChildToVerticalBox(LDPopup::Line(WidgetTree,LDTerms::ReactionBriefs[Reaction],16.f,LDPopup::Soft,Scale,LDUIFonts::ERole::Body,true))
+                    ->SetPadding(FMargin(0,2,0,0));
+            }
+            AddCell(RowBox,Cell);
+        }
         RulesRows->AddChildToVerticalBox(LDPopup::Hairline(WidgetTree,LDPopup::RowRule));
     }
 }
