@@ -342,6 +342,7 @@ def parameter_projection(parameters):
         ("AIRDROP.HealMaxHPRatio", "AirdropHealMaxHPBp"), ("AIRDROP.Momentum", "AirdropMomentumP2"),
         ("AIRDROP.MoveSpeedRatio", "AirdropMoveSpeedBp"),
         ("COMBAT.BreachPerStack", "BreachPerStackP2"), ("COMBAT.BreachSec", "BreachMs"),
+        ("COMBAT.BreachResistRatio", "BreachResistRatioBp"), ("STAT.MaxHP.LevelAmpPerLevel", "MaxHPLevelAmpBp"),
         ("COMBAT.BurnPerSec", "BurnPerSecP2"), ("COMBAT.BurnAPRatioPerSec", "BurnAPRatioBp"),
         ("COMBAT.BurnTickSec", "BurnTickMs"), ("COMBAT.BurnSec", "BurnMs"),
         # #198 elements and reactions.
@@ -477,6 +478,8 @@ def parameter_projection(parameters):
     result["Cards"]["RestMechanismOffers"] = parameters["REST.MechanismOffers"]
     result["Cards"]["VocabWeightBp"] = scalar(parameters["CARDS.VocabWeight"])
     result["Cards"]["OfferScoreWeightBp"] = scalar(parameters["CARDS.OfferScoreWeight"])
+    for source, dest in (('SkillScaleStrengthAD', 'SkillScaleStrengthADBp'), ('SkillScaleBrainsAP', 'SkillScaleBrainsAPBp'), ('SkillScalePhysiqueMaxHP', 'SkillScalePhysiqueMaxHPBp'), ('SkillScaleThickSkinResist', 'SkillScaleThickSkinResistBp'), ('SkillScaleAgilityAttackSpeed', 'SkillScaleAgilityP2'), ('BasicScaleStrengthAD', 'BasicScaleStrengthADBp'), ('BasicScaleBrainsAP', 'BasicScaleBrainsAPBp'), ('BasicScalePhysiqueMaxHP', 'BasicScalePhysiqueMaxHPBp'), ('BasicScaleThickSkinResist', 'BasicScaleThickSkinResistBp'), ('BasicScaleAgilityAttackSpeed', 'BasicScaleAgilityP2'), ('MalletHandsShare', 'MalletHandsShareBp')):
+        result["Cards"][dest] = scalar(parameters["CARDS." + source])
     result["Cards"]["IdleCarryMs"] = scalar(parameters["CARDS.IdleCarrySec"])
     o = lambda key: parameters["OBJECTIVE." + key]
     result["Objective"] = {

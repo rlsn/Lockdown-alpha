@@ -137,6 +137,23 @@ struct FLDDemoCardParameters
     UPROPERTY() int32 OfferEveryLevels = 0;
     // #305: the idle time Y22 and K16 may carry into a fight (CARDS.IdleCarrySec); they count nothing else outside one.
     UPROPERTY() int64 IdleCarryMs = 0;
+    // Each distinct build card on a crafted skill adds a term to the skill's base damage by the card's stat
+    // (CARDS.SkillScale*): strength x AD, brains x AP, physique x own max HP, thick skin x own resistance (bp), agility per
+    // +100% attack speed above the base rate (P2).
+    UPROPERTY() int64 SkillScaleStrengthADBp = 0;
+    UPROPERTY() int64 SkillScaleBrainsAPBp = 0;
+    UPROPERTY() int64 SkillScalePhysiqueMaxHPBp = 0;
+    UPROPERTY() int64 SkillScaleThickSkinResistBp = 0;
+    UPROPERTY() int64 SkillScaleAgilityP2 = 0;
+    // Each distinct body card adds the same kind of term to one extra damage instance per landed basic (CARDS.BasicScale*).
+    UPROPERTY() int64 BasicScaleStrengthADBp = 0;
+    UPROPERTY() int64 BasicScaleBrainsAPBp = 0;
+    UPROPERTY() int64 BasicScalePhysiqueMaxHPBp = 0;
+    UPROPERTY() int64 BasicScaleThickSkinResistBp = 0;
+    UPROPERTY() int64 BasicScaleAgilityP2 = 0;
+    // card_heavy_mallet and card_hands_first installed together keep this share of the mallet's convert_ratio and the
+    // extra hit's ratio (CARDS.MalletHandsShare).
+    UPROPERTY() int64 MalletHandsShareBp = 0;
 };
 
 // Spec §3.13 rest shop: SkillSlots skills and CardSlots cards per stock (VocabCardSlots of the cards drawn with VocabWeight for a
@@ -512,6 +529,9 @@ struct FLDDemoContentParameters
     GENERATED_BODY()
 
     UPROPERTY() FLDDemoP2Bounds MaxHP;
+    // A contender's final max HP is multiplied by 1 + this x (level - 1) (STAT.MaxHP.LevelAmpPerLevel); camp members and the
+    // Boss keep their own HP.
+    UPROPERTY() int64 MaxHPLevelAmpBp = 0;
     UPROPERTY() FLDDemoP2Bounds AD;
     UPROPERTY() FLDDemoP2Bounds AP;
     UPROPERTY() FLDDemoP2Bounds Resist;
@@ -701,6 +721,8 @@ struct FLDDemoContentParameters
     // BurnAPRatio x the applier's AP per second per layer (snapshotted per layer), every BurnTickMs from the layer's own
     // application for BurnMs, up to BurnMaxStacks layers (#198). Lifesteal has no cap.
     UPROPERTY() int64 BreachPerStackP2 = 0;
+    // Each breach stack takes max(BreachPerStack, this share of the target's resistance) (COMBAT.BreachResistRatio).
+    UPROPERTY() int64 BreachResistRatioBp = 0;
     UPROPERTY() int64 BreachMaxStacks = 0;
     UPROPERTY() int64 BreachMs = 0;
     UPROPERTY() int64 BurnPerSecP2 = 0;

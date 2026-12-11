@@ -737,7 +737,7 @@ _CARD_MAGNITUDES = {
     "creation_burst": ("ratio", "radius"),
     "share_yield": ("ratio",), "link_line": ("ratio", "hp", "radius", "duration"), "tab": ("duration",),
     "blink_back": ("window",),
-    "chase_steal": ("ratio", "resist"), "element_handoff": ("window",), "juggle": ("ratio",),
+    "chase_steal": ("ratio", "resist_ratio"), "element_handoff": ("window",), "juggle": ("ratio",),
     "bulk_shove": ("distance",), "hp_paid_damage": ("ratio",),
 }
 def _validate_build_card(row, ops, zone_interval):

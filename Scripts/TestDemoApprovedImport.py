@@ -158,7 +158,7 @@ CRAFT_EFFECTS = {
 # #198 five point-bought stats: native id and the bonuses of one point.
 STAT_POINTS = {
     "stat_physique": (27, {"MaxHPFlat": 64, "HPRegenFlat": r(".06")}),
-    "stat_thick_skin": (28, {"ResistFlat": r("4.5")}),
+    "stat_thick_skin": (28, {"ResistFlat": r("3.0")}),
     "stat_strength": (29, {"ADFlat": r("3.6"), "CritChanceBonusRatio": r(".0065")}),
     "stat_brains": (30, {"APFlat": 6, "CooldownHasteFlat": 1, "MomentumRegenFlat": r(".12")}),
     "stat_agility": (31, {"AttackSpeedBonusRatio": r(".045"), "MoveSpeedBonusRatio": r(".006")}),
@@ -280,7 +280,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("MaxHP", "hp", ("860", "125", "1", "20000")),
             ("AD", "points", ("70", "3.2", "0", "2000")),
             ("AP", "points", ("0", None, "0", "3000")),
-            ("Resist", "points", ("18", "2", "0", "1000")),
+            ("Resist", "points", ("18", "1", "0", "1000")),
             ("HPRegen", "hp/s", ("1.60", "0.12", "0", "12")),
         ):
             for suffix, value in zip(("Base", "PerLevel", "Min", "Max"), values):
@@ -409,6 +409,13 @@ class ApprovedDemoData(unittest.TestCase):
             ("AI.RetryPolicy.MaxBackoffSec", "ms", ".50"), ("AI.ExploreRevisitIntervalSec", "ms", "20"),
             ("AI.EngagementBudgetSec", "ms", "40"),
             ("COMBAT.BreachPerStack", "points", "5"), ("COMBAT.BreachSec", "ms", "4"),
+            ("COMBAT.BreachResistRatio", "ratio", ".12"), ("STAT.MaxHP.LevelAmpPerLevel", "ratio", ".07"),
+            ("CARDS.SkillScaleStrengthAD", "ratio", ".3"), ("CARDS.SkillScaleBrainsAP", "ratio", ".3"),
+            ("CARDS.SkillScalePhysiqueMaxHP", "ratio", ".015"), ("CARDS.SkillScaleThickSkinResist", "ratio", ".33"),
+            ("CARDS.SkillScaleAgilityAttackSpeed", "points", "36"), ("CARDS.BasicScaleStrengthAD", "ratio", ".05"),
+            ("CARDS.BasicScaleBrainsAP", "ratio", ".05"), ("CARDS.BasicScalePhysiqueMaxHP", "ratio", ".0025"),
+            ("CARDS.BasicScaleThickSkinResist", "ratio", ".055"), ("CARDS.BasicScaleAgilityAttackSpeed", "points", "6"),
+            ("CARDS.MalletHandsShare", "ratio", ".25"),
             ("COMBAT.BurnPerSec", "points", "4.5"), ("COMBAT.BurnAPRatioPerSec", "ratio", ".03"),
             ("COMBAT.BurnTickSec", "ms", ".5"), ("COMBAT.BurnSec", "ms", "3"),
             ("MILESTONE.StockpileShieldMaxHPRatio", "ratio", ".2"), ("MILESTONE.DamagedMomentumRatio", "ratio", ".75"),
@@ -857,12 +864,12 @@ class ApprovedDemoData(unittest.TestCase):
                          (90, 125, 160, 195, 230, 265, 300, 335, 370, 445, 520, 595, 1170, 1245, 1320))
         self.assertEqual((self.data["progression"]["max_level"], self.data["progression"]["active_slots"]), (16, 3))
         for identity, tier, count, hp, resist, attack, rate, windup, reach, speed, leash, grace, xp, interval in (
-            ("monster_scavenger", "Low", 3, 90, 8, 14, ".80", 350, 150, 192, 900, 3000, 12, 1250),
-            ("monster_rider", "Mid", 2, 210, 14, 28, ".70", 450, 160, 200, 975, 3500, 30, 1429),
-            ("monster_guardian", "High", 2, 315, 20, 50, ".65", 500, 175, 208, 1050, 4000, 48, 1539),
-            ("monster_cook", "Upper", 2, 470, 25, 62, ".60", 500, 175, 208, 1050, 4000, 75, 1667),
-            ("monster_advisor", "Elite", 1, 1350, 30, 126, ".60", 500, 175, 208, 1050, 4000, 225, 1667),
-            ("monster_director", "Ancient", 1, 2100, 40, 182, ".55", 500, 175, 208, 1050, 4000, 405, 1819),
+            ("monster_scavenger", "Low", 3, 270, 8, 14, ".80", 350, 150, 192, 900, 3000, 12, 1250),
+            ("monster_rider", "Mid", 2, 630, 14, 28, ".70", 450, 160, 200, 975, 3500, 30, 1429),
+            ("monster_guardian", "High", 2, 945, 20, 50, ".65", 500, 175, 208, 1050, 4000, 48, 1539),
+            ("monster_cook", "Upper", 2, 1410, 25, 62, ".60", 500, 175, 208, 1050, 4000, 75, 1667),
+            ("monster_advisor", "Elite", 1, 4050, 30, 126, ".60", 500, 175, 208, 1050, 4000, 225, 1667),
+            ("monster_director", "Ancient", 1, 6300, 40, 273, ".55", 500, 175, 208, 1050, 4000, 405, 1819),
         ):
             row = self.catalog.definition(identity)
             self.assertEqual((row["tier"], row["count_per_camp"], row["reward_xp"]), (tier, count, xp))

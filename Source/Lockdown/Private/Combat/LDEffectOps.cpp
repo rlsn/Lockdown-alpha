@@ -556,7 +556,7 @@ namespace LDEffectOpsDetail
         // the holder's own hits, up to Count layers, kept while it stays within RadiusCm or for DurationMs after leaving. A
         // build card's copy marks its host's target for ExtraDurationMs, during which the holder's basics lay the layers.
         {.Op=Op::ChaseSteal, .Key=TEXT("ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::RatioBp},
-        {.Op=Op::ChaseSteal, .Key=TEXT("resist"), .Unit=Points, .Fixed=&D::BaseP2},
+        {.Op=Op::ChaseSteal, .Key=TEXT("resist_ratio"), .Unit=Probability, .Min=1, .Max=10000, .Fixed=&D::ResistRatioBp},
         {.Op=Op::ChaseSteal, .Key=TEXT("max_stacks"), .Unit=Count, .Min=1, .Max=100, .Int=&D::Count},
         {.Op=Op::ChaseSteal, .Key=TEXT("radius"), .Unit=Cm, .Rational=&D::RadiusCm},
         {.Op=Op::ChaseSteal, .Key=TEXT("duration"), .Unit=PositiveSec, .Min=1, .Fixed=&D::DurationMs},

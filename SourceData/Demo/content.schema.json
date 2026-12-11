@@ -24,7 +24,7 @@
     "parameters": {
       "type": "object", "additionalProperties": false,
       "required": [
-        "STAT.MaxHP.Base", "STAT.MaxHP.PerLevel", "STAT.MaxHP.Min", "STAT.MaxHP.Max",
+        "STAT.MaxHP.Base", "STAT.MaxHP.PerLevel", "STAT.MaxHP.Min", "STAT.MaxHP.Max", "STAT.MaxHP.LevelAmpPerLevel",
         "STAT.AD.Base", "STAT.AD.PerLevel", "STAT.AD.Min", "STAT.AD.Max",
         "STAT.AP.Base", "STAT.AP.Min", "STAT.AP.Max",
         "STAT.Resist.Base", "STAT.Resist.PerLevel", "STAT.Resist.Min", "STAT.Resist.Max",
@@ -77,6 +77,7 @@
         "CARDS.CapacityBase", "CARDS.LevelsPerSlot", "CARDS.OfferSize", "CARDS.FreeRerolls", "CARDS.RerollsPerRest",
         "CARDS.VocabWeight", "CARDS.OfferScoreWeight", "CARDS.RerollWeightFade", "CARDS.SkipPoints", "CARDS.IdleCarrySec", "CARDS.OfferEveryLevels",
         "CARDS.SellPoints", "CARDS.HitGrowthContenderProgress", "CARDS.HitGrowthMonsterProgress",
+        "CARDS.SkillScaleStrengthAD", "CARDS.SkillScaleBrainsAP", "CARDS.SkillScalePhysiqueMaxHP", "CARDS.SkillScaleThickSkinResist", "CARDS.SkillScaleAgilityAttackSpeed", "CARDS.BasicScaleStrengthAD", "CARDS.BasicScaleBrainsAP", "CARDS.BasicScalePhysiqueMaxHP", "CARDS.BasicScaleThickSkinResist", "CARDS.BasicScaleAgilityAttackSpeed", "CARDS.MalletHandsShare",
        
         "SHOP.CardSlots", "SHOP.VocabCardSlots", "SHOP.VocabWeight",
         "SHOP.CardPrice", "SHOP.RefreshPrice", "SHOP.RefreshStep", "SHOP.SkillPointPrice",
@@ -99,7 +100,7 @@
         "AI.RetreatHPRatio", "AI.ResumeFarmHPRatio", "AI.HighCampEntryHPRatio", "AI.HighCampReserveHPRatio", "AI.LowCampReserveHPRatio",
         "AI.CaptureReactionBudgetSec", "AI.DecisionIntervalSec", "AI.RetryPolicy.MaxAttempts",
         "AI.RetryPolicy.InitialBackoffSec", "AI.RetryPolicy.MaxBackoffSec", "AI.ExploreRevisitIntervalSec", "AI.EngagementBudgetSec", "AI.LeaderHuntMaxLevelGap", "AI.DodgeChance", "AI.EnemyGroundPathCost", "AI.CardVocabScore", "AI.RecipeScore", "AI.CardSkipChance", "AI.BreakoutChance", "AI.BreakoutCardScore", "AI.XPBonus", "AI.ObjectiveEntryHPRatio", "AI.OrbDetourMissingRatio", "AI.ObjectiveReachCm",
-        "COMBAT.BreachPerStack", "COMBAT.BreachMaxStacks", "COMBAT.BreachSec",
+        "COMBAT.BreachPerStack", "COMBAT.BreachResistRatio", "COMBAT.BreachMaxStacks", "COMBAT.BreachSec",
         "COMBAT.BurnPerSec", "COMBAT.BurnAPRatioPerSec", "COMBAT.BurnTickSec", "COMBAT.BurnSec", "COMBAT.BurnMaxStacks",
         "MILESTONE.StockpileShieldMaxHPRatio", "MILESTONE.DamagedMomentumRatio", "MILESTONE.DamagedMomentumIntervalSec", "MILESTONE.FinisherHPRatio", "MILESTONE.ScoutRefreshSec", "MILESTONE.LeashRegainRatio", "MILESTONE.ReclaimSec", "MILESTONE.LayersCapBaseRatio", "MILESTONE.LayersCapPerResistRatio", "MILESTONE.LayersCapMaxRatio", "MILESTONE.InstallmentSecPerMomentum", "MILESTONE.MileageDistanceCm", "MILESTONE.MileageCooldownCutSec", "MILESTONE.TakeoverSprayRatio", "MILESTONE.HoldShieldMaxHPRatio", "MILESTONE.PickpocketStacks", "MILESTONE.PickpocketWindowSec", "MILESTONE.PickpocketRegrabSec", "MILESTONE.GhostDelaySec",
         "COMBAT.WetSec", "COMBAT.WetSlow", "COMBAT.ReactionBase", "COMBAT.ReactionPerLevel", "COMBAT.ReactionAPRatio", "COMBAT.ReactionLockSec",
@@ -125,6 +126,7 @@
       "properties": {
         "STAT.MaxHP.Base": {"$ref": "#/$defs/hp"}, "STAT.MaxHP.PerLevel": {"$ref": "#/$defs/hp"},
         "STAT.MaxHP.Min": {"$ref": "#/$defs/hp"}, "STAT.MaxHP.Max": {"$ref": "#/$defs/hp"},
+        "STAT.MaxHP.LevelAmpPerLevel": {"$ref": "#/$defs/multiplier"},
         "STAT.AD.Base": {"$ref": "#/$defs/points"}, "STAT.AD.PerLevel": {"$ref": "#/$defs/points"},
         "STAT.AD.Min": {"$ref": "#/$defs/points"}, "STAT.AD.Max": {"$ref": "#/$defs/points"},
         "STAT.AP.Base": {"$ref": "#/$defs/points"},
@@ -237,6 +239,7 @@
         "CARDS.CapacityBase": {"$ref": "#/$defs/positive_count"}, "CARDS.LevelsPerSlot": {"$ref": "#/$defs/positive_count"},
         "CARDS.OfferSize": {"$ref": "#/$defs/positive_count"}, "CARDS.FreeRerolls": {"$ref": "#/$defs/count"},
         "CARDS.RerollsPerRest": {"$ref": "#/$defs/count"},
+        "CARDS.SkillScaleStrengthAD": {"$ref": "#/$defs/multiplier"}, "CARDS.SkillScaleBrainsAP": {"$ref": "#/$defs/multiplier"}, "CARDS.SkillScalePhysiqueMaxHP": {"$ref": "#/$defs/multiplier"}, "CARDS.SkillScaleThickSkinResist": {"$ref": "#/$defs/multiplier"}, "CARDS.SkillScaleAgilityAttackSpeed": {"$ref": "#/$defs/points"}, "CARDS.BasicScaleStrengthAD": {"$ref": "#/$defs/multiplier"}, "CARDS.BasicScaleBrainsAP": {"$ref": "#/$defs/multiplier"}, "CARDS.BasicScalePhysiqueMaxHP": {"$ref": "#/$defs/multiplier"}, "CARDS.BasicScaleThickSkinResist": {"$ref": "#/$defs/multiplier"}, "CARDS.BasicScaleAgilityAttackSpeed": {"$ref": "#/$defs/points"}, "CARDS.MalletHandsShare": {"$ref": "#/$defs/multiplier"},
         "CARDS.VocabWeight": {"$ref": "#/$defs/multiplier"}, "CARDS.OfferScoreWeight": {"$ref": "#/$defs/multiplier"}, "CARDS.RerollWeightFade": {"$ref": "#/$defs/positive_count"}, "DAMAGE.FactorTechCap": {"$ref": "#/$defs/multiplier"},
         "CARDS.SkipPoints": {"$ref": "#/$defs/positive_count"}, "CARDS.SellPoints": {"$ref": "#/$defs/positive_count"}, "CARDS.HitGrowthContenderProgress": {"$ref": "#/$defs/positive_count"}, "CARDS.HitGrowthMonsterProgress": {"$ref": "#/$defs/positive_count"}, "CARDS.OfferEveryLevels": {"$ref": "#/$defs/positive_count"}, "CARDS.IdleCarrySec": {"$ref": "#/$defs/positive_sec"},
        
@@ -315,7 +318,7 @@
         "AI.CardSkipChance": {"$ref": "#/$defs/probability"},
         "AI.ObjectiveEntryHPRatio": {"$ref": "#/$defs/probability"}, "AI.OrbDetourMissingRatio": {"$ref": "#/$defs/probability"}, "AI.ObjectiveReachCm": {"$ref": "#/$defs/cm"},
         "AI.BreakoutCardScore": {"$ref": "#/$defs/positive_count"},
-        "COMBAT.BreachPerStack": {"$ref": "#/$defs/points"}, "COMBAT.BreachMaxStacks": {"$ref": "#/$defs/positive_count"},
+        "COMBAT.BreachPerStack": {"$ref": "#/$defs/points"}, "COMBAT.BreachResistRatio": {"$ref": "#/$defs/multiplier"}, "COMBAT.BreachMaxStacks": {"$ref": "#/$defs/positive_count"},
         "COMBAT.BreachSec": {"$ref": "#/$defs/positive_sec"},
         "COMBAT.BurnPerSec": {"$ref": "#/$defs/points"}, "COMBAT.BurnAPRatioPerSec": {"$ref": "#/$defs/probability"},
         "COMBAT.BurnTickSec": {"$ref": "#/$defs/positive_sec"}, "COMBAT.BurnSec": {"$ref": "#/$defs/positive_sec"},
@@ -714,7 +717,7 @@
         {"type": "object", "additionalProperties": false, "required": ["op", "damage_ratio"], "properties": {"op": {"const": "combo_double"}, "damage_ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "threshold", "step", "ratio"], "properties": {"op": {"const": "overcap_extra_hit"}, "threshold": {"$ref": "#/$defs/attack_rate"}, "step": {"$ref": "#/$defs/attack_rate"}, "ratio": {"$ref": "#/$defs/probability"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ap_ratio"], "properties": {"op": {"const": "basic_ap_rider"}, "ap_ratio": {"$ref": "#/$defs/multiplier"}}},
-        {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "resist", "max_stacks", "radius", "duration"], "properties": {"op": {"const": "chase_steal"}, "ratio": {"$ref": "#/$defs/probability"}, "resist": {"$ref": "#/$defs/points"}, "max_stacks": {"type": "integer", "minimum": 1, "maximum": 100}, "radius": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}, "window": {"$ref": "#/$defs/positive_sec"}}},
+        {"type": "object", "additionalProperties": false, "required": ["op", "ratio", "resist_ratio", "max_stacks", "radius", "duration"], "properties": {"op": {"const": "chase_steal"}, "ratio": {"$ref": "#/$defs/probability"}, "resist_ratio": {"$ref": "#/$defs/probability"}, "max_stacks": {"type": "integer", "minimum": 1, "maximum": 100}, "radius": {"$ref": "#/$defs/cm"}, "duration": {"$ref": "#/$defs/positive_sec"}, "window": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "window"], "properties": {"op": {"const": "element_handoff"}, "window": {"$ref": "#/$defs/positive_sec"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "ratio"], "properties": {"op": {"const": "juggle"}, "ratio": {"$ref": "#/$defs/multiplier"}}},
         {"type": "object", "additionalProperties": false, "required": ["op", "distance", "hp_step", "step_distance", "max_hp_ratio"], "properties": {"op": {"const": "bulk_shove"}, "distance": {"$ref": "#/$defs/cm"}, "hp_step": {"$ref": "#/$defs/hp"}, "step_distance": {"$ref": "#/$defs/cm"}, "max_hp_ratio": {"$ref": "#/$defs/probability"}}},
