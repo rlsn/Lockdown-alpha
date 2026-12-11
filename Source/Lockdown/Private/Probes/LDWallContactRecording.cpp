@@ -120,14 +120,14 @@ struct FLDWallContactRecording
         FScreenshotRequest::RequestScreenshot(Last,false,false);
     }
 };
-static FLDWallContactRecording Capture;
+static FLDWallContactRecording WallContactProbeRecording;
 static FAutoConsoleCommandWithWorld StartWallRecording(TEXT("ld.RecordWallContactProof"),TEXT("Record an offscreen player wall contact proof."),
     FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* W)
     {
-        if (!W || !W->IsGameWorld() || Capture.World.IsValid()
-            || !FParse::Value(FCommandLine::Get(),TEXT("WallProofOutput="),Capture.Output)) { return; }
-        Capture.World=W; IFileManager::Get().MakeDirectory(*Capture.Output,true);
-        FWorldDelegates::OnWorldPostActorTick.AddRaw(&Capture,&FLDWallContactRecording::Tick);
+        if (!W || !W->IsGameWorld() || WallContactProbeRecording.World.IsValid()
+            || !FParse::Value(FCommandLine::Get(),TEXT("WallProofOutput="),WallContactProbeRecording.Output)) { return; }
+        WallContactProbeRecording.World=W; IFileManager::Get().MakeDirectory(*WallContactProbeRecording.Output,true);
+        FWorldDelegates::OnWorldPostActorTick.AddRaw(&WallContactProbeRecording,&FLDWallContactRecording::Tick);
     }));
 }
 #endif
