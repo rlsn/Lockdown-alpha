@@ -2565,8 +2565,11 @@ LDHUD::FStatHoverPreview LDHUD::StatHoverPreview(const FLDDemoStatDefinition& St
             else{Flat+=double(SameAttr.Amount*int64(Step))/100.;}
         }
         double NextVal=FMath::Max(0.,Flat*Ratio);
-        const double Unclamped=NextVal;
         const FLDDemoContentParameters& P=Content.Parameters;
+        // Max HP's level amp (STAT.MaxHP.LevelAmpPerLevel) multiplies the whole sum before the bounds, as the projection does.
+        if(AttrEnum==ELDProjectedAttribute::MaxHP&&Progression&&Progression->Level>1)
+        {NextVal*=1.+double(FMath::Max<int64>(P.MaxHPLevelAmpBp,0))/10000.*double(Progression->Level-1);}
+        const double Unclamped=NextVal;
         auto ClampP2=[&NextVal](const FLDDemoP2Bounds& B){NextVal=FMath::FloorToDouble(NextVal*100.+1e-9)/100.;NextVal=FMath::Clamp(NextVal,double(B.MinP2)/100.,double(B.MaxP2)/100.);};
         switch(AttrEnum)
         {
@@ -5596,18 +5599,21 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
         const EStatSource Kinds[]={EStatSource::Level,EStatSource::Points,EStatSource::Cards,EStatSource::Dev};
         double Flat=HudValue(Terms.Base),Ratio=0.;
         for(const FLDAttributeTerms* Each:Sources){Flat+=HudValue(Each->Flat);Ratio+=HudValue(Each->AdditiveRatio);}
-        const double Unclamped=Flat*(1.+Ratio);
+        // Max HP's level amp (STAT.MaxHP.LevelAmpPerLevel) multiplies the whole sum before the bounds.
+        const double LevelAmp=Place.Attribute==A::MaxHP&&View.Level>1
+            ?1.+double(FMath::Max<int64>(P.MaxHPLevelAmpBp,0))/10000.*double(View.Level-1):1.;
+        const double SegmentSum=Flat*(1.+Ratio),Unclamped=SegmentSum*LevelAmp;
         Row.Permanent=HudValue(Terms.Final);Row.bClamped=Terms.bClamped;
         Row.Segments[int32(EStatSource::Base)]=HudValue(Terms.Base);
         for(int32 Index=0;Index<UE_ARRAY_COUNT(Sources);++Index)
         {Row.Segments[int32(Kinds[Index])]=HudValue(Sources[Index]->Flat)+Flat*HudValue(Sources[Index]->AdditiveRatio);}
         if(Row.bClamped)
         {
-            if(Unclamped>0.){for(int32 Index=0;Index<int32(EStatSource::Temporary);++Index){Row.Segments[Index]*=Row.Permanent/Unclamped;}}
+            if(SegmentSum>0.){for(int32 Index=0;Index<int32(EStatSource::Temporary);++Index){Row.Segments[Index]*=Row.Permanent/SegmentSum;}}
             else{for(double& Each:Row.Segments){Each=0.;}Row.Segments[int32(EStatSource::Base)]=Row.Permanent;}
         }
         // Max HP's level amp (STAT.MaxHP.LevelAmpPerLevel) multiplies the whole sum: its extra is level growth.
-        else if(Place.Attribute==A::MaxHP){Row.Segments[int32(EStatSource::Level)]+=Row.Permanent-Unclamped;}
+        else if(Place.Attribute==A::MaxHP){Row.Segments[int32(EStatSource::Level)]+=Row.Permanent-SegmentSum;}
         const FLDCombatAttributeRowView* Now=Current.FindByPredicate([&Row](const FLDCombatAttributeRowView& Each){return Each.Attribute==Row.Attribute;});
         const FLDDemoRational NowValue=Now&&Now->Final.Denominator>0?Now->Final:Terms.Final;
         Row.Current=HudValue(NowValue);
