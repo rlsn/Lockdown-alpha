@@ -5839,9 +5839,12 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
             Row.Note=TEXT("按这一下打掉的生命回血；护盾挡掉的不算，反伤不回血");
         }
         // 反伤: a direct hit (no burn, tick, settle, rider or reflection) is reflected to its attacker by every Thorns card;
-        // each IronHedgehog card adds its share per point of resistance (only while a Thorns card reflects at all).
+        // the IronHedgehog share per point of resistance counts once, the largest copy (only while a Thorns card reflects at all),
+        // as the combat reflection does (ALDCombatDirector::OnCardHit).
         const TArray<FLDPassiveEffectRef> Thorns=Collect(ELDDemoEffectOp::Thorns),Hedgehogs=Collect(ELDDemoEffectOp::IronHedgehog);
-        const int64 ThornsBp=SumBp(Thorns),PerPointBp=SumBp(Hedgehogs);
+        const FLDPassiveEffectRef* Hedgehog=nullptr;
+        for(const FLDPassiveEffectRef& Ref:Hedgehogs){if(!Hedgehog||Ref.Effect.RatioBp>Hedgehog->Effect.RatioBp){Hedgehog=&Ref;}}
+        const int64 ThornsBp=SumBp(Thorns),PerPointBp=Hedgehog?FMath::Max<int64>(Hedgehog->Effect.RatioBp,0):0;
         if(ThornsBp>0)
         {
             const int64 ResistPoints=FMath::Max<int64>(Projection.Final.ResistP2,0)/100;
@@ -5854,8 +5857,8 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
                     LDTerms::Resist,LDTerms::Resist,ResistPoints);
             }
             for(const FLDPassiveEffectRef& Ref:Thorns){Row.Steps.Add({EStatSource::Cards,CardName(Ref),TEXT("+")+HudPercent(Ref.Effect.RatioBp)});}
-            for(const FLDPassiveEffectRef& Ref:Hedgehogs)
-            {Row.Steps.Add({EStatSource::Cards,FString::Printf(TEXT("%s（每点%s）"),*CardName(Ref),LDTerms::Resist),TEXT("+")+HudPercent(Ref.Effect.RatioBp)});}
+            if(Hedgehog)
+            {Row.Steps.Add({EStatSource::Cards,FString::Printf(TEXT("%s（每点%s，多张只算一次）"),*CardName(*Hedgehog),LDTerms::Resist),TEXT("+")+HudPercent(PerPointBp)});}
             Row.Note=TEXT("按受到的直接伤害反给出手的人；持续伤害和反伤不再反");
         }
     }
