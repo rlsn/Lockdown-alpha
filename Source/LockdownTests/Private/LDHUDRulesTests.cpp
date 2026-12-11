@@ -4393,7 +4393,7 @@ bool FLDHUDSkillBreakdownTest::RunTest(const FString& Parameters)
     const TArray<FName> Cards=LDHUD::InstalledBuildCards(Build,SkillId,&Content);
     const int64 Compiled=LDHUD::CraftDescription(Content,*Ability,Stats,Cards).Numbers.DamageP2;
     TestEqual(TEXT("Without conditional multipliers the total is the compiled release's damage"),Plain.TotalP2,Compiled);
-    TestEqual(TEXT("The rows add up to the total"),RowsSum(Plain),Plain.TotalP2);
+    TestEqual(TEXT("The rows shown add up to the total shown"),RowsSum(Plain),(Plain.TotalP2+99)/100*100);
     TestTrue(TEXT("The skill row leads and the card term follows"),Plain.Rows.Num()>=2&&Plain.Rows[0].Kind==LDHUD::EBreakdownKind::Skill
         &&Plain.Rows[1].Kind==LDHUD::EBreakdownKind::CardTerm&&Plain.Rows[1].AmountP2>0);
     TestFalse(TEXT("No multiplier row without a multiplier card"),Plain.Rows.ContainsByPredicate([](const LDHUD::FBreakdownRow& Row)
@@ -4404,7 +4404,7 @@ bool FLDHUDSkillBreakdownTest::RunTest(const FString& Parameters)
     Own.Entries={Entry};
     const LDHUD::FDamageBreakdown Grown=LDHUD::SkillDamageBreakdown(Content,Build,SkillId,Stats,&Own);
     if(!TestTrue(TEXT("The multiplied build has a breakdown"),Grown.bValid)){return false;}
-    TestEqual(TEXT("The multiplied rows add up to the total"),RowsSum(Grown),Grown.TotalP2);
+    TestEqual(TEXT("The multiplied rows shown add up to the total shown"),RowsSum(Grown),(Grown.TotalP2+99)/100*100);
     const LDHUD::FBreakdownRow* Practice=Grown.Rows.FindByPredicate([](const LDHUD::FBreakdownRow& Row){return Row.Card==FName(TEXT("card_practice"));});
     TestTrue(TEXT("Practice multiplies at its current stacks"),Practice&&Practice->Kind==LDHUD::EBreakdownKind::Multiplier&&Practice->FactorBp==16600
         &&Practice->AmountP2>0);

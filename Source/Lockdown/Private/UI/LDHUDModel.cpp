@@ -3801,7 +3801,14 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
             const int64 Delta=(Whole-CardTerm)-(Less-Term(Without,WithoutPackage));
             Given+=Delta;
             Last=Out.Rows.Num();
-            AddRow(EBreakdownKind::CardDamage,Card,Name(Card),10000,Delta,FString());
+            // The card's own damage formula, read like the skill's row.
+            FString Formula;
+            for(const FLDDemoEffectDefinition& Effect:Definition->Effects)
+            {
+                const ELDDemoEffectOp Op=Effect.GetOp();
+                if(Op==ELDDemoEffectOp::Damage||Op==ELDDemoEffectOp::HpDamage||Op==ELDDemoEffectOp::ShieldDamage){Formula=HudScaling(Effect);Formula.RemoveFromStart(TEXT("0 + "));break;}
+            }
+            AddRow(EBreakdownKind::CardDamage,Card,Name(Card),10000,Delta,Formula);
         }
         if(Rest!=Given)
         {
@@ -3940,6 +3947,19 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
     }
     if(Applies(ELDDemoEffectOp::Electrify)&&Applies(ELDDemoEffectOp::Chill)&&P.Elements.ShatterSkillDamageBp>0)
     {AddRow(EBreakdownKind::Range,NAME_None,TEXT("碎冰"),10000+P.Elements.ShatterSkillDamageBp,0,TEXT("目标碎冰时"));}
+    // Rows show whole points (DamageText rounds up): each row takes the rounded running sum less the rounded sum before it,
+    // so the rows shown add up to the total shown exactly.
+    {
+        int64 Sum=0,Shown=0;
+        for(FBreakdownRow& Row:Out.Rows)
+        {
+            if(Row.Kind==EBreakdownKind::Range){continue;}
+            Sum+=Row.AmountP2;
+            const int64 Up=HudWholePoints(Sum,true);
+            Row.AmountP2=(Up-Shown)*100;
+            Shown=Up;
+        }
+    }
     Out.TotalP2=Total;
     Out.bValid=true;
     return Out;
