@@ -37,7 +37,8 @@ namespace LDBroadcastPaint
     LOCKDOWN_API UTexture2D* SeatAvatar(int32 Seat);
 
     // A bar: a dark track, a white damage trail, the fill, an optional shield run after the fill, thin cuts every Segment
-    // (a fraction of the track; 0 = none) and a notch at Notch (0..1, <0 = none) standing above and below the track.
+    // (a fraction of the track; 0 = none) with heavier ones every HeavySegment, threshold lines, and a notch at Notch (0..1,
+    // <0 = none) standing above and below the track.
     struct FBar
     {
         float Fraction=0.f;
@@ -47,6 +48,10 @@ namespace LDBroadcastPaint
         FLinearColor Track=FLinearColor(0.f,0.f,0.f,.6f);
         FLinearColor ShieldInk=FLinearColor(FColor(0x00,0xC7,0xFF));
         float Segment=0.f;
+        // A heavier cut every HeavySegment (a multiple of Segment; 0 = none), LoL-style.
+        float HeavySegment=0.f;
+        // Threshold lines across the bar (0..1): dark where the fill has passed them, light where it has not yet.
+        TArray<float,TInlineAllocator<4>> Thresholds;
         float Notch=-1.f;
         FLinearColor NotchInk=FLinearColor::White;
         bool bLean=true;

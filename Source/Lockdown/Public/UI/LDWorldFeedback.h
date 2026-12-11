@@ -20,13 +20,15 @@ class ALDGameState;
 // never predicts, extrapolates or changes a gameplay value.
 namespace LDWorldFeedback
 {
-    // DealtConfirm: the own receipt of a hit the own body landed (LDHitFeel), shown as a short word in front of it.
+    // DealtConfirm: the own receipt of a hit the own body landed (LDHitFeel), shown as a short word in front of it when it
+    // broke a shield, crit or killed (an ordinary hit has no word).
     // ChainEnd (#305): the end of one of the own body's counted chains (Amount = its steps), a word over the own body.
     // Resisted (ST-01): a hard control or push on a body (own or visible) cut short or refused by diminishing returns, the
-    // control budget or steadiness; the word "抵抗" over it.
-    // ST-02: Immune, a hostile hit on a body (own or visible) nullified by respawn protection ("免疫"); Absorbed, a new
-    // visible hit on a unit that its shield took whole, so no damage number shows ("吸收"; the public shield bar is
-    // quantized, so no amount). CB-05: Missed, the own basic that lost sight of its target during the windup ("未命中").
+    // control budget or steadiness ("抵抗"). ST-02: Immune, a hostile hit on a body (own or visible) nullified by respawn
+    // protection ("免疫"). Both show as a tag beside the body's bar (ULDWorldLabels), never as a float; UnitCast likewise
+    // reads as its caster's read bar there.
+    // ST-02: Absorbed, a new visible hit on a unit that its shield took whole, so no damage number shows ("吸收"; the
+    // public shield bar is quantized, so no amount). CB-05: Missed, the own basic that lost sight of its target during the windup ("未命中").
     // CB-02: DashStopped, the own dash clamped to no distance by an enemy right ahead. CB-06: Relocated, a visible body the
     // server moved off stuck ground ("脱困").
     enum class EKind : uint8 { DamageTaken, Heal, ShieldGain, ShieldAbsorbed, UnitDamage, UnitHeal, Experience, LevelUp, Kill, UnitCast, DealtConfirm,
@@ -43,7 +45,10 @@ namespace LDWorldFeedback
         FString Name;              // Kill: the victim's public roster name; UnitCast: the cast's display name; LevelUp: the
                                    // components it granted (#198 B), joined; empty when unknown or none
         double SampledAtServerSec=0; // UnitDamage/UnitHeal: SampledAtServerSec of the frame that showed the change
-        uint8 HitFlags=0;          // DealtConfirm: the receipt's LDObservation::EHitFlags
+        uint8 HitFlags=0;          // DealtConfirm: the receipt's LDObservation::EHitFlags; UnitDamage: the unit's new hit's
+        int64 HitAtMs=0;           // UnitDamage/Absorbed: the authority instant of the unit's new hit in that frame; 0 none
+        FGuid HitId;               // UnitDamage/Absorbed: that new hit's observer-scoped id (RecentHitId); none without one
+        uint32 PeriodicSource=0;   // DamageTaken: the opaque source key of damage-over-time ticks (0: any other loss)
         int32 Tier=0;              // DamageTaken/UnitDamage: DamageTier of the hit against the body's max HP
         uint8 Element=0;           // UnitReaction: the element that set it off (ELDCombatElement), its ink
     };
@@ -96,6 +101,15 @@ namespace LDWorldFeedback
     public:
         // Same freshness as the HUD kill feed: an own kill already older when first seen is marked seen silently.
         static constexpr int64 KillNoticeFreshMs=6000;
+        // Whether the own body landed a confirmed hit (its owner receipt, LastDealtAtMs) at the authority instant AtMs,
+        // within DealtToleranceMs: a visible unit's hit at that instant is the own. The receipt never names its target,
+        // so the instant is the link; the newest DealtHistory receipts are kept.
+        bool DealtAt(int64 AtMs) const;
+        static constexpr int64 DealtToleranceMs=2;
+        static constexpr int32 DealtHistory=32;
+        // Whether the visible unit's hit (its Handle and observer-scoped RecentHitId) is a damage-over-time tick the own body
+        // dealt: one of the owner-only periodic receipts (FLDCombatCueFacts::PeriodicDealtIds) scoped to that handle.
+        bool PeriodicDealtOn(const FGuid& Handle,const FGuid& ScopedId) const;
         void Observe(const FSample& Sample,TArray<FEvent>& Out);
         // Observation paused (the layer was hidden): body and unit baselines prime again, so changes made while nobody
         // watched never read as one fresh hit. Rewards, levels and kills keep their baselines.
@@ -142,6 +156,10 @@ namespace LDWorldFeedback
         int64 MissAtMs=0;          // the own body's last missed basic of the baseline (Cues.LastMissAtMs, CB-05)
         int64 DashStoppedAtMs=0;   // the own body's last dash clamped to nothing of the baseline (Cues.LastDashStoppedAtMs, CB-02)
         int64 RecoveryPackAtMs=0;
+        TArray<int64> DealtInstants;  // the own receipts seen this match, newest last (DealtAt)
+        TArray<FGuid> PeriodicDealt;  // the own periodic receipts seen this match, newest last (PeriodicDealtOn)
+        uint32 PeriodicDealtSerial=0; // the dealt ring's serial already read
+        uint32 PeriodicTakenSerial=0; // the taken ring's serial already read
         bool bChains=false;        // the chain ends of this match are primed
         uint64 ChainSerial=0;      // the newest own chain end already told
         bool bGrowth=false;
@@ -160,6 +178,14 @@ namespace LDWorldFeedback
     // LDTerms::UnknownVictim),
     LOCKDOWN_API FString Text(const FEvent& Event);
     LOCKDOWN_API FString ReactionText(const FEvent& Event,bool bFirstMatch,uint16& SeenReactions);
+    // A reaction's merged line on one target: its name, then " ×N" from the second on ("发酵", "发酵 ×3").
+    LOCKDOWN_API FString ReactionCountText(const FString& Name,int32 Count);
+    // Damage numbers float only for the own body's damage: what it took (red) and what it dealt (warm white; a critical
+    // hit gold). A visible unit's drop is the own when its new hit's instant is an own hit receipt (FTracker::DealtAt), or
+    // its hit is an own damage-over-time tick (FTracker::PeriodicDealtOn); such ticks roll into one growing number per
+    // target while each lands within RollingMergeSeconds of the last, and so do the ticks the own body takes, per source.
+    // Other units hurting each other float nothing: their bars' trails show it.
+    inline constexpr double RollingMergeSeconds=.6;
     // A visible unit's number waits for the relay's presentation clock to reach the frame that produced it, so it shows
     // with the proxy's delayed hit pose. It is released once the clock reaches its stamp, at once without a clock and
     // after UnitHoldMaxSeconds of local time at most; it is dropped as soon as its unit is no longer presented.
@@ -187,6 +213,11 @@ namespace LDWorldFeedback
         int32 Lane=0;
         // UI-18: the step off the HUD chrome once one was needed; kept for the float's life so it never jumps sides.
         mutable FVector2D ChromeStep=FVector2D::ZeroVector;
+        // A rolling damage-over-time number: when it last grew (RollingMergeSeconds counts from there).
+        bool bRolling=false;
+        double LastAddAt=0;
+        // A reaction's count on its target (ReactionCountText).
+        int32 Count=1;
     };
 }
 

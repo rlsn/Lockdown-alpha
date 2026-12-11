@@ -1187,7 +1187,10 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     :Site.Kind==FLDMinimapStatic::ESite::EliteCamp?ELDDemoCampTier::Elite:Site.Kind==FLDMinimapStatic::ESite::AncientCamp?ELDDemoCampTier::Ancient
                     :ELDDemoCampTier::Low;
                 const ELDCampThreat SiteVerdict=bThreat?CampThreat.TierVerdict(ShownTier,SiteStage):ELDCampThreat::Unknown;
-                const FLinearColor CampInk=SiteVerdict==ELDCampThreat::Unknown?LDHUDStyle::CampBandInk(0):LDCampThreat::Ink(SiteVerdict);
+                // One step dimmer than the verdict ink, so the own marker and the contenders stand above the camps.
+                const FLinearColor CampVerdictInk=SiteVerdict==ELDCampThreat::Unknown?LDHUDStyle::CampBandInk(0):LDCampThreat::Ink(SiteVerdict);
+                const FLinearColor CampInk(CampVerdictInk.R*LDHUDStyle::MinimapCampShade,CampVerdictInk.G*LDHUDStyle::MinimapCampShade,
+                    CampVerdictInk.B*LDHUDStyle::MinimapCampShade,CampVerdictInk.A);
                 if (Frame && !Site.CampId.IsNone() && Frame->WitnessedEmptyCamps.Contains(Site.CampId))
                 {
                     Named(At,SiteRadius,SiteName+TEXT(" · 已清空"));
@@ -1441,20 +1444,20 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                 Box(7, At - FVector2f(1.f, 3.5f), FVector2f(2.f, 7.f), Green);
             }
             // Currently visible units only, where their world proxy is presented (the frame sample until it is placed), so
-            // they glide with the world instead of jumping per frame: contenders in their identity tint, camp members amber.
+            // they glide with the world instead of jumping per frame: contenders as seat-ink dots, camp members amber.
             const ALDGameState* PublicState=GetWorld()?GetWorld()->GetGameState<ALDGameState>():nullptr;
             for(const FLDObservedUnitView& Unit:Frame->Units)
             {
                 FVector Presented=FVector::ZeroVector;const FVector2f At=Spot(Relay->ReadPresentedLocation(Unit.Handle,Unit.ObservationEpoch,Presented)?Presented:FVector(Unit.FeetCm));
                 if(Unit.Kind==ELDObservedUnitKind::Contender)
                 {
-                    // A seat chip in the seat ink (too small for the avatar).
+                    // A dot in the seat ink inside a dark outline and a white edge, so it reads over any ground and camp.
                     int32 Seat=PublicState?LDHUD::SeatOf(PublicState->DemoLobby,Unit.ContenderId):INDEX_NONE;
                     if(Seat==INDEX_NONE){Seat=Unit.Presentation;}
-                    const FBox2D Plate(FVector2D(At)-FVector2D(9.,7.),FVector2D(At)+FVector2D(9.,7.));
-                    LDBroadcastPaint::FillSlab(LDUIPaint::FContext(E,Base+8,G),Base+8,FBox2D(Plate.Min-FVector2D(1.5,1.5),Plate.Max+FVector2D(1.5,1.5)),Ink);
-                    LDBroadcastPaint::FillSlab(LDUIPaint::FContext(E,Base+9,G),Base+9,Plate,Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Raised);
-                    Named(At,9.f,PublicState?LDHUD::ObservedContenderName(PublicState->DemoLobby,Unit.ContenderId):FString());
+                    Disc(8,At,21.f,FLinearColor::White);
+                    Disc(9,At,18.f,LDBroadcast::Ink);
+                    Disc(10,At,13.f,Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Raised);
+                    Named(At,10.f,PublicState?LDHUD::ObservedContenderName(PublicState->DemoLobby,Unit.ContenderId):FString());
                 }
                 // P6 spec §11.3: the second-hand dealer, a green diamond with a pale core.
                 else if(Unit.Kind==ELDObservedUnitKind::CampMember&&Unit.bPeddler)
@@ -1465,15 +1468,22 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
         }
         if(const APawn* Body=bAlive?PC->GetPawn():nullptr)
         {
-            // Own living body as an arrow along its facing (straight up in 跟随角色朝向).
+            // Own living body: the largest mark, an orange arrow along its facing (straight up in 跟随角色朝向) inside a white
+            // ring on a faint orange disc, so it is found first among the camps and contenders.
             const FVector2f At=Spot(Body->GetActorLocation());const FVector Facing=Body->GetActorForwardVector();
             FVector2f Ahead=FVector2f(float(Facing.X*View.Right.X+Facing.Y*View.Right.Y),float(-(Facing.X*View.Forward.X+Facing.Y*View.Forward.Y))).GetSafeNormal();
             if(Ahead.IsNearlyZero()){Ahead=FVector2f(0.f,-1.f);}
             const FVector2f Across(-Ahead.Y,Ahead.X);
-            const TArray<FVector2f> Arrow={At+Ahead*7.f,At-Ahead*5.f+Across*5.f,At-Ahead*2.f,At-Ahead*5.f-Across*5.f};
-            MinimapScanRuns(Arrow,[&Box](float X,float Y,float Width){Box(10,FVector2f(X,Y),FVector2f(Width,1.f),LDBroadcast::Orange);});
-            TArray<FVector2f> Rim=Arrow;Rim.Add(Arrow[0]);Lines(11,Rim,Ink,1.f);
-            Named(At,8.f,TEXT("你"));
+            Disc(10,At,24.f,LDBroadcast::Orange.CopyWithNewOpacity(.25f));
+            {
+                TArray<FVector2f> Ring;
+                for(int32 Step=0;Step<=24;++Step){const float Angle=float(UE_DOUBLE_TWO_PI*Step/24.);Ring.Add(At+FVector2f(FMath::Cos(Angle),FMath::Sin(Angle))*12.f);}
+                Lines(11,Ring,FLinearColor::White,2.f);
+            }
+            const TArray<FVector2f> Arrow={At+Ahead*10.f,At-Ahead*8.f+Across*8.f,At-Ahead*3.5f,At-Ahead*8.f-Across*8.f};
+            MinimapScanRuns(Arrow,[&Box](float X,float Y,float Width){Box(12,FVector2f(X,Y),FVector2f(Width,1.f),LDBroadcast::Orange);});
+            TArray<FVector2f> Rim=Arrow;Rim.Add(Arrow[0]);Lines(13,Rim,Ink,1.f);
+            Named(At,13.f,TEXT("你"));
         }
         // Actual camera's footprint on Z = OwnFootZ (0 when dead/bodiless) so elevated terrain adds zero parallax offset.
         int32 W=0,H=0;PC->GetViewportSize(W,H);TArray<FVector2f> Footprint;

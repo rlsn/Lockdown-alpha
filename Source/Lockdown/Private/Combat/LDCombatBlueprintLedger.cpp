@@ -185,6 +185,8 @@ void ALDCombatDirector::RecapHitCommitted(const FLDCombatHit& Hit, FLDBodyCombat
     FLDDamageLine Line;
     Line.Source=Hit.Source;
     Line.DamageP2=Damage.DamageP2;
+    Line.Ground=Hit.GroundKind;
+    Line.bBurn=Hit.bBurnTick;
     // Reaction damage keeps its rule chain: an Overload splash consumed nothing on this body; a setter that is not a single
     // contender stays unnamed (LockDeath further hides setters the victim cannot read).
     if (Hit.ReactionKind!=ELDCombatReaction::None)

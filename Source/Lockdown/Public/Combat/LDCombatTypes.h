@@ -50,11 +50,15 @@ struct FLDDamageLine
     UPROPERTY() FGuid Setter;
     UPROPERTY() uint8 Consumed = 0;
     UPROPERTY() uint8 Reaction = 0;
+    // The environment cause when no skill names it: the ground state (ELDGroundStateKind) a ground tick or methane blast came
+    // from, and a burn tick. The death recap names these instead of a bare 'other source'.
+    UPROPERTY() uint8 Ground = 0;
+    UPROPERTY() bool bBurn = false;
     bool SameAttacker(const FLDDamageLine& Other) const { return Contender == Other.Contender && MonsterId == Other.MonsterId; }
     bool SameKey(const FLDDamageLine& Other) const
     {
         return SameAttacker(Other) && Source == Other.Source && Setter == Other.Setter && Consumed == Other.Consumed
-            && Reaction == Other.Reaction;
+            && Reaction == Other.Reaction && Ground == Other.Ground && bBurn == Other.bBurn;
     }
 };
 
@@ -580,6 +584,18 @@ struct FLDCombatCueFacts
     UPROPERTY() int64 LastDealtAtMs=0;               // 0 = nothing landed in this life
     UPROPERTY() uint8 LastDealtLook=0;               // ELDObservedHitLook
     UPROPERTY() uint8 LastDealtFlags=0;              // LDObservation::EHitFlags
+    // Owner-only receipts of damage over time (burn ticks, periodic pulses), which never stamp the receipt above. Each is a
+    // ring of LDCombatCues::PeriodicSlots rows written at Serial % slots (Serial counts every row of this life), so a
+    // replication carries only the rows that changed.
+    // Dealt: the raw hit id of each tick this life dealt; the owner's client matches LDObservation::ScopedHitId(its
+    // handle, id) against a visible unit's RecentHitId. It never names or locates the target.
+    UPROPERTY() TArray<FGuid> PeriodicDealtIds;
+    UPROPERTY() uint32 PeriodicDealtSerial=0;
+    // Taken: the HP each tick on this body took, by an opaque source key (LDCombatCues::PeriodicSourceKey, salted with
+    // this life's identity, which the client never sees): it groups ticks by source without naming the source.
+    UPROPERTY() TArray<uint32> PeriodicTakenSources;
+    UPROPERTY() TArray<int32> PeriodicTakenP2;
+    UPROPERTY() uint32 PeriodicTakenSerial=0;
     // Owner-only timestamp of the last tactical world pickup (slipper drop or recovery orb) in this life.
     UPROPERTY() int64 LastPickupAtMs=0;
     UPROPERTY() int64 LastRecoveryPackAtMs=0;

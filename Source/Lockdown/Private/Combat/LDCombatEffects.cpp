@@ -612,6 +612,18 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         }
         // Committed positive damage (absorbed included) is the owner's assist contribution; controls record in CommitControl.
         if (Damage.DamageP2>0) { RecordAssistContribution(*Body,Hit.CreditOwner,NowMs); }
+        // Damage over time never stamps the hit receipt: its owner-only receipts let the source's client tell its own ticks
+        // on a visible unit, and a struck contender's client add up the ticks it takes by source (LDCombatCues).
+        if (Hit.bPeriodic || Hit.bBurnTick)
+        {
+            if (Source && Damage.DamageP2>0)
+            {
+                LDCombatCues::PushPeriodicDealt(Source->Cues,Hit.HitId);
+                MarkViewChanged(Source->Victim.EntityId);
+            }
+            if (Damage.HPLostP2>0 && Body->Victim.Kind==ELDVictimKind::Contender)
+            { LDCombatCues::PushPeriodicTaken(Body->Cues,LDCombatCues::PeriodicSourceKey(Hit.SourceEntity,Body->Identity),Damage.HPLostP2); }
+        }
     }
     // ST-02: a hostile hit that respawn protection nullified shows "免疫" on the body instead of nothing.
     else if (bProtected && Hit.SourceEntity!=Body->Victim.EntityId && !Hit.bSilent && !Hit.bPeriodic)

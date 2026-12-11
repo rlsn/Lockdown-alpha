@@ -4077,9 +4077,17 @@ void ULDWorkshop::PaintClosed(FPainter& P) const
 {
     const FLayout& L=Layout;
     const float U=L.U,F=L.F;
-    // The chip: ◆N on orange and the stat key on white while points wait, then the banked batches' count on ink and, where the
-    // build can change (a rest, the death wait), the page key on white.
+    // The chip: ◆N on orange with the stat key outlined on it while points wait (actionable, so orange), then the banked
+    // batches' count and, where the build can change (a rest, the death wait), the page key outlined, on a dark base (combat
+    // HUD review §4: the hint blocks no longer outshine the bar).
     const FString BuildKey=BuildKeyChip();
+    const FLinearColor DarkBase=FLinearColor(FColor(0x22,0x25,0x2C)).CopyWithNewOpacity(.92f);
+    const auto OutlinedKey=[&P](const FBox2D& Cell,const FString& Key,const FSlateFontInfo& Font,const FLinearColor& Ink,float Inset,float Rule)
+    {
+        const FBox2D Cap(Cell.Min+FVector2D(Inset*.3f,Inset),Cell.Max-FVector2D(Inset*.3f,Inset));
+        Frame(P,Cap,Rule,Ink.CopyWithNewOpacity(.75f));
+        P.Text(Key,Cap.GetCenter(),Font,Ink.CopyWithNewOpacity(.75f),FVector2D(.5,.5));
+    };
     if(L.Chip.bIsValid&&(Ring.Unspent>0||!Ring.Batches.IsEmpty()||!BuildKey.IsEmpty()))
     {
         const bool bHot=Focus().Kind==EHit::Chip;
@@ -4096,8 +4104,8 @@ void ULDWorkshop::PaintClosed(FPainter& P) const
             const FString Key=RingKeyLabel(Latest.StatKey);
             const FSlateFontInfo KeyFont=Face(EFace::Bold,20.f,F);
             const float KW=16.f*F+WidthOf(Key,KeyFont);
-            P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+KW,Bottom))),LDBroadcast::White);
-            P.Text(Key,FVector2D(X+KW*.5f,Y),KeyFont,LDBroadcast::Ink,FVector2D(.5,.5));
+            P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+KW,Bottom))),LDBroadcast::Orange);
+            OutlinedKey(FBox2D(FVector2D(X,Top),FVector2D(X+KW,Bottom)),Key,KeyFont,LDBroadcast::Ink,9.f*U,1.5f*U);
             X+=KW;
         }
         if(!Ring.Batches.IsEmpty())
@@ -4105,7 +4113,7 @@ void ULDWorkshop::PaintClosed(FPainter& P) const
             const FString Count=FString::FromInt(Ring.Batches.Num());
             const FSlateFontInfo Big=Face(EFace::Figure,30.f,F);
             const float W=36.f*F+22.f*F+WidthOf(Count,Big);
-            P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+W,Bottom))),LDBroadcast::Ink.CopyWithNewOpacity(.9f));
+            P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+W,Bottom))),DarkBase);
             PaintIcon(P,EIcon::Stack,FVector2D(X+14.f*F,Y-11.f*F),22.f*F,LDBroadcast::White);
             P.Text(Count,FVector2D(X+44.f*F,Y),Big,LDBroadcast::White,FVector2D(0.,.5));
             X+=W;
@@ -4114,8 +4122,8 @@ void ULDWorkshop::PaintClosed(FPainter& P) const
         {
             const FSlateFontInfo KeyFont=Face(EFace::Bold,20.f,F);
             const float KW=20.f*F+WidthOf(BuildKey,KeyFont);
-            P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+KW,Bottom))),LDBroadcast::White);
-            P.Text(BuildKey,FVector2D(X+KW*.5f,Y),KeyFont,LDBroadcast::Ink,FVector2D(.5,.5));
+            P.Fill(RectOf(FBox2D(FVector2D(X,Top),FVector2D(X+KW,Bottom))),DarkBase);
+            OutlinedKey(FBox2D(FVector2D(X,Top),FVector2D(X+KW,Bottom)),BuildKey,KeyFont,LDBroadcast::White,9.f*U,1.5f*U);
         }
         if(bHot){P.Fill(RectOf(FBox2D(FVector2D(L.Chip.Min.X,Bottom-3.f*U),FVector2D(L.Chip.Max.X,Bottom))),LDBroadcast::White);}
     }

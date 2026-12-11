@@ -178,6 +178,7 @@ bool ALDCombatDirector::ConvertGroundAt(const FVector& Foot, ELDCombatElement In
                 FLDCombatHit Burst=GroundHit(Applier,Ref,Amount);
                 Burst.bPeriodic=false;
                 Burst.ReactionKind=ELDCombatReaction::Methane;
+                Burst.GroundKind=uint8(Before.Kind);
                 PendingHits.Add(MoveTemp(Burst));
             }
         }
@@ -250,6 +251,7 @@ bool ALDCombatDirector::AdvanceGround(int64 NowMs, FString& Error)
             {
             case ELDGroundStateKind::Field:
                 PendingHits.Add(GroundHit(Ground.Owner,Ref,LDCombatElements::ScaledP2(R,Terms.FieldRatioBp)));
+                PendingHits.Last().GroundKind=uint8(Ground.Kind);
                 break;
             case ELDGroundStateKind::Miasma:
                 // N3 A1: its enemies attack slower while inside.

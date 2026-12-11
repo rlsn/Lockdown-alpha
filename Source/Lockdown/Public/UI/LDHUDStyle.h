@@ -2,8 +2,8 @@
 #include "CoreMinimal.h"
 
 // Shared in-match presentation tokens, so the HUD band, overhead bars, world feedback and minimap keep one visual
-// language: the own body reads green, other contenders red, camp members amber, momentum hot orange and the shield the bright cyan of
-// the body's shield marker.
+// language: the own body reads green, other contenders red, camp members dark red, momentum orange and the shield cyan
+// (the colour roles below).
 // Local presentation only; no gameplay value or rule lives here. Sizes are Slate units at the 1080p reference.
 namespace LDHUDStyle
 {
@@ -20,14 +20,24 @@ namespace LDHUDStyle
     // Outline behind world-anchored text and bars, so they read over any ground or body.
     inline const FLinearColor Rim(0.f,0.f,0.f,.85f);
 
-    // Resources. Values are linear (Slate converts to sRGB), so saturated fills need low channels; white bar text with a
-    // dark outline then keeps its contrast.
-    inline const FLinearColor EnemyHealth(.70f,.07f,.05f);
-    // Red-green colorblind friendly Okabe-Ito palette (#331): own crisp sky-blue, hostile vivid orange-vermilion.
-    inline const FLinearColor EnemyHealthColorblind(.90f,.32f,.02f);
+    // Colour roles of every health, shield and momentum fill (combat HUD review 2026-12-12), the same on the overhead bars,
+    // the action bar, the target card and the minimap: the own body green (live red when low), enemy contenders red, camp
+    // members dark red, the shield cyan, momentum orange. Colour blind (#331, Okabe-Ito): own sky blue (gold when low),
+    // enemies orange. sRGB hex, converted to linear.
+    inline const FLinearColor OwnHealth=FLinearColor(FColor(0x4A,0xDE,0x80));
+    inline const FLinearColor OwnHealthColorblind=FLinearColor(FColor(0x38,0xBD,0xF8));
+    // The same inks as LDBroadcast::LiveRed and LDBroadcast::Gold.
+    inline const FLinearColor OwnHealthLow=FLinearColor(FColor(0xE8,0x00,0x2E));
+    inline const FLinearColor OwnHealthLowColorblind=FLinearColor(FColor(0xFF,0xD2,0x3D));
+    inline FLinearColor OwnHealthFill(bool bLow,bool bColorblind)
+    {
+        return bLow?(bColorblind?OwnHealthLowColorblind:OwnHealthLow):(bColorblind?OwnHealthColorblind:OwnHealth);
+    }
+    inline const FLinearColor EnemyHealth=FLinearColor(FColor(0xE0,0x31,0x31));
+    inline const FLinearColor EnemyHealthColorblind=FLinearColor(FColor(0xF9,0x73,0x16));
     // A contender who cannot be attacked right now (anyone in a rest): never the hostile red.
     inline const FLinearColor PeacefulHealth(.16f,.42f,.78f);
-    inline const FLinearColor CampHealth(.85f,.32f,.03f);
+    inline const FLinearColor CampHealth=FLinearColor(FColor(0xB8,0x3B,0x3B));
     // A camp's growth stage in one of four bands: base, stages 1-3, 4-6 and 7 and up (an unknown stage reads as base). A
     // commission camp's glyph square takes the band's colour, grey to pale red to coral to the live red, and the top band
     // glows red. Camp members and minimap camps show the own verdict instead (LDCampThreat). Clear of the actionable orange,
@@ -57,14 +67,42 @@ namespace LDHUDStyle
     {
         return Band>=CampBands-1?FLinearColor(FColor(0xE8,0x00,0x2E)).CopyWithNewOpacity(.55f):FLinearColor::Transparent;
     }
-    // Momentum: a hot orange bar.
-    inline const FLinearColor Momentum(.95f,.30f,.02f);
-    inline const FLinearColor Shield(0.f,.78f,1.f);
+    // Momentum: one orange wherever it is drawn (overhead, action bar, target card).
+    inline const FLinearColor Momentum=FLinearColor(FColor(0xF5,0x9E,0x0B));
+    inline const FLinearColor Shield=FLinearColor(FColor(0x00,0xC7,0xFF));
     inline const FLinearColor BarTrack(.04f,.05f,.07f,.85f);
+    // A cast's read bar under its caster's overhead bars (the cast's name under it).
+    inline const FLinearColor CastRead=FLinearColor(FColor(0xE9,0xD5,0xFF));
+    // A minimap camp diamond is its verdict ink this much darker, so the own marker and contenders stand above the camps.
+    constexpr float MinimapCampShade=.72f;
+
+    // Health bar tick marks, LoL-style (the overhead bars and the action bar): a thin tick every Step HP, a heavy one every
+    // Heavy HP. Step starts at 100 and moves up through 250, 500, 1000 and 2500 while two ticks would sit closer than
+    // MinGapPx; Heavy is 1000, or 5000 once Step reaches 1000. SpanHP is what the bar's width stands for (its maximum, or
+    // health plus shield when they exceed it).
+    struct FHealthTicks
+    {
+        int32 Step=100;
+        int32 Heavy=1000;
+    };
+    inline FHealthTicks HealthTicks(double SpanHP,float BarWidthPx,float MinGapPx=6.f)
+    {
+        static constexpr int32 Steps[]={100,250,500,1000,2500};
+        FHealthTicks Ticks;
+        for(const int32 Candidate:Steps)
+        {
+            Ticks.Step=Candidate;
+            if(SpanHP<=0.||double(Candidate)/SpanHP*double(BarWidthPx)>=double(MinGapPx)){break;}
+        }
+        Ticks.Heavy=Ticks.Step>=1000?5000:1000;
+        return Ticks;
+    }
 
     // Floating feedback
     inline const FLinearColor DamageDealt(1.f,.93f,.80f);
     inline const FLinearColor DamageTaken(1.f,.36f,.30f);
+    // A critical hit's number and word (LDBroadcast::Gold).
+    inline const FLinearColor DamageCritical=FLinearColor(FColor(0xFF,0xD2,0x3D));
     inline const FLinearColor Heal(.45f,.95f,.50f);
     inline const FLinearColor ShieldGain(.45f,.90f,1.f);
     inline const FLinearColor ExperienceGain(.80f,.66f,1.f);

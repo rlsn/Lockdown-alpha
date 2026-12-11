@@ -7,6 +7,7 @@
 #include "Character/LDHitFeel.h"
 #include "Character/LDImpactFx.h"
 #include "Combat/LDCombatCues.h"
+#include "Vision/LDVisionDirector.h"
 #include "Combat/LDCombatElements.h"
 #include "UI/LDFirstMatchGuide.h"
 #include "UI/LDHUD.h"
@@ -146,6 +147,28 @@ void LDWorldFeedback::FTracker::ObserveBody(const FSample& Sample,TArray<FEvent>
         ChainSerial=End.Serial;
     }
     bChains=true;
+    // The own damage-over-time receipts: every new row of the dealt ring is kept a while (PeriodicDealtOn); a new life only
+    // primes the serial. A ring that ran more than its slots ahead loses its oldest rows.
+    if(bNewLife){PeriodicDealtSerial=Combat->Cues.PeriodicDealtSerial;}
+    else if(Combat->Cues.PeriodicDealtSerial!=PeriodicDealtSerial)
+    {
+        const TArray<FGuid>& Ring=Combat->Cues.PeriodicDealtIds;
+        const uint32 Slots=uint32(LDCombatCues::PeriodicSlots);
+        const uint32 From=Combat->Cues.PeriodicDealtSerial-PeriodicDealtSerial>Slots?Combat->Cues.PeriodicDealtSerial-Slots:PeriodicDealtSerial;
+        for(uint32 Serial=From;Serial!=Combat->Cues.PeriodicDealtSerial;++Serial)
+        {
+            const int32 Slot=int32(Serial%Slots);
+            if(Ring.IsValidIndex(Slot)&&Ring[Slot].IsValid()){PeriodicDealt.Add(Ring[Slot]);}
+        }
+        while(PeriodicDealt.Num()>DealtHistory){PeriodicDealt.RemoveAt(0);}
+        PeriodicDealtSerial=Combat->Cues.PeriodicDealtSerial;
+    }
+    // Every own receipt seen is kept a while, so a visible unit's hit at that instant reads as the own (DealtAt).
+    if(Combat->Cues.LastDealtAtMs>0&&(DealtInstants.IsEmpty()||DealtInstants.Last()!=Combat->Cues.LastDealtAtMs))
+    {
+        DealtInstants.Add(Combat->Cues.LastDealtAtMs);
+        if(DealtInstants.Num()>DealtHistory){DealtInstants.RemoveAt(0);}
+    }
     // The confirmation word takes the receipt the body's confirmation layer takes (LDHitFeel::TakeFreshReceipt), checked
     // on every sample rather than per revision: a receipt ahead of the clock waits, a stale one is only skipped and the
     // first view of a life only primes it.
@@ -164,15 +187,43 @@ void LDWorldFeedback::FTracker::ObserveBody(const FSample& Sample,TArray<FEvent>
     }
     if(!bNewLife&&Combat->Revision<=BodyRevision){return;}
     const FLDCombatStatusView* Shield=WorldFeedbackShieldStatus(*Combat);
+    // The damage-over-time ticks this body took since the last revision, summed by their source key (owner-only rows of
+    // FLDCombatCueFacts::PeriodicTaken*); a new life only primes.
+    TArray<TPair<uint32,int64>,TInlineAllocator<LDCombatCues::PeriodicSlots>> Ticks;
+    if(!bNewLife&&Combat->Cues.PeriodicTakenSerial!=PeriodicTakenSerial)
+    {
+        const uint32 Slots=uint32(LDCombatCues::PeriodicSlots);
+        const uint32 Newest=Combat->Cues.PeriodicTakenSerial;
+        const uint32 From=Newest-PeriodicTakenSerial>Slots?Newest-Slots:PeriodicTakenSerial;
+        for(uint32 Serial=From;Serial!=Newest;++Serial)
+        {
+            const int32 Slot=int32(Serial%Slots);
+            if(!Combat->Cues.PeriodicTakenSources.IsValidIndex(Slot)||!Combat->Cues.PeriodicTakenP2.IsValidIndex(Slot)){continue;}
+            const uint32 Key=Combat->Cues.PeriodicTakenSources[Slot];
+            TPair<uint32,int64>* Row=Ticks.FindByPredicate([Key](const TPair<uint32,int64>& Each){return Each.Key==Key;});
+            if(!Row){Row=&Ticks.Emplace_GetRef(Key,0);}
+            Row->Value+=FMath::Max(0,Combat->Cues.PeriodicTakenP2[Slot]);
+        }
+    }
+    PeriodicTakenSerial=Combat->Cues.PeriodicTakenSerial;
     // A changed maximum rescales the points proportionally (level, build): never a hit or a heal.
     if(!bNewLife&&Combat->MaxHPP2==MaxHPP2&&Sample.LifePhase==ELDLifePhase::Alive)
     {
         const int64 DeltaHP=Combat->HPP2-HPP2,DeltaShield=Combat->ShieldP2-ShieldP2;
-        if(DeltaHP<0)
+        // Each source's ticks are their own loss; the rest of a drop is the direct damage.
+        int64 TickedP2=0;
+        for(const TPair<uint32,int64>& Row:Ticks)
         {
             const int32 Before=Out.Num();
-            WorldFeedbackAdd(Out,EKind::DamageTaken,-DeltaHP);
-            if(Out.Num()>Before){Out.Last().Tier=DamageTier(-DeltaHP,Combat->MaxHPP2);}
+            WorldFeedbackAdd(Out,EKind::DamageTaken,Row.Value);
+            if(Out.Num()>Before){Out.Last().PeriodicSource=Row.Key;Out.Last().Tier=DamageTier(Row.Value,Combat->MaxHPP2);}
+            TickedP2+=Row.Value;
+        }
+        if(DeltaHP<0&&-DeltaHP>TickedP2)
+        {
+            const int32 Before=Out.Num();
+            WorldFeedbackAdd(Out,EKind::DamageTaken,-DeltaHP-TickedP2);
+            if(Out.Num()>Before){Out.Last().Tier=DamageTier(-DeltaHP-TickedP2,Combat->MaxHPP2);}
         }
         else if(double(DeltaHP)>WorldFeedbackRegenToleranceP2(double(Combat->AsOfMs-BodyAsOfMs)/1000.)){WorldFeedbackAdd(Out,EKind::Heal,DeltaHP);}
         if(DeltaShield>0){WorldFeedbackAdd(Out,EKind::ShieldGain,DeltaShield);}
@@ -183,6 +234,18 @@ void LDWorldFeedback::FTracker::ObserveBody(const FSample& Sample,TArray<FEvent>
     bBody=true;BodyLife=Combat->Life;BodyRevision=Combat->Revision;BodyAsOfMs=Combat->AsOfMs;
     // A lasting shield (存粮, 千层) is listed without an end: it never merely runs out.
     HPP2=Combat->HPP2;MaxHPP2=Combat->MaxHPP2;ShieldP2=Combat->ShieldP2;ShieldEndsAtMs=Shield?(Shield->ExpiresAtMs>0?Shield->ExpiresAtMs:MAX_int64):0;
+}
+
+bool LDWorldFeedback::FTracker::PeriodicDealtOn(const FGuid& Handle,const FGuid& ScopedId) const
+{
+    if(!Handle.IsValid()||!ScopedId.IsValid()){return false;}
+    return PeriodicDealt.ContainsByPredicate([&Handle,&ScopedId](const FGuid& Raw){return LDObservation::ScopedHitId(Handle,Raw)==ScopedId;});
+}
+
+bool LDWorldFeedback::FTracker::DealtAt(int64 AtMs) const
+{
+    if(AtMs<=0){return false;}
+    return DealtInstants.ContainsByPredicate([AtMs](int64 Dealt){return FMath::Abs(Dealt-AtMs)<=DealtToleranceMs;});
 }
 
 void LDWorldFeedback::FTracker::ObserveGrowth(const FSample& Sample,TArray<FEvent>& Out)
@@ -301,12 +364,16 @@ void LDWorldFeedback::FTracker::ObserveUnits(const FSample& Sample,TArray<FEvent
             const int64 Delta=bNewDummyHit ? -Unit.DummyHitDamageP2 : Next.HPP2-Last->HPP2;
             const double Tolerance=Next.bCamp?double(WorldFeedbackCampToleranceP2):WorldFeedbackRegenToleranceP2(Next.SampledAtSec-Last->SampledAtSec);
             const int64 Points=WorldFeedbackPoints(FMath::Abs(Delta));
+            // The unit's new hit in this frame, if any: its instant ties the drop to an own receipt (DealtAt).
+            const bool bNewHit=Unit.RecentHitAgePlusOneMs!=0&&Next.RecentHitId.IsValid()&&Last->RecentHitId!=Next.RecentHitId;
+            const int64 NewHitAtMs=bNewHit?FMath::RoundToInt64(Next.SampledAtSec*1000.)-int64(Unit.RecentHitAgePlusOneMs-1):0;
             if(Points>0&&(Delta<0||double(Delta)>Tolerance))
             {
                 FEvent& Event=Out.AddDefaulted_GetRef();
                 Event.Kind=Delta<0?EKind::UnitDamage:EKind::UnitHeal;Event.Amount=Points;
                 Event.Tier=Delta<0?DamageTier(-Delta,Next.MaxP2):0;
                 Event.bOwn=false;Event.Handle=Next.Handle;Event.Epoch=Next.Epoch;Event.SampledAtServerSec=Next.SampledAtSec;
+                if(Delta<0&&bNewHit){Event.HitAtMs=NewHitAtMs;Event.HitId=Next.RecentHitId;Event.HitFlags=Unit.HitFlags;}
             }
             // ST-02: a new visible hit the shield took whole lost no health, so no number tells it; "吸收" does (also when
             // the target's regen between samples stayed under the heal tolerance).
@@ -316,6 +383,7 @@ void LDWorldFeedback::FTracker::ObserveUnits(const FSample& Sample,TArray<FEvent
                 FEvent& Event=Out.AddDefaulted_GetRef();
                 Event.Kind=EKind::Absorbed;Event.Amount=1;
                 Event.bOwn=false;Event.Handle=Next.Handle;Event.Epoch=Next.Epoch;Event.SampledAtServerSec=Next.SampledAtSec;
+                Event.HitAtMs=NewHitAtMs;Event.HitId=Next.RecentHitId;Event.HitFlags=Unit.HitFlags;
             }
         }
         Seen.Add(Next);
@@ -391,7 +459,8 @@ FString LDWorldFeedback::Text(const FEvent& Event)
     case EKind::LevelUp: return LDTerms::LevelUp(Event.Level);
     case EKind::Kill: return LDTerms::KillFloat(Event.Name.IsEmpty()?FString(LDTerms::UnknownVictim):Event.Name);
     case EKind::UnitCast: return Event.Name.IsEmpty()?FString(TEXT("施法！")):Event.Name+TEXT("！");
-    case EKind::UnitReaction: return Event.Name+TEXT("！");
+    // A reaction's line counts up beside its target's bar ("发酵 ×3", ReactionCountText), so its name carries no "！".
+    case EKind::UnitReaction: return Event.Name;
     case EKind::DealtConfirm: return LDHitFeel::Word(Event.HitFlags);
     case EKind::ChainEnd: return LDTerms::ChainEndFloat(int32(Event.Amount));
     case EKind::Resisted: return LDTerms::Resisted;
@@ -420,6 +489,11 @@ FString LDWorldFeedback::ReactionText(const FEvent& Event,bool bFirstMatch,uint1
     return Text(Event);
 }
 
+FString LDWorldFeedback::ReactionCountText(const FString& Name,int32 Count)
+{
+    return Count>1?FString::Printf(TEXT("%s ×%d"),*Name,Count):Name;
+}
+
 LDWorldFeedback::EUnitHold LDWorldFeedback::UnitHold(bool bPresented,bool bPresentationClock,double PresentationAtServerSec,double SampledAtServerSec,double HeldSeconds)
 {
     if(!bPresented){return EUnitHold::Drop;}
@@ -438,13 +512,18 @@ constexpr double WorldFeedbackResumeSeconds=1.;
 constexpr int32 WorldFeedbackMaxFloaters=32;
 constexpr int32 WorldFeedbackLanes=5;
 constexpr int32 WorldFeedbackRewardRows=6;
-// Heights above the body centre (cm): the own bars and readiness pips rest on +120 (LDWorldLabels) in a block 23 units
-// tall, and so do a unit's label rows; rewards sit beside the own body, a unit's numbers at its chest.
+// Rows of merged reaction lines right of one target's bar.
+constexpr int32 WorldFeedbackReactionRows=3;
+// The reaction line's gap right of the bar's end (Slate units at 1080p).
+constexpr float WorldFeedbackReactionGap=6.f;
+// Heights above the body centre (cm): the own bars and readiness pips rest on +120 (LDWorldLabels) in a block 26 units
+// tall (a 14 bar, a 5 momentum bar, their gap and rims), and so do a unit's label rows; rewards sit beside the own body,
+// a unit's numbers at its chest.
 constexpr double WorldFeedbackBarsCm=120.;
 constexpr double WorldFeedbackRewardCm=60.;
 constexpr double WorldFeedbackUnitNumberCm=40.;
 // Slate units at the 1080p reference; text-relative distances also scale with the text preference.
-constexpr float WorldFeedbackOwnBarsHeight=23.f;
+constexpr float WorldFeedbackOwnBarsHeight=26.f;
 constexpr float WorldFeedbackClearGap=4.f;
 constexpr float WorldFeedbackRise=44.f;
 constexpr float WorldFeedbackRewardRise=26.f;
@@ -490,7 +569,8 @@ FWorldFeedbackLook WorldFeedbackLookOf(LDWorldFeedback::EKind Kind)
     switch(Kind)
     {
     case LDWorldFeedback::EKind::DamageTaken: return {LDHUDStyle::DamageTaken,LDHUDStyle::TypeTitle};
-    case LDWorldFeedback::EKind::UnitDamage: return {LDHUDStyle::DamageDealt,LDHUDStyle::TypeLabel};
+    // The own dealt damage is full size, like the damage taken (other units' damage never floats).
+    case LDWorldFeedback::EKind::UnitDamage: return {LDHUDStyle::DamageDealt,LDHUDStyle::TypeTitle};
     case LDWorldFeedback::EKind::RecoveryPack: return {FLinearColor(.25f, 1.f, .45f), LDHUDStyle::TypeTitle};
     case LDWorldFeedback::EKind::Heal: case LDWorldFeedback::EKind::UnitHeal: return {LDHUDStyle::Heal,LDHUDStyle::TypeLabel};
     case LDWorldFeedback::EKind::ShieldGain: return {LDHUDStyle::ShieldGain,LDHUDStyle::TypeLabel};
@@ -552,10 +632,13 @@ void ULDWorldFeedback::ClearShown()
 void ULDWorldFeedback::Present(const LDWorldFeedback::FEvent& Event,double Now)
 {
     using LDWorldFeedback::EKind;
-    // A confirmation word never merges or takes a number lane: each receipt pops its own word in front of the body.
+    // A cast reads as its caster's read bar and 免疫 / 抵抗 as a tag beside the bar (ULDWorldLabels): neither floats.
+    if(Event.Kind==EKind::UnitCast||Event.Kind==EKind::Immune||Event.Kind==EKind::Resisted){return;}
+    // A confirmation word never merges or takes a number lane: each receipt pops its own word in front of the body. Only
+    // the words that say something (破盾！ 暴击！ 终结！); an ordinary hit is told by its sound and its number.
     if(Event.Kind==EKind::DealtConfirm)
     {
-        if(!LDHitFeel::Read().bWords){return;}
+        if(!LDHitFeel::Read().bWords||LDHitFeel::TierOf(Event.HitFlags)==LDHitFeel::ETier::Normal){return;}
         Floaters.RemoveAll([](const LDWorldFeedback::FFloater& Shown){return Shown.Event.Kind==EKind::DealtConfirm;});
         LDWorldFeedback::FFloater& Word=Floaters.AddDefaulted_GetRef();
         Word.Event=Event;Word.Text=LDWorldFeedback::Text(Event);Word.BornAt=Now;Word.PopAt=Now;
@@ -566,16 +649,59 @@ void ULDWorldFeedback::Present(const LDWorldFeedback::FEvent& Event,double Now)
     if(Event.Kind==EKind::Kill){return;}
     // A level-up's words are the HUD's personal lane and level flip (APP_SPEC §7 通知三层); here only the rings round the feet.
     if(Event.Kind==EKind::LevelUp){LevelUpAt=Now;return;}
+    // A reaction merges per target: the same reaction on the same body while its line shows counts up ("发酵 ×3") and
+    // shows again; another reaction takes the next row. Its line is pinned right of the target's bar.
+    if(Event.Kind==EKind::UnitReaction)
+    {
+        if(LDWorldFeedback::FFloater* Again=Floaters.FindByPredicate([&Event,Now](const LDWorldFeedback::FFloater& Shown)
+            {return Shown.Event.Kind==EKind::UnitReaction&&Shown.Event.Amount==Event.Amount&&WorldFeedbackSameAnchor(Shown.Event,Event)
+                &&Now-Shown.BornAt<LDHUDStyle::FloatSeconds;}))
+        {
+            ++Again->Count;Again->Text=LDWorldFeedback::ReactionCountText(Again->Event.Name,Again->Count);
+            Again->BornAt=Now;Again->PopAt=Now;Again->LastAddAt=Now;
+            return;
+        }
+        int32 Row=0;
+        while(Row<WorldFeedbackReactionRows&&Floaters.ContainsByPredicate([&Event,Now,Row](const LDWorldFeedback::FFloater& Shown)
+            {return Shown.Event.Kind==EKind::UnitReaction&&Shown.Lane==Row&&WorldFeedbackSameAnchor(Shown.Event,Event)&&Now-Shown.BornAt<LDHUDStyle::FloatSeconds;}))
+        {++Row;}
+        LDWorldFeedback::FFloater& Line=Floaters.AddDefaulted_GetRef();
+        Line.Event=Event;Line.BornAt=Now;Line.PopAt=Now;Line.LastAddAt=Now;Line.Lane=Row<WorldFeedbackReactionRows?Row:0;
+        Line.Text=LDWorldFeedback::ReactionText(Event,LDFirstMatchGuide::IsActive(),GuidedReactions);
+        while(Floaters.Num()>WorldFeedbackMaxFloaters){Floaters.RemoveAt(0);}
+        return;
+    }
+    // A visible unit's number floats only for the own damage (LDWorldFeedback::RollingMergeSeconds): its hit is an own
+    // damage-over-time tick (an owner-only periodic receipt) or lands at an own hit receipt's instant. Anything else
+    // (other units hurting each other) floats nothing. Damage over time, dealt per target or taken per source, rolls into
+    // one growing number.
+    bool bRolling=false;
+    if(!Event.bOwn&&(Event.Kind==EKind::UnitDamage||Event.Kind==EKind::Absorbed))
+    {
+        const bool bOwnTick=Tracker.PeriodicDealtOn(Event.Handle,Event.HitId);
+        if(!bOwnTick&&!(Event.HitAtMs>0&&Tracker.DealtAt(Event.HitAtMs))){return;}
+        bRolling=bOwnTick&&Event.Kind==EKind::UnitDamage;
+    }
+    else if(Event.bOwn&&Event.Kind==EKind::DamageTaken&&Event.PeriodicSource!=0){bRolling=true;}
+    if(bRolling)
+    {
+        if(LDWorldFeedback::FFloater* Rolling=Floaters.FindByPredicate([&Event,Now](const LDWorldFeedback::FFloater& Shown)
+            {return Shown.bRolling&&Shown.Event.Kind==Event.Kind&&Shown.Event.PeriodicSource==Event.PeriodicSource
+                &&WorldFeedbackSameAnchor(Shown.Event,Event)&&Now-Shown.LastAddAt<=LDWorldFeedback::RollingMergeSeconds;}))
+        {
+            Rolling->Event.Amount+=Event.Amount;Rolling->Event.Tier=FMath::Max(Rolling->Event.Tier,Event.Tier);
+            Rolling->Text=LDWorldFeedback::Text(Rolling->Event);Rolling->PopAt=Now;Rolling->LastAddAt=Now;
+            return;
+        }
+    }
     // Damage and heal numbers landing together read as one: a same-kind event at the same anchor within the merge window
     // adds up and pops the number again without restarting its rise. Each reward publication keeps its own lines.
     const bool bReward=WorldFeedbackIsReward(Event.Kind);
-    // A reaction is its own word: two reactions on one unit never add up.
-    LDWorldFeedback::FFloater* Same=bReward||Event.Kind==LDWorldFeedback::EKind::UnitReaction
-        ||Event.Kind==LDWorldFeedback::EKind::ChainEnd?nullptr:Floaters.FindByPredicate([&Event,Now](const LDWorldFeedback::FFloater& Shown)
-    {return Shown.Event.Kind==Event.Kind&&WorldFeedbackSameAnchor(Shown.Event,Event)&&Now-Shown.BornAt<=WorldFeedbackMergeSeconds;});
+    LDWorldFeedback::FFloater* Same=bReward||bRolling||Event.Kind==LDWorldFeedback::EKind::ChainEnd?nullptr:Floaters.FindByPredicate([&Event,Now](const LDWorldFeedback::FFloater& Shown)
+    {return !Shown.bRolling&&Shown.Event.Kind==Event.Kind&&WorldFeedbackSameAnchor(Shown.Event,Event)&&Now-Shown.BornAt<=WorldFeedbackMergeSeconds;});
     if(Same)
     {
-        Same->Event.Amount+=Event.Amount;Same->Text=LDWorldFeedback::Text(Same->Event);Same->PopAt=Now;
+        Same->Event.Amount+=Event.Amount;Same->Event.HitFlags|=Event.HitFlags;Same->Text=LDWorldFeedback::Text(Same->Event);Same->PopAt=Now;
         return;
     }
     int32 Lane=0;
@@ -619,9 +745,8 @@ void ULDWorldFeedback::Present(const LDWorldFeedback::FEvent& Event,double Now)
         if(Lane==WorldFeedbackLanes){Lane=0;}
     }
     LDWorldFeedback::FFloater& Floater=Floaters.AddDefaulted_GetRef();
-    Floater.Event=Event;Floater.BornAt=Now;Floater.PopAt=Now;Floater.Lane=Lane;
-    Floater.Text=Event.Kind==EKind::UnitReaction?LDWorldFeedback::ReactionText(Event,LDFirstMatchGuide::IsActive(),GuidedReactions)
-        :LDWorldFeedback::Text(Event);
+    Floater.Event=Event;Floater.BornAt=Now;Floater.PopAt=Now;Floater.LastAddAt=Now;Floater.Lane=Lane;Floater.bRolling=bRolling;
+    Floater.Text=LDWorldFeedback::Text(Event);
 #if WITH_DEV_AUTOMATION_TESTS
     if(bReward){DevRewards.Add(Floater.Text);}
 #endif
@@ -709,7 +834,7 @@ void ULDWorldFeedback::NativeTick(const FGeometry& Geometry,float Delta)
     Floaters.RemoveAll([Now,Frame,Relay](const LDWorldFeedback::FFloater& Shown)
     {
         FVector Presented;
-        return Now-Shown.BornAt>=LDHUDStyle::FloatSeconds
+        return Now-(Shown.bRolling?Shown.LastAddAt:Shown.BornAt)>=LDHUDStyle::FloatSeconds
             ||(!Shown.Event.bOwn&&(!Frame||!Relay->ReadPresentedLocation(Shown.Event.Handle,Shown.Event.Epoch,Presented)));
     });
     if(LevelUpAt>=0.&&Now-LevelUpAt>=WorldFeedbackEffectSeconds){LevelUpAt=-1.;}
@@ -858,7 +983,7 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
             const bool bCritical=(Floater.Event.HitFlags&LDObservation::Critical)!=0;
             const bool bHeavy=bCritical||(Floater.Event.HitFlags&LDCombatCues::DealtLethal)!=0;
             // A critical hit gold, else warm white.
-            FLinearColor WordInk=bCritical?FLinearColor(1.f,.55f,.08f):FLinearColor(1.f,.93f,.72f);
+            FLinearColor WordInk=bCritical?LDHUDStyle::DamageCritical:FLinearColor(1.f,.93f,.72f);
             WordInk.A*=WordAlpha;
             const FSlateFontInfo WordFont=WorldFeedbackFont(bHeavy?LDHUDStyle::TypeBanner:LDHUDStyle::TypeTitle,TextScale,3,WordAlpha);
             FVector2f WordAnchor(WordAt.X,WordAt.Y-WorldFeedbackWordRise*TextScale*WorldFeedbackEaseOut(WordProgress));
@@ -873,7 +998,45 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
             Draw(3,Floater.Text,WordFont,WordInk,SteppedOffChrome(Floater,WordFont,WordAnchor,.5f,WordPeak),.5f,WorldFeedbackPop(Age,WorldFeedbackWordPopSeconds,WordPeak));
             continue;
         }
-        if(Age<0.||Age>=LDHUDStyle::FloatSeconds){continue;}
+        if(Floater.Event.Kind==LDWorldFeedback::EKind::UnitReaction)
+        {
+            // A merged reaction line stands still right of its target's bar (where the world labels ended that row), one
+            // row per reaction, and fades over its last 40%. Without a drawn bar it stands right of the head.
+            if(Age<0.||Age>=LDHUDStyle::FloatSeconds){continue;}
+            const ULDWorldLabels* UnderLayer=LabelLayer.Get();
+            const bool bLabels=UnderLayer&&UnderLayer->IsVisible();
+            FVector2f End=FVector2f::ZeroVector;
+            if(Floater.Event.bOwn)
+            {
+                if(!(bLabels&&UnderLayer->DrawnOwnBarEnd(End)))
+                {
+                    if(!bNumbers){continue;}
+                    End=NumberAt+FVector2f(64.f*TextScale,WorldFeedbackOwnBarsHeight*.5f);
+                }
+            }
+            else
+            {
+                FVector Presented;
+                if(!bUnits||!Relay->ReadPresentedLocation(Floater.Event.Handle,Floater.Event.Epoch,Presented)){continue;}
+                if(!(bLabels&&UnderLayer->DrawnBarEnd(Floater.Event.Handle,End)))
+                {
+                    FVector2f Head;
+                    if(!Project(Presented+FVector(0.,0.,WorldFeedbackBarsCm),Head)||!OnScreen(Head)){continue;}
+                    End=Head+FVector2f(64.f*TextScale,-WorldFeedbackOwnBarsHeight*.5f);
+                }
+            }
+            const float LineProgress=float(Age/LDHUDStyle::FloatSeconds);
+            const float LineAlpha=LineProgress<.6f?1.f:FMath::Clamp((1.f-LineProgress)/.4f,0.f,1.f);
+            const FSlateFontInfo LineFont=WorldFeedbackFont(LDHUDStyle::TypeTitle,TextScale,2,LineAlpha);
+            FLinearColor LineInk=WorldFeedbackReactionInk(Floater.Event.Element);LineInk.A*=LineAlpha;
+            const float LineHeight=FontMeasure->Measure(Floater.Text,LineFont).Y;
+            const FVector2f LineAnchor(End.X+WorldFeedbackReactionGap*TextScale,End.Y+LineHeight*(.5f+float(Floater.Lane)));
+            Draw(2,Floater.Text,LineFont,LineInk,SteppedOffChrome(Floater,LineFont,LineAnchor,0.f,1.2f),0.f,WorldFeedbackPop(Now-Floater.PopAt,WorldFeedbackPopSeconds,1.2f));
+            continue;
+        }
+        // A rolling number lives on while it grows: its fade counts from its last addition, its rise from its birth.
+        const double LifeAge=Floater.bRolling?Now-Floater.LastAddAt:Age;
+        if(Age<0.||LifeAge>=LDHUDStyle::FloatSeconds){continue;}
         const bool bReward=WorldFeedbackIsReward(Floater.Event.Kind);
         FVector2f Anchor=bReward?RewardAt:NumberAt;
         // Highest screen point a unit number's top edge may reach: the bottom of the unit's label rows.
@@ -886,13 +1049,16 @@ int32 ULDWorldFeedback::NativePaint(const FPaintArgs& A,const FGeometry& G,const
                 ||!Project(Presented+FVector(0.,0.,WorldFeedbackUnitNumberCm),Anchor)||!OnScreen(Anchor)
                 ||!Project(Presented+FVector(0.,0.,WorldFeedbackBarsCm),LabelAt)){continue;}
         }
-        const float Progress=float(Age/LDHUDStyle::FloatSeconds);
-        const float Alpha=Progress<.6f?1.f:FMath::Clamp((1.f-Progress)/.4f,0.f,1.f);
+        const float Progress=FMath::Min(1.f,float(Age/LDHUDStyle::FloatSeconds));
+        const float LifeProgress=float(LifeAge/LDHUDStyle::FloatSeconds);
+        const float Alpha=LifeProgress<.6f?1.f:FMath::Clamp((1.f-LifeProgress)/.4f,0.f,1.f);
         const FWorldFeedbackLook Look=WorldFeedbackLookOf(Floater.Event.Kind);
         // Spec §12: a bigger share of the body's max HP is a bigger number; the top tier shakes while it pops.
         const float TierScale=LDWorldFeedback::DamageTierScale(Floater.Event.Tier);
         const FSlateFontInfo Font=WorldFeedbackFont(Look.FontSize,TextScale*TierScale,2,Alpha);
-        FLinearColor Ink=Floater.Event.Kind==LDWorldFeedback::EKind::UnitReaction?WorldFeedbackReactionInk(Floater.Event.Element):Look.Ink;
+        // An own critical hit's number is gold; it keeps its share-of-health size.
+        FLinearColor Ink=Floater.Event.Kind==LDWorldFeedback::EKind::UnitDamage&&(Floater.Event.HitFlags&LDObservation::Critical)!=0
+            ?LDHUDStyle::DamageCritical:Look.Ink;
         Ink.A*=Alpha;
         float AlignX=.5f;
         if(bReward)

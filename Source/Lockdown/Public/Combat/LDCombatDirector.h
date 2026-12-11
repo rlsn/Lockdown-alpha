@@ -910,6 +910,7 @@ struct FLDCombatHit
     bool bStatusSettle=false;
     // The rot this hit applies when it differs from COMBAT.Rot* (S21 A1's cut and duration, N3 B1's longer rot); 0 = approved.
     int64 RotCutBp=0, RotMs=0;
+    uint8 GroundKind=0;              // ELDGroundStateKind of the ground state this hit came from (ground ticks, methane)
     bool bBurnTick=false;            // a burn tick: no crit, no on-hit, never a Q/W hit for passives
     bool bDotTick=false;             // a bleed or rot tick: damage over time like a burn tick
     int64 AttackSlowBp=0, AttackSlowMs=0;
