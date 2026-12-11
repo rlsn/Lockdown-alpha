@@ -869,7 +869,7 @@
     },
     {
       "id": "icon_card_fuel_the_fire",
-      "sha256": "95a3fd366cbdab954b9f7e7570a047f4001b663d36a825f3b88237d29a630977",
+      "sha256": "a8729cb68da2846d257c16b6e202c99b395835a9aaf633133734621c49764d56",
       "width": 128,
       "height": 128
     },
@@ -1043,13 +1043,13 @@
     },
     {
       "id": "icon_build_gouge",
-      "sha256": "73e17f0e47ef9a8d1ddaca56828bd046803e0a22ee9ebb86d9d16e9d11b4d880",
+      "sha256": "38d0349334bf90a4d5b4611dcd5a731bfb6a1258a379512b23d0e6165b4fffb3",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_breach",
-      "sha256": "000e7db02745511080f5a25d794c4344670dbcfd734a6f3a67373ae68565c0fb",
+      "sha256": "d02031f06c798b8cc03fe9076154e26bb0346761fac2ac564581b72c0f16b117",
       "width": 128,
       "height": 128
     },
@@ -1157,7 +1157,7 @@
     },
     {
       "id": "icon_build_bleed",
-      "sha256": "45252a7ea2fa55485e101739c23817e732f72e9d1bccb3b8aba299666ba9155d",
+      "sha256": "860740c8c72992dd1fe0bc7c9005f48a7dc8c8c0f84b3df418d504e7ed761e46",
       "width": 128,
       "height": 128
     },
@@ -1247,7 +1247,7 @@
     },
     {
       "id": "icon_build_tally",
-      "sha256": "e4b7e7806f2555c106c1c7b5cdd951936827c3f29ee463bdd86b1d47e267836a",
+      "sha256": "b9ebcbc3ef85bca7170906eb52846c03d5ce7da3cdbcfe93e4401419d8cb9e47",
       "width": 128,
       "height": 128
     },
