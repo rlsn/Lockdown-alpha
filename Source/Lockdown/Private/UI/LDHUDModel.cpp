@@ -1021,6 +1021,7 @@ LDHUD::FTurfBarView LDHUD::TurfBar(const FLDPublicMatchView& Public,const FGuid&
                 View.OwnProgress=SprayFraction(*Own,Final.SprayMs,bClock,NowMs);
                 View.bOwnChannel=View.OwnProgress>=0.f;
                 View.bOwnFrozen=!Own->bRunning;
+                if(View.bOwnFrozen){View.Head=TEXT("画地 · 喷漆暂停");}
             }
             for(const int64 Floor:Final.SprayFloorsMs)
             {if(Final.SprayMs>0&&Floor>0&&Floor<Final.SprayMs){View.Floors.Add(float(double(Floor)/double(Final.SprayMs)));}}
@@ -5193,7 +5194,7 @@ TArray<FString> FieldRulesPage(const FLDDemoContentDefinitions* Content)
     const auto& O=P.Objective;
     Lines.Add(FString::Printf(TEXT("%s（F1、F3）：圈里只有一个人才喷得动，进来第二个人就暂停；离圈或被硬控清零，复活保护中不算；先喷满 %s 的人 +%d 属性点。"),
         LDTerms::MiniFlag,*HudSeconds(O.FlagSprayMs),O.FlagPoints));
-    Lines.Add(FString::Printf(TEXT("%s（F2）：只算双方都在圈里时打选手的伤害；收圈时活着站在圈里、伤害最高的人 +%d 属性点，平手看谁的最后一击更早。"),
+    Lines.Add(FString::Printf(TEXT("%s（F2）：能进不能出，栏杆不挡远程攻击。至少两人入场后，最后生还者提前获胜；超时只比圈内生还者对圈内对手的伤害，平手看谁最后一击更早。胜者得 入场人数×%d 属性点。"),
         LDTerms::Arena,O.ArenaPoints));
     const auto& X=P.Explore;
     Lines.Add(FString::Printf(TEXT("%s：在柜旁 %s 米内站 %s 打开，离开、挨打或被硬控就断；一次只能一个人开，开的人 +%d 属性点。"),
@@ -5236,9 +5237,11 @@ FString LDHUD::ObjectivePlateName(const FLDObjectiveView& Goal,const FLDDemoCont
 {
     const bool bFlag=Goal.Kind==ELDObjectiveKind::MiniFlag,bOpen=Goal.Phase==ELDObjectivePhase::Open;
     const TCHAR* Name=bFlag?LDTerms::MiniFlag:LDTerms::Arena;
-    if(bOpen&&bOwnProtectedInside){return ProtectedName(Name);}
+    if(bFlag&&bOpen&&bOwnProtectedInside){return ProtectedName(Name);}
     if(bFlag&&bOpen&&Goal.bContested){return LDTerms::FlagContested;}
-    return LDTerms::SitePoints(Name,Parameters?(bFlag?Parameters->Objective.FlagPoints:Parameters->Objective.ArenaPoints):0);
+    const int32 Points=Parameters?(bFlag?Parameters->Objective.FlagPoints:Parameters->Objective.ArenaPoints):0;
+    const FString Reward=bFlag||Points<=0?LDTerms::SitePoints(Name,Points):FString::Printf(TEXT("%s 入场人数×%d 属性点"),Name,Points);
+    return !bFlag&&bOpen?Reward+TEXT(" · 只进不出"):Reward;
 }
 LDHUD::FSitePlate LDHUD::LockerPlate(const FLDLockerView& Locker,const FLDDemoContentParameters* Parameters,int64 FieldT,
     bool bOwnOpening,bool bOwnProtectedInside)
@@ -5383,6 +5386,7 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
             Lines[1]=FString::Printf(TEXT("第一个喷满的拿到徽章和一层护盾，其他人清零，地盘关到这枚徽章没了；每人前 %lld 次喷满各 +%lld 属性点。"),
                 Content->Parameters.TurfSprayPointCap,Content->Parameters.TurfSprayPoints);
         }
+        Lines.Add(TEXT("终局另开一轮商店；存活和等待复活时都可以换投送、重组构筑、洗点和购物。"));
         // FL-10: rewards the final field no longer pays, and what a kill gives instead.
         Lines.Add(Content?FString::Printf(TEXT("终局只有喷满给属性点；击杀、助攻都不给%s，击杀者回 %s 最大生命和 %s 劲。"),LDTerms::Experience,
                 *HudPercent(Content->Parameters.ShowdownKillHealMaxHPBp),*HudPoints(Content->Parameters.ShowdownKillMomentumP2))
@@ -5876,9 +5880,9 @@ FString LDHUD::GrowthReasonText(ELDGrowthReason Reason)
     case ELDGrowthReason::NotEnoughPoints: return TEXT("属性点不够");
     case ELDGrowthReason::PhaseClosed: return TEXT("现在不是成长时段");
     case ELDGrowthReason::BuildLocked: return TEXT("返回倒计时期间不能逛商店或洗点");
-    case ELDGrowthReason::FieldBuild: return TEXT("这项操作仅在休息或阵亡时开放");
+    case ELDGrowthReason::FieldBuild: return TEXT("休整、阵亡等待或终局可用");
     case ELDGrowthReason::NothingToRespec: return TEXT("还没加过点，不用洗");
-    case ELDGrowthReason::NotRestWindow: return TEXT("休息时才能逛商店或洗点");
+    case ELDGrowthReason::NotRestWindow: return TEXT("休整或终局才能逛商店、洗点");
     case ELDGrowthReason::NotOwned: return TEXT("你没有这张牌");
     case ELDGrowthReason::AlreadyInstalled: return TEXT("这张牌已经装上了");
     case ELDGrowthReason::NotInstalled: return TEXT("这张牌还没有装上");

@@ -92,10 +92,7 @@ constexpr float CalloutRuleRow=17.f;
 constexpr float CalloutRuleWrap=232.f;
 // The stat ring's keys, told once on its hover detail (ULDWorkshop::Click, EHit::Stat; ULDStatBar::Allocate's modifiers).
 const TCHAR* const RingKeysLine=TEXT("Shift +5 · Ctrl 补到下一档 · 右键退 1 属性点");
-// Outside a rest the refund is refused (LDProgression::CommandGate, Respec: the rest window only), so the line says so instead.
-const TCHAR* const RingKeysFieldLine=TEXT("Shift +5 · Ctrl 补到下一档 · 加的点要到休息时才能退");
-const TCHAR* RingKeysFor(LDProgression::EMatchStage MatchStage)
-{return MatchStage==LDProgression::EMatchStage::Rest?RingKeysLine:RingKeysFieldLine;}
+const TCHAR* const RingKeysFieldLine=TEXT("Shift +5 · Ctrl 补到下一档 · 休整或终局可退点");
 constexpr int32 RingBurst=5;           // a Shift click on a wedge
 constexpr double RingOpenTime=.115;    // cursor-outward bloom
 constexpr double RingCloseTime=.082;   // inward collapse on key release
@@ -865,6 +862,7 @@ void ULDWorkshop::Rebuild()
     FInputs In;
     In.Progression=&View0;In.Storage=&StorageView;In.Content=Latest.Content;In.Attributes=&Latest.Attributes;
     In.Stats=Latest.Stats;In.Keys=Latest.Keys;In.DashKey=Latest.DashKey;In.RestIndex=Latest.RestIndex;
+    In.bCanShop=LDProgression::CommandGate(ELDBuildCommandKind::ShopBuy,{Latest.Stage,View0.LifePhase})==ELDGrowthReason::None;
     In.Unspent=StatBar.IsValid()&&View0.bValid?StatBar->EffectiveUnspent():FMath::Max<int64>(0,View0.UnspentPoints);
     if(StatBar.IsValid()&&Latest.Content)
     {
@@ -875,7 +873,7 @@ void ULDWorkshop::Rebuild()
     // The model is a pure function of these inputs: an unchanged sample keeps the last one. The library's own model follows
     // the view, the catalog and its unseen marks, so the marks stand in for it.
     const LDHUD::FStorageView* Library=Storage.IsValid()?&Storage->Model():nullptr;
-    bool bSame=ModelKey.bBuilt&&ModelKey.Content==In.Content&&ModelKey.RestIndex==In.RestIndex&&ModelKey.Unspent==In.Unspent
+    bool bSame=ModelKey.bBuilt&&ModelKey.Content==In.Content&&ModelKey.RestIndex==In.RestIndex&&ModelKey.bCanShop==In.bCanShop&&ModelKey.Unspent==In.Unspent
         &&ModelKey.bOwnStorage==(Library==nullptr)&&ModelKey.Points==In.Points&&ModelKey.Stats==In.Stats&&ModelKey.Keys==In.Keys
         &&ModelKey.DashKey==In.DashKey&&LDHUD::SameAttributes(ModelKey.Attributes,Latest.Attributes)&&LDHUD::SameProgression(ModelKey.View,View0);
     if(bSame&&Library)
@@ -898,6 +896,7 @@ void ULDWorkshop::Rebuild()
         ModelKey.bBuilt=true;ModelKey.View=View0;ModelKey.Content=In.Content;ModelKey.Attributes=Latest.Attributes;ModelKey.Stats=In.Stats;
         ModelKey.Keys=In.Keys;ModelKey.DashKey=In.DashKey;ModelKey.Points=In.Points;ModelKey.Unspent=In.Unspent;ModelKey.RestIndex=In.RestIndex;
         ModelKey.bOwnStorage=Library==nullptr;
+        ModelKey.bCanShop=In.bCanShop;
         ModelKey.StoredCards.Reset();ModelKey.StoredFresh.Reset();
         if(Library){for(const LDHUD::FStoredView& Each:Library->Stored){ModelKey.StoredCards.Add(Each.Card);ModelKey.StoredFresh.Add(Each.bFresh);}}
     }
@@ -1498,7 +1497,7 @@ void ULDWorkshop::LayoutCard()
             MaxW=FMath::Max(MaxW,WidthOf(Callout.MilestoneHead,KsFont));
             const TArray<FString> RuleLines=Callout.MilestoneRule.IsEmpty()?TArray<FString>():LDRingPaint::Wrap(Callout.MilestoneRule,RuleFont,CalloutRuleWrap*U,2);
             for(const FString& Line:RuleLines){MaxW=FMath::Max(MaxW,WidthOf(Line,RuleFont));}
-            MaxW=FMath::Max(MaxW,WidthOf(RingKeysFor(Latest.Stage),RuleFont));
+            MaxW=FMath::Max(MaxW,WidthOf(ModelKey.bCanShop?RingKeysLine:RingKeysFieldLine,RuleFont));
             // The spine and its gap sit before the text: half a pad plus 12 px.
             const float W=FMath::Clamp(MaxW+(CalloutPadX*1.5f+12.f)*U,190.f*U,300.f*U);
             const float H=CalloutPadY*2.f*U+(CalloutHeadRow+Callout.Gains.Num()*CalloutGainRow+CalloutKsRow+(RuleLines.Num()+1)*CalloutRuleRow)*F
@@ -2209,8 +2208,11 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     if(Latest.bReadOnly&&ChangesBuild(Hit.Kind)){Tell(TEXT("当前只读"));return;}
     const bool bRestricted=Hit.Kind==EHit::Reroll||Hit.Kind==EHit::Skip||Hit.Kind==EHit::Toggle||Hit.Kind==EHit::Sell||Hit.Kind==EHit::Trade
         ||(Hit.Kind==EHit::Choice&&Tree.Kind==FTree::EKind::Delivery);
-    if(bRestricted&&Latest.Stage==LDProgression::EMatchStage::Live&&!Latest.bDead)
-    {Tell(TEXT("这项操作仅在休息或阵亡时开放"));return;}
+    if(bRestricted)
+    {
+        const ELDGrowthReason Reason=LDProgression::LearnGate({Latest.Stage,View0.LifePhase});
+        if(Reason!=ELDGrowthReason::None){Tell(LDHUD::GrowthReasonText(Reason));return;}
+    }
     switch(Hit.Kind)
     {
     case EHit::Rules:
@@ -3618,8 +3620,8 @@ void ULDWorkshop::PaintStats(FPainter& P) const
         if(Each.Hit.Kind==EHit::Stat&&Each.bBoard){PaintStatCell(P,Each.Box,Each.Hit.Index);}
         else if(Each.Hit.Kind==EHit::Respec)
         {
-            // The respec is a rest service: dim outside a rest. The unspent points stand left of it and pulse on a change.
-            const bool bOff=!Ring.bShopOpen&&Latest.RestIndex==INDEX_NONE;
+            // Refunds do not depend on having a stocked shelf (R0).
+            const bool bOff=!ModelKey.bCanShop;
             const FLinearColor Ink=Glass::Pill(P,Each.Box,U,Focus()==Each.Hit,bOff);
             PaintIcon(P,EIcon::Reset,Each.Box.GetCenter()-FVector2D(10.f,10.f)*U,20.f*U,Ink);
             const float Pulse=PulseSince(UiNow(),UnspentAt,PulseTime);
@@ -3634,14 +3636,14 @@ void ULDWorkshop::PaintShop(FPainter& P) const
     const FLayout& L=Layout;
     const float U=L.U,F=L.F;
     const FHit Shown0=Focus();
-    // The first line: the points to spend, and why the shelf is grey (the shop opens in a rest).
+    // The first line: the points to spend, and why the shelf is grey.
     {
         const float Y=L.BodyTop+ActionLine*.5f*U;
         float X=float(L.Right.Min.X);
         X+=float(P.Text(FString::Printf(TEXT("◆%lld"),Ring.Unspent),FVector2D(X,Y),Face(EFace::Figure,24.f,F),Ring.Unspent>0?Glass::Ember:Glass::Dim,FVector2D(0.,.5)).X)+8.f*U;
         X+=float(P.Text(TEXT("可用"),FVector2D(X,Y+1.f*U),Face(EFace::Regular,15.f,F),Glass::Mist,FVector2D(0.,.5)).X)+16.f*U;
-        if(!Ring.bShop){P.Text(TEXT("商店在休息时上货"),FVector2D(X,Y+1.f*U),Face(EFace::Bold,15.f,F),Glass::Dim,FVector2D(0.,.5));}
-        else if(!Ring.bShopOpen){P.Text(TEXT("休息开放"),FVector2D(X,Y+1.f*U),Face(EFace::Bold,15.f,F),Glass::Dim,FVector2D(0.,.5));}
+        if(!Ring.bShop){P.Text(TEXT("第一段野外结束后上货"),FVector2D(X,Y+1.f*U),Face(EFace::Bold,15.f,F),Glass::Dim,FVector2D(0.,.5));}
+        else if(!Ring.bShopOpen){P.Text(TEXT("休整与终局开放"),FVector2D(X,Y+1.f*U),Face(EFace::Bold,15.f,F),Glass::Dim,FVector2D(0.,.5));}
     }
     const float Saved=P.Opacity;
     if(!Ring.bShopOpen){P.Opacity*=.4f;}
@@ -4401,7 +4403,7 @@ void ULDWorkshop::PaintRing(FPainter& P) const
             {
                 // The ring's own keys, on hover only: the page itself carries no teaching text.
                 const FSlateFontInfo RuleFont=Face(EFace::Regular,12.5f,F);
-                Lit(OneLine(RingKeysFor(Latest.Stage),RuleFont,TextW),FVector2D(TextX,Y+CalloutRuleRow*.5f*F),RuleFont,Mist,FVector2D(0.,.5));
+                Lit(OneLine(ModelKey.bCanShop?RingKeysLine:RingKeysFieldLine,RuleFont,TextW),FVector2D(TextX,Y+CalloutRuleRow*.5f*F),RuleFont,Mist,FVector2D(0.,.5));
                 Y+=CalloutRuleRow*F;
             }
             P.Opacity=CalloutSaved;

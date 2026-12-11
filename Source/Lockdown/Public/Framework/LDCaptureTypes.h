@@ -270,8 +270,9 @@ struct FLDPublicMatchView
 };
 
 UENUM()
-// Where a card sits: the body (which carries the basic attack), a learned skill or the D dash. 2, 3 and 5 are retired.
-enum class ELDResultBuildTarget : uint8 { Body = 0, Active = 1, Dash = 4 };
+// Where a card sits: the body, a learned skill, or D. BodySkill is a body card that names the skill it releases.
+// 2, 3 and 5 are retired.
+enum class ELDResultBuildTarget : uint8 { Body = 0, Active = 1, Dash = 4, BodySkill = 6 };
 
 USTRUCT()
 struct FLDResultBuildActive
@@ -287,7 +288,7 @@ struct FLDResultBuildCard
    GENERATED_BODY()
    UPROPERTY() FName DefinitionId;
    UPROPERTY() ELDResultBuildTarget Target = ELDResultBuildTarget::Body;
-   // Active: the skill the card sits on.
+   // Active: the skill the card sits on. BodySkill: the skill a skill-selecting body card releases.
    UPROPERTY() FName TargetId;
    UPROPERTY() ELDDemoElement Element = ELDDemoElement::None;
 };

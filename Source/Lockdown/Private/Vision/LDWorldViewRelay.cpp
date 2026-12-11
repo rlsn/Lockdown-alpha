@@ -383,7 +383,7 @@ bool LDObservedPresentation::ImmediateHitAge(const FLDObservedFrameRead& Read, c
         { return Unit.Handle == Hit.Handle && Unit.ObservationEpoch == Hit.ObservationEpoch; }))
     { return false; }
     const double Age = AuthorityNowSeconds - double(Hit.OccurredAtMs) / 1000.0;
-    if (Age < -.05 || Age >= .3) { return false; }
+    if (Age < -.05 || Age >= (Hit.bIncoming ? AttackerMarkSeconds : .3)) { return false; }
     OutAgeSeconds = float(FMath::Max(Age, 0.0));
     return true;
 }
@@ -515,6 +515,7 @@ void ALDObservedEntityProxy::Apply(const FLDObservedUnitView& Unit, double Visua
     if (!bPlaced || ObservedHandle != Unit.Handle || ObservedEpoch != Unit.ObservationEpoch)
     {
         // A new visibility interval starts from its own first sample; nothing of an earlier interval is kept.
+        AttackerMarkUntil = 0.;
         Points.Reset();
         Facts.Reset();
         ShownAt = -1;
@@ -1759,7 +1760,8 @@ void ALDWorldViewRelay::ClientPresentedHit_Implementation(const FLDObservedHitRe
     ALDObservedEntityProxy* Proxy = Found ? Found->Get() : nullptr;
     if (IsValid(Proxy) && Proxy->ObservedHandle == Hit.Handle && Proxy->ObservedEpoch == Hit.ObservationEpoch)
     {
-        if (Proxy->PresentImmediateHit(Age, Hit.HitLook, Hit.HitFlags, Hit.HitId, Hit.OccurredAtMs)) { ++AcceptedImmediateHits; }
+        if (Hit.bIncoming) { Proxy->AttackerMarkUntil = FMath::Max(Proxy->AttackerMarkUntil, Arrival + LDObservedPresentation::AttackerMarkSeconds - Age); }
+        else if (Proxy->PresentImmediateHit(Age, Hit.HitLook, Hit.HitFlags, Hit.HitId, Hit.OccurredAtMs)) { ++AcceptedImmediateHits; }
     }
 }
 
@@ -1803,11 +1805,13 @@ void ALDWorldViewRelay::Present(const TArray<FLDObservedClear>& Cleared)
     SyncProxies();
 }
 
-bool ALDWorldViewRelay::ReadPresentedLocation(const FGuid& Handle, uint32 ObservationEpoch, FVector& OutWorld) const
+bool ALDWorldViewRelay::ReadPresentedLocation(const FGuid& Handle, uint32 ObservationEpoch, FVector& OutWorld, bool* bRecentAttacker) const
 {
+    if (bRecentAttacker) { *bRecentAttacker = false; }
     const TObjectPtr<ALDObservedEntityProxy>* Proxy = Proxies.Find(Handle);
     if (!ReadPresentedBody(Handle, ObservationEpoch) || !Proxy) { return false; }
     OutWorld = (*Proxy)->GetActorLocation();
+    if (bRecentAttacker) { *bRecentAttacker = FPlatformTime::Seconds() < (*Proxy)->AttackerMarkUntil; }
     return true;
 }
 

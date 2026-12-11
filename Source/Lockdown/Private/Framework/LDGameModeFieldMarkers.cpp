@@ -202,7 +202,7 @@ bool ALDGameMode::ConsumeCampClear(FName CampId, const FGuid& ClearOwner, int64 
 }
 
 bool ALDGameMode::PayFieldReward(const FGuid& Recipient, FName Event, uint64 Serial, int64 XP, ELDFieldRewardKind Kind,
-    const FLDGameplayWritePermit& Permit, FString& Error)
+    const FLDGameplayWritePermit& Permit, FString& Error, int32 PointScale)
 {
     if ((ValidateWritePermit(Permit, ELDCommitPhase::DeathsAndRewards) != ELDCommitReject::None
             && ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None)
@@ -211,7 +211,7 @@ bool ALDGameMode::PayFieldReward(const FGuid& Recipient, FName Event, uint64 Ser
         Error = TEXT("A map event reward needs the current DeathsAndRewards or Transactions permit, the growth domain and its identity.");
         return false;
     }
-    return CommitOwedFieldReward({Recipient, Event, Serial, XP, Kind}, Permit, Error);
+    return CommitOwedFieldReward({Recipient, Event, Serial, XP, Kind, PointScale}, Permit, Error);
 }
 
 bool ALDGameMode::CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const FLDGameplayWritePermit& Permit, FString& Error)
@@ -219,7 +219,7 @@ bool ALDGameMode::CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const 
     FLDRewardReceipt Receipt;
     ELDGrowthReason Reason = ELDGrowthReason::None;
     const ELDRewardOutcome Outcome = Growth->CommitFieldReward(Reward.Recipient, Reward.Event, Reward.Serial, Reward.XP, Reward.Kind,
-        Permit, Receipt, Reason);
+        Permit, Receipt, Reason, Reward.PointScale);
     if (Outcome == ELDRewardOutcome::RetryableNotCommitted)
     {
         // Nothing was installed; the reward stays owed to the same recipient.

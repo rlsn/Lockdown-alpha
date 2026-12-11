@@ -409,7 +409,9 @@ struct FContext
         const FLDOpponentPOI* Place = Goal.Kind == ELDObjectiveKind::Arena ? Capture
             : Goal.Kind == ELDObjectiveKind::MiniFlag && !Goal.AnchorId.IsNone() ? FindPOI(Goal.AnchorId) : nullptr;
         if (Place && Goal.Kind == ELDObjectiveKind::MiniFlag && Place->Kind != ELDOpponentPOIKind::MiniFlag) { Place = nullptr; }
-        return Place && Distance(Place->FootCm) <= ObjectiveReachCm && CanAttempt(PathKey(Place->Id)) ? Place : nullptr;
+        // The announced arena is a timed trip, not a local pickup; ChooseErrand checks arrival at the rail.
+        return Place && (Goal.Kind == ELDObjectiveKind::Arena || Distance(Place->FootCm) <= ObjectiveReachCm)
+            && CanAttempt(PathKey(Place->Id)) ? Place : nullptr;
     }
     // #305 spec §11.3: the nearest seen, unopened locker within the objective reach for a body at the objective entry
     // health, when its walk is not suppressed; nullptr otherwise.
@@ -1854,9 +1856,8 @@ struct FErrand
     const FLDOpponentPOI* POI = nullptr;
 };
 
-// The errand worth more XP-equivalent per ms than farming the best camp, or None (farm, then explore). The approved entry
-// rules of each errand still decide whether it may be weighed at all; equal rates keep the former order (engage, airdrop,
-// objective, dealer, locker, hunt). Only a fight may break into a camp fight already begun, as before.
+// Prefer a reachable, viable arena over routine farming, including a camp already started. Other errands still compete
+// on XP-equivalent per ms; immediate danger, current fights and recovery retain their priority.
 FErrand ChooseErrand(const FContext& C)
 {
     const auto& P = C.Catalog.Get().Parameters;
@@ -1865,6 +1866,39 @@ FErrand ChooseErrand(const FContext& C)
     SelectCamp(C, &FarmRate);
     FErrand Best;
     Best.Rate = FarmRate;
+    const FLDOpponentPOI* Goal = C.ObjectiveTarget();
+    const FLDObjectiveView& View = Public.Objective;
+    const double Point = PointXP(C);
+    const double Wait = double(FMath::Max<int64>(0, View.OpensAtT - Public.FieldNowMs));
+    if (Goal && View.Kind == ELDObjectiveKind::Arena && ToDouble(C.Self.Attributes.MoveSpeedCmPerSec) > 0)
+    {
+        const double Arrival = FMath::Max(Wait, WalkMs(C, Goal->FootCm, View.RadiusCm));
+        const double UntilClose = double(View.ClosesAtT - Public.FieldNowMs);
+        const FLDOpponentUnit* RivalInside = nullptr;
+        int32 Seen = 0;
+        bool bOutmatched = false;
+        for (const auto* Enemy : C.Enemies)
+        {
+            if (!View.ContainsFoot(Enemy->FootCm)) { continue; }
+            ++Seen;
+            RivalInside = Enemy;
+            bOutmatched |= Enemy->HpP2.IsSet() && Enemy->HpP2.GetValue() > C.Self.HpP2;
+        }
+        if (!bOutmatched && Arrival < UntilClose)
+        {
+            double Time = UntilClose;
+            if (Seen == 1 && !RivalInside->bProtected && RivalInside->HpP2.IsSet())
+            {
+                if (const TOptional<double> Kill = KillMs(C, RivalInside->HpP2.GetValue(), C.Self.Attributes.ResistP2, C.AI.EngagementBudgetMs))
+                {
+                    Time = FMath::Min(Time, FMath::Max(Arrival, WalkMs(C, RivalInside->FootCm, C.AttackRangeCm)) + *Kill);
+                }
+            }
+            // Paid per entrant: at least the two a payout needs, more when rivals are already seen inside.
+            const double Entrants = FMath::Max(2, Seen + 1);
+            Best = FErrand{EErrand::Objective, Entrants * double(P.Objective.ArenaPoints) * Point / FMath::Max(1., Time), nullptr, Goal};
+        }
+    }
     const auto Offer = [&Best](EErrand Kind, double Rate, const FLDOpponentPOI* POI, const FLDOpponentUnit* Unit)
     {
         if (Rate > Best.Rate) { Best = FErrand{Kind, Rate, Unit, POI}; }
@@ -1896,7 +1930,6 @@ FErrand ChooseErrand(const FContext& C)
     if (Rival) { Offer(EErrand::Engage, RivalRate, nullptr, Rival); }
     if (C.State.VisitEngagedAtMs != 0) { return Best; }
 
-    const double Point = PointXP(C);
     if (const FLDOpponentPOI* Drop = C.AirdropTarget())
     {
         double Time = WalkMs(C, Drop->FootCm, C.AirdropRadiusCm);
@@ -1909,16 +1942,12 @@ FErrand ChooseErrand(const FContext& C)
         }
         Offer(EErrand::Airdrop, (double(P.AirdropRewardXP) + double(P.AirdropRewardPoints) * Point) / FMath::Max(1., Time), Drop, nullptr);
     }
-    if (const FLDOpponentPOI* Goal = C.ObjectiveTarget())
+    if (Goal && View.Kind == ELDObjectiveKind::MiniFlag)
     {
-        const FLDObjectiveView& View = Public.Objective;
-        const bool bArena = View.Kind == ELDObjectiveKind::Arena;
-        const double Wait = double(FMath::Max<int64>(0, View.OpensAtT - Public.FieldNowMs));
-        const double Hold = bArena ? double(FMath::Max<int64>(0, View.ClosesAtT - FMath::Max(Public.FieldNowMs, View.OpensAtT)))
-            : double(View.SprayNeedMs > 0 ? FMath::Max<int64>(0, View.SprayNeedMs - (View.Sprayer == C.Self.ContenderId ? View.SprayMs : 0))
-                : P.Objective.FlagSprayMs);
+        const double Hold = View.SprayNeedMs > 0 ? FMath::Max<int64>(0, View.SprayNeedMs - (View.Sprayer == C.Self.ContenderId ? View.SprayMs : 0))
+            : P.Objective.FlagSprayMs;
         const double Time = FMath::Max(WalkMs(C, Goal->FootCm, double(View.RadiusCm) / 2.), Wait) + Hold;
-        Offer(EErrand::Objective, double(bArena ? P.Objective.ArenaPoints : P.Objective.FlagPoints) * Point / FMath::Max(1., Time), Goal, nullptr);
+        Offer(EErrand::Objective, double(P.Objective.FlagPoints) * Point / FMath::Max(1., Time), Goal, nullptr);
     }
     const FLDOpponentUnit* Dealer = C.DealerTarget();
     if (Dealer && !HandleSuppressed(C, *Dealer))
@@ -4291,6 +4320,8 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         Out.Body = Intent;
         if (bActionLive) { Out.Body = FLDOpponentBodyIntent(); Out.Body.Kind = EBody::Keep; }
     };
+    const FLDObjectiveView& Arena = Frame.Public.Objective;
+    const bool bInArena = Arena.IsOpenArena() && Arena.ContainsFoot(Self.FootCm);
     // A telegraph about to land on the own foot comes first (issue #287 spec §13).
     if (!bActionLive && Self.Phase == ELDLifePhase::Alive)
     {
@@ -4305,7 +4336,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
             return Finish(State.Mode, EReason::EngageTarget);
         }
         // B01 T03-02: a camp member that walls off the kept walk with no way round is fought through.
-        if (const FLDOpponentUnit* Wall = WallingUnit(Frame))
+        if (const FLDOpponentUnit* Wall = bInArena ? nullptr : WallingUnit(Frame))
         {
             Body(EngageBody(C, *Wall));
             return Finish(EMode::Engage, EReason::EngageTarget);
@@ -4322,6 +4353,30 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         State.bRecovering = false;
         Body(TurfBody(C, Intent, Reason) ? Intent : Halt(C));
         return Finish(EMode::Contest, Reason);
+    }
+
+    if (bInArena)
+    {
+        EndVisit(State, false);
+        State.RetreatPOI = State.PickupPOI = NAME_None;
+        State.bEscapingBoss = false;
+        const FLDOpponentUnit* Target = nullptr;
+        for (const auto* Enemy : C.Enemies)
+        {
+            if (Enemy->bProtected || HandleSuppressed(C, *Enemy) || !Arena.ContainsFoot(Enemy->FootCm)) { continue; }
+            if (IsCurrentTarget(C, *Enemy)) { Target = Enemy; break; }
+            if (!Target || UnitBefore(C, *Enemy, *Target)) { Target = Enemy; }
+        }
+        if (Target) { Body(EngageBody(C, *Target)); }
+        else
+        {
+            ForgetTarget(State);
+            FActivationNeed Need;
+            Need.bProtect = C.NeedProtection();
+            if (auto Guard = PickActivation(C, Need)) { Body(*Guard); }
+            else { Body(Halt(C)); }
+        }
+        return Finish(EMode::Objective, EReason::ContestObjective);
     }
 
     if (State.bRecovering && !C.Threats.IsEmpty())
@@ -4455,7 +4510,7 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         return Finish(EMode::Airdrop, EReason::ContestAirdrop);
     }
     // P6 spec §10.3 / #305 spec §11.3 / D27: the mini flag or arena, the dealer, a locker and the leader hunt are taken by
-    // their rate against the best camp (ChooseErrand), never out of a camp fight begun. On the objective's point the body
+    // ChooseErrand, with the arena the exception that can interrupt a camp fight. On the objective's point the body
     // waits (well inside the circle) for the opening; a contender seen there or on the hunt is weighed as a fight above.
     if (const FLDOpponentPOI* Goal = Errand.Kind == EErrand::Objective ? Errand.POI : nullptr)
     {

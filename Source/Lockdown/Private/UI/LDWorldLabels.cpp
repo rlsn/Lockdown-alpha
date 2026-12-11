@@ -1128,7 +1128,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         const FVector2f First=Poly[0];Poly.Add(First);
         FSlateDrawElement::MakeLines(E,Base+1,G.ToPaintGeometry(),Poly,ESlateDrawEffect::None,Rim,true,1.5f);
     };
-    auto DrawHoverOutline=[&](const FSlateRect& Bounds)
+    auto DrawBodyOutline=[&](const FSlateRect& Bounds,const FLinearColor& Tint)
     {
         const FSlateRect Pad(Bounds.Left-3.f,Bounds.Top-3.f,Bounds.Right+3.f,Bounds.Bottom+3.f);
         const float W=Pad.Right-Pad.Left,H=Pad.Bottom-Pad.Top;
@@ -1137,7 +1137,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         {
             FSlateDrawElement::MakeLines(E,Base+1,G.ToPaintGeometry(),
                 {Corner+FVector2f(SX*Arm,0.f),Corner,Corner+FVector2f(0.f,SY*Arm)},
-                ESlateDrawEffect::None,HoverHighlightTint,true,1.5f);
+                ESlateDrawEffect::None,Tint,true,1.5f);
         };
         CornerBracket(FVector2f(Pad.Left,Pad.Top),1.f,1.f);
         CornerBracket(FVector2f(Pad.Right,Pad.Top),-1.f,1.f);
@@ -1391,7 +1391,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
         for(const FLDObservedUnitView& Unit:Frame->Units)
         {
             FVector Centre;
-            if(!Relay->ReadPresentedLocation(Unit.Handle,Unit.ObservationEpoch,Centre)){continue;}
+            bool bRecentAttacker=false;
+            if(!Relay->ReadPresentedLocation(Unit.Handle,Unit.ObservationEpoch,Centre,&bRecentAttacker)){continue;}
             const bool bContender=Unit.Kind==ELDObservedUnitKind::Contender;
             FPending Entry;
             Entry.Label=LDWorldLabels::Build(Unit,bContender?LDHUD::ObservedContenderName(Public->DemoLobby,Unit.ContenderId)
@@ -1470,12 +1471,12 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                         DrawCapsuleSilhouette(SilBounds,EnemySilhouetteTint);
                     }
                 }
-                if(!Label.bPeaceful&&bHasHovered&&Unit.Handle==HoveredHandle&&Unit.ObservationEpoch==HoveredEpoch)
+                if(!Label.bPeaceful&&(bRecentAttacker||(bHasHovered&&Unit.Handle==HoveredHandle&&Unit.ObservationEpoch==HoveredEpoch)))
                 {
                     FSlateRect HoverBounds;
                     if(ProjectUnitCapsule(UnitFeet,UnitHeightCm,UnitRadiusCm,HoverBounds))
                     {
-                        DrawHoverOutline(HoverBounds);
+                        DrawBodyOutline(HoverBounds,bRecentAttacker?LDBroadcast::Orange:HoverHighlightTint);
                     }
                 }
             }
@@ -1813,7 +1814,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 }
             };
             const FLDDemoContentParameters* Params=Content?&Content->Parameters:nullptr;
-            // 保护中不算: the own protected foot inside an open circle counts for nothing there.
+            // Some sites exclude a protected foot; the arena still enrolls it.
             const bool bOwnProtected=LDHUD::OwnProtected(Own,true,NowMs);
             const auto OwnInside=[&](const FVector& CentreCm,double RadiusCm)
             {return bOwnProtected&&RadiusCm>0.&&FVector::DistSquared2D(CentreCm,OwnAt)<=RadiusCm*RadiusCm;};

@@ -204,6 +204,8 @@ bool ALDGameMode::DevTeleport(const FGuid& Contender, const FVector& CameraPosit
     { Error = TEXT("镜头下方没有可站立的静态表面"); return false; }
     const float FloorGap = (UCharacterMovementComponent::MIN_FLOOR_DIST + UCharacterMovementComponent::MAX_FLOOR_DIST) * .5f;
     const FVector Origin = Hit.Location + FVector(0, 0, FloorGap);
+    if (ArenaBlocksTeleport(Life->Body, Movement->GetActorFeetLocation(), Origin))
+    { Error = TEXT("擂台尚未开栏，不能传送出圈"); return false; }
     if (GetWorld()->OverlapBlockingTestByChannel(Origin, FQuat::Identity, ECC_Pawn, Shape, Query))
     { Error = TEXT("落点空间不足，无法放下角色"); return false; }
     if (!Body->TeleportTo(Origin, Body->GetActorRotation(), false, true))

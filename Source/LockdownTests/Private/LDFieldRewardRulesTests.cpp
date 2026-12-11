@@ -32,7 +32,7 @@ bool FieldTestRunDraw(FAutomationTestBase& Test)
     const FLDDemoContentParameters& P = Content.Parameters;
     const TPair<ELDFieldRewardKind, int64> Paying[] = {
         {ELDFieldRewardKind::BuildDraw, 2}, {ELDFieldRewardKind::HighMarker, 1}, {ELDFieldRewardKind::CardOffer, 2},
-        {ELDFieldRewardKind::BuildCardOffer, 1}, {ELDFieldRewardKind::MiniFlagOffer, 1}, {ELDFieldRewardKind::ArenaOffer, 2},
+        {ELDFieldRewardKind::BuildCardOffer, 1}, {ELDFieldRewardKind::MiniFlagOffer, 1}, {ELDFieldRewardKind::ArenaOffer, 3},
         {ELDFieldRewardKind::LockerOffer, 1}, {ELDFieldRewardKind::PeddlerOffer, 2}, {ELDFieldRewardKind::FridgeOffer, 1},
         {ELDFieldRewardKind::BonusOffer, 2}};
     for (const TPair<ELDFieldRewardKind, int64>& Row : Paying)
@@ -64,14 +64,20 @@ bool FieldTestRunCardOffer(FAutomationTestBase& Test)
     Build.Level = 3;
     FLDProgressionState Progression;
     LDProgression::FFieldGrant Grant;
-    Grant.Result = ELDFieldRewardResult::Points;
-    Grant.Points = 2;
+    bool bGood = FieldTestReason(Test, TEXT("Draw the arena award from approved content"),
+        LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::ArenaOffer, 7, Grant), ELDGrowthReason::None);
     const int32 QueuedBefore = Progression.CardQueue.Num();
-    bool bGood = FieldTestReason(Test, TEXT("The arena points are granted"), LDProgression::ApplyFieldGrant(Content, Grant,
+    bGood &= FieldTestReason(Test, TEXT("The arena points are granted"), LDProgression::ApplyFieldGrant(Content, Grant,
         TEXT("arena"), 2, 0, Build, Progression), ELDGrowthReason::None);
     bGood &= Test.TestTrue(TEXT("The points are awarded, no offer is queued and the reward is recorded with its points"),
-        Progression.CardQueue.Num() == QueuedBefore && Build.AwardedPoints == 2 && Progression.FieldRewards.Num() == 1
-        && Progression.FieldRewards[0].Result == ELDFieldRewardResult::Points && Progression.FieldRewards[0].Points == 2);
+        Progression.CardQueue.Num() == QueuedBefore && Build.AwardedPoints == 3 && Progression.FieldRewards.Num() == 1
+        && Progression.FieldRewards[0].Result == ELDFieldRewardResult::Points && Progression.FieldRewards[0].Points == 3);
+    LDProgression::FFieldGrant Crowd;
+    bGood &= FieldTestReason(Test, TEXT("The arena award scales with its entrants"),
+        LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::ArenaOffer, 7, Crowd, 5), ELDGrowthReason::None);
+    bGood &= Test.TestEqual(TEXT("Five entrants pay five times the arena points"), Crowd.Points, int64(15));
+    bGood &= FieldTestReason(Test, TEXT("A zero entrant scale is refused"),
+        LDProgression::DrawFieldReward(Content, Build, ELDFieldRewardKind::ArenaOffer, 7, Crowd, 0), ELDGrowthReason::DataInvalid);
     LDProgression::FFieldGrant Stats;
     Stats.Result = ELDFieldRewardResult::StatBonus;
     bGood &= FieldTestReason(Test, TEXT("The Boss stat bonus is granted"), LDProgression::ApplyFieldGrant(Content, Stats,

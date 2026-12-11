@@ -40,7 +40,7 @@ public:
     // (FieldRewardDuplicate). The build part draws from private per-event random material. Needs the Transactions or
     // DeathsAndRewards permit, where growth applies.
     ELDRewardOutcome CommitFieldReward(const FGuid& Recipient, FName Event, uint64 Serial, int64 XP, ELDFieldRewardKind Kind,
-        const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason);
+        const FLDGameplayWritePermit& Permit, FLDRewardReceipt& Receipt, ELDGrowthReason& Reason, int32 PointScale = 1);
     // Transactions: build commands (and DEV test commands) in server arrival order. Single rejections are receipts; false only
     // on a fault.
     bool ProcessTransactions(const FLDGameplayWritePermit& Permit, FString& Error);
@@ -91,6 +91,7 @@ private:
         FGuid Recipient;
         LDProgression::FRewardAmounts Amounts;
         ELDFieldRewardKind FieldKind = ELDFieldRewardKind::None;
+        int32 FieldPointScale = 1;
         FName Event;
         uint64 Serial = 0;
         int64 BonusStatPoints = 0;

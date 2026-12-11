@@ -86,6 +86,8 @@ bool ALDCombatDirector::ApplyDailySwap(TConstArrayView<FGuid> Pairs, const FLDGa
         FLDBodyCombatState* Second=FieldBody(Pairs[Index+1],SecondActor);
         if (!First || !Second || FirstActor==SecondActor) { continue; }
         const FVector FirstFoot=FootOf(*FirstActor), SecondFoot=FootOf(*SecondActor);
+        if (Game->ArenaBlocksTeleport({First->Victim,First->Identity},FirstFoot,SecondFoot)
+            || Game->ArenaBlocksTeleport({Second->Victim,Second->Identity},SecondFoot,FirstFoot)) { continue; }
         const FVector FirstTo=SecondFoot+(FirstActor->GetActorLocation()-FirstFoot);
         const FVector SecondTo=FirstFoot+(SecondActor->GetActorLocation()-SecondFoot);
         FirstActor->SetActorLocation(FirstTo,false,nullptr,ETeleportType::TeleportPhysics);

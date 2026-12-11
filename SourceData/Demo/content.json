@@ -376,7 +376,7 @@
       "unit": "cm",
       "value": 900
     },
-    "OBJECTIVE.ArenaPoints": 2,
+    "OBJECTIVE.ArenaPoints": 3,
     "REGEN.OutOfCombatDelaySec": {
       "unit": "s",
       "value": 5

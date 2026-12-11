@@ -141,6 +141,7 @@ bool FLDObjectiveState::Advance(int64 NowT)
             View.Phase = ELDObjectivePhase::Announced;
             ArenaDamageP2.Reset();
             ArenaLastHitT.Reset();
+            ArenaEntrants.Reset();
             TakeoverSprayMs.Reset();
         }
         if (View.Phase == ELDObjectivePhase::Announced && NowT >= Open)
@@ -162,7 +163,39 @@ bool FLDObjectiveState::Advance(int64 NowT)
 
 bool FLDObjectiveState::IsInside(const FVector& FootCm) const
 {
-    return View.Phase == ELDObjectivePhase::Open && LDFieldPacingDetail::Inside(View.CentreCm, View.RadiusCm, FootCm);
+    return View.Phase == ELDObjectivePhase::Open && View.ContainsFoot(FootCm);
+}
+
+bool FLDObjectiveView::ContainsFoot(const FVector& Foot) const
+{
+    return RadiusCm > 0 && LDFieldPacingDetail::Inside(CentreCm, RadiusCm, Foot);
+}
+
+FVector FLDObjectiveView::FenceTravel(const FVector& From, const FVector& To) const
+{
+    if (!IsOpenArena() || RadiusCm <= 0 || ContainsFoot(To)) { return To; }
+    const FVector2D Centre(CentreCm), End(To);
+    FVector2D Rim = End - Centre;
+    if (!ContainsFoot(From))
+    {
+        // A single fast sweep can enter and leave through the opposite rail. A tangent, or an outside teleport,
+        // never traverses the disk. Stop a crossing sweep at its far intersection, not its near (entry) side.
+        const FVector2D Start = FVector2D(From) - Centre;
+        const FVector2D Travel = Rim - Start;
+        const double Length = Travel.Size();
+        if (Length <= UE_DOUBLE_SMALL_NUMBER) { return To; }
+        const FVector2D Dir = Travel / Length;
+        const double Along = -FVector2D::DotProduct(Start, Dir);
+        if (Along <= 0. || Along >= Length) { return To; }
+        const FVector2D Closest = Start + Along * Dir;
+        const double HalfChordSq = FMath::Square(double(RadiusCm)) - Closest.SizeSquared();
+        if (HalfChordSq <= 0.) { return To; }
+        Rim = Closest + FMath::Sqrt(HalfChordSq) * Dir;
+    }
+    // Radial projection lets an oblique walk slide along the rail. Inset the projected foot by a fraction of a
+    // millimetre so the next native sweep cannot classify a rounded edge coordinate as an outsider.
+    const FVector2D Clamped = Centre + Rim.GetSafeNormal() * FMath::Max(0., double(RadiusCm) - .01);
+    return FVector(Clamped, To.Z);
 }
 
 bool FLDObjectiveState::StepFlag(int64 NowT, TConstArrayView<LDFieldPacing::FPresence> Living, bool& bChanged)
@@ -265,7 +298,7 @@ FGuid FLDObjectiveState::ArenaWinner(TConstArrayView<LDFieldPacing::FPresence> L
     int64 BestDamage = 0, BestLast = MAX_int64;
     for (const LDFieldPacing::FPresence& Presence : Living)
     {
-        if (!LDFieldPacingDetail::Inside(View.CentreCm, View.RadiusCm, Presence.FootCm)) { continue; }
+        if (!View.ContainsFoot(Presence.FootCm)) { continue; }
         const int64 Damage = ArenaDamageP2.FindRef(Presence.Contender);
         if (Damage <= 0) { continue; }
         const int64 Last = ArenaLastHitT.FindRef(Presence.Contender);
@@ -280,10 +313,29 @@ FGuid FLDObjectiveState::ArenaWinner(TConstArrayView<LDFieldPacing::FPresence> L
     return Best;
 }
 
+void FLDObjectiveState::NoteArenaEntry(const FGuid& Contender, const FVector& Foot)
+{
+    if (View.IsOpenArena() && Contender.IsValid() && View.ContainsFoot(Foot)) { ArenaEntrants.Add(Contender); }
+}
+
 bool FLDObjectiveState::SettleArena(int64 NowT, TConstArrayView<LDFieldPacing::FPresence> Living)
 {
-    if (View.Kind != ELDObjectiveKind::Arena || View.Phase != ELDObjectivePhase::Open || NowT < View.ClosesAtT) { return false; }
-    View.Winner = ArenaWinner(Living);
+    if (!View.IsOpenArena()) { return false; }
+    if (NowT >= View.ClosesAtT) { View.Winner = ArenaWinner(Living); }
+    else
+    {
+        int32 Inside = 0;
+        FGuid Survivor;
+        for (const auto& Presence : Living)
+        {
+            if (!Presence.Contender.IsValid() || !View.ContainsFoot(Presence.FootCm)) { continue; }
+            ArenaEntrants.Add(Presence.Contender);
+            ++Inside;
+            Survivor = Presence.Contender;
+        }
+        if (ArenaEntrants.IsEmpty() || Inside > 1 || (Inside == 1 && ArenaEntrants.Num() == 1)) { return false; }
+        View.Winner = Survivor;
+    }
     View.Phase = View.Winner.IsValid() ? ELDObjectivePhase::Won : ELDObjectivePhase::Expired;
     return true;
 }
@@ -293,14 +345,14 @@ FLDObjectiveState::FOwnArena FLDObjectiveState::OwnArena(const FGuid& Self, TCon
     FOwnArena Out;
     if (View.Kind != ELDObjectiveKind::Arena || View.Phase != ELDObjectivePhase::Open || !Self.IsValid()) { return Out; }
     const LDFieldPacing::FPresence* Own = Living.FindByPredicate([&Self](const LDFieldPacing::FPresence& P) { return P.Contender == Self; });
-    if (!Own || !LDFieldPacingDetail::Inside(View.CentreCm, View.RadiusCm, Own->FootCm)) { return Out; }
+    if (!Own || !View.ContainsFoot(Own->FootCm)) { return Out; }
     Out.bInside = true;
     Out.DamageP2 = ArenaDamageP2.FindRef(Self);
     const int64 OwnLast = ArenaLastHitT.FindRef(Self);
     int32 Ahead = 0;
     for (const LDFieldPacing::FPresence& Presence : Living)
     {
-        if (Presence.Contender == Self || !LDFieldPacingDetail::Inside(View.CentreCm, View.RadiusCm, Presence.FootCm)) { continue; }
+        if (Presence.Contender == Self || !View.ContainsFoot(Presence.FootCm)) { continue; }
         Out.bRival = true;
         const int64 Damage = ArenaDamageP2.FindRef(Presence.Contender);
         if (Damage <= 0) { continue; }

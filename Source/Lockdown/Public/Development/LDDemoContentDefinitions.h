@@ -178,7 +178,7 @@ struct FLDDemoShopParameters
 // Spec §10.3 (P6) mid-field objectives: StartMs of segment-local field time after each timed segment starts, announced
 // AnnounceLeadMs earlier. Segments 1 and 3 hold a spray mini flag (FlagRadiusCm disk, FlagSprayMs of solo spray inside
 // FlagWindowMs); segment 2 holds the arena (ArenaRadiusCm around the flagpole for ArenaMs). The winners take FlagPoints /
-// ArenaPoints attribute points.
+// ArenaPoints attribute points per entrant of the opening.
 USTRUCT()
 struct FLDDemoObjectiveParameters
 {

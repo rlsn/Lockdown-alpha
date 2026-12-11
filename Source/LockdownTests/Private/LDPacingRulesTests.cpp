@@ -108,9 +108,9 @@ bool FLDPacingArenaTest::RunTest(const FString& Parameters)
     TSharedPtr<const FLDDemoContentSnapshot> Catalog;
     if (!Approved(*this, Catalog)) { return false; }
     const FLDDemoContentParameters& P = Catalog->Get().Parameters;
-    bool bGood = TestTrue(TEXT("Approved: a 40 s arena of 900 cm; its winner takes 2 points, the mini flag 1"),
+    bool bGood = TestTrue(TEXT("Approved: a 40 s arena of 900 cm; its winner takes 3 points, the mini flag 1"),
         P.Objective.ArenaMs == 40000 && P.Objective.ArenaRadiusCm.Numerator == 900 * P.Objective.ArenaRadiusCm.Denominator
-        && P.Objective.ArenaPoints == 2 && P.Objective.FlagPoints == 1);
+        && P.Objective.ArenaPoints == 3 && P.Objective.FlagPoints == 1);
     FLDObjectiveState State;
     FString Error;
     const FVector Flagpole(4000, 2000, 0);
@@ -143,6 +143,57 @@ bool FLDPacingArenaTest::RunTest(const FString& Parameters)
         State.OwnArena(At(2, Inside).Contender, {At(1, Inside), At(2, Inside)}).Rank == 2);
     bGood &= TestTrue(TEXT("No damage yet: no place"), State.OwnArena(At(4, Inside).Contender, {At(4, Inside), At(1, Inside)}).Rank == 0);
     bGood &= TestTrue(TEXT("Outside the circle: nothing"), State.OwnArena(At(1, Outside).Contender, {At(1, Outside), At(2, Inside)}) == FOwn());
+    FLDObjectiveState Single = State;
+    bGood &= TestFalse(TEXT("An unvisited arena stays available"), Single.SettleArena(Open, {At(2, Outside)}));
+    bGood &= TestFalse(TEXT("A solo entrant waits even after repeated steps"), Single.SettleArena(Open + 1, {At(4, Inside)})
+        || Single.SettleArena(Open + 2, {At(4, Inside), At(2, Outside)}));
+    bGood &= TestTrue(TEXT("If even the solo entrant is eliminated, empty rails open without paying"),
+        Single.SettleArena(Open + 3, {At(2, Outside)}) && Single.View.Phase == ELDObjectivePhase::Expired);
+    FLDObjectiveState Duel = State;
+    bGood &= TestFalse(TEXT("Two present entrants fight on"), Duel.SettleArena(Open + 1, {At(1, Inside), At(4, Inside)}));
+    FLDObjectiveState MutualKO = Duel, Deadline = Duel;
+    bGood &= TestTrue(TEXT("A last survivor wins immediately even without damage; an outside spectator cannot win"),
+        Duel.SettleArena(Open + 2, {At(4, Inside), At(2, Outside)}) && Duel.View.Phase == ELDObjectivePhase::Won
+        && Duel.View.Winner == At(4, Inside).Contender && !Duel.SettleArena(Open + 3, {At(4, Inside)}));
+    bGood &= TestTrue(TEXT("Both knocked out or left in one batch: nobody wins"), MutualKO.SettleArena(Open + 2, {At(2, Outside)})
+        && MutualKO.View.Phase == ELDObjectivePhase::Expired && !MutualKO.View.Winner.IsValid());
+    bGood &= TestTrue(TEXT("At the bell, no damage no award, even to the last entrant left"),
+        Deadline.SettleArena(Deadline.View.ClosesAtT, {At(4, Inside)}) && Deadline.View.Phase == ELDObjectivePhase::Expired);
+    FLDObjectiveState SameStep = State;
+    SameStep.NoteArenaEntry(At(1, Inside).Contender, Inside);
+    bGood &= TestTrue(TEXT("A new entrant killed before the world phase still participated"),
+        SameStep.SettleArena(Open + 1, {At(4, Inside)}) && SameStep.View.Winner == At(4, Inside).Contender);
+    return bGood;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDPacingArenaFenceTest, "Lockdown.Rules.DemoRest.Objective.ArenaFence",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDPacingArenaFenceTest::RunTest(const FString& Parameters)
+{
+    FLDObjectiveView V;
+    V.Kind = ELDObjectiveKind::Arena;
+    V.Phase = ELDObjectivePhase::Open;
+    V.RadiusCm = 100;
+    V.CentreCm = FVector(1000, -500, 60);
+    const FVector Centre = V.CentreCm, Left = Centre - FVector(150,0,0), Right = Centre + FVector(150,0,70);
+    bool bGood = TestTrue(TEXT("Entry including a teleport is free"), V.FenceTravel(Left, Centre) == Centre && !V.BlocksTeleport(Left, Centre));
+    const FVector Rim = V.FenceTravel(Centre, Right), Slide = V.FenceTravel(Rim, Rim + FVector(25, 30, 0));
+    bGood &= TestTrue(TEXT("An outward sweep stops at the near rim and preserves vertical motion"),
+        V.ContainsFoot(Rim) && Rim.X > Centre.X + 99 && Rim.Z == Right.Z);
+    bGood &= TestTrue(TEXT("An oblique sweep slides along the inside of the rail"), V.ContainsFoot(Slide) && Slide.Y > Rim.Y);
+    const FVector Cross = V.FenceTravel(Left, Right);
+    bGood &= TestTrue(TEXT("One fast sweep across the entire circle enters and stops on its far side"),
+        V.ContainsFoot(Cross) && Cross.X > Centre.X + 99);
+    const FVector Tangent(0,100,0);
+    bGood &= TestTrue(TEXT("A tangent does not enroll a passerby; a discontinuous outside swap doesn't traverse the ring"),
+        V.FenceTravel(Left + Tangent, Right + Tangent) == Right + Tangent && !V.BlocksTeleport(Left, Right));
+    bGood &= TestTrue(TEXT("Outgoing swaps are refused before changing either foot"), V.BlocksTeleport(Rim, Right));
+    for (const auto Phase : {ELDObjectivePhase::Announced, ELDObjectivePhase::Won, ELDObjectivePhase::Expired})
+    {
+        V.Phase = Phase;
+        bGood &= TestTrue(TEXT("Preview and released rails never restrict a body"), V.FenceTravel(Centre, Right) == Right
+            && !V.BlocksTeleport(Centre, Right));
+    }
     return bGood;
 }
 

@@ -828,7 +828,7 @@ TSharedRef<SWidget> ULDHUD::RebuildWidget()
                 {
                     const FBox2D Box=Whole(P);
                     const bool bHot=Weak.IsValid()&&Weak->IsHovered()&&Weak->GetIsEnabled();
-                    const bool bOrange=bReady&&!bRestReadyShown;
+                    const bool bOrange=bReady&&bRestReadyPrimary;
                     if(!bOrange){LDBroadcastPaint::FillSlab(P,P.Layer,Box,LDBroadcast::White);}
                     const FBox2D Inner(Box.Min+FVector2D(LDBroadcast::RuleWidth,LDBroadcast::RuleWidth),Box.Max-FVector2D(LDBroadcast::RuleWidth,LDBroadcast::RuleWidth));
                     const FLinearColor Fill=bOrange?(bHot?LDBroadcast::Gold:LDBroadcast::Orange):(bHot?LDBroadcast::Raised:LDBroadcast::Panel);
@@ -2318,11 +2318,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const FString ReadyLabel=bRestReadyInFlight?TEXT("提交中…"):O.bRestReady?FString(LDTerms::RestReadyCancel):FString(LDTerms::RestReadyCommit);
         if(bRestActions)
         {
-            // Orange while it can mark the player ready; a white-ruled panel once ready (the press then cancels).
             HudSetText(RestReadyCaption,ReadyLabel);
             RestReadyButton->SetIsEnabled(O.bCanRestReady&&!bRestReadyInFlight);
-            bRestReadyShown=O.bRestReady;
-            HudSetColor(RestReadyCaption,O.bRestReady?LDBroadcast::White:LDBroadcast::Ink);
             HudSetShown(RestReadyButton,bRestPlanning,ESlateVisibility::Visible);
             const bool bThisRest=RestAnswerMatch==Public.Generation&&RestAnswerRest==Public.Timeline.RestIndex;
             HudSetText(RestAnswerText,bThisRest?RestAnswer:FString());
@@ -2384,6 +2381,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         const bool bRest=Public.Phase==ELDMatchPhase::Rest;
         const bool bVote=bRest&&Daily.bVoteOpen&&!Daily.Candidates.IsEmpty()&&!WinnerMomentActive();
         DailyVoteShown=LDHUD::DailyVote(Daily,Lobby,O.ContenderId,bClock,NowMs,Content?Content->Parameters.Daily.VoteMs:0);
+        bRestReadyPrimary=DailyVoteShown.ReadyIsPrimary(O.bRestReady,bVote);
+        HudSetColor(RestReadyCaption,bRestReadyPrimary?LDBroadcast::Ink:LDBroadcast::White);
         DailyVoteLines.Reset();
         for(const LDHUD::FDailyCandidateView& Candidate:DailyVoteShown.Candidates){DailyVoteLines.Add(Rule(Candidate.Modifier));}
         HudSetShown(DailyVoteStage,bVote,ESlateVisibility::Visible);
@@ -2830,7 +2829,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         In.Stage=BuildStage;In.Stats=ChoiceStats;In.Keys=HudSlotKeys(*PC);
         In.DashKey=PC->BindingLabel(TEXT("Dash"));In.StatKey=PC->BindingLabel(TEXT("Details"));In.BuildKey=PC->BindingLabel(TEXT("Workshop"));
         In.Attributes=OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>();
-        In.RestIndex=bRestPhase?int32(Public.Timeline.RestIndex):INDEX_NONE;In.bDead=bDeathWait;
+        In.RestIndex=bRestPhase?int32(Public.Timeline.RestIndex):INDEX_NONE;
         In.bReadOnly=BuildStage==LDProgression::EMatchStage::Closed;
         // Holding the ring key shows the stat ring; arriving points fly from the own character.
         In.bStatRing=bDetailsHeld;
@@ -3535,8 +3534,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         // The page open (or about to open by itself): no key to press, so no keycap lead either.
         const bool bPageUp=AutoOpenSince>=0||(ChoicesPanel&&ChoicesPanel->IsPanelOpen());
         const FString BuildLead=bPageUp?FString():BuildKey;
-        if(!bGuideRestTold&&bRestPlanning)
-        {bGuideRestTold=true;PushNotice(LDTerms::GuideRest(BuildKey,bPageUp),ENoticeTone::Guide,BuildLead);}
+        if(!bGuideRestTold&&bRestPlanning&&!Public.Daily.bVoteOpen&&Content)
+        {bGuideRestTold=true;PushNotice(LDTerms::GuideRest(BuildKey,bPageUp,Content->Parameters.TurfWinScore),ENoticeTone::Guide,BuildLead);}
         if(!bGuidePointsTold&&Progression&&Progression->UnspentPoints>0&&bAlive)
         {
             const FString StatKey=PC->BindingLabel(TEXT("Details"));

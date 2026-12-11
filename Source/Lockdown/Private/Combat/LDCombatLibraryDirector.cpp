@@ -2,12 +2,14 @@
 #include "Character/LDCharacter.h"
 #include "Character/LDCharacterMovementComponent.h"
 #include "Combat/LDCombatBagBlocker.h"
+#include "Combat/LDGroundLanding.h"
 #include "Combat/LDCombatElements.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/LDLog.h"
 #include "Engine/World.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDLifeAuthority.h"
+#include "Region/LDMapRegistry.h"
 #include "World/LDSceneTags.h"
 
 // The r2 card library's runtime pieces: tapes, tethers, leaps, sliding and escort bags, following zones, flop, demolition and
@@ -283,12 +285,23 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         const double Phase=FMath::Clamp(double(NowMs-Arc.StartMs)/double(FMath::Max<int64>(Arc.EndMs-Arc.StartMs,1)),0.,1.);
         const double Half=JumperActor->GetCapsuleComponent() ? JumperActor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.;
         const FVector Foot=FMath::Lerp(Arc.From,Arc.To,Phase)+FVector(0,0,4.*LeapApexCm*Phase*(1.-Phase));
+        ALDGameMode* Game = Core();
+        const FLDObjectiveView* Fence = Game ? Game->ArenaFenceFor(Arc.Body) : nullptr;
+        if (Fence && Fence->FenceTravel(FootOf(*JumperActor), Foot) != Foot)
+        {
+            // The ring opened after takeoff (or the body was swapped mid-arc). Drop from the last witnessed pose;
+            // never teleport to an unvalidated landing on the opposite side of the fence.
+            Leaps.RemoveAt(Index);
+            Move->SetMovementMode(MOVE_Falling);
+            if (!Game->RebaseBodyMotion(Arc.Body,NowMs,ELDCommitPhase::Effects,Error)) { return false; }
+            continue;
+        }
         JumperActor->SetActorLocation(Foot+FVector(0,0,Half),false,nullptr,ETeleportType::TeleportPhysics);
         const bool bLanded=Phase>=1.;
         // Walking updates the native floor and may adjust the capsule. Rebase from that final pose and support.
         if (bLanded) { Move->SetMovementMode(MOVE_Walking); }
         // A teleport outside native motion (as a swap): the life's motion stream continues from the arc's foot.
-        if (ALDGameMode* Mode=Core(); Mode && !Mode->RebaseBodyMotion(Arc.Body,NowMs,ELDCommitPhase::Effects,Error))
+        if (Game && !Game->RebaseBodyMotion(Arc.Body,NowMs,ELDCommitPhase::Effects,Error))
         { Error=TEXT("Leap: ")+Error; return false; }
         if (bLanded)
         {
@@ -807,8 +820,10 @@ bool ALDCombatDirector::AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& 
             FRotator Facing=Actor.GetActorRotation();
             UWorld* World=GetWorld();
             if (!World || !World->FindTeleportSpot(&Actor,Past,Facing)) { return true; }
+            ALDGameMode* Mode=Core();
+            if (Mode && Mode->ArenaBlocksTeleport({Body.Victim,Body.Identity},FootOf(Actor),Past)) { return true; }
             Actor.SetActorLocation(Past,false,nullptr,ETeleportType::TeleportPhysics);
-            if (ALDGameMode* Mode=Core(); Mode && !Mode->RebaseBodyMotion({Body.Victim,Body.Identity},NowMs,ELDCommitPhase::Effects,Error)) { return false; }
+            if (Mode && !Mode->RebaseBodyMotion({Body.Victim,Body.Identity},NowMs,ELDCommitPhase::Effects,Error)) { return false; }
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_PUSH_PIERCE t=%lld body=%s through=%s left=%d"),NowMs,*LDLog::Id(Body.Victim.EntityId),
                 *LDLog::Id(Other->Victim.EntityId),Push.KnockbackPierce-1);
             return HandOn(Actor,Body,Way,FMath::Max(LeftCm-Gap,0.),Push.KnockbackRebounds,Push.KnockbackPierce-1);
@@ -909,16 +924,32 @@ bool ALDCombatDirector::StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor,
     auto* Move=Cast<ULDCharacterMovementComponent>(Actor.GetCharacterMovement());
     if (!Move) { Error=TEXT("A leap requires the Demo character movement."); return false; }
     const FLDCombatBodyRef Ref{Body.Victim,Body.Identity};
+    ALDGameMode* Game=Core();
+    const FVector From=FootOf(Actor);
+    FVector Landing=To;
+    if (const FLDObjectiveView* Fence=Game ? Game->ArenaFenceFor(Ref) : nullptr)
+    {
+        const FVector Limited=Fence->FenceTravel(From,To);
+        if (Limited!=To)
+        {
+            // Only the moving body is bounded; a released area, projectile or locked hit keeps its normal target.
+            const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
+            TOptional<FVector> Legal;
+            if (Registry && !LDGroundLanding::Resolve(*Registry,From,Limited,FVector::Dist2D(From,Limited),
+                Actor.GetCapsuleComponent()->GetCollisionShape(),Legal,Error)) { return false; }
+            Landing=Legal.IsSet() && Fence->FenceTravel(From,*Legal)==*Legal ? *Legal : From;
+        }
+    }
     Leaps.RemoveAll([&Ref](const FLDCombatLeap& Row) { return Row.Body==Ref; });
     Move->StopMovementImmediately();
     Move->SetMovementMode(MOVE_Flying);
     // A return takes off after the landing's rebase; its airborne support must continue that stream too.
-    if (ALDGameMode* Mode=Core(); Mode && !Mode->RebaseBodyMotion(Ref,NowMs,ELDCommitPhase::Effects,Error))
+    if (Game && !Game->RebaseBodyMotion(Ref,NowMs,ELDCommitPhase::Effects,Error))
     { Error=TEXT("Leap: ")+Error; return false; }
     FLDCombatLeap& Arc=Leaps.AddDefaulted_GetRef();
     Arc.Body=Ref;
     Arc.From=FootOf(Actor);
-    Arc.To=To;
+    Arc.To=Landing;
     Arc.StartMs=NowMs;
     Arc.EndMs=NowMs+FMath::Max<int64>(DurationMs,1);
     Arc.ReturnMs=ReturnMs;
@@ -926,7 +957,7 @@ bool ALDCombatDirector::StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor,
     Arc.EffectId=EffectId;
     Arc.Shove=Shove;
     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_LEAP t=%lld body=%s to=%s until=%lld"),NowMs,*LDLog::Id(Body.Victim.EntityId),
-        *To.ToCompactString(),Arc.EndMs);
+        *Landing.ToCompactString(),Arc.EndMs);
     return true;
 }
 

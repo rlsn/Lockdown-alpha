@@ -298,6 +298,7 @@ namespace LDHUD
         // The own ballot's candidate index; INDEX_NONE when none.
         int32 Mine=INDEX_NONE;
         bool bCanVote=false;
+        bool ReadyIsPrimary(bool bReady,bool bStageShown) const {return !bReady&&!(bStageShown&&bCanVote&&Mine==INDEX_NONE);}
         // Until it closes: the time left as m:ss and its share of DAILY.VoteSec (-1 without a clock or a length).
         FString Countdown;
         float Left=-1.f;
@@ -950,8 +951,7 @@ namespace LDHUD
         // SetDelivery on a Q/W/E slot.
         bool bCanDeliver=false;
         FString DeliverBlocked;
-        // #198 rest services: open only in a rest build window (the build and payout steps), alive.
-        // Spec §3.13: the rest shop (buy, refresh, sell) is open in the rest build window.
+        // The shop and respec are open in the living rest planning window, or throughout the final.
         bool bCanShop=false;
         FString ShopBlocked;
         bool bCanRespec=false;

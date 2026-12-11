@@ -2340,12 +2340,44 @@ bool RunObjective(FAutomationTestBase& Test)
     Frame.Public.Objective.Phase = ELDObjectivePhase::Open;
     Frame.Public.Objective.CentreCm = FVector(0, 3000, 0);
     Frame.Public.Objective.RadiusCm = 900.f;
+    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + C.Get().Parameters.Objective.ArenaMs;
     FLDOpponentPolicyState Arena;
     bGood &= Expect(Test, TEXT("An open arena in reach draws the body to the flagpole"), LDOpponentPolicy::Decide(Frame, C, Arena),
         EMode::Objective, EBody::MoveGround, TEXT("capture"));
+    {
+        auto Farming = Frame;
+        Farming.Self.FootCm = FVector(0, -1800, 0);
+        FLDOpponentPolicyState Farmer;
+        Farmer.Generation = Farming.Generation;
+        Farmer.Life = Farming.Self.Life;
+        Farmer.VisitPOI = TEXT("camp_mid");
+        Farmer.VisitEngagedAtMs = Farming.Public.NowMs;
+        bGood &= Expect(Test, TEXT("A healthy farmer can leave a camp for a reachable arena beyond local pickup range"),
+            LDOpponentPolicy::Decide(Farming, C, Farmer), EMode::Objective, EBody::MoveGround, TEXT("capture"));
+        auto Closing = Frame;
+        Closing.Public.FieldNowMs = Closing.Public.Objective.ClosesAtT - 1;
+        FLDOpponentPolicyState Late;
+        bGood &= Test.TestTrue(TEXT("A body outside does not commit to a ring it cannot reach before the bell"),
+            LDOpponentPolicy::Decide(Closing, C, Late).Reason != ELDOpponentReason::ContestObjective);
+        auto Trapped = Frame;
+        Trapped.Self.FootCm = FVector(0, 2130, 0);
+        Trapped.Self.HpP2 = Trapped.Self.MaxHpP2 / 8;
+        auto Bystander = Unit(1, ELDOpponentUnitKind::Contender, 0, 2080);
+        Bystander.HpP2 = 1;
+        const auto Rival = Unit(2, ELDOpponentUnitKind::Contender, 0, 2240);
+        Trapped.Units = {Bystander, Rival};
+        FLDOpponentPolicyState Fighter;
+        const auto Fight = LDOpponentPolicy::Decide(Trapped, C, Fighter);
+        bGood &= Test.TestTrue(TEXT("Even on low HP, an entrant engages the rival inside, not the closer weaker outsider"),
+            Fight.Reason == ELDOpponentReason::ContestObjective && Fighter.TargetHandle == Rival.Handle);
+        Trapped.Units = {Bystander};
+        LDOpponentPolicy::Decide(Trapped, C, Fighter);
+        bGood &= Test.TestFalse(TEXT("Losing sight of the rival does not start a chase out of the ring"), Fighter.TargetHandle.IsValid());
+    }
     Frame.Public.AirdropPOI = TEXT("airdrop_s");
     Frame.POIs.Add(POI(TEXT("airdrop_s"), ELDOpponentPOIKind::Airdrop, 0, 1000));
     Frame.Public.FieldNowMs = C.Get().Parameters.AirdropLandMs[0] - 1000;
+    Frame.Public.Objective.ClosesAtT = Frame.Public.FieldNowMs + C.Get().Parameters.Objective.ArenaMs;
     FLDOpponentPolicyState Drop;
     bGood &= Test.TestTrue(TEXT("A drop about to land pays more per second than holding the arena"),
         LDOpponentPolicy::Decide(Frame, C, Drop).Reason == ELDOpponentReason::ContestAirdrop);

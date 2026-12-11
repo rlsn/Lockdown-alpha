@@ -499,7 +499,9 @@ bool FLDHUDPacingViewTest::RunTest(const FString& Parameters)
     // UI-20: with the build page already open the first-match hints do not ask for its key.
     TestTrue(TEXT("The death and rest hints name the build key only while the page is shut"),
         LDTerms::GuideFieldDeath(TEXT("B")).Contains(TEXT("[B]"))&&!LDTerms::GuideFieldDeath(TEXT("B"),true).Contains(TEXT("[B]"))
-        &&!LDTerms::GuideFinalDeath(TEXT("B"),true).Contains(TEXT("[B]"))&&!LDTerms::GuideRest(TEXT("B"),true).Contains(TEXT("[B]")));
+        &&!LDTerms::GuideFinalDeath(TEXT("B"),true).Contains(TEXT("[B]"))&&!LDTerms::GuideRest(TEXT("B"),true,3).Contains(TEXT("[B]")));
+    TestTrue(TEXT("The first rest explains the configured goal and uses the bound key on a closed workshop"),
+        LDTerms::GuideRest(TEXT("G"),false,3).Contains(TEXT("3 枚徽章"))&&LDTerms::GuideRest(TEXT("G"),false,3).Contains(TEXT("[G]")));
     TestTrue(TEXT("Every refused choice says why in one line"),!LDHUD::SpawnChoiceText(ELDSpawnChoiceResult::NoChoice).IsEmpty()
         &&LDHUD::SpawnChoiceText(ELDSpawnChoiceResult::OutOfRange)!=LDHUD::SpawnChoiceText(ELDSpawnChoiceResult::NoChoice));
 
@@ -547,6 +549,8 @@ bool FLDHUDPacingViewTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("The countdown runs to the close as a share of the vote's length"),Vote.Countdown==TEXT("0:14")&&FMath::IsNearlyEqual(Vote.Left,.7f));
         TestEqual(TEXT("The subtitle names the segment the vote decides"),Vote.Subtitle,FString(TEXT("野外 2/3")));
         TestTrue(TEXT("A human contender may vote"),Vote.bCanVote);
+        TestTrue(TEXT("Having voted restores Ready's emphasis, but cancelling readiness stays secondary"),
+            Vote.ReadyIsPrimary(false,true)&&!Vote.ReadyIsPrimary(true,true));
         TestFalse(TEXT("An AI contender never votes"),LDHUD::DailyVote(Daily,Lobby,Bot,true,6000,20000).bCanVote);
         TestFalse(TEXT("Someone outside the roster only watches"),LDHUD::DailyVote(Daily,Lobby,FGuid::NewGuid(),true,6000,20000).bCanVote);
         TestTrue(TEXT("Without the clock no countdown is guessed"),LDHUD::DailyVote(Daily,Lobby,Me,false,0,20000).Countdown.IsEmpty());
@@ -554,8 +558,11 @@ bool FLDHUDPacingViewTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("The final's vote says so"),LDHUD::DailyVote(Daily,Lobby,Me,true,6000,20000).Subtitle,FString(TEXT("终局")));
         Daily.Ballots.Reset();
         TestFalse(TEXT("With no ballot nothing leads"),LDHUD::DailyVote(Daily,Lobby,Me,true,6000,20000).Candidates[0].bLead);
+        const auto Unvoted=LDHUD::DailyVote(Daily,Lobby,Me,true,6000,20000);
+        TestTrue(TEXT("Only a visible unanswered vote takes priority over Ready"),!Unvoted.ReadyIsPrimary(false,true)&&Unvoted.ReadyIsPrimary(false,false));
         Daily.bVoteOpen=false;
         TestFalse(TEXT("A closed vote takes no ballot"),LDHUD::DailyVote(Daily,Lobby,Me,true,6000,20000).bCanVote);
+        TestTrue(TEXT("A vote closing without the local ballot also restores Ready"),LDHUD::DailyVote(Daily,Lobby,Me,true,6000,20000).ReadyIsPrimary(false,false));
         TestTrue(TEXT("Segment labels"),LDHUD::DailySegmentLabel(0)==TEXT("野外 1/3")&&LDHUD::DailySegmentLabel(3)==TEXT("终局"));
         TestTrue(TEXT("Every refused ballot says why in one line"),!LDHUD::DailyVoteText(ELDDailyVoteResult::NotOpen).IsEmpty()
             &&LDHUD::DailyVoteText(ELDDailyVoteResult::NotOpen)!=LDHUD::DailyVoteText(ELDDailyVoteResult::BadChoice));
@@ -628,7 +635,8 @@ bool FLDHUDTurfBarTest::RunTest(const FString& Parameters)
     {
         FLDPublicMatchView Frozen=Public;Frozen.Sprays[0].bRunning=false;Frozen.Sprays[0].KeptMs=3000;
         const LDHUD::FTurfBarView FrozenBar=LDHUD::TurfBar(Frozen,Self,SeatOf,true,4000);
-        TestTrue(TEXT("Another's zone freezing the own spray greys the bar at its kept progress"),FrozenBar.bOwnFrozen&&FMath::IsNearlyEqual(FrozenBar.OwnProgress,.375f));
+        TestTrue(TEXT("A frozen own spray names the cause on the same goal and keeps progress"),FrozenBar.bOwnFrozen
+            &&FrozenBar.Head.Contains(TEXT("画地"))&&FMath::IsNearlyEqual(FrozenBar.OwnProgress,.375f));
     }
     if(TestEqual(TEXT("Every contender has a seat on the strip in roster order"),Spray.Seats.Num(),3))
     {
@@ -1696,11 +1704,16 @@ bool FLDHUDCardFacesTest::RunTest(const FString& Parameters)
     {AddError(TEXT("Summary faces require Slate and an approved active."));return false;}
     FLDResultBuild Summary;Summary.bAvailable=true;Summary.CatalogRoot=Content.Identity.Root.ToHex();
     Summary.Actives.Add({FName(*Content.Abilities[0].Id),0});
+    const FLDDemoCardDefinition* SkillSelectingBody=Content.Cards.FindByPredicate([](const FLDDemoCardDefinition& Card)
+    {return Card.Id==TEXT("card_fist_skill")&&Card.Form==ELDCardForm::Body;});
+    if(!TestNotNull(TEXT("The result board can resolve the skill-selecting body card"),SkillSelectingBody)){return false;}
     for(const FLDDemoCardDefinition& Row:Content.Cards)
     {
-        if(Row.Form==ELDCardForm::Body&&Summary.Cards.Num()<7)
+        if(Row.Form==ELDCardForm::Body&&Row.Id!=SkillSelectingBody->Id&&Summary.Cards.Num()<6)
         {Summary.Cards.Add({FName(*Row.Id),ELDResultBuildTarget::Body,NAME_None,ELDDemoElement::None});}
     }
+    Summary.Cards.Add({FName(*SkillSelectingBody->Id),ELDResultBuildTarget::BodySkill,
+        Summary.Actives[0].DefinitionId,ELDDemoElement::None});
     if(!TestEqual(TEXT("The summary fixture has seven approved body cards"),Summary.Cards.Num(),7)){return false;}
     for(const FVector2D Size:{FVector2D(520,90),FVector2D(218,66),FVector2D(760,184)})
     {
@@ -2347,8 +2360,8 @@ bool FLDHUDBuildGateTest::RunTest(const FString& Parameters)
         FLDTimelineView FinalField;
         FinalField.Stage=ELDMatchStage::FinalField;
         TestTrue(TEXT("The final field keeps the build adjustable"),
-            LDProgression::StageForPublic(ELDMatchPhase::Development,FinalField)==EStage::Live
-            && LDProgression::StageForPublic(ELDMatchPhase::CaptureOpen,FinalField)==EStage::Live);
+            LDProgression::StageForPublic(ELDMatchPhase::Development,FinalField)==EStage::FinalField
+            && LDProgression::StageForPublic(ELDMatchPhase::CaptureOpen,FinalField)==EStage::FinalField);
         TestTrue(TEXT("Results are closed"),LDProgression::StageForPublic(ELDMatchPhase::Results,FLDTimelineView())==EStage::Closed);
     }
 
@@ -3419,8 +3432,9 @@ bool FLDHUDRulesReferenceTest::RunTest(const FString&)
         TestTrue(TEXT("The mini flag rule says one sprays alone, two pause, leaving or control clears, and what it pays"),
             Line(LDTerms::MiniFlag).Contains(TEXT("只有一个人才喷得动"))&&Line(LDTerms::MiniFlag).Contains(TEXT("暂停"))&&Line(LDTerms::MiniFlag).Contains(TEXT("清零"))
             &&Line(LDTerms::MiniFlag).EndsWith(FString::Printf(TEXT("+%d 属性点。"),RulesParams.Objective.FlagPoints)));
-        TestTrue(TEXT("The arena rule says the winner must stand alive in the circle at the close"),Line(LDTerms::Arena).Contains(TEXT("收圈时活着站在圈里"))
-            &&Line(LDTerms::Arena).Contains(FString::Printf(TEXT("+%d 属性点"),RulesParams.Objective.ArenaPoints)));
+        TestTrue(TEXT("The arena explains the survivor finish and the timeout damage tiebreak"),Line(LDTerms::Arena).Contains(TEXT("至少两人入场"))
+            &&Line(LDTerms::Arena).Contains(TEXT("最后生还者提前获胜"))&&Line(LDTerms::Arena).Contains(TEXT("超时只比圈内生还者对圈内对手的伤害"))
+            &&Line(LDTerms::Arena).Contains(FString::Printf(TEXT("胜者得 入场人数×%d 属性点"),RulesParams.Objective.ArenaPoints)));
         TestTrue(TEXT("The locker rule says one opens at a time and what breaks it"),Line(LDTerms::Locker).Contains(TEXT("一次只能一个人开"))
             &&Line(LDTerms::Locker).Contains(TEXT("挨打或被硬控就断")));
         TestTrue(TEXT("The dealer rule says it flees, leaves and pays the last hit"),Line(LDTerms::Peddler).Contains(TEXT("不还手只逃"))
@@ -3469,7 +3483,10 @@ bool FLDHUDFieldSitePlatesTest::RunTest(const FString&)
     TestEqualSensitive(TEXT("A contested flag says it is paused"),LDHUD::ObjectivePlateName(Goal,&P,false),FString(LDTerms::FlagContested));
     TestEqualSensitive(TEXT("The own protected foot in the open flag is told first"),LDHUD::ObjectivePlateName(Goal,&P,true),FString(TEXT("喷漆小旗 · 保护中不算")));
     Goal.Kind=ELDObjectiveKind::Arena;
-    TestEqualSensitive(TEXT("An open arena names its points; contesting is a flag rule"),LDHUD::ObjectivePlateName(Goal,&P,false),FString(TEXT("擂台 +2 属性点")));
+    TestEqualSensitive(TEXT("Before stepping across, the arena names both the reward and the commitment"),
+        LDHUD::ObjectivePlateName(Goal,&P,false),FString(TEXT("擂台 入场人数×2 属性点 · 只进不出")));
+    TestEqualSensitive(TEXT("Protection does not exempt an arena entrant from the rail"),
+        LDHUD::ObjectivePlateName(Goal,&P,true),LDHUD::ObjectivePlateName(Goal,&P,false));
     // B-1: everyone sees the real channel bar; only the opener reads 你在开.
     FLDLockerView Locker;Locker.PositionCm=FVector(100.,0.,0.);
     LDHUD::FSitePlate Site=LDHUD::LockerPlate(Locker,&P,50000,false,false);

@@ -35,6 +35,7 @@ ELDCardTargetKind GrowthTarget(ELDResultBuildTarget Kind)
     {
     case ELDResultBuildTarget::Active: return ELDCardTargetKind::Skill;
     case ELDResultBuildTarget::Dash: return ELDCardTargetKind::Dash;
+    case ELDResultBuildTarget::BodySkill: return ELDCardTargetKind::Body;
     default: return ELDCardTargetKind::Body;
     }
 }

@@ -10879,7 +10879,7 @@
       "ms": 10000,
       "unit": "ms"
     },
-    "OBJECTIVE.ArenaPoints": 2,
+    "OBJECTIVE.ArenaPoints": 3,
     "OBJECTIVE.ArenaRadiusCm": {
       "denominator": 1,
       "numerator": 900,

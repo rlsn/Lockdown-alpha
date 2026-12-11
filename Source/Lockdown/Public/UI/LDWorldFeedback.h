@@ -159,6 +159,7 @@ namespace LDWorldFeedback
     // "-37", "+12", then the LDTerms lines: shield gained/absorbed, experience, level-up and kill (an unlisted victim reads
     // LDTerms::UnknownVictim),
     LOCKDOWN_API FString Text(const FEvent& Event);
+    LOCKDOWN_API FString ReactionText(const FEvent& Event,bool bFirstMatch,uint16& SeenReactions);
     // A visible unit's number waits for the relay's presentation clock to reach the frame that produced it, so it shows
     // with the proxy's delayed hit pose. It is released once the clock reaches its stamp, at once without a clock and
     // after UnitHoldMaxSeconds of local time at most; it is dropped as soon as its unit is no longer presented.
@@ -221,6 +222,7 @@ private:
     mutable FSlateBrush EdgeBrush;
     uint32 ShownMatch=0;
     uint32 ShownLife=0;
+    uint16 GuidedReactions=0;
     // Approved public definitions, only for the display names of visible casts; loaded once per widget.
     TSharedPtr<const FLDDemoContentSnapshot> DisplayContent;
     bool bDisplayContentTried=false;
