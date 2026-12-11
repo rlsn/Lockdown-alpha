@@ -274,7 +274,7 @@ struct FLDObservedUnitView
     UPROPERTY() FLDObservedActivesView Actives;
 };
 
-// Owner-only presentation of a committed hit on a currently visible target; it never names a canonical body.
+// One participant's presentation of a committed hit. Handle identifies the currently visible other body, never a canonical ID.
 USTRUCT()
 struct FLDObservedHitReceipt
 {
@@ -288,6 +288,7 @@ struct FLDObservedHitReceipt
     UPROPERTY() int64 OccurredAtMs = 0;
     UPROPERTY() ELDObservedHitLook HitLook = ELDObservedHitLook::None;
     UPROPERTY() uint8 HitFlags = 0;
+    UPROPERTY() bool bIncoming = false;
 };
 
 USTRUCT()

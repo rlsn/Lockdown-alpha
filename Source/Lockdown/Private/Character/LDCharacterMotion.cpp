@@ -5,6 +5,7 @@
 #include "Core/LDLog.h"
 #include "Engine/World.h"
 #include "Framework/LDDemoEntry.h"
+#include "World/LDFieldPacing.h"
 #include "HAL/IConsoleManager.h"
 
 namespace
@@ -267,7 +268,24 @@ bool ULDCharacterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delt
     const bool bGhost=GetWorld() && GetWorld()->GetTimeSeconds()<BodyPassThroughUntilSeconds;
     const bool bThroughBodies=Sweep&&UpdatedPrimitive&&!bPushing&&(IsDashing()||bGhost);
     if (bThroughBodies) { UpdatedPrimitive->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore); }
-    const bool Result=Super::MoveUpdatedComponentImpl(Delta,Rotation,Sweep,Hit,Teleport);
+    FVector AllowedDelta = Delta;
+    if (MovementFence && (Delta.X != 0. || Delta.Y != 0.))
+    {
+        const FVector Foot = NativeCapture ? From : GetActorFeetLocation();
+        const FVector Goal = Foot + Delta;
+        const FVector Limited = MovementFence->FenceTravel(Foot, Goal);
+        if (Limited != Goal)
+        {
+            AllowedDelta = Limited - Foot;
+            // A push stopped by the rail did not hit the wall originally predicted beyond it.
+            if (bPushing && ClampedBlock && PlannedWallHit && MovementFence->FenceTravel(Foot, PlannedWallFoot) != PlannedWallFoot)
+            {
+                ClampedBlock.Reset();
+                PlannedWallHit.Reset();
+            }
+        }
+    }
+    const bool Result=Super::MoveUpdatedComponentImpl(AllowedDelta,Rotation,Sweep,Hit,Teleport);
     if (bThroughBodies) { UpdatedPrimitive->SetCollisionResponseToChannel(ECC_Pawn,ECR_Block); }
     if (bPushing && bWatchKnockbackBlock && Sweep && Hit && Hit->bBlockingHit && !Hit->bStartPenetrating && !IsWalkable(*Hit))
     {

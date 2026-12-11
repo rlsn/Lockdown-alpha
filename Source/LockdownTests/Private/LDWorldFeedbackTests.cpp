@@ -541,6 +541,15 @@ bool FLDWorldFeedbackReactionsTest::RunTest(const FString& Parameters)
     Frame.Revision=2;Frame.SampledAtServerSec=10.1;
     const FWorldFeedbackTestEvents Again=Reactions(WorldFeedbackTestObserve(Seen,View));
     TestTrue(TEXT("The same kind again in the next frame at the same age is a new reaction"),Again.Num()==1&&!Again[0].bOwn&&Again[0].Element==2);
+    if(Again.Num()==1&&Mine.Num()==1)
+    {
+        uint16 Learned=0;
+        TestEqualSensitive(TEXT("Veterans keep the compact name"),LDWorldFeedback::ReactionText(Again[0],false,Learned),LDWorldFeedback::Text(Again[0]));
+        TestEqualSensitive(TEXT("The first observed combination replaces the original word"),LDWorldFeedback::ReactionText(Again[0],true,Learned),
+            FString(TEXT("烫 + 湿 → "))+Again[0].Name);
+        TestEqualSensitive(TEXT("Reversing the elements or changing bodies does not teach the reaction again"),
+            LDWorldFeedback::ReactionText(Mine[0],true,Learned),LDWorldFeedback::Text(Mine[0]));
+    }
     Frame.Revision=3;Frame.SampledAtServerSec=10.2;Frame.Units[0].RecentReactionAgePlusOneMs=101;
     TestTrue(TEXT("The same occurrence seen older stays quiet"),Reactions(WorldFeedbackTestObserve(Seen,View)).IsEmpty());
     return true;

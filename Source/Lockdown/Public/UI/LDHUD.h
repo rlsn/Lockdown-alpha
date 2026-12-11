@@ -311,7 +311,7 @@ private:
     // The ready button's caption (inside its painted block) and whether the own contender is ready (its block turns from
     // orange to a white-ruled panel).
     UPROPERTY() TObjectPtr<UTextBlock> RestReadyCaption;
-    bool bRestReadyShown=false;
+    bool bRestReadyPrimary=false;
     UPROPERTY() TObjectPtr<UTextBlock> RestAnswerText;
     // A ready answer is pending (a Listen Host answers inside the call); its button stays disabled meanwhile.
     bool bRestReadyInFlight=false;

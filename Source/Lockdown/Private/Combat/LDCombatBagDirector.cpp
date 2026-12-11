@@ -415,8 +415,10 @@ bool ALDCombatDirector::OwnBagRiders(FLDCombatBag& Bag, const FLDCombatHit& Hit,
     Ledger->bSwapped = true;
     const FVector Foot = FootOf(*Caster);
     const FVector To(Bag.CentreCm.X, Bag.CentreCm.Y, Foot.Z);
+    ALDGameMode* Mode = Core();
+    if (Mode && Mode->ArenaBlocksTeleport(Hit.SourceBody, Foot, To)) { return true; }
     Caster->SetActorLocation(To + (Caster->GetActorLocation() - Foot), false, nullptr, ETeleportType::TeleportPhysics);
-    if (ALDGameMode* Mode = Core(); Mode && !Mode->RebaseBodyMotion(Hit.SourceBody, NowMs, ELDCommitPhase::Effects, Error)) { return false; }
+    if (Mode && !Mode->RebaseBodyMotion(Hit.SourceBody, NowMs, ELDCommitPhase::Effects, Error)) { return false; }
     CueCreation(Bag.ObservedKey, LDObservation::CueMoved, Bag.CentreCm, NowMs);
     Bag.CentreCm = FVector(Foot.X, Foot.Y, Bag.CentreCm.Z);
     Bag.SlideLeftCm = 0;

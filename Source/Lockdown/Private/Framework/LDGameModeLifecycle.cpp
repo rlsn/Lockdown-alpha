@@ -391,6 +391,7 @@ ELDCommitReject ALDGameMode::CompleteNativeMotion(const FLDAuthorityStep& Step, 
     }
     Life.MotionThroughSequence=Sequence;
     Life.MotionLastFoot=Batch->EndFootCm;
+    if (ArenaFenceFor(Body)) { Objective.NoteArenaEntry(Body.Victim.EntityId, Life.MotionLastFoot); }
     Life.MotionGrounded=Batch->FinalSupport.Grounded;
     Life.MotionFloor=Batch->FinalSupport.Floor;
     if (Combat) { Combat->CaptureSkillMotion(Batch); }

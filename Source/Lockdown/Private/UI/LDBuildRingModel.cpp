@@ -288,9 +288,9 @@ LDBuildRing::FView LDBuildRing::Build(const FInputs& In)
     };
     if(Progression->bHasCardOffer){AddBatch(Progression->CardOffer);}
     for(const FLDCardOfferView& Offer:Progression->BankedOffers){AddBatch(Offer);}
-    // The shop: the shelf, then the build-card offer; usable only in a rest.
+    // The shelf and the separately limited build-card offer.
     View.bShop=Progression->Shop.bStocked;
-    View.bShopOpen=View.bShop&&In.RestIndex!=INDEX_NONE;
+    View.bShopOpen=View.bShop&&In.bCanShop;
     if(View.bShop)
     {
         const FLDShopView& Shop=Progression->Shop;

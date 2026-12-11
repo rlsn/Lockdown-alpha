@@ -7,6 +7,7 @@
 #include "Combat/LDCombatDirector.h"
 #include "Framework/LDPlayerController.h"
 #include "Framework/LDGameMode.h"
+#include "Framework/LDGameState.h"
 #include "Character/LDCharacter.h"
 #include "Engine/World.h"
 #include "Framework/LDDemoEntry.h"
@@ -195,6 +196,7 @@ void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
             return;
         }
         TGuardValue<bool> NativeScope(bNativeIntegrationActive,true);
+        TGuardValue<const FLDObjectiveView*> FenceScope(MovementFence, Mode->ArenaFenceFor(NativeBody));
         const auto* Registry=GetWorld()->GetSubsystem<ULDMapRegistry>();
         const bool CanSleep=bStationaryAuthorityInput && NativeBody.Victim.Kind==ELDVictimKind::CampMember && Registry
             && StationaryWorld==Registry->Revision() && StationaryBody==NativeBody;
@@ -210,6 +212,18 @@ void ULDCharacterMovementComponent::PerformMovement(float DeltaSeconds)
         AuthorityIntegratedSeconds+=DeltaSeconds;
         return;
     }
+    // Predict only the owning contender's movement. Simulated proxies and network corrections take the server pose.
+    const FLDObjectiveView* Fence = nullptr;
+    if (CharacterOwner && CharacterOwner->GetLocalRole() == ROLE_AutonomousProxy)
+    {
+        const auto* PC = Cast<ALDPlayerController>(CharacterOwner->GetController());
+        const auto* State = GetWorld()->GetGameState<ALDGameState>();
+        if (PC && PC->OwnerState.bActive && State && PC->OwnerState.Match == State->PublicMatch.Generation
+            && (State->PublicMatch.Phase == ELDMatchPhase::Development || State->PublicMatch.Phase == ELDMatchPhase::CaptureOpen)
+            && State->PublicMatch.Objective.IsOpenArena())
+        { Fence = &State->PublicMatch.Objective; }
+    }
+    TGuardValue<const FLDObjectiveView*> FenceScope(MovementFence, Fence);
     Super::PerformMovement(DeltaSeconds);
     RememberStationarySupport();
 }

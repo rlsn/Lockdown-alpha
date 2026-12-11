@@ -424,7 +424,7 @@ LDProgression::EMatchStage LDProgression::StageForPublic(ELDMatchPhase Phase, co
     {
     case ELDMatchPhase::Rest: return LDMatchTimeline::IsRestBuildOpen(Timeline) ? EMatchStage::Rest : EMatchStage::RestLocked;
     case ELDMatchPhase::Development:
-    case ELDMatchPhase::CaptureOpen: return EMatchStage::Live;
+    case ELDMatchPhase::CaptureOpen: return Timeline.Stage == ELDMatchStage::FinalField ? EMatchStage::FinalField : EMatchStage::Live;
     default: return EMatchStage::Closed;
     }
 }
@@ -436,7 +436,7 @@ ELDGrowthReason LDProgression::LearnGate(const FBuildContext& Context)
         return ELDGrowthReason::LifePhaseChanged;
     }
     if (Context.Stage == EMatchStage::Closed) { return ELDGrowthReason::PhaseClosed; }
-    // No building in the field: a living contender changes its build only in a rest; the death wait is open.
+    // Only the three timed fields restrict a living contender's planning commands.
     return Context.Stage == EMatchStage::Live && Context.LifePhase == ELDLifePhase::Alive ? ELDGrowthReason::FieldBuild
         : ELDGrowthReason::None;
 }
@@ -491,7 +491,7 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::InstallCard:
     case ELDBuildCommandKind::UninstallCard:
         return ELDGrowthReason::None;
-    // The remaining planning commands keep their rest/death window.
+    // Full planning in a rest, a death wait, or the final field.
     case ELDBuildCommandKind::SetDelivery:
     case ELDBuildCommandKind::SetNonAttack:
     case ELDBuildCommandKind::SkipCards:
@@ -499,10 +499,11 @@ ELDGrowthReason LDProgression::CommandGate(ELDBuildCommandKind Kind, const FBuil
     case ELDBuildCommandKind::SellCard:
     case ELDBuildCommandKind::TradeCards:
         return LearnGate(Context);
-    // The rest shop (spec §3.13) and the respec keep the rest build window (the build and payout steps) and a living body.
+    // Shopping and respec require a living body in the rest planning window, but not in the final.
     case ELDBuildCommandKind::ShopBuy:
     case ELDBuildCommandKind::ShopRefresh:
     case ELDBuildCommandKind::Respec:
+        if (Context.Stage == EMatchStage::FinalField) { return ELDGrowthReason::None; }
         return Context.Stage == EMatchStage::RestLocked ? ELDGrowthReason::BuildLocked
             : !bRest ? ELDGrowthReason::NotRestWindow : bDead ? ELDGrowthReason::Dead : ELDGrowthReason::None;
     // An undo keeps the gate of the command it reverts (ApplyUndo).
@@ -2058,9 +2059,10 @@ FLDBuildProjectionInput LDProgression::CombatProjectionInput(const FLDDemoConten
 }
 
 ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
-    ELDFieldRewardKind Kind, uint64 Seed, FFieldGrant& Out)
+    ELDFieldRewardKind Kind, uint64 Seed, FFieldGrant& Out, int32 PointScale)
 {
     Out = FFieldGrant();
+    if (PointScale < 1) { return ELDGrowthReason::DataInvalid; }
     if (const ELDGrowthReason Reason = ValidateBuild(Content, Build); Reason != ELDGrowthReason::None)
     {
         return Reason;
@@ -2068,10 +2070,10 @@ ELDGrowthReason LDProgression::DrawFieldReward(const FLDDemoContentDefinitions& 
     // Field offers come only from level-ups and kills: every other field reward pays attribute points (the Boss its stat
     // bonus), and only the bounty kill still queues a card offer.
     const FLDDemoContentParameters& P = Content.Parameters;
-    const auto Points = [&Out](int64 Count)
+    const auto Points = [&Out, PointScale](int64 Count)
     {
         Out.Result = ELDFieldRewardResult::Points;
-        Out.Points = Count;
+        Out.Points = Count * PointScale;
         return Count > 0 ? ELDGrowthReason::None : ELDGrowthReason::DataInvalid;
     };
     switch (Kind)

@@ -39,9 +39,10 @@ void LogObjective(const FLDObjectiveState& Objective, int64 T, const TArray<LDFi
         int32 Inside = 0;
         for (const LDFieldPacing::FPresence& Presence : *Living)
         {
-            Inside += FVector::DistSquared2D(View.CentreCm, Presence.FootCm) <= FMath::Square(double(View.RadiusCm)) ? 1 : 0;
+            Inside += View.ContainsFoot(Presence.FootCm) ? 1 : 0;
         }
-        Close = FString::Printf(TEXT(" inside=%d scorers=%d"), Inside, Objective.ArenaDamageP2.Num());
+        Close = FString::Printf(TEXT(" inside=%d entrants=%d scorers=%d close=%s"), Inside, Objective.ArenaEntrants.Num(), Objective.ArenaDamageP2.Num(),
+            T >= View.ClosesAtT ? TEXT("timeout") : View.Winner.IsValid() ? TEXT("last_standing") : TEXT("empty"));
     }
     UE_LOG(LogLDWorld, Display, TEXT("LD_OBJECTIVE serial=%u kind=%s phase=%u anchor=%s field_t_ms=%lld winner=%s%s"), View.Serial,
         View.Kind == ELDObjectiveKind::Arena ? TEXT("arena") : TEXT("mini_flag"), uint32(View.Phase), *View.AnchorId.ToString(), T,
@@ -62,6 +63,8 @@ void ALDGameMode::ResetPacing()
     DailyWarnedT = -1;
     bDailyArmed = false;
     Objective = FLDObjectiveState();
+    bObjectiveRewardOwed = false;
+    ObjectiveRewardScale = 1;
     Lockers = FLDLockerState();
     Peddler = FLDPeddlerPlan();
     SpawnChoices.Reset();
@@ -181,14 +184,15 @@ bool ALDGameMode::AdvanceFieldPacing(const FLDGameplayWritePermit& Permit, FStri
         bPublicMatchDirty = true;
         LogObjective(Objective, T);
     }
-    // The arena settles at its close: the winner is judged from the living feet now; its reward is paid in Transactions.
-    if (Objective.View.Kind == ELDObjectiveKind::Arena && Objective.View.Phase == ELDObjectivePhase::Open && T >= Objective.View.ClosesAtT)
+    // Judge after the whole death batch, never while processing an individual kill (a mutual KO has no survivor).
+    if (Objective.View.IsOpenArena())
     {
         TArray<LDFieldPacing::FPresence> Living;
         BuildPacingPresence(Living);
         if (Objective.SettleArena(T, Living))
         {
             bObjectiveRewardOwed = Objective.View.Winner.IsValid();
+            ObjectiveRewardScale = FMath::Max(1, Objective.ArenaEntrants.Num());
             bPublicMatchDirty = true;
             LogObjective(Objective, T, &Living);
         }
@@ -228,14 +232,14 @@ bool ALDGameMode::AdvanceFieldPacing(const FLDGameplayWritePermit& Permit, FStri
 }
 
 bool ALDGameMode::PayPacingReward(const FGuid& Recipient, FName Event, uint64 Serial, ELDFieldRewardKind Offer,
-    const FLDGameplayWritePermit& Permit, FString& Error)
+    const FLDGameplayWritePermit& Permit, FString& Error, int32 PointScale)
 {
     if (!Development)
     {
         Error = TEXT("A field pacing reward needs the development domain.");
         return false;
     }
-    return PayFieldReward(Recipient, Event, Serial, 0, Offer, Permit, Error);
+    return PayFieldReward(Recipient, Event, Serial, 0, Offer, Permit, Error, PointScale);
 }
 
 bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString& Error)
@@ -275,9 +279,10 @@ bool ALDGameMode::ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString
     // The arena winner's points.
     if (bObjectiveRewardOwed)
     {
-        bObjectiveRewardOwed = false;
         const FLDObjectiveView& View = Objective.View;
-        if (!PayPacingReward(View.Winner, TEXT("arena"), View.Serial, ELDFieldRewardKind::ArenaOffer, Permit, Error)) { return false; }
+        if (!PayPacingReward(View.Winner, TEXT("arena"), View.Serial, ELDFieldRewardKind::ArenaOffer, Permit, Error, ObjectiveRewardScale))
+        { return false; }
+        bObjectiveRewardOwed = false;
     }
     // Lockers: the public ones that are out, their channels and openings.
     TArray<TPair<int32, FGuid>> Opened;
@@ -341,6 +346,18 @@ void ALDGameMode::NoteContenderDamage(const FGuid& Attacker, const FGuid& Victim
     if (Attacker == Victim || !ReadLivingBody(Attacker, AttackerBody, AttackerFoot) || !ReadLivingBody(Victim, VictimBody, VictimFoot)
         || !Objective.IsInside(AttackerFoot) || !Objective.IsInside(VictimFoot)) { return; }
     Objective.NoteArenaDamage(Attacker, DamageP2, GetFieldNowMs());
+}
+
+const FLDObjectiveView* ALDGameMode::ArenaFenceFor(const FLDCombatBodyRef& Body) const
+{
+    return Objective.View.IsOpenArena() && Body.Victim.Kind == ELDVictimKind::Contender && IsFieldRunning() && !IsShowdown()
+        && !RestLives.Contains(Body.Victim.EntityId) ? &Objective.View : nullptr;
+}
+
+bool ALDGameMode::ArenaBlocksTeleport(const FLDCombatBodyRef& Body, const FVector& FromFoot, const FVector& ToFoot) const
+{
+    const FLDObjectiveView* Fence = ArenaFenceFor(Body);
+    return Fence && Fence->BlocksTeleport(FromFoot, ToFoot);
 }
 
 void ALDGameMode::OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtMs, int64 RespawnAtMs)

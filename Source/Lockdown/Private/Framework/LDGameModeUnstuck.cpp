@@ -150,6 +150,7 @@ bool ALDGameMode::RelocateStuckBody(const FGuid& Contender, const FString& Reaso
         FLDCompletePath Path;
         return Registry->ResolveWalkableGround(FVector2D(Hint), Surface, nullptr, false)
             && Registry->QueryGround(Revision, Surface, Reference.Capsule, Reference.Binding->Surface, Out, Failure, QueryError)
+            && !ArenaBlocksTeleport(Life->Body, From, Out.FootCm)
             && Registry->QueryCompletePath(Revision, Out, Reference.Ground, Reference.Capsule, Path, Failure, QueryError);
     };
     FLDLegalGround To;
