@@ -165,7 +165,7 @@ bool ALDCombatDirector::ConvertGroundAt(const FVector& Foot, ELDCombatElement In
         if (Conversion.bBurst)
         {
             // Miasma + fire: everyone inside takes MethaneRatio x R (one methane blast), credited to the element's applier.
-            const int64 R=LDCombatElements::ReactionDamageP2(Applier.Level,Applier.SourceAPP2,Elements);
+            const int64 R=LDCombatElements::ReactionDamageP2(Applier,Elements);
             const int64 Amount=LDCombatElements::ScaledP2(R,Elements.MethaneRatioBp);
             TArray<FLDCombatBodyRef> Inside;
             if (!CollectAreaTargets(Before.CentreCm,Reach(Before),FindBody(Applier.SourceBody),Applier.SourceEntity,Inside,Error))

@@ -892,6 +892,8 @@ struct FLDCombatHit
     uint8 NativeElements=0;
     int32 ElementLevel=1;
     int64 ElementAPP2=0;
+    // A learned skill's damage row at release (FLDElementApplier::SkillRowP2), set by BuildReleasePayload; 0 otherwise.
+    int64 ElementRowP2=0;
     // Status or settle damage (early fire settle, discharge, reaction): never a skill hit for readers (AI spec §8).
     bool bStatusSettle=false;
     // The rot this hit applies when it differs from COMBAT.Rot* (S21 A1's cut and duration, N3 B1's longer rot); 0 = approved.

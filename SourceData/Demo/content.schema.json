@@ -109,7 +109,7 @@
         "COMBAT.OverloadRadiusCm", "COMBAT.OverloadBreachStacks",
         "COMBAT.ShockSec", "COMBAT.ShockEveryNthHit", "COMBAT.ShockRatio", "COMBAT.ShockSplashRadiusCm",
         "COMBAT.ChillSec", "COMBAT.ChillAttackSlow", "COMBAT.ChillMoveSlow", "COMBAT.RotSec",
-        "COMBAT.RotHealCut", "COMBAT.RotPerSec", "COMBAT.RotAPRatioPerSec", "COMBAT.RotTickSec",
+        "COMBAT.RotHealCut", "COMBAT.RotPerSec", "COMBAT.RotAPRatioPerSec", "COMBAT.ElementSkillRatio", "COMBAT.BurnSkillRatioPerSec", "COMBAT.RotSkillRatioPerSec", "COMBAT.RotTickSec",
         "COMBAT.PushSec", "COMBAT.ConductRatio", "COMBAT.OverloadRatio",
         "COMBAT.MeltRatio", "COMBAT.MethaneRatio", "COMBAT.MethaneBurnStacks", "COMBAT.MethaneRadiusCm",
         "COMBAT.FreezeRootSec", "COMBAT.FermentRotSec", "COMBAT.FermentHealCut",
@@ -361,6 +361,9 @@
         "COMBAT.RotHealCut": {"$ref": "#/$defs/probability"},
         "COMBAT.RotPerSec": {"$ref": "#/$defs/points"},
         "COMBAT.RotAPRatioPerSec": {"$ref": "#/$defs/probability"},
+        "COMBAT.ElementSkillRatio": {"$ref": "#/$defs/probability"},
+        "COMBAT.BurnSkillRatioPerSec": {"$ref": "#/$defs/probability"},
+        "COMBAT.RotSkillRatioPerSec": {"$ref": "#/$defs/probability"},
         "COMBAT.RotTickSec": {"$ref": "#/$defs/positive_sec"},
        
         "COMBAT.PushSec": {"$ref": "#/$defs/positive_sec"},

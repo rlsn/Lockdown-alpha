@@ -376,6 +376,9 @@ struct FLDDemoElementParameters
     UPROPERTY() int64 RotHealCutBp = 0;
     UPROPERTY() int64 RotPerSecP2 = 0;
     UPROPERTY() int64 RotAPRatioPerSecBp = 0;
+    UPROPERTY() int64 ElementSkillRatioBp = 0;
+    UPROPERTY() int64 BurnSkillRatioPerSecBp = 0;
+    UPROPERTY() int64 RotSkillRatioPerSecBp = 0;
     UPROPERTY() int64 RotTickMs = 0;
     UPROPERTY() int64 PushMs = 0;
     UPROPERTY() int64 ConductRatioBp = 0;

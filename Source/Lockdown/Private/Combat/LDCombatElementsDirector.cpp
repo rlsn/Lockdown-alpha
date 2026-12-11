@@ -25,6 +25,7 @@ namespace LDCombatElementsDirectorDetail
         Applier.Source=Hit.Source;
         Applier.Level=FMath::Max(Hit.ElementLevel,1);
         Applier.SourceAPP2=FMath::Max<int64>(Hit.ElementAPP2,0);
+        Applier.SkillRowP2=FMath::Max<int64>(Hit.ElementRowP2,0);
         Applier.EffectId=Hit.EffectId;
         Applier.CastLedger=Hit.CastLedger;
         return Applier;
@@ -122,7 +123,7 @@ bool ALDCombatDirector::ApplyElements(FLDBodyCombatState& Target, const FLDComba
     // reflections, added damage and shield answers carry none of the source's triggers.
     const bool bCardFire=bLivingSource && Hit.CardBurnStacks>0;
     const bool bCardElement=bCardFire || (bLivingSource && !Hit.CardElements.IsEmpty());
-    const auto SourceApplier=[this,Source,CastLedger=Hit.CastLedger](const FLDCombatSourceRef& Ref)
+    const auto SourceApplier=[this,Source,CastLedger=Hit.CastLedger,Row=Hit.ElementRowP2](const FLDCombatSourceRef& Ref)
     {
         FLDElementApplier Applier;
         Applier.SourceEntity=Source->Victim.EntityId;
@@ -131,6 +132,8 @@ bool ALDCombatDirector::ApplyElements(FLDBodyCombatState& Target, const FLDComba
         Applier.Source=Ref;
         Applier.Level=GrowthLevelOf(*Source);
         Applier.SourceAPP2=FMath::Max<int64>(Source->AttributeProjection.Final.APP2,0);
+        // A card element riding a learned skill's hit is that skill's element.
+        Applier.SkillRowP2=FMath::Max<int64>(Row,0);
         Applier.CastLedger=CastLedger;
         return Applier;
     };
@@ -244,6 +247,7 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     Layer.Source=Applier.Source;
     Layer.Level=FMath::Max(Applier.Level,1);
     Layer.SourceAPP2=Applier.SourceAPP2;
+    Layer.SkillRowP2=Applier.SkillRowP2;
     RecordAssistContribution(Target,Applier.CreditOwner,NowMs);
     ++Target.StateRevision;
     MarkViewChanged(Target.Victim.EntityId);
@@ -325,7 +329,7 @@ bool ALDCombatDirector::ApplyElement(FLDBodyCombatState& Target, ELDCombatElemen
     Target.Cues.LastReactionElement=uint8(Kind);
     Target.ReactionLockedUntilMs=NowMs+Terms.ReactionLockMs;
     const FLDCombatBodyRef Primary{Target.Victim,Target.Identity};
-    int64 R=LDCombatElements::ReactionDamageP2(Applier.Level,Applier.SourceAPP2,Terms);
+    int64 R=LDCombatElements::ReactionDamageP2(Applier,Terms);
     const FGuid ReactionId=FGuid::NewGuid();
     // Fog settles the fire at once: the held layers' remaining ticks, or the new layers' full budget, each attributed to its
     // own applier and source as fire damage. Any other reaction consuming fire ends it unsettled.
@@ -537,7 +541,7 @@ bool ALDCombatDirector::StrikeShock(const FLDBodyCombatState& Holder, const FLDE
     using namespace LDCombatElementsDirectorDetail;
     FLDElementTerms Terms;
     if (!ElementTerms(Terms,Error)) { return false; }
-    const int64 Strike=LDCombatElements::ScaledP2(LDCombatElements::ReactionDamageP2(Applier.Level,Applier.SourceAPP2,Terms),
+    const int64 Strike=LDCombatElements::ScaledP2(LDCombatElements::ReactionDamageP2(Applier,Terms),
         Terms.ShockRatioBp);
     const FGuid StrikeId=FGuid::NewGuid();
     const FLDCombatBodyRef Self{Holder.Victim,Holder.Identity};
@@ -797,7 +801,7 @@ bool ALDCombatDirector::AdvanceElements(int64 NowMs, FString& Error)
             && Mark.NextTickMs<=Mark.ExpiresAtMs)
         {
             FLDCombatHit Tick=SettleHit(Mark.Applier,{Body.Victim,Body.Identity},FGuid::NewGuid(),
-                LDCombatElements::RotTickP2(Mark.Applier.Level,Mark.Applier.SourceAPP2,Terms));
+                LDCombatElements::RotTickP2(Mark.Applier,Terms));
             Tick.bPeriodic=true;
             Tick.bDotTick=true;
             if (Tick.BaseP2>0) { PendingHits.Add(MoveTemp(Tick)); }
@@ -846,7 +850,8 @@ bool ALDCombatDirector::AdvanceContagion(int64 NowMs, FString& Error)
                 {
                     return P.Applier.SourceEntity==Layer.SourceEntity && P.Applier.SourceBody==Layer.SourceBody
                         && P.Applier.CreditOwner==Layer.CreditOwner && P.Applier.Source==Layer.Source
-                        && P.Applier.Level==Layer.Level && P.Applier.SourceAPP2==Layer.SourceAPP2;
+                        && P.Applier.Level==Layer.Level && P.Applier.SourceAPP2==Layer.SourceAPP2
+                        && P.Applier.SkillRowP2==Layer.SkillRowP2;
                 });
                 if (Group) { ++Group->Stacks; continue; }
                 FPassed& Added=Row.Passed.AddDefaulted_GetRef();
@@ -856,6 +861,7 @@ bool ALDCombatDirector::AdvanceContagion(int64 NowMs, FString& Error)
                 Added.Applier.Source=Layer.Source;
                 Added.Applier.Level=Layer.Level;
                 Added.Applier.SourceAPP2=Layer.SourceAPP2;
+                Added.Applier.SkillRowP2=Layer.SkillRowP2;
             }
             if (Row.Passed.IsEmpty()) { Row.Kind=ELDCombatElement::None; }
         }

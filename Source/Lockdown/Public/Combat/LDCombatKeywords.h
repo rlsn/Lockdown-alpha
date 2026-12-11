@@ -20,6 +20,10 @@ struct LOCKDOWN_API FLDKeywordTerms
     int64 BurnTickMs = 0;
     int64 BurnMs = 0;
     int32 BurnMaxStacks = 0;
+    // A learned skill's burn: each of the first BurnSkillStacks layers (COMBAT.BurnMaxStacks, before any card raises the
+    // cap) ticks at max(the flat rate, BurnSkillRatioPerSec x the skill's damage row) per second (COMBAT.BurnSkillRatioPerSec).
+    int64 BurnSkillRatioPerSecBp = 0;
+    int32 BurnSkillStacks = 0;
     // The burn's fixed part uses the same segmented skill growth as learned abilities.
     int64 SkillGrowthPerLevelBp = 0;
 
@@ -45,6 +49,8 @@ struct FLDCombatBurnLayer
     FLDCombatSourceRef Source;
     int32 Level = 1;
     int64 SourceAPP2 = 0;
+    // The damage row of the learned skill that applied this layer (FLDElementApplier::SkillRowP2); 0 for any other applier.
+    int64 SkillRowP2 = 0;
     int64 ExpiresAtMs = 0;
     int64 NextTickAtMs = 0;
 };
@@ -85,8 +91,11 @@ namespace LDCombatKeywords
     // Per-second damage of one layer: G(L) x BurnPerSec + BurnAPRatio x AP, floored to P2 (G(L) of LDSkillGrowth with
     // SKILL.GrowthPerLevel; skill amounts already arrive grown through FLDDemoContentSnapshot::FindValues).
     LOCKDOWN_API int64 BurnLayerPerSecondP2(int32 Level, int64 SourceAPP2, const FLDKeywordTerms& Terms);
-    // One tick of one layer: floor(PerSecond x BurnTickMs / 1000).
-    LOCKDOWN_API int64 BurnLayerTickP2(const FLDCombatBurnLayer& Layer, const FLDKeywordTerms& Terms);
+    // A layer's per-second damage at Index in FLDCombatBurn::Layers (application order): the flat rate, or for one of the
+    // first BurnSkillStacks layers max(flat, BurnSkillRatioPerSec x its SkillRowP2).
+    LOCKDOWN_API int64 BurnLayerRateP2(const FLDCombatBurnLayer& Layer, int32 Index, const FLDKeywordTerms& Terms);
+    // One tick of one layer: floor(BurnLayerRateP2 x BurnTickMs / 1000).
+    LOCKDOWN_API int64 BurnLayerTickP2(const FLDCombatBurnLayer& Layer, int32 Index, const FLDKeywordTerms& Terms);
     // Ticks a layer still owes (its next tick through its last one).
     LOCKDOWN_API int32 BurnLayerTicksLeft(const FLDCombatBurnLayer& Layer, const FLDKeywordTerms& Terms);
     LOCKDOWN_API bool BurnActive(const FLDCombatBurn& Burn, int64 AtMs);

@@ -976,6 +976,24 @@ bool FLDBuildKeywordRulesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A layer lasts through its deadline"), ApplyBurn(Fresh, Layer(A, 0), 1, 0, T) && BurnActive(Fresh, 3000)
         && !ExpireBurn(Fresh, 3000));
     TestTrue(TEXT("and ends after it"), !BurnActive(Fresh, 3001) && ExpireBurn(Fresh, 3001) && Fresh.Layers.IsEmpty());
+    // A learned skill's fire: the first BurnSkillStacks layers burn at max(flat, 4% of the skill's row) a second; layers a card
+    // let past the approved cap tick at the flat rate.
+    FLDKeywordTerms Skill = T;
+    Skill.BurnSkillRatioPerSecBp = 400;
+    Skill.BurnSkillStacks = Skill.BurnMaxStacks;
+    Skill.BurnMaxStacks += 2;
+    FLDCombatBurnLayer Strong = Layer(A, 0);
+    Strong.SkillRowP2 = 82200;
+    const int64 Flat = BurnLayerPerSecondP2(1, 0, Skill);
+    TestEqual(TEXT("A skill layer burns 4% of an 822 row a second"), BurnLayerRateP2(Strong, 0, Skill), int64(3288));
+    TestEqual(TEXT("past the approved stacks it burns flat"), BurnLayerRateP2(Strong, Skill.BurnSkillStacks, Skill), Flat);
+    FLDCombatBurnLayer Weak = Strong;
+    Weak.SkillRowP2 = 1000;
+    TestEqual(TEXT("A weak row keeps the flat rate"), BurnLayerRateP2(Weak, 0, Skill), Flat);
+    FLDCombatBurn Seven;
+    TestTrue(TEXT("Seven skill layers land under a raised cap"), ApplyBurn(Seven, Strong, 7, 0, Skill) && Seven.Layers.Num() == 7);
+    TestTrue(TEXT("One tick pays five layers at the row rate and two flat"), PopBurnTick(Seven, Skill.BurnTickMs, Skill, TickAt, Shares)
+        && Shares.Num() == 1 && Shares[0].DamageP2 == 5 * (3288 * Skill.BurnTickMs / 1000) + 2 * (Flat * Skill.BurnTickMs / 1000));
 
     // Charged empowerment.
     TArray<FLDCombatEmpower> Armed;
@@ -1747,6 +1765,20 @@ bool FLDDemoElementRulesTest::RunTest(const FString& Parameters)
     Terms.ReactionAPRatioBp = 2000;
     TestEqual(TEXT("R at level 1 without AP is 20"), ReactionDamageP2(1, 0, Terms), int64(2000));
     TestEqual(TEXT("R = 20 + (L-1) + 0.2 AP, never scaled by G"), ReactionDamageP2(6, 5000, Terms), int64(2000 + 500 + 1000));
+    // A learned skill's element: R = max(formula, 25% of the skill's row); rot a second max(formula, 2.5% of it).
+    Terms.ElementSkillRatioBp = 2500;
+    Terms.RotSkillRatioPerSecBp = 250;
+    FLDElementApplier Skill;
+    Skill.Level = 16;
+    Skill.SourceAPP2 = 16200;
+    Skill.SkillRowP2 = 82200;
+    TestEqual(TEXT("A level-16 row of 822 gives R 205.5"), ReactionDamageP2(Skill, Terms), int64(20550));
+    Skill.SkillRowP2 = 1000;
+    TestEqual(TEXT("A weak row falls back to the formula"), ReactionDamageP2(Skill, Terms), ReactionDamageP2(16, 16200, Terms));
+    Skill.SkillRowP2 = 0;
+    TestEqual(TEXT("A non-skill applier keeps the formula"), ReactionDamageP2(Skill, Terms), ReactionDamageP2(16, 16200, Terms));
+    Skill.SkillRowP2 = 82200;
+    TestEqual(TEXT("Rot burns 2.5% of the row a second"), RotPerSecondP2(Skill, Terms), int64(2055));
     FLDCombatElementMark Rot;
     Rot.Kind = E::Rot;
     Rot.HealCutBp = 2500;
@@ -1786,7 +1818,7 @@ bool FLDDemoElementFogTest::RunTest(const FString& Parameters)
     Wet.NativeElements = LDCombatElements::Bit(ELDCombatElement::Water);
     if (!TestTrue(FString::Printf(TEXT("A wet hit: %s"), *Error), F.Apply(Wet, Error))) { return false; }
     TestTrue(TEXT("The target is wet for four seconds with its slow"), Body.ElementMark.Kind == ELDCombatElement::Water
-        && Body.ElementMark.ExpiresAtMs == 5000 && Body.Slows.Num() == 1 && Body.Slows[0].RatioBp == 1500);
+        && Body.ElementMark.ExpiresAtMs == 5000 && Body.Slows.Num() == 1 && Body.Slows[0].RatioBp == 2500);
     TArray<FLDObservedStatus> Statuses;
     FAccess::KeywordStatuses(*F.Driver, Body, 1000, Statuses);
     TestNotNull(TEXT("Observers see wet"), FFixture::FindStatus(Statuses, ELDDemoStatusId::Wet));

@@ -4159,9 +4159,10 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             // Each layer burns on its own: the applier's level-grown base plus an AP share, every second of its time.
             if(Effect.Count<=0||Burn.BurnMs<=0){break;}
             const int64 PerSecond=LDCombatKeywords::BurnLayerPerSecondP2(Stats.Level,Stats.APP2,Burn);
-            Out.Lines.Add(FString::Printf(TEXT("灼烧每层每秒 %s = %s + %s %s (%s) · %lld 层 · %s"),*HudPoints(PerSecond),
-                *HudPoints(PerSecond-Term(Burn.BurnAPRatioBp,Stats.APP2)),*HudPercent(Burn.BurnAPRatioBp),LDTerms::AbilityPower,
-                *Whole(Stats.APP2),N*Effect.Count,*HudSeconds(Burn.BurnMs)));
+            Out.Lines.Add(FString::Printf(TEXT("灼烧每层每秒 %s = %s + %s %s (%s) · %lld 层 · %s；技能挂上的前 %d 层每层每秒至少 %s × 该技能伤害"),
+                *HudPoints(PerSecond),*HudPoints(PerSecond-Term(Burn.BurnAPRatioBp,Stats.APP2)),*HudPercent(Burn.BurnAPRatioBp),
+                LDTerms::AbilityPower,*Whole(Stats.APP2),N*Effect.Count,*HudSeconds(Burn.BurnMs),Burn.BurnSkillStacks,
+                *HudPercent(Burn.BurnSkillRatioPerSecBp)));
             break;
         }
         case ELDDemoEffectOp::OverhealShield:
@@ -4383,10 +4384,10 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *Meters(Tuning.Elements.ShockSplashRadiusCm,1)));
             break;
         case ELDDemoEffectOp::Rot:
-            Out.Lines.Add(FString::Printf(TEXT("馊 %s · 治疗和护盾 -%s · 每秒 %s + %s"),
+            Out.Lines.Add(FString::Printf(TEXT("馊 %s · 治疗和护盾 -%s · 每秒 %s + %s；技能挂上的每秒至少 %s × 该技能伤害"),
                 *HudSeconds(Effect.DurationMs>0?Effect.DurationMs:Tuning.Elements.RotMs),
                 *HudPercent(Effect.RatioBp>0?Effect.RatioBp:Tuning.Elements.RotHealCutBp),*HudPoints(Tuning.Elements.RotPerSecP2),
-                *PowerShare(Tuning.Elements.RotAPRatioPerSecBp)));
+                *PowerShare(Tuning.Elements.RotAPRatioPerSecBp),*HudPercent(Tuning.Elements.RotSkillRatioPerSecBp)));
             break;
         case ELDDemoEffectOp::GroundMark:
         {
@@ -5590,17 +5591,19 @@ TArray<FString> LDHUD::RulesPage(ERulesTab Tab,const FLDDemoContentDefinitions* 
         if(!Content){Lines.Add(TEXT("内容数据同步中"));break;}
         const FLDDemoContentParameters& P=Content->Parameters;
         const FLDDemoElementParameters& E=P.Elements;
-        Lines.Add(FString::Printf(TEXT("烫：每层每秒 %s + %s 技能强度伤害，每 %s 一跳；每层持续 %s，上限 %lld 层。"),
-            *HudPoints(P.BurnPerSecP2),*HudPercent(P.BurnAPRatioBp),*HudSeconds(P.BurnTickMs),*HudSeconds(P.BurnMs),P.BurnMaxStacks));
+        Lines.Add(FString::Printf(TEXT("烫：每层每秒 %s + %s 技能强度伤害，每 %s 一跳；每层持续 %s，上限 %lld 层。技能挂上的前 %lld 层，每层每秒至少 %s × 该技能伤害。"),
+            *HudPoints(P.BurnPerSecP2),*HudPercent(P.BurnAPRatioBp),*HudSeconds(P.BurnTickMs),*HudSeconds(P.BurnMs),P.BurnMaxStacks,
+            P.BurnMaxStacks,*HudPercent(E.BurnSkillRatioPerSecBp)));
         Lines.Add(FString::Printf(TEXT("湿：移速降低 %s，持续 %s。"),*HudPercent(P.WetSlowBp),*HudSeconds(P.WetMs)));
         Lines.Add(FString::Printf(TEXT("麻：每受到 %lld 次直接命中，对自己与 %s 米内的其他敌人造成 %s × R 伤害；持续 %s。"),
             E.ShockEveryNthHit,*HudRationalMeters(E.ShockSplashRadiusCm),*HudPercent(E.ShockRatioBp),*HudSeconds(E.ShockMs)));
         Lines.Add(FString::Printf(TEXT("冻：攻速降低 %s、移速降低 %s，持续 %s。"),
             *HudPercent(E.ChillAttackSlowBp),*HudPercent(E.ChillMoveSlowBp),*HudSeconds(E.ChillMs)));
-        Lines.Add(FString::Printf(TEXT("馊：受到的治疗与护盾降低 %s；每秒 %s + %s 技能强度伤害，每 %s 一跳；持续 %s。"),
-            *HudPercent(E.RotHealCutBp),*HudPoints(E.RotPerSecP2),*HudPercent(E.RotAPRatioPerSecBp),*HudSeconds(E.RotTickMs),*HudSeconds(E.RotMs)));
-        Lines.Add(FString::Printf(TEXT("R = %s + %s ×（等级 − 1）+ %s 技能强度。"),
-            *HudPoints(P.ReactionBaseP2),*HudPoints(P.ReactionPerLevelP2),*HudPercent(P.ReactionAPRatioBp)));
+        Lines.Add(FString::Printf(TEXT("馊：受到的治疗与护盾降低 %s；每秒 %s + %s 技能强度伤害，每 %s 一跳；持续 %s。技能挂上的每秒至少 %s × 该技能伤害。"),
+            *HudPercent(E.RotHealCutBp),*HudPoints(E.RotPerSecP2),*HudPercent(E.RotAPRatioPerSecBp),*HudSeconds(E.RotTickMs),*HudSeconds(E.RotMs),
+            *HudPercent(E.RotSkillRatioPerSecBp)));
+        Lines.Add(FString::Printf(TEXT("R = %s + %s ×（等级 − 1）+ %s 技能强度；技能挂上的元素 R 至少 %s × 该技能伤害（释放时的等级成长与牌加成，乘区与抗性之前）。"),
+            *HudPoints(P.ReactionBaseP2),*HudPoints(P.ReactionPerLevelP2),*HudPercent(P.ReactionAPRatioBp),*HudPercent(E.ElementSkillRatioBp)));
         break;
     }
     case ERulesTab::Reactions:

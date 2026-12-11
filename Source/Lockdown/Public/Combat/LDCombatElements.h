@@ -50,6 +50,10 @@ struct LOCKDOWN_API FLDElementTerms
     int64 RotPerSecP2 = 0;
     int64 RotAPRatioPerSecBp = 0;
     int64 RotTickMs = 0;
+    // A learned skill's element: R = max(formula, ElementSkillRatio x its damage row) (COMBAT.ElementSkillRatio), rot per
+    // second max(formula, RotSkillRatioPerSec x the row) (COMBAT.RotSkillRatioPerSec).
+    int64 ElementSkillRatioBp = 0;
+    int64 RotSkillRatioPerSecBp = 0;
     // The short shove of a typhoon (COMBAT.PushSec).
     int64 PushMs = 0;
     int64 ReactionBaseP2 = 0;
@@ -121,6 +125,9 @@ struct FLDElementApplier
     FLDCombatSourceRef Source;
     int32 Level = 1;
     int64 SourceAPP2 = 0;
+    // A learned skill's damage row at release (its level growth and card skill-scale terms at the caster's attributes, before
+    // package, conditional multipliers and resistance); 0 for every other applier (basics, cards' own triggers, grounds, camps).
+    int64 SkillRowP2 = 0;
     // The release whose hit applied this element (K25 keys its once-per-release cut on it); unset otherwise.
     FGuid EffectId;
     TSharedPtr<FLDCombatCastLedger> CastLedger;
@@ -222,6 +229,8 @@ namespace LDCombatElements
     LOCKDOWN_API FLDReactionRule RuleOf(ELDCombatReaction Reaction, const FLDElementTerms& Terms);
     // R = ReactionBase + ReactionPerLevel x (Level - 1) + ReactionAPRatio x AP, floored to P2 (not scaled by G).
     LOCKDOWN_API int64 ReactionDamageP2(int32 Level, int64 SourceAPP2, const FLDElementTerms& Terms);
+    // An applier's R: max(the formula, ElementSkillRatio x its SkillRowP2).
+    LOCKDOWN_API int64 ReactionDamageP2(const FLDElementApplier& Applier, const FLDElementTerms& Terms);
     // Share x R (floored to P2).
     LOCKDOWN_API int64 ScaledP2(int64 ValueP2, int64 RatioBp);
     LOCKDOWN_API bool MarkActive(const FLDCombatElementMark& Mark, int64 AtMs);
@@ -233,6 +242,9 @@ namespace LDCombatElements
     // Rot: per-second damage G(L) x RotPerSec + RotAPRatioPerSec x AP, floored to P2, and one tick over RotTick / 1 s.
     LOCKDOWN_API int64 RotPerSecondP2(int32 Level, int64 SourceAPP2, const FLDElementTerms& Terms);
     LOCKDOWN_API int64 RotTickP2(int32 Level, int64 SourceAPP2, const FLDElementTerms& Terms);
+    // An applier's rot: per second max(the formula, RotSkillRatioPerSec x its SkillRowP2), one tick over RotTick / 1 s.
+    LOCKDOWN_API int64 RotPerSecondP2(const FLDElementApplier& Applier, const FLDElementTerms& Terms);
+    LOCKDOWN_API int64 RotTickP2(const FLDElementApplier& Applier, const FLDElementTerms& Terms);
     // A new heal or shield of AmountP2 under a live rot mark: floor(Amount x (1 - HealCut)).
     LOCKDOWN_API int64 AfterRotP2(int64 AmountP2, const FLDCombatElementMark& Mark, int64 AtMs);
     // Spec §8.3 "再加元素": what a ground state of Kind becomes when Incoming lands inside it. Same kind = None (no change);

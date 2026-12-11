@@ -2751,6 +2751,15 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
         if (LDCA::FindEffect(Values,Row.Key)) { Template.NativeElements|=LDCombatElements::Bit(Row.Value); }
     }
     if (!StampElementSnapshot(Body,Template,Error)) { return false; }
+    // A contender's learned skill: its elements read this release's damage row (before package, conditional multipliers and
+    // resistance; the base already holds level growth and the card stat terms).
+    if (Body.Victim.Kind==ELDVictimKind::Contender && DamageEffect)
+    {
+        const auto Term=[](int64 ValueP2, int64 RatioBp)
+        { return ValueP2<=0 || RatioBp<=0 ? int64(0) : ValueP2/10000*RatioBp+ValueP2%10000*RatioBp/10000; };
+        Template.ElementRowP2=FMath::Max<int64>(Template.BaseP2,0)+Term(Template.SourceADP2,Template.ADRatioBp)
+            +Term(Template.SourceAPP2,Template.APRatioBp)+Term(Template.SourceMaxHPP2,Template.MaxHPRatioBp);
+    }
     Template.RotCutBp=RotEffect ? RotEffect->RatioBp : 0;
     Template.RotMs=RotEffect ? RotEffect->DurationMs : 0;
     // Abilities trigger no on-hit effects.

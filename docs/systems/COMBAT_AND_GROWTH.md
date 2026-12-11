@@ -55,6 +55,11 @@
   每张牌的区域按牌的原生编号各成一层，同层合并、异层并存。
 - **编译顺序**：等级成长（固定数值；回劲与属性转换步长如 `momentum_gain`、`momentum_steal`、`flop`、`armor_to_hp` 保持原值）→ 载荷合并与 `craft_cost` → 非攻击 → `reshape` 等乘算修饰 → 释放时冷却急速与技术下限。
   `craft_cost` 不随等级成长；重放与再放不付。灼烧与馊的每秒基础伤害同白板技能一样乘施法者等级成长 `G(L)`。
+- **技能元素的强度**：学会的技能挂上的元素（含挂在技能命中上的元素牌）随施放快照带上该技能的伤害行（释放时的基值、等级成长与牌的属性项，
+  乘区、条件乘数与抗性之前，`FLDCombatHit::ElementRowP2` → `FLDElementApplier::SkillRowP2`）。R = max(公式, `COMBAT.ElementSkillRatio` × 伤害行)，
+  反应倍率不变，电击 = R × `COMBAT.ShockRatio`；馊每秒 = max(公式, `COMBAT.RotSkillRatioPerSec` × 伤害行)；灼烧按层的应用顺序，前
+  `COMBAT.BurnMaxStacks` 层每层每秒 = max(公式, `COMBAT.BurnSkillRatioPerSec` × 伤害行)，加上限牌多出的层按公式。普攻、牌自身的触发、地面、雾、
+  区域与营地的元素不带伤害行，照公式。
 - **非攻击**（槽的开关 `FLDLearnedActive::bNonAttack`，经 `FLDAttributeProjection::NonAttackActives` 进合成）：`LDSkillCraft::ApplyNonAttack`
   把合成后 `damage`、`zone_damage`、`hp_damage`、`bleed` 的基值与系数清零，`stat_scale` 也不再加伤害，命中与其余载荷照常；劲耗乘 `SKILL.NonAttackCostRatio`（向上取整）。
   补偿由 `AddNonAttack` 加进本次释放的通用放大项，与 `delivery_amp` 相加成一个倍率：锁定射程、方向射程与弹速、投掷范围、自身的护盾与治疗系数及 `self_buff` 属性值（含 `by_stat` 各维的属性与受疗比例）。

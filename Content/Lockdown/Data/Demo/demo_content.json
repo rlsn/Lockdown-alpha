@@ -9791,7 +9791,7 @@
   },
   "identity": {
     "approval": {
-      "decision": "Approvals: 2026-11-02 D01-D03; 2026-11-04 #82 D17-D24 and pointer dash; #79 dorm/camp return/airdrop/Boss/leader; 2026-11-05 #112 spray-guard D33, Boss patrol, camera 2250; 2026-11-07 movement -25%, flagpole 180s, guard 30s, airdrop 80s, loot -50%, vision/leash 1050, #147 build v7, #153 openings; 2026-11-08 #166 level 16/QWE, segmented growth, draft/quality and existing skill/attribute tuning; #97 camp growth stages, Elite camp tier, T2/T3 1.5x Boss 3x Equipment excluded; 2026-11-09 #144 equipment, gold and shops removed; 2026-11-10 #198 v0.11 workshop growth (stats/points/single-level actives) approved: 全部按当前规范批准，进入运行数据; #198 B base components B01-B18, level-up component category weights and empty-pool points from the same approval; #198 F mods M01-M12 and connectors C01-C12 from the same approval; #198 outer §5 field events (airdrop T=45..485 s, 40 s expiry, Boss T=240-540 s without approval buff, camp markers) approved: 批准整套方案，按票内参数实施. playtest input, not a balance test; #225: PK +50%, ceil and rotate.; 2026-11-13 Phase 4 workshop overhaul approved by user: brains AP 6/pt cap 300, mage/ranged active tuning, B04 own-share lifesteal, B13-B16 reworked as skill rules, new M13-M15 and C13-C16, host-legal level-up draws and category weights 45/30/25 35/35/30 25/35/40; 2026-11-15 Phase 5 skill-centric workshop approved by user: new bases B19-B21 (spell focus, low-HP escape, guard), mods M16-M20 (zone tether, shove, finisher, long empower, pull), connectors C17-C21 (zone relocate, stored force, empower spend, control widen, zone detonate); C02 hosts extended; #238 user approved four tiers, twelve species, HR x3 / trainer x2, fixed tier random species, 18/10/4/2 camps, and the proposed playtest combat/reward parameters: 采用这组试玩参数. Not balance acceptance. #287 P2 build cards and P4 elements, reactions, ground states and N1-N3 approved: 不用管schedule， fix doc and approve all numbers. #292 P5 cards, vouchers, rest shop, pick tickets and chains approved under the same decision. #293 P6 pacing, mid-field objectives, respawn choice, bounty, daily modifiers, camp affixes and hidden things approved under the same decision. #305 overhaul review follow-up approved (\"Start everything! Put them into one PR\"): actives at 2/4, skill cooldowns x0.7, combat momentum 5/s, overdrive at 60 (Y11 35), idle carry 5s, A09/A10/A13/K12 values, stat caps raised, reaction 4/level, cards 4 + 1 per 3 levels. #330 gameplay, build balance and pacing overhaul approved. #345 orthogonal 24-skill rework, 16 cross-axis synergy cards, -40% vocab draw weight, pacing & 4 core frameworks approved. 2026-12-08 user-approved growth rework: XP curve C5 (steep 75 from L11, tail +525/level from L14: L13 3690, L16 8100), camp XP growth 0.25/stage, F2/F3 personal camp commissions (D3), late-field XP/s floor at F1 and about 1.5x cap. 2026-12-08 user-approved follow-up: owner-only commissions, AI XP +30%, XP curve E (base 90, +35/level, steep 40 from L11, tail +500 from L14: L10 2070, L13 3630, L16 7365). 2026-12-11 user-approved skill-system audit package (17 items): level HP amp, card skill/basic scaling, pre-mitigation shields, percent breach, resist/thick-skin cuts, card fixes, camp HP x3, Ancient attack x1.5. 2026-12-11 user-approved camp rebalance v2: unopened Upper camps stand as Low and Elite/Ancient as Mid; Low HP 120; Mid attack 20, High 35; reward XP follows HP (16/90/144/225/675/1215). 2026-12-11 user-approved camp rebalance v3: Ancient attack back to 182 (withdraws the Ancient x1.5), camp members reflect CAMP.ThornsShare (1/3) of their thorns, Mid reward XP 60. 2026-12-11 user-approved: High-and-above camp reward XP is x2 of the original (High 96, Upper 150, Elite 450, Ancient 810). 2026-12-11 user-approved: card skill-scale coefficients x2/3 (STR AD 0.20, BRA AP 0.20, PHY max HP 0.010, THK resist 0.22, AGI 24); basic scale unchanged; build-page skill damage breakdown.",
+      "decision": "Approvals: 2026-11-02 D01-D03; 2026-11-04 #82 D17-D24 and pointer dash; #79 dorm/camp return/airdrop/Boss/leader; 2026-11-05 #112 spray-guard D33, Boss patrol, camera 2250; 2026-11-07 movement -25%, flagpole 180s, guard 30s, airdrop 80s, loot -50%, vision/leash 1050, #147 build v7, #153 openings; 2026-11-08 #166 level 16/QWE, segmented growth, draft/quality and existing skill/attribute tuning; #97 camp growth stages, Elite camp tier, T2/T3 1.5x Boss 3x Equipment excluded; 2026-11-09 #144 equipment, gold and shops removed; 2026-11-10 #198 v0.11 workshop growth (stats/points/single-level actives) approved: 全部按当前规范批准，进入运行数据; #198 B base components B01-B18, level-up component category weights and empty-pool points from the same approval; #198 F mods M01-M12 and connectors C01-C12 from the same approval; #198 outer §5 field events (airdrop T=45..485 s, 40 s expiry, Boss T=240-540 s without approval buff, camp markers) approved: 批准整套方案，按票内参数实施. playtest input, not a balance test; #225: PK +50%, ceil and rotate.; 2026-11-13 Phase 4 workshop overhaul approved by user: brains AP 6/pt cap 300, mage/ranged active tuning, B04 own-share lifesteal, B13-B16 reworked as skill rules, new M13-M15 and C13-C16, host-legal level-up draws and category weights 45/30/25 35/35/30 25/35/40; 2026-11-15 Phase 5 skill-centric workshop approved by user: new bases B19-B21 (spell focus, low-HP escape, guard), mods M16-M20 (zone tether, shove, finisher, long empower, pull), connectors C17-C21 (zone relocate, stored force, empower spend, control widen, zone detonate); C02 hosts extended; #238 user approved four tiers, twelve species, HR x3 / trainer x2, fixed tier random species, 18/10/4/2 camps, and the proposed playtest combat/reward parameters: 采用这组试玩参数. Not balance acceptance. #287 P2 build cards and P4 elements, reactions, ground states and N1-N3 approved: 不用管schedule， fix doc and approve all numbers. #292 P5 cards, vouchers, rest shop, pick tickets and chains approved under the same decision. #293 P6 pacing, mid-field objectives, respawn choice, bounty, daily modifiers, camp affixes and hidden things approved under the same decision. #305 overhaul review follow-up approved (\"Start everything! Put them into one PR\"): actives at 2/4, skill cooldowns x0.7, combat momentum 5/s, overdrive at 60 (Y11 35), idle carry 5s, A09/A10/A13/K12 values, stat caps raised, reaction 4/level, cards 4 + 1 per 3 levels. #330 gameplay, build balance and pacing overhaul approved. #345 orthogonal 24-skill rework, 16 cross-axis synergy cards, -40% vocab draw weight, pacing & 4 core frameworks approved. 2026-12-08 user-approved growth rework: XP curve C5 (steep 75 from L11, tail +525/level from L14: L13 3690, L16 8100), camp XP growth 0.25/stage, F2/F3 personal camp commissions (D3), late-field XP/s floor at F1 and about 1.5x cap. 2026-12-08 user-approved follow-up: owner-only commissions, AI XP +30%, XP curve E (base 90, +35/level, steep 40 from L11, tail +500 from L14: L10 2070, L13 3630, L16 7365). 2026-12-11 user-approved skill-system audit package (17 items): level HP amp, card skill/basic scaling, pre-mitigation shields, percent breach, resist/thick-skin cuts, card fixes, camp HP x3, Ancient attack x1.5. 2026-12-11 user-approved camp rebalance v2: unopened Upper camps stand as Low and Elite/Ancient as Mid; Low HP 120; Mid attack 20, High 35; reward XP follows HP (16/90/144/225/675/1215). 2026-12-11 user-approved camp rebalance v3: Ancient attack back to 182 (withdraws the Ancient x1.5), camp members reflect CAMP.ThornsShare (1/3) of their thorns, Mid reward XP 60. 2026-12-11 user-approved: High-and-above camp reward XP is x2 of the original (High 96, Upper 150, Elite 450, Ancient 810). 2026-12-11 user-approved: card skill-scale coefficients x2/3 (STR AD 0.20, BRA AP 0.20, PHY max HP 0.010, THK resist 0.22, AGI 24); basic scale unchanged; build-page skill damage breakdown. 2026-12-11 user-approved element rebalance: skill element R>=0.25 row, burn>=0.04 row/s (5 stacks), rot>=0.025 row/s; slows wet 0.25, chill 0.25/0.15.",
       "status": "approved"
     },
     "handler_revision": 18,
@@ -10159,16 +10159,20 @@
       "ms": 3000,
       "unit": "ms"
     },
+    "COMBAT.BurnSkillRatioPerSec": {
+      "bp": 400,
+      "unit": "ratio"
+    },
     "COMBAT.BurnTickSec": {
       "ms": 500,
       "unit": "ms"
     },
     "COMBAT.ChillAttackSlow": {
-      "bp": 1500,
+      "bp": 2500,
       "unit": "ratio"
     },
     "COMBAT.ChillMoveSlow": {
-      "bp": 1000,
+      "bp": 1500,
       "unit": "ratio"
     },
     "COMBAT.ChillSec": {
@@ -10197,6 +10201,10 @@
       "unit": "ms"
     },
     "COMBAT.CorrodeBreachStacks": 3,
+    "COMBAT.ElementSkillRatio": {
+      "bp": 2500,
+      "unit": "ratio"
+    },
     "COMBAT.FermentHealCut": {
       "bp": 6000,
       "unit": "ratio"
@@ -10290,6 +10298,10 @@
       "ms": 4000,
       "unit": "ms"
     },
+    "COMBAT.RotSkillRatioPerSec": {
+      "bp": 250,
+      "unit": "ratio"
+    },
     "COMBAT.RotTickSec": {
       "ms": 500,
       "unit": "ms"
@@ -10321,7 +10333,7 @@
       "unit": "ms"
     },
     "COMBAT.WetSlow": {
-      "bp": 1500,
+      "bp": 2500,
       "unit": "ratio"
     },
     "COMBO.ResetSec": {
