@@ -160,7 +160,7 @@ namespace
     }
 
     // Child inset over a painted surface that fills the overlay.
-    UOverlay* Painted(UWidgetTree* Tree,UWidget* Child,const FMargin& Inset,FRootPainter Painter)
+    UOverlay* RootPainted(UWidgetTree* Tree,UWidget* Child,const FMargin& Inset,FRootPainter Painter)
     {
         auto* Surface=Tree->ConstructWidget<UOverlay>();
         UOverlaySlot* LayerSlot=Surface->AddChildToOverlay(PaintLayer(Tree,MoveTemp(Painter)));
@@ -312,7 +312,7 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
     const auto Whole=[](const LDUIPaint::FContext& Paint){return BoxOf(Paint);};
     {
         UTextBlock* Live=DesignText(TEXT("LIVE"),34.f,LDBroadcast::White,LDUIFonts::ERole::Figure);
-        Column->AddChildToVerticalBox(Painted(WidgetTree,Live,FMargin(18,6,18,4),[](const LDUIPaint::FContext& Paint)
+        Column->AddChildToVerticalBox(RootPainted(WidgetTree,Live,FMargin(18,6,18,4),[](const LDUIPaint::FContext& Paint)
         {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,BoxOf(Paint),LDBroadcast::LiveRed);}))->SetHorizontalAlignment(HAlign_Left);
         const auto Logo=[this](const FString& Value,float Size,const FLinearColor& Ink)
         {
@@ -352,7 +352,7 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
             bPrimary?LDUIFonts::ERole::Strong:LDUIFonts::ERole::Body);
         Line->AddChildToHorizontalBox(Side)->SetVerticalAlignment(VAlign_Center);
         TWeakObjectPtr<ULDCommandButton> Weak(Button);
-        auto* Surface=Painted(WidgetTree,Line,FMargin(bPrimary?34.f:26.f,0.f,bPrimary?34.f:26.f,0.f),[Weak,bPrimary,Whole](const LDUIPaint::FContext& Paint)
+        auto* Surface=RootPainted(WidgetTree,Line,FMargin(bPrimary?34.f:26.f,0.f,bPrimary?34.f:26.f,0.f),[Weak,bPrimary,Whole](const LDUIPaint::FContext& Paint)
         {
             const bool bDown=Weak.IsValid()&&Weak->IsPressed()&&Weak->GetIsEnabled();
             const bool bLit=Weak.IsValid()&&(Weak->IsHovered()||Weak->HasKeyboardFocus());
@@ -414,7 +414,7 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         Card->AddChildToVerticalBox(Caption);
         Card->AddChildToVerticalBox(DesignText(TEXT("你的身体还在场上"),22.f,LDBroadcast::Grey,LDUIFonts::ERole::Body))->SetPadding(FMargin(0,6,0,0));
         TWeakObjectPtr<ULDCommandButton> Weak(Reconnect);
-        auto* Face=Painted(WidgetTree,Card,FMargin(36,22,28,22),[Weak](const LDUIPaint::FContext& Paint)
+        auto* Face=RootPainted(WidgetTree,Card,FMargin(36,22,28,22),[Weak](const LDUIPaint::FContext& Paint)
         {
             const FBox2D Box=BoxOf(Paint);
             LDBroadcastPaint::Block(Paint,Paint.Layer,Box,LDBroadcast::Ink.CopyWithNewOpacity(.88f));
@@ -515,7 +515,7 @@ void ULDUIRoot::BuildFrontend(ALDPlayerController& PC,UCanvasPanel& Canvas)
         Card->AddChildToVerticalBox(Foot)->SetPadding(FMargin(0,18,0,0));
         HowToPage=WidgetTree->ConstructWidget<USizeBox>();
         HowToPage->SetWidthOverride(660.f);HowToPage->SetMinDesiredHeight(330.f);
-        HowToPage->SetContent(Painted(WidgetTree,Card,FMargin(0,LDPopup::TopLine,0,0),[](const LDUIPaint::FContext& Paint){LDPopup::PaintFace(Paint,Paint.Layer,BoxOf(Paint));}));
+        HowToPage->SetContent(RootPainted(WidgetTree,Card,FMargin(0,LDPopup::TopLine,0,0),[](const LDUIPaint::FContext& Paint){LDPopup::PaintFace(Paint,Paint.Layer,BoxOf(Paint));}));
         // Its mock place (left 1180, top 640 of 1080p) held from the bottom right corner.
         UCanvasPanelSlot* CardSlot=Canvas.AddChildToCanvas(HowToPage);CardSlot->SetAnchors(FAnchors(1,1));CardSlot->SetAlignment(FVector2D(1,1));
         CardSlot->SetPosition(FVector2D(-80.f,-110.f));CardSlot->SetAutoSize(true);
@@ -713,7 +713,7 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
         // The top bar: LIVE, the title and the room line; on the right the room address (Host) and the links.
         auto* Top=WidgetTree->ConstructWidget<UHorizontalBox>();
         UTextBlock* Live=DesignText(TEXT("LIVE"),34.f,LDBroadcast::White,LDUIFonts::ERole::Figure);
-        Top->AddChildToHorizontalBox(Painted(WidgetTree,Live,FMargin(18,6,18,4),[](const LDUIPaint::FContext& Paint)
+        Top->AddChildToHorizontalBox(RootPainted(WidgetTree,Live,FMargin(18,6,18,4),[](const LDUIPaint::FContext& Paint)
         {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,BoxOf(Paint),LDBroadcast::LiveRed);}))->SetVerticalAlignment(VAlign_Center);
         UHorizontalBoxSlot* TitleSlot=Top->AddChildToHorizontalBox(DesignText(FString(LDTerms::Winner)+TEXT(" · 混战"),52.f,LDBroadcast::White,LDUIFonts::ERole::Title));
         TitleSlot->SetVerticalAlignment(VAlign_Center);TitleSlot->SetPadding(FMargin(24,0,0,0));
@@ -898,7 +898,7 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
         // LIVE with whether the match runs on under the menu: a solo room pauses (APP_SPEC 8), any other room does not.
         auto* PauseRow=WidgetTree->ConstructWidget<UHorizontalBox>();
         UTextBlock* Live=LDPopup::Line(WidgetTree,TEXT("LIVE"),16.f,FLinearColor::White,Scale,LDUIFonts::ERole::Title);
-        PauseRow->AddChildToHorizontalBox(Painted(WidgetTree,Live,FMargin(8,2,8,2),[](const LDUIPaint::FContext& Paint)
+        PauseRow->AddChildToHorizontalBox(RootPainted(WidgetTree,Live,FMargin(8,2,8,2),[](const LDUIPaint::FContext& Paint)
         {LDBroadcastPaint::Block(Paint,Paint.Layer,BoxOf(Paint),LDPopup::Danger);}))->SetVerticalAlignment(VAlign_Center);
         MenuPause=LDPopup::Line(WidgetTree,TEXT("对局不会暂停"),16.f,LDPopup::Sub,Scale);
         UHorizontalBoxSlot* PauseSlot=PauseRow->AddChildToHorizontalBox(MenuPause);PauseSlot->SetVerticalAlignment(VAlign_Center);PauseSlot->SetPadding(FMargin(10,0,0,0));
@@ -923,7 +923,7 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
             Words->SetFont(LDPopup::BodyFont(30.f,Scale,true));Words->SetColorAndOpacity(FSlateColor(LDPopup::GhostInk));
             Words->SetAutoWrapText(false);Words->SetJustification(ETextJustify::Left);
             TWeakObjectPtr<ULDCommandButton> Weak(Button);
-            Button->SetContent(Painted(WidgetTree,Words,FMargin(8,14,8,14),[Weak](const LDUIPaint::FContext& Paint)
+            Button->SetContent(RootPainted(WidgetTree,Words,FMargin(8,14,8,14),[Weak](const LDUIPaint::FContext& Paint)
             {
                 const bool bDown=Weak.IsValid()&&Weak->IsPressed()&&Weak->GetIsEnabled();
                 const bool bLit=Weak.IsValid()&&(Weak->IsHovered()||Weak->HasKeyboardFocus());
@@ -950,7 +950,7 @@ void ULDUIRoot::BuildWorld(UCanvasPanel& Canvas)
         Rules.Body->AddChildToVerticalBox(Split)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         auto* Rail=WidgetTree->ConstructWidget<UVerticalBox>();
         auto* RailWidth=WidgetTree->ConstructWidget<USizeBox>();RailWidth->SetWidthOverride(200.f);
-        RailWidth->SetContent(Painted(WidgetTree,Rail,FMargin(0),[](const LDUIPaint::FContext& Paint)
+        RailWidth->SetContent(RootPainted(WidgetTree,Rail,FMargin(0),[](const LDUIPaint::FContext& Paint)
         {
             const FBox2D Box=BoxOf(Paint);
             LDBroadcastPaint::Block(Paint,Paint.Layer,FBox2D(FVector2D(Box.Max.X-1.,Box.Min.Y),Box.Max),LDPopup::Divider);
@@ -1537,11 +1537,11 @@ void ULDUIRoot::BuildBumper(UCanvasPanel& Canvas)
 {
     // 进场片花: an ink screen over the world (a loading screen, so it may cover it), its lines centred on the left third.
     auto* Column=WidgetTree->ConstructWidget<UVerticalBox>();
-    UOverlay* Face=Painted(WidgetTree,Column,FMargin(120.f,0.f,120.f,0.f),[](const LDUIPaint::FContext& Paint)
+    UOverlay* Face=RootPainted(WidgetTree,Column,FMargin(120.f,0.f,120.f,0.f),[](const LDUIPaint::FContext& Paint)
     {LDBroadcastPaint::Block(Paint,Paint.Layer,BoxOf(Paint),LDBroadcast::Ink.CopyWithNewOpacity(.97f));});
     if(auto* ColumnSlot=Cast<UOverlaySlot>(Column->Slot)){ColumnSlot->SetVerticalAlignment(VAlign_Center);}
     UTextBlock* Live=DesignText(TEXT("LIVE"),34.f,LDBroadcast::White,LDUIFonts::ERole::Figure);
-    Column->AddChildToVerticalBox(Painted(WidgetTree,Live,FMargin(18,6,18,4),[](const LDUIPaint::FContext& Paint)
+    Column->AddChildToVerticalBox(RootPainted(WidgetTree,Live,FMargin(18,6,18,4),[](const LDUIPaint::FContext& Paint)
     {LDBroadcastPaint::FillSlab(Paint,Paint.Layer,BoxOf(Paint),LDBroadcast::LiveRed);}))->SetHorizontalAlignment(HAlign_Left);
     BumperHeadline=DesignText(TEXT("雾港"),96.f,LDBroadcast::White,LDUIFonts::ERole::Title);
     Column->AddChildToVerticalBox(BumperHeadline)->SetPadding(FMargin(0,20,0,0));
@@ -1794,7 +1794,7 @@ void ULDUIRoot::RebuildRoster(const ALDGameState& Public,const FGuid& Self,bool 
         Words->AddChildToVerticalBox(LDWidgets::Fit(WidgetTree,NameLine))->SetHorizontalAlignment(HAlign_Center);
         const FString State=Kind==EPlate::Host?FString(TEXT("房主")):Kind==EPlate::Ready?FString(TEXT("已准备 ✓")):Kind==EPlate::Waiting?FString(TEXT("未准备")):FString(TEXT("AI"));
         Words->AddChildToVerticalBox(DesignText(State,17.f,bLit?LDBroadcast::Ink.CopyWithNewOpacity(.8f):LDBroadcast::Grey,LDUIFonts::ERole::Strong))->SetHorizontalAlignment(HAlign_Center);
-        auto* Plate=Painted(WidgetTree,Words,FMargin(26.f,6.f,26.f,6.f),[Ink,bLit,bMine,ChangedAt](const LDUIPaint::FContext& Paint)
+        auto* Plate=RootPainted(WidgetTree,Words,FMargin(26.f,6.f,26.f,6.f),[Ink,bLit,bMine,ChangedAt](const LDUIPaint::FContext& Paint)
         {
             const FBox2D Box=BoxOf(Paint);
             if(bMine){LDBroadcastPaint::FillSlab(Paint,Paint.Layer,LDUIPaint::Grow(Box,7.f),LDBroadcast::Orange);LDBroadcastPaint::FillSlab(Paint,Paint.Layer+1,LDUIPaint::Grow(Box,3.f),LDBroadcast::Ink);}
@@ -1853,7 +1853,7 @@ void ULDUIRoot::OpenCodex()
     const float Scale=AppliedTextScale;
     const auto Tile=[this](UWidget* Child)
     {
-        return Painted(WidgetTree,Child,FMargin(26,22,26,22),[](const LDUIPaint::FContext& Paint){LDBroadcastPaint::Block(Paint,Paint.Layer,BoxOf(Paint),LDPopup::Tile);});
+        return RootPainted(WidgetTree,Child,FMargin(26,22,26,22),[](const LDUIPaint::FContext& Paint){LDBroadcastPaint::Block(Paint,Paint.Layer,BoxOf(Paint),LDPopup::Tile);});
     };
     // Found chains, newest first: today's row (the chain in words and its longest length) on the tile colour. The saved key
     // keeps the canonical step ids; each row names them like the new-chain line does.
@@ -1886,7 +1886,7 @@ void ULDUIRoot::OpenCodex()
         Step(LDTerms::ElementElectric,LDBroadcast::Shock,18.f);
         Step(TEXT("→"),LDPopup::Faint,18.f);
         UTextBlock* Unknown=LDPopup::Line(WidgetTree,TEXT("?"),26.f,LDPopup::Faint,Scale,LDUIFonts::ERole::Strong);
-        UHorizontalBoxSlot* UnknownSlot=Example->AddChildToHorizontalBox(Painted(WidgetTree,Unknown,FMargin(18,2,18,2),[](const LDUIPaint::FContext& Paint)
+        UHorizontalBoxSlot* UnknownSlot=Example->AddChildToHorizontalBox(RootPainted(WidgetTree,Unknown,FMargin(18,2,18,2),[](const LDUIPaint::FContext& Paint)
         {Paint.DashedEdge(Paint.Layer,LDUIPaint::EShape::Rounded,BoxOf(Paint),0.f,LDPopup::GhostEdge,1.5f,4.f,3.f);}));
         UnknownSlot->SetVerticalAlignment(VAlign_Center);UnknownSlot->SetPadding(FMargin(18,0,0,0));
         Example->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
