@@ -21,6 +21,7 @@
 #include "Combat/LDChainRules.h"
 #include "Combat/LDCombatElements.h"
 #include "Combat/LDCombatKeywords.h"
+#include "Combat/LDMilestones.h"
 #include "Internationalization/Regex.h"
 #include "Internationalization/StringTableCore.h"
 #include "Internationalization/StringTableRegistry.h"
@@ -1863,6 +1864,12 @@ FString HudDecimal(double Value)
 FString HudPoints(int64 P2){return HudDecimal(double(P2)/100.);}
 FString HudPercent(int64 Bp){return HudDecimal(double(Bp)/100.)+TEXT("%");}
 FString HudSeconds(int64 Ms){return HudDecimal(double(Ms)/1000.)+TEXT(" 秒");}
+// What one breach stack takes off a resistance: COMBAT.BreachResistRatio of it, at least COMBAT.BreachPerStack.
+FString HudBreachPerStack(const FLDDemoContentParameters& P)
+{
+    return P.BreachResistRatioBp>0?FString::Printf(TEXT("%s（至少 %s）"),*HudPercent(P.BreachResistRatioBp),*HudPoints(P.BreachPerStackP2))
+        :HudPoints(P.BreachPerStackP2);
+}
 FString HudRational(const FLDDemoRational& Value){return Value.Denominator>0?HudDecimal(double(Value.Numerator)/double(Value.Denominator)):FString(TEXT("?"));}
 // Lengths read in metres on every screen; the rules and content keep centimetres.
 FString HudMeters(double Cm){return HudDecimal(Cm/100.);}
@@ -2220,7 +2227,7 @@ TArray<FString> LDHUD::KeywordLines(const TArray<FString>& Keywords,const FLDDem
         // The tuned keywords state the content's numbers (the same parameters the combat keywords read).
         if(Parameters&&Parameters->BreachMaxStacks>0&&FCString::Strcmp(Keyword.Name,LDTerms::Breach)==0)
         {
-            Explain=LDTerms::BreachExplain(HudPoints(Parameters->BreachPerStackP2),int32(Parameters->BreachMaxStacks),HudSeconds(Parameters->BreachMs));
+            Explain=LDTerms::BreachExplain(HudBreachPerStack(*Parameters),int32(Parameters->BreachMaxStacks),HudSeconds(Parameters->BreachMs));
         }
         else if(Parameters&&Parameters->BurnMaxStacks>0&&FCString::Strcmp(Keyword.Name,LDTerms::Burn)==0)
         {
@@ -4073,7 +4080,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::Breach:
             Out.Lines.Add(FString::Printf(TEXT("%s %lld 层 · 每层%s -%s · 最多 %lld 层 · 持续 %s，新层刷新"),LDTerms::Breach,
-                N*int64(FMath::Max(Effect.Count,Effect.BasicCount)),LDTerms::Resist,*HudPoints(Tuning.BreachPerStackP2),Tuning.BreachMaxStacks,
+                N*int64(FMath::Max(Effect.Count,Effect.BasicCount)),LDTerms::Resist,*HudBreachPerStack(Tuning),Tuning.BreachMaxStacks,
                 *HudSeconds(Tuning.BreachMs)));
             break;
         case ELDDemoEffectOp::SkillElement:
@@ -4306,7 +4313,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *HudPoints(Effect.LimitP2),*Meters(Effect.ExtraDistanceCm,1)));
             break;
         case ELDDemoEffectOp::HpPaidDamage:
-            Out.Lines.Add(FString::Printf(TEXT("第一下命中时，这次付的血 × %s 变成伤害"),*HudPercent(Effect.RatioBp)));
+            Out.Lines.Add(FString::Printf(TEXT("第一下命中时，这次付的血 × %s 变成伤害%s"),*HudPercent(Effect.RatioBp),
+                Copies>1?TEXT("（多张只算一次）"):TEXT("")));
             break;
         // Body cards.
         case ELDDemoEffectOp::ComboKnockback:
@@ -4345,9 +4353,12 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::ArmorToHp:
         {
-            const FString Now=Stats.ResistP2>0?FString::Printf(TEXT(" = +%s"),*Whole(Stats.ResistP2*Effect.BaseP2/100)):FString();
-            Out.Lines.Add(FString::Printf(TEXT("%s +%s/点 × %s (%s)%s（抗性不减）"),*LDTerms::MaxHealth(),*HudPoints(Effect.BaseP2),LDTerms::Resist,
-                *Whole(Stats.ResistP2),*Now));
+            // The whole max HP then grows by the level amp (STAT.MaxHP.LevelAmpPerLevel), this part with it.
+            const int64 AmpBp=10000+FMath::Max<int64>(Tuning.MaxHPLevelAmpBp,0)*FMath::Max<int64>(int64(Stats.Level)-1,0);
+            const FString Amp=AmpBp>10000?FString::Printf(TEXT(" × %s"),*HudDecimal(double(AmpBp)/10000.)):FString();
+            const FString Now=Stats.ResistP2>0?FString::Printf(TEXT(" = +%s"),*Whole(Term(AmpBp,Stats.ResistP2*Effect.BaseP2/100))):FString();
+            Out.Lines.Add(FString::Printf(TEXT("%s +%s/点 × %s (%s)%s%s（抗性不减）"),*LDTerms::MaxHealth(),*HudPoints(Effect.BaseP2),LDTerms::Resist,
+                *Whole(Stats.ResistP2),*Amp,*Now));
             break;
         }
         case ELDDemoEffectOp::ElementAura:
@@ -4363,8 +4374,9 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         }
         case ELDDemoEffectOp::HeavyMallet:
             // The excess reads the attack speed before its cap (LDCombatCards' heavy_mallet); copies add their share.
-            Out.Lines.Add(FString::Printf(TEXT("第三拳必定暴击（同一拳的额外打击也暴击）· %s超过 %s后，每超出门槛 1%% 普攻伤害和击退各 +%s（按不封顶的攻速算）"),
-                LDTerms::AttackSpeed,*AttacksPerSecond(Effect.ExtraDistanceCm),*HudPercent(N*Effect.RatioBp)));
+            Out.Lines.Add(FString::Printf(TEXT("第三拳必定暴击（同一拳的额外打击也暴击）· %s超过 %s后，每超出门槛 1%% 普攻伤害和击退各 +%s（按不封顶的攻速算）· 和%s同装时按 %s"),
+                LDTerms::AttackSpeed,*AttacksPerSecond(Effect.ExtraDistanceCm),*HudPercent(N*Effect.RatioBp),
+                *ContentName(Content,TEXT("card_hands_first")),*HudPercent(Tuning.Cards.MalletHandsShareBp)));
             break;
         case ELDDemoEffectOp::SkateBlade:
             Scaled(Effect,TEXT("冰面滑行伤害"),FString::Printf(TEXT(" · 被击退的敌人在冰面上每滑 %s 结算一次 · 你站在冰面上时 %s"),
@@ -4383,11 +4395,11 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 *HudPercent(N*Effect.RatioBp),*LDTerms::MaxHealth(),*Whole(Stats.BonusMaxHPP2),*HudPercent(Effect.SecondaryRatioBp)));
             break;
         case ELDDemoEffectOp::Thorns:
-            Out.Lines.Add(FString::Printf(TEXT("反弹直接命中伤害的 %s"),*HudPercent(Effect.RatioBp)));
+            Out.Lines.Add(FString::Printf(TEXT("反弹直接命中伤害的 %s"),*HudPercent(N*Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::IronHedgehog:
-            Out.Lines.Add(FString::Printf(TEXT("反弹比例 + %s/点 × %s (%s) = +%s"),*HudPercent(N*Effect.RatioBp),LDTerms::Resist,*Whole(Stats.ResistP2),
-                *HudPercent(Stats.ResistP2/100*N*Effect.RatioBp)));
+            Out.Lines.Add(FString::Printf(TEXT("反弹比例 + %s/点 × %s (%s) = +%s%s"),*HudPercent(Effect.RatioBp),LDTerms::Resist,*Whole(Stats.ResistP2),
+                *HudPercent(Stats.ResistP2/100*Effect.RatioBp),Copies>1?TEXT("（多张只算一次）"):TEXT("")));
             break;
         case ELDDemoEffectOp::ControlAmp:
             Out.Lines.Add(FString::Printf(TEXT("控制敌人后 %s内，下一个技能的击退和控制 +%s"),*HudSeconds(Effect.DurationMs),*HudPercent(Effect.RatioBp)));
@@ -4407,8 +4419,9 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 LDTerms::AttackSpeed,*HudPercent(Effect.RatioBp),Effect.Count,*Meters(Effect.RadiusCm,1),*HudSeconds(Effect.DurationMs)));
             break;
         case ELDDemoEffectOp::ChaseSteal:
-            Out.Lines.Add(FString::Printf(TEXT("每层偷目标 %s %s · 目标对你%s -%s · 最多 %d 层 · 目标在 %s内一直保留，离开后保留 %s%s"),
-                *HudPercent(Effect.RatioBp),LDTerms::MoveSpeed,LDTerms::Resist,*HudPoints(Effect.BaseP2),Effect.Count,*Meters(Effect.RadiusCm,1),
+            Out.Lines.Add(FString::Printf(TEXT("每层偷目标 %s %s · 目标对你%s -%s（破防后，最多 %s）· 最多 %d 层 · 目标在 %s内一直保留，离开后保留 %s%s"),
+                *HudPercent(Effect.RatioBp),LDTerms::MoveSpeed,LDTerms::Resist,*HudPercent(Effect.ResistRatioBp),
+                *HudPercent(FMath::Min<int64>(int64(Effect.Count)*Effect.ResistRatioBp,10000)),Effect.Count,*Meters(Effect.RadiusCm,1),
                 *HudSeconds(Effect.DurationMs),
                 *(Effect.ExtraDurationMs>0?FString::Printf(TEXT(" · 命中后 %s内你的普攻叠层"),*HudSeconds(Effect.ExtraDurationMs)):FString())));
             break;
@@ -4424,8 +4437,9 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
                 const int64 Over=Rate>Threshold?int64(FMath::FloorToDouble((Rate-Threshold)/Step+1e-9)):0;
                 Now=FString::Printf(TEXT("（当前 %.0f 次/分钟 → %s）"),Rate*60.,*HudPercent(Over*Effect.RatioBp));
             }
-            Out.Lines.Add(FString::Printf(TEXT("%s超过 %s后，每多 %s，每拳多打一拳的几率 +%s%s"),LDTerms::AttackSpeed,
-                *AttacksPerSecond(Effect.ExtraDistanceCm),*AttacksPerSecond(Effect.StepRate),*HudPercent(Effect.RatioBp),*Now));
+            Out.Lines.Add(FString::Printf(TEXT("%s超过 %s后，每多 %s，每拳多打一拳的几率 +%s%s · 和%s同装时按 %s"),LDTerms::AttackSpeed,
+                *AttacksPerSecond(Effect.ExtraDistanceCm),*AttacksPerSecond(Effect.StepRate),*HudPercent(Effect.RatioBp),*Now,
+                *ContentName(Content,TEXT("card_heavy_mallet")),*HudPercent(Tuning.Cards.MalletHandsShareBp)));
             break;
         }
         // The field-less ops: the runtime's own limits (ALDCombatDirector's constants, the reaction lock) in the hover's words.
@@ -4534,6 +4548,38 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
     }))
     {
         Out.Lines.Add(TEXT("只有技能本身的命中才触发：牌追加的打击、反弹和持续伤害都不算"));
+    }
+    // CARDS.SkillScale* (a build card: its skill's damage) and CARDS.BasicScale* (a body card: one more hit per landed basic):
+    // the term the card's stat adds, counted once per distinct card (LDCombatSourceRules::CardStatTermP2).
+    {
+        const bool bBuild=Definition->Form==ELDCardForm::Build;
+        ELDMilestoneStat Stat=ELDMilestoneStat::Count;
+        if((bBuild||Definition->Form==ELDCardForm::Body)&&!NonAttack&&LDMilestones::StatOf(Definition->GetStat(),Stat))
+        {
+            const FLDDemoCardParameters& Scale=Tuning.Cards;
+            FLDProjectedAttributes Final;
+            Final.MaxHPP2=Stats.MaxHPP2;Final.ADP2=Stats.ADP2;Final.APP2=Stats.APP2;Final.ResistP2=Stats.ResistP2;
+            Final.AttackSpeed.Numerator=Stats.AttackSpeedP2;Final.AttackSpeed.Denominator=10000;
+            const int64 TotalP2=LDCombatSourceRules::CardStatTermP2(Final,Tuning,Stat,!bBuild);
+            const auto Part=[&](int64 Bp,const FString& Name,int64 StatP2){return FString::Printf(TEXT("%s %s (%s)"),*HudPercent(Bp),*Name,*Whole(StatP2));};
+            FString Formula;
+            switch(Stat)
+            {
+            case ELDMilestoneStat::Strength: Formula=Part(bBuild?Scale.SkillScaleStrengthADBp:Scale.BasicScaleStrengthADBp,LDTerms::AttackDamage,Stats.ADP2);break;
+            case ELDMilestoneStat::Brains: Formula=Part(bBuild?Scale.SkillScaleBrainsAPBp:Scale.BasicScaleBrainsAPBp,LDTerms::AbilityPower,Stats.APP2);break;
+            case ELDMilestoneStat::Physique: Formula=Part(bBuild?Scale.SkillScalePhysiqueMaxHPBp:Scale.BasicScalePhysiqueMaxHPBp,LDTerms::MaxHealth(),Stats.MaxHPP2);break;
+            case ELDMilestoneStat::ThickSkin: Formula=Part(bBuild?Scale.SkillScaleThickSkinResistBp:Scale.BasicScaleThickSkinResistBp,LDTerms::Resist,Stats.ResistP2);break;
+            case ELDMilestoneStat::Agility:
+                Formula=FString::Printf(TEXT("%s × %s加成%% (%lld)"),*HudPoints((bBuild?Scale.SkillScaleAgilityP2:Scale.BasicScaleAgilityP2)/100),
+                    LDTerms::AttackSpeed,LDCombatSourceRules::AttackSpeedBonusBp(Final,Tuning)/100);
+                break;
+            default: break;
+            }
+            if(!Formula.IsEmpty())
+            {
+                Out.Lines.Add(FString::Printf(TEXT("%s %s = %s · 同名只算一张"),bBuild?TEXT("技能伤害"):TEXT("普攻追加伤害"),*Whole(TotalP2),*Formula));
+            }
+        }
     }
     if(bDamageOff){Out.Lines.Add(TEXT("非攻击技能上：这张牌的伤害不生效"));}
     if(Copies>1)
@@ -5548,6 +5594,8 @@ LDHUD::FStatSheet LDHUD::StatSheet(const FLDDemoContentSnapshot& Content,const F
             if(Unclamped>0.){for(int32 Index=0;Index<int32(EStatSource::Temporary);++Index){Row.Segments[Index]*=Row.Permanent/Unclamped;}}
             else{for(double& Each:Row.Segments){Each=0.;}Row.Segments[int32(EStatSource::Base)]=Row.Permanent;}
         }
+        // Max HP's level amp (STAT.MaxHP.LevelAmpPerLevel) multiplies the whole sum: its extra is level growth.
+        else if(Place.Attribute==A::MaxHP){Row.Segments[int32(EStatSource::Level)]+=Row.Permanent-Unclamped;}
         const FLDCombatAttributeRowView* Now=Current.FindByPredicate([&Row](const FLDCombatAttributeRowView& Each){return Each.Attribute==Row.Attribute;});
         const FLDDemoRational NowValue=Now&&Now->Final.Denominator>0?Now->Final:Terms.Final;
         Row.Current=HudValue(NowValue);

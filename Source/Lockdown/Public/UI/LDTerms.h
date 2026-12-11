@@ -512,7 +512,7 @@ inline constexpr FCardKeyword CardKeywords[]={
     // 破防 and 灼烧 read their numbers from content (BreachExplain, BurnExplain via LDHUD::KeywordLines); these are the fallbacks.
     {TEXT("破防"),TEXT("每层降低抗性，层数有上限；新的一层刷新整组时间")},
     {TEXT("灼烧"),TEXT("每层每秒造成伤害，层数有上限，有的牌能加上限；每层各自计时")},
-    {TEXT("护盾"),TEXT("先于生命承受伤害；身上只有一个护盾，新护盾的量直接加进去，持续时间取剩得更久的那个，到期时整个护盾一起消失")},
+    {TEXT("护盾"),TEXT("先于生命承受伤害，按抗性减免前的伤害扣，穿过护盾的部分再按抗性减免；身上只有一个护盾，新护盾的量直接加进去，持续时间取剩得更久的那个，到期时整个护盾一起消失")},
     {TEXT("吸血"),TEXT("按实际扣掉的生命回复生命（不含护盾吸收）；多个吸血相加，没有上限")},
     {TEXT("冻"),TEXT("攻速和移速降低；遇烫融化，遇湿冻住")},
     {TEXT("馊"),TEXT("受到的治疗和护盾减少，并持续受到少量伤害")},
