@@ -1943,7 +1943,7 @@ const LDHUD::FCraftSlotPreview* ULDWorkshop::PreviewOn(FName Card,int32 HostInde
         const bool bPoint=CardPointPreview(Card,Point)&&!Point.AfterAttributes.IsEmpty();
         // PV-04: both on the permanent stats (CardPointPreview projects the point without temporary terms).
         const LDHUD::FCardStats& Lasting=LastingStats();
-        LDHUD::FCardStats After=bPoint?LDHUD::CardStatsOf(Latest.Stats.Level,Point.AfterAttributes):Lasting;
+        LDHUD::FCardStats After=bPoint?LDHUD::CardStatsOf(Latest.Stats.Level,Point.AfterAttributes,Latest.Content?&Latest.Content->Parameters:nullptr):Lasting;
         After.CurrentShieldP2=Latest.Stats.CurrentShieldP2;After.DamageFactorBp=Latest.Stats.DamageFactorBp;
         After.bShowScalingFormula=Latest.Stats.bShowScalingFormula;
         PreviewMemo=LDHUD::CraftPreview(Card,View0,Latest.Content,Lasting,Latest.Keys,ELDDemoElement::None,bPoint?&After:nullptr);
@@ -1978,7 +1978,7 @@ const LDHUD::FCardStats& ULDWorkshop::LastingStats() const
             :TArray<FLDCombatAttributeRowView>();
         if(!Rows.IsEmpty())
         {
-            LastingMemo=LDHUD::CardStatsOf(Latest.Stats.Level,Rows);
+            LastingMemo=LDHUD::CardStatsOf(Latest.Stats.Level,Rows,Latest.Content?&Latest.Content->Parameters:nullptr);
             LastingMemo.CurrentShieldP2=Latest.Stats.CurrentShieldP2;LastingMemo.DamageFactorBp=Latest.Stats.DamageFactorBp;
             LastingMemo.bShowScalingFormula=Latest.Stats.bShowScalingFormula;
         }
@@ -2610,7 +2610,10 @@ ULDWorkshop::FInfo ULDWorkshop::InfoOf(const FHit& Hit) const
         // The idle rows' formulas (damage, slow, the element's own layers ...) are dropped: only the element line stays.
         Out.Formula.RemoveAll([](const FString& Line){return !Line.StartsWith(TEXT("命中挂"));});
         Out.NowLines.Reset();
-        Out.Formula.Add(TEXT("装在本体上：只从普攻第二拳起挂上这个元素，牌上其余数值都不生效"));
+        // On the body it is a body card for CARDS.BasicScale*: its stat adds the basic's extra hit, not a skill's damage.
+        const FString Scale=Latest.Content?LDHUD::CardScaleLine(Latest.Content->Parameters,*Rules,Lasting,true):FString();
+        if(!Scale.IsEmpty()){Out.Formula.Add(Scale);}
+        Out.Formula.Add(TEXT("装在本体上：只从普攻第二拳起挂上这个元素，牌上其余技能数值都不生效"));
     };
     // A card: its sentence's parts as gain lines, the costs it adds on its suggested row, the row and the changed numbers.
     const auto CardInfo=[&](FName Definition,int32 TargetHost,const FString& Target)

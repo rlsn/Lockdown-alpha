@@ -2773,7 +2773,7 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(LDHUD_ChoicesPresent);
         // #147: the cards show this level's numbers; while no projection is published (dead) the last stats stay in use.
-        if(OwnCombat&&!OwnCombat->Attributes.IsEmpty()){ChoiceStats=LDHUD::CardStatsOf(Progression?Progression->Level:1,OwnCombat->Attributes);}
+        if(OwnCombat&&!OwnCombat->Attributes.IsEmpty()){ChoiceStats=LDHUD::CardStatsOf(Progression?Progression->Level:1,OwnCombat->Attributes,Content?&Content->Parameters:nullptr);}
         else if(Progression){ChoiceStats.Level=FMath::Max<uint8>(Progression->Level,1);}
         ChoiceStats.CurrentShieldP2=OwnCombat&&OwnCombat->bHasBody?TOptional<int64>(OwnCombat->ShieldP2):TOptional<int64>();
         // Holding Alt spells out the scaling on every card face, the workshop's as well as the skill bar's.
@@ -3065,7 +3065,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
         Context.bPlaying=Playing;Context.bAlive=bAlive;Context.bClock=bClock;Context.NowMs=NowMs;
         Context.bInputCaptured=bInputSuppressed;
         Context.bMomentumKnown=OwnCombat&&OwnCombat->bHasBody&&OwnCombat->MaxMomentumP2>0;Context.MomentumP2=OwnCombat?OwnCombat->MomentumP2:0;
-        Context.Card=LDHUD::CardStatsOf(Progression?Progression->Level:1,OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>());
+        Context.Card=LDHUD::CardStatsOf(Progression?Progression->Level:1,OwnCombat?OwnCombat->Attributes:TArray<FLDCombatAttributeRowView>(),
+            Content?&Content->Parameters:nullptr);
         // Holding Alt spells out each number's scaling (base + AD/AP/HP shares) instead of its current total.
         Context.Card.bShowScalingFormula=FSlateApplication::IsInitialized()&&FSlateApplication::Get().GetModifierKeys().IsAltDown();
         const LDHUD::FActionView View=LDHUD::Action(Input,Context);

@@ -117,8 +117,14 @@ namespace LDHUD
     // Whether two owner projections hold the same values, for presenters that rebuild their view only on a change.
     LOCKDOWN_API bool SameProgression(const FLDProgressionView& A,const FLDProgressionView& B);
     LOCKDOWN_API bool SameAttributes(const TArray<FLDCombatAttributeRowView>& A,const TArray<FLDCombatAttributeRowView>& B);
-    // Level from the progression, stats from the owner's projected attributes; zero stats without a projection.
-    LOCKDOWN_API FCardStats CardStatsOf(uint8 Level,const TArray<FLDCombatAttributeRowView>& Attributes);
+    // Level from the progression, stats from the owner's projected attributes; zero stats without a projection. Tuning gives
+    // the level HP amp the bonus max HP subtracts with the own part (LDTactical::BonusMaxHPOf).
+    LOCKDOWN_API FCardStats CardStatsOf(uint8 Level,const TArray<FLDCombatAttributeRowView>& Attributes,
+        const FLDDemoContentParameters* Tuning=nullptr);
+    // CARDS.SkillScale* (bBasic false: a card on a skill) or CARDS.BasicScale* (bBasic true: on the body) as a hover line
+    // with its current value and formula; empty when the card's stat adds nothing.
+    LOCKDOWN_API FString CardScaleLine(const FLDDemoContentParameters& Tuning,const FLDDemoCardDefinition& Card,const FCardStats& Stats,
+        bool bBasic);
     struct FCardText
     {
         FString Rich;

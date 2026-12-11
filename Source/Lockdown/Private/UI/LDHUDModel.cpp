@@ -2040,7 +2040,37 @@ FString LDHUD::CostLine(const FLDDemoAbilityValues& Values)
 {
     return FString(LDTerms::Momentum)+TEXT(" ")+HudPoints(Values.MomentumCostP2)+TEXT(" · 冷却 ")+HudSeconds(Values.CooldownMs);
 }
-LDHUD::FCardStats LDHUD::CardStatsOf(uint8 Level,const TArray<FLDCombatAttributeRowView>& Attributes)
+FString LDHUD::CardScaleLine(const FLDDemoContentParameters& Tuning,const FLDDemoCardDefinition& Card,const FCardStats& Stats,bool bBasic)
+{
+    // The term the card's stat adds, counted once per distinct card (LDCombatSourceRules::CardStatTermP2).
+    ELDMilestoneStat Stat=ELDMilestoneStat::Count;
+    if(!LDMilestones::StatOf(Card.GetStat(),Stat)){return FString();}
+    const bool bBuild=!bBasic;
+    const FLDDemoCardParameters& Scale=Tuning.Cards;
+    const auto Whole=[](int64 P2){return FString::Printf(TEXT("%lld"),(P2+50)/100);};
+    FLDProjectedAttributes Final;
+    Final.MaxHPP2=Stats.MaxHPP2;Final.ADP2=Stats.ADP2;Final.APP2=Stats.APP2;Final.ResistP2=Stats.ResistP2;
+    Final.AttackSpeed.Numerator=Stats.AttackSpeedP2;Final.AttackSpeed.Denominator=10000;
+    const int64 TotalP2=LDCombatSourceRules::CardStatTermP2(Final,Tuning,Stat,bBasic);
+    const auto Part=[&](int64 Bp,const FString& Name,int64 StatP2){return FString::Printf(TEXT("%s %s (%s)"),*HudPercent(Bp),*Name,*Whole(StatP2));};
+    FString Formula;
+    switch(Stat)
+    {
+    case ELDMilestoneStat::Strength: Formula=Part(bBuild?Scale.SkillScaleStrengthADBp:Scale.BasicScaleStrengthADBp,LDTerms::AttackDamage,Stats.ADP2);break;
+    case ELDMilestoneStat::Brains: Formula=Part(bBuild?Scale.SkillScaleBrainsAPBp:Scale.BasicScaleBrainsAPBp,LDTerms::AbilityPower,Stats.APP2);break;
+    case ELDMilestoneStat::Physique: Formula=Part(bBuild?Scale.SkillScalePhysiqueMaxHPBp:Scale.BasicScalePhysiqueMaxHPBp,LDTerms::MaxHealth(),Stats.MaxHPP2);break;
+    case ELDMilestoneStat::ThickSkin: Formula=Part(bBuild?Scale.SkillScaleThickSkinResistBp:Scale.BasicScaleThickSkinResistBp,LDTerms::Resist,Stats.ResistP2);break;
+    case ELDMilestoneStat::Agility:
+        Formula=FString::Printf(TEXT("%s × %s加成%% (%lld)"),*HudPoints((bBuild?Scale.SkillScaleAgilityP2:Scale.BasicScaleAgilityP2)/100),
+            LDTerms::AttackSpeed,LDCombatSourceRules::AttackSpeedBonusBp(Final,Tuning)/100);
+        break;
+    default: break;
+    }
+    if(Formula.IsEmpty()){return FString();}
+    return FString::Printf(TEXT("%s %s = %s · 同名只算一张"),bBuild?TEXT("技能伤害"):TEXT("普攻追加伤害"),*Whole(TotalP2),*Formula);
+}
+LDHUD::FCardStats LDHUD::CardStatsOf(uint8 Level,const TArray<FLDCombatAttributeRowView>& Attributes,
+    const FLDDemoContentParameters* Tuning)
 {
     FCardStats Stats;
     Stats.Level=Level>0?Level:1;
@@ -2071,7 +2101,10 @@ LDHUD::FCardStats LDHUD::CardStatsOf(uint8 Level,const TArray<FLDCombatAttribute
     }
     if(const FLDCombatAttributeRowView* HPRow=Attributes.FindByPredicate([](const FLDCombatAttributeRowView& R){return R.Attribute==uint8(ELDProjectedAttribute::MaxHP);}))
     {
-        Stats.BonusMaxHPP2=FMath::Max<int64>(0,Stats.MaxHPP2-(RationalP2(HPRow->Base)+RationalP2(HPRow->Level)));
+        // The own part grows by the level HP amp like the rest of max HP, as the server subtracts it.
+        const int64 OwnP2=RationalP2(HPRow->Base)+RationalP2(HPRow->Level);
+        const int64 AmpBp=10000+(Tuning?FMath::Max<int64>(Tuning->MaxHPLevelAmpBp,0):0)*FMath::Max<int64>(int64(Stats.Level)-1,0);
+        Stats.BonusMaxHPP2=FMath::Max<int64>(0,Stats.MaxHPP2-(OwnP2/10000*AmpBp+OwnP2%10000*AmpBp/10000));
     }
     return Stats;
 }
@@ -4549,37 +4582,12 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
     {
         Out.Lines.Add(TEXT("只有技能本身的命中才触发：牌追加的打击、反弹和持续伤害都不算"));
     }
-    // CARDS.SkillScale* (a build card: its skill's damage) and CARDS.BasicScale* (a body card: one more hit per landed basic):
-    // the term the card's stat adds, counted once per distinct card (LDCombatSourceRules::CardStatTermP2).
+    // CARDS.SkillScale* (a build card: its skill's damage) and CARDS.BasicScale* (a body card: one more hit per landed basic).
+    // An element build card on the body gets its body line from the build page (CardScaleLine with bBasic).
+    if((Definition->Form==ELDCardForm::Build||Definition->Form==ELDCardForm::Body)&&!NonAttack)
     {
-        const bool bBuild=Definition->Form==ELDCardForm::Build;
-        ELDMilestoneStat Stat=ELDMilestoneStat::Count;
-        if((bBuild||Definition->Form==ELDCardForm::Body)&&!NonAttack&&LDMilestones::StatOf(Definition->GetStat(),Stat))
-        {
-            const FLDDemoCardParameters& Scale=Tuning.Cards;
-            FLDProjectedAttributes Final;
-            Final.MaxHPP2=Stats.MaxHPP2;Final.ADP2=Stats.ADP2;Final.APP2=Stats.APP2;Final.ResistP2=Stats.ResistP2;
-            Final.AttackSpeed.Numerator=Stats.AttackSpeedP2;Final.AttackSpeed.Denominator=10000;
-            const int64 TotalP2=LDCombatSourceRules::CardStatTermP2(Final,Tuning,Stat,!bBuild);
-            const auto Part=[&](int64 Bp,const FString& Name,int64 StatP2){return FString::Printf(TEXT("%s %s (%s)"),*HudPercent(Bp),*Name,*Whole(StatP2));};
-            FString Formula;
-            switch(Stat)
-            {
-            case ELDMilestoneStat::Strength: Formula=Part(bBuild?Scale.SkillScaleStrengthADBp:Scale.BasicScaleStrengthADBp,LDTerms::AttackDamage,Stats.ADP2);break;
-            case ELDMilestoneStat::Brains: Formula=Part(bBuild?Scale.SkillScaleBrainsAPBp:Scale.BasicScaleBrainsAPBp,LDTerms::AbilityPower,Stats.APP2);break;
-            case ELDMilestoneStat::Physique: Formula=Part(bBuild?Scale.SkillScalePhysiqueMaxHPBp:Scale.BasicScalePhysiqueMaxHPBp,LDTerms::MaxHealth(),Stats.MaxHPP2);break;
-            case ELDMilestoneStat::ThickSkin: Formula=Part(bBuild?Scale.SkillScaleThickSkinResistBp:Scale.BasicScaleThickSkinResistBp,LDTerms::Resist,Stats.ResistP2);break;
-            case ELDMilestoneStat::Agility:
-                Formula=FString::Printf(TEXT("%s × %s加成%% (%lld)"),*HudPoints((bBuild?Scale.SkillScaleAgilityP2:Scale.BasicScaleAgilityP2)/100),
-                    LDTerms::AttackSpeed,LDCombatSourceRules::AttackSpeedBonusBp(Final,Tuning)/100);
-                break;
-            default: break;
-            }
-            if(!Formula.IsEmpty())
-            {
-                Out.Lines.Add(FString::Printf(TEXT("%s %s = %s · 同名只算一张"),bBuild?TEXT("技能伤害"):TEXT("普攻追加伤害"),*Whole(TotalP2),*Formula));
-            }
-        }
+        const FString Scale=CardScaleLine(Tuning,*Definition,Stats,Definition->Form!=ELDCardForm::Build);
+        if(!Scale.IsEmpty()){Out.Lines.Add(Scale);}
     }
     if(bDamageOff){Out.Lines.Add(TEXT("非攻击技能上：这张牌的伤害不生效"));}
     if(Copies>1)
@@ -6405,7 +6413,7 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     // A crafted skill reads as its composed terms (CraftDescription); its cost and cooldown are the server's entry view, which
     // also holds every other card modifier, haste and the floor.
     FCardStats CraftStats=OwnCombat&&!OwnCombat->Attributes.IsEmpty()
-        ?CardStatsOf(Build&&Build->Level>0?Build->Level:Context.Card.Level,OwnCombat->Attributes):Context.Card;
+        ?CardStatsOf(Build&&Build->Level>0?Build->Level:Context.Card.Level,OwnCombat->Attributes,&Content->Parameters):Context.Card;
     CraftStats.DamageFactorBp=Input.DamageFactorBp;
     const TArray<FName> CraftCards=Build?InstalledBuildCards(*Build,Input.DefinitionId,Content):TArray<FName>();
     const TArray<ELDDemoElement> CraftElements=Build?InstalledBuildElements(*Build,Input.DefinitionId,Content):TArray<ELDDemoElement>();
@@ -6431,7 +6439,7 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
         const TArray<FLDCombatAttributeRowView> Permanent=PermanentAttributes(*Snapshot,*Build,OwnCombat);
         if(!Permanent.IsEmpty())
         {
-            Lasting=CardStatsOf(CraftStats.Level,Permanent);
+            Lasting=CardStatsOf(CraftStats.Level,Permanent,&Content->Parameters);
             Lasting.DamageFactorBp=CraftStats.DamageFactorBp;Lasting.CurrentShieldP2=CraftStats.CurrentShieldP2;
             bLasting=true;
             const TArray<FTemporaryView> Temporary=TemporaryViews(Content,*OwnCombat,NowMs);
