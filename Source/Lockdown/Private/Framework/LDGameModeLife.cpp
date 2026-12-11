@@ -1170,7 +1170,14 @@ bool ALDGameMode::SpawnCampMembers(const TArray<FLDCampMemberSpawn>& Spawns, con
                 || Life->Phase == ELDLifePhase::Left || Life->Life == MAX_uint32 || Life->Revision == MAX_uint64
                 || !Life->NativeMotion.IsEmpty())))
         {
-            Error = TEXT("A camp group member is duplicated, unplaced, still alive or not a camp entity.");
+            const TCHAR* Why = !Spawn.EntityId.IsValid() ? TEXT("no id") : bDuplicate ? TEXT("duplicated")
+                : !IsValid(Body) || Body->GetWorld() != GetWorld() ? TEXT("no body")
+                : !Body->GetCharacterMovement()->CurrentFloor.IsWalkableFloor() ? TEXT("no walkable floor")
+                : Life->Kind != ELDVictimKind::CampMember ? TEXT("not a camp entity")
+                : Life->Phase == ELDLifePhase::Alive || Life->Phase == ELDLifePhase::Left ? TEXT("still alive or left")
+                : !Life->NativeMotion.IsEmpty() ? TEXT("motion still pending") : TEXT("life counters exhausted");
+            Error = FString::Printf(TEXT("A camp group member is duplicated, unplaced, still alive or not a camp entity (%s: %s at %s)."),
+                Why, *LDLog::Id(Spawn.EntityId), IsValid(Body) ? *Body->GetActorLocation().ToString() : TEXT("-"));
             return false;
         }
         const FLDVictimKey Victim{ELDVictimKind::CampMember, Spawn.EntityId, (Life ? Life->Life : 0) + 1};
