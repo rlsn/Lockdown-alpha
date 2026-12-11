@@ -173,15 +173,18 @@ bool ALDCombatDirector::ApplyBranchRiders(const FLDCombatHit& Hit, FLDBodyCombat
                 break;
             }
             Ledger.bSwapped=true;
+            const FVector SourceFoot=FootOf(*SourceActor), TargetFoot=FootOf(*TargetActor);
+            ALDGameMode* Mode=Core();
+            if (Mode && (Mode->ArenaBlocksTeleport({Source.Victim,Source.Identity},SourceFoot,TargetFoot)
+                || Mode->ArenaBlocksTeleport(TargetRef,TargetFoot,SourceFoot))) { break; }
             LDCombatControl::DiminishDisplacement(Target.Displacement,NowMs,NowMs);
             // Each body keeps its own capsule height over the other's foot.
-            const FVector SourceFoot=FootOf(*SourceActor), TargetFoot=FootOf(*TargetActor);
             const FVector SourceTo=TargetFoot+(SourceActor->GetActorLocation()-SourceFoot);
             const FVector TargetTo=SourceFoot+(TargetActor->GetActorLocation()-TargetFoot);
             SourceActor->SetActorLocation(SourceTo,false,nullptr,ETeleportType::TeleportPhysics);
             TargetActor->SetActorLocation(TargetTo,false,nullptr,ETeleportType::TeleportPhysics);
             // A teleport outside native motion: both lives' motion streams continue from their new feet.
-            if (ALDGameMode* Mode=Core())
+            if (Mode)
             {
                 if (!Mode->RebaseBodyMotion({Source.Victim,Source.Identity},NowMs,ELDCommitPhase::Effects,Error)
                     || !Mode->RebaseBodyMotion(TargetRef,NowMs,ELDCommitPhase::Effects,Error))

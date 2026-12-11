@@ -22,13 +22,14 @@
 所有命令校验 `FLDMatchContext`、`ContenderId`、`RequestId`（幂等重放）、`CatalogDigest` 与 `ExpectedBuildRevision`。
 已退役的命令编号永不复用，入队即拒绝为 `CommandRetired`；命令清单见 `ELDBuildCommandKind`。
 
-- `Respec`、`ShopBuy`、`ShopRefresh` 只在休息规划窗（R0 不开商店）；选牌、装卸与加点在活动对局开放，其余规划命令在休息与阵亡等待开放。
+- 前三段野外中，选牌、装卸与加点对存活者开放；跳过、重抽、换卡面与背包交易等规划命令须等到阵亡或休息。`Respec`、`ShopBuy`、`ShopRefresh` 须在休息规划窗办理（R0 可洗点但不开商店）。
+- 终局入场时另开一轮货架，不重置整局限购，不增发候选或重抽；存活和阵亡等待都可使用全部现役构筑、洗点和商店命令。换命不换货，旧货架的请求不能在新货架成交。
 - **换卡面与攻击模式**共用开放时机，只对已解锁槽开放。换卡面保留仍合法的牌，其余卸回背包，攻击/非攻击开关不变。
   不能重复设置同一模式；设为非攻击时，需要“伤害”词条的牌从最后跟过去的起卸回背包；改回攻击不退牌，劲耗超过劲条则拒绝。命令与错误码见[实现](../../Source/Lockdown/Private/Development/LDProgressionRules.cpp#L713)。
 - 商店的构筑牌三选一项（`ShopSkillPointSlot`）整局超过 `SHOP.SkillPointMaxPerMatch` 次后拒绝为 `BuildCardLimit`。
 - 闲置牌出口：两者都在 `FLDBuildCommand::Serials` 里列出背包里不同的牌。`SellCard` 一张或多张，每张换 `CARDS.SellPoints`
   属性点（记入 `AwardedPoints`）；`TradeCards` 正好 `CardTradeCount` 张，换一组 `ELDCardOfferSource::BuildCard` 三选一。
-  空列表或重复回 `InvalidRequest`，已装的牌回 `AlreadyInstalled`，开放时机同装牌。
+  空列表或重复回 `InvalidRequest`，已装的牌回 `AlreadyInstalled`，开放时机同换卡面。
 - 会改动正在前摇的本人技能的变更回 `SkillWindingUp`。每次改变构筑先调 `ALDCombatDirector::PrepareBuildChange` 算单次属性投影与生命同比换算
   （活体缩到 0 时 `NumericUnderflow` 整笔拒绝），成功后再与成长账本原子提交。
 

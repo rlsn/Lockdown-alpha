@@ -2499,25 +2499,25 @@ bool ALDVisionDirector::FindObservedHandle(const ALDPlayerController& Caller, co
     return bActive && Observer && Observer->Ledger.FindHandle(Body, OutHandle, OutEpoch);
 }
 
-void ALDVisionDirector::SendOwnHit(const FLDCombatBodyRef& Attacker, const FLDCombatBodyRef& Target, const FGuid& HitId,
-    int64 OccurredAtMs, ELDObservedHitLook HitLook, uint8 HitFlags)
+void ALDVisionDirector::SendVisibleHit(const FLDCombatBodyRef& Viewer, const FLDCombatBodyRef& Other, const FGuid& HitId,
+    int64 OccurredAtMs, ELDObservedHitLook HitLook, uint8 HitFlags, bool bIncoming)
 {
-    if (!bActive || Attacker.Victim.Kind != ELDVictimKind::Contender || !HitId.IsValid() || OccurredAtMs <= 0) { return; }
-    FObserver* Observer = Observers.FindByPredicate([&Attacker](const FObserver& Candidate)
-        { return Candidate.ContenderId == Attacker.Victim.EntityId; });
+    if (!bActive || Viewer.Victim.Kind != ELDVictimKind::Contender || Viewer == Other || !HitId.IsValid() || OccurredAtMs <= 0) { return; }
+    FObserver* Observer = Observers.FindByPredicate([&Viewer](const FObserver& Candidate)
+        { return Candidate.ContenderId == Viewer.Victim.EntityId; });
     ALDPlayerController* Controller = Observer ? Observer->Controller.Get() : nullptr;
     ALDWorldViewRelay* Relay = Observer ? Observer->Relay.Get() : nullptr;
     if (!Observer || !Controller || !Relay || Observer->Ledger.Phase() != ELDLifePhase::Alive
-        || Observer->Ledger.ObserverLife() != Attacker.Victim.Life) { return; }
+        || Observer->Ledger.ObserverLife() != Viewer.Victim.Life) { return; }
     FGuid Handle;
     uint32 Epoch = 0;
-    if (!FindObservedHandle(*Controller, Target, Handle, Epoch)) { return; }
+    if (!FindObservedHandle(*Controller, Other, Handle, Epoch)) { return; }
     FLDAuthorityTargetSample Resolved;
     FString Diagnostic;
     const ELDObservedResolve Outcome = ResolvePresentedUnit(*Controller, Handle, Epoch, Resolved, &Diagnostic);
     if (Outcome == ELDObservedResolve::AuthorityFault)
     { UE_LOG(LogLDWorld, Error, TEXT("LD_HIT_RECEIPT_AUTHORITY_FAULT %s"), *Diagnostic); }
-    if (Outcome != ELDObservedResolve::Resolved || !(Resolved.Target == Target)) { return; }
+    if (Outcome != ELDObservedResolve::Resolved || !(Resolved.Target == Other)) { return; }
     FLDObservedHitReceipt Receipt;
     Receipt.MatchGeneration = Observer->Ledger.MatchGeneration();
     Receipt.ObserverLife = Observer->Ledger.ObserverLife();
@@ -2533,5 +2533,6 @@ void ALDVisionDirector::SendOwnHit(const FLDCombatBodyRef& Attacker, const FLDCo
     Receipt.OccurredAtMs = OccurredAtMs;
     Receipt.HitLook = HitLook;
     Receipt.HitFlags = HitFlags;
+    Receipt.bIncoming = bIncoming;
     Relay->ClientPresentedHit(Receipt);
 }

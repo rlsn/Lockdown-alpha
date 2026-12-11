@@ -276,12 +276,16 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     Frame(FCase{FVector2D(1920,1080),1.f});
     TestTrue(TEXT("A stashed batch goes to the end, folded"),Page->BatchOf(3)&&Page->BatchOf(3)->Offer==First&&!Page->IsExpanded(3));
     TestTrue(TEXT("The next batch is open first"),Page->IsExpanded(0)&&Page->BatchOf(0)->Offer==Model.Batches[1].Offer);
-    // The death wait: the shop shows but does not open.
-    Input.RestIndex=INDEX_NONE;Input.bDead=true;Input.Stage=LDProgression::EMatchStage::Live;
+    // Only the final field reopens the shelf during the death wait.
+    Input.RestIndex=INDEX_NONE;View.LifePhase=ELDLifePhase::Dead;Input.Stage=LDProgression::EMatchStage::Live;
     Frame(FCase{FVector2D(1920,1080),1.f});
     TestTrue(TEXT("The death wait's shop is shown closed"),Page->View().bShop&&!Page->View().bShopOpen);
+    Input.Stage=LDProgression::EMatchStage::FinalField;
+    Frame(FCase{FVector2D(1920,1080),1.f});
+    TestTrue(TEXT("The final opens the shelf even while waiting to respawn"),Page->View().bShopOpen);
+    Input.Stage=LDProgression::EMatchStage::Live;
     // The field: no page, only the chip; the stat ring while the ring key is held.
-    Input.Mode=ULDWorkshop::EMode::Closed;Input.bDead=false;Input.bStatRing=false;
+    Input.Mode=ULDWorkshop::EMode::Closed;View.LifePhase=ELDLifePhase::Alive;Input.bStatRing=false;
     for(int32 Tick=0;Tick<12;++Tick){Frame(FCase{FVector2D(1920,1080),1.f});}
     int32 FieldParts=0;for(const auto& Each:Page->Layout.Boxes){FieldParts+=!Each.bBoard;}
     TestTrue(TEXT("The field draws only its chip"),FieldParts==1&&Count(ULDWorkshop::EHit::Chip)==1
@@ -341,7 +345,7 @@ bool FLDBuildPageLayoutTest::RunTest(const FString& Parameters)
     {
         // A long shelf and a library of every card page instead of dropping what does not fit: each page is clean and every
         // item shows on one of them (zero scroll, APP_SPEC §7).
-        Input.Mode=ULDWorkshop::EMode::Open;Input.bDead=false;Input.Stage=LDProgression::EMatchStage::Rest;Input.RestIndex=1;
+        Input.Mode=ULDWorkshop::EMode::Open;View.LifePhase=ELDLifePhase::Alive;Input.Stage=LDProgression::EMatchStage::Rest;Input.RestIndex=1;
         int32 Extra=0;
         for(const FLDDemoCardDefinition& Card:Content.Cards)
         {
@@ -468,7 +472,7 @@ bool FLDBuildPageIntentTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A click on an installed card sends the storage's uninstall"),Sent.Num()==Before+2&&Sent.Last().Kind==ELDBuildCommandKind::UninstallCard);
     Answer();
     // The death wait's shop refuses locally.
-    Input.RestIndex=INDEX_NONE;Input.bDead=true;Input.Stage=LDProgression::EMatchStage::Live;
+    Input.RestIndex=INDEX_NONE;View.LifePhase=ELDLifePhase::Dead;Input.Stage=LDProgression::EMatchStage::Live;
     Page->Present(Input);
     Lines.Reset();
     Page->Click(ULDWorkshop::FHit{EHit::Shop,INDEX_NONE,0},false);
@@ -486,7 +490,7 @@ bool FLDBuildPageIntentTest::RunTest(const FString& Parameters)
         User.IsValid()&&User->SetPointerCaptor(FSlateApplication::CursorPointerIndex,PageWidget,Path))){return false;}
     ON_SCOPE_EXIT{User->ReleaseCursorCapture();};
     Page->bPressing=true;
-    Input.bDead=false;Input.Mode=ULDWorkshop::EMode::Closed;View.LifePhase=ELDLifePhase::Alive;View.Life=2;
+    Input.Mode=ULDWorkshop::EMode::Closed;View.LifePhase=ELDLifePhase::Alive;View.Life=2;
     Page->Present(Input);
     TestFalse(TEXT("Respawn releases the closed build page's mouse capture without Escape"),PageWidget->HasMouseCapture());
     return true;

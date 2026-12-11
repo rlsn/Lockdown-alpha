@@ -114,7 +114,7 @@ public:
     // from private per-event random material (LDProgression::DrawFieldReward / ApplyFieldGrant) and recorded in the field
     // reward history; the build and progression revisions advance once. Kind None is PrepareExperience.
     FLDPrepareGrowthResult PrepareFieldReward(const FGuid& ContenderId, int64 GrantXP, ELDFieldRewardKind Kind, FName Event,
-        uint64 Serial) const;
+        uint64 Serial, int32 PointScale = 1) const;
     FLDPrepareGrowthResult PrepareDeathShare(const FGuid& ContenderId, int64 GrantXP, int64 BonusStatPoints,
         const TArray<ELDCardOfferSource>& ExtraOffers, int32 PvPKillSegment) const;
     // No-fail: installs the prepared build/progression and draws the queue head when one is due.
@@ -135,7 +135,7 @@ public:
     // Transactions in rest RestIndex: every build holds at least RestIndex + 1 open skill slots (R0 Q, R1 W, R2 E), each
     // with its default delivery. A slot whose skill is winding up opens at the next boundary.
     bool OpenRestSlots(uint8 RestIndex, const FLDGameplayWritePermit& Permit, FString& Error);
-    // Spec §3.13: every mid-match rest start restocks every contender's rest shop (and resets its refresh price).
+    // Every mid-match rest and final entry restocks all contenders' shops and resets their refresh price.
     bool StockRestShops(const FLDGameplayWritePermit& Permit, FString& Error);
     // An element drop chance (either world permit): ChanceBp (ELEMENT.*DropChance) seeded by the match secret, the contender and
     // Key; on a hit one ElementCard offer joins the card queue. Not a contender of this match, or a miss, gives nothing and

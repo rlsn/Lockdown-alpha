@@ -2,7 +2,7 @@
   "author_schema_sha256": "2e82fa1d954aac31bb5d29011ff529f89ddbc2cf2103d13be6600f4590fb5729",
   "content": {
     "file": "demo_content.json",
-    "sha256": "31c4717846ec078336d809fee7c73c2a66e74e926180007fd9f8ffcec8a942cd"
+    "sha256": "fc81f8f9e73cab16ed6a2d4e5ae3e8dca38f2533bb40575cd6d74117cc140162"
   },
   "display_sha256": "e1bea17dc4db8368b7d666fd0bf47d54616f9fb328784f141c7824f5a4de3cba",
   "format": "lockdown-demo-content",

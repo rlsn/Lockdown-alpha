@@ -215,7 +215,9 @@ bool LDCapture::ValidateResultBuild(const FLDResultBuild& Build, FString& Error)
     for (const FLDResultBuildCard& Card : Build.Cards)
     {
         const bool bTarget = Card.Target == ELDResultBuildTarget::Active ? ActiveIds.Contains(Card.TargetId)
-            : (Card.Target == ELDResultBuildTarget::Body || Card.Target == ELDResultBuildTarget::Dash) && Card.TargetId.IsNone();
+            : Card.Target == ELDResultBuildTarget::BodySkill ? ActiveIds.Contains(Card.TargetId)
+                : (Card.Target == ELDResultBuildTarget::Body || Card.Target == ELDResultBuildTarget::Dash)
+                    && Card.TargetId.IsNone();
         if (!ValidId(Card.DefinitionId) || !bTarget || uint8(Card.Element) > uint8(ELDDemoElement::Rot))
         { return FailCaptureView(Error, TEXT("Invalid result build card.")); }
     }

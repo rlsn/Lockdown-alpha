@@ -192,7 +192,7 @@ public:
     // DeathsAndRewards or Transactions: pays one map event reward (#198 G) through the growth composite. A retryable
     // refusal stays owed and is retried at each later Transactions boundary; any other refusal is an authority fault.
     bool PayFieldReward(const FGuid& Recipient, FName Event, uint64 Serial, int64 XP, ELDFieldRewardKind Kind,
-        const FLDGameplayWritePermit& Permit, FString& Error);
+        const FLDGameplayWritePermit& Permit, FString& Error, int32 PointScale = 1);
     // Transactions: retries every owed map event reward once.
     bool RetryFieldRewards(const FLDGameplayWritePermit& Permit, FString& Error);
     // RespawnsAndWorld: retires a living camp body (the Boss leaving the field) without a death: no kill credit, reward
@@ -210,6 +210,9 @@ public:
     const TArray<ELDDailyModifier>& GetSegmentDaily() const { return SegmentDaily; }
     ELDDailyVoteResult SubmitDailyVote(ALDPlayerController& Controller, uint32 Generation, uint8 Segment, uint8 Choice);
     const FLDObjectiveState& GetObjective() const { return Objective; }
+    // The one-way rail applies to contender bodies on the field, never to projectiles, monsters or read-only traces.
+    const FLDObjectiveView* ArenaFenceFor(const FLDCombatBodyRef& Body) const;
+    bool ArenaBlocksTeleport(const FLDCombatBodyRef& Body, const FVector& FromFoot, const FVector& ToFoot) const;
     const FLDLockerState& GetLockers() const { return Lockers; }
     const FLDPeddlerPlan& GetPeddler() const { return Peddler; }
     // Driver step planning: the next objective, locker, dealer, rain or typhoon boundary (MAX_int64 when none).
@@ -217,7 +220,7 @@ public:
     // RespawnsAndWorld, only while a timed field segment runs: objective phases, the dealer's arrival and departure, the
     // rain and the typhoon. False only on an authority fault.
     bool AdvanceFieldPacing(const FLDGameplayWritePermit& Permit, FString& Error);
-    // Transactions: mini flag spray and win, the arena's close, locker channels and openings, each paid through the growth
+    // Transactions: mini flag spray and win, the settled arena winner's reward, locker channels and openings, each paid through the growth
     // composite. False only on an authority fault.
     bool ClaimFieldPacing(const FLDGameplayWritePermit& Permit, FString& Error);
     // Combat (Effects): one committed contender-on-contender hit; the open arena counts it when both stand inside.
@@ -350,7 +353,6 @@ private:
     friend class FLDReconnectProtectionTest;
     friend class FLDControlFeelElevationAimAndClipTest;
     friend bool LDTestRunDashOrderRetention(class FAutomationTestBase&);
-    friend bool LDTestRunSwapMotionRebase(class FAutomationTestBase&, bool);
     friend class FLDDemoCoreProbe;
     friend class FLDRewardSettlementTest;
     friend class FLDCaptureInsideStepTest;
@@ -621,6 +623,7 @@ private:
         uint64 Serial = 0;
         int64 XP = 0;
         ELDFieldRewardKind Kind = ELDFieldRewardKind::None;
+        int32 PointScale = 1;
     };
     TArray<FLDOwedFieldReward> OwedFieldRewards;
     bool CommitOwedFieldReward(const FLDOwedFieldReward& Reward, const FLDGameplayWritePermit& Permit, FString& Error);
@@ -686,8 +689,9 @@ private:
     // The authority ms of the last Transactions pacing pass (damage since then interrupts a locker).
     int64 PacingCheckedAtMs = 0;
     TSet<FLDDeathKey> BountyDeaths;
-    // The arena winner judged at its close, paid at the next Transactions boundary.
+    // The arena winner judged at its close, paid at the next Transactions boundary: ArenaPoints per entrant of that opening.
     bool bObjectiveRewardOwed = false;
+    int32 ObjectiveRewardScale = 1;
     // Draws the daily modifiers and plans the objectives, lockers and dealer of a new match. False on a fault.
     bool InitializePacing(FString& Error);
     void ResetPacing();
@@ -695,7 +699,7 @@ private:
     void OpenSpawnChoice(const FGuid& Contender, uint32 Life, int64 AtMs, int64 RespawnAtMs);
     void BuildPacingPresence(TArray<LDFieldPacing::FPresence>& Out) const;
     bool PayPacingReward(const FGuid& Recipient, FName Event, uint64 Serial, ELDFieldRewardKind Offer,
-        const FLDGameplayWritePermit& Permit, FString& Error);
+        const FLDGameplayWritePermit& Permit, FString& Error, int32 PointScale = 1);
     TMap<FGuid, FLDCaptureTrack> CaptureTracks;
     TOptional<FLDTurfWin> PendingCapture;
     // The boundary whose Capture decided PendingCapture.

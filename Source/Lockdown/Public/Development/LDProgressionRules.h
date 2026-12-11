@@ -175,11 +175,11 @@ namespace LDProgression
         uint8 LevelAfter = 0;
     };
 
-    // Where the match is for a build command (ALDGameMode::ReadBuildStage): Live on the field segments; Rest in a rest
+    // Where the match is for a build command (ALDGameMode::ReadBuildStage): Live on the timed fields; FinalField in the showdown; Rest in a rest
     // build window; RestLocked in the return countdown, which closes only the shop and the respec; Closed otherwise
     // (results and every other phase).
     // The VFX test field permits live loadout edits without offering rest-only services.
-    enum class EMatchStage : uint8 { Live, Rest, RestLocked, Closed, VFXTestField };
+    enum class EMatchStage : uint8 { Live, Rest, RestLocked, Closed, VFXTestField, FinalField };
 
     // The server's view of one contender when a build command commits.
     struct FBuildContext
@@ -232,12 +232,13 @@ namespace LDProgression
     // distinct serials below NextCardSerial, sorted, each installed on a target of its form (CardTargetReason), no more installed
     // than CardCapacity of its level.
     LOCKDOWN_API ELDGrowthReason ValidateBuild(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build);
-    // Whether Context may change the build now: in a rest (Rest and RestLocked) alive or dead, on the field (Live) only in
+    // Whether Context may change the build now: in a rest or the final field alive or dead, on a timed field (Live) only in
     // the death wait (FieldBuild for a living contender). PhaseClosed or LifePhaseChanged otherwise.
     LOCKDOWN_API ELDGrowthReason LearnGate(const FBuildContext& Context);
     // The legality matrix of one command kind (GROWTH_TRANSACTIONS). AllocatePoints is open in Live, Rest and RestLocked,
     // alive or dead; SetDelivery, SetNonAttack and the card commands follow LearnGate. The rest shop and Respec keep the rest window:
-    // NotRestWindow on the field, BuildLocked in RestLocked and Dead for a dead contender. Closed: PhaseClosed. The retired
+    // NotRestWindow on a timed field, BuildLocked in RestLocked and Dead for a dead rest contender. FinalField opens all
+    // active build and shop commands, including during respawn waits. Closed: PhaseClosed. The retired
     // kinds (the fixed actives' offers, blueprints and ranks) are CommandRetired.
     LOCKDOWN_API ELDGrowthReason CommandGate(ELDBuildCommandKind Kind, const FBuildContext& Context);
 
@@ -277,11 +278,11 @@ namespace LDProgression
     LOCKDOWN_API ELDGrowthReason ApplyAllocation(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current,
         int64 XP, const TArray<uint8>& PointCounts, const FBuildContext& Context, FLDGrowthBuild& Out);
 
-    // ---- Rest rebuilds (#198 §4.4/§5), open in the workshop in a rest window; none changes Revision ----
+    // ---- Workshop rebuilds (#198 §4.4/§5), open in a rest window or the final field; none changes Revision ----
 
     // Allocated stat points back to the unspent ones: every one with empty PointCounts, else PointCounts[i] of stat i (design
     // order, each at most what it holds, at least one in all; the workshop's single-point refund). NotRestWindow outside a
-    // rest window (on the field points only go in), NothingToRespec when nothing (or less than asked) is allocated,
+    // rest window or the final field (on timed fields points only go in), NothingToRespec when nothing (or less than asked) is allocated,
     // InvalidRequest for a malformed count list.
     LOCKDOWN_API ELDGrowthReason ApplyRespec(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Current, int64 XP,
         const TArray<uint8>& PointCounts, const FBuildContext& Context, FLDGrowthBuild& Out, int64& OutRefunded);
@@ -495,8 +496,9 @@ namespace LDProgression
     LOCKDOWN_API int32 CardOfferSize(const FLDDemoContentParameters& Parameters, ELDCardOfferSource Source);
     // Kind's build part for Build: one card offer of the kind's source (BuildDraw, HighMarker and CardOffer the ordinary
     // field reward offer). DataInvalid for None.
+    // PointScale multiplies an attribute-point result (the arena pays per entrant); every other reward passes 1.
     LOCKDOWN_API ELDGrowthReason DrawFieldReward(const FLDDemoContentDefinitions& Content, const FLDGrowthBuild& Build,
-        ELDFieldRewardKind Kind, uint64 Seed, FFieldGrant& Out);
+        ELDFieldRewardKind Kind, uint64 Seed, FFieldGrant& Out, int32 PointScale = 1);
     // Private per-event random material of one recipient's field reward.
     LOCKDOWN_API uint64 FieldRewardSeed(const FGuid& MatchSecret, const FGuid& Contender, FName Event, uint64 Serial);
     // Installs one drawn field grant on Build/Progression (Revision untouched) and records it in Progression.FieldRewards: a

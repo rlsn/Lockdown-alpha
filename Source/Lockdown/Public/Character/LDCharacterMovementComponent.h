@@ -6,6 +6,8 @@
 #include "Character/LDNativeMotionTypes.h"
 #include "LDCharacterMovementComponent.generated.h"
 
+struct FLDObjectiveView;
+
 namespace LDDashCurve
 {
     // Deterministic EaseOutCubic progress 1 - (1 - t)^3 on [0, 1] for voluntary dashes (#335 §3.1).
@@ -234,6 +236,7 @@ private:
     bool bAuthorityMovementRunning=false;
     bool bStationaryAuthorityInput=false;
     bool bNativeIntegrationActive=false;
+    const FLDObjectiveView* MovementFence=nullptr;
     const FLDGameplayWritePermit* NativeWritePermit=nullptr;
     FLDCombatBodyRef NativeBody;
     FLDNetworkMoveDataContainer NetworkMoves;

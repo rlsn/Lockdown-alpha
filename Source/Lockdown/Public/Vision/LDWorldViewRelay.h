@@ -92,6 +92,7 @@ private:
 // actions, flights and hit reactions stay in step with the positions they belong to.
 namespace LDObservedPresentation
 {
+    constexpr double AttackerMarkSeconds = 1.5;
     // The clock trails the authority sample time by one publication interval, a margin and the measured arrival
     // lateness of recent frames (Timing), never less than MinDelaySeconds and never more than MaxDelaySeconds. The floor
     // leaves 10 ms over one 20 Hz interval and the margin, so a clean link (and the Listen Host's own relay) shows other
@@ -247,6 +248,7 @@ public:
     bool IsBodyBlocking() const;
     FGuid ObservedHandle;
     uint32 ObservedEpoch = 0;
+    double AttackerMarkUntil = 0.;
 private:
     UPROPERTY() TObjectPtr<ULDHumanoidVisualComponent> Body;
     UPROPERTY() TObjectPtr<class UCapsuleComponent> Blocker;
@@ -432,7 +434,7 @@ public:
     int32 RecoveryOrbProxyCount() const { return RecoveryOrbProxies.Num(); }
     // Display location (body centre) of a unit presented right now: its proxy's interpolated pose. False unless the
     // current frame lists this handle and epoch and its proxy is placed, so callers never label a hidden or stale unit.
-    bool ReadPresentedLocation(const FGuid& Handle, uint32 ObservationEpoch, FVector& OutWorld) const;
+    bool ReadPresentedLocation(const FGuid& Handle, uint32 ObservationEpoch, FVector& OutWorld, bool* bRecentAttacker = nullptr) const;
     const ULDHumanoidVisualComponent* ReadPresentedBody(const FGuid& Handle, uint32 ObservationEpoch) const;
     bool ReadGroundIndicator(const FGuid& Handle, FLDObservedProjectileView& Out, double& RemainingSeconds, FLinearColor& Color) const;
     // The unit whose shown model the ray hits first; failing any surface hit, the unit whose pick volume (model height,

@@ -38,6 +38,13 @@ struct LOCKDOWN_API FLDObjectiveView
     UPROPERTY() int64 SprayNeedMs = 0;
     UPROPERTY() bool bContested = false;
     UPROPERTY() FGuid Winner;
+
+    bool IsOpenArena() const { return Kind == ELDObjectiveKind::Arena && Phase == ELDObjectivePhase::Open; }
+    bool ContainsFoot(const FVector& Foot) const;
+    // Applied to continuous contender motion only. A discontinuous relocation has no path between its two feet.
+    FVector FenceTravel(const FVector& From, const FVector& To) const;
+    bool BlocksTeleport(const FVector& From, const FVector& To) const
+    { return IsOpenArena() && ContainsFoot(From) && !ContainsFoot(To); }
 };
 
 // Public view of one delivery locker that is out now (inside FLDPublicMatchView): where it stands, the field progress T at
@@ -197,6 +204,8 @@ struct LOCKDOWN_API FLDObjectiveState
     // Arena: damage each contender dealt to contenders while both stood in the circle, and its last such hit (field T).
     TMap<FGuid, int64> ArenaDamageP2;
     TMap<FGuid, int64> ArenaLastHitT;
+    // Distinct contenders who entered this opening. A new life is free to enter from outside, not trapped at its spawn.
+    TSet<FGuid> ArenaEntrants;
     // 接盘: the mini flag spray a killer took from a sprayer he killed in the circle, where his own next spray starts.
     TMap<FGuid, int64> TakeoverSprayMs;
 
@@ -218,7 +227,9 @@ struct LOCKDOWN_API FLDObjectiveState
     // Arena close: among the contenders alive inside the circle, the most damage dealt inside, ties by the earlier last hit
     // (then the smaller id); invalid when nobody qualifies.
     FGuid ArenaWinner(TConstArrayView<LDFieldPacing::FPresence> Living) const;
-    // Settles the open arena once NowT reaches its close: Won by ArenaWinner(Living), else Expired. True only at that change.
+    void NoteArenaEntry(const FGuid& Contender, const FVector& Foot);
+    // Judge once, after all deaths/leaves at the boundary. An untouched arena waits; an emptied one opens without pay.
+    // The deadline takes precedence over last-survivor settlement at the same instant.
     bool SettleArena(int64 NowT, TConstArrayView<LDFieldPacing::FPresence> Living);
     // The open arena as Self reads it now (FLDOwnerPacingView's arena fields); all false/zero outside an open arena or when
     // Self is not among Living.
