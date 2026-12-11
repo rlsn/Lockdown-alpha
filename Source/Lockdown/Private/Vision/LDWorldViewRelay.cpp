@@ -360,6 +360,40 @@ LDObservedPresentation::FPose LDObservedPresentation::Sample(TConstArrayView<FPo
     return Pose;
 }
 
+LDObservedPresentation::FPose LDObservedPresentation::SampleBody(TConstArrayView<FPoint> Points, double At)
+{
+    FPose Pose = Sample(Points, At);
+    const int32 From = Pose.Reached;
+    if (From == INDEX_NONE || From + 1 >= Points.Num() || Points[From + 1].bSnap || Points[From + 1].At <= Points[From].At) { return Pose; }
+    const FPoint& P0 = Points[From];
+    const FPoint& P1 = Points[From + 1];
+    const double H = P1.At - P0.At;
+    const FVector Mid = (P1.Location - P0.Location) / H;
+    // A neighbouring segment's velocity; the middle one where there is none (first sight, newest sample) or it is a jump.
+    const auto Segment = [&Points, &Mid](int32 A, int32 B)
+    {
+        if (A < 0 || B >= Points.Num() || Points[B].bSnap || Points[B].At <= Points[A].At) { return Mid; }
+        return (Points[B].Location - Points[A].Location) / (Points[B].At - Points[A].At);
+    };
+    const auto Tangent = [](const FVector& Before, const FVector& After, double BeforeSeconds, double AfterSeconds)
+    {
+        if (FVector::DotProduct(Before, After) <= 0.) { return FVector::ZeroVector; }
+        const FVector Mean = (Before * BeforeSeconds + After * AfterSeconds) / (BeforeSeconds + AfterSeconds);
+        return Mean.GetClampedToMaxSize(3. * FMath::Min(Before.Size(), After.Size()));
+    };
+    const double BeforeSeconds = From > 0 ? FMath::Max(P0.At - Points[From - 1].At, UE_SMALL_NUMBER) : H;
+    const double AfterSeconds = From + 2 < Points.Num() ? FMath::Max(Points[From + 2].At - P1.At, UE_SMALL_NUMBER) : H;
+    const FVector M0 = Tangent(P0.bSnap ? Mid : Segment(From - 1, From), Mid, BeforeSeconds, H);
+    const FVector M1 = Tangent(Mid, Segment(From + 1, From + 2), H, AfterSeconds);
+    const double T = FMath::Clamp((At - P0.At) / H, 0.0, 1.0);
+    const double T2 = T * T, T3 = T2 * T;
+    Pose.Location = P0.Location * (2. * T3 - 3. * T2 + 1.) + M0 * (H * (T3 - 2. * T2 + T)) + P1.Location * (3. * T2 - 2. * T3)
+        + M1 * (H * (T3 - T2));
+    Pose.Velocity = (P0.Location * (6. * T2 - 6. * T) + M0 * (H * (3. * T2 - 4. * T + 1.)) + P1.Location * (6. * T - 6. * T2)
+        + M1 * (H * (3. * T2 - 2. * T))) / H;
+    return Pose;
+}
+
 float LDObservedPresentation::HitAgeSeconds(uint16 AgePlusOneMs, double ElapsedSinceSample)
 {
     return AgePlusOneMs ? float(double(AgePlusOneMs - 1) / 1000.0 + FMath::Max(0.0, ElapsedSinceSample)) : -1.f;
@@ -566,7 +600,7 @@ void ALDObservedEntityProxy::Apply(const FLDObservedUnitView& Unit, double Visua
 void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
 {
     if (Points.IsEmpty()) { return; }
-    const LDObservedPresentation::FPose Pose = LDObservedPresentation::Sample(Points, AtServerSec);
+    const LDObservedPresentation::FPose Pose = LDObservedPresentation::SampleBody(Points, AtServerSec);
     SetActorLocationAndRotation(Pose.Location, FRotator(0, Pose.Yaw, 0));
     if (Pose.Reached != INDEX_NONE && Points[Pose.Reached].At > ShownAt)
     {
@@ -606,10 +640,11 @@ void ALDObservedEntityProxy::Present(double AtServerSec, float Delta)
             FMath::RoundToInt64(Points[Pose.Reached].At * 1000.0) - (Reached.RecentHitAgePlusOneMs - 1)); }
         ShownAt = Points[Pose.Reached].At;
     }
-    if (Pose.Reached > 0)
+    // One point before the reached one stays: SampleBody's velocity at the reached point reads the segment into it.
+    if (Pose.Reached > 1)
     {
-        Points.RemoveAt(0, Pose.Reached);
-        Facts.RemoveAt(0, Pose.Reached);
+        Points.RemoveAt(0, Pose.Reached - 1);
+        Facts.RemoveAt(0, Pose.Reached - 1);
     }
     Body->Animate(Pose.Velocity.GetClampedToMaxSize(1000.0), Delta);
 }

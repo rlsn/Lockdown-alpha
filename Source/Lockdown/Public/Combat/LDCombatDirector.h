@@ -1233,7 +1233,8 @@ struct FLDCombatTether
     FGuid BagKey;
     int64 EndMs=0, NextPullMs=0;
     double LengthCm=0, BreakCm=0;
-    // 连体婴: the hotspot's tie holds for its whole time (no break length, control or knockback ends it; a death does).
+    // 连体婴: the hotspot's tie holds for its whole time (no break length, control or knockback ends it; a death does). It is a
+    // continuous rope (ReelTether), never the pulsed drags of a card's tie.
     bool bDaily=false;
     // The release's ledger: a drag carries the source skill's push riders (SourcePayload).
     TSharedPtr<FLDCombatCastLedger> CastLedger;
@@ -1759,6 +1760,9 @@ private:
     bool AnswerPushBlock(FLDBodyCombatState& Body, ALDCharacter& Actor, const FLDCombatKnockbackImpact& Impact, bool bBody,
         const ALDCharacter* Blocker, int64 NowMs, FString& Error, const FLDCombatBag* WallBag=nullptr);
     bool StartTether(const FLDCombatHit& Hit, int64 NowMs);
+    // 连体婴's rope: moves Actor Cm along Way at once (no push, control or cue), no further than legal push ground and the
+    // arena fence allow, and continues its motion stream from there.
+    bool ReelTether(ALDCharacter& Actor, const FLDCombatBodyRef& Ref, const FVector& Way, double Cm, int64 NowMs, FString& Error);
     bool StartLeap(FLDBodyCombatState& Body, ALDCharacter& Actor, const FVector& To, int64 DurationMs, int64 NowMs, FString& Error,
         int64 ReturnMs=0, const FLDCombatSourceRef& Source=FLDCombatSourceRef(), const FGuid& EffectId=FGuid(),
         const FLDCombatShoveTerms& Shove=FLDCombatShoveTerms());

@@ -33,6 +33,22 @@ double LDDashCurve::EaseOutCubic(double NormalizedTime)
     return 1.-Inv*Inv*Inv;
 }
 
+double LDDashCurve::BlendedProgress(double NormalizedTime, double StartRatio)
+{
+    const double T=FMath::Clamp(NormalizedTime,0.,1.);
+    const double K=FMath::Clamp(StartRatio,0.,1.);
+    // p(0)=0, p'(0)=3K, p(1)=1, p'(1)=0; p' = (1-t)(6t+3K-9Kt) >= 0 for K in [0, 1].
+    return T*T*(3.-2.*T)+3.*K*T*(1.-T)*(1.-T);
+}
+
+bool FLDRootMotionSource_EaseOutDash::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
+    if (!FRootMotionSource_ConstantForce::NetSerialize(Ar,Map,bOutSuccess)) { return false; }
+    Ar << StartSpeedRatio;
+    bOutSuccess=bOutSuccess && !Ar.IsError();
+    return true;
+}
+
 FRootMotionSource* FLDRootMotionSource_EaseOutDash::Clone() const
 {
     return new FLDRootMotionSource_EaseOutDash(*this);
@@ -54,7 +70,7 @@ void FLDRootMotionSource_EaseOutDash::PrepareRootMotion(
         const double T0=FMath::Clamp(StartSec/TotalSeconds,0.,1.);
         const double T1=FMath::Clamp(EndSec/TotalSeconds,0.,1.);
         const FVector TotalDisplacement=Force*TotalSeconds;
-        const FVector DeltaDisplacement=TotalDisplacement*(LDDashCurve::EaseOutCubic(T1)-LDDashCurve::EaseOutCubic(T0));
+        const FVector DeltaDisplacement=TotalDisplacement*(Progress(T1)-Progress(T0));
         Velocity=DeltaDisplacement/double(MovementTickTime);
     }
     RootMotionParams.Set(FTransform(Velocity));
@@ -640,10 +656,17 @@ bool ULDCharacterMovementComponent::ApplyDashRootMotion(const FVector& Direction
         return false;
     }
     // Displacement is native root motion integrated by the issued authority steps; never a teleport.
-    // Voluntary dashes follow EaseOutCubic (1 - (1 - t)^3); knockback pushes remain linear ConstantForce.
-    TSharedPtr<FRootMotionSource_ConstantForce> Source=bKnockbackMotion
-        ? MakeShared<FRootMotionSource_ConstantForce>()
-        : StaticCastSharedRef<FRootMotionSource_ConstantForce>(MakeShared<FLDRootMotionSource_EaseOutDash>());
+    // Dashes and pushes alike settle to rest along a cubic, the same distance in the same time; Force stays the mean velocity
+    // (DistanceCm / DurationSeconds). A dash, and a push on a body at rest, start at EaseOutCubic's start speed (3 x the mean).
+    // A push that lands while a dash or push still moves the body starts at the body's speed along the new push instead (a
+    // reversal, a rebound, keeps its speed), never above that start speed: the push blends from the motion it replaces.
+    const TSharedRef<FLDRootMotionSource_EaseOutDash> Curve=MakeShared<FLDRootMotionSource_EaseOutDash>();
+    if (bKnockbackMotion && IsDashing())
+    {
+        const double Along=FVector::DotProduct(FVector(Velocity.X,Velocity.Y,0),Planar.GetSafeNormal());
+        Curve->StartSpeedRatio=float(FMath::Clamp(FMath::Abs(Along)/(3.*Speed),0.,1.));
+    }
+    TSharedPtr<FRootMotionSource_ConstantForce> Source=StaticCastSharedRef<FRootMotionSource_ConstantForce>(Curve);
     Source->InstanceName=LDCharacterMovementDetail::DashSourceName;
     Source->AccumulateMode=ERootMotionAccumulateMode::Override;
     Source->Priority=5;
@@ -692,12 +715,16 @@ bool ULDCharacterMovementComponent::KnockbackLeft(FVector& OutVelocity, double& 
     if (!bKnockbackMotion) { return false; }
     const TSharedPtr<FRootMotionSource> Source=const_cast<ULDCharacterMovementComponent*>(this)->GetRootMotionSource(
         LDCharacterMovementDetail::DashSourceName);
-    // A push is always a constant force (ApplyDashRootMotion).
-    const auto* Push=Source.IsValid() ? static_cast<const FRootMotionSource_ConstantForce*>(Source.Get()) : nullptr;
+    // A push is a cubic constant force (ApplyDashRootMotion): Force is its mean velocity over the whole push. What is left of
+    // it is given as its own mean velocity over the seconds left, so Velocity * Seconds is the distance still to travel.
+    const auto* Push=Source.IsValid() ? static_cast<const FLDRootMotionSource_EaseOutDash*>(Source.Get()) : nullptr;
     if (!Push) { return false; }
-    OutVelocity=FVector(Push->Force.X,Push->Force.Y,0);
-    OutSeconds=double(Push->GetDuration()-Push->GetTime());
-    return OutSeconds>0 && !OutVelocity.IsNearlyZero();
+    const double Total=double(Push->GetDuration());
+    OutSeconds=Total-double(Push->GetTime());
+    if (!(OutSeconds>0) || !(Total>0)) { return false; }
+    const double Left=1.-Push->Progress(double(Push->GetTime())/Total);
+    OutVelocity=FVector(Push->Force.X,Push->Force.Y,0)*(Left*Total/OutSeconds);
+    return !OutVelocity.IsNearlyZero();
 }
 
 void ULDCharacterMovementComponent::StopDemoDash()
@@ -899,6 +926,16 @@ bool ULDCharacterMovementComponent::AdvanceAuthorityMovement(const FLDAuthorityS
         return false;
     }
     PublishWallContacts(*Mode, Body, *Current);
+    // The authority clock advances in whole milliseconds; the frame is shown up to one later (PresentationLeadSeconds).
+    const double Offset=GetWorld()->GetTimeSeconds()-Step.EndServerSeconds;
+    if (LastStepEndSeconds<0 || Offset<LeadOriginSeconds || Offset>LeadOriginSeconds+.05) { LeadOriginSeconds=Offset; }
+    LastStepEndSeconds=Step.EndServerSeconds;
     Error.Reset();
     return true;
+}
+
+double ULDCharacterMovementComponent::PresentationLeadSeconds() const
+{
+    if (LastStepEndSeconds<0 || !GetWorld()) { return 0; }
+    return FMath::Clamp(GetWorld()->GetTimeSeconds()-LeadOriginSeconds-LastStepEndSeconds,0.,.002);
 }

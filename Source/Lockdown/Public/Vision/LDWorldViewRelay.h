@@ -158,6 +158,11 @@ namespace LDObservedPresentation
     // Points ascend by At. Before the first point: the first; between two: linear, yaw along the shorter arc; at or after
     // the newest: the newest with zero velocity. A snap point is reached without sweeping toward it.
     LOCKDOWN_API FPose Sample(TConstArrayView<FPoint> Points, double At);
+    // A body's pose: as Sample, but between two points along a cubic (Hermite) whose velocity at each point is the mean of the
+    // two neighbouring segments' velocities (the one before the earlier point, when kept, and the one after the later point),
+    // zero where the path turns back or stops, and at most 3 x the slower segment, so the curve never overshoots a point. A
+    // push's fast start and soft stop show as one smooth motion, not 50 ms straight segments; Velocity is the curve's own.
+    LOCKDOWN_API FPose SampleBody(TConstArrayView<FPoint> Points, double At);
     LOCKDOWN_API float HitAgeSeconds(uint16 AgePlusOneMs, double ElapsedSinceSample);
     LOCKDOWN_API bool ImmediateHitAge(const FLDObservedFrameRead& Read, const FLDObservedHitReceipt& Hit,
         double AuthorityNowSeconds, float& OutAgeSeconds);

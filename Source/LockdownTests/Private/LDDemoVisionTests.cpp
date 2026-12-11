@@ -1890,6 +1890,29 @@ bool FLDDemoVisionPresentationTest::RunTest(const FString& Parameters)
         && Pose.Location.Equals(FVector(900, 20, 90)) && Pose.Velocity.IsZero() && FMath::IsNearlyEqual(Pose.Yaw, 90.f));
     TestTrue(TEXT("No sample, no pose"), P::Sample(TArray<P::FPoint>(), 10.0).Reached == INDEX_NONE);
 
+    // A body's pose: an ease-out push sampled at 20 Hz (rest, 4 moving samples, rest) is one smooth curve through its samples.
+    const TArray<P::FPoint> Push = {Point(20.0, FVector(0, 0, 90), 0.f), Point(20.05, FVector(0, 0, 90), 0.f),
+        Point(20.1, FVector(120, 0, 90), 0.f), Point(20.15, FVector(200, 0, 90), 0.f), Point(20.2, FVector(240, 0, 90), 0.f),
+        Point(20.25, FVector(250, 0, 90), 0.f), Point(20.3, FVector(250, 0, 90), 0.f)};
+    bool bThrough = true, bForward = true, bSmooth = true, bStops = true;
+    double Last = -1., LastSpeed = 0.;
+    for (double At = 20.0; At <= 20.3 + 1e-9; At += .005)
+    {
+        const P::FPose Body = P::SampleBody(Push, At);
+        bForward &= Body.Location.X >= Last - 1e-6 && Body.Location.X <= 250. + 1e-6;
+        bSmooth &= FMath::Abs(Body.Velocity.X - LastSpeed) <= 1500.;
+        Last = Body.Location.X;
+        LastSpeed = Body.Velocity.X;
+        for (const P::FPoint& Each : Push) { if (FMath::IsNearlyEqual(At, Each.At, 1e-6)) { bThrough &= Body.Location.Equals(Each.Location, .01); } }
+        if (At >= 20.25 - 1e-9) { bStops &= FMath::Abs(Body.Velocity.X) < 1. && FMath::IsNearlyEqual(Body.Location.X, 250., .01); }
+    }
+    TestTrue(TEXT("A body's curve passes through every sample"), bThrough);
+    TestTrue(TEXT("never runs back or past the stop"), bForward);
+    TestTrue(TEXT("changes speed without a step at the samples"), bSmooth);
+    TestTrue(TEXT("and comes to rest at the stop"), bStops);
+    Pose = P::SampleBody(Path, 10.25);
+    TestTrue(TEXT("A body still jumps to a snap sample"), Pose.Reached == 2 && Pose.Location.Equals(FVector(100, 20, 90)) && Pose.Velocity.IsZero());
+
     TestTrue(TEXT("The first arrival seeds the offset"), FMath::IsNearlyEqual(P::TrackOffset(false, 0, 0, 105.0, 100.0), 5.0));
     TestTrue(TEXT("An earlier arrival lowers the offset at once"), FMath::IsNearlyEqual(P::TrackOffset(true, 5.0, .1, 105.08, 100.1), 4.98));
     TestTrue(TEXT("A late arrival raises it only by the bounded growth"),

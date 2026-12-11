@@ -340,7 +340,12 @@ void ALDCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 }
 FVector ALDCharacter::PresentedLocation() const
 {
-    return GetActorLocation()+CastChecked<ULDCharacterMovementComponent>(GetCharacterMovement())->OwnerPresentationOffset();
+    const auto* Move=CastChecked<ULDCharacterMovementComponent>(GetCharacterMovement());
+    FVector At=GetActorLocation()+Move->OwnerPresentationOffset();
+    // The authority body (the Listen Host's own) stands where its last whole-millisecond step left it; it is shown where its
+    // motion is at this frame's time, so a fast push does not stutter by a millisecond's travel from frame to frame.
+    if (HasAuthority()) { At+=FVector(Move->Velocity.X,Move->Velocity.Y,0.)*Move->PresentationLeadSeconds(); }
+    return At;
 }
 void ALDCharacter::UpdateOwnerPresentation(float DeltaSeconds)
 {

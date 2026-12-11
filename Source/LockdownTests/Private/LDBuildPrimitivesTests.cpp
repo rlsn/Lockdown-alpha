@@ -6506,6 +6506,63 @@ bool FLDCombatLibraryTetherTest::RunTest(const FString& Parameters)
     return bGood;
 }
 
+// 连体婴 (the daily tie) is a continuous rope: within its length nothing moves; past it each step takes back only the length
+// past the rope, split by the keep ratio, with no push, control or cue on either body.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCombatLibraryDailyTetherTest, "Lockdown.Rules.Combat.Library.DailyTether",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCombatLibraryDailyTetherTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    FFixture F;
+    if (!F.Init(*this, true)) { return false; }
+    const FLDCombatBodyRef A = F.AddBody(), B = F.AddBody();
+    F.Place(A, 0, 0);
+    F.Place(B, 500, 0);
+    FAccess::BindMotion(*F.Mode, A, F.Actor(A));
+    FAccess::BindMotion(*F.Mode, B, F.Actor(B));
+    FLDCombatTether& Tie = FAccess::Tethers(*F.Driver).AddDefaulted_GetRef();
+    Tie.Caster = A;
+    Tie.Target = B;
+    Tie.EndMs = 60000;
+    Tie.LengthCm = Tie.BreakCm = 600;
+    Tie.bDaily = true;
+    FString Error;
+    int64 NowMs = 1000;
+    const auto Step = [&]() { F.Now(++NowMs); return FAccess::AdvanceLibrary(*F.Driver, NowMs, Error); };
+    const auto Untouched = [&](const FLDCombatBodyRef& Ref)
+    {
+        const auto* Move = Cast<ULDCharacterMovementComponent>(F.Actor(Ref).GetCharacterMovement());
+        return Move && !Move->IsDashing() && F.Body(Ref).Knockbacks.IsEmpty() && F.Body(Ref).Cues.LastEventCue == 0;
+    };
+    const FVector A0 = F.Foot(A), B0 = F.Foot(B);
+    if (!TestTrue(TEXT("The tie advances: ") + Error, Step())) { return false; }
+    bool bGood = TestTrue(TEXT("Within the rope neither body moves"),
+        FVector::Dist2D(F.Foot(A), A0) < .01 && FVector::Dist2D(F.Foot(B), B0) < .01);
+    // B walks on past the rope: each step takes back only the excess, half from each body of equal keep.
+    F.Place(B, 700, 0);
+    const FVector B1 = F.Foot(B);
+    const double Over = FVector::Dist2D(A0, B1) - 600.;
+    if (!TestTrue(TEXT("The taut tie advances: ") + Error, Step())) { return false; }
+    bGood &= TestNearlyEqual(TEXT("The rope holds its length"), FVector::Dist2D(F.Foot(A), F.Foot(B)), 600., 1.);
+    bGood &= TestNearlyEqual(TEXT("The caster comes half the excess"), FVector::Dist2D(F.Foot(A), A0), Over * .5, 1.);
+    bGood &= TestNearlyEqual(TEXT("The tied body goes back half"), FVector::Dist2D(F.Foot(B), B1), Over * .5, 1.);
+    bGood &= TestTrue(TEXT("No push, control or cue rides the rope"), Untouched(A) && Untouched(B));
+    const FVector A1 = F.Foot(A), B2 = F.Foot(B);
+    if (!TestTrue(TEXT("The tie advances again: ") + Error, Step())) { return false; }
+    bGood &= TestTrue(TEXT("At its length the rope moves nobody"), FVector::Dist2D(F.Foot(A), A1) < .01 && FVector::Dist2D(F.Foot(B), B2) < .01);
+    // 扎马步 on B: the caster takes the whole excess, and B floats no "抵抗".
+    F.Body(B).ResistUntilMs = 60000;
+    F.Place(B, 900, 0);
+    const FVector B3 = F.Foot(B);
+    const double Further = FVector::Dist2D(A1, B3) - 600.;
+    if (!TestTrue(TEXT("The steady tie advances: ") + Error, Step())) { return false; }
+    bGood &= TestNearlyEqual(TEXT("A body that cannot be moved leaves the whole excess to its partner"),
+        FVector::Dist2D(F.Foot(A), A1), Further, 1.);
+    bGood &= TestTrue(TEXT("and stays where it is, without a resist cue"), FVector::Dist2D(F.Foot(B), B3) < .01 && Untouched(B));
+    bGood &= TestEqual(TEXT("The daily tie holds"), FAccess::Tethers(*F.Driver).Num(), 1);
+    return bGood;
+}
+
 // Rule 2 and 3: another release of a bag's owner pushes it (the sliding bag settles its own release on each body it meets,
 // once) or sets it off; it sets off the owner's armed traps; a flight touches each own bag once. The release that made a
 // creation never touches it.
