@@ -13,6 +13,8 @@ struct FLDCombatEntityRecord;
 struct FLDCombatActiveTerms;
 struct FLDPassiveEffectRef;
 struct FLDDemoPolicies;
+struct FLDDemoContentParameters;
+enum class ELDMilestoneStat : uint8;
 class FLDDemoContentSnapshot;
 class FLDCompileContent;
 
@@ -97,6 +99,17 @@ namespace LDCombatSourceRules
         const FLDCompileContent* Content, TArray<FLDPassiveEffectRef>& Out, FString& Error);
     // The cards' temporary attack speed of a body: Y15 per missing HP percent of Build, A12 per live focus stack up to each
     // copy's max stacks (copies add). Shared by the authority's temporary terms and the owner's install preview.
+    // The attack-speed ratio above the base rate in Final (bp; the level's growth counts, never below zero).
+    LOCKDOWN_API int64 AttackSpeedBonusBp(const FLDProjectedAttributes& Final, const FLDDemoContentParameters& Parameters);
+    // CARDS.SkillScale* (bBasic false) or CARDS.BasicScale* (true): the damage (P2) one distinct card of Stat adds, read from
+    // its holder's Final: strength x AD, brains x AP, physique x max HP, thick skin x resistance, agility per +100% attack
+    // speed above the base rate.
+    LOCKDOWN_API int64 CardStatTermP2(const FLDProjectedAttributes& Final, const FLDDemoContentParameters& Parameters,
+        ELDMilestoneStat Stat, bool bBasic);
+    // The sum of CardStatTermP2 over the distinct cards installed on Target (a skill: on Active; the body: its body cards),
+    // copies of one card counted once.
+    LOCKDOWN_API bool CardScaleTermP2(const FLDAttributeProjection& Projection, FName Active, ELDCardTargetKind Target,
+        const FLDCompileContent& Content, int64& OutP2, FString& Error);
     LOCKDOWN_API bool CardHasteBp(const FLDAttributeProjection& Build, int64 HpP2, int64 MaxHpP2, int32 FocusHits,
         const FLDDemoContentSnapshot* Content, int64& Out, FString& Error);
     LOCKDOWN_API bool CompileCardActive(const FLDAttributeProjection& Projection, const FLDCombatSourceRef& Source,

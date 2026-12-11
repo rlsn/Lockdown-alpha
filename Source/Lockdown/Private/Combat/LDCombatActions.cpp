@@ -2120,13 +2120,14 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     CastLedger->bAutoRecast=Action.bAutoRecast;
     CastLedger->EmpowerSerial=EmpowerSerial;
-    // hp_paid_damage: the health this release paid becomes damage on its first native hit (copies add their share).
+    // hp_paid_damage: the health this release paid becomes damage on its first native hit, converted once (extra copies
+    // add their health cost, not their ratio: the largest copy's ratio counts).
     if (PaidHealthP2>0 && Source.Kind==ELDCombatSourceKind::Learned)
     {
         TArray<FLDPassiveEffectRef> Paid;
         if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HpPaidDamage,Source,Paid,Error)) { return false; }
         int64 PaidBp=0;
-        for (const FLDPassiveEffectRef& Ref : Paid) { PaidBp+=Ref.Effect.RatioBp; }
+        for (const FLDPassiveEffectRef& Ref : Paid) { PaidBp=FMath::Max(PaidBp,Ref.Effect.RatioBp); }
         if (PaidBp>0)
         {
             CastLedger->PaidHealthDamageP2=PaidHealthP2/10000*PaidBp+PaidHealthP2%10000*PaidBp/10000;

@@ -1610,7 +1610,7 @@ const FLDOpponentPOI* SelectCamp(const FContext& C, double* OutRate = nullptr)
                     Scaled.LeechBp = Cards.LeechBp;
                     Scaled.ExtraMsPerMember = Cards.ExtraMsPerMember;
                     Scaled.AttackSpeedBp = Cards.AttackSpeedBp;
-                    Scaled.ChaseResistPerStackP2 = Cards.ChaseResistPerStackP2;
+                    Scaled.ChaseResistPerStackBp = Cards.ChaseResistPerStackBp;
                     Scaled.ChaseMaxStacks = Cards.ChaseMaxStacks;
                     const auto Estimate=LDOpponentPolicy::EstimateCampCost(Scaled,Grown,C.Catalog);
                     const int64 Reserve=Monster->Tier==ELDDemoCampTier::Low?C.AI.LowCampReserveHPBp
@@ -2843,15 +2843,17 @@ FLDCampCostEstimate EstimateCampCost(const FLDCampCostInput& Input, const FLDDem
         const int64 PerMemberHits = Out.RetaliationHits / Monster.CountPerCamp;
         MemberHpP2 = Monster.HPP2 + PerMemberHits * (PerRetaliation.Value->DamageP2 * Input.LeechBp / 10000);
     }
-    // chase_steal: a member's hits ignore its stacks' resistance; its stacks rise by one per own hit, so a member's mean is
-    // half its hits up to the cap.
+    // chase_steal: a member's hits ignore its stacks' share of the resistance; its stacks rise by one per own hit, so a
+    // member's mean is half its hits up to the cap.
     int64 Received = PerRetaliation.Value->DamageP2;
-    if (Input.ChaseResistPerStackP2 > 0 && Input.ChaseMaxStacks > 0 && Out.RetaliationHits > 0)
+    if (Input.ChaseResistPerStackBp > 0 && Input.ChaseMaxStacks > 0 && Out.RetaliationHits > 0)
     {
         const int64 PerMemberHits = FMath::Max<int64>(1, Out.RetaliationHits / Monster.CountPerCamp);
         const int64 MeanStacks = FMath::Min<int64>(PerMemberHits, Input.ChaseMaxStacks) / 2;
+        const int64 ShareBp = FMath::Min<int64>(MeanStacks * Input.ChaseResistPerStackBp, 10000);
+        const int64 Resist = FMath::Max<int64>(Input.Attributes.ResistP2, 0);
         FLDDamageEvaluationInput Chased = Taken;
-        Chased.TargetResistanceP2 = FMath::Max<int64>(0, Input.Attributes.ResistP2 - MeanStacks * Input.ChaseResistPerStackP2);
+        Chased.TargetResistanceP2 = Resist - (Resist / 10000 * ShareBp + Resist % 10000 * ShareBp / 10000);
         const auto Cut = LDTactical::EvaluateDamage(Chased, Catalog);
         if (!Cut.IsSuccess()) { return Unavailable(Cut.Error.Message); }
         Received = Cut.Value->DamageP2;
@@ -2998,7 +3000,7 @@ FLDCampCardExpectation CampCardExpectation(const FLDDemoContentDefinitions& Cont
             case ELDDemoEffectOp::LastStand: Out.ExtraMsPerMember += Expected(Effect.DurationMs); break;
             case ELDDemoEffectOp::FocusAttackSpeed: Out.AttackSpeedBp += Expected(Effect.RatioBp * Effect.Count / 2); break;
             case ELDDemoEffectOp::ChaseSteal:
-                Out.ChaseResistPerStackP2 += Expected(Effect.BaseP2);
+                Out.ChaseResistPerStackBp += Expected(Effect.ResistRatioBp);
                 Out.ChaseMaxStacks = FMath::Max(Out.ChaseMaxStacks, Effect.Count);
                 break;
             default: break;

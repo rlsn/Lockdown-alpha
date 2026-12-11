@@ -2238,8 +2238,10 @@ private:
     // Y08 watches and D05/K06 schedules due by NowMs (Effects).
     bool AdvanceCards(int64 NowMs, FString& Error);
     // chase_steal terms of a holder's copies (layer shares add, the largest layer cap, radius, grace and mark window).
-    struct FChaseTerms { int64 MoveBp=0, ResistP2=0, GraceMs=0, WindowMs=0; int32 MaxStacks=0; double RadiusCm=0; bool bBody=false; };
+    struct FChaseTerms { int64 MoveBp=0, ResistBp=0, GraceMs=0, WindowMs=0; int32 MaxStacks=0; double RadiusCm=0; bool bBody=false; };
     bool ChaseTermsOf(const FLDAttributeProjection& Projection, FChaseTerms& Out, FString& Error) const;
+    // card_heavy_mallet with card_hands_first: the share (bp) each keeps of its conversion; 10000 unless both are installed.
+    bool MalletHandsShareBp(const FLDAttributeProjection& Projection, int64& OutBp, FString& Error) const;
     // The chase layers Holder keeps on Target now (0 when none), the move share they take and the resistance they ignore.
     int32 ChaseStacksOn(const FLDBodyCombatState& Holder, const FLDBodyCombatState& Target, int64 NowMs) const;
     // The strongest chase slow any holder keeps on Target (basis points, below a whole stop).

@@ -11,6 +11,8 @@ struct FLDDemoContentParameters;
 struct LOCKDOWN_API FLDKeywordTerms
 {
     int64 BreachPerStackP2 = 0;
+    // A stack takes max(BreachPerStackP2, this share of the target's resistance) (COMBAT.BreachResistRatio).
+    int64 BreachResistRatioBp = 0;
     int32 BreachMaxStacks = 0;
     int64 BreachMs = 0;
     int64 BurnPerSecP2 = 0;
@@ -70,9 +72,11 @@ namespace LDCombatKeywords
     // Adds Stacks up to the cap and restarts the whole group (a full group only restarts); a lapsed group starts over.
     // False for a non-positive count or unusable terms (nothing changes then).
     LOCKDOWN_API bool ApplyBreach(FLDCombatSharedBreach& Breach, int32 Stacks, int64 AtMs, const FLDKeywordTerms& Terms);
-    // The resistance the active stacks take away.
+    // The resistance the active stacks take away at their flat floor (BreachPerStackP2 each).
     LOCKDOWN_API int64 BreachFlatP2(const FLDCombatSharedBreach& Breach, int64 AtMs, const FLDKeywordTerms& Terms);
-    // The resistance a hit meets: ResistanceP2 less the active stacks' flat cut, never below zero.
+    // What one stack takes off ResistanceP2: max(BreachPerStackP2, BreachResistRatioBp of it).
+    LOCKDOWN_API int64 BreachPerStackP2(int64 ResistanceP2, const FLDKeywordTerms& Terms);
+    // The resistance a hit meets: ResistanceP2 less every active stack's cut, never below zero.
     LOCKDOWN_API int64 BreachedResistanceP2(int64 ResistanceP2, const FLDCombatSharedBreach& Breach, int64 AtMs,
         const FLDKeywordTerms& Terms);
     // Clears a lapsed group (half-open at ExpiresAtMs); true when it ended.

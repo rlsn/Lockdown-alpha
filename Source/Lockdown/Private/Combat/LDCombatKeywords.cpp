@@ -6,6 +6,7 @@ FLDKeywordTerms FLDKeywordTerms::From(const FLDDemoContentParameters& Parameters
 {
     FLDKeywordTerms Terms;
     Terms.BreachPerStackP2 = Parameters.BreachPerStackP2;
+    Terms.BreachResistRatioBp = Parameters.BreachResistRatioBp;
     Terms.BreachMaxStacks = int32(FMath::Clamp<int64>(Parameters.BreachMaxStacks, 0, MAX_int32));
     Terms.BreachMs = Parameters.BreachMs;
     Terms.BurnPerSecP2 = Parameters.BurnPerSecP2;
@@ -38,9 +39,17 @@ namespace LDCombatKeywords
         return int64(BreachStacks(Breach, AtMs)) * FMath::Max<int64>(Terms.BreachPerStackP2, 0);
     }
 
+    int64 BreachPerStackP2(int64 ResistanceP2, const FLDKeywordTerms& Terms)
+    {
+        const int64 Resist = FMath::Max<int64>(ResistanceP2, 0);
+        const int64 RatioBp = FMath::Clamp<int64>(Terms.BreachResistRatioBp, 0, 10000);
+        return FMath::Max<int64>(FMath::Max<int64>(Terms.BreachPerStackP2, 0), Resist / 10000 * RatioBp + Resist % 10000 * RatioBp / 10000);
+    }
+
     int64 BreachedResistanceP2(int64 ResistanceP2, const FLDCombatSharedBreach& Breach, int64 AtMs, const FLDKeywordTerms& Terms)
     {
-        return FMath::Max<int64>(0, ResistanceP2 - FMath::Clamp<int64>(BreachFlatP2(Breach, AtMs, Terms), 0, MAX_int32));
+        const int64 Cut = int64(BreachStacks(Breach, AtMs)) * BreachPerStackP2(ResistanceP2, Terms);
+        return FMath::Max<int64>(0, ResistanceP2 - FMath::Clamp<int64>(Cut, 0, MAX_int32));
     }
 
     bool ExpireBreach(FLDCombatSharedBreach& Breach, int64 AtMs)

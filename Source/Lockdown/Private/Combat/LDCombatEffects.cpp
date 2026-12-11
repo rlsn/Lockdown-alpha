@@ -271,15 +271,18 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     if (Hit.MaxHPRatioBp!=0) { Evaluation.SourceMaxHPP2=Hit.SourceMaxHPP2; }
     // The #147 shared breach cuts the resistance by its stacks' flat terms.
     Evaluation.TargetResistanceP2=bRecordedDamage ? 0 : LDCombatKeywords::BreachedResistanceP2(Defence.ResistP2,Body->SharedBreach,NowMs,Keywords);
-    // chase_steal: the holder's own hits ignore its layers' share of the chased body's resistance (no other body's hits do).
+    // chase_steal: the holder's own hits ignore its layers' share of the chased body's resistance after breach (each layer its
+    // copies' resist_ratio, at most all of it; no other body's hits do).
     if (!bRecordedDamage && Source && Evaluation.TargetResistanceP2.IsSet())
     {
         if (const int32 Stacks=ChaseStacksOn(*Source,*Body,NowMs); Stacks>0)
         {
             FChaseTerms Chase;
             if (!ChaseTermsOf(Source->AttributeProjection,Chase,Error)) { return false; }
-            const int64 IgnoredP2=Chase.ResistP2>0 && Stacks>MAX_int64/Chase.ResistP2 ? MAX_int64 : int64(Stacks)*Chase.ResistP2;
-            Evaluation.TargetResistanceP2=FMath::Max<int64>(0,Evaluation.TargetResistanceP2.GetValue()-IgnoredP2);
+            const int64 ShareBp=Chase.ResistBp>0 && Stacks>10000/Chase.ResistBp ? 10000 : FMath::Min<int64>(int64(Stacks)*Chase.ResistBp,10000);
+            const int64 Resist=FMath::Max<int64>(Evaluation.TargetResistanceP2.GetValue(),0);
+            const int64 IgnoredP2=Resist/10000*ShareBp+Resist%10000*ShareBp/10000;
+            Evaluation.TargetResistanceP2=FMath::Max<int64>(0,Resist-IgnoredP2);
         }
     }
     Evaluation.TargetHPP2=Body->Resources.HpP2;

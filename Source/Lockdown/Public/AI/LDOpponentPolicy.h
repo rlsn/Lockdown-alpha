@@ -485,7 +485,7 @@ struct FLDCampCostInput
     int64 LeechBp = 0;
     int64 ExtraMsPerMember = 0;
     int64 AttackSpeedBp = 0;
-    int64 ChaseResistPerStackP2 = 0;
+    int64 ChaseResistPerStackBp = 0;
     int32 ChaseMaxStacks = 0;
 };
 
@@ -498,7 +498,7 @@ struct FLDCampCardExpectation
     int64 LeechBp = 0;
     int64 ExtraMsPerMember = 0;
     int64 AttackSpeedBp = 0;
-    int64 ChaseResistPerStackP2 = 0;
+    int64 ChaseResistPerStackBp = 0;
     int32 ChaseMaxStacks = 0;
 };
 
