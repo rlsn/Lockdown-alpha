@@ -6,6 +6,7 @@
 #include "Combat/LDTacticalRules.h"
 #include "Combat/LDMomentum.h"
 #include "Combat/LDCombatElements.h"
+#include "Containers/StaticArray.h"
 #include "Development/LDCampGrowth.h"
 #include "Development/LDDemoContentCatalog.h"
 #include "Development/LDDemoContentIds.h"
@@ -2603,7 +2604,19 @@ struct FView
     bool bInstalledOnly = false;
     const FString* Subject = nullptr;
     uint16 IgnoreSerial = 0;
+    // The own attributes an active's CARDS.SkillScale* term reads (AD, AP, max HP, resistance, attack speed); null when unused.
+    const FLDProjectedAttributes* Stats = nullptr;
 };
+
+// The attributes FView::Stats keys on, in a fixed order.
+TStaticArray<int64, 6> StatKey(const FLDProjectedAttributes* Stats)
+{
+    TStaticArray<int64, 6> Out(InPlace, 0);
+    if (!Stats) { return Out; }
+    Out[0] = Stats->ADP2; Out[1] = Stats->APP2; Out[2] = Stats->MaxHPP2; Out[3] = Stats->ResistP2;
+    Out[4] = Stats->AttackSpeed.Numerator; Out[5] = Stats->AttackSpeed.Denominator;
+    return Out;
+}
 
 struct FKey
 {
@@ -2614,6 +2627,7 @@ struct FKey
     TArray<FLDOpponentCard> Cards;
     FString Subject;
     uint16 IgnoreSerial = 0;
+    TStaticArray<int64, 6> Stats = TStaticArray<int64, 6>(InPlace, 0);
 };
 
 bool SameString(const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); }
@@ -2636,6 +2650,7 @@ uint32 Hash(const FView& View)
     uint32 Out = HashCombineFast(uint32(View.Kind), PointerHash(View.Catalog));
     Out = HashCombineFast(Out, uint32(View.Level) | (uint32(View.IgnoreSerial) << 8));
     if (View.Subject) { Out = HashCombineFast(Out, FCrc::StrCrc32(**View.Subject)); }
+    for (const int64 Value : StatKey(View.Stats)) { Out = HashCombineFast(Out, GetTypeHash(Value)); }
     for (const FLDOpponentActive& Active : View.Actives)
     {
         Out = HashCombineFast(Out, HashCombineFast(FCrc::StrCrc32(*Active.DefinitionId),
@@ -2653,7 +2668,8 @@ uint32 Hash(const FView& View)
 bool Matches(const FKey& Key, const FView& View)
 {
     if (Key.Kind != View.Kind || Key.Catalog != View.Catalog || Key.Level != View.Level || Key.IgnoreSerial != View.IgnoreSerial
-        || Key.Actives.Num() != View.Actives.Num() || !SameString(Key.Subject, View.Subject ? *View.Subject : FString()))
+        || Key.Actives.Num() != View.Actives.Num() || !SameString(Key.Subject, View.Subject ? *View.Subject : FString())
+        || Key.Stats != StatKey(View.Stats))
     { return false; }
     for (int32 Index = 0; Index < Key.Actives.Num(); ++Index)
     {
@@ -2679,6 +2695,7 @@ FKey MakeKey(const FView& View)
     for (const FLDOpponentCard& Card : View.Cards) { if (Counts(View, Card)) { Key.Cards.Add(Card); } }
     if (View.Subject) { Key.Subject = *View.Subject; }
     Key.IgnoreSerial = View.IgnoreSerial;
+    Key.Stats = StatKey(View.Stats);
     return Key;
 }
 
@@ -3096,7 +3113,8 @@ static bool ComputeEffectiveActive(const FLDOpponentSelf& Self, const FLDOpponen
     FLDCombatSourceRef Source;
     Source.Kind = ELDCombatSourceKind::Learned;
     Source.DefinitionId = FName(*Active.DefinitionId);
-    if (!LDCombatSourceRules::CompileCardActive(Own, Source, &Catalog, Terms, Error)) { return false; }
+    // CARDS.SkillScale* reads the own attributes, as Combat's release does (ActiveOf).
+    if (!LDCombatSourceRules::CompileCardActive(Own, Source, &Catalog, Terms, Error, &Self.Attributes)) { return false; }
     Out.Target = Terms.Target;
     Out.WindupMs = Terms.WindupMs;
     Out.Values = MoveTemp(Terms.Values);
@@ -3134,6 +3152,7 @@ bool EffectiveActive(const FLDOpponentSelf& Self, const FLDOpponentActive& Activ
     View.Actives = MakeArrayView(&Active, 1);
     View.Cards = Self.Cards;
     View.bInstalledOnly = true;
+    View.Stats = &Self.Attributes;
     const uint32 KeyHash = ScoreMemo::Hash(View);
     if (const ScoreMemo::FActiveResult* Hit = Memo->Actives.Find(KeyHash, View))
     {

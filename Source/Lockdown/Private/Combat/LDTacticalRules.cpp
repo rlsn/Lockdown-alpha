@@ -194,12 +194,15 @@ namespace LDTactical
         const int64 ShieldP2 = Input.TargetShieldP2.GetValue();
         if (ShieldP2 > 0)
         {
-            int64 UnmitigatedP2 = 0;
-            if (!QuantizeEvaluation(Damage, false, UnmitigatedP2, Check, TEXT("DamageP2")))
+            // Compare the exact unmitigated hit with the pool before narrowing: only the drain itself must fit in int64.
+            if (Damage.N.IsNegative() || Damage.D.IsNegative() || Damage.D.IsZero())
             {
                 return Fail(EError::Overflow, TEXT("DamageP2"), MathError);
             }
-            Value.ShieldAbsorbedP2 = FMath::Min(UnmitigatedP2, ShieldP2);
+            LDDemoContent::FBig UnmitigatedP2 = Damage.N;
+            LDDemoContent::FBig Remainder;
+            UnmitigatedP2.DivideWithRemainder(Damage.D, Remainder);
+            Value.ShieldAbsorbedP2 = UnmitigatedP2 >= LDDemoContent::FBig(ShieldP2) ? ShieldP2 : UnmitigatedP2.ToInt();
             const auto Rest = Numbers.Mul(Numbers.Sub(Damage, Numbers.Value(Value.ShieldAbsorbedP2)), ResistanceScale);
             if (!QuantizeEvaluation(Rest, false, AfterShieldP2, Check, TEXT("DamageP2")))
             {

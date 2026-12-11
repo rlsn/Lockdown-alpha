@@ -32,6 +32,7 @@
 #include "Character/LDHitFeel.h"
 #include "Combat/LDAttributeProjection.h"
 #include "Combat/LDCombatSourceRules.h"
+#include "Combat/LDMilestones.h"
 #include "Combat/LDTacticalRules.h"
 #include "Development/LDDemoContentDefinitions.h"
 #include "Development/LDDemoContentIds.h"
@@ -4432,7 +4433,11 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
             const LDHUD::FCraftDescription With=LDHUD::CraftDescription(Content,*Ability,Fast,Cards);
             const LDHUD::FCraftDescription Without=LDHUD::CraftDescription(Content,*Ability,Still,Cards);
             TestTrue(TEXT("build_rapid_fire's craft has damage"),With.Numbers.DamageP2>0);
-            TestEqual(TEXT("The craft preview adds the runtime's attack-speed bonus"),With.Numbers.DamageP2-Without.Numbers.DamageP2,RuntimeP2);
+            // CARDS.SkillScaleAgilityAttackSpeed: the agility card also adds its per-card term for the attack speed above the base.
+            const int64 CardScaleP2=LDCombatSourceRules::CardStatTermP2(Final,Content.Parameters,ELDMilestoneStat::Agility,false);
+            TestTrue(TEXT("The agility card's own scaling term is positive at 1.25 attacks/s"),CardScaleP2>0);
+            TestEqual(TEXT("The craft preview adds the runtime's attack-speed bonus and the card's scaling term"),
+                With.Numbers.DamageP2-Without.Numbers.DamageP2,RuntimeP2+CardScaleP2);
             const FString Line=FString::Join(LDHUD::CardFormula(&Content,RapidId,Fast,1).Lines,TEXT(" | "));
             TestTrue(TEXT("The card's own line names the same bonus: ")+Line,Line.Contains(FString::Printf(TEXT("= %lld"),RuntimeP2/100)));
         }
