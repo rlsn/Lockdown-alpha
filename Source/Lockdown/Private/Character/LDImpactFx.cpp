@@ -1887,7 +1887,7 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
             {
                 FTimerHandle StopEmission;
                 GetWorld()->GetTimerManager().SetTimer(StopEmission, Effect, &UNiagaraComponent::Deactivate, EmissionSeconds, false);
-                if (bDragon || bHoop || bSleep || bLoopingReactionBurst || Event == EEvent::MethaneFeet)
+                if (bDragon || bHoop || bSleep || bLoopingReactionBurst || Event == EEvent::MethaneFeet || Event == EEvent::Ferment)
                 {
                     // These systems can keep an infinite emitter even after the visuals end. Bound the last particle tails.
                     FTimerHandle FinishTails;
