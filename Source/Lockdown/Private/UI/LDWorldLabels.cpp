@@ -454,14 +454,6 @@ namespace
         FBox Bounds;
     };
 
-    // A camp's leash on the ground in the own verdict's colour (LDCampThreat): a dashed ring over a faint fill.
-    struct FCampRingMark
-    {
-        FVector Centre = FVector::ZeroVector;
-        double Radius = 0.;
-        FLinearColor Color = FLinearColor::White;
-    };
-
     // Keep continuous strokes batched and break them at the viewport edge or the edge of observed sight.
     struct FGroundInk
     {
@@ -603,30 +595,6 @@ namespace
             Arc(Mark.Centre, Mark.Radius, 0., UE_DOUBLE_PI, Mark.Color, Mark.Thickness, false, Mark.bUnderBodies);
         }
 
-        // A flat disc on the ground, filled; nothing when any rim point leaves the view.
-        void Fill(const FVector& Centre, double Radius, const FLinearColor& Color) const
-        {
-            TArray<FVector2D> Points;
-            for (int32 Step = 0; Step < 48; ++Step)
-            {
-                const double Angle = UE_DOUBLE_TWO_PI * Step / 48.;
-                FVector2D Screen;
-                if (!Projector.Project(Centre + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Radius, Screen) || Screen.ContainsNaN()) { return; }
-                Points.Add(Screen * Scale);
-            }
-            LDUIPaint::Polygon(Elements, Layer, Geometry, Points, LDUIPaint::FFill::Solid(Color));
-        }
-
-        void CampRing(const FCampRingMark& Mark) const
-        {
-            Fill(Mark.Centre, Mark.Radius, Mark.Color.CopyWithNewOpacity(.09f));
-            constexpr int32 Dashes = 36;
-            for (int32 Dash = 0; Dash < Dashes; ++Dash)
-            {
-                Arc(Mark.Centre, Mark.Radius, UE_DOUBLE_TWO_PI * Dash / Dashes, UE_DOUBLE_PI / Dashes * .55, Mark.Color.CopyWithNewOpacity(.85f), 2.2f);
-            }
-        }
-
         void Corridor(const FVector& Start, const FVector& Direction, double Length, double Width,
             const FLinearColor& Color, float Thickness, bool bClipToSight) const
         {
@@ -726,12 +694,10 @@ namespace
         Ink.Path(Drop, Color, 1.9f, bClipToSight);
     }
 
-    void PaintGroundIndicators(FGroundInk Ink, const ALDPlayerController& PC, const ALDCharacter* OwnBody,
-        TConstArrayView<FCampRingMark> CampRings)
+    void PaintGroundIndicators(FGroundInk Ink, const ALDPlayerController& PC, const ALDCharacter* OwnBody)
     {
         FRotator ViewRotation;
         PC.GetPlayerViewPoint(Ink.Camera, ViewRotation);
-        for (const FCampRingMark& Ring : CampRings) { Ink.CampRing(Ring); }
         TArray<FGroundOccluder, TInlineAllocator<16>> Occluders;
         const auto PaintBody = [&](const ULDHumanoidVisualComponent* Body, bool bOwn)
         {
@@ -829,49 +795,7 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     const FLDWorldProjector Projector(PC);
     const ALDCharacter* MarkerBody = Own.LifePhase==ELDLifePhase::Alive && Own.BodyRef.IsValid() ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;
     const FGroundInk GroundInk{G, E, Projector, Relay, Frame, LDObservation::MapCoverageBounds(World), FVector2D(ToLocalX, ToLocalY), Base+1};
-    // Camp rings (LDCampThreat): each standing camp near the own body, its leash in the own verdict's colour; hidden while the
-    // own body fights inside it.
-    TArray<FCampRingMark> CampRings;
-    if(Frame&&IsValid(OwnBody)&&DisplayContent)
-    {
-        const FLDProgressionView* RingProgression=PC->ReadOwnProgression();
-        const auto* Registry=World?World->GetSubsystem<ULDMapRegistry>():nullptr;
-        const FLDDemoWorldGeometry* Geometry=Registry?Registry->GetGeometry():nullptr;
-        if(RingProgression&&Geometry&&PC->CombatView.Generation==Own.Match&&CampThreat.Observe(*RingProgression,PC->CombatView,*DisplayContent))
-        {
-            const FLDDemoContentDefinitions& Approved=DisplayContent->Get();
-            const uint8 RingStage=uint8(FMath::Max(0,LDHUD::StandingCampStage(&Approved.Parameters,Public->PublicMatch.Timeline)));
-            const FVector OwnFeet=OwnBody->PresentedLocation();
-            int64 RingNowMs=0;
-            const bool bFighting=PC->ReadDemoAuthorityTimeMs(RingNowMs)&&PC->CombatView.BuildSafeAtMs>RingNowMs;
-            for(const FLDDemoWorldAnchor& Anchor:Geometry->Anchors)
-            {
-                if(Anchor.Kind!=ELDDemoWorldAnchorKind::Camp||Frame->WitnessedEmptyCamps.Contains(FName(*Anchor.Id))){continue;}
-                const FString& DefinitionId=Anchor.PrototypeId.IsEmpty()?Anchor.Id:Anchor.PrototypeId;
-                const FLDDemoCampPlacement* Placement=Approved.Camps.FindByPredicate([&DefinitionId](const FLDDemoCampPlacement& Row){return Row.AnchorId.Equals(DefinitionId,ESearchCase::CaseSensitive);});
-                const FLDDemoMonsterDefinition* Placed=Placement?Approved.Monsters.FindByPredicate([Placement](const FLDDemoMonsterDefinition& M){return M.Id.Equals(Placement->MonsterId,ESearchCase::CaseSensitive);}):nullptr;
-                FVector Centre;FString AnchorError;
-                if(!Placed||!Anchor.PositionCm.ToVector(Centre,AnchorError)){continue;}
-                const FLDDemoRational& Leash=Placed->LeashRadiusCm;
-                const double Radius=Leash.Denominator>0?double(Leash.Numerator)/double(Leash.Denominator):0.;
-                const double Apart=FVector::Dist2D(OwnFeet,Centre);
-                if(Radius<=0.||Apart>2.*Radius||(bFighting&&Apart<=Radius)){continue;}
-                // An unopened tier stands as its stand-in (LDCampGrowth::StandInTier); a member in sight names the species.
-                ELDDemoCampTier Tier=Placed->Tier;
-                if(LDCampGrowth::Gated(Tier)&&!LDCampGrowth::TierOpen(Approved.Parameters,Tier,Public->PublicMatch.Timeline.FieldSegment)){Tier=LDCampGrowth::StandInTier(Tier);}
-                ELDCampThreat Verdict=ELDCampThreat::Unknown;
-                for(const FLDObservedUnitView& Unit:Frame->Units)
-                {
-                    const FLDDemoMonsterDefinition* Seen=Unit.CreatureId==0?nullptr:Approved.Monsters.FindByPredicate([&Unit](const FLDDemoMonsterDefinition& M){return M.NativeId==Unit.CreatureId;});
-                    if(Seen&&Seen->Tier==Tier&&FVector::Dist2D(FVector(Unit.FeetCm),Centre)<=Radius){Verdict=CampThreat.Verdict(*Seen,RingStage);break;}
-                }
-                if(Verdict==ELDCampThreat::Unknown){Verdict=CampThreat.TierVerdict(Tier,RingStage);}
-                if(Verdict==ELDCampThreat::Unknown){continue;}
-                CampRings.Add({Centre+FVector(0,0,2),Radius,LDCampThreat::Ink(Verdict)});
-            }
-        }
-    }
-    PaintGroundIndicators(GroundInk, *PC, MarkerBody, CampRings);
+    PaintGroundIndicators(GroundInk, *PC, MarkerBody);
     auto Culled=[&Size](float X,float Y)
     {
         return X<-WorldLabelCullMargin||X>Size.X+WorldLabelCullMargin||Y<0.f||Y>Size.Y+WorldLabelCullMargin;
