@@ -81,20 +81,20 @@ bool RunCampCost(FAutomationTestBase& Test)
     Input.Attributes = L1;
     Input.EngagementBudgetMs = Budget;
     bool bGood = Test.TestEqual(TEXT("Level 1 bare MaxHP is the approved 860"), L1.MaxHPP2, int64(86000));
-    // Approved basic-only baseline: small 3 x 2 hits, middle 2 x 6 hits at L1.
+    // Approved basic-only baseline with camp HP x3 (PO 2026-12-11): small 3 x 5 hits at L1; a bare L1 body cannot clear
+    // the middle camp (its retaliation exhausts the HP first).
     // Clear time is the first windup plus the remaining basic intervals; each living member retaliates independently.
-    // L1 retaliation sums are (1+3+6) x 11.86 and (5+10) x 42.37 (camp attack x 1.4); no regen is credited.
-    bGood &= CheckCamp(Test, TEXT("L1 small camp: 6 player hits, 9 member retaliations"),
-        LDOpponentPolicy::EstimateCampCost(Input, *Low, *Catalog), ELDCampCostStatus::Ok, 6065, 6, 9, 10674, 75326);
-    bGood &= CheckCamp(Test, TEXT("L1 middle camp: 12 player hits, 13 member retaliations"),
-        LDOpponentPolicy::EstimateCampCost(Input, *High, *Catalog), ELDCampCostStatus::Ok, 13127, 12, 13, 55081, 30919);
+    bGood &= CheckCamp(Test, TEXT("L1 small camp: 15 player hits, 26 member retaliations"),
+        LDOpponentPolicy::EstimateCampCost(Input, *Low, *Catalog), ELDCampCostStatus::Ok, 16658, 15, 26, 30836, 55164);
+    bGood &= CheckCamp(Test, TEXT("L1 middle camp is not feasible for a bare body"),
+        LDOpponentPolicy::EstimateCampCost(Input, *High, *Catalog), ELDCampCostStatus::NotFeasible, 39021, 34, 37, 156769, 0);
     FLDCampCostInput Ten = Input;
     Ten.CurrentHpP2 = Ten.MaxHpP2 = L10.MaxHPP2;
     Ten.Attributes = L10;
     bGood &= CheckCamp(Test, TEXT("L10 low camp uses projected attack speed and windup"),
-        LDOpponentPolicy::EstimateCampCost(Ten, *Low, *Catalog), ELDCampCostStatus::Ok, 2149, 3, 3, 3087, L10.MaxHPP2 - 3087);
+        LDOpponentPolicy::EstimateCampCost(Ten, *Low, *Catalog), ELDCampCostStatus::Ok, 8137, 9, 13, 14326, L10.MaxHPP2 - 14326);
     bGood &= CheckCamp(Test, TEXT("L10 high camp"),
-        LDOpponentPolicy::EstimateCampCost(Ten, *High, *Catalog), ELDCampCostStatus::Ok, 7139, 8, 7, 25732, L10.MaxHPP2 - 25732);
+        LDOpponentPolicy::EstimateCampCost(Ten, *High, *Catalog), ELDCampCostStatus::Ok, 23107, 24, 22, 86614, L10.MaxHPP2 - 86614);
 
     bGood &= Test.TestEqual(TEXT("A retaliation landing exactly at the death time counts"),
         LDOpponentPolicy::RetaliationHits(0, 350, 1250, 350), int64(1));
@@ -104,12 +104,12 @@ bool RunCampCost(FAutomationTestBase& Test)
         LDOpponentPolicy::RetaliationHits(100, 99, 1250, 350), int64(0));
 
     FLDCampCostInput Exhausted = Input;
-    Exhausted.CurrentHpP2 = 10674;
+    Exhausted.CurrentHpP2 = 30836;
     bGood &= CheckCamp(Test, TEXT("Predicted HP exhaustion is NotFeasible, never a win"),
-        LDOpponentPolicy::EstimateCampCost(Exhausted, *Low, *Catalog), ELDCampCostStatus::NotFeasible, 6065, 6, 9, 10674, 0);
-    Exhausted.CurrentHpP2 = 10675;
+        LDOpponentPolicy::EstimateCampCost(Exhausted, *Low, *Catalog), ELDCampCostStatus::NotFeasible, 16658, 15, 26, 30836, 0);
+    Exhausted.CurrentHpP2 = 30837;
     bGood &= CheckCamp(Test, TEXT("One P2 more survives with one P2"),
-        LDOpponentPolicy::EstimateCampCost(Exhausted, *Low, *Catalog), ELDCampCostStatus::Ok, 6065, 6, 9, 10674, 1);
+        LDOpponentPolicy::EstimateCampCost(Exhausted, *Low, *Catalog), ELDCampCostStatus::Ok, 16658, 15, 26, 30836, 1);
     FLDCampCostInput Zero = Input;
     Zero.Attributes.ADP2 = 0;
     bGood &= Test.TestTrue(TEXT("No effective damage is NotFeasible; no minimum damage is invented"),
@@ -121,7 +121,7 @@ bool RunCampCost(FAutomationTestBase& Test)
     FLDCampCostInput Waiting = Input;
     Waiting.BasicReadyInMs = 1000;
     bGood &= Test.TestEqual(TEXT("A pending basic readiness delays the whole schedule"),
-        LDOpponentPolicy::EstimateCampCost(Waiting, *Low, *Catalog).ClearMs, int64(7065));
+        LDOpponentPolicy::EstimateCampCost(Waiting, *Low, *Catalog).ClearMs, int64(17658));
     FLDCampCostInput Domain = Input;
     Domain.Attributes.AttackSpeed.Numerator = 1;
     Domain.Attributes.AttackSpeed.Denominator = 10;
