@@ -51,7 +51,11 @@ bool FLDSceneTagCollision::RunTest(const FString& Parameters)
     const auto Boxes = [Part]() { int32 N = 0; for (const USceneComponent* Child : Part->GetAttachChildren())
         { if (const auto* Box = Cast<UBoxComponent>(Child); Box && Box->bDynamicObstacle && Box->GetCollisionEnabled() == ECollisionEnabled::NoCollision) { ++N; } } return N; };
     TestEqual(TEXT("A NoWalk model gets one collision-free navigation obstacle over its mesh"), Boxes(), 1);
-    Model->Tags.Reset();
+    Model->Tags.Reset(); LDSceneTags::PrepareEditorNavigation(*World);
+    TestEqual(TEXT("Removing NoWalk removes its obstacle at the next bake"), Boxes(), 0);
+    Model->Tags.Add(TEXT("NoWalk")); LDSceneTags::PrepareEditorNavigation(*World);
+    TestEqual(TEXT("Tagging it again adds one obstacle back"), Boxes(), 1);
+    Model->Tags.Reset(); LDSceneTags::PrepareEditorNavigation(*World);
     auto* Group = World->SpawnActor<AActor>(); Group->SetRootComponent(NewObject<USceneComponent>(Group));
     Group->GetRootComponent()->SetMobility(EComponentMobility::Static);
     Group->GetRootComponent()->RegisterComponent();

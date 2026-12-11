@@ -2100,6 +2100,12 @@ LDHUD::FCardStats LDHUD::CardStatsOf(uint8 Level,const TArray<FLDCombatAttribute
         const FLDDemoRational& Rate=AttackSpeed->Final;
         Stats.AttackSpeedP2=Rate.Denominator>0&&Rate.Numerator>0&&Rate.Numerator<=MAX_int64/10000
             ?Rate.Numerator*10000/Rate.Denominator:0;
+        // (every flat term) x (1 + every ratio term), unclamped, like Combat's 千斤重锤.
+        const auto R=[](const FLDDemoRational& V){return V.Denominator>0?double(V.Numerator)/double(V.Denominator):0.;};
+        const double Flat=R(AttackSpeed->Base)+R(AttackSpeed->Level)+R(AttackSpeed->Choices)+R(AttackSpeed->Cards)+R(AttackSpeed->Dev)+R(AttackSpeed->Temporary);
+        const double Ratio=1.+R(AttackSpeed->PercentBonus)+R(AttackSpeed->DevPercent)+R(AttackSpeed->TemporaryPercent);
+        const double Uncapped=Flat*Ratio;
+        Stats.AttackSpeedUncappedP2=Flat>0.&&Uncapped>0.&&Uncapped<1e9?int64(FMath::FloorToDouble(Uncapped*10000.+1e-6)):0;
     }
     if(const FLDCombatAttributeRowView* HPRow=Attributes.FindByPredicate([](const FLDCombatAttributeRowView& R){return R.Attribute==uint8(ELDProjectedAttribute::MaxHP);}))
     {
@@ -4003,6 +4009,8 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
     }
     const auto With=[&Held](ELDDemoEffectOp Op){TArray<const FHeld*> Rows;for(const FHeld& Row:Held){if(Row.Effect.GetOp()==Op){Rows.Add(&Row);}}return Rows;};
     const double Speed=double(Stats.AttackSpeedP2)/10000.;
+    // The conversions read the attack speed before its cap (as Combat does); the punch rate stays the capped one.
+    const double Overcap=Stats.AttackSpeedUncappedP2>0?double(Stats.AttackSpeedUncappedP2)/10000.:Speed;
     // A punch of a combo step before any card: AD x the basic ratio x the step's ratio.
     const auto Punch=[&](uint8 Step)
     {
@@ -4020,14 +4028,14 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
     for(const FHeld* Row:Mallets)
     {
         const double Threshold=Rate(Row->Effect.ExtraDistanceCm);
-        if(Threshold>0.&&Speed>Threshold){MalletBp+=int64(FMath::FloorToDouble((Speed-Threshold)/Threshold*100.+1e-9))*Row->Effect.RatioBp;}
+        if(Threshold>0.&&Overcap>Threshold){MalletBp+=int64(FMath::FloorToDouble((Overcap-Threshold)/Threshold*100.+1e-9))*Row->Effect.RatioBp;}
     }
     MalletBp=Share(MalletBp,PairBp);
     int64 ExtraBp=0;
     for(const FHeld* Row:Hands)
     {
         const double Step=Rate(Row->Effect.StepRate),Threshold=Rate(Row->Effect.ExtraDistanceCm);
-        if(Step>0.&&Threshold>0.&&Speed>Threshold){ExtraBp+=int64(FMath::FloorToDouble((Speed-Threshold)/Step+1e-9))*Row->Effect.RatioBp;}
+        if(Step>0.&&Threshold>0.&&Overcap>Threshold){ExtraBp+=int64(FMath::FloorToDouble((Overcap-Threshold)/Step+1e-9))*Row->Effect.RatioBp;}
     }
     ExtraBp=Share(ExtraBp,PairBp);
     int64 ChargeBp=0;FString ChargeDetail;
@@ -4097,7 +4105,7 @@ LDHUD::FDamageBreakdown LDHUD::BasicDamageBreakdown(const FLDDemoContentDefiniti
         Running=Next;
     };
     if(MalletBp>0)
-    {Grow(Mallets[0]->Card,Name(Mallets[0]->Card),10000+MalletBp,FString::Printf(TEXT("攻速 %.2f 超过 %.2f"),Speed,Rate(Mallets[0]->Effect.ExtraDistanceCm)));}
+    {Grow(Mallets[0]->Card,Name(Mallets[0]->Card),10000+MalletBp,FString::Printf(TEXT("攻速 %.2f 超过 %.2f"),Overcap,Rate(Mallets[0]->Effect.ExtraDistanceCm)));}
     if(ChargeBp>0){Grow(With(ELDDemoEffectOp::IdleCharge)[0]->Card,Name(With(ELDDemoEffectOp::IdleCharge)[0]->Card),10000+ChargeBp,ChargeDetail);}
     const bool bSureCrit=!Mallets.IsEmpty();
     if((bSureCrit||Stats.CritChanceBp>0)&&CritBp>10000)

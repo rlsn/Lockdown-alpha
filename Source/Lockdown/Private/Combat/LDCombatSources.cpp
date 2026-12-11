@@ -1,6 +1,7 @@
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDSkillCraft.h"
 #include "Framework/LDLifeAuthority.h"
+#include "Framework/LDPacingTypes.h"
 #include "Core/LDLog.h"
 #include "Combat/LDControlRules.h"
 #include "Combat/LDCombatSourceRules.h"
@@ -439,7 +440,22 @@ FLDAttributeProjectionResult LDCombatSourceRules::ProjectBuildInput(const FLDBui
     }
     Values.DevBonuses=Build.DevBonuses;
     Values.CardGrowth=Build.CardGrowth;
-    return LDAttributeProjection::Project(Values,Content);
+    FLDAttributeProjectionResult Result=LDAttributeProjection::Project(Values,Content);
+    if (Build.DailyGrowBp>0 && Result.IsSuccess())
+    {
+        FLDAttributeProjection& Projection=Result.Value.GetValue();
+        const int64 Grown=Projection.Final.MaxHPP2+LDSkillCraft::ShareP2(Projection.Final.MaxHPP2,Build.DailyGrowBp);
+        Projection.Final.MaxHPP2=Grown;
+        if (FLDAttributeContributions* Row=Projection.Contributions.FindByPredicate([](const FLDAttributeContributions& Item)
+            { return Item.Attribute==ELDProjectedAttribute::MaxHP; }))
+        {
+            int64 Divisor=FMath::Max<int64>(Grown,1), Other=100;
+            while (Other!=0) { const int64 Rest=Divisor%Other; Divisor=Other; Other=Rest; }
+            Row->Final.Numerator=Grown/Divisor;
+            Row->Final.Denominator=100/Divisor;
+        }
+    }
+    return Result;
 }
 
 bool ALDCombatDirector::ProjectBuild(const FLDBuildProjectionInput& Build, FLDAttributeProjection& Out, FString& Error) const
@@ -652,7 +668,13 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         FString HasteError;
         if (!Record.bUnlimitedSkills && LDTactical::CooldownDurationMs(Values->CooldownMs,Body->AttributeProjection.Final.CooldownHasteP2,
             Content.Get().Formulas.HasteScaleP2,Hasted,HasteError))
-        { View.NextCooldownMs=FMath::Max(Hasted,Content.Get().Parameters.SkillRanks.CooldownFloorMs); }
+        {
+            // The release's order: haste, 技能不要钱's cut, then the technical floor.
+            const ILDLifeAuthority* DailyMode=Authority();
+            if (DailyMode && DailyMode->HasDaily(ELDDailyModifier::FreeSkills))
+            { Hasted=LDPacing::CutCooldownMs(Hasted,Content.Get().Parameters.Daily.FreeSkillCooldownCutBp); }
+            View.NextCooldownMs=FMath::Max(Hasted,Content.Get().Parameters.SkillRanks.CooldownFloorMs);
+        }
     }
     // A dash has no authored target range; its reach is the Dash effect distance of the active.
     const FLDDemoEffectDefinition* Dash=Target->Mode==ELDDemoTargetMode::DirectionDash

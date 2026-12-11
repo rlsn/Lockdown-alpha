@@ -253,7 +253,7 @@ bool SerializeObservedUnit(FArchive& Ar, UPackageMap* Map, FLDObservedUnitView& 
             for (uint16& Card : Unit.CampCards) { Ar << Card; }
         }
     }
-    if (Mask & LDObservation::Level) { Ar << Unit.Level << Unit.MilestoneTopMask; }
+    if (Mask & LDObservation::Level) { Ar << Unit.Level << Unit.MilestoneTopMask << Unit.GrowPct; }
     if (Mask & LDObservation::Health) { Ar << Unit.Health.CurrentP2 << Unit.Health.MaxP2 << Unit.ShieldBar; }
     if (Mask & LDObservation::DummyHitDamage) { Ar << Unit.DummyHitDamageP2; }
     if (Mask & LDObservation::Momentum) { Ar << Unit.MomentumBar << Unit.EmpowerReady; }

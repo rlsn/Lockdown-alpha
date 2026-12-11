@@ -55,6 +55,7 @@ FLDObservedUnitView ContenderUnit(uint32 Epoch = 1)
     Unit.Facing = 1234;
     Unit.ContenderId = FGuid::NewGuid();
     Unit.Level = 3;
+    Unit.GrowPct = 24;
     Unit.Health.CurrentP2 = 45000;
     Unit.Health.MaxP2 = 60000;
     Unit.MomentumBar = 85;
@@ -389,7 +390,7 @@ bool FLDDemoVisionCodecTest::RunTest(const FString& Parameters)
         }
     }
     const FLDObservedUnitView& Contender = Read.Units[0];
-    TestTrue(TEXT("Contender whitelist survives exactly"), Contender.ContenderId == Full.Units[0].ContenderId && Contender.Level == 3
+    TestTrue(TEXT("Contender whitelist survives exactly"), Contender.ContenderId == Full.Units[0].ContenderId && Contender.Level == 3 && Contender.GrowPct == 24
         && Contender.Health.CurrentP2 == 45000 && Contender.Health.MaxP2 == 60000 && Contender.MomentumBar == 85
         && Contender.Statuses.Num() == 1);
     TestTrue(TEXT("Camp NotApplicable fields stay absent"), Read.Units[1].Level == 0 && Read.Units[1].MomentumBar == 0
@@ -640,7 +641,7 @@ bool FLDDemoVisionPrivacyTest::RunTest(const FString& Parameters)
     };
     Exact(FLDObservedUnitView::StaticStruct(), {TEXT("Handle"), TEXT("ObservationEpoch"), TEXT("StateRevision"), TEXT("AuthorizedFieldMask"),
         TEXT("Kind"), TEXT("Presentation"), TEXT("FeetCm"), TEXT("Facing"), TEXT("ActionCue"), TEXT("ActionCueAgeMs"), TEXT("ActionCueImpactDelayMs"), TEXT("HitLook"), TEXT("RecentHitAgePlusOneMs"), TEXT("RecentHitId"), TEXT("HitFlags"), TEXT("ActionAbility"), TEXT("ActionCast"), TEXT("ContenderId"), TEXT("CreatureId"),
-        TEXT("Level"), TEXT("MilestoneTopMask"), TEXT("Health"), TEXT("DummyHitDamageP2"), TEXT("ShieldBar"), TEXT("MomentumBar"), TEXT("ActionComboStep"), TEXT("Statuses"), TEXT("Actives"),
+        TEXT("Level"), TEXT("MilestoneTopMask"), TEXT("GrowPct"), TEXT("Health"), TEXT("DummyHitDamageP2"), TEXT("ShieldBar"), TEXT("MomentumBar"), TEXT("ActionComboStep"), TEXT("Statuses"), TEXT("Actives"),
         TEXT("RecentReaction"), TEXT("RecentReactionAgePlusOneMs"), TEXT("RecentReactionElement"), TEXT("CampAffix"), TEXT("bPeddler"), TEXT("LookVariant"), TEXT("CampCards"), TEXT("CampCardElement"),
         TEXT("CueFlags"), TEXT("EmpowerReady"), TEXT("EventCue"), TEXT("EventCueAgePlusOneMs"), TEXT("RecentCleanseAgePlusOneMs")});
     Exact(FLDObservedHitReceipt::StaticStruct(), {TEXT("MatchGeneration"), TEXT("ObserverLife"), TEXT("Generation"),

@@ -1744,10 +1744,11 @@ bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& B
         Body.DailyGrowStacks=0;
         Body.DailyGrowPct=0;
         FLDCombatEntityRecord* Grown=FindRecord(Body.Victim.EntityId);
-        if (Grown && Grown->CardGrowth.DailyGrowHpP2>0)
+        if (Grown && Grown->Build.DailyGrowBp>0)
         {
-            Grown->CardGrowth.DailyGrowHpP2=0;
-            if (!RefreshCardGrowth(Body.Victim.EntityId,Death.OccurredAtMs,Error)) { return false; }
+            Grown->Build.DailyGrowBp=0;
+            TArray<FLDDemoStatBonus> Same=Grown->Build.CardGrowth;
+            if (!InstallCardGrowth(Body.Victim.EntityId,MoveTemp(Same),Death.OccurredAtMs,Error)) { return false; }
         }
     }
     PendingDeaths.Add(MoveTemp(Death));

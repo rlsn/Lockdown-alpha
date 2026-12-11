@@ -331,6 +331,9 @@ struct FLDBuildProjectionInput
     // The grow cards' match growth (FLDAttributeBuildValues::CardGrowth). Combat owns it like DevBonuses: a Growth build
     // change keeps the installed one; only Combat's growth handlers change it, without a build revision.
     TArray<FLDDemoStatBonus> CardGrowth;
+    // 越杀越大: the living body's kill growth; the projected max HP grows by it once, after every other term. Combat owns
+    // it like CardGrowth and clears it at the body's death.
+    int64 DailyGrowBp=0;
     uint64 ResultBuildRevision=0;      // strictly increasing
 };
 

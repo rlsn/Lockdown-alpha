@@ -99,6 +99,9 @@ namespace LDHUD
         int64 APP2=0;
         int64 MaxHPP2=0;
         int64 AttackSpeedP2=0;
+        // The attack speed before its cap (attacks/s x 10000), which 千斤重锤 and 先出手 convert, as Combat reads it from the
+        // contributions; 0 falls back to AttackSpeedP2.
+        int64 AttackSpeedUncappedP2=0;
         TOptional<int64> CurrentShieldP2;
         // Max HP above the character's own base and level growth: what damage coefficients read.
         int64 BonusMaxHPP2=0;

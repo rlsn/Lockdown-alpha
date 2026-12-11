@@ -91,6 +91,17 @@ void LDSceneTags::PrepareEditorNavigation(UWorld& World)
         // NoWalk: a collision-free obstacle box over each tagged mesh's local bounds (the default obstacle area has no
         // walkable polygons), added once and kept with the map.
         static const FName ObstacleTag(TEXT("LDNoWalkObstacle"));
+        // An obstacle whose mesh lost its NoWalk tag (or its mesh) is removed, so a rebake gives the ground back.
+        TInlineComponentArray<UBoxComponent*> Obstacles(*It);
+        for (UBoxComponent* Obstacle : Obstacles)
+        {
+            if (!Obstacle->ComponentHasTag(ObstacleTag)) { continue; }
+            const auto* Owner = Cast<UStaticMeshComponent>(Obstacle->GetAttachParent());
+            if (Owner && Owner->GetStaticMesh() && NoWalk(*Owner)) { continue; }
+            It->Modify();
+            It->RemoveInstanceComponent(Obstacle);
+            Obstacle->DestroyComponent();
+        }
         for (auto* Part : Parts)
         {
             auto* Mesh = Cast<UStaticMeshComponent>(Part);

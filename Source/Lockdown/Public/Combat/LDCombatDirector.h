@@ -711,8 +711,6 @@ struct FLDCardGrowth
     TMap<uint16,int32> SkillHits;
     // A13: primary basic hits on contenders.
     int32 BasicHits=0;
-    // 越杀越大: the max HP the living body's kill stacks add (cleared at its death).
-    int64 DailyGrowHpP2=0;
 };
 
 // Persistent cooldown identity; the entry slot is only its current binding.

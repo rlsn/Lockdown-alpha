@@ -4456,6 +4456,13 @@ bool FLDHUDBasicBreakdownTest::RunTest(const FString& Parameters)
         {return Row.Kind==LDHUD::EBreakdownKind::Multiplier&&Row.Name==TEXT("暴击")&&Row.Detail.Contains(TEXT("必定"));}));
     TestTrue(TEXT("The body cards add a card term"),Carded.Rows.ContainsByPredicate([](const LDHUD::FBreakdownRow& Row){return Row.Kind==LDHUD::EBreakdownKind::CardTerm;}));
     TestTrue(TEXT("Cards raise both the punch and the rate"),Carded.TotalP2>Plain.TotalP2&&Carded.PerSecondP2>Plain.PerSecondP2);
+    // Past the attack-speed cap the conversion reads the uncapped speed (as Combat does); the punch rate stays capped.
+    LDHUD::FCardStats Over=Stats;Over.AttackSpeedUncappedP2=100000;
+    const LDHUD::FDamageBreakdown Overcap=LDHUD::BasicDamageBreakdown(Content,Build,Over);
+    const LDHUD::FBreakdownRow* CappedMallet=Card(Carded,TEXT("card_heavy_mallet"));
+    const LDHUD::FBreakdownRow* OverMallet=Card(Overcap,TEXT("card_heavy_mallet"));
+    TestTrue(TEXT("千斤重锤 converts the speed above the cap"),CappedMallet&&OverMallet&&OverMallet->AmountP2>CappedMallet->AmountP2);
+    TestTrue(TEXT("The rate line still reads the capped speed"),Overcap.PerSecondDetail.Contains(TEXT("1.50")));
     return true;
 }
 

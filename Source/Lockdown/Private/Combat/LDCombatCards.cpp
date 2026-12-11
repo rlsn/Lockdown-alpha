@@ -2080,13 +2080,13 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
             Body->DailyGrowStacks=LDPacing::GrowStacksAfterKill(Body->DailyGrowStacks,int32(D.GrowMaxStacks));
             const int64 GrowBp=LDPacing::GrowBp(Body->DailyGrowStacks,D.GrowPerKillBp);
             Body->DailyGrowPct=uint8(FMath::Clamp<int64>(GrowBp/100,0,255));
-            // The HP share is of the maximum without these stacks.
-            const int64 BaseMaxP2=Body->Resources.MaxHpP2-Record->CardGrowth.DailyGrowHpP2;
-            Record->CardGrowth.DailyGrowHpP2=LDSkillCraft::ShareP2(BaseMaxP2,GrowBp);
+            // The projection grows its max HP by GrowBp once, after level scaling and every other term.
+            Record->Build.DailyGrowBp=GrowBp;
             MarkViewChanged(Entity);
-            UE_LOG(LogLDCombat,Display,TEXT("LD_DAILY_GROW t=%lld holder=%s stacks=%d grow_bp=%lld max_hp_add=%s"),NowMs,*LDLog::Id(Entity),
-                Body->DailyGrowStacks,GrowBp,*LDLog::P2(Record->CardGrowth.DailyGrowHpP2));
-            if (!RefreshCardGrowth(Entity,NowMs,Error)) { return false; }
+            UE_LOG(LogLDCombat,Display,TEXT("LD_DAILY_GROW t=%lld holder=%s stacks=%d grow_bp=%lld"),NowMs,*LDLog::Id(Entity),
+                Body->DailyGrowStacks,GrowBp);
+            TArray<FLDDemoStatBonus> Same=Record->Build.CardGrowth;
+            if (!InstallCardGrowth(Entity,MoveTemp(Same),NowMs,Error)) { return false; }
         }
     }
     // Y02: every skill cooldown refreshed and the bar filled (a living body only); a build card's takedown_reset refreshes
@@ -2213,7 +2213,6 @@ bool ALDCombatDirector::CardGrowthTerms(const FLDAttributeProjection& Projection
         const int32 Steps=Ref.Effect.Count>0 ? Events/Ref.Effect.Count : 0;
         for (const FLDDemoStatBonus& Stat : Ref.Effect.Stats) { Totals.FindOrAdd(Stat.Stat)+=Stat.Amount*Steps; }
     }
-    if (Counters.DailyGrowHpP2>0) { Totals.FindOrAdd(ELDDemoBonusStat::MaxHPFlat)+=Counters.DailyGrowHpP2; }
     for (const TPair<ELDDemoBonusStat,int64>& Pair : Totals)
     {
         if (Pair.Value<=0) { continue; }
