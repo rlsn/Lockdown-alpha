@@ -1237,6 +1237,32 @@ namespace LDHUD
     LOCKDOWN_API FCraftDescription CraftDescription(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
         const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack=false,TConstArrayView<ELDDemoElement> Elements={},
         const LDCombatSourceRules::FLDReleaseGrowthInput* Release=nullptr);
+    // The build page's 理论最高伤害 of a learned attack skill: a waterfall before the target's resistance, in order: the
+    // skill's own damage row (no cards), the CARDS.SkillScale* term of its distinct cards, each card's own damage row, then
+    // every multiplier this build can reach by its own rules at its largest value (release growth: all_in on full momentum,
+    // charge, low_hp_amp at the lowest health, tally; the skill crit; the damage factors: growth cards at their current
+    // stacks, others at their cap). A multiplier that hangs on the target's state alone (shatter) is a Range row: its factor
+    // span is shown and it adds nothing. Rows sum to TotalP2, which the compiled release (CraftTerms with that release, the
+    // capped factor product) gives exactly.
+    enum class EBreakdownKind : uint8 { Skill, CardTerm, CardDamage, Multiplier, Range };
+    struct FBreakdownRow
+    {
+        EBreakdownKind Kind=EBreakdownKind::Skill;
+        FName Card;
+        FString Name;
+        int64 FactorBp=10000;
+        int64 AmountP2=0;
+        FString Detail;
+    };
+    struct FDamageBreakdown
+    {
+        bool bValid=false;
+        int64 TotalP2=0;
+        TArray<FBreakdownRow> Rows;
+    };
+    // Stats: the owner's permanent card stats; Combat (optional): max momentum and the server's current card factors.
+    LOCKDOWN_API FDamageBreakdown SkillDamageBreakdown(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Build,
+        FName Active,const FCardStats& Stats,const FLDCombatOwnerView* Combat);
     // A crafted skill's shown name: its delivery's name and its main build card's ("投掷·烈焰"); the main card is the one with
     // the most copies installed, ties to the lowest card native id; no build card leaves the delivery's name. Cards are
     // definition ids, one per copy (InstalledBuildCards); an empty list (another contender's skill) names the delivery only.

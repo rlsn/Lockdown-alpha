@@ -635,6 +635,12 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
         bool bCapped=false;
         if (ReleaseFactors(*Body,Record,Source,TrackFor(Record,Entry),NowMs,Factors,FactorError))
         {
+            for (const FLDDamageFactor& Factor : Factors)
+            {
+                const int32 At=View.FactorKeys.Find(Factor.Key);
+                if (At==INDEX_NONE) { View.FactorKeys.Add(Factor.Key); View.FactorBps.Add(Factor.Bp); }
+                else { View.FactorBps[At]+=Factor.Bp; }
+            }
             if (Body->HasRune(ELDFieldPickupKind::Damage, NowMs))
             { Factors.Add({FName(TEXT("rune_spell_damage")), Content.Get().Parameters.RuneDamageSpellAmpBp}); }
             if (LDTactical::DamageFactorProduct(Factors,Content.Get().Parameters.DamageFactorTechCapBp,FactorBp,bCapped,FactorError))

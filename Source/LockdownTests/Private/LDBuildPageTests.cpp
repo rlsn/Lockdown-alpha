@@ -946,7 +946,9 @@ bool FLDBuildPageStatsTest::RunTest(const FString& Parameters)
             const ULDWorkshop::FInfo OnBody=Page->InfoOf(ULDWorkshop::FHit{EHit::Installed,HostIndex,CardIndex});
             const FString Text=FString::Join(OnBody.Formula,TEXT(" | "));
             TestTrue(TEXT("The body note stays: ")+Text,Text.Contains(TEXT("装在本体上")));
-            TestFalse(TEXT("No idle damage or burn formula on the body: ")+Text,Text.Contains(TEXT("伤害 "))||Text.Contains(TEXT("灼烧每层每秒")));
+            // Its basic rider (普攻追加伤害, CARDS.BasicScale*) is the body's own line; no skill damage or burn formula shows.
+            const FString Skillless=Text.Replace(TEXT("普攻追加伤害"),TEXT(""));
+            TestFalse(TEXT("No idle damage or burn formula on the body: ")+Text,Skillless.Contains(TEXT("伤害 "))||Text.Contains(TEXT("灼烧每层每秒")));
             TestTrue(TEXT("No 现在 line points past the kept lines"),OnBody.NowLines.IsEmpty());
         }
         Loose->DefinitionId=FName(*Hitter->Id);Loose->Target.Kind=ELDCardTargetKind::None;

@@ -220,6 +220,8 @@ private:
         // The hover card (empty while nothing is hovered).
         FBox2D Card=FBox2D(ForceInit);
         FBox2D Band=FBox2D(ForceInit);
+        // The open skill's 理论最高伤害 under its row (empty: none open).
+        FBox2D Breakdown=FBox2D(ForceInit);
         TArray<FBoxHit> Boxes;
     };
     EMode Mode=EMode::Closed;
@@ -515,6 +517,15 @@ private:
     // PV-04: the card stats on the permanent build (LDHUD::PermanentAttributes; the current stats where it cannot project),
     // memoized on the model; the catalog snapshot the page projects with.
     const LDHUD::FCardStats& LastingStats() const;
+    // A click on a skill row opens its damage breakdown under it (LDHUD::SkillDamageBreakdown on the permanent stats), or
+    // closes it; memoized on the model and the owner view.
+    int32 BreakdownHost=INDEX_NONE;
+    const LDHUD::FDamageBreakdown* BreakdownOf(int32 HostIndex) const;
+    mutable LDHUD::FDamageBreakdown BreakdownMemo;
+    mutable int32 BreakdownMemoHost=INDEX_NONE;
+    mutable uint32 BreakdownMemoModel=0;
+    mutable uint64 BreakdownMemoRevision=0;
+    void PaintBreakdown(LDRingPaint::FPainter& P) const;
     mutable LDHUD::FCardStats LastingMemo;
     mutable bool bLastingMemo=false;
     mutable uint32 LastingMemoModel=0;

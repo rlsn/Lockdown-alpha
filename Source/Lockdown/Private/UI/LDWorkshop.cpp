@@ -48,6 +48,15 @@ constexpr float StripTop=62.f;
 constexpr float LockedBlock=44.f;
 constexpr float BodyBlock=58.f;
 constexpr float StripTile=36.f;
+// The damage breakdown under an open skill row (design px): rule, title, bar, rows.
+constexpr float BreakdownPad=6.f;
+constexpr float BreakdownTitle=44.f;
+constexpr float BreakdownBar=12.f;
+constexpr float BreakdownGap=10.f;
+constexpr float BreakdownLine=26.f;
+constexpr float BreakdownAmount=250.f;
+float BreakdownBlock(const LDHUD::FDamageBreakdown& Shown)
+{return BreakdownPad+BreakdownTitle+BreakdownBar+BreakdownGap+BreakdownLine*float(Shown.Rows.Num())+8.f;}
 constexpr float StripPitch=40.f;
 constexpr float StripRule=18.f;
 constexpr float TabHeight=40.f;
@@ -1011,6 +1020,7 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
     const FRowPreview RowPreview=PreviewOf();
     L.Boxes.Reset();L.Rows.Reset();L.Batches.Reset();
     L.Card=FBox2D(ForceInit);L.Left=FBox2D(ForceInit);L.Right=FBox2D(ForceInit);L.PageBar=FBox2D(ForceInit);L.Strips.Reset();
+    L.Breakdown=FBox2D(ForceInit);
     L.Chip=FBox2D(ForceInit);L.RingInner=0.f;L.RingOuter=0.f;L.RingCallout=FBox2D(ForceInit);L.Groups.Reset();
     L.Size=Geometry.GetLocalSize();
     if(L.Size.X<2.||L.Size.Y<2.){L.Size=FVector2D(1920.,1080.);}
@@ -1209,7 +1219,10 @@ void ULDWorkshop::ComputeLayout(const FGeometry& Geometry)
             if(!Ring.Hosts.IsValidIndex(HostIndex)){continue;}
             const FHost& Host=Ring.Hosts[HostIndex];
             const bool bLocked=HostIndex!=0&&(Host.bLocked||Host.Active.IsNone());
-            const float H=(bLocked?LockedBlock:HostIndex==0?BodyBlock:SkillBlock)*U;
+            float H=(bLocked?LockedBlock:HostIndex==0?BodyBlock:SkillBlock)*U;
+            // The open skill's damage breakdown hangs under its card strip: the row grows by it.
+            const LDHUD::FDamageBreakdown* Open=!bLocked&&HostIndex!=0&&HostIndex==BreakdownHost?BreakdownOf(HostIndex):nullptr;
+            if(Open){H+=BreakdownBlock(*Open)*U;L.Breakdown=FBox2D(FVector2D(LX,Y+SkillBlock*U),FVector2D(LX+LW,Y+H));}
             const FBox2D Row(FVector2D(LX,Y),FVector2D(LX+LW,Y+H));
             L.Rows[HostIndex]=Row;
             Add(EHit::Row,HostIndex,INDEX_NONE,Row);
@@ -2205,7 +2218,8 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
     ULDComponentStorage* Cards=Storage.Get();
     ULDChoicesPanel* Tray=Choices.Get();
     const FCard* Held=SelectedCard();
-    if(Latest.bReadOnly&&ChangesBuild(Hit.Kind)){Tell(TEXT("当前只读"));return;}
+    // An empty-handed click on a row only opens its damage breakdown: the read-only page allows it.
+    if(Latest.bReadOnly&&ChangesBuild(Hit.Kind)&&!(Hit.Kind==EHit::Row&&!Held)){Tell(TEXT("当前只读"));return;}
     const bool bRestricted=Hit.Kind==EHit::Reroll||Hit.Kind==EHit::Skip||Hit.Kind==EHit::Toggle||Hit.Kind==EHit::Sell||Hit.Kind==EHit::Trade
         ||(Hit.Kind==EHit::Choice&&Tree.Kind==FTree::EKind::Delivery);
     if(bRestricted)
@@ -2309,8 +2323,13 @@ void ULDWorkshop::Click(const FHit& Hit,bool bRight)
         const FHost& Host=Ring.Hosts[Hit.Host];
         if(!Held)
         {
-            // Empty-handed: a locked slot names its rest; an open one explains itself on hover.
-            if(Host.bLocked){Tell(FString::Printf(TEXT("R%d 休息时解锁这个技能槽"),Host.UnlockRest));}
+            // Empty-handed: a locked slot names its rest; an attack skill opens or closes its damage breakdown.
+            if(Host.bLocked){Tell(FString::Printf(TEXT("R%d 休息时解锁这个技能槽"),Host.UnlockRest));return;}
+            if(Hit.Host!=0&&!Host.Active.IsNone()&&(BreakdownHost==Hit.Host||BreakdownOf(Hit.Host)))
+            {
+                BreakdownHost=BreakdownHost==Hit.Host?INDEX_NONE:Hit.Host;
+                LDWidgets::PlayCue(this,ELDAudioCue::UIChoose);
+            }
             return;
         }
         if(!Cards){return;}
@@ -3276,6 +3295,86 @@ void ULDWorkshop::PaintLeft(FPainter& P) const
             P.Text(bSkill?TEXT("还没装牌"):TEXT("没有被动牌"),FVector2D(X0,Y),Face(EFace::Regular,15.f,F),Glass::Dim,FVector2D(0.,.5));
         }
         P.Opacity=Saved;
+    }
+}
+
+const LDHUD::FDamageBreakdown* ULDWorkshop::BreakdownOf(int32 HostIndex) const
+{
+    if(!Ring.Hosts.IsValidIndex(HostIndex)||Ring.Hosts[HostIndex].Active.IsNone()||!Latest.Content||!View0.bValid){return nullptr;}
+    const uint64 Revision=Latest.Combat?Latest.Combat->Revision:0;
+    if(BreakdownMemoHost!=HostIndex||BreakdownMemoModel!=ModelSerial||BreakdownMemoRevision!=Revision)
+    {
+        BreakdownMemoHost=HostIndex;BreakdownMemoModel=ModelSerial;BreakdownMemoRevision=Revision;
+        BreakdownMemo=LDHUD::SkillDamageBreakdown(*Latest.Content,View0,Ring.Hosts[HostIndex].Active,LastingStats(),Latest.Combat);
+    }
+    return BreakdownMemo.bValid?&BreakdownMemo:nullptr;
+}
+
+void ULDWorkshop::PaintBreakdown(FPainter& P) const
+{
+    const FLayout& L=Layout;
+    const LDHUD::FDamageBreakdown* Open=L.Breakdown.bIsValid?BreakdownOf(BreakdownHost):nullptr;
+    if(!Open){return;}
+    const float U=L.U,F=L.F;
+    const FBox2D Box=L.Breakdown;
+    const float X0=float(Box.Min.X)+ContentX*U,X1=float(Box.Max.X)-14.f*U;
+    float Y=float(Box.Min.Y)+BreakdownPad*U;
+    P.Stroke({FVector2D(X0,Y),FVector2D(X1,Y)},1.f*U,Glass::Ice.CopyWithNewOpacity(.15f));
+    Y+=BreakdownTitle*.5f*U;
+    P.Text(TEXT("理论最高伤害"),FVector2D(X0,Y),Face(EFace::Regular,16.f,F),Glass::Mist,FVector2D(0.,.5));
+    P.Text(LDHUD::DamageText(Open->TotalP2),FVector2D(X1,Y),Face(EFace::Figure,30.f,F),Glass::Ice,FVector2D(1.,.5));
+    Y+=BreakdownTitle*.5f*U;
+    // One fixed colour per source: the skill neutral, the card term blue, 全押 orange, every other card its own.
+    static const FLinearColor Palette[]={FLinearColor(FColor(0xA7,0x8B,0xFA)),FLinearColor(FColor(0x2D,0xD4,0xBF)),
+        FLinearColor(FColor(0xFA,0xCC,0x15)),FLinearColor(FColor(0xF4,0x72,0xB6)),FLinearColor(FColor(0x4A,0xDE,0x80)),
+        FLinearColor(FColor(0x7D,0xD3,0xFC))};
+    TArray<FLinearColor> Inks;
+    int32 Next=0;
+    for(const LDHUD::FBreakdownRow& Row:Open->Rows)
+    {
+        Inks.Add(Row.Kind==LDHUD::EBreakdownKind::Skill?FLinearColor(FColor(0xCB,0xD2,0xD9))
+            :Row.Kind==LDHUD::EBreakdownKind::CardTerm?FLinearColor(FColor(0x4A,0x9B,0xF0))
+            :Row.Kind==LDHUD::EBreakdownKind::Range?Glass::Dim
+            :Row.Card==FName(TEXT("build_all_in"))?Glass::Ember:Palette[Next++%UE_ARRAY_COUNT(Palette)]);
+    }
+    // The bar: each positive part its share of the width.
+    double Sum=0.;
+    for(const LDHUD::FBreakdownRow& Row:Open->Rows){if(Row.Kind!=LDHUD::EBreakdownKind::Range&&Row.AmountP2>0){Sum+=double(Row.AmountP2);}}
+    float X=X0;
+    for(int32 Index=0;Index<Open->Rows.Num()&&Sum>0.;++Index)
+    {
+        const LDHUD::FBreakdownRow& Row=Open->Rows[Index];
+        if(Row.Kind==LDHUD::EBreakdownKind::Range||Row.AmountP2<=0){continue;}
+        const float W=float(double(X1-X0)*double(Row.AmountP2)/Sum);
+        P.Fill(RectOf(FBox2D(FVector2D(X,Y),FVector2D(X+W,Y+BreakdownBar*U))),Inks[Index]);
+        X+=W;
+    }
+    Y+=(BreakdownBar+BreakdownGap)*U;
+    const auto Factor=[](int64 Bp)
+    {
+        FString Text=FString::Printf(TEXT("%.2f"),double(Bp)/10000.);
+        while(Text.EndsWith(TEXT("0"))){Text.LeftChopInline(1);}
+        if(Text.EndsWith(TEXT("."))){Text.LeftChopInline(1);}
+        return TEXT("×")+Text;
+    };
+    const FSlateFontInfo NameFont=Face(EFace::Regular,15.f,F),AmountFont=Face(EFace::Figure,18.f,F),DetailFont=Face(EFace::Regular,13.f,F);
+    const float AmountX=X0+BreakdownAmount*U,DetailX=AmountX+12.f*U;
+    for(int32 Index=0;Index<Open->Rows.Num();++Index)
+    {
+        const LDHUD::FBreakdownRow& Row=Open->Rows[Index];
+        const float Mid=Y+BreakdownLine*.5f*U;
+        P.Fill(RectOf(FBox2D(FVector2D(X0,Mid-5.f*U),FVector2D(X0+10.f*U,Mid+5.f*U))),Inks[Index]);
+        FString Name=Row.Name;
+        if(Row.Kind==LDHUD::EBreakdownKind::Multiplier){Name+=TEXT(" ")+Factor(Row.FactorBp);}
+        else if(Row.Kind==LDHUD::EBreakdownKind::Range){Name+=TEXT(" ×1–")+Factor(Row.FactorBp).RightChop(1);}
+        P.Text(OneLine(Name,NameFont,AmountX-X0-110.f*U),FVector2D(X0+18.f*U,Mid),NameFont,Glass::Ice,FVector2D(0.,.5));
+        if(Row.Kind!=LDHUD::EBreakdownKind::Range)
+        {
+            const FString Amount=Row.AmountP2<0?TEXT("-")+LDHUD::DamageText(-Row.AmountP2):TEXT("+")+LDHUD::DamageText(Row.AmountP2);
+            P.Text(Amount,FVector2D(AmountX,Mid),AmountFont,Inks[Index],FVector2D(1.,.5));
+        }
+        if(!Row.Detail.IsEmpty()){P.Text(OneLine(Row.Detail,DetailFont,X1-DetailX),FVector2D(DetailX,Mid),DetailFont,Glass::Dim,FVector2D(0.,.5));}
+        Y+=BreakdownLine*U;
     }
 }
 
@@ -4503,7 +4602,7 @@ int32 ULDWorkshop::NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,
         {
             FPainter P(Elements,LeftWing,Next);
             P.Opacity=Open;
-            PaintLeft(P);PaintStats(P);PaintInstalled(P);
+            PaintLeft(P);PaintBreakdown(P);PaintStats(P);PaintInstalled(P);
             P.Flush();Next=P.Layer;
         }
         {

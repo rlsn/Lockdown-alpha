@@ -3697,6 +3697,253 @@ LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions
     Out.bKnown=true;
     return Out;
 }
+LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Build,
+    FName Active,const FCardStats& Stats,const FLDCombatOwnerView* Combat)
+{
+    FDamageBreakdown Out;
+    const FLDDemoAbilityDefinition* Ability=CraftedAbility(&Content,Active);
+    if(!Ability||!Build.bValid||IsNonAttack(Build,Active)){return Out;}
+    const TArray<FName> Cards=InstalledBuildCards(Build,Active,&Content);
+    const TArray<ELDDemoElement> Elements=InstalledBuildElements(Build,Active,&Content);
+    const TOptional<FLDProjectedAttributes> Final=HudFinalOf(Stats);
+    FCardStats Plain=Stats;Plain.DamageFactorBp=10000;
+    const FLDDemoContentParameters& P=Content.Parameters;
+    // The damage of one release with these cards (no release growth, no factor) and its compiled package.
+    const auto Raw=[&](TConstArrayView<FName> With,TConstArrayView<ELDDemoElement> WithElements,int64* OutPackageBp=nullptr)->int64
+    {
+        const FCraftTerms Terms=CraftTerms(Content,*Ability,Stats.Level,With,false,Final.GetPtrOrNull(),nullptr,WithElements);
+        if(OutPackageBp){*OutPackageBp=Terms.bValid?Terms.PackageBp:10000;}
+        return Terms.bValid?HudCraftNumbers(Terms,Plain).DamageP2:0;
+    };
+    // CARDS.SkillScale*: one term per distinct card by its stat (LDCombatSourceRules::CardScaleTermP2), under the package.
+    struct FStatPart{ELDMilestoneStat Stat;int32 Count=0;int64 P2=0;};
+    const auto Term=[&](TConstArrayView<FName> With,int64 PackageBp,TArray<FStatPart>* Parts=nullptr)->int64
+    {
+        if(!Final.IsSet()){return 0;}
+        TArray<FName,TInlineAllocator<8>> Seen;
+        int64 Sum=0;
+        for(const FName Card:With)
+        {
+            if(Seen.Contains(Card)){continue;}
+            Seen.Add(Card);
+            const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Card);
+            ELDMilestoneStat Stat=ELDMilestoneStat::Count;
+            if(!Definition||!LDMilestones::StatOf(Definition->GetStat(),Stat)){continue;}
+            const int64 Part=LDCombatSourceRules::CardStatTermP2(Final.GetValue(),P,Stat,false);
+            Sum+=Part;
+            if(Parts)
+            {
+                FStatPart* Into=Parts->FindByPredicate([Stat](const FStatPart& Each){return Each.Stat==Stat;});
+                if(!Into){Into=&Parts->Add_GetRef({Stat});}
+                ++Into->Count;Into->P2+=Part;
+            }
+        }
+        return Sum/10000*PackageBp+Sum%10000*PackageBp/10000;
+    };
+    int64 PackageBp=10000;
+    const int64 Whole=Raw(Cards,Elements,&PackageBp);
+    if(Whole<=0){return Out;}
+    const auto Name=[&Content](FName Id){return ContentName(&Content,Id.ToString());};
+    const auto AddRow=[&Out](EBreakdownKind Kind,FName Card,const FString& RowName,int64 FactorBp,int64 AmountP2,const FString& Detail)
+    {Out.Rows.Add({Kind,Card,RowName,FactorBp,AmountP2,Detail});};
+    // (1) the skill's own row.
+    const int64 Own=Raw({},{});
+    {
+        FString Detail;
+        for(const FLDDemoEffectDefinition& Effect:Ability->Values.Effects)
+        {if(Effect.GetOp()==ELDDemoEffectOp::Damage){Detail=HudScaling(Effect);break;}}
+        if(Stats.Level>1){Detail+=FString::Printf(TEXT("，%d 级成长"),int32(Stats.Level));}
+        AddRow(EBreakdownKind::Skill,NAME_None,TEXT("技能本体"),10000,Own,Detail);
+    }
+    // (2) the card term, split by stat.
+    TArray<FStatPart> Parts;
+    const int64 CardTerm=Term(Cards,PackageBp,&Parts);
+    int32 Distinct=0;
+    {
+        TArray<FName,TInlineAllocator<8>> Seen;
+        for(const FName Card:Cards){if(!Seen.Contains(Card)){Seen.Add(Card);++Distinct;}}
+    }
+    if(CardTerm>0)
+    {
+        TArray<FString> Split;
+        for(const FStatPart& Part:Parts)
+        {
+            const TCHAR* StatName=Part.Stat==ELDMilestoneStat::Strength?TEXT("力气"):Part.Stat==ELDMilestoneStat::Brains?TEXT("脑子")
+                :Part.Stat==ELDMilestoneStat::Physique?TEXT("体格"):Part.Stat==ELDMilestoneStat::ThickSkin?TEXT("皮厚"):TEXT("灵活");
+            if(Part.P2>0){Split.Add(FString::Printf(TEXT("%s牌 %d 张 +%lld"),StatName,Part.Count,HudWholePoints(Part.P2,true)));}
+        }
+        AddRow(EBreakdownKind::CardTerm,NAME_None,FString::Printf(TEXT("卡牌加成 · %d 张"),Distinct),10000,CardTerm,FString::Join(Split,TEXT("  ")));
+    }
+    // (3) each card's own damage row: what the build loses without it (its card term set aside); the rest of what cards change
+    // goes to the last of them, or to one row of its own.
+    {
+        const int64 Rest=Whole-Own-CardTerm;
+        int64 Given=0;
+        int32 Last=INDEX_NONE;
+        TArray<FName,TInlineAllocator<8>> Seen;
+        for(const FName Card:Cards)
+        {
+            if(Seen.Contains(Card)){continue;}
+            Seen.Add(Card);
+            const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Card);
+            const bool bAdds=Definition&&Definition->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+            {
+                const ELDDemoEffectOp Op=Effect.GetOp();
+                return Op==ELDDemoEffectOp::Damage||Op==ELDDemoEffectOp::HpDamage||Op==ELDDemoEffectOp::ShieldDamage
+                    ||(Op==ELDDemoEffectOp::StatScale&&ELDSkillScaleTerm(Effect.ScaleTerm)==ELDSkillScaleTerm::Damage);
+            });
+            if(!bAdds){continue;}
+            TArray<FName> Without;TArray<ELDDemoElement> WithoutElements;
+            for(int32 Index=0;Index<Cards.Num();++Index)
+            {if(Cards[Index]!=Card){Without.Add(Cards[Index]);WithoutElements.Add(Elements.IsValidIndex(Index)?Elements[Index]:ELDDemoElement::None);}}
+            int64 WithoutPackage=10000;
+            const int64 Less=Raw(Without,WithoutElements,&WithoutPackage);
+            const int64 Delta=(Whole-CardTerm)-(Less-Term(Without,WithoutPackage));
+            Given+=Delta;
+            Last=Out.Rows.Num();
+            AddRow(EBreakdownKind::CardDamage,Card,Name(Card),10000,Delta,FString());
+        }
+        if(Rest!=Given)
+        {
+            if(Last!=INDEX_NONE){Out.Rows[Last].AmountP2+=Rest-Given;}
+            else{AddRow(EBreakdownKind::CardDamage,NAME_None,TEXT("其他牌"),10000,Rest-Given,FString());}
+        }
+    }
+    // The multipliers, each at the largest value this build reaches by its own rules.
+    struct FFactorRow{EBreakdownKind Kind;FName Card;int64 FactorBp;FString Detail;};
+    TArray<FFactorRow> Factors;
+    const auto CardWith=[&](ELDDemoEffectOp Op)->FName
+    {
+        for(const FName Card:Cards)
+        {
+            const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Card);
+            if(Definition&&Definition->Effects.ContainsByPredicate([Op](const FLDDemoEffectDefinition& Effect){return Effect.GetOp()==Op;})){return Card;}
+        }
+        return NAME_None;
+    };
+    // Release growth (LDCombatSourceRules::ReleaseGrowth): all_in paying the whole momentum bar, charge, low_hp_amp at the
+    // lowest health, tally due.
+    LDCombatSourceRules::FLDReleaseGrowthInput Release;
+    Release.bAllIn=true;Release.bCharge=true;Release.bTallyDue=true;
+    const int64 MaxMomentumP2=Combat&&Combat->MaxMomentumP2>0?Combat->MaxMomentumP2:Ability->Values.MomentumCostP2;
+    Release.PaidP2=FMath::Max(MaxMomentumP2,Ability->Values.MomentumCostP2);
+    Release.MaxHpP2=FMath::Max<int64>(Stats.MaxHPP2,100);Release.HpP2=1;
+    const FCraftTerms Grown=CraftTerms(Content,*Ability,Stats.Level,Cards,false,Final.GetPtrOrNull(),&Release,Elements);
+    if(!Grown.bValid){return Out;}
+    LDCombatSourceRules::FLDReleaseGrowthInput NoTally=Release;NoTally.bTallyDue=false;
+    const FCraftTerms Untallied=CraftTerms(Content,*Ability,Stats.Level,Cards,false,Final.GetPtrOrNull(),&NoTally,Elements);
+    if(Grown.AllInBp!=10000)
+    {Factors.Add({EBreakdownKind::Multiplier,CardWith(ELDDemoEffectOp::AllIn),Grown.AllInBp,FString::Printf(TEXT("劲满 %lld 时"),HudWholePoints(Release.PaidP2,false))});}
+    if(Grown.ChargeBp!=10000){Factors.Add({EBreakdownKind::Multiplier,CardWith(ELDDemoEffectOp::Charge),Grown.ChargeBp,TEXT("蓄满时")});}
+    if(Untallied.bValid&&Untallied.AmpBp!=10000)
+    {Factors.Add({EBreakdownKind::Multiplier,CardWith(ELDDemoEffectOp::LowHpAmp),Untallied.AmpBp,TEXT("生命见底时")});}
+    if(Untallied.bValid&&Untallied.AmpBp>0&&Grown.AmpBp!=Untallied.AmpBp)
+    {Factors.Add({EBreakdownKind::Multiplier,CardWith(ELDDemoEffectOp::TallyDouble),Grown.AmpBp*10000/Untallied.AmpBp,TEXT("记满一轮时")});}
+    // A skill crit card (stat_scale crit or always crit) lets its hits crit.
+    const bool bCrits=Cards.ContainsByPredicate([&Content](FName Card)
+    {
+        const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Card);
+        return Definition&&Definition->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
+        {return (Effect.GetOp()==ELDDemoEffectOp::StatScale&&ELDSkillScaleTerm(Effect.ScaleTerm)==ELDSkillScaleTerm::Crit)||Effect.bAlwaysCrit;});
+    });
+    const int64 CritBp=bCrits&&P.CritMultiplierBp>10000?P.CritMultiplierBp:10000;
+    if(CritBp!=10000){Factors.Add({EBreakdownKind::Multiplier,CardWith(ELDDemoEffectOp::StatScale),CritBp,TEXT("暴击时")});}
+    // The damage factors (ALDCombatDirector::ReleaseFactors and HitFactors), one per card, capped together.
+    TArray<FLDDamageFactor> Keyed;
+    const FLDCombatEntryView* Entry=Combat?Combat->Entries.FindByPredicate([Active](const FLDCombatEntryView& Each){return Each.DefinitionId==Active;}):nullptr;
+    const auto SlotKey=[](uint8 Slot){return FString(Slot==0?TEXT("Q"):Slot==1?TEXT("W"):TEXT("E"));};
+    int32 Others=0;
+    for(const FLDActiveSlotView& Slot:Build.Actives){Others+=!Slot.DefinitionId.IsNone()&&Slot.DefinitionId!=Active?1:0;}
+    TArray<FName,TInlineAllocator<8>> Done;
+    for(const FLDCardInstanceView& Instance:Build.Cards)
+    {
+        if(!Instance.IsInstalled()){continue;}
+        const FLDDemoCardDefinition* Definition=CardDefinitionOf(&Content,Instance.DefinitionId);
+        if(!Definition){continue;}
+        const bool bHere=Instance.Target.Kind==ELDCardTargetKind::Skill&&Instance.Target.Active==Active;
+        const bool bOther=Instance.Target.Kind==ELDCardTargetKind::Skill&&!bHere;
+        const FLDActiveSlotView* Host=bOther?Build.Actives.FindByPredicate([&Instance](const FLDActiveSlotView& Each){return Each.DefinitionId==Instance.Target.Active;}):nullptr;
+        for(const FLDDemoEffectDefinition& Effect:Definition->Effects)
+        {
+            int64 Bp=0;FString Detail;
+            switch(Effect.GetOp())
+            {
+            case ELDDemoEffectOp::SkillGrowth:
+                if(!bHere){break;}
+                if(Entry){const int32 At=Entry->FactorKeys.Find(Instance.DefinitionId);Bp=At==INDEX_NONE?0:Entry->FactorBps[At];}
+                Detail=Effect.RatioBp>0?FString::Printf(TEXT("已叠 %lld 层，每层 +%s"),Bp/Effect.RatioBp,*HudPercent(Effect.RatioBp)):FString();
+                if(Done.Contains(Instance.DefinitionId)){Bp=0;}
+                break;
+            case ELDDemoEffectOp::SkillDamageFactor:
+                if(bHere){Bp=Effect.RatioBp;}
+                break;
+            case ELDDemoEffectOp::RecentCastAmp:
+                if(bHere&&Others>0){Bp=Effect.RatioBp*Others;Detail=FString::Printf(TEXT("%s内放过另外 %d 个技能"),*HudSeconds(Effect.IntervalMs),Others);}
+                break;
+            case ELDDemoEffectOp::ProjectileFlightAmp:
+                if(bHere&&Effect.RatioBp>0)
+                {
+                    Bp=Effect.SecondaryRatioBp;
+                    const double StepCm=Effect.DistanceCm.Denominator>0?double(Effect.DistanceCm.Numerator)/double(Effect.DistanceCm.Denominator):0.;
+                    Detail=FString::Printf(TEXT("飞满 %s 米"),*HudMeters(StepCm*double((Effect.SecondaryRatioBp+Effect.RatioBp-1)/Effect.RatioBp)));
+                }
+                break;
+            case ELDDemoEffectOp::IdleCharge:
+                Bp=Effect.RatioBp*Effect.Count;
+                Detail=FString::Printf(TEXT("%s没出手"),*HudSeconds(Effect.IntervalMs*Effect.Count));
+                break;
+            case ELDDemoEffectOp::SetupMark:
+                if(Host){Bp=Effect.RatioBp;Detail=FString::Printf(TEXT("目标带 %s 的标记时"),*SlotKey(Host->Slot));}
+                break;
+            case ELDDemoEffectOp::Juggle:
+                if(Host){Bp=Effect.RatioBp;Detail=FString::Printf(TEXT("目标被 %s 击飞、还在空中时"),*SlotKey(Host->Slot));}
+                break;
+            default: break;
+            }
+            if(Bp<=0){continue;}
+            Keyed.Add({Instance.DefinitionId,Bp});
+            FFactorRow* Same=Factors.FindByPredicate([&Instance](const FFactorRow& Each){return Each.Kind==EBreakdownKind::Multiplier&&Each.Card==Instance.DefinitionId;});
+            if(Same&&Effect.GetOp()!=ELDDemoEffectOp::SkillGrowth){Same->FactorBp+=Bp;}
+            else{Factors.Add({EBreakdownKind::Multiplier,Instance.DefinitionId,10000+Bp,Detail});}
+        }
+        Done.Add(Instance.DefinitionId);
+    }
+    int64 FactorBp=10000;bool bCapped=false;FString FactorError;
+    if(!LDTactical::DamageFactorProduct(Keyed,P.DamageFactorTechCapBp,FactorBp,bCapped,FactorError)){FactorBp=10000;}
+    // Shatter hangs on the target alone: a build that applies both shock and chill shows its span, adding nothing.
+    const auto Applies=[&](ELDDemoEffectOp Op)
+    {
+        for(const FLDCardInstanceView& Instance:Build.Cards)
+        {
+            const FLDDemoCardDefinition* Definition=Instance.IsInstalled()?CardDefinitionOf(&Content,Instance.DefinitionId):nullptr;
+            if(Definition&&Definition->Effects.ContainsByPredicate([Op](const FLDDemoEffectDefinition& Effect){return Effect.GetOp()==Op;})){return true;}
+        }
+        return false;
+    };
+    // The exact total: the compiled release with that growth, the capped factor product, the crit.
+    FCardStats At=Plain;At.DamageFactorBp=FactorBp;
+    int64 Total=HudCraftNumbers(Grown,At).DamageP2;
+    if(CritBp!=10000){Total=Total/10000*CritBp+Total%10000*CritBp/10000;}
+    // The waterfall: each multiplier adds the running total times its factor less one; the last takes the rounding.
+    int64 Running=Whole;
+    for(const FFactorRow& Factor:Factors)
+    {
+        const int64 Next=Running/10000*Factor.FactorBp+Running%10000*Factor.FactorBp/10000;
+        const FName Card=Factor.Card;
+        AddRow(Factor.Kind,Card,Card.IsNone()?FString():Name(Card),Factor.FactorBp,Next-Running,Factor.Detail);
+        Running=Next;
+    }
+    if(Running!=Total)
+    {
+        if(Out.Rows.Last().Kind==EBreakdownKind::Multiplier){Out.Rows.Last().AmountP2+=Total-Running;}
+        else{Total=Running;}
+    }
+    if(Applies(ELDDemoEffectOp::Electrify)&&Applies(ELDDemoEffectOp::Chill)&&P.Elements.ShatterSkillDamageBp>0)
+    {AddRow(EBreakdownKind::Range,NAME_None,TEXT("碎冰"),10000+P.Elements.ShatterSkillDamageBp,0,TEXT("目标碎冰时"));}
+    Out.TotalP2=Total;
+    Out.bValid=true;
+    return Out;
+}
 FString LDHUD::CraftFitText(ECraftFit Fit)
 {
     switch(Fit)

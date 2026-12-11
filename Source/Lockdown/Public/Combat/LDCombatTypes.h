@@ -470,6 +470,9 @@ struct FLDCombatEntryView
     // A learned Q/W/E as it would release now: the product of its card damage factors (K09/K12/K16/K17/K18 and an armed
     // K05; 10000 = none) and the cooldown its next release would issue after haste and cards (0 when unknown).
     UPROPERTY() int64 DamageFactorBp=10000;
+    // The same factors one per card (FactorKeys[i] the card, FactorBps[i] its summed bp), for the build page's breakdown.
+    UPROPERTY() TArray<FName> FactorKeys;
+    UPROPERTY() TArray<int64> FactorBps;
     UPROPERTY() int64 NextCooldownMs=0;
     UPROPERTY() FGuid IssuedCooldownId;              // persistent cooldown identity; owner view only
     UPROPERTY() int64 ReadyAtMs=0;                   // persistent track end; <= now means ready

@@ -4358,6 +4358,59 @@ bool FLDHUDPermanentNumbersTest::RunTest(const FString& Parameters)
 // the package exactly as the authority does (LDCombatSourceRules::ReleaseGrowth / ApplyReleaseGrowth), the shown damage is
 // the damage evaluator's raw hit with that package, and the Alt panel breaks it into base, attribute shares, the card factor
 // and each growth. A formula line only ever breaks between terms, so a figure like "(150)" never stands alone.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDSkillBreakdownTest,"Lockdown.Rules.HUDSkillBreakdown",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FLDHUDSkillBreakdownTest::RunTest(const FString& Parameters)
+{
+    // The rules fixture registers no display text: row names fall back to the stable ids.
+    AddExpectedMessage(TEXT("LD_HUD_DISPLAY_TEXT_MISSING"),ELogVerbosity::Error,EAutomationExpectedMessageFlags::Contains,0,false);
+    TSharedPtr<const FLDDemoContentSnapshot> Catalog;
+    if(!LDTestApprovedFixture::Read(*this,Catalog)){return false;}
+    const FLDDemoContentDefinitions& Content=Catalog->Get();
+    const FName SkillId(TEXT("craft_q_targeted"));
+    const FLDDemoAbilityDefinition* Ability=Content.Abilities.FindByPredicate([](const FLDDemoAbilityDefinition& Each){return Each.Id==TEXT("craft_q_targeted");});
+    if(!TestNotNull(TEXT("The catalog has the targeted Q"),Ability)){return false;}
+    FLDProgressionView Build;Build.bValid=true;Build.Generation=1;Build.Life=1;Build.Level=8;
+    FLDActiveSlotView SlotQ;SlotQ.Slot=0;SlotQ.DefinitionId=SkillId;Build.Actives={SlotQ};
+    uint16 Serial=1;
+    const auto Install=[&Build,&Serial,SkillId](const TCHAR* Card)
+    {
+        FLDCardInstanceView Each;Each.Serial=Serial++;Each.DefinitionId=Card;Each.Target.Kind=ELDCardTargetKind::Skill;Each.Target.Active=SkillId;
+        Build.Cards.Add(Each);
+    };
+    Install(TEXT("build_heavy"));Install(TEXT("build_heavy"));
+    FLDCombatOwnerView Own;Own.Generation=1;Own.Life=1;Own.bHasBody=true;Own.HPP2=200000;Own.MaxHPP2=200000;Own.MomentumP2=5000;Own.MaxMomentumP2=10000;
+    const auto Attribute=[](ELDProjectedAttribute Which,int64 Whole)
+    {FLDCombatAttributeRowView Row;Row.Attribute=uint8(Which);Row.Final.Numerator=Whole;Row.Final.Denominator=1;return Row;};
+    Own.Attributes={Attribute(ELDProjectedAttribute::AD,180),Attribute(ELDProjectedAttribute::AP,140),Attribute(ELDProjectedAttribute::MaxHP,2000)};
+    const LDHUD::FCardStats Stats=LDHUD::CardStatsOf(Build.Level,Own.Attributes,&Content.Parameters);
+    const auto RowsSum=[](const LDHUD::FDamageBreakdown& Shown)
+    {int64 Sum=0;for(const LDHUD::FBreakdownRow& Row:Shown.Rows){Sum+=Row.Kind==LDHUD::EBreakdownKind::Range?0:Row.AmountP2;}return Sum;};
+    // Without a conditional multiplier the total is the compiled release's damage, and the rows add up to it.
+    const LDHUD::FDamageBreakdown Plain=LDHUD::SkillDamageBreakdown(Content,Build,SkillId,Stats,&Own);
+    if(!TestTrue(TEXT("A damaging skill has a breakdown"),Plain.bValid&&Plain.TotalP2>0)){return false;}
+    const TArray<FName> Cards=LDHUD::InstalledBuildCards(Build,SkillId,&Content);
+    const int64 Compiled=LDHUD::CraftDescription(Content,*Ability,Stats,Cards).Numbers.DamageP2;
+    TestEqual(TEXT("Without conditional multipliers the total is the compiled release's damage"),Plain.TotalP2,Compiled);
+    TestEqual(TEXT("The rows add up to the total"),RowsSum(Plain),Plain.TotalP2);
+    TestTrue(TEXT("The skill row leads and the card term follows"),Plain.Rows.Num()>=2&&Plain.Rows[0].Kind==LDHUD::EBreakdownKind::Skill
+        &&Plain.Rows[1].Kind==LDHUD::EBreakdownKind::CardTerm&&Plain.Rows[1].AmountP2>0);
+    TestFalse(TEXT("No multiplier row without a multiplier card"),Plain.Rows.ContainsByPredicate([](const LDHUD::FBreakdownRow& Row)
+        {return Row.Kind==LDHUD::EBreakdownKind::Multiplier;}));
+    // all_in on a full momentum bar and practice's current stacks multiply it; the rows still add up to the total.
+    Install(TEXT("build_all_in"));Install(TEXT("card_practice"));
+    FLDCombatEntryView Entry;Entry.DefinitionId=SkillId;Entry.FactorKeys={FName(TEXT("card_practice"))};Entry.FactorBps={6600};
+    Own.Entries={Entry};
+    const LDHUD::FDamageBreakdown Grown=LDHUD::SkillDamageBreakdown(Content,Build,SkillId,Stats,&Own);
+    if(!TestTrue(TEXT("The multiplied build has a breakdown"),Grown.bValid)){return false;}
+    TestEqual(TEXT("The multiplied rows add up to the total"),RowsSum(Grown),Grown.TotalP2);
+    const LDHUD::FBreakdownRow* Practice=Grown.Rows.FindByPredicate([](const LDHUD::FBreakdownRow& Row){return Row.Card==FName(TEXT("card_practice"));});
+    TestTrue(TEXT("Practice multiplies at its current stacks"),Practice&&Practice->Kind==LDHUD::EBreakdownKind::Multiplier&&Practice->FactorBp==16600
+        &&Practice->AmountP2>0);
+    const LDHUD::FBreakdownRow* AllIn=Grown.Rows.FindByPredicate([](const LDHUD::FBreakdownRow& Row){return Row.Card==FName(TEXT("build_all_in"));});
+    TestTrue(TEXT("all_in multiplies at a full momentum bar"),AllIn&&AllIn->FactorBp>10000&&AllIn->AmountP2>0);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDHUDReleaseFormulaTest,"Lockdown.Rules.HUDReleaseFormula",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
 {

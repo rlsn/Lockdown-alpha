@@ -20,6 +20,7 @@
 #include "UI/LDStatBar.h"
 #include "UI/LDUIRoot.h"
 #include "UI/LDWorkshop.h"
+#include "Development/LDBreakoutPresets.h"
 #include "Combat/LDCombatElements.h"
 #include "UnrealClient.h"
 
@@ -310,6 +311,22 @@ public:
             Check(World->IsPaused(),TEXT("The menu of a one-human room pauses the match"));
             if(PC->RootUI&&PC->RootUI->IsMenuOpen()){PC->RootUI->ToggleMenu();}
             Check(!World->IsPaused(),TEXT("Closing the menu resumes the match"));
+            // Last (it resets the build): a breakout sample's max-level build, the page open with Q's damage breakdown.
+            if(LDBreakoutPresets::All().IsEmpty()){return Finish();}
+            Dev(*PC,ELDDevTestOp::ApplyBreakoutPreset,0,FName(LDBreakoutPresets::All()[0].Id));
+            Stage=12;Step=0;At=Now;return true;
+        case 12:
+            if(Now-At<3.){return true;}
+            Open(*PC,true);
+            Stage=13;Step=0;Shot=0;Due=Now+1.;
+            Plan.Reset();
+            {
+                FShot& Breakdown=Plan.AddDefaulted_GetRef();Breakdown.Name=TEXT("Page_Breakdown_1920x1080.png");
+                Breakdown.Setup=[](ALDPlayerController&,ULDWorkshop& Page){Page.ProbeClick(EHit::Row,1,INDEX_NONE);};
+            }
+            return true;
+        case 13:
+            if(RunPlan(*PC,Now)){return true;}
             return Finish();
         default: return Finish();
         }
