@@ -147,6 +147,8 @@ public:
     // A generated system bound to nothing (a fall's knockout plays out after the body is gone), stopped after Seconds.
     UNiagaraComponent* PlayFree(LDSliceVfx::ESystem System, const FVector& Start, const FVector& End, const FLinearColor& Tint, float Width,
         float Seconds, const LDSliceVfx::FLook& Look);
+    // Apply the gameplay presentation size around the current fog or freeze layer origin.
+    static void ApplyFogAndFreezeVisualSize(UNiagaraComponent& Effect);
     // The event's editable Niagara layers all start at the same world-space point in this frame.
     void PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const FVector& Chest);
     void PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At, USceneComponent* Anchor = nullptr,
@@ -184,7 +186,8 @@ public:
     // Elements: a crafted flight's (FLDObservedProjectileView::Elements); its main element inks the designed look.
     UNiagaraComponent* ShowEffect(USceneComponent& Owner, UNiagaraComponent* Existing, ELDObservedProjectileLook Look,
         float RadiusCm, const FRotator& Heading, uint8 Elements = 0);
-    UNiagaraSystem* GetSkillProjectileFlight() const;
+    static UNiagaraSystem* GetSkillProjectileFlight();
+    static double GetSkillProjectileSpeedCmPerSec();
     UNiagaraSystem* GetBurstSystem() const { EnsureLoaded(); return BurstSystem; }
     UNiagaraSystem* GetZoneSystem() const { EnsureLoaded(); return ZoneSystem; }
     void ClearFor(const ULDHumanoidVisualComponent& Source);

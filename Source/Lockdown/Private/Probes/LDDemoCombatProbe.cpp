@@ -6,6 +6,7 @@
 #include "Vision/LDVisionDirector.h"
 #include "Character/LDHumanoidVisualComponent.h"
 #include "Character/LDCharacter.h"
+#include "Character/LDImpactFx.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Combat/LDCombatCues.h"
@@ -134,6 +135,13 @@ constexpr double CombatProbeQueueWalkSeconds = 40.0;
 constexpr double CombatProbeSkillSeconds = 3.0;
 // The bolt capture waits until the drawn flight is this far from Client1's feet, clear of its cast orb.
 constexpr double CombatProbeFlightClearCm = 120.0;
+
+bool IsVisibleSkillFlight(const UNiagaraComponent* Effect)
+{
+    if (!Effect || !Effect->IsActive() || !Effect->IsVisible() || !Effect->GetAsset()) { return false; }
+    return Effect->GetAsset()->GetFName() == TEXT("NS_Perfect_Projectile1");
+}
+
 // Control feel: the body has moved once it left its order's starting point by this much; the Host cruises this long
 // at full speed and needs this much walk left before its measured S.
 constexpr double CombatProbeFeelMovedCm = 2.0;
@@ -593,12 +601,12 @@ public:
         if (!bFanPlaced) { return true; }
         for (TActorIterator<ALDObservedProjectileProxy> It(Current); It; ++It)
         {
-            if (It->IsHidden()) { continue; }
+            if (It->IsHidden() || !It->ObservedHandle.IsValid()) { continue; }
             TInlineComponentArray<UNiagaraComponent*> Layers(*It);
             for (const auto* Layer : Layers)
             {
-                if (!Layer->IsActive() || !Layer->IsVisible() || !Layer->GetAsset() || Layer->GetAsset()->GetFName() != TEXT("NS_Perfect_Projectile1")) { continue; }
-                UE_LOG(LogLDTest, Log, TEXT("LD_FAN_DRAW round=%d frame=%llu handle=%s at=%s head=%s age=%.5f"), FanRound, GFrameCounter, *It->ObservedHandle.ToString(), *Layer->GetComponentLocation().ToString(), *It->GetActorLocation().ToString(), Layer->GetDesiredAge());
+                if (!LDDemoCombatScenario::IsVisibleSkillFlight(Layer)) { continue; }
+                UE_LOG(LogLDTest, Log, TEXT("LD_FAN_DRAW round=%d frame=%llu handle=%s at=%s head=%s age=%.5f asset=%s"), FanRound, GFrameCounter, *It->ObservedHandle.ToString(), *Layer->GetComponentLocation().ToString(), *It->GetActorLocation().ToString(), Layer->GetDesiredAge(), *Layer->GetAsset()->GetName());
             }
         }
         const auto LogPose = [this](FGuid Handle, const ULDHumanoidVisualComponent* Body)
@@ -621,6 +629,7 @@ public:
         const FVector Along = (ClientSite-HostSite).GetSafeNormal2D();
         const FVector Across(-Along.Y, Along.X, 0.);
         const FVector Middle = (ClientSite+HostSite)*.5;
+        // Cast beyond basic attack reach in the mutual volley, then stack opposing fans on one target.
         const double Gap = FanRound == 2 ? 135. : 480.;
         const FVector Site = IsHost() ? Middle : bSecond ? (FanRound == 2 ? Middle-Gap*Along : HostSite) : Middle+Gap*Along;
         const FString Prefix = FString::Printf(TEXT("Fan%d-"), FanRound);
@@ -632,7 +641,19 @@ public:
             if (!bPlaced || PC.OwnerState.ProtectedUntilMs > 0) { return true; }
             const auto* Entry = PC.CombatView.Entries.FindByPredicate([](const FLDCombatEntryView& Row) { return Row.Entry == ELDCombatEntry::Q; });
             if (bShoots && (!Entry || Now < FanNextCastAt)) { return true; }
-            UE_LOG(LogLDTest, Log, TEXT("LD_FAN_READY round=%d role=%s id=%s site=%s"), FanRound, *Role, *PC.OwnerState.ContenderId.ToString(), *Site.ToString());
+            const auto* Fx = PC.GetWorld()->GetSubsystem<ULDImpactFxSubsystem>();
+            UNiagaraSystem* System = Fx ? Fx->GetSkillProjectileFlight() : nullptr;
+            if (!System || !Entry) { return Fail(TEXT("Skills"), TEXT("Missing directional skill or authored Niagara system")); }
+            const FNiagaraVariable SpeedParam(FNiagaraTypeDefinition::GetFloatDef(),TEXT("User.ProjectileSpeedCmPerSec"));
+            float Override = 0.f;
+            if (FParse::Value(FCommandLine::Get(),TEXT("LDFanSpeed="),Override) && FanRound == 0)
+            {
+                if (Override <= 0.f || !System->GetExposedParameters().SetParameterValue(Override,SpeedParam))
+                { return Fail(TEXT("Skills"), TEXT("Could not apply process-local Niagara speed override")); }
+            }
+            const float Authored = System->GetExposedParameters().GetParameterValue<float>(SpeedParam);
+            UE_LOG(LogLDTest, Log, TEXT("LD_FAN_READY round=%d role=%s id=%s site=%s authored=%.6f basicrange=%.3f hudrange=%d"),
+                FanRound, *Role, *PC.OwnerState.ContenderId.ToString(), *Site.ToString(), Authored, PC.CombatView.AttackRangeCm, Entry->RangeCm);
             if (!Mark(Prefix+Role+TEXT(".json"))) { return Finish(); }
             if (!FanRound) { FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(AsShared(), &FLDDemoCombatProbe::SampleFanView)); }
             bFanPlaced = true;
@@ -2861,16 +2882,12 @@ public:
         {
             const FVector Drawn = It->GetActorLocation();
             const double ClearCm = FVector::Dist2D(Drawn, FVector(Unit->FeetCm));
-            if (It->IsHidden() || ClearCm < LDDemoCombatScenario::CombatProbeFlightClearCm) { continue; }
+            if (It->IsHidden() || !It->ObservedHandle.IsValid() || ClearCm < LDDemoCombatScenario::CombatProbeFlightClearCm) { continue; }
             TInlineComponentArray<UNiagaraComponent*> Effects(*It);
-            const bool bVisibleBolt = Effects.ContainsByPredicate([](const UNiagaraComponent* Effect)
-            {
-                return Effect->IsActive() && Effect->IsVisible() && Effect->GetAsset()
-                    && Effect->GetAsset()->GetFName() == TEXT("NS_Perfect_Projectile1");
-            });
-            if (!bVisibleBolt) { continue; }
-            Facts = FString::Printf(TEXT("flights=%d bolt_drawn_at=%s bolt_clear_of_client1_cm=%.0f system=NS_Perfect_Projectile1 "),
-                Frame->Projectiles.Num(), *Drawn.ToCompactString(), ClearCm) + SeenFacts(*Unit);
+            const auto* Bolt = Effects.FindByPredicate(LDDemoCombatScenario::IsVisibleSkillFlight);
+            if (!Bolt) { continue; }
+            Facts = FString::Printf(TEXT("flights=%d bolt_drawn_at=%s bolt_clear_of_client1_cm=%.0f system=%s "),
+                Frame->Projectiles.Num(), *Drawn.ToCompactString(), ClearCm, *(*Bolt)->GetAsset()->GetName()) + SeenFacts(*Unit);
             return true;
         }
         return false;

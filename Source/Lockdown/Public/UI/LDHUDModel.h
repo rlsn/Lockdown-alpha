@@ -863,7 +863,7 @@ namespace LDHUD
     LOCKDOWN_API FString StatLine(const FLDDemoStatBonus& Stat);
     // Empty for an op with no line of its own (its card's sentence states it); never an id or a placeholder.
     LOCKDOWN_API FString EffectLine(const FLDDemoEffectDefinition& Effect);
-    LOCKDOWN_API FString TargetLine(const FLDDemoTargetDefinition& Target);
+    LOCKDOWN_API FString TargetLine(const FLDDemoTargetDefinition& Target, TOptional<double> EffectiveRangeCm = {});
     // The momentum cost and cooldown line of an active's value set.
     LOCKDOWN_API FString CostLine(const FLDDemoAbilityValues& Values);
     // #198 growth panel: one active of the current offer, a pending blueprint or a learned slot, rendered for the owner's
@@ -1354,7 +1354,7 @@ namespace LDHUD
     LOCKDOWN_API FString DeliveryPlaceholderIcon(ELDDemoTargetMode Mode);
     // Stats: the owner's projected attributes (its threat tier weighs the release against them, as Combat does).
     LOCKDOWN_API FLDObservedCastView OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId,
-        const FCardStats& Stats);
+        const FCardStats& Stats,TOptional<double> EffectiveFlightRangeCm = {});
     // Card preview: what one build card (an offer's or a library copy) would do on each learned Q/W/E slot, before the player
     // tries. A slot that cannot take it says why: an empty slot, a fixed skill, then the server's install rule
     // (LDProgression::CheckInstall: a delivery that cannot carry its payload, the other target rules, host terms the card

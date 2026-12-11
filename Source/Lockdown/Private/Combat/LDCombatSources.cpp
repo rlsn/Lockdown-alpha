@@ -49,9 +49,8 @@ namespace LDCombatSourcesDetail
     double RationalValue(const FLDDemoRational& Value)
     { return Value.Denominator>0 ? double(Value.Numerator)/double(Value.Denominator) : 0.; }
 
-    int32 DisplayCm(const FLDDemoRational& Value)
+    int32 DisplayCm(double Cm)
     {
-        const double Cm=RationalValue(Value);
         return FMath::IsFinite(Cm) ? FMath::RoundToInt32(FMath::Clamp(Cm,0.,double(MAX_int32))) : 0;
     }
 
@@ -680,14 +679,15 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     const FLDDemoEffectDefinition* Dash=Target->Mode==ELDDemoTargetMode::DirectionDash
         ? Values->Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect) { return Effect.GetOp()==ELDDemoEffectOp::Dash; })
         : nullptr;
-    View.RangeCm=LDCombatSourcesDetail::DisplayCm(Dash ? Dash->DistanceCm : Target->RangeCm);
-    // The owner sees the cast reach this body has right now (a share of its extra attack range).
+    const FLDDemoRational& Reach=Dash ? Dash->DistanceCm : Target->RangeCm;
+    double RangeCm=LDCombatSourcesDetail::RationalValue(Reach);
     if (Body && Source.Kind!=ELDCombatSourceKind::Innate && !Dash)
     {
         FString RangeError;
-        double RangeCm=0;
-        if (CastRangeCm(*Body,*Target,RangeCm,RangeError)) { View.RangeCm=int32(FMath::RoundToDouble(RangeCm)); }
+        double LiveRangeCm=0.;
+        if (CastRangeCm(*Body,*Target,LiveRangeCm,RangeError)) { RangeCm=LiveRangeCm; }
     }
+    View.RangeCm=LDCombatSourcesDetail::DisplayCm(LDCombatSourceRules::FlightRangeCm(Target->Mode,*Values,RangeCm));
     FLDInnateDashTerms Innate;
     FString TermsError;
     if (Source.Kind==ELDCombatSourceKind::Innate)
@@ -697,7 +697,7 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
             View.Unavailable=ELDCombatReject::AuthorityDataUnavailable;
             return View;
         }
-        View.RangeCm=int32(FMath::RoundToDouble(double(LDCombatSourcesDetail::DisplayCm(Innate.DistanceCm))*double(Terms.DashScaleBp)/10000.));
+        View.RangeCm=int32(FMath::RoundToDouble(double(LDCombatSourcesDetail::DisplayCm(LDCombatSourcesDetail::RationalValue(Innate.DistanceCm)))*double(Terms.DashScaleBp)/10000.));
         View.MomentumCostP2=0;
     }
     if (const FLDCombatTrack* Track=TrackFor(Record,Entry))

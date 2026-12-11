@@ -2116,7 +2116,7 @@ void ALDVisionDirector::ReportCoverageWire(const FObserver& Observer) const
         Observer.CoverageDeltaBytes);
 }
 
-void ALDVisionDirector::RequestSkillFlightLaunchSample(int64 NowMs)
+void ALDVisionDirector::RequestSkillFlightSample(int64 NowMs)
 {
     if (!bActive || !bSampled || (NextSampleMs<=NowMs && NextPublishMs<=NowMs)) { return; }
     // PublishAuthority runs after combat on this boundary. Coalesce all simultaneous casts and let it apply its normal
@@ -2125,7 +2125,7 @@ void ALDVisionDirector::RequestSkillFlightLaunchSample(int64 NowMs)
     NextPublishMs=FMath::Min(NextPublishMs,NowMs);
 #if WITH_DEV_AUTOMATION_TESTS
     if (FParse::Param(FCommandLine::Get(),TEXT("LDFanDuel")))
-    { UE_LOG(LogLDNet,Log,TEXT("LD_FAN_RELEASE_SAMPLE t=%lld frame=%llu"),NowMs,GFrameCounter); }
+    { UE_LOG(LogLDNet,Log,TEXT("LD_FAN_FLIGHT_SAMPLE t=%lld frame=%llu"),NowMs,GFrameCounter); }
 #endif
 }
 

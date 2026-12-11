@@ -44,6 +44,7 @@ namespace LDObservation
     // 40 adds the directional skill flight look.
     // 41 distinguishes a flight already under way and one that outlives the authored pulse.
     constexpr uint32 Schema = 41;
+    constexpr double SkillFlightHeightAboveFeetCm = 126.895144;
     constexpr double SkillFlightCoreSpeedCmPerSecond = 9000.;
     constexpr double SkillFlightCoreLifetimeSeconds = .35;
     constexpr double SkillFlightEntryAgeSeconds = .05;

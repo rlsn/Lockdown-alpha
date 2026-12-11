@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "Core/LDLog.h"
 #include "Combat/LDCombatCues.h"
 #include "Character/LDCharacter.h"
@@ -210,8 +211,12 @@ bool ALDCombatDirector::AppendObservedAction(const ALDCharacter& Body, int64 Now
             const auto& Final=State->AttributeProjection.Final;
             const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(CastContent->Get().Parameters,GrowthLevelOf(*State),
                 Final.ADP2,Final.APP2,Final.ResistP2);
+            TOptional<double> CastReach;
+            double LiveReach=0.;
+            if (CastTerms.Target.Mode==ELDDemoTargetMode::DirectionProjectile && CastRangeCm(*State,CastTerms.Target,LiveReach,CastError))
+            { CastReach=LDCombatSourceRules::FlightRangeCm(CastTerms.Target.Mode,CastTerms.Values,LiveReach); }
             InOut.ActionCast=LDCastLook::PublicAt(LDCastLook::Compose(CastTerms.Target,CastTerms.Values,10000,
-                BuildCardsOn(CastSource.DefinitionId),Threat),NowMs,Cue.ImpactAtMs);
+                BuildCardsOn(CastSource.DefinitionId),Threat,CastReach),NowMs,Cue.ImpactAtMs);
         }
         else { UE_LOG(LogLDCombat,Warning,TEXT("LD_COMBAT_CAST_LOOK_UNAVAILABLE %s %s"),*CastSource.DefinitionId.ToString(),*CastError); }
     }
@@ -376,17 +381,19 @@ bool ALDCombatDirector::ReadObservedProjectiles(TArray<FLDObservedProjectileFact
         if (const auto* Registry=GetWorld() ? GetWorld()->GetSubsystem<ULDMapRegistry>() : nullptr)
         {
             FVector Surface;
-            if (Registry->ResolveWalkableGround(FVector2D(Fact.PositionCm),Surface,nullptr,false)) { Fact.PositionCm.Z=Surface.Z; }
+            if ((!Projectile.bSkillProjectile || Projectile.TravelledCm>0.) && Registry->ResolveWalkableGround(FVector2D(Fact.PositionCm),Surface,nullptr,false)) { Fact.PositionCm.Z=Surface.Z; }
         }
         Fact.Heading=Heading;
         Fact.Look=bSpellWave ? ELDObservedProjectileLook::FistWind : ELDObservedProjectileLook::Chalk;
         if (Projectile.bSkillProjectile)
         {
             Fact.Look=ELDObservedProjectileLook::SkillProjectile;
-            // A rebound resets RangeCm and TravelledCm for the new leg. The same visible flight keeps its animation.
-            const double OutwardDistance=Projectile.PriorTravelCm+Projectile.RangeCm;
-            const double PathDistance=OutwardDistance * (Projectile.bReturn && !Projectile.bReturned ? 2. : 1.);
-            if (PathDistance > Projectile.SpeedCmPerSec * LDObservation::SkillFlightCoreLifetimeSeconds)
+            // A return aims at the caster's position at the turn, so its full distance is unknown at launch.
+            // Choose the extended system up front to keep a single animation through the turn.
+            // A shield reflection grants a fresh leg of the current range. Wall bounces only spend the remaining leg.
+            const int32 RemainingReflections=MaxFlightReflections-Projectile.Reflections;
+            const double MaxPathDistance=Projectile.PriorTravelCm+Projectile.RangeCm*(1+RemainingReflections);
+            if (Projectile.bReturn || MaxPathDistance > Projectile.SpeedCmPerSec * LDObservation::SkillFlightCoreLifetimeSeconds)
             { Fact.FlightVisual |= LDObservation::ExtendedSkillFlight; }
             if (Projectile.PriorTravelCm+Projectile.TravelledCm >= Projectile.SpeedCmPerSec * LDObservation::SkillFlightEntryAgeSeconds)
             { Fact.FlightVisual |= LDObservation::OngoingSkillFlight; }

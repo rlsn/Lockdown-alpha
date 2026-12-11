@@ -390,8 +390,8 @@ public:
     // Both participants require their own current sight of the other body.
     void SendVisibleHit(const FLDCombatBodyRef& Viewer, const FLDCombatBodyRef& Other, const FGuid& HitId,
         int64 OccurredAtMs, ELDObservedHitLook HitLook, uint8 HitFlags, bool bIncoming);
-    // A fast skill can hit before the next periodic sample. Bring the release boundary's regular sight check forward once.
-    void RequestSkillFlightLaunchSample(int64 NowMs);
+    // Bring the regular sight check forward at release and short-flight movement boundaries.
+    void RequestSkillFlightSample(int64 NowMs);
     static constexpr int64 SamplePeriodMs = 50;
     // Movement coverage rescans left in the current sample (FLDObserverCoverage::MovingRescansPerSample at its start).
     int32 CoverageMoveBudget = 0;
