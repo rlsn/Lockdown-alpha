@@ -2366,6 +2366,14 @@ bool ALDCombatDirector::RunAutoRecasts(int64 NowMs, FString& Error)
             *LDLog::Id(Body->Victim.EntityId),*Repeat.Action.Source.DefinitionId.ToString(),Repeat.Action.AutoRecastScaleBp,uint32(Reject));
         if (Reject==ELDCombatReject::None)
         {
+            // The repeat shows as a cast of its own (LDCombatCues): no windup, its release pose, look and effects now, for
+            // the caster and every observer, as a released action does (ReleaseDue).
+            Body->Cues.bReleasedBasic=false;
+            Body->Cues.ReleasedComboStep=0;
+            Body->Cues.ReleasedStartedAtMs=NowMs;
+            Body->Cues.ReleasedAtMs=NowMs;
+            Body->ReleasedSource=Repeat.Action.Source;
+            MarkViewChanged(Body->Victim.EntityId);
             // The repeat's card is a step of the chain its release joined (or opened).
             TGuardValue<FGuid> ChainScope(CurrentChain,LastReleaseChain);
             LedgerCardTriggered(*Body,Repeat.Card.IsNone() ? FName(TEXT("card_encore")) : Repeat.Card,Repeat.Action.Source.DefinitionId);
