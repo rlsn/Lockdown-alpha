@@ -1973,8 +1973,7 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SkillLifesteal,Source,ReleaseCards->Leeches,Error)
         || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::HitHasteOther,Source,ReleaseCards->Hastes,Error)
         || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::SetupMark,Source,ReleaseCards->Setups,Error)
-        || !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Source,ReleaseCards->Flights,Error)
-        || !CardsOn(Body.AttributeProjection,ELDDemoEffectOp::FuelTheFire,Source,ReleaseCards->Fuels,Error)) { return false; }
+        || !HostedOn(Body.AttributeProjection,ELDDemoEffectOp::ProjectileFlightAmp,Source,ReleaseCards->Flights,Error)) { return false; }
     // Every fallible step is done: pay once and register the effects. all_in pays the whole bar and grows the package by the
     // paid share of the cost (at most its cap).
     const FLDDemoEffectDefinition* AllIn=bInnate || bRecast || bHealthCost || bInstallment ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::AllIn);
@@ -1982,15 +1981,18 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         ? FMath::Max(Gate.MomentumCostP2,Body.Resources.MomentumP2)
         : Gate.MomentumCostP2;
     // all_in, charge, low_hp_amp and tally_double (LDCombatSourceRules::ReleaseGrowth, which the owner's skill popup reads too).
-    // tally_double: the marks of this skill reached their threshold, so this release doubles and starts them over.
+    // tally_double: the holder's basic punches reached the body card's count, so this skill release (any skill, never a repeat
+    // or the innate dash) doubles and starts them over, whether it then strikes anything or not.
     LDCombatSourceRules::FLDReleaseGrowthInput GrowthIn;
     GrowthIn.bAllIn=AllIn!=nullptr;GrowthIn.bCharge=!bInnate && !bRecast;
     GrowthIn.PaidP2=PaidP2;GrowthIn.HpP2=Body.Resources.HpP2;GrowthIn.MaxHpP2=Body.Resources.MaxHpP2;
-    int32* TallyMarks=nullptr;
-    if (const FLDDemoEffectDefinition* Tally=bRecast ? nullptr : LDCA::FindEffect(*ValuesDef,ELDDemoEffectOp::TallyDouble))
+    if (!bRecast && !bInnate)
     {
-        TallyMarks=&Body.TallyDoubleMarks.FindOrAdd(Source.DefinitionId);
-        GrowthIn.bTallyDue=*TallyMarks>=Tally->Count;
+        TArray<FLDPassiveEffectRef> Tallies;
+        if (!CollectPassiveEffects(Body.AttributeProjection,ELDDemoEffectOp::TallyDouble,Tallies,Error)) { return false; }
+        // Each further copy lowers the count by one, at least three (as copies on one skill did).
+        const int32 Need=Tallies.IsEmpty() ? 0 : FMath::Max(3,Tallies[0].Effect.Count-(Tallies.Num()-1));
+        GrowthIn.bTallyDue=Need>0 && Body.TallyHits>=Need;
     }
     const LDCombatSourceRules::FLDReleaseGrowth Growth=LDCombatSourceRules::ReleaseGrowth(*ValuesDef,GrowthIn);
     if (GrowthIn.bAllIn && ValuesDef->MomentumCostP2>0)
@@ -1998,9 +2000,9 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_ALL_IN t=%lld src=%s active=%s paid=%s scale_bp=%lld"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString(),*LDLog::P2(PaidP2),Growth.AllInBp);
     }
-    if (Growth.bTallyDouble && TallyMarks)
+    if (Growth.bTallyDouble)
     {
-        *TallyMarks=0;
+        Body.TallyHits=0;
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TALLY_DOUBLE t=%lld src=%s active=%s"),Now,*LDLog::Id(Body.Victim.EntityId),
             *Source.DefinitionId.ToString());
     }
@@ -2712,7 +2714,6 @@ bool ALDCombatDirector::BuildReleasePayload(const FLDBodyCombatState& Body, cons
         Template.TetherLengthCm=LDCA::ToDouble(Tie->DistanceCm);
         Template.TetherBreakCm=LDCA::ToDouble(Tie->RadiusCm);
     }
-    Template.bTallyDouble=LDCA::FindEffect(Values,ELDDemoEffectOp::TallyDouble)!=nullptr;
     Template.SkillCritChanceBp=Terms.SkillCritChanceBp;
     if (const FLDDemoEffectDefinition* Bleed=LDCA::FindEffect(Values,ELDDemoEffectOp::Bleed); Bleed && (Bleed->BaseP2>0 || Bleed->ADRatioBp>0))
     {

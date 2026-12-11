@@ -66,8 +66,7 @@ struct FLDCombatCastLedger
     // The bodies this release already hard-controlled: one release controls each body once (bounces, pierces, pulses and
     // repeats included).
     TArray<FLDCombatBodyRef> ControlStruck;
-    // tally_double: the bodies this release already marked; tether: the release already tied its first body.
-    TArray<FGuid> TallyStruck;
+    // tether: the release already tied its first body.
     bool bTethered=false;
     // swap: the release already traded places (with a body or one of its owner's bags).
     bool bSwapped=false;
@@ -255,7 +254,7 @@ struct FLDCombatShoveTerms
 
 struct FLDReleaseCardSnapshot
 {
-    TArray<FLDPassiveEffectRef> Strikes, Spends, Guards, Leeches, Hastes, Setups, Flights, Fuels;
+    TArray<FLDPassiveEffectRef> Strikes, Spends, Guards, Leeches, Hastes, Setups, Flights;
 };
 
 // One learned active (or the innate D) as its release compiles it: the authored target and value set with the build and skill
@@ -488,8 +487,10 @@ struct FLDBodyCombatState
     // FlopStunMs on an attacker within FlopReachCm).
     int64 FlopUntilMs=0, FlopMomentumP2=0, FlopStunMs=0;
     double FlopReachCm=0;
-    // tally_double: the marks each skill has made since its last doubled release.
-    TMap<FName,int32> TallyDoubleMarks;
+    // tally_double: the holder's basic punches since its last doubled skill release.
+    int32 TallyHits=0;
+    // card_fist_skill: the earliest time its next free cast may queue.
+    int64 FistSkillReadyAtMs=0;
     // push_transfer: the push this body last took on from another (each body takes one release's push once).
     FGuid TransferredEffectId;
     // tab: damage recorded from another body's hit, settled by its next primary basic or at UntilMs.
@@ -802,11 +803,11 @@ struct FLDCombatHit
     // tether: the first body the release strikes is tied to its caster (FLDCombatTether).
     int64 TetherMs=0;
     double TetherLengthCm=0, TetherBreakCm=0;
-    // tally_double: the release marks each body it strikes once (FLDBodyCombatState::TallyDoubleMarks).
-    bool bTallyDouble=false;
     // bleed: the damage (base + the caster's AD share, snapshotted) the struck body bleeds over BleedTicks.
     int64 BleedBaseP2=0, BleedADRatioBp=0, BleedIntervalMs=0;
     int32 BleedTicks=0;
+    // The body card that laid the bleed on a basic punch (its ledger trigger).
+    FName BleedCard;
     // hp_damage: shares of the struck body's own max HP and current HP (LDSkillCraft::PercentHealthP2), at most
     // TargetHPCapP2 on a body that is not a contender.
     int64 TargetMaxHPRatioBp=0, TargetHPRatioBp=0, TargetHPCapP2=0;

@@ -137,6 +137,10 @@ struct FLDDemoCardParameters
     UPROPERTY() int32 OfferEveryLevels = 0;
     // #305: the idle time Y22 and K16 may carry into a fight (CARDS.IdleCarrySec); they count nothing else outside one.
     UPROPERTY() int64 IdleCarryMs = 0;
+    // card_fist_skill: a third-punch hit releases the column's skill free at this whole-effect share (CARDS.FistSkillShare),
+    // at most once per FistSkillCooldownMs (CARDS.FistSkillCooldownSec).
+    UPROPERTY() int64 FistSkillShareBp = 0;
+    UPROPERTY() int64 FistSkillCooldownMs = 0;
     // Each distinct build card on a crafted skill adds a term to the skill's base damage by the card's stat
     // (CARDS.SkillScale*): strength x AD, brains x AP, physique x own max HP, thick skin x own resistance (bp), agility per
     // +100% attack speed above the base rate (P2).

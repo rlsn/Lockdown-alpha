@@ -1375,7 +1375,7 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     }
     if(const FLDDemoCardDefinition* FuelCard=CardWith(ELDDemoEffectOp::FuelTheFire))
     {
-        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*FuelCard->Id),L1,1),TEXT("命中时目标身上"));
+        const FString Text=Line(LDHUD::CardFormula(&Content,FName(*FuelCard->Id),L1,1),TEXT("普攻每拳让目标身上"));
         TestTrue(TEXT("Fuel adds a burst and keeps the ticks: ")+Text,Text.Contains(TEXT("额外跳"))&&Text.Contains(TEXT("照常"))&&!Text.Contains(TEXT("提前结算")));
     }
     if(const FLDDemoCardDefinition* MalletCard=CardWith(ELDDemoEffectOp::HeavyMallet))
@@ -1411,9 +1411,9 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
         const LDHUD::FCardFormula One=LDHUD::CardFormula(&Content,FName(*HpDamageCard->Id),L1,1);
         const LDHUD::FCardFormula Two=LDHUD::CardFormula(&Content,FName(*HpDamageCard->Id),L1,2);
         TestTrue(TEXT("Health damage shows both target health terms and the non-contender cap"),
-            Line(One,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 3% + 目标当前生命 × 3% · 非参赛单位上限 160")));
+            Line(One,TEXT("每拳额外伤害 = ")).Contains(TEXT("目标最大生命 × 0.6% + 目标当前生命 × 0.6% · 非参赛单位上限 32")));
         TestTrue(TEXT("Health damage copies add both shares and the cap"),
-            Line(Two,TEXT("伤害 = ")).Contains(TEXT("目标最大生命 × 6% + 目标当前生命 × 6% · 非参赛单位上限 320")));
+            Line(Two,TEXT("每拳额外伤害 = ")).Contains(TEXT("目标最大生命 × 1.2% + 目标当前生命 × 1.2% · 非参赛单位上限 64")));
     }
     const FLDDemoCardDefinition* CrashCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::PushCrash;},CrashCard);
@@ -1454,11 +1454,11 @@ bool FLDHUDCardFormulaTest::RunTest(const FString& Parameters)
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::TallyDouble;},TallyCard);
     if(TestNotNull(TEXT("The catalog has a tally-double card"),TallyCard))
     {
-        const FString One=Line(LDHUD::CardFormula(&Content,FName(*TallyCard->Id),L1,1),TEXT("本技能累计命中"));
-        const FString Two=Line(LDHUD::CardFormula(&Content,FName(*TallyCard->Id),L1,2),TEXT("本技能累计命中"));
+        const FString One=Line(LDHUD::CardFormula(&Content,FName(*TallyCard->Id),L1,1),TEXT("普攻累计打中"));
+        const FString Two=Line(LDHUD::CardFormula(&Content,FName(*TallyCard->Id),L1,2),TEXT("普攻累计打中"));
         // The whole package and its stuns double (LDCombatSourceRules::FLDReleaseGrowth::AmpBp).
-        TestTrue(TEXT("Tally shows the next-release condition"),One.Contains(TEXT("累计命中 4 次后，下一次释放的技能载荷与眩晕时长翻倍并清零")));
-        TestTrue(TEXT("A second tally copy lowers its threshold"),Two.Contains(TEXT("累计命中 3 次后，下一次释放的技能载荷与眩晕时长翻倍并清零")));
+        TestTrue(TEXT("Tally shows the next-release condition"),One.Contains(TEXT("普攻累计打中 20 下后，下一次放的技能（哪个都行）载荷与眩晕时长 ×2 并清零")));
+        TestTrue(TEXT("A second tally copy lowers its threshold"),Two.Contains(TEXT("普攻累计打中 19 下后，下一次放的技能（哪个都行）载荷与眩晕时长 ×2 并清零")));
     }
     const FLDDemoCardDefinition* LowHpCard=nullptr;
     Find([](const FLDDemoEffectDefinition& E){return E.GetOp()==ELDDemoEffectOp::LowHpAmp;},LowHpCard);
@@ -4464,7 +4464,8 @@ bool FLDHUDReleaseFormulaTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("The package composes in the authority's order"),Grown.PackageBp,int64(51120));
         TestFalse(TEXT("x5.1 stays under the x10 bound"),Grown.bPackageClamped);
         Release.bTallyDue=true;
-        const TArray<FName> WithTally={TEXT("build_all_in"),TEXT("build_desperado"),TEXT("build_charge"),TEXT("build_tally")};
+        // The tally is a body card: a due tally doubles whichever skill releases.
+        const TArray<FName> WithTally={TEXT("build_all_in"),TEXT("build_desperado"),TEXT("build_charge")};
         const LDHUD::FCraftTerms Capped=LDHUD::CraftTerms(Content,*Ability,5,WithTally,false,nullptr,&Release);
         TestTrue(TEXT("A doubling tally past x10 settles at x10"),Capped.bValid&&Capped.bPackageClamped&&Capped.PackageBp==LDCombatSourceRules::ReleasePackageCapBp);
     }

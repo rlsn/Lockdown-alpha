@@ -153,7 +153,6 @@ const FNativeId NativeIds[] =
     DEMO_ID("cards", "card_eagle_stance", ELDDemoCardId, CardEagleStance),
     DEMO_ID("cards", "card_heated_up", ELDDemoCardId, CardHeatedUp),
     DEMO_ID("cards", "card_sticky_fists", ELDDemoCardId, CardStickyFists),
-    DEMO_ID("cards", "build_latch_on", ELDDemoCardId, BuildLatchOn),
     DEMO_ID("cards", "card_hands_first", ELDDemoCardId, CardHandsFirst),
     DEMO_ID("cards", "build_pass_it_on", ELDDemoCardId, BuildPassItOn),
     DEMO_ID("cards", "build_juggle", ELDDemoCardId, BuildJuggle),
@@ -259,7 +258,7 @@ bool NativeMap(const FValue& Value, FCheck& Check)
         {226, 227}, {229, 231}, {233, 234}, {236, 243}, {245, 247}, {251, 252}, {255, 256}, {259, 267}, {269, 271}, {273, 274},
         {276, 279}, {281, 290}, {293, 296}, {298, 298}, {300, 302}, {304, 305}, {314, 315}, {322, 322}, {338, 339}, {341, 341},
         {344, 349}, {351, 351}, {356, 356}, {364, 364}, {368, 368}, {370, 370}, {374, 374}, {379, 379}, {382, 382}, {384, 385},
-        {392, 392}, {398, 398}, {400, 400}, {404, 404}, {407, 407}};
+        {392, 392}, {398, 398}, {400, 400}, {404, 404}, {407, 407}, {414, 414}};
     static const FRetiredRange RetiredEffectOps[] = {{3, 6}, {9, 11}, {13, 13}, {15, 20}, {23, 23}, {25, 30}, {32, 36}, {38, 39}, {41, 49}, {51, 51}, {53, 53}, {55, 69}, {72, 76}, {78, 78}, {80, 80}, {82, 89}, {93, 93}, {95, 96}, {100, 100}, {102, 102}, {104, 104}, {120, 137}, {139, 145}, {147, 152}, {154, 155}, {159, 163}, {165, 171}, {174, 175}, {178, 183}, {185, 195}, {214, 214}, {225, 225}, {235, 237}, {252, 252}, {254, 254}, {256, 262}, {269, 269}, {274, 275}, {282, 282}, {285, 285}, {292, 292}, {297, 297}, {299, 299}, {302, 302}, {306, 306}, {314, 314}, {316, 317}, {328, 328}, {330, 330}};
     FFields Retired(Check, Root.Take(TEXT("retired_ranges")), TEXT("native_ids.retired_ranges"));
     for (const auto& Pair : {TPair<const TCHAR*, TArrayView<const FRetiredRange>>(TEXT("abilities"), RetiredAbilities),
@@ -981,7 +980,9 @@ bool Parameters(const FValue& Value, FLDDemoContentParameters& P, FCheck& Check)
             && P.Milestone.LayersCapBaseBp <= P.Milestone.LayersCapMaxBp, F.Path,
             TEXT("turf progress floors, XP steep threshold, milestone thresholds or layered-shield cap are out of bounds"))
         || !F.Fixed(TEXT("CHAIN.EndSec"), TEXT("ms"), TEXT("ms"), P.ChainEndMs, 1, 600000)
-        || !F.Fixed(TEXT("CARDS.IdleCarrySec"), TEXT("ms"), TEXT("ms"), P.Cards.IdleCarryMs, 1, 600000)) { return false; }
+        || !F.Fixed(TEXT("CARDS.IdleCarrySec"), TEXT("ms"), TEXT("ms"), P.Cards.IdleCarryMs, 1, 600000)
+        || !F.Fixed(TEXT("CARDS.FistSkillShare"), TEXT("ratio"), TEXT("bp"), P.Cards.FistSkillShareBp, 1, 10000)
+        || !F.Fixed(TEXT("CARDS.FistSkillCooldownSec"), TEXT("ms"), TEXT("ms"), P.Cards.FistSkillCooldownMs, 1, 600000)) { return false; }
     // Spec §3.13 shop prices in stat points (the first refresh of a rest may be free).
     for (const auto& Field : {
         TPair<const TCHAR*, int32*>(TEXT("SHOP.CardPrice"), &P.Shop.CardPrice),

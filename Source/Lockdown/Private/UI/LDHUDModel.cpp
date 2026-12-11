@@ -3828,10 +3828,18 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
         }
         return NAME_None;
     };
+    // The holder's tally body card (tally_double): its punches double whichever skill releases when due.
+    FName TallyCard;
+    for(const FLDCardInstanceView& Owned:Build.Cards)
+    {
+        const FLDDemoCardDefinition* Definition=Owned.Target.Kind==ELDCardTargetKind::Body?CardDefinitionOf(&Content,Owned.DefinitionId):nullptr;
+        if(Definition&&Definition->Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect){return Effect.GetOp()==ELDDemoEffectOp::TallyDouble;}))
+        {TallyCard=Owned.DefinitionId;break;}
+    }
     // Release growth (LDCombatSourceRules::ReleaseGrowth): all_in paying the whole momentum bar, charge, low_hp_amp at the
     // lowest health, tally due.
     LDCombatSourceRules::FLDReleaseGrowthInput Release;
-    Release.bAllIn=true;Release.bCharge=true;Release.bTallyDue=true;
+    Release.bAllIn=true;Release.bCharge=true;Release.bTallyDue=!TallyCard.IsNone();
     const int64 MaxMomentumP2=Combat&&Combat->MaxMomentumP2>0?Combat->MaxMomentumP2:Ability->Values.MomentumCostP2;
     Release.PaidP2=FMath::Max(MaxMomentumP2,Ability->Values.MomentumCostP2);
     Release.MaxHpP2=FMath::Max<int64>(Stats.MaxHPP2,100);Release.HpP2=1;
@@ -3845,7 +3853,7 @@ LDHUD::FDamageBreakdown LDHUD::SkillDamageBreakdown(const FLDDemoContentDefiniti
     if(Untallied.bValid&&Untallied.AmpBp!=10000)
     {Factors.Add({EBreakdownKind::Multiplier,CardWith(ELDDemoEffectOp::LowHpAmp),Untallied.AmpBp,TEXT("生命见底时")});}
     if(Untallied.bValid&&Untallied.AmpBp>0&&Grown.AmpBp!=Untallied.AmpBp)
-    {Factors.Add({EBreakdownKind::Multiplier,CardWith(ELDDemoEffectOp::TallyDouble),Grown.AmpBp*10000/Untallied.AmpBp,TEXT("记满一轮时")});}
+    {Factors.Add({EBreakdownKind::Multiplier,TallyCard,Grown.AmpBp*10000/Untallied.AmpBp,TEXT("记满一轮时")});}
     // A skill crit card (stat_scale crit or always crit) lets its hits crit.
     const bool bCrits=Cards.ContainsByPredicate([&Content](FName Card)
     {
@@ -4172,7 +4180,8 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::Heal: Scaled(Effect,TEXT("治疗"),TEXT(" · 释放时回复自身"));break;
         case ELDDemoEffectOp::Bleed:
-            Scaled(Effect,TEXT("流血总伤害"),FString::Printf(TEXT(" · 分 %d 跳，每 %s"),Effect.Count,*HudSeconds(Effect.IntervalMs)));
+            Scaled(Effect,TEXT("流血总伤害"),FString::Printf(TEXT(" · 分 %d 跳，每 %s · 普攻每拳挂一层，同一人最多 %d 层，你已挂上的层重新计时"),
+                Effect.Count,*HudSeconds(Effect.IntervalMs),ALDCombatDirector::BleedMaxLayers));
             break;
         case ELDDemoEffectOp::Burn:
         {
@@ -4236,7 +4245,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             break;
         case ELDDemoEffectOp::HpDamage:
         {
-            FString Line=FString::Printf(TEXT("伤害 = 目标最大生命 × %s + 目标当前生命 × %s"),
+            FString Line=FString::Printf(TEXT("每拳额外伤害 = 目标最大生命 × %s + 目标当前生命 × %s"),
                 *HudPercent(N*Effect.MaxHPRatioBp),*HudPercent(N*Effect.RatioBp));
             if(Effect.LimitP2>0){Line+=TEXT(" · 非参赛单位上限 ")+HudPoints(N*Effect.LimitP2);}
             Out.Lines.Add(MoveTemp(Line));
@@ -4269,7 +4278,7 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
         {
             const int32 Threshold=FMath::Max(3,int32(Effect.Count)-int32(N-1));
             // LDCombatSourceRules::FLDReleaseGrowth::AmpBp: the whole package and its stuns double.
-            Out.Lines.Add(FString::Printf(TEXT("本技能累计命中 %d 次后，下一次释放的技能载荷与眩晕时长翻倍并清零"),Threshold));
+            Out.Lines.Add(FString::Printf(TEXT("普攻累计打中 %d 下后，下一次放的技能（哪个都行）载荷与眩晕时长 ×2 并清零；打空也清零"),Threshold));
             break;
         }
         case ELDDemoEffectOp::LowHpAmp:
@@ -4556,7 +4565,11 @@ LDHUD::FCardFormula LDHUD::CardFormula(const FLDDemoContentDefinitions* Content,
             Out.Lines.Add(FString::Printf(TEXT("这个技能每命中一次，本局效果 +%s，不设上限"),*HudPercent(Effect.RatioBp)));
             break;
         case ELDDemoEffectOp::FuelTheFire:
-            Out.Lines.Add(FString::Printf(TEXT("命中时目标身上的灼烧、馊和流血额外跳 %s 的量，原本的照常跳"),*HudSeconds(N*Effect.DurationMs)));
+            Out.Lines.Add(FString::Printf(TEXT("普攻每拳让目标身上的灼烧、馊和流血额外跳 %s 的量，原本的照常跳"),*HudSeconds(N*Effect.DurationMs)));
+            break;
+        case ELDDemoEffectOp::ComboCast:
+            Out.Lines.Add(FString::Printf(TEXT("第三拳命中时免费放一次这一列技能：伤害与护盾 %s，硬控时长 50%% · 不付劲、不进冷却、冷却中也放 · 每 %s 最多一次"),
+                *HudPercent(Content->Parameters.Cards.FistSkillShareBp),*HudSeconds(Content->Parameters.Cards.FistSkillCooldownMs)));
             break;
         case ELDDemoEffectOp::BurnCap: Out.Lines.Add(FString::Printf(TEXT("%s层数上限 %d"),LDTerms::Burn,Effect.Count));break;
         case ELDDemoEffectOp::ReactionFactor:

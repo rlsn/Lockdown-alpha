@@ -51,7 +51,6 @@ bool ALDCombatDirector::QueueDerived(const TSharedPtr<FLDCombatCastLedger>& Ledg
     else { Hit.PackageScaleBp=FMath::Min<int64>(Share(Hit.PackageScaleBp,ScaleBp),100000); }
     // The release's once-per-release terms stay with its own hits.
     Hit.TetherMs=0;
-    Hit.bTallyDouble=false;
     if (Hit.KnockbackCm>0 && !Hit.bKnockbackPull) { Hit.bKnockbackFromAnchor=true; Hit.KnockbackAnchorCm=FromCm; }
     Hit.CastLedger=Ledger;
     UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_DERIVED src=%s via=%s kind=%u victim=%s scale_bp=%lld"),*LDLog::Id(Hit.SourceEntity),
@@ -305,7 +304,6 @@ void ALDCombatDirector::WithholdTab(FLDCombatHit& Hit, FLDBodyCombatState& Targe
         Withheld.RecordedDamageP2=Share(DamageP2,Tab->RatioBp);
         Withheld.PackageScaleBp=Share(Hit.PackageScaleBp,Tab->RatioBp);
         Withheld.TetherMs=0;
-        Withheld.bTallyDouble=false;
         Withheld.bKnockbackFromAnchor=false;
         Withheld.SlowBp=0;
         Withheld.SlowDurationMs=0;

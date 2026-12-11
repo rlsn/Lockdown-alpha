@@ -280,11 +280,11 @@ uint16 LDSkillCraft::Missing(ELDDemoTargetMode Mode, const FLDDemoAbilityValues&
 {
     constexpr uint16 Flies=uint16(1u<<uint8(ELDSkillClause::Flies));
     uint16 Out=Card.RequiresMask & ~Provided(Mode,Blank,Cards,bNonAttack);
-    // A card that answers the skill's damaging hit (接着来, 憋着的气, 火上浇油) has no hit to answer on a 非攻击 skill.
+    // A card that answers the skill's damaging hit (接着来, 憋着的气) has no hit to answer on a 非攻击 skill.
     if (bNonAttack && Card.Effects.ContainsByPredicate([](const FLDDemoEffectDefinition& Effect)
         {
             const ELDDemoEffectOp Op=Effect.GetOp();
-            return Op==ELDDemoEffectOp::HitHasteOther || Op==ELDDemoEffectOp::ShieldSpend || Op==ELDDemoEffectOp::FuelTheFire;
+            return Op==ELDDemoEffectOp::HitHasteOther || Op==ELDDemoEffectOp::ShieldSpend;
         }))
     { Out|=uint16(1u<<uint8(ELDSkillClause::Damage)); }
     // Rule A on this skill: a card whose terms act only on what the skill does not carry yet (a locked skill's area without a

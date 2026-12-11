@@ -10,11 +10,11 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
 {
     TArray<FLDBreakoutPreset> Out;
     // The card library's builds (issue #402 §5) whose every card is in the catalog. 血牛 L9: Q self with 重击, 吨位碾压,
-    // 膀大腰圆; W directional paid in health (血契) with 剜肉; E targeted 钩索; passives 皮糙肉厚 and 死扛.
+    // 膀大腰圆; W directional paid in health (血契); E targeted 钩索; passives 剜肉, 皮糙肉厚 and 死扛.
     Out.Add({TEXT("breakout_blood_bull"), TEXT("血牛"),
         {{TEXT("craft_q_self")}, {TEXT("craft_w_directional")}, {TEXT("craft_e_targeted")}},
         {{TEXT("build_heavy"), ET::Skill, 0}, {TEXT("build_tonnage"), ET::Skill, 0}, {TEXT("build_bulk"), ET::Skill, 0},
-            {TEXT("build_blood_pact"), ET::Skill, 1}, {TEXT("build_gouge"), ET::Skill, 1}, {TEXT("build_hook"), ET::Skill, 2},
+            {TEXT("build_blood_pact"), ET::Skill, 1}, {TEXT("build_gouge"), ET::Body}, {TEXT("build_hook"), ET::Skill, 2},
             {TEXT("card_thick_hide"), ET::Body}, {TEXT("card_hang_on"), ET::Body}},
         TEXT("stat_physique"), 26});
     Out.Last().Allocation = {{TEXT("stat_thick_skin"), 13}, {TEXT("stat_strength"), 6}, {TEXT("stat_agility"), 3}};
@@ -26,10 +26,10 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
             {TEXT("card_hulking_presence"), ET::Body}, {TEXT("card_thick_hide"), ET::Body}},
         TEXT("stat_physique"), 26});
     Out.Last().Allocation = {{TEXT("stat_thick_skin"), 13}, {TEXT("stat_strength"), 6}, {TEXT("stat_agility"), 3}};
-    // 拳师 L9: Q targeted 上头, 拆甲, 剜肉; W self 扎马步 and 抖一抖; E directional 站远点照样抽你; passives 千斤重锤 and 揍人续命.
+    // 拳师 L9: Q targeted 上头; W self 扎马步 and 抖一抖; E directional 站远点照样抽你; passives 拆甲, 剜肉, 千斤重锤 and 揍人续命.
     Out.Add({TEXT("breakout_boxer"), TEXT("拳师"),
         {{TEXT("craft_q_targeted")}, {TEXT("craft_w_self")}, {TEXT("craft_e_directional")}},
-        {{TEXT("build_pump"), ET::Skill, 0}, {TEXT("build_breach"), ET::Skill, 0}, {TEXT("build_gouge"), ET::Skill, 0},
+        {{TEXT("build_pump"), ET::Skill, 0}, {TEXT("build_breach"), ET::Body}, {TEXT("build_gouge"), ET::Body},
             {TEXT("build_stance"), ET::Skill, 1}, {TEXT("build_shake"), ET::Skill, 1}, {TEXT("card_long_reach"), ET::Skill, 2},
             {TEXT("card_heavy_mallet"), ET::Body}, {TEXT("card_punch_heal"), ET::Body}},
         TEXT("stat_strength"), 26});
@@ -43,12 +43,12 @@ TArray<FLDBreakoutPreset> MakeBreakoutPresets()
             {TEXT("build_blood_pact"), ET::Skill, 0}},
         TEXT("stat_brains"), 26});
     Out.Last().Allocation = {{TEXT("stat_physique"), 13}, {TEXT("stat_agility"), 6}, {TEXT("stat_thick_skin"), 3}};
-    // 反应堆 L16: Q ground 泼水, 炸得更响 and 炸了回本; W directional 电弧, 腌入味 and 糖葫芦; E targeted 烈焰 and 火上浇油; passive 咒刃回响.
+    // 反应堆 L16: Q ground 泼水, 炸得更响 and 炸了回本; W directional 电弧, 腌入味 and 糖葫芦; E targeted 烈焰; passives 火上浇油 and 咒刃回响.
     Out.Add({TEXT("breakout_reactor"), TEXT("反应堆"),
         {{TEXT("craft_q_ground")}, {TEXT("craft_w_directional")}, {TEXT("craft_e_targeted")}},
         {{TEXT("build_soak"), ET::Skill, 0}, {TEXT("build_louder_blast"), ET::Skill, 0}, {TEXT("build_reaction_refund"), ET::Skill, 0},
             {TEXT("build_spark"), ET::Skill, 1}, {TEXT("build_long_soak"), ET::Skill, 1}, {TEXT("build_skewer"), ET::Skill, 1},
-            {TEXT("build_blaze"), ET::Skill, 2}, {TEXT("card_fuel_the_fire"), ET::Skill, 2}, {TEXT("card_spellblade_echo"), ET::Body}},
+            {TEXT("build_blaze"), ET::Skill, 2}, {TEXT("card_fuel_the_fire"), ET::Body}, {TEXT("card_spellblade_echo"), ET::Body}},
         TEXT("stat_brains"), 26});
     Out.Last().Allocation = {{TEXT("stat_physique"), 13}, {TEXT("stat_thick_skin"), 6}, {TEXT("stat_agility"), 3}};
     // 陷阱师 L16: Q ground 地雷, 送你个礼物 and 拆开还有; W self 引力; E directional 钩索 and 人肉保龄球; passives 挪地盘 and 皮糙肉厚.

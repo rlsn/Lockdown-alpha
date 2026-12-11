@@ -4443,7 +4443,7 @@
           "op": "fuel_the_fire",
           "opcode": 276,
           "settle_duration": {
-            "ms": 1200,
+            "ms": 240,
             "unit": "ms"
           }
         },
@@ -4451,24 +4451,16 @@
           "count": 50,
           "op": "burn_cap",
           "opcode": 232
-        },
-        {
-          "op": "craft_cost",
-          "opcode": 279,
-          "windup": {
-            "ms": 100,
-            "unit": "ms"
-          }
         }
       ],
-      "form": "build",
+      "form": "body",
       "id": "card_fuel_the_fire",
       "native_id": 303,
       "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "element",
-        "skill_hit"
+        "basic_hit"
       ]
     },
     {
@@ -5304,61 +5296,45 @@
       "effects": [
         {
           "limit": {
-            "p2": 16000,
+            "p2": 3200,
             "unit": "points"
           },
           "max_hp_ratio": {
-            "bp": 300,
+            "bp": 60,
             "unit": "ratio"
           },
           "op": "hp_damage",
           "opcode": 289,
           "ratio": {
-            "bp": 300,
+            "bp": 60,
             "unit": "ratio"
           }
-        },
-        {
-          "momentum": {
-            "p2": 1000,
-            "unit": "momentum"
-          },
-          "op": "craft_cost",
-          "opcode": 279
         }
       ],
-      "form": "build",
+      "form": "body",
       "id": "build_gouge",
       "native_id": 326,
       "stat": "stat_strength",
       "type": "modify",
       "vocab": [
-        "skill_hit"
+        "basic_hit"
       ]
     },
     {
       "effects": [
         {
+          "basic_stacks": 1,
           "op": "breach",
-          "opcode": 70,
-          "stacks": 3
-        },
-        {
-          "momentum": {
-            "p2": 600,
-            "unit": "momentum"
-          },
-          "op": "craft_cost",
-          "opcode": 279
+          "opcode": 70
         }
       ],
-      "form": "build",
+      "form": "body",
       "id": "build_breach",
       "native_id": 327,
       "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
-        "skill_hit",
+        "basic_hit",
         "armor"
       ]
     },
@@ -6065,11 +6041,11 @@
       "effects": [
         {
           "ad_ratio": {
-            "bp": 2000,
+            "bp": 400,
             "unit": "ratio"
           },
           "base": {
-            "p2": 2000,
+            "p2": 400,
             "unit": "points"
           },
           "interval": {
@@ -6079,23 +6055,15 @@
           "op": "bleed",
           "opcode": 300,
           "ticks": 4
-        },
-        {
-          "cooldown": {
-            "ms": 1000,
-            "unit": "ms"
-          },
-          "op": "craft_cost",
-          "opcode": 279
         }
       ],
-      "form": "build",
+      "form": "body",
       "id": "build_bleed",
       "native_id": 355,
       "stat": "stat_strength",
       "type": "modify",
       "vocab": [
-        "skill_hit",
+        "basic_hit",
         "damaged"
       ]
     },
@@ -6592,29 +6560,18 @@
     {
       "effects": [
         {
-          "count": 4,
+          "count": 20,
           "op": "tally_double",
           "opcode": 308
-        },
-        {
-          "op": "craft_cost",
-          "opcode": 279,
-          "windup": {
-            "ms": 100,
-            "unit": "ms"
-          }
         }
       ],
-      "form": "build",
+      "form": "body",
       "id": "build_tally",
       "native_id": 376,
-      "requires": [
-        "damage"
-      ],
       "stat": "stat_strength",
       "type": "grow",
       "vocab": [
-        "skill_hit"
+        "basic_hit"
       ]
     },
     {
@@ -7647,54 +7604,6 @@
     {
       "effects": [
         {
-          "duration": {
-            "ms": 2000,
-            "unit": "ms"
-          },
-          "max_stacks": 50,
-          "op": "chase_steal",
-          "opcode": 337,
-          "radius": {
-            "denominator": 1,
-            "numerator": 600,
-            "unit": "cm"
-          },
-          "ratio": {
-            "bp": 300,
-            "unit": "ratio"
-          },
-          "resist_ratio": {
-            "bp": 120,
-            "unit": "ratio"
-          },
-          "window": {
-            "ms": 4000,
-            "unit": "ms"
-          }
-        },
-        {
-          "momentum": {
-            "p2": 600,
-            "unit": "momentum"
-          },
-          "op": "craft_cost",
-          "opcode": 279
-        }
-      ],
-      "form": "build",
-      "id": "build_latch_on",
-      "native_id": 414,
-      "stat": "stat_agility",
-      "type": "trigger",
-      "vocab": [
-        "skill_hit",
-        "basic_hit",
-        "move_speed"
-      ]
-    },
-    {
-      "effects": [
-        {
           "op": "overcap_extra_hit",
           "opcode": 201,
           "ratio": {
@@ -8010,7 +7919,7 @@
     },
     {
       "description_key": "build_bleed.description",
-      "description_text": "命中时，挂流血；同一人身上最多叠几层。",
+      "description_text": "普攻命中时，挂一层流血，身上已有的流血重新计时；同一人身上最多叠几层。",
       "icon_id": "icon_build_bleed",
       "id": "build_bleed",
       "name_key": "build_bleed.name",
@@ -8073,7 +7982,7 @@
     },
     {
       "description_key": "build_breach.description",
-      "description_text": "命中时，挂破防。",
+      "description_text": "普攻命中时，挂一层破防。",
       "icon_id": "icon_build_breach",
       "id": "build_breach",
       "name_key": "build_breach.name",
@@ -8217,7 +8126,7 @@
     },
     {
       "description_key": "build_gouge.description",
-      "description_text": "命中时，按目标生命上限造成额外伤害；对野怪有上限。",
+      "description_text": "普攻命中时，按目标生命上限造成额外伤害；对野怪有上限。",
       "icon_id": "icon_build_gouge",
       "id": "build_gouge",
       "name_key": "build_gouge.name",
@@ -8303,15 +8212,6 @@
       "id": "build_juggle",
       "name_key": "build_juggle.name",
       "name_text": "补一脚",
-      "namespace": "DemoContent"
-    },
-    {
-      "description_key": "build_latch_on.description",
-      "description_text": "命中后一段时间里，你每一拳都偷他移速，你打他也越打越破防。",
-      "icon_id": "icon_build_latch_on",
-      "id": "build_latch_on",
-      "name_key": "build_latch_on.name",
-      "name_text": "咬住",
       "namespace": "DemoContent"
     },
     {
@@ -8604,7 +8504,7 @@
     },
     {
       "description_key": "build_tally.description",
-      "description_text": "每打中一个敌人记一笔，攒满后下一次释放伤害和眩晕翻倍；打空也算用掉。",
+      "description_text": "普攻每打中一下记一笔，攒满后下一次放技能伤害和眩晕翻倍，哪个技能都行；打空也算用掉。",
       "icon_id": "icon_build_tally",
       "id": "build_tally",
       "name_key": "build_tally.name",
@@ -8775,7 +8675,7 @@
     },
     {
       "description_key": "card_fist_skill.description",
-      "description_text": "第三拳命中时，顺带释放这一列的技能；照样付劲、进冷却，冷却中不放。",
+      "description_text": "第三拳命中时，免费放一次这一列技能的打折版；不付劲、不进冷却。放完要歇一会儿才能再来。",
       "icon_id": "icon_card_fist_skill",
       "id": "card_fist_skill",
       "name_key": "card_fist_skill.name",
@@ -8784,7 +8684,7 @@
     },
     {
       "description_key": "card_fuel_the_fire.description",
-      "description_text": "命中时，目标身上的持续伤害额外跳一截，原本的照常跳。",
+      "description_text": "普攻命中时，目标身上的持续伤害额外跳一小截，原本的照常跳。",
       "icon_id": "icon_card_fuel_the_fire",
       "id": "card_fuel_the_fire",
       "name_key": "card_fuel_the_fire.name",
@@ -10083,6 +9983,14 @@
       "unit": "ratio"
     },
     "CARDS.CapacityBase": 6,
+    "CARDS.FistSkillCooldownSec": {
+      "ms": 3000,
+      "unit": "ms"
+    },
+    "CARDS.FistSkillShare": {
+      "bp": 4500,
+      "unit": "ratio"
+    },
     "CARDS.FreeRerolls": 3,
     "CARDS.HitGrowthContenderProgress": 2,
     "CARDS.HitGrowthMonsterProgress": 1,

@@ -61,7 +61,7 @@
   `COMBAT.BurnMaxStacks` 层每层每秒 = max(公式, `COMBAT.BurnSkillRatioPerSec` × 伤害行)，加上限牌多出的层按公式。普攻、牌自身的触发、地面、雾、
   区域与营地的元素不带伤害行，照公式。
 - **非攻击**（槽的开关 `FLDLearnedActive::bNonAttack`，经 `FLDAttributeProjection::NonAttackActives` 进合成）：`LDSkillCraft::ApplyNonAttack`
-  把合成后 `damage`、`zone_damage`、`hp_damage`、`bleed` 的基值与系数清零，`stat_scale` 也不再加伤害，命中与其余载荷照常；劲耗乘 `SKILL.NonAttackCostRatio`（向上取整）。
+  把合成后 `damage`、`zone_damage` 的基值与系数清零，`stat_scale` 也不再加伤害，命中与其余载荷照常；劲耗乘 `SKILL.NonAttackCostRatio`（向上取整）。
   补偿由 `AddNonAttack` 加进本次释放的通用放大项，与 `delivery_amp` 相加成一个倍率：锁定射程、方向射程与弹速、投掷范围、自身的护盾与治疗系数及 `self_buff` 属性值（含 `by_stat` 各维的属性与受疗比例）。
   冷却不变。非攻击的技能不提供“伤害”词条（`Provided`），安装判定与 `Castable` 按该槽的状态计算。
 - `self_buff` 的 `by_stat`（上头）按五维顺序各带一包：释放时取持有者投影点数最高的一维（并列取靠前的），给出那一包的限时属性；
@@ -70,6 +70,7 @@
   只作用于宿主技能（`HostedOn`）；放大只出在构筑牌上。同一宿主上的放大各份相加，每份每项至多 +100%，不触发事件，没有循环。
 - **释放的元素**：一次释放按灼烧、湿、麻、冻、馊的顺序取编译后载荷里的第一个元素，没有就取留痕的元素；它给咒刃回响的普攻，
   也记为本人最近用过的元素（`TrailElement`），一路留痕的冲刺轨迹用它。
+- **普攻触发的身体牌**（PO 2026-12-11，技能冷却 5–6 秒而叠层效果只持续 4 秒，所以叠层牌放在身体上靠普攻触发，数值为原技能版每次的 1/5）：拆甲每拳 1 层破防；慢慢疼每拳挂一层流血，持有者已挂在目标上的层按新快照重新计满跳数，同一人最多 `BleedMaxLayers` = 3 层；剜肉每拳加目标最大生命与当前生命各 0.6%（非参赛单位上限 32）；火上浇油每拳让目标身上的持续伤害额外结算 0.24 秒；揍一下记一笔数普攻命中（`FLDBodyCombatState::TallyHits`），满 20 下后下一次技能释放（任意技能，非重放、非 D）载荷与眩晕 ×2 并清零，打空也清零。拳里带招：第三拳命中时把这一列技能按整体份额 `CARDS.FistSkillShare` 免费放一次（硬控时长按 50%），不付劲、不进冷却也不等冷却，每 `CARDS.FistSkillCooldownSec` 至多一次；作为派生释放不加强、不回劲、不触发再来一遍与接着来。咬住已并入黏上了。
 - **释放倍率的技术上限**：梭哈、蓄力、亡命之徒与揍一下记一笔的释放倍率相乘，到伤害求值域的 ×10 为止（`LDCombatActions` 释放时夹取，记 `LD_COMBAT_PACKAGE_CLAMP`），不让一次释放使权威步失败。
 - **单次释放回劲上限**：一次释放的牌与载荷回劲合计不超过该释放编译后的劲耗（`FLDCombatCastLedger::RefundCapP2`）；基础命中得劲不计入。
 - **白板技能只有 1 格充能**（`SkillCharges`），冷却中装牌不会多出一次释放。

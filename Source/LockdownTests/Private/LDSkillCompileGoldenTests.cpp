@@ -429,7 +429,7 @@ bool FLDSkillHitCardsNonAttackTest::RunTest(const FString& Parameters)
     using namespace LDSkillCompileGoldenDetail;
     TSharedPtr<const FLDDemoContentSnapshot> Content;
     if (!LDTestApprovedFixture::Read(*this, Content)) { return false; }
-    const TCHAR* const HitCards[] = {TEXT("card_next_up"), TEXT("card_held_breath"), TEXT("card_fuel_the_fire")};
+    const TCHAR* const HitCards[] = {TEXT("card_next_up"), TEXT("card_held_breath")};
     for (const TCHAR* Id : HitCards)
     {
         uint16 Missing = 0;

@@ -728,8 +728,8 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_leech"), true, true, true, true}, {TEXT("build_mine"), true, true, true, true},
         {TEXT("build_hook"), true, true, true, true}, {TEXT("build_drain"), true, true, true, true},
         {TEXT("build_blood_pact"), true, true, true, true}, {TEXT("build_recoil"), true, true, true, true},
-        {TEXT("build_rot"), true, true, true, true}, {TEXT("build_gouge"), true, true, true, true},
-        {TEXT("build_breach"), true, true, true, true}, {TEXT("build_tonnage"), true, true, true, true},
+        {TEXT("build_rot"), true, true, true, true},
+        {TEXT("build_tonnage"), true, true, true, true},
         {TEXT("build_bulk"), true, true, true, true}, {TEXT("build_iron_head"), true, true, true, true},
         {TEXT("build_run_hit"), true, true, true, true}, {TEXT("build_hot_hand"), true, true, true, true},
         {TEXT("build_quick_brain"), true, true, true, true}, {TEXT("build_rapid_fire"), true, true, true, true},
@@ -740,14 +740,14 @@ bool FLDSkillCraftLibraryCatalogTest::RunTest(const FString& Parameters)
         {TEXT("build_pump"), true, true, true, true},
         {TEXT("build_refresh"), true, true, true, true},
         {TEXT("build_long_soak"), true, true, true, true}, {TEXT("build_louder_blast"), true, true, true, true},
-        {TEXT("build_reaction_refund"), true, true, true, true}, {TEXT("build_bleed"), true, true, true, true},
+        {TEXT("build_reaction_refund"), true, true, true, true},
         {TEXT("build_skid"), true, true, true, true},
         {TEXT("build_turf"), true, true, true, true}, {TEXT("build_stance"), true, true, true, true},
         {TEXT("build_boomerang"), true, true, true, true}, {TEXT("build_bulldozer"), false, true, false, false},
         {TEXT("build_bouncy"), true, true, true, true}, {TEXT("build_let_fly"), true, true, true, true},
         {TEXT("build_double_stall"), true, true, true, true}, {TEXT("build_demolish"), true, true, false, true},
         {TEXT("build_hit_back"), true, true, true, true}, {TEXT("build_all_in"), true, true, true, true},
-        {TEXT("build_latch_on"), true, true, true, true}, {TEXT("build_pass_it_on"), true, true, true, true},
+        {TEXT("build_pass_it_on"), true, true, true, true},
         {TEXT("build_juggle"), true, true, true, true}, {TEXT("build_no_loitering"), true, true, true, true},
         {TEXT("build_shove_through"), true, true, true, true}, {TEXT("build_blood_money"), true, true, true, true}};
     for (const FRow& Row : Rows)
@@ -1354,13 +1354,12 @@ bool FLDSkillCraftNonAttackTest::RunTest(const FString& Parameters)
     // 投掷 with every kind of direct damage and the damage over time that stays.
     const FName QGround(TEXT("craft_q_ground")), QDirectional(TEXT("craft_q_directional")), QTargeted(TEXT("craft_q_targeted")),
         QSelf(TEXT("craft_q_self"));
-    const std::initializer_list<FName> GroundCards = {FName(TEXT("build_blaze")), FName(TEXT("build_rot")), FName(TEXT("build_gouge")),
-        FName(TEXT("build_bleed"))};
+    const std::initializer_list<FName> GroundCards = {FName(TEXT("build_blaze")), FName(TEXT("build_rot")), FName(TEXT("build_tonnage"))};
     FLDCombatActiveTerms Attack, Support;
     if (!TestTrue(TEXT("The ground skill compiles both ways"), Compile(QGround, GroundCards, false, Attack)
         && Compile(QGround, GroundCards, true, Support))) { AddError(Error); return false; }
     TestFalse(TEXT("The attacking skill deals direct damage"), NoDirectDamage(Attack.Values));
-    TestTrue(TEXT("非攻击 zeroes damage, zone damage, health-share damage and bleed"), NoDirectDamage(Support.Values));
+    TestTrue(TEXT("非攻击 zeroes damage, zone damage and max-HP damage"), NoDirectDamage(Support.Values));
     TestEqual(TEXT("The burn stays"), Count(Support.Values, ELDDemoEffectOp::Burn), Count(Attack.Values, ELDDemoEffectOp::Burn));
     TestNotNull(TEXT("The rot stays"), Find(Support.Values, ELDDemoEffectOp::Rot));
     TestNotNull(TEXT("The impact still lands"), Find(Support.Values, ELDDemoEffectOp::GroundImpact));

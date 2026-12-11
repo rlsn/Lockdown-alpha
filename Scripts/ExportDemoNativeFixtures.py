@@ -484,6 +484,8 @@ def parameter_projection(parameters):
     for source, dest in (('SkillScaleStrengthAD', 'SkillScaleStrengthADBp'), ('SkillScaleBrainsAP', 'SkillScaleBrainsAPBp'), ('SkillScalePhysiqueMaxHP', 'SkillScalePhysiqueMaxHPBp'), ('SkillScaleThickSkinResist', 'SkillScaleThickSkinResistBp'), ('SkillScaleAgilityAttackSpeed', 'SkillScaleAgilityP2'), ('BasicScaleStrengthAD', 'BasicScaleStrengthADBp'), ('BasicScaleBrainsAP', 'BasicScaleBrainsAPBp'), ('BasicScalePhysiqueMaxHP', 'BasicScalePhysiqueMaxHPBp'), ('BasicScaleThickSkinResist', 'BasicScaleThickSkinResistBp'), ('BasicScaleAgilityAttackSpeed', 'BasicScaleAgilityP2'), ('MalletHandsShare', 'MalletHandsShareBp')):
         result["Cards"][dest] = scalar(parameters["CARDS." + source])
     result["Cards"]["IdleCarryMs"] = scalar(parameters["CARDS.IdleCarrySec"])
+    result["Cards"]["FistSkillShareBp"] = scalar(parameters["CARDS.FistSkillShare"])
+    result["Cards"]["FistSkillCooldownMs"] = scalar(parameters["CARDS.FistSkillCooldownSec"])
     o = lambda key: parameters["OBJECTIVE." + key]
     result["Objective"] = {
         "StartMs": scalar(o("StartSec")), "AnnounceLeadMs": scalar(o("AnnounceLeadSec")), "FlagWindowMs": scalar(o("FlagWindowSec")),

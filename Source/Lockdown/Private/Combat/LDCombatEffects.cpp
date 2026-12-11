@@ -211,15 +211,9 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     }
     // A primary basic settles the tabs its body ran on this one.
     if (Source && !bProtected && !Body->Tabs.IsEmpty()) { SettleTabs(Hit,*Body,NowMs); }
-    // tally_double marks each struck body once per release; a tether ties the first one.
+    // A tether ties the first body a release strikes.
     if (Source && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && !bProtected)
     {
-        if (Hit.bTallyDouble && Hit.Source.Kind==ELDCombatSourceKind::Learned
-            && (!Hit.CastLedger || !Hit.CastLedger->TallyStruck.Contains(Body->Victim.EntityId)))
-        {
-            if (Hit.CastLedger) { Hit.CastLedger->TallyStruck.Add(Body->Victim.EntityId); }
-            ++Source->TallyDoubleMarks.FindOrAdd(Hit.Source.DefinitionId);
-        }
         if (Hit.TetherMs>0 && (!Hit.CastLedger || !Hit.CastLedger->bTethered))
         {
             if (Hit.CastLedger) { Hit.CastLedger->bTethered=true; }
@@ -229,6 +223,33 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     const FLDProjectedAttributes& Defence=Body->AttributeProjection.Final;
     FLDKeywordTerms Keywords;
     if (!KeywordTerms(Keywords,Error)) { return false; }
+    // The source's body cards on its primary basic punch (not a rider, reflection, added damage, tick or settle): hp_damage
+    // adds its share of this body's health to the punch (copies add up, caps too) and bleed lays its layer.
+    if (Source && !bProtected && Hit.SourceEntity!=Body->Victim.EntityId && Hit.HitClass==ELDCombatHitClass::BasicPrimary
+        && !Hit.bRider && !Hit.bReflect && !Hit.bAddedDamage && !Hit.bPeriodic && !Hit.bStatusSettle && !Hit.bFromShieldTrigger)
+    {
+        TArray<FLDPassiveEffectRef> Gouges, Bleeds;
+        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::HpDamage,Gouges,Error)
+            || !CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::Bleed,Bleeds,Error)) { return false; }
+        for (const FLDPassiveEffectRef& Ref : Gouges)
+        {
+            Hit.TargetMaxHPRatioBp+=Ref.Effect.MaxHPRatioBp;
+            Hit.TargetHPRatioBp+=Ref.Effect.RatioBp;
+            Hit.TargetHPCapP2+=Ref.Effect.LimitP2;
+        }
+        if (!Gouges.IsEmpty()) { LedgerCardTriggered(*Source,Gouges[0].Key); }
+        for (const FLDPassiveEffectRef& Ref : Bleeds)
+        {
+            Hit.BleedBaseP2+=Ref.Effect.BaseP2;
+            Hit.BleedADRatioBp+=Ref.Effect.ADRatioBp;
+        }
+        if (!Bleeds.IsEmpty())
+        {
+            Hit.BleedTicks=Bleeds[0].Effect.Count;
+            Hit.BleedIntervalMs=Bleeds[0].Effect.IntervalMs;
+            Hit.BleedCard=Bleeds[0].Key;
+        }
+    }
     // hp_damage: a share of this body's own health joins the package (capped on a body that is not a contender).
     if (Hit.TargetMaxHPRatioBp>0 || Hit.TargetHPRatioBp>0)
     {
@@ -350,7 +371,8 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     }
     if (!bProtected && Hit.SourceEntity!=Body->Victim.EntityId && IsNativeDirectHit(Hit) && Hit.CastLedger
         && Hit.CastLedger->Route(ELDDemoEffectOp::Tab)) { WithholdTab(Hit,*Body,NowMs,Damage.DamageP2); }
-    // A build card's bleed on a body that took the hit: the release's snapshot over its ticks, at most BleedMaxLayers.
+    // A bleed card's layer on a body that took the punch: the punch's snapshot over its ticks, at most BleedMaxLayers. The
+    // source's layers already on the body restart at the new snapshot and their full ticks.
     const bool bSurvivesHit=Body->HealthAfterHit(Damage.RemainingHPP2)>0;
     if (Hit.BleedTicks>0 && Hit.BleedIntervalMs>0 && !bProtected && bSurvivesHit)
     {
@@ -359,6 +381,12 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
         const int64 ScaledP2=TotalP2/10000*Hit.DeliveryScaleBp+TotalP2%10000*Hit.DeliveryScaleBp/10000;
         if (ScaledP2>0)
         {
+            for (FLDBodyCombatState::FStaggerBleed& Held : Body->StaggerBleeds)
+            {
+                if (Held.SourceEntity!=Hit.SourceEntity) { continue; }
+                Held.RemainingP2=ScaledP2;
+                Held.TicksLeft=Hit.BleedTicks;
+            }
             if (Body->StaggerBleeds.Num()>=BleedMaxLayers) { Body->StaggerBleeds.RemoveAt(0); }
             FLDBodyCombatState::FStaggerBleed& Bleed=Body->StaggerBleeds.AddDefaulted_GetRef();
             Bleed.RemainingP2=ScaledP2;
@@ -369,6 +397,7 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
             Bleed.SourceEntity=Hit.SourceEntity;
             Bleed.CreditOwner=Hit.CreditOwner;
             Bleed.Source=Hit.Source;
+            if (Source && !Hit.BleedCard.IsNone()) { LedgerCardTriggered(*Source,Hit.BleedCard); }
         }
     }
     // Every fallible read of the hit is resolved before its first write.

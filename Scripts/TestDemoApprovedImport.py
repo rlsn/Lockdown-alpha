@@ -70,8 +70,8 @@ BUILD_FRAMES = {
     "build_blood_pact": ("血契", "build", "modify"),
     "build_recoil": ("后撤", "build", "modify"),
     "build_rot": ("馊掉", "build", "element"),
-    "build_gouge": ("剜肉", "build", "modify"),
-    "build_breach": ("拆甲", "build", "modify"),
+    "build_gouge": ("剜肉", "body", "modify"),
+    "build_breach": ("拆甲", "body", "modify"),
     "build_tonnage": ("吨位碾压", "build", "convert"),
     "build_bulk": ("膀大腰圆", "build", "convert"),
     "build_iron_head": ("铁头功", "build", "convert"),
@@ -89,7 +89,7 @@ BUILD_FRAMES = {
     "build_long_soak": ("腌入味", "build", "element"),
     "build_louder_blast": ("炸得更响", "build", "element"),
     "build_reaction_refund": ("炸了回本", "build", "trigger"),
-    "build_bleed": ("慢慢疼", "build", "modify"),
+    "build_bleed": ("慢慢疼", "body", "modify"),
     "build_skid": ("刹不住车", "build", "modify"),
     "build_turf": ("地头蛇", "build", "modify"),
     "build_stance": ("扎马步", "build", "modify"),
@@ -104,7 +104,7 @@ BUILD_FRAMES = {
     "build_wave": ("一波接一波", "build", "element"),
     "build_burn_guard": ("伤害转盾", "build", "convert"),
     "build_ap_push": ("隔山打牛", "build", "convert"),
-    "build_tally": ("揍一下记一笔", "build", "grow"),
+    "build_tally": ("揍一下记一笔", "body", "grow"),
     "build_ball_kick": ("拿你当球踢", "build", "trigger"),
     "build_bowling": ("人肉保龄球", "build", "trigger"),
     "build_leash": ("拴狗绳", "build", "modify"),
@@ -194,7 +194,7 @@ CARD_FRAMES = {
     "card_heavy_mallet": ("千斤重锤", "body", "convert"),
     "card_skate_blade": ("溜冰场", "body", "trigger"),
     "card_hulking_presence": ("大块头有威慑", "body", "convert"),
-    "card_fuel_the_fire": ("火上浇油", "build", "trigger"),
+    "card_fuel_the_fire": ("火上浇油", "body", "trigger"),
     "card_fist_skill": ("拳里带招", "body", "modify"),
     "card_pin_amp": ("按住了就放大", "body", "trigger"),
     "build_charge": ("蓄力", "build", "modify"),
@@ -213,7 +213,6 @@ CARD_FRAMES = {
     "card_eagle_stance": ("站桩", "body", "modify"),
     "card_heated_up": ("盯死一个", "body", "grow"),
     "card_sticky_fists": ("黏上了", "body", "trigger"),
-    "build_latch_on": ("咬住", "build", "trigger"),
     "card_hands_first": ("手比脑快", "body", "convert"),
     "build_pass_it_on": ("顺手", "build", "trigger"),
     "build_juggle": ("补一脚", "build", "trigger"),
@@ -319,7 +318,7 @@ class ApprovedDemoData(unittest.TestCase):
             ("EMPOWER.ElementChillRootSec", "ms", ".6"),
             ("AI.DodgeChance", "ratio", ".5"), ("AI.EnemyGroundPathCost", "ratio", "3"), ("AI.BreakoutChance", "ratio", "1"), ("AI.XPBonus", "ratio", ".38"),
             ("AI.CardSkipChance", "ratio", ".3"),
-            ("CHAIN.EndSec", "ms", "3"), ("CARDS.IdleCarrySec", "ms", "5"),
+            ("CHAIN.EndSec", "ms", "3"), ("CARDS.IdleCarrySec", "ms", "5"), ("CARDS.FistSkillShare", "ratio", ".45"), ("CARDS.FistSkillCooldownSec", "ms", "3"),
             ("DAMAGE.FactorTechCap", "ratio", "1000"), ("AIRDROP.Momentum", "momentum", "40"),
             ("UNIT.MoveSpeedCmPerSec", "cm/s", "240"), ("STAT.MoveSpeed.Min", "cm/s", "138.4"), ("STAT.MoveSpeed.Max", "cm/s", "540"),
             ("UNIT.CollisionRadiusCm", "cm", "40"), ("UNIT.BasicAttackRangeCm", "cm", "250"),
@@ -695,7 +694,7 @@ class ApprovedDemoData(unittest.TestCase):
                 self.assertEqual((row["form"], row["type"]), (form, kind))
                 self.assertTrue(1 <= len(row["vocab"]) <= 4 and set(row["vocab"]) <= set(content.CARD_VOCAB))
                 self.assertEqual("choose_element" in row, identity == "card_live_wire")
-        self.assertEqual(len(CARD_FRAMES), 53)
+        self.assertEqual(len(CARD_FRAMES), 52)
 
     def test_retired_content_ids_stay_reserved_and_absent(self):
         ids = content.parse_json((content.ROOT / content.IDS_SOURCE).read_bytes(), "native IDs")

@@ -56,7 +56,7 @@ enum class ELDDemoCardId : uint16
     BuildCharge=394, BuildShieldStore=395, BuildGift=396, BuildUnpack=397, BuildShare=399,
     BuildGang=401, BuildTab=402, BuildOnMyWay=403, BuildShieldStrike=405,
     CardSpikyHide=406, CardSetupLine=408, CardComboChain=409, CardChargeUp=410, CardEagleStance=411, CardHeatedUp=412,
-    CardStickyFists=413, BuildLatchOn=414, CardHandsFirst=415, BuildPassItOn=416, BuildJuggle=417, BuildNoLoitering=418,
+    CardStickyFists=413, CardHandsFirst=415, BuildPassItOn=416, BuildJuggle=417, BuildNoLoitering=418,
     BuildShoveThrough=419, BuildBloodMoney=420
 };
 enum class ELDDemoMonsterId : uint8 { MonsterScavenger=1, MonsterGuardian=2, MonsterDean=3, MonsterAdvisor=4, MonsterPromoter=5, MonsterCourier=6, MonsterAgent=7, MonsterGuard=8, MonsterAuditor=9, MonsterClient=10, MonsterDirector=11, MonsterFinalClient=12, MonsterProperty=13, MonsterRider=14, MonsterDebtRunner=15, MonsterTout=16, MonsterCook=17, MonsterDumper=18, MonsterFumigator=19 };

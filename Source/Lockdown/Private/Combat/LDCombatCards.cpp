@@ -684,7 +684,7 @@ LDCombatSourceRules::FLDReleaseGrowth LDCombatSourceRules::ReleaseGrowth(const F
         const int64 MissingTenths=FMath::Clamp<int64>((Input.MaxHpP2-Input.HpP2)*10/Input.MaxHpP2, 0, 10);
         Out.LowHpBp+=MissingTenths*Low->RatioBp;
     }
-    Out.bTallyDouble=Input.bTallyDue && Find(ELDDemoEffectOp::TallyDouble)!=nullptr;
+    Out.bTallyDouble=Input.bTallyDue;
     return Out;
 }
 
@@ -1646,6 +1646,13 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
             }
         }
     }
+    // tally_double (a body card): every primary basic punch that lands on a hostile body counts toward the next doubled skill.
+    if (bBasic && !Hit.bExtraStrike && !Hit.bReflect && !Hit.bAddedDamage && !Hit.bPeriodic && !Hit.bStatusSettle)
+    {
+        TArray<FLDPassiveEffectRef> Tallies;
+        if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::TallyDouble,Tallies,Error)) { return false; }
+        if (!Tallies.IsEmpty()) { Source->TallyHits=FMath::Min(Source->TallyHits+1,1000); }
+    }
     // element_handoff: the host's elements on this hit wait for the holder's next release of another skill.
     if (bNative && Hit.Source.Kind==ELDCombatSourceKind::Learned)
     {
@@ -1732,16 +1739,14 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
         }
         return true;
     };
-    if (bNative)
+    // #345 card_fuel_the_fire (a body card): a primary basic punch settles settle_duration of every damage over time on its
+    // target (burn, rot, bleed) without consuming any of it.
+    const auto FuelTheFire=[&]() -> bool
     {
-        if (!SkillHit(Hit.Source) || !BrainMomentum()) { return false; }
-        // #345 card_fuel_the_fire: a hit settles settle_duration of every damage over time on its target (burn, rot, bleed)
-        // without consuming any of it.
         if (ChainAllows(Hit,TEXT("fuel_the_fire")))
         {
             TArray<FLDPassiveEffectRef> Fuels;
-            if (Hit.CastLedger && Hit.CastLedger->ReleaseCards) { Fuels=Hit.CastLedger->ReleaseCards->Fuels; }
-            else if (!CardsOn(Source->AttributeProjection,ELDDemoEffectOp::FuelTheFire,Hit.Source,Fuels,Error)) { return false; }
+            if (!CollectPassiveEffects(Source->AttributeProjection,ELDDemoEffectOp::FuelTheFire,Fuels,Error)) { return false; }
             if (!Fuels.IsEmpty())
             {
                 FLDKeywordTerms KwTerms;
@@ -1782,6 +1787,12 @@ bool ALDCombatDirector::OnCardHit(const FLDCombatHit& Hit, FLDBodyCombatState& T
                 }
             }
         }
+        return true;
+    };
+    if (bBasic && !FuelTheFire()) { return false; }
+    if (bNative)
+    {
+        if (!SkillHit(Hit.Source) || !BrainMomentum()) { return false; }
         // #345 card_tonnage_crush: own self-area skills also add a 3.5% MaxHP rider (7% vs camp monsters).
         if (ChainAllows(Hit,TEXT("tonnage_crush")) && Catalog())
         {
@@ -2528,7 +2539,8 @@ bool ALDCombatDirector::DashRamHit(FLDBodyCombatState& Body, const FLDCombatDash
 bool ALDCombatDirector::QueueComboCast(FLDBodyCombatState& Body, const FLDCombatAction& Basic, const FLDCombatHit& Primary, int64 NowMs,
     FString& Error)
 {
-    if (Primary.ComboStep!=3 || Primary.bExtraStrike || Body.Victim.Kind!=ELDVictimKind::Contender) { return true; }
+    if (Primary.ComboStep!=3 || Primary.bExtraStrike || Body.Victim.Kind!=ELDVictimKind::Contender || NowMs<Body.FistSkillReadyAtMs)
+    { return true; }
     TArray<FLDPassiveEffectRef> Casts;
     if (!CardsOn(Body.AttributeProjection,ELDDemoEffectOp::ComboCast,{ELDCombatSourceKind::Basic,NAME_None},Casts,Error)) { return false; }
     if (Casts.IsEmpty()) { return true; }
@@ -2551,9 +2563,12 @@ bool ALDCombatDirector::QueueComboCast(FLDBodyCombatState& Body, const FLDCombat
     const FLDCombatSourceRef SkillSource{ELDCombatSourceKind::Learned,Learned->AbilityId};
     FLDCombatActiveTerms Terms;
     if (!ActiveOf(*Record,SkillSource,Ability,Terms)) { return true; }
-    // A08: the third step really releases the named skill toward the struck body: it pays its full momentum and health and
-    // starts its own cooldown (refused like any release when it cannot). The compiled windup beyond its delivery's own
-    // windup delays the release after the punch. It joins the punch's chain, so it never triggers this card again.
+    // A08: the third step's hit releases the named skill toward the struck body for free, at its whole-effect share
+    // (CARDS.FistSkillShare; hard control at half): no momentum or health, no cooldown issued and none awaited, at most once
+    // per CARDS.FistSkillCooldownSec. Derived like any repeat: never empowered, no refund, no card_encore or card_next_up. The
+    // compiled windup beyond its delivery's own windup delays the release after the punch. It joins the punch's chain, so it
+    // never triggers this card again.
+    const FLDDemoCardParameters& CardTerms=Content->Get().Parameters.Cards;
     FLDCombatAction Cast;
     Cast.Kind=ELDCombatActionKind::Ability;
     Cast.Key=Basic.Key;
@@ -2562,6 +2577,9 @@ bool ALDCombatDirector::QueueComboCast(FLDBodyCombatState& Body, const FLDCombat
     Cast.Source=SkillSource;
     Cast.Target=Basic.Target;
     Cast.TargetBody=Primary.Target;
+    Cast.bAutoRecast=true;
+    Cast.bWholeEffectShare=true;
+    Cast.AutoRecastScaleBp=CardTerms.FistSkillShareBp;
     const FVector HolderFoot=FootOf(*HolderActor), TargetFoot=FootOf(*TargetActor);
     Cast.Direction=(TargetFoot-HolderFoot).GetSafeNormal2D();
     Cast.TargetPoint=TargetFoot;
@@ -2582,7 +2600,7 @@ bool ALDCombatDirector::QueueComboCast(FLDBodyCombatState& Body, const FLDCombat
     Repeat.Body={Body.Victim,Body.Identity};
     Repeat.Action=MoveTemp(Cast);
     Repeat.Card=Casts[0].Key;
-    return true;
+    return LDMatchLifecycle::AddDurationMs(NowMs,CardTerms.FistSkillCooldownMs,Body.FistSkillReadyAtMs,Error);
 }
 
 // ---------------------------------------------------------------- Y08 and timed card work

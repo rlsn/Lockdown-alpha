@@ -476,6 +476,14 @@
       "unit": "s",
       "value": 5
     },
+    "CARDS.FistSkillShare": {
+      "unit": "ratio",
+      "value": 0.45
+    },
+    "CARDS.FistSkillCooldownSec": {
+      "unit": "s",
+      "value": 3
+    },
     "SHOP.CardSlots": 4,
     "SHOP.VocabCardSlots": 2,
     "SHOP.VocabWeight": {
@@ -2775,31 +2783,24 @@
     },
     {
       "id": "card_fuel_the_fire",
-      "form": "build",
+      "form": "body",
       "stat": "stat_brains",
       "type": "trigger",
       "vocab": [
         "element",
-        "skill_hit"
+        "basic_hit"
       ],
       "effects": [
         {
           "op": "fuel_the_fire",
           "settle_duration": {
             "unit": "s",
-            "value": 1.2
+            "value": 0.24
           }
         },
         {
           "op": "burn_cap",
           "count": 50
-        },
-        {
-          "op": "craft_cost",
-          "windup": {
-            "unit": "s",
-            "value": 0.1
-          }
         }
       ]
     },
@@ -3550,57 +3551,43 @@
     },
     {
       "id": "build_gouge",
-      "form": "build",
+      "form": "body",
       "stat": "stat_strength",
       "type": "modify",
       "vocab": [
-        "skill_hit"
+        "basic_hit"
       ],
       "effects": [
         {
           "op": "hp_damage",
           "max_hp_ratio": {
             "unit": "ratio",
-            "value": 0.03
+            "value": 0.006
           },
           "ratio": {
             "unit": "ratio",
-            "value": 0.03
+            "value": 0.006
           },
           "limit": {
             "unit": "points",
-            "value": 160
-          }
-        },
-        {
-          "op": "craft_cost",
-          "momentum": {
-            "unit": "momentum",
-            "value": 10
+            "value": 32
           }
         }
       ]
     },
     {
       "id": "build_breach",
-      "form": "build",
+      "form": "body",
       "stat": "stat_thick_skin",
       "type": "modify",
       "vocab": [
-        "skill_hit",
+        "basic_hit",
         "armor"
       ],
       "effects": [
         {
           "op": "breach",
-          "stacks": 3
-        },
-        {
-          "op": "craft_cost",
-          "momentum": {
-            "unit": "momentum",
-            "value": 6
-          }
+          "basic_stacks": 1
         }
       ]
     },
@@ -4245,11 +4232,11 @@
     },
     {
       "id": "build_bleed",
-      "form": "build",
+      "form": "body",
       "stat": "stat_strength",
       "type": "modify",
       "vocab": [
-        "skill_hit",
+        "basic_hit",
         "damaged"
       ],
       "effects": [
@@ -4257,21 +4244,14 @@
           "op": "bleed",
           "base": {
             "unit": "points",
-            "value": 20
+            "value": 4
           },
           "ad_ratio": {
             "unit": "ratio",
-            "value": 0.2
+            "value": 0.04
           },
           "ticks": 4,
           "interval": {
-            "unit": "s",
-            "value": 1
-          }
-        },
-        {
-          "op": "craft_cost",
-          "cooldown": {
             "unit": "s",
             "value": 1
           }
@@ -4721,27 +4701,17 @@
     },
     {
       "id": "build_tally",
-      "form": "build",
+      "form": "body",
       "stat": "stat_strength",
       "type": "grow",
       "vocab": [
-        "skill_hit"
+        "basic_hit"
       ],
       "effects": [
         {
           "op": "tally_double",
-          "count": 4
-        },
-        {
-          "op": "craft_cost",
-          "windup": {
-            "unit": "s",
-            "value": 0.1
-          }
+          "count": 20
         }
-      ],
-      "requires": [
-        "damage"
       ]
     },
     {
@@ -5515,17 +5485,6 @@
       "vocab": ["basic_hit", "move_speed", "attack_speed"],
       "effects": [
         {"op": "chase_steal", "ratio": {"unit": "ratio", "value": 0.03}, "resist_ratio": {"unit": "ratio", "value": 0.012}, "max_stacks": 50, "radius": {"unit": "cm", "value": 600}, "duration": {"unit": "s", "value": 2}}
-      ]
-    },
-    {
-      "id": "build_latch_on",
-      "form": "build",
-      "stat": "stat_agility",
-      "type": "trigger",
-      "vocab": ["skill_hit", "basic_hit", "move_speed"],
-      "effects": [
-        {"op": "chase_steal", "ratio": {"unit": "ratio", "value": 0.03}, "resist_ratio": {"unit": "ratio", "value": 0.012}, "max_stacks": 50, "radius": {"unit": "cm", "value": 600}, "duration": {"unit": "s", "value": 2}, "window": {"unit": "s", "value": 4}},
-        {"op": "craft_cost", "momentum": {"unit": "momentum", "value": 6}}
       ]
     },
     {
@@ -8590,7 +8549,7 @@
       "name_key": "card_fuel_the_fire.name",
       "name_text": "火上浇油",
       "description_key": "card_fuel_the_fire.description",
-      "description_text": "命中时，目标身上的持续伤害额外跳一截，原本的照常跳。",
+      "description_text": "普攻命中时，目标身上的持续伤害额外跳一小截，原本的照常跳。",
       "icon_id": "icon_card_fuel_the_fire"
     },
     {
@@ -8752,7 +8711,7 @@
       "name_key": "build_gouge.name",
       "name_text": "剜肉",
       "description_key": "build_gouge.description",
-      "description_text": "命中时，按目标生命上限造成额外伤害；对野怪有上限。",
+      "description_text": "普攻命中时，按目标生命上限造成额外伤害；对野怪有上限。",
       "icon_id": "icon_build_gouge"
     },
     {
@@ -8761,7 +8720,7 @@
       "name_key": "build_breach.name",
       "name_text": "拆甲",
       "description_key": "build_breach.description",
-      "description_text": "命中时，挂破防。",
+      "description_text": "普攻命中时，挂一层破防。",
       "icon_id": "icon_build_breach"
     },
     {
@@ -8923,7 +8882,7 @@
       "name_key": "build_bleed.name",
       "name_text": "慢慢疼",
       "description_key": "build_bleed.description",
-      "description_text": "命中时，挂流血；同一人身上最多叠几层。",
+      "description_text": "普攻命中时，挂一层流血，身上已有的流血重新计时；同一人身上最多叠几层。",
       "icon_id": "icon_build_bleed"
     },
     {
@@ -9022,7 +8981,7 @@
       "name_key": "card_fist_skill.name",
       "name_text": "拳里带招",
       "description_key": "card_fist_skill.description",
-      "description_text": "第三拳命中时，顺带释放这一列的技能；照样付劲、进冷却，冷却中不放。",
+      "description_text": "第三拳命中时，免费放一次这一列技能的打折版；不付劲、不进冷却。放完要歇一会儿才能再来。",
       "icon_id": "icon_card_fist_skill"
     },
     {
@@ -9067,7 +9026,7 @@
       "name_key": "build_tally.name",
       "name_text": "揍一下记一笔",
       "description_key": "build_tally.description",
-      "description_text": "每打中一个敌人记一笔，攒满后下一次释放伤害和眩晕翻倍；打空也算用掉。",
+      "description_text": "普攻每打中一下记一笔，攒满后下一次放技能伤害和眩晕翻倍，哪个技能都行；打空也算用掉。",
       "icon_id": "icon_build_tally"
     },
     {
@@ -9321,15 +9280,6 @@
       "description_key": "card_sticky_fists.description",
       "description_text": "连续打同一个人，每拳偷他一点移速，你打他越打越破防；甩不开你就不掉。",
       "icon_id": "icon_card_sticky_fists"
-    },
-    {
-      "id": "build_latch_on",
-      "namespace": "DemoContent",
-      "name_key": "build_latch_on.name",
-      "name_text": "咬住",
-      "description_key": "build_latch_on.description",
-      "description_text": "命中后一段时间里，你每一拳都偷他移速，你打他也越打越破防。",
-      "icon_id": "icon_build_latch_on"
     },
     {
       "id": "card_hands_first",

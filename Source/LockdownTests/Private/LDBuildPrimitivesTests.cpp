@@ -2543,7 +2543,7 @@ bool FLDLeechReleaseSnapshotTest::RunTest(const FString&)
         TestEqual(TEXT("Each hit uses the leech installed at release"),F.Body(Holder).Resources.HpP2,
             int64(bInstalledAtRelease ? 57000 : 50000));
     }
-    for (const TCHAR* Card : {TEXT("card_next_up"), TEXT("build_let_fly"), TEXT("card_fuel_the_fire"), TEXT("card_setup_line")})
+    for (const TCHAR* Card : {TEXT("card_next_up"), TEXT("build_let_fly"), TEXT("card_setup_line")})
     for (const bool bInstalledAtRelease : {false,true})
     {
         FFixture F;
@@ -3597,25 +3597,40 @@ bool FLDCardRuleA08Test::RunTest(const FString& Parameters)
     FLDCombatEntityRecord& Record = FAccess::Records(*F.Driver).FindChecked(Holder.Victim.EntityId);
     Record.Projection = Body.AttributeProjection;
     Record.Build.Actives = {{FName(Named), ELDCombatEntry::Q}, {FName(CardHost), ELDCombatEntry::E}};
-    TrackOf(F, Holder, Named, 0);
+    // The named skill is on cooldown: the free cast neither waits for it nor issues one.
+    FLDCombatTrack& Track = TrackOf(F, Holder, Named, 0);
+    Track.ReadyAtMs = 100000;
     FLDCombatActiveTerms Terms;
     if (!ActiveTerms(*this, F, Named, Terms)) { return false; }
     Body.Resources.MomentumP2 = Terms.Values.MomentumCostP2 + 1000;
-    F.Now(1000);
-    FLDCombatAction Swing = BasicAt(Target, 3);
-    Swing.ComboStep = 3;
-    FString Error;
-    if (!TestTrue(TEXT("The third step lands: ") + Error, FAccess::LandBasic(*F.Driver, F.Actor(Holder), Body, Swing, Error))) { return false; }
+    const FLDDemoCardParameters& CardTerms = F.Catalog->Get().Parameters.Cards;
+    const auto Third = [&](int64 NowMs)
+    {
+        F.Now(NowMs);
+        FLDCombatAction Swing = BasicAt(Target, 3);
+        Swing.ComboStep = 3;
+        FString SwingError;
+        return TestTrue(TEXT("The third step lands: ") + SwingError, FAccess::LandBasic(*F.Driver, F.Actor(Holder), Body, Swing, SwingError));
+    };
+    if (!Third(1000)) { return false; }
     const auto& Queued = FAccess::AutoRecasts(*F.Driver);
-    bGood &= TestTrue(TEXT("A08 queues one real release of the named Q skill (not a free share)"), Queued.Num() == 1
+    bGood &= TestTrue(TEXT("A08 queues one free whole-effect share of the named Q skill"), Queued.Num() == 1
         && Queued[0].Action.Entry == ELDCombatEntry::Q && Queued[0].Action.Source.DefinitionId == FName(Named)
-        && !Queued[0].Action.bAutoRecast && Queued[0].DueMs == 1000);
+        && Queued[0].Action.bAutoRecast && Queued[0].Action.bWholeEffectShare && !Queued[0].Action.bEmpowered
+        && Queued[0].Action.AutoRecastScaleBp == CardTerms.FistSkillShareBp && Queued[0].DueMs == 1000);
     if (!Drain(*this, F)) { return false; }
     const int64 BeforeP2 = Body.Resources.MomentumP2;
+    FString Error;
     if (!TestTrue(TEXT("The release runs: ") + Error, FAccess::RunAutoRecasts(*F.Driver, 1000, Error))) { return false; }
-    bGood &= TestEqual(TEXT("A08 pays the skill's full momentum"), BeforeP2 - Body.Resources.MomentumP2, Terms.Values.MomentumCostP2);
-    bGood &= TestTrue(TEXT("A08 starts the skill's own cooldown"), Record.Tracks.ContainsByPredicate([Named](const FLDCombatTrack& Row)
-    { return Row.DefinitionId == FName(Named) && Row.ReadyAtMs > 1000; }));
+    bGood &= TestTrue(TEXT("A08 releases the skill while it is on cooldown"), !FAccess::Projectiles(*F.Driver).IsEmpty());
+    bGood &= TestEqual(TEXT("A08 pays no momentum"), Body.Resources.MomentumP2, BeforeP2);
+    bGood &= TestTrue(TEXT("A08 leaves the skill's cooldown as it was"), Record.Tracks.ContainsByPredicate([Named](const FLDCombatTrack& Row)
+    { return Row.DefinitionId == FName(Named) && Row.ReadyAtMs == 100000; }));
+    // Another third step inside CARDS.FistSkillCooldownSec casts nothing; one after it casts again.
+    if (!Third(1000 + CardTerms.FistSkillCooldownMs - 1)) { return false; }
+    bGood &= TestEqual(TEXT("A08 waits its own interval"), FAccess::AutoRecasts(*F.Driver).Num(), 0);
+    if (!Third(1000 + CardTerms.FistSkillCooldownMs)) { return false; }
+    bGood &= TestEqual(TEXT("A08 casts again once its interval passed"), FAccess::AutoRecasts(*F.Driver).Num(), 1);
     return bGood;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleA13Test, "Lockdown.Rules.Combat.Cards.A13",
@@ -4664,10 +4679,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleU14Test, "Lockdown.Rules.Combat.Card
 bool FLDCardRuleU14Test::RunTest(const FString& Parameters)
 {
     using namespace LDBuildPrimitivesTests;
-    return RunCardRule(*this, {TEXT("card_fuel_the_fire"), ELDDemoEffectOp::FuelTheFire, ELDCardTargetKind::Skill},
+    return RunCardRule(*this, {TEXT("card_fuel_the_fire"), ELDDemoEffectOp::FuelTheFire, ELDCardTargetKind::Body},
         [this](FFixture& F, const FLDCombatBodyRef& Holder, int32 Copies)
         {
-            // No burn needed: a host hit settles the target's bleed too.
+            // No burn needed: a basic punch settles the target's bleed too.
             const FLDCombatBodyRef Struck = F.AddBody();
             F.Place(Holder, 0, 0);
             F.Place(Struck, 300, 0);
@@ -4676,14 +4691,72 @@ bool FLDCardRuleU14Test::RunTest(const FString& Parameters)
             Bleed.TicksLeft = 4;
             Bleed.IntervalMs = 500;
             FLDCombatHit Hit = FFixture::Hit(Holder, Struck, 1000);
-            Hit.Source.Kind = ELDCombatSourceKind::Learned;
-            Hit.Source.DefinitionId = FName(CardHost);
-            Hit.bDirectAbilityDamage = true;
+            Hit.Source.Kind = ELDCombatSourceKind::Basic;
+            Hit.Source.DefinitionId = NAME_None;
+            Hit.HitClass = ELDCombatHitClass::BasicPrimary;
             FString Error;
-            if (!TestTrue(TEXT("U14: the host skill hits: ") + Error, F.Apply(Hit, Error))) { return false; }
-            return TestTrue(TEXT("U14: a host hit settles the bleed on its target"),
+            if (!TestTrue(TEXT("U14: the punch lands: ") + Error, F.Apply(Hit, Error))) { return false; }
+            return TestTrue(TEXT("U14: a basic punch settles the bleed on its target"),
                 FAccess::PendingHits(*F.Driver).ContainsByPredicate([&Struck](const FLDCombatHit& Row) { return Row.bStatusSettle && Row.Target == Struck; }));
         });
+}
+
+// The basic-punch body cards: 剜肉 adds its share of the target's health to the punch, 慢慢疼 lays a layer per punch and
+// restarts the holder's older layers, 揍一下记一笔 counts the punches; a skill hit does none of it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCardRuleBasicPunchBodyCardsTest, "Lockdown.Rules.Combat.Cards.BasicPunchBodyCards",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLDCardRuleBasicPunchBodyCardsTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    const auto Punch = [](const FLDCombatBodyRef& From, const FLDCombatBodyRef& To)
+    {
+        FLDCombatHit Hit = FFixture::Hit(From, To, 1000);
+        Hit.Source.Kind = ELDCombatSourceKind::Basic;
+        Hit.HitClass = ELDCombatHitClass::BasicPrimary;
+        return Hit;
+    };
+    // The HP one punch takes, with or without the cards.
+    const auto Lost = [&](const TArray<FCard>& Cards, int64& OutLostP2, FFixture& F, FLDCombatBodyRef& Holder, FLDCombatBodyRef& Struck)
+    {
+        if (!F.Init(*this)) { return false; }
+        Holder = F.AddBody();
+        Struck = F.AddBody();
+        F.Place(Holder, 0, 0);
+        F.Place(Struck, 150, 0);
+        if (!InstallCards(*this, F, Holder, 6, Cards)) { return false; }
+        F.Now(1000);
+        const int64 Before = F.Body(Struck).Resources.HpP2;
+        FString Error;
+        if (!TestTrue(TEXT("The punch lands: ") + Error, F.Apply(Punch(Holder, Struck), Error))) { return false; }
+        OutLostP2 = Before - F.Body(Struck).Resources.HpP2;
+        return true;
+    };
+    FFixture Plain, Carded;
+    FLDCombatBodyRef PlainHolder, PlainStruck, Holder, Struck;
+    int64 PlainLostP2 = 0, CardedLostP2 = 0;
+    if (!Lost({}, PlainLostP2, Plain, PlainHolder, PlainStruck)
+        || !Lost({{TEXT("build_gouge"), ELDCardTargetKind::Body}, {TEXT("build_bleed"), ELDCardTargetKind::Body},
+            {TEXT("build_tally"), ELDCardTargetKind::Body}}, CardedLostP2, Carded, Holder, Struck)) { return false; }
+    bool bGood = TestTrue(FString::Printf(TEXT("剜肉 adds to the punch (%lld > %lld)"), CardedLostP2, PlainLostP2), CardedLostP2 > PlainLostP2);
+    FLDBodyCombatState& Target = Carded.Body(Struck);
+    bGood &= TestEqual(TEXT("慢慢疼 lays one layer per punch"), Target.StaggerBleeds.Num(), 1);
+    bGood &= TestEqual(TEXT("揍一下记一笔 counts the punch"), Carded.Body(Holder).TallyHits, 1);
+    if (Target.StaggerBleeds.Num() == 1) { Target.StaggerBleeds[0].TicksLeft = 1; }
+    Carded.Now(1500);
+    FString Error;
+    if (!TestTrue(TEXT("The second punch lands: ") + Error, Carded.Apply(Punch(Holder, Struck), Error))) { return false; }
+    bGood &= TestEqual(TEXT("A second punch adds a layer"), Target.StaggerBleeds.Num(), 2);
+    bGood &= TestTrue(TEXT("The older layer restarts its ticks"), Target.StaggerBleeds.Num() == 2 && Target.StaggerBleeds[0].TicksLeft > 1);
+    bGood &= TestEqual(TEXT("The tally counts every punch"), Carded.Body(Holder).TallyHits, 2);
+    // A skill hit lays no layer and counts nothing.
+    FLDCombatHit Skill = FFixture::Hit(Holder, Struck, 1000);
+    Skill.Source.Kind = ELDCombatSourceKind::Learned;
+    Skill.Source.DefinitionId = FName(CardHost);
+    Skill.bDirectAbilityDamage = true;
+    if (!TestTrue(TEXT("The skill hit lands: ") + Error, Carded.Apply(Skill, Error))) { return false; }
+    bGood &= TestEqual(TEXT("A skill hit lays no bleed"), Target.StaggerBleeds.Num(), 2);
+    bGood &= TestEqual(TEXT("A skill hit does not count"), Carded.Body(Holder).TallyHits, 2);
+    return bGood;
 }
 
 
@@ -10054,6 +10127,13 @@ bool FLDSkillCraftPackageClampTest::RunTest(const FString& Parameters)
     {
         const FLDDemoCardDefinition* Card = Defs.Cards.FindByPredicate([Id](const FLDDemoCardDefinition& Row) { return Row.Id == Id; });
         if (!TestNotNull(FString(TEXT("Card ")) + Id, Card)) { return false; }
+        // The tally is a body card: it doubles whichever skill releases when its punches are due.
+        if (Card->Form == ELDCardForm::Body)
+        {
+            Run.BodyCards.Add(Id);
+            for (const FLDDemoEffectDefinition& Row : Card->Effects) { if (Row.GetOp() == ELDDemoEffectOp::TallyDouble) { Grow(20000); } }
+            continue;
+        }
         const LDProgression::FInstallCheck Check = Run.Install(Build, *On, *Card);
         if (!TestTrue(FString::Printf(TEXT("%s installs on %s (%s)"), Id, Delivery, FRun::FitName(Check.Fit)),
             Check.Fit == LDProgression::EInstallFit::Fits)) { return false; }
@@ -10071,11 +10151,11 @@ bool FLDSkillCraftPackageClampTest::RunTest(const FString& Parameters)
         }
     }
     bool bGood = TestTrue(FString::Printf(TEXT("The stacked package exceeds x10 before the clamp (%lld bp)"), ProductBp), ProductBp > 100000);
-    // A full bar (the harness), a tally due on this skill and nine tenths of the caster's health missing.
-    Run.Prime = [&F, &Run, Delivery]()
+    // A full bar (the harness), the tally's punches due and nine tenths of the caster's health missing.
+    Run.Prime = [&F, &Run]()
     {
         FLDBodyCombatState& Body = F.Body(Run.Caster);
-        Body.TallyDoubleMarks.Add(FName(Delivery), 64);
+        Body.TallyHits = 64;
         Body.Resources.HpP2 = FMath::Max<int64>(1, Body.Resources.MaxHpP2 / 20);
     };
     int64 ReleasedScaleBp = 0;

@@ -75,7 +75,7 @@
         "GROWTH.OpeningPoints", "GROWTH.PointsPerLevel", "GROWTH.MaxLevelPointsXP", "GROWTH.MaxLevelPoints",
         "GROWTH.BuildSafeWindowSec", "GROWTH.MilestoneTier1Points", "GROWTH.MilestoneTier2Points", "GROWTH.MilestoneTier3Points",
         "CARDS.CapacityBase", "CARDS.LevelsPerSlot", "CARDS.OfferSize", "CARDS.FreeRerolls", "CARDS.RerollsPerRest",
-        "CARDS.VocabWeight", "CARDS.OfferScoreWeight", "CARDS.RerollWeightFade", "CARDS.SkipPoints", "CARDS.IdleCarrySec", "CARDS.OfferEveryLevels",
+        "CARDS.VocabWeight", "CARDS.OfferScoreWeight", "CARDS.RerollWeightFade", "CARDS.SkipPoints", "CARDS.IdleCarrySec", "CARDS.FistSkillShare", "CARDS.FistSkillCooldownSec", "CARDS.OfferEveryLevels",
         "CARDS.SellPoints", "CARDS.HitGrowthContenderProgress", "CARDS.HitGrowthMonsterProgress",
         "CARDS.SkillScaleStrengthAD", "CARDS.SkillScaleBrainsAP", "CARDS.SkillScalePhysiqueMaxHP", "CARDS.SkillScaleThickSkinResist", "CARDS.SkillScaleAgilityAttackSpeed", "CARDS.BasicScaleStrengthAD", "CARDS.BasicScaleBrainsAP", "CARDS.BasicScalePhysiqueMaxHP", "CARDS.BasicScaleThickSkinResist", "CARDS.BasicScaleAgilityAttackSpeed", "CARDS.MalletHandsShare",
        
@@ -241,7 +241,7 @@
         "CARDS.RerollsPerRest": {"$ref": "#/$defs/count"},
         "CARDS.SkillScaleStrengthAD": {"$ref": "#/$defs/multiplier"}, "CARDS.SkillScaleBrainsAP": {"$ref": "#/$defs/multiplier"}, "CARDS.SkillScalePhysiqueMaxHP": {"$ref": "#/$defs/multiplier"}, "CARDS.SkillScaleThickSkinResist": {"$ref": "#/$defs/multiplier"}, "CARDS.SkillScaleAgilityAttackSpeed": {"$ref": "#/$defs/points"}, "CARDS.BasicScaleStrengthAD": {"$ref": "#/$defs/multiplier"}, "CARDS.BasicScaleBrainsAP": {"$ref": "#/$defs/multiplier"}, "CARDS.BasicScalePhysiqueMaxHP": {"$ref": "#/$defs/multiplier"}, "CARDS.BasicScaleThickSkinResist": {"$ref": "#/$defs/multiplier"}, "CARDS.BasicScaleAgilityAttackSpeed": {"$ref": "#/$defs/points"}, "CARDS.MalletHandsShare": {"$ref": "#/$defs/multiplier"},
         "CARDS.VocabWeight": {"$ref": "#/$defs/multiplier"}, "CARDS.OfferScoreWeight": {"$ref": "#/$defs/multiplier"}, "CARDS.RerollWeightFade": {"$ref": "#/$defs/positive_count"}, "DAMAGE.FactorTechCap": {"$ref": "#/$defs/multiplier"},
-        "CARDS.SkipPoints": {"$ref": "#/$defs/positive_count"}, "CARDS.SellPoints": {"$ref": "#/$defs/positive_count"}, "CARDS.HitGrowthContenderProgress": {"$ref": "#/$defs/positive_count"}, "CARDS.HitGrowthMonsterProgress": {"$ref": "#/$defs/positive_count"}, "CARDS.OfferEveryLevels": {"$ref": "#/$defs/positive_count"}, "CARDS.IdleCarrySec": {"$ref": "#/$defs/positive_sec"},
+        "CARDS.SkipPoints": {"$ref": "#/$defs/positive_count"}, "CARDS.SellPoints": {"$ref": "#/$defs/positive_count"}, "CARDS.HitGrowthContenderProgress": {"$ref": "#/$defs/positive_count"}, "CARDS.HitGrowthMonsterProgress": {"$ref": "#/$defs/positive_count"}, "CARDS.OfferEveryLevels": {"$ref": "#/$defs/positive_count"}, "CARDS.IdleCarrySec": {"$ref": "#/$defs/positive_sec"}, "CARDS.FistSkillShare": {"$ref": "#/$defs/probability"}, "CARDS.FistSkillCooldownSec": {"$ref": "#/$defs/positive_sec"},
        
        
        
