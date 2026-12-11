@@ -649,12 +649,18 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
     Frame.Public.Objective = Public.Objective;
     // The own claim comes from the owner view; the public view never names the claimer.
     Reads.ClaimedAirdrop = Own.Growth.AirdropClaimedSerial;
-    if (Public.Airdrop.Phase == ELDAirdropPhase::Announced || Public.Airdrop.Phase == ELDAirdropPhase::Landed)
+    Frame.Public.Daily = Public.Daily.Active;
+    Frame.Public.Bounty = Public.Daily.Bounty;
+    Frame.Public.PotatoHolder = Public.Daily.PotatoHolder;
+    // 天降横财: the hotspot's drop is walked to like the field airdrop while the field airdrop is not out.
+    const bool bFieldDrop = Public.Airdrop.Phase == ELDAirdropPhase::Announced || Public.Airdrop.Phase == ELDAirdropPhase::Landed;
+    const FLDAirdropView& ShownDrop = bFieldDrop ? Public.Airdrop : Public.Daily.RainDrop;
+    if (ShownDrop.Phase == ELDAirdropPhase::Announced || ShownDrop.Phase == ELDAirdropPhase::Landed)
     {
-        Frame.Public.AirdropPOI = Public.Airdrop.PointId;
-        FLDOpponentPOI* Drop = Frame.POIs.FindByPredicate([&Public](const FLDOpponentPOI& Place)
+        Frame.Public.AirdropPOI = ShownDrop.PointId;
+        FLDOpponentPOI* Drop = Frame.POIs.FindByPredicate([&ShownDrop](const FLDOpponentPOI& Place)
         {
-            return Place.Id == Public.Airdrop.PointId && Place.Kind == ELDOpponentPOIKind::Airdrop;
+            return Place.Id == ShownDrop.PointId && Place.Kind == ELDOpponentPOIKind::Airdrop;
         });
         if (!Drop)
         {
@@ -666,13 +672,13 @@ bool ALDOpponentController::BuildFrame(ALDGameMode& Mode, int64 NowMs, FReads& R
             {
                 const FName Surface = Capture->SurfaceId;
                 Drop = &Frame.POIs.AddDefaulted_GetRef();
-                Drop->Id = Public.Airdrop.PointId;
+                Drop->Id = ShownDrop.PointId;
                 Drop->Kind = ELDOpponentPOIKind::Airdrop;
                 Drop->SurfaceId = Surface;
             }
         }
-        if (Drop) { Drop->FootCm = Public.Airdrop.PositionCm; }
-        Frame.Public.bAirdropLanded = Public.Airdrop.Phase == ELDAirdropPhase::Landed;
+        if (Drop) { Drop->FootCm = ShownDrop.PositionCm; }
+        Frame.Public.bAirdropLanded = ShownDrop.Phase == ELDAirdropPhase::Landed;
     }
     // #198 outer §5: the open camp markers, as every participant's public view lists them.
     for (const FLDFieldMarkerView& Marker : Public.Markers)

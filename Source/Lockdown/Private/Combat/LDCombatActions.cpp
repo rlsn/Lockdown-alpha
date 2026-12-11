@@ -1,5 +1,6 @@
 #include "Combat/LDCombatDirector.h"
 #include "Combat/LDSkillCraft.h"
+#include "Framework/LDPacingTypes.h"
 #include "World/LDBreakableProp.h"
 #include "LDPropHits.h"
 #include "Combat/LDCombatCues.h"
@@ -1782,6 +1783,14 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     const int64 CraftHealthP2=CraftBound ? LDSkillCraft::ShareP2(Body.Resources.MaxHpP2,CraftBound->RatioBp) : 0;
     if (CraftHealthP2>0 && Body.Resources.HpP2<=CraftHealthP2+HealthCostP2)
     { Reject=ELDCombatReject::HealthShort; return true; }
+    // 技能不要钱: every Q/W/E release (not a repeat or recast) pays DAILY.FreeSkillHPCost of max health, refused while the
+    // body cannot pay it with the release's other health payments and live.
+    const ILDLifeAuthority* DailyMode=Authority();
+    const bool bFreeSkillDay=!bInnate && DailyMode && DailyMode->HasDaily(ELDDailyModifier::FreeSkills);
+    const int64 FreeSkillHealthP2=bFreeSkillDay && !bRecast
+        ? LDSkillCraft::ShareP2(Body.Resources.MaxHpP2,Content->Get().Parameters.Daily.FreeSkillHPCostBp) : 0;
+    if (FreeSkillHealthP2>0 && Body.Resources.HpP2<=FreeSkillHealthP2+CraftHealthP2+HealthCostP2)
+    { Reject=ELDCombatReject::HealthShort; return true; }
     Gate.ReadyAtMs=(bRecast || Record->bUnlimitedSkills) ? Now : Track->ReadyAtMs;
     if (!bInnate)
     {
@@ -1937,6 +1946,11 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
     }
     if (!bInnate && !LDTactical::CooldownDurationMs(BaseCooldownMs,Body.AttributeProjection.Final.CooldownHasteP2,
             Content->Get().Formulas.HasteScaleP2,DurationMs,Error)) { return false; }
+    // 技能不要钱: the hasted Q/W/E cooldown is cut by DAILY.FreeSkillCooldownCut.
+    if (bFreeSkillDay)
+    {
+        DurationMs=LDPacing::CutCooldownMs(DurationMs,Content->Get().Parameters.Daily.FreeSkillCooldownCutBp);
+    }
     // SKILL.CooldownFloorSec: the technical floor of a hasted Q/W/E (animation and network), not a gameplay cap.
     if (!bInnate) { DurationMs=FMath::Max(DurationMs,Content->Get().Parameters.SkillRanks.CooldownFloorMs); }
     // 分期: the shortfall's cooldown, hasted like the skill's own.
@@ -2028,8 +2042,14 @@ bool ALDCombatDirector::ReleaseAbility(ALDCharacter& Actor, FLDBodyCombatState& 
         UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_CRAFT_HEALTH_COST t=%lld src=%s active=%s health=%s"),Now,
             *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(CraftHealthP2));
     }
+    if (FreeSkillHealthP2>0)
+    {
+        Body.Resources.HpP2-=FreeSkillHealthP2;
+        UE_LOG(LogLDCombat,Log,TEXT("LD_DAILY_FREESKILL_COST t=%lld src=%s active=%s health=%s"),Now,
+            *LDLog::Id(Body.Victim.EntityId),*Source.DefinitionId.ToString(),*LDLog::P2(FreeSkillHealthP2));
+    }
     // 回本: the health this release paid stays reclaimable for a while.
-    const int64 PaidHealthP2=HealthCostP2+CraftHealthP2;
+    const int64 PaidHealthP2=HealthCostP2+CraftHealthP2+FreeSkillHealthP2;
     NoteHealthPaid(Body,PaidHealthP2,Now);
     // D05: the first segment opens the next ones; each later segment uses one (a skill's, TrySkillDashSegment).
     if (bInnate && Terms.SplitSegments>1)
@@ -3076,7 +3096,31 @@ float ALDCombatDirector::MoveAccelScaleOf(const FLDBodyCombatState& Body) const
 {
     const FLDDemoContentSnapshot* Content=Catalog();
     if (!Content || !Body.bOnEnemyIce) { return 1.f; }
+    if (Body.bIceDay) { return float(double(Content->Get().Parameters.Daily.IceAccelScaleBp)/10000.); }
     return float(double(Content->Get().Parameters.Ground.IceAccelScaleBp)/10000.);
+}
+
+float ALDCombatDirector::MoveBrakeScaleOf(const FLDBodyCombatState& Body) const
+{
+    const FLDDemoContentSnapshot* Content=Catalog();
+    if (!Content || !Body.bOnEnemyIce) { return 1.f; }
+    if (Body.bIceDay) { return float(double(Content->Get().Parameters.Daily.IceBrakeScaleBp)/10000.); }
+    return float(double(Content->Get().Parameters.Ground.IceAccelScaleBp)/10000.);
+}
+
+float ALDCombatDirector::MoveFrictionScaleOf(const FLDBodyCombatState& Body) const
+{
+    const FLDDemoContentSnapshot* Content=Catalog();
+    if (!Content || !Body.bOnEnemyIce || !Body.bIceDay) { return 1.f; }
+    return float(double(Content->Get().Parameters.Daily.IceBrakeScaleBp)/10000.);
+}
+
+void ALDCombatDirector::ReadMoveInertia(const ALDCharacter& Actor, float& OutBrake, float& OutFriction) const
+{
+    const auto* Body=Bodies.Find(const_cast<ALDCharacter*>(&Actor));
+    const bool bLive=Body && !Body->bPendingDeath;
+    OutBrake=bLive ? MoveBrakeScaleOf(*Body) : 1.f;
+    OutFriction=bLive ? MoveFrictionScaleOf(*Body) : 1.f;
 }
 
 float ALDCombatDirector::ReadMoveAccelScale(const ALDCharacter& Actor) const

@@ -323,16 +323,20 @@ inline const TCHAR* DailyName(ELDDailyModifier Modifier)
     switch(Modifier)
     {
     case ELDDailyModifier::Ice: return TEXT("路面结冰");
-    case ELDDailyModifier::Fog: return TEXT("大雾");
     case ELDDailyModifier::Typhoon: return TEXT("台风");
     case ELDDailyModifier::Bumper: return TEXT("碰碰车");
     case ELDDailyModifier::Pinball: return TEXT("弹球机");
     case ELDDailyModifier::Swap: return TEXT("串台");
-    case ELDDailyModifier::Livestream: return TEXT("全城直播");
     case ELDDailyModifier::Contagion: return TEXT("人传人");
-    case ELDDailyModifier::Littering: return TEXT("环卫罢工");
     case ELDDailyModifier::Overtime: return TEXT("野怪加班");
     case ELDDailyModifier::Patrol: return TEXT("老板巡街");
+    case ELDDailyModifier::HideAndSeek: return TEXT("捉迷藏");
+    case ELDDailyModifier::Bounty: return TEXT("悬赏");
+    case ELDDailyModifier::HotPotato: return TEXT("烫手山芋");
+    case ELDDailyModifier::Tether: return TEXT("连体婴");
+    case ELDDailyModifier::FreeSkills: return TEXT("技能不要钱");
+    case ELDDailyModifier::AirdropRain: return TEXT("天降横财");
+    case ELDDailyModifier::GrowOnKill: return TEXT("越杀越大");
     default: return TEXT("");
     }
 }
@@ -341,16 +345,20 @@ inline const TCHAR* DailyGlyph(ELDDailyModifier Modifier)
     switch(Modifier)
     {
     case ELDDailyModifier::Ice: return TEXT("滑");
-    case ELDDailyModifier::Fog: return TEXT("雾");
     case ELDDailyModifier::Typhoon: return TEXT("风");
     case ELDDailyModifier::Bumper: return TEXT("撞");
     case ELDDailyModifier::Pinball: return TEXT("弹");
     case ELDDailyModifier::Swap: return TEXT("串");
-    case ELDDailyModifier::Livestream: return TEXT("播");
     case ELDDailyModifier::Contagion: return TEXT("传");
-    case ELDDailyModifier::Littering: return TEXT("堆");
     case ELDDailyModifier::Overtime: return TEXT("怪");
     case ELDDailyModifier::Patrol: return TEXT("饼");
+    case ELDDailyModifier::HideAndSeek: return TEXT("藏");
+    case ELDDailyModifier::Bounty: return TEXT("赏");
+    case ELDDailyModifier::HotPotato: return TEXT("烫");
+    case ELDDailyModifier::Tether: return TEXT("连");
+    case ELDDailyModifier::FreeSkills: return TEXT("免");
+    case ELDDailyModifier::AirdropRain: return TEXT("财");
+    case ELDDailyModifier::GrowOnKill: return TEXT("大");
     default: return TEXT("");
     }
 }

@@ -237,7 +237,7 @@ bool ALDCombatDirector::AdvanceLibrary(int64 NowMs, FString& Error)
         FLDBodyCombatState* Tied=FindBody(Tie.Target,&TargetActor);
         const bool bAlive=Caster && Tied && CasterActor && TargetActor && !Caster->bPendingDeath && !Tied->bPendingDeath;
         const double Apart=bAlive ? FVector::Dist2D(FootOf(*CasterActor),FootOf(*TargetActor)) : 0.;
-        if (!bAlive || Tie.EndMs<=NowMs || Apart>Tie.BreakCm || !Caster->Stuns.IsEmpty() || !Caster->Knockbacks.IsEmpty())
+        if (!bAlive || Tie.EndMs<=NowMs || (!Tie.bDaily && (Apart>Tie.BreakCm || !Caster->Stuns.IsEmpty() || !Caster->Knockbacks.IsEmpty())))
         {
             UE_LOG(LogLDCombat,Log,TEXT("LD_COMBAT_TETHER_END t=%lld caster=%s target=%s"),NowMs,*LDLog::Id(Tie.Caster.Victim.EntityId),
                 *LDLog::Id(Tie.Target.Victim.EntityId));

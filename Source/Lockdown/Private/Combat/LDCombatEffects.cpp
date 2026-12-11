@@ -631,7 +631,13 @@ bool ALDCombatDirector::ApplyHit(const FLDCombatHit& InHit, FString& Error)
     // Spec §10.3: the open arena counts contender-on-contender damage dealt inside it.
     if (Damage.DamageP2>0 && Hit.CreditOwner.IsValid() && Body->Victim.Kind==ELDVictimKind::Contender)
     {
-        if (ALDGameMode* Arena=Core()) { Arena->NoteContenderDamage(Hit.CreditOwner,Body->Victim.EntityId,Damage.DamageP2); }
+        if (ALDGameMode* Arena=Core())
+        {
+            Arena->NoteContenderDamage(Hit.CreditOwner,Body->Victim.EntityId,Damage.DamageP2);
+            // 烫手山芋: a basic punch passes the bomb.
+            if (Hit.Source.Kind==ELDCombatSourceKind::Basic && Hit.HitClass==ELDCombatHitClass::BasicPrimary)
+            { Arena->NoteBasicContenderHit(Hit.CreditOwner,Body->Victim.EntityId); }
+        }
     }
     LedgerHitCommitted(Hit,*Body,Damage);
     RecapHitCommitted(Hit,*Body,Damage,NowMs);
@@ -1730,6 +1736,18 @@ bool ALDCombatDirector::LockDeath(ALDCharacter& /*Actor*/, FLDBodyCombatState& B
         for (const FGuid& Assister : Death.Assisters)
         {
             if (Assister!=Hit.CreditOwner && !OnCardTakedown(Assister,false,Body,WindowMs,Death.OccurredAtMs,Error)) { return false; }
+        }
+    }
+    // 越杀越大: a death clears the kill growth (the next life starts at its normal size and maximum).
+    if (Body.Victim.Kind==ELDVictimKind::Contender)
+    {
+        Body.DailyGrowStacks=0;
+        Body.DailyGrowPct=0;
+        FLDCombatEntityRecord* Grown=FindRecord(Body.Victim.EntityId);
+        if (Grown && Grown->CardGrowth.DailyGrowHpP2>0)
+        {
+            Grown->CardGrowth.DailyGrowHpP2=0;
+            if (!RefreshCardGrowth(Body.Victim.EntityId,Death.OccurredAtMs,Error)) { return false; }
         }
     }
     PendingDeaths.Add(MoveTemp(Death));

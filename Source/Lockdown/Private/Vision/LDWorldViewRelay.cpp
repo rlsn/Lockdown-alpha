@@ -62,8 +62,6 @@ struct FLDLocalGroundFog
     TWeakObjectPtr<const ALDCharacter> Pawn;
     uint32 Match = 0;
     uint32 Life = 0;
-    // DAILY.FogVisionCut of the loaded content, applied while the fog hotspot rules the segment.
-    int64 FogCutBp = 0;
     bool bScanning = false;
     double NextScanAt = 0.;
     FVector Source = FVector::ZeroVector;
@@ -561,6 +559,7 @@ void ALDObservedEntityProxy::Apply(const FLDObservedUnitView& Unit, double Visua
         if (bCamp) { Body->ApplyMonsterLook(Unit.CreatureId, Unit.LookVariant); }
         else { Body->ApplyPalette(Unit.Presentation); }
     }
+    if (!bCamp) { Body->SetGrowPct((Unit.AuthorizedFieldMask & LDObservation::Level) ? Unit.GrowPct : 0); }
     // Body height comes from the art catalog's mesh transform (Combat's visual); the proxy never rescales it.
 }
 
@@ -2212,14 +2211,11 @@ void ALDWorldViewRelay::UpdateGroundFog(const ALDPlayerController& Owning, doubl
         if (!LDDemoEntry::LoadRuntimeContent(Content, Error) || !Content)
         { UE_LOG(LogLDWorld, Warning, TEXT("Local ground fog: %s"), *Error); return; }
         const auto& Parameters = Content->Get().Parameters;
-        Fog.FogCutBp = Parameters.Daily.FogVisionCutBp;
         if (!Fog.Sight.Build(*Registry->GetGeometry(), Fog.BuildRevision, Parameters.VisionRadiusCm, Parameters.VisionRange,
             Error, World, &Registry->GetTerrain(), true))
         { UE_LOG(LogLDWorld, Warning, TEXT("Local ground fog: %s"), *Error); return; }
     }
     if (!Fog.Sight.IsValid()) { return; }
-    // APP_SPEC 大雾: the same shortened sight the authority applies while the fog hotspot rules the segment.
-    if (Fog.Sight.SetRadiusCut(Public->Daily.Active == ELDDailyModifier::Fog ? Fog.FogCutBp : 0)) { Clear(); }
 
     const FVector Source = Pawn->GetActorLocation() - FVector(0, 0, Pawn->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
     if (!Fog.Sight.InBounds(Source)) { Clear(); return; }

@@ -51,7 +51,21 @@ bool ALDGameMode::AdvanceAirdrop(const FLDGameplayWritePermit& Permit, FString& 
 
 bool ALDGameMode::ClaimAirdrop(const FLDGameplayWritePermit& Permit, FString& Error)
 {
-    if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None || !Airdrop.IsActive()
+    if (!Airdrop.IsActive()) { Error = TEXT("The airdrop claim requires an active schedule."); return false; }
+    return ClaimDrop(Airdrop, TEXT("airdrop"), Permit, Error);
+}
+
+bool ALDGameMode::ClaimRainDrop(const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    if (ActiveDaily() != ELDDailyModifier::AirdropRain || !RainDrop.IsActive()) { Error.Reset(); return true; }
+    // Each segment's drops count from one again, so the reward key names the segment.
+    static const TCHAR* const RainTags[] = {TEXT("daily_airdrop_1"), TEXT("daily_airdrop_2"), TEXT("daily_airdrop_3")};
+    return ClaimDrop(RainDrop, RainTags[FMath::Clamp(RainSegment, 0, 2)], Permit, Error);
+}
+
+bool ALDGameMode::ClaimDrop(FLDAirdropState& Drop, const TCHAR* Tag, const FLDGameplayWritePermit& Permit, FString& Error)
+{
+    if (ValidateWritePermit(Permit, ELDCommitPhase::Transactions) != ELDCommitReject::None || !Drop.IsActive()
         || !Combat || !Growth || !DemoContent)
     {
         Error = TEXT("The airdrop claim requires the current Transactions permit, an active schedule, Combat and the growth domain.");
@@ -59,29 +73,29 @@ bool ALDGameMode::ClaimAirdrop(const FLDGameplayWritePermit& Permit, FString& Er
     }
     if (!IsFieldRunning()) { return true; }
     const int64 NowMs = Timeline.FieldMsAt(Permit.GetBoundary().AtMs);
-    if (Airdrop.Phase != ELDAirdropPhase::Landed) { return true; }
-    const LDAirdrop::FPoint* Point = Airdrop.CurrentPoint();
+    if (Drop.Phase != ELDAirdropPhase::Landed) { return true; }
+    const LDAirdrop::FPoint* Point = Drop.CurrentPoint();
     TArray<LDAirdrop::FCandidate> Candidates;
     Combat->ReadLivingContenderFeet(Candidates);
     FGuid Claimer;
-    if (!Point || !LDAirdrop::PickClaimer(Point->PositionCm, Airdrop.Schedule.PickupRadiusCm, Candidates, Airdrop.TieSeed(),
+    if (!Point || !LDAirdrop::PickClaimer(Point->PositionCm, Drop.Schedule.PickupRadiusCm, Candidates, Drop.TieSeed(),
         Claimer)) { return true; }
     const auto& Parameters = DemoContent->Get().Parameters;
     FLDRewardReceipt Receipt;
     ELDGrowthReason Reason = ELDGrowthReason::None;
     // #198 outer §5: 200 XP and one build reward draw (50% active blueprint / 50% scarce component) in one commit.
-    const ELDRewardOutcome Outcome = Growth->CommitFieldReward(Claimer, TEXT("airdrop"), Airdrop.Serial,
+    const ELDRewardOutcome Outcome = Growth->CommitFieldReward(Claimer, Tag, Drop.Serial,
         Parameters.AirdropRewardXP, ELDFieldRewardKind::BuildDraw, Permit, Receipt, Reason);
     if (Outcome == ELDRewardOutcome::RetryableNotCommitted)
     {
         // Nothing was installed; the drop stays on the ground for the next boundary's first toucher.
-        UE_LOG(LogLDWorld, Warning, TEXT("LD_AIRDROP_CLAIM_DEFERRED serial=%llu contender=%s reason=%s"), Airdrop.Serial,
+        UE_LOG(LogLDWorld, Warning, TEXT("LD_AIRDROP_CLAIM_DEFERRED kind=%s serial=%llu contender=%s reason=%s"), Tag, Drop.Serial,
             *Claimer.ToString(), LDGrowthWire::ReasonName(Reason));
         return true;
     }
-    if (Outcome != ELDRewardOutcome::Granted || !Airdrop.Claim(Claimer, NowMs))
+    if (Outcome != ELDRewardOutcome::Granted || !Drop.Claim(Claimer, NowMs))
     {
-        Error = FString::Printf(TEXT("The airdrop %llu payout to %s was refused: outcome %u, %s."), Airdrop.Serial,
+        Error = FString::Printf(TEXT("The airdrop %llu payout to %s was refused: outcome %u, %s."), Drop.Serial,
             *Claimer.ToString(), uint32(Outcome), LDGrowthWire::ReasonName(Reason));
         return false;
     }
@@ -90,13 +104,13 @@ bool ALDGameMode::ClaimAirdrop(const FLDGameplayWritePermit& Permit, FString& Er
     if (!Combat->ApplyAirdropReward(Claimer, Permit, bApplied, Effects, Error)) { return false; }
     if (!bApplied)
     {
-        Error = FString::Printf(TEXT("Airdrop %llu was claimed by %s after its body became unavailable."), Airdrop.Serial,
+        Error = FString::Printf(TEXT("Airdrop %llu was claimed by %s after its body became unavailable."), Drop.Serial,
             *Claimer.ToString());
         return false;
     }
     bPublicMatchDirty = true;
-    UE_LOG(LogLDWorld, Display, TEXT("LD_AIRDROP_CLAIM serial=%llu point=%s contender=%s xp=%lld build=%u hp=%s->%s momentum=%s->%s move_speed_until_ms=%lld field_t_ms=%lld"),
-        Airdrop.Serial, *Point->Id.ToString(), *Claimer.ToString(), Receipt.XPDelta, uint32(Receipt.FieldResult),
+    UE_LOG(LogLDWorld, Display, TEXT("LD_AIRDROP_CLAIM kind=%s serial=%llu point=%s contender=%s xp=%lld build=%u hp=%s->%s momentum=%s->%s move_speed_until_ms=%lld field_t_ms=%lld"),
+        Tag, Drop.Serial, *Point->Id.ToString(), *Claimer.ToString(), Receipt.XPDelta, uint32(Receipt.FieldResult),
         *LDLog::P2(Effects.HpBeforeP2), *LDLog::P2(Effects.HpAfterP2),
         *LDLog::P2(Effects.MomentumBeforeP2), *LDLog::P2(Effects.MomentumAfterP2), Effects.MoveSpeedBonusUntilMs, NowMs);
     return true;

@@ -10276,6 +10276,14 @@
       "bp": 6000,
       "unit": "ratio"
     },
+    "DAILY.AirdropIntervalSec": {
+      "ms": 20000,
+      "unit": "ms"
+    },
+    "DAILY.BountyKillScoreScale": {
+      "bp": 20000,
+      "unit": "ratio"
+    },
     "DAILY.BumperDashCooldownCut": {
       "bp": 6000,
       "unit": "ratio"
@@ -10294,13 +10302,34 @@
       "numerator": 150,
       "unit": "cm"
     },
-    "DAILY.FogVisionCut": {
-      "bp": 5000,
+    "DAILY.FreeSkillCooldownCut": {
+      "bp": 7000,
       "unit": "ratio"
     },
-    "DAILY.LivestreamRefreshSec": {
+    "DAILY.FreeSkillHPCost": {
+      "bp": 300,
+      "unit": "ratio"
+    },
+    "DAILY.GrowMaxStacks": 10,
+    "DAILY.GrowPerKill": {
+      "bp": 800,
+      "unit": "ratio"
+    },
+    "DAILY.HideRevealSec": {
+      "ms": 1500,
+      "unit": "ms"
+    },
+    "DAILY.HideStillSec": {
       "ms": 2000,
       "unit": "ms"
+    },
+    "DAILY.IceAccelScale": {
+      "bp": 1000,
+      "unit": "ratio"
+    },
+    "DAILY.IceBrakeScale": {
+      "bp": 300,
+      "unit": "ratio"
     },
     "DAILY.PinballBounceCount": 1,
     "DAILY.PinballBounceRatio": {
@@ -10311,6 +10340,22 @@
       "bp": 7000,
       "unit": "ratio"
     },
+    "DAILY.PotatoDamage": {
+      "bp": 4000,
+      "unit": "ratio"
+    },
+    "DAILY.PotatoFuseSec": {
+      "ms": 20000,
+      "unit": "ms"
+    },
+    "DAILY.PotatoPassImmuneSec": {
+      "ms": 500,
+      "unit": "ms"
+    },
+    "DAILY.PotatoRespawnSec": {
+      "ms": 5000,
+      "unit": "ms"
+    },
     "DAILY.SwapIntervalSec": {
       "ms": 45000,
       "unit": "ms"
@@ -10319,13 +10364,34 @@
       "ms": 4000,
       "unit": "ms"
     },
+    "DAILY.TetherIntervalSec": {
+      "ms": 45000,
+      "unit": "ms"
+    },
+    "DAILY.TetherLengthCm": {
+      "denominator": 1,
+      "numerator": 600,
+      "unit": "cm"
+    },
+    "DAILY.TetherSec": {
+      "ms": 8000,
+      "unit": "ms"
+    },
+    "DAILY.TetherWarnSec": {
+      "ms": 4000,
+      "unit": "ms"
+    },
     "DAILY.TyphoonIntervalSec": {
       "ms": 20000,
       "unit": "ms"
     },
+    "DAILY.TyphoonProjectileTurn": {
+      "bp": 5000,
+      "unit": "ratio"
+    },
     "DAILY.TyphoonPushCm": {
       "denominator": 1,
-      "numerator": 400,
+      "numerator": 800,
       "unit": "cm"
     },
     "DAILY.TyphoonWarnSec": {

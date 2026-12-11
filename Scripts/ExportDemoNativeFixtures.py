@@ -494,14 +494,14 @@ def parameter_projection(parameters):
     }
     d = lambda key: parameters["DAILY." + key]
     result["Daily"] = {
-        "VoteCandidates": d("VoteCandidates"), "VoteMs": scalar(d("VoteSec")), "FogVisionCutBp": scalar(d("FogVisionCut")),
+        "VoteCandidates": d("VoteCandidates"), "VoteMs": scalar(d("VoteSec")), 
         "TyphoonIntervalMs": scalar(d("TyphoonIntervalSec")), "TyphoonPushCm": rational(d("TyphoonPushCm")),
         "TyphoonWarnMs": scalar(d("TyphoonWarnSec")), "BumperDashCooldownCutBp": scalar(d("BumperDashCooldownCut")),
         "BumperPushCm": rational(d("BumperPushCm")), "PinballBounceRatioBp": scalar(d("PinballBounceRatio")),
         "PinballBounceCount": d("PinballBounceCount"), "PinballTransferRatioBp": scalar(d("PinballTransferRatio")),
         "SwapIntervalMs": scalar(d("SwapIntervalSec")), "SwapWarnMs": scalar(d("SwapWarnSec")),
         "ContagionRadiusCm": rational(d("ContagionRadiusCm")), "ContagionCooldownMs": scalar(d("ContagionCooldownSec")),
-        "LivestreamRefreshMs": scalar(d("LivestreamRefreshSec")),
+        "IceBrakeScaleBp": scalar(d("IceBrakeScale")), "IceAccelScaleBp": scalar(d("IceAccelScale")), "TyphoonProjectileTurnBp": scalar(d("TyphoonProjectileTurn")), "HideStillMs": scalar(d("HideStillSec")), "HideRevealMs": scalar(d("HideRevealSec")), "BountyKillScoreScaleBp": scalar(d("BountyKillScoreScale")), "PotatoFuseMs": scalar(d("PotatoFuseSec")), "PotatoDamageBp": scalar(d("PotatoDamage")), "PotatoPassImmuneMs": scalar(d("PotatoPassImmuneSec")), "PotatoRespawnMs": scalar(d("PotatoRespawnSec")), "TetherIntervalMs": scalar(d("TetherIntervalSec")), "TetherWarnMs": scalar(d("TetherWarnSec")), "TetherMs": scalar(d("TetherSec")), "TetherLengthCm": rational(d("TetherLengthCm")), "FreeSkillCooldownCutBp": scalar(d("FreeSkillCooldownCut")), "FreeSkillHPCostBp": scalar(d("FreeSkillHPCost")), "AirdropIntervalMs": scalar(d("AirdropIntervalSec")), "GrowPerKillBp": scalar(d("GrowPerKill")), "GrowMaxStacks": d("GrowMaxStacks"),
     }
     a = lambda key: parameters["AFFIX." + key]
     result["Affix"] = {

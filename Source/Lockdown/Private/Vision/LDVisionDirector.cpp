@@ -112,7 +112,7 @@ bool SameObservedPresentation(const FLDObservedUnitView& A, const FLDObservedUni
         && A.RecentHitId == B.RecentHitId && A.CueFlags == B.CueFlags && A.EventCue == B.EventCue
         && (A.EventCueAgePlusOneMs != 0) == (B.EventCueAgePlusOneMs != 0)
         && A.ContenderId == B.ContenderId && A.CreatureId == B.CreatureId && A.LookVariant == B.LookVariant && A.Level == B.Level
-        && A.MilestoneTopMask == B.MilestoneTopMask
+        && A.MilestoneTopMask == B.MilestoneTopMask && A.GrowPct == B.GrowPct
         && A.DummyHitDamageP2 == B.DummyHitDamageP2
         && A.Health.CurrentP2 == B.Health.CurrentP2 && A.Health.MaxP2 == B.Health.MaxP2 && A.ShieldBar == B.ShieldBar
         && A.MomentumBar == B.MomentumBar && A.EmpowerReady == B.EmpowerReady
@@ -1794,6 +1794,7 @@ bool ALDVisionDirector::GatherTargets(TArray<FLDObservedTarget>& Out, FString& E
             Unit.Level = Facts.Level;
             // 三档 only: the public counterplay cue (APP_SPEC §7); tiers one and two stay private.
             Unit.MilestoneTopMask = State->BuildProjection.Milestones.TopMask();
+            Unit.GrowPct = State->DailyGrowPct;
             Unit.MomentumBar = Facts.MomentumBar;
             Unit.EmpowerReady = Facts.EmpowerReady;
             Unit.Actives = Facts.Actives;
@@ -2144,12 +2145,6 @@ bool ALDVisionDirector::PublishAuthority(const FLDMatchContext& InMatch, FString
     }
     const int64 NowMs = Core->GetAuthorityNowMs();
     if (const auto* Props = GetWorld()->GetSubsystem<ULDBreakablePropSet>()) { Sight.SetBlockerSerial(Props->SightSerial()); }
-    // APP_SPEC 大雾: while the fog hotspot rules the segment every sight line is DAILY.FogVisionCut shorter. A changed radius
-    // voids every coverage bitmap, so no observer keeps shadows drawn at the other radius.
-    if (Sight.SetRadiusCut(Core->HasDaily(ELDDailyModifier::Fog) ? Content->Get().Parameters.Daily.FogVisionCutBp : 0))
-    {
-        for (FObserver& Observer : Observers) { Observer.Coverage.Reset(); }
-    }
     // Movement rescans run under a per-frame time budget shared in turn: a slice starts only while the budget lasts, from
     // the observer after the last one served, so the overrun is one slice whatever the number of observers.
     const double ScanDeadline = FPlatformTime::Seconds() + CoverageScanBudgetSeconds;

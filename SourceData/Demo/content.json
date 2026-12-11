@@ -718,17 +718,13 @@
       "unit": "s",
       "value": 20
     },
-    "DAILY.FogVisionCut": {
-      "unit": "ratio",
-      "value": 0.5
-    },
     "DAILY.TyphoonIntervalSec": {
       "unit": "s",
       "value": 20
     },
     "DAILY.TyphoonPushCm": {
       "unit": "cm",
-      "value": 400
+      "value": 800
     },
     "DAILY.TyphoonWarnSec": {
       "unit": "s",
@@ -767,10 +763,79 @@
       "unit": "s",
       "value": 3
     },
-    "DAILY.LivestreamRefreshSec": {
+    "DAILY.IceBrakeScale": {
+      "unit": "ratio",
+      "value": 0.03
+    },
+    "DAILY.IceAccelScale": {
+      "unit": "ratio",
+      "value": 0.1
+    },
+    "DAILY.TyphoonProjectileTurn": {
+      "unit": "ratio",
+      "value": 0.5
+    },
+    "DAILY.HideStillSec": {
       "unit": "s",
       "value": 2
     },
+    "DAILY.HideRevealSec": {
+      "unit": "s",
+      "value": 1.5
+    },
+    "DAILY.BountyKillScoreScale": {
+      "unit": "ratio",
+      "value": 2
+    },
+    "DAILY.PotatoFuseSec": {
+      "unit": "s",
+      "value": 20
+    },
+    "DAILY.PotatoDamage": {
+      "unit": "ratio",
+      "value": 0.4
+    },
+    "DAILY.PotatoPassImmuneSec": {
+      "unit": "s",
+      "value": 0.5
+    },
+    "DAILY.PotatoRespawnSec": {
+      "unit": "s",
+      "value": 5
+    },
+    "DAILY.TetherIntervalSec": {
+      "unit": "s",
+      "value": 45
+    },
+    "DAILY.TetherWarnSec": {
+      "unit": "s",
+      "value": 4
+    },
+    "DAILY.TetherSec": {
+      "unit": "s",
+      "value": 8
+    },
+    "DAILY.TetherLengthCm": {
+      "unit": "cm",
+      "value": 600
+    },
+    "DAILY.FreeSkillCooldownCut": {
+      "unit": "ratio",
+      "value": 0.7
+    },
+    "DAILY.FreeSkillHPCost": {
+      "unit": "ratio",
+      "value": 0.03
+    },
+    "DAILY.AirdropIntervalSec": {
+      "unit": "s",
+      "value": 20
+    },
+    "DAILY.GrowPerKill": {
+      "unit": "ratio",
+      "value": 0.08
+    },
+    "DAILY.GrowMaxStacks": 10,
     "AFFIX.Chance": {
       "unit": "ratio",
       "value": 0.3

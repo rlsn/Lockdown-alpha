@@ -463,6 +463,11 @@ struct FLDBodyCombatState
     // The rune shield's deadline: the rune counts as held while it has not passed and the shield it fed still stands.
     int64 RuneShieldUntilMs = 0;
     bool bRuneStealthBroken = false;
+    // 捉迷藏: when this body's foot last moved (4 cm), where it stood then, and whether it is hidden from enemies now.
+    int64 DailyMovedAtMs = 0;
+    FVector DailyStillFootCm = FVector::ZeroVector;
+    bool bHasDailyStillFoot = false;
+    bool bDailyHidden = false;
     bool HasRune(ELDFieldPickupKind Kind, int64 NowMs) const;
     // Hard-control diminishing returns of this life (LDCombatControl::DiminishHardControl).
     FLDHardControlChain HardControl;
@@ -587,6 +592,12 @@ struct FLDBodyCombatState
     // anywhere in the field (movement inertia and the knockback and dash scale read it); Y23's standing start on its own
     // ground state (0 = not standing on one).
     bool bOnEnemyIce=false;
+    // 路面结冰: this field body moves on the hotspot's own ice terms (DAILY.IceAccelScale and DAILY.IceBrakeScale) instead
+    // of an enemy's ice.
+    bool bIceDay=false;
+    // 越杀越大: contender kills of this life (to DAILY.GrowMaxStacks) and the size they add in percent.
+    int32 DailyGrowStacks=0;
+    uint8 DailyGrowPct=0;
     // 人传人: until this authority ms the body takes no passed element.
     int64 ContagionReadyAtMs=0;
     int64 TurfSinceMs=0;
@@ -700,6 +711,8 @@ struct FLDCardGrowth
     TMap<uint16,int32> SkillHits;
     // A13: primary basic hits on contenders.
     int32 BasicHits=0;
+    // 越杀越大: the max HP the living body's kill stacks add (cleared at its death).
+    int64 DailyGrowHpP2=0;
 };
 
 // Persistent cooldown identity; the entry slot is only its current binding.
@@ -1221,6 +1234,8 @@ struct FLDCombatTether
     FGuid BagKey;
     int64 EndMs=0, NextPullMs=0;
     double LengthCm=0, BreakCm=0;
+    // 连体婴: the hotspot's tie holds for its whole time (no break length, control or knockback ends it; a death does).
+    bool bDaily=false;
     // The release's ledger: a drag carries the source skill's push riders (SourcePayload).
     TSharedPtr<FLDCombatCastLedger> CastLedger;
 };
@@ -1387,6 +1402,11 @@ public:
     // ice, 1 elsewhere); the owner view carries the same value to the owning client's movement prediction.
     float ReadMoveAccelScale(const ALDCharacter& Body) const;
     float MoveAccelScaleOf(const FLDBodyCombatState& Body) const;
+    // The braking deceleration scale (enemy ice: GROUND.IceAccelScale; ice day: DAILY.IceBrakeScale) and the ground friction
+    // scale (ice day only: DAILY.IceBrakeScale, so a released body slides and a turn drifts); 1 elsewhere.
+    float MoveBrakeScaleOf(const FLDBodyCombatState& Body) const;
+    float MoveFrictionScaleOf(const FLDBodyCombatState& Body) const;
+    void ReadMoveInertia(const ALDCharacter& Body, float& OutBrake, float& OutFriction) const;
     // The taunter's exact body while Victim is taunted now; false otherwise. Navigation forces its order from this.
     bool ReadTaunter(const FLDCombatBodyRef& Victim, FLDCombatBodyRef& OutTaunter) const;
     // Knockbacks that landed on this body life so far; Navigation drops the current order whenever it changes.
@@ -1589,11 +1609,18 @@ public:
     bool EnsureAffixIce(const FLDCombatBodyRef& Member, int64 NowMs, FString& Error);
     // Spec §11.1 typhoon: every field contender is pushed PushCm along Direction (walls stop it) and every ground state
     // drifts as far. RespawnsAndWorld permit.
-    bool ApplyTyphoon(const FVector2D& Direction, double PushCm, const FLDGameplayWritePermit& Permit, FString& Error);
+    // Every projectile in flight also turns TurnBp of the way toward the wind from where it is now (its remaining reach kept).
+    bool ApplyTyphoon(const FVector2D& Direction, double PushCm, int64 TurnBp, const FLDGameplayWritePermit& Permit, FString& Error);
     // 串台: Pairs holds contender ids two by two; each pair whose both contenders have a living, unsuspended field body
     // outside the rest space trades places (the swap card's teleport, no damage or credit); broken pairs are skipped.
     // RespawnsAndWorld permit.
     bool ApplyDailySwap(TConstArrayView<FGuid> Pairs, const FLDGameplayWritePermit& Permit, FString& Error);
+    // 连体婴: each pair whose both contenders stand on the field is tied for DurationMs at LengthCm (the tether's drag, no
+    // damage or credit). RespawnsAndWorld permit.
+    bool ApplyDailyTether(TConstArrayView<FGuid> Pairs, double LengthCm, int64 DurationMs, const FLDGameplayWritePermit& Permit, FString& Error);
+    // 烫手山芋: the bomb on Contender goes off at this boundary's Effects: RatioBp of its max health, raw (it can kill,
+    // nobody is credited).
+    void QueueDailyBlast(const FGuid& Contender, int64 RatioBp) { PendingDailyBlasts.Add({Contender, RatioBp}); }
     // 弹球机: Push carries at least the hotspot's wall rebound (ReboundBp, Rebounds) and push transfer (TransferBp); a card's
     // stronger term of the same kind stays. Marks the push so its later legs never take the hotspot again.
     static void MergePinball(FLDCombatHit& Push, int64 ReboundBp, int32 Rebounds, int64 TransferBp);
@@ -2348,6 +2375,7 @@ private:
     TArray<FLDCombatBag> Bags;
     TArray<FLDCombatTape> Tapes;
     TArray<FLDCombatTether> Tethers;
+    TArray<TPair<FGuid, int64>> PendingDailyBlasts;
     // link_line: every body's foot at the previous step (a crossing is judged between the two).
     TMap<FGuid,FVector> LinkFeet;
     // Slingshot: a pulled body waiting for its fling (AdvanceRoutes).

@@ -56,8 +56,10 @@ bool ALDCombatDirector::IsRuneHidden(const FLDCombatBodyRef& Target) const
     if (Target.Victim.Kind != ELDVictimKind::Contender) { return false; }
     const FLDBodyCombatState* Body = FindBody(Target);
     const ILDLifeAuthority* Mode = Authority();
-    return Mode && Body && !Body->bPendingDeath && !Body->bRuneStealthBroken
-        && Body->HasRune(ELDFieldPickupKind::Stealth, Mode->GetAuthorityNowMs());
+    if (!Mode || !Body || Body->bPendingDeath) { return false; }
+    // 捉迷藏 hides a contender that stood still long enough, the same way the stealth rune does.
+    if (Body->bDailyHidden) { return true; }
+    return !Body->bRuneStealthBroken && Body->HasRune(ELDFieldPickupKind::Stealth, Mode->GetAuthorityNowMs());
 }
 
 void ALDCombatDirector::ApplyArcaneRune(const FLDBodyCombatState& Body, const FLDCombatSourceRef& Source,

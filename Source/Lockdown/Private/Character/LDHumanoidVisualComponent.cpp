@@ -742,11 +742,26 @@ float ULDHumanoidVisualComponent::TierBodyScale(uint8 Tier)
 
 void ULDHumanoidVisualComponent::ApplyPalette(uint8 Slot)
 {
+    GrowPct = 0;
     LookSlot = Slot;
     LookCreature = 0;
     bBossBody = false;
     const FLDArtResolved* Catalog = ULDArtSubsystem::Get(this);
     ApplyLook(Catalog ? Catalog->ForSeat(Slot) : nullptr, ContenderTint(Slot), FString::Printf(TEXT("Seat %u"), uint32(Slot)));
+}
+
+void ULDHumanoidVisualComponent::SetGrowPct(uint8 Pct)
+{
+    if (Pct == GrowPct || !Art || !Mesh || LookSlot == MAX_uint8) { GrowPct = Pct; return; }
+    GrowPct = Pct;
+    const float Scale = 1.f + float(Pct) / 100.f;
+    FTransform Grown = Art->MeshTransform;
+    Grown.SetScale3D(Grown.GetScale3D() * Scale);
+    FVector Loc = Grown.GetLocation();
+    Loc.Z = -HalfHeight + (Loc.Z + HalfHeight) * Scale;
+    Grown.SetLocation(Loc);
+    Mesh->SetRelativeTransform(Grown);
+    HeightCm = Art->HeightCm * Scale;
 }
 
 void ULDHumanoidVisualComponent::ApplyMonsterLook(uint8 CreatureId, uint8 InLookVariant)

@@ -6683,22 +6683,37 @@ FString LDHUD::DailyDescription(ELDDailyModifier Modifier,const FLDDemoContentPa
     const auto Sec=[](int64 Ms){return FString::Printf(TEXT("%g"),double(Ms)/1000.);};
     const auto Pct=[](int64 Bp){return FString::Printf(TEXT("%g%%"),double(Bp)/100.);};
     const auto Metres=[](const FLDDemoRational& R){return FString::Printf(TEXT("%g"),R.Denominator>0?double(R.Numerator)/double(R.Denominator)/100.:0.);};
+    const auto Times=[](int64 Bp){return FString::Printf(TEXT("%g"),double(Bp)/10000.);};
     switch(Modifier)
     {
-    case ELDDailyModifier::Ice: return TEXT("全场按冰面走，起步慢、刹不住，击退滑得更远");
-    case ELDDailyModifier::Fog: return FString::Printf(TEXT("所有人的视野缩小 %s"),*Pct(D.FogVisionCutBp));
+    case ELDDailyModifier::Ice:
+        return FString::Printf(TEXT("全场按冰面走：刹车只剩 %s、加速只剩 %s，松手还要滑出几米，击退滑得更远"),*Pct(D.IceBrakeScaleBp),*Pct(D.IceAccelScaleBp));
     case ELDDailyModifier::Typhoon:
-        return FString::Printf(TEXT("每 %s 秒顺风刮一阵，人和地面状态吹走 %s 米，提前 %s 秒预告"),*Sec(D.TyphoonIntervalMs),*Metres(D.TyphoonPushCm),*Sec(D.TyphoonWarnMs));
+        return FString::Printf(TEXT("每 %s 秒顺风刮一阵，人和地面状态吹走 %s 米，飞着的弹道往风向偏 %s，提前 %s 秒预告"),*Sec(D.TyphoonIntervalMs),
+            *Metres(D.TyphoonPushCm),*Pct(D.TyphoonProjectileTurnBp),*Sec(D.TyphoonWarnMs));
     case ELDDailyModifier::Bumper: return FString::Printf(TEXT("冲刺冷却 -%s，冲刺撞到人把他撞开 %s 米"),*Pct(D.BumperDashCooldownCutBp),*Metres(D.BumperPushCm));
     case ELDDailyModifier::Pinball:
         return FString::Printf(TEXT("击退撞墙反弹 %d 次（留 %s），撞到人连他一起撞走（留 %s）"),D.PinballBounceCount,*Pct(D.PinballBounceRatioBp),*Pct(D.PinballTransferRatioBp));
     case ELDDailyModifier::Swap: return FString::Printf(TEXT("每 %s 秒全场两两换位置，换前 %s 秒告诉你和谁换"),*Sec(D.SwapIntervalMs),*Sec(D.SwapWarnMs));
-    case ELDDailyModifier::Livestream: return FString::Printf(TEXT("所有人的位置每 %s 秒在小地图上公开一次"),*Sec(D.LivestreamRefreshMs));
     case ELDDailyModifier::Contagion:
         return FString::Printf(TEXT("身上带元素的人贴近 %s 米内的人，元素就传过去（同一人 %s 秒一次）"),*Metres(D.ContagionRadiusCm),*Sec(D.ContagionCooldownMs));
-    case ELDDailyModifier::Littering: return TEXT("地面状态不会自己消失，留到段末，满了顶掉最早的");
     case ELDDailyModifier::Overtime: return TEXT("野怪不回家，一直追离它最近的人");
     case ELDDailyModifier::Patrol: return TEXT("画饼老板一开段就出场，一直走向等级最高的人");
+    case ELDDailyModifier::HideAndSeek:
+        return FString::Printf(TEXT("站着不动 %s 秒就对敌人隐身；走动、攻击、放技能或挨打现身 %s 秒"),*Sec(D.HideStillMs),*Sec(D.HideRevealMs));
+    case ELDDailyModifier::Bounty:
+        return FString::Printf(TEXT("积分第一的人一直亮在所有人的小地图上，杀他击杀分 ×%s"),*Times(D.BountyKillScoreScaleBp));
+    case ELDDailyModifier::HotPotato:
+        return FString::Printf(TEXT("开段随机一人背上炸弹，普攻打中别人就传给他；%s 秒后炸掉背着的人 %s 最大生命，%s 秒后再发一颗"),
+            *Sec(D.PotatoFuseMs),*Pct(D.PotatoDamageBp),*Sec(D.PotatoRespawnMs));
+    case ELDDailyModifier::Tether:
+        return FString::Printf(TEXT("每 %s 秒全场两两拴在一起 %s 秒，最远 %s 米，拴前 %s 秒告诉你和谁拴"),*Sec(D.TetherIntervalMs),*Sec(D.TetherMs),
+            *Metres(D.TetherLengthCm),*Sec(D.TetherWarnMs));
+    case ELDDailyModifier::FreeSkills:
+        return FString::Printf(TEXT("技能冷却 -%s，每放一次 Q/W/E 扣 %s 最大生命（会扣死就放不出）"),*Pct(D.FreeSkillCooldownCutBp),*Pct(D.FreeSkillHPCostBp));
+    case ELDDailyModifier::AirdropRain: return FString::Printf(TEXT("每 %s 秒空投一次，落点所有人都看得到"),*Sec(D.AirdropIntervalMs));
+    case ELDDailyModifier::GrowOnKill:
+        return FString::Printf(TEXT("每杀一人，体型、范围和最大生命各 +%s，最多 %d 层，死了清零"),*Pct(D.GrowPerKillBp),D.GrowMaxStacks);
     default: return FString();
     }
 }
@@ -6806,6 +6821,12 @@ FString LDHUD::SwapWarning(const FString& Partner,int64 RemainingMs)
 {
     const int64 Seconds=FMath::Max<int64>(1,(RemainingMs+999)/1000);
     return FString::Printf(TEXT("%lld 秒后和 %s 换位置"),Seconds,*Partner);
+}
+
+FString LDHUD::TetherWarning(const FString& Partner,int64 RemainingMs)
+{
+    const int64 Seconds=FMath::Max<int64>(1,(RemainingMs+999)/1000);
+    return FString::Printf(TEXT("%lld 秒后和 %s 拴在一起"),Seconds,*Partner);
 }
 
 FGuid LDHUD::SwapPartner(const FLDDailyView& Daily,const FGuid& Self)

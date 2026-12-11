@@ -1,4 +1,5 @@
 #include "Combat/LDCombatDirector.h"
+#include "Framework/LDPacingTypes.h"
 #include "Core/LDLog.h"
 #include "Character/LDCharacter.h"
 #include "Framework/LDGameMode.h"
@@ -13,7 +14,7 @@ bool ALDCombatDirector::TookDamageSince(const FLDCombatBodyRef& Ref, int64 Since
     return Body && Body->Cues.LastHitId.IsValid() && Body->Cues.LastHitAtMs>SinceMs;
 }
 
-bool ALDCombatDirector::ApplyTyphoon(const FVector2D& Direction, double PushCm, const FLDGameplayWritePermit& Permit, FString& Error)
+bool ALDCombatDirector::ApplyTyphoon(const FVector2D& Direction, double PushCm, int64 TurnBp, const FLDGameplayWritePermit& Permit, FString& Error)
 {
     ILDLifeAuthority* Mode=Authority();
     if (!Mode || Mode->ValidateWritePermit(Permit,ELDCommitPhase::RespawnsAndWorld)!=ELDCommitReject::None || Direction.IsNearlyZero()
@@ -53,8 +54,62 @@ bool ALDCombatDirector::ApplyTyphoon(const FVector2D& Direction, double PushCm, 
         Ground.CentreCm+=Push*PushCm;
         ++Ground.Version;
     }
-    UE_LOG(LogLDCombat,Display,TEXT("LD_DAILY_TYPHOON t=%lld direction=%s pushed=%d grounds=%d"),Permit.GetBoundary().AtMs,
-        *Direction.ToString(),Pushed,GroundStates.Num());
+    // Every projectile in flight bends toward the wind from its current point, keeping only the reach it has left.
+    int32 Bent=0;
+    for (FLDCombatProjectile& Flight : Projectiles)
+    {
+        const FVector Heading=FVector(Flight.Direction.X,Flight.Direction.Y,0.).GetSafeNormal2D();
+        if (TurnBp<=0 || Heading.IsNearlyZero()) { continue; }
+        const FVector Bend=LDPacing::TyphoonBend(Heading,FVector2D(Push.X,Push.Y),TurnBp);
+        const FVector At=Flight.OriginCm+Heading*Flight.TravelledCm;
+        Flight.PriorTravelCm+=Flight.TravelledCm;
+        Flight.RangeCm=FMath::Max(0.,Flight.RangeCm-Flight.TravelledCm);
+        Flight.OriginCm=FVector(At.X,At.Y,Flight.OriginCm.Z);
+        Flight.Direction=FVector(Bend.X,Bend.Y,Flight.Direction.Z);
+        Flight.TravelledCm=0;
+        ++Bent;
+    }
+    UE_LOG(LogLDCombat,Display,TEXT("LD_DAILY_TYPHOON t=%lld direction=%s pushed=%d grounds=%d flights=%d"),Permit.GetBoundary().AtMs,
+        *Direction.ToString(),Pushed,GroundStates.Num(),Bent);
+    Error.Reset();
+    return true;
+}
+
+bool ALDCombatDirector::ApplyDailyTether(TConstArrayView<FGuid> Pairs, double LengthCm, int64 DurationMs, const FLDGameplayWritePermit& Permit,
+    FString& Error)
+{
+    ILDLifeAuthority* Mode=Authority();
+    if (!Mode || Mode->ValidateWritePermit(Permit,ELDCommitPhase::RespawnsAndWorld)!=ELDCommitReject::None || !FMath::IsFinite(LengthCm)
+        || LengthCm<=0 || DurationMs<=0)
+    {
+        Error=TEXT("The tether hotspot needs the current RespawnsAndWorld permit, a positive length and a duration.");
+        return false;
+    }
+    const int64 NowMs=Mode->GetAuthorityNowMs();
+    const auto Field=[this,Mode](const FGuid& Id) -> FLDBodyCombatState*
+    {
+        FLDBodyCombatState* Body=FindEntityBody(Id);
+        return Body && !Body->bPendingDeath && !Body->bSuspended && !Mode->IsInRestSpace(Id) ? Body : nullptr;
+    };
+    int32 Tied=0;
+    for (int32 Index=0; Index+1<Pairs.Num(); Index+=2)
+    {
+        FLDBodyCombatState* A=Field(Pairs[Index]);
+        FLDBodyCombatState* B=Field(Pairs[Index+1]);
+        if (!A || !B) { continue; }
+        FLDCombatTether& Tie=Tethers.AddDefaulted_GetRef();
+        Tie.EffectId=FGuid::NewGuid();
+        Tie.Caster={A->Victim,A->Identity};
+        Tie.Target={B->Victim,B->Identity};
+        Tie.EndMs=NowMs+DurationMs;
+        Tie.LengthCm=LengthCm;
+        Tie.BreakCm=TNumericLimits<double>::Max();
+        Tie.bDaily=true;
+        ++Tied;
+        UE_LOG(LogLDCombat,Log,TEXT("LD_DAILY_TETHER t=%lld a=%s b=%s until=%lld length_cm=%.0f"),NowMs,*LDLog::Id(Pairs[Index]),
+            *LDLog::Id(Pairs[Index+1]),Tie.EndMs,LengthCm);
+    }
+    UE_LOG(LogLDCombat,Display,TEXT("LD_DAILY_TETHER_FIRE t=%lld pairs=%d tied=%d"),NowMs,Pairs.Num()/2,Tied);
     Error.Reset();
     return true;
 }

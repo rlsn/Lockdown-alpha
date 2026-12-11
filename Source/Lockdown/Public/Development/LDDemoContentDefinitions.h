@@ -253,12 +253,16 @@ struct FLDDemoDailyParameters
     // The vote: candidates offered and how long the ballot stays open from the start of the planning window.
     UPROPERTY() int32 VoteCandidates = 0;
     UPROPERTY() int64 VoteMs = 0;
-    // 大雾: the share of every vision radius cut.
-    UPROPERTY() int64 FogVisionCutBp = 0;
+    // 路面结冰: on ice day the ground's braking and acceleration on every body shrink to these shares (the owner predicts with
+    // the same values).
+    UPROPERTY() int64 IceBrakeScaleBp = 0;
+    UPROPERTY() int64 IceAccelScaleBp = 0;
     // 台风: one wind direction per segment; a gust every interval, announced WarnMs before, blows bodies and ground.
     UPROPERTY() int64 TyphoonIntervalMs = 0;
     UPROPERTY() FLDDemoRational TyphoonPushCm;
     UPROPERTY() int64 TyphoonWarnMs = 0;
+    // A gust also turns every projectile in flight this share of the way toward the wind.
+    UPROPERTY() int64 TyphoonProjectileTurnBp = 0;
     // 碰碰车: the D dash cooldown cut, and how far a dash that runs into a contender knocks him.
     UPROPERTY() int64 BumperDashCooldownCutBp = 0;
     UPROPERTY() FLDDemoRational BumperPushCm;
@@ -272,8 +276,31 @@ struct FLDDemoDailyParameters
     // 人传人: an element on a contender passes to another within the radius; one body takes a passed element once per cooldown.
     UPROPERTY() FLDDemoRational ContagionRadiusCm;
     UPROPERTY() int64 ContagionCooldownMs = 0;
-    // 全城直播: every contender's position is published this often.
-    UPROPERTY() int64 LivestreamRefreshMs = 0;
+    // 捉迷藏: a contender standing still this long is hidden from enemies; moving, attacking, casting or taking damage reveals
+    // him for RevealMs.
+    UPROPERTY() int64 HideStillMs = 0;
+    UPROPERTY() int64 HideRevealMs = 0;
+    // 悬赏: the score leader is on every minimap; killing him scores the kill this many times.
+    UPROPERTY() int64 BountyKillScoreScaleBp = 0;
+    // 烫手山芋: a bomb on one contender; a basic hit on another passes it (the passer immune for PassImmuneMs); after FuseMs it
+    // takes Damage of the holder's max HP and a new one goes out RespawnMs later.
+    UPROPERTY() int64 PotatoFuseMs = 0;
+    UPROPERTY() int64 PotatoDamageBp = 0;
+    UPROPERTY() int64 PotatoPassImmuneMs = 0;
+    UPROPERTY() int64 PotatoRespawnMs = 0;
+    // 连体婴: every interval, announced WarnMs before, the living contenders are tethered in pairs for TetherMs at the length.
+    UPROPERTY() int64 TetherIntervalMs = 0;
+    UPROPERTY() int64 TetherWarnMs = 0;
+    UPROPERTY() int64 TetherMs = 0;
+    UPROPERTY() FLDDemoRational TetherLengthCm;
+    // 技能不要钱: Q/W/E cooldowns cut by this share; each release pays this share of max HP (refused when it would kill).
+    UPROPERTY() int64 FreeSkillCooldownCutBp = 0;
+    UPROPERTY() int64 FreeSkillHPCostBp = 0;
+    // 天降横财: an airdrop every interval, its spot shown to everyone.
+    UPROPERTY() int64 AirdropIntervalMs = 0;
+    // 越杀越大: each contender kill adds this share of body size, area radius and max HP, up to MaxStacks; death clears it.
+    UPROPERTY() int64 GrowPerKillBp = 0;
+    UPROPERTY() int32 GrowMaxStacks = 0;
 };
 
 // Spec §11.2 (P6) camp affixes: a High, Elite or Ancient camp spawn carries one of six with probability ChanceBp.

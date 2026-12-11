@@ -95,6 +95,8 @@ public:
     void SetComboStep(uint8 Step) { ComboStep = Step; }
     // The body's level as its viewer knows it (0 unknown): a rise while it is shown plays the level-up (UpdateStates).
     void SetLevel(uint8 Level);
+    // 越杀越大: the contender's kill growth in percent over its normal size (display only, about the feet; 0 normal).
+    void SetGrowPct(uint8 Pct);
     // The local player's own body: its strikes show at full size with the ball orange; every other body's are smaller,
     // fainter and white (LDSliceVfx::FLook).
     void SetOwnBody(bool bOwn) { bOwnBody = bOwn; }
@@ -189,6 +191,7 @@ private:
     float HalfHeight = 0, HeightCm = 0, ActionImpactSeconds = LDBodyMotion::StrikeAt;
     // A camp variant's horizontal build: its run stride is that many times the authored one.
     float StrideScale = 1.f;
+    uint8 GrowPct = 0;
     float ConfirmStopSeconds = 0, ConfirmSparkScale = 0, HoldSeconds = -1, RetractFrom = 0, RetractImpact = LDBodyMotion::StrikeAt;
     float VisualYaw = 0, LeanPitch = 0, LeanRoll = 0;
     FVector PreviousVelocity = FVector::ZeroVector;

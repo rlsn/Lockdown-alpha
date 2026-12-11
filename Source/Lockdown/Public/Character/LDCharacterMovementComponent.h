@@ -87,6 +87,8 @@ public:
     virtual float GetMaxAcceleration() const override;
     virtual float GetMaxBrakingDeceleration() const override;
     float AccelScale() const;
+    // The braking deceleration and ground friction scales from the same source (路面结冰 slides and drifts).
+    void InertiaScales(float& OutBrake, float& OutFriction) const;
     virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
     virtual void MoveAutonomous(float TimeStamp,float Delta,uint8 Flags,const FVector& Accel) override;
     virtual bool ForcePositionUpdate(float DeltaTime) override;

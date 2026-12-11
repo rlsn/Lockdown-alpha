@@ -2454,7 +2454,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             DailyWarning.bTyphoon=true;DailyWarning.Wind=Daily.Wind.GetSafeNormal();
             DailyWarning.Left=float(double(Daily.NextTriggerAtMs-NowMs)/double(WarnSpan));
         }
-        const FGuid Partner=bWarn&&Active==ELDDailyModifier::Swap&&bAlive?LDHUD::SwapPartner(Daily,O.ContenderId):FGuid();
+        // 串台 and 连体婴 name the partner the same way.
+        const bool bPaired=Active==ELDDailyModifier::Swap||Active==ELDDailyModifier::Tether;
+        const FGuid Partner=bWarn&&bPaired&&bAlive?LDHUD::SwapPartner(Daily,O.ContenderId):FGuid();
         if(Partner.IsValid())
         {
             DailyWarning.bSwap=true;
@@ -2486,7 +2488,8 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
             if(SwapToldAtMs!=Daily.NextTriggerAtMs)
             {
                 SwapToldAtMs=Daily.NextTriggerAtMs;
-                PushNotice(LDHUD::SwapWarning(DailyWarning.PartnerName,Daily.NextTriggerAtMs-NowMs),ENoticeTone::Milestone,LDTerms::DailyGlyph(ELDDailyModifier::Swap));
+                PushNotice(Active==ELDDailyModifier::Tether?LDHUD::TetherWarning(DailyWarning.PartnerName,Daily.NextTriggerAtMs-NowMs)
+                    :LDHUD::SwapWarning(DailyWarning.PartnerName,Daily.NextTriggerAtMs-NowMs),ENoticeTone::Milestone,LDTerms::DailyGlyph(Active));
             }
         }
         bReadModelLive|=DailyWarning.bTyphoon||DailyWarning.bSwap;

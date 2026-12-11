@@ -214,7 +214,7 @@ bool ALDCombatDirector::AdvanceAuthority(const FLDMatchContext& Match,int64 Thro
                 // The final pays only its spray rewards (and retries their owed points).
                 return (Mode->IsVFXTestMode()
                         || (Mode->IsShowdown() ? Mode->SettleMintRewards(Permit,Error) && Mode->RetryFieldRewards(Permit,Error)
-                            : Mode->ClaimAirdrop(Permit,Error) && Mode->ClaimRecoveryOrbs(Permit,Error) && Mode->PayTrendingPoints(Permit,Error)
+                            : Mode->ClaimAirdrop(Permit,Error) && Mode->ClaimRainDrop(Permit,Error) && Mode->ClaimRecoveryOrbs(Permit,Error) && Mode->PayTrendingPoints(Permit,Error)
                                 && Mode->ClaimFieldPacing(Permit,Error)
                                 && Mode->RetryFieldRewards(Permit,Error)))
                     && Mode->Growth->ProcessTransactions(Permit,Error)
@@ -366,6 +366,16 @@ bool ALDCombatDirector::RunEffects(const FLDGameplayWritePermit& Permit, FString
     }
     DevKills.Reset();
 #endif
+    // 烫手山芋: a bomb due this boundary takes its share of the holder's max health.
+    for (const TPair<FGuid, int64>& Blast : PendingDailyBlasts)
+    {
+        FLDBodyCombatState* Body=FindEntityBody(Blast.Key);
+        if (!Body || Body->bPendingDeath) { continue; }
+        const int64 AmountP2=Body->Resources.MaxHpP2/10000*Blast.Value+Body->Resources.MaxHpP2%10000*Blast.Value/10000;
+        UE_LOG(LogLDCombat,Display,TEXT("LD_DAILY_POTATO_BLAST t=%lld holder=%s dmg=%s"),Now,*LDLog::Id(Blast.Key),*LDLog::P2(AmountP2));
+        if (!ApplyEnvironmentDamage({Body->Victim,Body->Identity},AmountP2,Permit,Error)) { PendingDailyBlasts.Reset(); return false; }
+    }
+    PendingDailyBlasts.Reset();
     // Skill branch follow-ups, pulses and bursts due now (a shield's natural end heals before statuses expire).
     if (!LD_TRACED(LDEffects_Branches,AdvanceBranches(Now,Error))) { return false; }
     // Half-open statuses end before this boundary's hits; regeneration already settled in Actions.

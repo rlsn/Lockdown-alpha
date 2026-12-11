@@ -225,8 +225,15 @@ struct FLDDailyView
     // (public by rule, so a pair can always find each other).
     UPROPERTY() TArray<FGuid> SwapPairs;
     UPROPERTY() TArray<FVector> SwapAtCm;
-    // Livestream: every living contender's position at the last refresh.
+    // 悬赏 and 烫手山芋: where the bounty target or the bomb holder stood at the last refresh (public by the hotspot's rule).
     UPROPERTY() TArray<FLDDailyMarkView> Marks;
+    // 悬赏: the contender whose kill scores DAILY.BountyKillScoreScale kills.
+    UPROPERTY() FGuid Bounty;
+    // 烫手山芋: who carries the bomb and when it goes off (authority ms; 0 when none is out).
+    UPROPERTY() FGuid PotatoHolder;
+    UPROPERTY() int64 PotatoExplodeAtMs = 0;
+    // 天降横财: the running drop (the same view as the field airdrop).
+    UPROPERTY() FLDAirdropView RainDrop;
 };
 
 // Whole-room match state. The final turf lists every contender's spray (the turf is a public objective) and never hidden

@@ -363,7 +363,7 @@ const TCHAR* LDDevTest::OpLabel(ELDDevTestOp Op)
 bool LDDevTest::DecodeDailyPreset(int64 Amount, ELDDailyModifier* Out)
 {
     if (Out) { *Out = ELDDailyModifier::None; }
-    if (Amount < 0 || Amount > LDPacing::DailyModifiers) { return false; }
+    if (Amount < 0 || Amount > LDPacing::DailyModifiers || (Amount > 0 && !LDPacing::DailyLive(ELDDailyModifier(Amount)))) { return false; }
     if (Out) { *Out = ELDDailyModifier(Amount); }
     return true;
 }

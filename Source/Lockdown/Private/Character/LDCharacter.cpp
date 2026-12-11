@@ -216,6 +216,7 @@ void ALDCharacter::Tick(float Delta)
     bShownPredicted=bPredicted;
     Body->SetElementStates(Statuses);
     if (const FLDProgressionView* Progression=PC->ReadOwnProgression(); Progression && Progression->bValid) { Body->SetLevel(Progression->Level); }
+    Body->SetGrowPct(PC->CombatView.Life==PC->OwnerState.Life ? PC->CombatView.GrowPct : 0);
     // The shown cast's public look, composed from the own build the way Combat publishes it to observers (LDCastLook): the
     // authority's cue facts name the acting or released learned ability, so a release snapshot that already cleared the
     // action slot keeps it.

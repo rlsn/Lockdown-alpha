@@ -292,7 +292,10 @@ FVector ULDCharacterMovementComponent::BodySeparation(const ALDGameMode& Mode) c
 
 void ULDCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
 {
-    Super::CalcVelocity(DeltaTime,Friction,bFluid,BrakingDeceleration);
+    // 路面结冰: less ground friction, so a turn keeps its old heading for a while and a release slides on.
+    float BrakeScale=1.f, FrictionScale=1.f;
+    if (!bFluid) { InertiaScales(BrakeScale,FrictionScale); }
+    Super::CalcVelocity(DeltaTime,Friction*FrictionScale,bFluid,BrakingDeceleration);
     if (PendingSeparation.IsZero() || !bNativeIntegrationActive || !IsMovingOnGround()) { return; }
     Velocity+=PendingSeparation;
     AppliedSeparation+=PendingSeparation;
@@ -404,7 +407,33 @@ float ULDCharacterMovementComponent::AccelScale() const
 
 float ULDCharacterMovementComponent::GetMaxAcceleration() const { return Super::GetMaxAcceleration()*AccelScale(); }
 
-float ULDCharacterMovementComponent::GetMaxBrakingDeceleration() const { return Super::GetMaxBrakingDeceleration()*AccelScale(); }
+void ULDCharacterMovementComponent::InertiaScales(float& OutBrake, float& OutFriction) const
+{
+    OutBrake=OutFriction=1.f;
+    if (!LDCharacterMovementDetail::IsDemoMovement(GetWorld())) { return; }
+    const auto* Body=Cast<ALDCharacter>(CharacterOwner);
+    if (!Body) { return; }
+    if (Body->HasAuthority())
+    {
+        const auto* Mode=GetWorld()->GetAuthGameMode<ALDGameMode>();
+        if (Mode && Mode->Combat) { Mode->Combat->ReadMoveInertia(*Body,OutBrake,OutFriction); }
+        return;
+    }
+    const auto* PC=Cast<ALDPlayerController>(Body->GetController());
+    if (!PC || !PC->OwnerState.BodyRef.IsValid() || !PC->OwnerState.bActive) { return; }
+    const FLDCombatOwnerView& View=PC->CombatView;
+    if (View.Generation!=PC->OwnerState.Match || View.Life!=PC->OwnerState.Life) { return; }
+    const auto Valid=[](float V){return FMath::IsFinite(V) && V>0 && V<=1 ? V : 1.f;};
+    OutBrake=Valid(View.MoveBrakeScale);
+    OutFriction=Valid(View.MoveFrictionScale);
+}
+
+float ULDCharacterMovementComponent::GetMaxBrakingDeceleration() const
+{
+    float Brake=1.f, Friction=1.f;
+    InertiaScales(Brake,Friction);
+    return Super::GetMaxBrakingDeceleration()*Brake;
+}
 
 bool ULDCharacterMovementComponent::StartDemoDash(const FVector& Direction, double DistanceCm, double DurationSeconds, FString& Error,
     bool bKnockback)

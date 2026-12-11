@@ -430,6 +430,7 @@ TSharedRef<SWidget> ULDDevTestPanel::RebuildWidget()
         int32 I=0;
         for(int32 Id=1;Id<=LDPacing::DailyModifiers;++Id)
         {
+            if(!LDPacing::DailyLive(ELDDailyModifier(Id))){continue;}
             if(I++%3==0){Line=Row(R);}
             HostControls.Add(Button(Line,LDTerms::DailyName(ELDDailyModifier(Id)),[this,Id](){Send(ELDDevTestOp::SetDailyPreset,Id);}));
         }

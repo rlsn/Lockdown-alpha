@@ -61,6 +61,16 @@ void ALDGameMode::ResetPacing()
     DailyMarksAtMs = -1;
     DailyFiredT = -1;
     DailyWarnedT = -1;
+    DailyBounty.Invalidate();
+    RainDrop = FLDAirdropState();
+    RainSegment = -1;
+    PotatoHolder.Invalidate();
+    PotatoExplodeT = -1;
+    PotatoNextT = -1;
+    PotatoPasser.Invalidate();
+    PotatoPasserUntilMs = 0;
+    PotatoSegment = -1;
+    PotatoSerial = 0;
     bDailyArmed = false;
     Objective = FLDObjectiveState();
     bObjectiveRewardOwed = false;
@@ -591,27 +601,177 @@ bool ALDGameMode::DailySegmentBounds(int64 T, int64& Start, int64& End) const
     return false;
 }
 
+namespace LDGameModePacingDetail
+{
+// 悬赏 and 烫手山芋 marks refresh this often (a presentation rate, not a rule number).
+constexpr int64 DailyMarkRefreshMs = 250;
+// The periodic hotspots: typhoon gusts, swaps and tethers fire every interval, announced Warn before.
+bool DailyPeriod(ELDDailyModifier Active, const FLDDemoDailyParameters& D, int64& Interval, int64& Warn)
+{
+    switch (Active)
+    {
+    case ELDDailyModifier::Typhoon: Interval = D.TyphoonIntervalMs; Warn = D.TyphoonWarnMs; return true;
+    case ELDDailyModifier::Swap: Interval = D.SwapIntervalMs; Warn = D.SwapWarnMs; return true;
+    case ELDDailyModifier::Tether: Interval = D.TetherIntervalMs; Warn = D.TetherWarnMs; return true;
+    default: Interval = Warn = 0; return false;
+    }
+}
+}
+
 int64 ALDGameMode::NextDailyTriggerT(int64 T) const
 {
+    using namespace LDGameModePacingDetail;
     if (!DemoContent || IsShowdown()) { return MAX_int64; }
     const auto& D = DemoContent->Get().Parameters.Daily;
     const ELDDailyModifier Active = ActiveDaily();
-    if (Active == ELDDailyModifier::Livestream)
-    {
-        return DailyMarksAtMs < 0 ? T : DailyMarksAtMs + D.LivestreamRefreshMs;
-    }
-    const bool bTyphoon = Active == ELDDailyModifier::Typhoon;
-    if (!bTyphoon && Active != ELDDailyModifier::Swap) { return MAX_int64; }
-    const int64 Interval = bTyphoon ? D.TyphoonIntervalMs : D.SwapIntervalMs;
-    const int64 Warn = bTyphoon ? D.TyphoonWarnMs : D.SwapWarnMs;
     int64 Start = 0, End = 0;
-    if (Interval <= 0 || !DailySegmentBounds(T, Start, End)) { return MAX_int64; }
+    if (!DailySegmentBounds(T, Start, End)) { return MAX_int64; }
+    int64 Due = MAX_int64;
+    if (Active == ELDDailyModifier::Bounty || (Active == ELDDailyModifier::HotPotato && PotatoHolder.IsValid()))
+    {
+        Due = DailyMarksAtMs < 0 ? T : FMath::Max(T, DailyMarksAtMs + DailyMarkRefreshMs);
+    }
+    if (Active == ELDDailyModifier::HotPotato)
+    {
+        if (PotatoSegment != int32(Timeline.GetFieldSegment())) { return T; }
+        if (PotatoHolder.IsValid() && PotatoExplodeT >= 0) { Due = FMath::Min(Due, FMath::Max(T, PotatoExplodeT)); }
+        // A bomb owed while nobody stands on the field is looked for again a mark refresh later, not on every step.
+        if (!PotatoHolder.IsValid() && PotatoNextT >= 0 && PotatoNextT < End)
+        { Due = FMath::Min(Due, PotatoNextT > T ? PotatoNextT : T + DailyMarkRefreshMs); }
+    }
+    if (Active == ELDDailyModifier::AirdropRain)
+    {
+        Due = FMath::Min(Due, RainSegment != int32(Timeline.GetFieldSegment()) ? T : RainDrop.NextDueMs(T));
+    }
+    int64 Interval = 0, Warn = 0;
+    if (!DailyPeriod(Active, D, Interval, Warn) || Interval <= 0) { return Due; }
     // A trigger missed by a late step still fires; then the next one's warning, then the trigger itself.
     const int64 Last = Start + (T - Start) / Interval * Interval;
     if (Last > Start && Last > DailyFiredT) { return T; }
     const int64 Next = Last + Interval;
-    if (Next >= End) { return MAX_int64; }
-    return Next > DailyWarnedT ? FMath::Max(T, Next - Warn) : Next;
+    if (Next >= End) { return Due; }
+    return FMath::Min(Due, Next > DailyWarnedT ? FMath::Max(T, Next - Warn) : Next);
+}
+
+void ALDGameMode::RefreshDailyMarks(int64 T, const TArray<LDAirdrop::FCandidate>& Feet)
+{
+    using namespace LDGameModePacingDetail;
+    const ELDDailyModifier Active = ActiveDaily();
+    if (Active == ELDDailyModifier::Bounty)
+    {
+        // The bounty target: the living contender with the most kills, then the higher level, then the earlier seat.
+        TArray<LDPacing::FBountyCandidate> Candidates;
+        for (const LDAirdrop::FCandidate& Foot : Feet)
+        {
+            const FLDContenderRecord* Record = FindContender(Foot.Contender);
+            const FLDGrowthBuild* Build = Development ? Development->FindBuild(Foot.Contender) : nullptr;
+            Candidates.Add({Foot.Contender, Record ? Record->Kills : 0, Build ? int32(Build->Level) : 0, RosterOrder.IndexOfByKey(Foot.Contender)});
+        }
+        const FGuid Best = LDPacing::PickBounty(Candidates);
+        if (Best != DailyBounty)
+        {
+            const LDPacing::FBountyCandidate* Row = Candidates.FindByPredicate([&Best](const LDPacing::FBountyCandidate& C) { return C.Contender == Best; });
+            UE_LOG(LogLDWorld, Display, TEXT("LD_DAILY_BOUNTY t=%lld target=%s kills=%llu level=%d"), T, *LDLog::Id(Best),
+                Row ? Row->Kills : 0, Row ? Row->Level : 0);
+            DailyBounty = Best;
+        }
+    }
+    const FGuid Marked = Active == ELDDailyModifier::Bounty ? DailyBounty : Active == ELDDailyModifier::HotPotato ? PotatoHolder : FGuid();
+    DailyMarks.Reset();
+    if (const LDAirdrop::FCandidate* Foot = Marked.IsValid()
+        ? Feet.FindByPredicate([&Marked](const LDAirdrop::FCandidate& F) { return F.Contender == Marked; }) : nullptr)
+    {
+        DailyMarks.Add({Foot->Contender, Foot->FootCm});
+    }
+    DailyMarksAtMs = T;
+    bPublicMatchDirty = true;
+}
+
+bool ALDGameMode::AdvanceDailyPotato(int64 T, const TArray<LDAirdrop::FCandidate>& Feet)
+{
+    using namespace LDGameModePacingDetail;
+    const auto& D = DemoContent->Get().Parameters.Daily;
+    const int32 Segment = int32(Timeline.GetFieldSegment());
+    // A new segment hands the first bomb out at once.
+    if (PotatoSegment != Segment)
+    {
+        PotatoSegment = Segment;
+        PotatoHolder.Invalidate();
+        PotatoExplodeT = -1;
+        PotatoNextT = T;
+        bPublicMatchDirty = true;
+    }
+    // A holder who left the field (dead without a killer, or gone) re-rolls a fresh bomb.
+    if (PotatoHolder.IsValid() && !Feet.ContainsByPredicate([this](const LDAirdrop::FCandidate& F) { return F.Contender == PotatoHolder; }))
+    {
+        UE_LOG(LogLDWorld, Display, TEXT("LD_DAILY_POTATO t=%lld event=reroll from=%s"), T, *LDLog::Id(PotatoHolder));
+        PotatoHolder.Invalidate();
+        PotatoExplodeT = -1;
+        PotatoNextT = T;
+        bPublicMatchDirty = true;
+    }
+    if (!PotatoHolder.IsValid() && PotatoNextT >= 0 && T >= PotatoNextT && !Feet.IsEmpty())
+    {
+        TArray<FGuid> Living;
+        for (const LDAirdrop::FCandidate& Foot : Feet) { Living.Add(Foot.Contender); }
+        Living.Sort();
+        ++PotatoSerial;
+        PotatoHolder = Living[int32(LDAirdrop::Mix(SeedOf(MatchContext.LedgerMatch, 0xB0B0 + PotatoSerial)) % uint64(Living.Num()))];
+        PotatoExplodeT = T + D.PotatoFuseMs;
+        PotatoNextT = -1;
+        PotatoPasser.Invalidate();
+        DailyMarksAtMs = -1;
+        bPublicMatchDirty = true;
+        UE_LOG(LogLDWorld, Display, TEXT("LD_DAILY_POTATO t=%lld event=give serial=%llu holder=%s explodes_t=%lld"), T, PotatoSerial,
+            *LDLog::Id(PotatoHolder), PotatoExplodeT);
+    }
+    if (PotatoHolder.IsValid() && T >= PotatoExplodeT)
+    {
+        // The blast settles in this boundary's Effects (raw health: it can kill, nobody is credited).
+        Combat->QueueDailyBlast(PotatoHolder, D.PotatoDamageBp);
+        UE_LOG(LogLDWorld, Display, TEXT("LD_DAILY_POTATO t=%lld event=explode serial=%llu holder=%s ratio_bp=%lld next_t=%lld"), T,
+            PotatoSerial, *LDLog::Id(PotatoHolder), D.PotatoDamageBp, T + D.PotatoRespawnMs);
+        PotatoHolder.Invalidate();
+        PotatoExplodeT = -1;
+        PotatoNextT = T + D.PotatoRespawnMs;
+        bPublicMatchDirty = true;
+    }
+    return true;
+}
+
+void ALDGameMode::NoteBasicContenderHit(const FGuid& Attacker, const FGuid& Victim)
+{
+    // The last passer cannot be handed the bomb straight back for DAILY.PotatoPassImmune.
+    if (ActiveDaily() != ELDDailyModifier::HotPotato || !DemoContent
+        || !LDPacing::PotatoPasses(PotatoHolder, Attacker, Victim, PotatoPasser, AuthorityNowMs, PotatoPasserUntilMs)) { return; }
+    PotatoPasser = Attacker;
+    PotatoPasserUntilMs = AuthorityNowMs + DemoContent->Get().Parameters.Daily.PotatoPassImmuneMs;
+    PotatoHolder = Victim;
+    DailyMarksAtMs = -1;
+    bPublicMatchDirty = true;
+    UE_LOG(LogLDWorld, Display, TEXT("LD_DAILY_POTATO t=%lld event=pass serial=%llu from=%s to=%s"), AuthorityNowMs, PotatoSerial,
+        *LDLog::Id(Attacker), *LDLog::Id(Victim));
+}
+
+void ALDGameMode::NoteDailyDeath(const FGuid& Victim, const FGuid& Killer)
+{
+    if (ActiveDaily() != ELDDailyModifier::HotPotato || Victim != PotatoHolder || !Victim.IsValid()) { return; }
+    // The killer takes the bomb with its fuse still running; an unowned death re-rolls a fresh one at the next step.
+    if (Killer.IsValid() && Killer != Victim)
+    {
+        PotatoHolder = Killer;
+        PotatoPasser.Invalidate();
+        UE_LOG(LogLDWorld, Display, TEXT("LD_DAILY_POTATO t=%lld event=killer serial=%llu from=%s to=%s"), AuthorityNowMs, PotatoSerial,
+            *LDLog::Id(Victim), *LDLog::Id(Killer));
+    }
+    DailyMarksAtMs = -1;
+    bPublicMatchDirty = true;
+}
+
+uint64 ALDGameMode::KillScoreOf(const FGuid& Victim) const
+{
+    const bool bBounty = ActiveDaily() == ELDDailyModifier::Bounty && DemoContent && Victim.IsValid() && Victim == DailyBounty;
+    return LDPacing::KillScore(bBounty, bBounty ? DemoContent->Get().Parameters.Daily.BountyKillScoreScaleBp : 0);
 }
 
 bool ALDGameMode::AdvanceDailyField(int64 T, const FLDGameplayWritePermit& Permit, FString& Error)
@@ -630,22 +790,63 @@ bool ALDGameMode::AdvanceDailyField(int64 T, const FLDGameplayWritePermit& Permi
         return FVector2D(FMath::Cos(Angle), FMath::Sin(Angle));
     }();
     if (!Wind.Equals(DailyWind)) { DailyWind = Wind; bPublicMatchDirty = true; }
-    if (Active != ELDDailyModifier::Swap && !DailySwapPairs.IsEmpty()) { DailySwapPairs.Reset(); DailySwapAtCm.Reset(); bPublicMatchDirty = true; }
-    if (Active != ELDDailyModifier::Livestream && !DailyMarks.IsEmpty()) { DailyMarks.Reset(); DailyMarksAtMs = -1; bPublicMatchDirty = true; }
-    if (Active == ELDDailyModifier::Livestream && (DailyMarksAtMs < 0 || T >= DailyMarksAtMs + D.LivestreamRefreshMs))
+    if (Active != ELDDailyModifier::Swap && Active != ELDDailyModifier::Tether && !DailySwapPairs.IsEmpty())
+    { DailySwapPairs.Reset(); DailySwapAtCm.Reset(); bPublicMatchDirty = true; }
+    if (Active != ELDDailyModifier::Bounty && Active != ELDDailyModifier::HotPotato && (!DailyMarks.IsEmpty() || DailyBounty.IsValid()))
+    { DailyMarks.Reset(); DailyMarksAtMs = -1; DailyBounty.Invalidate(); bPublicMatchDirty = true; }
+    if (Active != ELDDailyModifier::HotPotato && (PotatoHolder.IsValid() || PotatoSegment >= 0))
     {
-        TArray<LDAirdrop::FCandidate> Feet;
-        Combat->ReadLivingContenderFeet(Feet);
-        DailyMarks.Reset();
-        for (const LDAirdrop::FCandidate& Foot : Feet) { DailyMarks.Add({Foot.Contender, Foot.FootCm}); }
-        DailyMarksAtMs = T;
-        bPublicMatchDirty = true;
+        PotatoHolder.Invalidate(); PotatoExplodeT = -1; PotatoNextT = -1; PotatoSegment = -1; bPublicMatchDirty = true;
     }
+    if (Active != ELDDailyModifier::AirdropRain && RainSegment >= 0) { RainDrop = FLDAirdropState(); RainSegment = -1; bPublicMatchDirty = true; }
+    if (!bTimed) { return true; }
+    TArray<LDAirdrop::FCandidate> Feet;
+    if (Active == ELDDailyModifier::Bounty || Active == ELDDailyModifier::HotPotato) { Combat->ReadLivingContenderFeet(Feet); }
+    if (Active == ELDDailyModifier::HotPotato && !AdvanceDailyPotato(T, Feet)) { return false; }
+    if ((Active == ELDDailyModifier::Bounty || Active == ELDDailyModifier::HotPotato)
+        && (DailyMarksAtMs < 0 || T >= DailyMarksAtMs + DailyMarkRefreshMs))
+    {
+        RefreshDailyMarks(T, Feet);
+    }
+    if (Active == ELDDailyModifier::AirdropRain)
+    {
+        const int32 Segment = int32(Timeline.GetFieldSegment());
+        if (RainSegment != Segment)
+        {
+            // The segment's own drops: one every DAILY.AirdropInterval, announced and expiring like the field airdrop but
+            // gone before the next one lands; the same point pool, pickup radius and reward.
+            RainDrop = FLDAirdropState();
+            RainSegment = Segment;
+            FLDAirdropSchedule& Rain = RainDrop.Schedule;
+            Rain.StartedAtMs = Start;
+            Rain.AnnounceLeadMs = FMath::Clamp(Airdrop.Schedule.AnnounceLeadMs, int64(1), D.AirdropIntervalMs / 2);
+            Rain.ExpireMs = FMath::Max<int64>(1, D.AirdropIntervalMs - Rain.AnnounceLeadMs - 1);
+            Rain.Seed = SeedOf(MatchContext.LedgerMatch, 0xA1D0 + uint64(Segment));
+            Rain.Points = Airdrop.Schedule.Points;
+            Rain.PickupRadiusCm = Airdrop.Schedule.PickupRadiusCm;
+            LDPacing::RainLandOffsets(End - Start, D.AirdropIntervalMs, Rain.LandMs);
+            bPublicMatchDirty = true;
+        }
+        const auto* Registry = GetWorld()->GetSubsystem<ULDMapRegistry>();
+        if (RainDrop.IsActive() && Registry)
+        {
+            FString PointError;
+            if (RainDrop.Advance(T, [&](uint64 Serial, const LDAirdrop::FPoint* Previous, LDAirdrop::FPoint& Out)
+            {
+                return LDAirdrop::SampleFieldPoint(*Registry, *DemoContent, RainDrop.Schedule, Serial, Previous, Out, PointError);
+            }))
+            {
+                bPublicMatchDirty = true;
+                const LDAirdrop::FPoint* Point = RainDrop.CurrentPoint();
+                UE_LOG(LogLDWorld, Display, TEXT("LD_DAILY_AIRDROP t=%lld serial=%llu phase=%u point=%s at=%s"), T, RainDrop.Serial,
+                    uint32(RainDrop.Phase), Point ? *Point->Id.ToString() : TEXT("none"), Point ? *LDLog::Cm(Point->PositionCm) : TEXT("-"));
+            }
+            if (!PointError.IsEmpty()) { Error = PointError; return false; }
+        }
+    }
+    int64 Interval = 0, Warn = 0;
+    if (!DailyPeriod(Active, D, Interval, Warn) || Interval <= 0) { return true; }
     const bool bTyphoon = Active == ELDDailyModifier::Typhoon;
-    if (!bTimed || (!bTyphoon && Active != ELDDailyModifier::Swap)) { return true; }
-    const int64 Interval = bTyphoon ? D.TyphoonIntervalMs : D.SwapIntervalMs;
-    const int64 Warn = bTyphoon ? D.TyphoonWarnMs : D.SwapWarnMs;
-    if (Interval <= 0) { return true; }
     const int64 Last = Start + (T - Start) / Interval * Interval;
     if (Last > Start && Last > DailyFiredT)
     {
@@ -653,7 +854,13 @@ bool ALDGameMode::AdvanceDailyField(int64 T, const FLDGameplayWritePermit& Permi
         bPublicMatchDirty = true;
         if (bTyphoon)
         {
-            if (!Combat->ApplyTyphoon(DailyWind, Cm(D.TyphoonPushCm), Permit, Error)) { return false; }
+            if (!Combat->ApplyTyphoon(DailyWind, Cm(D.TyphoonPushCm), D.TyphoonProjectileTurnBp, Permit, Error)) { return false; }
+        }
+        else if (Active == ELDDailyModifier::Tether)
+        {
+            if (!Combat->ApplyDailyTether(DailySwapPairs, Cm(D.TetherLengthCm), D.TetherMs, Permit, Error)) { return false; }
+            DailySwapPairs.Reset();
+            DailySwapAtCm.Reset();
         }
         else
         {
@@ -669,24 +876,24 @@ bool ALDGameMode::AdvanceDailyField(int64 T, const FLDGameplayWritePermit& Permi
         bPublicMatchDirty = true;
         if (!bTyphoon)
         {
-            // Swap pairs: the living contenders in a seeded order, paired off; an odd one out stays put.
-            TArray<LDAirdrop::FCandidate> Feet;
-            Combat->ReadLivingContenderFeet(Feet);
-            Feet.Sort([](const LDAirdrop::FCandidate& A, const LDAirdrop::FCandidate& B) { return A.Contender < B.Contender; });
+            // Swap and tether pairs: the living contenders in a seeded order, paired off; an odd one out stays free.
+            TArray<LDAirdrop::FCandidate> Living;
+            Combat->ReadLivingContenderFeet(Living);
+            Living.Sort([](const LDAirdrop::FCandidate& A, const LDAirdrop::FCandidate& B) { return A.Contender < B.Contender; });
             uint64 State = SeedOf(MatchContext.LedgerMatch, 0x5A9 + uint64(Next));
-            for (int32 Index = Feet.Num() - 1; Index > 0; --Index)
+            for (int32 Index = Living.Num() - 1; Index > 0; --Index)
             {
                 State = LDAirdrop::Mix(State + 0x9E3779B97F4A7C15ull);
-                Feet.Swap(Index, int32(State % uint64(Index + 1)));
+                Living.Swap(Index, int32(State % uint64(Index + 1)));
             }
             DailySwapPairs.Reset();
             DailySwapAtCm.Reset();
-            for (int32 Index = 0; Index + 1 < Feet.Num(); Index += 2)
+            for (int32 Index = 0; Index + 1 < Living.Num(); Index += 2)
             {
-                DailySwapPairs.Add(Feet[Index].Contender);
-                DailySwapPairs.Add(Feet[Index + 1].Contender);
-                DailySwapAtCm.Add(Feet[Index].FootCm);
-                DailySwapAtCm.Add(Feet[Index + 1].FootCm);
+                DailySwapPairs.Add(Living[Index].Contender);
+                DailySwapPairs.Add(Living[Index + 1].Contender);
+                DailySwapAtCm.Add(Living[Index].FootCm);
+                DailySwapAtCm.Add(Living[Index + 1].FootCm);
             }
         }
         UE_LOG(LogLDWorld, Display, TEXT("LD_DAILY_WARN t=%lld hotspot=%s fires_t=%lld pairs=%d"), T, LDPacing::DailyId(Active), Next,
@@ -712,10 +919,14 @@ void ALDGameMode::BuildDailyView(FLDDailyView& Out) const
     Out.SwapPairs = DailySwapPairs;
     Out.SwapAtCm = DailySwapAtCm;
     Out.Marks = DailyMarks;
-    if (!DemoContent || !IsFieldRunning() || (Out.Active != ELDDailyModifier::Typhoon && Out.Active != ELDDailyModifier::Swap)) { return; }
-    const auto& D = DemoContent->Get().Parameters.Daily;
-    const bool bTyphoon = Out.Active == ELDDailyModifier::Typhoon;
-    const int64 Interval = bTyphoon ? D.TyphoonIntervalMs : D.SwapIntervalMs;
+    Out.Bounty = DailyBounty;
+    Out.PotatoHolder = PotatoHolder;
+    Out.PotatoExplodeAtMs = PotatoHolder.IsValid() && PotatoExplodeT >= 0 ? FieldDueAuthorityMs(PotatoExplodeT) : 0;
+    if (Out.PotatoExplodeAtMs == MAX_int64) { Out.PotatoExplodeAtMs = 0; }
+    if (RainDrop.IsActive()) { Out.RainDrop = RainDrop.View(); }
+    int64 Interval = 0, Warn = 0;
+    if (!DemoContent || !IsFieldRunning()
+        || !LDGameModePacingDetail::DailyPeriod(Out.Active, DemoContent->Get().Parameters.Daily, Interval, Warn)) { return; }
     const int64 T = GetFieldNowMs();
     int64 Start = 0, End = 0;
     if (Interval <= 0 || !DailySegmentBounds(T, Start, End)) { return; }
@@ -723,5 +934,5 @@ void ALDGameMode::BuildDailyView(FLDDailyView& Out) const
     if (Next >= End) { return; }
     Out.NextTriggerAtMs = FieldDueAuthorityMs(Next);
     // From the converted trigger, so a warning already under way keeps its past start (a field time due now is never due).
-    if (Out.NextTriggerAtMs < MAX_int64) { Out.WarnAtMs = Out.NextTriggerAtMs - (bTyphoon ? D.TyphoonWarnMs : D.SwapWarnMs); }
+    if (Out.NextTriggerAtMs < MAX_int64) { Out.WarnAtMs = Out.NextTriggerAtMs - Warn; }
 }

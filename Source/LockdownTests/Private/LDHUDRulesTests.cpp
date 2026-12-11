@@ -512,21 +512,21 @@ bool FLDHUDPacingViewTest::RunTest(const FString& Parameters)
     for(int32 Id=1;Id<=LDPacing::DailyModifiers;++Id)
     {
         const ELDDailyModifier Modifier=ELDDailyModifier(Id);
+        if(!LDPacing::DailyLive(Modifier)){continue;}
         TestTrue(FString::Printf(TEXT("Hotspot %d has a name, a one-character glyph and a rule line"),Id),
             FString(LDTerms::DailyName(Modifier)).Len()>0&&FString(LDTerms::DailyGlyph(Modifier)).Len()==1
             &&!LDHUD::DailyDescription(Modifier,Params).IsEmpty());
         Glyphs.Add(LDTerms::DailyGlyph(Modifier));
     }
-    TestEqual(TEXT("Every hotspot glyph is distinct"),Glyphs.Num(),LDPacing::DailyModifiers);
+    TestEqual(TEXT("Every hotspot glyph is distinct"),Glyphs.Num(),LDPacing::DailyLibrary);
     // The rule lines take their numbers from content, distances in metres.
     Params.Daily.SwapIntervalMs=45000;Params.Daily.SwapWarnMs=4000;
     Params.Daily.TyphoonIntervalMs=20000;Params.Daily.TyphoonWarnMs=3000;Params.Daily.TyphoonPushCm.Numerator=400;Params.Daily.TyphoonPushCm.Denominator=1;
-    Params.Daily.FogVisionCutBp=5000;
+    Params.Daily.TyphoonProjectileTurnBp=5000;
     TestEqual(TEXT("The swap line names its period and warning"),LDHUD::DailyDescription(ELDDailyModifier::Swap,Params),
         FString(TEXT("每 45 秒全场两两换位置，换前 4 秒告诉你和谁换")));
     TestEqual(TEXT("The typhoon line gives the push in metres"),LDHUD::DailyDescription(ELDDailyModifier::Typhoon,Params),
-        FString(TEXT("每 20 秒顺风刮一阵，人和地面状态吹走 4 米，提前 3 秒预告")));
-    TestEqual(TEXT("The fog line gives the cut as a share"),LDHUD::DailyDescription(ELDDailyModifier::Fog,Params),FString(TEXT("所有人的视野缩小 50%")));
+        FString(TEXT("每 20 秒顺风刮一阵，人和地面状态吹走 4 米，飞着的弹道往风向偏 50%，提前 3 秒预告")));
 
     // The vote (APP_SPEC §2.1): public voters per candidate, the own ballot, the leaders, the tally and the countdown.
     {

@@ -1247,13 +1247,16 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                     FSlateDrawElement::MakeDashedLines(E,Base+5,G.ToPaintGeometry(),MoveTemp(Ring),ESlateDrawEffect::None,FLinearColor(1.f,.32f,.28f,.95f),2.f,5.f);
                 }
             }
-            if(Public->PublicMatch.Generation==Own.Match&&(Drop.Phase==ELDAirdropPhase::Announced||Drop.Phase==ELDAirdropPhase::Landed))
+            // 天降横财: the hotspot's own drops draw like the field airdrop.
+            for(const FLDAirdropView* Shown:{&Drop,&Public->PublicMatch.Daily.RainDrop})
+            if(Public->PublicMatch.Generation==Own.Match&&(Shown->Phase==ELDAirdropPhase::Announced||Shown->Phase==ELDAirdropPhase::Landed))
             {
-                const FVector2f At=Spot(Drop.PositionCm);const FLinearColor Orange=ALDAirdropMarker::Color();
+                const FLDAirdropView& Each=*Shown;
+                const FVector2f At=Spot(Each.PositionCm);const FLinearColor Orange=ALDAirdropMarker::Color();
                 Box(5,At-FVector2f(7.f,7.f),FVector2f(14.f,14.f),Ink);Box(6,At-FVector2f(6.f,6.f),FVector2f(12.f,12.f),Orange);
-                if(Drop.Phase==ELDAirdropPhase::Landed){Box(7,At-FVector2f(4.f,4.f),FVector2f(8.f,8.f),FLinearColor(.55f,.36f,.16f));Box(7,At-FVector2f(4.f,.75f),FVector2f(8.f,1.5f),Ink);}
+                if(Each.Phase==ELDAirdropPhase::Landed){Box(7,At-FVector2f(4.f,4.f),FVector2f(8.f,8.f),FLinearColor(.55f,.36f,.16f));Box(7,At-FVector2f(4.f,.75f),FVector2f(8.f,1.5f),Ink);}
                 else{Box(7,At-FVector2f(4.f,4.f),FVector2f(8.f,8.f),Ink);}
-                Named(At,9.f,Drop.Phase==ELDAirdropPhase::Landed?FString(LDTerms::AirdropLanded):FString(LDTerms::Airdrop)+TEXT(" · 快到了"));
+                Named(At,9.f,Each.Phase==ELDAirdropPhase::Landed?FString(LDTerms::AirdropLanded):FString(LDTerms::Airdrop)+TEXT(" · 快到了"));
             }
             if(Public->PublicMatch.Generation==Own.Match)
             {
@@ -1381,18 +1384,20 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
                         Named(At,Camp.bElite?18.f:14.f,Camp.bElite?LDTerms::CommissionEliteCamp:LDTerms::CommissionMidCamp);
                     }
                 }
-                // APP_SPEC §2.1 全城直播: every contender's published position is public by the hotspot's rule (an explicit
-                // exception to fog): a seat-ink dot ringed white, so it never reads as a live sighting.
+                // APP_SPEC §2.1 悬赏 and 烫手山芋: the bounty target's or the bomb holder's published position is public by the
+                // hotspot's rule (an explicit exception to fog): a seat-ink dot ringed in the hotspot's colour.
                 const FLDDailyView& Daily=Public->PublicMatch.Daily;
-                if(Daily.Active==ELDDailyModifier::Livestream)
+                if(Daily.Active==ELDDailyModifier::Bounty||Daily.Active==ELDDailyModifier::HotPotato)
                 {
+                    const bool bBomb=Daily.Active==ELDDailyModifier::HotPotato;
                     for(const FLDDailyMarkView& Mark:Daily.Marks)
                     {
                         const FVector2f At=Spot(Mark.PositionCm);
                         const int32 Seat=LDHUD::SeatOf(Public->DemoLobby,Mark.Contender);
-                        Disc(7,At,13.f,FLinearColor::White);
+                        Disc(7,At,13.f,bBomb?FLinearColor(1.f,.30f,.10f):FLinearColor(1.f,.80f,.20f));
                         Disc(8,At,9.f,Seat>=0&&Seat<8?LDBroadcast::SeatInk(uint8(Seat)):LDBroadcast::Grey);
-                        Named(At,7.f,Mark.Contender==Own.ContenderId?FString(TEXT("你")):LDHUD::ObservedContenderName(Public->DemoLobby,Mark.Contender));
+                        const FString Who=Mark.Contender==Own.ContenderId?FString(TEXT("你")):LDHUD::ObservedContenderName(Public->DemoLobby,Mark.Contender);
+                        Named(At,7.f,FString(LDTerms::DailyGlyph(Daily.Active))+TEXT(" ")+Who);
                     }
                 }
                 if(const ULDHUD* Hud=PC->HUDUI.Get())

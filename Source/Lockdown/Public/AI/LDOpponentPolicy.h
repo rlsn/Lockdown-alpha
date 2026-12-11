@@ -183,6 +183,10 @@ struct FLDOpponentPublicMatch
     // D26: the public point of the current airdrop while it is announced or on the ground; None otherwise.
     FName AirdropPOI;
     bool bAirdropLanded = false;
+    // APP_SPEC §2.1: the running hotspot, the 悬赏 target and the 烫手山芋 holder (public by the hotspot's rule).
+    ELDDailyModifier Daily = ELDDailyModifier::None;
+    FGuid Bounty;
+    FGuid PotatoHolder;
     // #198 outer §5: the camps whose public marker is open (revealed and not yet taken) now.
     TArray<FName> MarkedCamps;
     // D27: the public 上热搜 notice; Leader invalid when nobody is named.
@@ -766,6 +770,10 @@ namespace LDOpponentPolicy
     constexpr double CloseInMarginCm = 40.;
     // B01 M-12: the longest a ready Q/W/E auto-empower host is kept for the threshold before it is cast unempowered.
     constexpr int64 EmpowerHoldMaxMs = 3000;
+    // 技能不要钱: below this share of max HP no Q/W/E is cast (each costs health); the dash stays free.
+    constexpr int64 FreeSkillStopHPBp = 3000;
+    // 烫手山芋: a body without the bomb keeps away from its holder seen within this distance.
+    constexpr double PotatoKeepAwayCm = 900.;
     // A dodge clears the outline by this much, and passes no visible body's foot closer than this (two capsules).
     constexpr double DodgeClearanceCm = 90.;
     // True when FootCm stands in Warning's public outline (a disc, a line of half-width RadiusCm, or a cone of LengthCm);

@@ -691,6 +691,11 @@ struct FLDCombatOwnerView
     // Spec §8.3: the own body stands on an enemy's ice: it accelerates and brakes at this scale (1 elsewhere); the client
     // movement prediction reads the same authoritative parameter.
     UPROPERTY() float MoveAccelScale=1.f;
+    // Its braking deceleration and ground friction scales (路面结冰: a released body slides, a turn drifts).
+    UPROPERTY() float MoveBrakeScale=1.f;
+    UPROPERTY() float MoveFrictionScale=1.f;
+    // 越杀越大: the own body's size growth in percent (0 normal).
+    UPROPERTY() uint8 GrowPct=0;
     UPROPERTY() float AttackRangeCm=0;
     UPROPERTY() TArray<FLDCombatAttributeRowView> Attributes;
     UPROPERTY() bool bOutOfCombatRegenActive=false;

@@ -838,6 +838,9 @@ TOptional<FLDOpponentBodyIntent> PickActivation(const FContext& C, const FActiva
             // A release the bar cannot pay now is never asked for (a crafted skill's build cards raise its cost).
             if (Source->MomentumCostP2 > C.Self.MomentumP2) { continue; }
             if (Tier != 0 && bHostKept && Slot == Host.GetValue()) { continue; }
+            // 技能不要钱: a low body stops paying health for Q/W/E.
+            if (C.Frame.Public.Daily == ELDDailyModifier::FreeSkills && Slot != ELDOpponentSourceSlot::Dash
+                && !RatioAtLeast(C.Self.HpP2, C.Self.MaxHpP2, LDOpponentPolicy::FreeSkillStopHPBp)) { continue; }
             if ((Tier == 2 || Tier == 3) && AreaWaits.Contains(Slot)) { continue; }
             FLDOpponentRetryKey Key;
             Key.Category = ELDOpponentFailure::Activation;
@@ -4376,6 +4379,39 @@ FLDOpponentDecision Decide(const FLDOpponentDecisionFrame& Frame, const FLDDemoC
         {
             Body(EngageBody(C, *Wall));
             return Finish(EMode::Engage, EReason::EngageTarget);
+        }
+        // 烫手山芋: the holder punches the nearest rival in sight to pass the bomb; the others keep away from the holder.
+        if (Frame.Public.Daily == ELDDailyModifier::HotPotato && Frame.Public.PotatoHolder.IsValid())
+        {
+            const bool bHolder = Frame.Public.PotatoHolder == Self.ContenderId;
+            const FLDOpponentUnit* Nearest = nullptr;
+            for (const auto* Enemy : C.Enemies)
+            {
+                if (Enemy->bProtected) { continue; }
+                if (!bHolder && Enemy->ContenderId != Frame.Public.PotatoHolder) { continue; }
+                if (!Nearest || C.Distance(Enemy->FootCm) < C.Distance(Nearest->FootCm)) { Nearest = Enemy; }
+            }
+            if (Nearest && bHolder)
+            {
+                Body(EngageBody(C, *Nearest));
+                return Finish(EMode::Engage, EReason::EngageTarget);
+            }
+            if (Nearest && C.Distance(Nearest->FootCm) <= LDOpponentPolicy::PotatoKeepAwayCm)
+            {
+                Body(DisengageBody(C));
+                return Finish(EMode::Disengage, EReason::Recover);
+            }
+        }
+        // 悬赏: a healthy body goes for the bounty target once it is within reach.
+        if (Frame.Public.Daily == ELDDailyModifier::Bounty && Frame.Public.Bounty.IsValid() && !State.bRecovering)
+        {
+            for (const auto* Enemy : C.Enemies)
+            {
+                if (Enemy->bProtected || HandleSuppressed(C, *Enemy) || Enemy->ContenderId != Frame.Public.Bounty
+                    || C.Distance(Enemy->FootCm) > C.AcquireRadiusCm) { continue; }
+                Body(EngageBody(C, *Enemy));
+                return Finish(EMode::Engage, EReason::EngageTarget);
+            }
         }
     }
 

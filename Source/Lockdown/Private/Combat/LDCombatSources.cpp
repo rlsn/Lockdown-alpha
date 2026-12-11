@@ -1,4 +1,6 @@
 #include "Combat/LDCombatDirector.h"
+#include "Combat/LDSkillCraft.h"
+#include "Framework/LDLifeAuthority.h"
 #include "Core/LDLog.h"
 #include "Combat/LDControlRules.h"
 #include "Combat/LDCombatSourceRules.h"
@@ -729,6 +731,14 @@ FLDCombatEntryView ALDCombatDirector::EntryView(const FLDCombatEntityRecord& Rec
     Gate.bControlBlocked=IsCastBlocked(*Body,Source.Kind);
     Gate.bDisplacementBlocked=IsActionBlocked(*Body,ELDCombatControlAction::Displacement);
     View.Unavailable=LDCombatSourceRules::ActiveGate(Gate,Content->Get().Policies);
+    // 技能不要钱: a Q/W/E the body cannot pay DAILY.FreeSkillHPCost for and live is refused (the AI and the key read it).
+    if (View.Unavailable==ELDCombatReject::None && Source.Kind!=ELDCombatSourceKind::Innate && !bSplitOpen)
+    {
+        const ILDLifeAuthority* DailyMode=Authority();
+        if (DailyMode && DailyMode->HasDaily(ELDDailyModifier::FreeSkills)
+            && Body->Resources.HpP2<=LDSkillCraft::ShareP2(Body->Resources.MaxHpP2,Content->Get().Parameters.Daily.FreeSkillHPCostBp))
+        { View.Unavailable=ELDCombatReject::HealthShort; }
+    }
     // blink_back: inside its release's window the cooling key stays pressable (ProcessDirect turns the press into the blink).
     if (View.Unavailable==ELDCombatReject::Cooldown && !Gate.bControlBlocked && !Gate.bDisplacementBlocked && HasBlinkBack(*Body,Source,NowMs))
     { View.Unavailable=ELDCombatReject::None; }
@@ -1334,6 +1344,9 @@ bool ALDCombatDirector::BuildOwnerView(const FLDCombatCaller& Caller, FLDCombatO
     { MoveSpeed=LDCombatSourcesDetail::RationalValue(Projection.Final.MoveSpeedCmPerSec); }
     Out.MoveSpeedCmPerSec=float(MoveSpeed);
     Out.MoveAccelScale=Body && !Body->bPendingDeath ? MoveAccelScaleOf(*Body) : 1.f;
+    Out.MoveBrakeScale=Body && !Body->bPendingDeath ? MoveBrakeScaleOf(*Body) : 1.f;
+    Out.MoveFrictionScale=Body && !Body->bPendingDeath ? MoveFrictionScaleOf(*Body) : 1.f;
+    Out.GrowPct=Body && !Body->bPendingDeath ? Body->DailyGrowPct : 0;
     Out.AttackRangeCm=float(LDCombatSourcesDetail::RationalValue(Projection.Final.AttackRangeCm));
     for (const FLDAttributeContributions& Row : Projection.Contributions)
     {

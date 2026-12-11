@@ -1,6 +1,7 @@
 #include "Combat/LDCombatDirector.h"
 #include "Framework/LDGameMode.h"
 #include "Combat/LDSkillCraft.h"
+#include "Framework/LDPacingTypes.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Core/LDLog.h"
@@ -2067,6 +2068,27 @@ bool ALDCombatDirector::OnCardTakedown(const FGuid& Entity, bool bKill, const FL
         ++(bKill ? Record->CardGrowth.Kills : Record->CardGrowth.Assists);
         if (!RefreshCardGrowth(Entity,NowMs,Error)) { return false; }
     }
+    // 越杀越大: a contender kill grows the living killer by DAILY.GrowPerKill (size, area, max HP), to DAILY.GrowMaxStacks.
+    const ILDLifeAuthority* DailyMode=Authority();
+    const FLDDemoContentSnapshot* DailyContent=Catalog();
+    if (bKill && Body && DailyContent && DailyMode && DailyMode->HasDaily(ELDDailyModifier::GrowOnKill)
+        && Victim.Victim.Kind==ELDVictimKind::Contender)
+    {
+        const auto& D=DailyContent->Get().Parameters.Daily;
+        if (Body->DailyGrowStacks<D.GrowMaxStacks)
+        {
+            Body->DailyGrowStacks=LDPacing::GrowStacksAfterKill(Body->DailyGrowStacks,int32(D.GrowMaxStacks));
+            const int64 GrowBp=LDPacing::GrowBp(Body->DailyGrowStacks,D.GrowPerKillBp);
+            Body->DailyGrowPct=uint8(FMath::Clamp<int64>(GrowBp/100,0,255));
+            // The HP share is of the maximum without these stacks.
+            const int64 BaseMaxP2=Body->Resources.MaxHpP2-Record->CardGrowth.DailyGrowHpP2;
+            Record->CardGrowth.DailyGrowHpP2=LDSkillCraft::ShareP2(BaseMaxP2,GrowBp);
+            MarkViewChanged(Entity);
+            UE_LOG(LogLDCombat,Display,TEXT("LD_DAILY_GROW t=%lld holder=%s stacks=%d grow_bp=%lld max_hp_add=%s"),NowMs,*LDLog::Id(Entity),
+                Body->DailyGrowStacks,GrowBp,*LDLog::P2(Record->CardGrowth.DailyGrowHpP2));
+            if (!RefreshCardGrowth(Entity,NowMs,Error)) { return false; }
+        }
+    }
     // Y02: every skill cooldown refreshed and the bar filled (a living body only); a build card's takedown_reset refreshes
     // only its host (below). An assist refreshes only the skills that took part (each once per AssistRefreshMs) and
     // returns AssistMomentumP2.
@@ -2191,6 +2213,7 @@ bool ALDCombatDirector::CardGrowthTerms(const FLDAttributeProjection& Projection
         const int32 Steps=Ref.Effect.Count>0 ? Events/Ref.Effect.Count : 0;
         for (const FLDDemoStatBonus& Stat : Ref.Effect.Stats) { Totals.FindOrAdd(Stat.Stat)+=Stat.Amount*Steps; }
     }
+    if (Counters.DailyGrowHpP2>0) { Totals.FindOrAdd(ELDDemoBonusStat::MaxHPFlat)+=Counters.DailyGrowHpP2; }
     for (const TPair<ELDDemoBonusStat,int64>& Pair : Totals)
     {
         if (Pair.Value<=0) { continue; }

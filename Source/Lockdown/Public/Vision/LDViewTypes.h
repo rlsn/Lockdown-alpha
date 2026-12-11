@@ -246,6 +246,8 @@ struct FLDObservedUnitView
     // Contenders, sent with the level: one bit per stat (design order) whose milestone top tier the contender holds. The
     // lower tiers stay private.
     UPROPERTY() uint8 MilestoneTopMask = 0;
+    // Contenders, sent with the level: 越杀越大's size growth in percent (0 normal).
+    UPROPERTY() uint8 GrowPct = 0;
     UPROPERTY() FLDObservedResource Health;
     UPROPERTY() int64 DummyHitDamageP2 = 0;
     // The live shield as a share of the maximum HP, quantized to 0..LDObservation::ShieldBarFull (never the exact amount);

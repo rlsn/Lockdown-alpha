@@ -1445,6 +1445,13 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
                 {
                     Entry.Carrier=bLabelClock?FString::Printf(TEXT("章 %lld"),FMath::Max<int64>(0,(Carried->ExpireAtMs-LabelNowMs+999)/1000)):FString(TEXT("章"));
                 }
+                // 烫手山芋 and 悬赏: the bomb (with its fuse) and the bounty read over their carrier like the emblem.
+                const FLDDailyView& Daily=Public->PublicMatch.Daily;
+                if(Daily.Active==ELDDailyModifier::HotPotato&&Daily.PotatoHolder.IsValid()&&Daily.PotatoHolder==Unit.ContenderId)
+                {
+                    Entry.Carrier=bLabelClock&&Daily.PotatoExplodeAtMs>0?FString::Printf(TEXT("烫 %lld"),FMath::Max<int64>(0,(Daily.PotatoExplodeAtMs-LabelNowMs+999)/1000)):FString(TEXT("烫"));
+                }
+                else if(Daily.Active==ELDDailyModifier::Bounty&&Daily.Bounty.IsValid()&&Daily.Bounty==Unit.ContenderId){Entry.Carrier=TEXT("赏");}
             }
             Entry.bFocused=(bHasHovered&&Unit.Handle==HoveredHandle&&Unit.ObservationEpoch==HoveredEpoch)||(bHasInspected&&Unit.Handle==Inspected.Handle);
             // Progressive disclosure in a crowd: the focused unit shows every mark, the others their most urgent ones.
