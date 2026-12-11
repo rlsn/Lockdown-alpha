@@ -486,6 +486,9 @@ bool ALDPlayerController::UpdateWinnerCamera(float DeltaSeconds)
         Camera->FieldOfView=bHasCameraPose?LastCameraFOV:LDCamera::FieldOfView;
         Camera->PostProcessSettings.bOverride_MotionBlurAmount=true;
         Camera->PostProcessSettings.MotionBlurAmount=0;
+        // Like the play camera: no level volume's lens fringe or grain (ALDCharacter's camera tick).
+        Camera->PostProcessSettings.bOverride_SceneFringeIntensity=true;Camera->PostProcessSettings.SceneFringeIntensity=0.f;
+        Camera->PostProcessSettings.bOverride_FilmGrainIntensity=true;Camera->PostProcessSettings.FilmGrainIntensity=0.f;
     }
     // A short push: from the last pose to the champion at the closest zoom, easing in and out over the first 1.2 s.
     WinnerCameraAge+=FMath::Max(0.f,DeltaSeconds);
@@ -593,6 +596,9 @@ void ALDPlayerController::UpdateLocalViewTarget()
         Camera->PostProcessSettings.AutoExposureMaxBrightness=0;
         Camera->PostProcessSettings.bOverride_MotionBlurAmount=true;
         Camera->PostProcessSettings.MotionBlurAmount=0;
+        // Like the play camera: no level volume's lens fringe or grain (ALDCharacter's camera tick).
+        Camera->PostProcessSettings.bOverride_SceneFringeIntensity=true;Camera->PostProcessSettings.SceneFringeIntensity=0.f;
+        Camera->PostProcessSettings.bOverride_FilmGrainIntensity=true;Camera->PostProcessSettings.FilmGrainIntensity=0.f;
     }
     if (GetViewTarget()!=WaitingCamera) { SetViewTarget(WaitingCamera); }
 }

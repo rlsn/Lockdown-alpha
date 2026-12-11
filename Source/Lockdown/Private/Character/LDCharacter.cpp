@@ -291,8 +291,12 @@ void ALDCharacter::Tick(float Delta)
     Camera->SetRelativeLocation(CameraArm->GetComponentRotation().UnrotateVector(GetActorForwardVector().GetSafeNormal2D()*Kick));
     const ULDImpactFxSubsystem* Impacts=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr;
     const float Fringe=Impacts && !bReduced ? Impacts->ScreenFringe() : 0.f;
-    Camera->PostProcessSettings.bOverride_SceneFringeIntensity=Fringe>0.f;
+    // The play camera owns lens fringe and grain: a level post-process volume (L_Demo's PostProcessVolume_4 sets fringe 30
+    // and grain 1 over a rest rooftop) must not smear the play area; fringe shows only as the hit-confirm flash.
+    Camera->PostProcessSettings.bOverride_SceneFringeIntensity=true;
     Camera->PostProcessSettings.SceneFringeIntensity=Fringe;
+    Camera->PostProcessSettings.bOverride_FilmGrainIntensity=true;
+    Camera->PostProcessSettings.FilmGrainIntensity=0.f;
 }
 
 bool ALDCharacter::PresentationOwnerView(const FLDCombatOwnerView& View, const FLDOwnerState& Owner, bool bHasClock)
