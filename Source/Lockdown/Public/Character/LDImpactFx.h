@@ -184,7 +184,8 @@ public:
     // Elements: a crafted flight's (FLDObservedProjectileView::Elements); its main element inks the designed look.
     UNiagaraComponent* ShowEffect(USceneComponent& Owner, UNiagaraComponent* Existing, ELDObservedProjectileLook Look,
         float RadiusCm, const FRotator& Heading, uint8 Elements = 0);
-    UNiagaraSystem* GetSkillProjectileFlight() const;
+    static UNiagaraSystem* GetSkillProjectileFlight();
+    static double GetSkillProjectileSpeedCmPerSec();
     UNiagaraSystem* GetBurstSystem() const { EnsureLoaded(); return BurstSystem; }
     UNiagaraSystem* GetZoneSystem() const { EnsureLoaded(); return ZoneSystem; }
     void ClearFor(const ULDHumanoidVisualComponent& Source);

@@ -1162,7 +1162,7 @@ namespace
                     TEXT("lifecycle"),
                     TEXT("shock-state"),
                     TEXT("shatter"), TEXT("conduct"), TEXT("corrode"), TEXT("methane"),
-                    TEXT("freezeorder"), TEXT("reactionlife"),
+                    TEXT("freezeorder"), TEXT("reactionlife"), TEXT("ferment"), TEXT("fog"),
                     TEXT("feel"),
                     TEXT("grounds"),
                     TEXT("fire-ground"),
@@ -1568,7 +1568,7 @@ namespace
                             Check(Flight && Flight->GetFName() == TEXT("NS_Perfect_Projectile1") &&
                                 Effects.ContainsByPredicate([Flight](UNiagaraComponent* C)
                                 { return C->GetAsset() == Flight && C->IsActive() && C->IsVisible() && ParticlesOf(*C) > 0; }),
-                                TEXT("The authored Niagara produces visible particles during the eight-metre skill flight"));
+                                TEXT("The authored Niagara produces visible particles during skill flight"));
                             TInlineComponentArray<UStaticMeshComponent*> Meshes(Bolt);
                             Check(!Meshes.ContainsByPredicate([](const UStaticMeshComponent* Mesh)
                             {
@@ -1577,45 +1577,79 @@ namespace
                             }),
                                 TEXT("The legacy flight meshes stay hidden"));
                         };
+                        // A short unobstructed segment leaves the author's live debris behind when its range ends.
+                        const double Speed=ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec();
+                        constexpr float EndTime=.1f;
                         TArray<FSeqStep> Steps{{0.f, Place(A, ELDObservedProjectileLook::SkillProjectile, 0.f, 0.f, 60.)}};
-                        // Default linear skill: 800 cm at the authored core's 9000 cm/s.
-                        constexpr float EndTime = 800.f / 9000.f;
-                        Steps.Add({1.f / 30.f, Fly(1.f / 30.f)});
-                        Steps.Add({2.f / 30.f, Fly(2.f / 30.f)});
-                        Steps.Add({2.f / 30.f, CheckFlight});
-                        Steps.Add({EndTime, Fly(EndTime)});
-                        const auto ExistingImpacts = MakeShared<TSet<UNiagaraComponent*>>();
-                        Steps.Add({EndTime, [Proxies, FlightWorld, ExistingImpacts]()
+                        Steps.Add({1.f/30.f, Fly(1.f/30.f,Speed)});
+                        Steps.Add({2.f/30.f, Fly(2.f/30.f,Speed)});
+                        Steps.Add({2.f/30.f, CheckFlight});
+                        Steps.Add({EndTime, Fly(EndTime,Speed)});
+                        const auto Tail=MakeShared<TWeakObjectPtr<UNiagaraComponent>>();
+                        const auto ExistingImpacts=MakeShared<TSet<UNiagaraComponent*>>();
+                        Steps.Add({EndTime, [this,FlightWorld,Proxies,Tail,ExistingImpacts]()
                         {
-                            *ExistingImpacts = ActiveSystems(*FlightWorld);
+                            *ExistingImpacts=ActiveSystems(*FlightWorld);
+                            ALDObservedProjectileProxy* Bolt=Proxies->Num() ? (*Proxies)[0].Get() : nullptr;
+                            if (!Bolt) { return; }
+                            *Tail=Bolt->FindComponentByClass<UNiagaraComponent>();
+                            Bolt->End(300.+.1,true);
+                            Check(Bolt->FinishSkillFlightParticles(),TEXT("An observed range end keeps the existing flight particles"));
                         }});
-                        Steps.Add({EndTime, [Proxies]()
+                        Steps.Add({.17f, [this,FlightWorld,Tail,ExistingImpacts]()
                         {
-                            if (Proxies->Num() && (*Proxies)[0].IsValid())
+                            auto* Fx=Tail->Get();
+                            const auto Controller=Fx ? Fx->GetSystemInstanceController() : nullptr;
+                            auto* Instance=Controller ? Controller->GetSystemInstance_Unsafe() : nullptr;
+                            bool bCore=false;
+                            int32 Rocks=0,Sparks=0,Smoke=0;
+                            if (Instance)
                             {
-                                (*Proxies)[0]->End(300. + 800. / 9000., true);
-                                (*Proxies)[0]->PlayBurst(true);
-                                (*Proxies)[0]->Park();
+                                Controller->WaitForConcurrentTickAndFinalize();
+                                for (const auto& E : Instance->GetEmitters())
+                                {
+                                    const FString Name=E->GetEmitterHandle().GetName().ToString();
+                                    const int32 Count=E->GetNumParticles();
+                                    if (Name.StartsWith(TEXT("Core_"))) { bCore|=!E->IsComplete() && Count>0; }
+                                    if (Name.StartsWith(TEXT("Rock"))) { Rocks+=Count; }
+                                    if (Name.StartsWith(TEXT("Sparks"))) { Sparks+=Count; }
+                                    if (Name.Contains(TEXT("Smoke"))) { Smoke+=Count; }
+                                }
                             }
+                            UE_LOG(LogLDTest,Display,TEXT("LD_FLIGHT_TAIL core=%d rock=%d spark=%d smoke=%d"),int32(bCore),Rocks,Sparks,Smoke);
+                            Check(Instance && !bCore && Rocks+Sparks+Smoke>0 && Fx->IsVisible() && !Fx->GetOwner()->IsHidden()
+                                && Fx->GetOwner()->GetLifeSpan()>0.f && Fx->GetOwner()->GetLifeSpan()<=6.f,
+                                TEXT("The original particles survive the core, with a six-second cleanup deadline"));
+                            const bool bImpact=ActiveSystems(*FlightWorld).Array().ContainsByPredicate([&](UNiagaraComponent* C)
+                                { return C->GetAsset()->GetFName()==TEXT("NS_Perfect_Shot_Impact1") && !ExistingImpacts->Contains(C); });
+                            Check(!bImpact,TEXT("A range end produces no impact burst"));
                         }});
-                        Steps.Add({.12f, [this, FlightWorld, Proxies, ExistingImpacts]()
+                        ChainJobs.Add({Look, TEXT("perfect-shot-flight"), MoveTemp(Steps), nullptr, ClearProxies, false, .17f, 0.f, 24});
+                        TArray<FSeqStep> Drain{{0.f, Place(A, ELDObservedProjectileLook::SkillProjectile, 0.f, 0.f, 60.)}};
+                        Drain.Add({.1f, Fly(.1f,Speed)});
+                        Drain.Add({.1f, [this,Proxies]()
                         {
-                            const auto Active = ActiveSystems(*FlightWorld);
-                            const bool bParked = !Proxies->IsEmpty() && (*Proxies)[0].IsValid() && (*Proxies)[0]->IsHidden();
-                            const bool bEmitted = Active.Array().ContainsByPredicate([&](UNiagaraComponent* C)
-                            {
-                                const FName Name = C->GetAsset()->GetFName();
-                                return (Name == TEXT("NS_Perfect_Projectile1") && !Proxies->IsEmpty() && C->GetOwner() == (*Proxies)[0].Get())
-                                    || (Name == TEXT("NS_Perfect_Shot_Impact1") && !ExistingImpacts->Contains(C));
-                            });
-                            Check(bParked && !bEmitted,
-                                TEXT("A missed direction projectile releases its flight without an impact"));
+                            auto* Bolt=Proxies->Num() ? (*Proxies)[0].Get() : nullptr;
+                            Check(Bolt && Bolt->FinishSkillFlightParticles(),TEXT("A consumed hit starts its particle tail"));
                         }});
-                        ChainJobs.Add({Look, TEXT("perfect-shot-flight"), MoveTemp(Steps), nullptr, ClearProxies, false, .04f, 0.f, 24});
+                        Drain.Add({.4f, [this,Proxies]()
+                        {
+                            auto* Bolt=(*Proxies)[0].Get();
+                            if (!Bolt) { return; } // The particles already finished.
+                            const auto* Fx=Bolt->FindComponentByClass<UNiagaraComponent>();
+                            const auto Controller=Fx ? Fx->GetSystemInstanceController() : nullptr;
+                            const auto* Instance=Controller ? Controller->GetSystemInstance_Unsafe() : nullptr;
+                            Check(Instance && Instance->GetAge()>.2f,TEXT("Surviving particles keep simulating after impact"));
+                        }});
+                        Drain.Add({6.2f, [this,Proxies]()
+                        {
+                            Check(Proxies->Num() && !(*Proxies)[0].IsValid(),TEXT("The spent flight and its particles are gone by the cleanup deadline"));
+                        }});
+                        ChainJobs.Add({Look,TEXT("perfect-shot-tail-cleanup"),MoveTemp(Drain),nullptr,ClearProxies,false,6.2f,6.23f,2});
                         // The slow-flight modifier can keep a skill in the air beyond the stock core lifetime.
                         TArray<FSeqStep> LongFlight{{0.f, Place(A, ELDObservedProjectileLook::SkillProjectile, 0.f, 0.f, 60., LDObservation::ExtendedSkillFlight)}};
                         for (int32 Frame = 1; Frame <= 15; ++Frame)
-                        { LongFlight.Add({Frame / 30.f, Fly(Frame / 30.f, 3150.)}); }
+                        { LongFlight.Add({Frame / 30.f, Fly(Frame / 30.f, Speed)}); }
                         LongFlight.Add({.50f, [this, Proxies]()
                         {
                             bool bCoreAlive = false;
@@ -1624,7 +1658,7 @@ namespace
                                 TInlineComponentArray<UNiagaraComponent*> Systems((*Proxies)[0].Get());
                                 for (UNiagaraComponent* System : Systems)
                                 {
-                                    if (!System->IsActive() || !System->GetAsset() || System->GetAsset()->GetFName() != TEXT("NS_Perfect_Projectile1_Extended")) { continue; }
+                                    if (!System->IsActive() || !System->GetAsset() || System->GetAsset()->GetFName() != TEXT("NS_Perfect_Projectile1")) { continue; }
                                     const auto Controller = System->GetSystemInstanceController();
                                     const auto* Instance = Controller ? Controller->GetSystemInstance_Unsafe() : nullptr;
                                     if (!Instance) { continue; }
@@ -2100,7 +2134,7 @@ namespace
                     }
 
                 }
-                else if (Look == TEXT("reactions"))
+                else if (Look == TEXT("reactions") || Look == TEXT("ferment") || Look == TEXT("fog"))
                 {
                     // The reactions with their own event, each on V1 in the own fight (right after A's strike lands on it) and
                     // on V3 as another player's: fog (a burning body gets wet), freeze (a wet body is chilled), overload (a
@@ -2121,6 +2155,49 @@ namespace
                     const auto ReactOf = [this](TWeakObjectPtr<ULDHumanoidVisualComponent> Body, ELDCombatReaction Kind, ELDCombatElement Element, double Stamp)
                     { return [this, Body, Kind, Element, Stamp]() { if (auto* B = Body.Get()) { B->SetReaction(uint8(Kind), uint8(Element), 0.f, Stamp + ChainJob); } }; };
                     const auto DryOff = [HeldOf, V1, V3, Home]() { HeldOf(V1, ELDDemoStatusId(0))(); HeldOf(V3, ELDDemoStatusId(0))(); Home(); };
+                    if (Look == TEXT("ferment"))
+                    {
+                        using FCounts = TMap<TWeakObjectPtr<UNiagaraComponent>, int64>;
+                        const auto Counts = MakeShared<FCounts>();
+                        const auto Remember = [this, Counts]()
+                        {
+                            for (UNiagaraComponent* Fx : ActiveSystems(*World.Get()))
+                            {
+                                const FName Name = Fx->GetAsset()->GetFName();
+                                if (Name == TEXT("NS_AOE_Tsunami") || Name == TEXT("NS_Water_Acid") || Name == TEXT("NS_Water_Explosion"))
+                                { Counts->Add(Fx, 0); }
+                            }
+                            Check(Counts->Num() == 3, TEXT("Ferment starts all three layers"));
+                        };
+                        const auto SampleDrain = [this, Counts](bool bFirst)
+                        {
+                            for (auto& Entry : *Counts)
+                            {
+                                UNiagaraComponent* Fx = Entry.Key.Get();
+                                if (!Fx) { continue; }
+                                const auto Controller = Fx->GetSystemInstanceController();
+                                if (!Controller || !Controller->GetSystemInstance_Unsafe()) { continue; }
+                                int64 Spawned = 0;
+                                for (const auto& Emitter : Controller->GetSystemInstance_Unsafe()->GetEmitters())
+                                { Spawned += Emitter->GetTotalSpawnedParticles(); }
+                                const bool bStopped = Controller->GetRequestedExecutionState() != ENiagaraExecutionState::Active;
+                                Check(bStopped && (bFirst || Spawned == Entry.Value), FString::Printf(
+                                    TEXT("Ferment drains %s without new spawns (total=%lld live=%d)"), *Fx->GetAsset()->GetName(), Spawned, ParticlesOf(*Fx)));
+                                Entry.Value = Spawned;
+                            }
+                        };
+                        const auto Finished = [this, Counts]()
+                        {
+                            for (const auto& Entry : *Counts)
+                            {
+                                Check(!Entry.Key.IsValid() || Entry.Key->IsComplete(), TEXT("Ferment layer finishes after its particles drain"));
+                            }
+                        };
+                        ChainJobs.Add({Look, TEXT("emission-stop"), {{.1f, ReactOf(V1, ELDCombatReaction::Ferment, ELDCombatElement::Rot, 1900.)},
+                            {.33f, Remember}, {3.73f, [SampleDrain]{ SampleDrain(true); }}, {4.3f, [SampleDrain]{ SampleDrain(false); }},
+                            {5.3f, [SampleDrain]{ SampleDrain(false); }}, {10.2f, Finished}}, nullptr, DryOff, false, 10.4f, .05f, 54});
+                        ChainJobs.Last().CaptureEverySteps = 6;
+                    }
                     int32 CaseNumber = 0;
                     for (const FReactShot& Case : {
                         FReactShot{TEXT("fog"), ELDCombatReaction::Fog, ELDDemoStatusId::Burn, ELDCombatElement::Water, ELDObservedHitLook::Water},
@@ -2133,6 +2210,7 @@ namespace
                         FReactShot{TEXT("corrode"), ELDCombatReaction::Corrode, ELDDemoStatusId::Rotten, ELDCombatElement::Shock, ELDObservedHitLook::Electric},
                         FReactShot{TEXT("frostbite"), ELDCombatReaction::Frostbite, ELDDemoStatusId::Rotten, ELDCombatElement::Chill, ELDObservedHitLook::Magic}})
                     {
+                        if (Look != TEXT("reactions") && Look != Case.Name) { continue; }
                         ++CaseNumber;
                         ChainJobs.Add({Look, FString(TEXT("react-")) + Case.Name, {{0.f, HeldOf(V1, Case.Held)}, {.5f, HitOf(V1, Case.Hit)}, {.52f, HeldOf(V1, ELDDemoStatusId(0))},
                             {.52f, ReactOf(V1, Case.Kind, Case.Element, 2000. + 10. * CaseNumber)}}, Ahead(220.), DryOff, false, .62f, .4f, 54});
@@ -2855,7 +2933,7 @@ namespace
                 }
                 // New categories are judged on their looks first; their frame cost is measured once a look is chosen.
                 static const TCHAR* const LookOnly[] = {
-                    TEXT("freezeorder"), TEXT("reactionlife"),
+                    TEXT("freezeorder"), TEXT("reactionlife"), TEXT("ferment"), TEXT("fog"),
                     TEXT("water"),
                     TEXT("fire"),
                     TEXT("chill"),

@@ -826,6 +826,17 @@ bool ALDCombatDirector::CastRangeCm(const FLDBodyCombatState& Body, const FLDDem
     return true;
 }
 
+double LDCombatSourceRules::FlightRangeCm(ELDDemoTargetMode Mode, const FLDDemoAbilityValues& Values, double CastReachCm)
+{
+    if (Mode==ELDDemoTargetMode::DirectionProjectile)
+    {
+        const FLDDemoEffectDefinition* Flight=Values.Effects.FindByPredicate([](const FLDDemoEffectDefinition& Effect)
+            { return Effect.GetOp()==ELDDemoEffectOp::Flight; });
+        if (Flight && Flight->SecondaryRatioBp>0) { return CastReachCm*double(Flight->SecondaryRatioBp)/10000.; }
+    }
+    return CastReachCm;
+}
+
 bool LDCombatSourceRules::CastRangeCm(const FLDDemoContentSnapshot& Content, const FLDAttributeProjection& Projection,
     const FLDDemoTargetDefinition& Target, double& OutCm)
 {
@@ -878,6 +889,7 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
     Targets.Sort([](const LDCombatEffectsDetail::FProjectileTarget& Left, const LDCombatEffectsDetail::FProjectileTarget& Right)
     { return Left.Body.Victim.EntityId<Right.Body.Victim.EntityId; });
     TArray<int32> Finished;
+    bool bSampleShortFlight=false;
     const int32 InitialCount=Projectiles.Num();
     for (int32 Index=0; Index<InitialCount; ++Index)
     {
@@ -1201,7 +1213,11 @@ bool ALDCombatDirector::AdvanceProjectiles(FString& Error)
         }
         Projectile.TravelledCm+=Step;
         Projectile.AdvancedThroughMs=NowMs;
+        // A short shot may otherwise be gone before any observer sees its first movement.
+        bSampleShortFlight |= Projectile.bSkillProjectile && Step>0.
+            && Projectile.RangeCm*1000. <= Projectile.SpeedCmPerSec*ALDVisionDirector::SamplePeriodMs;
     }
+    if (bSampleShortFlight) { Mode->GetVisionAuthority()->RequestSkillFlightSample(NowMs); }
     TArray<FLDCombatProjectile> Landed;
     for (const int32 Position : Finished) { if (Projectiles[Position].Landing) { Landed.Add(Projectiles[Position]); } }
     for (int32 Position=Finished.Num()-1; Position>=0; --Position) { Projectiles.RemoveAt(Finished[Position]); }

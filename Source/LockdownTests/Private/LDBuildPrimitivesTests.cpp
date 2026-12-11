@@ -5845,6 +5845,52 @@ bool FLDEmpowerFormsTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDDirectionalSkillReachTest, "Lockdown.Rules.Combat.DirectionalSkillReach",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLDDirectionalSkillReachTest::RunTest(const FString& Parameters)
+{
+    using namespace LDBuildPrimitivesTests;
+    const TCHAR* Active = TEXT("craft_q_directional");
+    const auto CheckRelease = [&](const TCHAR* SkillCard, int32 BasicCm, int32 ExpectedFlightCm)
+    {
+        FFixture F;
+        if (!F.Init(*this, true)) { return false; }
+        const FLDCombatBodyRef Caster = F.AddBody();
+        FAccess::SetMatch(*F.Mode);
+        TArray<FCard> Cards;
+        if (SkillCard) { Cards.Add({SkillCard, ELDCardTargetKind::Skill, FName(Active)}); }
+        if (!InstallCards(*this, F, Caster, 6, Cards)) { return false; }
+        FLDBodyCombatState& Body = F.Body(Caster);
+        Body.BuildProjection.Final.AttackRangeCm = Body.AttributeProjection.Final.AttackRangeCm = {BasicCm, 1};
+        F.Now(1000);
+        if (!ReleaseOnQ(*this, F, Caster, Active)) { return false; }
+        FLDCombatCaller Caller;
+        Caller.Match = F.Mode->GetMatchContext();
+        Caller.EntityId = Caster.Victim.EntityId;
+        FLDCombatOwnerView View;
+        if (!TestTrue(TEXT("The caster receives its HUD data"), F.Driver->BuildOwnerView(Caller, View))) { return false; }
+        const FLDCombatEntryView* Q = View.Entries.FindByPredicate([](const FLDCombatEntryView& Row)
+            { return Row.Entry == ELDCombatEntry::Q; });
+        const TArray<FLDCombatProjectile>& Flights = FAccess::Projectiles(*F.Driver);
+        const FString Case = FString::Printf(TEXT("%s, basic %d cm"), SkillCard ? SkillCard : TEXT("bare"), BasicCm);
+        if (!TestTrue(Case + TEXT(" equips the directional on Q"), Q && Q->DefinitionId == FName(Active))
+            || !TestTrue(Case + TEXT(" emits one skill projectile"), Flights.Num() == 1 && Flights[0].bSkillProjectile))
+        {
+            return false;
+        }
+        TestEqual(Case + TEXT(" reports the basic attack reach"), View.AttackRangeCm, float(BasicCm));
+        TestEqual(Case + TEXT(" previews the modified skill reach"), Q->RangeCm, ExpectedFlightCm);
+        TestEqual(Case + TEXT(" flies the distance shown by the HUD"), Flights[0].RangeCm, double(Q->RangeCm));
+        return true;
+    };
+    bool bOk = CheckRelease(nullptr, 250, 800);
+    bOk &= CheckRelease(nullptr, 500, 800);
+    bOk &= CheckRelease(TEXT("card_long_reach"), 250, 1040);
+    bOk &= CheckRelease(TEXT("build_bulldozer"), 250, 700);
+    return bOk;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDEmpowerPierceTest, "Lockdown.Rules.Combat.Empower.Pierce",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

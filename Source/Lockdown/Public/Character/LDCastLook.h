@@ -64,7 +64,7 @@ namespace LDCastLook
     // The look of one release from its composed terms (AreaBp: the reshapes' area multiplier), the build cards on it and the
     // caster's threat terms.
     LOCKDOWN_API FLDObservedCastView Compose(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values, int64 AreaBp,
-        TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat);
+        TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm = {});
     // The look another observer may read at NowMs of a cast released at ReleaseAtMs: the modules wait for the release.
     inline FLDObservedCastView PublicAt(FLDObservedCastView Cast, int64 NowMs, int64 ReleaseAtMs)
     {

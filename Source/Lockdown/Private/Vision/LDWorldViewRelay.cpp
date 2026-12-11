@@ -9,6 +9,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstanceController.h"
+#include "NiagaraEmitterInstance.h"
 #include "Combat/LDCombatBagBlocker.h"
 #include "Combat/LDCombatElements.h"
 #include "Vision/LDFogDistanceField.h"
@@ -854,8 +855,6 @@ void ALDObservedGroundProxy::Present(double AtServerSec)
 ALDObservedProjectileProxy::ALDObservedProjectileProxy()
 {
     bReplicates = false;
-    static ConstructorHelpers::FObjectFinder<UNiagaraSystem> LongShot(TEXT("/Game/Lockdown/Art/VFX/NS_Perfect_Projectile1_Extended.NS_Perfect_Projectile1_Extended"));
-    ExtendedFlightSystem=LongShot.Object;
     // Posed by the relay on the same presentation clock as the units.
     PrimaryActorTick.bCanEverTick = false;
     SetActorEnableCollision(false);
@@ -918,8 +917,7 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
             // The proxy is the flight body. Its heading is +X; the authored projectile faces +Y.
             Trail->Restart(false);
             const ULDImpactFxSubsystem* Impacts=GetWorld()->GetSubsystem<ULDImpactFxSubsystem>();
-            UNiagaraSystem* Flight=(Effect.FlightVisual & LDObservation::ExtendedSkillFlight) ? ExtendedFlightSystem.Get()
-                : (Impacts ? Impacts->GetSkillProjectileFlight() : nullptr);
+            UNiagaraSystem* Flight=Impacts ? Impacts->GetSkillProjectileFlight() : nullptr;
             // A change of owner or heading on an already visible reflected flight must not relaunch its emitters.
             if (IsValid(Particles) && Particles->GetAsset()!=Flight && ObservedHandle!=Effect.Handle)
             { Particles->DestroyComponent(); Particles=nullptr; }
@@ -928,6 +926,9 @@ void ALDObservedProjectileProxy::ApplyLook(const FLDObservedProjectileView& Effe
                 Particles=NewObject<UNiagaraComponent>(this,NAME_None,RF_Transient);
                 Particles->SetAutoActivate(false);
                 Particles->SetAsset(Flight);
+                Particles->SetVariableBool(TEXT("User.ExtendFlightCore"),(Effect.FlightVisual & LDObservation::ExtendedSkillFlight)!=0);
+                FlightCoreSpeedCmPerSec=ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec();
+                Particles->SetVariableFloat(TEXT("User.ProjectileSpeedCmPerSec"),float(FlightCoreSpeedCmPerSec));
                 Particles->SetupAttachment(RootComponent);
                 // Its core travels in local +Y at the artist's speed. Present() positions the source, not the mesh.
                 Particles->SetAbsolute(true,true,false);
@@ -1217,7 +1218,9 @@ void ALDObservedProjectileProxy::Apply(const FLDObservedProjectileView& Projecti
     const bool bFlight=IsObservedFlight(Projectile.Look);
     LDObservedPresentation::FPoint Point;
     Point.At = SampledAtServerSec;
-    Point.Location = FVector(Projectile.PositionCm) + FVector(0, 0, bFlight ? 100 : 4);
+    const double Height = Projectile.Look==ELDObservedProjectileLook::SkillProjectile
+        ? LDObservation::SkillFlightHeightAboveFeetCm : (bFlight ? 100. : 4.);
+    Point.Location = FVector(Projectile.PositionCm) + FVector(0, 0, Height);
     Point.Yaw = float(Projectile.Heading) / 65536.f * 360.f;
     bool bAppear = false;
     if (Projectile.Look==ELDObservedProjectileLook::SkillProjectile && IsHidden()) { SetActorHiddenInGame(false); }
@@ -1311,6 +1314,11 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
     if (ShownLook==ELDObservedProjectileLook::SkillProjectile)
     {
         if (FlightPresentationOffset<0.) { FlightPresentationOffset=FMath::Max(0.,Points[0].At-AtServerSec); }
+        // Show a sub-period second sample while the flight is still visible. Both points passed this observer's sight check.
+        if (Points.Num()==2 && Points.Last().At-Points[0].At < ALDVisionDirector::SamplePeriodMs/1000.)
+        {
+            FlightPresentationOffset=FMath::Max(FlightPresentationOffset,Points.Last().At-AtServerSec);
+        }
         PoseAt+=FlightPresentationOffset;
     }
     const LDObservedPresentation::FPose Pose = LDObservedPresentation::Sample(Points, PoseAt);
@@ -1323,7 +1331,7 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
         // Both position and simulation follow the same sampled clock. An ordinary straight shot consequently keeps a
         // fixed world origin. A turn or a speed modifier moves only that reference, keeping the authored tip on the path.
         const float Age=FMath::Max(FlightSimulatedAge,float(FMath::Max(1./120.,PoseAt-FlightVisualStartSec)));
-        const FVector Source=Pose.Location-ShownHeading.Vector()*(LDObservation::SkillFlightCoreSpeedCmPerSecond*Age);
+        const FVector Source=Pose.Location-ShownHeading.Vector()*(FlightCoreSpeedCmPerSec*Age);
         Particles->SetWorldLocationAndRotation(Source,FRotator(0,Pose.Yaw-90,0));
         const auto Controller=Particles->GetSystemInstanceController();
         if (Controller && Controller->IsValid() && Particles->IsActive())
@@ -1340,7 +1348,7 @@ void ALDObservedProjectileProxy::Present(double AtServerSec)
             Particles->SetDesiredAge(FlightSimulatedAge);
             // A cold first tick can already be ahead of the presentation clock; keep its real head on the known pose.
             if (FlightSimulatedAge>Age+UE_SMALL_NUMBER)
-            { Particles->SetWorldLocation(Pose.Location-ShownHeading.Vector()*(LDObservation::SkillFlightCoreSpeedCmPerSecond*FlightSimulatedAge)); }
+            { Particles->SetWorldLocation(Pose.Location-ShownHeading.Vector()*(FlightCoreSpeedCmPerSec*FlightSimulatedAge)); }
         }
     }
     else if (const ULDImpactFxSubsystem* Follow=GetWorld()?GetWorld()->GetSubsystem<ULDImpactFxSubsystem>():nullptr; Follow && IsValid(Particles))
@@ -1535,6 +1543,39 @@ void ALDObservedProjectileProxy::EndPlay(const EEndPlayReason::Type Reason)
     Super::EndPlay(Reason);
 }
 
+bool ALDObservedProjectileProxy::FinishSkillFlightParticles()
+{
+    if (ShownLook!=ELDObservedProjectileLook::SkillProjectile || !bDecorShown || !IsValid(Particles) || !Particles->IsActive()) { return false; }
+    const auto Controller=Particles->GetSystemInstanceController();
+    if (!Controller || !Controller->IsValid()) { return false; }
+    Controller->WaitForConcurrentTickAndFinalize();
+    FNiagaraSystemInstance* Instance=Controller->GetSystemInstance_Unsafe();
+    if (!Instance || Instance->IsComplete()) { return false; }
+
+    // Retire the gameplay handle now. The same emitter instances keep their existing particles and world transform.
+    ObservedHandle.Invalidate();
+    SetActorHiddenInGame(false);
+    for (const auto& Emitter : Instance->GetEmitters())
+    {
+        const FName Name=Emitter->GetEmitterHandle().GetName();
+        if (Name==TEXT("Core_Mesh") || Name==TEXT("Core_Mesh001") || Name==TEXT("Core_Mesh002") || Name==TEXT("Core_Light"))
+        {
+            Emitter->HandleCompletion(true);
+        }
+    }
+    Particles->OnSystemFinished.AddDynamic(this,&ALDObservedProjectileProxy::OnFlightParticlesFinished);
+    SetLifeSpan(6.f);
+    Particles->SetAgeUpdateMode(ENiagaraAgeUpdateMode::TickDeltaTime);
+    Particles->SetComponentTickEnabled(true);
+    Particles->Deactivate();
+    return true;
+}
+
+void ALDObservedProjectileProxy::OnFlightParticlesFinished(UNiagaraComponent* Component)
+{
+    Destroy();
+}
+
 void ALDObservedProjectileProxy::Park()
 {
     // As EndPlay: its launch or landing burst leaves with it.
@@ -1653,6 +1694,8 @@ void ALDWorldViewRelay::EndPlay(const EEndPlayReason::Type Reason)
     GroundProxies.Empty();
     for (ALDObservedProjectileProxy* Idle : IdleProjectileProxies) { if (IsValid(Idle)) { Idle->Destroy(); } }
     IdleProjectileProxies.Empty();
+    for (const auto& Tail : FadingFlights) { if (Tail.IsValid()) { Tail->Destroy(); } }
+    FadingFlights.Empty();
     for (ALDObservedGroundProxy* Idle : IdleGroundProxies) { if (IsValid(Idle)) { Idle->Destroy(); } }
     IdleGroundProxies.Empty();
     for (auto& Pair : RecoveryOrbProxies) { if (IsValid(Pair.Value)) { Pair.Value->Destroy(); } }
@@ -1730,11 +1773,11 @@ void ALDWorldViewRelay::ClientConsumedImpact_Implementation(const FGuid& Flight,
     // Full views and consumption share this actor channel. Discard the last interpolation sample before showing the burst.
     Receiver.RemoveConsumedFlight(Flight);
     TObjectPtr<ALDObservedProjectileProxy> Proxy;
-    if (ProjectileProxies.RemoveAndCopyValue(Flight, Proxy) && IsValid(Proxy)) { ParkProjectileProxy(Proxy); }
+    if (ProjectileProxies.RemoveAndCopyValue(Flight, Proxy) && IsValid(Proxy)) { ParkProjectileProxy(Proxy,true); }
 #if WITH_DEV_AUTOMATION_TESTS
     if (FParse::Param(FCommandLine::Get(), TEXT("LDFanDuel")))
     {
-        UE_LOG(LogLDWorld, Log, TEXT("LD_FAN_RETIRE frame=%llu handle=%s existed=%d hidden=%d"), GFrameCounter, *Flight.ToString(), int32(IsValid(Proxy)), int32(!IsValid(Proxy) || Proxy->IsHidden()));
+        UE_LOG(LogLDWorld, Log, TEXT("LD_FAN_RETIRE frame=%llu handle=%s existed=%d hidden=%d"), GFrameCounter, *Flight.ToString(), int32(IsValid(Proxy)), int32(!IsValid(Proxy) || !Proxy->ObservedHandle.IsValid() || Proxy->IsHidden()));
     }
 #endif
     if (ALDPlayerController* Viewer = Cast<ALDPlayerController>(GetOwner()))
@@ -1894,6 +1937,13 @@ void ALDWorldViewRelay::SyncProxies()
 {
     const FLDObservedFrameRead Snapshot = Receiver.Read();
     const bool bCurrent = Snapshot.Frame && Snapshot.Status == ELDObservedViewStatus::Current;
+    FadingFlights.RemoveAllSwap([&](const TWeakObjectPtr<ALDObservedProjectileProxy>& Tail)
+    {
+        if (!Tail.IsValid()) { return true; }
+        if (bCurrent && CoversPoint(*Snapshot.Frame,Tail->GetActorLocation())) { return false; }
+        Tail->Destroy();
+        return true;
+    });
     TSet<FGuid> Shown;
     if (bCurrent)
     {
@@ -2036,9 +2086,14 @@ ALDObservedProjectileProxy* ALDWorldViewRelay::TakeProjectileProxy(const FVector
     return GetWorld()->SpawnActor<ALDObservedProjectileProxy>(ALDObservedProjectileProxy::StaticClass(), FTransform(At), Params);
 }
 
-void ALDWorldViewRelay::ParkProjectileProxy(ALDObservedProjectileProxy* Proxy)
+void ALDWorldViewRelay::ParkProjectileProxy(ALDObservedProjectileProxy* Proxy, bool bFinishParticles)
 {
     if (!IsValid(Proxy)) { return; }
+    if (bFinishParticles && Proxy->FinishSkillFlightParticles())
+    {
+        if (IsValid(Proxy)) { FadingFlights.Add(Proxy); }
+        return;
+    }
     if (IdleProjectileProxies.Num() >= IdleProxyCap) { Proxy->Destroy(); return; }
     Proxy->Park();
     IdleProjectileProxies.Add(Proxy);
@@ -2090,7 +2145,7 @@ void ALDWorldViewRelay::PresentProxies(float Delta)
         if (IsValid(Flight)) { Flight->Present(At); }
         if (IsValid(Flight) && !Flight->IsFinished(At, Local)) { continue; }
         // A naturally finished effect ends with its burst (a flight's hit, a dropped book's landing).
-        if (IsValid(Flight)) { Flight->PlayBurst(true); ParkProjectileProxy(Flight); }
+        if (IsValid(Flight)) { Flight->PlayBurst(true); ParkProjectileProxy(Flight,Flight->HasNaturalEnd()); }
         It.RemoveCurrent();
     }
     // Decoration under the mixed-fight budget, nearest the view first (LDImpactFx::DecorShown).

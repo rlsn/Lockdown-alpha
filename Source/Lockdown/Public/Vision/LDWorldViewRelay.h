@@ -275,6 +275,8 @@ public:
     // bNaturalEnd: the authority ended it in plain sight (ALDWorldViewRelay checks the observer's coverage); only then
     // does it play its end burst. A visibility removal, reset or stale view never does.
     void End(double LocalSeconds, bool bNaturalEnd = false);
+    bool HasNaturalEnd() const { return bNaturalEnd; }
+    bool FinishSkillFlightParticles();
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     // The last authorized position and the one its path heads to next (equal for a still effect).
     bool LastPath(FVector& Last, FVector& Next) const;
@@ -323,7 +325,9 @@ private:
     double FlightVisualStartSec = 0.;
     double FlightPresentationOffset = -1.;
     float FlightSimulatedAge = 0.f;
-    UPROPERTY() TObjectPtr<class UNiagaraSystem> ExtendedFlightSystem;
+    double FlightCoreSpeedCmPerSec = LDObservation::SkillFlightCoreSpeedCmPerSecond;
+    UFUNCTION()
+    void OnFlightParticlesFinished(UNiagaraComponent* Component);
     FRotator ShownHeading = FRotator::ZeroRotator;
     bool bNaturalEnd = false;
     void ApplyLook(const FLDObservedProjectileView& Effect);
@@ -466,7 +470,7 @@ private:
     // instead of spawning and destroying actors (and their components and materials) each time.
     static constexpr int32 IdleProxyCap = 32;
     ALDObservedProjectileProxy* TakeProjectileProxy(const FVector& At);
-    void ParkProjectileProxy(ALDObservedProjectileProxy* Proxy);
+    void ParkProjectileProxy(ALDObservedProjectileProxy* Proxy, bool bFinishParticles = false);
     ALDObservedGroundProxy* TakeGroundProxy(const FVector& At);
     void ParkGroundProxy(ALDObservedGroundProxy* Proxy, bool bFinishGround);
     // Marks this viewer's own living body with a local ring; hides it while dead or bodiless.
@@ -520,6 +524,7 @@ private:
     // Public ground states of the current frame, by their observed id.
     UPROPERTY() TMap<uint8,TObjectPtr<ALDObservedGroundProxy>> GroundProxies;
     UPROPERTY() TArray<TObjectPtr<ALDObservedProjectileProxy>> IdleProjectileProxies;
+    TArray<TWeakObjectPtr<ALDObservedProjectileProxy>> FadingFlights;
     UPROPERTY() TArray<TObjectPtr<ALDObservedGroundProxy>> IdleGroundProxies;
     // Sight-authorized camp-clear recovery orbs of the current frame, by their serial.
     UPROPERTY() TMap<uint64,TObjectPtr<ALDRecoveryOrbMarker>> RecoveryOrbProxies;

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$EngineRoot,[ValidateSet('Push','Pull')][string]$Control='Push',[switch]$CaptureFrames)
+param([string]$EngineRoot,[ValidateSet('Push','Pull')][string]$Control='Push',[switch]$CaptureFrames,[ValidateRange(0,100000)][int]$ProjectileSpeedCmPerSec=0)
 . (Join-Path $PSScriptRoot 'Common.ps1')
 . (Join-Path $PSScriptRoot 'DemoEntry.ps1')
 $resolvedEngine = Resolve-LDEngine $EngineRoot
@@ -19,6 +19,7 @@ try {
         Start-LDDemoRole -Harness $harness -Role $role -Url $url -Arguments {
             param($user,$log)
             $extra = if ($role -eq 'Host') {"-port=$($harness.Port) -LDDevGrowthFixture"} else {''}
+            if ($ProjectileSpeedCmPerSec -gt 0) {$extra += " -LDFanSpeed=$ProjectileSpeedCmPerSec"}
             if ($CaptureFrames) {$extra += ' -LDFanScreenshots'}
             if ($Control -eq 'Pull') {$extra += ' -LDFanPull'}
             '-unattended -nop4 -nosound -windowed -RenderOffScreen -ResX=960 -ResY=540 -ExecCmds="t.MaxFPS 45,r.Streaming.PoolSize 384" -multihome=127.0.0.1 -UserDir="{0}" -LDDemoCombatProbe -LDDemoCombatRole={1} -LDDemoCombatOutput="{2}" -abslog="{3}" -LDThreePlayerFan -LDFanDuel {4}' -f $user,$role,$launch.ProbeOutput,$log,$extra
@@ -32,7 +33,9 @@ try {
     }
     Stop-LDDemoClients -Harness $harness -Message 'Fan scenario complete' -ExitError "Client exit failed. $output"
     Stop-LDDemoHost -Harness $harness
-    & python -B (Join-Path $PSScriptRoot 'VerifyThreePlayerFan.py') $output
+    $speedArg = @()
+    if ($ProjectileSpeedCmPerSec -gt 0) { $speedArg += $ProjectileSpeedCmPerSec }
+    & python -B (Join-Path $PSScriptRoot 'VerifyThreePlayerFan.py') $output @speedArg
     if ($LASTEXITCODE -ne 0) {throw "Fan verification failed. $output"}
     if (@(Get-LDDemoLogErrors -Harness $harness).Count) {throw "Fan scenario logged an error. $output"}
 } finally {

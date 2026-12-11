@@ -2010,13 +2010,13 @@ FString LDHUD::EffectLine(const FLDDemoEffectDefinition& Effect)
     default: return FString();
     }
 }
-FString LDHUD::TargetLine(const FLDDemoTargetDefinition& Target)
+FString LDHUD::TargetLine(const FLDDemoTargetDefinition& Target, TOptional<double> EffectiveRangeCm)
 {
     switch(Target.Mode)
     {
     case ELDDemoTargetMode::Self: return TEXT("对自身释放");
     case ELDDemoTargetMode::Unit: return TEXT("指向单位 · 射程 ")+HudRationalMeters(Target.RangeCm)+TEXT(" 米");
-    case ELDDemoTargetMode::DirectionProjectile: return TEXT("方向弹道 · 射程 ")+HudRationalMeters(Target.RangeCm)+TEXT(" 米");
+    case ELDDemoTargetMode::DirectionProjectile: return TEXT("方向弹道 · 射程 ")+(EffectiveRangeCm.IsSet()?HudMeters(*EffectiveRangeCm):HudRationalMeters(Target.RangeCm))+TEXT(" 米");
     case ELDDemoTargetMode::DirectionCone: return TEXT("方向扇形 · 射程 ")+HudRationalMeters(Target.RangeCm)+TEXT(" 米 · ")+HudRational(Target.AngleDegrees)+TEXT("°");
     case ELDDemoTargetMode::DirectionLine:
     {
@@ -3212,7 +3212,7 @@ LDHUD::FCraftNumbers HudCraftNumbers(const LDHUD::FCraftTerms& Terms,const LDHUD
 {
     LDHUD::FCraftNumbers Out;
     Out.MomentumCostP2=Terms.Values.MomentumCostP2;Out.CooldownMs=Terms.Values.CooldownMs;Out.WindupMs=Terms.WindupMs;
-    Out.RangeCm=HudCm(Terms.Target.RangeCm);
+    Out.RangeCm=LDCombatSourceRules::FlightRangeCm(Terms.Target.Mode,Terms.Values,HudCm(Terms.Target.RangeCm));
     // A package as the card text reads it (CardValue): a shield or heal reads the whole max HP, damage only the part above the base.
     // Damage is the server's raw hit (LDHUD::DamagePackageP2).
     const auto Package=[&Stats,&Terms](const FLDDemoEffectDefinition& Effect,bool bWholeMaxHP,bool bFactor)
@@ -3491,7 +3491,7 @@ FString LDHUD::DeliveryPlaceholderIcon(ELDDemoTargetMode Mode)
     }
 }
 FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,const FLDProgressionView& Progression,FName DefinitionId,
-    const FCardStats& Stats)
+    const FCardStats& Stats,TOptional<double> EffectiveFlightRangeCm)
 {
     const FLDDemoAbilityDefinition* Crafted=CraftedAbility(&Content,DefinitionId);
     if(!Crafted||!Progression.bValid){return FLDObservedCastView();}
@@ -3504,7 +3504,7 @@ FLDObservedCastView LDHUD::OwnCastView(const FLDDemoContentDefinitions& Content,
     for(const FName Card:Cards){Definitions.Add(CardDefinitionOf(&Content,Card));}
     const LDCastLook::FThreatTerms Threat=LDCastLook::ThreatTermsOf(Content.Parameters,Progression.Level,Stats.ADP2,Stats.APP2,
         Stats.ResistP2);
-    return LDCastLook::Compose(Terms.Target,Terms.Values,10000,Definitions,Threat);
+    return LDCastLook::Compose(Terms.Target,Terms.Values,10000,Definitions,Threat,EffectiveFlightRangeCm);
 }
 FString LDHUD::CraftBehavior(const FLDDemoContentDefinitions& Content,const FLDDemoAbilityDefinition& Delivery,
     const FCardStats& Stats,TConstArrayView<FName> Cards,bool bNonAttack,TConstArrayView<ELDDemoElement> Elements)
@@ -3589,7 +3589,7 @@ LDHUD::FCraftDescription LDHUD::CraftDescription(const FLDDemoContentDefinitions
         return Out;
     }
     const FCraftNumbers& N=Out.Numbers=HudCraftNumbers(Terms,Stats);
-    Out.Delivery=TargetLine(Terms.Target);
+    Out.Delivery=TargetLine(Terms.Target,N.RangeCm);
     if(bNonAttack){Out.Delivery+=TEXT(" · ")+FString(LDTerms::NonAttack);}
     // Three short lines at most: the hit and its area, what rides on it, the cost.
     TArray<FString> Hit;
@@ -6411,7 +6411,16 @@ LDHUD::FLiveSkillTooltip LDHUD::EvaluateLiveSkillTooltip(const FActionView& View
     Result.Detail.Summary=FString::Join(Head,TEXT(" · "));
     Result.Detail.Name=Craft.Name;
     TArray<FString> Lines;
-    if(!Craft.Delivery.IsEmpty()){Lines.Add(Craft.Delivery);}
+    if(!Craft.Delivery.IsEmpty())
+    {
+        if(Ability->Target.Mode==ELDDemoTargetMode::DirectionProjectile && Input.RangeCm>0)
+        {
+            FString Delivery=TargetLine(Ability->Target,Input.RangeCm);
+            if(bCraftQuiet){Delivery+=TEXT(" · ")+FString(LDTerms::NonAttack);}
+            Lines.Add(MoveTemp(Delivery));
+        }
+        else{Lines.Add(Craft.Delivery);}
+    }
     Lines.Add(Craft.Body());
     Result.Detail.Body=FString::Join(Lines,TEXT("\n"));
     Result.FinalPrimaryDamageP2=Craft.Numbers.DamageP2;

@@ -1,4 +1,5 @@
 #include "Character/LDCastLook.h"
+#include "Combat/LDCombatSourceRules.h"
 #include "Development/LDDemoContentIds.h"
 
 namespace
@@ -158,7 +159,7 @@ TArray<ELDDemoElement, TInlineAllocator<5>> LDCastLook::Accents(uint8 Packed)
 }
 
 FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, const FLDDemoAbilityValues& Values, int64 AreaBp,
-    TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat)
+    TConstArrayView<const FLDDemoCardDefinition*> Cards, const FThreatTerms& Threat, TOptional<double> EffectiveFlightRangeCm)
 {
     FLDObservedCastView Out;
     Out.Delivery = uint8(Target.Mode) + 1;
@@ -190,7 +191,8 @@ FLDObservedCastView LDCastLook::Compose(const FLDDemoTargetDefinition& Target, c
     {
     case ELDDemoTargetMode::Self: Out.ReachCm = CastWire(SelfRadius); break;
     case ELDDemoTargetMode::DirectionProjectile:
-        Out.ReachCm = CastWire(CastCm(Target.RangeCm));
+        Out.ReachCm = CastWire(EffectiveFlightRangeCm.IsSet() ? *EffectiveFlightRangeCm
+            : LDCombatSourceRules::FlightRangeCm(Target.Mode, Values, CastCm(Target.RangeCm)));
         Out.WidthCm = CastWire(CastCm(Target.ProjectileRadiusCm));
         break;
     case ELDDemoTargetMode::DirectionLine:

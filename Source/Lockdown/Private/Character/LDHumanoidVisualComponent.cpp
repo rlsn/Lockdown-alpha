@@ -1490,6 +1490,15 @@ void ULDHumanoidVisualComponent::Animate(const FVector& Velocity, float Delta)
                 {
                     Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Overload, GetComponentLocation());
                 }
+                else if (ShownReaction == uint8(ELDCombatReaction::Fog))
+                {
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::FogFeet, Space.TransformPosition(Feet));
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::FogTorso, Chest);
+                }
+                else if (ShownReaction == uint8(ELDCombatReaction::Ferment))
+                {
+                    Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Ferment, Space.TransformPosition(Feet));
+                }
                 else if (ShownReaction == uint8(ELDCombatReaction::Frostbite))
                 {
                     Impacts->PlayBodyEvent(LDSliceVfx::EBodyEvent::Frostbite, Space.TransformPosition(Feet));

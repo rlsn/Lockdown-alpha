@@ -51,7 +51,8 @@ namespace LDImpactFxDetail
         TEXT("特效_技能自身_默认释放"), TEXT("特效_雷冰反应_碎裂"), TEXT("特效_水电反应_导电"),
         TEXT("特效_电毒反应_腐蚀脚底"), TEXT("特效_电毒反应_腐蚀身体"),
         TEXT("特效_火毒反应_沼气爆脚底"), TEXT("特效_火毒反应_沼气爆身体"),
-        TEXT("特效_方向技能_飞行"), TEXT("特效_方向技能_命中"), TEXT("特效_玩家撞墙")
+        TEXT("特效_方向技能_飞行"), TEXT("特效_方向技能_命中"), TEXT("特效_玩家撞墙"), TEXT("特效_水毒反应_发酵"),
+        TEXT("特效_水火反应_起雾脚底"), TEXT("特效_水火反应_起雾躯干")
     };
     static_assert(UE_ARRAY_COUNT(BodyEventNames) == int32(LDSliceVfx::EBodyEvent::Count));
 
@@ -1731,11 +1732,22 @@ UNiagaraSystem* ULDImpactFxSubsystem::LoadPack(LDSliceVfx::EPack Pack)
     return PackSystems[Index];
 }
 
-UNiagaraSystem* ULDImpactFxSubsystem::GetSkillProjectileFlight() const
+UNiagaraSystem* ULDImpactFxSubsystem::GetSkillProjectileFlight()
 {
-    EnsureLoaded();
-    const UPrimaryAssetLabel* Label = BodyEventLabels[int32(LDSliceVfx::EBodyEvent::SkillProjectileFlight)];
-    return Label && Label->ExplicitAssets.Num() == 1 ? Cast<UNiagaraSystem>(Label->ExplicitAssets[0].Get()) : nullptr;
+    // The authority also reads the authored default when running without a renderer.
+    static const TSoftObjectPtr<UPrimaryAssetLabel> Binding(LDImpactFxDetail::BodyEventLabelPath(
+        LDImpactFxDetail::BodyEventNames[int32(LDSliceVfx::EBodyEvent::SkillProjectileFlight)]));
+    const UPrimaryAssetLabel* Label = Binding.LoadSynchronous();
+    return Label && Label->ExplicitAssets.Num() == 1 ? Cast<UNiagaraSystem>(Label->ExplicitAssets[0].LoadSynchronous()) : nullptr;
+}
+
+double ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec()
+{
+    const UNiagaraSystem* System = GetSkillProjectileFlight();
+    constexpr float DefaultSpeed = LDObservation::SkillFlightCoreSpeedCmPerSecond;
+    static const FNiagaraVariable SpeedParameter(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.ProjectileSpeedCmPerSec"));
+    const float Speed = System ? System->GetExposedParameters().GetParameterValueOrDefault<float>(SpeedParameter, DefaultSpeed) : DefaultSpeed;
+    return FMath::IsFinite(Speed) && Speed > 0.f ? Speed : DefaultSpeed;
 }
 
 void ULDImpactFxSubsystem::PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const FVector& Chest)
@@ -1784,7 +1796,19 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
                 return FMath::IsFinite(Value) && Value >= 0.f ? Value : Default;
             };
             float EmissionSeconds = Event == EEvent::Cleanse ? 1.f : (Event == EEvent::Overload || Event == EEvent::MethaneFeet) ? 5.f : 0.f;
-            if (bDragon)
+            const bool bFogBurst = Event == EEvent::FogFeet || Event == EEvent::FogTorso;
+            const bool bLoopingReactionBurst = bFogBurst && System->IsLooping();
+            if (Event == EEvent::Ferment)
+            {
+                // These systems can sustain individual emitters even when the system reports a single loop.
+                EmissionSeconds = 3.5f;
+            }
+            else if (bLoopingReactionBurst)
+            {
+                // End looping emission after the original reaction burst window, then let particles drain.
+                EmissionSeconds = 1.4f;
+            }
+            else if (bDragon)
             {
                 // The dragon's System State defines one cycle as twice its exposed travel time.
                 EmissionSeconds = FMath::Max(.05f, 2.f * AuthoredSeconds(TEXT("User._TravelTime"), .7f));
@@ -1809,6 +1833,16 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
                 FRotator::ZeroRotator, Scale, EAttachLocation::KeepWorldPosition, !CastSource, Pool, true, false)
                 : UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, FRotator::ZeroRotator, Scale, !CastSource, true, Pool, false);
 #if WITH_DEV_AUTOMATION_TESTS
+            if (Effect && bFogBurst && FParse::Param(FCommandLine::Get(), TEXT("LDDemoArtCapture")))
+            {
+                UE_LOG(LogTemp, Display, TEXT("LD_FOG_LAYER frame=%llu asset=%s at=%s looping=%d"), GFrameCounter,
+                    *System->GetPathName(), *Effect->GetComponentLocation().ToString(), int32(bLoopingReactionBurst));
+            }
+            if (Effect && Event == EEvent::Ferment && FParse::Param(FCommandLine::Get(), TEXT("LDDemoArtCapture")))
+            {
+                UE_LOG(LogTemp, Display, TEXT("LD_FERMENT_LAYER frame=%llu system=%s at=%s stopAfter=%.2f"), GFrameCounter,
+                    *System->GetPathName(), *Effect->GetComponentLocation().ToString(), EmissionSeconds);
+            }
             if (Effect && Event == EEvent::SkillProjectileImpact && FParse::Param(FCommandLine::Get(), TEXT("LDFanDuel")))
             {
                 UE_LOG(LogTemp, Log, TEXT("LD_FAN_BURST frame=%llu asset=%s at=%s attached=%d"), GFrameCounter, *AssetName.ToString(), *Effect->GetComponentLocation().ToString(), int32(Effect->GetAttachParent()!=nullptr));
@@ -1853,7 +1887,7 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
             {
                 FTimerHandle StopEmission;
                 GetWorld()->GetTimerManager().SetTimer(StopEmission, Effect, &UNiagaraComponent::Deactivate, EmissionSeconds, false);
-                if (bDragon || bHoop || bSleep || Event == EEvent::MethaneFeet)
+                if (bDragon || bHoop || bSleep || bLoopingReactionBurst || Event == EEvent::MethaneFeet)
                 {
                     // These systems can keep an infinite emitter even after the visuals end. Bound the last particle tails.
                     FTimerHandle FinishTails;

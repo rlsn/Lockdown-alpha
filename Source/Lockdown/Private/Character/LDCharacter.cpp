@@ -226,7 +226,13 @@ void ALDCharacter::Tick(float Delta)
         FString ContentError;
         const FLDProgressionView* Own=PC->ReadOwnProgression();
         if (Own && Own->bValid && LDDemoEntry::LoadRuntimeContent(Content,ContentError) && Content.IsValid())
-        { OwnCast=LDHUD::OwnCastView(Content->Get(),*Own,Facts.CastDefinitionId,LDHUD::CardStatsOf(Own->Level,View.Attributes)); }
+        {
+            const FLDCombatEntryView* Entry=View.Entries.FindByPredicate([&Facts](const FLDCombatEntryView& Each)
+                { return Each.DefinitionId==Facts.CastDefinitionId; });
+            TOptional<double> FlightRangeCm;
+            if (Entry && Entry->RangeCm>0) { FlightRangeCm=double(Entry->RangeCm); }
+            OwnCast=LDHUD::OwnCastView(Content->Get(),*Own,Facts.CastDefinitionId,LDHUD::CardStatsOf(Own->Level,View.Attributes),FlightRangeCm);
+        }
     }
     Body->SetCast(OwnCast);
     // The shown swing's combo step: the released basic's own, else the step the acting (or predicted) swing advances to

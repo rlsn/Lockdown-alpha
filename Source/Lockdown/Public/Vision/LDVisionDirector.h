@@ -390,8 +390,8 @@ public:
     // Sends only to the attacking life, after revalidating its current presentation permission.
     void SendOwnHit(const FLDCombatBodyRef& Attacker, const FLDCombatBodyRef& Target, const FGuid& HitId,
         int64 OccurredAtMs, ELDObservedHitLook HitLook, uint8 HitFlags);
-    // A fast skill can hit before the next periodic sample. Bring the release boundary's regular sight check forward once.
-    void RequestSkillFlightLaunchSample(int64 NowMs);
+    // A fast skill can hit before the next periodic sample. Bring the regular sight check forward on release and short-flight movement boundaries.
+    void RequestSkillFlightSample(int64 NowMs);
     static constexpr int64 SamplePeriodMs = 50;
     // Movement coverage rescans left in the current sample (FLDObserverCoverage::MovingRescansPerSample at its start).
     int32 CoverageMoveBudget = 0;
