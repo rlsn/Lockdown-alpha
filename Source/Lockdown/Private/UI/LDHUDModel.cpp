@@ -396,6 +396,7 @@ LDHUD::FDeathView LDHUD::Death(const FLDOwnerState& Own,bool bClock,int64 NowMs,
     {
         const int64 Remaining=FMath::Max<int64>(0,Own.RespawnAtMs-NowMs);
         View.Clock=Clock(Remaining);
+        View.Seconds=FString::Printf(TEXT("%lld"),(Remaining+999)/1000);
         if(Combat&&Own.Match!=0&&Own.Life!=0&&Combat->Generation==Own.Match&&Combat->Life==Own.Life&&!Combat->bHasBody
             &&Combat->RespawnDurationMs>0&&Combat->RespawnDurationMs<=Own.RespawnAtMs)
         {
@@ -891,36 +892,38 @@ LDHUD::FKillFeedLineView LDHUD::KillFeedLine(const FLDKillNotice& Notice,const F
     Line.Text=KillLine(Notice,bVictim?FString(TEXT("你")):VictimName,bKiller?FString(TEXT("你")):KillerName,LowCampName,HighCampName,EliteCampName,BossName,Assisters);
     return Line;
 }
-FString LDHUD::DeathCause(const FLDKillFeedView& Feed,uint32 Generation,const FGuid& Self,int64 NotBeforeMs,const FLDLobbyView& Lobby,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const FLDDemoContentDefinitions* Content,int32* OutKillerSeat)
+FString LDHUD::DeathCause(const FLDKillFeedView& Feed,uint32 Generation,const FGuid& Self,int64 NotBeforeMs,const FLDLobbyView& Lobby,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const FLDDemoContentDefinitions* Content,int32* OutKillerSeat,FString* OutKillerName)
 {
     if(OutKillerSeat){*OutKillerSeat=INDEX_NONE;}
+    if(OutKillerName){OutKillerName->Reset();}
     if(Generation==0||Feed.Generation!=Generation||!Self.IsValid()){return FString();}
     const FLDKillNotice* Latest=nullptr;
     for(const FLDKillNotice& Notice:Feed.Notices)
     {if(Notice.Victim==Self&&Notice.OccurredAtMs>=NotBeforeMs&&(!Latest||Notice.Serial>Latest->Serial)){Latest=&Notice;}}
     if(!Latest){return FString();}
+    const auto Named=[OutKillerName](const FString& Name){if(OutKillerName){*OutKillerName=Name;}return Name;};
     // CB-07: without a contender's last hit nobody earns the kill reward; the death screen says so.
-    if(Latest->Cause!=ELDKillCause::Contender&&!Latest->CreatureName.IsEmpty()){return LDTerms::KilledBy(Latest->CreatureName)+LDTerms::NoKillReward;}
+    if(Latest->Cause!=ELDKillCause::Contender&&!Latest->CreatureName.IsEmpty()){return LDTerms::KilledBy(Named(Latest->CreatureName))+LDTerms::NoKillReward;}
     switch(Latest->Cause)
     {
     case ELDKillCause::Contender:
     {
         const FString Killer=RosterName(Lobby,Latest->Killer);
         if(OutKillerSeat){*OutKillerSeat=SeatOf(Lobby,Latest->Killer);}
-        FString By=Killer.IsEmpty()?FString(TEXT("未列名参赛者")):Killer;
+        FString By=Named(Killer.IsEmpty()?FString(TEXT("未列名参赛者")):Killer);
         const FString Skill=Latest->Source.Kind!=ELDCombatSourceKind::None?DamageSourceName(Content,Latest->Source):FString();
         const FString Reaction=LDTerms::ReactionTerm(Latest->Reaction);
         if(!Skill.IsEmpty()){By+=TEXT(" 的 ")+Skill;}
         if(!Reaction.IsEmpty()){By+=(Skill.IsEmpty()?FString(TEXT(" 的 ")):FString(TEXT("·")))+Reaction;}
         return LDTerms::KilledBy(By);
     }
-    case ELDKillCause::CampLow: return LDTerms::KilledBy(LowCampName)+LDTerms::NoKillReward;
-    case ELDKillCause::CampHigh: return LDTerms::KilledBy(HighCampName)+LDTerms::NoKillReward;
-    case ELDKillCause::CampElite: return LDTerms::KilledBy(EliteCampName)+LDTerms::NoKillReward;
-    case ELDKillCause::CampAncient: return LDTerms::KilledBy(TEXT("远古野怪"))+LDTerms::NoKillReward;
-    case ELDKillCause::CampMid: return LDTerms::KilledBy(LDTerms::CampMid)+LDTerms::NoKillReward;
-    case ELDKillCause::CampUpper: return LDTerms::KilledBy(LDTerms::CampUpper)+LDTerms::NoKillReward;
-    case ELDKillCause::Boss: return LDTerms::KilledBy(BossName)+LDTerms::NoKillReward;
+    case ELDKillCause::CampLow: return LDTerms::KilledBy(Named(LowCampName))+LDTerms::NoKillReward;
+    case ELDKillCause::CampHigh: return LDTerms::KilledBy(Named(HighCampName))+LDTerms::NoKillReward;
+    case ELDKillCause::CampElite: return LDTerms::KilledBy(Named(EliteCampName))+LDTerms::NoKillReward;
+    case ELDKillCause::CampAncient: return LDTerms::KilledBy(Named(TEXT("远古野怪")))+LDTerms::NoKillReward;
+    case ELDKillCause::CampMid: return LDTerms::KilledBy(Named(LDTerms::CampMid))+LDTerms::NoKillReward;
+    case ELDKillCause::CampUpper: return LDTerms::KilledBy(Named(LDTerms::CampUpper))+LDTerms::NoKillReward;
+    case ELDKillCause::Boss: return LDTerms::KilledBy(Named(BossName))+LDTerms::NoKillReward;
     case ELDKillCause::Unowned: return TEXT("没人拿到击杀奖励");
     default: return TEXT("死因未知");
     }
@@ -1389,6 +1392,48 @@ LDHUD::FDamageListView LDHUD::DeathRecap(const FLDDeathRecapView& Recap,const FL
     }
     return View;
 }
+LDHUD::FDeathSourcesView LDHUD::DeathSources(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby,const FLDDemoContentDefinitions* Content)
+{
+    FDeathSourcesView View;
+    if(Own.LifePhase!=ELDLifePhase::Dead||Own.Match==0||Recap.Match!=Own.Match||Recap.Life!=Own.Life||Recap.WindowMs<=0){return View;}
+    View.bAvailable=true;
+    // One entry per attacker and what it was (lines differing only in setter or consumed state read the same).
+    struct FEntry{FDeathSourceRow Row;int64 P2=0;};
+    TArray<FEntry> Entries;
+    for(const FLDDamageLine& Line:Recap.Lines)
+    {
+        if(Line.DamageP2<=0){continue;}
+        // Who: the contender or monster; empty when nobody owns it (an ownerless ground, a hotspot), and the row then reads
+        // as its cause alone. What: the reaction, else the ground or burn that did it, else the skill, card or basic.
+        FString Who=Line.Contender.IsValid()?RosterName(Lobby,Line.Contender):!Line.MonsterId.IsNone()?ContentName(Content,Line.MonsterId.ToString()):FString();
+        if(Line.Contender.IsValid()&&Who.IsEmpty()){Who=TEXT("未列名参赛者");}
+        FString What=Line.Reaction!=0?HudReactionTerm(Line.Reaction):FString();
+        if(What.IsEmpty()&&Line.Ground>0&&Line.Ground<UE_ARRAY_COUNT(LDTerms::GroundNames)){What=LDTerms::GroundNames[Line.Ground];}
+        if(What.IsEmpty()&&Line.bBurn){What=LDTerms::Burn;}
+        if(What.IsEmpty()&&Line.Source.Kind!=ELDCombatSourceKind::None){What=DamageSourceName(Content,Line.Source);}
+        if(Who.IsEmpty()&&What.IsEmpty()){What=TEXT("其他来源");}
+        FEntry* Same=Entries.FindByPredicate([&Who,&What](const FEntry& Each){return Each.Row.Who==Who&&Each.Row.What==What;});
+        if(!Same)
+        {
+            Same=&Entries.AddDefaulted_GetRef();
+            Same->Row.Who=Who;Same->Row.What=What;
+            Same->Row.Seat=Line.Contender.IsValid()?SeatOf(Lobby,Line.Contender):INDEX_NONE;
+            Same->Row.bCamp=!Line.Contender.IsValid()&&!Line.MonsterId.IsNone();
+            Same->Row.bBasic=Line.Reaction==0&&Line.Source.Kind==ELDCombatSourceKind::Basic&&Line.Source.DefinitionId.IsNone();
+        }
+        Same->P2+=Line.DamageP2;
+    }
+    Entries.StableSort([](const FEntry& A,const FEntry& B){return A.P2>B.P2;});
+    const int64 Top=Entries.IsEmpty()?0:Entries[0].P2;
+    for(int32 Index=0;Index<FMath::Min(Entries.Num(),DeathSourcesMax);++Index)
+    {
+        FDeathSourceRow Row=Entries[Index].Row;
+        Row.Amount=FString::Printf(TEXT("%lld"),HudWholePoints(Entries[Index].P2,true));
+        Row.Share=Top>0?float(FMath::Clamp(double(Entries[Index].P2)/double(Top),0.,1.)):0.f;
+        View.Rows.Add(MoveTemp(Row));
+    }
+    return View;
+}
 LDHUD::FDamageListView LDHUD::DamageSummary(const FLDDamageSummaryView& Summary,const FLDResultView& Result,const FLDDemoContentDefinitions* Content)
 {
     FDamageListView View;
@@ -1672,6 +1717,8 @@ LDHUD::FObservedCard LDHUD::ObservedCard(const FLDObservedUnitView& Unit,const F
         Chip.IconId=StatusIconId(Content,Status.StatusId);Chip.Glyph=IconGlyph(Name);Chip.Tip=Part;
         Chip.bPositive=StatusIsPositive(Status.StatusId);Chip.Stacks=Status.Stacks;
         Chip.bControl=StatusIsHardControl(Status.StatusId);
+        Chip.StatusId=Status.StatusId;
+        if(Status.ExpiresAtServerMs>0){Chip.RemainingMs=FMath::Max<int64>(0,int64(FMath::RoundToDouble(double(Status.ExpiresAtServerMs)-SampledAtServerSec*1000.)));}
     }
     Card.Statuses=TEXT("状态：")+(Statuses.IsEmpty()?FString(TEXT("无公开状态")):Statuses);
     Card.bActives=bContender&&(Unit.AuthorizedFieldMask&LDObservation::Actives)!=0;
@@ -1841,6 +1888,32 @@ int32 LDHUD::LaneEvictIndex(TConstArrayView<uint8> Tones,uint8 Incoming)
     for(int32 Index=0;Index<Tones.Num();++Index)
     {if(Row==INDEX_NONE||NoticeKeepRank(Tones[Index])<NoticeKeepRank(Tones[Row])){Row=Index;}}
     return Row!=INDEX_NONE&&NoticeKeepRank(Tones[Row])<=NoticeKeepRank(Incoming)?Row:INDEX_NONE;
+}
+bool LDHUD::NoticeWaitsForCalm(uint8 Tone)
+{
+    // ULDHUD::ENoticeTone order: Info, Gain, Milestone, Reject, Guide, Card.
+    return Tone==1||Tone==4;
+}
+FString LDHUD::MergeCalmNotices(TConstArrayView<FString> Lines)
+{
+    TArray<FString> Distinct;TArray<int32> Counts;
+    for(const FString& Line:Lines)
+    {
+        if(Line.IsEmpty()){continue;}
+        const int32 Seen=Distinct.IndexOfByKey(Line);
+        if(Seen!=INDEX_NONE){++Counts[Seen];continue;}
+        Distinct.Add(Line);Counts.Add(1);
+    }
+    TArray<FString> Parts;
+    for(int32 Index=0;Index<Distinct.Num();++Index)
+    {Parts.Add(Counts[Index]>1?Distinct[Index]+TEXT(" ")+LDTerms::CopiesBadge(Counts[Index]):Distinct[Index]);}
+    return FString::Join(Parts,TEXT("；"));
+}
+bool LDHUD::LaneInCombat(const FLDCombatOwnerView* Combat,int64 BuildSafeWindowMs,int64 IdleDelayMs,int64 NowMs)
+{
+    if(!Combat||Combat->BuildSafeAtMs<=0){return false;}
+    const int64 LastEventMs=Combat->BuildSafeAtMs-FMath::Max<int64>(BuildSafeWindowMs,0);
+    return NowMs>=LastEventMs&&NowMs-LastEventMs<FMath::Max<int64>(IdleDelayMs,0);
 }
 bool LDHUD::NoticeIsRefusal(const FString& Text)
 {
@@ -6561,6 +6634,11 @@ LDHUD::FActionDetailView LDHUD::SelfIconDetail(const FSelfIconView& Icon,const F
     {
     case ESelfIconSource::Status:
         break;
+    case ESelfIconSource::Passive:
+        // A permanent stack: its live numbers first, then the card's text and source above; it has no time limit.
+        if(!Icon.Line.IsEmpty()){Lines.Insert(Icon.Line,0);}
+        Lines.Add(TEXT("常驻 · 不限时"));
+        break;
     case ESelfIconSource::OutOfCombatRegen:
     case ESelfIconSource::DormRegen:
     {
@@ -6591,6 +6669,102 @@ float LDHUD::FStatusRings::Fraction(FName Key,int64 ExpiresAtMs,int64 NowMs)
 void LDHUD::FStatusRings::Retain(const TArray<FName>& Live)
 {
     for(auto It=Spans.CreateIterator();It;++It){if(!Live.Contains(It.Key())){It.RemoveCurrent();}}
+}
+TArray<LDHUD::FSelfIconView> LDHUD::PassiveStackIcons(const FLDCombatOwnerView* Combat,const FLDDemoContentDefinitions* Content)
+{
+    TArray<FSelfIconView> Out;
+    if(!Combat){return Out;}
+    // The same counts and numbers the build page's card hover shows (ULDWorkshop::LiveOf).
+    const auto Add=[&Out,Content](const TCHAR* CardId,int32 Count,const FString& Line)
+    {
+        if(Count<=0){return;}
+        FSelfIconView& Icon=Out.AddDefaulted_GetRef();
+        const FString Name=ContentName(Content,CardId);
+        Icon.Kind=ESelfIconKind::Temporary;Icon.Source=ESelfIconSource::Passive;Icon.bPositive=true;
+        Icon.ContentId=CardId;Icon.IconId=ContentIconId(Content,Icon.ContentId);Icon.Glyph=IconGlyph(Name);
+        Icon.Stacks=uint8(FMath::Clamp(Count,1,255));Icon.Tip=FString::Printf(TEXT("%s ×%d"),*Name,Count);
+        Icon.Key=FName(*FString::Printf(TEXT("Passive.%s"),CardId));
+        Icon.Line=Line;Icon.SourceName=FString(TEXT("构筑卡「"))+Name+TEXT("」");
+    };
+    const auto FirstEffect=[Content](const TCHAR* CardId)->const FLDDemoEffectDefinition*
+    {
+        const FLDDemoCardDefinition* Rules=CardDefinitionOf(Content,FName(CardId));
+        return Rules&&!Rules->Effects.IsEmpty()?&Rules->Effects[0]:nullptr;
+    };
+    const auto Grown=[Combat](ELDDemoBonusStat Stat){int64 Sum=0;for(const FLDDemoStatBonus& Row:Combat->CardGrowth){if(Row.Stat==Stat){Sum+=Row.Amount;}}return Sum;};
+    const auto PerStep=[](const FLDDemoEffectDefinition* Step,ELDDemoBonusStat Stat)
+    {
+        const FLDDemoStatBonus* Bonus=Step?Step->Stats.FindByPredicate([Stat](const FLDDemoStatBonus& Each){return Each.Stat==Stat;}):nullptr;
+        return Bonus?Bonus->Amount:int64(0);
+    };
+    const auto Stacked=[Combat](const TCHAR* CardId){int32 Count=0;for(const FLDCombatCardStackView& Row:Combat->CardStacks){if(Row.CardId==FName(CardId)){Count=FMath::Max(Count,Row.Count);}}return Count;};
+    if(const FLDDemoEffectDefinition* Step=FirstEffect(TEXT("card_heated_up")))
+    {
+        const int32 Hits=Combat->PreviewFocusHits;
+        Add(TEXT("card_heated_up"),Hits,FString::Printf(TEXT("现在 %d / %d 层 · 攻速 +%d%%"),Hits,Step->Count,Hits*int32(Step->RatioBp/100)));
+    }
+    if(const FLDDemoEffectDefinition* Step=FirstEffect(TEXT("card_kill_streak")))
+    {
+        const int64 APP2=Grown(ELDDemoBonusStat::APFlat),APStep=PerStep(Step,ELDDemoBonusStat::APFlat),ADStep=PerStep(Step,ELDDemoBonusStat::ADFlat);
+        if(APStep>0){Add(TEXT("card_kill_streak"),int32(APP2/APStep),FString::Printf(TEXT("本局已 +%lld 攻击力、+%lld 技能强度"),APP2*ADStep/APStep/100,APP2/100));}
+    }
+    if(const FLDDemoEffectDefinition* Step=FirstEffect(TEXT("card_muscle_memory")))
+    {
+        const int64 Bp=Grown(ELDDemoBonusStat::AttackSpeedBonusRatio),SpeedStep=PerStep(Step,ELDDemoBonusStat::AttackSpeedBonusRatio);
+        if(SpeedStep>0)
+        {
+            const int64 Tiers=Bp/SpeedStep;
+            Add(TEXT("card_muscle_memory"),int32(Tiers),FString::Printf(TEXT("本局已 +%lld 攻击力、攻速 +%lld%%"),Tiers*PerStep(Step,ELDDemoBonusStat::ADFlat)/100,Bp/100));
+        }
+    }
+    if(const FLDDemoEffectDefinition* Step=FirstEffect(TEXT("card_charge_up")))
+    {
+        const int32 Count=Stacked(TEXT("card_charge_up"));
+        Add(TEXT("card_charge_up"),Count,FString::Printf(TEXT("蓄势 %d / %d 层 · 下一次伤害 +%d%%"),Count,Step->Count,Count*int32(Step->RatioBp/100)));
+    }
+    if(const FLDDemoEffectDefinition* Step=FirstEffect(TEXT("card_practice")))
+    {
+        const int32 Count=Stacked(TEXT("card_practice"));
+        Add(TEXT("card_practice"),Count,FString::Printf(TEXT("本局命中选手 %d 次 · 伤害 +%d%%"),Count,Count*int32(Step->RatioBp/100)));
+    }
+    if(const FLDDemoEffectDefinition* Step=FirstEffect(TEXT("card_combo_chain")))
+    {
+        const int32 Count=Stacked(TEXT("card_combo_chain"));
+        Add(TEXT("card_combo_chain"),Count,FString::Printf(TEXT("最近放过 %d 个其他技能 · 这次伤害 +%d%%"),Count,Count*int32(Step->RatioBp/100)));
+    }
+    // 越杀越大: the kill stacks of this life (GrowPct over the per-kill share), the hotspot as the source.
+    if(Content&&Combat->GrowPct>0&&Content->Parameters.Daily.GrowPerKillBp>0)
+    {
+        const FLDDemoDailyParameters& D=Content->Parameters.Daily;
+        const int32 Stacks=FMath::Max(1,FMath::RoundToInt(double(Combat->GrowPct)*100./double(D.GrowPerKillBp)));
+        FSelfIconView& Icon=Out.AddDefaulted_GetRef();
+        const FString Name=LDTerms::DailyName(ELDDailyModifier::GrowOnKill);
+        Icon.Kind=ESelfIconKind::Temporary;Icon.Source=ESelfIconSource::Passive;Icon.bPositive=true;
+        Icon.Glyph=LDTerms::DailyGlyph(ELDDailyModifier::GrowOnKill);Icon.Stacks=uint8(FMath::Clamp(Stacks,1,255));
+        Icon.Tip=FString::Printf(TEXT("%s ×%d"),*Name,Stacks);Icon.Key=FName(TEXT("Passive.GrowOnKill"));
+        Icon.Line=FString::Printf(TEXT("%d / %d 层 · 体型、范围和最大生命 +%d%%"),Stacks,D.GrowMaxStacks,int32(Combat->GrowPct));
+        Icon.SourceName=FString(TEXT("热点「"))+Name+TEXT("」（每杀一人 +")+HudPercent(D.GrowPerKillBp)+TEXT("，死了清零）");
+    }
+    return Out;
+}
+TArray<TArray<int32>> LDHUD::StatusRowLayout(TConstArrayView<FSelfIconView> Items,int32 PerRow)
+{
+    // Harmful (control first, then the other afflictions), helpful, permanent passives; each group keeps its own order.
+    TArray<int32> Order;
+    const auto Group=[](const FSelfIconView& Icon)
+    {return Icon.Source==ESelfIconSource::Passive?3:Icon.Kind==ESelfIconKind::Control?0:!Icon.bPositive?1:2;};
+    for(int32 Rank=0;Rank<4;++Rank)
+    {for(int32 Index=0;Index<Items.Num();++Index){if(Group(Items[Index])==Rank){Order.Add(Index);}}}
+    TArray<TArray<int32>> Rows;
+    PerRow=FMath::Max(1,PerRow);
+    for(int32 At=0;At<Order.Num();At+=PerRow)
+    {Rows.Emplace(Order.GetData()+At,FMath::Min(PerRow,Order.Num()-At));}
+    return Rows;
+}
+FString LDHUD::StatusSeconds(int64 ExpiresAtMs,int64 NowMs)
+{
+    if(ExpiresAtMs<=0||ExpiresAtMs<=NowMs){return FString();}
+    return FString::Printf(TEXT("%lld"),(ExpiresAtMs-NowMs+999)/1000);
 }
 FString LDHUD::EntryLabel(ELDCombatEntry Entry)
 {
@@ -7092,7 +7266,7 @@ TArray<LDHUD::FTacticalScoreRow> LDHUD::BuildTacticalScoreboard(const FLDPublicM
         Row.Presentation=Seen&&DefaultSeat<LDMatchLifecycle::MaxContenders?Seen->Presentation:DefaultSeat;
         if(Row.bSelf&&OwnProgression&&OwnProgression->bValid&&OwnProgression->Level>0)
         {
-            Row.LevelText=FString::Printf(TEXT("Lv.%u"),uint32(OwnProgression->Level));
+            Row.LevelText=FString::Printf(TEXT("%u"),uint32(OwnProgression->Level));
             for(const FLDActiveSlotView& Act:OwnProgression->Actives)
             {
                 if(Act.Slot<3&&!Act.DefinitionId.IsNone())
@@ -7104,7 +7278,7 @@ TArray<LDHUD::FTacticalScoreRow> LDHUD::BuildTacticalScoreboard(const FLDPublicM
         }
         else if(Seen&&Seen->LastSeenLevel>0)
         {
-            Row.LevelText=FString::Printf(TEXT("Lv.%u"),uint32(Seen->LastSeenLevel));
+            Row.LevelText=FString::Printf(TEXT("%u"),uint32(Seen->LastSeenLevel));
             for(int32 S=0;S<3;++S)
             {
                 const uint8 AbId=Seen->RevealedActives[S];
@@ -7120,12 +7294,9 @@ TArray<LDHUD::FTacticalScoreRow> LDHUD::BuildTacticalScoreboard(const FLDPublicM
         }
         else if(Public.Leader.Leader==ContenderId&&Public.Leader.LeaderLevel>0)
         {
-            Row.LevelText=FString::Printf(TEXT("Lv.%u"),uint32(Public.Leader.LeaderLevel));
+            Row.LevelText=FString::Printf(TEXT("%u"),uint32(Public.Leader.LeaderLevel));
         }
-        else
-        {
-            Row.LevelText=TEXT("Lv.?");
-        }
+        // Not seen yet: the level cell stays blank.
 
         if(Public.Showdown.bStarted)
         {
@@ -7259,6 +7430,13 @@ TArray<LDHUD::FSeatPlateView> LDHUD::SeatPlates(const FLDLobbyView& Lobby,const 
                 if(Notice.Victim==Member.ContenderId&&NowMs>=Notice.OccurredAtMs&&NowMs-Notice.OccurredAtMs<int64(FEventFeed::LineSeconds*1000.))
                 {Plate.bRecentKO=true;break;}
             }
+        }
+        // The public respawn instant of a downed seat (PO 2026-12-12): its seconds, rounded up, while they run.
+        if(bClock)
+        {
+            if(const FLDRespawnView* Down=Public.Respawns.FindByPredicate([&Member](const FLDRespawnView& Row){return Row.Contender==Member.ContenderId;});
+                Down&&Down->RespawnAtMs>NowMs)
+            {Plate.RespawnSeconds=FString::Printf(TEXT("%lld"),(Down->RespawnAtMs-NowMs+999)/1000);}
         }
     }
     return Out;

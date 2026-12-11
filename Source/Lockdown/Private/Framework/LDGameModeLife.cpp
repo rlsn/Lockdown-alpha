@@ -530,6 +530,8 @@ bool ALDGameMode::EndContenderLife(const FLDCommittedDeath& Fact, const FLDGamep
     Life->ProtectedUntilMs = 0;
     Life->RespawnAtMs = RespawnAt;
     Life->RespawnDurationMs = RespawnAt > 0 ? WaitMs : 0;
+    // The respawn instant is public (FLDPublicMatchView::Respawns).
+    bPublicMatchDirty = true;
     if (bRestLife) { PendingPhasePlacement.Add(Fact.Key.Victim.EntityId); }
     // Spec §10.4: a field death chooses its next spot among the drawn candidates on the death screen.
     // App Spec §2.2: a final death chooses among the route respawns the same way.
@@ -840,6 +842,7 @@ bool ALDGameMode::CommitPlacedLife(FLDPlacedBody& Placed, FLDBodyCombatState&& C
     ++Life->Revision;
     Life->RespawnAtMs = 0;
     Life->RespawnDurationMs = 0;
+    bPublicMatchDirty = true;
     Life->ProtectedUntilMs = ProtectedUntilMs;
     Life->SpawnAnchor = Placed.Reservation->AnchorId();
     Life->SpawnOffset = Placed.Reservation->OffsetIndex();
@@ -1197,6 +1200,7 @@ bool ALDGameMode::SpawnCampMembers(const TArray<FLDCampMemberSpawn>& Spawns, con
         Life.Actor = Spawn.Body;
         Life.RespawnAtMs = 0;
         Life.RespawnDurationMs = 0;
+        bPublicMatchDirty = true;
         Life.ProtectedUntilMs = 0;
         BeginLifeMotion(Life, Ref, *Spawn.Body);
         OutBodies.Add(Ref);
@@ -1254,6 +1258,7 @@ void ALDGameMode::RemoveLifeBinding(const FGuid& EntityId)
     Life->ProtectedUntilMs = 0;
     Life->RespawnAtMs = 0;
     Life->RespawnDurationMs = 0;
+    bPublicMatchDirty = true;
     // Native disconnect may already have destroyed the Pawn before Logout.
     // Retire Combat ownership by its stable binding, not weak-pointer liveness.
     if (Combat)

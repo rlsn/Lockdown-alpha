@@ -182,6 +182,16 @@ struct FLDTurfScoreView
     UPROPERTY() int32 Score = 0;
 };
 
+// A downed contender's respawn instant (authority ms), public by the PO's decision (combat HUD review 2026-12-12) so the
+// score bug's seat plates can count it down. Only a dead contender with a scheduled respawn has a row.
+USTRUCT()
+struct FLDRespawnView
+{
+    GENERATED_BODY()
+    UPROPERTY() FGuid Contender;
+    UPROPERTY() int64 RespawnAtMs = 0;
+};
+
 // One public hotspot ballot: who voted for which candidate (an index into FLDDailyView::Candidates).
 USTRUCT()
 struct FLDDailyBallotView
@@ -274,6 +284,8 @@ struct FLDPublicMatchView
     UPROPERTY() FLDDailyView Daily;
     UPROPERTY() FLDObjectiveView Objective;
     UPROPERTY() TArray<FLDLockerView> Lockers;
+    // Every downed contender's respawn instant, in roster order.
+    UPROPERTY() TArray<FLDRespawnView> Respawns;
 };
 
 UENUM()

@@ -757,6 +757,12 @@ FLDPublicMatchView ALDGameMode::ReadPublicMatch() const
     View.OpenAtMs = CaptureReducer.GetOpenAtMs();
     View.CircleState = CaptureReducer.GetState();
     View.CaptureEpoch = CaptureReducer.GetEpoch();
+    // Public by the PO's decision (combat HUD review 2026-12-12): each downed contender's respawn instant for the seat plates.
+    for (const FGuid& Id : RosterOrder)
+    {
+        const FLDLifeRecord* Life = Lives.Find(Id);
+        if (Life && Life->Phase == ELDLifePhase::Dead && Life->RespawnAtMs > 0) { View.Respawns.Add({Id, Life->RespawnAtMs}); }
+    }
     View.Showdown = Showdown;
     if (Showdown.bStarted && TurfRush.IsActive())
     {

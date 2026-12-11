@@ -292,8 +292,6 @@ public:
                     ++Step;Due=Now+.8;return true;
                 }
                 if(Busy(*PC)||Now<Due){return true;}
-                // The solo player's hotspot ballot closes the vote, which would otherwise cover the page.
-                if(Step==2){PC->SubmitDailyVote(0);++Step;Due=Now+1.;return true;}
                 Stage=10;Step=0;Shot=0;Due=Now+1.;
                 BuildRestPlan();
                 return true;

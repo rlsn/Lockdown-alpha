@@ -9,6 +9,7 @@
 
 class UBorder;
 class UCanvasPanel;
+class UDataTable;
 class UEditableTextBox;
 class UHorizontalBox;
 class USizeBox;
@@ -58,6 +59,8 @@ class ULDStartPageDraft : public UGameInstanceSubsystem
     GENERATED_BODY()
 public:
     FString Address, Port, Endpoint, Notice, SeenConnection;
+    // The AI opponents the start page's 我开房 asks for (the lobby's range, 0..MaxOpponents).
+    int32 AICount = 3;
     ELDFrontendAttempt Attempt = ELDFrontendAttempt::None;
     // The attempt Notice reports, so the start page shows it on that card; None shows it under the page.
     ELDFrontendAttempt NoticeFor = ELDFrontendAttempt::None;
@@ -107,12 +110,14 @@ private:
     UPROPERTY() TObjectPtr<ULDWorldLabels> WorldLabels;
     // Floating numbers, own rewards and level-up/kill confirmations over the bodies; above the names, shown like them.
     UPROPERTY() TObjectPtr<ULDWorldFeedback> WorldFeedback;
+    // The left column (LIVE, the logo, the main menu or, in its place, the start content, and the general notice line).
     UPROPERTY() TObjectPtr<USizeBox> FrontendPage;
     UPROPERTY() TObjectPtr<UVerticalBox> MainMenu;
-    UPROPERTY() TObjectPtr<UVerticalBox> StartPage;
-    // The title screen keeps the picture's people clear: the logo in the sky, the buttons on the ground, the version and the
-    // slang note in the bottom corners; the page panel only frames the start page.
+    UPROPERTY() TObjectPtr<UWidget> StartPage;
+    // The two logo lines; they step aside while the start content shows.
     UPROPERTY() TObjectPtr<UWidget> FrontendLogo;
+    // The start page's solid dark band behind the left column (shown with the start content only).
+    UPROPERTY() TObjectPtr<UWidget> StartBand;
     // Main menu rows (poster column, approved candidate A): each row's button, caption and grey state on its right; the
     // hovered or focused plain row turns into the white block, so the tick recolours its words.
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> MenuRowButtons;
@@ -126,17 +131,27 @@ private:
     // A failure notice reads as one plain sentence; the engine's codes wait behind 详情.
     UPROPERTY() TObjectPtr<ULDCommandButton> NoticeDetailButton;
     UPROPERTY() TObjectPtr<UTextBlock> NoticeDetail;
+    // The 详情 row moves under the action its notice answers (host, join, or the general line).
+    UPROPERTY() TObjectPtr<UWidget> NoticeDetailRow;
+    UPROPERTY() TObjectPtr<UVerticalBox> HostStatus;
+    UPROPERTY() TObjectPtr<UVerticalBox> JoinStatus;
+    UPROPERTY() TObjectPtr<UVerticalBox> GeneralStatus;
     bool bNoticeDetailOpen = false;
     UPROPERTY() TArray<TObjectPtr<UWidget>> FrontendCorners;
     UPROPERTY() TObjectPtr<UWidget> FrontendBackground;
-    UPROPERTY() TObjectPtr<class UBorder> FrontendPanel;
     // The title's low fog layer and the logo's neon glow copies, animated in TickFrontend (interface motion only).
     UPROPERTY() TObjectPtr<UWidget> FrontendFog;
     UPROPERTY() TArray<TObjectPtr<UWidget>> FrontendNeon;
     double FrontendShownAt=-1.;
     UPROPERTY() TObjectPtr<UEditableTextBox> NameBox;
     UPROPERTY() TObjectPtr<UEditableTextBox> AddressBox;
+    // Never shown: the join port stays the default unless the typed address names one (host:port). Probes set it.
     UPROPERTY() TObjectPtr<UEditableTextBox> PortBox;
+    // The start page's AI stepper (− count +).
+    UPROPERTY() TObjectPtr<ULDCommandButton> StartAIFewer;
+    UPROPERTY() TObjectPtr<ULDCommandButton> StartAIMore;
+    UPROPERTY() TObjectPtr<UTextBlock> StartAIFigure;
+    void StepStartAI(int32 Delta);
     UPROPERTY() TObjectPtr<ULDCommandButton> StartButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> HostButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> JoinButton;
@@ -148,7 +163,6 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> JoinFeedback;
     UPROPERTY() TObjectPtr<UWidget> HostRing;
     UPROPERTY() TObjectPtr<UWidget> JoinRing;
-    UPROPERTY() TObjectPtr<UTextBlock> SettingsStatus;
     UPROPERTY() TObjectPtr<USizeBox> LobbyPage;
     // Full-screen picture behind the lobby page (LDUIBackgrounds), shown exactly while the lobby is; null when missing.
     UPROPERTY() TObjectPtr<UWidget> LobbyBackground;
@@ -178,29 +192,34 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> LobbyBlocker;
     UPROPERTY() TObjectPtr<UTextBlock> LobbyFeedback;
     UPROPERTY() TObjectPtr<USizeBox> MenuPage;
-    // Spec §6.5 连锁图鉴: the main menu's page of the local codex (a menu page, so its list may scroll).
-    UPROPERTY() TObjectPtr<USizeBox> CodexPage;
+    // Spec §6.5 连锁图鉴: the main menu's full page of the local codex over a shade (its list may scroll).
+    UPROPERTY() TObjectPtr<UBorder> CodexPage;
     UPROPERTY() TObjectPtr<UTextBlock> CodexCount;
     UPROPERTY() TObjectPtr<UVerticalBox> CodexRows;
     UPROPERTY() TObjectPtr<ULDCommandButton> CodexBack;
     bool bCodexOpen = false;
-    // 怎么玩: the main menu's page of six short cards (one title and one line each), paged with 上一张/下一张. It opens by
-    // itself the first time this computer shows the main menu (a local flag) and from its button afterwards.
+    // 怎么玩: a small card at the right of the main menu, one of six at a time (its index, title and key lines), paged with
+    // 上一张/下一张. It opens by itself the first time this computer shows the main menu (a local flag) and from its button
+    // afterwards.
     UPROPERTY() TObjectPtr<USizeBox> HowToPage;
     UPROPERTY() TObjectPtr<UTextBlock> HowToTitle;
-    UPROPERTY() TObjectPtr<UTextBlock> HowToBody;
+    UPROPERTY() TObjectPtr<UVerticalBox> HowToLines;
     UPROPERTY() TObjectPtr<UTextBlock> HowToCount;
     UPROPERTY() TObjectPtr<ULDCommandButton> HowToBack;
     bool bHowToOpen = false;
     int32 HowToIndex = 0;
     UPROPERTY() TObjectPtr<UTextBlock> MenuPause;
-    UPROPERTY() TObjectPtr<UTextBlock> MenuFeedback;
+    // The in-match menu's plain rows (设置, 规则速查, 离开房间) and their captions, recoloured on hover, focus and open rules.
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> MenuRows;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> MenuRowLabels;
     // UI-01 (mock B3): the light shade over the world while the in-match menu card is open; the HUD draws above it.
     UPROPERTY() TObjectPtr<UWidget> MenuDim;
-    // The in-match menu's rule reference (LDHUD::RulesPage): the card's lower part, its tabs and its lines.
+    // The in-match menu's rule reference (LDHUD::RulesPage): a second panel right of the menu, its tab rail and its lines.
     UPROPERTY() TObjectPtr<USizeBox> RulesPanel;
     UPROPERTY() TObjectPtr<UVerticalBox> RulesRows;
-    UPROPERTY() TArray<TObjectPtr<UTextBlock>> RulesTabCaptions;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> RulesTabButtons;
+    UPROPERTY() TObjectPtr<UDataTable> RulesStyles;
+    float RulesStylesScale = 0.f;
     int32 RulesTab = 0;
     void ToggleRules();
     void ShowRulesTab(int32 Tab);
@@ -219,13 +238,18 @@ private:
     // The match phase the bumper saw last tick (MAX_uint8 before any), so a start that skips Starting still raises it.
     uint8 BumperSeenPhase = MAX_uint8;
     UPROPERTY() TObjectPtr<UBorder> ConfirmLayer;
-    UPROPERTY() TObjectPtr<UTextBlock> ConfirmText;
-    // Indexed by ELDRootConfirm: the button row of each confirmation and its safe (cancel) focus target.
+    // Indexed by ELDRootConfirm: each confirmation's dialog and its default focus (cancel when the answer ends something).
     UPROPERTY() TArray<TObjectPtr<UWidget>> ConfirmRows;
     UPROPERTY() TArray<TObjectPtr<UWidget>> ConfirmCancels;
+    // The leave dialog: its line and its slab, red with 结束房间 for the Host (the room ends), orange with 离开 for a guest.
+    UPROPERTY() TObjectPtr<UTextBlock> ConfirmLeaveBody;
+    UPROPERTY() TObjectPtr<ULDCommandButton> ConfirmLeaveSlab;
+    bool bLeaveDanger = false;
+    // The Notice dialog's title and line.
+    UPROPERTY() TObjectPtr<UTextBlock> NoticeTitle;
+    UPROPERTY() TObjectPtr<UTextBlock> NoticeBody;
     // The Notice confirmation's sentence.
     FString ConfirmNotice;
-    UPROPERTY() TArray<TObjectPtr<USizeBox>> Pages;
     TWeakObjectPtr<ULDPanel> MainPanels[2];
     ELDRootConfirm Confirm = ELDRootConfirm::None;
     ELDFrontendAttempt AppliedAttempt = ELDFrontendAttempt::None;
@@ -252,7 +276,6 @@ private:
     TSharedPtr<const FLDDemoContentSnapshot> ResultContent;
     bool bResultContentTried = false;
     float AppliedTextScale = 1;
-    float AppliedPageHeight = 0;
     UFUNCTION() void Ready();
     UFUNCTION() void StartMatch();
     UFUNCTION() void Host();
@@ -261,12 +284,9 @@ private:
     UFUNCTION() void Leave();
     UFUNCTION() void Exit();
     UFUNCTION() void TextCommitted(const FText& Text, ETextCommit::Type Method);
-    UFUNCTION() void AddressTextChanged(const FText& Text);
     UFUNCTION() void AddressTextCommitted(const FText& Text, ETextCommit::Type Method);
     void CopyRoomAddress();
     FString ResolveRoomEndpoint() const;
-    bool bSplittingAddress = false;
-    FString LastAddressInput;
     FString CachedRoomEndpoint;
     uint32 CachedRoomGeneration = 0;
     int32 CachedRoomPort = -1;
@@ -291,6 +311,8 @@ private:
     void RefreshMenuStates();
     void BuildLobbyRules();
     LDTerms::FHowToKeys HowToKeys() const;
+    // The Back key as bound (the keycaps' "Esc").
+    FString BackKey() const;
     // A design-pixel size (1080p reference) as a font size under the current text scale.
     int32 DesignPx(float Size) const;
     UTextBlock* DesignText(const FString& Value, float Size, const FLinearColor& Ink, LDUIFonts::ERole Role);
@@ -315,15 +337,12 @@ private:
     UUserWidget* TextEditingOwner() const;
     bool EndTextEditing();
     ULDStartPageDraft* StartDraft() const;
-    FString LocalSettingsProblem(const ALDPlayerController& PC) const;
     int32 Scaled(int32 Size) const;
     void ApplyTextScale(float Scale);
     UTextBlock* Label(const FString& Value, int32 Size, const FLinearColor& Color = FLinearColor(.9f, .94f, .96f));
     ULDCommandButton* MakeButton(const FString& Text, FName Name, TFunction<void()> Action, int32 Size = 18);
-    ULDCommandButton* StyleRow(ULDCommandButton* Button, bool bPrimary);
-    UWidget* PageTitle(const FString& Text);
-    UEditableTextBox* MakeTextBox(const FString& Hint, FName Name);
-    USizeBox* MakePage(UCanvasPanel& Canvas, float Width, UVerticalBox*& Content);
+    // The popup kit's input field (LDPopup::Field colours, 52 px).
+    UWidget* MakeTextBox(const FString& Hint, FName Name, TObjectPtr<UEditableTextBox>& Box);
     // A picture filling the whole viewport (cropped, never stretched) under every page of this root; null with
     // LD_UI_BACKGROUND_MISSING when the texture is not there.
     UWidget* AddBackground(UCanvasPanel& Canvas, const TCHAR* AssetPath);

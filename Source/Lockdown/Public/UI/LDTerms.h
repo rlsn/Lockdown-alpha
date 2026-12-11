@@ -135,6 +135,13 @@ inline constexpr TCHAR DeathTitle[]=TEXT("你倒了");
 inline constexpr TCHAR RespawnWait[]=TEXT("回场");
 // The death panel's countdown caption: whole seconds rounded up.
 inline FString RespawnIn(int64 Seconds){return FString::Printf(TEXT("%lld 秒后回场"),Seconds);}
+// The death view (menus redesign 2026-12-12): the caption under its big numeral, the killer line around the name
+// ("被 X 击倒") and the 谁打的 panel's title.
+inline constexpr TCHAR RespawnCaption[]=TEXT("秒后回场");
+inline constexpr TCHAR KnockedByLead[]=TEXT("被 ");
+inline constexpr TCHAR KnockedByTail[]=TEXT(" 淫了");
+inline constexpr TCHAR DeathSourcesTitle[]=TEXT("谁打的");
+inline constexpr TCHAR Metres[]=TEXT("米");
 // A final-field death comes back at the own entrance (APP_SPEC §6): no spawn choice.
 inline constexpr TCHAR ProtectionRule[]=TEXT("出手即失");
 inline constexpr TCHAR OutOfCombatRegen[]=TEXT("脱战回复中");
@@ -364,9 +371,6 @@ inline const TCHAR* DailyGlyph(ELDDailyModifier Modifier)
 }
 // 热点投票（休息的配装窗口开头）。
 inline constexpr TCHAR DailyVoteTitle[]=TEXT("投下一段的热点");
-inline constexpr TCHAR DailyVoteMine[]=TEXT("你的一票");
-inline constexpr TCHAR DailyVoteHow[]=TEXT("截止前可改票");
-inline constexpr TCHAR DailyVoteTie[]=TEXT("平票听等级最低的人");
 inline const TCHAR* AffixName(ELDCampAffix Affix)
 {
     switch(Affix)
@@ -410,8 +414,6 @@ inline constexpr TCHAR FlagContested[]=TEXT("争抢中 · 暂停");
 inline constexpr TCHAR LockerOwnOpening[]=TEXT("你在开");
 inline constexpr TCHAR SpawnChoice[]=TEXT("选复活点");
 inline FString SpawnCandidate(int32 Index){return FString::Printf(TEXT("复活点 %d"),Index+1);}
-// 阵亡等待的出生点默认键：Shift+数字（可改键，ULDControlSettings Spawn1..5）。纯数字 1/2/3 只领构筑页第一批的牌。
-inline FString SpawnChoiceKey(int32 Index){return FString::Printf(TEXT("Shift+%d"),Index+1);}
 
 inline constexpr TCHAR Development[]=TEXT("野外发育");
 inline constexpr TCHAR CaptureOpened[]=TEXT("地盘开抢");
@@ -462,10 +464,6 @@ inline constexpr TCHAR BlueprintOpenFolder[]=TEXT("打开所在文件夹");
 inline constexpr TCHAR BlueprintImport[]=TEXT("导入查看");
 
 // 交互丝滑度提示与属性档位名称（APP_SPEC §4）：五维各三档，按设计顺序（体格、脸皮、力道、脑力、身手）。
-inline FString DeathWorkshopPrompt(const FString& Key){return FString::Printf(TEXT("构筑 [%s]"),*Key);}
-// The death panel's build button with the card packs waiting to be claimed.
-inline FString DeathWorkshopPrompt(const FString& Key,int32 PendingBatches)
-{return PendingBatches>0?FString::Printf(TEXT("构筑 [%s] · 牌包 ×%d"),*Key,PendingBatches):DeathWorkshopPrompt(Key);}
 // 首局引导（APP_SPEC §7）：只在本机第一局，各出现一次，按当前键位写；每行前面的键帽就是它的图标。
 // bPageOpen: the build page is already up (it opens by itself), so the key is not asked for.
 inline FString GuideRest(const FString& BuildKey,bool bPageOpen,int64 WinScore)

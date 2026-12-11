@@ -60,7 +60,10 @@ namespace
         if(!Weak.IsValid()){return Look;}
         Look.bOff=!Weak->GetIsEnabled();
         Look.bHot=!Look.bOff&&Weak->IsHovered();
-        Look.bFocus=Weak->HasKeyboardFocus();
+        // Keyboard or gamepad focus only: a click also focuses the button but needs no rim.
+        const TSharedPtr<SWidget> Slate=Weak->GetCachedWidget();
+        const TOptional<EFocusCause> Cause=Slate.IsValid()?Slate->HasAnyUserFocus():TOptional<EFocusCause>();
+        Look.bFocus=Cause.IsSet()&&Cause.GetValue()!=EFocusCause::Mouse;
         Look.bDown=!Look.bOff&&Weak->IsPressed();
         return Look;
     }
@@ -68,8 +71,14 @@ namespace
     void StrokeSlab(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Box,const FLinearColor& Color,float Width)
     {
         TArray<FVector2D> Points=LDBroadcastPaint::Slab(Box);
-        if(Points.Num()>0){Points.Add(Points[0]);}
+        if(Points.Num()>0){const FVector2D First=Points[0];Points.Add(First);}
         P.Stroke(Layer,Points,Color,Width);
+    }
+
+    // The painted face fills the whole button (a UButton centres its content by default).
+    void FillContent(ULDCommandButton* Button)
+    {
+        if(auto* Slot=Cast<UButtonSlot>(Button->GetContent()?Button->GetContent()->Slot:nullptr)){Slot->SetHorizontalAlignment(HAlign_Fill);Slot->SetVerticalAlignment(VAlign_Fill);Slot->SetPadding(FMargin(0));}
     }
 
     bool IsDigit(TCHAR C){return C>=TEXT('0')&&C<=TEXT('9');}
@@ -133,6 +142,7 @@ ULDCommandButton* LDPopup::Slab(UWidgetTree* Tree,const FString& Caption,TFuncti
         const FLinearColor Ink=Look.bOff?Faint:bDanger?(Look.bHot?FLinearColor(FColor(0xF0,0x4A,0x55)):Danger):(Look.bHot?SlabFillHot:SlabFill);
         LDBroadcastPaint::FillSlab(P,P.Layer+1,Box,Ink);
     }));
+    FillContent(Button);
     return Button;
 }
 
@@ -149,6 +159,7 @@ ULDCommandButton* LDPopup::Ghost(UWidgetTree* Tree,const FString& Caption,TFunct
         if(Look.bHot||Look.bDown){LDBroadcastPaint::FillSlab(P,P.Layer,Box,FLinearColor(1,1,1,Look.bDown?.04f:.08f));}
         StrokeSlab(P,P.Layer+1,Box,Look.bOff?Hole:Look.bHot||Look.bFocus?Soft:GhostEdge,Look.bFocus?2.f:1.5f);
     }));
+    FillContent(Button);
     return Button;
 }
 
@@ -212,6 +223,7 @@ ULDCommandButton* LDPopup::RailTab(UWidgetTree* Tree,const FString& Caption,TFun
         else if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),FLinearColor(1,1,1,.06f));}
         if(Look.bFocus){LDBroadcastPaint::Frame(P,P.Layer+1,Whole(P),bShown?FLinearColor::White:Soft,2.f);}
     }));
+    FillContent(Button);
     return Button;
 }
 

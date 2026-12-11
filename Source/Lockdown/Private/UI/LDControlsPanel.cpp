@@ -3,7 +3,8 @@
 #include "Character/LDCameraSettings.h"
 #include "Character/LDHitFeel.h"
 #include "UI/LDControlSettings.h"
-#include "UI/LDBroadcastStyle.h"
+#include "UI/LDBroadcastPaint.h"
+#include "UI/LDPopup.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDWidgets.h"
 #include "Framework/LDPlayerController.h"
@@ -13,14 +14,13 @@
 #include "UI/LDHUD.h"
 #include "UI/LDFirstMatchGuide.h"
 #include "Blueprint/WidgetTree.h"
-#include "Brushes/SlateColorBrush.h"
-#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/ButtonSlot.h"
-#include "Components/CanvasPanel.h"
-#include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/ScaleBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/ScrollBoxSlot.h"
 #include "Components/SizeBox.h"
@@ -39,26 +39,20 @@
 namespace
 {
     using ECategory=ULDControlsPanel::ECategory;
+    using FPainter=TFunction<void(const LDUIPaint::FContext&)>;
 
-    // Local presentation of the settings page only (on-air tokens, LDBroadcastStyle); no rule or value lives here. Square
-    // faces, 2 px white rules for the chosen option, orange only for what is on and actionable.
-    const FLinearColor ScrimColor=LDBroadcast::Ink.CopyWithNewOpacity(.72f);
-    const FLinearColor HairlineColor(1.f,1.f,1.f,.14f);
-    const FLinearColor ChosenFill=LDBroadcast::Raised;
-    const FLinearColor ChosenHover=LDBroadcast::Raised;
-    const FLinearColor ChosenEdge=LDBroadcast::White;
-    const FLinearColor TabChosen=LDBroadcast::Raised;
-    const FLinearColor FlatHover=LDBroadcast::Raised;
-    const FLinearColor SwitchOnTrack=LDBroadcast::Orange;
-    const FLinearColor SwitchOffTrack=LDBroadcast::Ink;
-    const FLinearColor SwitchOffEdge=LDBroadcast::Mute;
-    const FLinearColor SwitchOffKnob=LDBroadcast::Grey;
-    const FLinearColor BarFill=LDBroadcast::Ink;
-    const FLinearColor BarPendingFill=LDBroadcast::Raised;
-    const FLinearColor CardFill=LDBroadcast::Panel;
-    constexpr int32 TitleSize=26,TabSize=19,LabelSize=18,NoteSize=15,ValueSize=17,SectionSize=16,ActionSize=16;
-    // Slate units at the 1080p reference; the control column and value widths leave room for 125% text.
-    constexpr float PanelWidth=1280,ControlColumn=520,ValueWidth=170,KeyWidth=210;
+    // Local presentation of the settings page only (the popup kit's tokens, LDPopup); no rule or value lives here. Orange is
+    // only the open tab, the chosen option, a switch that is on, the capturing key and an available primary action.
+    const FLinearColor NoteInk=FLinearColor(FColor(0x7F,0x86,0x96));
+    const FLinearColor ChangedInk=LDPopup::Accent;
+    const FLinearColor ProblemInk=LDHUDStyle::TextWarning;
+    // 1080p sizes of the mock (menus redesign, Settings): type in px, then the rail, the page's side padding, the row and the
+    // fixed control column with its slider, numeral and stepper widths (room for 125% text).
+    constexpr float NamePx=21.f,NotePx=15.f,ValuePx=26.f,ChoicePx=18.f,KeyPx=20.f,ChipPx=16.f,SmallPx=16.f;
+    constexpr float RailWidth=230.f,PageSide=44.f,RowHeight=58.f,ControlColumn=600.f,SliderWidth=420.f,SliderValueWidth=110.f;
+    constexpr float ValueWidth=200.f,KeyWidth=150.f,PageHeight=840.f,ChipMaxWidth=620.f;
+    // How long a plain result (or a problem) stays in the title bar's storage button.
+    constexpr double ResultSeconds=4.,ProblemSeconds=8.;
     // One press of the camera pan speed arrows; the legal domain itself belongs to ULDControlSettings.
     constexpr float PanStepCmPerSec=300;
     constexpr int32 QualityLevels=5;
@@ -74,8 +68,8 @@ namespace
         TEXT("渲染比例 87% · 完整实时光照"),
         TEXT("渲染比例 100% · 对显卡要求最高的常规档"),
         TEXT("渲染比例 100% · 面向截图录像，不建议对局使用")};
-    // The unapplied-draft prompt names what Back does next, so it never just toggles the prompt away and back.
-    const TCHAR* const CloseDraftText=TEXT("画面更改尚未应用；其他页已生效的更改会保留。再按“返回”或 Esc 将放弃画面更改并返回。");
+    // The unapplied-draft prompt names what Esc does next, so it never just toggles the prompt away and back.
+    const TCHAR* const CloseDraftText=TEXT("其他页已生效的更改会保留。再按 Esc 将放弃画面更改并返回。");
     struct FWindowModeOption { EWindowMode::Type Mode; const TCHAR* Name; const TCHAR* Button; };
     constexpr FWindowModeOption WindowModes[] = {
         { EWindowMode::WindowedFullscreen, TEXT("无边框全屏"), TEXT("WindowModeBorderless") },
@@ -137,135 +131,232 @@ namespace
     FName OrientationButton(ELDMinimapOrientation Value)
     {return Value==ELDMinimapOrientation::Facing?FName(TEXT("MinimapFacing")):Value==ELDMinimapOrientation::North?FName(TEXT("MinimapNorth")):FName(TEXT("MinimapCamera"));}
 
-    FSlateRoundedBoxBrush Face(const FLinearColor& Fill,const FLinearColor& Edge,float Radius=0.f,float EdgeWidth=1.f)
-    {FSlateRoundedBoxBrush Brush(Fill,Radius,Edge,EdgeWidth);Brush.OutlineSettings.bUseBrushTransparency=true;return Brush;}
-    UTextBlock* Text(UWidgetTree* Tree,const FString& Value,int32 Size,const FLinearColor& Color,FName Name=NAME_None)
-    {auto* Label=LDWidgets::Text(Tree,Value,Size,Name);Label->SetColorAndOpacity(Color);return Label;}
+    // A text line at a 1080p pixel size (the kit's type), optionally under a stable name.
+    UTextBlock* MakeText(UWidgetTree* Tree,const FString& Value,float Px,const FLinearColor& Color,LDUIFonts::ERole Role=LDUIFonts::ERole::Body,
+        bool bWrap=false,FName Name=NAME_None)
+    {
+        UTextBlock* Out=LDWidgets::Text(Tree,Value,1,Name,Role);
+        Out->SetFont(LDUIFonts::Font(Role,FMath::Max(1.f,FMath::RoundToFloat(LDBroadcastPaint::PointsOf(Px)))));
+        Out->SetColorAndOpacity(FSlateColor(Color));Out->SetAutoWrapText(bWrap);
+        return Out;
+    }
     UButton* Find(UWidgetTree* Tree,FName Name){return CastChecked<UButton>(Tree->FindWidget(Name));}
-    UTextBlock* Caption(UButton* Button){return CastChecked<UTextBlock>(Button->GetContent());}
     void Show(UWidget* Widget,bool bShown,ESlateVisibility Visible=ESlateVisibility::Visible)
     {Widget->SetVisibility(bShown?Visible:ESlateVisibility::Collapsed);}
     void SetNote(UTextBlock* Note,const FString& Value,const FLinearColor& Color)
     {Note->SetText(FText::FromString(Value));Note->SetColorAndOpacity(Color);Show(Note,!Value.IsEmpty(),ESlateVisibility::HitTestInvisible);}
-
-    ULDCommandButton* MakeButton(UWidgetTree* Tree,const FString& Label,TFunction<void()> Action,FName Name,int32 Size)
+    void SetInk(UButton* Button,const FLinearColor& Color)
     {
-        auto* Result=LDWidgets::Button(Tree,Label,MoveTemp(Action),false,Name);auto* Words=Caption(Result);
-        auto Font=Words->GetFont();Font.Size=Size;Words->SetFont(Font);Words->SetJustification(ETextJustify::Center);
-        CastChecked<UButtonSlot>(Words->Slot)->SetHorizontalAlignment(HAlign_Center);
-        return Result;
-    }
-    // Switches and tabs drop the button face at rest; hover and press still show where the pointer acts.
-    void Flatten(UButton* Button,const FMargin& Spacing)
-    {
-        auto Style=Button->GetStyle();const auto None=Face(FLinearColor::Transparent,FLinearColor::Transparent);
-        Style.Normal=None;Style.Disabled=None;Style.Hovered=Face(FlatHover,FLinearColor(1.f,1.f,1.f,.35f));
-        Style.Pressed=Face(LDBroadcast::Panel,LDBroadcast::White);
-        Style.NormalPadding=Spacing;Style.PressedPadding=Spacing;Button->SetStyle(Style);
-    }
-    // A chosen option, the capturing key and an available Apply take an amber face with a heavier edge, so the state reads
-    // from the outline as well as the colour; the caption names the choice itself.
-    void MarkChosen(UButton* Button,bool bChosen,const FButtonStyle& Rest)
-    {
-        FButtonStyle Style=Rest;
-        if(bChosen){Style.Normal=Face(ChosenFill,ChosenEdge,0.f,2.f);Style.Hovered=Face(ChosenHover,ChosenEdge,0.f,2.f);Style.Pressed=Style.Hovered;}
-        Button->SetStyle(Style);
-    }
-    // A flat strip: hairlines between rows and the underline of the shown tab.
-    USizeBox* Strip(UWidgetTree* Tree,float Height,const FLinearColor& Color,FName Name=NAME_None)
-    {
-        auto* Line=Tree->ConstructWidget<UBorder>(UBorder::StaticClass(),Name);Line->SetBrush(FSlateColorBrush(FLinearColor::White));
-        Line->SetBrushColor(Color);Line->SetPadding(FMargin(0));Line->SetVisibility(ESlateVisibility::HitTestInvisible);
-        auto* Box=Tree->ConstructWidget<USizeBox>();Box->SetHeightOverride(Height);Box->SetContent(Line);return Box;
+        UTextBlock* Words=LDPopup::CaptionOf(Cast<ULDCommandButton>(Button));
+        const FSlateColor Ink(Color);
+        if(Words&&Words->GetColorAndOpacity()!=Ink){Words->SetColorAndOpacity(Ink);}
     }
 
-    // A switch: track and knob plus the state word, so on and off never rely on colour alone.
-    ULDCommandButton* Switch(UWidgetTree* Tree,FName Name,TFunction<void()> Action)
+    FBox2D Whole(const LDUIPaint::FContext& P){return FBox2D(FVector2D::ZeroVector,FVector2D(P.Geometry.GetLocalSize()));}
+    UWidget* PaintOnly(UWidgetTree* Tree,FPainter Painter)
     {
-        auto* Result=LDWidgets::Button(Tree,TEXT(""),MoveTemp(Action),false,Name);Flatten(Result,FMargin(6,6,12,6));
-        auto* Row=Tree->ConstructWidget<UHorizontalBox>();Row->SetVisibility(ESlateVisibility::HitTestInvisible);
-        auto* Track=Tree->ConstructWidget<UBorder>(UBorder::StaticClass(),Part(Name,TEXT("Track")));
-        Track->SetPadding(FMargin(3));Track->SetVerticalAlignment(VAlign_Center);
-        auto* Knob=Tree->ConstructWidget<UBorder>(UBorder::StaticClass(),Part(Name,TEXT("Knob")));
-        auto* KnobBox=Tree->ConstructWidget<USizeBox>();KnobBox->SetWidthOverride(20);KnobBox->SetHeightOverride(20);KnobBox->SetContent(Knob);
-        Track->SetContent(KnobBox);
-        auto* TrackBox=Tree->ConstructWidget<USizeBox>();TrackBox->SetWidthOverride(50);TrackBox->SetHeightOverride(26);TrackBox->SetContent(Track);
-        Row->AddChildToHorizontalBox(TrackBox)->SetVerticalAlignment(VAlign_Center);
-        auto* State=Text(Tree,TEXT(""),ValueSize,LDHUDStyle::TextPrimary,Part(Name,TEXT("State")));State->SetAutoWrapText(false);
-        auto* StateSlot=Row->AddChildToHorizontalBox(State);StateSlot->SetPadding(FMargin(12,0,0,0));StateSlot->SetVerticalAlignment(VAlign_Center);
-        Result->SetContent(Row);
-        return Result;
+        auto* Layer=Tree->ConstructWidget<ULDPaintLayer>();Layer->Painter=MoveTemp(Painter);
+        return Layer;
     }
-    void SetSwitch(UWidgetTree* Tree,FName Name,bool bOn)
+    // Child inset over a painted surface that fills the overlay; bCentre centres the child instead of filling.
+    UOverlay* Painted(UWidgetTree* Tree,UWidget* Child,const FMargin& Inset,FPainter Painter,bool bCentre=false)
     {
-        auto* Track=CastChecked<UBorder>(Tree->FindWidget(Part(Name,TEXT("Track"))));
-        Track->SetBrush(Face(bOn?SwitchOnTrack:SwitchOffTrack,bOn?SwitchOnTrack:SwitchOffEdge,0.f,2.f));
-        Track->SetHorizontalAlignment(bOn?HAlign_Right:HAlign_Left);
-        CastChecked<UBorder>(Tree->FindWidget(Part(Name,TEXT("Knob"))))->SetBrush(Face(bOn?LDBroadcast::Ink:SwitchOffKnob,FLinearColor::Transparent,0.f));
-        auto* State=CastChecked<UTextBlock>(Tree->FindWidget(Part(Name,TEXT("State"))));
-        State->SetText(FText::FromString(OnOff(bOn)));State->SetColorAndOpacity(bOn?LDHUDStyle::TextPrimary:LDHUDStyle::TextSecondary);
+        auto* Surface=Tree->ConstructWidget<UOverlay>();
+        UOverlaySlot* LayerSlot=Surface->AddChildToOverlay(PaintOnly(Tree,MoveTemp(Painter)));
+        LayerSlot->SetHorizontalAlignment(HAlign_Fill);LayerSlot->SetVerticalAlignment(VAlign_Fill);
+        UOverlaySlot* ChildSlot=Surface->AddChildToOverlay(Child);
+        ChildSlot->SetHorizontalAlignment(bCentre?HAlign_Center:HAlign_Fill);ChildSlot->SetVerticalAlignment(bCentre?VAlign_Center:VAlign_Fill);
+        ChildSlot->SetPadding(Inset);
+        return Surface;
     }
-    // An ordered value between two arrows; an arrow at the end of the range is disabled instead of wrapping around.
+    // A command button with no face of its own: the painted content is the whole surface (as the kit builds its parts).
+    ULDCommandButton* Bare(UWidgetTree* Tree,const FString& Value,TFunction<void()> Action,FName Name,UTextBlock*& OutLabel)
+    {
+        ULDCommandButton* Button=LDWidgets::Button(Tree,Value,MoveTemp(Action),false,Name);
+        LDWidgets::SetLook(Button,LDUIPaint::EButton::Ghost);
+        FButtonStyle Style=Button->GetStyle();
+        Style.Normal=FSlateNoResource();Style.Hovered=FSlateNoResource();Style.Pressed=FSlateNoResource();Style.Disabled=FSlateNoResource();
+        Style.NormalPadding=Style.PressedPadding=FMargin(0);Button->SetStyle(Style);
+        OutLabel=CastChecked<UTextBlock>(Button->GetContent());
+        OutLabel->RemoveFromParent();
+        OutLabel->SetAutoWrapText(false);OutLabel->SetJustification(ETextJustify::Center);
+        return Button;
+    }
+    struct FLook{bool bHot=false;bool bDown=false;bool bFocus=false;bool bOff=false;};
+    FLook LookOf(const TWeakObjectPtr<UButton>& Weak)
+    {
+        FLook Look;
+        if(!Weak.IsValid()){return Look;}
+        Look.bOff=!Weak->GetIsEnabled();
+        Look.bHot=!Look.bOff&&Weak->IsHovered();
+        Look.bFocus=Weak->HasKeyboardFocus();
+        Look.bDown=!Look.bOff&&Weak->IsPressed();
+        return Look;
+    }
+    void StrokeSlab(const LDUIPaint::FContext& P,int32 Layer,const FBox2D& Box,const FLinearColor& Color,float Width)
+    {
+        TArray<FVector2D> Points=LDBroadcastPaint::Slab(Box);
+        if(Points.Num()>0){const FVector2D First=Points[0];Points.Add(First);}
+        P.Stroke(Layer,Points,Color,Width);
+    }
+
+    // An option of a segmented choice: the kit's outlined leaning button; the chosen one is the orange slab with an ink caption.
+    ULDCommandButton* Choice(UWidgetTree* Tree,const FString& Value,TFunction<void()> Action,FName Name,TFunction<bool()> IsChosen)
+    {
+        UTextBlock* Words=nullptr;
+        ULDCommandButton* Button=Bare(Tree,Value,MoveTemp(Action),Name,Words);
+        Words->SetFont(LDPopup::BodyFont(ChoicePx,1.f,true));Words->SetColorAndOpacity(FSlateColor(LDPopup::GhostInk));
+        TWeakObjectPtr<UButton> Weak(Button);
+        Button->SetContent(Painted(Tree,Words,FMargin(18.f,7.f),[Weak,IsChosen](const LDUIPaint::FContext& P)
+        {
+            const FLook Look=LookOf(Weak);
+            const FBox2D Box=Whole(P);
+            if(IsChosen&&IsChosen())
+            {
+                LDBroadcastPaint::FillSlab(P,P.Layer,Box,Look.bHot?LDPopup::SlabFillHot:LDPopup::SlabFill);
+                if(Look.bFocus){StrokeSlab(P,P.Layer+1,Box,FLinearColor::White,2.f);}
+                return;
+            }
+            if(Look.bHot||Look.bDown){LDBroadcastPaint::FillSlab(P,P.Layer,Box,FLinearColor(1,1,1,Look.bDown?.04f:.08f));}
+            StrokeSlab(P,P.Layer+1,Box,Look.bOff?LDPopup::Hole:Look.bHot||Look.bFocus?LDPopup::Soft:LDPopup::GhostEdge,Look.bFocus?2.f:1.5f);
+        }));
+        return Button;
+    }
+    // A switch: a track with its knob plus the state word, so on and off never rely on colour alone. On is the orange track.
+    ULDCommandButton* Switch(UWidgetTree* Tree,FName Name,TFunction<void()> Action,TFunction<bool()> IsOn)
+    {
+        UTextBlock* Unused=nullptr;
+        ULDCommandButton* Button=Bare(Tree,TEXT(""),MoveTemp(Action),Name,Unused);
+        TWeakObjectPtr<UButton> Weak(Button);
+        auto* Track=Tree->ConstructWidget<USizeBox>();Track->SetWidthOverride(52.f);Track->SetHeightOverride(26.f);
+        Track->SetContent(PaintOnly(Tree,[Weak,IsOn](const LDUIPaint::FContext& P)
+        {
+            const FLook Look=LookOf(Weak);
+            const FBox2D Box=Whole(P);
+            const bool bOn=IsOn&&IsOn();
+            LDBroadcastPaint::Block(P,P.Layer,Box,bOn?(Look.bHot?LDPopup::SlabFillHot:LDPopup::SlabFill):LDPopup::Divider);
+            if(!bOn||Look.bFocus){LDBroadcastPaint::Frame(P,P.Layer+1,Box,Look.bFocus?FLinearColor::White:Look.bHot?LDPopup::Soft:LDPopup::GhostEdge,Look.bFocus?2.f:1.f);}
+            const double Knob=Box.GetSize().Y-8.;
+            const double X=bOn?Box.Max.X-4.-Knob:Box.Min.X+4.;
+            LDBroadcastPaint::Block(P,P.Layer+2,FBox2D(FVector2D(X,Box.Min.Y+4.),FVector2D(X+Knob,Box.Max.Y-4.)),bOn?LDPopup::SlabInk:LDPopup::Sub);
+        }));
+        auto* Line=Tree->ConstructWidget<UHorizontalBox>();
+        Line->AddChildToHorizontalBox(Track)->SetVerticalAlignment(VAlign_Center);
+        auto* State=MakeText(Tree,TEXT(""),NamePx,LDPopup::TextInk,LDUIFonts::ERole::Body,false,Part(Name,TEXT("State")));
+        UHorizontalBoxSlot* StateSlot=Line->AddChildToHorizontalBox(State);StateSlot->SetPadding(FMargin(12,0,0,0));StateSlot->SetVerticalAlignment(VAlign_Center);
+        Line->SetVisibility(ESlateVisibility::HitTestInvisible);
+        Button->SetContent(Line);
+        return Button;
+    }
+    // An arrow of a stepper: a small outlined square; at the end of the range it is disabled instead of wrapping around.
+    ULDCommandButton* Arrow(UWidgetTree* Tree,FName Name,const TCHAR* Glyph,TFunction<void()> Action)
+    {
+        UTextBlock* Words=nullptr;
+        ULDCommandButton* Button=Bare(Tree,Glyph,MoveTemp(Action),Name,Words);
+        Words->SetFont(LDPopup::BodyFont(24.f,1.f,true));Words->SetColorAndOpacity(FSlateColor(LDPopup::Soft));
+        TWeakObjectPtr<UButton> Weak(Button);
+        auto* Box=Tree->ConstructWidget<USizeBox>();Box->SetWidthOverride(42.f);Box->SetHeightOverride(40.f);
+        Box->SetContent(Painted(Tree,Words,FMargin(0.f,0.f,0.f,3.f),[Weak](const LDUIPaint::FContext& P)
+        {
+            const FLook Look=LookOf(Weak);
+            if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),FLinearColor(1,1,1,Look.bDown?.04f:.08f));}
+            LDBroadcastPaint::Frame(P,P.Layer+1,Whole(P),Look.bFocus?FLinearColor::White:Look.bOff?LDPopup::Hole:Look.bHot?LDPopup::Soft:LDPopup::GhostEdge,Look.bFocus?2.f:1.5f);
+        },true));
+        Button->SetContent(Box);
+        return Button;
+    }
+    // An ordered value in large numerals between two arrows.
     UHorizontalBox* Stepper(UWidgetTree* Tree,FName Lower,FName Higher,FName Value,TFunction<void()> OnLower,TFunction<void()> OnHigher)
     {
-        auto* Row=Tree->ConstructWidget<UHorizontalBox>();
-        auto Arrow=[Tree,Row](FName Name,const TCHAR* Glyph,TFunction<void()> Action)
-        {
-            auto* Box=Tree->ConstructWidget<USizeBox>();Box->SetWidthOverride(48);Box->SetContent(MakeButton(Tree,Glyph,MoveTemp(Action),Name,LabelSize));
-            Row->AddChildToHorizontalBox(Box)->SetVerticalAlignment(VAlign_Center);
-        };
-        Arrow(Lower,TEXT("‹"),MoveTemp(OnLower));
-        auto* Shown=Text(Tree,TEXT(""),ValueSize,LDHUDStyle::TextPrimary,Value);Shown->SetAutoWrapText(false);Shown->SetJustification(ETextJustify::Center);
+        auto* Line=Tree->ConstructWidget<UHorizontalBox>();
+        Line->AddChildToHorizontalBox(Arrow(Tree,Lower,TEXT("‹"),MoveTemp(OnLower)))->SetVerticalAlignment(VAlign_Center);
+        auto* Shown=MakeText(Tree,TEXT(""),ValuePx,LDPopup::TextInk,LDUIFonts::ERole::Figure,false,Value);Shown->SetJustification(ETextJustify::Center);
         auto* ValueBox=Tree->ConstructWidget<USizeBox>();ValueBox->SetWidthOverride(ValueWidth);
         CastChecked<USizeBoxSlot>(ValueBox->SetContent(Shown))->SetVerticalAlignment(VAlign_Center);
-        Row->AddChildToHorizontalBox(ValueBox)->SetVerticalAlignment(VAlign_Center);
-        Arrow(Higher,TEXT("›"),MoveTemp(OnHigher));
-        return Row;
+        Line->AddChildToHorizontalBox(ValueBox)->SetVerticalAlignment(VAlign_Center);
+        Line->AddChildToHorizontalBox(Arrow(Tree,Higher,TEXT("›"),MoveTemp(OnHigher)))->SetVerticalAlignment(VAlign_Center);
+        return Line;
     }
     void SetStepper(UWidgetTree* Tree,FName Lower,FName Higher,FName Value,const FString& Shown,bool bCanLower,bool bCanRaise)
     {
         CastChecked<UTextBlock>(Tree->FindWidget(Value))->SetText(FText::FromString(Shown));
         Find(Tree,Lower)->SetIsEnabled(bCanLower);Find(Tree,Higher)->SetIsEnabled(bCanRaise);
     }
-    void AddSegment(UWidgetTree* Tree,UHorizontalBox* Row,FName Name,const FString& Label,TFunction<void()> Action)
-    {Row->AddChildToHorizontalBox(MakeButton(Tree,Label,MoveTemp(Action),Name,ValueSize))->SetPadding(FMargin(0,0,6,0));}
-
-    // One setting: its name and a one-line note on the left, its control in a fixed right column so every control starts on
-    // the same edge. Returns the note, which a row may later rewrite with its current state.
-    UTextBlock* AddRow(UWidgetTree* Tree,UVerticalBox* Page,const FString& Name,const FString& Note,UWidget* Control,bool bCompact=false)
+    // A key binding: the key as a keycap; the capturing one is filled orange.
+    ULDCommandButton* KeyCap(UWidgetTree* Tree,FName Name,TFunction<void()> Action,TFunction<bool()> IsCapturing)
     {
-        auto* Row=Tree->ConstructWidget<UHorizontalBox>();
+        UTextBlock* Words=nullptr;
+        ULDCommandButton* Button=Bare(Tree,TEXT(""),MoveTemp(Action),Name,Words);
+        Words->SetFont(LDPopup::BodyFont(KeyPx,1.f,true));Words->SetColorAndOpacity(FSlateColor(LDPopup::Soft));
+        TWeakObjectPtr<UButton> Weak(Button);
+        auto* Box=Tree->ConstructWidget<USizeBox>();Box->SetMinDesiredWidth(KeyWidth);
+        Box->SetContent(Painted(Tree,Words,FMargin(16.f,6.f),[Weak,IsCapturing](const LDUIPaint::FContext& P)
+        {
+            const FLook Look=LookOf(Weak);
+            if(IsCapturing&&IsCapturing()){P.Fill(P.Layer,Whole(P),LDPopup::SlabFill,4.f);}
+            else if(Look.bHot||Look.bDown){P.Fill(P.Layer,Whole(P),FLinearColor(1,1,1,.08f),4.f);}
+            P.Frame(P.Layer+1,LDUIPaint::EShape::Rounded,Whole(P),Look.bFocus?FLinearColor::White:Look.bOff?LDPopup::Hole:Look.bHot?LDPopup::Soft:LDPopup::Faint,
+                Look.bFocus?2.f:1.5f,4.f);
+        },true));
+        Button->SetContent(Box);
+        return Button;
+    }
+    // The title bar's small outlined storage button (16 px grey, a 1 px edge, padding 14/6).
+    UOverlay* ChipFace(UWidgetTree* Tree,UTextBlock* Words,TWeakObjectPtr<UButton> Weak)
+    {
+        // One line: a wrapped label in the title bar's auto-sized slot measures against its last width and breaks early.
+        Words->SetAutoWrapText(false);Words->SetClipping(EWidgetClipping::ClipToBounds);
+        auto* Limit=Tree->ConstructWidget<USizeBox>();Limit->SetMaxDesiredWidth(ChipMaxWidth);Limit->SetContent(Words);
+        return Painted(Tree,Limit,FMargin(14.f,6.f),[Weak](const LDUIPaint::FContext& P)
+        {
+            const FLook Look=LookOf(Weak);
+            if(Look.bHot||Look.bDown){LDBroadcastPaint::Block(P,P.Layer,Whole(P),FLinearColor(1,1,1,.06f));}
+            LDBroadcastPaint::Frame(P,P.Layer+1,Whole(P),Look.bFocus?FLinearColor::White:Look.bHot?LDPopup::Soft:LDPopup::GhostEdge,Look.bFocus?2.f:1.f);
+        });
+    }
+    ULDCommandButton* Chip(UWidgetTree* Tree,const FString& Value,TFunction<void()> Action,FName Name)
+    {
+        UTextBlock* Words=nullptr;
+        ULDCommandButton* Button=Bare(Tree,Value,MoveTemp(Action),Name,Words);
+        Words->SetFont(LDPopup::BodyFont(ChipPx,1.f));Words->SetColorAndOpacity(FSlateColor(LDPopup::Sub));Words->SetJustification(ETextJustify::Left);
+        Button->SetContent(ChipFace(Tree,Words,TWeakObjectPtr<UButton>(Button)));
+        return Button;
+    }
+
+    // One setting: its name (and a note under it, when there is one) on the left, its control right-aligned in a fixed right
+    // column so every control ends on the same edge; at least 58 px with the row rule under it. Returns the note, which a row
+    // may later rewrite with its current state.
+    UTextBlock* AddRow(UWidgetTree* Tree,UVerticalBox* Page,const FString& Name,const FString& Note,UWidget* Control)
+    {
+        auto* Line=Tree->ConstructWidget<UHorizontalBox>();
         auto* Words=Tree->ConstructWidget<UVerticalBox>();
-        Words->AddChildToVerticalBox(Text(Tree,Name,LabelSize,LDHUDStyle::TextPrimary));
-        auto* NoteText=Text(Tree,Note,NoteSize,LDHUDStyle::TextSecondary);
-        Words->AddChildToVerticalBox(NoteText)->SetPadding(FMargin(0,4,0,0));
+        Words->AddChildToVerticalBox(MakeText(Tree,Name,NamePx,LDPopup::TextInk,LDUIFonts::ERole::Body,true));
+        auto* NoteText=MakeText(Tree,Note,NotePx,NoteInk,LDUIFonts::ERole::Body,true);
+        Words->AddChildToVerticalBox(NoteText)->SetPadding(FMargin(0,3,0,0));
         Show(NoteText,!Note.IsEmpty(),ESlateVisibility::HitTestInvisible);
-        auto* WordsSlot=Row->AddChildToHorizontalBox(Words);WordsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        auto* WordsSlot=Line->AddChildToHorizontalBox(Words);WordsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         WordsSlot->SetVerticalAlignment(VAlign_Center);WordsSlot->SetPadding(FMargin(0,0,24,0));
         auto* Column=Tree->ConstructWidget<USizeBox>();Column->SetWidthOverride(ControlColumn);
         auto* ControlSlot=CastChecked<USizeBoxSlot>(Column->SetContent(Control));
-        ControlSlot->SetHorizontalAlignment(HAlign_Left);ControlSlot->SetVerticalAlignment(VAlign_Center);
-        Row->AddChildToHorizontalBox(Column)->SetVerticalAlignment(VAlign_Center);
-        Page->AddChildToVerticalBox(Row)->SetPadding(bCompact?FMargin(6,7):FMargin(6,14));
-        Page->AddChildToVerticalBox(Strip(Tree,1,HairlineColor));
+        ControlSlot->SetHorizontalAlignment(HAlign_Right);ControlSlot->SetVerticalAlignment(VAlign_Center);
+        Line->AddChildToHorizontalBox(Column)->SetVerticalAlignment(VAlign_Center);
+        auto* RowBox=Tree->ConstructWidget<USizeBox>();RowBox->SetMinDesiredHeight(RowHeight);
+        CastChecked<USizeBoxSlot>(RowBox->SetContent(Line))->SetPadding(FMargin(0,6));
+        Page->AddChildToVerticalBox(RowBox);
+        Page->AddChildToVerticalBox(LDPopup::Hairline(Tree,LDPopup::RowRule));
         return NoteText;
     }
     void AddSection(UWidgetTree* Tree,UVerticalBox* Page,const TCHAR* Title)
-    {Page->AddChildToVerticalBox(Text(Tree,Title,SectionSize,LDHUDStyle::TextSecondary))->SetPadding(FMargin(6,24,6,4));}
+    {Page->AddChildToVerticalBox(LDPopup::Section(Tree,Title,1.f))->SetPadding(FMargin(0,26,0,8));}
 
-    // A confirmation: its question, then its answers in one row.
-    UVerticalBox* ChildRows(UWidgetTree* Tree,const FString& Prompt,TObjectPtr<UTextBlock>* OutPrompt=nullptr)
+    // Keeps a whole row (its control and its result line) in view, also at the bottom edge of a page. A note sits in the
+    // name column of a row line inside the row's height box.
+    UWidget* RowOf(UWidget* Note)
     {
-        auto* Box=Tree->ConstructWidget<UVerticalBox>();Box->SetVisibility(ESlateVisibility::Collapsed);
-        auto* Words=Text(Tree,Prompt,LabelSize-1,LDHUDStyle::TextPrimary);Box->AddChildToVerticalBox(Words);
-        Box->AddChildToVerticalBox(Tree->ConstructWidget<UHorizontalBox>())->SetPadding(FMargin(0,12,0,0));
-        if(OutPrompt){*OutPrompt=Words;}
-        return Box;
+        UWidget* Words=Note?Note->GetParent():nullptr;
+        UWidget* Line=Words?Words->GetParent():nullptr;
+        return Line?Line->GetParent():nullptr;
     }
-    void AddChoice(UWidgetTree* Tree,UVerticalBox* Rows,const TCHAR* Label,FName Name,TFunction<void()> Action)
-    {CastChecked<UHorizontalBox>(Rows->GetChildAt(1))->AddChildToHorizontalBox(MakeButton(Tree,Label,MoveTemp(Action),Name,ActionSize))->SetPadding(FMargin(0,0,10,0));}
-    // Keeps a whole row (its control and its result line) in view, also at the bottom edge of a page.
-    UWidget* RowOf(UWidget* Note){return Note&&Note->GetParent()?Note->GetParent()->GetParent():nullptr;}
     void RevealRow(UWidget* Row)
     {
         for(UWidget* Parent=Row?Row->GetParent():nullptr;Parent;Parent=Parent->GetParent())
@@ -281,62 +372,92 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
     if(!Feedback)
     {
         // Every interactive control is built once under a stable name (automation and Back routing find it by name, never by
-        // copy); later refreshes only change text, faces, enablement and visibility.
+        // copy); later refreshes only change text, chosen states, enablement and visibility. Built at text scale 1; Populate
+        // rescales the whole tree to the player's text size.
         UWidgetTree* Tree=WidgetTree;
-        auto* Canvas=Tree->ConstructWidget<UCanvasPanel>();Tree->RootWidget=Canvas;
-        // The world keeps running under Settings (MOVEMENT_INPUT_AND_CAMERA input ownership); the scrim only separates the page from it.
-        auto* Scrim=Tree->ConstructWidget<UBorder>();Scrim->SetBrush(FSlateColorBrush(FLinearColor::White));Scrim->SetBrushColor(ScrimColor);
-        // The HUD stays drawn under the scrim; the scrim takes the pointer so nothing under it is clicked.
-        Scrim->SetVisibility(ESlateVisibility::Visible);
-        auto* ScrimSlot=Canvas->AddChildToCanvas(Scrim);ScrimSlot->SetAnchors(FAnchors(0,0,1,1));ScrimSlot->SetOffsets(FMargin(0));
-        auto* Main=Tree->ConstructWidget<UVerticalBox>();
-        // A fixed reading width centred on any desktop aspect; the height follows the window and each page scrolls.
-        auto* Frame=Canvas->AddChildToCanvas(LDWidgets::Panel(Tree,Main,FMargin(32,24,32,20)));
-        Frame->SetAnchors(FAnchors(.5f,.05f,.5f,.95f));Frame->SetAlignment(FVector2D(.5f,0));Frame->SetOffsets(FMargin(0,0,PanelWidth,0));
+        auto* Root=Tree->ConstructWidget<UOverlay>();Tree->RootWidget=Root;
+        auto AddLayer=[Root](UWidget* Layer){UOverlaySlot* Placed=Root->AddChildToOverlay(Layer);Placed->SetHorizontalAlignment(HAlign_Fill);Placed->SetVerticalAlignment(VAlign_Fill);};
+        // The world keeps running under Settings (MOVEMENT_INPUT_AND_CAMERA input ownership); the shade separates the page from
+        // it and takes the pointer so nothing under it is clicked. The HUD stays drawn under it.
+        UBorder* Shade=LDPopup::ShadeLayer(Tree);Shade->SetVisibility(ESlateVisibility::Visible);Shade->SetPadding(FMargin(24));
+        AddLayer(Shade);
+        LDPopup::FFrameArgs Args;
+        Args.Title=TEXT("设置");Args.Width=LDPopup::PageWidth;Args.Height=PageHeight;Args.BodyPad=FMargin(0);
+        Args.OnClose=[this](){Close();};Args.CloseName=TEXT("CloseKey");
+        const LDPopup::FFrame Dialog=LDPopup::Frame(Tree,Args,1.f);
+        // Esc itself closes; keyboard order starts at the rail, not at the keycap.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+        Dialog.Close->IsFocusable=false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+        // The 1400x840 page shrinks to fit a smaller window (1280x720, 4:3); at 125% text its pages scroll.
+        auto* FitBox=Tree->ConstructWidget<UScaleBox>();FitBox->SetStretch(EStretch::ScaleToFit);FitBox->SetStretchDirection(EStretchDirection::DownOnly);
+        FitBox->SetContent(Dialog.Root);Shade->SetContent(FitBox);
 
-        auto* Header=Tree->ConstructWidget<UHorizontalBox>();Main->AddChildToVerticalBox(Header);
-        auto* Title=Text(Tree,TEXT("设置"),TitleSize,LDHUDStyle::TextPrimary);Title->SetAutoWrapText(false);
-        Header->AddChildToHorizontalBox(Title)->SetVerticalAlignment(VAlign_Bottom);
-        Header->AddChildToHorizontalBox(Tree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        MatchNote=Text(Tree,TEXT("对局不会暂停，角色仍在场上"),NoteSize,LDHUDStyle::TextWarning,TEXT("MatchNote"));MatchNote->SetAutoWrapText(false);
-        Header->AddChildToHorizontalBox(MatchNote)->SetVerticalAlignment(VAlign_Bottom);
+        // Title bar, right: the match notice, then the local storage state as one small button (only while storage needs an
+        // answer) or the last result for a few seconds.
+        MatchNote=MakeText(Tree,TEXT("对局不会暂停，角色仍在场上"),SmallPx,LDHUDStyle::TextWarning,LDUIFonts::ERole::Body,false,TEXT("MatchNote"));
+        Dialog.HeadRight->AddChildToHorizontalBox(MatchNote)->SetVerticalAlignment(VAlign_Center);
+        auto AddChip=[&Dialog](UWidget* Piece){UHorizontalBoxSlot* Placed=Dialog.HeadRight->AddChildToHorizontalBox(Piece);Placed->SetVerticalAlignment(VAlign_Center);Placed->SetPadding(FMargin(16,0,0,0));};
+        AddChip(Chip(Tree,TEXT("设置未保存 · 立即保存"),[this]()
+        {
+            if(auto* Instance=SettingsInstance.Get()){const auto Result=Instance->FlushLocalSettings(true);SetFeedback(Result.Message,!Result.IsSaved());}
+            Populate();
+        },TEXT("RetryLocalSave")));
+        AddChip(Chip(Tree,TEXT("仅本次运行有效 · 恢复设置文件"),[this](){ShowRecoveryConfirmation();},TEXT("RecoverLocalSettings")));
+        Feedback=MakeText(Tree,TEXT(""),ChipPx,LDPopup::Sub);Feedback->SetJustification(ETextJustify::Left);
+        FeedbackChip=ChipFace(Tree,Feedback,nullptr);FeedbackChip->SetVisibility(ESlateVisibility::Collapsed);
+        AddChip(FeedbackChip);
 
-        auto* Tabs=Tree->ConstructWidget<UHorizontalBox>();Main->AddChildToVerticalBox(Tabs)->SetPadding(FMargin(0,18,0,0));
+        // Body: the tab rail, its divider, then the shown page.
+        auto* Columns=Tree->ConstructWidget<UHorizontalBox>();
+        Dialog.Body->AddChildToVerticalBox(Columns)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        auto* Rail=Tree->ConstructWidget<UVerticalBox>();
+        auto* RailBox=Tree->ConstructWidget<USizeBox>();RailBox->SetWidthOverride(RailWidth);RailBox->SetContent(Rail);
+        Columns->AddChildToHorizontalBox(RailBox)->SetPadding(FMargin(0,6,0,0));
         for(int32 Index=0;Index<CategoryCount;++Index)
         {
             const ECategory Target=static_cast<ECategory>(Index);
-            auto* Tab=MakeButton(Tree,Categories[Index].Title,[this,Target](){ShowCategory(Target);},Categories[Index].Tab,TabSize);
-            Flatten(Tab,FMargin(24,9));
-            auto* Column=Tree->ConstructWidget<UVerticalBox>();Column->AddChildToVerticalBox(Tab);
-            Column->AddChildToVerticalBox(Strip(Tree,3,FLinearColor::Transparent,Part(Categories[Index].Tab,TEXT("Line"))));
-            Tabs->AddChildToHorizontalBox(Column)->SetPadding(FMargin(0,0,4,0));
+            ULDCommandButton* Tab=LDPopup::RailTab(Tree,Categories[Index].Title,[this,Target](){ShowCategory(Target);},Categories[Index].Tab,
+                [this,Index](){return int32(Category)==Index;},1.f);
+            RailTabs.Add(Tab);Rail->AddChildToVerticalBox(Tab);
             // The hit-feel tuning page is a development tool: a shipping build has no 特效 tab.
-            if(UE_BUILD_SHIPPING&&Target==ECategory::Effects){Column->SetVisibility(ESlateVisibility::Collapsed);}
+            if(UE_BUILD_SHIPPING&&Target==ECategory::Effects){Tab->SetVisibility(ESlateVisibility::Collapsed);}
         }
-        Main->AddChildToVerticalBox(Strip(Tree,1,HairlineColor));
-
-        auto* Body=Tree->ConstructWidget<UVerticalBox>();Main->AddChildToVerticalBox(Body)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        auto* RailEdge=Tree->ConstructWidget<USizeBox>();RailEdge->SetWidthOverride(1.f);
+        RailEdge->SetContent(PaintOnly(Tree,[](const LDUIPaint::FContext& P){LDBroadcastPaint::Block(P,P.Layer,Whole(P),LDPopup::Divider);}));
+        RailEdge->SetVisibility(ESlateVisibility::HitTestInvisible);
+        Columns->AddChildToHorizontalBox(RailEdge);
+        auto* Body=Tree->ConstructWidget<UVerticalBox>();
+        Columns->AddChildToHorizontalBox(Body)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         auto AddPage=[this,Body](UWidget* Page){Pages.Add(Page);Body->AddChildToVerticalBox(Page)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));};
         auto NewPage=[Tree](UScrollBox*& Scroll)
         {
             Scroll=Tree->ConstructWidget<UScrollBox>();Scroll->SetScrollBarVisibility(ESlateVisibility::Visible);
             auto* Content=Tree->ConstructWidget<UVerticalBox>();
-            CastChecked<UScrollBoxSlot>(Scroll->AddChild(Content))->SetPadding(FMargin(0,4,18,16));return Content;
+            CastChecked<UScrollBoxSlot>(Scroll->AddChild(Content))->SetPadding(FMargin(PageSide,0,PageSide,16));return Content;
         };
+        // Chosen options and switches are drawn from ChosenOptions (the applied values, refreshed by Populate).
+        auto IsChosen=[this](FName Option){return TFunction<bool()>([this,Option](){return ChosenOptions.Contains(Option);});};
+        auto AddSegment=[this,Tree,IsChosen](UHorizontalBox* Segments,FName Option,const FString& Caption,TFunction<void()> Action)
+        {Segments->AddChildToHorizontalBox(Choice(Tree,Caption,MoveTemp(Action),Option,IsChosen(Option)))->SetPadding(FMargin(8,0,0,0));};
+        auto MakeSwitch=[Tree,IsChosen](FName Option,TFunction<void()> Action){return Switch(Tree,Option,MoveTemp(Action),IsChosen(Option));};
+        auto SmallGhost=[Tree](const TCHAR* Caption,FName Option,TFunction<void()> Action)
+        {return LDPopup::Ghost(Tree,Caption,MoveTemp(Action),Option,1.f,ChoicePx,FMargin(22.f,8.f));};
 
         // Display: the draft rows, and the apply bar that stays in view below the page's own scroll.
         {
             UScrollBox* Scroll=nullptr;UVerticalBox* Content=NewPage(Scroll);
             auto* Page=Tree->ConstructWidget<UVerticalBox>();Page->AddChildToVerticalBox(Scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-            DisplayUnavailable=Text(Tree,TEXT(""),LabelSize,LDHUDStyle::TextWarning);DisplayUnavailable->SetVisibility(ESlateVisibility::Collapsed);
-            Content->AddChildToVerticalBox(DisplayUnavailable)->SetPadding(FMargin(6,12));
+            DisplayUnavailable=MakeText(Tree,TEXT(""),NamePx,ProblemInk,LDUIFonts::ERole::Body,true);DisplayUnavailable->SetVisibility(ESlateVisibility::Collapsed);
+            Content->AddChildToVerticalBox(DisplayUnavailable)->SetPadding(FMargin(0,18,0,0));
             DisplayRows=Tree->ConstructWidget<UVerticalBox>();Content->AddChildToVerticalBox(DisplayRows);
+            AddSection(Tree,DisplayRows,TEXT("显示"));
             // Every draft edit is a new request, so an apply the instance refused may be tried again.
             auto* ModeSegs=Tree->ConstructWidget<UHorizontalBox>();
             for(const auto& Opt:WindowModes)
             {
                 const EWindowMode::Type Mode=Opt.Mode;
-                AddSegment(Tree,ModeSegs,Opt.Button,Opt.Name,[this,Mode]()
+                AddSegment(ModeSegs,Opt.Button,Opt.Name,[this,Mode]()
                 {
                     DisplayDraft.WindowMode=Mode;
                     if(Mode==EWindowMode::WindowedFullscreen)
@@ -358,40 +479,43 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
             for(const auto& Opt:FrameRateOptions)
             {
                 const float Limit=Opt.Value;
-                AddSegment(Tree,FpsSegs,Opt.Button,Opt.Label,[this,Limit](){DisplayDraft.FrameRateLimit=Limit;EditDisplayDraft();});
+                AddSegment(FpsSegs,Opt.Button,Opt.Label,[this,Limit](){DisplayDraft.FrameRateLimit=Limit;EditDisplayDraft();});
             }
             FrameRateNote=AddRow(Tree,DisplayRows,TEXT("帧率上限"),TEXT(""),FpsSegs);
             VSyncNote=AddRow(Tree,DisplayRows,TEXT("垂直同步"),VSyncHint,
-                Switch(Tree,TEXT("VSyncDraft"),[this](){DisplayDraft.bVSync=!DisplayDraft.bVSync;EditDisplayDraft();}));
+                MakeSwitch(TEXT("VSyncDraft"),[this](){DisplayDraft.bVSync=!DisplayDraft.bVSync;EditDisplayDraft();}));
             QualityNote=AddRow(Tree,DisplayRows,TEXT("画质"),QualityHint(DisplayDraft.Quality),Stepper(Tree,TEXT("QualityDraftLower"),TEXT("QualityDraftHigher"),
                 TEXT("QualityDraftValue"),[this](){StepQuality(-1);},[this](){StepQuality(1);}));
-            DisplayBar=Tree->ConstructWidget<UBorder>();DisplayBar->SetPadding(FMargin(18,10,10,10));
-            auto* Bar=Tree->ConstructWidget<UHorizontalBox>();DisplayBar->SetContent(Bar);
-            DisplayFeedback=Text(Tree,TEXT(""),NoteSize+1,LDHUDStyle::TextSecondary);
+            // The apply bar: what the draft changes (or the last display result), then retry save, revert and apply.
+            auto* BarColumn=Tree->ConstructWidget<UVerticalBox>();
+            BarColumn->AddChildToVerticalBox(LDPopup::Hairline(Tree,LDPopup::Divider));
+            auto* Bar=Tree->ConstructWidget<UHorizontalBox>();BarColumn->AddChildToVerticalBox(Bar)->SetPadding(FMargin(PageSide,14,PageSide,14));
+            DisplayFeedback=MakeText(Tree,TEXT(""),SmallPx,LDPopup::Sub,LDUIFonts::ERole::Body,true);
             auto* FeedbackSlot=Bar->AddChildToHorizontalBox(DisplayFeedback);FeedbackSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
             FeedbackSlot->SetVerticalAlignment(VAlign_Center);FeedbackSlot->SetPadding(FMargin(0,0,16,0));
-            auto BarButton=[Tree,Bar](const TCHAR* Label,FName Name,TFunction<void()> Action)
-            {auto* Placed=Bar->AddChildToHorizontalBox(MakeButton(Tree,Label,MoveTemp(Action),Name,ActionSize));Placed->SetVerticalAlignment(VAlign_Center);Placed->SetPadding(FMargin(8,0,0,0));};
-            BarButton(TEXT("重试保存"),TEXT("RetryDisplaySave"),[this]()
+            auto BarAction=[Bar](UWidget* Action){UHorizontalBoxSlot* Placed=Bar->AddChildToHorizontalBox(Action);Placed->SetVerticalAlignment(VAlign_Center);Placed->SetPadding(FMargin(12,0,0,0));};
+            BarAction(SmallGhost(TEXT("重试保存"),TEXT("RetryDisplaySave"),[this]()
             {
                 if(auto* Owner=SettingsInstance.Get())
                 {
                     SetDisplayMessage(Owner->RetryDisplaySave());SeenDisplayStatus=Owner->GetDisplaySettingsResult().Status;
                     AdoptVerifiedDisplay();PopulateDisplay();
                 }
-            });
-            BarButton(TEXT("撤销更改"),TEXT("RevertDisplayDraft"),[this]()
+            }));
+            BarAction(SmallGhost(TEXT("撤销更改"),TEXT("RevertDisplayDraft"),[this]()
             {
                 // A save that still failed keeps its own message beside its retry.
                 RefreshDisplayDraft();
-            });
-            BarButton(TEXT("应用"),TEXT("ApplyDisplayDraft"),[this](){ApplyDisplay();});
-            Page->AddChildToVerticalBox(DisplayBar)->SetPadding(FMargin(0,8,0,0));
+            }));
+            BarAction(LDPopup::Slab(Tree,TEXT("应用"),[this](){ApplyDisplay();},TEXT("ApplyDisplayDraft"),1.f,LDPopup::ESlab::Primary,20.f,FMargin(32.f,9.f)));
+            DisplayBar=BarColumn;
+            Page->AddChildToVerticalBox(BarColumn);
             AddPage(Page);
         }
         // Audio
         {
             UScrollBox* Scroll=nullptr;UVerticalBox* Content=NewPage(Scroll);
+            AddSection(Tree,Content,TEXT("音量"));
             // The five buses (AUDIO_AND_FEEL): one 0–100% slider each with its percentage beside it. Master scales the
             // other four. Releasing a slider (or a keyboard step) plays that bus's own sample; music and ambience are heard as
             // they play.
@@ -402,18 +526,34 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
                 {ELDAudioBus::Sfx,TEXT("SfxVolume"),TEXT("音效"),TEXT("")},
                 {ELDAudioBus::UI,TEXT("UiVolume"),TEXT("界面"),TEXT("")},
                 {ELDAudioBus::Ambience,TEXT("AmbienceVolume"),TEXT("环境"),TEXT("")}};
+            // The native slider keeps its input (drag, keys, capture begin/end) and draws nothing; the kit's thick slider is
+            // painted under it from its value. The invisible thumb keeps the kit thumb's width so both share one track.
+            FSlateBrush NoDraw;NoDraw.DrawAs=ESlateBrushDrawType::NoDrawType;
+            FSlateBrush NoThumb=NoDraw;NoThumb.ImageSize=FVector2D(14.,24.);
             for(const FBusRow& Bus:Rows)
             {
                 const int32 Index=int32(Bus.Bus);
                 auto* Slider=Tree->ConstructWidget<USlider>(USlider::StaticClass(),Bus.Widget);
                 Slider->SetMinValue(0);Slider->SetMaxValue(1);Slider->SetStepSize(.05f);Slider->IsFocusable=true;
-                Slider->SetSliderBarColor(LDBroadcast::Mute);Slider->SetSliderHandleColor(LDBroadcast::Orange);
-                FSliderStyle SliderStyle=Slider->GetWidgetStyle();SliderStyle.BarThickness=4;Slider->SetWidgetStyle(SliderStyle);
-                auto* Row=Tree->ConstructWidget<UHorizontalBox>();
-                auto* SliderBox=Tree->ConstructWidget<USizeBox>();SliderBox->SetWidthOverride(320);SliderBox->SetHeightOverride(32);SliderBox->SetContent(Slider);
-                Row->AddChildToHorizontalBox(SliderBox)->SetVerticalAlignment(VAlign_Center);
-                auto* Value=Text(Tree,TEXT(""),ValueSize,LDHUDStyle::TextPrimary);Value->SetAutoWrapText(false);
-                auto* ValueSlot=Row->AddChildToHorizontalBox(Value);ValueSlot->SetPadding(FMargin(16,0,0,0));ValueSlot->SetVerticalAlignment(VAlign_Center);
+                FSliderStyle SliderStyle=Slider->GetWidgetStyle();
+                SliderStyle.NormalBarImage=SliderStyle.HoveredBarImage=SliderStyle.DisabledBarImage=NoDraw;
+                SliderStyle.NormalThumbImage=SliderStyle.HoveredThumbImage=SliderStyle.DisabledThumbImage=NoThumb;
+                SliderStyle.BarThickness=8;Slider->SetWidgetStyle(SliderStyle);
+                TWeakObjectPtr<USlider> WeakSlider(Slider);
+                auto* Track=Tree->ConstructWidget<UOverlay>();
+                UOverlaySlot* PaintSlot=Track->AddChildToOverlay(PaintOnly(Tree,[WeakSlider](const LDUIPaint::FContext& P)
+                {
+                    if(!WeakSlider.IsValid()){return;}
+                    LDPopup::PaintSlider(P,P.Layer,Whole(P),WeakSlider->GetValue(),WeakSlider->IsHovered()||WeakSlider->HasKeyboardFocus());
+                }));
+                PaintSlot->SetHorizontalAlignment(HAlign_Fill);PaintSlot->SetVerticalAlignment(VAlign_Fill);
+                UOverlaySlot* InputSlot=Track->AddChildToOverlay(Slider);InputSlot->SetHorizontalAlignment(HAlign_Fill);InputSlot->SetVerticalAlignment(VAlign_Fill);
+                auto* Line=Tree->ConstructWidget<UHorizontalBox>();
+                auto* SliderBox=Tree->ConstructWidget<USizeBox>();SliderBox->SetWidthOverride(SliderWidth);SliderBox->SetHeightOverride(32);SliderBox->SetContent(Track);
+                Line->AddChildToHorizontalBox(SliderBox)->SetVerticalAlignment(VAlign_Center);
+                auto* Value=MakeText(Tree,TEXT(""),ValuePx,LDPopup::TextInk,LDUIFonts::ERole::Figure);Value->SetJustification(ETextJustify::Right);
+                auto* ValueBox=Tree->ConstructWidget<USizeBox>();ValueBox->SetWidthOverride(SliderValueWidth);ValueBox->SetContent(Value);
+                Line->AddChildToHorizontalBox(ValueBox)->SetVerticalAlignment(VAlign_Center);
                 BusSliders[Index]=Slider;BusValues[Index]=Value;
                 switch(Bus.Bus)
                 {
@@ -425,7 +565,7 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
                 }
                 Slider->OnMouseCaptureBegin.AddDynamic(this,&ULDControlsPanel::HandleVolumeMouseCaptureBegin);Slider->OnMouseCaptureEnd.AddDynamic(this,&ULDControlsPanel::HandleVolumeMouseCaptureEnd);
                 Slider->OnControllerCaptureBegin.AddDynamic(this,&ULDControlsPanel::HandleVolumeControllerCaptureBegin);Slider->OnControllerCaptureEnd.AddDynamic(this,&ULDControlsPanel::HandleVolumeControllerCaptureEnd);
-                AddRow(Tree,Content,Bus.Label,Bus.Note,Row);
+                AddRow(Tree,Content,Bus.Label,Bus.Note,Line);
             }
             AddPage(Scroll);
         }
@@ -435,18 +575,17 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
             AddSection(Tree,Content,TEXT("施法"));
             // Quick cast (on by default): < 0.18s tap casts immediately toward the pointer; >= 0.18s hold shows preview and casts on release.
             AddRow(Tree,Content,TEXT("快速施法"),TEXT("短按不足 0.18 秒立即施放；按住显示预览，松开施放"),
-                Switch(Tree,TEXT("ToggleQuickCast"),[this](){ChangePreference([](auto& S){S.bQuickCast=!S.bQuickCast;});}));
+                MakeSwitch(TEXT("ToggleQuickCast"),[this](){ChangePreference([](auto& S){S.bQuickCast=!S.bQuickCast;});}));
             // Auto attack after cast (on by default): a completed Q/W cast order continues with an ordinary attack order.
             AddRow(Tree,Content,TEXT("施法后自动攻击"),TEXT("对单位技能打其目标；地面/方向技能打施法前的目标"),
-                Switch(Tree,TEXT("ToggleAutoAttackAfterCast"),[this](){ChangePreference([](auto& S){S.bAutoAttackAfterCast=!S.bAutoAttackAfterCast;});}));
+                MakeSwitch(TEXT("ToggleAutoAttackAfterCast"),[this](){ChangePreference([](auto& S){S.bAutoAttackAfterCast=!S.bAutoAttackAfterCast;});}));
             AddSection(Tree,Content,TEXT("按键"));
             for(const FLDControlBinding& Binding:ULDControlSettings::Definitions())
             {
                 const FName Id=Binding.Action;
-                auto* Key=MakeButton(Tree,TEXT(""),[this,Id](){BeginCapture(Id);},Part(TEXT("Bind"),*Id.ToString()),ValueSize);
-                auto* KeyBox=Tree->ConstructWidget<USizeBox>();KeyBox->SetMinDesiredWidth(KeyWidth);KeyBox->SetContent(Key);
+                ULDCommandButton* Key=KeyCap(Tree,Part(TEXT("Bind"),*Id.ToString()),[this,Id](){BeginCapture(Id);},[this,Id](){return Capture==Id;});
                 BindingKeys.Add(Key);
-                BindingNotes.Add(AddRow(Tree,Content,Binding.Label,TEXT(""),KeyBox,true));
+                BindingNotes.Add(AddRow(Tree,Content,Binding.Label,TEXT(""),Key));
                 // The playtest mark is a development tool: its row is not offered in a shipping build.
                 if(UE_BUILD_SHIPPING&&Id==TEXT("Mark"))
                 {
@@ -460,18 +599,19 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
         // Camera
         {
             UScrollBox* Scroll=nullptr;UVerticalBox* Content=NewPage(Scroll);
+            AddSection(Tree,Content,TEXT("镜头"));
             auto* Distance=Tree->ConstructWidget<UHorizontalBox>();
-            ZoomValue=Text(Tree,TEXT(""),ValueSize,LDHUDStyle::TextPrimary);ZoomValue->SetAutoWrapText(false);
+            Distance->AddChildToHorizontalBox(SmallGhost(TEXT("采用推荐镜头"),TEXT("UseRecommendedCameraZoom"),
+                [this](){ChangePreference([](auto& S){S.UseRecommendedCameraZoom();});}))->SetVerticalAlignment(VAlign_Center);
+            ZoomValue=MakeText(Tree,TEXT(""),ValuePx,LDPopup::TextInk,LDUIFonts::ERole::Figure);ZoomValue->SetJustification(ETextJustify::Right);
             auto* ZoomBox=Tree->ConstructWidget<USizeBox>();ZoomBox->SetWidthOverride(ValueWidth);
             CastChecked<USizeBoxSlot>(ZoomBox->SetContent(ZoomValue))->SetVerticalAlignment(VAlign_Center);
             Distance->AddChildToHorizontalBox(ZoomBox)->SetVerticalAlignment(VAlign_Center);
-            Distance->AddChildToHorizontalBox(MakeButton(Tree,TEXT("采用推荐镜头"),[this](){ChangePreference([](auto& S){S.UseRecommendedCameraZoom();});},
-                TEXT("UseRecommendedCameraZoom"),ActionSize))->SetVerticalAlignment(VAlign_Center);
             AddRow(Tree,Content,TEXT("镜头距离"),FString::Printf(TEXT("推荐 %.1f 米"),LDCamera::DefaultArmLength/100.f),Distance);
             AddRow(Tree,Content,TEXT("边缘平移"),TEXT(""),
-                Switch(Tree,TEXT("ToggleEdgePan"),[this](){ChangePreference([](auto& S){S.bEdgePan=!S.bEdgePan;});}));
+                MakeSwitch(TEXT("ToggleEdgePan"),[this](){ChangePreference([](auto& S){S.bEdgePan=!S.bEdgePan;});}));
             FollowNote=AddRow(Tree,Content,TEXT("开局镜头跟随"),TEXT(""),
-                Switch(Tree,TEXT("ToggleStartFollow"),[this](){ChangePreference([](auto& S){S.bStartFollowing=!S.bStartFollowing;});}));
+                MakeSwitch(TEXT("ToggleStartFollow"),[this](){ChangePreference([](auto& S){S.bStartFollowing=!S.bStartFollowing;});}));
             AddRow(Tree,Content,TEXT("镜头平移速度"),TEXT(""),Stepper(Tree,TEXT("SlowerCameraPan"),TEXT("FasterCameraPan"),TEXT("CameraPanValue"),
                 [this](){ChangePreference([](auto& S){S.CameraPanCmPerSec=FMath::Max(S.CameraPanCmPerSec-PanStepCmPerSec,ULDControlSettings::MinCameraPanCmPerSec);});},
                 [this](){ChangePreference([](auto& S){S.CameraPanCmPerSec=FMath::Min(S.CameraPanCmPerSec+PanStepCmPerSec,ULDControlSettings::MaxCameraPanCmPerSec);});}));
@@ -482,97 +622,111 @@ TSharedRef<SWidget> ULDControlsPanel::RebuildWidget()
             UScrollBox* Scroll=nullptr;UVerticalBox* Content=NewPage(Scroll);
             AddSection(Tree,Content,TEXT("战斗反馈"));
             auto* EffectsScale=Tree->ConstructWidget<UHorizontalBox>();
-            AddSegment(Tree,EffectsScale,TEXT("CombatEffectsFull"),TEXT("标准"),[this](){ChangePreference([](auto& S){S.bReduceCombatEffects=false;});});
-            AddSegment(Tree,EffectsScale,TEXT("CombatEffectsReduced"),TEXT("降低"),[this](){ChangePreference([](auto& S){S.bReduceCombatEffects=true;});});
+            AddSegment(EffectsScale,TEXT("CombatEffectsFull"),TEXT("标准"),[this](){ChangePreference([](auto& S){S.bReduceCombatEffects=false;});});
+            AddSegment(EffectsScale,TEXT("CombatEffectsReduced"),TEXT("降低"),[this](){ChangePreference([](auto& S){S.bReduceCombatEffects=true;});});
             AddRow(Tree,Content,TEXT("战斗特效强度"),TEXT("只减闪光、火花和施法光效"),EffectsScale);
             AddRow(Tree,Content,TEXT("镜头震动"),TEXT(""),
-                Switch(Tree,TEXT("ToggleCameraShake"),[this](){ChangePreference([](auto& S){S.bCameraShake=!S.bCameraShake;});}));
+                MakeSwitch(TEXT("ToggleCameraShake"),[this](){ChangePreference([](auto& S){S.bCameraShake=!S.bCameraShake;});}));
             AddSection(Tree,Content,TEXT("界面"));
             auto* Sizes=Tree->ConstructWidget<UHorizontalBox>();
-            AddSegment(Tree,Sizes,TEXT("TextScale100"),TEXT("100%"),[this](){ChangePreference([](auto& S){S.TextScale=1;});});
-            AddSegment(Tree,Sizes,TEXT("TextScale125"),TEXT("125%"),[this](){ChangePreference([](auto& S){S.TextScale=1.25f;});});
+            AddSegment(Sizes,TEXT("TextScale100"),TEXT("100%"),[this](){ChangePreference([](auto& S){S.TextScale=1;});});
+            AddSegment(Sizes,TEXT("TextScale125"),TEXT("125%"),[this](){ChangePreference([](auto& S){S.TextScale=1.25f;});});
             AddRow(Tree,Content,TEXT("文字大小"),TEXT(""),Sizes);
             auto* Orientation=Tree->ConstructWidget<UHorizontalBox>();
             for(const ELDMinimapOrientation Option:Orientations)
             {
-                AddSegment(Tree,Orientation,OrientationButton(Option),ULDControlSettings::MinimapOrientationLabel(Option),
+                AddSegment(Orientation,OrientationButton(Option),ULDControlSettings::MinimapOrientationLabel(Option),
                     [this,Option](){ChangePreference([Option](auto& S){S.MinimapOrientation=Option;});});
             }
             AddRow(Tree,Content,TEXT("小地图朝向"),TEXT(""),Orientation);
             AddRow(Tree,Content,TEXT("色盲友好血条（红绿色弱）"),TEXT("己方蓝、敌方橙"),
-                Switch(Tree,TEXT("ToggleColorblind"),[this](){ChangePreference([](auto& S){S.bColorblindMode=!S.bColorblindMode;});}));
+                MakeSwitch(TEXT("ToggleColorblind"),[this](){ChangePreference([](auto& S){S.bColorblindMode=!S.bColorblindMode;});}));
             AddRow(Tree,Content,TEXT("首局引导"),TEXT(""),
-                MakeButton(Tree,TEXT("重置首局引导"),[this]()
+                SmallGhost(TEXT("重置首局引导"),TEXT("ResetFirstMatchGuide"),[this]()
                 {
                     LDFirstMatchGuide::Reset();
                     SetFeedback(TEXT("下一局再提示一次"),false);
-                },TEXT("ResetFirstMatchGuide"),ActionSize));
+                }));
             AddSection(Tree,Content,TEXT("诊断"));
             AddRow(Tree,Content,TEXT("网络诊断"),TEXT(""),
-                Switch(Tree,TEXT("ToggleNetworkDiagnostics"),[this](){ChangePreference([](auto& S){S.bShowNetworkDiagnostics=!S.bShowNetworkDiagnostics;});}));
+                MakeSwitch(TEXT("ToggleNetworkDiagnostics"),[this](){ChangePreference([](auto& S){S.bShowNetworkDiagnostics=!S.bShowNetworkDiagnostics;});}));
             AddRow(Tree,Content,TEXT("FPS 显示"),TEXT(""),
-                Switch(Tree,TEXT("ToggleFPS"),[this](){ChangePreference([](auto& S){S.bShowFPS=!S.bShowFPS;});}));
+                MakeSwitch(TEXT("ToggleFPS"),[this](){ChangePreference([](auto& S){S.bShowFPS=!S.bShowFPS;});}));
             // Off in every new world and never saved; only a match world has the HUD that draws it.
             ArtPerformanceRow=RowOf(AddRow(Tree,Content,TEXT("美术性能检测"),
                 TEXT("编辑器里是整个进程的总量，GPU 粒子读数有延迟；不保存"),
-                Switch(Tree,TEXT("ToggleArtPerformance"),[this](){ToggleArtPerformance();})));
+                MakeSwitch(TEXT("ToggleArtPerformance"),[this](){ToggleArtPerformance();})));
             AddPage(Scroll);
         }
-        // Effects: one stepper per hit-feel tunable, grouped by its section; a change shows on the next hit.
+        // Effects: one stepper per hit-feel tunable, grouped by its section; a change shows on the next hit. These values are
+        // never saved, which the page states once in a quiet line.
         {
             UScrollBox* Scroll=nullptr;UVerticalBox* Content=NewPage(Scroll);
+            Content->AddChildToVerticalBox(MakeText(Tree,TEXT("只在本次运行有效"),SmallPx,LDPopup::Sub,LDUIFonts::ERole::Body,false,TEXT("EffectsNote")))
+                ->SetPadding(FMargin(0,18,0,0));
             const TConstArrayView<LDHitFeel::FField> Fields=LDHitFeel::Fields();
             const TCHAR* Section=nullptr;
             for(int32 Field=0;Field<Fields.Num();++Field)
             {
                 if(!Section||FCString::Strcmp(Section,Fields[Field].Section)!=0){Section=Fields[Field].Section;AddSection(Tree,Content,Section);}
                 AddRow(Tree,Content,Fields[Field].Label,TEXT(""),Stepper(Tree,EffectPart(Field,TEXT("Lower")),EffectPart(Field,TEXT("Higher")),
-                    EffectPart(Field,TEXT("Value")),[this,Field](){StepEffect(Field,-1);},[this,Field](){StepEffect(Field,1);}),true);
+                    EffectPart(Field,TEXT("Value")),[this,Field](){StepEffect(Field,-1);},[this,Field](){StepEffect(Field,1);}));
             }
             AddPage(Scroll);
         }
 
-        // Confirmations open right above the footer buttons that ask for them.
-        auto* Card=Tree->ConstructWidget<UBorder>();Card->SetBrush(Face(CardFill,ChosenEdge));Card->SetPadding(FMargin(20,14));
-        Card->SetVisibility(ESlateVisibility::Collapsed);ConfirmCard=Card;
-        auto* CardRows=Tree->ConstructWidget<UVerticalBox>();Card->SetContent(CardRows);
-        ResetRows=ChildRows(Tree,TEXT(""),&ResetPrompt);CardRows->AddChildToVerticalBox(ResetRows);
-        AddChoice(Tree,ResetRows,TEXT("恢复默认"),TEXT("ConfirmLocalReset"),[this](){ConfirmResetDefaults();});
-        AddChoice(Tree,ResetRows,TEXT("取消"),TEXT("KeepLocalPreferences"),[this](){ShowChild(EChildConfirmation::None);});
-        RecoveryRows=ChildRows(Tree,TEXT("用当前生效的名称、按键、镜头、文字、小地图、诊断、战斗反馈与音量偏好替换无法读取或不兼容的设置文件？确认前旧文件保持不变。"));
-        CardRows->AddChildToVerticalBox(RecoveryRows);
-        AddChoice(Tree,RecoveryRows,TEXT("替换设置文件"),TEXT("ConfirmRecovery"),[this]()
-        {
-            ShowChild(EChildConfirmation::None);
-            if(auto* Instance=SettingsInstance.Get()){const auto Result=Instance->ConfirmLocalSettingsRecovery();SetFeedback(Result.Message,!Result.IsSaved());}
-            Populate();
-        });
-        AddChoice(Tree,RecoveryRows,TEXT("保持文件不变"),TEXT("KeepSettingsFile"),[this](){ShowChild(EChildConfirmation::None);});
-        CloseRows=ChildRows(Tree,CloseDraftText,&CloseDraftPrompt);CardRows->AddChildToVerticalBox(CloseRows);
-        AddChoice(Tree,CloseRows,TEXT("应用并返回"),TEXT("ApplyDisplayAndReturn"),[this](){ApplyDisplayAndReturn();});
-        AddChoice(Tree,CloseRows,TEXT("放弃更改并返回"),TEXT("DiscardDisplayDraft"),[this](){ForceClose();});
-        AddChoice(Tree,CloseRows,TEXT("继续编辑"),TEXT("ContinueEditing"),[this](){ShowChild(EChildConfirmation::None);});
-        TrialRows=ChildRows(Tree,TEXT(""),&TrialPrompt);CardRows->AddChildToVerticalBox(TrialRows);
-        AddChoice(Tree,TrialRows,TEXT("保留"),TEXT("KeepDisplayChange"),[this](){KeepDisplayTrial();});
-        AddChoice(Tree,TrialRows,TEXT("恢复"),TEXT("RevertDisplayChange"),[this](){RevertDisplayTrial();});
-        Main->AddChildToVerticalBox(Card)->SetPadding(FMargin(0,12,0,0));
+        // Foot: restore this page's defaults on the left, 完成 (what Back did: apply-or-close) on the right.
+        Dialog.FootLeft->AddChildToHorizontalBox(LDPopup::Ghost(Tree,TEXT("恢复本页默认"),[this](){AskReset();},TEXT("ResetCategoryDefaults"),1.f));
+        Dialog.FootRight->AddChildToHorizontalBox(LDPopup::Slab(Tree,TEXT("完成"),[this](){Close();},TEXT("Close"),1.f));
 
-        Main->AddChildToVerticalBox(Strip(Tree,1,HairlineColor))->SetPadding(FMargin(0,12,0,0));
-        auto* Footer=Tree->ConstructWidget<UHorizontalBox>();Main->AddChildToVerticalBox(Footer)->SetPadding(FMargin(0,14,0,0));
-        auto FooterButton=[Tree,Footer](const TCHAR* Label,FName Name,TFunction<void()> Action,const FMargin& Spacing)
-        {auto* Placed=Footer->AddChildToHorizontalBox(MakeButton(Tree,Label,MoveTemp(Action),Name,ActionSize));Placed->SetVerticalAlignment(VAlign_Center);Placed->SetPadding(Spacing);};
-        FooterButton(TEXT("恢复本页默认"),TEXT("ResetCategoryDefaults"),[this](){AskReset();},FMargin(0));
-        Feedback=Text(Tree,TEXT(""),NoteSize,LDHUDStyle::TextSecondary);
-        auto* FeedbackSlot=Footer->AddChildToHorizontalBox(Feedback);FeedbackSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        FeedbackSlot->SetVerticalAlignment(VAlign_Center);FeedbackSlot->SetPadding(FMargin(18,0));
-        FooterButton(TEXT("立即保存"),TEXT("RetryLocalSave"),[this]()
+        // Child confirmations: kit dialogs at the confirmation width over their own shade; the safe answer on the left, the
+        // primary on the right. Esc answers them as Back does (CloseChildConfirmation).
+        UBorder* ConfirmShade=LDPopup::ShadeLayer(Tree,.5f);ConfirmShade->SetVisibility(ESlateVisibility::Collapsed);
+        auto* ConfirmStack=Tree->ConstructWidget<UOverlay>();ConfirmShade->SetContent(ConfirmStack);
+        ConfirmLayer=ConfirmShade;AddLayer(ConfirmShade);
+        auto MakeConfirm=[Tree,ConfirmStack](const TCHAR* Heading,const FString& Prompt,TObjectPtr<UTextBlock>* OutPrompt)
         {
-            if(auto* Instance=SettingsInstance.Get()){const auto Result=Instance->FlushLocalSettings(true);SetFeedback(Result.Message,!Result.IsSaved());}
-            Populate();
-        },FMargin(0,0,8,0));
-        FooterButton(TEXT("恢复设置文件"),TEXT("RecoverLocalSettings"),[this](){ShowRecoveryConfirmation();},FMargin(0,0,8,0));
-        FooterButton(TEXT("返回"),TEXT("Close"),[this](){Close();},FMargin(0));
-        RestStyle=Find(Tree,TEXT("Close"))->GetStyle();
+            LDPopup::FFrameArgs ConfirmArgs;ConfirmArgs.Title=Heading;ConfirmArgs.Width=LDPopup::ConfirmWidth;ConfirmArgs.TitlePx=30.f;
+            LDPopup::FFrame Out=LDPopup::Frame(Tree,ConfirmArgs,1.f);
+            UTextBlock* Words=MakeText(Tree,Prompt,19.f,LDPopup::Soft,LDUIFonts::ERole::Body,true);
+            Out.Body->AddChildToVerticalBox(Words)->SetPadding(FMargin(0,2,0,0));
+            if(OutPrompt){*OutPrompt=Words;}
+            UOverlaySlot* Placed=ConfirmStack->AddChildToOverlay(Out.Root);Placed->SetHorizontalAlignment(HAlign_Center);Placed->SetVerticalAlignment(VAlign_Center);
+            Out.Root->SetVisibility(ESlateVisibility::Collapsed);
+            return Out;
+        };
+        auto AddCancel=[Tree](const LDPopup::FFrame& On,const TCHAR* Caption,FName Option,TFunction<void()> Action)
+        {On.FootLeft->AddChildToHorizontalBox(LDPopup::Ghost(Tree,Caption,MoveTemp(Action),Option,1.f))->SetPadding(FMargin(0,0,14,0));};
+        auto AddPrimary=[Tree](const LDPopup::FFrame& On,const TCHAR* Caption,FName Option,TFunction<void()> Action)
+        {On.FootRight->AddChildToHorizontalBox(LDPopup::Slab(Tree,Caption,MoveTemp(Action),Option,1.f));};
+        {
+            const LDPopup::FFrame ResetDialog=MakeConfirm(TEXT("恢复默认值？"),TEXT(""),&ResetPrompt);ResetRows=ResetDialog.Root;
+            AddCancel(ResetDialog,TEXT("取消"),TEXT("KeepLocalPreferences"),[this](){ShowChild(EChildConfirmation::None);});
+            AddPrimary(ResetDialog,TEXT("恢复默认"),TEXT("ConfirmLocalReset"),[this](){ConfirmResetDefaults();});
+        }
+        {
+            const LDPopup::FFrame RecoveryDialog=MakeConfirm(TEXT("替换设置文件？"),
+                TEXT("用当前生效的名称、按键、镜头、文字、小地图、诊断、战斗反馈与音量偏好替换无法读取或不兼容的设置文件？确认前旧文件保持不变。"),nullptr);
+            RecoveryRows=RecoveryDialog.Root;
+            AddCancel(RecoveryDialog,TEXT("保持文件不变"),TEXT("KeepSettingsFile"),[this](){ShowChild(EChildConfirmation::None);});
+            AddPrimary(RecoveryDialog,TEXT("替换设置文件"),TEXT("ConfirmRecovery"),[this]()
+            {
+                ShowChild(EChildConfirmation::None);
+                if(auto* Instance=SettingsInstance.Get()){const auto Result=Instance->ConfirmLocalSettingsRecovery();SetFeedback(Result.Message,!Result.IsSaved());}
+                Populate();
+            });
+        }
+        {
+            const LDPopup::FFrame DraftDialog=MakeConfirm(TEXT("画面更改尚未应用"),CloseDraftText,&CloseDraftPrompt);CloseRows=DraftDialog.Root;
+            AddCancel(DraftDialog,TEXT("继续编辑"),TEXT("ContinueEditing"),[this](){ShowChild(EChildConfirmation::None);});
+            AddCancel(DraftDialog,TEXT("放弃更改并返回"),TEXT("DiscardDisplayDraft"),[this](){ForceClose();});
+            AddPrimary(DraftDialog,TEXT("应用并返回"),TEXT("ApplyDisplayAndReturn"),[this](){ApplyDisplayAndReturn();});
+        }
+        {
+            const LDPopup::FFrame TrialDialog=MakeConfirm(TEXT("保留新的画面设置？"),TEXT(""),&TrialPrompt);TrialRows=TrialDialog.Root;
+            AddCancel(TrialDialog,TEXT("恢复"),TEXT("RevertDisplayChange"),[this](){RevertDisplayTrial();});
+            AddPrimary(TrialDialog,TEXT("保留"),TEXT("KeepDisplayChange"),[this](){KeepDisplayTrial();});
+        }
         ShowCategory(Category);
     }
     Populate();return Super::RebuildWidget();
@@ -591,10 +745,7 @@ void ULDControlsPanel::ShowCategory(ECategory Next)
     {
         const bool bShown=Index==int32(Next);
         Show(Pages[Index],bShown);
-        auto* Tab=Find(WidgetTree,Categories[Index].Tab);
-        auto Style=Tab->GetStyle();Style.Normal=bShown?Face(TabChosen,FLinearColor::Transparent):Face(FLinearColor::Transparent,FLinearColor::Transparent);Tab->SetStyle(Style);
-        Caption(Tab)->SetColorAndOpacity(bShown?LDHUDStyle::TextPrimary:LDHUDStyle::TextSecondary);
-        CastChecked<UBorder>(WidgetTree->FindWidget(Part(Categories[Index].Tab,TEXT("Line"))))->SetBrushColor(bShown?LDBroadcast::Orange:FLinearColor::Transparent);
+        if(RailTabs.IsValidIndex(Index)){LDPopup::RefreshRailTab(RailTabs[Index],bShown,24.f,AppliedTextScale);}
     }
     if(!bFeedbackProblem){ShowPageHint();}
     PopulateFooter();
@@ -602,15 +753,18 @@ void ULDControlsPanel::ShowCategory(ECategory Next)
 
 void ULDControlsPanel::ShowPageHint()
 {
-    // Only the effects page differs from the rest in a way the page does not show: its values are never saved.
-    SetFeedback(Category==ECategory::Effects?TEXT("只在本次运行有效"):TEXT(""),false);
+    // A page switch clears a plain result; the effects page states its own note (never saved) on the page itself.
+    SetFeedback(FString(),false);
 }
 
 void ULDControlsPanel::SetFeedback(const FString& Message,bool bProblem)
 {
     if(!Feedback){return;}
-    bFeedbackProblem=bProblem;bFeedbackFromDisplay=false;Feedback->SetText(FText::FromString(Message));
-    Feedback->SetColorAndOpacity(bProblem?LDHUDStyle::TextWarning:LDHUDStyle::TextSecondary);
+    bFeedbackProblem=bProblem;bFeedbackFromDisplay=false;FeedbackMessage=Message;
+    // A result shows for a few seconds in the title bar's storage button (or alone in its place); the button's own state and
+    // its tip carry anything that still needs an answer.
+    FeedbackUntil=Message.IsEmpty()?0.:FPlatformTime::Seconds()+(bProblem?ProblemSeconds:ResultSeconds);
+    PopulateFooter();
 }
 
 void ULDControlsPanel::Populate()
@@ -630,36 +784,49 @@ void ULDControlsPanel::Populate()
     PopulateFooter();
 }
 
+void ULDControlsPanel::MarkChosen(FName Option,bool bChosen)
+{
+    if(bChosen){ChosenOptions.Add(Option);}else{ChosenOptions.Remove(Option);}
+    SetInk(Find(WidgetTree,Option),bChosen?LDPopup::SlabInk:LDPopup::GhostInk);
+}
+
+void ULDControlsPanel::SetSwitch(FName Option,bool bOn)
+{
+    if(bOn){ChosenOptions.Add(Option);}else{ChosenOptions.Remove(Option);}
+    auto* State=CastChecked<UTextBlock>(WidgetTree->FindWidget(Part(Option,TEXT("State"))));
+    State->SetText(FText::FromString(OnOff(bOn)));State->SetColorAndOpacity(FSlateColor(bOn?LDPopup::TextInk:LDPopup::Sub));
+}
+
 void ULDControlsPanel::PopulatePreferences()
 {
     const auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(!PC||!PC->Controls){return;}
     const auto& Applied=*PC->Controls;
-    SetSwitch(WidgetTree,TEXT("ToggleQuickCast"),Applied.GetQuickCast());
-    SetSwitch(WidgetTree,TEXT("ToggleAutoAttackAfterCast"),Applied.GetAutoAttackAfterCast());
-    SetSwitch(WidgetTree,TEXT("ToggleEdgePan"),Applied.bEdgePan);
-    SetSwitch(WidgetTree,TEXT("ToggleStartFollow"),Applied.bStartFollowing);
-    SetSwitch(WidgetTree,TEXT("ToggleNetworkDiagnostics"),Applied.bShowNetworkDiagnostics);
-    SetSwitch(WidgetTree,TEXT("ToggleFPS"),Applied.bShowFPS);
-    SetSwitch(WidgetTree,TEXT("ToggleArtPerformance"),bArtPerformance);
+    SetSwitch(TEXT("ToggleQuickCast"),Applied.GetQuickCast());
+    SetSwitch(TEXT("ToggleAutoAttackAfterCast"),Applied.GetAutoAttackAfterCast());
+    SetSwitch(TEXT("ToggleEdgePan"),Applied.bEdgePan);
+    SetSwitch(TEXT("ToggleStartFollow"),Applied.bStartFollowing);
+    SetSwitch(TEXT("ToggleNetworkDiagnostics"),Applied.bShowNetworkDiagnostics);
+    SetSwitch(TEXT("ToggleFPS"),Applied.bShowFPS);
+    SetSwitch(TEXT("ToggleArtPerformance"),bArtPerformance);
     // A development diagnostic: never in a shipping build.
     if(ArtPerformanceRow){Show(ArtPerformanceRow,!UE_BUILD_SHIPPING&&PC->HUDUI&&!PC->HUDUI->IsFrozenForTeardown());}
-    SetSwitch(WidgetTree,TEXT("ToggleCameraShake"),Applied.bCameraShake);
-    SetSwitch(WidgetTree,TEXT("ToggleColorblind"),Applied.bColorblindMode);
+    SetSwitch(TEXT("ToggleCameraShake"),Applied.bCameraShake);
+    SetSwitch(TEXT("ToggleColorblind"),Applied.bColorblindMode);
     for(int32 Bus=0;Bus<int32(ELDAudioBus::Count);++Bus)
     {BusValues[Bus]->SetText(FText::FromString(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(100*Applied.BusVolume(ELDAudioBus(Bus))))));}
     ZoomValue->SetText(FText::FromString(FString::Printf(TEXT("%.1f 米"),Applied.Zoom/100.f)));
     Find(WidgetTree,TEXT("UseRecommendedCameraZoom"))->SetIsEnabled(Applied.Zoom!=LDCamera::DefaultArmLength);
-    SetNote(FollowNote,FString::Printf(TEXT("对局中按 %s 切换"),*Applied.Label(TEXT("Follow"))),LDHUDStyle::TextSecondary);
+    SetNote(FollowNote,FString::Printf(TEXT("对局中按 %s 切换"),*Applied.Label(TEXT("Follow"))),NoteInk);
     const float Pan=Applied.GetCameraPanCmPerSec();
     SetStepper(WidgetTree,TEXT("SlowerCameraPan"),TEXT("FasterCameraPan"),TEXT("CameraPanValue"),FString::Printf(TEXT("%.0f 米/秒"),Pan/100.f),
         Pan>ULDControlSettings::MinCameraPanCmPerSec,Pan<ULDControlSettings::MaxCameraPanCmPerSec);
-    MarkChosen(Find(WidgetTree,TEXT("TextScale100")),Applied.TextScale<=1,RestStyle);
-    MarkChosen(Find(WidgetTree,TEXT("TextScale125")),Applied.TextScale>1,RestStyle);
+    MarkChosen(TEXT("TextScale100"),Applied.TextScale<=1);
+    MarkChosen(TEXT("TextScale125"),Applied.TextScale>1);
     for(const ELDMinimapOrientation Option:Orientations)
-    {MarkChosen(Find(WidgetTree,OrientationButton(Option)),Option==Applied.GetMinimapOrientation(),RestStyle);}
-    MarkChosen(Find(WidgetTree,TEXT("CombatEffectsFull")),!Applied.bReduceCombatEffects,RestStyle);
-    MarkChosen(Find(WidgetTree,TEXT("CombatEffectsReduced")),Applied.bReduceCombatEffects,RestStyle);
+    {MarkChosen(OrientationButton(Option),Option==Applied.GetMinimapOrientation());}
+    MarkChosen(TEXT("CombatEffectsFull"),!Applied.bReduceCombatEffects);
+    MarkChosen(TEXT("CombatEffectsReduced"),Applied.bReduceCombatEffects);
 }
 
 void ULDControlsPanel::PopulateEffects()
@@ -689,19 +856,19 @@ void ULDControlsPanel::PopulateBindings()
     {
         const FName Id=Definitions[Index].Action;
         const bool bCapturing=Capture==Id,bReserved=Id==TEXT("Back");
-        UButton* Key=BindingKeys[Index];
-        Caption(Key)->SetText(FText::FromString(bCapturing?FString(TEXT("按下新键…")):Applied.Label(Id)));
-        MarkChosen(Key,bCapturing,RestStyle);
+        ULDCommandButton* Key=BindingKeys[Index];
+        LDPopup::CaptionOf(Key)->SetText(FText::FromString(bCapturing?FString(TEXT("按下新键…")):Applied.Label(Id)));
+        SetInk(Key,bCapturing?LDPopup::SlabInk:LDPopup::Soft);
         Key->SetIsEnabled(!bReserved);
         // The row being captured, or the one that just ended a capture, states the result in place.
         if(bCapturing)
         {
             SetNote(BindingNotes[Index],bCaptureProblem?CaptureResult:FString(),
-                bCaptureProblem?LDHUDStyle::TextWarning:LDHUDStyle::TextAccent);
+                bCaptureProblem?ProblemInk:ChangedInk);
         }
         else if(Id==LastCapture&&!CaptureResult.IsEmpty())
-        {SetNote(BindingNotes[Index],CaptureResult,bCaptureProblem?LDHUDStyle::TextWarning:LDHUDStyle::TextSecondary);}
-        else{SetNote(BindingNotes[Index],bReserved?FString(TEXT("Esc 保留给返回与取消，不能更改。")):FString(),LDHUDStyle::TextSecondary);}
+        {SetNote(BindingNotes[Index],CaptureResult,bCaptureProblem?ProblemInk:NoteInk);}
+        else{SetNote(BindingNotes[Index],bReserved?FString(TEXT("Esc 保留给返回与取消，不能更改。")):FString(),NoteInk);}
     }
 }
 
@@ -720,8 +887,26 @@ void ULDControlsPanel::PopulateFooter()
 {
     if(!Feedback){return;}
     FooterActions(bShownRetrySave,bShownRecover);
-    Show(Find(WidgetTree,TEXT("RetryLocalSave")),bShownRetrySave);
-    Show(Find(WidgetTree,TEXT("RecoverLocalSettings")),bShownRecover);
+    // The title bar's storage button: shown only while storage needs an answer (a save to retry, a file to recover); a
+    // result shows briefly in its place, or alone while storage is fine. Its tip names the full storage state.
+    const bool bResult=!FeedbackMessage.IsEmpty()&&FPlatformTime::Seconds()<FeedbackUntil;
+    const FString StorageTip=SettingsInstance.Get()?SettingsInstance->GetLocalSettingsMessage():FString();
+    const auto ShowChip=[this,bResult,&StorageTip](FName Name,bool bShown,const TCHAR* Rest)
+    {
+        UButton* Button=Find(WidgetTree,Name);
+        Show(Button,bShown);
+        UTextBlock* Words=LDPopup::CaptionOf(Cast<ULDCommandButton>(Button));
+        const FString Shown=bResult?FeedbackMessage:FString(Rest);
+        if(Words&&!Words->GetText().ToString().Equals(Shown,ESearchCase::CaseSensitive)){Words->SetText(FText::FromString(Shown));}
+        if(Words){Words->SetColorAndOpacity(FSlateColor(bResult&&bFeedbackProblem?ProblemInk:LDPopup::Sub));}
+        if(!Button->GetToolTipText().ToString().Equals(StorageTip,ESearchCase::CaseSensitive)){Button->SetToolTipText(FText::FromString(StorageTip));}
+    };
+    ShowChip(TEXT("RetryLocalSave"),bShownRetrySave,TEXT("设置未保存 · 立即保存"));
+    ShowChip(TEXT("RecoverLocalSettings"),bShownRecover,TEXT("仅本次运行有效 · 恢复设置文件"));
+    const FString Alone=bResult&&!bShownRetrySave&&!bShownRecover?FeedbackMessage:FString();
+    if(!Feedback->GetText().ToString().Equals(Alone,ESearchCase::CaseSensitive)){Feedback->SetText(FText::FromString(Alone));}
+    Feedback->SetColorAndOpacity(FSlateColor(bFeedbackProblem?ProblemInk:LDPopup::Sub));
+    Show(FeedbackChip,!Alone.IsEmpty(),ESlateVisibility::HitTestInvisible);
     // A reset that cannot run says why under the pointer.
     const FString ResetWhy=Category==ECategory::Effects?(LDHitFeel::IsAllDefault()?TEXT("本页已经是默认值"):TEXT(""))
         :!SettingsInstance.Get()?TEXT("本地设置不可用")
@@ -778,13 +963,13 @@ void ULDControlsPanel::ShowChild(EChildConfirmation Which)
 {
     // Showing or dismissing a child confirmation never applies or discards a value; the close prompt starts from its own text.
     if(!CloseRows){Child=Which;return;}
-    if(Which==EChildConfirmation::None&&bOpen&&ConfirmCard->HasFocusedDescendants()){SetKeyboardFocus();}
+    if(Which==EChildConfirmation::None&&bOpen&&ConfirmLayer->HasFocusedDescendants()){SetKeyboardFocus();}
     Child=Which;
     auto Toggle=[Which](UWidget* Box,EChildConfirmation Kind){Show(Box,Which==Kind);};
     CloseDraftPrompt->SetText(FText::FromString(CloseDraftText));
     Toggle(ResetRows,EChildConfirmation::LocalReset);Toggle(RecoveryRows,EChildConfirmation::Recovery);Toggle(CloseRows,EChildConfirmation::CloseDraft);
     Toggle(TrialRows,EChildConfirmation::DisplayTrial);
-    Show(ConfirmCard,Which!=EChildConfirmation::None);
+    Show(ConfirmLayer,Which!=EChildConfirmation::None);
     // The safe answer takes keyboard focus once the card is arranged: keep for a reset or a recovery, apply for the close
     // prompt while the draft can still be applied.
     PendingFocus=Which==EChildConfirmation::LocalReset?FName(TEXT("KeepLocalPreferences"))
@@ -969,17 +1154,17 @@ void ULDControlsPanel::PopulateDisplay()
     const bool CanApply=Available&&bDisplayDraftDirty&&!bDisplayDraftRejected;
     Find(WidgetTree,TEXT("ApplyDisplayAndReturn"))->SetIsEnabled(CanApply);
     // The display tab carries a marker while its page holds changes that are not applied yet.
-    Caption(Find(WidgetTree,Categories[int32(ECategory::Display)].Tab))->SetText(FText::FromString(
+    LDPopup::CaptionOf(RailTabs[int32(ECategory::Display)])->SetText(FText::FromString(
         Available&&bDisplayDraftDirty?FString(TEXT("画面 ●")):FString(Categories[int32(ECategory::Display)].Title)));
     Show(DisplayRows,Available);Show(DisplayBar,Available);
-    SetNote(DisplayUnavailable,Available?FString():DisplayMessage,LDHUDStyle::TextWarning);
+    SetNote(DisplayUnavailable,Available?FString():DisplayMessage,ProblemInk);
     PopulateFooter();
     if(!Available){return;}
     const bool bUnresolved=DisplayApplyUnresolved();
     RebuildResolutionChoices();
     for(const auto& Opt:WindowModes)
     {
-        MarkChosen(Find(WidgetTree,Opt.Button),DisplayDraft.WindowMode==Opt.Mode,RestStyle);
+        MarkChosen(Opt.Button,DisplayDraft.WindowMode==Opt.Mode);
     }
     const bool bBorderless=DisplayDraft.WindowMode==EWindowMode::WindowedFullscreen;
     const int32 ResIdx=SupportedResolutions.IndexOfByKey(DisplayDraft.Resolution);
@@ -990,9 +1175,9 @@ void ULDControlsPanel::PopulateDisplay()
     {
         const bool bMatch=(Opt.Value<=0.f&&DisplayDraft.FrameRateLimit<=0.f)
             ||(Opt.Value>0.f&&FMath::IsNearlyEqual(DisplayDraft.FrameRateLimit,Opt.Value,.5f));
-        MarkChosen(Find(WidgetTree,Opt.Button),bMatch,RestStyle);
+        MarkChosen(Opt.Button,bMatch);
     }
-    SetSwitch(WidgetTree,TEXT("VSyncDraft"),DisplayDraft.bVSync);
+    SetSwitch(TEXT("VSyncDraft"),DisplayDraft.bVSync);
     const int32 Level=DisplayDraft.Quality.GetSingleQualityLevel();
     SetStepper(WidgetTree,TEXT("QualityDraftLower"),TEXT("QualityDraftHigher"),TEXT("QualityDraftValue"),QualityName(DisplayDraft.Quality),
         Level!=0,Level<QualityLevels-1);
@@ -1003,24 +1188,24 @@ void ULDControlsPanel::PopulateDisplay()
     const bool bQualityChanged=!(AppliedDisplay.Quality==DisplayDraft.Quality);
     SetNote(WindowModeNote,bModeChanged?FString::Printf(TEXT("已更改，尚未应用（当前生效：%s）"),WindowModeName(AppliedDisplay.WindowMode))
         :FString(),
-        bModeChanged?LDHUDStyle::TextAccent:LDHUDStyle::TextSecondary);
+        bModeChanged?ChangedInk:NoteInk);
     SetNote(ResolutionNote,bResChanged?FString::Printf(TEXT("已更改，尚未应用（当前生效：%d × %d）"),AppliedDisplay.Resolution.X,AppliedDisplay.Resolution.Y)
         :FString(bBorderless?TEXT("无边框全屏固定用桌面分辨率"):TEXT("")),
-        bResChanged?LDHUDStyle::TextAccent:LDHUDStyle::TextSecondary);
+        bResChanged?ChangedInk:NoteInk);
     SetNote(FrameRateNote,bFpsChanged?FString::Printf(TEXT("已更改，尚未应用（当前生效：%s）"),*FrameRateLabel(AppliedDisplay.FrameRateLimit))
         :FString(),
-        bFpsChanged?LDHUDStyle::TextAccent:LDHUDStyle::TextSecondary);
+        bFpsChanged?ChangedInk:NoteInk);
     SetNote(VSyncNote,bVSyncChanged?FString::Printf(TEXT("已更改，尚未应用（当前生效：%s）"),OnOff(AppliedDisplay.bVSync)):FString(VSyncHint),
-        bVSyncChanged?LDHUDStyle::TextAccent:LDHUDStyle::TextSecondary);
+        bVSyncChanged?ChangedInk:NoteInk);
     const FString Hint=QualityHint(DisplayDraft.Quality);
     SetNote(QualityNote,bQualityChanged?FString::Printf(TEXT("已更改，尚未应用（当前生效：%s）%s%s"),*QualityName(AppliedDisplay.Quality),Hint.IsEmpty()?TEXT(""):TEXT("\n"),*Hint)
         :Hint,
-        bQualityChanged?LDHUDStyle::TextAccent:LDHUDStyle::TextSecondary);
-    auto* Apply=Find(WidgetTree,TEXT("ApplyDisplayDraft"));Apply->SetIsEnabled(CanApply);MarkChosen(Apply,CanApply,RestStyle);
+        bQualityChanged?ChangedInk:NoteInk);
+    Find(WidgetTree,TEXT("ApplyDisplayDraft"))->SetIsEnabled(CanApply);
     Find(WidgetTree,TEXT("RevertDisplayDraft"))->SetIsEnabled(bDisplayDraftDirty);
     Show(Find(WidgetTree,TEXT("RetryDisplaySave")),Instance->AreDisplaySettingsDirty());
-    FString Line;FLinearColor Color=LDHUDStyle::TextSecondary;
-    if(bDisplayDraftRejected){Line=DisplayMessage+TEXT("\n修改后才能再次应用；也可以撤销更改。");Color=LDHUDStyle::TextWarning;}
+    FString Line;FLinearColor Color=LDPopup::Sub;
+    if(bDisplayDraftRejected){Line=DisplayMessage+TEXT("\n修改后才能再次应用；也可以撤销更改。");Color=ProblemInk;}
     else if(bDisplayDraftDirty)
     {
         TArray<FString> Changes;
@@ -1031,11 +1216,10 @@ void ULDControlsPanel::PopulateDisplay()
         if(bQualityChanged){Changes.Add(FString::Printf(TEXT("画质 %s → %s"),*QualityName(AppliedDisplay.Quality),*QualityName(DisplayDraft.Quality)));}
         Line=Changes.IsEmpty()?FString(TEXT("有未应用的画面更改。")):TEXT("未应用：")+FString::Join(Changes,TEXT(" · "));
         if(bUnresolved){Line+=TEXT("\n上次应用没有完全生效，需要再次应用。");}
-        Color=LDHUDStyle::TextAccent;
+        Color=ChangedInk;
     }
-    else if(!DisplayMessage.IsEmpty()){Line=DisplayMessage;Color=bDisplayMessageProblem?LDHUDStyle::TextWarning:LDHUDStyle::TextSecondary;}
+    else if(!DisplayMessage.IsEmpty()){Line=DisplayMessage;Color=bDisplayMessageProblem?ProblemInk:LDPopup::Sub;}
     DisplayFeedback->SetText(FText::FromString(Line));DisplayFeedback->SetColorAndOpacity(Color);
-    DisplayBar->SetBrush(Face(bDisplayDraftDirty?BarPendingFill:BarFill,bDisplayDraftDirty?ChosenEdge:HairlineColor));
     // A display reset's failure in the footer is answered once the bar no longer reports a display problem.
     if(bFeedbackFromDisplay&&bFeedbackProblem&&!bDisplayMessageProblem&&!bDisplayDraftRejected){ShowPageHint();}
 }
@@ -1094,7 +1278,7 @@ void ULDControlsPanel::ApplyDisplayAndReturn()
     if(Child==EChildConfirmation::DisplayTrial){return;}
     // The failure is stated on the confirmation itself, whose default choice becomes leaving without the draft.
     ShowChild(EChildConfirmation::CloseDraft);
-    CloseDraftPrompt->SetText(FText::FromString(FString::Printf(TEXT("画面更改没有应用：%s\n可以放弃更改并返回（再按“返回”或 Esc 也会放弃），或继续编辑。"),*Message)));
+    CloseDraftPrompt->SetText(FText::FromString(FString::Printf(TEXT("画面更改没有应用：%s\n可以放弃更改并返回（再按 Esc 也会放弃），或继续编辑。"),*Message)));
     PendingFocus=TEXT("DiscardDisplayDraft");
 }
 
@@ -1120,7 +1304,7 @@ void ULDControlsPanel::ToggleArtPerformance()
 {
     auto* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     if(PC&&PC->HUDUI){bArtPerformance=PC->HUDUI->ToggleArtPerformance();}
-    SetSwitch(WidgetTree,TEXT("ToggleArtPerformance"),bArtPerformance);
+    SetSwitch(TEXT("ToggleArtPerformance"),bArtPerformance);
 }
 
 void ULDControlsPanel::ConfirmResetDefaults()
@@ -1193,9 +1377,9 @@ void ULDControlsPanel::Open()
     SetKeyboardFocus();Populate();RefreshDisplayDraft();
     // The panel reopens on the page it was left on.
     ShowCategory(Category);
-    // A recovery or not-yet-saved values (migration, a failed save) are stated in the footer beside their action.
-    const ULDControlSettings* Applied=PC->Controls.Get();
-    if(Instance&&Applied&&(Applied->NeedsRecovery()||Applied->IsDirty())){SetFeedback(Instance->GetLocalSettingsMessage(),Applied->NeedsRecovery());}
+    // A recovery or not-yet-saved values (migration, a failed save) show as the title bar's storage button, whose tip
+    // carries the storage message; no storage text is written on the page.
+    PopulateFooter();
 }
 void ULDControlsPanel::BeginCapture(FName Action)
 {
@@ -1311,6 +1495,9 @@ void ULDControlsPanel::NativeTick(const FGeometry& Geometry,float Delta)
     // The offered save actions follow the settings state itself, not only the panel's own actions.
     bool bRetrySave=false,bRecover=false;FooterActions(bRetrySave,bRecover);
     if(bRetrySave!=bShownRetrySave||bRecover!=bShownRecover){PopulateFooter();}
+    // A result in the title bar gives way after its few seconds.
+    if(FeedbackUntil>0.&&FPlatformTime::Seconds()>=FeedbackUntil)
+    {FeedbackUntil=0.;FeedbackMessage.Reset();bFeedbackProblem=false;bFeedbackFromDisplay=false;PopulateFooter();}
 }
 FReply ULDControlsPanel::CaptureKey(FKey Key)
 {
@@ -1349,7 +1536,21 @@ FReply ULDControlsPanel::CaptureKey(FKey Key)
     return FReply::Handled();
 }
 FReply ULDControlsPanel::NativeOnKeyDown(const FGeometry& G,const FKeyEvent& E)
-{if(!Capture.IsNone()&&!E.IsRepeat()){return CaptureKey(E.GetKey());}if(E.GetKey()==EKeys::Escape){if(!E.IsRepeat()){Close();}return FReply::Handled();}return Super::NativeOnKeyDown(G,E);}
+{
+    if(!Capture.IsNone()&&!E.IsRepeat()){return CaptureKey(E.GetKey());}
+    if(E.GetKey()==EKeys::Escape){if(!E.IsRepeat()){Close();}return FReply::Handled();}
+    // Enter that no focused control took is the foot's 完成 (a confirmation waits for its own answer).
+    if(E.GetKey()==EKeys::Enter&&Capture.IsNone()&&Child==EChildConfirmation::None)
+    {if(!E.IsRepeat()){Close();}return FReply::Handled();}
+    return Super::NativeOnKeyDown(G,E);
+}
+UWidget* ULDControlsPanel::FocusScope() const
+{
+    // A child confirmation is modal: keyboard order stays inside it.
+    if(ConfirmLayer&&ConfirmLayer->IsVisible()){return ConfirmLayer;}
+    return Super::FocusScope();
+}
+UWidget* ULDControlsPanel::HitArea() const{return WidgetTree?WidgetTree->RootWidget:nullptr;}
 FReply ULDControlsPanel::NativeOnPreviewKeyDown(const FGeometry& G,const FKeyEvent& E)
 {if(!Capture.IsNone()){return E.IsRepeat()?FReply::Handled():CaptureKey(E.GetKey());}if(E.GetKey()==EKeys::Escape){if(!E.IsRepeat()){Close();}return FReply::Handled();}return Super::NativeOnPreviewKeyDown(G,E);}
 FReply ULDControlsPanel::NativeOnPreviewMouseButtonDown(const FGeometry& G,const FPointerEvent& E)

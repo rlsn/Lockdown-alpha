@@ -270,7 +270,7 @@ public:
             TEXT("The in-match leave action is labelled; its prompt names the destination"))) { return false; }
         Leave->OnClicked.Broadcast();
         const FString Expected = PC.OwnerState.bLobbyHost
-            ? TEXT("你是房主：离开将结束整个房间，所有玩家返回主菜单。")
+            ? TEXT("你是房主，离开会结束整个房间，所有玩家返回主菜单。")
             : TEXT("离开后不能重新加入本局");
         if (!Check(FindShownText(PC.RootUI, [&Expected](const FString& Text) { return Text == Expected; }) == Expected,
             TEXT("The leave confirmation explains the role-specific outcome"))) { return false; }

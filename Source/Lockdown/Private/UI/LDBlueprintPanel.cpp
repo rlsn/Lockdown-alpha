@@ -1,6 +1,7 @@
 #include "UI/LDBlueprintPanel.h"
 #include "UI/LDHUDModel.h"
-#include "UI/LDBroadcastStyle.h"
+#include "UI/LDBroadcastPaint.h"
+#include "UI/LDPopup.h"
 #include "UI/LDHUDStyle.h"
 #include "UI/LDTerms.h"
 #include "UI/LDUIIcons.h"
@@ -18,8 +19,11 @@
 #include "Components/Border.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
+#include "Components/SizeBoxSlot.h"
 #include "Components/ScaleBox.h"
 #include "Components/Image.h"
 #include "Components/WrapBox.h"
@@ -32,7 +36,6 @@ static_assert(UE_ARRAY_COUNT(LDTerms::BlueprintFactLabels)==int32(ELDBlueprintFa
 namespace
 {
 constexpr int32 BlueprintListLimit=50;
-const FLinearColor BlueprintBright=LDBroadcast::White,BlueprintDim=LDBroadcast::Grey;
 
 void BlueprintText(UTextBlock* Label,const FString& Value)
 {
@@ -142,70 +145,151 @@ FString ULDBlueprintPanel::Describe(const FLDBlueprintRecord& Record,const FLDDe
     return FString::Join(Lines,TEXT("\n"));
 }
 
+namespace
+{
+using FBlueprintPainter=TFunction<void(const LDUIPaint::FContext&)>;
+FBox2D BlueprintWhole(const LDUIPaint::FContext& P){return FBox2D(FVector2D::ZeroVector,FVector2D(P.Geometry.GetLocalSize()));}
+// Child inset over a painted surface that fills the overlay.
+UOverlay* BlueprintPainted(UWidgetTree* Tree,UWidget* Child,const FMargin& Inset,FBlueprintPainter Painter)
+{
+    auto* Surface=Tree->ConstructWidget<UOverlay>();
+    auto* Layer=Tree->ConstructWidget<ULDPaintLayer>();Layer->Painter=MoveTemp(Painter);
+    UOverlaySlot* LayerSlot=Surface->AddChildToOverlay(Layer);
+    LayerSlot->SetHorizontalAlignment(HAlign_Fill);LayerSlot->SetVerticalAlignment(VAlign_Fill);
+    UOverlaySlot* ChildSlot=Surface->AddChildToOverlay(Child);
+    ChildSlot->SetHorizontalAlignment(HAlign_Fill);ChildSlot->SetVerticalAlignment(VAlign_Fill);ChildSlot->SetPadding(Inset);
+    return Surface;
+}
+// A match of the left column on the tile colour: lighter under the pointer, an orange edge when it is the one shown.
+ULDCommandButton* BlueprintRow(UWidgetTree* Tree,const FString& Value,TFunction<void()> Action,FName Name,TFunction<bool()> IsSelected)
+{
+    ULDCommandButton* Button=LDWidgets::Button(Tree,Value,MoveTemp(Action),false,Name);
+    LDWidgets::SetLook(Button,LDUIPaint::EButton::Ghost);
+    FButtonStyle Style=Button->GetStyle();
+    Style.Normal=FSlateNoResource();Style.Hovered=FSlateNoResource();Style.Pressed=FSlateNoResource();Style.Disabled=FSlateNoResource();
+    Style.NormalPadding=Style.PressedPadding=FMargin(0);Button->SetStyle(Style);
+    UTextBlock* Words=CastChecked<UTextBlock>(Button->GetContent());Words->RemoveFromParent();
+    Words->SetFont(LDPopup::BodyFont(18.f,1.f));Words->SetColorAndOpacity(FSlateColor(LDPopup::TextInk));
+    Words->SetAutoWrapText(true);Words->SetJustification(ETextJustify::Left);
+    TWeakObjectPtr<ULDCommandButton> Weak(Button);
+    Button->SetContent(BlueprintPainted(Tree,Words,FMargin(20.f,16.f),[Weak,IsSelected](const LDUIPaint::FContext& P)
+    {
+        const bool bHot=Weak.IsValid()&&Weak->IsHovered();
+        const bool bFocus=Weak.IsValid()&&Weak->HasKeyboardFocus();
+        const bool bSelected=IsSelected&&IsSelected();
+        const FBox2D Box=BlueprintWhole(P);
+        LDBroadcastPaint::Block(P,P.Layer,Box,bSelected||bHot?FLinearColor(FColor(0x1A,0x1D,0x26)):LDPopup::Tile);
+        if(bSelected){LDBroadcastPaint::Block(P,P.Layer+1,FBox2D(Box.Min,FVector2D(Box.Min.X+4.,Box.Max.Y)),LDPopup::SlabFill);}
+        if(bFocus){LDBroadcastPaint::Frame(P,P.Layer+2,Box,FLinearColor::White,2.f);}
+    }));
+    return Button;
+}
+// A state line on the tile colour (本局 before its record exists).
+UWidget* BlueprintTile(UWidgetTree* Tree,UTextBlock* Words)
+{
+    return BlueprintPainted(Tree,Words,FMargin(20.f,18.f),[](const LDUIPaint::FContext& P){LDBroadcastPaint::Block(P,P.Layer,BlueprintWhole(P),LDPopup::Tile);});
+}
+// 1080p sizes of the mock (menus redesign, Blueprint): the page height and the left column's width and side padding.
+constexpr float BlueprintPageHeight=840.f,BlueprintListWidth=420.f,BlueprintListSide=26.f,BlueprintHole=76.f;
+}
+
 TSharedRef<SWidget> ULDBlueprintPanel::RebuildWidget()
 {
     if(!MainPanel)
     {
-        auto MakeText=[this](const FString& Value,int32 Size,const FLinearColor& Color)
-        {
-            UTextBlock* Label=LDWidgets::Text(WidgetTree,Value,Size);Label->SetColorAndOpacity(Color);return Label;
-        };
-        auto* Root=WidgetTree->ConstructWidget<UVerticalBox>();
-        auto* Top=WidgetTree->ConstructWidget<UHorizontalBox>();Root->AddChildToVerticalBox(Top);
-        UTextBlock* Title=MakeText(TEXT("构筑蓝图 · 对局记录"),LDHUDStyle::TypeHeading,BlueprintBright);Title->SetAutoWrapText(false);
-        UHorizontalBoxSlot* TitleSlot=Top->AddChildToHorizontalBox(Title);
-        TitleSlot->SetPadding(FMargin(0,0,12,0));TitleSlot->SetVerticalAlignment(VAlign_Center);TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        Top->AddChildToHorizontalBox(LDWidgets::Button(WidgetTree,TEXT("关闭"),[this](){ClosePanel();},false,TEXT("BlueprintClose")));
-        SourceText=MakeText(TEXT(""),LDHUDStyle::TypeBody,BlueprintBright);Root->AddChildToVerticalBox(SourceText)->SetPadding(FMargin(0,10,0,0));
-        StatusText=MakeText(TEXT(""),LDHUDStyle::TypeSmall,LDHUDStyle::TextSecondary);Root->AddChildToVerticalBox(StatusText)->SetPadding(FMargin(0,4,0,0));
-        NoticeText=MakeText(TEXT(""),LDHUDStyle::TypeSmall,LDHUDStyle::TextWarning);Root->AddChildToVerticalBox(NoticeText)->SetPadding(FMargin(0,4,0,0));
+        // The popup kit's full page: the matches on the left (本局, then the saved files), the chosen match's build on the
+        // right, the file actions in the foot. Built at text scale 1; NativeTick rescales it to the player's text size.
+        UWidgetTree* Tree=WidgetTree;
+        LDPopup::FFrameArgs Args;
+        Args.Title=LDTerms::BuildBlueprint;Args.Sub=TEXT("对局记录");Args.Width=LDPopup::PageWidth;Args.Height=BlueprintPageHeight;Args.BodyPad=FMargin(0);
+        Args.OnClose=[this](){ClosePanel();};Args.CloseName=TEXT("BlueprintClose");
+        const LDPopup::FFrame Dialog=LDPopup::Frame(Tree,Args,1.f);
+        // Esc itself closes; keyboard order starts in the page.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+        Dialog.Close->IsFocusable=false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+        MainPanel=Dialog.Root;
+        auto* Columns=Tree->ConstructWidget<UHorizontalBox>();
+        Dialog.Body->AddChildToVerticalBox(Columns)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+
+        // Left: 本局 (not on the main menu, where no match exists), then the saved files or dashed holes while there are none.
+        auto* Matches=Tree->ConstructWidget<UVerticalBox>();
+        auto* MatchesBox=Tree->ConstructWidget<USizeBox>();MatchesBox->SetWidthOverride(BlueprintListWidth);
+        CastChecked<USizeBoxSlot>(MatchesBox->SetContent(Matches))->SetPadding(FMargin(BlueprintListSide,0.f));
+        Columns->AddChildToHorizontalBox(MatchesBox);
+        auto* ThisMatch=Tree->ConstructWidget<UVerticalBox>();MatchSection=ThisMatch;
+        ThisMatch->AddChildToVerticalBox(LDPopup::Section(Tree,TEXT("本局"),1.f))->SetPadding(FMargin(0,6,0,8));
+        MatchTile=Tree->ConstructWidget<UVerticalBox>();ThisMatch->AddChildToVerticalBox(MatchTile);
+        Matches->AddChildToVerticalBox(ThisMatch)->SetPadding(FMargin(0,0,0,18));
+        PastSection=LDPopup::Section(Tree,TEXT("以前的对局"),1.f);
+        Matches->AddChildToVerticalBox(PastSection)->SetPadding(FMargin(0,8,0,8));
+        FileList=Tree->ConstructWidget<UVerticalBox>();
+        FileScroll=Tree->ConstructWidget<UScrollBox>();FileScroll->SetClipping(EWidgetClipping::ClipToBounds);FileScroll->AddChild(FileList);
+        UVerticalBoxSlot* FilesSlot=Matches->AddChildToVerticalBox(FileScroll);FilesSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));FilesSlot->SetPadding(FMargin(0,0,0,16));
+        auto* Edge=Tree->ConstructWidget<USizeBox>();Edge->SetWidthOverride(1.f);Edge->SetVisibility(ESlateVisibility::HitTestInvisible);
+        auto* EdgeLayer=Tree->ConstructWidget<ULDPaintLayer>();
+        EdgeLayer->Painter=[](const LDUIPaint::FContext& P){LDBroadcastPaint::Block(P,P.Layer,BlueprintWhole(P),LDPopup::Divider);};
+        Edge->SetContent(EdgeLayer);
+        Columns->AddChildToHorizontalBox(Edge);
+
+        // Right: the chosen match's build (today's display), or the prompt to choose one.
+        auto* Right=Tree->ConstructWidget<UOverlay>();
+        Columns->AddChildToHorizontalBox(Right)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        UTextBlock* Prompt=LDPopup::Line(Tree,TEXT("选一局查看它的构筑"),22.f,LDPopup::Faint,1.f);Placeholder=Prompt;
+        UOverlaySlot* PromptSlot=Right->AddChildToOverlay(Prompt);PromptSlot->SetHorizontalAlignment(HAlign_Center);PromptSlot->SetVerticalAlignment(VAlign_Center);
+        auto* Root=Tree->ConstructWidget<UVerticalBox>();DetailColumn=Root;
+        UOverlaySlot* DetailSlot=Right->AddChildToOverlay(Root);DetailSlot->SetHorizontalAlignment(HAlign_Fill);DetailSlot->SetVerticalAlignment(VAlign_Fill);
+        DetailSlot->SetPadding(FMargin(32,6,32,0));
+        SourceText=LDPopup::Line(Tree,TEXT(""),22.f,LDPopup::TextInk,1.f,LDUIFonts::ERole::Strong,true);Root->AddChildToVerticalBox(SourceText);
+        StatusText=LDPopup::Line(Tree,TEXT(""),16.f,LDPopup::Sub,1.f,LDUIFonts::ERole::Body,true);Root->AddChildToVerticalBox(StatusText)->SetPadding(FMargin(0,6,0,0));
+        NoticeText=LDPopup::Line(Tree,TEXT(""),16.f,LDHUDStyle::TextWarning,1.f,LDUIFonts::ERole::Body,true);Root->AddChildToVerticalBox(NoticeText)->SetPadding(FMargin(0,4,0,0));
         NoticeText->SetVisibility(ESlateVisibility::Collapsed);
-        auto* Body=WidgetTree->ConstructWidget<UVerticalBox>();
-        StructureList=WidgetTree->ConstructWidget<UVerticalBox>();Body->AddChildToVerticalBox(StructureList);
-        PreviewText=MakeText(TEXT(""),LDHUDStyle::TypeSmall,LDHUDStyle::TextSecondary);
-        PreviewText->SetAutoWrapText(false);PreviewText->SetWrapTextAt(250);
-        HistoryButton=LDWidgets::Button(WidgetTree,TEXT("展开对局数据与版本记录"),[this]()
+        auto* Body=Tree->ConstructWidget<UVerticalBox>();
+        StructureList=Tree->ConstructWidget<UVerticalBox>();Body->AddChildToVerticalBox(StructureList);
+        PreviewText=LDPopup::Line(Tree,TEXT(""),16.f,LDPopup::Soft,1.f);
+        PreviewText->SetWrapTextAt(230);
+        HistoryButton=LDPopup::Ghost(Tree,TEXT("展开对局数据与版本记录"),[this]()
         {bHistory=!bHistory;BlueprintShow(BodyText,bHistory,ESlateVisibility::HitTestInvisible);
-        BlueprintText(Cast<UTextBlock>(HistoryButton->GetContent()),bHistory?TEXT("收起对局数据与版本记录"):TEXT("展开对局数据与版本记录"));},false,TEXT("BlueprintHistory"));
+        BlueprintText(LDPopup::CaptionOf(HistoryButton),bHistory?TEXT("收起对局数据与版本记录"):TEXT("展开对局数据与版本记录"));},TEXT("BlueprintHistory"),1.f,18.f,FMargin(22.f,8.f));
         Body->AddChildToVerticalBox(HistoryButton)->SetPadding(FMargin(0,8,0,8));
-        BodyText=MakeText(TEXT(""),LDHUDStyle::TypeSmall,BlueprintBright);BodyText->SetWrapTextAt(720);Body->AddChildToVerticalBox(BodyText);BlueprintShow(BodyText,false);
-        FileList=WidgetTree->ConstructWidget<UVerticalBox>();Body->AddChildToVerticalBox(FileList);FileList->SetVisibility(ESlateVisibility::Collapsed);
-        Scroll=WidgetTree->ConstructWidget<UScrollBox>();Scroll->SetClipping(EWidgetClipping::ClipToBounds);Scroll->AddChild(Body);
-        auto* HeightBox=WidgetTree->ConstructWidget<USizeBox>();HeightBox->SetWidthOverride(750);HeightBox->SetHeightOverride(490);HeightBox->SetContent(Scroll);
-        auto* PreviewScroll=WidgetTree->ConstructWidget<UScrollBox>();PreviewScroll->SetClipping(EWidgetClipping::ClipToBounds);PreviewScroll->AddChild(PreviewText);
-        auto* PreviewSize=WidgetTree->ConstructWidget<USizeBox>();PreviewSize->SetWidthOverride(270);PreviewSize->SetHeightOverride(490);PreviewSize->SetContent(PreviewScroll);
-        auto* Columns=WidgetTree->ConstructWidget<UHorizontalBox>();
-        Columns->AddChildToHorizontalBox(HeightBox);
-        Columns->AddChildToHorizontalBox(PreviewSize)->SetPadding(FMargin(20,0,0,0));
-        Root->AddChildToVerticalBox(Columns)->SetPadding(FMargin(0,12,0,0));
-        auto* Actions=WidgetTree->ConstructWidget<UHorizontalBox>();Root->AddChildToVerticalBox(Actions)->SetPadding(FMargin(0,12,0,0));
-        ExportButton=LDWidgets::Button(WidgetTree,LDTerms::BlueprintExport,[this]()
+        BodyText=LDPopup::Line(Tree,TEXT(""),16.f,LDPopup::Soft,1.f,LDUIFonts::ERole::Body,true);Body->AddChildToVerticalBox(BodyText);BlueprintShow(BodyText,false);
+        Scroll=Tree->ConstructWidget<UScrollBox>();Scroll->SetClipping(EWidgetClipping::ClipToBounds);Scroll->AddChild(Body);
+        auto* PreviewScroll=Tree->ConstructWidget<UScrollBox>();PreviewScroll->SetClipping(EWidgetClipping::ClipToBounds);PreviewScroll->AddChild(PreviewText);
+        auto* PreviewSize=Tree->ConstructWidget<USizeBox>();PreviewSize->SetWidthOverride(250);PreviewSize->SetContent(PreviewScroll);
+        auto* Split=Tree->ConstructWidget<UHorizontalBox>();
+        Split->AddChildToHorizontalBox(Scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        Split->AddChildToHorizontalBox(PreviewSize)->SetPadding(FMargin(20,0,0,0));
+        UVerticalBoxSlot* SplitSlot=Root->AddChildToVerticalBox(Split);SplitSlot->SetPadding(FMargin(0,12,0,0));SplitSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+
+        // Foot, left: the file actions as ghosts, then the last action's result.
+        auto AddAction=[&Dialog](UWidget* Action){Dialog.FootLeft->AddChildToHorizontalBox(Action)->SetPadding(FMargin(0,0,14,0));};
+        ExportButton=LDPopup::Ghost(Tree,LDTerms::BlueprintExport,[this]()
         {
             if(ULDBuildBlueprintComponent* Owner=Channel()){SetAction(Owner->ExportCurrent());}
-        },false,TEXT("BlueprintExport"));
-        Actions->AddChildToHorizontalBox(ExportButton)->SetPadding(FMargin(0,0,10,0));
-        ULDCommandButton* OpenFolderButton=LDWidgets::Button(WidgetTree,LDTerms::BlueprintOpenFolder,[this]()
+        },TEXT("BlueprintExport"),1.f);
+        AddAction(ExportButton);
+        ULDCommandButton* OpenFolderButton=LDPopup::Ghost(Tree,LDTerms::BlueprintOpenFolder,[this]()
         {
             if(ULDBuildBlueprintComponent* Owner=Channel()){SetAction(Owner->OpenFolder());}
-        },false,TEXT("BlueprintOpenFolder"));
-        Actions->AddChildToHorizontalBox(OpenFolderButton)->SetPadding(FMargin(0,0,10,0));
-        // Opening the folder and the in-match import view are development tools: a shipping build offers neither.
+        },TEXT("BlueprintOpenFolder"),1.f);
+        AddAction(OpenFolderButton);
+        // The saved files are always listed on the left; 导入查看 reads the folder again (a file just dropped into Imports).
+        ImportButton=LDPopup::Ghost(Tree,LDTerms::BlueprintImport,[this](){ShowList();},TEXT("BlueprintImport"),1.f);
+        AddAction(ImportButton);
+        // Opening the folder and the import view are development tools: a shipping build offers neither.
 #if UE_BUILD_SHIPPING
         OpenFolderButton->SetVisibility(ESlateVisibility::Collapsed);
+        ImportButton->SetVisibility(ESlateVisibility::Collapsed);
 #endif
-        ImportButton=LDWidgets::Button(WidgetTree,LDTerms::BlueprintImport,[this](){ShowList();},false,TEXT("BlueprintImport"));
-        Actions->AddChildToHorizontalBox(ImportButton)->SetPadding(FMargin(0,0,10,0));
-        BackButton=LDWidgets::Button(WidgetTree,LDTerms::BlueprintBack,[this](){if(bListOnly){ShowList();}else{ShowMatch();}},false,TEXT("BlueprintBack"));
-        Actions->AddChildToHorizontalBox(BackButton);BackButton->SetVisibility(ESlateVisibility::Collapsed);
-        ActionText=MakeText(TEXT(""),LDHUDStyle::TypeCaption,BlueprintDim);Root->AddChildToVerticalBox(ActionText)->SetPadding(FMargin(0,8,0,0));
-        for(UTextBlock* Label:{SourceText.Get(),StatusText.Get(),NoticeText.Get(),ActionText.Get()})
-        {Label->SetAutoWrapText(false);Label->SetWrapTextAt(1020);}
-        MainPanel=LDWidgets::Panel(WidgetTree,Root,FMargin(20));MainPanel->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.97f));
-        auto* WidthBox=WidgetTree->ConstructWidget<USizeBox>();WidthBox->SetWidthOverride(1080);WidthBox->SetContent(MainPanel);
-        auto* Scale=WidgetTree->ConstructWidget<UScaleBox>();Scale->SetStretch(EStretch::ScaleToFit);Scale->SetStretchDirection(EStretchDirection::DownOnly);Scale->SetContent(WidthBox);
-        auto* Frame=WidgetTree->ConstructWidget<UBorder>();Frame->SetBrushColor(LDBroadcast::Ink.CopyWithNewOpacity(.6f));Frame->SetHorizontalAlignment(HAlign_Center);Frame->SetVerticalAlignment(VAlign_Center);
-        Frame->SetPadding(FMargin(32,90,32,175));Frame->SetVisibility(ESlateVisibility::SelfHitTestInvisible);Frame->SetContent(Scale);
-        WidgetTree->RootWidget=Frame;
+        ActionText=LDPopup::Line(Tree,TEXT(""),16.f,LDPopup::Sub,1.f,LDUIFonts::ERole::Body,true);
+        UHorizontalBoxSlot* ActionSlot=Dialog.FootLeft->AddChildToHorizontalBox(ActionText);ActionSlot->SetVerticalAlignment(VAlign_Center);
+        ActionText->SetWrapTextAt(560);
+
+        // The 1400x840 page shrinks to fit a smaller window; pointer input beside it still reaches what is under the shade.
+        auto* FitBox=Tree->ConstructWidget<UScaleBox>();FitBox->SetStretch(EStretch::ScaleToFit);FitBox->SetStretchDirection(EStretchDirection::DownOnly);
+        FitBox->SetContent(Dialog.Root);
+        UBorder* Shade=LDPopup::ShadeLayer(Tree);Shade->SetPadding(FMargin(24));Shade->SetVisibility(ESlateVisibility::SelfHitTestInvisible);Shade->SetContent(FitBox);
+        WidgetTree->RootWidget=Shade;
         SetVisibility(bOpen?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
     }
     return Super::RebuildWidget();
@@ -223,7 +307,12 @@ void ULDBlueprintPanel::OpenPanel()
     // On the main menu there is no match record: the page is the read-only list of saved files.
     const auto* Owner=Cast<ALDPlayerController>(GetOwningPlayer());
     bListOnly=Owner&&Owner->IsFrontend();
-    if(bListOnly){ShowList();}else{ShowMatch();}
+    if(!MainPanel){return;}
+    BlueprintShow(MatchSection,!bListOnly);
+    // Export belongs to this match's record; RefreshMatch shows it once that record is there.
+    BlueprintShow(ExportButton,false);
+    ShowList();
+    if(bListOnly){Mode=EMode::List;SelectedPath.Reset();ShowDetail(false);}else{ShowMatch();}
 }
 bool ULDBlueprintPanel::ClosePanel()
 {
@@ -248,12 +337,17 @@ void ULDBlueprintPanel::SetAction(const FString& Text)
 {
     BlueprintText(ActionText,Text);BlueprintShow(ActionText,!Text.IsEmpty(),ESlateVisibility::HitTestInvisible);
 }
+void ULDBlueprintPanel::ShowDetail(bool bShown)
+{
+    BlueprintShow(DetailColumn,bShown);BlueprintShow(Placeholder,!bShown,ESlateVisibility::HitTestInvisible);
+    if(!bShown){TilePreviews.Reset();PinnedDetail.Reset();StructureList->ClearChildren();BlueprintText(BodyText,FString());}
+}
 void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDemoContentDefinitions* Local)
 {
     StructureList->ClearChildren();TilePreviews.Reset();PinnedDetail.Reset();bHistory=false;
     BlueprintShow(StructureList,true);BlueprintShow(PreviewText,true);BlueprintShow(HistoryButton,true);
     BlueprintShow(BodyText,false);BlueprintText(BodyText,Describe(Record,Local));
-    BlueprintText(Cast<UTextBlock>(HistoryButton->GetContent()),TEXT("展开对局数据与版本记录"));
+    BlueprintText(LDPopup::CaptionOf(HistoryButton),TEXT("展开对局数据与版本记录"));
     BlueprintText(PreviewText,FString());
     const ALDPlayerController* PC=Cast<ALDPlayerController>(GetOwningPlayer());
     const FLDProgressionView* Own=PC?PC->ReadOwnProgression():nullptr;
@@ -292,13 +386,13 @@ void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDem
             if(Card.bKnown){Description+=TEXT("\n")+Card.Target+TEXT("\n")+Card.Cost;}
         }
         Slots->AddChildToHorizontalBox(Tile(Id,KeyName+TEXT(" · ")+Name,!Active?TEXT("未配置"):!Own?(bListOnly?TEXT(""):TEXT("本局持有状态不可用")):bHeld?TEXT("本局已有"):TEXT("本局缺少"),
-            Name+TEXT("\n")+Description,232))->SetPadding(FMargin(0,0,8,0));
+            Name+TEXT("\n")+Description,200))->SetPadding(FMargin(0,0,8,0));
     }
     TArray<FString> Stats;
     for(const FLDBlueprintStat& Stat:Record.FinalBuild.Stats){Stats.Add(BlueprintName(Local,Stat.Stat)+FString::Printf(TEXT(" %d 属性点"),Stat.Points));}
     auto* Points=LDWidgets::Text(WidgetTree,TEXT("属性分配：")+FString::Join(Stats,TEXT(" · ")),LDHUDStyle::TypeSmall);
-    Points->SetAutoWrapText(false);Points->SetWrapTextAt(720);ScaleNewText(Points);StructureList->AddChildToVerticalBox(Points)->SetPadding(FMargin(0,0,0,12));
-    auto* Components=WidgetTree->ConstructWidget<UWrapBox>();Components->SetExplicitWrapSize(true);Components->SetWrapSize(730);Components->SetInnerSlotPadding(FVector2D(8,8));
+    Points->SetAutoWrapText(false);Points->SetWrapTextAt(600);ScaleNewText(Points);StructureList->AddChildToVerticalBox(Points)->SetPadding(FMargin(0,0,0,12));
+    auto* Components=WidgetTree->ConstructWidget<UWrapBox>();Components->SetExplicitWrapSize(true);Components->SetWrapSize(620);Components->SetInnerSlotPadding(FVector2D(8,8));
     StructureList->AddChildToVerticalBox(Components);
     for(const FLDBlueprintCard& Recorded:Record.FinalBuild.Cards)
     {
@@ -317,15 +411,13 @@ void ULDBlueprintPanel::ShowRecord(const FLDBlueprintRecord& Record,const FLDDem
 }
 void ULDBlueprintPanel::ShowMatch()
 {
-    Mode=EMode::Match;
-    if(FileList){FileList->ClearChildren();}
-    BlueprintShow(FileList,false);BlueprintShow(BackButton,false);BlueprintShow(ImportButton,!UE_BUILD_SHIPPING);
+    Mode=EMode::Match;SelectedPath.Reset();
     ShownState=MAX_uint8;
     RefreshMatch();
 }
 void ULDBlueprintPanel::RefreshMatch()
 {
-    if(!MainPanel||Mode!=EMode::Match){return;}
+    if(!MainPanel||bListOnly){return;}
     const ULDBuildBlueprintComponent* Owner=Channel();
     const ELDBlueprintDelivery State=Owner?Owner->Delivery():ELDBlueprintDelivery::None;
     const FGuid Result=Owner?Owner->DeliveredResult():FGuid();
@@ -333,74 +425,69 @@ void ULDBlueprintPanel::RefreshMatch()
     const FString Problem=Owner?Owner->Problem():FString();
     if(ShownState==uint8(State)&&ShownResult==Result&&bShownSaved==bSaved&&ShownProblem==Problem){return;}
     ShownState=uint8(State);ShownResult=Result;bShownSaved=bSaved;ShownProblem=Problem;
-    TilePreviews.Reset();PinnedDetail.Reset();StructureList->ClearChildren();
-    BlueprintText(SourceText,TEXT("本局"));BlueprintShow(StatusText,true,ESlateVisibility::HitTestInvisible);
-    BlueprintShow(BodyText,false);BlueprintShow(StructureList,false);BlueprintShow(PreviewText,false);BlueprintShow(HistoryButton,false);
     BlueprintShow(ExportButton,State==ELDBlueprintDelivery::Received);
-    TArray<FString> Notices;
-    switch(State)
-    {
-    case ELDBlueprintDelivery::None:
-        BlueprintText(StatusText,TEXT("本局结束后生成"));
-        BlueprintText(BodyText,FString());
-        break;
-    case ELDBlueprintDelivery::Receiving:
-        BlueprintText(StatusText,TEXT("正在接收本局的构筑蓝图…"));
-        BlueprintText(BodyText,FString());
-        break;
-    case ELDBlueprintDelivery::Failed:
-        BlueprintText(StatusText,FString(TEXT("本局没有构筑蓝图："))+Problem);
-        BlueprintText(BodyText,FString());
-        break;
-    case ELDBlueprintDelivery::Received:
+    // The 本局 tile: the record once it exists (choosing it shows it on the right), its state before that.
+    MatchTile->ClearChildren();
+    if(State==ELDBlueprintDelivery::Received)
     {
         const FLDBlueprintRecord& Record=Owner->Record();
-        BlueprintText(StatusText,bSaved
-            ?FString::Printf(TEXT("已自动保存：%s%s"),*LDBuildBlueprintStore::DisplayPath(Owner->SavedPath()),
-                Problem.IsEmpty()?TEXT(""):*(FString(TEXT(" · "))+Problem))
-            :FString(TEXT("自动保存失败："))+Problem);
-        const FLDDemoContentDefinitions* Local=Definitions();
-        LDBuildBlueprint::Notices(Record,Local,LocalProduct,Notices);
-        ShowRecord(Record,Local);
-        break;
+        const int64 Seconds=FMath::Max<int64>(0,Record.DurationMs)/1000;
+        ULDCommandButton* Row=BlueprintRow(WidgetTree,FString::Printf(TEXT("%s · 用时 %lld:%02lld · Lv%u"),*BlueprintOutcome(Record),Seconds/60,Seconds%60,uint32(Record.FinalLevel)),
+            [this](){ShowMatch();},NAME_None,[this](){return Mode==EMode::Match;});
+        ScaleNewText(LDPopup::CaptionOf(Row));
+        MatchTile->AddChildToVerticalBox(Row);
     }
+    else
+    {
+        const FString Line=State==ELDBlueprintDelivery::Receiving?FString(TEXT("正在接收本局的构筑蓝图…"))
+            :State==ELDBlueprintDelivery::Failed?FString(TEXT("本局没有构筑蓝图："))+Problem:FString(TEXT("本局结束后生成"));
+        UTextBlock* Words=LDPopup::Line(WidgetTree,Line,19.f,LDPopup::Sub,1.f,LDUIFonts::ERole::Body,true);ScaleNewText(Words);
+        MatchTile->AddChildToVerticalBox(BlueprintTile(WidgetTree,Words));
     }
+    if(Mode!=EMode::Match){return;}
+    if(State!=ELDBlueprintDelivery::Received){ShowDetail(false);return;}
+    ShowDetail(true);
+    const FLDBlueprintRecord& Record=Owner->Record();
+    BlueprintText(SourceText,TEXT("本局"));BlueprintShow(StatusText,true,ESlateVisibility::HitTestInvisible);
+    BlueprintText(StatusText,bSaved
+        ?FString::Printf(TEXT("已自动保存：%s%s"),*LDBuildBlueprintStore::DisplayPath(Owner->SavedPath()),
+            Problem.IsEmpty()?TEXT(""):*(FString(TEXT(" · "))+Problem))
+        :FString(TEXT("自动保存失败："))+Problem);
+    const FLDDemoContentDefinitions* Local=Definitions();
+    TArray<FString> Notices;
+    LDBuildBlueprint::Notices(Record,Local,LocalProduct,Notices);
+    ShowRecord(Record,Local);
     BlueprintText(NoticeText,FString::Join(Notices,TEXT("\n")));BlueprintShow(NoticeText,!Notices.IsEmpty(),ESlateVisibility::HitTestInvisible);
+    Scroll->ScrollToStart();
 }
 void ULDBlueprintPanel::ShowList()
 {
     if(!MainPanel){return;}
-    Mode=EMode::List;
-    TilePreviews.Reset();PinnedDetail.Reset();StructureList->ClearChildren();
-    BlueprintShow(BackButton,!bListOnly);BlueprintShow(ExportButton,false);BlueprintShow(ImportButton,false);
-    BlueprintShow(BodyText,false);BlueprintShow(NoticeText,false);
-    BlueprintShow(StructureList,false);BlueprintShow(PreviewText,false);BlueprintShow(HistoryButton,false);
+    // The saved files (Saved/Blueprints), newest listing as the store gives it; dashed holes while there are none.
     const FString Directory=LDBuildBlueprintStore::UserDirectory();
     TArray<FString> Files;LDBuildBlueprintStore::ListViewable(Directory,Files);
-    BlueprintText(SourceText,bListOnly?TEXT("存下的蓝图"):LDTerms::BlueprintImport);
-    BlueprintText(StatusText,Files.IsEmpty()
-        ?FString::Printf(TEXT("%s 里还没有蓝图文件。收到的文件放进 Imports 后再来。"),*LDBuildBlueprintStore::DisplayPath(Directory)):FString());
-    BlueprintShow(StatusText,Files.IsEmpty(),ESlateVisibility::HitTestInvisible);
     FileList->ClearChildren();
     for(int32 Index=0;Index<Files.Num()&&Index<BlueprintListLimit;++Index)
     {
         const FString Path=Files[Index];
-        ULDCommandButton* Row=LDWidgets::Button(WidgetTree,LDBuildBlueprintStore::DisplayPath(Path),[this,Path](){ShowImported(Path);});
-        auto* Caption=CastChecked<UTextBlock>(Row->GetContent());Caption->SetAutoWrapText(false);Caption->SetWrapTextAt(700);
-        ScaleNewText(Cast<UTextBlock>(Row->GetContent()));
-        FileList->AddChildToVerticalBox(Row)->SetPadding(FMargin(0,0,0,6));
+        ULDCommandButton* Row=BlueprintRow(WidgetTree,LDBuildBlueprintStore::DisplayPath(Path),[this,Path](){ShowImported(Path);},NAME_None,
+            [this,Path](){return Mode==EMode::Imported&&SelectedPath==Path;});
+        ScaleNewText(LDPopup::CaptionOf(Row));
+        FileList->AddChildToVerticalBox(Row)->SetPadding(FMargin(0,0,0,10));
     }
-    BlueprintShow(FileList,true);
-    Scroll->ScrollToStart();
+    if(Files.IsEmpty())
+    {
+        FileList->AddChildToVerticalBox(LDPopup::DashedHole(WidgetTree,BlueprintHole));
+        FileList->AddChildToVerticalBox(LDPopup::DashedHole(WidgetTree,BlueprintHole))->SetPadding(FMargin(0,10,0,0));
+    }
+    FileScroll->ScrollToStart();
 }
 void ULDBlueprintPanel::ShowImported(const FString& Path)
 {
     if(!MainPanel){return;}
-    Mode=EMode::Imported;
+    Mode=EMode::Imported;SelectedPath=Path;
+    ShowDetail(true);
     TilePreviews.Reset();PinnedDetail.Reset();StructureList->ClearChildren();
-    FileList->ClearChildren();
-    BlueprintShow(FileList,false);BlueprintShow(BackButton,true);BlueprintShow(ExportButton,false);BlueprintShow(ImportButton,!UE_BUILD_SHIPPING&&!bListOnly);
-    BlueprintText(Cast<UTextBlock>(BackButton->GetContent()),bListOnly?TEXT("返回列表"):LDTerms::BlueprintBack);
     BlueprintShow(BodyText,false);BlueprintShow(StructureList,false);BlueprintShow(PreviewText,false);BlueprintShow(HistoryButton,false);
     BlueprintText(SourceText,FString::Printf(TEXT("导入：%s"),*LDBuildBlueprintStore::DisplayPath(Path)));BlueprintShow(StatusText,true,ESlateVisibility::HitTestInvisible);
     FLDBlueprintRecord Record;FString Detail;
@@ -425,7 +512,8 @@ void ULDBlueprintPanel::ShowImported(const FString& Path)
 void ULDBlueprintPanel::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
 {
     Super::NativeTick(Geometry,DeltaSeconds);
-    if(bOpen&&Mode==EMode::Match){RefreshMatch();}
+    // The 本局 tile follows the delivery whichever match is shown on the right.
+    if(bOpen){RefreshMatch();}
     if(bOpen&&!TilePreviews.IsEmpty())
     {
         FString Detail=PinnedDetail;

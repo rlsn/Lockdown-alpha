@@ -26,6 +26,8 @@
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
 #include "Combat/LDCombatElements.h"
+#include "Combat/LDChainRules.h"
+#include "UI/LDChainCodex.h"
 #include "Framework/LDPlayerController.h"
 #include "InputKeyEventArgs.h"
 #include "NiagaraComponent.h"
@@ -263,6 +265,22 @@ public:
                 return Settled(Now,.6);
             }});
         Pages.Add({TEXT("Front_Codex"),[this](ALDPlayerController& PC,double Now){if(Once(Now,0)){Click(PC.RootUI,TEXT("ChainCodex"));}return Settled(Now,1.);}});
+        // The codex with found chains: two keys this computer "found" (written to the fresh UserDir's codex slot), then reopened.
+        Pages.Add({TEXT("Front_CodexFound"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(Once(Now,0))
+                {
+                    Click(PC.RootUI,TEXT("ChainCodexBack"));
+                    const auto Step=[](const TCHAR* Reaction){return LDChain::ReactionStep(Reaction).ToString();};
+                    TArray<FLDChainCodexEntry> Entries;
+                    const int64 At=FDateTime::UtcNow().ToUnixTimestamp();
+                    LDChainCodex::Record(Entries,Step(TEXT("conduct"))+TEXT(">")+Step(TEXT("overload")),2,At-60);
+                    LDChainCodex::Record(Entries,Step(TEXT("fog"))+TEXT(">")+Step(TEXT("melt"))+TEXT(">")+Step(TEXT("freeze")),3,At);
+                    LDChainCodex::Save(Entries);
+                }
+                if(Once(Now,1,.4)){Click(PC.RootUI,TEXT("ChainCodex"));}
+                return Settled(Now,1.4);
+            }});
         // The start page holds text boxes, which must not restyle while shown: each size closes it, switches resolution and
         // text scale, then reopens it.
         for(int32 Index=0;Index<4;++Index)
@@ -433,6 +451,13 @@ public:
                 if(InPhase(PC,ELDMatchPhase::Lobby)&&Once(Now,2,4.)){PC.StartDemoMatch();}
                 return InPhase(PC,ELDMatchPhase::Rest)&&Settled(Now,8.);
             },60.});
+        // The same vote with the build page closed: the band runs across the top centre, three cards side by side.
+        Pages.Add({TEXT("Match_VoteClosed"),[this](ALDPlayerController& PC,double Now)
+            {
+                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                if(Ring&&Ring->IsOpen()&&Once(Now,0)){PC.HUDUI->ToggleWorkshop();}
+                return Ring&&!Ring->IsOpen()&&Settled(Now,1.);
+            }});
         if (Wanted.Num()==1 && Wanted[0]==TEXT("Match_RestArtPerformance"))
         {
             PlanArtPerformance();
@@ -651,19 +676,44 @@ public:
                 return Workshop->IsOpen()&&Settled(Now,2.);
             },20.});
         // A real death: the level-1 host, not invulnerable, stands in DEV ownerless fire and miasma at its feet until it
-        // falls; the death banner, the damage recap and the spawn choice follow from the authority.
-        Pages.Add({TEXT("Match_Death"),[this](ALDPlayerController& PC,double Now)
+        // falls; the death panel follows from the authority. First with the build page open as death opens it (the small
+        // panel between its columns), then a second death with the page closed (the full death view: recap and spawn choice).
+        const auto Burn=[this](ALDPlayerController& PC,double Now,int32 First)
+        {
+            for(int32 Try=0;Try<30;++Try)
             {
+                if(Once(Now,First+Try,.5+Try*2.)){Dev(PC,ELDDevTestOp::SpawnGroundState,Try%2==0?int64(ELDGroundStateKind::Fire):int64(ELDGroundStateKind::Miasma));}
+            }
+        };
+        Pages.Add({TEXT("Match_DeathBuild"),[this,Burn](ALDPlayerController& PC,double Now)
+            {
+                // The stage clock holds through both deaths (the field sites after them still need the field); the
+                // first field site page lets it run again.
+                if(Once(Now,99)){Dev(PC,ELDDevTestOp::SetCountdownPaused,1);}
                 ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
-                if(Ring&&Ring->IsOpen()&&Once(Now,40)){Ring->ProbeClick(ULDWorkshop::EHit::Tab,INDEX_NONE,int32(ULDWorkshop::ETab::Offers));PC.HUDUI->ToggleWorkshop();}
-                if(PC.OwnerState.LifePhase==ELDLifePhase::Dead){return Settled(Now,1.)&&Now-DeadAt>=1.5;}
-                DeadAt=Now;
-                for(int32 Try=0;Try<30;++Try)
+                if(PC.OwnerState.LifePhase==ELDLifePhase::Dead)
                 {
-                    if(Once(Now,Try,.5+Try*2.)){Dev(PC,ELDDevTestOp::SpawnGroundState,Try%2==0?int64(ELDGroundStateKind::Fire):int64(ELDGroundStateKind::Miasma));}
+                    if(Ring&&!Ring->IsOpen()&&Once(Now,40)){PC.HUDUI->ToggleWorkshop();}
+                    return Ring&&Ring->IsOpen()&&Now-DeadAt>=.8;
                 }
+                DeadAt=Now;
+                Burn(PC,Now,0);
                 return false;
             },75.});
+        Pages.Add({TEXT("Match_Death"),[this,Burn](ALDPlayerController& PC,double Now)
+            {
+                ULDWorkshop* Ring=PC.HUDUI?PC.HUDUI->Workshop.Get():nullptr;
+                if(PC.OwnerState.LifePhase==ELDLifePhase::Alive){bSecondLife=true;}
+                if(!bSecondLife){return false;}
+                if(PC.OwnerState.LifePhase==ELDLifePhase::Dead)
+                {
+                    if(Ring&&Ring->IsOpen()&&Once(Now,40)){PC.HUDUI->ToggleWorkshop();}
+                    return Ring&&!Ring->IsOpen()&&Now-DeadAt>=.8;
+                }
+                DeadAt=Now;
+                Burn(PC,Now,100);
+                return false;
+            },120.});
         Pages.Add({TEXT("Match_Respawned"),[this](ALDPlayerController& PC,double Now)
             {
                 if(PC.OwnerState.LifePhase!=ELDLifePhase::Alive){HeldAt=-1.;return false;}
@@ -1118,6 +1168,12 @@ public:
                 }
                 return Settled(Now,1.);
             }});
+        // The blueprint page with this match's record (saved when the result locked).
+        Pages.Add({TEXT("Match_ResultsBlueprint"),[this](ALDPlayerController& PC,double Now)
+            {
+                if(PC.BuildBlueprints&&!PC.BuildBlueprints->IsViewerOpen()&&Once(Now,0,.5)){PC.BuildBlueprints->ToggleViewer();}
+                return PC.BuildBlueprints&&PC.BuildBlueprints->IsViewerOpen()&&Settled(Now,1.6);
+            }});
     }
     double ResultsSeen=-1.;
     static int32 Guests(ALDPlayerController& PC)
@@ -1248,6 +1304,7 @@ public:
     }
     TArray<TWeakObjectPtr<AActor>> HiddenBodies;
     double DeadAt=0.;
+    bool bSecondLife=false;
 
     bool Tick(float)
     {

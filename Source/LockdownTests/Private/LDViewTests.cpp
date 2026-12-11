@@ -23,7 +23,9 @@ bool FLDViewSchemaTest::RunTest(const FString& Parameters)
     ExpectStruct(FLDPublicMatchView::StaticStruct(),{TEXT("Generation"),TEXT("PublicRevision"),TEXT("Phase"),TEXT("ServerNowMs"),
         TEXT("StartedAtMs"),TEXT("OpenAtMs"),TEXT("CircleState"),TEXT("CaptureEpoch"),TEXT("TurfCentreCm"),TEXT("TurfRadiusCm"),
         TEXT("Sprays"),TEXT("ReopenAtMs"),TEXT("ResultId"),TEXT("Airdrop"),TEXT("Leader"),TEXT("Boss"),TEXT("Markers"),TEXT("Timeline"),
-        TEXT("Showdown"),TEXT("Gates"),TEXT("Emblems"),TEXT("Scores"),TEXT("Daily"),TEXT("Objective"),TEXT("Lockers")},TEXT("The public flagpole carries only public objective and timeline state"));
+        TEXT("Showdown"),TEXT("Gates"),TEXT("Emblems"),TEXT("Scores"),TEXT("Daily"),TEXT("Objective"),TEXT("Lockers"),TEXT("Respawns")},TEXT("The public flagpole carries only public objective and timeline state"));
+    // The PO made respawn instants public (combat HUD review 2026-12-12): a downed contender and when he returns, nothing else.
+    ExpectStruct(FLDRespawnView::StaticStruct(),{TEXT("Contender"),TEXT("RespawnAtMs")},TEXT("A public respawn row is a contender and its respawn instant"));
     // FL-06 B-1: since when it is held gives everyone a real bar; who holds it stays owner-only (FLDOwnerPacingView::bLockerOpening).
     ExpectStruct(FLDLockerView::StaticStruct(),{TEXT("AnchorId"),TEXT("PositionCm"),TEXT("ClosesAtT"),TEXT("bChanneling"),TEXT("ChannelSinceT")},
         TEXT("A public locker carries its place, closing time and whether and since when it is held, never who holds it"));

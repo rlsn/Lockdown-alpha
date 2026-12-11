@@ -444,6 +444,7 @@ bool ALDGameMode::RetireLifeForPhase(const FGuid& Contender, const FLDGameplayWr
     Life->ProtectedUntilMs = 0;
     Life->RespawnAtMs = 0;
     Life->RespawnDurationMs = 0;
+    bPublicMatchDirty = true;
     Life->Body = {};
     if (auto* Actor = Life->Actor.Get())
     {
@@ -785,6 +786,7 @@ bool ALDGameMode::MoveContendersToRest(const FLDGameplayWritePermit& Permit, FSt
             // The rest ends the remaining field respawn wait.
             Life.RespawnAtMs = 0;
             Life.RespawnDurationMs = 0;
+            bPublicMatchDirty = true;
         }
     }
     for (const FGuid& Id : Order)

@@ -251,6 +251,8 @@ namespace LDHUD
         FString Title;
         FString Countdown;
         FString Clock;
+        // The wait as whole seconds rounded up ("5"), the death view's big numeral; empty without a clock or a time.
+        FString Seconds;
     };
     // Death panel (APP_SPEC §6/§7): the title and the wait ("N 秒后回场", whole seconds rounded up) with its ring; the
     // display never revives.
@@ -294,6 +296,8 @@ namespace LDHUD
         bool bMine=false;
         // Most ballots, and at least one.
         bool bLead=false;
+        // The card's top line and count light up: it leads or holds the own ballot.
+        bool Lit() const {return bLead||bMine;}
     };
     struct FDailyVoteView
     {
@@ -302,6 +306,9 @@ namespace LDHUD
         int32 Mine=INDEX_NONE;
         bool bCanVote=false;
         bool ReadyIsPrimary(bool bReady,bool bStageShown) const {return !bReady&&!(bStageShown&&bCanVote&&Mine==INDEX_NONE);}
+        // The pick keys (1/2/3 as bound) cast the ballot while the vote shows and this player has none yet (nor one on its
+        // way); once cast they pick build offers again. A cast ballot changes by clicking another card.
+        bool KeysVote(bool bShown,bool bBallotPending) const {return bShown&&bCanVote&&Mine==INDEX_NONE&&!bBallotPending;}
         // Until it closes: the time left as m:ss and its share of DAILY.VoteSec (-1 without a clock or a length).
         FString Countdown;
         float Left=-1.f;
@@ -428,8 +435,9 @@ namespace LDHUD
     // after NotBeforeMs (when the life that died was first seen alive, so an older death is never shown). Killers come from
     // the public roster and camp tiers from approved display text; empty while no such notice is known.
     // A contender's kill also names the killer's fatal skill and the reaction it set off when the notice carries them, and
-    // gives the killer's seat (SeatOf) through OutKillerSeat; INDEX_NONE for any other cause or none.
-    LOCKDOWN_API FString DeathCause(const FLDKillFeedView& Feed,uint32 Generation,const FGuid& Self,int64 NotBeforeMs,const FLDLobbyView& Lobby,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const FLDDemoContentDefinitions* Content=nullptr,int32* OutKillerSeat=nullptr);
+    // gives the killer's seat (SeatOf) through OutKillerSeat; INDEX_NONE for any other cause or none. OutKillerName is who
+    // landed it alone (a contender's roster name, a camp's display name), empty when nobody did.
+    LOCKDOWN_API FString DeathCause(const FLDKillFeedView& Feed,uint32 Generation,const FGuid& Self,int64 NotBeforeMs,const FLDLobbyView& Lobby,const FString& LowCampName,const FString& HighCampName,const FString& EliteCampName,const FString& BossName,const FLDDemoContentDefinitions* Content=nullptr,int32* OutKillerSeat=nullptr,FString* OutKillerName=nullptr);
     LOCKDOWN_API FString ResultHeadline(const FLDResultView& Result,const FString& WinnerName);
     struct FResultRowView
     {
@@ -528,6 +536,27 @@ namespace LDHUD
         int64 ShieldP2=0;
         int64 ControlledMs=0;
     };
+    // The death view's 谁打的 (menus redesign 2026-12-12): the recap window's largest sources, one row per attacker and source
+    // (its reaction when the damage was one), largest first, at most DeathSourcesMax. Share is the amount against the largest
+    // row. Seat is the attacker's seat (INDEX_NONE: none); bCamp a camp member; bBasic a basic attack. Available only for the
+    // recap of exactly the dead life shown.
+    inline constexpr int32 DeathSourcesMax=3;
+    struct FDeathSourceRow
+    {
+        FString Who;
+        FString What;
+        FString Amount;
+        float Share=0.f;
+        int32 Seat=INDEX_NONE;
+        bool bCamp=false;
+        bool bBasic=false;
+    };
+    struct FDeathSourcesView
+    {
+        bool bAvailable=false;
+        TArray<FDeathSourceRow> Rows;
+    };
+    LOCKDOWN_API FDeathSourcesView DeathSources(const FLDDeathRecapView& Recap,const FLDOwnerState& Own,const FLDLobbyView& Lobby,const FLDDemoContentDefinitions* Content);
     // Rows of control spans the chart draws under its axis; later spans share the last row.
     inline constexpr int32 DeathTimelineLanes=2;
     // 定身, 眩晕, 缴械, 嘲讽, 击退, 沉默 (ELDControlKind); empty for a slow or an unknown kind.
@@ -745,6 +774,9 @@ namespace LDHUD
             bool bControl=false;
             // FoldStatusChips' "+N" chip: Glyph is "+N", Tip lists every folded status.
             bool bFolded=false;
+            // A timed status: its id and the time left at the sample (ms); -1 untimed. The card's ring and seconds read them.
+            uint8 StatusId=0;
+            int64 RemainingMs=-1;
         };
         TArray<FStatusChip> StatusChips;
         // A visible contender's Q/W/E actives (#112 §10, #198 single level): key, display name and icon; never cooldowns.
@@ -803,6 +835,15 @@ namespace LDHUD
     // line's; otherwise INDEX_NONE (the incoming line is not told).
     LOCKDOWN_API int32 NoticeKeepRank(uint8 Tone);
     LOCKDOWN_API int32 LaneEvictIndex(TConstArrayView<uint8> Tones,uint8 Incoming);
+    // In combat the lane keeps only what concerns the fight (combat HUD review, PO 2026-12-12): a gain (points, packs,
+    // commission progress) and a first-match hint wait for the calm; refusals, milestones, plain feedback and card triggers
+    // show at once.
+    LOCKDOWN_API bool NoticeWaitsForCalm(uint8 Tone);
+    // The gains that waited, told as one line once the fight is over: each distinct line once in arrival order, a repeat as ×N.
+    LOCKDOWN_API FString MergeCalmNotices(TConstArrayView<FString> Lines);
+    // Momentum's combat measure for the lane: a combat event within MOMENTUM.IdleDelayMs. The owner view carries the last
+    // build-unsafe instant as BuildSafeAtMs (that instant plus BuildSafeWindowMs), the nearest public stand-in.
+    LOCKDOWN_API bool LaneInCombat(const FLDCombatOwnerView* Combat,int64 BuildSafeWindowMs,int64 IdleDelayMs,int64 NowMs);
     // A build page's line that reports a command not submitted, refused or not applied, told in the refusal tone.
     LOCKDOWN_API bool NoticeIsRefusal(const FString& Text);
     // Holding the scoreboard key: the board replaces the build page; while the C ring is open the board waits for C's
@@ -1586,7 +1627,8 @@ namespace LDHUD
     // bPositive is the square's tone: green when it helps its bearer, red when it hurts (StatusIsPositive); recoveries
     // are always positive. #198 has no passive in content yet; base components bring their squares back (#198 PR3).
     enum class ESelfIconKind : uint8 { Control, Temporary };
-    enum class ESelfIconSource : uint8 { Status, OutOfCombatRegen, DormRegen };
+    // Passive: a permanent stacking build card or hotspot effect (PassiveStackIcons), untimed, on the action bar's status row only.
+    enum class ESelfIconSource : uint8 { Status, OutOfCombatRegen, DormRegen, Passive };
     struct FSelfIconView
     {
         ESelfIconKind Kind=ESelfIconKind::Temporary;
@@ -1607,6 +1649,8 @@ namespace LDHUD
         FString SourceName;
         // The status shown (0 for a recovery).
         uint8 StatusId=0;
+        // Passive only: the live numbers ("现在 3 / 5 层 · 攻速 +12%"), and the source named in the popup (SourceName).
+        FString Line;
     };
     struct FSelfIconsView
     {
@@ -1627,6 +1671,17 @@ namespace LDHUD
     // The hover popup of one status square, laid out like the slot popup: the Tip line, then the full content description: a
     // status's text or a recovery's rule with the REGEN/DORM parameters, and "来自 <名>" when another contender applied it. Built only for the hovered square.
     LOCKDOWN_API FActionDetailView SelfIconDetail(const FSelfIconView& Icon,const FLDDemoContentDefinitions* Content);
+    // The permanent stacking effects with a live count in the own projection, each a positive untimed Passive icon with its
+    // count as Stacks (only while the count is above 0): the build cards whose count the build page shows (热身 focus hits,
+    // 越打越顺/肌肉记忆 match growth, 蓄势, 练手, 连招 card stacks) and the 越杀越大 hotspot's kill growth. Line holds the
+    // numbers; SourceName names the card or the hotspot.
+    LOCKDOWN_API TArray<FSelfIconView> PassiveStackIcons(const FLDCombatOwnerView* Combat,const FLDDemoContentDefinitions* Content);
+    // The action bar's status row (combat HUD review, PO 2026-12-12): Items' indices in display order, harmful on the left
+    // (control first), then helpful, then the permanent passives; split into rows of PerRow, the first row lowest (the
+    // overflow wraps upward).
+    LOCKDOWN_API TArray<TArray<int32>> StatusRowLayout(TConstArrayView<FSelfIconView> Items,int32 PerRow);
+    // A timed status icon's whole seconds left, rounded up ("3"); empty without an end or at 0.
+    LOCKDOWN_API FString StatusSeconds(int64 ExpiresAtMs,int64 NowMs);
     // Whether a status helps its bearer (护盾, 增益, 强化普攻, 复活保护, 回位) rather than hurts it (every control, 减速,
     // 破防, 灼烧). A fixed property of the native status identity; an unknown id reads as negative.
     LOCKDOWN_API bool StatusIsPositive(uint8 StatusId);
@@ -1854,6 +1909,8 @@ namespace LDHUD
         bool bLeader=false;
         // A public death notice of this seat arrived within FEventFeed::LineSeconds (an event, never a claim of "dead").
         bool bRecentKO=false;
+        // Downed with a public respawn instant (FLDPublicMatchView::Respawns): the whole seconds to it, rounded up; empty otherwise.
+        FString RespawnSeconds;
     };
     LOCKDOWN_API TArray<FSeatPlateView> SeatPlates(const FLDLobbyView& Lobby,const FLDPublicMatchView& Public,const FLDKillFeedView& Kills,
         const FGuid& Self,bool bClock,int64 NowMs,bool bVFXTest=false);

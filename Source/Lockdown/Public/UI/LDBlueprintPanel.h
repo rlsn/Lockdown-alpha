@@ -10,8 +10,9 @@ class UVerticalBox;
 class FLDDemoContentSnapshot;
 class ULDBuildBlueprintComponent;
 
-// #198 §10 构筑蓝图 page: the owner's read-only record of the last match (ULDBuildBlueprintComponent), its explicit
-// export / open-folder actions, and a read-only view of a strictly validated file from Saved/Blueprints. It formats the
+// #198 §10 构筑蓝图 page (the popup kit's full page, menus redesign 2026-12-12): on the left this match (the owner's read-only
+// record of the last match, ULDBuildBlueprintComponent) and the saved files of Saved/Blueprints; on the right the chosen one's
+// build, a strictly validated read-only view; explicit export / open-folder actions in the foot. It formats the
 // record only: it never writes runtime state, grants an ability or restores a forgotten active, and a fact that was
 // not collected shows as 未采集, never as 0.
 UCLASS()
@@ -30,16 +31,28 @@ protected:
     virtual UWidget* FocusScope() const override;
     virtual UWidget* HitArea() const override;
 private:
+    // Match: this match's record is the one shown; List: none is chosen; Imported: a saved file is shown.
     enum class EMode : uint8 { Match, List, Imported };
     void ShowMatch();
+    // Reads the saved files again into the left column.
     void ShowList();
+    // The chosen match's build on the right, or the prompt to choose one.
+    void ShowDetail(bool bShown);
     void ShowImported(const FString& Path);
     void RefreshMatch();
     void SetAction(const FString& Text);
     void ShowRecord(const FLDBlueprintRecord& Record,const FLDDemoContentDefinitions* Local);
     ULDBuildBlueprintComponent* Channel() const;
     const FLDDemoContentDefinitions* Definitions();
-    UPROPERTY() TObjectPtr<UBorder> MainPanel;
+    UPROPERTY() TObjectPtr<UWidget> MainPanel;
+    UPROPERTY() TObjectPtr<UWidget> MatchSection;
+    UPROPERTY() TObjectPtr<UVerticalBox> MatchTile;
+    UPROPERTY() TObjectPtr<UWidget> PastSection;
+    UPROPERTY() TObjectPtr<UScrollBox> FileScroll;
+    UPROPERTY() TObjectPtr<UWidget> Placeholder;
+    UPROPERTY() TObjectPtr<UWidget> DetailColumn;
+    // The saved file shown on the right (Imported).
+    FString SelectedPath;
     UPROPERTY() TObjectPtr<UTextBlock> SourceText;
     UPROPERTY() TObjectPtr<UTextBlock> StatusText;
     UPROPERTY() TObjectPtr<UTextBlock> NoticeText;
@@ -59,7 +72,6 @@ private:
     UPROPERTY() TObjectPtr<UScrollBox> Scroll;
     UPROPERTY() TObjectPtr<ULDCommandButton> ExportButton;
     UPROPERTY() TObjectPtr<ULDCommandButton> ImportButton;
-    UPROPERTY() TObjectPtr<ULDCommandButton> BackButton;
     UPROPERTY() TObjectPtr<UTextBlock> ActionText;
     EMode Mode = EMode::Match;
     bool bOpen = false;

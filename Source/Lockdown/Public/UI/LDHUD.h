@@ -121,6 +121,11 @@ struct FLDHUDActionSlot
     // The missing momentum ("差N") on its ink plate over a dimmed face.
     UPROPERTY() TObjectPtr<UTextBlock> Gap;
     UPROPERTY() TObjectPtr<UBorder> GapChip;
+    // Momentum short: the share of the cost the bar holds, drawn as a progress line across the face (combat HUD review C).
+    float MomentumNeed=0.f;
+    // A Q/W/E slot not open yet: the rest that opens it (R1, R2) in small grey.
+    UPROPERTY() TObjectPtr<UTextBlock> LockLabel;
+    bool bCostShort=false;
     // Local presentation only (real time): the applied look, the ready flash and the last rejected press of this slot.
     int32 AppliedLook=-1;
     FString AppliedIcon;
@@ -267,6 +272,10 @@ private:
     UPROPERTY() TArray<TObjectPtr<UImage>> TargetStatusIcons;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> TargetStatusGlyphs;
     UPROPERTY() TArray<TObjectPtr<UTextBlock>> TargetStatusStacks;
+    // Each square's remaining share (-1 untimed) and whole seconds, painted as the status row's sweep and figure.
+    TArray<float> TargetStatusLeft;
+    TArray<FString> TargetStatusSecs;
+    LDHUD::FStatusRings TargetStatusRings;
     // #328 §4.3: 2.5s 55%-alpha lost-vision snapshot on TargetCard, seamlessly resuming if the contender re-enters sight.
     LDHUD::FObservedCard LastTargetCard;
     FGuid LastTargetHandle,LastTargetContenderId;
@@ -322,18 +331,15 @@ private:
     void HandleRestReady(ELDRestReadyResult Result);
     void SubmitRestReady();
     void ShowRestAnswer(const FString& Text);
-    // APP_SPEC §6: the field death's spawn choice inside the death panel, one row per candidate (the chosen one lit); an owner
-    // intent the server decides (ALDPlayerController::SubmitSpawnChoice). The panel's ring counts the wait.
-    UPROPERTY() TObjectPtr<UWidget> SpawnChoicePanel;
-    UPROPERTY() TObjectPtr<UTextBlock> SpawnChoiceTitle;
-    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> SpawnChoiceButtons;
+    // APP_SPEC §6: the field death's spawn choice, an owner intent the server decides (ALDPlayerController::SubmitSpawnChoice).
+    // The full death view lists the candidates (SpawnRows); the plate over the open build page names the one it returns at.
     bool bSpawnChoiceInFlight=false;
     int32 HoveredSpawn=INDEX_NONE;
     void SubmitSpawnChoice(int32 Index);
     void HandleSpawnChoice(ELDSpawnChoiceResult Result);
     // APP_SPEC §2.1 hotspots. In the field: one gold badge beside the score clock while a hotspot rules the segment, its
-    // glyph and, for a hotspot that fires on a period (typhoon, swap), the countdown to the next trigger; the name and rule
-    // are its tooltip.
+    // full name (combat HUD review §5) and, for a hotspot that fires on a period (typhoon, swap), the countdown to the next
+    // trigger; the rule is its tooltip.
     UPROPERTY() TObjectPtr<UWidget> DailyBadge;
     UPROPERTY() TObjectPtr<UTextBlock> DailyBadgeGlyph;
     UPROPERTY() TObjectPtr<UTextBlock> DailyBadgeClock;
@@ -344,14 +350,32 @@ private:
     double DailyResultSeenAtS=-1.;
     int32 DailyResultSeenSegment=INDEX_NONE;
     ELDDailyModifier DailyResultSeenModifier=ELDDailyModifier::None;
-    // The vote stage (mock B): a full-screen dim with a hole over the score bug, the head (title, target segment, countdown
-    // and bar), the three candidate cards (each a button sending the ballot) and the foot line. Shown while the vote of a
-    // rest's planning window is open; it takes the pointer, so the vote is the one decision on screen meanwhile.
+    // The vote band (menus redesign 2026-12-12, after/Vote): a band at the top centre while the vote of a rest's planning
+    // window is open: the head (title, the segment it decides, the countdown), the time bar and the candidate cards (each
+    // the ballot's button: glyph, name, key, rule with its numbers lit, voters and count). No shade: only the cards take the
+    // pointer and the build page stays usable. With the build page open it fits the page's centre gap, cards stacked.
     UPROPERTY() TObjectPtr<UWidget> DailyVoteStage;
+    UPROPERTY() TObjectPtr<USizeBox> DailyVoteWidth;
+    UPROPERTY() TObjectPtr<UTextBlock> DailyVoteSegment;
+    UPROPERTY() TObjectPtr<UTextBlock> DailyVoteClock;
+    UPROPERTY() TObjectPtr<class UWrapBox> DailyVoteRow;
     UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> DailyVoteCards;
+    UPROPERTY() TArray<TObjectPtr<USizeBox>> DailyVoteCardBoxes;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyVoteGlyphs;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyVoteNames;
+    UPROPERTY() TArray<TObjectPtr<UWidget>> DailyVoteKeys;
+    UPROPERTY() TArray<TObjectPtr<URichTextBlock>> DailyVoteRules;
+    UPROPERTY() TArray<TObjectPtr<USizeBox>> DailyVoteRuleBoxes;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> DailyVoteCounts;
+    // The rule lines' style set (LDPopup::NumberStyles), rebuilt with the text scale (ApplyRichScale).
+    UPROPERTY() TObjectPtr<UDataTable> DailyVoteStyles;
     LDHUD::FDailyVoteView DailyVoteShown;
     // Each candidate's rule line (LDHUD::DailyDescription), in candidate order.
     TArray<FString> DailyVoteLines;
+    // The pick keys cast the ballot now (FDailyVoteView::KeysVote).
+    bool bDailyVoteKeys=false;
+    // A ballot sent by key and not yet seen in the public vote (cleared by a refusal, the own ballot or the vote's end).
+    bool bDailyBallotPending=false;
     void SubmitDailyVote(int32 Index);
     void HandleDailyVote(ELDDailyVoteResult Result);
     // One hotspot as a strip (the closed vote's result under the rest actions, the field's stage title card): the glyph, the
@@ -416,10 +440,16 @@ private:
     UPROPERTY() TObjectPtr<UBorder> EventFeedPanel;
     UPROPERTY() TObjectPtr<USizeBox> EventFeedSpot;
     LDHUD::FEventFeed EventFeed;
+    // The own roster name: a feed row naming the player writes it in orange.
+    FString FeedSelfName;
     void PaintFeed(const LDUIPaint::FContext& P) const;
     // #328 §4.4: the hold-Tab tactical scoreboard (seat plate, crown, last-seen level, final spray bar, K/D/A, Q/W/E icons, final mod),
     // painted from ScoreBoard by PaintScoreboard.
     UPROPERTY() TObjectPtr<UBorder> ScorePanel;
+    // The world shaded 40% under the open board (combat HUD review §7).
+    UPROPERTY() TObjectPtr<UBorder> ScoreShade;
+    // The final field: the 喷漆 and 徽章 columns have content and draw; before it they stay off.
+    bool bScoreFinal=false;
     UPROPERTY() TObjectPtr<USizeBox> ScoreSpot;
     TArray<LDHUD::FTacticalScoreRow> ScoreBoard;
     void PaintScoreboard(const LDUIPaint::FContext& P) const;
@@ -434,28 +464,55 @@ private:
     UPROPERTY() TObjectPtr<UTextBlock> CommissionText;
     // The Host's 「关闭房间」 ends the room for everyone: the first press arms it until this real time, the second closes.
     double CloseRoomArmedUntil=-1.;
-    // APP_SPEC §6/§7 阵亡画面: one column at the left of centre, no darkening mask: the title, the cause, the ring countdown
-    // with its caption (a final-field death comes back at the own entrance), the damage recap, the field spawn choice and
-    // 「构筑 [B]」 with the waiting card packs. With the build page open it is a compact plate under the top-centre block.
+    // APP_SPEC §6/§7 阵亡画面 (menus redesign 2026-12-12). With the build page open (it opens by itself on death) only a
+    // small plate in the page's centre gap (after/DeathBuild): the countdown, who knocked the player down and the B key
+    // with the spawn point it returns at. With the page closed the full view (after/Death): the world greyed and shaded,
+    // the killer line and the big countdown in the centre, then 谁打的 (the recap's largest sources) and 选复活点 (one row
+    // per candidate; a click or its number key picks it). Not choosing keeps the default; the countdown never waits.
     UPROPERTY() TObjectPtr<UBorder> DeathBanner;
-    UPROPERTY() TObjectPtr<UTextBlock> DeathTitle;
-    UPROPERTY() TObjectPtr<UTextBlock> DeathCauseText;
-    // The killer's seat plate before the cause (a contender's kill only).
-    UPROPERTY() TObjectPtr<UWidget> DeathKillerPlate;
-    int32 DeathKillerSeat=INDEX_NONE;
-    UPROPERTY() TObjectPtr<UTextBlock> DeathCountdown;
-    // The ring beside the countdown: the share of the wait still to run (<0: unknown, no sweep).
-    float DeathRingFraction=-1.f;
-    // The recap of the death shown: a heading and one icon chain per attacker.
-    UPROPERTY() TObjectPtr<UTextBlock> DeathRecapHeading;
-    UPROPERTY() TObjectPtr<UWidget> DeathRecapContainer;
-    UPROPERTY() TObjectPtr<ULDCommandButton> DeathWorkshopButton;
-    // One icon chain per recap row (LDRecapChain), rebuilt only when its row changes.
-    UPROPERTY() TArray<TObjectPtr<UHorizontalBox>> DeathRecapRows;
-    TArray<LDHUD::FRecapChain> DeathRecapShown;
-    // ST-03 (mock C1): the health-line timeline of the recap window, painted from DeathTimelineShown.
-    UPROPERTY() TObjectPtr<UWidget> DeathTimelineChart;
-    LDHUD::FDeathTimelineView DeathTimelineShown;
+    UPROPERTY() TObjectPtr<UTextBlock> DeathPlateSeconds;
+    UPROPERTY() TObjectPtr<UTextBlock> DeathPlateCaption;
+    UPROPERTY() TObjectPtr<URichTextBlock> DeathPlateKiller;
+    UPROPERTY() TObjectPtr<UWidget> DeathPlateSpawn;
+    UPROPERTY() TObjectPtr<UWidget> DeathPlateKey;
+    UPROPERTY() TObjectPtr<URichTextBlock> DeathPlatePlace;
+    UPROPERTY() TObjectPtr<UWidget> DeathView;
+    UPROPERTY() TObjectPtr<UWidget> DeathViewCentre;
+    UPROPERTY() TObjectPtr<UCanvasPanelSlot> DeathViewCentreSlot;
+    UPROPERTY() TObjectPtr<URichTextBlock> DeathViewKiller;
+    UPROPERTY() TObjectPtr<UTextBlock> DeathViewSeconds;
+    UPROPERTY() TObjectPtr<UTextBlock> DeathViewCaption;
+    UPROPERTY() TObjectPtr<UWidget> DeathViewPanels;
+    UPROPERTY() TObjectPtr<UCanvasPanelSlot> DeathViewPanelsSlot;
+    UPROPERTY() TObjectPtr<UWidget> DeathSourcesPanel;
+    UPROPERTY() TArray<TObjectPtr<UWidget>> DeathSourceRows;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> DeathSourceLabels;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> DeathSourceAmounts;
+    LDHUD::FDeathSourcesView DeathSourcesShown;
+    // Shown when the recap has no source (its heading says so).
+    UPROPERTY() TObjectPtr<UTextBlock> DeathSourcesEmpty;
+    UPROPERTY() TObjectPtr<UWidget> SpawnPanel;
+    UPROPERTY() TObjectPtr<UTextBlock> SpawnPanelTitle;
+    UPROPERTY() TArray<TObjectPtr<ULDCommandButton>> SpawnRows;
+    UPROPERTY() TArray<TObjectPtr<UWidget>> SpawnRowKeys;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> SpawnRowNames;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> SpawnRowDistances;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> SpawnRowUnits;
+    // The lit row (the chosen or settled candidate, else the default first); INDEX_NONE without candidates.
+    int32 SpawnLit=INDEX_NONE;
+    // The full view shows: the number keys pick a spawn point.
+    bool bDeathViewShown=false;
+    // The greyed world: the view target's camera whose colour the full view took, and its settings to give back.
+    TWeakObjectPtr<class UCameraComponent> GreyCamera;
+    bool bGreyHadSaturation=false,bGreyHadGain=false;
+    FVector4 GreySaturation=FVector4(1,1,1,1),GreyGain=FVector4(1,1,1,1);
+    void SetWorldGrey(bool bGrey);
+    // The name lines' style sets (a grey sentence around a bold name) at RichStylesScale; rebuilt when the text scale changes.
+    UPROPERTY() TObjectPtr<UDataTable> DeathPlateKillerStyles;
+    UPROPERTY() TObjectPtr<UDataTable> DeathPlatePlaceStyles;
+    UPROPERTY() TObjectPtr<UDataTable> DeathViewKillerStyles;
+    float RichStylesScale=0.f;
+    void ApplyRichScale(float Scale);
     UPROPERTY() TObjectPtr<UBorder> MapColumn;
     UPROPERTY() TObjectPtr<USizeBox> MapFrame;
     // The elapsed match time (LDHUD::MatchTimer), centred right above the minimap frame; click-through.
@@ -485,6 +542,10 @@ private:
         float HealthSegment=0.f;
         bool bMomentum=false;
         float Momentum=0.f;
+        // A heavy cut every so much of the maximum (fraction; 0 = none), LDHUDStyle::HealthTicks.
+        float HealthHeavy=0.f;
+        // Each installed skill's momentum cost as a share of the bar: a threshold line on the momentum bar.
+        TArray<float,TInlineAllocator<4>> Thresholds;
         // Auto-empower: the threshold notch (0..1, <0 = none) and a bar holding it (gold).
         float Notch=-1.f;
         bool bEmpowerReady=false;
@@ -567,6 +628,19 @@ private:
     UPROPERTY() TArray<TObjectPtr<UTexture2D>> OwnStatusTextures;
     mutable TArray<FSlateRect> OwnStatusHitRects;
     LDHUD::FStatusRings SelfIconRings;
+    // The action bar's status row (combat HUD review C, PO 2026-12-12): the own statuses and the permanent stacking passives
+    // (LDHUD::PassiveStackIcons) over the health column, harmful left, helpful right, passives last (LDHUD::StatusRowLayout),
+    // wrapping upward. Each icon: a ring sweep for the time used, the seconds above, the stacks at the bottom right. A hovered
+    // icon opens the slot popup (LDHUD::SelfIconDetail).
+    UPROPERTY() TObjectPtr<USizeBox> BarStatusSpot;
+    TArray<LDHUD::FSelfIconView> BarStatusItems;
+    TArray<TArray<int32>> BarStatusRows;
+    TArray<float> BarStatusLeft;
+    TArray<FString> BarStatusSecs;
+    UPROPERTY() TArray<TObjectPtr<UTexture2D>> BarStatusTextures;
+    // Each painted icon's absolute box and its BarStatusItems index (hover).
+    mutable TArray<TPair<FSlateRect,int32>> BarStatusHits;
+    void PaintBarStatus(const LDUIPaint::FContext& P) const;
     UPROPERTY() TObjectPtr<UTextBlock> HealthText;
     UPROPERTY() TObjectPtr<UTextBlock> HealthMaxText;
     UPROPERTY() TObjectPtr<UTextBlock> MomentumText;
@@ -593,6 +667,10 @@ private:
     FBox2D ExplainBox=FBox2D(ForceInit);
     // The TurfBar as last painted (absolute), so world labels keep off it; cleared whenever the bar is not shown.
     mutable FBox2D TurfBarAbsolute=FBox2D(ForceInit);
+    // The basic attack's range ring shows only while an attackable unit is within 1.2x the range (combat HUD review §8); it
+    // fades over RangeRingFade from when that last changed (local real time).
+    mutable bool bRangeRingNear=false;
+    mutable double RangeRingChangedAt=-1.;
     // The hold-Tab board waiting for the C ring's release (LDHUD::EScoreboardHold::ReleaseRing): its one-line hint.
     UPROPERTY() TObjectPtr<UWidget> ScoreWaitHint;
     UPROPERTY() TMap<FName,TObjectPtr<ULDCommandButton>> Commands;
@@ -622,6 +700,17 @@ private:
     };
     static constexpr int32 PersonalLaneRows=4;
     TArray<FPersonalNotice> PersonalNotices;
+    // In combat (LDHUD::LaneInCombat) the lines that wait for the calm (LDHUD::NoticeWaitsForCalm), told when it comes: the
+    // gains merged into one line, each hint on its own.
+    struct FCalmNotice
+    {
+        FString Text;
+        FString Lead;
+        ENoticeTone Tone=ENoticeTone::Info;
+    };
+    TArray<FCalmNotice> CalmNotices;
+    bool bLaneInCombat=false;
+    void ReleaseCalmNotices();
     UPROPERTY() TObjectPtr<UVerticalBox> PersonalLaneBox;
     UPROPERTY() TObjectPtr<UCanvasPanelSlot> PersonalLaneSlot;
     UPROPERTY() TArray<TObjectPtr<UWidget>> PersonalLaneLines;
@@ -638,7 +727,6 @@ private:
     uint32 GuideMatch=0;
     bool bGuideRestTold=false;
     bool bGuidePointsTold=false;
-    bool bGuideDeathTold=false;
     uint32 GuideFinishedMatch=0;
     // Layer ①: own K.O.s waiting for the centre (a stage title card or an earlier K.O. holds it), by victim seat.
     TArray<int32> PendingKillSeats;
