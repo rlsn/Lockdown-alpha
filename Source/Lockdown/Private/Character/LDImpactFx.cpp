@@ -44,6 +44,13 @@ namespace LDImpactFxDetail
     constexpr TCHAR FireGroundJetPath[] = TEXT("/Game/Lockdown/Art/VFX/Niagara/Trials/NS_Fire_Jet_Trial.NS_Fire_Jet_Trial");
     constexpr float FireGroundHeightCm = 87.5f;
     constexpr float MaxWaitSeconds = .5f;
+    constexpr float FogAndFreezeVisualSize = .8f;
+
+    void SetReactionVisualSize(UNiagaraComponent& Effect, float Size)
+    {
+        // Each render material contracts its final vertices around the component origin.
+        Effect.SetCustomPrimitiveDataVector4(28, FVector4(Effect.GetComponentLocation(), 1.f - Size));
+    }
     // Each runtime label owns all Niagara layers of one event and cooks their authored dependencies.
     const TCHAR* const BodyEventNames[] = {
         TEXT("特效_角色升级"), TEXT("特效_净化"), TEXT("特效_过载"), TEXT("特效_破盾"), TEXT("特效_暴击"), TEXT("特效_普攻受击"), TEXT("特效_玩家出生"),
@@ -711,6 +718,10 @@ void ULDImpactFxSubsystem::Tick(float DeltaTime)
         {
             Release(Index);
             continue;
+        }
+        if (Burst.bFreezeOrb)
+        {
+            ApplyFogAndFreezeVisualSize(*Effect);
         }
         if (!Burst.bStarted)
         {
@@ -1750,6 +1761,11 @@ double ULDImpactFxSubsystem::GetSkillProjectileSpeedCmPerSec()
     return FMath::IsFinite(Speed) && Speed > 0.f ? Speed : DefaultSpeed;
 }
 
+void ULDImpactFxSubsystem::ApplyFogAndFreezeVisualSize(UNiagaraComponent& Effect)
+{
+    LDImpactFxDetail::SetReactionVisualSize(Effect, LDImpactFxDetail::FogAndFreezeVisualSize);
+}
+
 void ULDImpactFxSubsystem::PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const FVector& Chest)
 {
     if (!FApp::CanEverRender() || !Body.CanShowImpact() || Chest.ContainsNaN()) { return; }
@@ -1764,6 +1780,7 @@ void ULDImpactFxSubsystem::PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const
     if (!Effect) { return; }
     Track(Effect, &Body, 0.f);
     Live.Last().bFreezeOrb = true;
+    ApplyFogAndFreezeVisualSize(*Effect);
 }
 
 void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At, USceneComponent* Anchor,
@@ -1848,11 +1865,9 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
                 UE_LOG(LogTemp, Log, TEXT("LD_FAN_BURST frame=%llu asset=%s at=%s attached=%d"), GFrameCounter, *AssetName.ToString(), *Effect->GetComponentLocation().ToString(), int32(Effect->GetAttachParent()!=nullptr));
             }
 #endif
-            if (Effect && bScaleReaction)
+            if (Effect && (bScaleReaction || bFogBurst || Event == EEvent::FreezeIce))
             {
-                // The reaction materials contract final vertices around this layer's world-space anchor.
-                constexpr float ReactionSize = .6f;
-                Effect->SetCustomPrimitiveDataVector4(28, FVector4(At, 1.f - ReactionSize));
+                LDImpactFxDetail::SetReactionVisualSize(*Effect, bScaleReaction ? .6f : LDImpactFxDetail::FogAndFreezeVisualSize);
             }
             if (Effect && Event == EEvent::Shatter)
             {

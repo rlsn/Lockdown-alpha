@@ -1162,7 +1162,7 @@ namespace
                     TEXT("lifecycle"),
                     TEXT("shock-state"),
                     TEXT("shatter"), TEXT("conduct"), TEXT("corrode"), TEXT("methane"),
-                    TEXT("freezeorder"), TEXT("reactionlife"), TEXT("ferment"), TEXT("fog"),
+                    TEXT("freezeorder"), TEXT("reactionlife"), TEXT("ferment"), TEXT("fog"), TEXT("fog80"), TEXT("freeze80"),
                     TEXT("feel"),
                     TEXT("grounds"),
                     TEXT("fire-ground"),
@@ -1923,7 +1923,8 @@ namespace
                     const auto Restore = [V1, Home]() { if (V1.IsValid()) { V1->SetVisibility(true, true); } Home(); };
                     ChainJobs.Add({Look, TEXT("orb-to-ice"), MoveTemp(Steps), nullptr, Restore, false, 10.f, 10.f, 2});
                 }
-                else if (Look == TEXT("shatter") || Look == TEXT("conduct") || Look == TEXT("corrode") || Look == TEXT("methane"))
+                else if (Look == TEXT("shatter") || Look == TEXT("conduct") || Look == TEXT("corrode") || Look == TEXT("methane")
+                    || Look == TEXT("fog80") || Look == TEXT("freeze80"))
                 {
                     struct FReactionLayer
                     {
@@ -1932,7 +1933,8 @@ namespace
                         bool Matches(const FString& Path, bool bOriginal) const
                         {
                             if (bOriginal) { return Path == Original; }
-                            return Path.StartsWith(TEXT("/Game/Lockdown/Art/VFX/Niagara/ReactionScale/"))
+                            return (Path.StartsWith(TEXT("/Game/Lockdown/Art/VFX/Niagara/ReactionScale/"))
+                                || Path.StartsWith(TEXT("/Game/Lockdown/Art/VFX/Niagara/ReactionScale80/")))
                                 && FPaths::GetCleanFilename(Path) == FPaths::GetCleanFilename(Original);
                         }
                     };
@@ -1958,16 +1960,35 @@ namespace
                             {TEXT("/Game/__AoeVFX/NS/NS_AOE_PoisonCarousel2.NS_AOE_PoisonCarousel2"), .5f}
                         };
                     }
+                    else if (Look == TEXT("fog80"))
+                    {
+                        Reaction = ELDCombatReaction::Fog;
+                        Layers = {{TEXT("/Game/Coloso001/Particles/Ex_07_Fire_Explosion/Exp_01.Exp_01"), 0.f},
+                            {TEXT("/Game/GrenadeEMP_vfx/Niagara/EMP_Vortex/NS_EMP_Vortex.NS_EMP_Vortex"), .6f}};
+                    }
+                    else if (Look == TEXT("freeze80"))
+                    {
+                        Reaction = ELDCombatReaction::Freeze;
+                        Layers = {{TEXT("/Game/GrenadeEMP_vfx/Niagara/EMP_Vortex/NS_EMP_Cast_Vortex.NS_EMP_Cast_Vortex"), .6f},
+                            {TEXT("/Game/_IceTsunamiVFX/NS/NS_AOE_IcicleBoom.NS_AOE_IcicleBoom"), 0.f},
+                            {TEXT("/Game/_IceTsunamiVFX/NS/NS_SleepInFreeze.NS_SleepInFreeze"), 0.f}};
+                    }
+                    const bool bFreeze = Reaction == ELDCombatReaction::Freeze;
+                    const bool bSmallReduction = bFreeze || Reaction == ELDCombatReaction::Fog;
+                    const float Reduction = bSmallReduction ? .2f : .4f;
+                    const auto Seen = MakeShared<TSet<FString>>();
                     const auto Trigger = [A2, Reaction](double Stamp)
                     {
                         if (auto* Body = A2.Get())
                         {
-                            const ELDCombatElement Element = Reaction == ELDCombatReaction::Methane
-                                ? ELDCombatElement::Fire : ELDCombatElement::Shock;
+                            ELDCombatElement Element = ELDCombatElement::Shock;
+                            if (Reaction == ELDCombatReaction::Methane) { Element = ELDCombatElement::Fire; }
+                            if (Reaction == ELDCombatReaction::Freeze) { Element = ELDCombatElement::Chill; }
+                            if (Reaction == ELDCombatReaction::Fog) { Element = ELDCombatElement::Water; }
                             Body->SetReaction(uint8(Reaction), uint8(Element), 0.f, Stamp);
                         }
                     };
-                    const auto CheckLayers = [this, A2, Layers, Look, bOriginal]()
+                    const auto CheckLayers = [this, A2, Layers, Look, bOriginal, bFreeze, Seen, Reduction]()
                     {
                         const auto* Body = A2.Get();
                         FVector Feet, Top;
@@ -1976,6 +1997,7 @@ namespace
                             FString::Printf(TEXT("%s capture has a visible body"), *Look))) { return; }
                         for (const FReactionLayer& Layer : Layers)
                         {
+                            if (bFreeze && Seen->Contains(Layer.Original)) { continue; }
                             const FVector Anchor = FMath::Lerp(Feet, Top, Layer.HeightFraction);
                             int32 ActiveCount = 0, AtAnchor = 0;
                             for (TObjectIterator<UNiagaraComponent> It; It; ++It)
@@ -1987,20 +2009,22 @@ namespace
                                 const float Strength = FMath::Clamp(Body->GetWorld()->GetSubsystem<ULDImpactFxSubsystem>()->LocalEffectScale(), 0.f, 1.f);
                                 Check(Effect->GetComponentScale().Equals(FVector(.6f + .4f * Strength)),
                                     FString::Printf(TEXT("%s plays %s at original scale"), *Look, Layer.Original));
-                                if (FParse::Param(FCommandLine::Get(), TEXT("LDReactionSizeProof")))
+                                if (!bOriginal && FParse::Param(FCommandLine::Get(), TEXT("LDReactionSizeProof")))
                                 {
                                     const TArray<float>& Data = Effect->GetCustomPrimitiveData().Data;
-                                    Check(Data.IsValidIndex(ReactionScaleDataIndex) && FMath::IsNearlyEqual(Data[ReactionScaleDataIndex], .4f, 1.e-4f),
+                                    Check(Data.IsValidIndex(ReactionScaleDataIndex) && FMath::IsNearlyEqual(Data[ReactionScaleDataIndex], Reduction, 1.e-4f),
                                         FString::Printf(TEXT("%s supplies the visual reduction to %s (CPD fields=%d slot31=%.9f)"), *Look, Layer.Original, Data.Num(), Data.IsValidIndex(ReactionScaleDataIndex) ? Data[ReactionScaleDataIndex] : -1.f));
                                 }
                                 AtAnchor += Effect->GetComponentLocation().Equals(Anchor, 2.);
                             }
+                            if (bFreeze && !ActiveCount) { continue; }
+                            if (ActiveCount == 1 && AtAnchor == 1) { Seen->Add(Layer.Original); }
                             Check(ActiveCount == 1 && AtAnchor == 1, FString::Printf(TEXT("%s plays one %s at the target's %s"),
                                 *Look, Layer.Original, Layer.HeightFraction == 0.f ? TEXT("feet") : TEXT("body center")));
                         }
                     };
                     const bool bMethane = Look == TEXT("methane");
-                    const bool bHasBodyLayer = bMethane || Look == TEXT("corrode");
+                    const bool bHasBodyLayer = bSmallReduction || bMethane || Look == TEXT("corrode");
                     const FString Scenario = Look + (bHasBodyLayer ? TEXT("-feet-and-body") : TEXT("-at-feet"));
                     if (FParse::Param(FCommandLine::Get(), TEXT("LDReactionSizeProof")))
                     {
@@ -2017,7 +2041,7 @@ namespace
                         // Keep the production trigger, timing and material parameters identical in the two runs.
                         using FSavedBindings = TMap<UPrimaryAssetLabel*, TArray<TSoftObjectPtr<UObject>>>;
                         const auto SavedBindings = MakeShared<FSavedBindings>();
-                        const auto SetStage = [this, A2, Start, Lift, FloorAt, Floor, bOriginal, Layers, SavedBindings]()
+                        const auto SetStage = [this, A2, Start, Lift, FloorAt, Floor, bOriginal, Layers, SavedBindings, bSmallReduction]()
                         {
                             FActorSpawnParameters Params;
                             Params.ObjectFlags = RF_Transient;
@@ -2060,7 +2084,7 @@ namespace
                             Pad->SetActorScale3D(FVector(150., 150., 1.));
                             A2->GetOwner()->SetActorLocation(Start + Lift);
                             const FRotator Angle(-76., -45., 0.);
-                            Camera->SetActorLocationAndRotation(FloorAt + FVector(0., 0., 220.) - Angle.Vector() * 6300., Angle);
+                            Camera->SetActorLocationAndRotation(FloorAt + FVector(0., 0., 220.) - Angle.Vector() * (bSmallReduction ? 3400. : 6300.), Angle);
                             Camera->GetCameraComponent()->SetFieldOfView(31.f);
                         };
                         const auto ClearStage = [this, A2, Start, Floor, SavedBindings]()
@@ -2106,8 +2130,16 @@ namespace
                             continue;
                         }
                         // Allow the new view to settle first. Frames before the trigger are the background reference.
-                        ChainJobs.Add({Look, Scenario, {{1.2f, [Trigger] { Trigger(1000.); }}, {1.45f, CheckLayers}},
-                            SetStage, ClearStage, false, 1.65f, .8f, 78});
+                        TArray<FSeqStep> Steps{{1.2f, [Trigger] { Trigger(1000.); }}, {1.45f, CheckLayers}};
+                        if (bFreeze)
+                        {
+                            for (int32 Frame = 47; Frame <= 340; Frame += 3) { Steps.Add({Frame / 30.f, CheckLayers}); }
+                            Steps.Add({12.f, [this, Seen, Layers]()
+                            {
+                                Check(Seen->Num() == Layers.Num(), TEXT("Freeze played all three layers at their gameplay anchors"));
+                            }});
+                        }
+                        ChainJobs.Add({Look, Scenario, MoveTemp(Steps), SetStage, ClearStage, false, 1.65f, .8f, 78});
                         // Sample the full visible reaction, including lingering smoke. Simulation still ticks at 30 Hz.
                         ChainJobs.Last().CaptureEverySteps = 5;
                         ChainJobs.Last().bCompareReactionSizes = !bOriginal;
@@ -2933,7 +2965,7 @@ namespace
                 }
                 // New categories are judged on their looks first; their frame cost is measured once a look is chosen.
                 static const TCHAR* const LookOnly[] = {
-                    TEXT("freezeorder"), TEXT("reactionlife"), TEXT("ferment"), TEXT("fog"),
+                    TEXT("freezeorder"), TEXT("reactionlife"), TEXT("ferment"), TEXT("fog"), TEXT("fog80"), TEXT("freeze80"),
                     TEXT("water"),
                     TEXT("fire"),
                     TEXT("chill"),
@@ -3014,6 +3046,7 @@ namespace
             if (!Impacts) { return Finish(TEXT("No impact effect subsystem for the chain harness")); }
             FChainJob& Job = ChainJobs[ChainJob];
             const FString Folder = FString::Printf(TEXT("proof/%s/%s"), *Job.Category, *Job.Scenario);
+            const float Reduction = Job.Category == TEXT("freeze80") || Job.Category == TEXT("fog80") ? .2f : .4f;
             if (!ComparisonImage.IsEmpty() && PendingImage.IsEmpty())
             {
                 if (GFrameCounter < ComparisonReadyFrame) { return true; }
@@ -3029,7 +3062,7 @@ namespace
                 {
                     for (const auto& Effect : ComparisonEffects)
                     {
-                        if (Effect.IsValid()) { Effect->SetCustomPrimitiveDataFloat(ReactionScaleDataIndex, .4f); }
+                        if (Effect.IsValid()) { Effect->SetCustomPrimitiveDataFloat(ReactionScaleDataIndex, Reduction); }
                     }
                     ComparisonImage.Reset();
                     ComparisonEffects.Reset();
@@ -3039,7 +3072,7 @@ namespace
                     for (UNiagaraComponent* Effect : ActiveSystems(Target))
                     {
                         const TArray<float>& Data = Effect->GetCustomPrimitiveData().Data;
-                        if (Data.IsValidIndex(ReactionScaleDataIndex) && FMath::IsNearlyEqual(Data[ReactionScaleDataIndex], .4f, 1.e-4f))
+                        if (Data.IsValidIndex(ReactionScaleDataIndex) && FMath::IsNearlyEqual(Data[ReactionScaleDataIndex], Reduction, 1.e-4f))
                         {
                             ComparisonEffects.Add(Effect);
                             Effect->SetCustomPrimitiveDataFloat(ReactionScaleDataIndex, 0.f);

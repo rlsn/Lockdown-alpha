@@ -147,6 +147,8 @@ public:
     // A generated system bound to nothing (a fall's knockout plays out after the body is gone), stopped after Seconds.
     UNiagaraComponent* PlayFree(LDSliceVfx::ESystem System, const FVector& Start, const FVector& End, const FLinearColor& Tint, float Width,
         float Seconds, const LDSliceVfx::FLook& Look);
+    // Apply the gameplay presentation size around the current fog or freeze layer origin.
+    static void ApplyFogAndFreezeVisualSize(UNiagaraComponent& Effect);
     // The event's editable Niagara layers all start at the same world-space point in this frame.
     void PlayFreezeOrb(ULDHumanoidVisualComponent& Body, const FVector& Chest);
     void PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVector& At, USceneComponent* Anchor = nullptr,

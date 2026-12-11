@@ -1,6 +1,7 @@
 #include "Art/LDVfxShowcase.h"
 
 #include "Animation/AnimSequence.h"
+#include "Character/LDImpactFx.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/WidgetComponent.h"
 #include "Engine/World.h"
@@ -298,6 +299,10 @@ void ALDVfxShowcase::ConfigureLayer(UNiagaraComponent& Component, const FLDVfxSh
     const FVector Scale = Layer.SourceOverrides ? Layer.SourceOverrides->GetComponentScale() : FVector::OneVector;
     Component.SetWorldLocationAndRotation(At, Orientation);
     Component.SetWorldScale3D(Scale * Layer.Scale);
+    if (Layer.System->GetOutermost()->GetName().StartsWith(TEXT("/Game/Lockdown/Art/VFX/Niagara/ReactionScale80/")))
+    {
+        ULDImpactFxSubsystem::ApplyFogAndFreezeVisualSize(Component);
+    }
     if (Layer.SourceOverrides) { return; }
     const FNiagaraUserRedirectionParameterStore& Parameters = Layer.System->GetExposedParameters();
     const auto Has = [&Parameters](const FNiagaraTypeDefinition& Type, const TCHAR* Name)
