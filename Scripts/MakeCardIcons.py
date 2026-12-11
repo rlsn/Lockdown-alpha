@@ -1,7 +1,7 @@
 """Frames every card icon by its type (PO 2026-12-12, card icon candidate A): the outer shape tells the type at any size.
 
 - Element cards (the five that give a skill its element): a circle plate in the element's colour, glyph tinted to match.
-- Build cards (install on a skill): a dark rounded square with three plug pins along the bottom edge, purple.
+- Build cards (install on a skill): a dark rounded square with a purple outline.
 - Body cards (install on the body only): a shield (hex) plate with a magenta outline, glyph in magenta.
 
 Input: the unframed glyph of each card, SourceData/CardGlyphs/<icon_id>.png (any square RGBA). Output: the framed
@@ -106,12 +106,10 @@ def frame(kind, rgb, glyph):
         m.ellipse((22 * k, 22 * k, S - 22 * k, S - 22 * k), fill=255)
         scale, dy = 0.62, 0
     elif kind == 'build':
-        box = (14 * k, 10 * k, S - 14 * k, S - 34 * k)
+        box = (14 * k, 14 * k, S - 14 * k, S - 14 * k)
         d.rounded_rectangle(box, int(28 * k), fill=(30, 24, 48, 255))
-        for x in (70, 128, 186):
-            d.rectangle(((x - 16) * k, S - 36 * k, (x + 16) * k, S - 8 * k), fill=rgb + (255,))
-        m.rounded_rectangle((22 * k, 18 * k, S - 22 * k, S - 42 * k), int(22 * k), fill=255)
-        scale, dy = 0.70, -14 * k
+        m.rounded_rectangle((22 * k, 22 * k, S - 22 * k, S - 22 * k), int(22 * k), fill=255)
+        scale, dy = 0.70, 0
     else:
         d.polygon(hexagon(0), fill=(48, 14, 34, 255))
         m.polygon(hexagon(12 * k), fill=255)
