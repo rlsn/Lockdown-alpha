@@ -590,18 +590,18 @@ bool GrowthTestRunProgression(FAutomationTestBase& Test)
     }
     bGood &= GrowthTestReason(Test, TEXT("A monster_scavenger kill"),
         LDProgression::MonsterKillReward(*Catalog, FName(TEXT("monster_scavenger")), 0, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("monster_scavenger XP"), Reward.XP, int64(12));
+    bGood &= Test.TestEqual(TEXT("monster_scavenger XP"), Reward.XP, int64(16));
     bGood &= GrowthTestReason(Test, TEXT("A monster_guardian kill"),
         LDProgression::MonsterKillReward(*Catalog, FName(TEXT("monster_guardian")), 0, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("monster_guardian XP"), Reward.XP, int64(48));
+    bGood &= Test.TestEqual(TEXT("monster_guardian XP"), Reward.XP, int64(144));
     bGood &= GrowthTestReason(Test, TEXT("A monster_advisor kill"),
         LDProgression::MonsterKillReward(*Catalog, FName(TEXT("monster_advisor")), 0, Reward), ELDGrowthReason::None);
-    bGood &= Test.TestEqual(TEXT("monster_advisor XP"), Reward.XP, int64(225));
+    bGood &= Test.TestEqual(TEXT("monster_advisor XP"), Reward.XP, int64(675));
     // #97/#345 camp growth: +25% of the base XP per stage that life spawned with, floored.
     for (const auto& [Monster, Stage, XP] : TArray<TTuple<const TCHAR*, uint8, int64>>{
-        {TEXT("monster_scavenger"), 3, 21}, {TEXT("monster_guardian"), 5, 108},
-        {TEXT("monster_advisor"), 10, 787}, {TEXT("monster_scavenger"), 10, 42},
-        {TEXT("monster_director"), 0, 405}, {TEXT("monster_director"), 6, 1012}, {TEXT("monster_property"), 10, 1417}})
+        {TEXT("monster_scavenger"), 3, 28}, {TEXT("monster_guardian"), 5, 324},
+        {TEXT("monster_advisor"), 10, 2362}, {TEXT("monster_scavenger"), 10, 56},
+        {TEXT("monster_director"), 0, 1215}, {TEXT("monster_director"), 6, 3037}, {TEXT("monster_property"), 10, 4252}})
     {
         bGood &= GrowthTestReason(Test, FString::Printf(TEXT("A stage %u %s kill"), Stage, Monster),
             LDProgression::MonsterKillReward(*Catalog, FName(Monster), Stage, Reward), ELDGrowthReason::None);

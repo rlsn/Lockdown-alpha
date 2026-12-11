@@ -864,12 +864,12 @@ class ApprovedDemoData(unittest.TestCase):
                          (90, 125, 160, 195, 230, 265, 300, 335, 370, 445, 520, 595, 1170, 1245, 1320))
         self.assertEqual((self.data["progression"]["max_level"], self.data["progression"]["active_slots"]), (16, 3))
         for identity, tier, count, hp, resist, attack, rate, windup, reach, speed, leash, grace, xp, interval in (
-            ("monster_scavenger", "Low", 3, 270, 8, 14, ".80", 350, 150, 192, 900, 3000, 12, 1250),
-            ("monster_rider", "Mid", 2, 630, 14, 28, ".70", 450, 160, 200, 975, 3500, 30, 1429),
-            ("monster_guardian", "High", 2, 945, 20, 50, ".65", 500, 175, 208, 1050, 4000, 48, 1539),
-            ("monster_cook", "Upper", 2, 1410, 25, 62, ".60", 500, 175, 208, 1050, 4000, 75, 1667),
-            ("monster_advisor", "Elite", 1, 4050, 30, 126, ".60", 500, 175, 208, 1050, 4000, 225, 1667),
-            ("monster_director", "Ancient", 1, 6300, 40, 273, ".55", 500, 175, 208, 1050, 4000, 405, 1819),
+            ("monster_scavenger", "Low", 3, 120, 8, 14, ".80", 350, 150, 192, 900, 3000, 16, 1250),
+            ("monster_rider", "Mid", 2, 630, 14, 20, ".70", 450, 160, 200, 975, 3500, 90, 1429),
+            ("monster_guardian", "High", 2, 945, 20, 35, ".65", 500, 175, 208, 1050, 4000, 144, 1539),
+            ("monster_cook", "Upper", 2, 1410, 25, 62, ".60", 500, 175, 208, 1050, 4000, 225, 1667),
+            ("monster_advisor", "Elite", 1, 4050, 30, 126, ".60", 500, 175, 208, 1050, 4000, 675, 1667),
+            ("monster_director", "Ancient", 1, 6300, 40, 273, ".55", 500, 175, 208, 1050, 4000, 1215, 1819),
         ):
             row = self.catalog.definition(identity)
             self.assertEqual((row["tier"], row["count_per_camp"], row["reward_xp"]), (tier, count, xp))
