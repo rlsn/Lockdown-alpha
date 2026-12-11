@@ -3126,6 +3126,9 @@ void ULDHUD::RebuildReadModel(ALDPlayerController& PlayerController,const ALDGam
                 Entry.AppliedEmblem=Composed.EmblemIconId;
                 const bool bEmblem=!Composed.EmblemIconId.IsEmpty()&&LDUIIcons::Apply(Entry.EmblemPicture,Composed.EmblemIconId,0.f);
                 HudSetText(Entry.EmblemGlyph,bEmblem?FString():Composed.EmblemGlyph);
+                // The card icon's own outline (circle, plug square, shield) tells its type: no square behind a picture.
+                Entry.EmblemChip->SetPadding(bEmblem?FMargin(0):FMargin(1));
+                Entry.EmblemChip->SetBrushColor(bEmblem?FLinearColor::Transparent:LDBroadcast::Ink.CopyWithNewOpacity(.9f));
             }
             const FLinearColor Inks[6]={LDBroadcast::White,LDBroadcast::Fire,LDBroadcast::Water,LDBroadcast::Shock,LDBroadcast::Chill,LDBroadcast::Rot};
             HudSetShown(Entry.ElementChip,Element>0&&Element<6,ESlateVisibility::HitTestInvisible);

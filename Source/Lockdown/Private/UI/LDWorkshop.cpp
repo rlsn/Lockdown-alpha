@@ -3087,14 +3087,24 @@ void ULDWorkshop::PaintTile(FPainter& P,const FBox2D& Box,const FString& IconId,
     const bool bBody=Form==ELDCardForm::Body;
     const float CutBy=bBody?FMath::Min(14.f*U,float(Box.GetSize().X)*.27f):0.f;
     const TArray<FVector2D> Shape=bBody?Cut(Box,CutBy):RectOf(Box);
-    if(State==ETile::Hot||State==ETile::Ghost){P.Fill(bBody?Cut(Grow(Box,3.f*U),CutBy):RectOf(Grow(Box,3.f*U)),LDBroadcast::Ink);}
-    P.Fill(Shape,LDBroadcast::Panel);
+    const bool bStrong=State==ETile::Hot||State==ETile::Ghost;
     UTexture2D* Icon=IconId.IsEmpty()||LDUIIcons::IsPendingArt(IconId)?nullptr:LDUIIcons::Find(IconId);
-    if(Icon){P.Image(Icon,Box,FLinearColor::White,bBody?&Shape:nullptr);}
-    else if(!Name.IsEmpty()){P.Text(Name.Left(1),Box.GetCenter(),Face(EFace::Heavy,float(Box.GetSize().Y)*.5f/FMath::Max(U,.01f),U),LDBroadcast::White,FVector2D(.5,.5));}
-    // The element strip along the bottom.
-    const ELDDemoElement Element=CardElement(Latest.Content,Definition);
-    if(Element!=ELDDemoElement::None){P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Max.Y-Box.GetSize().Y*.18f),Box.Max)),ElementInk(Element));}
+    if(Icon)
+    {
+        // A card icon carries its type's own outline (circle = element, plug square = build, shield = body): it is drawn
+        // whole, with no square behind it or clip; a held or hovered one glows behind its shape.
+        if(bStrong){P.Fill(RoundRect(Grow(Box,-float(Box.GetSize().X)*.06f),float(Box.GetSize().X)*.3f),Glass::Ice.CopyWithNewOpacity(.28f));}
+        P.Image(Icon,Box,FLinearColor::White,nullptr);
+    }
+    else
+    {
+        if(bStrong){P.Fill(bBody?Cut(Grow(Box,3.f*U),CutBy):RectOf(Grow(Box,3.f*U)),LDBroadcast::Ink);}
+        P.Fill(Shape,LDBroadcast::Panel);
+        if(!Name.IsEmpty()){P.Text(Name.Left(1),Box.GetCenter(),Face(EFace::Heavy,float(Box.GetSize().Y)*.5f/FMath::Max(U,.01f),U),LDBroadcast::White,FVector2D(.5,.5));}
+        // The element strip along the bottom (the pictured element cards wear their element's circle instead).
+        const ELDDemoElement Element=CardElement(Latest.Content,Definition);
+        if(Element!=ELDDemoElement::None){P.Fill(RectOf(FBox2D(FVector2D(Box.Min.X,Box.Max.Y-Box.GetSize().Y*.18f),Box.Max)),ElementInk(Element));}
+    }
     // The stat an installed copy adds a point to: a small icon on the bottom-left corner of tiles large enough to read it.
     if(Box.GetSize().X>=34.f*U&&!Definition.IsNone())
     {
@@ -3108,9 +3118,9 @@ void ULDWorkshop::PaintTile(FPainter& P,const FBox2D& Box,const FString& IconId,
             LDRingPaint::StatGlyph(P,FName(*StatId),0,Badge.GetCenter(),Side*.86f,Glass::Ice);
         }
     }
-    const bool bStrong=State==ETile::Hot||State==ETile::Ghost;
     const FLinearColor Edge=bStrong?Glass::Ice:Glass::Ice.CopyWithNewOpacity(.32f);
-    if(bBody){P.Stroke(Shape,(bStrong?2.5f:1.f)*U,Edge,true);}
+    if(Icon){}
+    else if(bBody){P.Stroke(Shape,(bStrong?2.5f:1.f)*U,Edge,true);}
     else{Frame(P,Box,(bStrong?2.5f:1.f)*U,Edge);}
     // The suggested place's tag on the top-right corner.
     if(!Tag.IsEmpty())

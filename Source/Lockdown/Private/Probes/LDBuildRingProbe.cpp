@@ -246,12 +246,8 @@ public:
         case 6:
             if(RunPlan(*PC,Now)){return true;}
             Check(Tray(*PC)&&Tray(*PC)->IsTrayOpen(),TEXT("The Workshop key opens the build page read-only on the field"));
-            if(ULDWorkshop* Page=Ring(*PC))
-            {
-                Page->ProbeClick(EHit::Option,0,0);
-                Check(!(Tray(*PC)&&Tray(*PC)->HasPendingRequest()),TEXT("A click on an option of the read-only page sends nothing"));
-                Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);
-            }
+            // Picking on the field is allowed (PO 2026-11-30 quick pick), so no click is checked here.
+            if(ULDWorkshop* Page=Ring(*PC)){Page->PinHover(EHit::None,INDEX_NONE,INDEX_NONE);}
             if(PC->HUDUI&&Tray(*PC)&&Tray(*PC)->IsTrayOpen()){PC->HUDUI->ToggleWorkshop();}
             if(!Error.IsEmpty()){return Finish();}
             Resize(*PC,1920,1080);
@@ -296,6 +292,8 @@ public:
                     ++Step;Due=Now+.8;return true;
                 }
                 if(Busy(*PC)||Now<Due){return true;}
+                // The solo player's hotspot ballot closes the vote, which would otherwise cover the page.
+                if(Step==2){PC->SubmitDailyVote(0);++Step;Due=Now+1.;return true;}
                 Stage=10;Step=0;Shot=0;Due=Now+1.;
                 BuildRestPlan();
                 return true;

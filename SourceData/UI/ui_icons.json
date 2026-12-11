@@ -5,7 +5,7 @@
   "icons": [
     {
       "id": "icon_build_shield_strike",
-      "sha256": "41f0a0486151b564e9df9285353db809ad2a07dd0466d5f7876a532a7e557eea",
+      "sha256": "01e8741aeec20d0558cd6c3da05f15f847d2b4fa878efb8fb3885fb2f32ad130",
       "width": 128,
       "height": 128
     },
@@ -377,13 +377,13 @@
     },
     {
       "id": "icon_card_bump_reset",
-      "sha256": "d01ce56c4fd8c701b84b00b72c496bd57847cf827ade801324c61db3eb297cb9",
+      "sha256": "0a66395a549d5dc4113c8a0c9740a1aaa52892aba00e32e02c8898d7997d13c6",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_charge_up",
-      "sha256": "28a8027b01bb192ac87c38cd578af3a80bacb48bb1650617af5e566682e33bfa",
+      "sha256": "44c4e754aa6a539a98973c3cd3c21f9ae39d5227e7f8b41d6407d785a08b8661",
       "width": 128,
       "height": 128
     },
@@ -395,13 +395,13 @@
     },
     {
       "id": "icon_card_double_dash",
-      "sha256": "70fd1bea3aab908d8bf14bc1114202dff2c30b04cf4d61f4227385f8ef8acd6d",
+      "sha256": "1f12b2e0356fe42a548568b1d9f8c99ebb411297d21f9a1b50539fcd778c1388",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_encore",
-      "sha256": "7a3bc486517d8ecbe6c32dd8e72c6694f45722a2e8f8aa7717ce2031d559b9ff",
+      "sha256": "5ac3d77c581da56d283e830b579e8d7d9ff9a318eb2d1a627632715a0f6f0902",
       "width": 128,
       "height": 128
     },
@@ -419,7 +419,7 @@
     },
     {
       "id": "icon_card_hang_on",
-      "sha256": "b003585448f2a8107b79955bbf7ac106185434d3d57d1b5d0451c40bd41043b7",
+      "sha256": "10bc3493ba98e0d483d6003a4a3f205ffa91a391a95a0cf7cc5f22116daef879",
       "width": 128,
       "height": 128
     },
@@ -431,49 +431,49 @@
     },
     {
       "id": "icon_card_heated_up",
-      "sha256": "a750e292cb6659854db7c8d52f29bf55f566e44f8857d5dbd953ed40a7df84be",
+      "sha256": "4c6239ac919a63c18d7fcb2c5c1ab698c18be59d719aeea90ad9334f001c72b0",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_sticky_fists",
-      "sha256": "3da1b7d7ff3bfb1a28da8f9b501a5d26bbc5d758a703f77826b89a46fe0c5924",
+      "sha256": "30db7f83e035de5274db4802debe17c6dc6f5040be7ff38aa82eadac29bfb290",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_hands_first",
-      "sha256": "62b39a747af20a0be7bab3338452ca36670311b57db831b87b9373f0cffd9432",
+      "sha256": "694c65363034ba06f6a390868be5f34f021783f98dcfb21390d8ed4695dc9b05",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_pass_it_on",
-      "sha256": "b1b3657077074011e631c45b65109c96f9f76978df2bc83c177151f3cccc2afa",
+      "sha256": "29d0b3ee1bfef689bb49eaf195e3cc31e9e8439a40b12b63b74d03f31e153938",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_juggle",
-      "sha256": "688d5999534c9190fea56fb6ec79ec59367058d6258d322fc8965e5b6ae9868c",
+      "sha256": "1babf1f529d11efbc0220b57a8ea23680d31b962d98c5c4380887b03f00c5297",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_no_loitering",
-      "sha256": "f53431bc6ed7efe6a95da6d579b49150fcc305f83e5d8c1018f7fab89a2573ab",
+      "sha256": "b7eead37d59e93aaaa202c45aa0a38f2c7d57891de774db18ea940922865507c",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_shove_through",
-      "sha256": "0c9ffd1f600b821669aed80a5d8a753477262eab6b0b44439eaea558074555c2",
+      "sha256": "63917e0f8cea1ecae07211c2eab8d7e1f55717ed9ebca184009ddc7ff70a561b",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_blood_money",
-      "sha256": "e25e8403d0721c8864796feb5ef0072c56c44a28675539c8919456ea8cdd3223",
+      "sha256": "03daecef42941688f16dc3c6bc987ac4f3983849c8c565c9df7995fab1b45bb7",
       "width": 128,
       "height": 128
     },
@@ -491,7 +491,7 @@
     },
     {
       "id": "icon_card_kill_streak",
-      "sha256": "a2cf447d30a6e769973d1f6d7ce444ef1882a17dcf0855d161502fcb56f6ae2b",
+      "sha256": "d8110cd902d408f9654eeae74c89bb77471af385f7ef6885a013a8e91298e20d",
       "width": 128,
       "height": 128
     },
@@ -503,7 +503,7 @@
     },
     {
       "id": "icon_card_live_wire",
-      "sha256": "02df22f02e24aa7c3a6391e11b922c25c1faf8eed5a1fdbae8d55112625d490d",
+      "sha256": "6950f0fbffcce75842c5e7ffea58e988c8d7cce6c407efec28e5e49af89fea13",
       "width": 128,
       "height": 128
     },
@@ -521,7 +521,7 @@
     },
     {
       "id": "icon_card_next_up",
-      "sha256": "eee93db0f8f2ec175d3d20d9ede7d528405ff4ca640dea368e53a76b273f13bf",
+      "sha256": "564893a4b3b02022c15c1f671894a9f266f9cf79daea2776e8f862fed51aac14",
       "width": 128,
       "height": 128
     },
@@ -533,7 +533,7 @@
     },
     {
       "id": "icon_card_pass_through",
-      "sha256": "26f98cc67ec0823c7a784e2701abfd9b46df6f578fcbd3f3fad8be2c9c78b9fb",
+      "sha256": "78451ba9e790bfd95296ad46dceb6bc05f5b1abfe71ce6cad820eae5c21f2c28",
       "width": 128,
       "height": 128
     },
@@ -545,13 +545,13 @@
     },
     {
       "id": "icon_card_practice",
-      "sha256": "54f88bc4fd9c85bd5b07af84f4a954cd80e0c35550281b00407674a2d35a5923",
+      "sha256": "a15fe3b03cb4af8698182c67ba96719fa28b69021c2e13da7962ffafa59460bd",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_punch_heal",
-      "sha256": "c71d6fea06e941e9222eb7e82ef3b177c49f37cb921f6b40edfd8541239e6de5",
+      "sha256": "16a1830b28c82c6d6ae2cf6cad21365d5a6e6a559da0674687cab9ba202f5926",
       "width": 128,
       "height": 128
     },
@@ -587,7 +587,7 @@
     },
     {
       "id": "icon_card_setup_line",
-      "sha256": "16be58b876e4b534f5b6075748cf37fb6bd646d93491db41b50c761a48b28c92",
+      "sha256": "50c48dfd8bd84293eccf27c27ff90194a3e2b43141a960428d0d2f004ff6be80",
       "width": 128,
       "height": 128
     },
@@ -611,31 +611,31 @@
     },
     {
       "id": "icon_card_spiky_hide",
-      "sha256": "e758e4223befe8d9158975aaf11b31be31868cc71187442de8080523d1259d0c",
+      "sha256": "18b258ae2542d9f29241a79532f1cae220ec92d4b74c8fc00f91c576687a6fc4",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_takedown",
-      "sha256": "bfc6f648dfa7d88b1964bf22e22e38664fde9575c568f674f079e52821de2bd5",
+      "sha256": "b933b468fb9a4f3549320f685a2e837c56d657234ccbd5572dd3738f74ff5403",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_thick_hide",
-      "sha256": "0e9368ec0ed360dc6a9870d213240c2a69436190e34928df14d7e01abec2cedb",
+      "sha256": "52098ad1c22fb8543a2e19fa6d179b3d311fc69a55bdc7476459d503e42c5fe5",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_third_breath",
-      "sha256": "a56134288cc7ad11876cb81eb2f4ae2a61f1417dd97100369b9150533d3035e8",
+      "sha256": "c06f98245a4e67426295ded2f8677938e765b7f0d73fc94bce5a4c61840646ea",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_third_shove",
-      "sha256": "1ef4eca2c92a7c2d030a97acbc50471b2b741c2a703e017d73cf22a9c9c0f787",
+      "sha256": "6b6d1a45daf3b362db38444a539025eb8bca79413ac11f2882d243a29aa9fef6",
       "width": 128,
       "height": 128
     },
@@ -653,13 +653,13 @@
     },
     {
       "id": "icon_card_ice_trail",
-      "sha256": "3a26273250105ac4e903ccf38352ea7800dae3715a6dbf3139d23c2af7c73d71",
+      "sha256": "f3ff7735e2a29ac5f7c0b9f57532d7a5c432289f3e9c7728dcd3ea747ebed82d",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_move_turf",
-      "sha256": "58a44c8ce7a5914b914e096e7544c5fc328b8d9d6741237b8287c1087e200e70",
+      "sha256": "b2913d6662e99518ad37e32eff7571fccc966666a4e17aa6068494fcd76a99e3",
       "width": 128,
       "height": 128
     },
@@ -689,31 +689,31 @@
     },
     {
       "id": "icon_card_combo_chain",
-      "sha256": "631de40118e9a4f041692460ecde9ca382fb5b943f50fb95ced6122e5b87668d",
+      "sha256": "abb54f30098d16469c633af27d1b2b53cd3c8fd8791e3f2d6c9cbb7fc869d3c7",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_crowd_hit",
-      "sha256": "f7d6c2e38230fd74331c46470a73990ae6642911ec423c0dc22826a414305da1",
+      "sha256": "afc071d620168aaac25f9b1e3990864fedbe64fe5c58084d19377fe3d29fc954",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_fist_skill",
-      "sha256": "8321048c3e7eae1deb2727e6a2a5608bf4dbaf23fae37c68225b95c9b689db3f",
+      "sha256": "250c9813251a5fba4dd0155674b7680770329d6cf6ead3d629a13ad19c606530",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_head_down",
-      "sha256": "04a6dafbc58f96921ddc3eb59530b00041a358efbe35d72792751823c3be17cc",
+      "sha256": "bb82c39f405c4a255b8516add3cbc7a870f554f438a183b2e889971d628beb6d",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_held_breath",
-      "sha256": "d7eef81203f8f9004b7671c7afbf79483a42333607adc411eaffb221f98a0e70",
+      "sha256": "75d112c4b790ad9e040fd41a73702d680d6cd2334de20338257ace47ec9065be",
       "width": 128,
       "height": 128
     },
@@ -725,19 +725,19 @@
     },
     {
       "id": "icon_card_long_arm",
-      "sha256": "0be544f70ce4a23295b30b8aad9804df13c4cb3d7de9b5ad4fd02d2e8c734b9e",
+      "sha256": "80000e59e6d6192c1b6bc89593106656cd73573897e8aaf49099ded76c2590b9",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_long_reach",
-      "sha256": "65815daa58cc37ebee74201903ddfcb0bf3e902a5f6540da6cb32bda39591ae7",
+      "sha256": "2de53e65a17332de19b671e5a3a545e9c3e9bce400820b4a2f04c22578a1dc93",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_muscle_memory",
-      "sha256": "0c22dffbbfa60df47c51c7f18004b4614276892892b5ad82669f3332ad1590d1",
+      "sha256": "bf42b386f9b3e2f63ec61771426de3ee55099479ba013c3e629fa5fd2f61afb5",
       "width": 128,
       "height": 128
     },
@@ -749,7 +749,7 @@
     },
     {
       "id": "icon_card_pin_amp",
-      "sha256": "916a124f88769eec5d1fac164a87bc1b72e9de3b56694e9ca053f258dc03f621",
+      "sha256": "b6779c8e33b6d1a7abbb67251b23ffb250d39f4e8d6e144041b63bc57259e6b5",
       "width": 128,
       "height": 128
     },
@@ -785,7 +785,7 @@
     },
     {
       "id": "icon_card_wide_swing",
-      "sha256": "9430f85e0d53573ff0d780499594bbc85ac9b5991fe8263e26d19a58b6d5730a",
+      "sha256": "8d4dce7ad4f743d3d6be670abead387684a1664e09bf3e10b8de4d6e2d6c7642",
       "width": 128,
       "height": 128
     },
@@ -809,13 +809,13 @@
     },
     {
       "id": "icon_card_spellblade_echo",
-      "sha256": "9619a9d1b09191cfd47206c0bba09295f28877aa9a459cf4a22a4f15f3120283",
+      "sha256": "5c092fb94b62660764d2ddcb9cd1b3e501f64bfc7a63396a6449aed3f85d60a3",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_card_heavy_mallet",
-      "sha256": "350db1832d9de4a05a59d6a72c7e06625bdee364ac8df0c9324fbfe1089d9393",
+      "sha256": "46e2a0d8931b587b1a3cd8861c35254af153d47cca8b49cfac9b486a4baae7f9",
       "width": 128,
       "height": 128
     },
@@ -827,7 +827,7 @@
     },
     {
       "id": "icon_card_eagle_stance",
-      "sha256": "26bf6993ba90f27849b2bc345ad55614c8f6ba8c60ffdfa467df0b262a037599",
+      "sha256": "63a6badec7744ccd8fab523ed677850a40cbbf99527b82d968dc3a9f302a4ba6",
       "width": 128,
       "height": 128
     },
@@ -839,7 +839,7 @@
     },
     {
       "id": "icon_card_skate_blade",
-      "sha256": "c4c9ae60cce96539b9d0bd796022829032c4e8fad1c7d4042dec9f88d2ba9a49",
+      "sha256": "e67d9819c11ba9319d1fc487c84fac25afd04a13129f0a1419f388f76034111c",
       "width": 128,
       "height": 128
     },
@@ -851,7 +851,7 @@
     },
     {
       "id": "icon_card_hulking_presence",
-      "sha256": "2d7e657aca899de4bed842448abc11a9cf86636c50fec505fabb80d1bea85653",
+      "sha256": "3cf75a3177bfe5cb6012afcfd77ce599189dcfea678b489089b8d7c8fe5d3adf",
       "width": 128,
       "height": 128
     },
@@ -869,7 +869,7 @@
     },
     {
       "id": "icon_card_fuel_the_fire",
-      "sha256": "a8729cb68da2846d257c16b6e202c99b395835a9aaf633133734621c49764d56",
+      "sha256": "5e488a6f3151098659f49c4fbda759eafbed5b3289314b164bdfb8a5e17f565a",
       "width": 128,
       "height": 128
     },
@@ -941,385 +941,385 @@
     },
     {
       "id": "icon_build_blaze",
-      "sha256": "66338d07e00e7b97fcc566041ad7278097593797bbbbbd133b5b46adbe1b8dce",
+      "sha256": "b80899953d7fbc7b61c31feabdacf0b581be1e1a567d369da0430eed801a7c44",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_frost",
-      "sha256": "dc369b5601906d485ae4930a9dc32ab89ff557f2c05c8f6f73d489ec0f224a71",
+      "sha256": "1b96f1430a55ef31661489c80f18aa922b94942cf3021f5f469fc83305ceffef",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_heavy",
-      "sha256": "a1313abbc95dcdd22d53a3ce4ef5f04989745c924953c649775f86d4707013d2",
+      "sha256": "d108ad79d57f0560e40cb76596b934ff2b2204d637871e07b1fb74d8d90bdd6f",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_soak",
-      "sha256": "417401a77339f73528af32aeba3df1e9b736daa2defcdb140b935bbcd12f1f79",
+      "sha256": "3c93eb3f0242e7cecda0382012cc19c28423e874bf585c3f26803e0f1b898fa0",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_snare",
-      "sha256": "64c326517ca7da30ed1f0fa5dc36b47ef52587aa53cd6c669dedb43702ad8418",
+      "sha256": "2c5520824e1162f542883976b6d452346d1fa82776d8d41c21badd94c12b53c8",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_spark",
-      "sha256": "52cc9e7a79e3f9700da33eb22eff5e59a3fed5cdadd4a8bb3f4378cf7dc7314f",
+      "sha256": "32245168a7702d62557ed2f109709257ecd2491a5b09894c3c7c017b3e758ec8",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_gravity",
-      "sha256": "85495cd488c0982e4f134d38ad1a41dba19b335e04c8e2ae42b0faa065043336",
+      "sha256": "fccf17139f683934b03b75aa7e457e982cce49f69d78ae790f19d6afe06e09c1",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_wall",
-      "sha256": "345d2f15ed23562b719c3c048f85cea676dafd2ed37b4d6deac736ed54f5019f",
+      "sha256": "0cb24b6fca30305231cab9ccccd4326c7ce0c5a62f5ee581b4d8e0026a4f6edd",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_guard",
-      "sha256": "5d75f4205ba44657f5207a7e86bf7faee8e0892515b03904a4498d5667625c45",
+      "sha256": "6f6da245efc741576d3ebced39e3fca99f763bbcb2f2dab3ed66f9fc8a5fc822",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_mend",
-      "sha256": "0a0ed577ed9471cc9b1b82a3cdcaa276c5838ae83b65e44306903882541c4fc2",
+      "sha256": "8c1a7f6ee2e1bfcc6aedbcf73b1b5e2a60ba8f08fe1cbf2041eeb5a1e44d44ba",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_leech",
-      "sha256": "7209d85d626a4fec12c74a185cf5741d7746b3deefb36366000940b9561ee6d3",
+      "sha256": "bedfafe1559410120b8a5800369c5b734dd7a3c470b13f24c72279a6cd7995ee",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_mine",
-      "sha256": "b38c11136353680dcd48e68b4daea4aad74074dfb750a7986a16b78f9613556d",
+      "sha256": "0e3bb40205d5a65f57dfe2fa4eea3998f74cb106442ecb90112385f7fa71377f",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_hook",
-      "sha256": "ce2665b76b6dde5ddf0a7d1c71861dec9b48740996a604add34325a8e45e18d8",
+      "sha256": "2a861d0aeaaed4de75c448ad62033b6fa91b410929981216252b8cec563ef53b",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_drain",
-      "sha256": "b3c8a115d2695e5d12ec26391f9e65a6808fddc473bc44a20e9f7892e3c18121",
+      "sha256": "4d91393962ca725c74f98047728d09929f08ff8efa52e34979cf58937f4a1632",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_blood_pact",
-      "sha256": "28c9b00ce4d23f085ca977fd3abc9908a0b0643438f3ff9e1cc283db50d0b622",
+      "sha256": "8a8e9f32c766aa725ca0d7c55e128e3f98ca68f786596b6439808722109d6bb7",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_recoil",
-      "sha256": "dad034c21824ab95680dcc92cb0dd459e356eaac2d320c8c2f4c6592dd9c54b3",
+      "sha256": "17910e2706dd54844a65336eb77a7de50ac7ebabf435cdb807d76a42ffb8a395",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_rot",
-      "sha256": "58b39363148bb3e8c848a6464e7a70c0de667c84ddd043d2cf21cd27fafc3f72",
+      "sha256": "928b3e9a488a004dd33b8c3658d214b8b20eb9e1811e2587929c0f3492fbfddb",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_gouge",
-      "sha256": "38d0349334bf90a4d5b4611dcd5a731bfb6a1258a379512b23d0e6165b4fffb3",
+      "sha256": "29abd8ef90aff7b50035914a7585b46a50f7ad18c2b9a64233e128d0cafd4c81",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_breach",
-      "sha256": "d02031f06c798b8cc03fe9076154e26bb0346761fac2ac564581b72c0f16b117",
+      "sha256": "84be015674bbd738a5f3b6586251a6dd5f2f539526a42df3936914cc15ea2f71",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_tonnage",
-      "sha256": "74e881c523367f7bf239eadd559dc744013fe98ebe27787ecfcd07af8b2d13f6",
+      "sha256": "38cd0624b14eeba05883ed3c8ad91d2900a4fb3ea9efe635a1d064ef8be97255",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_bulk",
-      "sha256": "837949758d783bf28a534b131bfc18d96138b8446e82c39b649932220335e9f9",
+      "sha256": "b5dc940975f6dc0425658ad23d704e6c2cc941c399f2f78f4c3045c8dca936bd",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_iron_head",
-      "sha256": "41906482a27d451ac8bfcb112de79588e3de1660531b2bb3655495d3ec7892bf",
+      "sha256": "e069ff9ad8051ed1746bafc5df76c19707c138ae098b4138440e64fd9d3d6217",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_run_hit",
-      "sha256": "80ab2f1c4776a4093dc067267c4b62a980e10903281c2743b64a67c71553b1bc",
+      "sha256": "770a4104193e400d5af8629b01c744cc971e6d6557a63d66890c1f39673a1353",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_hot_hand",
-      "sha256": "be11c127ac1dc70ce4972518574460b372b5abb4b873de4d7539e59bf162a233",
+      "sha256": "fc0cf70a70d4adadb6f4faf48aa92bfd14f966d96030e1b9990b7aecc1e61eb0",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_quick_brain",
-      "sha256": "5028f9742fbabbe3fd103cf5c866ebaef3c5d4c4c3a180970183bdbb9b23d3b7",
+      "sha256": "1df8a0fff49038300e9ed5bf6be536e8001f7d7151d8231c7fe5bb5afc43b519",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_rapid_fire",
-      "sha256": "6783de061492b6de09edad785939716c2a511e81e825e8d587984c55f6036d9b",
+      "sha256": "9c87d8d61f9085922cd81c36cac1b944d56c4c66d198245cd1fd7b4ddb5a8579",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_swap",
-      "sha256": "ae2fc5a38153f058672c9125eebe5b11dc39d3bd0b0ea5e1390c670814f824d5",
+      "sha256": "c051222cf8beb3814b584494ca0c0cfa2a3f1ca58e34d73da851018effde7d53",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_skewer",
-      "sha256": "b662772f31c14d9a753a82e1242d8d0556681c872efe4379e9c509f807225de5",
+      "sha256": "021b4ba96fe30cfe500fbd356d17f853b5713de5c714bcc68183ec6059b5f5dc",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_contagion",
-      "sha256": "79d47a067f5327173898ba2e15cf3eeb4693d69d951315e0889b9b94b02dc534",
+      "sha256": "2a345a22d92371439502d12ad44971a07455a5fec4f9ed80e5b0ef9a9f740f9d",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_bolt",
-      "sha256": "3e54d53bea6238d2a852bb35dc2bb7f33d6c44168c24c95b9956b131cab12dad",
+      "sha256": "1ea1a7926ef1a2a2fd439cb069f7f32b17787e33f547c9b165f3023b30740704",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_shake",
-      "sha256": "416444ed550f73560a599de7c083ec2140cfdb4ea5ec5f5a0034d49dbf0abf95",
+      "sha256": "9b0705fa2e9bb65343721bf863dd1d3fc75423fb866120e5e0cf35a43ecf2ec3",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_pump",
-      "sha256": "479fab3f6d820636699b368e9046b6a9e34e192b779019664d55cc9503092edb",
+      "sha256": "9d29c5feb4f1e81db1e8aaa33b2bbd8c0d342c6f1ec796fa8a34864caca1a016",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_refresh",
-      "sha256": "126d15f5ffe4aa2a8853d84899a0acb70ac9f65b5a393bcc930f829255124cc5",
+      "sha256": "d9851d9311296215a1eb359ba0acb06814c4d66432786a6104355e9bdb1438ee",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_long_soak",
-      "sha256": "efcb6c4d664c68518e2cd4ec6eeb62eaf4de2c7d1363b9e3ce2a8bf94594ad33",
+      "sha256": "c6d61ad1339cdecc9dcbc8506c66a317218c18cf51f41f1dc5facfb24638d5df",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_louder_blast",
-      "sha256": "d42d545cafaad9514bd25c6dc842daa4cd8a00f59f57c5944b32b2512734e726",
+      "sha256": "83bdde8442580b644f1d9c926b85cab056377fa0bd29bcff875766c69cca3828",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_reaction_refund",
-      "sha256": "0cd9d2b122788e7595c868423e56327f64a33ee9f1e99ee740285b9bb25e8f50",
+      "sha256": "e8be4ac7dbbcd028b29a9b273ae04deff19fb6c191166ae14fc771128abd8c60",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_bleed",
-      "sha256": "860740c8c72992dd1fe0bc7c9005f48a7dc8c8c0f84b3df418d504e7ed761e46",
+      "sha256": "928f21999c24bd7946f339576849b31529086277ad93ecd721dfb14ab58ed85e",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_skid",
-      "sha256": "5b90ea5363e0e2705e202d9bdc5df29f6a2e2a3f5815c1182e59a4bcbd6dfb05",
+      "sha256": "9c52efcc2484eef16e4121249cdc7a1678d745a5a5505b6ef7124ae08637259f",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_turf",
-      "sha256": "d66d5bd4c2d9f3d360c2bea0fb92b245fe7c707b267c5c134fae70d9aac04e1b",
+      "sha256": "f636a6ee7ed02a7192ebdda27d9b23b1430643dadd7fceb730c3b839f922163f",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_stance",
-      "sha256": "557ca87dc8c1de9a4657c37594c2b4f341a9caf61ee20589ee7e8bf56ec51cb1",
+      "sha256": "0c16a4f1810ac225941b7495248581e16d5129e136d238a24e7484203b6991a1",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_boomerang",
-      "sha256": "121da1b8d62333c78585ef3c5e9644f61ed4b89bbdb82a91c582c82a7d37a272",
+      "sha256": "9d5a4ffa9611963299b2d1626fde3cbdc5e53f13fbe88caf8f08b0eee73d0ab2",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_bulldozer",
-      "sha256": "27648406d7cbda4b6aa3ae2673914df956a4352a654f1234fc6d150583f98d12",
+      "sha256": "3ffc057b3aff24c9aaa8ca587c09db50bd119da900efcbccb2ba3981d5c0bbd4",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_bouncy",
-      "sha256": "617798b12b0ba65e7efa8dbfebcdc9c1683c9b1ba21b72a06582b2302c9349dc",
+      "sha256": "c21c2ea78ccde95e392f30e15bcd06c3c71d691ca03004e69bc5e8cc89eb2d75",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_let_fly",
-      "sha256": "3df0b1012abff5da364bd93a6dfd287c0bd5018a6e5448ae3f054853b2f11b19",
+      "sha256": "7f23ca3a0026c1ac5b5d70b81cd1f1d3bed44800516560752d1676ce5698034f",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_double_stall",
-      "sha256": "53c64f62d951b93bae4f7a00539ecc5b3f2927cff40235805f7d9451668eb24b",
+      "sha256": "f66cef0255de0a3f08e6760d182e48d24d5eb4f9efeb6a883b00ed4b7045582b",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_hit_back",
-      "sha256": "906bcb578edf5b35a5937f46fb6053b7e77d5ba5f9f93f2d2795adf8a1a3dbfd",
+      "sha256": "c9c7287ee0fbf0a0b133e5b8fc2c5fe7e1f10051c4c95ff2a98d3acfa0fe5955",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_all_in",
-      "sha256": "e8f376d0c05580ee24f2a505e030f7f0742e400b522786390020a0fd73ad87de",
+      "sha256": "1130ca1ed18f4a2a4f1ba67198c6b2f8915740c87f1225d23587c0402bbb7ddb",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_ice",
-      "sha256": "1b0af4e45f89c050f43cd05ab230f2f3ef0288142441546239e8cf172a117369",
+      "sha256": "c8b7d4707d591275b9c4c4f798d46b006c54b9ea98e6b9f62c3109a680a9ce5e",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_wave",
-      "sha256": "ecfdeed547808d4c9eb4d0c14982432f6b1c018a1e174444fe6324a3d7a7aa9e",
+      "sha256": "1e87c599d6dbf7fadc569a8aa7a4e96585f495b22453501bf7f85c2fce613943",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_burn_guard",
-      "sha256": "d61787ca7cfcc7699de5e48cc9e373e97cf61c82674701d64a2607c94a6714d4",
+      "sha256": "2d66b0a71afcb3d6f4888e2de939bf1a4a4c886eaa69c5d489b8ed0d3a9fb627",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_ap_push",
-      "sha256": "f2427fb220b26aa7237c541fd59059e3704d9d609257bb359f567a082b87e51d",
+      "sha256": "fcb65b7301f0f440b1a067f1992eec48643868c39e16b6e25ea92955456f64b6",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_tally",
-      "sha256": "b9ebcbc3ef85bca7170906eb52846c03d5ce7da3cdbcfe93e4401419d8cb9e47",
+      "sha256": "90540f1337bc14dc75ae12d541727dc1b60ca8ca0e77480e6846977bea0305bc",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_ball_kick",
-      "sha256": "675573d416d6df1ae5897636ae94848c8b8d4d150e49eb5cba857a9cab1b01c6",
+      "sha256": "667140a790924f7879f8846bbe326a09a479e651beecc3fa907262086431669b",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_bowling",
-      "sha256": "fc6a2276fed6701cd163f8fb9501439158d6e84fe904449c3090489f16caff58",
+      "sha256": "0d135f3dc033ccae71c7b545e58603f0e13ca874d4d68a728bba33250ccc21b5",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_leash",
-      "sha256": "1d98ad9c8742fd917bfae0de33708bdf82b36ba36763f8608e09d14922c5807f",
+      "sha256": "4575b1b697f36090c48faccc1b2aca4645acd01e6c1b5292bf6b18a979ba5cb6",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_fan_shot",
-      "sha256": "6373a9e415ffa2b179860fa201f492874985080fc551dffa9f7127e637197bc7",
+      "sha256": "0015d88b91ed510a4adfe4c05705f90ee9dee60069ae84d1e216191688f24421",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_tape",
-      "sha256": "20ad022b71043cd35ba4c8b33150f5491e3ac91c0efc9fe061af9ae48bdb6372",
+      "sha256": "e81a453ed878334d45fa1d509f3cc38d70b2e2916c67699b2056b0b6a5fc556b",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_demolish",
-      "sha256": "e1144436036a5a65cdcb8152bb2c613d8f02d824c2283e8c6124a527b085db2a",
+      "sha256": "3ae71bf7c54004415149e10a480ea2846e4209e33f00c3e046a71ff4dde1c538",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_escort",
-      "sha256": "efb1ab89172b8eb367d3fa1658437b427246de3dd79100b7fc3087f233fe621f",
+      "sha256": "8fce7e596e1f8a3cecf807027c11341eb3f36cd5b79b16428ab424dd1e0f881f",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_leap",
-      "sha256": "25bfa3332e6ab313886561fcc52af6a5202d23214c4cd7c2aca33eefee668ba7",
+      "sha256": "77dd30fc416374c2c3697ea6e032ea4a1102dcf8b0bb85b75cc2b62414c62b1e",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_vanish",
-      "sha256": "0af7ac6d10218884b4cc69216dd7cc425e8395de097d3ca8bfe994305e4b0c77",
+      "sha256": "8f0ef33c04519c461c1169c7ca540f3949051dcccc6b7c3fa0ee6209bf6931a3",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_flop",
-      "sha256": "ba071c9854e31fe74505fdffa485d7b640ff81ed021eddca2bba78d9102aca34",
+      "sha256": "e0cb9505228f1e080272d686cfac9a643121f6b02465b02eb866bef9bc67afeb",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_desperado",
-      "sha256": "b3c92c5c23c2dca131327e2411f09165098f40ec287dedc4f7006980f90e9b84",
+      "sha256": "587b4dd665a3013ab9815b77d50cca7224cea99bee59ecdd7f82a1e91c189772",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_charge",
-      "sha256": "ead7bb49d2e0b43180671ea781f96992a0cd6cc178cdc35f6dbe3d08dd0497e4",
+      "sha256": "9ce1536371367e1a6dfdd3c0cdeb64902811e63db6f837e0f858b21586b768d9",
       "width": 128,
       "height": 128
     },
@@ -1499,43 +1499,43 @@
     },
     {
       "id": "icon_build_shield_store",
-      "sha256": "18ddcb704c0f759199a1a29b6636e35d649fe62f39c09dba1ae5bfe676d348a2",
+      "sha256": "fa6b3e6de5824705a99d86ffcf5e9dfba89ecbb09967600d90c6daf1584ebbd8",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_gift",
-      "sha256": "1ccffab6709c4f896ae9e6a57047cd7d22d13791e67eed3a2bf250a2b6315a0f",
+      "sha256": "8b26bf563ae1e8ca3864aad4bbf175cae90bdd9283be77044e817fcecd60b108",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_unpack",
-      "sha256": "10d57018d1cd573cb9b3b2eaec26e8f3f3f830ab64282aca659042eeb2a6e28e",
+      "sha256": "fdf8a4761a5e0fb3b0920adbee2f399b0e1afbd226d29717eb510624679ec193",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_share",
-      "sha256": "386349d71066aa50145628b6a16279a83c880bc8dcb201997d8668d702d92712",
+      "sha256": "4b81d22a6a9657627ba9837b074e3350ef8d971077ea77071a2108df81bb3c99",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_gang",
-      "sha256": "7e836d182ea71eef1eb45eab1d40b2a41159ae27b8fdff8b83b61d5e370a9700",
+      "sha256": "5b2b0036e463c8d5e713fd70747c4dd7a6c272f830f3a368d2a0dbb0fc39eecf",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_tab",
-      "sha256": "764020919f3487ac53a4e57d72d1f24d30a7754836431bc97e8469d93f9d82bf",
+      "sha256": "646cbe2e0f7a19292f7ef627df47da384dcf63e742e8aa2f506c654075929502",
       "width": 128,
       "height": 128
     },
     {
       "id": "icon_build_on_my_way",
-      "sha256": "48ac16aec247f498bf539555bb59891fa8ccb1a295a05aa1401c77ecfc3429a1",
+      "sha256": "7934ed38d53d5742b5438f6f3668a30e7bf13963208b9168a4bda4250ad4ed72",
       "width": 128,
       "height": 128
     },
