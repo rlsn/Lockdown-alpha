@@ -1764,11 +1764,15 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
     const UPrimaryAssetLabel* Label = BodyEventLabels[Index];
     const float Strength = FMath::Clamp(LocalEffectScale(), 0.f, 1.f);
     if (!Label || Strength <= 0.f) { return; }
+    using EEvent = LDSliceVfx::EBodyEvent;
+    const bool bScaleReaction = Event == EEvent::Shatter || Event == EEvent::Conduct
+        || Event == EEvent::CorrodeFeet || Event == EEvent::CorrodeBody
+        || Event == EEvent::MethaneFeet || Event == EEvent::MethaneBody;
+    const FVector Scale(.6f + .4f * Strength);
     for (const TSoftObjectPtr<UObject>& Layer : Label->ExplicitAssets)
     {
         if (UNiagaraSystem* System = Cast<UNiagaraSystem>(Layer.LoadSynchronous()))
         {
-            using EEvent = LDSliceVfx::EBodyEvent;
             const FName AssetName = System->GetFName();
             const bool bDragon = Event == EEvent::Shatter && (AssetName == TEXT("NS_IcebergDragon") || AssetName == TEXT("NS_IcebergDragon_Trial"));
             const bool bHoop = Event == EEvent::Shatter && (AssetName == TEXT("NS_AOE_LightningHoop") || AssetName == TEXT("NS_AOE_LightningHoop_Trial"));
@@ -1798,7 +1802,6 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
                 EmissionSeconds = AuthoredSeconds(TEXT("User.SustainTime"), 3.75f) + 1.25f;
             }
             // A timed component must not be recycled before its stop callback.
-            const FVector Scale(.6f + .4f * Strength);
             const ENCPoolMethod Pool = CastSource ? ENCPoolMethod::ManualRelease
                 : EmissionSeconds > 0.f ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease;
             if (CastSource) { MakeRoom(); }
@@ -1811,6 +1814,12 @@ void ULDImpactFxSubsystem::PlayBodyEvent(LDSliceVfx::EBodyEvent Event, const FVe
                 UE_LOG(LogTemp, Log, TEXT("LD_FAN_BURST frame=%llu asset=%s at=%s attached=%d"), GFrameCounter, *AssetName.ToString(), *Effect->GetComponentLocation().ToString(), int32(Effect->GetAttachParent()!=nullptr));
             }
 #endif
+            if (Effect && bScaleReaction)
+            {
+                // The reaction materials contract final vertices around this layer's world-space anchor.
+                constexpr float ReactionSize = .6f;
+                Effect->SetCustomPrimitiveDataVector4(28, FVector4(At, 1.f - ReactionSize));
+            }
             if (Effect && Event == EEvent::Shatter)
             {
                 // Reaction audio is played by LDAudioFeel. Mute the pack's audio layers before the first simulation tick.
