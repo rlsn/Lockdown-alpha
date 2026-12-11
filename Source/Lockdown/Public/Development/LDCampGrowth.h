@@ -24,8 +24,8 @@ struct FLDCampCard
 // through return resets, until it dies. Each stage adds a fixed share of the base HP, attack and XP reward
 // (floor in their stored units) and a flat resist bonus. The Boss is not a camp and stays at stage 0.
 // App Spec §5 tier opening: Upper camps first stand in timed field segment CAMP.UpperOpenSegment, Elite camps in
-// CAMP.EliteOpenSegment and Ancient camps in CAMP.AncientOpenSegment (1-based); before that their anchors stand as High camps
-// (World/LDCampLifecycle.h lineups).
+// CAMP.EliteOpenSegment and Ancient camps in CAMP.AncientOpenSegment (1-based); before that their anchors stand in as a lower
+// tier (StandInTier: Upper as Low, Elite and Ancient as Mid; World/LDCampLifecycle.h lineups).
 namespace LDCampGrowth
 {
     // The field segment index of a camp spawned at this field progress: the timed segments it has ended (0..2), the final
@@ -37,8 +37,11 @@ namespace LDCampGrowth
     LOCKDOWN_API uint8 SegmentStage(const FLDDemoContentParameters& Parameters, uint8 Segment);
     // Whether camps of Tier stand as themselves in field segment Segment (0-based); Low, Mid and High always do.
     LOCKDOWN_API bool TierOpen(const FLDDemoContentParameters& Parameters, ELDDemoCampTier Tier, uint8 Segment);
-    // Whether Tier opens in a later segment (Upper, Elite, Ancient) and stands as High before it.
+    // Whether Tier opens in a later segment (Upper, Elite, Ancient) and stands in as a lower tier before it (StandInTier).
     LOCKDOWN_API bool Gated(ELDDemoCampTier Tier);
+    // Camp rebalance v2 (PO 2026-12-11): the tier an unopened camp of Tier stands as: Upper as Low, Elite and Ancient as Mid;
+    // every other tier as itself.
+    LOCKDOWN_API ELDDemoCampTier StandInTier(ELDDemoCampTier Tier);
     // Spec §11.2: whether a spawn of Tier may carry an affix and so reserves a teambuild slot (High and above; Low, Mid and
     // the Boss never).
     LOCKDOWN_API bool CarriesAffix(ELDDemoCampTier Tier);

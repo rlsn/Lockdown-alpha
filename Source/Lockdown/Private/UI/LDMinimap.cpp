@@ -1169,12 +1169,13 @@ int32 ULDMinimap::NativePaint(const FPaintArgs& A,const FGeometry& G,const FSlat
             };
             for(FLDMinimapStatic::FSite Site:bFinalField?TArray<FLDMinimapStatic::FSite>():Cache.Sites)
             {
-                // App Spec §5: an Upper, Elite or Ancient camp stands as a High camp until its tier opens.
+                // App Spec §5: an Upper camp stands as a Low camp and an Elite or Ancient camp as a Mid camp until its tier
+                // opens (LDCampGrowth::StandInTier).
                 const ELDDemoCampTier SiteTier=Site.Kind==FLDMinimapStatic::ESite::EliteCamp?ELDDemoCampTier::Elite
                     :Site.Kind==FLDMinimapStatic::ESite::AncientCamp?ELDDemoCampTier::Ancient
                     :Site.Kind==FLDMinimapStatic::ESite::UpperCamp?ELDDemoCampTier::Upper:ELDDemoCampTier::Low;
                 if(LDCampGrowth::Gated(SiteTier)&&Cache.Content&&!LDCampGrowth::TierOpen(Cache.Content->Get().Parameters,SiteTier,CampSegment))
-                {Site.Kind=FLDMinimapStatic::ESite::HighCamp;}
+                {Site.Kind=LDCampGrowth::StandInTier(SiteTier)==ELDDemoCampTier::Low?FLDMinimapStatic::ESite::LowCamp:FLDMinimapStatic::ESite::MidCamp;}
                 const FVector2f At=Spot(FVector(Site.Cm.X,Site.Cm.Y,0.));
                 const FString SiteName=Site.Kind==FLDMinimapStatic::ESite::Capture?FString(LDTerms::CapturePoint)
                     :Site.Kind==FLDMinimapStatic::ESite::LowCamp?FString(LDTerms::CampLow)

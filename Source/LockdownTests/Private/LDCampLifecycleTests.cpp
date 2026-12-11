@@ -155,7 +155,7 @@ bool FLDCampRosterTest::RunTest(const FString& Parameters)
             && LDCampGrowth::TierRank(ELDDemoCampTier::Boss) == INDEX_NONE);
         FLDDemoContentParameters Openings;
         Openings.CampUpperOpenSegment = 2;
-        TestTrue(TEXT("An Upper camp stands High in F1 and as itself from F2; Mid never waits"),
+        TestTrue(TEXT("An Upper camp stands in as Low in F1 and as itself from F2; Mid never waits"),
             !LDCampGrowth::TierOpen(Openings, ELDDemoCampTier::Upper, 0) && LDCampGrowth::TierOpen(Openings, ELDDemoCampTier::Upper, 1)
             && LDCampGrowth::TierOpen(Openings, ELDDemoCampTier::Mid, 0) && !LDCampGrowth::Gated(ELDDemoCampTier::Mid)
             && LDCampGrowth::Gated(ELDDemoCampTier::Upper));
@@ -166,6 +166,10 @@ bool FLDCampRosterTest::RunTest(const FString& Parameters)
         FLDDemoMonsterDefinition Monster = Elite.Content.Monsters[1];
         Monster.Id = TEXT("monster_elite_fixture"); Monster.NativeId = 250; Monster.Tier = ELDDemoCampTier::Elite;
         Elite.Content.Monsters.Add(Monster);
+        // Before its tier opens an Elite camp stands in as Mid (LDCampGrowth::StandInTier), so the content needs a Mid species.
+        FLDDemoMonsterDefinition MidStandIn = Elite.Content.Monsters[0];
+        MidStandIn.Id = TEXT("monster_mid_fixture"); MidStandIn.NativeId = 251; MidStandIn.Tier = ELDDemoCampTier::Mid;
+        Elite.Content.Monsters.Add(MidStandIn);
         Elite.Content.Camps[3].MonsterId = Monster.Id;
         FLDCampRoster Ungated;
         TestFalse(TEXT("An Elite camp needs its approved opening segment"), LDCamp::BuildRoster(Elite.Content, Elite.World, Ungated, Error));
@@ -676,8 +680,9 @@ bool FLDCampSpeciesTest::RunTest(const FString& Parameters)
     return true;
 }
 
-// App Spec §5 tier opening: Upper and Elite camps first stand in F2 and Ancient camps in F3; before that their anchors stand as full
-// High camps (a species drawn from the High tier, the High member count on the anchor's homes, the High teambuild rule).
+// App Spec §5 tier opening: Upper and Elite camps first stand in F2 and Ancient camps in F3; before that their anchors stand in
+// as a lower tier (camp rebalance v2, LDCampGrowth::StandInTier): an Upper anchor as a full Low camp, an Elite or Ancient anchor
+// as a full Mid camp (a species drawn from that tier, its member count on the anchor's homes, no teambuild slot).
 // A whole-group life stands as the lineup of the segment its draw was made in.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLDCampTierOpeningTest, "Lockdown.Rules.DemoCamp.TierOpening",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -689,24 +694,33 @@ bool FLDCampTierOpeningTest::RunTest(const FString& Parameters)
     const FLDDemoContentDefinitions& Content = Catalog->Get();
     bool bGood = TestTrue(TEXT("Upper and Elite camps open in F2 and Ancient camps in F3"), Content.Parameters.CampUpperOpenSegment == 2
         && Content.Parameters.CampEliteOpenSegment == 2 && Content.Parameters.CampAncientOpenSegment == 3);
+    bGood &= TestTrue(TEXT("Upper stands in as Low, Elite and Ancient as Mid, every other tier as itself"),
+        LDCampGrowth::StandInTier(ELDDemoCampTier::Upper) == ELDDemoCampTier::Low
+        && LDCampGrowth::StandInTier(ELDDemoCampTier::Elite) == ELDDemoCampTier::Mid
+        && LDCampGrowth::StandInTier(ELDDemoCampTier::Ancient) == ELDDemoCampTier::Mid
+        && LDCampGrowth::StandInTier(ELDDemoCampTier::High) == ELDDemoCampTier::High);
     FLDCampRoster Roster;
     FString Error;
     if (!TestTrue(TEXT("The approved camps compile: ") + Error, LDCamp::BuildRoster(Content, ApprovedCampRow(Content), Roster, Error))) { return false; }
     const int32 EliteCamp = Roster.FindCamp(TEXT("e01")), AncientCamp = Roster.FindCamp(TEXT("h09")), HighCamp = Roster.FindCamp(TEXT("h05"));
     const int32 UpperCamp = Roster.FindCamp(TEXT("h01")), MidCamp = Roster.FindCamp(TEXT("l21"));
-    const FLDDemoMonsterDefinition* High = Content.Monsters.FindByPredicate([](const FLDDemoMonsterDefinition& M) { return M.Tier == ELDDemoCampTier::High; });
-    if (!TestTrue(TEXT("The approved roster has Elite, Ancient and High anchors and a lineup per timed segment"),
+    const auto FirstOf = [&Content](ELDDemoCampTier Tier)
+    { return Content.Monsters.FindByPredicate([Tier](const FLDDemoMonsterDefinition& M) { return M.Tier == Tier; }); };
+    const FLDDemoMonsterDefinition* Low = FirstOf(ELDDemoCampTier::Low);
+    const FLDDemoMonsterDefinition* Mid = FirstOf(ELDDemoCampTier::Mid);
+    if (!TestTrue(TEXT("The approved roster has Elite, Ancient, Upper, High and Mid anchors and a lineup per timed segment"),
         EliteCamp != INDEX_NONE && AncientCamp != INDEX_NONE && HighCamp != INDEX_NONE && UpperCamp != INDEX_NONE && MidCamp != INDEX_NONE
-        && High && Roster.Segments.Num() == 3 && Roster.Camps[EliteCamp].Tier == ELDDemoCampTier::Elite
+        && Low && Mid && Roster.Segments.Num() == 3 && Roster.Camps[EliteCamp].Tier == ELDDemoCampTier::Elite
         && Roster.Camps[AncientCamp].Tier == ELDDemoCampTier::Ancient && Roster.Camps[HighCamp].Tier == ELDDemoCampTier::High
         && Roster.Camps[UpperCamp].Tier == ELDDemoCampTier::Upper && Roster.Camps[MidCamp].Tier == ELDDemoCampTier::Mid)) { return false; }
-    const auto StandsHigh = [&](const FLDCampSpec& Spec, int32 Camp)
+    // A stand-in is a full camp of the stand-in tier on the anchor's own homes, without a teambuild slot (Low and Mid carry none).
+    const auto StandsAs = [&Roster](const FLDCampSpec& Spec, int32 Camp, const FLDDemoMonsterDefinition& Lead)
     {
         const FLDCampSpec& Own = Roster.Camps[Camp];
-        return Spec.CampId == Own.CampId && Spec.AnchorCm == Own.AnchorCm && Spec.Tier == ELDDemoCampTier::High
-            && Spec.MonsterId == FName(*High->Id) && Spec.Pools.Num() == 1 && Spec.Pools[0].Tier == ELDDemoCampTier::High
-            && Spec.Pools[0].Species.Num() == 3 && Spec.Members.Num() == High->CountPerCamp + 1 && Spec.Members.Last().bTeambuild
-            && Spec.TeambuildMonsterId.IsNone() && Spec.Members[0].HomeCm == Own.Members[0].HomeCm && Spec.Members[1].HomeCm == Own.Members[0].HomeCm;
+        return Spec.CampId == Own.CampId && Spec.AnchorCm == Own.AnchorCm && Spec.Tier == Lead.Tier
+            && Spec.MonsterId == FName(*Lead.Id) && Spec.Pools.Num() == 1 && Spec.Pools[0].Tier == Lead.Tier
+            && Spec.Pools[0].Species.Num() == 3 && Spec.Members.Num() == Lead.CountPerCamp && !Spec.Members.Last().bTeambuild
+            && Spec.TeambuildMonsterId.IsNone() && Spec.Members[0].HomeCm == Own.Members[0].HomeCm;
     };
     const auto StandsOwn = [&Roster](int32 Camp, uint8 Segment)
     {
@@ -715,18 +729,11 @@ bool FLDCampTierOpeningTest::RunTest(const FString& Parameters)
         return Spec.Tier == Own.Tier && Spec.MonsterId == Own.MonsterId && Spec.Members.Num() == Own.Members.Num()
             && Spec.TeambuildMonsterId == Own.TeambuildMonsterId;
     };
-    // An Upper camp has the High member count, so it stands High on its own two homes.
-    const FLDCampSpec& UpperF1 = Roster.Lineup(UpperCamp, 0);
-    const bool bUpperStandsHigh = UpperF1.Tier == ELDDemoCampTier::High && UpperF1.MonsterId == FName(*High->Id)
-        && UpperF1.Pools.Num() == 1 && UpperF1.Pools[0].Tier == ELDDemoCampTier::High && UpperF1.Members.Num() == High->CountPerCamp + 1
-        && UpperF1.Members.Last().bTeambuild && UpperF1.TeambuildMonsterId.IsNone()
-        && UpperF1.Members[0].HomeCm == Roster.Camps[UpperCamp].Members[0].HomeCm
-        && UpperF1.Members[1].HomeCm == Roster.Camps[UpperCamp].Members[1].HomeCm;
-    bGood &= TestTrue(TEXT("F1: Upper, Elite and Ancient anchors stand as full High camps, Low, Mid and High camps as themselves"),
-        StandsHigh(Roster.Lineup(EliteCamp, 0), EliteCamp) && StandsHigh(Roster.Lineup(AncientCamp, 0), AncientCamp) && bUpperStandsHigh
-        && StandsOwn(HighCamp, 0) && StandsOwn(MidCamp, 0));
-    bGood &= TestTrue(TEXT("F2: the Upper and Elite tiers open while the Ancient anchors still stand High"),
-        StandsOwn(UpperCamp, 1) && StandsOwn(EliteCamp, 1) && StandsHigh(Roster.Lineup(AncientCamp, 1), AncientCamp));
+    bGood &= TestTrue(TEXT("F1: Upper anchors stand as Low camps, Elite and Ancient anchors as Mid camps, the rest as themselves"),
+        StandsAs(Roster.Lineup(UpperCamp, 0), UpperCamp, *Low) && StandsAs(Roster.Lineup(EliteCamp, 0), EliteCamp, *Mid)
+        && StandsAs(Roster.Lineup(AncientCamp, 0), AncientCamp, *Mid) && StandsOwn(HighCamp, 0) && StandsOwn(MidCamp, 0));
+    bGood &= TestTrue(TEXT("F2: the Upper and Elite tiers open while the Ancient anchors still stand as Mid"),
+        StandsOwn(UpperCamp, 1) && StandsOwn(EliteCamp, 1) && StandsAs(Roster.Lineup(AncientCamp, 1), AncientCamp, *Mid));
     // A Mid camp reserves no teambuild slot and places its pair on the first two of its anchor's homes; an open Upper camp's
     // teambuild member follows its own draw.
     bGood &= TestTrue(TEXT("Mid camps carry no teambuild slot; Upper camps take theirs from their own draw"),
@@ -737,28 +744,28 @@ bool FLDCampTierOpeningTest::RunTest(const FString& Parameters)
     for (int32 Camp = 0; Camp < Roster.Camps.Num(); ++Camp) { bAllOwn &= StandsOwn(Camp, 2); }
     bGood &= TestTrue(TEXT("F3: every camp stands as its own tier"), bAllOwn);
     bGood &= TestEqual(TEXT("A gated camp keeps member identities for either lineup"), Roster.SlotCount(EliteCamp),
-        FMath::Max(Roster.Camps[EliteCamp].Members.Num(), int32(High->CountPerCamp) + 1));
+        FMath::Max(Roster.Camps[EliteCamp].Members.Num(), int32(Mid->CountPerCamp)));
 
-    // The match: an F1 life of the Elite anchor is a High group; the F2 field reset draws it as Elite.
+    // The match: an F1 life of the Elite anchor is a Mid group; the F2 field reset draws it as Elite.
     FLDMatchContext Match;
     Match.Generation = 41;
     Match.LedgerMatch = FGuid(41, 42, 43, 44);
     FLDCampMatchState State;
     if (!TestTrue(TEXT("Match begins"), State.Begin(Match, MakeShared<const FLDCampRoster>(Roster), Error))) { return false; }
     TArray<FName> Choice;
-    bGood &= TestTrue(TEXT("An F1 draw of the Elite anchor comes from the High tier"), State.SelectSpecies(EliteCamp, 0, {1}, Choice, Error)
-        && State.Lineup(EliteCamp).Tier == ELDDemoCampTier::High && Roster.Lineup(EliteCamp, 0).Pools[0].Species.Contains(Choice[0]));
-    TArray<FLDCombatBodyRef> Highs;
-    for (int32 Slot = 0; Slot < High->CountPerCamp; ++Slot) { Highs.Add(Body(State.FindCamp(EliteCamp)->Members[Slot].EntityId, 1)); }
+    bGood &= TestTrue(TEXT("An F1 draw of the Elite anchor comes from the Mid tier"), State.SelectSpecies(EliteCamp, 0, {1}, Choice, Error)
+        && State.Lineup(EliteCamp).Tier == ELDDemoCampTier::Mid && Roster.Lineup(EliteCamp, 0).Pools[0].Species.Contains(Choice[0]));
+    TArray<FLDCombatBodyRef> Mids;
+    for (int32 Slot = 0; Slot < Mid->CountPerCamp; ++Slot) { Mids.Add(Body(State.FindCamp(EliteCamp)->Members[Slot].EntityId, 1)); }
     FLDObservedPublicFacts Facts;
-    bGood &= TestTrue(TEXT("The High members commit and are observed as the drawn High species: ") + Error,
-        State.CommitSpawn(EliteCamp, Highs, 1., Error) && State.AppendObservedFacts(Highs.Last(), Facts, Error)
-        && Facts.CreatureId == State.FindCamp(EliteCamp)->CreatureIds[0] && State.BuildPublicViews()[EliteCamp].Tier == ELDDemoCampTier::High);
+    bGood &= TestTrue(TEXT("The Mid members commit and are observed as the drawn Mid species: ") + Error,
+        State.CommitSpawn(EliteCamp, Mids, 1., Error) && State.AppendObservedFacts(Mids.Last(), Facts, Error)
+        && Facts.CreatureId == State.FindCamp(EliteCamp)->CreatureIds[0] && State.BuildPublicViews()[EliteCamp].Tier == ELDDemoCampTier::Mid);
     State.QueueFieldReset(EliteCamp);
     bGood &= TestTrue(TEXT("The F2 draw stands the anchor as Elite"), State.SelectSpecies(EliteCamp, 1, {0}, Choice, Error)
         && State.Lineup(EliteCamp).Tier == ELDDemoCampTier::Elite && Roster.Camps[EliteCamp].Pools[0].Species.Contains(Choice[0]));
     const TArray<FLDCombatBodyRef> Elites = {Body(State.FindCamp(EliteCamp)->Members[0].EntityId, 2)};
-    bGood &= TestTrue(TEXT("The Elite member takes the next life of the first slot; the High stand-in's extra slot stays empty: ") + Error,
+    bGood &= TestTrue(TEXT("The Elite member takes the next life of the first slot; the Mid stand-in's extra slot stays empty: ") + Error,
         State.CommitSpawn(EliteCamp, Elites, 200., Error) && !State.FindCamp(EliteCamp)->Members[1].bAlive
         && State.BuildPublicViews()[EliteCamp].Tier == ELDDemoCampTier::Elite);
     return bGood;

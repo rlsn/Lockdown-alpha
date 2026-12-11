@@ -47,7 +47,8 @@ const FLDDemoMonsterDefinition* LDCamp::StandAs(const FLDDemoContentDefinitions&
     uint8 Segment)
 {
     if (LDCampGrowth::TierOpen(Content.Parameters, Monster.Tier, Segment)) { return &Monster; }
-    return Content.Monsters.FindByPredicate([](const FLDDemoMonsterDefinition& M) { return M.Tier == ELDDemoCampTier::High; });
+    const ELDDemoCampTier Tier = LDCampGrowth::StandInTier(Monster.Tier);
+    return Content.Monsters.FindByPredicate([Tier](const FLDDemoMonsterDefinition& M) { return M.Tier == Tier; });
 }
 
 namespace
@@ -83,7 +84,7 @@ bool BuildLineup(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeo
         const FLDDemoMonsterDefinition* Lead = Segment == OwnTiers ? Monster : LDCamp::StandAs(Content, *Monster, Segment);
         if (!Lead || Lead->NativeId == 0 || Lead->CountPerCamp <= 0)
         {
-            Error = FString::Printf(TEXT("Camp %s has no approved High-tier species to stand as before its tier opens."), *CampText);
+            Error = FString::Printf(TEXT("Camp %s has no approved species of its stand-in tier to stand as before its tier opens."), *CampText);
             return false;
         }
         FLDCampSpec Spec;

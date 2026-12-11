@@ -1508,7 +1508,7 @@ bool ALDCampDirector::SpawnGroup(int32 Camp, const FLDGameplayWritePermit& Permi
         return false;
     }
     // App Spec §5: the whole group stands as the lineup of the field segment of this spawn moment (an Elite or Ancient
-    // camp as a High camp before its tier opens), like its growth stage.
+    // camp as its stand-in tier before its tier opens, LDCampGrowth::StandInTier), like its growth stage.
     const uint8 Segment = LDCampGrowth::FieldSegment(Content->Get().Parameters, Mode->GetFieldNowMs());
     // One independent draw per tier pool; a blocked retry keeps the pending draw, so it consumes no new numbers.
     TArray<FName> Selected;

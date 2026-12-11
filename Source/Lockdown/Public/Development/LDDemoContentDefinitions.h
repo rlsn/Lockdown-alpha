@@ -639,7 +639,7 @@ struct FLDDemoContentParameters
     UPROPERTY() int64 CampCardBaseLevel = 0;
     UPROPERTY() int64 CampCardLevelsPerStage = 0;
     // App Spec §5 (Development/LDCampGrowth.h): the timed field segment (1-based) in which Upper / Elite / Ancient camps
-    // first stand; before it their anchors stand as High camps.
+    // first stand; before it their anchors stand in as a lower tier (LDCampGrowth::StandInTier).
     UPROPERTY() int64 CampUpperOpenSegment = 0;
     UPROPERTY() int64 CampEliteOpenSegment = 0;
     UPROPERTY() int64 CampAncientOpenSegment = 0;

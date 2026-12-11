@@ -64,8 +64,9 @@ struct LOCKDOWN_API FLDCampRoster
     // tiers that public and authoring readers see.
     TArray<FLDCampSpec> Camps;
     // App Spec §5: Segments[s][Camp] is the camp as it stands in timed field segment s. A prototype (camp or authored
-    // member) whose Elite or Ancient tier has not opened there (LDCampGrowth::TierOpen) stands as the High tier: a generated
-    // camp then takes the High member count, reusing its homes in slot order, and the High teambuild rules.
+    // member) whose Upper, Elite or Ancient tier has not opened there (LDCampGrowth::TierOpen) stands as its stand-in tier
+    // (LDCampGrowth::StandInTier: Upper as Low, Elite and Ancient as Mid): a generated camp then takes that tier's member
+    // count, reusing its homes in slot order, and that tier's teambuild rules.
     TArray<TArray<FLDCampSpec>> Segments;
 
     int32 FindCamp(FName CampId) const;
@@ -231,7 +232,8 @@ namespace LDCamp
     LOCKDOWN_API bool BuildMatchRoster(const FLDDemoContentDefinitions& Content, const FLDDemoWorldGeometry& World, bool bTestField,
         FLDCampRoster& Out, FString& Error);
     // App Spec §5: the monster a camp prototype stands as in field segment Segment: itself once its tier opens
-    // (LDCampGrowth::TierOpen), before that the High tier's first species. Null without an approved High species.
+    // (LDCampGrowth::TierOpen), before that the first species of its stand-in tier (LDCampGrowth::StandInTier). Null without
+    // an approved species of that tier.
     LOCKDOWN_API const FLDDemoMonsterDefinition* StandAs(const FLDDemoContentDefinitions& Content,
         const FLDDemoMonsterDefinition& Monster, uint8 Segment);
 }

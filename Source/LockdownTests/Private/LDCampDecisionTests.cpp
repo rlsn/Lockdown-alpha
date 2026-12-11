@@ -61,16 +61,17 @@ bool FLDCampDecisionTest::RunTest(const FString& Parameters)
         // BeginMatch refuses a roster whose observer could see more than the wire bound: the five other seats of the
         // six-seat roster, every camp member and the Boss.
         int64 Members=0;
-        const FLDDemoMonsterDefinition* High=Catalog->Get().Monsters.FindByPredicate([](const FLDDemoMonsterDefinition& M){return M.Tier==ELDDemoCampTier::High;});
-        if(!TestNotNull(TEXT("The approved catalog has a High tier"),High)){return false;}
         for(const auto& Camp:Catalog->Get().Camps)
         {
             const FLDDemoMonsterDefinition* Monster=nullptr;
             if(!Catalog->FindMonster(Camp.MonsterId,Monster,Error)||!Monster){AddError(Error);return false;}
             // Spec §11.2/§11.3: the teambuild member of a High, Upper, Elite or Ancient camp, then the dealer below. App Spec §5:
-            // an Upper, Elite or Ancient camp stands as a High camp before its tier opens, so it keeps slots for either count.
-            const bool bGated=LDCampGrowth::Gated(Monster->Tier);
-            Members+=(bGated?FMath::Max(Monster->CountPerCamp,High->CountPerCamp):Monster->CountPerCamp)+(LDCampGrowth::CarriesAffix(Monster->Tier)?1:0);
+            // an Upper camp stands as a Low camp and an Elite or Ancient camp as a Mid camp before its tier opens
+            // (LDCampGrowth::StandInTier), so it keeps slots for either count.
+            const ELDDemoCampTier StandIn=LDCampGrowth::StandInTier(Monster->Tier);
+            const FLDDemoMonsterDefinition* Lead=Catalog->Get().Monsters.FindByPredicate([StandIn](const FLDDemoMonsterDefinition& M){return M.Tier==StandIn;});
+            if(!TestNotNull(TEXT("The approved catalog has the stand-in tier"),Lead)){return false;}
+            Members+=FMath::Max(Monster->CountPerCamp,Lead->CountPerCamp)+(LDCampGrowth::CarriesAffix(Monster->Tier)?1:0);
         }
         ++Members;
         if(!TestTrue(FString::Printf(TEXT("A full roster, %lld approved camp members and the Boss fit the %d-unit observation bound"),

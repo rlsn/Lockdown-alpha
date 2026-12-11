@@ -174,7 +174,7 @@ R1–R3 的规划窗各开一轮，终局再开一轮。花属性点购买货架
 - **地形语义**：高台、可行走坡道、**高墙**（挡移动、弹道与视野）与**矮墙**（挡身体与普通冲刺，透视线、远程弹道与高抛）。挡住本人的建筑、树、岩石在本机淡化。
 - **营地**：六档（小野 < 准中野 < 中野 < 准大野 < 大野 < 远古），每段野外按成长阶段满编生成，每次从该档 3 种野怪中抽种；清空后本段保持为空。
   准大野从第 `CAMP.UpperOpenSegment` 段、大野从第 `CAMP.EliteOpenSegment` 段、远古从第 `CAMP.AncientOpenSegment` 段野外起才刷（当前 F2、F2、F3）；
-  之前这些点位按中野刷（中野抽种、数量、词条与奖励），保持地图密度。点位成员点多于所放档位的数量时，多出的点空着。
+  之前准大野点位按小野刷、大野和远古点位按准中野刷（该档抽种、数量、词条与奖励，`LDCampGrowth::StandInTier`），保持地图密度。点位成员点多于所放档位的数量时，多出的点空着。
   中野及以上营地有几率带词条（小野、准中野不带），并各从标了 `camp` 的身体卡里不重复随机预装 `CAMP.MidCards`/`HighCards`/`UpperCards`/`EliteCards`/`AncientCards` 张（元素卡随机一种元素），卡等级为 `CAMP.CardBaseLevel` 加每成长阶段 `CAMP.CardLevelsPerStage`；营地标签显示所带卡名。
   词条（`AFFIX.*`）：加班（攻速提高）、团建（每只成员的 XP ×`AFFIX.TeambuildXPScale`）、冰柜（攻击挂冻、脚下常驻冰面，清营 +`AFFIX.FridgePoints` 属性点）、
   年终奖（生命提高，清营 +`AFFIX.BonusPoints` 属性点）、裁员（同营每倒下一只，其余攻击叠加提高）、突击检查（技能预警缩短，清营 +`AFFIX.AuditPoints` 属性点，每人每局最多 `AFFIX.AuditSkillPointsMax` 次）；
