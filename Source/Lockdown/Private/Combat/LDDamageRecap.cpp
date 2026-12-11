@@ -31,12 +31,12 @@ bool AttackerLess(const FLDDamageLine& A, const FLDDamageLine& B)
 }
 
 bool LDDamageRecap::Record(TArray<FLDDamageSample>& Log, const FLDDamageLine& Hit, int64 NowMs, int64 WindowMs,
-    int64 ShieldP2, int64 HealthAfterP2, int64 ShieldAfterP2, int64 HealthLostP2)
+    int64 ShieldP2, int64 HealthAfterP2, int64 ShieldAfterP2, int64 HealthLostP2, int64 ShieldDrainedP2)
 {
     if (Hit.DamageP2<=0 || WindowMs<=0) { return false; }
     Log.RemoveAll([NowMs,WindowMs](const FLDDamageSample& Sample) { return Sample.AtMs>NowMs || NowMs-Sample.AtMs>WindowMs; });
     Log.Add({NowMs,Hit,FMath::Clamp<int64>(ShieldP2,0,Hit.DamageP2),FMath::Max<int64>(HealthAfterP2,0),FMath::Max<int64>(ShieldAfterP2,0),
-        HealthLostP2<0 ? -1 : FMath::Min<int64>(HealthLostP2,Hit.DamageP2)});
+        HealthLostP2<0 ? -1 : FMath::Min<int64>(HealthLostP2,Hit.DamageP2),ShieldDrainedP2<0 ? -1 : ShieldDrainedP2});
     return true;
 }
 
@@ -131,7 +131,8 @@ void LDDamageRecap::Timeline(const TArray<FLDDamageSample>& Log, const TArray<FL
         Point.Hit.ShieldAfterP2=FMath::Max<int64>(Sample.ShieldAfterP2,0);
         // The line starts from the health the hit really took (overkill past zero is not health); the amounts stay whole.
         Point.Hit.HealthBeforeP2=Point.Hit.HealthAfterP2+(Sample.HealthLostP2>=0 ? Sample.HealthLostP2 : Point.Hit.HealthP2);
-        Point.Hit.ShieldBeforeP2=Point.Hit.ShieldAfterP2+Point.Hit.ShieldP2;
+        // The pool before the hit: what it drained (unmitigated), not its mitigated share of the damage.
+        Point.Hit.ShieldBeforeP2=Point.Hit.ShieldAfterP2+(Sample.ShieldDrainedP2>=0 ? Sample.ShieldDrainedP2 : Point.Hit.ShieldP2);
         if (Sample.Line.Contender.IsValid()) { Readable.AddUnique(Sample.Line.Contender); }
     }
     Raw.StableSort([](const FTimelinePoint& A, const FTimelinePoint& B) { return A.AtMs<B.AtMs; });

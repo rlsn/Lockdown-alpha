@@ -89,6 +89,9 @@ struct FLDDamageSample
     int64 ShieldAfterP2 = 0;
     // Health the hit actually took (overkill excluded); negative when unknown, then DamageP2 - ShieldP2 stands in.
     int64 HealthLostP2 = -1;
+    // What the hit drained from the shield pool (unmitigated, a shield takes the hit before resistance); negative when
+    // unknown, then ShieldP2 stands in.
+    int64 ShieldDrainedP2 = -1;
 };
 
 // One hard control or knockback another body landed on a contender life, kept while any of it can fall inside the window.
@@ -119,9 +122,9 @@ namespace LDDamageRecap
 
     // Appends one hit taken at NowMs and drops samples older than WindowMs before it. A non-positive amount or window
     // records nothing. Returns true when the sample was added. ShieldP2 is the absorbed part of Hit.DamageP2 (clamped to
-    // it); HealthAfterP2/ShieldAfterP2 the victim's pools right after the hit.
+    // it); HealthAfterP2/ShieldAfterP2 the victim's pools right after the hit; ShieldDrainedP2 what left the shield pool.
     LOCKDOWN_API bool Record(TArray<FLDDamageSample>& Log, const FLDDamageLine& Hit, int64 NowMs, int64 WindowMs,
-        int64 ShieldP2 = 0, int64 HealthAfterP2 = 0, int64 ShieldAfterP2 = 0, int64 HealthLostP2 = -1);
+        int64 ShieldP2 = 0, int64 HealthAfterP2 = 0, int64 ShieldAfterP2 = 0, int64 HealthLostP2 = -1, int64 ShieldDrainedP2 = -1);
 
     // Appends one control received at Control.AtMs (a positive duration and window only) and drops controls that ended more
     // than WindowMs before it; beyond MaxControls the oldest go. Returns true when it was added.

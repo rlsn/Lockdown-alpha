@@ -315,7 +315,7 @@ bool FLDDemoDamageExactTest::RunTest(const FString& Parameters)
     Input.Definition.Emplace(1, 0, 0);
     Input.TargetShieldP2 = MAX_int64;
     if (!CheckDamage(*this, TEXT("HP plus shield need not fit in one int64"), Input, *Catalog,
-        {1, 1, 0, 0, MAX_int64, MAX_int64 - 1})) { return false; }
+        {1, 1, 0, 0, MAX_int64, MAX_int64 - 1, 1})) { return false; }
     Input.TargetShieldP2 = int64(0);
     Input.Definition.Emplace(0, MAX_int64, 0);
     Input.SourceADP2 = int64(10000);
@@ -519,7 +519,10 @@ bool FLDDemoDamageControlAmplifyTest::RunTest(const FString& Parameters)
         ELDCombatEvaluationError::Definition);
     // Damage reads only the max HP above the character's own base and level growth.
     const FLDDemoContentParameters& Tuning = Content.Parameters;
-    const int64 Level10HP = Tuning.MaxHP.BaseP2 + 9 * Tuning.MaxHP.PerLevelP2;
+    // The own part at level 10 grows by the level HP amp like the rest of max HP (STAT.MaxHP.LevelAmpPerLevel).
+    const int64 Level10Own = Tuning.MaxHP.BaseP2 + 9 * Tuning.MaxHP.PerLevelP2;
+    const int64 Level10AmpBp = 10000 + 9 * Tuning.MaxHPLevelAmpBp;
+    const int64 Level10HP = Level10Own / 10000 * Level10AmpBp + Level10Own % 10000 * Level10AmpBp / 10000;
     TestEqual(TEXT("A character at its own level-1 maximum has no bonus max HP"),
         LDTactical::BonusMaxHPOf(Tuning, 1, Tuning.MaxHP.BaseP2), int64(0));
     TestEqual(TEXT("Level growth is not bonus max HP"), LDTactical::BonusMaxHPOf(Tuning, 10, Level10HP), int64(0));
