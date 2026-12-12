@@ -132,6 +132,7 @@ public:
     // scan would sample on reaching them.
     void PrefillCoverage(double DeadlineSeconds) const;
     bool CoveragePrefilled() const { return PrefillCursor >= CoverageGround.Num(); }
+    int32 CoveragePrefillRemaining() const { return FMath::Max(0, CoverageGround.Num() - PrefillCursor); }
     // The live sight blockers' change count (ULDBreakablePropSet::SightSerial): a scan in progress that sees it change
     // starts over, so it never mixes shadows from before and after a prop broke.
     uint32 BlockerSerial() const { return SightBlockers; }
@@ -425,6 +426,8 @@ private:
         // previously sent bitmap would have taken instead.
         TArray<uint8> LastSentBits;
         uint64 CoverageSends = 0, CoverageUnchanged = 0, CoverageFullBytes = 0, CoverageDeltaBytes = 0;
+        // The coverage buffer of the view Latest replaced: the next sample writes into it instead of a new 20 KB array.
+        TArray<uint8> SpareBits;
     };
     ALDGameMode* AuthorityMode() const;
     FObserver* FindObserver(const ALDPlayerController& Caller);
@@ -451,4 +454,6 @@ private:
     int64 NextPublishMs = 0;
     bool bSampled = false;
     bool bActive = false;
+    // LD_VISION_PREFILL_UNFINISHED is reported once per match.
+    bool bPrefillReported = false;
 };

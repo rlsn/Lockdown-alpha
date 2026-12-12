@@ -1310,6 +1310,11 @@ public:
     ALDCombatDirector();
     virtual void Tick(float Delta) override;
     const FLDBodyCombatState* StateFor(const ALDCharacter* Body) const;
+    // Every body Combat holds a resource state for, with that state (Vision's target gather walks these, not the actor list).
+    template<typename FVisit> void ForEachBodyState(FVisit&& Visit) const
+    {
+        for (const auto& Pair : Bodies) { if (ALDCharacter* Body = Pair.Key.Get()) { if (!Visit(*Body, Pair.Value)) { return; } } }
+    }
     bool SetUnlimitedSkills(const FGuid& Contender, bool bEnabled, const FLDGameplayWritePermit& Permit, FString& Detail);
     static int32 ResetSkillTracks(TArray<FLDCombatTrack>& Tracks, int64 NowMs);
     bool SetTestDummyHealth(bool bEnabled, const FLDGameplayWritePermit& Permit, FString& Detail);
