@@ -62,7 +62,6 @@ EBrowseReturnVal::Type ULDGameEngine::Browse(FWorldContext& Context, FURL URL, F
 
 namespace LDFrameCapDetail
 {
-    constexpr float MenuFps = 60.f;
     constexpr float UnfocusedFps = 30.f;
 }
 
@@ -79,15 +78,9 @@ float ULDGameEngine::GetMaxTickRate(float DeltaTime, bool bAllowFrameRateSmoothi
         if (Context.WorldType == EWorldType::Game && Context.World()) { World = Context.World(); break; }
     }
     if (!World) { return Base; }
+    // No menu cap yet: a 60 fps cap without vsync alternates 16.7/30 ms frames on a 59.94 Hz display (the engine's own
+    // t.MaxFPS 60 does the same), which reads as stutter; the PO picks the menu cap's form.
     float Cap = 0.f;
-    const auto* Local = Cast<ALDPlayerController>(World->GetFirstPlayerController());
-    if (Local && Local->IsLocalController())
-    {
-        const auto* Public = World->GetGameState<ALDGameState>();
-        const bool bMatchPage = Public && Public->PublicMatch.Generation
-            && (Public->PublicMatch.Phase == ELDMatchPhase::Lobby || Public->PublicMatch.Phase == ELDMatchPhase::Results);
-        if (Local->IsFrontend() || bMatchPage) { Cap = LDFrameCapDetail::MenuFps; }
-    }
     bool bUnfocused = FSlateApplication::IsInitialized() && !FSlateApplication::Get().IsActive();
     if (!bUnfocused && GameViewport)
     {
