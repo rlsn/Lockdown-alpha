@@ -1,6 +1,15 @@
 #include "Framework/LDGameEngine.h"
 #include "Core/LDLog.h"
 #include "Framework/LDGameInstance.h"
+#include "Framework/LDGameState.h"
+#include "Framework/LDPlayerController.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/NetDriver.h"
+#include "Framework/Application/SlateApplication.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Widgets/SWindow.h"
 #include "Framework/LDGameMode.h"
 #include "Framework/LDDemoEntry.h"
 #include "Engine/World.h"
@@ -49,4 +58,45 @@ EBrowseReturnVal::Type ULDGameEngine::Browse(FWorldContext& Context, FURL URL, F
         }
     }
     return Super::Browse(Context, URL, Error);
+}
+
+namespace LDFrameCapDetail
+{
+    constexpr float MenuFps = 60.f;
+    constexpr float UnfocusedFps = 30.f;
+}
+
+float ULDGameEngine::GetMaxTickRate(float DeltaTime, bool bAllowFrameRateSmoothing) const
+{
+    const float Base = Super::GetMaxTickRate(DeltaTime, bAllowFrameRateSmoothing);
+    static const bool bHandsOff = IsRunningDedicatedServer() || FApp::IsUnattended()
+        || FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen"));
+    static IConsoleVariable* const MaxFps = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
+    if (bHandsOff || !MaxFps || (MaxFps->GetFlags() & ECVF_SetByMask) >= ECVF_SetByCommandline) { return Base; }
+    const UWorld* World = nullptr;
+    for (const FWorldContext& Context : WorldList)
+    {
+        if (Context.WorldType == EWorldType::Game && Context.World()) { World = Context.World(); break; }
+    }
+    if (!World) { return Base; }
+    float Cap = 0.f;
+    const auto* Local = Cast<ALDPlayerController>(World->GetFirstPlayerController());
+    if (Local && Local->IsLocalController())
+    {
+        const auto* Public = World->GetGameState<ALDGameState>();
+        const bool bMatchPage = Public && Public->PublicMatch.Generation
+            && (Public->PublicMatch.Phase == ELDMatchPhase::Lobby || Public->PublicMatch.Phase == ELDMatchPhase::Results);
+        if (Local->IsFrontend() || bMatchPage) { Cap = LDFrameCapDetail::MenuFps; }
+    }
+    bool bUnfocused = FSlateApplication::IsInitialized() && !FSlateApplication::Get().IsActive();
+    if (!bUnfocused && GameViewport)
+    {
+        const TSharedPtr<SWindow> Window = GameViewport->GetWindow();
+        bUnfocused = Window.IsValid() && Window->IsWindowMinimized();
+    }
+    const UNetDriver* Net = World->GetNetDriver();
+    const bool bServingGuests = World->GetNetMode() == NM_ListenServer && Net && !Net->ClientConnections.IsEmpty();
+    if (bUnfocused && !bServingGuests) { Cap = Cap > 0.f ? FMath::Min(Cap, LDFrameCapDetail::UnfocusedFps) : LDFrameCapDetail::UnfocusedFps; }
+    if (Cap <= 0.f) { return Base; }
+    return Base > 0.f ? FMath::Min(Base, Cap) : Cap;
 }
