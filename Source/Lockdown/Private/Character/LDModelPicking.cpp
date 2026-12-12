@@ -289,6 +289,7 @@ bool LDModelPicking::PoseBounds(const FSkinnedModel& Model, FSkinnedPose& Pose)
     Pose.LeafBounds.Init(FBox3f(ForceInit), Model.Leaves.Num());
     Pose.LeafSlot.Init(INDEX_NONE, Model.Leaves.Num());
     Pose.Vertices.Reset();
+    Pose.Bounds = FBox3f(ForceInit);
     if (Pose.RefToLocal.Num() < Model.RequiredBones) { return false; }
     // How far each bone matrix can stretch the distance between two points: the root of the largest Gershgorin row sum
     // of A * A^T for its linear part A. Exact for a rotation with axis scales, an upper bound under shear.
@@ -327,6 +328,7 @@ bool LDModelPicking::PoseBounds(const FSkinnedModel& Model, FSkinnedPose& Pose)
             Box = Box.ExpandBy(Leaf.WeightDeficit * Far.Size());
         }
         Pose.LeafBounds[Index] = Box.ExpandBy(PoseSlackCm);
+        Pose.Bounds += Pose.LeafBounds[Index];
     }
     return true;
 }
@@ -369,6 +371,9 @@ bool LDModelPicking::TraceSkinned(const FSkinnedModel& Model, FSkinnedPose& Pose
     {
         return false;
     }
+    // Coarse test first: every leaf's bounds lie inside the pose's, so a segment missing these reaches none of them.
+    double PoseEntry = 0.;
+    if (!SegmentEntry(Pose.Bounds, Start, Direction, PoseEntry)) { return false; }
     TArray<TPair<double, int32>, TInlineAllocator<64>> Reached;
     for (int32 Leaf = 0; Leaf < Model.Leaves.Num(); ++Leaf)
     {

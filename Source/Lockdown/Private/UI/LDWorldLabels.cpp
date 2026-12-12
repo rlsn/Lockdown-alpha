@@ -478,6 +478,7 @@ namespace
         int32 Layer;
         FVector Camera = FVector::ZeroVector;
         TConstArrayView<FGroundOccluder> Occluders;
+        LDWorldLabels::FRingOcclusionCache* RingCache = nullptr;
 
         void Path(TArrayView<const FVector> Points, const FLinearColor& Color, float Thickness, bool bClipToSight = false) const
         {
@@ -497,6 +498,19 @@ namespace
                 }
                 Run.Reset();
             };
+            // A segment's end is the next one's start: each point is projected once.
+            FVector Projected = FVector::ZeroVector;
+            FVector2D ProjectedAt = FVector2D::ZeroVector;
+            bool bHaveProjected = false, bProjected = false;
+            const auto Project = [&](const FVector& Point, FVector2D& Out)
+            {
+                if (bHaveProjected && Point == Projected) { Out = ProjectedAt; return bProjected; }
+                bHaveProjected = true;
+                bProjected = Projector.Project(Point, Out);
+                Projected = Point;
+                ProjectedAt = Out;
+                return bProjected;
+            };
             const auto Segment = [&](const FVector& A, const FVector& B)
             {
                 FVector2D P, Q;
@@ -505,7 +519,7 @@ namespace
                     const int32 Index = LDObservation::CoverageIndex(CoverageBounds, FVector2D((A + B) * .5));
                     if (!LDObservation::CoverageBit(Frame->Footprint.CurrentBits, Index)) { Flush(); return; }
                 }
-                if (!Projector.Project(A, P) || !Projector.Project(B, Q)) { Flush(); return; }
+                if (!Project(A, P) || !Project(B, Q)) { Flush(); return; }
                 P *= Scale;
                 Q *= Scale;
                 if (P.ContainsNaN() || Q.ContainsNaN() || !LDOrderRules::ClipViewportSegment(P, Q, Min, Max)) { Flush(); return; }
@@ -523,7 +537,7 @@ namespace
                 const int32 Steps = FMath::Clamp(FMath::CeilToInt32(FVector::Dist(A, B) / 70.), 1, 64);
                 for (int32 Step = 0; Step < Steps; ++Step)
                 {
-                    Segment(FMath::Lerp(A, B, double(Step) / Steps), FMath::Lerp(A, B, double(Step + 1) / Steps));
+                    Segment(FMath::Lerp(A, B, double(Step) / Steps), Step + 1 == Steps ? B : FMath::Lerp(A, B, double(Step + 1) / Steps));
                 }
             }
             Flush();
@@ -559,6 +573,39 @@ namespace
             }
 
             TRACE_CPUPROFILER_EVENT_SCOPE(LDWorldGroundRingOcclusion);
+            TArray<int64, TInlineAllocator<64>> Key;
+            if (RingCache)
+            {
+                const auto Cell = [&Key](const FVector& At)
+                {
+                    for (int32 Axis = 0; Axis < 3; ++Axis) { Key.Add(int64(FMath::FloorToDouble(At[Axis] / 2.))); }
+                };
+                Cell(Camera);
+                Cell(Centre);
+                Key.Add(FMath::RoundToInt64(Radius * 100.));
+                Key.Add(FMath::RoundToInt64(Heading * 1e6));
+                Key.Add(FMath::RoundToInt64(HalfAngle * 1e6));
+                Key.Add(Steps);
+                for (const FGroundOccluder& Occluder : Occluders)
+                {
+                    Key.Add(int64(UPTRINT(Occluder.Body)));
+                    Cell(Occluder.Bounds.Min);
+                    Cell(Occluder.Bounds.Max);
+                }
+                for (LDWorldLabels::FRingOcclusionCache::FEntry& Entry : RingCache->Entries)
+                {
+                    if (Entry.Key.Num() != Key.Num() || FMemory::Memcmp(Entry.Key.GetData(), Key.GetData(), Key.Num() * sizeof(int64)) != 0) { continue; }
+                    Entry.Frame = GFrameCounter;
+                    for (const TArray<FVector>& Run : Entry.Runs) { Path(Run, Color, Thickness, bClipToSight); }
+                    return;
+                }
+            }
+            TArray<TArray<FVector>, TInlineAllocator<4>> Runs;
+            const auto Emit = [&](TArrayView<const FVector> Run)
+            {
+                Path(Run, Color, Thickness, bClipToSight);
+                if (RingCache) { Runs.AddDefaulted_GetRef().Append(Run.GetData(), Run.Num()); }
+            };
             // A ray ends on the ground stroke, so a body further away cannot cut its nearer arc. Refine
             // crossings in world space to avoid a whole segment popping on and off during locomotion.
             TArray<FVector, TInlineAllocator<97>> VisibleRun;
@@ -581,7 +628,7 @@ namespace
                     if (bPreviousVisible)
                     {
                         VisibleRun.Add(Visible);
-                        Path(VisibleRun, Color, Thickness, bClipToSight);
+                        Emit(VisibleRun);
                         VisibleRun.Reset();
                     }
                     else { VisibleRun.Add(Visible); }
@@ -589,7 +636,15 @@ namespace
                 if (bVisible) { VisibleRun.Add(Point); }
                 bPreviousVisible = bVisible;
             }
-            if (VisibleRun.Num() > 1) { Path(VisibleRun, Color, Thickness, bClipToSight); }
+            if (VisibleRun.Num() > 1) { Emit(VisibleRun); }
+            if (!RingCache) { return; }
+            // Entries not drawn last frame are dropped; the rest stay small (the own ring and the pointer's rings).
+            RingCache->Entries.RemoveAll([](const LDWorldLabels::FRingOcclusionCache::FEntry& Entry) { return Entry.Frame + 1 < GFrameCounter; });
+            if (RingCache->Entries.Num() >= 16) { RingCache->Entries.RemoveAt(0); }
+            LDWorldLabels::FRingOcclusionCache::FEntry& Stored = RingCache->Entries.AddDefaulted_GetRef();
+            Stored.Key.Append(Key);
+            for (TArray<FVector>& Run : Runs) { Stored.Runs.Add(MoveTemp(Run)); }
+            Stored.Frame = GFrameCounter;
         }
 
         void Ring(const ALDPointerFeedback::FRing& Mark) const
@@ -807,7 +862,8 @@ int32 ULDWorldLabels::NativePaint(const FPaintArgs& A,const FGeometry& G,const F
     const FVector2f Size=G.GetLocalSize();const float ToLocalX=Size.X/float(ViewW),ToLocalY=Size.Y/float(ViewH);
     const FLDWorldProjector Projector(PC);
     const ALDCharacter* MarkerBody = Own.LifePhase==ELDLifePhase::Alive && Own.BodyRef.IsValid() ? Cast<ALDCharacter>(PC->GetPawn()) : nullptr;
-    const FGroundInk GroundInk{G, E, Projector, Relay, Frame, LDObservation::MapCoverageBounds(World), FVector2D(ToLocalX, ToLocalY), Base+1};
+    FGroundInk GroundInk{G, E, Projector, Relay, Frame, LDObservation::MapCoverageBounds(World), FVector2D(ToLocalX, ToLocalY), Base+1};
+    GroundInk.RingCache = &RingOcclusion;
     PaintGroundIndicators(GroundInk, *PC, MarkerBody);
     auto Culled=[&Size](float X,float Y)
     {

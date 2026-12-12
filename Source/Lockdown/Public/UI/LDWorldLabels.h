@@ -39,6 +39,18 @@ namespace LDWorldLabels
     // An element status drawn as a disc: its glyph and ink; false for any other status.
     LOCKDOWN_API bool ElementDisc(uint8 StatusId,FString& OutGlyph,FLinearColor& OutInk);
     constexpr int32 UnfocusedStatusMax=4;
+    // The visible runs of a ground ring cut under bodies, kept between frames: reused while the camera, the ring and every
+    // occluder's bounds stay in the same 2 cm cells (the cut only depends on the rays from the camera to the ring).
+    struct FRingOcclusionCache
+    {
+        struct FEntry
+        {
+            TArray<int64> Key;
+            TArray<TArray<FVector>> Runs;
+            uint64 Frame=0;
+        };
+        TArray<FEntry> Entries;
+    };
     struct FLabel
     {
         // One public status as shown: its text and its definition, so it can be drawn in that status's marker colour.
@@ -203,6 +215,7 @@ private:
     mutable TMap<FGuid,LDWorldLabels::FBarTrailState> UnitTrails;
     mutable LDWorldLabels::FOcclusionSample OwnOcclusion;
     mutable TMap<FGuid,LDWorldLabels::FOcclusionSample> UnitOcclusions;
+    mutable LDWorldLabels::FRingOcclusionCache RingOcclusion;
     // The pictures of the status icons in sight, kept alive while painted.
     UPROPERTY(Transient) mutable TMap<FString,TObjectPtr<UTexture2D>> StatusTextures;
     mutable TMap<FString,FSlateBrush> StatusBrushes;
